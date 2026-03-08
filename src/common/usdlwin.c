@@ -271,7 +271,7 @@ int usdl_state(struct usdlwin *uw)
  * Put the canvas on screen.  Only the changed part of the canvas is
  * uploaded.  Unless force is set, presents are limited to one every
  * 30ms per window; the canvas stays dirty and a later call shows it.
- * (WFlush() and waiting for an event force a present.)
+ * (WFlush(), WSync() and waiting for an event force a present.)
  */
 void usdl_present(struct usdlwin *uw, struct ucanvas *c, int force)
 {

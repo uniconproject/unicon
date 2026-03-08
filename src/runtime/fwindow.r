@@ -2902,7 +2902,11 @@ function{1} WFlush(argv[argc])
       wbp w;
       int warg = 0;
       OptWindow(w);
+#ifdef SDLGraphics
+      sdl_wflush(w);                    /* wflush() may skip the present */
+#else                                   /* SDLGraphics */
       wflush(w);
+#endif                                  /* SDLGraphics */
       ReturnWindow;
       }
 end

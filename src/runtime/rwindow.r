@@ -4203,6 +4203,18 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_AA: {
 #ifdef HAVE_LIBXFT
          AttemptAttr(setaa(w, val));
+#elif defined(SDLGraphics)
+         /*
+          * SDL text is always antialiased, with the faces and sizes the
+          * X11 backend's aa=on uses, so either setting leaves it so.
+          * Accept the words setaa() accepts, so programs written for
+          * X11 run unchanged.
+          */
+         if (strcmp(val, "on") && strcmp(val, "off") &&
+             strcmp(val, "yes") && strcmp(val, "no") &&
+             strcmp(val, "true") && strcmp(val, "false") &&
+             strcmp(val, "1") && strcmp(val, "0"))
+            return Failed;
 #else                                   /* HAVE_LIBXFT */
          return Failed;
 #endif                                  /* HAVE_LIBXFT */
@@ -4753,6 +4765,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_AA:
 #ifdef HAVE_LIBXFT
          sprintf(abuf, "%s", w->context->aa ? "on" : "off");
+#elif defined(SDLGraphics)
+         sprintf(abuf, "on");
 #else                                   /* HAVE_LIBXFT */
          sprintf(abuf, "off");
 #endif                                  /* HAVE_LIBXFT */

@@ -35,3 +35,6 @@ pkgsuper pkgimport2: | superpkg.u
 
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn
+
+# Built-in assert and its modes set on the command line.
+assert_cmdline_test: UFLAGS += -Dassert= -D__test__

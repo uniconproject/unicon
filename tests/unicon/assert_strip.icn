@@ -1,0 +1,12 @@
+# No __debug__ / __test__: assert checks nothing (see UTR #24
+# doc/utr/utr24.rst, section 7). These asserts would fail if they were
+# checked, so reaching write() proves they were not.
+$define assert
+
+procedure main()
+   local x
+   x := 1
+   assert(x = 2)
+   assert(not (x = 1))
+   write("strip-ok")
+end

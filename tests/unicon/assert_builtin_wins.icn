@@ -1,0 +1,46 @@
+$define __test__
+$define assert
+
+# After $define assert every assert(...) call is the built-in, whatever the
+# program declares under that name; a procedure or method heading and
+# o.assert(...) are left alone. assert_own.icn is the same program without
+# $define assert. A failed check here writes a diagnostic and fails out of
+# its procedure.
+
+procedure main()
+   assert(1 = 1, "own procedure")
+   failed()
+   param(write)
+   local_one()
+   C().run()
+   C().assert(1, "obj.assert is still the method")
+   write("done")
+end
+
+procedure failed()
+   assert(1 = 2, "built-in, not the own procedure")
+   write("not reached")
+end
+
+procedure param(assert)
+   assert(1 = 2, "built-in, not the parameter")
+end
+
+procedure local_one()
+   local assert
+   assert := write
+   assert(1 = 2, "built-in, not the local")
+end
+
+class C()
+   method assert(c, msg)
+      write("method assert: ", msg)
+   end
+   method run()
+      assert(1 = 2, "built-in, not the method")
+   end
+end
+
+procedure assert(c, msg, extra)
+   write("procedure assert: ", msg, (" " || \extra) | "")
+end

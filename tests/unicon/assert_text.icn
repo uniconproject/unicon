@@ -1,0 +1,50 @@
+$define __test__
+$define assert
+
+# The message of a test-mode assert: the condition as written, trimmed,
+# on one line even when a string in it is continued with _; an empty
+# label is left out; a label is evaluated once, and only on failure. A
+# record field or a variable named assert is left as written.
+
+record point(assert, x)
+
+global nlabel
+
+procedure label()
+   nlabel +:= 1
+   return "counted"
+end
+
+procedure spaced()
+   assert( 1 = 2 , 5 )
+end
+
+procedure empty_label()
+   assert(1 = 2, "")
+end
+
+procedure continued(x)
+   assert("abc_
+          def" == x, "joined")
+end
+
+procedure counted()
+   assert(1 = 1, label())
+   assert(1 = 2, label())
+end
+
+procedure main()
+   local p, assert
+   p := point(1, 2)
+   p.assert := p.assert + 1
+   write("field: ", p.assert)
+   assert := 4
+   write("variable: ", assert)
+   spaced()
+   empty_label()
+   continued("x")
+   nlabel := 0
+   counted()
+   write("label evaluated ", nlabel, " time(s)")
+   write("done")
+end

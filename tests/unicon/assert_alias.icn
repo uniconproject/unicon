@@ -1,0 +1,32 @@
+$define __test__
+$define assert
+
+# An object-like macro that names a function-like macro takes the call
+# after it, through any number of such names, and so does a name that
+# leads to the built-in assert.
+
+$define ADD(a, b) ((a) + (b))
+$define PLUS ADD
+$define SUM PLUS
+
+$define CHECK assert
+$define VERIFY CHECK
+
+procedure one_alias()
+   CHECK(1 = 2, "one alias")
+   write("not reached")
+end
+
+procedure two_aliases()
+   VERIFY(1 = 2, "two aliases")
+   write("not reached")
+end
+
+procedure main()
+   write(PLUS(1, 2))
+   write(SUM(3, 4))
+   one_alias()
+   two_aliases()
+   VERIFY(1 = 1, "holds")
+   write("done")
+end

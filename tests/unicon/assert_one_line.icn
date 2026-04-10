@@ -1,0 +1,28 @@
+$define __test__
+$define assert
+
+# A multiline assert reports the line it starts on, and its message is one
+# line. A number label is written as text, and a label that is not a
+# string, number or cset is left out.
+
+procedure multi()
+   assert(1 >
+          2,
+          "two lines")
+   write("not reached")
+end
+
+procedure int_label()
+   assert(1 = 2, 42)
+end
+
+procedure list_label()
+   assert(1 = 2, [])
+end
+
+procedure main()
+   multi()
+   int_label()
+   list_label()
+   write("next line: ", &line)
+end

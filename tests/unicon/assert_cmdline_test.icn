@@ -1,0 +1,15 @@
+# Compiled with -Dassert= -D__test__ (see Makefile): an empty value turns
+# assert on too. The file may define __test__ again and add __debug__,
+# and a failed assert reports and fails the procedure.
+$define __test__
+$define __debug__
+
+procedure check()
+   assert(1 = 2, "keeps going")
+   write("not reached")
+end
+
+procedure main()
+   check()
+   write("after check")
+end

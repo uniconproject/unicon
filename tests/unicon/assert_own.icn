@@ -1,0 +1,37 @@
+# Without $define assert, assert is an ordinary name: a program's own
+# procedure, parameter, local and method are each reached by the usual
+# Unicon scope rules. assert_builtin_wins.icn is the same program with
+# $define assert and __test__.
+
+procedure main()
+   assert(1 = 1, "own procedure")
+   assert(1 = 2, "not called") | write("own procedure: condition failed, not called")
+   assert(1, "three", "args")
+   param(write)
+   local_one()
+   C().run()
+   write("done")
+end
+
+procedure param(assert)
+   assert("parameter assert")
+end
+
+procedure local_one()
+   local assert
+   assert := write
+   assert("local assert")
+end
+
+class C()
+   method assert(c, msg)
+      write("method assert: ", msg)
+   end
+   method run()
+      assert(1, "from a method")
+   end
+end
+
+procedure assert(c, msg, extra)
+   write("procedure assert: ", msg, (" " || \extra) | "")
+end

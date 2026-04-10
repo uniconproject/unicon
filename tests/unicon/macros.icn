@@ -14,6 +14,10 @@ $define E(x) ((x) + 1)
 $define TEMP(x) x
 $define ASSERT_TRUE(cond,label) if not (cond) then stop("ASSERT_TRUE failed: " || (label))
 $define ASSERT_EQ(expected,actual,label) if (expected) ~=== (actual) then stop("ASSERT_EQ failed: " || (label) || " expected=" || image(expected) || " actual=" || image(actual))
+# A program may define assert as a macro of its own.
+$define assert(cond,label) write("override-assert:" || (label))
+# An object-like macro that names a function-like one takes its call.
+$define PLUS SUM
 
 $ifdef SUM
 $define HAS_SUM 1
@@ -81,6 +85,7 @@ procedure main()
    write(SUM(MUL(2, 3), 6))
    write(A(5))
    write(ZERO( ))
+   write(PLUS(2, 3))
    write(HAS_SUM)
    write(TEMP_IS_DEFINED)
    ASSERT_EQ(5, SUM(2, 3), "sum")
@@ -93,6 +98,8 @@ procedure main()
    ASSERT_TRUE(compile_fails("data/macros_bad_omitted.icn", "wrong number of args in macro call to SUM"), "omitted arg should fail")
    ASSERT_TRUE(compile_fails("data/macros_bad_empty_middle.icn", "empty macro argument"), "empty middle arg should fail")
    ASSERT_TRUE(compile_fails("data/macros_bad_dup_params.icn", "duplicate parameter name in $define"), "duplicate parameter names should fail")
+   assert(1, "a")
    write("arity-checks-ok")
+   write("assert-override-ok")
    write("asserts-ok")
 end

@@ -29,7 +29,9 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_word_chars,preproc_nest_level,preproc_include_name,
         preproc_include_set,preproc_print_filename,preproc_command,
         preproc_err_count, preproc_dollar_or_pound, preproc_fun_table,
-        preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed
+        preproc_builtin_fun_table,
+        preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed,
+        preproc_debug_implied
 
 record preproc_fmacro(params, body)
 
@@ -219,7 +221,12 @@ procedure preproc_new(fname,predefined_syms)
       preproc_filename := preproc_include_name := fname
       }
    preproc_sym_table := copy(\predefined_syms) |table()
+   preproc_sym_table["assert"] :=
+      preproc_assert_shorthand("assert", \preproc_sym_table["assert"], "1")
+   preproc_debug_implied := &null
+   preproc_imply_debug()
    preproc_fun_table := table()
+   preproc_builtin_fun_table := table()
    preproc_if_stack := []
    preproc_file_stack := []
    preproc_if_state := &null
@@ -231,7 +238,40 @@ procedure preproc_new(fname,predefined_syms)
    # Tracks whether function-like $define parsing hit a syntax error; used
    # to suppress object-like fallback for malformed function-style input.
    preproc_fmacro_parse_error := 0
+
+   preproc_install_builtin_macros()
    return
+end
+
+#
+# Succeeds when symbol is defined (value does not matter).
+#
+procedure preproc_sym_enabled(sym)
+   return \preproc_sym_table[sym]
+end
+
+#
+# __test__ implies __debug__.  An implied __debug__ is marked so that an
+# explicit $define __debug__ replaces it without a redefinition error, and
+# $undef __test__ removes it again.
+#
+procedure preproc_imply_debug()
+   if preproc_sym_enabled("__test__") & not preproc_sym_enabled("__debug__")
+   then {
+      preproc_sym_table["__debug__"] := "1"
+      preproc_debug_implied := 1
+      }
+end
+
+#
+# Called before $define or $undef of sym: drop a __debug__ that only exists
+# because __test__ implied it, when sym is __debug__ or __test__.
+#
+procedure preproc_forget_implied_debug(sym)
+   if \preproc_debug_implied & (sym == ("__debug__" | "__test__")) then {
+      delete(preproc_sym_table, "__debug__")
+      preproc_debug_implied := &null
+      }
 end
 
 #
@@ -240,8 +280,34 @@ end
 procedure preproc_done()
     preproc_sym_table := preproc_if_stack := preproc_file_stack :=
             preproc_filename := preproc_print_filename :=
-            preproc_file := preproc_include_set := preproc_fun_table := &null
+            preproc_file := preproc_include_set := preproc_fun_table :=
+            preproc_builtin_fun_table := &null
     return
+end
+
+#
+# Install built-in helper macros.
+# __assert checks its condition only when __debug__ or __test__ is defined.
+# A program turns it on as assert with $define assert __assert, or with a
+# bare $define assert (see preproc_assert_shorthand).
+#
+procedure preproc_install_builtin_macros()
+   # The built-in __assert entry is a routing marker. Its expansion logic
+   # lives in preproc_expand_fmacro_call() while the built-in marker is
+   # present; user $define/$undef removes that marker and can override.
+   preproc_fun_table["__assert"] :=
+      preproc_fmacro(["cond", "label"], "")
+   preproc_builtin_fun_table["__assert"] := 1
+end
+
+#
+# A bare $define assert means $define assert __assert.  On the command
+# line, -Dassert has the value 1, so it means the same.
+#
+procedure preproc_assert_shorthand(sym, value, bare)
+   if sym == "assert" & value == bare then
+      return "__assert"
+   return value
 end
 
 #
@@ -262,6 +328,8 @@ procedure preproc_scan_directive()
       "define": {
          if /preproc_if_state then {
             if sym := preproc_word() then {
+               if sym == "__debug__" then
+                  preproc_forget_implied_debug(sym)
                # Reset per-directive parse state before trying function-like
                # parsing and possible fallback to object-like value parsing.
                preproc_fmacro_parse_error := 0
@@ -271,10 +339,12 @@ procedure preproc_scan_directive()
                      preproc_error("redefinition of " || sym)
                   } else {
                      preproc_fun_table[sym] := value
+                     delete(preproc_builtin_fun_table, sym)
                      delete(preproc_sym_table, sym)
                   }
                } else if preproc_fmacro_parse_error = 0 &
-                     (value := preproc_scan_define_value()) then {
+                     (value := preproc_assert_shorthand(sym,
+                        preproc_scan_define_value(), "")) then {
                   # Only fall back when no function-like syntax error occurred;
                   # otherwise we would create a spurious object-like binding.
                   if \(old := preproc_sym_table[sym]) ~=== value then {
@@ -282,7 +352,10 @@ procedure preproc_scan_directive()
                                    old)
                   } else {
                      preproc_sym_table[sym] := value
+                     if sym == "__test__" then
+                        preproc_imply_debug()
                      delete(preproc_fun_table, sym)
+                     delete(preproc_builtin_fun_table, sym)
                   }
                }
                }
@@ -295,8 +368,10 @@ procedure preproc_scan_directive()
             if /preproc_if_state then {
                 if sym := preproc_word() &
                         preproc_at_end() then {
+                    preproc_forget_implied_debug(sym)
                     delete(preproc_sym_table,sym)
                     delete(preproc_fun_table,sym)
+                    delete(preproc_builtin_fun_table,sym)
                 } else {
                     preproc_error()
                 }
@@ -511,7 +586,8 @@ procedure preproc_scan_text(done_set)
                         p := &pos
                         ident := tab(many(preproc_word_chars))
                         save_pos := &pos
-                        if fmacro := \preproc_fun_table[ident] then {
+                        if fmacro := \preproc_fun_table[ident] &
+                                not preproc_builtin_not_call(ident, p) then {
                             # done_set tracks the active expansion chain to
                             # prevent recursive self-expansion loops.
                             if /done_set |
@@ -532,16 +608,29 @@ procedure preproc_scan_text(done_set)
                             # still be treated as plain/object-like text.
                             &pos := save_pos
                         }
-                        if value := \preproc_sym_table[ident] then {
+                        if value := \preproc_sym_table[ident] &
+                                not preproc_builtin_not_call(ident, p) then {
                             if /done_set |
                                     {type(done_set) == "string" &
                                         done_set := set([done_set])
                                     not member(done_set,ident)} |
                                     {type(done_set) == "set" &
                                     not member(done_set,ident)} then {
-                                value ? value :=
-                                    preproc_scan_text(insert(copy(\done_set),
-                                                             ident) | ident)
+                                # An object-like macro that names a
+                                # function-like one, as $define assert
+                                # __assert does, takes the call after it,
+                                # as in C.
+                                if fmacro := \preproc_fun_table[value] &
+                                      not member(\done_set, value) &
+                                      value := preproc_expand_fmacro_call(
+                                         value, fmacro,
+                                         insert(insert(copy(\done_set) |
+                                            set(), ident), value)) then
+                                   &null
+                                else
+                                   value ? value :=
+                                      preproc_scan_text(insert(copy(\done_set),
+                                                               ident) | ident)
                                 result ||:= &subject[q:p] || value
                                 q := &pos
                             }
@@ -887,6 +976,8 @@ procedure preproc_expand_fmacro_call(name, fmacro, done_set)
       &pos := start_pos
       fail
    }
+   if member(preproc_builtin_fun_table, name) then
+      return preproc_expand_builtin_assert(name, args, done_set)
    if *args ~== *fmacro.params then {
       preproc_error("wrong number of args in macro call to " || name)
       fail
@@ -894,6 +985,122 @@ procedure preproc_expand_fmacro_call(name, fmacro, done_set)
    expanded := preproc_subst_fmacro(fmacro, args)
    # Re-scan expansion so nested macro calls are expanded in one pass.
    expanded ? return preproc_scan_text(done_set)
+end
+
+#
+# Succeeds when ident, at position p of &subject, is a built-in macro name,
+# or a macro that names one, used as something other than a call to it:
+# the name in a procedure or method heading, or a field name after ".".
+# With $define assert, a class's own assert method, o.assert(...), and a
+# procedure assert heading are then left as written.
+#
+procedure preproc_builtin_not_call(ident, p)
+   local s
+   member(preproc_builtin_fun_table, ident | \preproc_sym_table[ident]) | fail
+   s := trim(&subject[1:p], ' \t')
+   if s[-1] == "." then
+      return
+   return preproc_last_word(s) == ("procedure" | "method")
+end
+
+#
+# Returns the trailing identifier of s, if s ends in one.
+#
+procedure preproc_last_word(s)
+   local i
+   i := *s + 1
+   while i > 1 & any(preproc_word_chars, s[i - 1]) do
+      i -:= 1
+   if i <= *s then
+      return s[i:0]
+end
+
+#
+# Expands a call to the built-in __assert macro, whose arguments have
+# already been scanned into args (the condition and an optional label).
+#
+# Each expansion produces &null when the check passes, so the call means
+# the same thing in every mode and can stand wherever a statement can,
+# including a then or else branch:
+#   __test__   failure writes a diagnostic and fails out of the procedure
+#   __debug__  failure writes a diagnostic to &errout, then runtime error 100
+#   otherwise  (), the empty expression: no check, and the arguments are
+#              not evaluated.  Empty text would break "if c then assert(x)
+#              else ..." and would make the next line an else or do branch.
+#              As its own statement, () compiles to no code (icont, iconc).
+# The condition is evaluated once and never resumed.  The label is only
+# evaluated on failure; a label that fails or is &null is left out.
+# As with any function, a missing condition is &null and arguments past
+# the label are ignored by the check.
+#
+procedure preproc_expand_builtin_assert(name, args, done_set)
+   local cond, test, lbl, expanded, ds, a, c, k
+   # Read the condition and label as one line each.
+   every put(a := [], preproc_one_line(!args))
+   args := a
+   c := ("" ~== args[1]) | "&null"
+   test := "not (" || c || ")"
+   cond := preproc_quote_string(c)
+   lbl := (", ((\" \" || (\"\" ~== (string|image)(\\(" || \args[2] || ")))) | \"\")") | ""
+
+   if preproc_sym_enabled("__test__") then
+      expanded := "(if " || test || " then { write(\"[\", &file, \":\", " ||
+         "&line, \"] assertion failed (\", " || cond || ", \")\"" || lbl ||
+         "); fail } else &null)"
+   else if preproc_sym_enabled("__debug__") then
+      expanded := "(if " || test || " then { write(&errout, \"[\", &file, " ||
+         "\":\", &line, \"] assertion failed (\", " || cond || ", \")\"" || lbl ||
+         "); runerr(100, " || cond || ") } else &null)"
+   else
+      return "()"
+
+   # Rescan so macros in the arguments expand, including nested asserts:
+   # the expansion never names __assert or a macro for it as a call, so it
+   # cannot recurse.
+   if type(done_set) == "set" then
+      delete(ds := copy(done_set), name)
+   else
+      ds := set()
+   every k := key(preproc_sym_table) & preproc_sym_table[k] == name do
+      delete(ds, k)
+   # Assign (not return) inside ? so &subject/&pos of the caller are restored.
+   expanded ? expanded := preproc_scan_text(ds)
+   return expanded
+end
+
+#
+# s with each newline outside quotes, and the space around it, made one
+# space. A multiline assert then reads as one line: its message has no
+# line breaks, and &line and the error report the line the call is on.
+#
+procedure preproc_one_line(s)
+   local out, quote
+   out := ""
+   s ? {
+      while out ||:= tab(upto('\n"\'')) do {
+         if ="\n" then {
+            out := trim(out, ' \t\r') || " "
+            tab(many(' \t\r\n'))
+            }
+         else {
+            out ||:= (quote := move(1))
+            repeat {
+               out ||:= tab(upto('\\' ++ quote)) | {
+                  out ||:= tab(0)
+                  break
+                  }
+               if ="\\" then
+                  out ||:= "\\" || (move(1) | "")
+               else {
+                  out ||:= move(1)
+                  break
+                  }
+               }
+            }
+         }
+      out ||:= tab(0)
+      }
+   return out
 end
 
 #

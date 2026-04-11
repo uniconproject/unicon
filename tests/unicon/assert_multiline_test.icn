@@ -1,0 +1,25 @@
+# In testing mode, each assert is reported at the line it starts on,
+# also after a multiline assert that ends on the same line.
+$define __test__
+$define assert
+
+procedure second()
+   local x
+   x := 1
+   assert(x > 0,
+      "first"
+   ); assert(x = 2, "second")
+end
+
+procedure third()
+   local x
+   x := 1
+   assert(x = 3,
+      "third"); write("after third: ", &line)
+end
+
+procedure main()
+   second()
+   third()
+   write("end: ", &line)
+end

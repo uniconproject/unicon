@@ -42,6 +42,22 @@ static int sdl_ready;
 static char errbuf[512];
 
 /*
+ * On macOS, AppKit may only be used from the main thread, and SDL's
+ * Cocoa layer crashes otherwise.  There, calls from other threads that
+ * would touch the window system are refused (open) or deferred
+ * (events and presents happen when the main thread next polls).
+ * Elsewhere SDL is called from whichever thread asks, as Xlib is.
+ */
+static int offmain(void)
+{
+#ifdef __APPLE__
+   return sdl_ready && !SDL_IsMainThread();
+#else
+   return 0;
+#endif
+}
+
+/*
  * Translated events waiting to be returned (one SDL event can produce
  * several, e.g. a multi-character text input event).
  */
@@ -122,6 +138,51 @@ static void frame_offset(struct usdlwin *uw, int *left, int *top)
       *left = *top = 0;
 }
 
+#ifdef __APPLE__
+#include <dlfcn.h>
+
+/*
+ * SDL's Metal renderer gives its layer no color space, and macOS then
+ * shows the pixel values in the display's own color space.  On a wide
+ * gamut (P3) display that makes colors more saturated than the sRGB
+ * colors that X11, MS Windows and SDL elsewhere show.  Say that the
+ * pixels are sRGB, so macOS converts them for the display.
+ *
+ * The layer is an Objective-C object.  The few calls needed are looked
+ * up at run time (SDL has loaded the libraries), so that this file
+ * stays C and needs nothing more to link.
+ */
+static void srgb_output(SDL_Renderer *ren)
+{
+   void *layer = SDL_GetRenderMetalLayer(ren);
+   void *(*selname)(const char *) =
+      (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
+   void *(*getclass)(void *) =
+      (void *(*)(void *))dlsym(RTLD_DEFAULT, "object_getClass");
+   unsigned char (*responds)(void *, void *) =
+      (unsigned char (*)(void *, void *))dlsym(RTLD_DEFAULT,
+                                               "class_respondsToSelector");
+   void (*send)(void *, void *, void *) =
+      (void (*)(void *, void *, void *))dlsym(RTLD_DEFAULT, "objc_msgSend");
+   void *(*csname)(void *) =
+      (void *(*)(void *))dlsym(RTLD_DEFAULT, "CGColorSpaceCreateWithName");
+   void (*csfree)(void *) =
+      (void (*)(void *))dlsym(RTLD_DEFAULT, "CGColorSpaceRelease");
+   void **srgb = (void **)dlsym(RTLD_DEFAULT, "kCGColorSpaceSRGB");
+   void *sel, *cs;
+
+   if (layer == NULL || selname == NULL || getclass == NULL ||
+       responds == NULL || send == NULL || csname == NULL ||
+       csfree == NULL || srgb == NULL)
+      return;                           /* not Metal, or not found */
+   sel = selname("setColorspace:");
+   if (!responds(getclass(layer), sel) || (cs = csname(*srgb)) == NULL)
+      return;
+   send(layer, sel, cs);
+   csfree(cs);
+}
+#endif                                  /* __APPLE__ */
+
 struct usdlwin *usdl_open(char *title, int x, int y, int w, int h,
                           int flags, void *owner)
 {
@@ -129,6 +190,11 @@ struct usdlwin *usdl_open(char *title, int x, int y, int w, int h,
    SDL_WindowFlags wf = 0;
 
    if (!usdl_init()) return NULL;
+   if (offmain()) {
+      snprintf(errbuf, sizeof(errbuf),
+               "windows can only be opened by the main thread");
+      return NULL;
+      }
    uw = calloc(1, sizeof(struct usdlwin));
    if (uw == NULL) return NULL;
    if (flags & USDL_RESIZABLE)  wf |= SDL_WINDOW_RESIZABLE;
@@ -156,6 +222,9 @@ struct usdlwin *usdl_open(char *title, int x, int y, int w, int h,
       free(uw);
       return NULL;
       }
+#ifdef __APPLE__
+   srgb_output(uw->ren);
+#endif                                  /* __APPLE__ */
    SDL_SetPointerProperty(SDL_GetWindowProperties(uw->win), OWNER_PROP, uw);
    uw->owner = owner;
    uw->redraw = 1;
@@ -175,6 +244,13 @@ struct usdlwin *usdl_open(char *title, int x, int y, int w, int h,
          if (l || t)
             SDL_SetWindowPosition(uw->win, x + l, y + t);
          }
+      /*
+       * A program started from a terminal is not the active
+       * application on macOS; bring its new window to the front, as
+       * a window manager does for a new X11 window.
+       */
+      if (!(flags & USDL_MINIMIZED))
+         SDL_RaiseWindow(uw->win);
       }
    SDL_StartTextInput(uw->win);
    return uw;
@@ -279,7 +355,7 @@ void usdl_present(struct usdlwin *uw, struct ucanvas *c, int force)
    int ww, wh;
    SDL_FRect r;
 
-   if (uw == NULL || c == NULL) return;
+   if (uw == NULL || c == NULL || offmain()) return;
    if (!c->dirty && !uw->redraw) return;
    now = SDL_GetTicks();
    if (!force && now - uw->last_present < 30) return;
@@ -822,7 +898,7 @@ static void translate(SDL_Event *e)
 int usdl_poll(struct usdl_event *ev)
 {
    SDL_Event e;
-   if (!sdl_ready) return 0;
+   if (!sdl_ready || offmain()) return 0;
    for (;;) {
       while (pop_event(ev))
          if (ev->type != USDL_EV_NONE) return 1;
@@ -839,6 +915,10 @@ int usdl_wait(struct usdl_event *ev, int timeout_ms)
    SDL_Event e;
    Uint64 deadline = SDL_GetTicks() + (timeout_ms < 0 ? 0 : timeout_ms);
    if (!sdl_ready) return 0;
+   if (offmain()) {                     /* the main thread gets events */
+      SDL_Delay((timeout_ms < 0 || timeout_ms > 10) ? 10 : timeout_ms);
+      return 0;
+      }
    for (;;) {
       Sint32 left;
       while (pop_event(ev))

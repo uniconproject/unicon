@@ -171,6 +171,10 @@
    Feature(1, "_PNG", "PNG images")
 #endif                  /* HAVE_LIBPNG */
 
+#if defined(SDLGraphics) || (defined(XWindows) && defined(HAVE_LIBXPM))
+   Feature(1, "_XPM", "XPM images")
+#endif                  /* SDLGraphics || XWindows && HAVE_LIBXPM */
+
 #ifdef ISQL
    Feature(1, "_SQL", "SQL via ODBC")
 #endif                  /* ISQL */

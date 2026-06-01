@@ -36,6 +36,23 @@ procedure main()
    report("points", "black")
    EraseArea(w)
 
+   # MS Windows graphics draws lines with GDI and has color names of its
+   # own, so these checks of X11's lines and names are for the others
+   if not (&features == "MS Windows") then {
+      # a line of the default width, 1, is drawn as wider lines are, which
+      # gives a sloping line more pixels than a thin (width 0) line has
+      DrawLine(w, 2, 2, 42, 22)
+      report("sloping line", "black")
+      EraseArea(w)
+      # the dashes and gaps of a striped line: 4 pixels each
+      r := Clone(w, "bg=red", "linestyle=striped")
+      DrawLine(r, 4, 20, 44, 20)
+      Uncouple(r)
+      report("stripes fg", "black")
+      report("stripes bg", "red")
+      EraseArea(w)
+      }
+
    Fg(w, "red")
    FillRectangle(w, 5, 5, 20, 10)
    WAttrib(w, "drawop=reverse")
@@ -89,6 +106,30 @@ procedure main()
       write("color ", c, ": ", Fg(w), " ",
             if near(Pixel(w, 1, 1, 1, 1), ColorValue(c)) then "ok"
             else Pixel(w, 1, 1, 1, 1) || " is not " || ColorValue(c))
+      }
+
+   # X11's color names and its rgb: form name display colors
+   if not (&features == "MS Windows") then
+      every c := ["SteelBlue3", "rgb:4f/94/cd"] | ["gray50", "rgb:7f/7f/7f"] |
+                 ["Dark Slate Gray", "rgb:2f2f/4f4f/4f4f"] do
+         write("color ", c[1], ": ",
+               if ColorValue(w, c[1]) == ColorValue(w, c[2]) then "ok"
+               else (ColorValue(w, c[1]) | "none") || " is not " ||
+                    (ColorValue(w, c[2]) | "none"))
+
+   # a color specification can be longer than any buffer for its name,
+   # as with leading zeros; it is still that color
+   if not (&features == "MS Windows") then {
+      Fg(w, repl("0", 300) || "65535,0,0") | write("long color failed")
+      DrawPoint(w, 1, 1)
+      write("long color: ",
+            if not near(Pixel(w, 1, 1, 1, 1), ColorValue("red")) then
+               Pixel(w, 1, 1, 1, 1) || " is not red"
+            else if *WAttrib(w, "fg") > 100 then
+               "named by " || *WAttrib(w, "fg") || " characters"
+            else "ok")
+      Fg(w, "black")
+      EraseArea(w)
       }
 
    Enqueue(w, "a", 3, 4)

@@ -3,10 +3,11 @@
 # colors, events, text, image file round trips, and 3D.  The other programs
 # here (gpxtest.icn and friends) are run by hand; see README.
 #
-# X11 needs a display: $DISPLAY when it is set, or else, where xvfb-run is
-# installed, a private Xvfb server for each test.  3D needs GLX there; Mesa
-# provides it in software.  MS Windows graphics runs the 2D tests on the
-# desktop.  Other builds, and X11 with no display at all, skip the suite.
+# SDL graphics runs them on SDL's offscreen video driver, so it needs no
+# display.  X11 needs one: $DISPLAY when it is set, or else, where xvfb-run
+# is installed, a private Xvfb server for each test.  3D needs GLX there;
+# Mesa provides it in software.  MS Windows graphics runs the 2D tests on
+# the desktop.  Other builds, and X11 with no display at all, skip the suite.
 #
 
 include ../Makedefs
@@ -18,6 +19,11 @@ UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
 
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
+
+ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
+TARGETS = $(GFXTESTS)
+TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
@@ -43,7 +49,8 @@ endif
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
-	@echo "Graphics tests need X11 with a display or xvfb-run, or MS Windows graphics."
+	@echo "Graphics tests need SDL graphics, X11 with a display or xvfb-run,"
+	@echo "or MS Windows graphics."
 	@echo "SKIP: graphics tests"
 
 TARGETS = skip

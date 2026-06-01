@@ -2,7 +2,7 @@
 # Text, checked without comparing glyphs, which differ from font to font:
 # the font metrics must agree with each other, and the ink of drawn text
 # must fall where the metrics say.  Checked with the window's default text
-# and, where Xft is built in, with antialiased (aa=on) text.
+# and, where Xft or SDL graphics is built in, with antialiased (aa=on) text.
 #
 global w, wd, ht
 
@@ -12,25 +12,28 @@ procedure main()
    w := open("gfxtext", "g", "size=" || wd || "," || ht, "canvas=hidden",
              "bg=white", "fg=black") | stop("no window")
    textchecks("text")
-   if &features == "Xft" then {
+   if &features == ("Xft" | "SDL graphics") then {
       WAttrib(w, "aa=on") | write("aa=on failed")
       write("aa is ", WAttrib(w, "aa"))
       textchecks("smooth text")
-      # a face found by fontconfig, in two sizes
+      # a face found by fontconfig, or by SDL graphics, in two sizes
       Font(w, "mono,12") | write("font mono,12 failed")
       textchecks("smooth mono 12")
       Font(w, "sans,24") | write("font sans,24 failed")
       textchecks("smooth sans 24")
+      }
+   else {                               # not built in
+      write("aa is on")
+      every write("smooth " || ("text" | "mono 12" | "sans 24") || ": ok")
+      }
+   if &features == "Xft" then {
       # aa=off loads the font again as a core X font, or the default one
       # where the server has no core font for it
       WAttrib(w, "aa=off") | write("aa=off failed")
       write("aa is ", WAttrib(w, "aa"))
       }
-   else {                               # not built in
-      write("aa is on")
-      every write("smooth " || ("text" | "mono 12" | "sans 24") || ": ok")
+   else                       # not built in, or always on, as in SDL
       write("aa is off")
-      }
    close(w)
 end
 

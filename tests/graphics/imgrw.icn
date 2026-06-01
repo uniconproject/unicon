@@ -20,6 +20,38 @@ procedure main()
    DrawLine(w, 0, 47, 63, 0)
    FillCircle(w, 40, 30, 10)
    roundtrip(w, r, "xbm")
+   xbmforms(r)
+end
+
+#
+# XBM files as other programs write them: names with no prefix, and the
+# X10 format (16-bit units) with a prefix that itself holds "_bits".
+#
+procedure xbmforms(r)
+   local fn, fd, t, x, y, s
+   if not (&features == ("X Windows" | "SDL graphics")) then
+      return write("xbm forms: ok")     # not built in
+   fn := "local/imgrw2.xbm"
+   every t := !["#define width 9\n#define height 2\n" ||
+               "static char bits[] = {\n 0xff, 0x01, 0x01, 0x00 };\n",
+               "#define my_bits_width 9\n#define my_bits_height 2\n" ||
+               "static short my_bits_bits[] = {\n 0x01ff, 0x0001 };\n"] do {
+      fd := open(fn, "w") | return write("xbm forms: cannot write")
+      writes(fd, t)
+      close(fd)
+      Fg(r, "black")
+      Bg(r, "white")
+      EraseArea(r)
+      ReadImage(r, fn) | return write("xbm forms: read failed")
+      s := ""
+      every y := 0 to 1 do
+         every x := 0 to 8 do
+            s ||:= if Pixel(r, x, y, 1, 1) == "0,0,0" then "1" else "0"
+      if s ~== "111111111100000000" then
+         return write("xbm forms: read as ", s)
+      }
+   remove(fn)
+   write("xbm forms: ok")
 end
 
 procedure paint(w)
@@ -45,7 +77,7 @@ procedure roundtrip(w, r, f)
    if (f == "png" & not (&features == "PNG images")) |
       (f == "jpg" & not (&features == "JPEG images")) |
       (f == "xpm" & not (&features == "XPM images")) |
-      (f == "xbm" & not (&features == "X Windows")) then
+      (f == "xbm" & not (&features == ("X Windows" | "SDL graphics"))) then
       return write(f, ": ok")           # not built in
    fn := "local/imgrw." || f
    WriteImage(w, fn) | return write(f, ": write failed")

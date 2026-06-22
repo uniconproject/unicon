@@ -4,10 +4,11 @@
 # here (gpxtest.icn and friends) are run by hand; see README.
 #
 # SDL graphics runs them on SDL's offscreen video driver, so it needs no
-# display.  X11 needs one: $DISPLAY when it is set, or else, where xvfb-run
-# is installed, a private Xvfb server for each test.  3D needs GLX there;
-# Mesa provides it in software.  MS Windows graphics runs the 2D tests on
-# the desktop.  Other builds, and X11 with no display at all, skip the suite.
+# display; 3D there needs EGL, which Linux has.  X11 needs a display:
+# $DISPLAY when it is set, or else, where xvfb-run is installed, a private
+# Xvfb server for each test.  3D needs GLX there; Mesa provides it in
+# software.  MS Windows graphics runs the 2D tests on the desktop.  Other
+# builds, and X11 with no display at all, skip the suite.
 #
 
 include ../Makedefs
@@ -22,6 +23,12 @@ TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 TARGETS = $(GFXTESTS)
+# 3D on the offscreen driver needs EGL, as on Linux
+ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
+ifeq ($(filter Darwin Windows,$(TOS)),)
+TARGETS += gl3d
+endif
+endif
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 endif
 

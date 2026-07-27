@@ -293,19 +293,20 @@ jobs:
       fail-fast: false
       matrix:
         cfg:
-        -  { os: 'ubuntu:22.04',  name: 'Ubuntu 22.04',   opt: '--enable-werror' }
-        -  { os: 'ubuntu:24.04',  name: 'Ubuntu 24.04',   opt: '--enable-werror' }
-        -  { os: 'ubuntu:26.04',  name: 'Ubuntu 26.04',   opt: '--enable-werror' }
-        -  { os: 'fedora:44',     name: 'Fedora 44',      opt: '--enable-werror' }
+        # The Linux builds enable network namespaces, which are off by default.
+        -  { os: 'ubuntu:22.04',  name: 'Ubuntu 22.04',   opt: '--enable-werror --enable-netns' }
+        -  { os: 'ubuntu:24.04',  name: 'Ubuntu 24.04',   opt: '--enable-werror --enable-netns' }
+        -  { os: 'ubuntu:26.04',  name: 'Ubuntu 26.04',   opt: '--enable-werror --enable-netns' }
+        -  { os: 'fedora:44',     name: 'Fedora 44',      opt: '--enable-werror --enable-netns' }
         # One runner builds Debian 13 twice: X11 in the tree, and SDL out
         # of tree, from a clone, one after the other.  Both say which graphics they
         # want, since the runner has the packages for both.
-        -  { os: 'debian:13',     name: 'Debian 13',      opt: '--enable-werror --disable-sdl-graphics', tree: 'X11',
-             oot: 'SDL', ootopt: '--enable-werror --enable-sdl-graphics' }
-        -  { os: 'debian:12',     name: 'Debian 12',      opt: '--enable-werror' }
-        -  { os: 'rockylinux:9',  name: 'Rocky Linux 9',  opt: '--enable-werror' }
-        -  { os: 'oraclelinux:8', name: 'Oracle Linux 8', opt: '--enable-werror' }
-        -  { os: 'alpine:latest', name: 'Alpine Latest',  opt: '' }
+        -  { os: 'debian:13',     name: 'Debian 13',      opt: '--enable-werror --disable-sdl-graphics --enable-netns', tree: 'X11',
+             oot: 'SDL', ootopt: '--enable-werror --enable-sdl-graphics --enable-netns' }
+        -  { os: 'debian:12',     name: 'Debian 12',      opt: '--enable-werror --enable-netns' }
+        -  { os: 'rockylinux:9',  name: 'Rocky Linux 9',  opt: '--enable-werror --enable-netns' }
+        -  { os: 'oraclelinux:8', name: 'Oracle Linux 8', opt: '--enable-werror --enable-netns' }
+        -  { os: 'alpine:latest', name: 'Alpine Latest',  opt: '--enable-netns' }
     steps:
 
     - name: Install git for checkout
@@ -841,10 +842,10 @@ jobs:
       matrix:
         cfg:
         # Data races in the runtime; tests/thread/tsan.supp lists what the tests do on purpose.
-        -  { os: ubuntu-latest,    name: 'Thread Sanitizer',    opt: '--enable-tsan --enable-debug', runs: 1, heap: '' }
+        -  { os: ubuntu-latest,    name: 'Thread Sanitizer',    opt: '--enable-tsan --enable-debug --enable-netns', runs: 1, heap: '' }
         # Small heaps make collections frequent, so threads keep meeting the collector.
-        -  { os: ubuntu-latest,    name: 'Thread Stress',       opt: '--enable-werror', runs: 5, heap: 300000 }
-        -  { os: ubuntu-24.04-arm, name: 'Thread Stress arm64', opt: '--enable-werror', runs: 5, heap: 300000 }
+        -  { os: ubuntu-latest,    name: 'Thread Stress',       opt: '--enable-werror --enable-netns', runs: 5, heap: 300000 }
+        -  { os: ubuntu-24.04-arm, name: 'Thread Stress arm64', opt: '--enable-werror --enable-netns', runs: 5, heap: 300000 }
 
     steps:
     - name: Checkout

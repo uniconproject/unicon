@@ -800,6 +800,7 @@ enable_ssl
 enable_ssh
 enable_audio
 enable_voip
+enable_netns
 enable_plugins
 enable_iconc
 enable_stdc
@@ -1497,6 +1498,8 @@ Optional Features:
   --disable-ssh           No SSH support
   --disable-audio         No audio support
   --disable-voip          No VOIP support
+  --enable-netns          Linux network namespaces, open() mode "j" (default:
+                          disabled)
   --disable-plugins       No loadfunc or plugins support
   --disable-iconc         Don't build Unicon Compiler (Iconc/Uniconc)
   --disable-stdc          Disable the default std C compiler option
@@ -3760,6 +3763,14 @@ then :
   enableval=$enable_voip; voip=$enableval
 else $as_nop
   voip=on
+fi
+
+# Check whether --enable-netns was given.
+if test ${enable_netns+y}
+then :
+  enableval=$enable_netns; netns=$enableval
+else $as_nop
+  netns=no
 fi
 
 # Check whether --enable-plugins was given.
@@ -11261,6 +11272,51 @@ printf "%s\n" "#define HAVE_CRYPT 1" >>confdefs.h
 
 fi
 
+
+# Linux network namespaces (unshare/setns CLONE_NEWNET), with --enable-netns.
+# Without them, open() with mode "j" fails with error 1045.
+cv_netns=no
+if test "x$netns" = "xyes" || test "x$netns" = "xon" ; then
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for Linux network namespace support" >&5
+printf %s "checking for Linux network namespace support... " >&6; }
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#define _GNU_SOURCE
+#include <sched.h>
+#include <sys/mount.h>
+
+int
+main (void)
+{
+
+  unshare(CLONE_NEWNET);
+  setns(-1, CLONE_NEWNET);
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+
+
+printf "%s\n" "#define HAVE_NETNS 1" >>confdefs.h
+
+  cv_netns=yes
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+else $as_nop
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+  as_fn_error $? "--enable-netns needs Linux network namespaces (unshare and setns)" "$LINENO" 5
+
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
 
 if test "x$multiprograms" = "xno"; then
 
@@ -24668,6 +24724,12 @@ else
   sshtmp=" ! SSH"
 fi
 
+if test "x$cv_netns" = "xyes" ; then
+  nstmp=" + Network namespaces"
+else
+  nstmp=" ! Network namespaces"
+fi
+
 revision=`UNICON_TOP_BUILDDIR="$ac_pwd" "$srcdir/config/scripts/version.sh" "revision"`
 
 san_summary=""
@@ -24712,6 +24774,7 @@ $vtmp
 $dtmp
 $stmp
 $sshtmp
+$nstmp
 EOF
 
 

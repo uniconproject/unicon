@@ -180,6 +180,9 @@ AC_ARG_ENABLE([audio],
 AC_ARG_ENABLE([voip],
 	[AS_HELP_STRING([--disable-voip], [No VOIP support])],
 			[voip=$enableval], [voip=on])
+AC_ARG_ENABLE([netns],
+	[AS_HELP_STRING([--enable-netns], [Linux network namespaces, open() mode "j" (default: disabled)])],
+			[netns=$enableval], [netns=no])
 AC_ARG_ENABLE([plugins],
 	[AS_HELP_STRING([--disable-plugins], [No loadfunc or plugins support])],
 			[plugins=$enableval], [plugins=on])
@@ -1025,6 +1028,28 @@ AC_SEARCH_LIBS([getaddrinfo],[socket],
 AC_SEARCH_LIBS([crypt],[crypt],
 	[AC_DEFINE([HAVE_CRYPT], [1], [crypt])])
 
+# Linux network namespaces (unshare/setns CLONE_NEWNET), with --enable-netns.
+# Without them, open() with mode "j" fails with error 1045.
+cv_netns=no
+if test "x$netns" = "xyes" || test "x$netns" = "xon" ; then
+AC_MSG_CHECKING([for Linux network namespace support])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#define _GNU_SOURCE
+#include <sched.h>
+#include <sys/mount.h>
+]], [[
+  unshare(CLONE_NEWNET);
+  setns(-1, CLONE_NEWNET);
+]])], [
+  AC_DEFINE([HAVE_NETNS], [1], [Linux network namespaces (unshare/setns)])
+  cv_netns=yes
+  AC_MSG_RESULT([yes])
+], [
+  AC_MSG_RESULT([no])
+  AC_MSG_ERROR([--enable-netns needs Linux network namespaces (unshare and setns)])
+])
+fi
+
 if test "x$multiprograms" = "xno"; then
   AC_DEFINE([NoMultiProgram], [1], [No MultiProgram])
 fi
@@ -1833,6 +1858,12 @@ else
   sshtmp=" ! SSH"
 fi
 
+if test "x$cv_netns" = "xyes" ; then
+  nstmp=" + Network namespaces"
+else
+  nstmp=" ! Network namespaces"
+fi
+
 revision=`UNICON_TOP_BUILDDIR="$ac_pwd" "$srcdir/config/scripts/version.sh" "revision"`
 
 san_summary=""
@@ -1877,6 +1908,7 @@ $vtmp
 $dtmp
 $stmp
 $sshtmp
+$nstmp
 EOF
 
 

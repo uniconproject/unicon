@@ -485,6 +485,11 @@ struct errtab errtab[] = {
    1335, "SFTP error",
 #endif                                  /* HAVE_LIBSSH */
 
+#if HAVE_NETNS
+   1336, "bad netns status field",
+   1337, "user namespace needs a single-threaded program",
+#endif                                  /* HAVE_NETNS */
+
 /*
  * End of operating-system specific code.
  */

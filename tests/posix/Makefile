@@ -61,14 +61,24 @@ IGNORE=
 #   trapedge    fork(), kill() and SIGUSR1/SIGURG.
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
+#   netns       Linux network namespaces.
 #
-WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge sockreuse
+# netns: HAVE_NETNS ("Network namespaces"); needs CAP_NET_ADMIN or userns.
+ifneq ($(UCFEAT),)
+ifeq ($(findstring Network namespaces,$(UCFEAT)),)
+SKIP += netns
+endif
+endif
+
+WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge sockreuse netns
 
 # iconc still runs a trapped signal's handler inside the OS signal
 # handler: compiled code has no instruction loop where it could wait.
 CSKIP=trapsig
 
-BSDSKIP=pty_uni uxsocket
+BSDSKIP=pty_uni uxsocket netns
+
+MACOSSKIP=netns
 
 # default is to run all tests, using icont
 Test:  DoTest

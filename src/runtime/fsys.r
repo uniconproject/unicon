@@ -2066,7 +2066,7 @@ Deliberate Syntax Error
 #ifdef PosixFns
       {
 #if HAVE_LIBSSL
-        SSL *ssl;
+        SSL *ssl = NULL;
         SSL_CTX *ctx = NULL;
 #endif                                  /* HAVE_LIBSSL */
 #if HAVE_LIBSSH
@@ -2237,6 +2237,11 @@ Deliberate Syntax Error
                if(fd > 0 && status & Fs_Encrypt) {
                  int err;
                  C_integer hs_timeout = TLS_HANDSHAKE_LIMIT;
+                 if (ctx == NULL) {
+                    if (sock_purge(fd))
+                       sock_close(fd);
+                    fail;
+                    }
                  ssl = SSL_new(ctx);
                   if (ssl == NULL) {
                     set_ssl_context_errortext(0, NULL);
@@ -2354,6 +2359,10 @@ Deliberate Syntax Error
 #if HAVE_LIBSSL
                if(fd > 0 && status & Fs_Encrypt){
                   int err;
+                  if (ctx == NULL) {
+                    sock_close(fd);
+                    fail;
+                    }
                   ssl = SSL_new(ctx);
                   if (ssl == NULL) {
                     set_ssl_context_errortext(0, NULL);

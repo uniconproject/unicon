@@ -13,6 +13,7 @@ static void showlevel (register int n);
 #if !COMPILER
 static void ttrace      (FILE *f);
 #endif                                  /* !COMPILER */
+static int assert_trace (FILE *f, word nargs, dptr args);
 static void xtrace
    (struct b_proc *bp, word nargs, dptr arg, int pline, char *pfile, FILE *logfile);
 
@@ -141,7 +142,11 @@ void optrace(FILE *f, char *opname, int opkind, int nargs, dptr args)
       deref(&args[i], &d[i]);
 
    fprintf(f, "   ");
-   if (opkind == 'F') {
+   if (opkind == 'F' && !strcmp(opname, "runerr") &&
+       assert_trace(f, nargs, args)) {
+      /* A built-in assert: shown as the assert call. */
+      }
+   else if (opkind == 'F') {
       fprintf(f, "%s(", opname);
       for (i = 0; i < nargs; i++) {
          struct descrip a;
@@ -197,6 +202,46 @@ void optrace(FILE *f, char *opname, int opkind, int nargs, dptr args)
    fflush(f);
    }
 #endif                                  /* COMPILER */
+
+/*
+ * Preprocessor assert uses runerr(219, payload).  The payload starts with
+ *  char(28), and an optional label follows char(30) (see preproce.icn).
+ *  If args holds the nargs arguments of that runerr call, print it to f
+ *  as the source-like assert(expr, "label") and succeed.  A plain
+ *  runerr(219, x) has no marker and is left to the caller.
+ */
+static int assert_trace(FILE *f, word nargs, dptr args)
+   {
+   struct descrip d;
+   word slen, i, j;
+   char *s;
+   CURTSTATE();
+
+   if (nargs < 2 || k_errornumber != 219)
+      return 0;
+   deref(&args[1], &d);
+   if (!is:string(d) || StrLen(d) == 0 ||
+       (unsigned char)StrLoc(d)[0] != 28)
+      return 0;
+   slen = StrLen(d);
+   s = StrLoc(d);
+   for (i = 1; i < slen; i++)
+      if ((unsigned char)s[i] == 30)
+         break;
+   fprintf(f, "assert(");
+   fwrite(s + 1, sizeof(char), (size_t)(i - 1), f);
+   if (i < slen) {
+      fprintf(f, ", \"");
+      for (j = i + 1; j < slen; j++) {
+         if (s[j] == '"' || s[j] == '\\')
+            putc('\\', f);
+         putc(s[j], f);
+         }
+      putc('"', f);
+      }
+   putc(')', f);
+   return 1;
+   }
 
 /*
  * xtrace - procedure *bp is being called with nargs arguments, the first
@@ -779,6 +824,10 @@ extern struct b_proc *opblks[];
          nargs = xnargs;
          if (xargp[0].dword == D_Proc) {
             bp = BlkD(*xargp, Proc);
+            if (bp && StrLen(bp->pname) == 6 &&
+                !strncmp(StrLoc(bp->pname), "runerr", 6) &&
+                assert_trace(f, nargs, xargp + 1))
+               break;
             if (bp)
             putstr(f, &(bp->pname));
             else fprintf(f,"???");

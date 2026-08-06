@@ -1,19 +1,26 @@
-# __test__ implies __debug__; an explicit __debug__ replaces the implied one,
-# and $undef __test__ removes only the __debug__ it implied.
+# __test__ and __debug__ are separate symbols: defining one does not
+# define the other.  With both defined, assert works in test mode.
 
 $define __test__
-$undef __test__
 $ifdef __debug__
-$error __debug__ outlived the __test__ that implied it
+$error __test__ defined __debug__
+$endif
+$undef __test__
+
+$define __debug__
+$ifdef __test__
+$error __debug__ defined __test__
 $endif
 
 $define __test__
-$define __debug__ 2
-$undef __test__
-$ifndef __debug__
-$error the explicit __debug__ was removed with __test__
-$endif
+$define assert
+
+procedure check()
+   assert(1 = 2, "both defined: test mode")
+   write("not reached")
+end
 
 procedure main()
-   write("__debug__ is ", __debug__)
+   check()
+   write("done")
 end

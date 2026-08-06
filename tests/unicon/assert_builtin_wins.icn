@@ -12,6 +12,7 @@ procedure main()
    failed()
    param(write)
    local_one()
+   names("abc", 0, 1, 2)
    C().run()
    C().assert(1, "obj.assert is still the method")
    write("done")
@@ -30,6 +31,11 @@ procedure local_one()
    local assert
    assert := write
    assert(1 = 2, "built-in, not the local")
+end
+
+# Variables named like the functions the check uses do not change it.
+procedure names(string, n, image, char)
+   assert(n > 0, "n is " || n)
 end
 
 class C()

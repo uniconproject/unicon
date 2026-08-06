@@ -1,0 +1,121 @@
+$define __test__
+$define assert
+$define FIVE 2 + 3
+
+#
+# A failed assert of one comparison shows the values of both sides.
+# A failed assert ends its procedure, so each case has its own.
+#
+record point(x, y)
+
+class Box(w)
+   method check(n)
+      assert(w = n, "box width")
+      return
+   end
+end
+
+procedure c_numbers()
+   local x
+   x := 2
+   assert(x = 3)
+end
+
+procedure c_label()
+   local s
+   s := "hello"
+   assert(s == "help", "greeting")
+end
+
+procedure c_size()
+   assert(*[1, 2, 3] > 5)
+end
+
+procedure c_arith()
+   local x
+   x := 2
+   assert((x + 1) * 2 = 7)
+end
+
+procedure c_field()
+   assert(point(1, 2).y ~= 2)
+end
+
+procedure c_negative()
+   local x
+   x := 2
+   assert(-x = -1)
+end
+
+procedure c_null()
+   assert(&null === 3)
+end
+
+procedure c_long()
+   assert(repl("ab", 50) == "x")
+end
+
+procedure c_method()
+   Box(4).check(5)
+end
+
+procedure c_same_text()
+   # Nothing to add when the values read as the condition does.
+   assert(2 = 3)
+end
+
+procedure c_operand_fails()
+   # An operand that fails builds no pair.
+   assert([1, 2, 3][7] = 1)
+end
+
+procedure c_chain()
+   local x
+   x := 2
+   assert(1 < x < 2)
+end
+
+procedure c_alternation()
+   local x
+   x := 2
+   assert(x = 1 | x = 5)
+end
+
+procedure c_macro()
+   local x
+   x := 2
+   # A macro operand keeps its textual meaning: x * 2 + 3 = 11.
+   assert(x * FIVE = 11)
+end
+
+procedure c_generator()
+   # The last pair compared is shown.
+   assert(![1, 2, 3] = 9)
+end
+
+procedure c_order()
+   local x
+   x := 2
+   # Both operands are dereferenced after both are evaluated.
+   assert(x = (x := 3))
+   write("c_order: passed")
+end
+
+procedure c_literal_first()
+   local s
+   s := "hello"
+   assert("help" == s)
+end
+
+procedure c_literal_operand()
+   local s
+   s := "ab"
+   assert(*"abc" = *s)
+end
+
+procedure main()
+   every (c_numbers | c_label | c_size | c_arith | c_field | c_negative |
+          c_null | c_long | c_method | c_same_text | c_operand_fails |
+          c_chain | c_alternation | c_macro | c_generator | c_order | c_literal_first |
+          c_literal_operand)()
+end

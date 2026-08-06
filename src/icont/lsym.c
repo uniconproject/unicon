@@ -183,7 +183,8 @@ void putlocal(int n, word id, int flags, int imperror, word procname)
          }
 
       else {                                    /* implicit local */
-         if (imperror)
+         /* __assert_v is the local that built-in assert uses. */
+         if (imperror && strcmp(&lsspace[id], "__assert_v") != 0)
             lwarn(&lsspace[id], "undeclared identifier, procedure ",
                &lsspace[procname]);
          lp->l_flag = F_Dynamic;

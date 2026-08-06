@@ -103,6 +103,8 @@ int             array_asgn      (dptr dest, const dptr src);
 int             cplist2realarray(dptr dp, dptr dp2, word i, word j,
                                  word how);
 #endif                                  /* Arrays */
+void            assert_payload  (int n, dptr x, dptr res);
+void            assert_summary  (int *status);
 int             bfunc           (void);
 struct b_proc   *bi_strprc      (dptr s, C_integer arity);
 #if __clang__ || __GNUC__
@@ -362,6 +364,7 @@ void            new_context     (int fsig, dptr cargp); /* w/o CoExpr: a stub*/
 int             numcmp          (dptr dp1,dptr dp2,dptr dp3);
 void            openlog         (char *p);
 void            outimage        (FILE *f,dptr dp,int noimage);
+void            outimage_brief  (FILE *f,dptr dp,int noimage);
 #ifdef PatternType
 
 union block     *pattern_make_pelem     (int stck_size, struct b_pelem * pe);
@@ -1230,6 +1233,9 @@ int unix_tty_set_raw            (int fd, int raw);
    void rtrace                  (void);
    void strace                  (void);
    void tracebk                 (struct p_frame *lcl_pfp, dptr argp, FILE *fd);
+   void assert_tracebk          (FILE *f, struct p_frame *lcl_pfp, dptr argp,
+                                 char *opname, int opkind, int nargs,
+                                 dptr args);
    int  xdisp                   (struct p_frame *fp, dptr dp, int n, FILE *f);
 
 #else                                   /* COMPILER */
@@ -1252,6 +1258,8 @@ int unix_tty_set_raw            (int fd, int raw);
    void rtrace                  (dptr dp, dptr rval);
    void strace                  (dptr dp, dptr rval);
    void tracebk                 (struct pf_marker *lcl_pfp, dptr argp, FILE *fd);
+   void assert_tracebk          (FILE *f, struct pf_marker *lcl_pfp,
+                                 dptr argp);
    int  xdisp                   (struct pf_marker *fp, dptr dp, int n, FILE *f);
 
    #define Fargs dptr cargp

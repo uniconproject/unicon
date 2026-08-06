@@ -13,8 +13,10 @@ static void showlevel (register int n);
 #if !COMPILER
 static void ttrace      (FILE *f);
 #endif                                  /* !COMPILER */
+static int assert_trace (FILE *f, word nargs, dptr args);
 static void xtrace
-   (struct b_proc *bp, word nargs, dptr arg, int pline, char *pfile, FILE *logfile);
+   (struct b_proc *bp, word nargs, dptr arg, int pline, char *pfile,
+    FILE *out, FILE *logfile);
 
 /*
  * tracebk - print a trace of procedure calls.
@@ -62,7 +64,7 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
          debug = PFDebug(*f);
          cproc = debug->proc;
          xtrace(cproc, (word)abs((int)cproc->nparam), argp, debug->old_line,
-            debug->old_fname, logfptr);
+            debug->old_fname, stderr, logfptr);
          }
       return;
       }
@@ -74,7 +76,7 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
       debug = PFDebug(*frames[i]);
       cproc = debug->proc;
       xtrace(cproc, (word)abs((int)cproc->nparam), args[i], debug->old_line,
-         debug->old_fname, logfptr);
+         debug->old_fname, stderr, logfptr);
       }
    free(frames);
    free(args);
@@ -106,7 +108,7 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
       --cipc.op;
 
       xtrace(cproc, pfp->pf_nargs, &arg[0], findline(cipc.opnd),
-        findfile(cipc.opnd), logfptr);
+        findfile(cipc.opnd), stderr, logfptr);
 
       /*
        * On the last call, show both the call and the offending expression.
@@ -126,6 +128,74 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
 #endif                                  /* COMPILER */
    }
 
+/*
+ * assert_tracebk - write the trace of procedure calls of a failed assert
+ *  in test mode to f, oldest call first, ending with the assert.  Unlike
+ *  tracebk(), it leaves the frames as they are, since the program goes on.
+ */
+#if COMPILER
+void assert_tracebk(FILE *f, struct p_frame *lcl_pfp, dptr argp,
+                    char *opname, int opkind, int nargs, dptr args)
+   {
+   struct debug *debug;
+   struct p_frame *fr, **frames;
+   dptr *fargs;
+   word n, i;
+
+   for (n = 0, fr = lcl_pfp; fr != NULL; fr = fr->old_pfp)
+      n++;
+   frames = (struct p_frame **)malloc((n + 1) * sizeof(struct p_frame *));
+   fargs = (dptr *)malloc((n + 1) * sizeof(dptr));
+   if (frames != NULL && fargs != NULL) {
+      for (i = n, fr = lcl_pfp; fr != NULL; argp = fr->old_argp,
+            fr = fr->old_pfp) {
+         frames[--i] = fr;
+         fargs[i] = argp;
+         }
+      for (i = 0; i < n; i++) {
+         debug = PFDebug(*frames[i]);
+         xtrace(debug->proc, (word)abs((int)debug->proc->nparam), fargs[i],
+            debug->old_line, debug->old_fname, f, NULL);
+         }
+      }
+   free(frames);
+   free(fargs);
+   if (opname != NULL)
+      optrace(f, opname, opkind, nargs, args);
+   }
+#else                                   /* COMPILER */
+void assert_tracebk(FILE *f, struct pf_marker *lcl_pfp, dptr argp)
+   {
+   struct pf_marker *p, **frames;
+   dptr arg;
+   inst cipc;
+   word n, i;
+
+   for (n = 0, p = lcl_pfp; p != NULL; p = p->pf_pfp)
+      n++;
+   frames = (struct pf_marker **)malloc((n + 1) *
+                                        sizeof(struct pf_marker *));
+   if (frames != NULL) {
+      for (i = n, p = lcl_pfp; p != NULL; p = p->pf_pfp)
+         frames[--i] = p;
+      for (i = 0; i < n; i++) {
+         p = frames[i];
+         arg = &((dptr)p)[-(p->pf_nargs) - 1];
+         /*
+          * The ipc in the procedure frame points after the "invoke n".
+          */
+         cipc = p->pf_ipc;
+         --cipc.opnd;
+         --cipc.op;
+         xtrace((struct b_proc *)BlkLoc(arg[0]), p->pf_nargs, &arg[0],
+            findline(cipc.opnd), findfile(cipc.opnd), f, NULL);
+         }
+      free(frames);
+      }
+   ttrace(f);
+   }
+#endif                                  /* COMPILER */
+
 #if COMPILER
 /*
  * optrace - show the offending expression at the end of a compiled
@@ -141,7 +211,11 @@ void optrace(FILE *f, char *opname, int opkind, int nargs, dptr args)
       deref(&args[i], &d[i]);
 
    fprintf(f, "   ");
-   if (opkind == 'F') {
+   if (opkind == 'F' && !strcmp(opname, "runerr") &&
+       assert_trace(f, nargs, args)) {
+      /* A built-in assert: shown as the assert call. */
+      }
+   else if (opkind == 'F') {
       fprintf(f, "%s(", opname);
       for (i = 0; i < nargs; i++) {
          struct descrip a;
@@ -199,65 +273,157 @@ void optrace(FILE *f, char *opname, int opkind, int nargs, dptr args)
 #endif                                  /* COMPILER */
 
 /*
+ * Preprocessor assert uses runerr(219, payload[, label, ...]).  The
+ *  payload starts with char(28), and the label is the third argument.
+ *  In test mode it starts with char(29) and the location of the assert,
+ *  ended by char(31).  The values of a failed comparison follow char(31)
+ *  after the expression.  If args holds the nargs arguments of that runerr
+ *  call, print it to f as the source-like assert(expr, "label") and
+ *  succeed.  A plain runerr(219, x) has no marker and is left to the
+ *  caller.
+ */
+static int assert_trace(FILE *f, word nargs, dptr args)
+   {
+   struct descrip d;
+   word slen, i, j, start;
+   char *s;
+
+   if (nargs < 2)
+      return 0;
+   deref(&args[0], &d);
+   if (!is:integer(d) || IntVal(d) != 219)
+      return 0;
+   deref(&args[1], &d);
+   if (!is:string(d) || StrLen(d) == 0)
+      return 0;
+   slen = StrLen(d);
+   s = StrLoc(d);
+   if ((unsigned char)s[0] == 28)
+      start = 1;
+   else if ((unsigned char)s[0] == 29) {
+      for (start = 1; start < slen; start++)
+         if ((unsigned char)s[start] == 31)
+            break;
+      start++;
+      }
+   else
+      return 0;
+   for (i = start; i < slen; i++)
+      if ((unsigned char)s[i] == 30 || (unsigned char)s[i] == 31)
+         break;
+   fprintf(f, "assert(");
+   if (i > start)
+      fwrite(s + start, sizeof(char), (size_t)(i - start), f);
+   /* The values of a failed comparison (after char(31)) are left out. */
+   while (i < slen && (unsigned char)s[i] != 30)
+      i++;
+   if (i < slen) {
+      fprintf(f, ", \"");
+      for (j = i + 1; j < slen; j++) {
+         if (s[j] == '"' || s[j] == '\\')
+            putc('\\', f);
+         putc(s[j], f);
+         }
+      putc('"', f);
+      }
+   else if (nargs > 2) {
+      /*
+       * The label, quoted as the string the report shows: a string,
+       * number or cset.  Nothing here may allocate.
+       */
+      deref(&args[2], &d);
+      if (is:string(d) && StrLen(d) > 0) {
+         fprintf(f, ", \"");
+         for (j = 0; j < StrLen(d); j++) {
+            if (StrLoc(d)[j] == '"' || StrLoc(d)[j] == '\\')
+               putc('\\', f);
+            putc(StrLoc(d)[j], f);
+            }
+         putc('"', f);
+         }
+      else if (is:integer(d) || is:real(d)) {
+         fprintf(f, ", \"");
+         outimage(f, &d, 0);
+         putc('"', f);
+         }
+      else if (is:cset(d) && BlkD(d, Cset)->size > 0) {
+         fprintf(f, ", \"");
+         for (j = 0; j < 256; j++)
+            if (Testb(j, d)) {
+               if (j == '"' || j == '\\')
+                  putc('\\', f);
+               putc((int)j, f);
+               }
+         putc('"', f);
+         }
+      }
+   putc(')', f);
+   return 1;
+   }
+
+/*
  * xtrace - procedure *bp is being called with nargs arguments, the first
  *  of which is at arg; produce a trace message.
  */
-static void xtrace(struct b_proc *bp, word nargs, dptr arg, int pline, char *pfile, FILE *logfile)
+static void xtrace(struct b_proc *bp, word nargs, dptr arg, int pline,
+                   char *pfile, FILE *out, FILE *logfile)
    {
 
-   fprintf(stderr, "   ");
+   fprintf(out, "   ");
    if (logfile != NULL)
       fprintf(logfile, "   ");
    if (bp == NULL) {
-      fprintf(stderr, "????");
+      fprintf(out, "????");
       if (logfile != NULL)
          fprintf(logfile, "????");
       }
    else {
 
 #if COMPILER
-      putstr(stderr, &(bp->pname));
+      putstr(out, &(bp->pname));
+      if (logfile != NULL)
+         putstr(logfile, &(bp->pname));
 #else                                   /* COMPILER */
       if (arg[0].dword == D_Proc) {
-         putstr(stderr, &(bp->pname));
+         putstr(out, &(bp->pname));
          if (logfile != NULL)
             putstr(logfile, &(bp->pname));
          }
       else {
-         outimage(stderr, arg, 0);
+         outimage_brief(out, arg, 0);
          if(logfile != NULL)
             outimage(logfile, arg, 0);
          }
       arg++;
 #endif                                  /* COMPILER */
 
-      putc('(', stderr);
+      putc('(', out);
       if (logfile != NULL)
          putc('(', logfile);
       while (nargs--) {
          if (logfile != NULL)
             outimage(logfile, arg, 0);
-         outimage(stderr, arg++, 0);
+         outimage_brief(out, arg++, 0);
          if (nargs) {
-            putc(',', stderr);
+            putc(',', out);
             if (logfile != NULL)
                putc(',', logfile);
             }
          }
-      putc(')', stderr);
+      putc(')', out);
       if (logfile != NULL)
          putc(')', logfile);
       }
 
    if (pline != 0) {
-      fprintf(stderr, " from line %d in %s", pline, pfile);
+      fprintf(out, " from line %d in %s", pline, pfile);
       if (logfile != NULL)
          fprintf(logfile, " from line %d in %s", pline, pfile);
       }
-   putc('\n', stderr);
+   putc('\n', out);
    if (logfile != NULL)
      putc('\n', logfile);
-   fflush(stderr);
+   fflush(out);
    }
 
 
@@ -793,6 +959,10 @@ extern struct b_proc *opblks[];
          nargs = xnargs;
          if (xargp[0].dword == D_Proc) {
             bp = BlkD(*xargp, Proc);
+            if (bp && StrLen(bp->pname) == 6 &&
+                !strncmp(StrLoc(bp->pname), "runerr", 6) &&
+                assert_trace(f, nargs, xargp + 1))
+               break;
             if (bp)
             putstr(f, &(bp->pname));
             else fprintf(f,"???");

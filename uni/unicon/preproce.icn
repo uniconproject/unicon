@@ -1078,14 +1078,152 @@ procedure preproc_names_macro(sym, name)
 end
 
 #
+# Splits an assert condition that is one comparison, such as x = 3 or
+# s ~== t, into [left, operator, right], so a failure can show both
+# values.  Fails for anything else: a comparison inside parentheses,
+# a chain such as 1 < x < 5, or any operator that binds more loosely
+# than a comparison (& | := ? to ...), a reserved word, a macro name, a
+# comma or a semicolon at the top level.  A macro could expand to such an
+# operator.
+#
+procedure preproc_assert_compare(c)
+   local tok, ops, unary, binary, cmp, at, ncmp, opnd, p0, op, w, q
+   static reserved, optoks, cmpops, binops, unops, opchars
+   initial {
+      reserved := set("abstract", "break", "by", "case", "class", "create",
+                      "critical", "default", "do", "else", "end", "every",
+                      "fail", "global", "if", "import", "initial",
+                      "initially", "invocable", "link", "local", "method",
+                      "next", "not", "of", "package", "procedure", "record",
+                      "repeat", "return", "static", "suspend", "then",
+                      "thread", "to", "until", "while")
+      # Operator tokens, longest first, as the lexer reads them.
+      optoks := ["~===", "<<@", "@>>", "<->", "|||", "===", "~==", "<<=",
+                 ">>=", "<<", ">>", "<=", ">=", "~=", "==", "<-", "<@",
+                 "@>", "->", "=>", ".|", "||", "**", "++", "--"]
+      cmpops := set("~===", "===", "~==", "==", "<<=", ">>=", "<<", ">>",
+                    "<=", ">=", "~=", "=", "<", ">")
+      # Binary operators that bind more tightly than a comparison.
+      binops := set("|||", "||", "**", "++", "--", "+", "-", "*", "/", "%",
+                    "^", ".")
+      unops := set("-", "+", "*", "!", "\\", "/", "=", "~", "@", "^", "?",
+                   "|", ".", "--", "++", "**", "||")
+      opchars := '~=<>|+-*/%^!\\@?.'
+      }
+   ncmp := 0
+   opnd := &null                # set after an operand
+   c ? {
+      repeat {
+         tab(many(' \t\f\r'))
+         if pos(0) then break
+         p0 := &pos
+         if q := tab(any('"\'')) then {
+            \opnd & fail
+            repeat {
+               tab(upto('\\' ++ q)) | fail
+               if ="\\" then move(1) | fail
+               else break move(1)
+               }
+            opnd := 1
+            }
+         else if any('([{') then {
+            # A group, or a call or subscript after an operand.
+            preproc_assert_bracket() | fail
+            opnd := 1
+            }
+         else if any(&digits) | (="." & any(&digits) & (&pos := p0)) then {
+            \opnd & fail
+            tab(many(&digits))
+            if ="r" then
+               tab(many(&letters ++ &digits))
+            else {
+               if ="." then tab(many(&digits))
+               if tab(any('eE')) then {
+                  tab(any('+-'))
+                  tab(many(&digits)) | fail
+                  }
+               }
+            opnd := 1
+            }
+         else if w := tab(many(&letters ++ &digits ++ '_')) then {
+            (\opnd | member(reserved, w) | \preproc_sym_table[w] |
+             \preproc_fun_table[w]) & fail
+            opnd := 1
+            }
+         else if ="&" then {
+            \opnd & fail
+            tab(many(&letters)) | fail
+            opnd := 1
+            }
+         else if any(opchars) then {
+            ops := tab(many(opchars))
+            ops ? while not pos(0) do {
+               tok := (=!optoks) | move(1)
+               if \opnd then {
+                  if member(cmpops, tok) then {
+                     ncmp +:= 1
+                     op := tok
+                     at := p0 + &pos - *tok - 1
+                     }
+                  else
+                     member(binops, tok) | fail
+                  opnd := &null
+                  }
+               else
+                  member(unops, tok) | fail
+               }
+            }
+         else
+            fail
+         }
+      }
+   (ncmp = 1 & \opnd) | fail
+   return [trim(c[1:at], ' \t\f\r'),
+           op,
+           trim(c[at + *op:0][many(' \t\f\r', c[at + *op:0]) | 1:0], ' \t\f\r')]
+end
+
+#
+# Moves past a bracketed group, (), [] or {}, with quotes and nested
+# groups inside it.
+#
+procedure preproc_assert_bracket()
+   local stack, q, ch
+   stack := []
+   repeat {
+      ch := move(1) | fail
+      case ch of {
+         "(": push(stack, ")")
+         "[": push(stack, "]")
+         "{": push(stack, "}")
+         ")" | "]" | "}": {
+            ch == pop(stack) | fail
+            if *stack = 0 then return
+            }
+         "\"" | "'": {
+            q := ch
+            repeat {
+               tab(upto('\\' ++ q)) | fail
+               if ="\\" then move(1) | fail
+               else break move(1)
+               }
+            }
+         }
+      tab(upto('()[]{}"\'') | 0)
+      if pos(0) then fail
+      }
+end
+
 # Expands a call to the built-in __assert macro, whose arguments have
 # already been scanned into args (the condition and an optional label).
 #
 # Each expansion produces &null when the check passes, so the call means
 # the same thing in every mode and can stand wherever a statement can,
 # including a then or else branch:
-#   __test__   failure writes a diagnostic and fails out of the procedure
-#   __debug__  failure writes a diagnostic to &errout, then runtime error 100
+#   __test__   failure is recorded with its traceback, reported, and fails
+#              out of the procedure; the program goes on and lists every
+#              recorded failure when it ends (errmsg.r)
+#   __debug__  failure is runtime error 219 (see errmsg.r and rdebug.r)
 #   otherwise  (), the empty expression: no check, and the arguments are
 #              not evaluated.  Empty text would break "if c then assert(x)
 #              else ..." and would make the next line an else or do branch.
@@ -1097,29 +1235,58 @@ end
 # the label are ignored by the check.
 #
 procedure preproc_expand_builtin_assert(name, args, done_set)
-   local cond, test, lbl, expanded, ds, a, c, k, where
-   # Read the condition and label as one line each.
-   every put(a := [], preproc_one_line(!args))
-   args := a
-   c := ("" ~== trim(args[1][many(' \t\f\r', args[1]) | 1:0],
-                     ' \t\f\r')) | "&null"
+   local msg, c, test, rargs, lbl, expanded, ds, k, cmp, payload
+   # The condition and label read as one line each: in the message, line
+   # breaks are spaces; in the code, a line break that ends an expression
+   # is a semicolon, as the lexer reads it.
+   msg := preproc_one_line(\args[1] | "")
+   c := preproc_one_line(\args[1] | "", 1)
+   every k := 2 to *args do
+      args[k] := preproc_one_line(args[k], 1)
+   msg := ("" ~== trim(msg[many(' \t\f\r', msg) | 1:0], ' \t\f\r')) | "&null"
+   c := ("" ~== trim(c[many(' \t\f\r', c) | 1:0], ' \t\f\r')) | "&null"
    test := "not (" || c || ")"
-   cond := preproc_quote_string(c)
-   lbl := (", ((\" \" || (\"\" ~== string(\\(" || \args[2] || ")))) | \"\")") | ""
 
-   if preproc_sym_enabled("__test__") then {
-      # The file and line are those of the call, written in as text, so
-      # the message needs no line information at run time (iconc without
-      # -fd has none).
-      where := preproc_quote_string("[" || preproc_filename || ":" ||
-                                    preproc_line || "] assertion failed (")
-      expanded := "(if " || test || " then { write(" || where || ", " ||
-         cond || ", \")\"" || lbl || "); fail } else &null)"
+   if preproc_sym_enabled("__test__" | "__debug__") then {
+      if preproc_sym_enabled("__test__") then
+         # The file and line of the call are written in as text, so the
+         # report needs no line information at run time (iconc without
+         # -fd has none).
+         payload := "\x1d" || preproc_filename || ":" ||
+                    preproc_line || "\x1f" || msg
+      else
+         payload := "\x1c" || msg
+      rargs := preproc_quote_string(payload)
+      # The label is evaluated once, and only on failure.  Each argument
+      # of runerr produces one value, so a runerr that fails is not
+      # called again.
+      lbl := "((" || \args[2] || ") \\ 1 | &null) \\ 1" | "&null"
+      # For a single comparison, keep both operands in a list, so a
+      # failure can show their values.  [a, b] dereferences both after
+      # evaluating both, as the comparison does, and resumes the same
+      # generators in the same order.  __assert_v is an implicit local:
+      # a macro cannot declare one.  It stays &null if no pair was built.
+      if cmp := preproc_assert_compare(
+            if c[1] == "(" & c ? preproc_one_group() then
+               trim(c[2:-1], ' \t\f\r\n', 0)
+            else c) then {
+         test := "not ((__assert_v := &null) & (__assert_v := [" ||
+                 cmp[1] || ", " || cmp[3] || "]) & (__assert_v[1] " ||
+                 cmp[2] || " __assert_v[2]))"
+         rargs ||:= ", " || lbl || ", " || preproc_quote_string(cmp[2]) ||
+                    ", " || preproc_quote_string(cmp[1] || " " || cmp[2] ||
+                                                 " " || cmp[3]) ||
+                    ", __assert_v"
+         }
+      else if \args[2] then
+         rargs ||:= ", " || lbl
+      # runerr builds the report from its arguments; in test mode it
+      # records the failure and fails.
+      expanded := "runerr(219, " || rargs || ")"
+      if preproc_sym_enabled("__test__") then
+         expanded := "{ " || expanded || "; fail }"
+      expanded := "(if " || test || " then " || expanded || " else &null)"
       }
-   else if preproc_sym_enabled("__debug__") then
-      expanded := "(if " || test || " then { write(&errout, \"[\", &file, " ||
-         "\":\", &line, \"] assertion failed (\", " || cond || ", \")\"" || lbl ||
-         "); runerr(100, " || cond || ") } else &null)"
    else
       return "()"
 
@@ -1141,16 +1308,20 @@ end
 # s with each newline outside quotes, and the space around it, made one
 # space, and each _ continuation inside quotes joined. A multiline assert
 # then reads as one line: its message has no line breaks, and &line and
-# the error report the line the call is on.
+# the error report the line the call is on.  With code set, a newline
+# where the lexer inserts a semicolon (an expression ends before it and
+# another begins after it) becomes "; ", so the code means the same.
 #
-procedure preproc_one_line(s)
+procedure preproc_one_line(s, code)
    local out, quote, p0
    out := ""
    s ? {
       while out ||:= tab(upto('\n"\'')) do {
          if ="\n" then {
-            out := trim(out, ' \t\r') || " "
+            out := trim(out, ' \t\r')
             tab(many(' \t\r\n'))
+            out ||:= if \code & preproc_ends_expr(out) & preproc_begins_expr()
+                     then "; " else " "
             }
          else {
             out ||:= (quote := move(1))
@@ -1184,6 +1355,68 @@ procedure preproc_one_line(s)
 end
 
 #
+# Reserved words, and those the lexer counts as ending or beginning an
+# expression, for semicolon insertion at a line break.
+#
+procedure preproc_reserved(kind)
+   static all, enders, beginners
+   initial {
+      all := set("abstract", "break", "by", "case", "class", "create",
+                 "critical", "default", "do", "else", "end", "every", "fail",
+                 "global", "if", "import", "initial", "initially",
+                 "invocable", "link", "local", "method", "next", "not", "of",
+                 "package", "procedure", "record", "repeat", "return",
+                 "static", "suspend", "then", "thread", "to", "until",
+                 "while")
+      enders := set("break", "fail", "initially", "next", "return",
+                    "suspend")
+      beginners := set("break", "case", "create", "critical", "default",
+                       "end", "every", "fail", "if", "initial", "local",
+                       "next", "not", "repeat", "return", "static",
+                       "suspend", "thread", "until", "while")
+      }
+   return case kind of {
+      "ender": enders
+      "beginner": beginners
+      default: all
+      }
+end
+
+#
+# Succeeds if s ends with a token that can end an expression: a literal,
+# an identifier, a keyword, a closing bracket, or one of the reserved
+# words break, fail, next, return, suspend or initially.
+#
+procedure preproc_ends_expr(s)
+   local i, w
+   any('"\')]}', s[-1]) & return
+   i := *s
+   while i > 0 & any(preproc_word_chars, s[i]) do
+      i -:= 1
+   w := s[i + 1:0]
+   *w > 0 | fail
+   if i > 0 & s[i] == "&" then return
+   if any(&digits, w) then return
+   if member(preproc_reserved(), w) then
+      return member(preproc_reserved("ender"), w)
+   return
+end
+
+#
+# Succeeds if the subject at &pos starts with a token that can begin an
+# expression.
+#
+procedure preproc_begins_expr()
+   local w
+   if w := &subject[&pos:many(preproc_word_chars)] & not any(&digits, w)
+   then {
+      if member(preproc_reserved(), w) then
+         return member(preproc_reserved("beginner"), w)
+      return
+      }
+   return any(&digits ++ '"\'([{&-+!\\/*=?~.@^|')
+end
+
 # scans argument expressions in a function-like macro invocation.
 # called with &pos immediately after '(' and returns with &pos after ')'.
 #

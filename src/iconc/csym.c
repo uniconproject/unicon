@@ -580,7 +580,8 @@ void resolve(struct pentry *proc)
                lp->val.global = gp;
                }
             else {                                      /* implicit local */
-               if (uwarn) {
+               /* __assert_v is the local that built-in assert uses. */
+               if (uwarn && strcmp(id, "__assert_v") != 0) {
                   fprintf(stderr, "%s undeclared identifier, procedure %s\n",
                      id, proc->name);
                   ++twarns;

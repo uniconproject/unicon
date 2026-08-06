@@ -714,6 +714,12 @@ function{} runerr(i,x[n])
        */
       if (n == 0)
          runerr((int)i);
+      else if (i == 219 && n > 1) {
+         /* A built-in assert: its values and label join the payload. */
+         tended struct descrip payload;
+         assert_payload(n, x, &payload);
+         runerr((int)i, payload);
+         }
       else
          runerr((int)i, x[0]);
       }

@@ -2146,6 +2146,11 @@ void c_exit(int i)
            thread_control(TC_KILLALLTHREADS);
 #endif                                  /* Concurrent */
 
+   /*
+    * List the asserts that failed in test mode, if any.
+    */
+   assert_summary(&i);
+
 #if UNIX && defined(HAVE_WORKING_VFORK)
    clear_all_filepids();
 #endif

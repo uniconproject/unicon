@@ -66,6 +66,7 @@ Standard Markdown tables use equal column widths, so a narrow “#” column sti
 - **UTR #13** — [OpenDocument](utr/utr13.odt) — *The Unicon Messaging Facilities*
 - **UTR #14** — [Word](utr/utr14.docx) — *Unicon Threads User's Guide and Reference Manual*
 - **UTR #21** — [HTML](utr/utr21.html) — *Configuring and Building Version 13 of Unicon*
+- **UTR #24** — [RST](utr/utr24.rst), [HTML](utr/html/utr24.html) — *The Unicon Preprocessor* (directives, triple-quoted strings, function-like macros, asserts)
 - **UTR #26** — [RST](utr/utr26.rst), [HTML](utr/html/utr26.html) — *Native SSH and SFTP Support in Unicon* (libssh-backed client)
 - **UTR #27** — [RST](utr/utr27.rst), [HTML](utr/html/utr27.html) — *Cryptographic Facilities in Unicon* (hash, HMAC, sign, encrypt, TLS/DTLS)
 - **UTR #28** — [RST](utr/utr28.rst), [HTML](utr/html/utr28.html) — *Multicast and Socket Attributes in Unicon* (``open()`` attrs, ASM/SSM, ``Attrib()``)

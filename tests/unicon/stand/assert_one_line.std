@@ -1,4 +1,30 @@
-[assert_one_line.icn:9] assertion failed (1 > 2) two lines
-[assert_one_line.icn:16] assertion failed (1 = 2) 42
-[assert_one_line.icn:20] assertion failed (1 = 2)
-next line: 27
+[assert_one_line.icn:9] assertion failed: 1 > 2, two lines
+[assert_one_line.icn:18] assertion failed: { x := L[1] x > 5 }, block
+[assert_one_line.icn:23] assertion failed: 1 = 2, 42
+[assert_one_line.icn:27] assertion failed: 1 = 2
+next line: 35
+
+4 assertions failed:
+[assert_one_line.icn:9] assertion failed: 1 > 2, two lines
+Traceback:
+   main()
+   multi() from line 31 in assert_one_line.icn
+   assert(1 > 2, "two lines") from line 9 in assert_one_line.icn
+
+[assert_one_line.icn:18] assertion failed: { x := L[1] x > 5 }, block
+Traceback:
+   main()
+   block(list_2 = [3]) from line 32 in assert_one_line.icn
+   assert({ x := L[1] x > 5 }, "block") from line 18 in assert_one_line.icn
+
+[assert_one_line.icn:23] assertion failed: 1 = 2, 42
+Traceback:
+   main()
+   int_label() from line 33 in assert_one_line.icn
+   assert(1 = 2, "42") from line 23 in assert_one_line.icn
+
+[assert_one_line.icn:27] assertion failed: 1 = 2
+Traceback:
+   main()
+   list_label() from line 34 in assert_one_line.icn
+   assert(1 = 2) from line 27 in assert_one_line.icn

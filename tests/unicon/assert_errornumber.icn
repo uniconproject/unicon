@@ -1,0 +1,38 @@
+$define __test__
+$define assert
+
+#
+# A failed assert in test mode sets &errornumber, &errortext and
+# &errorvalue, so a test runner can see a failure in a procedure that a
+# test calls.
+#
+procedure positive(x)
+   assert(x > 0, "x = " || x)
+   return
+end
+
+procedure a_test()
+   positive(-1)
+   return
+end
+
+procedure run(name, p)
+   errorclear()
+   if p() & not (&errornumber = 219) then
+      write(name, ": PASS")
+   else
+      write(name, ": FAIL ", &errortext)
+end
+
+procedure passing()
+   assert(1 = 1)
+   return
+end
+
+procedure main()
+   run("passing", passing)
+   run("a_test", a_test)
+   write(&errornumber, " ", image(&errortext), " ", image(&errorvalue))
+   errorclear()
+   write(image(&errornumber) | "cleared")
+end

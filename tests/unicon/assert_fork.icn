@@ -1,0 +1,19 @@
+# After fork(), the child and the parent each list only their own
+# testing-mode failures.
+$define __test__
+$define assert
+
+procedure check(who, n)
+   assert(n = 0, who)
+end
+
+procedure main()
+   local pid
+   check("before", 1)
+   if (pid := fork()) = 0 then {
+      check("child", 2)
+      exit(0)
+      }
+   wait(pid)
+   check("parent", 3)
+end

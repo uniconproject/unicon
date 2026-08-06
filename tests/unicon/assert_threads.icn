@@ -1,0 +1,42 @@
+# Testing-mode failures from several threads, with collections in
+# between, are all recorded and listed once at the end.  The program
+# runs itself as a child and checks the child's report.
+$define __test__
+$define assert
+
+procedure check(s)
+   assert(s == repl("y", 1000), 'abc')
+end
+
+procedure work()
+   local i
+   every i := 1 to 50 do {
+      check(repl("x", 1000) || i)
+      if i % 10 = 0 then collect()
+      }
+end
+
+procedure child()
+   local T
+   T := []
+   every 1 to 4 do put(T, thread work())
+   every wait(!T)
+end
+
+procedure main(args)
+   local p, cmd, line, reports, header
+   if args[1] == "child" then return child()
+   cmd := if find("/", &progname) then &progname else "./" || &progname
+   p := open(cmd || " child 2>&1", "p") | stop("cannot run ", cmd)
+   reports := 0
+   while line := read(p) do {
+      if match("[", line) & find("assertion failed: s == repl", line) &
+         find(", abc", line) then
+         reports +:= 1
+      if line == "200 assertions failed:" then header := 1
+      }
+   close(p)
+   # Each failure is written when it happens and again in the list.
+   write("reports: ", reports)
+   write("header: ", if \header then "yes" else "no")
+end

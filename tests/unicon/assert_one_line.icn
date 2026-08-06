@@ -12,6 +12,13 @@ procedure multi()
    write("not reached")
 end
 
+# A line break that ends an expression inside the condition still does.
+procedure block(L)
+   local x
+   assert({ x := L[1]
+            x > 5 }, "block")
+end
+
 procedure int_label()
    assert(1 = 2, 42)
 end
@@ -22,6 +29,7 @@ end
 
 procedure main()
    multi()
+   block([3])
    int_label()
    list_label()
    write("next line: ", &line)

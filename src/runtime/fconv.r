@@ -133,6 +133,11 @@ function{0,1} string(x[n])
          if (!cnv:string(x[i], x[i])) fail;
 
          /*
+          * OR in x[i]'s uniqual tag; t keeps its own from t = x[0].
+          */
+         if (IsUniQual(x[i])) SetUniQual(t);
+
+         /*
           * concatenate t and x[i] and store result in t
           */
          if (StrLoc(t) + StrLen(t) == StrLoc(x[i])) {

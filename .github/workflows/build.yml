@@ -456,7 +456,7 @@ jobs:
       run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.oot }}"
 
   Alpine:
-    name: Alpine ${{ matrix.platform.arch }}
+    name: Alpine ${{ matrix.platform.arch }}${{ matrix.platform.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -465,6 +465,7 @@ jobs:
         platform:
          -  { arch: riscv64, configure_opt: "", make_flags: '-j8' } # emulated
          -  { arch: x86, configure_opt: "", make_flags: '-j4' }
+         -  { arch: x86, configure_opt: "--enable-unicode", make_flags: '-j4', variant: '-unicode' }
     steps:
     - name: Install extra dependencies
       shell: 'sh'
@@ -516,7 +517,7 @@ jobs:
       if: ${{ always() && steps.build.outcome == 'success' }}
       uses: actions/upload-artifact@v6
       with:
-        name: test-report-Alpine-${{ matrix.platform.arch }}
+        name: test-report-Alpine-${{ matrix.platform.arch }}${{ matrix.platform.variant }}
         path: tests/test-report.txt
         if-no-files-found: warn
 

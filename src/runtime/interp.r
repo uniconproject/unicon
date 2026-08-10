@@ -952,7 +952,7 @@ int interp_x(int fsig,dptr cargp)
             if (curpstate->signal > 0) {
                struct descrip val;
                StrLoc(val) = si_i2s(signalnames, curpstate->signal);
-               StrLen(val) = strlen(StrLoc(val));
+               SetStrLen(val, strlen(StrLoc(val)));
                InterpEVValD(&val,E_Signal);
                curpstate->signal = 0;
                }
@@ -3160,7 +3160,7 @@ void actparent(int event)
    struct progstate *parent = curpstate->parent;
 
    curpstate->eventcount.vword.integr++;
-   StrLen(parent->eventcode) = 1;
+   SetStrLen(parent->eventcode, 1);
    StrLoc(parent->eventcode) = (char *)&allchars[FromAscii(event)&0xFF];
    mt_activate(&(parent->eventcode), NULL,
                (struct b_coexpr *)curpstate->parent->Mainhead);

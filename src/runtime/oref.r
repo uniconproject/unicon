@@ -174,7 +174,7 @@ operator{*} ! bang(underef x -> dx)
 #ifdef PosixFns
             if (status & Fs_Socket) {
               for (;;) {
-                StrLen(result) = 0;
+                SetStrLen(result, 0);
                 do {
                   DEC_NARTHREADS;
                   if ((slen = sock_getstrg(sbuf, MaxReadStr, &dx)) == -1) {
@@ -203,9 +203,9 @@ operator{*} ! bang(underef x -> dx)
                   Protect(sptr = alcstr(sbuf,rlen), runerr(0));
                   if (StrLen(result) == 0)
                     StrLoc(result) = sptr;
-                  StrLen(result) += rlen;
+                  SetStrLen(result, StrLen(result) + rlen);
                   if (StrLoc(result) [ StrLen(result) - 1 ] == '\n') {
-                    StrLen(result)--; break;
+                    SetStrLen(result, StrLen(result) - 1); break;
                   }
                   else { /* no newline to trim; EOF? */
                   }
@@ -245,7 +245,7 @@ operator{*} ! bang(underef x -> dx)
                      tp_freeresp(mf->tp, mf->resp);
 
                      Protect(reserve(Strings, msglen), runerr(0));
-                     StrLen(result) = msglen;
+                     SetStrLen(result, msglen);
                      StrLoc(result) = alcstr(NULL, msglen);
 
                      req.type = RETR;
@@ -270,7 +270,7 @@ operator{*} ! bang(underef x -> dx)
                }
 #endif                                  /* Dbm */
             for (;;) {
-               StrLen(result) = 0;
+               SetStrLen(result, 0);
                do {
 
 #ifdef Graphics
@@ -359,7 +359,7 @@ operator{*} ! bang(underef x -> dx)
                   Protect(sptr = alcstr(sbuf,rlen), runerr(0));
                   if (StrLen(result) == 0)
                      StrLoc(result) = sptr;
-                  StrLen(result) += rlen;
+                  SetStrLen(result, StrLen(result) + rlen);
                   } while (slen < 0);
                suspend result;
                }
@@ -966,7 +966,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
                       * if the user called close() so, just allocate a string and return it.
                       */
 
-                     StrLen(result) = msglen;
+                     SetStrLen(result, msglen);
                      StrLoc(result) = alcstr(mf->resp->msg, msglen);
                      return result;
                      }
@@ -992,7 +992,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
                   tp_freeresp(mf->tp, mf->resp);
 
                   Protect(reserve(Strings, msglen), runerr(0));
-                  StrLen(result) = msglen;
+                  SetStrLen(result, msglen);
                   StrLoc(result) = alcstr(NULL, msglen);
 
                   req.type = RETR;

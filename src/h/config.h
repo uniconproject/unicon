@@ -816,6 +816,12 @@ Deliberate Syntax Error
    #define DescriptorDouble 1
 #endif                                  /* DescriptorDouble */
 
+/*
+ * Opt-in: ./configure --enable-unicode, or -DUniconUnicode. On 64-bit
+ *  words, -DUqLenBits=n (32 to 62, default 32) in configure's CFLAGS
+ *  sets the bits kept for a string's byte length; see cpuconf.h.
+ */
+
 
 #ifndef NoPattern
    #define PatternType 1

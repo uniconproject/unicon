@@ -368,7 +368,7 @@ function{*} key(t)
                for (key = dbm_firstkey(db); key.dptr != NULL;
                     key = dbm_nextkey(db)) {
                   Protect(StrLoc(result) = alcstr(key.dptr, key.dsize),runerr(0));
-                  StrLen(result) = key.dsize;
+                  SetStrLen(result, key.dsize);
                   suspend result;
                   }
                fail;
@@ -400,16 +400,16 @@ function{*} key(t)
                      hlen = strlen(mf->resp->header);
                      Protect(StrLoc(hdr) = alcstr(mf->resp->header, hlen),
                              runerr(0));
-                     StrLen(hdr) = hlen;
+                     SetStrLen(hdr, hlen);
                      }
 
                   Protect(StrLoc(result) = alcstr("Status-Code", 11),runerr(0));
-                  StrLen(result) = 11;
+                  SetStrLen(result, 11);
                   suspend result;
 
                   if (has_msg) {
                      Protect(StrLoc(result) = alcstr("Reason-Phrase", 13),runerr(0));
-                     StrLen(result) = 13;
+                     SetStrLen(result, 13);
                      suspend result;
                      }
 
@@ -433,7 +433,7 @@ function{*} key(t)
 
                      if (colon > off && colon < eol) {
                         StrLoc(result) = h + off;
-                        StrLen(result) = colon - off;
+                        SetStrLen(result, colon - off);
                         suspend result;
                         }
                      }
@@ -957,7 +957,7 @@ function{0,1} classname(r)
          fail;
       recnm_end = strstr(recnm_bgn, ClsInstSuffix);
       if (recnm_end > recnm_bgn) {
-         StrLen(result) = recnm_end - recnm_bgn;
+         SetStrLen(result, recnm_end - recnm_bgn);
          StrLoc(result) = recnm_bgn;
          return result;
          }

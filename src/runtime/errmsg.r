@@ -40,7 +40,7 @@ void set_errortext_with_val(int i, char* errval)
      if ((StrLoc(k_errorvalue) = alcstr(NULL, buflen)) != NULL) {
        strcpy(StrLoc(k_errorvalue), errval);
        have_errval = 1;
-       StrLen(k_errorvalue) = buflen;
+       SetStrLen(k_errorvalue, buflen);
      }
    }
 
@@ -84,7 +84,7 @@ void set_errortext_detail(int i, char *detail)
    while (n > 0 && strchr(" \t\r\n", buf[n-1]) != NULL)
       n--;
    if ((StrLoc(k_errortext) = alcstr(buf, n)) != NULL)
-      StrLen(k_errortext) = n;
+      SetStrLen(k_errortext, n);
    else
       set_errortext(i);
 }
@@ -104,11 +104,10 @@ void set_gaierrortext(int i)
    buf[511] = 0;
    buflen = strlen(buf);
    if ((StrLoc(k_errortext) = alcstr(buf, buflen)) != NULL) {
-     StrLen(k_errortext) = buflen;
+     SetStrLen(k_errortext, buflen);
    }
 }
 #endif                          /* HAVE_GETADDRINFO */
-
 
 #if HAVE_LIBSSH
 /*
@@ -133,7 +132,7 @@ void set_ssh_errortext(ssh_session sess, int err)
    }
    buflen = strlen(buf);
    if ((StrLoc(k_errortext) = alcstr(buf, buflen)) != NULL)
-      StrLen(k_errortext) = buflen;
+      SetStrLen(k_errortext, buflen);
 }
 #endif                          /* HAVE_LIBSSH */
 
@@ -150,7 +149,7 @@ void set_syserrortext(int ern)
       have_errval = 0;
       }
    if ((StrLoc(k_errortext) = alc_strerror(ern)) != NULL) {
-      StrLen(k_errortext) = strlen(StrLoc(k_errortext));
+      SetStrLen(k_errortext, strlen(StrLoc(k_errortext)));
       }
 }
 
@@ -169,7 +168,7 @@ void set_gzerrortext(gzFile f)
    have_errval = 0;
    if ((StrLoc(k_errortext) = alcstr(NULL, slen)) != NULL) {
       strcpy(StrLoc(k_errortext), s);
-      StrLen(k_errortext) = slen;
+      SetStrLen(k_errortext, slen);
       }
 }
 #endif                                  /* HAVE_LIBZ */

@@ -1101,7 +1101,7 @@ static void answer_call(void)
    if (r_i >= StrLen(ap[1]))
       fail;
    IntVal(ap[2]) = r_i + 1;
-   StrLen(ap[0]) = 1;
+   SetStrLen(ap[0], 1);
    StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[r_i]) & 0xFF];
    }
 #enddef                                 /* Step_Str */
@@ -1347,7 +1347,7 @@ int interp_x(int fsig,dptr cargp)
             if (curpstate->signal > 0) {
                struct descrip val;
                StrLoc(val) = si_i2s(signalnames, curpstate->signal);
-               StrLen(val) = strlen(StrLoc(val));
+               SetStrLen(val, strlen(StrLoc(val)));
                InterpEVValD(&val,E_Signal);
                curpstate->signal = 0;
                }
@@ -3631,7 +3631,7 @@ void actparent(int event)
    struct progstate *parent = curpstate->parent;
 
    curpstate->eventcount.vword.integr++;
-   StrLen(parent->eventcode) = 1;
+   SetStrLen(parent->eventcode, 1);
    StrLoc(parent->eventcode) = (char *)&allchars[FromAscii(event)&0xFF];
    mt_activate(&(parent->eventcode), NULL,
                (struct b_coexpr *)curpstate->parent->Mainhead);

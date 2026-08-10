@@ -78,7 +78,7 @@ operator{1} || cater(x, y)
        */
       if (StrLoc(x) + StrLen(x) == StrLoc(y)) {
          StrLoc(result) = StrLoc(x);
-         StrLen(result) = StrLen(x) + StrLen(y);
+         SetStrLen(result, StrLen(x) + StrLen(y));
          return result;
          }
       else if ((StrLoc(x) + StrLen(x) == strfree) &&
@@ -97,7 +97,7 @@ operator{1} || cater(x, y)
          /*
           *  Set the length of the result and return.
           */
-         StrLen(result) = StrLen(x) + StrLen(y);
+         SetStrLen(result, StrLen(x) + StrLen(y));
          return result;
          }
 
@@ -112,7 +112,7 @@ operator{1} || cater(x, y)
          memcpy(strcatfree, StrLoc(y), StrLen(y));
          strcatfree += StrLen(y);
          result = x;
-         StrLen(result) = StrLen(x) + StrLen(y);
+         SetStrLen(result, StrLen(x) + StrLen(y));
          return result;
          }
 
@@ -142,7 +142,7 @@ operator{1} || cater(x, y)
       /*
        *  Set the length of the result and return.
        */
-      StrLen(result) = StrLen(x) + StrLen(y);
+      SetStrLen(result, StrLen(x) + StrLen(y));
       return result;
       }
 

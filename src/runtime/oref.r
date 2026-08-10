@@ -203,7 +203,7 @@ operator{*} ! bang(underef x -> dx)
               CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
               for (;;) {
-                StrLen(result) = 0;
+                SetStrLen(result, 0);
                 do {
                   if (ReadWaitClosed(dx, 0))
                     fail;
@@ -234,9 +234,9 @@ operator{*} ! bang(underef x -> dx)
                   Protect(sptr = alcstr(sbuf,rlen), runerr(0));
                   if (StrLen(result) == 0)
                     StrLoc(result) = sptr;
-                  StrLen(result) += rlen;
+                  SetStrLen(result, StrLen(result) + rlen);
                   if (StrLoc(result) [ StrLen(result) - 1 ] == '\n') {
-                    StrLen(result)--; break;
+                    SetStrLen(result, StrLen(result) - 1); break;
                   }
                   else { /* no newline to trim; EOF? */
                   }
@@ -280,7 +280,7 @@ operator{*} ! bang(underef x -> dx)
                }
 #endif                                  /* Dbm */
             for (;;) {
-               StrLen(result) = 0;
+               SetStrLen(result, 0);
                do {
 
 #ifdef Graphics
@@ -375,7 +375,7 @@ operator{*} ! bang(underef x -> dx)
                   Protect(sptr = alcstr(sbuf,rlen), runerr(0));
                   if (StrLen(result) == 0)
                      StrLoc(result) = sptr;
-                  StrLen(result) += rlen;
+                  SetStrLen(result, StrLen(result) + rlen);
                   } while (slen < 0);
                suspend result;
                }
@@ -1001,7 +1001,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
                       * if the user called close() so, just allocate a string and return it.
                       */
 
-                     StrLen(result) = msglen;
+                     SetStrLen(result, msglen);
                      StrLoc(result) = alcstr(mf->resp->msg, msglen);
                      return result;
                      }

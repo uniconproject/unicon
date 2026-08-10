@@ -752,7 +752,7 @@ function{0,1} loadfunc(filename,funcname,proto)
                /* libffi cannot make this call */
                uffi_free(sig);
                StrLoc(pd) = cproto;
-               StrLen(pd) = strlen(cproto);
+               SetStrLen(pd, strlen(cproto));
                runerr(205, pd);
                }
             uffi_free(sig);
@@ -769,7 +769,7 @@ function{0,1} loadfunc(filename,funcname,proto)
             free(msg);
             if (StrLoc(pd) == NULL)
                runerr(307);
-            StrLen(pd) = n;
+            SetStrLen(pd, n);
             runerr(-205, pd);   /* the reason is &errortext too */
             }
          sig->fn = loadfunc_find(cfile, cfunc, 0);
@@ -824,7 +824,7 @@ int makefunc(dptr d, char *name, int (*func)())
    blk->ndynam = -1;            /* treat as built-in function */
    blk->nstatic = 0;
    blk->fstatic = 0;
-   blk->pname.dword = strlen(name);
+   SetStrLen(blk->pname, strlen(name));
    blk->pname.vword.sptr = salloc(name);
    blk->lnames[0].dword = 0;
    blk->lnames[0].vword.sptr = (char *)func;
@@ -1135,7 +1135,7 @@ int ffi_vararg(dptr dp, struct uffi_type *t, int *named)
             *dp = nulldesc;
             return 306;
             }
-         StrLen(*dp) = n;
+         SetStrLen(*dp, n);
          return -205;
          }
       *named = 1;
@@ -1262,7 +1262,7 @@ static union block *ffi_recdesc(struct uffi_struct *st)
 
    if (st->recdesc)
       return st->recdesc;
-   name.dword = strlen(st->recname);
+   SetStrLen(name, strlen(st->recname));
    StrLoc(name) = st->recname;
    for (i = 0; i < n_globals; i++)
       if (eq(&name, &gnames[i])) {
@@ -1282,7 +1282,7 @@ static union block *ffi_recdesc(struct uffi_struct *st)
       if (!fields)
          return NULL;
       for (j = 0; j < st->nfields; j++) {
-         StrLen(fields[j]) = strlen(st->fields[j].name);
+         SetStrLen(fields[j], strlen(st->fields[j].name));
          StrLoc(fields[j]) = st->fields[j].name;
          }
       rd = (union block *)dynrecord(&name, fields, st->nfields);
@@ -1407,13 +1407,20 @@ static int ffi_structout(struct uffi_struct *st, char *buf, dptr dp)
                for (n = 0; n < f->size && cs[n]; n++)
                   ;
                }
+            /*
+             * Bytes that C left as they were keep the field's string,
+             *  and with it a Unicode tag.
+             */
+            v = BlkD(r, Record)->fields[j];
+            if (Qual(v) && StrLen(v) == n && memcmp(StrLoc(v), cs, n) == 0)
+               break;
             StrLoc(v) = alcstr(cs, n);
             if (!StrLoc(v)) {
                v = nulldesc;
                status = 306;
                break;
                }
-            StrLen(v) = n;
+            SetStrLen(v, n);
             break;
          case UF_POINTER:
             memcpy(&u.p, p, sizeof(u.p));
@@ -1504,7 +1511,7 @@ static int ffi_cvalue(struct uffi_type *t, union uffi_value *v, dptr dp)
             *dp = nulldesc;
             return 306;
             }
-         StrLen(*dp) = n;
+         SetStrLen(*dp, n);
          return 0;
       case UF_ARRAY:
          ffi_getelem(t, v->p, 0, &u);
@@ -1699,7 +1706,7 @@ static int ffi_cberror(char *msg, dptr proc, dptr dp)
       *dp = nulldesc;
       return 306;
       }
-   StrLen(*dp) = n;
+   SetStrLen(*dp, n);
    return -205;
    }
 
@@ -2126,6 +2133,23 @@ done:
 #endif                                  /* HAVE_LIBFFI */
 
 /*
+ * A C function in the loadfunc convention takes the dword of a string
+ *  for its length in bytes, so the strings among its arguments are
+ *  given to it untagged.  They are the call's own copies: a variable of
+ *  the program keeps its tag.
+ */
+#ifdef UniconUnicode
+#define UqByteArgs(argc, dargv) do { \
+   int uq_k; \
+   for (uq_k = 1; uq_k <= (argc); uq_k++) \
+      if (Qual((dargv)[uq_k])) \
+         SetStrLen((dargv)[uq_k], StrLen((dargv)[uq_k])); \
+   } while (0)
+#else                                   /* UniconUnicode */
+#define UqByteArgs(argc, dargv)
+#endif                                  /* UniconUnicode */
+
+/*
  * This glue routine is called when a loaded function is invoked.
  * It digs the actual C code address out of the proc block, and calls that.
  */
@@ -2157,6 +2181,7 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
    else
 #endif                                  /* HAVE_LIBFFI */
       {
+      UqByteArgs(argc, dargv);
       status = (*func)(argc, dargv);    /* call func */
       rtout_back();
       }
@@ -2208,6 +2233,7 @@ int glue(int argc, dptr dargv)
    else
 #endif                                  /* HAVE_LIBFFI */
       {
+      UqByteArgs(argc, dargv);
       status = (*func)(argc, dargv);    /* call func */
       rtout_back();
       }

@@ -12,6 +12,17 @@ procedure main()
    gen(lgconv, 10^30)
    gen(unpack, "abcd")
    gen(pack, 1684234849)
+   every 1 to 2 do
+      bytelen("caf\xc3\xa9")
+end
+
+#  A C function gets a string of 5 bytes as that, whatever view the
+#  program has of it, and the program's variable keeps its view.
+procedure bytelen(s)
+   local n
+   n := *s
+   write(if dword(s) = 5 then "byte length" else "not the byte length")
+   write(if *s = n then "same view" else "another view")
 end
 
 procedure gen(p, a)

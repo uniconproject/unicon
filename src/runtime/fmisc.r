@@ -2436,7 +2436,7 @@ static stringint siKeywords[] = {
                fail;
                }
             else {
-               StrLen(s) = strlen(StrLoc(s));
+               SetStrLen(s, strlen(StrLoc(s)));
                return s;
                }
             }
@@ -2445,12 +2445,12 @@ static stringint siKeywords[] = {
             ipc_opnd = findoldipc(BlkD(d,Coexpr),i);
             ENTERPSTATE(p);
             StrLoc(s) = findfile(ipc_opnd);
-            StrLen(s) = strlen(StrLoc(s));
+            SetStrLen(s, strlen(StrLoc(s)));
             }
          else{
             ENTERPSTATE(p);
             StrLoc(s) = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
-            StrLen(s) = strlen(StrLoc(s));
+            SetStrLen(s, strlen(StrLoc(s)));
             }
          ENTERPSTATE(savedp);
          if (!strcmp(StrLoc(s),"?")) fail;
@@ -4154,7 +4154,7 @@ function{*} Attrib(argv[argc])
                   memcpy(cp, StrLoc(sbuf), StrLen(sbuf));
                   cp[StrLen(sbuf)] = '\0';
                   StrLoc(setv[k]) = cp;
-                  StrLen(setv[k]) = StrLen(sbuf);
+                  SetStrLen(setv[k], StrLen(sbuf));
                   cp += StrLen(sbuf) + 1;
                   }
 #ifdef Concurrent

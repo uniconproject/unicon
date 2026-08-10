@@ -205,6 +205,9 @@ AC_ARG_ENABLE([ovld],
 AC_ARG_ENABLE([inline-generators],
 	[AS_HELP_STRING([--disable-inline-generators], [Run to-by and ! as C functions on the C stack])],
 			[inlinegen=$enableval], [inlinegen=yes])
+AC_ARG_ENABLE([unicode],
+	[AS_HELP_STRING([--enable-unicode], [Native Unicode string support])],
+			[unicode=$enableval], [unicode=no])
 
 AC_ARG_ENABLE([udbtools],
 	[AS_HELP_STRING([--enable-udbtools], [Enable Unicon debugger tools])],
@@ -1092,6 +1095,10 @@ fi
 if test "x$inlinegen" = "xyes"; then
   AC_DEFINE([InlineGenerators], [1], [Step to-by and ! inside the interpreter])
 fi
+
+if test "x$unicode" = "xyes" || test "x$unicode" = "xon" ; then
+  AC_DEFINE([UniconUnicode], [1], [Native Unicode string support])
+fi
 #AM_CONDITIONAL([GRAPHICS], [test x$graphics = xyes])
 
 CHECK_ZLIB()
@@ -1973,6 +1980,12 @@ if test "x$inlinegen" = "xyes" ; then
   echo " + Inline generators" >> unicon-config.log
 else
   echo " ! Inline generators" >> unicon-config.log
+fi
+
+if test "x$unicode" = "xyes" || test "x$unicode" = "xon" ; then
+  echo " + Unicode" >> unicon-config.log
+else
+  echo " ! Unicode" >> unicon-config.log
 fi
 
 cat unicon-config.log

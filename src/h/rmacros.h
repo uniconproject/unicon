@@ -67,6 +67,8 @@
    #define Fs_Listen   0100000
    #define Fs_BPipe    0200000          /* bidirectional pipe */
 
+#define Fs_Unicode   0100000000      /* tagged UTF-8 reads via open() "i" mode */
+
 #if HAVE_LIBSSL
   #define Fs_Encrypt   0200000000      /* encrypted sockets */
   #define Fs_Crypto   01000000000      /* cryptographic context (hash/sign/...) */
@@ -317,6 +319,83 @@
 #define SetCpCount(q,n) \
    ((q).dword = ((q).dword & ~CpCountMask) | \
                 (((uword)(n) << CpCountShift) & CpCountMask))
+
+/* Width of the UTF-8 character starting at this lead byte. */
+static inline int uq_lead_width(unsigned char b)
+   {
+   if ((b & 0x80) == 0) return 1;
+   if ((b & 0xE0) == 0xC0) return 2;
+   if ((b & 0xF0) == 0xE0) return 3;
+   if ((b & 0xF8) == 0xF0) return 4;
+   return 1;  /* malformed: lenient 1-byte fallback */
+   }
+
+/*
+ * Width of the character at p, with avail bytes left in the string.
+ * A sequence cut short by the end of the string, or whose continuation
+ * bytes are not 10xxxxxx, counts as one byte, the same as a malformed
+ * lead byte, so no walk reads past the end of the string.
+ */
+static inline int uq_char_width(const unsigned char *p, word avail)
+   {
+   int w = uq_lead_width(p[0]), k;
+   if (w == 1)
+      return 1;
+   if (w > avail)
+      return 1;
+   for (k = 1; k < w; k++)
+      if ((p[k] & 0xC0) != 0x80)
+         return 1;
+   return w;
+   }
+
+/*
+ * Walk the buffer. Returns 1 if any multi-byte character was found.
+ * If out_ncps is non-NULL, *out_ncps gets the codepoint count.
+ */
+static inline int uq_scan(const unsigned char *bytes, word blen, word *out_ncps)
+   {
+   word bpos = 0, ncps = 0;
+   int tagged = 0;
+   while (bpos < blen) {
+      int w = uq_char_width(bytes + bpos, blen - bpos);
+      if (w > 1) tagged = 1;
+      bpos += w;
+      ncps++;
+      }
+   if (out_ncps) *out_ncps = ncps;
+   return tagged;
+   }
+
+/*
+ * Byte offset where 0-based codepoint index target_cp begins, in a
+ * string of blen bytes. Stops at blen.
+ */
+static inline word uq_seek_cp(const unsigned char *bytes, word blen,
+                              word target_cp)
+   {
+   word bpos = 0, cp = 0;
+   while (cp < target_cp && bpos < blen) {
+      bpos += uq_char_width(bytes + bpos, blen - bpos);
+      cp++;
+      }
+   return bpos;
+   }
+
+/*
+ * Opt-in tagging for a just-read string, gated on Fs_Unicode (open "i").
+ * s is a struct descrip; status is the file status word.
+ */
+#define UqMaybeTagRead(s, status) \
+   do { \
+      if ((status) & Fs_Unicode) { \
+         word uq_ncps; \
+         if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) { \
+            SetUniQual(s); \
+            if ((uword)uq_ncps <= CpCountMax) SetCpCount(s, uq_ncps); \
+            } \
+         } \
+      } while (0)
 
 /*
  * Location of first character of string.

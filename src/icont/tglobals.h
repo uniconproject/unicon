@@ -58,6 +58,7 @@ Global int uwarn        Init(0);        /* -u: warn about undefined ids? */
 Global int trace        Init(0);        /* -t: initial &trace value */
 Global int pponly       Init(0);        /* -E: preprocess only */
 Global int strinv       Init(0);        /* -f s: allow full string invocation */
+Global int bytelits     Init(0);        /* -b: never tag literals as text */
 Global int verbose      Init(1);        /* -v n: verbosity of commentary */
 
 

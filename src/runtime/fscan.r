@@ -18,12 +18,28 @@ function{0,1+} move(i)
    body {
       register C_integer j;
       C_integer oldpos;
+      word uq_total;
       CURTSTATE();
 
       /*
        * Save old &pos.  Local variable j holds &pos before the move.
+       *
+       * Unicode: if &subject is tagged, i, j and &pos count
+       * codepoints. The position arithmetic does not depend on the
+       * unit; only the extraction, which turns a position into a byte
+       * pointer, does. uq_total, the subject's length in codepoints
+       * (cached count or a scan, as for *s), is the bound.
        */
       oldpos = j = k_pos;
+
+      if (IsUniQual(k_subject)) {
+         if (CpCount(k_subject) != CpCountSentinel)
+            uq_total = CpCount(k_subject);
+         else
+            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         }
+      else
+         uq_total = StrLen(k_subject);
 
       /*
        * If attempted move is past either end of the string, fail.
@@ -31,7 +47,7 @@ function{0,1+} move(i)
       /*
        * Compare without adding i to j: the sum can overflow.
        */
-      if (i <= -j || i > StrLen(k_subject) + 1 - j)
+      if (i <= -j || i > uq_total + 1 - j)
          fail;
 
       /*
@@ -51,12 +67,40 @@ function{0,1+} move(i)
       /*
        * Suspend substring of &subject that was moved over.
        */
-      suspend string(i, StrLoc(k_subject) + j - 1);
+      if (IsUniQual(k_subject)) {
+         unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
+         word uq_blen = StrLen(k_subject);
+         word uq_start = uq_seek_cp(uq_bytes, uq_blen, j - 1);
+         word uq_end = uq_start +
+            uq_seek_cp(uq_bytes + uq_start, uq_blen - uq_start, i);
+         struct descrip uq_res;          /* suspended at once, not tended */
+         MakeStr((char *)(uq_bytes + uq_start), uq_end - uq_start, &uq_res);
+         /* tagged, with its count, if it holds a multi-byte character */
+         if (uq_end - uq_start > i) {
+            SetUniQual(uq_res);
+            if ((uword)i <= CpCountMax)
+               SetCpCount(uq_res, i);
+            }
+         suspend uq_res;
+         }
+      else
+         suspend string(i, StrLoc(k_subject) + j - 1);
 
       /*
        * If move is resumed, restore the old position and fail.
+       * &subject may have changed while suspended, so re-read its length.
        */
-      if (oldpos > StrLen(k_subject) + 1)
+#ifdef UniconUnicode
+      if (IsUniQual(k_subject)) {
+         if (CpCount(k_subject) != CpCountSentinel)
+            uq_total = CpCount(k_subject);
+         else
+            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         }
+      else
+#endif                                  /* UniconUnicode */
+         uq_total = StrLen(k_subject);
+      if (oldpos > uq_total + 1)
          runerr(205, kywd_pos);
       else {
          k_pos = oldpos;
@@ -79,12 +123,27 @@ function{0,1} pos(i)
       return integer
       }
    body {
+      word uq_total;
       CURTSTATE();
+
+      /*
+       * Unicode: pos() only compares positions, and cvpos() does
+       * not depend on the unit. On a tagged subject the bound passed
+       * to it is the length in codepoints.
+       */
+      if (IsUniQual(k_subject)) {
+         if (CpCount(k_subject) != CpCountSentinel)
+            uq_total = CpCount(k_subject);
+         else
+            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         }
+      else
+         uq_total = StrLen(k_subject);
 
       /*
        * Fail if &pos is not equivalent to i, return i otherwise.
        */
-      if ((i = cvpos(i, StrLen(k_subject))) != k_pos)
+      if ((i = cvpos(i, uq_total)) != k_pos)
          fail;
       return C_integer i;
       }
@@ -105,12 +164,28 @@ function{0,1+} tab(i)
 
    body {
       C_integer j, t, oldpos;
+      word uq_total;
       CURTSTATE();
+
+      /*
+       * Uniconde Phase 0: same shape as move() -- uq_total replaces
+       * StrLen(k_subject) as the bound everywhere (cvpos() is already
+       * unit-agnostic), and only the final substring extraction needs
+       * a tagged-aware branch to turn positions into byte pointers.
+       */
+      if (IsUniQual(k_subject)) {
+         if (CpCount(k_subject) != CpCountSentinel)
+            uq_total = CpCount(k_subject);
+         else
+            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         }
+      else
+         uq_total = StrLen(k_subject);
 
       /*
        * Convert i to an absolute position.
        */
-      i = cvpos(i, StrLen(k_subject));
+      i = cvpos(i, uq_total);
       if (i == CvtFail)
          fail;
 
@@ -139,12 +214,40 @@ function{0,1+} tab(i)
       /*
        * Suspend the portion of &subject that was tabbed over.
        */
-      suspend string(i, StrLoc(k_subject) + j - 1);
+      if (IsUniQual(k_subject)) {
+         unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
+         word uq_blen = StrLen(k_subject);
+         word uq_start = uq_seek_cp(uq_bytes, uq_blen, j - 1);
+         word uq_end = uq_start +
+            uq_seek_cp(uq_bytes + uq_start, uq_blen - uq_start, i);
+         struct descrip uq_res;          /* suspended at once, not tended */
+         MakeStr((char *)(uq_bytes + uq_start), uq_end - uq_start, &uq_res);
+         /* tagged, with its count, if it holds a multi-byte character */
+         if (uq_end - uq_start > i) {
+            SetUniQual(uq_res);
+            if ((uword)i <= CpCountMax)
+               SetCpCount(uq_res, i);
+            }
+         suspend uq_res;
+         }
+      else
+         suspend string(i, StrLoc(k_subject) + j - 1);
 
       /*
        * If tab is resumed, restore the old position and fail.
+       * &subject may have changed while suspended, so re-read its length.
        */
-      if (oldpos > StrLen(k_subject) + 1)
+#ifdef UniconUnicode
+      if (IsUniQual(k_subject)) {
+         if (CpCount(k_subject) != CpCountSentinel)
+            uq_total = CpCount(k_subject);
+         else
+            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         }
+      else
+#endif                                  /* UniconUnicode */
+         uq_total = StrLen(k_subject);
+      if (oldpos > uq_total + 1)
          runerr(205, kywd_pos);
       else {
          k_pos = oldpos;

@@ -68,6 +68,38 @@
 #enddef
 
 
+/*
+ * Codepoint bounds for a tagged subject s. str_anal has already set
+ * cnv_i to the default (&pos when s defaulted to &subject, otherwise
+ * 1) when i is null; given positions are converted again against the
+ * codepoint count. Declares uq_ncps, uq_ii, uq_jj and fails like
+ * str_anal on a position out of range.
+ */
+#begdef UqBounds(s, i, j)
+   word uq_ncps, uq_ii, uq_jj;
+   uq_ncps = UqPosLen(s);
+   if (is:null(i)) {
+      uq_ii = cnv_ ## i;
+      if (uq_ii > uq_ncps + 1)
+         fail;
+      }
+   else {
+      C_integer uq_praw;
+      if (!cnv_c_int(&i, &uq_praw)) fail;
+      uq_ii = cvpos(uq_praw, uq_ncps);
+      if (uq_ii == CvtFail) fail;
+      }
+   if (is:null(j)) uq_jj = uq_ncps + 1;
+   else {
+      C_integer uq_praw;
+      if (!cnv_c_int(&j, &uq_praw)) fail;
+      uq_jj = cvpos(uq_praw, uq_ncps);
+      if (uq_jj == CvtFail) fail;
+      }
+   if (uq_ii > uq_jj) { word uq_t = uq_ii; uq_ii = uq_jj; uq_jj = uq_t; }
+#enddef
+
+
 "any(c,s,i1,i2) - produces min(i1,i2)+1 if s[min(i1,i2)] is contained "
 "in c and i1 ~= i2, but fails otherwise."
 
@@ -147,12 +179,54 @@ function{*} find(s1,s2,i,j)
       C_integer s1_len, l, term;
       CURTSTATVAR();
 
+      s1_len = StrLen(s1);
+
+      /*
+       * Uniconde: same reasoning as match() above -- i/j mean
+       * codepoints for a tagged s2, the byte comparison itself doesn't
+       * need to change (UTF-8 self-synchronization), only the position
+       * bookkeeping does. Unlike match(), find() is a generator, so
+       * this walks one codepoint at a time across the window, testing
+       * s1 at each byte offset a codepoint boundary lands on, and
+       * suspending the codepoint index rather than the byte offset.
+       */
+      if (IsUniQual(s2)) {
+         word uq_bpos, uq_bend;
+         unsigned char *uq_bytes;
+         UqBounds(s2, i, j)
+
+         uq_bytes = (unsigned char *)StrLoc(s2);
+         uq_bpos = uq_seek_cp(uq_bytes, StrLen(s2), uq_ii - 1);
+         uq_bend = uq_seek_cp(uq_bytes, StrLen(s2), uq_jj - 1);
+
+         /*
+          * Test each character boundary up to and including j, so an
+          * empty s1 is found at j too. A match must also end on a
+          * boundary, not inside a multi-byte character.
+          */
+         for (;;) {
+            /* refetch: a collection during suspend can move s2 */
+            uq_bytes = (unsigned char *)StrLoc(s2);
+            if (uq_bpos + s1_len <= uq_bend &&
+                memcmp(StrLoc(s1), uq_bytes + uq_bpos, s1_len) == 0 &&
+                uq_span(uq_bytes, StrLen(s2), uq_bpos,
+                        uq_bpos + s1_len) >= 0)
+               suspend C_integer uq_ii;
+            if (uq_ii >= uq_jj)
+               break;
+            uq_bytes = (unsigned char *)StrLoc(s2);
+            uq_bpos += uq_char_width(uq_bytes + uq_bpos,
+                                     StrLen(s2) - uq_bpos);
+            uq_ii++;
+            }
+         fail;
+         }
+
       /*
        * Loop through s2[i:j] trying to find s1 at each point, stopping
        * when the remaining portion s2[i:j] is too short to contain s1.
        * Optimize me!
        */
-      s1_len = StrLen(s1);
       term = cnv_j - s1_len;
       while (cnv_i <= term) {
          str1 = StrLoc(s1);
@@ -186,6 +260,42 @@ function{0,1} many(c,s,i,j)
       runerr(104,c)
    body {
       C_integer start_i = cnv_i;
+
+      /*
+       * Uniconde Phase 0: str_anal (above) computed cnv_i/cnv_j using
+       * StrLen(s) -- byte semantics. str_anal is an RTT-native
+       * construct (not something in this file to edit directly), so
+       * rather than touch it, a tagged s recomputes its own
+       * codepoint-based bounds here from the original i/j parameters,
+       * discarding str_anal's byte-based cnv_i/cnv_j, then walks
+       * codepoint-by-codepoint via the shared uq_scan/uq_seek_cp/
+       * uq_char_width helpers (rmacros.h) instead of raw byte
+       * indexing. A multi-byte codepoint can never test true against
+       * a plain cset (only represents codepoints 0-255), so it always
+       * correctly ends the run rather than needing its own cset logic
+       * -- a b_unicset counterpart (design doc §8) would be needed to
+       * do anything more than that.
+       */
+      if (IsUniQual(s)) {
+         unsigned char *uq_bytes = (unsigned char *)StrLoc(s);
+         word uq_blen = StrLen(s);
+         word uq_bpos;
+         UqBounds(s, i, j)
+
+         start_i = uq_ii;
+         uq_bpos = uq_seek_cp(uq_bytes, uq_blen, uq_ii - 1);
+         while (uq_ii < uq_jj) {
+            int uq_w = uq_char_width(uq_bytes + uq_bpos, uq_blen - uq_bpos);
+            if (!UqInCset(uq_bytes + uq_bpos, uq_w, c))
+               break;
+            uq_bpos += uq_w;
+            uq_ii++;
+            }
+         if (uq_ii == start_i)
+            fail;
+         return C_integer uq_ii;
+         }
+
       /*
        * Move i along s[i:j] until a character that is not in c is found
        *  or the end of the string is reached.
@@ -214,6 +324,42 @@ function{0,1} match(s1,s2,i,j)
       runerr(103,s1)
    body {
       char *str1, *str2;
+
+      /*
+       * Uniconde: i/j mean codepoints, not bytes, for a tagged s2.
+       * str_anal (above) already computed cnv_i/cnv_j using byte-based
+       * StrLen(s2) -- discarded here in favor of recomputing from the
+       * original i/j the same way many()/sect() do. The byte-level
+       * comparison itself is unchanged and doesn't need to become
+       * codepoint-aware: UTF-8 is self-synchronizing, so an exact byte
+       * match beginning and ending at codepoint boundaries is already
+       * a correct codepoint-level match. Only the bounds fed into the
+       * comparison, and the position returned, need to mean codepoints.
+       */
+      if (IsUniQual(s2)) {
+         word uq_bstart, uq_bend, uq_s1cp;
+         unsigned char *uq_bytes;
+         UqBounds(s2, i, j)
+
+         uq_bytes = (unsigned char *)StrLoc(s2);
+         uq_bstart = uq_seek_cp(uq_bytes, StrLen(s2), uq_ii - 1);
+         uq_bend = uq_seek_cp(uq_bytes, StrLen(s2), uq_jj - 1);
+
+         if (uq_bend - uq_bstart < StrLen(s1))
+            fail;
+         if (memcmp(StrLoc(s1), uq_bytes + uq_bstart, StrLen(s1)) != 0)
+            fail;
+
+         /*
+          * Count the characters of s2 the match covers, whether or not
+          * s1 is tagged; fail if it ends inside a multi-byte character.
+          */
+         uq_s1cp = uq_span(uq_bytes, StrLen(s2), uq_bstart,
+                           uq_bstart + StrLen(s1));
+         if (uq_s1cp < 0)
+            fail;
+         return C_integer uq_ii + uq_s1cp;
+         }
 
       /*
        * Cannot match unless s2[i:j] is as long as s1.

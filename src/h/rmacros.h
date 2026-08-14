@@ -382,6 +382,45 @@ static inline word uq_seek_cp(const unsigned char *bytes, word blen,
    return bpos;
    }
 
+/* Codepoint count of a buffer, walked. */
+static inline word uq_walk_count(const unsigned char *bytes, word blen)
+   {
+   word ncps;
+   uq_scan(bytes, blen, &ncps);
+   return ncps;
+   }
+
+/*
+ * Number of codepoints from byte offset from to byte offset to, or -1
+ * if to is not a character boundary (the match ends inside a
+ * multi-byte character).
+ */
+static inline word uq_span(const unsigned char *bytes, word blen,
+                           word from, word to)
+   {
+   word n = 0;
+   while (from < to) {
+      from += uq_char_width(bytes + from, blen - from);
+      n++;
+      }
+   return from == to ? n : -1;
+   }
+
+/*
+ * Length in position units: codepoints for a tagged string, bytes
+ * otherwise. Uses the cached count when there is one.
+ */
+#define UqPosLen(d) \
+   (!IsUniQual(d) ? (word)StrLen(d) : \
+    CpCount(d) != CpCountSentinel ? (word)CpCount(d) : \
+    uq_walk_count((unsigned char *)StrLoc(d), StrLen(d)))
+
+/*
+ * Membership of the character at p (w bytes wide) in a 256-bit cset
+ * descriptor c. A multi-byte character is never a member.
+ */
+#define UqInCset(p, w, c) ((w) == 1 && Testb(ToAscii(*(p)), (c)))
+
 /*
  * Opt-in tagging for a just-read string, gated on Fs_Unicode (open "i").
  * s is a struct descrip; status is the file status word.

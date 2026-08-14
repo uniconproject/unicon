@@ -330,9 +330,12 @@ void iconx(int argc, char** argv){
    /*
     * Process options. NOTE: Keep Usage definition in sync with getopt() call.
     */
-   #define Usage "[-cBstuEGKN] [-f s] [-l logfile] [-o ofile] [-v i]"   /* omit -e from doc */
-   while ((c = getopt(argc,argv, "cBe:f:l:o:O:stuGv:ELKNZ")) != EOF)
+   #define Usage "[-bcBstuEGKN] [-f s] [-l logfile] [-o ofile] [-v i]"  /* omit -e from doc */
+   while ((c = getopt(argc,argv, "bcBe:f:l:o:O:stuGv:ELKNZ")) != EOF)
       switch (c) {
+         case 'b':                      /* -b: literals stay byte strings */
+            bytelits = 1;
+            break;
          case 'B':
             bundleiconx = 1;
             break;

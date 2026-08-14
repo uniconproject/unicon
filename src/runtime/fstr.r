@@ -691,6 +691,59 @@ function{1} reverse(x)
       register word slen;
 
       /*
+       * Uniconde: a naive byte-reversal breaks a multi-byte codepoint's
+       * lead-byte/continuation-byte structure -- reversing "café"
+       * (bytes c,a,f,0xC3,0xA9) byte-for-byte produces 0xA9,0xC3,f,a,c,
+       * which is not valid UTF-8 (0xA9 is a continuation byte and
+       * cannot begin a sequence). Confirmed directly, not assumed: this
+       * was the actual, verified behavior before this fix. Reversing
+       * codepoint *order* while leaving each codepoint's own bytes in
+       * their original internal order fixes this. The result is built
+       * by walking the source forward, one codepoint at a time, and
+       * writing each into the result buffer working backward from the
+       * end -- so the first codepoint encountered ends up last, and its
+       * own bytes are copied as a unit, not reversed themselves.
+       */
+      if (IsUniQual(x)) {
+         unsigned char *uq_src = (unsigned char *)StrLoc(x);
+         word uq_slen = StrLen(x);
+         word uq_ncps, uq_spos, uq_dend;
+         int uq_bad = 0;
+
+         if (CpCount(x) != CpCountSentinel)
+            uq_ncps = CpCount(x);
+         else
+            uq_scan(uq_src, uq_slen, &uq_ncps);
+
+         Protect(StrLoc(result) = alcstr(NULL, uq_slen), runerr(0));
+         uq_src = (unsigned char *)StrLoc(x);   /* alcstr can move x */
+         SetStrLen(result, uq_slen);
+         SetUniQual(result);
+
+         uq_spos = 0;
+         uq_dend = uq_slen;
+         while (uq_spos < uq_slen) {
+            int uq_w = uq_char_width(uq_src + uq_spos, uq_slen - uq_spos);
+            word uq_k;
+            uq_dend -= uq_w;
+            for (uq_k = 0; uq_k < uq_w; uq_k++)
+               StrLoc(result)[uq_dend + uq_k] = uq_src[uq_spos + uq_k];
+            uq_spos += uq_w;
+            if (uq_w == 1 && uq_src[uq_spos - 1] >= 0x80)
+               uq_bad = 1;
+            }
+         /*
+          * Malformed bytes, now in a new order, can join into valid
+          * sequences, so the source count no longer holds.
+          */
+         if (uq_bad)
+            uq_scan((unsigned char *)StrLoc(result), uq_slen, &uq_ncps);
+         if ((uword)uq_ncps <= CpCountMax)
+            SetCpCount(result, uq_ncps);
+         return result;
+         }
+
+      /*
        * Allocate a copy of x.
        */
       slen = StrLen(x);

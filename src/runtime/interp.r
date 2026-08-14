@@ -636,39 +636,6 @@ deliberate syntax error
 #endif
 
 /*
- * uq_lit_tag - tag the string literal s whose length word is *lenp if
- *  it holds a multi-byte UTF-8 sequence, and cache its codepoint count
- *  in that word. Op_Str calls it once, before the rewrite to Op_Astr,
- *  so every later push of the literal carries the tag and the count.
- */
-static void uq_lit_tag(word *lenp, unsigned char *s)
-   {
-   word slen = *lenp;
-   word uq_i, uq_w, uq_ncps, uq_tagged;
-
-   uq_i = 0; uq_ncps = 0; uq_tagged = 0;
-   while (uq_i < slen) {
-      unsigned char uq_b = s[uq_i];
-      if ((uq_b & 0x80) == 0) uq_w = 1;
-      else if ((uq_b & 0xE0) == 0xC0) uq_w = 2;
-      else if ((uq_b & 0xF0) == 0xE0) uq_w = 3;
-      else if ((uq_b & 0xF8) == 0xF0) uq_w = 4;
-      else uq_w = 1;  /* malformed: treat as one byte */
-      if (uq_w > 1) uq_tagged = 1;
-      uq_i += uq_w;
-      uq_ncps++;
-      }
-
-   if (uq_tagged) {
-      *lenp |= F_UniQual;
-      if ((uword)uq_ncps <= CpCountMax)
-         *lenp = (*lenp & ~CpCountMask) |
-                 (((word)uq_ncps << CpCountShift) & CpCountMask);
-      /* else leave cp_count 0 (uncached / sentinel) */
-      }
-   }
-
-/*
  * What the threads build does rarely is kept out of interp(): the first
  * run of an opcode that rewrites itself, initial clauses, and answering
  * a collection.  Inline among the hot opcodes it makes gcc lay the loop
@@ -828,7 +795,6 @@ static void rel_to_abs(inst at, int op)
          else
 #endif                                  /* MultiProgram */
             opnd = (word)strcons + GetWord;
-         uq_lit_tag(&ripc.opnd[-2], (unsigned char *)opnd);
          PutInstr(aop, opnd, 2);
          break;
 
@@ -1662,12 +1628,27 @@ L_areal:
           opnd = (word)strcons + GetWord;
 
             /*
-             * Tag a UTF-8 literal and cache its codepoint count in the
-             * length word (uq_lit_tag), before the rewrite to Op_Astr,
-             * which re-reads that word on later executions.
+             * Uniconde: literal tagging is a compile-time concern only.
+             * icont (uniquallen(), lcode.c) encodes F_UniQual directly
+             * into this literal's length word for every string literal
+             * it compiles, tagged or not -- *rsp already carries the
+             * correct bit straight from the bytecode file, so there is
+             * nothing to scan or classify here. A runtime scan-on-first-
+             * use was tried in an earlier iteration of this work and
+             * removed: since an untagged (pure-ASCII) literal is just
+             * as untagged as a tagged one is tagged, a scan keyed on
+             * "not yet tagged" would fire for every ASCII literal from
+             * even a fully Unicode-aware compiler, on its first
+             * execution -- exactly the per-literal cost compile-time
+             * tagging exists to eliminate, not a fallback that only
+             * matters for old icode. Icode compiled by a version of
+             * icont that predates this feature simply carries F_UniQual
+             * as 0 for every literal, which is indistinguishable from,
+             * and behaves identically to, this feature being absent --
+             * correct, unsurprising behavior requiring no special case
+             * here, with recompilation being the path to picking up
+             * Unicode-aware literals for such a program.
              */
-            uq_lit_tag(&ripc.opnd[-2], (unsigned char *)opnd);
-            *rsp = ripc.opnd[-2];
             PutWord(opnd);
             PushAVal(opnd);
             InterpEVValD((dptr)(rsp-1), e_literal);

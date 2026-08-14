@@ -442,6 +442,12 @@ static inline word uq_span(const unsigned char *bytes, word blen,
       } while (0)
 
 /*
+ * A file status word without, and only, its "i" mode bit.
+ */
+#define FsNoUni(status)  ((status) & ~Fs_Unicode)
+#define FsUniOf(status)  ((status) & Fs_Unicode)
+
+/*
  * Location of first character of string.
  */
 #define StrLoc(q)       ((q).vword.sptr)

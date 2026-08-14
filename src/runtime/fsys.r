@@ -392,7 +392,7 @@ int open_mode_letters_ok(char *m, word len, int status, int sftp)
 #ifdef PosixFns
    if (status & Fs_Socket) {
       /* "nl" listens; TLS starts only on an accepted connection. */
-      allowed = (status & Fs_Listen) ? "nlu46" : "naure46-";
+      allowed = (status & Fs_Listen) ? "nlu46i" : "naure46-i";
       }
    else
 #endif                                  /* PosixFns */
@@ -594,7 +594,7 @@ function{0,1} open(fname, spec)
 
             sname = BlkD(fname,File)->fname;
             Protect(tfl = alcfile(0, Fs_Socket|Fs_Read|Fs_Write|Fs_Encrypt|
-                                  (ost & Fs_Unbuf), &sname), runerr(0));
+                                  (ost & Fs_Unbuf) | FsUniOf(ost), &sname), runerr(0));
             tfl->fd.ssl = tssl;
 #ifdef Concurrent
             tfl->mutexid = sock_shared_mutex(tfd, tfl->mutexid);
@@ -1031,6 +1031,21 @@ Deliberate Syntax Error
             case 't':
             case 'T':
                status &= ~Fs_Untrans;
+               continue;
+
+            case 'i':
+            case 'I':
+               /*
+                * Uniconde Phase 0: explicit per-file/socket opt-in for
+                * Unicode-aware reads(), matching the same
+                * text/binary-mode-flag convention as 't'/'b' rather
+                * than automatic scanning at every read() call, which
+                * was benchmarked and rejected (readbench.c: a naive
+                * scan roughly 15-50x slower in relative terms than
+                * today's plain memcpy at realistic read sizes -- see
+                * design doc for the numbers this decision is based on).
+                */
+               status |= Fs_Unicode;
                continue;
 
             case '6':
@@ -1652,7 +1667,7 @@ Deliberate Syntax Error
                extern int Merror;
                if (do_verify != 0)
                   status |= Fs_Verify;
-               if (status & ~(Fs_Messaging|Fs_Read|Fs_Write|Fs_Untrans|Fs_Verify)) {
+               if (status & ~(Fs_Messaging|Fs_Read|Fs_Write|Fs_Untrans|Fs_Verify|Fs_Unicode)) {
                   runerr(209, spec);
                   }
                else {
@@ -1817,7 +1832,8 @@ Deliberate Syntax Error
       if (status & Fs_Pipe) {
          tended char *sbuf, *sbuf2, *my_s = NULL;
          int c, fnamestrlen = strlen(fnamestr);
-         if ((status != (Fs_Read|Fs_Pipe)) && (status != (Fs_Write|Fs_Pipe)))
+         if ((FsNoUni(status) != (Fs_Read|Fs_Pipe)) &&
+             (FsNoUni(status) != (Fs_Write|Fs_Pipe)))
             runerr(209, spec);
          /*
           * fnamestr is a program command line.  Extract its first
@@ -1875,6 +1891,11 @@ Deliberate Syntax Error
       if (status & Fs_Dbm) {
          int mode;
          extern void unicon_dbm_set_open(int lock, int timeout_ms);
+         /*
+          * A dbm table holds byte strings; "i" does not apply.
+          */
+         if (FsUniOf(status))
+            runerr(209, spec);
          /*
           * "d" alone is read/write.
           */
@@ -2043,7 +2064,7 @@ Deliberate Syntax Error
                af_fam = AF_UNSPEC;
 
             /* The only allowed values for flags are "n" and "na" */
-            if (status & ~(Fs_Read|Fs_Write|Fs_Socket|Fs_Append|Fs_Unbuf|Fs_Listen
+            if (status & ~(Fs_Read|Fs_Write|Fs_Socket|Fs_Append|Fs_Unbuf|Fs_Listen|Fs_Unicode
 #if HAVE_LIBSSL
                           |Fs_Encrypt
 #endif                                  /* HAVE_LIBSSL */
@@ -2791,8 +2812,10 @@ function{0,1} read(f)
                 MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
                 /* end of file: a last line without a newline is a line */
-                if (StrLen(s) > 0)
+                if (StrLen(s) > 0) {
+                   UqMaybeTagRead(s, status);
                    return s;
+                   }
                 fail;
                 }
              INC_NARTHREADS_CONTROLLED;
@@ -2825,6 +2848,7 @@ function{0,1} read(f)
 #ifdef Concurrent
           MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
+         UqMaybeTagRead(s, status);
          return s;
           }
 #endif                                  /* HAVE_LIBSSH */
@@ -2838,8 +2862,10 @@ function{0,1} read(f)
              if ((slen = sock_getstrg(sbuf, MaxReadStr, &f)) == -1) {
                 /* EOF is no error; a last line without newline is a line */
                 INC_NARTHREADS_CONTROLLED;
-                if (StrLen(s) > 0)
+                if (StrLen(s) > 0) {
+                   UqMaybeTagRead(s, status);
                    return s;
+                   }
                 fail;
                 }
              INC_NARTHREADS_CONTROLLED;
@@ -2873,6 +2899,7 @@ function{0,1} read(f)
              }
           while (slen > 0);
 
+         UqMaybeTagRead(s, status);
          return s;
           }
 
@@ -2989,7 +3016,7 @@ function{0,1} read(f)
              * last line that filled the buffer exactly, if anything.
              */
             if (gzeof((gzFile)fp)) {
-               if (StrLen(s) > 0) return s;
+               if (StrLen(s) > 0) { UqMaybeTagRead(s, status); return s; }
                fail;
                }
             DEC_NARTHREADS;
@@ -3001,7 +3028,7 @@ function{0,1} read(f)
                 * where its end is found.  That is not an error.
                 */
                if (gzeof((gzFile)fp)) {
-                  if (StrLen(s) > 0) return s;
+                  if (StrLen(s) > 0) { UqMaybeTagRead(s, status); return s; }
                   fail;
                   }
                runerr(214);
@@ -3087,6 +3114,7 @@ function{0,1} read(f)
             StrLoc(s) = sptr;
          SetStrLen(s, StrLen(s) + (rlen));
          } while (slen < 0);
+      UqMaybeTagRead(s, status);
       return s;
       }
 end
@@ -3206,7 +3234,10 @@ function{0,1} reads(f,i)
                   }
                if (bytesread == 0)
                   fail;
-               else return s;
+               else {
+                  UqMaybeTagRead(s, status);
+                  return s;
+                  }
                }
             bytesread += slen;
             rlen = slen < 0 ? (word)MaxReadStr : slen;
@@ -3224,6 +3255,7 @@ function{0,1} reads(f,i)
 
             } while ((i == -1) || (bytesread < i));
 
+         UqMaybeTagRead(s, status);
          return s;
          }
 
@@ -3245,7 +3277,16 @@ function{0,1} reads(f,i)
             fail;
             }
          INC_NARTHREADS_CONTROLLED;
-         return string(slen, s);
+         {
+         /* local s (char*) shadows the outer struct descrip s -- build
+            a separate temporary to tag rather than risk string(...)'s
+            expression-vs-return-position semantics */
+         tended struct descrip uq_result;
+         StrLoc(uq_result) = s;
+         SetStrLen(uq_result, slen);
+         UqMaybeTagRead(uq_result, status);
+         return uq_result;
+         }
          }
       else
 #endif                                  /* PseudoPty */
@@ -3294,8 +3335,10 @@ function{0,1} reads(f,i)
 #endif                                  /* Concurrent */
                   if (bytesread == 0)
                      fail;              /* EOF with nothing read */
-                  else
+                  else {
+                     UqMaybeTagRead(s, status);
                      return s;
+                     }
                   }
                bytesread += got;
                rlen = got;
@@ -3312,6 +3355,7 @@ function{0,1} reads(f,i)
 #ifdef Concurrent
             MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
+            UqMaybeTagRead(s, status);
             return s;
             }
 #endif                                  /* HAVE_LIBSSH */
@@ -3338,6 +3382,7 @@ function{0,1} reads(f,i)
                      if (u_read(&f, MaxReadStr, status, &chunk) == 0) {
                         if (StrLen(s) == 0)
                            fail;
+                        UqMaybeTagRead(s, status);
                         return s;
                         }
                      Protect(reserve(Strings, StrLen(s) + StrLen(chunk)),
@@ -3361,6 +3406,7 @@ function{0,1} reads(f,i)
                /* reads(f, 0): nonblocking; fail if nothing available */
                if (i == 0 && StrLen(s) == 0)
                   fail;
+               UqMaybeTagRead(s, status);
                return s;
                }
 #endif                                  /* HAVE_LIBSSH */
@@ -3390,8 +3436,10 @@ function{0,1} reads(f,i)
 #endif                                  /* HAVE_LIBSSH && Concurrent */
                     if (bytesread == 0)
                         fail;
-                    else
+                    else {
+                        UqMaybeTagRead(s, status);
                         return s;
+                        }
                 }
                 INC_NARTHREADS_CONTROLLED;
                 if (slen == -3) {
@@ -3428,6 +3476,7 @@ function{0,1} reads(f,i)
             if (status & Fs_SSH)
                MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* HAVE_LIBSSH && Concurrent */
+            UqMaybeTagRead(s, status);
             return s;
         }
 
@@ -3478,7 +3527,13 @@ function{0,1} reads(f,i)
             if (dlen > i)
                dlen = i;
             Protect(sptr = alcstr(dbuf, dlen), runerr(0));
-            return string(dlen, sptr);
+            {
+            tended struct descrip uq_result;
+            StrLoc(uq_result) = sptr;
+            SetStrLen(uq_result, dlen);
+            UqMaybeTagRead(uq_result, status);
+            return uq_result;
+            }
             }
 #endif                                  /* HAVE_LIBSSH */
          DEC_NARTHREADS;
@@ -3492,7 +3547,16 @@ function{0,1} reads(f,i)
          if (nbytes > i)
             nbytes = i;
          Protect(sptr = alcstr(de->d_name, nbytes), runerr(0));
-         return string(nbytes, sptr);
+         {
+         /* directory entry names are legitimately UTF-8 on most modern
+            filesystems -- worth tagging on request the same as any
+            other text content */
+         tended struct descrip uq_result;
+         StrLoc(uq_result) = sptr;
+         SetStrLen(uq_result, nbytes);
+         UqMaybeTagRead(uq_result, status);
+         return uq_result;
+         }
          }
 #endif                                  /* ReadDirectory */
 
@@ -3500,7 +3564,7 @@ function{0,1} reads(f,i)
        * For ordinary files, reads -1 means the whole file.
        * In all cases, Ignore the 'translation' bit
        */
-      if ((i == -1) && ((status & ~Fs_Untrans) == (Fs_Read|Fs_Buff))) {
+      if ((i == -1) && (FsNoUni(status & ~Fs_Untrans) == (Fs_Read|Fs_Buff))) {
          if ((fd = fileno(fp)) == -1) { set_syserrortext(errno); fail; }
          if ((kk = fstat(fd, &statbuf)) == -1) { set_syserrortext(errno); fail;}
          i = statbuf.st_size;
@@ -3508,7 +3572,7 @@ function{0,1} reads(f,i)
       /*
        * For suspiciously large reads on normal files, cap at file size.
        */
-      else if ((i >= 65535) && ((status & ~Fs_Untrans) == (Fs_Read|Fs_Buff))) {
+      else if ((i >= 65535) && (FsNoUni(status & ~Fs_Untrans) == (Fs_Read|Fs_Buff))) {
          if ((fd = fileno(fp)) == -1) { set_syserrortext(errno); fail; }
          if ((kk = fstat(fd, &statbuf)) == -1) { set_syserrortext(errno); fail;}
          if (i > statbuf.st_size) i = statbuf.st_size;
@@ -3532,6 +3596,7 @@ function{0,1} reads(f,i)
             runerr(212, f);
          if (u_read(&f, i, status, &s) == 0)    /* EOF, or sets errortext */
             fail;
+         UqMaybeTagRead(s, status);
          return s;
       }
 #endif                                  /* PosixFns */
@@ -3567,7 +3632,9 @@ function{0,1} reads(f,i)
             }
          else if (slen < 0)
             runerr(214);
-         return string(slen, StrLoc(s));
+         SetStrLen(s, slen);
+         UqMaybeTagRead(s, status);
+         return s;
          }
 #endif                                  /* HAVE_LIBZ */
 
@@ -3595,6 +3662,11 @@ function{0,1} reads(f,i)
       if (tally == 0) /* EOF */
          fail;
       SetStrLen(s, tally);
+      /*
+       * Unicode: tagged only for a file opened with "i" (Fs_Unicode),
+       * so reads from other files pay no scan.
+       */
+      UqMaybeTagRead(s, status);
       /*
        * We may not have used the entire amount of storage we reserved.
        */

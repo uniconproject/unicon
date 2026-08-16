@@ -2513,6 +2513,8 @@ function{0,1} receive(f, timeout)
       else if (ret == -1)
          runerr(171, f);
 
+      if (Qual(rp->fields[PMSG_MSG]))
+         UqMaybeTagRead(rp->fields[PMSG_MSG], status);
       result.dword = D_Record;
       result.vword.bptr = (union block *)rp;
       return result;
@@ -3721,6 +3723,7 @@ function{0, 1} ready(f, i)
          runerr(212, f);
       if (u_read(&f, i, status, &desc) == 0)
          fail;
+      UqMaybeTagRead(desc, status);
       return desc;
    }
 end

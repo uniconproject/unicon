@@ -651,6 +651,23 @@ int subs_asgn(dptr dest, const dptr src)
    memcpy(StrLoc(rsltstr)+prelen+StrLen(srcstr), StrLoc(deststr)+poststrt, postlen);
 
    /*
+    * Unicode: the result is tagged if deststr or srcstr is tagged.
+    *
+    * Count the assembled result, not prefix+src+suffix slices.
+    * A trap can still cut inside a multibyte character (a constructed
+    * tvsubs, or an untagged source). Scanning those slices separately
+    * (a lead byte with no continuation, or a continuation with no
+    * lead) caches a count that does not match a walk of rsltstr.
+    */
+   if (IsUniQual(deststr) || IsUniQual(srcstr)) {
+      word uq_ncps;
+      SetUniQual(rsltstr);
+      uq_scan((unsigned char *)StrLoc(rsltstr), StrLen(rsltstr), &uq_ncps);
+      if ((uword)uq_ncps <= CpCountMax)
+         SetCpCount(rsltstr, uq_ncps);
+      }
+
+   /*
     * Perform the assignment and update the trapped variable.
     */
    type_case tvsub->ssvar of {

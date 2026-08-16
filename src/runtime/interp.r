@@ -1095,6 +1095,32 @@ static void answer_call(void)
 #enddef                                 /* Step_Array */
 #endif                                  /* Arrays */
 
+#ifdef UniconUnicode
+/*
+ * On a tagged string, ap[2] is the byte offset of the next character,
+ *  and a multi-byte character is pointed into, tagged with count 1 as
+ *  s[i] gives it.
+ */
+#begdef Step_Str(ap, fail)
+   {
+   word r_i = IntVal(ap[2]), r_w = 1;
+   if (r_i >= StrLen(ap[1]))
+      fail;
+   if (IsUniQual(ap[1]))
+      r_w = uq_char_width((unsigned char *)StrLoc(ap[1]) + r_i,
+                          StrLen(ap[1]) - r_i);
+   IntVal(ap[2]) = r_i + r_w;
+   SetStrLen(ap[0], r_w);
+   if (r_w == 1)
+      StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[r_i]) & 0xFF];
+   else {
+      StrLoc(ap[0]) = StrLoc(ap[1]) + r_i;
+      SetUniQual(ap[0]);
+      SetCpCount(ap[0], 1);
+      }
+   }
+#enddef                                 /* Step_Str */
+#else                                   /* UniconUnicode */
 #begdef Step_Str(ap, fail)
    {
    word r_i = IntVal(ap[2]);
@@ -1105,6 +1131,7 @@ static void answer_call(void)
    StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[r_i]) & 0xFF];
    }
 #enddef                                 /* Step_Str */
+#endif                                  /* UniconUnicode */
 
 #begdef Step_Subs(ap, fail)
    {
@@ -1118,11 +1145,30 @@ static void answer_call(void)
       err_msg(103, &r_d);
       fail;
       }
+   IntVal(ap[2]) = r_i;
+#ifdef UniconUnicode
+   /*
+    * ap[2] counts characters.  The fast path starts only on an untagged
+    *  string, where characters are bytes; a tagged value assigned during
+    *  the iteration is sought from its start.
+    */
+   if (IsUniQual(r_d)) {
+      word r_b = uq_seek_cp((unsigned char *)StrLoc(r_d), StrLen(r_d), r_i - 1);
+      if (r_b >= StrLen(r_d))
+         fail;
+      ExInterp_sp;
+      BlkLoc(ap[0]) = (union block *)alcsubs(
+         (word)uq_char_width((unsigned char *)StrLoc(r_d) + r_b,
+                             StrLen(r_d) - r_b), r_b + 1, &ap[1]);
+      }
+   else
+#endif                                  /* UniconUnicode */
+   {
    if (r_i > StrLen(r_d))
       fail;
-   IntVal(ap[2]) = r_i;
    ExInterp_sp;
    BlkLoc(ap[0]) = (union block *)alcsubs((word)1, r_i, &ap[1]);
+   }
    if (BlkLoc(ap[0]) == NULL) {
       err_msg(307, NULL);
       fail;
@@ -1628,7 +1674,7 @@ L_areal:
           opnd = (word)strcons + GetWord;
 
             /*
-             * Uniconde: literal tagging is a compile-time concern only.
+             * Unicon: literal tagging is a compile-time concern only.
              * icont (uniquallen(), lcode.c) encodes F_UniQual directly
              * into this literal's length word for every string literal
              * it compiles, tagged or not -- *rsp already carries the
@@ -1801,7 +1847,11 @@ L_astatic:
             lx = ap[1];
             if (Var(lx) && !(lx.dword & F_Typecode) && Offset(lx) == 0) {
                lx = *VarLoc(lx);
+#ifdef UniconUnicode
+               if (Qual(lx) && !IsUniQual(lx)) {
+#else                                   /* UniconUnicode */
                if (Qual(lx)) {
+#endif                                  /* UniconUnicode */
                   ap[2].dword = D_Integer;
                   IntVal(ap[2]) = 0;
                   Step_Subs(ap, goto efail_noev);

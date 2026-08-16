@@ -683,6 +683,20 @@ void f(dptr s, dptr d)
           */
          SetStrLen(*d, Blk(bp,Tvsubs)->sslen);
          StrLoc(*d) = StrLoc(v) + Blk(bp,Tvsubs)->sspos - 1;
+         /*
+          * Unicode: a substring of a named variable is a trapped
+          * variable, and this is where it becomes a value, so this is
+          * where its tag is set. sspos and sslen are byte offsets; the
+          * extracted range is scanned, as subs_asgn and sect do.
+          */
+         if (IsUniQual(v)) {
+            word uq_ncps;
+            if (uq_scan((unsigned char *)StrLoc(*d), StrLen(*d), &uq_ncps)) {
+               SetUniQual(*d);
+               if ((uword)uq_ncps <= CpCountMax)
+                  SetCpCount(*d, uq_ncps);
+               }
+            }
         }
 
       tvtbl: {

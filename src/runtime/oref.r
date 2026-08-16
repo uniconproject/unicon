@@ -11,6 +11,8 @@ operator{*} ! bang(underef x -> dx)
       tended union block *ep;
       struct hgstate state;
       char ch;
+      tended struct descrip uq_prev;
+      word uq_i, uq_n, uq_next;
       }
 
    if is:variable(x) && is:string(dx) then {
@@ -20,11 +22,54 @@ operator{*} ! bang(underef x -> dx)
       inline {
          /*
           * A nonconverted string from a variable is being banged.
-          *  Loop through the string suspending one-character substring
-          *  trapped variables.
+          * On a tagged Unicon string each trap is one codepoint (full
+          * UTF-8 width), matching s[i]. Untagged strings stay one byte
+          * per trap. Re-check the tag after each assignment: replacing
+          * a character can tag or untag the result.
           */
-         for (i = 1; i <= StrLen(dx); i++) {
-            suspend tvsubs(&x, i, (word)1);
+         uq_prev = nulldesc;
+         uq_i = -1;
+         for (i = 1; ; i++) {
+            word n, bpos, w;
+            unsigned char *bytes;
+
+            if (IsUniQual(dx)) {
+               /*
+                * While the variable still holds the string of the step
+                * just before (uq_prev, tended, keeps it alive), its
+                * count and the byte offset of the next character carry
+                * over, so a pass is one walk. Any other value is
+                * counted and sought from the start.
+                */
+               if (uq_i == i - 1 && StrLoc(dx) == StrLoc(uq_prev) &&
+                   dx.dword == uq_prev.dword) {
+                  n = uq_n;
+                  bpos = uq_next;
+                  }
+               else {
+                  if (CpCount(dx) != CpCountSentinel)
+                     n = CpCount(dx);
+                  else
+                     uq_scan((unsigned char *)StrLoc(dx), StrLen(dx), &n);
+                  bpos = -1;
+                  }
+               if (i > n)
+                  break;
+               bytes = (unsigned char *)StrLoc(dx);
+               if (bpos < 0)
+                  bpos = uq_seek_cp(bytes, StrLen(dx), i - 1);
+               w = uq_char_width(bytes + bpos, StrLen(dx) - bpos);
+               uq_prev = dx;
+               uq_i = i;
+               uq_n = n;
+               uq_next = bpos + w;
+               suspend tvsubs(&x, bpos + 1, w);
+               }
+            else {
+               if (i > StrLen(dx))
+                  break;
+               suspend tvsubs(&x, i, (word)1);
+               }
             deref(&x, &dx);
             if (!is:string(dx))
                runerr(103, dx);
@@ -433,12 +478,62 @@ operator{*} ! bang(underef x -> dx)
             inline {
                /*
                 * A (converted or non-variable) string is being banged.
-                * Loop through the string suspending simple one character
-                *  substrings.
+                * Tagged Unicon strings yield one codepoint at a time,
+                * the same values as s[i]. Untagged strings stay one
+                * byte each.
                 */
-               for (i = 1; i <= StrLen(dx); i++) {
-                  ch = *(StrLoc(dx) + i - 1);
-                  suspend string(1, (char *)&allchars[FromAscii(ch) & 0xFF]);
+               if (IsUniQual(dx)) {
+                  unsigned char *bytes = (unsigned char *)StrLoc(dx);
+                  word ncps, cp, bpos, w;
+
+                  if (CpCount(dx) != CpCountSentinel)
+                     ncps = CpCount(dx);
+                  else
+                     uq_scan(bytes, StrLen(dx), &ncps);
+                  /*
+                   * bpos carries over from one character to the next, so
+                   * a pass is one walk. It is a byte offset, which stays
+                   * valid when a collection moves dx.
+                   */
+                  bpos = 0;
+                  for (cp = 0; cp < ncps; cp++, bpos += w) {
+                     /* refetch: a collection during suspend can move dx */
+                     bytes = (unsigned char *)StrLoc(dx);
+                     w = uq_char_width(bytes + bpos, StrLen(dx) - bpos);
+                     if (w == 1) {
+                        ch = bytes[bpos];
+                        suspend string(1, (char *)&allchars[FromAscii(ch) & 0xFF]);
+                        }
+                     else {
+                        /*
+                         * A multi-byte character, tagged with count 1 as
+                         *  s[i] gives it. A string operand (Qual(x)) is
+                         *  pointed into; a tagged cset converted into a
+                         *  temporary buffer is copied out of it first.
+                         */
+                        struct descrip uq_res;  /* suspended at once */
+                        if (Qual(x))
+                           MakeStr((char *)(bytes + bpos), w, &uq_res);
+                        else {
+                           char *uq_s;
+                           /* make room first: a collection can move dx */
+                           Protect(reserve(Strings, w), runerr(0));
+                           bytes = (unsigned char *)StrLoc(dx);
+                           Protect(uq_s = alcstr((char *)(bytes + bpos), w),
+                                   runerr(0));
+                           MakeStr(uq_s, w, &uq_res);
+                           }
+                        SetUniQual(uq_res);
+                        SetCpCount(uq_res, 1);
+                        suspend uq_res;
+                        }
+                     }
+                  }
+               else {
+                  for (i = 1; i <= StrLen(dx); i++) {
+                     ch = *(StrLoc(dx) + i - 1);
+                     suspend string(1, (char *)&allchars[FromAscii(ch) & 0xFF]);
+                     }
                   }
                }
             }
@@ -476,9 +571,27 @@ operator{0,1} ? random(underef x -> dx)
 #endif                                  /* ConcurrentCOMPILER */
 
          /*
-          * A string from a variable is being banged. Produce a one
-          *  character substring trapped variable.
+          * A string from a variable. Produce a one-character substring
+          * trapped variable. On a tagged Unicon string the range is
+          * codepoints and the trap spans the full UTF-8 character.
           */
+         if (IsUniQual(dx)) {
+            word ncps, bpos, w;
+            unsigned char *bytes;
+
+            if (CpCount(dx) != CpCountSentinel)
+               ncps = CpCount(dx);
+            else
+               uq_scan((unsigned char *)StrLoc(dx), StrLen(dx), &ncps);
+            if (ncps <= 0)
+               fail;
+            rval = RandVal;
+            rval *= ncps;
+            bytes = (unsigned char *)StrLoc(dx);
+            bpos = uq_seek_cp(bytes, StrLen(dx), (word)rval);
+            w = uq_char_width(bytes + bpos, StrLen(dx) - bpos);
+            return tvsubs(&x, bpos + 1, w);
+            }
          if ((val = StrLen(dx)) <= 0)
             fail;
          rval = RandVal;        /* This form is used to get around */
@@ -503,6 +616,32 @@ operator{0,1} ? random(underef x -> dx)
             CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
 
+            if (IsUniQual(dx)) {
+               word ncps, bpos, w;
+               unsigned char *bytes;
+
+               if (CpCount(dx) != CpCountSentinel)
+                  ncps = CpCount(dx);
+               else
+                  uq_scan((unsigned char *)StrLoc(dx), StrLen(dx), &ncps);
+               if (ncps <= 0)
+                  fail;
+               rval = RandVal;
+               rval *= ncps;
+               bytes = (unsigned char *)StrLoc(dx);
+               bpos = uq_seek_cp(bytes, StrLen(dx), (word)rval);
+               w = uq_char_width(bytes + bpos, StrLen(dx) - bpos);
+               if (w == 1)
+                  return string(1, (char *)&allchars[bytes[bpos] & 0xFF]);
+               else {
+                  /* a multi-byte character, tagged with count 1 as s[i] */
+                  struct descrip uq_res;        /* returned at once */
+                  MakeStr(StrLoc(dx) + bpos, w, &uq_res);
+                  SetUniQual(uq_res);
+                  SetCpCount(uq_res, 1);
+                  return uq_res;
+                  }
+               }
             if ((val = StrLen(dx)) <= 0)
                fail;
             rval = RandVal;
@@ -889,7 +1028,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
          word uq_total;
 
          /*
-          * Uniconde Phase 0: same uq_total substitution as move/tab/pos
+          * Unicon Phase 0: same uq_total substitution as move/tab/pos
           * (fscan.r) -- cvpos() is already unit-agnostic. sect goes
           * further than those: a multi-character slice can itself
           * contain non-ASCII content or not, independent of whether
@@ -1451,7 +1590,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
 
             if (is:string(dx) && IsUniQual(dx)) {
                /*
-                * Uniconde Phase 0 (design doc §7.2): dx is a tagged
+                * Unicon Phase 0 (design doc §7.2): dx is a tagged
                 * Unicode string. y means codepoint index, not byte
                 * index. No cache/index yet -- Phase 0's whole point is
                 * demonstrating correctness before optimization -- so

@@ -1036,7 +1036,7 @@ Deliberate Syntax Error
             case 'i':
             case 'I':
                /*
-                * Uniconde Phase 0: explicit per-file/socket opt-in for
+                * Unicon Phase 0: explicit per-file/socket opt-in for
                 * Unicode-aware reads(), matching the same
                 * text/binary-mode-flag convention as 't'/'b' rather
                 * than automatic scanning at every read() call, which

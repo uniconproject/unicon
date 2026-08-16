@@ -168,7 +168,7 @@ function{0,1+} tab(i)
       CURTSTATE();
 
       /*
-       * Uniconde Phase 0: same shape as move() -- uq_total replaces
+       * Unicon Phase 0: same shape as move() -- uq_total replaces
        * StrLen(k_subject) as the bound everywhere (cvpos() is already
        * unit-agnostic), and only the final substring extraction needs
        * a tagged-aware branch to turn positions into byte pointers.

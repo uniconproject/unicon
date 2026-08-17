@@ -368,12 +368,25 @@ static void present(wsp ws, int force)
 {
    struct ucgc gc;
 
+   /*
+    * Take the lock before looking at ws->win.  A closer frees that
+    * pointer inside usdl_close() and must clear it before dropping
+    * the lock, or this thread presents a window that is already gone.
+    */
+   usdl_lock();
    while (ws && ISSUBWIN(ws))
       ws = ws->parent->window;
-   if (ws == NULL || ws->win == NULL || ws->pix == NULL)
+   if (ws == NULL || ws->win == NULL || ws->pix == NULL) {
+      usdl_unlock();
       return;
+      }
+   /*
+    * Hold the same lock as the texture upload.  Another thread can
+    * resize the canvas and free its pixels while this one shows them.
+    */
    if (ws->children == NULL && ws->comp == NULL) {
-      usdl_present(ws->win, ws->pix, force);
+      usdl_present_locked(ws->win, ws->pix, force);
+      usdl_unlock();
       return;
       }
 
@@ -384,8 +397,10 @@ static void present(wsp ws, int force)
       ws->comp = NULL;
       }
    if (ws->comp == NULL) {
-      if ((ws->comp = uc_canvas_new(ws->pix->width, ws->pix->height, 0)) == NULL)
+      if ((ws->comp = uc_canvas_new(ws->pix->width, ws->pix->height, 0)) == NULL) {
+         usdl_unlock();
          return;
+         }
       ws->recompose = 1;
       }
    if (subwin_dirty(ws)) {
@@ -398,7 +413,8 @@ static void present(wsp ws, int force)
       gc.cliph = ws->pix->height;
       subwin_draw(ws, ws->comp, 0, 0, &gc);
       }
-   usdl_present(ws->win, ws->comp, force);
+   usdl_present_locked(ws->win, ws->comp, force);
+   usdl_unlock();
 }
 
 /*
@@ -738,8 +754,12 @@ static void handle_event(struct usdl_event *ev)
        * on it when it delivers the closed event.
        */
       SETCLOSED(wb);
-      usdl_close(ws->win);
-      ws->win = NULL;
+      usdl_lock();
+      if (ws->win) {
+         usdl_close(ws->win);
+         ws->win = NULL;
+         }
+      usdl_unlock();
       break;
       }
    }
@@ -941,8 +961,12 @@ int wclose(wbp w)
 #endif                                  /* Graphics3D */
 
    if (ws->win && ws->refcount > 1) {
-      usdl_close(ws->win);
-      ws->win = NULL;
+      usdl_lock();
+      if (ws->win) {
+         usdl_close(ws->win);
+         ws->win = NULL;
+         }
+      usdl_unlock();
       ws->refcount--;
       }
    else {
@@ -1313,7 +1337,12 @@ int resizePixmap(wbp w, int width, int height)
    if (ws->pix == NULL) return 1;
    if (width > ws->pixwidth || height > ws->pixheight) {
       int nw = Max(ws->pixwidth, width), nh = Max(ws->pixheight, height);
-      if (!uc_canvas_resize(ws->pix, nw, nh, (unsigned int)w->context->bg))
+      int ok;
+      /* do not free the pixels while another thread is uploading them */
+      usdl_lock();
+      ok = uc_canvas_resize(ws->pix, nw, nh, (unsigned int)w->context->bg);
+      usdl_unlock();
+      if (!ok)
          return 0;
       ws->pixwidth = nw;
       ws->pixheight = nh;
@@ -3573,6 +3602,12 @@ int free_window(wsp ws)
    {
    ws->refcount--;
    if(ws->refcount == 0) {
+      /*
+       * Close and drop the window and its canvas under the present
+       * lock, so a thread already in present() cannot use them after
+       * they are freed.
+       */
+      usdl_lock();
       if (ws->win) {
          usdl_close(ws->win);
          ws->win = NULL;
@@ -3581,6 +3616,11 @@ int free_window(wsp ws)
          uc_canvas_free(ws->pix);
          ws->pix = NULL;
          }
+      if (ws->comp) {
+         uc_canvas_free(ws->comp);
+         ws->comp = NULL;
+         }
+      usdl_unlock();
       if (ws->initialPix) {
          uc_canvas_free(ws->initialPix);
          ws->initialPix = NULL;
@@ -3588,10 +3628,6 @@ int free_window(wsp ws)
       if (ws->iconpix) {
          uc_canvas_free(ws->iconpix);
          ws->iconpix = NULL;
-         }
-      if (ws->comp) {
-         uc_canvas_free(ws->comp);
-         ws->comp = NULL;
          }
 #if defined(Graphics3D) && HAVE_LIBGL
       if (ws->gl) {

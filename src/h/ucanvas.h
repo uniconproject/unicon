@@ -151,4 +151,9 @@ void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
                   int x, int y, char *s, int n, int image);
 char *uc_font_error(void);
 
+/*
+ * The lock taken around canvas and font work; it must be recursive.
+ */
+void uc_set_lock(void (*lock)(void), void (*unlock)(void));
+
 #endif                                  /* UCANVAS_H */

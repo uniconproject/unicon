@@ -72,6 +72,24 @@ static int iclamp(double v)
 
 static int dscale = 1;                  /* scale for new canvases/fonts */
 
+/*
+ * The lock around canvas and font work.  Several threads may draw at
+ * once, each to its own window or to the same one, while another
+ * resizes a canvas or a window system thread presents it; and every
+ * window shares the font cache.  The window layer installs its lock
+ * (which must be recursive: text drawing fills and draws).  Without
+ * one, nothing is locked.
+ */
+static void (*lock_fn)(void), (*unlock_fn)(void);
+#define UCLOCK()   do { if (lock_fn) lock_fn(); } while (0)
+#define UCUNLOCK() do { if (unlock_fn) unlock_fn(); } while (0)
+
+void uc_set_lock(void (*lock)(void), void (*unlock)(void))
+{
+   lock_fn = lock;
+   unlock_fn = unlock;
+}
+
 void uc_set_scale(int scale)
 {
    if (scale < 1) scale = 1;
@@ -144,7 +162,7 @@ struct ucanvas *uc_canvas_new(int width, int height, unsigned int bg)
    return c;
 }
 
-void uc_canvas_free(struct ucanvas *c)
+static void canvas_free_l(struct ucanvas *c)
 {
    if (c) {
       free(c->px);
@@ -156,8 +174,8 @@ void uc_canvas_free(struct ucanvas *c)
  * Change the canvas size, keeping the old pixels at the top left and
  * filling any new area with bg.  Returns 0 if out of memory.
  */
-int uc_canvas_resize(struct ucanvas *c, int width, int height,
-                     unsigned int bg)
+static int canvas_resize_l(struct ucanvas *c, int width, int height,
+                           unsigned int bg)
 {
    unsigned int *np;
    int x, y, pw, ph;
@@ -867,8 +885,8 @@ static void polyline(struct ucanvas *c, struct ucgc *gc, struct dpt *p,
       mask_apply(c, gc, &cl, &mk);
 }
 
-void uc_draw_points(struct ucanvas *c, struct ucgc *gc,
-                    struct ucpoint *p, int n)
+static void draw_points_l(struct ucanvas *c, struct ucgc *gc,
+                          struct ucpoint *p, int n)
 {
    struct clip cl;
    int i;
@@ -877,8 +895,8 @@ void uc_draw_points(struct ucanvas *c, struct ucgc *gc,
       hspan(c, gc, &cl, p[i].y, p[i].x, p[i].x, 1);
 }
 
-void uc_draw_lines(struct ucanvas *c, struct ucgc *gc,
-                   struct ucpoint *p, int n)
+static void draw_lines_l(struct ucanvas *c, struct ucgc *gc, struct ucpoint *p,
+                         int n)
 {
    struct dpt dstack[64], *d;
    int i, closed;
@@ -894,8 +912,8 @@ void uc_draw_lines(struct ucanvas *c, struct ucgc *gc,
    if (d != dstack) free(d);
 }
 
-void uc_draw_segments(struct ucanvas *c, struct ucgc *gc,
-                      struct ucpoint *p, int nsegs)
+static void draw_segments_l(struct ucanvas *c, struct ucgc *gc,
+                            struct ucpoint *p, int nsegs)
 {
    int i;
    for (i = 0; i < nsegs; i++)
@@ -908,8 +926,8 @@ void uc_draw_segments(struct ucanvas *c, struct ucgc *gc,
  * ------------------------------------------------------------------
  */
 
-void uc_fill_rect(struct ucanvas *c, struct ucgc *gc,
-                  int x, int y, int w, int h)
+static void fill_rect_l(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                        int w, int h)
 {
    struct clip cl;
    long long x0, x1, y0, y1, j;
@@ -924,8 +942,8 @@ void uc_fill_rect(struct ucanvas *c, struct ucgc *gc,
       hspan(c, gc, &cl, (int)j, (int)x0, (int)x1 - 1, 1);
 }
 
-void uc_draw_rect(struct ucanvas *c, struct ucgc *gc,
-                  int x, int y, int w, int h)
+static void draw_rect_l(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                        int w, int h)
 {
    struct ucpoint p[5];
    if (w < 0 || h < 0) return;
@@ -950,8 +968,8 @@ void uc_draw_rect(struct ucanvas *c, struct ucgc *gc,
    uc_draw_lines(c, gc, p, 5);
 }
 
-void uc_fill_polygon(struct ucanvas *c, struct ucgc *gc,
-                     struct ucpoint *p, int n)
+static void fill_polygon_l(struct ucanvas *c, struct ucgc *gc,
+                           struct ucpoint *p, int n)
 {
    struct dpt dstack[64], *d;
    int i;
@@ -994,8 +1012,8 @@ static int arc_points(int x, int y, int w, int h, double a1, double a2,
    return n + 1;
 }
 
-void uc_draw_arc(struct ucanvas *c, struct ucgc *gc, int x, int y,
-                 int w, int h, double angle1, double angle2)
+static void draw_arc_l(struct ucanvas *c, struct ucgc *gc, int x, int y, int w,
+                       int h, double angle1, double angle2)
 {
    struct dpt *p;
    int n, full;
@@ -1011,8 +1029,8 @@ void uc_draw_arc(struct ucanvas *c, struct ucgc *gc, int x, int y,
    free(p);
 }
 
-void uc_fill_arc(struct ucanvas *c, struct ucgc *gc, int x, int y,
-                 int w, int h, double angle1, double angle2)
+static void fill_arc_l(struct ucanvas *c, struct ucgc *gc, int x, int y, int w,
+                       int h, double angle1, double angle2)
 {
    struct dpt *p;
    int n;
@@ -1038,15 +1056,15 @@ void uc_fill_arc(struct ucanvas *c, struct ucgc *gc, int x, int y,
  * ------------------------------------------------------------------
  */
 
-unsigned int uc_get_pixel(struct ucanvas *c, int x, int y)
+static unsigned int get_pixel_l(struct ucanvas *c, int x, int y)
 {
    if (x < 0 || y < 0 || x >= c->width || y >= c->height)
       return 0;
    return c->px[(long)y * c->scale * c->pw + (long)x * c->scale];
 }
 
-void uc_put_pixel(struct ucanvas *c, struct ucgc *gc, int x, int y,
-                  unsigned int rgb)
+static void put_pixel_l(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                        unsigned int rgb)
 {
    struct clip cl;
    unsigned int *p;
@@ -1062,11 +1080,11 @@ void uc_put_pixel(struct ucanvas *c, struct ucgc *gc, int x, int y,
 }
 
 /*
- * A row of n pixels starting at (x,y), each drawn as uc_put_pixel draws
- * it.  One call for a run of pixels clips once.
+ * A row of n pixels starting at (x,y), each drawn as put_pixel_l draws
+ * it.  One call for a run of pixels clips and locks once.
  */
-void uc_put_pixels(struct ucanvas *c, struct ucgc *gc, int x, int y,
-                   const unsigned int *rgb, int n)
+static void put_pixels_l(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                         const unsigned int *rgb, int n)
 {
    struct clip cl;
    unsigned int *p;
@@ -1095,8 +1113,8 @@ void uc_put_pixels(struct ucanvas *c, struct ucgc *gc, int x, int y,
  * (x,y) as they are: no drawing op, no clip rectangle.  With bottomup,
  * the first row in rgb is the bottom one, as OpenGL reads them.
  */
-void uc_put_rgb(struct ucanvas *c, int x, int y, int w, int h,
-                const unsigned int *rgb, int stride, int bottomup)
+static void put_rgb_l(struct ucanvas *c, int x, int y, int w, int h,
+                      const unsigned int *rgb, int stride, int bottomup)
 {
    int i, j, k, l, s = c->scale;
    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
@@ -1124,8 +1142,8 @@ void uc_put_rgb(struct ucanvas *c, int x, int y, int w, int h,
  * The same with the pixels at the canvas's device resolution: x, y, w
  * and h are device pixels.
  */
-void uc_put_device_rgb(struct ucanvas *c, int x, int y, int w, int h,
-                       const unsigned int *rgb, int stride, int bottomup)
+static void put_device_rgb_l(struct ucanvas *c, int x, int y, int w, int h,
+                             const unsigned int *rgb, int stride, int bottomup)
 {
    int i, j, s = c->scale;
    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
@@ -1149,8 +1167,8 @@ void uc_put_device_rgb(struct ucanvas *c, int x, int y, int w, int h,
  * destination is clipped (canvas and gc clip), as is the source.
  * Pixels are copied verbatim (device pixels, when the scales agree).
  */
-void uc_copy_area(struct ucanvas *src, int sx, int sy, int w, int h,
-                  struct ucanvas *dst, struct ucgc *gc, int dx, int dy)
+static void copy_area_l(struct ucanvas *src, int sx, int sy, int w, int h,
+                        struct ucanvas *dst, struct ucgc *gc, int dx, int dy)
 {
    struct clip cl;
    unsigned int *tmp;
@@ -1632,7 +1650,7 @@ static int ceil26(long v)
    return (int)((v + 63) >> 6);
 }
 
-struct ucfont *uc_font_open(char *family, int flags, int size)
+static struct ucfont *font_open_l(char *family, int flags, int size)
 {
    char path[1024];
    int index = 0, score, synth = 0;
@@ -1713,7 +1731,16 @@ struct ucfont *uc_font_open(char *family, int flags, int size)
    return f;
 }
 
-void uc_font_close(struct ucfont *f)
+struct ucfont *uc_font_open(char *family, int flags, int size)
+{
+   struct ucfont *f;
+   UCLOCK();
+   f = font_open_l(family, flags, size);
+   UCUNLOCK();
+   return f;
+}
+
+static void font_close_l(struct ucfont *f)
 {
    struct ucfont **pp;
    int i;
@@ -1735,19 +1762,26 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
    FT_Pos adv0;
    int r;
 
+   /*
+    * Callers hold the canvas lock (see UCLOCK), and loaded is set only
+    * once the glyph is complete, so a glyph is never seen half made.
+    */
    if (g->loaded) return g;
-   g->loaded = 1;
    gi = FT_Get_Char_Index(f->face, ch);
    if (ch < 32 || (ch >= 127 && ch < 160)) gi = 0;
    if (FT_Load_Glyph(f->face, gi, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT)
-       != 0)
+       != 0) {
+      g->loaded = 1;
       return g;
+      }
    slot = f->face->glyph;
    adv0 = slot->advance.x;
    if (f->synth & 1)
       FT_GlyphSlot_Embolden(slot);
-   if (FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT) != 0)
+   if (FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT) != 0) {
+      g->loaded = 1;
       return g;
+      }
    if (f->scale == 1)
       g->advance = (int)((slot->advance.x + 32) >> 6);
    else {
@@ -1761,34 +1795,39 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
       }
    if (ch < 32 || (ch >= 127 && ch < 160)) {
       g->advance = 0;                   /* control characters: invisible */
+      g->loaded = 1;
       return g;
       }
    g->left = slot->bitmap_left;
    g->top = slot->bitmap_top;
-   g->w = slot->bitmap.width;
-   g->h = slot->bitmap.rows;
-   if (g->w > 0 && g->h > 0) {
-      g->bits = malloc((long)g->w * g->h);
-      if (g->bits == NULL) { g->w = g->h = 0; return g; }
-      for (r = 0; r < g->h; r++) {
-         unsigned char *src = slot->bitmap.buffer + r * slot->bitmap.pitch;
-         unsigned char *dst = g->bits + (long)r * g->w;
-         if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
-            int x;
-            for (x = 0; x < g->w; x++)
-               dst[x] = (src[x >> 3] & (0x80 >> (x & 7))) ? 255 : 0;
+   if (slot->bitmap.width > 0 && slot->bitmap.rows > 0) {
+      int w = slot->bitmap.width, h = slot->bitmap.rows;
+      unsigned char *bits = malloc((long)w * h);
+      if (bits != NULL) {
+         for (r = 0; r < h; r++) {
+            unsigned char *src = slot->bitmap.buffer + r * slot->bitmap.pitch;
+            unsigned char *dst = bits + (long)r * w;
+            if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
+               int x;
+               for (x = 0; x < w; x++)
+                  dst[x] = (src[x >> 3] & (0x80 >> (x & 7))) ? 255 : 0;
+               }
+            else
+               memcpy(dst, src, w);
             }
-         else
-            memcpy(dst, src, g->w);
+         g->bits = bits;
+         g->w = w;
+         g->h = h;
          }
       }
+   g->loaded = 1;
    return g;
 }
 
 int uc_font_ascent(struct ucfont *f)   { return f->ascent; }
 int uc_font_descent(struct ucfont *f)  { return f->descent; }
 
-int uc_font_maxwidth(struct ucfont *f)
+static int font_maxwidth_l(struct ucfont *f)
 {
    int i;
    if (f->maxwidth <= 1) {
@@ -1800,7 +1839,7 @@ int uc_font_maxwidth(struct ucfont *f)
    return f->maxwidth;
 }
 
-int uc_text_width(struct ucfont *f, char *s, int n)
+static int text_width_l(struct ucfont *f, char *s, int n)
 {
    int w = 0, i;
    for (i = 0; i < n; i++)
@@ -1816,8 +1855,8 @@ int uc_text_width(struct ucfont *f, char *s, int n)
  * Glyphs are placed at logical positions but drawn at the canvas's
  * device resolution, so text is sharp on high-density displays.
  */
-void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
-                  int x, int y, char *s, int n, int image)
+static void draw_text_l(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
+                        int x, int y, char *s, int n, int image)
 {
    struct clip cl;
    int i, gx, gy, op, blend, cs = c->scale, fs = f->scale;
@@ -1886,6 +1925,175 @@ void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
          }
       x += g->advance;
       }
+}
+
+/*
+ * ------------------------------------------------------------------
+ * Locked entry points (see UCLOCK)
+ * ------------------------------------------------------------------
+ */
+
+void uc_canvas_free(struct ucanvas *c)
+{
+   UCLOCK();
+   canvas_free_l(c);
+   UCUNLOCK();
+}
+
+int uc_canvas_resize(struct ucanvas *c, int width, int height,
+                     unsigned int bg)
+{
+   int r;
+   UCLOCK();
+   r = canvas_resize_l(c, width, height, bg);
+   UCUNLOCK();
+   return r;
+}
+
+void uc_draw_points(struct ucanvas *c, struct ucgc *gc,
+                    struct ucpoint *p, int n)
+{
+   UCLOCK();
+   draw_points_l(c, gc, p, n);
+   UCUNLOCK();
+}
+
+void uc_draw_lines(struct ucanvas *c, struct ucgc *gc,
+                   struct ucpoint *p, int n)
+{
+   UCLOCK();
+   draw_lines_l(c, gc, p, n);
+   UCUNLOCK();
+}
+
+void uc_draw_segments(struct ucanvas *c, struct ucgc *gc,
+                      struct ucpoint *p, int nsegs)
+{
+   UCLOCK();
+   draw_segments_l(c, gc, p, nsegs);
+   UCUNLOCK();
+}
+
+void uc_fill_rect(struct ucanvas *c, struct ucgc *gc,
+                  int x, int y, int w, int h)
+{
+   UCLOCK();
+   fill_rect_l(c, gc, x, y, w, h);
+   UCUNLOCK();
+}
+
+void uc_draw_rect(struct ucanvas *c, struct ucgc *gc,
+                  int x, int y, int w, int h)
+{
+   UCLOCK();
+   draw_rect_l(c, gc, x, y, w, h);
+   UCUNLOCK();
+}
+
+void uc_fill_polygon(struct ucanvas *c, struct ucgc *gc,
+                     struct ucpoint *p, int n)
+{
+   UCLOCK();
+   fill_polygon_l(c, gc, p, n);
+   UCUNLOCK();
+}
+
+void uc_draw_arc(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                 int w, int h, double angle1, double angle2)
+{
+   UCLOCK();
+   draw_arc_l(c, gc, x, y, w, h, angle1, angle2);
+   UCUNLOCK();
+}
+
+void uc_fill_arc(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                 int w, int h, double angle1, double angle2)
+{
+   UCLOCK();
+   fill_arc_l(c, gc, x, y, w, h, angle1, angle2);
+   UCUNLOCK();
+}
+
+unsigned int uc_get_pixel(struct ucanvas *c, int x, int y)
+{
+   unsigned int r;
+   UCLOCK();
+   r = get_pixel_l(c, x, y);
+   UCUNLOCK();
+   return r;
+}
+
+void uc_put_pixel(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                  unsigned int rgb)
+{
+   UCLOCK();
+   put_pixel_l(c, gc, x, y, rgb);
+   UCUNLOCK();
+}
+
+void uc_put_pixels(struct ucanvas *c, struct ucgc *gc, int x, int y,
+                   const unsigned int *rgb, int n)
+{
+   UCLOCK();
+   put_pixels_l(c, gc, x, y, rgb, n);
+   UCUNLOCK();
+}
+
+void uc_put_rgb(struct ucanvas *c, int x, int y, int w, int h,
+                const unsigned int *rgb, int stride, int bottomup)
+{
+   UCLOCK();
+   put_rgb_l(c, x, y, w, h, rgb, stride, bottomup);
+   UCUNLOCK();
+}
+
+void uc_put_device_rgb(struct ucanvas *c, int x, int y, int w, int h,
+                       const unsigned int *rgb, int stride, int bottomup)
+{
+   UCLOCK();
+   put_device_rgb_l(c, x, y, w, h, rgb, stride, bottomup);
+   UCUNLOCK();
+}
+
+void uc_copy_area(struct ucanvas *src, int sx, int sy, int w, int h,
+                  struct ucanvas *dst, struct ucgc *gc, int dx, int dy)
+{
+   UCLOCK();
+   copy_area_l(src, sx, sy, w, h, dst, gc, dx, dy);
+   UCUNLOCK();
+}
+
+void uc_font_close(struct ucfont *f)
+{
+   UCLOCK();
+   font_close_l(f);
+   UCUNLOCK();
+}
+
+int uc_font_maxwidth(struct ucfont *f)
+{
+   int r;
+   UCLOCK();
+   r = font_maxwidth_l(f);
+   UCUNLOCK();
+   return r;
+}
+
+int uc_text_width(struct ucfont *f, char *s, int n)
+{
+   int r;
+   UCLOCK();
+   r = text_width_l(f, s, n);
+   UCUNLOCK();
+   return r;
+}
+
+void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
+                  int x, int y, char *s, int n, int image)
+{
+   UCLOCK();
+   draw_text_l(c, gc, f, x, y, s, n, image);
+   UCUNLOCK();
 }
 
 #else                                   /* SDLGraphics */

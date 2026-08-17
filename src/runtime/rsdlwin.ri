@@ -376,12 +376,25 @@ static void present(wsp ws, int force)
 {
    struct ucgc gc;
 
+   /*
+    * Take the lock before looking at ws->win.  A closer frees that
+    * pointer inside usdl_close() and must clear it before dropping
+    * the lock, or this thread presents a window that is already gone.
+    */
+   usdl_lock();
    while (ws && ISSUBWIN(ws))
       ws = ws->parent->window;
-   if (ws == NULL || ws->win == NULL || ws->pix == NULL)
+   if (ws == NULL || ws->win == NULL || ws->pix == NULL) {
+      usdl_unlock();
       return;
+      }
+   /*
+    * Hold the same lock as the texture upload.  Another thread can
+    * resize the canvas and free its pixels while this one shows them.
+    */
    if (ws->children == NULL && ws->comp == NULL) {
-      usdl_present(ws->win, ws->pix, force);
+      usdl_present_locked(ws->win, ws->pix, force);
+      usdl_unlock();
       return;
       }
 
@@ -392,8 +405,10 @@ static void present(wsp ws, int force)
       ws->comp = NULL;
       }
    if (ws->comp == NULL) {
-      if ((ws->comp = uc_canvas_new(ws->pix->width, ws->pix->height, 0)) == NULL)
+      if ((ws->comp = uc_canvas_new(ws->pix->width, ws->pix->height, 0)) == NULL) {
+         usdl_unlock();
          return;
+         }
       ws->recompose = 1;
       }
    if (subwin_dirty(ws)) {
@@ -406,7 +421,8 @@ static void present(wsp ws, int force)
       gc.cliph = ws->pix->height;
       subwin_draw(ws, ws->comp, 0, 0, &gc);
       }
-   usdl_present(ws->win, ws->comp, force);
+   usdl_present_locked(ws->win, ws->comp, force);
+   usdl_unlock();
 }
 
 /*
@@ -447,8 +463,9 @@ static void subwin_changed(wsp ws)
 static wbp binding_of(wsp ws)
 {
    wbp wb;
+   /* a binding another thread is still making has no context yet */
    for (wb = wbndngs; wb; wb = wb->next)
-      if (wb->window == ws)
+      if (wb->window == ws && wb->context != NULL)
          return wb;
    return NULL;
 }
@@ -616,28 +633,13 @@ static long modflags(int mods)
    return f;
 }
 
-static void handle_event(struct usdl_event *ev)
+/*
+ * Deliver an event to window ws; wb is one of its bindings.
+ */
+static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
    {
    struct descrip d;
-   wsp ws;
-   wbp wb;
    int ecode = 0;
-
-   if (ev->type == USDL_EV_NONE || ev->owner == NULL) return;
-   /* make sure the canvas is still one of ours */
-   for (ws = wstates; ws; ws = ws->next)
-      if (ws == (wsp)ev->owner) break;
-   if (ws == NULL || ws->win == NULL) return;
-
-   /* input goes to the subwindow under the pointer, as under X11 */
-   switch (ev->type) {
-   case USDL_EV_KEYDOWN: case USDL_EV_KEYUP: case USDL_EV_BDOWN:
-   case USDL_EV_BUP: case USDL_EV_MOTION: case USDL_EV_WHEEL:
-      if (ws->children)
-         ws = subwin_at(ws, &ev->x, &ev->y);
-      break;
-      }
-   if ((wb = binding_of(ws)) == NULL) return;
 
    switch (ev->type) {
    case USDL_EV_KEYDOWN:
@@ -746,10 +748,59 @@ static void handle_event(struct usdl_event *ev)
        * on it when it delivers the closed event.
        */
       SETCLOSED(wb);
-      usdl_close(ws->win);
-      ws->win = NULL;
+      usdl_lock();
+      if (ws->win) {
+         usdl_close(ws->win);
+         ws->win = NULL;
+         }
+      usdl_unlock();
       break;
       }
+   }
+
+static void handle_event(struct usdl_event *ev)
+   {
+   wsp ws;
+   wbp wb;
+
+   if (ev->type == USDL_EV_NONE || ev->owner == NULL) return;
+   /*
+    * Another thread may close the window while this one delivers the
+    * event.  Find the window and one of its bindings under the lock
+    * wclose() holds, and keep a reference to the binding (and so to
+    * its window and context) until the event is delivered.  The lock
+    * cannot be held meanwhile: queueing an event allocates, and a
+    * garbage collection waits for threads that wait for this lock.
+    */
+   usdl_lock();
+   /* make sure the canvas is still one of ours */
+   for (ws = wstates; ws; ws = ws->next)
+      if (ws == (wsp)ev->owner) break;
+   if (ws == NULL || ws->win == NULL) {
+      usdl_unlock();
+      return;
+      }
+
+   /* input goes to the subwindow under the pointer, as under X11 */
+   switch (ev->type) {
+   case USDL_EV_KEYDOWN: case USDL_EV_KEYUP: case USDL_EV_BDOWN:
+   case USDL_EV_BUP: case USDL_EV_MOTION: case USDL_EV_WHEEL:
+      if (ws->children)
+         ws = subwin_at(ws, &ev->x, &ev->y);
+      break;
+      }
+   if ((wb = binding_of(ws)) == NULL) {
+      usdl_unlock();
+      return;
+      }
+   wb->refcount++;
+   usdl_unlock();
+
+   dispatch_event(ev, ws, wb);
+
+   usdl_lock();
+   free_binding(wb);                    /* frees it if closed meanwhile */
+   usdl_unlock();
    }
 
 /*
@@ -788,8 +839,10 @@ int pollevent()
       lastpoll = now;
       while (usdl_poll(&ev))
          handle_event(&ev);
+      usdl_lock();              /* a closer may free a window state */
       for (ws = wstates; ws; ws = ws->next)
          present(ws, 0);
+      usdl_unlock();
       }
    MUTEX_UNLOCKID(MTX_POLLEVENT);
    return POLL_INTERVAL;
@@ -821,8 +874,10 @@ int sdl_delay(int n)
          while (usdl_poll(&ev))
             handle_event(&ev);
          }
+      usdl_lock();              /* a closer may free a window state */
       for (ws = wstates; ws; ws = ws->next)
          present(ws, 0);
+      usdl_unlock();
       }
    return Succeeded;
    }
@@ -871,8 +926,10 @@ int wgetq(wbp w, dptr res, int t)
          togglecursor(w);
          cursor = 1;
          }
+      usdl_lock();              /* a closer may free a window state */
       for (ws = wstates; ws; ws = ws->next)
          present(ws, 1);
+      usdl_unlock();
       if (t > 0) {
          unsigned long now = usdl_ticks();
          if (now >= deadline) {
@@ -897,7 +954,7 @@ int wgetq(wbp w, dptr res, int t)
  * wclose - close a window.  Its canvas lives on while the program still
  * has references to it.
  */
-int wclose(wbp w)
+static int wclose_l(wbp w)
    {
    wbp tmp_wb;
    wbp p;
@@ -949,14 +1006,31 @@ int wclose(wbp w)
 #endif                                  /* Graphics3D */
 
    if (ws->win && ws->refcount > 1) {
-      usdl_close(ws->win);
-      ws->win = NULL;
+      usdl_lock();
+      if (ws->win) {
+         usdl_close(ws->win);
+         ws->win = NULL;
+         }
+      usdl_unlock();
       ws->refcount--;
       }
    else {
       free_binding(w);
       }
    return 0;
+   }
+
+/*
+ * Other threads present and handle events for all windows; they find
+ * them, and keep them, under the same lock.
+ */
+int wclose(wbp w)
+   {
+   int r;
+   usdl_lock();
+   r = wclose_l(w);
+   usdl_unlock();
+   return r;
    }
 
 /*
@@ -988,8 +1062,10 @@ void sdl_wflush(wbp w)
 void wflushall()
    {
    wsp ws;
+   usdl_lock();                 /* a closer may free a window state */
    for (ws = wstates; ws; ws = ws->next)
       present(ws, 1);
+   usdl_unlock();
    }
 
 /*
@@ -1331,7 +1407,12 @@ int resizePixmap(wbp w, int width, int height)
    if (ws->pix == NULL) return 1;
    if (width > ws->pixwidth || height > ws->pixheight) {
       int nw = Max(ws->pixwidth, width), nh = Max(ws->pixheight, height);
-      if (!uc_canvas_resize(ws->pix, nw, nh, (unsigned int)w->context->bg))
+      int ok;
+      /* do not free the pixels while another thread is uploading them */
+      usdl_lock();
+      ok = uc_canvas_resize(ws->pix, nw, nh, (unsigned int)w->context->bg);
+      usdl_unlock();
+      if (!ok)
          return 0;
       ws->pixwidth = nw;
       ws->pixheight = nh;
@@ -1402,22 +1483,37 @@ void warpPointer(wbp w, int x, int y)
 int seticonlabel(wbp w, char *val)
    {
    wsp ws = w->window;
+   char *s, *old;
    CURTSTATE();
-   if (ws->iconlabel != NULL) free(ws->iconlabel);
-   if ((ws->iconlabel = salloc(val)) == NULL)
+   if ((s = salloc(val)) == NULL)
       ReturnErrNum(305, RunError);
+   /* threads share a window: two must not free the same old string */
+   usdl_lock();
+   old = ws->iconlabel;
+   ws->iconlabel = s;
+   usdl_unlock();
+   if (old != NULL) free(old);
    return Succeeded;
    }
 
 int setwindowlabel(wbp w, char *s)
    {
    wsp ws = w->window;
+   char *t, *old;
    CURTSTATE();
-   if (ws->windowlabel != NULL) free(ws->windowlabel);
-   if ((ws->windowlabel = salloc(s)) == NULL)
+   if ((t = salloc(s)) == NULL)
       ReturnErrNum(305, RunError);
+   /*
+    * Threads share a window: two must not free the same old string,
+    * nor one free the string the other is giving to the window.
+    */
+   usdl_lock();
+   old = ws->windowlabel;
+   ws->windowlabel = t;
    if (ws->win)
-      usdl_set_title(ws->win, ws->windowlabel);
+      usdl_set_title(ws->win, t);
+   usdl_unlock();
+   if (old != NULL) free(old);
    return Succeeded;
    }
 
@@ -1440,13 +1536,18 @@ int setpointer(wbp w, char *val)
    {
    int i = si_s2i(cursorsyms, val);
    wsp ws = w->window;
+   char *old;
 
    if (i < 0) return Failed;
-   if (ws->cursorname) free(ws->cursorname);
-   ws->cursorname = salloc(val);
+   val = salloc(val);
+   usdl_lock();                 /* as in setwindowlabel() */
+   old = ws->cursorname;
+   ws->cursorname = val;
    ws->cursor = i;
    if (ws->win)
       usdl_set_cursor(ws->win, i);
+   usdl_unlock();
+   if (old) free(old);
    return Succeeded;
    }
 
@@ -3410,7 +3511,7 @@ static unsigned int *ximg_load(char *filename, unsigned int fg,
    char *s, **str = NULL, **keys = NULL;
    long *rgb = NULL;
    unsigned int *px = NULL;
-   int i, j, w = 0, h = 0, isxbm, ok = 0;
+   int i, j, w = 0, h = 0, isxbm, ok = 0, locked = 0;
 
    if ((s = ximg_slurp(filename)) == NULL) return NULL;
    if (ximg_hasext(filename, ".xbm"))
@@ -3447,7 +3548,12 @@ static unsigned int *ximg_load(char *filename, unsigned int fg,
          keys[i] = str[1 + i];
          if ((int)strlen(keys[i]) < cpp) goto done;
          }
-      /* sort the color lines by their pixel characters */
+      /*
+       * sort the color lines by their pixel characters; xpm_cpp is
+       * shared, so only one thread at a time sorts and searches
+       */
+      usdl_lock();
+      locked = 1;
       xpm_cpp = cpp;
       qsort(keys, ncolors, sizeof(char *), xpm_keycmp);
       for (i = 0; i < ncolors; i++)
@@ -3477,6 +3583,7 @@ static unsigned int *ximg_load(char *filename, unsigned int fg,
       ok = 1;
       }
 done:
+   if (locked) usdl_unlock();
    free(rgb);
    free(keys);
    free(str);
@@ -3712,8 +3819,8 @@ int query_pointer(wbp w, XPoint *pp)
    {
    wsp ws = w->window;
    int x, y;
-   if (ws->win == NULL) return Failed;
-   usdl_pointer(ws->win, &x, &y);
+   if (ws->win == NULL || !usdl_pointer(ws->win, &x, &y))
+      return Failed;
    pp->x = ws->pointerx = x;
    pp->y = ws->pointery = y;
    return Succeeded;
@@ -3974,7 +4081,9 @@ wsp alc_winstate()
    ws->iconic = NormalState;
    ws->posx = ws->posy = -(MaxInt);
    ws->minwidth = ws->minheight = 0;
+   usdl_lock();                 /* other threads walk this list */
    GRFX_LINK(ws, wstates);
+   usdl_unlock();
    return ws;
    }
 
@@ -3985,6 +4094,13 @@ int free_window(wsp ws)
    {
    ws->refcount--;
    if(ws->refcount == 0) {
+      /*
+       * Close and drop the window and its canvas under the present
+       * lock, so a thread already in present() cannot use them after
+       * they are freed.  Keep the lock until the state is off the
+       * wstates list: other threads walk that list to present.
+       */
+      usdl_lock();
       if (ws->win) {
          usdl_close(ws->win);
          ws->win = NULL;
@@ -3993,6 +4109,10 @@ int free_window(wsp ws)
          uc_canvas_free(ws->pix);
          ws->pix = NULL;
          }
+      if (ws->comp) {
+         uc_canvas_free(ws->comp);
+         ws->comp = NULL;
+         }
       if (ws->initialPix) {
          uc_canvas_free(ws->initialPix);
          ws->initialPix = NULL;
@@ -4000,10 +4120,6 @@ int free_window(wsp ws)
       if (ws->iconpix) {
          uc_canvas_free(ws->iconpix);
          ws->iconpix = NULL;
-         }
-      if (ws->comp) {
-         uc_canvas_free(ws->comp);
-         ws->comp = NULL;
          }
 #if defined(Graphics3D) && HAVE_LIBGL
       if (ws->gl) {
@@ -4017,6 +4133,7 @@ int free_window(wsp ws)
       if (ws->cursorname) { free(ws->cursorname); ws->cursorname = NULL; }
       if (ws->display) free_display(ws->display);
       GRFX_UNLINK(ws, wstates);
+      usdl_unlock();
       }
    return 0;
    }

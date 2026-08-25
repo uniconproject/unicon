@@ -166,8 +166,7 @@ function{1} uchar(i)
       tended struct descrip uq_result;
       char *uq_sptr;
       Protect(uq_sptr = alcstr((char *)uq_buf, uq_w), runerr(0));
-      StrLoc(uq_result) = uq_sptr;
-      SetStrLen(uq_result, uq_w);
+      MakeStr(uq_sptr, uq_w, &uq_result);
       if (uq_w > 1) {
          /* genuinely multi-byte by construction -- tag it, and the
             codepoint count is trivially 1, no scan needed */
@@ -2460,6 +2459,7 @@ static stringint siKeywords[] = {
          struct progstate *savedp = curpstate;
          struct descrip s;
          word * ipc_opnd;
+         char *fname;
          if (is:proc(ce)) {
             struct b_proc *proc = BlkD(ce,Proc);
             StrLoc(s) = findfile_p((word *)proc->entryp.icode, p);
@@ -2475,13 +2475,13 @@ static stringint siKeywords[] = {
          if (i > 0){
             ipc_opnd = findoldipc(BlkD(d,Coexpr),i);
             ENTERPSTATE(p);
-            StrLoc(s) = findfile(ipc_opnd);
-            SetStrLen(s, strlen(StrLoc(s)));
+            fname = findfile(ipc_opnd);
+            MakeStr(fname, strlen(fname), &s);
             }
          else{
             ENTERPSTATE(p);
-            StrLoc(s) = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
-            SetStrLen(s, strlen(StrLoc(s)));
+            fname = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
+            MakeStr(fname, strlen(fname), &s);
             }
          ENTERPSTATE(savedp);
          if (!strcmp(StrLoc(s),"?")) fail;

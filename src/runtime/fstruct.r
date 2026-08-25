@@ -957,8 +957,7 @@ function{0,1} classname(r)
          fail;
       recnm_end = strstr(recnm_bgn, ClsInstSuffix);
       if (recnm_end > recnm_bgn) {
-         SetStrLen(result, recnm_end - recnm_bgn);
-         StrLoc(result) = recnm_bgn;
+         MakeStr(recnm_bgn, recnm_end - recnm_bgn, &result);
          return result;
          }
       else

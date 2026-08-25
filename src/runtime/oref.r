@@ -1075,8 +1075,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
                tended struct descrip uq_result;
                word uq_ncps;
                int uq_tagged = uq_scan(uq_bytes+uq_bstart, uq_blen, &uq_ncps);
-               StrLoc(uq_result) = (char *)(uq_bytes+uq_bstart);
-               SetStrLen(uq_result, uq_blen);
+               MakeStr((char *)(uq_bytes+uq_bstart), uq_blen, &uq_result);
                if (uq_tagged) {
                   SetUniQual(uq_result);
                   if ((uword)uq_ncps <= CpCountMax)
@@ -1157,8 +1156,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
                       * if the user called close() so, just allocate a string and return it.
                       */
 
-                     SetStrLen(result, msglen);
-                     StrLoc(result) = alcstr(mf->resp->msg, msglen);
+                     MakeStr(alcstr(mf->resp->msg, msglen), msglen, &result);
                      return result;
                      }
                   else {

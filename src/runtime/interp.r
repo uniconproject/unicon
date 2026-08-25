@@ -3182,8 +3182,7 @@ void actparent(int event)
    struct progstate *parent = curpstate->parent;
 
    curpstate->eventcount.vword.integr++;
-   SetStrLen(parent->eventcode, 1);
-   StrLoc(parent->eventcode) = (char *)&allchars[FromAscii(event)&0xFF];
+   MakeStr((char *)&allchars[FromAscii(event)&0xFF], 1, &parent->eventcode);
    mt_activate(&(parent->eventcode), NULL,
                (struct b_coexpr *)curpstate->parent->Mainhead);
    }

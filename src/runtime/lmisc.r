@@ -827,8 +827,7 @@ operator{0,1} <@ rcv(x,y)
             status = (tb != -1);
 #endif
             if (!status) fail;
-            StrLoc(desc) = sbuf;
-            SetStrLen(desc, tb);
+            MakeStr(sbuf, tb, &desc);
             return desc;
          }
         else fail;

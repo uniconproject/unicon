@@ -3253,6 +3253,9 @@ function{0,1} spawn(argv[argc])
       C_integer _bs_ = 0, _ss_ = 0, _stks_ = 0, isoft = 0;
       int warg = 0;
       tended struct b_file *ns = NULL;
+#if HAVE_NETNS
+      struct NetnsFile *held_ns = NULL;
+#endif                                  /* HAVE_NETNS */
 
       OptNetns(ns);
 
@@ -3361,6 +3364,30 @@ function{0,1} spawn(argv[argc])
          if (pushact(cp, (struct b_coexpr *)BlkLoc(k_current)) == RunError)
             runerr(0,x);
 
+#if HAVE_NETNS
+         /*
+          * Take the namespace hold before MTX_THREADCONTROL: waiting for
+          * the handle's lock while holding THREADCONTROL can deadlock
+          * against a thread that holds the handle and waits for GC.
+          */
+         if (ns != NULL) {
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(ns->mutexid);
+#endif                                  /* Concurrent */
+            if ((ns->status & Fs_NETNS) && ns->fd.netns != NULL) {
+               held_ns = ns->fd.netns;
+               netns_hold(held_ns);
+               }
+#ifdef Concurrent
+            MUTEX_UNLOCKID(ns->mutexid);
+#endif                                  /* Concurrent */
+            if (held_ns == NULL) {
+               (void)popact(cp);
+               runerr(174, argv[0]);
+               }
+            }
+#endif                                  /* HAVE_NETNS */
+
          /*
           * Loop until I aquire the mutex.
           */
@@ -3383,29 +3410,20 @@ function{0,1} spawn(argv[argc])
 
          if (IS_TS_THREAD(cp->status) || cp->alive != 0) {
             MUTEX_UNLOCKID(MTX_THREADCONTROL);
+            /*
+             * Another thread won first-spawn; drop the activator we
+             * pushed before the lock so the stack stays matched.
+             */
+            (void)popact(cp);
+#if HAVE_NETNS
+            netns_release(held_ns);
+#endif                                  /* HAVE_NETNS */
             return x;
             }
 
 #if HAVE_NETNS
-         /* Hold under THREADCONTROL so concurrent spawn(ce) cannot clobber. */
-         cp->pending_ns = NULL;
-         if (ns != NULL) {
-#ifdef Concurrent
-            MUTEX_LOCKID_CONTROLLED(ns->mutexid);
-#endif                                  /* Concurrent */
-            if ((ns->status & Fs_NETNS) == 0 || ns->fd.netns == NULL) {
-#ifdef Concurrent
-               MUTEX_UNLOCKID(ns->mutexid);
-#endif                                  /* Concurrent */
-               MUTEX_UNLOCKID(MTX_THREADCONTROL);
-               runerr(174, argv[0]);
-               }
-            netns_hold(ns->fd.netns);
-            cp->pending_ns = ns->fd.netns;
-#ifdef Concurrent
-            MUTEX_UNLOCKID(ns->mutexid);
-#endif                                  /* Concurrent */
-            }
+         /* Set under THREADCONTROL so concurrent spawn(ce) cannot clobber. */
+         cp->pending_ns = held_ns;
 #endif                                  /* HAVE_NETNS */
 
          /*
@@ -3420,14 +3438,16 @@ function{0,1} spawn(argv[argc])
          SET_FLAG(cp->status, Ts_Async);
 
          /*
+          * Count the thread before waking it so nctramp (including a
+          * failed netns join) can DEC_NARTHREADS from coclean.
+          */
+         INC_LOCKID(NARthreads, MTX_NARTHREADS);
+
+         /*
           * wake the new thread up.
           */
          sem_post(cp->semp);
 
-         /*
-          * Increment the counter of the Async running threads.
-          */
-         INC_LOCKID(NARthreads, MTX_NARTHREADS);
          MUTEX_UNLOCKID(MTX_THREADCONTROL);
 
 #if ConcurrentCOMPILER

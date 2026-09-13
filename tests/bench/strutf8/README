@@ -1,0 +1,57 @@
+UTF-8 string and cset microbenchmarks
+=====================================
+
+Measure what Unicon string and cset operations cost on Arabic text
+when the text is tagged (one character per codepoint) compared with
+the same bytes left untagged (one character per byte). Both runs use
+an interpreter built with ``--enable-unicode``; only the translation
+changes.
+
+These are not pass/fail tests. Each program times one operation and
+prints a single line:
+
+    strutf8.scan  text=tagged  n=4000  cpu_ms=1234  wall_ms=1236
+
+``text=tagged`` means the literals were tagged (the default with
+``--enable-unicode``); ``text=bytes`` means they were translated with
+``-b`` and stay byte strings and byte csets. The bytes are the same
+either way: an Arabic sentence of 24 characters in 44 bytes, repeated.
+The tagged run steps over about half as many characters as the byte
+run, so compare time per pass, not time per character.
+
+Programs
+--------
+
+- ``size``     ``*s`` (the count is cached after the first)
+- ``index``    ``s[i]`` (every character of a short string)
+- ``slice``    ``s[i:j]``
+- ``concat``   ``a || b``
+- ``bang``     ``!s``
+- ``scan``     ``move(1)`` over ``&subject``
+- ``tab``      ``tab(&pos+1)`` over ``&subject``
+- ``find``     ``find(word, s)``
+- ``upto``     ``upto(c, s)`` with the Arabic letters as a cset
+- ``many``     ``tab(many(c))`` over ``&subject``
+- ``cset``     ``++``, ``**`` and ``--`` on csets of Arabic letters
+- ``reverse``  ``reverse(s)``
+
+Optional first argument is the iteration count. On tagged text,
+``scan``, ``tab`` and ``many`` take time proportional to the square
+of the subject's length per pass, so their defaults (sized for the
+bytes run) take minutes tagged; run them with about 1/100 of the
+count, for example ``./scan 40``, and compare time per pass.
+
+How to run
+----------
+
+With an interpreter built with ``--enable-unicode``, from this directory:
+
+    make clean
+    make UC=/path/to/unicon
+    make run
+
+    make clean
+    make UC=/path/to/unicon UFLAGS="-s -b"
+    make run
+
+UTR 25 section 10.3 has the results.

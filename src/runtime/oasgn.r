@@ -560,6 +560,7 @@ int subs_asgn(dptr dest, const dptr src)
     * (a lead byte with no continuation, or a continuation with no
     * lead) caches a count that does not match a walk of rsltstr.
     */
+#ifdef UniconUnicode
    if (IsUniQual(deststr) || IsUniQual(srcstr)) {
       word uq_ncps;
       SetUniQual(rsltstr);
@@ -567,6 +568,7 @@ int subs_asgn(dptr dest, const dptr src)
       if ((uword)uq_ncps <= CpCountMax)
          SetCpCount(rsltstr, uq_ncps);
       }
+#endif                                  /* UniconUnicode */
 
    /*
     * Perform the assignment and update the trapped variable.

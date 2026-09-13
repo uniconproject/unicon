@@ -635,6 +635,28 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 deliberate syntax error
 #endif
 
+#ifdef UniconUnicode
+/*
+ * uq_lit_count - a tagged string literal has no codepoint count yet;
+ *  count it once and write the count into its length word *lenp, so
+ *  every later push of the literal (Op_Astr) carries it and *s, s[i]
+ *  and the functions that read the count do not walk the string. Op_Str
+ *  calls it on the literal's first execution, before the rewrite to
+ *  Op_Astr publishes the word.
+ */
+static void uq_lit_count(word *lenp, unsigned char *s)
+   {
+   word uq_ncps;
+
+   if (CpCountMax > 0 && (*lenp & F_UniQual) && (*lenp & CpCountMask) == 0) {
+      uq_scan(s, *lenp & ByteLenMask, &uq_ncps);
+      if (uq_ncps > 0 && (uword)uq_ncps <= CpCountMax)
+         *lenp = (word)(((uword)*lenp & ~CpCountMask) |
+            (((uword)uq_ncps << CpCountShift) & CpCountMask));
+      }
+   }
+#endif                                  /* UniconUnicode */
+
 #ifdef Concurrent
 /*
  * What the threads build does rarely is kept out of interp(): the first
@@ -723,6 +745,9 @@ static void rel_to_abs(inst at, int op)
          else
 #endif                                  /* MultiProgram */
             opnd = (word)strcons + GetWord;
+#ifdef UniconUnicode
+         uq_lit_count(&ripc.opnd[-2], (unsigned char *)opnd);
+#endif                                  /* UniconUnicode */
          PutInstr(aop, opnd, 2);
          break;
 
@@ -1424,27 +1449,17 @@ L_areal:
           opnd = (word)strcons + GetWord;
 
             /*
-             * Unicon: literal tagging is a compile-time concern only.
-             * icont (uniquallen(), lcode.c) encodes F_UniQual directly
-             * into this literal's length word for every string literal
-             * it compiles, tagged or not -- *rsp already carries the
-             * correct bit straight from the bytecode file, so there is
-             * nothing to scan or classify here. A runtime scan-on-first-
-             * use was tried in an earlier iteration of this work and
-             * removed: since an untagged (pure-ASCII) literal is just
-             * as untagged as a tagged one is tagged, a scan keyed on
-             * "not yet tagged" would fire for every ASCII literal from
-             * even a fully Unicode-aware compiler, on its first
-             * execution -- exactly the per-literal cost compile-time
-             * tagging exists to eliminate, not a fallback that only
-             * matters for old icode. Icode compiled by a version of
-             * icont that predates this feature simply carries F_UniQual
-             * as 0 for every literal, which is indistinguishable from,
-             * and behaves identically to, this feature being absent --
-             * correct, unsurprising behavior requiring no special case
-             * here, with recompilation being the path to picking up
-             * Unicode-aware literals for such a program.
+             * Unicode: icont (uniquallen(), lcode.c) encodes F_UniQual
+             * into this literal's length word, so the tag needs no scan
+             * here, and an untagged (ASCII) literal costs nothing extra.
+             * A tagged literal has no codepoint count yet; uq_lit_count
+             * counts it once, on this first execution, before the
+             * rewrite to Op_Astr.
              */
+#ifdef UniconUnicode
+            uq_lit_count(&ripc.opnd[-2], (unsigned char *)opnd);
+            *rsp = ripc.opnd[-2];
+#endif                                  /* UniconUnicode */
             PutWord(opnd);
             PushAVal(opnd);
             InterpEVValD((dptr)(rsp-1), e_literal);

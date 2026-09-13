@@ -31,6 +31,57 @@ struct descrip {                /* descriptor */
       } vword;
    };
 
+#ifdef UniconUnicode
+/*
+ * Concat count helpers. They need a complete struct descrip, which
+ * rmacros.h does not have yet (rt.h includes rmacros.h first).
+ */
+static inline int uq_known_cps(struct descrip *d, word *out)
+   {
+   /*
+    * An untagged string is not always ASCII: char() bytes and reads
+    * without "i" can hold UTF-8, which the joined, tagged result then
+    * counts by codepoint. So only a cached count on a tagged side is
+    * known; an untagged side counts as unknown and is walked if short.
+    */
+   if (IsUniQual(*d) && CpCount(*d) != CpCountSentinel) {
+      *out = CpCount(*d);
+      return 1;
+      }
+   return 0;
+   }
+
+static inline void uq_concat_propagate(struct descrip *x, struct descrip *y,
+                                       struct descrip *result)
+   {
+   word xcnt = 0, ycnt = 0;
+   int xok, yok;
+   if (!IsUniQual(*x) && !IsUniQual(*y))
+      return;
+   SetUniQual(*result);
+   /*
+    * If y starts with a continuation byte, it may complete a sequence
+    * cut short at the end of x, so the two counts do not add up.
+    * Leave the result uncounted; the next use walks it.
+    */
+   if (StrLen(*x) > 0 && StrLen(*y) > 0 &&
+       (*(unsigned char *)StrLoc(*y) & 0xC0) == 0x80)
+      return;
+   xok = uq_known_cps(x, &xcnt);
+   yok = uq_known_cps(y, &ycnt);
+   if (!xok && StrLen(*x) <= UqConcatScanMax) {
+      uq_scan((unsigned char *)StrLoc(*x), StrLen(*x), &xcnt);
+      xok = 1;
+      }
+   if (!yok && StrLen(*y) <= UqConcatScanMax) {
+      uq_scan((unsigned char *)StrLoc(*y), StrLen(*y), &ycnt);
+      yok = 1;
+      }
+   if (xok && yok && (uword)(xcnt + ycnt) <= CpCountMax)
+      SetCpCount(*result, xcnt + ycnt);
+   }
+#endif                                  /* UniconUnicode */
+
 struct sdescrip {
    word length;                 /*   length of string */
    char *string;                /*   pointer to string */

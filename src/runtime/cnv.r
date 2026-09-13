@@ -688,6 +688,7 @@ void f(dptr s, dptr d)
           * where its tag is set. sspos and sslen are byte offsets; the
           * extracted range is scanned, as subs_asgn and sect do.
           */
+#ifdef UniconUnicode
          if (IsUniQual(v)) {
             word uq_ncps;
             if (uq_scan((unsigned char *)StrLoc(*d), StrLen(*d), &uq_ncps)) {
@@ -696,6 +697,7 @@ void f(dptr s, dptr d)
                   SetCpCount(*d, uq_ncps);
                }
             }
+#endif                                  /* UniconUnicode */
         }
 
       tvtbl: {

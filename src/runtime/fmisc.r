@@ -112,6 +112,7 @@ function{1} char(i)
 end
 
 
+#ifdef UniconUnicode
 "uchar(i) - produce a UTF-8 encoded string for Unicode codepoint i. The"
 " Unicode-aware alternative to char(), which stays byte-oriented (0-255)"
 " for compatibility with existing programs."
@@ -166,8 +167,7 @@ function{1} uchar(i)
       tended struct descrip uq_result;
       char *uq_sptr;
       Protect(uq_sptr = alcstr((char *)uq_buf, uq_w), runerr(0));
-      StrLoc(uq_result) = uq_sptr;
-      SetStrLen(uq_result, uq_w);
+      MakeStr(uq_sptr, uq_w, &uq_result);
       if (uq_w > 1) {
          /* genuinely multi-byte by construction -- tag it, and the
             codepoint count is trivially 1, no scan needed */
@@ -178,6 +178,7 @@ function{1} uchar(i)
       }
       }
 end
+#endif                                  /* UniconUnicode */
 
 
 "collect(i1,i2) - call garbage collector to ensure i2 bytes in region i1."
@@ -711,6 +712,7 @@ function{1} ord(s)
 end
 
 
+#ifdef UniconUnicode
 "uord(s) - produce the Unicode codepoint of the single UTF-8 character"
 " in s. The Unicode-aware alternative to ord(), which stays byte-oriented"
 " for compatibility with existing programs. Malformed UTF-8 is an error,"
@@ -764,6 +766,7 @@ function{1} uord(s)
       return C_integer uq_cp;
       }
 end
+#endif                                  /* UniconUnicode */
 
 
 "name(v) - return the name of a variable."
@@ -2552,6 +2555,7 @@ static stringint siKeywords[] = {
          struct progstate *savedp = curpstate;
          struct descrip s;
          word * ipc_opnd;
+         char *fname;
          if (is:proc(ce)) {
             struct b_proc *proc = BlkD(ce,Proc);
             StrLoc(s) = findfile_p((word *)proc->entryp.icode, p);
@@ -2567,13 +2571,13 @@ static stringint siKeywords[] = {
          if (i > 0){
             ipc_opnd = findoldipc(BlkD(d,Coexpr),i);
             ENTERPSTATE(p);
-            StrLoc(s) = findfile(ipc_opnd);
-            SetStrLen(s, strlen(StrLoc(s)));
+            fname = findfile(ipc_opnd);
+            MakeStr(fname, strlen(fname), &s);
             }
          else{
             ENTERPSTATE(p);
-            StrLoc(s) = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
-            SetStrLen(s, strlen(StrLoc(s)));
+            fname = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
+            MakeStr(fname, strlen(fname), &s);
             }
          ENTERPSTATE(savedp);
          if (!strcmp(StrLoc(s),"?")) fail;

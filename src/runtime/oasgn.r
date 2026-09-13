@@ -623,8 +623,7 @@ int subs_asgn(dptr dest, const dptr src)
     */
    len = prelen + StrLen(srcstr) + StrLen(deststr) - poststrt;
    Protect(s = alcstr(NULL, len), return RunError);
-   StrLoc(rsltstr) = s;
-   SetStrLen(rsltstr, len);
+   MakeStr(s, len, &rsltstr);
    /*
     * First, copy the portion of the substring string to the left of
     *  the substring into the string space.
@@ -659,6 +658,7 @@ int subs_asgn(dptr dest, const dptr src)
     * (a lead byte with no continuation, or a continuation with no
     * lead) caches a count that does not match a walk of rsltstr.
     */
+#ifdef UniconUnicode
    if (IsUniQual(deststr) || IsUniQual(srcstr)) {
       word uq_ncps;
       SetUniQual(rsltstr);
@@ -666,6 +666,7 @@ int subs_asgn(dptr dest, const dptr src)
       if ((uword)uq_ncps <= CpCountMax)
          SetCpCount(rsltstr, uq_ncps);
       }
+#endif                                  /* UniconUnicode */
 
    /*
     * Perform the assignment and update the trapped variable.

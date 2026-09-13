@@ -929,8 +929,7 @@ dptr rec_structor(char *name)
    /*
     * called rec_structor on something else ?! try globals...
     */
-   StrLoc(s) = name;
-   SetStrLen(s, strlen(name));
+   MakeStr(name, strlen(name), &s);
    for (i = 0; i < n_globals; ++i)
       if (eq(&s, &gnames[i])) {
          if (is:proc(globals[i]))
@@ -7775,8 +7774,7 @@ static void call_trap(struct descrip proc, int sig)
    tended struct descrip result;
 
    p = si_i2s(signalnames, sig);
-   SetStrLen(val, strlen(p));
-   StrLoc(val) = p;
+   MakeStr(p, strlen(p), &val);
    (void) calliconproc_into(proc, &val, 1, &result);
 }
 
@@ -8289,8 +8287,7 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
       word ssh_mtx = 0;
       int ssh_have_mtx = 0;
 #endif                                  /* HAVE_LIBSSH && Concurrent */
-      StrLoc(*d) = strfree;
-      SetStrLen(*d, 0);
+      MakeStr(strfree, 0, d);
 #if HAVE_LIBSSH && defined(Concurrent)
       if (fstatus & Fs_SSH) {
          ssh_mtx = BlkD(*f,File)->mutexid;

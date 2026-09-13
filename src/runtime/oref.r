@@ -11,8 +11,10 @@ operator{*} ! bang(underef x -> dx)
       tended union block *ep;
       struct hgstate state;
       char ch;
+#ifdef UniconUnicode
       tended struct descrip uq_prev;
       word uq_i, uq_n, uq_next;
+#endif                                  /* UniconUnicode */
       }
 
    if is:variable(x) && is:string(dx) then {
@@ -27,9 +29,12 @@ operator{*} ! bang(underef x -> dx)
           * per trap. Re-check the tag after each assignment: replacing
           * a character can tag or untag the result.
           */
+#ifdef UniconUnicode
          uq_prev = nulldesc;
          uq_i = -1;
+#endif                                  /* UniconUnicode */
          for (i = 1; ; i++) {
+#ifdef UniconUnicode
             word n, bpos, w;
             unsigned char *bytes;
 
@@ -65,7 +70,9 @@ operator{*} ! bang(underef x -> dx)
                uq_next = bpos + w;
                suspend tvsubs(&x, bpos + 1, w);
                }
-            else {
+            else
+#endif                                  /* UniconUnicode */
+            {
                if (i > StrLen(dx))
                   break;
                suspend tvsubs(&x, i, (word)1);
@@ -505,6 +512,7 @@ operator{*} ! bang(underef x -> dx)
                 * the same values as s[i]. Untagged strings stay one
                 * byte each.
                 */
+#ifdef UniconUnicode
                if (IsUniQual(dx)) {
                   unsigned char *bytes = (unsigned char *)StrLoc(dx);
                   word ncps, cp, bpos, w;
@@ -553,11 +561,14 @@ operator{*} ! bang(underef x -> dx)
                      }
                   }
                else {
+#endif                                  /* UniconUnicode */
                   for (i = 1; i <= StrLen(dx); i++) {
                      ch = *(StrLoc(dx) + i - 1);
                      suspend string(1, (char *)&allchars[FromAscii(ch) & 0xFF]);
                      }
+#ifdef UniconUnicode
                   }
+#endif                                  /* UniconUnicode */
                }
             }
          else
@@ -594,6 +605,7 @@ operator{0,1} ? random(underef x -> dx)
           * trapped variable. On a tagged Unicon string the range is
           * codepoints and the trap spans the full UTF-8 character.
           */
+#ifdef UniconUnicode
          if (IsUniQual(dx)) {
             word ncps, bpos, w;
             unsigned char *bytes;
@@ -611,6 +623,7 @@ operator{0,1} ? random(underef x -> dx)
             w = uq_char_width(bytes + bpos, StrLen(dx) - bpos);
             return tvsubs(&x, bpos + 1, w);
             }
+#endif                                  /* UniconUnicode */
          if ((val = StrLen(dx)) <= 0)
             fail;
          if ((rc = rng_index(val, &ri)) != 0)
@@ -633,6 +646,7 @@ operator{0,1} ? random(underef x -> dx)
             word ri;
             int rc;
 
+#ifdef UniconUnicode
             if (IsUniQual(dx)) {
                word ncps, bpos, w;
                unsigned char *bytes;
@@ -659,6 +673,7 @@ operator{0,1} ? random(underef x -> dx)
                   return uq_res;
                   }
                }
+#endif                                  /* UniconUnicode */
             if ((val = StrLen(dx)) <= 0)
                fail;
             if ((rc = rng_index(val, &ri)) != 0)
@@ -1060,17 +1075,13 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
          word uq_total;
 
          /*
-          * Unicon Phase 0: same uq_total substitution as move/tab/pos
-          * (fscan.r) -- cvpos() is already unit-agnostic. sect goes
-          * further than those: a multi-character slice can itself
-          * contain non-ASCII content or not, independent of whether
-          * the source does (e.g. slicing out the pure-ASCII "caf" from
-          * "café" shouldn't tag the result) -- so rather than assume
-          * the slice inherits the source's tag, it's scanned directly,
-          * the same precise approach already validated in oasgn.r's
-          * subs_asgn fix rather than the coarser "inherit the source's
-          * tag" shortcut.
+          * Unicode: positions are codepoints, as for move/tab/pos
+          * (fscan.r); cvpos() works in either unit. A section is
+          * scanned for a multi-byte character rather than inheriting
+          * the source's tag, so the pure-ASCII "caf" from "café" is
+          * untagged, as subs_asgn (oasgn.r) does.
           */
+#ifdef UniconUnicode
          if (IsUniQual(dx)) {
             if (CpCount(dx) != CpCountSentinel)
                uq_total = CpCount(dx);
@@ -1078,6 +1089,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
                uq_scan((unsigned char *)StrLoc(dx), StrLen(dx), &uq_total);
             }
          else
+#endif                                  /* UniconUnicode */
             uq_total = StrLen(dx);
 
          i = cvpos((long)i, (long)uq_total);
@@ -1094,6 +1106,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
          else
             j = j - i;
 
+#ifdef UniconUnicode
          if (IsUniQual(dx)) {
             unsigned char *uq_bytes = (unsigned char *)StrLoc(dx);
             word uq_bstart = uq_seek_cp(uq_bytes, StrLen(dx), i - 1);
@@ -1107,8 +1120,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
                tended struct descrip uq_result;
                word uq_ncps;
                int uq_tagged = uq_scan(uq_bytes+uq_bstart, uq_blen, &uq_ncps);
-               StrLoc(uq_result) = (char *)(uq_bytes+uq_bstart);
-               SetStrLen(uq_result, uq_blen);
+               MakeStr((char *)(uq_bytes+uq_bstart), uq_blen, &uq_result);
                if (uq_tagged) {
                   SetUniQual(uq_result);
                   if ((uword)uq_ncps <= CpCountMax)
@@ -1117,7 +1129,9 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
                return uq_result;
                }
             }
-         else {
+         else
+#endif                                  /* UniconUnicode */
+            {
             if (use_trap) {
                return tvsubs(&x, i, j);
                }
@@ -1189,8 +1203,7 @@ operator{0,1} [] subsc(underef x -> dx,y)
                       * if the user called close() so, just allocate a string and return it.
                       */
 
-                     SetStrLen(result, msglen);
-                     StrLoc(result) = alcstr(mf->resp->msg, msglen);
+                     MakeStr(alcstr(mf->resp->msg, msglen), msglen, &result);
                      return result;
                      }
                   else {
@@ -1666,28 +1679,22 @@ operator{0,1} [] subsc(underef x -> dx,y)
             char ch;
             word i;
 
+#ifdef UniconUnicode
             if (is:string(dx) && IsUniQual(dx)) {
                /*
-                * Unicon Phase 0 (design doc §7.2): dx is a tagged
-                * Unicode string. y means codepoint index, not byte
-                * index. No cache/index yet -- Phase 0's whole point is
-                * demonstrating correctness before optimization -- so
-                * this walks from the start every time (the "baseline"
-                * scheme from the design doc's benchmarks), via the
-                * shared uq_scan/uq_seek_cp helpers (rmacros.h) rather
-                * than a fourth copy of the same inline loop. Unconditional
-                * -- no #ifdef here on purpose, see rmacros.h: IsUniQual
-                * is always defined (always false when the feature is
-                * off), so this branch is simply never taken rather than
-                * needing RTT to strip an #ifdef from inside a body
-                * block, which it doesn't do reliably (confirmed
-                * directly against generated intermediate C).
+                * Tagged Unicon string: y is a codepoint index, not a
+                * byte index. Walk from the start (no index cache yet)
+                * via uq_seek_cp; the count is the cached one when the
+                * string has it.
                 */
                unsigned char *bytes = (unsigned char *)StrLoc(dx);
                word blen = StrLen(dx);
                word ncps, bpos;
 
-               uq_scan(bytes, blen, &ncps);
+               if (CpCount(dx) != CpCountSentinel)
+                  ncps = CpCount(dx);
+               else
+                  uq_scan(bytes, blen, &ncps);
 
                i = cvpos(y, ncps);
                if (i == CvtFail || i > ncps)
@@ -1695,15 +1702,15 @@ operator{0,1} [] subsc(underef x -> dx,y)
 
                bpos = uq_seek_cp(bytes, blen, i - 1);
 
-               /* a single extracted character is small enough to stay
-                  a plain, untagged qualifier either way -- design doc
-                  §4.2 */
+               /* a single extracted character is an untagged
+                  qualifier */
                if (use_trap)
                   return tvsubs(&x, bpos+1, uq_char_width(bytes+bpos, blen-bpos));
                else
                   return string(uq_char_width(bytes+bpos, blen-bpos),
                                 (char *)(bytes+bpos));
                }
+#endif                                  /* UniconUnicode */
 
             /*
              * Convert y to a position in x and fail if the position

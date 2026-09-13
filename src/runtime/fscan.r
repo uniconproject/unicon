@@ -32,6 +32,7 @@ function{0,1+} move(i)
        */
       oldpos = j = k_pos;
 
+#ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          if (CpCount(k_subject) != CpCountSentinel)
             uq_total = CpCount(k_subject);
@@ -39,6 +40,7 @@ function{0,1+} move(i)
             uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
          }
       else
+#endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
 
       /*
@@ -67,6 +69,7 @@ function{0,1+} move(i)
       /*
        * Suspend substring of &subject that was moved over.
        */
+#ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
          word uq_blen = StrLen(k_subject);
@@ -84,6 +87,7 @@ function{0,1+} move(i)
          suspend uq_res;
          }
       else
+#endif                                  /* UniconUnicode */
          suspend string(i, StrLoc(k_subject) + j - 1);
 
       /*
@@ -131,6 +135,7 @@ function{0,1} pos(i)
        * not depend on the unit. On a tagged subject the bound passed
        * to it is the length in codepoints.
        */
+#ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          if (CpCount(k_subject) != CpCountSentinel)
             uq_total = CpCount(k_subject);
@@ -138,6 +143,7 @@ function{0,1} pos(i)
             uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
          }
       else
+#endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
 
       /*
@@ -168,11 +174,12 @@ function{0,1+} tab(i)
       CURTSTATE();
 
       /*
-       * Unicon Phase 0: same shape as move() -- uq_total replaces
+       * Unicode: same shape as move() -- uq_total replaces
        * StrLen(k_subject) as the bound everywhere (cvpos() is already
        * unit-agnostic), and only the final substring extraction needs
        * a tagged-aware branch to turn positions into byte pointers.
        */
+#ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          if (CpCount(k_subject) != CpCountSentinel)
             uq_total = CpCount(k_subject);
@@ -180,6 +187,7 @@ function{0,1+} tab(i)
             uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
          }
       else
+#endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
 
       /*
@@ -214,6 +222,7 @@ function{0,1+} tab(i)
       /*
        * Suspend the portion of &subject that was tabbed over.
        */
+#ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
          word uq_blen = StrLen(k_subject);
@@ -231,6 +240,7 @@ function{0,1+} tab(i)
          suspend uq_res;
          }
       else
+#endif                                  /* UniconUnicode */
          suspend string(i, StrLoc(k_subject) + j - 1);
 
       /*

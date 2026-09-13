@@ -645,8 +645,7 @@ function{1} repl(s,n)
        */
       Protect(resloc = alcstr(NULL, size), runerr(0));
 
-      StrLoc(result) = resloc;
-      SetStrLen(result, size);
+      MakeStr(resloc, size, &result);
 
       /*
        * Fill the allocated area with copies of s.
@@ -704,19 +703,16 @@ function{1} reverse(x)
       register word slen;
 
       /*
-       * Unicon: a naive byte-reversal breaks a multi-byte codepoint's
-       * lead-byte/continuation-byte structure -- reversing "café"
-       * (bytes c,a,f,0xC3,0xA9) byte-for-byte produces 0xA9,0xC3,f,a,c,
-       * which is not valid UTF-8 (0xA9 is a continuation byte and
-       * cannot begin a sequence). Confirmed directly, not assumed: this
-       * was the actual, verified behavior before this fix. Reversing
-       * codepoint *order* while leaving each codepoint's own bytes in
-       * their original internal order fixes this. The result is built
+       * Unicode: reversing the bytes of "café" (c,a,f,0xC3,0xA9)
+       * would give 0xA9,0xC3,f,a,c, which is not UTF-8. A tagged string
+       * is reversed by codepoint, each codepoint's bytes kept in their
+       * order. The result is built
        * by walking the source forward, one codepoint at a time, and
        * writing each into the result buffer working backward from the
        * end -- so the first codepoint encountered ends up last, and its
        * own bytes are copied as a unit, not reversed themselves.
        */
+#ifdef UniconUnicode
       if (IsUniQual(x)) {
          unsigned char *uq_src = (unsigned char *)StrLoc(x);
          word uq_slen = StrLen(x);
@@ -755,6 +751,7 @@ function{1} reverse(x)
             SetCpCount(result, uq_ncps);
          return result;
          }
+#endif                                  /* UniconUnicode */
 
       /*
        * Allocate a copy of x.

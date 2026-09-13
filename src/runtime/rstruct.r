@@ -1112,8 +1112,7 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
       for(i=0;i<StrLen(*s); i++) StrLoc(bp->recname)[i]=StrLoc(*s)[i];
       StrLoc(bp->recname)[StrLen(*s)] = '\0';
       for(i=0;i<n;i++) {
-         SetStrLen(bp->lnames[i], StrLen(fields[i]));
-         StrLoc(bp->lnames[i]) = malloc(StrLen(fields[i])+1);
+         MakeStr(malloc(StrLen(fields[i])+1), StrLen(fields[i]), &bp->lnames[i]);
          if (StrLoc(bp->lnames[i]) == NULL) {
             MUTEX_UNLOCKID(MTX_DR_TBL);
             return NULL;
@@ -1149,8 +1148,7 @@ int invaluemask(struct progstate *p, int evcode, struct descrip *val)
     */
    unsigned char ec = (unsigned char)evcode;
    struct descrip d;
-   StrLoc(d) = (char *)&ec;
-   SetStrLen(d, 1);
+   MakeStr((char *)&ec, 1, &d);
 
    if (! is:table(p->valuemask)) return RunError;
    hn = hash(&d);

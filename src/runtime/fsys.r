@@ -392,7 +392,11 @@ int open_mode_letters_ok(char *m, word len, int status, int sftp)
 #ifdef PosixFns
    if (status & Fs_Socket) {
       /* "nl" listens; TLS starts only on an accepted connection. */
+#ifdef UniconUnicode
       allowed = (status & Fs_Listen) ? "nlu46i" : "naure46-i";
+#else                                   /* UniconUnicode */
+      allowed = (status & Fs_Listen) ? "nlu46" : "naure46-";
+#endif                                  /* UniconUnicode */
       }
    else
 #endif                                  /* PosixFns */
@@ -1043,20 +1047,12 @@ Deliberate Syntax Error
                status &= ~Fs_Untrans;
                continue;
 
+#ifdef UniconUnicode
             case 'i':
             case 'I':
-               /*
-                * Unicon Phase 0: explicit per-file/socket opt-in for
-                * Unicode-aware reads(), matching the same
-                * text/binary-mode-flag convention as 't'/'b' rather
-                * than automatic scanning at every read() call, which
-                * was benchmarked and rejected (readbench.c: a naive
-                * scan roughly 15-50x slower in relative terms than
-                * today's plain memcpy at realistic read sizes -- see
-                * design doc for the numbers this decision is based on).
-                */
                status |= Fs_Unicode;
                continue;
+#endif                                  /* UniconUnicode */
 
             case '6':
 #if defined(PosixFns) || defined(Messaging)
@@ -1492,8 +1488,7 @@ Deliberate Syntax Error
             else
                status |= Fs_Write;
 
-            SetStrLen(filename, strlen(fnamestr));
-            StrLoc(filename) = fnamestr;
+            MakeStr(fnamestr, strlen(fnamestr), &filename);
             Protect(fl = alcfile(NULL, status, &filename), runerr(0));
             fl->fd.cf = cf;
             return file(fl);
@@ -1769,8 +1764,7 @@ Deliberate Syntax Error
             SetStrLen(filename, strlen(hn));
             }
          else {
-            SetStrLen(filename, strlen(fnamestr));
-            StrLoc(filename) = fnamestr;
+            MakeStr(fnamestr, strlen(fnamestr), &filename);
             }
          Protect(fl = alcfile(NULL, status, &filename), runerr(0));
          fl->fd.cf = cf;
@@ -1818,7 +1812,11 @@ Deliberate Syntax Error
                extern int Merror;
                if (do_verify != 0)
                   status |= Fs_Verify;
-               if (status & ~(Fs_Messaging|Fs_Read|Fs_Write|Fs_Untrans|Fs_Verify|Fs_Unicode)) {
+               if (status & ~(Fs_Messaging|Fs_Read|Fs_Write|Fs_Untrans|Fs_Verify
+#ifdef UniconUnicode
+                              |Fs_Unicode
+#endif
+                             )) {
                   runerr(209, spec);
                   }
                else {
@@ -2197,8 +2195,7 @@ Deliberate Syntax Error
                status |= Fs_Socket | Fs_Read | Fs_Write;
             else
                status = Fs_SSH;  /* no channel: read and write are errors */
-            SetStrLen(filename, strlen(fnamestr));
-            StrLoc(filename) = fnamestr;
+            MakeStr(fnamestr, strlen(fnamestr), &filename);
             Protect(fl = alcfile(0, status, &filename), runerr(0));
             fl->fd.sshf = sshf;
             fl->sock_gen = 0;
@@ -2217,7 +2214,10 @@ Deliberate Syntax Error
                af_fam = AF_UNSPEC;
 
             /* The only allowed values for flags are "n" and "na" */
-            if (status & ~(Fs_Read|Fs_Write|Fs_Socket|Fs_Append|Fs_Unbuf|Fs_Listen|Fs_Unicode
+            if (status & ~(Fs_Read|Fs_Write|Fs_Socket|Fs_Append|Fs_Unbuf|Fs_Listen
+#ifdef UniconUnicode
+                          |Fs_Unicode
+#endif
 #if HAVE_LIBSSL
                           |Fs_Encrypt
 #endif                                  /* HAVE_LIBSSL */
@@ -2516,8 +2516,7 @@ Deliberate Syntax Error
              * image, which in the case of a socket means sock_name, which
              * assumes it is a C string. Preserve its C string-ness.
              */
-            SetStrLen(filename, strlen(fnamestr)+1);
-            StrLoc(filename) = fnamestr;
+            MakeStr(fnamestr, strlen(fnamestr)+1, &filename);
             Protect(fl = alcfile(0, status, &filename), runerr(0));
 
 #if HAVE_LIBSSL
@@ -2759,8 +2758,7 @@ Deliberate Syntax Error
                     * yet another special case: the tmpfile must be linked
                     * in to a list in order to be closed/deleted.
                     */
-                   SetStrLen(filename, strlen(fnamestr));
-                   StrLoc(filename) = fnamestr;
+                   MakeStr(fnamestr, strlen(fnamestr), &filename);
                    Protect(fl = alcfile(f, status, &filename), runerr(0));
                    Protect(flnk = alccons((union block *)fl), runerr(0));
                    flnk->next = (union block *)LstTmpFiles;
@@ -2776,8 +2774,7 @@ Deliberate Syntax Error
                    set_syserrortext(errno);
                    fail;
                    }
-                SetStrLen(filename, strlen(fnamestr));
-                StrLoc(filename) = fnamestr;
+                MakeStr(fnamestr, strlen(fnamestr), &filename);
                 Protect(fl = alcfile(f, status, &filename), runerr(0));
 #ifdef Graphics
                 /*
@@ -2856,8 +2853,7 @@ Deliberate Syntax Error
       /*
        * Return the resulting file value.
        */
-      SetStrLen(filename, strlen(fnamestr));
-      StrLoc(filename) = fnamestr;
+      MakeStr(fnamestr, strlen(fnamestr), &filename);
 
       Protect(fl = alcfile(f, status, &filename), runerr(0));
 
@@ -3114,8 +3110,7 @@ function{0,1} read(f)
        * Use getstrg to read a line from the file, failing if getstrg
        *  encounters end of file. [[ What about -2?]]
        */
-      SetStrLen(s, 0);
-      StrLoc(s) = "";
+      MakeStr("", 0, &s);
       do {
 
 #ifdef Graphics
@@ -3393,8 +3388,7 @@ function{0,1} reads(f,i)
 
          Maxread = (unsigned)i <= MaxReadStr ? i : MaxReadStr;
 
-         StrLoc(s) = NULL;
-         SetStrLen(s, 0);
+         MakeStr(NULL, 0, &s);
          if (!MFIN(mf, READING)) {
             Mstartreading(mf);
             }
@@ -3461,12 +3455,16 @@ function{0,1} reads(f,i)
             }
          INC_NARTHREADS_CONTROLLED;
          {
-         /* local s (char*) shadows the outer struct descrip s -- build
-            a separate temporary to tag rather than risk string(...)'s
-            expression-vs-return-position semantics */
+         /*
+          * UqMaybeTagRead needs a descriptor it can mutate. return
+          * string(p, n) builds the qualifier at the return site, so
+          * there is no value to tag afterwards. MakeStr here points
+          * at bytes already in string space -- no extra allocation.
+          * The result is tended because it is a qualifier into string
+          * space; local char *s shadows the outer descrip s.
+          */
          tended struct descrip uq_result;
-         StrLoc(uq_result) = s;
-         SetStrLen(uq_result, slen);
+         MakeStr(s, slen, &uq_result);
          UqMaybeTagRead(uq_result, status);
          return uq_result;
          }
@@ -3489,8 +3487,7 @@ function{0,1} reads(f,i)
 #endif                                  /* Concurrent */
             /* Casting to unsigned lets us use reads(f, -1) */
             Maxread = (unsigned)i <= MaxReadStr ? i : MaxReadStr;
-            StrLoc(s) = NULL;
-            SetStrLen(s, 0);
+            MakeStr(NULL, 0, &s);
             do {
                if (bytesread > 0) {
                   if (i >= 0 && i - bytesread <= MaxReadStr)
@@ -3558,8 +3555,7 @@ function{0,1} reads(f,i)
                if (i < 0) {
                   /* reads(f, -1): concatenate until EOF */
                   tended struct descrip chunk;
-                  SetStrLen(s, 0);
-                  StrLoc(s) = "";
+                  MakeStr("", 0, &s);
                   for (;;) {
                      /* u_read() counts out around its blocking reads */
                      if (u_read(&f, MaxReadStr, status, &chunk) == 0) {
@@ -3720,9 +3716,9 @@ function{0,1} reads(f,i)
                dlen = i;
             Protect(sptr = alcstr(dbuf, dlen), runerr(0));
             {
+            /* Same as the pty reads() path: tag a named descriptor. */
             tended struct descrip uq_result;
-            StrLoc(uq_result) = sptr;
-            SetStrLen(uq_result, dlen);
+            MakeStr(sptr, dlen, &uq_result);
             UqMaybeTagRead(uq_result, status);
             return uq_result;
             }
@@ -3740,12 +3736,14 @@ function{0,1} reads(f,i)
             nbytes = i;
          Protect(sptr = alcstr(de->d_name, nbytes), runerr(0));
          {
-         /* directory entry names are legitimately UTF-8 on most modern
-            filesystems -- worth tagging on request the same as any
-            other text content */
+         /*
+          * Directory names are UTF-8 on most filesystems; tag on
+          * request like any other text. Same tended-descriptor reason
+          * as the pty reads() path: return string() cannot be tagged
+          * after the fact.
+          */
          tended struct descrip uq_result;
-         StrLoc(uq_result) = sptr;
-         SetStrLen(uq_result, nbytes);
+         MakeStr(sptr, nbytes, &uq_result);
          UqMaybeTagRead(uq_result, status);
          return uq_result;
          }

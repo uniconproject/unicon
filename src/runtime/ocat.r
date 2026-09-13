@@ -72,30 +72,21 @@ operator{1} || cater(x, y)
    body {
       CURTSTATE();
 
+#ifdef UniconUnicode
+      /* the byte length must fit its bits in the descriptor */
+      if ((uword)StrLen(x) + StrLen(y) > MaxStrLen)
+         runerr(306);
+#endif                                  /* UniconUnicode */
+
       /*
        *  Optimization 1:  The strings to be concatenated are already
        *   adjacent in memory; no allocation is required.
        */
       if (StrLoc(x) + StrLen(x) == StrLoc(y)) {
-         StrLoc(result) = StrLoc(x);
-         SetStrLen(result, StrLen(x) + StrLen(y));
-         if (IsUniQual(x) || IsUniQual(y)) {
-            SetUniQual(result);
-            /*
-             * cp_count propagation: an untagged operand is pure ASCII,
-             * so its own StrLen IS its codepoint count -- no sentinel
-             * concern there. A tagged operand contributes its cached
-             * CpCount if known, else the sum can't be trusted either.
-             */
-            {
-            word uq_xcnt = IsUniQual(x) ? CpCount(x) : StrLen(x);
-            word uq_ycnt = IsUniQual(y) ? CpCount(y) : StrLen(y);
-            int  uq_xok  = !IsUniQual(x) || (uq_xcnt != CpCountSentinel);
-            int  uq_yok  = !IsUniQual(y) || (uq_ycnt != CpCountSentinel);
-            if (uq_xok && uq_yok && (uword)(uq_xcnt + uq_ycnt) <= CpCountMax)
-               SetCpCount(result, uq_xcnt + uq_ycnt);
-            }
-            }
+         MakeStr(StrLoc(x), StrLen(x) + StrLen(y), &result);
+#ifdef UniconUnicode
+         uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
          return result;
          }
       else if ((StrLoc(x) + StrLen(x) == strfree) &&
@@ -120,17 +111,9 @@ operator{1} || cater(x, y)
           *  assumed to have survived the copy.
           */
          SetStrLen(result, StrLen(x) + StrLen(y));
-         if (IsUniQual(x) || IsUniQual(y)) {
-            SetUniQual(result);
-            {
-            word uq_xcnt = IsUniQual(x) ? CpCount(x) : StrLen(x);
-            word uq_ycnt = IsUniQual(y) ? CpCount(y) : StrLen(y);
-            int  uq_xok  = !IsUniQual(x) || (uq_xcnt != CpCountSentinel);
-            int  uq_yok  = !IsUniQual(y) || (uq_ycnt != CpCountSentinel);
-            if (uq_xok && uq_yok && (uword)(uq_xcnt + uq_ycnt) <= CpCountMax)
-               SetCpCount(result, uq_xcnt + uq_ycnt);
-            }
-            }
+#ifdef UniconUnicode
+         uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
          return result;
          }
 
@@ -146,17 +129,9 @@ operator{1} || cater(x, y)
          strcatfree += StrLen(y);
          result = x;
          SetStrLen(result, StrLen(x) + StrLen(y));
-         if (IsUniQual(x) || IsUniQual(y)) {
-            SetUniQual(result);
-            {
-            word uq_xcnt = IsUniQual(x) ? CpCount(x) : StrLen(x);
-            word uq_ycnt = IsUniQual(y) ? CpCount(y) : StrLen(y);
-            int  uq_xok  = !IsUniQual(x) || (uq_xcnt != CpCountSentinel);
-            int  uq_yok  = !IsUniQual(y) || (uq_ycnt != CpCountSentinel);
-            if (uq_xok && uq_yok && (uword)(uq_xcnt + uq_ycnt) <= CpCountMax)
-               SetCpCount(result, uq_xcnt + uq_ycnt);
-            }
-            }
+#ifdef UniconUnicode
+         uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
          return result;
          }
 
@@ -187,17 +162,9 @@ operator{1} || cater(x, y)
        *  Set the length of the result and return.
        */
       SetStrLen(result, StrLen(x) + StrLen(y));
-      if (IsUniQual(x) || IsUniQual(y)) {
-         SetUniQual(result);
-         {
-         word uq_xcnt = IsUniQual(x) ? CpCount(x) : StrLen(x);
-         word uq_ycnt = IsUniQual(y) ? CpCount(y) : StrLen(y);
-         int  uq_xok  = !IsUniQual(x) || (uq_xcnt != CpCountSentinel);
-         int  uq_yok  = !IsUniQual(y) || (uq_ycnt != CpCountSentinel);
-         if (uq_xok && uq_yok && (uword)(uq_xcnt + uq_ycnt) <= CpCountMax)
-            SetCpCount(result, uq_xcnt + uq_ycnt);
-         }
-         }
+#ifdef UniconUnicode
+      uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
       return result;
       }
 

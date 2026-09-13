@@ -4178,8 +4178,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       else {
          strncpy(val, mid, lenval);
          val[lenval] = '\0';
-         SetStrLen(d, strlen(val));
-         StrLoc(d) = val;
+         MakeStr(val, strlen(val), &d);
          }
 
       switch (a) {

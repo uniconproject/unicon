@@ -1,0 +1,15 @@
+# *s of a long Arabic string (the count is cached after the first).
+$include "common.icn"
+
+procedure main(argv)
+   local n, s, sink, t0
+   n := iters(argv, 100000000)
+   s := arabic(800)
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      sink +:= *s
+   report_elapsed("size", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

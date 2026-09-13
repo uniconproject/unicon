@@ -1,0 +1,19 @@
+# tab(many(c)) over the words of an Arabic &subject.
+$include "common.icn"
+
+procedure main(argv)
+   local n, s, c, sink, t0
+   n := iters(argv, 6000)
+   s := arabic(400)
+   c := letters()
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      s ? while tab(many(c)) do {
+         sink +:= 1
+         move(1)
+         }
+   report_elapsed("many", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

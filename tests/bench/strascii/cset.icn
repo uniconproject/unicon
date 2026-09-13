@@ -1,0 +1,18 @@
+# Byte cset union, intersection and difference.
+$include "common.icn"
+
+procedure main(argv)
+   local n, a, b, c, sink, t0
+   n := iters(argv, 6000000)
+   a := &lcase ++ &digits
+   b := &ucase ++ 'aeiou'
+   sink := 0
+   t0 := stamp()
+   every 1 to n do {
+      c := (a ++ b) -- (a ** b)
+      sink +:= *c
+      }
+   report_elapsed("cset", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

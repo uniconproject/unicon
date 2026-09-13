@@ -60,14 +60,16 @@
    #define Fs_Dbm       04000           /* a dbm file */
 #endif                                  /* Dbm */
 
+#ifdef UniconUnicode
+   #define Fs_Unicode  0100000000       /* tagged UTF-8 reads via open() "i" mode */
+#endif                                  /* UniconUnicode */
+
 #ifdef PosixFns
    #define Fs_Socket    010000
    #define Fs_Buff      020000
    #define Fs_Unbuf     040000
    #define Fs_Listen   0100000
    #define Fs_BPipe    0200000          /* bidirectional pipe */
-
-#define Fs_Unicode   0100000000      /* tagged UTF-8 reads via open() "i" mode */
 
 #if HAVE_LIBSSL
   #define Fs_Encrypt   0200000000      /* encrypted sockets */
@@ -297,13 +299,16 @@
 #define Qual(d)         (!((d).dword & F_Nqual))
 
 /*
- * Length of string (byte length; always masked so F_UniQual/cp_count
- * bits are not part of the value). StrLen is no longer an lvalue --
- * use SetStrLen. SetStrLen overwrites dword (does not preserve tag /
- * cp_count): most call sites write into fresh descriptors whose prior
- * dword is garbage. To retag: SetStrLen, then SetUniQual, then
- * SetCpCount if needed.
+ * Length of string. With UniconUnicode, the qualifier dword also holds
+ * F_UniQual and a cached codepoint count, so StrLen masks to the low
+ * 32 bits and is not an lvalue -- use SetStrLen. SetStrLen overwrites
+ * dword (does not preserve tag / cp_count). To retag: SetStrLen, then
+ * SetUniQual, then SetCpCount if needed.
+ *
+ * Without UniconUnicode, StrLen is the historic dword lvalue and
+ * SetStrLen is a plain store -- no mask.
  */
+#ifdef UniconUnicode
 #define StrLen(q)       ((q).dword & ByteLenMask)
 #define SetStrLen(q,n)  ((q).dword = ((uword)(n) & ByteLenMask))
 
@@ -382,6 +387,9 @@ static inline word uq_seek_cp(const unsigned char *bytes, word blen,
    return bpos;
    }
 
+/* If the unknown side of a concat is this short, walk it rather than drop the known count. */
+#define UqConcatScanMax 4096
+
 /* Codepoint count of a buffer, walked. */
 static inline word uq_walk_count(const unsigned char *bytes, word blen)
    {
@@ -435,6 +443,14 @@ static inline word uq_span(const unsigned char *bytes, word blen,
             } \
          } \
       } while (0)
+
+#else                                   /* UniconUnicode */
+#define StrLen(q)       ((q).dword)
+#define SetStrLen(q,n)  ((q).dword = (uword)(n))
+#define IsUniQual(d)    0
+#define UqMaybeTagRead(s, status) do { } while (0)
+#define UqPosLen(d)     ((word)StrLen(d))
+#endif                                  /* UniconUnicode */
 
 /*
  * Location of first character of string.

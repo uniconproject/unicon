@@ -1243,27 +1243,27 @@ L_areal:
           opnd = (word)strcons + GetWord;
 
             /*
-             * Unicon: literal tagging is a compile-time concern only.
-             * icont (uniquallen(), lcode.c) encodes F_UniQual directly
-             * into this literal's length word for every string literal
-             * it compiles, tagged or not -- *rsp already carries the
-             * correct bit straight from the bytecode file, so there is
-             * nothing to scan or classify here. A runtime scan-on-first-
-             * use was tried in an earlier iteration of this work and
-             * removed: since an untagged (pure-ASCII) literal is just
-             * as untagged as a tagged one is tagged, a scan keyed on
-             * "not yet tagged" would fire for every ASCII literal from
-             * even a fully Unicode-aware compiler, on its first
-             * execution -- exactly the per-literal cost compile-time
-             * tagging exists to eliminate, not a fallback that only
-             * matters for old icode. Icode compiled by a version of
-             * icont that predates this feature simply carries F_UniQual
-             * as 0 for every literal, which is indistinguishable from,
-             * and behaves identically to, this feature being absent --
-             * correct, unsurprising behavior requiring no special case
-             * here, with recompilation being the path to picking up
-             * Unicode-aware literals for such a program.
+             * Unicode: icont (uniquallen(), lcode.c) encodes F_UniQual
+             * into this literal's length word, so the tag needs no scan
+             * here, and an untagged (ASCII) literal costs nothing extra.
+             * A tagged literal has no codepoint count yet; count it once,
+             * on this first execution, and write the count into the
+             * length word before the rewrite publishes Op_Astr, so every
+             * later push of this literal carries it and *s, s[i] and the
+             * functions that read the count do not walk the string.
              */
+#ifdef UniconUnicode
+            if (CpCountMax > 0 && (*rsp & F_UniQual) &&
+                (*rsp & CpCountMask) == 0) {
+               word uq_ncps;
+               uq_scan((unsigned char *)opnd, *rsp & ByteLenMask, &uq_ncps);
+               if (uq_ncps > 0 && (uword)uq_ncps <= CpCountMax) {
+                  *rsp = (word)(((uword)*rsp & ~CpCountMask) |
+                     (((uword)uq_ncps << CpCountShift) & CpCountMask));
+                  ripc.opnd[-2] = *rsp;
+                  }
+               }
+#endif                                  /* UniconUnicode */
 #ifdef Concurrent
             PutInstr(Op_Astr, opnd, 2);
 #else                                   /*Concurrent*/

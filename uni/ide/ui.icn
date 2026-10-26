@@ -48,7 +48,7 @@ $endif
 link unigram, idol, tree, preproce, unilex, unicon, yyerror
 
 global linebreak, uidlog, browser, browserversion, docpath, UIDE_VERS,
-       is_MSWindows, PATHSEP, env, win_position,
+       is_MSWindows, win_dialogs, PATHSEP, env, win_position,
        fontname
 
 #$define lpr "enscript -b \" \" -1 -Plex3normal"
@@ -469,6 +469,8 @@ procedure main(argv)
       PATHSEP := "/"
       is_MSWindows := &null
       }
+   # the native file dialogs exist only with MS Windows graphics, not SDL
+   if &features == "MS Windows" then win_dialogs := 1
 
    d := UIDE(d)
    d.show_modal()

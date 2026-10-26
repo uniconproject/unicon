@@ -93,6 +93,8 @@ endif
 # Optional per-target env (e.g. gc2: TEST_ENV := BLKSIZE=... in a suite Makefile).
 # Strip CR from captured output so stand/*.std can stay LF-only on Windows (see coexpr).
 # Use local/$@.nr (not diff -) — MSYS diff.exe rejects stdin `-` on Windows.
+# A suite sets NOWSTD when its results on MS Windows are the .std ones
+# after all, as with SDL graphics, which draws there as it does elsewhere.
 %: %.icn local %.std
 	-@$E -n "[Testing $@]... "
 	@$(UC) $(UFLAGS) $<
@@ -100,7 +102,7 @@ endif
 	$(TEST_ENV) ./$@ < data/$@.dat  > local/$@.out 2>&1; \
 	else $(TEST_ENV) ./$@ > local/$@.out 2>&1; fi || true
 	@tr -d '\r' < local/$@.out > local/$@.nr; \
-	if [ x$(EXE) = x.exe ] && [ -f stand/$@.wstd ] ; then \
+	if [ x$(EXE) = x.exe ] && [ -z "$(NOWSTD)" ] && [ -f stand/$@.wstd ] ; then \
 	diff -wq stand/$@.wstd local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "w pass"; \
 	else echo "w FAIL"; \

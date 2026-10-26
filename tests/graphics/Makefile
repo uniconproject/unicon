@@ -30,6 +30,8 @@ TARGETS += gl3d
 endif
 endif
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+# the .wstd results are MS Windows graphics'; SDL's on MS Windows are .std
+NOWSTD = yes
 endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)

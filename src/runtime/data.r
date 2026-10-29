@@ -460,6 +460,7 @@ struct errtab errtab[] = {
    1315, "signature verification failed",
    1316, "invalid cryptographic operation state",
    1317, "cryptographic material could not be loaded",
+   1318, "random bytes unavailable",
 
    1320, "TLS certificate expired",
    1321, "TLS untrusted CA",

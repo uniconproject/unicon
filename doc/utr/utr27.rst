@@ -133,6 +133,9 @@ that also carry ``Fs_Encrypt``.
    * - ``eh``
      - Hash; no ``op=`` needed
      - Digest name, e.g. ``sha256``
+   * - ``e?``
+     - Random bytes; no ``op=`` needed
+     - Source name, e.g. ``default``
    * - ``re``
      - Read a file, transformed (hash or decrypt)
      - Data-file path
@@ -147,8 +150,8 @@ that also carry ``Fs_Encrypt``.
      - ``host:port``
 
 ``e`` / ``er`` are the **data-pipe** shape: write payload in,
-read the result out. ``eh`` is separate because its target is an
-algorithm name, not material. ``re`` / ``we`` are the
+read the result out. ``eh`` and ``e?`` are separate because their
+target is an algorithm or source name, not material. ``re`` / ``we`` are the
 **file-transform** shape: the target is the data file, so key
 material arrives via ``key=`` or a handle attribute.
 
@@ -166,8 +169,8 @@ Mode ``-`` skips peer verification on TLS (``ne-``) and SSH
 
 ``op=`` names the operation when the mode does not already imply
 one. Loading material (``e`` / ``er`` with a file or raw target
-and no ``op=``), hashing in memory (``eh``), and TLS / DTLS
-sockets take no ``op=``.
+and no ``op=``), hashing in memory (``eh``), random bytes (``e?``),
+and TLS / DTLS sockets take no ``op=``.
 
 .. list-table::
    :header-rows: 1
@@ -200,6 +203,11 @@ sockets take no ``op=``.
      - Symmetric decrypt
      - ``e`` / ``er``, or ``re``
      - ``cipher=``; ``key=`` or a handle for ``re``
+   * - ``rand``
+     - Secure random bytes
+     - ``e?``, or ``e`` with ``op=rand``
+     - Target names the source; ``provider=``; ``cipher=`` / ``alg=``
+       for DRBGs
 
 HMAC is the construction of RFC 2104 :cite:`RFC2104` over the
 digest named by ``alg=``. Algorithm and cipher names are
@@ -207,6 +215,61 @@ OpenSSL's own (``sha256``, ``aes-256-gcm``) and are passed
 through rather than mapped to a Unicon-defined set.
 
 Defaults are ``alg=sha256`` and ``cipher=aes-256-gcm``.
+
+The mode ``e?``, or ``e`` with ``op=rand``, produces secure random
+bytes. The ``open()`` target names the source:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Target
+     - Source
+   * - ``default``
+     - OpenSSL's shared DRBG (``RAND_bytes``), seeded by the OS
+   * - ``os``
+     - The operating system's CSPRNG directly (``getentropy``,
+       ``arc4random_buf``, ``/dev/urandom`` or ``RtlGenRandom``)
+   * - ``rdrand`` / ``rdseed``
+     - The x86-64 instructions, raw; unavailable on other CPUs
+   * - ``ctr-drbg``, ``hash-drbg``, ``hmac-drbg``, ``seed-src``
+     - A private OpenSSL 3 ``EVP_RAND`` instance; any name a loaded
+       provider adds also works
+
+``ctr-drbg`` takes ``cipher=`` (default ``aes-256-ctr``); ``hash-drbg``
+and ``hmac-drbg`` take ``alg=`` (default ``sha256``). Names are
+case-insensitive. An unknown source, one this machine lacks, or a
+rejected ``cipher=`` / ``alg=`` fails ``open()`` with 1311.
+
+Unicon's own sources (``default``, ``os``, ``rdrand``, ``rdseed``)
+come before OpenSSL's names. ``provider=`` says where the name is
+looked up: ``unicon`` takes only Unicon's own sources, ``openssl``
+only OpenSSL's ``EVP_RAND`` names, and any other value names the
+OpenSSL provider to fetch from, such as ``fips`` or a provider loaded
+through OpenSSL's configuration. An unknown provider, or a name the
+provider does not supply, fails ``open()`` with 1311.
+
+``reads(r, n)`` produces exactly ``n`` bytes and ``read(r)`` produces
+32, enough for an ``aes-256-gcm`` key. The stream has no end, so
+``reads(r, -1)`` fails, as does ``write()``. If the source cannot
+produce bytes the read fails with 1318. ``r["source"]`` names the
+source in use and ``r["provider"]`` where it came from.
+
+.. code-block:: unicon
+
+   r := open("default", "e?") | stop(&errortext)
+   ky := open(reads(r, 32), "er")          # a fresh 256-bit key
+   c := open(ky, "e", "op=encrypt")
+
+   d := open("ctr-drbg", "e?", "cipher=aes-128-ctr")
+   f := open("ctr-drbg", "e?", "provider=fips")
+
+Use ``default`` unless there is a reason not to. ``rdrand`` and
+``rdseed`` are raw hardware output with no conditioning by Unicon,
+for programs that specifically want them.
+
+This is the source to use for keys, nonces, salts and tokens.
+``&random`` and ``?x`` are for simulation and games; their state
+can be read and assigned, so they must never produce secrets.
 
 .. _sec-attrs:
 
@@ -454,6 +517,22 @@ Certificate names fail on a key-only handle.
      - IV that was set or generated (bytes)
    * - ``bytecount``
      - Bytes processed (integer)
+
+**Random** (``op=rand``).
+
+.. list-table::
+   :header-rows: 1
+
+   * - Name
+     - Value
+   * - ``op``
+     - ``rand``
+   * - ``source``
+     - ``default``, ``os``, ``rdrand``, ``rdseed``, or the
+       ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``)
+   * - ``provider``
+     - ``unicon``, ``openssl``, or the OpenSSL provider named by
+       ``provider=``
 
 **TLS socket** (after handshake). These are not ``open()``
 attributes.
@@ -1065,6 +1144,9 @@ Error numbers, defined in ``src/runtime/data.r``:
    * - 1317
      - cryptographic material could not be loaded
      - Unreadable path, parse failure, allocation
+   * - 1318
+     - random bytes unavailable
+     - The ``op=rand`` source could not produce bytes
 
 .. _sec-build:
 

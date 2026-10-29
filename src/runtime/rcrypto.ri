@@ -670,6 +670,7 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
 #define E_CryptoVerify   1315
 #define E_CryptoState    1316
 #define E_CryptoLoad     1317
+#define E_CryptoRand     1318
 
 #define CRYPTO_DEF_MD     "sha256"
 #define CRYPTO_DEF_CIPHER "aes-256-gcm"
@@ -1086,12 +1087,22 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
       val[0] = '\0';                   /* too long to name anything */
 
    if (strcasecmp(name, "op") == 0) {
+      /*
+       * An op=rand handle's source is fixed when it is opened by name
+       *  (fsys.r sets op=rand there and calls crypto_rand_open()), so
+       *  no handle may become one later, and one may not become
+       *  anything else.
+       */
+      if (cf->op == CRYPTO_OP_RAND)
+         return E_CryptoState;
       if      (strcmp(val, "hash")    == 0) cf->op = CRYPTO_OP_HASH;
       else if (strcmp(val, "hmac")    == 0) cf->op = CRYPTO_OP_HMAC;
       else if (strcmp(val, "sign")    == 0) cf->op = CRYPTO_OP_SIGN;
       else if (strcmp(val, "verify")  == 0) cf->op = CRYPTO_OP_VERIFY;
       else if (strcmp(val, "encrypt") == 0) cf->op = CRYPTO_OP_ENCRYPT;
       else if (strcmp(val, "decrypt") == 0) cf->op = CRYPTO_OP_DECRYPT;
+      else if (strcmp(val, "rand") == 0)
+         return E_CryptoState;          /* op=rand only by name */
       else return E_CryptoAttr;
       return 0;
       }
@@ -1434,11 +1445,267 @@ static void out_deliver(struct CryptoFile *cf, word maxlen,
       }
 }
 
+/*
+ * op=rand sources (cf->rsrc).  The open() target names one:
+ *   "default"          OpenSSL's shared DRBG (RAND_bytes)
+ *   "os"               the OS CSPRNG directly (os_entropy)
+ *   "cpu"/"cpuseed"    this CPU's instructions, raw: "rdrand"/"rdseed"
+ *                      on x86-64, "rndr"/"rndrrs" on AArch64, also
+ *                      accepted by those names (cpu_rng_name())
+ *   anything else      an OpenSSL 3 EVP_RAND (ctr-drbg, hash-drbg, ...)
+ */
+#define RAND_SRC_DEFAULT 0
+#define RAND_SRC_OS      1
+#define RAND_SRC_CPU     2              /* RDRAND, RNDR */
+#define RAND_SRC_CPUSEED 3              /* RDSEED, RNDRRS */
+#define RAND_SRC_EVP     4
+
+/*
+ * crypto_rand_evp -- instantiate EVP_RAND name into cf->revp.  cipher=
+ *  and alg=, already applied to cf, configure the DRBGs that use them;
+ *  the defaults are AES-256-CTR and SHA256.  Before OpenSSL 3 there is
+ *  no EVP_RAND, so every such name is unknown.  prov, if not NULL,
+ *  names the OpenSSL provider to fetch it from, loading it into
+ *  rand_libctx if OpenSSL's configuration has not activated it.
+ */
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+static OSSL_LIB_CTX *rand_libctx;      /* providers loaded by provider= */
+#host #endif
+
+static int crypto_rand_evp(struct CryptoFile *cf, char *name, char *prov)
+{
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   char propq[sizeof(cf->rprov) + 16];
+   EVP_RAND *rand;
+   EVP_RAND_CTX *ctx;
+   OSSL_PARAM params[4], *p = params;
+   char *cipher = cf->cipher ? (char *)EVP_CIPHER_name(cf->cipher) : NULL;
+   char *digest = cf->md ? (char *)EVP_MD_name(cf->md) : NULL;
+
+   char lprov[sizeof(cf->rprov)];
+   int i;
+
+   /*
+    * With no provider named, prefer OpenSSL's default provider (a
+    *  FIPS-only setup still resolves), so a provider loaded for another
+    *  handle never takes over.
+    */
+   if (prov != NULL) {                  /* provider names are lower case */
+      for (i = 0; prov[i] && i < (int)sizeof(lprov) - 1; i++)
+         lprov[i] = tolower((unsigned char)prov[i]);
+      lprov[i] = '\0';
+      prov = lprov;
+      snprintf(propq, sizeof(propq), "provider=%s", prov);
+      }
+   else
+      strcpy(propq, "?provider=default");
+   rand = EVP_RAND_fetch(NULL, name, propq);
+   if (rand == NULL && prov != NULL) {
+      /*
+       * A provider that openssl.cnf does not activate is loaded on first
+       *  use into rand_libctx, a library context of its own, so that its
+       *  digests and ciphers never serve the rest of the program.  It
+       *  stays loaded; the default provider stays available there.  The
+       *  lock makes a thread that lost the race see the provider another
+       *  thread has just loaded.  prov holds only letters, digits and
+       *  "-_.", so it is a module name in OpenSSL's module directory,
+       *  never a path.
+       */
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      if (rand_libctx == NULL)
+         rand_libctx = OSSL_LIB_CTX_new();
+      if (rand_libctx != NULL) {
+         rand = EVP_RAND_fetch(rand_libctx, name, propq);
+         if (rand == NULL &&
+             OSSL_PROVIDER_try_load(rand_libctx, prov, 1) != NULL)
+            rand = EVP_RAND_fetch(rand_libctx, name, propq);
+         }
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   if (rand == NULL) {
+      ERR_clear_error();
+      return E_CryptoAlg;
+      }
+   if (prov != NULL) {
+      /* OpenSSL ignores a query it cannot parse: check what was fetched. */
+      const char *got = OSSL_PROVIDER_get0_name(EVP_RAND_get0_provider(rand));
+      if (got == NULL || strcasecmp(got, prov) != 0 ||
+          strlen(got) >= sizeof(cf->rprov)) {
+         EVP_RAND_free(rand);
+         return E_CryptoAlg;
+         }
+      strcpy(cf->rprov, got);
+      }
+   {
+   /* cipher= and alg= go only to a generator that has that parameter. */
+   const OSSL_PARAM *set = EVP_RAND_settable_ctx_params(rand);
+   if ((cipher != NULL &&
+        OSSL_PARAM_locate_const(set, OSSL_DRBG_PARAM_CIPHER) == NULL) ||
+       (digest != NULL &&
+        OSSL_PARAM_locate_const(set, OSSL_DRBG_PARAM_DIGEST) == NULL)) {
+      EVP_RAND_free(rand);
+      return E_CryptoState;
+      }
+   }
+   ctx = EVP_RAND_CTX_new(rand, NULL);  /* no parent: seeded by the OS */
+   EVP_RAND_free(rand);
+   if (ctx == NULL) {
+      ERR_clear_error();
+      return E_CryptoLoad;
+      }
+
+   if (cipher == NULL && strcasecmp(name, "ctr-drbg") == 0)
+      cipher = "AES-256-CTR";
+   if (digest == NULL && (strcasecmp(name, "hash-drbg") == 0 ||
+                          strcasecmp(name, "hmac-drbg") == 0))
+      digest = "SHA256";
+   if (cipher != NULL)
+      *p++ = OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_CIPHER, cipher, 0);
+   if (digest != NULL)
+      *p++ = OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_DIGEST, digest, 0);
+   if (strcasecmp(name, "hmac-drbg") == 0)
+      *p++ = OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_MAC, "HMAC", 0);
+   *p = OSSL_PARAM_construct_end();
+
+   /* A handle may be shared between threads. */
+   if (!EVP_RAND_enable_locking(ctx) ||
+       !EVP_RAND_instantiate(ctx, 0, 0, NULL, 0, params)) {
+      EVP_RAND_CTX_free(ctx);
+      ERR_clear_error();
+      return E_CryptoAlg;
+      }
+   {
+   unsigned char probe;   /* some providers' RANDs never generate */
+   if (!EVP_RAND_generate(ctx, &probe, 1, 0, 0, NULL, 0)) {
+      EVP_RAND_CTX_free(ctx);
+      ERR_clear_error();
+      return E_CryptoAlg;
+      }
+   }
+   cf->revp = ctx;
+   return 0;
+#host #else
+   return E_CryptoAlg;
+#host #endif
+}
+
+/*
+ * crypto_rand_open -- bind op=rand to the source named by the target.
+ *  prov is the provider= value, or NULL.  "unicon" takes only Unicon's
+ *  own sources and "openssl" only OpenSSL's EVP_RAND names; any other
+ *  value names the OpenSSL provider to fetch from.  With no provider,
+ *  Unicon's sources come first.
+ */
+int crypto_rand_open(struct CryptoFile *cf, char *name, char *prov)
+{
+   char *p;
+
+   if (name == NULL || *name == '\0')
+      return E_CryptoAlg;
+   if (cf->iv != NULL || cf->sig != NULL || cf->pkey != NULL ||
+       cf->symkey != NULL)
+      return E_CryptoState;             /* no engine takes iv=, sig= or key= */
+   if (prov != NULL && strcasecmp(prov, "unicon") != 0) {
+      if (!isalpha((unsigned char)*prov) || strlen(prov) >= sizeof(cf->rprov))
+         return E_CryptoAlg;
+      for (p = prov; *p; p++)           /* a name, not a property query */
+         if (!isalnum((unsigned char)*p) && !strchr("-_.", *p))
+            return E_CryptoAlg;
+      cf->rsrc = RAND_SRC_EVP;
+      if (strcasecmp(prov, "openssl") == 0) {
+         strcpy(cf->rprov, "openssl");
+         return crypto_rand_evp(cf, name, NULL);
+         }
+      strcpy(cf->rprov, prov);
+      return crypto_rand_evp(cf, name, prov);
+      }
+   strcpy(cf->rprov, "unicon");
+   if (strcasecmp(name, "default") == 0)
+      cf->rsrc = RAND_SRC_DEFAULT;
+   else if (strcasecmp(name, "os") == 0)
+      cf->rsrc = RAND_SRC_OS;
+   else if (strcasecmp(name, "cpu") == 0 ||
+            (cpu_rng_name(0) && strcasecmp(name, cpu_rng_name(0)) == 0))
+      cf->rsrc = RAND_SRC_CPU;
+   else if (strcasecmp(name, "cpuseed") == 0 ||
+            (cpu_rng_name(1) && strcasecmp(name, cpu_rng_name(1)) == 0))
+      cf->rsrc = RAND_SRC_CPUSEED;
+   else if (prov != NULL)              /* provider=unicon */
+      return E_CryptoAlg;
+   else {
+      strcpy(cf->rprov, "openssl");
+      cf->rsrc = RAND_SRC_EVP;
+      return crypto_rand_evp(cf, name, NULL);
+      }
+   if ((cf->rsrc == RAND_SRC_CPU || cf->rsrc == RAND_SRC_CPUSEED) &&
+       !cpu_rng_available(cf->rsrc == RAND_SRC_CPUSEED))
+      return E_CryptoAlg;
+   if (cf->cipher != NULL || cf->md != NULL)
+      return E_CryptoState;             /* only a DRBG takes cipher= or alg= */
+   return 0;
+}
+
+/*
+ * crypto_rand_fill -- n bytes from cf's source (op=rand).
+ */
+int crypto_rand_fill(struct CryptoFile *cf, unsigned char *p, word n)
+{
+   int chunk;
+
+   switch (cf->rsrc) {
+      case RAND_SRC_OS:
+         return os_entropy(p, (size_t)n) == 0 ? 0 : E_CryptoRand;
+      case RAND_SRC_CPU:
+         return cpu_rng(0, p, (size_t)n) == 0 ? 0 : E_CryptoRand;
+      case RAND_SRC_CPUSEED:
+         return cpu_rng(1, p, (size_t)n) == 0 ? 0 : E_CryptoRand;
+      case RAND_SRC_EVP:
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+         /* EVP_RAND_generate splits requests above the DRBG's maximum. */
+         if (n > 0 && !EVP_RAND_generate(cf->revp, p, (size_t)n, 0, 0, NULL, 0))
+            return E_CryptoRand;
+         return 0;
+#host #else
+         return E_CryptoRand;
+#host #endif
+      }
+
+   while (n > 0) {
+      chunk = (n > 0x40000000) ? 0x40000000 : (int)n;
+      if (RAND_bytes(p, chunk) != 1) {
+         ERR_clear_error();
+         return E_CryptoRand;
+         }
+      p += chunk;
+      n -= chunk;
+      }
+   return 0;
+}
+
+/*
+ * crypto_rand_name -- the source in use, for r["source"].
+ */
+static char *crypto_rand_name(struct CryptoFile *cf)
+{
+   switch (cf->rsrc) {
+      case RAND_SRC_DEFAULT: return "default";
+      case RAND_SRC_OS:      return "os";
+      case RAND_SRC_CPU:     return cpu_rng_name(0);
+      case RAND_SRC_CPUSEED: return cpu_rng_name(1);
+      }
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   if (cf->revp != NULL)
+      return (char *)EVP_RAND_get0_name(EVP_RAND_CTX_get0_rand(cf->revp));
+#host #endif
+   return "unknown";
+}
+
 int crypto_write(struct CryptoFile *cf, char *buf, word len)
 {
    int rc;
 
-   if (cf->op == CRYPTO_OP_MATERIAL) return E_CryptoState;
+   if (cf->op == CRYPTO_OP_MATERIAL || cf->op == CRYPTO_OP_RAND)
+      return E_CryptoState;
    if (cf->xform) {
       if (cf->op != CRYPTO_OP_ENCRYPT) return E_CryptoState;
       if (cf->sealed) return E_CryptoState;
@@ -1528,6 +1795,12 @@ int crypto_read(struct CryptoFile *cf, char **bufp, word *lenp)
    int rc = 0;
 
    if (cf->op == CRYPTO_OP_MATERIAL) return E_CryptoState;
+
+   /*
+    * op=rand: read() fills its result string directly (fsys.r), so a
+    *  handle shared between threads never goes through cf->out.
+    */
+   if (cf->op == CRYPTO_OP_RAND) return E_CryptoState;
 
    if (cf->xform) {
       if (cf->op == CRYPTO_OP_HASH) {
@@ -1796,6 +2069,9 @@ void cryptofile_free(struct CryptoFile *cf)
    if (cf->sig)    free(cf->sig);
    if (cf->out)    { memset(cf->out, 0, cf->outcap); free(cf->out); }
    if (cf->in)     { memset(cf->in, 0, cf->incap); free(cf->in); }
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   if (cf->revp)   EVP_RAND_CTX_free(cf->revp);
+#host #endif
    free(cf);
 }
 
@@ -2038,6 +2314,7 @@ static char *crypto_op_name(struct CryptoFile *cf)
       case CRYPTO_OP_VERIFY:  return "verify";
       case CRYPTO_OP_ENCRYPT: return "encrypt";
       case CRYPTO_OP_DECRYPT: return "decrypt";
+      case CRYPTO_OP_RAND:    return "rand";
       default:                return crypto_rolename(cf);
       }
 }
@@ -2371,6 +2648,29 @@ static const struct filepeek_field crypto_cipher_tab[] = {
    {NULL, NULL}
 };
 
+static int cg_source(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   if (cf->op != CRYPTO_OP_RAND)
+      return FILEPEEK_FAIL;
+   return crypto_peek_alcstr(crypto_rand_name(cf), rv);
+}
+
+static int cg_provider(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   if (cf->op != CRYPTO_OP_RAND || cf->rprov[0] == '\0')
+      return FILEPEEK_FAIL;
+   return crypto_peek_alcstr(cf->rprov, rv);
+}
+
+static const struct filepeek_field crypto_rand_tab[] = {
+   {"op",        cg_op},
+   {"source",    cg_source},
+   {"provider",  cg_provider},
+   {NULL, NULL}
+};
+
 static const struct filepeek_field *crypto_fields(struct CryptoFile *cf)
 {
    switch (cf->op) {
@@ -2379,6 +2679,7 @@ static const struct filepeek_field *crypto_fields(struct CryptoFile *cf)
       case CRYPTO_OP_HMAC:
       case CRYPTO_OP_SIGN:     return crypto_mac_tab;
       case CRYPTO_OP_VERIFY:   return crypto_verify_tab;
+      case CRYPTO_OP_RAND:     return crypto_rand_tab;
       default:                 return crypto_cipher_tab;
       }
 }

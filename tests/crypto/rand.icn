@@ -1,0 +1,151 @@
+#
+# op=rand: secure random bytes.  The open() target names the source;
+# "e?" is the short form of "e" with op=rand.
+#
+
+procedure main()
+   local r, a, b, k, c, ct, src, h, g
+
+   r := open("default", "e?") | stop("open rand failed: ", &errortext)
+   write("op=", r["op"], " source=", r["source"])
+   g := open("default", "e", "op=rand") | stop("open op=rand failed: ", &errortext)
+   write("long form: op=", g["op"])
+   close(g)
+   write("e? with another op refused: ",
+         if open("default", "e?", "op=hmac") then "FAIL" else &errortext)
+
+   a := reads(r, 32)
+   b := reads(r, 32)
+   write("reads sizes: ", *a, " ", *b)
+   write("reads differ: ", if a ~== b then "ok" else "FAIL")
+   write("read size: ", *read(r))
+   write("large reads: ", *reads(r, 100000))
+
+   &error := 1
+   write("reads(-1) refused: ",
+         if reads(r, -1) then "FAIL" else "error " || &errornumber)
+   &error := 0
+   write("write refused: ",
+         if write(r, "x") then "FAIL" else &errortext)
+
+   # A fresh key of exactly the cipher's length, straight into op=encrypt.
+   k := open(reads(r, 32), "er") | stop("key load failed: ", &errortext)
+   c := open(k, "e", "op=encrypt") | stop("encrypt failed: ", &errortext)
+   write(c, "attack at dawn")
+   ct := read(c)
+   Attrib(c, "op=decrypt")
+   write(c, ct)
+   write("round trip: ", read(c))
+   close(c); close(k); close(r)
+
+   # Always present.
+   source("os")
+
+   # Present depending on the CPU (cpu, cpuseed and the instruction
+   # names) or on OpenSSL 3 (EVP_RAND names); either way the outcome
+   # must be well formed.
+   every src := "cpu" | "cpuseed" | "rdrand" | "rdseed" | "rndr" |
+                "rndrrs" | "ctr-drbg" | "hash-drbg" | "hmac-drbg" |
+                "seed-src" do
+      source(src)
+   source("ctr-drbg", "cipher=aes-128-ctr")
+   source("hash-drbg", "alg=sha512")
+
+   # Never valid.
+   write("bad cipher refused: ",
+         if open("ctr-drbg", "e", "op=rand", "cipher=aes-256-gcm") then "FAIL"
+         else "ok")
+   write("alg= on os refused: ",
+         if open("os", "e", "op=rand", "alg=sha512") then "FAIL"
+         else &errornumber)
+   # 1311 without OpenSSL 3, which has no such generators.
+   write("alg= on ctr-drbg refused: ",
+         if open("ctr-drbg", "e", "op=rand", "alg=sha512") then "FAIL"
+         else if &errornumber = (1316 | 1311) then "ok" else &errornumber)
+   write("cipher= on hmac-drbg refused: ",
+         if open("hmac-drbg", "e", "op=rand", "cipher=aes-128-ctr") then "FAIL"
+         else if &errornumber = (1316 | 1311) then "ok" else &errornumber)
+   write("iv= refused: ",
+         if open("os", "e", "op=rand", "iv=0000") then "FAIL"
+         else &errornumber)
+   write("unknown source refused: ",
+         if open("nosuch", "e", "op=rand") then "FAIL" else &errortext)
+   write("empty source refused: ",
+         if open("", "e", "op=rand") then "FAIL" else &errortext)
+   h := open("default", "e", "op=rand") | stop("open rand failed: ", &errortext)
+   write("handle argument refused: ",
+         if open("os", "e", "op=rand", h) then "FAIL" else &errortext)
+   close(h)
+
+   # provider= says where the target name is looked up.
+   provider("default")
+   provider("default", "unicon")
+   provider("os", "UNICON")
+   provider("ctr-drbg", "unicon")
+   provider("os", "openssl")
+   provider("ctr-drbg", "nosuch-provider")
+   provider("ctr-drbg", "fips,fips=no")
+   provider("ctr-drbg", "")
+   provider("ctr-drbg", "..")
+   provider("ctr-drbg", "-x")
+   provider("ctr-drbg", "../x")
+   write("provider on another op refused: ",
+         if open("k", "er", "op=hmac", "provider=unicon") then "FAIL"
+         else &errortext)
+   # OpenSSL 3 supplies these; older OpenSSL knows no EVP_RAND names.
+   every source("ctr-drbg", "provider=" || ("openssl" | "default"))
+end
+
+#
+# Open source s, with provider p if given; write r["provider"] or the
+# reason open() failed.
+#
+procedure provider(s, p)
+   local r, a
+   writes(s, " provider=", image(p), ": ")
+   a := "provider=" || \p     # so a failed open() is not retried without it
+   if r := open(s, "e?", a) then {
+      write(if *reads(r, 16) = 16 then r["provider"] else "FAIL")
+      close(r)
+      }
+   else
+      write(&errortext)
+end
+
+#
+# Open source s with attributes a; it must either produce distinct
+# 48-byte draws or fail as an unknown algorithm.
+#
+procedure source(s, a[])
+   local r, x, y
+   writes(s, ": ")
+   if r := open ! ([s, "e", "op=rand"] ||| a) then {
+      x := reads(r, 48); y := reads(r, 48)
+      if *\x = 48 & *\y = 48 & x ~== y & sourcename(s, r["source"]) &
+         ("provider=" || r["provider"] == !a | not find("provider=", !a)) then
+         write("ok")
+      # The CPU sources can run dry under load; that is a refusal, not a bug.
+      else if (/x | /y) & &errornumber = 1318 &
+              s == ("cpu" | "cpuseed" | "rdrand" | "rdseed" | "rndr" | "rndrrs") then
+         write("ok")
+      else
+         write("FAIL ", image(r["source"]))
+      close(r)
+      }
+   else if &errornumber = 1311 then
+      write("ok")
+   else
+      write("FAIL ", &errortext)
+end
+
+#
+# Succeed if r["source"] n fits the name s it was opened by: cpu and
+# cpuseed report the instruction they use.
+#
+procedure sourcename(s, n)
+   return case map(s) of {
+      "cpu":     n == ("rdrand" | "rndr")
+      "cpuseed": n == ("rdseed" | "rndrrs")
+      default:   map(n) == map(s)
+      }
+end

@@ -1436,6 +1436,8 @@ struct CryptoFile *crypto_open_material(dptr target, int israw, dptr attr,
                                         int nattr, int *rc);
 int   crypto_write   (struct CryptoFile *cf, char *buf, word len);
 int   crypto_read    (struct CryptoFile *cf, char **bufp, word *lenp);
+int   crypto_rand_open (struct CryptoFile *cf, char *name, char *prov);
+int   crypto_rand_fill (struct CryptoFile *cf, unsigned char *p, word n);
 int   crypto_reads   (struct CryptoFile *cf, word maxlen,
                       char **bufp, word *lenp);
 int   crypto_close   (struct CryptoFile *cf);

@@ -200,6 +200,8 @@ struct SSHfile {
 #define CRYPTO_OP_VERIFY    4
 #define CRYPTO_OP_ENCRYPT   5
 #define CRYPTO_OP_DECRYPT   6
+#define CRYPTO_OP_RAND      7
+#define CRYPTO_RAND_READ    32  /* bytes produced by read() on op=rand */
 
 struct CryptoFile {
    int op;                     /* CRYPTO_OP_* */
@@ -247,6 +249,9 @@ struct CryptoFile {
    int verified;               /* 0 unknown, 1 pass, -1 fail */
    unsigned char used_iv[16];  /* IV actually used by encrypt/decrypt */
    int used_ivlen;
+   int rsrc;                   /* op=rand: source (RAND_SRC_*) */
+   void *revp;                 /* op=rand: EVP_RAND_CTX for EVP sources */
+   char rprov[32];             /* op=rand: provider, for r["provider"] */
 };
 #endif                                  /* HAVE_LIBSSL */
 

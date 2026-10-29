@@ -1787,14 +1787,16 @@
 
    #define MTX_EVENTWIN         41
 
-   #define MTX_OFFHEAP          42
+   #define MTX_RNG_ENGINE       42   /* op=rand engine state */
+
+   #define MTX_OFFHEAP          43
 
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          43
+   #define MTX_INITIAL          44
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   44
+   #define NUM_STATIC_MUTEXES   45
 
    /* used by wait4GC function*/
 

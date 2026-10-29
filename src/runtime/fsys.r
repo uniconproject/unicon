@@ -403,11 +403,11 @@ int open_mode_letters_ok(char *m, word len, int status, int sftp)
 #endif                                  /* HAVE_LIBSSH */
 #if HAVE_LIBSSL
    if (status & Fs_Encrypt) {
-      /* "e", "er", "eh": handles; "re", "we", ...: file transforms */
+      /* "e", "er", "eh", "e?": handles; "re", "we", ...: file transforms */
       if (status & (Fs_Read|Fs_Write|Fs_Append|Fs_Create))
          allowed = "erwabct";
       else
-         allowed = "erh";
+         allowed = "erh?";
       }
    else
 #endif                                  /* HAVE_LIBSSL */
@@ -957,6 +957,16 @@ Deliberate Syntax Error
                set_errortext(1045);
                fail;
 #endif                                  /* HAVE_LIBSSH */
+            case '?':
+#if HAVE_LIBSSL
+               /* "e?": a random engine.  Target is the engine name. */
+               if (status & Fs_Encrypt) {
+                  status |= Fs_Crypto;
+                  crypto_op = CRYPTO_OP_RAND;
+                  continue;
+                  }
+#endif                                  /* HAVE_LIBSSL */
+               runerr(209, spec);
             case 'a':
             case 'A':
                status |= Fs_Write|Fs_Append;
@@ -1510,7 +1520,7 @@ Deliberate Syntax Error
                }
             }
          else {
-            int have_op = 0;
+            int have_op = (crypto_op == CRYPTO_OP_RAND);   /* "e?" */
             for (a = 0; a < n; a++) {
                tended char *tmps;
                if (is:null(attr[a]) || is:file(attr[a])) continue;
@@ -1539,9 +1549,10 @@ Deliberate Syntax Error
                if (cf == NULL) { set_errortext(rc); fail; }
                }
             else {
+               char provbuf[32], *prov = NULL;
                cf = calloc(1, sizeof(struct CryptoFile));
                if (cf == NULL) { set_errortext(1317); fail; }
-               cf->op = CRYPTO_OP_MATERIAL;
+               cf->op = crypto_op;      /* CRYPTO_OP_RAND for "e?" */
 
                for (a = 0; a < n; a++) {
                   tended struct descrip as;
@@ -1561,15 +1572,55 @@ Deliberate Syntax Error
                   nbuf[eq] = '\0';
                   v = StrLoc(as) + eq + 1;
                   vlen = StrLen(as) - eq - 1;
+                  /*
+                   * op=rand is set only here, where the target names
+                   *  the source; crypto_setattr() refuses it.
+                   */
+                  if (strcasecmp(nbuf, "op") == 0 && vlen == 4 &&
+                      strncmp(v, "rand", 4) == 0) {
+                     if (cf->op != CRYPTO_OP_MATERIAL &&
+                         crypto_op != CRYPTO_OP_RAND) {
+                        cryptofile_free(cf); set_errortext(1316); fail;
+                        }
+                     cf->op = CRYPTO_OP_RAND;
+                     continue;
+                     }
+                  if (crypto_op == CRYPTO_OP_RAND && strcasecmp(nbuf, "op") == 0) {
+                     cryptofile_free(cf); set_errortext(1316); fail;
+                     }
+                  if (strcasecmp(nbuf, "provider") == 0) {  /* with the source */
+                     if (vlen == 0 || vlen >= (word)sizeof(provbuf) ||
+                         memchr(v, '\0', vlen) != NULL) {
+                        cryptofile_free(cf); set_errortext(1311); fail;
+                        }
+                     memcpy(provbuf, v, vlen);
+                     provbuf[vlen] = '\0';
+                     prov = provbuf;
+                     continue;
+                     }
                   if ((rc = crypto_setattr(cf, nbuf, v, vlen)) != 0) {
                      cryptofile_free(cf); set_errortext(rc); fail;
                      }
                   }
-               if (cf->op == CRYPTO_OP_MATERIAL) {
+               if (cf->op == CRYPTO_OP_MATERIAL ||
+                   (prov != NULL && cf->op != CRYPTO_OP_RAND)) {
                   cryptofile_free(cf); set_errortext(1316); fail;
                   }
 
-               {
+               /*
+                * op=rand needs no key material: the target names the
+                *  generator ("default", "ctr-drbg", "hash-drbg", ...).
+                */
+               if (cf->op == CRYPTO_OP_RAND) {
+                  for (a = 0; a < n; a++)       /* a source takes no handle */
+                     if (is:file(attr[a])) {
+                        cryptofile_free(cf); set_errortext(1316); fail;
+                        }
+                  if ((rc = crypto_rand_open(cf, fnamestr, prov)) != 0) {
+                     cryptofile_free(cf); set_errortext(rc); fail;
+                     }
+                  }
+               else {
                   struct CryptoFile *m;
                   m = crypto_open_material(&fname, crypto_raw, attr, n, &rc);
                   if (m == NULL) { cryptofile_free(cf); set_errortext(rc); fail; }
@@ -2751,6 +2802,19 @@ function{0,1} read(f)
          int rc;
          struct CryptoFile *cf = BlkD(f,File)->fd.cf;
          int xform = (cf != NULL && cf->xform);
+         /*
+          * op=rand: CRYPTO_RAND_READ fresh bytes, straight into the
+          *  result, so threads sharing the handle each get their own.
+          */
+         if (cf != NULL && cf->op == CRYPTO_OP_RAND) {
+            Protect(buf = alcstr(NULL, CRYPTO_RAND_READ), runerr(0));
+            MakeStr(buf, CRYPTO_RAND_READ, &s);
+            if ((rc = crypto_rand_fill(cf, (unsigned char *)StrLoc(s),
+                                       CRYPTO_RAND_READ)) != 0) {
+               set_errortext(rc); fail;
+               }
+            return s;
+            }
          rc = crypto_read(cf, &buf, &len);
          if (rc != 0) { set_errortext(rc); fail; }
          /*
@@ -3152,6 +3216,23 @@ function{0,1} reads(f,i)
          char *buf;
          word len;
          int rc;
+         /*
+          * op=rand: exactly i secure random bytes; there is no "rest".
+          */
+         if (BlkD(f,File)->fd.cf != NULL &&
+             BlkD(f,File)->fd.cf->op == CRYPTO_OP_RAND) {
+            if (i <= 0) {
+               irunerr(205, i);
+               errorfail;
+               }
+            Protect(buf = alcstr(NULL, i), runerr(0));
+            MakeStr(buf, i, &s);
+            if ((rc = crypto_rand_fill(BlkD(f,File)->fd.cf,
+                                       (unsigned char *)StrLoc(s), i)) != 0) {
+               set_errortext(rc); fail;
+               }
+            return s;
+            }
          /*
           * File-transform decrypt/hash: bounded reads.  Pipe crypto
           * ignores the bound and returns the full finalized result.

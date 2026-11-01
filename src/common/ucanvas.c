@@ -265,6 +265,10 @@ static inline unsigned int rop(int op, unsigned int s, unsigned int d)
       case UC_OP_ORINVERTED:   r = ~s | d;        break;
       case UC_OP_NAND:         r = ~(s & d);      break;
       case UC_OP_SET:          r = ~0u;           break;
+      case UC_OP_REVERSE:
+         r = ((((s >> 16) - (d >> 16)) & 255) << 16) |
+             ((((s >> 8) - (d >> 8)) & 255) << 8) | ((s - d) & 255);
+         break;
       default:                 r = s;             break;
       }
    return r & RGBMASK;
@@ -374,6 +378,10 @@ static void hspan(struct ucanvas *c, struct ucgc *gc, struct clip *cl,
       /* the usual operations get loops of their own */
       if (op == UC_OP_COPY) {
          for (x = x0 * s; x < (x1 + 1) * s; x++) row[x] = color;
+         }
+      else if (op == UC_OP_REVERSE) {
+         for (x = x0 * s; x < (x1 + 1) * s; x++)
+            row[x] = rop(UC_OP_REVERSE, color, row[x]);
          }
       else if (op == UC_OP_XOR) {
          for (x = x0 * s; x < (x1 + 1) * s; x++)

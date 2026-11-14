@@ -1,0 +1,13 @@
+# inclass.icn: a global and a record declared in a class
+class Box(w)
+   global shared
+   record point(x, y)
+   method area()
+      shared := point(1, 2)
+      return shared.x * w
+   end
+end
+
+procedure main()
+   write(shared, point(3, 4).y, Box(2).area())
+end

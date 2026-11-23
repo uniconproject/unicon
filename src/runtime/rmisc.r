@@ -3284,3 +3284,48 @@ int strncasecmp(char *s1, char *s2, int n)
 }
 #endif                                  /* NTGCC */
 #endif                                  /* MSDOS */
+
+/*
+ * Random numbers for ?x, including large-integer ?x.
+ *
+ * Every random operation draws through rng_real() and rng_index(), so a
+ * different generator needs to change only them.  Both return 0 or a
+ * run-time error number; the built-in generator never fails.
+ */
+
+/*
+ * rng_step - advance the built-in linear congruential generator and
+ *  return its new state.  The arithmetic is unsigned so that a wide
+ *  value assigned to &random cannot overflow; the low 31 bits, and so
+ *  every sequence, are the same as with the signed form.
+ */
+static word rng_step(void)
+{
+   CURTSTATE();
+
+   k_random = (word)(((uword)RandA * (uword)k_random + (uword)RandC)
+                     & 0x7FFFFFFFUL);
+   return k_random;
+}
+
+/*
+ * rng_real - a real in [0,1).
+ */
+int rng_real(double *dp)
+{
+   *dp = RanScale * rng_step();
+   return 0;
+}
+
+/*
+ * rng_index - an integer in [0,n), n > 0, by scaling a real so that
+ *  existing seeded programs replay unchanged.
+ */
+int rng_index(word n, word *ip)
+{
+   double rval = RanScale * rng_step();
+
+   rval *= n;
+   *ip = (word)rval;
+   return 0;
+}

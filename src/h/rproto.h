@@ -1045,6 +1045,8 @@ int     getstrg         (char *buf, int maxi, dptr file);
 int     file_is_stdio   (struct b_file *fl);
 void    hgrow           (union block *bp);
 void    hshrink         (union block *bp);
+int     rng_real        (double *dp);
+int     rng_index       (word n, word *ip);
 C_integer iipow         (C_integer n1, C_integer n2, int *over_flowp);
 void    init            (char *name, int *argcp, char *argv[], int trc_init);
 int     kbhit           (void);

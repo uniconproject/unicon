@@ -2324,9 +2324,9 @@ static word unicon_getrandom(void)
 
    /*
     * Prefer the operating system's entropy source.  The generator keeps
-    * only 31 bits (see RandVal), and a wider seed overflows the signed
-    * multiply RandA * k_random on a 64-bit word.  The mask also keeps
-    * &random non-negative, as it has always been.
+    * only 31 bits (see rng_step() in rmisc.r), so a wider seed adds
+    * nothing.  The mask also keeps &random non-negative, as it has
+    * always been.
     */
    if (os_entropy(&krandom, sizeof(krandom)) == 0)
       return (word)((uword)krandom & 0x7FFFFFFFL);

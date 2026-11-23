@@ -37,7 +37,7 @@ FILES=utr3.pdf utr15.pdf utr16.pdf utr18.pdf utr19.pdf utr22.pdf utr20.pdf utr23
 
 all: $(FILES)
 
-# RST reports listed in utr.manifest (currently UTR #26–#29, #31).
+# RST reports listed in utr.manifest (currently UTR #26–#29, #31, #32).
 html: $(USCRIBE)
 	mkdir -p $(HTMLDIR)
 	-cp -f *.pdf $(srcdir)/*.pdf $(HTMLDIR)/ 2>/dev/null || true

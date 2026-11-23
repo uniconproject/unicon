@@ -1,0 +1,15 @@
+Reference output for random-number engines.
+
+pr200-rabbit.out was produced by pr200-rabbit.icn on a build of PR #200
+(Don Ward's loadable generators) with its rngRbt (Rabbit) library.  An
+engine that claims to be PR #200's Rabbit must reproduce it exactly:
+the same seeds (48-hex-digit strings and integers) must give the same
+?n, ?0, ?s, ?L, ?c and rngbits() values, including the interleaving of
+? with rngbits(), which in rngRbt discards the cached second real.
+
+The PR #200 build compiled rngRbt with __LITTLE_ENDIAN__ defined; its
+ecrypt-config.h has no x86-64 case otherwise.
+
+?(2^70) is not recorded: on PR #200 large-integer ?x corrupts memory
+with rngRbt loaded, and the next assignment to &random crashes with
+run-time error 302.

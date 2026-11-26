@@ -2050,12 +2050,13 @@ static struct ucfont *fixedfont(char *name, int flags, int *sizep)
    struct ucfont *uf;
    int size;
 
+   flags |= UC_FONT_FIXEDCELL;
    if (fixedsize > 0) {
       *sizep = fixedsize;
-      return uc_font_open(name, flags, fixedsize);
+      return uc_font_open(name, flags, fixedsize, NULL);
       }
    for (size = 13; ; size--) {
-      if ((uf = uc_font_open(name, flags, size)) == NULL)
+      if ((uf = uc_font_open(name, flags, size, NULL)) == NULL)
          return NULL;
       if (size <= 8 || (uc_font_maxwidth(uf) <= 6 &&
                         uc_font_ascent(uf) + uc_font_descent(uf) <= 13))
@@ -2067,13 +2068,18 @@ static struct ucfont *fixedfont(char *name, int flags, int *sizep)
    }
 
 /*
- * Open the font described by an Icon font spec ("family,styles,size").
- * The family may also be the path of a TrueType or OpenType file.
+ * Open the font described by a Unicon font spec ("family,styles,size").
+ * The family may also be the path of a TrueType or OpenType file, and
+ * "fc:" followed by a fontconfig pattern names a font directly, as it
+ * does in the X11 backend with aa=on.  Faces are chosen and sized as
+ * that backend's Xft path does (xftsupp.c), so a program's fonts look
+ * and measure the same in both.
  */
 static wfp sdl_mkfont(char *s)
    {
    char family[MAXFONTWORD+1], name[256], rest[256], *p;
    int style, size, tp, flags = 0, n;
+   const struct corefont *cf = NULL;
    struct ucfont *uf;
    wfp f;
 
@@ -2084,6 +2090,11 @@ static wfp sdl_mkfont(char *s)
     */
    for (p = s; isspace(*p); p++)
       ;
+   if (!strncmp(p, "fc:", 3)) {
+      if ((uf = uc_font_open_pattern(p + 3, &size)) == NULL)
+         return NULL;
+      goto opened;
+      }
    for (n = 0; *p && *p != ',' && n < (int)sizeof(name) - 1; p++)
       name[n++] = *p;
    while (n > 0 && isspace(name[n-1])) n--;
@@ -2097,20 +2108,56 @@ static wfp sdl_mkfont(char *s)
       if (!parsefont(s, family, &style, &size, &tp))
          return NULL;
       strcpy(name, family);
+      /* laid out as the core X font for the spec, if there is one */
+      cf = corefont_find(family, style, size);
       }
 
-   if (style & (FONTFLAG_BOLD | FONTFLAG_DEMI)) flags |= UC_FONT_BOLD;
-   if (style & (FONTFLAG_ITALIC | FONTFLAG_OBLIQUE)) flags |= UC_FONT_ITALIC;
+   /* the same precedence convert_spec() in xftsupp.c gives the styles */
+   if (style & FONTFLAG_MEDIUM)
+      flags |= UC_FONT_MEDIUM;
+   else if (style & FONTFLAG_DEMI)
+      flags |= UC_FONT_BOLD | UC_FONT_DEMI;
+   else if (style & FONTFLAG_BOLD)
+      flags |= UC_FONT_BOLD;
+   else if (style & FONTFLAG_LIGHT)
+      flags |= UC_FONT_LIGHT;
+   if (style & FONTFLAG_ITALIC)
+      flags |= UC_FONT_ITALIC;
+   else if (style & FONTFLAG_OBLIQUE)
+      flags |= UC_FONT_ITALIC | UC_FONT_OBLIQUE;
+   else if (style & FONTFLAG_ROMAN)
+      flags |= UC_FONT_ROMAN;
+   if (style & FONTFLAG_PROPORTIONAL) flags |= UC_FONT_PROPORTIONAL;
    if (style & FONTFLAG_MONO) flags |= UC_FONT_MONO;
-   if (size <= 0 && !strcmp(family, "fixed"))
+   if (style & (FONTFLAG_NARROW | FONTFLAG_CONDENSED))
+      flags |= UC_FONT_CONDENSED;
+   else if (style & FONTFLAG_NORMAL)
+      flags |= UC_FONT_NORMALWIDTH;
+   else if (style & (FONTFLAG_WIDE | FONTFLAG_EXTENDED))
+      flags |= UC_FONT_EXPANDED;
+
+   if (size <= 0 && !strcmp(family, "fixed") && cf == NULL)
       uf = fixedfont(name, flags, &size);
    else {
+      /*
+       * An explicitly sized mono font is a cell height, as a core X
+       * font's size is; see open_face() in ucanvas.c.
+       */
+      if (size > 0 && ((flags & UC_FONT_MONO) || uc_font_family_mono(name))
+          && strcmp(family, "mono"))
+         flags |= UC_FONT_CELL;
+      /* an unsized "fixed" with a core font: that font's cell height */
       if (size <= 0)
-         size = DEFAULTFONTSIZE;
-      uf = uc_font_open(name, flags, size);
+         size = strcmp(family, "fixed") ? DEFAULTFONTSIZE :
+            corefont_height(cf);
+      /* the core courier's cell is its pixel size, default size included */
+      if (!strcmp(family, "typewriter"))
+         flags |= UC_FONT_CELL;
+      uf = uc_font_open(name, flags, size, cf);
       }
    if (uf == NULL)
       return NULL;
+opened:
    f = calloc(1, sizeof(struct _wfont));
    if (f == NULL) {
       uc_font_close(uf);

@@ -8,6 +8,7 @@
 #ifdef SDLGraphics
 
 #include "../h/ucanvas.h"
+#include "../h/corefont.h"
 #include "../h/usdlwin.h"
 
 #define DRAWOP_AND                      UC_OP_AND

@@ -43,6 +43,7 @@
 #endif                                  /* HAVE_LIBFONTCONFIG */
 
 #include "../h/ucanvas.h"
+#include "../h/corefont.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -1131,7 +1132,12 @@ struct ucfont {
    int refcount;
    char *path;
    int fidx, size, synth;               /* synth: 1 bold, 2 italic */
+   int cell;                            /* ascent+descent trimmed to size */
+   int mono;                            /* fixed-width face */
    int scale;                           /* device pixels per logical */
+   int load;                            /* FreeType load flags for glyphs */
+   double px;                           /* pixel size the face is set to */
+   const struct corefont *core;         /* laid out as this core X font */
    FT_Face face;
    int ascent, descent, maxwidth;       /* logical pixels */
    struct ucglyph glyphs[256];
@@ -1215,11 +1221,13 @@ static int face_score(char *path, int fidx, int flags, long *nfaces)
       italic = 1;
    if (bold == ((flags & UC_FONT_BOLD) != 0)) score += 10;
    if (italic == ((flags & UC_FONT_ITALIC) != 0)) score += 10;
-   /* prefer plain widths and weights over exotic variants */
-   if (strihas(st, "light") || strihas(st, "thin") ||
+   /* prefer plain widths and weights over exotic variants, unless asked */
+   if (!(flags & (UC_FONT_LIGHT | UC_FONT_MEDIUM | UC_FONT_DEMI |
+                  UC_FONT_CONDENSED | UC_FONT_EXPANDED)) &&
+       (strihas(st, "light") || strihas(st, "thin") ||
        strihas(st, "condensed") || strihas(st, "narrow") ||
        strihas(st, "medium") || strihas(st, "semi") || strihas(st, "demi") ||
-       strihas(st, "ultra") || strihas(st, "extra") || strihas(st, "black"))
+       strihas(st, "ultra") || strihas(st, "extra") || strihas(st, "black")))
       score -= 4;
    if (FT_IS_SCALABLE(face)) score += 1;
    FT_Done_Face(face);
@@ -1280,12 +1288,18 @@ static char *mono_files[] = {
 static char *typewriter_files[] = {
    "Courier", "Courier New", "LiberationMono", "FreeMono",
    "DejaVuSansMono", "Menlo", "cour", NULL };
+/*
+ * The X11 backend asks for Helvetica/Arial and Times, so faces with their
+ * metrics (Liberation) come before others.
+ */
 static char *sans_files[] = {
-   "Helvetica", "HelveticaNeue", "Arial", "Geneva", "DejaVuSans",
-   "LiberationSans", "FreeSans", "arial", "segoeui", NULL };
+   "Helvetica", "HelveticaNeue", "Arial", "arial", "LiberationSans",
+   "Arimo", "Geneva", "DejaVuSans", "FreeSans", "segoeui", NULL };
 static char *serif_files[] = {
-   "Times", "Times New Roman", "NewYork", "Georgia", "DejaVuSerif",
-   "LiberationSerif", "FreeSerif", "times", NULL };
+   "Times", "Times New Roman", "times", "LiberationSerif", "Tinos",
+   "NewYork", "Georgia", "DejaVuSerif", "FreeSerif", NULL };
+static char *arial_files[] = {
+   "Arial", "arial", "LiberationSans", "Arimo", NULL };
 
 /* expand ~ (the home directory) or $NAME (an environment variable) */
 static void expand_home(char *dir, char *buf, int len)
@@ -1419,64 +1433,301 @@ static int scan_dirs(char *family, int flags, char *path, int len,
 }
 
 #ifdef HAVE_LIBFONTCONFIG
-/*
- * Ask fontconfig.  If exact is set, the family of the match must be the
- * one requested (fontconfig always returns something).
- */
-static int find_fontconfig(char *family, int flags, int size, int exact,
-                           char *path, int len, int *fidx)
-{
-   static int fc_ready;
-   FcPattern *pat, *match;
-   FcResult res;
-   FcChar8 *file = NULL, *fam = NULL;
-   int idx = 0, ok = 0;
+static int fc_ready;
 
+static int fc_init(void)
+{
    if (!fc_ready) {
-      if (!FcInit()) return -1;
+      if (!FcInit()) return 0;
       fc_ready = 1;
       }
-   pat = FcPatternCreate();
-   if (pat == NULL) return -1;
-   FcPatternAddString(pat, FC_FAMILY, (FcChar8 *)family);
-   FcPatternAddInteger(pat, FC_WEIGHT, (flags & UC_FONT_BOLD) ?
-                       FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
-   FcPatternAddInteger(pat, FC_SLANT, (flags & UC_FONT_ITALIC) ?
-                       FC_SLANT_ITALIC : FC_SLANT_ROMAN);
-   if (flags & UC_FONT_MONO)
-      FcPatternAddInteger(pat, FC_SPACING, FC_MONO);
+   return 1;
+}
+
+/*
+ * The request the X11 backend's Xft path makes (convert_spec() in
+ * xftsupp.c): weight, slant, spacing and width as asked for, a pixel
+ * size, and antialiasing.  Nothing is added that was not asked for, so
+ * fontconfig's defaults apply as they do there.
+ */
+static void fc_style(FcPattern *pat, int flags, int size)
+{
    FcPatternAddDouble(pat, FC_PIXEL_SIZE, (double)size);
-   FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
+
+   if (flags & UC_FONT_MEDIUM)
+      FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_MEDIUM);
+   else if (flags & UC_FONT_DEMI)
+      FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_DEMIBOLD);
+   else if (flags & UC_FONT_BOLD)
+      FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_BOLD);
+   else if (flags & UC_FONT_LIGHT)
+      FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_LIGHT);
+
+   if (flags & UC_FONT_OBLIQUE)
+      FcPatternAddInteger(pat, FC_SLANT, FC_SLANT_OBLIQUE);
+   else if (flags & UC_FONT_ITALIC)
+      FcPatternAddInteger(pat, FC_SLANT, FC_SLANT_ITALIC);
+   else if (flags & UC_FONT_ROMAN)
+      FcPatternAddInteger(pat, FC_SLANT, FC_SLANT_ROMAN);
+
+   if (flags & UC_FONT_PROPORTIONAL)
+      FcPatternAddInteger(pat, FC_SPACING, FC_PROPORTIONAL);
+   /*
+    * Not for "typewriter" (UC_FONT_TYPEWRITER): fontconfig's stock rules
+    * answer a request for mono spacing by putting its default monospace
+    * family first, ahead of the courier asked for.  See convert_spec()
+    * in xftsupp.c.
+    */
+   if ((flags & UC_FONT_MONO) && !(flags & UC_FONT_TYPEWRITER))
+      FcPatternAddInteger(pat, FC_SPACING, FC_MONO);
+
+   if (flags & UC_FONT_CONDENSED)
+      FcPatternAddInteger(pat, FC_WIDTH, FC_WIDTH_CONDENSED);
+   else if (flags & UC_FONT_NORMALWIDTH)
+      FcPatternAddInteger(pat, FC_WIDTH, FC_WIDTH_NORMAL);
+   else if (flags & UC_FONT_EXPANDED)
+      FcPatternAddInteger(pat, FC_WIDTH, FC_WIDTH_EXPANDED);
+
+   FcPatternAddBool(pat, FC_ANTIALIAS, FcTrue);
+}
+
+/*
+ * The FreeType load flags that the render settings fontconfig gives a
+ * matched face ask for, applied as Xft applies them: no hinting when
+ * hinting is off or the hint style is none, light hinting for slight
+ * and medium, full for full, and the autohinter when autohint is on.
+ * The canvas renders grayscale, so a subpixel rgba setting is not used.
+ */
+static int fc_load_flags(FcPattern *m)
+{
+   FcBool b;
+   int style, load = FT_LOAD_DEFAULT;
+
+   if (FcPatternGetInteger(m, FC_HINT_STYLE, 0, &style) != FcResultMatch)
+      style = FC_HINT_FULL;
+   if ((FcPatternGetBool(m, FC_HINTING, 0, &b) == FcResultMatch && !b) ||
+       style == FC_HINT_NONE)
+      load |= FT_LOAD_NO_HINTING;
+   else if (style < FC_HINT_FULL)
+      load |= FT_LOAD_TARGET_LIGHT;
+   if (FcPatternGetBool(m, FC_AUTOHINT, 0, &b) == FcResultMatch && b)
+      load |= FT_LOAD_FORCE_AUTOHINT;
+   return load;
+}
+
+#define FC_MAXFAM 64
+
+/*
+ * The families fontconfig's configuration puts in a request for the
+ * families given, in order; at most FC_MAXFAM, which must be freed.
+ */
+static int fc_families(char **families, int flags, int size, FcChar8 **out)
+{
+   FcPattern *pat;
+   FcChar8 *fam;
+   int i, n = 0;
+
+   if ((pat = FcPatternCreate()) == NULL) return 0;
+   for (i = 0; families[i]; i++)
+      FcPatternAddString(pat, FC_FAMILY, (FcChar8 *)families[i]);
+   fc_style(pat, flags, size);
    FcConfigSubstitute(NULL, pat, FcMatchPattern);
-   FcDefaultSubstitute(pat);
-   match = FcFontMatch(NULL, pat, &res);
-   if (match) {
-      if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch &&
-          FcPatternGetString(match, FC_FAMILY, 0, &fam) == FcResultMatch) {
-         FcPatternGetInteger(match, FC_INDEX, 0, &idx);
-         if (!exact || strieq((char *)fam, family)) {
-            snprintf(path, len, "%s", (char *)file);
-            *fidx = idx;
+   for (i = 0; n < FC_MAXFAM &&
+          FcPatternGetString(pat, FC_FAMILY, i, &fam) == FcResultMatch; i++)
+      if ((out[n] = FcStrCopy(fam)) != NULL) n++;
+   FcPatternDestroy(pat);
+   return n;
+}
+
+/*
+ * The family names that may stand for family: itself, and the ones the
+ * configuration offers in its place, as Liberation Sans stands in for
+ * Arial.  Those follow the family in a request for it, and come before
+ * the fallback list that a request for a family fontconfig does not
+ * know gets, found by asking for one that cannot exist.  Only the
+ * family is asked for, as style rules can put other lists first.
+ */
+static int find_name(FcChar8 **list, int n, char *name)
+{
+   int i;
+   for (i = 0; i < n; i++)
+      if (strieq((char *)list[i], name)) return i;
+   return -1;
+}
+
+static int fc_standins(char *family, int size, FcChar8 **ok)
+{
+   static char *unknown[] = { "Unicon no such family", NULL };
+   FcChar8 *req[FC_MAXFAM], *base[FC_MAXFAM];
+   char *one[2];
+   int nr, nb, r0, b0, i, k, run, n = 0;
+
+   one[0] = family;
+   one[1] = NULL;
+   nr = fc_families(one, 0, size, req);
+   nb = fc_families(unknown, 0, size, base);
+   if ((ok[n] = FcStrCopy((FcChar8 *)family)) != NULL) n++;
+   r0 = find_name(req, nr, family);
+   b0 = find_name(base, nb, unknown[0]);
+   if (r0 >= 0 && b0 >= 0) {
+      run = nb - b0 - 1 < 3 ? nb - b0 - 1 : 3;
+      for (k = r0 + 1; k < nr && run > 0; k++) {
+         for (i = 0; i < run && k + i < nr; i++)
+            if (!strieq((char *)req[k + i], (char *)base[b0 + 1 + i])) break;
+         if (i == run) break;           /* the fallback list starts here */
+         }
+      if (run <= 0) k = nr;
+      for (i = r0 + 1; i < k && n < FC_MAXFAM; i++)
+         ok[n++] = req[i], req[i] = NULL;
+      }
+   for (i = 0; i < nr; i++) if (req[i]) FcStrFree(req[i]);
+   for (i = 0; i < nb; i++) FcStrFree(base[i]);
+   return n;
+}
+
+/*
+ * Ask fontconfig, as Xft does, for the first of the families that it
+ * has in the style asked for.  fontconfig always finds something, so
+ * for a family that is not one of Unicon's own (named) the face must
+ * be that family or a stand-in for it: the best-fitting such face is
+ * taken, and a family fontconfig does not know fails, as it does in
+ * the core X11 and MS Windows backends.
+ */
+static int find_fontconfig(char **families, int flags, int size, int named,
+                           char *path, int len, int *fidx, int *load)
+{
+   FcPattern *pat, *match = NULL, *rp;
+   FcFontSet *fs = NULL;
+   FcResult res;
+   FcChar8 *file = NULL, *fam = NULL;
+   FcChar8 *ok_fam[FC_MAXFAM];
+   int i, j, f, n_ok = 0, idx = 0, ok = 0;
+
+   if (!fc_init()) return -1;
+   if (named)
+      n_ok = fc_standins(families[0], size, ok_fam);
+   pat = FcPatternCreate();
+   if (pat != NULL) {
+      for (i = 0; families[i]; i++)
+         FcPatternAddString(pat, FC_FAMILY, (FcChar8 *)families[i]);
+      fc_style(pat, flags, size);
+      FcConfigSubstitute(NULL, pat, FcMatchPattern);
+      FcDefaultSubstitute(pat);
+      if (!named) {
+         match = FcFontMatch(NULL, pat, &res);
+         if (match &&
+             FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch) {
+            FcPatternGetInteger(match, FC_INDEX, 0, &idx);
+            *load = fc_load_flags(match);
             ok = 1;
             }
          }
-      FcPatternDestroy(match);
+      else if ((fs = FcFontSort(NULL, pat, FcTrue, NULL, &res)) != NULL) {
+         for (f = 0; !ok && f < fs->nfont; f++) {
+            for (i = 0; !ok && FcPatternGetString(fs->fonts[f], FC_FAMILY, i,
+                                                  &fam) == FcResultMatch; i++)
+               for (j = 0; j < n_ok; j++)
+                  if (strieq((char *)fam, (char *)ok_fam[j])) {
+                     ok = FcPatternGetString(fs->fonts[f], FC_FILE, 0,
+                                             &file) == FcResultMatch;
+                     idx = 0;
+                     FcPatternGetInteger(fs->fonts[f], FC_INDEX, 0, &idx);
+                     /* the render settings FcFontMatch would give it */
+                     rp = FcFontRenderPrepare(NULL, pat, fs->fonts[f]);
+                     if (rp) {
+                        *load = fc_load_flags(rp);
+                        FcPatternDestroy(rp);
+                        }
+                     break;
+                     }
+            }
+         }
+      if (!ok) {
+         /*
+          * Neither the family nor a stand-in for it is installed: take
+          * fontconfig's best match for the request, its default face,
+          * as Xft does.
+          */
+         match = FcFontMatch(NULL, pat, &res);
+         if (match &&
+             FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch) {
+            FcPatternGetInteger(match, FC_INDEX, 0, &idx);
+            *load = fc_load_flags(match);
+            ok = 1;
+            }
+         }
+      if (ok) {
+         snprintf(path, len, "%s", (char *)file);
+         *fidx = idx;
+         }
+      if (match) FcPatternDestroy(match);
+      if (fs) FcFontSetDestroy(fs);
+      FcPatternDestroy(pat);
       }
-   FcPatternDestroy(pat);
+   for (j = 0; j < n_ok; j++) FcStrFree(ok_fam[j]);
    return ok ? face_score(path, *fidx, flags, NULL) : -1;
 }
 #endif                                  /* HAVE_LIBFONTCONFIG */
 
 /*
+ * Unicon's portable families.  fc lists the fontconfig families the
+ * X11 backend's Xft path asks for, in its order, so the two backends
+ * choose the same face where fontconfig is available ("Unicon sans" and
+ * the like let a user pick the face).  stems is the fallback without
+ * fontconfig.
+ */
+static char *fc_fixed[] = { "Unicon fixed", "fixed", NULL };
+static char *fc_mono[] = { "Unicon mono", "lucidatypewriter", NULL };
+static char *fc_typewriter[] = { "Unicon typewriter", "courier", NULL };
+static char *fc_sans[] = { "Unicon sans", "Arial", "Helvetica", "helvetica",
+                           NULL };
+static char *fc_serif[] = { "Unicon serif", "times", NULL };
+static char *fc_arial[] = { "Arial", "arial", NULL };
+
+static struct ufamily {
+   char *name;
+   char **fc;
+   char **stems;
+   int flags;
+   } ufamilies[] = {
+   { "fixed",      fc_fixed,      mono_files,       UC_FONT_MONO },
+   { "mono",       fc_mono,       mono_files,       UC_FONT_MONO },
+   { "typewriter", fc_typewriter, typewriter_files,
+                                          UC_FONT_MONO | UC_FONT_TYPEWRITER },
+   { "sans",       fc_sans,       sans_files,       UC_FONT_PROPORTIONAL },
+   { "serif",      fc_serif,      serif_files,      UC_FONT_PROPORTIONAL },
+   { "arial",      fc_arial,      arial_files,      UC_FONT_PROPORTIONAL },
+   /*
+    * Classic X11 names: fontconfig is asked for them as named, and
+    * without it they are looked for as the families they stand for.
+    */
+   { "helvetica",  NULL,          sans_files,       0 },
+   { "times",      NULL,          serif_files,      0 },
+   { "courier",    NULL,          typewriter_files, 0 },
+   { NULL, NULL, NULL, 0 }
+   };
+
+/*
+ * Is the family one of Unicon's portable ones, which are monospaced?
+ */
+int uc_font_family_mono(char *family)
+{
+   int i;
+   for (i = 0; ufamilies[i].name; i++)
+      if (strieq(family, ufamilies[i].name))
+         return (ufamilies[i].flags & UC_FONT_MONO) != 0;
+   return 0;
+}
+
+/*
  * Resolve a family name to a font file and face index.
  */
 static int resolve_font(char *family, int flags, int size, char *path,
-                        int len, int *fidx)
+                        int len, int *fidx, int *load)
 {
-   char **stems = NULL;
-   char *fcname = NULL;
+   struct ufamily *uf = NULL;
    int i, best = -1, sc, idx;
-   char cand[1024];
+   char cand[1024], **stems;
    size_t flen = strlen(family);
 
    /* an explicit font file */
@@ -1492,84 +1743,119 @@ static int resolve_font(char *family, int flags, int size, char *path,
       return best_face(path, flags, fidx);
       }
 
-   if (strieq(family, "mono") || strieq(family, "fixed")) {
-      stems = mono_files; fcname = "monospace";
-      }
-   else if (strieq(family, "typewriter")) {
-      stems = typewriter_files; fcname = "Courier";
-      }
-   else if (strieq(family, "sans")) {
-      stems = sans_files; fcname = "sans-serif";
-      }
-   else if (strieq(family, "serif")) {
-      stems = serif_files; fcname = "serif";
-      }
+   for (i = 0; ufamilies[i].name; i++)
+      if (strieq(family, ufamilies[i].name)) {
+         uf = &ufamilies[i];
+         flags |= uf->flags;
+         break;
+         }
 
 #ifdef HAVE_LIBFONTCONFIG
-   if (stems) {
-      /* typewriter: prefer a real Courier-like face if there is one */
-      if (stems == typewriter_files) {
-         static char *tw[] = { "Courier", "Courier New", "Liberation Mono",
-                               "Nimbus Mono PS", "FreeMono", NULL };
-         for (i = 0; tw[i]; i++) {
-            sc = find_fontconfig(tw[i], flags | UC_FONT_MONO, size, 1,
-                                 path, len, fidx);
-            if (sc >= 0) return sc;
-            }
-         fcname = "monospace";
-         }
-      sc = find_fontconfig(fcname, flags |
-                           ((stems == mono_files) ? UC_FONT_MONO : 0),
-                           size, 0, path, len, fidx);
-      if (sc >= 0) return sc;
-      }
-   else {
-      sc = find_fontconfig(family, flags, size, 1, path, len, fidx);
-      if (sc >= 0) return sc;
-      }
-#else                                   /* HAVE_LIBFONTCONFIG */
-   (void)fcname;
+   {
+   char *one[2];
+   one[0] = family;
+   one[1] = NULL;
+   sc = find_fontconfig(uf && uf->fc ? uf->fc : one, flags, size,
+                        !(uf && uf->fc), path, len, fidx, load);
+   if (sc >= 0) return sc;
+   }
 #endif                                  /* HAVE_LIBFONTCONFIG */
 
-   if (stems) {
-      for (i = 0; stems[i]; i++) {
-         sc = find_file(stems[i], flags, cand, sizeof(cand), &idx);
-         if (sc > best) {
-            best = sc;
-            snprintf(path, len, "%s", cand);
-            *fidx = idx;
-            if (best >= 20) break;
-            }
-         }
-      return best;
+   if (!(uf && uf->stems)) {
+      sc = find_file(family, flags, path, len, fidx);
+      if (sc < 0)
+         sc = scan_dirs(family, flags, path, len, fidx);
+      if (sc >= 0)
+         return sc;
+      /* an unknown family gets the sans face, as Xft gives a default */
+      stems = sans_files;
       }
-   sc = find_file(family, flags, path, len, fidx);
-   if (sc < 0)
-      sc = scan_dirs(family, flags, path, len, fidx);
-   return sc;
+   else
+      stems = uf->stems;
+   for (i = 0; stems[i]; i++) {
+      sc = find_file(stems[i], flags, cand, sizeof(cand), &idx);
+      if (sc > best) {
+         best = sc;
+         snprintf(path, len, "%s", cand);
+         *fidx = idx;
+         if (best >= 20) break;
+         }
+      }
+   return best;
 }
+
+/* glyph loading without fontconfig's render settings: light hinting */
+#define UC_LOAD_DEFAULT (FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT)
+
+#define UC_FIXED_H 13                   /* the core "fixed" cell height */
 
 static int ceil26(long v)
 {
    return (int)((v + 63) >> 6);
 }
 
-static struct ucfont *font_open_l(char *family, int flags, int size)
+/*
+ * Open face fidx of a font file at a pixel size.  With UC_FONT_CELL the
+ * size is a cell height, as an explicitly sized mono font is in the X11
+ * backend (xft_trim_cell() in xftsupp.c): a pixel size is an em, and
+ * the font's ascent and descent come out 15-30% taller, so they are
+ * trimmed to sum to the size, keeping the font's own proportion.
+ * Glyphs and advances are not touched.
+ */
+static struct ucglyph *glyph(struct ucfont *f, unsigned char ch);
+
+static void drop_glyphs(struct ucfont *f)
 {
-   char path[1024];
-   int fidx = 0, score, synth = 0;
+   int i;
+   for (i = 0; i < 256; i++)
+      free(f->glyphs[i].bits);
+   memset(f->glyphs, 0, sizeof(f->glyphs));
+}
+
+/*
+ * Lay a font out as a core X font (corefont.h): its cell, fwidth and
+ * character widths, so that text measures as it did with that font.  A
+ * face wider than the core font would crowd its glyphs together, so it
+ * is set smaller, until its Latin-1 characters are as wide in all as the
+ * core font's.  This is what xft_fit_core() and xft_trim_cell() do in
+ * the X11 backend's Xft path (xftsupp.c).
+ */
+static void core_layout(struct ucfont *f, const struct corefont *core)
+{
+   long fw = 0, cw = 0;
+   int c, d, under;
+   struct ucglyph *g;
+
+   for (c = 32; c < 256; c++) {
+      if (c >= 127 && c < 160) continue;
+      fw += glyph(f, (unsigned char)c)->advance;
+      cw += corefont_width(core, c);
+      }
+   drop_glyphs(f);
+   if (fw > cw && cw > 0 && FT_IS_SCALABLE(f->face)) {
+      f->px = f->size * (double)cw / fw;
+      FT_Set_Char_Size(f->face, 0, (FT_F26Dot6)(f->px * f->scale * 64.0),
+                       72, 72);
+      }
+   f->core = core;
+   /* the core font's cell, reaching down to the underscore */
+   d = core->descent;
+   g = glyph(f, '_');
+   under = (g->h - g->top + f->scale - 1) / f->scale;
+   if (under > d && under < core->ascent + core->descent)
+      d = under;
+   f->ascent = core->ascent + core->descent - d;
+   f->descent = d;
+   f->maxwidth = core->maxwidth;
+}
+
+static struct ucfont *open_face(char *path, int fidx, int flags, int size,
+                                int load, const struct corefont *core)
+{
+   int synth = 0, want, cell = (flags & UC_FONT_CELL) ? 1 :
+                               (flags & UC_FONT_FIXEDCELL) ? 2 : 0;
    struct ucfont *f;
    FT_Face face;
-
-   font_err[0] = '\0';
-   if (!ft_init()) return NULL;
-   if (size <= 0) size = 14;
-   score = resolve_font(family, flags, size, path, sizeof(path), &fidx);
-   if (score < 0) {
-      snprintf(font_err, sizeof(font_err), "no font found for \"%s\"",
-               family);
-      return NULL;
-      }
 
    /* synthesize styles the chosen face lacks */
    if (FT_New_Face(ftlib, path, fidx, &face) != 0) {
@@ -1587,7 +1873,8 @@ static struct ucfont *font_open_l(char *family, int flags, int size)
 
    for (f = fonts; f; f = f->next)
       if (f->size == size && f->fidx == fidx && f->synth == synth &&
-          f->scale == dscale && !strcmp(f->path, path)) {
+          f->cell == cell && f->scale == dscale && f->load == load &&
+          f->core == core && !strcmp(f->path, path)) {
          FT_Done_Face(face);
          f->refcount++;
          return f;
@@ -1596,10 +1883,15 @@ static struct ucfont *font_open_l(char *family, int flags, int size)
    f = calloc(1, sizeof(struct ucfont));
    if (f == NULL) { FT_Done_Face(face); return NULL; }
    f->path = strdup(path);
+   if (f->path == NULL) { FT_Done_Face(face); free(f); return NULL; }
    f->fidx = fidx;
    f->size = size;
    f->synth = synth;
+   f->cell = cell;
+   f->mono = FT_IS_FIXED_WIDTH(face) != 0;
    f->scale = dscale;
+   f->load = load;
+   f->px = size;
    f->face = face;
    f->refcount = 1;
 
@@ -1629,17 +1921,136 @@ static struct ucfont *font_open_l(char *family, int flags, int size)
       f->descent = size - f->ascent;
       if (f->descent < 0) f->descent = 0;
       }
+   /* the unsized "fixed" keeps the 13-pixel cell it was fitted to */
+   want = cell == 2 ? UC_FIXED_H : size;
+   if (cell && f->ascent + f->descent > want) {
+      int d = (int)((double)f->descent * want /
+                    (f->ascent + f->descent) + 0.5), under;
+      struct ucglyph *g;
+      /*
+       * Keep the underscore inside the cell, as xft_trim_cell() does:
+       * the next line's background is filled from the cell's bottom.
+       */
+      f->ascent = want - d;
+      f->descent = d;
+      g = glyph(f, '_');
+      under = (g->h - g->top + f->scale - 1) / f->scale;
+      if (under > d && under < want) {
+         f->ascent = want - under;
+         f->descent = under;
+         }
+      }
+   else if (cell == 0 && FT_IS_SCALABLE(face)) {
+      /*
+       * No cell asked for.  The ascent and the descent above are rounded
+       * up, each by most of a pixel at some sizes, and a line comes out
+       * one or two pixels taller than the core X font's.  Round them to
+       * the nearest pixel instead, as xft_trim_cell() does.
+       */
+      FT_Fixed ys = face->size->metrics.y_scale;
+      long half = 32L * f->scale;
+      int ra = (int)((FT_MulFix(face->ascender, ys) + half) /
+                     (64L * f->scale));
+      int rd = (int)((FT_MulFix(-face->descender, ys) + half) /
+                     (64L * f->scale));
+      struct ucglyph *g = glyph(f, '_');
+      int under = (g->h - g->top + f->scale - 1) / f->scale;
+      if (rd < under)                   /* keep the underscore inside */
+         rd = under < f->descent ? under : f->descent;
+      if (ra > 0 && rd >= 0 && ra <= f->ascent && rd <= f->descent &&
+          ra + rd >= size) {
+         f->ascent = ra;
+         f->descent = rd;
+         }
+      }
    f->maxwidth = 1;                     /* computed on first use */
+   if (core != NULL)
+      core_layout(f, core);
    f->next = fonts;
    fonts = f;
    return f;
 }
 
-struct ucfont *uc_font_open(char *family, int flags, int size)
+static struct ucfont *font_open_l(char *family, int flags, int size,
+                                  const struct corefont *core)
+{
+   char path[1024];
+   int fidx = 0, score, load = UC_LOAD_DEFAULT;
+
+   font_err[0] = '\0';
+   if (!ft_init()) return NULL;
+   if (size <= 0) size = 14;
+   score = resolve_font(family, flags, size, path, sizeof(path), &fidx,
+                        &load);
+   if (score < 0) {
+      snprintf(font_err, sizeof(font_err), "no font found for \"%s\"",
+               family);
+      return NULL;
+      }
+   return open_face(path, fidx, flags, size, load, core);
+}
+
+struct ucfont *uc_font_open(char *family, int flags, int size,
+                            const struct corefont *core)
 {
    struct ucfont *f;
    UCLOCK();
-   f = font_open_l(family, flags, size);
+   f = font_open_l(family, flags, size, core);
+   UCUNLOCK();
+   return f;
+}
+
+/*
+ * Open the font a fontconfig pattern names, as the X11 backend does
+ * for a font spec with the fc: prefix ("DejaVu Sans:bold:pixelsize=18").
+ * *sizep gets the pixel size it was opened at.
+ */
+struct ucfont *uc_font_open_pattern(char *pattern, int *sizep)
+{
+   struct ucfont *f = NULL;
+
+   UCLOCK();
+   font_err[0] = '\0';
+#ifdef HAVE_LIBFONTCONFIG
+   if (ft_init() && fc_init()) {
+      FcPattern *pat, *match = NULL;
+      FcResult res;
+      FcChar8 *file;
+      double px = 0;
+      int idx = 0, weight, slant, flags = 0, size;
+
+      if ((pat = FcNameParse((FcChar8 *)pattern)) != NULL) {
+         FcConfigSubstitute(NULL, pat, FcMatchPattern);
+         FcDefaultSubstitute(pat);
+         if (FcPatternGetDouble(pat, FC_PIXEL_SIZE, 0, &px) != FcResultMatch)
+            px = 14;
+         if (FcPatternGetInteger(pat, FC_WEIGHT, 0, &weight) ==
+             FcResultMatch && weight >= FC_WEIGHT_DEMIBOLD)
+            flags |= UC_FONT_BOLD;
+         if (FcPatternGetInteger(pat, FC_SLANT, 0, &slant) ==
+             FcResultMatch && slant != FC_SLANT_ROMAN)
+            flags |= UC_FONT_ITALIC;
+         match = FcFontMatch(NULL, pat, &res);
+         FcPatternDestroy(pat);
+         }
+      size = (int)(px + 0.5);
+      if (size < 1) size = 1;
+      if (match &&
+          FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch) {
+         FcPatternGetInteger(match, FC_INDEX, 0, &idx);
+         if ((f = open_face((char *)file, idx, flags, size,
+                            fc_load_flags(match), NULL)) != NULL)
+            *sizep = size;
+         }
+      else
+         snprintf(font_err, sizeof(font_err), "no font found for \"%s\"",
+                  pattern);
+      if (match) FcPatternDestroy(match);
+      }
+#else                                   /* HAVE_LIBFONTCONFIG */
+   snprintf(font_err, sizeof(font_err),
+            "fc: font names need fontconfig: \"%s\"", pattern);
+#endif                                  /* HAVE_LIBFONTCONFIG */
    UCUNLOCK();
    return f;
 }
@@ -1666,26 +2077,29 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
    FT_GlyphSlot slot;
    FT_UInt gi;
    FT_Pos adv0;
-   int r, small;
+   int r, small, load;
 
    /*
     * Callers hold the canvas lock (see UCLOCK), and loaded is set only
     * once the glyph is complete, so a glyph is never seen half made.
     */
    if (g->loaded) return g;
+   if (f->core != NULL)                 /* laid out as a core X font */
+      g->advance = corefont_width(f->core, ch);
    gi = FT_Get_Char_Index(f->face, ch);
    if (ch < 32 || (ch >= 127 && ch < 160)) gi = 0;
    /*
-    * Light hinting snaps only vertically.  Below UC_FULLHINT device
-    * pixels that leaves the stems of a narrow glyph (the m of a 6-pixel
-    * mono cell) blurred into a grey block, so small text is hinted in
-    * both directions, by the autohinter so that unhinted faces (Menlo,
-    * say) get it too.
+    * Glyphs are hinted as fontconfig's render settings for the face ask
+    * (f->load), or lightly without fontconfig.  Below UC_FULLHINT
+    * device pixels, light or no hinting leaves the stems of a narrow
+    * mono glyph (the m of a 6-pixel "fixed" cell) blurred into a grey
+    * block, so small mono text is hinted in both directions, by the
+    * autohinter so that unhinted faces (Menlo, say) get it too.  This is
+    * what the X11 backend's Xft path does (xft_open() in xftsupp.c).
     */
-   small = f->size * f->scale < UC_FULLHINT;
-   if (FT_Load_Glyph(f->face, gi, small ?
-                     FT_LOAD_FORCE_AUTOHINT | FT_LOAD_TARGET_NORMAL :
-                     FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) != 0) {
+   small = f->mono && f->px * f->scale < UC_FULLHINT;
+   load = small ? FT_LOAD_FORCE_AUTOHINT | FT_LOAD_TARGET_NORMAL : f->load;
+   if (FT_Load_Glyph(f->face, gi, load) != 0) {
       g->loaded = 1;
       return g;
       }
@@ -1693,25 +2107,28 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
    adv0 = slot->advance.x;
    if (f->synth & 1)
       FT_GlyphSlot_Embolden(slot);
-   if (FT_Render_Glyph(slot, small ? FT_RENDER_MODE_NORMAL :
-                                     FT_RENDER_MODE_LIGHT) != 0) {
+   if (FT_Render_Glyph(slot, FT_LOAD_TARGET_MODE(load) ==
+                             FT_RENDER_MODE_LIGHT ? FT_RENDER_MODE_LIGHT :
+                             FT_RENDER_MODE_NORMAL) != 0) {
       g->loaded = 1;
       return g;
       }
-   if (f->scale == 1 && !small)
+   if (f->core != NULL)
+      ;
+   else if (f->scale == 1)
       g->advance = (int)((slot->advance.x + 32) >> 6);
    else {
       /*
        * Use the unhinted advance (scaled down), so text is as wide as
-       * it is with light hinting on a standard-density display, and
-       * layouts do not change.
+       * it is on a standard-density display, and layouts do not change.
        */
       double adv = slot->linearHoriAdvance / 65536.0 +
                    (slot->advance.x - adv0) / 64.0;
       g->advance = (int)floor(adv / f->scale + 0.5);
       }
    if (ch < 32 || (ch >= 127 && ch < 160)) {
-      g->advance = 0;                   /* control characters: invisible */
+      if (f->core == NULL)
+         g->advance = 0;                /* control characters: invisible */
       g->loaded = 1;
       return g;
       }
@@ -1744,12 +2161,20 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
 int uc_font_ascent(struct ucfont *f)   { return f->ascent; }
 int uc_font_descent(struct ucfont *f)  { return f->descent; }
 
+/*
+ * fwidth: the widest Latin-1 character, as a core X font's
+ * max_bounds.width is, and as xft_maxwidth() in xftsupp.c measures.
+ * The face's own maximum advance covers every glyph it has, and is a
+ * third wider or more for a proportional face.
+ */
 static int font_maxwidth_l(struct ucfont *f)
 {
    int i;
    if (f->maxwidth <= 1) {
-      for (i = 32; i < 127; i++) {
-         struct ucglyph *g = glyph(f, (unsigned char)i);
+      for (i = 32; i < 256; i++) {
+         struct ucglyph *g;
+         if (i >= 127 && i < 160) continue;
+         g = glyph(f, (unsigned char)i);
          if (g->advance > f->maxwidth) f->maxwidth = g->advance;
          }
       }

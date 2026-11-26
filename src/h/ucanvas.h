@@ -54,12 +54,28 @@
 
 #define UC_MAXPATTERN           32      /* max pattern height */
 
-#define UC_FONT_BOLD            1
-#define UC_FONT_ITALIC          2
+/*
+ * Font request flags.  BOLD and ITALIC are what a face must have (or
+ * have synthesized); the others only refine the fontconfig request, so
+ * it is the one the X11 backend's Xft path makes.
+ */
+#define UC_FONT_BOLD            1       /* bold or demibold */
+#define UC_FONT_ITALIC          2       /* italic or oblique */
 #define UC_FONT_MONO            4       /* prefer a monospaced face */
 #define UC_FONT_SERIF           8
 #define UC_FONT_SANS            16
 #define UC_FONT_TYPEWRITER      32
+#define UC_FONT_PROPORTIONAL    64      /* prefer a proportional face */
+#define UC_FONT_LIGHT           128
+#define UC_FONT_MEDIUM          256
+#define UC_FONT_DEMI            512     /* with BOLD: demibold */
+#define UC_FONT_OBLIQUE         1024    /* with ITALIC: oblique */
+#define UC_FONT_ROMAN           2048
+#define UC_FONT_CONDENSED       4096
+#define UC_FONT_NORMALWIDTH     8192
+#define UC_FONT_EXPANDED        16384
+#define UC_FONT_CELL            32768   /* size is the cell height */
+#define UC_FONT_FIXEDCELL       65536   /* the unsized "fixed": a 13-high cell */
 
 /*
  * The pixel buffer.  Coordinates are logical pixels (Unicon's); each
@@ -152,7 +168,10 @@ void uc_put_device_rgb(struct ucanvas *c, int x, int y, int w, int h,
  * Fonts and text.  Strings are bytes; each byte is a Latin-1 character,
  * matching the column arithmetic Unicon does for text windows.
  */
-struct ucfont *uc_font_open(char *family, int flags, int size);
+struct corefont;
+struct ucfont *uc_font_open(char *family, int flags, int size,
+                            const struct corefont *core);
+struct ucfont *uc_font_open_pattern(char *pattern, int *sizep);
 void uc_font_close(struct ucfont *f);
 int  uc_font_ascent(struct ucfont *f);
 int  uc_font_descent(struct ucfont *f);
@@ -161,6 +180,7 @@ int  uc_text_width(struct ucfont *f, char *s, int n);
 void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
                   int x, int y, char *s, int n, int image);
 char *uc_font_error(void);
+int  uc_font_family_mono(char *family);
 
 /*
  * The lock taken around canvas and font work; it must be recursive.

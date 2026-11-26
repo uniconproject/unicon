@@ -80,7 +80,7 @@ corefont.$(O): ../h/corefont.h coretab.h
 
 identify.$(O): ../h/version.h
 
-ucanvas.$(O): ../h/ucanvas.h
+ucanvas.$(O): ../h/ucanvas.h ../h/corefont.h
 
 usdlwin.$(O): ../h/ucanvas.h ../h/usdlwin.h
 

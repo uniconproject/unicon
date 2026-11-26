@@ -18,6 +18,51 @@ Libraries outside the compiler's default search path are passed as
 On Windows the SDL backend does not provide the functions that only the
 native backend has, such as `WinButton()` and `WinOpenDialog()`.
 
+## Fonts
+
+Text is always antialiased. Fonts are chosen and sized as the X11 backend
+does with `aa=on` (Xft), so a program measures the same under both:
+
+- `fixed`, `mono`, `typewriter`, `sans` and `serif` ask fontconfig for the
+  same families Xft does. A fontconfig alias named `Unicon fixed`,
+  `Unicon mono`, `Unicon typewriter`, `Unicon sans` or `Unicon serif`
+  picks the face for that family.
+- Sizes are pixel heights. A spec the core X path opens a font for
+  (`fixed`, `mono`, `typewriter`, `sans`, `serif`, `courier`, `helvetica`,
+  `lucidatypewriter` or `times`; plain, bold, italic or both; unsized or 5
+  to 72 pixels) is laid out as that core font: its ascent, descent,
+  `fwidth` and every character's width come from a table of the core
+  fonts (`src/common/coretab.h`, written by `mkcorefont.icn`), and each
+  glyph is drawn where that font puts the character. A face wider than
+  the core font is set smaller to fit. Text therefore measures as it does
+  with the classic X fonts, with or without an X server. The cell still
+  reaches down to the face's underscore, which can lower the baseline by
+  a pixel or two.
+- Other sizes and styles are sized from the face. An explicitly sized
+  `fixed` (`fixed,12`), or any font with the `mono` style, is a cell
+  height: its ascent and descent are trimmed to sum to the size. The
+  `mono` family keeps its face's own height, as the core lucidatypewriter
+  cells are taller than their size. `typewriter` is a cell height at any
+  size, as the core courier font is. An unsized `fixed` is opened at the
+  largest size whose cells fit in 6x13 and keeps a 13-pixel cell. Other
+  fonts round their ascent and descent to the nearest pixel, and `fwidth`
+  is the widest Latin-1 character, as for a core X font. Every cell
+  reaches down to the underscore.
+- Glyphs are hinted as fontconfig's settings for the face say (`hinting`,
+  `hintstyle`, `autohint`), as Xft hints them; small mono text is fully
+  hinted, as with Xft. Text therefore renders as it does under Xft.
+- `fc:` followed by a fontconfig pattern (`fc:DejaVu Sans:bold:pixelsize=18`)
+  names a font directly.
+- A family that is not installed, and has no stand-in, gets fontconfig's
+  default face, as with Xft (without fontconfig, the sans face). A font
+  file that does not exist still fails.
+- `WAttrib("aa")` is `on`. Setting `aa` to `on` or `off` succeeds and
+  changes nothing.
+
+Without fontconfig, fonts are looked for in the usual system font
+directories, preferring faces with Helvetica/Arial, Times and Courier
+metrics, and `fc:` names fail.
+
 ## Threads
 
 Any thread may draw in a 2D window. On macOS, where the window system may

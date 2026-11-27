@@ -66,7 +66,7 @@ procedure ca_add_class(fname, cls)
    put(uf.classes, tmp)
    put(uf.procs, clsname || "initialize")
    put(uf.procs, clsname || "__methods")
-   put(uf.procs, clsname || "__mdw_inst_mdw")
+   put(uf.procs, clsname || "__state")
    put(uf.procs, clsname)
    # write("ca-add-class: \"", clsname, "\" in \"", fname, "\"")
 end
@@ -84,7 +84,7 @@ procedure ca_add_method(fname, mthd, ctor)
    if (\ctor) then {
       put(uf.procs, mthd || "initialize")
       put(uf.procs, mthd || "__methods")
-      put(uf.procs, mthd || "__mdw_inst_mdw")
+      put(uf.procs, mthd || "__state")
       put(uf.classes, mthd)
       id := mthd
       }

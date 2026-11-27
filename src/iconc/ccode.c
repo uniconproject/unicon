@@ -3575,14 +3575,6 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd_add(cd);
 
    /*
-    * Emit the rec-num that we were expecting; this is for dbg only.
-    */
-   cd = alc_ary(1);
-   cd->ElemTyp(0) = A_Str;
-   cd->Str(0) = "      printf(\"rec-num: %d.\\n\",r_rp->recdesc->Proc.recnum);";
-   cd_add(cd);
-
-   /*
     * Attempt to find the field via the rtl fldlookup function.
     */
    cd = alc_ary(3);

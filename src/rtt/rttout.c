@@ -2893,11 +2893,11 @@ void spcl_dcls(struct sym_entry *op_params) /* operation parameters or NULL */
       prt_str("} else {", IndentInc);
       ForceNl();
       prt_str(tendstrct, IndentInc * 2);
-      fprintf(out_file, ".d[%d].dword = D_Null;", sym->t_indx);
+      fprintf(out_file, ".d[%d] = nulldesc;", sym->t_indx);
       if (sym1 != NULL) {
          ForceNl();
          prt_str(tendstrct, IndentInc * 2);
-         fprintf(out_file, ".d[%d].dword = D_Null;", sym1->t_indx);
+         fprintf(out_file, ".d[%d] = nulldesc;", sym1->t_indx);
          }
       ForceNl();
       prt_str("}", 2 * IndentInc);

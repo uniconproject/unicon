@@ -923,7 +923,12 @@ operator{0,1} [] subsc(underef x -> dx,y)
    type_case dx of {
       file: {
          abstract {
-            return string ++ integer ++ list
+            /*
+             * A DBM database element is a table element trapped variable
+             *  whose table is the file; the compiler sees a table of strings.
+             */
+            return string ++ integer ++ list ++
+               new tvtbl(new table(string, string, null))
             }
 
          body {

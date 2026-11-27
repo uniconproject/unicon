@@ -2349,12 +2349,21 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    struct code *arg_lst;
    struct code *on_ret;
    struct c_fnc *fnc;
+   struct tmplftm tmplftm;
 
    /*
     * Generate code to compute the two operands.
     */
 /* mdw: callee = gencode(n, Tree0(n), NULL); */
-   callee = gencode(n, Tree0(n), rslt);
+   /*
+    * The callee gets a temporary of its own that lasts until apply() is
+    *  called.  The result location cannot hold it: the list is computed
+    *  next, and its temporaries may reuse the result location, which is
+    *  not in use until apply() produces a result.
+    */
+   tmplftm.cur_status = InUse;
+   tmplftm.lifetime = n;
+   callee = gencode(n, Tree0(n), tmp_loc(alc_tmp(1, &tmplftm)));
    lst = gencode(n, Tree1(n), NULL);
    rslt = chk_alc(rslt, n->lifetime);
    setloc(n);

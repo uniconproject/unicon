@@ -3583,7 +3583,7 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ElemTyp(1) = A_Str;
    cd->Str(1) = Str0(fld);
    cd->ElemTyp(2) = A_Str;
-   cd->Str(2) =              "\")) < 0)";
+   cd->Str(2) =              "\")) < 0) {";
    cd_add(cd);
 
    cd = alc_ary(3);
@@ -3593,6 +3593,18 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ValLoc(1) =                   recloc;
    cd->ElemTyp(2) = A_Str;
    cd->Str(2) =                     ");";
+   cd_add(cd);
+
+   if (err_conv) {
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =           "         r_must_fail = 1;";
+      cd_add(cd);
+      }
+
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =              "         }";
    cd_add(cd);
 
    cd = alc_ary(1);
@@ -3609,6 +3621,20 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =              "   }";
    cd_add(cd);
+
+   if (err_conv) {
+      /*
+       * A field that is not there fails under error conversion.
+       */
+      cd = NewCode(2);
+      cd->cd_id = C_If;
+      cd1 = alc_ary(1);
+      cd1->ElemTyp(0) = A_Str;
+      cd1->Str(0) =               "r_must_fail";
+      cd->Cond = cd1;
+      cd->ThenStmt = sig_cd(on_failure, cur_fnc);
+      cd_add(cd);
+      }
 
    cd = alc_ary(2);
    cd->ElemTyp(0) = A_ValLoc;
@@ -4052,7 +4078,7 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->ElemTyp(1) = A_Str;
       cd->Str(1) = Str0(fld);
       cd->ElemTyp(2) = A_Str;
-      cd->Str(2) = "\")) < 0)";
+      cd->Str(2) = "\")) < 0) {";
       cd_add(cd);
 
       cd = alc_ary(3);
@@ -4064,6 +4090,23 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->Str(2) =                     ");";
       cd_add(cd);
 
+      if (err_conv) {
+         /*
+          * The peephole analyzer doesn't know how to handle a goto or return
+          *  in a switch statement, so just set a flag here.  Only a field
+          *  that is not there fails; one that fldlookup() finds does not.
+          */
+         cd = alc_ary(1);
+         cd->ElemTyp(0) = A_Str;
+         cd->Str(0) =       "         r_must_fail = 1;";
+         cd_add(cd);
+         }
+
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =              "         }";
+      cd_add(cd);
+
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;
       cd->Str(0) =              "      else";
@@ -4073,17 +4116,6 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->ElemTyp(0) = A_Str;
       cd->Str(0) =              "         r_dp = &r_rp->fields[fld_idx];";
       cd_add(cd);
-
-      if (err_conv) {
-         /*
-          * The peephole analyzer doesn't know how to handle a goto or return
-          *  in a switch statement, so just set a flag here.
-          */
-         cd = alc_ary(1);
-         cd->ElemTyp(0) = A_Str;
-         cd->Str(0) =       "      r_must_fail = 1;";
-         cd_add(cd);
-         }
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;
       cd->Str(0) =              "   }";

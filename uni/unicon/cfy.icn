@@ -307,7 +307,9 @@ procedure cfy_recdecl_parse(s)
       }
 
    m := find(")", s)
-   put(flds, s[1:m])
+   # a record with no fields, like the methods of a class with none
+   if (*flds > 0) | (*trim(s[1:m], ' \t') > 0) then
+      put(flds, s[1:m])
 
    rslt.flds := flds
    return rslt

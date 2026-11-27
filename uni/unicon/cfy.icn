@@ -209,8 +209,19 @@ procedure cfy(ifname, ofname)
       every s := !ctorlines do {
          if cfy_match_nonws(s, "self.__s := self") then
             next
-         if m := find("self.__m.", s) then
+         if m := find("self.__m.", s) then {
             s[m+5:m+9] := ""
+            #
+            # iconc passes self to a method itself, so the self that
+            # self.initially(self, args) gives is one too many.
+            #
+            if m := find("self.initially(self", s) then {
+               if s[m+19] == "," then
+                  s[m+15:m+20] := ""
+               else if s[m+19] == ")" then
+                  s[m+15:m+19] := ""
+               }
+            }
          write(fo, s)
          }
 

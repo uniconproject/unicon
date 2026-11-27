@@ -2129,13 +2129,11 @@ methodinvok_add_implicit_self(struct node * n)
    nargs = Val0(n);
    lhs = Tree0(Tree1(n)); /* lhs of subordinate N_Field */
    /* rhs = Tree1(Tree1(n)); rhs of subordinate N_Field */
-   if (nargs > 0 && (n->n_field[2].n_ptr->n_col == 123456789 ||
-      (n->n_field[2].n_ptr->n_type == lhs->n_type &&
-      n->n_field[2].n_ptr->n_field[0].n_ptr == lhs->n_field[0].n_ptr))) {
+   if (nargs > 0 && n->n_field[2].n_ptr->n_col == 123456789) {
       /*
        * We have already added the implict self arg to this
-       * method call in an earlier typinfer iteration, or it
-       * was supplied in the unicon-generated code; move on.
+       * method call in an earlier typinfer iteration; move on.
+       * x.m(x) passes x twice: once as self and once as the argument.
        */
       return;
       }

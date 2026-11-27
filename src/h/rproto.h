@@ -410,6 +410,9 @@ void rusage2rec(struct rusage *usg, struct descrip *dp, struct b_record **rp);
 #if UNIX
 #define SegvAltStackSize (128 * 1024)   /* segvtrap() signal stack size */
 void            segvtrap        (int sig, siginfo_t *si, void *uc);
+#if COMPILER
+void            fpath_add       (char *dir);
+#endif                                  /* COMPILER */
 void            segv_thread_init(char *altstack, int ismain);
 int             cstack_peril    (char *mark);
 #else                                   /* UNIX */

@@ -1781,6 +1781,24 @@ int cstack_peril(char *mark)
    return cstack_is_main ? 301 : 308;
    }
 
+#if COMPILER
+/*
+ * fpath_add - append dir to FPATH, where pathload() looks for loadfunc()
+ *  libraries.  A compiled program calls it with the bin directory of the
+ *  Unicon that compiled it, as the interpreter adds the directory of iconx.
+ */
+void fpath_add(char *dir)
+   {
+   char *p = getenv("FPATH");
+   char *buf = malloc((p ? strlen(p) : 1) + strlen(dir) + 8);
+
+   if (buf == NULL)
+      return;
+   sprintf(buf, "FPATH=%s %s", (p ? p : "."), dir);
+   putenv(buf);                         /* buf is part of the environment */
+   }
+#endif                                  /* COMPILER */
+
 /*
  * Last resort from segvtrap(), when there is no safe stack to report
  * from.  write() and _exit() are async-signal-safe; fatalerr() is not.

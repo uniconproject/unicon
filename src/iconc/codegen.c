@@ -19,6 +19,7 @@
 #include "ccode.h"
 #include "ctree.h"
 #include "cproto.h"
+extern char *refpath;
 
 #ifndef LoopThreshold
 #define LoopThreshold 7
@@ -282,6 +283,27 @@ void var_dcls()
       fprintf(codefile, "   init(*argv, &argc, argv, -1);\n");
    else
       fprintf(codefile, "   init(*argv, &argc, argv, 0);\n");
+
+   /*
+    * loadfunc() libraries shipped with Unicon, such as libcfunc.so, are in
+    *  its bin directory.  The interpreter adds the directory of iconx to
+    *  FPATH; a compiled program adds the bin directory of the Unicon that
+    *  compiled it.
+    */
+   if (refpath != NULL && *refpath != '\0') {
+      char *s;
+      fprintf(codefile, "#if UNIX\n");
+      fprintf(codefile, "   fpath_add(\"");
+      for (s = refpath; *s; s++) {
+         if (*s == '\\' || *s == '"')
+            putc('\\', codefile);
+         putc(*s, codefile);
+         }
+      if (refpath[strlen(refpath) - 1] != '/')
+         putc('/', codefile);
+      fprintf(codefile, "bin\");\n");
+      fprintf(codefile, "#endif\t\t\t\t\t/* UNIX */\n");
+      }
 
 #ifdef Concurrent
      fprintf(codefile, "   curtstate = &roottstate;\n");

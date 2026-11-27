@@ -824,11 +824,13 @@ keyword{1} source
        return coexpr
        }
    inline {
-      /* proposed #if !ConcurrentCOMPILER rejected, we need curtstate to
-       * get k_current.
+      /*
+       * We need curtstate to get k_current.  The compiler puts this code
+       *  in a C function of the program, which has declared curtstate.
        */
+#if !ConcurrentCOMPILER
       CURTSTATE();
-      /* proposed #endif !ConcurrentCOMPILER */
+#endif                                  /* !ConcurrentCOMPILER */
 #ifndef CoExpr
       return k_main;
 #else                                   /* CoExpr */

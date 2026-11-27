@@ -2571,6 +2571,17 @@ static struct val_loc *gen_scan(nodeptr n, struct val_loc *rslt)
             deref_cd(scan_rslt, new_subj);
          else
              cd_add(mk_cpyval(new_subj, scan_rslt));
+         /*
+          * The result of the assignment is the variable.
+          */
+         if (rslt != &ignore) {
+            cd = NewCode(2);
+            cd->cd_id = C_NamedVar;
+            rslt = chk_alc(rslt, n->lifetime);
+            cd->Rslt = rslt;
+            cd->NamedVar = subj_single;
+            cd_add(cd);
+            }
          }
       else {
          /*

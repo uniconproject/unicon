@@ -77,6 +77,22 @@ void co_init(struct b_coexpr *sblkp)
 #endif                                  /* UpStack */
    sblkp->cstate[0] = stack_strt & ~(WordSize * StackAlign - 1);
 
+#ifndef UpStack
+   /*
+    * The C stack grows down toward the initial procedure frame, with no
+    *  guard page between them.  Procedures check against this limit, which
+    *  leaves room for the error traceback; see CStackCheck().
+    */
+   {
+   char *lo = (char *)&sblkp->pf + sizeof(struct p_frame) +
+      sizeof(struct descrip) * (nl + na + nt) + rblkp->wrk_size;
+   char *hi = (char *)sblkp->cstate[0];
+   sblkp->es_cslimit = NULL;
+   if (lo < hi)
+      sblkp->es_cslimit = lo + Min(CStackPeril, (hi - lo) / 4);
+   }
+#endif                                  /* UpStack */
+
    sblkp->es_argp = &sblkp->pf.t.d[nl + nt];   /* args follow temporaries */
    }
 

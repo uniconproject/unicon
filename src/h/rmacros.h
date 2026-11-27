@@ -950,6 +950,21 @@
 #define CStackPeril (64 * 1024)
 
 #if COMPILER
+/*
+ * A compiled procedure checks its frame against the C stack limit of the
+ *  current co-expression on entry.  A native co-expression runs on a C
+ *  stack inside its own block, without a guard page.  The limit is NULL
+ *  for &main, and the frame is outside the block on any other system
+ *  stack, so neither is checked.
+ */
+#define CStackCheck(mark) do { \
+   struct b_coexpr *cs__ = (struct b_coexpr *)BlkLoc(k_current); \
+   if ((char *)(mark) < cs__->es_cslimit && (char *)(mark) >= (char *)cs__) \
+      fatalerr(308, NULL); \
+   } while (0)
+#endif                                  /* COMPILER */
+
+#if COMPILER
 #if ConcurrentCOMPILER
 /*
  * ConcurrentCOMPILER claims to avoid threads hanging by periodically

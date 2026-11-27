@@ -1075,6 +1075,9 @@ Deliberate Syntax Error
    mainhead->tvalloc = NULL;
    mainhead->freshblk = nulldesc;       /* &main has no refresh block. */
    mainhead->tvalloc = NULL;
+#if COMPILER
+   mainhead->es_cslimit = NULL;         /* the system stack has a guard */
+#endif                                  /* COMPILER */
 #if !COMPILER
    /*
     * With threads, the interpreter registers (sp, pfp, ...) are these

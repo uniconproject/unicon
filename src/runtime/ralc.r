@@ -268,6 +268,7 @@ struct b_coexpr *alccoexp()
    ep->es_tend = NULL;
    ep->file_name = "";
    ep->line_num = 0;
+   ep->es_cslimit = NULL;               /* set by co_init() */
    ep->freshblk = nulldesc;
    ep->es_actstk = NULL;
 

@@ -778,6 +778,7 @@ outerfnc(struct c_fnc *fnc, int reachable)
 #endif                                          /* OptimizeLoop */
    fprintf(codefile, "\n");
    fprintf(codefile, "   CURTSTATE_AND_CE();\n");
+   fprintf(codefile, "   CStackCheck(&r_f);\n");
    fprintf(codefile, "   r_f.old_pfp = pfp;\n");
    fprintf(codefile, "   pfp = (struct p_frame *)&r_f;\n");
    fprintf(codefile, "   r_f.old_argp = glbl_argp;\n");

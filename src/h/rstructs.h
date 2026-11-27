@@ -1112,6 +1112,7 @@ struct b_coexpr {               /* co-expression stack block */
    struct p_frame *es_pfp;      /*   current procedure frame pointer */
    char *file_name;             /*   current file name */
    word line_num;               /*   current line_number */
+   char *es_cslimit;            /*   C stack low limit in this block, or NULL */
 /* see p_frame pf below */
 #else                                   /* COMPILER */
    struct pf_marker *es_pfp;    /*   current pfp */

@@ -86,6 +86,8 @@ literals.$(O): ../h/esctab.h
 
 rtdb.$(O): ../h/version.h icontype.h
 
+xftsupp.$(O): ../h/corefont.h
+
 #FIX: we are using $(O) everywhere but the string below is hardcoded to .o
 drawstring3d.$(O): drawstring3d.cc
 	@set -- $(CXX); \

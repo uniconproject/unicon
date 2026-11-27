@@ -246,6 +246,7 @@ typedef struct _wfont {
   XFontStruct * fsp;                    /* core X font; unused when xft is set */
 #ifdef HAVE_LIBXFT
   XftFont     * xft;                    /* set only while UNICON_XFT is on */
+  int           core;                   /* xft laid out as core font, or 0 */
 #endif                                  /* HAVE_LIBXFT */
 #endif                                  /* XWindows */
 #ifdef MSWindows

@@ -1027,8 +1027,10 @@ procedure iconc_prep_parse_tree(parent, child)
                      ca_add_link(yyfilename, child.children[i].s)
                      }
                   else {
-                     iconc_imports[child.children[i].s] := yyfilename
-                     ca_add_import(yyfilename, child.children[i].s)
+                     iconc_imports[iconc_import_name(child.children[i])] :=
+                        yyfilename
+                     ca_add_import(yyfilename,
+                                   iconc_import_name(child.children[i]))
                      }
                   child.children[i].s := ""
                   }
@@ -1500,4 +1502,21 @@ procedure leftmost_token(node)
    while type(leftmost) == ("treenode"|"keyword") do
       leftmost := leftmost.children[1]
    if type(leftmost) == "token" then return leftmost
+end
+
+#
+# iconc_import_name(t) - the package that the import token t names.
+# import "dir/pack" and import "pack.symbol" name package pack.
+#
+procedure iconc_import_name(t)
+   local pack
+
+   if t.tok ~= STRINGLIT then
+      return t.s
+   t.s ? {
+      move(1)
+      while tab(upto('/\\')) do move(1)
+      pack := tab(find(".") | -1)
+      }
+   return pack
 end

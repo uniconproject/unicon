@@ -9,7 +9,7 @@ HDRS= $(AUTO_H) ../h/define.h ../h/config.h ../h/cstructs.h ../h/mproto.h \
 	  ../h/typedefs.h ../h/proto.h ../h/cpuconf.h
 
 OBJS=   long.$(O) getopt.$(O) time.$(O) filepart.$(O) identify.$(O) strtbl.$(O) rtdb.$(O)\
-	mlocal.$(O) literals.$(O) rswitch.$(O) alloc.$(O) \
+	mlocal.$(O) literals.$(O) rswitch.$(O) alloc.$(O) corefont.$(O) \
 	save.$(O) redirerr.$(O) xwindow.$(O) dlrgint.$(O) ipp.$(O) drawstring3d.$(O) \
 	ssl_dtls.$(O) entropy.$(O) xftsupp.$(O)
 
@@ -75,6 +75,8 @@ dconsole.$(O): dconsole.c
 %.$(O): %.c
 	$(CMNT)@echo "   [COMMON] $<"
 	$(SLNT)$(CC) $(CPPFLAGS) $(CFLAGS) -c $<
+
+corefont.$(O): ../h/corefont.h coretab.h
 
 identify.$(O): ../h/version.h
 

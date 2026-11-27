@@ -2207,14 +2207,18 @@ void datainit()
    k_errout.title = T_File;
    k_input.title = T_File;
    k_output.title = T_File;
+#endif                                  /* MultiProgram */
 
 #ifdef Concurrent
+   /*
+    * Each standard file needs a mutex of its own.  Left at 0 they would
+    * all share one, and a thread writing &output would wait for a lock
+    * taken on &errout.
+    */
    k_errout.mutexid = get_mutex(&rmtx_attr);
    k_input.mutexid = get_mutex(&rmtx_attr);
    k_output.mutexid = get_mutex(&rmtx_attr);
 #endif                                  /* Concurrent */
-
-#endif                                  /* MultiProgram */
 
 #ifdef MSWindows
    if (ferredir != NULL)

@@ -92,6 +92,8 @@ void var_dcls()
    struct gentry *gbl_main;
    struct pentry *prc_main;
    int n_glob = 0;
+   int n_disp = -1;
+   int pass;
    int flag;
    int init_glbl;
    int first;
@@ -103,8 +105,18 @@ void var_dcls()
    fprintf(codefile, "\nstatic struct {word dword; union block *vword;}");
    fprintf(codefile, " init_globals[NGlobals] = {\n");
    prc_main = NULL;
+   /*
+    * The globals that display() leaves out, as the interpreter does, go
+    *  last: built-in functions that are globals only for string
+    *  invocation, and records the run-time system needs.
+    */
+   for (pass = 0; pass < 2; pass++)
    for (i = 0; i < GHSize; i++)
       for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink) {
+         if (gptr->no_display != pass)
+            continue;
+         if (pass == 1 && n_disp < 0)
+            n_disp = n_glob;
          flag = gptr->flag & ~(F_Global | F_StrInv | F_Object);
          if (strcmp(gptr->name, "main") == 0 && (gptr->flag & F_Proc)) {
             /*
@@ -165,9 +177,10 @@ void var_dcls()
       fprintf(codefile, "\nstruct sdescrip init_gnames[1];\n");
    else {
       fprintf(codefile, "\nstruct sdescrip init_gnames[NGlobals] = {\n");
+      for (pass = 0; pass < 2; pass++)
       for (i = 0; i < GHSize; i++)
          for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink)
-            if (!(gptr->flag & F_SmplInv))
+            if (gptr->no_display == pass && !(gptr->flag & F_SmplInv))
                fprintf(codefile, "   {%d, \"%s\"},\n",
                        (int)strlen(gptr->name), gptr->name);
       fprintf(codefile, "   };\n");
@@ -181,9 +194,10 @@ void var_dcls()
       fprintf(codefile, "\nstruct b_proc *builtins[1];\n");
    else {
       fprintf(codefile, "\nstruct b_proc *builtins[NGlobals] = {\n");
+      for (pass = 0; pass < 2; pass++)
       for (i = 0; i < GHSize; i++)
          for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink)
-            if (!(gptr->flag & F_SmplInv)) {
+            if (gptr->no_display == pass && !(gptr->flag & F_SmplInv)) {
                /*
                 * Need to output *something* to stay in step with other arrays.
                 */
@@ -339,6 +353,12 @@ void var_dcls()
       fprintf(inclfile, "#define NGlobals %d\n", n_glob);
       fprintf(inclfile, "int n_globals = NGlobals;\n");
       }
+   /*
+    * display() shows the globals before the ones it leaves out.
+    */
+   if (n_disp < 0)
+      n_disp = n_glob;
+   fprintf(inclfile, "int n_dispglobals = %d;\n", n_disp);
    ++n_stat;
    fprintf(inclfile, "\n");
    fprintf(inclfile, "int n_statics = %d;\n", n_stat);

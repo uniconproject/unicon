@@ -209,6 +209,9 @@ extern struct b_real realzero;          /* real zero block */
    extern dptr estatics;                /* end of static variables */
 
    extern int n_globals;                /* number of global variables */
+#if COMPILER
+   extern int n_dispglobals;            /* number of them display() shows */
+#endif                                  /* COMPILER */
    extern int n_statics;                /* number of static variables */
    extern struct b_coexpr *mainhead;    /* &main */
 

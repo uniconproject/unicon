@@ -1432,6 +1432,11 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
             genretval(n, Tree1(n), &proc_rslt);
 
             /*
+             * The trace of the return gives the line of the return.
+             */
+            setloc(n);
+
+            /*
              * See if a scanning environment must be restored and
              *  transfer control to the procedure return code.
              */

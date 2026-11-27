@@ -2296,3 +2296,20 @@
 #define vfork fork
 #endif
 #endif
+
+#if COMPILER
+/*
+ * Initial clauses in code from iconc; see struct init_clause.
+ */
+#if ConcurrentCOMPILER
+   #define InitBegin(c)  init_begin(&(c))
+   #define InitEnd(c)    init_end(&(c))
+   #define InitLeave(c)  do { \
+      if ((c).owner == curtstate && (c).frame == pfp) init_end(&(c)); \
+      } while (0)
+#else                                   /* ConcurrentCOMPILER */
+   #define InitBegin(c)  ((c).done ? 0 : ((c).done = 1))
+   #define InitEnd(c)    ((c).done = 1)
+   #define InitLeave(c)  do { } while (0)
+#endif                                  /* ConcurrentCOMPILER */
+#endif                                  /* COMPILER */

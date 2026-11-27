@@ -1436,6 +1436,58 @@ void tlschain_unlink(struct threadstate *tstate)
    tstate->stringtotal = tstate->blocktotal = 0;
 }
 
+#if ConcurrentCOMPILER
+static pthread_cond_t init_done_cv = PTHREAD_COND_INITIALIZER;
+
+/*
+ * init_begin - should the caller run the initial clause c?  It does if
+ *  nobody has run it.  A recursive call skips it; any other thread waits
+ *  until the thread running it is done.  MTX_INITIAL is taken CONTROLLED
+ *  and waiting counts the thread out, so a collection can go on.
+ */
+int init_begin(struct init_clause *c)
+{
+   CURTSTATE_AND_CE();
+
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   for (;;) {
+      if (c->done) {
+         MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+         return 0;
+         }
+      if (c->owner == NULL)
+         break;
+      if (c->owner == curtstate) {      /* recursion: skip it */
+         MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+         return 0;
+         }
+      DEC_NARTHREADS;
+      pthread_cond_wait(&init_done_cv, MUTEXID(MTX_INITIAL));
+      INC_NARTHREADS_CONTROLLED;
+      }
+   c->owner = curtstate;
+   c->frame = pfp;
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+   return 1;
+}
+
+/*
+ * init_end - the initial clause c is done, or its owner left the frame
+ *  by return, fail or suspend: wake the threads waiting for it.
+ */
+void init_end(struct init_clause *c)
+{
+   CURTSTATE();
+
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   c->done = 1;
+   c->owner = NULL;
+   c->frame = NULL;
+   pthread_cond_broadcast(&init_done_cv);
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+}
+#endif                                  /* ConcurrentCOMPILER */
+
 void tlschain_remove(struct threadstate *tstate)
 {
    if (!tstate || !tstate->prev) return;

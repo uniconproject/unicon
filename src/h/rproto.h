@@ -1205,6 +1205,8 @@ int unlock_mutexid(word mtx);
 word set_queue_limit(dptr lp, word n);
 #if COMPILER
 void init_threadheap(struct threadstate *ts, word blksiz, word strsiz);
+int init_begin(struct init_clause *c);
+void init_end(struct init_clause *c);
 #else                                   /* COMPILER */
 void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
                         struct progstate *newp);

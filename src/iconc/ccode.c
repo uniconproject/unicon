@@ -398,19 +398,31 @@ void proccode(struct pentry *proc)
       lbl = alc_lbl("end initial", 0);
       cd_add(lbl);
       cur_fnc->cursor = lbl->prev;        /* code goes before label */
+      /*
+       * See InitBegin() in rmacros.h: under the concurrent compiler a
+       *  clause runs once over all threads.
+       */
       cd = NewCode(2);
       cd->cd_id = C_If;
-      cd1 = alc_ary(1);
+      cd1 = alc_ary(3);
       cd1->ElemTyp(0) = A_Str;
-      cd1->Str(0) = "!first_time";
+      cd1->Str(0) = "!InitBegin(IC";
+      cd1->ElemTyp(1) = A_Str;
+      cd1->Str(1) = proc->prefix;
+      cd1->ElemTyp(2) = A_Str;
+      cd1->Str(2) = ")";
       cd->Cond = cd1;
       cd->ThenStmt = mk_goto(lbl);
       cd_add(cd);
-      cd = alc_ary(1);
-      cd->ElemTyp(0) = A_Str;
-      cd->Str(0) = "first_time = 0;";
-      cd_add(cd);
       bound(Tree1(n), &ignore, 1);
+      cd = alc_ary(3);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) = "InitEnd(IC";
+      cd->ElemTyp(1) = A_Str;
+      cd->Str(1) = proc->prefix;
+      cd->ElemTyp(2) = A_Str;
+      cd->Str(2) = ");";
+      cd_add(cd);
       cur_fnc->cursor = lbl;
       }
    Tree2(n)->lifetime = NULL;

@@ -692,6 +692,12 @@ outerfnc(struct c_fnc *fnc, int reachable)
    nparms = Abs(cur_proc->nargs);
    ret_flag = cur_proc->ret_flag;
 
+   /*
+    * The state of the initial clause, which its continuations use too.
+    */
+   if (Type(Tree1(cur_proc->tree)) != N_Empty)
+      fprintf(inclfile, "static struct init_clause IC%s;\n", prefix);
+
    fprintf(codefile, "\n");
    if (optim) {
       /*
@@ -750,8 +756,6 @@ outerfnc(struct c_fnc *fnc, int reachable)
    if ((ntend > 0) && (ntend < LoopThreshold))
       fprintf(codefile, "   register dptr p;\n");
 #endif                                          /* OptimizeLoop */
-   if (Type(Tree1(cur_proc->tree)) != N_Empty)
-      fprintf(codefile, "   static int first_time = 1;");
    fprintf(codefile, "\n");
    fprintf(codefile, "   CURTSTATE_AND_CE();\n");
    fprintf(codefile, "   r_f.old_pfp = pfp;\n");
@@ -1161,6 +1165,8 @@ static void prtcode(struct code *cd, int outer)
              * Procedure failure - this code occurs once near the end of
              *  the procedure.
              */
+            if (Type(Tree1(cur_proc->tree)) != N_Empty)
+               fprintf(codefile, "   InitLeave(IC%s);\n", cur_proc->prefix);
             if (debug_info) {
                fprintf(codefile, "   --k_level;\n");
                fprintf(codefile, "   if (k_trace) failtrace();\n");
@@ -1180,6 +1186,8 @@ static void prtcode(struct code *cd, int outer)
              * Procedure return - this code occurs once near the end of
              *  the procedure.
              */
+            if (Type(Tree1(cur_proc->tree)) != N_Empty)
+               fprintf(codefile, "   InitLeave(IC%s);\n", cur_proc->prefix);
             if (debug_info) {
                fprintf(codefile, "   --k_level;\n");
                fprintf(codefile, "   if (k_trace) rtrace();\n");
@@ -1196,8 +1204,12 @@ static void prtcode(struct code *cd, int outer)
 
          case C_PSusp:
             /*
-             * Procedure suspend - call success continuation.
+             * Procedure suspend - call success continuation.  A clause
+             *  that the body suspends out of is finished, as in the
+             *  interpreter.
              */
+            if (Type(Tree1(cur_proc->tree)) != N_Empty)
+               fprintf(codefile, "   InitLeave(IC%s);\n", cur_proc->prefix);
             prtpccall(outer);
             break;
 

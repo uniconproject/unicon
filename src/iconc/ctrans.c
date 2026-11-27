@@ -17,6 +17,7 @@
  */
 static void adjust_class_recs(struct rentry *);
 static void publish_unreachable_funcs(struct pentry *);
+static int may_spawn(struct pentry *);
 /* mdw: for ca static */ void   trans1(char *);
 
 /*
@@ -144,6 +145,18 @@ int trans(char *argv0)
 #ifdef DeBug
       symdump();
 #endif                                  /* DeBug */
+
+      /*
+       * Type inference follows one flow of control.  It never sees a
+       *  thread run its co-expression, so it would drop the procedures
+       *  that only a thread calls and the changes a thread makes to
+       *  globals.  Compile a program that may start threads as with -nt.
+       */
+      if (do_typinfer && may_spawn(proc_lst)) {
+         do_typinfer = 0;
+         if (verbose > 1)
+            fprintf(stderr, "spawn() is used: type inference is off\n");
+         }
 
       if (__merr_errors == 0) {
          chkstrinv();  /* see what needs be available for string invocation */
@@ -282,4 +295,31 @@ void src_file(char *name, struct srcfile **srclist)
    p->name = salloc(name);
    p->next = NULL;
    *pp = p;
+}
+
+/*
+ * may_spawn - does any procedure refer to the built-in function spawn()?
+ *  A thread expression is translated to a call to spawn().
+ */
+static
+int
+may_spawn(struct pentry *procs)
+{
+   int i;
+   struct pentry *proc;
+   struct lentry *lp;
+   struct gentry *gp;
+
+   for (proc = procs; proc != NULL; proc = proc->next) {
+      for (i = 0; i < LHSize; ++i) {
+         for (lp = proc->lhash[i]; lp != NULL; lp = lp->blink) {
+            if (!(lp->flag & F_Global))
+               continue;
+            gp = lp->val.global;
+            if ((gp->flag & F_Builtin) && strcmp(gp->name, "spawn") == 0)
+               return 1;
+            }
+         }
+      }
+   return 0;
 }

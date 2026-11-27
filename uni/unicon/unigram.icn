@@ -53,6 +53,7 @@ end
 global outline, outcol, outfilename,package_level_syms,package_level_class_syms
 global printAST
 global iconc_selfcalls # self.A.m() calls; see SimpleInvocation()
+global iconc_fieldrefs # f(x).y; see FieldRef()
 
 procedure Progend(x1)
    static lockAST, debugAutoLock
@@ -2683,11 +2684,17 @@ procedure FieldRef(lhs, dot, rhs)
       return Field(lhs, dot, rhs)
 
    if (lhs.label == "invoke") then {
-      tmpcount +:= 1;
-      return node("Paren", "(",
-         node("assign", "__" || tmpcount, " := ", lhs, ")", "& "),
-         node("invoke", Field("__" || tmpcount, ".", rhs))
-         )
+      #
+      # f(x).y is ((__N := f(x)) & __N.y).  If it is invoked, as in
+      # f(x).y(args), SimpleInvocation() makes the method call instead.
+      #
+      tmpcount +:= 1
+      n := node("Paren", "(",
+         node("Paren", "(", node("assign", "__" || tmpcount, " := ", lhs), ")"),
+         " & ", Field("__" || tmpcount, ".", rhs), ")")
+      /iconc_fieldrefs := table()
+      iconc_fieldrefs[n] := Field(lhs, dot, rhs)
+      return n
       }
    return Field(lhs, dot, rhs)
 end
@@ -2735,6 +2742,9 @@ end
 procedure SimpleInvocation(expr11, lparen, args, rparen)
    if /iconc then
       return node("invoke", expr11, lparen, args, rparen)
+
+   # f(x).y(args): undo FieldRef()'s rewrite of f(x).y
+   expr11 := \(\iconc_fieldrefs)[expr11]
 
    if ((type(expr11) == "token") & (expr11.tok = IDENT)) then {
       return node("invoke", expr11, lparen, args, rparen)

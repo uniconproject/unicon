@@ -304,7 +304,14 @@ struct b_coexpr *alccoexp()
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;
-
+#ifdef Concurrent
+   /*
+    * The block comes from malloc(), maybe memory of a collected one.
+    * A thread started on it would take a stale tstate as its own.
+    */
+   ep->tstate = NULL;
+   ep->isProghead = 0;
+#endif                                  /* Concurrent */
 }
 #endif                                  /* PthreadCoswitch */
 

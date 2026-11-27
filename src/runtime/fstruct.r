@@ -2194,7 +2194,11 @@ end
 
 function{1} table(x[n])
    abstract {
-      return new table(empty_type, empty_type, type(x))
+      /*
+       * The keys, values and default all come from x; with an even
+       * number of arguments (none included) the default is &null.
+       */
+      return new table(type(x), type(x), type(x) ++ null)
       }
    inline {
       tended union block *bp;

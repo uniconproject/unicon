@@ -1977,17 +1977,17 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "\n");
    fprintf(cfile, "static\nint\nis_obj(d)\n   struct descrip d;\n");
    fprintf(cfile, "{\n");
-   fprintf(cfile, "   int len;\n");
-   fprintf(cfile, "   int sfx;\n\n");
+   fprintf(cfile, "   int len;\n\n");
    fprintf(cfile, "   if (d.dword != D_Record)\n");
    fprintf(cfile, "      return 0;\n");
+   /*
+    * A class instance is a record named for its class and "__state";
+    *  see rec_is_obj().
+    */
    fprintf(cfile, "   d = ((struct b_record *)BlkLoc(d))->recdesc->Proc.recname;\n");
-   fprintf(cfile, "   if ((len = StrLen(d)) <= 14)\n");
+   fprintf(cfile, "   if ((len = StrLen(d)) <= 7)\n");
    fprintf(cfile, "      return 0;\n");
-   fprintf(cfile, "   sfx = *(int *)((StrLoc(d)) + len - 4);\n");
-   fprintf(cfile, "   if (sfx != *(int *)\"_mdw\")\n");
-   fprintf(cfile, "      return 0;\n");
-   fprintf(cfile, "   return 1;\n");
+   fprintf(cfile, "   return strncmp(StrLoc(d) + len - 7, \"__state\", 7) == 0;\n");
    fprintf(cfile, "}\n");
 }
 

@@ -4937,6 +4937,7 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
    int frst_bit;
    int num_bits;
    struct store * stv_stor;
+   static int in_stv = 0;
 
    subtypes = 0;
    n_types = 0;
@@ -4973,9 +4974,16 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
                    * We have found substring trapped variable j, see whether it
                    *  references locals or globals.
                    */
-                  if (do_typinfer) {
+                  if (do_typinfer && !in_stv) {
+                     /*
+                      * A substring trapped variable may hold another one,
+                      *  even itself; look one level deep and assume any
+                      *  kind of variable beyond that.
+                      */
+                     in_stv = 1;
                      stv_stor = compnt_array[str_var].store;
                      subtypes |= varsubtyp(stv_stor->types[j], NULL);
+                     in_stv = 0;
                      }
                   else
                      subtypes |= HasLcl | HasPrm | HasGlb;

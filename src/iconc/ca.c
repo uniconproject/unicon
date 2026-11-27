@@ -151,6 +151,7 @@ static void resolve_gui_syms(void);
 static int resolve_invk(struct caf *, struct prc *, struct invk *,
    struct caf *[], struct prc *[]);
 static int resolve_invks(struct caf *, struct prc *);
+static void resolve_parsed(void);
 
 extern
 int
@@ -389,6 +390,7 @@ ca_resolve(void)
    gui_app_init();
    /* printf("ca-resolve: _resolving...\n"); */
    resolve_invks(main_caf, main_prc);
+   resolve_parsed();
    report_stats();
    cleanup();
    return 0;
@@ -533,6 +535,8 @@ caf_has_posix_rec_defs(struct caf * caf)
    return (strcmp(p, "posix.icn") == 0);
 }
 
+static int nparsed = 0; /* files parsed since the start */
+
 static
 void
 caf_parse(struct caf * caf, char * sym)
@@ -540,7 +544,33 @@ caf_parse(struct caf * caf, char * sym)
    if (!caf_is_parsed(caf)) {
       parse(caf->fname, sym);
       caf_set_parsed(caf);
+      nparsed++;
       }
+}
+
+/*
+ * resolve_parsed - a parsed file brings all of its procedures and
+ *  methods into the program, also the ones that are reached only as
+ *  values, such as the methods in a class's vector table.  Resolve
+ *  the invocations in each of them, until no more files get parsed.
+ */
+static
+void
+resolve_parsed(void)
+{
+   int n;
+   struct caf * caf;
+   struct prc * prc;
+
+   do {
+      n = nparsed;
+      for (caf=cafs; caf; caf=caf->next) {
+         if (!caf_is_parsed(caf))
+            continue;
+         for (prc=caf->prcs; prc; prc=prc->next)
+            resolve_invks(caf, prc);
+         }
+      } while (n != nparsed);
 }
 
 static

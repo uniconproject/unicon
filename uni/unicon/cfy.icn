@@ -165,9 +165,14 @@ procedure cfy(ifname, ofname)
                " bc-inits.")
 
       #
-      # xform "self := xxx_state(...)"
+      # xform "self := xxx_state(...)"; lines before it, such as the
+      # defaults of fields, stay as they are.
       #
-      s := ctorlines[1]
+      while s := pop(ctorlines) do {
+         if cfy_match_nonws(s, "self := ") & find("__state(", s) then
+            break
+         write(fo, s)
+         }
       m := find("__state", s)
       writes(fo, s[1:m], "__state(")
       # use state-rec ctor to init inst-rec ctor vars...
@@ -198,18 +203,16 @@ procedure cfy(ifname, ofname)
          }
 
       #
-      # xform "self.__m.initially()..."
+      # write the rest of the ctor, dropping "self.__s := self" and
+      # xforming "self.__m.initially()..."
       #
-      s := ctorlines[3]
-      m := find("__m.", s)
-      s[m:m+4] := ""
-      write(fo, s)
-
-      #
-      # write rest of ctor
-      #
-      write(fo, ctorlines[4])
-      write(fo, ctorlines[5])
+      every s := !ctorlines do {
+         if cfy_match_nonws(s, "self.__s := self") then
+            next
+         if m := find("self.__m.", s) then
+            s[m+5:m+9] := ""
+         write(fo, s)
+         }
 
       #
       # emit untainted xxxinitialize()
@@ -276,11 +279,11 @@ procedure cfy_numargs(s)
    s := trim(s, , 0)
 
    while *s > 0 do {
-      if member(&letters, s[1]) then {
+      if any(&letters ++ '_', s) then {
          rslt +:= 1
          break
          }
-      pop(s)
+      s := s[2:0]
       }
    return rslt
 end

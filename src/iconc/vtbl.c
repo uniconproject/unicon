@@ -52,7 +52,7 @@ vtbl_get(struct gentry * gentry)
 
    if ((p = strstr(gentry->name, "__methods")) ||
       (p = strstr(gentry->name, "__state"))) {
-      buf = alloc(sizeof(char)*(strlen(gentry->name)));
+      buf = alloc(strlen(gentry->name) + sizeof("__oprec"));
       strncpy(buf, gentry->name, p - gentry->name);
       buf[p - gentry->name] = 0;
       strcat(buf, "__oprec");

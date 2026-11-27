@@ -175,6 +175,19 @@ static struct lentry *dcl_loc(char *name, int flag, struct lentry *next)
    }
 
 /*
+ * is_dcl_local - is id declared local, static or a parameter in the
+ *  procedure being parsed?
+ */
+int is_dcl_local(char *id)
+   {
+   struct lentry *lp;
+
+   if (proc_lst == NULL || (lp = llookup(id)) == NULL)
+      return 0;
+   return (lp->flag & (F_Dynamic | F_Static | F_Argument)) != 0;
+   }
+
+/*
  * putloc - make a local symbol table entry and return pointer to it.
  */
 struct lentry *putloc(char *id,int id_type)

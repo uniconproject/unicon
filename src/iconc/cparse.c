@@ -30,6 +30,7 @@
 #include "ctree.h"
 #include "ccode.h"
 #include "cproto.h"
+#include "ca.h"
 #undef YYSTYPE
 #define YYSTYPE nodeptr
 #define YYMAXDEPTH 5000
@@ -2753,7 +2754,8 @@ case 171:
 break;
 case 172:
 #line 417 "cgram.g"
-        {LSym0(yystack.l_mark[0]) = putloc(Str0(yystack.l_mark[0]),0);}
+        {ca_ref_add((yystack.l_mark[0])->n_file, Str0(yystack.l_mark[0])); 
+                                LSym0(yystack.l_mark[0]) = putloc(Str0(yystack.l_mark[0]),0);}
 break;
 case 173:
 #line 418 "cgram.g"

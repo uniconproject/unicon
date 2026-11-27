@@ -13,6 +13,7 @@
 #define F_Peri  (01)
 #define F_Prsd  (02)
 #define F_Rslvd (04)
+#define F_Ref   (010)    /* a name used as a value, not invoked */
 /*
  * The number of buckets in the table of invocations
  */
@@ -350,6 +351,35 @@ ca_invk_add(char * fname, struct node * node)
    invk->flgs = 0;
    invk->name = id;
    invk->node = node;
+   prc_add_invk(prc, invk);
+   return 0;
+}
+
+/*
+ * ca_ref_add - note a name used as a value, as in p := exbase10 or
+ *  gen(exbase10, 11213, 8).  Such a name keeps the procedure it names,
+ *  as an invocation does.
+ */
+extern
+int
+ca_ref_add(char * fname, char * id)
+{
+   struct caf * caf;
+   struct prc * prc;
+   struct invk * invk;
+   extern struct pentry * proc_lst;
+   extern int is_dcl_local(char *);
+
+   if (id == 0 || proc_lst == NULL || is_rtl_func(id) || is_dcl_local(id))
+      return 0;
+   if ((caf = caf_get_by_alias(fname)) == NULL && (caf = cur_caf) == NULL)
+      return -1;
+   if ((prc = caf_get_prc(caf, proc_lst->name)) == NULL)
+      return -1;
+   invk = alloc(sizeof(struct invk));
+   invk->flgs = F_Ref;
+   invk->name = id;
+   invk->node = NULL;
    prc_add_invk(prc, invk);
    return 0;
 }
@@ -1176,6 +1206,11 @@ resolve_invk(struct caf * caf, struct prc * prc, struct invk * invk,
          }
       return n;
       }
+   /*
+    * A name used as a value names a procedure, not a method.
+    */
+   if (invk->flgs & F_Ref)
+      return 0;
    /*
     * check for a method of a class defined in the current caf
     */

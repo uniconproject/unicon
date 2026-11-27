@@ -976,6 +976,9 @@ int     ripow           (double r, C_integer n, dptr rslt);
 void    rtos            (double n,dptr dp,char *s);
 int     sig_rsm         (void);
 struct b_proc *strprc   (dptr s, C_integer arity);
+#if COMPILER
+struct b_proc *frame_proc(dptr ce, word i);
+#endif                                  /* COMPILER */
 int     subs_asgn       (dptr dest, const dptr src);
 int     tvmonitored_asgn(dptr dest, const dptr src);
 int     trcmp3          (struct dpair *dp1,struct dpair *dp2);

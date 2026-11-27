@@ -2510,6 +2510,31 @@ end
 
 #endif                                  /* MultiProgram */
 
+#if COMPILER
+/*
+ * frame_proc - the procedure of the activation i levels up in co-expression
+ *  ce (the current one if ce is NULL), or NULL if there is none.  Compiled
+ *  frames name their procedure only in a program compiled with -fd.
+ */
+struct b_proc *frame_proc(dptr ce, word i)
+   {
+   struct p_frame *fp;
+   CURTSTATE_AND_CE();
+
+   if (!debug_info)
+      return NULL;
+   if (ce == NULL || BlkLoc(*ce) == BlkLoc(k_current))
+      fp = pfp;
+   else
+      fp = BlkD(*ce,Coexpr)->es_pfp;
+   while (fp != NULL && i-- > 0)
+      fp = fp->old_pfp;
+   if (fp == NULL)
+      return NULL;
+   return PFDebug(*fp)->proc;
+   }
+#endif                                  /* COMPILER */
+
 #if ConcurrentCOMPILER
 "keyword(kname,ce,i) - produce a keyword of ce's thread (compiler subset)"
 function{*} keyword(keyname,ce,i)

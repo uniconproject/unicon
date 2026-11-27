@@ -251,6 +251,28 @@ function{0,1} proc(x,i)
       }
 #endif                                  /* MultiProgram */
 
+#if COMPILER
+   if is:coexpr(x) then {
+      if !def:C_integer(i, 1) then
+         runerr(101, i)
+      abstract {
+         return proc
+         }
+      body {
+         /*
+          * Without -fd a compiled frame does not name its procedure,
+          *  and proc() fails, as it always did here.
+          */
+         struct b_proc *bp;
+
+         if (i < 0 || (bp = frame_proc(&x, i)) == NULL)
+            fail;
+         return proc(bp);
+         }
+      }
+   else
+#endif                                  /* COMPILER */
+
    if is:proc(x) then {
       abstract {
          return proc

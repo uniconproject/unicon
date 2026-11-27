@@ -103,6 +103,12 @@ struct bkt { /* bucket in the procedure htbl */
 char * ca_first_perifile = 0;
 static int gui_app = 0;
 static struct caf * cafs = 0;
+/*
+ * The file being translated.  A #line directive can name another file
+ * (an $include file, or __faux.icn for code that unicon generates); an
+ * invocation there belongs to the file that holds it.
+ */
+static struct caf * cur_caf = 0;
 static struct bndl * bndls = 0;
 static int max_syms_matched = 0;
 static char buf_[MaxLineLen+1] = { 0 };
@@ -169,7 +175,7 @@ ca_apply_add(char * fname, struct node * node)
       }
    if (id == 0 || is_rtl_func(id))
       return 0;
-   if ((caf = caf_get_by_alias(fname)) == NULL)
+   if ((caf = caf_get_by_alias(fname)) == NULL && (caf = cur_caf) == NULL)
       return -1;
    if ((prc = caf_get_prc(caf, proc_lst->name)) == NULL)
       return -1;
@@ -335,7 +341,7 @@ ca_invk_add(char * fname, struct node * node)
       }
    if (id == 0 || is_rtl_func(id))
       return 0;
-   if ((caf = caf_get_by_alias(fname)) == NULL)
+   if ((caf = caf_get_by_alias(fname)) == NULL && (caf = cur_caf) == NULL)
       return -1;
    if ((prc = caf_get_prc(caf, proc_lst->name)) == NULL)
       return -1;
@@ -689,12 +695,16 @@ static
 unsigned
 name_hash(char * name)
 {
+   int i;
    unsigned h;
 
-   h = name[0];
-   h ^= name[1];
-   h ^= name[2];
-   h ^= name[3];
+   /*
+    * The first four characters, or fewer: reading past the end of a short
+    * name such as "A" hashed it differently from one call to the next.
+    */
+   h = 0;
+   for (i = 0; i < 4 && name[i]; i++)
+      h ^= name[i];
 
    return (h & (HtblSz - 1));
 }
@@ -703,10 +713,24 @@ static
 void
 parse(char * fname, char * symname)
 {
+   struct caf * sav;
    extern void trans1(char *);
    /*fprintf(stderr, "Parsing %s to resolve symbol %s\n", fname, symname);*/
    /*printf("Parsing %s to resolve symbol %s\n", fname, symname);*/
+   sav = cur_caf;
+   cur_caf = caf_get_by_name(fname);
    trans1(fname);
+   cur_caf = sav;
+}
+
+/*
+ * ca_parse - translate the file fname given on the command line.
+ */
+extern
+void
+ca_parse(char * fname)
+{
+   parse(fname, NULL);
 }
 
 static

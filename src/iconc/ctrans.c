@@ -111,6 +111,7 @@ int trans(char *argv0)
    struct srcfile *sf;
    extern char * ca_first_perifile;
    extern int ca_mark_parsed(char *);
+   extern void ca_parse(char *);
 
    lpath = (char *)libpath(argv0, "LPATH");     /* remains null if unspecified */
 
@@ -121,7 +122,7 @@ int trans(char *argv0)
       for (sf = srclst; sf != NULL; sf = sf->next) {
          if (strcmp(sf->name, ca_first_perifile) == 0)
             break;
-         trans1(sf->name);
+         ca_parse(sf->name);
          ca_mark_parsed(sf->name);
          }
       /*

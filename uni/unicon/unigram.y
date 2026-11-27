@@ -961,6 +961,12 @@ procedure parenthesize_assign(nd)
 end
 
 procedure FieldRef(lhs, dot, rhs)
+   #
+   # iconc keeps no __m field in an instance; x.__m is the methods
+   # record that oprec(x) finds.
+   #
+   if \iconc & (type(rhs) == "token") & (rhs.s == "__m") then
+      return node("Paren", "(", node("invoke", "oprec", "(", lhs, ")"), ")")
    if /iconc | (type(lhs) ~== "treenode") then
       return Field(lhs, dot, rhs)
 

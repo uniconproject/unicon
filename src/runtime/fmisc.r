@@ -2860,7 +2860,7 @@ end
  * that releasing a mutex this thread does not hold (EPERM) can be a
  * run-time error rather than a system error.
  */
-static int unlock_mutexid(word mtx)
+int unlock_mutexid(word mtx)
 {
    if (!is_concurrent)
       return 0;
@@ -3111,7 +3111,7 @@ MissingFuncV(signal)
  * and wake any senders blocked on the old limit so they test the new one.
  * *lp is re-read after locking: the list may move while the lock waits.
  */
-static word set_queue_limit(dptr lp, word n)
+word set_queue_limit(dptr lp, word n)
 {
    struct b_list *hp = BlkD(*lp, List);
 

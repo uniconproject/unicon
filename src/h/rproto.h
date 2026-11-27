@@ -1201,6 +1201,8 @@ int msg_receive( dptr dccp, dptr dncp, dptr msg, int timeout);
 int msg_send( dptr dccp, dptr dncp, dptr msg, int timeout);
 word get_mutex( pthread_mutexattr_t *mattr);
 word get_cv(word mtx);
+int unlock_mutexid(word mtx);
+word set_queue_limit(dptr lp, word n);
 #if COMPILER
 void init_threadheap(struct threadstate *ts, word blksiz, word strsiz);
 #else                                   /* COMPILER */

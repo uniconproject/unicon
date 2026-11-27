@@ -1426,9 +1426,9 @@ void tlschain_unlink(struct threadstate *tstate)
       roottstate.prev = tstate->prev;   /* tlschain_add() appends here */
    tstate->prev = tstate->next = NULL;
 #if ConcurrentCOMPILER
-   /* CurrentCOMPILER has tstate but no pstate */
-   curstring->size += tstate->stringtotal;
-   curblock->size += tstate->blocktotal;
+   /* ConcurrentCOMPILER has tstate but no pstate */
+   dead_stringtotal += tstate->stringtotal;
+   dead_blocktotal += tstate->blocktotal;
 #else                                   /* ConcurrentCOMPILER */
    rootpstate.stringtotal += tstate->stringtotal;
    rootpstate.blocktotal += tstate->blocktotal;

@@ -107,6 +107,8 @@ extern struct region *Public_blockregion;
 
 extern word mutexid_stringtotal;
 extern word mutexid_blocktotal;
+extern uword dead_stringtotal;
+extern uword dead_blocktotal;
 extern AtomicWord list_ser;
 extern AtomicWord intern_list_ser;
 /*

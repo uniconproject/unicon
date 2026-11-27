@@ -230,6 +230,8 @@ struct region *Public_blockregion;
 
 word mutexid_stringtotal;
 word mutexid_blocktotal;
+uword dead_stringtotal;                 /* allocations of threads that ended */
+uword dead_blocktotal;
 #else                                   /* ConcurrentCOMPILER */
 struct progstate *curpstate;
 struct progstate rootpstate;

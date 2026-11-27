@@ -29,9 +29,16 @@ keyword{4} allocated
       CURTSTATVAR();
 #endif                                  /* ConcurrentCOMPILER */
       MUTEX_LOCKID(MTX_TLS_CHAIN);
+#if ConcurrentCOMPILER
+      /* there is no progstate; threads that ended are counted here */
+      blktot = dead_blocktotal;
+      strtot = dead_stringtotal;
+      tstate = &roottstate;
+#else                                   /* ConcurrentCOMPILER */
       blktot = curpstate->blocktotal;
       strtot = curpstate->stringtotal;
       tstate = curpstate->tstate;
+#endif                                  /* ConcurrentCOMPILER */
       do {
          blktot += tstate->blocktotal;
          strtot += tstate->stringtotal;

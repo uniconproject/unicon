@@ -1036,11 +1036,27 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 */
                struct code * cd;
                n->n_type = N_Invok; /* set node back to N_Invok */
+               /*
+                * The receiver is tested again here: r_signal no longer
+                *  holds what is_obj() said once the arguments have been
+                *  evaluated, above all in a continuation.
+                */
+               cd = alc_ary(3);
+               cd->ElemTyp(0) = A_Str;
+               if (cur_fnc == fnc_lst)
+                  cd->Str(0) = "if (!is_obj_v(r_f.t.d[";
+               else
+                  cd->Str(0) = "if (!is_obj_v((*r_pfp).t.d[";
+               cd->ElemTyp(1) = A_Intgr;
+               cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
+               cd->ElemTyp(2) = A_Str;
+               cd->Str(2) = "]))/* adj invok args for rec-inst */";
+               cd_add(cd);
                cd = alc_ary(6);
                cd->ElemTyp(0) = A_Str;
-               cd->Str(0) = "if (r_signal == 0)/* adj invok args for rec-inst */";
+               cd->Str(0) = "";
                cd->ElemTyp(1) = A_Str;
-               cd->Str(1) = "\n      for(r_signal=";
+               cd->Str(1) = "      for(r_signal=";
                cd->ElemTyp(2) = A_Intgr;
                cd->Intgr(2) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
                cd->ElemTyp(3) = A_Str;
@@ -3726,17 +3742,52 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
       cd_add(cd);
       }
 
+   /*
+    * A class that type inference did not see, such as one whose instance
+    *  reached here through string invocation: look the method up in the
+    *  class's vector table at run time.
+    */
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =                  "   default:";
    cd_add(cd);
+   cd = alc_ary(5);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "      if ((r_rp = vtbl_of(";
+   cd->ElemTyp(1) = A_ValLoc;
+   cd->ValLoc(1) =               recloc;
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =                  ")) != NULL && (fld_idx = fldlookup(r_rp, \"";
+   cd->ElemTyp(3) = A_Str;
+   cd->Str(3) =                  Str0(fld);
+   cd->ElemTyp(4) = A_Str;
+   cd->Str(4) =                  "\")) >= 0)";
+   cd_add(cd);
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "         r_dp = &r_rp->fields[fld_idx];";
+   cd_add(cd);
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "      else {";
+   cd_add(cd);
    cd = alc_ary(3);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =                  "      err_msg(207, &";
+   cd->Str(0) =                  "         err_msg(207, &";
    cd->ElemTyp(1) = A_ValLoc;
    cd->ValLoc(1) =               recloc;
    cd->ElemTyp(2) = A_Str;
    cd->Str(2) =                  ");";
+   cd_add(cd);
+   if (err_conv) {
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =               "         r_must_fail = 1;";
+      cd_add(cd);
+      }
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "         }";
    cd_add(cd);
 
    cd = alc_ary(1);
@@ -3748,6 +3799,17 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =              "   }";
    cd_add(cd);
+
+   if (err_conv) {
+      cd = NewCode(2);
+      cd->cd_id = C_If;
+      cd1 = alc_ary(1);
+      cd1->ElemTyp(0) = A_Str;
+      cd1->Str(0) =               "r_must_fail";
+      cd->Cond = cd1;
+      cd->ThenStmt = sig_cd(on_failure, cur_fnc);
+      cd_add(cd);
+      }
 
    cd = alc_ary(2);
    cd->ElemTyp(0) = A_ValLoc;

@@ -1989,5 +1989,46 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "      return 0;\n");
    fprintf(cfile, "   return strncmp(StrLoc(d) + len - 7, \"__state\", 7) == 0;\n");
    fprintf(cfile, "}\n");
+   /*
+    * is_obj_v - is_obj() of a receiver argument, which may still be
+    *  a variable.  An invocation tests its receiver again with this,
+    *  since its arguments may have been evaluated in a continuation.
+    */
+   fprintf(hfile, "static int is_obj_v(struct descrip d);\n");
+   fprintf(cfile, "\n");
+   fprintf(cfile, "static\nint\nis_obj_v(d)\n   struct descrip d;\n");
+   fprintf(cfile, "{\n");
+   fprintf(cfile, "   struct descrip v;\n\n");
+   fprintf(cfile, "   deref(&d, &v);\n");
+   fprintf(cfile, "   return is_obj(v);\n");
+   fprintf(cfile, "}\n");
+   /*
+    * vtbl_of - the vector table (<class>__oprec) of a class instance,
+    *  found by name as oprec() does.
+    */
+   fprintf(hfile, "static struct b_record *vtbl_of(struct descrip d);\n");
+   fprintf(cfile, "\n");
+   fprintf(cfile, "static\nstruct b_record *\nvtbl_of(d)\n   struct descrip d;\n");
+   fprintf(cfile, "{\n");
+   fprintf(cfile, "   char *s;\n");
+   fprintf(cfile, "   word len, i, n;\n");
+   fprintf(cfile, "   CURTSTATE();\n\n");
+   fprintf(cfile, "   if (!is_obj(d))\n");
+   fprintf(cfile, "      return NULL;\n");
+   fprintf(cfile, "   d = ((struct b_record *)BlkLoc(d))->recdesc->Proc.recname;\n");
+   fprintf(cfile, "   s = StrLoc(d);\n");
+   fprintf(cfile, "   len = StrLen(d) - 7;\n");
+   fprintf(cfile, "   n = egnames - gnames;\n");
+   fprintf(cfile, "   for (i = 0; i < n; i++) {\n");
+   fprintf(cfile, "      if (StrLen(gnames[i]) != len + 7 ||\n");
+   fprintf(cfile, "          strncmp(StrLoc(gnames[i]), s, len) != 0 ||\n");
+   fprintf(cfile, "          strncmp(StrLoc(gnames[i]) + len, \"__oprec\", 7) != 0)\n");
+   fprintf(cfile, "         continue;\n");
+   fprintf(cfile, "      if (globals[i].dword != D_Record)\n");
+   fprintf(cfile, "         return NULL;\n");
+   fprintf(cfile, "      return (struct b_record *)BlkLoc(globals[i]);\n");
+   fprintf(cfile, "      }\n");
+   fprintf(cfile, "   return NULL;\n");
+   fprintf(cfile, "}\n");
 }
 

@@ -2510,6 +2510,51 @@ end
 
 #endif                                  /* MultiProgram */
 
+#if ConcurrentCOMPILER
+"keyword(kname,ce,i) - produce a keyword of ce's thread (compiler subset)"
+function{*} keyword(keyname,ce,i)
+   declare {
+      tended char *kyname;
+      }
+   abstract {
+      return any_value
+      }
+   if !cnv:C_string(keyname,kyname) then runerr(103,keyname)
+   if !is:null(ce) then
+      if !is:coexpr(ce) then runerr(118, ce)
+   if !def:C_integer(i,0) then
+      runerr(101,i)
+   body {
+      struct threadstate *tstate;
+      char *kname = kyname;
+      CURTSTATE();
+
+      tstate = curtstate;
+      if (!is:null(ce) && BlkD(ce,Coexpr)->tstate)
+         tstate = BlkD(ce,Coexpr)->tstate;
+      if (kname[0] == '&') kname++;
+
+      if (strcmp(kname,"tallocated") == 0) {
+         /*
+          * The space used in the thread's current regions, as the
+          *  interpreter reports it.
+          */
+         suspend C_integer (tstate->Curstring->free - tstate->Curstring->base) +
+            (tstate->Curblock->free - tstate->Curblock->base);
+         suspend C_integer (tstate->Curstring->free - tstate->Curstring->base);
+         suspend C_integer (tstate->Curblock->free - tstate->Curblock->base);
+         fail;
+         }
+      else if (strcmp(kname,"current") == 0) {
+         if (is:null(ce))
+            return k_current;
+         return ce;
+         }
+      runerr(205, keyname);
+      }
+end
+#endif                                  /* ConcurrentCOMPILER */
+
 #ifdef Concurrent
 
 /*

@@ -371,6 +371,14 @@ FncDef(fetch,2)
 
 #endif                                  /* MultiProgram */
 
+#if ConcurrentCOMPILER
+   /*
+    * The concurrent compiler has threads but one program: keyword() gives
+    *  the keywords that belong to a thread.
+    */
+   FncDef(keyword,3)
+#endif                                  /* ConcurrentCOMPILER */
+
 /* SQL/ODBC database support */
 #ifdef ISQL
   FncDef(dbcolumns,2)

@@ -1880,6 +1880,19 @@ mrg_store(struct store *src, struct store *dst)
    if (src == NULL)
       return;
 
+   /*
+    * A store that stays across iterations is part of the state that
+    *  must be checked for a fixed point; count the changes made to it.
+    *  Otherwise inference can stop while, for example, the store of a
+    *  resumable keyword still lacks types that reach it later in the
+    *  same pass.
+    */
+   if (dst->perm) {
+      for (i = 0; i < n_gbl + n_loc; ++i)
+         Vpp(ChkMrgTyp(n_icntyp, src->types[i], dst->types[i]));
+      return;
+      }
+
    i = n_gbl + n_loc - 1;
    tv_stores_or(dst, src, 0, i);
 }

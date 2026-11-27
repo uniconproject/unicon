@@ -421,6 +421,19 @@
 
 
 /*
+ * LrgIntsOn is true when a result may become a large integer.  That is
+ * always so in the interpreter.  Compiled code has large integers only
+ * with iconc -fl, or without type inference (-nt), where every value is
+ * a descriptor; otherwise type inference takes every integer to be a C
+ * integer, so a large result must be error 203 instead.
+ */
+#if COMPILER
+   #define LrgIntsOn (largeints || !typinfer)
+#else                                   /* COMPILER */
+   #define LrgIntsOn 1
+#endif                                  /* COMPILER */
+
+/*
  * Construct an integer descriptor.
  */
 #define MakeInt(i,dp)           do { \

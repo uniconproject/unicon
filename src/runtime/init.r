@@ -200,6 +200,7 @@ struct p_frame *pfp = NULL;     /* procedure frame pointer */
 int debug_info;                         /* flag: is debugging info available */
 int err_conv;                           /* flag: is error conversion supported */
 int largeints;                          /* flag: large integers are supported */
+int typinfer;                           /* flag: compiled with type inference */
 
 struct b_coexpr *mainhead;              /* &main */
 

@@ -114,6 +114,8 @@ end
    irslt = div3(x,y, &over_flow);
    if (over_flow) {
 #ifdef LargeInts
+      if (!LrgIntsOn)
+         runerr(203);
       if (big_int_op(3, x, y, &result) == RunError) /* alcbignum failed */
          runerr(0);
       return result;
@@ -156,6 +158,8 @@ ArithOp( / , divide , Divide , RealDivide, list_add /* bogus */)
 #endif                                  /* HAVE_BUILTIN_OVERFLOW */
    if (over_flow) {
 #ifdef LargeInts
+      if (!LrgIntsOn)
+         runerr(203);
       if (big_int_op(1, x, y, &result) == RunError) /* alcbignum failed */
          runerr(0);
       return result;
@@ -243,6 +247,8 @@ ArithOp( % , mod , IntMod , RealMod, list_add /* bogus */ )
 #endif                                  /* HAVE_BUILTIN_OVERFLOW */
    if (over_flow) {
 #ifdef LargeInts
+      if (!LrgIntsOn)
+         runerr(203);
       if (big_int_op(2, x, y, &result) == RunError) /* alcbignum failed */
          runerr(0);
       return result;
@@ -274,6 +280,10 @@ operator{1} - neg(x)
             if (over_flow) {
 #ifdef LargeInts
                struct descrip tmp;
+               if (!LrgIntsOn) {
+                  irunerr(203,x);
+                  errorfail;
+                  }
                MakeInt(x,&tmp);
                if (bigneg(&tmp, &result) == RunError)  /* alcbignum failed */
                   runerr(0);
@@ -368,6 +378,8 @@ end
 #endif                                  /* HAVE_BUILTIN_OVERFLOW */
    if (over_flow) {
 #ifdef LargeInts
+      if (!LrgIntsOn)
+         runerr(203);
       if (big_int_op(0, x, y, &result) == RunError)  /* alcbignum failed */
          runerr(0);
       return result;
@@ -818,6 +830,13 @@ operator{1} ^ powr(x, y)
          inline {
 #ifdef LargeInts
             tended struct descrip ly;
+            if (!LrgIntsOn && Type(x) != T_Lrgint) {
+               int over_flow;
+               C_integer r = iipow(IntVal(x), y, &over_flow);
+               if (over_flow)
+                  runerr(203);
+               return C_integer r;
+               }
             MakeInt ( y, &ly );
             if (bigpow(&x, &ly, &result) == RunError)  /* alcbignum failed */
                runerr(0);

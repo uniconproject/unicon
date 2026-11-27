@@ -250,6 +250,7 @@ void var_dcls()
       fprintf(codefile, "   largeints = 1;\n");
    else
       fprintf(codefile, "   largeints = 0;\n");
+   fprintf(codefile, "   typinfer = %d;\n", do_typinfer ? 1 : 0);
 
 #ifdef Concurrent
      fprintf(codefile, "   struct b_coexpr *curtstate_ce;\n");

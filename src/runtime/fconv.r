@@ -24,6 +24,10 @@ function{1} abs(n)
             if (over_flow) {
 #ifdef LargeInts
                struct descrip tmp;
+               if (!LrgIntsOn) {
+                  irunerr(203,n);
+                  errorfail;
+                  }
                MakeInt(n,&tmp);
                if (bigneg(&tmp, &result) == RunError)  /* alcbignum failed */
                   runerr(0);

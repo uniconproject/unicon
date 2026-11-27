@@ -309,6 +309,7 @@ extern struct descrip amperErrno;
 #endif                                  /* ConcurrentCOMPILER */
    extern struct descrip trashcan;      /* dummy descriptor, never read */
    extern int largeints;                /* flag: large integers supported */
+   extern int typinfer;                 /* flag: compiled with type inference */
 
 #endif                                  /* COMPILER */
 

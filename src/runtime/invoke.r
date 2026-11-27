@@ -36,6 +36,25 @@ int invoke(int nargs, dptr args, dptr rslt, continuation succ_cont)
          RunErr(106, &callee);
       return (*(proc)->ccode.p4iddc)(nargs, args, rslt, succ_cont);
       }
+   else if (is:coexpr(callee)) {
+      /*
+       * C(args) activates C, transmitting the list of the arguments.
+       */
+      tended struct b_list *hp;
+      tended struct descrip lst;
+      struct b_lelem *bp;
+      int i;
+
+      Protect(hp = alclist_raw(nargs, nargs), RunErr(0, NULL));
+      bp = Blk(hp->listhead, Lelem);
+      for (i = 0; i < nargs; i++)
+         deref(&args[i], &bp->lslots[i]);
+      lst.dword = D_List;
+      BlkLoc(lst) = (union block *)hp;
+      if (activate(&lst, BlkD(callee, Coexpr), rslt) == A_Resume)
+         return A_Resume;
+      return A_Continue;
+      }
    else if (is:record(callee)) { /* possible future support for culling */
       RunErr(106, &callee);
       }

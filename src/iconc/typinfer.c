@@ -75,6 +75,8 @@ static void         free_store  (struct store *store);
 static void         free_wktyp  (struct type *typ);
 static void         find_new    (struct node *n);
 static void         gen_inv     (typeinfo_t *prc_typ, nodeptr n);
+static void         act_coexps  (typeinfo_t *xmit, typeinfo_t *coexps,
+                                    struct type *rslt_typ);
 static struct argtyps *get_argtyp  (void);
 static struct store   *get_store   (int clear);
 static struct type    *get_wktyp   (void);
@@ -165,6 +167,7 @@ static struct argtyps *arg_typs = NULL;    /* current arg type array */
 
 static int num_args; /* number of arguments for current operation */
 static int n_vararg; /* size of variable part of arg list to run-time routine */
+static int coexp_arg_lst; /* list type transmitted by C(args) */
 
 static typeinfo_t * any_typ; /* type bit vector with all bits on */
 
@@ -290,6 +293,12 @@ getrusage(RUSAGE_SELF, &ru_in);
    coexp_lst = cur_coexp;
 
    if (do_typinfer) {
+      /*
+       * C(args) builds its argument list at run time. Give that list its
+       *  own type so the arguments can be merged into its elements.
+       */
+      coexp_arg_lst = type_array[list_typ].num_bits++;
+
       /*
        * Go through the  syntax tree for each procedure locating program
        *  points that may create structures at run time. Allocate the
@@ -3133,56 +3142,27 @@ infer_con(struct rentry * rec, nodeptr n)
 }
 
 /*
- * infer_act - perform type inference on coexpression activation.
+ * act_coexps - perform type inference on the activation of the
+ *  co-expressions in "coexps", transmitting a value of type "xmit".
+ *  The types of the results are merged into "rslt_typ".
  */
 static
 void
-infer_act(nodeptr n)
+act_coexps(typeinfo_t *xmit, typeinfo_t *coexps, struct type *rslt_typ)
 {
    int i;
    int j;
    int num_coexp;
-   int sav_nargs;
    int frst_coexp;
    struct store *store;
    struct store *s_store;
    struct store *f_store;
    struct store *e_store;
-   struct type *rslt_typ;
    struct t_coexpr *coexp;
    struct t_coexpr *sv_coexp;
-   struct argtyps *sav_argtyp;
-   struct implement *asgn_impl;
-
-#ifdef TypTrc
-   FILE *trc_save;
-#endif                                  /* TypTrc */
 
    num_coexp = type_array[coexp_typ].num_bits;
    frst_coexp = type_array[coexp_typ].frst_bit;
-
-   infer_nd(Tree1(n));   /* value to transmit */
-   infer_nd(Tree2(n));   /* coexpression */
-
-   /*
-    * Dereference the two arguments. Note that only locals in the
-    *  transmitted value are dereferenced.
-    */
-
-#ifdef TypTrc
-   trc_save = trcfile;
-   trcfile = NULL;  /* don't trace value during dereferencing */
-#endif                                  /* TypTrc */
-
-   deref_lcl(Tree1(n)->type, n->symtyps->types[0]);
-
-#ifdef TypTrc
-   trcfile = trc_save;
-#endif                                  /* TypTrc */
-
-   typ_deref(Tree2(n)->type, n->symtyps->types[1], 0);
-
-   rslt_typ = get_wktyp();
 
    /*
     * Set up a store for the end of the activation and propagate local
@@ -3221,7 +3201,7 @@ infer_act(nodeptr n)
    s_store = succ_store;
    f_store = fail_store;
    for (j = 0; j < num_coexp; ++j) {
-      if (Vcall(bitset(n->symtyps->types[1], frst_coexp + j))) {
+      if (Vcall(bitset(coexps, frst_coexp + j))) {
          coexp = coexp_map[j];
          /*
           * Merge the types of global variables into the "in store" of the
@@ -3235,7 +3215,7 @@ infer_act(nodeptr n)
          for (i = 0; i < n_gbl; ++i)
             Vpp(ChkMrgTyp(n_icntyp, s_store->types[i], store->types[i]));
 
-         Vpp(ChkMrgTyp(n_intrtyp, n->symtyps->types[0], coexp->act_typ));
+         Vpp(ChkMrgTyp(n_intrtyp, xmit, coexp->act_typ));
 
          /*
           * Only perform type inference on the body of a co-expression
@@ -3303,6 +3283,47 @@ infer_act(nodeptr n)
    free_store(s_store);
    succ_store = e_store;
    fail_store = f_store;
+}
+
+/*
+ * infer_act - perform type inference on coexpression activation.
+ */
+static
+void
+infer_act(nodeptr n)
+{
+   int sav_nargs;
+   struct type *rslt_typ;
+   struct argtyps *sav_argtyp;
+   struct implement *asgn_impl;
+
+#ifdef TypTrc
+   FILE *trc_save;
+#endif                                  /* TypTrc */
+
+   infer_nd(Tree1(n));   /* value to transmit */
+   infer_nd(Tree2(n));   /* coexpression */
+
+   /*
+    * Dereference the two arguments. Note that only locals in the
+    *  transmitted value are dereferenced.
+    */
+
+#ifdef TypTrc
+   trc_save = trcfile;
+   trcfile = NULL;  /* don't trace value during dereferencing */
+#endif                                  /* TypTrc */
+
+   deref_lcl(Tree1(n)->type, n->symtyps->types[0]);
+
+#ifdef TypTrc
+   trcfile = trc_save;
+#endif                                  /* TypTrc */
+
+   typ_deref(Tree2(n)->type, n->symtyps->types[1], 0);
+
+   rslt_typ = get_wktyp();
+   act_coexps(n->symtyps->types[0], n->symtyps->types[1], rslt_typ);
 
 
 #ifdef TypTrc
@@ -4673,6 +4694,40 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
          mrg_store(succ_store, store);
          free_store(succ_store);
          }
+
+   /*
+    * Invoking a co-expression activates it, transmitting a list of
+    *  the arguments.  Merge the arguments into that list's elements
+    *  before the co-expression is examined, so a call of a received
+    *  argument still sees the procedure.
+    */
+   if (do_typinfer) {
+      int frst_coexp = type_array[coexp_typ].frst_bit;
+      int num_coexp = type_array[coexp_typ].num_bits;
+      struct type *xmit;
+      struct type *rslt;
+
+      for (i = 0; i < num_coexp; ++i)
+         if (Vcall(bitset(prc_typ->bits, frst_coexp + i)))
+            break;
+      if (i < num_coexp) {
+         xmit = get_wktyp();
+         Vcall(set_typ(xmit->bits,
+            type_array[list_typ].frst_bit + coexp_arg_lst));
+         for (i = 0; i < num_args; ++i)
+            typ_deref(arg_typs->types[i],
+               compnt_array[lst_elem].store->types[coexp_arg_lst], 1);
+         rslt = get_wktyp();
+         succ_store = cpy_store(s_store);
+         act_coexps(xmit->bits, prc_typ->bits, rslt);
+         Vpp(MrgTyp(n_intrtyp, rslt->bits, n->type));
+         ret_flag |= DoesRet | DoesFail;
+         mrg_store(succ_store, store);
+         free_store(succ_store);
+         free_wktyp(rslt);
+         free_wktyp(xmit);
+         }
+      }
 
    /*
     * If error conversion is supported and a non-procedure value

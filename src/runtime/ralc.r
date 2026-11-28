@@ -15,6 +15,10 @@ static struct region *findgap   (struct region *curr, word nbytes);
 #endif                                  /* Concurrent */
 
 extern word alcnum;
+extern word alcmax;
+#ifdef Concurrent
+extern unsigned long coexp_avail;
+#endif                                  /* Concurrent */
 
 #ifndef MultiProgram
 AtomicWord coexp_ser = 2;     /* serial numbers for co-expressions; &main is 1 */
@@ -235,7 +239,7 @@ struct b_coexpr *alccoexp()
 
    MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 
-   if (alcnum > AlcMax) DO_COLLECT(Static);
+   if (alcnum > alcmax) DO_COLLECT(Static);
 
    ep = (struct b_coexpr *)malloc((msize)stksize);
 
@@ -326,6 +330,9 @@ struct b_coexpr *alccoexp()
 
    {
    struct b_coexpr *ep = NULL;
+#ifdef Concurrent
+   unsigned long available;
+#endif                                  /* Concurrent */
    CURTSTATE();
 
    /*
@@ -335,7 +342,7 @@ struct b_coexpr *alccoexp()
 
 MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 
-   if (alcnum > AlcMax) DO_COLLECT(Static);
+   if (alcnum > alcmax) DO_COLLECT(Static);
 
 #ifdef MultiProgram
    if (icodesize > 0) {
@@ -368,6 +375,16 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
       }
 
    alcnum++;            /* increment allocation count since last g.c. */
+
+#ifdef Concurrent
+   /*
+    * Reading the available memory can mean reading /proc/meminfo, so
+    *  it is read once and kept until the next collection clears it.
+    */
+   if (coexp_avail == 0)
+      coexp_avail = memorysize(1);
+   available = coexp_avail;
+#endif                                  /* Concurrent */
 
    MUTEX_UNLOCKID(MTX_ALCNUM);
 
@@ -403,7 +420,6 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
       ReturnErrNum(307, NULL);
 
    {
-   unsigned long available = memorysize(1);
    word size;
    int nthreads = ATOMIC_LOAD(NARthreads);
    if (nthreads <= 32)       size = available * 0.005;

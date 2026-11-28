@@ -73,6 +73,10 @@ word coll_blk = 0;              /* collections in block region */
 word coll_tot = 0;              /* total collections */
 #endif                          /* MultiProgram */
 word alcnum = 0;                /* co-expressions allocated since g.c. */
+word alcmax = AlcMax;           /* co-expressions allowed before a g.c. */
+#ifdef Concurrent
+unsigned long coexp_avail = 0;  /* available memory, read since last g.c. */
+#endif                          /* Concurrent */
 
 dptr *quallist;                 /* string qualifier list */
 dptr *qualfree;                 /* qualifier list free pointer */
@@ -565,6 +569,9 @@ void initalloc(word codesize)
    coll_tot++;
 
    alcnum = 0;
+#ifdef Concurrent
+   coexp_avail = 0;
+#endif                          /* Concurrent */
 
    /*
     * Garbage collection cannot be done until initialization is complete.
@@ -1624,6 +1631,7 @@ static void cofree()
    {
    register struct b_coexpr **ep, *xep;
    register struct astkblk *abp, *xabp;
+   word live = 0;
 
    /*
     * Reset the type for &main.
@@ -1673,7 +1681,26 @@ static void cofree()
       else {
          BlkType(*ep) = T_Coexpr;
          ep = &(*ep)->nextstk;
+         live++;
          }
+      }
+
+   /*
+    * A collection marks every live co-expression, so a program that
+    *  keeps many alive would spend its time collecting if one came
+    *  every AlcMax creations.  Allow twice the survivors before the
+    *  next one, but keep the new stacks to a quarter of the memory
+    *  that is available.
+    */
+   alcmax = AlcMax;
+   if (live > AlcMax / 2) {
+      unsigned long avail = memorysize(1);
+      word cap = (avail && stksize > 0) ? avail / 4 / stksize : 4 * AlcMax;
+      alcmax = 2 * live;
+      if (alcmax > cap)
+         alcmax = cap;
+      if (alcmax < AlcMax)
+         alcmax = AlcMax;
       }
    }
 

@@ -19,7 +19,7 @@ static int escape               (char **str_ptr,int *nchars_ptr);
  * Macros used by escape() to advance to the next character and to
  *  test the kind of character.
  */
-#define NextChar(c) ((*nchars_ptr)--, c = *(*str_ptr)++)
+#define NextChar(c) ((*nchars_ptr)--, c = (unsigned char)*(*str_ptr)++)
 #define isoctal(c) ((c)>='0'&&(c)<='7') /* macro to test for octal digit */
 
 
@@ -136,7 +136,11 @@ int prt_i_str(FILE *f, char *s, int len)
    n_chars = 0;
    while (len-- > 0) {
       ++n_chars;
-      c = *s++;
+      /*
+       * A byte above 127 is a negative char; taken as such, it printed
+       *  as a sign-extended octal escape, garbling the literal.
+       */
+      c = (unsigned char)*s++;
       if (c == '\\')
          c = escape(&s, &len);
       switch (c) {

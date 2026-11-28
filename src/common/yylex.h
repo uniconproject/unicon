@@ -19,6 +19,7 @@ static  int             bufcmp          (char *s);
 static  struct toktab   *findres        (void);
 static  struct toktab   *getident       (int ac,int *cc);
 static  struct toktab   *getnum         (int ac,int *cc);
+static  void            sfxscale        (int power);
 static  struct toktab   *getstring      (int ac,int *cc);
 static  int             setfilenm       (int c);
 static  int             setlineno       (void);
@@ -364,6 +365,7 @@ static struct toktab *getnum(int ac, int *cc)
    register int c;
    register unsigned int r, state;
    int realflag, n, dummy;
+   int sfx = 0;                 /* power of 1024 given by a suffix */
 
    c = ac;
    if (c == '.') {
@@ -389,6 +391,27 @@ static struct toktab *getnum(int ac, int *cc)
                if (r < 2 || r > 36)
                   tfatal("invalid radix for integer literal", (char *)NULL);
                continue;
+               }
+            /*
+             * As in unicon, a suffix k, m, g, t or p scales an integer by
+             *  that power of 1024.  A letter followed by more of a word is
+             *  not a suffix but the start of the next token, as in 1to 3.
+             */
+            switch (c) {
+               case 'k': case 'K': sfx = 1; break;
+               case 'm': case 'M': sfx = 2; break;
+               case 'g': case 'G': sfx = 3; break;
+               case 't': case 'T': sfx = 4; break;
+               case 'p': case 'P': sfx = 5; break;
+               }
+            if (sfx) {
+               n = NextChar;
+               if (isalnum(n) || n == '_') {
+                  PushChar(n);          /* the letter starts the next token */
+                  sfx = 0;
+                  }
+               else
+                  c = n;
                }
             break;
          case 1:                /* fractional part */
@@ -439,8 +462,45 @@ static struct toktab *getnum(int ac, int *cc)
       yylval = RealNode(yytext_install(&lex_sbuf));
       return T_Real;
       }
+   if (sfx)
+      sfxscale(sfx);
    yylval = IntNode(yytext_install(&lex_sbuf));
    return T_Int;
+   }
+
+/*
+ * sfxscale - multiply the decimal digits being built in lex_sbuf by
+ *  1024 to the given power.  The digits may stand for a large integer,
+ *  so the product is formed in decimal.
+ */
+static void sfxscale(int power)
+   {
+   char *d, *s;
+   int len, i, carry, v;
+
+   len = lex_sbuf.endimage - lex_sbuf.strtimage;
+   d = alloc(len + 16 * power + 1);
+   memcpy(d, lex_sbuf.strtimage, len);
+   while (power-- > 0) {
+      carry = 0;
+      for (i = len - 1; i >= 0; i--) {
+         v = (d[i] - '0') * 1024 + carry;
+         d[i] = '0' + v % 10;
+         carry = v / 10;
+         }
+      while (carry > 0) {
+         memmove(d + 1, d, len++);
+         d[0] = '0' + carry % 10;
+         carry /= 10;
+         }
+      }
+   while (len > 1 && d[0] == '0') {     /* 0k is 0 */
+      memmove(d, d + 1, --len);
+      }
+   lex_sbuf.endimage = lex_sbuf.strtimage;
+   for (s = d; s < d + len; s++)
+      AppChar(lex_sbuf, *s);
+   free(d);
    }
 
 /*

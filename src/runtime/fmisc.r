@@ -1420,6 +1420,76 @@ end
 "variable(s) - find the variable with name s and return a"
 " variable descriptor which points to its value."
 
+#if COMPILER
+/*
+ * The compiler has one program, but it can still look i levels up and
+ *  in another co-expression: variable("self", , 1) in a constructor's
+ *  initially is how a class hands back an existing object.
+ */
+function{0,1} variable(s,c,i)
+
+   if !cnv:C_string(s) then
+      runerr(103, s)
+   if !def:C_integer(i,0) then
+      runerr(101,i)
+
+   abstract {
+      return variable
+      }
+
+   body {
+      int rv;
+      int other = 0;
+      struct p_frame *save_pfp, *fp;
+      dptr save_argp, ap;
+      CURTSTATE_AND_CE();
+
+      if (i < 0) {
+         irunerr(205, i);
+         errorfail;
+         }
+      if (is:null(c) || BlkLoc(c) == BlkLoc(k_current)) {
+         fp = pfp;
+         ap = glbl_argp;
+         }
+      else if (!is:coexpr(c)) {
+         runerr(118, c);
+         }
+      else {
+         fp = BlkD(c,Coexpr)->es_pfp;
+         ap = BlkD(c,Coexpr)->es_argp;
+         other = 1;
+         }
+
+      /*
+       * A frame keeps its caller's frame and argument pointers.
+       */
+      while (i--) {
+         if (fp == NULL)
+            fail;
+         ap = fp->old_argp;
+         fp = fp->old_pfp;
+         }
+      if (fp == NULL)
+         fail;
+
+      save_pfp = pfp;
+      save_argp = glbl_argp;
+      pfp = fp;
+      glbl_argp = ap;
+      rv = getvar(s, &result);
+      pfp = save_pfp;
+      glbl_argp = save_argp;
+
+      if (rv == Failed)
+         fail;
+      if (other && (rv == LocalName || rv == StaticName))
+         Deref(result);
+      return result;
+      }
+end
+
+#else                                   /* COMPILER */
 #ifdef MultiProgram
 function{0,1} variable(s,c,i,trap_local)
 #else                                   /* MultiProgram */
@@ -1521,6 +1591,7 @@ function{0,1} variable(s)
          fail;
       }
 end
+#endif                                  /* COMPILER */
 
 
 "fieldnames(r) - generate the fieldnames of record r"

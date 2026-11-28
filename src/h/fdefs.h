@@ -166,7 +166,11 @@ FncDefV(writes)
    FncDef(display,2)
    FncDef(name,1)
    FncDef(proc,2)
+#if COMPILER
+   FncDef(variable,3)
+#else                                   /* COMPILER */
    FncDef(variable,1)
+#endif                                  /* COMPILER */
 #endif                                  /* MultiProgram */
 
 /*

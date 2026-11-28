@@ -27,11 +27,14 @@ procedure yyvarlists(node)
          if node.label == "varlist2" then {
             yyprint("\n")
             every yyprint(node.children[1 to 3])
+            # end the initializer, so the body cannot run on from it
+            yyprint(";")
             }
          else if node.label == "varlist4" then {
             yyvarlists(node.children[1])
             yyprint("\n")
             every yyprint(node.children[3 to 5])
+            yyprint(";")
             }
          else if *node.children > 0 then {
             every yyvarlists(!node.children)

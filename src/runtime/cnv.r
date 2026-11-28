@@ -1195,11 +1195,9 @@ static int ston(dptr sptr, union numeric *result)
 
 #ifdef LargeInts
    /*
-    * Test for bignum.
+    * Test for bignum.  As in the conversion of a real, a large integer is
+    *  made even in code compiled without -fl.
     */
-#if COMPILER
-   if (largeints)
-#endif                                  /* COMPILER */
       if (!realflag) {
          int rv;
          /* There are two possible reasons for being here:

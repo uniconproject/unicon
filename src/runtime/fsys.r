@@ -2122,8 +2122,10 @@ function{0,1} read(f)
           do {
              DEC_NARTHREADS;
              if ((slen = sock_getstrg(sbuf, MaxReadStr, &f)) == -1) {
-                /* EOF is no error */
+                /* EOF is no error; a last line without newline is a line */
                 INC_NARTHREADS_CONTROLLED;
+                if (StrLen(s) > 0)
+                   return s;
                 fail;
                 }
              INC_NARTHREADS_CONTROLLED;
@@ -2133,6 +2135,7 @@ function{0,1} read(f)
                   set_ssh_errortext(BlkD(f,File)->fd.sshf->sess, 1334);
 #endif                                  /* HAVE_LIBSSH */
                 /* else sock_getstrg already set errornumber/text */
+                sock_putback(&f, StrLoc(s), StrLen(s));
                 fail;
                 }
              if (slen == 1 && *sbuf == '\n')
@@ -2648,6 +2651,7 @@ function{0,1} reads(f,i)
                        }
 #endif                                  /* HAVE_LIBSSH */
                     /* else sock_getstrg sets errortext */
+                    sock_putback(&f, StrLoc(s), StrLen(s));
                     fail;
                    }
 

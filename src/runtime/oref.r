@@ -178,13 +178,16 @@ operator{*} ! bang(underef x -> dx)
                 do {
                   DEC_NARTHREADS;
                   if ((slen = sock_getstrg(sbuf, MaxReadStr, &dx)) == -1) {
-                    /* EOF is no error */
+                    /* EOF is no error; a last line without newline is a line */
                     INC_NARTHREADS_CONTROLLED;
+                    if (StrLen(result) > 0)
+                      break;
                     fail;
                   }
                   INC_NARTHREADS_CONTROLLED;
                   if (slen == -3) {
                     /* sock_getstrg sets errornumber/text */
+                    sock_putback(&dx, StrLoc(result), StrLen(result));
                     fail;
                   }
                   if (slen == 1 && *sbuf == '\n')

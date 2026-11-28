@@ -1,0 +1,58 @@
+#
+# A line read from a non-blocking TLS socket arrives whole when the
+# peer sends it in two records, and the last bytes arrive when the
+# peer closes before a newline.
+#
+
+link tlsutil
+
+global port, skey, scert, ca
+
+procedure main()
+   local sock, s
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   skey := "key=./data/unicon-server.key"
+   scert := "cert=./data/unicon-server.crt"
+   ca := "ca=./data/unicon-ca.crt"
+
+   port := tls_port()
+   tls_server_ready := &null
+   thread server()
+   tls_wait()
+   delay(300)                   # until the server listens
+
+   sock := open(port, "ne", 5000, ca) | stop("client open: ", &errortext)
+   fcntl(sock, "F", "d") | stop("fcntl: ", &errortext)
+   s := retry(read, sock)
+   write("records: ", if s == "abcdef" then "ok" else image(s))
+   s := retry(read, sock)
+   write("closed: ", if s == "ghi" then "ok" else image(s))
+   close(sock)
+end
+
+procedure server()
+   local sock
+   tls_server_ready := 1
+   sock := open(port, "nae", skey, scert, ca) | stop("server open: ", &errortext)
+   writes(sock, "abc")
+   delay(100)
+   writes(sock, "def\n")
+   writes(sock, "ghi")
+   delay(100)
+   close(sock)
+end
+
+procedure retry(f, a)
+   local s
+   every 1 to 3000 do {
+      if s := f(a) then
+         return s
+      delay(1)
+      }
+   stop("gave up waiting")
+end

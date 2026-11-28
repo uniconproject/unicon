@@ -925,11 +925,15 @@ operator{0,1} <<@ rcvbk(x,y)
             if ((slen = sock_getstrg(sbuf, MaxReadStr, &y)) == -1) {
                /*IntVal(amperErrno) = errno; */
                INC_NARTHREADS_CONTROLLED;
+               if (StrLen(s) > 0)
+                  return s;
                fail;
                }
             INC_NARTHREADS_CONTROLLED;
-            if (slen == -3)
+            if (slen == -3) {
+               sock_putback(&y, StrLoc(s), StrLen(s));
                fail;
+               }
             if (slen == 1 && *sbuf == '\n')
                break;
             rlen = slen < 0 ? (word)MaxReadStr : slen;

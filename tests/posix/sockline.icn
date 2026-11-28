@@ -1,0 +1,91 @@
+#
+# Lines read from a non-blocking socket arrive whole, however the
+# peer's writes split them: a line in two sends, a line longer than
+# one read() piece, and a last line the peer closes before ending.
+# ready() starts with the part of a line that a failed read() kept.
+# With no count it returns that whole part, however long, and the
+# bytes that arrived on the socket after it was saved.  The child
+# waits for the parent before it ends a line, so the parent sees it
+# unfinished however slow the machine is.
+#
+
+$include "posix.icn"
+
+procedure main()
+   local L, pid
+
+   L := filepair() | stop("Couldn't get filepair: ", sys_errstr(&errno))
+   pid := fork() | stop("Couldn't fork")
+   if pid = 0 then {
+      close(L[1])
+      child(L[2])
+      }
+   else {
+      close(L[2])
+      parent(L[1])
+      }
+end
+
+procedure parent(in)
+   local s
+
+   fcntl(in, "F", "d")
+   s := retry(read, in)
+   write("split: ", if s == "abcd" then "ok" else image(s))
+   s := retry(read, in)
+   write("long: ", if s == repl("x", 700) || "y" then "ok" else image(s))
+   select(in, 5000)
+   if read(in) then
+      stop("bulk: line")
+   write(in, "more")
+   select(in, 5000)
+   s := ready(in)
+   write("bulk: ", if s == repl("p", 2000) || "qr" then "ok" else image(s))
+   write(in, "got")
+   select(in, 5000)
+   if s := read(in) then
+      write("held: read ", image(s))
+   else {
+      s := ready(in, 4)
+      write("held: ", if s == "ef" then "ok" else image(s))
+      }
+   write(in, "go")
+   s := retry(read, in)
+   write("rest: ", if s == "gh" then "ok" else image(s))
+   s := retry(reads, in, 10)
+   write("closed: ", if s == "tail" then "ok" else image(s))
+   write("eof: ", if read(in) then "more" else "ok")
+end
+
+#
+# Call f(a, b) until it succeeds; a non-blocking read fails while the
+# rest of its line is still on the way.
+#
+procedure retry(f, a, b)
+   local s
+   every 1 to 2000 do {
+      if s := f(a, b) then
+         return s
+      delay(1)
+      }
+   stop("gave up waiting")
+end
+
+procedure child(out)
+   writes(out, "ab")
+   delay(50)
+   write(out, "cd")
+   writes(out, repl("x", 700))
+   delay(50)
+   write(out, "y")
+   writes(out, repl("p", 2000))
+   read(out)                    # "more": the parent has saved the p's
+   writes(out, "qr")
+   read(out)                    # "got": ready() has taken them
+   writes(out, "ef")
+   read(out)                    # wait until the parent has checked "ef"
+   write(out, "gh")
+   writes(out, "tail")
+   delay(50)
+   exit(0)
+end

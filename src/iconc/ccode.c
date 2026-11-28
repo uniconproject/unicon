@@ -182,6 +182,16 @@ struct freetmp *freetmp_pool = NULL;
 static char frm_prfx[PrfxSz + 1];/* prefix for procedure frame */
 static char *lastfiln;       /* last file name set in code */
 static int lastline;         /* last line number set in code */
+/*
+ * For x.m ! L the receiver x is passed as self when x.m is a method.
+ *  gen_apply() names the field node of its callee in apply_fld; the
+ *  code for that field reference leaves the location of x in
+ *  apply_rec_loc.
+ */
+static struct node *apply_nd = NULL;
+static struct node *apply_fld = NULL;
+static struct val_loc *apply_rec_loc = NULL;
+static struct val_loc *apply_keep_rec(struct val_loc *rec_loc);
 static int nargs_less_signal;  /* invoke() takes one argument fewer when r_signal is set */
 
 #ifdef OptimizePoll
@@ -2362,10 +2372,28 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    {
    struct val_loc *callee;
    struct val_loc *lst;
+   struct val_loc *self = NULL;
    struct code *arg_lst;
    struct code *on_ret;
    struct c_fnc *fnc;
    struct tmplftm tmplftm;
+   struct node *fld;
+   struct node *sav_apply_nd = apply_nd;
+   struct node *sav_apply_fld = apply_fld;
+   struct val_loc *sav_apply_rec_loc = apply_rec_loc;
+
+   /*
+    * x.m ! L passes x as self when x.m is a method.  The translator
+    *  writes g().m ! L as ((__1 := g()) & __1.m) ! L, so look for the
+    *  field reference at the end of a conjunction.
+    */
+   fld = Tree0(n);
+   while (fld->n_type == N_InvOp && Val0(fld) == 2 && Impl1(fld)->op != NULL &&
+         strcmp(Impl1(fld)->op, "&") == 0)
+      fld = Tree3(fld);
+   apply_nd = n;
+   apply_fld = (fld->n_type == N_Field) ? fld : NULL;
+   apply_rec_loc = NULL;
 
    /*
     * Generate code to compute the two operands.
@@ -2380,6 +2408,10 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    tmplftm.cur_status = InUse;
    tmplftm.lifetime = n;
    callee = gencode(n, Tree0(n), tmp_loc(alc_tmp(1, &tmplftm)));
+   self = apply_rec_loc;
+   apply_nd = sav_apply_nd;
+   apply_fld = sav_apply_fld;
+   apply_rec_loc = sav_apply_rec_loc;
    lst = gencode(n, Tree1(n), NULL);
    rslt = chk_alc(rslt, n->lifetime);
    setloc(n);
@@ -2387,7 +2419,7 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    /*
     * Construct argument list for apply().
     */
-   arg_lst = alc_ary(6);
+   arg_lst = alc_ary(self ? 8 : 6);
    arg_lst->ElemTyp(0) = A_Str;
    arg_lst->Str(0) =                   "&";
    arg_lst->ElemTyp(1) = A_ValLoc;
@@ -2400,6 +2432,12 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    arg_lst->Str(4) =                   ", &";
    arg_lst->ElemTyp(5) = A_ValLoc;
    arg_lst->ValLoc(5) =                rslt;
+   if (self) {
+      arg_lst->ElemTyp(6) = A_Str;
+      arg_lst->Str(6) =                ", &";
+      arg_lst->ElemTyp(7) = A_ValLoc;
+      arg_lst->ValLoc(7) =             self;
+      }
 
    /*
     * Generate code to call apply(). Assume the operation can suspend and
@@ -2412,7 +2450,8 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    on_ret->next = NULL;
    on_ret->prev = NULL;
    fnc = alc_fnc();          /* success continuation */
-   callo_add("apply", DoesFail | DoesRet | DoesSusp, fnc, 1, arg_lst, on_ret);
+   callo_add(self ? "apply_self" : "apply", DoesFail | DoesRet | DoesSusp, fnc,
+      1, arg_lst, on_ret);
    callc_add(fnc);
    cur_fnc = fnc;            /* subsequent code goes in the continuation */
    on_failure = &resume;
@@ -3183,6 +3222,8 @@ invok_method(struct node * n, struct vtbl * vtbl, struct val_loc * rslt)
          }
       }
    setloc(fld);
+   if (n == apply_fld)
+      apply_rec_loc = apply_keep_rec(rloc);
 
    /*
     * Generate code to ensure the operand is a record.
@@ -3327,6 +3368,8 @@ invok_methods(struct node * n, struct gentry ** gents, int ncls, struct val_loc 
          deref_fld(rec_loc);
       }
    setloc(fld);
+   if (n == apply_fld)
+      apply_rec_loc = apply_keep_rec(rec_loc);
    /*
     * Make sure the operand is a record.
     */
@@ -3542,6 +3585,8 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
          deref_fld(recloc);
       }
    setloc(fld);
+   if (n == apply_fld)
+      apply_rec_loc = apply_keep_rec(recloc);
 
    /*
     * Generate code for declarations and get a record block pointer that
@@ -3975,6 +4020,23 @@ invok(struct node * p, struct node * n, struct val_loc * rslt)
    return vloc;
 }
 
+/*
+ * apply_keep_rec - copy the receiver of x.m ! L to a temporary that
+ *  lasts until apply_self() is called; the receiver's own location
+ *  may hold the callee next.
+ */
+static struct val_loc *apply_keep_rec(struct val_loc *rec_loc)
+{
+   struct tmplftm tmplftm;
+   struct val_loc *self;
+
+   tmplftm.cur_status = InUse;
+   tmplftm.lifetime = apply_nd;
+   self = tmp_loc(alc_tmp(1, &tmplftm));
+   deref_cd(rec_loc, self);
+   return self;
+}
+
 #define NodeIsFldInvok(n) ((n)->n_type == N_Invok || (n)->n_type == N_InvRec ||\
    (n)->n_type == N_InvProc || (n)->n_type == N_Apply)
 
@@ -4003,6 +4065,8 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
    rec = Tree0(n);
    fld = Tree1(n);
 
+   if (n == apply_fld)
+      p = apply_nd;      /* the callee of x.m ! L, maybe inside a & */
    if (p && NodeIsFldInvok(p)) {
       if ((tmploc = invok(p, n, rslt)) != NULL)
          return tmploc;

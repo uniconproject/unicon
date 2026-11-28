@@ -1115,6 +1115,7 @@ int unix_tty_set_raw            (int fd, int raw);
 
    struct b_refresh *alcrefresh (int na, int nl, int nt, int wk_sz);
    int  apply                   (dptr, dptr, dptr, continuation);
+   int  apply_self              (dptr, dptr, dptr, dptr, continuation);
    void atrace                  (void);
    void ctrace                  (void);
    void dynrec_start_set        (word);

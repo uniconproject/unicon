@@ -213,13 +213,21 @@ procedure cfy(ifname, ofname)
             s[m+5:m+9] := ""
             #
             # iconc passes self to a method itself, so the self that
-            # self.initially(self, args) gives is one too many.
+            # self.initially(self, args) gives is one too many. The
+            # variable-argument forms already put self in the list,
+            # and self.initially!(...) adds it again.
             #
             if m := find("self.initially(self", s) then {
                if s[m+19] == "," then
                   s[m+15:m+20] := ""
                else if s[m+19] == ")" then
                   s[m+15:m+19] := ""
+               }
+            else if m := find("self.initially!([self,", s) then
+               s[m+17:m+22] := ""
+            else if m := find("self.initially!(push(", s) then {
+               if n := find(",self))", s, m) then
+                  s := s[1:m+16] || s[m+21:n] || ")" || s[n+7:0]
                }
             }
          write(fo, s)

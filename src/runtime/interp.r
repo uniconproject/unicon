@@ -1638,11 +1638,11 @@ mark:
             newefp->ef_gfp = gfp;
             newefp->ef_efp = efp;
             newefp->ef_ilevel = ilevel;
-            InterpEVValS((word *) ripc.opnd, E_Syntax);/* -new- */
+            InterpEVValS((word *) ripc.opnd, e_syntax);/* -new- */
             rsp += Wsizeof(*efp);
             efp = newefp;
             gfp = 0;
-            InterpEVVal(newefp->ef_failure.opnd, E_Operand);
+            InterpEVVal(newefp->ef_failure.opnd, e_operand);
             break;
 
          case Op_Mark0:         /* create expression frame with 0 ipl */
@@ -1652,11 +1652,11 @@ mark0:
             newefp->ef_gfp = gfp;
             newefp->ef_efp = efp;
             newefp->ef_ilevel = ilevel;
-            InterpEVValS((word *) ripc.opnd, E_Syntax);/* -new- */
+            InterpEVValS((word *) ripc.opnd, e_syntax);/* -new- */
             rsp += Wsizeof(*efp);
             efp = newefp;
             gfp = 0;
-            InterpEVVal(newefp->ef_failure.opnd, E_Operand);
+            InterpEVVal(newefp->ef_failure.opnd, e_operand);
             break;
 
          case Op_Unmark:        /* remove expression frame */
@@ -1674,7 +1674,7 @@ mark0:
              * Remove any suspended C generators.
              */
 Unmark_uw:
-            InterpEVValS((word *) ripc.opnd - 1, E_Syntax); /* -new- */
+            InterpEVValS((word *) ripc.opnd - 1, e_syntax); /* -new- */
             if (efp->ef_ilevel < ilevel) {
                --ilevel;
                ExInterp_sp;
@@ -1845,7 +1845,7 @@ Lsusp_uw:
 #if e_psusp
             value_tmp = *(dptr)(rsp - 1);       /* argument */
             Deref0(value_tmp);
-            InterpEVValD(&value_tmp, E_Psusp);
+            InterpEVValD(&value_tmp, e_psusp);
 #endif                                  /* E_Psusp */
 
             svalp = (dptr)(rsp - 1);
@@ -2089,7 +2089,7 @@ efail_noev:
                   goto efail;
 
                if (pfp != NULL &&  sp != rsp)
-                  InterpEVValS((word *) ripc.opnd - 1, E_Syntax); /* -new- */
+                  InterpEVValS((word *) ripc.opnd - 1, e_syntax); /* -new- */
 
                InterpPoll();
                continue;                   /* poll */

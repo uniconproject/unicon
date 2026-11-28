@@ -1723,7 +1723,12 @@ function{1,*} paramnames(ce,i)
    else if is:proc(ce) then inline {
       int j, np;
       struct b_proc *cproc = BlkD(ce, Proc);
-      /* do built-ins (ndynam < 0) have readable parameter names? maybe not.*/
+      /*
+       * Built-ins (ndynam == -1) store only the procedure name.
+       *  Record constructors (ndynam < -1) do have names in lnames.
+       */
+      if (cproc->ndynam == -1)
+         fail;
       np = abs((int)cproc->nparam);
       for(j = 0; j < np; j++) {
          result = cproc->lnames[j];
@@ -1762,6 +1767,8 @@ function{1,*} paramnames(ce,i)
 
       arg = &((dptr)thePfp)[-(thePfp->pf_nargs) - 1];
       cproc = BlkD(arg[0], Proc);
+      if (cproc->ndynam == -1)   /* built-in: no parameter names */
+         fail;
       np = abs((int)cproc->nparam);
       for(j = 0; j < np; j++) {
          result = cproc->lnames[j];
@@ -2533,6 +2540,166 @@ struct b_proc *frame_proc(dptr ce, word i)
       return NULL;
    return PFDebug(*fp)->proc;
    }
+
+"globalnames(ce) - produce the names of identifiers global to ce"
+
+function{*} globalnames(ce)
+   if !is:null(ce) then
+      if !is:coexpr(ce) then runerr(118, ce)
+   abstract {
+      return string
+      }
+   body {
+      int j;
+
+      /*
+       * The globals display() shows come first; the rest are there
+       *  only for string invocation.
+       */
+      for (j = 0; j < n_dispglobals; j++)
+         suspend gnames[j];
+      fail;
+      }
+end
+
+"localnames(ce,i) - produce the names of local variables"
+" in the procedure activation i levels up in ce"
+
+function{*} localnames(ce,i)
+   if is:proc(ce) then {
+      abstract {
+         return string
+         }
+      inline {
+         int j, np;
+         struct b_proc *cproc = BlkD(ce, Proc);
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->ndynam; j++)
+            suspend cproc->lnames[j + np];
+         fail;
+         }
+      }
+   else {
+      if !is:null(ce) then
+         if !is:coexpr(ce) then runerr(118, ce)
+      if !def:C_integer(i,0) then
+         runerr(101, i)
+      abstract {
+         return string
+         }
+      body {
+         int j, np;
+         struct b_proc *cproc;
+
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
+         if ((cproc = frame_proc(is:null(ce) ? NULL : &ce, i)) == NULL)
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->ndynam; j++)
+            suspend cproc->lnames[j + np];
+         fail;
+         }
+      }
+end
+
+"staticnames(ce,i) - produce the names of static variables"
+" in the procedure activation i levels up in ce"
+
+function{*} staticnames(ce,i)
+   if is:proc(ce) then {
+      abstract {
+         return string
+         }
+      inline {
+         int j, np;
+         struct b_proc *cproc = BlkD(ce, Proc);
+         if (cproc->ndynam < 0)   /* C function */
+            runerr(118, ce);
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->nstatic; j++)
+            suspend cproc->lnames[j + np + cproc->ndynam];
+         fail;
+         }
+      }
+   else {
+      if !is:null(ce) then
+         if !is:coexpr(ce) then runerr(118, ce)
+      if !def:C_integer(i,0) then
+         runerr(101, i)
+      abstract {
+         return string
+         }
+      body {
+         int j, np;
+         struct b_proc *cproc;
+
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
+         if ((cproc = frame_proc(is:null(ce) ? NULL : &ce, i)) == NULL)
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->nstatic; j++)
+            suspend cproc->lnames[j + np + cproc->ndynam];
+         fail;
+         }
+      }
+end
+
+"paramnames(ce,i) - produce the names of the parameters"
+" in the procedure activation i levels up in ce"
+
+function{*} paramnames(ce,i)
+   if is:proc(ce) then {
+      abstract {
+         return string
+         }
+      inline {
+         int j, np;
+         struct b_proc *cproc = BlkD(ce, Proc);
+         /*
+          * Built-ins (ndynam == -1) store only the procedure name.
+          *  Record constructors (ndynam < -1) do have names in lnames.
+          */
+         if (cproc->ndynam == -1)
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < np; j++)
+            suspend cproc->lnames[j];
+         fail;
+         }
+      }
+   else {
+      if !is:null(ce) then
+         if !is:coexpr(ce) then runerr(118, ce)
+      if !def:C_integer(i,0) then
+         runerr(101, i)
+      abstract {
+         return string
+         }
+      body {
+         int j, np;
+         struct b_proc *cproc;
+
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
+         if ((cproc = frame_proc(is:null(ce) ? NULL : &ce, i)) == NULL)
+            fail;
+         if (cproc->ndynam == -1)   /* built-in: no parameter names */
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < np; j++)
+            suspend cproc->lnames[j];
+         fail;
+         }
+      }
+end
 #endif                                  /* COMPILER */
 
 #if ConcurrentCOMPILER

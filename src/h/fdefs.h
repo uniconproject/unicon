@@ -371,6 +371,17 @@ FncDef(fetch,2)
 
 #endif                                  /* MultiProgram */
 
+#if COMPILER
+   /*
+    * The compiler has one program; the procedure of an activation is
+    *  known in a program compiled with -fd.
+    */
+   FncDef(globalnames,1)
+   FncDef(localnames,2)
+   FncDef(staticnames,2)
+   FncDef(paramnames,2)
+#endif                                  /* COMPILER */
+
 #if ConcurrentCOMPILER
    /*
     * The concurrent compiler has threads but one program: keyword() gives

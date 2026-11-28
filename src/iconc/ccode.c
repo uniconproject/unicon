@@ -182,6 +182,7 @@ struct freetmp *freetmp_pool = NULL;
 static char frm_prfx[PrfxSz + 1];/* prefix for procedure frame */
 static char *lastfiln;       /* last file name set in code */
 static int lastline;         /* last line number set in code */
+static int nargs_less_signal;  /* invoke() takes one argument fewer when r_signal is set */
 
 #ifdef OptimizePoll
 static struct code *lastpoll;
@@ -1062,7 +1063,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                cd->ElemTyp(1) = A_Intgr;
                cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
                cd->ElemTyp(2) = A_Str;
-               cd->Str(2) = "]))/* adj invok args for rec-inst */";
+               cd->Str(2) = "])) { /* adj invok args for rec-inst */";
                cd_add(cd);
                cd = alc_ary(6);
                cd->ElemTyp(0) = A_Str;
@@ -1089,6 +1090,15 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                   cd->Str(5) = "; r_signal++)\n         "
                      "(*r_pfp).t.d[r_signal] = (*r_pfp).t.d[r_signal+1];";
                cd_add(cd);
+               /*
+                * A record field gets one argument fewer: r_signal says
+                *  whether self was taken out, and invoke() is told.
+                */
+               cd = alc_ary(1);
+               cd->ElemTyp(0) = A_Str;
+               cd->Str(0) = "      r_signal = 1;\n      }\n   else\n      r_signal = 0;";
+               cd_add(cd);
+               nargs_less_signal = 1;
                /*
                 * Emit some info about argument-list params into the
                 * code stream. This is only a debugging convenience.
@@ -1121,6 +1131,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
             rslt = chk_alc(rslt, max_lftm(n->lifetime, n->intrnl_lftm));
             mk_callop( "invoke", DoesRet | DoesFail | DoesSusp, frst_arg, nargs,
                rslt, 0);
+            nargs_less_signal = 0;
             }
          break;
 
@@ -2895,8 +2906,20 @@ static void mk_callop(char *oper_nm, int ret_flag, struct val_loc *arg1rslt,
       arg_lst = alc_ary(n);
       n = 0;
       if (!optim) {
-         arg_lst->ElemTyp(n) = A_Intgr;       /* number of arguments */
-         arg_lst->Intgr(n) = nargs;
+         if (nargs_less_signal) {
+            /*
+             * The argument count is nargs, less one when r_signal is set.
+             */
+            char *s = alloc(32);
+
+            sprintf(s, "%d - r_signal", nargs);
+            arg_lst->ElemTyp(n) = A_Str;
+            arg_lst->Str(n) = s;
+            }
+         else {
+            arg_lst->ElemTyp(n) = A_Intgr;    /* number of arguments */
+            arg_lst->Intgr(n) = nargs;
+            }
          ++n;
          arg_lst->ElemTyp(n) = A_Str;        /* , */
          arg_lst->Str(n) = ", ";

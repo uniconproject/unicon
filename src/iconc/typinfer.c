@@ -70,6 +70,7 @@ static int             findloops   ( struct node *n, int resume,
                                      typeinfo_t *rslt_type);
 /* static int          fldref_maybe_class(struct node *, int *); Not used */
 static int          fldref_maybe_method(struct node *, int *);
+static void         methodinvok_add_implicit_self(struct node *);
 static void         free_argtyp (struct argtyps *argtyps);
 static void         free_store  (struct store *store);
 static void         free_wktyp  (struct type *typ);
@@ -1339,6 +1340,17 @@ static int findloops(struct node *n, int resume, typeinfo_t *rslt_type)
          for (i = nargs; i >= 0; --i)
             can_fail = findloops(n->n_field[i+1].n_ptr, can_fail, NULL);
          n->symtyps = symtyps(max_sym);
+         /*
+          * Without type inference, infer_nd() never runs to pass self
+          *  to a method; any field invocation that may be a method call
+          *  gets self here instead.
+          */
+         if (!do_typinfer && Tree1(n)->n_type == N_Field &&
+               fldref_maybe_method(Tree1(n), &i)) {
+            methodinvok_add_implicit_self(n);
+            if (i > 0)
+               unicon_mode = UM_Ambig;
+            }
          break;
 
       case N_InvOp:
@@ -2095,6 +2107,25 @@ dupnode(struct node * n)
    return rslt;
 }
 
+/*
+ * dupexpr - copy the receiver of a method call to pass it as self.
+ *  The receiver is evaluated twice, once for the callee and once for
+ *  self, so a field reference such as self.x must not share its nodes:
+ *  each node carries its own lifetime and temporaries, and a shared one
+ *  let self overwrite the callee before the call.
+ */
+static
+struct node *
+dupexpr(struct node * n)
+{
+   struct node * rslt;
+
+   rslt = dupnode(n);
+   if (n->n_type == N_Field)
+      rslt->n_field[0].n_ptr = dupexpr(Tree0(n));
+   return rslt;
+}
+
 static
 int
 fldref_maybe_method(struct node * n, int * numrecs)
@@ -2150,7 +2181,7 @@ methodinvok_add_implicit_self(struct node * n)
        */
       return;
       }
-   t = dupnode(lhs);
+   t = dupexpr(lhs);
    t->n_col = 123456789; /* mark this node as visited */
    i = node_descendants(n);
    n->n_field[nargs+2].n_ptr = NewNode(i);

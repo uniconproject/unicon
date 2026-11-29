@@ -1,0 +1,21 @@
+# inherit.icn: inherited members, and initial values of class fields
+class Base(n)
+   local cache := helper(n)
+   method get()
+      return n
+   end
+end
+
+class Child : Base()
+   method twice()
+      return n + get()
+   end
+end
+
+procedure helper(v)
+   return v
+end
+
+procedure main()
+   write(Child(2).twice(), helper(1))
+end

@@ -1,0 +1,25 @@
+# varname.icn: names that variable() looks up, for the scopes test
+procedure main()
+   local x, y
+   variable("x") := 1
+   write(x, variable("y"), variable("u"))
+   other("y")
+end
+
+procedure other(s)
+   local y, z
+   variable(s) := 2
+   z := y
+end
+
+procedure deep()
+   local w
+   w := variable("w", 1)
+end
+
+# after a call with more arguments, a one-argument variable() is still
+# only the local of the procedure that calls it
+procedure later()
+   local q
+   q := variable("q")
+end

@@ -1,0 +1,53 @@
+#
+# diagnostics.icn: ulsp reports the errors the Unicon translator finds,
+# and the identifiers its linker finds undeclared
+#
+link lspclient
+
+procedure main()
+   local r, shared, proof
+   lsp_init()
+   lsp_open("bad.icn")
+   lsp_change("bad.icn", "procedure main()\n   write(\"abc)\nend\n", 2)
+   lsp_change("bad.icn", "procedure main()\n   write(\"abc\")\nend\n", 3)
+   lsp_open("inc.icn", "$include \"nofile.icn\"\nprocedure main()\nend\n")
+   # an error after characters that are more than one byte in UTF-8, and
+   # one or two code units in UTF-16: e with an acute accent, and an emoji
+   lsp_open("utf8.icn", "procedure main()\n   write(\"\xc3\xa9\xf0\x9f\x98\x80\", \"abc)\nend\n")
+   # defs.icn is found in the document's directory, also when LPATH
+   # already has directories, separated by semicolons; reldefs.icn is
+   # found in src/rel, a directory LPATH names relative to here
+   setenv("LPATH", "/nonexistent/a;src/rel")
+   lsp_open("incdir.icn", "$include \"defs.icn\"\nprocedure main()\n   write(ANSWER)\nend\n")
+   lsp_open("increl.icn", "$include \"reldefs.icn\"\nprocedure main()\n   write(RELANSWER)\nend\n")
+   # the classes of a document stay out of the class database IDOLENV names
+   shared := lsp_dir || "/local/shared-uniclass"
+   every remove(shared | shared || (".dir" | ".pag"))
+   setenv("IDOLENV", shared)
+   # undeclared names, also in a method and in a procedure nothing calls
+   lsp_open("undecl.icn", "procedure main()\n   local a\n   a := b + 1\n   write(a, b)\nend\n_
+class C(n)\n   method m()\n      return n + k\n   end\nend\n_
+procedure unused(x)\n   return x + y\nend\n")
+   lsp_open("pkg.icn", "package mypkg\nprocedure f()\n   return z\nend\n")
+   # a file of procedures, with no main and no package
+   lsp_open("lib.icn", "procedure helper()\n   return 1\nend\n")
+   # the errout of &errout is not the undeclared errout
+   lsp_open("kw.icn", "procedure main()\n   write(&errout, errout)\nend\n")
+   # an $include of a name with * in it that is not a file opens nothing,
+   # rather than a shell. The name is the same in every checkout, so the
+   # column in the diagnostic is too. A shell would expand
+   # $UNICON_WILD_PROOF; the translator runs in another directory, so
+   # that value is an absolute path.
+   proof := lsp_dir || "/local/wild-proof"
+   remove(proof)
+   setenv("UNICON_WILD_PROOF", proof)
+   lsp_open("wild.icn", "$include \"$(touch $UNICON_WILD_PROOF)*\"\nprocedure main()\nend\n")
+   lsp_close("bad.icn")
+   r := lsp_run("diagnostics")
+   every lsp_show("diagnostics", lsp_notifications(r, "textDocument/publishDiagnostics"))
+   write(if stat(proof) then "the $include ran a shell" else "the $include ran no shell")
+   if stat(shared | shared || (".dir" | ".pag")) then
+      write("the class database IDOLENV names was written")
+   else
+      write("the class database IDOLENV names is untouched")
+end

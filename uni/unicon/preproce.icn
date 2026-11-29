@@ -151,6 +151,16 @@ procedure preprocessor(fname,predefined_syms)
 end
 
 #
+# Open an include file only if it exists.  open() treats a missing name
+# that has * or ? in it as a pattern and hands it to a shell, so an
+# $include in source text must not reach open() unless it names a file.
+#
+procedure preproc_open(fname)
+   stat(fname) | fail
+   return open(fname)
+end
+
+#
 # a_Initializes the preprocessor "object".
 #
 procedure preproc_new(fname,predefined_syms)
@@ -313,7 +323,7 @@ procedure preproc_scan_directive()
                     if member(preproc_include_set,sym) then {
                         preproc_error("circular reference to " || image(sym))
                     } else {
-                        if new_file := open(
+                        if new_file := preproc_open(
                               new_filename := sym | (!path_list || "/" || sym))
                               then {
                             push(preproc_file_stack,
@@ -401,12 +411,19 @@ end
 #
 procedure preproc_scan_text(done_set)
     local q,result,p,interesting_in_quotes,ident,value,fmacro,save_pos
+    local open_line, end_line
     static interesting_chars
     initial {
         interesting_chars := '#"\'_' ++ &letters
     }
     if /preproc_if_state then {
+        open_line := preproc_line
         preproc_rewrite_triple_strings()
+        # A """ string may have read through its closing line. The
+        # rewritten text is still the opening line; the next line of
+        # input is the one after end_line.
+        end_line := preproc_line
+        preproc_line := open_line
         if *preproc_sym_table > 0 | *preproc_fun_table > 0 then {
             &pos := q := 1
             result := ""
@@ -439,7 +456,10 @@ procedure preproc_scan_text(done_set)
                             if not match("_",trim(&subject),-1) then {
                                 break
                             }
+                            # The read must follow the """ string, not the opening line.
+                            preproc_line := end_line
                             &subject := preproc_read() | fail
+                            end_line := preproc_line
                             # we have just read the next line and incremented
                             # preproc_line; treat previous line as if already
                             # printed.
@@ -502,7 +522,12 @@ procedure preproc_scan_text(done_set)
             #suspend image(preproc_filename) || ":" ||
             #        preproc_line || " " || &subject
         }
-        preproc_print_line := preproc_line
+        preproc_line := end_line
+        # The emitted line is the opening line. Leave preproc_print_line
+        # there when the string ate more lines, so the next line's #line
+        # directive moves the lexer past them.
+        if end_line = open_line then
+            preproc_print_line := preproc_line
     }
 end
 

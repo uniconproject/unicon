@@ -1,0 +1,17 @@
+# abstract.icn: an abstract method has a header and no body
+class Shape()
+   abstract method area(scale)
+   method report(scale)
+      return area(scale) * 2
+   end
+end
+
+class Square : Shape(side)
+   method area(scale)
+      return side * side * scale
+   end
+end
+
+procedure main()
+   write(Square(3).report(1))
+end

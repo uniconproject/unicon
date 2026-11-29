@@ -1,0 +1,23 @@
+#
+# spaces.icn: a document in a directory whose name has a space finds the
+# file it includes there, with LPATH and IPATH empty
+#
+link lspclient
+
+procedure main()
+   local r, d, f
+   lsp_init()
+   d := "local/my dir"
+   mkdir("local") ; mkdir(d)
+   f := open(d || "/spdefs.icn", "w") | stop("cannot write in ", d)
+   write(f, "$define SPANSWER 42")
+   close(f)
+   setenv("LPATH", "")
+   setenv("IPATH", "")
+   lsp_notify("textDocument/didOpen",
+              table("textDocument", table("uri", lsp_uri("local/my%20dir/spaces.icn"),
+                    "languageId", "unicon", "version", 1,
+                    "text", "$include \"spdefs.icn\"\nprocedure main()\n   write(SPANSWER)\nend\n")))
+   r := lsp_run("spaces")
+   every lsp_show("diagnostics", lsp_notifications(r, "textDocument/publishDiagnostics"))
+end

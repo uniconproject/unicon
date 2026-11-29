@@ -92,14 +92,24 @@ extern struct errtab errtab[];          /* error numbers and messages */
 
 /*
  * Soft limit requested for the main C stack at startup (64-bit hosts only);
- * a lower hard limit takes precedence.  Linux is not included: glibc and
- * OpenSSL read this limit back, and a 1GB value makes a thread's TLS open
- * segfault on Ubuntu 22.04.  The stack gap there is fixed at exec time, so
- * ulimit -s before iconx is what enlarges the main stack.
+ * a lower hard limit takes precedence.  Linux does not ask for the full
+ * amount: glibc reads RLIMIT_STACK while it is starting and uses that as
+ * the default size of a thread stack, and 1GB at exec makes that fail.
+ * By the time this runs, that value has already been read, so a later
+ * raise only lets the main stack grow.
  */
 #ifndef MainCStackWanted
 #define MainCStackWanted 1073741824UL      /* 1GB */
 #endif                                  /* MainCStackWanted */
+/*
+ * Enough for deep suspended builtins on a small default stack.
+ * qemu-user does not honor this: it maps the guest stack once, at
+ * startup, and setrlimit(RLIMIT_STACK) returns success without moving
+ * that mapping.  QEMU_STACK_SIZE is what enlarges it.
+ */
+#ifndef MainCStackFloor
+#define MainCStackFloor (128UL << 20)      /* 128MB */
+#endif                                  /* MainCStackFloor */
 
 word mstksize = MStackSize;             /* initial size of main stack */
 word stksize = StackSize;               /* co-expression stack size */
@@ -874,24 +884,40 @@ Deliberate Syntax Error
 #endif                                  /* MICROSOFT || TURBO */
 #endif                                  /* MSDOS */
 
-#if defined(HAVE_GETRLIMIT) && defined(HAVE_SETRLIMIT) && (WordBits == 64) && !defined(__linux__)
+#if defined(HAVE_GETRLIMIT) && defined(HAVE_SETRLIMIT) && (WordBits == 64)
    /*
     * Every suspended builtin or operator keeps a C frame live, so the C
     * stack, not the evaluation stack, limits how deeply generators nest.
     * Raise the soft limit for the main C stack and let the kernel grow
-    * it on demand.  Not done on Linux: see MainCStackWanted.
+    * it on demand.  Linux stops at MainCStackFloor; see MainCStackWanted.
     */
    {
       struct rlimit rl;
+      unsigned long want = MainCStackWanted;
+      /*
+       * rtt parses both sides of a #host test, so want is declared once
+       * and Linux only replaces the value.
+       */
+#host #if defined(__linux__)
+      want = MainCStackFloor;
+#host #endif                            /* __linux__ */
       if (getrlimit(RLIMIT_STACK, &rl) == 0 &&
-          rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < MainCStackWanted) {
-         rl.rlim_cur = MainCStackWanted;
-         if (rl.rlim_max != RLIM_INFINITY && rl.rlim_cur > rl.rlim_max)
-            rl.rlim_cur = rl.rlim_max;
-         (void)setrlimit(RLIMIT_STACK, &rl);
+          rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < want) {
+         if (rl.rlim_max != RLIM_INFINITY && want > rl.rlim_max) {
+            struct rlimit up = rl;
+            up.rlim_cur = up.rlim_max = want;
+            if (setrlimit(RLIMIT_STACK, &up) == 0)
+               want = 0;                /* already applied */
+            else
+               want = rl.rlim_max;
+            }
+         if (want != 0 && want > rl.rlim_cur) {
+            rl.rlim_cur = want;
+            (void)setrlimit(RLIMIT_STACK, &rl);
+            }
          }
       }
-#endif                                  /* HAVE_GETRLIMIT && HAVE_SETRLIMIT && !__linux__ */
+#endif                                  /* HAVE_GETRLIMIT && HAVE_SETRLIMIT */
 
 #if UNIX
    {
@@ -1600,24 +1626,35 @@ void segv_thread_init(char *altstack, int ismain)
 #endif                                  /* Concurrent */
    /*
     * &main's stack grows up to RLIMIT_STACK.  &here is below the high
-    * end, so this base is a little low; cstack_peril() still stops
-    * above the guard when startup has used less than CStackPeril.
-    * pthread_getattr_np() on musl reports only the pages mapped so far,
-    * which at startup is far above that limit.  Keeping that snapshot
-    * makes a deep call, such as the translator walking a class tree,
-    * look like a stack overflow.  A worker thread's size is not
+    * end, so a base computed from the rlimit is a little low;
+    * cstack_peril() still stops above the guard when startup has used
+    * less than CStackPeril.  pthread_getattr_np() on musl reports only
+    * the pages mapped so far, which at startup is far above that limit.
+    * Keeping that snapshot makes a deep call, such as the translator
+    * walking a class tree, look like a stack overflow, so a mapping
+    * above the rlimit base is replaced by the rlimit base.  A mapping
+    * that extends below the rlimit is the stack that was really given
+    * out: qemu-user maps its whole guest stack at startup and ignores
+    * setrlimit(RLIMIT_STACK).  A worker thread's size is not
     * RLIMIT_STACK, so its recorded base is left alone.  An unlimited
     * main stack has no base worth trusting.
     */
    if (ismain) {
       struct rlimit rl;
+      char *mapped = cstack_lo;
+      char *rlim_lo = NULL;
+
       if (getrlimit(RLIMIT_STACK, &rl) == 0 &&
           rl.rlim_cur != RLIM_INFINITY &&
           rl.rlim_cur < ((uword)1 << 30) &&
           (uword)rl.rlim_cur < (uword)cstack_top)
-         cstack_lo = cstack_top - (uword)rl.rlim_cur;
-      else
+         rlim_lo = cstack_top - (uword)rl.rlim_cur;
+      if (rlim_lo == NULL)
          cstack_lo = NULL;
+      else if (mapped != NULL && mapped < rlim_lo)
+         cstack_lo = mapped;
+      else
+         cstack_lo = rlim_lo;
       }
 #ifdef Concurrent
    if (ismain)

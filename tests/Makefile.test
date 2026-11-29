@@ -90,6 +90,11 @@ endif
 	if [ $$? -eq 0 ] ; then echo "w pass"; \
 	else echo "w FAIL"; \
 	diff --suppress-common-lines -wy stand/$@.wstd local/$@.nr > $@.diff; fi \
+	elif [ "$(TOS)" = Haiku ] && [ -f stand/$@.hstd ]; then \
+	diff -wq stand/$@.hstd local/$@.nr >/dev/null; \
+	if [ $$? -eq 0 ] ; then echo "pass"; \
+	else echo "FAIL"; \
+	diff --suppress-common-lines -wy stand/$@.hstd local/$@.nr > $@.diff; fi \
 	else \
 	diff -wq stand/$@.std local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \

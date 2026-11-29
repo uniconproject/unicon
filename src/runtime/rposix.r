@@ -1608,7 +1608,7 @@ static int sock_lookup_proto(char *val, int *proto_out)
       { "udp",    IPPROTO_UDP },
       { "gre",    47 },                 /* GRE (IANA) */
       { "ospf",   89 },                 /* OSPFIGP (IANA) */
-      { "pim",    IPPROTO_PIM },
+      { "pim",    103 },                /* PIM (IANA); IPPROTO_PIM is not universal */
       { "raw",    IPPROTO_RAW },
       { NULL,     0 }
       };

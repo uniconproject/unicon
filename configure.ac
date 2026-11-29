@@ -103,6 +103,20 @@ case $host_os in
 	AC_DEFINE([UNIX], [1], [Unix platform])
 	AC_DEFINE([OpenBSD], [1], [OpenBSD OS])
         ;;
+     *haiku*)
+        unicon_os="haiku"
+        AC_DEFINE([UNIX], [1], [Unix platform])
+        # Sockets are in libnetwork, not libc. HaikuPorts builds POSIX
+        # libraries (OpenSSL, libssh) with positive errno values;
+        # libposix_error_mapper translates libroot's negative codes so
+        # those libraries and this build agree.
+        CPPFLAGS="$CPPFLAGS -DB_USE_POSITIVE_POSIX_ERRORS"
+        LIBS="-lposix_error_mapper -lnetwork ${LIBS}"
+        if test x$unicon_osdist = x ; then
+            unicon_osdist=Haiku
+            unicon_osrel=`uname -v 2>/dev/null | sed 's/ .*//'`
+        fi
+        ;;
      *bsd*)
         # freebsd for now
         unicon_os="freebsd"
@@ -520,6 +534,12 @@ case $unicon_host in
 	;;
      *aix*)
        ;;
+     *haiku*)
+      # ELF, same requirement as Linux and FreeBSD: iconx must export rt
+      # symbols so a dlopen'd libcfunc.so can bind cnv_* and the rest.
+      LDFLAGS="$LDFLAGS -rdynamic "
+      RLINK="-rdynamic -Wl,-E "
+        ;;
      *bsd*)
       # Like Linux: iconx must export rt symbols so dlopen'd libcfunc.so can bind cnv_* etc.
       LDFLAGS="$LDFLAGS -rdynamic "

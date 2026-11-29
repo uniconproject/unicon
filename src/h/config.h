@@ -16,7 +16,7 @@
  *  to operating systems.  Examples are:
  *
  *      MSDOS           MS-DOS for PCs
- *      UNIX            any UNIX system; also set for BeOS
+ *      UNIX            any UNIX system; also set for BeOS and Haiku
  *      VMS             VMS for the VAX
  *
  *  These are defined to be 1 or 0 depending on which operating system

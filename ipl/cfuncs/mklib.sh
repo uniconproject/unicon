@@ -21,7 +21,7 @@ case "$SYS" in
       ld -shared -o $LIBNAME "$@";;
    OSF*)
       ld -shared -expect_unresolved '*' -o $LIBNAME "$@" -lc;;
-   Linux*|BSD/OS*|OpenBSD*)
+   Linux*|BSD/OS*|OpenBSD*|Haiku*)
       gcc -shared -o $LIBNAME -fPIC "$@";;
    Darwin*)
       cc -Xlinker -dylib -Xlinker -undefined -Xlinker dynamic_lookup -shared -o $LIBNAME -fPIC "$@";;

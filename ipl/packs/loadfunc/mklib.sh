@@ -21,7 +21,7 @@ case "$SYS" in
       ld -shared -o $LIBNAME "$@";;
    OSF*)
       ld -shared -expect_unresolved '*' -o $LIBNAME "$@" -lc;;
-   Linux*)
+   Linux*|Haiku*)
       gcc -shared -o $LIBNAME "$@";;
    FreeBSD*)
       ld -Bshareable -o $LIBNAME "$@" -lc;;

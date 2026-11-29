@@ -36,6 +36,19 @@
 
 #include "icall.h"
 
+#ifdef __HAIKU__
+/*
+ * Public stdio.h leaves struct _IO_FILE incomplete. The leading fields
+ * are the glibc libio layout Haiku still uses, so the unread range is
+ * _IO_read_ptr .. _IO_read_end, as on Linux.
+ */
+struct _IO_FILE {
+   int _flags;
+   char *_IO_read_ptr;
+   char *_IO_read_end;
+};
+#endif                                  /* __HAIKU__ */
+
 int fpoll(int argc, descriptor *argv)	/*: await data from file */
    {
    FILE *f;
@@ -77,6 +90,9 @@ int fpoll(int argc, descriptor *argv)	/*: await data from file */
 #elif __OpenBSD__
 #include <stdio_ext.h>
    if (__freadahead(f) > 0)
+      RetArg(1);
+#elif defined(__HAIKU__)
+   if (f->_IO_read_ptr < f->_IO_read_end)
       RetArg(1);
 #else
    if (f->_cnt > 0)

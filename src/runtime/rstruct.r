@@ -943,6 +943,12 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
          RESUME_THREADS();
          }
 
+      /*
+       * The list is shared by every thread in the program.  Walk it and
+       * link a new type under one lock, and fill the block before linking
+       * it, so a thread that finds the type also sees its names.
+       */
+      MUTEX_LOCKID(MTX_DR_TBL);
       if (n>0)
       for(bpelem = dr_arrays[n-1]; bpelem; bpelem = bpelem->next, ct++) {
          bp = bpelem->this;
@@ -953,13 +959,17 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
                 strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]),StrLen(fields[i]))) break;
             }
          if(i==n) {
+            MUTEX_UNLOCKID(MTX_DR_TBL);
             return bp;
             }
          }
 
       bp = (struct b_proc *)malloc(sizeof(struct b_proc) +
                sizeof(struct descrip) * n);
-      if (bp == NULL) return NULL;
+      if (bp == NULL) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
+         return NULL;
+         }
       bp->title = T_Proc;
       bp->blksize = sizeof(struct b_proc) + sizeof(struct descrip) * n;
       bp->entryp.ccode.p2id = Omkrec;
@@ -969,22 +979,32 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
       bp->recid = 1;
       StrLoc(bp->recname) = malloc(StrLen(*s)+1);
 
-      if (StrLoc(bp->recname) == NULL) return NULL;
+      if (StrLoc(bp->recname) == NULL) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
+         return NULL;
+         }
       StrLen(bp->recname) = StrLen(*s);
       for(i=0;i<StrLen(*s); i++) StrLoc(bp->recname)[i]=StrLoc(*s)[i];
       StrLoc(bp->recname)[StrLen(*s)] = '\0';
       for(i=0;i<n;i++) {
          StrLen(bp->lnames[i]) = StrLen(fields[i]);
          StrLoc(bp->lnames[i]) = malloc(StrLen(fields[i])+1);
-         if (StrLoc(bp->lnames[i]) == NULL) return NULL;
+         if (StrLoc(bp->lnames[i]) == NULL) {
+            MUTEX_UNLOCKID(MTX_DR_TBL);
+            return NULL;
+            }
          strncpy(StrLoc(bp->lnames[i]), StrLoc(fields[i]), StrLen(fields[i]));
          StrLoc(bp->lnames[i])[StrLen(fields[i])] = '\0';
          }
       bpelem = malloc(sizeof (struct b_proc_list));
-      if (bpelem == NULL) return NULL;
+      if (bpelem == NULL) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
+         return NULL;
+         }
       bpelem->this = bp;
       bpelem->next = dr_arrays[n-1];
       dr_arrays[n-1] = bpelem;
+      MUTEX_UNLOCKID(MTX_DR_TBL);
       return bp;
    }
 #endif /* COMPILER */

@@ -356,12 +356,19 @@ jobs:
       shell: alpine.sh {0}
 
     - name: Test
-      run: make Test
+      # qemu-user maps one fixed guest stack and ignores setrlimit(RLIMIT_STACK).
+      # The default 8MB runs out of C stack in deeprec.icn on riscv64.  32M
+      # covers that; musl then probes the mapping a page at a time, so this
+      # stays off the build and on the test runs only.
+      run: |
+        export QEMU_STACK_SIZE=32M
+        make Test
       shell: alpine.sh {0}
 
     - name: TestReport
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       run: |
+        export QEMU_STACK_SIZE=32M
         make -C tests Report 2>&1 | tee tests/test-report.txt
         sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" tests/test-report.txt
       shell: alpine.sh {0}

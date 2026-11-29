@@ -375,6 +375,135 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 #endif
 #enddef
 
+/*
+ * Fast paths for the arithmetic and numeric comparison operators.
+ *  In the uninstrumented interpreter, when both operands are small
+ *  integers (or both are reals stored in the descriptor), do the
+ *  operation here instead of calling the C operator.  Anything else,
+ *  including integer overflow, a real result that overflows, and
+ *  operands that are trapped variables or array elements, goes the
+ *  usual way.  The fast paths never allocate or fail with an error.
+ *  They are not used while an event mask is installed.  A monitor can
+ *  ask for E_Deref without switching to the instrumented interpreter,
+ *  and these paths would read variables without calling deref().
+ */
+#begdef FastOperands()
+            dptr ap = (dptr)(rsp - 1) - 2;
+            struct descrip lx, ly;
+            lx = ap[1]; ly = ap[2];
+            if (Var(lx) && !(lx.dword & F_Typecode) && Offset(lx) == 0)
+               lx = *VarLoc(lx);
+            if (Var(ly) && !(ly.dword & F_Typecode) && Offset(ly) == 0)
+               ly = *VarLoc(ly);
+#enddef
+
+#begdef SlowBinOp()
+            Setup_Op(2, e_ocall, e_ofail, e_oret, e_orem);
+            HandleOVLD(2);
+            DerefArg(1);
+            DerefArg(2);
+            Call_Cond(e_ofail);
+#enddef
+
+#ifdef DescriptorDouble
+#begdef FastRealArith(c_op)
+            else if (lx.dword == D_Real && ly.dword == D_Real) {
+               double r = RealVal(lx) c_op RealVal(ly);
+               if (!isinf(r)) {
+                  ap[0].dword = D_Real;
+                  RealVal(ap[0]) = r;
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               }
+#enddef
+#begdef FastRealComp(c_op)
+            else if (lx.dword == D_Real && ly.dword == D_Real) {
+               if (RealVal(lx) c_op RealVal(ly)) {
+                  ap[0] = ly;
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               goto efail_noev;
+               }
+#enddef
+#else                                   /* DescriptorDouble */
+#define FastRealArith(c_op)
+#define FastRealComp(c_op)
+#endif                                  /* DescriptorDouble */
+
+#begdef FastArith(op, c_op)
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            FastOperands();
+            if (lx.dword == D_Integer && ly.dword == D_Integer) {
+               word r;
+#ifdef HAVE_BUILTIN_OVERFLOW
+               if (!__builtin_ ## op ## _overflow(IntVal(lx), IntVal(ly), &r)) {
+#else                                   /* HAVE_BUILTIN_OVERFLOW */
+               int over_flow;
+               r = op(IntVal(lx), IntVal(ly), &over_flow);
+               if (!over_flow) {
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+                  ap[0].dword = D_Integer;
+                  IntVal(ap[0]) = r;
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               }
+            FastRealArith(c_op)
+            }
+#endif                                  /* !e_ocall */
+            SlowBinOp();
+#enddef
+
+#begdef FastComp(c_op)
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            FastOperands();
+            if (lx.dword == D_Integer && ly.dword == D_Integer) {
+               if (IntVal(lx) c_op IntVal(ly)) {
+                  ap[0] = ly;
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               goto efail_noev;
+               }
+            FastRealComp(c_op)
+            }
+#endif                                  /* !e_ocall */
+            SlowBinOp();
+#enddef
+
+/*
+ * Integer / and % only when the result is the same in C and Unicon
+ *  and cannot trap: a non-negative dividend and a positive divisor.
+ */
+#begdef FastDivMod(c_op)
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            FastOperands();
+            if (lx.dword == D_Integer && ly.dword == D_Integer &&
+                IntVal(lx) >= 0 && IntVal(ly) > 0) {
+               ap[0].dword = D_Integer;
+               IntVal(ap[0]) = IntVal(lx) c_op IntVal(ly);
+               rsp = (word *)ap + 1;
+               break;
+               }
+            }
+#endif                                  /* !e_ocall */
+            SlowBinOp();
+#enddef
+
 
 /*
  * Call_Gen - Call a generator. A C routine associated with the
@@ -1204,15 +1333,10 @@ L_astatic:
 
          case Op_Cat:           /* e1 || e2 */
          case Op_Diff:          /* e1 -- e2 */
-         case Op_Div:           /* e1 / e2 */
          case Op_Inter:         /* e1 ** e2 */
          case Op_Lconcat:       /* e1 ||| e2 */
-         case Op_Minus:         /* e1 - e2 */
-         case Op_Mod:           /* e1 % e2 */
-         case Op_Mult:          /* e1 * e2 */
          case Op_Power:         /* e1 ^ e2 */
          case Op_Unions:        /* e1 ++ e2 */
-         case Op_Plus:          /* e1 + e2 */
          case Op_Eqv:           /* e1 === e2 */
          case Op_Lexeq:         /* e1 == e2 */
          case Op_Lexge:         /* e1 >>= e2 */
@@ -1221,17 +1345,34 @@ L_astatic:
          case Op_Lexlt:         /* e1 << e2 */
          case Op_Lexne:         /* e1 ~== e2 */
          case Op_Neqv:          /* e1 ~=== e2 */
-         case Op_Numeq:         /* e1 = e2 */
-         case Op_Numge:         /* e1 >= e2 */
-         case Op_Numgt:         /* e1 > e2 */
-         case Op_Numle:         /* e1 <= e2 */
-         case Op_Numne:         /* e1 ~= e2 */
-         case Op_Numlt:         /* e1 < e2 */
             Setup_Op(2, e_ocall, e_ofail, e_oret, e_orem);
             HandleOVLD(2);
             DerefArg(1);
             DerefArg(2);
             Call_Cond(e_ofail);
+
+         case Op_Plus:          /* e1 + e2 */
+            FastArith(add, +)
+         case Op_Minus:         /* e1 - e2 */
+            FastArith(sub, -)
+         case Op_Mult:          /* e1 * e2 */
+            FastArith(mul, *)
+         case Op_Div:           /* e1 / e2 */
+            FastDivMod(/)
+         case Op_Mod:           /* e1 % e2 */
+            FastDivMod(%)
+         case Op_Numeq:         /* e1 = e2 */
+            FastComp(==)
+         case Op_Numne:         /* e1 ~= e2 */
+            FastComp(!=)
+         case Op_Numlt:         /* e1 < e2 */
+            FastComp(<)
+         case Op_Numle:         /* e1 <= e2 */
+            FastComp(<=)
+         case Op_Numgt:         /* e1 > e2 */
+            FastComp(>)
+         case Op_Numge:         /* e1 >= e2 */
+            FastComp(>=)
 
          case Op_Rcv:           /* e1 <@ e2 */
          case Op_RcvBk:         /* e1 <<@ e2 */
@@ -1638,11 +1779,11 @@ mark:
             newefp->ef_gfp = gfp;
             newefp->ef_efp = efp;
             newefp->ef_ilevel = ilevel;
-            InterpEVValS((word *) ripc.opnd, E_Syntax);/* -new- */
+            InterpEVValS((word *) ripc.opnd, e_syntax);/* -new- */
             rsp += Wsizeof(*efp);
             efp = newefp;
             gfp = 0;
-            InterpEVVal(newefp->ef_failure.opnd, E_Operand);
+            InterpEVVal(newefp->ef_failure.opnd, e_operand);
             break;
 
          case Op_Mark0:         /* create expression frame with 0 ipl */
@@ -1652,11 +1793,11 @@ mark0:
             newefp->ef_gfp = gfp;
             newefp->ef_efp = efp;
             newefp->ef_ilevel = ilevel;
-            InterpEVValS((word *) ripc.opnd, E_Syntax);/* -new- */
+            InterpEVValS((word *) ripc.opnd, e_syntax);/* -new- */
             rsp += Wsizeof(*efp);
             efp = newefp;
             gfp = 0;
-            InterpEVVal(newefp->ef_failure.opnd, E_Operand);
+            InterpEVVal(newefp->ef_failure.opnd, e_operand);
             break;
 
          case Op_Unmark:        /* remove expression frame */
@@ -1674,7 +1815,7 @@ mark0:
              * Remove any suspended C generators.
              */
 Unmark_uw:
-            InterpEVValS((word *) ripc.opnd - 1, E_Syntax); /* -new- */
+            InterpEVValS((word *) ripc.opnd - 1, e_syntax); /* -new- */
             if (efp->ef_ilevel < ilevel) {
                --ilevel;
                ExInterp_sp;
@@ -1845,7 +1986,7 @@ Lsusp_uw:
 #if e_psusp
             value_tmp = *(dptr)(rsp - 1);       /* argument */
             Deref0(value_tmp);
-            InterpEVValD(&value_tmp, E_Psusp);
+            InterpEVValD(&value_tmp, e_psusp);
 #endif                                  /* E_Psusp */
 
             svalp = (dptr)(rsp - 1);
@@ -2089,7 +2230,7 @@ efail_noev:
                   goto efail;
 
                if (pfp != NULL &&  sp != rsp)
-                  InterpEVValS((word *) ripc.opnd - 1, E_Syntax); /* -new- */
+                  InterpEVValS((word *) ripc.opnd - 1, e_syntax); /* -new- */
 
                InterpPoll();
                continue;                   /* poll */

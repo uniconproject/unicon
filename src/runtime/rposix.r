@@ -27,6 +27,7 @@
  */
 static void sock_release_fd_meta(int fd);
 static void sock_meta_free(int fd);
+static void sock_pend_free(int fd);
 static void sock_meta_set_proto(int fd, int proto);
 static void sock_meta_join(int fd, char *grp, char *src);
 static void sock_meta_leave(int fd, char *grp, char *src);
@@ -943,6 +944,7 @@ static void sock_release_fd_meta(int fd)
       saddrs[fd] = NULL;
       }
    sock_meta_free(fd);
+   sock_pend_free(fd);
 }
 
 /*
@@ -987,6 +989,122 @@ static void sock_meta_free(int fd)
          return;
          }
       }
+}
+
+/*
+ * Per-fd bytes of a line that sock_getstrg() took off a non-blocking
+ * socket before the line was complete.  The next read on that
+ * descriptor starts with them, so a line can wait across TLS records
+ * and the bytes still reach the reader if the peer closes first.
+ * sock_close() frees them with the descriptor.
+ */
+struct sock_pend {
+   int fd;
+   int off;                     /* first unread byte in buf */
+   int n;                       /* unread bytes at buf+off */
+   char *buf;
+   struct sock_pend *next;
+   };
+static struct sock_pend *sock_pends;
+
+/*
+ * Copy kept bytes for fd into buf: at most maxi, and with line set,
+ * none past the first newline.  The remainder stays where it is; the
+ * next copy continues after these bytes.  Returns how many were copied.
+ */
+int sock_pend_take(int fd, char *buf, int maxi, int line)
+{
+   struct sock_pend **pp, *p;
+   char *s, *nl;
+   int n = 0;
+
+   if (maxi <= 0)
+      return 0;
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   for (pp = &sock_pends; (p = *pp) != NULL; pp = &p->next) {
+      if (p->fd != fd)
+         continue;
+      s = p->buf + p->off;
+      n = p->n < maxi ? p->n : maxi;
+      if (line && (nl = memchr(s, '\n', n)) != NULL)
+         n = nl - s + 1;
+      memcpy(buf, s, n);
+      p->off += n;
+      p->n -= n;
+      if (p->n == 0) {
+         *pp = p->next;
+         free(p->buf);
+         free(p);
+         }
+      break;
+      }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
+   return n;
+}
+
+/*
+ * Put n bytes back in front of any already kept for fd.  Returns 0 if
+ * there is no memory for them.
+ */
+int sock_pend_unread(int fd, char *s, int n)
+{
+   struct sock_pend *p;
+   char *nb;
+
+   if (n <= 0)
+      return 1;
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   for (p = sock_pends; p != NULL; p = p->next)
+      if (p->fd == fd)
+         break;
+   if (p == NULL) {
+      if ((p = calloc(1, sizeof(struct sock_pend))) == NULL) {
+         MUTEX_UNLOCKID(MTX_SOCK_MAP);
+         return 0;
+         }
+      p->fd = fd;
+      p->next = sock_pends;
+      sock_pends = p;
+      }
+   /*
+    * A previous take left a gap in front of the live bytes.  Use it
+    * when the new bytes fit, so a retry does not copy the tail.
+    */
+   if (p->buf != NULL && p->off >= n) {
+      p->off -= n;
+      memcpy(p->buf + p->off, s, n);
+      p->n += n;
+      }
+   else {
+      if ((nb = malloc(n + p->n)) == NULL) {
+         MUTEX_UNLOCKID(MTX_SOCK_MAP);
+         return 0;
+         }
+      memcpy(nb, s, n);
+      if (p->n > 0)
+         memcpy(nb + n, p->buf + p->off, p->n);
+      free(p->buf);
+      p->buf = nb;
+      p->off = 0;
+      p->n += n;
+      }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
+   return 1;
+}
+
+static void sock_pend_free(int fd)
+{
+   struct sock_pend **pp, *p;
+
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   for (pp = &sock_pends; (p = *pp) != NULL; pp = &p->next)
+      if (p->fd == fd) {
+         *pp = p->next;
+         free(p->buf);
+         free(p);
+         break;
+         }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
 }
 
 static void sock_meta_set_proto(int fd, int proto)
@@ -6971,6 +7089,29 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
 
    IntVal(amperErrno) = 0;
 
+   /*
+    * A counted read performs one read.  Bytes that a line read took
+    * off the socket stand in for it.  A zero count reads everything
+    * available; the loop below keeps going through the saved bytes
+    * and anything still on the socket.
+    */
+   if (n > 0 && (fstatus & Fs_Socket)
+#if HAVE_LIBSSH
+       && !(fstatus & Fs_SSH)
+#endif                                  /* HAVE_LIBSSH */
+       ) {
+      char held[1536];
+      int nheld = sock_pend_take(fd, held,
+                                 n < (int)sizeof(held) ? n :
+                                 (int)sizeof(held), 0);
+      if (nheld > 0) {
+         if ((StrLoc(*d) = alcstr(held, nheld)) == NULL)
+            ReturnErrNum(306, 0);
+         StrLen(*d) = nheld;
+         return d;
+         }
+      }
+
    if (n > 0) {
       /*
        * Call this counted in.  The read may block, so the thread counts
@@ -7069,7 +7210,9 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
          }
 #endif                                  /* HAVE_LIBSSH && Concurrent */
       for(;;) {
-         int srv, kk=0;
+         int srv, kk=0, pend_n = 0, room;
+         char pend_buf[1536];
+         char *dst;
          fd_set readset;
          struct timeval tv;
 #if HAVE_LIBSSH
@@ -7123,16 +7266,25 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
             }
          else {
 #endif                                  /* HAVE_LIBSSH */
-         FD_ZERO(&readset);
-         FD_SET(fd, &readset);
-         tv.tv_sec = tv.tv_usec = 0;
-         if ((srv = select(fd+1, &readset, NULL, NULL, &tv)) == 0) {
-            /* Nothing more is available */
-            break;
-            }
-         else if (srv == -1) {
-            set_syserrortext(errno);
-            return 0;
+         /*
+          * Saved bytes are already off the socket, so select() will
+          * not see them.  They belong to this read.  A short piece
+          * does not end it: the socket may have more.
+          */
+         if (fstatus & Fs_Socket)
+            pend_n = sock_pend_take(fd, pend_buf, (int)sizeof(pend_buf), 0);
+         if (pend_n == 0) {
+            FD_ZERO(&readset);
+            FD_SET(fd, &readset);
+            tv.tv_sec = tv.tv_usec = 0;
+            if ((srv = select(fd+1, &readset, NULL, NULL, &tv)) == 0) {
+               /* Nothing more is available */
+               break;
+               }
+            else if (srv == -1) {
+               set_syserrortext(errno);
+               return 0;
+               }
             }
 #if HAVE_LIBSSH
          }
@@ -7156,6 +7308,37 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
            } else
             (void) alcstr(NULL, bufsize);
          }
+         dst = StrLoc(*d) + i*bufsize;
+         room = (int)bufsize;
+         if (pend_n > 0) {
+            memcpy(dst, pend_buf, pend_n);
+            /*
+             * pend_buf holds one chunk.  A full one leaves any further
+             * saved bytes for the next chunk, ahead of the socket.
+             */
+            if (pend_n >= room) {
+               tally = pend_n;
+               goto chunk_done;
+               }
+            FD_ZERO(&readset);
+            FD_SET(fd, &readset);
+            tv.tv_sec = tv.tv_usec = 0;
+            srv = select(fd+1, &readset, NULL, NULL, &tv);
+            if (srv < 0) {
+               int err = errno;
+               sock_pend_unread(fd, pend_buf, pend_n);
+               strtotal += bufsize;
+               strfree = StrLoc(*d);
+               set_syserrortext(err);
+               return 0;
+               }
+            if (srv == 0) {
+               tally = pend_n;
+               goto chunk_done;
+               }
+            dst += pend_n;
+            room -= pend_n;
+            }
 tryagain:
 
 #if HAVE_LIBSSH
@@ -7181,8 +7364,12 @@ tryagain:
                   ReturnErrNum(306, 0);
                   }
                DEC_NARTHREADS;
-               tally = ssh_chan_read(sshf, buf, bufsize, 0);
+               tally = ssh_chan_read(sshf, buf, room, 0);
                INC_NARTHREADS_CONTROLLED;
+               /*
+                * The collection may have moved the string while this
+                * thread was counted out.  dst was taken before that.
+                */
                if (tally > 0)
                   memcpy(StrLoc(*d) + i*bufsize, buf, tally);
                free(buf);
@@ -7203,8 +7390,18 @@ tryagain:
          if (fstatus & Fs_Socket) {
 #if HAVE_LIBSSL
            if (fstatus & Fs_Encrypt) {
-              tally = ossl_read(BlkD(*f,File)->fd.ssl, StrLoc(*d) +  i*bufsize, bufsize);
+              tally = ossl_read(BlkD(*f,File)->fd.ssl, dst, room);
               if (tally <= 0) {
+                /*
+                 * EOF after saved bytes: those bytes are the result.
+                 * An error puts them back; this call does not keep them.
+                 */
+                if (pend_n > 0 && tally == 0) {
+                   tally = pend_n;
+                   goto chunk_done;
+                   }
+                if (pend_n > 0)
+                   sock_pend_unread(fd, pend_buf, pend_n);
                 set_ssl_connection_errortext(BlkD(*f,File)->fd.ssl, tally);
                 strtotal += bufsize;
                 strfree = StrLoc(*d);
@@ -7213,7 +7410,7 @@ tryagain:
            }
            else {
 #endif                                  /* LIBSSL */
-             tally = recv(fd, StrLoc(*d) + i*bufsize, bufsize, 0);
+             tally = recv(fd, dst, room, 0);
 
               if (tally < 0) {
                  /*
@@ -7232,13 +7429,15 @@ tryagain:
                   if (kk < 5) goto tryagain;
                   break;
                 default:
+                  if (pend_n > 0)
+                     sock_pend_unread(fd, pend_buf, pend_n);
                   strtotal += bufsize;
                   strfree = StrLoc(*d);
                   set_errortext(214);
                   return 0;
                 }
               } /* tally < 0 */
-              if ((i == 0) && (tally == 0)) {
+              if ((i == 0) && (tally == 0) && (pend_n == 0)) {
                 strtotal += bufsize;
                 strfree = StrLoc(*d);
                 return 0;
@@ -7248,7 +7447,7 @@ tryagain:
 #endif                                  /* LIBSSL */
          }
          else { // not a socket, use read()
-           tally = read(fd, StrLoc(*d) + i*bufsize, bufsize);
+           tally = read(fd, dst, room);
 
            if ((i == 0) && (tally <= 0)) {
              strtotal += bufsize;
@@ -7257,6 +7456,17 @@ tryagain:
            }
          }
 
+         if (tally < 0 && pend_n > 0) {
+            sock_pend_unread(fd, pend_buf, pend_n);
+            strtotal += bufsize;
+            strfree = StrLoc(*d);
+            return 0;
+            }
+         if (tally > 0)
+            tally += pend_n;
+         else if (tally == 0)
+            tally = pend_n;
+chunk_done:
          total += tally;
          StrLen(*d) = total;
          if (tally < bufsize) {

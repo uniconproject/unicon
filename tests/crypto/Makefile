@@ -8,7 +8,10 @@ include ../Makedefs
 TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
 SKIP=
 IGNORE=
-TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho
+TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline
+
+# tlsline needs fcntl() for non-blocking mode, which Windows lacks.
+WINSKIP=tlsline
 
 # Skip the suite when the runtime was built without OpenSSL.
 UCFEAT := $(shell $(UC) -features 2>/dev/null)

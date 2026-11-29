@@ -8,14 +8,108 @@
 #define SOCKET_ERROR -1
 #endif
 /*
+ * Descriptor under a socket file, also for a TLS one.
+ */
+static int sock_fileno(dptr file)
+{
+#if HAVE_LIBSSL
+   if (BlkD(*file, File)->status & Fs_Encrypt)
+      return SSL_get_fd(BlkD(*file, File)->fd.ssl);
+#endif                                  /* LIBSSL */
+   return (int)BlkD(*file, File)->fd.fd;
+}
+
+static int sock_nonblocking(int fd)
+{
+#ifndef NT
+   int flags = fcntl(fd, F_GETFL, 0);
+   return flags != -1 && (flags & O_NONBLOCK);
+#else                                   /* NT */
+   return 0;
+#endif                                  /* NT */
+}
+
+/*
+ * A non-blocking socket has no more bytes yet.  Keep the n bytes of
+ * the unfinished line in buf for the next read and report EAGAIN.
+ * Without memory to keep them, hand them over now instead.
+ */
+static int sock_wait_line(int fd, char *buf, int n)
+{
+   if (!sock_pend_unread(fd, buf, n))
+      return n;
+   set_syserrortext(EAGAIN);
+   return -3;
+}
+
+/*
+ * A socket error came after n bytes of a line were in hand.  Keep them
+ * for the next read and report the error.  The error text was set
+ * first and may have been allocated in the string region, so the bytes
+ * cannot be handed over as a piece: the caller appends a piece to the
+ * string it is building, and that string no longer ends the region.
+ */
+static int sock_fail_line(int fd, char *buf, int n)
+{
+   if (n > 0)
+      sock_pend_unread(fd, buf, n);
+   return -3;
+}
+
+/*
+ * sock_putback - a caller that gathers a line from several
+ * sock_getstrg() pieces got -3, either because a non-blocking socket
+ * had no more bytes yet or because of a socket error.  Give back the n
+ * bytes it already holds, so the next read starts with them instead of
+ * losing them.
+ */
+void sock_putback(dptr file, char *s, word n)
+{
+   CURTSTATE();
+#if HAVE_LIBSSH
+   if (BlkD(*file, File)->status & Fs_SSH)
+      return;                           /* ssh_getstrg keeps its own */
+#endif                                  /* HAVE_LIBSSH */
+   if (n > 0)
+      sock_pend_unread(sock_fileno(file), s, (int)n);
+}
+
+#if HAVE_LIBSSL
+/*
+ * Did SSL call result r end the stream?  A close_notify, or a peer that
+ * closed without one, which OpenSSL reports as a syscall error with
+ * errno 0.  Asked before setting the error text, so that ending a line
+ * at EOF allocates nothing.
+ */
+static int ssl_eof(SSL *ssl, int r)
+{
+   int err = SSL_get_error(ssl, r);
+   return err == SSL_ERROR_ZERO_RETURN ||
+      (err == SSL_ERROR_SYSCALL && errno == 0);
+}
+#endif                                  /* LIBSSL */
+
+/*
  * sock_getstrg - read a line into buf from socket.  At most maxi
- * characters are read.  Returns the length of the line, not counting
- * the newline.  Returns -1 if EOF, and -3 if a socket error occurs.
+ * characters are read.  Returns the length read, counting the newline
+ * if one was read; -1 if EOF, and -3 if a socket error occurs.
+ *
+ * On a non-blocking socket an unfinished line is taken off the socket
+ * and kept (sock_pend_unread) until its newline or EOF arrives; the
+ * read fails with EAGAIN meanwhile.  Taking the bytes, rather than
+ * leaving them queued, lets a TLS line span records, and lets the
+ * bytes reach the reader when the peer closes before a newline.  A
+ * socket error keeps them too, so the error is reported first and the
+ * bytes are not lost.
  */
 int sock_getstrg(register char *buf, int maxi, dptr file)
    {
-   int r = 0, i=0;
-   char *stmp=NULL;
+   int r, i, p, fd;
+   char *nl;
+#if HAVE_LIBSSL
+   SSL *ssl = NULL;
+   int err;
+#endif                                  /* LIBSSL */
 
 #if HAVE_LIBSSH
    if (BlkD(*file, File)->status & Fs_SSH)
@@ -23,69 +117,99 @@ int sock_getstrg(register char *buf, int maxi, dptr file)
 #endif                                  /* HAVE_LIBSSH */
 
 #if HAVE_LIBSSL
-   if (BlkD(*file, File)->status & Fs_Encrypt) {
-     r = SSL_peek(BlkD(*file, File)->fd.ssl, buf, maxi);
-     if (r <= 0) {
-       if (set_ssl_connection_errortext(BlkD(*file, File)->fd.ssl, r) == SSL_ERROR_ZERO_RETURN)
-         return -1;
-       else
-         return -3;
-     }
-   }
-   else
+   if (BlkD(*file, File)->status & Fs_Encrypt)
+      ssl = BlkD(*file, File)->fd.ssl;
 #endif                                  /* LIBSSL */
-   if ((r=recv((SOCKET)BlkD(*file,File)->fd.fd, buf, maxi, MSG_PEEK))==SOCKET_ERROR) {
-#if NT
-      i = WSAGetLastError();
-      if (i == WSAESHUTDOWN)
-         return -1;
-      set_errortext(1040); /* could use i to do better */
-#else                                   /* NT */
-      set_syserrortext(errno);
-#endif                                  /* NT */
-      return -3;
-   }
+   fd = sock_fileno(file);
 
+   /* Start with the kept part of an unfinished line, if any. */
+   p = sock_pend_take(fd, buf, maxi, 1);
+   if (p > 0 && (buf[p-1] == '\n' || p == maxi))
+      return p;
 
-
-   if (r == 0) return -1;
-
-   stmp = buf;
-   while (stmp - buf < r) {
-      if (*stmp == '\n') break;
-      stmp++;
-      }
-
-   if (stmp - buf < r) {
-      if(stmp == buf)
-         i = stmp - buf + 1;
-      else
-         i = stmp - buf;
-      }
-   else
-      i = r;
-
+   for (;;) {
+      /*
+       * Peek first, so that bytes past the newline stay queued.
+       */
 #if HAVE_LIBSSL
-   if (BlkD(*file, File)->status & Fs_Encrypt) {
-     r = ossl_read(BlkD(*file,File)->fd.ssl, buf, i);
-     if (r <= 0) {
-       if (set_ssl_connection_errortext(BlkD(*file,File)->fd.ssl, r) == SSL_ERROR_ZERO_RETURN)
-         return -1;
-       else
-         return -3;
-     }
-   }
-   else
+      if (ssl != NULL) {
+         r = SSL_peek(ssl, buf + p, maxi - p);
+         if (r <= 0) {
+            if (p > 0 && ssl_eof(ssl, r))
+               return p;                /* EOF: hand over what is left */
+            err = set_ssl_connection_errortext(ssl, r);
+            if (err == SSL_ERROR_ZERO_RETURN)
+               return -1;
+            if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) {
+               if (p > 0)
+                  return sock_wait_line(fd, buf, p);
+               set_syserrortext(EAGAIN);
+               }
+            return sock_fail_line(fd, buf, p);
+            }
+         }
+      else
 #endif                                  /* LIBSSL */
-   if ((r=recv((SOCKET)BlkD(*file,File)->fd.fd, buf, i, 0)) == SOCKET_ERROR) {
+      if ((r = recv((SOCKET)fd, buf + p, maxi - p, MSG_PEEK)) == SOCKET_ERROR) {
 #if NT
-     if (WSAGetLastError() == WSAESHUTDOWN)
-         return -1;
+         if (WSAGetLastError() == WSAESHUTDOWN)
+            return p > 0 ? p : -1;
+         set_errortext(1040); /* could use WSAGetLastError() to do better */
+#else                                   /* NT */
+         if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            if (p > 0)
+               return sock_wait_line(fd, buf, p);
+            set_syserrortext(EAGAIN);
+            return -3;
+            }
+         set_syserrortext(errno);
 #endif                                  /* NT */
-      set_errortext(1040);
-      return -3;
+         return sock_fail_line(fd, buf, p);
+         }
+      else if (r == 0)
+         return p > 0 ? p : -1;         /* EOF: hand over what is left */
+
+      if ((nl = memchr(buf + p, '\n', r)) != NULL)
+         i = nl - (buf + p) + 1;        /* include the newline */
+      else
+         i = r;
+
+      /*
+       * Now take those bytes off the socket.
+       */
+#if HAVE_LIBSSL
+      if (ssl != NULL) {
+         r = ossl_read(ssl, buf + p, i);
+         if (r <= 0) {
+            if (p > 0 && ssl_eof(ssl, r))
+               return p;
+            if (set_ssl_connection_errortext(ssl, r) == SSL_ERROR_ZERO_RETURN)
+               return -1;
+            return sock_fail_line(fd, buf, p);
+            }
+         }
+      else
+#endif                                  /* LIBSSL */
+      if ((r = recv((SOCKET)fd, buf + p, i, 0)) == SOCKET_ERROR) {
+#if NT
+         if (WSAGetLastError() == WSAESHUTDOWN)
+            return p > 0 ? p : -1;
+#endif                                  /* NT */
+         set_errortext(1040);
+         return sock_fail_line(fd, buf, p);
+         }
+      else if (r == 0)
+         return p > 0 ? p : -1;
+      p += r;
+
+      /*
+       * A blocking socket returns the piece; the caller reads on.  A
+       * non-blocking one looks again: more may be queued (a TLS line
+       * can span records), or the peer may have closed.
+       */
+      if (buf[p-1] == '\n' || p == maxi || !sock_nonblocking(fd))
+         return p;
       }
-   return r;
    }
 #endif                                  /* NT */
 

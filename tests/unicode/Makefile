@@ -5,7 +5,7 @@
 include ../Makedefs
 
 UNICODTST = size subsc subsc_loop concat convert scan section bang many match find \
-	reverse file_i socket_i ascii_basic ascii_ops languages
+	reverse file_i socket_i ascii_basic ascii_ops languages malformed edges
 
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 

@@ -1,0 +1,28 @@
+#
+# Threads that each grow a string with ||:= at the same time.  The room
+#  kept after a long || result belongs to the thread's own string region;
+#  a thread that wrote into another thread's room would end with a wrong
+#  string.  A nonempty string is allocated between appends, so the growing
+#  result is not left at the end of the region.  The next long append then
+#  keeps spare room, and the appends after that write into that room.
+#
+procedure main()
+   local seed, T, k
+   seed := repl("s", 300) || "|"
+   T := []
+   every k := 1 to 4 do put(T, thread grow(seed, "abcd"[k], 20000))
+   every k := 1 to 4 do {
+      wait(T[k])
+      write("thread ", k, ": ", if <@T[k] then "ok" else "wrong")
+      }
+end
+
+procedure grow(seed, c, n)
+   local s, i, gap
+   s := seed
+   every i := 1 to n do {
+      gap := repl(".", 1)               # nonempty allocation between appends
+      s ||:= c
+      }
+   return s == seed || repl(c, n) & gap == "."
+end

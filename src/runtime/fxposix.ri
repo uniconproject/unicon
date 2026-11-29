@@ -807,7 +807,7 @@ function{0,1} fcntl(f, action, options)
    body {
       int fd, cmd, nfields, buflen;
       tended char *c;
-      static dptr constr;
+      dptr constr;
 
 #if HAVE_LIBZ
       if (BlkD(f,File)->status & Fs_Compress) {
@@ -914,9 +914,8 @@ function{0,1} fcntl(f, action, options)
 
          sprintf(p, "%ld,%ld", (long)fl.l_start, (long)fl.l_len);
 
-         if (!constr)
-            if (!(constr = rec_structor("posix_lock")))
-               syserr("failed to create posix record constructor");
+         if (!(constr = rec_structor("posix_lock")))
+            syserr("failed to create posix record constructor");
 
          nfields = (int) BlkD(*constr, Proc)->nfields;
          Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
@@ -1832,8 +1831,6 @@ end
 GenTime(ctime, "ASCII.", 1)
 GenTime(gtime, "UTC.", 0)
 
-dptr timeval_constr;
-
 "gettimeofday() - get time since the epoch (Jan 1, 1970 00:00:00)."
 
 function{0,1} gettimeofday()
@@ -1846,6 +1843,7 @@ function{0,1} gettimeofday()
       struct _timeb wtp;
 #endif                                  /* NT */
       struct b_record *rp; /* does not need to be tended */
+      dptr timeval_constr;
       int nfields;
       CURTSTATE();
 
@@ -1858,9 +1856,8 @@ function{0,1} gettimeofday()
          fail;
          }
 #endif                                  /* NT */
-      if (!timeval_constr)
-         if (!(timeval_constr = rec_structor("posix_timeval")))
-            syserr("failed to create posix record constructor");
+      if (!(timeval_constr = rec_structor("posix_timeval")))
+         syserr("failed to create posix record constructor");
 
       nfields = (int) BlkD(*timeval_constr, Proc)->nfields;
       Protect(rp = alcrecd(nfields, BlkLoc(*timeval_constr)), runerr(0));
@@ -1891,7 +1888,7 @@ function{0,1} getrusage(who)
       }
    body {
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr;
       int nfields, iwho;
 
 #if NT
@@ -1910,14 +1907,9 @@ function{0,1} getrusage(who)
          IntVal(amperErrno) = errno;
          fail;
          }
-      if (!constr)
-         if (!(constr = rec_structor("posix_rusage")))
-            syserr("failed to create posix record constructor");
+      if (!(constr = rec_structor("posix_rusage")))
+         syserr("failed to create posix record constructor");
       nfields = (int) BlkD(*constr, Proc)->nfields;
-
-      if (!timeval_constr)
-         if (!(timeval_constr = rec_structor("posix_timeval")))
-            syserr("failed to create posix record constructor");
 
       Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
       rusage2rec(&usage, &result, &rp);
@@ -1941,7 +1933,7 @@ function{0,1} lstat(f)
 #else                                   /* NT */
       struct stat sbuf;
 #endif                                  /* NT */
-      static dptr constr;
+      dptr constr;
       int nfields;
 
       IntVal(amperErrno) = 0;
@@ -1953,9 +1945,8 @@ function{0,1} lstat(f)
          fail;
       }
 
-      if (!constr)
-         if (!(constr = rec_structor("posix_stat")))
-            syserr("failed to create posix record constructor");
+      if (!(constr = rec_structor("posix_stat")))
+         syserr("failed to create posix record constructor");
 
       nfields = (int) BlkD(*constr, Proc)->nfields;
       Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
@@ -1980,7 +1971,7 @@ function{0,1} stat(f, path)
             struct stat sbuf;
 #endif                                  /* NT */
             tended char *fname;
-            static dptr constr;
+            dptr constr;
             int nfields;
 
             /*
@@ -2000,9 +1991,8 @@ function{0,1} stat(f, path)
                set_syserrortext(errno);
                fail;
                }
-            if (!constr)
-               if (!(constr = rec_structor("posix_stat")))
-                  syserr("failed to create posix record constructor");
+            if (!(constr = rec_structor("posix_stat")))
+               syserr("failed to create posix record constructor");
 
             nfields = (int) BlkD(*constr, Proc)->nfields;
             Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
@@ -2055,7 +2045,7 @@ function{0,1} stat(f, path)
 #else                                   /* NT */
             struct stat sbuf;
 #endif                                  /* NT */
-            static dptr constr;
+            dptr constr;
             int nfields, fd;
 
 #if HAVE_LIBZ
@@ -2073,9 +2063,8 @@ function{0,1} stat(f, path)
                tended char *rpath = NULL;
                if (BlkD(f,File)->fd.sshf == NULL)
                   runerr(174, f);
-               if (!constr)
-                  if (!(constr = rec_structor("posix_stat")))
-                     syserr("failed to create posix record constructor");
+               if (!(constr = rec_structor("posix_stat")))
+                  syserr("failed to create posix record constructor");
                nfields = (int) BlkD(*constr, Proc)->nfields;
                Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
                if (!is:null(path)) {
@@ -2111,9 +2100,8 @@ function{0,1} stat(f, path)
                   fail;
                   }
                }
-            if (!constr)
-               if (!(constr = rec_structor("posix_stat")))
-                  syserr("failed to create posix record constructor");
+            if (!(constr = rec_structor("posix_stat")))
+               syserr("failed to create posix record constructor");
 
             nfields = (int) BlkD(*constr, Proc)->nfields;
             Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
@@ -2243,7 +2231,7 @@ function{0,1} receive(f, timeout)
       }
    body {
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr;
       int nfields, status, ret, i;
       word fmtx = 0;
 
@@ -2255,9 +2243,8 @@ function{0,1} receive(f, timeout)
       fmtx = BlkD(f, File)->mutexid;
 #endif                                  /* Concurrent */
 
-      if (!constr)
-         if (!(constr = rec_structor("posix_message")))
-            syserr("failed to create posix record constructor");
+      if (!(constr = rec_structor("posix_message")))
+         syserr("failed to create posix record constructor");
 
       nfields = (int) BlkD(*constr,Proc)->nfields;
       Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));

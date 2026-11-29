@@ -705,10 +705,13 @@ void rusage2rec(struct rusage *usg, struct descrip *dp, struct b_record **rp)
 {
    int i;
    tended struct b_record *utime_rp, *stime_rp;
+   dptr timeval_constr;
 
    /*
     * Initialize fields 0 and 1 to posix_timeval records.
     */
+   if (!(timeval_constr = rec_structor("posix_timeval")))
+      syserr("failed to create posix record constructor");
    Protect(utime_rp = alcrecd(2, BlkLoc(*timeval_constr)),syserr("allocation"));
    Protect(stime_rp = alcrecd(2, BlkLoc(*timeval_constr)),syserr("allocation"));
 

@@ -756,10 +756,11 @@ struct descrip posix_hostent = {D_Null};
 /*
  * Build the constructor for record type name, with the n field names in
  * fldnames, and publish it in *dp.  Two threads can ask for the same type
- * before either has published it.  Build it outside MTX_DR_TBL (the
- * iconc dynrecord() takes that lock itself), then publish it under the
- * lock.  Readers check *dp under the lock too, so a thread that finds it
- * set also sees its block.  Returns NULL if dynrecord() fails.
+ * before either has published it.  Build it outside the caller's hold
+ * of MTX_DR_TBL: dynrecord() takes that lock itself.  Then publish *dp
+ * under the lock.  Readers check *dp under the lock too, so a thread
+ * that finds it set also sees its block.  Returns NULL if dynrecord()
+ * fails.
  */
 static dptr posix_structor(dptr dp, char *name, char **fldnames, int n)
 {

@@ -843,14 +843,18 @@ MUTEX_UNLOCKID(MTX_PUBLICBLKHEAP);
    rootblock.size  = MaxAbrSize;
 
    /*
-    * Set default string and block regions to 2% of available memory.
+    * Set default string and block regions to 2% of available memory,
+    *  but no more than MaxDefaultRegion: a program that needs more
+    *  gets new regions as it goes, and one that does not is spared
+    *  touching pages it never needed.
     * Set the default interpreter stack size to (2%/4) of available memory.
     */
-   { unsigned long l, twopercent;
+   { unsigned long l, twopercent, region;
      if ((l = memorysize(1))) {
         twopercent = l * 2 / 100;
-        if (rootstring.size < twopercent) rootstring.size = twopercent;
-        if (rootblock.size < twopercent) rootblock.size = twopercent;
+        region = twopercent < MaxDefaultRegion ? twopercent : MaxDefaultRegion;
+        if (rootstring.size < region) rootstring.size = region;
+        if (rootblock.size < region) rootblock.size = region;
         if (mstksize < (twopercent / 4) / WordSize) {
            mstksize = (twopercent / 4) / WordSize;
            }

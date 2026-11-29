@@ -245,6 +245,10 @@
    #endif                               /* IntBits == 16 */
 #endif                                  /* MaxAbrSize */
 
+#ifndef MaxDefaultRegion
+   #define MaxDefaultRegion 64000000    /* most a default region starts at */
+#endif                                  /* MaxDefaultRegion */
+
 #ifndef MStackSize
       #define MStackSize 50000          /* size of the main stack in words */
 #endif                                  /* MStackSize */

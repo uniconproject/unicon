@@ -151,6 +151,16 @@ procedure preprocessor(fname,predefined_syms)
 end
 
 #
+# Open an include file only if it exists.  open() treats a missing name
+# that has * or ? in it as a pattern and hands it to a shell, so an
+# $include in source text must not reach open() unless it names a file.
+#
+procedure preproc_open(fname)
+   stat(fname) | fail
+   return open(fname)
+end
+
+#
 # a_Initializes the preprocessor "object".
 #
 procedure preproc_new(fname,predefined_syms)
@@ -313,7 +323,7 @@ procedure preproc_scan_directive()
                     if member(preproc_include_set,sym) then {
                         preproc_error("circular reference to " || image(sym))
                     } else {
-                        if new_file := open(
+                        if new_file := preproc_open(
                               new_filename := sym | (!path_list || "/" || sym))
                               then {
                             push(preproc_file_stack,

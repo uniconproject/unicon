@@ -5,7 +5,7 @@
 link lspclient
 
 procedure main()
-   local r, shared
+   local r, shared, proof
    lsp_init()
    lsp_open("bad.icn")
    lsp_change("bad.icn", "procedure main()\n   write(\"abc)\nend\n", 2)
@@ -33,9 +33,19 @@ procedure unused(x)\n   return x + y\nend\n")
    lsp_open("lib.icn", "procedure helper()\n   return 1\nend\n")
    # the errout of &errout is not the undeclared errout
    lsp_open("kw.icn", "procedure main()\n   write(&errout, errout)\nend\n")
+   # an $include of a name with * in it that is not a file opens nothing,
+   # rather than a shell. The name is the same in every checkout, so the
+   # column in the diagnostic is too. A shell would expand
+   # $UNICON_WILD_PROOF; the translator runs in another directory, so
+   # that value is an absolute path.
+   proof := lsp_dir || "/local/wild-proof"
+   remove(proof)
+   setenv("UNICON_WILD_PROOF", proof)
+   lsp_open("wild.icn", "$include \"$(touch $UNICON_WILD_PROOF)*\"\nprocedure main()\nend\n")
    lsp_close("bad.icn")
    r := lsp_run("diagnostics")
    every lsp_show("diagnostics", lsp_notifications(r, "textDocument/publishDiagnostics"))
+   write(if stat(proof) then "the $include ran a shell" else "the $include ran no shell")
    if stat(shared | shared || (".dir" | ".pag")) then
       write("the class database IDOLENV names was written")
    else

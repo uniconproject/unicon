@@ -1,0 +1,25 @@
+#
+# pkgclass.icn: a package on a class name is part of the name.
+# logger::Logger is not the Logger declared in this file, and a class
+# that inherits logger::Logger inherits that class.
+#
+link lspclient
+
+procedure main()
+   local r, ids, labels, item, dot, i, name
+   lsp_init()
+   lsp_open("pkgclass.icn")
+   dot := table("context", table("triggerKind", 2, "triggerCharacter", "."))
+   ids := [lsp_at("textDocument/completion", "pkgclass.icn", 19, 11, dot),
+           lsp_at("textDocument/completion", "pkgclass.icn", 20, 11, dot)]
+   r := lsp_run("pkgclass")
+   every i := 1 to 2 do {
+      labels := set()
+      every item := !lsp_result(r, ids[i])["items"] do
+         insert(labels, item["label"])
+      name := ["a", "c"][i]
+      lsp_show(name || " has info", if member(labels, "info") then "yes" else "no")
+      lsp_show(name || " has mine", if member(labels, "mine") then "yes" else "no")
+      }
+   lsp_show("c has extra", if member(labels, "extra") then "yes" else "no")
+end

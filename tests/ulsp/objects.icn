@@ -1,0 +1,33 @@
+#
+# objects.icn: completion after a "." knows the class of what is before
+# it: self, a variable assigned a constructor (with the members of its
+# superclasses), and a class name such as Logger, which logger.icn
+# makes its own instance
+#
+link lspclient
+
+procedure main()
+   local r, ids, labels, sig, i, item, dot
+   lsp_init()
+   lsp_open("objects.icn")
+   dot := table("context", table("triggerKind", 2, "triggerCharacter", "."))
+   ids := [lsp_at("textDocument/completion", "objects.icn", 8, 34, dot),
+           lsp_at("textDocument/completion", "objects.icn", 19, 15, dot),
+           lsp_at("textDocument/completion", "objects.icn", 27, 12, dot),
+           lsp_at("textDocument/completion", "objects.icn", 25, 10, dot)]
+   sig := lsp_at("textDocument/signatureHelp", "objects.icn", 25, 15,
+                 table("context", table("triggerKind", 2, "triggerCharacter", "(",
+                                        "isRetrigger", "__false__")))
+   r := lsp_run("objects")
+   every i := 1 to 3 do {
+      labels := []
+      every item := !lsp_result(r, ids[i])["items"] do
+         put(labels, item["label"])
+      lsp_show("members " || ["self", "s", "sq"][i], sort(labels))
+   }
+   labels := set()
+   every insert(labels, (!lsp_result(r, ids[4])["items"])["label"])
+   lsp_show("Logger has info and debug", member(labels, "info") & member(labels, "debug") & "yes")
+   lsp_show("Logger.info( signature",
+            (!lsp_result(r, sig)["signatures"])["label"])
+end

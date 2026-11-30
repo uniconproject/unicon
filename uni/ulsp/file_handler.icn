@@ -339,6 +339,8 @@ class FileHandler(
          internal_classes[_class.getName()]["source"] := uri
 
          internal_classes[_class.getName()]["methods"] := table()
+         internal_classes[_class.getName()]["superclass"] := []
+         every put(internal_classes[_class.getName()]["superclass"], (\_class.getSuperClasses()).get().getName())
          every _method := _class.getMethods().get() do {
             _method.setSrcFile(uri)
             internal_classes[_class.getName()]["methods"][_method.getName()] := table()
@@ -402,7 +404,7 @@ class FileHandler(
                if member(lsp_database.package_db[_package]["files"], _link) then {
                   if member(lsp_database.package_db[_package]["files"][_link], "classes") then {
                      every _key := key(lsp_database.package_db[_package]["files"][_link]["classes"]) do {
-                        linked_procedures[_key] := lsp_database.package_db[_package]["files"][_link]["classes"][_key]
+                        linked_classes[_key] := lsp_database.package_db[_package]["files"][_link]["classes"][_key]
                      }
                   }
                }
@@ -751,41 +753,117 @@ class FileHandler(
 # ---------------- Build object completion items --------------------------------------------------
 # -------------------------------------------------------------------------------------------------
 
-   method buildObjectCompletionItems(results_table, objectName)
-      local className, class_method, class_attribute
-      className := objects[objectName]
+   #
+   # Add the methods and attributes of the class of objectName, as used on
+   # line lineNum, and of its superclasses, to the completion items.
+   #
+   method buildObjectCompletionItems(results_table, objectName, lineNum)
+      local labels
+      labels := set()
+      every addClassMembers(results_table, labels, class_of(objectName, lineNum), set())
+   end
 
-      if member(linked_classes, className) then {
-         every class_method := key(linked_classes[className]["methods"]) do {
-            put(results_table["items"], table("label", class_method, "kind", 2))
+   method addClassMembers(results_table, labels, className, seen)
+      local info, m, a, sc, q
+      if member(seen, className) then fail
+      insert(seen, className)
+      info := class_info(className) | fail
+      every m := key(\info["methods"]) do
+         if not member(labels, m) then {
+            insert(labels, m)
+            put(results_table["items"], table("label", m, "kind", 2))
          }
-         every class_attribute := linked_classes[className]["attributes"][1 to *linked_classes[className]["attributes"]] do {
-            put(results_table["items"], table("label", class_attribute["name"], "kind", 5))
+      every a := (!\info["attributes"])["name"] do
+         if not member(labels, a) then {
+            insert(labels, a)
+            put(results_table["items"], table("label", a, "kind", 5))
          }
+      every sc := !\info["superclass"] do {
+         q := class_super(className, sc)
+         addClassMembers(results_table, labels, q, seen) |
+            (q ~== sc & addClassMembers(results_table, labels, sc, seen))
+         }
+   end
+
+   #
+   # The table of class name from this file, its links, imports and
+   # package, or else from any package in the database. A name pkg::C
+   # is C in that package only, so a C in this file is not used instead.
+   # ::C is C in the default package. Fails if there is no such class.
+   #
+   method class_info(name)
+      local t, f, pkg, bare
+      if find("::", name) then {
+         name ? {
+            pkg := tab(find("::"))
+            move(2)
+            bare := tab(0)
+            }
+         if *pkg = 0 then pkg := "(main)"
+         every f := !(\lsp_database.package_db[pkg])["files"] do
+            if member(\f["classes"], bare) then return f["classes"][bare]
+         fail
+         }
+      every t := internal_classes | package_classes | imported_classes | linked_classes do
+         if member(\t, name) then return t[name]
+      every f := !(!lsp_database.package_db)["files"] do
+         if member(\f["classes"], name) then return f["classes"][name]
+   end
+
+   #
+   # The table of method methodName of class className or of the nearest
+   # superclass that has it.
+   #
+   method class_method(className, methodName, seen)
+      local info, sc, q, m
+      /seen := set()
+      if member(seen, className) then fail
+      insert(seen, className)
+      info := class_info(className) | fail
+      if m := \(\info["methods"])[methodName] then return m
+      every sc := !\info["superclass"] do {
+         q := class_super(className, sc)
+         if m := class_method(q, methodName, seen) then return m
+         if q ~== sc & m := class_method(sc, methodName, seen) then return m
+         }
+   end
+
+   #
+   # The name of the class of the variable name as used on line lineNum:
+   # for self, the class around the line; the class of the nearest
+   # name := C(...) before the line; the class itself if name is a class,
+   # as in Logger.info(...); otherwise the class of a name := C(...)
+   # anywhere in the file.
+   #
+   method class_of(name, lineNum)
+      local n, line, c
+      if name == "self" then return enclosing_class(lineNum)
+      n := lineNum
+      while line := temp_idoc.getUniFileLine(uri, n) do {
+         if c := assigned_class(line, name) & class_info(c) then return c
+         if (n -:= 1) < 1 then break
       }
-      if member(imported_classes, className) then {
-         every class_method := key(imported_classes[className]["methods"]) do {
-            put(results_table["items"], table("label", class_method, "kind", 2))
+      if class_info(name) then return name
+      if c := \objects[name] then return c
+      n := lineNum
+      while line := temp_idoc.getUniFileLine(uri, n +:= 1) do
+         if c := assigned_class(line, name) & class_info(c) then return c
+   end
+
+   #
+   # The name of the class whose body has line lineNum, or fail if the line
+   # is not in a class.
+   #
+   method enclosing_class(lineNum)
+      local line, name
+      while line := temp_idoc.getUniFileLine(uri, lineNum) do {
+         line ? {
+            tab(many(' \t'))
+            if ="procedure" & not any(identifiers) then fail
+            if ="class" & tab(many(' \t')) & name := tab(many(identifiers)) then
+               return name
          }
-         every class_attribute := imported_classes[className]["attributes"][1 to *imported_classes[className]["attributes"]] do {
-            put(results_table["items"], table("label", class_attribute["name"], "kind", 5))
-         }
-      }
-      if member(internal_classes, className) then {
-         every class_method := key(internal_classes[className]["methods"]) do {
-            put(results_table["items"], table("label", class_method, "kind", 2))
-         }
-         every class_attribute := internal_classes[className]["attributes"][1 to *internal_classes[className]["attributes"]] do {
-            put(results_table["items"], table("label", class_attribute["name"], "kind", 5))
-         }
-      }
-      if member(package_classes, className) then {
-         every class_method := key(package_classes[className]["methods"]) do {
-            put(results_table["items"], table("label", class_method, "kind", 2))
-         }
-         every class_attribute := package_classes[className]["attributes"][1 to *package_classes[className]["attributes"]] do {
-            put(results_table["items"], table("label", class_attribute["name"], "kind", 5))
-         }
+         if (lineNum -:= 1) < 1 then fail
       }
    end
 
@@ -1145,4 +1223,47 @@ procedure makeComment(_function)
    fullComment := replace(fullComment, "]>", "")
 
    return fullComment
+end
+
+#
+# assigned_class(line, name): C if line assigns name := C(...),
+# name := pkg::C(...) or name := ::C(...), outside strings and comments.
+# The package stays in the result. Fails otherwise.
+#
+procedure assigned_class(line, name)
+   local p, c, bare
+   static idch
+   initial idch := &letters ++ &digits ++ '_'
+   line ? while tab(find(name)) do {
+      p := &pos
+      if (p = 1 | not any(idch, line[p - 1])) & move(*name) & not any(idch) &
+         not quote_context(line, p) then {
+         tab(many(' \t'))
+         if =":=" & (tab(many(' \t')) | "") then {
+            c := ""
+            if ="::" then c := "::"
+            if bare := tab(many(idch)) then {
+               c ||:= bare
+               if ="::" & bare := tab(many(idch)) then c ||:= "::" || bare
+               if (tab(many(' \t')) | "") & ="(" then return c
+               }
+            }
+      }
+      tab(p + 1)
+   }
+end
+
+#
+# super as named by a class whose own name is className. pkg::C is kept.
+# A bare name written in class pkg::C is that package's class.
+#
+procedure class_super(className, super)
+   local pkg
+   find("::", \super) & return super
+   if find("::", \className) then
+      className ? {
+         pkg := tab(find("::"))
+         return pkg || "::" || super
+         }
+   return super
 end

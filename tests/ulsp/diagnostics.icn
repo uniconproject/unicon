@@ -50,6 +50,27 @@ procedure unused(x)\n   return x + y\nend\n")
    remove(proof)
    setenv("UNICON_WILD_PROOF", proof)
    lsp_open("wild.icn", "$include \"$(touch $UNICON_WILD_PROOF)*\"\nprocedure main()\nend\n")
+   # names from the other files in the directory of a program are
+   # declared, and those of what they link, but not those of a file in
+   # another package, or of a package they import and the document does not
+   lsp_open("multi/main.icn", "procedure main()\n   count := total + limit\n_
+   write(util().x, point(3, 4).y, hidden(), q)\n_
+   write(replace(\"ab\", \"b\", \"c\"), tojson(1))\nend\n")
+   # a sibling named *.icn can be a link to a device; it is not read
+   system("mkdir -p src/devsib && ln -sfn /dev/zero src/devsib/extra.icn")
+   writefile("src/devsib/main.icn", "procedure main()\n   return zeroed()\nend\n")
+   lsp_open("devsib/main.icn")
+   # a document whose directory is not there is still checked
+   lsp_open("missingdir/main.icn", "procedure main()\n   write(lost)\nend\n")
+   # a sibling declaration that an inactive branch leaves out is not
+   # declared, including $ifndef of a symbol the translator predefines.
+   # one that a $define in that file makes active is.
+   system("mkdir -p src/ifdefsib")
+   writefile("src/ifdefsib/extra.icn", "$define HAVE_KEPT\n$ifdef HAVE_KEPT\nprocedure kept()\n   return 1\nend\n$endif\n$ifdef _NO_SUCH\nprocedure helper()\n   return 1\nend\n$endif\n$ifndef _UNIX\nprocedure nounix()\n   return 1\nend\n$endif\n")
+   writefile("src/ifdefsib/main.icn", "procedure main()\n   return helper() + nounix() + kept()\nend\n")
+   lsp_open("ifdefsib/main.icn")
+   # what another file links cannot be found: it is left out
+   lsp_open("multi2/main.icn", "procedure main()\n   write(fromlib(), q)\nend\n")
    lsp_pause()
    lsp_close("bad.icn")
    r := lsp_run("diagnostics")
@@ -59,4 +80,11 @@ procedure unused(x)\n   return x + y\nend\n")
       write("the class database IDOLENV names was written")
    else
       write("the class database IDOLENV names is untouched")
+end
+
+procedure writefile(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
 end

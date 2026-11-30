@@ -684,6 +684,96 @@ jobs:
         echo "unicon-features.log: (not present)"
       fi
 
+  Haiku:
+   runs-on: ubuntu-latest
+   name: Haiku
+   # Building inside the VM is enough. The suite compiles every program
+   # there, and that takes hours.
+   timeout-minutes: 45
+
+   steps:
+   - uses: actions/checkout@v6
+   - name: Start Haiku VM
+     id: vm
+     uses: vmactions/haiku-vm@v1.1.6
+     with:
+      # r1beta5's HaikuPorts index is retired, so pkgman install only works on beta6.
+      release: r1beta6
+      prepare: |
+        pkgman refresh
+        pkgman install -y cmd:gcc cmd:make cmd:autoconf cmd:git cmd:diff \
+          devel:libz devel:libssl devel:libcrypto devel:libssh
+
+   # Haiku does not receive GITHUB_* over ssh. The action injects them only
+   # for its prepare/run scripts, rewriting the runner path to
+   # /boot/home/<user>/work. A custom shell therefore sees an empty
+   # GITHUB_WORKSPACE: cd goes home, and git config is invoked with no
+   # directory. The checkout is rsynced to $HOME/work/<repo>/<repo>, and
+   # the shell wrapper copies that tree back to the runner after each step.
+   - name: Configure
+     shell: haiku {0}
+     run: |
+      set -e
+      root=$HOME/work
+      if [ ! -d "$root" ]; then
+        root=/boot/home/runner/work
+      fi
+      set -- "$root"/*/*/configure
+      if [ ! -f "$1" ]; then
+        echo "configure not found under $root" >&2
+        ls -la "$root" >&2 || true
+        exit 1
+      fi
+      cd "$(dirname "$1")"
+      git config --global --add safe.directory "$(pwd)"
+      ./configure
+
+   - name: Make
+     shell: haiku {0}
+     run: |
+      set -e
+      root=$HOME/work
+      if [ ! -d "$root" ]; then
+        root=/boot/home/runner/work
+      fi
+      set -- "$root"/*/*/configure
+      cd "$(dirname "$1")"
+      make
+
+   - name: HtmlDoc
+     shell: haiku {0}
+     run: |
+      set -e
+      root=$HOME/work
+      if [ ! -d "$root" ]; then
+        root=/boot/home/runner/work
+      fi
+      set -- "$root"/*/*/configure
+      cd "$(dirname "$1")"
+      make htmldoc
+
+   - name: Summary
+     if: always()
+     shell: haiku {0}
+     run: |
+      set -e
+      root=$HOME/work
+      if [ ! -d "$root" ]; then
+        root=/boot/home/runner/work
+      fi
+      set -- "$root"/*/*/configure
+      cd "$(dirname "$1")"
+      if [ -f unicon-config.log ]; then
+        cat unicon-config.log
+      else
+        echo "unicon-config.log: (not present)"
+      fi
+      if [ -f unicon-features.log ]; then
+        cat unicon-features.log
+      else
+        echo "unicon-features.log: (not present)"
+      fi
+
   DebianPkg:
     runs-on: ${{ matrix.cfg.os }}
     name: ${{ matrix.cfg.name }}

@@ -838,12 +838,14 @@ function{0,1} fcntl(f, action, options)
          case 'L': cmd = F_SETLK; break;
          case 'l': cmd = F_GETLK; break;
          case 'W': cmd = F_SETLKW; break;
-#ifdef HP
-           /* Owners not defined on HP */
-#else                                   /* HP */
+         /*
+          * #host so the C compiler, not rtt, sees whether the owner
+          * commands exist. rtt does not include <fcntl.h>.
+          */
+#host #if defined(F_SETOWN) && defined(F_GETOWN)
          case 'O': cmd = F_SETOWN; break;
          case 'o': cmd = F_GETOWN; break;
-#endif                                  /* HP */
+#host #endif                             /* F_SETOWN && F_GETOWN */
          default: runerr(1044, action);
       }
 

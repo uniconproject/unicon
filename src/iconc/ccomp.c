@@ -424,13 +424,24 @@ Deliberate Syntax Error
 #endif                                  /* NTGCC */
 
 #if UNIX
+#ifdef __HAIKU__
+   /*
+    * dlopen is in libroot, so there is no libdl. Sockets are in
+    * libnetwork. libposix_error_mapper has to follow -lucommon, which
+    * is what calls them, and it has to precede -lnetwork so the
+    * mapper's socket symbols are the ones that get used.
+    */
+   buf = growcat(buf, &buflen, 1,
+         " -lposix_error_mapper -lnetwork -export-dynamic ");
+#else                                   /* __HAIKU__ */
 #ifdef MacOS
    /* needs to be more precise, add a HAVE_LIBDL or some such */
    buf = growcat(buf, &buflen, 1, " -ldl -Wl,-export_dynamic ");
-#else
+#else                                   /* MacOS */
    /* needs to be more precise, add a HAVE_LIBDL or some such */
    buf = growcat(buf, &buflen, 1, " -ldl -export-dynamic ");
 #endif                                  /* MacOS */
+#endif                                  /* __HAIKU__ */
 #endif                                  /* UNIX */
 
 #endif                                  /* UNIX || NTGCC */

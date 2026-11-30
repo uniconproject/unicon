@@ -10,8 +10,18 @@ $ifdef _MS_WINDOWS_NT
    getpw(uname) | stop ("Couldn't get pw for ", image(uname), ".")
    write("getpw: ok")
 $else
-   r:= getpw("root") | stop ("Couldn't get pw for \"root\".")
-   pwdump(r)
+   r := getpw("root")
+   if \r then
+      pwdump(r)
+   # Haiku has no account named root. uid 0 is the login user.
+   else if stat("/boot/system") then {
+      uname := getenv("USER") | getenv("USERNAME") |
+         stop("Couldn't get pw for \"root\".")
+      getpw(uname) | stop("Couldn't get pw for ", image(uname), ".")
+      write("getpw: ok")
+      }
+   else
+      stop("Couldn't get pw for \"root\".")
 $endif
    
 end

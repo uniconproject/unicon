@@ -5,7 +5,7 @@
 link lspclient
 
 procedure main()
-   local r, id1, id2, id3, id4, e
+   local r, id1, id2, id3, id4, id5, e
    lsp_init()
    lsp_open("messy.icn")
    id1 := lsp_request("textDocument/formatting",
@@ -26,6 +26,16 @@ procedure f(a, b)\n   return a + b\nend\n")
    id4 := lsp_request("textDocument/formatting",
                       table("textDocument", table("uri", lsp_uri("src/contin.icn")),
                             "options", table("tabSize", 3, "insertSpaces", "__true__")))
+   # an else after an if that is all on one line goes with that if, and
+   # a then after a string continued from the line before opens a body
+   lsp_open("elses.icn", "procedure main()\n   if a then\n      if b then x()\n_
+   else y()\n   every i := 1 to 3 do\n      if i > 1 then write(i)\n_
+   else write(\"one\")\n   if c then {\n      if d then x() }\n   else y()\n_
+   if s == \"abc_\n      def\" then\n   write()\n   write(\"x\")\nend\n_
+procedure x()\nend\nprocedure y()\nend\n")
+   id5 := lsp_request("textDocument/formatting",
+                      table("textDocument", table("uri", lsp_uri("src/elses.icn")),
+                            "options", table("tabSize", 3, "insertSpaces", "__true__")))
    r := lsp_run("formatting")
    write("spaces:")
    every e := !lsp_result(r, id1) do lsp_show("edit", e)
@@ -35,4 +45,6 @@ procedure f(a, b)\n   return a + b\nend\n")
    lsp_show("edits", lsp_result(r, id3))
    write("comment in a continued statement:")
    every e := !lsp_result(r, id4) do lsp_show("edit", e)
+   write("else after a one-line if:")
+   every e := !lsp_result(r, id5) do lsp_show("edit", e)
 end

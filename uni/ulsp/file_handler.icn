@@ -513,9 +513,20 @@ class FileHandler(
 # ---------------- Ranges (get, set) --------------------------------------------------------------
 # -------------------------------------------------------------------------------------------------
 
+   #
+   # Note where each procedure, class, method, "initially" and variable
+   # of the document starts, and where each block ends. A line is
+   # scanned once, and the name it declares is looked up, so the time
+   # this takes grows with the length of the document, not with it times
+   # the number of names in it.
+   #
+   # A method line is noted once for each class that has a method of
+   # that name, and a class line once for each class whose name starts
+   # the text after "class", as they always have been.
+   #
    method setInternalPositions()
       local lineNum, _line, procedureName, startPos, endPos, className, methodName, variableName,
-            open_blocks, ending, currentClass
+            open_blocks, ending, currentClass, word, rest, space, name_chars, var_chars, nmethods
 
       internal_positions := [
          "classes" : table();
@@ -526,11 +537,28 @@ class FileHandler(
       ]
       open_blocks := []
 
+      space := ' \t\v\n\r\f'
+      name_chars := ~(space ++ '(')
+      var_chars := &letters ++ &digits ++ '_'
+      nmethods := table(0)
+      every className := key(internal_classes) do
+         every nmethods[key(internal_classes[className]["methods"])] +:= 1
+
       lineNum := 1
       while _line := temp_idoc.getUniFileLine(uri, lineNum) do {
+         _line ? {
+            tab(many(space))
+            word := tab(many(&letters)) | ""
+            if word == ("procedure" | "class" | "method") then
+               tab(many(space)) | (word := "")
+            rest := tab(0)
+         }
+
          # Check for procedures
-         every procedureName := key(internal_procedures) do {
-            if ReMatch("^\\s*procedure\\s+" || procedureName || "\\s*\\(", _line) then {
+         if word == "procedure" then rest ? {
+            procedureName := tab(many(name_chars)) | ""
+            tab(many(space))
+            if ="(" & member(internal_procedures, procedureName) then {
                startPos := find(procedureName, _line)
                endPos := startPos + *procedureName - 1
                push(open_blocks, ["procedures", procedureName])
@@ -549,28 +577,34 @@ class FileHandler(
          }
 
          # Check for classes
-         every className := key(internal_classes) do {
-            if ReMatch("^\\s*class\\s+" || className || ".*\\(", _line) then {
-               currentClass := className
-               startPos := find(className, _line)
-               endPos := startPos + *className - 1
-               push(open_blocks, ["classes", className])
-               internal_positions["classes"][className] := [
-                  "type" : "class";
-                  "range" : [
-                     "start" : [lineNum-1, 0];
-                     "end" : [lineNum-1, 0]
-                  ];
-                  "selectionRange" : [
-                     "start" : [lineNum-1, startPos];
-                     "end" : [lineNum-1, endPos]
+         if word == "class" then {
+            every className := key(internal_classes) do {
+               if match(className, rest) & find("(", rest, *className + 1) then {
+                  currentClass := className
+                  startPos := find(className, _line)
+                  endPos := startPos + *className - 1
+                  push(open_blocks, ["classes", className])
+                  internal_positions["classes"][className] := [
+                     "type" : "class";
+                     "range" : [
+                        "start" : [lineNum-1, 0];
+                        "end" : [lineNum-1, 0]
+                     ];
+                     "selectionRange" : [
+                        "start" : [lineNum-1, startPos];
+                        "end" : [lineNum-1, endPos]
+                     ]
                   ]
-               ]
+               }
             }
+         }
 
-            # Check for methods
-            every methodName := key(internal_classes[className]["methods"]) do {
-               if ReMatch("^\\s*method\\s+" || methodName || "\\s*\\(", _line) then {
+         # Check for methods
+         if word == "method" then rest ? {
+            methodName := tab(many(name_chars)) | ""
+            tab(many(space))
+            if ="(" then {
+               every 1 to nmethods[methodName] do {
                   startPos := find(methodName, _line)
                   endPos := startPos + *methodName - 1
                   push(open_blocks, ["methods", methodName])
@@ -589,8 +623,9 @@ class FileHandler(
             }
          }
 
-         # Check for "initially" sections
-         if ReMatch("^\\s*initially\\s*(\\(.*\\))?$", _line) then {
+         # Check for "initially" sections: "initially", or "initially(...)"
+         if word == "initially" & rest ? (tab(many(space)) | &null,
+                                          pos(0) | (="(" & *tab(0) > 0 & rest[-1] == ")")) then {
             startPos := find("initially", _line)
             endPos := startPos + 9
             push(open_blocks, ["initially", currentClass])
@@ -608,7 +643,7 @@ class FileHandler(
          }
 
          # Check for keyword "end"
-         if ReMatch("^\\s*end\\s*$", _line) then {
+         if word == "end" & rest ? (tab(many(space)) | &null, pos(0)) then {
             if *open_blocks > 0 then {
                ending := pop(open_blocks)
                if ending[1] == "initially" then {
@@ -621,9 +656,12 @@ class FileHandler(
             }
          }
 
-         # Check for variables
-         every variableName := key(variables) do {
-            if ReMatch("^\\s*" || variableName || "\\s*\\:=", _line) then {
+         # Check for variables: a name at the start of the line, then :=
+         _line ? {
+            tab(many(space))
+            variableName := tab(many(var_chars)) | ""
+            tab(many(space))
+            if =":=" & member(variables, variableName) then {
                startPos := find(variableName, _line)
                endPos := startPos + *variableName - 1
                internal_positions["variables"][variableName] := table(

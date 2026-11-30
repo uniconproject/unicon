@@ -1537,6 +1537,13 @@ static void install_cstack_signals(void)
 static __thread char *cstack_top;       /* near the start of this C stack */
 static __thread char *cstack_lo;        /* low end of this C stack, if known */
 static __thread int cstack_is_main;     /* non-zero in the &main thread */
+/*
+ * A C stack address in [cstack_safe_lo, cstack_safe_hi) is above the
+ * headroom cstack_peril() keeps, so interp() need not call it there.
+ * Both are NULL while the stack's low end is unknown.
+ */
+__thread char *cstack_safe_lo;
+__thread char *cstack_safe_hi;
 
 #ifdef Concurrent
 static pthread_key_t segv_altstack_key;
@@ -1575,6 +1582,7 @@ void segv_thread_init(char *altstack, int ismain)
    cstack_top = &here;
    cstack_lo = NULL;
    cstack_is_main = ismain;
+   cstack_safe_lo = cstack_safe_hi = NULL;
 #ifdef Concurrent
    /*
     * spawn() may give this thread a C stack that is not RLIMIT_STACK.
@@ -1660,6 +1668,21 @@ void segv_thread_init(char *altstack, int ismain)
       else
          cstack_lo = rlim_lo;
       }
+   /*
+    * The same headroom as cstack_peril(), which stays the full check
+    * below it and on a co-expression's stack.  On macOS cstack_peril()
+    * also asks the thread for its stack, whose low end can be above the
+    * one recorded here for &main, so macOS always makes the full check.
+    */
+#host #ifndef __APPLE__
+   if (cstack_lo != NULL && cstack_lo < cstack_top) {
+      uword margin = CStackPeril;
+      if (margin > (uword)(cstack_top - cstack_lo) / 4)
+         margin = (uword)(cstack_top - cstack_lo) / 4;
+      cstack_safe_lo = cstack_lo + margin;
+      cstack_safe_hi = cstack_top;
+      }
+#host #endif
 #ifdef Concurrent
    if (ismain)
       pthread_key_create(&segv_altstack_key, segv_altstack_free);

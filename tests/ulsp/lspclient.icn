@@ -69,23 +69,64 @@ procedure lsp_at(meth, f, line, character, extra)
 end
 
 #
+# Let ulsp see no input for a while after the messages queued so far, as
+# when a user stops typing: it then sends the diagnostics it has been
+# holding. The pause ends a request that ulsp answers; a second after the
+# answer is there, a second request is sent, which ulsp answers once it
+# has sent them, and the next messages are sent after that answer.
+#
+procedure lsp_pause()
+   put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null), 1])
+   put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null)])
+end
+
+#
 # Send the queued messages and return a list of what ulsp sent back.
+# Without pauses, ulsp reads them all from a file; with them, from a pipe
+# that a shell fills a part at a time, waiting at each pause.
 #
 procedure lsp_run(name)
-   local infile, outfile, f, m, body, replies, len, s, ulsp
+   local infile, outfile, f, m, body, replies, len, s, ulsp, part, feed
    lsp_request("shutdown", &null)
    lsp_notify("exit", &null)
-   infile := "local/" || name || ".lspin"
    outfile := "local/" || name || ".lspout"
-   f := open(infile, "w") | stop("cannot write ", infile)
+   remove(outfile)
+   remove(outfile || ".timeout")
+   part := 0
+   feed := ""
    every m := !lsp_msgs do {
-      body := tojson(m)
-      writes(f, "Content-Length: ", *body, "\r\n\r\n", body)
+      if /f | type(m) == "list" then {
+         close(\f)
+         # wait for the answer to the pause's request, and a second more
+         # if ulsp is to be idle then
+         if type(m) == "list" then
+            # Give up if ulsp never answers, so a server that did not
+            # start cannot leave the test running. No ">" in this
+            # command: system() treats one as its own redirection.
+            feed ||:= "; n=0; until grep -qs '\"id\":" || m[2] || "[,}]' " || outfile ||
+                      "; do n=`expr $n + 1`; " ||
+                      "if [ $n -ge 30 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
+                      "sleep 1; done; " || (if \m[3] then "sleep 1; " else "")
+         infile := "local/" || name || "." || (part +:= 1) || ".lspin"
+         f := open(infile, "w") | stop("cannot write ", infile)
+         feed ||:= "cat " || infile
+      }
+      if type(m) ~== "list" then {
+         body := tojson(m)
+         writes(f, "Content-Length: ", *body, "\r\n\r\n", body)
+      }
    }
    close(f)
    # ULSP names the server to test, e.g. an installed ulsp (see Makefile)
    ulsp := getenv("ULSP") | "../../bin/ulsp"
-   system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile)
+   if part = 1 then
+      system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile)
+   else
+      # system() takes a > in the command for a redirection of its own,
+      # so the only one is the last
+      system("(" || feed || ") | " || ulsp || " --stdio --loglevel 0 > " || outfile)
+   if stat(outfile || ".timeout") then
+      stop("ulsp: timed out waiting for a reply from ", ulsp)
    f := open(outfile) | stop("cannot read ", outfile)
    s := reads(f, -1) | ""
    close(f)

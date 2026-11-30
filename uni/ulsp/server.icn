@@ -8,6 +8,10 @@
 
 package ulsp
 
+# How long, in milliseconds, the client must send nothing before the
+# diagnostics of the documents it changed are sent
+$define DiagnosticsDelay 300
+
 link ximage
 link strings
 import json
@@ -34,7 +38,11 @@ class Server(
    jrpc_handler,
    stoploop,
    renewSymbols,
-   cacheSymbols
+   cacheSymbols,
+   changed,                      # uri -> the text a FileHandler has not seen yet
+   pending,                      # uri -> the version whose diagnostics are not sent yet
+   pending_order,                # the uris in pending, in the order they changed
+   can_wait                      # non-null if run() can wait for input to arrive
    )
 
    method handle_request(msg)
@@ -107,11 +115,23 @@ class Server(
          # so nothing may translate line ends, as Windows does by default.
          Attrib(&input, "binary=yes")
          Attrib(&output, "binary=yes")
+         # select() works on &input only if nothing has read it through
+         # stdio's buffer, so it is called before anything reads it;
+         # reads() then reads it directly. On Windows, &input stays as
+         # it was, and diagnostics are sent at once.
+         if &features ~== "MS Windows NT" & select(&input, 0) then
+            can_wait := 1
          jrpc_handler := JRPC_HTTPSocket(&input, , &output)
       }
-      else
+      else {
          jrpc_handler := JRPC_HTTPSocket(sock)
+         can_wait := 1
+      }
       repeat {
+         # Diagnostics wait until the client has sent nothing for a while,
+         # so a burst of keystrokes is checked once, after the last one.
+         if *pending > 0 & not input_ready(DiagnosticsDelay) then
+            publishPending()
          if not (msg := jrpc_handler.get_msg()) then {
             # A failed read on stdin means the client has gone away.
             if mode == "stdio" then break
@@ -131,6 +151,32 @@ class Server(
             break
          }
       }
+   end
+
+   #
+   # Succeed if a message from the client arrives within ms milliseconds,
+   # or is there already. Fails at once if run() cannot wait for input.
+   #
+   method input_ready(ms)
+      \can_wait | fail
+      return *select(if mode == "stdio" then &input else sock, ms) > 0
+   end
+
+   #
+   # The FileHandler of the open document uri, up to date with the text
+   # the client last sent for it; &null if uri is not open, and fails if
+   # uri is null. A change is only noted when it arrives (didChange), and
+   # the document is analyzed again when something asks about it.
+   #
+   method doc(uri)
+      local fh, text
+      fh := openFiles[\uri] | fail
+      if text := \changed[uri] then {
+         delete(changed, uri)
+         fh.updateUniDoc(uri_to_path(uri), text)
+         fh.updateFileHandler()
+      }
+      return fh
    end
 
 
@@ -196,11 +242,11 @@ class Server(
       fname := uri_to_path(uri)
       openFiles[uri] := filehandler_object := FileHandler(fname, lsp_database)
       filehandler_object.setFile()
+      delete(changed, uri)
       # The editor's text may differ from the file on disk.
       filehandler_object.updateUniDoc(fname, \request_params["textDocument"]["text"])
       filehandler_object.updateFileHandler()
-      publishDiagnostics(uri, fname, request_params["textDocument"]["text"],
-                         request_params["textDocument"]["version"])
+      diagnose(uri, request_params["textDocument"]["version"])
    end
 
 ########################################################
@@ -211,6 +257,8 @@ class Server(
       local uri
       uri := request_params["textDocument"]["uri"]
       delete(openFiles, \uri)
+      delete(changed, \uri)
+      delete(pending, \uri)
       publishDiagnostics(\uri)
    end
 
@@ -229,14 +277,34 @@ class Server(
          openFiles[uri] := filehandler_object := FileHandler(fname, lsp_database)
          filehandler_object.setFile()
       }
-      filehandler_object.updateUniDoc(fname, file_contents)
-      filehandler_object.updateFileHandler()
-      publishDiagnostics(uri, fname, file_contents, request_params["textDocument"]["version"])
+      changed[uri] := \file_contents
+      diagnose(uri, request_params["textDocument"]["version"])
    end
 
 ########################################################
 #          textDocument/publishDiagnostics             #
 ########################################################
+
+   #
+   # Note that the diagnostics of the open document uri, at version, are
+   # to be sent; publishPending() sends them.
+   #
+   method diagnose(uri, version)
+      member(pending, uri) | put(pending_order, uri)
+      pending[uri] := version
+   end
+
+   #
+   # Send the diagnostics noted by diagnose(), each document's once.
+   #
+   method publishPending()
+      local uri, fh
+      while uri := get(pending_order) do {
+         if member(pending, uri) & fh := \doc(uri) then
+            publishDiagnostics(uri, uri_to_path(uri), fh.getContents(), pending[uri])
+         delete(pending, uri)
+      }
+   end
 
    # Check text, the contents of the document at uri, and send its errors
    # to the client. With no text, clear the document's diagnostics.
@@ -256,7 +324,7 @@ class Server(
 
    method completion(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       if /filehandler_object then {
          msg.make_error_response(-32602, "Invalid params", "File not open")
          jrpc_handler.send_msg(msg)
@@ -278,7 +346,7 @@ class Server(
 
    method signatureHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       signatureHandler.setVariables(filehandler_object, msg.get_params())
       result := signatureHandler.getResult()
       msg.make_result_response(result)
@@ -291,7 +359,7 @@ class Server(
 
    method hoverHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       hoverHandler.setVariables(filehandler_object, msg.get_params())
       result := hoverHandler.getResult()
       msg.make_result_response(result)
@@ -304,7 +372,7 @@ class Server(
 
    method definitionHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       # a name declared in this document, then the database
       if not (result := scopeHandler.definition(filehandler_object, msg.get_params(), msg.get_param_uri())) then {
          definitionHandler.setVariables(filehandler_object, msg.get_params())
@@ -321,19 +389,19 @@ class Server(
 ########################################################
 
    method highlightHelp(msg)
-      msg.make_result_response(scopeHandler.highlight(openFiles[\msg.get_param_uri()], msg.get_params()))
+      msg.make_result_response(scopeHandler.highlight(doc(msg.get_param_uri()), msg.get_params()))
       jrpc_handler.send_msg(msg)
    end
 
    method referencesHelp(msg)
-      msg.make_result_response(scopeHandler.references(openFiles[\msg.get_param_uri()], msg.get_params(),
+      msg.make_result_response(scopeHandler.references(doc(msg.get_param_uri()), msg.get_params(),
                                                        msg.get_param_uri()))
       jrpc_handler.send_msg(msg)
    end
 
    method prepareRenameHelp(msg)
       local result
-      result := scopeHandler.prepare_rename(openFiles[\msg.get_param_uri()], msg.get_params())
+      result := scopeHandler.prepare_rename(doc(msg.get_param_uri()), msg.get_params())
       if type(result) == "string" then
          msg.make_error_response(-32803, result)
       else
@@ -343,7 +411,7 @@ class Server(
 
    method renameHelp(msg)
       local result
-      result := scopeHandler.rename(openFiles[\msg.get_param_uri()], msg.get_params(), msg.get_param_uri())
+      result := scopeHandler.rename(doc(msg.get_param_uri()), msg.get_params(), msg.get_param_uri())
       if type(result) == "string" then
          msg.make_error_response(-32803, result)
       else
@@ -359,7 +427,7 @@ class Server(
       local filehandler_object, uri, result
 
       if \(uri := msg.get_param_uri()) then {
-         filehandler_object := openFiles[uri]
+         filehandler_object := doc(uri)
          symbolHandler.setVariables(filehandler_object)
          if renewSymbols = 1 then {
             Logger.debug2_kind("Getting new symbols for " || uri)
@@ -388,7 +456,7 @@ class Server(
 
    method foldingRangeHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       foldingRangeHandler.setVariables(filehandler_object)
       result := foldingRangeHandler.getResult()
       msg.make_result_response(result)
@@ -401,7 +469,7 @@ class Server(
 
    method formattingHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       formattingHandler.setVariables(filehandler_object, msg.get_params())
       result := formattingHandler.getResult()
       msg.make_result_response(result)
@@ -414,6 +482,7 @@ class Server(
 
    method shutdown(msg)
       local result
+      publishPending()
       msg.make_result_response(result)
       jrpc_handler.send_msg(msg)
    end
@@ -474,6 +543,9 @@ class Server(
    initially
       renewSymbols := 1
       cacheSymbols := table()
+      changed := table()
+      pending := table()
+      pending_order := []
       \Logger | Logger(7) # default to informational
       Logger.info("Loading Database...")
       loadDB()

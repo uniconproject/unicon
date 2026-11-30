@@ -7,9 +7,17 @@ link lspclient
 procedure main()
    local r, shared, proof
    lsp_init()
+   # diagnostics are sent once ulsp has had no input for a while: after
+   # each pause here, and for the last of the changes before shutdown
    lsp_open("bad.icn")
+   lsp_pause()
    lsp_change("bad.icn", "procedure main()\n   write(\"abc)\nend\n", 2)
+   lsp_pause()
    lsp_change("bad.icn", "procedure main()\n   write(\"abc\")\nend\n", 3)
+   lsp_pause()
+   # changes in a row are checked once, at the last one
+   lsp_change("bad.icn", "procedure main()\n   write(\"abc)\nend\n", 4)
+   lsp_change("bad.icn", "procedure main()\n   write(x)\nend\n", 5)
    lsp_open("inc.icn", "$include \"nofile.icn\"\nprocedure main()\nend\n")
    # an error after characters that are more than one byte in UTF-8, and
    # one or two code units in UTF-16: e with an acute accent, and an emoji
@@ -42,6 +50,7 @@ procedure unused(x)\n   return x + y\nend\n")
    remove(proof)
    setenv("UNICON_WILD_PROOF", proof)
    lsp_open("wild.icn", "$include \"$(touch $UNICON_WILD_PROOF)*\"\nprocedure main()\nend\n")
+   lsp_pause()
    lsp_close("bad.icn")
    r := lsp_run("diagnostics")
    every lsp_show("diagnostics", lsp_notifications(r, "textDocument/publishDiagnostics"))

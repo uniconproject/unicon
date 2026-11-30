@@ -58,6 +58,8 @@ class FileHandler(
    )
 
    method updateFileHandler()
+      # a Context reads the old text
+      context := &null
       setLinks()
       setImports()
       setPackage()
@@ -1026,8 +1028,7 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       #-------- Case "method" ------------#
       #-----------------------------------------------#
 
-      if methodName := getMethodName() then
-         self.methodName := getMethodName()
+      if self.methodName := getMethodName() then
          return "method"
 
       #-----------------------------------------------#

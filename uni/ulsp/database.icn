@@ -150,15 +150,13 @@ class LSPDB(
       every pack := !x do {
          Logger.debug3_kind("db:path:package", "Processing ", pack.getName())
 
+         # a package can have files in more than one directory
          if /package_db[pack.getName()] then {
-            package_db[pack.getName()] := package_table := table()
-            package_table["files"] := file_table := table()
+            Logger.debug4_kind("db:path:package", "Initialize package table for package ", pack.getName())
+            package_db[pack.getName()] := table("files", table())
          }
-         if /package_table then {
-               package_db[pack.getName()] := package_table := table()
-               package_table["files"] := file_table := table()
-               Logger.debug4_kind("db:path:package", "Initialize package table for package ", pack.getName())
-         }
+         package_table := package_db[pack.getName()]
+         file_table := package_table["files"]
 
          every file_in_pack := pack.getFiles().get() do {
             Logger.debug4_kind("db:path:package:file", "Processing ", file_in_pack.getName())

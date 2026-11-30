@@ -23,8 +23,9 @@ $(prog): $(OBJ)
 jsonrpc-test: jsonrpc-test.u
 	$(UC) -o jsonrpc-test jsonrpc-test.u
 
-launch-lsp.u:launch-lsp.icn file_handler.u database.u server.u completion.u signature.u hover.u \
-				 definition.u symbols.u folding.u formatting.u
+launch-lsp.u:launch-lsp.icn uri.u diagnostics.u file_handler.u database.u server.u completion.u signature.u \
+				 hover.u definition.u lsif.u symbols.u folding.u unifmt.u formatting.u scopes.u references.u
+lsif.u: lsif.icn database.u file_handler.u hover.u definition.u
 
 server.u:server.icn uri.u diagnostics.u references.u database.u completion.u file_handler.u signature.u hover.u definition.u \
 		   symbols.u folding.u formatting.u

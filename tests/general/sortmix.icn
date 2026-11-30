@@ -1,0 +1,76 @@
+#
+# sortmix.icn -- sort(), sortf(), min() and max() on values of mixed
+#     types: small and large integers, reals, strings, csets, &null,
+#     and records or lists that lack the field sortf() sorts on.
+#
+
+record pair(a, b)
+
+procedure main()
+   L := [3, "b", 2.5, 10^20, -(10^20), &null, "a", 1, 'c', "", -1, 2,
+         2.0, "B", "ab", -(2^62), 2^62, "10", 10]
+   writes("sort:")
+   writes_ties(sort(L))
+   write()
+
+   write("max: ", image(max!L), "  min: ", image(min!L))
+   write("max strings: ", image(max("a", "b", "ab", "B")),
+         "  min strings: ", image(min("a", "b", "ab", "B")))
+   write("max ints: ", image(max(3, -4, 10^20, 7)),
+         "  min ints: ", image(min(3, -4, -(10^20), 7)))
+
+   R := [pair(2, "x"), pair(1, "b"), pair("a", 3), pair(1, "a"),
+         pair(10^20, 1), pair(2.0, 0), pair(-1, &null), pair("", "")]
+   every f := 1 to 2 do {
+      writes("sortf records on ", f, ":")
+      every p := !sortf(R, f) do writes(" ", image(p.a), "/", image(p.b))
+      write()
+      }
+
+   M := [[2, "x"], [1], ["a", 3], [1, "y"], [], [10^20, 1], [2.0, 0],
+         ["b"], [-1, -1]]
+   every f := 1 to 2 do {
+      writes("sortf lists on ", f, ":")
+      every l := !sortf(M, f) do {
+         writes(" [")
+         every writes(image(l[i := 1 to *l]), if i < *l then "," else "")
+         writes("]")
+         }
+      write()
+      }
+
+   T := table()
+   every k := !L do T[k] := image(k)
+   keys := []
+   every put(keys, (!sort(T, 1))[1])
+   writes("sort table on key:")
+   writes_ties(keys)
+   write()
+end
+
+#
+# Numbers that compare equal, such as the integer 2 and the real 2.0,
+# may come out of qsort in either order. Print each such run by image
+# so the line is the same on every platform.
+#
+procedure writes_ties(L)
+   i := 1
+   while i <= *L do {
+      j := i
+      while j < *L & number(L[j]) & number(L[j+1]) & L[j] = L[j+1] do
+         j +:= 1
+      if i = j then
+         writes(" ", image(L[i]))
+      else {
+         imgs := []
+         every k := i to j do
+            put(imgs, image(L[k]))
+         every writes(" ", !sort(imgs))
+         }
+      i := j + 1
+      }
+end
+
+procedure number(x)
+   return type(x) == ("integer" | "real")
+end

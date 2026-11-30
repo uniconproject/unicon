@@ -37,8 +37,6 @@ class Server(
    lsp_database,                  # table containing database of packages (i.e. main, graphics3d, etc.) and their files.
    jrpc_handler,
    stoploop,
-   renewSymbols,
-   cacheSymbols,
    changed,                      # uri -> the text a FileHandler has not seen yet
    pending,                      # uri -> the version whose diagnostics are not sent yet
    pending_order,                # the uris in pending, in the order they changed
@@ -63,7 +61,33 @@ class Server(
             fail
          }
 
-      # Route each method name to its handler.
+      # A request about a document that is not open has nothing to
+      # answer with.
+      if match("textDocument/", meth) & not member(openFiles, \msg.get_param_uri()) then {
+         msg.make_result_response(&null)
+         jrpc_handler.send_msg(msg)
+         fail
+      }
+
+      # A run-time error in a handler is answered as an internal error,
+      # so that one bad request does not stop the server.
+      &error := 1
+      dispatch(msg, meth)
+      if &error = 0 then {
+         Logger.error("error ", &errornumber, " in ", meth, ": ", &errortext,
+                      " ", image(&errorvalue))
+         # unless the handler went on to answer
+         if msg.get_kind() == "request" then {
+            msg.make_error_response(-32603, "Internal error: " || &errortext)
+            jrpc_handler.send_msg(msg)
+         }
+         errorclear()
+      }
+      &error := 0
+   end
+
+   # Route each method name to its handler.
+   method dispatch(msg, meth)
       case meth of {
          "initialize" : initialize(msg)
          "textDocument/completion" : completion(msg)
@@ -93,9 +117,19 @@ class Server(
 
    # notifications has only  "method" and "params"
    method handle_notification(msg)
-      local params
       Logger.info("jrpc:notification ", msg.get_method())
-      params := msg.get_params()
+      # a run-time error is logged, so that the server goes on
+      &error := 1
+      notify(msg, msg.get_params())
+      if &error = 0 then {
+         Logger.error("error ", &errornumber, " in ", msg.get_method(), ": ", &errortext,
+                      " ", image(&errorvalue))
+         errorclear()
+      }
+      &error := 0
+   end
+
+   method notify(msg, params)
       case msg.get_method() of {
          "textDocument/didOpen" : didOpen(params)
          "textDocument/didClose" : didClose(params)
@@ -134,14 +168,21 @@ class Server(
          if *pending > 0 & not input_ready(DiagnosticsDelay) then
             publishPending()
          if not (msg := jrpc_handler.get_msg()) then {
-            # A failed read on stdin means the client has gone away.
-            if mode == "stdio" then break
+            # A failed read means the client has gone away.
+            Logger.info("The client has gone away.")
+            break
          }
          else {
             #Logger.info("msg= ", image(msg.get_content()))
             case msg.get_kind() of {
                "request" : handle_request(msg)
                "notification" : handle_notification(msg)
+               "parse_error" : {
+                  Logger.error("Not a JSON message: ", image(msg.get_content()))
+                  msg.set_id(&null)
+                  msg.make_error_response(-32700, "Parse error")
+                  jrpc_handler.send_msg(msg)
+                  }
                default:
                   # we shouldn't get anything else, maybe?
                    Logger.debug2_kind("lsp:jrpc:msg:" || msg.get_kind(), image(msg.get_content()))
@@ -281,7 +322,6 @@ class Server(
    #
    method didSave(request_params)
       local u, saved, fh, dir, hit
-      renewSymbols := 1
       saved := map(uri_to_path(\request_params["textDocument"]["uri"]), "\\", "/")
       hit := diagnosticsHandler.forget_decls(saved)
       if saved[-4:0] == ".icn" then
@@ -457,27 +497,11 @@ class Server(
 ########################################################
 
    method symbolHelp(msg)
-      local filehandler_object, uri, result
-
-      if \(uri := msg.get_param_uri()) then {
-         filehandler_object := doc(uri)
-         symbolHandler.setVariables(filehandler_object)
-         if renewSymbols = 1 then {
-            Logger.debug2_kind("Getting new symbols for " || uri)
-            result := symbolHandler.getResult()
-            cacheSymbols[uri] := result
-         } else {
-            if \cacheSymbols[uri] then {
-               Logger.debug2_kind("Getting cached symbols for " || uri)
-               result := cacheSymbols[uri]
-            } else {
-               Logger.debug2_kind("Getting new symbols for " || uri)
-               result := symbolHandler.getResult()
-               cacheSymbols[uri] := result
-            }
-         }
-      }
-      renewSymbols := 0
+      local result
+      # made each time: a cache kept until the next save went stale as
+      # soon as the document changed
+      symbolHandler.setVariables(doc(msg.get_param_uri()))
+      result := symbolHandler.getResult()
       msg.make_result_response(result)
       jrpc_handler.send_msg(msg)
    end
@@ -574,8 +598,6 @@ class Server(
    end
 
    initially
-      renewSymbols := 1
-      cacheSymbols := table()
       changed := table()
       versions := table()
       pending := table()

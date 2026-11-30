@@ -1,0 +1,45 @@
+#
+# robust.icn: ulsp keeps going after a request it cannot answer: one
+# about a document that is not open, a body that is not JSON, and an
+# error in a handler or in reading a document. Header names are read in
+# any case, and other header fields are skipped.
+#
+link lspclient
+import json
+
+procedure main()
+   local r, ids, m, body, sym, hov, meth
+   lsp_init()
+   ids := table()
+   every meth := "textDocument/" || ("signatureHelp" | "definition" | "documentSymbol" |
+                                    "foldingRange" | "formatting" | "hover") do
+      ids[meth] := lsp_request(meth, table(
+         "textDocument", table("uri", lsp_uri("src/notopen.icn")),
+         "position", table("line", 0, "character", 0),
+         "context", table("triggerKind", 1, "isRetrigger", "__false__"),
+         "options", table("tabSize", 3, "insertSpaces", "__true__")))
+   lsp_raw("Content-Length: 5\r\n\r\nhello")
+   lsp_raw("Content-Length: 3\r\n\r\n[1]")
+   lsp_open("robust.icn")
+   # a class whose parameters are on the next line used to stop the
+   # document symbols
+   sym := lsp_request("textDocument/documentSymbol",
+                      table("textDocument", table("uri", lsp_uri("src/robust.icn"))))
+   # an initially after "global g" on the line before "class" stopped
+   # the server when the document was opened
+   lsp_open("initially.icn", "global g\nclass E(n)\ninitially\n   q := n\nend\n")
+   body := tojson(table("jsonrpc", "2.0", "id", 99, "method", "textDocument/hover",
+                        "params", table("textDocument", table("uri", lsp_uri("src/robust.icn")),
+                                        "position", table("line", 9, "character", 4))))
+   lsp_raw("content-length: " || *body ||
+           "\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n" || body)
+   r := lsp_run("robust")
+   every meth := !sort([: key(ids) :]) do
+      lsp_show(meth[14:0] || " when not open", lsp_reply(r, ids[meth]))
+   every m := !r do
+      if (\m["error"])["code"] = -32700 then
+         lsp_show("parse error", m)
+   lsp_show("symbols", if *lsp_reply(r, sym) > 0 then "some" else "none")
+   hov := lsp_result(r, 99)
+   lsp_show("hover after all that", if \(\hov)["contents"] then "some" else "none")
+end

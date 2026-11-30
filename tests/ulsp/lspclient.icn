@@ -36,6 +36,11 @@ procedure lsp_notify(meth, params)
    put(lsp_msgs, table("jsonrpc", "2.0", "method", meth, "params", params))
 end
 
+# queue s as it is, header and all, as a client might send it
+procedure lsp_raw(s)
+   put(lsp_msgs, s)
+end
+
 # open src/f with its text from disk, or with text if given
 procedure lsp_open(f, text)
    local in
@@ -118,20 +123,26 @@ procedure lsp_run(name)
          f := open(infile, "w") | stop("cannot write ", infile)
          feed ||:= "cat " || infile
       }
-      if type(m) ~== "list" then {
+      # a string is a message already in wire form
+      if type(m) == "string" then
+         writes(f, m)
+      else if type(m) ~== "list" then {
          body := tojson(m)
          writes(f, "Content-Length: ", *body, "\r\n\r\n", body)
       }
    }
    close(f)
-   # ULSP names the server to test, e.g. an installed ulsp (see Makefile)
+   # ULSP names the server to test, e.g. an installed ulsp (see Makefile).
+   # system() takes > and 2> as its own redirections, so they stay at the
+   # end; what ulsp writes to standard error, such as why a message is
+   # not JSON, goes to local/name.lsperr.
    ulsp := getenv("ULSP") | "../../bin/ulsp"
    if part = 1 then
-      system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile)
+      system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile ||
+             " 2> local/" || name || ".lsperr")
    else
-      # system() takes a > in the command for a redirection of its own,
-      # so the only one is the last
-      system("(" || feed || ") | " || ulsp || " --stdio --loglevel 0 > " || outfile)
+      system("(" || feed || ") | " || ulsp || " --stdio --loglevel 0 > " || outfile ||
+             " 2> local/" || name || ".lsperr")
    if stat(outfile || ".timeout") then
       stop("ulsp: timed out waiting for a reply from ", ulsp)
    f := open(outfile) | stop("cannot read ", outfile)

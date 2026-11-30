@@ -616,6 +616,9 @@ class UniAll : Object (files, packages,
     method processInitially(f)
         local const, token, pList, param
 
+        # e.g. after "global g" the next line's "class" can be read as
+        # another global, which leaves no class for this initially
+        \curClass | fail
         const := UConstructor(curClass.getName(), curClass, curComments)
         addTag(const)
         curComments := Comments()

@@ -56,7 +56,11 @@ class SymbolHandler(filehandler)
 
       # Get classes and their methods from filehandler
       every class_name := key(filehandler.getInternalClasses()) do {
-         if \(class_table := pos_table["classes"][class_name]) then {
+         # a class whose header was not found, such as one with its
+         # parameters on the next line, has no symbol; nor do its members,
+         # which would otherwise go in the class before it
+         \(class_table := pos_table["classes"][class_name]) | next
+         {
             class_range := class_table["range"]
             class_selectionRange := class_table["selectionRange"]
 

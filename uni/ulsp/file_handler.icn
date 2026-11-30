@@ -881,7 +881,7 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
    end
 
    method detectContextType()
-      local objectName, single_quote, double_quote, ch, backslash_count, temppos, c
+      local objectName, temppos, c
 
       #-----------------------------------------------#
       #----------- Case "start of file" --------------#
@@ -911,32 +911,7 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       #------- Case "inside comment or string" -------#
       #-----------------------------------------------#
 
-      line ? {
-         single_quote := 0
-         double_quote := 0
-         backslash_count := 0
-         while (&pos < charNum) do {
-            ch := move(1) | break
-            if ch == "\'" then {
-               temppos := &pos
-               move(-1)
-               while move(-1) == "\\" do backslash_count +:= 1
-               if (backslash_count % 2) = 0 then single_quote +:= 1
-               backslash_count := 0
-               &pos := temppos
-            }
-            if ch == "\"" then {
-               temppos := &pos
-               move(-1)
-               while move(-1) == "\\" do backslash_count +:= 1
-               if (backslash_count % 2) = 0 then double_quote +:= 1
-               backslash_count := 0
-               &pos := temppos
-            }
-            if (ch == "#") & ((single_quote % 2) = 0) & ((double_quote % 2) = 0) then return "comment"
-         }
-         if ((single_quote % 2) ~= 0 | (double_quote % 2) ~= 0) then return "string"
-      }
+      if c := quote_context(line, charNum) then return c
 
       #-----------------------------------------------#
       #--------- Case "package dual colon" -----------#
@@ -1007,6 +982,28 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
                totalFileLines +:= 1
       }
       f := close(f)
+end
+
+#
+# quote_context(line, n): "comment" if a # starts a comment before column
+# n of line, "string" if column n is inside a string or cset, and fail
+# otherwise. Only the quote that opened a string or cset closes it, and a
+# backslash inside one escapes the next character.
+#
+procedure quote_context(line, n)
+   local c, q
+   line ? {
+      while &pos < n do {
+         c := move(1) | break
+         if \q then {
+            if c == "\\" then move(1) | break
+            else if c == q then q := &null
+         }
+         else if c == ("\"" | "'") then q := c
+         else if c == "#" then return "comment"
+      }
+   }
+   return \q & "string"
 end
 
 # Creates a working comments

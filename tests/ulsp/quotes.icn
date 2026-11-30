@@ -1,0 +1,25 @@
+#
+# quotes.icn: a ' inside "..." (or a " inside '...') does not open a
+# string, so hover, completion and folding still work after it
+#
+link lspclient
+
+procedure main()
+   local r, h1, h2, h3, comp, fold, item
+   lsp_init()
+   lsp_open("quotes.icn")
+   h1 := lsp_at("textDocument/hover", "quotes.icn", 16, 21)
+   h2 := lsp_at("textDocument/hover", "quotes.icn", 19, 15)
+   h3 := lsp_at("textDocument/hover", "quotes.icn", 16, 34)
+   comp := lsp_at("textDocument/completion", "quotes.icn", 18, 21,
+                  table("context", table("triggerKind", 2, "triggerCharacter", ".")))
+   fold := lsp_request("textDocument/foldingRange",
+                       table("textDocument", table("uri", lsp_uri("src/quotes.icn"))))
+   r := lsp_run("quotes")
+   lsp_show("hover after it's", lsp_result(r, h1))
+   lsp_show("hover after '\"'", lsp_result(r, h2))
+   lsp_show("hover in comment", lsp_result(r, h3))
+   every item := !lsp_result(r, comp)["items"] do
+      lsp_show("item", item["label"])
+   every lsp_show("fold", !lsp_result(r, fold))
+end

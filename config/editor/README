@@ -1,6 +1,18 @@
 This directory contains customization resources to adapt editors to Unicon.
 Each editor has a brief set of instructions to help with installation.
 
+Unicon language server: ulsp
+----------------------------
+
+ulsp, installed with unicon, gives editors diagnostics from the Unicon
+translator, completion, hover, go to definition, references, rename and
+formatting. Any editor with a language server client can use it: the
+client starts "ulsp --stdio" for .icn files. ulsp must be on your PATH,
+where it finds the unicon next to it. The sections below say how to set
+it up in each editor. In Visual Studio Code, install the Unicon LSP
+extension (jafar.unicon-lsp) from the Extensions view.
+
+
 GNU Emacs: unicon.el
 --------------------
 
@@ -32,6 +44,52 @@ it is contained in the emacs manual under "Customization", which is at
 the end of the "Advanced Features" section of the manual.  Use C-h i
 to access the manual.
 
+To use ulsp, the Unicon language server, with eglot (part of Emacs 29 and
+later), type M-x eglot in a Unicon buffer; unicon.el tells eglot to run
+ulsp. To start it whenever a Unicon file is opened, add
+
+(add-hook 'unicon-mode-hook 'eglot-ensure)
+
+With lsp-mode instead of eglot, add
+
+(with-eval-after-load 'lsp-mode
+  (add-to-list 'lsp-language-id-configuration '(unicon-mode . "unicon"))
+  (lsp-register-client
+   (make-lsp-client :new-connection (lsp-stdio-connection '("ulsp" "--stdio"))
+                    :activation-fn (lsp-activate-on "unicon")
+                    :server-id 'ulsp)))
+(add-hook 'unicon-mode-hook 'lsp)
+
+
+Neovim: ulsp.lua
+----------------
+
+ulsp.lua starts ulsp for Unicon files in Neovim 0.9 or later, which calls
+.icn files filetype "icon". Copy it to ~/.config/nvim/plugin/, or add its
+contents to your init.lua.
+
+
+Vim
+---
+
+Vim has no language server client of its own. With the vim-lsp plugin,
+add this to your ~/.vimrc; Vim also calls .icn files filetype "icon":
+
+if executable('ulsp')
+  au User lsp_setup call lsp#register_server({
+        \ 'name': 'ulsp',
+        \ 'cmd': {server_info->['ulsp', '--stdio']},
+        \ 'allowlist': ['icon'],
+        \ })
+endif
+
+
+Helix: ulsp-helix.toml
+----------------------
+
+Add the contents of ulsp-helix.toml to ~/.config/helix/languages.toml.
+Helix then runs ulsp for .icn files. It has no Unicon syntax highlighting.
+
 
 Sublime Text 4
 --------------
@@ -44,6 +102,20 @@ To install the "Unicon" package via Sublime Text native package manager:
    or CMD+SHIFT+P (Mac).
 2. In the Command Palette type "Package Control: Install Package"
 3. When the packages list shows up, type "Unicon".
+
+
+To use ulsp, install the "LSP" package the same way, then open
+Preferences > Package Settings > LSP > Settings and add:
+
+{
+   "clients": {
+      "ulsp": {
+         "enabled": true,
+         "command": ["ulsp", "--stdio"],
+         "selector": "source.icn"
+      }
+   }
+}
 
 
 Sublime Text 3
@@ -66,3 +138,11 @@ To have Notepad++ match the text background color to your theme background color
 do the following, click "Settings" then "Style Configurator".  Check the box for
 "Enable global background color" and then "Save & Close".
 
+
+JetBrains IDEs (IntelliJ IDEA, CLion, PyCharm and others)
+--------------------------------------------------------
+
+Install the LSP4IJ plugin. Then in View > Tool Windows > Language Servers,
+add a new language server: on the Server tab, give it the name ulsp and the
+command "ulsp --stdio"; on the Mappings tab, under File name patterns, add
+*.icn with the language id unicon.

@@ -36,6 +36,7 @@ class FileHandler(
    temp_file,
    file_text,     # the document's text, as the client last sent it
    doc_scopes,    # a DocScopes for file_text, made when first needed
+   doc_includes,  # $include stamps from a build that did not parse
    links,
    imports,
    _package,
@@ -108,11 +109,47 @@ class FileHandler(
    method getScopes()
       local d
       \file_text | fail
-      if (\doc_scopes).text === file_text then return doc_scopes
+      if (\doc_scopes).current(file_text) then return doc_scopes
       d := DocScopes(file_text, directory_of(uri))
-      if d.build() then
+      if d.build() then {
+         doc_includes := &null
          return doc_scopes := d
+         }
+      # A failed parse still names its $include files, so saving one of
+      # them can try the document again. The old scopes are not that text.
+      doc_scopes := &null
+      doc_includes := d.includes
       Logger.info("scopes: ", uri, " does not parse: ", !parse_messages | "")
+   end
+
+   #
+   # Succeed if the scopes should be made again: the text changed, an
+   # included file is not as it was, or saved is an included file (a
+   # second save in the same second does not change mtime or size).
+   #
+   method scopesStale(saved)
+      local inc, x, path
+      if \doc_scopes then {
+         if not doc_scopes.current(file_text) then return
+         inc := doc_scopes.includes
+         }
+      else
+         inc := doc_includes
+      /inc & fail
+      if \saved then
+         saved := norm_path(saved)
+      every x := !inc do {
+         if include_stamp(x[1]) ~== x[2] then return
+         path := include_found(x[2])
+         # the saved path and the path in the stamp can spell one file
+         # two ways, as src/../local/f and local/f
+         if \path & \saved & norm_path(path) == saved then {
+            # same size in the same second: the stamp still matches, so
+            # the next check must not keep it
+            x[2] := ""
+            return
+            }
+         }
    end
 
    method deleteTempFile()

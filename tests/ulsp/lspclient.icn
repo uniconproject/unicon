@@ -73,11 +73,17 @@ end
 # when a user stops typing: it then sends the diagnostics it has been
 # holding. The pause ends a request that ulsp answers; a second after the
 # answer is there, a second request is sent, which ulsp answers once it
-# has sent them, and the next messages are sent after that answer.
+# has sent them, and the next messages are sent after that answer. If cmd
+# is given, that shell command runs before they are sent, as when a user
+# changes a file.
 #
-procedure lsp_pause()
+procedure lsp_pause(cmd)
    put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null), 1])
-   put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null)])
+   put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null), &null, cmd])
+end
+
+procedure lsp_save(f)
+   lsp_notify("textDocument/didSave", table("textDocument", table("uri", lsp_uri(f))))
 end
 
 #
@@ -98,7 +104,7 @@ procedure lsp_run(name)
       if /f | type(m) == "list" then {
          close(\f)
          # wait for the answer to the pause's request, and a second more
-         # if ulsp is to be idle then
+         # if ulsp is to be idle then; then run the command
          if type(m) == "list" then
             # Give up if ulsp never answers, so a server that did not
             # start cannot leave the test running. No ">" in this
@@ -106,7 +112,8 @@ procedure lsp_run(name)
             feed ||:= "; n=0; until grep -qs '\"id\":" || m[2] || "[,}]' " || outfile ||
                       "; do n=`expr $n + 1`; " ||
                       "if [ $n -ge 30 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
-                      "sleep 1; done; " || (if \m[3] then "sleep 1; " else "")
+                      "sleep 1; done; " || (if \m[3] then "sleep 1; " else "") ||
+                      (\m[4] || "; " | "")
          infile := "local/" || name || "." || (part +:= 1) || ".lspin"
          f := open(infile, "w") | stop("cannot write ", infile)
          feed ||:= "cat " || infile

@@ -42,6 +42,7 @@ class Server(
    changed,                      # uri -> the text a FileHandler has not seen yet
    pending,                      # uri -> the version whose diagnostics are not sent yet
    pending_order,                # the uris in pending, in the order they changed
+   versions,                     # uri -> the version the client last sent
    can_wait                      # non-null if run() can wait for input to arrive
    )
 
@@ -99,7 +100,7 @@ class Server(
          "textDocument/didOpen" : didOpen(params)
          "textDocument/didClose" : didClose(params)
          "textDocument/didChange" : didChange(params)
-         "textDocument/didSave" : renewSymbols := 1
+         "textDocument/didSave" : didSave(params)
          "ulsp/changeLogLevel" : Logger.set_log_level(params["logLevel"])
          "exit" : stoploop := 1
 
@@ -209,8 +210,14 @@ class Server(
             "completionProvider": [
                "triggerCharacters": [".", ":"]
             ];
-            # Full document sync.
-            "textDocumentSync": 1;
+            # Full document sync, and a notice when a file is saved.
+            # A bare 1 does not ask for didSave, so an editor that sends
+            # only what we advertise would never refresh an $include.
+            "textDocumentSync": [
+               "openClose": "__true__";
+               "change": 1;
+               "save": "__true__"
+            ];
             "signatureHelpProvider": [
                "contextSupport": "__true__";
                # Trigger signature help when user types "(".
@@ -259,7 +266,33 @@ class Server(
       delete(openFiles, \uri)
       delete(changed, \uri)
       delete(pending, \uri)
+      delete(versions, \uri)
       publishDiagnostics(\uri)
+   end
+
+########################################################
+#                textDocument/didSave                  #
+########################################################
+
+   #
+   # A saved file may be one an open document $includes, another .icn
+   # file of its directory, or a file that one of those includes.
+   # Check again the documents that would see it.
+   #
+   method didSave(request_params)
+      local u, saved, fh, dir, hit
+      renewSymbols := 1
+      saved := map(uri_to_path(\request_params["textDocument"]["uri"]), "\\", "/")
+      hit := diagnosticsHandler.forget_decls(saved)
+      if saved[-4:0] == ".icn" then
+         dir := directory_of(norm_path(saved))
+      every u := key(openFiles) do {
+         fh := doc(u) | next
+         if fh.scopesStale(saved) |
+               (\dir == directory_of(norm_path(uri_to_path(u)))) |
+               member(\hit, directory_of(norm_path(uri_to_path(u)))) then
+            diagnose(u, versions[u])
+         }
    end
 
 ########################################################
@@ -291,7 +324,7 @@ class Server(
    #
    method diagnose(uri, version)
       member(pending, uri) | put(pending_order, uri)
-      pending[uri] := version
+      pending[uri] := versions[uri] := version
    end
 
    #
@@ -544,6 +577,7 @@ class Server(
       renewSymbols := 1
       cacheSymbols := table()
       changed := table()
+      versions := table()
       pending := table()
       pending_order := []
       \Logger | Logger(7) # default to informational

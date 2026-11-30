@@ -183,6 +183,29 @@ class DiagnosticsHandler(
       return [names, links]
    end
 
+   # path was just saved. mtime is whole seconds, so a second save of the
+   # same length in that second must not keep the declarations last read.
+   # A save of a file that a sibling includes drops that sibling too.
+   # The directories of the dropped entries are returned.
+   method forget_decls(path)
+      local p, d, saved, hit
+      saved := map(\path, "\\", "/")
+      hit := set()
+      if \decls[saved] then {
+         insert(hit, directory_of(saved))
+         delete(decls, saved)
+         }
+      saved := norm_path(saved)
+      every p := key(decls) do
+         every d := !(\decls[p][5]) do
+            if d[1] == saved | d[2] == saved then {
+               insert(hit, directory_of(p))
+               delete(decls, p)
+               break
+               }
+      if *hit > 0 then return hit
+   end
+
    #
    # Turn one line of translator output into a Diagnostic, or fail.
    # The translator reports errors in two forms:
@@ -439,6 +462,43 @@ procedure run_unicon(unicon, dir, args, log)
    setenv("IDOLENV", \oldenv)
    chdir(here)
    return status
+end
+
+# p with slashes one way and its "." and ".." removed
+procedure norm_path(p)
+   local parts, x, out, drive
+   p := map(\p, "\\", "/") | fail
+   parts := []
+   drive := ""
+   if *p >= 2 & p[2] == ":" then {
+      drive := p[1:3]
+      p := p[3:0]
+      }
+   if p[1] == "/" then
+      put(parts, "")
+   p ? while not pos(0) do {
+      if ="/" then next
+      x := tab(upto('/') | 0) | break
+      if x == "" | x == "." then next
+      if x == ".." then {
+         # ".." at the root stays there; a relative ".." is kept
+         if *parts > 0 & parts[-1] ~== "" & parts[-1] ~== ".." then
+            pull(parts)
+         else if *parts = 0 | parts[-1] == ".." then
+            put(parts, x)
+         }
+      else
+         put(parts, x)
+      }
+   out := drive
+   every x := !parts do
+      if x == "" then {
+         if *out = 0 | out[-1] ~== "/" then out ||:= "/"
+         }
+      else
+         out ||:= if *out = 0 | out[-1] == "/" then x else "/" || x
+   if *out = 0 then out := "."
+   return out
 end
 
 procedure directory_of(fname)

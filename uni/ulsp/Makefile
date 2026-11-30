@@ -13,7 +13,7 @@ OBJ=launch-lsp.u uri.u diagnostics.u file_handler.u database.u server.u completi
 
 export IPATH=$(UNI)/unidoc
 
-.PHONY: all
+.PHONY: all builtins
 
 all: $(prog)
 $(prog): $(OBJ)
@@ -35,8 +35,18 @@ scopes.u: scopes.icn unifmt.u formatting.u
 references.u: references.icn scopes.u
 file_handler.u: file_handler.icn scopes.u
 
+# Regenerate unicon_built_in_functions.icn from the runtime sources, after a
+# built-in function is added or its description in src/runtime changes.
+builtins: mkbuiltins
+	./mkbuiltins $(BASE) > unicon_built_in_functions.new
+	$(CP) unicon_built_in_functions.new unicon_built_in_functions.icn
+	$(RM) unicon_built_in_functions.new
+
+mkbuiltins: mkbuiltins.icn
+	$(UC) -o mkbuiltins mkbuiltins.icn
+
 zip:
 	zip ulsp.zip Makefile *.icn
 
 clean:
-	$(RM) -f *.u $(prog) uniclass*
+	$(RM) -f *.u $(prog) mkbuiltins uniclass*

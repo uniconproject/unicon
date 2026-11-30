@@ -56,7 +56,8 @@ class ScopeHandler()
 
    #
    # The Location where the name at the position is declared, if it is
-   # declared in this document; fails otherwise.
+   # declared in this document, or where a built-in function is defined
+   # in src/runtime, if the Unicon sources are there; fails otherwise.
    #
    method definition(filehandler, params, uri)
       local d, o, x
@@ -65,6 +66,8 @@ class ScopeHandler()
       every x := d.all_like(o) do
          if \x.decl then
             return table("uri", uri, "range", d.range(x))
+      if o.sym.kind == ("builtin" | "other") then
+         return builtin_location(filehandler, o.sym.name)
    end
 
    #
@@ -134,4 +137,26 @@ class ScopeHandler()
          put(edits, table("range", d.range(x), "newText", new))
       return table("changes", table(uri, edits))
    end
+end
+
+#
+# builtin_location(filehandler, name): the Location of the built-in
+# function name in the runtime sources under the Unicon directory, or
+# fail if it is not a built-in function or the sources are not there.
+#
+procedure builtin_location(filehandler, name)
+   local f, path, src, line, n, col
+   f := filehandler.getBuiltInFunctions()[name] | fail
+   path := (\filehandler.lsp_database.unicon_dir) || "src/runtime/" || \f["file"] | fail
+   src := open(path) | fail
+   n := 0
+   while line := read(src) do
+      if (n +:= 1) = f["line"] then break
+   close(src)
+   if n ~= f["line"] then fail
+   # the name after "function{...}"
+   col := (find(name || "(", line) | 1) - 1
+   return table("uri", path_to_uri(path),
+      "range", table("start", table("line", n - 1, "character", col),
+                     "end", table("line", n - 1, "character", col + *name)))
 end

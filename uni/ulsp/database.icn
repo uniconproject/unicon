@@ -87,6 +87,7 @@ class LSPDB(
          built_in_functions[_procedure.getName()] := table()
 
          built_in_functions[_procedure.getName()]["comments"] := makeComment(_procedure)
+         builtin_source(built_in_functions[_procedure.getName()], _procedure)
 
          built_in_functions[_procedure.getName()]["params"] := []
          every param_in_procedure := _procedure.getParams().get() do {
@@ -260,4 +261,22 @@ class LSPDB(
 
    initially
       unicon_dir := map(ulibprefix(), "\\", "/")
+end
+
+#
+# builtin_source(t, p): set t["file"] and t["line"] from the "Source:
+# file:line" comment of the built-in function p, which says where in
+# src/runtime the function is defined.
+#
+procedure builtin_source(t, p)
+   local c, line
+   every c := p.getComments().get() & line := c.get() do
+      line ? {
+         tab(find("Source:") + 7) | next
+         tab(many(' \t'))
+         t["file"] := tab(upto(':')) | next
+         move(1)
+         t["line"] := integer(tab(many(&digits))) | next
+         return
+      }
 end

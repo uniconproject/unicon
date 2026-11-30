@@ -1,630 +1,126 @@
+#
+# unicon_built_in_functions.icn: the built-in functions of Unicon
+#
+# Written by mkbuiltins.icn from src/h/fdefs.h and the runtime sources;
+# do not edit, run "make builtins" in uni/ulsp instead.
+#
+
+# <p>
+#   Play audio file.
+#   <[param fname]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fxaudio.ri:9
+procedure PlayAudio(fname)
+end
+
+# <p>
+#   StopAudio - kill the audio thread.
+#   <[param f]>
+#   <[returns integer]>
+# </p>
+# Source: fxaudio.ri:27
+procedure StopAudio(f)
+end
+
+# <p>
+#   set voice attribute.
+#   <[param argv]>
+#   <[returns integer]>
+#   <[returns string]>
+#   <[returns list]>
+#   <[fails]>
+# </p>
+# Source: fxaudio.ri:52
+procedure VAttrib(argv[])
+end
+
 # <p>
 #   produces the absolute value of N.
 #   <[param n]>
-#   <[returns {1} integer]>
-#   <[returns {1} real]>
+#   <[returns integer]>
+#   <[returns real]>
 # </p>
-# Source: fconv.r
+# Source: fconv.r:7
 procedure abs(n)
 end
 
 # <p>
-#
+#   acos(r), x in radians.
 #   <[param x]>
-#   <[returns {0,1} empty_type]>
-#   <[returns {0,1} t]>
+#   <[returns real]>
 # </p>
-# Source: fconv.r
-procedure t(x)
+# Source: fmath.r:41
+procedure acos(x)
 end
 
 # <p>
-#   produces a value of type string resulting from the conversion
-#    of x, but fails if the conversion is not possible.
-#   <[param x[n]]>
-#   <[returns {0,1} string]>
-#   <[returns {0,1} empty_type]>
-# </p>
-# Source: fconv.r
-procedure string(x[n])
-end
-
-# <p>
-#   produces an integer or real number resulting from the
-#   type conversion of x, but fails if the conversion is not possible.
-#   <[param n]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} empty_type]>
-#   <[returns {0,1} real]>
-# </p>
-# Source: fconv.r
-procedure numeric(n)
-end
-
-# <p>
-#   convert x to a procedure if possible; use i to resolve
-#   ambiguous string names.
-#   <[param x]>
-#   <[param i]>
+#   produces min(i1,i2)+1 if s[min(i1,i2)] is contained in c and i1 ~= i2,
+#   but fails otherwise.
 #   <[param c]>
-#   <[returns {0,1} empty_type]>
-#   <[returns {0,1} proc]>
+#   <[param s]>
+#   <[param i]>
+#   <[param j]>
+#   <[fails]>
 # </p>
-# Source: fconv.r
-procedure proc(x,i,c)
-end
-
-# <p>
-#   get information about columns in an ODBC table
-#   <[param f]>
-#   <[param table_name]>
-#   <[returns {0,1} list]>
-# </p>
-# Source: fdb.r
-procedure dbcolumns(f,table_name)
-end
-
-# <p>
-#   get information about ODBC table primary keys
-#   <[param f]>
-#   <[param table_name]>
-#   <[returns {1} list]>
-# </p>
-# Source: fdb.r
-procedure dbkeys(f, table_name)
-end
-
-# <p>
-#   submit an SQL query on an ODBC file f
-#   <[param f]>
-#   <[param query]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fdb.r
-procedure sql(f, query)
-end
-
-# <p>
-#   get information about an ODBC file column
-#   <[param f]>
-#   <[returns {0,1} list]>
-# </p>
-# Source: fdb.r
-procedure dbtables(f)
-end
-
-# <p>
-#   load C function dynamically.
-#   <[param filename]>
-#   <[param funcname]>
-#   <[returns {0,1} proc]>
-# </p>
-# Source: fload.r
-procedure loadfunc(filename,funcname)
-end
-
-# <p>
-#
-#   <[param x]>
-#   <[returns {1} real]>
-# </p>
-# Source: fmath.r
-procedure funcname(x)
-end
-
-# <p>
-#   r1, r2  in radians; if r2 is present, produces atan2(r1,r2).
-#   <[param x]>
-#   <[param y]>
-#   <[returns {1} real]>
-# </p>
-# Source: fmath.r
-procedure atan(x,y)
-end
-
-# <p>
-#   logarithm of r1 to base r2.
-#   <[param x]>
-#   <[param b]>
-#   <[returns {1} real]>
-# </p>
-# Source: fmath.r
-procedure log(x,b)
-end
-
-# <p>
-#   return the maximum of the arguments
-#   <[param argv[argc]]>
-#   <[returns {1} any_value]>
-# </p>
-# Source: fmath.r
-procedure max(argv[argc])
-end
-
-# <p>
-#   return the minimum of the arguments
-#   <[param argv[argc]]>
-#   <[returns {1} any_value]>
-# </p>
-# Source: fmath.r
-procedure min(argv[argc])
+# Source: fstranl.r:74
+procedure any(c, s, i, j)
 end
 
 # <p>
 #   produce number of arguments for procedure x.
 #   <[param x]>
 #   <[param i]>
-#   <[returns {0,1} any_value]>
-#   <[returns {0,1} integer]>
+#   <[returns integer]>
+#   <[returns any_value]>
+#   <[fails]>
 # </p>
-# Source: fmisc.r
-procedure args(x,i)
+# Source: fmisc.r:14
+procedure args(x, i)
 end
 
 # <p>
-#
-#   <[param x[nargs]]>
-# </p>
-# Source: fmisc.r
-procedure callout(x[nargs])
-end
-
-# <p>
-#   produce a string consisting of character i.
-#   <[param i]>
-#   <[returns {1} string]>
-# </p>
-# Source: fmisc.r
-procedure char(i)
-end
-
-# <p>
-#   call garbage collector to ensure i2 bytes in region i1.
-#    no longer works.
-#   <[param region]>
-#   <[param bytes]>
-#   <[returns {1} null]>
-# </p>
-# Source: fmisc.r
-procedure collect(region, bytes)
-end
-
-# <p>
-#   make a copy of object x.
+#   asin(r), x in radians.
 #   <[param x]>
-#   <[returns {1} type(x)]>
+#   <[returns real]>
 # </p>
-# Source: fmisc.r
-procedure copy(x)
+# Source: fmath.r:42
+procedure asin(x)
 end
 
 # <p>
-#   display local variables of i most recent
-#    procedure activations, plus global variables.
-#   <[param i]>
-#   <[param f]>
-#   <[param c]>
-#   <[returns {1} null]>
+#   - r1, r2 in radians; if r2 is present, produces atan2(r1,r2).
+#   <[param x]>
+#   <[param y]>
+#   <[returns real]>
 # </p>
-# Source: fmisc.r
-procedure display(i,f,c)
+# Source: fmath.r:63
+procedure atan(x, y)
 end
 
 # <p>
-#   clear error condition.
-#   <[param ]>
-#   <[returns {1} null]>
+#   atanh(r), x in radians.
+#   <[param x]>
+#   <[returns real]>
 # </p>
-# Source: fmisc.r
-procedure errorclear()
+# Source: fmath.r:51
+procedure atanh(x)
 end
 
 # <p>
-#   generate the names of the functions.
-#   <[param ]>
-#   <[returns {*} string]>
-# </p>
-# Source: fmisc.r
-procedure function()
-end
-
-# <p>
-#
+#   generates the sequence of integer positions in s up to a character of c1
+#   in s[i1:i2] that is balanced with respect to characters in c2 and c3,
+#   but fails if there is no such position.
+#   <[param c1]>
+#   <[param c2]>
+#   <[param c3]>
+#   <[param s]>
 #   <[param i]>
 #   <[param j]>
-#   <[returns {1} integer]>
 # </p>
-# Source: fmisc.r
-procedure func_name(i,j)
-end
-
-# <p>
-#   produce bitwise complement (one's complement) of i.
-#   <[param i]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fmisc.r
-procedure icom(i)
-end
-
-# <p>
-#
-#   <[param x]>
-#   <[param i]>
-#   <[returns {1} string]>
-# </p>
-# Source: fmisc.r
-procedure pindex_image(x, i)
-end
-
-# <p>
-#   return string image of object x.
-#   <[param x]>
-#   <[returns {1} string]>
-# </p>
-# Source: fmisc.r
-procedure image(x)
-end
-
-# <p>
-#   produce i shifted j bit positions (left if j<0, right if j>0).
-#   <[param i]>
-#   <[param j]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fmisc.r
-procedure ishift(i,j)
-end
-
-# <p>
-#   produce integer ordinal (value) of single character.
-#   <[param s]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fmisc.r
-procedure ord(s)
-end
-
-# <p>
-#   return the name of a variable.
-#   <[param underef v]>
-#   <[param c]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fmisc.r
-procedure name(underef v, c)
-end
-
-# <p>
-#   produce runtime error i with value x.
-#   <[param i]>
-#   <[param x[n]]>
-# </p>
-# Source: fmisc.r
-procedure runerr(i,x[n])
-end
-
-# <p>
-#   generate i, i+j, i+2*j, ... .
-#   <[param from]>
-#   <[param by]>
-#   <[returns {1,*} integer]>
-# </p>
-# Source: fmisc.r
-procedure seq(from, by)
-end
-
-# <p>
-#   sort structure x by method i (for tables)
-#   <[param t]>
-#   <[param i]>
-#   <[returns {1} store[type(t).tbl_key]>
-#   <[returns {1} list(store[type(t).set_elem])]>
-#   <[returns {1} type(t)]>
-#   <[returns {1} type(t).tbl_val])]>
-#   <[returns {1} list(store[type(t).all_fields])]>
-#   <[returns {1} new]>
-#   <[returns {1} list(new]>
-#   <[returns {1} list(store[type(t).tbl_key]>
-# </p>
-# Source: fmisc.r
-procedure sort(t, i)
-end
-
-# <p>
-#   sort list or set x on field i of each member
-#   <[param t]>
-#   <[param i]>
-#   <[returns {1} list(store[type(t).set_elem])]>
-#   <[returns {1} type(t)]>
-#   <[returns {1} list(any_value)]>
-#   <[returns {1} new]>
-# </p>
-# Source: fmisc.r
-procedure sortf(t, i)
-end
-
-# <p>
-#   return type of x as a string.
-#   <[param x]>
-#   <[returns {1} string]>
-# </p>
-# Source: fmisc.r
-procedure type(x)
-end
-
-# <p>
-#   find the variable with name s and return a
-#    variable descriptor which points to its value.
-#   <[param s]>
-#   <[param c]>
-#   <[param i]>
-#   <[param trap_local]>
-#   <[returns {0,1} variable]>
-# </p>
-# Source: fmisc.r
-procedure variable(s,c,i,trap_local)
-end
-
-# <p>
-#   generate the fieldnames of record r
-#   <[param r]>
-#   <[returns {*} string]>
-# </p>
-# Source: fmisc.r
-procedure fieldnames(r)
-end
-
-# <p>
-#   transmit a co-expression failure to CE
-#   <[param CE]>
-#   <[returns {0,1} any_value]>
-# </p>
-# Source: fmisc.r
-procedure cofail(CE)
-end
-
-# <p>
-#   produce the names of local variables
-#    in the procedure activation i levels up in ce
-#   <[param ce]>
-#   <[param i]>
-#   <[returns {*} string]>
-# </p>
-# Source: fmisc.r
-procedure localnames(ce,i)
-end
-
-# <p>
-#   produce the names of static variables
-#    in the current procedure activation in ce
-#   <[param ce]>
-#   <[param i]>
-#   <[returns {*} string]>
-# </p>
-# Source: fmisc.r
-procedure staticnames(ce,i)
-end
-
-# <p>
-#   produce the names of the parameters
-#    in the current procedure activation in ce
-#   <[param ce]>
-#   <[param i]>
-#   <[returns {1,*} string]>
-# </p>
-# Source: fmisc.r
-procedure paramnames(ce,i)
-end
-
-# <p>
-#   load
-#    a program corresponding to string s as a co-expression.
-#   <[param s]>
-#   <[param arglist]>
-#   <[param infile]>
-#   <[param outfile]>
-#   <[param errfile]>
-#   <[param blocksize]>
-#   <[param stringsize]>
-#   <[param stacksize]>
-#   <[returns {1} coexpr]>
-# </p>
-# Source: fmisc.r
-procedure load(s,arglist,infile,outfile,errfile,
-                 blocksize, stringsize, stacksize)
-end
-
-# <p>
-#   given a ce, return &main for that ce's parent
-#   <[param ce]>
-#   <[returns {1} coexpr]>
-# </p>
-# Source: fmisc.r
-procedure parent(ce)
-end
-
-# <p>
-#   given a ce, get or set that program's event mask
-#   <[param ce]>
-#   <[param cs]>
-#   <[param vmask]>
-#   <[returns {1} cset]>
-#   <[returns {1} null]>
-# </p>
-# Source: fmisc.r
-procedure eventmask(ce,cs,vmask)
-end
-
-# <p>
-#   produce the names of identifiers global to ce
-#   <[param ce]>
-#   <[returns {*} string]>
-# </p>
-# Source: fmisc.r
-procedure globalnames(ce)
-end
-
-# <p>
-#   produce a keyword in ce's thread
-#   <[param keyname]>
-#   <[param ce]>
-#   <[param i]>
-#   <[returns {*} any_value]>
-# </p>
-# Source: fmisc.r
-procedure keyword(keyname,ce,i)
-end
-
-# <p>
-#   create and initialize a condition variable. Reuse the mutex mtx if it is supplied
-#   <[param x]>
-#   <[returns {1} integer]>
-#   <[returns {1} list]>
-# </p>
-# Source: fmisc.r
-procedure condvar(x)
-end
-
-# <p>
-#   signal the condition variable x y times. Default y is 1, y=0 means broadcast
-#   <[param x]>
-#   <[param y]>
-#   <[returns {0,1} coexpr]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fmisc.r
-procedure signal(x, y)
-end
-
-# <p>
-#   create and initialize a mutex. To be extended later to allow for naming mutexes.
-#   <[param x]>
-#   <[param y]>
-#   <[returns {1} type(x)]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fmisc.r
-procedure mutex(x, y)
-end
-
-# <p>
-#   lock mutex x
-#   <[param x]>
-#   <[returns {1} type(x)]>
-# </p>
-# Source: fmisc.r
-procedure lock(x)
-end
-
-# <p>
-#   try locking mutex x
-#   <[param x]>
-#   <[returns {0,1} type(x)]>
-# </p>
-# Source: fmisc.r
-procedure trylock(x)
-end
-
-# <p>
-#   unlock mutex x
-#   <[param x]>
-#   <[returns {1} type(x)]>
-# </p>
-# Source: fmisc.r
-procedure unlock(x)
-end
-
-# <p>
-#   evaluate co-expression
-#    or procedure x concurrently
-#   <[param x]>
-#   <[param blocksize]>
-#   <[param stringsize]>
-#   <[param stacksize]>
-#   <[param soft]>
-#   <[returns {0,1} coexpr]>
-# </p>
-# Source: fmisc.r
-procedure spawn(x, blocksize, stringsize, stacksize, soft)
-end
-
-# <p>
-#   read/write thread attributes
-#   <[param argv[argc]]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fmisc.r
-procedure Attrib(argv[argc])
-end
-
-# <p>
-#   get devices info and their attributes
-#   <[param argv[argc]]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fmisc.r
-procedure opencl(argv[argc])
-end
-
-# <p>
-#   send event with event code x and event value y.
-#   <[param x]>
-#   <[param y]>
-#   <[param ce]>
-# </p>
-# Source: fmonitr.r
-procedure EvSend(x,y,ce)
-end
-
-# <p>
-#   read through the next event token having a code matched
-#    by cset c.
-#   <[param cs]>
-#   <[param vmask]>
-#   <[param flag]>
-# </p>
-# Source: fmonitr.r
-procedure EvGet(cs,vmask,flag)
-end
-
-# <p>
-#   gets the istate attribute.
-#   <[param ce]>
-#   <[param attrib]>
-#   <[returns {*} integer]>
-# </p>
-# Source: fmonitr.r
-procedure istate(ce,attrib)
-end
-
-# <p>
-#   move &pos by i, return substring of &subject spanned.
-#    Reverses effects if resumed.
-#   <[param i]>
-#   <[returns {0,1+} string]>
-# </p>
-# Source: fscan.r
-procedure move(i)
-end
-
-# <p>
-#   test if &pos is at position i in &subject.
-#   <[param i]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fscan.r
-procedure pos(i)
-end
-
-# <p>
-#   set &pos to i, return substring of &subject spanned.
-#   Reverses effects if resumed.
-#   <[param i]>
-#   <[returns {0,1+} string]>
-# </p>
-# Source: fscan.r
-procedure tab(i)
+# Source: fstranl.r:92
+procedure bal(c1, c2, c3, s, i, j)
 end
 
 # <p>
@@ -633,28 +129,323 @@ end
 #   <[param n]>
 #   <[param s2]>
 # </p>
-# Source: fstr.r
-procedure center(s1,n,s2)
+# Source: fstr.r:45
+procedure center(s1, n, s2)
+end
+
+# <p>
+#   produce a string consisting of character i.
+#   <[param i]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:98
+procedure char(i)
+end
+
+# <p>
+#   change working directory to s.
+#   <[param s]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:4284
+procedure chdir(s)
+end
+
+# <p>
+#   close file f.
+#   <[param f]>
+#   <[returns file]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:32
+procedure close(f)
+end
+
+# <p>
+#   transmit a co-expression failure to CE
+#   <[param CE]>
+#   <[returns any_value]>
+#   <[fails]>
+# </p>
+# Source: fmisc.r:1539
+procedure cofail(CE)
+end
+
+# <p>
+#   call garbage collector to ensure i2 bytes in region i1. no longer works.
+#   <[param region]>
+#   <[param bytes]>
+#   <[returns null]>
+# </p>
+# Source: fmisc.r:118
+procedure collect(region, bytes)
+end
+
+# <p>
+#   produce a new record constructor
+#   <[param s]>
+#   <[param x]>
+#   <[returns proc]>
+# </p>
+# Source: fstruct.r:2224
+procedure constructor(s, x[])
+end
+
+# <p>
+#   make a copy of object x.
+#   <[param x]>
+#   <[returns any]>
+# </p>
+# Source: fmisc.r:166
+procedure copy(x)
+end
+
+# <p>
+#   cos(r), x in radians.
+#   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:39
+procedure cos(x)
+end
+
+# <p>
+#   produces a value of type cset resulting from the conversion of x, but
+#   fails if the conversion is not possible.
+#   <[param x]>
+#   <[returns cset]>
+#   <[fails]>
+# </p>
+# Source: fconv.r:101
+procedure cset(x)
+end
+
+# <p>
+#   allow a convenient debugger break point called from Unicon code
+#   <[returns null]>
+# </p>
+# Source: rdebug.r:1241
+procedure dbgbrk()
+end
+
+# <p>
+#   delay for i milliseconds.
+#   <[param n]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:4376
+procedure delay(n)
+end
+
+# <p>
+#   delete element x2 from set, table, or list x1 if it is there (always
+#   succeeds and returns x1).
+#   <[param s]>
+#   <[param x]>
+#   <[returns set]>
+#   <[returns table]>
+#   <[returns list]>
+# </p>
+# Source: fstruct.r:10
+procedure delete(s, x[])
 end
 
 # <p>
 #   replace tabs with spaces, with stops at columns indicated.
 #   <[param s]>
-#   <[param i[n]]>
-#   <[returns {1} string]>
+#   <[param i]>
+#   <[returns string]>
 # </p>
-# Source: fstr.r
-procedure detab(s,i[n])
+# Source: fstr.r:124
+procedure detab(s, i[])
+end
+
+# <p>
+#   convert x from degrees to radians.
+#   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:56
+procedure dtor(x)
 end
 
 # <p>
 #   replace spaces with tabs, with stops at columns indicated.
 #   <[param s]>
-#   <[param i[n]]>
-#   <[returns {1} string]>
+#   <[param i]>
+#   <[returns string]>
 # </p>
-# Source: fstr.r
-procedure entab(s,i[n])
+# Source: fstr.r:229
+procedure entab(s, i[])
+end
+
+# <p>
+#   clear error condition.
+#   <[returns null]>
+# </p>
+# Source: fmisc.r:394
+procedure errorclear()
+end
+
+# <p>
+#   exit process with status i, which defaults to 0.
+#   <[param status]>
+# </p>
+# Source: fsys.r:252
+procedure exit(status)
+end
+
+# <p>
+#   e^x.
+#   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:52
+procedure exp(x)
+end
+
+# <p>
+#   generates the sequence of positions in s2 at which s1 occurs as a
+#   substring in s2[i1:i2], but fails if there is no such position.
+#   <[param s1]>
+#   <[param s2]>
+#   <[param i]>
+#   <[param j]>
+# </p>
+# Source: fstranl.r:140
+procedure find(s1, s2, i, j)
+end
+
+# <p>
+#   flush file f.
+#   <[param f]>
+#   <[returns any]>
+# </p>
+# Source: fsys.r:4402
+procedure flush(f)
+end
+
+# <p>
+#   generate the names of the functions.
+#   <[generates string]>
+# </p>
+# Source: fmisc.r:412
+procedure function()
+end
+
+# <p>
+#   get an element from the left end of list x.
+#   <[param x]>
+#   <[param i]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:305
+procedure get(x, i)
+end
+
+# <p>
+#   return contents of environment variable s.
+#   <[param s]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:286
+procedure getenv(s)
+end
+
+# <p>
+#   produce bitwise AND of i and j.
+#   <[param i]>
+#   <[param j]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:485
+procedure iand(i, j)
+end
+
+# <p>
+#   produce bitwise complement (one's complement) of i.
+#   <[param i]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:492
+procedure icom(i)
+end
+
+# <p>
+#   return string image of object x.
+#   <[param x]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:552
+procedure image(x)
+end
+
+# <p>
+#   insert element x2 into set or table x1 if not already there. If x1 is a
+#   table, the assigned value for element x2 is x3. (always succeeds and
+#   returns x1).
+#   <[param s]>
+#   <[param x]>
+#   <[returns string]>
+# </p>
+# Source: fstruct.r:707
+procedure insert(s, x[])
+end
+
+# <p>
+#   produces a value of type integer resulting from the conversion of x, but
+#   fails if the conversion is not possible.
+#   <[param x]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fconv.r:102
+procedure integer(x)
+end
+
+# <p>
+#   produce bitwise inclusive OR of i and j.
+#   <[param i]>
+#   <[param j]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:486
+procedure ior(i, j)
+end
+
+# <p>
+#   produce i shifted j bit positions (left if j<0, right if j>0).
+#   <[param i]>
+#   <[param j]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:579
+procedure ishift(i, j)
+end
+
+# <p>
+#   produce bitwise exclusive OR of i and j.
+#   <[param i]>
+#   <[param j]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:487
+procedure ixor(i, j)
+end
+
+# <p>
+#   generate successive keys (entry values) from table T.
+#   <[param t]>
+#   <[generates integer]>
+#   <[generates string]>
+# </p>
+# Source: fstruct.r:311
+procedure key(t)
 end
 
 # <p>
@@ -663,8 +454,41 @@ end
 #   <[param n]>
 #   <[param s2]>
 # </p>
-# Source: fstr.r
-procedure left(s1,n,s2)
+# Source: fstr.r:380
+procedure left(s1, n, s2)
+end
+
+# <p>
+#   create a list of size i, with initial value x.
+#   <[param n]>
+#   <[param x]>
+#   <[returns new]>
+# </p>
+# Source: fstruct.r:1351
+procedure list(n, x)
+end
+
+# <p>
+#   logarithm of r1 to base r2.
+#   <[param x]>
+#   <[param b]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:85
+procedure log(x, b)
+end
+
+# <p>
+#   produces the position in s after the longest initial sequence of
+#   characters in c in s[i1:i2] but fails if there is none.
+#   <[param c]>
+#   <[param s]>
+#   <[param i]>
+#   <[param j]>
+#   <[fails]>
+# </p>
+# Source: fstranl.r:183
+procedure many(c, s, i, j)
 end
 
 # <p>
@@ -672,30 +496,210 @@ end
 #   <[param s1]>
 #   <[param s2]>
 #   <[param s3]>
-#   <[returns {1} string]>
+#   <[returns string]>
 # </p>
-# Source: fstr.r
-procedure map(s1,s2,s3)
+# Source: fstr.r:436
+procedure map(s1, s2, s3)
+end
+
+# <p>
+#   produces i1+*s1 if s1==s2[i1+:*s1], but fails otherwise.
+#   <[param s1]>
+#   <[param s2]>
+#   <[param i]>
+#   <[param j]>
+#   <[fails]>
+# </p>
+# Source: fstranl.r:211
+procedure match(s1, s2, i, j)
+end
+
+# <p>
+#   return the maximum of the arguments
+#   <[param argv]>
+#   <[returns any_value]>
+# </p>
+# Source: fmath.r:129
+procedure max(argv[])
+end
+
+# <p>
+#   returns x1 if x2 ... are members of x1 but fails otherwise.x1 may be a
+#   set, cset, table, list, database file or record.
+#   <[param s]>
+#   <[param x]>
+#   <[returns cset]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:1469
+procedure member(s, x[])
+end
+
+# <p>
+#   return the minimum of the arguments
+#   <[param argv]>
+#   <[returns any_value]>
+# </p>
+# Source: fmath.r:194
+procedure min(argv[])
+end
+
+# <p>
+#   move &pos by i, return substring of &subject spanned. Reverses effects
+#   if resumed.
+#   <[param i]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fscan.r:9
+procedure move(i)
+end
+
+# <p>
+#   produces an integer or real number resulting from the type conversion of
+#   x, but fails if the conversion is not possible.
+#   <[param n]>
+#   <[returns integer]>
+#   <[returns real]>
+#   <[fails]>
+# </p>
+# Source: fconv.r:169
+procedure numeric(n)
+end
+
+# <p>
+#   produce integer ordinal (value) of single character.
+#   <[param s]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:626
+procedure ord(s)
+end
+
+# <p>
+#   pop an element from the left end of list x.
+#   <[param x]>
+#   <[param i]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:306
+procedure pop(x, i)
+end
+
+# <p>
+#   test if &pos is at position i in &subject.
+#   <[param i]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fscan.r:70
+procedure pos(i)
+end
+
+# <p>
+#   pull an element from end of list L.
+#   <[param x]>
+#   <[param n]>
+#   <[returns any]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:1624
+procedure pull(x, n)
+end
+
+# <p>
+#   push x onto beginning of list L.
+#   <[param x]>
+#   <[param vals]>
+#   <[returns any]>
+# </p>
+# Source: fstruct.r:1775
+procedure push(x, vals[])
+end
+
+# <p>
+#   put elements onto end of list L.
+#   <[param x]>
+#   <[param vals]>
+#   <[returns any]>
+# </p>
+# Source: fstruct.r:1957
+procedure put(x, vals[])
+end
+
+# <p>
+#   read line on file f.
+#   <[param f]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:2012
+procedure read(f)
+end
+
+# <p>
+#   read i characters on file f.
+#   <[param f]>
+#   <[param i]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:2359
+procedure reads(f, i)
+end
+
+# <p>
+#   produces a value of type real resulting from the conversion of x, but
+#   fails if the conversion is not possible.
+#   <[param x]>
+#   <[returns real]>
+#   <[fails]>
+# </p>
+# Source: fconv.r:103
+procedure real(x)
+end
+
+# <p>
+#   remove the file named s.
+#   <[param s]>
+#   <[param path]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:2851
+procedure remove(s, path)
+end
+
+# <p>
+#   rename the file named s1 to have the name s2.
+#   <[param s1]>
+#   <[param s2]>
+#   <[param s3]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:2905
+procedure rename(s1, s2, s3)
 end
 
 # <p>
 #   concatenate i copies of string s.
 #   <[param s]>
 #   <[param n]>
-#   <[returns {1} type(s)]>
-#   <[returns {1} string]>
+#   <[returns string]>
 # </p>
-# Source: fstr.r
-procedure repl(s,n)
+# Source: fstr.r:575
+procedure repl(s, n)
 end
 
 # <p>
 #   reverse string s.
 #   <[param x]>
-#   <[returns {1} type(x)]>
-#   <[returns {1} string]>
+#   <[returns string]>
 # </p>
-# Source: fstr.r
+# Source: fstr.r:662
 procedure reverse(x)
 end
 
@@ -705,411 +709,128 @@ end
 #   <[param n]>
 #   <[param s2]>
 # </p>
-# Source: fstr.r
-procedure right(s1,n,s2)
+# Source: fstr.r:720
+procedure right(s1, n, s2)
 end
 
 # <p>
-#   trim trailing characters in c from s.
-#   <[param s]>
-#   <[param c]>
-#   <[param ends]>
-#   <[returns {1} string]>
-# </p>
-# Source: fstr.r
-procedure trim(s,c,ends)
-end
-
-# <p>
-#   produces min(i1,i2)+1 if s[min(i1,i2)] is contained
-#   in c and i1 ~= i2, but fails otherwise.
-#   <[param c]>
-#   <[param s]>
-#   <[param i]>
-#   <[param j]>
-# </p>
-# Source: fstranl.r
-procedure any(c,s,i,j)
-end
-
-# <p>
-#   generates the sequence of integer positions in s up to
-#    a character of c1 in s[i1:i2] that is balanced with respect to characters in
-#   <[param c1]>
-#   <[param c2]>
-#   <[param c3]>
-#   <[param s]>
-#   <[param i]>
-#   <[param j]>
-# </p>
-# Source: fstranl.r
-procedure bal(c1,c2,c3,s,i,j)
-end
-
-# <p>
-#   generates the sequence of positions in s2 at which
-#   s1 occurs as a substring in s2[i1:i2], but fails if there is no such position.
-#   <[param s1]>
-#   <[param s2]>
-#   <[param i]>
-#   <[param j]>
-# </p>
-# Source: fstranl.r
-procedure find(s1,s2,i,j)
-end
-
-# <p>
-#   produces the position in s after the longest initial
-#   sequence of characters in c in s[i1:i2] but fails if there is none.
-#   <[param c]>
-#   <[param s]>
-#   <[param i]>
-#   <[param j]>
-# </p>
-# Source: fstranl.r
-procedure many(c,s,i,j)
-end
-
-# <p>
-#   produces i1+*s1 if s1==s2[i1+:*s1], but fails otherwise.
-#   <[param s1]>
-#   <[param s2]>
-#   <[param i]>
-#   <[param j]>
-# </p>
-# Source: fstranl.r
-procedure match(s1,s2,i,j)
-end
-
-# <p>
-#   generates the sequence of integer positions in s up to a
-#   character in c in s[i2:i2], but fails if there is no such position.
-#   <[param c]>
-#   <[param s]>
-#   <[param i]>
-#   <[param j]>
-# </p>
-# Source: fstranl.r
-procedure upto(c,s,i,j)
-end
-
-# <p>
-#   delete element x2 from set, table, or list x1 if it is there
-#    (always succeeds and returns x1).
-#   <[param s]>
-#   <[param x[n]]>
-#   <[returns {1} **]>
-#   <[returns {1} type(s)]>
-#   <[returns {1} table]>
-#   <[returns {1} (set]>
-#   <[returns {1} list)]>
-# </p>
-# Source: fstruct.r
-procedure delete(s, x[n])
-end
-
-# <p>
-#
+#   convert x from radians to degrees.
 #   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:57
+procedure rtod(x)
+end
+
+# <p>
+#   produce runtime error i with value x.
 #   <[param i]>
-#   <[returns {0,1} string]>
-#   <[returns {0,1} store[type(x).lst_elem]]>
-# </p>
-# Source: fstruct.r
-procedure get_or_pop(x,i)
-end
-
-# <p>
-#   generate successive keys (entry values) from table T.
-#   <[param t]>
-#   <[returns {*} store[type(t).tbl_key]]>
-#   <[returns {*} integer]>
-#   <[returns {*} string]>
-# </p>
-# Source: fstruct.r
-procedure key(t)
-end
-
-# <p>
-#   insert element x2 into set or table x1 if not already there.
-#    If x1 is a table, the assigned value for element x2 is x3.
-#   <[param s]>
-#   <[param x[n]]>
-#   <[returns {1} type(s)]>
-#   <[returns {1} string]>
-# </p>
-# Source: fstruct.r
-procedure insert(s, x[n])
-end
-
-# <p>
-#   get name of class for instance r
-#   <[param r]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fstruct.r
-procedure classname(r)
-end
-
-# <p>
-#   get list of the member vars for class instance r
-#   <[param r]>
-#   <[returns {0,1} list(string)]>
-#   <[returns {0,1} new]>
-# </p>
-# Source: fstruct.r
-procedure membernames(r)
-end
-
-# <p>
-#   get list of method names for class instance r
-#   <[param r]>
-#   <[param cooked_names]>
-#   <[returns {1} list(string)]>
-#   <[returns {1} new]>
-# </p>
-# Source: fstruct.r
-procedure methodnames(r, cooked_names)
-end
-
-# <p>
-#   get list of methods for class instance r
-#   <[param r]>
-#   <[returns {1} list(proc)]>
-#   <[returns {1} new]>
-# </p>
-# Source: fstruct.r
-procedure methods(r)
-end
-
-# <p>
-#   get list of methods for class instance r
-#   <[param s]>
-#   <[returns {1} list(proc)]>
-#   <[returns {1} new]>
-# </p>
-# Source: fstruct.r
-procedure methods_fromstr(s)
-end
-
-# <p>
-#   get the operations record for class instance r
-#   <[param r]>
-#   <[returns {0,1} variable]>
-# </p>
-# Source: fstruct.r
-procedure oprec(r)
-end
-
-# <p>
-#   create a list of size i, with initial value x.
-#   <[param n]>
 #   <[param x]>
-#   <[returns {1} list(store[type(n).set_elem])]>
-#   <[returns {1} list(type(x))]>
-#   <[returns {1} new]>
-#   <[returns {1} type(n)]>
 # </p>
-# Source: fstruct.r
-procedure list(n, x)
+# Source: fmisc.r:696
+procedure runerr(i, x[])
 end
 
 # <p>
-#   returns x1 if x2 ... are members of x1 but fails otherwise.
-#   x1 may be a set, cset, table, list, database file or record.
-#   <[param s]>
-#   <[param x[n]]>
-#   <[returns {0,1} store[type(s).tbl_key]]>
-#   <[returns {0,1} **]>
-#   <[returns {0,1} type(s)]>
-#   <[returns {0,1} store[type(s).set_elem]]>
-#   <[returns {0,1} type(x)]>
-#   <[returns {0,1} cset]>
-#   <[returns {0,1} string]>
-#   <[returns {0,1} store[type(x).lst_elem]]>
-# </p>
-# Source: fstruct.r
-procedure member(s, x[n])
-end
-
-# <p>
-#   pull an element from end of list L.
-#   <[param x]>
-#   <[param n]>
-#   <[returns {0,1} store[type(x).lst_elem]]>
-# </p>
-# Source: fstruct.r
-procedure pull(x,n)
-end
-
-# <p>
-#   push x onto beginning of list L.
-#   <[param x]>
-#   <[param vals[n]]>
-#   <[returns {1} type(x)]>
-# </p>
-# Source: fstruct.r
-procedure push(x, vals[n])
-end
-
-# <p>
-#   put elements onto end of list L.
-#   <[param x]>
-#   <[param vals[n]]>
-#   <[returns {1} type(x)]>
-# </p>
-# Source: fstruct.r
-procedure put(x, vals[n])
-end
-
-# <p>
-#   create a set with members in list L.
-#     The members are linked into hash chains which are
-#   <[param x[n]]>
-#   <[returns {1} ??]>
-#   <[returns {1} set(empty_type)]>
-#   <[returns {1} return]>
-#   <[returns {1} set(type(x))]>
-#   <[returns {1} anything]>
-#   <[returns {1} should]>
-#   <[returns {1} set(store[type(x).lst_elem])]>
-#   <[returns {1} new]>
-#   <[returns {1} be]>
-#   <[returns {1} /*]>
-#   <[returns {1} */]>
-# </p>
-# Source: fstruct.r
-procedure set(x[n])
-end
-
-# <p>
-#   create a table with default value x.
-#   <[param x[n]]>
-#   <[returns {1} type(x))]>
-#   <[returns {1} empty_type]>
-#   <[returns {1} new]>
-#   <[returns {1} table(empty_type]>
-# </p>
-# Source: fstruct.r
-procedure table(x[n])
-end
-
-# <p>
-#   produce a new record constructor
-#   <[param s]>
-#   <[param x[n]]>
-#   <[returns {1} proc]>
-# </p>
-# Source: fstruct.r
-procedure constructor(s, x[n])
-end
-
-# <p>
-#
-#   <[param x[n]]>
-#   <[returns {1} real)]>
-#   <[returns {1} new]>
-#   <[returns {1} list(integer]>
-# </p>
-# Source: fstruct.r
-procedure array(x[n])
-end
-
-# <p>
-#   close file f.
-#   <[param f]>
-#   <[returns {0,1} file]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fsys.r
-procedure close(f)
-end
-
-# <p>
-#   exit process with status i, which defaults to 0.
-#   <[param status]>
-# </p>
-# Source: fsys.r
-procedure exit(status)
-end
-
-# <p>
-#   return contents of environment variable s.
-#   <[param s]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fsys.r
-procedure getenv(s)
-end
-
-# <p>
-#   open file named s1 with options s2
-#    and attributes given in trailing arguments.
-#   <[param fname]>
-#   <[param spec]>
-#   <[param attr[n]]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fsys.r
-procedure open(fname, spec, attr[n])
-end
-
-# <p>
-#   read line on file f.
-#   <[param f]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fsys.r
-procedure read(f)
-end
-
-# <p>
-#   read i characters on file f.
-#   <[param f]>
-#   <[param i]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fsys.r
-procedure reads(f,i)
-end
-
-# <p>
-#   remove the file named s.
-#   <[param s]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fsys.r
-procedure remove(s)
-end
-
-# <p>
-#   rename the file named s1 to have the name s2.
-#   <[param s1]>
-#   <[param s2]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fsys.r
-procedure rename(s1,s2)
-end
-
-# <p>
-#   save the run-time system in file s
-#   <[param s]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fsys.r
-procedure save(s)
-end
-
-# <p>
-#   seek to offset i in file f.
-#    [[ What about seek error ? ]]
+#   seek to offset i in file f. [[ What about seek error ? ]]
 #   <[param f]>
 #   <[param o]>
-#   <[returns {0,1} file]>
+#   <[returns file]>
+#   <[fails]>
 # </p>
-# Source: fsys.r
-procedure seek(f,o)
+# Source: fsys.r:2999
+procedure seek(f, o)
+end
+
+# <p>
+#   generate i, i+j, i+2*j, ... .
+#   <[param from]>
+#   <[param by]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:718
+procedure seq(from, by)
+end
+
+# <p>
+#   return serial number of structure.
+#   <[param x]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fmisc.r:777
+procedure serial(x)
+end
+
+# <p>
+#   create a set with members in list L. The members are linked into hash
+#   chains which are arranged in increasing order by hash number.
+#   <[param x]>
+#   <[returns new]>
+#   <[returns return]>
+#   <[returns should]>
+#   <[returns be]>
+#   <[returns anything]>
+# </p>
+# Source: fstruct.r:2109
+procedure set(x[])
+end
+
+# <p>
+#   sin(r), x in radians.
+#   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:38
+procedure sin(x)
+end
+
+# <p>
+#   sort structure x by method i (for tables)
+#   <[param t]>
+#   <[param i]>
+#   <[returns new]>
+# </p>
+# Source: fmisc.r:822
+procedure sort(t, i)
+end
+
+# <p>
+#   sort list or set x on field i of each member
+#   <[param t]>
+#   <[param i]>
+#   <[returns new]>
+# </p>
+# Source: fmisc.r:1126
+procedure sortf(t, i)
+end
+
+# <p>
+#   square root of x.
+#   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:53
+procedure sqrt(x)
+end
+
+# <p>
+#   write arguments (starting on error output) and stop.
+#   <[param x]>
+# </p>
+# Source: fsys.r:4206
+procedure stop(x[])
+end
+
+# <p>
+#   produces a value of type string resulting from the conversion of x, but
+#   fails if the conversion is not possible.
+#   <[param x]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fconv.r:107
+procedure string(x[])
 end
 
 # <p>
@@ -1119,984 +840,562 @@ end
 #   <[param d_stdout]>
 #   <[param d_stderr]>
 #   <[param mode]>
-#   <[returns {1} integer]>
-#   <[returns {1} null]>
+#   <[returns null]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fsys.r
+# Source: fsys.r:3110
 procedure system(argv, d_stdin, d_stdout, d_stderr, mode)
+end
+
+# <p>
+#   set &pos to i, return substring of &subject spanned.Reverses effects if
+#   resumed.
+#   <[param i]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fscan.r:94
+procedure tab(i)
+end
+
+# <p>
+#   create a table with default value x.
+#   <[param x]>
+#   <[returns new]>
+# </p>
+# Source: fstruct.r:2195
+procedure table(x[])
+end
+
+# <p>
+#   tan(r), x in radians.
+#   <[param x]>
+#   <[returns real]>
+# </p>
+# Source: fmath.r:40
+procedure tan(x)
+end
+
+# <p>
+#   trim trailing characters in c from s.
+#   <[param s]>
+#   <[param c]>
+#   <[param ends]>
+#   <[returns string]>
+# </p>
+# Source: fstr.r:767
+procedure trim(s, c, ends)
+end
+
+# <p>
+#   return type of x as a string.
+#   <[param x]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:1341
+procedure type(x)
+end
+
+# <p>
+#   generates the sequence of integer positions in s up to a character in c
+#   in s[i2:i2], but fails if there is no such position.
+#   <[param c]>
+#   <[param s]>
+#   <[param i]>
+#   <[param j]>
+# </p>
+# Source: fstranl.r:245
+procedure upto(c, s, i, j)
 end
 
 # <p>
 #   return current offset position in file f.
 #   <[param f]>
-#   <[returns {0,1} integer]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fsys.r
+# Source: fsys.r:3574
 procedure where(f)
 end
 
 # <p>
-#   return a character from console.
-#   <[param ]>
-#   <[returns {0,1} string]>
+#   write arguments.
+#   <[param x]>
+#   <[returns null]>
 # </p>
-# Source: fsys.r
+# Source: fsys.r:4207
+procedure write(x[])
+end
+
+# <p>
+#   write arguments without newline terminator.
+#   <[param x]>
+#   <[returns null]>
+# </p>
+# Source: fsys.r:4208
+procedure writes(x[])
+end
+
+# <p>
+#   <[param psub]>
+#   <[param pat]>
+#   <[generates new]>
+#   <[generates string]>
+# </p>
+# Source: fxpattrn.ri:546
+procedure pattern_match(psub, pat)
+end
+
+# <p>
+#   <[param charset]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:785
+procedure Any(charset)
+end
+
+# <p>
+#   <[param charset]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:796
+procedure Break(charset)
+end
+
+# <p>
+#   <[param char_set]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:807
+procedure NotAny(char_set)
+end
+
+# <p>
+#   <[param char_set]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:818
+procedure Span(char_set)
+end
+
+# <p>
+#   <[param char_set]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:829
+procedure Nspan(char_set)
+end
+
+# <p>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1008
+procedure Arb()
+end
+
+# <p>
+#   <[param ARBPAT]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1044
+procedure Arbno(ARBPAT)
+end
+
+# <p>
+#   <[param L]>
+#   <[param R]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1248
+procedure pattern_concat(L, R)
+end
+
+# <p>
+#   <[param LPAT]>
+#   <[param RPAT]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1310
+procedure pattern_alternate(LPAT, RPAT)
+end
+
+# <p>
+#   <[param name]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1338
+procedure pattern_setcur(name)
+end
+
+# <p>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1151
+procedure Succeed()
+end
+
+# <p>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1165
+procedure Bal()
+end
+
+# <p>
+#   <[param char_set]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:856
+procedure Breakx(char_set)
+end
+
+# <p>
+#   <[param PAT]>
+#   <[param name]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1360
+procedure pattern_assign_immediate(PAT, name)
+end
+
+# <p>
+#   <[param PAT]>
+#   <[param name]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1438
+procedure pattern_assign_onmatch(PAT, name)
+end
+
+# <p>
+#   <[param P]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1396
+procedure Fence(P)
+end
+
+# <p>
+#   <[param name]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1236
+procedure pattern_unevalvar(name)
+end
+
+# <p>
+#   <[param count]>
+# </p>
+# Source: fxpattrn.ri:973
+procedure Len(count)
+end
+
+# <p>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1463
+procedure Abort()
+end
+
+# <p>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1475
+procedure Rem()
+end
+
+# <p>
+#   <[param var_list]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1176
+procedure pattern_stringfunccall(var_list)
+end
+
+# <p>
+#   <[param var_list]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1204
+procedure pattern_boolfunccall(var_list)
+end
+
+# <p>
+#   <[param var_list]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1190
+procedure pattern_stringmethodcall(var_list)
+end
+
+# <p>
+#   <[param var_list]>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:1218
+procedure pattern_boolmethodcall(var_list)
+end
+
+# <p>
+#   <[returns pattern]>
+# </p>
+# Source: fxpattrn.ri:3437
+procedure Fail()
+end
+
+# <p>
+#   <[param position]>
+# </p>
+# Source: fxpattrn.ri:977
+procedure Pos(position)
+end
+
+# <p>
+#   <[param position]>
+# </p>
+# Source: fxpattrn.ri:981
+procedure Rpos(position)
+end
+
+# <p>
+#   <[param count]>
+# </p>
+# Source: fxpattrn.ri:985
+procedure Tab(count)
+end
+
+# <p>
+#   <[param count]>
+# </p>
+# Source: fxpattrn.ri:989
+procedure Rtab(count)
+end
+
+# <p>
+#   <[param x]>
+#   <[param i]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:522
+procedure pindex_image(x, i)
+end
+
+# <p>
+#   get name of class for instance r
+#   <[param r]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:898
+procedure classname(r)
+end
+
+# <p>
+#   get list of the member vars for class instance r
+#   <[param r]>
+#   <[returns new]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:928
+procedure membernames(r)
+end
+
+# <p>
+#   get list of method names for class instance r
+#   <[param r]>
+#   <[param cooked_names]>
+#   <[returns new]>
+# </p>
+# Source: fstruct.r:997
+procedure methodnames(r, cooked_names)
+end
+
+# <p>
+#   get list of methods for class instance r
+#   <[param r]>
+#   <[returns new]>
+# </p>
+# Source: fstruct.r:1124
+procedure methods(r)
+end
+
+# <p>
+#   get the operations record for class instance r
+#   <[param r]>
+#   <[returns variable]>
+#   <[fails]>
+# </p>
+# Source: fstruct.r:1309
+procedure oprec(r)
+end
+
+# <p>
+#   open file named s1 with options s2 and attributes given in trailing
+#   arguments.
+#   <[param fname]>
+#   <[param spec]>
+#   <[param attr]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:318
+procedure open(fname, spec, attr[])
+end
+
+# <p>
+#   display local variables of i most recent procedure activations, plus
+#   global variables. Output to file f (default &errout).
+#   <[param i]>
+#   <[param f]>
+#   <[param c]>
+#   <[returns null]>
+# </p>
+# Source: fmisc.r:298
+procedure display(i, f, c)
+end
+
+# <p>
+#   return the name of a variable.
+#   <[param v]>
+#   <[param c]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:643
+procedure name(v, c)
+end
+
+# <p>
+#   convert x to a procedure if possible; use i to resolve ambiguous string
+#   names.
+#   <[param x]>
+#   <[param i]>
+#   <[param c]>
+#   <[returns proc]>
+#   <[fails]>
+# </p>
+# Source: fconv.r:202
+procedure proc(x, i, c)
+end
+
+# <p>
+#   find the variable with name s and return a variable descriptor which
+#   points to its value.
+#   <[param s]>
+#   <[param c]>
+#   <[param i]>
+#   <[param trap_local]>
+#   <[returns variable]>
+#   <[fails]>
+# </p>
+# Source: fmisc.r:1419
+procedure variable(s, c, i, trap_local)
+end
+
+# <p>
+#   gets the istate attribute.
+#   <[param ce]>
+#   <[param attrib]>
+#   <[generates integer]>
+# </p>
+# Source: fmonitr.r:356
+procedure istate(ce, attrib)
+end
+
+# <p>
+#   load C function dynamically.
+#   <[param filename]>
+#   <[param funcname]>
+#   <[returns proc]>
+#   <[fails]>
+# </p>
+# Source: fload.r:70
+procedure loadfunc(filename, funcname)
+end
+
+# <p>
+#   save the run-time system in file s
+#   <[param s]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:2956
+procedure save(s)
+end
+
+# <p>
+#   call a C library routine (or any C routine that doesn't call Icon) with
+#   an argument count and a list of descriptors. This routine doesn't build
+#   a procedure frame to prepare for calling Icon back.
+#   <[param x]>
+# </p>
+# Source: fmisc.r:56
+procedure callout(x[])
+end
+
+# <p>
+#   return a character from console.
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fsys.r:4214
 procedure getch()
 end
 
 # <p>
-#   return a character from console with echo.
-#   <[param ]>
-#   <[returns {0,1} string]>
+#   - return a character from console with echo.
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fsys.r
+# Source: fsys.r:4235
 procedure getche()
 end
 
 # <p>
-#   Check to see if there is a keyboard character waiting to be read.
-#   <[param ]>
-#   <[returns {0,1} null]>
+#   - Check to see if there is a keyboard character waiting to be read.
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fsys.r
+# Source: fsys.r:4257
 procedure kbhit()
-end
-
-# <p>
-#   change working directory to s.
-#   <[param s]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fsys.r
-procedure chdir(s)
-end
-
-# <p>
-#   delay for i milliseconds.
-#   <[param n]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fsys.r
-procedure delay(n)
-end
-
-# <p>
-#   flush file f.
-#   <[param f]>
-#   <[returns {1} type(f)]>
-# </p>
-# Source: fsys.r
-procedure flush(f)
-end
-
-# <p>
-#   produce the next active window
-#   <[param ]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure Active()
-end
-
-# <p>
-#   Alert the user
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure Alert(argv[argc])
-end
-
-# <p>
-#   background color
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure Bg(argv[argc])
-end
-
-# <p>
-#   set context clip rectangle
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure Clip(argv[argc])
-end
-
-# <p>
-#   create a new context bound to w's canvas
-#   <[param argv[argc]]>
-#   <[returns {1} Graphics3D]>
-#   <[returns {1} return]>
-#   <[returns {1} file]>
-#   <[returns {1} record]>
-#   <[returns {1} #endif]>
-#   <[returns {1} /*]>
-#   <[returns {1} */]>
-#   <[returns {1} #else]>
-# </p>
-# Source: fwindow.r
-procedure Clone(argv[argc])
-end
-
-# <p>
-#   return or set color map entries
-#   <[param argv[argc]]>
-#   <[returns {0,1} file]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure Color(argv[argc])
-end
-
-# <p>
-#   produce RGB components from string color name
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure ColorValue(argv[argc])
-end
-
-# <p>
-#   copy area
-#   <[param argv[argc]]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure CopyArea(argv[argc])
-end
-
-# <p>
-#   couple canvas to context
-#   <[param w]>
-#   <[param w2]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure Couple(w,w2)
-end
-
-# <p>
-#   {1} - draw arc
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawArc(argv[argc])
-end
-
-# <p>
-#   {1} - draw circle
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawCircle(argv[argc])
-end
-
-# <p>
-#   {1} - draw curve
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawCurve(argv[argc])
-end
-
-# <p>
-#   draw bitmapped figure
-#   <[param argv[argc]]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fwindow.r
-procedure DrawImage(argv[argc])
-end
-
-# <p>
-#   {1} - draw line
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawLine(argv[argc])
-end
-
-# <p>
-#   {1} - draw point
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawPoint(argv[argc])
-end
-
-# <p>
-#   {1} - draw polygon
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawPolygon(argv[argc])
-end
-
-# <p>
-#   {1} - draw rectangle
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawRectangle(argv[argc])
-end
-
-# <p>
-#   {1} - draw line segment
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawSegment(argv[argc])
-end
-
-# <p>
-#   {1} - draw text
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure DrawString(argv[argc])
-end
-
-# <p>
-#   clear an area of the window
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure EraseArea(argv[argc])
-end
-
-# <p>
-#   return an event from a window
-#   <[param argv[argc]]>
-#   <[returns {1} integer]>
-#   <[returns {1} string]>
-# </p>
-# Source: fwindow.r
-procedure Event(argv[argc])
-end
-
-# <p>
-#   foreground color
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure Fg(argv[argc])
-end
-
-# <p>
-#   {1} - fill arc
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure FillArc(argv[argc])
-end
-
-# <p>
-#   {1} - draw filled circle
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure FillCircle(argv[argc])
-end
-
-# <p>
-#   {1} - fill polygon
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure FillPolygon(argv[argc])
-end
-
-# <p>
-#   {1} - draw filled rectangle
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure FillRectangle(argv[argc])
-end
-
-# <p>
-#   get/set font
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure Font(argv[argc])
-end
-
-# <p>
-#   free colors
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure FreeColor(argv[argc])
-end
-
-# <p>
-#   move cursor to a particular text row and column
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure GotoRC(argv[argc])
-end
-
-# <p>
-#   move cursor to a particular pixel location
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure GotoXY(argv[argc])
-end
-
-# <p>
-#   lower w to the bottom of the window stack
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure Lower(argv[argc])
-end
-
-# <p>
-#   allocate an entry in the color map
-#   <[param argv[argc]]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fwindow.r
-procedure NewColor(argv[argc])
-end
-
-# <p>
-#   return the characters forming keys to palette p
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure PaletteChars(argv[argc])
-end
-
-# <p>
-#   return color of key s in palette p
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure PaletteColor(argv[argc])
-end
-
-# <p>
-#   return key of closest color to s in palette p
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure PaletteKey(argv[argc])
-end
-
-# <p>
-#   sets the context fill pattern by string name
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure Pattern(argv[argc])
-end
-
-# <p>
-#   produce a list of events pending on window
-#   <[param argv[argc]]>
-#   <[returns {0,1} list]>
-# </p>
-# Source: fwindow.r
-procedure Pending(argv[argc])
-end
-
-# <p>
-#   produce the contents of some pixels
-#   <[param argv[argc]]>
-#   <[returns {3} integer]>
-#   <[returns {3} string]>
-# </p>
-# Source: fwindow.r
-procedure Pixel(argv[argc])
-end
-
-# <p>
-#   produce mouse position
-#   <[param w]>
-#   <[returns {0,2} integer]>
-# </p>
-# Source: fwindow.r
-procedure QueryPointer(w)
-end
-
-# <p>
-#   raise w to the top of the window stack
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure Raise(argv[argc])
-end
-
-# <p>
-#   load image file
-#   <[param argv[argc]]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fwindow.r
-procedure ReadImage(argv[argc])
-end
-
-# <p>
-#   synchronize with server
-#   <[param w]>
-#   <[returns {1} file]>
-#   <[returns {1} null]>
-# </p>
-# Source: fwindow.r
-procedure WSync(w)
-end
-
-# <p>
-#   compute text pixel width
-#   <[param argv[argc]]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fwindow.r
-procedure TextWidth(argv[argc])
-end
-
-# <p>
-#   uncouple window
-#   <[param w]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure Uncouple(w)
-end
-
-# <p>
-#   read/write window attributes
-#   <[param argv[argc]]>
-#   <[returns {*} file]>
-#   <[returns {*} integer]>
-#   <[returns {*} string]>
-# </p>
-# Source: fwindow.r
-procedure WAttrib(argv[argc])
-end
-
-# <p>
-#   get a default value from the environment
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure WDefault(argv[argc])
-end
-
-# <p>
-#   flush all output to window w
-#   <[param argv[argc]]>
-#   <[returns {1} file]>
-# </p>
-# Source: fwindow.r
-procedure WFlush(argv[argc])
-end
-
-# <p>
-#   write an image to a file
-#   <[param argv[argc]]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure WriteImage(argv[argc])
-end
-
-# <p>
-#   return the application associated with an extension
-#   <[param ext]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure WinAssociate(ext)
-end
-
-# <p>
-#   play a multimedia resource
-#   <[param argv[argc]]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fwindow.r
-procedure WinPlayMedia(argv[argc])
-end
-
-# <p>
-#   install a pushbutton with label s on window w
-#   <[param argv[argc]]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure WinButton(argv[argc])
-end
-
-# <p>
-#   install a scrollbar
-#   <[param argv[argc]]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure WinScrollBar(argv[argc])
-end
-
-# <p>
-#   install a set of top-level menus
-#   <[param argv[argc]]>
-#   <[returns {0,1} file]>
-# </p>
-# Source: fwindow.r
-procedure WinMenuBar(argv[argc])
-end
-
-# <p>
-#   = install an edit box with label s
-#   <[param argv[argc]]>
-#   <[returns {0, 2} file]>
-#   <[returns {0, 2} string]>
-# </p>
-# Source: fwindow.r
-procedure WinEditRegion(argv[argc])
-end
-
-# <p>
-#   choose a color for a window's context
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure WinColorDialog(argv[argc])
-end
-
-# <p>
-#   choose a font for a window's context
-#   <[param argv[argc]]>
-#   <[returns {0,2} string]>
-# </p>
-# Source: fwindow.r
-procedure WinFontDialog(argv[argc])
-end
-
-# <p>
-#   choose a file to open
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure WinOpenDialog(argv[argc])
-end
-
-# <p>
-#   select from a set of choices
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure WinSelectDialog(argv[argc])
-end
-
-# <p>
-#   choose a file to save
-#   <[param argv[argc]]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fwindow.r
-procedure WinSaveDialog(argv[argc])
-end
-
-# <p>
-#   draw a torus
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure DrawTorus(argv[argc])
-end
-
-# <p>
-#   {1} - draw a cube
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure DrawCube(argv[argc])
-end
-
-# <p>
-#   {1} - draw a sphere
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure DrawSphere(argv[argc])
-end
-
-# <p>
-#   {1} - draw a cylinder
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure DrawCylinder(argv[argc])
-end
-
-# <p>
-#   {1} - draw a disk
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure DrawDisk(argv[argc])
-end
-
-# <p>
-#   {1} - get/set eye attributes
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure Eye(argv[argc])
-end
-
-# <p>
-#   {1} - rotates objects
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure Rotate(argv[argc])
-end
-
-# <p>
-#   {1} - translates objects
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure Translate(argv[argc])
-end
-
-# <p>
-#   {1} - scales objects
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure Scale(argv[argc])
-end
-
-# <p>
-#   {1} - pop the matrix stack
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure PopMatrix(argv[argc])
-end
-
-# <p>
-#   {1} - push a copy of the top matrix onto the matrix stack
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure PushMatrix(argv[argc])
-end
-
-# <p>
-#   {1} - push a copy of the top matrix onto the matrix stack and apply translations
-#   <[param argv[argc]]>
-#   <[returns {2} record]>
-# </p>
-# Source: fwindow.r
-procedure PushTranslate(argv[argc])
-end
-
-# <p>
-#   {1} - push a copy of the top matrix onto the matrix stack and apply rotations
-#   <[param argv[argc]]>
-#   <[returns {2} record]>
-# </p>
-# Source: fwindow.r
-procedure PushRotate(argv[argc])
-end
-
-# <p>
-#   {1} - push a copy of the top matrix onto the matrix stack and apply scales
-#   <[param argv[argc]]>
-#   <[returns {2} record]>
-# </p>
-# Source: fwindow.r
-procedure PushScale(argv[argc])
-end
-
-# <p>
-#   {1} - change the top matrix to the identity
-#   <[param argv[argc]]>
-#   <[returns {1} record]>
-# </p>
-# Source: fwindow.r
-procedure IdentityMatrix(argv[argc])
-end
-
-# <p>
-#   {1} - use the matrix stack specified by s
-#   <[param argv[argc]]>
-#   <[returns {1} record]>
-# </p>
-# Source: fwindow.r
-procedure MatrixMode(argv[argc])
-end
-
-# <p>
-#   apply the texture defined by the string or window x as a texture
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure Texture(argv[argc])
-end
-
-# <p>
-#   {1} - set texture coordinate to those defined by the string s or the list L
-#   <[param argv[argc]]>
-#   <[returns {1} list]>
-# </p>
-# Source: fwindow.r
-procedure Texcoord(argv[argc])
-end
-
-# <p>
-#
-#   <[param argv[argc]]>
-#   <[returns {1} list]>
-# </p>
-# Source: fwindow.r
-procedure Normals(argv[argc])
-end
-
-# <p>
-#   {1} - multiply transformation matrix by the list L
-#   <[param argv[argc]]>
-#   <[returns {1} list]>
-# </p>
-# Source: fwindow.r
-procedure MultMatrix(argv[argc])
-end
-
-# <p>
-#   {1} - redraws the window
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure Refresh(argv[argc])
-end
-
-# <p>
-#   {1} - returns an Icon list of lists, which contains all objects drawn on window
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure WindowContents(argv[argc])
-end
-
-# <p>
-#   {1} - mark section
-#   <[param argv[argc]]>
-# </p>
-# Source: fwindow.r
-procedure WSection(argv[argc])
-end
-
-# <p>
-#   Play audio file.
-#   <[param fname]>
-#   <[returns {0,1} integer]>
-# </p>
-# Source: fxaudio.ri
-procedure PlayAudio(fname)
-end
-
-# <p>
-#
-#   <[param f]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fxaudio.ri
-procedure StopAudio(f)
-end
-
-# <p>
-#   set voice attribute.
-#   <[param f]>
-#   <[param attrib]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} string]>
-#   <[returns {0,1} list]>
-# </p>
-# Source: fxaudio.ri
-procedure VAttrib(f,attrib)
-end
-
-# <p>
-#   perform an interrupt
-#   <[param a]>
-#   <[returns {1} list]>
-# </p>
-# Source: fxmsdos.ri
-procedure Int86(a)
-end
-
-# <p>
-#   read from memory
-#   <[param addr]>
-#   <[param len]>
-#   <[returns {1} string]>
-# </p>
-# Source: fxmsdos.ri
-procedure Peek(addr,len)
-end
-
-# <p>
-#   write to memory
-#   <[param addr]>
-#   <[param s]>
-#   <[returns {1} null]>
-# </p>
-# Source: fxmsdos.ri
-procedure Poke(addr,s)
-end
-
-# <p>
-#   allocate memory block
-#   <[param i]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fxmsdos.ri
-procedure GetSpace(i)
-end
-
-# <p>
-#   free allocated memory block
-#   <[param a]>
-#   <[returns {1} null]>
-# </p>
-# Source: fxmsdos.ri
-procedure FreeSpace(a)
-end
-
-# <p>
-#   return a value from port i
-#   <[param i]>
-#   <[returns {1} integer]>
-# </p>
-# Source: fxmsdos.ri
-procedure InPort(i)
-end
-
-# <p>
-#   write i2 to port i1
-#   <[param i1]>
-#   <[param i2]>
-#   <[returns {1} null]>
-# </p>
-# Source: fxmsdos.ri
-procedure OutPort(i1,i2)
-end
-
-# <p>
-#
-#   <[param LPAT]>
-#   <[param RPAT]>
-#   <[returns {1} pattern]>
-# </p>
-# Source: fxpattrn.ri
-procedure pattern_alternate (LPAT, RPAT )
 end
 
 # <p>
 #   get the error string corresponding to an &errno value.
 #   <[param e]>
-#   <[returns {0,1} string]>
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:99
 procedure sys_errstr(e)
 end
 
 # <p>
 #   get parent pid.
-#   <[param ]>
-#   <[returns {0,1} integer]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:125
 procedure getppid()
 end
 
 # <p>
 #   get process pid.
-#   <[param ]>
-#   <[returns {0,1} integer]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:147
 procedure getpid()
-end
-
-# <p>
-#   create a link to a file.
-#   <[param s1]>
-#   <[param s2]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure hardlink(s1, s2)
-end
-
-# <p>
-#   create a symlink to a file.
-#   <[param s1]>
-#   <[param s2]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure symlink(s1, s2)
-end
-
-# <p>
-#   read a symbolic link.
-#   <[param s]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fxposix.ri
-procedure readlink(s)
 end
 
 # <p>
 #   send a signal to a process.
 #   <[param pid]>
 #   <[param signal]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:274
 procedure kill(pid, signal)
 end
 
@@ -2104,10 +1403,75 @@ end
 #   trap a signal.
 #   <[param nsignal]>
 #   <[param handler]>
-#   <[returns {0,1} proc]>
+#   <[returns proc]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:323
 procedure trap(nsignal, handler)
+end
+
+# <p>
+#   create a symlink to a file.
+#   <[param s1]>
+#   <[param s2]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:195
+procedure symlink(s1, s2)
+end
+
+# <p>
+#   create a link to a file.
+#   <[param s1]>
+#   <[param s2]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:164
+procedure hardlink(s1, s2)
+end
+
+# <p>
+#   read a symbolic link.
+#   <[param s]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:226
+procedure readlink(s)
+end
+
+# <p>
+#   make a new directory.
+#   <[param s]>
+#   <[param m]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:600
+procedure mkdir(s, m)
+end
+
+# <p>
+#   remove an empty directory.
+#   <[param s]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:576
+procedure rmdir(s)
+end
+
+# <p>
+#   change the permission on a file.
+#   <[param s]>
+#   <[param m]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:468
+procedure chmod(s, m)
 end
 
 # <p>
@@ -2115,81 +1479,22 @@ end
 #   <[param s]>
 #   <[param u]>
 #   <[param g]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:367
 procedure chown(s, u, g)
-end
-
-# <p>
-#   change the permission on a file.
-#   <[param s]>
-#   <[param m]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure chmod(s, m)
-end
-
-# <p>
-#   change the root directory.
-#   <[param d]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure chroot(d)
-end
-
-# <p>
-#   remove an empty directory.
-#   <[param s]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure rmdir(s)
-end
-
-# <p>
-#   make a new directory.
-#   <[param s]>
-#   <[param m]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure mkdir(s, m)
 end
 
 # <p>
 #   truncate a file at a certain position.
 #   <[param f]>
 #   <[param l]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:647
 procedure truncate(f, l)
-end
-
-# <p>
-#   apply or remove a lock on a file.
-#   <[param f]>
-#   <[param cmd]>
-#   <[returns {0} null]>
-# </p>
-# Source: fxposix.ri
-procedure flock(f, cmd)
-end
-
-# <p>
-#   control a file.
-#   <[param f]>
-#   <[param action]>
-#   <[param options]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} string]>
-#   <[returns {0,1} record]>
-# </p>
-# Source: fxposix.ri
-procedure fcntl(f, action, options)
 end
 
 # <p>
@@ -2197,10 +1502,22 @@ end
 #   <[param f]>
 #   <[param atime]>
 #   <[param mtime]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:978
 procedure utime(f, atime, mtime)
+end
+
+# <p>
+#   apply or remove a lock on a file.
+#   <[param f]>
+#   <[param cmd]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:733
+procedure flock(f, cmd)
 end
 
 # <p>
@@ -2208,38 +1525,61 @@ end
 #   <[param f]>
 #   <[param action]>
 #   <[param options]>
-#   <[returns {0,1} integer]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1010
 procedure ioctl(f, action, options)
 end
 
 # <p>
-#   create a connected bidirectional pair of files.
-#   <[param ]>
-#   <[returns {0,1} list(file)]>
-#   <[returns {0,1} new]>
+#   control a file.
+#   <[param f]>
+#   <[param action]>
+#   <[param options]>
+#   <[returns string]>
+#   <[returns record]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
-procedure filepair()
+# Source: fxposix.ri:792
+procedure fcntl(f, action, options)
 end
 
 # <p>
 #   create a pipe.
-#   <[param ]>
-#   <[returns {0,1} list(file)]>
-#   <[returns {0,1} new]>
+#   <[returns new]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1102
 procedure pipe()
 end
 
 # <p>
-#   spawn a new identical process.
-#   <[param ]>
-#   <[returns {0,1} integer]>
+#   create a connected bidirectional pair of files.
+#   <[returns new]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1058
+procedure filepair()
+end
+
+# <p>
+#   change the root directory.
+#   <[param d]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:548
+procedure chroot(d)
+end
+
+# <p>
+#   spawn a new identical process.
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1143
 procedure fork()
 end
 
@@ -2247,161 +1587,305 @@ end
 #   duplicate a file (including its Unix fd).
 #   <[param src]>
 #   <[param dest]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1170
 procedure fdup(src, dest)
 end
 
 # <p>
 #   replace the executing Icon program with a new program.
 #   <[param f]>
-#   <[param argv[argc]]>
-#   <[returns {0,1} null]>
+#   <[param argv]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
-procedure exec(f, argv[argc])
+# Source: fxposix.ri:1226
+procedure exec(f, argv[])
 end
 
 # <p>
 #   get the real user identity.
-#   <[param ]>
-#   <[returns {0,1} string]>
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1267
 procedure getuid()
 end
 
 # <p>
 #   get the effective user identity.
-#   <[param ]>
-#   <[returns {0,1} string]>
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1297
 procedure geteuid()
-end
-
-# <p>
-#   get the real group identity.
-#   <[param ]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fxposix.ri
-procedure getgid()
-end
-
-# <p>
-#   get the effective group identity.
-#   <[param ]>
-#   <[returns {0,1} string]>
-# </p>
-# Source: fxposix.ri
-procedure getegid()
 end
 
 # <p>
 #   set the real and/or effective user identity.
 #   <[param u]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1387
 procedure setuid(u)
+end
+
+# <p>
+#   get the real group identity.
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1327
+procedure getgid()
+end
+
+# <p>
+#   get the effective group identity.
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1357
+procedure getegid()
 end
 
 # <p>
 #   set the real and/or effective group identity.
 #   <[param g]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1416
 procedure setgid(g)
 end
 
 # <p>
 #   get the process group.
-#   <[param ]>
-#   <[returns {0,1} integer]>
+#   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1445
 procedure getpgrp()
 end
 
 # <p>
 #   set the process group.
-#   <[param ]>
-#   <[returns {0,1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1464
 procedure setpgrp()
-end
-
-# <p>
-#   the password encryption function.
-#   <[param key]>
-#   <[param salt]>
-#   <[returns {0} string]>
-# </p>
-# Source: fxposix.ri
-procedure crypt(key, salt)
 end
 
 # <p>
 #   set the umask and return the old value.
 #   <[param mask]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} string]>
+#   <[returns integer]>
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1533
 procedure umask(mask)
 end
 
 # <p>
-#   wait for process (or co-exp thread) to terminate or stop.
-#   the return value is `status' from the wait(2) manpage.
+#   wait for process (or co-exp thread) to terminate or stop.the return
+#   value is `status' from the wait(2) manpage.OR: - wait on condition
+#   variable pid.
 #   <[param pid]>
 #   <[param options]>
-#   <[returns {0,1} coexpr]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} string]>
+#   <[returns coexpr]>
+#   <[returns integer]>
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1599
 procedure wait(pid, options)
 end
 
 # <p>
-#   get time since the epoch (Jan 1, 1970 00:00:00).
-#   <[param ]>
-#   <[returns {0,1} record]>
+#   get file status.
+#   <[param f]>
+#   <[param path]>
+#   <[returns record]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1960
+procedure stat(f, path)
+end
+
+# <p>
+#   get file status without following symlinks.
+#   <[param f]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1923
+procedure lstat(f)
+end
+
+# <p>
+#   convert time_t (seconds since Jan 1, 1970 00:00:00) into ASCII.
+#   <[param t]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1831
+procedure ctime(t)
+end
+
+# <p>
+#   convert time_t (seconds since Jan 1, 1970 00:00:00) into UTC.
+#   <[param t]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1832
+procedure gtime(t)
+end
+
+# <p>
+#   get time since the epoch (Jan 1, 1970 00:00:00).
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:1836
 procedure gettimeofday()
 end
 
 # <p>
 #   get resource usage.
 #   <[param who]>
-#   <[returns {0,1} record]>
+#   <[returns record]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:1881
 procedure getrusage(who)
 end
 
 # <p>
-#   get file status without following symlinks.
-#   <[param f]>
-#   <[returns {0,1} record]>
+#   wait for i/o to be available on files.
+#   <[param files]>
+#   <[returns new]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
-procedure lstat(f)
+# Source: fxposix.ri:2711
+procedure select(files[])
 end
 
 # <p>
-#   get file status.
-#   <[param f]>
-#   <[returns {0,1} record]>
+#   the password encryption function.
+#   <[param key]>
+#   <[param salt]>
+#   <[returns string]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
-procedure stat(f)
+# Source: fxposix.ri:1490
+procedure crypt(key, salt)
+end
+
+# <p>
+#   get password file information.
+#   <[param u]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3126
+procedure getpw(u)
+end
+
+# <p>
+#   get group information.
+#   <[param g]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3215
+procedure getgr(g)
+end
+
+# <p>
+#   get host information.
+#   <[param h]>
+#   <[param f]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3296
+procedure gethost(h, f)
+end
+
+# <p>
+#   get network service information.
+#   <[param s]>
+#   <[param proto]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3409
+procedure getserv(s, proto)
+end
+
+# <p>
+#   reset the password file.
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3495
+procedure setpwent()
+end
+
+# <p>
+#   reset the group file.
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3515
+procedure setgrent()
+end
+
+# <p>
+#   reset host processing.
+#   <[param so]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3535
+procedure sethostent(so)
+end
+
+# <p>
+#   reset network service entry processing.
+#   <[param so]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3557
+procedure setservent(so)
+end
+
+# <p>
+#   low level non-blocking read with no buffering.
+#   <[param f]>
+#   <[param i]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3578
+procedure ready(f, i)
+end
+
+# <p>
+#   low level write with no buffering.
+#   <[param f]>
+#   <[param s]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:3656
+procedure syswrite(f, s)
 end
 
 # <p>
@@ -2410,146 +1894,1210 @@ end
 #   <[param msg]>
 #   <[param timeout]>
 #   <[param fam]>
-#   <[returns {0,1} integer]>
-#   <[returns {0,1} null]>
+#   <[returns integer]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:2119
 procedure send(addr, msg, timeout, fam)
 end
 
 # <p>
-#   receive a UDP datagram.
+#   receive the next message from a thread or a socket.
 #   <[param f]>
 #   <[param timeout]>
-#   <[returns {0,1} any_value]>
-#   <[returns {0,1} record]>
+#   <[returns any_value]>
+#   <[returns record]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:2187
 procedure receive(f, timeout)
-end
-
-# <p>
-#   fetch a value from a dbm database.
-#   <[param d]>
-#   <[param k]>
-#   <[returns {0,1} string]>
-#   <[returns {0,1} record]>
-# </p>
-# Source: fxposix.ri
-procedure fetch(d, k)
-end
-
-# <p>
-#   wait for i/o to be available on files.
-#   <[param files[nargs]]>
-#   <[returns {0,1} list(file)]>
-#   <[returns {0,1} new]>
-# </p>
-# Source: fxposix.ri
-procedure select(files[nargs])
-end
-
-# <p>
-#   get password file information.
-#   <[param u]>
-#   <[returns {0,1} record]>
-# </p>
-# Source: fxposix.ri
-procedure getpw(u)
-end
-
-# <p>
-#   get group information.
-#   <[param g]>
-#   <[returns {0,1} record]>
-# </p>
-# Source: fxposix.ri
-procedure getgr(g)
-end
-
-# <p>
-#   get host information.
-#   <[param h]>
-#   <[param f]>
-#   <[returns {0,1} record]>
-# </p>
-# Source: fxposix.ri
-procedure gethost(h, f)
-end
-
-# <p>
-#   get network service information.
-#   <[param s]>
-#   <[param proto]>
-#   <[returns {0,1} record]>
-# </p>
-# Source: fxposix.ri
-procedure getserv(s, proto)
-end
-
-# <p>
-#   reset the password file.
-#   <[param ]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure setpwent()
-end
-
-# <p>
-#   reset the group file.
-#   <[param ]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure setgrent()
-end
-
-# <p>
-#   reset host processing.
-#   <[param so]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure sethostent(so)
-end
-
-# <p>
-#   reset network service entry processing.
-#   <[param so]>
-#   <[returns {0,1} null]>
-# </p>
-# Source: fxposix.ri
-procedure setservent(so)
-end
-
-# <p>
-#   low level non-blocking read with no buffering.
-#   <[param f]>
-#   <[param i]>
-#   <[returns {0, 1} string]>
-# </p>
-# Source: fxposix.ri
-procedure ready(f, i)
-end
-
-# <p>
-#   low level write with no buffering.
-#   <[param f]>
-#   <[param s]>
-#   <[returns {0, 1} integer]>
-# </p>
-# Source: fxposix.ri
-procedure syswrite(f, s)
 end
 
 # <p>
 #   set an environment variable.
 #   <[param name]>
 #   <[param value]>
-#   <[returns {0, 1} null]>
+#   <[returns null]>
+#   <[fails]>
 # </p>
-# Source: fxposix.ri
+# Source: fxposix.ri:3702
 procedure setenv(name, value)
 end
 
+# <p>
+#   fetch a value from a dbm database.
+#   <[param d]>
+#   <[param k]>
+#   <[returns string]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fxposix.ri:2478
+procedure fetch(d, k)
+end
+
+# <p>
+#   perform an interrupt
+#   <[param a]>
+#   <[returns list]>
+# </p>
+# Source: fxmsdos.ri:16
+procedure Int86(a)
+end
+
+# <p>
+#   read from memory
+#   <[param addr]>
+#   <[param len]>
+#   <[returns string]>
+# </p>
+# Source: fxmsdos.ri:90
+procedure Peek(addr, len)
+end
+
+# <p>
+#   write to memory
+#   <[param addr]>
+#   <[param s]>
+#   <[returns null]>
+# </p>
+# Source: fxmsdos.ri:143
+procedure Poke(addr, s)
+end
+
+# <p>
+#   allocate memory block
+#   <[param i]>
+#   <[returns integer]>
+# </p>
+# Source: fxmsdos.ri:199
+procedure GetSpace(i)
+end
+
+# <p>
+#   free allocated memory block
+#   <[param a]>
+#   <[returns null]>
+# </p>
+# Source: fxmsdos.ri:220
+procedure FreeSpace(a)
+end
+
+# <p>
+#   return a value from port i
+#   <[param i]>
+#   <[returns integer]>
+# </p>
+# Source: fxmsdos.ri:273
+procedure InPort(i)
+end
+
+# <p>
+#   write i2 to port i1
+#   <[param i1]>
+#   <[param i2]>
+#   <[returns null]>
+# </p>
+# Source: fxmsdos.ri:287
+procedure OutPort(i1, i2)
+end
+
+# <p>
+#   produce the next active window
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:20
+procedure Active()
+end
+
+# <p>
+#   Alert the user
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:34
+procedure Alert(argv[])
+end
+
+# <p>
+#   background color
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:54
+procedure Bg(argv[])
+end
+
+# <p>
+#   set context clip rectangle
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:105
+procedure Clip(argv[])
+end
+
+# <p>
+#   create a new context bound to w's canvas
+#   <[param argv]>
+#   <[returns file]>
+#   <[returns record]>
+#   <[returns else]>
+#   <[returns return]>
+#   <[returns file]>
+#   <[returns endif]>
+#   <[returns Graphics3D]>
+# </p>
+# Source: fwindow.r:141
+procedure Clone(argv[])
+end
+
+# <p>
+#   return or set color map entries
+#   <[param argv]>
+#   <[returns file]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:305
+procedure Color(argv[])
+end
+
+# <p>
+#   produce RGB components from string color name
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:362
+procedure ColorValue(argv[])
+end
+
+# <p>
+#   copy area
+#   <[param argv]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:415
+procedure CopyArea(argv[])
+end
+
+# <p>
+#   couple canvas to context
+#   <[param w]>
+#   <[param w2]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:541
+procedure Couple(w, w2)
+end
+
+# <p>
+#   DrawArc(argv[]){1} - draw arc
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:592
+procedure DrawArc(argv[])
+end
+
+# <p>
+#   DrawCircle(argv[]){1} - draw circle
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:673
+procedure DrawCircle(argv[])
+end
+
+# <p>
+#   DrawCurve(argv[]){1} - draw curve
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:699
+procedure DrawCurve(argv[])
+end
+
+# <p>
+#   draw bitmapped figure
+#   <[param argv]>
+#   <[returns null]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:820
+procedure DrawImage(argv[])
+end
+
+# <p>
+#   DrawLine(argv[]){1} - draw line
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:949
+procedure DrawLine(argv[])
+end
+
+# <p>
+#   DrawPoint(argv[]){1} - draw point
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1055
+procedure DrawPoint(argv[])
+end
+
+# <p>
+#   DrawPolygon(argv[]){1} - draw polygon
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1152
+procedure DrawPolygon(argv[])
+end
+
+# <p>
+#   DrawRectangle(argv[]){1} - draw rectangle
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1241
+procedure DrawRectangle(argv[])
+end
+
+# <p>
+#   DrawSegment(argv[]){1} - draw line segment
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1301
+procedure DrawSegment(argv[])
+end
+
+# <p>
+#   DrawString(argv[]){1} - draw text
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1401
+procedure DrawString(argv[])
+end
+
+# <p>
+#   clear an area of the window
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1482
+procedure EraseArea(argv[])
+end
+
+# <p>
+#   return an event from a window
+#   <[param argv]>
+#   <[returns string]>
+#   <[returns integer]>
+# </p>
+# Source: fwindow.r:1543
+procedure Event(argv[])
+end
+
+# <p>
+#   foreground color
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:1611
+procedure Fg(argv[])
+end
+
+# <p>
+#   FillArc(argv[]){1} - fill arc
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1676
+procedure FillArc(argv[])
+end
+
+# <p>
+#   FillCircle(argv[]){1} - draw filled circle
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1751
+procedure FillCircle(argv[])
+end
+
+# <p>
+#   FillPolygon(argv[]){1} - fill polygon
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1775
+procedure FillPolygon(argv[])
+end
+
+# <p>
+#   FillRectangle(argv[]){1} - draw filled rectangle
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1856
+procedure FillRectangle(argv[])
+end
+
+# <p>
+#   get/set font
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:1917
+procedure Font(argv[])
+end
+
+# <p>
+#   free colors
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:1970
+procedure FreeColor(argv[])
+end
+
+# <p>
+#   move cursor to a particular text row and column
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2005
+procedure GotoRC(argv[])
+end
+
+# <p>
+#   move cursor to a particular pixel location
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2033
+procedure GotoXY(argv[])
+end
+
+# <p>
+#   lower w to the bottom of the window stack
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2061
+procedure Lower(argv[])
+end
+
+# <p>
+#   allocate an entry in the color map
+#   <[param argv]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2077
+procedure NewColor(argv[])
+end
+
+# <p>
+#   return the characters forming keys to palette p
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2096
+procedure PaletteChars(argv[])
+end
+
+# <p>
+#   return color of key s in palette p
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2134
+procedure PaletteColor(argv[])
+end
+
+# <p>
+#   return key of closest color to s in palette p
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2176
+procedure PaletteKey(argv[])
+end
+
+# <p>
+#   sets the context fill pattern by string name
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2222
+procedure Pattern(argv[])
+end
+
+# <p>
+#   produce a list of events pending on window
+#   <[param argv]>
+#   <[returns list]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2251
+procedure Pending(argv[])
+end
+
+# <p>
+#   produce the contents of some pixels
+#   <[param argv]>
+#   <[returns integer]>
+#   <[returns string]>
+# </p>
+# Source: fwindow.r:2317
+procedure Pixel(argv[])
+end
+
+# <p>
+#   produce mouse position
+#   <[param w]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2419
+procedure QueryPointer(w)
+end
+
+# <p>
+#   raise w to the top of the window stack
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2447
+procedure Raise(argv[])
+end
+
+# <p>
+#   load image file
+#   <[param argv]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2463
+procedure ReadImage(argv[])
+end
+
+# <p>
+#   compute text pixel width
+#   <[param argv]>
+#   <[returns integer]>
+# </p>
+# Source: fwindow.r:2632
+procedure TextWidth(argv[])
+end
+
+# <p>
+#   uncouple window
+#   <[param w]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2654
+procedure Uncouple(w)
+end
+
+# <p>
+#   read/write window attributes
+#   <[param argv]>
+#   <[generates file]>
+#   <[generates string]>
+#   <[generates integer]>
+# </p>
+# Source: fwindow.r:2672
+procedure WAttrib(argv[])
+end
+
+# <p>
+#   get a default value from the environment
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2869
+procedure WDefault(argv[])
+end
+
+# <p>
+#   flush all output to window w
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:2898
+procedure WFlush(argv[])
+end
+
+# <p>
+#   synchronize with server
+#   <[param w]>
+#   <[returns file]>
+#   <[returns null]>
+# </p>
+# Source: fwindow.r:2604
+procedure WSync(w)
+end
+
+# <p>
+#   write an image to a file
+#   <[param argv]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2914
+procedure WriteImage(argv[])
+end
+
+# <p>
+#   return the application associated with an extension
+#   <[param ext]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:2987
+procedure WinAssociate(ext)
+end
+
+# <p>
+#   play a multimedia resource
+#   <[param argv]>
+#   <[returns null]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3017
+procedure WinPlayMedia(argv[])
+end
+
+# <p>
+#   WinEditRegion(w, s, s2, x, y, wd, ht) = install an edit box with label s
+#   <[param argv]>
+#   <[returns file]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3248
+procedure WinEditRegion(argv[])
+end
+
+# <p>
+#   install a pushbutton with label s on window w
+#   <[param argv]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3043
+procedure WinButton(argv[])
+end
+
+# <p>
+#   install a scrollbar
+#   <[param argv]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3112
+procedure WinScrollBar(argv[])
+end
+
+# <p>
+#   install a set of top-level menus
+#   <[param argv]>
+#   <[returns file]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3209
+procedure WinMenuBar(argv[])
+end
+
+# <p>
+#   choose a color for a window's context
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3374
+procedure WinColorDialog(argv[])
+end
+
+# <p>
+#   choose a font for a window's context
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3401
+procedure WinFontDialog(argv[])
+end
+
+# <p>
+#   choose a file to open
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3434
+procedure WinOpenDialog(argv[])
+end
+
+# <p>
+#   choose a file to save
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3585
+procedure WinSaveDialog(argv[])
+end
+
+# <p>
+#   select from a set of choices
+#   <[param argv]>
+#   <[returns string]>
+#   <[fails]>
+# </p>
+# Source: fwindow.r:3523
+procedure WinSelectDialog(argv[])
+end
+
+# <p>
+#   generate the fieldnames of record r
+#   <[param r]>
+#   <[generates string]>
+# </p>
+# Source: fmisc.r:1523
+procedure fieldnames(r)
+end
+
+# <p>
+#   produce the names of identifiers global to ce
+#   <[param ce]>
+#   <[generates string]>
+# </p>
+# Source: fmisc.r:2011
+procedure globalnames(ce)
+end
+
+# <p>
+#   produce the names of local variables in the procedure activation i
+#   levels up in ce
+#   <[param ce]>
+#   <[param i]>
+#   <[generates string]>
+# </p>
+# Source: fmisc.r:1576
+procedure localnames(ce, i)
+end
+
+# <p>
+#   produce the names of static variables in the current procedure
+#   activation in ce
+#   <[param ce]>
+#   <[param i]>
+#   <[generates string]>
+# </p>
+# Source: fmisc.r:1643
+procedure staticnames(ce, i)
+end
+
+# <p>
+#   produce the names of the parameters in the current procedure activation
+#   in ce
+#   <[param ce]>
+#   <[param i]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:1707
+procedure paramnames(ce, i)
+end
+
+# <p>
+#   - generate all structures allocated in program x
+#   <[param x]>
+#   <[generates list]>
+#   <[generates set]>
+#   <[generates table]>
+#   <[generates record]>
+# </p>
+# Source: fmisc.r:2444
+procedure structure(x)
+end
+
+# <p>
+#   load a program corresponding to string s as a co-expression.
+#   <[param s]>
+#   <[param arglist]>
+#   <[param infile]>
+#   <[param outfile]>
+#   <[param errfile]>
+#   <[param blocksize]>
+#   <[param stringsize]>
+#   <[param stacksize]>
+#   <[returns coexpr]>
+# </p>
+# Source: fmisc.r:1774
+procedure load(s, arglist, infile, outfile, errfile, blocksize, stringsize, stacksize)
+end
+
+# <p>
+#   given a ce, return &main for that ce's parent
+#   <[param ce]>
+#   <[returns coexpr]>
+# </p>
+# Source: fmisc.r:1950
+procedure parent(ce)
+end
+
+# <p>
+#   produce a keyword in ce's thread
+#   <[param keyname]>
+#   <[param ce]>
+#   <[param i]>
+#   <[generates any_value]>
+# </p>
+# Source: fmisc.r:2050
+procedure keyword(keyname, ce, i)
+end
+
+# <p>
+#   read through the next event token having a code matched by cset c.
+#   <[param cs]>
+#   <[param vmask]>
+#   <[param flag]>
+#   <[fails]>
+# </p>
+# Source: fmonitr.r:252
+procedure EvGet(cs, vmask, flag)
+end
+
+# <p>
+#   send event with event code x and event value y.
+#   <[param x]>
+#   <[param y]>
+#   <[param ce]>
+#   <[fails]>
+# </p>
+# Source: fmonitr.r:23
+procedure EvSend(x, y, ce)
+end
+
+# <p>
+#   given a ce, get or set that program's event mask
+#   <[param ce]>
+#   <[param cs]>
+#   <[param vmask]>
+#   <[returns cset]>
+#   <[returns null]>
+# </p>
+# Source: fmisc.r:1975
+procedure eventmask(ce, cs, vmask)
+end
+
+# <p>
+#   get information about columns in an ODBC table
+#   <[param f]>
+#   <[param table_name]>
+#   <[returns list]>
+#   <[fails]>
+# </p>
+# Source: fdb.r:33
+procedure dbcolumns(f, table_name)
+end
+
+# <p>
+#   return driver information
+#   <[param f]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fdb.r:229
+procedure dbdriver(f)
+end
+
+# <p>
+#   get information about ODBC table primary keys
+#   <[param f]>
+#   <[param table_name]>
+#   <[returns list]>
+# </p>
+# Source: fdb.r:317
+procedure dbkeys(f, table_name)
+end
+
+# <p>
+#   return SQL limits
+#   <[param f]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fdb.r:431
+procedure dblimits(f)
+end
+
+# <p>
+#   return database name
+#   <[param f]>
+#   <[returns record]>
+#   <[fails]>
+# </p>
+# Source: fdb.r:553
+procedure dbproduct(f)
+end
+
+# <p>
+#   submit an SQL query on an ODBC file f
+#   <[param f]>
+#   <[param query]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fdb.r:612
+procedure sql(f, query)
+end
+
+# <p>
+#   get information about an ODBC file column
+#   <[param f]>
+#   <[returns list]>
+#   <[fails]>
+# </p>
+# Source: fdb.r:650
+procedure dbtables(f)
+end
+
+# <p>
+#   draw a torus
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:3756
+procedure DrawTorus(argv[])
+end
+
+# <p>
+#   DrawCube(argv[]){1} - draw a cube
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:3825
+procedure DrawCube(argv[])
+end
+
+# <p>
+#   DrawSphere(argv[]){1} - draw a sphere
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:3893
+procedure DrawSphere(argv[])
+end
+
+# <p>
+#   Eye(argv[]){1} - get/set eye attributes
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4114
+procedure Eye(argv[])
+end
+
+# <p>
+#   Rotate(argv[]){1} - rotates objects
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4164
+procedure Rotate(argv[])
+end
+
+# <p>
+#   Translate(argv[]){1} - translates objects
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4193
+procedure Translate(argv[])
+end
+
+# <p>
+#   Scale(argv[]){1} - scales objects
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4222
+procedure Scale(argv[])
+end
+
+# <p>
+#   PushMatrix(argv[]){1} - push a copy of the top matrix onto the matrix
+#   stack
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4306
+procedure PushMatrix(argv[])
+end
+
+# <p>
+#   PushTranslate(argv[]){1} - push a copy of the top matrix onto the matrix
+#   stack and apply translations
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4348
+procedure PushTranslate(argv[])
+end
+
+# <p>
+#   PushRotate(argv[]){1} - push a copy of the top matrix onto the matrix
+#   stack and apply rotations
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4379
+procedure PushRotate(argv[])
+end
+
+# <p>
+#   PushScale(argv[]){1} - push a copy of the top matrix onto the matrix
+#   stack and apply scales
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4410
+procedure PushScale(argv[])
+end
+
+# <p>
+#   PopMatrix(argv[]){1} - pop the matrix stack
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4249
+procedure PopMatrix(argv[])
+end
+
+# <p>
+#   MultMatrix(argv[]){1} - multiply transformation matrix by the list L
+#   <[param argv]>
+#   <[returns list]>
+# </p>
+# Source: fwindow.r:4827
+procedure MultMatrix(argv[])
+end
+
+# <p>
+#   IdentityMatrix(argv[]){1} - change the top matrix to the identity
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4443
+procedure IdentityMatrix(argv[])
+end
+
+# <p>
+#   MatrixMode(argv[]){1} - use the matrix stack specified by s
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4488
+procedure MatrixMode(argv[])
+end
+
+# <p>
+#   DrawCylinder(argv[]){1} - draw a cylinder
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:3962
+procedure DrawCylinder(argv[])
+end
+
+# <p>
+#   DrawDisk(argv[]){1} - draw a disk
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4031
+procedure DrawDisk(argv[])
+end
+
+# <p>
+#   apply the texture defined by the string or window x as a texture
+#   <[param argv]>
+#   <[returns record]>
+# </p>
+# Source: fwindow.r:4548
+procedure Texture(argv[])
+end
+
+# <p>
+#   Texcoord(argv[]){1} - set texture coordinate to those defined by the
+#   string s or the list L
+#   <[param argv]>
+#   <[returns list]>
+# </p>
+# Source: fwindow.r:4702
+procedure Texcoord(argv[])
+end
+
+# <p>
+#   Normal(argv[]){1} - set texture coordinate to those defined by the
+#   string s or the list L
+#   <[param argv]>
+#   <[returns list]>
+# </p>
+# Source: fwindow.r:4777
+procedure Normals(argv[])
+end
+
+# <p>
+#   Refresh(argv[]){1} - redraws the window
+#   <[param argv]>
+#   <[returns file]>
+# </p>
+# Source: fwindow.r:4881
+procedure Refresh(argv[])
+end
+
+# <p>
+#   WindowContents(argv[]){1} - returns an Icon list of lists, which
+#   contains all objects drawn on window
+#   <[param argv]>
+#   <[returns list]>
+# </p>
+# Source: fwindow.r:4901
+procedure WindowContents(argv[])
+end
+
+# <p>
+#   WSection(argv[]){1} - mark section
+#   <[param argv]>
+#   <[returns file]>
+#   <[returns integer]>
+# </p>
+# Source: fwindow.r:4915
+procedure WSection(argv[])
+end
+
+# <p>
+#   allocate an array.
+#   <[param x]>
+#   <[returns new]>
+# </p>
+# Source: fstruct.r:2245
+procedure array(x[])
+end
+
+# <p>
+#   evaluate co-expression or procedure x concurrently
+#   <[param x]>
+#   <[param blocksize]>
+#   <[param stringsize]>
+#   <[param stacksize]>
+#   <[param soft]>
+#   <[returns coexpr]>
+#   <[fails]>
+# </p>
+# Source: fmisc.r:2929
+procedure spawn(x, blocksize, stringsize, stacksize, soft)
+end
+
+# <p>
+#   create and initialize a mutex. To be extended later to allow for naming
+#   mutexes.
+#   <[param x]>
+#   <[param y]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:2690
+procedure mutex(x, y)
+end
+
+# <p>
+#   try locking mutex x
+#   <[param x]>
+#   <[returns any]>
+#   <[fails]>
+# </p>
+# Source: fmisc.r:2816
+procedure trylock(x)
+end
+
+# <p>
+#   lock mutex x
+#   <[param x]>
+#   <[returns any]>
+# </p>
+# Source: fmisc.r:2767
+procedure lock(x)
+end
+
+# <p>
+#   unlock mutex x
+#   <[param x]>
+#   <[returns any]>
+# </p>
+# Source: fmisc.r:2884
+procedure unlock(x)
+end
+
+# <p>
+#   create and initialize a condition variable. Reuse the mutex mtx if it is
+#   supplied
+#   <[param x]>
+#   <[returns list]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:2604
+procedure condvar(x)
+end
+
+# <p>
+#   signal the condition variable x y times. Default y is 1, y=0 means
+#   broadcast
+#   <[param x]>
+#   <[param y]>
+#   <[returns coexpr]>
+#   <[returns integer]>
+#   <[fails]>
+# </p>
+# Source: fmisc.r:2630
+procedure signal(x, y)
+end
+
+# <p>
+#   read/write attributes (threads, sockets, ttys, ...)
+#   <[param argv]>
+#   <[generates string]>
+#   <[generates integer]>
+# </p>
+# Source: fmisc.r:3130
+procedure Attrib(argv[])
+end
+
+# <p>
+#   get devices info and their attributes
+#   <[param argv]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:3638
+procedure opencl(argv[])
+end

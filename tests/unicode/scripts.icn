@@ -1,0 +1,91 @@
+#
+# cset scanning across scripts: the examples of UTR 25 section 8.9.
+#
+
+# Arabic and Farsi: letters Farsi adds to the Arabic alphabet
+procedure farsi()
+   local persian, found
+   persian := 'پچژگکی'
+   found := ""
+   "پدر و پسر چای خوردند" ? while tab(upto(persian)) do
+      found ||:= move(1)
+   write(found)
+   write(map("كتب علي رسالة", "يك", "یک"))
+end
+
+# Hebrew: words split at spaces and the maqaf, and the final letters
+procedure hebrew()
+   local letters, finals, s, n
+   letters := 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'
+   finals := 'ךםןףץ'
+   s := "בית־הספר שלום"
+   s ? while tab(upto(letters)) do
+      write(tab(many(letters)))
+   n := 0
+   s ? every upto(finals) do n +:= 1
+   write(n)
+end
+
+# Greek: words and the accented vowels
+procedure greek()
+   local letters, tonos, s, n
+   letters := ''
+   every letters ++:= uchar(16r386 to 16r3CE)
+   tonos := 'άέήίόύώ'
+   s := "Καλημέρα κόσμε"
+   s ? while tab(upto(letters)) do
+      write(tab(many(letters)))
+   n := 0
+   s ? every upto(tonos) do n +:= 1
+   write(n)
+end
+
+# Russian: vowels counted with upto()
+procedure russian()
+   local vowels, n
+   vowels := 'аеёиоуыэюяАЕЁИОУЫЭЮЯ'
+   n := 0
+   "Привет, мир" ? every upto(vowels) do n +:= 1
+   write(n)
+end
+
+# Hindi: sentences end at the danda
+procedure hindi()
+   "नमस्ते। आप कैसे हैं?" ? while write(tab(upto('।?'))) do {
+      move(1)
+      tab(many(' '))
+      }
+end
+
+# Chinese: clauses end at full-width punctuation
+procedure chinese()
+   "你好，世界！今天很好。" ? while write(tab(upto('，！。'))) do
+      move(1)
+end
+
+# Japanese: runs of kanji and of hiragana
+procedure japanese()
+   local hiragana, kanji
+   hiragana := ''
+   every hiragana ++:= uchar(16r3041 to 16r309F)
+   kanji := ''
+   every kanji ++:= uchar(16r4E00 to 16r9FFF)
+   "日本語を勉強します" ? while not pos(0) do
+      write(tab(many(kanji)), " kanji") |
+         write(tab(many(hiragana)), " hiragana")
+end
+
+# Korean: Hangul syllables in each word
+procedure korean()
+   local hangul, w
+   hangul := ''
+   every hangul ++:= uchar(16rAC00 to 16rD7A3)
+   "안녕하세요 세계" ? while tab(upto(hangul)) do {
+      w := tab(many(hangul))
+      write(w, " ", *w)
+      }
+end
+
+procedure main()
+   farsi(); hebrew(); greek(); russian(); hindi(); chinese(); japanese(); korean()
+end

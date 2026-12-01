@@ -100,7 +100,7 @@ struct rentry {                 /* field table record list entry */
 #define F_RealLit        04000  /* literal is a real */
 #define F_StrLit        010000  /* literal is a string */
 #define F_CsetLit       020000  /* literal is a cset */
-#define F_UniQualLit    040000  /* Unicode: string literal contains
+#define F_UniQualLit    040000  /* Unicode: string or cset literal contains
                                     non-ASCII bytes; set at translate time
                                     (tsym.c putlit), carried in the .u1 file's
                                     literal flags, and turned into F_UniQual

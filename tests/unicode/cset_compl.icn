@@ -1,0 +1,63 @@
+# ~ on a tagged cset covers every codepoint up to U+10FFFF and keeps
+# the tag. An untagged cset keeps the 256-character complement, and
+# &cset is unchanged. The text is Arabic.
+
+# display() images through a second routine; show it has the same form
+procedure shown(c)
+   display(1, &output)
+end
+
+procedure main()
+   local sp, s, letters, sun, moon, harakat, w, plain, digits, x
+
+   sp := unicode(' ')
+   write("sizes: ", *~' ', " ", *~sp, " ", *&cset, " ", *~&cset)
+   write("tag decides: ", if ~sp === ~' ' then "same" else "differs")
+   write("twice: ", if ~~sp === sp then "yes" else "no")
+   write("image: ", image(~sp))
+   write("&cset: ", image(&cset), " ", image(~~&cset))
+
+   s := "السلام عليكم ورحمة الله"
+   writes("words:")
+   s ? while tab(upto(~sp)) do writes(" [", tab(many(~sp)), "]")
+   write()
+   write("byte complement: ", (s ? tab(many(~' '))) | "no match")
+
+   # the sun and moon letters split the alphabet in two
+   letters := 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'
+   sun := 'تثدذرزسشصضطظلن'
+   moon := letters -- sun
+   write("moon: ", string(moon), " ", *moon)
+   write("sun + moon: ", *sun, " + ", *moon, " ",
+         if sun ++ moon === letters then "= letters" else "differs")
+   write("sun is not moon: ",
+         if ~moon ** letters === sun then "yes" else "no")
+   write("first non-letter: ", upto(~letters, s), " ",
+         upto(~(letters ++ sp), s))
+   write("member: ", (member(~moon, "ش") & "yes") | "no", " ",
+         (member(~moon, "ق") & "yes") | "no")
+
+   # strip the vowel marks (U+064B to U+0652)
+   harakat := ''
+   every harakat ++:= uchar(16r64b to 16r652)
+   w := "مَرْحَبًا بِكُمْ"
+   plain := ""
+   w ? while plain ||:= tab(many(~harakat)) do tab(many(harakat))
+   write("marked: ", w, " ", *w)
+   write("plain: ", plain, " ", *plain)
+
+   digits := '٠١٢٣٤٥٦٧٨٩'
+   writes("numbers:")
+   "الصفحة ١٢٣ من ٤٥٦" ? while tab(upto(digits)) do
+      writes(" ", tab(many(digits)))
+   write()
+   write("letters only: ", *(~digits ** letters))
+
+   x := ~letters
+   collect()
+   write("after collect: ", *x, " ", (member(x, "ب") & "in") | "out",
+         " ", (member(x, "؟") & "in") | "out")
+
+   shown(~sp)
+   shown(~'ب')
+end

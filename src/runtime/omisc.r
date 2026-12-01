@@ -197,9 +197,22 @@ end
 "unicode(s) - treat s as Unicode text: tag the descriptor and cache a"
 " codepoint count if the UTF-8 bytes are non-ASCII. Same bytes, new view."
 " Pure ASCII is left untagged. Already tagged: fill in a missing count."
+" For a cset, return a cset with the same members tagged as codepoints."
 
 function{1} unicode(s)
 
+   if is:cset(s) then {
+      abstract {
+         return cset
+         }
+      body {
+         tended struct descrip result;
+         if (!cs_unicode(&s, &result))
+            runerr(0);
+         return result;
+         }
+      }
+   else {
    if !cnv:string(s) then
       runerr(103, s)
 
@@ -208,34 +221,59 @@ function{1} unicode(s)
       }
 
    body {
-      if (IsUniQual(s)) {
-         if (CpCount(s) == CpCountSentinel) {
-            word uq_ncps;
-            uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps);
+      /*
+       * s may be the caller's own variable in a compiled program:
+       *  the tag goes on a copy.
+       */
+      struct descrip r;
+      word uq_ncps;
+
+      r = s;
+      if (IsUniQual(r)) {
+         if (CpCount(r) == CpCountSentinel) {
+            uq_scan((unsigned char *)StrLoc(r), StrLen(r), &uq_ncps);
             if ((uword)uq_ncps <= CpCountMax)
-               SetCpCount(s, uq_ncps);
+               SetCpCount(r, uq_ncps);
             }
          }
-      else {
-         word uq_ncps;
-         if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) {
-            SetUniQual(s);
-            if ((uword)uq_ncps <= CpCountMax)
-               SetCpCount(s, uq_ncps);
-            }
+      else if (uq_scan((unsigned char *)StrLoc(r), StrLen(r), &uq_ncps)) {
+         SetUniQual(r);
+         if ((uword)uq_ncps <= CpCountMax)
+            SetCpCount(r, uq_ncps);
          }
-      return s;
+      return r;
       }
+   }
 end
 #endif                                  /* UniconUnicode */
 
 
 "bytes(s) - the byte view of s: the same bytes with the Unicode tag"
 " cleared, so * and [] count bytes. The inverse of unicode(s)."
-" In a build without Unicode, s is already bytes and is returned as is."
+" For a cset, return the same members untagged (none may be above 255)."
+" A value that is neither is converted to a string first. In a build"
+" without Unicode, a string is already bytes and is the result."
 
 function{1} bytes(s)
 
+   if is:cset(s) then {
+      abstract {
+         return cset
+         }
+      body {
+#ifdef UniconUnicode
+         tended struct descrip result;
+         switch (cs_bytes(&s, &result)) {
+            case 0: runerr(0);
+            case -1: runerr(205, s);
+            }
+         return result;
+#else                                   /* UniconUnicode */
+         return s;
+#endif                                  /* UniconUnicode */
+         }
+      }
+   else {
    if !cnv:string(s) then
       runerr(103, s)
 
@@ -245,10 +283,20 @@ function{1} bytes(s)
 
    body {
 #ifdef UniconUnicode
-      SetStrLen(s, StrLen(s));          /* full-dword write clears the tag */
-#endif                                  /* UniconUnicode */
+      /*
+       * s may be the caller's own variable in a compiled program:
+       *  the tag is cleared on a copy, by a full-dword write.
+       */
+      struct descrip r;
+
+      r = s;
+      SetStrLen(r, StrLen(r));
+      return r;
+#else                                   /* UniconUnicode */
       return s;
+#endif                                  /* UniconUnicode */
       }
+   }
 end
 
 

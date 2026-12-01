@@ -190,6 +190,11 @@
       ((unsigned long)(unsigned int)(*CsetPtr(b,c))))  /* 32 bits of cset */
 #endif                                  /* IntBits == 16 */
 
+/*
+ * Header words of a static cset block, ahead of cset_display().
+ */
+#define CsetHdr(n)      T_Cset, (n)
+
 #ifndef LogHuge
    #define LogHuge 309                  /* maximum base-10 exp+1 of real */
 #endif                                  /* LogHuge */

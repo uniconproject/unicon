@@ -118,7 +118,7 @@ void cset_init(FILE *f, unsigned short *bv)
    for (j = 0; j < BVectSize; ++j)
       for (n = bv[j]; n != 0; n >>= 1)
          size += n & 1;
-   fprintf(f, "{T_Cset, %d,\n", size);
+   fprintf(f, "{CsetHdr(%d),\n", size);
    fprintf(f, "   cset_display(0x%x", bv[0]);
    for (j = 1; j < BVectSize; ++j)
       fprintf(f, ",0x%x", bv[j]);

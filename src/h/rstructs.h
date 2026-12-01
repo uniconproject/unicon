@@ -119,10 +119,24 @@ struct b_real {                 /* real block */
    };
 #endif                                  /* DescriptorDouble */
 
+#ifdef UniconUnicode
+struct b_csrange {              /* inclusive codepoint range, >= 256 */
+   unsigned int from, to;
+   };
+#endif                                  /* UniconUnicode */
+
 struct b_cset {                 /* cset block */
    word title;                  /*   T_Cset */
+#ifdef UniconUnicode
+   word blksize;                /*   size of block (variable) */
+#endif                                  /* UniconUnicode */
    word size;                   /*   size of cset */
    unsigned int bits[CsetSize];         /*   array of bits */
+#ifdef UniconUnicode
+   unsigned int tag;            /*   Cs_Uni: members are codepoints */
+   unsigned int nranges;        /*   entries used in range[] */
+   struct b_csrange range[1];   /*   sorted, disjoint, non-adjacent */
+#endif                                  /* UniconUnicode */
    };
 
 #if HAVE_LIBSSH
@@ -973,6 +987,9 @@ struct progstate {
    void (*Deref)(dptr,dptr);
    struct b_bignum * (*Alcbignum)(word);
    struct b_cset * (*Alccset)();
+#ifdef UniconUnicode
+   struct b_cset * (*Alccset_n)(word);
+#endif                                  /* UniconUnicode */
    struct b_file * (*Alcfile)(FILE*,int,dptr);
    union block * (*Alchash)(int);
    struct b_slots * (*Alcsegment)(word);

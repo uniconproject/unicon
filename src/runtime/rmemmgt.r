@@ -109,7 +109,11 @@ int bsizes[] = {
 #else                                   /* DescriptorDouble */
      sizeof(struct b_real),   /* T_Real (3), real number */
 #endif                                  /* DescriptorDouble */
+#ifdef UniconUnicode
+     0,                       /* T_Cset (4), cset (variable size) */
+#else                                   /* UniconUnicode */
      sizeof(struct b_cset),   /* T_Cset (4), cset */
+#endif                                  /* UniconUnicode */
      sizeof(struct b_file),   /* T_File (5), file block */
      0,                       /* T_Proc (6), procedure block */
      0,                       /* T_Record (7), record block */

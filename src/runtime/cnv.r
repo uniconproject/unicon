@@ -581,6 +581,13 @@ int f(struct b_cset *cbuf, dptr s, dptr d)
    if (tmp_str(sbuf, s, &tmpstr)) {
       for (l = 0; l < CsetSize; l++)
           cbuf->bits[l] = 0;
+#ifdef UniconUnicode
+      cbuf->title = T_Cset;
+      cbuf->blksize = sizeof(struct b_cset);
+      cbuf->size = -1;
+      cbuf->tag = 0;
+      cbuf->nranges = 0;
+#endif                                  /* UniconUnicode */
       d->dword = D_Cset;
       BlkLoc(*d) = (union block *)cbuf;
       s1 = StrLoc(tmpstr);

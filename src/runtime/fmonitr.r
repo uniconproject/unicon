@@ -61,6 +61,10 @@ void assign_event_functions(struct progstate *p, struct descrip cs)
 #endif                                  /* LargeInts */
    p->Alccset =
       ((Testb((word)ToAscii(E_Cset), cs)) ? alccset_1 : alccset_0);
+#ifdef UniconUnicode
+   p->Alccset_n =
+      ((Testb((word)ToAscii(E_Cset), cs)) ? alccset_n_1 : alccset_n_0);
+#endif                                  /* UniconUnicode */
 #undef alcfile
    p->Alcfile =
       ((Testb((word)ToAscii(E_File), cs)) ? alcfile_1 : alcfile);

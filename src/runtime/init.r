@@ -2411,6 +2411,9 @@ void init_progstate(struct progstate *pstate){
    pstate->Alcbignum = alcbignum_0;
 #endif                                  /* LargeInts */
    pstate->Alccset = alccset_0;
+#ifdef UniconUnicode
+   pstate->Alccset_n = alccset_n_0;
+#endif                                  /* UniconUnicode */
    pstate->Alcfile = alcfile;
    pstate->Alchash = alchash_0;
    pstate->Alcsegment = alcsegment_0;

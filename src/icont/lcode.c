@@ -707,8 +707,24 @@ static void lemitcon(register int k)
 #endif                                  /* DeBugLinker */
 
       outword(T_Cset);
+#ifdef UniconUnicode
+      {
+      /*
+       * Variable-size cset block: header with the block size, the
+       * bitmap, then tag, range count and one (unused) range slot.
+       */
+      unsigned int cstail[4];
+      for (i = 0; i < 4; i++)
+         cstail[i] = 0;
+      outword(3 * sizeof(word) + sizeof(csbuf) + sizeof(cstail));
       outword(j);                  /* cset size */
       outblock((char *)csbuf,sizeof(csbuf));
+      outblock((char *)cstail,sizeof(cstail));
+      }
+#else                                   /* UniconUnicode */
+      outword(j);                  /* cset size */
+      outblock((char *)csbuf,sizeof(csbuf));
+#endif                                  /* UniconUnicode */
 
 #ifdef DeBugLinker
       if (Dflag)

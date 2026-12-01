@@ -191,9 +191,15 @@
 #endif                                  /* IntBits == 16 */
 
 /*
- * Header words of a static cset block, ahead of cset_display().
+ * Header words of a static cset block, ahead of cset_display(). With
+ * UniconUnicode the block has a variable size (it can carry codepoint
+ * ranges), so the header also holds the block size.
  */
-#define CsetHdr(n)      T_Cset, (n)
+#ifdef UniconUnicode
+   #define CsetHdr(n)   T_Cset, sizeof(struct b_cset), (n)
+#else                                   /* UniconUnicode */
+   #define CsetHdr(n)   T_Cset, (n)
+#endif                                  /* UniconUnicode */
 
 #ifndef LogHuge
    #define LogHuge 309                  /* maximum base-10 exp+1 of real */

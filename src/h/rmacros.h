@@ -658,6 +658,21 @@ static inline word uq_char_key(const unsigned char *p, int w)
  */
 #define Testb(b,c)      ((*CsetPtr(b,c) >> CsetOff(b)) & 1u)
 
+#ifdef UniconUnicode
+/*
+ * A cset block is variable size with UniconUnicode: after the bitmap
+ * for 0-255 it holds a sorted list of codepoint ranges above 255.
+ * CsetBlkSize(n) is the size of a block with room for n ranges; one
+ * slot is always there, so a plain struct b_cset holds up to one.
+ * Cs_Uni in tag means the members are codepoints, not bytes.
+ */
+#define CsetBlkSize(n) \
+   (sizeof(struct b_cset) + \
+    ((n) > 1 ? (n) - 1 : 0) * sizeof(struct b_csrange))
+#define Cs_Uni          1
+#define CsMaxCp         0x10FFFF        /* largest codepoint */
+#endif                                  /* UniconUnicode */
+
 /*
  * Check whether a set or table needs resizing.
  */
@@ -1517,6 +1532,9 @@ static inline word uq_char_key(const unsigned char *p, int w)
       #define deref         (curpstate->Deref)
       #define alcbignum     (curpstate->Alcbignum)
       #define alccset       (curpstate->Alccset)
+#ifdef UniconUnicode
+      #define alccset_n     (curpstate->Alccset_n)
+#endif                                  /* UniconUnicode */
       #define alcfile       (curpstate->Alcfile)
       #define alchash       (curpstate->Alchash)
       #define alcsegment    (curpstate->Alcsegment)

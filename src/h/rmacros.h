@@ -460,10 +460,14 @@ static inline word uq_span(const unsigned char *bytes, word blen,
     uq_walk_count((unsigned char *)StrLoc(d), StrLen(d)))
 
 /*
- * Membership of the character at p (w bytes wide) in a 256-bit cset
- * descriptor c. A multi-byte character is never a member.
+ * Membership of the character at p (w bytes wide, from uq_char_width)
+ * in the cset descriptor c. A one-byte character, a stray byte
+ * included, tests its byte value in the bitmap; a multi-byte one
+ * tests its codepoint (cs_test_wide).
  */
-#define UqInCset(p, w, c) ((w) == 1 && Testb(ToAscii(*(p)), (c)))
+#define UqInCset(p, w, c) \
+   ((w) == 1 ? Testb(ToAscii(*(p)), (c)) : \
+    cs_test_wide((const unsigned char *)(p), (w), BlkD(c,Cset)))
 
 /*
  * A key identifying the character at p (w bytes, from uq_char_width):

@@ -321,11 +321,8 @@ function{0,1} many(c,s,i,j)
        * discarding str_anal's byte-based cnv_i/cnv_j, then walks
        * codepoint-by-codepoint via the shared uq_scan/uq_seek_cp/
        * uq_char_width helpers (rmacros.h) instead of raw byte
-       * indexing. A multi-byte codepoint can never test true against
-       * a plain cset (only represents codepoints 0-255), so it always
-       * correctly ends the run rather than needing its own cset logic
-       * -- a b_unicset counterpart (design doc §8) would be needed to
-       * do anything more than that.
+       * indexing. Each character is tested by codepoint (UqInCset):
+       * 0-255 in the cset's bitmap, above that in its ranges.
        */
 #ifdef UniconUnicode
       if (IsUniQual(s)) {

@@ -1577,6 +1577,21 @@ function{0,1} member(s, x[n])
             int argc, i;
             for(argc=0; argc<n; argc++) {
                if (!(cnv:string(x[argc], x[argc]))) fail;
+#ifdef UniconUnicode
+               /* a tagged string is tested character by character */
+               if (IsUniQual(x[argc])) {
+                  unsigned char *uq_b = (unsigned char *)StrLoc(x[argc]);
+                  word uq_n = StrLen(x[argc]), uq_p = 0;
+                  int uq_w;
+                  while (uq_p < uq_n) {
+                     uq_w = uq_char_width(uq_b + uq_p, uq_n - uq_p);
+                     if (!UqInCset(uq_b + uq_p, uq_w, s))
+                        fail;
+                     uq_p += uq_w;
+                     }
+                  continue;
+                  }
+#endif                                  /* UniconUnicode */
                for(i=0; i<StrLen(x[argc]); i++)
                   if (!Testb(StrLoc(x[argc])[i], s)) fail;
                }

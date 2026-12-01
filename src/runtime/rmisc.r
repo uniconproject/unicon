@@ -3342,6 +3342,22 @@ int cs_hi_member(struct b_cset *b, unsigned int cp)
    return 0;
    }
 
+/*
+ * cs_test_wide - is the w-byte character at p (w > 1) in b? Its
+ *  codepoint is tested in the bitmap below 256 and in the ranges
+ *  above; one above 0x10FFFF is in no cset.
+ */
+int cs_test_wide(const unsigned char *p, int w, struct b_cset *b)
+   {
+   unsigned int cp = uq_decode(p, w);
+
+   if (cp < 256)
+      return (b->bits[cp >> LogIntBits] >> (cp & BitOffMask)) & 1u;
+   if (cp > CsMaxCp)
+      return 0;
+   return cs_hi_member(b, cp);
+   }
+
 static int cs_bitcount(struct b_cset *b)
    {
    int i, n = 0;

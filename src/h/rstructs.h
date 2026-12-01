@@ -125,47 +125,6 @@ struct b_cset {                 /* cset block */
    unsigned int bits[CsetSize];         /*   array of bits */
    };
 
-#ifdef Unicode
- /*
-  * Unicode string block
-  */
-struct b_unistr {
-   word title;                       /* T_UniStr */
-   word size;                        /* size in unicode character units, returned by *s */
-   word lcidx_used;                  /* cache: last unicode character index used  */
-   word lbidx_used;                  /* cache: last byte index used */
-   char bsize;                       /* The number of characters in each cbindex block below,
-                                      * k=1, 2,...,32
-                                      */
-   char encoding;                    /* In case we go beyound UTF-8, for now this field will
-                                      * always be set to 1. 0 represents "pure" ASCII
-                                      */
-   /* char ielemsize; */             /* index element size, maybe inferrable from size */
-   char reserved[6];                 /* explicit alighnment to 8-byte */
-   union cbindex {                   /* mapping of characters to their byte indicies in sd below */
-   char c[16];                       /* for short strings, this in-place table will be used */
-   struct sdescrip sdb               /* if size>16, allocate indexes in string region */
-   } u;
-
-   /*
-    * The actual string data is stored as a conventional string
-    */
-   struct sdescrip sd;
- };
-
- /*
-  * Unicode cset block
-  */
-struct b_unicset {
-   word title;
-   word size;
-   char neg;                         /* is this a negation set */
-   char reserved[7];                 /* explicit alighnment to 8-byte */
-   union block *cset;
-   union block *set;
-   };
-#endif                          /* Unicode */
-
 #if HAVE_LIBSSH
 /*
  * One tagged chunk of SSH channel traffic, kept in true arrival order.

@@ -117,6 +117,10 @@ int anycmpBase(dptr dp1,dptr dp2,int sortType)
          return ((lresult > 0) ? Greater : Less);
 
       case T_Cset:
+#ifdef UniconUnicode
+         if (BlkD(*dp1,Cset)->nranges || BlkD(*dp2,Cset)->nranges)
+            return cs_cmp(BlkD(*dp1,Cset), BlkD(*dp2,Cset));
+#endif                                  /* UniconUnicode */
          return csetcmp((unsigned int *)BlkD(*dp1,Cset)->bits,
                         (unsigned int *)BlkD(*dp2,Cset)->bits);
 
@@ -361,12 +365,17 @@ int equiv(dptr dp1, dptr dp2)
             /*
              * Compare the bit arrays of the csets.
              */
+#ifdef UniconUnicode
+            /* and their codepoint ranges; the tag does not count */
+            result = cs_equal(BlkD(*dp1,Cset), BlkD(*dp2,Cset));
+#else                                   /* UniconUnicode */
             result = 1;
             for (i = 0; i < CsetSize; i++)
                if (BlkD(*dp1,Cset)->bits[i] != BlkD(*dp2,Cset)->bits[i]) {
                   result = 0;
                   break;
                   }
+#endif                                  /* UniconUnicode */
          }
    else
       /*

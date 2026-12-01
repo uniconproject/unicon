@@ -170,9 +170,22 @@ end
 "unicode(s) - treat s as Unicode text: tag the descriptor and cache a"
 " codepoint count if the UTF-8 bytes are non-ASCII. Same bytes, new view."
 " Pure ASCII is left untagged. Already tagged: fill in a missing count."
+" For a cset, return a cset with the same members tagged as codepoints."
 
 function{1} unicode(s)
 
+   if is:cset(s) then {
+      abstract {
+         return cset
+         }
+      body {
+         tended struct descrip result;
+         if (!cs_unicode(&s, &result))
+            runerr(0);
+         return result;
+         }
+      }
+   else {
    if !cnv:string(s) then
       runerr(103, s)
 
@@ -199,14 +212,30 @@ function{1} unicode(s)
          }
       return s;
       }
+   }
 end
 
 
 "bytes(s) - the byte view of s: the same bytes with the Unicode tag"
 " cleared, so * and [] count bytes. The inverse of unicode(s)."
+" For a cset, return the same members untagged (none may be above 255)."
 
 function{1} bytes(s)
 
+   if is:cset(s) then {
+      abstract {
+         return cset
+         }
+      body {
+         tended struct descrip result;
+         switch (cs_bytes(&s, &result)) {
+            case 0: runerr(0);
+            case -1: runerr(205, s);
+            }
+         return result;
+         }
+      }
+   else {
    if !cnv:string(s) then
       runerr(103, s)
 
@@ -218,6 +247,7 @@ function{1} bytes(s)
       SetStrLen(s, StrLen(s));          /* full-dword write clears the tag */
       return s;
       }
+   }
 end
 #endif                                  /* UniconUnicode */
 

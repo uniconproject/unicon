@@ -233,6 +233,15 @@ int f(dptr s, dptr d)
     * convert to a string and then add its contents to the cset
     */
    if (tmp_str(sbuf, s, &str)) {
+#ifdef UniconUnicode
+      if (IsUniQual(str)) {
+         /* a tagged string gives a tagged cset of its codepoints */
+         if (!cs_from_str(&str, NULL, d))
+            fatalerr(0,NULL);
+         EVValD(d, e_sconv);
+         return 1;
+         }
+#endif                                  /* UniconUnicode */
       Protect(BlkLoc(*d) = (union block *)alccset(), fatalerr(0,NULL));
       d->dword = D_Cset;
       s1 = StrLoc(str);
@@ -533,6 +542,15 @@ int f(dptr s, dptr d)
          rtos(res, d, sbuf);
          }
       cset: {
+#ifdef UniconUnicode
+         if (BlkD(*s,Cset)->tag & Cs_Uni) {
+            /* already in the string region */
+            if (!cs_tostr(s, NULL, d))
+               fatalerr(0,NULL);
+            EVValD(d, e_sconv);
+            return 1;
+            }
+#endif                                  /* UniconUnicode */
          cstos(BlkD(*s,Cset)->bits, d, sbuf);
          }
       default: {
@@ -579,6 +597,15 @@ int f(struct b_cset *cbuf, dptr s, dptr d)
       return 1;
       }
    if (tmp_str(sbuf, s, &tmpstr)) {
+#ifdef UniconUnicode
+      if (IsUniQual(tmpstr)) {
+         /* in cbuf unless it needs more than one range */
+         if (!cs_from_str(&tmpstr, cbuf, d))
+            fatalerr(0,NULL);
+         EVValD(d, e_sconv);
+         return 1;
+         }
+#endif                                  /* UniconUnicode */
       for (l = 0; l < CsetSize; l++)
           cbuf->bits[l] = 0;
 #ifdef UniconUnicode
@@ -871,8 +898,20 @@ static int tmp_str(char *sbuf, dptr s, dptr d)
          GetReal(s, res);
          rtos(res, d, sbuf);
          }
-      cset:
+      cset: {
+#ifdef UniconUnicode
+         /*
+          * A tagged cset goes in sbuf if it fits; a longer one goes in
+          *  the string region, which can move the block, so *s is tended.
+          */
+         if (BlkD(*s,Cset)->tag & Cs_Uni) {
+            if (!cs_tostr(s, sbuf, d))
+               fatalerr(0,NULL);
+            }
+         else
+#endif                                  /* UniconUnicode */
          cstos(BlkD(*s,Cset)->bits, d, sbuf);
+         }
       default:
          return 0;
       }

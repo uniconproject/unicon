@@ -390,6 +390,42 @@ static inline word uq_seek_cp(const unsigned char *bytes, word blen,
 /* If the unknown side of a concat is this short, walk it rather than drop the known count. */
 #define UqConcatScanMax 4096
 
+/*
+ * Codepoint of a w-byte sequence (w from uq_char_width, 2-4), without
+ * validation: an overlong or surrogate encoding gives its value.
+ */
+static inline unsigned int uq_decode(const unsigned char *p, int w)
+   {
+   unsigned int cp = p[0] & (0x7F >> w);
+   int k;
+   for (k = 1; k < w; k++)
+      cp = (cp << 6) | (p[k] & 0x3F);
+   return cp;
+   }
+
+/* UTF-8 length of codepoint cp. */
+#define UqEncLen(cp) \
+   ((cp) < 0x80 ? 1 : (cp) < 0x800 ? 2 : (cp) < 0x10000 ? 3 : 4)
+
+/* Write cp as UTF-8 at q; return the number of bytes written. */
+static inline int uq_encode(unsigned int cp, char *q)
+   {
+   unsigned char *u = (unsigned char *)q;
+   if (cp < 0x80) { u[0] = cp; return 1; }
+   if (cp < 0x800) {
+      u[0] = 0xC0 | (cp >> 6); u[1] = 0x80 | (cp & 0x3F);
+      return 2;
+      }
+   if (cp < 0x10000) {
+      u[0] = 0xE0 | (cp >> 12); u[1] = 0x80 | ((cp >> 6) & 0x3F);
+      u[2] = 0x80 | (cp & 0x3F);
+      return 3;
+      }
+   u[0] = 0xF0 | (cp >> 18); u[1] = 0x80 | ((cp >> 12) & 0x3F);
+   u[2] = 0x80 | ((cp >> 6) & 0x3F); u[3] = 0x80 | (cp & 0x3F);
+   return 4;
+   }
+
 /* Codepoint count of a buffer, walked. */
 static inline word uq_walk_count(const unsigned char *bytes, word blen)
    {

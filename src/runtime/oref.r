@@ -658,6 +658,32 @@ operator{0,1} ? random(underef x -> dx)
 
             if ((val = StrLen(dx)) <= 0)
                fail;
+#ifdef UniconUnicode
+            /*
+             * A tagged cset converts to a tagged string: pick a
+             *  character, not a byte, and copy it out of the temporary.
+             */
+            if (IsUniQual(dx)) {
+               unsigned char *uq_b = (unsigned char *)StrLoc(dx);
+               word uq_pos;
+               int uq_w;
+               char *uq_s, uq_ch[4];
+               tended struct descrip uq_res;
+               val = UqPosLen(dx);
+               rval = RandVal;
+               rval *= val;
+               uq_pos = uq_seek_cp(uq_b, StrLen(dx), (word)rval);
+               uq_w = uq_char_width(uq_b + uq_pos, StrLen(dx) - uq_pos);
+               if (uq_w == 1)
+                  return string(1, (char *)&allchars[uq_b[uq_pos] & 0xFF]);
+               memcpy(uq_ch, uq_b + uq_pos, uq_w);
+               Protect(uq_s = alcstr(uq_ch, uq_w), runerr(0));
+               MakeStr(uq_s, uq_w, &uq_res);
+               SetUniQual(uq_res);
+               SetCpCount(uq_res, 1);
+               return uq_res;
+               }
+#endif                                  /* UniconUnicode */
             rval = RandVal;
             rval *= val;
             ch = *(StrLoc(dx) + (word)rval);
@@ -1564,9 +1590,23 @@ operator{0,1} [] subsc(underef x -> dx,y)
                   qualifier -- design doc §4.2 */
                if (use_trap)
                   return tvsubs(&x, bpos+1, uq_char_width(bytes+bpos, blen-bpos));
-               else
-                  return string(uq_char_width(bytes+bpos, blen-bpos),
-                                (char *)(bytes+bpos));
+               else {
+                  /*
+                   * x may have been converted (a tagged cset) into a
+                   *  temporary buffer: copy the character out of it.
+                   */
+                  int w = uq_char_width(bytes+bpos, blen-bpos);
+                  char uq_ch[4], *uq_s;
+                  tended struct descrip uq_res;
+                  if (w == 1)
+                     return string(1, (char *)&allchars[bytes[bpos] & 0xFF]);
+                  memcpy(uq_ch, bytes+bpos, w);
+                  Protect(uq_s = alcstr(uq_ch, w), runerr(0));
+                  MakeStr(uq_s, w, &uq_res);
+                  SetUniQual(uq_res);
+                  SetCpCount(uq_res, 1);
+                  return uq_res;
+                  }
                }
 #endif                                  /* UniconUnicode */
 

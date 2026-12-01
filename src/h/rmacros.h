@@ -429,19 +429,24 @@ static inline word uq_span(const unsigned char *bytes, word blen,
  */
 #define UqInCset(p, w, c) ((w) == 1 && Testb(ToAscii(*(p)), (c)))
 
+/* Tag s, with its count, if it holds a multi-byte character. */
+#define UqTagIfMulti(s) \
+   do { \
+      word uq_ncps; \
+      if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) { \
+         SetUniQual(s); \
+         if ((uword)uq_ncps <= CpCountMax) SetCpCount(s, uq_ncps); \
+         } \
+      } while (0)
+
 /*
  * Opt-in tagging for a just-read string, gated on Fs_Unicode (open "i").
  * s is a struct descrip; status is the file status word.
  */
 #define UqMaybeTagRead(s, status) \
    do { \
-      if ((status) & Fs_Unicode) { \
-         word uq_ncps; \
-         if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) { \
-            SetUniQual(s); \
-            if ((uword)uq_ncps <= CpCountMax) SetCpCount(s, uq_ncps); \
-            } \
-         } \
+      if ((status) & Fs_Unicode) \
+         UqTagIfMulti(s); \
       } while (0)
 
 #else                                   /* UniconUnicode */

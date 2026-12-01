@@ -40,12 +40,109 @@
 #enddef
 
 
+#ifdef UniconUnicode
+/*
+ * Codepoint versions of left, right and center, used when s1 or s2 is
+ * tagged. Widths, padding and truncation count characters, and cuts
+ * fall only between characters.
+ *
+ * uq_cyc copies cnt characters of s2 (slen bytes) taken cyclically,
+ * starting at character index j; with dst NULL it only counts the
+ * bytes needed.
+ */
+static word uq_cyc(const unsigned char *src, word slen, word j, word cnt,
+                   char *dst)
+   {
+   word bpos = uq_seek_cp(src, slen, j), out = 0;
+   while (cnt-- > 0) {
+      int w, k;
+      if (bpos >= slen)
+         bpos = 0;
+      w = uq_char_width(src + bpos, slen - bpos);
+      if (dst)
+         for (k = 0; k < w; k++)
+            dst[out + k] = src[bpos + k];
+      out += w;
+      bpos += w;
+      }
+   return out;
+   }
+
+/*
+ * Build n characters: positions [0,a) from s2 aligned at its start,
+ * then all of s1, then positions [b,n) from s2 aligned so that
+ * position n-1 holds the last character of s2. Returns 1, 0 if out
+ * of memory, or -1 if the result would be too long.
+ */
+int uq_pad(dptr s1, dptr s2, word a, word b, word n, dptr result)
+   {
+   word n2 = UqPosLen(*s2), bl, br, ridx;
+   char *buf;
+
+   ridx = ((b - n) % n2 + n2) % n2;
+   bl = uq_cyc((unsigned char *)StrLoc(*s2), StrLen(*s2), 0, a, NULL);
+   br = uq_cyc((unsigned char *)StrLoc(*s2), StrLen(*s2), ridx, n - b, NULL);
+   if (bl + StrLen(*s1) + br > MaxStrLen)
+      return -1;
+   buf = alcstr(NULL, bl + StrLen(*s1) + br);
+   if (buf == NULL)
+      return 0;
+   /* alcstr can move s1 and s2; StrLoc is refetched below */
+   uq_cyc((unsigned char *)StrLoc(*s2), StrLen(*s2), 0, a, buf);
+   memcpy(buf + bl, StrLoc(*s1), StrLen(*s1));
+   uq_cyc((unsigned char *)StrLoc(*s2), StrLen(*s2), ridx, n - b,
+          buf + bl + StrLen(*s1));
+   StrLoc(*result) = buf;
+   SetStrLen(*result, bl + StrLen(*s1) + br);
+   UqTagIfMulti(*result);
+   return 1;
+   }
+
+/* Characters [from, from+cnt) of s, as a substring of s. */
+void uq_substr(dptr s, word from, word cnt, dptr result)
+   {
+   unsigned char *b = (unsigned char *)StrLoc(*s);
+   word b1 = uq_seek_cp(b, StrLen(*s), from);
+   word b2 = b1 + uq_seek_cp(b + b1, StrLen(*s) - b1, cnt);
+   StrLoc(*result) = (char *)b + b1;
+   SetStrLen(*result, b2 - b1);
+   UqTagIfMulti(*result);
+   }
+
+#begdef UqFstr(cutfrom, a, b)
+   if (IsUniQual(s1) || IsUniQual(s2)) {
+      word n1 = UqPosLen(s1);
+      if (n <= n1) {
+         uq_substr(&s1, cutfrom, n, &result);
+         return result;
+         }
+      switch (uq_pad(&s1, &s2, a, b, n, &result)) {
+         case -1:
+            irunerr(306, n);
+            errorfail;
+         case 0:
+            runerr(0);
+         }
+      return result;
+      }
+#enddef
+#endif                                  /* UniconUnicode */
+
+
 "center(s1,i,s2) - pad s1 on left and right with s2 to length i."
 
 function{1} center(s1,n,s2)
    FstrSetup /* includes body { */
       {
       word hcnt;
+
+#ifdef UniconUnicode
+      {
+      word c1 = UqPosLen(s1);
+      word cstart = n / 2 - c1 / 2 - (~n & c1 & 1);
+      UqFstr((c1 - n + 1) >> 1, cstart, cstart + c1)
+      }
+#endif                                  /* UniconUnicode */
 
       /*
        * If we are extracting the center of a large string (not padding),
@@ -204,14 +301,30 @@ function{1} detab(s,i[n])
             default:
                if (isprint(c))
                   col++;
+#ifdef UniconUnicode
+               /* a multi-byte character takes one column */
+               else if (IsUniQual(s) && (c & 0xC0) == 0xC0 &&
+                        uq_char_width((unsigned char *)in - 1,
+                                      iend - in + 1) > 1)
+                  col++;
+#endif                                  /* UniconUnicode */
             }
 
       /*
        * Return new string if indeed there were tabs; otherwise return original
        *  string to conserve memory.
        */
-      if (is_expanded)
+      if (is_expanded) {
+#ifdef UniconUnicode
+         /* each tab became spaces: the count grows by the bytes added */
+         if (IsUniQual(s)) {
+            SetUniQual(result);
+            if (CpCount(s) != CpCountSentinel)
+               SetCpCount(result, CpCount(s) + StrLen(result) - StrLen(s));
+            }
+#endif                                  /* UniconUnicode */
          return result;
+         }
       else {
          long n = DiffPtrs(StrLoc(result),strfree); /* note deallocation */
          EVStrAlc(n);
@@ -325,6 +438,13 @@ function{1} entab(s,i[n])
          default:
             if (isprint(c))
                col++;
+#ifdef UniconUnicode
+            /* a multi-byte character takes one column */
+            else if (IsUniQual(s) && (c & 0xC0) == 0xC0 &&
+                     uq_char_width((unsigned char *)in - 1,
+                                   iend - in + 1) > 1)
+               col++;
+#endif                                  /* UniconUnicode */
          }
 
       /*
@@ -338,6 +458,14 @@ function{1} entab(s,i[n])
          EVStrAlc(n);
          strtotal += n;
          strfree = out;                         /* give back unused space */
+#ifdef UniconUnicode
+         /* runs of spaces became tabs: the count drops by the bytes saved */
+         if (IsUniQual(s)) {
+            SetUniQual(result);
+            if (CpCount(s) != CpCountSentinel)
+               SetCpCount(result, CpCount(s) - (StrLen(s) - StrLen(result)));
+            }
+#endif                                  /* UniconUnicode */
          return result;                         /* return new string */
          }
       else {
@@ -379,6 +507,10 @@ void nxttab(C_integer *col, dptr *tablst, dptr endlst, C_integer *last, C_intege
 
 function{1} left(s1,n,s2)
    FstrSetup  /* includes body { */
+
+#ifdef UniconUnicode
+      UqFstr(0, 0, n1)
+#endif                                  /* UniconUnicode */
 
       /*
        * If we are extracting the left part of a large string (not padding),
@@ -634,6 +766,20 @@ function{1} repl(s,n)
 
       MakeStr(resloc, size, &result);
 
+#ifdef UniconUnicode
+      /*
+       * Copies keep their characters unless s starts with a
+       * continuation byte, which could join a cut-off sequence at the
+       * end of the copy before it.
+       */
+      if (IsUniQual(s)) {
+         SetUniQual(result);
+         if (CpCount(s) != CpCountSentinel &&
+             ((unsigned char)StrLoc(s)[0] & 0xC0) != 0x80)
+            SetCpCount(result, CpCount(s) * n);
+         }
+#endif                                  /* UniconUnicode */
+
       /*
        * Fill the allocated area with copies of s.
        */
@@ -773,6 +919,10 @@ end
 
 function{1} right(s1,n,s2)
    FstrSetup  /* includes body { */
+
+#ifdef UniconUnicode
+      UqFstr(n1 - n, n - n1, n)
+#endif                                  /* UniconUnicode */
       /*
        * If we are extracting the right part of a large string (not padding),
        * just construct a descriptor.
@@ -838,6 +988,46 @@ function{1} trim(s,c,ends)
    body {
       char *sloc;
       C_integer slen;
+
+#ifdef UniconUnicode
+      /*
+       * On a tagged string, walk by character: a multi-byte character
+       * is never in c, so trimming never cuts inside one. One forward
+       * walk finds where the kept part starts and ends.
+       */
+      if (IsUniQual(s)) {
+         unsigned char *b = (unsigned char *)StrLoc(s);
+         word blen = StrLen(s), bpos = 0, start = 0, end, ncps = 0, keep = 0;
+         int w, multi = 0;
+
+         if (ends > -1)
+            while (bpos < blen) {
+               w = uq_char_width(b + bpos, blen - bpos);
+               if (!UqInCset(b + bpos, w, c))
+                  break;
+               bpos += w;
+               }
+         start = end = bpos;
+         while (bpos < blen) {
+            w = uq_char_width(b + bpos, blen - bpos);
+            bpos += w;
+            ncps++;
+            if (w > 1)
+               multi = 1;   /* never trimmed, so inside the kept part */
+            if (ends > 0 || !UqInCset(b + bpos - w, w, c)) {
+               end = bpos;
+               keep = ncps;
+               }
+            }
+         StrLoc(result) = (char *)b + start;
+         SetStrLen(result, end - start);
+         if (multi) {      /* ASCII is never tagged */
+            SetUniQual(result);
+            SetCpCount(result, keep);
+            }
+         return result;
+         }
+#endif                                  /* UniconUnicode */
 
       slen = StrLen(s);
       /*

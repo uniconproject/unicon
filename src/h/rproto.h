@@ -966,6 +966,11 @@ int     kbhit           (void);
 int     nthcmp          (dptr d1,dptr d2);
 void    nxttab          (C_integer *col, dptr *tablst, dptr endlst,
                            C_integer *last, C_integer *interval);
+#ifdef UniconUnicode
+int     uq_pad          (dptr s1, dptr s2, word a, word b, word n,
+                           dptr result);
+void    uq_substr       (dptr s, word from, word cnt, dptr result);
+#endif                                  /* UniconUnicode */
 int     order           (dptr dp, int sortType);
 int     pathFind        (char target[], char buf[], int n);
 int     printable       (int c);

@@ -1,0 +1,31 @@
+# Scanning on a tagged subject: positions are codepoints, the default
+# starting position is &pos, and a multi-byte character is never a
+# member of a cset.
+
+procedure main()
+   local s
+   s := "héllo wörld"
+
+   write(s ? (tab(6), upto('o')) | "upto fails")
+   write(s ? upto('o'))
+   every writes(upto('lo', s), " "); write()
+   write(any('h', s), " ", (s ? (tab(2), any('é'))) | "any é fails")
+   s ? { tab(2); write(any('e') | "any e fails") }
+   write(bal('b', '(', ')', "é(a)b"))
+   write(many('hé', s) | "many fails")
+   write(many('h', s))
+
+   every writes(find("", "éa"), " "); write()
+   every writes(find("o", s), " "); write()
+   "aéaxa" ? { tab(3); every writes(find("a"), " "); write() }
+   write(find("\xc3", "é") | "find byte fails")
+   write(match("hé", s))
+   write(match("\xc3", "éa") | "match byte fails")
+   write(match(char(195) || char(169), "éa"))
+
+   s ? { ="hé"; write(&pos) }
+   s ? { write(="h\xc3" | "=byte fails") }
+   s ? { &pos := -1; write(&pos) }
+   s ? { &pos := 0; write(&pos) }
+   s ? { tab(3); write(tab(0)) }
+end

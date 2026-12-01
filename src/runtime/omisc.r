@@ -273,6 +273,10 @@ operator{*} = tabmat(x)
 
          char * pattern_subject;
          int subject_len;
+#ifdef UniconUnicode
+         word uq_from, uq_n;
+         struct descrip uq_res;         /* suspended at once, not tended */
+#endif                                  /* UniconUnicode */
 #if !ConcurrentCOMPILER
          CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
@@ -288,6 +292,41 @@ operator{*} = tabmat(x)
          pattern = (struct b_pattern *)BlkD(x, Pattern);
          pattern_subject = StrLoc(k_subject);
          subject_len = StrLen(k_subject);
+
+#ifdef UniconUnicode
+         /*
+          * Patterns match bytes, and internal_match moves &pos itself as
+          *  a byte cursor. On a tagged &subject, &pos counts characters:
+          *  hand it the byte cursor, then count the characters matched,
+          *  and take a match only if it ends on a character boundary, as
+          *  =s does.
+          */
+         if (IsUniQual(k_subject)) {
+            unsigned char *uq_b = (unsigned char *)pattern_subject;
+            uq_from = uq_seek_cp(uq_b, subject_len, k_pos - 1);
+            k_pos = uq_from + 1;
+            if (internal_match(pattern_subject, subject_len,
+                   pattern->stck_size, x, phead, &start, &stop, k_pos, 1)
+                && (uq_b = (unsigned char *)StrLoc(k_subject),  /* may move */
+                    uq_n = uq_span(uq_b, subject_len, uq_from, stop)) >= 0) {
+               k_pos = oldpos + uq_n;
+               EVVal(k_pos, E_Spos);
+               MakeStr(StrLoc(k_subject) + start, stop - start, &uq_res);
+               uq_n = uq_span(uq_b, subject_len, start, stop);
+               if (uq_n >= 0 && uq_n < stop - start) {
+                  SetUniQual(uq_res);
+                  if ((uword)uq_n <= CpCountMax)
+                     SetCpCount(uq_res, uq_n);
+                  }
+               suspend uq_res;
+               }
+            if (oldpos > UqPosLen(k_subject) + 1)
+               runerr(205, kywd_pos);
+            k_pos = oldpos;
+            EVVal(k_pos, E_Spos);
+            fail;
+            }
+#endif                                  /* UniconUnicode */
 
          /*
           * runs a pattern match in the Anchored Mode and returns
@@ -340,6 +379,39 @@ operator{*} = tabmat(x)
           */
          i = k_pos;
 
+#ifdef UniconUnicode
+         /*
+          * On a tagged &subject, &pos counts characters: compare at the
+          * byte offset of &pos, advance &pos by the characters matched,
+          * and fail if the match would end inside a character.
+          */
+         if (IsUniQual(k_subject)) {
+            unsigned char *uq_b = (unsigned char *)StrLoc(k_subject);
+            word uq_blen = StrLen(k_subject);
+            word uq_bpos = uq_seek_cp(uq_b, uq_blen, i - 1), uq_n;
+
+            if (uq_blen - uq_bpos < StrLen(x))
+               fail;
+            if (memcmp(StrLoc(x), uq_b + uq_bpos, StrLen(x)) != 0)
+               fail;
+            uq_n = uq_span(uq_b, uq_blen, uq_bpos, uq_bpos + StrLen(x));
+            if (uq_n < 0)
+               fail;
+            k_pos += uq_n;
+            EVVal(k_pos, E_Spos);
+
+            suspend x;
+
+            if (i > UqPosLen(k_subject) + 1)
+               runerr(205, kywd_pos);
+            else {
+               k_pos = i;
+               EVVal(k_pos, E_Spos);
+               }
+            fail;
+            }
+#endif                                  /* UniconUnicode */
+
          /*
           * Fail if &subject[&pos:0] is not of sufficient length to contain x.
           */
@@ -371,9 +443,10 @@ operator{*} = tabmat(x)
          suspend x;
 
          /*
-          * tabmat has been resumed, restore &pos and fail.
+          * tabmat has been resumed, restore &pos and fail. &subject may
+          *  have changed meanwhile, and a tagged one counts characters.
           */
-         if (i > StrLen(k_subject) + 1)
+         if (i > UqPosLen(k_subject) + 1)
             runerr(205, kywd_pos);
          else {
             k_pos = i;

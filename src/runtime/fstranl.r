@@ -110,6 +110,21 @@ function{0,1} any(c,s,i,j)
    if !cnv:tmp_cset(c) then
       runerr(104,c)
    body {
+#ifdef UniconUnicode
+      if (IsUniQual(s)) {
+         unsigned char *uq_b;
+         word uq_bpos;
+         UqBounds(s, i, j)
+         if (uq_ii == uq_jj)
+            fail;
+         uq_b = (unsigned char *)StrLoc(s);
+         uq_bpos = uq_seek_cp(uq_b, StrLen(s), uq_ii - 1);
+         if (!UqInCset(uq_b + uq_bpos,
+                       uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos), c))
+            fail;
+         return C_integer uq_ii + 1;
+         }
+#endif                                  /* UniconUnicode */
       if (cnv_i == cnv_j)
          fail;
       if (!Testb(StrLoc(s)[cnv_i-1], c))
@@ -136,6 +151,38 @@ function{*} bal(c1,c2,c3,s,i,j)
       C_integer cnt;
       char c;
       CURTSTATVAR();
+
+#ifdef UniconUnicode
+      /*
+       * A multi-byte character is in none of c1, c2 or c3, so it is
+       * never a stopping point and never opens or closes a pair.
+       */
+      if (IsUniQual(s)) {
+         unsigned char *uq_b;
+         word uq_bpos;
+         int uq_w;
+         UqBounds(s, i, j)
+         uq_bpos = uq_seek_cp((unsigned char *)StrLoc(s), StrLen(s), uq_ii - 1);
+         cnt = 0;
+         while (uq_ii < uq_jj) {
+            uq_b = (unsigned char *)StrLoc(s);   /* may move across suspend */
+            uq_w = uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos);
+            if (cnt == 0 && UqInCset(uq_b + uq_bpos, uq_w, c1)) {
+               suspend C_integer uq_ii;
+               uq_b = (unsigned char *)StrLoc(s);
+               }
+            if (UqInCset(uq_b + uq_bpos, uq_w, c2))
+               cnt++;
+            else if (UqInCset(uq_b + uq_bpos, uq_w, c3))
+               cnt--;
+            if (cnt < 0)
+               fail;
+            uq_bpos += uq_w;
+            uq_ii++;
+            }
+         fail;
+         }
+#endif                                  /* UniconUnicode */
 
       /*
        * Loop through characters in s[i:j].  When a character in c2
@@ -403,6 +450,25 @@ function{*} upto(c,s,i,j)
    body {
       C_integer tmp;
       CURTSTATVAR();
+
+#ifdef UniconUnicode
+      if (IsUniQual(s)) {
+         unsigned char *uq_b;
+         word uq_bpos;
+         int uq_w;
+         UqBounds(s, i, j)
+         uq_bpos = uq_seek_cp((unsigned char *)StrLoc(s), StrLen(s), uq_ii - 1);
+         while (uq_ii < uq_jj) {
+            uq_b = (unsigned char *)StrLoc(s);   /* may move across suspend */
+            uq_w = uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos);
+            if (UqInCset(uq_b + uq_bpos, uq_w, c))
+               suspend C_integer uq_ii;
+            uq_bpos += uq_w;
+            uq_ii++;
+            }
+         fail;
+         }
+#endif                                  /* UniconUnicode */
 
       /*
        * Look through s[i:j] and suspend position of each occurrence of

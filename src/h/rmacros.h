@@ -451,18 +451,52 @@ static inline word uq_span(const unsigned char *bytes, word blen,
 #define UqInCset(p, w, c) ((w) == 1 && Testb(ToAscii(*(p)), (c)))
 
 /*
+ * A key identifying the character at p (w bytes, from uq_char_width):
+ * its codepoint when well formed, otherwise a value above the
+ * codepoint range made from its bytes, so a malformed byte or an
+ * overlong sequence never equals a real codepoint.
+ * The bytes are at least 0x80, so adding 0x110000 puts them past the
+ * last codepoint; the sum fits a 32-bit word and is distinct per
+ * byte sequence.
+ */
+#define UqRawKey(raw)   ((word)((uword)(raw) + 0x110000))
+static inline word uq_char_key(const unsigned char *p, int w)
+   {
+   word cp;
+   uword raw = 0;
+   int k;
+   for (k = 0; k < w; k++)
+      raw = (raw << 8) | p[k];
+   if (w == 1)
+      return p[0] < 0x80 ? (word)p[0] : UqRawKey(raw);
+   cp = p[0] & (0x7F >> w);
+   for (k = 1; k < w; k++)
+      cp = (cp << 6) | (p[k] & 0x3F);
+   if ((w == 2 && cp < 0x80) || (w == 3 && cp < 0x800) ||
+       (w == 4 && cp < 0x10000) || (cp >= 0xD800 && cp <= 0xDFFF) ||
+       cp > 0x10FFFF)
+      return UqRawKey(raw);
+   return cp;
+   }
+
+/* Tag s, with its count, if it holds a multi-byte character. */
+#define UqTagIfMulti(s) \
+   do { \
+      word uq_ncps; \
+      if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) { \
+         SetUniQual(s); \
+         if ((uword)uq_ncps <= CpCountMax) SetCpCount(s, uq_ncps); \
+         } \
+      } while (0)
+
+/*
  * Opt-in tagging for a just-read string, gated on Fs_Unicode (open "i").
  * s is a struct descrip; status is the file status word.
  */
 #define UqMaybeTagRead(s, status) \
    do { \
-      if ((status) & Fs_Unicode) { \
-         word uq_ncps; \
-         if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) { \
-            SetUniQual(s); \
-            if ((uword)uq_ncps <= CpCountMax) SetCpCount(s, uq_ncps); \
-            } \
-         } \
+      if ((status) & Fs_Unicode) \
+         UqTagIfMulti(s); \
       } while (0)
 
 /*

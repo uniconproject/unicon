@@ -42,6 +42,11 @@ function{0,1+} move(i)
       else
 #endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
+#ifdef UniconUnicode
+      /* a character position past the end would seek outside &subject */
+      if (IsUniQual(k_subject) && k_pos > uq_total + 1)
+         runerr(205, kywd_pos);
+#endif                                  /* UniconUnicode */
 
       /*
        * If attempted move is past either end of the string, fail.
@@ -189,6 +194,11 @@ function{0,1+} tab(i)
       else
 #endif                                  /* UniconUnicode */
          uq_total = StrLen(k_subject);
+#ifdef UniconUnicode
+      /* a character position past the end would seek outside &subject */
+      if (IsUniQual(k_subject) && k_pos > uq_total + 1)
+         runerr(205, kywd_pos);
+#endif                                  /* UniconUnicode */
 
       /*
        * Convert i to an absolute position.

@@ -101,9 +101,9 @@
              * then we can access it via our reference to &pos, rather than
              * needing to lookup the curtstate to find the former global.
              */
-            i = cvpos((long)i, StrLen(*(VarLoc(x)+1)));
+            i = cvpos((long)i, UqPosLen(*(VarLoc(x)+1)));
 #else                                   /* MultiProgram || ConcurrentCOMPILER */
-            i = cvpos((long)i, StrLen(k_subject));
+            i = cvpos((long)i, UqPosLen(k_subject));
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */
 
             if (i == CvtFail)

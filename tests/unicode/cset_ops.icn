@@ -1,0 +1,34 @@
+# ++, ** and -- on codepoint csets merge the range lists; the result is
+# tagged if either operand is.
+
+procedure show(label, c)
+   write(label, ": ", *c, " ", image(c))
+   return
+end
+
+procedure main()
+   local a, b, cyr
+
+   a := 'aéшщъ'
+   b := 'bщъыё'
+   show("union", a ++ b)
+   show("inter", a ** b)
+   show("diff", a -- b)
+   show("rdiff", b -- a)
+   show("with bytes", a ++ 'xyz')
+   show("inter bytes", a ** 'abc')
+   show("self diff", a -- a)
+   show("bytes only", 'xyz' ++ 'q')
+   show("string arg", "ш" ++ 'a')
+
+   write("commutes: ", if a ++ b === b ++ a then "yes" else "no")
+   write("diff law: ", if (a ++ b) -- b === a -- b then "yes" else "no")
+   write("adjacent merge: ",
+         if 'абвгд' ++ 'еёж' === 'абвгдеёж' then "yes" else "no")
+   write("refill: ",
+         if ('абвгдеж' -- 'в') ++ 'в' === 'абвгдеж' then "yes" else "no")
+
+   cyr := 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'
+   show("vowels", cyr ** 'аеёиоуыэюя')
+   write("consonants: ", *(cyr -- 'аеёиоуыэюя'))
+end

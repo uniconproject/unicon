@@ -28,4 +28,21 @@ procedure main()
    s ? { &pos := -1; write(&pos) }
    s ? { &pos := 0; write(&pos) }
    s ? { tab(3); write(tab(0)) }
+
+   # =s resumed after &subject changed checks &pos against the new
+   # subject in its own units
+   &error := -1
+   "abcdefgh" ? { move(7); (="h" & (&subject := "éééé") & &fail) }
+   write("=s resumed past a shorter tagged subject: ", &errornumber)
+   &error := 0
+   "éab" ? { move(2); (="b" & (&subject := char(195) || char(169)) & &fail) |
+      write("=s resumed on an untagged subject: ", &pos) }
+
+   # =p matches bytes, sets &pos in characters, and fails inside one
+   s := repl("😀", 6)
+   s ? { write("=Len(23): ", (=Len(23) & "match") | "fails")
+         y := =Len(8); write("=Len(8): ", &pos, " ", *y)
+         write("then tab(0): ", *tab(0)) }
+   "ééxyz" ? { move(2); write("=x after é: ", =("x" || Len(1)), " ", &pos) }
+   "ééxyz" ? { move(1); (=Len(2) & &fail) | write("=p resumed: ", &pos) }
 end

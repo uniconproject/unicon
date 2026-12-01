@@ -3379,6 +3379,27 @@ int cs_hi_member(struct b_cset *b, unsigned int cp)
    return 0;
    }
 
+/*
+ * cs_test_wide - is the w-byte character at p (w > 1) in b? Its
+ *  codepoint is tested in the bitmap below 256 and in the ranges
+ *  above. A malformed sequence (overlong, a surrogate, or above
+ *  U+10FFFF) stands for its bytes, as in cs_from_str: its lead byte is
+ *  tested in the bitmap.
+ */
+int cs_test_wide(const unsigned char *p, int w, struct b_cset *b)
+   {
+   unsigned int cp = uq_decode(p, w);
+
+   if (!UqWellFormed(cp, w))
+      cp = p[0];
+
+   if (cp < 256)
+      return (b->bits[cp >> LogIntBits] >> (cp & BitOffMask)) & 1u;
+   if (cp > CsMaxCp)
+      return 0;
+   return cs_hi_member(b, cp);
+   }
+
 static int cs_bitcount(struct b_cset *b)
    {
    int i, n = 0;
@@ -3398,7 +3419,9 @@ static int cs_cpcmp(const void *a, const void *b)
 
 /*
  * cs_from_str - make d the cset of the characters of the tagged string
- *  s. A malformed byte is a member by its byte value. As for a cset
+ *  s. A malformed byte is a member by its byte value, and so is each
+ *  byte of a malformed sequence (overlong, a surrogate, or above
+ *  U+10FFFF), as icont reads cset literals. As for a cset
  *  literal, the result is tagged Cs_Uni only if s holds a well-formed
  *  multi-byte sequence; stray high bytes alone (event codes such as
  *  "\243") give a byte cset.
@@ -3423,6 +3446,10 @@ int cs_from_str(dptr s, struct b_cset *cbuf, dptr d)
    while (pos < blen) {
       w = uq_char_width(p + pos, blen - pos);
       cp = (w == 1) ? p[pos] : uq_decode(p + pos, w);
+      if (w > 1 && !UqWellFormed(cp, w)) {
+         w = 1;
+         cp = p[pos];
+         }
       if (w > 1)
          multi = 1;
       pos += w;

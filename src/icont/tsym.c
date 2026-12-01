@@ -187,14 +187,19 @@ static void putglob(char *id, int id_type, int n_args)
  * mechanism (constout/Op_Con's getoct()) with zero format changes
  * needed; see link.h/tsym.h for where it's defined.
  *
+ * A cset literal with a non-ASCII byte is marked the same way; the
+ * linker (lcode.c) reads it as codepoints only if the mark is there and
+ * the bytes hold well-formed multi-byte UTF-8.
+ *
  * With -b (bytelits) no literal is tagged: every string literal stays a
- * byte string, as in a build without Unicode.
+ * byte string and every cset literal a byte cset, as in a build without
+ * Unicode.
  */
 int putlit(char *id, int idtype, int len)
    {
    register struct tcentry *ptr;
 
-   if (idtype == F_StrLit && !bytelits) {
+   if ((idtype == F_StrLit || idtype == F_CsetLit) && !bytelits) {
 #ifdef UniconUnicode
       register int uq_i;
       for (uq_i = 0; uq_i < len; uq_i++)

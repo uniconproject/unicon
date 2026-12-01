@@ -315,6 +315,39 @@ operator{*} = tabmat(x)
           */
          i = k_pos;
 
+#ifdef UniconUnicode
+         /*
+          * On a tagged &subject, &pos counts characters: compare at the
+          * byte offset of &pos, advance &pos by the characters matched,
+          * and fail if the match would end inside a character.
+          */
+         if (IsUniQual(k_subject)) {
+            unsigned char *uq_b = (unsigned char *)StrLoc(k_subject);
+            word uq_blen = StrLen(k_subject);
+            word uq_bpos = uq_seek_cp(uq_b, uq_blen, i - 1), uq_n;
+
+            if (uq_blen - uq_bpos < StrLen(x))
+               fail;
+            if (memcmp(StrLoc(x), uq_b + uq_bpos, StrLen(x)) != 0)
+               fail;
+            uq_n = uq_span(uq_b, uq_blen, uq_bpos, uq_bpos + StrLen(x));
+            if (uq_n < 0)
+               fail;
+            k_pos += uq_n;
+            EVVal(k_pos, E_Spos);
+
+            suspend x;
+
+            if (i > UqPosLen(k_subject) + 1)
+               runerr(205, kywd_pos);
+            else {
+               k_pos = i;
+               EVVal(k_pos, E_Spos);
+               }
+            fail;
+            }
+#endif                                  /* UniconUnicode */
+
          /*
           * Fail if &subject[&pos:0] is not of sufficient length to contain x.
           */

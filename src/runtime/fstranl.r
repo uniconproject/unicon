@@ -140,8 +140,18 @@ end
 
 function{*} bal(c1,c2,c3,s,i,j)
    str_anal( s, i, j )
+#ifdef UniconUnicode
+   /*
+    * c1 stays null when omitted: on a tagged subject that means every
+    *  character, not just the 256 of &cset.
+    */
+   if is:null(c1) then inline { }
+   else if !cnv:tmp_cset(c1) then
+      runerr(104,c1)
+#else                                   /* UniconUnicode */
    if !def:tmp_cset(c1,k_cset) then
       runerr(104,c1)
+#endif                                  /* UniconUnicode */
    if !def:tmp_cset(c2,lparcs) then
       runerr(104,c2)
    if !def:tmp_cset(c3,rparcs) then
@@ -154,8 +164,8 @@ function{*} bal(c1,c2,c3,s,i,j)
 
 #ifdef UniconUnicode
       /*
-       * A multi-byte character is in none of c1, c2 or c3, so it is
-       * never a stopping point and never opens or closes a pair.
+       * Each character is tested by codepoint (UqInCset). An omitted c1
+       * accepts every character.
        */
       if (IsUniQual(s)) {
          unsigned char *uq_b;
@@ -167,7 +177,8 @@ function{*} bal(c1,c2,c3,s,i,j)
          while (uq_ii < uq_jj) {
             uq_b = (unsigned char *)StrLoc(s);   /* may move across suspend */
             uq_w = uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos);
-            if (cnt == 0 && UqInCset(uq_b + uq_bpos, uq_w, c1)) {
+            if (cnt == 0 &&
+                (is:null(c1) || UqInCset(uq_b + uq_bpos, uq_w, c1))) {
                suspend C_integer uq_ii;
                uq_b = (unsigned char *)StrLoc(s);
                }
@@ -181,6 +192,10 @@ function{*} bal(c1,c2,c3,s,i,j)
             uq_ii++;
             }
          fail;
+         }
+      if (is:null(c1)) {                /* omitted: &cset */
+         c1.dword = D_Cset;
+         BlkLoc(c1) = (union block *)&k_cset;
          }
 #endif                                  /* UniconUnicode */
 
@@ -321,11 +336,8 @@ function{0,1} many(c,s,i,j)
        * discarding str_anal's byte-based cnv_i/cnv_j, then walks
        * codepoint-by-codepoint via the shared uq_scan/uq_seek_cp/
        * uq_char_width helpers (rmacros.h) instead of raw byte
-       * indexing. A multi-byte codepoint can never test true against
-       * a plain cset (only represents codepoints 0-255), so it always
-       * correctly ends the run rather than needing its own cset logic
-       * -- a b_unicset counterpart (design doc §8) would be needed to
-       * do anything more than that.
+       * indexing. Each character is tested by codepoint (UqInCset):
+       * 0-255 in the cset's bitmap, above that in its ranges.
        */
 #ifdef UniconUnicode
       if (IsUniQual(s)) {

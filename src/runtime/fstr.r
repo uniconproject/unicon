@@ -1178,14 +1178,14 @@ function{1} trim(s,c,ends)
 
 #ifdef UniconUnicode
       /*
-       * On a tagged string, walk by character: a multi-byte character
-       * is never in c, so trimming never cuts inside one. One forward
-       * walk finds where the kept part starts and ends.
+       * On a tagged string, walk by character, so trimming never cuts
+       * inside one. One forward walk finds where the kept part starts
+       * and ends, and whether it holds a multi-byte character.
        */
       if (IsUniQual(s)) {
          unsigned char *b = (unsigned char *)StrLoc(s);
          word blen = StrLen(s), bpos = 0, start = 0, end, ncps = 0, keep = 0;
-         int w, multi = 0;
+         int w, multi = 0, kmulti = 0;
 
          if (ends > -1)
             while (bpos < blen) {
@@ -1200,15 +1200,16 @@ function{1} trim(s,c,ends)
             bpos += w;
             ncps++;
             if (w > 1)
-               multi = 1;   /* never trimmed, so inside the kept part */
+               multi = 1;
             if (ends > 0 || !UqInCset(b + bpos - w, w, c)) {
                end = bpos;
                keep = ncps;
+               kmulti = multi;   /* in the kept part, not just trimmed */
                }
             }
          StrLoc(result) = (char *)b + start;
          SetStrLen(result, end - start);
-         if (multi) {      /* ASCII is never tagged */
+         if (kmulti) {     /* ASCII is never tagged */
             SetUniQual(result);
             SetCpCount(result, keep);
             }

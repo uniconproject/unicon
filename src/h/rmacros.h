@@ -428,6 +428,15 @@ static inline unsigned int uq_decode(const unsigned char *p, int w)
 #define UqEncLen(cp) \
    ((cp) < 0x80 ? 1 : (cp) < 0x800 ? 2 : (cp) < 0x10000 ? 3 : 4)
 
+/*
+ * Is cp, decoded from w bytes, a well-formed UTF-8 character: not
+ * overlong, not a surrogate, not above U+10FFFF? The same rule as
+ * icont's for cset literals.
+ */
+#define UqWellFormed(cp, w) \
+   (UqEncLen(cp) == (w) && ((cp) < 0xD800 || (cp) > 0xDFFF) && \
+    (cp) <= 0x10FFFF)
+
 /* Write cp as UTF-8 at q; return the number of bytes written. */
 static inline int uq_encode(unsigned int cp, char *q)
    {
@@ -481,10 +490,14 @@ static inline word uq_span(const unsigned char *bytes, word blen,
     uq_walk_count((unsigned char *)StrLoc(d), StrLen(d)))
 
 /*
- * Membership of the character at p (w bytes wide) in a 256-bit cset
- * descriptor c. A multi-byte character is never a member.
+ * Membership of the character at p (w bytes wide, from uq_char_width)
+ * in the cset descriptor c. A one-byte character, a stray byte
+ * included, tests its byte value in the bitmap; a multi-byte one
+ * tests its codepoint (cs_test_wide).
  */
-#define UqInCset(p, w, c) ((w) == 1 && Testb(ToAscii(*(p)), (c)))
+#define UqInCset(p, w, c) \
+   ((w) == 1 ? Testb(ToAscii(*(p)), (c)) : \
+    cs_test_wide((const unsigned char *)(p), (w), BlkD(c,Cset)))
 
 /*
  * A key identifying the character at p (w bytes, from uq_char_width):

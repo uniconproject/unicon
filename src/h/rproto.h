@@ -967,6 +967,9 @@ int     nthcmp          (dptr d1,dptr d2);
 void    nxttab          (C_integer *col, dptr *tablst, dptr endlst,
                            C_integer *last, C_integer *interval);
 #ifdef UniconUnicode
+int     uq_has_high     (dptr s);
+int     uq_map          (dptr s1, dptr s2, dptr s3, dptr result);
+int     uq_map_tagged   (dptr s1, dptr s2, dptr s3, dptr result);
 int     uq_pad          (dptr s1, dptr s2, word a, word b, word n,
                            dptr result);
 void    uq_substr       (dptr s, word from, word cnt, dptr result);

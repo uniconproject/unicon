@@ -563,6 +563,152 @@ end
  * calls identifiably use a first argument of length 1, e.g. map(move(1)).
  */
 
+#ifdef UniconUnicode
+/*
+ * map() on tagged strings: s2 and s3 are paired by character, not by
+ * byte. The pairs are sorted by key; for a key that appears more than
+ * once in s2, the last pair wins, as in the byte version.
+ */
+struct uq_mapent {
+   word key;            /* character of s2 */
+   word idx;            /* its index in s2, to keep the last duplicate */
+   word off;            /* byte offset of the paired character in s3 */
+   int w;               /* its width */
+   };
+
+static int uq_mapcmp(const void *a, const void *b)
+   {
+   const struct uq_mapent *x = a, *y = b;
+   if (x->key != y->key)
+      return x->key < y->key ? -1 : 1;
+   return x->idx < y->idx ? -1 : x->idx > y->idx;
+   }
+
+static struct uq_mapent *uq_maplook(struct uq_mapent *t, word n, word key)
+   {
+   word lo = 0, hi = n - 1;
+   while (lo <= hi) {
+      word mid = (lo + hi) / 2;
+      if (t[mid].key == key)
+         return t + mid;
+      if (t[mid].key < key)
+         lo = mid + 1;
+      else
+         hi = mid - 1;
+      }
+   return NULL;
+   }
+
+/*
+ * Returns 1, 0 if out of memory, -1 if *s2 ~= *s3 in characters, or
+ * -2 if the result would be too long.
+ */
+int uq_map(dptr s1, dptr s2, dptr s3, dptr result)
+   {
+   unsigned char *b1, *b2, *b3;
+   word l1 = StrLen(*s1), l2 = StrLen(*s2), l3 = StrLen(*s3);
+   word n2, p2, p3, i, n, rlen, p1;
+   struct uq_mapent *t, *e;
+   char *buf;
+
+   b2 = (unsigned char *)StrLoc(*s2);
+   b3 = (unsigned char *)StrLoc(*s3);
+   n2 = uq_walk_count(b2, l2);
+   if (n2 != uq_walk_count(b3, l3))
+      return -1;
+
+   t = malloc((n2 ? n2 : 1) * sizeof(struct uq_mapent));
+   if (t == NULL)
+      return 0;
+   for (i = p2 = p3 = 0; i < n2; i++) {
+      int w2 = uq_char_width(b2 + p2, l2 - p2);
+      int w3 = uq_char_width(b3 + p3, l3 - p3);
+      t[i].key = uq_char_key(b2 + p2, w2);
+      t[i].idx = i;
+      t[i].off = p3;
+      t[i].w = w3;
+      p2 += w2;
+      p3 += w3;
+      }
+   qsort(t, n2, sizeof(struct uq_mapent), uq_mapcmp);
+   for (i = n = 0; i < n2; i++) {         /* keep the last duplicate */
+      if (n > 0 && t[n-1].key == t[i].key)
+         n--;
+      t[n++] = t[i];
+      }
+
+   b1 = (unsigned char *)StrLoc(*s1);
+   for (rlen = p1 = 0; p1 < l1; ) {
+      int w1 = uq_char_width(b1 + p1, l1 - p1);
+      e = uq_maplook(t, n, uq_char_key(b1 + p1, w1));
+      rlen += e ? e->w : w1;
+      p1 += w1;
+      }
+   if (rlen > MaxStrLen) {
+      free(t);
+      return -2;
+      }
+
+   buf = alcstr(NULL, rlen);
+   if (buf == NULL) {
+      free(t);
+      return 0;
+      }
+   b1 = (unsigned char *)StrLoc(*s1);    /* alcstr can move s1 and s3 */
+   b3 = (unsigned char *)StrLoc(*s3);
+   for (rlen = p1 = 0; p1 < l1; ) {
+      int w1 = uq_char_width(b1 + p1, l1 - p1), k;
+      e = uq_maplook(t, n, uq_char_key(b1 + p1, w1));
+      if (e)
+         for (k = 0; k < e->w; k++)
+            buf[rlen++] = b3[e->off + k];
+      else
+         for (k = 0; k < w1; k++)
+            buf[rlen++] = b1[p1 + k];
+      p1 += w1;
+      }
+   free(t);
+   StrLoc(*result) = buf;
+   SetStrLen(*result, rlen);
+   UqTagIfMulti(*result);
+   return 1;
+   }
+
+/*
+ * map(s1, s2, s3) when an argument is tagged: s2 and s3 are converted
+ * to strings and, unless both are all ASCII, s1 is mapped by
+ * character. Returns 1 with *result set, 2 when the byte table in
+ * map() can do it (s2 and s3 all ASCII), -3 or -4 when s2 or s3 is
+ * not a string, or what uq_map returns.
+ */
+int uq_map_tagged(dptr s1, dptr s2, dptr s3, dptr result)
+   {
+   tended struct descrip u2, u3;
+
+   u2 = *s2;
+   u3 = *s3;
+   if (!cnv_str(&u2, &u2))
+      return -3;
+   if (!cnv_str(&u3, &u3))
+      return -4;
+   if (!IsUniQual(u2) && !IsUniQual(u3) && !uq_has_high(&u2) &&
+       !uq_has_high(&u3))
+      return 2;
+   return uq_map(s1, &u2, &u3, result);
+   }
+
+/* Does s hold a byte that is not ASCII? */
+int uq_has_high(dptr s)
+   {
+   word k;
+   for (k = 0; k < StrLen(*s); k++)
+      if (StrLoc(*s)[k] & 0x80)
+         return 1;
+   return 0;
+   }
+#endif                                  /* UniconUnicode */
+
+
 "map(s1,s2,s3) - map s1, using s2 and s3."
 
 function{1} map(s1,s2,s3)
@@ -634,6 +780,31 @@ function{1} map(s1,s2,s3)
          }
 #endif                                  /* !COMPILER */
 
+#ifdef UniconUnicode
+      /*
+       * A tagged argument goes to uq_map_tagged, which maps by
+       * character unless s2 and s3 are all ASCII. Its descriptors
+       * live there, so a map() of untagged strings costs no more
+       * than before.
+       */
+      if (IsUniQual(s1) || IsUniQual(s2) || IsUniQual(s3)) {
+         switch (uq_map_tagged(&s1, &s2, &s3, &result)) {
+            case 1:
+               return result;
+            case -1:
+               runerr(208);
+            case -2:
+               runerr(306);
+            case -3:
+               runerr(103, s2);
+            case -4:
+               runerr(103, s3);
+            case 0:
+               runerr(0);
+            }
+         }
+#endif                                  /* UniconUnicode */
+
       /*
        * If s2 and s3 are the same as for the last call of map,
        *  the current values in maptab can be used. Otherwise, the
@@ -697,6 +868,13 @@ function{1} map(s1,s2,s3)
       while (slen-- > 0)
          *str2++ = maptab[(*str1++)&0377];
 
+#ifdef UniconUnicode
+      /* only ASCII bytes changed, to ASCII: characters are unchanged */
+      if (IsUniQual(s1)) {
+         SetUniQual(result);
+         SetCpCount(result, CpCount(s1));
+         }
+#endif                                  /* UniconUnicode */
       return result;
       }
 end

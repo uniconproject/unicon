@@ -119,52 +119,25 @@ struct b_real {                 /* real block */
    };
 #endif                                  /* DescriptorDouble */
 
+#ifdef UniconUnicode
+struct b_csrange {              /* inclusive codepoint range, >= 256 */
+   unsigned int from, to;
+   };
+#endif                                  /* UniconUnicode */
+
 struct b_cset {                 /* cset block */
    word title;                  /*   T_Cset */
+#ifdef UniconUnicode
+   word blksize;                /*   size of block (variable) */
+#endif                                  /* UniconUnicode */
    word size;                   /*   size of cset */
    unsigned int bits[CsetSize];         /*   array of bits */
+#ifdef UniconUnicode
+   unsigned int tag;            /*   Cs_Uni: members are codepoints */
+   unsigned int nranges;        /*   entries used in range[] */
+   struct b_csrange range[1];   /*   sorted, disjoint, non-adjacent */
+#endif                                  /* UniconUnicode */
    };
-
-#ifdef Unicode
- /*
-  * Unicode string block
-  */
-struct b_unistr {
-   word title;                       /* T_UniStr */
-   word size;                        /* size in unicode character units, returned by *s */
-   word lcidx_used;                  /* cache: last unicode character index used  */
-   word lbidx_used;                  /* cache: last byte index used */
-   char bsize;                       /* The number of characters in each cbindex block below,
-                                      * k=1, 2,...,32
-                                      */
-   char encoding;                    /* In case we go beyound UTF-8, for now this field will
-                                      * always be set to 1. 0 represents "pure" ASCII
-                                      */
-   /* char ielemsize; */             /* index element size, maybe inferrable from size */
-   char reserved[6];                 /* explicit alighnment to 8-byte */
-   union cbindex {                   /* mapping of characters to their byte indicies in sd below */
-   char c[16];                       /* for short strings, this in-place table will be used */
-   struct sdescrip sdb               /* if size>16, allocate indexes in string region */
-   } u;
-
-   /*
-    * The actual string data is stored as a conventional string
-    */
-   struct sdescrip sd;
- };
-
- /*
-  * Unicode cset block
-  */
-struct b_unicset {
-   word title;
-   word size;
-   char neg;                         /* is this a negation set */
-   char reserved[7];                 /* explicit alighnment to 8-byte */
-   union block *cset;
-   union block *set;
-   };
-#endif                          /* Unicode */
 
 #if HAVE_LIBSSH
 /*
@@ -1066,6 +1039,9 @@ struct progstate {
    void (*Deref)(dptr,dptr);
    struct b_bignum * (*Alcbignum)(word);
    struct b_cset * (*Alccset)();
+#ifdef UniconUnicode
+   struct b_cset * (*Alccset_n)(word);
+#endif                                  /* UniconUnicode */
    struct b_file * (*Alcfile)(FILE*,int,dptr);
    union block * (*Alchash)(int);
    struct b_slots * (*Alcsegment)(word);

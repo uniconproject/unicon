@@ -13,6 +13,10 @@ struct astkblk  *alcactiv       (void);
 #ifdef MultiProgram
 struct b_cset   *alccset_0      (void);
 struct b_cset   *alccset_1      (void);
+#ifdef UniconUnicode
+struct b_cset   *alccset_n_0    (word n);
+struct b_cset   *alccset_n_1    (word n);
+#endif                                  /* UniconUnicode */
 #undef alcfile
 struct b_file   *alcfile        (FILE *fd,int status,dptr name);
 #define alcfile (curpstate->Alcfile)
@@ -59,6 +63,9 @@ struct b_pelem  *alcpelem_1     (word, word *);
 #endif                                  /* PatternType */
 #else                                   /* MultiProgram */
 struct b_cset   *alccset        (void);
+#ifdef UniconUnicode
+struct b_cset   *alccset_n      (word n);
+#endif                                  /* UniconUnicode */
 struct b_file   *alcfile        (FILE *fd,int status,dptr name);
 union block     *alchash        (int tcode);
 struct b_slots  *alcsegment     (word nslots);

@@ -103,9 +103,19 @@
         * after its opcode, where version 30 padded before the opcode.  The
         * interpreter runs all three.
         */
-       #define IVersion "I12.U.32" IVerSizes
-       #define IPrevVersion "I12.U.31" IVerSizes
-       #define IPrevVersion2 "I12.U.30" IVerSizes
+       #ifdef UniconUnicode
+          /*
+           * Tagged string lengths and the cset block layout differ, so
+           * Unicode icode has its own version and no previous one.
+           */
+          #define IVersion "I12.U.32u" IVerSizes
+          #define IPrevVersion IVersion
+          #define IPrevVersion2 IVersion
+       #else                            /* UniconUnicode */
+          #define IVersion "I12.U.32" IVerSizes
+          #define IPrevVersion "I12.U.31" IVerSizes
+          #define IPrevVersion2 "I12.U.30" IVerSizes
+       #endif                           /* UniconUnicode */
 
 #endif                                  /* COMPILER */
 

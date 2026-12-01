@@ -1,0 +1,58 @@
+#
+# Integer and real arithmetic and comparisons, including the cases the
+#  interpreter does not do inline (zero divisor, overflow, MinLong / -1).
+#
+procedure main()
+   local vals, ops, x, y, line
+   vals := [0, 1, -1, 2, -2, 7, -7, 3, 9223372036854775807,
+            -9223372036854775808, 4611686018427387904, 0.5, -2.5, 1.0, 1e300]
+   ops := ["+", "-", "*", "/", "%", "=", "~=", "<", "<=", ">", ">="]
+   every op := !ops do {
+      write("op ", op)
+      every x := !vals do {
+         line := ""
+         every y := !vals do line ||:= " " || show(op, x, y)
+         write(" ", image(x), ":", line)
+         }
+      }
+end
+
+#
+# Each case is written out, so it goes through the interpreter's inline
+#  arithmetic and comparisons; calling op(x, y) goes to the operator's C
+#  function and is the reference.  A difference shows as direct!=called.
+#
+procedure show(op, x, y)
+   local d, c
+   d := outcome(direct, op, x, y)
+   c := outcome(op, x, y)
+   return if d == c then d else d || "!=" || c
+end
+
+procedure outcome(f, a[])
+   local r
+   &error := 1
+   if r := f!a then {
+      &error := 0
+      return image(r)
+      }
+   if &error = 0 then return "E" || &errornumber
+   &error := 0
+   return "F"
+end
+
+procedure direct(op, x, y)
+   case op of {
+      "+":  return x + y
+      "-":  return x - y
+      "*":  return x * y
+      "/":  return x / y
+      "%":  return x % y
+      "=":  return x = y
+      "~=": return x ~= y
+      "<":  return x < y
+      "<=": return x <= y
+      ">":  return x > y
+      ">=": return x >= y
+      }
+end

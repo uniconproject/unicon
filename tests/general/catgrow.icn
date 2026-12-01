@@ -1,0 +1,52 @@
+#
+# Strings built by repeated ||, which the runtime may extend in place
+#  after the last long result.  Every result must hold its own value.
+#
+procedure main()
+   local s, t, u, a, b, L, T, i, h
+
+   # appends with other strings allocated in between, across collections
+   s := ""
+   every i := 1 to 20000 do {
+      t := map("Line" || i)
+      s ||:= t
+      if i % 5000 = 0 then collect()
+      }
+   write(*s, " ", s[1:30], " ", s[-20:0])
+
+   # two results that share the same long prefix
+   a := repl("a", 300) || "x"
+   u := map("q")
+   b := a || "y"
+   s := a || "z"
+   write(b[-3:0], " ", s[-3:0], " ", a[-3:0])
+
+   # a substring that ends where the long result ends
+   s := ""
+   every s ||:= map(repl("ab", 200) || !"123")
+   t := s[1:100]
+   u := s[-50:0] || "TAIL"
+   s ||:= "END"
+   write(*s, " ", s[-6:0], " ", *u, " ", u[-8:0], " ", t[-4:0])
+
+   # earlier versions kept and checked after the string has grown
+   L := []
+   s := ""
+   every i := 1 to 2000 do {
+      s ||:= map(string(i) || ",")
+      if i % 97 = 0 then put(L, s)
+      }
+   h := 0
+   every t := !L do h := (h * 31 + *t + ord(t[-2])) % 1000003
+   write(*L, " ", h, " ", *s, " ", L[1][-4:0], " ", L[-1][-5:0])
+
+   # prepending and appending in turn
+   s := ""
+   every i := 1 to 3000 do { s := string(i % 10) || s; s ||:= map("Z") }
+   write(*s, " ", s[1:20], " ", s[-10:0])
+
+   # several strings growing at once
+   T := table("")
+   every i := 1 to 30000 do T[i % 7] ||:= map(string(i)) || " "
+   every i := 0 to 6 do write(i, " ", *T[i], " ", T[i][-12:0])
+end

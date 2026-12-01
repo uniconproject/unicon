@@ -1589,6 +1589,7 @@ struct region *newregion(word nbytes, word stdsize)
          rp->free = rp->base = (char *)AllocReg(rp->size);
          if (rp->free != NULL) {
             rp->end = rp->base + rp->size;
+            rp->catfree = rp->catend = NULL;
             rp->next = rp->prev = NULL;
 #ifdef Concurrent
             rp->Tnext=NULL;

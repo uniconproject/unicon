@@ -378,7 +378,7 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 /*
  * Fast paths for the arithmetic and numeric comparison operators.
  *  In the uninstrumented interpreter, when both operands are small
- *  integers (or both are reals stored in the descriptor), do the
+ *  integers (or reals stored in the descriptor, or one of each), do the
  *  operation here instead of calling the C operator.  Anything else,
  *  including integer overflow, a real result that overflows, and
  *  operands that are trapped variables or array elements, goes the
@@ -406,17 +406,39 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 #enddef
 
 #ifdef DescriptorDouble
-#begdef FastRealArith(c_op)
-            else if (lx.dword == D_Real && ly.dword == D_Real) {
-               double r = RealVal(lx) c_op RealVal(ly);
+/*
+ * Reals, and an integer with a real.  Two reals are tested first, as
+ *  the most common case; for one of each, the integer is converted to
+ *  a double, as cnv:C_double does in arith_case's C_double case.
+ */
+#define FastMixed(x, y) (((x).dword == D_Real && (y).dword == D_Integer) || \
+                         ((x).dword == D_Integer && (y).dword == D_Real))
+#define FastDbl(d) ((d).dword == D_Real ? RealVal(d) : (double)IntVal(d))
+
+#begdef FastRealResult(r)
                if (!isinf(r)) {
                   ap[0].dword = D_Real;
                   RealVal(ap[0]) = r;
                   rsp = (word *)ap + 1;
                   break;
                   }
+#enddef
+
+#begdef FastRealArith(c_op)
+            else if (lx.dword == D_Real && ly.dword == D_Real) {
+               double r = RealVal(lx) c_op RealVal(ly);
+               FastRealResult(r)
+               }
+            else if (FastMixed(lx, ly)) {
+               double r = FastDbl(lx) c_op FastDbl(ly);
+               FastRealResult(r)
                }
 #enddef
+
+/*
+ * A comparison returns y; with one operand an integer, y converted to
+ *  a real, as NumComp does.
+ */
 #begdef FastRealComp(c_op)
             else if (lx.dword == D_Real && ly.dword == D_Real) {
                if (RealVal(lx) c_op RealVal(ly)) {
@@ -426,10 +448,35 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
                   }
                goto efail_noev;
                }
+            else if (FastMixed(lx, ly)) {
+               double b = FastDbl(ly);
+               if (FastDbl(lx) c_op b) {
+                  ap[0].dword = D_Real;
+                  RealVal(ap[0]) = b;
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               goto efail_noev;
+               }
+#enddef
+
+/*
+ * Real division: a zero divisor and an infinite result are errors,
+ *  left to the operator.
+ */
+#begdef FastRealDiv()
+            else if ((lx.dword == D_Real && ly.dword == D_Real) || FastMixed(lx, ly)) {
+               double b = FastDbl(ly);
+               if (b != 0.0) {
+                  double r = FastDbl(lx) / b;
+                  FastRealResult(r)
+                  }
+               }
 #enddef
 #else                                   /* DescriptorDouble */
 #define FastRealArith(c_op)
 #define FastRealComp(c_op)
+#define FastRealDiv()
 #endif                                  /* DescriptorDouble */
 
 #begdef FastArith(op, c_op)
@@ -482,10 +529,34 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 #enddef
 
 /*
- * Integer / and % only when the result is the same in C and Unicon
- *  and cannot trap: a non-negative dividend and a positive divisor.
+ * Integer / and %: C's / and % truncate toward zero, as div3 and mod3
+ *  do.  A zero divisor (an error) and MinLong / -1 (an overflow, to a
+ *  large integer) are left to the operator, and % by -1 too, since
+ *  MinLong % -1 is undefined in C.
  */
-#begdef FastDivMod(c_op)
+#begdef FastDiv()
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            FastOperands();
+            if (lx.dword == D_Integer && ly.dword == D_Integer) {
+               if (IntVal(ly) != 0 &&
+                   !(IntVal(ly) == -1 && IntVal(lx) == MinLong)) {
+                  ap[0].dword = D_Integer;
+                  IntVal(ap[0]) = IntVal(lx) / IntVal(ly);
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               }
+            FastRealDiv()
+            }
+#endif                                  /* !e_ocall */
+            SlowBinOp();
+#enddef
+
+#begdef FastMod()
 #if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
@@ -493,9 +564,9 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
             {
             FastOperands();
             if (lx.dword == D_Integer && ly.dword == D_Integer &&
-                IntVal(lx) >= 0 && IntVal(ly) > 0) {
+                IntVal(ly) != 0 && IntVal(ly) != -1) {
                ap[0].dword = D_Integer;
-               IntVal(ap[0]) = IntVal(lx) c_op IntVal(ly);
+               IntVal(ap[0]) = IntVal(lx) % IntVal(ly);
                rsp = (word *)ap + 1;
                break;
                }
@@ -1358,9 +1429,9 @@ L_astatic:
          case Op_Mult:          /* e1 * e2 */
             FastArith(mul, *)
          case Op_Div:           /* e1 / e2 */
-            FastDivMod(/)
+            FastDiv()
          case Op_Mod:           /* e1 % e2 */
-            FastDivMod(%)
+            FastMod()
          case Op_Numeq:         /* e1 = e2 */
             FastComp(==)
          case Op_Numne:         /* e1 ~= e2 */

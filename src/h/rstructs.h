@@ -589,6 +589,7 @@ struct region {
    char *base;                          /* start of region */
    char *end;                           /* end of region */
    char *free;                          /* free pointer */
+   char *catfree, *catend;              /* room kept after the last long || result */
    struct region *prev, *next;          /* forms a linked list of regions */
 #ifdef Concurrent
    struct region *Tprev, *Tnext;        /* forms a linked list of public regions. i.e not owned by any thread */

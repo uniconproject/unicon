@@ -96,13 +96,43 @@ operator{1} || cater(x, y)
          return result;
          }
 
+      else if (StrLoc(x) + StrLen(x) == strcatfree &&
+               DiffPtrs(strcatend, strcatfree) >= StrLen(y)) {
+         /*
+          * Optimization 3: x is the last long result of || and still
+          *  has room kept free after it (below), which holds y.  Only ||
+          *  writes there, so a second string ending at the same place
+          *  finds catfree moved and is copied.
+          */
+         memcpy(strcatfree, StrLoc(y), StrLen(y));
+         strcatfree += StrLen(y);
+         result = x;
+         StrLen(result) = StrLen(x) + StrLen(y);
+         return result;
+         }
+
       /*
        * Otherwise, allocate space for x and y, and copy them
-       *  to the end of the string space.
+       *  to the end of the string space.  A long result is remembered
+       *  (catfree); when x is that result, outgrown its room, the new
+       *  one gets half as much again kept free after it, so a loop of
+       *  s ||:= t copies s in amortised time, not every time.  The
+       *  room is unused space in the string region, given back by the
+       *  next collection, which forgets it (scollect).
        */
-      Protect(StrLoc(result) = alcstr(NULL, StrLen(x) + StrLen(y)), runerr(0));
+      {
+      word n = StrLen(x) + StrLen(y), room = 0;
+      if (StrLoc(x) + StrLen(x) == strcatfree &&
+          DiffPtrs(strend, strfree) > n + n / 2)
+         room = n / 2;
+      Protect(StrLoc(result) = alcstr(NULL, n + room), runerr(0));
       memcpy(StrLoc(result), StrLoc(x), StrLen(x));
       memcpy(StrLoc(result) + StrLen(x), StrLoc(y), StrLen(y));
+      if (n >= 256) {
+         strcatfree = StrLoc(result) + n;
+         strcatend = strcatfree + room;
+         }
+      }
 
       /*
        *  Set the length of the result and return.

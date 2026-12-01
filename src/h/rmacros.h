@@ -895,6 +895,8 @@
 #define strbase  (curtstate->Curstring->base)
 #define strend   (curtstate->Curstring->end)
 #define strfree  (curtstate->Curstring->free)
+#define strcatfree (curtstate->Curstring->catfree)
+#define strcatend  (curtstate->Curstring->catend)
 
 #define abrsize  (curtstate->Curblock->size)
 #define blkbase  (curtstate->Curblock->base)
@@ -917,6 +919,8 @@
 #define strbase  (curstring->base)
 #define strend   (curstring->end)
 #define strfree  (curstring->free)
+#define strcatfree (curstring->catfree)
+#define strcatend  (curstring->catend)
 
 #define abrsize  (curblock->size)
 #define blkbase  (curblock->base)

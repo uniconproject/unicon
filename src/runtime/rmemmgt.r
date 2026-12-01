@@ -452,6 +452,7 @@ void initalloc(word codesize)
    if (ps->free == NULL)
       error(NULL, "insufficient memory for string region");
    ps->end = ps->base + ps->size;
+   ps->catfree = ps->catend = NULL;
 
    pb = p->blockregion;
    pb->free = pb->base = (char *)AllocReg(pb->size);
@@ -483,6 +484,7 @@ void initalloc(word codesize)
    if ((strfree = strbase = (char *)AllocReg(ssize)) == NULL)
       error(NULL, "insufficient memory for string region");
    strend = strbase + ssize;
+   strcatfree = strcatend = NULL;
    if ((blkfree = blkbase = (char *)AllocReg(abrsize)) == NULL)
       error(NULL, "insufficient memory for block region");
    blkend = blkbase + abrsize;
@@ -1718,6 +1720,7 @@ static void scollect(word extra)
    char *cend;
    CURTSTATE();
 
+   strcatfree = strcatend = NULL;
    if (qualfree <= quallist) {
       /*
        * There are no accessible strings.  Thus, there are none to

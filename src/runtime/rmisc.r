@@ -3755,4 +3755,108 @@ int cs_cmp(struct b_cset *b1, struct b_cset *b2)
       return Equal;
    return b1->nranges < b2->nranges ? Less : Greater;
    }
+
+/*
+ * cs_merge - combine the sorted, disjoint, non-adjacent range lists a
+ *  and b by op ('+' union, '*' intersection, '-' a without b) into out,
+ *  and return the number of ranges. With out NULL, only count them.
+ *  The result is sorted, disjoint and non-adjacent too.
+ */
+static word cs_merge(int op, struct b_csrange *a, word na,
+                     struct b_csrange *b, word nb, struct b_csrange *out)
+   {
+   word i = 0, j = 0, n = 0;
+   int ina = 0, inb = 0, in, was = 0;
+   unsigned int ea, eb, at, start = 0;
+
+   for (;;) {
+      /* next boundary in each list: a start, or one past an end */
+      ea = (i < na) ? (ina ? a[i].to + 1 : a[i].from) : CsMaxCp + 2;
+      eb = (j < nb) ? (inb ? b[j].to + 1 : b[j].from) : CsMaxCp + 2;
+      if (ea > CsMaxCp + 1 && eb > CsMaxCp + 1)
+         break;
+      at = ea < eb ? ea : eb;
+      if (ea == at) {
+         if (ina) i++;
+         ina = !ina;
+         }
+      if (eb == at) {
+         if (inb) j++;
+         inb = !inb;
+         }
+      switch (op) {
+         case '+': in = ina || inb; break;
+         case '*': in = ina && inb; break;
+         default:  in = ina && !inb; break;
+         }
+      if (in && !was)
+         start = at;
+      else if (!in && was) {
+         if (out != NULL) {
+            out[n].from = start;
+            out[n].to = at - 1;
+            }
+         n++;
+         }
+      was = in;
+      }
+   return n;
+   }
+
+/*
+ * cs_setop - make d the cset x op y, op being '+' (++), '*' (**) or
+ *  '-' (--), for csets that have ranges or a tag. The result is tagged
+ *  if either operand is. x and y must be tended. Returns 0 if out of
+ *  memory.
+ */
+int cs_setop(dptr x, dptr y, int op, dptr d)
+   {
+   struct b_cset *bx = BlkD(*x,Cset), *by = BlkD(*y,Cset), *b;
+   word nr, i;
+
+   nr = cs_merge(op, bx->range, bx->nranges, by->range, by->nranges, NULL);
+   if ((b = alccset_n(nr)) == NULL)
+      return 0;
+   bx = BlkD(*x,Cset);          /* may have moved */
+   by = BlkD(*y,Cset);
+   for (i = 0; i < CsetSize; i++)
+      switch (op) {
+         case '+': b->bits[i] = bx->bits[i] | by->bits[i]; break;
+         case '*': b->bits[i] = bx->bits[i] & by->bits[i]; break;
+         default:  b->bits[i] = bx->bits[i] & ~by->bits[i]; break;
+         }
+   cs_merge(op, bx->range, bx->nranges, by->range, by->nranges, b->range);
+   b->nranges = nr;
+   b->tag = (bx->tag | by->tag) & Cs_Uni;
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)b;
+   return 1;
+   }
+
+/*
+ * cs_compl - make d the complement of the cset x, which has ranges or a
+ *  tag: every codepoint from 0 to CsMaxCp that x lacks. The tag is kept.
+ *  x must be tended. Returns 0 if out of memory.
+ */
+int cs_compl(dptr x, dptr d)
+   {
+   struct b_csrange all;
+   struct b_cset *bx = BlkD(*x,Cset), *b;
+   word nr, i;
+
+   all.from = 256;
+   all.to = CsMaxCp;
+   nr = cs_merge('-', &all, 1, bx->range, bx->nranges, NULL);
+   if ((b = alccset_n(nr)) == NULL)
+      return 0;
+   bx = BlkD(*x,Cset);          /* may have moved */
+   for (i = 0; i < CsetSize; i++)
+      b->bits[i] = ~bx->bits[i];
+   cs_merge('-', &all, 1, bx->range, bx->nranges, b->range);
+   b->nranges = nr;
+   b->tag = bx->tag & Cs_Uni;
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)b;
+   return 1;
+   }
 #endif                                  /* UniconUnicode */

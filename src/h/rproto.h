@@ -223,10 +223,12 @@ int             csetcmp         (unsigned int *cs1,unsigned int *cs2);
 int             cssize          (dptr dp);
 #ifdef UniconUnicode
 int             cs_cmp          (struct b_cset *b1, struct b_cset *b2);
+int             cs_compl        (dptr x, dptr d);
 int             cs_equal        (struct b_cset *b1, struct b_cset *b2);
 int             cs_from_str     (dptr s, struct b_cset *cbuf, dptr d);
 int             cs_hi_member    (struct b_cset *b, unsigned int cp);
 int             cs_nth          (struct b_cset *b, word k, unsigned int *cp);
+int             cs_setop        (dptr x, dptr y, int op, dptr d);
 int             cs_tostr        (dptr c, char *sbuf, dptr d);
 int             cs_bytes        (dptr c, dptr d);
 int             cs_unicode      (dptr c, dptr d);

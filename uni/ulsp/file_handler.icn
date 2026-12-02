@@ -895,6 +895,14 @@ class FileHandler(
       return _files
    end
 
+   #
+   # The text of line lineNum, without building a Context for it, which
+   # reads the whole file.
+   #
+   method getLine(lineNum)
+      return temp_idoc.getUniFileLine(uri, lineNum)
+   end
+
    method getContext(lineNum, charNum)
       if /context | context.isNewContext(lineNum, charNum) then {
          # The constructor could fail if the file doesn't exist

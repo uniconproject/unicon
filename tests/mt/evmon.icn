@@ -1,0 +1,38 @@
+#
+# evmon.icn -- load evmon_tp and monitor it: procedure events and
+#   co-expression switches, written as they arrive. Line events are left
+#   out. A native coswitch shares one line cursor between co-expressions,
+#   so a switch reports the line the other co-expression was on; a pthread
+#   coswitch does not.
+#
+
+$include "evdefs.icn"
+link evinit
+
+procedure main()
+   local mask, names, v
+
+   if not (&features == "event monitoring") then
+      stop("This program requires event monitoring.")
+
+   EvInit("evmon_tp") | stop("cannot load evmon_tp")
+
+   names := table()
+   names[E_Pcall] := "call";      names[E_Pret] := "return"
+   names[E_Psusp] := "suspend";   names[E_Presum] := "resume"
+   names[E_Pfail] := "fail";      names[E_Prem] := "remove"
+   names[E_Coact] := "coact"
+   names[E_Coret] := "coret";     names[E_Cofail] := "cofail"
+
+   mask := ProcMask ++ cset(E_Coact || E_Coret || E_Cofail)
+
+   while EvGet(mask) do {
+      v := &eventvalue
+      # co-expressions are shown by type only; their serial numbers
+      # depend on what the monitor itself has created
+      if type(v) == "co-expression" then v := "co-expression"
+      else v := image(v)
+      write(names[&eventcode], " ", v)
+      }
+   write("monitor: done")
+end

@@ -3,7 +3,13 @@
 include ../Makedefs
 
 CON=$(shell $(UC) -features | grep -o "multiple programs")
-MTTST=level load loaderr
+EVM=$(shell $(UC) -features | grep -o "event monitoring")
+MTTST=level load loaderr evmon
+
+# evmon needs event monitoring as well
+ifneq ($(EVM),event monitoring)
+SKIP=evmon
+endif
 
 # make sure we have mulitple programs, otherwise skip...
 ifeq ($(CON),multiple programs)
@@ -27,6 +33,12 @@ level_tp : level_tp.icn
 	@rm -f level_tp
 	@$(UC) $(UFLAGS) level_tp
 
+evmon : evmon_tp
+
+evmon_tp : evmon_tp.icn
+	@rm -f evmon_tp
+	@$(UC) $(UFLAGS) evmon_tp
+
 Clean :  Pure
 
 clean :  pure
@@ -34,8 +46,8 @@ clean :  pure
 include ../Makefile.test
 
 Pure :
-	rm -f *.diff $(TARGETS) $(MTTST) a a.* level level_tp *.out load local/*.out
+	rm -f *.diff $(TARGETS) $(MTTST) a a.* level level_tp evmon evmon_tp *.out load local/*.out
 # still clean if no multiple programs
 
 pure :
-	@rm -f *.diff $(TARGETS) $(MTTST) a a.* level level_tp *.out load local/*.out
+	@rm -f *.diff $(TARGETS) $(MTTST) a a.* level level_tp evmon evmon_tp *.out load local/*.out

@@ -1,0 +1,27 @@
+#
+# evmon_tp.icn -- the program that evmon.icn loads and monitors: calls
+#   and returns, a generator suspending and resuming, a co-expression,
+#   and a failing call.
+#
+
+procedure main()
+   write("target: fib(5) = ", fib(5))
+   every write("target: upto ", upto(3))
+   c := create upto(2)
+   while write("target: co ", @c)
+   if nothere(1) then write("target: nothere succeeded")
+   write("target: done")
+end
+
+procedure fib(n)
+   if n < 2 then return n
+   return fib(n - 1) + fib(n - 2)
+end
+
+procedure upto(n)
+   suspend 1 to n
+end
+
+procedure nothere(n)
+   if n > 1 then return n
+end

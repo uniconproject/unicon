@@ -23,7 +23,7 @@ class HoverHandler(
       results_table := table()
 
       line := params["position"]["line"] + 1
-      character := params["position"]["character"] + 1
+      character := filehandler.char_at(line, params["position"]["character"])
 
       context := filehandler.getContext(line, character) | fail
 
@@ -88,7 +88,7 @@ class HoverHandler(
       line ? {
 
          # Check if position is within a comment or quoted text
-         quote_context(line, character) & fail
+         quote_context(line, character, context.openq) & fail
 
          # If item is a function then find the type
          &pos := character

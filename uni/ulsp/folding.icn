@@ -81,7 +81,7 @@ class FoldingRangeHandler(filehandler)
    #</p>
    method findFoldingRanges()
       local lineNum, _line, commentBlock, commentLine, results_list, open_blocks, startLine, character,
-            importBlock, importLine
+            importBlock, importLine, q
 
       lineNum := 1
       commentBlock := 0
@@ -89,7 +89,8 @@ class FoldingRangeHandler(filehandler)
       results_list := []
       open_blocks := []
       while _line := filehandler.temp_idoc.getUniFileLine(filehandler.uri, lineNum) do {
-         if _line ? ((tab(many(' \t')) | &null) & ="#") then {
+         # a line that starts inside a string that spans lines is code
+         if /q & _line ? ((tab(many(' \t')) | &null) & ="#") then {
             commentBlock +:= 1
             if commentBlock = 1 then commentLine := lineNum
          } else {
@@ -114,7 +115,7 @@ class FoldingRangeHandler(filehandler)
             }
             # each brace outside strings and comments, so that "{ x }"
             # closes on its own line and "} else {" closes and opens
-            every character := braces(_line) do {
+            every character := braces(_line, q) do {
                if _line[character] == "{" then
                   push(open_blocks, lineNum)
                else if startLine := pop(open_blocks) & startLine < lineNum - 1 then
@@ -124,6 +125,7 @@ class FoldingRangeHandler(filehandler)
                   ))
             }
          }
+         q := end_quote(_line, q) | &null
          lineNum +:= 1
       }
       # a run of comments or links that ends the document
@@ -137,18 +139,27 @@ end
 
 #
 # The places of the braces in line that are not in a string, cset or
-# comment.
+# comment; q is the quote of a string open where the line starts (see
+# end_quote()).
 #
-procedure braces(line)
-   local q, c
-   line ? while c := move(1) do {
+procedure braces(line, q)
+   local c
+   line ? while not pos(0) do {
       if \q then {
-         if c == "\\" then move(1)
-         else if c == q then q := &null
+         if q == "\"\"\"" & ="\"\"\"" then q := &null
+         else {
+            c := move(1)
+            if c == "\\" then move(1)
+            else if c == q then q := &null
+         }
       }
-      else if c == ("\"" | "'") then q := c
-      else if c == "#" then break
-      else if c == ("{" | "}") then suspend &pos - 1
+      else if ="\"\"\"" then q := "\"\"\""
+      else {
+         c := move(1)
+         if c == ("\"" | "'") then q := c
+         else if c == "#" then break
+         else if c == ("{" | "}") then suspend &pos - 1
+      }
    }
 end
 

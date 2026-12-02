@@ -554,6 +554,25 @@ procedure absolute_dir(d, here)
 end
 
 #
+# The 1-based index in s, which is UTF-8, of the character at UTF-16
+# offset u, as an LSP position counts characters; past the end of s, one
+# more for each unit. Fails if s is null.
+#
+procedure utf16_index(s, u)
+   local i, n, c
+   \s | fail
+   i := 1
+   n := 0
+   while i <= *s & n < u do {
+      c := ord(s[i])
+      n +:= if c >= 16rF0 then 2 else 1
+      i +:= 1
+      while i <= *s & 16r80 <= ord(s[i]) < 16rC0 do i +:= 1
+   }
+   return i + (u - n)
+end
+
+#
 # The length of s in UTF-16 code units, as LSP counts characters; s is
 # UTF-8.
 #

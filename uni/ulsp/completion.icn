@@ -24,7 +24,7 @@ class CompletionHandler(
       if not member(position, "character") then fail
 
       line := position["line"] + 1
-      character := position["character"] + 1
+      character := filehandler.char_at(line, position["character"])
 
       context := filehandler.getContext(line, character) | fail
       desired_line := context.line

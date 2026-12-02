@@ -1,0 +1,37 @@
+#
+# positions.icn: LSP positions count UTF-16 code units, so a name after
+# "é😀" on a line is found where the client says it is, by hover, signature
+# help and the scopes. A name on the line where a string that spans lines
+# ends, with a "_" or as a """ string, is where it is written, so all of
+# count is highlighted and it can be renamed. A word inside such a string
+# is not a name to complete, and its braces do not fold.
+#
+link lspclient
+
+procedure main()
+   local r, h1, h2, sig, hl, ren, comp, fold, x
+   lsp_init()
+   lsp_open("positions.icn")
+   # count after "é😀" on line 5: 3 + 5 + 4 units of "é😀" (é is one, the
+   # emoji two, with the quotes) + 4 of " || "
+   h1 := lsp_at("textDocument/hover", "positions.icn", 5, 17)
+   h2 := lsp_at("textDocument/hover", "positions.icn", 6, 17)
+   sig := lsp_at("textDocument/signatureHelp", "positions.icn", 6, 21,
+                 table("context", table("triggerKind", 2, "triggerCharacter", "(",
+                                        "isRetrigger", "__false__")))
+   hl := lsp_at("textDocument/documentHighlight", "positions.icn", 4, 3)
+   ren := lsp_at("textDocument/prepareRename", "positions.icn", 4, 3)
+   comp := lsp_at("textDocument/completion", "positions.icn", 10, 4)
+   fold := lsp_request("textDocument/foldingRange",
+                       table("textDocument", table("uri", lsp_uri("src/positions.icn"))))
+   r := lsp_run("positions")
+   lsp_show("hover count", lsp_result(r, h1)["contents"]["value"])
+   x := (lsp_result(r, h2)["contents"]["value"] ? tab(find("\n") | 0))
+   lsp_show("hover addp", x)
+   x := lsp_result(r, sig)["signatures"][1]["label"] | "none"
+   lsp_show("signature", x)
+   every lsp_show("highlight", !lsp_result(r, hl))
+   lsp_show("prepareRename", lsp_result(r, ren))
+   lsp_show("completion in a string", *lsp_result(r, comp)["items"])
+   every lsp_show("fold", !lsp_result(r, fold))
+end

@@ -113,7 +113,12 @@ class LSIFIndexer(
                         } else {
                            createHoverResultVertex(result["item"], rangeID)
                         }
-                        k := result["ends"]
+                        # ends is a 1-based byte index. k counts UTF-16 code
+                        # units, the same units position.character uses, so a
+                        # name after a character of more than one byte is not
+                        # stepped over. For a line of ASCII this is ends + 1,
+                        # which the following increment used to reach on its own.
+                        k := utf16_len(context.line[1:result["ends"]]) + 1
                      }
                      k +:= 1
                   }

@@ -39,6 +39,8 @@ class FileHandler(
    doc_includes,  # $include stamps from a build that did not parse
    doc_failed,    # the text of that build
    good_scopes,   # the DocScopes of the last text that parsed
+   open_quotes,   # line -> the quote of a string open where it starts
+   quotes_text,   # the text that open_quotes is for
    links,
    imports,
    _package,
@@ -945,10 +947,34 @@ class FileHandler(
       return temp_idoc.getUniFileLine(uri, lineNum)
    end
 
+   #
+   # The quote of a string that is open where line lineNum starts, as
+   # open_strings() says; fails if there is none.
+   #
+   method open_quote(lineNum)
+      local L, n, s
+      if /open_quotes | quotes_text ~=== file_text then {
+         L := []
+         n := 0
+         while s := getLine(n +:= 1) do put(L, s)
+         open_quotes := open_strings(L)
+         quotes_text := file_text
+      }
+      return \open_quotes[lineNum]
+   end
+
+   #
+   # The 1-based index in line lineNum of the character at LSP character
+   # position u, which counts UTF-16 code units from the start of the line.
+   #
+   method char_at(lineNum, u)
+      return utf16_index(getLine(lineNum), u) | (u + 1)
+   end
+
    method getContext(lineNum, charNum)
       if /context | context.isNewContext(lineNum, charNum) then {
          # The constructor could fail if the file doesn't exist
-         context := Context(temp_idoc, uri, lineNum, charNum) | fail
+         context := Context(temp_idoc, uri, lineNum, charNum, open_quote(lineNum) | &null) | fail
       }
       return context
    end
@@ -962,7 +988,8 @@ class FileHandler(
       identifiers := &letters ++ &digits ++ '_' ++ '-'
 end
 
-class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, contextType, packageName, totalFileLines)
+class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, contextType, packageName,
+              totalFileLines, openq)
    method getDesiredLine(lineNum)
       line := uniAll.getUniFileLine(uri, lineNum)
    end
@@ -1041,7 +1068,7 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       #------- Case "inside comment or string" -------#
       #-----------------------------------------------#
 
-      if c := quote_context(line, charNum) then return c
+      if c := quote_context(line, charNum, openq) then return c
 
       #-----------------------------------------------#
       #--------- Case "package dual colon" -----------#
@@ -1095,8 +1122,9 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       return contextType
    end
 
-   initially(uniAll, uri, lineNum, charNum)
+   initially(uniAll, uri, lineNum, charNum, openq)
       local f
+      self.openq := openq
       self.uniAll := uniAll
       self.uri := uri
       self.lineNum := lineNum
@@ -1114,25 +1142,78 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
 end
 
 #
-# quote_context(line, n): "comment" if a # starts a comment before column
-# n of line, "string" if column n is inside a string or cset, and fail
-# otherwise. Only the quote that opened a string or cset closes it, and a
-# backslash inside one escapes the next character.
+# quote_context(line, n, q): "comment" if a # starts a comment before
+# column n of line, "string" if column n is inside a string or cset, and
+# fail otherwise. q is the quote of a string that is open where the line
+# starts (see open_strings()). Only the quote that opened a string or
+# cset closes it, and a backslash inside one escapes the next character.
 #
-procedure quote_context(line, n)
-   local c, q
+procedure quote_context(line, n, q)
+   local c
    line ? {
       while &pos < n do {
-         c := move(1) | break
          if \q then {
-            if c == "\\" then move(1) | break
-            else if c == q then q := &null
+            if q == "\"\"\"" & ="\"\"\"" then q := &null
+            else {
+               c := move(1) | break
+               if c == "\\" then move(1) | break
+               else if c == q then q := &null
+            }
          }
-         else if c == ("\"" | "'") then q := c
-         else if c == "#" then return "comment"
+         else if ="\"\"\"" then q := "\"\"\""
+         else {
+            c := move(1) | break
+            if c == ("\"" | "'") then q := c
+            else if c == "#" then return "comment"
+         }
       }
    }
    return \q & "string"
+end
+
+#
+# The quote of a string or cset that is still open at the end of line s,
+# which starts inside one that q opened, if q is not null: "\"", "'" or,
+# for a string that spans lines without a "_", "\"\"\"". A "\"" or "'"
+# string goes on to the next line only after a "_" that ends the line.
+# Fails if none is open.
+#
+procedure end_quote(s, q)
+   local c
+   s ? {
+      while not pos(0) do {
+         if \q then {
+            if q == "\"\"\"" & ="\"\"\"" then q := &null
+            else {
+               c := move(1)
+               if c == "\\" then move(1)
+               else if c == q then q := &null
+            }
+         }
+         else if ="\"\"\"" then q := "\"\"\""
+         else {
+            c := move(1)
+            if c == ("\"" | "'") then q := c
+            else if c == "#" then break
+         }
+      }
+   }
+   if \q ~== "\"\"\"" & trim(s)[-1] ~== "_" then fail
+   return \q
+end
+
+#
+# The quotes of the strings that are open where the lines of the list L
+# start, as a table from line number to quote (see end_quote()).
+#
+procedure open_strings(L)
+   local t, q, i
+   t := table()
+   every i := 1 to *L do {
+      t[i] := \q
+      q := end_quote(L[i], q) | &null
+   }
+   return t
 end
 
 # Creates a working comments

@@ -88,8 +88,9 @@ class DocScopes(
    includes,   # what each $include named, as include_stamps() found it
    assigned,   # procedure -> name -> the token of its first assignment
    decls,      # the declarations of the document, as scope_decls
-   types       # a scope_sym, or "proc name" for a name nothing declares,
+   types,      # a scope_sym, or "proc name" for a name nothing declares,
                # -> what it is assigned, as scope_types in the document's order
+   placed      # token -> its column, for a token that merged() moved
    )
 
    #
@@ -125,6 +126,7 @@ class DocScopes(
       varcalls := []
       assigned := table()
       types := table()
+      placed := table()
       globals := table()
       members := table()
       parents := table()
@@ -383,8 +385,10 @@ class DocScopes(
    #
    method tok_pos(t, n)
       local s, i
+      # exact() can move t to a line after it (see merged())
+      i := exact(t) | &null
       s := lines[t.line] | ""
-      i := exact(t) | locate(t) | col_index(s, t.column) | (*s + 1)
+      /i := locate(t) | col_index(s, t.column) | (*s + 1)
       i +:= n
       i >:= *s + 1
       return table("line", t.line - 1, "character", utf16_len(s[1:i]))
@@ -873,6 +877,14 @@ class DocScopes(
    # preprocessing made to it or after the last one. Fails otherwise.
    #
    method exact(t)
+      return \placed[t] | exact_on(t) | merged(t)
+   end
+
+   #
+   # The column of token t on the line where the lexer found it, if it
+   # is certain; see exact().
+   #
+   method exact_on(t)
       local src, exp, i, j, p, q
       src := lines[t.line] | fail
       exp := \expanded[t.line] | fail
@@ -893,6 +905,34 @@ class DocScopes(
       # it must be the whole of a name in the document too
       if any(idchars(), src, j - 1) | any(idchars(), src, j + *t.s) then fail
       return j
+   end
+
+   #
+   # The column, in characters, of token t, a token after a string that
+   # spans lines without a "_", whose lines the preprocessor joins into
+   # the line where the string starts, leaving empty lines after it. Then
+   # what follows the string on that line is the end of the line where
+   # the string closes, and t is there: t is moved to that line. Fails if
+   # t is not after such a string.
+   #
+   method merged(t)
+      local exp, i, m, k, src, q, j
+      exp := \expanded[t.line] | fail
+      i := col_index(exp, t.column) | fail
+      exp[i +: *t.s] == t.s | fail
+      # the last of the empty lines after it that are not empty in the
+      # document or left out by an $ifdef
+      k := t.line
+      while expanded[k +:= 1] === "" do
+         if *trim(lines[k], ' \t') > 0 & not (k = !dropped) then m := k
+      src := lines[\m] | fail
+      q := 0
+      while q < *exp & q < *src & exp[-(q + 1)] == src[-(q + 1)] do q +:= 1
+      i > *exp - q | fail
+      j := i + *src - *exp
+      if any(idchars(), src, j - 1) | any(idchars(), src, j + *t.s) then fail
+      t.line := m
+      return placed[t] := j
    end
 
    #

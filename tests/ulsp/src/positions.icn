@@ -1,0 +1,17 @@
+# positions.icn: names after text that is not ASCII, and after strings
+# that span lines
+procedure main()
+   local s, t, count
+   count := 1
+   s := "é😀" || count
+   write("é😀", addp(1, 2))
+   s := "abc_
+      def" || count
+   t := """line {1}
+ count { 2 } line2""" || count
+   write(s, t)
+end
+
+procedure addp(a, b)
+   return a + b
+end

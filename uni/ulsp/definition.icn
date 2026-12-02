@@ -24,7 +24,7 @@ class DefinitionHandler(
       }
 
       line := params["position"]["line"] + 1
-      character := params["position"]["character"] + 1
+      character := filehandler.char_at(line, params["position"]["character"])
 
       context := filehandler.getContext(line, character) | fail
 
@@ -48,6 +48,9 @@ class DefinitionHandler(
       close(source)
       \selectedLine | fail
 
+      # LSP counts the characters of a line in UTF-16 code units
+      startPos := utf16_len(selectedLine[1:startPos + 1])
+      endPos := utf16_len(selectedLine[1:endPos + 1])
       results_table["uri"] := item["source"]
       results_table["range"] := ["start":["line":i;"character":startPos];"end":["line":i;"character":endPos]]
 

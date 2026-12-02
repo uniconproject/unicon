@@ -255,7 +255,7 @@ AC_ARG_ENABLE([pgo],
 
 AC_ARG_ENABLE([uniconx],
 	[AS_HELP_STRING([--enable-uniconx], [Change executable names to co-exist with Icon])],
-			[uniconx=yes], [uniconx=no])
+			[uniconx=$enableval], [uniconx=no])
 
 
 # Save flags

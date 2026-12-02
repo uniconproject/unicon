@@ -33,6 +33,7 @@ procedure base64encode(s)   #: encode a string into base 64 (MIME)
    local  pad, t, i, j, k
    static b64
    initial b64 := &ucase || &lcase || &digits || "+/"
+   s := proc("bytes", 0)(s)
 
    i := (3 - (*s % 3)) % 3
    s ||:= repl("\x00",i)
@@ -58,6 +59,7 @@ procedure base64decode(s)  #: decode a string from base 64 (MIME)
       c64 := cset(b64)
       n64 := string(&cset)[1+:64]
       }
+   s := proc("bytes", 0)(s)
 
    if ( *s % 4 ) ~= 0 then fail
    s ? {

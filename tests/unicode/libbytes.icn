@@ -1,0 +1,33 @@
+#
+# Library procedures defined on bytes give the same results on tagged
+#  text as on its bytes.
+#
+import net, util, crypto, lang
+link base64, ebcdic, binary, bincvt, signed
+
+procedure main()
+   local s
+   s := "café مرحبا"
+   write(URL("http://example.com/").convert_hex(s))
+   write(URL("http://example.com/").convert_hex(bytes(s)))
+   write(base64encode(s))
+   write(base64encode(bytes(s)))
+   write(*base64decode(base64encode(s)), " ", *bytes(s))
+   write(md5(s))
+   write(md5(bytes(s)))
+   write(hexencode(s))
+   write(hexencode(bytes(s)))
+   write(*Ebcdic(), " ", *Ascii256())
+   write(get_u16("é"), " ", get_u16(bytes("é")))
+   write(hash_code("café"), " ", hash_code(bytes("café")))
+   write(*pack("a6", "café"), " ", *pack("A6", "é"), " ",
+         image(pack("a6", "café")), " ", *unpack("a5", "café")[1])
+   write(unsigned("é"), " ", raw("é"), " ", signed("é"))
+end
+
+procedure md5(s)
+   local m
+   m := MD5()
+   m.update(s)
+   return m.final_str()
+end

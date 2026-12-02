@@ -1,0 +1,54 @@
+#
+# httppost.icn -- post UTF-8 text with http::HttpClient to a small HTTP
+# server in a thread.  Content-Length counts the bytes of the body, also
+# in a Unicon where the body is a Unicode string.
+#
+
+import http, net
+
+procedure main()
+   local port, l, t, c, r, resp
+
+   port := 5392
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   t := thread serve(l)
+   c := HttpClient()
+   r := HttpRequest()
+   r.set_url(URL("http://127.0.0.1:" || port || "/post")) | stop("bad URL")
+   # 4 characters in 5 bytes, a space, and 5 characters in 10 bytes
+   r.set_content_type("text/plain; charset=utf-8")
+   r.set_post_data("café مرحبا")
+   if resp := c.retrieve(r) then {
+      write("status: ", resp.get_status())
+      write("data: ", image(resp.get_data()))
+      }
+   else {
+      # only the last reason: a report cuts a long line short
+      resp := c.get_reason()
+      resp ?:= (tab(find("last reason:") + 12) & tab(0))
+      write("retrieve failed: ", resp)
+      }
+   c.close()
+   wait(t)
+end
+
+#
+# serve -- answer one request on listener l with the Content-Length it
+# came with and the body, read to that length.
+#
+procedure serve(l)
+   local s, n, body
+
+   *select(l, 5000) > 0 | fail
+   while s := read(l) do {
+      if s == ("" | "\r") then break
+      map(s) ? if ="content-length:" then
+         n := integer(trim(tab(0), ' \t\r', 0))
+      }
+   body := "length " || (\n | "none") || ": "
+   body ||:= reads(l, \n)
+   writes(l, "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n",
+          "Content-Length: ", *body, "\r\n\r\n", body)
+   close(l)
+end

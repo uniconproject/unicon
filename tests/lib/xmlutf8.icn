@@ -1,0 +1,17 @@
+#
+# xmlutf8.icn -- XmlParser on a document with UTF-8 text.  The parser
+# works on bytes, so the content comes back as the UTF-8 bytes, also in
+# a Unicon where the literal is a Unicode string.
+#
+
+import xml
+
+procedure main()
+   local p, e
+   p := XmlParser()
+   p.clear_validate()
+   e := p.parse("<r a='é'>café ☕ مرحبا</r>").get_root_element() |
+      stop("no document")
+   write(image(e.get_string_content()))
+   write(image(e.get_attribute("a")))
+end

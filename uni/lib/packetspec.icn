@@ -72,6 +72,7 @@ end
 procedure get_u8(s,  # byte string
                  i   # 1-based start index; defaults to 1
                  )
+   s := ::proc("bytes", 0)(s)
    i := \i | 1
    if i > *s then
       fail
@@ -88,6 +89,7 @@ end
 procedure get_u16(s,  # byte string
                   i   # 1-based start index; defaults to 1
                   )
+   s := ::proc("bytes", 0)(s)
    i := \i | 1
    if i + 1 > *s then
       fail
@@ -104,6 +106,7 @@ end
 procedure get_u32(s,  # byte string
                   i   # 1-based start index; defaults to 1
                   )
+   s := ::proc("bytes", 0)(s)
    i := \i | 1
    if i + 3 > *s then
       fail
@@ -120,6 +123,7 @@ end
 procedure get_u64(s,  # byte string
                   i   # 1-based start index; defaults to 1
                   )
+   s := ::proc("bytes", 0)(s)
    i := \i | 1
    if i + 7 > *s then
       fail
@@ -158,6 +162,7 @@ procedure get_uintbe(s,     # byte string
                      size,  # width in bytes (1, 2, 4, or 8)
                      i      # 1-based start index; defaults to 1
                      )
+   s := ::proc("bytes", 0)(s)
    i := \i | 1
    case size of {
       1: return get_u8(s, i)
@@ -210,7 +215,7 @@ end
 #</p>
 procedure ipv4_raw(a  # exactly 4 packed address bytes
                    )
-   a := ::string(a)
+   a := ::proc("bytes", 0)(a)
    if *a ~= 4 then
       fail
    return a
@@ -226,7 +231,7 @@ procedure to_ipv4(a  # integer, dotted-quad, or 4 raw bytes
                   )
    if type(a) == "integer" then
       return ipv4(a)
-   a := ::string(a)
+   a := ::proc("bytes", 0)(a)
    if *a = 4 then
       return ipv4_raw(a)
    return ipv4(a)
@@ -242,6 +247,7 @@ end
 procedure get_ipv4(s,  # byte string
                    i   # 1-based start index; defaults to 1
                    )
+   s := ::proc("bytes", 0)(s)
    i := \i | 1
    if i + 3 > *s then
       fail
@@ -259,6 +265,7 @@ end
 procedure strip_ipv4(pkt  # IP+payload byte string from receive()
                      )
    local ihl
+   pkt := ::proc("bytes", 0)(pkt)
    if *pkt < 20 then
       fail
    ihl := iand(::ord(pkt[1]), 16r0F) * 4
@@ -275,6 +282,7 @@ end
 #</p>
 procedure ipv4_ttl(pkt  # IP+payload byte string
                    )
+   pkt := ::proc("bytes", 0)(pkt)
    if *pkt < 20 then
       fail
    return ::ord(pkt[9])
@@ -298,6 +306,7 @@ end
 #</p>
 procedure inet_cksum(s)
    local sum, i, n
+   s := ::proc("bytes", 0)(s)
    sum := 0
    i := 1
    while i <= *s do {
@@ -626,6 +635,7 @@ class PacketSpec(fields, vals, pay, lax)
    method decode(s  # packet bytes
                  )
       local f, pos, out
+      s := ::proc("bytes", 0)(s)
 
       out := table()
       pos := 1

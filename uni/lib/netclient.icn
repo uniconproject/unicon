@@ -83,6 +83,8 @@ class NetClient:Connectable:Error:SetFields(server, port, connection, sbuff, tim
    method send(s)
       local i, t
 
+      # syswrite() counts the bytes it wrote, so send the byte view.
+      s := ::proc("bytes", 0)(s)
       if /timeout | (timeout = 0) then
          return syswrite(connection, s)
 

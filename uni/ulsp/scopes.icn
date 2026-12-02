@@ -247,11 +247,25 @@ class DocScopes(
    end
 
    #
+   # An LSP Range for the place where scope_sym sym is declared. The other
+   # files of ulsp use this rather than scope_occ(): a file translated
+   # before this one does not know this file's records and procedures,
+   # and takes their names for undeclared globals.
+   #
+   method sym_range(sym)
+      return range(scope_occ(sym, sym.line, sym.col, *sym.name))
+   end
+
+   #
    # An LSP Range for o.
    #
    method range(o)
       local s
-      s := lines[o.line]
+      # A use that was never placed has no column. Subscripting with
+      # that null is a runtime error, which would drop every diagnostic
+      # still waiting to be sent.
+      s := lines[\o.line] | fail
+      if /o.col | /o.len then fail
       return table("start", table("line", o.line - 1, "character", utf16_len(s[1:o.col])),
                    "end", table("line", o.line - 1, "character", utf16_len(s[1:o.col + o.len])))
    end
@@ -966,21 +980,6 @@ procedure doc_lines(text)
    every i := 1 to *L do
       if L[i][-1] == "\r" then L[i] := L[i][1:-1]
    return L
-end
-
-#
-# The places in s where the name w is, as a whole name.
-#
-procedure word_at(s, w)
-   local i
-   every i := find(w, s) do
-      if not (any(idchars(), s, i - 1) | any(idchars(), s, i + *w)) then suspend i
-end
-
-procedure idchars()
-   static cs
-   initial cs := &letters ++ &digits ++ '_'
-   return cs
 end
 
 #

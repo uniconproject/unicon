@@ -169,7 +169,7 @@ end
 #   <[returns any_value]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:1539
+# Source: fmisc.r:1540
 procedure cofail(CE)
 end
 
@@ -381,7 +381,7 @@ end
 #   <[param x]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:552
+# Source: fmisc.r:553
 procedure image(x)
 end
 
@@ -424,7 +424,7 @@ end
 #   <[param j]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:579
+# Source: fmisc.r:580
 procedure ishift(i, j)
 end
 
@@ -573,7 +573,7 @@ end
 #   <[param s]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:626
+# Source: fmisc.r:627
 procedure ord(s)
 end
 
@@ -727,7 +727,7 @@ end
 #   <[param i]>
 #   <[param x]>
 # </p>
-# Source: fmisc.r:696
+# Source: fmisc.r:697
 procedure runerr(i, x[])
 end
 
@@ -748,7 +748,7 @@ end
 #   <[param by]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:718
+# Source: fmisc.r:719
 procedure seq(from, by)
 end
 
@@ -758,7 +758,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:777
+# Source: fmisc.r:778
 procedure serial(x)
 end
 
@@ -791,7 +791,7 @@ end
 #   <[param i]>
 #   <[returns new]>
 # </p>
-# Source: fmisc.r:822
+# Source: fmisc.r:823
 procedure sort(t, i)
 end
 
@@ -801,7 +801,7 @@ end
 #   <[param i]>
 #   <[returns new]>
 # </p>
-# Source: fmisc.r:1126
+# Source: fmisc.r:1127
 procedure sortf(t, i)
 end
 
@@ -893,7 +893,7 @@ end
 #   <[param x]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:1341
+# Source: fmisc.r:1342
 procedure type(x)
 end
 
@@ -938,246 +938,306 @@ procedure writes(x[])
 end
 
 # <p>
+#   psub ?? pat: match pattern pat against string psub, which becomes
+#   &subject, generating each substring of psub that pat matches.
 #   <[param psub]>
 #   <[param pat]>
 #   <[generates new]>
 #   <[generates string]>
 # </p>
-# Source: fxpattrn.ri:546
+# Source: fxpattrn.ri:547
 procedure pattern_match(psub, pat)
 end
 
 # <p>
+#   produce a pattern that matches one character in cset charset.
 #   <[param charset]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:785
+# Source: fxpattrn.ri:787
 procedure Any(charset)
 end
 
 # <p>
+#   produce a pattern that matches the characters up to, but not including,
+#   the first one in cset charset.
 #   <[param charset]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:796
+# Source: fxpattrn.ri:799
 procedure Break(charset)
 end
 
 # <p>
+#   produce a pattern that matches one character not in cset char_set.
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:807
+# Source: fxpattrn.ri:811
 procedure NotAny(char_set)
 end
 
 # <p>
+#   produce a pattern that matches the longest run of one or more characters
+#   in cset char_set.
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:818
+# Source: fxpattrn.ri:823
 procedure Span(char_set)
 end
 
 # <p>
+#   produce a pattern that matches the longest run of characters in cset
+#   char_set, which may be empty.
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:829
+# Source: fxpattrn.ri:835
 procedure Nspan(char_set)
 end
 
 # <p>
+#   produce a pattern that matches the empty string first, and one more
+#   character each time it is backtracked into.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1008
+# Source: fxpattrn.ri:1021
 procedure Arb()
 end
 
 # <p>
+#   produce a pattern that matches zero copies of pattern ARBPAT first, and
+#   one more copy each time it is backtracked into.
 #   <[param ARBPAT]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1044
+# Source: fxpattrn.ri:1058
 procedure Arbno(ARBPAT)
 end
 
 # <p>
+#   L && R: produce a pattern that matches L followed by R.
 #   <[param L]>
 #   <[param R]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1248
+# Source: fxpattrn.ri:1270
 procedure pattern_concat(L, R)
 end
 
 # <p>
+#   LPAT .| RPAT: produce a pattern that matches LPAT, or RPAT if LPAT
+#   fails.
 #   <[param LPAT]>
 #   <[param RPAT]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1310
+# Source: fxpattrn.ri:1333
 procedure pattern_alternate(LPAT, RPAT)
 end
 
 # <p>
+#   .>x: produce a pattern that matches the empty string and assigns the
+#   cursor position to the variable named name.
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1338
+# Source: fxpattrn.ri:1362
 procedure pattern_setcur(name)
 end
 
 # <p>
+#   produce a pattern that matches the empty string, and again each time it
+#   is backtracked into.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1151
+# Source: fxpattrn.ri:1166
 procedure Succeed()
 end
 
 # <p>
+#   produce a pattern that matches a nonempty string balanced in
+#   parentheses, and a longer one each time it is backtracked into.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1165
+# Source: fxpattrn.ri:1181
 procedure Bal()
 end
 
 # <p>
+#   produce a pattern that matches like Break(char_set), and on backtracking
+#   extends past each character in char_set to the next one.
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:856
+# Source: fxpattrn.ri:863
 procedure Breakx(char_set)
 end
 
 # <p>
+#   PAT => x: produce a pattern that matches PAT and assigns what it matched
+#   to the variable named name at once, even if the match then fails.
 #   <[param PAT]>
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1360
+# Source: fxpattrn.ri:1385
 procedure pattern_assign_immediate(PAT, name)
 end
 
 # <p>
+#   PAT -> x: produce a pattern that matches PAT and assigns what it matched
+#   to the variable named name only when the whole match succeeds.
 #   <[param PAT]>
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1438
+# Source: fxpattrn.ri:1465
 procedure pattern_assign_onmatch(PAT, name)
 end
 
 # <p>
+#   produce a pattern that matches P, and does not backtrack into it;
+#   Fence() matches the empty string, and the whole match fails if it is
+#   backtracked into.
 #   <[param P]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1396
+# Source: fxpattrn.ri:1422
 procedure Fence(P)
 end
 
 # <p>
+#   `x`: produce a pattern that matches the value of the variable named name
+#   when it is matched, not when the pattern is made.
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1236
+# Source: fxpattrn.ri:1257
 procedure pattern_unevalvar(name)
 end
 
 # <p>
+#   produce a pattern that matches the next count characters.
 #   <[param count]>
 # </p>
-# Source: fxpattrn.ri:973
+# Source: fxpattrn.ri:981
 procedure Len(count)
 end
 
 # <p>
+#   produce a pattern that ends the match, which fails.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1463
+# Source: fxpattrn.ri:1491
 procedure Abort()
 end
 
 # <p>
+#   produce a pattern that matches the rest of the subject.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1475
+# Source: fxpattrn.ri:1504
 procedure Rem()
 end
 
 # <p>
+#   ``f(x)``: produce a pattern that calls a function when it is matched and
+#   matches the string it returns; var_list holds the function and its
+#   arguments.
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1176
+# Source: fxpattrn.ri:1193
 procedure pattern_stringfunccall(var_list)
 end
 
 # <p>
+#   `f(x)`: produce a pattern that calls a function when it is matched, and
+#   matches the empty string if the call succeeds; var_list holds the
+#   function and its arguments.
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1204
+# Source: fxpattrn.ri:1223
 procedure pattern_boolfunccall(var_list)
 end
 
 # <p>
+#   ``o.m(x)``: produce a pattern that calls a method when it is matched and
+#   matches the string it returns; var_list holds the object, the method and
+#   its arguments.
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1190
+# Source: fxpattrn.ri:1208
 procedure pattern_stringmethodcall(var_list)
 end
 
 # <p>
+#   `o.m(x)`: produce a pattern that calls a method when it is matched, and
+#   matches the empty string if the call succeeds; var_list holds the
+#   object, the method and its arguments.
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1218
+# Source: fxpattrn.ri:1238
 procedure pattern_boolmethodcall(var_list)
 end
 
 # <p>
+#   produce a pattern that matches nothing, so that the match backtracks.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:3437
+# Source: fxpattrn.ri:3467
 procedure Fail()
 end
 
 # <p>
+#   produce a pattern that matches the empty string when the cursor is at
+#   position; Pos(0) is the end.
 #   <[param position]>
 # </p>
-# Source: fxpattrn.ri:977
+# Source: fxpattrn.ri:986
 procedure Pos(position)
 end
 
 # <p>
+#   produce a pattern that matches the empty string when the cursor is
+#   position characters from the end.
 #   <[param position]>
 # </p>
-# Source: fxpattrn.ri:981
+# Source: fxpattrn.ri:991
 procedure Rpos(position)
 end
 
 # <p>
+#   produce a pattern that matches the characters from the cursor to
+#   position count; Tab(0) matches the rest.
 #   <[param count]>
 # </p>
-# Source: fxpattrn.ri:985
+# Source: fxpattrn.ri:996
 procedure Tab(count)
 end
 
 # <p>
+#   produce a pattern that matches the characters from the cursor to count
+#   characters from the end.
 #   <[param count]>
 # </p>
-# Source: fxpattrn.ri:989
+# Source: fxpattrn.ri:1001
 procedure Rtab(count)
 end
 
 # <p>
+#   produce the image of pattern x with its element number i in braces; -1
+#   marks none.
 #   <[param x]>
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:522
+# Source: fmisc.r:523
 procedure pindex_image(x, i)
 end
 
@@ -1261,7 +1321,7 @@ end
 #   <[param c]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:643
+# Source: fmisc.r:644
 procedure name(v, c)
 end
 
@@ -1288,7 +1348,7 @@ end
 #   <[returns variable]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:1419
+# Source: fmisc.r:1420
 procedure variable(s, c, i, trap_local)
 end
 
@@ -2582,7 +2642,7 @@ end
 #   <[param r]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1523
+# Source: fmisc.r:1524
 procedure fieldnames(r)
 end
 
@@ -2591,7 +2651,7 @@ end
 #   <[param ce]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:2011
+# Source: fmisc.r:2012
 procedure globalnames(ce)
 end
 
@@ -2602,7 +2662,7 @@ end
 #   <[param i]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1576
+# Source: fmisc.r:1577
 procedure localnames(ce, i)
 end
 
@@ -2613,7 +2673,7 @@ end
 #   <[param i]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1643
+# Source: fmisc.r:1644
 procedure staticnames(ce, i)
 end
 
@@ -2624,7 +2684,7 @@ end
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:1707
+# Source: fmisc.r:1708
 procedure paramnames(ce, i)
 end
 
@@ -2636,7 +2696,7 @@ end
 #   <[generates table]>
 #   <[generates record]>
 # </p>
-# Source: fmisc.r:2444
+# Source: fmisc.r:2445
 procedure structure(x)
 end
 
@@ -2652,7 +2712,7 @@ end
 #   <[param stacksize]>
 #   <[returns coexpr]>
 # </p>
-# Source: fmisc.r:1774
+# Source: fmisc.r:1775
 procedure load(s, arglist, infile, outfile, errfile, blocksize, stringsize, stacksize)
 end
 
@@ -2661,7 +2721,7 @@ end
 #   <[param ce]>
 #   <[returns coexpr]>
 # </p>
-# Source: fmisc.r:1950
+# Source: fmisc.r:1951
 procedure parent(ce)
 end
 
@@ -2672,7 +2732,7 @@ end
 #   <[param i]>
 #   <[generates any_value]>
 # </p>
-# Source: fmisc.r:2050
+# Source: fmisc.r:2051
 procedure keyword(keyname, ce, i)
 end
 
@@ -2706,7 +2766,7 @@ end
 #   <[returns cset]>
 #   <[returns null]>
 # </p>
-# Source: fmisc.r:1975
+# Source: fmisc.r:1976
 procedure eventmask(ce, cs, vmask)
 end
 
@@ -3016,7 +3076,7 @@ end
 #   <[returns coexpr]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:2929
+# Source: fmisc.r:2930
 procedure spawn(x, blocksize, stringsize, stacksize, soft)
 end
 
@@ -3027,7 +3087,7 @@ end
 #   <[param y]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:2690
+# Source: fmisc.r:2691
 procedure mutex(x, y)
 end
 
@@ -3037,7 +3097,7 @@ end
 #   <[returns any]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:2816
+# Source: fmisc.r:2817
 procedure trylock(x)
 end
 
@@ -3046,7 +3106,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:2767
+# Source: fmisc.r:2768
 procedure lock(x)
 end
 
@@ -3055,7 +3115,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:2884
+# Source: fmisc.r:2885
 procedure unlock(x)
 end
 
@@ -3066,7 +3126,7 @@ end
 #   <[returns list]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:2604
+# Source: fmisc.r:2605
 procedure condvar(x)
 end
 
@@ -3079,7 +3139,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:2630
+# Source: fmisc.r:2631
 procedure signal(x, y)
 end
 
@@ -3089,7 +3149,7 @@ end
 #   <[generates string]>
 #   <[generates integer]>
 # </p>
-# Source: fmisc.r:3130
+# Source: fmisc.r:3131
 procedure Attrib(argv[])
 end
 
@@ -3098,6 +3158,6 @@ end
 #   <[param argv]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:3638
+# Source: fmisc.r:3639
 procedure opencl(argv[])
 end

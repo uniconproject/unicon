@@ -1379,6 +1379,9 @@ end
 # Succeed if s is valid UTF-8.
 #
 procedure _yisutf8(s)
+$ifdef _UNICODE
+   s := proc("bytes", 0)(s)             # test the UTF-8 bytes
+$endif                                  # _UNICODE
    s ? {
       while tab(upto(&cset[129:0])) do
          move(_jutf8len()) | fail
@@ -1405,6 +1408,9 @@ procedure _ydqout(s)
       esc["\""] := "\\\""
       esc["\\"] := "\\\\"
       }
+$ifdef _UNICODE
+   s := proc("bytes", 0)(s)             # YAML text is UTF-8 bytes
+$endif                                  # _UNICODE
    r := ""
    s ? {
       while r ||:= tab(upto(&cset[1:33] ++ '\d"\\' ++ &cset[129:0])) do {

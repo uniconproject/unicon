@@ -38,6 +38,7 @@ class FileHandler(
    doc_scopes,    # a DocScopes for file_text, made when first needed
    doc_includes,  # $include stamps from a build that did not parse
    doc_failed,    # the text of that build
+   good_scopes,   # the DocScopes of the last text that parsed
    links,
    imports,
    _package,
@@ -131,7 +132,7 @@ class FileHandler(
       d := DocScopes(file_text, directory_of(uri))
       if d.build() then {
          doc_includes := doc_failed := &null
-         return doc_scopes := d
+         return doc_scopes := good_scopes := d
          }
       # A failed parse still names its $include files, so saving one of
       # them can try the document again. The old scopes are not that text.
@@ -547,10 +548,11 @@ class FileHandler(
    #
    # Note the variables of DocScopes d: the parameters, locals and statics
    # of its procedures and methods, the names they assign without
-   # declaring them, and its globals.
+   # declaring them, and its globals; and as objects, those that are
+   # assigned an instance of a class, here or in another file.
    #
    method setScopeVariables(d)
-      local sym, t
+      local sym, t, k, ty
       variables := table()
       global_variables := table()
       every sym := !!d.locals_of do
@@ -559,6 +561,11 @@ class FileHandler(
          every variables[key(t)] := "local"
       every sym := !d.globals do
          if sym.kind == "global" then global_variables[sym.name] := ""
+      # a variable assigned an instance of a class is an object
+      every k := key(d.types) do
+         every ty := !d.types[k] do
+            if ty.how == ("class" | "call") & class_info(ty.name) then
+               objects[if type(k) == "string" then k[find(" ", k) + 1:0] else k.name] := ty.name
       every delete(variables, key(objects))
    end
 
@@ -853,14 +860,28 @@ class FileHandler(
 
    #
    # The name of the class of the variable name as used on line lineNum:
-   # for self, the class around the line; the class of the nearest
+   # for self, the class around the line; when the document parses, the
+   # class that the last assignment to it before the line, or else the
+   # first after it, makes an instance of. If that assignment says the
+   # variable holds something else, or something this cannot describe,
+   # it is not a class. Otherwise, the class of the nearest
    # name := C(...) before the line; the class itself if name is a class,
    # as in Logger.info(...); otherwise the class of a name := C(...)
    # anywhere in the file.
    #
    method class_of(name, lineNum)
-      local n, line, c
+      local n, line, c, d, ty
       if name == "self" then return enclosing_class(lineNum)
+      # what the parse tree says the variable holds there
+      # (or, while the text does not parse, as it did when it last did)
+      if (d := (getScopes() | \good_scopes)) & (ty := d.type_named(name, lineNum)) then {
+         # The last assignment said what name holds. An unknown value, or
+         # one that is not a class, must not fall through to an older
+         # "name := C()" still in the text.
+         if ty.how == ("class" | "call") & class_info(ty.name) then
+            return ty.name
+         fail
+         }
       n := lineNum
       while line := temp_idoc.getUniFileLine(uri, n) do {
          if c := assigned_class(line, name) & class_info(c) then return c

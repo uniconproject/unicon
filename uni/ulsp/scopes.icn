@@ -55,6 +55,14 @@ record scope_varcall(f, args, proc)
 #
 record scope_decl(kind, name, tok, span, children)
 
+#
+# What a variable holds after an assignment on line line: name is a
+# class or record of the document ("class", "record"), a built-in type
+# such as "list" or "file" ("builtin"), or the name of what was called,
+# as "C" or "pkg::C", which may be a class of another file ("call").
+#
+record scope_type(name, how, line)
+
 class DocScopes(
    text,       # the document's text
    dir,        # the document's directory, where $include looks first
@@ -79,7 +87,9 @@ class DocScopes(
    varcalls,   # the calls of the built-in variable(), as scope_varcalls
    includes,   # what each $include named, as include_stamps() found it
    assigned,   # procedure -> name -> the token of its first assignment
-   decls       # the declarations of the document, as scope_decls
+   decls,      # the declarations of the document, as scope_decls
+   types       # a scope_sym, or "proc name" for a name nothing declares,
+               # -> what it is assigned, as scope_types in the document's order
    )
 
    #
@@ -114,6 +124,7 @@ class DocScopes(
       locals_of := table()
       varcalls := []
       assigned := table()
+      types := table()
       globals := table()
       members := table()
       parents := table()
@@ -447,6 +458,7 @@ class DocScopes(
             # The translator drops the initial values of class fields, but
             # they are names in the text, and a rename should change them.
             every expr(var_values(n.children[5]), table(), c, linker_name(c))
+            every note_inits(n.children[5], table(), c, linker_name(c))
             every m := tree_nodes(n.children[6], "method") do
                body(m, c, first_ident(m).s)
             if type(n.children[8]) == "treenode" then
@@ -503,6 +515,7 @@ class DocScopes(
                }
             # initial values of locals
             every expr(var_values(x), scope, c, p)
+            note_inits(x, scope, c, p)
          }
          else
             expr(x, scope, c, p)
@@ -527,6 +540,10 @@ class DocScopes(
             /assigned[p] := table()
             /assigned[p][t.s] := t
          }
+         if n.label == ("assign(:=)" | "revasgn(<-)") then
+            note_type(n.children[1], n.children[2], scope, c, p)
+         else if n.label == ("swap(:=:)" | "revswap(<->)") then
+            note_swap(n.children[1], n.children[2], scope, c, p)
          if n.label == "packageref" then {
             # ::x is the global x, whatever the procedure declares, if
             # the document is not in a package; in p::x neither p nor x
@@ -549,6 +566,207 @@ class DocScopes(
          else
             every expr(!n.children, scope, c, p)
       }
+   end
+
+   ##################################################################
+   # What variables hold
+   ##################################################################
+
+   #
+   # Note what each variable that declarations n give an initial value
+   # is assigned.
+   #
+   method note_inits(n, scope, c, p)
+      local v
+      every v := tree_nodes(n, "variableassign") do
+         note_type(v.children[1], v.children[2].children[2], scope, c, p)
+   end
+
+   #
+   # Note what the variable lhs is assigned by the expression rhs, if
+   # that says.
+   #
+   method note_type(lhs, rhs, scope, c, p)
+      local ty
+      # not an argument "rhs_type() | &null": note_value() falls off its
+      # end, and that failure would note the variable again as unknown
+      ty := rhs_type(rhs, scope, c, p)
+      note_value(lhs, ty, scope, c, p)
+   end
+
+   #
+   # Note that the variables a and b of a :=: b or a <-> b now hold what
+   # the other one held.
+   #
+   method note_swap(a, b, scope, c, p)
+      local ta, tb
+      ta := rhs_type(a, scope, c, p) | &null
+      tb := rhs_type(b, scope, c, p) | &null
+      note_value(a, tb, scope, c, p)
+      note_value(b, ta, scope, c, p)
+   end
+
+   #
+   # Note that the variable lhs is assigned what scope_type ty says, or
+   # something unknown if ty is null.
+   #
+   method note_value(lhs, ty, scope, c, p)
+      local k, t, line
+      k := type_key(lhs, scope, c, p) | fail
+      t := if type(lhs) == "token" then lhs else lhs.children[2]
+      line := if in_doc(t) then t.line else 0
+      # An assignment this cannot describe still replaces whatever the
+      # variable held. Leave that unknown, so a later use does not keep
+      # the type from an earlier assignment.
+      if /ty | ty.how == "unknown" then
+         ty := scope_type(&null, "unknown", line)
+      else
+         ty := scope_type(ty.name, ty.how, line)
+      /types[k] := []
+      put(types[k], ty)
+   end
+
+   #
+   # The key in types of the variable that the expression n is: a name,
+   # or a member written self.name in a method.
+   #
+   method type_key(n, scope, c, p)
+      local t, sym
+      if t := is_ident(n) then {
+         if t.s == "self" & \c & /scope["self"] then fail
+         sym := lookup(t.s, scope, c)
+         case sym.kind of {
+            "other": return p || " " || t.s
+            "param" | "local" | "static" | "global" | "member": return sym
+         }
+      }
+      else if type(n) == "treenode" & n.label == "Field" & \c &
+            type(n.children[1]) == "token" & n.children[1].s == "self" &
+            /scope["self"] & t := is_ident(n.children[2]) then
+         return member_of(c, t.s)
+   end
+
+   #
+   # What the expression n gives, as a scope_type with no line, if that is
+   # plain from n: a literal, a list, a call of a class, record or of a
+   # built-in that makes a structure or a file, a co-expression, or a
+   # variable or member whose value is known.
+   #
+   method rhs_type(n, scope, c, p)
+      local f, sym, k, ty, s
+      static made
+      initial {
+         made := table()
+         every s := "list" | "table" | "set" | "string" | "cset" | "integer" | "real" do
+            made[s] := s
+         made["open"] := "file"
+         made["image"] := made["char"] := "string"
+         made["ord"] := "integer"
+      }
+      if type(n) == "token" then {
+         s := n.s
+         if any('"', s) then return scope_type("string", "builtin")
+         if any('\'', s) then return scope_type("cset", "builtin")
+         if any(&digits, s) then
+            return scope_type(if upto('.eE', s) & not upto('rR', s) then "real" else "integer",
+                              "builtin")
+         k := type_key(n, scope, c, p) | fail
+         return value_at(k, n.line)
+      }
+      type(n) == "treenode" | fail
+      case n.label of {
+         "invoke": {
+            f := n.children[1]
+            if is_ident(f) then {
+               sym := lookup(f.s, scope, c)
+               case sym.kind of {
+                  "class" | "record": return scope_type(f.s, sym.kind)
+                  "builtin": return scope_type(\made[f.s], "builtin")
+                  "other" | "global": return scope_type(f.s, "call")
+               }
+            }
+            else if type(f) == "treenode" & f.label == "packageref" & is_ident(f.children[2]) then
+               return scope_type((is_ident(f.children[1]).s | "") || "::" || f.children[2].s, "call")
+         }
+         "Brack" | "Listcomp" | "Blcat(|||)": return scope_type("list", "builtin")
+         "Bcat(||)": return scope_type("string", "builtin")
+         "create": return scope_type("co-expression", "builtin")
+         "Paren": return rhs_type(n.children[1], scope, c, p)
+         "Field": {
+            # self.x, or x.y where x holds a class of the document
+            if k := type_key(n, scope, c, p) then
+               return value_at(k, n.children[2].line)
+            ty := rhs_type(n.children[1], scope, c, p) | fail
+            ty.how == ("class" | "call") | fail
+            is_ident(n.children[2]) | fail
+            k := member_of(ty.name, n.children[2].s) | fail
+            return value_at(k, n.children[2].line)
+         }
+      }
+   end
+
+   #
+   # What the variable with key k in types holds on line: what the last
+   # assignment before it gave, or else the first one after it.
+   #
+   method value_at(k, line)
+      local L, ty, x
+      L := \types[k] | fail
+      every x := !L do
+         if x.line <= \line then ty := x
+      return \ty | L[1]
+   end
+
+   #
+   # What the variable at scope_occ o holds there, as a scope_type, if
+   # that is known.
+   #
+   method type_of(o)
+      local k, ty
+      k := if o.sym.kind == "other" then o.proc || " " || o.sym.name else o.sym
+      ty := value_at(k, o.line) | fail
+      if ty.how == "unknown" then fail
+      return ty
+   end
+
+   #
+   # What the variable name holds on line (1-based) of the procedure or
+   # method that the line is in, as a scope_type, if that is known.
+   #
+   method type_named(name, line)
+      local p, c, k, sym, x
+      if x := proc_at(line) then {
+         p := x[1]
+         c := x[2]
+      }
+      k := \(\locals_of[\p])[name] | member_of(c, name) |
+         ((sym := \globals[name]) & sym.kind == "global" & sym) | (\p || " " || name) | fail
+      return value_at(k, line)
+   end
+
+   #
+   # The linker's name of the procedure, method or initially section that
+   # has line (1-based), and its class, as a list; fails if it is in none.
+   #
+   method proc_at(line)
+      local d, m
+      every d := !decls do {
+         covers(d, line) | next
+         if d.kind == "procedure" then return [linker_name(d.name)]
+         if d.kind == "class" then {
+            every m := !d.children do
+               if m.kind == ("method" | "initially") & covers(m, line) then
+                  return [linker_name(m.name, d.name), d.name]
+            fail
+         }
+      }
+   end
+
+   # scope_decl d is written over line. A global has no span.
+   method covers(d, line)
+      local s
+      s := \d.span | fail
+      return s[1].line <= line <= s[2].line
    end
 
    #

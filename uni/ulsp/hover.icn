@@ -8,7 +8,8 @@ global begins, ends
 
 class HoverHandler(
    filehandler,
-   params
+   params,
+   var_type    # what the variable under the cursor holds, if known
    )
 
    method setVariables(new_filehandler, new_params)
@@ -43,6 +44,8 @@ class HoverHandler(
                hover_item := sig_table[1]["label"]
       }
 
+      if hover_item := hover_item || " : " || \var_type then &null
+
       if \sig_table & member(sig_table[1], "documentation") then {
          results_table["contents"] := table("kind", "markdown", "value", "(_" || _context || "_) " ||
                hover_item || "\n \n --- \n \n" || sig_table[1]["documentation"]["value"])
@@ -71,11 +74,15 @@ class HoverHandler(
 
    method getContext(context)
       local line_num, procedure_name, method_name, class_name, _item, c, desired_line,
-      num_params, param, num_attributes, _attribute, line, character, begin, ends
+      num_params, param, num_attributes, _attribute, line, character, begin, ends, k
 
+      var_type := &null
       line := context.line
       \line | fail
       character := context.charNum
+
+      # a variable, as the parse tree says, and what it holds
+      if k := scope_kind() then return k
 
       # Begin initial string scanning
       line ? {
@@ -234,6 +241,29 @@ class HoverHandler(
       # If item is an associated variable or object then return variable or object respectively
       if member(filehandler.objects, getHoverItem(line, character)) then return "object"
       if member(filehandler.variables, getHoverItem(line, character)) then return "variable"
+   end
+
+   #
+   # What the name under the cursor is, when the document parses and the
+   # name is a variable: "parameter", "local", "static", "global" or
+   # "member" (of a class). A name that nothing declares is a local of
+   # the procedure that assigns it. Notes what the variable holds there,
+   # when the code says: a class or record, or a built-in type.
+   #
+   method scope_kind()
+      local d, o, k, ty
+      static kinds
+      initial kinds := table("param", "parameter", "local", "local", "static", "static",
+                             "global", "global", "member", "member")
+      d := filehandler.getScopes() | fail
+      o := d.at(params["position"]["line"], params["position"]["character"]) | fail
+      if o.sym.kind == "other" then
+         k := (member(\d.assigned[o.proc], o.sym.name), "local") | fail
+      else
+         k := \kinds[o.sym.kind] | fail
+      if ty := d.type_of(o) & (ty.how ~== "call" | filehandler.class_info(ty.name)) then
+         var_type := ty.name
+      return k
    end
 
    method getHoverItem(line, character)

@@ -8,7 +8,7 @@ link lspclient
 import json
 
 procedure main()
-   local r, ids, m, body, sym, hov, meth
+   local r, ids, m, body, sym, hov, meth, rec, names, s
    lsp_init()
    ids := table()
    every meth := "textDocument/" || ("signatureHelp" | "definition" | "documentSymbol" |
@@ -28,6 +28,11 @@ procedure main()
    # an initially after "global g" on the line before "class" stopped
    # the server when the document was opened
    lsp_open("initially.icn", "global g\nclass E(n)\ninitially\n   q := n\nend\n")
+   # a $included record with fields used to be rejected and then read
+   # anyway, which stopped the server on the second field
+   lsp_open("inrec.icn", "$include \"pointrec.inc\"\nprocedure main()\n   return point(1, 2)\nend\n")
+   rec := lsp_request("textDocument/documentSymbol",
+                      table("textDocument", table("uri", lsp_uri("src/inrec.icn"))))
    body := tojson(table("jsonrpc", "2.0", "id", 99, "method", "textDocument/hover",
                         "params", table("textDocument", table("uri", lsp_uri("src/robust.icn")),
                                         "position", table("line", 9, "character", 4))))
@@ -42,4 +47,7 @@ procedure main()
    lsp_show("symbols", if *lsp_reply(r, sym) > 0 then "some" else "none")
    hov := lsp_result(r, 99)
    lsp_show("hover after all that", if \(\hov)["contents"] then "some" else "none")
+   names := []
+   every s := !lsp_reply(r, rec) do put(names, s["name"])
+   lsp_show("symbols after an included record", sort(names))
 end

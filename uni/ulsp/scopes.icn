@@ -45,6 +45,16 @@ record scope_occ(sym, line, col, len, proc, decl)
 #
 record scope_varcall(f, args, proc)
 
+#
+# A declaration of the document, for its outline. kind is "global",
+# "record", "field", "class", "member", "method", "initially",
+# "procedure", "local" or "static"; "local" is also a name that a
+# procedure assigns without declaring it. tok is the token of its name,
+# null for an initially section; span is its first and last tokens, null
+# for a name alone; children are the declarations in it, in order.
+#
+record scope_decl(kind, name, tok, span, children)
+
 class DocScopes(
    text,       # the document's text
    dir,        # the document's directory, where $include looks first
@@ -67,7 +77,9 @@ class DocScopes(
    guesses,    # scope_occs for names whose place is not certain
    locals_of,  # procedure -> its parameters, locals and statics, by name
    varcalls,   # the calls of the built-in variable(), as scope_varcalls
-   includes    # what each $include named, as include_stamps() found it
+   includes,   # what each $include named, as include_stamps() found it
+   assigned,   # procedure -> name -> the token of its first assignment
+   decls       # the declarations of the document, as scope_decls
    )
 
    #
@@ -101,6 +113,7 @@ class DocScopes(
       guesses := []
       locals_of := table()
       varcalls := []
+      assigned := table()
       globals := table()
       members := table()
       parents := table()
@@ -109,6 +122,7 @@ class DocScopes(
       declare(tree)
       resolve(tree)
       name_strings()
+      decls := by_place(outline(tree))
       # a guess is kept if no other name is at its place
       every add_occ(!guesses)
       return
@@ -248,6 +262,124 @@ class DocScopes(
    end
 
    ##################################################################
+   # The outline of the document
+   ##################################################################
+
+   #
+   # The declarations in tree node n, as a list of scope_decls.
+   #
+   method outline(n, c)
+      local L, t, d, x
+      L := []
+      type(n) == "treenode" | return L
+      case n.label of {
+         "global": every t := ident_leaves(n) do
+            put_decl(L, scope_decl("global", t.s, t, , []))
+         "record": {
+            # Not this document's record, as when it was $included. Its
+            # fields are not part of the document either. Reading them off
+            # the rejected declaration is a run-time error, and a record
+            # with more than one field then ends the server.
+            d := put_decl(L, scope_decl("record", n.children[1].s, n.children[1], parse_span(n), [])) | return L
+            every t := ident_leaves(n.children[2]) do
+               put_decl(d.children, scope_decl("field", t.s, t, , []))
+         }
+         "class": {
+            c := n.children[1].s
+            d := put_decl(L, scope_decl("class", c, n.children[1], parse_span(n), [])) | return L
+            every t := arg_names(n.children[3]) | declared_vars(n.children[5]) do
+               put_decl(d.children, scope_decl("member", t.s, t, , []))
+            every x := !n.children[6].children do
+               if type(x) == "treenode" then case x.label of {
+                  "method": put_decl(d.children, body_decl("method", x, linker_name(x.children[1].s, c)))
+                  "abstract": put_decl(d.children,
+                                       scope_decl("method", (t := first_ident(x)).s, t, parse_span(x), []))
+                  default: d.children |||:= outline(x, c)
+               }
+            if type(n.children[8]) == "treenode" & parse_span(n.children[8]) then
+               put_decl(d.children, body_decl("initially", n.children[8], linker_name("initially", c)))
+         }
+         "procedure": put_decl(L, body_decl("procedure", n, linker_name(n.children[1].s)))
+         "package" | "link" | "import" | "invocable": &null
+         default: every L |||:= outline(!n.children, c)
+      }
+      return L
+   end
+
+   #
+   # The scope_decl of a procedure, method or initially section n, whose
+   # linker name is p, with its locals and statics, and the names it
+   # assigns without declaring them.
+   #
+   method body_decl(kind, n, p)
+      local d, x, k, t, i, seen
+      if kind == "initially" then {
+         d := scope_decl(kind, kind, , parse_span(n), [])
+         i := 1
+      }
+      else {
+         d := scope_decl(kind, n.children[1].s, n.children[1], parse_span(n), [])
+         i := 2
+      }
+      seen := set()
+      every x := !n.children[i + 1:0] do
+         if type(x) == "treenode" & x.label == "locals" then
+            every k := tree_nodes(x, "local" | "static") do
+               every t := declared_vars(k) do
+                  if not member(seen, t.s) then {
+                     insert(seen, t.s)
+                     put_decl(d.children, scope_decl(k.label, t.s, t, , []))
+                  }
+      every t := !sort(\assigned[p], 1) do
+         if not member(seen, t[1]) then
+            put_decl(d.children, scope_decl("local", t[1], t[2], , []))
+      return d
+   end
+
+   #
+   # Put d in L if it is written in the document, not in a file that it
+   # includes, and return it; fail otherwise.
+   #
+   method put_decl(L, d)
+      in_doc(\d.tok | (\d.span)[1]) | fail
+      put(L, d)
+      return d
+   end
+
+   #
+   # The LSP Range of scope_decl d: the whole declaration, or with sel, the
+   # name in it.
+   #
+   method decl_range(d, sel)
+      local first, last, a, b
+      if \sel | /d.span then {
+         first := last := \d.tok | d.span[1]
+      }
+      else {
+         first := d.span[1]
+         last := d.span[2]
+         # an "end" in an included file, as when a macro ends a procedure
+         in_doc(last) | (last := first)
+      }
+      a := tok_pos(first, 0)
+      b := tok_pos(last, *last.s)
+      return table("start", a, "end", b)
+   end
+
+   #
+   # The LSP Position of token t, a token of the document, or n characters
+   # after its start.
+   #
+   method tok_pos(t, n)
+      local s, i
+      s := lines[t.line] | ""
+      i := exact(t) | locate(t) | col_index(s, t.column) | (*s + 1)
+      i +:= n
+      i >:= *s + 1
+      return table("line", t.line - 1, "character", utf16_len(s[1:i]))
+   end
+
+   ##################################################################
    # Declarations at the top of the document
    ##################################################################
 
@@ -377,7 +509,7 @@ class DocScopes(
    end
 
    method expr(n, scope, c, p)
-      local f, sym
+      local f, sym, t
       if type(n) == "token" then {
          is_ident(n) | fail
          # The implicit self of a method is not a variable written in the
@@ -388,6 +520,13 @@ class DocScopes(
       else if type(n) == "treenode" then {
          # the name of a keyword, as in &input, is not a variable
          if n.label == "Keyword" then fail
+         # a name that is assigned, and that nothing declares, is a local
+         # of the procedure, for its outline
+         if is_assignment(n) & t := in_doc(is_ident(n.children[1])) &
+               not (t.s == "self" & \c) & lookup(t.s, scope, c).kind == "other" then {
+            /assigned[p] := table()
+            /assigned[p][t.s] := t
+         }
          if n.label == "packageref" then {
             # ::x is the global x, whatever the procedure declares, if
             # the document is not in a package; in p::x neither p nor x
@@ -610,6 +749,28 @@ procedure col_index(s, col)
       if s[i] == "\t" then
          while (c - 1) % 8 ~= 0 do c +:= 1
    }
+end
+
+#
+# The scope_decls in L, and the children of each, in the order they are
+# written in the document.
+#
+procedure by_place(L)
+   local d, t, k
+   t := table()
+   every d := !L do {
+      d.children := by_place(d.children)
+      k := (\d.span)[1] | d.tok
+      t[k.line * 100000 + k.column] := d
+   }
+   return [: (!sort(t, 1))[2] :]
+end
+
+# n, if it is a tree node that assigns to its first child: :=, <- or an
+# augmented assignment such as +:=
+procedure is_assignment(n)
+   type(n) == "treenode" | fail
+   if n.label == "revasgn(<-)" | n.label[-3:0] == ":=)" then return n
 end
 
 # t, if it is a token that is a name

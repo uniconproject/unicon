@@ -1,0 +1,52 @@
+#
+# outline.icn: document symbols and folding ranges come from the parse
+# tree: two classes with methods of the same name each have theirs, a
+# "{ x }" on one line does not fold, names declared or assigned anywhere
+# in a procedure are its variables, and a document that does not parse
+# still has an outline
+#
+link lspclient
+
+procedure main()
+   local r, sym, fold, sym2, comp, item, bad, vars
+   lsp_init()
+   lsp_open("outline.icn")
+   sym := lsp_request("textDocument/documentSymbol",
+                      table("textDocument", table("uri", lsp_uri("src/outline.icn"))))
+   fold := lsp_request("textDocument/foldingRange",
+                       table("textDocument", table("uri", lsp_uri("src/outline.icn"))))
+   comp := lsp_at("textDocument/completion", "outline.icn", 28, 3)
+   # the same text with a "then" missing does not parse
+   bad := replace(file_text("src/outline.icn"), "if *args > 0 then {", "if *args > 0 {")
+   lsp_change("outline.icn", bad, 2)
+   sym2 := lsp_request("textDocument/documentSymbol",
+                       table("textDocument", table("uri", lsp_uri("src/outline.icn"))))
+   r := lsp_run("outline")
+   every show_symbol(!lsp_result(r, sym), "")
+   every lsp_show("fold", !lsp_result(r, fold))
+   vars := []
+   every item := !lsp_result(r, comp)["items"] do
+      if \item["kind"] = 6 then put(vars, item["label"])
+   every lsp_show("variable", !sort(vars))
+   write("does not parse:")
+   every show_name(!lsp_result(r, sym2), "")
+end
+
+procedure show_symbol(s, indent)
+   write(indent, s["name"], " kind ", s["kind"], " ", lsp_canon(s["range"]),
+         " name ", lsp_canon(s["selectionRange"]))
+   every show_symbol(!\s["children"], indent || "   ")
+end
+
+procedure show_name(s, indent)
+   write(indent, s["name"], " kind ", s["kind"])
+   every show_name(!\s["children"], indent || "   ")
+end
+
+procedure file_text(f)
+   local in, s
+   in := open(f) | stop("cannot open ", f)
+   s := reads(in, -1)
+   close(in)
+   return s
+end

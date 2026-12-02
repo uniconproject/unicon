@@ -37,6 +37,7 @@ class FileHandler(
    file_text,     # the document's text, as the client last sent it
    doc_scopes,    # a DocScopes for file_text, made when first needed
    doc_includes,  # $include stamps from a build that did not parse
+   doc_failed,    # the text of that build
    links,
    imports,
    _package,
@@ -57,7 +58,14 @@ class FileHandler(
    internal_positions
    )
 
+   #
+   # Note what the document declares and uses. When it parses, its
+   # variables come from its parse tree, which also gives its outline and
+   # folding (symbols.icn, folding.icn); otherwise they come from its
+   # lines, as do the places of its procedures, classes and methods.
+   #
    method updateFileHandler()
+      local d
       # a Context reads the old text
       context := &null
       setLinks()
@@ -72,8 +80,14 @@ class FileHandler(
       setImportedClasses()
       setPackageClasses()
       setObjects()
-      setVariables()
-      setInternalPositions()
+      # the places, from the lines, are made when first needed
+      internal_positions := &null
+      if d := getScopes() then
+         setScopeVariables(d)
+      else {
+         setVariables()
+         setInternalPositions()
+      }
    end
 
    method setFile()
@@ -112,15 +126,18 @@ class FileHandler(
       local d
       \file_text | fail
       if (\doc_scopes).current(file_text) then return doc_scopes
+      # the text did not parse, and no file it includes has changed since
+      if file_text === \doc_failed then fail
       d := DocScopes(file_text, directory_of(uri))
       if d.build() then {
-         doc_includes := &null
+         doc_includes := doc_failed := &null
          return doc_scopes := d
          }
       # A failed parse still names its $include files, so saving one of
       # them can try the document again. The old scopes are not that text.
       doc_scopes := &null
       doc_includes := d.includes
+      doc_failed := file_text
       Logger.info("scopes: ", uri, " does not parse: ", !parse_messages | "")
    end
 
@@ -128,8 +145,16 @@ class FileHandler(
    # Succeed if the scopes should be made again: the text changed, an
    # included file is not as it was, or saved is an included file (a
    # second save in the same second does not change mtime or size).
+   # A text that did not parse is then tried again.
    #
    method scopesStale(saved)
+      if stale_scopes(saved) then {
+         doc_failed := &null
+         return
+         }
+   end
+
+   method stale_scopes(saved)
       local inc, x, path
       if \doc_scopes then {
          if not doc_scopes.current(file_text) then return
@@ -462,24 +487,22 @@ class FileHandler(
 # -------------------------------------------------------------------------------------------------
 # ---------------- Objects (get, set, update) -----------------------------------------------------
 # -------------------------------------------------------------------------------------------------
+   #
+   # Note each name that a line starts by assigning a class's instance to:
+   # name := ClassName(...).
+   #
    method setObjects()
-      local lineNum, _line, objectName, className
+      local lineNum, _line, objectName, className, wc
       objects := table()
+      wc := &letters ++ &digits ++ '_'
       lineNum := 1
       while _line := temp_idoc.getUniFileLine(uri, lineNum) do {
-         # x := ClassName(any arguments)
-         if ReMatch("^[\ \t]*[a-zA-Z0-9_]+[\ \t]*:=[\ \t]*[a-zA-Z0-9_]+[(]", _line) then {
-            _line ? {
-               tab(many(' \t'))
-               objectName := tab(many(&digits ++ &letters ++ '-' ++ '_'))
-               tab(many(' \t'))
-               move(2)
-               tab(many(' \t'))
-               className := tab(upto("\("))
-               if member(linked_classes, className) | member(imported_classes, className) | member(internal_classes, className) | member(package_classes, className) then {
-                  objects[objectName] := className
-               }
-            }
+         if _line ? ((tab(many(' \t')) | "") & (objectName := tab(many(wc))) &
+                     (tab(many(' \t')) | "") & =":=" & (tab(many(' \t')) | "") &
+                     (className := tab(many(wc))) & ="(") then {
+            if member(linked_classes, className) | member(imported_classes, className) |
+               member(internal_classes, className) | member(package_classes, className) then
+               objects[objectName] := className
          }
          lineNum +:= 1
       }
@@ -494,52 +517,49 @@ class FileHandler(
 # ---------------- Variables (get, set, update) ---------------------------------------------------
 # -------------------------------------------------------------------------------------------------
 
+   #
+   # Note the variables of the document that does not parse: each name that
+   # a line starts by assigning, and each name a line starts by declaring
+   # global.
+   #
    method setVariables()
-      local f, _line, variableName, _content, globalName, lineNum
+      local _line, variableName, _content, globalName, lineNum, wc
       variables := table()
       global_variables := table()
+      wc := &letters ++ &digits ++ '_'
       lineNum := 1
       while _line := temp_idoc.getUniFileLine(uri, lineNum) do {
-         if ReMatch("^[\ \t]*[a-zA-Z0-9_]+[\ \t]*:=", _line) then {
-            _line ? {
+         _line ? {
+            tab(many(' \t'))
+            if variableName := tab(many(wc)) & (tab(many(' \t')) | "") & =":=" then {
                tab(many(' \t'))
-               variableName := tab(many(identifiers))
-               tab(many(' \t'))
-               move(2)
-               tab(many(' \t'))
-               _content := tab(*_line + 1)
-               if not member(objects, variableName) then {
+               _content := tab(0)
+               if not member(objects, variableName) then
                   variables[variableName] := _content
-               }
             }
-         }
-         #if ReMatch("^[\ \t]*local", _line) then {
-         #   _line ? {
-         #      tab(many(' \t'))
-         #      move(5)
-         #      tab(many(' \t'))
-         #      until &pos >= *_line do {
-         #         temp_pos := &pos
-         #         if ReMatch("^[\ \t]*[a-zA-Z0-9_]+[\ \t]*:=", tab(upto(,))) then {
-         #            &pos := temp_pos
-         #            variableName := tab(many(identifiers))
-         #            variables[variableName] := "local declare"
-         #            tab(upto(,))
-         #         }
-         #      }
-         #   }
-         #}
-         if ReMatch("^[\ \t]*global[\ \t]+[a-zA-Z0-9_]+", _line) then {
-            _line ? {
-               tab(many(' \t'))
-               move(6)
-               tab(many(' \t'))
-               globalName := tab(many(identifiers))
+            else if ="global" & tab(many(' \t')) & globalName := tab(many(wc)) then
                global_variables[globalName] := ""
-            }
          }
          lineNum +:= 1
       }
+   end
+
+   #
+   # Note the variables of DocScopes d: the parameters, locals and statics
+   # of its procedures and methods, the names they assign without
+   # declaring them, and its globals.
+   #
+   method setScopeVariables(d)
+      local sym, t
+      variables := table()
+      global_variables := table()
+      every sym := !!d.locals_of do
+         variables[sym.name] := sym.kind
+      every t := !d.assigned do
+         every variables[key(t)] := "local"
+      every sym := !d.globals do
+         if sym.kind == "global" then global_variables[sym.name] := ""
+      every delete(variables, key(objects))
    end
 
    method getVariables()
@@ -719,6 +739,7 @@ class FileHandler(
    end
 
    method getInternalPositions()
+      /internal_positions & setInternalPositions()
       return internal_positions
    end
 

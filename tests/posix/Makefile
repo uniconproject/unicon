@@ -43,8 +43,9 @@ IGNORE=
 #   sockline    fork() for the writer, and fcntl() for non-blocking mode.
 #   pktinfo     pktinfo=yes (destination address/TTL on receive) needs recvmsg();
 #               not implemented on NT, where the attribute fails.
+#   iconxbeside Tests the Unix shell header of icode files only.
 #
-WINSKIP=pty_uni tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline
+WINSKIP=pty_uni tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside
 
 BSDSKIP=pty_uni uxsocket
 

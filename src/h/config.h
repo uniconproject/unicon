@@ -61,12 +61,14 @@
 #define UNICONT "unicont"
 #define UNICONWT "wunicont"
 #define UNICONC "uniconc"
+#define UNICONX_ENV "UNICONX"
 #else                                   /* UNICONX */
 #define UNICONX "iconx"
 #define UNICONWX "wiconx"
 #define UNICONT "icont"
 #define UNICONWT "wicont"
 #define UNICONC "iconc"
+#define UNICONX_ENV "ICONX"
 #endif                                  /* UNICONX */
 
 #if Windows

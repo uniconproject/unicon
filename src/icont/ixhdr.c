@@ -66,7 +66,8 @@ char **argv;
 /*
  * doiconx(argv, file) - execute iconx, passing file as argv[1].
  *
- *  To find the interpreter, first check the environment variable ICONX.
+ *  To find the interpreter, first check the environment variable ICONX
+ *  (only UNICONX when built with --enable-uniconx).
  *  If it defines a path, it had better work, else we abort.
  *
  *  If there's no $ICONX, but there's a hardwired path, try that.
@@ -93,10 +94,17 @@ char *file;
 
    argv[1] = file;
 
-   if (((argv[0] = getenv("ICONX")) != NULL && argv[0][0] != '\0') ||
+   /*
+    * A build configured with --enable-uniconx does not look at $ICONX,
+    * which may name Icon's iconx.
+    */
+   if (
+#ifndef UniconX
+       ((argv[0] = getenv("ICONX")) != NULL && argv[0][0] != '\0') ||
+#endif                                  /* UniconX */
        ((argv[0] = getenv("UNICONX")) != NULL && argv[0][0] != '\0')) {
       execv(argv[0], argv);             /* exec file specified by $ICONX */
-      hsyserr("cannot execute $ICONX: ", argv[0]);
+      hsyserr("cannot execute $" UNICONX_ENV ": ", argv[0]);
       }
 
 #ifdef HardWiredPaths

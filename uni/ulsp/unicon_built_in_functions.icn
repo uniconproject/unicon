@@ -11,7 +11,7 @@
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxaudio.ri:50
+# Source: fxaudio.ri:9
 procedure PlayAudio(argv[])
 end
 
@@ -21,7 +21,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxaudio.ri:96
+# Source: fxaudio.ri:27
 procedure StopAudio(argv[])
 end
 
@@ -33,7 +33,7 @@ end
 #   <[returns list]>
 #   <[fails]>
 # </p>
-# Source: fxaudio.ri:132
+# Source: fxaudio.ri:135
 procedure VAttrib(argv[])
 end
 
@@ -65,7 +65,7 @@ end
 #   <[param j]>
 #   <[fails]>
 # </p>
-# Source: fstranl.r:74
+# Source: fstranl.r:108
 procedure any(c, s, i, j)
 end
 
@@ -120,8 +120,21 @@ end
 #   <[param i]>
 #   <[param j]>
 # </p>
-# Source: fstranl.r:92
+# Source: fstranl.r:141
 procedure bal(c1, c2, c3, s, i, j)
+end
+
+# <p>
+#   the byte view of s: the same bytes with the Unicode tag cleared, so *
+#   and [] count bytes. The inverse of unicode(s). For a cset, return the
+#   same members untagged (none may be above 255). In a build without
+#   Unicode, s is already bytes and is returned as is.
+#   <[param s]>
+#   <[returns cset]>
+#   <[returns string]>
+# </p>
+# Source: omisc.r:252
+procedure bytes(s)
 end
 
 # <p>
@@ -130,7 +143,7 @@ end
 #   <[param n]>
 #   <[param s2]>
 # </p>
-# Source: fstr.r:45
+# Source: fstr.r:134
 procedure center(s1, n, s2)
 end
 
@@ -149,7 +162,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:4557
+# Source: fsys.r:5268
 procedure chdir(s)
 end
 
@@ -170,7 +183,7 @@ end
 #   <[returns any_value]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:1621
+# Source: fmisc.r:1747
 procedure cofail(CE)
 end
 
@@ -180,7 +193,7 @@ end
 #   <[param bytes]>
 #   <[returns null]>
 # </p>
-# Source: fmisc.r:118
+# Source: fmisc.r:187
 procedure collect(region, bytes)
 end
 
@@ -190,7 +203,7 @@ end
 #   <[param x]>
 #   <[returns proc]>
 # </p>
-# Source: fstruct.r:2336
+# Source: fstruct.r:2352
 procedure constructor(s, x[])
 end
 
@@ -199,7 +212,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:166
+# Source: fmisc.r:235
 procedure copy(x)
 end
 
@@ -227,7 +240,7 @@ end
 #   allow a convenient debugger break point called from Unicon code
 #   <[returns null]>
 # </p>
-# Source: rdebug.r:1354
+# Source: rdebug.r:1331
 procedure dbgbrk()
 end
 
@@ -237,7 +250,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:4655
+# Source: fsys.r:5366
 procedure delay(n)
 end
 
@@ -260,7 +273,7 @@ end
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fstr.r:124
+# Source: fstr.r:221
 procedure detab(s, i[])
 end
 
@@ -279,7 +292,7 @@ end
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fstr.r:229
+# Source: fstr.r:342
 procedure entab(s, i[])
 end
 
@@ -287,7 +300,7 @@ end
 #   clear error condition.
 #   <[returns null]>
 # </p>
-# Source: fmisc.r:394
+# Source: fmisc.r:463
 procedure errorclear()
 end
 
@@ -295,7 +308,7 @@ end
 #   exit process with status i, which defaults to 0.
 #   <[param status]>
 # </p>
-# Source: fsys.r:270
+# Source: fsys.r:318
 procedure exit(status)
 end
 
@@ -316,7 +329,7 @@ end
 #   <[param i]>
 #   <[param j]>
 # </p>
-# Source: fstranl.r:140
+# Source: fstranl.r:236
 procedure find(s1, s2, i, j)
 end
 
@@ -325,7 +338,7 @@ end
 #   <[param f]>
 #   <[returns any]>
 # </p>
-# Source: fsys.r:4691
+# Source: fsys.r:5402
 procedure flush(f)
 end
 
@@ -333,7 +346,7 @@ end
 #   generate the names of the functions.
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:412
+# Source: fmisc.r:481
 procedure function()
 end
 
@@ -354,7 +367,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:304
+# Source: fsys.r:352
 procedure getenv(s)
 end
 
@@ -364,7 +377,7 @@ end
 #   <[param j]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:485
+# Source: fmisc.r:554
 procedure iand(i, j)
 end
 
@@ -373,7 +386,7 @@ end
 #   <[param i]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:492
+# Source: fmisc.r:561
 procedure icom(i)
 end
 
@@ -382,7 +395,7 @@ end
 #   <[param x]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:553
+# Source: fmisc.r:622
 procedure image(x)
 end
 
@@ -394,7 +407,7 @@ end
 #   <[param x]>
 #   <[returns string]>
 # </p>
-# Source: fstruct.r:709
+# Source: fstruct.r:711
 procedure insert(s, x[])
 end
 
@@ -415,7 +428,7 @@ end
 #   <[param j]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:486
+# Source: fmisc.r:555
 procedure ior(i, j)
 end
 
@@ -425,7 +438,7 @@ end
 #   <[param j]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:580
+# Source: fmisc.r:649
 procedure ishift(i, j)
 end
 
@@ -435,7 +448,7 @@ end
 #   <[param j]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:487
+# Source: fmisc.r:556
 procedure ixor(i, j)
 end
 
@@ -455,7 +468,7 @@ end
 #   <[param n]>
 #   <[param s2]>
 # </p>
-# Source: fstr.r:380
+# Source: fstr.r:508
 procedure left(s1, n, s2)
 end
 
@@ -465,7 +478,7 @@ end
 #   <[param x]>
 #   <[returns new]>
 # </p>
-# Source: fstruct.r:1453
+# Source: fstruct.r:1454
 procedure list(n, x)
 end
 
@@ -488,7 +501,7 @@ end
 #   <[param j]>
 #   <[fails]>
 # </p>
-# Source: fstranl.r:183
+# Source: fstranl.r:323
 procedure many(c, s, i, j)
 end
 
@@ -499,7 +512,7 @@ end
 #   <[param s3]>
 #   <[returns string]>
 # </p>
-# Source: fstr.r:436
+# Source: fstr.r:831
 procedure map(s1, s2, s3)
 end
 
@@ -511,7 +524,7 @@ end
 #   <[param j]>
 #   <[fails]>
 # </p>
-# Source: fstranl.r:211
+# Source: fstranl.r:387
 procedure match(s1, s2, i, j)
 end
 
@@ -533,7 +546,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fstruct.r:1577
+# Source: fstruct.r:1578
 procedure member(s, x[])
 end
 
@@ -565,7 +578,7 @@ end
 #   <[returns real]>
 #   <[fails]>
 # </p>
-# Source: fconv.r:173
+# Source: fconv.r:191
 procedure numeric(n)
 end
 
@@ -574,7 +587,7 @@ end
 #   <[param s]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:632
+# Source: fmisc.r:701
 procedure ord(s)
 end
 
@@ -595,7 +608,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fscan.r:73
+# Source: fscan.r:118
 procedure pos(i)
 end
 
@@ -606,7 +619,7 @@ end
 #   <[returns any]>
 #   <[fails]>
 # </p>
-# Source: fstruct.r:1732
+# Source: fstruct.r:1748
 procedure pull(x, n)
 end
 
@@ -616,7 +629,7 @@ end
 #   <[param vals]>
 #   <[returns any]>
 # </p>
-# Source: fstruct.r:1883
+# Source: fstruct.r:1899
 procedure push(x, vals[])
 end
 
@@ -626,7 +639,7 @@ end
 #   <[param vals]>
 #   <[returns any]>
 # </p>
-# Source: fstruct.r:2065
+# Source: fstruct.r:2081
 procedure put(x, vals[])
 end
 
@@ -636,7 +649,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:2230
+# Source: fsys.r:2721
 procedure read(f)
 end
 
@@ -647,7 +660,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:2598
+# Source: fsys.r:3120
 procedure reads(f, i)
 end
 
@@ -669,7 +682,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:3094
+# Source: fsys.r:3682
 procedure remove(s, path)
 end
 
@@ -681,7 +694,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:3148
+# Source: fsys.r:3736
 procedure rename(s1, s2, s3)
 end
 
@@ -691,7 +704,7 @@ end
 #   <[param n]>
 #   <[returns string]>
 # </p>
-# Source: fstr.r:575
+# Source: fstr.r:1002
 procedure repl(s, n)
 end
 
@@ -700,7 +713,7 @@ end
 #   <[param x]>
 #   <[returns string]>
 # </p>
-# Source: fstr.r:671
+# Source: fstr.r:1111
 procedure reverse(x)
 end
 
@@ -710,7 +723,7 @@ end
 #   <[param n]>
 #   <[param s2]>
 # </p>
-# Source: fstr.r:729
+# Source: fstr.r:1224
 procedure right(s1, n, s2)
 end
 
@@ -728,7 +741,7 @@ end
 #   <[param i]>
 #   <[param x]>
 # </p>
-# Source: fmisc.r:702
+# Source: fmisc.r:828
 procedure runerr(i, x[])
 end
 
@@ -739,7 +752,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:3242
+# Source: fsys.r:3830
 procedure seek(f, o)
 end
 
@@ -749,7 +762,7 @@ end
 #   <[param by]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:724
+# Source: fmisc.r:850
 procedure seq(from, by)
 end
 
@@ -759,7 +772,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:788
+# Source: fmisc.r:914
 procedure serial(x)
 end
 
@@ -773,7 +786,7 @@ end
 #   <[returns be]>
 #   <[returns anything]>
 # </p>
-# Source: fstruct.r:2217
+# Source: fstruct.r:2233
 procedure set(x[])
 end
 
@@ -792,7 +805,7 @@ end
 #   <[param i]>
 #   <[returns new]>
 # </p>
-# Source: fmisc.r:833
+# Source: fmisc.r:959
 procedure sort(t, i)
 end
 
@@ -802,7 +815,7 @@ end
 #   <[param i]>
 #   <[returns new]>
 # </p>
-# Source: fmisc.r:1137
+# Source: fmisc.r:1263
 procedure sortf(t, i)
 end
 
@@ -819,7 +832,7 @@ end
 #   write arguments (starting on error output) and stop.
 #   <[param x]>
 # </p>
-# Source: fsys.r:4479
+# Source: fsys.r:5190
 procedure stop(x[])
 end
 
@@ -845,7 +858,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:3361
+# Source: fsys.r:4003
 procedure system(argv, d_stdin, d_stdout, d_stderr, mode)
 end
 
@@ -856,7 +869,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fscan.r:97
+# Source: fscan.r:156
 procedure tab(i)
 end
 
@@ -865,7 +878,7 @@ end
 #   <[param x]>
 #   <[returns new]>
 # </p>
-# Source: fstruct.r:2303
+# Source: fstruct.r:2319
 procedure table(x[])
 end
 
@@ -885,7 +898,7 @@ end
 #   <[param ends]>
 #   <[returns string]>
 # </p>
-# Source: fstr.r:776
+# Source: fstr.r:1275
 procedure trim(s, c, ends)
 end
 
@@ -894,8 +907,44 @@ end
 #   <[param x]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:1352
+# Source: fmisc.r:1478
 procedure type(x)
+end
+
+# <p>
+#   produce a UTF-8 encoded string for Unicode codepoint i. The
+#   Unicode-aware alternative to char(), which stays byte-oriented (0-255)
+#   for compatibility with existing programs.
+#   <[param i]>
+#   <[returns string]>
+# </p>
+# Source: fmisc.r:120
+procedure uchar(i)
+end
+
+# <p>
+#   treat s as Unicode text: tag the descriptor and cache a codepoint count
+#   if the UTF-8 bytes are non-ASCII. Same bytes, new view. Pure ASCII is
+#   left untagged. Already tagged: fill in a missing count. For a cset,
+#   return a cset with the same members tagged as codepoints.
+#   <[param s]>
+#   <[returns cset]>
+#   <[returns string]>
+# </p>
+# Source: omisc.r:202
+procedure unicode(s)
+end
+
+# <p>
+#   produce the Unicode codepoint of the single UTF-8 character in s. The
+#   Unicode-aware alternative to ord(), which stays byte-oriented for
+#   compatibility with existing programs. Malformed UTF-8 is an error, where
+#   scanning treats each such byte as one character.
+#   <[param s]>
+#   <[returns integer]>
+# </p>
+# Source: fmisc.r:721
+procedure uord(s)
 end
 
 # <p>
@@ -906,7 +955,7 @@ end
 #   <[param i]>
 #   <[param j]>
 # </p>
-# Source: fstranl.r:245
+# Source: fstranl.r:459
 procedure upto(c, s, i, j)
 end
 
@@ -916,7 +965,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:3831
+# Source: fsys.r:4474
 procedure where(f)
 end
 
@@ -925,7 +974,7 @@ end
 #   <[param x]>
 #   <[returns null]>
 # </p>
-# Source: fsys.r:4480
+# Source: fsys.r:5191
 procedure write(x[])
 end
 
@@ -934,7 +983,7 @@ end
 #   <[param x]>
 #   <[returns null]>
 # </p>
-# Source: fsys.r:4481
+# Source: fsys.r:5192
 procedure writes(x[])
 end
 
@@ -946,7 +995,7 @@ end
 #   <[generates new]>
 #   <[generates string]>
 # </p>
-# Source: fxpattrn.ri:547
+# Source: fxpattrn.ri:568
 procedure pattern_match(psub, pat)
 end
 
@@ -955,7 +1004,7 @@ end
 #   <[param charset]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:800
+# Source: fxpattrn.ri:835
 procedure Any(charset)
 end
 
@@ -965,7 +1014,7 @@ end
 #   <[param charset]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:812
+# Source: fxpattrn.ri:847
 procedure Break(charset)
 end
 
@@ -974,7 +1023,7 @@ end
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:824
+# Source: fxpattrn.ri:859
 procedure NotAny(char_set)
 end
 
@@ -984,7 +1033,7 @@ end
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:836
+# Source: fxpattrn.ri:871
 procedure Span(char_set)
 end
 
@@ -994,7 +1043,7 @@ end
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:848
+# Source: fxpattrn.ri:883
 procedure Nspan(char_set)
 end
 
@@ -1003,7 +1052,7 @@ end
 #   character each time it is backtracked into.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1035
+# Source: fxpattrn.ri:1070
 procedure Arb()
 end
 
@@ -1013,7 +1062,7 @@ end
 #   <[param ARBPAT]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1072
+# Source: fxpattrn.ri:1107
 procedure Arbno(ARBPAT)
 end
 
@@ -1023,7 +1072,7 @@ end
 #   <[param R]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1284
+# Source: fxpattrn.ri:1319
 procedure pattern_concat(L, R)
 end
 
@@ -1034,7 +1083,7 @@ end
 #   <[param RPAT]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1347
+# Source: fxpattrn.ri:1382
 procedure pattern_alternate(LPAT, RPAT)
 end
 
@@ -1044,7 +1093,7 @@ end
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1376
+# Source: fxpattrn.ri:1411
 procedure pattern_setcur(name)
 end
 
@@ -1053,7 +1102,7 @@ end
 #   is backtracked into.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1180
+# Source: fxpattrn.ri:1215
 procedure Succeed()
 end
 
@@ -1062,7 +1111,7 @@ end
 #   parentheses, and a longer one each time it is backtracked into.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1195
+# Source: fxpattrn.ri:1230
 procedure Bal()
 end
 
@@ -1072,7 +1121,7 @@ end
 #   <[param char_set]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:876
+# Source: fxpattrn.ri:911
 procedure Breakx(char_set)
 end
 
@@ -1083,7 +1132,7 @@ end
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1399
+# Source: fxpattrn.ri:1434
 procedure pattern_assign_immediate(PAT, name)
 end
 
@@ -1094,7 +1143,7 @@ end
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1479
+# Source: fxpattrn.ri:1514
 procedure pattern_assign_onmatch(PAT, name)
 end
 
@@ -1105,7 +1154,7 @@ end
 #   <[param P]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1436
+# Source: fxpattrn.ri:1471
 procedure Fence(P)
 end
 
@@ -1115,7 +1164,7 @@ end
 #   <[param name]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1271
+# Source: fxpattrn.ri:1306
 procedure pattern_unevalvar(name)
 end
 
@@ -1123,7 +1172,7 @@ end
 #   produce a pattern that matches the next count characters.
 #   <[param count]>
 # </p>
-# Source: fxpattrn.ri:995
+# Source: fxpattrn.ri:1030
 procedure Len(count)
 end
 
@@ -1131,7 +1180,7 @@ end
 #   produce a pattern that ends the match, which fails.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1505
+# Source: fxpattrn.ri:1540
 procedure Abort()
 end
 
@@ -1139,7 +1188,7 @@ end
 #   produce a pattern that matches the rest of the subject.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1518
+# Source: fxpattrn.ri:1553
 procedure Rem()
 end
 
@@ -1150,7 +1199,7 @@ end
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1207
+# Source: fxpattrn.ri:1242
 procedure pattern_stringfunccall(var_list)
 end
 
@@ -1161,7 +1210,7 @@ end
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1237
+# Source: fxpattrn.ri:1272
 procedure pattern_boolfunccall(var_list)
 end
 
@@ -1172,7 +1221,7 @@ end
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1222
+# Source: fxpattrn.ri:1257
 procedure pattern_stringmethodcall(var_list)
 end
 
@@ -1183,7 +1232,7 @@ end
 #   <[param var_list]>
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:1252
+# Source: fxpattrn.ri:1287
 procedure pattern_boolmethodcall(var_list)
 end
 
@@ -1191,7 +1240,7 @@ end
 #   produce a pattern that matches nothing, so that the match backtracks.
 #   <[returns pattern]>
 # </p>
-# Source: fxpattrn.ri:3501
+# Source: fxpattrn.ri:3667
 procedure Fail()
 end
 
@@ -1200,7 +1249,7 @@ end
 #   position; Pos(0) is the end.
 #   <[param position]>
 # </p>
-# Source: fxpattrn.ri:1000
+# Source: fxpattrn.ri:1035
 procedure Pos(position)
 end
 
@@ -1209,7 +1258,7 @@ end
 #   position characters from the end.
 #   <[param position]>
 # </p>
-# Source: fxpattrn.ri:1005
+# Source: fxpattrn.ri:1040
 procedure Rpos(position)
 end
 
@@ -1218,7 +1267,7 @@ end
 #   position count; Tab(0) matches the rest.
 #   <[param count]>
 # </p>
-# Source: fxpattrn.ri:1010
+# Source: fxpattrn.ri:1045
 procedure Tab(count)
 end
 
@@ -1227,7 +1276,7 @@ end
 #   characters from the end.
 #   <[param count]>
 # </p>
-# Source: fxpattrn.ri:1015
+# Source: fxpattrn.ri:1050
 procedure Rtab(count)
 end
 
@@ -1238,7 +1287,7 @@ end
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:523
+# Source: fmisc.r:592
 procedure pindex_image(x, i)
 end
 
@@ -1248,7 +1297,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fstruct.r:900
+# Source: fstruct.r:902
 procedure classname(r)
 end
 
@@ -1258,7 +1307,7 @@ end
 #   <[returns new]>
 #   <[fails]>
 # </p>
-# Source: fstruct.r:930
+# Source: fstruct.r:931
 procedure membernames(r)
 end
 
@@ -1268,7 +1317,7 @@ end
 #   <[param cooked_names]>
 #   <[returns new]>
 # </p>
-# Source: fstruct.r:1034
+# Source: fstruct.r:1035
 procedure methodnames(r, cooked_names)
 end
 
@@ -1277,7 +1326,7 @@ end
 #   <[param r]>
 #   <[returns new]>
 # </p>
-# Source: fstruct.r:1188
+# Source: fstruct.r:1189
 procedure methods(r)
 end
 
@@ -1287,7 +1336,7 @@ end
 #   <[returns variable]>
 #   <[fails]>
 # </p>
-# Source: fstruct.r:1373
+# Source: fstruct.r:1374
 procedure oprec(r)
 end
 
@@ -1300,7 +1349,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:336
+# Source: fsys.r:432
 procedure open(fname, spec, attr[])
 end
 
@@ -1312,7 +1361,7 @@ end
 #   <[param c]>
 #   <[returns null]>
 # </p>
-# Source: fmisc.r:298
+# Source: fmisc.r:367
 procedure display(i, f, c)
 end
 
@@ -1322,7 +1371,7 @@ end
 #   <[param c]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:649
+# Source: fmisc.r:775
 procedure name(v, c)
 end
 
@@ -1335,7 +1384,7 @@ end
 #   <[returns proc]>
 #   <[fails]>
 # </p>
-# Source: fconv.r:206
+# Source: fconv.r:224
 procedure proc(x, i, c)
 end
 
@@ -1348,7 +1397,7 @@ end
 #   <[returns variable]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:1435
+# Source: fmisc.r:1561
 procedure variable(s, c, i)
 end
 
@@ -1358,7 +1407,7 @@ end
 #   <[param attrib]>
 #   <[generates integer]>
 # </p>
-# Source: fmonitr.r:356
+# Source: fmonitr.r:368
 procedure istate(ce, attrib)
 end
 
@@ -1379,7 +1428,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:3199
+# Source: fsys.r:3787
 procedure save(s)
 end
 
@@ -1398,7 +1447,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:4487
+# Source: fsys.r:5198
 procedure getch()
 end
 
@@ -1407,7 +1456,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:4508
+# Source: fsys.r:5219
 procedure getche()
 end
 
@@ -1416,7 +1465,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fsys.r:4530
+# Source: fsys.r:5241
 procedure kbhit()
 end
 
@@ -1426,7 +1475,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:99
+# Source: fxposix.ri:100
 procedure sys_errstr(e)
 end
 
@@ -1435,7 +1484,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:125
+# Source: fxposix.ri:126
 procedure getppid()
 end
 
@@ -1444,7 +1493,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:147
+# Source: fxposix.ri:148
 procedure getpid()
 end
 
@@ -1455,7 +1504,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:274
+# Source: fxposix.ri:275
 procedure kill(pid, signal)
 end
 
@@ -1466,7 +1515,7 @@ end
 #   <[returns proc]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:323
+# Source: fxposix.ri:324
 procedure trap(nsignal, handler)
 end
 
@@ -1477,7 +1526,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:195
+# Source: fxposix.ri:196
 procedure symlink(s1, s2)
 end
 
@@ -1488,7 +1537,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:164
+# Source: fxposix.ri:165
 procedure hardlink(s1, s2)
 end
 
@@ -1498,7 +1547,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:226
+# Source: fxposix.ri:227
 procedure readlink(s)
 end
 
@@ -1509,7 +1558,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:600
+# Source: fxposix.ri:601
 procedure mkdir(s, m)
 end
 
@@ -1519,7 +1568,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:576
+# Source: fxposix.ri:577
 procedure rmdir(s)
 end
 
@@ -1530,7 +1579,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:468
+# Source: fxposix.ri:469
 procedure chmod(s, m)
 end
 
@@ -1542,7 +1591,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:367
+# Source: fxposix.ri:368
 procedure chown(s, u, g)
 end
 
@@ -1553,7 +1602,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:647
+# Source: fxposix.ri:648
 procedure truncate(f, l)
 end
 
@@ -1565,7 +1614,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:980
+# Source: fxposix.ri:981
 procedure utime(f, atime, mtime)
 end
 
@@ -1576,7 +1625,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:733
+# Source: fxposix.ri:734
 procedure flock(f, cmd)
 end
 
@@ -1588,7 +1637,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1012
+# Source: fxposix.ri:1013
 procedure ioctl(f, action, options)
 end
 
@@ -1602,7 +1651,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:792
+# Source: fxposix.ri:793
 procedure fcntl(f, action, options)
 end
 
@@ -1620,7 +1669,7 @@ end
 #   <[returns new]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1060
+# Source: fxposix.ri:1061
 procedure filepair()
 end
 
@@ -1630,7 +1679,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:548
+# Source: fxposix.ri:549
 procedure chroot(d)
 end
 
@@ -1639,7 +1688,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1145
+# Source: fxposix.ri:1144
 procedure fork()
 end
 
@@ -1650,7 +1699,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1172
+# Source: fxposix.ri:1171
 procedure fdup(src, dest)
 end
 
@@ -1661,7 +1710,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1228
+# Source: fxposix.ri:1227
 procedure exec(f, argv[])
 end
 
@@ -1670,7 +1719,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1269
+# Source: fxposix.ri:1283
 procedure getuid()
 end
 
@@ -1679,7 +1728,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1299
+# Source: fxposix.ri:1313
 procedure geteuid()
 end
 
@@ -1689,7 +1738,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1389
+# Source: fxposix.ri:1403
 procedure setuid(u)
 end
 
@@ -1698,7 +1747,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1329
+# Source: fxposix.ri:1343
 procedure getgid()
 end
 
@@ -1707,7 +1756,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1359
+# Source: fxposix.ri:1373
 procedure getegid()
 end
 
@@ -1717,7 +1766,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1418
+# Source: fxposix.ri:1432
 procedure setgid(g)
 end
 
@@ -1726,7 +1775,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1447
+# Source: fxposix.ri:1461
 procedure getpgrp()
 end
 
@@ -1735,7 +1784,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1466
+# Source: fxposix.ri:1480
 procedure setpgrp()
 end
 
@@ -1746,7 +1795,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1535
+# Source: fxposix.ri:1549
 procedure umask(mask)
 end
 
@@ -1761,7 +1810,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1601
+# Source: fxposix.ri:1615
 procedure wait(pid, options)
 end
 
@@ -1772,7 +1821,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1962
+# Source: fxposix.ri:1981
 procedure stat(f, path)
 end
 
@@ -1782,7 +1831,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1925
+# Source: fxposix.ri:1944
 procedure lstat(f)
 end
 
@@ -1792,7 +1841,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1833
+# Source: fxposix.ri:1852
 procedure ctime(t)
 end
 
@@ -1802,7 +1851,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1834
+# Source: fxposix.ri:1853
 procedure gtime(t)
 end
 
@@ -1811,7 +1860,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1838
+# Source: fxposix.ri:1857
 procedure gettimeofday()
 end
 
@@ -1821,7 +1870,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1883
+# Source: fxposix.ri:1902
 procedure getrusage(who)
 end
 
@@ -1831,7 +1880,7 @@ end
 #   <[returns new]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:2713
+# Source: fxposix.ri:2748
 procedure select(files[])
 end
 
@@ -1842,7 +1891,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:1492
+# Source: fxposix.ri:1506
 procedure crypt(key, salt)
 end
 
@@ -1852,7 +1901,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3128
+# Source: fxposix.ri:3149
 procedure getpw(u)
 end
 
@@ -1862,7 +1911,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3217
+# Source: fxposix.ri:3240
 procedure getgr(g)
 end
 
@@ -1873,7 +1922,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3298
+# Source: fxposix.ri:3324
 procedure gethost(h, f)
 end
 
@@ -1884,7 +1933,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3411
+# Source: fxposix.ri:3438
 procedure getserv(s, proto)
 end
 
@@ -1893,7 +1942,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3497
+# Source: fxposix.ri:3524
 procedure setpwent()
 end
 
@@ -1902,7 +1951,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3517
+# Source: fxposix.ri:3544
 procedure setgrent()
 end
 
@@ -1912,7 +1961,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3537
+# Source: fxposix.ri:3564
 procedure sethostent(so)
 end
 
@@ -1922,7 +1971,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3559
+# Source: fxposix.ri:3586
 procedure setservent(so)
 end
 
@@ -1933,7 +1982,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3580
+# Source: fxposix.ri:3607
 procedure ready(f, i)
 end
 
@@ -1944,7 +1993,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3658
+# Source: fxposix.ri:3701
 procedure syswrite(f, s)
 end
 
@@ -1958,7 +2007,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:2121
+# Source: fxposix.ri:2140
 procedure send(addr, msg, timeout, fam)
 end
 
@@ -1970,7 +2019,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:2189
+# Source: fxposix.ri:2209
 procedure receive(f, timeout)
 end
 
@@ -1981,7 +2030,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:3704
+# Source: fxposix.ri:3769
 procedure setenv(name, value)
 end
 
@@ -1993,7 +2042,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fxposix.ri:2480
+# Source: fxposix.ri:2507
 procedure fetch(d, k)
 end
 
@@ -2122,7 +2171,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:313
+# Source: fwindow.r:315
 procedure Color(argv[])
 end
 
@@ -2132,7 +2181,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:370
+# Source: fwindow.r:372
 procedure ColorValue(argv[])
 end
 
@@ -2142,7 +2191,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:424
+# Source: fwindow.r:426
 procedure CopyArea(argv[])
 end
 
@@ -2153,7 +2202,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:549
+# Source: fwindow.r:551
 procedure Couple(w, w2)
 end
 
@@ -2162,7 +2211,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:601
+# Source: fwindow.r:603
 procedure DrawArc(argv[])
 end
 
@@ -2171,7 +2220,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:682
+# Source: fwindow.r:684
 procedure DrawCircle(argv[])
 end
 
@@ -2180,7 +2229,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:708
+# Source: fwindow.r:710
 procedure DrawCurve(argv[])
 end
 
@@ -2191,7 +2240,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:829
+# Source: fwindow.r:831
 procedure DrawImage(argv[])
 end
 
@@ -2200,7 +2249,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:961
+# Source: fwindow.r:963
 procedure DrawLine(argv[])
 end
 
@@ -2209,7 +2258,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1067
+# Source: fwindow.r:1069
 procedure DrawPoint(argv[])
 end
 
@@ -2218,7 +2267,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1164
+# Source: fwindow.r:1166
 procedure DrawPolygon(argv[])
 end
 
@@ -2227,7 +2276,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1253
+# Source: fwindow.r:1255
 procedure DrawRectangle(argv[])
 end
 
@@ -2236,7 +2285,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1313
+# Source: fwindow.r:1315
 procedure DrawSegment(argv[])
 end
 
@@ -2246,7 +2295,7 @@ end
 #   <[returns file]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:1413
+# Source: fwindow.r:1415
 procedure DrawString(argv[])
 end
 
@@ -2255,7 +2304,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1494
+# Source: fwindow.r:1496
 procedure EraseArea(argv[])
 end
 
@@ -2265,7 +2314,7 @@ end
 #   <[returns string]>
 #   <[returns integer]>
 # </p>
-# Source: fwindow.r:1555
+# Source: fwindow.r:1557
 procedure Event(argv[])
 end
 
@@ -2275,7 +2324,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:1622
+# Source: fwindow.r:1624
 procedure Fg(argv[])
 end
 
@@ -2284,7 +2333,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1687
+# Source: fwindow.r:1689
 procedure FillArc(argv[])
 end
 
@@ -2293,7 +2342,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1762
+# Source: fwindow.r:1764
 procedure FillCircle(argv[])
 end
 
@@ -2302,7 +2351,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1786
+# Source: fwindow.r:1788
 procedure FillPolygon(argv[])
 end
 
@@ -2311,7 +2360,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1867
+# Source: fwindow.r:1869
 procedure FillRectangle(argv[])
 end
 
@@ -2321,7 +2370,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:1928
+# Source: fwindow.r:1930
 procedure Font(argv[])
 end
 
@@ -2330,7 +2379,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1981
+# Source: fwindow.r:1983
 procedure FreeColor(argv[])
 end
 
@@ -2339,7 +2388,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2016
+# Source: fwindow.r:2018
 procedure GotoRC(argv[])
 end
 
@@ -2348,7 +2397,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2044
+# Source: fwindow.r:2046
 procedure GotoXY(argv[])
 end
 
@@ -2357,7 +2406,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2072
+# Source: fwindow.r:2074
 procedure Lower(argv[])
 end
 
@@ -2367,7 +2416,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2088
+# Source: fwindow.r:2090
 procedure NewColor(argv[])
 end
 
@@ -2377,7 +2426,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2107
+# Source: fwindow.r:2109
 procedure PaletteChars(argv[])
 end
 
@@ -2387,7 +2436,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2145
+# Source: fwindow.r:2147
 procedure PaletteColor(argv[])
 end
 
@@ -2397,7 +2446,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2187
+# Source: fwindow.r:2189
 procedure PaletteKey(argv[])
 end
 
@@ -2406,7 +2455,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2237
+# Source: fwindow.r:2239
 procedure Pattern(argv[])
 end
 
@@ -2416,7 +2465,7 @@ end
 #   <[returns list]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2266
+# Source: fwindow.r:2268
 procedure Pending(argv[])
 end
 
@@ -2426,7 +2475,7 @@ end
 #   <[returns integer]>
 #   <[returns string]>
 # </p>
-# Source: fwindow.r:2332
+# Source: fwindow.r:2334
 procedure Pixel(argv[])
 end
 
@@ -2436,7 +2485,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2434
+# Source: fwindow.r:2436
 procedure QueryPointer(w)
 end
 
@@ -2445,7 +2494,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2462
+# Source: fwindow.r:2464
 procedure Raise(argv[])
 end
 
@@ -2455,7 +2504,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2478
+# Source: fwindow.r:2480
 procedure ReadImage(argv[])
 end
 
@@ -2464,7 +2513,7 @@ end
 #   <[param argv]>
 #   <[returns integer]>
 # </p>
-# Source: fwindow.r:2647
+# Source: fwindow.r:2653
 procedure TextWidth(argv[])
 end
 
@@ -2473,7 +2522,7 @@ end
 #   <[param w]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2669
+# Source: fwindow.r:2675
 procedure Uncouple(w)
 end
 
@@ -2484,7 +2533,7 @@ end
 #   <[generates string]>
 #   <[generates integer]>
 # </p>
-# Source: fwindow.r:2687
+# Source: fwindow.r:2693
 procedure WAttrib(argv[])
 end
 
@@ -2494,7 +2543,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2884
+# Source: fwindow.r:2890
 procedure WDefault(argv[])
 end
 
@@ -2503,7 +2552,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2913
+# Source: fwindow.r:2919
 procedure WFlush(argv[])
 end
 
@@ -2513,7 +2562,7 @@ end
 #   <[returns file]>
 #   <[returns null]>
 # </p>
-# Source: fwindow.r:2619
+# Source: fwindow.r:2621
 procedure WSync(w)
 end
 
@@ -2523,7 +2572,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2933
+# Source: fwindow.r:2939
 procedure WriteImage(argv[])
 end
 
@@ -2533,7 +2582,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3010
+# Source: fwindow.r:3016
 procedure WinAssociate(ext)
 end
 
@@ -2543,7 +2592,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3040
+# Source: fwindow.r:3046
 procedure WinPlayMedia(argv[])
 end
 
@@ -2554,7 +2603,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3276
+# Source: fwindow.r:3282
 procedure WinEditRegion(argv[])
 end
 
@@ -2564,7 +2613,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3071
+# Source: fwindow.r:3077
 procedure WinButton(argv[])
 end
 
@@ -2574,7 +2623,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3140
+# Source: fwindow.r:3146
 procedure WinScrollBar(argv[])
 end
 
@@ -2584,7 +2633,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3237
+# Source: fwindow.r:3243
 procedure WinMenuBar(argv[])
 end
 
@@ -2594,7 +2643,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3402
+# Source: fwindow.r:3408
 procedure WinColorDialog(argv[])
 end
 
@@ -2604,7 +2653,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3429
+# Source: fwindow.r:3434
 procedure WinFontDialog(argv[])
 end
 
@@ -2614,7 +2663,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3462
+# Source: fwindow.r:3465
 procedure WinOpenDialog(argv[])
 end
 
@@ -2624,7 +2673,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3613
+# Source: fwindow.r:3614
 procedure WinSaveDialog(argv[])
 end
 
@@ -2634,7 +2683,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3551
+# Source: fwindow.r:3553
 procedure WinSelectDialog(argv[])
 end
 
@@ -2643,7 +2692,7 @@ end
 #   <[param r]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1605
+# Source: fmisc.r:1731
 procedure fieldnames(r)
 end
 
@@ -2652,7 +2701,7 @@ end
 #   <[param ce]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:2100
+# Source: fmisc.r:2226
 procedure globalnames(ce)
 end
 
@@ -2663,7 +2712,7 @@ end
 #   <[param i]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1658
+# Source: fmisc.r:1784
 procedure localnames(ce, i)
 end
 
@@ -2674,7 +2723,7 @@ end
 #   <[param i]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1725
+# Source: fmisc.r:1851
 procedure staticnames(ce, i)
 end
 
@@ -2685,7 +2734,7 @@ end
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:1789
+# Source: fmisc.r:1915
 procedure paramnames(ce, i)
 end
 
@@ -2697,7 +2746,7 @@ end
 #   <[generates table]>
 #   <[generates record]>
 # </p>
-# Source: fmisc.r:2533
+# Source: fmisc.r:2660
 procedure structure(x)
 end
 
@@ -2713,7 +2762,7 @@ end
 #   <[param stacksize]>
 #   <[returns coexpr]>
 # </p>
-# Source: fmisc.r:1863
+# Source: fmisc.r:1989
 procedure load(s, arglist, infile, outfile, errfile, blocksize, stringsize, stacksize)
 end
 
@@ -2722,7 +2771,7 @@ end
 #   <[param ce]>
 #   <[returns coexpr]>
 # </p>
-# Source: fmisc.r:2039
+# Source: fmisc.r:2165
 procedure parent(ce)
 end
 
@@ -2733,7 +2782,7 @@ end
 #   <[param i]>
 #   <[generates any_value]>
 # </p>
-# Source: fmisc.r:2139
+# Source: fmisc.r:2265
 procedure keyword(keyname, ce, i)
 end
 
@@ -2744,7 +2793,7 @@ end
 #   <[param flag]>
 #   <[fails]>
 # </p>
-# Source: fmonitr.r:252
+# Source: fmonitr.r:259
 procedure EvGet(cs, vmask, flag)
 end
 
@@ -2767,7 +2816,7 @@ end
 #   <[returns cset]>
 #   <[returns null]>
 # </p>
-# Source: fmisc.r:2064
+# Source: fmisc.r:2190
 procedure eventmask(ce, cs, vmask)
 end
 
@@ -2778,7 +2827,7 @@ end
 #   <[returns list]>
 #   <[fails]>
 # </p>
-# Source: fdb.r:33
+# Source: fdb.r:50
 procedure dbcolumns(f, table_name)
 end
 
@@ -2788,7 +2837,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fdb.r:229
+# Source: fdb.r:250
 procedure dbdriver(f)
 end
 
@@ -2798,7 +2847,7 @@ end
 #   <[param table_name]>
 #   <[returns list]>
 # </p>
-# Source: fdb.r:317
+# Source: fdb.r:346
 procedure dbkeys(f, table_name)
 end
 
@@ -2808,7 +2857,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fdb.r:431
+# Source: fdb.r:469
 procedure dblimits(f)
 end
 
@@ -2818,7 +2867,7 @@ end
 #   <[returns record]>
 #   <[fails]>
 # </p>
-# Source: fdb.r:553
+# Source: fdb.r:600
 procedure dbproduct(f)
 end
 
@@ -2830,7 +2879,7 @@ end
 #   <[returns integer or file]>
 #   <[fails]>
 # </p>
-# Source: fdb.r:612
+# Source: fdb.r:668
 procedure sql(f, query, mode)
 end
 
@@ -2840,7 +2889,7 @@ end
 #   <[returns list]>
 #   <[fails]>
 # </p>
-# Source: fdb.r:650
+# Source: fdb.r:763
 procedure dbtables(f)
 end
 
@@ -2885,7 +2934,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:429
+# Source: fwindow3d.r:430
 procedure Rotate(argv[])
 end
 
@@ -2894,7 +2943,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:458
+# Source: fwindow3d.r:459
 procedure Translate(argv[])
 end
 
@@ -2903,7 +2952,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:487
+# Source: fwindow3d.r:488
 procedure Scale(argv[])
 end
 
@@ -2913,7 +2962,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:571
+# Source: fwindow3d.r:572
 procedure PushMatrix(argv[])
 end
 
@@ -2923,7 +2972,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:613
+# Source: fwindow3d.r:614
 procedure PushTranslate(argv[])
 end
 
@@ -2933,7 +2982,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:644
+# Source: fwindow3d.r:645
 procedure PushRotate(argv[])
 end
 
@@ -2943,7 +2992,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:675
+# Source: fwindow3d.r:676
 procedure PushScale(argv[])
 end
 
@@ -2952,7 +3001,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:514
+# Source: fwindow3d.r:515
 procedure PopMatrix(argv[])
 end
 
@@ -2961,7 +3010,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow3d.r:1092
+# Source: fwindow3d.r:1093
 procedure MultMatrix(argv[])
 end
 
@@ -2970,7 +3019,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:708
+# Source: fwindow3d.r:709
 procedure IdentityMatrix(argv[])
 end
 
@@ -2979,7 +3028,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:753
+# Source: fwindow3d.r:754
 procedure MatrixMode(argv[])
 end
 
@@ -3006,7 +3055,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow3d.r:813
+# Source: fwindow3d.r:814
 procedure Texture(argv[])
 end
 
@@ -3016,7 +3065,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow3d.r:967
+# Source: fwindow3d.r:968
 procedure Texcoord(argv[])
 end
 
@@ -3026,7 +3075,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow3d.r:1042
+# Source: fwindow3d.r:1043
 procedure Normals(argv[])
 end
 
@@ -3035,7 +3084,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow3d.r:1146
+# Source: fwindow3d.r:1148
 procedure Refresh(argv[])
 end
 
@@ -3045,7 +3094,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow3d.r:1166
+# Source: fwindow3d.r:1168
 procedure WindowContents(argv[])
 end
 
@@ -3055,7 +3104,7 @@ end
 #   <[returns file]>
 #   <[returns integer]>
 # </p>
-# Source: fwindow3d.r:1180
+# Source: fwindow3d.r:1182
 procedure WSection(argv[])
 end
 
@@ -3064,7 +3113,7 @@ end
 #   <[param x]>
 #   <[returns new]>
 # </p>
-# Source: fstruct.r:2357
+# Source: fstruct.r:2373
 procedure array(x[])
 end
 
@@ -3078,7 +3127,7 @@ end
 #   <[returns coexpr]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:3248
+# Source: fmisc.r:3375
 procedure spawn(x, blocksize, stringsize, stacksize, soft)
 end
 
@@ -3089,7 +3138,7 @@ end
 #   <[param y]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:3009
+# Source: fmisc.r:3136
 procedure mutex(x, y)
 end
 
@@ -3099,7 +3148,7 @@ end
 #   <[returns any]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:3135
+# Source: fmisc.r:3262
 procedure trylock(x)
 end
 
@@ -3108,7 +3157,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:3086
+# Source: fmisc.r:3213
 procedure lock(x)
 end
 
@@ -3117,7 +3166,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:3203
+# Source: fmisc.r:3330
 procedure unlock(x)
 end
 
@@ -3128,7 +3177,7 @@ end
 #   <[returns list]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:2923
+# Source: fmisc.r:3050
 procedure condvar(x)
 end
 
@@ -3141,7 +3190,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:2949
+# Source: fmisc.r:3076
 procedure signal(x, y)
 end
 
@@ -3151,7 +3200,7 @@ end
 #   <[generates string]>
 #   <[generates integer]>
 # </p>
-# Source: fmisc.r:3455
+# Source: fmisc.r:3604
 procedure Attrib(argv[])
 end
 
@@ -3160,6 +3209,6 @@ end
 #   <[param argv]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:3966
+# Source: fmisc.r:4321
 procedure opencl(argv[])
 end

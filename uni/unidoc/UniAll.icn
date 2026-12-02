@@ -562,18 +562,23 @@ class UniAll : Object (files, packages,
         # Look for default value and or type. (Note: if
         #   only one or the other, can't distinquish so assume default value
         #
-        if (token := f.nextToken()).Type() == "UniDoc::Colon" then {
+        # At the end of the file there is no next token; token is then
+        #   &null, so that the name is not pushed back and read again,
+        #   which never ends.
+        token := f.nextToken() | &null
+        if (\token).Type() == "UniDoc::Colon" then {
             token := f.nextToken()      # initializer
             param.setDefValue(token.get())
-            if (token := f.nextToken()).Type() == "UniDoc::Colon" then {
+            token := f.nextToken() | &null
+            if (\token).Type() == "UniDoc::Colon" then {
                 # oops, had a type earlier!
                 param.setTypeValue(param.getDefValue())
                 token := f.nextToken()      # initializer
                 param.setDefValue(token.get())
                 }
-            else f.pushback(token)
+            else f.pushback(\token)
             }
-        else f.pushback(token)
+        else f.pushback(\token)
 
         return param
     end
@@ -589,18 +594,23 @@ class UniAll : Object (files, packages,
         # Look for default value and or type. (Note: if
         #   only one or the other, can't distinquish so assume default
         #   value
-        if (token := f.nextToken()).Type() == "UniDoc::Colon" then {
+        # At the end of the file there is no next token; token is then
+        #   &null, so that the name is not pushed back and read again,
+        #   which never ends.
+        token := f.nextToken() | &null
+        if (\token).Type() == "UniDoc::Colon" then {
             token := f.nextToken()      # initializer
             glob.setDefValue(token.get())
-            if (token := f.nextToken()).Type() == "UniDoc::Colon" then {
+            token := f.nextToken() | &null
+            if (\token).Type() == "UniDoc::Colon" then {
                 # oops, had a type earlier!
                 glob.setTypeValue(glob.getDefValue())
                 token := f.nextToken()      # initializer
                 glob.setDefValue(token.get())
                 }
-            else f.pushback(token)
+            else f.pushback(\token)
             }
-        else f.pushback(token)
+        else f.pushback(\token)
 
         curFile.addGlobal(glob)
         curPackage.addGlobal(glob)

@@ -1229,12 +1229,14 @@ end
 #
 # assigned_class(line, name): C if line assigns name := C(...),
 # name := pkg::C(...) or name := ::C(...), outside strings and comments.
-# The package stays in the result. Fails otherwise.
+# The package stays in the result. Fails otherwise, and for an empty name,
+# as before a "." that follows an expression such as (\x).
 #
 procedure assigned_class(line, name)
    local p, c, bare
    static idch
    initial idch := &letters ++ &digits ++ '_'
+   if *name = 0 then fail
    line ? while tab(find(name)) do {
       p := &pos
       if (p = 1 | not any(idch, line[p - 1])) & move(*name) & not any(idch) &

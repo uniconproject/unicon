@@ -1,6 +1,9 @@
 #
-# evmon.icn -- load evmon_tp and monitor it: procedure events, line
-#   changes and co-expression switches, written as they arrive.
+# evmon.icn -- load evmon_tp and monitor it: procedure events and
+#   co-expression switches, written as they arrive. Line events are left
+#   out. A native coswitch shares one line cursor between co-expressions,
+#   so a switch reports the line the other co-expression was on; a pthread
+#   coswitch does not.
 #
 
 $include "evdefs.icn"
@@ -18,10 +21,10 @@ procedure main()
    names[E_Pcall] := "call";      names[E_Pret] := "return"
    names[E_Psusp] := "suspend";   names[E_Presum] := "resume"
    names[E_Pfail] := "fail";      names[E_Prem] := "remove"
-   names[E_Line] := "line";       names[E_Coact] := "coact"
+   names[E_Coact] := "coact"
    names[E_Coret] := "coret";     names[E_Cofail] := "cofail"
 
-   mask := ProcMask ++ cset(E_Line || E_Coact || E_Coret || E_Cofail)
+   mask := ProcMask ++ cset(E_Coact || E_Coret || E_Cofail)
 
    while EvGet(mask) do {
       v := &eventvalue

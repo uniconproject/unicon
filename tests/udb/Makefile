@@ -6,10 +6,11 @@
 # rather than handling the console a character at a time.  The program
 # being debugged is one of the samples below.  udb's version line and
 # the size of the icode it loads change with every release, so they are
-# left out of the comparison with stand/NAME.std.  print &features yields
-# the host's first feature ("UNIX", "MacOS", "MS Windows NT", ...), so
-# that value is rewritten before the diff.  &col and &row are not printed:
-# keyword() aborts on a build without graphics.
+# left out of the comparison with stand/NAME.std.  A few other values are
+# rewritten or dropped before the diff because they follow the build:
+# the "found N-bit icode" banner, a Windows .exe suffix, the host's first
+# &features value, allocation totals, and the syntax-event count.
+# &col and &row are not printed: keyword() aborts without graphics.
 #
 
 include ../Makedefs
@@ -59,8 +60,17 @@ $(filter-out $(SKIP),$(UDBTST)): local
 	-@$E -n "[Testing $@]... "
 	@$(UDB) --line $(PROG) < input/$@.udb 2>&1 | tr -d '\r' | \
 	sed -e '/UDB Version/d' \
+	    -e '/found [0-9]*-bit icode /d' \
 	    -e 's/: loaded [0-9]* of [0-9]*-bit/: loaded/' \
-	    -e 's/&features = "[^"]*"/\&features = "OS"/' > local/$@.out || true
+	    -e 's/\.exe//g' \
+	    -e 's/&features = "[^"]*"/\&features = "OS"/' \
+	    -e 's/Total Allocations= [0-9]* Byte(s)/Total Allocations= N Byte(s)/' \
+	    -e 's/--String Region  = [0-9]* Byte(s)/--String Region  = N Byte(s)/' \
+	    -e 's/--Block  Region  = [0-9]* Byte(s)/--Block  Region  = N Byte(s)/' \
+	    -e 's/Total Garbage Collections  = [0-9]* Byte(s)/Total Garbage Collections  = N Byte(s)/' \
+	    -e 's/--String Region = [0-9]* times(s)/--String Region = N times(s)/' \
+	    -e 's/--Block  Region = [0-9]* times(s)/--Block  Region = N times(s)/' \
+	    -e 's/E_Syntax events is : [0-9]*/E_Syntax events is : N/' > local/$@.out || true
 	@diff -wq stand/$@.std local/$@.out >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else echo "FAIL"; \

@@ -174,10 +174,19 @@ class LSIFIndexer(
          "type" : "vertex";
          "label" : "metaData";
          "version" : "0.6.0";
-         "projectRoot" : "file:///" || replace(path, "C:", "c:");
+         "projectRoot" : lsif_uri(path);
          "positionEncoding" : "utf-16"
       ]
       write(outFile, tojson(lsif_table))
+   end
+
+   #<p>
+   #   The file:// uri of path, with a Windows drive letter in lower case.
+   #   <i>Used internally.</i>
+   #</p>
+   method lsif_uri(path)
+      if path[2] == ":" then path := map(path[1]) || path[2:0]
+      return path_to_uri(path)
    end
 
    #<p>
@@ -193,7 +202,7 @@ class LSIFIndexer(
          "id" : proID;
          "type" : "vertex";
          "label" : "project";
-         "resource" : "file:///" || path;
+         "resource" : lsif_uri(path);
          "kind" : "unicon";
          "name" : dir_name
       ]
@@ -236,7 +245,7 @@ class LSIFIndexer(
          "id" : docID;
          "type" : "vertex";
          "label" : "document";
-         "uri" : "file:///" || uri;
+         "uri" : lsif_uri(uri);
          "languageId" : "unicon"
       ]
       write(outFile, tojson(lsif_table))

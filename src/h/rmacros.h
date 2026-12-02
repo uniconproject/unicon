@@ -1075,6 +1075,12 @@ static inline word uq_char_key(const unsigned char *p, int w)
    #define maps2                (curtstate->Maps2)
    #define maps3                (curtstate->Maps3)
 
+   /* used in fstr.r, uq_seek_pos() */
+   #define uqpos_str            (curtstate->Uqpos_str)
+   #define uqpos_n              (curtstate->Uqpos_n)
+   #define uqpos_cp             (curtstate->Uqpos_cp)
+   #define uqpos_b              (curtstate->Uqpos_b)
+
    /* used in rposix.r */
    #define callproc             (curtstate->Callproc)
    #define callproc_ibuf        (curtstate->Callproc_Ibuf)

@@ -118,7 +118,8 @@ string is subscripted repeatedly and nontrivially. Direct measurement
 showed that for short strings accessed a few times, walking from the
 start is already competitive with maintaining an index. Typical Unicon
 strings are short-lived tokens -- parsed, compared, and discarded --
-so the bits go to the count.
+so the bits go to the count. The last position is kept outside the
+descriptor instead, one per thread (:ref:`section 9 <sec-status>`).
 
 A packed-position layout on the same budget (14-bit codepoint index
 and 16-bit byte offset) was benchmarked and matched a fully allocated
@@ -910,20 +911,27 @@ is tagged only if it contains a multi-byte codepoint. Comparison
 (``==``, ``<<``) and ``sort`` need no change: UTF-8 byte order is
 codepoint order.
 
-**Long strings under repeated access.** Subscripting a tagged string
-walks from the start on every access; there is no index or position
-cache. The same holds for ``&pos`` in scanning: each ``move()`` or
-``tab()`` on a tagged subject seeks its position from the start, so a
-pass over the subject costs time proportional to the square of its
-length (:ref:`section 10.3 <sec-utf8-bench>`). ``!s`` is the
-exception: it carries its byte offset from one character to the next
-and walks the string once per pass. That suits short-lived values accessed a few times
-and scales poorly for a long string accessed repeatedly, such as a
-parser scanning a large source file. Isolated benchmarks of the
-walk-versus-index algorithms (not the interpreter), on a
-100,000-codepoint string with mixed single- and multi-byte content,
-comparing a no-cache walk against a single-entry position cache plus
-a bucketed index:
+**Long strings under repeated access.** Each thread remembers the
+last tagged string it counted or sought in: its codepoint count, and
+the last codepoint and byte offset found (``uq_count`` and
+``uq_seek_pos`` in ``src/runtime/fstr.r``). A seek walks from the
+nearest of the start, that position and, when the count is known, the
+end, forward or back. Scanning moves ``&pos`` a little at a time, and
+a loop over ``s[i]`` or ``s[i:j]`` steps by one, so each walks every
+character once and a pass costs time proportional to the length of
+the string (:ref:`section 10.3 <sec-utf8-bench>`). A string with no
+cached count, such as one read in ``i`` mode, is counted once. The
+cache holds one string per thread: alternating between two long
+strings, or jumping at random within one, still walks the distance
+between positions. ``!s`` carries its own byte offset from one
+character to the next and does not use the cache. The remembered
+string must not change under the cache, so a cset converted into a
+temporary buffer for ``c[i]`` is walked from the start instead.
+
+Isolated benchmarks of the walk-versus-index algorithms (not the
+interpreter), on a 100,000-codepoint string with mixed single- and
+multi-byte content, comparing a no-cache walk against a single-entry
+position cache plus a bucketed index:
 
 .. list-table::
    :header-rows: 1
@@ -941,15 +949,14 @@ a bucketed index:
      - 0.133 us
      - ~1,850x
 
-A block-based representation (tentatively ``struct b_unistr``) with a
-single-entry position cache and an optional bucketed index, default
-bucket size 8, was benchmarked and not implemented. The open question
-is the trigger: when to promote a tagged string into that structure,
-and when to upgrade from the single-entry cache to the full index. A
-length-based threshold does not work; observed access cost during use
-is the more promising trigger. An optional argument to ``unicode()``
-could also request the indexed form when the program already knows
-its access pattern.
+The single-entry cache is the one above. A bucketed index for random
+access, default bucket size 8, in a block-based representation
+(tentatively ``struct b_unistr``), was benchmarked and not
+implemented. The open question is the trigger: when to promote a
+tagged string into that structure. A length-based threshold does not
+work; observed access cost during use is the more promising trigger.
+An optional argument to ``unicode()`` could also request the indexed
+form when the program already knows its access pattern.
 
 **A tag test.** ``bytes()`` is the inverse of ``unicode()``
 (:ref:`section 7 <sec-api>`), and the content test is derived from
@@ -1253,80 +1260,83 @@ operation), not per character. CPU milliseconds, mean of three runs.
      - tagged / bytes
    * - ``*s``
      - 100,000,000
-     - 2991
-     - 2925
+     - 2952
+     - 2935
      - 1.0
    * - ``s[i]``
      - 40,000
-     - 7165
-     - 3209
-     - 2.2
+     - 1909
+     - 3089
+     - 0.6
    * - ``s[i:j]``
      - 10,000,000
-     - 1659
-     - 890
+     - 1586
+     - 844
      - 1.9
    * - ``a || b``
      - 20,000,000
-     - 1077
-     - 1061
+     - 1003
+     - 963
      - 1.0
    * - ``!s``
      - 4,000
-     - 2980
-     - 5132
+     - 3136
+     - 5474
      - 0.6
    * - ``find()``
      - 100,000
-     - 4890
-     - 3458
-     - 1.4
+     - 4208
+     - 3184
+     - 1.3
    * - ``upto()``
      - 1,000
-     - 165
-     - 307
-     - 0.5
+     - 164
+     - 290
+     - 0.6
    * - cset ``++ ** --``
      - 3,000,000
-     - 1297
-     - 695
-     - 1.9
+     - 1195
+     - 599
+     - 2.0
    * - ``reverse()``
      - 1,000,000
-     - 740
-     - 361
-     - 2.0
+     - 745
+     - 343
+     - 2.2
    * - ``move(1)``
-     - 40 / 4,000
-     - 1936
-     - 2834
-     - 68
+     - 4,000
+     - 1829
+     - 2801
+     - 0.7
    * - ``tab(&pos+1)``
-     - 40 / 4,000
-     - 1926
-     - 3839
-     - 50
+     - 4,000
+     - 2411
+     - 3608
+     - 0.7
    * - ``tab(many(c))``
-     - 60 / 6,000
-     - 1495
-     - 925
-     - 162
+     - 6,000
+     - 1487
+     - 863
+     - 1.7
 
-Where the tagged string's codepoint count is cached and nothing needs a
-byte offset, tagged text costs what bytes cost: ``*s`` and ``||``.
-``!s`` and ``upto()`` are faster on tagged text because they take one
-step per character, not per byte. ``s[i]`` and ``s[i:j]`` seek their
-position from the start of the string, and the cset operations work
-on codepoint ranges, so they cost about twice as much.
+Where the tagged string's codepoint count is cached and nothing needs
+a byte offset, tagged text costs what bytes cost: ``*s`` and ``||``.
+``s[i]``, ``!s``, ``upto()``, ``move()`` and ``tab()`` are faster on
+tagged text because they take one step per character, not per byte,
+and the position cache (:ref:`section 9 <sec-status>`) carries the
+byte offset from one access to the next. ``s[i:j]`` walks to both
+ends of the section and then scans the section to decide its tag, and
+``find()`` steps one character at a time to compare at each character
+boundary, so they cost more than bytes.
+``many()`` tests each character by codepoint, and the cset operations
+work on codepoint ranges, so they cost about twice as much.
 
-Scanning is the exception. ``move()``, ``tab()`` and ``many()`` on a
-tagged subject seek ``&pos`` from the start of the subject on every
-call, so one pass over a subject of *n* characters costs time
-proportional to *n* squared. The subject here is 9,600 characters;
-the tagged scanning programs ran 40 or 60 passes instead of 4,000 or
-6,000, and a pass took 50 to 160 times as long as a byte pass. A
-position cache for ``&subject`` (:ref:`section 9 <sec-status>`)
-would make a pass linear.
+Before the position cache, ``move()``, ``tab()`` and ``many()`` on a
+tagged subject sought ``&pos`` from the start of the subject on every
+call, so a pass over a subject of *n* characters cost time
+proportional to *n* squared: on the 9,600-character subject here, 50
+to 160 times as long as a byte pass, and ``s[i]`` over the same
+string cost 2.2 times the byte run.
 
 These numbers depend on the cached count. A tagged literal gets its
 count the first time it runs (:ref:`section 3.1 <sec-compile>`), and

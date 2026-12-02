@@ -994,6 +994,9 @@ int     uq_map_tagged   (dptr s1, dptr s2, dptr s3, dptr result);
 int     uq_pad          (dptr s1, dptr s2, word a, word b, word n,
                            dptr result);
 void    uq_substr       (dptr s, word from, word cnt, dptr result);
+word    uq_count        (dptr s);
+word    uq_seek_pos     (dptr s, word cp);
+void    uq_seek_note    (dptr s, word cp, word b);
 #endif                                  /* UniconUnicode */
 int     order           (dptr dp, int sortType);
 int     pathFind        (char target[], char buf[], int n);

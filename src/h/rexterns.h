@@ -47,6 +47,11 @@ extern struct descrip letr;     /* letter "r" */
 #ifndef Concurrent
 extern struct descrip maps2;    /* second argument to map() */
 extern struct descrip maps3;    /* third argument to map() */
+#ifdef UniconUnicode
+extern struct descrip uqpos_str; /* string of the last uq_seek_pos() */
+extern word uqpos_n;            /* its codepoint count, or -1 */
+extern word uqpos_cp, uqpos_b;  /* codepoint and byte offset found */
+#endif                                  /* UniconUnicode */
 #endif /* Concurrent */
 
 extern struct descrip nulldesc; /* null value */

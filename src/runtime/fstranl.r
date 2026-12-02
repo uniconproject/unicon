@@ -78,7 +78,7 @@
  */
 #begdef UqBounds(s, i, j)
    word uq_ncps, uq_ii, uq_jj;
-   uq_ncps = UqPosLen(s);
+   uq_ncps = uq_count(&s);
    if (is:null(i)) {
       uq_ii = cnv_ ## i;
       if (uq_ii > uq_ncps + 1)
@@ -118,7 +118,7 @@ function{0,1} any(c,s,i,j)
          if (uq_ii == uq_jj)
             fail;
          uq_b = (unsigned char *)StrLoc(s);
-         uq_bpos = uq_seek_cp(uq_b, StrLen(s), uq_ii - 1);
+         uq_bpos = uq_seek_pos(&s, uq_ii - 1);
          if (!UqInCset(uq_b + uq_bpos,
                        uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos), c))
             fail;
@@ -162,7 +162,7 @@ function{*} bal(c1,c2,c3,s,i,j)
          word uq_bpos;
          int uq_w;
          UqBounds(s, i, j)
-         uq_bpos = uq_seek_cp((unsigned char *)StrLoc(s), StrLen(s), uq_ii - 1);
+         uq_bpos = uq_seek_pos(&s, uq_ii - 1);
          cnt = 0;
          while (uq_ii < uq_jj) {
             uq_b = (unsigned char *)StrLoc(s);   /* may move across suspend */
@@ -246,8 +246,8 @@ function{*} find(s1,s2,i,j)
          UqBounds(s2, i, j)
 
          uq_bytes = (unsigned char *)StrLoc(s2);
-         uq_bpos = uq_seek_cp(uq_bytes, StrLen(s2), uq_ii - 1);
-         uq_bend = uq_seek_cp(uq_bytes, StrLen(s2), uq_jj - 1);
+         uq_bpos = uq_seek_pos(&s2, uq_ii - 1);
+         uq_bend = uq_seek_pos(&s2, uq_jj - 1);
 
          /*
           * Test each character boundary up to and including j, so an
@@ -319,10 +319,10 @@ function{0,1} many(c,s,i,j)
        * rather than touch it, a tagged s recomputes its own
        * codepoint-based bounds here from the original i/j parameters,
        * discarding str_anal's byte-based cnv_i/cnv_j, then walks
-       * codepoint-by-codepoint via the shared uq_scan/uq_seek_cp/
-       * uq_char_width helpers (rmacros.h) instead of raw byte
-       * indexing. Each character is tested by codepoint (UqInCset):
-       * 0-255 in the cset's bitmap, above that in its ranges.
+       * codepoint-by-codepoint via uq_count/uq_seek_pos (fstr.r) and
+       * uq_char_width (rmacros.h) instead of raw byte indexing. Each
+       * character is tested by codepoint (UqInCset): 0-255 in the
+       * cset's bitmap, above that in its ranges.
        */
 #ifdef UniconUnicode
       if (IsUniQual(s)) {
@@ -332,7 +332,7 @@ function{0,1} many(c,s,i,j)
          UqBounds(s, i, j)
 
          start_i = uq_ii;
-         uq_bpos = uq_seek_cp(uq_bytes, uq_blen, uq_ii - 1);
+         uq_bpos = uq_seek_pos(&s, uq_ii - 1);
          while (uq_ii < uq_jj) {
             int uq_w = uq_char_width(uq_bytes + uq_bpos, uq_blen - uq_bpos);
             if (!UqInCset(uq_bytes + uq_bpos, uq_w, c))
@@ -342,6 +342,7 @@ function{0,1} many(c,s,i,j)
             }
          if (uq_ii == start_i)
             fail;
+         uq_seek_note(&s, uq_ii - 1, uq_bpos);
          return C_integer uq_ii;
          }
 #endif                                  /* UniconUnicode */
@@ -393,8 +394,8 @@ function{0,1} match(s1,s2,i,j)
          UqBounds(s2, i, j)
 
          uq_bytes = (unsigned char *)StrLoc(s2);
-         uq_bstart = uq_seek_cp(uq_bytes, StrLen(s2), uq_ii - 1);
-         uq_bend = uq_seek_cp(uq_bytes, StrLen(s2), uq_jj - 1);
+         uq_bstart = uq_seek_pos(&s2, uq_ii - 1);
+         uq_bend = uq_seek_pos(&s2, uq_jj - 1);
 
          if (uq_bend - uq_bstart < StrLen(s1))
             fail;
@@ -454,7 +455,7 @@ function{*} upto(c,s,i,j)
          word uq_bpos;
          int uq_w;
          UqBounds(s, i, j)
-         uq_bpos = uq_seek_cp((unsigned char *)StrLoc(s), StrLen(s), uq_ii - 1);
+         uq_bpos = uq_seek_pos(&s, uq_ii - 1);
          while (uq_ii < uq_jj) {
             uq_b = (unsigned char *)StrLoc(s);   /* may move across suspend */
             uq_w = uq_char_width(uq_b + uq_bpos, StrLen(s) - uq_bpos);

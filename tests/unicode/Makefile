@@ -6,7 +6,8 @@ include ../Makedefs
 
 UNICODTST = size subsc subsc_loop concat convert scan section bang many match find \
 	reverse strfuncs scanfns file_i socket_i ascii_basic ascii_ops languages \
-	malformed edges cset_lit cset_conv cset_ops cset_scan cset_cmp cset_gc cset_compl bytelits bytes
+	malformed edges cset_lit cset_conv cset_ops cset_scan cset_cmp cset_gc cset_compl bytelits bytes \
+	poscache
 
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 

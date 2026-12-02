@@ -1054,10 +1054,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
           */
 #ifdef UniconUnicode
          if (IsUniQual(dx)) {
-            if (CpCount(dx) != CpCountSentinel)
-               uq_total = CpCount(dx);
-            else
-               uq_scan((unsigned char *)StrLoc(dx), StrLen(dx), &uq_total);
+            uq_total = uq_count(&dx);
             }
          else
 #endif                                  /* UniconUnicode */
@@ -1080,8 +1077,8 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
 #ifdef UniconUnicode
          if (IsUniQual(dx)) {
             unsigned char *uq_bytes = (unsigned char *)StrLoc(dx);
-            word uq_bstart = uq_seek_cp(uq_bytes, StrLen(dx), i - 1);
-            word uq_bend = uq_seek_cp(uq_bytes, StrLen(dx), i - 1 + j);
+            word uq_bstart = uq_seek_pos(&dx, i - 1);
+            word uq_bend = uq_seek_pos(&dx, i - 1 + j);
             word uq_blen = uq_bend - uq_bstart;
 
             if (use_trap) {
@@ -1567,15 +1564,21 @@ operator{0,1} [] subsc(underef x -> dx,y)
             if (is:string(dx) && IsUniQual(dx)) {
                /*
                 * Tagged Unicon string: y is a codepoint index, not a
-                * byte index. Walk from the start (no index cache yet)
-                * via uq_seek_cp; the count is the cached one when the
-                * string has it.
+                * byte index. A string from a variable or a value
+                * (use_trap, or x itself a string) is counted and sought
+                * through the per-thread position cache (uq_count,
+                * uq_seek_pos), so a loop over s[i] walks each character
+                * once. A cset converted into a temporary buffer is
+                * walked from the start, since its buffer is reused.
                 */
                unsigned char *bytes = (unsigned char *)StrLoc(dx);
                word blen = StrLen(dx);
                word ncps, bpos;
+               int uq_cache = use_trap || Qual(x);
 
-               if (CpCount(dx) != CpCountSentinel)
+               if (uq_cache)
+                  ncps = uq_count(&dx);
+               else if (CpCount(dx) != CpCountSentinel)
                   ncps = CpCount(dx);
                else
                   uq_scan(bytes, blen, &ncps);
@@ -1584,7 +1587,10 @@ operator{0,1} [] subsc(underef x -> dx,y)
                if (i == CvtFail || i > ncps)
                   fail;
 
-               bpos = uq_seek_cp(bytes, blen, i - 1);
+               if (uq_cache)
+                  bpos = uq_seek_pos(&dx, i - 1);
+               else
+                  bpos = uq_seek_cp(bytes, blen, i - 1);
 
                /* a single extracted character stays an untagged
                   qualifier -- design doc §4.2 */

@@ -1,0 +1,95 @@
+# The per-thread position cache: s[i], s[i:j] and scanning give the
+# same characters in any order of access, on strings with and without a
+# cached codepoint count, across a collection, and with stray bytes.
+
+procedure chars(s)
+   local L
+   L := []
+   every put(L, !s)
+   return L
+end
+
+# every way of reaching each character agrees with !s
+procedure check(name, s)
+   local L, i, n, bad, k, t
+
+   L := chars(s)
+   n := *s
+   bad := 0
+   every i := 1 to n do
+      if s[i] ~== L[i] then bad +:= 1
+   every i := n to 1 by -1 do
+      if s[i] ~== L[i] then bad +:= 1
+   every i := -1 to -n by -1 do
+      if s[i] ~== L[n + i + 1] then bad +:= 1
+   # leaps: forward, back, near the end, near the start
+   every i := 1 | n | (n / 2) | 2 | (n - 1) | (n / 3) | (2 * n / 3) | 1 do
+      if s[i] ~== L[i] then bad +:= 1
+   every i := 1 to n - 2 by 3 do
+      if s[i:i + 3] ~== L[i] || L[i + 1] || L[i + 2] then bad +:= 1
+   # interleave with another string, so the cache changes hands
+   t := "xyz" || "é"
+   every i := 1 to n do
+      if s[i] || t[(i % 4) + 1] ~== L[i] || chars(t)[(i % 4) + 1] then
+         bad +:= 1
+   # scanning: move one character at a time, forward then back
+   s ? {
+      k := 0
+      while k +:= 1 & move(1) == L[k]
+      if k ~= n + 1 then bad +:= 1
+      while k -:= 1 & move(-1) == L[k]
+      if k ~= 0 then bad +:= 1
+      }
+   write(name, ": ", n, " characters, ", bad, " mismatches")
+end
+
+procedure main()
+   local s, f, line, words, w, i, L
+
+   # Arabic with a cached count (a literal, then repl)
+   s := repl("مرحبا بالعالم، ", 40)
+   check("arabic", s)
+
+   # the same text read back in "i" mode, so no count is cached
+   f := open("poscache.dat", "w") | stop("couldn't create poscache.dat")
+   write(f, s)
+   close(f)
+   f := open("poscache.dat", "ri") | stop("couldn't open poscache.dat")
+   line := read(f)
+   close(f)
+   remove("poscache.dat")
+   check("read", line)
+   write("same text: ", if line == s then "yes" else "no")
+
+   # stray continuation bytes and a cut sequence mixed in
+   check("strays", "a\x80é\xbf\xbfب" || "\xe2\x82" || "€z")
+
+   # words of the Arabic text by scanning, across a collection
+   words := 0
+   line ? {
+      while tab(upto(~' ،')) do {
+         w := tab(many(~' ،'))
+         words +:= 1
+         if words % 20 = 0 then collect()
+         }
+      }
+   write("words: ", words)
+
+   # tab back and forth, and =s at &pos
+   line ? {
+      tab(0)
+      move(-5)
+      write("tail: ", tab(0))
+      tab(1)
+      write("=s: ", (="مرحبا" & &pos) | "fail")
+      tab(-3)
+      write("tab(-3): ", &pos + 0)
+      write("tab(0): ", tab(0))
+      }
+
+   # s[i:j] slices along the text, then back
+   L := []
+   every i := 1 to *s - 5 by 7 do put(L, s[i+:5])
+   every i := *s - 5 to 1 by -7 do put(L, s[i+:5])
+   write("slices: ", *L, " ", L[1], " ", L[-1])
+end

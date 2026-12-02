@@ -686,6 +686,10 @@ void initalloc(word codesize)
            postqual(&maps3);
         else if (Pointer(maps3))
            markblock(&maps3);
+#ifdef UniconUnicode
+        if (Qual(uqpos_str))                 /* the last uq_seek_pos() string */
+           postqual(&uqpos_str);
+#endif                                  /* UniconUnicode */
 #ifdef Concurrent
        }                /* These two braces match the curtstate loop */
    }            /* and struct threadstate declaration above */

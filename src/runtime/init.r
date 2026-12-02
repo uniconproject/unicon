@@ -145,6 +145,11 @@ int noerrbuf;                           /* if nonzero, do not buffer stderr */
 #ifndef Concurrent
 struct descrip maps2;                   /* second cached argument of map */
 struct descrip maps3;                   /* third cached argument of map */
+#ifdef UniconUnicode
+struct descrip uqpos_str;               /* string of the last uq_seek_pos() */
+word uqpos_n = -1;                      /* its codepoint count, or -1 */
+word uqpos_cp, uqpos_b;                 /* codepoint and byte offset found */
+#endif                                  /* UniconUnicode */
 #endif /* Concurrent */
 
 #if !(defined(MultiProgram) || ConcurrentCOMPILER)
@@ -653,6 +658,11 @@ void init_threadstate( struct threadstate *ts)
    /* used in fstr.r, map() */
    ts->Maps2 = nulldesc;
    ts->Maps3 = nulldesc;
+#ifdef UniconUnicode
+   ts->Uqpos_str = nulldesc;
+   ts->Uqpos_n = -1;
+   ts->Uqpos_cp = ts->Uqpos_b = 0;
+#endif                                  /* UniconUnicode */
 
 #ifdef PosixFns
    ts->Nsaved=0;

@@ -703,6 +703,14 @@ struct threadstate {
    struct descrip Maps3;
    char Maptab[256];
 
+#ifdef UniconUnicode
+   /* used in fstr.r, uq_seek_pos() */
+   struct descrip Uqpos_str;
+   word Uqpos_n;
+   word Uqpos_cp;
+   word Uqpos_b;
+#endif                                  /* UniconUnicode */
+
    /* used in rposix.r */
    word *Callproc;
    word Callproc_Ibuf[100];

@@ -706,6 +706,123 @@ int uq_has_high(dptr s)
          return 1;
    return 0;
    }
+
+/*
+ * Each thread remembers the last tagged string it counted or sought in
+ *  (uqpos_str): its codepoint count, once known (uqpos_n, -1 before),
+ *  and the last codepoint and byte offset found (uqpos_cp, uqpos_b).
+ *  The same string means the same address and the same descriptor
+ *  word. The collector moves uqpos_str with the string it names, so no
+ *  other string can take its place. A string given to uq_count() or
+ *  uq_seek_pos() must live in the string region or be a literal, never
+ *  in a temporary buffer whose bytes can change.
+ */
+#define UqPosSame(s) \
+   (StrLoc(uqpos_str) == StrLoc(*(s)) && uqpos_str.dword == (s)->dword)
+
+/*
+ * uq_count - the number of codepoints in the tagged string s: its
+ *  cached count, else the remembered one, else counted and remembered.
+ */
+word uq_count(dptr s)
+   {
+   word n;
+   CURTSTATE();
+
+   if (CpCount(*s) != CpCountSentinel)
+      return CpCount(*s);
+   if (UqPosSame(s) && uqpos_n >= 0)
+      return uqpos_n;
+   uq_scan((unsigned char *)StrLoc(*s), StrLen(*s), &n);
+   if (!UqPosSame(s)) {
+      uqpos_str = *s;
+      uqpos_cp = uqpos_b = 0;
+      }
+   uqpos_n = n;
+   return n;
+   }
+
+/*
+ * uq_seek_pos - byte offset where 0-based codepoint index cp begins in
+ *  the tagged string s; stops at the end of the string. It walks from
+ *  the nearest of the start, the remembered position and, when the
+ *  count is known, the end, and remembers where it stopped. Scanning
+ *  that moves &pos a little at a time, or a loop over s[i], so walks
+ *  each character once.
+ */
+word uq_seek_pos(dptr s, word cp)
+   {
+   unsigned char *b = (unsigned char *)StrLoc(*s);
+   word blen = StrLen(*s), ncps = -1, at = 0, bpos = 0, k;
+   int same;
+   CURTSTATE();
+
+   if (cp <= 0)
+      return 0;
+   same = UqPosSame(s);
+   if (CpCount(*s) != CpCountSentinel)
+      ncps = CpCount(*s);
+   else if (same)
+      ncps = uqpos_n;
+   if (ncps >= 0 && cp >= ncps)
+      return blen;
+
+   if (same && (cp >= uqpos_cp ? cp - uqpos_cp : uqpos_cp - cp) < cp) {
+      at = uqpos_cp;
+      bpos = uqpos_b;
+      }
+   if (ncps >= 0 && ncps - cp < (cp >= at ? cp - at : at - cp)) {
+      at = ncps;
+      bpos = blen;
+      }
+
+   /* forward, as uq_seek_cp */
+   while (at < cp && bpos < blen) {
+      bpos += uq_char_width(b + bpos, blen - bpos);
+      at++;
+      }
+
+   /*
+    * Backward. Every byte that is not 10xxxxxx starts a character, so
+    *  the character before bpos starts at the nearest such byte when
+    *  its width reaches bpos exactly; otherwise the byte before bpos is
+    *  a stray continuation byte, one character on its own.
+    */
+   while (at > cp) {
+      word p = bpos - 1;
+      for (k = 1; k < 4 && p > 0 && (b[p] & 0xC0) == 0x80; k++)
+         p--;
+      if ((b[p] & 0xC0) == 0x80 || p + uq_char_width(b + p, blen - p) != bpos)
+         p = bpos - 1;
+      bpos = p;
+      at--;
+      }
+
+   if (!same) {
+      uqpos_str = *s;
+      uqpos_n = ncps;
+      }
+   uqpos_cp = at;
+   uqpos_b = bpos;
+   return bpos;
+   }
+
+/*
+ * uq_seek_note - remember that 0-based codepoint index cp of the
+ *  tagged string s begins at byte offset b, for a caller that walked
+ *  there itself (many(), for one, before tab() goes there).
+ */
+void uq_seek_note(dptr s, word cp, word b)
+   {
+   CURTSTATE();
+
+   if (!UqPosSame(s)) {
+      uqpos_str = *s;
+      uqpos_n = (CpCount(*s) != CpCountSentinel) ? CpCount(*s) : -1;
+      }
+   uqpos_cp = cp;
+   uqpos_b = b;
+   }
 #endif                                  /* UniconUnicode */
 
 

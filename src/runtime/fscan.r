@@ -38,10 +38,7 @@ function{0,1+} move(i)
 
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         if (CpCount(k_subject) != CpCountSentinel)
-            uq_total = CpCount(k_subject);
-         else
-            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         uq_total = uq_count(&k_subject);
          }
       else
 #endif                                  /* UniconUnicode */
@@ -73,10 +70,8 @@ function{0,1+} move(i)
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
-         word uq_blen = StrLen(k_subject);
-         word uq_start = uq_seek_cp(uq_bytes, uq_blen, j - 1);
-         word uq_end = uq_start +
-            uq_seek_cp(uq_bytes + uq_start, uq_blen - uq_start, i);
+         word uq_start = uq_seek_pos(&k_subject, j - 1);
+         word uq_end = uq_seek_pos(&k_subject, j - 1 + i);
          tended struct descrip uq_res;
          MakeStr((char *)(uq_bytes + uq_start), uq_end - uq_start, &uq_res);
          /* tagged, with its count, if it holds a multi-byte character */
@@ -97,10 +92,7 @@ function{0,1+} move(i)
        */
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         if (CpCount(k_subject) != CpCountSentinel)
-            uq_total = CpCount(k_subject);
-         else
-            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         uq_total = uq_count(&k_subject);
          }
       else
 #endif                                  /* UniconUnicode */
@@ -139,10 +131,7 @@ function{0,1} pos(i)
        */
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         if (CpCount(k_subject) != CpCountSentinel)
-            uq_total = CpCount(k_subject);
-         else
-            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         uq_total = uq_count(&k_subject);
          }
       else
 #endif                                  /* UniconUnicode */
@@ -183,10 +172,7 @@ function{0,1+} tab(i)
        */
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         if (CpCount(k_subject) != CpCountSentinel)
-            uq_total = CpCount(k_subject);
-         else
-            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         uq_total = uq_count(&k_subject);
          }
       else
 #endif                                  /* UniconUnicode */
@@ -227,10 +213,8 @@ function{0,1+} tab(i)
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
          unsigned char *uq_bytes = (unsigned char *)StrLoc(k_subject);
-         word uq_blen = StrLen(k_subject);
-         word uq_start = uq_seek_cp(uq_bytes, uq_blen, j - 1);
-         word uq_end = uq_start +
-            uq_seek_cp(uq_bytes + uq_start, uq_blen - uq_start, i);
+         word uq_start = uq_seek_pos(&k_subject, j - 1);
+         word uq_end = uq_seek_pos(&k_subject, j - 1 + i);
          tended struct descrip uq_res;
          MakeStr((char *)(uq_bytes + uq_start), uq_end - uq_start, &uq_res);
          /* tagged, with its count, if it holds a multi-byte character */
@@ -251,10 +235,7 @@ function{0,1+} tab(i)
        */
 #ifdef UniconUnicode
       if (IsUniQual(k_subject)) {
-         if (CpCount(k_subject) != CpCountSentinel)
-            uq_total = CpCount(k_subject);
-         else
-            uq_scan((unsigned char *)StrLoc(k_subject), StrLen(k_subject), &uq_total);
+         uq_total = uq_count(&k_subject);
          }
       else
 #endif                                  /* UniconUnicode */

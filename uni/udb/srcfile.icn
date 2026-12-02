@@ -746,14 +746,16 @@ method getLibFiles()
 end
 
 #
-# returns the VM binary path (iconx, icont, wiconx, wicont)
+# returns the VM binary path (iconx, icont, wiconx, wicont,
+# or uniconx, unicont, wuniconx, wunicont)
 #
 method getBinPath()
    local f
 
    if (binPath := (&features ? (="Binaries at " & tab(0)))) |
       ((f := open((binPath:=getpaths()) ||
-                  ("iconx"|"iconx.exe"|"wiconx.exe")))) then
+                  ("uniconx"|"uniconx.exe"|"wuniconx.exe"|
+                   "iconx"|"iconx.exe"|"wiconx.exe")))) then
       close(\f)
    return binPath
 end

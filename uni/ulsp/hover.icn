@@ -34,8 +34,8 @@ class HoverHandler(
       signatureHandler := SignatureHandler()
       signatureHandler.setVariables(filehandler)
 
-      hover_item := \getHoverItem(desired_line, character) | return results_table
-      _context := \getContext(context) | return results_table
+      hover_item := \getHoverItem(desired_line, character) | fail
+      _context := \getContext(context) | fail
 
       if _context == "function" | _context == "built-in-function" | _context == "method" |
          _context == "procedure" | _context == "constructor" then {
@@ -70,7 +70,7 @@ class HoverHandler(
    end
 
    method getContext(context)
-      local line_num, procedure_name, method_name, class_name, single_quote, double_quote, ch, _item, c, desired_line,
+      local line_num, procedure_name, method_name, class_name, _item, c, desired_line,
       num_params, param, num_attributes, _attribute, line, character, begin, ends
 
       line := context.line
@@ -81,15 +81,7 @@ class HoverHandler(
       line ? {
 
          # Check if position is within a comment or quoted text
-         single_quote := 0
-         double_quote := 0
-         while (&pos < character) do {
-            ch := move(1) | break
-            if (ch == "\'" & (line[&pos-2] ~== "\\")) then single_quote +:= 1
-            if (ch == "\"" & (line[&pos-2] ~== "\\")) then double_quote +:= 1
-            if (ch == "#") & ((single_quote % 2) == 0 & (double_quote % 2) == 0) then fail
-         }
-         if (single_quote % 2) ~== 0 | (double_quote % 2) ~== 0 then fail
+         quote_context(line, character) & fail
 
          # If item is a function then find the type
          &pos := character

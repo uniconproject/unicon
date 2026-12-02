@@ -1,0 +1,517 @@
+#
+# mkbuiltins.icn: write unicon_built_in_functions.icn from the runtime
+#
+#    mkbuiltins [top] > unicon_built_in_functions.icn
+#
+# top is the top of the Unicon source tree (default ../..). The list of
+# built-in functions is src/h/fdefs.h. Each one is looked up in the
+# runtime sources, src/runtime/*.r and *.ri, where rtt declares it as
+#
+#    "name(s,i) - what it does."
+#
+#    function{0,1} name(s, n)
+#       ...
+#       abstract { return string }
+#       ...
+#    end
+#
+# including the functions that a #begdef macro declares, such as the
+# MathOp() ones in fmath.r. Each function is written out as an empty
+# procedure with that description, its parameters, what it returns, and
+# where it is defined, which ulsp reads for hover, completion, signature
+# help and go to definition. A function in fdefs.h that is not found in
+# the runtime is reported on standard error and written without them.
+#
+
+global top, macros, defs
+
+record fdef(name, gen, params, doc, returns, file, line)
+
+procedure main(args)
+   local names, name, d
+   top := (args[1] | "../..") || "/"
+   macros := table()
+   defs := table()
+   names := fdefs_names(top || "src/h/fdefs.h")
+   every scan_runtime(!sort(runtime_files()))
+
+   write("#")
+   write("# unicon_built_in_functions.icn: the built-in functions of Unicon")
+   write("#")
+   write("# Written by mkbuiltins.icn from src/h/fdefs.h and the runtime sources;")
+   write("# do not edit, run \"make builtins\" in uni/ulsp instead.")
+   write("#")
+   every name := !names do {
+      if d := \defs[name] then
+         write_fdef(d)
+      else {
+         write(&errout, "mkbuiltins: ", name, " is not defined in src/runtime")
+         write_fdef(fdef(name, "1", [], "", [], &null, &null))
+      }
+   }
+end
+
+#
+# The names of fdefs.h's FncDef(name,n) and FncDefV(name) lines, in order.
+#
+procedure fdefs_names(fname)
+   local f, line, names, seen, name
+   f := open(fname) | stop("mkbuiltins: cannot open ", fname)
+   names := []
+   seen := set()
+   while line := read(f) do
+      line ? {
+         tab(many(' \t'))
+         (="FncDef" & (="V" | "") & ="(") | next
+         name := tab(many(&letters ++ &digits ++ '_')) | next
+         member(seen, name) | put(names, name)
+         insert(seen, name)
+      }
+   close(f)
+   return names
+end
+
+procedure runtime_files()
+   local dir, f, L, s
+   dir := top || "src/runtime/"
+   L := []
+   f := open(dir) | stop("mkbuiltins: cannot open ", dir)
+   while s := read(f) do
+      if s[-2:0] == ".r" | s[-3:0] == ".ri" then
+         put(L, dir || s)
+   close(f)
+   return L
+end
+
+#
+# Read a runtime file: first its function macros, then its functions,
+# both written out and from the macro calls.
+#
+procedure scan_runtime(fname)
+   local f, lines, i, line, base
+   f := open(fname) | stop("mkbuiltins: cannot open ", fname)
+   lines := []
+   while put(lines, read(f))
+   close(f)
+   base := fname[find("src/runtime/", fname) + 12:0]
+
+   i := 1
+   while line := lines[i] do {
+      if line ? (tab(many(' \t')) | "", ="#begdef") then
+         i := read_macro(lines, i)
+      i +:= 1
+   }
+
+   i := 1
+   while line := lines[i] do {
+      if is_function(line) then
+         add_def(lines, i, base, i)
+      else if not (line ? (tab(many(' \t')) | "", ="#")) then
+         expand_call(lines, i, base)
+      i +:= 1
+   }
+end
+
+procedure is_function(line)
+   return line ? (tab(many(' \t')) | "", ="function", tab(many(' \t')) | "", ="{")
+end
+
+#
+# Keep the #begdef macro at lines[i] if it declares a function; return the
+# index of its #enddef.
+#
+procedure read_macro(lines, i)
+   local name, params, body, j, ws, idc
+   ws := ' \t'
+   idc := &letters ++ &digits ++ '_'
+   lines[i] ? {
+      tab(many(ws)); ="#begdef"; tab(many(ws))
+      name := tab(many(idc)) | return i
+      params := []
+      if ="(" then
+         while put(params, trim(tab(upto(',)')), ws, 0)) do
+            if =")" then break else move(1)
+   }
+   body := []
+   j := i + 1
+   while not (lines[j] ? (tab(many(ws)) | "", ="#enddef")) do {
+      put(body, lines[j]) | return j - 1
+      j +:= 1
+   }
+   if is_function(!body) then
+      macros[name] := [params, body]
+   return j
+end
+
+#
+# If lines[i] calls a function macro, expand the call and read the
+# function it declares, as if it were at line i.
+#
+procedure expand_call(lines, i, base)
+   local name, args, m, text, j, body, k
+   lines[i] ? {
+      tab(many(' \t'))
+      name := tab(many(&letters ++ &digits ++ '_')) | fail
+      m := \macros[name] | fail
+      ="(" | fail
+   }
+   # the arguments may run over several lines
+   text := lines[i]
+   j := i
+   until args := macro_args(text, name) do
+      text ||:= "\n" || (lines[j +:= 1] | fail)
+   *args = *m[1] | fail
+   body := pp_if([: subst(!m[2], m[1], args) :])
+   every k := 1 to *body do
+      if is_function(body[k]) then
+         return add_def(body, k, base, i, c_comment(lines[i]) | &null)
+end
+
+#
+# The lines of a macro body that its #if, #else and #endif lines keep,
+# when the condition is an argument that is True or False (or 1 or 0),
+# perhaps with a !; any other condition is taken as true.
+#
+procedure pp_if(lines)
+   local out, stack, line, d, c, on
+   out := []
+   stack := []      # for each open #if: [on before it, its condition]
+   on := "keep"
+   every line := !lines do {
+      if line ? (tab(many(' \t')) | "", ="#", d := tab(many(&letters))) &
+         d == ("if" | "else" | "endif") then {
+         case d of {
+            "if": {
+               c := if_condition(line)
+               push(stack, [on, c])
+               if c == "false" then on := &null
+            }
+            "else": {
+               on := stack[1][1]
+               if stack[1][2] == "true" then on := &null
+            }
+            "endif": on := pop(stack)[1] | "keep"
+         }
+         put(out, "")
+      }
+      else
+         put(out, if \on then line else "")
+   }
+   return out
+end
+
+# "true", "false" or "unknown" for the condition of the #if line s
+procedure if_condition(s)
+   local neg, c
+   s ? {
+      tab(find("#if") + 3); tab(many(' \t'))
+      neg := ="!"
+      c := tab(many(&letters ++ &digits ++ '_')) | ""
+      pos(0) | (tab(many(' \t')) & ="/*") | return "unknown"
+   }
+   if c == ("True" | "1") then return if /neg then "true" else "false"
+   if c == ("False" | "0") then return if /neg then "false" else "true"
+   return "unknown"
+end
+
+#
+# The arguments of the call name(...) at the start of s, or fail if s does
+# not have its closing parenthesis yet.
+#
+procedure macro_args(s, name)
+   local args, depth, start, c
+   s ? {
+      tab(find(name)); move(*name); ="("
+      args := []
+      depth := 0
+      start := &pos
+      while c := move(1) do
+         case c of {
+            "(": depth +:= 1
+            ")": if depth = 0 then {
+                    put(args, trim(&subject[start:&pos - 1], ' \t\n', 0))
+                    return args
+                    }
+                 else depth -:= 1
+            ",": if depth = 0 then {
+                    put(args, trim(&subject[start:&pos - 1], ' \t\n', 0))
+                    start := &pos
+                    }
+            "\"": tab(skip_string())
+         }
+   }
+end
+
+# from just after an opening " to just after its closing one
+procedure skip_string()
+   local c
+   while c := move(1) do
+      if c == "\\" then move(1)
+      else if c == "\"" then return &pos
+   return &pos
+end
+
+#
+# Line s of a macro body with its parameters replaced by the arguments:
+# #p becomes the argument as a string, and p the argument.
+#
+procedure subst(s, params, args)
+   local out, w, i, idc, p
+   idc := &letters ++ &digits ++ '_'
+   out := ""
+   s ? {
+      while not pos(0) do {
+         if ="#" & (w := tab(many(idc))) then {
+            if i := index_of(params, w) then out ||:= image(args[i])
+            else out ||:= "#" || w
+            }
+         else if w := tab(many(idc)) then {
+            if i := index_of(params, w) then out ||:= args[i]
+            else out ||:= w
+            }
+         else if ="\"" then {
+            p := &pos - 1
+            skip_string()
+            out ||:= &subject[p:&pos]
+            }
+         else
+            out ||:= move(1)
+      }
+   }
+   return out
+end
+
+procedure index_of(L, x)
+   local i
+   every i := 1 to *L do
+      if L[i] == x then return i
+end
+
+#
+# Read the function declared at lines[i], with its description from the
+# string just before it, and keep it under the line number at.
+#
+procedure add_def(lines, i, base, at, calldoc)
+   local gen, name, params, s, doc, returns, j, old, d
+   s := lines[i]
+   j := i
+   until find(")", s) do
+      s ||:= " " || (lines[j +:= 1] | fail)
+   s ? {
+      tab(find("{")); move(1)
+      gen := trim(tab(upto('}')), ' \t', 0)
+      move(1); tab(many(' \t'))
+      name := tab(many(&letters ++ &digits ++ '_')) | fail
+      tab(many(' \t')); ="(" | fail
+      params := rtt_params(tab(upto(')')))
+   }
+   doc := doc_before(lines, i)
+   if *doc = 0 then doc := strip_sig(\calldoc) | comment_doc(lines, i, name) | ""
+   returns := abstract_returns(lines, j + 1)
+   d := fdef(name, gen, params, doc, returns, base, at)
+   # a function can be declared once for each platform or configuration;
+   # keep the first one that has a description
+   if not ((old := \defs[name]) & (*old.doc > 0 | *doc = 0)) then
+      defs[name] := d
+   return d
+end
+
+#
+# rtt's parameter list: "s, i[n]" -> ["s", "i[]"], and "underef x -> dx"
+# -> ["x"].
+#
+procedure rtt_params(s)
+   local params, p, w, idc
+   idc := &letters ++ &digits ++ '_'
+   params := []
+   s ? while p := trim(tab(upto(',') | 0), ' \t', 0) do {
+      p ? {
+         tab(many(' \t'))
+         ="underef" & tab(many(' \t'))
+         w := tab(many(idc)) | ""
+         tab(many(' \t'))
+         if ="[" then w ||:= "[]"
+      }
+      *w > 0 & put(params, w)
+      move(1) | break
+   }
+   return params
+end
+
+#
+# The string literals just before lines[i], past blank lines and #if
+# lines, joined into one description; "name(...) - " is left off.
+#
+procedure doc_before(lines, i)
+   local doc, line, parts
+   parts := []
+   while line := trim(lines[i -:= 1], ' \t', 0) do {
+      if *line = 0 | line[1] == "#" then next
+      # step over a C comment between the description and the function
+      if *parts = 0 & line[-2:0] == "*/" then {
+         until find("/*", lines[i]) do i -:= 1
+         if i < 1 then break
+         next
+         }
+      line[1] == "\"" | break
+      push(parts, line)
+   }
+   doc := ""
+   every doc ||:= strings_of(!parts)
+   return strip_sig(doc)
+end
+
+# "name(s,i) - what it does." -> "what it does."
+procedure strip_sig(doc, always)
+   local rest
+   doc ? {
+      if tab(many(&letters ++ &digits ++ '_')) & ="(" & tab(bal(')')) & =")" then {
+         tab(many(' \t'))
+         if ="-" | \always then rest := tab(0)
+         }
+   }
+   return trim(\rest | doc, ' \t', 0)
+end
+
+#
+# The C comment just before lines[i], when it starts with name(...), as
+# in "array(dim1,...,dimN,initvalue) allocate an array."
+#
+procedure comment_doc(lines, i, name)
+   local parts, line, t
+   parts := []
+   while line := trim(lines[i -:= 1], ' \t', 0) do {
+      if *line = 0 & *parts = 0 then next
+      t := (line ? ((tab(many(' \t/*')) | "") & trim(tab(0), ' \t/*', 0)))
+      if *t = 0 then {
+         if find("/*", line) | *parts > 0 then break
+         next
+         }
+      push(parts, t)
+      if find("/*", line) then break
+   }
+   line := ""
+   every line ||:= " " || !parts
+   line := line[2:0] | fail
+   if match(name || "(", line) then
+      return strip_sig(line, 1)
+   # "name - description"
+   line ? if =name & tab(many(' \t')) & ="-" then
+      return trim(tab(0), ' \t', 0)
+end
+
+# the text of a /* ... */ comment on line s
+procedure c_comment(s)
+   s ? if tab(find("/*")) & move(2) then
+      return trim(tab(find("*/") | 0), ' \t', 0)
+end
+
+# the text of the string literals in s, "a" "b" -> ab
+procedure strings_of(s)
+   local out, c
+   out := ""
+   s ? while tab(upto('"')) & move(1) do {
+      while c := move(1) do
+         if c == "\\" then out ||:= escape(move(1))
+         else if c == "\"" then break
+         else out ||:= c
+   }
+   return out
+end
+
+procedure escape(c)
+   return case c of {
+      "n": " "
+      "t": " "
+      default: c
+   }
+end
+
+#
+# The types that the abstract { return ... } clauses of the function
+# starting at lines[i] name, up to its end line. A type rtt computes,
+# such as type(x) or store[...], is "any".
+#
+procedure abstract_returns(lines, i)
+   local types, seen, line, s, w, t
+   types := []
+   seen := set()
+   while line := lines[i] do {
+      if line ? (="end" & (pos(0) | any(' \t'))) then break
+      if find("abstract", line) then {
+         s := line
+         until find("}", s) do
+            s ||:= " " || (lines[i +:= 1] | break)
+         s ? (tab(find("return")) & move(6) & t := tab(upto('}') | 0))
+         every w := return_types(\t) do
+            member(seen, w) | put(types, w)
+         every insert(seen, !types)
+         t := &null
+      }
+      i +:= 1
+   }
+   # a named type says more than "any"
+   if *types > 1 then
+      types := [: (w := !types) ~== "any" & w :]
+   return types
+end
+
+procedure return_types(t)
+   local w, found, idc
+   idc := &letters ++ &digits ++ '_'
+   found := []
+   t ? while tab(upto(idc)) do {
+      w := tab(many(idc))
+      if any('(.[') then {
+         # type(x), store[...] and the like: a type rtt works out
+         if w == ("type" | "store") then put(found, "any")
+         tab(bal(' \t+*') | 0)
+         }
+      else if w ~== "empty_type" &
+              (&pos - *w - 1 < 1 | &subject[&pos - *w - 1] ~== ".") then
+         put(found, w)
+   }
+   suspend !found
+end
+
+#
+# Write d as an empty procedure with its description and tags.
+#
+procedure write_fdef(d)
+   local p, t, g, ps
+   write()
+   write("# <p>")
+   if *d.doc > 0 then
+      every write("#   ", wrap(d.doc, 72))
+   every p := !d.params do
+      write("#   <[param ", p[1:find("[", p) | 0], "]>")
+   g := d.gen
+   every t := !d.returns do
+      write("#   <[", if g == "*" then "generates" else "returns", " ", t, "]>")
+   if find("0", g) then
+      write("#   <[fails]>")
+   write("# </p>")
+   if \d.file then
+      write("# Source: ", d.file, ":", d.line)
+   ps := ""
+   every p := !d.params do
+      ps ||:= (if *ps > 0 then ", " else "") || p
+   write("procedure ", d.name, "(", ps, ")")
+   write("end")
+end
+
+# the words of s in lines at most n characters long
+procedure wrap(s, n)
+   local line, w
+   line := ""
+   s ? while tab(upto(~' ')) do {
+      w := tab(many(~' '))
+      if *line > 0 & *line + 1 + *w > n then {
+         suspend line
+         line := w
+         }
+      else
+         line ||:= (if *line > 0 then " " else "") || w
+   }
+   if *line > 0 then suspend line
+end

@@ -7,9 +7,17 @@ link lspclient
 procedure main()
    local r, shared, proof
    lsp_init()
+   # diagnostics are sent once ulsp has had no input for a while: after
+   # each pause here, and for the last of the changes before shutdown
    lsp_open("bad.icn")
+   lsp_pause()
    lsp_change("bad.icn", "procedure main()\n   write(\"abc)\nend\n", 2)
+   lsp_pause()
    lsp_change("bad.icn", "procedure main()\n   write(\"abc\")\nend\n", 3)
+   lsp_pause()
+   # changes in a row are checked once, at the last one
+   lsp_change("bad.icn", "procedure main()\n   write(\"abc)\nend\n", 4)
+   lsp_change("bad.icn", "procedure main()\n   write(x)\nend\n", 5)
    lsp_open("inc.icn", "$include \"nofile.icn\"\nprocedure main()\nend\n")
    # an error after characters that are more than one byte in UTF-8, and
    # one or two code units in UTF-16: e with an acute accent, and an emoji
@@ -42,6 +50,95 @@ procedure unused(x)\n   return x + y\nend\n")
    remove(proof)
    setenv("UNICON_WILD_PROOF", proof)
    lsp_open("wild.icn", "$include \"$(touch $UNICON_WILD_PROOF)*\"\nprocedure main()\nend\n")
+   # names from the other files in the directory of a program are
+   # declared, and those of what they link, but not those of a file in
+   # another package, or of a package they import and the document does not
+   lsp_open("multi/main.icn", "procedure main()\n   count := total + limit\n_
+   write(util().x, point(3, 4).y, hidden(), q)\n_
+   write(replace(\"ab\", \"b\", \"c\"), tojson(1))\nend\n")
+   # a sibling named *.icn can be a link to a device; it is not read
+   system("mkdir -p src/devsib && ln -sfn /dev/zero src/devsib/extra.icn")
+   writefile("src/devsib/main.icn", "procedure main()\n   return zeroed()\nend\n")
+   lsp_open("devsib/main.icn")
+   # a document whose directory is not there is still checked
+   lsp_open("missingdir/main.icn", "procedure main()\n   write(lost)\nend\n")
+   # a sibling declaration that an inactive branch leaves out is not
+   # declared, including $ifndef of a symbol the translator predefines.
+   # one that a $define in that file makes active is.
+   system("mkdir -p src/ifdefsib")
+   writefile("src/ifdefsib/extra.icn", "$define HAVE_KEPT\n$ifdef HAVE_KEPT\nprocedure kept()\n   return 1\nend\n$endif\n$ifdef _NO_SUCH\nprocedure helper()\n   return 1\nend\n$endif\n$ifndef _UNIX\nprocedure nounix()\n   return 1\nend\n$endif\n")
+   writefile("src/ifdefsib/main.icn", "procedure main()\n   return helper() + nounix() + kept()\nend\n")
+   lsp_open("ifdefsib/main.icn")
+   # what another file links cannot be found: it is left out
+   lsp_open("multi2/main.icn", "procedure main()\n   write(fromlib(), q)\nend\n")
+   # a change in an included file makes a document that has it checked
+   # again when the file is saved
+   writefile("local/chg.icn", "global chgvar\n")
+   writefile("local/chg2.icn", "global chgother\n")
+   lsp_open("chg.icn", "$include \"../local/chg.icn\"\nprocedure main()\n   write(chgvar)\nend\n")
+   lsp_pause("cp local/chg2.icn local/chg.icn")
+   lsp_save("local/chg.icn")
+   lsp_pause()
+   # an $include that an $ifdef leaves out can name a device; it is noted,
+   # not read, or this pause would not end
+   lsp_open("devinc.icn", "$ifdef _NO_SUCH_SYMBOL\n$include \"/dev/zero\"\n$endif\nprocedure main()\nend\n")
+   # a document that did not parse is checked again when its include is fixed
+   writefile("local/broken.inc", "???\n")
+   writefile("local/broken2.inc", "global fixedvar\n")
+   lsp_open("fixinc.icn", "$include \"../local/broken.inc\"\nprocedure main()\nend\n")
+   lsp_pause("cp local/broken2.inc local/broken.inc")
+   lsp_save("local/broken.inc")
+   lsp_pause()
+   # a second save in the same second does not change mtime or size.
+   # system() treats ">" as its own redirection, so the new text is
+   # copied, not written with a shell redirection.
+   writefile("local/same.inc", "global samevar\n")
+   writefile("local/same2.inc", "global sameold\n")
+   lsp_open("same.icn", "$include \"../local/same.inc\"\nprocedure main()\n   write(samevar)\nend\n")
+   lsp_pause("cp -p local/same.inc local/same.old && cp local/same2.inc local/same.inc && touch -r local/same.old local/same.inc")
+   lsp_save("local/same.inc")
+   lsp_pause()
+   # a sibling .icn file, saved again with the same mtime and size
+   system("mkdir -p src/sib")
+   writefile("src/sib/extra.icn", "procedure extra()\n   return 1\nend\n")
+   writefile("src/sib/extra2.icn", "procedure other()\n   return 1\nend\n")
+   writefile("src/sib/main.icn", "procedure main()\n   return extra()\nend\n")
+   lsp_open("sib/main.icn")
+   lsp_pause("cp -p src/sib/extra.icn src/sib/extra.old && cp src/sib/extra2.icn src/sib/extra.icn && touch -r src/sib/extra.old src/sib/extra.icn")
+   lsp_save("src/sib/extra.icn")
+   lsp_pause()
+   # a quoted $include name is a Unicon string: \x65 is "e", so this is esc.inc
+   writefile("src/esc.inc", "global ESCVAR\n")
+   writefile("src/esc2.inc", "global ESCOTHER\n")
+   lsp_open("escinc.icn", "$include \"\\x65sc.inc\"\nprocedure main()\n   write(ESCVAR)\nend\n")
+   lsp_pause("cp src/esc2.inc src/esc.inc")
+   lsp_save("src/esc.inc")
+   lsp_pause()
+   # defs.inc is a link to a file that $includes child.inc. Saving the
+   # child still checks the document.
+   system("mkdir -p src/linkinc && ln -sfn target.inc src/linkinc/defs.inc")
+   writefile("src/linkinc/child.inc", "global LINKCHILD\n")
+   writefile("src/linkinc/child2.inc", "global LINKOTHER\n")
+   writefile("src/linkinc/target.inc", "$include \"child.inc\"\nglobal LINKVAR\n")
+   lsp_open("linkinc/main.icn", "$include \"defs.inc\"\nprocedure main()\n   write(LINKVAR, LINKCHILD)\nend\n")
+   lsp_pause("cp src/linkinc/child2.inc src/linkinc/child.inc")
+   lsp_save("src/linkinc/child.inc")
+   lsp_pause()
+   # a sibling that includes a device is still checked; the device is not read
+   system("mkdir -p src/zinc")
+   writefile("src/zinc/extra.icn", "$include \"/dev/zero\"\nprocedure zinc()\n   return 1\nend\n")
+   writefile("src/zinc/main.icn", "procedure main()\n   return ghost()\nend\n")
+   lsp_open("zinc/main.icn")
+   # a change to a file a sibling includes drops that sibling's cached names
+   system("mkdir -p src/incsib")
+   writefile("src/incsib/defs.inc", "global INCNAME\n")
+   writefile("src/incsib/defs2.inc", "global INCOTHER\n")
+   writefile("src/incsib/extra.icn", "$include \"defs.inc\"\n")
+   writefile("src/incsib/main.icn", "procedure main()\n   return INCNAME\nend\n")
+   lsp_open("incsib/main.icn")
+   lsp_pause("cp src/incsib/defs2.inc src/incsib/defs.inc")
+   lsp_save("src/incsib/defs.inc")
+   lsp_pause()
    lsp_close("bad.icn")
    r := lsp_run("diagnostics")
    every lsp_show("diagnostics", lsp_notifications(r, "textDocument/publishDiagnostics"))
@@ -50,4 +147,11 @@ procedure unused(x)\n   return x + y\nend\n")
       write("the class database IDOLENV names was written")
    else
       write("the class database IDOLENV names is untouched")
+end
+
+procedure writefile(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
 end

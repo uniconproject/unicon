@@ -29,11 +29,16 @@ end
 procedure lsp_request(meth, params)
    put(lsp_msgs, table("jsonrpc", "2.0", "id", lsp_id +:= 1, "method", meth,
                        "params", params))
-   return lsp_id
+   return .lsp_id
 end
 
 procedure lsp_notify(meth, params)
    put(lsp_msgs, table("jsonrpc", "2.0", "method", meth, "params", params))
+end
+
+# queue s as it is, header and all, as a client might send it
+procedure lsp_raw(s)
+   put(lsp_msgs, s)
 end
 
 # open src/f with its text from disk, or with text if given
@@ -69,23 +74,77 @@ procedure lsp_at(meth, f, line, character, extra)
 end
 
 #
+# Let ulsp see no input for a while after the messages queued so far, as
+# when a user stops typing: it then sends the diagnostics it has been
+# holding. The pause ends a request that ulsp answers; a second after the
+# answer is there, a second request is sent, which ulsp answers once it
+# has sent them, and the next messages are sent after that answer. If cmd
+# is given, that shell command runs before they are sent, as when a user
+# changes a file.
+#
+procedure lsp_pause(cmd)
+   put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null), 1])
+   put(lsp_msgs, ["wait", lsp_request("$/ulspTestPause", &null), &null, cmd])
+end
+
+procedure lsp_save(f)
+   lsp_notify("textDocument/didSave", table("textDocument", table("uri", lsp_uri(f))))
+end
+
+#
 # Send the queued messages and return a list of what ulsp sent back.
+# Without pauses, ulsp reads them all from a file; with them, from a pipe
+# that a shell fills a part at a time, waiting at each pause.
 #
 procedure lsp_run(name)
-   local infile, outfile, f, m, body, replies, len, s, ulsp
+   local infile, outfile, f, m, body, replies, len, s, ulsp, part, feed
    lsp_request("shutdown", &null)
    lsp_notify("exit", &null)
-   infile := "local/" || name || ".lspin"
    outfile := "local/" || name || ".lspout"
-   f := open(infile, "w") | stop("cannot write ", infile)
+   remove(outfile)
+   remove(outfile || ".timeout")
+   part := 0
+   feed := ""
    every m := !lsp_msgs do {
-      body := tojson(m)
-      writes(f, "Content-Length: ", *body, "\r\n\r\n", body)
+      if /f | type(m) == "list" then {
+         close(\f)
+         # wait for the answer to the pause's request, and a second more
+         # if ulsp is to be idle then; then run the command
+         if type(m) == "list" then
+            # Give up if ulsp never answers, so a server that did not
+            # start cannot leave the test running. No ">" in this
+            # command: system() treats one as its own redirection.
+            feed ||:= "; n=0; until grep -qs '\"id\":" || m[2] || "[,}]' " || outfile ||
+                      "; do n=`expr $n + 1`; " ||
+                      "if [ $n -ge 30 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
+                      "sleep 1; done; " || (if \m[3] then "sleep 1; " else "") ||
+                      (\m[4] || "; " | "")
+         infile := "local/" || name || "." || (part +:= 1) || ".lspin"
+         f := open(infile, "w") | stop("cannot write ", infile)
+         feed ||:= "cat " || infile
+      }
+      # a string is a message already in wire form
+      if type(m) == "string" then
+         writes(f, m)
+      else if type(m) ~== "list" then {
+         body := tojson(m)
+         writes(f, "Content-Length: ", *body, "\r\n\r\n", body)
+      }
    }
    close(f)
-   # ULSP names the server to test, e.g. an installed ulsp (see Makefile)
+   # ULSP names the server to test, e.g. an installed ulsp (see Makefile).
+   # system() takes > and 2> as its own redirections, so they stay at the
+   # end; what ulsp writes to standard error, such as why a message is
+   # not JSON, goes to local/name.lsperr.
    ulsp := getenv("ULSP") | "../../bin/ulsp"
-   system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile)
+   if part = 1 then
+      system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile ||
+             " 2> local/" || name || ".lsperr")
+   else
+      system("(" || feed || ") | " || ulsp || " --stdio --loglevel 0 > " || outfile ||
+             " 2> local/" || name || ".lsperr")
+   if stat(outfile || ".timeout") then
+      stop("ulsp: timed out waiting for a reply from ", ulsp)
    f := open(outfile) | stop("cannot read ", outfile)
    s := reads(f, -1) | ""
    close(f)

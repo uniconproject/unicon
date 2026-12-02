@@ -16,7 +16,7 @@ class DefinitionHandler(
 
    method getResult()
       local line, character, results_table := table(), context,
-      signatureHandler, possibleItems, source, selectedLine := 0,
+      signatureHandler, possibleItems, source, selectedLine,
       i := 0, startPos := 0, endPos := 0, item
       static wchar
       initial {
@@ -33,27 +33,20 @@ class DefinitionHandler(
       signatureHandler.handleNewSignature(context)
 
       possibleItems := signatureHandler.getCurrentSigItems()
-      \possibleItems | return results_table
-      member(item := possibleItems[1], "source") | return results_table
-
-      if source := open(item["source"]) then {
-         every line := !source do {
-            if ReMatch("^[\ \t]*" || item["type"] || "[\ \t]+" || item["name"], line) then {
-               selectedLine := line
-               break
-            }
-            i := i + 1
+      item := (\possibleItems)[1] | fail
+      source := open(\item["source"]) | fail
+      # the line that declares the name, as a whole word
+      every line := !source do {
+         if line ? ((tab(many(' \t')) | "") & =item["type"] & tab(many(' \t')) &
+                    (startPos := &pos - 1) & =item["name"] & not any(wchar) &
+                    (endPos := &pos - 1)) then {
+            selectedLine := line
+            break
          }
-         close(source)
-         \selectedLine ? {
-            tab(many('\ \t'))
-            tab(many(wchar))
-            tab(many('\ \t'))
-            startPos := &pos - 1
-            tab(many(wchar))
-            endPos := &pos - 1
-         }
+         i := i + 1
       }
+      close(source)
+      \selectedLine | fail
 
       results_table["uri"] := item["source"]
       results_table["range"] := ["start":["line":i;"character":startPos];"end":["line":i;"character":endPos]]

@@ -1,0 +1,29 @@
+# classes and objects for tests/ulsp/objects.icn
+import logger
+
+class Shape(name)
+   method area()
+      return 0
+   end
+   method describe()
+      return name || ": " || self.area()
+   end
+end
+
+class Square : Shape(side)
+   method area()
+      return side * side
+   end
+   method grow()
+      local s
+      s := Square(name, 2 * side)
+      return s.describe()
+   end
+end
+
+procedure main()
+   local sq
+   Logger.info("start")
+   sq := Square("sq", 3)
+   write(sq.area())
+end

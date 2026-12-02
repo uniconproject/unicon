@@ -31,7 +31,7 @@ class CompletionHandler(
       _context := context.getCase()
 
       results_table := table()
-      results_table["isComplete"] :=  "__true__"
+      results_table["isIncomplete"] := "__false__"
       results_table["items"] := []
 
       case _context of {
@@ -42,7 +42,7 @@ class CompletionHandler(
             results_table["items"] := []
          }
          "object" : {
-            filehandler.buildObjectCompletionItems(results_table, context.objectName)
+            filehandler.buildObjectCompletionItems(results_table, context.objectName, context.lineNum)
          }
          "packdualcolon" : {
             filehandler.buildPackageConstructorItems(results_table, context.packageName)

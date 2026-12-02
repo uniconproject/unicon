@@ -8,6 +8,10 @@
 
 package ulsp
 
+# How long, in milliseconds, the client must send nothing before the
+# diagnostics of the documents it changed are sent
+$define DiagnosticsDelay 300
+
 link ximage
 link strings
 import json
@@ -33,8 +37,11 @@ class Server(
    lsp_database,                  # table containing database of packages (i.e. main, graphics3d, etc.) and their files.
    jrpc_handler,
    stoploop,
-   renewSymbols,
-   cacheSymbols
+   changed,                      # uri -> the text a FileHandler has not seen yet
+   pending,                      # uri -> the version whose diagnostics are not sent yet
+   pending_order,                # the uris in pending, in the order they changed
+   versions,                     # uri -> the version the client last sent
+   can_wait                      # non-null if run() can wait for input to arrive
    )
 
    method handle_request(msg)
@@ -54,7 +61,33 @@ class Server(
             fail
          }
 
-      # Route each method name to its handler.
+      # A request about a document that is not open has nothing to
+      # answer with.
+      if match("textDocument/", meth) & not member(openFiles, \msg.get_param_uri()) then {
+         msg.make_result_response(&null)
+         jrpc_handler.send_msg(msg)
+         fail
+      }
+
+      # A run-time error in a handler is answered as an internal error,
+      # so that one bad request does not stop the server.
+      &error := 1
+      dispatch(msg, meth)
+      if &error = 0 then {
+         Logger.error("error ", &errornumber, " in ", meth, ": ", &errortext,
+                      " ", image(&errorvalue))
+         # unless the handler went on to answer
+         if msg.get_kind() == "request" then {
+            msg.make_error_response(-32603, "Internal error: " || &errortext)
+            jrpc_handler.send_msg(msg)
+         }
+         errorclear()
+      }
+      &error := 0
+   end
+
+   # Route each method name to its handler.
+   method dispatch(msg, meth)
       case meth of {
          "initialize" : initialize(msg)
          "textDocument/completion" : completion(msg)
@@ -84,14 +117,24 @@ class Server(
 
    # notifications has only  "method" and "params"
    method handle_notification(msg)
-      local params
       Logger.info("jrpc:notification ", msg.get_method())
-      params := msg.get_params()
+      # a run-time error is logged, so that the server goes on
+      &error := 1
+      notify(msg, msg.get_params())
+      if &error = 0 then {
+         Logger.error("error ", &errornumber, " in ", msg.get_method(), ": ", &errortext,
+                      " ", image(&errorvalue))
+         errorclear()
+      }
+      &error := 0
+   end
+
+   method notify(msg, params)
       case msg.get_method() of {
          "textDocument/didOpen" : didOpen(params)
          "textDocument/didClose" : didClose(params)
          "textDocument/didChange" : didChange(params)
-         "textDocument/didSave" : renewSymbols := 1
+         "textDocument/didSave" : didSave(params)
          "ulsp/changeLogLevel" : Logger.set_log_level(params["logLevel"])
          "exit" : stoploop := 1
 
@@ -107,20 +150,39 @@ class Server(
          # so nothing may translate line ends, as Windows does by default.
          Attrib(&input, "binary=yes")
          Attrib(&output, "binary=yes")
+         # select() works on &input only if nothing has read it through
+         # stdio's buffer, so it is called before anything reads it;
+         # reads() then reads it directly. On Windows, &input stays as
+         # it was, and diagnostics are sent at once.
+         if &features ~== "MS Windows NT" & select(&input, 0) then
+            can_wait := 1
          jrpc_handler := JRPC_HTTPSocket(&input, , &output)
       }
-      else
+      else {
          jrpc_handler := JRPC_HTTPSocket(sock)
+         can_wait := 1
+      }
       repeat {
+         # Diagnostics wait until the client has sent nothing for a while,
+         # so a burst of keystrokes is checked once, after the last one.
+         if *pending > 0 & not input_ready(DiagnosticsDelay) then
+            publishPending()
          if not (msg := jrpc_handler.get_msg()) then {
-            # A failed read on stdin means the client has gone away.
-            if mode == "stdio" then break
+            # A failed read means the client has gone away.
+            Logger.info("The client has gone away.")
+            break
          }
          else {
             #Logger.info("msg= ", image(msg.get_content()))
             case msg.get_kind() of {
                "request" : handle_request(msg)
                "notification" : handle_notification(msg)
+               "parse_error" : {
+                  Logger.error("Not a JSON message: ", image(msg.get_content()))
+                  msg.set_id(&null)
+                  msg.make_error_response(-32700, "Parse error")
+                  jrpc_handler.send_msg(msg)
+                  }
                default:
                   # we shouldn't get anything else, maybe?
                    Logger.debug2_kind("lsp:jrpc:msg:" || msg.get_kind(), image(msg.get_content()))
@@ -131,6 +193,32 @@ class Server(
             break
          }
       }
+   end
+
+   #
+   # Succeed if a message from the client arrives within ms milliseconds,
+   # or is there already. Fails at once if run() cannot wait for input.
+   #
+   method input_ready(ms)
+      \can_wait | fail
+      return *select(if mode == "stdio" then &input else sock, ms) > 0
+   end
+
+   #
+   # The FileHandler of the open document uri, up to date with the text
+   # the client last sent for it; &null if uri is not open, and fails if
+   # uri is null. A change is only noted when it arrives (didChange), and
+   # the document is analyzed again when something asks about it.
+   #
+   method doc(uri)
+      local fh, text
+      fh := openFiles[\uri] | fail
+      if text := \changed[uri] then {
+         delete(changed, uri)
+         fh.updateUniDoc(uri_to_path(uri), text)
+         fh.updateFileHandler()
+      }
+      return fh
    end
 
 
@@ -163,8 +251,14 @@ class Server(
             "completionProvider": [
                "triggerCharacters": [".", ":"]
             ];
-            # Full document sync.
-            "textDocumentSync": 1;
+            # Full document sync, and a notice when a file is saved.
+            # A bare 1 does not ask for didSave, so an editor that sends
+            # only what we advertise would never refresh an $include.
+            "textDocumentSync": [
+               "openClose": "__true__";
+               "change": 1;
+               "save": "__true__"
+            ];
             "signatureHelpProvider": [
                "contextSupport": "__true__";
                # Trigger signature help when user types "(".
@@ -196,11 +290,11 @@ class Server(
       fname := uri_to_path(uri)
       openFiles[uri] := filehandler_object := FileHandler(fname, lsp_database)
       filehandler_object.setFile()
+      delete(changed, uri)
       # The editor's text may differ from the file on disk.
       filehandler_object.updateUniDoc(fname, \request_params["textDocument"]["text"])
       filehandler_object.updateFileHandler()
-      publishDiagnostics(uri, fname, request_params["textDocument"]["text"],
-                         request_params["textDocument"]["version"])
+      diagnose(uri, request_params["textDocument"]["version"])
    end
 
 ########################################################
@@ -211,7 +305,34 @@ class Server(
       local uri
       uri := request_params["textDocument"]["uri"]
       delete(openFiles, \uri)
+      delete(changed, \uri)
+      delete(pending, \uri)
+      delete(versions, \uri)
       publishDiagnostics(\uri)
+   end
+
+########################################################
+#                textDocument/didSave                  #
+########################################################
+
+   #
+   # A saved file may be one an open document $includes, another .icn
+   # file of its directory, or a file that one of those includes.
+   # Check again the documents that would see it.
+   #
+   method didSave(request_params)
+      local u, saved, fh, dir, hit
+      saved := map(uri_to_path(\request_params["textDocument"]["uri"]), "\\", "/")
+      hit := diagnosticsHandler.forget_decls(saved)
+      if saved[-4:0] == ".icn" then
+         dir := directory_of(norm_path(saved))
+      every u := key(openFiles) do {
+         fh := doc(u) | next
+         if fh.scopesStale(saved) |
+               (\dir == directory_of(norm_path(uri_to_path(u)))) |
+               member(\hit, directory_of(norm_path(uri_to_path(u)))) then
+            diagnose(u, versions[u])
+         }
    end
 
 ########################################################
@@ -229,14 +350,34 @@ class Server(
          openFiles[uri] := filehandler_object := FileHandler(fname, lsp_database)
          filehandler_object.setFile()
       }
-      filehandler_object.updateUniDoc(fname, file_contents)
-      filehandler_object.updateFileHandler()
-      publishDiagnostics(uri, fname, file_contents, request_params["textDocument"]["version"])
+      changed[uri] := \file_contents
+      diagnose(uri, request_params["textDocument"]["version"])
    end
 
 ########################################################
 #          textDocument/publishDiagnostics             #
 ########################################################
+
+   #
+   # Note that the diagnostics of the open document uri, at version, are
+   # to be sent; publishPending() sends them.
+   #
+   method diagnose(uri, version)
+      member(pending, uri) | put(pending_order, uri)
+      pending[uri] := versions[uri] := version
+   end
+
+   #
+   # Send the diagnostics noted by diagnose(), each document's once.
+   #
+   method publishPending()
+      local uri, fh
+      while uri := get(pending_order) do {
+         if member(pending, uri) & fh := \doc(uri) then
+            publishDiagnostics(uri, uri_to_path(uri), fh.getContents(), pending[uri])
+         delete(pending, uri)
+      }
+   end
 
    # Check text, the contents of the document at uri, and send its errors
    # to the client. With no text, clear the document's diagnostics.
@@ -256,7 +397,7 @@ class Server(
 
    method completion(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       if /filehandler_object then {
          msg.make_error_response(-32602, "Invalid params", "File not open")
          jrpc_handler.send_msg(msg)
@@ -278,7 +419,7 @@ class Server(
 
    method signatureHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       signatureHandler.setVariables(filehandler_object, msg.get_params())
       result := signatureHandler.getResult()
       msg.make_result_response(result)
@@ -291,7 +432,7 @@ class Server(
 
    method hoverHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       hoverHandler.setVariables(filehandler_object, msg.get_params())
       result := hoverHandler.getResult()
       msg.make_result_response(result)
@@ -304,7 +445,7 @@ class Server(
 
    method definitionHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       # a name declared in this document, then the database
       if not (result := scopeHandler.definition(filehandler_object, msg.get_params(), msg.get_param_uri())) then {
          definitionHandler.setVariables(filehandler_object, msg.get_params())
@@ -321,19 +462,19 @@ class Server(
 ########################################################
 
    method highlightHelp(msg)
-      msg.make_result_response(scopeHandler.highlight(openFiles[\msg.get_param_uri()], msg.get_params()))
+      msg.make_result_response(scopeHandler.highlight(doc(msg.get_param_uri()), msg.get_params()))
       jrpc_handler.send_msg(msg)
    end
 
    method referencesHelp(msg)
-      msg.make_result_response(scopeHandler.references(openFiles[\msg.get_param_uri()], msg.get_params(),
+      msg.make_result_response(scopeHandler.references(doc(msg.get_param_uri()), msg.get_params(),
                                                        msg.get_param_uri()))
       jrpc_handler.send_msg(msg)
    end
 
    method prepareRenameHelp(msg)
       local result
-      result := scopeHandler.prepare_rename(openFiles[\msg.get_param_uri()], msg.get_params())
+      result := scopeHandler.prepare_rename(doc(msg.get_param_uri()), msg.get_params())
       if type(result) == "string" then
          msg.make_error_response(-32803, result)
       else
@@ -343,7 +484,7 @@ class Server(
 
    method renameHelp(msg)
       local result
-      result := scopeHandler.rename(openFiles[\msg.get_param_uri()], msg.get_params(), msg.get_param_uri())
+      result := scopeHandler.rename(doc(msg.get_param_uri()), msg.get_params(), msg.get_param_uri())
       if type(result) == "string" then
          msg.make_error_response(-32803, result)
       else
@@ -356,27 +497,11 @@ class Server(
 ########################################################
 
    method symbolHelp(msg)
-      local filehandler_object, uri, result
-
-      if \(uri := msg.get_param_uri()) then {
-         filehandler_object := openFiles[uri]
-         symbolHandler.setVariables(filehandler_object)
-         if renewSymbols = 1 then {
-            Logger.debug2_kind("Getting new symbols for " || uri)
-            result := symbolHandler.getResult()
-            cacheSymbols[uri] := result
-         } else {
-            if \cacheSymbols[uri] then {
-               Logger.debug2_kind("Getting cached symbols for " || uri)
-               result := cacheSymbols[uri]
-            } else {
-               Logger.debug2_kind("Getting new symbols for " || uri)
-               result := symbolHandler.getResult()
-               cacheSymbols[uri] := result
-            }
-         }
-      }
-      renewSymbols := 0
+      local result
+      # made each time: a cache kept until the next save went stale as
+      # soon as the document changed
+      symbolHandler.setVariables(doc(msg.get_param_uri()))
+      result := symbolHandler.getResult()
       msg.make_result_response(result)
       jrpc_handler.send_msg(msg)
    end
@@ -388,7 +513,7 @@ class Server(
 
    method foldingRangeHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       foldingRangeHandler.setVariables(filehandler_object)
       result := foldingRangeHandler.getResult()
       msg.make_result_response(result)
@@ -401,7 +526,7 @@ class Server(
 
    method formattingHelp(msg)
       local filehandler_object, result
-      filehandler_object := openFiles[\msg.get_param_uri()]
+      filehandler_object := doc(msg.get_param_uri())
       formattingHandler.setVariables(filehandler_object, msg.get_params())
       result := formattingHandler.getResult()
       msg.make_result_response(result)
@@ -414,6 +539,7 @@ class Server(
 
    method shutdown(msg)
       local result
+      publishPending()
       msg.make_result_response(result)
       jrpc_handler.send_msg(msg)
    end
@@ -472,8 +598,10 @@ class Server(
    end
 
    initially
-      renewSymbols := 1
-      cacheSymbols := table()
+      changed := table()
+      versions := table()
+      pending := table()
+      pending_order := []
       \Logger | Logger(7) # default to informational
       Logger.info("Loading Database...")
       loadDB()

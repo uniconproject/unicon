@@ -87,6 +87,7 @@ class LSPDB(
          built_in_functions[_procedure.getName()] := table()
 
          built_in_functions[_procedure.getName()]["comments"] := makeComment(_procedure)
+         builtin_source(built_in_functions[_procedure.getName()], _procedure)
 
          built_in_functions[_procedure.getName()]["params"] := []
          every param_in_procedure := _procedure.getParams().get() do {
@@ -149,15 +150,13 @@ class LSPDB(
       every pack := !x do {
          Logger.debug3_kind("db:path:package", "Processing ", pack.getName())
 
+         # a package can have files in more than one directory
          if /package_db[pack.getName()] then {
-            package_db[pack.getName()] := package_table := table()
-            package_table["files"] := file_table := table()
+            Logger.debug4_kind("db:path:package", "Initialize package table for package ", pack.getName())
+            package_db[pack.getName()] := table("files", table())
          }
-         if /package_table then {
-               package_db[pack.getName()] := package_table := table()
-               package_table["files"] := file_table := table()
-               Logger.debug4_kind("db:path:package", "Initialize package table for package ", pack.getName())
-         }
+         package_table := package_db[pack.getName()]
+         file_table := package_table["files"]
 
          every file_in_pack := pack.getFiles().get() do {
             Logger.debug4_kind("db:path:package:file", "Processing ", file_in_pack.getName())
@@ -204,6 +203,7 @@ class LSPDB(
                class_in_file_table["attributes"] := attributes_table := []
                class_in_file_table["comments"] := comments_table := []
                class_in_file_table["superclass"] := superclass_table := []
+               every put(superclass_table, (\class_in_file.getSuperClasses()).get().getName())
                class_in_file_table["source"] := src_table := class_in_file.getSrcFile()
                class_in_file_table["constructor"] := constructor_table := table()
                constructor_table["name"] := cons_name_table := class_in_file.getConstructor().getName()
@@ -260,4 +260,22 @@ class LSPDB(
 
    initially
       unicon_dir := map(ulibprefix(), "\\", "/")
+end
+
+#
+# builtin_source(t, p): set t["file"] and t["line"] from the "Source:
+# file:line" comment of the built-in function p, which says where in
+# src/runtime the function is defined.
+#
+procedure builtin_source(t, p)
+   local c, line
+   every c := p.getComments().get() & line := c.get() do
+      line ? {
+         tab(find("Source:") + 7) | next
+         tab(many(' \t'))
+         t["file"] := tab(upto(':')) | next
+         move(1)
+         t["line"] := integer(tab(many(&digits))) | next
+         return
+      }
 end

@@ -56,8 +56,8 @@ class FoldingRangeHandler(filehandler)
    #   <[returns a list of all folding ranges.]>
    #</p>
    method findFoldingRanges()
-      local lineNum, _line, commentBlock, commentLine, results_list, open_blocks, startLine, character, ch,
-            single_quote, double_quote, importBlock, importLine
+      local lineNum, _line, commentBlock, commentLine, results_list, open_blocks, startLine, character,
+            importBlock, importLine
 
       lineNum := 1
       commentBlock := 0
@@ -88,38 +88,17 @@ class FoldingRangeHandler(filehandler)
                }
                importBlock := 0
             }
-            if *open_blocks > 0 & character := ReMatch(".*\\}", _line) then {
-               _line ? {
-                  single_quote := 0
-                  double_quote := 0
-                  while (&pos < character) do {
-                     ch := move(1) | break
-                     if (ch == "\'" & (_line[&pos-2] ~== "\\")) then single_quote +:= 1
-                     if (ch == "\"" & (_line[&pos-2] ~== "\\")) then double_quote +:= 1
-                  }
-                  if (single_quote % 2) = 0 & (double_quote % 2) = 0 then {
-                     startLine := pop(open_blocks)
-                     put(results_list, table(
-                        "startLine", startLine-1,
-                        "endLine", lineNum-2
-                     ))
-                  }
-               }
+            if *open_blocks > 0 & character := ReMatch(".*\\}", _line) &
+               not quote_context(_line, character) then {
+               startLine := pop(open_blocks)
+               put(results_list, table(
+                  "startLine", startLine-1,
+                  "endLine", lineNum-2
+               ))
             }
-            if character := ReMatch(".*\\{", _line) then {
-               _line ? {
-                  single_quote := 0
-                  double_quote := 0
-                  while (&pos < character) do {
-                     ch := move(1) | break
-                     if (ch == "\'" & (_line[&pos-2] ~== "\\")) then single_quote +:= 1
-                     if (ch == "\"" & (_line[&pos-2] ~== "\\")) then double_quote +:= 1
-                  }
-                  if (single_quote % 2) = 0 & (double_quote % 2) = 0 then {
-                     push(open_blocks, lineNum)
-                  }
-               }
-            }
+            if character := ReMatch(".*\\{", _line) &
+               not quote_context(_line, character) then
+               push(open_blocks, lineNum)
          }
          lineNum +:= 1
       }

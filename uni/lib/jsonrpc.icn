@@ -45,11 +45,13 @@ class JRPC_Message(msg, kind, json_table)
       msg := s
       json_table := &null
 
-      if json_table := jtous(s) then {
+      if (json_table := jtous(s)) & type(json_table) == "table" then {
          guess_kind()
          return self
-      } else
+      } else {
+         json_table := &null
          kind := "unknown"
+         }
    end
 
    # Guess the kind of the message based on the JSON-RPC message
@@ -144,6 +146,8 @@ class JRPC_Message(msg, kind, json_table)
       guess_kind()
       if msg := tojson(json_table) then
          return self
+      # without this, msg would still be the request
+      return make_error_response(-32603, "Internal error: the result cannot be written as JSON")
    end
 
    # Make a request JSON RPC message
@@ -257,7 +261,7 @@ class JRPC_Message(msg, kind, json_table)
 
    # Initialize the JSON RPC message
    initially
-      kind := "unknown"
+      /kind := "unknown"
 end
 
 
@@ -280,36 +284,32 @@ class JSON_HTTPSocket(sock, osock)
    end
 
    #
-   # parse the http header in the form of
+   # Read the header of a message,
+   #   Content-Length: <SIZE>\r\n
    #   ...
-   #   Content-Length: <SIZE>
-   #   ...
-   #   \r\n\r\n
-   # and return the length of the message
+   #   \r\n
+   # and return its length. The header fields can come in any order, and
+   # their names in any case. A header without a length is skipped.
+   #
    method get_http_header(timeout)
-      local len, data := "", size := 22, chunk
+      local data, len, line
       /timeout := -1
       repeat {
-         # Wait for a message to arrive, read the header
-         # assume the min header size is 22, because the shortest
-         # msgs will be at least 2 digits, I.e header size >=22
-         chunk := read_chunk(size-*data, timeout) | fail
-         data ||:= chunk
-
-         if *data < size then next
-
-         data ? {
-            if = CONTENT_LENGTH then {
-               len := integer(tab(many(&digits))) | fail
-               # Make sure we have the whole header.
-               # For long messages, 5 digits size, read one byte at a time until we
-               # find end. This should be very uncommon
-               ="\r\n\r\n" & return len
-               size +:=1
+         # the shortest header, "Content-Length: 0\r\n\r\n", is 21 bytes; read
+         # one byte at a time after that, so as not to read into the body
+         data := read_chunk(21, timeout) | fail
+         until data[-4:0] == "\r\n\r\n" do
+            data ||:= read_chunk(1, timeout) | fail
+         len := &null
+         data ? while line := tab(find("\r\n")) do {
+            move(2)
+            line ? if map(trim(tab(find(":")), ' \t', 0)) == "content-length" then {
+               move(1)
+               tab(many(' \t'))
+               len := integer(tab(many(&digits)))
+               }
             }
-            else
-               data := tab(find(CONTENT_LENGTH)) | ""
-         }
+         return \len
       }
    end
 
@@ -359,9 +359,9 @@ class JRPC_HTTPSocket : JSON_HTTPSocket()
       local msg_body, len
       len := get_http_header(timeout) | fail
       msg_body := get_data(len, timeout) | fail
-      if msg_body[1] == "{" & msg_body[-1] == "}" then {
-         return JRPC_Message().parse_json(msg_body)
-      }
+      # A body that is not JSON comes back as a message of kind
+      # "parse_error", to be answered with a -32700 error.
+      return JRPC_Message().parse_json(msg_body) | JRPC_Message(msg_body, "parse_error")
    end
 
    # Send the JSON RPC message to the socket

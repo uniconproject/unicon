@@ -1125,6 +1125,13 @@ the current line is to be regarded as part of a block comment."
 		   (goto-char (1+ (match-beginning 0))))
       (current-column))))
 
+;;
+;; The Unicon language server, ulsp, which is installed with unicon.
+;; M-x eglot in a Unicon buffer starts it (eglot is part of Emacs 29).
+;;
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(unicon-mode "ulsp" "--stdio")))
+
 (provide 'unicon)
 
 ;;; unicon.el ends here

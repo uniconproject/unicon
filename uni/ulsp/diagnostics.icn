@@ -11,6 +11,12 @@
 # A document without errors is then linked with "unicon -u", which names
 # the identifiers that are not declared and the procedure each is in; the
 # document's scopes (scopes.icn) say where in the procedure they are.
+# The linker sees only the document and what it links, but a program may
+# be made of several files that are linked together without a link
+# declaration, as a Makefile does it; so a name that another .icn file in
+# the document's directory declares is not reported, and what those files
+# link is linked with the document. What they import is not imported, as
+# a file sees only the packages that it imports itself.
 #
 # The file is always called ulspdoc.icn, whatever the document's name is:
 # the translator passes file names on to a shell, and a document may have
@@ -22,7 +28,11 @@ package ulsp
 link basename
 import logger
 
-class DiagnosticsHandler(unicon, tmpdir)
+class DiagnosticsHandler(
+   unicon,     # the translator
+   tmpdir,     # where the directories for its files are made
+   decls       # file name -> its file_decls, as last read
+   )
 
    #
    # getResult(fname, text, scopes): a list of LSP Diagnostic tables for
@@ -66,7 +76,7 @@ class DiagnosticsHandler(unicon, tmpdir)
       }
 
       if *results = 0 & \scopes then
-         every put(results, undeclared(dir, scopes))
+         every put(results, undeclared(dir, scopes, fname))
 
       setenv("LPATH", oldlpath)
       setenv("IPATH", oldipath)
@@ -80,20 +90,21 @@ class DiagnosticsHandler(unicon, tmpdir)
    # file that says "invocable all", so that procedures nothing calls are
    # kept, and that has an empty main if the document has none.
    #
-   method undeclared(dir, scopes)
-      local f, line, name, p, o
-      f := open(dir || "/ulspmain.icn", "w") | fail
-      write(f, "invocable all")
-      if \scopes.pkg | not ((\scopes.globals["main"]).kind == "procedure") then
-         write(f, "procedure main()\nend")
-      close(f)
-      run_unicon(unicon, dir, ["-s", "-u", "ulspdoc.icn", "ulspmain.icn", "-o", "ulspu"], "ulspu.log")
+   method undeclared(dir, scopes, fname)
+      local f, line, name, p, o, prog
+      prog := program_decls(fname, scopes.pkg)
+      # If what the other files link cannot be found, the linker stops;
+      # the document is then linked without it.
+      link_with(dir, scopes, prog[2]) |
+         (*prog[2] > 0 & link_with(dir, scopes, set())) |
+         fail
       f := open(dir || "/ulspu.log") | fail
       # ulspdoc.icn: "name": undeclared identifier, procedure p
       while line := read(f) do line ? {
          if ="ulspdoc.icn: \"" & name := tab(find("\": undeclared identifier, procedure ")) then {
             move(36)
             p := tab(0)
+            if member(prog[1], name) then next
             every o := scopes.undeclared(p, name) do
                suspend table("range", scopes.range(o),
                              "severity", 2,
@@ -102,6 +113,97 @@ class DiagnosticsHandler(unicon, tmpdir)
          }
       }
       close(f)
+   end
+
+   #
+   # Link the document in dir with a file that says "invocable all", that
+   # links the files in links, and that has an empty main if the document
+   # has none; the linker's messages are in ulspu.log. Fails if the linker
+   # made no program.
+   #
+   method link_with(dir, scopes, links)
+      local f
+      remove(dir || "/ulspu")
+      f := open(dir || "/ulspmain.icn", "w") | fail
+      write(f, "invocable all")
+      every write(f, "link ", !links)
+      if \scopes.pkg | not ((\scopes.globals["main"]).kind == "procedure") then
+         write(f, "procedure main()\nend")
+      close(f)
+      run_unicon(unicon, dir, ["-s", "-u", "ulspdoc.icn", "ulspmain.icn", "-o", "ulspu"], "ulspu.log")
+      return stat(dir || "/ulspu" | dir || "/ulspu.exe")
+   end
+
+   #
+   # What the other .icn files in the directory of fname, the document,
+   # declare where the document can see them, in pkg, its package, or in
+   # no package; as a list of two sets: the names they declare, and the
+   # files they link that are not among them. A file is read again only
+   # if it, or a file it includes, changed.
+   #
+   method program_decls(fname, pkg)
+      local dir, d, n, path, st, stamp, x, names, links, seen, here
+      names := set()
+      links := set()
+      here := set()
+      fname := map(fname, "\\", "/")
+      dir := directory_of(fname)
+      # The caller indexes the result. A directory that cannot be listed
+      # is no different from one that has no other files.
+      d := open(dir) | return [names, links]
+      seen := set()
+      while n := read(d) do {
+         n[-4:0] == ".icn" | next
+         path := dir || "/" || n
+         insert(seen, path)
+         path ~== fname | next
+         st := stat(path) | next
+         # stat() does not follow a link, and open() does. A link named
+         # extra.icn can point at a device, which has no end. A huge
+         # file is not a sibling source. Same bound as include_stamps().
+         if st.mode[1] ~== "-" | st.size > 1048576 then next
+         stamp := st.mtime || ":" || st.size
+         x := decls[path]
+         if /x | x[1] ~== stamp | deps_stale(x[5]) then x := &null
+         /x := decls[path] := [stamp] ||| (file_decls(path) | next)
+         if /x[2] | x[2] === pkg then {
+            names ++:= x[3]
+            links ++:= x[4]
+         }
+      }
+      close(d)
+      # the files here are linked by the Makefile, not by a link
+      every n := (!seen)[*dir + 2:-4] do
+         every insert(here, n | image(n))
+      links --:= here
+      # forget the files that are gone
+      every path := key(decls) do
+         if directory_of(path) == dir & not member(seen, path) then
+            delete(decls, path)
+      return [names, links]
+   end
+
+   # path was just saved. mtime is whole seconds, so a second save of the
+   # same length in that second must not keep the declarations last read.
+   # A save of a file that a sibling includes drops that sibling too.
+   # The directories of the dropped entries are returned.
+   method forget_decls(path)
+      local p, d, saved, hit
+      saved := map(\path, "\\", "/")
+      hit := set()
+      if \decls[saved] then {
+         insert(hit, directory_of(saved))
+         delete(decls, saved)
+         }
+      saved := norm_path(saved)
+      every p := key(decls) do
+         every d := !(\decls[p][5]) do
+            if d[1] == saved | d[2] == saved then {
+               insert(hit, directory_of(p))
+               delete(decls, p)
+               break
+               }
+      if *hit > 0 then return hit
    end
 
    #
@@ -181,6 +283,108 @@ class DiagnosticsHandler(unicon, tmpdir)
    initially
       unicon := unicon_command()
       tmpdir := temp_dir()
+      decls := table()
+end
+
+#
+# What the Unicon file fname declares at the top, as a list [package,
+# names, links]: its package, or &null if it has none; the set of the
+# names of its procedures, globals, records and classes; and the set of
+# what it links, as a link declaration would say it. Fails if fname
+# cannot be read, or is not a modest regular file. The file is not
+# parsed. Its text is read after the preprocessor, so a declaration an
+# inactive branch leaves out is absent, including a branch on a symbol
+# the translator predefines, such as _UNIX. A line that starts with one
+# of these words declares what is after it, and a global or link goes
+# on to the next line after a comma that ends one.
+#
+procedure file_decls(fname)
+   local f, line, w, pkg, names, links, more, word, space, x
+   local st, lines, here, trace, opened, deps
+   st := stat(fname) | fail
+   if st.mode[1] ~== "-" | st.size > 1048576 then fail
+   f := open(fname) | fail
+   lines := []
+   while put(lines, read(f))
+   close(f)
+   names := set()
+   links := set()
+   opened := set()
+   word := &letters ++ &digits ++ '_'
+   space := ' \t\r\f'
+   # $include names are relative to the file, as they are when it is
+   # compiled on its own. &trace is the server's, not this file's: an
+   # $ITRACE in it must not stay on. Included files are modest regular
+   # files, so a device cannot be read.
+   here := chdir()
+   chdir(directory_of(fname))
+   trace := &trace
+   preproc_open_max := 1048576
+   every line := preprocessor(lines, predefs()) do {
+      if \preproc_filename ~== "list" then insert(opened, preproc_filename)
+      line ? {
+         tab(many(space))
+         if w := \more then
+            more := &null
+         else {
+            w := tab(many(&letters)) | next
+            tab(many(space)) | next
+         }
+         case w of {
+            "package": pkg := tab(many(word))
+            "procedure" | "record" | "class": insert(names, tab(many(word)))
+            "global" | "link": {
+               # a link may name a file in quotes
+               while x := (if w == "link" & ="\"" then
+                              image(tab(find("\"")) || (move(1) & ""))
+                           else
+                              tab(many(word))) do {
+                  insert(if w == "link" then links else names, x)
+                  tab(many(space))
+                  ="," | break
+                  tab(many(space))
+                  if pos(0) | ="#" then more := w
+               }
+            }
+         }
+      }
+   }
+   &trace := trace
+   preproc_open_max := &null
+   deps := included_deps(opened)
+   chdir(\here)
+   return [pkg, names, links, deps]
+end
+
+# the files a sibling included, as [name, file, mtime, size]. name is the
+# path that was opened; file is that path, or the regular file a link
+# names. Used to notice a later change.
+procedure included_deps(opened)
+   local p, abs, st, file, deps
+   deps := []
+   every p := !opened do {
+      abs := map(p, "\\", "/")
+      if not (abs[1] == "/" | (*abs >= 3 & abs[2] == ":" & abs[3] == "/")) then
+         abs := map(chdir(), "\\", "/") || "/" || abs
+      abs := norm_path(abs)
+      st := stat(abs) | next
+      file := abs
+      if st.mode[1] == "l" then {
+         file := norm_path(\preproc_regular(abs)) | next
+         st := stat(file) | next
+         }
+      put(deps, [abs, file, st.mtime, st.size])
+      }
+   return deps
+end
+
+# succeed if an included file is not as it was when deps was recorded
+procedure deps_stale(deps)
+   local d, st
+   every d := !\deps do {
+      st := stat(d[2]) | return
+      if st.mtime ~== d[3] | st.size ~== d[4] then return
+      }
 end
 
 #
@@ -258,6 +462,43 @@ procedure run_unicon(unicon, dir, args, log)
    setenv("IDOLENV", \oldenv)
    chdir(here)
    return status
+end
+
+# p with slashes one way and its "." and ".." removed
+procedure norm_path(p)
+   local parts, x, out, drive
+   p := map(\p, "\\", "/") | fail
+   parts := []
+   drive := ""
+   if *p >= 2 & p[2] == ":" then {
+      drive := p[1:3]
+      p := p[3:0]
+      }
+   if p[1] == "/" then
+      put(parts, "")
+   p ? while not pos(0) do {
+      if ="/" then next
+      x := tab(upto('/') | 0) | break
+      if x == "" | x == "." then next
+      if x == ".." then {
+         # ".." at the root stays there; a relative ".." is kept
+         if *parts > 0 & parts[-1] ~== "" & parts[-1] ~== ".." then
+            pull(parts)
+         else if *parts = 0 | parts[-1] == ".." then
+            put(parts, x)
+         }
+      else
+         put(parts, x)
+      }
+   out := drive
+   every x := !parts do
+      if x == "" then {
+         if *out = 0 | out[-1] ~== "/" then out ||:= "/"
+         }
+      else
+         out ||:= if *out = 0 | out[-1] == "/" then x else "/" || x
+   if *out = 0 then out := "."
+   return out
 end
 
 procedure directory_of(fname)

@@ -1,0 +1,39 @@
+#
+# builtins.icn: hover on a built-in function shows its description from
+# the runtime, and go to definition opens where the runtime defines it
+#
+link lspclient
+
+procedure main()
+   local r, h1, h2, d1, d2, loc
+   lsp_init()
+   lsp_open("builtins.icn")
+   h1 := lsp_at("textDocument/hover", "builtins.icn", 3, 9)
+   h2 := lsp_at("textDocument/hover", "builtins.icn", 5, 5)
+   d1 := lsp_at("textDocument/definition", "builtins.icn", 4, 9)
+   d2 := lsp_at("textDocument/definition", "builtins.icn", 5, 5)
+   r := lsp_run("builtins")
+   lsp_show("array described", hover_has(lsp_result(r, h1), "allocate an array"))
+   lsp_show("writes described", hover_has(lsp_result(r, h2), "without newline terminator"))
+   every loc := lsp_result(r, d1 | d2) do
+      lsp_show("defined at", runtime_line(loc))
+end
+
+# "yes" if the hover text has s in it
+procedure hover_has(h, s)
+   return if find(s, (\h)["contents"]["value"]) then "yes" else image(h)
+end
+
+# the file and line text a Location in src/runtime points to; the line
+# number is left out, as it changes whenever the runtime does
+procedure runtime_line(loc)
+   local path, f, n, line, fname
+   path := (\loc)["uri"] | return "nothing"
+   path ? (tab(find("/src/runtime/") + 13) & fname := tab(0)) | return path
+   f := open(path[8:0]) | return "cannot open " || fname
+   n := loc["range"]["start"]["line"] + 1
+   every 1 to n do line := read(f)
+   close(f)
+   return fname || ": " || line[loc["range"]["start"]["character"] + 1 :
+                                 loc["range"]["end"]["character"] + 1]
+end

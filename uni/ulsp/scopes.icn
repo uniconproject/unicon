@@ -13,11 +13,14 @@
 # its $include files are read. A name is put where it is in the document
 # only when that is certain (see exact()); a name that a macro wrote or
 # moved is put where it most likely is, and what it refers to is noted
-# as unsafe to rename, as is what an included file refers to.
+# as unsafe to rename, as is what an included file refers to. The
+# included files are noted as they were then, so that the scopes can be
+# made again when one of them changes.
 #
 
 package ulsp
 
+link paths
 import parser
 
 #
@@ -63,7 +66,8 @@ class DocScopes(
    taken,      # the "line:col" of each name in occs
    guesses,    # scope_occs for names whose place is not certain
    locals_of,  # procedure -> its parameters, locals and statics, by name
-   varcalls    # the calls of the built-in variable(), as scope_varcalls
+   varcalls,   # the calls of the built-in variable(), as scope_varcalls
+   includes    # what each $include named, as include_stamps() found it
    )
 
    #
@@ -81,6 +85,7 @@ class DocScopes(
       trace := &trace
       tree := parse_unicon(copy(lines))
       &trace := trace
+      includes := include_stamps(lines)
       chdir(\here)
       \tree | fail
       macros := parse_macros
@@ -106,6 +111,18 @@ class DocScopes(
       name_strings()
       # a guess is kept if no other name is at its place
       every add_occ(!guesses)
+      return
+   end
+
+   #
+   # Succeed if these are the scopes of text t, and the files that its
+   # $include lines name are as they were when the scopes were made.
+   #
+   method current(t)
+      local x
+      text === t | fail
+      every x := !\includes do
+         if include_stamp(x[1]) ~== x[2] then fail
       return
    end
 
@@ -679,4 +696,99 @@ procedure var_values(n)
    local v
    every v := tree_nodes(n, "variableassign") do
       suspend v.children[2].children[2]
+end
+
+#
+# The files that the $include lines in the list of lines L name, and the
+# ones that those files name, as a list of [candidates, stamp] (see
+# include_stamp()). A name is looked for where the preprocessor looks:
+# as it is, and then in each directory of LPATH, from the current
+# directory. Lines that an $ifdef leaves out are taken too, so that a
+# change in what they name also makes the scopes again.
+#
+procedure include_stamps(L, seen, found)
+   local line, sym, here, f, more, c, x, path
+   /seen := set()
+   /found := []
+   here := map(chdir(), "\\", "/")
+   every line := !L do line ? {
+      tab(many(' \t'))
+      ="$" | next
+      tab(many(' \t'))
+      ="include" | next
+      tab(many(' \t')) | next
+      # a quoted name is a Unicon string, as the preprocessor reads it:
+      # $include "\x64efs.icn" is defs.icn
+      if ="\"" then {
+         sym := tab(find("\"")) | next
+         move(1)
+         sym := preproc_istring(sym)
+         }
+      else
+         sym := tab(many(&letters ++ &digits ++ '_')) | next
+      *sym > 0 | next
+      c := []
+      every x := sym | (!lpaths_get() || "/" || sym) do {
+         if not (x[1] == "/" | x[2] == ":") then x := here || "/" || x
+         put(c, x)
+      }
+      member(seen, c[1]) & next
+      insert(seen, c[1])
+      put(found, x := [c, include_stamp(c)])
+      # The files it names are read too, when it is a modest regular
+      # file. A link is followed only when it names one. A device such
+      # as /dev/zero, which an inactive $ifdef may still name, has no end.
+      if path := include_found(x[2]) & path := source_file(path) &
+            f := open(path) then {
+         more := []
+         while put(more, read(f))
+         close(f)
+         include_stamps(more, seen, found)
+      }
+   }
+   return found
+end
+
+#
+# What the preprocessor would open for the candidates c, the names to
+# try in order: "missing" if none is there, or the time of change and
+# the size of the first one that is, and its name, as a string.
+#
+procedure include_stamp(c)
+   local x, st, real
+   every x := !c do
+      if st := stat(x) then {
+         # a link's own time does not change when the file it names does
+         if real := source_file(x) & st := stat(real) then
+            return st.mtime || " " || st.size || " " || x
+         return st.mtime || " " || st.size || " " || x
+         }
+   return "missing"
+end
+
+# path if it is a modest regular file, or if a link names one; else fail.
+# A link to a device is not followed into a read that would not end.
+procedure source_file(path)
+   local st, target, seen
+   seen := set()
+   every 1 to 8 do {
+      member(seen, path) & fail
+      insert(seen, path)
+      st := stat(path) | fail
+      if st.mode[1] == "-" then
+         return (st.size <= 1048576) & path
+      st.mode[1] == "l" | fail
+      target := readlink(path) | fail
+      if not (target[1] == "/" | (*target >= 3 & target[2] == ":" & target[3] == "/")) then
+         target := directory_of(path) || "/" || target
+      path := norm_path(target)
+      }
+end
+
+# the path in a stamp from include_stamp(), or fail if it is "missing"
+procedure include_found(stamp)
+   stamp ~== "missing" | fail
+   return stamp ? {
+      tab(upto(' ') + 1) & tab(upto(' ') + 1) & tab(0)
+   }
 end

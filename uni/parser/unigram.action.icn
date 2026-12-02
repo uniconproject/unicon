@@ -15,6 +15,19 @@ end
 $include "ytab_h.icn"
 
 #
+# Note that declaration node n is written from token first to token last,
+# when parse_unicon() asks for that (see parse_span()).
+#
+procedure note_span(n, first, last)
+   (\parsedSpans)[n] := [first, last]
+end
+
+# the first token noted for node n
+procedure span_first(n)
+   return (\(\parsedSpans)[n])[1]
+end
+
+#
 # Procedure to generate unique temporary variable name
 #
 procedure TempVar()
@@ -171,6 +184,7 @@ procedure initiallysection_action_2(items[])
                                         #:   parsing action
 
     result := node("initially", &null, semicolon_action_1(), items[3], items[4], items[5])
+    note_span(result, items[1], items[1])
     return result
 end
 
@@ -180,6 +194,7 @@ procedure initiallysection_action_3(items[])
                                         #:   parsing action
 
     result := node("initially", items[3], semicolon_action_1(), items[6], items[7], items[8])
+    note_span(result, items[1], items[1])
     return result
 end
 
@@ -213,6 +228,9 @@ procedure cl_action_1(items[])
                                         #:   parsing action
 
     result := node("class", items[1].children[1], items[1].children[2], items[1].children[3], items[2], items[3], items[4], items[5], items[6])
+    # the class, and its initially section, end at its "end"
+    note_span(result, span_first(items[1]), items[7])
+    note_span(items[6], span_first(items[6]), items[7])
     return result
 end
 
@@ -225,6 +243,7 @@ procedure classhead_action_1(items[])
                                         #:   parsing action
 
     result := node("classhead", items[2], items[3], items[5])
+    note_span(result, items[1], items[6])
     return result
 end
 
@@ -497,6 +516,7 @@ procedure global_action_1(items[])
                                         #:   parsing action
 
     result := node ! (["global"] ||| items[2].children)
+    note_span(result, items[1], items[2].children[-1])
     return result
 end
 
@@ -509,6 +529,7 @@ procedure record_action_1(items[])
                                         #:   parsing action
 
     result := node("record", items[2], items[4])
+    note_span(result, items[1], items[5])
     return result
 end
 
@@ -545,6 +566,7 @@ procedure proc_action_1(items[])
 
     ::put(items[1].children, semicolon_action_1(), items[3], items[4], items[5])
     result := items[1]
+    note_span(result, span_first(items[1]), items[6])
     return result
 end
 
@@ -568,6 +590,7 @@ procedure meth_action_1(items[])
 
     ::put(items[1].children, semicolon_action_1(), items[3], items[4], items[5])
     result := items[1]
+    note_span(result, span_first(items[1]), items[6])
     return result
 end
 
@@ -577,6 +600,7 @@ procedure meth_action_2(items[])
                                         #:   parsing action
 
     result := node("abstract", items[2])
+    note_span(result, items[1], (\(\parsedSpans)[items[2]])[2])
     return result
 end
 
@@ -589,6 +613,7 @@ procedure prochead_action_1(items[])
                                         #:   parsing action
 
     result := node("procedure", items[2], items[4])
+    note_span(result, items[1], items[5])
     return result
 end
 
@@ -601,6 +626,7 @@ procedure methhead_action_1(items[])
                                         #:   parsing action
 
     result := node("method", items[2], items[4])
+    note_span(result, items[1], items[5])
     return result
 end
 

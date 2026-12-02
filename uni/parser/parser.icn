@@ -43,6 +43,7 @@ procedure parse_unicon(fname)
    # the preprocessor forgets its symbols when it is done; note the ones
    # it had, predefined or from $define, as it wrote each line
    parse_macros := ::set()
+   parsedSpans := ::table()
    every yyin ||:= preprocessor(fname, predefs()) do {
       yyin ||:= "\n"
       every ::insert(parse_macros, ::key(preproc_sym_table | preproc_fun_table))
@@ -54,6 +55,20 @@ procedure parse_unicon(fname)
    if yynerrs > 0 then
       fail
    return yyval
+end
+
+#
+# The first and last tokens of a declaration node of the last tree that
+# parse_unicon() returned, as a list: of a procedure, method or class,
+# its "procedure", "method" or "class" and its "end"; of an abstract
+# method, its "abstract" and the ")" of its header; of an initially
+# section, its "initially" and the "end" of its class; of a record, its
+# "record" and its ")"; of a global declaration, its "global" and the
+# last name it declares. The tree itself leaves out the reserved words.
+# Fails for any other node.
+#
+procedure parse_span(n)
+   return \(\parsedSpans)[n]
 end
 
 procedure parse_error(s)

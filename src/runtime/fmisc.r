@@ -1275,7 +1275,7 @@ int nthcmp(dptr d1, dptr d2)
          /*
           *  Both had an nth field.  If they're unequal, that decides.
           */
-         rv = anycmp(nth(d1), nth(d2));
+         rv = anycmp(e1, e2);
          if (rv != 0)
             return rv;
          }

@@ -12,6 +12,16 @@
 
 int anycmp(dptr dp1,dptr dp2)
    {
+   /*
+    * Two plain integers or two strings, the usual case in a sort, need
+    *  no collating numbers; keep them out of anycmpBase's larger frame.
+    */
+   if (dp1->dword == D_Integer && dp2->dword == D_Integer) {
+      word v1 = IntVal(*dp1), v2 = IntVal(*dp2);
+      return v1 < v2 ? Less : (v1 == v2 ? Equal : Greater);
+      }
+   if (Qual(*dp1) && Qual(*dp2))
+      return lexcmp(dp1, dp2);
    return anycmpBase(dp1,dp2,SORTN);
    }
 

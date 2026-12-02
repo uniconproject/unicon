@@ -219,6 +219,16 @@ int sock_getstrg(register char *buf, int maxi, dptr file)
 #endif                                  /* !NTGCC */
 #endif                                  /* NT */
 
+#if NT
+#define GetcLine(fd) fgetc(fd)
+#define LockLine(fd)
+#define UnlockLine(fd)
+#else                                   /* NT */
+#define GetcLine(fd) getc_unlocked(fd)
+#define LockLine(fd) flockfile(fd)
+#define UnlockLine(fd) funlockfile(fd)
+#endif                                  /* NT */
+
 /*
  * getstrg - read a line into buf from file *file.  At most maxi characters
  *  are read.  getstrg returns the length of the line, not counting the
@@ -321,6 +331,16 @@ int getstrg(register char *buf, int maxi, dptr file)
     * (done:), and then only through file.
     */
    DEC_NARTHREADS;
+   /*
+    * Lock the stream once for the line and read it with getc_unlocked,
+    * rather than have fgetc take and release the lock for every
+    * character.  ungetc below takes the same (recursive) lock.  The lock
+    * is released before counting back in: counting in can wait out a
+    * collection, and a thread that is counted in may be waiting for
+    * this stream (a write to the same file), which the collection would
+    * then wait for in turn.
+    */
+   LockLine(fd);
 
    while (1) {
 
@@ -339,7 +359,7 @@ int getstrg(register char *buf, int maxi, dptr file)
          }
 #endif                                  /* NT */
       errno = 0;
-      if ((c = fgetc(fd)) == '\n')      /* \n terminates line */
+      if ((c = GetcLine(fd)) == '\n')   /* \n terminates line */
          break;
 
       if (c == '\r' && untrans == 0) {
@@ -354,7 +374,7 @@ int getstrg(register char *buf, int maxi, dptr file)
          }
       }
 #endif                                  /* NT */
-         if ((c = fgetc(fd)) != '\n')   /* consume following \n */
+         if ((c = GetcLine(fd)) != '\n') /* consume following \n */
              ungetc(c, fd);             /* (put back if not \n) */
          break;
          }
@@ -425,6 +445,7 @@ int getstrg(register char *buf, int maxi, dptr file)
    rv = l;
 
 done:
+   UnlockLine(fd);
    INC_NARTHREADS_CONTROLLED;
 #if NT
    if (pipeclosed)

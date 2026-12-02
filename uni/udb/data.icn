@@ -32,7 +32,8 @@ method printGlobals(level)
    put(output,"   Global variables:")
 
    every x := !DState.srcFile.getCurrGlobals() do {
-      i := variable(x, CMonitored, level)
+      # A local of the same name hides the global at this frame.
+      i := globalVariable(x, CMonitored) | variable(x, CMonitored, level)
       put(output,"     "||x||" = "||image(i)||" : "|| type(i))
       if \DState.mode == "--adapter" then
          put(variablesList, table("name", x, "value", i, "type", type(i)))
@@ -50,6 +51,26 @@ method printGlobals(level)
       ]
       DState.Write(globalsTable)
    }
+end
+
+#
+# Value of global name in ce. variable() searches the selected frame's
+# parameters, locals and statics before the global table, so a local of
+# the same name hides the global. A frame that does not declare name
+# resolves it to the global; use the first such frame.
+#
+method globalVariable(name, ce)
+   local n, top, shadowed, i
+
+   top := keyword("level", ce) - 1
+   every n := 0 to top do {
+      shadowed := &null
+      every name == (localnames(ce, n) | paramnames(ce, n) |
+                     staticnames(ce, n)) do
+         shadowed := 1
+      if /shadowed & (i := variable(name, ce, n)) then
+         return i
+      }
 end
 
 #

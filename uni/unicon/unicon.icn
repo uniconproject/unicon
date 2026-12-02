@@ -828,7 +828,7 @@ procedure unicon(argv)
       # transform idol output for iconc
       every k := 1 to *tmpfnames do
          cfy(tmpfnames[k], (tmpfnames[k] || "-iconc"));
-      cmd := (getenv("ICONC")|"iconc") || " "
+      cmd := selecticonc() || " "
       cmd ||:= \icontopt
       if \iconc_fd & (not find("-fd", icontopt)) then cmd ||:= " -fd "
       if /no_iconc_fs & (not find("-fs", icontopt)) then cmd ||:= " -fs "
@@ -1033,6 +1033,27 @@ procedure moveto(src, dest)
    close(f2)
    remove(src) | write(&errout, src, " - src not removed.")
    return
+end
+
+# find the iconc to use. An ICONC variable overrides defaults.
+# Prefer uniconc (built with --enable-uniconx) next to this unicon,
+# so that Icon's iconc on the PATH is never picked up by mistake.
+procedure selecticonc()
+local cmd, exe
+   if cmd := getenv("ICONC") then return cmd
+   cmd := ((&features ? (="Binaries at " & tab(0))) |
+           (&progname ? tab(find("unicon"))) | "")
+   if &features=="MS Windows NT" then {
+      exe := ".exe"
+      if (cmd ~== "") & (not (cmd[-1] == "\\")) then cmd ||:= "\\"
+      }
+   else {
+      exe := ""
+      if (cmd ~== "") & (not (cmd[-1] == "/")) then cmd ||:= "/"
+      }
+   if stat(cmd || "uniconc" || exe) then return quotes(cmd || "uniconc" || exe)
+   if stat(cmd || "iconc" || exe) then return quotes(cmd || "iconc" || exe)
+   return "iconc"
 end
 
 # find the icont to use. An ICONT variable overrides defaults.

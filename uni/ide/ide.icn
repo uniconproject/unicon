@@ -660,7 +660,7 @@ $endif
       if fdir[-1] ~== "\\" then
          fdir := fdir || "\\"
       if find(".icn", CurrentTabItem().label) then
-         cmd2 := "wiconx -l" || wiconlog || " " || quotes(fdir || cmd)
+         cmd2 := wintool("wiconx") || " -l" || wiconlog || " " || quotes(fdir || cmd)
       }
 
       uidlog.MsgBox.set_contents(["Launching the program in its own window.",
@@ -711,7 +711,7 @@ $ifdef _UNIX
       udbprefix := ""
 $else
       args1 := "udb.exe"
-      udbprefix := "wiconx "
+      udbprefix := wintool("wiconx") || " "
 $endif
       args2 := tab_label[1:(*tab_label-3)]
       system("unicon "||tab_label)
@@ -1650,4 +1650,21 @@ class UpdatedTextDialog : Dialog(caption,message)
       overwrite := "OK"
       self.dispose()
    end
+end
+
+#
+# Windows tool to run in place of wiconx or wicont. A build configured
+# with --enable-uniconx installs them as wuniconx and wunicont. When one
+# of those is beside the IDE, return its quoted path so the launch does
+# not depend on that directory being on PATH.
+#
+procedure wintool(icon_name)
+   local dir, uname, path
+   uname := "wun" || icon_name[2:0]
+   if &features ? (="Binaries at " & dir := tab(0)) then {
+      if not any('\\/', dir[-1]) then dir ||:= "\\"
+      path := dir || uname || ".exe"
+      if stat(path) then return "\"" || path || "\""
+      }
+   return icon_name
 end

@@ -161,15 +161,12 @@ $endif
 
         case (SystemType) of {
             "UNIX": {
-                rc := system("TRACE=0 icont -s ._ie_tmp.icn " ||
+                rc := system("TRACE=0 " || ie_icont(WinIcon) || " -s ._ie_tmp.icn " ||
                     atos(incfiles, " ") || " -x")
                 }
             "Windows": {
                 remove("._ie_tmp.icx")
-                if \WinIcon then icont_cmd := "wicont"
-                            else icont_cmd := "nticont"
-
-                rc := system(icont_cmd || " -s ._ie_tmp.icn " ||
+                rc := system(ie_icont(WinIcon) || " -s ._ie_tmp.icn " ||
                     atos(incfiles, " "))
                 if rc = 0 then
                     rc := system(".\\._ie_tmp.exe")
@@ -274,4 +271,38 @@ procedure split(line,dlms)
                 put(w,tab(many(~dlms))) | break
                 }
         return w
+end
+
+#
+# The translator to compile with: unicont (built with --enable-uniconx) or
+# icont, wunicont or wicont for -w on Windows. Prefer the one beside this
+# program, so that Icon's icont on the PATH is not picked up by mistake.
+#
+procedure ie_icont(winicon)
+    local dir, f, exe, sep
+    static cmd
+    initial {
+        exe := ""
+        sep := "/"
+        cmd := "icont"
+$ifdef _MS_WINDOWS_NT
+        exe := ".exe"
+        sep := "\\"
+        if \winicon then cmd := "wicont"
+$endif
+        if &features ? (="Binaries at " & dir := tab(0)) then {
+            if not any('\\/', dir[-1]) then dir ||:= sep
+$ifdef _MS_WINDOWS_NT
+            every f := (if \winicon then ("wunicont" | "wicont") else
+               ("unicont" | "icont")) do
+$else
+            every f := "unicont" | "icont" do
+$endif
+                if stat(dir || f || exe) then {
+                    cmd := "\"" || dir || f || exe || "\""
+                    break
+                    }
+            }
+        }
+    return cmd
 end

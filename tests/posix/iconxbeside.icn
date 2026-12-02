@@ -1,0 +1,52 @@
+#
+# iconxbeside.icn: a program run from a directory that also holds Icon's
+# iconx must not be run by it when Unicon is built with --enable-uniconx.
+# The shell header first looks for the runtime beside the program, and it
+# has to look for uniconx there, not iconx.
+#
+# The translator is icont, or unicont when configured with --enable-uniconx.
+# Only the unicont build gets the decoy iconx; with icont, iconx beside the
+# program is the right runtime. ICONX and UNICONX are cleared for the run,
+# since either one would be used before the runtime beside the program.
+
+link io
+procedure main()
+   local icont, dir, f
+   icont := translator()
+   dir := "ixbeside"
+   cleanup(dir)
+   mkdir(dir) | stop("can't make ", dir)
+   f := open(dir || "/ixb.icn","w") | stop("can't write ixb.icn")
+   write(f, "procedure main()")
+   write(f, "   write(\"hello from the right runtime\")")
+   write(f, "end")
+   close(f)
+   if tail(icont)[2] == "unicont" then {
+      f := open(dir || "/iconx", "w") | stop("can't write the decoy iconx")
+      write(f, "#!/bin/sh")
+      write(f, "echo \"run by the decoy iconx\"")
+      close(f)
+      chmod(dir || "/iconx", 8r755)
+      }
+   system(icont || " -s -o " || dir || "/ixb " || dir || "/ixb.icn")
+   system("ICONX= UNICONX= " || dir || "/ixb")
+   cleanup(dir)
+   write("...done")
+end
+
+procedure cleanup(dir)
+   every remove(dir || ("/ixb" | "/ixb.icn" | "/ixb.u" | "/iconx"))
+   rmdir(dir)
+end
+
+# icont or unicont, whichever this build installed.
+procedure translator()
+   local name, cmd
+   if cmd := getenv("ICONT") then return cmd
+   every name := "unicont" | "icont" do
+      if exists("../../bin/" || name) then
+         return "../../bin/" || name
+   every name := "unicont" | "icont" do
+      if cmd := pathfind(name) then return cmd
+   return "icont"
+end

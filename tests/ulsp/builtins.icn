@@ -1,8 +1,10 @@
 #
 # builtins.icn: hover on a built-in function shows its description from
 # the runtime, and go to definition opens where the runtime defines it
+# when those sources are installed beside the library prefix. A packaged
+# build does not install src/runtime, and then definition has no location.
 #
-link lspclient
+link lspclient, paths
 
 procedure main()
    local r, h1, h2, d1, d2, loc
@@ -15,8 +17,12 @@ procedure main()
    r := lsp_run("builtins")
    lsp_show("array described", hover_has(lsp_result(r, h1), "allocate an array"))
    lsp_show("writes described", hover_has(lsp_result(r, h2), "without newline terminator"))
-   every loc := lsp_result(r, d1 | d2) do
-      lsp_show("defined at", runtime_line(loc))
+   # lsp_show ends in write(), which suspends, so an alternation in its
+   # arguments would be resumed. Take one result before the call.
+   loc := lsp_result(r, d1) | &null
+   lsp_show("image defined", def_ok(loc, "fmisc.r", "image"))
+   loc := lsp_result(r, d2) | &null
+   lsp_show("writes defined", def_ok(loc, "fsys.r", "writes"))
 end
 
 # "yes" if the hover text has s in it
@@ -24,16 +30,43 @@ procedure hover_has(h, s)
    return if find(s, (\h)["contents"]["value"]) then "yes" else image(h)
 end
 
-# the file and line text a Location in src/runtime points to; the line
-# number is left out, as it changes whenever the runtime does
-procedure runtime_line(loc)
-   local path, f, n, line, fname
-   path := (\loc)["uri"] | return "nothing"
-   path ? (tab(find("/src/runtime/") + 13) & fname := tab(0)) | return path
+#
+# "yes" when the definition's range is the function name in fname, or
+# when the runtime sources are not installed and there is no location.
+# Anything else is the text that was wrong, so the diff shows it.
+#
+procedure def_ok(loc, fname, name)
+   local path, f, n, line, text, got
+   path := (\loc)["uri"]
+   if /path then {
+      # The sources are installed, so a missing location is a failure.
+      if sources_present(fname) then return "nothing"
+      # A packaged install has a library prefix and no src/runtime.
+      if unicon_prefix() then return "yes"
+      return "nothing"
+      }
+   path ? (tab(find("/src/runtime/") + *"/src/runtime/") & got := tab(0))
+   if /got | (got ~== fname) then return path
    f := open(path[8:0]) | return "cannot open " || fname
    n := loc["range"]["start"]["line"] + 1
    every 1 to n do line := read(f)
    close(f)
-   return fname || ": " || line[loc["range"]["start"]["character"] + 1 :
-                                 loc["range"]["end"]["character"] + 1]
+   text := line[loc["range"]["start"]["character"] + 1 :
+                loc["range"]["end"]["character"] + 1]
+   return if text == name then "yes" else image(text)
+end
+
+# the Unicon directory ulsp searches, or fail if this program cannot tell
+procedure unicon_prefix()
+   local prefix
+   prefix := ulibprefix() | fail
+   if /prefix | (*prefix = 0) then fail
+   prefix := map(prefix, "\\", "/")
+   if prefix[-1] ~== "/" then prefix ||:= "/"
+   return prefix
+end
+
+# succeed if fname is under the Unicon directory ulsp searches
+procedure sources_present(fname)
+   return stat(unicon_prefix() || "src/runtime/" || fname)
 end

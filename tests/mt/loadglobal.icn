@@ -1,0 +1,65 @@
+#
+# loadglobal.icn - call a procedure of a loaded program more than once.
+#
+#   The loaded program's code runs with the caller's program state, so
+#   its first reference to a global or a static rewrites the instruction
+#   to point into the loaded program's own variables.  The calls after
+#   the first must find that rewritten instruction intact.
+#
+
+link io
+
+# Resolve unicon without stat(&null).  &features is a generator; ? scans each line.
+procedure compiler_for_mt_load()
+   local p, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   p := getenv("UNICON" | "UC")
+   if \p & exists(p) then return p
+
+   p := "../../bin/unicon" || exe
+   if exists(p) then return p
+   if path := (&features ? (="Binaries at " & tab(0))) then {
+      if *path > 0 then {
+         if not (path[-1] == "/" | path[-1] == "\\") then path ||:= "/"
+         p := path || "unicon" || exe
+         if exists(p) then return p
+         }
+      }
+   return "unicon" || exe
+end
+
+procedure main()
+   local f, ss, x, lf, i
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+
+   if find("NT", &features) then remove("lg.exe")
+   else remove("lg")
+
+   f := open("lg.icn","w") | stop("can't write lg.icn")
+   write(f, "invocable all\n_
+             global g\n_
+             procedure main()\n_
+                g := 40\n_
+             end\n_
+             procedure f()\n_
+                static s\n_
+                initial s := 0\n_
+                return g + (s +:= 1)\n_
+             end")
+   close(f)
+   if ss := system(compiler_for_mt_load() || " -s lg.icn") then {
+      if ss ~= 0 then stop("compile returned ", image(ss))
+      }
+   else stop("system(unicon lg.icn) failed")
+
+   x := load("lg") | stop("couldn't load(lg)")
+   @x
+   lf := proc("f", , x) | variable("f", x) | stop("no f in lg")
+   every i := 1 to 3 do
+      write("call ", i, ": ", lf())
+
+   remove("lg.icn")
+   if find("NT", &features) then remove("lg.exe")
+   else remove("lg")
+end

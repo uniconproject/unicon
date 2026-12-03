@@ -1287,7 +1287,11 @@ L_astr:
             if (!InRange(code, ripc.opnd, endcode)) {
                struct progstate *p = findicode(ripc.opnd);
                PushAVal(&(p->Globals[opnd]));
+#ifdef Concurrent
+               PutInstr(Op_Aglobal, (word)&(p->Globals[opnd]), 1);
+#else                                   /*Concurrent*/
                PutWord((word)&(p->Globals[opnd]));
+#endif                                  /*Concurrent*/
                }
             else
 #endif                                  /* MultiProgram */
@@ -1334,7 +1338,11 @@ L_aglobal:
             if (!InRange(code, ripc.opnd, endcode)) {
                struct progstate *p = findicode(ripc.opnd);
                PushAVal(&(p->Statics[opnd]));
+#ifdef Concurrent
+               PutInstr(Op_Astatic, (word)&(p->Statics[opnd]), 1);
+#else                                   /*Concurrent*/
                PutWord((word)&(p->Statics[opnd]));
+#endif                                  /*Concurrent*/
                }
             else
 #endif                                  /* MultiProgram */

@@ -85,7 +85,10 @@ global list_of_invocables
 
 # under iconc, resort to some fakery to ensure that it doesn't think
 # these are unreachable procedures.
-procedure writes_faux_for_uneval(L, brackets)
+# A method call L[1].L[2](...) is written as one, so that iconc sees the
+# method invoked; the pattern matcher calls it only at run time.
+procedure writes_faux_for_uneval(L, brackets, method)
+   local first
    /brackets := "{}"
    if iconc ~=== 1 then fail
    writes(yyout,brackets[1])
@@ -96,9 +99,16 @@ procedure writes_faux_for_uneval(L, brackets)
          }
       else {
          if i = 1 then {
-            writes(yyout, temp, "(")
-            every j := 2 to *L do {
-               if j>2 then writes(yyout,",")
+            if \method & type(L[2]) == "string" then {
+               writes(yyout, temp, ".", L[2], "(")
+               first := 3
+               }
+            else {
+               writes(yyout, temp, "(")
+               first := 2
+               }
+            every j := first to *L do {
+               if j > first then writes(yyout,",")
                writes(yyout,"(0|0.0|\"\"|''|&input)")
                }
             writes(yyout,")")
@@ -159,7 +169,7 @@ initial { word := &letters ++ &digits ++ '\'\"&~_' }
 
    if iconc === 1 then {
       writes(yyout, "(if getenv(\"NONSENSE\") then every ")
-      writes_faux_for_uneval(L)
+      writes_faux_for_uneval(L,, find("method", funcname) | &null)
       writes(yyout," else ", funcname, "(")
       writes_code_for_uneval(L)
       writes(yyout,"))")

@@ -176,11 +176,27 @@ Point configure at both prefixes:
 Under MSYS2 UCRT64, install SDL3, FreeType, and pkg-config. The Windows build
 links both into the executable, so a program does not need `SDL3.dll` or
 `libfreetype-6.dll`. FreeType's static library also needs HarfBuzz,
-Graphite, Brotli, and bzip2. Pass `--with-graphics-libs=shared` to link
+Graphite, Brotli, and bzip2. Graphite is C++, so this SDL link also includes
+the C++ runtime; the SDL backend is what needs it. Windows system DLLs,
+including the Universal C Runtime, remain. Pass `--with-graphics-libs=shared` to link
 the DLLs instead. A program then needs `SDL3.dll`, `libfreetype-6.dll`,
 and the libraries FreeType loads (HarfBuzz, Brotli, bzip2, libpng, and
 zlib). Keep the UCRT64 `bin` directory on `PATH`, or copy those DLLs
 next to the program.
+
+SDL3 is packaged for the current UCRT64 GCC. `mingw-w64-ucrt-x86_64-sdl3`
+depends on `mingw-w64-ucrt-x86_64-gcc-libs` from that toolchain, and the
+installed `gcc` is pinned to the `gcc-libs` version it was built with. On an
+older environment `pacman -S` of SDL3 stops at that pin. Update first:
+
+```
+pacman -Syu
+```
+
+The first run updates the MSYS2 runtime and closes every MSYS2 window. Open a
+new UCRT64 shell and run `pacman -Syu` again. When the core upgrade and the
+full upgrade both report that there is nothing to do, install SDL3 and the
+libraries the static link needs:
 
 ```
 pacman -S mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 \

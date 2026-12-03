@@ -2983,7 +2983,11 @@ function{0,1} WriteImage(argv[argc])
       }
 end
 
-#ifdef MSWindows
+#if defined(MSWindows) || defined(SDLWindows)
+
+#if defined(SDLWindows) && !defined(MSWindows)
+#passthru #include <shellapi.h>
+#endif                                  /* SDLWindows && !MSWindows */
 
 "WinAssociate(ext) - return the application associated with an extension"
 
@@ -3014,6 +3018,11 @@ function{0,1} WinAssociate(ext)
       return string(l, s);
       }
 end
+#else                                   /* MSWindows || SDLWindows */
+MissingFunc1(WinAssociate)
+#endif                                  /* MSWindows || SDLWindows */
+
+#ifdef MSWindows
 
 "WinPlayMedia(w,x[]) - play a multimedia resource"
 
@@ -3669,8 +3678,7 @@ function{0,1} WinSaveDialog(argv[argc])
       return result;
       }
 end
-#else
-MissingFunc1(WinAssociate)
+#else                                   /* MSWindows */
 MissingFuncV(WinPlayMedia)
 MissingFuncV(WinButton)
 MissingFuncV(WinScrollBar)

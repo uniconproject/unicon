@@ -1064,6 +1064,13 @@ if ! test "x$graphics" = "xno"; then
           -e 's/ -lfreetype / /g' \
           -e 's/^ *//' -e 's/ *$//'`
         LIBS="$ft_static_libs $sdl_static_libs $LIBS"
+        # Graphite, reached through FreeType's HarfBuzz, is C++. This SDL
+        # static link is what needs the C++ runtime. Windows already passes
+        # --static, so -lstdc++ is libstdc++.a and adds no DLL.
+        case " $LIBS " in
+        *" -lstdc++ "*) ;;
+        *) LIBS="$LIBS -lstdc++" ;;
+        esac
         CPPFLAGS="$CPPFLAGS $ft_static_cflags $sdl_static_cflags"
         FREETYPE_CFLAGS="$ft_static_cflags"
         AC_MSG_CHECKING([for static SDL3 and FreeType])

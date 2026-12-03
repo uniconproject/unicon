@@ -29,9 +29,16 @@ keyword{4} allocated
       CURTSTATVAR();
 #endif                                  /* ConcurrentCOMPILER */
       MUTEX_LOCKID(MTX_TLS_CHAIN);
+#if ConcurrentCOMPILER
+      /* there is no progstate; threads that ended are counted here */
+      blktot = dead_blocktotal;
+      strtot = dead_stringtotal;
+      tstate = &roottstate;
+#else                                   /* ConcurrentCOMPILER */
       blktot = curpstate->blocktotal;
       strtot = curpstate->stringtotal;
       tstate = curpstate->tstate;
+#endif                                  /* ConcurrentCOMPILER */
       do {
          blktot += tstate->blocktotal;
          strtot += tstate->stringtotal;
@@ -824,11 +831,13 @@ keyword{1} source
        return coexpr
        }
    inline {
-      /* proposed #if !ConcurrentCOMPILER rejected, we need curtstate to
-       * get k_current.
+      /*
+       * We need curtstate to get k_current.  The compiler puts this code
+       *  in a C function of the program, which has declared curtstate.
        */
+#if !ConcurrentCOMPILER
       CURTSTATE();
-      /* proposed #endif !ConcurrentCOMPILER */
+#endif                                  /* !ConcurrentCOMPILER */
 #ifndef CoExpr
       return k_main;
 #else                                   /* CoExpr */

@@ -54,10 +54,10 @@ procedure cfy(ifname, ofname)
       # get the number of methods in this class
       methodc := *r2.flds
       if \dbg then {
-         write(fo, "# ", stem, "_mdw_inst_mdw: varc: ", varc)
+         write(fo, "# ", stem, "__state: varc: ", varc)
          every i := 1 to varc do
             write(fo, "# var ", i-1, ": ", r1.flds[i])
-         write(fo, "# ", stem, "_mdw_inst_mdw: methodc: ", methodc)
+         write(fo, "# ", stem, "__state: methodc: ", methodc)
          every i := 1 to methodc do
             write(fo, "# method ", i-1, ": ", r2.flds[i])
          }
@@ -65,7 +65,7 @@ procedure cfy(ifname, ofname)
       #
       # merge __state and __methods recs into r1
       #
-      r1.xform := (r1.name[1:-5] || "mdw_inst_mdw")
+      r1.xform := stem || "__state"
       pop(r1.flds) # discard __s
       nvars := *r1.flds
       every i := 1 to *r2.flds do
@@ -79,7 +79,7 @@ procedure cfy(ifname, ofname)
       # emit xformed instance rec-decl
       #
       if \dbg then
-         write(fo, "# ", stem, "_mdw_inst_mdw: *r1.flds: ", *r1.flds)
+         write(fo, "# ", stem, "__state: *r1.flds: ", *r1.flds)
       writes(fo, "record " || r1.xform || "(")
       every i := 1 to *r1.flds do {
          writes(fo, r1.flds[i])
@@ -116,7 +116,7 @@ procedure cfy(ifname, ofname)
       if (ctorargc > 0) | (*ctor > 1) then
          ctorargc +:= 1
       if \dbg then
-         write(fo, "# ", stem, "_mdw_inst_mdw: ctor-argc: ", ctorargc)
+         write(fo, "# ", stem, "__state: ctor-argc: ", ctorargc)
 
       #
       # read, save, and emit all ctor lines appearing
@@ -131,7 +131,7 @@ procedure cfy(ifname, ofname)
          }
 
       if \dbg then
-         write(fo, "# ", stem, "_mdw_inst_mdw: varc: ", varc, " nvars: ", nvars,
+         write(fo, "# ", stem, "__state: varc: ", varc, " nvars: ", nvars,
             " r1.flds: ", *r1.flds)
 
       #
@@ -165,11 +165,16 @@ procedure cfy(ifname, ofname)
                " bc-inits.")
 
       #
-      # xform "self := xxx_state(...)"
+      # xform "self := xxx_state(...)"; lines before it, such as the
+      # defaults of fields, stay as they are.
       #
-      s := ctorlines[1]
+      while s := pop(ctorlines) do {
+         if cfy_match_nonws(s, "self := ") & find("__state(", s) then
+            break
+         write(fo, s)
+         }
       m := find("__state", s)
-      writes(fo, s[1:m], "__mdw_inst_mdw(")
+      writes(fo, s[1:m], "__state(")
       # use state-rec ctor to init inst-rec ctor vars...
       numargs := 0
       if m := find("__oprec,", s) then {
@@ -198,18 +203,35 @@ procedure cfy(ifname, ofname)
          }
 
       #
-      # xform "self.__m.initially()..."
+      # write the rest of the ctor, dropping "self.__s := self" and
+      # xforming "self.__m.initially()..."
       #
-      s := ctorlines[3]
-      m := find("__m.", s)
-      s[m:m+4] := ""
-      write(fo, s)
-
-      #
-      # write rest of ctor
-      #
-      write(fo, ctorlines[4])
-      write(fo, ctorlines[5])
+      every s := !ctorlines do {
+         if cfy_match_nonws(s, "self.__s := self") then
+            next
+         if m := find("self.__m.", s) then {
+            s[m+5:m+9] := ""
+            #
+            # iconc passes self to a method itself, so the self that
+            # self.initially(self, args) gives is one too many. The
+            # variable-argument forms already put self in the list,
+            # and self.initially!(...) adds it again.
+            #
+            if m := find("self.initially(self", s) then {
+               if s[m+19] == "," then
+                  s[m+15:m+20] := ""
+               else if s[m+19] == ")" then
+                  s[m+15:m+19] := ""
+               }
+            else if m := find("self.initially!([self,", s) then
+               s[m+17:m+22] := ""
+            else if m := find("self.initially!(push(", s) then {
+               if n := find(",self))", s, m) then
+                  s := s[1:m+16] || s[m+21:n] || ")" || s[n+7:0]
+               }
+            }
+         write(fo, s)
+         }
 
       #
       # emit untainted xxxinitialize()
@@ -276,11 +298,11 @@ procedure cfy_numargs(s)
    s := trim(s, , 0)
 
    while *s > 0 do {
-      if member(&letters, s[1]) then {
+      if any(&letters ++ '_', s) then {
          rslt +:= 1
          break
          }
-      pop(s)
+      s := s[2:0]
       }
    return rslt
 end
@@ -304,7 +326,9 @@ procedure cfy_recdecl_parse(s)
       }
 
    m := find(")", s)
-   put(flds, s[1:m])
+   # a record with no fields, like the methods of a class with none
+   if (*flds > 0) | (*trim(s[1:m], ' \t') > 0) then
+      put(flds, s[1:m])
 
    rslt.flds := flds
    return rslt

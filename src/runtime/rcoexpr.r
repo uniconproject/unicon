@@ -77,6 +77,22 @@ void co_init(struct b_coexpr *sblkp)
 #endif                                  /* UpStack */
    sblkp->cstate[0] = stack_strt & ~(WordSize * StackAlign - 1);
 
+#ifndef UpStack
+   /*
+    * The C stack grows down toward the initial procedure frame, with no
+    *  guard page between them.  Procedures check against this limit, which
+    *  leaves room for the error traceback; see CStackCheck().
+    */
+   {
+   char *lo = (char *)&sblkp->pf + sizeof(struct p_frame) +
+      sizeof(struct descrip) * (nl + na + nt) + rblkp->wrk_size;
+   char *hi = (char *)sblkp->cstate[0];
+   sblkp->es_cslimit = NULL;
+   if (lo < hi)
+      sblkp->es_cslimit = lo + Min(CStackPeril, (hi - lo) / 4);
+   }
+#endif                                  /* UpStack */
+
    sblkp->es_argp = &sblkp->pf.t.d[nl + nt];   /* args follow temporaries */
    }
 
@@ -1426,15 +1442,67 @@ void tlschain_unlink(struct threadstate *tstate)
       roottstate.prev = tstate->prev;   /* tlschain_add() appends here */
    tstate->prev = tstate->next = NULL;
 #if ConcurrentCOMPILER
-   /* CurrentCOMPILER has tstate but no pstate */
-   curstring->size += tstate->stringtotal;
-   curblock->size += tstate->blocktotal;
+   /* ConcurrentCOMPILER has tstate but no pstate */
+   dead_stringtotal += tstate->stringtotal;
+   dead_blocktotal += tstate->blocktotal;
 #else                                   /* ConcurrentCOMPILER */
    rootpstate.stringtotal += tstate->stringtotal;
    rootpstate.blocktotal += tstate->blocktotal;
 #endif                                  /* ConcurrentCOMPILER */
    tstate->stringtotal = tstate->blocktotal = 0;
 }
+
+#if ConcurrentCOMPILER
+static pthread_cond_t init_done_cv = PTHREAD_COND_INITIALIZER;
+
+/*
+ * init_begin - should the caller run the initial clause c?  It does if
+ *  nobody has run it.  A recursive call skips it; any other thread waits
+ *  until the thread running it is done.  MTX_INITIAL is taken CONTROLLED
+ *  and waiting counts the thread out, so a collection can go on.
+ */
+int init_begin(struct init_clause *c)
+{
+   CURTSTATE_AND_CE();
+
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   for (;;) {
+      if (c->done) {
+         MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+         return 0;
+         }
+      if (c->owner == NULL)
+         break;
+      if (c->owner == curtstate) {      /* recursion: skip it */
+         MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+         return 0;
+         }
+      DEC_NARTHREADS;
+      pthread_cond_wait(&init_done_cv, MUTEXID(MTX_INITIAL));
+      INC_NARTHREADS_CONTROLLED;
+      }
+   c->owner = curtstate;
+   c->frame = pfp;
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+   return 1;
+}
+
+/*
+ * init_end - the initial clause c is done, or its owner left the frame
+ *  by return, fail or suspend: wake the threads waiting for it.
+ */
+void init_end(struct init_clause *c)
+{
+   CURTSTATE();
+
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   c->done = 1;
+   c->owner = NULL;
+   c->frame = NULL;
+   pthread_cond_broadcast(&init_done_cv);
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+}
+#endif                                  /* ConcurrentCOMPILER */
 
 void tlschain_remove(struct threadstate *tstate)
 {

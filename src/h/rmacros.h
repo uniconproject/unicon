@@ -421,6 +421,19 @@
 
 
 /*
+ * LrgIntsOn is true when a result may become a large integer.  That is
+ * always so in the interpreter.  Compiled code has large integers only
+ * with iconc -fl, or without type inference (-nt), where every value is
+ * a descriptor; otherwise type inference takes every integer to be a C
+ * integer, so a large result must be error 203 instead.
+ */
+#if COMPILER
+   #define LrgIntsOn (largeints || !typinfer)
+#else                                   /* COMPILER */
+   #define LrgIntsOn 1
+#endif                                  /* COMPILER */
+
+/*
  * Construct an integer descriptor.
  */
 #define MakeInt(i,dp)           do { \
@@ -935,6 +948,21 @@
  * macro is not interpreter-only.
  */
 #define CStackPeril (64 * 1024)
+
+#if COMPILER
+/*
+ * A compiled procedure checks its frame against the C stack limit of the
+ *  current co-expression on entry.  A native co-expression runs on a C
+ *  stack inside its own block, without a guard page.  The limit is NULL
+ *  for &main, and the frame is outside the block on any other system
+ *  stack, so neither is checked.
+ */
+#define CStackCheck(mark) do { \
+   struct b_coexpr *cs__ = (struct b_coexpr *)BlkLoc(k_current); \
+   if ((char *)(mark) < cs__->es_cslimit && (char *)(mark) >= (char *)cs__) \
+      fatalerr(308, NULL); \
+   } while (0)
+#endif                                  /* COMPILER */
 
 #if COMPILER
 #if ConcurrentCOMPILER
@@ -2283,3 +2311,20 @@
 #define vfork fork
 #endif
 #endif
+
+#if COMPILER
+/*
+ * Initial clauses in code from iconc; see struct init_clause.
+ */
+#if ConcurrentCOMPILER
+   #define InitBegin(c)  init_begin(&(c))
+   #define InitEnd(c)    init_end(&(c))
+   #define InitLeave(c)  do { \
+      if ((c).owner == curtstate && (c).frame == pfp) init_end(&(c)); \
+      } while (0)
+#else                                   /* ConcurrentCOMPILER */
+   #define InitBegin(c)  ((c).done ? 0 : ((c).done = 1))
+   #define InitEnd(c)    ((c).done = 1)
+   #define InitLeave(c)  do { } while (0)
+#endif                                  /* ConcurrentCOMPILER */
+#endif                                  /* COMPILER */

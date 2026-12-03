@@ -268,6 +268,7 @@ struct b_coexpr *alccoexp()
    ep->es_tend = NULL;
    ep->file_name = "";
    ep->line_num = 0;
+   ep->es_cslimit = NULL;               /* set by co_init() */
    ep->freshblk = nulldesc;
    ep->es_actstk = NULL;
 
@@ -304,7 +305,14 @@ struct b_coexpr *alccoexp()
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;
-
+#ifdef Concurrent
+   /*
+    * The block comes from malloc(), maybe memory of a collected one.
+    * A thread started on it would take a stale tstate as its own.
+    */
+   ep->tstate = NULL;
+   ep->isProghead = 0;
+#endif                                  /* Concurrent */
 }
 #endif                                  /* PthreadCoswitch */
 

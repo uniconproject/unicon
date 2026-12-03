@@ -77,12 +77,8 @@
 #endif                  /* NativeCoswitch */
 
 #ifdef Concurrent
-#if ConcurrentCOMPILER
-   Feature(1, "_CONCURRENT", "concurrent threads, compiler subset")
-#else                   /* ConcurrentCOMPILER */
    Feature(1, "_CONCURRENT", "concurrent threads")
-#endif                  /* ConcurrentCOMPILER */
-#endif                  /* CoExpr */
+#endif                  /* Concurrent */
 
 #ifdef ConsoleWindow
    Feature(1, "_CONSOLE_WINDOW", "console window")

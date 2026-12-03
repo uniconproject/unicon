@@ -369,7 +369,22 @@ end
 
 operator{*} ... to(from, to)
 
-   arith_case (from, to) of {
+   /*
+    * As in i to j by 1: an integer i makes j an integer.
+    */
+   if cnv:(exact)C_integer(from) then {
+      if !cnv:C_integer(to) then { runerr(101, to) }
+      abstract {
+         return integer
+         }
+      inline {
+         for ( ; from <= to; ++from) {
+            suspend C_integer from;
+            }
+         fail;
+         }
+      }
+   else arith_case (from, to) of {
       C_integer: {
          abstract {
             return integer

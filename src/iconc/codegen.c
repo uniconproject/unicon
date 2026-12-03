@@ -19,6 +19,7 @@
 #include "ccode.h"
 #include "ctree.h"
 #include "cproto.h"
+extern char *refpath;
 
 #ifndef LoopThreshold
 #define LoopThreshold 7
@@ -92,6 +93,8 @@ void var_dcls()
    struct gentry *gbl_main;
    struct pentry *prc_main;
    int n_glob = 0;
+   int n_disp = -1;
+   int pass;
    int flag;
    int init_glbl;
    int first;
@@ -103,8 +106,18 @@ void var_dcls()
    fprintf(codefile, "\nstatic struct {word dword; union block *vword;}");
    fprintf(codefile, " init_globals[NGlobals] = {\n");
    prc_main = NULL;
+   /*
+    * The globals that display() leaves out, as the interpreter does, go
+    *  last: built-in functions that are globals only for string
+    *  invocation, and records the run-time system needs.
+    */
+   for (pass = 0; pass < 2; pass++)
    for (i = 0; i < GHSize; i++)
       for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink) {
+         if (gptr->no_display != pass)
+            continue;
+         if (pass == 1 && n_disp < 0)
+            n_disp = n_glob;
          flag = gptr->flag & ~(F_Global | F_StrInv | F_Object);
          if (strcmp(gptr->name, "main") == 0 && (gptr->flag & F_Proc)) {
             /*
@@ -165,9 +178,10 @@ void var_dcls()
       fprintf(codefile, "\nstruct sdescrip init_gnames[1];\n");
    else {
       fprintf(codefile, "\nstruct sdescrip init_gnames[NGlobals] = {\n");
+      for (pass = 0; pass < 2; pass++)
       for (i = 0; i < GHSize; i++)
          for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink)
-            if (!(gptr->flag & F_SmplInv))
+            if (gptr->no_display == pass && !(gptr->flag & F_SmplInv))
                fprintf(codefile, "   {%d, \"%s\"},\n",
                        (int)strlen(gptr->name), gptr->name);
       fprintf(codefile, "   };\n");
@@ -181,9 +195,10 @@ void var_dcls()
       fprintf(codefile, "\nstruct b_proc *builtins[1];\n");
    else {
       fprintf(codefile, "\nstruct b_proc *builtins[NGlobals] = {\n");
+      for (pass = 0; pass < 2; pass++)
       for (i = 0; i < GHSize; i++)
          for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink)
-            if (!(gptr->flag & F_SmplInv)) {
+            if (gptr->no_display == pass && !(gptr->flag & F_SmplInv)) {
                /*
                 * Need to output *something* to stay in step with other arrays.
                 */
@@ -250,6 +265,7 @@ void var_dcls()
       fprintf(codefile, "   largeints = 1;\n");
    else
       fprintf(codefile, "   largeints = 0;\n");
+   fprintf(codefile, "   typinfer = %d;\n", do_typinfer ? 1 : 0);
 
 #ifdef Concurrent
      fprintf(codefile, "   struct b_coexpr *curtstate_ce;\n");
@@ -267,6 +283,27 @@ void var_dcls()
       fprintf(codefile, "   init(*argv, &argc, argv, -1);\n");
    else
       fprintf(codefile, "   init(*argv, &argc, argv, 0);\n");
+
+   /*
+    * loadfunc() libraries shipped with Unicon, such as libcfunc.so, are in
+    *  its bin directory.  The interpreter adds the directory of iconx to
+    *  FPATH; a compiled program adds the bin directory of the Unicon that
+    *  compiled it.
+    */
+   if (refpath != NULL && *refpath != '\0') {
+      char *s;
+      fprintf(codefile, "#if UNIX\n");
+      fprintf(codefile, "   fpath_add(\"");
+      for (s = refpath; *s; s++) {
+         if (*s == '\\' || *s == '"')
+            putc('\\', codefile);
+         putc(*s, codefile);
+         }
+      if (refpath[strlen(refpath) - 1] != '/')
+         putc('/', codefile);
+      fprintf(codefile, "bin\");\n");
+      fprintf(codefile, "#endif\t\t\t\t\t/* UNIX */\n");
+      }
 
 #ifdef Concurrent
      fprintf(codefile, "   curtstate = &roottstate;\n");
@@ -338,6 +375,12 @@ void var_dcls()
       fprintf(inclfile, "#define NGlobals %d\n", n_glob);
       fprintf(inclfile, "int n_globals = NGlobals;\n");
       }
+   /*
+    * display() shows the globals before the ones it leaves out.
+    */
+   if (n_disp < 0)
+      n_disp = n_glob;
+   fprintf(inclfile, "int n_dispglobals = %d;\n", n_disp);
    ++n_stat;
    fprintf(inclfile, "\n");
    fprintf(inclfile, "int n_statics = %d;\n", n_stat);
@@ -691,6 +734,12 @@ outerfnc(struct c_fnc *fnc, int reachable)
    nparms = Abs(cur_proc->nargs);
    ret_flag = cur_proc->ret_flag;
 
+   /*
+    * The state of the initial clause, which its continuations use too.
+    */
+   if (Type(Tree1(cur_proc->tree)) != N_Empty)
+      fprintf(inclfile, "static struct init_clause IC%s;\n", prefix);
+
    fprintf(codefile, "\n");
    if (optim) {
       /*
@@ -749,10 +798,9 @@ outerfnc(struct c_fnc *fnc, int reachable)
    if ((ntend > 0) && (ntend < LoopThreshold))
       fprintf(codefile, "   register dptr p;\n");
 #endif                                          /* OptimizeLoop */
-   if (Type(Tree1(cur_proc->tree)) != N_Empty)
-      fprintf(codefile, "   static int first_time = 1;");
    fprintf(codefile, "\n");
    fprintf(codefile, "   CURTSTATE_AND_CE();\n");
+   fprintf(codefile, "   CStackCheck(&r_f);\n");
    fprintf(codefile, "   r_f.old_pfp = pfp;\n");
    fprintf(codefile, "   pfp = (struct p_frame *)&r_f;\n");
    fprintf(codefile, "   r_f.old_argp = glbl_argp;\n");
@@ -1160,6 +1208,8 @@ static void prtcode(struct code *cd, int outer)
              * Procedure failure - this code occurs once near the end of
              *  the procedure.
              */
+            if (Type(Tree1(cur_proc->tree)) != N_Empty)
+               fprintf(codefile, "   InitLeave(IC%s);\n", cur_proc->prefix);
             if (debug_info) {
                fprintf(codefile, "   --k_level;\n");
                fprintf(codefile, "   if (k_trace) failtrace();\n");
@@ -1179,6 +1229,8 @@ static void prtcode(struct code *cd, int outer)
              * Procedure return - this code occurs once near the end of
              *  the procedure.
              */
+            if (Type(Tree1(cur_proc->tree)) != N_Empty)
+               fprintf(codefile, "   InitLeave(IC%s);\n", cur_proc->prefix);
             if (debug_info) {
                fprintf(codefile, "   --k_level;\n");
                fprintf(codefile, "   if (k_trace) rtrace();\n");
@@ -1195,8 +1247,12 @@ static void prtcode(struct code *cd, int outer)
 
          case C_PSusp:
             /*
-             * Procedure suspend - call success continuation.
+             * Procedure suspend - call success continuation.  A clause
+             *  that the body suspends out of is finished, as in the
+             *  interpreter.
              */
+            if (Type(Tree1(cur_proc->tree)) != N_Empty)
+               fprintf(codefile, "   InitLeave(IC%s);\n", cur_proc->prefix);
             prtpccall(outer);
             break;
 
@@ -1976,17 +2032,58 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "\n");
    fprintf(cfile, "static\nint\nis_obj(d)\n   struct descrip d;\n");
    fprintf(cfile, "{\n");
-   fprintf(cfile, "   int len;\n");
-   fprintf(cfile, "   int sfx;\n\n");
+   fprintf(cfile, "   int len;\n\n");
    fprintf(cfile, "   if (d.dword != D_Record)\n");
    fprintf(cfile, "      return 0;\n");
+   /*
+    * A class instance is a record named for its class and "__state";
+    *  see rec_is_obj().
+    */
    fprintf(cfile, "   d = ((struct b_record *)BlkLoc(d))->recdesc->Proc.recname;\n");
-   fprintf(cfile, "   if ((len = StrLen(d)) <= 14)\n");
+   fprintf(cfile, "   if ((len = StrLen(d)) <= 7)\n");
    fprintf(cfile, "      return 0;\n");
-   fprintf(cfile, "   sfx = *(int *)((StrLoc(d)) + len - 4);\n");
-   fprintf(cfile, "   if (sfx != *(int *)\"_mdw\")\n");
-   fprintf(cfile, "      return 0;\n");
-   fprintf(cfile, "   return 1;\n");
+   fprintf(cfile, "   return strncmp(StrLoc(d) + len - 7, \"__state\", 7) == 0;\n");
+   fprintf(cfile, "}\n");
+   /*
+    * is_obj_v - is_obj() of a receiver argument, which may still be
+    *  a variable.  An invocation tests its receiver again with this,
+    *  since its arguments may have been evaluated in a continuation.
+    */
+   fprintf(hfile, "static int is_obj_v(struct descrip d);\n");
+   fprintf(cfile, "\n");
+   fprintf(cfile, "static\nint\nis_obj_v(d)\n   struct descrip d;\n");
+   fprintf(cfile, "{\n");
+   fprintf(cfile, "   struct descrip v;\n\n");
+   fprintf(cfile, "   deref(&d, &v);\n");
+   fprintf(cfile, "   return is_obj(v);\n");
+   fprintf(cfile, "}\n");
+   /*
+    * vtbl_of - the vector table (<class>__oprec) of a class instance,
+    *  found by name as oprec() does.
+    */
+   fprintf(hfile, "static struct b_record *vtbl_of(struct descrip d);\n");
+   fprintf(cfile, "\n");
+   fprintf(cfile, "static\nstruct b_record *\nvtbl_of(d)\n   struct descrip d;\n");
+   fprintf(cfile, "{\n");
+   fprintf(cfile, "   char *s;\n");
+   fprintf(cfile, "   word len, i, n;\n");
+   fprintf(cfile, "   CURTSTATE();\n\n");
+   fprintf(cfile, "   if (!is_obj(d))\n");
+   fprintf(cfile, "      return NULL;\n");
+   fprintf(cfile, "   d = ((struct b_record *)BlkLoc(d))->recdesc->Proc.recname;\n");
+   fprintf(cfile, "   s = StrLoc(d);\n");
+   fprintf(cfile, "   len = StrLen(d) - 7;\n");
+   fprintf(cfile, "   n = egnames - gnames;\n");
+   fprintf(cfile, "   for (i = 0; i < n; i++) {\n");
+   fprintf(cfile, "      if (StrLen(gnames[i]) != len + 7 ||\n");
+   fprintf(cfile, "          strncmp(StrLoc(gnames[i]), s, len) != 0 ||\n");
+   fprintf(cfile, "          strncmp(StrLoc(gnames[i]) + len, \"__oprec\", 7) != 0)\n");
+   fprintf(cfile, "         continue;\n");
+   fprintf(cfile, "      if (globals[i].dword != D_Record)\n");
+   fprintf(cfile, "         return NULL;\n");
+   fprintf(cfile, "      return (struct b_record *)BlkLoc(globals[i]);\n");
+   fprintf(cfile, "      }\n");
+   fprintf(cfile, "   return NULL;\n");
    fprintf(cfile, "}\n");
 }
 

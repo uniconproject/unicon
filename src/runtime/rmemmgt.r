@@ -473,8 +473,20 @@ void initalloc(word codesize)
 #endif                                  /* ConcurrentCOMPILER */
    t1 = ssize;
    t2 = abrsize;
+#if ConcurrentCOMPILER
+   /*
+    * The root thread's regions are rootstring and rootblock (see init()),
+    * and the regions of other threads are linked to them on the G chain.
+    * A region made here instead would head that chain while the root's
+    * own regions stayed off it, so a thread's collection would not see
+    * what the root thread holds.
+    */
+   curstring = curtstring;
+   curblock = curtblock;
+#else                                   /* ConcurrentCOMPILER */
    curstring = (struct region *)malloc(sizeof(struct region));
    curblock = (struct region *)malloc(sizeof(struct region));
+#endif                                  /* ConcurrentCOMPILER */
    curstring->size = t1;
    curblock->size = t2;
    curstring->next = curstring->prev = NULL;

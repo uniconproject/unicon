@@ -2776,9 +2776,20 @@ int getimage(dptr dp1, dptr dp2)
           * If we have an object, its size is -2 for __s and __m fields.
           * Also, drop the tedious "__state" portion of its recname.
           */
+#if COMPILER
+         /*
+          * The compiler marks no object; its instance record is named
+          *  for the class and "__state", and has no __s or __m field.
+          */
+         if (rnlen > 7 && strncmp(StrLoc(Blk(Blk(bp,Record)->recdesc,
+               Proc)->recname) + rnlen - 7, "__state", 7) == 0) {
+            char *los;                  /* location of "__state" in recname */
+#else                                   /* COMPILER */
          if (Blk(Blk(bp,Record)->recdesc, Proc)->ndynam == -3) {
             char *los;                  /* location of "__state" in recname */
-            sprintf(sbuf, "_%ld(%ld)", (long)bp->Record.id, size-2);
+            size -= 2;
+#endif                                  /* COMPILER */
+            sprintf(sbuf, "_%ld(%ld)", (long)bp->Record.id, size);
             len= strlen(sbuf);
             los= strstr(StrLoc(Blk(bp,Record)->recdesc->Proc.recname),"__state");
             if (los == NULL)

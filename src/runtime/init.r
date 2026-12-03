@@ -200,6 +200,7 @@ struct p_frame *pfp = NULL;     /* procedure frame pointer */
 int debug_info;                         /* flag: is debugging info available */
 int err_conv;                           /* flag: is error conversion supported */
 int largeints;                          /* flag: large integers are supported */
+int typinfer;                           /* flag: compiled with type inference */
 
 struct b_coexpr *mainhead;              /* &main */
 
@@ -229,6 +230,8 @@ struct region *Public_blockregion;
 
 word mutexid_stringtotal;
 word mutexid_blocktotal;
+uword dead_stringtotal;                 /* allocations of threads that ended */
+uword dead_blocktotal;
 #else                                   /* ConcurrentCOMPILER */
 struct progstate *curpstate;
 struct progstate rootpstate;
@@ -1072,6 +1075,9 @@ Deliberate Syntax Error
    mainhead->tvalloc = NULL;
    mainhead->freshblk = nulldesc;       /* &main has no refresh block. */
    mainhead->tvalloc = NULL;
+#if COMPILER
+   mainhead->es_cslimit = NULL;         /* the system stack has a guard */
+#endif                                  /* COMPILER */
 #if !COMPILER
    /*
     * With threads, the interpreter registers (sp, pfp, ...) are these
@@ -1775,6 +1781,24 @@ int cstack_peril(char *mark)
    return cstack_is_main ? 301 : 308;
    }
 
+#if COMPILER
+/*
+ * fpath_add - append dir to FPATH, where pathload() looks for loadfunc()
+ *  libraries.  A compiled program calls it with the bin directory of the
+ *  Unicon that compiled it, as the interpreter adds the directory of iconx.
+ */
+void fpath_add(char *dir)
+   {
+   char *p = getenv("FPATH");
+   char *buf = malloc((p ? strlen(p) : 1) + strlen(dir) + 8);
+
+   if (buf == NULL)
+      return;
+   sprintf(buf, "FPATH=%s %s", (p ? p : "."), dir);
+   putenv(buf);                         /* buf is part of the environment */
+   }
+#endif                                  /* COMPILER */
+
 /*
  * Last resort from segvtrap(), when there is no safe stack to report
  * from.  write() and _exit() are async-signal-safe; fatalerr() is not.
@@ -2204,14 +2228,18 @@ void datainit()
    k_errout.title = T_File;
    k_input.title = T_File;
    k_output.title = T_File;
+#endif                                  /* MultiProgram */
 
 #ifdef Concurrent
+   /*
+    * Each standard file needs a mutex of its own.  Left at 0 they would
+    * all share one, and a thread writing &output would wait for a lock
+    * taken on &errout.
+    */
    k_errout.mutexid = get_mutex(&rmtx_attr);
    k_input.mutexid = get_mutex(&rmtx_attr);
    k_output.mutexid = get_mutex(&rmtx_attr);
 #endif                                  /* Concurrent */
-
-#endif                                  /* MultiProgram */
 
 #ifdef MSWindows
    if (ferredir != NULL)

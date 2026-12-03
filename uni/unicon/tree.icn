@@ -27,11 +27,14 @@ procedure yyvarlists(node)
          if node.label == "varlist2" then {
             yyprint("\n")
             every yyprint(node.children[1 to 3])
+            # end the initializer, so the body cannot run on from it
+            yyprint(";")
             }
          else if node.label == "varlist4" then {
             yyvarlists(node.children[1])
             yyprint("\n")
             every yyprint(node.children[3 to 5])
+            yyprint(";")
             }
          else if *node.children > 0 then {
             every yyvarlists(!node.children)
@@ -1027,8 +1030,10 @@ procedure iconc_prep_parse_tree(parent, child)
                      ca_add_link(yyfilename, child.children[i].s)
                      }
                   else {
-                     iconc_imports[child.children[i].s] := yyfilename
-                     ca_add_import(yyfilename, child.children[i].s)
+                     iconc_imports[iconc_import_name(child.children[i])] :=
+                        yyfilename
+                     ca_add_import(yyfilename,
+                                   iconc_import_name(child.children[i]))
                      }
                   child.children[i].s := ""
                   }
@@ -1064,6 +1069,8 @@ procedure iconc_prep_parse_tree(parent, child)
             ca_add_class(yyfilename, child)
             every m := child.foreachmethod() do {
                ca_add_method(yyfilename, m)
+               iconc_superclass_calls(m.procbody, child)
+               iconc_superclass_calls(m.initl, child)
                put(tmplist, child)
                put(tmplist, m.procbody)
                }
@@ -1071,6 +1078,34 @@ procedure iconc_prep_parse_tree(parent, child)
             }
          }
       }
+end
+
+#
+# iconc_superclass_calls(n, cls) - in the body n of a method of class cls,
+# rewrite each self.A.m(args) whose A is a superclass of cls, which
+# SimpleInvocation() wrote as (__N := self.A) & __N.m(args), into
+# ((__N := self) & A__oprec.m(__N, args)), as for self$A.m(args): A's
+# methods take self as their first argument.
+#
+procedure iconc_superclass_calls(n, cls)
+   local c, opr, tmp
+
+   if type(n) ~== "treenode" then fail
+   if c := \(\iconc_selfcalls)[n] & (c[1].s == cls.foreachsuper()) then {
+      tmp := c[6]
+      opr := copy(c[1])
+      opr.s ||:= "__oprec"
+      n.label := "Paren"
+      n.children := ["(", node("exprlist",
+         node("Paren", "(", node("assign", tmp, " := ", "self"), ")"), " & ",
+         node("invoke", Field(opr, ".", c[2]), c[3],
+            node("exprlist", tmp, if c[4] === &null then &null else ",",
+               c[4]), c[5])), ")"]
+      delete(iconc_selfcalls, n)
+      iconc_superclass_calls(c[4], cls)
+      fail
+      }
+   every iconc_superclass_calls(!n.children, cls)
 end
 
 #
@@ -1470,4 +1505,21 @@ procedure leftmost_token(node)
    while type(leftmost) == ("treenode"|"keyword") do
       leftmost := leftmost.children[1]
    if type(leftmost) == "token" then return leftmost
+end
+
+#
+# iconc_import_name(t) - the package that the import token t names.
+# import "dir/pack" and import "pack.symbol" name package pack.
+#
+procedure iconc_import_name(t)
+   local pack
+
+   if t.tok ~= STRINGLIT then
+      return t.s
+   t.s ? {
+      move(1)
+      while tab(upto('/\\')) do move(1)
+      pack := tab(find(".") | -1)
+      }
+   return pack
 end

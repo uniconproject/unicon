@@ -1,21 +1,32 @@
 global uftbl  # tbl of all ufiles
 global ubndls # list of all ubundles
 global ufmain # ufile containing main proc
+global ca_curfile # the source file being parsed
 
 record ufile(tmpnm, imps, lnks, procs, classes, pkg)
 record ubndl(typ, name, entry, classes, syms)
 record ucls(name, fullname, entry, supers)
+
+#
+# ca_ufile(fname, what) - the ufile of source file fname.  A declaration
+# from a file brought in by $include, or after a #line naming another
+# file, carries that file's name; it belongs to the file being parsed.
+#
+procedure ca_ufile(fname, what)
+   local uf
+
+   if uf := \uftbl[fname] | \uftbl[\ca_curfile] then
+      return uf
+   write("ca-add-", what, ": \"", fname, "\" not ready.")
+   exit(-1)
+end
 
 procedure ca_add_import(fname, ref)
    local i, s, uf
 
    if /iconc then
       fail
-   uf := uftbl[fname]
-   if /uf then {
-      write("ca-add-import: \"", fname, "\" not ready.")
-      exit(-1)
-      }
+   uf := ca_ufile(fname, "import")
    s := ""
    every i := 1 to *uf.imps do {
       s := uf.imps[i]
@@ -32,11 +43,7 @@ procedure ca_add_link(fname, ref)
 
    if /iconc then
       fail
-   uf := uftbl[fname]
-   if /uf then {
-      write("ca-add-link: \"", fname, "\" not ready.")
-      exit(-1)
-      }
+   uf := ca_ufile(fname, "link")
    s := ""
    every i := 1 to *uf.lnks do {
       s := uf.lnks[i]
@@ -53,11 +60,7 @@ procedure ca_add_class(fname, cls)
 
    if /iconc then
       fail
-   uf := uftbl[fname]
-   if /uf then {
-      write("ca-add-class: \"", fname, "\" not ready.")
-      exit(-1)
-      }
+   uf := ca_ufile(fname, "class")
    clsname := cls.name
    supers := list()
    every tmp := cls.foreachsuper() do
@@ -66,7 +69,7 @@ procedure ca_add_class(fname, cls)
    put(uf.classes, tmp)
    put(uf.procs, clsname || "initialize")
    put(uf.procs, clsname || "__methods")
-   put(uf.procs, clsname || "__mdw_inst_mdw")
+   put(uf.procs, clsname || "__state")
    put(uf.procs, clsname)
    # write("ca-add-class: \"", clsname, "\" in \"", fname, "\"")
 end
@@ -76,15 +79,11 @@ procedure ca_add_method(fname, mthd, ctor)
 
    if /iconc then
       fail
-   uf := uftbl[fname]
-   if /uf then {
-      write("ca-add-method: \"", fname, "\" not ready.")
-      exit(-1)
-      }
+   uf := ca_ufile(fname, "method")
    if (\ctor) then {
       put(uf.procs, mthd || "initialize")
       put(uf.procs, mthd || "__methods")
-      put(uf.procs, mthd || "__mdw_inst_mdw")
+      put(uf.procs, mthd || "__state")
       put(uf.classes, mthd)
       id := mthd
       }
@@ -102,11 +101,7 @@ procedure ca_add_pkg(fname, id)
 
    if /iconc then
       fail
-   uf := uftbl[fname]
-   if /uf then {
-      write("ca-add-pkg: \"", fname, "\" not ready.")
-      exit(-1)
-      }
+   uf := ca_ufile(fname, "pkg")
    uf.pkg := id
    # prepend a pkg-spec to all procs in this ufile
    # that don't already have one...
@@ -124,11 +119,7 @@ procedure ca_add_proc(fname, id)
 
    if /iconc then
       fail
-   uf := uftbl[fname]
-   if /uf then {
-      write("ca-add-proc: \"", fname, "\" not ready.")
-      exit(-1)
-      }
+   uf := ca_ufile(fname, "proc")
    if (uf.pkg == "dflt") then
       put(uf.procs, id)
    else
@@ -146,7 +137,8 @@ procedure ca_assoc(fname, tmpfname)
       fail
 # record ufile(tmpnm, imps, lnks, procs, classes, pkg)
    uf := ufile(tmpfname, [], [], [], [], "dflt")
-   uftbl[fname] := uf 
+   uftbl[fname] := uf
+   ca_curfile := fname
 end
 
 procedure ca_dbg_dump()

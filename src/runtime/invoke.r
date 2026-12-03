@@ -36,6 +36,25 @@ int invoke(int nargs, dptr args, dptr rslt, continuation succ_cont)
          RunErr(106, &callee);
       return (*(proc)->ccode.p4iddc)(nargs, args, rslt, succ_cont);
       }
+   else if (is:coexpr(callee)) {
+      /*
+       * C(args) activates C, transmitting the list of the arguments.
+       */
+      tended struct b_list *hp;
+      tended struct descrip lst;
+      struct b_lelem *bp;
+      int i;
+
+      Protect(hp = alclist_raw(nargs, nargs), RunErr(0, NULL));
+      bp = Blk(hp->listhead, Lelem);
+      for (i = 0; i < nargs; i++)
+         deref(&args[i], &bp->lslots[i]);
+      lst.dword = D_List;
+      BlkLoc(lst) = (union block *)hp;
+      if (activate(&lst, BlkD(callee, Coexpr), rslt) == A_Resume)
+         return A_Resume;
+      return A_Continue;
+      }
    else if (is:record(callee)) { /* possible future support for culling */
       RunErr(106, &callee);
       }
@@ -46,15 +65,68 @@ int invoke(int nargs, dptr args, dptr rslt, continuation succ_cont)
 
 
 /*
+ * rec_named_end - succeed if d is a record whose type name ends in sfx.
+ */
+static int rec_named_end(dptr d, char *sfx)
+   {
+   struct descrip nm;
+   word n = strlen(sfx);
+
+   if (d->dword != D_Record)
+      return 0;
+   nm = BlkD(*d, Record)->recdesc->Proc.recname;
+   return StrLen(nm) > n && strncmp(StrLoc(nm) + StrLen(nm) - n, sfx, n) == 0;
+   }
+
+static int do_apply(dptr callee, dptr self, dptr strct, dptr rslt,
+                    continuation succ_cont);
+
+/*
  * apply - implement binary bang. Construct an argument list for
  *   invoke() from the callee and the list it is applied to.
  */
 int apply(dptr callee, dptr strct, dptr rslt, continuation succ_cont)
    {
+   return do_apply(callee, NULL, strct, rslt, succ_cont);
+   }
+
+/*
+ * apply_self - x.m ! L.  When x is a class instance and x.m is one of
+ *  its methods, x is passed as self ahead of the arguments in L, as
+ *  the interpreter does.  x.m is then a field of the class's methods
+ *  record, or the method's procedure itself; a field of the instance
+ *  is not a method.
+ */
+int apply_self(dptr callee, dptr strct, dptr rslt, dptr self,
+               continuation succ_cont)
+   {
+   struct descrip s;
+
+   deref(self, &s);
+   if (rec_named_end(&s, "__state")) {
+      if (Var(*callee) && !(callee->dword & F_Typecode) &&
+          Offset(*callee) != 0) {
+         struct descrip r;
+
+         r.dword = D_Record;
+         BlkLoc(r) = (union block *)VarLoc(*callee);
+         if (rec_named_end(&r, "__methods"))
+            return do_apply(callee, &s, strct, rslt, succ_cont);
+         }
+      else
+         return do_apply(callee, &s, strct, rslt, succ_cont);
+      }
+   return do_apply(callee, NULL, strct, rslt, succ_cont);
+   }
+
+static int do_apply(dptr callee, dptr self, dptr strct, dptr rslt,
+                    continuation succ_cont)
+   {
    tended struct descrip dstrct;
    struct tend_desc *tnd_args;  /* place to tend arguments to invoke() */
    union block *ep;
    int nargs;
+   int nself = (self != NULL);
    word i, j;
    word indx;
    int signal;
@@ -67,7 +139,7 @@ int apply(dptr callee, dptr strct, dptr rslt, continuation succ_cont)
          /*
           * Copy the arguments from the list into an tended array of descriptors.
           */
-         nargs = BlkD(dstrct, List)->size + 1;
+         nargs = BlkD(dstrct, List)->size + 1 + nself;
          tnd_args = (struct tend_desc *)malloc((msize)(sizeof(struct tend_desc)
             + (nargs - 1) * sizeof(struct descrip)));
          if (tnd_args == NULL)
@@ -75,6 +147,8 @@ int apply(dptr callee, dptr strct, dptr rslt, continuation succ_cont)
 
          tnd_args->d[0] = *callee;
          indx = 1;
+         if (self)
+            tnd_args->d[indx++] = *self;
          for (ep = BlkD(dstrct, List)->listhead;
               BlkType(ep) == T_Lelem;
               ep = Blk(ep,Lelem)->listnext) {
@@ -100,16 +174,18 @@ int apply(dptr callee, dptr strct, dptr rslt, continuation succ_cont)
           */
          nargs = BlkLoc(dstrct)->Record.recdesc->Proc.nfields;
          tnd_args = (struct tend_desc *)malloc((msize)(sizeof(struct tend_desc)
-            + (nargs - 1) * sizeof(struct descrip)));
+            + (nargs + nself) * sizeof(struct descrip)));
          if (tnd_args == NULL)
             RunErr(305, NULL);
 
          tnd_args->d[0] = *callee;
          indx = 1;
+         if (self)
+            tnd_args->d[indx++] = *self;
          ep = BlkLoc(dstrct);
          for (i = 0; i < nargs; i++)
             tnd_args->d[indx++] = ep->Record.fields[i];
-         tnd_args->num = nargs;
+         tnd_args->num = indx;
          tnd_args->previous = tend;
          tend = tnd_args;
          signal = invoke(indx, tnd_args->d, rslt, succ_cont);

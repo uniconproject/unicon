@@ -593,8 +593,13 @@ function{1} ishift(i,j)
       if (Type(j) == T_Lrgint)
          runerr(101,j);
       cj = IntVal(j);
-      if (Type(i) == T_Lrgint || cj >= WordBits
-      || ((ci=(uword)IntVal(i))!=0 && cj>0 && (ci >= (1uL<<(WordBits-cj-1))))) {
+      ci = (uword)IntVal(i);
+      /*
+       * Without large integers, bits shifted out of a C integer are lost,
+       *  as they are in a runtime built without LargeInts.
+       */
+      if (Type(i) == T_Lrgint || (LrgIntsOn && (cj >= WordBits
+      || (ci!=0 && cj>0 && (ci >= (1uL<<(WordBits-cj-1))))))) {
          if (bigshift(&i, &j, &result) == RunError)  /* alcbignum failed */
             runerr(0);
          return result;
@@ -1415,6 +1420,76 @@ end
 "variable(s) - find the variable with name s and return a"
 " variable descriptor which points to its value."
 
+#if COMPILER
+/*
+ * The compiler has one program, but it can still look i levels up and
+ *  in another co-expression: variable("self", , 1) in a constructor's
+ *  initially is how a class hands back an existing object.
+ */
+function{0,1} variable(s,c,i)
+
+   if !cnv:C_string(s) then
+      runerr(103, s)
+   if !def:C_integer(i,0) then
+      runerr(101,i)
+
+   abstract {
+      return variable
+      }
+
+   body {
+      int rv;
+      int other = 0;
+      struct p_frame *save_pfp, *fp;
+      dptr save_argp, ap;
+      CURTSTATE_AND_CE();
+
+      if (i < 0) {
+         irunerr(205, i);
+         errorfail;
+         }
+      if (is:null(c) || BlkLoc(c) == BlkLoc(k_current)) {
+         fp = pfp;
+         ap = glbl_argp;
+         }
+      else if (!is:coexpr(c)) {
+         runerr(118, c);
+         }
+      else {
+         fp = BlkD(c,Coexpr)->es_pfp;
+         ap = BlkD(c,Coexpr)->es_argp;
+         other = 1;
+         }
+
+      /*
+       * A frame keeps its caller's frame and argument pointers.
+       */
+      while (i--) {
+         if (fp == NULL)
+            fail;
+         ap = fp->old_argp;
+         fp = fp->old_pfp;
+         }
+      if (fp == NULL)
+         fail;
+
+      save_pfp = pfp;
+      save_argp = glbl_argp;
+      pfp = fp;
+      glbl_argp = ap;
+      rv = getvar(s, &result);
+      pfp = save_pfp;
+      glbl_argp = save_argp;
+
+      if (rv == Failed)
+         fail;
+      if (other && (rv == LocalName || rv == StaticName))
+         Deref(result);
+      return result;
+      }
+end
+
+#else                                   /* COMPILER */
 #ifdef MultiProgram
 function{0,1} variable(s,c,i,trap_local)
 #else                                   /* MultiProgram */
@@ -1516,6 +1591,7 @@ function{0,1} variable(s)
          fail;
       }
 end
+#endif                                  /* COMPILER */
 
 
 "fieldnames(r) - generate the fieldnames of record r"
@@ -1718,7 +1794,12 @@ function{1,*} paramnames(ce,i)
    else if is:proc(ce) then inline {
       int j, np;
       struct b_proc *cproc = BlkD(ce, Proc);
-      /* do built-ins (ndynam < 0) have readable parameter names? maybe not.*/
+      /*
+       * Built-ins (ndynam == -1) store only the procedure name.
+       *  Record constructors (ndynam < -1) do have names in lnames.
+       */
+      if (cproc->ndynam == -1)
+         fail;
       np = abs((int)cproc->nparam);
       for(j = 0; j < np; j++) {
          result = cproc->lnames[j];
@@ -1757,6 +1838,8 @@ function{1,*} paramnames(ce,i)
 
       arg = &((dptr)thePfp)[-(thePfp->pf_nargs) - 1];
       cproc = BlkD(arg[0], Proc);
+      if (cproc->ndynam == -1)   /* built-in: no parameter names */
+         fail;
       np = abs((int)cproc->nparam);
       for(j = 0; j < np; j++) {
          result = cproc->lnames[j];
@@ -2505,6 +2588,236 @@ end
 
 #endif                                  /* MultiProgram */
 
+#if COMPILER
+/*
+ * frame_proc - the procedure of the activation i levels up in co-expression
+ *  ce (the current one if ce is NULL), or NULL if there is none.  Compiled
+ *  frames name their procedure only in a program compiled with -fd.
+ */
+struct b_proc *frame_proc(dptr ce, word i)
+   {
+   struct p_frame *fp;
+   CURTSTATE_AND_CE();
+
+   if (!debug_info)
+      return NULL;
+   if (ce == NULL || BlkLoc(*ce) == BlkLoc(k_current))
+      fp = pfp;
+   else
+      fp = BlkD(*ce,Coexpr)->es_pfp;
+   while (fp != NULL && i-- > 0)
+      fp = fp->old_pfp;
+   if (fp == NULL)
+      return NULL;
+   return PFDebug(*fp)->proc;
+   }
+
+"globalnames(ce) - produce the names of identifiers global to ce"
+
+function{*} globalnames(ce)
+   if !is:null(ce) then
+      if !is:coexpr(ce) then runerr(118, ce)
+   abstract {
+      return string
+      }
+   body {
+      int j;
+
+      /*
+       * The globals display() shows come first; the rest are there
+       *  only for string invocation.
+       */
+      for (j = 0; j < n_dispglobals; j++)
+         suspend gnames[j];
+      fail;
+      }
+end
+
+"localnames(ce,i) - produce the names of local variables"
+" in the procedure activation i levels up in ce"
+
+function{*} localnames(ce,i)
+   if is:proc(ce) then {
+      abstract {
+         return string
+         }
+      inline {
+         int j, np;
+         struct b_proc *cproc = BlkD(ce, Proc);
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->ndynam; j++)
+            suspend cproc->lnames[j + np];
+         fail;
+         }
+      }
+   else {
+      if !is:null(ce) then
+         if !is:coexpr(ce) then runerr(118, ce)
+      if !def:C_integer(i,0) then
+         runerr(101, i)
+      abstract {
+         return string
+         }
+      body {
+         int j, np;
+         struct b_proc *cproc;
+
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
+         if ((cproc = frame_proc(is:null(ce) ? NULL : &ce, i)) == NULL)
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->ndynam; j++)
+            suspend cproc->lnames[j + np];
+         fail;
+         }
+      }
+end
+
+"staticnames(ce,i) - produce the names of static variables"
+" in the procedure activation i levels up in ce"
+
+function{*} staticnames(ce,i)
+   if is:proc(ce) then {
+      abstract {
+         return string
+         }
+      inline {
+         int j, np;
+         struct b_proc *cproc = BlkD(ce, Proc);
+         if (cproc->ndynam < 0)   /* C function */
+            runerr(118, ce);
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->nstatic; j++)
+            suspend cproc->lnames[j + np + cproc->ndynam];
+         fail;
+         }
+      }
+   else {
+      if !is:null(ce) then
+         if !is:coexpr(ce) then runerr(118, ce)
+      if !def:C_integer(i,0) then
+         runerr(101, i)
+      abstract {
+         return string
+         }
+      body {
+         int j, np;
+         struct b_proc *cproc;
+
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
+         if ((cproc = frame_proc(is:null(ce) ? NULL : &ce, i)) == NULL)
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < cproc->nstatic; j++)
+            suspend cproc->lnames[j + np + cproc->ndynam];
+         fail;
+         }
+      }
+end
+
+"paramnames(ce,i) - produce the names of the parameters"
+" in the procedure activation i levels up in ce"
+
+function{*} paramnames(ce,i)
+   if is:proc(ce) then {
+      abstract {
+         return string
+         }
+      inline {
+         int j, np;
+         struct b_proc *cproc = BlkD(ce, Proc);
+         /*
+          * Built-ins (ndynam == -1) store only the procedure name.
+          *  Record constructors (ndynam < -1) do have names in lnames.
+          */
+         if (cproc->ndynam == -1)
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < np; j++)
+            suspend cproc->lnames[j];
+         fail;
+         }
+      }
+   else {
+      if !is:null(ce) then
+         if !is:coexpr(ce) then runerr(118, ce)
+      if !def:C_integer(i,0) then
+         runerr(101, i)
+      abstract {
+         return string
+         }
+      body {
+         int j, np;
+         struct b_proc *cproc;
+
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
+         if ((cproc = frame_proc(is:null(ce) ? NULL : &ce, i)) == NULL)
+            fail;
+         if (cproc->ndynam == -1)   /* built-in: no parameter names */
+            fail;
+         np = abs((int)cproc->nparam);
+         for (j = 0; j < np; j++)
+            suspend cproc->lnames[j];
+         fail;
+         }
+      }
+end
+#endif                                  /* COMPILER */
+
+#if ConcurrentCOMPILER
+"keyword(kname,ce,i) - produce a keyword of ce's thread (compiler subset)"
+function{*} keyword(keyname,ce,i)
+   declare {
+      tended char *kyname;
+      }
+   abstract {
+      return any_value
+      }
+   if !cnv:C_string(keyname,kyname) then runerr(103,keyname)
+   if !is:null(ce) then
+      if !is:coexpr(ce) then runerr(118, ce)
+   if !def:C_integer(i,0) then
+      runerr(101,i)
+   body {
+      struct threadstate *tstate;
+      char *kname = kyname;
+      CURTSTATE();
+
+      tstate = curtstate;
+      if (!is:null(ce) && BlkD(ce,Coexpr)->tstate)
+         tstate = BlkD(ce,Coexpr)->tstate;
+      if (kname[0] == '&') kname++;
+
+      if (strcmp(kname,"tallocated") == 0) {
+         /*
+          * The space used in the thread's current regions, as the
+          *  interpreter reports it.
+          */
+         suspend C_integer (tstate->Curstring->free - tstate->Curstring->base) +
+            (tstate->Curblock->free - tstate->Curblock->base);
+         suspend C_integer (tstate->Curstring->free - tstate->Curstring->base);
+         suspend C_integer (tstate->Curblock->free - tstate->Curblock->base);
+         fail;
+         }
+      else if (strcmp(kname,"current") == 0) {
+         if (is:null(ce))
+            return k_current;
+         return ce;
+         }
+      runerr(205, keyname);
+      }
+end
+#endif                                  /* ConcurrentCOMPILER */
+
 #ifdef Concurrent
 
 /*
@@ -2860,7 +3173,7 @@ end
  * that releasing a mutex this thread does not hold (EPERM) can be a
  * run-time error rather than a system error.
  */
-static int unlock_mutexid(word mtx)
+int unlock_mutexid(word mtx)
 {
    if (!is_concurrent)
       return 0;
@@ -3111,7 +3424,7 @@ MissingFuncV(signal)
  * and wake any senders blocked on the old limit so they test the new one.
  * *lp is re-read after locking: the list may move while the lock waits.
  */
-static word set_queue_limit(dptr lp, word n)
+word set_queue_limit(dptr lp, word n)
 {
    struct b_list *hp = BlkD(*lp, List);
 

@@ -18,6 +18,7 @@
 /*#include "ctree.h"*/
 /*#include "ccode.h" */
 /*#include "cproto.h"*/
+/*#include "ca.h"*/
 /*#undef YYSTYPE*/
 /*#define YYSTYPE nodeptr*/
 /*#define YYMAXDEPTH 500*/
@@ -204,7 +205,8 @@ int idflag;
 #define Ustar(x1,x2)            $$ = unary_nd(x1,x2)
 #define Utilde(x1,x2)           $$ = unary_nd(x1,x2)
 #define Uunion(x1,x2)           $$ = MultiUnary(x1,x2)
-#define Var(x)                  LSym0(x) = putloc(Str0(x),0)
+#define Var(x)                  ca_ref_add((x)->n_file, Str0(x)); \
+                                LSym0(x) = putloc(Str0(x),0)
 #define While0(x1,x2)           $$ = tree5(N_Loop,x1,x1,x2,EmptyNode)
 #define While1(x1,x2,x3,x4)     $$ = tree5(N_Loop,x1,x1,x2,x4)
 %}

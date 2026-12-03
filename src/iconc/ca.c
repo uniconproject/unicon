@@ -13,6 +13,7 @@
 #define F_Peri  (01)
 #define F_Prsd  (02)
 #define F_Rslvd (04)
+#define F_Ref   (010)    /* a name used as a value, not invoked */
 /*
  * The number of buckets in the table of invocations
  */
@@ -103,6 +104,12 @@ struct bkt { /* bucket in the procedure htbl */
 char * ca_first_perifile = 0;
 static int gui_app = 0;
 static struct caf * cafs = 0;
+/*
+ * The file being translated.  A #line directive can name another file
+ * (an $include file, or __faux.icn for code that unicon generates); an
+ * invocation there belongs to the file that holds it.
+ */
+static struct caf * cur_caf = 0;
 static struct bndl * bndls = 0;
 static int max_syms_matched = 0;
 static char buf_[MaxLineLen+1] = { 0 };
@@ -145,6 +152,7 @@ static void resolve_gui_syms(void);
 static int resolve_invk(struct caf *, struct prc *, struct invk *,
    struct caf *[], struct prc *[]);
 static int resolve_invks(struct caf *, struct prc *);
+static void resolve_parsed(void);
 
 extern
 int
@@ -169,7 +177,7 @@ ca_apply_add(char * fname, struct node * node)
       }
    if (id == 0 || is_rtl_func(id))
       return 0;
-   if ((caf = caf_get_by_alias(fname)) == NULL)
+   if ((caf = caf_get_by_alias(fname)) == NULL && (caf = cur_caf) == NULL)
       return -1;
    if ((prc = caf_get_prc(caf, proc_lst->name)) == NULL)
       return -1;
@@ -335,7 +343,7 @@ ca_invk_add(char * fname, struct node * node)
       }
    if (id == 0 || is_rtl_func(id))
       return 0;
-   if ((caf = caf_get_by_alias(fname)) == NULL)
+   if ((caf = caf_get_by_alias(fname)) == NULL && (caf = cur_caf) == NULL)
       return -1;
    if ((prc = caf_get_prc(caf, proc_lst->name)) == NULL)
       return -1;
@@ -343,6 +351,35 @@ ca_invk_add(char * fname, struct node * node)
    invk->flgs = 0;
    invk->name = id;
    invk->node = node;
+   prc_add_invk(prc, invk);
+   return 0;
+}
+
+/*
+ * ca_ref_add - note a name used as a value, as in p := exbase10 or
+ *  gen(exbase10, 11213, 8).  Such a name keeps the procedure it names,
+ *  as an invocation does.
+ */
+extern
+int
+ca_ref_add(char * fname, char * id)
+{
+   struct caf * caf;
+   struct prc * prc;
+   struct invk * invk;
+   extern struct pentry * proc_lst;
+   extern int is_dcl_local(char *);
+
+   if (id == 0 || proc_lst == NULL || is_rtl_func(id) || is_dcl_local(id))
+      return 0;
+   if ((caf = caf_get_by_alias(fname)) == NULL && (caf = cur_caf) == NULL)
+      return -1;
+   if ((prc = caf_get_prc(caf, proc_lst->name)) == NULL)
+      return -1;
+   invk = alloc(sizeof(struct invk));
+   invk->flgs = F_Ref;
+   invk->name = id;
+   invk->node = NULL;
    prc_add_invk(prc, invk);
    return 0;
 }
@@ -383,6 +420,7 @@ ca_resolve(void)
    gui_app_init();
    /* printf("ca-resolve: _resolving...\n"); */
    resolve_invks(main_caf, main_prc);
+   resolve_parsed();
    report_stats();
    cleanup();
    return 0;
@@ -527,6 +565,8 @@ caf_has_posix_rec_defs(struct caf * caf)
    return (strcmp(p, "posix.icn") == 0);
 }
 
+static int nparsed = 0; /* files parsed since the start */
+
 static
 void
 caf_parse(struct caf * caf, char * sym)
@@ -534,7 +574,33 @@ caf_parse(struct caf * caf, char * sym)
    if (!caf_is_parsed(caf)) {
       parse(caf->fname, sym);
       caf_set_parsed(caf);
+      nparsed++;
       }
+}
+
+/*
+ * resolve_parsed - a parsed file brings all of its procedures and
+ *  methods into the program, also the ones that are reached only as
+ *  values, such as the methods in a class's vector table.  Resolve
+ *  the invocations in each of them, until no more files get parsed.
+ */
+static
+void
+resolve_parsed(void)
+{
+   int n;
+   struct caf * caf;
+   struct prc * prc;
+
+   do {
+      n = nparsed;
+      for (caf=cafs; caf; caf=caf->next) {
+         if (!caf_is_parsed(caf))
+            continue;
+         for (prc=caf->prcs; prc; prc=prc->next)
+            resolve_invks(caf, prc);
+         }
+      } while (n != nparsed);
 }
 
 static
@@ -689,12 +755,16 @@ static
 unsigned
 name_hash(char * name)
 {
+   int i;
    unsigned h;
 
-   h = name[0];
-   h ^= name[1];
-   h ^= name[2];
-   h ^= name[3];
+   /*
+    * The first four characters, or fewer: reading past the end of a short
+    * name such as "A" hashed it differently from one call to the next.
+    */
+   h = 0;
+   for (i = 0; i < 4 && name[i]; i++)
+      h ^= name[i];
 
    return (h & (HtblSz - 1));
 }
@@ -703,10 +773,24 @@ static
 void
 parse(char * fname, char * symname)
 {
+   struct caf * sav;
    extern void trans1(char *);
    /*fprintf(stderr, "Parsing %s to resolve symbol %s\n", fname, symname);*/
    /*printf("Parsing %s to resolve symbol %s\n", fname, symname);*/
+   sav = cur_caf;
+   cur_caf = caf_get_by_name(fname);
    trans1(fname);
+   cur_caf = sav;
+}
+
+/*
+ * ca_parse - translate the file fname given on the command line.
+ */
+extern
+void
+ca_parse(char * fname)
+{
+   parse(fname, NULL);
 }
 
 static
@@ -1122,6 +1206,11 @@ resolve_invk(struct caf * caf, struct prc * prc, struct invk * invk,
          }
       return n;
       }
+   /*
+    * A name used as a value names a procedure, not a method.
+    */
+   if (invk->flgs & F_Ref)
+      return 0;
    /*
     * check for a method of a class defined in the current caf
     */

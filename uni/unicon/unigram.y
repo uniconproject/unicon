@@ -198,6 +198,8 @@ end
 
 global outline, outcol, outfilename,package_level_syms,package_level_class_syms
 global printAST
+global iconc_selfcalls # self.A.m() calls; see SimpleInvocation()
+global iconc_fieldrefs # f(x).y; see FieldRef()
 
 procedure Progend(x1)
    static lockAST, debugAutoLock
@@ -960,15 +962,27 @@ procedure parenthesize_assign(nd)
 end
 
 procedure FieldRef(lhs, dot, rhs)
+   #
+   # iconc keeps no __m field in an instance; x.__m is the methods
+   # record that oprec(x) finds.
+   #
+   if \iconc & (type(rhs) == "token") & (rhs.s == "__m") then
+      return node("Paren", "(", node("invoke", "oprec", "(", lhs, ")"), ")")
    if /iconc | (type(lhs) ~== "treenode") then
       return Field(lhs, dot, rhs)
 
    if (lhs.label == "invoke") then {
-      tmpcount +:= 1;
-      return node("Paren", "(",
-         node("assign", "__" || tmpcount, " := ", lhs, ")", "& "),
-         node("invoke", Field("__" || tmpcount, ".", rhs))
-         )
+      #
+      # f(x).y is ((__N := f(x)) & __N.y).  If it is invoked, as in
+      # f(x).y(args), SimpleInvocation() makes the method call instead.
+      #
+      tmpcount +:= 1
+      n := node("Paren", "(",
+         node("Paren", "(", node("assign", "__" || tmpcount, " := ", lhs), ")"),
+         " & ", Field("__" || tmpcount, ".", rhs), ")")
+      /iconc_fieldrefs := table()
+      iconc_fieldrefs[n] := Field(lhs, dot, rhs)
+      return n
       }
    return Field(lhs, dot, rhs)
 end
@@ -1017,6 +1031,9 @@ procedure SimpleInvocation(expr11, lparen, args, rparen)
    if /iconc then
       return node("invoke", expr11, lparen, args, rparen)
 
+   # f(x).y(args): undo FieldRef()'s rewrite of f(x).y
+   expr11 := \(\iconc_fieldrefs)[expr11]
+
    if ((type(expr11) == "token") & (expr11.tok = IDENT)) then {
       return node("invoke", expr11, lparen, args, rparen)
       }
@@ -1032,9 +1049,24 @@ procedure SimpleInvocation(expr11, lparen, args, rparen)
                tmpcount +:= 1;
                n1 := node("Paren", "(", node("assign", "__"||tmpcount, ":=",
                   expr11.children[1]), ")")
-               return node("exprlist", "(", n1, "&",
+               n1 := node("exprlist", "(", n1, "&",
                   node("invoke", Field("__"||tmpcount, ".", expr11.children[3]),
                   lparen, args, rparen), ")")
+               #
+               # self.A.m(args) calls method m of A with self when A is a
+               # superclass, which is known only once classes are
+               # resolved; iconc_superclass_calls() then rewrites n1.
+               #
+               if expr11.children[1].label == "field" &
+                  type(expr11.children[1].children[1]) == "token" &
+                  expr11.children[1].children[1].s == "self" &
+                  type(expr11.children[1].children[3]) == "token" then {
+                  /iconc_selfcalls := table()
+                  iconc_selfcalls[n1] := [expr11.children[1].children[3],
+                     expr11.children[3], lparen, args, rparen,
+                     "__" || tmpcount]
+                  }
+               return n1
                }
             else {
                return node("invoke", expr11, lparen, args, rparen)
@@ -1068,13 +1100,13 @@ procedure SuperMethodInvok(args[])
 
    args[3].s := mangle_class_sym(args[3].s)
    args[3].s ||:= "__oprec"
-   return node("exprlist", "(", n1, ")", " & ",
+   return node("Paren", "(", node("exprlist", "(", n1, ")", " & ",
       node("Paren", lparen, node("invoke",
       Field(args[3], ".", args[5]),
       args[6], node("exprlist",
       if n1 === args[1] then args[1] else "__" || tmpcount,
       if args[7] === &null then &null else ",", args[7]), args[8]),
-      ")", ))
+      ")", )), ")")
 end
 
 procedure isloco(node, s)

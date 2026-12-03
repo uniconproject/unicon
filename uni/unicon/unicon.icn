@@ -160,12 +160,18 @@ procedure iconc_linkref_resolve(srcfname, ref)
       }
 
    #
-   # try the raw ref .icn next
+   # try the raw ref .icn next.  The interpreter links a ref.u here before
+   # the library's, and never a lone ref.icn, so a local ref.icn without
+   # its ref.u loses to a library ref.icn of the same name, as in a
+   # directory with a program called sort.icn that links the library's sort.
    #
    if f := open(ref || ".icn") then {
       close(f)
-      put(rslt, ref || ".icn")
-      return rslt
+      if not (comps[1] == "" & not (close(open(ref || ".u"))) &
+              (close(open((!lpaths | !ipaths) || sep || ref || ".icn")))) then {
+         put(rslt, ref || ".icn")
+         return rslt
+         }
       }
 
    if not (comps[1] == "") then {
@@ -202,8 +208,12 @@ procedure iconc_linkref_resolve(srcfname, ref)
    path := comps[1] || sep
    if f := open(path || base || ".icn") then {
       close(f)
-      put(rslt, (path || base || ".icn"))
-      return rslt
+      # as above, a library ref.icn wins over a lone ref.icn
+      if (close(open(path || base || ".u"))) |
+            not (close(open((!lpaths | !ipaths) || sep || ref || ".icn"))) then {
+         put(rslt, (path || base || ".icn"))
+         return rslt
+         }
       }
 
    #

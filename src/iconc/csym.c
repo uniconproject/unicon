@@ -32,6 +32,7 @@ static struct lentry    *llookup  (char *id);
 static void           opstrinv (struct implement *ip);
 static struct gentry    *putglob  (char *id,int id_type);
 static struct gentry    *try_gbl  (char *id);
+static void             hide_posix_recs (void);
 
 int max_sym = 0;  /* max number of parameter symbols in run-time routines */
 int max_prm = 0;  /* max number of parameters for any invocable routine */
@@ -171,6 +172,19 @@ static struct lentry *dcl_loc(char *name, int flag, struct lentry *next)
    else         /* previously declared as different type */
       tfatal("dcl_loc: inconsistent redeclaration", name);
    return lp;
+   }
+
+/*
+ * is_dcl_local - is id declared local, static or a parameter in the
+ *  procedure being parsed?
+ */
+int is_dcl_local(char *id)
+   {
+   struct lentry *lp;
+
+   if (proc_lst == NULL || (lp = llookup(id)) == NULL)
+      return 0;
+   return (lp->flag & (F_Dynamic | F_Static | F_Argument)) != 0;
    }
 
 /*
@@ -583,6 +597,29 @@ void resolve(struct pentry *proc)
    }
 
 /*
+ * hide_posix_recs - the records of posix.icn are there for the run-time
+ *  system, as in the interpreter, where they are not globals. Unless the
+ *  program names one, display() leaves them out.
+ */
+static void hide_posix_recs()
+   {
+   struct gentry *gp;
+   struct pentry *proc;
+   struct lentry *lp;
+   int i, j;
+
+   for (i = 0; i < GHSize; i++)
+      for (gp = ghash[i]; gp != NULL; gp = gp->blink)
+         if ((gp->flag & F_Record) && strncmp(gp->name, "posix_", 6) == 0)
+            gp->no_display = 1;
+   for (proc = proc_lst; proc != NULL; proc = proc->next)
+      for (j = 0; j < LHSize; ++j)
+         for (lp = proc->lhash[j]; lp != NULL; lp = lp->blink)
+            if (lp->flag & F_Global)
+               lp->val.global->no_display = 0;
+   }
+
+/*
  * try_glb - see if the identifier is or should be a global variable.
  */
 static struct gentry *try_gbl(char *id)
@@ -661,6 +698,8 @@ void chkstrinv()
    op_tbl_sz = 0;
    fprintf(codefile, "\nstatic B_IProc(2) init_op_tbl[OpTblSz]");
 
+   hide_posix_recs();
+
    if (str_inv) {
       /*
        * All operations must be available for string invocation. Make sure all
@@ -670,8 +709,16 @@ void chkstrinv()
        *  operations.
        */
       for (i = 0; i < IHSize; ++i)  /* built-in function table */
-         for (ip = bhash[i]; ip != NULL; ip = ip->blink)
-            try_gbl(ip->name);
+         for (ip = bhash[i]; ip != NULL; ip = ip->blink) {
+            /*
+             * A built-in the program does not name is a global only for
+             *  string invocation; display() leaves it out.
+             */
+            int named = (glookup(ip->name) != NULL);
+            gp = try_gbl(ip->name);
+            if (gp != NULL && !named)
+               gp->no_display = 1;
+            }
       for (i = 0; i < GHSize; i++)  /* global symbol table */
          for (gp = ghash[i]; gp != NULL; gp = gp->blink)
             gp->flag |= F_StrInv;

@@ -626,6 +626,19 @@ struct region {
 #endif                                  /* PatternType */
       struct tend_desc t;
       };
+
+/*
+ * The state of a procedure's initial clause.  The concurrent compiler
+ *  runs a clause once: a recursive call skips it, other threads wait
+ *  for it, and its owner finishes it when it leaves the frame early.
+ */
+   struct init_clause {
+      int done;                         /* the clause has run */
+#if ConcurrentCOMPILER
+      struct threadstate *owner;        /* the thread running it */
+      struct p_frame *frame;            /* its frame */
+#endif                                  /* ConcurrentCOMPILER */
+      };
    #endif                               /* COMPILER */
 
 /*
@@ -1099,6 +1112,7 @@ struct b_coexpr {               /* co-expression stack block */
    struct p_frame *es_pfp;      /*   current procedure frame pointer */
    char *file_name;             /*   current file name */
    word line_num;               /*   current line_number */
+   char *es_cslimit;            /*   C stack low limit in this block, or NULL */
 /* see p_frame pf below */
 #else                                   /* COMPILER */
    struct pf_marker *es_pfp;    /*   current pfp */

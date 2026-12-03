@@ -107,6 +107,8 @@ extern struct region *Public_blockregion;
 
 extern word mutexid_stringtotal;
 extern word mutexid_blocktotal;
+extern uword dead_stringtotal;
+extern uword dead_blocktotal;
 extern AtomicWord list_ser;
 extern AtomicWord intern_list_ser;
 /*
@@ -207,6 +209,9 @@ extern struct b_real realzero;          /* real zero block */
    extern dptr estatics;                /* end of static variables */
 
    extern int n_globals;                /* number of global variables */
+#if COMPILER
+   extern int n_dispglobals;            /* number of them display() shows */
+#endif                                  /* COMPILER */
    extern int n_statics;                /* number of static variables */
    extern struct b_coexpr *mainhead;    /* &main */
 
@@ -309,6 +314,7 @@ extern struct descrip amperErrno;
 #endif                                  /* ConcurrentCOMPILER */
    extern struct descrip trashcan;      /* dummy descriptor, never read */
    extern int largeints;                /* flag: large integers supported */
+   extern int typinfer;                 /* flag: compiled with type inference */
 
 #endif                                  /* COMPILER */
 

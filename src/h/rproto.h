@@ -410,6 +410,9 @@ void rusage2rec(struct rusage *usg, struct descrip *dp, struct b_record **rp);
 #if UNIX
 #define SegvAltStackSize (128 * 1024)   /* segvtrap() signal stack size */
 void            segvtrap        (int sig, siginfo_t *si, void *uc);
+#if COMPILER
+void            fpath_add       (char *dir);
+#endif                                  /* COMPILER */
 void            segv_thread_init(char *altstack, int ismain);
 int             cstack_peril    (char *mark);
 #else                                   /* UNIX */
@@ -973,6 +976,9 @@ int     ripow           (double r, C_integer n, dptr rslt);
 void    rtos            (double n,dptr dp,char *s);
 int     sig_rsm         (void);
 struct b_proc *strprc   (dptr s, C_integer arity);
+#if COMPILER
+struct b_proc *frame_proc(dptr ce, word i);
+#endif                                  /* COMPILER */
 int     subs_asgn       (dptr dest, const dptr src);
 int     tvmonitored_asgn(dptr dest, const dptr src);
 int     trcmp3          (struct dpair *dp1,struct dpair *dp2);
@@ -1109,6 +1115,7 @@ int unix_tty_set_raw            (int fd, int raw);
 
    struct b_refresh *alcrefresh (int na, int nl, int nt, int wk_sz);
    int  apply                   (dptr, dptr, dptr, continuation);
+   int  apply_self              (dptr, dptr, dptr, dptr, continuation);
    void atrace                  (void);
    void ctrace                  (void);
    void dynrec_start_set        (word);
@@ -1201,8 +1208,12 @@ int msg_receive( dptr dccp, dptr dncp, dptr msg, int timeout);
 int msg_send( dptr dccp, dptr dncp, dptr msg, int timeout);
 word get_mutex( pthread_mutexattr_t *mattr);
 word get_cv(word mtx);
+int unlock_mutexid(word mtx);
+word set_queue_limit(dptr lp, word n);
 #if COMPILER
 void init_threadheap(struct threadstate *ts, word blksiz, word strsiz);
+int init_begin(struct init_clause *c);
+void init_end(struct init_clause *c);
 #else                                   /* COMPILER */
 void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
                         struct progstate *newp);

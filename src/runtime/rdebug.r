@@ -1147,7 +1147,10 @@ oneop:
     */
 
 #if COMPILER
-   nglobals = n_globals;
+   /*
+    * Leave out the built-ins that are globals only for string invocation.
+    */
+   nglobals = n_dispglobals;
 #else                                   /* COMPILER */
    nglobals = eglobals - globals;
 #endif                                  /* COMPILER */

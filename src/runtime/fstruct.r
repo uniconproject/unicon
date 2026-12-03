@@ -1011,9 +1011,7 @@ function{1} methodnames(r, cooked_names)
       char * procname;
 
       if (is:record(r)) {
-#if !COMPILER
       char * suffix;
-#endif /* COMPILER */
       struct b_record * br;
       tended char * recnm_bgn;
       tended char * recnm_end;
@@ -1030,12 +1028,10 @@ function{1} methodnames(r, cooked_names)
          procname = StrLoc(Blk(blk,Proc)->pname);
          if (strncmp(procname, s, len))
             continue;
-#if !COMPILER
          suffix = StrLoc(Blk(blk,Proc)->pname);
          suffix += (recnm_end - s);
          if (strcmp(suffix, "__state") == 0 || strcmp(suffix, "__methods") ==0)
             continue;
-#endif                                  /* COMPILER */
          n_mthds++;
          }
       Protect(p = alclist_raw(n_mthds, n_mthds), runerr(0));
@@ -1046,12 +1042,10 @@ function{1} methodnames(r, cooked_names)
          blk = globals[i].vword.bptr;
          if (strncmp(StrLoc(Blk(blk,Proc)->pname), s, len))
             continue;
-#if !COMPILER
          suffix = StrLoc(blk->Proc.pname);
          suffix += (recnm_end - s);
          if (strcmp(suffix, "__state") == 0 || strcmp(suffix, "__methods") ==0)
             continue;
-#endif                                  /* COMPILER */
          if (cooked_names.vword.integr) {
             bp->lslots[k].dword = StrLen(blk->Proc.pname) - len;
             bp->lslots[k].vword.sptr = StrLoc(blk->Proc.pname) + len;
@@ -1079,12 +1073,10 @@ function{1} methodnames(r, cooked_names)
             continue;
          if (procname[len] != '_')
             continue;
-#if !COMPILER
          if (strcmp(procname + len, "__state") == 0)
             continue;
          if (strcmp(procname + len, "__methods") == 0)
             continue;
-#endif /* COMPILER */
          n_mthds++;
          }
       Protect(p = alclist_raw(n_mthds, n_mthds), runerr(0));
@@ -1100,12 +1092,10 @@ function{1} methodnames(r, cooked_names)
             continue;
          if (procname[len] != '_')
             continue;
-#if !COMPILER
          if (strcmp(procname + len, "__state") == 0)
             continue;
          if (strcmp(procname + len, "__methods") == 0)
             continue;
-#endif /* COMPILER */
          if (cooked_names.vword.integr) {
             bp->lslots[k].dword = StrLen(blk->Proc.pname) - len - 1;
             bp->lslots[k].vword.sptr = procname + len + 1;
@@ -2194,7 +2184,11 @@ end
 
 function{1} table(x[n])
    abstract {
-      return new table(empty_type, empty_type, type(x))
+      /*
+       * The keys, values and default all come from x; with an even
+       * number of arguments (none included) the default is &null.
+       */
+      return new table(type(x), type(x), type(x) ++ null)
       }
    inline {
       tended union block *bp;

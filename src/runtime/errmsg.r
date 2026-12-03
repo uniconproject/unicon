@@ -145,13 +145,14 @@ void err_msg(int n, dptr v)
       rt_status = RTSTATUS_RUNERROR;
 
 #ifdef Concurrent
-#if !ConcurrentCOMPILER
    /*
-    * Force all of the threads to stop before proceeding with the runtime error
+    * Force all of the threads to stop before proceeding with the runtime
+    * error, unless it is converted to failure: nothing resumes them then.
     */
+#if !ConcurrentCOMPILER
    if (is:null(curpstate->eventmask))
-      if (IntVal(kywd_err) == 0 || !err_conv)
 #endif                                  /* ConcurrentCOMPILER */
+      if (IntVal(kywd_err) == 0 || !err_conv)
          SUSPEND_THREADS();
 #endif                                  /* Concurrent */
 

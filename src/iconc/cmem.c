@@ -99,7 +99,10 @@ rec_is_obj(char * name)
 {
    int len;
 
-   if ((len = strlen(name)) < 15)
+   /*
+    * A class name of at least one character, then "__state".
+    */
+   if ((len = strlen(name)) < 8)
       return 0;
    if (strcmp("__state", (char *)(name + len - 7)) == 0)
       return 1;

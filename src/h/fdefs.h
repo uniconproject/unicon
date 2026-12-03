@@ -166,7 +166,11 @@ FncDefV(writes)
    FncDef(display,2)
    FncDef(name,1)
    FncDef(proc,2)
+#if COMPILER
+   FncDef(variable,3)
+#else                                   /* COMPILER */
    FncDef(variable,1)
+#endif                                  /* COMPILER */
 #endif                                  /* MultiProgram */
 
 /*
@@ -370,6 +374,25 @@ FncDef(fetch,2)
    FncDef(eventmask,2)
 
 #endif                                  /* MultiProgram */
+
+#if COMPILER
+   /*
+    * The compiler has one program; the procedure of an activation is
+    *  known in a program compiled with -fd.
+    */
+   FncDef(globalnames,1)
+   FncDef(localnames,2)
+   FncDef(staticnames,2)
+   FncDef(paramnames,2)
+#endif                                  /* COMPILER */
+
+#if ConcurrentCOMPILER
+   /*
+    * The concurrent compiler has threads but one program: keyword() gives
+    *  the keywords that belong to a thread.
+    */
+   FncDef(keyword,3)
+#endif                                  /* ConcurrentCOMPILER */
 
 /* SQL/ODBC database support */
 #ifdef ISQL

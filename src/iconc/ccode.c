@@ -182,6 +182,17 @@ struct freetmp *freetmp_pool = NULL;
 static char frm_prfx[PrfxSz + 1];/* prefix for procedure frame */
 static char *lastfiln;       /* last file name set in code */
 static int lastline;         /* last line number set in code */
+/*
+ * For x.m ! L the receiver x is passed as self when x.m is a method.
+ *  gen_apply() names the field node of its callee in apply_fld; the
+ *  code for that field reference leaves the location of x in
+ *  apply_rec_loc.
+ */
+static struct node *apply_nd = NULL;
+static struct node *apply_fld = NULL;
+static struct val_loc *apply_rec_loc = NULL;
+static struct val_loc *apply_keep_rec(struct val_loc *rec_loc);
+static int nargs_less_signal;  /* invoke() takes one argument fewer when r_signal is set */
 
 #ifdef OptimizePoll
 static struct code *lastpoll;
@@ -398,19 +409,31 @@ void proccode(struct pentry *proc)
       lbl = alc_lbl("end initial", 0);
       cd_add(lbl);
       cur_fnc->cursor = lbl->prev;        /* code goes before label */
+      /*
+       * See InitBegin() in rmacros.h: under the concurrent compiler a
+       *  clause runs once over all threads.
+       */
       cd = NewCode(2);
       cd->cd_id = C_If;
-      cd1 = alc_ary(1);
+      cd1 = alc_ary(3);
       cd1->ElemTyp(0) = A_Str;
-      cd1->Str(0) = "!first_time";
+      cd1->Str(0) = "!InitBegin(IC";
+      cd1->ElemTyp(1) = A_Str;
+      cd1->Str(1) = proc->prefix;
+      cd1->ElemTyp(2) = A_Str;
+      cd1->Str(2) = ")";
       cd->Cond = cd1;
       cd->ThenStmt = mk_goto(lbl);
       cd_add(cd);
-      cd = alc_ary(1);
-      cd->ElemTyp(0) = A_Str;
-      cd->Str(0) = "first_time = 0;";
-      cd_add(cd);
       bound(Tree1(n), &ignore, 1);
+      cd = alc_ary(3);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) = "InitEnd(IC";
+      cd->ElemTyp(1) = A_Str;
+      cd->Str(1) = proc->prefix;
+      cd->ElemTyp(2) = A_Str;
+      cd->Str(2) = ");";
+      cd_add(cd);
       cur_fnc->cursor = lbl;
       }
    Tree2(n)->lifetime = NULL;
@@ -1036,11 +1059,27 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 */
                struct code * cd;
                n->n_type = N_Invok; /* set node back to N_Invok */
+               /*
+                * The receiver is tested again here: r_signal no longer
+                *  holds what is_obj() said once the arguments have been
+                *  evaluated, above all in a continuation.
+                */
+               cd = alc_ary(3);
+               cd->ElemTyp(0) = A_Str;
+               if (cur_fnc == fnc_lst)
+                  cd->Str(0) = "if (!is_obj_v(r_f.t.d[";
+               else
+                  cd->Str(0) = "if (!is_obj_v((*r_pfp).t.d[";
+               cd->ElemTyp(1) = A_Intgr;
+               cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
+               cd->ElemTyp(2) = A_Str;
+               cd->Str(2) = "])) { /* adj invok args for rec-inst */";
+               cd_add(cd);
                cd = alc_ary(6);
                cd->ElemTyp(0) = A_Str;
-               cd->Str(0) = "if (r_signal == 0)/* adj invok args for rec-inst */";
+               cd->Str(0) = "";
                cd->ElemTyp(1) = A_Str;
-               cd->Str(1) = "\n      for(r_signal=";
+               cd->Str(1) = "      for(r_signal=";
                cd->ElemTyp(2) = A_Intgr;
                cd->Intgr(2) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
                cd->ElemTyp(3) = A_Str;
@@ -1061,6 +1100,15 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                   cd->Str(5) = "; r_signal++)\n         "
                      "(*r_pfp).t.d[r_signal] = (*r_pfp).t.d[r_signal+1];";
                cd_add(cd);
+               /*
+                * A record field gets one argument fewer: r_signal says
+                *  whether self was taken out, and invoke() is told.
+                */
+               cd = alc_ary(1);
+               cd->ElemTyp(0) = A_Str;
+               cd->Str(0) = "      r_signal = 1;\n      }\n   else\n      r_signal = 0;";
+               cd_add(cd);
+               nargs_less_signal = 1;
                /*
                 * Emit some info about argument-list params into the
                 * code stream. This is only a debugging convenience.
@@ -1093,6 +1141,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
             rslt = chk_alc(rslt, max_lftm(n->lifetime, n->intrnl_lftm));
             mk_callop( "invoke", DoesRet | DoesFail | DoesSusp, frst_arg, nargs,
                rslt, 0);
+            nargs_less_signal = 0;
             }
          break;
 
@@ -1402,6 +1451,11 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
              * Produce code to place return value in procedure result location.
              */
             genretval(n, Tree1(n), &proc_rslt);
+
+            /*
+             * The trace of the return gives the line of the return.
+             */
+            setloc(n);
 
             /*
              * See if a scanning environment must be restored and
@@ -2318,15 +2372,46 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    {
    struct val_loc *callee;
    struct val_loc *lst;
+   struct val_loc *self = NULL;
    struct code *arg_lst;
    struct code *on_ret;
    struct c_fnc *fnc;
+   struct tmplftm tmplftm;
+   struct node *fld;
+   struct node *sav_apply_nd = apply_nd;
+   struct node *sav_apply_fld = apply_fld;
+   struct val_loc *sav_apply_rec_loc = apply_rec_loc;
+
+   /*
+    * x.m ! L passes x as self when x.m is a method.  The translator
+    *  writes g().m ! L as ((__1 := g()) & __1.m) ! L, so look for the
+    *  field reference at the end of a conjunction.
+    */
+   fld = Tree0(n);
+   while (fld->n_type == N_InvOp && Val0(fld) == 2 && Impl1(fld)->op != NULL &&
+         strcmp(Impl1(fld)->op, "&") == 0)
+      fld = Tree3(fld);
+   apply_nd = n;
+   apply_fld = (fld->n_type == N_Field) ? fld : NULL;
+   apply_rec_loc = NULL;
 
    /*
     * Generate code to compute the two operands.
     */
 /* mdw: callee = gencode(n, Tree0(n), NULL); */
-   callee = gencode(n, Tree0(n), rslt);
+   /*
+    * The callee gets a temporary of its own that lasts until apply() is
+    *  called.  The result location cannot hold it: the list is computed
+    *  next, and its temporaries may reuse the result location, which is
+    *  not in use until apply() produces a result.
+    */
+   tmplftm.cur_status = InUse;
+   tmplftm.lifetime = n;
+   callee = gencode(n, Tree0(n), tmp_loc(alc_tmp(1, &tmplftm)));
+   self = apply_rec_loc;
+   apply_nd = sav_apply_nd;
+   apply_fld = sav_apply_fld;
+   apply_rec_loc = sav_apply_rec_loc;
    lst = gencode(n, Tree1(n), NULL);
    rslt = chk_alc(rslt, n->lifetime);
    setloc(n);
@@ -2334,7 +2419,7 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    /*
     * Construct argument list for apply().
     */
-   arg_lst = alc_ary(6);
+   arg_lst = alc_ary(self ? 8 : 6);
    arg_lst->ElemTyp(0) = A_Str;
    arg_lst->Str(0) =                   "&";
    arg_lst->ElemTyp(1) = A_ValLoc;
@@ -2347,6 +2432,12 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    arg_lst->Str(4) =                   ", &";
    arg_lst->ElemTyp(5) = A_ValLoc;
    arg_lst->ValLoc(5) =                rslt;
+   if (self) {
+      arg_lst->ElemTyp(6) = A_Str;
+      arg_lst->Str(6) =                ", &";
+      arg_lst->ElemTyp(7) = A_ValLoc;
+      arg_lst->ValLoc(7) =             self;
+      }
 
    /*
     * Generate code to call apply(). Assume the operation can suspend and
@@ -2359,7 +2450,8 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    on_ret->next = NULL;
    on_ret->prev = NULL;
    fnc = alc_fnc();          /* success continuation */
-   callo_add("apply", DoesFail | DoesRet | DoesSusp, fnc, 1, arg_lst, on_ret);
+   callo_add(self ? "apply_self" : "apply", DoesFail | DoesRet | DoesSusp, fnc,
+      1, arg_lst, on_ret);
    callc_add(fnc);
    cur_fnc = fnc;            /* subsequent code goes in the continuation */
    on_failure = &resume;
@@ -2534,6 +2626,17 @@ static struct val_loc *gen_scan(nodeptr n, struct val_loc *rslt)
             deref_cd(scan_rslt, new_subj);
          else
              cd_add(mk_cpyval(new_subj, scan_rslt));
+         /*
+          * The result of the assignment is the variable.
+          */
+         if (rslt != &ignore) {
+            cd = NewCode(2);
+            cd->cd_id = C_NamedVar;
+            rslt = chk_alc(rslt, n->lifetime);
+            cd->Rslt = rslt;
+            cd->NamedVar = subj_single;
+            cd_add(cd);
+            }
          }
       else {
          /*
@@ -2842,8 +2945,20 @@ static void mk_callop(char *oper_nm, int ret_flag, struct val_loc *arg1rslt,
       arg_lst = alc_ary(n);
       n = 0;
       if (!optim) {
-         arg_lst->ElemTyp(n) = A_Intgr;       /* number of arguments */
-         arg_lst->Intgr(n) = nargs;
+         if (nargs_less_signal) {
+            /*
+             * The argument count is nargs, less one when r_signal is set.
+             */
+            char *s = alloc(32);
+
+            sprintf(s, "%d - r_signal", nargs);
+            arg_lst->ElemTyp(n) = A_Str;
+            arg_lst->Str(n) = s;
+            }
+         else {
+            arg_lst->ElemTyp(n) = A_Intgr;    /* number of arguments */
+            arg_lst->Intgr(n) = nargs;
+            }
          ++n;
          arg_lst->ElemTyp(n) = A_Str;        /* , */
          arg_lst->Str(n) = ", ";
@@ -3107,6 +3222,8 @@ invok_method(struct node * n, struct vtbl * vtbl, struct val_loc * rslt)
          }
       }
    setloc(fld);
+   if (n == apply_fld)
+      apply_rec_loc = apply_keep_rec(rloc);
 
    /*
     * Generate code to ensure the operand is a record.
@@ -3251,6 +3368,8 @@ invok_methods(struct node * n, struct gentry ** gents, int ncls, struct val_loc 
          deref_fld(rec_loc);
       }
    setloc(fld);
+   if (n == apply_fld)
+      apply_rec_loc = apply_keep_rec(rec_loc);
    /*
     * Make sure the operand is a record.
     */
@@ -3466,6 +3585,8 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
          deref_fld(recloc);
       }
    setloc(fld);
+   if (n == apply_fld)
+      apply_rec_loc = apply_keep_rec(recloc);
 
    /*
     * Generate code for declarations and get a record block pointer that
@@ -3575,14 +3696,6 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd_add(cd);
 
    /*
-    * Emit the rec-num that we were expecting; this is for dbg only.
-    */
-   cd = alc_ary(1);
-   cd->ElemTyp(0) = A_Str;
-   cd->Str(0) = "      printf(\"rec-num: %d.\\n\",r_rp->recdesc->Proc.recnum);";
-   cd_add(cd);
-
-   /*
     * Attempt to find the field via the rtl fldlookup function.
     */
    cd = alc_ary(3);
@@ -3591,7 +3704,7 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ElemTyp(1) = A_Str;
    cd->Str(1) = Str0(fld);
    cd->ElemTyp(2) = A_Str;
-   cd->Str(2) =              "\")) < 0)";
+   cd->Str(2) =              "\")) < 0) {";
    cd_add(cd);
 
    cd = alc_ary(3);
@@ -3601,6 +3714,18 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ValLoc(1) =                   recloc;
    cd->ElemTyp(2) = A_Str;
    cd->Str(2) =                     ");";
+   cd_add(cd);
+
+   if (err_conv) {
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =           "         r_must_fail = 1;";
+      cd_add(cd);
+      }
+
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =              "         }";
    cd_add(cd);
 
    cd = alc_ary(1);
@@ -3617,6 +3742,20 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =              "   }";
    cd_add(cd);
+
+   if (err_conv) {
+      /*
+       * A field that is not there fails under error conversion.
+       */
+      cd = NewCode(2);
+      cd->cd_id = C_If;
+      cd1 = alc_ary(1);
+      cd1->ElemTyp(0) = A_Str;
+      cd1->Str(0) =               "r_must_fail";
+      cd->Cond = cd1;
+      cd->ThenStmt = sig_cd(on_failure, cur_fnc);
+      cd_add(cd);
+      }
 
    cd = alc_ary(2);
    cd->ElemTyp(0) = A_ValLoc;
@@ -3708,17 +3847,52 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
       cd_add(cd);
       }
 
+   /*
+    * A class that type inference did not see, such as one whose instance
+    *  reached here through string invocation: look the method up in the
+    *  class's vector table at run time.
+    */
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =                  "   default:";
    cd_add(cd);
+   cd = alc_ary(5);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "      if ((r_rp = vtbl_of(";
+   cd->ElemTyp(1) = A_ValLoc;
+   cd->ValLoc(1) =               recloc;
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =                  ")) != NULL && (fld_idx = fldlookup(r_rp, \"";
+   cd->ElemTyp(3) = A_Str;
+   cd->Str(3) =                  Str0(fld);
+   cd->ElemTyp(4) = A_Str;
+   cd->Str(4) =                  "\")) >= 0)";
+   cd_add(cd);
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "         r_dp = &r_rp->fields[fld_idx];";
+   cd_add(cd);
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "      else {";
+   cd_add(cd);
    cd = alc_ary(3);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =                  "      err_msg(207, &";
+   cd->Str(0) =                  "         err_msg(207, &";
    cd->ElemTyp(1) = A_ValLoc;
    cd->ValLoc(1) =               recloc;
    cd->ElemTyp(2) = A_Str;
    cd->Str(2) =                  ");";
+   cd_add(cd);
+   if (err_conv) {
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =               "         r_must_fail = 1;";
+      cd_add(cd);
+      }
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "         }";
    cd_add(cd);
 
    cd = alc_ary(1);
@@ -3730,6 +3904,17 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =              "   }";
    cd_add(cd);
+
+   if (err_conv) {
+      cd = NewCode(2);
+      cd->cd_id = C_If;
+      cd1 = alc_ary(1);
+      cd1->ElemTyp(0) = A_Str;
+      cd1->Str(0) =               "r_must_fail";
+      cd->Cond = cd1;
+      cd->ThenStmt = sig_cd(on_failure, cur_fnc);
+      cd_add(cd);
+      }
 
    cd = alc_ary(2);
    cd->ElemTyp(0) = A_ValLoc;
@@ -3835,6 +4020,23 @@ invok(struct node * p, struct node * n, struct val_loc * rslt)
    return vloc;
 }
 
+/*
+ * apply_keep_rec - copy the receiver of x.m ! L to a temporary that
+ *  lasts until apply_self() is called; the receiver's own location
+ *  may hold the callee next.
+ */
+static struct val_loc *apply_keep_rec(struct val_loc *rec_loc)
+{
+   struct tmplftm tmplftm;
+   struct val_loc *self;
+
+   tmplftm.cur_status = InUse;
+   tmplftm.lifetime = apply_nd;
+   self = tmp_loc(alc_tmp(1, &tmplftm));
+   deref_cd(rec_loc, self);
+   return self;
+}
+
 #define NodeIsFldInvok(n) ((n)->n_type == N_Invok || (n)->n_type == N_InvRec ||\
    (n)->n_type == N_InvProc || (n)->n_type == N_Apply)
 
@@ -3863,6 +4065,8 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
    rec = Tree0(n);
    fld = Tree1(n);
 
+   if (n == apply_fld)
+      p = apply_nd;      /* the callee of x.m ! L, maybe inside a & */
    if (p && NodeIsFldInvok(p)) {
       if ((tmploc = invok(p, n, rslt)) != NULL)
          return tmploc;
@@ -4060,7 +4264,7 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->ElemTyp(1) = A_Str;
       cd->Str(1) = Str0(fld);
       cd->ElemTyp(2) = A_Str;
-      cd->Str(2) = "\")) < 0)";
+      cd->Str(2) = "\")) < 0) {";
       cd_add(cd);
 
       cd = alc_ary(3);
@@ -4072,6 +4276,23 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->Str(2) =                     ");";
       cd_add(cd);
 
+      if (err_conv) {
+         /*
+          * The peephole analyzer doesn't know how to handle a goto or return
+          *  in a switch statement, so just set a flag here.  Only a field
+          *  that is not there fails; one that fldlookup() finds does not.
+          */
+         cd = alc_ary(1);
+         cd->ElemTyp(0) = A_Str;
+         cd->Str(0) =       "         r_must_fail = 1;";
+         cd_add(cd);
+         }
+
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =              "         }";
+      cd_add(cd);
+
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;
       cd->Str(0) =              "      else";
@@ -4081,17 +4302,6 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->ElemTyp(0) = A_Str;
       cd->Str(0) =              "         r_dp = &r_rp->fields[fld_idx];";
       cd_add(cd);
-
-      if (err_conv) {
-         /*
-          * The peephole analyzer doesn't know how to handle a goto or return
-          *  in a switch statement, so just set a flag here.
-          */
-         cd = alc_ary(1);
-         cd->ElemTyp(0) = A_Str;
-         cd->Str(0) =       "      r_must_fail = 1;";
-         cd_add(cd);
-         }
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;
       cd->Str(0) =              "   }";

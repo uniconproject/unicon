@@ -119,6 +119,7 @@ struct gentry {                  /* global table entry */
       } val;
    int index;                    /*   index into global array */
    int init_type;                /*   initial type if procedure */
+   int no_display;               /*   display() leaves it out */
    };
 
 /*

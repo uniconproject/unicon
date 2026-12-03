@@ -65,10 +65,15 @@ int checkOpenConsole(FILE *w, char *s)
        ((w==k_errout.fd.fp)&&(!(ConsoleFlags & StdErrRedirect)))
       )){
          w = OpenConsole();
-       if (s){
+       /*
+        * w is the console window, not a C FILE.  Consoleputc() only
+        * diverts stdout and stderr, so handing it the window calls
+        * fputc() on the window and segfaults.
+        */
+       if (w != NULL && s) {
           register word l;
           l=strlen(s);
-          for(i=0;i<l;i++) Consoleputc(s[i], w);
+          for(i=0;i<l;i++) wputc((int)s[i], (wbp)w);
           }
        return 1;
        }
@@ -264,6 +269,13 @@ int Consoleputc(int c, FILE *f)
       *ConsoleStringBufPtr = '\0';
       return 1;
       }
+   if (f == NULL) return 0;
+   /*
+    * The console window is stored in a FILE* slot.  It is not a C stream;
+    * fputc() on it segfaults, which is how a runtime error became a crash.
+    */
+   if (ConsoleBinding != NULL && f == (FILE *)ConsoleBinding)
+      return wputc(c, (wbp)f);
    if ((f == stdout && !(ConsoleFlags & StdOutRedirect)) ||
        (f == stderr && !(ConsoleFlags & StdErrRedirect))) {
       if (flog) fputc(c, flog);

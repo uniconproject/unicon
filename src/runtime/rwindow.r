@@ -563,6 +563,18 @@ void wputstr(wbp w, char *s, int len)
    char *s2 = s;
    tended struct descrip result;
 
+#ifdef ConsoleWindow
+   /*
+    * &output/&errout are marked as windows while their descriptor still
+    * holds stdout or stderr.  Do not treat that FILE as a window.
+    */
+   if (w == NULL) return;
+   if ((FILE *)w == stdout || (FILE *)w == stderr) {
+      w = (wbp)OpenConsole();
+      if (w == NULL) return;
+      }
+#endif                                  /* ConsoleWindow */
+
    /* turn off the cursor */
    hidecrsr(w->window);
 

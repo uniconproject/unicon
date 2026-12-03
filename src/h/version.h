@@ -97,8 +97,17 @@
         * Icode version 31 pads a word operand after its opcode, where
         * version 30 padded before the opcode.  The interpreter runs both.
         */
-       #define IVersion "I12.U.31" IVerSizes
-       #define IPrevVersion "I12.U.30" IVerSizes
+       #ifdef UniconUnicode
+          /*
+           * Tagged string lengths and the cset block layout differ, so
+           * Unicode icode has its own version and no previous one.
+           */
+          #define IVersion "I12.U.31u" IVerSizes
+          #define IPrevVersion IVersion
+       #else                            /* UniconUnicode */
+          #define IVersion "I12.U.31" IVerSizes
+          #define IPrevVersion "I12.U.30" IVerSizes
+       #endif                           /* UniconUnicode */
 
 #endif                                  /* COMPILER */
 

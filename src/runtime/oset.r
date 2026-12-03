@@ -19,6 +19,19 @@ operator{1} ~ compl(x)
       register int i;
       struct b_cset *cp, *cpx;
 
+#ifdef UniconUnicode
+      /*
+       * A tagged cset is complemented over every codepoint; an untagged
+       *  one keeps the 256-character complement.
+       */
+      if (BlkD(x,Cset)->nranges || (BlkD(x,Cset)->tag & Cs_Uni)) {
+         tended struct descrip cs_res;
+         if (!cs_compl(&x, &cs_res))
+            runerr(0);
+         return cs_res;
+         }
+#endif                                  /* UniconUnicode */
+
       /*
        * Allocate a new cset and then copy each cset word from x
        *  into the new cset words, complementing each bit.
@@ -160,6 +173,15 @@ operator{1} -- diff(x,y)
          struct b_cset *cp, *cpx, *cpy;
          register int i;
 
+#ifdef UniconUnicode
+         if (BlkD(x,Cset)->nranges || BlkD(y,Cset)->nranges ||
+             ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni)) {
+            tended struct descrip cs_res;
+            if (!cs_setop(&x, &y, '-', &cs_res))
+               runerr(0);
+            return cs_res;
+            }
+#endif                                  /* UniconUnicode */
          Protect(cp = alccset(), runerr(0));
          cpx = BlkD(x,Cset);  /* put after alccset() to avoid tending */
          cpy = BlkD(y,Cset);  /* put after alccset() to avoid tending */
@@ -311,6 +333,15 @@ operator{1} ** inter(x,y)
          struct b_cset *cp, *cpx, *cpy;
          register int i;
 
+#ifdef UniconUnicode
+         if (BlkD(x,Cset)->nranges || BlkD(y,Cset)->nranges ||
+             ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni)) {
+            tended struct descrip cs_res;
+            if (!cs_setop(&x, &y, '*', &cs_res))
+               runerr(0);
+            return cs_res;
+            }
+#endif                                  /* UniconUnicode */
          Protect(cp = alccset(), runerr(0));
          cpx = BlkD(x,Cset);  /* must come after alccset() */
          cpy = BlkD(y,Cset);  /* must come after alccset() */
@@ -472,6 +503,15 @@ operator{1} ++ union(x,y)
          struct b_cset *cp, *cpx, *cpy;
          register int i;
 
+#ifdef UniconUnicode
+         if (BlkD(x,Cset)->nranges || BlkD(y,Cset)->nranges ||
+             ((BlkD(x,Cset)->tag | BlkD(y,Cset)->tag) & Cs_Uni)) {
+            tended struct descrip cs_res;
+            if (!cs_setop(&x, &y, '+', &cs_res))
+               runerr(0);
+            return cs_res;
+            }
+#endif                                  /* UniconUnicode */
          Protect(cp = alccset(), runerr(0));
          cpx = BlkD(x,Cset);  /* must come after alccset() */
          cpy = BlkD(y,Cset);  /* must come after alccset() */

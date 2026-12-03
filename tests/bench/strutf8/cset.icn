@@ -1,0 +1,18 @@
+# ++, ** and -- on csets of Arabic letters and digits.
+$include "common.icn"
+
+procedure main(argv)
+   local n, a, b, c, sink, t0
+   n := iters(argv, 3000000)
+   a := letters() ++ '٠١٢٣٤٥٦٧٨٩'
+   b := 'لمنهوي' ++ '0123456789'
+   sink := 0
+   t0 := stamp()
+   every 1 to n do {
+      c := (a ++ b) -- (a ** b)
+      sink +:= *c
+      }
+   report_elapsed("cset", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

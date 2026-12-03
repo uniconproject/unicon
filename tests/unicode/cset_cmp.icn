@@ -1,0 +1,22 @@
+# === and sort compare members and ignore the tag; tables and sets
+# find a cset by its members.
+
+procedure main()
+   local L, t, S
+
+   write("tag ignored: ", if unicode('abc') === 'abc' then "yes" else "no")
+   write("tag ignored latin1: ",
+         if unicode('\xe9') === '\xe9' then "yes" else "no")
+   write("different: ", if 'ш' === 'щ' then "yes" else "no")
+   write("plain: ", if &lcase === 'abcdefghijklmnopqrstuvwxyz' then "yes"
+         else "no")
+
+   L := sort(['ш', 'é', 'b', 'aé', 'шщ', 'a'])
+   every write("sort: ", image(!L))
+
+   t := table()
+   t['шé'] := "found"
+   write("table: ", t[cset("éш")])
+   S := set('ш', 'é', cset("ш"))
+   write("set: ", *S)
+end

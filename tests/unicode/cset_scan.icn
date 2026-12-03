@@ -1,0 +1,33 @@
+# Cset functions on tagged strings test codepoints: 0-255 in the
+# bitmap, above 255 in the ranges.
+
+procedure main()
+   local s, cyr, w
+
+   cyr := 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'
+   s := "привет, мир! é"
+
+   s ? { w := tab(many(cyr)); write("many: ", w, " ", &pos) }
+   write("upto: ", upto(' ', s), " ", upto('!', s))
+   writes("upto all:")
+   every writes(" ", upto('иё', s))
+   write()
+   write("any: ", any(cyr, s), " ", (any(cyr, s, 7) | "fails"))
+   write("member: ", (member(cyr, "мир") & "yes") | "no", " ",
+         (member(cyr, "миr") & "yes") | "no")
+   write("trim: ", trim(s, ' é'))
+   write("trim both: ", trim("ёёabcёё", 'ё', 0))
+   write("bal: ", bal('р', '(', ')', s))
+   write("latin1: ", any('é', "é"), " ", any('é', unicode("\xe9z")))
+   write("tab: ", "aé" ? (tab(2), any('é')))
+   write("emoji: ", "a😀b" ? (tab(upto('😀')), move(1), any('😀')))
+
+   write("words:")
+   s := "Съешь же ещё этих мягких французских булок"
+   s ? while tab(upto(cyr ++ 'СЭФ')) do write("  ", tab(many(cyr ++ 'СЭФ')))
+
+   # an untagged subject is still tested byte by byte: its C3 A9 is
+   # not U+00E9
+   write("bytes: ", (any('é', char(16rc3) || char(16ra9)) & "match") |
+         "no match", " ", any('\xc3', char(16rc3) || char(16ra9)))
+end

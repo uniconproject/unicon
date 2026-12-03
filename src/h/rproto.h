@@ -13,6 +13,10 @@ struct astkblk  *alcactiv       (void);
 #ifdef MultiProgram
 struct b_cset   *alccset_0      (void);
 struct b_cset   *alccset_1      (void);
+#ifdef UniconUnicode
+struct b_cset   *alccset_n_0    (word n);
+struct b_cset   *alccset_n_1    (word n);
+#endif                                  /* UniconUnicode */
 #undef alcfile
 struct b_file   *alcfile        (FILE *fd,int status,dptr name);
 #define alcfile (curpstate->Alcfile)
@@ -59,6 +63,9 @@ struct b_pelem  *alcpelem_1     (word, word *);
 #endif                                  /* PatternType */
 #else                                   /* MultiProgram */
 struct b_cset   *alccset        (void);
+#ifdef UniconUnicode
+struct b_cset   *alccset_n      (word n);
+#endif                                  /* UniconUnicode */
 struct b_file   *alcfile        (FILE *fd,int status,dptr name);
 union block     *alchash        (int tcode);
 struct b_slots  *alcsegment     (word nslots);
@@ -214,6 +221,20 @@ struct descrip listtoarray(dptr l);
 void            cpslots         (dptr dp1,dptr slotptr,word i, word j);
 int             csetcmp         (unsigned int *cs1,unsigned int *cs2);
 int             cssize          (dptr dp);
+#ifdef UniconUnicode
+int             cs_cmp          (struct b_cset *b1, struct b_cset *b2);
+int             cs_compl        (dptr x, dptr d);
+int             cs_equal        (struct b_cset *b1, struct b_cset *b2);
+int             cs_from_str     (dptr s, struct b_cset *cbuf, dptr d);
+int             cs_hi_member    (struct b_cset *b, unsigned int cp);
+int             cs_nth          (struct b_cset *b, word k, unsigned int *cp);
+int             cs_setop        (dptr x, dptr y, int op, dptr d);
+int             cs_test_wide    (const unsigned char *p, int w,
+                                 struct b_cset *b);
+int             cs_tostr        (dptr c, char *sbuf, dptr d);
+int             cs_bytes        (dptr c, dptr d);
+int             cs_unicode      (dptr c, dptr d);
+#endif                                  /* UniconUnicode */
 word            cvpos           (word pos, word len);
 void            datainit        (void);
 #ifdef MultiProgram
@@ -966,6 +987,17 @@ int     kbhit           (void);
 int     nthcmp          (dptr d1,dptr d2);
 void    nxttab          (C_integer *col, dptr *tablst, dptr endlst,
                            C_integer *last, C_integer *interval);
+#ifdef UniconUnicode
+int     uq_has_high     (dptr s);
+int     uq_map          (dptr s1, dptr s2, dptr s3, dptr result);
+int     uq_map_tagged   (dptr s1, dptr s2, dptr s3, dptr result);
+int     uq_pad          (dptr s1, dptr s2, word a, word b, word n,
+                           dptr result);
+void    uq_substr       (dptr s, word from, word cnt, dptr result);
+word    uq_count        (dptr s);
+word    uq_seek_pos     (dptr s, word cp);
+void    uq_seek_note    (dptr s, word cp, word b);
+#endif                                  /* UniconUnicode */
 int     order           (dptr dp, int sortType);
 int     pathFind        (char target[], char buf[], int n);
 int     printable       (int c);

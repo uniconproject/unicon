@@ -377,6 +377,11 @@ procedure jsonify_string(s, jerror)
       esc["\\"] := "\\\\"
       }
 
+$ifdef _UNICODE
+   # JSON text is UTF-8 bytes, so scan the bytes of a tagged string.
+   # proc(, 0) reaches the builtin even if a program has its own bytes().
+   s := proc("bytes", 0)(s)
+$endif                                  # _UNICODE
    r := "\""
    s ? {
       while r ||:= tab(upto(special)) do {

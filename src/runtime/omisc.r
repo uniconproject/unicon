@@ -66,6 +66,22 @@ operator{1} * size(x)
       }
    type_case x of {
       string: inline {
+#ifdef UniconUnicode
+         /*
+          * A tagged qualifier's size means codepoints, not bytes.
+          * Cached CpCount is O(1); otherwise walk with uq_scan.
+          */
+         if (IsUniQual(x)) {
+            word uq_cnt = CpCount(x);
+            if (uq_cnt != CpCountSentinel)
+               return C_integer uq_cnt;
+            {
+            word uq_ncps;
+            uq_scan((unsigned char *)StrLoc(x), StrLen(x), &uq_ncps);
+            return C_integer uq_ncps;
+            }
+            }
+#endif                                  /* UniconUnicode */
          return C_integer StrLen(x);
          }
       list: inline {
@@ -148,6 +164,92 @@ operator{1} * size(x)
          }
       }
 end
+
+
+#ifdef UniconUnicode
+"unicode(s) - treat s as Unicode text: tag the descriptor and cache a"
+" codepoint count if the UTF-8 bytes are non-ASCII. Same bytes, new view."
+" Pure ASCII is left untagged. Already tagged: fill in a missing count."
+" For a cset, return a cset with the same members tagged as codepoints."
+
+function{1} unicode(s)
+
+   if is:cset(s) then {
+      abstract {
+         return cset
+         }
+      body {
+         tended struct descrip result;
+         if (!cs_unicode(&s, &result))
+            runerr(0);
+         return result;
+         }
+      }
+   else {
+   if !cnv:string(s) then
+      runerr(103, s)
+
+   abstract {
+      return string
+      }
+
+   body {
+      if (IsUniQual(s)) {
+         if (CpCount(s) == CpCountSentinel) {
+            word uq_ncps;
+            uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps);
+            if ((uword)uq_ncps <= CpCountMax)
+               SetCpCount(s, uq_ncps);
+            }
+         }
+      else {
+         word uq_ncps;
+         if (uq_scan((unsigned char *)StrLoc(s), StrLen(s), &uq_ncps)) {
+            SetUniQual(s);
+            if ((uword)uq_ncps <= CpCountMax)
+               SetCpCount(s, uq_ncps);
+            }
+         }
+      return s;
+      }
+   }
+end
+
+
+"bytes(s) - the byte view of s: the same bytes with the Unicode tag"
+" cleared, so * and [] count bytes. The inverse of unicode(s)."
+" For a cset, return the same members untagged (none may be above 255)."
+
+function{1} bytes(s)
+
+   if is:cset(s) then {
+      abstract {
+         return cset
+         }
+      body {
+         tended struct descrip result;
+         switch (cs_bytes(&s, &result)) {
+            case 0: runerr(0);
+            case -1: runerr(205, s);
+            }
+         return result;
+         }
+      }
+   else {
+   if !cnv:string(s) then
+      runerr(103, s)
+
+   abstract {
+      return string
+      }
+
+   body {
+      SetStrLen(s, StrLen(s));          /* full-dword write clears the tag */
+      return s;
+      }
+   }
+end
+#endif                                  /* UniconUnicode */
 
 
 "=x - tab(match(x)).  Reverses effects if resumed."
@@ -242,6 +344,40 @@ operator{*} = tabmat(x)
           * Make a copy of &pos.
           */
          i = k_pos;
+
+#ifdef UniconUnicode
+         /*
+          * On a tagged &subject, &pos counts characters: compare at the
+          * byte offset of &pos, advance &pos by the characters matched,
+          * and fail if the match would end inside a character.
+          */
+         if (IsUniQual(k_subject)) {
+            unsigned char *uq_b = (unsigned char *)StrLoc(k_subject);
+            word uq_blen = StrLen(k_subject);
+            word uq_bpos = uq_seek_pos(&k_subject, i - 1), uq_n;
+
+            if (uq_blen - uq_bpos < StrLen(x))
+               fail;
+            if (memcmp(StrLoc(x), uq_b + uq_bpos, StrLen(x)) != 0)
+               fail;
+            uq_n = uq_span(uq_b, uq_blen, uq_bpos, uq_bpos + StrLen(x));
+            if (uq_n < 0)
+               fail;
+            uq_seek_note(&k_subject, i - 1 + uq_n, uq_bpos + StrLen(x));
+            k_pos += uq_n;
+            EVVal(k_pos, E_Spos);
+
+            suspend x;
+
+            if (i > uq_count(&k_subject) + 1)
+               runerr(205, kywd_pos);
+            else {
+               k_pos = i;
+               EVVal(k_pos, E_Spos);
+               }
+            fail;
+            }
+#endif                                  /* UniconUnicode */
 
          /*
           * Fail if &subject[&pos:0] is not of sufficient length to contain x.

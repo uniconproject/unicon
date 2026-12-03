@@ -145,6 +145,11 @@ int noerrbuf;                           /* if nonzero, do not buffer stderr */
 #ifndef Concurrent
 struct descrip maps2;                   /* second cached argument of map */
 struct descrip maps3;                   /* third cached argument of map */
+#ifdef UniconUnicode
+struct descrip uqpos_str;               /* string of the last uq_seek_pos() */
+word uqpos_n = -1;                      /* its codepoint count, or -1 */
+word uqpos_cp, uqpos_b;                 /* codepoint and byte offset found */
+#endif                                  /* UniconUnicode */
 #endif /* Concurrent */
 
 #if !(defined(MultiProgram) || ConcurrentCOMPILER)
@@ -653,6 +658,11 @@ void init_threadstate( struct threadstate *ts)
    /* used in fstr.r, map() */
    ts->Maps2 = nulldesc;
    ts->Maps3 = nulldesc;
+#ifdef UniconUnicode
+   ts->Uqpos_str = nulldesc;
+   ts->Uqpos_n = -1;
+   ts->Uqpos_cp = ts->Uqpos_b = 0;
+#endif                                  /* UniconUnicode */
 
 #ifdef PosixFns
    ts->Nsaved=0;
@@ -670,8 +680,7 @@ void init_threadstate( struct threadstate *ts)
 #endif                                  /* !COMPILER */
 
    MakeInt(1, &(ts->Kywd_pos));
-   StrLen(ts->ksub) = 0;
-   StrLoc(ts->ksub) = "";
+   MakeStr("", 0, &ts->ksub);
 
    ts->Kywd_ran = zerodesc;
    IntVal(ts->Kywd_ran) = unicon_getrandom();
@@ -784,8 +793,7 @@ void init_progstate(struct progstate *pstate);
 #endif                                  /* Concurrent */
 
 #ifdef MultiProgram
-   StrLen(rootpstate.Kywd_prog) = strlen(prog_name);
-   StrLoc(rootpstate.Kywd_prog) = prog_name;
+   MakeStr(prog_name, strlen(prog_name), &rootpstate.Kywd_prog);
 
    rootpstate.Kywd_time_elsewhere = 0;
    rootpstate.Kywd_time_out = 0;
@@ -2219,8 +2227,7 @@ void datainit()
    else
 #endif                                  /* MSWindows */
    k_errout.fd.fp = stderr;
-   StrLen(k_errout.fname) = 7;
-   StrLoc(k_errout.fname) = "&errout";
+   MakeStr("&errout", 7, &k_errout.fname);
 #ifdef ConsoleWindow
    if (!(ConsoleFlags & StdErrRedirect))
       k_errout.status = Fs_Write | Fs_Window;
@@ -2235,8 +2242,7 @@ void datainit()
 #endif                                  /* MSWindows */
    if (k_input.fd.fp == NULL)
       k_input.fd.fp = stdin;
-   StrLen(k_input.fname) = 6;
-   StrLoc(k_input.fname) = "&input";
+   MakeStr("&input", 6, &k_input.fname);
 #ifdef ConsoleWindow
    if (!(ConsoleFlags & StdInRedirect))
       k_input.status = Fs_Read | Fs_Window;
@@ -2251,8 +2257,7 @@ void datainit()
 #endif                                  /* MSWindows */
    if (k_output.fd.fp == NULL)
       k_output.fd.fp = stdout;
-   StrLen(k_output.fname) = 7;
-   StrLoc(k_output.fname) = "&output";
+   MakeStr("&output", 7, &k_output.fname);
 #ifdef ConsoleWindow
    if (!(ConsoleFlags & StdOutRedirect))
       k_output.status = Fs_Write | Fs_Window;
@@ -2263,25 +2268,18 @@ void datainit()
    IntVal(kywd_pos) = 1;
    IntVal(kywd_ran) = unicon_getrandom();
 
-   StrLen(kywd_prog) = strlen(prog_name);
-   StrLoc(kywd_prog) = prog_name;
-   StrLen(k_subject) = 0;
-   StrLoc(k_subject) = "";
+   MakeStr(prog_name, strlen(prog_name), &kywd_prog);
+   MakeStr("", 0, &k_subject);
 
-   StrLen(blank) = 1;
-   StrLoc(blank) = " ";
-   StrLen(emptystr) = 0;
-   StrLoc(emptystr) = "";
+   MakeStr(" ", 1, &blank);
+   MakeStr("", 0, &emptystr);
    BlkLoc(nullptr) = (union block *)NULL;
-   StrLen(lcase) = 26;
-   StrLoc(lcase) = "abcdefghijklmnopqrstuvwxyz";
-   StrLen(letr) = 1;
-   StrLoc(letr) = "r";
+   MakeStr("abcdefghijklmnopqrstuvwxyz", 26, &lcase);
+   MakeStr("r", 1, &letr);
    IntVal(nulldesc) = 0;
    k_errorvalue = nulldesc;
    IntVal(onedesc) = 1;
-   StrLen(ucase) = 26;
-   StrLoc(ucase) = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+   MakeStr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 26, &ucase);
    IntVal(zerodesc) = 0;
 
 #ifdef MultiProgram
@@ -2423,6 +2421,9 @@ void init_progstate(struct progstate *pstate){
    pstate->Alcbignum = alcbignum_0;
 #endif                                  /* LargeInts */
    pstate->Alccset = alccset_0;
+#ifdef UniconUnicode
+   pstate->Alccset_n = alccset_n_0;
+#endif                                  /* UniconUnicode */
    pstate->Alcfile = alcfile;
    pstate->Alchash = alchash_0;
    pstate->Alcsegment = alcsegment_0;
@@ -2593,8 +2594,7 @@ struct b_coexpr
    pstate = coexp->program;
    pstate->tstate->K_current.dword = D_Coexpr;
 
-   StrLen(pstate->Kywd_prog) = strlen(prog_name);
-   StrLoc(pstate->Kywd_prog) = prog_name;
+   MakeStr(prog_name, strlen(prog_name), &pstate->Kywd_prog);
    MakeInt(hdr.trace, &(pstate->Kywd_trc));
 
    /*

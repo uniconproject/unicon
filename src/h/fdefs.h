@@ -21,6 +21,9 @@ FncDef(asin,1)
 FncDef(atan,2)
 FncDef(atanh,1)
 FncDef(bal,6)
+#ifdef UniconUnicode
+FncDef(bytes,1)
+#endif                                  /* UniconUnicode */
 FncDef(center,3)
 FncDef(char,1)
 FncDef(chdir,1)
@@ -99,6 +102,11 @@ FncDefV(table)
 FncDef(tan,1)
 FncDef(trim,3)
 FncDef(type,1)
+#ifdef UniconUnicode
+FncDef(uchar,1)
+FncDef(unicode,1)
+FncDef(uord,1)
+#endif                                  /* UniconUnicode */
 FncDef(upto,4)
 FncDef(where,1)
 FncDefV(write)

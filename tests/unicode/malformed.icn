@@ -1,0 +1,63 @@
+#
+# Malformed and truncated UTF-8 inside a tagged string: each bad byte
+# is one unit, and no walk reads past the end of the string.
+#
+procedure show(name, s)
+   local t, c
+   write(name, ": *s=", *s, " bytes=", image(string(s)))
+   t := ""
+   every c := !s do t ||:= image(c) || " "
+   write("   !s: ", t)
+   write("   s[-1]=", image(s[-1]), " s[2:0]=", image(s[2:0]))
+   write("   reverse=", image(reverse(s)))
+   t := ""
+   s ? while t ||:= image(move(1)) || " "
+   write("   move(1): ", t)
+   t := ""
+   every 1 to 50 do t ||:= (if *?s > 0 then "" else "?")
+   write("   ?s ok: ", if t == "" then "yes" else "no")
+end
+
+procedure main()
+   local s, x, y, z, i, n, junk
+
+   show("cut at end", "é\xE2")
+   show("cut by unicode()", unicode("\xC3\xA9\xE2"))
+   show("cut by concat", unicode("\xC3\xA9") || "\xE2")
+   show("bad continuation", unicode("\xC3\xA9\xF0A"))
+   s := unicode("\xC3\xA9xyz")
+   s[4] := "\xE2"
+   show("cut by assignment", s)
+   write("find in cut: ", find("\xE2", unicode("\xC3\xA9\xE2")) | "fail")
+   s := unicode("\xC3\xA9\xE2")
+   write("many in cut: ", many('\xE2', s, 2) | "fail")
+   write("match in cut: ", match("\xE2", s, 2) | "fail")
+
+   # An untagged side can hold UTF-8 bytes.
+   x := char(195) || char(169)
+   y := "ü"
+   z := x || y
+   write("raw || tagged: *z=", *z, " last=", image(z[-1]))
+   write("rescanned: *z=", *unicode(string(z)))
+   z := "\xC3" || "\xA9"
+   write("split sequence: *z=", *z)
+
+   # A collection while find() and !s are suspended can move the string.
+   s := ""
+   every 1 to 2000 do s ||:= "é中x"
+   s := unicode(s)
+   n := 0
+   every i := find("x", s || "") do {
+      every 1 to 20 do junk := repl("ab", 1000) || i
+      collect()
+      n +:= 1
+      }
+   write("find across collections: ", n)
+   z := ""
+   every c := !(s || "") do {
+      every 1 to 5 do junk := repl("ab", 1000)
+      collect()
+      z ||:= c
+      }
+   write("!s across collections: ", if z == s then "same" else "different")
+end

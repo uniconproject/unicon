@@ -117,6 +117,10 @@ int anycmpBase(dptr dp1,dptr dp2,int sortType)
          return ((lresult > 0) ? Greater : Less);
 
       case T_Cset:
+#ifdef UniconUnicode
+         if (BlkD(*dp1,Cset)->nranges || BlkD(*dp2,Cset)->nranges)
+            return cs_cmp(BlkD(*dp1,Cset), BlkD(*dp2,Cset));
+#endif                                  /* UniconUnicode */
          return csetcmp((unsigned int *)BlkD(*dp1,Cset)->bits,
                         (unsigned int *)BlkD(*dp2,Cset)->bits);
 
@@ -132,24 +136,20 @@ int anycmpBase(dptr dp1,dptr dp2,int sortType)
          if (BlkLoc(*dp1)->File.status & Fs_Window) {
             wbp w = BlkLoc(*dp1)->File.fd.wb;
             if (w->window) {
-               StrLoc(s1) = w->window->windowlabel;
-               StrLen(s1) = strlen(StrLoc(s1));
+               MakeStr(w->window->windowlabel, strlen(StrLoc(s1)), &s1);
                }
             else {
-               StrLoc(s1) = "";
-               StrLen(s1) = 0;
+               MakeStr("", 0, &s1);
                }
             ps1 = &s1;
             }
          if (BlkLoc(*dp2)->File.status & Fs_Window) {
             wbp w = BlkLoc(*dp2)->File.fd.wb;
             if (w->window) {
-               StrLoc(s2) = w->window->windowlabel;
-               StrLen(s2) = strlen(StrLoc(s2));
+               MakeStr(w->window->windowlabel, strlen(StrLoc(s2)), &s2);
                }
             else {
-               StrLoc(s2) = "";
-               StrLen(s2) = 0;
+               MakeStr("", 0, &s2);
                }
             ps2 = &s2;
             }
@@ -365,12 +365,17 @@ int equiv(dptr dp1, dptr dp2)
             /*
              * Compare the bit arrays of the csets.
              */
+#ifdef UniconUnicode
+            /* and their codepoint ranges; the tag does not count */
+            result = cs_equal(BlkD(*dp1,Cset), BlkD(*dp2,Cset));
+#else                                   /* UniconUnicode */
             result = 1;
             for (i = 0; i < CsetSize; i++)
                if (BlkD(*dp1,Cset)->bits[i] != BlkD(*dp2,Cset)->bits[i]) {
                   result = 0;
                   break;
                   }
+#endif                                  /* UniconUnicode */
          }
    else
       /*

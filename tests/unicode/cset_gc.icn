@@ -1,0 +1,25 @@
+# Codepoint csets survive collections and moves, including ones with
+# many ranges and long converted strings.
+
+procedure main()
+   local c, i, s, L, n
+
+   s := ""
+   every i := 16r400 to 16r4ff by 2 do s ||:= uchar(i)
+   c := cset(s)
+   write("ranges: ", *c)
+   L := []
+   every 1 to 2000 do put(L, c ++ cset(uchar(16r4a1)))
+   collect()
+   write("after collect: ", *L[1], " ", *L[-1],
+         " ", if L[1] === L[-1] then "same" else "differ")
+   n := 0
+   every 1 to 500 do {
+      s := string(c)
+      if *s = *c then n +:= 1
+      collect(2)
+      }
+   write("strings: ", n)
+   write("first and last: ", image(string(c)[1]), " ", image(string(c)[-1]))
+   write("image length: ", *image(c))
+end

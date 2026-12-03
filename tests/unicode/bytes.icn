@@ -1,0 +1,40 @@
+#
+# bytes(x): the byte view of a string or cset, the inverse of unicode().
+#
+procedure main()
+   local s, b, c, d
+
+   s := "سلام"                  # a tagged literal
+   b := bytes(s)
+   write(*s, " ", *b)           # 4 letters, 8 bytes
+   write(type(b))               # still a string
+   write(image(b[1]))           # the first byte of س
+   if b == s then write("same bytes")
+   write(*unicode(b))           # the text view again
+   write(unicode(b) === s)
+
+   # the content test: does s hold non-ASCII text?
+   every s := "سلام" | "hello" | bytes("مرحبا") do
+      write(image(s), if *unicode(s) ~= *bytes(s) then " text" else " ascii")
+
+   write(*bytes(2026))          # converts like string()
+   write(*bytes(""))
+
+   # a cset keeps its members and loses the tag
+   c := unicode('abc')
+   d := bytes(c)
+   write(*d, " ", image(d))
+   write(d === c)
+   c := 'é'                      # tagged: the codepoint U+00E9
+   d := bytes(c)
+   write(*d, " ", image(d))     # the byte E9, the same member
+   write(unicode(d) === c)
+
+   # a member above 255 has no byte cset
+   &error := 1
+   bytes('سلام')
+   write("error ", &errornumber)
+   &error := 1
+   bytes(~unicode(' '))
+   write("error ", &errornumber)
+end

@@ -61,6 +61,10 @@ void assign_event_functions(struct progstate *p, struct descrip cs)
 #endif                                  /* LargeInts */
    p->Alccset =
       ((Testb((word)ToAscii(E_Cset), cs)) ? alccset_1 : alccset_0);
+#ifdef UniconUnicode
+   p->Alccset_n =
+      ((Testb((word)ToAscii(E_Cset), cs)) ? alccset_n_1 : alccset_n_0);
+#endif                                  /* UniconUnicode */
 #undef alcfile
    p->Alcfile =
       ((Testb((word)ToAscii(E_File), cs)) ? alcfile_1 : alcfile);
@@ -295,7 +299,7 @@ function{0,1} EvGet(cs,vmask,flag)
             register int c;
             c = wgetevent(_w_, &curpstate->eventval, -1);
             if (c == 0) {
-               StrLen(curpstate->eventcode) = 1;
+               SetStrLen(curpstate->eventcode, 1);
                StrLoc(curpstate->eventcode) =
                   (char *)&allchars[FromAscii(E_MXevent) & 0xFF];
                return curpstate->eventcode;
@@ -462,7 +466,7 @@ void EVVariable(dptr dx, int eventcode)
       StrLoc(parent->eventval) =
          alcstr(StrLoc(parent->eventval), StrLen(parent->eventval));
       alcstr("+",1);
-      StrLen(parent->eventval)++;
+      SetStrLen(parent->eventval, StrLen(parent->eventval) + 1);
       }
    else if ((i == StaticName) || (i == LocalName) || (i == ParamName)) {
       if (!reserve(Strings, StrLen(parent->eventval) + StrLen(*procname) + 1)) {
@@ -475,7 +479,7 @@ void EVVariable(dptr dx, int eventcode)
          alcstr(StrLoc(parent->eventval), StrLen(parent->eventval));
       alcstr(scopechars+i,1);
       alcstr(StrLoc(*procname), StrLen(*procname));
-      StrLen(parent->eventval) += StrLen(*procname) + 1;
+      SetStrLen(parent->eventval, StrLen(parent->eventval) + (StrLen(*procname) + 1));
       }
    else if (i == Failed) {
       /* parent->eventval = *dx; */

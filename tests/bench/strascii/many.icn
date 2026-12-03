@@ -1,0 +1,18 @@
+# many() of a byte cset over words of an untagged ASCII &subject.
+$include "common.icn"
+
+procedure main(argv)
+   local n, s, sink, t0
+   n := iters(argv, 4000)
+   s := repl("abcdefgh ", 2000)
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      s ? while tab(many(&lcase)) do {
+         sink +:= 1
+         move(1)
+         }
+   report_elapsed("many", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

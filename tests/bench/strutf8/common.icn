@@ -1,0 +1,52 @@
+#
+# Shared helpers for UTF-8 string and cset microbenchmarks.
+# Compile from this directory so $include "common.icn" resolves.
+#
+
+# "tagged" when this file was translated with literal tagging on
+# (--enable-unicode, no -b); "bytes" with -b or without Unicode.
+procedure text_mode()
+   if *"ب" = 1 then
+      return "tagged"
+   return "bytes"
+end
+
+# CPU ms is &time; wall ms is gettimeofday() (same pairing as tests/bench).
+procedure stamp()
+   return [&time, gettimeofday()]
+end
+
+procedure wall_ms(t0, t1)
+   return ((t1.sec - t0.sec) * 1000000 + t1.usec - t0.usec) / 1000
+end
+
+procedure report_elapsed(name, n, t0)
+   local cpu, wall
+   cpu := &time - t0[1]
+   wall := wall_ms(t0[2], gettimeofday())
+   write("strutf8.", name, "  text=", text_mode(),
+         "  n=", n, "  cpu_ms=", cpu, "  wall_ms=", wall)
+end
+
+procedure iters(argv, dflt)
+   local n
+   if *argv >= 1 then {
+      n := integer(argv[1])
+      if \n & n > 0 then
+         return n
+      }
+   return dflt
+end
+
+# k copies of an Arabic sentence ("the Arabic language is a beautiful
+# language"): 24 characters, 44 bytes. Built once, outside the timed
+# loop. Whole copies keep the bytes the same in both modes.
+procedure arabic(k)
+   return repl("اللغة العربية لغة جميلة ", k)
+end
+
+# The Arabic letters as a cset literal: a tagged cset of codepoints,
+# or a byte cset of their UTF-8 bytes with -b.
+procedure letters()
+   return 'ابتثجحخدذرزسشصضطظعغفقكلمنهويةءآأإؤئى'
+end

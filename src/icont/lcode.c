@@ -33,7 +33,8 @@ static void     flushcode       (void);
 static void     intout          (int oint);
 static void     lemit           (int op,char *name);
 static void     lemitcon        (int k);
-static void     lemitin         (int op,word offset,int n,char *name);
+static void     lemitin         (int op,word offset,word n,char *name);
+static word     uniquallen      (struct centry *cp);
 static void     lemitint        (int op,word i,char *name);
 static void     lemitl          (int op,int lab,char *name);
 static void     lemitn          (int op,word n,char *name);
@@ -233,7 +234,7 @@ void gencode()
              */
             if (cp->c_flag & F_StrLit) {
                lemit(Op_Pnull,"pnull");
-               lemitin(Op_Str, cp->c_val.sval, cp->c_length, "str");
+               lemitin(Op_Str, cp->c_val.sval, uniquallen(cp), "str");
                lemit(Op_Number,"number");
                break;
                }
@@ -351,7 +352,7 @@ void gencode()
             k = getdec();
             newline();
             cp = &lctable[k];
-            lemitin(op, cp->c_val.sval, cp->c_length, name);
+            lemitin(op, cp->c_val.sval, uniquallen(cp), name);
             break;
 
          case Op_Tally:
@@ -584,11 +585,30 @@ static void lemitr(int op, word loc, char *name)
    outword(loc);
    }
 
-static void lemitin(int op, word offset, int n, char *name)
+/*
+ * uniquallen - Unicode: compute the length operand for a string
+ *  literal's Op_Str, with F_UniQual baked in if the literal was found to
+ *  contain non-ASCII bytes at translate time (tsym.c putlit). With the
+ *  feature off (ICONT_F_UniQual undefined), this is exactly cp->c_length,
+ *  unchanged -- the #ifdef here is fine unlike the ones in the runtime's
+ *  .r files, since lcode.c is plain C compiled normally, not passed
+ *  through RTT's separate preprocessing pass.
+ */
+static word uniquallen(struct centry *cp)
+   {
+   word len = (word)cp->c_length;
+#ifdef ICONT_F_UniQual
+   if (cp->c_flag & F_UniQualLit)
+      len |= ICONT_F_UniQual;
+#endif                                  /* ICONT_F_UniQual */
+   return len;
+   }
+
+static void lemitin(int op, word offset, word n, char *name)
    {
 #ifdef DeBugLinker
    if (Dflag)
-      fprintf(dbgfile, "%ld:\t%d\t%d,S+%ld\t\t\t# %s\n", (long)pc, op, n,
+      fprintf(dbgfile, "%ld:\t%d\t%ld,S+%ld\t\t\t# %s\n", (long)pc, op, (long)n,
          (long)offset, name);
 #endif                                  /* DeBugLinker */
 
@@ -616,6 +636,52 @@ static void lemitint(int op, word i, char *name)
    opndalign();
    outword(i);
    }
+
+#ifdef UniconUnicode
+/*
+ * lutf8_width - length of the well-formed UTF-8 sequence at p (n bytes
+ *  left), or 1 if there is none there.
+ */
+static int lutf8_width(unsigned char *p, word n)
+   {
+   unsigned char c = p[0];
+   int w, k;
+
+   if (c < 0xC2 || c > 0xF4)
+      return 1;
+   w = c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+   if (n < w)
+      return 1;
+   for (k = 1; k < w; k++)
+      if ((p[k] & 0xC0) != 0x80)
+         return 1;
+   if ((c == 0xE0 && p[1] < 0xA0) ||    /* overlong */
+       (c == 0xED && p[1] > 0x9F) ||    /* surrogate */
+       (c == 0xF0 && p[1] < 0x90) ||    /* overlong */
+       (c == 0xF4 && p[1] > 0x8F))      /* above U+10FFFF */
+      return 1;
+   return w;
+   }
+
+/*
+ * lutf8_has_multi - does s (n bytes) hold a well-formed multi-byte
+ *  UTF-8 sequence?
+ */
+static int lutf8_has_multi(unsigned char *s, word n)
+   {
+   word i;
+   for (i = 0; i < n; i++)
+      if (s[i] >= 0xC2 && lutf8_width(s + i, n - i) > 1)
+         return 1;
+   return 0;
+   }
+
+static int lcpcmp(const void *a, const void *b)
+   {
+   unsigned int x = *(const unsigned int *)a, y = *(const unsigned int *)b;
+   return (x > y) - (x < y);
+   }
+#endif                                  /* UniconUnicode */
 
 static void lemitcon(register int k)
    {
@@ -665,10 +731,52 @@ static void lemitcon(register int k)
       outblock(x.ovly,sizeof(double));
       }
    else if (lctable[k].c_flag & F_CsetLit) {
+#ifdef UniconUnicode
+      unsigned int *cps = NULL, cstag = 0;
+      word ncps = 0, nr = 0;
+#endif                                  /* UniconUnicode */
       for (i = 0; i < CsetSize; i++)
          csbuf[i] = 0;
       s = &lsspace[lctable[k].c_val.sval];
       i = lctable[k].c_length;
+#ifdef UniconUnicode
+      /*
+       * A literal holding a well-formed multi-byte UTF-8 sequence is
+       *  read as codepoints, stray bytes by their byte value, and
+       *  becomes a tagged cset: 0-255 in the bitmap, the rest as
+       *  ranges. Any other literal is a byte cset, as before, and so
+       *  is every literal translated with -b (no F_UniQualLit).
+       */
+      if ((lctable[k].c_flag & F_UniQualLit) &&
+          lutf8_has_multi((unsigned char *)s, i)) {
+         unsigned char *u = (unsigned char *)s;
+         unsigned int cp;
+         int w;
+         cps = (unsigned int *)alloc(i * sizeof(unsigned int) + 1);
+         cstag = 1;                     /* Cs_Uni */
+         while (i > 0) {
+            w = lutf8_width(u, i);
+            if (w > 1) {
+               cp = u[0] & (0x7F >> w);
+               for (j = 1; j < w; j++)
+                  cp = (cp << 6) | (u[j] & 0x3F);
+               }
+            else
+               cp = u[0];
+            if (cp < 256)
+               Setb(cp, csbuf);
+            else
+               cps[ncps++] = cp;
+            u += w;
+            i -= w;
+            }
+         qsort(cps, ncps, sizeof(unsigned int), lcpcmp);
+         for (i = 0; i < ncps; i++)
+            if (i == 0 || cps[i] > cps[i - 1] + 1)
+               nr++;
+         }
+      else
+#endif                                  /* UniconUnicode */
       while (i--) {
          Setb(ToAscii(*s), csbuf);
          s++;
@@ -678,6 +786,11 @@ static void lemitcon(register int k)
          if (Testb(i, csbuf))
            j++;
          }
+#ifdef UniconUnicode
+      for (i = 0; i < ncps; i++)
+         if (i == 0 || cps[i] != cps[i - 1])
+            j++;
+#endif                                  /* UniconUnicode */
 
 #ifdef DeBugLinker
       if (Dflag) {
@@ -687,8 +800,42 @@ static void lemitcon(register int k)
 #endif                                  /* DeBugLinker */
 
       outword(T_Cset);
+#ifdef UniconUnicode
+      {
+      /*
+       * Variable-size cset block: header with the block size, the
+       * bitmap, then tag, range count and the ranges (at least one
+       * slot, zero when unused).
+       */
+      unsigned int cshead[2], csr[2];
+      word slots = nr > 1 ? nr : 1, n;
+      cshead[0] = cstag;
+      cshead[1] = (unsigned int)nr;
+      outword(3 * sizeof(word) + sizeof(csbuf) + sizeof(cshead) +
+              slots * sizeof(csr));
       outword(j);                  /* cset size */
       outblock((char *)csbuf,sizeof(csbuf));
+      outblock((char *)cshead,sizeof(cshead));
+      n = 0;
+      for (i = 0; i < ncps; i++) {
+         if (i == 0 || cps[i] > cps[i - 1] + 1) {
+            if (i > 0)
+               outblock((char *)csr,sizeof(csr));
+            csr[0] = cps[i];
+            n++;
+            }
+         csr[1] = cps[i];
+         }
+      if (n == 0)
+         csr[0] = csr[1] = 0;
+      outblock((char *)csr,sizeof(csr));
+      if (cps != NULL)
+         free(cps);
+      }
+#else                                   /* UniconUnicode */
+      outword(j);                  /* cset size */
+      outblock((char *)csbuf,sizeof(csbuf));
+#endif                                  /* UniconUnicode */
 
 #ifdef DeBugLinker
       if (Dflag)

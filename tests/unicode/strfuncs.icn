@@ -1,0 +1,45 @@
+# left, right, center, repl, trim, detab, entab and map count
+# codepoints on tagged strings and never cut inside a character.
+
+procedure show(label, x)
+   write(label, ": ", x, " (", *x, ")")
+   return
+end
+
+procedure main()
+   local s
+   s := "héllo wörld ✓"
+
+   show("left5", left(s, 5))
+   show("left1", left("éa", 1))
+   show("leftpad", left("a", 4, "·"))
+   show("leftpad2", left("é", 6, "·-"))
+   show("right5", right(s, 5))
+   show("rightpad", right("é", 6, "·-"))
+   show("center", center("é", 6, "·-"))
+   show("center2", center("ab", 7, "✓"))
+   show("centercut", center(s, 3))
+   show("leftascii", left("abc", 5, "."))
+
+   show("repl", repl("é✓", 3))
+   write(repl(s, 2) == s || s)
+   show("repl0", repl("é", 0))
+
+   show("trim", trim("héllo   "))
+   show("trim0", trim("  é  ", ' ', 0))
+   show("trimset", trim("éxx", 'x'))
+   show("trimall", trim("   "))
+
+   show("detab", detab("é\tx"))
+   show("detab2", detab("✓✓\t✓", 5))
+   show("entab", entab("é       x"))
+   write(detab(entab("é       x")) == "é       x")
+
+   show("map", map("héllo", "é", "e"))
+   show("map2", map("abc", "b", "✓"))
+   show("map3", map("café", "aé", "AÉ"))
+   show("mapdup", map("ab", "aa", "xy"))
+   show("mapascii", map("Héllo"))
+   &error := 1
+   map("héllo", "é", "ab") | write("error ", &errornumber)
+end

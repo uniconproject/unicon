@@ -952,7 +952,7 @@ int interp_x(int fsig,dptr cargp)
             if (curpstate->signal > 0) {
                struct descrip val;
                StrLoc(val) = si_i2s(signalnames, curpstate->signal);
-               StrLen(val) = strlen(StrLoc(val));
+               SetStrLen(val, strlen(StrLoc(val)));
                InterpEVValD(&val,E_Signal);
                curpstate->signal = 0;
                }
@@ -1242,6 +1242,28 @@ L_areal:
 #endif                                  /* MultiProgram */
           opnd = (word)strcons + GetWord;
 
+            /*
+             * Unicode: icont (uniquallen(), lcode.c) encodes F_UniQual
+             * into this literal's length word, so the tag needs no scan
+             * here, and an untagged (ASCII) literal costs nothing extra.
+             * A tagged literal has no codepoint count yet; count it once,
+             * on this first execution, and write the count into the
+             * length word before the rewrite publishes Op_Astr, so every
+             * later push of this literal carries it and *s, s[i] and the
+             * functions that read the count do not walk the string.
+             */
+#ifdef UniconUnicode
+            if (CpCountMax > 0 && (*rsp & F_UniQual) &&
+                (*rsp & CpCountMask) == 0) {
+               word uq_ncps;
+               uq_scan((unsigned char *)opnd, *rsp & ByteLenMask, &uq_ncps);
+               if (uq_ncps > 0 && (uword)uq_ncps <= CpCountMax) {
+                  *rsp = (word)(((uword)*rsp & ~CpCountMask) |
+                     (((uword)uq_ncps << CpCountShift) & CpCountMask));
+                  ripc.opnd[-2] = *rsp;
+                  }
+               }
+#endif                                  /* UniconUnicode */
 #ifdef Concurrent
             PutInstr(Op_Astr, opnd, 2);
 #else                                   /*Concurrent*/
@@ -3160,8 +3182,7 @@ void actparent(int event)
    struct progstate *parent = curpstate->parent;
 
    curpstate->eventcount.vword.integr++;
-   StrLen(parent->eventcode) = 1;
-   StrLoc(parent->eventcode) = (char *)&allchars[FromAscii(event)&0xFF];
+   MakeStr((char *)&allchars[FromAscii(event)&0xFF], 1, &parent->eventcode);
    mt_activate(&(parent->eventcode), NULL,
                (struct b_coexpr *)curpstate->parent->Mainhead);
    }

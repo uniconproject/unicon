@@ -1,0 +1,31 @@
+#
+# Edge cases around tagged strings: an empty tagged string is not a
+# variable, move()/tab() re-read &subject when resumed, and reverse()
+# recounts when malformed bytes join into new characters.
+#
+procedure f(x)
+   return x
+end
+
+procedure main()
+   local s, r, n
+
+   s := "é"
+   s[1] := ""
+   write("empty tagged: *s=", *s)
+   &error := 1
+   (f(s) := 12345) | write("assign to empty tagged: error ", &errornumber)
+
+   &error := 1
+   "héllo" ? { move(3); (move(1) & (&subject := "é") & &fail) }
+   write("move resumed on shorter subject: error ", &errornumber)
+   &error := 1
+   "héllo" ? { tab(4); (tab(5) & (&subject := "é") & &fail) }
+   write("tab resumed on shorter subject: error ", &errornumber)
+
+   r := reverse(unicode("é" || char(169) || char(195)))
+   write("reverse joins bytes: *r=", *r, " bytes=", image(string(r)))
+   n := 0
+   every !r do n +:= 1
+   write("   !r gives ", n)
+end

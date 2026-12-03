@@ -15,6 +15,10 @@
 static void     listimage       (FILE *f,struct b_list *lp, int noimage);
 static void     printimage      (FILE *f,int c,int q);
 static char *   csname          (dptr dp);
+#ifdef UniconUnicode
+struct cs_iter { struct b_cset *b; unsigned int c; word r; int inv; };
+static int      cs_next         (struct cs_iter *it, unsigned int *cp);
+#endif                                  /* UniconUnicode */
 static int construct_funcimage(union block *pe, int aicode, int bpcode, dptr result, int index);
 static word     file_fname_nulen(char *s, word len);
 #ifdef PosixFns
@@ -158,8 +162,7 @@ int getvar(char *s, dptr vp)
    if (!debug_info)
       fatalerr(402,NULL);
 
-   StrLoc(sdp) = s;
-   StrLen(sdp) = strlen(s);
+   MakeStr(s, strlen(s), &sdp);
 #else                                   /* COMPILER */
    fp = pfp;
 #endif                                  /* COMPILER */
@@ -602,8 +605,42 @@ uword hash(dptr dp)
           *  with "..." if the cset contains more than StringLimit
           *  characters.
           */
-         putc('\'', f);
          j = StringLimit;
+#ifdef UniconUnicode
+         /*
+          * A tagged cset lists its members as UTF-8, escaped byte by
+          *  byte like a tagged string.
+          */
+         if (BlkD(*dp,Cset)->tag & Cs_Uni) {
+            unsigned int cp;
+            char ub[4];
+            int k, nb;
+            struct cs_iter it = {BlkD(*dp,Cset), 0, -1, 0};
+            /*
+             * Past half the codepoint space, show it as the complement
+             *  of its non-members, which evaluates back to the same set.
+             */
+            if (cssize(dp) > (CsMaxCp + 1) / 2) {
+               it.inv = 1;
+               fprintf(f, "~unicode(");
+               }
+            putc('\'', f);
+            while (cs_next(&it, &cp)) {
+               if (j-- <= 0) {
+                  fprintf(f, "...");
+                  break;
+                  }
+               nb = uq_encode(cp, ub);
+               for (k = 0; k < nb; k++)
+                  printimage(f, (unsigned char)ub[k], '\'');
+               }
+            putc('\'', f);
+            if (it.inv)
+               putc(')', f);
+            return;
+            }
+#endif                                  /* UniconUnicode */
+         putc('\'', f);
          for (i = 0; i < 256; i++) {
             if (Testb(i, *dp)) {
                if (j-- <= 0) {
@@ -837,8 +874,7 @@ uword hash(dptr dp)
          if (Qual(*dp)) {
             if (Blk(bp,Tvsubs)->sspos + Blk(bp,Tvsubs)->sslen - 1 >StrLen(*dp))
                return;
-            StrLen(q) = bp->Tvsubs.sslen;
-            StrLoc(q) = StrLoc(*dp) + bp->Tvsubs.sspos - 1;
+            MakeStr(StrLoc(*dp) + bp->Tvsubs.sspos - 1, bp->Tvsubs.sslen, &q);
             fprintf(f, " = ");
             outimage(f, &q, noimage);
             }
@@ -1205,7 +1241,8 @@ static void printimage(FILE *f, int c, int q)
    CURTSTATE();
 
    c = StrLoc(*dp);
-   slen = StrLen(*dp)++;
+   slen = StrLen(*dp);
+   SetStrLen(*dp, slen + 1);
    if (slen >= MaxCvtLen) {
       Protect(reserve(Strings, slen+1), return RunError);
       c = StrLoc(*dp);
@@ -2526,18 +2563,16 @@ int getimage(dptr dp1, dptr dp2)
          len = StrLen(source);
          Protect (reserve(Strings, (len << 2) + 2), return RunError);
          Protect(t = alcstr("\"", (word)(1)), return RunError);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = 1;
+         MakeStr(t, 1, dp2);
 
          while (len-- > 0)
-            StrLen(*dp2) += doimage(*s++, '"');
+            SetStrLen(*dp2, StrLen(*dp2) + (doimage(*s++, '"')));
          Protect(alcstr("\"", (word)(1)), return RunError);
-         ++StrLen(*dp2);
+         SetStrLen(*dp2, StrLen(*dp2) + 1);
          }
 
       null: {
-         StrLoc(*dp2) = "&null";
-         StrLen(*dp2) = 5;
+         MakeStr("&null", 5, dp2);
          }
 
       integer: {
@@ -2557,7 +2592,7 @@ int getimage(dptr dp1, dptr dp2)
                Protect(StrLoc(*dp2) = alcstr(sbuf,len), return RunError);
 
 
-               StrLen(*dp2) = len;
+               SetStrLen(*dp2, len);
                }
             else bigtos(&source,dp2);
             }
@@ -2577,14 +2612,63 @@ int getimage(dptr dp1, dptr dp2)
           * Check for the value of a predefined cset; use keyword name if found.
           */
          if ((csn = csname(dp1)) != NULL) {
-            StrLoc(*dp2) = csn;
-            StrLen(*dp2) = strlen(csn);
+            MakeStr(csn, strlen(csn), dp2);
             return Succeeded;
             }
          /*
           * Otherwise, describe it in terms of the character membership.
           */
 
+#ifdef UniconUnicode
+         /*
+          * A tagged cset lists its members as UTF-8, each byte imaged
+          *  as in a tagged string (at most 4 image bytes per byte).
+          */
+         if (BlkD(source,Cset)->tag & Cs_Uni) {
+            unsigned int cp;
+            char ub[4];
+            int k, nb;
+            word need = 2, pre = 0;
+            int inv = 0;
+            struct cs_iter it = {BlkD(source,Cset), 0, -1, 0};
+            /*
+             * Past half the codepoint space, image it as the complement
+             *  of its non-members, which evaluates back to the same set.
+             */
+            if (cssize(&source) > (CsMaxCp + 1) / 2) {
+               inv = it.inv = 1;
+               pre = 9;                         /* ~unicode( */
+               need += pre + 1;
+               }
+            while (cs_next(&it, &cp))
+               need += 4 * UqEncLen(cp);
+            Protect (reserve(Strings, need), return RunError);
+            if (inv) {
+               Protect(t = alcstr("~unicode('", (word)(pre + 1)),
+                       return RunError);
+               }
+            else
+               Protect(t = alcstr("'", (word)(1)), return RunError);
+            MakeStr(t, pre + 1, dp2);
+            /* nothing below collects, so the block stays put */
+            it.b = BlkD(source,Cset); it.c = 0; it.r = -1; it.inv = inv;
+            while (cs_next(&it, &cp)) {
+               nb = uq_encode(cp, ub);
+               for (k = 0; k < nb; k++)
+                  SetStrLen(*dp2, StrLen(*dp2) +
+                            doimage((unsigned char)ub[k], '\''));
+               }
+            if (inv) {
+               Protect(alcstr("')", (word)(2)), return RunError);
+               SetStrLen(*dp2, StrLen(*dp2) + 2);
+               }
+            else {
+               Protect(alcstr("'", (word)(1)), return RunError);
+               SetStrLen(*dp2, StrLen(*dp2) + 1);
+               }
+            return Succeeded;
+            }
+#endif                                  /* UniconUnicode */
          i = BlkD(source,Cset)->size;
          if (i < 0)
             i = cssize(&source);
@@ -2593,13 +2677,12 @@ int getimage(dptr dp1, dptr dp2)
          Protect (reserve(Strings, i), return RunError);
 
          Protect(t = alcstr("'", (word)(1)), return RunError);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = 1;
+         MakeStr(t, 1, dp2);
          for (i = 0; i < 256; ++i)
             if (Testb(i, source))
-               StrLen(*dp2) += doimage((char)i, '\'');
+               SetStrLen(*dp2, StrLen(*dp2) + (doimage((char)i, '\'')));
          Protect(alcstr("'", (word)(1)), return RunError);
-         ++StrLen(*dp2);
+         SetStrLen(*dp2, StrLen(*dp2) + 1);
          }
 
       file: {
@@ -2609,16 +2692,13 @@ int getimage(dptr dp1, dptr dp2)
           *  naming it and return.
           */
          if ((fd = BlkD(source,File)->fd.fp) == stdin) {
-            StrLen(*dp2) = 6;
-            StrLoc(*dp2) = "&input";
+            MakeStr("&input", 6, dp2);
             }
          else if (fd == stdout) {
-            StrLen(*dp2) = 7;
-            StrLoc(*dp2) = "&output";
+            MakeStr("&output", 7, dp2);
             }
          else if (fd == stderr) {
-            StrLen(*dp2) = 7;
-            StrLoc(*dp2) = "&errout";
+            MakeStr("&errout", 7, dp2);
             }
          else {
             /*
@@ -2643,8 +2723,7 @@ int getimage(dptr dp1, dptr dp2)
                   sprintf(sbuf, "window_-1:-1(");
                   }
                Protect(t = alcstr(sbuf, (word)(strlen(sbuf))), return RunError);
-               StrLoc(*dp2) = t;
-               StrLen(*dp2) = strlen(sbuf);
+               MakeStr(t, strlen(sbuf), dp2);
                }
             else {
 #endif                                  /* Graphics */
@@ -2677,15 +2756,14 @@ int getimage(dptr dp1, dptr dp2)
 #endif                                  /* PosixFns */
                Protect (reserve(Strings, (len << 2) + 12), return RunError);
                Protect(t = alcstr("file(", (word)(5)), return RunError);
-               StrLoc(*dp2) = t;
-               StrLen(*dp2) = 5;
+               MakeStr(t, 5, dp2);
 #ifdef Graphics
              }
 #endif                                  /* Graphics */
             while (len-- > 0)
-               StrLen(*dp2) += doimage(*s++, '\0');
+               SetStrLen(*dp2, StrLen(*dp2) + (doimage(*s++, '\0')));
             Protect(alcstr(")", (word)(1)), return RunError);
-            ++StrLen(*dp2);
+            SetStrLen(*dp2, StrLen(*dp2) + 1);
             }
          }
 
@@ -2712,7 +2790,7 @@ int getimage(dptr dp1, dptr dp2)
          Protect(t = alcstr(type, outlen), return RunError);
          StrLoc(*dp2) = t;
          Protect(alcstr(s, len), return RunError);
-         StrLen(*dp2) = len + outlen;
+         SetStrLen(*dp2, len + outlen);
          }
 
       list: {
@@ -2726,8 +2804,7 @@ int getimage(dptr dp1, dptr dp2)
                  (long)Blk(bp,List)->size);
          len = strlen(sbuf);
          Protect(t = alcstr(sbuf, len), return RunError);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = len;
+         MakeStr(t, len, dp2);
          }
 
       table: {
@@ -2741,8 +2818,7 @@ int getimage(dptr dp1, dptr dp2)
             (long)Blk(bp,Table)->size);
          len = strlen(sbuf);
          Protect(t = alcstr(sbuf, len), return RunError);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = len;
+         MakeStr(t, len, dp2);
          }
 
       set: {
@@ -2754,8 +2830,7 @@ int getimage(dptr dp1, dptr dp2)
                  (long)Blk(bp,Set)->size);
          len = strlen(sbuf);
          Protect(t = alcstr(sbuf,len), return RunError);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = len;
+         MakeStr(t, len, dp2);
          }
 
       record: {
@@ -2789,13 +2864,12 @@ int getimage(dptr dp1, dptr dp2)
          else {
             Protect(t = alcstr("record ", (word)(7)), return RunError);
             }
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = 7;
+         MakeStr(t, 7, dp2);
          Protect(alcstr(StrLoc(Blk(bp,Record)->recdesc->Proc.recname),rnlen),
                     return RunError);
-         StrLen(*dp2) += rnlen;
+         SetStrLen(*dp2, StrLen(*dp2) + (rnlen));
          Protect(alcstr(sbuf, len), return RunError);
-         StrLen(*dp2) += len;
+         SetStrLen(*dp2, StrLen(*dp2) + (len));
          }
 
       coexpr: {
@@ -2826,7 +2900,7 @@ int getimage(dptr dp1, dptr dp2)
 
          StrLoc(*dp2) = t;
          Protect(alcstr(sbuf, len), return RunError);
-         StrLen(*dp2) = numchar + len;
+         SetStrLen(*dp2, numchar + len);
          }
 
       tvmonitored:{
@@ -2834,8 +2908,7 @@ int getimage(dptr dp1, dptr dp2)
           * foreign monitored tapped variable
           */
          Protect(t = alcstr("Trapped_monitored", (word)(17)), return RunError);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = 17;
+         MakeStr(t, 17, dp2);
          }
 
 #ifdef PatternType
@@ -2860,8 +2933,7 @@ int getimage(dptr dp1, dptr dp2)
           for(i=0;i<StrLen(pimage);i++) t[len+i] = StrLoc(pimage)[i];
          }
          len += StrLen(pimage);
-         StrLoc(*dp2) = t;
-         StrLen(*dp2) = len;
+         MakeStr(t, len, dp2);
          }
 #endif                                  /* PatternType */
 
@@ -2871,8 +2943,7 @@ int getimage(dptr dp1, dptr dp2)
             sprintf(sbuf, "intarray(?)");
             len = strlen(sbuf);
             Protect(t = alcstr(sbuf, len), return RunError);
-            StrLoc(*dp2) = t;
-            StrLen(*dp2) = len;
+            MakeStr(t, len, dp2);
             }
          else
 #endif                                  /* Arrays */
@@ -2883,8 +2954,7 @@ int getimage(dptr dp1, dptr dp2)
            sprintf(sbuf, "external(%ld)",(long)BlkD(*dp1,External)->blksize);
            len = strlen(sbuf);
            Protect(t = alcstr(sbuf, len), return RunError);
-           StrLoc(*dp2) = t;
-           StrLen(*dp2) = len;
+           MakeStr(t, len, dp2);
            }
          else {
             ReturnErrVal(123, source, RunError);
@@ -2900,6 +2970,10 @@ static char *csname(dptr dp)
    {
    register int n;
 
+#ifdef UniconUnicode
+   if (BlkD(*dp,Cset)->tag & Cs_Uni)
+      return NULL;
+#endif                                  /* UniconUnicode */
    n = BlkD(*dp,Cset)->size;
    if (n < 0)
       n = cssize(dp);
@@ -2982,6 +3056,12 @@ int cssize(dptr dp)
    for (i = CsetSize; --i >= 0; )
       for (w = *wp++; w != 0; w >>= 1)
          n += (w & 1);
+#ifdef UniconUnicode
+   /* only a tagged cset presents its codepoints above 255 */
+   if (cs->tag & Cs_Uni)
+      for (i = 0; i < (int)cs->nranges; i++)
+         n += cs->range[i].to - cs->range[i].from + 1;
+#endif                                  /* UniconUnicode */
    cs->size = n;
    return n;
 }
@@ -3155,8 +3235,7 @@ void cmd_line(int argc, char **argv, dptr rslt)
     * Copy the arguments into the list
     */
    for (i = 0; i < argc; ++i) {
-      StrLen(bp->lslots[i]) = strlen(argv[i]);
-      StrLoc(bp->lslots[i]) = argv[i];
+      MakeStr(argv[i], strlen(argv[i]), &bp->lslots[i]);
       }
 
    rslt->dword = D_List;
@@ -3234,3 +3313,566 @@ int strncasecmp(char *s1, char *s2, int n)
 }
 #endif                                  /* NTGCC */
 #endif                                  /* MSDOS */
+
+#ifdef UniconUnicode
+/*
+ * Codepoint csets. A cset block holds a bitmap for 0-255 and a sorted
+ * list of disjoint, non-adjacent ranges for codepoints above 255.
+ * Cs_Uni in tag means the members are presented as codepoints (as
+ * UTF-8 when converted to a string); without it the cset is presented
+ * as bytes and only its bitmap shows.
+ */
+
+/*
+ * cs_hi_member - is codepoint cp (>= 256) in one of b's ranges?
+ */
+int cs_hi_member(struct b_cset *b, unsigned int cp)
+   {
+   word lo = 0, hi = (word)b->nranges - 1, mid;
+
+   while (lo <= hi) {
+      mid = (lo + hi) / 2;
+      if (cp < b->range[mid].from)
+         hi = mid - 1;
+      else if (cp > b->range[mid].to)
+         lo = mid + 1;
+      else
+         return 1;
+      }
+   return 0;
+   }
+
+/*
+ * cs_test_wide - is the w-byte character at p (w > 1) in b? Its
+ *  codepoint is tested in the bitmap below 256 and in the ranges
+ *  above; one above 0x10FFFF is in no cset.
+ */
+int cs_test_wide(const unsigned char *p, int w, struct b_cset *b)
+   {
+   unsigned int cp = uq_decode(p, w);
+
+   if (cp < 256)
+      return (b->bits[cp >> LogIntBits] >> (cp & BitOffMask)) & 1u;
+   if (cp > CsMaxCp)
+      return 0;
+   return cs_hi_member(b, cp);
+   }
+
+static int cs_bitcount(struct b_cset *b)
+   {
+   int i, n = 0;
+   unsigned int w;
+
+   for (i = 0; i < CsetSize; i++)
+      for (w = b->bits[i]; w != 0; w >>= 1)
+         n += (w & 1);
+   return n;
+   }
+
+static int cs_cpcmp(const void *a, const void *b)
+   {
+   unsigned int x = *(const unsigned int *)a, y = *(const unsigned int *)b;
+   return (x > y) - (x < y);
+   }
+
+/*
+ * cs_from_str - make d the cset of the characters of the tagged string
+ *  s. A malformed byte is a member by its byte value. As for a cset
+ *  literal, the result is tagged Cs_Uni only if s holds a well-formed
+ *  multi-byte sequence; stray high bytes alone (event codes such as
+ *  "\243") give a byte cset.
+ *  If cbuf is not NULL and the result needs at most one range, it is
+ *  built in cbuf; otherwise it is allocated. Returns 0 if out of memory.
+ */
+int cs_from_str(dptr s, struct b_cset *cbuf, dptr d)
+   {
+   unsigned int bits[CsetSize], stk[64], *cps = stk, *grown, cp;
+   word ncps = 0, cap = 64, nr, i, j, pos = 0, size;
+   word blen = StrLen(*s);
+   unsigned char *p = (unsigned char *)StrLoc(*s);
+   struct b_cset *b;
+   int w, multi = 0;
+
+   for (i = 0; i < CsetSize; i++)
+      bits[i] = 0;
+
+   /*
+    * Walk s before allocating anything, so it cannot move.
+    */
+   while (pos < blen) {
+      w = uq_char_width(p + pos, blen - pos);
+      cp = (w == 1) ? p[pos] : uq_decode(p + pos, w);
+      if (w > 1)
+         multi = 1;
+      pos += w;
+      if (cp < 256)
+         bits[cp >> LogIntBits] |= 1u << (cp & BitOffMask);
+      else if (cp <= CsMaxCp) {
+         if (ncps == cap) {
+            cap *= 2;
+            if (cps == stk) {
+               grown = malloc(cap * sizeof(unsigned int));
+               if (grown != NULL)
+                  memcpy(grown, stk, ncps * sizeof(unsigned int));
+               }
+            else
+               grown = realloc(cps, cap * sizeof(unsigned int));
+            if (grown == NULL) {
+               if (cps != stk) free(cps);
+               return 0;
+               }
+            cps = grown;
+            }
+         cps[ncps++] = cp;
+         }
+      }
+
+   /*
+    * Sort, then count the ranges that equal and adjacent codepoints
+    *  merge into; fill them in once the block exists.
+    */
+   qsort(cps, ncps, sizeof(unsigned int), cs_cpcmp);
+   nr = 0;
+   for (i = 0; i < ncps; i++)
+      if (i == 0 || cps[i] > cps[i - 1] + 1)
+         nr++;
+
+   if (cbuf != NULL && nr <= 1) {
+      b = cbuf;
+      b->title = T_Cset;
+      b->blksize = sizeof(struct b_cset);
+      }
+   else {
+      b = alccset_n(nr);
+      if (b == NULL) {
+         if (cps != stk) free(cps);
+         return 0;
+         }
+      }
+   for (i = 0; i < CsetSize; i++)
+      b->bits[i] = bits[i];
+   size = cs_bitcount(b);
+   j = -1;
+   for (i = 0; i < ncps; i++) {
+      if (i == 0 || cps[i] > cps[i - 1] + 1) {
+         j++;
+         b->range[j].from = cps[i];
+         }
+      b->range[j].to = cps[i];
+      }
+   for (i = 0; i < nr; i++)
+      size += b->range[i].to - b->range[i].from + 1;
+   if (nr == 0)
+      b->range[0].from = b->range[0].to = 0;
+   b->nranges = nr;
+   b->tag = multi ? Cs_Uni : 0;
+   b->size = size;
+   if (cps != stk)
+      free(cps);
+
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)b;
+   return 1;
+   }
+
+/*
+ * UTF-8 bytes needed for the codepoints from..to.
+ */
+static word cs_rangebytes(unsigned int from, unsigned int to)
+   {
+   static const unsigned int lim[] = { 0x7F, 0x7FF, 0xFFFF, 0x10FFFF };
+   word n = 0;
+   unsigned int lo = from, hi;
+   int k;
+
+   for (k = 0; k < 4 && lo <= to; k++) {
+      if (lo > lim[k])
+         continue;
+      hi = to < lim[k] ? to : lim[k];
+      n += (word)(hi - lo + 1) * (k + 1);
+      lo = hi + 1;
+      }
+   return n;
+   }
+
+/*
+ * cs_tostr - convert the tagged cset *c to a string of its members in
+ *  ascending order, as UTF-8. It is built in sbuf if sbuf is not NULL
+ *  and it fits in MaxCvtLen bytes; otherwise it is allocated in the
+ *  string region, and then *c must be tended. The result is tagged if
+ *  it has a member above 127, with its count. Returns 0 if out of
+ *  memory.
+ */
+int cs_tostr(dptr c, char *sbuf, dptr d)
+   {
+   struct b_cset *b = BlkD(*c,Cset);
+   word len = 0, n = 0, i;
+   unsigned int cp;
+   int high = 0;
+   char *q, *q0;
+
+   for (cp = 0; cp < 256; cp++)
+      if (Testb(cp, *c)) {
+         len += UqEncLen(cp);
+         n++;
+         if (cp >= 0x80) high = 1;
+         }
+   for (i = 0; i < (word)b->nranges; i++) {
+      len += cs_rangebytes(b->range[i].from, b->range[i].to);
+      n += b->range[i].to - b->range[i].from + 1;
+      high = 1;
+      }
+
+   if (sbuf != NULL && len <= MaxCvtLen)
+      q0 = sbuf;
+   else if ((q0 = alcstr(NULL, len)) == NULL)
+      return 0;
+   b = BlkD(*c,Cset);           /* may have moved */
+   q = q0;
+   for (cp = 0; cp < 256; cp++)
+      if (Testb(cp, *c))
+         q += uq_encode(cp, q);
+   for (i = 0; i < (word)b->nranges; i++)
+      for (cp = b->range[i].from; ; cp++) {
+         q += uq_encode(cp, q);
+         if (cp == b->range[i].to)
+            break;
+         }
+
+   MakeStr(q0, len, d);
+   if (high) {
+      SetUniQual(*d);
+      if ((uword)n <= CpCountMax)
+         SetCpCount(*d, n);
+      }
+   return 1;
+   }
+
+/*
+ * cs_nth - set *cp to member k (0-based, ascending) of the tagged cset
+ *  b. Fails (returns 0) if b has no member k.
+ */
+int cs_nth(struct b_cset *b, word k, unsigned int *cp)
+   {
+   unsigned int c;
+   word i, len;
+
+   for (c = 0; c < 256; c++)
+      if ((b->bits[c >> LogIntBits] >> (c & BitOffMask)) & 1u) {
+         if (k-- == 0) {
+            *cp = c;
+            return 1;
+            }
+         }
+   for (i = 0; i < (word)b->nranges; i++) {
+      len = b->range[i].to - b->range[i].from + 1;
+      if (k < len) {
+         *cp = b->range[i].from + (unsigned int)k;
+         return 1;
+         }
+      k -= len;
+      }
+   return 0;
+   }
+
+/*
+ * cs_next - next member, in ascending order, of the cset being walked
+ *  by it (start with c = 0, r = -1). Returns 0 after the last one.
+ *  With inv set, walk the non-members from 0 to CsMaxCp instead.
+ */
+static int cs_next(struct cs_iter *it, unsigned int *cp)
+   {
+   struct b_cset *b = it->b;
+
+   if (it->inv) {
+      if (it->r < 0) {
+         for (; it->c < 256; it->c++)
+            if (!((b->bits[it->c >> LogIntBits] >> (it->c & BitOffMask)) & 1u)) {
+               *cp = it->c++;
+               return 1;
+               }
+         it->r = 0;
+         }
+      /* ranges are non-adjacent, so c only ever meets one at its start */
+      while (it->c <= CsMaxCp) {
+         if (it->r < (word)b->nranges && it->c == b->range[it->r].from) {
+            it->c = b->range[it->r].to + 1;
+            it->r++;
+            continue;
+            }
+         *cp = it->c++;
+         return 1;
+         }
+      return 0;
+      }
+
+   if (it->r < 0) {
+      for (; it->c < 256; it->c++)
+         if ((b->bits[it->c >> LogIntBits] >> (it->c & BitOffMask)) & 1u) {
+            *cp = it->c++;
+            return 1;
+            }
+      it->r = 0;
+      if (b->nranges == 0)
+         return 0;
+      it->c = b->range[0].from;
+      }
+   if (it->r >= (word)b->nranges)
+      return 0;
+   *cp = it->c;
+   if (it->c == b->range[it->r].to) {
+      if (++it->r < (word)b->nranges)
+         it->c = b->range[it->r].from;
+      }
+   else
+      it->c++;
+   return 1;
+   }
+
+/*
+ * cs_unicode - make d a copy of the cset *c tagged Cs_Uni, or *c itself
+ *  if it is tagged already. *c must be tended. Returns 0 if out of
+ *  memory.
+ */
+int cs_unicode(dptr c, dptr d)
+   {
+   struct b_cset *b, *nb;
+   word i, nr;
+
+   b = BlkD(*c,Cset);
+   if (b->tag & Cs_Uni) {
+      *d = *c;
+      return 1;
+      }
+   nr = b->nranges;
+   if ((nb = alccset_n(nr)) == NULL)
+      return 0;
+   b = BlkD(*c,Cset);
+   for (i = 0; i < CsetSize; i++)
+      nb->bits[i] = b->bits[i];
+   for (i = 0; i < nr; i++)
+      nb->range[i] = b->range[i];
+   nb->nranges = nr;
+   nb->tag = Cs_Uni;
+   nb->size = -1;
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)nb;
+   return 1;
+   }
+
+/*
+ * cs_bytes - make d a copy of the cset *c without the Cs_Uni tag, or *c
+ *  itself if it is untagged. The members stay the same, and an untagged
+ *  cset holds only 0-255, so c must have no member above 255. *c must
+ *  be tended. Returns 1 on success, 0 if out of memory, and -1 if c has
+ *  a member above 255.
+ */
+int cs_bytes(dptr c, dptr d)
+   {
+   struct b_cset *b, *nb;
+   word i;
+
+   b = BlkD(*c,Cset);
+   if (!(b->tag & Cs_Uni)) {
+      *d = *c;
+      return 1;
+      }
+   if (b->nranges > 0)
+      return -1;
+   if ((nb = alccset_n(0)) == NULL)
+      return 0;
+   b = BlkD(*c,Cset);
+   for (i = 0; i < CsetSize; i++)
+      nb->bits[i] = b->bits[i];
+   nb->nranges = 0;
+   nb->tag = 0;
+   nb->size = -1;
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)nb;
+   return 1;
+   }
+
+/*
+ * cs_equal - do b1 and b2 have the same members? The tag is ignored.
+ */
+int cs_equal(struct b_cset *b1, struct b_cset *b2)
+   {
+   word i;
+
+   if (b1 == b2)
+      return 1;
+   for (i = 0; i < CsetSize; i++)
+      if (b1->bits[i] != b2->bits[i])
+         return 0;
+   if (b1->nranges != b2->nranges)
+      return 0;
+   for (i = 0; i < (word)b1->nranges; i++)
+      if (b1->range[i].from != b2->range[i].from ||
+          b1->range[i].to != b2->range[i].to)
+         return 0;
+   return 1;
+   }
+
+/*
+ * cs_cmp - order two csets as their ascending member sequences compare,
+ *  which is the order of their converted strings. Returns Less, Equal
+ *  or Greater, as csetcmp does.
+ */
+int cs_cmp(struct b_cset *b1, struct b_cset *b2)
+   {
+   word i, n;
+   unsigned int c;
+
+   if (b1 == b2)
+      return Equal;
+
+   /*
+    * First member of 0-255 that is in one cset and not the other: the
+    *  cset holding it is less if the other has any later member,
+    *  otherwise the other is a prefix of it and so is less.
+    */
+   for (c = 0; c < 256; c++) {
+      int m1 = (b1->bits[c >> LogIntBits] >> (c & BitOffMask)) & 1u;
+      int m2 = (b2->bits[c >> LogIntBits] >> (c & BitOffMask)) & 1u;
+      if (m1 != m2) {
+         struct b_cset *other = m1 ? b2 : b1;
+         unsigned int c2;
+         int later = other->nranges > 0;
+         for (c2 = c + 1; !later && c2 < 256; c2++)
+            if ((other->bits[c2 >> LogIntBits] >> (c2 & BitOffMask)) & 1u)
+               later = 1;
+         if (m1)
+            return later ? Less : Greater;
+         else
+            return later ? Greater : Less;
+         }
+      }
+
+   /*
+    * Same bitmap: compare the range lists the same way.
+    */
+   n = b1->nranges < b2->nranges ? b1->nranges : b2->nranges;
+   for (i = 0; i < n; i++) {
+      struct b_csrange *r1 = &b1->range[i], *r2 = &b2->range[i];
+      if (r1->from != r2->from)
+         /* the lower start is a member the other lacks; it has later
+            members of its own, so the lower start is less */
+         return r1->from < r2->from ? Less : Greater;
+      if (r1->to != r2->to) {
+         /* the shorter range ends first; the longer one's next member
+            is compared with what follows the shorter one */
+         if (r1->to < r2->to)
+            return (i + 1 < (word)b1->nranges) ? Greater : Less;
+         else
+            return (i + 1 < (word)b2->nranges) ? Less : Greater;
+         }
+      }
+   if (b1->nranges == b2->nranges)
+      return Equal;
+   return b1->nranges < b2->nranges ? Less : Greater;
+   }
+
+/*
+ * cs_merge - combine the sorted, disjoint, non-adjacent range lists a
+ *  and b by op ('+' union, '*' intersection, '-' a without b) into out,
+ *  and return the number of ranges. With out NULL, only count them.
+ *  The result is sorted, disjoint and non-adjacent too.
+ */
+static word cs_merge(int op, struct b_csrange *a, word na,
+                     struct b_csrange *b, word nb, struct b_csrange *out)
+   {
+   word i = 0, j = 0, n = 0;
+   int ina = 0, inb = 0, in, was = 0;
+   unsigned int ea, eb, at, start = 0;
+
+   for (;;) {
+      /* next boundary in each list: a start, or one past an end */
+      ea = (i < na) ? (ina ? a[i].to + 1 : a[i].from) : CsMaxCp + 2;
+      eb = (j < nb) ? (inb ? b[j].to + 1 : b[j].from) : CsMaxCp + 2;
+      if (ea > CsMaxCp + 1 && eb > CsMaxCp + 1)
+         break;
+      at = ea < eb ? ea : eb;
+      if (ea == at) {
+         if (ina) i++;
+         ina = !ina;
+         }
+      if (eb == at) {
+         if (inb) j++;
+         inb = !inb;
+         }
+      switch (op) {
+         case '+': in = ina || inb; break;
+         case '*': in = ina && inb; break;
+         default:  in = ina && !inb; break;
+         }
+      if (in && !was)
+         start = at;
+      else if (!in && was) {
+         if (out != NULL) {
+            out[n].from = start;
+            out[n].to = at - 1;
+            }
+         n++;
+         }
+      was = in;
+      }
+   return n;
+   }
+
+/*
+ * cs_setop - make d the cset x op y, op being '+' (++), '*' (**) or
+ *  '-' (--), for csets that have ranges or a tag. The result is tagged
+ *  if either operand is. x and y must be tended. Returns 0 if out of
+ *  memory.
+ */
+int cs_setop(dptr x, dptr y, int op, dptr d)
+   {
+   struct b_cset *bx = BlkD(*x,Cset), *by = BlkD(*y,Cset), *b;
+   word nr, i;
+
+   nr = cs_merge(op, bx->range, bx->nranges, by->range, by->nranges, NULL);
+   if ((b = alccset_n(nr)) == NULL)
+      return 0;
+   bx = BlkD(*x,Cset);          /* may have moved */
+   by = BlkD(*y,Cset);
+   for (i = 0; i < CsetSize; i++)
+      switch (op) {
+         case '+': b->bits[i] = bx->bits[i] | by->bits[i]; break;
+         case '*': b->bits[i] = bx->bits[i] & by->bits[i]; break;
+         default:  b->bits[i] = bx->bits[i] & ~by->bits[i]; break;
+         }
+   cs_merge(op, bx->range, bx->nranges, by->range, by->nranges, b->range);
+   b->nranges = nr;
+   b->tag = (bx->tag | by->tag) & Cs_Uni;
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)b;
+   return 1;
+   }
+
+/*
+ * cs_compl - make d the complement of the cset x, which has ranges or a
+ *  tag: every codepoint from 0 to CsMaxCp that x lacks. The tag is kept.
+ *  x must be tended. Returns 0 if out of memory.
+ */
+int cs_compl(dptr x, dptr d)
+   {
+   struct b_csrange all;
+   struct b_cset *bx = BlkD(*x,Cset), *b;
+   word nr, i;
+
+   all.from = 256;
+   all.to = CsMaxCp;
+   nr = cs_merge('-', &all, 1, bx->range, bx->nranges, NULL);
+   if ((b = alccset_n(nr)) == NULL)
+      return 0;
+   bx = BlkD(*x,Cset);          /* may have moved */
+   for (i = 0; i < CsetSize; i++)
+      b->bits[i] = ~bx->bits[i];
+   cs_merge('-', &all, 1, bx->range, bx->nranges, b->range);
+   b->nranges = nr;
+   b->tag = bx->tag & Cs_Uni;
+   d->dword = D_Cset;
+   BlkLoc(*d) = (union block *)b;
+   return 1;
+   }
+#endif                                  /* UniconUnicode */

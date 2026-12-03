@@ -1,0 +1,15 @@
+# upto() of a byte cset across a long untagged ASCII string.
+$include "common.icn"
+
+procedure main(argv)
+   local n, s, sink, t0
+   n := iters(argv, 1500)
+   s := ascii(20000)
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      every sink +:= upto('aeiou', s)
+   report_elapsed("upto", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

@@ -102,8 +102,7 @@ int pnsize = (sizeof(pntab) / sizeof(struct pstrnm)) - 1;
  * blankcs; a cset consisting solely of ' '.
  */
 struct b_cset  blankcs = {
-   T_Cset,
-   1,
+   CsetHdr(1),
 #if !EBCDIC
    cset_display(0, 0, 01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 #else                                   /* EBCDIC */
@@ -115,8 +114,7 @@ struct b_cset  blankcs = {
  * lparcs; a cset consisting solely of '('.
  */
 struct b_cset  lparcs = {
-   T_Cset,
-   1,
+   CsetHdr(1),
 #if !EBCDIC
    cset_display(0, 0, 0400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 #else                                   /* EBCDIC */
@@ -128,8 +126,7 @@ struct b_cset  lparcs = {
  * rparcs; a cset consisting solely of ')'.
  */
 struct b_cset  rparcs = {
-   T_Cset,
-   1,
+   CsetHdr(1),
 #if !EBCDIC
    cset_display(0, 0, 01000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 #else                                   /* EBCDIC */
@@ -143,23 +140,23 @@ struct b_cset  rparcs = {
  * a global way to get to these, and under COMPILER rtt may not generate
  * them at all. So here they are again.
  */
-struct b_cset k_digits = {T_Cset, 10,
+struct b_cset k_digits = {CsetHdr(10),
    cset_display(0, 0, 0,0x3ff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
    };
-struct b_cset k_lcase = {T_Cset, 26,
+struct b_cset k_lcase = {CsetHdr(26),
    cset_display(0, 0, 0, 0, 0, 0,0xfffe,0x7ff, 0, 0, 0, 0, 0, 0, 0, 0)
    };
-struct b_cset k_ucase = {T_Cset, 26,
+struct b_cset k_ucase = {CsetHdr(26),
    cset_display(0, 0, 0, 0,0xfffe,0x7ff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
    };
-struct b_cset k_letters = {T_Cset, 52,
+struct b_cset k_letters = {CsetHdr(52),
    cset_display(0, 0, 0, 0,0xfffe,0x7ff,0xfffe,0x7ff, 0, 0, 0, 0, 0, 0, 0, 0)
    };
-struct b_cset k_ascii = {T_Cset, 128,
+struct b_cset k_ascii = {CsetHdr(128),
    cset_display(0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,
                 0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0)
     };
-struct b_cset k_cset = {T_Cset, 256,
+struct b_cset k_cset = {CsetHdr(256),
    cset_display(0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,
                 0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff)
    };

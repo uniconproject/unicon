@@ -51,6 +51,7 @@ link basename, io, paths
 
 $define MERRADDRESS "jeffery@cs.nmt.edu"
 global merrflag, merraddress, uni_predefs
+global bytelits # -b: pass -b to icont so literals stay byte strings
 
 $ifdef _MS_WINDOWS_NT
 $define PATHCHAR "\\"
@@ -370,7 +371,7 @@ end
 procedure unicon_usage(continue_flag)
    local f, msg
    if \continue_flag then f := iwrite else f := istop
-   msg := "Usage: unicon [-cBCstuEGyZMhRK] [-Dsym=val] [-f[adelns]...] [-o ofile]\n   _
+   msg := "Usage: unicon [-bcBCstuEGyZMhRK] [-Dsym=val] [-f[adelns]...] [-o ofile]\n   _
             [-nofs] [-help] [-version] [-features] [-v i] file... [-x args]"
    f(msg)
 end
@@ -379,6 +380,7 @@ procedure unicon_help()
    unicon_usage(1)
    every iwrite ( ! [
    "options may be one of:",
+   "   -b          : keep string and cset literals as bytes (no Unicode tag)",
    "   -B          : bundle VM (iconx) into executable",
    "   -c          : compile only, do not link",
    "   -C          : generate (optimized) C code executable",
@@ -590,6 +592,8 @@ procedure unicon(argv)
                      }
                   }
                "-O": optimize := 1
+               # -b goes to icont only; iconc never tags literals
+               "-b": bytelits := "-b "
                # -I and -L: add argv[i+1] to LPATH or IPATH, respectively
                "-I"|"-L": {
                   if argv[i] == "-I" then thepath := "LPATH" else thepath := "IPATH"
@@ -678,7 +682,7 @@ procedure unicon(argv)
             wilog := tempname("uni",".tmp",,)
             cmd ||:= " -l "|| wilog
             }
-         cmd ||:= " -c "||icontopt||" -O "|| quotes(yyfilename) ||" "
+         cmd ||:= " -c "||icontopt||(\bytelits|"")||" -O "|| quotes(yyfilename) ||" "
          if /yydbg then {
             tmpname := tempname("uni",,,5)
             yyout := open(tmpname, "w") |
@@ -1009,7 +1013,7 @@ procedure icont(argstr,prefix)
    if \logger then
       remove(logger) | write( logger, " - log not removed.")
 
-   rv := mysystem((\prefix|"") || trans || icontopt || argstr)
+   rv := mysystem((\prefix|"") || trans || icontopt || (\bytelits|"") || argstr)
    if \flog then {
       if \logger then {
          if myfile := open(logger) then {

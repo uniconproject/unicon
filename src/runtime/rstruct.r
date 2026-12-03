@@ -235,6 +235,13 @@ int cphash(dptr dp1, dptr dp2, word n, int tcode)
     */
    for (i = 0; i < HSegs && (seg = BlkPH(dst,Set,hdir)[i]) != NULL; i++)
       for (slotnum = segsize[i] - 1; slotnum >= 0; slotnum--)  {
+         /*
+          * A table's empty slot points at its header, and the copied
+          * slot still points at the source's: point it at the new one,
+          * or the copy keeps the source table alive.
+          */
+         if (tcode == T_Table && BlkType(seg->hslots[slotnum]) == T_Table)
+            seg->hslots[slotnum] = dst;
          prev = NULL;
          for (ep = (struct b_selem *)seg->hslots[slotnum];
               ep != NULL && BlkType(ep) != T_Table;

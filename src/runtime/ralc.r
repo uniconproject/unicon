@@ -170,8 +170,19 @@ alcbignum_macro(alcbignum,0)
 #endif                                  /* LargeInts */
 
 #ifdef Concurrent
+/*
+ * Make *q a message queue: an empty list with room for size values and its
+ * own mutex and condition variables.  Getting those can wait counted out,
+ * and a collection could then move the list, so get them before the list.
+ */
 int alcce_q(dptr q, int size){
    struct b_list *hp;
+   word mtx, cvfull, cvempty;
+
+   mtx = get_mutex(&rmtx_attr);
+   cvfull = get_cv(mtx);
+   cvempty = get_cv(mtx);
+
    /*
     * Start with a few slots; c_put() grows the list as needed, and max
     * (not the slot count) is the queue's limit.
@@ -179,45 +190,75 @@ int alcce_q(dptr q, int size){
    if((hp = alclist(-1, CE_QUEUE_SLOTS)) == NULL)
       return Failed;
 
-   MUTEX_INITBLK(hp);
+   hp->mutexid = mtx;
+   hp->shared = 1;
+   hp->cvfull = cvfull;
+   hp->cvempty = cvempty;
+   hp->full = 0;
+   hp->empty = 0;
+   hp->max = size;
    BlkLoc(*q) = (union block *) hp;
    (*q).dword = D_List;
-   hp->max = size;
-   CV_INITBLK(hp);
    return Succeeded;
 }
 
-int alcce_queues(struct b_coexpr *ep){
+/*
+ * Make the message queues of co-expression ep (inbox, outbox and cequeue)
+ * if it has none yet.  Most co-expressions never send or receive a
+ * message, so CE_QUEUES() calls this the first time one is needed, not
+ * when the co-expression is made; a thread gets its queues when it
+ * starts.  cequeue is set last, with a release store, so a co-expression
+ * whose cequeue is a list has all three (CE_QUEUES_READY()).
+ */
+int ce_queues(struct b_coexpr *ep){
+   tended struct descrip cq;
+   int rv = Succeeded;
+
+   MUTEX_LOCKID_CONTROLLED(MTX_CEQUEUES);
+   if (ep->cequeue.dword != D_List) {
+      /*
+       * Make sure we have enough memory for all queues all at once to
+       * avoid multiple GC if we are at the end of a region.
+       */
+      cq = nulldesc;
+      if (!reserve(Blocks, (word)(
+                   sizeof(struct b_list) * 3 +
+                   sizeof(struct b_lelem) * 3 +
+                   3 * CE_QUEUE_SLOTS * sizeof(struct descrip))) ||
+          /* a failed earlier try may have made some; keep those */
+          (ep->outbox.dword != D_List &&
+           alcce_q(&(ep->outbox), CE_OUTBOX_SIZE) == Failed) ||
+          (ep->inbox.dword != D_List &&
+           alcce_q(&(ep->inbox), CE_INBOX_SIZE) == Failed) ||
+          alcce_q(&cq, CE_CEQUEUE_SIZE) == Failed)
+         rv = Failed;
+      else {
+         ep->cequeue.vword = cq.vword;
+         CE_QUEUES_PUBLISH(ep);
+         }
+      }
+   MUTEX_UNLOCKID(MTX_CEQUEUES);
+   return rv;
+}
+
+/*
+ * Set up the message queues of a co-expression that has none yet: no
+ * queues, made later by CE_QUEUES().
+ */
+void ce_noqueues(struct b_coexpr *ep){
    ep->inbox = nulldesc;
    ep->outbox = nulldesc;
    ep->cequeue = nulldesc;
    ep->handdata = NULL;
-
-  /*
-   * Initialize sender/receiver queues.
-   *
-   * Make sure we have enough memory for all queues all at once to avoid
-   * multiple GC if we are at the end of a region.
-   */
-
-   if (!reserve(Blocks, (word)(
-                sizeof(struct b_list) * 3 +
-                sizeof(struct b_lelem) * 3 +
-                3 * CE_QUEUE_SLOTS * sizeof(struct descrip)))
-                )
-                return Failed;
-
-   if (alcce_q(&(ep->outbox), CE_OUTBOX_SIZE) == Failed)
-      return Failed;
-   if (alcce_q(&(ep->inbox), CE_INBOX_SIZE) == Failed)
-      return Failed;
-   if (alcce_q(&(ep->cequeue), CE_CEQUEUE_SIZE) == Failed)
-      return Failed;
-
-   ep->handdata = NULL;
    INIT_SHARED(ep);
+}
 
-   return Succeeded;
+/*
+ * Set up the message queues of a co-expression and make them now.
+ */
+int alcce_queues(struct b_coexpr *ep){
+   ce_noqueues(ep);
+   return ce_queues(ep);
 }
 
 #endif                                  /* Concurrent */
@@ -284,8 +325,7 @@ struct b_coexpr *alccoexp()
     */
 #ifdef Concurrent
 
-   if (alcce_queues(ep) == Failed)
-      ReturnErrNum(307, NULL);
+   ce_noqueues(ep);
 
    ep->ini_blksize = rootblock.size/100;
    if (ep->ini_blksize < MinAbrSize)
@@ -424,8 +464,7 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 
 #ifdef Concurrent
    ep->Lastop = 0;
-   if (alcce_queues(ep) == Failed)
-      ReturnErrNum(307, NULL);
+   ce_noqueues(ep);
 
    {
    word size;
@@ -914,12 +953,17 @@ alcreal_macro(alcreal,0)
 
 struct b_record *f(int nflds, union block *recptr)
    {
-   tended union block *trecptr = recptr;
    register struct b_record *blk;
+   CURTSTATE();
 
+   /*
+    * recptr needs no tending: a record constructor's procedure block is
+    * static, in the icode or malloc()ed by dynrecord(), never in the
+    * block region, so a collection here cannot move it.
+    */
    EVVal(sizeof(struct b_record) + (nflds-1)*sizeof(struct descrip),e_record);
    AlcVarBlk(blk, b_record, T_Record, nflds)
-   blk->recdesc = trecptr;
+   blk->recdesc = recptr;
 #if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
    /*
     * The serial number shares a field of the constructor's procedure

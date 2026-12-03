@@ -1,0 +1,12 @@
+#
+# A thread that ends without producing values must wake a receiver
+# blocked on its outbox and a sender blocked on its full inbox.
+#
+procedure main()
+   T := thread (delay(200) & &fail)
+   r := (<<@T) | "no value"
+   write("receiver woke: ", r)
+   U := thread (delay(200) & &fail)
+   every 1 to 1100 do 1 @>> U      # more than the inbox holds
+   write("sender woke")
+end

@@ -1,0 +1,44 @@
+#
+# tablecopy.icn: a copy of a table is a table of its own; it does not
+# keep the table it was copied from alive
+#
+procedure main()
+   local T, U, V, n
+
+   T := table(0)
+   T["a"] := 1
+   U := copy(T)                 # most of U's slots are empty
+   U["b"] := 2
+   T["c"] := 3
+   write("T: ", image(*T), " ", T["a"], " ", T["b"], " ", T["c"])
+   write("U: ", image(*U), " ", U["a"], " ", U["b"], " ", U["c"])
+   every writes(" ", (!sort(U))[1]) ; write()
+   delete(U, "a")
+   write("U after delete: ", *U, " ", U["a"])
+   V := copy(U)
+   collect()
+   write("V: ", *V, " ", V["b"])
+
+   # U, a copy of an empty table, must not hold on to the table it came
+   # from once that table grows and is dropped. Compare with the same
+   # steps without a copy; the table is kept small enough to fit in one
+   # block region, where a collection leaves only what is live.
+   T := table(); grow(T); T := &null
+   n := used()
+   T := table(); U := copy(T); grow(T); T := &null
+   write("copy lets go of its source: ",
+         if used() - n < 50000 then "yes" else "no")
+   write(*U)
+end
+
+procedure grow(T)
+   every T[1 to 2000] := 1
+end
+
+# the size of the block region in use after a collection
+procedure used()
+   local n
+   collect()
+   every n := &storage
+   return n
+end

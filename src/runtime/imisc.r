@@ -298,19 +298,23 @@ linearsearch:
 LibDcl(mkrec,-1,"mkrec")
    {
    register int i, nfld;
-   struct b_proc *bp;           /* not tended, used only prior to alc */
-   tended struct b_record *rp;
+   struct b_proc *bp;           /* static, never in the block region */
+   struct b_record *rp;         /* not tended: nothing below allocates */
 
    /*
-    * Be sure that call is from a procedure.
-    */
-
-   /*
-    * Get a pointer to the record constructor procedure and allocate
-    *  a record with the appropriate number of fields.
+    * Dereference the arguments in place first: deref() can allocate (a
+    *  DBM fetch, a real array element), and the arguments are on the
+    *  interpreter stack, where a collection finds them.  Then nothing
+    *  after alcrecd() can collect, so rp needs no tend frame.
     */
    bp = (struct b_proc *) BlkLoc(Arg0);
    nfld = bp->nfields;
+   for (i = (nargs < nfld ? nargs : nfld); i > 0; i--)
+      Deref(Arg(i));
+
+   /*
+    * Allocate a record with the appropriate number of fields.
+    */
    Protect(rp = alcrecd(nfld, (union block *)bp), RunErr(0,NULL));
 
    /*
@@ -320,12 +324,10 @@ LibDcl(mkrec,-1,"mkrec")
       rp->fields[i-1] = nulldesc;
 
    /*
-    * Assign each argument value to a record element and dereference it.
+    * Assign each argument value to a record element.
     */
-   for ( ; i > 0; i--) {
+   for ( ; i > 0; i--)
       rp->fields[i-1] = Arg(i);
-      Deref(rp->fields[i-1]);
-      }
 
    ArgType(0) = D_Record;
    Arg0.vword.bptr = (union block *)rp;

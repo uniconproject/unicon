@@ -88,8 +88,11 @@ operator{1} * size(x)
       coexpr: inline {
 #ifdef Concurrent
          struct b_coexpr *cp = BlkD(x, Coexpr);
-         if (IS_TS_THREAD(cp->status))
+         if (IS_TS_THREAD(cp->status)) {
+            if (!CE_QUEUES(cp))
+               runerr(307);
             return C_integer  BlkD(cp->outbox, List)->size;
+            }
 #endif                                  /* Concurrent */
          return C_integer BlkD(x,Coexpr)->size;
          }

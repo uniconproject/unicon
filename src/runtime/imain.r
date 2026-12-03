@@ -147,6 +147,20 @@ void main(int argc, char **argv)
    global_curtstate = &roottstate;
 #endif                                  /* Concurrent */
 
+#if HAVE_LIBSSL
+   /*
+    * Keep OpenSSL from tearing itself down in an atexit() handler.  A
+    * program may end while another thread is still in a TLS handshake
+    * (a server finishing SSL_accept() after its client has gone), and
+    * that thread then takes a lock OPENSSL_cleanup() has already freed:
+    * a SIGSEGV after the program's output is done.  This must be the
+    * first OpenSSL call; the process exits anyway.
+    */
+#host #ifdef OPENSSL_INIT_NO_ATEXIT
+   OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, NULL);
+#host #endif
+#endif                                  /* HAVE_LIBSSL */
+
 #if WildCards && NT
    ExpandArgv(&argc, &argv);
 #endif                                  /* WildCards && NT */

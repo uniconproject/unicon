@@ -174,6 +174,8 @@ int activate(dptr val, struct b_coexpr *ncp, dptr result)
    if (!ncp){
       tended struct b_list *hp;
       ncp = BlkD(k_current, Coexpr);
+      if (!CE_QUEUES(ncp))
+         RunErr(307, NULL);
 
       if (!is:null(*val)){
       /* send */
@@ -224,6 +226,9 @@ int activate(dptr val, struct b_coexpr *ncp, dptr result)
        * the list block while this thread sleeps.
        */
       tended struct b_list *hp;
+
+      if (!CE_QUEUES(ncp))
+         RunErr(307, NULL);
 
       if (!is:null(*val)){
       /* send */
@@ -306,10 +311,15 @@ int msg_receive(dptr dccp, dptr dncp,
    tended struct b_list *hp;
    if (dncp){
       ncp = BlkD(*dncp, Coexpr);
+      if (!CE_QUEUES(ncp))
+         RunErr(307, NULL);
       hp = BlkD(ncp->outbox, List);
       }
-   else
+   else {
+      if (!CE_QUEUES(ccp))
+         RunErr(307, NULL);
       hp = BlkD(ccp->inbox, List);
+      }
 
    switch (timeout){
           case 0  :
@@ -431,6 +441,8 @@ int msg_send( dptr dccp, dptr dncp,
    if (dncp){
       struct b_coexpr *ncp = BlkD(*dncp, Coexpr);
       dptr ncpRQ = &(ncp->inbox);
+      if (!CE_QUEUES(ncp))
+         RunErr(307, NULL);
       hp = BlkD(*ncpRQ, List);
       MUTEX_LOCKBLK_CONTROLLED(hp, "msg_send(): list mutex");
       if (hp->size>=hp->max){
@@ -452,6 +464,9 @@ int msg_send( dptr dccp, dptr dncp,
       MUTEX_UNLOCKBLK(hp, "msg_send(): list mutex");
       Return;
       }
+
+   if (!CE_QUEUES(ccp))
+      RunErr(307, NULL);
 
    /* check if any ce is waiting on my outbox */
    hp = BlkD(ccp->cequeue, List);
@@ -522,10 +537,14 @@ operator{0,1} @> snd(x,y)
        */
       CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
+      if (!CE_QUEUES(BlkD(k_current, Coexpr)))
+         runerr(307);
       L = (BlkD(k_current, Coexpr))->outbox;
       hp = BlkD(L, List);
       }
    else if is:coexpr(y) then inline {
+      if (!CE_QUEUES(BlkD(y, Coexpr)))
+         runerr(307);
       L = (BlkD(y, Coexpr))->inbox;
       hp = BlkD(L, List);
       }
@@ -617,10 +636,14 @@ operator{0,1} @>> sndbk(x,y)
        */
       CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
+      if (!CE_QUEUES(BlkD(k_current, Coexpr)))
+         runerr(307);
       L = (BlkD(k_current, Coexpr))->outbox;
       hp = BlkD(L, List);
       }
    else if is:coexpr(y) then inline {
+      if (!CE_QUEUES(BlkD(y, Coexpr)))
+         runerr(307);
       L = (BlkD(y, Coexpr))->inbox;
       hp = BlkD(L, List);
       }
@@ -747,6 +770,8 @@ operator{0,1} <@ rcv(x,y)
       else
          runerr(106, y);
 
+      if (!CE_QUEUES(BlkD(d, Coexpr)))
+         runerr(307);
       if (xval==0)
          return C_integer BlkD((BlkD(d, Coexpr))->inbox, List)->size;
       else if (xval>0) {
@@ -767,9 +792,13 @@ operator{0,1} <@ rcv(x,y)
        */
       CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
+      if (!CE_QUEUES(BlkD(k_current, Coexpr)))
+         runerr(307);
       hp = BlkD(BlkD(k_current, Coexpr)->inbox, List);
       }
    else if is:coexpr(y) then inline {
+      if (!CE_QUEUES(BlkD(y, Coexpr)))
+         runerr(307);
       hp = BlkD(BlkD(y, Coexpr)->outbox, List);
       }
    else
@@ -891,9 +920,13 @@ operator{0,1} <<@ rcvbk(x,y)
        */
       CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
+      if (!CE_QUEUES(BlkD(k_current, Coexpr)))
+         runerr(307);
       hp = BlkD(BlkD(k_current, Coexpr)->inbox, List);
       }
    else if is:coexpr(y) then inline {
+      if (!CE_QUEUES(BlkD(y, Coexpr)))
+         runerr(307);
       hp = BlkD(BlkD(y, Coexpr)->outbox, List);
       }
    else

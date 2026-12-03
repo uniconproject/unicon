@@ -5,6 +5,7 @@
 
 "\\x - test x for nonnull value."
 
+#if COMPILER
 operator{0,1} \ nonnull(underef x -> dx)
    abstract {
       return type(x)
@@ -23,11 +24,32 @@ operator{0,1} \ nonnull(underef x -> dx)
          }
       }
 end
+#else                                   /* COMPILER */
+operator{0,1} \ nonnull(underef x)
+   abstract {
+      return type(x)
+      }
+   /*
+    * Dereference by hand into an untended descriptor.  Nothing after
+    *  deref() can start a collection, and a tended copy (x -> dx) costs a
+    *  tend frame on every \x, which matters once that frame lives in the
+    *  thread state.  iconc keeps the form above for its type inference.
+    */
+   inline {
+      struct descrip dx;
+      deref(&x, &dx);
+      if (dx.dword == D_Null)
+         fail;
+      return x;
+      }
+end
+#endif                                  /* COMPILER */
 
 
 
 "/x - test x for null value."
 
+#if COMPILER
 operator{0,1} / null(underef x -> dx)
    abstract {
       return type(x)
@@ -46,6 +68,23 @@ operator{0,1} / null(underef x -> dx)
          fail;
       }
 end
+#else                                   /* COMPILER */
+operator{0,1} / null(underef x)
+   abstract {
+      return type(x)
+      }
+   /*
+    * Dereference by hand into an untended descriptor, as in \x above.
+    */
+   inline {
+      struct descrip dx;
+      deref(&x, &dx);
+      if (dx.dword != D_Null)
+         fail;
+      return x;
+      }
+end
+#endif                                  /* COMPILER */
 
 
 ".x - produce value of x."

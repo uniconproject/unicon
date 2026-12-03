@@ -295,7 +295,10 @@ jobs:
         test "$(dpkg-deb -f "$1" Provides)" = unicon-vm
         test "$(dpkg-deb -f "$1" Conflicts)" = unicon-runtime
       env:
+        # Installed package provides unicon and udb on PATH. tests/udb
+        # otherwise runs ../../bin/udb, which this job never builds.
         UC: unicon
+        UDB: udb
 
   # rpm/unicon.spec's Version/Source0 are parameterized on the %{ver} macro (make rpmbin
   # passes --define "ver <version>"), so this always builds the actual checked-out version
@@ -461,7 +464,10 @@ jobs:
         rpm -qp --provides ./rpm-pkg-nographics/unicon-runtime-nographics-*.rpm | grep -qx unicon-vm
         rpm -qp --conflicts ./rpm-pkg-nographics/unicon-runtime-nographics-*.rpm | grep -qx unicon-runtime
       env:
+        # Installed package provides unicon and udb on PATH. tests/udb
+        # otherwise runs ../../bin/udb, which this job never builds.
         UC: unicon
+        UDB: udb
 
   # Arch and CachyOS share one PKGBUILD. CachyOS is its own container so the
   # binaries are built with that image's compiler flags. Both produce the
@@ -555,7 +561,10 @@ jobs:
         pacman -Qpi ./arch-pkg/unicon-nographics-*.pkg.tar.zst | grep -q unicon-runtime-nographics
         pacman -Qpi ./arch-pkg/unicon-runtime-nographics-*.pkg.tar.zst | grep -q unicon-vm
       env:
+        # Installed package provides unicon and udb on PATH. tests/udb
+        # otherwise runs ../../bin/udb, which this job never builds.
         UC: unicon
+        UDB: udb
 
   # One orig tarball, per-suite .dsc, and rpm trees for the local reprepro
   # and createrepo repos. Channel (dev/rc/release) is chosen when publishing,

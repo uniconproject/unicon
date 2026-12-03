@@ -454,6 +454,16 @@ AC_CFLAG([-fno-strict-aliasing])
 AC_CXXFLAG([-fno-omit-frame-pointer])
 AC_CXXFLAG([-fno-strict-aliasing])
 
+# interp_0's speed depends on where its opcode cases land: the CPU fetches
+# code and predicts branches by address, so an unrelated change elsewhere
+# in iconx can shift the interpreter and cost or win several percent.
+# Starting every case on a 32-byte boundary keeps the interpreter's timing
+# steady across builds.  Only interp.r gets it; clang ignores the flag
+# with a warning, so -Werror leaves it out there.
+INTERP_CFLAGS=
+AC_CFLAG([-Werror -falign-labels=32], [], [INTERP_CFLAGS="-falign-labels=32"])
+AC_SUBST([INTERP_CFLAGS])
+
 if test x"$CC" = x"clang" || test x"$unicon_os" = x"macos" || test x"$unicon_os" = x"freebsd" ; then
    AC_CFLAG([-Werror -Wno-parentheses-equality], [], [CFLAGS="$CFLAGS -Wno-parentheses-equality"])
    AC_CXXFLAG([-Werror -Wno-parentheses-equality], [], [CXXFLAGS="$CXXFLAGS -Wno-parentheses-equality"])

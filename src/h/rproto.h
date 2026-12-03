@@ -1138,7 +1138,12 @@ int unix_tty_set_raw            (int fd, int raw);
    void atrace                  (dptr dp);
    void ctrace                  (dptr dp, int nargs, dptr arg);
    void failtrace               (dptr dp);
+#ifdef Concurrent
+   int  invoke                  (int nargs, dptr *cargs, int *n,
+                                 struct threadstate *curtstate);
+#else                                   /* Concurrent */
    int  invoke                  (int nargs, dptr *cargs, int *n);
+#endif                                  /* Concurrent */
    void rtrace                  (dptr dp, dptr rval);
    void strace                  (dptr dp, dptr rval);
    void tracebk                 (struct pf_marker *lcl_pfp, dptr argp, FILE *fd);
@@ -1219,6 +1224,8 @@ void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
                         struct progstate *newp);
 #endif                                  /* COMPILER */
 int alcce_queues(struct b_coexpr *ep);
+int ce_queues(struct b_coexpr *ep);
+void ce_noqueues(struct b_coexpr *ep);
 struct region *swap2publicheap(struct region * curr_private,
                                struct region * curr_public,
                                struct region ** p_public);

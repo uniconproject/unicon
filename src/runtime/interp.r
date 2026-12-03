@@ -175,9 +175,7 @@ static int init_finish(struct threadstate *owner, struct pf_marker *frame)
 #define InitFrameExit(owner, frame) do { \
    if (ATOMIC_LOAD(init_running)) { \
       ExInterp_sp; \
-      MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL); \
-      init_finish(owner, frame); \
-      MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL); \
+      init_leave(owner, frame); \
       } \
    } while (0)
 #endif                                  /* Concurrent */
@@ -637,6 +635,188 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 deliberate syntax error
 #endif
 
+#ifdef Concurrent
+/*
+ * What the threads build does rarely is kept out of interp(): the first
+ * run of an opcode that rewrites itself, initial clauses, and answering
+ * a collection.  Inline among the hot opcodes it makes gcc lay the loop
+ * out worse, and every program pays for it; a profile-guided build moves
+ * it out by itself.  gcc also takes a call to a cold function as the
+ * unlikely way of a branch.
+ */
+#passthru #if defined(__GNUC__)
+#passthru #define ColdCode __attribute__((cold, noinline))
+#passthru #else
+#passthru #define ColdCode
+#passthru #endif
+#passthru static void rel_to_abs(inst at, int op) ColdCode;
+#passthru static word *init_enter(inst at, struct threadstate *curtstate, struct pf_marker *frame) ColdCode;
+#passthru static void init_leave(struct threadstate *owner, struct pf_marker *frame) ColdCode;
+#passthru static void answer_call(void) ColdCode;
+
+/*
+ * Rewrite the opcode op before at, whose operand is an offset or an
+ * index, into its absolute twin, as the build without threads does in
+ * place, unless another thread already has.  at is the ipc just past the
+ * opcode.  The caller then goes on to the absolute opcode, which fetches
+ * the rewritten operand.  op is passed in, not read from the icode: the
+ * icode may be rewritten until the mutex is held.
+ */
+static void rel_to_abs(inst at, int op)
+{
+   inst ripc = at;                      /* for GetWord and PutInstr */
+   int aop;
+   word mtx, opnd;
+
+   switch (op) {
+      case Op_Cset:   aop = Op_Acset;   mtx = MTX_OP_ACSET;   break;
+      case Op_Real:   aop = Op_Areal;   mtx = MTX_OP_AREAL;   break;
+      case Op_Str:    aop = Op_Astr;    mtx = MTX_OP_ASTR;    break;
+      case Op_Global: aop = Op_Aglobal; mtx = MTX_OP_AGLOBAL; break;
+      case Op_Static: aop = Op_Astatic; mtx = MTX_OP_ASTATIC; break;
+      case Op_Mark:   aop = Op_Amark;   mtx = MTX_OP_AMARK;   break;
+      case Op_Goto:   aop = Op_Agoto;   mtx = MTX_OP_AGOTO;   break;
+      default:        syserr("rel_to_abs: not a self-rewriting opcode");
+      }
+
+   MUTEX_LOCKID(mtx);
+   if (ripc.op[-1] == aop) {            /* another thread rewrote it */
+      MUTEX_UNLOCKID(mtx);
+      return;
+      }
+
+   switch (op) {
+      case Op_Cset:
+      case Op_Mark:
+      case Op_Goto:
+         opnd = GetWord;
+         opnd += (word)ripc.opnd;
+         PutInstr(aop, opnd, 1);
+         break;
+
+      case Op_Real:
+         opnd = GetWord;
+         opnd += (word)ripc.opnd;
+#ifdef DescriptorDouble
+         /*
+          * Now it is a pointer, but we want it to be the actual double.
+          * Fetch the bit pattern needed.  Beware of fetching as real and
+          * casting to word (int); it will change the value.
+          */
+         opnd = ((dptr)opnd)->vword.integr;
+#endif                                  /* DescriptorDouble */
+         PutInstr(aop, opnd, 1);
+         break;
+
+      case Op_Str:
+         opnd = GetWord;                /* the length stays */
+#ifdef MultiProgram
+         /*
+          * if the current procedure is not within the current program
+          * state, then lookup the program state of the current procedure,
+          * and use its globals instead of the current program state.
+          */
+         if (!InRange(code, ripc.opnd, endcode)) {
+            struct progstate *p = findicode(ripc.opnd);
+            opnd = (word)(p->Strcons + GetWord);
+            }
+         else
+#endif                                  /* MultiProgram */
+            opnd = (word)strcons + GetWord;
+         PutInstr(aop, opnd, 2);
+         break;
+
+      case Op_Global:
+      case Op_Static:
+         opnd = GetWord;
+#ifdef MultiProgram
+         /*
+          * if the current procedure is not within the current program
+          * state, then lookup the program state of the current procedure,
+          * and use its variables instead of the current program state.
+          */
+         if (!InRange(code, ripc.opnd, endcode)) {
+            struct progstate *p = findicode(ripc.opnd);
+            opnd = (word)(op == Op_Global ? &p->Globals[opnd] :
+                                            &p->Statics[opnd]);
+            }
+         else
+#endif                                  /* MultiProgram */
+            opnd = (word)(op == Op_Global ? &globals[opnd] : &statics[opnd]);
+         PutInstr(aop, opnd, 1);
+         break;
+      }
+
+   MUTEX_UNLOCKID(mtx);
+}
+
+/*
+ * Op_Init.  at is the ipc at its operand, word-aligned.  Returns where to
+ * go on: into the body if no thread has started the clause, past the
+ * clause if this thread is running it already (recursion), or NULL if it
+ * is done and the init has become an agoto.  Waits while another thread
+ * runs it.
+ */
+static word *init_enter(inst at, struct threadstate *curtstate,
+                        struct pf_marker *frame)
+{
+   struct init_site *site;
+   int *initop = OpBefore(at.op);
+   word *after = at.opnd + 1;
+
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   for (;;) {
+      if (*initop == Op_Agoto) {        /* done */
+         MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+         return NULL;
+         }
+      for (site = init_sites; site && site->after != after; site = site->next)
+         ;
+      if (site == NULL)                  /* not started: run it */
+         break;
+      if (site->owner == curtstate) {    /* recursion: skip it */
+         MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+         return (word *)((word)after + after[-1]);
+         }
+      /* another thread is running it; wait until it is done */
+      DEC_NARTHREADS;
+      pthread_cond_wait(&init_done_cv, MUTEXID(MTX_INITIAL));
+      INC_NARTHREADS_CONTROLLED;
+      }
+
+   if ((site = malloc(sizeof(struct init_site))) == NULL) {
+      MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+      syserr("interp: out of memory for initial clause");
+      }
+   site->after = after;
+   site->owner = curtstate;
+   site->frame = frame;
+   site->next = init_sites;
+   init_sites = site;
+   init_running++;
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+   return after;                        /* run the body */
+}
+
+/*
+ * Finish the clause owned by (owner, frame), if any; see init_finish().
+ */
+static void init_leave(struct threadstate *owner, struct pf_marker *frame)
+{
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   init_finish(owner, frame);
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+}
+
+/*
+ * Another thread wants a collection (or the like): wait it out.
+ */
+static void answer_call(void)
+{
+   thread_control(TC_ANSWERCALL);
+}
+#endif                                  /* Concurrent */
+
 /*
  * InterpPoll polls for window events every so often.  It is done where
  * every loop passes: backward branches are Op_Agoto (Op_Goto rewrites
@@ -986,7 +1166,7 @@ int interp_x(int fsig,dptr cargp)
       /* If there is a pending GC request, then block/sleep*/
       if (ATOMIC_LOAD(thread_call)){
         ExInterp_sp;
-        thread_control(TC_ANSWERCALL);
+        answer_call();
         /*EntInterp_sp;*/
         }
 #endif                                  /* Concurrent */
@@ -1140,25 +1320,18 @@ Deliberate Syntax Error
 
          case Op_Cset:          /* cset */
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_ACSET);
-            if (ripc.op[-1] == Op_Acset) {
-              MUTEX_UNLOCKID(MTX_OP_ACSET); goto L_acset; }
+            rel_to_abs(ripc, Op_Cset);
+            goto L_acset;
 #else                                   /*Concurrent*/
             PutOp(Op_Acset);
-#endif                                  /*Concurrent*/
             PushVal(D_Cset);
             opnd = GetWord;
             opnd += (word)ripc.opnd;
-#ifdef Concurrent
-            PutInstr(Op_Acset, opnd, 1);
-#else                                   /*Concurrent*/
             PutWord(opnd);
-#endif                                  /*Concurrent*/
             PushAVal(opnd);
             InterpEVValD((dptr)(rsp-1), e_literal);
-
-            MUTEX_UNLOCKID(MTX_OP_ACSET);
             break;
+#endif                                  /*Concurrent*/
 
          case Op_Acset:         /* cset, absolute address */
             AbsOperandFence();
@@ -1176,12 +1349,10 @@ L_acset:
 
          case Op_Real:          /* real */
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_AREAL);
-            if (ripc.op[-1] == Op_Areal) {
-              MUTEX_UNLOCKID(MTX_OP_AREAL); goto L_areal; }
+            rel_to_abs(ripc, Op_Real);
+            goto L_areal;
 #else                                   /*Concurrent*/
             PutOp(Op_Areal);
-#endif                                  /*Concurrent*/
             PushVal(D_Real);
             opnd = GetWord;
             opnd += (word)ripc.opnd;
@@ -1196,15 +1367,10 @@ L_acset:
 #else
             PushAVal(opnd);
 #endif                                  /* DescriptorDouble */
-#ifdef Concurrent
-            PutInstr(Op_Areal, opnd, 1);
-#else                                   /*Concurrent*/
             PutWord(opnd);
-#endif                                  /*Concurrent*/
             InterpEVValD((dptr)(rsp-1), e_literal);
-
-            MUTEX_UNLOCKID(MTX_OP_AREAL);
             break;
+#endif                                  /*Concurrent*/
 
          case Op_Areal:         /* real, absolute address */
             AbsOperandFence();
@@ -1220,12 +1386,10 @@ L_areal:
 
          case Op_Str:           /* string */
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_ASTR);
-            if (ripc.op[-1] == Op_Astr) {
-               MUTEX_UNLOCKID(MTX_OP_ASTR); goto L_astr; }
+            rel_to_abs(ripc, Op_Str);
+            goto L_astr;
 #else                                   /*Concurrent*/
             PutOp(Op_Astr);
-#endif                                  /*Concurrent*/
             PushVal(GetWord)
 
 #ifdef MultiProgram
@@ -1242,16 +1406,11 @@ L_areal:
 #endif                                  /* MultiProgram */
           opnd = (word)strcons + GetWord;
 
-#ifdef Concurrent
-            PutInstr(Op_Astr, opnd, 2);
-#else                                   /*Concurrent*/
             PutWord(opnd);
-#endif                                  /*Concurrent*/
             PushAVal(opnd);
             InterpEVValD((dptr)(rsp-1), e_literal);
-
-            MUTEX_UNLOCKID(MTX_OP_ASTR);
             break;
+#endif                                  /*Concurrent*/
 
          case Op_Astr:          /* string, absolute address */
             AbsOperandFence();
@@ -1270,12 +1429,10 @@ L_astr:
 
          case Op_Global:        /* global */
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_AGLOBAL);
-            if (ripc.op[-1] == Op_Aglobal) {
-              MUTEX_UNLOCKID(MTX_OP_AGLOBAL); goto L_aglobal; }
+            rel_to_abs(ripc, Op_Global);
+            goto L_aglobal;
 #else                                   /*Concurrent*/
             PutOp(Op_Aglobal);
-#endif                                  /*Concurrent*/
             PushVal(D_Var);
             opnd = GetWord;
 #ifdef MultiProgram
@@ -1293,15 +1450,10 @@ L_astr:
 #endif                                  /* MultiProgram */
             {
             PushAVal(&globals[opnd]);
-#ifdef Concurrent
-            PutInstr(Op_Aglobal, (word)&globals[opnd], 1);
-#else                                   /*Concurrent*/
             PutWord((word)&globals[opnd]);
-#endif                                  /*Concurrent*/
             }
-
-            MUTEX_UNLOCKID(MTX_OP_AGLOBAL);
             break;
+#endif                                  /*Concurrent*/
 
          case Op_Aglobal:       /* global, absolute address */
             AbsOperandFence();
@@ -1317,12 +1469,10 @@ L_aglobal:
 
          case Op_Static:        /* static */
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_ASTATIC);
-            if (ripc.op[-1] == Op_Astatic) {
-              MUTEX_UNLOCKID(MTX_OP_ASTATIC); goto L_astatic; }
+            rel_to_abs(ripc, Op_Static);
+            goto L_astatic;
 #else                                   /*Concurrent*/
             PutOp(Op_Astatic);
-#endif                                  /*Concurrent*/
             PushVal(D_Var);
             opnd = GetWord;
 #ifdef MultiProgram
@@ -1340,15 +1490,10 @@ L_aglobal:
 #endif                                  /* MultiProgram */
             {
             PushAVal(&statics[opnd]);
-#ifdef Concurrent
-            PutInstr(Op_Astatic, (word)&statics[opnd], 1);
-#else                                   /*Concurrent*/
             PutWord((word)&statics[opnd]);
-#endif                                  /*Concurrent*/
             }
-
-            MUTEX_UNLOCKID(MTX_OP_ASTATIC);
             break;
+#endif                                  /*Concurrent*/
 
          case Op_Astatic:       /* static, absolute address */
             AbsOperandFence();
@@ -1715,7 +1860,11 @@ invokej:
             EVVal(DiffPtrs(sp, BlkD(k_current,Coexpr)->es_stack), e_stack);
 #endif
 
+#ifdef Concurrent
+            type = invoke(args, &carg, &nargs, curtstate);
+#else                                   /* Concurrent */
             type = invoke(args, &carg, &nargs);
+#endif                                  /* Concurrent */
             EntInterp_sp;
 
             if (type == I_Fail)
@@ -1824,24 +1973,17 @@ invokej:
 
          case Op_Mark:          /* create expression frame marker */
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_AMARK);
-            if (ripc.op[-1] == Op_Amark) {
-              MUTEX_UNLOCKID(MTX_OP_AMARK); goto L_amark; }
+            rel_to_abs(ripc, Op_Mark);
+            goto L_amark;
 #else                                   /*Concurrent*/
             PutOp(Op_Amark);
-#endif                                  /*Concurrent*/
             opnd = GetWord;
             opnd += (word)ripc.opnd;
-#ifdef Concurrent
-            PutInstr(Op_Amark, opnd, 1);
-#else                                   /*Concurrent*/
             PutWord(opnd);
-#endif                                  /*Concurrent*/
             newefp = (struct ef_marker *)(rsp + 1);
             newefp->ef_failure.opnd = (word *)opnd;
-
-            MUTEX_UNLOCKID(MTX_OP_AMARK);
             goto mark;
+#endif                                  /*Concurrent*/
 
          case Op_Amark:         /* mark with absolute fipc */
             AbsOperandFence();
@@ -2489,23 +2631,16 @@ EntInterp_sp;
          case Op_Goto:          /* goto */
 
 #ifdef Concurrent
-            MUTEX_LOCKID(MTX_OP_AGOTO);
-            if (ripc.op[-1] == Op_Agoto) {
-              MUTEX_UNLOCKID(MTX_OP_AGOTO); goto L_agoto; }
+            rel_to_abs(ripc, Op_Goto);
+            goto L_agoto;
 #else                                   /*Concurrent*/
             PutOp(Op_Agoto);
-#endif                                  /*Concurrent*/
             opnd = GetWord;
             opnd += (word)ripc.opnd;
-#ifdef Concurrent
-            PutInstr(Op_Agoto, opnd, 1);
-#else                                   /*Concurrent*/
             PutWord(opnd);
-#endif                                  /*Concurrent*/
             ripc.opnd = (word *)opnd;
-
-            MUTEX_UNLOCKID(MTX_OP_AGOTO);
             continue;                   /* poll */
+#endif                                  /*Concurrent*/
 
          case Op_Agoto:         /* goto absolute address */
             AbsOperandFence();
@@ -2517,50 +2652,11 @@ L_agoto:
 
          case Op_Init:          /* initial */
 #ifdef Concurrent
-            {
-            struct init_site *site;
-            int *initop = ripc.op - 1;
-            word *after;
-
             AlignIpc();
-            after = ripc.opnd + 1;
-
             ExInterp_sp;                        /* may wait counted out */
-            MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
-            for (;;) {
-               if (*initop == Op_Agoto) {        /* done */
-                  MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
-                  goto L_agoto;
-                  }
-               for (site = init_sites; site && site->after != after; site = site->next)
-                  ;
-               if (site == NULL)                  /* not started: run it */
-                  break;
-               if (site->owner == curtstate) {    /* recursion: skip it */
-                  MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
-                  ripc.opnd = (word *)((word)after + after[-1]);
-                  goto init_skipped;
-                  }
-               /* another thread is running it; wait until it is done */
-               DEC_NARTHREADS;
-               pthread_cond_wait(&init_done_cv, MUTEXID(MTX_INITIAL));
-               INC_NARTHREADS_CONTROLLED;
-               }
-
-            if ((site = malloc(sizeof(struct init_site))) == NULL) {
-               MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
-               syserr("interp: out of memory for initial clause");
-               }
-            site->after = after;
-            site->owner = curtstate;
-            site->frame = pfp;
-            site->next = init_sites;
-            init_sites = site;
-            init_running++;
-            MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
-            ripc.opnd = after;                   /* run the body */
-            }
-init_skipped:
+            if ((opnd = (word)init_enter(ripc, curtstate, pfp)) == 0)
+               goto L_agoto;                    /* done */
+            ripc.opnd = (word *)opnd;
 #else                                   /*Concurrent*/
             PutOp(Op_Goto);
             opnd = GetWord;                     /* skip the operand */
@@ -2576,9 +2672,7 @@ init_skipped:
              * suspended out of this frame earlier and was resumed.
              */
             ExInterp_sp;                        /* may wait counted out */
-            MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
-            init_finish(curtstate, pfp);
-            MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+            init_leave(curtstate, pfp);
 #endif                                  /* Concurrent */
             break;
 

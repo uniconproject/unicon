@@ -41,7 +41,28 @@ char *
 getenv_var(const char *name)
 {
   char *buf;
-#if HAVE_GETENV_R
+#if NT
+  /*
+   * setenv() updates the Win32 environment with SetEnvironmentVariable.
+   * The C runtime's getenv/getenv_r keeps its own copy from startup, so
+   * a later getenv() would miss the new value.
+   */
+  {
+  DWORD need, got;
+  need = GetEnvironmentVariableA(name, NULL, 0);
+  if (need == 0)
+    return NULL;
+  buf = malloc(need);
+  if (buf == NULL)
+    return NULL;
+  got = GetEnvironmentVariableA(name, buf, need);
+  if (got == 0 || got >= need) {
+    free(buf);
+    return NULL;
+    }
+  return buf;
+  }
+#elif HAVE_GETENV_R
   char *buf2;
   int rv, len = 512;
 

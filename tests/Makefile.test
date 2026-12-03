@@ -24,6 +24,12 @@ local:
 $(SKIP):
 	-@echo "[Testing $@]... SKIP"
 
+# A name in both SKIP and WINSKIP/MACOSSKIP/... must not get a second recipe.
+WINSKIP_ONLY := $(filter-out $(SKIP),$(WINSKIP))
+MACOSSKIP_ONLY := $(filter-out $(SKIP),$(MACOSSKIP))
+BSDSKIP_ONLY := $(filter-out $(SKIP),$(BSDSKIP))
+LINUXSKIP_ONLY := $(filter-out $(SKIP),$(LINUXSKIP))
+
 $(IGNORE):
 	-@$E -n "[Testing $@]... "
 	@$(UC) $(UFLAGS) $@
@@ -39,20 +45,20 @@ $(IGNORE):
 # special skip rules for different platforms
 ifeq ($(TOS),Windows)
 #skip on Windows
-$(WINSKIP):
+$(WINSKIP_ONLY):
 	-@echo "[Testing $@]... SKIP (Windows)"
 else
 ifeq ($(TOS),Darwin)
 #skip on Mac OS
-$(MACOSSKIP):
+$(MACOSSKIP_ONLY):
 	-@echo "[Testing $@]... SKIP (macOS)"
 else
 ifeq ($(TOS),FreeBSD)
 #skip on FreeBSD
-$(BSDSKIP):
+$(BSDSKIP_ONLY):
 	-@echo "[Testing $@]... SKIP ($(TOS))"
 else
-$(LINUXSKIP):
+$(LINUXSKIP_ONLY):
 
 endif
 endif
@@ -61,15 +67,15 @@ endif
 # Tests skipped on this OS (must match $(SKIP) / $(WINSKIP) / ... rules above)
 SKIPPED_TESTS := $(SKIP)
 ifeq ($(TOS),Windows)
-SKIPPED_TESTS += $(WINSKIP)
+SKIPPED_TESTS += $(filter-out $(SKIPPED_TESTS),$(WINSKIP))
 else
 ifeq ($(TOS),Darwin)
-SKIPPED_TESTS += $(MACOSSKIP)
+SKIPPED_TESTS += $(filter-out $(SKIPPED_TESTS),$(MACOSSKIP))
 else
 ifeq ($(TOS),FreeBSD)
-SKIPPED_TESTS += $(BSDSKIP)
+SKIPPED_TESTS += $(filter-out $(SKIPPED_TESTS),$(BSDSKIP))
 else
-SKIPPED_TESTS += $(LINUXSKIP)
+SKIPPED_TESTS += $(filter-out $(SKIPPED_TESTS),$(LINUXSKIP))
 endif
 endif
 endif

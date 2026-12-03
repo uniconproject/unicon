@@ -2411,6 +2411,9 @@ void init_progstate(struct progstate *pstate){
    pstate->Coexp_ser = 2;
    pstate->List_ser = 1;
    pstate->Intern_list_ser = -1;
+#ifdef PatternType
+   pstate->Pat_ser = 1;
+#endif                                  /* PatternType */
    pstate->Set_ser = 1;
    pstate->Table_ser = 1;
 

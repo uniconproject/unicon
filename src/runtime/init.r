@@ -1844,6 +1844,20 @@ void segvtrap()
    int errnum = 302;
 
 #if UNIX
+   /*
+    * A fault while a run-time error's traceback is printed, such as the
+    * rest of an overflowing stack running out: the error is reported
+    * already, and fatalerr() would wait for threads that err_msg() has
+    * stopped.
+    */
+   if (err_tracing) {
+      static const char msg[] = "[Traceback failed]\n";
+      if (dodump)
+         abort();
+      if (write(STDERR_FILENO, msg, sizeof msg - 1) < 0)
+         _exit(EXIT_FAILURE);
+      _exit(EXIT_FAILURE);
+      }
    if (si != NULL && is_cstack_fault(si->si_addr))
       cstack_abort(cstack_is_main ? 301 : 308);
 #host #if defined(__APPLE__) || defined(__FreeBSD__)

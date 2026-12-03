@@ -5,6 +5,7 @@
 extern struct errtab errtab[];          /* error numbers and messages */
 
 char *logopt;                            /* Log option destination */
+int err_tracing = 0;                     /* flag: printing a traceback */
 
 /*
  * set &errornumber and &errortext to a given (run-time error) number
@@ -259,6 +260,7 @@ void err_msg(int n, dptr v)
       c_exit(EXIT_FAILURE);
       }
 
+   err_tracing = 1;                     /* segvtrap() must not start over */
    fprintf(stderr, "Traceback:\n");
 
    if (logfptr != NULL) {

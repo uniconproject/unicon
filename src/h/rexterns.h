@@ -13,6 +13,7 @@ extern int debug_info;          /* flag: debugging information is available */
 extern int err_conv;            /* flag: error conversion is supported */
 extern int dodump;              /* termination dump */
 extern int line_info;           /* flag: line information is available */
+extern int err_tracing;         /* flag: printing a run-time error's traceback */
 extern char *file_name;         /* source file for current execution point */
 #ifndef MultiProgram
 extern int line_num;            /* line number for current execution point */

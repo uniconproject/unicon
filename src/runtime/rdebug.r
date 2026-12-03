@@ -29,6 +29,9 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
    struct b_proc *cproc;
 #if COMPILER
    struct debug *debug;
+   struct p_frame *f, **frames;
+   dptr *args;
+   word n, i;
 #else                                   /* COMPILER */
    //long depth = 0, iteration = 0;
    struct pf_marker *origpfp;
@@ -38,13 +41,43 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
    CURTSTATE_AND_CE();
 
 #if COMPILER
-   if (lcl_pfp == NULL)
+   /*
+    * Print the oldest call first.  The chain of frames is walked without
+    *  recursion: the traceback of a C stack overflow has to run in what
+    *  is left of that stack.
+    */
+   for (n = 0, f = lcl_pfp; f != NULL; f = f->old_pfp)
+      n++;
+   if (n == 0)
       return;
-   debug = PFDebug(*lcl_pfp);
-   tracebk(lcl_pfp->old_pfp, lcl_pfp->old_argp, logfptr);
-   cproc = debug->proc;
-   xtrace(cproc, (word)abs((int)cproc->nparam), argp, debug->old_line,
-      debug->old_fname, logfptr);
+   frames = (struct p_frame **)malloc(n * sizeof(struct p_frame *));
+   args = (dptr *)malloc(n * sizeof(dptr));
+   if (frames == NULL || args == NULL) {
+      /*
+       * No memory for the order: print the newest call first.
+       */
+      free(frames);
+      free(args);
+      for (f = lcl_pfp; f != NULL; argp = f->old_argp, f = f->old_pfp) {
+         debug = PFDebug(*f);
+         cproc = debug->proc;
+         xtrace(cproc, (word)abs((int)cproc->nparam), argp, debug->old_line,
+            debug->old_fname, logfptr);
+         }
+      return;
+      }
+   for (i = n, f = lcl_pfp; f != NULL; argp = f->old_argp, f = f->old_pfp) {
+      frames[--i] = f;
+      args[i] = argp;
+      }
+   for (i = 0; i < n; i++) {
+      debug = PFDebug(*frames[i]);
+      cproc = debug->proc;
+      xtrace(cproc, (word)abs((int)cproc->nparam), args[i], debug->old_line,
+         debug->old_fname, logfptr);
+      }
+   free(frames);
+   free(args);
 #else                                   /* COMPILER */
    origpfp = pfp;
    /*

@@ -582,6 +582,8 @@ procedure unicon(argv)
                   }
                "-features": {
                   iwrite(versionLine())
+                  if iconc === 1 then
+                     return iconc_features(argv)
                   every iwrite(&features)
                   return 0
                   }
@@ -1057,6 +1059,47 @@ end
 procedure iconc_cleanup()
    if \iconc & /keeptmp then
       every remove(!\iconc_tmpfnames | (!\iconc_tmpfnames || "-iconc"))
+end
+
+#
+# unicon -C -features: what programs compiled by iconc support.  That can
+# differ from this translator's own &features (concurrent threads, for one),
+# so compile a small program that writes its &features and run it.  The
+# probe is compiled with the same -f options, so -fa and -fl report large
+# integers, which those options enable.
+#
+procedure iconc_features(args)
+   local base, exe, src, f, p, rv, L, opt, fopts
+   # Create base itself, so the unicon -C run below, whose tempname() may
+   # pick the same name, does not use it for a file of its own.
+   base := tempname("uni",,,5)
+   close(open(base, "w")) | stop("can't open temporary file ", base)
+   src := base || ".icn"
+   exe := base || "-features" ||
+          (if &features=="MS Windows NT" then ".exe" else "")
+   f := open(src, "w") | stop("can't open temporary file ", src, " for writing")
+   write(f, "procedure main()\n   every write(&features)\nend")
+   close(f)
+   rv := 1
+   L := []
+   # Keep -fa, -fl, and the other iconc feature switches.  -features
+   # itself starts with -f and is not one of them.
+   fopts := ""
+   every opt := !\args do
+      if match("-f", opt) & *opt > 2 & not upto(~'adelns', opt[3:0]) then
+         fopts ||:= opt || " "
+   if system(quotes(&progname) || " -C -s " || fopts || quotes(src) || " -o " ||
+             quotes(exe)) = 0 & p := open(quotes(exe), "p") then {
+      while put(L, read(p))
+      rv := close(p)
+      }
+   else
+      write(&errout, "unicon -C -features: could not compile a test program")
+   remove(src)
+   remove(exe)
+   remove(base)
+   every iwrite(!L)
+   return rv
 end
 
 # find the iconc to use. An ICONC variable overrides defaults.

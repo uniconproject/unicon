@@ -8,7 +8,8 @@ global begins, ends
 
 class HoverHandler(
    filehandler,
-   params
+   params,
+   var_type    # what the variable under the cursor holds, if known
    )
 
    method setVariables(new_filehandler, new_params)
@@ -22,7 +23,7 @@ class HoverHandler(
       results_table := table()
 
       line := params["position"]["line"] + 1
-      character := params["position"]["character"] + 1
+      character := filehandler.char_at(line, params["position"]["character"])
 
       context := filehandler.getContext(line, character) | fail
 
@@ -42,6 +43,8 @@ class HoverHandler(
                sig_table := signatureHandler.handleNewSignature(context)
                hover_item := sig_table[1]["label"]
       }
+
+      if hover_item := hover_item || " : " || \var_type then &null
 
       if \sig_table & member(sig_table[1], "documentation") then {
          results_table["contents"] := table("kind", "markdown", "value", "(_" || _context || "_) " ||
@@ -71,17 +74,21 @@ class HoverHandler(
 
    method getContext(context)
       local line_num, procedure_name, method_name, class_name, _item, c, desired_line,
-      num_params, param, num_attributes, _attribute, line, character, begin, ends
+      num_params, param, num_attributes, _attribute, line, character, begin, ends, k
 
+      var_type := &null
       line := context.line
       \line | fail
       character := context.charNum
+
+      # a variable, as the parse tree says, and what it holds
+      if k := scope_kind() then return k
 
       # Begin initial string scanning
       line ? {
 
          # Check if position is within a comment or quoted text
-         quote_context(line, character) & fail
+         quote_context(line, character, context.openq) & fail
 
          # If item is a function then find the type
          &pos := character
@@ -102,18 +109,14 @@ class HoverHandler(
             # If item is method of the class it's inside of then return method
             line_num := params["position"]["line"] + 1
 
-            context := filehandler.getContext(line_num, character)
-            desired_line := context.line
-            character := context.charNum
+            desired_line := filehandler.getLine(line_num)
 
-            until ReMatch("^[\ \t]*class[\ \t]+", desired_line) |
-               ReMatch("^[\ \t]*procedure[\ \t]+", desired_line) | line_num = 0 do {
+            until line_starts(desired_line, "class") |
+               line_starts(desired_line, "procedure") | line_num = 0 do {
 
-               context := filehandler.getContext(line_num, character)
-               desired_line := context.line
-               character := context.charNum
+               desired_line := filehandler.getLine(line_num)
 
-               if ReMatch("^[\ \t]*class[\ \t]+", desired_line) then {
+               if line_starts(desired_line, "class") then {
                   desired_line ? {
                      tab(many(' \t'))
                      move(5)
@@ -150,12 +153,10 @@ class HoverHandler(
 
       # Process for determining if item is parameter
       until line_num = 1 do {
-         context := filehandler.getContext(line_num, character)
-         desired_line := context.line
-         character := context.charNum
+         desired_line := filehandler.getLine(line_num)
 
          # If item is param of next closest procedure then return param
-         if ReMatch("^[\ \t]*procedure[\ \t]+", desired_line) then {
+         if line_starts(desired_line, "procedure") then {
             desired_line ? {
                tab(many(' \t'))
                move(9)
@@ -173,7 +174,7 @@ class HoverHandler(
          }
 
          # If item is param of next closest method then return param
-         else if ReMatch("^[\ \t]*method[\ \t]+", desired_line) then {
+         else if line_starts(desired_line, "method") then {
             desired_line ? {
                tab(many(' \t'))
                move(6)
@@ -183,11 +184,9 @@ class HoverHandler(
             line_num -:= 1
             until line_num = 1 do {
 
-               context := filehandler.getContext(line_num, character)
-               desired_line := context.line
-               character := context.charNum
+               desired_line := filehandler.getLine(line_num)
 
-               if ReMatch("^[\ \t]*class[\ \t]+", desired_line) then {
+               if line_starts(desired_line, "class") then {
                   desired_line ? {
                      tab(many(' \t'))
                      move(5)
@@ -216,7 +215,7 @@ class HoverHandler(
             break
          }
 
-         else if ReMatch("^[\ \t]*class[\ \t]+", desired_line) then {
+         else if line_starts(desired_line, "class") then {
             desired_line ? {
                tab(many(' \t'))
                move(5)
@@ -244,6 +243,29 @@ class HoverHandler(
       if member(filehandler.variables, getHoverItem(line, character)) then return "variable"
    end
 
+   #
+   # What the name under the cursor is, when the document parses and the
+   # name is a variable: "parameter", "local", "static", "global" or
+   # "member" (of a class). A name that nothing declares is a local of
+   # the procedure that assigns it. Notes what the variable holds there,
+   # when the code says: a class or record, or a built-in type.
+   #
+   method scope_kind()
+      local d, o, k, ty
+      static kinds
+      initial kinds := table("param", "parameter", "local", "local", "static", "static",
+                             "global", "global", "member", "member")
+      d := filehandler.getScopes() | fail
+      o := d.at(params["position"]["line"], params["position"]["character"]) | fail
+      if o.sym.kind == "other" then
+         k := (member(\d.assigned[o.proc], o.sym.name), "local") | fail
+      else
+         k := \kinds[o.sym.kind] | fail
+      if ty := d.type_of(o) & (ty.how ~== "call" | filehandler.class_info(ty.name)) then
+         var_type := ty.name
+      return k
+   end
+
    method getHoverItem(line, character)
       local c, b
       if (line[character] ** identifiers) ~== line[character] then fail
@@ -262,4 +284,13 @@ class HoverHandler(
          return b
       }
    end
+end
+
+#
+# line_starts(s, word): s begins with word, after any blanks, and a blank
+# follows it. A cheaper ReMatch("^[ \t]*word[ \t]+", s), for the lines a
+# hover walks back over.
+#
+procedure line_starts(s, word)
+   return \s ? ((tab(many(' \t')) | "") & =word & any(' \t'))
 end

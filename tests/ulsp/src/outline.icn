@@ -1,0 +1,35 @@
+# outline.icn: what the outline and folding of a document show
+global count, names
+record point(x,
+             y)
+
+class Shape(name)
+   local area
+   method show()
+      local s
+      s := name || " " || area
+      write(s)
+   end
+   abstract method grow(n)
+initially
+   area := 0
+end
+
+class Circle : Shape(r)
+   method show()
+      write("circle ", r)
+   end
+end
+
+procedure main(args)
+   local p
+   static calls
+   every i := 1 to 3 do { count +:= i }
+   if *args > 0 then {
+      p := point(1, 2); total := p.x + p.y
+   }
+   write(total)
+end # main
+
+# a run of comments
+# that ends the document

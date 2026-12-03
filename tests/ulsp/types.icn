@@ -1,0 +1,71 @@
+#
+# types.icn: a hover on a variable says what it is, a parameter, local,
+# static, global or class member, and what it holds where the code makes
+# that plain: an instance of a class or record, a list, table or other
+# built-in type, or a literal's type. Completion after "x." offers the
+# members of the class that x holds there, also while the line being
+# typed does not parse.
+#
+link lspclient
+
+procedure main()
+   local r, hovers, at, comp, comp2, i, text, h
+   lsp_init()
+   lsp_open("types.icn")
+   at := [[6, 12], [8, 6], [7, 11], [5, 15], [15, 3], [25, 3], [26, 9], [16, 3],
+          [17, 3], [18, 3], [19, 3], [20, 3], [21, 3], [22, 3], [23, 3], [13, 15]]
+   hovers := []
+   every i := !at do
+      put(hovers, lsp_at("textDocument/hover", "types.icn", i[1], i[2]))
+   comp := lsp_at("textDocument/completion", "types.icn", 24, 11)
+   text := file_text("src/types.icn")
+   text := replace(text, "write(z.width)", "write(z.")
+   lsp_change("types.icn", text, 2)
+   comp2 := lsp_at("textDocument/completion", "types.icn", 24, 11)
+   r := lsp_run("types")
+   every i := 1 to *at do {
+      h := (\lsp_result(r, hovers[i]))["contents"]["value"] | "none"
+      lsp_show("hover " || at[i][1] || ":" || at[i][2], h)
+   }
+   every show_members("members of z", lsp_result(r, comp | comp2))
+   swaps()
+end
+
+#
+# A swap gives each variable what the other held, and a global that is
+# given a table holds no class after that, for hover and completion.
+#
+procedure swaps()
+   local r, hovers, at, comp, i, h, text
+   lsp_init()
+   lsp_open("swaps.icn")
+   at := [[11, 9], [11, 12], [13, 9], [13, 12], [14, 3], [16, 9]]
+   hovers := []
+   every i := !at do
+      put(hovers, lsp_at("textDocument/hover", "swaps.icn", i[1], i[2]))
+   text := replace(file_text("src/swaps.icn"), "write(g)", "write(g.")
+   lsp_change("swaps.icn", text, 2)
+   comp := lsp_at("textDocument/completion", "swaps.icn", 16, 11)
+   r := lsp_run("swaps")
+   every i := 1 to *at do {
+      h := (\lsp_result(r, hovers[i]))["contents"]["value"] | "none"
+      lsp_show("hover " || at[i][1] || ":" || at[i][2], h)
+   }
+   show_members("members of g", lsp_result(r, comp))
+end
+
+procedure show_members(label, res)
+   local labels, item
+   labels := []
+   every item := !res["items"] do
+      if item["kind"] = (2 | 5) then put(labels, item["label"])
+   lsp_show(label, sort(labels))
+end
+
+procedure file_text(f)
+   local in, s
+   in := open(f) | stop("cannot open ", f)
+   s := reads(in, -1)
+   close(in)
+   return s
+end

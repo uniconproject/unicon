@@ -19,7 +19,7 @@ class SignatureHandler(
 
       # Collect line and character position #
       line := params["position"]["line"] + 1
-      character := params["position"]["character"]
+      character := filehandler.char_at(line, params["position"]["character"]) - 1
 
       # Create initial return table #
       results_table := table()

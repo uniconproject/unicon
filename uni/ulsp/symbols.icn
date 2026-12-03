@@ -20,6 +20,36 @@ class SymbolHandler(filehandler)
    #   variables and constructs a result to send back to the client of all document symbols.
    #</p>
    method getResult()
+      local d, L
+      if d := filehandler.getScopes() then {
+         L := []
+         every put(L, decl_symbol(d, !d.decls))
+         return L
+      }
+      return line_symbols()
+   end
+
+   #
+   # The DocumentSymbol of scope_decl x of DocScopes d, with its children.
+   #
+   method decl_symbol(d, x)
+      local L
+      static kinds
+      initial kinds := table("record", 23, "field", 8, "class", 5, "member", 8,
+                             "method", 6, "initially", 9, "procedure", 12, 13)
+      L := []
+      every put(L, decl_symbol(d, !x.children))
+      return table("name", x.name,
+                   "kind", kinds[x.kind],
+                   "range", d.decl_range(x),
+                   "selectionRange", d.decl_range(x, 1),
+                   "children", L)
+   end
+
+   #
+   # The symbols of a document that does not parse, from its lines.
+   #
+   method line_symbols()
       local procedure_name, procedure_table, procedure_range, procedure_selectionRange,
             class_name, class_table, class_range, class_selectionRange, method_name,
             method_table, method_range, method_selectionRange, variable_name, class_symbol,

@@ -45,6 +45,7 @@ end
 $include "ytab_h.icn"
 
 global yylineno, yycolno, yyfilename
+global yycolafter   # the column after a string that ends on a later line
 
 #
 # the tokflags will tell you whether the token can start an expression or
@@ -161,7 +162,10 @@ initial {
    every punc_table["_" | !&letters] := do_letters
    }
 
-   yycolno +:= *yytext
+   # after a string that went on to another line, the column is where it
+   # ended on that line, not where it started plus its length
+   if yycolno := \yycolafter then yycolafter := &null
+   else yycolno +:= *yytext
 
    repeat {
        if pos(0) then fail
@@ -571,7 +575,7 @@ procedure do_bang()
 end
 
 procedure do_literal()
-   local eat, s
+   local eat, s, linestart
           until yytext ||:= =(yytext[1]) do {
           if yytext ||:= ="\\" then {
              # need more logic here to eat escape chars
@@ -602,10 +606,12 @@ procedure do_literal()
                     }
                      }
                   }
+              linestart := &pos
               }
               }
           }
           tokflags +:= Beginner + Ender
+          if \linestart then yycolafter := yycolno + &pos - linestart
           if yytext[1] == "'" then
           return CSETLIT
           else return STRINGLIT

@@ -519,6 +519,7 @@ end
 
 #ifdef PatternType
 
+"pindex_image(x,i) - produce the image of pattern x with its element number i in braces; -1 marks none."
 function{1} pindex_image(x, i)
    if ! cnv:C_integer(i) then
       runerr(101, i);

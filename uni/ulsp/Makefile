@@ -13,7 +13,7 @@ OBJ=launch-lsp.u uri.u diagnostics.u file_handler.u database.u server.u completi
 
 export IPATH=$(UNI)/unidoc
 
-.PHONY: all builtins
+.PHONY: all builtins check-builtins
 
 all: $(prog)
 $(prog): $(OBJ)
@@ -42,6 +42,22 @@ builtins: mkbuiltins
 	./mkbuiltins $(BASE) > unicon_built_in_functions.new
 	$(CP) unicon_built_in_functions.new unicon_built_in_functions.icn
 	$(RM) unicon_built_in_functions.new
+
+# Warn when unicon_built_in_functions.icn is behind the runtime: a built-in
+# added or removed, or its description, parameters or returns changed. The
+# line numbers in its Source: comments are left out of the comparison, so
+# runtime edits that only move a function do not warn; make builtins
+# brings those up to date too. A mismatch does not fail the build.
+check-builtins: mkbuiltins
+	./mkbuiltins $(BASE) | sed 's/^\(# Source: [^:]*\):[0-9]*$$/\1/' > builtins.check.new
+	sed 's/^\(# Source: [^:]*\):[0-9]*$$/\1/' unicon_built_in_functions.icn > builtins.check.old
+	@if cmp -s builtins.check.old builtins.check.new; then \
+	   $(RM) builtins.check.old builtins.check.new; \
+	else \
+	   diff builtins.check.old builtins.check.new; \
+	   $(RM) builtins.check.old builtins.check.new; \
+	   echo "warning: unicon_built_in_functions.icn is out of date; run make builtins in uni/ulsp" >&2; \
+	fi
 
 mkbuiltins: mkbuiltins.icn
 	$(UC) -o mkbuiltins mkbuiltins.icn

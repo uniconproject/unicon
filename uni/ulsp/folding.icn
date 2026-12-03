@@ -1,6 +1,5 @@
 package ulsp
 
-link regexp
 link ximage
 
 #<p>
@@ -22,13 +21,20 @@ class FoldingRangeHandler(filehandler)
    #  constructs a result to send back to the client for all folding ranges.
    #</p>
    method getResult()
-      local results_list, tokenKind, tokenName, entry, startLine, endLine, result
+      local results_list, tokenKind, tokenName, entry, startLine, endLine, result, d, positions
+
+      if d := filehandler.getScopes() then {
+         results_list := findFoldingRanges()
+         every put(results_list, decl_folds(d, !d.decls))
+         return by_line(results_list)
+      }
 
       results_list := []
+      positions := filehandler.getInternalPositions()
 
-      every tokenKind := key(filehandler.internal_positions) do {
-         every tokenName := key(filehandler.internal_positions[tokenKind]) do {
-            entry := filehandler.internal_positions[tokenKind][tokenName]
+      every tokenKind := key(positions) do {
+         every tokenName := key(positions[tokenKind]) do {
+            entry := positions[tokenKind][tokenName]
 
             if member(entry, "range") then {
                startLine := entry["range"]["start"][1]
@@ -45,7 +51,25 @@ class FoldingRangeHandler(filehandler)
          }
       }
 
-      return results_list |||:= findFoldingRanges()
+      return by_line(results_list ||| findFoldingRanges())
+   end
+
+   #
+   # The folding ranges of scope_decl x of DocScopes d and of the
+   # declarations in it: each procedure, method, class and initially
+   # section folds up to its "end", and a record that takes more than one
+   # line folds up to its ")".
+   #
+   method decl_folds(d, x)
+      local r, a, b
+      if x.kind == ("procedure" | "method" | "class" | "initially" | "record") & \x.span then {
+         r := d.decl_range(x)
+         a := r["start"]["line"]
+         b := r["end"]["line"]
+         if x.kind ~== "record" then b -:= 1
+         if a < b then suspend table("startLine", a, "endLine", b)
+      }
+      suspend decl_folds(d, !x.children)
    end
 
    #<p>
@@ -57,7 +81,7 @@ class FoldingRangeHandler(filehandler)
    #</p>
    method findFoldingRanges()
       local lineNum, _line, commentBlock, commentLine, results_list, open_blocks, startLine, character,
-            importBlock, importLine
+            importBlock, importLine, q
 
       lineNum := 1
       commentBlock := 0
@@ -65,7 +89,8 @@ class FoldingRangeHandler(filehandler)
       results_list := []
       open_blocks := []
       while _line := filehandler.temp_idoc.getUniFileLine(filehandler.uri, lineNum) do {
-         if ReMatch("^\\s*#.*$", _line) then {
+         # a line that starts inside a string that spans lines is code
+         if /q & _line ? ((tab(many(' \t')) | &null) & ="#") then {
             commentBlock +:= 1
             if commentBlock = 1 then commentLine := lineNum
          } else {
@@ -76,7 +101,7 @@ class FoldingRangeHandler(filehandler)
                ))
             }
             commentBlock := 0
-            if ReMatch("^(link|import)\\s+.*", _line) then {
+            if _line ? ((="link" | ="import") & any(' \t')) then {
                importBlock +:= 1
                if importBlock = 1 then importLine := lineNum
             } else {
@@ -88,20 +113,68 @@ class FoldingRangeHandler(filehandler)
                }
                importBlock := 0
             }
-            if *open_blocks > 0 & character := ReMatch(".*\\}", _line) &
-               not quote_context(_line, character) then {
-               startLine := pop(open_blocks)
-               put(results_list, table(
-                  "startLine", startLine-1,
-                  "endLine", lineNum-2
-               ))
+            # each brace outside strings and comments, so that "{ x }"
+            # closes on its own line and "} else {" closes and opens
+            every character := braces(_line, q) do {
+               if _line[character] == "{" then
+                  push(open_blocks, lineNum)
+               else if startLine := pop(open_blocks) & startLine < lineNum - 1 then
+                  put(results_list, table(
+                     "startLine", startLine-1,
+                     "endLine", lineNum-2
+                  ))
             }
-            if character := ReMatch(".*\\{", _line) &
-               not quote_context(_line, character) then
-               push(open_blocks, lineNum)
          }
+         q := end_quote(_line, q) | &null
          lineNum +:= 1
       }
+      # a run of comments or links that ends the document
+      if commentBlock > 1 then
+         put(results_list, table("startLine", commentLine-1, "endLine", lineNum-2))
+      if importBlock > 1 then
+         put(results_list, table("startLine", importLine-1, "endLine", lineNum-2))
       return results_list
    end
+end
+
+#
+# The places of the braces in line that are not in a string, cset or
+# comment; q is the quote of a string open where the line starts (see
+# end_quote()).
+#
+procedure braces(line, q)
+   local c
+   line ? while not pos(0) do {
+      if \q then {
+         if q == "\"\"\"" & ="\"\"\"" then q := &null
+         else {
+            c := move(1)
+            if c == "\\" then move(1)
+            else if c == q then q := &null
+         }
+      }
+      else if ="\"\"\"" then q := "\"\"\""
+      else {
+         c := move(1)
+         if c == ("\"" | "'") then q := c
+         else if c == "#" then break
+         else if c == ("{" | "}") then suspend &pos - 1
+      }
+   }
+end
+
+#
+# The folding ranges in L, by their first line and then their last.
+#
+procedure by_line(L)
+   local t, r, k
+   t := table()
+   every r := !L do {
+      k := r["startLine"] * 1000000 + r["endLine"]
+      /t[k] := []
+      put(t[k], r)
+   }
+   L := []
+   every L |||:= (!sort(t, 1))[2]
+   return L
 end

@@ -8,9 +8,13 @@
 # and import find the same files they would if the document were compiled
 # where it is.
 #
-# A document without errors is then linked with "unicon -u", which names
-# the identifiers that are not declared and the procedure each is in; the
-# document's scopes (scopes.icn) say where in the procedure they are.
+# A document that parses is then compiled and linked with "unicon -u",
+# which reports what a parse does not see: a name declared twice in a
+# procedure, or as both a local and a static; a link that names no file
+# it can find; a procedure, record or global that something the
+# document links also declares; and the identifiers that are not
+# declared and the procedure each is in. The document's scopes
+# (scopes.icn) say where in the procedure each of those is.
 # The linker sees only the document and what it links, but a program may
 # be made of several files that are linked together without a link
 # declaration, as a Makefile does it; so a name that another .icn file in
@@ -65,18 +69,28 @@ class DiagnosticsHandler(
       run_unicon(unicon, dir, ["-s", "-y", "ulspdoc.icn"], "ulspdoc.log")
       if f := open(dir || "/ulspdoc.log") then {
          while line := read(f) do {
-            if d := parse_message(line, "ulspdoc.icn", lines) then {
+            # A second run-time error is fatal. The documents checked
+            # together at shutdown would then never be sent.
+            &error := 1
+            if d := parse_message(line, "ulspdoc.icn", lines) then
                if not member(seen, d["range"]["start"]["line"] || ":" || d["message"]) then {
                   insert(seen, d["range"]["start"]["line"] || ":" || d["message"])
                   put(results, d)
                }
-            }
+            if &error = 0 then errorclear()
          }
          close(f)
       }
 
       if *results = 0 & \scopes then
-         every put(results, undeclared(dir, scopes, fname))
+         every d := link_check(dir, scopes, fname, lines) do {
+            &error := 1
+            if not member(seen, d["range"]["start"]["line"] || ":" || d["message"]) then {
+               insert(seen, d["range"]["start"]["line"] || ":" || d["message"])
+               put(results, d)
+            }
+            if &error = 0 then errorclear()
+         }
 
       setenv("LPATH", oldlpath)
       setenv("IPATH", oldipath)
@@ -85,22 +99,28 @@ class DiagnosticsHandler(
    end
 
    #
-   # Warnings for the identifiers that the linker says are undeclared in
-   # ulspdoc.icn, the document, in dir. The document is linked with a
-   # file that says "invocable all", so that procedures nothing calls are
-   # kept, and that has an empty main if the document has none.
+   # What compiling and linking ulspdoc.icn, the document, in dir says
+   # about it, as Diagnostics: errors in it, links it names that cannot be
+   # found, its declarations that clash with those of what it links, and
+   # warnings for the identifiers that are undeclared; scopes are its
+   # DocScopes.
+   # It is linked with a file that says "invocable all", so that
+   # procedures nothing calls are kept, and that has an empty main if the
+   # document has none.
    #
-   method undeclared(dir, scopes, fname)
-      local f, line, name, p, o, prog
+   method link_check(dir, scopes, fname, lines)
+      local f, line, name, p, o, prog, d, file, sym, i
       prog := program_decls(fname, scopes.pkg)
       # If what the other files link cannot be found, the linker stops;
       # the document is then linked without it.
-      link_with(dir, scopes, prog[2]) |
-         (*prog[2] > 0 & link_with(dir, scopes, set())) |
-         fail
+      link_with(dir, scopes, prog[2]) | (*prog[2] > 0 & link_with(dir, scopes, set()))
       f := open(dir || "/ulspu.log") | fail
-      # ulspdoc.icn: "name": undeclared identifier, procedure p
-      while line := read(f) do line ? {
+      while line := read(f) do {
+         # One bad line must not end the process: the error that consumes
+         # &error is fatal the next time, and nothing parsed so far is sent.
+         &error := 1
+         line ? {
+         # ulspdoc.icn: "name": undeclared identifier, procedure p
          if ="ulspdoc.icn: \"" & name := tab(find("\": undeclared identifier, procedure ")) then {
             move(36)
             p := tab(0)
@@ -111,8 +131,84 @@ class DiagnosticsHandler(
                              "source", "unicon",
                              "message", "\"" || name || "\": undeclared identifier")
          }
+         # progname: cannot resolve reference to file 'name.u'
+         # A missing .u1 is reported as 'name.u' or 'name.u1'. The
+         # diagnostic names the .u file either way. progname is not
+         # always "icont".
+         else if tab(find(": cannot resolve reference to file '")) &
+               move(*": cannot resolve reference to file '") &
+               name := tab(find(".u'")) then
+            suspend link_diag(name, lines,
+               "cannot resolve reference to file '" || name || ".u'")
+         # file.icn: "name": inconsistent redeclaration, from the linker,
+         # optionally with "Line N # : " before the quoted name.
+         # A table lookup that misses returns null rather than failing, so
+         # the name has to be checked before a field is read; otherwise a
+         # line about some other file's name aborts the whole report.
+         # A line this does not claim falls through to parse_message().
+         else if file := tab(find(": \"")) & move(3) & name := tab(find("\": ")) & move(3) &
+               ="inconsistent redeclaration" & pos(0) &
+               (sym := \scopes.globals[name]) & \sym.line & \sym.col then {
+            if i := find(": Line ", file) then file := file[1:i]
+            file := basename(file)
+            suspend table("range", scopes.sym_range(sym),
+                          "severity", 1,
+                          "source", "unicon",
+                          "message", "\"" || name || "\": inconsistent redeclaration" ||
+                             (if file ~== "ulspdoc.icn" then ", also declared in " || file else ""))
+         }
+         # an error the translator finds in a procedure, in either form
+         # that parse_message() reads
+         else if d := parse_message(line, "ulspdoc.icn", lines) then
+            suspend d
+         }
+         if &error = 0 then errorclear()
       }
       close(f)
+   end
+
+   #
+   # An error on the link declaration of the document that names name,
+   # with message msg; fails if the document has none, as for what
+   # another file of the program links.
+   #
+   method link_diag(name, lines, msg)
+      local i, s, c1, c2, w, more
+      every i := 1 to *lines do {
+         s := lines[i]
+         s ? {
+            tab(many(' \t'))
+            # more is set when the line before ended after a comma: the
+            # link declaration goes on here
+            if /more then
+               (="link" & tab(many(' \t'))) | next
+            more := &null
+            repeat {
+               if pos(0) | any('#') then {
+                  more := 1
+                  break
+               }
+               c1 := &pos
+               # a link names a file in quotes, perhaps with its directory
+               if ="\"" then {
+                  w := tab(find("\"")) | break
+                  move(1)
+               }
+               else
+                  w := tab(many(&letters ++ &digits ++ '_')) | break
+               c2 := &pos
+               if w == name | basename(w) == basename(name) then
+                  return table("range", table("start", table("line", i - 1, "character", utf16_len(s[1:c1])),
+                                              "end", table("line", i - 1, "character", utf16_len(s[1:c2]))),
+                               "severity", 1,
+                               "source", "unicon",
+                               "message", msg)
+               tab(many(' \t'))
+               ="," | break
+               tab(many(' \t'))
+            }
+         }
+      }
    end
 
    #
@@ -122,12 +218,15 @@ class DiagnosticsHandler(
    # made no program.
    #
    method link_with(dir, scopes, links)
-      local f
+      local f, main
       remove(dir || "/ulspu")
       f := open(dir || "/ulspmain.icn", "w") | fail
       write(f, "invocable all")
       every write(f, "link ", !links)
-      if \scopes.pkg | not ((\scopes.globals["main"]).kind == "procedure") then
+      # A missing key is null, and null has no fields: that error used to
+      # be the one &error was holding, so the next one killed the server.
+      main := \scopes.globals["main"]
+      if \scopes.pkg | /main | main.kind ~== "procedure" then
          write(f, "procedure main()\nend")
       close(f)
       run_unicon(unicon, dir, ["-s", "-u", "ulspdoc.icn", "ulspmain.icn", "-o", "ulspu"], "ulspu.log")
@@ -153,7 +252,8 @@ class DiagnosticsHandler(
       d := open(dir) | return [names, links]
       seen := set()
       while n := read(d) do {
-         n[-4:0] == ".icn" | next
+         # "." and ".." are shorter than ".icn"
+         *n >= 4 & n[-4:0] == ".icn" | next
          path := dir || "/" || n
          insert(seen, path)
          path ~== fname | next
@@ -213,7 +313,7 @@ class DiagnosticsHandler(
    #    File file; Line line # message          (preprocessor)
    #
    method parse_message(s, tmpfile, lines)
-      local prefix, file, lnum, tok, msg, i, text, c1, c2, sev
+      local prefix, file, lnum, tok, msg, i, text, c1, c2, sev, w, name
       s ? {
          if ="File " then {
             file := tab(find("; Line ")) | fail
@@ -221,6 +321,9 @@ class DiagnosticsHandler(
             lnum := integer(tab(many(&digits))) | fail
             =" # " | fail
             msg := tab(0)
+            # "x": redeclared identifier names x
+            if msg ? (="\"" & (w := tab(find("\": ")))) & *w > 0 & not upto(~idchars(), w) then
+               name := w
          }
          else {
             prefix := tab(find(": # ")) | fail
@@ -253,7 +356,13 @@ class DiagnosticsHandler(
          lnum -:= 1
          text := lines[lnum]
       }
-      if \tok ~== ";" & c1 := find(tok, text) then
+      # the name the message is about, its last place on the line: a
+      # second declaration of it comes after the first
+      if file == tmpfile then
+         every c1 := word_at(text, \name)
+      if \c1 then
+         c2 := c1 + *name
+      else if \tok ~== ";" & c1 := find(tok, text) then
          c2 := c1 + *tok
       else {
          c1 := upto(~' \t', text) | 1
@@ -551,6 +660,43 @@ procedure absolute_dir(d, here)
       return d
    if d == "." then return here
    return here || "/" || d
+end
+
+#
+# The 1-based index in s, which is UTF-8, of the character at UTF-16
+# offset u, as an LSP position counts characters; past the end of s, one
+# more for each unit. Fails if s is null.
+#
+procedure utf16_index(s, u)
+   local i, n, c
+   \s | fail
+   i := 1
+   n := 0
+   while i <= *s & n < u do {
+      c := ord(s[i])
+      n +:= if c >= 16rF0 then 2 else 1
+      i +:= 1
+      while i <= *s & 16r80 <= ord(s[i]) < 16rC0 do i +:= 1
+   }
+   return i + (u - n)
+end
+
+#
+# The places in s where the name w is, as a whole name. Here, not in
+# scopes.icn, which also uses it: this file is translated first, and a
+# procedure of the package that it does not know yet is taken for an
+# undeclared global.
+#
+procedure word_at(s, w)
+   local i
+   every i := find(w, s) do
+      if not (any(idchars(), s, i - 1) | any(idchars(), s, i + *w)) then suspend i
+end
+
+procedure idchars()
+   static cs
+   initial cs := &letters ++ &digits ++ '_'
+   return cs
 end
 
 #

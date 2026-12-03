@@ -543,6 +543,7 @@ struct b_pelem * ResolvePattern(struct b_pattern *pat)
 }
 
 
+"pattern_match(psub,pat) - psub ?? pat: match pattern pat against string psub, which becomes &subject, generating each substring of psub that pat matches."
 function {*} pattern_match(underef psub -> dpsub, pat)
    declare {
       int use_trap = 0;
@@ -782,6 +783,7 @@ struct b_pelem *Bracket(struct b_pelem *E,struct b_pelem * P,
    }
 #enddef
 
+"Any(charset) - produce a pattern that matches one character in cset charset."
 function {1} Any(charset)
    abstract {
       return pattern;
@@ -793,6 +795,7 @@ function {1} Any(charset)
       }
 end
 
+"Break(charset) - produce a pattern that matches the characters up to, but not including, the first one in cset charset."
 function {1} Break(charset)
    abstract {
       return pattern;
@@ -804,6 +807,7 @@ function {1} Break(charset)
       }
 end
 
+"NotAny(char_set) - produce a pattern that matches one character not in cset char_set."
 function {1} NotAny(char_set)
    abstract {
       return pattern;
@@ -815,6 +819,7 @@ function {1} NotAny(char_set)
       }
 end
 
+"Span(char_set) - produce a pattern that matches the longest run of one or more characters in cset char_set."
 function {1} Span(char_set)
    abstract {
       return pattern;
@@ -826,6 +831,7 @@ function {1} Span(char_set)
       }
 end
 
+"Nspan(char_set) - produce a pattern that matches the longest run of characters in cset char_set, which may be empty."
 function {1} Nspan(char_set)
    abstract {
       return pattern;
@@ -853,6 +859,7 @@ struct b_pattern * breakx_make(struct b_pelem * B)
 /*
  * BreakX
  */
+"Breakx(char_set) - produce a pattern that matches like Break(char_set), and on backtracking extends past each character in char_set to the next one."
 function {1} Breakx(char_set)
    abstract {
       return pattern;
@@ -970,22 +977,27 @@ end
 #enddef
 
 
+"Len(count) - produce a pattern that matches the next count characters."
 function {1} Len(count)
    ConvertPatternArgumentInt(count, PC_Len, 0, 0)
 end
 
+"Pos(position) - produce a pattern that matches the empty string when the cursor is at position; Pos(0) is the end."
 function {1} Pos(position)
    ConvertPatternArgumentInt(position, PC_Pos, 1, PC_RPos)
 end
 
+"Rpos(position) - produce a pattern that matches the empty string when the cursor is position characters from the end."
 function {1} Rpos(position)
    ConvertPatternArgumentInt(position, PC_RPos, 0, 0)
 end
 
+"Tab(count) - produce a pattern that matches the characters from the cursor to position count; Tab(0) matches the rest."
 function {1} Tab(count)
    ConvertPatternArgumentInt(count, PC_Tab, 1, PC_RTab)
 end
 
+"Rtab(count) - produce a pattern that matches the characters from the cursor to count characters from the end."
 function {1} Rtab(count)
    ConvertPatternArgumentInt(count, PC_RTab, 0, 0)
 end
@@ -1005,6 +1017,7 @@ end
  *  The PC_Arb_X element is numbered 2, and the PC_Arb_Y element is 1.
 */
 
+"Arb() - produce a pattern that matches the empty string first, and one more character each time it is backtracked into."
 function {1} Arb()
    abstract {
       return pattern;
@@ -1041,6 +1054,7 @@ struct b_pelem * Arbno_Simple(struct b_pelem *pe)
    return S;
 }
 
+"Arbno(ARBPAT) - produce a pattern that matches zero copies of pattern ARBPAT first, and one more copy each time it is backtracked into."
 function {1} Arbno(ARBPAT)
    abstract {
       return pattern;
@@ -1148,6 +1162,7 @@ end
 /*
  * Succeed
  */
+"Succeed() - produce a pattern that matches the empty string, and again each time it is backtracked into."
 function {1} Succeed()
    abstract {
       return pattern;
@@ -1162,6 +1177,7 @@ end
 /*
  * bal
  */
+"Bal() - produce a pattern that matches a nonempty string balanced in parentheses, and a longer one each time it is backtracked into."
 function {1} Bal()
    abstract {
       return pattern;
@@ -1173,6 +1189,7 @@ function {1} Bal()
       }
 end
 
+"pattern_stringfunccall(var_list) - ``f(x)``: produce a pattern that calls a function when it is matched and matches the string it returns; var_list holds the function and its arguments."
 function {1} pattern_stringfunccall (var_list)
    if !is:list(var_list) then
       runerr(108, var_list)
@@ -1187,6 +1204,7 @@ function {1} pattern_stringfunccall (var_list)
       }
 end
 
+"pattern_stringmethodcall(var_list) - ``o.m(x)``: produce a pattern that calls a method when it is matched and matches the string it returns; var_list holds the object, the method and its arguments."
 function {1} pattern_stringmethodcall (var_list)
    if !is:list(var_list) then
       runerr(108, var_list)
@@ -1201,6 +1219,7 @@ function {1} pattern_stringmethodcall (var_list)
       }
 end
 
+"pattern_boolfunccall(var_list) - `f(x)`: produce a pattern that calls a function when it is matched, and matches the empty string if the call succeeds; var_list holds the function and its arguments."
 function {1} pattern_boolfunccall (var_list)
    if !is:list(var_list) then
       runerr(108, var_list)
@@ -1215,6 +1234,7 @@ function {1} pattern_boolfunccall (var_list)
       }
 end
 
+"pattern_boolmethodcall(var_list) - `o.m(x)`: produce a pattern that calls a method when it is matched, and matches the empty string if the call succeeds; var_list holds the object, the method and its arguments."
 function {1} pattern_boolmethodcall (var_list)
    if !is:list(var_list) then
       runerr(108, var_list)
@@ -1233,6 +1253,7 @@ end
  * Unevaluated variables
  */
 
+"pattern_unevalvar(name) - `x`: produce a pattern that matches the value of the variable named name when it is matched, not when the pattern is made."
 function {1} pattern_unevalvar (name)
    abstract {
       return pattern;
@@ -1245,6 +1266,7 @@ function {1} pattern_unevalvar (name)
       }
 end
 
+"pattern_concat(L,R) - L && R: produce a pattern that matches L followed by R."
 function {1} pattern_concat(L, R)
    abstract {
       return pattern;
@@ -1307,6 +1329,7 @@ struct b_pelem * Alternate(struct b_pelem * L,struct b_pelem * R)
 ((x) > (y)? (x):(y))
 #enddef
 
+"pattern_alternate(LPAT,RPAT) - LPAT .| RPAT: produce a pattern that matches LPAT, or RPAT if LPAT fails."
 function{1} pattern_alternate (LPAT, RPAT )
    abstract {
       return pattern;
@@ -1335,6 +1358,7 @@ end
 /*
  * Setcur
  */
+"pattern_setcur(name) - .>x: produce a pattern that matches the empty string and assigns the cursor position to the variable named name."
 function {1} pattern_setcur ( name )
    abstract{
       return pattern;
@@ -1357,6 +1381,7 @@ end
  *  Where N is the number of nodes in P, the A node is numbered N + 1,
  *  and the E node is N + 2.
  */
+"pattern_assign_immediate(PAT,name) - PAT => x: produce a pattern that matches PAT and assigns what it matched to the variable named name at once, even if the match then fails."
 function {1} pattern_assign_immediate (PAT, name)
    abstract {
       return pattern;
@@ -1393,6 +1418,7 @@ end
  *  Where N is the number of nodes in P, the X node is numbered N + 1,
  *  and the E node is N + 2.
  */
+"Fence(P) - produce a pattern that matches P, and does not backtrack into it; Fence() matches the empty string, and the whole match fails if it is backtracked into."
 function {1} Fence(P)
    abstract {
       return pattern;
@@ -1435,6 +1461,7 @@ end
  *  and the E node is N + 2.
  */
 
+"pattern_assign_onmatch(PAT,name) - PAT -> x: produce a pattern that matches PAT and assigns what it matched to the variable named name only when the whole match succeeds."
 function {1} pattern_assign_onmatch (PAT, name)
    abstract {
       return pattern;
@@ -1460,6 +1487,7 @@ function {1} pattern_assign_onmatch (PAT, name)
       }
 end
 
+"Abort() - produce a pattern that ends the match, which fails."
 function {1} Abort()
    abstract {
       return pattern;
@@ -1472,6 +1500,7 @@ function {1} Abort()
 end
 
 
+"Rem() - produce a pattern that matches the rest of the subject."
 function {1} Rem()
    abstract {
       return pattern;
@@ -3434,6 +3463,7 @@ internal_match_macro(internal_match,0,0,0,0,0,0,0,0,0)
 
 /* keep this at the end so the #undef Fail affects no-one else */
 #undef Fail
+"Fail() - produce a pattern that matches nothing, so that the match backtracks."
 function {1} Fail()
    abstract {
       return pattern;

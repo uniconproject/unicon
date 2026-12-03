@@ -139,6 +139,15 @@ procedure unused(x)\n   return x + y\nend\n")
    lsp_pause("cp src/incsib/defs2.inc src/incsib/defs.inc")
    lsp_save("src/incsib/defs.inc")
    lsp_pause()
+   # a name declared twice in a procedure, and as a local and a static:
+   # each is shown on the second declaration
+   lsp_open("redecl.icn", "procedure main()\n   local x, x\n   static y\n   local y\n   write(x, y)\nend\n")
+   # a link that names no file, among others that do
+   lsp_open("badlink.icn", "link strings, nosuchlib\nprocedure main()\nend\n")
+   # the same, in a link declaration that goes on after a comma
+   lsp_open("badlink2.icn", "link strings,\n     nosuchlib2\nprocedure main()\nend\n")
+   # a procedure that a linked file also declares
+   lsp_open("clash.icn", "link strings\nprocedure replace(s)\n   return s\nend\nprocedure main()\nend\n")
    lsp_close("bad.icn")
    r := lsp_run("diagnostics")
    every lsp_show("diagnostics", lsp_notifications(r, "textDocument/publishDiagnostics"))

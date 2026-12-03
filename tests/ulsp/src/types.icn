@@ -1,0 +1,28 @@
+# types.icn: what variables hold
+record point(x, y)
+
+class Box(width, label)
+   local owner
+   method grow(n)
+      local w := Box(n), names
+      self.owner := table()
+      names := [n]
+      return w.label
+   end
+end
+
+procedure main(args)
+   local b, s, c, co, f, r, z, k
+   b := Box(2)
+   s := "abc"
+   c := 'abc'
+   co := create 1 to 3
+   f := open("x")
+   r := point(1, 2)
+   z := b
+   undecl := s || "x"
+   k := 2.5e3
+   write(z.width)
+   b := r
+   write(b.x)
+end

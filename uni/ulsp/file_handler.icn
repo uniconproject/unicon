@@ -37,6 +37,10 @@ class FileHandler(
    file_text,     # the document's text, as the client last sent it
    doc_scopes,    # a DocScopes for file_text, made when first needed
    doc_includes,  # $include stamps from a build that did not parse
+   doc_failed,    # the text of that build
+   good_scopes,   # the DocScopes of the last text that parsed
+   open_quotes,   # line -> the quote of a string open where it starts
+   quotes_text,   # the text that open_quotes is for
    links,
    imports,
    _package,
@@ -57,7 +61,14 @@ class FileHandler(
    internal_positions
    )
 
+   #
+   # Note what the document declares and uses. When it parses, its
+   # variables come from its parse tree, which also gives its outline and
+   # folding (symbols.icn, folding.icn); otherwise they come from its
+   # lines, as do the places of its procedures, classes and methods.
+   #
    method updateFileHandler()
+      local d
       # a Context reads the old text
       context := &null
       setLinks()
@@ -72,8 +83,14 @@ class FileHandler(
       setImportedClasses()
       setPackageClasses()
       setObjects()
-      setVariables()
-      setInternalPositions()
+      # the places, from the lines, are made when first needed
+      internal_positions := &null
+      if d := getScopes() then
+         setScopeVariables(d)
+      else {
+         setVariables()
+         setInternalPositions()
+      }
    end
 
    method setFile()
@@ -112,15 +129,18 @@ class FileHandler(
       local d
       \file_text | fail
       if (\doc_scopes).current(file_text) then return doc_scopes
+      # the text did not parse, and no file it includes has changed since
+      if file_text === \doc_failed then fail
       d := DocScopes(file_text, directory_of(uri))
       if d.build() then {
-         doc_includes := &null
-         return doc_scopes := d
+         doc_includes := doc_failed := &null
+         return doc_scopes := good_scopes := d
          }
       # A failed parse still names its $include files, so saving one of
       # them can try the document again. The old scopes are not that text.
       doc_scopes := &null
       doc_includes := d.includes
+      doc_failed := file_text
       Logger.info("scopes: ", uri, " does not parse: ", !parse_messages | "")
    end
 
@@ -128,8 +148,16 @@ class FileHandler(
    # Succeed if the scopes should be made again: the text changed, an
    # included file is not as it was, or saved is an included file (a
    # second save in the same second does not change mtime or size).
+   # A text that did not parse is then tried again.
    #
    method scopesStale(saved)
+      if stale_scopes(saved) then {
+         doc_failed := &null
+         return
+         }
+   end
+
+   method stale_scopes(saved)
       local inc, x, path
       if \doc_scopes then {
          if not doc_scopes.current(file_text) then return
@@ -462,24 +490,22 @@ class FileHandler(
 # -------------------------------------------------------------------------------------------------
 # ---------------- Objects (get, set, update) -----------------------------------------------------
 # -------------------------------------------------------------------------------------------------
+   #
+   # Note each name that a line starts by assigning a class's instance to:
+   # name := ClassName(...).
+   #
    method setObjects()
-      local lineNum, _line, objectName, className
+      local lineNum, _line, objectName, className, wc
       objects := table()
+      wc := &letters ++ &digits ++ '_'
       lineNum := 1
       while _line := temp_idoc.getUniFileLine(uri, lineNum) do {
-         # x := ClassName(any arguments)
-         if ReMatch("^[\ \t]*[a-zA-Z0-9_]+[\ \t]*:=[\ \t]*[a-zA-Z0-9_]+[(]", _line) then {
-            _line ? {
-               tab(many(' \t'))
-               objectName := tab(many(&digits ++ &letters ++ '-' ++ '_'))
-               tab(many(' \t'))
-               move(2)
-               tab(many(' \t'))
-               className := tab(upto("\("))
-               if member(linked_classes, className) | member(imported_classes, className) | member(internal_classes, className) | member(package_classes, className) then {
-                  objects[objectName] := className
-               }
-            }
+         if _line ? ((tab(many(' \t')) | "") & (objectName := tab(many(wc))) &
+                     (tab(many(' \t')) | "") & =":=" & (tab(many(' \t')) | "") &
+                     (className := tab(many(wc))) & ="(") then {
+            if member(linked_classes, className) | member(imported_classes, className) |
+               member(internal_classes, className) | member(package_classes, className) then
+               objects[objectName] := className
          }
          lineNum +:= 1
       }
@@ -494,52 +520,55 @@ class FileHandler(
 # ---------------- Variables (get, set, update) ---------------------------------------------------
 # -------------------------------------------------------------------------------------------------
 
+   #
+   # Note the variables of the document that does not parse: each name that
+   # a line starts by assigning, and each name a line starts by declaring
+   # global.
+   #
    method setVariables()
-      local f, _line, variableName, _content, globalName, lineNum
+      local _line, variableName, _content, globalName, lineNum, wc
       variables := table()
       global_variables := table()
+      wc := &letters ++ &digits ++ '_'
       lineNum := 1
       while _line := temp_idoc.getUniFileLine(uri, lineNum) do {
-         if ReMatch("^[\ \t]*[a-zA-Z0-9_]+[\ \t]*:=", _line) then {
-            _line ? {
+         _line ? {
+            tab(many(' \t'))
+            if variableName := tab(many(wc)) & (tab(many(' \t')) | "") & =":=" then {
                tab(many(' \t'))
-               variableName := tab(many(identifiers))
-               tab(many(' \t'))
-               move(2)
-               tab(many(' \t'))
-               _content := tab(*_line + 1)
-               if not member(objects, variableName) then {
+               _content := tab(0)
+               if not member(objects, variableName) then
                   variables[variableName] := _content
-               }
             }
-         }
-         #if ReMatch("^[\ \t]*local", _line) then {
-         #   _line ? {
-         #      tab(many(' \t'))
-         #      move(5)
-         #      tab(many(' \t'))
-         #      until &pos >= *_line do {
-         #         temp_pos := &pos
-         #         if ReMatch("^[\ \t]*[a-zA-Z0-9_]+[\ \t]*:=", tab(upto(,))) then {
-         #            &pos := temp_pos
-         #            variableName := tab(many(identifiers))
-         #            variables[variableName] := "local declare"
-         #            tab(upto(,))
-         #         }
-         #      }
-         #   }
-         #}
-         if ReMatch("^[\ \t]*global[\ \t]+[a-zA-Z0-9_]+", _line) then {
-            _line ? {
-               tab(many(' \t'))
-               move(6)
-               tab(many(' \t'))
-               globalName := tab(many(identifiers))
+            else if ="global" & tab(many(' \t')) & globalName := tab(many(wc)) then
                global_variables[globalName] := ""
-            }
          }
          lineNum +:= 1
       }
+   end
+
+   #
+   # Note the variables of DocScopes d: the parameters, locals and statics
+   # of its procedures and methods, the names they assign without
+   # declaring them, and its globals; and as objects, those that are
+   # assigned an instance of a class, here or in another file.
+   #
+   method setScopeVariables(d)
+      local sym, t, k, ty
+      variables := table()
+      global_variables := table()
+      every sym := !!d.locals_of do
+         variables[sym.name] := sym.kind
+      every t := !d.assigned do
+         every variables[key(t)] := "local"
+      every sym := !d.globals do
+         if sym.kind == "global" then global_variables[sym.name] := ""
+      # a variable assigned an instance of a class is an object
+      every k := key(d.types) do
+         every ty := !d.types[k] do
+            if ty.how == ("class" | "call") & class_info(ty.name) then
+               objects[if type(k) == "string" then k[find(" ", k) + 1:0] else k.name] := ty.name
+      every delete(variables, key(objects))
    end
 
    method getVariables()
@@ -719,6 +748,7 @@ class FileHandler(
    end
 
    method getInternalPositions()
+      /internal_positions & setInternalPositions()
       return internal_positions
    end
 
@@ -832,14 +862,28 @@ class FileHandler(
 
    #
    # The name of the class of the variable name as used on line lineNum:
-   # for self, the class around the line; the class of the nearest
+   # for self, the class around the line; when the document parses, the
+   # class that the last assignment to it before the line, or else the
+   # first after it, makes an instance of. If that assignment says the
+   # variable holds something else, or something this cannot describe,
+   # it is not a class. Otherwise, the class of the nearest
    # name := C(...) before the line; the class itself if name is a class,
    # as in Logger.info(...); otherwise the class of a name := C(...)
    # anywhere in the file.
    #
    method class_of(name, lineNum)
-      local n, line, c
+      local n, line, c, d, ty
       if name == "self" then return enclosing_class(lineNum)
+      # what the parse tree says the variable holds there
+      # (or, while the text does not parse, as it did when it last did)
+      if (d := (getScopes() | \good_scopes)) & (ty := d.type_named(name, lineNum)) then {
+         # The last assignment said what name holds. An unknown value, or
+         # one that is not a class, must not fall through to an older
+         # "name := C()" still in the text.
+         if ty.how == ("class" | "call") & class_info(ty.name) then
+            return ty.name
+         fail
+         }
       n := lineNum
       while line := temp_idoc.getUniFileLine(uri, n) do {
          if c := assigned_class(line, name) & class_info(c) then return c
@@ -895,10 +939,42 @@ class FileHandler(
       return _files
    end
 
+   #
+   # The text of line lineNum, without building a Context for it, which
+   # reads the whole file.
+   #
+   method getLine(lineNum)
+      return temp_idoc.getUniFileLine(uri, lineNum)
+   end
+
+   #
+   # The quote of a string that is open where line lineNum starts, as
+   # open_strings() says; fails if there is none.
+   #
+   method open_quote(lineNum)
+      local L, n, s
+      if /open_quotes | quotes_text ~=== file_text then {
+         L := []
+         n := 0
+         while s := getLine(n +:= 1) do put(L, s)
+         open_quotes := open_strings(L)
+         quotes_text := file_text
+      }
+      return \open_quotes[lineNum]
+   end
+
+   #
+   # The 1-based index in line lineNum of the character at LSP character
+   # position u, which counts UTF-16 code units from the start of the line.
+   #
+   method char_at(lineNum, u)
+      return utf16_index(getLine(lineNum), u) | (u + 1)
+   end
+
    method getContext(lineNum, charNum)
       if /context | context.isNewContext(lineNum, charNum) then {
          # The constructor could fail if the file doesn't exist
-         context := Context(temp_idoc, uri, lineNum, charNum) | fail
+         context := Context(temp_idoc, uri, lineNum, charNum, open_quote(lineNum) | &null) | fail
       }
       return context
    end
@@ -912,7 +988,8 @@ class FileHandler(
       identifiers := &letters ++ &digits ++ '_' ++ '-'
 end
 
-class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, contextType, packageName, totalFileLines)
+class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, contextType, packageName,
+              totalFileLines, openq)
    method getDesiredLine(lineNum)
       line := uniAll.getUniFileLine(uri, lineNum)
    end
@@ -991,7 +1068,7 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       #------- Case "inside comment or string" -------#
       #-----------------------------------------------#
 
-      if c := quote_context(line, charNum) then return c
+      if c := quote_context(line, charNum, openq) then return c
 
       #-----------------------------------------------#
       #--------- Case "package dual colon" -----------#
@@ -1045,8 +1122,9 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       return contextType
    end
 
-   initially(uniAll, uri, lineNum, charNum)
+   initially(uniAll, uri, lineNum, charNum, openq)
       local f
+      self.openq := openq
       self.uniAll := uniAll
       self.uri := uri
       self.lineNum := lineNum
@@ -1064,25 +1142,78 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
 end
 
 #
-# quote_context(line, n): "comment" if a # starts a comment before column
-# n of line, "string" if column n is inside a string or cset, and fail
-# otherwise. Only the quote that opened a string or cset closes it, and a
-# backslash inside one escapes the next character.
+# quote_context(line, n, q): "comment" if a # starts a comment before
+# column n of line, "string" if column n is inside a string or cset, and
+# fail otherwise. q is the quote of a string that is open where the line
+# starts (see open_strings()). Only the quote that opened a string or
+# cset closes it, and a backslash inside one escapes the next character.
 #
-procedure quote_context(line, n)
-   local c, q
+procedure quote_context(line, n, q)
+   local c
    line ? {
       while &pos < n do {
-         c := move(1) | break
          if \q then {
-            if c == "\\" then move(1) | break
-            else if c == q then q := &null
+            if q == "\"\"\"" & ="\"\"\"" then q := &null
+            else {
+               c := move(1) | break
+               if c == "\\" then move(1) | break
+               else if c == q then q := &null
+            }
          }
-         else if c == ("\"" | "'") then q := c
-         else if c == "#" then return "comment"
+         else if ="\"\"\"" then q := "\"\"\""
+         else {
+            c := move(1) | break
+            if c == ("\"" | "'") then q := c
+            else if c == "#" then return "comment"
+         }
       }
    }
    return \q & "string"
+end
+
+#
+# The quote of a string or cset that is still open at the end of line s,
+# which starts inside one that q opened, if q is not null: "\"", "'" or,
+# for a string that spans lines without a "_", "\"\"\"". A "\"" or "'"
+# string goes on to the next line only after a "_" that ends the line.
+# Fails if none is open.
+#
+procedure end_quote(s, q)
+   local c
+   s ? {
+      while not pos(0) do {
+         if \q then {
+            if q == "\"\"\"" & ="\"\"\"" then q := &null
+            else {
+               c := move(1)
+               if c == "\\" then move(1)
+               else if c == q then q := &null
+            }
+         }
+         else if ="\"\"\"" then q := "\"\"\""
+         else {
+            c := move(1)
+            if c == ("\"" | "'") then q := c
+            else if c == "#" then break
+         }
+      }
+   }
+   if \q ~== "\"\"\"" & trim(s)[-1] ~== "_" then fail
+   return \q
+end
+
+#
+# The quotes of the strings that are open where the lines of the list L
+# start, as a table from line number to quote (see end_quote()).
+#
+procedure open_strings(L)
+   local t, q, i
+   t := table()
+   every i := 1 to *L do {
+      t[i] := \q
+      q := end_quote(L[i], q) | &null
+   }
+   return t
 end
 
 # Creates a working comments
@@ -1229,12 +1360,14 @@ end
 #
 # assigned_class(line, name): C if line assigns name := C(...),
 # name := pkg::C(...) or name := ::C(...), outside strings and comments.
-# The package stays in the result. Fails otherwise.
+# The package stays in the result. Fails otherwise, and for an empty name,
+# as before a "." that follows an expression such as (\x).
 #
 procedure assigned_class(line, name)
    local p, c, bare
    static idch
    initial idch := &letters ++ &digits ++ '_'
+   if *name = 0 then fail
    line ? while tab(find(name)) do {
       p := &pos
       if (p = 1 | not any(idch, line[p - 1])) & move(*name) & not any(idch) &

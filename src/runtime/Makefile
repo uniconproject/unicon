@@ -144,6 +144,10 @@ xfsys.$(O): fsys.r $(HDRS) $(GRAPHICSHDRS)
 
 xfwindow.$(O): fwindow.r $(HDRS) $(GRAPHICSHDRS)
 
+# Pin the interpreter's opcode cases to 32-byte boundaries; see
+# INTERP_CFLAGS in configure.ac.
+xinterp.$(O): CFLAGS += $(INTERP_CFLAGS)
+
 xkeyword.$(O): keyword.r $(HDRS) ../h/feature.h ../h/revision.h
 	$(SLNT)$(RTT) $(RTT_JFLAG) $(NTCONSOLE) -x -I$(dir $(AUTO_H)) keyword.r
 	$(SLNT)$(CC) $(NTCONSOLE) $(CPPFLAGS) $(CFLAGS) $(PGO_CFLAGS) -c xkeyword.c

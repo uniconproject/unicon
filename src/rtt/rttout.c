@@ -67,6 +67,7 @@ extern char *src_file_nm;
 #endif                                  /* MVS */
 
 int op_type = OrdFunc;  /* type of operation */
+static int std_fnc = 0; /* in a compiler function with r_nargs and r_args */
 char lc_letter;         /* f = function, o = operator, k = keyword */
 char uc_letter;         /* F = function, O = operator, K = keyword */
 char prfx1;             /* 1st char of unique prefix for operation */
@@ -476,15 +477,41 @@ static void prt_runerr(struct token *t, struct node *num, struct node *val, int 
    tok_line(t, indent);  /* synchronize file name and line number */
    prt_str("{", indent);
    ForceNl();
-   prt_str("err_msg(", indent);
+   /*
+    * In the compiler's library, an operation that takes its arguments
+    *  in r_args tells err_op() what it is, so that the traceback shows
+    *  the offending expression the way the interpreter does.
+    */
+   if (std_fnc && cur_impl != NULL && cur_impl->oper_typ != 'K')
+      prt_str("err_op(", indent);
+   else
+      prt_str("err_msg(", indent);
    c_walk(num, indent, 0);                /* error number */
    if (val == NULL)
-      prt_str(", NULL);", indent);        /* no offending value */
+      prt_str(", NULL", indent);          /* no offending value */
    else {
       prt_str(", &(", indent);
       c_walk(val, indent, 0);             /* offending value */
-      prt_str("));", indent);
+      prt_str(")", indent);
       }
+   if (std_fnc && cur_impl != NULL && cur_impl->oper_typ != 'K') {
+      char buf[64], *s, *d;
+      s = (cur_impl->oper_typ == 'O' ? cur_impl->op : cur_impl->name);
+      d = buf;
+      *d++ = '"';
+      for (; *s != '\0' && d < buf + sizeof(buf) - 4; ++s) {
+         if (*s == '"' || *s == '\\')
+            *d++ = '\\';
+         *d++ = *s;
+         }
+      *d++ = '"';
+      *d = '\0';
+      prt_str(", ", indent);
+      prt_str(buf, indent);
+      prt_str(cur_impl->oper_typ == 'O' ? ", 'O'" : ", 'F'", indent);
+      prt_str(", r_nargs, r_args", indent);
+      }
+   prt_str(");", indent);
    /*
     * Handle error conversion. Indicate that operation may fail because
     *  of error conversion and produce the necessary code.
@@ -3433,6 +3460,7 @@ static void comp_def(struct node *n)
        */
       spcl_dcls(params);
 
+      std_fnc = 1;
       if (rt_walk(n, IndentInc, 0)) {  /* body of operation */
          if (n->nd_id == ConCatNd)
             s = n->u[1].child->tok->fname;
@@ -3443,6 +3471,7 @@ static void comp_def(struct node *n)
              cur_impl->name);
          }
 
+      std_fnc = 0;
       ForceNl();
       prt_str("}\n", IndentInc);
       if (rmlst_empty_p() == 0) {

@@ -93,6 +93,78 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
 #endif                                  /* COMPILER */
    }
 
+#if COMPILER
+/*
+ * optrace - show the offending expression at the end of a compiled
+ *  program's traceback, in the interpreter's form: the operation is
+ *  named by opname, its nargs arguments are at args.
+ */
+void optrace(FILE *f, char *opname, int opkind, int nargs, dptr args)
+   {
+   struct descrip d[3];
+   int i;
+
+   for (i = 0; i < nargs && i < 3; i++)
+      deref(&args[i], &d[i]);
+
+   fprintf(f, "   ");
+   if (opkind == 'F') {
+      fprintf(f, "%s(", opname);
+      for (i = 0; i < nargs; i++) {
+         struct descrip a;
+         deref(&args[i], &a);
+         outimage(f, &a, 0);
+         if (i < nargs - 1)
+            putc(',', f);
+         }
+      putc(')', f);
+      }
+   else if (!strcmp(opname, "[...]"))
+      fprintf(f, "[ ... ]");
+   else {
+      putc('{', f);
+      if (!strcmp(opname, "[]") && nargs == 2) {
+         outimage(f, &d[0], 0);
+         putc('[', f);
+         outimage(f, &d[1], 0);
+         putc(']', f);
+         }
+      else if (!strcmp(opname, "[:]") && nargs == 3) {
+         outimage(f, &d[0], 0);
+         putc('[', f);
+         outimage(f, &d[1], 0);
+         putc(':', f);
+         outimage(f, &d[2], 0);
+         putc(']', f);
+         }
+      else if (!strcmp(opname, "...") && nargs >= 2) {
+         outimage(f, &d[0], 0);
+         fprintf(f, " to ");
+         outimage(f, &d[1], 0);
+         if (nargs == 3) {
+            fprintf(f, " by ");
+            outimage(f, &d[2], 0);
+            }
+         }
+      else if (nargs >= 2) {
+         outimage(f, &d[0], 0);
+         fprintf(f, " %s ", opname);
+         outimage(f, &d[1], 0);
+         }
+      else {
+         fprintf(f, "%s", opname);
+         if (nargs == 1)
+            outimage(f, &d[0], 0);
+         }
+      putc('}', f);
+      }
+   if (line_info)
+      fprintf(f, " from line %d in %s", line_num, file_name);
+   putc('\n', f);
+   fflush(f);
+   }
+#endif                                  /* COMPILER */
+
 /*
  * xtrace - procedure *bp is being called with nargs arguments, the first
  *  of which is at arg; produce a trace message.

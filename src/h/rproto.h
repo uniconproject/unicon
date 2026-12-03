@@ -244,6 +244,12 @@ void            env_int (char *name,word *variable,int non_neg, uword limit);
 int             equiv           (dptr dp1,dptr dp2);
 int             err             (void);
 void            err_msg         (int n, dptr v);
+#if COMPILER
+void            err_op          (int n, dptr v, char *opname, int opkind,
+                                 int nargs, dptr args);
+void            optrace         (FILE *f, char *opname, int opkind,
+                                 int nargs, dptr args);
+#endif                                  /* COMPILER */
 void            error           (char *s1, char *s2);
 #if __clang__ || __GNUC__
 /* Stop clang and gcc from warning "control may reach end of non-void function" when calling this function */

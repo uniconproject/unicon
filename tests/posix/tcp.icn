@@ -5,9 +5,13 @@ procedure main()
    sockname := "127.0.0.1:" || string(1234+?10000)
 
    if fork() ~= 0 then {
-      delay(2)
-      f := open(sockname, "n") | stop("Couldn't open connection: ",
-                                    &errortext | "Unknown")
+      # the server may not be listening yet on a slow machine; try for
+      # up to 10 seconds
+      every 1 to 100 do {
+         if f := open(sockname, "n") then break
+         delay(100)
+         }
+      \f | stop("Couldn't open connection: ", &errortext | "Unknown")
       write(f, "hellow, world!")
       write("ret: ", read(f))
 

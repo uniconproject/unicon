@@ -15,13 +15,17 @@ ifeq ($(findstring dynamic loading,$(UCFEAT)),)
 SKIP += cfuncs
 endif
 # utf8 uses uni/lib UTF8 classes; ClassObject init needs proc(&current,...),
-# which requires multiprograms (NoMultiProgram in thin builds).
-ifeq ($(findstring multiple programs,$(UCFEAT)),)
+# which requires multiprograms (NoMultiProgram in thin builds).  Compiled
+# programs have that proc() without multiprograms.
+ifeq ($(findstring multiple programs,$(UCFEAT))$(UNICONC),)
 SKIP += utf8
 endif
 endif
 
 WINSKIP=cfuncs deeprec
+
+# Compiled programs have no evaluation stack, so MSTKSIZE does not limit
+# them and a co-expression runs out of C stack (308): stand/deeprec.cstd.
 
 # Do the tests
 Test: DoTest

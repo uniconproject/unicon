@@ -125,7 +125,8 @@ procedure safe_uc_cmd()
    local uc
 
    uc := getenv("UC") | "../../bin/unicon"
-   if find(" ", uc) | find("\t", uc) | find(";", uc) | find("&", uc) |
+   # UC may carry options (unicon -C -fa); refuse only shell metacharacters
+   if find(";", uc) | find("&", uc) |
       find("|", uc) | find("<", uc) | find(">", uc) | find("`", uc) |
       find("$", uc) | find("\"", uc) | find("'", uc) then
       stop("unsafe UC env value: ", image(uc))

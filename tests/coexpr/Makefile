@@ -19,8 +19,7 @@ TARGETS= moveco co cobench stressCo stressCollectCo
 Test: DoTest
 
 Uniconc :
-	SKIP=moveco Verbose=1 UC="$(UCC)" $(MAKE) -e Test
-#  moveco does coexpr(), not supported by iconc yet, skip.
+	Verbose=1 UC="$(UCC)" $(MAKE) -e Test
 
 
 include ../Makefile.test
@@ -32,8 +31,7 @@ icont Icont :
 	SKIP=stressCollectCo UC="$(BIN)/icont" $(MAKE) -e Test
 
 iconc Iconc :
-	SKIP="moveco stressCollectCo" Verbose=1 UC="$(BIN)/iconc" $(MAKE) -e Test
-#  moveco does coexpr(), not supported by iconc yet, skip.
+	SKIP=stressCollectCo Verbose=1 UC="$(BIN)/iconc" $(MAKE) -e Test
 
 Verbose verbose:
 	Verbose=1 $(MAKE) -e

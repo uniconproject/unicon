@@ -138,9 +138,16 @@ Test-icont:	; cd general; $(MAKE) Test; cd ../posix; $(MAKE) Test
 Samples Samples-icont:	; cd general; $(MAKE) Samples
 
 Test-iconc:		; cd general; $(MAKE) Test-iconc
+
+# Run every suite with compiled programs: each test is built by unicon -C
+# with all of iconc's optional features (-fa), which the interpreter always
+# has. Each suite's CSKIP names the iconc gaps that are still open.
+UCFA=$(CURDIR)/../bin/unicon -C -fa
+Test-uniconc:		; @$(MAKE) Test UC="$(UCFA)"
+Report-uniconc:		; @$(MAKE) Report UC="$(UCFA)"
 Samples-iconc:		; cd general; $(MAKE) Samples-iconc
 
-.PHONY:  clean Clean Test Test-icon Test-icont Test-iconc Samples aggregate-summary $(TESTS)
+.PHONY:  clean Clean Test Test-icon Test-icont Test-iconc Test-uniconc Report-uniconc Samples aggregate-summary $(TESTS)
 #  Clean up.
 
 distclean:

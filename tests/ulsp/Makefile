@@ -9,7 +9,7 @@ include ../Makedefs
 
 # The ulsp that goes with $(UC): ../../bin/ulsp for ../../bin/unicon, and
 # the installed ulsp when UC is an installed unicon found on the PATH
-ULSP?=$(if $(findstring /,$(UC)),$(dir $(UC))ulsp,ulsp)
+ULSP?=$(if $(findstring /,$(firstword $(UC))),$(dir $(firstword $(UC)))ulsp,ulsp)
 export ULSP
 
 TARGETS=$(filter-out lspclient,$(patsubst %.icn,%,$(wildcard *.icn)))
@@ -27,4 +27,4 @@ include ../Makefile.test
 
 # lspclient is linked by every test, not a test itself
 lspclient.u: lspclient.icn
-	@$(UC) -c -s lspclient.icn
+	@$(UCI) -c -s lspclient.icn

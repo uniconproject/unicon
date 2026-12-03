@@ -649,7 +649,12 @@ void cotrace(struct b_coexpr *ccp, struct b_coexpr *ncp, int swtch_typ, dptr val
 
 #if COMPILER
    showline(ccp->file_name, ccp->line_num);
-   proc = PFDebug(*ccp->es_pfp)->proc;     /* get address of procedure block */
+   /*
+    * ccp is the current co-expression.  co_chng() calls this before it
+    * saves pfp into ccp->es_pfp, which is still NULL for &main's first
+    * switch, so take the procedure from the live frame.
+    */
+   proc = PFDebug(*pfp)->proc;     /* get address of procedure block */
 #else                                   /* COMPILER */
 
    /*

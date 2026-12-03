@@ -86,7 +86,8 @@ rtdb.$(O): ../h/version.h icontype.h
 
 #FIX: we are using $(O) everywhere but the string below is hardcoded to .o
 drawstring3d.$(O): drawstring3d.cc
-	@if test "`which $(CXX)`" != "" ; then \
+	@set -- $(CXX); \
+	if command -v "$$1" >/dev/null 2>&1; then \
 		echo "Got C++, building drawstring3d.o"; \
 		$(CXX) -c $(CPPFLAGS) $(CXXFLAGS) -I/usr/include/freetype2 -I/opt/X11/include/freetype2 -o drawstring3d.o drawstring3d.cc; \
 	else \

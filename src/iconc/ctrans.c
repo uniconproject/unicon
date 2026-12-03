@@ -18,6 +18,7 @@
 static void adjust_class_recs(struct rentry *);
 static void publish_unreachable_funcs(struct pentry *);
 static int may_spawn(struct pentry *);
+static int refers_builtin(struct pentry *, char *);
 /* mdw: for ca static */ void   trans1(char *);
 
 /*
@@ -151,12 +152,17 @@ int trans(char *argv0)
        * Type inference follows one flow of control.  It never sees a
        *  thread run its co-expression, so it would drop the procedures
        *  that only a thread calls and the changes a thread makes to
-       *  globals.  Compile a program that may start threads as with -nt.
+       *  globals.  A signal handler is called from outside that flow,
+       *  at a time inference cannot place, and may change globals after
+       *  they have been narrowed.  Compile a program that may start
+       *  threads or register a signal handler as with -nt.
        */
-      if (do_typinfer && may_spawn(proc_lst)) {
+      if (do_typinfer &&
+          (may_spawn(proc_lst) || refers_builtin(proc_lst, "trap"))) {
          do_typinfer = 0;
          if (verbose > 1)
-            fprintf(stderr, "spawn() is used: type inference is off\n");
+            fprintf(stderr,
+               "spawn() or trap() is used: type inference is off\n");
          }
 
       if (__merr_errors == 0) {
@@ -306,6 +312,16 @@ static
 int
 may_spawn(struct pentry *procs)
 {
+   return refers_builtin(procs, "spawn");
+}
+
+/*
+ * refers_builtin - does any procedure refer to the built-in function name?
+ */
+static
+int
+refers_builtin(struct pentry *procs, char *name)
+{
    int i;
    struct pentry *proc;
    struct lentry *lp;
@@ -317,7 +333,7 @@ may_spawn(struct pentry *procs)
             if (!(lp->flag & F_Global))
                continue;
             gp = lp->val.global;
-            if ((gp->flag & F_Builtin) && strcmp(gp->name, "spawn") == 0)
+            if ((gp->flag & F_Builtin) && strcmp(gp->name, name) == 0)
                return 1;
             }
          }

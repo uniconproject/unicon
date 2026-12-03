@@ -7083,9 +7083,6 @@ void signal_dispatcher(int sig)
 #endif                                  /* MultiProgram */
       }
 
-#if COMPILER
-   syserr("signal handlers are not supported by iconc");
-#else
    {
      char *p;
      struct descrip val;
@@ -7096,7 +7093,6 @@ void signal_dispatcher(int sig)
 
      (void) calliconproc(proc, &val, 1);
    }
-#endif                                  /* COMPILER */
 
    /* Restore signal just in case (for non-BSD systems) */
    signal(sig, signal_dispatcher);

@@ -223,18 +223,40 @@ static int is_method_below(dptr argp)
 }
 
 /*
- * invoke -- Perform setup for invocation.
+ * args_to_list -- replace the lelems arguments from llargp[0] on with a
+ *  list of them in llargp[0], keeping llargp[-1], which Ollist() writes
+ *  its result over.  A function of its own so that invoke() needs no
+ *  tended local: one would cost a tend frame on every call.
  */
+static void args_to_list(int lelems, dptr llargp)
+{
+   tended struct descrip arg_sv;
+
+   arg_sv = llargp[-1];
+   Ollist(lelems, &llargp[-1]);
+   llargp[0] = llargp[-1];
+   llargp[-1] = arg_sv;
+}
+
+/*
+ * invoke -- Perform setup for invocation.  With threads, the interpreter
+ *  passes in its thread state rather than invoke() looking it up.
+ */
+#ifdef Concurrent
+int invoke(int nargs, dptr *cargp, int *n, struct threadstate *curtstate)
+#else                                   /* Concurrent */
 int invoke(int nargs, dptr *cargp, int *n)
+#endif                                  /* Concurrent */
 {
    register struct pf_marker *newpfp;
    register dptr newargp;
    register word *newsp;
-   /* may want to manually tend in order to pass curtstate as a parameter */
-   tended struct descrip arg_sv;
    register word i;
    struct b_proc *proc;
    int nparam;
+#ifdef Concurrent
+   CURTSTATE_CE();
+#endif                                  /* Concurrent */
 
    newsp = sp;
    /*
@@ -288,10 +310,7 @@ int invoke(int nargs, dptr *cargp, int *n)
           */
          lelems = nargs;
          llargp = &newargp[1];
-         arg_sv = llargp[-1];
-         Ollist(lelems, &llargp[-1]);
-         llargp[0] = llargp[-1];
-         llargp[-1] = arg_sv;
+         args_to_list(lelems, llargp);
 
          /*
           * Activate the coexpression.
@@ -326,7 +345,11 @@ int invoke(int nargs, dptr *cargp, int *n)
                    * error; the slot below is then unrelated to the call.
                    */
                   if (is_method_below(newargp))
+#ifdef Concurrent
+                     return invoke(nargs+1, cargp, n, curtstate);
+#else                                   /* Concurrent */
                      return invoke(nargs+1, cargp, n);
+#endif                                  /* Concurrent */
                   }
                }
 
@@ -399,12 +422,7 @@ int invoke(int nargs, dptr *cargp, int *n)
 
          lelems = nargs - (absnparam - 1);
          llargp = &newargp[absnparam];
-         arg_sv = llargp[-1];
-
-         Ollist(lelems, &llargp[-1]);
-
-         llargp[0] = llargp[-1];
-         llargp[-1] = arg_sv;
+         args_to_list(lelems, llargp);
          /*
           *  Reload proc pointer in case Ollist triggered a garbage collection.
           */

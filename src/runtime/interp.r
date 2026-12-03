@@ -1860,7 +1860,11 @@ invokej:
             EVVal(DiffPtrs(sp, BlkD(k_current,Coexpr)->es_stack), e_stack);
 #endif
 
+#ifdef Concurrent
+            type = invoke(args, &carg, &nargs, curtstate);
+#else                                   /* Concurrent */
             type = invoke(args, &carg, &nargs);
+#endif                                  /* Concurrent */
             EntInterp_sp;
 
             if (type == I_Fail)

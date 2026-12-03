@@ -1138,7 +1138,12 @@ int unix_tty_set_raw            (int fd, int raw);
    void atrace                  (dptr dp);
    void ctrace                  (dptr dp, int nargs, dptr arg);
    void failtrace               (dptr dp);
+#ifdef Concurrent
+   int  invoke                  (int nargs, dptr *cargs, int *n,
+                                 struct threadstate *curtstate);
+#else                                   /* Concurrent */
    int  invoke                  (int nargs, dptr *cargs, int *n);
+#endif                                  /* Concurrent */
    void rtrace                  (dptr dp, dptr rval);
    void strace                  (dptr dp, dptr rval);
    void tracebk                 (struct pf_marker *lcl_pfp, dptr argp, FILE *fd);

@@ -175,6 +175,22 @@ static typeinfo_t * any_typ; /* type bit vector with all bits on */
 long changed;  /* number of changes to type information in this iteration */
 int iteration; /* iteration number for type inferencing */
 
+/*
+ * Inference stops when a pass changes nothing, but a program can make
+ *  that very slow. Once a value that may be any procedure is called with
+ *  arguments, as when it comes from proc(s) and all procedures are string
+ *  invocable, every parameter may hold those arguments. The types of most
+ *  variables then grow toward every type in the program, each pass costs
+ *  minutes, and the result would say almost nothing. After ChgLimit
+ *  changes inference gives up and the program is compiled as with -nt.
+ *  The largest programs in the test suites that do finish make under
+ *  10 million changes.
+ */
+#define ChgLimit 12000000L
+static long tot_changed;  /* changes in the earlier iterations */
+static int gave_up;       /* inference was abandoned */
+#define GiveUp() (gave_up || (gave_up = (tot_changed + changed > ChgLimit)))
+
 #ifdef TypTrc
 static FILE *trcfile = NULL;    /* output file pointer for tracing */
 static char *trcname = "stdout";/* "typ-trc.out"*/      /* output file name for tracing */
@@ -680,10 +696,12 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
     */
    changed = 1L;    /* force first iteration */
    iteration = 0;
+   tot_changed = 0L;
+   gave_up = 0;
    if (verbose > 1)
       fprintf(stderr, "type inferencing: ");
 
-   while (changed > 0L) {
+   while (changed > 0L && !gave_up) {
       changed = 0L;
       ++iteration;
 
@@ -714,6 +732,7 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
                fprintf(stderr, ", ");
             fprintf(stderr, "%ld", changed);
          }
+      tot_changed += changed;
       /*tv_stats(-1, -1);*/
       }
    /*tv_stats(0, -1);*/
@@ -738,6 +757,23 @@ printf("hash-mask: %x hash-upper: %x hash-upper-shr: %d hash-shifts: %d\n",
     */
    if (verbose > 1)
       fprintf(stderr, "\n");
+
+   if (gave_up) {
+      /*
+       * Set the type information up again as for -nt. Nothing of the
+       *  abandoned inference is used; its pools hold vectors and stores
+       *  sized for the type system that is being replaced.
+       */
+      if (verbose > 1)
+         fprintf(stderr,
+            "too many type changes: type inference is off\n");
+      do_typinfer = 0;
+      store_pool = NULL;
+      type_pool = NULL;
+      argtyp_pool = NULL;
+      typeinfer();
+      return;
+      }
 
 #ifdef TypTrc
      if (trcfile != NULL) {
@@ -2244,6 +2280,9 @@ static void infer_nd(nodeptr n)
    int i;
 
 /*   infer_nd_in(n); debug only */
+
+   if (GiveUp())
+      return;
 
    switch (n->n_type) {
       case N_Activat:
@@ -4715,7 +4754,7 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
     * Check for procedure, built-in, and record constructor types
     *  and perform type inference on invocations of them.
     */
-   for (i = 1; i < num_prcs; ++i)
+   for (i = 1; i < num_prcs && !GiveUp(); ++i)
       if (Vcall(bitset(prc_typ->bits, frst_prc + i))) {
          succ_store = cpy_store(s_store);
          gptr = proc_map[i];

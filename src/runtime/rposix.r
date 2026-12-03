@@ -3196,6 +3196,28 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
    return 1;
 }
 
+#if NT
+/*
+ * socket() reports failure through WSAGetLastError(), not errno.
+ * Map the codes the tests and strerror() know; keep any other code
+ * so a failure is not reported as "Success" (errno 0).
+ */
+static void sock_note_wsa(void)
+{
+   int wsa = WSAGetLastError();
+   if (wsa == 0)
+      return;
+   switch (wsa) {
+      case WSAEACCES: errno = EACCES; break;
+      case WSAEPROTONOSUPPORT: errno = EPROTONOSUPPORT; break;
+      case WSAEAFNOSUPPORT: errno = EAFNOSUPPORT; break;
+      case WSAEINVAL: errno = EINVAL; break;
+      case WSAENOBUFS: errno = ENOBUFS; break;
+      default: errno = wsa; break;
+      }
+}
+#endif                                  /* NT */
+
 int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
                  dptr attr, int nattr)
 {
@@ -3313,6 +3335,9 @@ int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
            }
         s = socket(res->ai_family, stype, sproto);
         if (s < 0) {
+#if NT
+          sock_note_wsa();
+#endif                                  /* NT */
           continue;
         }
         if (sock_type == SOCK_T_RAW)
@@ -3544,6 +3569,9 @@ again:
               }
            s = socket(res->ai_family, stype, sproto);
            if (s < 0) {
+#if NT
+             sock_note_wsa();
+#endif                                  /* NT */
              continue;
            }
            if (sock_type == SOCK_T_RAW)

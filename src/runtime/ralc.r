@@ -953,12 +953,17 @@ alcreal_macro(alcreal,0)
 
 struct b_record *f(int nflds, union block *recptr)
    {
-   tended union block *trecptr = recptr;
    register struct b_record *blk;
+   CURTSTATE();
 
+   /*
+    * recptr needs no tending: a record constructor's procedure block is
+    * static, in the icode or malloc()ed by dynrecord(), never in the
+    * block region, so a collection here cannot move it.
+    */
    EVVal(sizeof(struct b_record) + (nflds-1)*sizeof(struct descrip),e_record);
    AlcVarBlk(blk, b_record, T_Record, nflds)
-   blk->recdesc = trecptr;
+   blk->recdesc = recptr;
 #if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
    /*
     * The serial number shares a field of the constructor's procedure

@@ -1,0 +1,44 @@
+# /x and \x on every kind of variable, and record constructors
+# whose arguments are variables that need dereferencing.
+
+record pt(x, y, z)
+global g
+
+procedure main()
+   local l, T, L, s, r, i
+   T := table()
+   L := [&null, 2]
+   s := "abc"
+
+   # null and nonnull tests produce the variable, so they can be assigned
+   /l := 1;            write("local: ", l)
+   \l := 2;            write("local again: ", l)
+   /g := "g";          write("global: ", g)
+   write("nonnull global: ", image(\g))
+   /T["k"] := 3;       write("table: ", T["k"])
+   write("missing key null: ", if /T["none"] then "yes" else "no")
+   /L[1] := 4;         write("list: ", L[1])
+   write("nonnull list: ", if \L[1] then "yes" else "no")
+   \s[2] := "X";       write("substring: ", s)
+   &pos := 1
+   write("keyword: ", image(\&pos))
+   write("null of value: ", image(/&null))
+   write("nonnull fails: ", if \&null then "no" else "yes")
+
+   # record constructors: fewer, exact and more arguments, from variables
+   r := pt(T["k"]);              write(r.x, " ", image(r.y), " ", image(r.z))
+   r := pt(L[1], s[1], l);       write(r.x, " ", r.y, " ", r.z)
+   r := pt(1, 2, 3, 4);          write(r.x, " ", r.y, " ", r.z)
+   r := pt(&pos, \g, /T["none"]); write(r.x, " ", r.y, " ", image(r.z))
+
+   # many records with a collection forced in the middle
+   L := []
+   every i := 1 to 20000 do {
+      put(L, pt(i, T["k"], L))
+      if i = 10000 then collect()
+      }
+   i := 0
+   every r := !L do if r.y ~= 3 | r.z ~=== L then i +:= 1
+   write("bad records: ", i, " of ", *L)
+   write("last: ", L[-1].x, " ", (\L[-1].x) + 0)
+end

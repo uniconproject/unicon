@@ -1,0 +1,53 @@
+#
+# A co-expression gets its message queues the first time it uses them.
+# Plain co-expressions (not threads) send and receive here, make many
+# co-expressions that never do, and ask about the queues of one that
+# never sent or received anything.
+#
+
+$include "threadh.icn"
+
+procedure main()
+   if not (&features == "concurrent threads") then
+      stop("This program requires concurrent threads.")
+
+   # Queues of a co-expression that has never used them.
+   C := create echo()
+   write("inbox size: ", Attrib(C, INBOX_SIZE))
+   write("outbox size: ", Attrib(C, OUTBOX_SIZE))
+   write("inbox limit: ", Attrib(C, INBOX_LIMIT))
+   write("outbox limit: ", Attrib(C, OUTBOX_LIMIT))
+
+   # Send to a plain co-expression's inbox, then let it answer through
+   # its outbox.
+   C := create echo()
+   every ("a" | "b" | "c") @> C
+   write("sent: ", 0 <@ C)
+   @C
+   while write("got: ", <@ C)
+
+   # The current co-expression's own queues.
+   "self" @> &current
+   write("own inbox: ", 0 <@ &current)
+   write("own: ", <@)
+
+   # Many co-expressions that never touch their queues, then a collection.
+   L := []
+   every 1 to 100 do put(L, create 1)   # few: each holds a semaphore, an open file on macOS
+   collect()
+   write("made: ", *L)
+
+   # One of them starts using its queues after the collection.
+   "late" @> L[100]
+   write("late inbox: ", 0 <@ L[100])
+
+   # A thread still gets queues before it runs.
+   T := thread every 1 to 2 do ((<<@) || "+") @>> &null
+   every ("t1" | "t2") @>> T
+   every 1 to 2 do write("thread: ", <<@ T)
+   wait(T)
+end
+
+procedure echo()
+   while v := <@ do (v || "!") @> &null
+end

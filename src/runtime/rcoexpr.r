@@ -296,6 +296,8 @@ int co_chng(struct b_coexpr *ncp,
        * because of GC.
        */
          struct b_list *hp;
+         if (!CE_QUEUES(ccp))
+            fatalerr(307, NULL);
          MUTEX_LOCKBLK_CONTROLLED(BlkD(ccp->outbox, List), "co_chng(): list mutex");
          hp = BlkD(BlkD(k_current,Coexpr)->outbox, List);
          if (hp->size>=hp->max){
@@ -732,6 +734,18 @@ void coclean(struct b_coexpr *cp) {
      * since every waiter must see that no more values are coming.
      */
     {
+    int hasq;
+#if defined(HAVE_ATOMIC_BUILTINS)
+    hasq = CE_QUEUES_READY(cp);
+#else                                   /* HAVE_ATOMIC_BUILTINS */
+    /* CE_QUEUES_READY() is always false here; look under the lock */
+    MUTEX_LOCKID_CONTROLLED(MTX_CEQUEUES);
+    hasq = (cp->cequeue.dword == D_List);
+    MUTEX_UNLOCKID(MTX_CEQUEUES);
+#endif                                  /* HAVE_ATOMIC_BUILTINS */
+    if (!hasq)
+       cp->alive = -8;  /* no queues, so no one waits on them */
+    else {
     struct b_list *qp;
 
     qp = BlkD(cp->outbox, List);
@@ -746,6 +760,7 @@ void coclean(struct b_coexpr *cp) {
     qp = BlkD(cp->inbox, List);
     pthread_cond_broadcast(condvars[qp->cvfull]);
     MUTEX_UNLOCKBLK(qp, "coclean(): inbox mutex");
+    }
     }
 
     /*

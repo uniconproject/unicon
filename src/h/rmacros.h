@@ -833,6 +833,24 @@
    #define CE_CEQUEUE_SIZE      64
    #define CE_QUEUE_SLOTS       MinListSlots   /* initial slots of each queue */
 
+   /*
+    * A co-expression's message queues are made the first time one is
+    * needed (ce_queues() in ralc.r).  CE_QUEUES(ep) makes them if ep has
+    * none yet and is false if that fails.  cequeue is set last, with a
+    * release store, so seeing it set means all three are there.  Without
+    * the atomic builtins every check goes through ce_queues()'s mutex.
+    */
+   #if defined(HAVE_ATOMIC_BUILTINS)
+      #define CE_QUEUES_READY(ep) \
+         (__atomic_load_n(&(ep)->cequeue.dword, __ATOMIC_ACQUIRE) == D_List)
+      #define CE_QUEUES_PUBLISH(ep) \
+         __atomic_store_n(&(ep)->cequeue.dword, D_List, __ATOMIC_RELEASE)
+   #else                                /* HAVE_ATOMIC_BUILTINS */
+      #define CE_QUEUES_READY(ep)       0
+      #define CE_QUEUES_PUBLISH(ep)     ((ep)->cequeue.dword = D_List)
+   #endif                               /* HAVE_ATOMIC_BUILTINS */
+   #define CE_QUEUES(ep) (CE_QUEUES_READY(ep) || ce_queues(ep) == Succeeded)
+
    /* used in fmath.r, log() */
    #define lastbase             (curtstate->Lastbase)
    #define divisor              (curtstate->Divisor)
@@ -1603,13 +1621,14 @@
    #define MTX_STRINGTOTAL      34
    #define MTX_BLOCKTOTAL       35
 
+   #define MTX_CEQUEUES         36
 
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          36
+   #define MTX_INITIAL          37
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   37
+   #define NUM_STATIC_MUTEXES   38
 
    /* used by wait4GC function*/
 

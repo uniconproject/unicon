@@ -3272,6 +3272,12 @@ function{0,1} spawn(x, blocksize, stringsize, stacksize, soft)
 
          if (IS_TS_THREAD(cp->status)) return x;
 
+         /*
+          * A thread talks through its queues; make them before it runs.
+          */
+         if (!CE_QUEUES(cp))
+            runerr(307, x);
+
 #ifdef SoftThreads
        if (isoft) {
           if (IS_TS_SOFTTHREAD(cp->status)) return x;
@@ -3883,6 +3889,9 @@ function{*} Attrib(argv[argc])
          ccp = BlkD(k_current, Coexpr);
          base = 0;
          }
+
+      if (!CE_QUEUES(ccp))
+         runerr(307);
 
       if (argc-base==1){ /* for now, it is a query, and the only form suported */
          if (!cnv:C_integer(argv[base], q)) runerr(101, argv[base]);

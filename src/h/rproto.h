@@ -1219,6 +1219,8 @@ void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
                         struct progstate *newp);
 #endif                                  /* COMPILER */
 int alcce_queues(struct b_coexpr *ep);
+int ce_queues(struct b_coexpr *ep);
+void ce_noqueues(struct b_coexpr *ep);
 struct region *swap2publicheap(struct region * curr_private,
                                struct region * curr_public,
                                struct region ** p_public);

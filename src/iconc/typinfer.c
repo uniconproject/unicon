@@ -4807,10 +4807,16 @@ get_wktyp()
       typ->size = n_rttyp;
       typ->bits = Vcall(alloc_typ(n_rttyp));
       }
-   else {
+   else
       type_pool = type_pool->next;
-      Vpp(ClrTyp(n_rttyp, typ->bits));
-      }
+   /*
+    * Work areas are filled with set_typ, so they have to start with no
+    * bits. When type inference is off, alloc_typ and ClrTyp both yield
+    * the "any type" vector. A conversion test built from that vector
+    * looks always-true, and the other arm (for example real exponentiation)
+    * is never generated.
+    */
+   Vcall(zero_typ(typ->bits));
    return typ;
    }
 

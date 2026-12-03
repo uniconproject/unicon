@@ -173,6 +173,13 @@ operator{*} ! bang(underef x -> dx)
 
 #ifdef PosixFns
             if (status & Fs_Socket) {
+              /*
+               * strbase/strfree below are per-thread.  The declaration at
+               * the top of this body is only emitted for the graphics build.
+               */
+#if ConcurrentCOMPILER
+              CURTSTATE();
+#endif                                  /* ConcurrentCOMPILER */
               for (;;) {
                 StrLen(result) = 0;
                 do {

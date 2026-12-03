@@ -11,7 +11,7 @@
 #define AuraCpy(dst,src) ((dst)->aura = (src)->aura)
 #define AuraSet(ent,n) ((ent)->aura = (n))
 #define IsOnesVect(t) ((t)->ent == anytyp)
-#define IsZeroVect(t) ((t)->ent == rttyp)
+#define IsZeroVect(t) ((t)->ent == rttyp || (t)->ent == zerotyp)
 #define MemCmp memcmp
 #define MemCpy memcpy
 #define MemEqu(p,q,n) (memcmp((p),(q),(n))==0)
@@ -57,7 +57,8 @@ unsigned hash_shifts = 0;
 /*
  * module-wide tvents
  */
-static struct tvent * rttyp = 0; /* this is a vector of zeroes (TI is on) */
+static struct tvent * rttyp = 0; /* zeroes if TI is on, else the "any" vector */
+static struct tvent * zerotyp = 0; /* always zeroes; work areas start here */
 static struct tvent * anytyp = 0;
 static struct tvent * tmpent = 0;
 static struct tvent ** tvtbl = 0;
@@ -193,6 +194,13 @@ tv_bit_set(struct tv * tv, int bit)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+}
+
+extern
+void
+tv_zero_typ(struct tv * tv)
+{
+   tv->ent = zerotyp;
 }
 
 extern
@@ -439,6 +447,23 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    rttyp->raw_hash = hash_th(rttyp->bits);
    if (verbose > 3)
       printf("tv-init: nrttyp: %d nints(nrttyp): %d\n", nrttyp, n_rttyp_vords);
+
+   /*
+    * rttyp is the default vector from tv_alc. With type inference off that
+    * default is "any type" (every bit set), so it cannot also be the empty
+    * vector. Work areas are built with tv_bit_set and must start empty;
+    * starting from "any" makes every conversion look certain.
+    */
+   if (infer)
+      zerotyp = rttyp;
+   else {
+      zerotyp = alloc(sizeof(struct tvent));
+      zerotyp->next = 0;
+      zerotyp->aura = 0;
+      zerotyp->bits = alloc(n_vect_bytes);
+      MemSet(zerotyp->bits, 0, n_vect_bytes);
+      zerotyp->raw_hash = hash_th(zerotyp->bits);
+      }
 
    anytyp = alloc(sizeof(struct tvent));
    anytyp->next = 0;

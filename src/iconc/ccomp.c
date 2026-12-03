@@ -247,6 +247,25 @@ char *growcat(char *buf, int *buflenp, int n, ...)
 }
 
 /*
+ * link_has - true if flag is already a whole word on the link line.
+ * ICONC_LIB is configure's LIBS. The feature blocks below used to add
+ * -lz, -lssl, -lcrypto, and -lssh again, and macOS ld warns about that.
+ */
+static int link_has(char *line, char *flag)
+   {
+   char *p;
+   int n;
+
+   n = strlen(flag);
+   for (p = line; (p = strstr(p, flag)) != NULL; p += n) {
+      if ((p == line || p[-1] == ' ' || p[-1] == '\t') &&
+          (p[n] == '\0' || p[n] == ' ' || p[n] == '\t'))
+         return 1;
+      }
+   return 0;
+   }
+
+/*
  * ccomp - perform C compilation and linking.
  */
 int ccomp(char *srcname, char *exename)
@@ -394,15 +413,18 @@ Deliberate Syntax Error
    buf = growcat(buf, &buflen, 2, " ", ICONC_LIB);
 
 #if HAVE_LIBZ
-   buf = growcat(buf, &buflen, 1, " -lz");
+   if (!link_has(buf, "-lz"))
+      buf = growcat(buf, &buflen, 1, " -lz");
 #endif                                  /* HAVE_LIBZ */
 
 #if HAVE_LIBJPEG
-   buf = growcat(buf, &buflen, 1, " -ljpeg");
+   if (!link_has(buf, "-ljpeg"))
+      buf = growcat(buf, &buflen, 1, " -ljpeg");
 #endif                                  /* HAVE_LIBJPEG */
 
 #if HAVE_LIBPTHREAD
-   buf = growcat(buf, &buflen, 1, " -lpthread");
+   if (!link_has(buf, "-lpthread"))
+      buf = growcat(buf, &buflen, 1, " -lpthread");
 #endif                                  /* HAVE_LIBPTHREAD */
 
    buf = growcat(buf, &buflen, 2, " ", LinkLibs);
@@ -412,11 +434,15 @@ Deliberate Syntax Error
 #endif                                  /* MacOS || HAVE_LIBFTGL */
 
 #if HAVE_LIBSSL
-   buf = growcat(buf, &buflen, 1, " -lssl -lcrypto");
+   if (!link_has(buf, "-lssl"))
+      buf = growcat(buf, &buflen, 1, " -lssl");
+   if (!link_has(buf, "-lcrypto"))
+      buf = growcat(buf, &buflen, 1, " -lcrypto");
 #endif                                  /* HAVE_LIBSSL */
 
 #if HAVE_LIBSSH
-   buf = growcat(buf, &buflen, 1, " -lssh");
+   if (!link_has(buf, "-lssh"))
+      buf = growcat(buf, &buflen, 1, " -lssh");
 #endif                                  /* HAVE_LIBSSH */
 
 #if NTGCC

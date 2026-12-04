@@ -112,6 +112,7 @@ int             c_get           (struct b_list *hp, struct descrip *res);
 void            c_put           (struct descrip *l, struct descrip *val);
 int             c_inserttable   (union block **pbp, int n, dptr x);
 int             c_insertset     (union block **pps, dptr pd);
+struct b_record *class_oprec    (char *s, word len);
 int             CmdParamToArgv  (char *s, char ***avp, int dequote);
 int             cnv_c_dbl       (dptr s, double *d);
 int             cnv_c_int       (dptr s, C_integer *d);

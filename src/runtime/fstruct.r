@@ -993,6 +993,31 @@ function{0,1} membernames(r)
       }
 end
 
+/*
+ * class_oprec(s, len) - the methods vector of the class named by the
+ *  first len characters of s, or NULL if there is no such class or it has
+ *  not been initialized yet.  The vector, <class>__oprec, has a field for
+ *  each of the class's own methods, each inherited method, and each
+ *  superclass.
+ */
+struct b_record *class_oprec(char *s, word len)
+{
+   word i, n_glbls;
+
+   n_glbls = egnames - gnames;
+   for (i = 0; i < n_glbls; i++) {
+      if (StrLen(gnames[i]) != len + 7)
+         continue;
+      if (strncmp(StrLoc(gnames[i]), s, len) ||
+          strncmp(StrLoc(gnames[i]) + len, "__oprec", 7))
+         continue;
+      if (globals[i].dword == D_Record)
+         return BlkD(globals[i], Record);
+      break;
+      }
+   return NULL;
+}
+
 "methodnames(r) - get list of method names for class instance r"
 function{1} methodnames(r, cooked_names)
    if !is:record(r) then
@@ -1009,6 +1034,43 @@ function{1} methodnames(r, cooked_names)
       word len;
       tended char *s;
       char * procname;
+      tended struct b_record * mv;
+      dptr mnames;
+
+      /*
+       * Once the class is initialized, its methods vector lists the
+       * inherited methods too.  Report each field that holds a procedure;
+       * the remaining fields link to the superclasses' vectors.
+       */
+      if (is:record(r)) {
+         s = StrLoc(Blk(BlkD(r, Record)->recdesc, Proc)->recname);
+         procname = strstr(s, ClsInstSuffix);
+         mv = procname ? class_oprec(s, procname - s) : NULL;
+         }
+      else {
+         if (!cnv:C_string(r, s))
+            runerr(103,r);
+         mv = class_oprec(s, strlen(s));
+         }
+      if (mv != NULL) {
+         n_mthds = Blk(mv->recdesc, Proc)->nfields;
+         for (i = 0, k = 0; i < n_mthds; i++)
+            if (mv->fields[i].dword == D_Proc)
+               k++;
+         Protect(p = alclist_raw(k, k), runerr(0));
+         bp = Blk(p->listhead,Lelem);
+         mnames = Blk(mv->recdesc, Proc)->lnames;
+         for (i = 0, k = 0; i < n_mthds; i++) {
+            if (mv->fields[i].dword != D_Proc)
+               continue;
+            if (cooked_names.vword.integr)
+               bp->lslots[k] = mnames[i];
+            else
+               bp->lslots[k] = Blk(BlkLoc(mv->fields[i]), Proc)->pname;
+            k++;
+            }
+         return list(p);
+         }
 
       if (is:record(r)) {
       char * suffix;

@@ -1,0 +1,35 @@
+#
+# ansilink.icn: a program can link ansi, which links iolib, together
+# with iscreen, which links itlib (issue #691).  itlib links iolib, so
+# the program has one set of termcap procedures, and since itlib is
+# linked they keep termcap padding and pad output the way itlib does.
+#
+# getname() runs stty, which needs a terminal, and every ansi procedure
+# calls it, so the test loads a termcap entry and a tty speed directly
+# and drives iscreen.  ansiscr.icn covers ansi on a terminal that is
+# not ANSI.
+#
+
+link ansi
+link iscreen
+
+procedure main()
+   local p
+
+   write("getspeed: ", type(getspeed))
+   tc_table := maketc_table("test|unicon test:co#20:li#3:" ||
+      "cl=<cl>:cm=<cm%d,%d>:ce=<ce>:so=<so>:se=<se>:md=<md>:me=<me>:" ||
+      "us=<us>:ue=<ue>:mb=<mb>:pc=.:ho=10<ho>:")
+   tty_speed := 13
+
+   every p := clear | emphasize | boldface | underline | blink | normal do {
+      writes(image(p)[11:0], ": ")
+      p()
+      write()
+      }
+   writes("message: "); message("hello"); write()
+   writes("status_line: "); status_line("status"); write()
+
+   # "ho" asks for 10 ms of padding: 11 pad characters at tty speed 13
+   writes("ho: "); iputs(getval("ho")); write()
+end

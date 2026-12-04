@@ -664,8 +664,10 @@
 /*
  * In-line fast paths for the common conversions.  rtt emits these names
  * for cnv: and def: in operators and functions (see inline_cnv() in
- * rttout.c): an argument that already has the wanted type, as most do, is
- * copied here, and anything else goes to the conversion routine.
+ * rttout.c), and iconc for the same conversions in the code it puts in
+ * line (see il_cnv() in iconc/inline.c): an argument that already has
+ * the wanted type, as most do, is copied here, and anything else goes to
+ * the conversion routine.
  * The source is read once.  Callers pass expressions such as *dp++,
  * and reading it again would skip values.
  */

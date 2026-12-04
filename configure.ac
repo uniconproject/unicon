@@ -1098,6 +1098,9 @@ if ! test "x$audio" = "xno"; then
    CHECK_SDL()
    CHECK_SMPEG()
    CHECK_OPENAL()
+   # The audio mixer uses the OSS API, which only Linux provides as
+   # linux/soundcard.h; elsewhere the mixer is a stub.
+   AC_CHECK_HEADERS([linux/soundcard.h])
 else
   AC_DEFINE([NoAudio], [1], [No Audio])
 fi

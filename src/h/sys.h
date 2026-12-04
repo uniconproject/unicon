@@ -205,7 +205,9 @@
 #endif                                  /* PseudoPty || Audio */
 #ifdef Audio
    #include <sys/ioctl.h>
-   #include <linux/soundcard.h>
+   #ifdef HAVE_LINUX_SOUNDCARD_H
+      #include <linux/soundcard.h>
+   #endif                               /* HAVE_LINUX_SOUNDCARD_H */
    #include <pthread.h>
 #endif                                  /* Audio */
 #endif                                  /* UNIX */

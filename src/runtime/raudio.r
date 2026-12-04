@@ -884,7 +884,17 @@ int AudioMixer(char * cmd)
 }
 
 /* Linux mixer based on the OSS system  */
-#if !NT
+#if !NT && !defined(HAVE_LINUX_SOUNDCARD_H)
+/*
+ * No OSS mixer on this platform (e.g. macOS): the mixer cannot be opened,
+ * so mixer attributes fail.
+ */
+int OpenMixer() { return -1; }
+int CloseMixer() { return 0; }
+int LinuxMixer(char * cmd) { return -1; }
+#endif                                  /* !NT && !HAVE_LINUX_SOUNDCARD_H */
+
+#if !NT && defined(HAVE_LINUX_SOUNDCARD_H)
 
 /* names of available mixer devices */
 const char *sound_device_names[] = SOUND_DEVICE_NAMES;
@@ -1069,7 +1079,7 @@ int LinuxMixer(char * cmd) /* cmd: eg. "vol=50" */
       }
    return -1;
 }
-#endif /* if !NT  */
+#endif /* if !NT && HAVE_LINUX_SOUNDCARD_H */
 
 /*    Win 32 Mixer: based on the Windows Multimedia and -lwinmm library    */
 #if NT

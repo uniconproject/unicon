@@ -182,13 +182,51 @@ fi
 ])
 
 
+dnl CHECK_CXX_RUNTIME: set CXX_RUNTIME_LIBS to the libraries that code
+dnl built by $CXX needs when the C compiler does the final link.  Ask the
+dnl C++ compiler which standard library it uses: libc++ (clang on macOS
+dnl and the BSDs) or libstdc++ (GCC, and clang on most Linux systems).
+dnl Where libc++ does not carry its ABI library with it, as on OpenBSD,
+dnl add that too.
+AC_DEFUN([CHECK_CXX_RUNTIME],
+[
+if test "x$CXX_RUNTIME_LIBS" = "x" ; then
+   AC_MSG_CHECKING([which C++ standard library $CXX uses])
+   AC_LANG_PUSH([C++])
+   AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <cstddef>
+#ifndef _LIBCPP_VERSION
+#error not libc++
+#endif
+]], [[]])], [cxx_runtime=libc++], [cxx_runtime=libstdc++])
+   AC_LANG_POP([C++])
+   AC_MSG_RESULT([$cxx_runtime])
+   if test "x$cxx_runtime" = "xlibc++" ; then
+      CXX_RUNTIME_LIBS="-lc++"
+      cxxrt_save_LIBS=$LIBS
+      LIBS="$LIBS -lc++"
+      AC_LANG_PUSH([C])
+      AC_SEARCH_LIBS([__gxx_personality_v0], [c++abi cxxrt])
+      AC_LANG_POP([C])
+      LIBS=$cxxrt_save_LIBS
+      case "$ac_cv_search___gxx_personality_v0" in
+        -l*) CXX_RUNTIME_LIBS="$CXX_RUNTIME_LIBS $ac_cv_search___gxx_personality_v0" ;;
+      esac
+   else
+      CXX_RUNTIME_LIBS="-lstdc++"
+   fi
+fi
+])
+
 AC_DEFUN([CHECK_FTGL],
 [
 do_arg_with([ftgl])
 if test "x$with_ftgl" != "xno"; then
    do_lib_check([ftgl], [${ftgl_HOME}], [FTGL/FTGLExtrdFont.h], [_ZN6FTFaceD2Ev], [HAVE_LIBFTGL], [C++])
    if test "x$cv_libftgl" = "xyes" ; then
-      LIBS="$LIBS -lstdc++"
+      # iconx is linked by the C compiler, so name the C++ runtime that
+      # drawstring3d and FTGL need.
+      CHECK_CXX_RUNTIME()
+      LIBS="$LIBS $CXX_RUNTIME_LIBS"
    fi
 fi
 ])
@@ -263,7 +301,8 @@ if test "x$cv_libjvoip" = "xyes" -a "x$cv_libjthread" = "xyes" -a "x$cv_libjrtp"
 		AC_CHECK_LIB(jthread, _ZN6JMutex4InitEv)
 		AC_CHECK_LIB(jvoip, _Z19JVOIPGetErrorStringi)
 		AC_CHECK_LIB(voip, _Z11dummy_printc)
-		JV_LDFLAGS=" -L../../bin -lvoip -ljvoip -ljthread -ljrtp -lpthread -lstdc++ "
+		CHECK_CXX_RUNTIME()
+		JV_LDFLAGS=" -L../../bin -lvoip -ljvoip -ljthread -ljrtp -lpthread $CXX_RUNTIME_LIBS "
 else
                 #
                 # If either header or library was not found, revert and bomb

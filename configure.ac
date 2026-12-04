@@ -988,7 +988,7 @@ if ! test "x$graphics" = "xno"; then
           CHECK_OPENGL()
        fi
        # A C++ compiler must be present and usable
-       if test "x$CXX" = "xg++" -a "x$GXX" = "xyes"; then
+       if test "x$GXX" = "xyes"; then
          CHECK_FTGL()
        else
          echo "FTGL: missing or untrusted C++; CXX is $CXX and GXX is $GXX"
@@ -1107,7 +1107,7 @@ fi
 
 if ! test "x$voip" = "xno"; then
     # A C++ compiler must be present and usable
-    if test "$CXX" = "g++" -a "$GXX" = "yes"; then
+    if test "$GXX" = "yes"; then
       CHECK_VOICE()
     else
          echo "VOIP: missing or untrusted C++; CXX is $CXX and GXX is $GXX"

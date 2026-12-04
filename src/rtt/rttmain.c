@@ -82,15 +82,15 @@ char *rt_path = "../src/h/rt.h";
  * End of operating-system specific code.
  */
 
-static char *ostr = "AKECPD:I:U:O:d:cir:st:xj:";
+static char *ostr = "AKECPD:H:I:U:O:d:cir:st:xj:";
 
 #if EBCDIC
 static char *options =
-    "<-A> <-E> <-C> <-P> <-K> <-c> <-O copts> <-s> <-j n> <-Dname<=<text>>> <-Uname> <-Ipath> <-dfile>\n    \
+    "<-A> <-E> <-C> <-P> <-K> <-c> <-H ccomp> <-O copts> <-s> <-j n> <-Dname<=<text>>> <-Uname> <-Ipath> <-dfile>\n    \
 <-rpath> <-tname> <-x> <files>";
 #else                                   /* EBCDIC */
 static char *options =
-    "[-A] [-E] [-C] [-P] [-K] [-c] [-O copts] [-s] [-j n] [-Dname[=[text]]] [-Uname] [-Ipath] [-dfile]\n    \
+    "[-A] [-E] [-C] [-P] [-K] [-c] [-H ccomp] [-O copts] [-s] [-j n] [-Dname[=[text]]] [-Uname] [-Ipath] [-dfile]\n    \
 [-rpath] [-tname] [-x] [files]";
 #endif                                  /* EBCDIC */
 
@@ -113,6 +113,7 @@ int enable_out = 0;
 
 int archive_flg = 0;
 int ccomp_flg = 0;
+char *ccomp_name = CComp;
 char *ccomp_opts = NULL;
 
 char *curlst_string;                            /* string of files, with .c */
@@ -893,6 +894,9 @@ int main(int argc, char **argv)
          case 'c': /* go ahead and C compile */
             ccomp_flg = 1;
             break;
+         case 'H': /* C compiler to use with -c; the Makefile passes $(CC) */
+            ccomp_name = optarg;
+            break;
          case 's': /* silent */
             silent = 1;
             break;
@@ -1108,8 +1112,8 @@ int main(int argc, char **argv)
 #if defined(HAVE_WORKING_FORK) || NT
       {
       char *cc_list = curlst_string;
-      char *pch_opts = rtt_pch_setup(CComp, ccomp_opts, &cc_list, silent);
-      int cc_failed = rtt_parallel_cc(CComp,
+      char *pch_opts = rtt_pch_setup(ccomp_name, ccomp_opts, &cc_list, silent);
+      int cc_failed = rtt_parallel_cc(ccomp_name,
                                       pch_opts != NULL ? pch_opts : ccomp_opts,
                                       cc_list, silent);
 
@@ -1123,9 +1127,9 @@ int main(int argc, char **argv)
 #else  /* !(HAVE_WORKING_FORK || NT) */
       {
       char *ccomp_line;
-      ccomp_line = alloc(strlen(CComp) + strlen(ccomp_opts) +
+      ccomp_line = alloc(strlen(ccomp_name) + strlen(ccomp_opts) +
                          strlen(curlst_string) + 6);
-      sprintf(ccomp_line, "%s -c %s%s", CComp, ccomp_opts, curlst_string);
+      sprintf(ccomp_line, "%s -c %s%s", ccomp_name, ccomp_opts, curlst_string);
       {
         char *ccopy, *ctok;
         ccopy = salloc(curlst_string);

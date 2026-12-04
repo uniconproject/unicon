@@ -1,0 +1,26 @@
+#
+# A name in an invocable declaration keeps that global for string
+# invocation, whatever its length, so proc() finds it at run time.
+# An operator in the declaration is accepted and ignored.
+#
+invocable "n", "r2", "pq", "p", "_x", "+"
+
+record n(a, b)
+record r2(c)
+record pq(d)
+
+procedure p(x)
+   return "p(" || x || ")"
+end
+
+procedure _x()
+   return "_x"
+end
+
+procedure main()
+   local s
+   every s := "n" | "r2" | "pq" | "p" | "_x" do
+      write(s, ": ", image(proc(s)) | "not found")
+   write(proc("p")(1))
+   write(image(proc("n")(1, 2)))
+end

@@ -26,9 +26,15 @@ int getopc(char **id)
    word indx;
    int low, high, cmp;
 
-   indx = getstr();
-   if (indx == -1)
-      return EOF;
+   /*
+    * Skip blank lines and whitespace at the end of a line: they leave
+    *  an empty name with the newline seen.
+    */
+   do {
+      indx = getstr();
+      if (indx == -1)
+         return EOF;
+      } while (lsspace[indx] == '\0' && nlflag);
    s = &lsspace[indx];
    low = 0;
    high = NOPCODES;
@@ -61,9 +67,15 @@ char **id;
    register int test;
    word indx;
 
-   indx = getstr();
-   if (indx == -1)
-      return EOF;
+   /*
+    * Skip blank lines and whitespace at the end of a line: they leave
+    *  an empty name with the newline seen.
+    */
+   do {
+      indx = getstr();
+      if (indx == -1)
+         return EOF;
+      } while (lsspace[indx] == '\0' && nlflag);
    s = &lsspace[indx];
    for(test=0;test < NOPCODES; test++) {
        p = &optable[test];
@@ -132,7 +144,8 @@ word getstr()
 
 /*
  * getrest - get the rest of the line from infile, put it in the identifier
- *  table, and return its index in the string space.
+ *  table, and return its index in the string space.  Blanks around it are
+ *  separators, not part of it.
  */
 word getrest()
    {
@@ -141,16 +154,20 @@ word getrest()
 
    indx = lsfree;
 
+   while ((c = getc(infile)) == ' ' || c == '\t') ;
+
    /*
     * Code Builder lets carriage returns through on occasion
     */
-   while ((c = getc(infile)) != '\n' && c != '\r' && c != EOF) {
+   for ( ; c != '\n' && c != '\r' && c != EOF; c = getc(infile)) {
 
       if (indx >= stsize)
          lsspace = (char *)trealloc(lsspace, NULL, &stsize, 1, 1,
             "string space");
       lsspace[indx++] = c;
       }
+   while (indx > lsfree && (lsspace[indx-1] == ' ' || lsspace[indx-1] == '\t'))
+      indx--;
    if (indx >= stsize)
       lsspace = (char *)trealloc(lsspace, NULL, &stsize, 1, 1,
          "string space");
@@ -364,6 +381,21 @@ void newline()
       while ((c = getc(infile)) != '\n' && c != EOF) ;
       }
    nlflag = 0;
+   }
+
+/*
+ * skipblank - skip blank lines, and lines holding only blanks, at the
+ *  start of the next line of infile.
+ */
+void skipblank()
+   {
+   register int c;
+
+   do {
+      while ((c = getc(infile)) == ' ' || c == '\t' || c == '\r') ;
+      } while (c == '\n');
+   if (c != EOF)
+      ungetc(c, infile);
    }
 
 /*

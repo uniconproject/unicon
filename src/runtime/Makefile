@@ -198,7 +198,7 @@ rt.a: ../../rt/lib/libucommon.a ../../rt/lib/libgdbm.a ../../rt/lib/libtp.a ../.
 compiler-rtl-stamp: $(RTL_BATCH_DEPS)
 	$(CMNT)	@echo "   [ICONC RTT batch] $(RTLSRC)"
 	$(RM) rt.db $(RTL_COBJS)
-	$(SLNT)$(RTT) $(RTT_JFLAG) $(DASHS) $(WCONSOLE) -I$(dir $(AUTO_H)) -c -O "$(CFLAGS) $(CPPFLAGS)" $(RTLSRC)
+	$(SLNT)$(RTT) $(RTT_JFLAG) $(DASHS) $(WCONSOLE) -I$(dir $(AUTO_H)) -c -H "$(CC)" -O "$(CFLAGS) $(CPPFLAGS)" $(RTLSRC)
 	@touch compiler-rtl-stamp
 
 # Objects come from the stamp recipe; if you delete a single $(RTL_COBJS) by hand,

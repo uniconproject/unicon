@@ -1,0 +1,39 @@
+#
+# methodnames() reports the methods a class inherits from its
+# superclasses, not only the ones it declares.
+#
+class A(a)
+   method foo()
+   end
+   method bar()
+   end
+end
+
+class C(c)
+   method qux()
+   end
+end
+
+class B : A : C(b)
+   method baz()
+   end
+   method foo()
+   end
+end
+
+procedure show(label, L)
+   writes(label, ":")
+   every writes(" ", !sort(L))
+   write()
+end
+
+procedure main()
+   local x
+   x := B()
+   show("instance", methodnames(x))
+   show("instance cooked", methodnames(x, 1))
+   show("class", methodnames("B"))
+   show("class cooked", methodnames("B", 1))
+   show("superclass", methodnames(A()))
+   show("no superclass", methodnames("C", 1))
+end

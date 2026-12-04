@@ -147,8 +147,6 @@ procedure CUU(i)
 end
 
 procedure ED(i)
-    local emphasize, clear
-
     /i := 2
     if _isANSI() then {
 	writes("\^[[",i,"J")
@@ -157,7 +155,7 @@ procedure ED(i)
 	    0:  iputs(getval("cd")) | stop("ED:  no cd capability")
 	    1:  stop("ED:  termcap doesn't specify capability")
 	    2:  {
-		if proc(emphasize) then clear()
+		if proc("emphasize") then proc("clear")()
 		else iputs(getval("cl")) | stop("ED:  no cl capability")
 	    }
 	    default:  stop("ED:  unknown clear code, ",i)
@@ -185,12 +183,10 @@ end
 
 procedure SGR(i)
 
-    local emphasize, normal, boldface, underline, blink
-
     static isISCR
 
     initial {
-	if proc(emphasize)
+	if proc("emphasize")
 	then isISCR := 1
     }
 
@@ -199,19 +195,19 @@ procedure SGR(i)
 	writes("\^[[",i,"m")
     } else {
 	case i of {
-	    0: (\isISCR, normal()) | {
+	    0: (\isISCR, proc("normal")()) | {
 		every iputs(getval("me"|"se"|"ue"))
 	    }
-	    1: (\isISCR, boldface()) | {
+	    1: (\isISCR, proc("boldface")()) | {
 		iputs(getval("md"|"so"|"us"))
 	    }
-	    4: (\isISCR, underline()) | {
+	    4: (\isISCR, proc("underline")()) | {
 		iputs(getval("us"|"md"|"so"))
 	    }
-	    5: (\isISCR, blink()) | {
+	    5: (\isISCR, proc("blink")()) | {
 		iputs(getval("mb"|"us"|"md"|"so"))
 	    }
-	    7: (\isISCR, emphasize()) | {
+	    7: (\isISCR, proc("emphasize")()) | {
 		iputs(getval("so"|"md"|"us"))
 	    }
 	    default:  stop("SGR:  unknown mode, ",i)

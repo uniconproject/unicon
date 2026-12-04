@@ -26,3 +26,9 @@ tester.u: data/tester.icn
 	cp tester.u data/tester.u
 
 list_test FxPtTest: | tester.u
+
+# Package whose class pkgsuper.icn inherits from.
+superpkg.u: data/superpkg.icn
+	@$(UCI) -s -u -c $^
+
+pkgsuper: | superpkg.u

@@ -11733,6 +11733,13 @@ fi
 if test "x$freetype_HOME" = "x" ; then
    FREETYPE_HOME=/usr/X11
    if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
+      FREETYPE_HOME=/opt/X11
+      if test -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
+         # XQuartz: link against its library too, not just its headers
+         freetype_HOME=$FREETYPE_HOME
+      fi
+   fi
+   if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
       FREETYPE_HOME=/usr/local
       if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
         FREETYPE_HOME=/usr
@@ -13421,7 +13428,7 @@ fi
 
        fi
        # A C++ compiler must be present and usable
-       if test "x$CXX" = "xg++" -a "x$GXX" = "xyes"; then
+       if test "x$GXX" = "xyes"; then
 
 
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if ftgl is wanted" >&5
@@ -13720,7 +13727,133 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
    if test "x$cv_libftgl" = "xyes" ; then
-      LIBS="$LIBS -lstdc++"
+      # iconx is linked by the C compiler, so name the C++ runtime that
+      # drawstring3d and FTGL need.
+
+if test "x$CXX_RUNTIME_LIBS" = "x" ; then
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking which C++ standard library $CXX uses" >&5
+printf %s "checking which C++ standard library $CXX uses... " >&6; }
+   ac_ext=cpp
+ac_cpp='$CXXCPP $CPPFLAGS'
+ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+
+   cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <cstddef>
+#ifndef _LIBCPP_VERSION
+#error not libc++
+#endif
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_compile "$LINENO"
+then :
+  cxx_runtime=libc++
+else $as_nop
+  cxx_runtime=libstdc++
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+   ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $cxx_runtime" >&5
+printf "%s\n" "$cxx_runtime" >&6; }
+   if test "x$cxx_runtime" = "xlibc++" ; then
+      CXX_RUNTIME_LIBS="-lc++"
+      cxxrt_save_LIBS=$LIBS
+      LIBS="$LIBS -lc++"
+      ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing __gxx_personality_v0" >&5
+printf %s "checking for library containing __gxx_personality_v0... " >&6; }
+if test ${ac_cv_search___gxx_personality_v0+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char __gxx_personality_v0 ();
+int
+main (void)
+{
+return __gxx_personality_v0 ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' c++abi cxxrt
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search___gxx_personality_v0=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search___gxx_personality_v0+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search___gxx_personality_v0+y}
+then :
+
+else $as_nop
+  ac_cv_search___gxx_personality_v0=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search___gxx_personality_v0" >&5
+printf "%s\n" "$ac_cv_search___gxx_personality_v0" >&6; }
+ac_res=$ac_cv_search___gxx_personality_v0
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+
+fi
+
+      ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+      LIBS=$cxxrt_save_LIBS
+      case "$ac_cv_search___gxx_personality_v0" in
+        -l*) CXX_RUNTIME_LIBS="$CXX_RUNTIME_LIBS $ac_cv_search___gxx_personality_v0" ;;
+      esac
+   else
+      CXX_RUNTIME_LIBS="-lstdc++"
+   fi
+fi
+
+      LIBS="$LIBS $CXX_RUNTIME_LIBS"
    fi
 fi
 
@@ -16274,6 +16407,15 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 fi
 
+   # The audio mixer uses the OSS API, which only Linux provides as
+   # linux/soundcard.h; elsewhere the mixer is a stub.
+   ac_fn_c_check_header_compile "$LINENO" "linux/soundcard.h" "ac_cv_header_linux_soundcard_h" "$ac_includes_default"
+if test "x$ac_cv_header_linux_soundcard_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_LINUX_SOUNDCARD_H 1" >>confdefs.h
+
+fi
+
 else
 
 printf "%s\n" "#define NoAudio 1" >>confdefs.h
@@ -16282,7 +16424,7 @@ fi
 
 if ! test "x$voip" = "xno"; then
     # A C++ compiler must be present and usable
-    if test "$CXX" = "g++" -a "$GXX" = "yes"; then
+    if test "$GXX" = "yes"; then
 
 
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if jvoip is wanted" >&5
@@ -16696,7 +16838,131 @@ then :
 
 fi
 
-		JV_LDFLAGS=" -L../../bin -lvoip -ljvoip -ljthread -ljrtp -lpthread -lstdc++ "
+
+if test "x$CXX_RUNTIME_LIBS" = "x" ; then
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking which C++ standard library $CXX uses" >&5
+printf %s "checking which C++ standard library $CXX uses... " >&6; }
+   ac_ext=cpp
+ac_cpp='$CXXCPP $CPPFLAGS'
+ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+
+   cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <cstddef>
+#ifndef _LIBCPP_VERSION
+#error not libc++
+#endif
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_cxx_try_compile "$LINENO"
+then :
+  cxx_runtime=libc++
+else $as_nop
+  cxx_runtime=libstdc++
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+   ac_ext=cpp
+ac_cpp='$CXXCPP $CPPFLAGS'
+ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $cxx_runtime" >&5
+printf "%s\n" "$cxx_runtime" >&6; }
+   if test "x$cxx_runtime" = "xlibc++" ; then
+      CXX_RUNTIME_LIBS="-lc++"
+      cxxrt_save_LIBS=$LIBS
+      LIBS="$LIBS -lc++"
+      ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing __gxx_personality_v0" >&5
+printf %s "checking for library containing __gxx_personality_v0... " >&6; }
+if test ${ac_cv_search___gxx_personality_v0+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char __gxx_personality_v0 ();
+int
+main (void)
+{
+return __gxx_personality_v0 ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' c++abi cxxrt
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search___gxx_personality_v0=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search___gxx_personality_v0+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search___gxx_personality_v0+y}
+then :
+
+else $as_nop
+  ac_cv_search___gxx_personality_v0=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search___gxx_personality_v0" >&5
+printf "%s\n" "$ac_cv_search___gxx_personality_v0" >&6; }
+ac_res=$ac_cv_search___gxx_personality_v0
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+
+fi
+
+      ac_ext=cpp
+ac_cpp='$CXXCPP $CPPFLAGS'
+ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
+
+      LIBS=$cxxrt_save_LIBS
+      case "$ac_cv_search___gxx_personality_v0" in
+        -l*) CXX_RUNTIME_LIBS="$CXX_RUNTIME_LIBS $ac_cv_search___gxx_personality_v0" ;;
+      esac
+   else
+      CXX_RUNTIME_LIBS="-lstdc++"
+   fi
+fi
+
+		JV_LDFLAGS=" -L../../bin -lvoip -ljvoip -ljthread -ljrtp -lpthread $CXX_RUNTIME_LIBS "
 else
                 #
                 # If either header or library was not found, revert and bomb

@@ -1,6 +1,10 @@
 
 
-# args: additional cflags, ldflags and cppflags.
+# save_flags(CPPFLAGS, LDFLAGS): save CPPFLAGS, LDFLAGS, CFLAGS and LIBS
+# for restore_flags, then append the given CPPFLAGS and LDFLAGS (each
+# word once).  LIBS is saved because AC_SEARCH_LIBS adds to it, and
+# CFLAGS in case a check changes it.  No check changes CXXFLAGS between
+# save_flags and restore_flags, so it is not saved.
 AC_DEFUN([save_flags],
 [
 	TMP_CPPFLAGS=$CPPFLAGS
@@ -69,12 +73,12 @@ AC_DEFUN([do_lib_check],
 [
 if test  x$2 != "x"
 then
-	save_flags([-I$2/include], [-L$2/lib], [])
+	save_flags([-I$2/include], [-L$2/lib])
 	cv_libthislib_h=yes
 	AC_CHECK_HEADERS([$3], [], [cv_libthislib_h=no], [])
 	if test x$cv_libthislib_h = xno ;  then
 	   restore_flags()
-	   save_flags([-I$2], [-L$2], [])
+	   save_flags([-I$2], [-L$2])
 	   # dash rejects == in test and skips this branch, so a header that
 	   # lives directly under DIR is never tried. Also drop the cached
 	   # miss for $2/include; the check below must compile with -I$2.
@@ -85,7 +89,7 @@ then
 	   done
 	fi
 else
-	save_flags([], [], [])
+	save_flags([], [])
 fi
         AC_LANG_PUSH([$6])
 	# If we have multiple headers, any missing one will set this to no
@@ -139,6 +143,13 @@ do_arg_with([freetype])
 if test "x$freetype_HOME" = "x" ; then
    FREETYPE_HOME=/usr/X11
    if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
+      FREETYPE_HOME=/opt/X11
+      if test -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
+         # XQuartz: link against its library too, not just its headers
+         freetype_HOME=$FREETYPE_HOME
+      fi
+   fi
+   if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
       FREETYPE_HOME=/usr/local
       if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
         FREETYPE_HOME=/usr
@@ -171,13 +182,51 @@ fi
 ])
 
 
+dnl CHECK_CXX_RUNTIME: set CXX_RUNTIME_LIBS to the libraries that code
+dnl built by $CXX needs when the C compiler does the final link.  Ask the
+dnl C++ compiler which standard library it uses: libc++ (clang on macOS
+dnl and the BSDs) or libstdc++ (GCC, and clang on most Linux systems).
+dnl Where libc++ does not carry its ABI library with it, as on OpenBSD,
+dnl add that too.
+AC_DEFUN([CHECK_CXX_RUNTIME],
+[
+if test "x$CXX_RUNTIME_LIBS" = "x" ; then
+   AC_MSG_CHECKING([which C++ standard library $CXX uses])
+   AC_LANG_PUSH([C++])
+   AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <cstddef>
+#ifndef _LIBCPP_VERSION
+#error not libc++
+#endif
+]], [[]])], [cxx_runtime=libc++], [cxx_runtime=libstdc++])
+   AC_LANG_POP([C++])
+   AC_MSG_RESULT([$cxx_runtime])
+   if test "x$cxx_runtime" = "xlibc++" ; then
+      CXX_RUNTIME_LIBS="-lc++"
+      cxxrt_save_LIBS=$LIBS
+      LIBS="$LIBS -lc++"
+      AC_LANG_PUSH([C])
+      AC_SEARCH_LIBS([__gxx_personality_v0], [c++abi cxxrt])
+      AC_LANG_POP([C])
+      LIBS=$cxxrt_save_LIBS
+      case "$ac_cv_search___gxx_personality_v0" in
+        -l*) CXX_RUNTIME_LIBS="$CXX_RUNTIME_LIBS $ac_cv_search___gxx_personality_v0" ;;
+      esac
+   else
+      CXX_RUNTIME_LIBS="-lstdc++"
+   fi
+fi
+])
+
 AC_DEFUN([CHECK_FTGL],
 [
 do_arg_with([ftgl])
 if test "x$with_ftgl" != "xno"; then
    do_lib_check([ftgl], [${ftgl_HOME}], [FTGL/FTGLExtrdFont.h], [_ZN6FTFaceD2Ev], [HAVE_LIBFTGL], [C++])
    if test "x$cv_libftgl" = "xyes" ; then
-      LIBS="$LIBS -lstdc++"
+      # iconx is linked by the C compiler, so name the C++ runtime that
+      # drawstring3d and FTGL need.
+      CHECK_CXX_RUNTIME()
+      LIBS="$LIBS $CXX_RUNTIME_LIBS"
    fi
 fi
 ])
@@ -233,7 +282,7 @@ AC_DEFUN([CHECK_VOICE],
 [
 do_arg_with([jvoip])
 #JVOIPLIB_HOME=bin
-save_flags([], [-L${JVOIPLIB_HOME}], [])
+save_flags([], [-L${JVOIPLIB_HOME}])
 AC_LANG_PUSH([C++])
 #  _ZN7JThread13ThreadStartedEv
 AC_CHECK_LIB(jrtp, _ZN9RTPPacket5ClearEv, [cv_libjrtp=yes], [cv_libjrtp=no])
@@ -252,7 +301,8 @@ if test "x$cv_libjvoip" = "xyes" -a "x$cv_libjthread" = "xyes" -a "x$cv_libjrtp"
 		AC_CHECK_LIB(jthread, _ZN6JMutex4InitEv)
 		AC_CHECK_LIB(jvoip, _Z19JVOIPGetErrorStringi)
 		AC_CHECK_LIB(voip, _Z11dummy_printc)
-		JV_LDFLAGS=" -L../../bin -lvoip -ljvoip -ljthread -ljrtp -lpthread -lstdc++ "
+		CHECK_CXX_RUNTIME()
+		JV_LDFLAGS=" -L../../bin -lvoip -ljvoip -ljthread -ljrtp -lpthread $CXX_RUNTIME_LIBS "
 else
                 #
                 # If either header or library was not found, revert and bomb
@@ -380,9 +430,9 @@ do_arg_with([opengl])
 if test "x$with_opengl" != "xno"; then
 
   if test  "x$opengl_HOME" != "x" ; then
-    save_flags([-I${opengl_HOME}], [-L${opengl_HOME}/lib], [])
+    save_flags([-I${opengl_HOME}], [-L${opengl_HOME}/lib])
   else
-    save_flags([], [], [])
+    save_flags([], [])
   fi
   
   AC_LANG_PUSH([C])
@@ -439,9 +489,9 @@ if test "x$with_odbc" != "xno"; then
 
 if test  x${odbc_HOME} != "x"
 then
-	save_flags([-I${odbc_HOME}/include -I${odbc_HOME}], [-L${odbc_HOME}/lib], [])
+	save_flags([-I${odbc_HOME}/include -I${odbc_HOME}], [-L${odbc_HOME}/lib])
 else
-	save_flags([], [], [])
+	save_flags([], [])
 fi
         AC_LANG_PUSH([C])
 	# If we have multiple headers, any missing one will set this to no

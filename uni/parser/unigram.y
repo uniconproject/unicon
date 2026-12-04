@@ -607,6 +607,10 @@ expr11  : literal                   { $$ := expr11_action_1($1) }
                                     { $$ := expr11_action_33($1, $2, $3, $4, $5, $6, $7, $8) }
         | expr11 DOLLAR IDENT DOT IDENT LPAREN exprlist RPAREN
                                     { $$ := expr11_action_34($1, $2, $3, $4, $5, $6, $7, $8) }
+        | expr11 DOLLAR packageref DOT INITIALLY LPAREN exprlist RPAREN
+                                    { $$ := expr11_action_40($1, $2, $3, $4, $5, $6, $7, $8) }
+        | expr11 DOLLAR packageref DOT IDENT LPAREN exprlist RPAREN
+                                    { $$ := expr11_action_41($1, $2, $3, $4, $5, $6, $7, $8) }
         | expr11 DOT IDENT          { $$ := expr11_action_35($1, $2, $3) }
         | packageref                { $$ := expr11_action_36($1) }
         | expr11 DOT INITIALLY      { $$ := expr11_action_37($1, $2, $3) }

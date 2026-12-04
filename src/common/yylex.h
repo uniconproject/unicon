@@ -89,7 +89,7 @@ char *yytext_install(struct str_buf *sb)
 {
    char *s = str_install(sb);
    int len = strlen(s);
-   if (len > yytextsize) yytext_expand(len);
+   yytext_expand(len + 1);           /* room for the terminating NUL */
    strcpy(yytext, s);
    return s;
 }
@@ -290,8 +290,7 @@ static struct toktab *getident(int ac, int *cc)
     */
    if ((t = findres()) != NULL) {
       int len = lex_sbuf.endimage - lex_sbuf.strtimage;
-      if (len > yytextsize)
-         yytext_expand(len);
+      yytext_expand(len + 1);        /* room for the terminating NUL */
       strncpy(yytext, lex_sbuf.strtimage, len);
       yytext[lex_sbuf.endimage-lex_sbuf.strtimage] = '\0';
       lex_sbuf.endimage = lex_sbuf.strtimage;

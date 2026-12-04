@@ -988,7 +988,7 @@ if ! test "x$graphics" = "xno"; then
           CHECK_OPENGL()
        fi
        # A C++ compiler must be present and usable
-       if test "x$CXX" = "xg++" -a "x$GXX" = "xyes"; then
+       if test "x$GXX" = "xyes"; then
          CHECK_FTGL()
        else
          echo "FTGL: missing or untrusted C++; CXX is $CXX and GXX is $GXX"
@@ -1098,13 +1098,16 @@ if ! test "x$audio" = "xno"; then
    CHECK_SDL()
    CHECK_SMPEG()
    CHECK_OPENAL()
+   # The audio mixer uses the OSS API, which only Linux provides as
+   # linux/soundcard.h; elsewhere the mixer is a stub.
+   AC_CHECK_HEADERS([linux/soundcard.h])
 else
   AC_DEFINE([NoAudio], [1], [No Audio])
 fi
 
 if ! test "x$voip" = "xno"; then
     # A C++ compiler must be present and usable
-    if test "$CXX" = "g++" -a "$GXX" = "yes"; then
+    if test "$GXX" = "yes"; then
       CHECK_VOICE()
     else
          echo "VOIP: missing or untrusted C++; CXX is $CXX and GXX is $GXX"

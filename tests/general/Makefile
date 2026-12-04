@@ -22,7 +22,10 @@ SKIP += utf8
 endif
 endif
 
-WINSKIP=cfuncs deeprec
+WINSKIP=cfuncs deeprec ansiscr
+
+# ansiscr: iolib takes the ANSI path when &features names MS-DOS, and
+# stops on systems that are neither UNIX nor MS-DOS.
 
 # Compiled programs have no evaluation stack, so MSTKSIZE does not limit
 # them and a co-expression runs out of C stack (308): stand/deeprec.cstd.

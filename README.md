@@ -174,6 +174,15 @@ gmake -j
 gmake install
 ```
 
+### Android
+Android's C library (bionic) provides the POSIX interfaces that Unicon
+uses, so Unicon is built there with the same steps as on Linux, in a
+Linux-like environment such as Termux.
+
+Building Unicon without POSIX is not supported. The runtime has a
+`NoPosixFns` symbol meant to leave out the POSIX facilities, but it is
+not a configure option, and a build with it defined does not compile.
+
 ### Windows
 There are two possibilities depending on the choice of the C runtime library.  You can choose
 the legacy Microsoft Visual C++ Runtime (MSVCRT), which runs on all versions of Windows, or the

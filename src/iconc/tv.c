@@ -16,6 +16,7 @@
 #define MemCpy memcpy
 #define MemEqu(p,q,n) (memcmp((p),(q),(n))==0)
 #define MemSet memset
+#define MaxTvBkts (1 << 24)             /* stop growing the table here */
 #if (IntBits == VordBits)
 #define NumIntsToNumVords(n) (n)
 #else
@@ -23,6 +24,7 @@
 #endif /* IntBits == VordBits */
 
 static int n_tvtbl_bkts = 0;
+static int n_tvtbl_ents = 0;   /* number of vectors in the table */
 static int n_tvs_per_pool = 0; /*n_tvpool_size*/
 static int n_ents_per_pool = 0; /*n_entpool_size*/
 static int n_vects_per_pool = 0; /*n_bitspool_size*/
@@ -49,6 +51,7 @@ static vord val_mask = (vord)0;
  * so that we can use it for reporting metrics
  */
 int tv_nalcs = 0;
+ull tv_mrg_id = 0;          /* the current series of merges, see tv.h */
 unsigned hash_mask = 0;
 unsigned hash_upper = 0;
 unsigned hash_upper_shr = 0;
@@ -62,6 +65,23 @@ static struct tvent * zerotyp = 0; /* always zeroes; work areas start here */
 static struct tvent * anytyp = 0;
 static struct tvent * tmpent = 0;
 static struct tvent ** tvtbl = 0;
+
+/*
+ * Setting or clearing one bit of a vector in the table always gives the
+ *  same vector, and inference asks for the same few over and over.
+ *  bit_memo remembers recent answers: a bit set in ent gives rslt, and
+ *  so does a bit cleared, as a set bit is never set and a clear bit is
+ *  never cleared.
+ */
+struct bitmemo {
+   struct tvent * ent;
+   struct tvent * rslt;
+   int bit;
+   };
+#define BitMemoSize (1 << 16)
+#define BitMemo(e,b) \
+   (&bit_memo[(((uword)(e) >> 4) ^ ((uword)(b) * 0x9e3779b1U)) & (BitMemoSize - 1)])
+static struct bitmemo * bit_memo = 0;
 
 /*
  * Allocation pools. tv_init() starts new ones, since the size of a
@@ -89,6 +109,8 @@ static inline void bit_range(int, int *, int *);
 static inline unsigned int hash_bh(ull);
 static inline ull hash_th(vord *);
 static inline int ints_or(struct tv *, struct tv *, int);
+static void grow(void);
+static void hash_size(int);
 static inline struct tvent * insert(struct tvent *, unsigned int);
 static inline int next_pwr_2(int);
 static inline void printull(ull);
@@ -131,6 +153,7 @@ extern
 void
 tv_bit_clr(struct tv * tv, int bit)
 {
+   struct bitmemo * bm;
    vord msk;
    unsigned int k;
    unsigned int idx;
@@ -140,6 +163,13 @@ tv_bit_clr(struct tv * tv, int bit)
    msk <<= ModVordBits(bit);
    if ((tv->ent->bits[idx] & msk) == 0)
       return;
+   bm = BitMemo(tv->ent, bit);
+   if (bm->ent == tv->ent && bm->bit == bit) {
+      tv->ent = bm->rslt;
+      return;
+      }
+   bm->ent = tv->ent;
+   bm->bit = bit;
    MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
    AuraCpy(tmpent, tv->ent);
    k = idx ? idx : 1;
@@ -153,8 +183,10 @@ tv_bit_clr(struct tv * tv, int bit)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   bm->rslt = tv->ent;
 }
 
+#ifndef tv_bit_get
 extern
 int
 tv_bit_get(struct tv * tv, int bit)
@@ -174,11 +206,13 @@ tv_bit_get(struct tv * tv, int bit)
    return v;
 #endif /* VordBits == 64 */
 }
+#endif                                  /* tv_bit_get */
 
 extern
 void
 tv_bit_set(struct tv * tv, int bit)
 {
+   struct bitmemo * bm;
    vord msk;
    unsigned int k;
    unsigned int idx;
@@ -190,6 +224,13 @@ tv_bit_set(struct tv * tv, int bit)
    msk <<= ModVordBits(bit);
    if (tv->ent->bits[idx] & msk)
       return;
+   bm = BitMemo(tv->ent, bit);
+   if (bm->ent == tv->ent && bm->bit == bit) {
+      tv->ent = bm->rslt;
+      return;
+      }
+   bm->ent = tv->ent;
+   bm->bit = bit;
    MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
    AuraCpy(tmpent, tv->ent);
    k = idx ? idx : 1;
@@ -203,6 +244,7 @@ tv_bit_set(struct tv * tv, int bit)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   bm->rslt = tv->ent;
 }
 
 extern
@@ -218,10 +260,20 @@ tv_bits_clr(struct tv * tv, int nbits)
 {
    int i;
    int nvords;
+   struct tvent * ent;
 
    nvords = NumVords(nbits);
    if (nvords >= n_rttyp_vords) {
       tv->ent = rttyp;
+      return;
+      }
+   /*
+    * A store is cleared each time it is reused, and its variables hold
+    *  the same few vectors. Remember what clearing each one gives.
+    */
+   ent = tv->ent;
+   if (ent->clr_rslt != 0 && ent->clr_nvords == nvords) {
+      tv->ent = ent->clr_rslt;
       return;
       }
    if (MemEqu(tv->ent->bits, rttyp->bits, nvords * sizeof(vord)))
@@ -241,6 +293,8 @@ tv_bits_clr(struct tv * tv, int nbits)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   ent->clr_rslt = tv->ent;
+   ent->clr_nvords = nvords;
 }
 
 extern
@@ -401,23 +455,14 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    n_tvtbl_bkts = next_pwr_2(nrttyp << 3);
    if (n_tvtbl_bkts < 256)
       n_tvtbl_bkts = 256;
-   hash_mask = n_tvtbl_bkts - 1;
    if (verbose > 3)
       fprintf(stderr, "tv-init: nrttyp: %d n-tvtbl-bkts: %d\n",
          nrttyp, n_tvtbl_bkts);
-   hash_upper = ~hash_mask;
-   i = hash_upper;
-   hash_upper_shr = 0;
-   while ((i & 1) == 0) {
-      i >>= 1;
-      hash_upper_shr++;
-      }
-   hash_shifts = (VordBits / hash_upper_shr) + 1;
+   hash_size(n_tvtbl_bkts);
    if (verbose > 3)
       fprintf(stdout, "tv-init: hash-mask: %08x hash-upper: %08x "
          "hash-shifts: %d hash-upper-shift: %d\n",
          hash_mask, hash_upper, hash_shifts, hash_upper_shr);
-
    n_tvs_per_pool = n_tvtbl_bkts;
    n_ents_per_pool = n_tvtbl_bkts << 1;
    n_vects_per_pool = n_ents_per_pool;
@@ -447,10 +492,15 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tvtbl = alloc(n_tvtbl_bkts * sizeof(struct tvent *));
    for (i=n_tvtbl_bkts-1; i>=0; i--)
       tvtbl[i] = 0;
+   n_tvtbl_ents = 0;
 
    rttyp = alloc(sizeof(struct tvent));
    rttyp->next = 0;
    rttyp->aura = 0;
+   rttyp->mrg_id = 0;
+   rttyp->scn_id = 0;
+   rttyp->or_src = 0;
+   rttyp->clr_rslt = 0;
    rttyp->bits = alloc(n_vect_bytes);
    MemSet(rttyp->bits, init, n_vect_bytes);
    rttyp->raw_hash = hash_th(rttyp->bits);
@@ -469,6 +519,10 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       zerotyp = alloc(sizeof(struct tvent));
       zerotyp->next = 0;
       zerotyp->aura = 0;
+      zerotyp->mrg_id = 0;
+      zerotyp->scn_id = 0;
+      zerotyp->or_src = 0;
+      zerotyp->clr_rslt = 0;
       zerotyp->bits = alloc(n_vect_bytes);
       MemSet(zerotyp->bits, 0, n_vect_bytes);
       zerotyp->raw_hash = hash_th(zerotyp->bits);
@@ -477,6 +531,10 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    anytyp = alloc(sizeof(struct tvent));
    anytyp->next = 0;
    anytyp->aura = 0;
+   anytyp->mrg_id = 0;
+   anytyp->scn_id = 0;
+   anytyp->or_src = 0;
+   anytyp->clr_rslt = 0;
    anytyp->bits = alloc(n_vect_bytes);
    MemSet(anytyp->bits, ~(unsigned int)0, n_vect_bytes);
    anytyp->raw_hash = hash_th(anytyp->bits);
@@ -487,6 +545,10 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tmpent = alloc(sizeof(struct tvent));
    tmpent->next = 0;
    tmpent->aura = 0;
+   tmpent->mrg_id = 0;
+   tmpent->scn_id = 0;
+   tmpent->or_src = 0;
+   tmpent->clr_rslt = 0;
    tmpent->bits = alloc(n_vect_bytes);
    tmpent->raw_hash = 0ULL;
 
@@ -511,6 +573,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    bits_idx = n_vects_per_pool - 1;
    bits_pool = alloc(n_vect_bytes * n_vects_per_pool);
    any_alcd = 0;
+   bit_memo = alloc(BitMemoSize * sizeof(struct bitmemo));
 }
 
 extern
@@ -778,6 +841,9 @@ tv_type_bits_set(struct tv * tv, int typcd)
 {
    int i;
    int frstbit, lastbit;
+   vord msk;
+   unsigned int k;
+   unsigned int idx;
    extern vord val_mask;
    extern unsigned int n_icntyp;
 
@@ -813,12 +879,38 @@ tv_type_bits_set(struct tv * tv, int typcd)
       return;
       }
    /*
-    * revisit: this may be ridiculously stupid if there are more than
-    * a few bits in the type that are not already set in the tv...
+    * Set the bits of the type a word at a time, and look the result up
+    *  once. Setting them one by one would put a vector in the table for
+    *  every bit.
     */
    bit_range(typcd, &frstbit, &lastbit);
+   if (IsOnesVect(tv))
+      return;
    for (i=frstbit; i<lastbit; i++)
-      tv_bit_set(tv, i);
+      if (!tv_bit_get(tv, i))
+         break;
+   if (i >= lastbit)
+      return;
+   MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
+   AuraCpy(tmpent, tv->ent);
+   tmpent->raw_hash = tv->ent->raw_hash;
+   while (i < lastbit) {
+      idx = DivVordBits(i);
+      msk = ~(vord)0 << ModVordBits(i);
+      i = (idx + 1) * VordBits;
+      if (i > lastbit)
+         msk &= ~(vord)0 >> (i - lastbit);
+      k = idx ? idx : 1;
+      tmpent->raw_hash -= (ull)(k * tmpent->bits[idx]);
+      tmpent->bits[idx] |= msk;
+      tmpent->raw_hash += (ull)(k * tmpent->bits[idx]);
+      }
+   aura_sync(tmpent);
+   tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
+   if (tv->ent == tmpent) {
+      tmpent = alcent();
+      tmpent->bits = alcbits();
+      }
 }
 
 #if 0
@@ -877,6 +969,10 @@ alcent(void)
       ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
       }
    rslt->aura = 0;
+   rslt->mrg_id = 0;
+   rslt->scn_id = 0;
+   rslt->or_src = 0;
+   rslt->clr_rslt = 0;
    return rslt;
 }
 
@@ -1040,6 +1136,57 @@ is_tgt_vect(struct tvent * ent)
 }
 #endif  /* Not used anywhere*/
 
+/*
+ * hash_size - set the hashing parameters for a table of nbkts buckets,
+ *  a power of two.
+ */
+static
+void
+hash_size(int nbkts)
+{
+   unsigned int u;
+
+   hash_mask = nbkts - 1;
+   hash_upper = ~hash_mask;
+   u = hash_upper;
+   hash_upper_shr = 0;
+   while ((u & 1) == 0) {
+      u >>= 1;
+      hash_upper_shr++;
+      }
+   hash_shifts = (VordBits / hash_upper_shr) + 1;
+}
+
+/*
+ * grow - double the number of buckets. A large program has many more
+ *  distinct vectors than the table was sized for, and looking one up
+ *  walks its bucket's chain.
+ */
+static
+void
+grow(void)
+{
+   int i, n;
+   struct tvent * e;
+   struct tvent * nxt;
+   struct tvent ** old;
+
+   old = tvtbl;
+   n = n_tvtbl_bkts;
+   n_tvtbl_bkts <<= 1;
+   hash_size(n_tvtbl_bkts);
+   tvtbl = alloc(n_tvtbl_bkts * sizeof(struct tvent *));
+   for (i = 0; i < n_tvtbl_bkts; i++)
+      tvtbl[i] = 0;
+   n_tvtbl_ents = 0;
+   for (i = 0; i < n; i++)
+      for (e = old[i]; e; e = nxt) {
+         nxt = e->next;
+         insert(e, hash_bh(e->raw_hash));
+         }
+   free(old);
+}
+
 static
 inline
 struct tvent *
@@ -1048,9 +1195,14 @@ insert(struct tvent * ent, unsigned int bkt)
    int cmp;
    struct tvent * e;
 
+   if (n_tvtbl_ents > n_tvtbl_bkts && n_tvtbl_bkts < MaxTvBkts) {
+      grow();
+      bkt = hash_bh(ent->raw_hash);
+      }
    if (tvtbl[bkt] == 0) {
       tvtbl[bkt] = ent;
       ent->next = 0;
+      n_tvtbl_ents++;
       return ent;
       }
    e = tvtbl[bkt];
@@ -1058,23 +1210,28 @@ insert(struct tvent * ent, unsigned int bkt)
    if (cmp < 0) {
       ent->next = e;
       tvtbl[bkt] = ent;
+      n_tvtbl_ents++;
       return ent;
       }
-   if (cmp == 0 && MemEqu(ent->bits, e->bits, n_vect_bytes))
+   if (cmp == 0 && ent->raw_hash == e->raw_hash &&
+       MemEqu(ent->bits, e->bits, n_vect_bytes))
       return e;
    while (e->next) {
       cmp = aura_cmp(ent, e->next);
       if (cmp < 0) {
          ent->next = e->next;
          e->next = ent;
+         n_tvtbl_ents++;
          return ent;
          }
-      if (cmp == 0 && MemEqu(ent->bits, e->next->bits, n_vect_bytes))
+      if (cmp == 0 && ent->raw_hash == e->next->raw_hash &&
+          MemEqu(ent->bits, e->next->bits, n_vect_bytes))
          return e->next;
       e = e->next;
       }
    e->next = ent;
    ent->next = 0;
+   n_tvtbl_ents++;
    return ent;
 }
 
@@ -1085,9 +1242,35 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
 {
    int i;
    vord v;
+   vord *sbits, *dbits;
+   struct tvent *dent;
    int deltas;
 
-   if (MemEqu(dst->ent->bits, src->ent->bits, nvords * sizeof(vord)))
+   /*
+    * A vector in the table never changes, so merging the same two
+    *  vectors again gives the same result. Inference merges the same
+    *  stores over and over; remember the last merge into each vector.
+    */
+   dent = dst->ent;
+   if (dent->or_src == src->ent && dent->or_nvords == nvords) {
+      dst->ent = dent->or_rslt;
+      return dent->or_deltas;
+      }
+   dent->or_src = src->ent;
+   dent->or_nvords = nvords;
+   dent->or_rslt = dent;
+   dent->or_deltas = 0;
+
+   /*
+    * Most merges add nothing: every type in src is already in dst.
+    *  Find that out before copying dst to the work area.
+    */
+   sbits = src->ent->bits;
+   dbits = dst->ent->bits;
+   for (i = 0; i < nvords; i++)
+      if (sbits[i] & ~dbits[i])
+         break;
+   if (i == nvords)
       return 0;
    deltas = 0;
    MemCpy(tmpent->bits, dst->ent->bits, n_vect_bytes);
@@ -1122,6 +1305,8 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   dent->or_rslt = dst->ent;
+   dent->or_deltas = deltas;
    return deltas;
 }
 

@@ -37,7 +37,7 @@ ccomp.o:	ccomp.c $(UNICON_TOP_BUILDDIR)/src/iconc/ccomp_param.h
 		$(CC) $(CFLAGS) -I$(UNICON_TOP_BUILDDIR)/src/iconc $(CPPFLAGS) \
 			-DICONC_LIB="\"$(LIBS)\"" -c ccomp.c
 
-ccode.o:	../h/lexdef.h ctoken.h
+ccode.o:	../h/lexdef.h ctoken.h tv.h
 chkinv.o:	ctoken.h
 clex.o:		../h/lexdef.h ../h/parserr.h ctoken.h \
 		   ../common/lextab.h ../common/yylex.h ../common/error.h
@@ -48,7 +48,8 @@ ctree.o:	../h/lexdef.h ctoken.h
 csym.o:		ctoken.h
 dbase.o:	../h/lexdef.h
 lifetime.o:	../h/lexdef.h ctoken.h
-typinfer.o:	../h/lexdef.h ctoken.h
+tv.o:		tv.h
+typinfer.o:	../h/lexdef.h ctoken.h tv.h
 types.o:	../h/lexdef.h ctoken.h
 
 Pure Clean clean:

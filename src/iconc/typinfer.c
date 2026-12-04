@@ -3463,6 +3463,20 @@ mrg_act(struct t_coexpr * coexp, struct store * e_store, struct type * rslt_typ)
 }
 
 /*
+ * DerefMrg - merge the type of a variable into the result of
+ *  dereferencing, unless that same vector has been merged already.
+ */
+#define DerefMrg(typ, dst, chk) do { \
+   typeinfo_t *mrg_typ = (typ); \
+   if (!Vcall(mrg_seen(mrg_typ))) { \
+      if (chk) \
+         Vpp(ChkMrgTyp(n_icntyp, mrg_typ, dst)); \
+      else \
+         Vpp(MrgTyp(n_icntyp, mrg_typ, dst)); \
+      } \
+   } while (0)
+
+/*
  * typ_deref - perform dereferencing in the abstract type realm.
  */
 static
@@ -3483,6 +3497,13 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
    struct store * tbldf_stor;
 
    /*
+    * The types of many variables are one and the same vector. Note
+    *  which vectors have been merged into dst, so that each is merged
+    *  only once.
+    */
+   Vcall(mrg_start());
+
+   /*
     * copy values to destination
     */
    i = Vcall(deref_prep(dst, src));
@@ -3495,10 +3516,7 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
       if (icontypes[i].deref != DrfCnst)
          continue;
       if (Vcall(bitset(src, type_array[i].frst_bit))) {
-         if (chk)
-            Vpp(ChkMrgTyp(n_icntyp, type_array[i].typ, dst));
-         else
-            Vpp(MrgTyp(n_icntyp, type_array[i].typ, dst));
+         DerefMrg(type_array[i].typ, dst, chk);
          }
       }
    /*
@@ -3544,17 +3562,16 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 #else
    rng = tv_rng_get(src, frst_bit, frst_bit + num_bits - 1, &n_set);
    for (i=0; i<n_set; i++) {
+      /*
+       * Many of these variables refer to one and the same set of tables.
+       */
+      if (Vcall(scn_seen(ttv_stor->types[rng[i] - frst_bit])))
+         continue;
       for (j=0; j<num_tbl; j++) {
          if (!Vcall(bitset(ttv_stor->types[rng[i] - frst_bit], frst_tbl + j)))
             continue;
-         if (chk) {
-            Vpp(ChkMrgTyp(n_icntyp, tblel_stor->types[j], dst));
-            Vpp(ChkMrgTyp(n_icntyp, tbldf_stor->types[j], dst));
-            }
-         else {
-            Vpp(MrgTyp(n_icntyp, tblel_stor->types[j], dst));
-            Vpp(MrgTyp(n_icntyp, tbldf_stor->types[j], dst));
-            }
+         DerefMrg(tblel_stor->types[j], dst, chk);
+         DerefMrg(tbldf_stor->types[j], dst, chk);
          }
       }
 #endif
@@ -3578,10 +3595,7 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 #else
          rng = tv_rng_get(src, frst_bit, frst_bit + num_bits - 1, &n_set);
          for (j=0; j<n_set; j++) {
-            if (chk)
-               Vpp(ChkMrgTyp(n_icntyp, store->types[rng[j] - frst_bit], dst));
-            else
-               Vpp(MrgTyp(n_icntyp, store->types[rng[j] - frst_bit], dst));
+            DerefMrg(store->types[rng[j] - frst_bit], dst, chk);
             }
 #endif
          }
@@ -3601,10 +3615,7 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 #else
    rng = tv_rng_get(src, frst_fld, frst_fld + n_fld - 1, &n_set);
    for (i=0; i<n_set; i++) {
-      if (chk)
-         Vpp(ChkMrgTyp(n_icntyp, fld_stor->types[rng[i] - frst_fld], dst));
-      else
-         Vpp(MrgTyp(n_icntyp, fld_stor->types[rng[i] - frst_fld], dst));
+      DerefMrg(fld_stor->types[rng[i] - frst_fld], dst, chk);
       }
 #endif
 
@@ -3622,10 +3633,7 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 #else
    rng = tv_rng_get(src, frst_gbl, frst_gbl + n_gbl - 1, &n_set);
    for (i=0; i<n_set; i++) {
-      if (chk)
-         Vpp(ChkMrgTyp(n_icntyp, succ_store->types[rng[i] - frst_gbl], dst));
-      else
-         Vpp(MrgTyp(n_icntyp, succ_store->types[rng[i] - frst_gbl], dst));
+      DerefMrg(succ_store->types[rng[i] - frst_gbl], dst, chk);
       }
 #endif
 
@@ -3643,12 +3651,7 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 #else
    rng = tv_rng_get(src, frst_loc, frst_loc + n_loc - 1, &n_set);
    for (i=0; i<n_set; i++) {
-      if (chk)
-         Vpp(ChkMrgTyp(n_icntyp, succ_store->types[n_gbl + rng[i] - frst_loc],
-            dst));
-      else
-         Vpp(MrgTyp(n_icntyp, succ_store->types[n_gbl + rng[i] - frst_loc],
-            dst));
+      DerefMrg(succ_store->types[n_gbl + rng[i] - frst_loc], dst, chk);
       }
 #endif
 }

@@ -1,0 +1,42 @@
+#
+# Superclass method calls through a package-qualified superclass name:
+# x$pkg::C.m(), x$::C.m() and x$pkg::C.initially().
+#
+import superpkg
+
+class glob()
+   method who()
+      return "glob.who"
+   end
+end
+
+class kid : superpkg::base : ::glob()
+   method who()
+      return "kid.who"
+   end
+   method viapkg()
+      return self$superpkg::base.who()
+   end
+   method viaglobal()
+      return self$::glob.who()
+   end
+   method viamangled()
+      return self$superpkg__base.who()
+   end
+   method reinit(x)
+      self$superpkg::base.initially(x)
+      return self
+   end
+   initially
+      self$superpkg::base.initially(1)
+end
+
+procedure main()
+   k := kid()
+   write(k.who())
+   write(k.viapkg())
+   write(k.viaglobal())
+   write(k.viamangled())
+   write(k$superpkg::base.who())
+   write(k.reinit(2).viapkg())
+end

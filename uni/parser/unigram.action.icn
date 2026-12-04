@@ -2593,6 +2593,26 @@ procedure expr11_action_39(items[])
     return result
 end
 
+procedure expr11_action_40(items[])
+    local   result                      #LV: this is the result of the semantic
+                                        #:   action that will be returned to the
+                                        #:   parsing action
+
+    # x$pkg::B.initially(...): the superclass is a packageref node
+    result := node("invoke", node("methodlookup", node("superlookup", items[1], items[3]), "initially"), items[7])
+    return result
+end
+
+procedure expr11_action_41(items[])
+    local   result                      #LV: this is the result of the semantic
+                                        #:   action that will be returned to the
+                                        #:   parsing action
+
+    # x$pkg::B.m(...): the superclass is a packageref node
+    result := node("invoke", node("methodlookup", node("superlookup", items[1], items[3]), items[5].s), items[7])
+    return result
+end
+
 #
 # Semantic actions related to nonterminal "while"
 #

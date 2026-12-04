@@ -730,6 +730,12 @@ expr11  : literal ;
         | expr11 DOLLAR IDENT DOT IDENT LPAREN exprlist RPAREN {
            $$ := InvocationNode($1,$2,$3,$4,$5,$6,$7,$8)
            } ;
+        | expr11 DOLLAR packageref DOT INITIALLY LPAREN exprlist RPAREN {
+           $$ := InvocationNode($1,$2,$3,$4,$5,$6,$7,$8)
+           } ;
+        | expr11 DOLLAR packageref DOT IDENT LPAREN exprlist RPAREN {
+           $$ := InvocationNode($1,$2,$3,$4,$5,$6,$7,$8)
+           } ;
         | expr11 DOT IDENT {
            $$ := FieldRef($1,$2,$3)
       } ;
@@ -1098,7 +1104,15 @@ procedure SuperMethodInvok(args[])
          lparen := "("
       }
 
-   args[3].s := mangle_class_sym(args[3].s)
+   if type(args[3]) == "treenode" then {
+      # explicit package reference to the superclass, a::b or ::b
+      t := Clone1stToken(args[3])
+      t.tok := IDENT
+      t.s := mangle_explicit_packageref(args[3])
+      args[3] := t
+      }
+   else
+      args[3].s := mangle_class_sym(args[3].s)
    args[3].s ||:= "__oprec"
    return node("Paren", "(", node("exprlist", "(", n1, ")", " & ",
       node("Paren", lparen, node("invoke",

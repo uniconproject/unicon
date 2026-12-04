@@ -354,12 +354,12 @@
 
 #ifdef ISQL
 #ifndef BOOL
-  /* to prevent double-typedef of BOOL on some platforms */
-#ifdef MacOS
-//#define BOOL rumplemacskin
-#else
+  /*
+   * iODBC typedefs BOOL as int unless BOOL is a macro, and X11's Xmd.h
+   * typedefs it as unsigned char.  Make it a macro while the ODBC
+   * headers are read, on macOS as everywhere else.
+   */
   #define BOOL int
-#endif
 #endif
   #include <sqlext.h>
 #undef BOOL

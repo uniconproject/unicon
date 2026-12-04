@@ -262,6 +262,58 @@ This data is represented in ucode in a machine-independent
 fashion. The linker converts this information into binary images that
 are dependent on the architecture of the target computer.
 
+\subsection{Ucode Files}
+
+A ucode file, with the suffix \texttt{.u}, is a text file with two
+sections. The translator writes them to temporary files with the
+suffixes \texttt{.u2} and \texttt{.u1}, and then joins them, with a
+line holding a single form feed (\texttt{\textasciicircum L}, octal
+014) between them. The first, global, section begins with a
+\texttt{version} line, whose version must match the linker's, and an
+optional \texttt{uid} line, and holds what the linker needs before it
+reads any code: \texttt{record}, \texttt{impl}, \texttt{link},
+\texttt{invocable}, \texttt{global} and \texttt{trace} lines.
+The second section holds the code, one procedure after another, each
+starting with a \texttt{proc} line and ending with an \texttt{end}
+line. The start of the ucode for
+
+\begin{iconcode}
+procedure main()\\
+\>write("hi")\\
+end
+\end{iconcode}
+
+\noindent is
+
+\begin{iconcode}
+version\>\>\>U12.1.00\\
+uid\>\>\>hi.u1-1796427121-0\\
+impl\>\>\>local\\
+global\>\>\>1\\
+\>\>\>0,000005,main,0\\
+\textasciicircum L\\
+proc main\\
+\>\>\>local\>\>\>0,000000,write\\
+\>\>\>con\>\>\>0,010000,2,150,151\\
+\>\>\>\ldots
+\end{iconcode}
+
+Each line holds a name followed by its operands, which are separated
+by commas. The translator separates the name from the operands with a
+tab and indents most lines, but the linker takes blanks and tabs
+alike, and does not need the indentation. The linker also accepts blank lines, lines that
+hold only blanks and tabs, blanks and tabs at the end of a line, and a
+carriage return before each newline, so ucode written by hand or by
+another tool need not follow the translator's layout exactly.
+
+Two things are required. The file must start with the
+\texttt{version} line, with nothing ahead of it. And the form feed
+line must be present: the global section ends at the first form feed
+in the file, and the linker discards the character after it, the
+newline, before it reads the code. Without that line the linker stops
+with ``ill-formed global section''. The form feed may have blanks or
+tabs around it on its line, but nothing else.
+
 \section{The Run-Time System}
 
 Most of the interesting aspects of the implementation of Icon reside

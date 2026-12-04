@@ -214,4 +214,4 @@ pgo-clean:
 	$(RM) $(XOBJS)
 
 Pure Clean clean:
-	$(RM) *.$(O) compiler-rtl-stamp
+	$(RM) *.$(O) compiler-rtl-stamp rtt_pch.h rtt_pch.h.gch rtt_pch.log

@@ -22,6 +22,9 @@ static void rtt_progress_cc(const char *path);
 static int rtt_parallel_cc(const char *ccomp, const char *copts,
                            const char *file_list, int silent);
 static void rtt_remove_c_files(const char *file_list);
+static char *rtt_pch_setup(const char *ccomp, const char *copts,
+                           char **file_list, int silent);
+static void rtt_pch_remove(void);
 #endif /* HAVE_WORKING_FORK || NT */
 extern int yynerrs;
 extern int __merr_errors;
@@ -675,6 +678,153 @@ static int rtt_parallel_cc(const char *ccomp, const char *copts,
   free(files);
   return fail;
 }
+
+/*
+ * Precompiled header for the C files of one -c run.
+ *
+ * Every C file rtt writes starts with the same two lines, the definition
+ * of COMPILER and the #include of rt.h (see prologue()). The C compiler
+ * spends most of its time on those two lines: rt.h brings in the system
+ * headers and every declaration of the run-time system, while the code
+ * that follows is usually short. So when a run has enough files to pay
+ * for it, rtt writes the two lines to a header of their own, has the C
+ * compiler precompile that header with the options of the run, and names
+ * it with -include on each compilation. gcc and clang then load the
+ * precompiled form, which they look for next to the header, instead of
+ * reading the header.
+ *
+ * The C files are written as before and do not depend on the header;
+ * rt.h guards against being included a second time. The object files are
+ * the same either way, this only gets them sooner. If the C compiler
+ * cannot precompile the header, or fails to compile the first C file
+ * with it, the files are compiled as before and nothing is said about it.
+ * RTT_PCH=0 in the environment asks for that as well.
+ */
+#define RTT_PCH_HDR "rtt_pch.h"
+#define RTT_PCH_OUT RTT_PCH_HDR ".gch"
+#define RTT_PCH_INCL " -include " RTT_PCH_HDR
+
+/*
+ * Precompiling rt.h costs about as much as compiling this many of the
+ * C files, so smaller runs go without.
+ */
+#define RTT_PCH_MIN_FILES 12
+
+#define RTT_PCH_LOG "rtt_pch.log"
+
+/*
+ * Run the C compiler with the given arguments and wait for it. What it
+ * prints is passed on if it succeeds, and discarded otherwise. Returns 0
+ * if it succeeded.
+ */
+static int rtt_cc_try(const char *ccomp, const char *args) {
+  char *cmd;
+  int rc, c;
+  FILE *f;
+
+  cmd = (char *)alloc((unsigned int)(strlen(ccomp) + strlen(args) +
+                                     strlen(RTT_PCH_LOG) + 16));
+  sprintf(cmd, "%s %s >%s 2>&1", ccomp, args, RTT_PCH_LOG);
+  rc = system(cmd);
+  free(cmd);
+  if (rc == 0 && (f = fopen(RTT_PCH_LOG, "r")) != NULL) {
+    while ((c = getc(f)) != EOF)
+      putc(c, stderr);
+    fclose(f);
+  }
+  remove(RTT_PCH_LOG);
+  return rc != 0;
+}
+
+static void rtt_pch_remove(void) {
+  remove(RTT_PCH_OUT);
+  remove(RTT_PCH_HDR);
+}
+
+/*
+ * Try to set up a precompiled header for compiling the files of
+ * *file_list with copts. On success the result is copts with the option
+ * that names the header added, to be used in place of copts, and
+ * *file_list has moved past the first file, which has been compiled to
+ * check that the C compiler accepts the precompiled header. Otherwise
+ * the result is NULL and *file_list is unchanged.
+ */
+static char *rtt_pch_setup(const char *ccomp, const char *copts,
+                           char **file_list, int silent) {
+  char *e, *p, *first, *args, *pch_copts;
+  size_t len;
+  int nfiles;
+  FILE *f;
+  struct stat sb;
+
+  e = getenv("RTT_PCH");
+  if (e != NULL && strcmp(e, "0") == 0)
+    return NULL;
+  if (ccomp == NULL)
+    ccomp = "cc";
+
+  /*
+   * Find the first file and see if there are enough of them.
+   */
+  p = *file_list;
+  while (isspace((unsigned char)*p))
+    p++;
+  first = p;
+  for (nfiles = 0; *p != '\0'; nfiles++) {
+    while (*p != '\0' && !isspace((unsigned char)*p))
+      p++;
+    while (isspace((unsigned char)*p))
+      p++;
+  }
+  if (nfiles < RTT_PCH_MIN_FILES)
+    return NULL;
+  for (len = 0; first[len] != '\0' && !isspace((unsigned char)first[len]);)
+    len++;
+  p = first + len;
+  first = salloc(first);
+  first[len] = '\0';
+
+  rtt_pch_remove();
+  if ((f = fopen(RTT_PCH_HDR, "w")) == NULL) {
+    free(first);
+    return NULL;
+  }
+  fprintf(f, "%s#include \"%s\"\n", compiler_def, inclname);
+  if (fclose(f) != 0) {
+    rtt_pch_remove();
+    free(first);
+    return NULL;
+  }
+
+  pch_copts = (char *)alloc((unsigned int)(strlen(copts) +
+                                           strlen(RTT_PCH_INCL) + 1));
+  sprintf(pch_copts, "%s%s", copts, RTT_PCH_INCL);
+  args = (char *)alloc((unsigned int)(strlen(pch_copts) + strlen(first) +
+                                      strlen(RTT_PCH_HDR) +
+                                      strlen(RTT_PCH_OUT) + 32));
+
+  sprintf(args, "%s -x c-header %s -o %s", copts, RTT_PCH_HDR, RTT_PCH_OUT);
+  if (rtt_cc_try(ccomp, args) == 0 && stat(RTT_PCH_OUT, &sb) == 0) {
+    sprintf(args, "-c %s %s", pch_copts, first);
+    if (rtt_cc_try(ccomp, args) == 0) {
+      rtt_progress_cc(first);
+      if (!silent) {
+        fprintf(stdout, "%s %s\n", ccomp, args);
+        fflush(stdout);
+      }
+      free(args);
+      free(first);
+      *file_list = p;
+      return pch_copts;
+    }
+  }
+
+  rtt_pch_remove();
+  free(args);
+  free(pch_copts);
+  free(first);
+  return NULL;
+}
 #endif /* HAVE_WORKING_FORK || NT */
 
 int main(int argc, char **argv)
@@ -956,8 +1106,18 @@ int main(int argc, char **argv)
    if (ccomp_flg) {
       if (ccomp_opts == NULL) ccomp_opts = "";
 #if defined(HAVE_WORKING_FORK) || NT
-      if (rtt_parallel_cc(CComp, ccomp_opts, curlst_string, silent))
+      {
+      char *cc_list = curlst_string;
+      char *pch_opts = rtt_pch_setup(CComp, ccomp_opts, &cc_list, silent);
+      int cc_failed = rtt_parallel_cc(CComp,
+                                      pch_opts != NULL ? pch_opts : ccomp_opts,
+                                      cc_list, silent);
+
+      if (pch_opts != NULL && 0 == keeptmp)
+        rtt_pch_remove();
+      if (cc_failed)
         return EXIT_FAILURE;
+      }
       if (0 == keeptmp)
         rtt_remove_c_files(curlst_string);
 #else  /* !(HAVE_WORKING_FORK || NT) */

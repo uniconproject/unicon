@@ -11733,6 +11733,13 @@ fi
 if test "x$freetype_HOME" = "x" ; then
    FREETYPE_HOME=/usr/X11
    if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
+      FREETYPE_HOME=/opt/X11
+      if test -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
+         # XQuartz: link against its library too, not just its headers
+         freetype_HOME=$FREETYPE_HOME
+      fi
+   fi
+   if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
       FREETYPE_HOME=/usr/local
       if test ! -f "${FREETYPE_HOME}/include/freetype2/freetype/freetype.h" ; then
         FREETYPE_HOME=/usr

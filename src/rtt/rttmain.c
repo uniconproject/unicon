@@ -1028,7 +1028,7 @@ void trans(char *src_file)
       str_src("<rtt initialization>", test_largeints,
          (int)strlen(test_largeints));
       while ((t = preproc()) != NULL)
-          if (strcmp(t->image, "yes"))
+          if (strcmp(t->image, "yes") == 0)
              s = "LargeInts";
       if (largeints == NULL)
          largeints = s;

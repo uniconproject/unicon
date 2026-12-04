@@ -1,6 +1,10 @@
 
 
-# args: additional cflags, ldflags and cppflags.
+# save_flags(CPPFLAGS, LDFLAGS): save CPPFLAGS, LDFLAGS, CFLAGS and LIBS
+# for restore_flags, then append the given CPPFLAGS and LDFLAGS (each
+# word once).  LIBS is saved because AC_SEARCH_LIBS adds to it, and
+# CFLAGS in case a check changes it.  No check changes CXXFLAGS between
+# save_flags and restore_flags, so it is not saved.
 AC_DEFUN([save_flags],
 [
 	TMP_CPPFLAGS=$CPPFLAGS
@@ -69,12 +73,12 @@ AC_DEFUN([do_lib_check],
 [
 if test  x$2 != "x"
 then
-	save_flags([-I$2/include], [-L$2/lib], [])
+	save_flags([-I$2/include], [-L$2/lib])
 	cv_libthislib_h=yes
 	AC_CHECK_HEADERS([$3], [], [cv_libthislib_h=no], [])
 	if test x$cv_libthislib_h = xno ;  then
 	   restore_flags()
-	   save_flags([-I$2], [-L$2], [])
+	   save_flags([-I$2], [-L$2])
 	   # dash rejects == in test and skips this branch, so a header that
 	   # lives directly under DIR is never tried. Also drop the cached
 	   # miss for $2/include; the check below must compile with -I$2.
@@ -85,7 +89,7 @@ then
 	   done
 	fi
 else
-	save_flags([], [], [])
+	save_flags([], [])
 fi
         AC_LANG_PUSH([$6])
 	# If we have multiple headers, any missing one will set this to no
@@ -233,7 +237,7 @@ AC_DEFUN([CHECK_VOICE],
 [
 do_arg_with([jvoip])
 #JVOIPLIB_HOME=bin
-save_flags([], [-L${JVOIPLIB_HOME}], [])
+save_flags([], [-L${JVOIPLIB_HOME}])
 AC_LANG_PUSH([C++])
 #  _ZN7JThread13ThreadStartedEv
 AC_CHECK_LIB(jrtp, _ZN9RTPPacket5ClearEv, [cv_libjrtp=yes], [cv_libjrtp=no])
@@ -380,9 +384,9 @@ do_arg_with([opengl])
 if test "x$with_opengl" != "xno"; then
 
   if test  "x$opengl_HOME" != "x" ; then
-    save_flags([-I${opengl_HOME}], [-L${opengl_HOME}/lib], [])
+    save_flags([-I${opengl_HOME}], [-L${opengl_HOME}/lib])
   else
-    save_flags([], [], [])
+    save_flags([], [])
   fi
   
   AC_LANG_PUSH([C])
@@ -439,9 +443,9 @@ if test "x$with_odbc" != "xno"; then
 
 if test  x${odbc_HOME} != "x"
 then
-	save_flags([-I${odbc_HOME}/include -I${odbc_HOME}], [-L${odbc_HOME}/lib], [])
+	save_flags([-I${odbc_HOME}/include -I${odbc_HOME}], [-L${odbc_HOME}/lib])
 else
-	save_flags([], [], [])
+	save_flags([], [])
 fi
         AC_LANG_PUSH([C])
 	# If we have multiple headers, any missing one will set this to no

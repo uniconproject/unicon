@@ -67,6 +67,23 @@ static struct tvent * tmpent = 0;
 static struct tvent ** tvtbl = 0;
 
 /*
+ * Setting or clearing one bit of a vector in the table always gives the
+ *  same vector, and inference asks for the same few over and over.
+ *  bit_memo remembers recent answers: a bit set in ent gives rslt, and
+ *  so does a bit cleared, as a set bit is never set and a clear bit is
+ *  never cleared.
+ */
+struct bitmemo {
+   struct tvent * ent;
+   struct tvent * rslt;
+   int bit;
+   };
+#define BitMemoSize (1 << 16)
+#define BitMemo(e,b) \
+   (&bit_memo[(((uword)(e) >> 4) ^ ((uword)(b) * 0x9e3779b1U)) & (BitMemoSize - 1)])
+static struct bitmemo * bit_memo = 0;
+
+/*
  * Allocation pools. tv_init() starts new ones, since the size of a
  *  vector depends on the type system it is given.
  */
@@ -136,6 +153,7 @@ extern
 void
 tv_bit_clr(struct tv * tv, int bit)
 {
+   struct bitmemo * bm;
    vord msk;
    unsigned int k;
    unsigned int idx;
@@ -145,6 +163,13 @@ tv_bit_clr(struct tv * tv, int bit)
    msk <<= ModVordBits(bit);
    if ((tv->ent->bits[idx] & msk) == 0)
       return;
+   bm = BitMemo(tv->ent, bit);
+   if (bm->ent == tv->ent && bm->bit == bit) {
+      tv->ent = bm->rslt;
+      return;
+      }
+   bm->ent = tv->ent;
+   bm->bit = bit;
    MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
    AuraCpy(tmpent, tv->ent);
    k = idx ? idx : 1;
@@ -158,6 +183,7 @@ tv_bit_clr(struct tv * tv, int bit)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   bm->rslt = tv->ent;
 }
 
 #ifndef tv_bit_get
@@ -186,6 +212,7 @@ extern
 void
 tv_bit_set(struct tv * tv, int bit)
 {
+   struct bitmemo * bm;
    vord msk;
    unsigned int k;
    unsigned int idx;
@@ -197,6 +224,13 @@ tv_bit_set(struct tv * tv, int bit)
    msk <<= ModVordBits(bit);
    if (tv->ent->bits[idx] & msk)
       return;
+   bm = BitMemo(tv->ent, bit);
+   if (bm->ent == tv->ent && bm->bit == bit) {
+      tv->ent = bm->rslt;
+      return;
+      }
+   bm->ent = tv->ent;
+   bm->bit = bit;
    MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
    AuraCpy(tmpent, tv->ent);
    k = idx ? idx : 1;
@@ -210,6 +244,7 @@ tv_bit_set(struct tv * tv, int bit)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   bm->rslt = tv->ent;
 }
 
 extern
@@ -225,10 +260,20 @@ tv_bits_clr(struct tv * tv, int nbits)
 {
    int i;
    int nvords;
+   struct tvent * ent;
 
    nvords = NumVords(nbits);
    if (nvords >= n_rttyp_vords) {
       tv->ent = rttyp;
+      return;
+      }
+   /*
+    * A store is cleared each time it is reused, and its variables hold
+    *  the same few vectors. Remember what clearing each one gives.
+    */
+   ent = tv->ent;
+   if (ent->clr_rslt != 0 && ent->clr_nvords == nvords) {
+      tv->ent = ent->clr_rslt;
       return;
       }
    if (MemEqu(tv->ent->bits, rttyp->bits, nvords * sizeof(vord)))
@@ -248,6 +293,8 @@ tv_bits_clr(struct tv * tv, int nbits)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   ent->clr_rslt = tv->ent;
+   ent->clr_nvords = nvords;
 }
 
 extern
@@ -452,6 +499,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    rttyp->aura = 0;
    rttyp->mrg_id = 0;
    rttyp->scn_id = 0;
+   rttyp->or_src = 0;
+   rttyp->clr_rslt = 0;
    rttyp->bits = alloc(n_vect_bytes);
    MemSet(rttyp->bits, init, n_vect_bytes);
    rttyp->raw_hash = hash_th(rttyp->bits);
@@ -472,6 +521,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       zerotyp->aura = 0;
       zerotyp->mrg_id = 0;
       zerotyp->scn_id = 0;
+      zerotyp->or_src = 0;
+      zerotyp->clr_rslt = 0;
       zerotyp->bits = alloc(n_vect_bytes);
       MemSet(zerotyp->bits, 0, n_vect_bytes);
       zerotyp->raw_hash = hash_th(zerotyp->bits);
@@ -482,6 +533,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    anytyp->aura = 0;
    anytyp->mrg_id = 0;
    anytyp->scn_id = 0;
+   anytyp->or_src = 0;
+   anytyp->clr_rslt = 0;
    anytyp->bits = alloc(n_vect_bytes);
    MemSet(anytyp->bits, ~(unsigned int)0, n_vect_bytes);
    anytyp->raw_hash = hash_th(anytyp->bits);
@@ -494,6 +547,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tmpent->aura = 0;
    tmpent->mrg_id = 0;
    tmpent->scn_id = 0;
+   tmpent->or_src = 0;
+   tmpent->clr_rslt = 0;
    tmpent->bits = alloc(n_vect_bytes);
    tmpent->raw_hash = 0ULL;
 
@@ -518,6 +573,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    bits_idx = n_vects_per_pool - 1;
    bits_pool = alloc(n_vect_bytes * n_vects_per_pool);
    any_alcd = 0;
+   bit_memo = alloc(BitMemoSize * sizeof(struct bitmemo));
 }
 
 extern
@@ -785,6 +841,9 @@ tv_type_bits_set(struct tv * tv, int typcd)
 {
    int i;
    int frstbit, lastbit;
+   vord msk;
+   unsigned int k;
+   unsigned int idx;
    extern vord val_mask;
    extern unsigned int n_icntyp;
 
@@ -820,12 +879,38 @@ tv_type_bits_set(struct tv * tv, int typcd)
       return;
       }
    /*
-    * revisit: this may be ridiculously stupid if there are more than
-    * a few bits in the type that are not already set in the tv...
+    * Set the bits of the type a word at a time, and look the result up
+    *  once. Setting them one by one would put a vector in the table for
+    *  every bit.
     */
    bit_range(typcd, &frstbit, &lastbit);
+   if (IsOnesVect(tv))
+      return;
    for (i=frstbit; i<lastbit; i++)
-      tv_bit_set(tv, i);
+      if (!tv_bit_get(tv, i))
+         break;
+   if (i >= lastbit)
+      return;
+   MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
+   AuraCpy(tmpent, tv->ent);
+   tmpent->raw_hash = tv->ent->raw_hash;
+   while (i < lastbit) {
+      idx = DivVordBits(i);
+      msk = ~(vord)0 << ModVordBits(i);
+      i = (idx + 1) * VordBits;
+      if (i > lastbit)
+         msk &= ~(vord)0 >> (i - lastbit);
+      k = idx ? idx : 1;
+      tmpent->raw_hash -= (ull)(k * tmpent->bits[idx]);
+      tmpent->bits[idx] |= msk;
+      tmpent->raw_hash += (ull)(k * tmpent->bits[idx]);
+      }
+   aura_sync(tmpent);
+   tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
+   if (tv->ent == tmpent) {
+      tmpent = alcent();
+      tmpent->bits = alcbits();
+      }
 }
 
 #if 0
@@ -886,6 +971,8 @@ alcent(void)
    rslt->aura = 0;
    rslt->mrg_id = 0;
    rslt->scn_id = 0;
+   rslt->or_src = 0;
+   rslt->clr_rslt = 0;
    return rslt;
 }
 
@@ -1156,7 +1243,23 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
    int i;
    vord v;
    vord *sbits, *dbits;
+   struct tvent *dent;
    int deltas;
+
+   /*
+    * A vector in the table never changes, so merging the same two
+    *  vectors again gives the same result. Inference merges the same
+    *  stores over and over; remember the last merge into each vector.
+    */
+   dent = dst->ent;
+   if (dent->or_src == src->ent && dent->or_nvords == nvords) {
+      dst->ent = dent->or_rslt;
+      return dent->or_deltas;
+      }
+   dent->or_src = src->ent;
+   dent->or_nvords = nvords;
+   dent->or_rslt = dent;
+   dent->or_deltas = 0;
 
    /*
     * Most merges add nothing: every type in src is already in dst.
@@ -1202,6 +1305,8 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
       tmpent = alcent();
       tmpent->bits = alcbits();
       }
+   dent->or_rslt = dst->ent;
+   dent->or_deltas = deltas;
    return deltas;
 }
 

@@ -44,6 +44,12 @@ struct tvent {
    /* unsigned int * bits; */
    vord * bits;
    struct tvent * next;
+   struct tvent * or_src;       /* the vector last merged into this one, */
+   struct tvent * or_rslt;      /*  the result of that merge, */
+   int or_nvords;               /*  how much of the vectors was merged, */
+   int or_deltas;               /*  and how many words of it changed */
+   struct tvent * clr_rslt;     /* this vector with its first clr_nvords */
+   int clr_nvords;              /*  words cleared, if that was ever asked */
    };
 
 struct tv {

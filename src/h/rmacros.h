@@ -715,6 +715,51 @@
 #define DefCDbl(s, df, d) def_c_dbl(s, df, d)
 #endif                                  /* DescriptorDouble */
 
+#ifdef Arrays
+/*
+ * ArrayAsgn - assign *yp to *xp, an element of an array of integers or
+ *  reals, and produce Succeeded or Failed as array_asgn() does.  An
+ *  integer into an integer array, or a real held in its descriptor into
+ *  a real array, is stored here when the array is still an array and no
+ *  other thread shares it: array_asgn() takes no lock for such an array
+ *  either, and nothing here is called, so nothing can allocate or count
+ *  the thread out.  Anything else goes to array_asgn().  *xp is read
+ *  once, before the store.
+ */
+#ifdef Concurrent
+#define ArrayUnshared(lp) (!((struct b_list *)(lp))->shared)
+#else                                   /* Concurrent */
+#define ArrayUnshared(lp) 1
+#endif                                  /* Concurrent */
+#define ArrayStill(lp) (((struct b_list *)(lp))->listtail == NULL)
+/*
+ * The real store mentions vword.realval, which exists only when a real
+ * is held in its descriptor.  Both arms of ?: are type-checked, so the
+ * store is omitted entirely otherwise; a real in a block goes to
+ * array_asgn().
+ */
+#ifdef DescriptorDouble
+#define ArrayAsgnReal(ax, ay, ab) \
+   ((ay)->dword == D_Real && (ab)->Realarray.title == T_Realarray && \
+    ArrayUnshared((ab)->Realarray.listp) && \
+    ArrayStill((ab)->Realarray.listp)) ? \
+      (*(double *)((word *)VarLoc(*(ax)) + Offset(*(ax))) = \
+         (ay)->vword.realval, Succeeded) :
+#else                                   /* DescriptorDouble */
+#define ArrayAsgnReal(ax, ay, ab)
+#endif                                  /* DescriptorDouble */
+#define ArrayAsgn(xp, yp) ({ \
+   dptr _ax = (xp); \
+   dptr _ay = (yp); \
+   union block *_ab = BlkLoc(*_ax); \
+   (_ay->dword == D_Integer && _ab->Intarray.title == T_Intarray && \
+    ArrayUnshared(_ab->Intarray.listp) && ArrayStill(_ab->Intarray.listp)) ? \
+      (*((word *)VarLoc(*_ax) + Offset(*_ax)) = IntVal(*_ay), Succeeded) : \
+   ArrayAsgnReal(_ax, _ay, _ab) \
+   array_asgn(_ax, _ay); \
+   })
+#endif                                  /* Arrays */
+
 /*
  * Construct a substring trapped variable.
  */

@@ -149,13 +149,15 @@
              * An array element is assigned out of line: array_asgn()
              * needs tended variables and the owning list's lock, and
              * in-line code is repeated at every assignment in a
-             * compiled program.
+             * compiled program.  ArrayAsgn() stores the common case, a
+             * value of the array's own type into an array no other
+             * thread shares, without the call.
              */
             /* don't know actual title, don't use checking BlkD macro */
             if (Offset(x) > 0 &&
                 (BlkLoc(x)->Realarray.title == T_Realarray ||
                  BlkLoc(x)->Intarray.title == T_Intarray)) {
-               if (array_asgn(&x, (const dptr)&y) == Failed)
+               if (ArrayAsgn(&x, &y) == Failed)
                   fail;
                }
             else

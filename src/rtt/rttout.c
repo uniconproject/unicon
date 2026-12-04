@@ -695,7 +695,7 @@ static char *inline_cnv(char *name)
       {"def_c_int", "DefCInt"},
       {"def_c_dbl", "DefCDbl"},
       };
-   int i;
+   size_t i;
 
    for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
       if (strcmp(name, map[i][0]) == 0)

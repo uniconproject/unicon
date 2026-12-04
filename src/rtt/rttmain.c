@@ -898,13 +898,13 @@ int main(int argc, char **argv)
          char *archive_line;
          struct stat sb;
 
+         if (ccomp_opts == NULL) ccomp_opts = "";
+
          archive_line = alloc(strlen("ar qc rt.a ") +
                          strlen(fulllst_string) + strlen(ccomp_opts) + 3);
 
          if (stat("rt.a", &sb) == 0)
             remove("rt.a");
-
-         if (ccomp_opts == NULL) ccomp_opts = "";
 
          sprintf(archive_line, "%s %s %s", "ar qc rt.a",
                  fulllst_string, ccomp_opts);

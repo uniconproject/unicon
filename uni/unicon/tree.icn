@@ -1119,6 +1119,131 @@ procedure iconc_superclass_calls(n, cls)
 end
 
 #
+# iconc_view_calls(n) - rewrite each e.A.m(args) that SimpleInvocation()
+# wrote as ((__N := e.A) & __N.m(args)), whose A names a class, into
+#   ((__M := e) & (__N := __M.A) &
+#    (if __N === \A__oprec then __N.m(__M, args) else __N.m(args)))
+# When A is a superclass of e's class, e.A is A's methods vector, and
+# the interpreter calls A's method m with e as self, as for self.A.m();
+# otherwise e.A is a field and m is called on its value.  Any other e.A
+# whose A names a class is a value, and is rewritten into
+#   ((__M := e) & (__N := __M.A) &
+#    (if __N === \A__oprec then __view(__M, __N) else __M.A))
+# since the interpreter's e.A is then e seen as an A: a method called
+# on the value of __view() gets e as self.  A field named A is still a
+# variable, and an e that has no A is an error once.  This runs after
+# every other rewrite of the tree, which must see args once.
+#
+procedure iconc_view_calls(n)
+   iconc_notclass := set()
+   iconc_view_nodes(n)
+end
+
+procedure iconc_view_nodes(n)
+   local c, M, N, tt, ee, m, i
+
+   case type(n) of {
+      "treenode": &null
+      "argList__state": { every iconc_view_nodes(!\n.l); fail }
+      "Class__state": {
+         every m := n.foreachmethod() do
+            every iconc_view_nodes(m.procbody | m.initl)
+         fail
+         }
+      default: fail
+      }
+   if c := \(\iconc_viewcalls)[n] then {
+      delete(iconc_viewcalls, n)
+      every iconc_view_nodes(c[1] | c[5])
+      if iconc_isclass(c[2].s) then {
+         N := c[7]
+         M := c[8]
+         tt := node("invoke", Field(N, ".", c[3]), c[4],
+            node("exprlist", M, if c[5] === &null then &null else ",", c[5]),
+            c[6])
+         ee := node("invoke", Field(N, ".", c[3]), c[4], c[5], c[6])
+         n.label := "Paren"
+         n.children := ["(",
+            node("Paren", "(", node("assign", M, " := ", c[1]), ")"), " & ",
+            node("Paren", "(", node("assign", N, " := ", Field(M, ".", c[2])),
+               ")"), " & ",
+            node("Paren", "(", "if " || N || " === \\" || c[2].s ||
+               "__oprec then ", tt, " else ", ee, ")"), ")"]
+         }
+      fail
+      }
+   #
+   # x.A(args), x.A ! L and x.A{...} call the field, a method named A.
+   #
+   i := 1
+   if n.label == ("invoke" | "apply" | "Pdco0" | "Pdco1") &
+      type(c := n.children[1]) == "treenode" & c.label == "field" then {
+      iconc_view_nodes(c.children[1])
+      i := 2
+      }
+   else if n.label == "field" & type(c := n.children[3]) == "token" &
+      iconc_isclass(c.s) then {
+      iconc_view_nodes(n.children[1])
+      M := "__" || (tmpcount +:= 1)
+      N := "__" || (tmpcount +:= 1)
+      n.label := "Paren"
+      n.children := ["(",
+         node("Paren", "(", node("assign", M, " := ", n.children[1]), ")"),
+         " & ",
+         node("Paren", "(", node("assign", N, " := ", Field(M, ".", c)), ")"),
+         " & ",
+         node("Paren", "(", "if " || N || " === \\" || c.s ||
+            "__oprec then __view(" || M || ", " || N || ") else ",
+            Field(M, ".", c), ")"), ")"]
+      fail
+      }
+   every iconc_view_nodes(n.children[i to *n.children])
+end
+
+#
+# iconc_isclass(s) - succeed if s names a class of this file, or one in
+# the class database.  A name that is not one may be a class of a file
+# translated later, so it is only remembered while one file's tree is
+# rewritten, in iconc_notclass.
+#
+global iconc_notclass, iconc_cmdclasses
+
+procedure iconc_isclass(s)
+   static known
+   initial known := set()
+   if member(known, s) then return
+   if member(\iconc_cmdclasses, s) then return insert(known, s)
+   if member(iconc_notclass, s) then fail
+   if \classes.lookup(s) | fetchspec(s) then return insert(known, s)
+   insert(iconc_notclass, s)
+end
+
+#
+# iconc_cmdline_classes(argv) - note the classes declared in the source
+# files on the command line, so that e.A is seen as a view of e even
+# when A's file comes after e.A's.  Files they include are not read.
+#
+procedure iconc_cmdline_classes(argv)
+   local a, f, line, nm
+   iconc_cmdclasses := set()
+   every a := !argv do {
+      if a == "-x" then break
+      if a[1] == "-" then next
+      if not (map(a[-4:0]) == ".icn") then a ||:= ".icn"
+      f := open(a) | next
+      while line := read(f) do
+         line ? {
+            tab(many(' \t'))
+            if ="abstract" & any(' \t') then tab(many(' \t'))
+            if ="class" & tab(many(' \t')) &
+               nm := tab(many(&letters ++ &digits ++ '_')) then
+               insert(iconc_cmdclasses, nm)
+            }
+      close(f)
+      }
+end
+
+#
 # Useful debug function to recursively print a treenode.
 #
 procedure print_node(node, childindex, indent)

@@ -1490,7 +1490,8 @@ Optional Features:
   --disable-plugins       No loadfunc or plugins support
   --disable-iconc         Don't build Unicon Compiler (Iconc/Uniconc)
   --disable-stdc          Disable the default std C compiler option
-  --enable-iconcurrency   Enable thread support in Unicon Compiler
+  --disable-iconcurrency  No thread support in the Unicon compiler (default:
+                          same as the interpreter)
   --enable-ovld           Enable operator overloading
   --enable-udbtools       Enable Unicon debugger tools
   --enable-progs          Enable Unicon programs
@@ -3754,9 +3755,9 @@ fi
 # Check whether --enable-iconcurrency was given.
 if test ${enable_iconcurrency+y}
 then :
-  enableval=$enable_iconcurrency; coniconc=yes
+  enableval=$enable_iconcurrency; coniconc=$enableval
 else $as_nop
-  coniconc=no
+  coniconc=
 fi
 
 # Check whether --enable-ovld was given.
@@ -11032,6 +11033,18 @@ if test "x$multiprograms" = "xno"; then
 
 printf "%s\n" "#define NoMultiProgram 1" >>confdefs.h
 
+fi
+
+# The compiler's threads follow the interpreter. With no interpreter
+# threads, iconc cannot have them either. With interpreter threads,
+# iconc has them unless --disable-iconcurrency was given.
+if test "x$concurrency" = "xno"; then
+  if test "x$coniconc" = "xyes"; then
+    printf "%s\n" "$as_me: WARNING: iconc concurrency requires interpreter concurrency; disabling it" >&2
+  fi
+  coniconc=no
+elif test -z "$coniconc"; then
+  coniconc=yes
 fi
 
 if test "x$concurrency" = "xno"; then

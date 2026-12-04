@@ -186,8 +186,8 @@ AC_ARG_ENABLE([stdc],
 			[stdc=$enableval], [stdc=on])
 
 AC_ARG_ENABLE([iconcurrency],
-	[AS_HELP_STRING([--enable-iconcurrency], [Enable thread support in Unicon Compiler])],
-			[coniconc=yes], [coniconc=no])
+	[AS_HELP_STRING([--disable-iconcurrency], [No thread support in the Unicon compiler (default: same as the interpreter)])],
+			[coniconc=$enableval], [coniconc=])
 AC_ARG_ENABLE([ovld],
 	[AS_HELP_STRING([--enable-ovld], [Enable operator overloading])],
 			[ovld=yes], [ovld=no])
@@ -927,6 +927,18 @@ AC_SEARCH_LIBS([crypt],[crypt],
 
 if test "x$multiprograms" = "xno"; then
   AC_DEFINE([NoMultiProgram], [1], [No MultiProgram])
+fi
+
+# The compiler's threads follow the interpreter. With no interpreter
+# threads, iconc cannot have them either. With interpreter threads,
+# iconc has them unless --disable-iconcurrency was given.
+if test "x$concurrency" = "xno"; then
+  if test "x$coniconc" = "xyes"; then
+    AC_MSG_WARN([iconc concurrency requires interpreter concurrency; disabling it])
+  fi
+  coniconc=no
+elif test -z "$coniconc"; then
+  coniconc=yes
 fi
 
 if test "x$concurrency" = "xno"; then

@@ -96,6 +96,7 @@ int             anycmp          (dptr dp1,dptr dp2);
 int             anycmpBase      (dptr dp1,dptr dp2,int sortType);
 #ifdef Arrays
 int             arraytolist     (struct descrip *arr);
+int             array_asgn      (dptr dest, const dptr src);
 int             cplist2realarray(dptr dp, dptr dp2, word i, word j,
                                  word skipcopyelements);
 #endif                                  /* Arrays */

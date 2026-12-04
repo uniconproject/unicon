@@ -3663,7 +3663,13 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->Str(0) =              "switch (r_rp->recdesc->Proc.recnum) {";
    cd_add(cd);
 
-   for (i=0; i<nrec; i++) {
+   /*
+    * With no type information every record that has the field is a
+    *  candidate, and a case for each one makes this code grow with the
+    *  number of records in the program. The lookup in the default case
+    *  finds the field in any record, so leave the cases out.
+    */
+   for (i = 0; do_typinfer && i < nrec; i++) {
       ofst = rec_fld_index(recs[i]->val.rec, Str0(fld));
       if (ofst < 0)
          continue;
@@ -3802,7 +3808,11 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd->Str(0) =              "switch (r_rp->recdesc->Proc.recnum) {";
    cd_add(cd);
 
-   for (i=0; i<ncls; i++) {
+   /*
+    * The lookup in the default case finds the method in the class's
+    *  vector table, so leave the cases out with no type information.
+    */
+   for (i = 0; do_typinfer && i < ncls; i++) {
       vtbl = vtbl_get(clss[i]);
       vidx = vtbl_index_get(vtbl);
       ofst = vtbl_method_lkup(vtbl, Str0(fld));

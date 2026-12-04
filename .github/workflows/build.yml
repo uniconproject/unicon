@@ -516,7 +516,9 @@ jobs:
       fail-fast: false
       matrix:
         cfg:
-        -  { os: ubuntu-latest, name: 'iconc',            opt: '--enable-werror' }
+        # Compiler threads follow interpreter threads unless turned off.
+        # These two jobs must say which compiler they are testing.
+        -  { os: ubuntu-latest, name: 'iconc',            opt: '--disable-iconcurrency --enable-werror' }
         -  { os: ubuntu-latest, name: 'Concurrent iconc', opt: '--enable-iconcurrency --enable-werror' }
 
     steps:

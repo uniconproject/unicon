@@ -88,9 +88,9 @@
           */
          body {
             C_integer i;
-#ifndef Arrays
+#if !COMPILER
             CURTSTATE();
-#endif                                  /* Arrays */
+#endif                                  /* !COMPILER */
             if (!cnv:C_integer(y, i))
                runerr(101, y);
 
@@ -121,9 +121,9 @@
          if !cnv:string(y, *VarLoc(x)) then
             runerr(103, y);
          inline {
-#ifndef Arrays
-           CURTSTATE();
-#endif                                  /* Arrays */
+#if !COMPILER
+            CURTSTATE();
+#endif                                  /* !COMPILER */
 #ifdef MultiProgram
             IntVal(*(VarLoc(x)-1)) = 1;
 #else                                   /* MultiProgram */
@@ -145,91 +145,19 @@
             }
          inline {
 #ifdef Arrays
-            if ( Offset(x)>0 ) {
-               /*
-                * An array element lives in its owning list.  Hold that
-                * list's lock from the test through the store, so two
-                * assignments cannot both convert the array, and a write
-                * into the array cannot race with a conversion.  The lock
-                * may count this thread out, so reload the list after it.
-                */
-               /* don't know actual title, don't use checking BlkD macro */
-               if (BlkLoc(x)->Realarray.title==T_Realarray){
-                  double yy;
-                  int stored;
-                  tended struct b_list *xlist;
-                  tended struct descrip dlist;
-                  word i;
-
-                  xlist = (struct b_list *)BlkD(x, Realarray)->listp;
-                  MUTEX_LOCKBLK_CONTROLLED(xlist, "asgn: lock list");
-                  xlist = (struct b_list *)BlkD(x, Realarray)->listp;
-                  i = (Offset(x)*sizeof(word)-sizeof(struct b_realarray)
-                     +sizeof(double)) / sizeof(double);
-                  stored = 0;
-                  if (xlist->listtail == NULL) {
-                     if (cnv:C_double(y, yy)){
-                        *(double *)( (word *) VarLoc(x) + Offset(x)) = yy;
-                        stored = 1;
-                        }
-                     }
-                  if (!stored) {
-                     /*
-                      * assuming the new list has one lelem block only,
-                      * i should be in the first block. no need to loop
-                      * through several blocks
-                      */
-                     dlist.vword.bptr = (union block *) xlist;
-                     dlist.dword = D_List;
-                     if (arraytolist(&dlist)!=Succeeded) {
-                        MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
-                        fail;
-                        }
-                     xlist = (struct b_list *)dlist.vword.bptr;
-                     *(dptr)(&xlist->listhead->Lelem.lslots[i]) = y;
-                     }
-                  MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
+            /*
+             * An array element is assigned out of line: array_asgn()
+             * needs tended variables and the owning list's lock, and
+             * in-line code is repeated at every assignment in a
+             * compiled program.
+             */
+            /* don't know actual title, don't use checking BlkD macro */
+            if (Offset(x) > 0 &&
+                (BlkLoc(x)->Realarray.title == T_Realarray ||
+                 BlkLoc(x)->Intarray.title == T_Intarray)) {
+               if (array_asgn(&x, (const dptr)&y) == Failed)
+                  fail;
                }
-               /* don't know actual title, don't use checking BlkD macro */
-               else if (BlkLoc(x)->Intarray.title==T_Intarray){
-                  C_integer ii;
-                  int stored;
-                  tended struct b_list *xlist;
-                  tended struct descrip dlist;
-                  word i;
-
-                  xlist = (struct b_list *)BlkD(x, Intarray)->listp;
-                  MUTEX_LOCKBLK_CONTROLLED(xlist, "asgn: lock list");
-                  xlist = (struct b_list *)BlkD(x, Intarray)->listp;
-                  i = (Offset(x)*sizeof(word)-sizeof(struct b_intarray)+
-                     sizeof(word)) / sizeof(word);
-                  stored = 0;
-                  if (xlist->listtail == NULL) {
-                     if (cnv:(exact)C_integer(y, ii)) {
-                        *((word *)VarLoc(x) + Offset(x)) = ii;
-                        stored = 1;
-                        }
-                     }
-                  if (!stored) {
-                     /*
-                      * assuming the new list has one lelem block only,
-                      * i should be in the first block. no need to loop
-                      * through several blocks
-                      */
-                     dlist.vword.bptr = (union block *) xlist;
-                     dlist.dword = D_List;
-                     if (arraytolist(&dlist)!=Succeeded) {
-                        MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
-                        fail;
-                        }
-                     xlist = (struct b_list *)dlist.vword.bptr;
-                     *(dptr)(&xlist->listhead->Lelem.lslots[i]) = y;
-                     }
-                  MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
-                  }
-               else
-                  Asgn(x, y)
-            }
             else
 #endif                                  /* Arrays */
 
@@ -485,6 +413,80 @@ operator{0,1} :=: swap(underef x -> dx, underef y -> dy)
       return x;
       }
 end
+
+#ifdef Arrays
+/*
+ * array_asgn - perform an assignment to an element of an array of reals
+ *  or integers. If the value cannot be stored in the array, the array is
+ *  converted to a list and the value is assigned to the list's element.
+ */
+int array_asgn(dptr dest, const dptr src)
+   {
+   tended struct b_list *xlist;
+   tended struct descrip dlist;
+   word i;
+   int stored;
+
+   /*
+    * An array element lives in its owning list.  Hold that
+    * list's lock from the test through the store, so two
+    * assignments cannot both convert the array, and a write
+    * into the array cannot race with a conversion.  The lock
+    * may count this thread out, so reload the list after it.
+    */
+   /* don't know actual title, don't use checking BlkD macro */
+   if (BlkLoc(*dest)->Realarray.title == T_Realarray) {
+      double yy;
+
+      xlist = (struct b_list *)BlkD(*dest, Realarray)->listp;
+      MUTEX_LOCKBLK_CONTROLLED(xlist, "asgn: lock list");
+      xlist = (struct b_list *)BlkD(*dest, Realarray)->listp;
+      i = (Offset(*dest)*sizeof(word)-sizeof(struct b_realarray)
+         +sizeof(double)) / sizeof(double);
+      stored = 0;
+      if (xlist->listtail == NULL) {
+         if (cnv:C_double(*src, yy)){
+            *(double *)( (word *) VarLoc(*dest) + Offset(*dest)) = yy;
+            stored = 1;
+            }
+         }
+      }
+   else {
+      C_integer ii;
+
+      xlist = (struct b_list *)BlkD(*dest, Intarray)->listp;
+      MUTEX_LOCKBLK_CONTROLLED(xlist, "asgn: lock list");
+      xlist = (struct b_list *)BlkD(*dest, Intarray)->listp;
+      i = (Offset(*dest)*sizeof(word)-sizeof(struct b_intarray)+
+         sizeof(word)) / sizeof(word);
+      stored = 0;
+      if (xlist->listtail == NULL) {
+         if (cnv:(exact)C_integer(*src, ii)) {
+            *((word *)VarLoc(*dest) + Offset(*dest)) = ii;
+            stored = 1;
+            }
+         }
+      }
+
+   if (!stored) {
+      /*
+       * assuming the new list has one lelem block only,
+       * i should be in the first block. no need to loop
+       * through several blocks
+       */
+      dlist.vword.bptr = (union block *) xlist;
+      dlist.dword = D_List;
+      if (arraytolist(&dlist)!=Succeeded) {
+         MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
+         return Failed;
+         }
+      xlist = (struct b_list *)dlist.vword.bptr;
+      *(dptr)(&xlist->listhead->Lelem.lslots[i]) = *src;
+      }
+   MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
+   return Succeeded;
+   }
+#endif                                  /* Arrays */
 
 /*
  * subs_asgn - perform assignment to a substring. Leave the updated substring

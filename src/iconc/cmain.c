@@ -614,9 +614,11 @@ Deliberate Syntax Error
       }
    else {
       /*
-       * Finish by removing C files.
+       * Finish by removing C files.  -s sets verbose to 0 and suppresses
+       *  this, as it does the other progress reports.
        */
-      fprintf(stderr,"Succeeded\n");
+      if (verbose > 0)
+         fprintf(stderr,"Succeeded\n");
       if (0 == keeptmp) {
         rmfile(cfile);
         rmfile(hfile);

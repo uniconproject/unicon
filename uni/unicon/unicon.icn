@@ -38,6 +38,7 @@ global classes,comp,xec,strict,links,imports,loud,ct,reserved,optimize
 global icontopt,ilinkopt,tempenv,tmpcount, exename,widollog,tmpname,silent
 global yydbg, yyout, linkline, translateducode, imported, imported_classes
 global warnings
+global iconc_tmpfnames  # translated files that unicon -C hands to iconc
 
 #
 # These globals for -C
@@ -59,6 +60,7 @@ $define PATHCHAR "/"
 $endif
 
 procedure istop(args[])
+   iconc_cleanup()
    if push(args, \flog) then {
       write ! args
       pop(args)
@@ -116,7 +118,8 @@ procedure iconc_make_exename_opt(args)
          next
          }
       cmpnts := suffix(arg)
-      rslt ||:= cmpnts[1]
+      # Like the interpreter, put the program in the current directory
+      rslt ||:= basename(cmpnts[1])
       rslt ||:= " "
       break
       }
@@ -300,7 +303,7 @@ procedure iconc_yyparse(fname, tmplist)
       every pe := !parsingErrors do {
          write(&errout, pe.errorMessage)
          }
-      stop()      # force error exit (abruptly)
+      istop()     # force error exit (abruptly)
       }
    yylex_reinit()
    if /yydbg then {
@@ -523,7 +526,7 @@ procedure unicon(argv)
    EmptyNode := leaf(N_Empty)
    /yydebug := 0
 
-   tmpfnames := []
+   iconc_tmpfnames := tmpfnames := []
    iconc_links := table()
    iconc_parsed := table()
    iconc_imports := table()
@@ -579,6 +582,8 @@ procedure unicon(argv)
                   }
                "-features": {
                   iwrite(versionLine())
+                  if iconc === 1 then
+                     return iconc_features(argv)
                   every iwrite(&features)
                   return 0
                   }
@@ -680,7 +685,7 @@ procedure unicon(argv)
             every pe := !parsingErrors do {
                write(&errout, pe.errorMessage)
                }
-            stop()      # force error exit (abruptly)
+            istop()     # force error exit (abruptly)
             }
          yylex_reinit()
          cmd := selecticont()
@@ -912,6 +917,8 @@ procedure unicon(argv)
             }
          }
       }
+   iconc_cleanup()
+
    if \flog then {
       close(flog)
       moveto(flogname, widollog)
@@ -1043,6 +1050,56 @@ procedure moveto(src, dest)
    close(f2)
    remove(src) | write(&errout, src, " - src not removed.")
    return
+end
+
+#
+# Remove unicon -C's translated files, which a translation error leaves
+# behind when iconc never runs.
+#
+procedure iconc_cleanup()
+   if \iconc & /keeptmp then
+      every remove(!\iconc_tmpfnames | (!\iconc_tmpfnames || "-iconc"))
+end
+
+#
+# unicon -C -features: what programs compiled by iconc support.  That can
+# differ from this translator's own &features (concurrent threads, for one),
+# so compile a small program that writes its &features and run it.  The
+# probe is compiled with the same -f options, so -fa and -fl report large
+# integers, which those options enable.
+#
+procedure iconc_features(args)
+   local base, exe, src, f, p, rv, L, opt, fopts
+   # Create base itself, so the unicon -C run below, whose tempname() may
+   # pick the same name, does not use it for a file of its own.
+   base := tempname("uni",,,5)
+   close(open(base, "w")) | stop("can't open temporary file ", base)
+   src := base || ".icn"
+   exe := base || "-features" ||
+          (if &features=="MS Windows NT" then ".exe" else "")
+   f := open(src, "w") | stop("can't open temporary file ", src, " for writing")
+   write(f, "procedure main()\n   every write(&features)\nend")
+   close(f)
+   rv := 1
+   L := []
+   # Keep -fa, -fl, and the other iconc feature switches.  -features
+   # itself starts with -f and is not one of them.
+   fopts := ""
+   every opt := !\args do
+      if match("-f", opt) & *opt > 2 & not upto(~'adelns', opt[3:0]) then
+         fopts ||:= opt || " "
+   if system(quotes(&progname) || " -C -s " || fopts || quotes(src) || " -o " ||
+             quotes(exe)) = 0 & p := open(quotes(exe), "p") then {
+      while put(L, read(p))
+      rv := close(p)
+      }
+   else
+      write(&errout, "unicon -C -features: could not compile a test program")
+   remove(src)
+   remove(exe)
+   remove(base)
+   every iwrite(!L)
+   return rv
 end
 
 # find the iconc to use. An ICONC variable overrides defaults.

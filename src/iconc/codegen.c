@@ -937,9 +937,17 @@ outerfnc(struct c_fnc *fnc, int reachable)
     */
    prtcode(&(fnc->cd), 1);
    if (!reachable) {
+      /*
+       * Type inference found no call of this procedure, so it has no
+       *  body.  Stop with a clear message if a call that inference did
+       *  not see happens anyway, rather than return with the frame set.
+       */
       fprintf(codefile,"   /*\n");
       fprintf(codefile,"    * unreachable function.\n");
       fprintf(codefile,"    */\n");
+      fprintf(codefile,"   syserr(\"procedure %s was called, but iconc found "
+         "no call of it\");\n", name);
+      fprintf(codefile,"   return A_Resume;\n");
       }
    fprintf(codefile, "   }\n");
 }

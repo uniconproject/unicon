@@ -8,6 +8,13 @@ TESTNAME=$(shell basename $(CWD))
 UFLAGS=-s
 UC?=../../bin/unicon
 UCC?=../../bin/unicon -C
+# Helper libraries (.u files) are translated with -c.  unicon refuses
+# -c together with -C, and -f/-n are iconc's feature and inference
+# options.  Use the same unicon as UC with those options removed, so
+# UC=unicon and UC="unicon -C -fa" both translate the helpers.
+UCI?=$(filter-out -C -f% -n%,$(UC))
+# Set when UC compiles tests with iconc (unicon -C); CSKIP then applies.
+UNICONC:=$(filter -C,$(UC))
 
 ifeq ($(OS),Windows_NT)
     TOS := Windows

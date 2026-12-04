@@ -29,6 +29,9 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
    struct b_proc *cproc;
 #if COMPILER
    struct debug *debug;
+   struct p_frame *f, **frames;
+   dptr *args;
+   word n, i;
 #else                                   /* COMPILER */
    //long depth = 0, iteration = 0;
    struct pf_marker *origpfp;
@@ -38,13 +41,43 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
    CURTSTATE_AND_CE();
 
 #if COMPILER
-   if (lcl_pfp == NULL)
+   /*
+    * Print the oldest call first.  The chain of frames is walked without
+    *  recursion: the traceback of a C stack overflow has to run in what
+    *  is left of that stack.
+    */
+   for (n = 0, f = lcl_pfp; f != NULL; f = f->old_pfp)
+      n++;
+   if (n == 0)
       return;
-   debug = PFDebug(*lcl_pfp);
-   tracebk(lcl_pfp->old_pfp, lcl_pfp->old_argp, logfptr);
-   cproc = debug->proc;
-   xtrace(cproc, (word)abs((int)cproc->nparam), argp, debug->old_line,
-      debug->old_fname, logfptr);
+   frames = (struct p_frame **)malloc(n * sizeof(struct p_frame *));
+   args = (dptr *)malloc(n * sizeof(dptr));
+   if (frames == NULL || args == NULL) {
+      /*
+       * No memory for the order: print the newest call first.
+       */
+      free(frames);
+      free(args);
+      for (f = lcl_pfp; f != NULL; argp = f->old_argp, f = f->old_pfp) {
+         debug = PFDebug(*f);
+         cproc = debug->proc;
+         xtrace(cproc, (word)abs((int)cproc->nparam), argp, debug->old_line,
+            debug->old_fname, logfptr);
+         }
+      return;
+      }
+   for (i = n, f = lcl_pfp; f != NULL; argp = f->old_argp, f = f->old_pfp) {
+      frames[--i] = f;
+      args[i] = argp;
+      }
+   for (i = 0; i < n; i++) {
+      debug = PFDebug(*frames[i]);
+      cproc = debug->proc;
+      xtrace(cproc, (word)abs((int)cproc->nparam), args[i], debug->old_line,
+         debug->old_fname, logfptr);
+      }
+   free(frames);
+   free(args);
 #else                                   /* COMPILER */
    origpfp = pfp;
    /*
@@ -92,6 +125,78 @@ void tracebk(struct pf_marker *lcl_pfp, dptr argp, FILE *logfptr)
       }
 #endif                                  /* COMPILER */
    }
+
+#if COMPILER
+/*
+ * optrace - show the offending expression at the end of a compiled
+ *  program's traceback, in the interpreter's form: the operation is
+ *  named by opname, its nargs arguments are at args.
+ */
+void optrace(FILE *f, char *opname, int opkind, int nargs, dptr args)
+   {
+   struct descrip d[3];
+   int i;
+
+   for (i = 0; i < nargs && i < 3; i++)
+      deref(&args[i], &d[i]);
+
+   fprintf(f, "   ");
+   if (opkind == 'F') {
+      fprintf(f, "%s(", opname);
+      for (i = 0; i < nargs; i++) {
+         struct descrip a;
+         deref(&args[i], &a);
+         outimage(f, &a, 0);
+         if (i < nargs - 1)
+            putc(',', f);
+         }
+      putc(')', f);
+      }
+   else if (!strcmp(opname, "[...]"))
+      fprintf(f, "[ ... ]");
+   else {
+      putc('{', f);
+      if (!strcmp(opname, "[]") && nargs == 2) {
+         outimage(f, &d[0], 0);
+         putc('[', f);
+         outimage(f, &d[1], 0);
+         putc(']', f);
+         }
+      else if (!strcmp(opname, "[:]") && nargs == 3) {
+         outimage(f, &d[0], 0);
+         putc('[', f);
+         outimage(f, &d[1], 0);
+         putc(':', f);
+         outimage(f, &d[2], 0);
+         putc(']', f);
+         }
+      else if (!strcmp(opname, "...") && nargs >= 2) {
+         outimage(f, &d[0], 0);
+         fprintf(f, " to ");
+         outimage(f, &d[1], 0);
+         if (nargs == 3) {
+            fprintf(f, " by ");
+            outimage(f, &d[2], 0);
+            }
+         }
+      else if (nargs >= 2) {
+         outimage(f, &d[0], 0);
+         fprintf(f, " %s ", opname);
+         outimage(f, &d[1], 0);
+         }
+      else {
+         fprintf(f, "%s", opname);
+         if (nargs == 1)
+            outimage(f, &d[0], 0);
+         }
+      putc('}', f);
+      }
+   if (line_info)
+      fprintf(f, " from line %d in %s", line_num, file_name);
+   putc('\n', f);
+   fflush(f);
+   }
+#endif                                  /* COMPILER */
 
 /*
  * xtrace - procedure *bp is being called with nargs arguments, the first
@@ -544,7 +649,12 @@ void cotrace(struct b_coexpr *ccp, struct b_coexpr *ncp, int swtch_typ, dptr val
 
 #if COMPILER
    showline(ccp->file_name, ccp->line_num);
-   proc = PFDebug(*ccp->es_pfp)->proc;     /* get address of procedure block */
+   /*
+    * ccp is the current co-expression.  co_chng() calls this before it
+    * saves pfp into ccp->es_pfp, which is still NULL for &main's first
+    * switch, so take the procedure from the live frame.
+    */
+   proc = PFDebug(*pfp)->proc;     /* get address of procedure block */
 #else                                   /* COMPILER */
 
    /*

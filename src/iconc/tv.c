@@ -63,6 +63,16 @@ static struct tvent * anytyp = 0;
 static struct tvent * tmpent = 0;
 static struct tvent ** tvtbl = 0;
 
+/*
+ * Allocation pools. tv_init() starts new ones, since the size of a
+ *  vector depends on the type system it is given.
+ */
+static struct tv * tv_pool = 0;
+static struct tvent * ent_pool = 0;
+static char * bits_pool = 0;
+static int tv_idx, ent_idx, bits_idx;
+static int any_alcd = 0;      /* tv_alc_set() has been called */
+
 #if NT && !defined(NTGCC)
 /* keyword inline does not work on MSVC */
 #define inline
@@ -101,15 +111,14 @@ struct tv *
 tv_alc_set(int nbits)
 {
    struct tv * rslt;
-   static int ncalls = 0;
 
-   if (ncalls++ >= 1) {
+   if (any_alcd++ >= 1) {
       /*
        * This routine is intended to be invoked once
-       * per compilation (at start of type inferencing).
+       * per tv_init() (at start of type inferencing).
        */
       fprintf(stderr, "Internal compiler error: tv-alc-set: ncalls: %d.\n",
-         ncalls);
+         any_alcd);
       exit(-23);
       }
    tv_nalcs++;
@@ -493,11 +502,15 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       val_mask = (val_mask << 1) | 1;
    /*printf("val_mask: "); printull(val_mask); printf("\n");*/
    /*
-    * PON the allocation pools
+    * Start the allocation pools.
     */
-   alctv();
-   alcent();
-   alcbits();
+   tv_idx = n_tvs_per_pool - 1;
+   tv_pool = alloc(sizeof(struct tv) * n_tvs_per_pool);
+   ent_idx = n_ents_per_pool - 1;
+   ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
+   bits_idx = n_vects_per_pool - 1;
+   bits_pool = alloc(n_vect_bytes * n_vects_per_pool);
+   any_alcd = 0;
 }
 
 extern
@@ -842,22 +855,11 @@ vord *
 alcbits(void)
 {
    vord * rslt;
-   static int idx = -31;
-   static char * pool = 0;
 
-   if (idx == -31) {
-      /*
-       * this is an init call, not an alc.
-       */
-      idx = n_vects_per_pool - 1;
-      pool = alloc(n_vect_bytes * n_vects_per_pool);
-      return 0;
-      }
-   rslt = (vord *)&pool[idx * n_vect_bytes];
-   idx -= 1;
-   if (idx < 0) {
-      idx = n_vects_per_pool - 1;
-      pool = alloc(n_vect_bytes * n_vects_per_pool);
+   rslt = (vord *)&bits_pool[bits_idx * n_vect_bytes];
+   if (--bits_idx < 0) {
+      bits_idx = n_vects_per_pool - 1;
+      bits_pool = alloc(n_vect_bytes * n_vects_per_pool);
       }
    return rslt;
 }
@@ -868,21 +870,11 @@ struct tvent *
 alcent(void)
 {
    struct tvent * rslt;
-   static int idx = -31;
-   static struct tvent * pool = 0;
 
-   if (idx == -31) {
-      /*
-       * this is an init call, not an alc.
-       */
-      idx = n_ents_per_pool - 1;
-      pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
-      return 0;
-      }
-   rslt = &pool[idx];
-   if (--idx < 0) {
-      idx = n_ents_per_pool - 1;
-      pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
+   rslt = &ent_pool[ent_idx];
+   if (--ent_idx < 0) {
+      ent_idx = n_ents_per_pool - 1;
+      ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
       }
    rslt->aura = 0;
    return rslt;
@@ -894,21 +886,11 @@ struct tv *
 alctv(void)
 {
    struct tv * rslt;
-   static int idx = -31;
-   static struct tv * pool = 0;
 
-   if (idx == -31) {
-      /*
-       * this is an init call, not an alc.
-       */
-      idx = n_tvs_per_pool - 1;
-      pool = alloc(sizeof(struct tv) * n_tvs_per_pool);
-      return 0;
-      }
-   rslt = &pool[idx];
-   if (--idx < 0) {
-      idx = n_tvs_per_pool - 1;
-      pool = alloc(sizeof(struct tv) * n_tvs_per_pool);
+   rslt = &tv_pool[tv_idx];
+   if (--tv_idx < 0) {
+      tv_idx = n_tvs_per_pool - 1;
+      tv_pool = alloc(sizeof(struct tv) * n_tvs_per_pool);
       }
    return rslt;
 }

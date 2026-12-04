@@ -37,4 +37,4 @@ include ../Makefile.test
 $(TLS_TESTS): tlsutil.u
 
 tlsutil.u: tlsutil.icn
-	@$(UC) -c -s tlsutil.icn
+	@$(UCI) -c -s tlsutil.icn

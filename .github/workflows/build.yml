@@ -508,6 +508,78 @@ jobs:
           echo "unicon-features.log: (not present)"
         fi
 
+  Compiler:
+    runs-on: ${{ matrix.cfg.os }}
+    name: ${{ matrix.cfg.name }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        -  { os: ubuntu-latest, name: 'iconc',            opt: '--enable-werror' }
+        -  { os: ubuntu-latest, name: 'Concurrent iconc', opt: '--enable-iconcurrency --enable-werror' }
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    # The runner user cannot write this root-owned directory, so tar exits 2 on restore.
+    - name: Prepare apt cache directory
+      run: |
+        sudo mkdir -p /var/cache/apt/archives
+        sudo chmod a+rwx /var/cache/apt/archives
+    - name: Cache apt packages
+      uses: actions/cache@v5
+      with:
+        path: /var/cache/apt/archives/*.deb
+        key: apt-features-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian/control') }}
+        restore-keys: apt-features-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -q -y
+        sudo apt-get install -q -y devscripts equivs
+        sudo mk-build-deps --install debian/control
+
+    - name: Configure
+      run: ./configure ${{ matrix.cfg.opt }}
+
+    - name: Make
+      id: build
+      run: make
+
+    # Every test is compiled by iconc (unicon -C -fa) instead of the interpreter.
+    - name: Test
+      run: make -C tests Test-uniconc
+
+    - name: TestReport
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: |
+        make -C tests Report-uniconc 2>&1 | tee tests/test-report.txt
+        sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" tests/test-report.txt
+
+    - name: Upload test report
+      if: ${{ always() && steps.build.outcome == 'success' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: test-report-Compiler-${{ matrix.cfg.name }}
+        path: tests/test-report.txt
+        if-no-files-found: warn
+
+    - name: Summary
+      if: always()
+      run: |
+        if [ -f unicon-config.log ]; then
+          cat unicon-config.log
+        else
+          echo "unicon-config.log: (not present)"
+        fi
+        if [ -f unicon-features.log ]; then
+          cat unicon-features.log
+        else
+          echo "unicon-features.log: (not present)"
+        fi
+
   Threads:
     runs-on: ${{ matrix.cfg.os }}
     name: ${{ matrix.cfg.name }}
@@ -886,6 +958,7 @@ jobs:
       - Features
       - FreeBSD
       - DebianPkg
+      - Compiler
     runs-on: ubuntu-latest
     steps:
       - name: Download all test-report artifacts

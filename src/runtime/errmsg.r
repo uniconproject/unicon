@@ -5,6 +5,7 @@
 extern struct errtab errtab[];          /* error numbers and messages */
 
 char *logopt;                            /* Log option destination */
+int err_tracing = 0;                     /* flag: printing a traceback */
 
 /*
  * set &errornumber and &errortext to a given (run-time error) number
@@ -126,11 +127,39 @@ void set_gzerrortext(gzFile f)
 }
 #endif                                  /* HAVE_LIBZ */
 
+#if COMPILER
+static void err_report(int n, dptr v, char *opname, int opkind,
+                       int nargs, dptr args);
+
 /*
  * err_msg - print run-time error message, performing trace back if required.
  *  This function underlies the rtt runerr() construct.
  */
 void err_msg(int n, dptr v)
+{
+   err_report(n, v, NULL, 0, 0, NULL);
+}
+
+/*
+ * err_op - err_msg for an error in an operation of the run-time library
+ *  that has its arguments in args: the traceback ends with the offending
+ *  expression, as the interpreter's does. opname is the operator's symbol
+ *  (opkind 'O') or the function's name (opkind 'F').
+ */
+void err_op(int n, dptr v, char *opname, int opkind, int nargs, dptr args)
+{
+   err_report(n, v, opname, opkind, nargs, args);
+}
+
+static void err_report(int n, dptr v, char *opname, int opkind,
+                       int nargs, dptr args)
+#else                                   /* COMPILER */
+/*
+ * err_msg - print run-time error message, performing trace back if required.
+ *  This function underlies the rtt runerr() construct.
+ */
+void err_msg(int n, dptr v)
+#endif                                  /* COMPILER */
 {
    register struct errtab *p;
    char *lfile = NULL;
@@ -231,6 +260,7 @@ void err_msg(int n, dptr v)
       c_exit(EXIT_FAILURE);
       }
 
+   err_tracing = 1;                     /* segvtrap() must not start over */
    fprintf(stderr, "Traceback:\n");
 
    if (logfptr != NULL) {
@@ -252,6 +282,13 @@ void err_msg(int n, dptr v)
      }
 
    tracebk(pfp, glbl_argp, logfptr);
+#if COMPILER
+   if (opname != NULL) {
+      optrace(stderr, opname, opkind, nargs, args);
+      if (logfptr != NULL)
+         optrace(logfptr, opname, opkind, nargs, args);
+      }
+#endif                                  /* COMPILER */
    if (logopt != NULL)
      fprintf(stderr, "Complete error traceback written to %s\n\n", logopt);
    else if (lfile != NULL && lfile[0] != '\0' )

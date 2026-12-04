@@ -20,6 +20,15 @@ DoTest: clean TestHdr $(TARGETS)
 local:
 	-mkdir local
 
+# Tests that compiled programs (UC with -C) cannot run yet. Each suite's
+# CSKIP is the list of iconc gaps still open for that suite.  A compiled
+# program whose output rightly differs, because it has no evaluation stack
+# for instance, is compared with stand/<test>.cstd when there is one.
+ifneq ($(UNICONC),)
+CSKIP_ONLY := $(filter-out $(SKIP),$(CSKIP))
+SKIP += $(CSKIP_ONLY)
+endif
+
 #skip rule: don't do these tests
 $(SKIP):
 	-@echo "[Testing $@]... SKIP"
@@ -101,6 +110,11 @@ endif
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else echo "FAIL"; \
 	diff --suppress-common-lines -wy stand/$@.hstd local/$@.nr > $@.diff; fi \
+	elif [ -n "$(UNICONC)" ] && [ -f stand/$@.cstd ]; then \
+	diff -wq stand/$@.cstd local/$@.nr >/dev/null; \
+	if [ $$? -eq 0 ] ; then echo "pass"; \
+	else echo "FAIL"; \
+	diff --suppress-common-lines -wy stand/$@.cstd local/$@.nr > $@.diff; fi \
 	else \
 	diff -wq stand/$@.std local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \

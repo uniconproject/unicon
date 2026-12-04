@@ -1723,14 +1723,38 @@ int isMethod(struct b_lelem *ep){
       }
    else fatalerr(107, &(ep->lslots[0]));
    for( i = 0; i < bptr->Proc.nfields;i++) {
-      if ((StrLoc(bptr->Proc.lnames[i]) != NULL) &&
-          !strcmp(StrLoc(bptr->Proc.lnames[i]), "__m")) {
+      if ((StrLen(bptr->Proc.lnames[i]) == 3) &&
+          !strncmp(StrLoc(bptr->Proc.lnames[i]), "__m", 3)) {
          found__m = i;
          break;
          }
       }/* for ... nfields */
    return found__m;
    }
+
+/*
+ * class_methods - find the methods record of class instance rp in the
+ *  global <class>__oprec, as oprec() does.  An instance compiled by iconc
+ *  has no __m field to hold it.
+ */
+static int class_methods(struct b_record *rp, dptr methods)
+{
+   struct descrip recname = Blk(rp->recdesc,Proc)->recname;
+   word len = StrLen(recname) - 7, i, n;
+
+   if (len <= 0 || strncmp(StrLoc(recname) + len, "__state", 7) != 0)
+      return 0;
+   n = egnames - gnames;
+   for (i = 0; i < n; i++) {
+      if (StrLen(gnames[i]) == len + 7 &&
+          strncmp(StrLoc(gnames[i]), StrLoc(recname), len) == 0 &&
+          strncmp(StrLoc(gnames[i]) + len, "__oprec", 7) == 0) {
+         *methods = globals[i];
+         return 1;
+         }
+      }
+   return 0;
+}
 
 dptr processFuncCallList(struct b_list *lp)
 {
@@ -1800,8 +1824,7 @@ dptr processMethodCallList(struct b_list *lp)
    dptr call_result;
    tended struct descrip var;
    tended char *varname;
-   tended char *classname;
-   int nfields, fnum, cnlen;
+   int nfields, fnum;
    int i, found__m = 0;
 
    nargs = lp->size;
@@ -1821,10 +1844,6 @@ dptr processMethodCallList(struct b_list *lp)
       }
    ep->lslots[0] = var;
    self = var;
-   classname = var.vword.bptr->Record.recdesc->Proc.pname.vword.sptr;
-   cnlen = 0;
-   while (classname[cnlen++] != '_'); /* skip to just after first '_' */
-   classname[cnlen] = '\0';
    methodptr = ep->lslots[1];
    if (!is:string(methodptr)) ReturnErrVal(103, methodptr, NULL);
    rp = (struct b_record *)BlkLoc(var);
@@ -1832,10 +1851,11 @@ dptr processMethodCallList(struct b_list *lp)
 
    found__m = isMethod(ep);
 
-   if (found__m == -1) {
+   if (found__m >= 0)
+      var = rp->fields[found__m];
+   else if (!class_methods(rp, &var)) {
       fatalerr(163, NULL);
       }
-   var = rp->fields[found__m];
    if (!is:record(var)) {
       ReturnErrVal(107, var, NULL);
       }

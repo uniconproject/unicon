@@ -465,7 +465,7 @@ Deliberate Syntax Error
    buf = growcat(buf, &buflen, 1, " -ldl -Wl,-export_dynamic ");
 #else                                   /* MacOS */
    /* needs to be more precise, add a HAVE_LIBDL or some such */
-   buf = growcat(buf, &buflen, 1, " -ldl -export-dynamic ");
+   buf = growcat(buf, &buflen, 1, " -ldl -rdynamic ");
 #endif                                  /* MacOS */
 #endif                                  /* __HAIKU__ */
 #endif                                  /* UNIX */

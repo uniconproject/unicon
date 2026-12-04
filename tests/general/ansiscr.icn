@@ -1,0 +1,45 @@
+#
+# ansiscr.icn: on a terminal that is not ANSI, the IPL's ansi procedures
+# use iscreen's procedures when the program links them (issue #691).
+# The procedures below stand in for iscreen's, which need a termcap file.
+#
+
+link ansi
+
+procedure main()
+   # Any terminal name without "ansi" in it takes the non-ANSI path.
+   setenv("TERM", "dumb")
+   ED()
+   every SGR(0 | 1 | 4 | 5 | 7)
+   write("done")
+end
+
+procedure clear()
+   write("iscreen clear")
+   return
+end
+
+procedure emphasize()
+   write("iscreen emphasize")
+   return
+end
+
+procedure normal()
+   write("iscreen normal")
+   return
+end
+
+procedure boldface()
+   write("iscreen boldface")
+   return
+end
+
+procedure underline()
+   write("iscreen underline")
+   return
+end
+
+procedure blink()
+   write("iscreen blink")
+   return
+end

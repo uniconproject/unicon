@@ -16,6 +16,7 @@
 #define MemCpy memcpy
 #define MemEqu(p,q,n) (memcmp((p),(q),(n))==0)
 #define MemSet memset
+#define MaxTvBkts (1 << 24)             /* stop growing the table here */
 #if (IntBits == VordBits)
 #define NumIntsToNumVords(n) (n)
 #else
@@ -23,6 +24,7 @@
 #endif /* IntBits == VordBits */
 
 static int n_tvtbl_bkts = 0;
+static int n_tvtbl_ents = 0;   /* number of vectors in the table */
 static int n_tvs_per_pool = 0; /*n_tvpool_size*/
 static int n_ents_per_pool = 0; /*n_entpool_size*/
 static int n_vects_per_pool = 0; /*n_bitspool_size*/
@@ -90,6 +92,8 @@ static inline void bit_range(int, int *, int *);
 static inline unsigned int hash_bh(ull);
 static inline ull hash_th(vord *);
 static inline int ints_or(struct tv *, struct tv *, int);
+static void grow(void);
+static void hash_size(int);
 static inline struct tvent * insert(struct tvent *, unsigned int);
 static inline int next_pwr_2(int);
 static inline void printull(ull);
@@ -404,23 +408,14 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    n_tvtbl_bkts = next_pwr_2(nrttyp << 3);
    if (n_tvtbl_bkts < 256)
       n_tvtbl_bkts = 256;
-   hash_mask = n_tvtbl_bkts - 1;
    if (verbose > 3)
       fprintf(stderr, "tv-init: nrttyp: %d n-tvtbl-bkts: %d\n",
          nrttyp, n_tvtbl_bkts);
-   hash_upper = ~hash_mask;
-   i = hash_upper;
-   hash_upper_shr = 0;
-   while ((i & 1) == 0) {
-      i >>= 1;
-      hash_upper_shr++;
-      }
-   hash_shifts = (VordBits / hash_upper_shr) + 1;
+   hash_size(n_tvtbl_bkts);
    if (verbose > 3)
       fprintf(stdout, "tv-init: hash-mask: %08x hash-upper: %08x "
          "hash-shifts: %d hash-upper-shift: %d\n",
          hash_mask, hash_upper, hash_shifts, hash_upper_shr);
-
    n_tvs_per_pool = n_tvtbl_bkts;
    n_ents_per_pool = n_tvtbl_bkts << 1;
    n_vects_per_pool = n_ents_per_pool;
@@ -450,6 +445,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tvtbl = alloc(n_tvtbl_bkts * sizeof(struct tvent *));
    for (i=n_tvtbl_bkts-1; i>=0; i--)
       tvtbl[i] = 0;
+   n_tvtbl_ents = 0;
 
    rttyp = alloc(sizeof(struct tvent));
    rttyp->next = 0;
@@ -1053,6 +1049,57 @@ is_tgt_vect(struct tvent * ent)
 }
 #endif  /* Not used anywhere*/
 
+/*
+ * hash_size - set the hashing parameters for a table of nbkts buckets,
+ *  a power of two.
+ */
+static
+void
+hash_size(int nbkts)
+{
+   unsigned int u;
+
+   hash_mask = nbkts - 1;
+   hash_upper = ~hash_mask;
+   u = hash_upper;
+   hash_upper_shr = 0;
+   while ((u & 1) == 0) {
+      u >>= 1;
+      hash_upper_shr++;
+      }
+   hash_shifts = (VordBits / hash_upper_shr) + 1;
+}
+
+/*
+ * grow - double the number of buckets. A large program has many more
+ *  distinct vectors than the table was sized for, and looking one up
+ *  walks its bucket's chain.
+ */
+static
+void
+grow(void)
+{
+   int i, n;
+   struct tvent * e;
+   struct tvent * nxt;
+   struct tvent ** old;
+
+   old = tvtbl;
+   n = n_tvtbl_bkts;
+   n_tvtbl_bkts <<= 1;
+   hash_size(n_tvtbl_bkts);
+   tvtbl = alloc(n_tvtbl_bkts * sizeof(struct tvent *));
+   for (i = 0; i < n_tvtbl_bkts; i++)
+      tvtbl[i] = 0;
+   n_tvtbl_ents = 0;
+   for (i = 0; i < n; i++)
+      for (e = old[i]; e; e = nxt) {
+         nxt = e->next;
+         insert(e, hash_bh(e->raw_hash));
+         }
+   free(old);
+}
+
 static
 inline
 struct tvent *
@@ -1061,9 +1108,14 @@ insert(struct tvent * ent, unsigned int bkt)
    int cmp;
    struct tvent * e;
 
+   if (n_tvtbl_ents > n_tvtbl_bkts && n_tvtbl_bkts < MaxTvBkts) {
+      grow();
+      bkt = hash_bh(ent->raw_hash);
+      }
    if (tvtbl[bkt] == 0) {
       tvtbl[bkt] = ent;
       ent->next = 0;
+      n_tvtbl_ents++;
       return ent;
       }
    e = tvtbl[bkt];
@@ -1071,6 +1123,7 @@ insert(struct tvent * ent, unsigned int bkt)
    if (cmp < 0) {
       ent->next = e;
       tvtbl[bkt] = ent;
+      n_tvtbl_ents++;
       return ent;
       }
    if (cmp == 0 && ent->raw_hash == e->raw_hash &&
@@ -1081,6 +1134,7 @@ insert(struct tvent * ent, unsigned int bkt)
       if (cmp < 0) {
          ent->next = e->next;
          e->next = ent;
+         n_tvtbl_ents++;
          return ent;
          }
       if (cmp == 0 && ent->raw_hash == e->next->raw_hash &&
@@ -1090,6 +1144,7 @@ insert(struct tvent * ent, unsigned int bkt)
       }
    e->next = ent;
    ent->next = 0;
+   n_tvtbl_ents++;
    return ent;
 }
 

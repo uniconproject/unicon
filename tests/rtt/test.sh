@@ -139,4 +139,23 @@ for out in "$tmp/f_all.c" "$tmp/xhost_inbody.c"; do
 done
 in_order "$tmp/rt.db" "#if HOST_PROBE >= 3" "w = 3;" "#else" "w = 1;" "#endif"
 
+#
+# -c compiles the generated C with the compiler that -H names (the build
+# passes $(CC)), not with a hardwired "cc".
+#
+mkdir "$tmp/ccomp"
+cp "$repo/tests/rtt/passthru_reduction.r" "$tmp/ccomp/"
+printf '#!/bin/sh\necho "$@" >> fakecc.log\n' > "$tmp/ccomp/fakecc"
+chmod +x "$tmp/ccomp/fakecc"
+(
+   cd "$tmp/ccomp"
+   RTT_JOBS=1 "$urtt" -s -r"$repo/bin/" -c -H "$tmp/ccomp/fakecc" \
+      -O "-DRTT_H_TEST" passthru_reduction.r >/dev/null
+)
+if ! grep -F -- "-c -DRTT_H_TEST passthru_reduction.c" \
+      "$tmp/ccomp/fakecc.log" >/dev/null 2>&1; then
+   echo "rtt test: -c did not run the compiler named by -H" >&2
+   exit 1
+fi
+
 echo "rtt test: ok"

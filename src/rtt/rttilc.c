@@ -848,9 +848,9 @@ static void ilc_walk(struct node *n, int may_mod, int const_cast)
                   ilc_str(").dword & D_Var) == D_Var)");
                   }
               else if (typcd == int_typ) {
-                  ForceNl();
-                  prt_str("#ifdef LargeInts", 0);
-                  ForceNl();
+                  insert_nl = 1;
+                  ilc_str("#ifdef LargeInts");
+                  insert_nl = 1;
 
                   ilc_str("(((");
                   ilc_walk(n1, 0, 0);
@@ -858,17 +858,17 @@ static void ilc_walk(struct node *n, int may_mod, int const_cast)
                   ilc_walk(n1, 0, 0);
                   ilc_str(").dword == D_Lrgint))");
 
-                  ForceNl();
-                  prt_str("#else /* LargeInts */", 0);
-                  ForceNl();
+                  insert_nl = 1;
+                  ilc_str("#else /* LargeInts */");
+                  insert_nl = 1;
 
                   ilc_str("((");
                   ilc_walk(n1, 0, 0);
                   ilc_str(").dword == D_Integer)");
 
-                  ForceNl();
-                  prt_str("#endif /* LargeInts */", 0);
-                  ForceNl();
+                  insert_nl = 1;
+                  ilc_str("#endif /* LargeInts */");
+                  insert_nl = 1;
                   }
               else {
                   ilc_str("((");

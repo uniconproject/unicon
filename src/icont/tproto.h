@@ -50,6 +50,7 @@ void    lout                    (FILE *fd);
 void    lwarn                   (char *s1,char *s2,char *s3);
 char    *makename               (char *dest,char *d,char *name,char *e);
 void    newline                 (void);
+void    skipblank               (void);
 int     nextchar                (void);
 void    nfatal                  (struct node *n,char *s1,char *s2);
 void    openlog                 (char *p);

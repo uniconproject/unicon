@@ -1,0 +1,117 @@
+#
+# The linker reads ucode written by hand or by other tools, not just by
+# the translator: blanks in place of tabs, whitespace at the end of a
+# line, more than one blank between fields (link lines included), and
+# blank or whitespace-only lines, in both the global section and the
+# code, must not change the program.
+#
+
+link io
+
+procedure unicon_for_tests()
+   local u, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   u := getenv("UNICON" | "UC")
+   if \u & exists(u) then return u
+   u := "../../bin/unicon" || exe
+   if exists(u) then return u
+   if path := (&features ? (="Binaries at " & tab(0))) then {
+      if *path > 0 then {
+         if not (path[-1] == "/" | path[-1] == "\\") then path ||:= "/"
+         u := path || "unicon" || exe
+         if exists(u) then return u
+         }
+      }
+   return "unicon" || exe
+end
+
+# Run a command, return its output (stdout and stderr) as a list of lines.
+procedure run(cmd, out)
+   local f, L
+   system(cmd || " > " || out || " 2>&1")
+   f := open(out) | stop("cannot open ", out)
+   L := []
+   while put(L, read(f))
+   close(f)
+   return L
+end
+
+# Return s with every occurrence of s1 replaced by s2.
+procedure subst_all(s, s1, s2)
+   local r
+   r := ""
+   s ? {
+      while r ||:= tab(find(s1)) || s2 do move(*s1)
+      return r || tab(0)
+      }
+end
+
+# The command that runs local/name, the way the shell wants it.
+procedure local_exe(name)
+   if find("NT", &features) then return "local\\" || name || ".exe"
+   return "local/" || name
+end
+
+# Copy ucode file src to dst, loosening its layout.
+procedure loosen(src, dst)
+   local fin, fout, line
+   fin := open(src) | stop("cannot open ", src)
+   fout := open(dst, "w") | stop("cannot write ", dst)
+   while line := read(fin) do {
+      line := subst_all(line, "\t", "  ")
+      write(fout, line, " \t ")
+      write(fout)
+      write(fout, "  \t")
+      }
+   close(fin)
+   close(fout)
+end
+
+procedure main()
+   local uc, exe, f, ok, loose
+   uc := unicon_for_tests()
+   exe := if find("NT", &features) then ".exe" else ""
+   if not stat("local") then mkdir("local") | stop("cannot mkdir local")
+
+   f := open("local/ucwslib.icn", "w") | stop("cannot write local/ucwslib.icn")
+   write(f, "procedure twice(n)\n_
+             \   return 2 * n\n_
+             end")
+   close(f)
+
+   f := open("local/ucws.icn", "w") | stop("cannot write local/ucws.icn")
+   write(f, "link ucwslib\n_
+             record point(x, y)\n_
+             global total\n_
+             procedure add(p)\n_
+             \   total +:= p.x + p.y\n_
+             \   return total\n_
+             end\n_
+             procedure main()\n_
+             \   total := 0\n_
+             \   every add(point(1 to 3, 10))\n_
+             \   write(\"total \", total, \" \", point(1, 2).y, \" \", twice(21))\n_
+             end")
+   close(f)
+
+   # unicon -c writes ucwslib.u and ucws.u in the current directory
+   run(uc || " -s -c local/ucwslib.icn local/ucws.icn", "local/ucws.log")
+   run(uc || " -s -o local/ucws ucws.u", "local/ucws.log")
+   ok := run(local_exe("ucws"), "local/ucws.out")
+
+   loosen("ucws.u", "ucwsl.u")
+   run(uc || " -s -o local/ucwsl ucwsl.u", "local/ucwsl.log")
+   loose := run(local_exe("ucwsl"), "local/ucwsl.out")
+
+   every write(!ok)
+   if *ok = *loose & not (ok[i := 1 to *ok] ~== loose[i]) then
+      write("loosened ucode: same output")
+   else {
+      write("loosened ucode: different output")
+      every write("  ", !loose)
+      }
+
+   every remove("ucws.u" | "ucwsl.u" | "ucwslib.u" | "local/ucwslib.icn" |
+                "local/ucws" || ("" | exe | ".icn" | ".log" | ".out") |
+                "local/ucwsl" || ("" | exe | ".log" | ".out"))
+end

@@ -89,6 +89,7 @@ skipOP: switch (op) {
             if (gp == NULL || (gp->g_flag & ~F_Global) == 0) {
                gp = putglobal(id, F_Record, n, ++nrecords);
                while (n--) {    /* loop reading field numbers and names */
+                  skipblank();
                   k = getdec();
                   putfield(getid(), gp, k);
                   newline();
@@ -96,8 +97,10 @@ skipOP: switch (op) {
                }
             else {
                lfatal(&lsspace[id], "inconsistent redeclaration");
-               while (n--)
+               while (n--) {
+                  skipblank();
                   newline();
+                  }
                }
             break;
 
@@ -116,6 +119,7 @@ skipOP: switch (op) {
             n = getdec();       /* number of global declarations */
             newline();
             while (n--) {       /* process each declaration */
+               skipblank();
                getdec();        /* throw away sequence number */
                k = getoct();    /* get flags */
                if (k & F_Proc)

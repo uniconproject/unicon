@@ -4051,6 +4051,57 @@ static struct val_loc *apply_keep_rec(struct val_loc *rec_loc)
    (n)->n_type == N_InvProc || (n)->n_type == N_Apply)
 
 /*
+ * fld_in_vtbl - a class instance record holds its class's methods only
+ *  until type inference is done; then adjust_class_recs() drops them,
+ *  and they are found in the class's vector table (<class>__oprec).
+ *  The record stays on the field's list with its old offset, past its
+ *  last field.  Return 1 if rp is such an entry, with the global index
+ *  of the vector table in *vidx and the field's offset there in *ofst,
+ *  both -1 if they cannot be found.  Return 0 for a field the record has.
+ */
+static int fld_in_vtbl(struct par_rec *rp, char *fld, int *vidx, int *ofst)
+{
+   struct gentry *g;
+   struct vtbl *vtbl;
+
+   if (rp->offset < rp->rec->nfields)
+      return 0;
+   *vidx = -1;
+   *ofst = -1;
+   if ((g = glookup(rp->rec->name)) != NULL &&
+       (vtbl = vtbl_get(g)) != NULL &&
+       (*ofst = vtbl_method_lkup(vtbl, fld)) >= 0)
+      *vidx = vtbl_index_get(vtbl);
+   return 1;
+}
+
+/*
+ * vtbl_fld_cd - generate code that points r_rp at the vector table in
+ *  globals[vidx] and r_dp at its field ofst.
+ */
+static void vtbl_fld_cd(int vidx, int ofst)
+{
+   struct code *cd;
+
+   cd = alc_ary(3);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =              "      r_rp = (struct b_record *)BlkLoc(globals[";
+   cd->ElemTyp(1) = A_Intgr;
+   cd->Intgr(1) =            vidx;
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =              "]);";
+   cd_add(cd);
+   cd = alc_ary(3);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =              "      r_dp = &r_rp->fields[";
+   cd->ElemTyp(1) = A_Intgr;
+   cd->Intgr(1) =            ofst;
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =              "];";
+   cd_add(cd);
+}
+
+/*
  * field_ref - generate code for a field reference.
  */
 static
@@ -4070,6 +4121,7 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
    int num_offsets;
    int offset;
    int bad_recs;
+   int nmarked, in_vtbl, vidx, ofst;
    struct val_loc * tmploc;
 
    rec = Tree0(n);
@@ -4190,10 +4242,53 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
    mark_recs(fp, cur_symtyps->types[0], &num_offsets, &offset, &bad_recs);
 
    /*
+    * A class instance record no longer has the methods that it held
+    *  during type inference; they are in its class's vector table.
+    *  Such a record cannot use the offset on the field's list.
+    */
+   nmarked = in_vtbl = 0;
+   vidx = ofst = -1;
+   for (rp = fp->rlist; rp != NULL; rp = rp->next) {
+      if (!rp->mark)
+         continue;
+      nmarked++;
+      if (fld_in_vtbl(rp, Str0(fld), &vidx, &ofst))
+         in_vtbl++;
+      }
+
+   /*
     * Generate code to insure that the field belongs to the record
     *  and to index into the record block.
     */
-   if (num_offsets == 1 && !bad_recs) {
+   if (num_offsets == 1 && !bad_recs && nmarked == 1 && in_vtbl == 1 &&
+       vidx >= 0) {
+      /*
+       * The one record is a class instance and the field is a method,
+       *  so it is in the class's vector table.
+       */
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =              "dptr r_dp;";
+      cd_add(cd);
+      vtbl_fld_cd(vidx, ofst);
+      cd = alc_ary(2);
+      cd->ElemTyp(0) = A_ValLoc;
+      cd->ValLoc(0) =           rslt;
+      cd->ElemTyp(1) = A_Str;
+      cd->Str(1) =           ".dword = D_Var + ((word *)r_dp - (word *)r_rp);";
+      cd_add(cd);
+      cd = alc_ary(3);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =              "VarLoc(";
+      cd->ElemTyp(1) = A_ValLoc;
+      cd->ValLoc(1) =           rslt;
+      cd->ElemTyp(2) = A_Str;
+      cd->Str(2) =              ") = (dptr)r_rp;";
+      cd_add(cd);
+      for (rp = fp->rlist; rp != NULL; rp = rp->next)
+         rp->mark = 0;
+      }
+   else if (num_offsets == 1 && !bad_recs && in_vtbl == 0) {
       /*
        * We already know the offset of the field.
        */
@@ -4235,8 +4330,33 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
 
       rp = fp->rlist;
       while (rp != NULL) {
+         if (fld_in_vtbl(rp, Str0(fld), &vidx, &ofst)) {
+            /*
+             * A method, in the class's vector table.  Without the table,
+             *  leave the record to the lookup in the default case.
+             */
+            rp->mark = 0;
+            if (vidx >= 0) {
+               cd = alc_ary(3);
+               cd->ElemTyp(0) = A_Str;
+               cd->Str(0) =              "   case ";
+               cd->ElemTyp(1) = A_Intgr;
+               cd->Intgr(1) =            rp->rec->rec_num;
+               cd->ElemTyp(2) = A_Str;
+               cd->Str(2) =              ":";
+               cd_add(cd);
+               vtbl_fld_cd(vidx, ofst);
+               cd = alc_ary(1);
+               cd->ElemTyp(0) = A_Str;
+               cd->Str(0) =              "      break;";
+               cd_add(cd);
+               }
+            rp = rp->next;
+            continue;
+            }
          offset = rp->offset;
-         while (rp != NULL && rp->offset == offset) {
+         while (rp != NULL && rp->offset == offset &&
+                !fld_in_vtbl(rp, Str0(fld), &vidx, &ofst)) {
             /* originally this body was only done if rp->mark was on. */
             rp->mark = 0;
             cd = alc_ary(3);

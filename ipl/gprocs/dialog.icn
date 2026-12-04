@@ -533,9 +533,10 @@ $endif
 
 $ifdef _MS_WINDOWS_NT
    if p := proc("WinColorDialog", 0) then {	# use built-in if available
-      if dialog_value := p(win, caption, filename, len) then
+      if dialog_value := p(win, \refcolor | Fg(win) | "gray") then
          dialog_button := "Okay"
       else dialog_button := "Cancel"
+      WClose(\temp_win)
       return dialog_button
       }
 $endif

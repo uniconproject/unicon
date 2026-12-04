@@ -155,6 +155,7 @@ tv_bit_clr(struct tv * tv, int bit)
       }
 }
 
+#ifndef tv_bit_get
 extern
 int
 tv_bit_get(struct tv * tv, int bit)
@@ -174,6 +175,7 @@ tv_bit_get(struct tv * tv, int bit)
    return v;
 #endif /* VordBits == 64 */
 }
+#endif                                  /* tv_bit_get */
 
 extern
 void
@@ -1060,7 +1062,8 @@ insert(struct tvent * ent, unsigned int bkt)
       tvtbl[bkt] = ent;
       return ent;
       }
-   if (cmp == 0 && MemEqu(ent->bits, e->bits, n_vect_bytes))
+   if (cmp == 0 && ent->raw_hash == e->raw_hash &&
+       MemEqu(ent->bits, e->bits, n_vect_bytes))
       return e;
    while (e->next) {
       cmp = aura_cmp(ent, e->next);
@@ -1069,7 +1072,8 @@ insert(struct tvent * ent, unsigned int bkt)
          e->next = ent;
          return ent;
          }
-      if (cmp == 0 && MemEqu(ent->bits, e->next->bits, n_vect_bytes))
+      if (cmp == 0 && ent->raw_hash == e->next->raw_hash &&
+          MemEqu(ent->bits, e->next->bits, n_vect_bytes))
          return e->next;
       e = e->next;
       }
@@ -1085,9 +1089,19 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
 {
    int i;
    vord v;
+   vord *sbits, *dbits;
    int deltas;
 
-   if (MemEqu(dst->ent->bits, src->ent->bits, nvords * sizeof(vord)))
+   /*
+    * Most merges add nothing: every type in src is already in dst.
+    *  Find that out before copying dst to the work area.
+    */
+   sbits = src->ent->bits;
+   dbits = dst->ent->bits;
+   for (i = 0; i < nvords; i++)
+      if (sbits[i] & ~dbits[i])
+         break;
+   if (i == nvords)
       return 0;
    deltas = 0;
    MemCpy(tmpent->bits, dst->ent->bits, n_vect_bytes);

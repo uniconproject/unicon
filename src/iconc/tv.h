@@ -3,8 +3,11 @@
 
 #define tv_alloc_typ tv_alc
 /*
-#define tv_bit_get(t,n) ((t)->ent->bits[DivIntBits(n)] & (1<<(ModIntBits(n))))
-*/
+ * tv_bit_get is called for every bit that type inference tests, far
+ *  more often than anything else here, so it is expanded in line.
+ */
+#define tv_bit_get(t,n) \
+   (((t)->ent->bits[DivVordBits(n)] & ((vord)1 << ModVordBits(n))) != 0)
 #define tv_bitset tv_bit_get
 #define tv_clr_typ tv_bit_clr
 #define tv_cpy(d,s) ((d)->ent = (s)->ent)

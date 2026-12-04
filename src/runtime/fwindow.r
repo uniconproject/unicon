@@ -447,13 +447,12 @@ function{0,1} CopyArea(argv[argc]) /* w,w2,x,y,width,height,x2,y2 */
         warg++;
       }
 
-      if (argc-warg<4) /* should have at least 4 int values */
-         runerr(146);
-
       /*
        * This is the: "w2 is a destination texture" case.
        */
       if (dest_is_texture) {
+         if (argc-warg<4) /* should have at least 4 int values */
+            runerr(146);
          base=warg;
          if (dest_texhandle >= w2->context->display->ntextures) runerr(102,argv[base]);
          if (!cnv:C_integer(argv[base]  , x)) runerr(102, argv[base]);

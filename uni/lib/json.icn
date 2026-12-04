@@ -100,6 +100,13 @@ $endif
 # corresponding unicon objects, one-by-one, until the
 # conversion is complete.
 #
+# Records and class instances are rebuilt by looking up their
+# constructors by name, so the program should declare them
+# invocable (e.g. <tt>invocable "R"</tt> or <tt>invocable all</tt>).
+# A record or class that the program does not refer to, and does not
+# declare invocable, is left out by the linker, and its JSON object
+# is returned as a table instead.
+#
 # <[param s - JSON-encoded string or JSON filename]>
 # <[param strict - Flag for specifing strict JSON syntax (non-null)]>
 # <[param mode - Specifies explicit string, "s", or file, "f", handling]>

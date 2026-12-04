@@ -49,6 +49,7 @@ static vord val_mask = (vord)0;
  * so that we can use it for reporting metrics
  */
 int tv_nalcs = 0;
+ull tv_mrg_id = 0;          /* the current series of merges, see tv.h */
 unsigned hash_mask = 0;
 unsigned hash_upper = 0;
 unsigned hash_upper_shr = 0;
@@ -453,6 +454,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    rttyp = alloc(sizeof(struct tvent));
    rttyp->next = 0;
    rttyp->aura = 0;
+   rttyp->mrg_id = 0;
+   rttyp->scn_id = 0;
    rttyp->bits = alloc(n_vect_bytes);
    MemSet(rttyp->bits, init, n_vect_bytes);
    rttyp->raw_hash = hash_th(rttyp->bits);
@@ -471,6 +474,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       zerotyp = alloc(sizeof(struct tvent));
       zerotyp->next = 0;
       zerotyp->aura = 0;
+      zerotyp->mrg_id = 0;
+      zerotyp->scn_id = 0;
       zerotyp->bits = alloc(n_vect_bytes);
       MemSet(zerotyp->bits, 0, n_vect_bytes);
       zerotyp->raw_hash = hash_th(zerotyp->bits);
@@ -479,6 +484,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    anytyp = alloc(sizeof(struct tvent));
    anytyp->next = 0;
    anytyp->aura = 0;
+   anytyp->mrg_id = 0;
+   anytyp->scn_id = 0;
    anytyp->bits = alloc(n_vect_bytes);
    MemSet(anytyp->bits, ~(unsigned int)0, n_vect_bytes);
    anytyp->raw_hash = hash_th(anytyp->bits);
@@ -489,6 +496,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tmpent = alloc(sizeof(struct tvent));
    tmpent->next = 0;
    tmpent->aura = 0;
+   tmpent->mrg_id = 0;
+   tmpent->scn_id = 0;
    tmpent->bits = alloc(n_vect_bytes);
    tmpent->raw_hash = 0ULL;
 
@@ -879,6 +888,8 @@ alcent(void)
       ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
       }
    rslt->aura = 0;
+   rslt->mrg_id = 0;
+   rslt->scn_id = 0;
    return rslt;
 }
 

@@ -13,6 +13,17 @@
 #define tv_cpy(d,s) ((d)->ent = (s)->ent)
 /*#define tv_int_get(t,n) ((t)->ent->bits[(n)])*/
 #define tv_set_typ tv_bit_set
+/*
+ * tv_mrg_start begins a series of merges into one vector, and tv_mrg_seen
+ *  is true for a vector that has been asked about earlier in the series.
+ *  Merging it again would add nothing. tv_scn_seen is the same for a
+ *  vector that is scanned for its members instead of being merged.
+ */
+#define tv_mrg_start() (++tv_mrg_id)
+#define tv_mrg_seen(t) ((t)->ent->mrg_id == tv_mrg_id ? 1 : \
+   ((t)->ent->mrg_id = tv_mrg_id, 0))
+#define tv_scn_seen(t) ((t)->ent->scn_id == tv_mrg_id ? 1 : \
+   ((t)->ent->scn_id = tv_mrg_id, 0))
 #define tv_typcd_bits(i,t) tv_type_bits_set((t),(i))
 #define tv_vects_init tv_init
 
@@ -27,6 +38,8 @@
 
 struct tvent {
    ull raw_hash;
+   ull mrg_id;                  /* last series of merges this was merged in */
+   ull scn_id;                  /* last series of merges this was scanned in */
    unsigned int aura;
    /* unsigned int * bits; */
    vord * bits;
@@ -36,6 +49,8 @@ struct tvent {
 struct tv {
    struct tvent * ent;
    };
+
+extern ull tv_mrg_id;
 
 extern struct tv * tv_alc(int);
 extern struct tv * tv_alc_set(int);

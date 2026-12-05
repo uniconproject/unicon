@@ -1039,6 +1039,8 @@ static int lastlin = 0;
 
 static void setloc(nodeptr n, char *s)
    {
+   int loc;
+
    if ((n != NULL) &&
       (TType(n) != N_Empty) &&
       (File(n) != NULL) &&
@@ -1050,8 +1052,11 @@ static void setloc(nodeptr n, char *s)
    /*
     * if either line or column has changed, emit location information
     */
-   if (((Col(n) << 21) + ((s ? SyntCode(s) : 0) << 16) + Line(n)) != lastlin) {
-      lastlin = (Col(n) << 21) + ((s ? SyntCode(s) : 0) << 16) + Line(n);
+   /* shift as unsigned: a column past 1023 would overflow a signed int */
+   loc = (int)(((unsigned)Col(n) << 21) +
+               ((unsigned)(s ? SyntCode(s) : 0) << 16) + (unsigned)Line(n));
+   if (loc != lastlin) {
+      lastlin = loc;
       emitn("line",Line(n));
       emitn("colm",Col(n));
       }

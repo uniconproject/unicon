@@ -149,16 +149,21 @@ void alsolink(char *name)
 
    if (!pathfind(file, ipath, name, U1Suffix) &&
        !pathfind(file, ipath, name, USuffix)) {
-      char buf[256];
-      strcpy(buf, "cannot resolve reference to file '");
-      strcat(buf, name);
-      strcat(buf, "'");
-      if (name[strlen(name)-1] != 'u') { /* .u[12], tried also .u */
-         buf[strlen(buf)-2] = '\'';
-         buf[strlen(buf)-1] = '\0';
-         strcat(buf, " or '%s'");
-         }
-      quitf(buf, name);
+      /*
+       * Build the whole message and print it as a string.  The name
+       * comes from a link declaration: it can be any length, and it
+       * must not be used as part of a format.
+       */
+      size_t n = strlen(name);
+      char *buf = (char *)malloc(2 * n + 64);
+      if (buf == NULL)
+         quit("out of memory");
+      if (n > 0 && name[n-1] != 'u')     /* .u[12], tried also .u */
+         sprintf(buf, "cannot resolve reference to file '%.*s' or '%s'",
+                 (int)(n - 1), name, name);
+      else
+         sprintf(buf, "cannot resolve reference to file '%s'", name);
+      quitf("%s", buf);
       }
 
 #if 0

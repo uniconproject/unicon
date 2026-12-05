@@ -151,7 +151,7 @@ function{0,1} loadfunc(filename,funcname)
                   && (filename[--ext] == 'o')
                   && (filename[--ext] == 's')
                   && (filename[--ext] == '.')) {
-                char dllname[ext+4];
+                char dllname[ext+5];    /* the stem, "dll" and the NUL */
                 /*
                  * gcc is clever enough to warn
                  *    "specified bound depends on the length of the source argument"
@@ -190,7 +190,12 @@ _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
        * if handle has an "init" function, call it.
        * if not, we cannot run on Windows, but *NIX is OK.
        */
-      func = (int (*)())dlsym(handle, "init");
+      /*
+       * Only look in the library that was asked for.  With no handle,
+       * dlsym() searches every object in the process instead, and would
+       * call whatever happens to be named "init".
+       */
+      func = handle ? (int (*)())dlsym(handle, "init") : NULL;
       if (func) {
         /*
          * Windows .dll's have to be informed of the addresses for functions

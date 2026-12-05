@@ -273,6 +273,10 @@ int             findline_p      (word *ipc_in, struct progstate *);
 int             findloc         (word *ipc_in);
 int             findsyntax      (word *ipc_in);
 int             fldlookup       (struct b_record *rec, const char * const fld);
+#if COMPILER
+int             view_fldlookup  (struct b_record **rp, const char * const fld);
+int             view_self       (dptr dp);
+#endif                                  /* COMPILER */
 void            fpetrap         (void);
 
 int             getenv_r        (const char *name, char *buf, size_t len);

@@ -103,6 +103,7 @@ int apply_self(dptr callee, dptr strct, dptr rslt, dptr self,
    struct descrip s;
 
    deref(self, &s);
+   view_self(&s);            /* a view passes the object it is a view of */
    if (rec_named_end(&s, "__state")) {
       if (Var(*callee) && !(callee->dword & F_Typecode) &&
           Offset(*callee) != 0) {

@@ -864,6 +864,63 @@ int fldlookup(struct b_record * rec, const char * const fld)
     return i;
 }
 
+/*
+ * o.A, where A is a superclass of o's class, is o seen as an A.  As a
+ *  value, it is a record of the type stubrec, as in the interpreter:
+ *  __s is o and __m is A's methods record.  The type has no name.
+ */
+static struct {
+   word title;
+   word blksize;
+   int (*ccode)(int, dptr, dptr);
+   word nfields;
+   word ndynam;
+   word recnum;
+   word recid;
+   struct sdescrip quals[3];
+   } stubblk = {
+      T_Proc, sizeof(stubblk), rmkrec, 2, -2, -1, 1,
+      {{0, ""}, {3, "__s"}, {3, "__m"}}
+      };
+struct b_proc *stubrec = (struct b_proc *)&stubblk;
+
+/*
+ * view_fldlookup - fldlookup() in *rp, which may be a superclass view:
+ *  a field that the view does not have is one of its methods record,
+ *  and *rp is then set to that record.
+ */
+int view_fldlookup(struct b_record **rp, const char * const fld)
+{
+   int i;
+   struct b_record *mp;
+
+   i = fldlookup(*rp, fld);
+   if (i < 0 && (*rp)->recdesc == (union block *)stubrec &&
+       (*rp)->fields[1].dword == D_Record) {
+      mp = (struct b_record *)BlkLoc((*rp)->fields[1]);
+      if ((i = fldlookup(mp, fld)) >= 0)
+         *rp = mp;
+      }
+   return i;
+}
+
+/*
+ * view_self - if *dp, or the variable it refers to, is a superclass
+ *  view, replace it by the object that is viewed, which is self in a
+ *  call of a method found through the view, and return 1.
+ */
+int view_self(dptr dp)
+{
+   struct descrip d;
+
+   deref(dp, &d);
+   if (d.dword != D_Record ||
+       BlkD(d, Record)->recdesc != (union block *)stubrec)
+      return 0;
+   *dp = BlkD(d, Record)->fields[0];
+   return 1;
+}
+
 static struct b_proc_list * dr_tbl[128] = { 0 };
 
 /*

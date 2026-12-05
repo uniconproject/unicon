@@ -1064,14 +1064,15 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                /*
                 * The receiver is tested again here: r_signal no longer
                 *  holds what is_obj() said once the arguments have been
-                *  evaluated, above all in a continuation.
+                *  evaluated, above all in a continuation.  A view of an
+                *  object as its superclass passes the object as self.
                 */
                cd = alc_ary(3);
                cd->ElemTyp(0) = A_Str;
                if (cur_fnc == fnc_lst)
-                  cd->Str(0) = "if (!is_obj_v(r_f.t.d[";
+                  cd->Str(0) = "if (!is_self(&r_f.t.d[";
                else
-                  cd->Str(0) = "if (!is_obj_v((*r_pfp).t.d[";
+                  cd->Str(0) = "if (!is_self(&(*r_pfp).t.d[";
                cd->ElemTyp(1) = A_Intgr;
                cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
                cd->ElemTyp(2) = A_Str;
@@ -3704,11 +3705,13 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd_add(cd);
 
    /*
-    * Attempt to find the field via the rtl fldlookup function.
+    * Attempt to find the field via the rtl fldlookup function, which
+    *  for a view of an object as its superclass (see __view()) finds
+    *  a method in the superclass's methods record.
     */
    cd = alc_ary(3);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =              "      if ((fld_idx = fldlookup(r_rp, \"";
+   cd->Str(0) =              "      if ((fld_idx = view_fldlookup(&r_rp, \"";
    cd->ElemTyp(1) = A_Str;
    cd->Str(1) = Str0(fld);
    cd->ElemTyp(2) = A_Str;
@@ -4390,9 +4393,14 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->Str(0) =              "   default:";
       cd_add(cd);
 
+      /*
+       * A record that is only known at run time; for a view of an
+       *  object as its superclass (see __view()), the field may be in
+       *  the superclass's methods record.
+       */
       cd = alc_ary(3);
       cd->ElemTyp(0) = A_Str;
-      cd->Str(0) =              "      if ((fld_idx = fldlookup(r_rp, \"";
+      cd->Str(0) =              "      if ((fld_idx = view_fldlookup(&r_rp, \"";
       cd->ElemTyp(1) = A_Str;
       cd->Str(1) = Str0(fld);
       cd->ElemTyp(2) = A_Str;

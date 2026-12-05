@@ -1383,6 +1383,14 @@ function{0,1} oprec(r)
          char * recnm_end;
          struct b_record * br;
          br = BlkD(r, Record);
+#if COMPILER
+         /*
+          * A view of an object as its superclass (see __view()) has the
+          *  superclass's methods record in its field __m.
+          */
+         if (br->recdesc == (union block *)stubrec)
+            return struct_var(&br->fields[1], br);
+#endif                                  /* COMPILER */
          s = StrLoc(Blk(br->recdesc,Proc)->recname);
          recnm_end = strstr(s, ClsInstSuffix);
          len = recnm_end - s;
@@ -1409,6 +1417,36 @@ function{0,1} oprec(r)
       else fail;
       }
 end
+
+#if COMPILER
+"__view(o, m) - object o seen as the superclass whose methods record is m"
+function{1} __view(o, m)
+   if !is:record(o) then
+      runerr(107, o)
+   if !is:record(m) then
+      runerr(107, m)
+   abstract {
+      /*
+       * The record's type is only known at run time: it may be any
+       *  record, and any record's field may hold o or m.
+       */
+      store[record.all_fields] = type(o) ++ type(m)
+      return record
+      }
+   body {
+      register struct b_record *rp;
+
+      /*
+       * o.A for a superclass A: unicon -C writes this call, and the
+       *  interpreter makes the same record in Ofield().
+       */
+      Protect(rp = alcrecd(2, (union block *)stubrec), runerr(0));
+      rp->fields[0] = o;
+      rp->fields[1] = m;
+      return record(rp);
+      }
+end
+#endif                                  /* COMPILER */
 
 "list(i, x) - create a list of size i, with initial value x."
 

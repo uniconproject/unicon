@@ -2241,7 +2241,8 @@ function{0,1} read(f)
       register word slen, rlen;
       tended char *sptr;
       int status;
-      char sbuf[MaxReadStr];
+      /* one more than the longest piece read: gzgets() adds a NUL */
+      char sbuf[MaxReadStr+1];
       tended struct descrip s;
       FILE *fp;
       k_errornumber = 0;
@@ -2486,17 +2487,33 @@ function{0,1} read(f)
          */
         if (status & Fs_Compress) {
 
-            if (gzeof((gzFile)fp)) fail;
+            /*
+             * At the end of the file, return what has been read of a
+             * last line that filled the buffer exactly, if anything.
+             */
+            if (gzeof((gzFile)fp)) {
+               if (StrLen(s) > 0) return s;
+               fail;
+               }
             DEC_NARTHREADS;
             if (gzgets((gzFile)fp,sbuf,MaxReadStr+1) == Z_NULL) {
                INC_NARTHREADS_CONTROLLED;
+               /*
+                * gzeof() is only true once a read has run into the end
+                * of the file, so after a file's last newline this is
+                * where its end is found.  That is not an error.
+                */
+               if (gzeof((gzFile)fp)) {
+                  if (StrLen(s) > 0) return s;
+                  fail;
+                  }
                runerr(214);
                }
             INC_NARTHREADS_CONTROLLED;
             slen = strlen(sbuf);
 
             if (slen==MaxReadStr && sbuf[slen-1]!='\n') slen = -2;
-            else if (sbuf[slen-1] == '\n') {
+            else if (slen > 0 && sbuf[slen-1] == '\n') {
                sbuf[slen-1] = '\0';
                slen--;
                }

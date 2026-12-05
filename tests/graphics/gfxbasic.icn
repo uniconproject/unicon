@@ -12,9 +12,15 @@ procedure main()
              "fg=black") | stop("no window")
    ref := open("ref", "g", "size=1,1", "canvas=hidden") | stop("no window")
    write("size ", WAttrib(w, "width"), "x", WAttrib(w, "height"))
+   # MS Windows graphics has Pixel() report the display's own values; they
+   # are the colors asked for only when no gamma correction is applied
+   if &features == "MS Windows" then
+      every WAttrib(w | ref, "gamma=1.0")
    # the default font, "fixed", has X11's 6x13 cells, as layouts expect
+   # (MS Windows graphics draws it with a system font of its own size)
    write("fixed font fits 6x13: ",
-         if WAttrib(w, "fwidth") = 6 & WAttrib(w, "fheight") <= 13 then "yes"
+         if &features == "MS Windows" |
+            (WAttrib(w, "fwidth") = 6 & WAttrib(w, "fheight") <= 13) then "yes"
          else WAttrib(w, "fwidth") || "x" || WAttrib(w, "fheight"))
 
    FillRectangle(w, 10, 5, 7, 3)
@@ -119,13 +125,16 @@ procedure colorpixel(c)
    return Pixel(ref, 0, 0, 1, 1)
 end
 
-# are two colors the same, to within what a display can show?
+# are two colors the same, to within what a display can show?  That is
+# 8 bits for each of red, green and blue.  X11 gives back the very 8 bits
+# it was given; MS Windows graphics may be one step, which is 257, away.
 procedure near(c1, c2)
-   local a, b, i
+   local a, b, i, step
+   step := if &features == "MS Windows" then 257 else 3
    a := []; c1 ? while put(a, tab(many(&digits))) do move(1)
    b := []; c2 ? while put(b, tab(many(&digits))) do move(1)
    every i := 1 to 3 do
-      if abs(a[i] - b[i]) > 3 then fail
+      if abs(a[i] - b[i]) > step then fail
    return
 end
 

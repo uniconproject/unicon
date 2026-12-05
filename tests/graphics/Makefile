@@ -5,8 +5,8 @@
 #
 # X11 needs a display: $DISPLAY when it is set, or else, where xvfb-run is
 # installed, a private Xvfb server for each test.  3D needs GLX there; Mesa
-# provides it in software.  Other builds, and X11 with no display at all,
-# skip the suite.
+# provides it in software.  MS Windows graphics runs the 2D tests on the
+# desktop.  Other builds, and X11 with no display at all, skip the suite.
 #
 
 include ../Makedefs
@@ -34,10 +34,16 @@ endif
 endif
 endif
 
+# Pixel() does not read a 3D window on MS Windows, so no gl3d there
+ifneq ($(findstring ;MS Windows;,$(UCFEAT)),)
+TARGETS = $(GFXTESTS)
+TEST_ENV = $(TIMEOUT)
+endif
+
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
-	@echo "Graphics tests need X11 with a display or xvfb-run."
+	@echo "Graphics tests need X11 with a display or xvfb-run, or MS Windows graphics."
 	@echo "SKIP: graphics tests"
 
 TARGETS = skip

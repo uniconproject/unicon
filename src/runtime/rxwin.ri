@@ -2730,9 +2730,18 @@ int setaa(wbp w, char *val)
    wc->aa = on;
    spec = held;
    if (setfont(w, &spec) == Failed) {
-      wc->aa = on ? 0 : 1;
-      free(held);
-      return Failed;
+      /*
+       * A server may have no core font for the request (an Xvfb with only
+       * its built-in fonts has just "fixed"), so aa=off takes the default
+       * font rather than leave the window antialiased.
+       */
+      char dflt[] = "fixed";
+      spec = dflt;
+      if (on || setfont(w, &spec) == Failed) {
+         wc->aa = on ? 0 : 1;
+         free(held);
+         return Failed;
+         }
       }
    free(held);
    return Succeeded;
@@ -3963,13 +3972,39 @@ int readimage(wbp w, char *filename, int x, int y, int *status)
  */
 int getpixel_init(wbp w, struct imgmem *imem)
    {
-   wdp wd = w->window->display;
+   wsp ws = w->window;
+   wdp wd = ws->display;
+   int from_win = 0;
 
    if (imem->width <= 0 || imem->height <= 0) {
       imem->im = NULL;
       return Succeeded;
       }
-   imem->im = XGetImage(wd->display, w->window->pix,
+#ifdef Graphics3D
+   /*
+    * A 3D window is drawn by OpenGL, on the screen; its pixmap holds
+    * nothing.  The server gives back a window's pixels only while the
+    * window is mapped, and only those that are inside it and on the
+    * screen; asking for others is an X error.  A window that cannot be
+    * read that way is read from its pixmap, as a 2D window is.
+    */
+   if (ws->is_3D && ws->win) {
+      XWindowAttributes wa;
+      Window child;
+      int rx, ry;
+      if (XGetWindowAttributes(wd->display, ws->win, &wa) &&
+          wa.map_state == IsViewable &&
+          imem->x + imem->width <= wa.width &&
+          imem->y + imem->height <= wa.height &&
+          XTranslateCoordinates(wd->display, ws->win, wa.root,
+                                imem->x, imem->y, &rx, &ry, &child) &&
+          rx >= 0 && ry >= 0 &&
+          rx + imem->width <= WidthOfScreen(wa.screen) &&
+          ry + imem->height <= HeightOfScreen(wa.screen))
+         from_win = 1;
+      }
+#endif                                  /* Graphics3D */
+   imem->im = XGetImage(wd->display, from_win ? ws->win : ws->pix,
                         imem->x, imem->y, imem->width, imem->height,
                   (1 << DefaultDepth(wd->display, wd->screen))-1, XYPixmap);
 

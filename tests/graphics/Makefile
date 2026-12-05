@@ -1,11 +1,12 @@
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
-# colors, events, text, and image file round trips.  The other programs
+# colors, events, text, image file round trips, and 3D.  The other programs
 # here (gpxtest.icn and friends) are run by hand; see README.
 #
 # X11 needs a display: $DISPLAY when it is set, or else, where xvfb-run is
-# installed, a private Xvfb server for each test.  Other builds, and X11
-# with no display at all, skip the suite.
+# installed, a private Xvfb server for each test.  3D needs GLX there; Mesa
+# provides it in software.  Other builds, and X11 with no display at all,
+# skip the suite.
 #
 
 include ../Makedefs
@@ -19,6 +20,9 @@ UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
+ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
+GFXTESTS += gl3d
+endif
 ifneq ($(DISPLAY),)
 TARGETS = $(GFXTESTS)
 TEST_ENV = $(TIMEOUT)

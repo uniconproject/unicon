@@ -560,7 +560,11 @@ function {*} pattern_match(underef psub -> dpsub, pat)
          use_trap = 1;
          }
       }
-   else if cnv:tmp_string(dpsub) then
+   /*
+    * Not a temporary string: the subject becomes &subject and the
+    * results are substrings of it, all of which outlive this call.
+    */
+   else if cnv:string(dpsub) then
       abstract {
          return string
          }
@@ -614,9 +618,18 @@ function {*} pattern_match(underef psub -> dpsub, pat)
          else {
             suspend string(stop - start, StrLoc(dpsub)+ start);
             }
-         /* Deref again, in case psub was altered. */
-         deref(&psub,&dpsub);
- k_subject = dpsub;
+         /*
+          * Deref again, in case psub was altered.  Only a variable can
+          * have been: otherwise dpsub is the converted subject and psub
+          * the original value, which need not be a string at all.  A
+          * variable that no longer holds a string ends the matching.
+          */
+         if (use_trap == 1) {
+            deref(&psub,&dpsub);
+            if (!is:string(dpsub))
+               fail;
+            }
+         k_subject = dpsub;
          /*
           * Someone has monkeyed with the string we are scanning.
           * Update &pos, and check that it remains in bounds.
@@ -961,7 +974,8 @@ end
       union block *bp;
 #if negflag
       if (IntVal(arg) <= 0) {
-         IntVal(arg) = -IntVal(arg);
+         /* the most negative integer has no positive counterpart */
+         IntVal(arg) = (IntVal(arg) == MinLong) ? MaxLong : -IntVal(arg);
          bp =  (union block *)pattern_make(0, &EOP, negintptype ## _Nat,1, arg);
          EVVal(negintptype ## _Nat, E_PatCode);
          }

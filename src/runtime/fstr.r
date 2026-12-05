@@ -587,6 +587,9 @@ function{1} repl(s,n)
          register struct b_lelem *lp1;
          word i, size1, size2;
          size1 = BlkD(s,List)->size;
+         /* the product must not overflow: the copy below trusts it */
+         if (size1 > 0 && n > (MaxLong / (word)sizeof(struct descrip)) / size1)
+            runerr(307);
          size2 = size1 * n;
          Protect(bp1 = (struct b_list *)alclist_raw(size2, size2), runerr(0));
          lp1 = (struct b_lelem *) (bp1->listhead);
@@ -619,8 +622,14 @@ function{1} repl(s,n)
          return emptystr;
 
       /*
-       * Make sure the resulting string will not be too long.
+       * Make sure the resulting string will not be too long.  Check
+       *  before multiplying: a product that overflows can wrap around
+       *  to a small size, which the copy below would then overrun.
        */
+      if (n > MaxStrLen / slen) {
+         irunerr(306,n);
+         errorfail;
+         }
       size = n * slen;
       if (size > MaxStrLen) {
          irunerr(306,n);

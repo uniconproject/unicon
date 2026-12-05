@@ -707,6 +707,56 @@ int idelay(int n)
     */
    }
 
+/*
+ * file_is_stdio(fl) - nonzero if the file's fd is a C FILE, which is what
+ *  ftell(), fseek() and fflush() need.  For the other kinds of file fd
+ *  holds a descriptor number or a pointer to something else entirely,
+ *  and handing that to stdio is a wild pointer dereference.
+ */
+int file_is_stdio(struct b_file *fl)
+{
+   word status = fl->status;
+
+   /* a console's standard streams are FILEs even when tagged Fs_Window */
+   if (fl->fd.fp == stdin || fl->fd.fp == stdout || fl->fd.fp == stderr)
+      return 1;
+
+   if (status & (Fs_Directory | Fs_Window3D
+#ifdef Graphics
+                 | Fs_Window
+#endif                                  /* Graphics */
+#ifdef Dbm
+                 | Fs_Dbm
+#endif                                  /* Dbm */
+#ifdef PosixFns
+                 | Fs_Socket
+#if HAVE_LIBSSL
+                 | Fs_Encrypt | Fs_Crypto
+#endif                                  /* HAVE_LIBSSL */
+#if HAVE_LIBSSH
+                 | Fs_SSH
+#endif                                  /* HAVE_LIBSSH */
+#endif                                  /* PosixFns */
+#ifdef ISQL
+                 | Fs_ODBC
+#endif                                  /* ISQL */
+#ifdef Messaging
+                 | Fs_Messaging
+#endif                                  /* Messaging */
+#if HAVE_LIBZ
+                 | Fs_Compress
+#endif                                  /* HAVE_LIBZ */
+#ifdef HAVE_VOICE
+                 | Fs_Voice
+#endif                                  /* HAVE_VOICE */
+#ifdef PseudoPty
+                 | Fs_Pty
+#endif                                  /* PseudoPty */
+                 ))
+      return 0;
+   return 1;
+}
+
 #if NT
 struct b_cons *LstTmpFiles;
 void closetmpfiles()

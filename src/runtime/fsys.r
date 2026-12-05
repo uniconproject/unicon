@@ -26,6 +26,24 @@ extern int errno;
  * End of operating-system specific code.
  */
 
+/*
+ * Fs_NoStream - the kinds of file that hold keyed or tabular data.  They
+ *  are subscripted, or queried with sql() and fetch(); their fd is not a
+ *  C FILE, and there is no stream of characters in them for read(),
+ *  reads(), write() or writes().
+ */
+#ifdef Dbm
+   #define FsNoStream_Dbm Fs_Dbm
+#else                                   /* Dbm */
+   #define FsNoStream_Dbm 0
+#endif                                  /* Dbm */
+#ifdef ISQL
+   #define FsNoStream_ODBC Fs_ODBC
+#else                                   /* ISQL */
+   #define FsNoStream_ODBC 0
+#endif                                  /* ISQL */
+#define Fs_NoStream (FsNoStream_Dbm | FsNoStream_ODBC)
+
 
 "close(f) - close file f."
 
@@ -665,10 +683,23 @@ Deliberate Syntax Error
        * about whether further is needed for multi-arg fnamestr e.g. mode "p"
        */
       if (fnamestr[0] == '~') {
-         if (fnamestr[1] == '/') {
-            getenv_r("HOME", home_sbuf, 1023);
-            strcat(home_sbuf, fnamestr+1);
-            fnamestr = home_sbuf;
+         /*
+          * Expand only if HOME is set and the result fits; otherwise
+          * the name is used as given.
+          */
+         if (fnamestr[1] == '/' &&
+             getenv_r("HOME", home_sbuf, sizeof(home_sbuf)-1) == 0) {
+            home_sbuf[sizeof(home_sbuf)-1] = '\0';
+            if (strlen(home_sbuf) + strlen(fnamestr+1) < sizeof(home_sbuf)) {
+               strcat(home_sbuf, fnamestr+1);
+               /*
+                * The file keeps its name, so the expanded name has to
+                * outlive this call: put it in the string region rather
+                * than leave the file pointing at home_sbuf on the stack.
+                */
+               Protect(fnamestr = alcstr(home_sbuf, strlen(home_sbuf)+1),
+                       runerr(0));
+               }
             }
          }
 
@@ -934,6 +965,46 @@ Deliberate Syntax Error
             status |= Fs_Crypto;
          }
 #endif                                  /* HAVE_LIBSSL */
+
+      /*
+       * A dbm or SQL database is one kind of file and cannot also be
+       * another.  A second kind's letter leaves both kinds' bits in the
+       * status of whichever one gets opened, and the other kind's
+       * operations then take its fd for something it is not.  Only a
+       * second kind is refused; every other letter is left to mean what
+       * it has always meant.
+       */
+      if ((status & Fs_NoStream) && (status & (Fs_Pipe | Fs_Window3D
+#ifdef Graphics
+                                               | Fs_Window
+#endif                                  /* Graphics */
+#ifdef PosixFns
+                                               | Fs_Socket | Fs_Listen
+#if HAVE_LIBSSL
+                                               | Fs_Encrypt | Fs_Crypto
+#endif                                  /* HAVE_LIBSSL */
+#if HAVE_LIBSSH
+                                               | Fs_SSH
+#endif                                  /* HAVE_LIBSSH */
+#endif                                  /* PosixFns */
+#ifdef Messaging
+                                               | Fs_Messaging
+#endif                                  /* Messaging */
+#if HAVE_LIBZ
+                                               | Fs_Compress
+#endif                                  /* HAVE_LIBZ */
+#ifdef HAVE_VOICE
+                                               | Fs_Voice
+#endif                                  /* HAVE_VOICE */
+#ifdef PseudoPty
+                                               | Fs_Pty
+#endif                                  /* PseudoPty */
+                                               )))
+         runerr(209, spec);
+#if defined(Dbm) && defined(ISQL)
+      if ((status & Fs_Dbm) && (status & Fs_ODBC))
+         runerr(209, spec);
+#endif                                  /* Dbm && ISQL */
 
       /*
        * Construct a mode field for fopen/popen.
@@ -1846,26 +1917,167 @@ Deliberate Syntax Error
             /* stat reported an error; file does not exist */
 
             if ((strlen(fnamestr) < MaxPath) && (strchr(fnamestr, '*') || strchr(fnamestr, '?'))) {
-               /* account for (2 * strlen(fnamestr)) + 128 for the shell script */
-               char tempbuf[MaxPath*2 + 128];
+#if NT
+               char tempbuf[MaxPath + 1];
+#endif                                  /* NT */
 #if UNIX
                /*
-                * attempt to open a wildcard. used to use ls(1) output.
-                * Now using shell for-loop and echo in order to avoid bad
-                * answers when no match is found.
+                * attempt to open a wildcard: the file reads as the names
+                * that match, one per line, and as empty if none do.
+                *
+                * This used to give the name to the shell in a for loop,
+                * so a name holding $(command) or `command` ran it.  The
+                * name is now expanded by wordexp(3), which does what the
+                * shell did with it (several patterns separated by
+                * spaces, ~, $VARIABLE, quoting) except run commands.
+                * The names are handed over in an unnamed temporary file.
+                * As before, a word is left out if it is the whole name
+                * unchanged, which is a pattern that matched nothing.
                 */
-               int rt;
-               rt = snprintf(tempbuf, sizeof(tempbuf),
-                 "for i in %s; do if [ \"$i\" != \"%s\" ]; then echo \"$i\"; fi; done",
-                 fnamestr, fnamestr);
+               unsigned long gi;
+               /*
+                * #host keeps these tests in the generated C. rtt's own
+                * preprocessor runs before posix.h defines NoWordExp, and
+                * would otherwise keep only the wordexp() branch.
+                */
+#host #ifdef NoWordExp
+               glob_t gl;
+#host #else                             /* NoWordExp */
+               wordexp_t we;
+#host #endif                            /* NoWordExp */
 
-               if (rt < 0 || rt > sizeof(tempbuf)) {
+               if ((f = tmpfile()) == NULL) {
+                  set_syserrortext(errno);
+                  fail;
+                  }
+#host #ifdef NoWordExp
+               /*
+                * No wordexp(3).  Split the name into words the way the
+                * shell did, honoring quotes, and expand each word with
+                * glob(3).  $ and ` would be command or variable
+                * substitution; refuse those rather than return a listing
+                * that is not the one the shell would have produced.
+                */
+               {
+               char *spec, *p, *w;
+               char **words;
+               int nwords, inword, quote, bad, wi;
+               size_t slen;
+               int gflags;
+
+               slen = strlen(fnamestr);
+               spec = (char *)malloc(slen + 1);
+               words = (char **)malloc((slen + 1) * sizeof(char *));
+               if (spec == NULL || words == NULL) {
+                  free(spec);
+                  free(words);
+                  fclose(f);
+                  set_syserrortext(errno);
+                  fail;
+                  }
+               strcpy(spec, fnamestr);
+               nwords = 0;
+               inword = 0;
+               quote = 0;
+               bad = 0;
+               w = spec;
+               for (p = spec; *p != '\0'; p++) {
+                  if (quote == '\'') {
+                     if (*p == '\'') {
+                        quote = 0;
+                        continue;
+                        }
+                     }
+                  else {
+                     if (*p == '`' || *p == '$') {
+                        bad = 1;
+                        break;
+                        }
+                     if (*p == '"' || *p == '\'') {
+                        quote = *p;
+                        if (!inword) {
+                           words[nwords++] = w;
+                           inword = 1;
+                           }
+                        continue;
+                        }
+                     if (*p == ' ' || *p == '\t') {
+                        if (inword) {
+                           *w++ = '\0';
+                           inword = 0;
+                           }
+                        continue;
+                        }
+                     }
+                  if (!inword) {
+                     words[nwords++] = w;
+                     inword = 1;
+                     }
+                  *w++ = *p;
+                  }
+               if (inword)
+                  *w = '\0';
+               if (quote)
+                  bad = 1;
+               if (bad) {
+                  free(spec);
+                  free(words);
+                  fclose(f);
                   set_errortext(218);
                   fail;
-                 }
-
-               status |= Fs_Pipe;
-               f = popen(tempbuf, "r");
+                  }
+#host #ifdef GLOB_TILDE
+               gflags = GLOB_TILDE;
+#host #else                             /* GLOB_TILDE */
+               gflags = 0;
+#host #endif                            /* GLOB_TILDE */
+               for (wi = 0; wi < nwords; wi++) {
+                  char *word = words[wi];
+                  int gr;
+                  if (word[0] == '\0')
+                     continue;
+                  if (strchr(word, '*') == NULL && strchr(word, '?') == NULL) {
+                     if (strcmp(word, fnamestr) != 0)
+                        fprintf(f, "%s\n", word);
+                     continue;
+                     }
+                  memset(&gl, 0, sizeof(gl));
+                  gr = glob(word, gflags, NULL, &gl);
+                  if (gr != 0 && gr != GLOB_NOMATCH) {
+                     globfree(&gl);
+                     free(spec);
+                     free(words);
+                     fclose(f);
+                     set_errortext(218);
+                     fail;
+                     }
+                  if (gr == 0) {
+                     for (gi = 0; gi < gl.gl_pathc; gi++)
+                        if (strcmp(gl.gl_pathv[gi], fnamestr) != 0)
+                           fprintf(f, "%s\n", gl.gl_pathv[gi]);
+                     }
+                  else if (strcmp(word, fnamestr) != 0)
+                     fprintf(f, "%s\n", word);
+                  globfree(&gl);
+                  }
+               free(spec);
+               free(words);
+               }
+#host #else                             /* NoWordExp */
+               we.we_wordc = 0;
+               we.we_wordv = NULL;
+               if (wordexp(fnamestr, &we, WRDE_NOCMD) == 0) {
+                  for (gi = 0; gi < we.we_wordc; gi++)
+                     if (strcmp(we.we_wordv[gi], fnamestr) != 0)
+                        fprintf(f, "%s\n", we.we_wordv[gi]);
+                  wordfree(&we);
+                  }
+#host #endif                            /* NoWordExp */
+               if (fflush(f) != 0 || fseek(f, 0, SEEK_SET) != 0) {
+                  set_syserrortext(errno);
+                  fclose(f);
+                  fail;
+                  }
 #endif                                  /* UNIX */
 #if NT
                 /*
@@ -2044,6 +2256,10 @@ function{0,1} read(f)
          if (status & Fs_Pipe) fail;
          runerr(212, f);
          }
+      /* a keyed or tabular file has no stream of characters to read */
+      if (status & Fs_NoStream)
+         runerr(174, f);
+
 
 #if HAVE_LIBSSL
       if (status & Fs_Crypto) {
@@ -2402,6 +2618,10 @@ function{0,1} reads(f,i)
       status = BlkD(f,File)->status;
       if ((status & Fs_Read) == 0)
          runerr(212, f);
+
+      /* a keyed or tabular file has no stream of characters to read */
+      if (status & Fs_NoStream)
+         runerr(174, f);
 
 #if HAVE_LIBSSL
       if (status & Fs_Crypto) {
@@ -3058,6 +3278,14 @@ function{0,1} seek(f,o)
          }
 #endif                                 /* HAVE_LIBZ */
 
+      /*
+       * Only a C FILE can be given to fseek().
+       */
+      if (!file_is_stdio(BlkD(f,File))) {
+         set_errortext(174);
+         fail;
+         }
+
       if (o > 0) {
 /* fseek returns a non-zero value on error for CSET2, not -1 */
 #if CSET2
@@ -3611,6 +3839,14 @@ function{0,1} where(f)
          }
 #endif                                  /* Graphics */
 
+      /*
+       * Only a C FILE has a position ftell() can report.
+       */
+      if (!file_is_stdio(BlkD(f,File))) {
+         set_errortext(174);
+         fail;
+         }
+
       pos = ftell(fd) + 1;
       if (pos == 0) {
          set_syserrortext(errno);
@@ -4071,6 +4307,14 @@ function {1} name(x[nargs])
 #endif                                  /* Concurrent */
                      runerr(213, x[n]);
                      }
+                  /* a keyed or tabular file has no stream to write to */
+                  if (status & Fs_NoStream) {
+#ifdef Concurrent
+                     if (fblk)
+                     MUTEX_UNLOCKID(fblk->mutexid);
+#endif                                  /* Concurrent */
+                     runerr(174, x[n]);
+                     }
                   f.fp = BlkLoc(x[n])->File.fd.fp;
 #ifdef Concurrent
                   fblk = BlkD(x[n], File);
@@ -4315,10 +4559,16 @@ function{0,1} chdir(s)
           * Preliminary tilde $HOME support. Need to extend to Windows,
           * and flesh out support for tilde-based syntax.
           */
-         if (strlen(dir)>2 && dir[0] == '~' && dir[1] == '/') {
-            getenv_r("HOME", path, 1023);
-            strcat(path, dir+1);
-            dir = path;
+         /*
+          * Expand only if HOME is set and the result fits in path.
+          */
+         if (strlen(dir)>2 && dir[0] == '~' && dir[1] == '/' &&
+             getenv_r("HOME", path, sizeof(path)-1) == 0) {
+            path[sizeof(path)-1] = '\0';
+            if (strlen(path) + strlen(dir+1) < sizeof(path)) {
+               strcat(path, dir+1);
+               dir = path;
+               }
             }
 
          if (chdir(dir) != 0) {
@@ -4433,6 +4683,11 @@ function{1} flush(f)
          wflush((wbp)fp);
       else
 #endif                                  /* Graphics */
+      /*
+       * Only a C FILE can be given to fflush(); for the other kinds of
+       * file there is nothing here to flush.
+       */
+      if (file_is_stdio(BlkD(f,File)))
          fflush(fp);
 
       /*

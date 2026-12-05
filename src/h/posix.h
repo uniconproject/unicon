@@ -16,6 +16,16 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <dirent.h>
+#include <glob.h>
+/*
+ * wordexp(3) expands a wildcard file name for open() the way the shell
+ * does, without running commands.  Where there is none, glob(3) is used.
+ */
+#if defined(__OpenBSD__) || defined(__ANDROID__) || defined(__HAIKU__)
+   #define NoWordExp 1
+#else
+   #include <wordexp.h>
+#endif
 #include <unistd.h>
 #include <utime.h>
 #include <sys/resource.h>

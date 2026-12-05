@@ -29,6 +29,7 @@ int             getenv_r        (const char *name, char *buf, size_t len);
 #include <openssl/bio.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <openssl/x509v3.h>
 
 #include "tp.h"
 #include "util.h"
@@ -105,15 +106,18 @@ void init_openssl() {
 ssize_t read_from_stream(BIO* bio, char* buffer, ssize_t length) {
    ssize_t r = -1;
 
+   if (bio == NULL)
+      return -1;
+
    while (r < 0) {
       r = BIO_read(bio, buffer, length);
-      if (r == 0) {
-         continue;
-         }
-      else if (r < 0) {
+      if (r < 0) {
          if (!BIO_should_retry(bio)) {
-            /* add exception: "should retry" test failed. */
-            continue;
+            /*
+             * Hard error (e.g. the peer reset the connection): report
+             * it instead of retrying forever.
+             */
+            return -1;
             }
          /* "should retry" test succeeded. */
          /* check the reason for the retry and handle it appropriately here */
@@ -128,12 +132,16 @@ ssize_t read_from_stream(BIO* bio, char* buffer, ssize_t length) {
  */
 int write_to_stream(BIO* bio, char* buffer, ssize_t length) {
    ssize_t r = -1;
+
+   if (bio == NULL)
+      return -1;
+
    while (r < 0) {
       r = BIO_write(bio, buffer, length);
       if (r <= 0) {
          if (!BIO_should_retry(bio)) {
-            /* add exception: "should retry" test failed. */
-            continue;
+            /* hard error: report it instead of retrying forever */
+            return -1;
             }
          /* "should retry" test succeeded. */
          /* check the reason for the retry and handle it appropriately here */
@@ -160,16 +168,27 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
    //   const SSL_METHOD* method = TLSv1_client_method();
    const SSL_METHOD* method = SSLv23_client_method();
    ctx = ssldisc->ctx = SSL_CTX_new(method);
+   if (ctx == NULL) {
+      (void)tpdisc->exceptf(TP_EMEM, NULL, tpdisc);
+      return NULL;
+      }
    const long flags = SSL_OP_ALL | SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3;
    SSL_CTX_set_options(ctx, flags);
 
-   /* Load the trust store from the pem location in argv[2] */
+   /*
+    * Load the trust store: an explicit file or directory if one was
+    * configured, otherwise the OpenSSL library's own default locations.
+    */
    if (store_type == 'f')
       r = SSL_CTX_load_verify_locations(ctx, store_path, NULL);
-   else
+   else if (store_type == 'd')
       r = SSL_CTX_load_verify_locations(ctx, NULL, store_path);
+   else
+      r = SSL_CTX_set_default_verify_paths(ctx);
    if (r == 0) {
       /* Exception: Unable to load the trust store from store_path */
+      SSL_CTX_free(ctx);
+      ssldisc->ctx = NULL;
       (void)tpdisc->exceptf(TP_ETRUST, NULL, tpdisc);
       return NULL;
       }
@@ -178,6 +197,8 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
    bio = BIO_new_ssl_connect(ctx);
    if (bio == NULL) {
       /* Exception: Unable to allocate new bio. */
+      SSL_CTX_free(ctx);
+      ssldisc->ctx = NULL;
       (void)tpdisc->exceptf(TP_EMEM, NULL, tpdisc);
       return NULL;
       }
@@ -185,11 +206,47 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
    BIO_get_ssl(bio, &ssl);
    if (ssl == NULL) {
       /* Exception: Unable to get SSL pointer. */
+      BIO_free_all(bio);
+      SSL_CTX_free(ctx);
+      ssldisc->ctx = NULL;
       (void)tpdisc->exceptf(TP_EMEM, NULL, tpdisc);
       return NULL;
       }
    ssldisc->ssl = ssl;
    SSL_set_mode(ssl, SSL_MODE_AUTO_RETRY);
+
+   if (ssldisc->verify != 0) {
+      /*
+       * A verified connection needs the certificate to be issued for
+       * the host we asked for, not merely to chain to a trusted root.
+       * With SSL_VERIFY_PEER a failure aborts the handshake.
+       */
+      SSL_set_verify(ssl, SSL_VERIFY_PEER, NULL);
+#if OPENSSL_VERSION_NUMBER >= 0x10002000L
+      {
+      X509_VERIFY_PARAM *vpm = SSL_get0_param(ssl);
+      struct in_addr a4;
+#ifdef AF_INET6
+      struct in6_addr a6;
+      if (inet_pton(AF_INET6, host, &a6) == 1)
+         r = X509_VERIFY_PARAM_set1_ip_asc(vpm, host);
+      else
+#endif                                  /* AF_INET6 */
+      if (inet_pton(AF_INET, host, &a4) == 1)
+         r = X509_VERIFY_PARAM_set1_ip_asc(vpm, host);
+      else
+         r = X509_VERIFY_PARAM_set1_host(vpm, host, 0);
+      }
+#endif                                  /* OpenSSL >= 1.0.2 */
+      if (r == 0) {
+         BIO_free_all(bio);
+         SSL_CTX_free(ctx);
+         ssldisc->ctx = NULL;
+         ssldisc->ssl = NULL;
+         (void)tpdisc->exceptf(TP_EVERIFY, NULL, tpdisc);
+         return NULL;
+         }
+      }
 
    snprintf(sport, 8, "%d", port);
    sport[7] = 0;
@@ -203,23 +260,26 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
     */
    SSL_set_tlsext_host_name(ssl, host);
 
-   /* Attempt to connect */
-   if (BIO_do_connect(bio) <= 0) {
-      /* Exception: Unable to connect BIO. */
-      (void)tpdisc->exceptf(TP_ECONNECT, NULL, tpdisc);
-      return NULL;
-   }
-
-   /* perform the handshake */
-   if (BIO_do_handshake(bio) <= 0) {
-      /* Exception: Unable to connect BIO. */
-      (void)tpdisc->exceptf(TP_ECONNECT, NULL, tpdisc);
+   /* Attempt to connect and perform the handshake */
+   if (BIO_do_connect(bio) <= 0 || BIO_do_handshake(bio) <= 0) {
+      int e = TP_ECONNECT;
+      if ((ssldisc->verify != 0) && (SSL_get_verify_result(ssl) != X509_V_OK))
+         e = TP_EVERIFY;
+      BIO_free_all(bio);
+      SSL_CTX_free(ctx);
+      ssldisc->ctx = NULL;
+      ssldisc->ssl = NULL;
+      (void)tpdisc->exceptf(e, NULL, tpdisc);
       return NULL;
       }
 
    if ((ssldisc->verify != 0) && (SSL_get_verify_result(ssl) != X509_V_OK)) {
        /* valid/verified certificate is required but...*/
        /* Exception: Unable to verify connection result. */
+       BIO_free_all(bio);
+       SSL_CTX_free(ctx);
+       ssldisc->ctx = NULL;
+       ssldisc->ssl = NULL;
        (void)tpdisc->exceptf(TP_EVERIFY, NULL, tpdisc);
        return NULL;
        }
@@ -227,58 +287,13 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
    return bio;
 }
 
-#include <sys/stat.h>
-/*
- * Adapted from pathFind. Looks on the real path to find an executable.
- * Simplified and avoids circular library dependency for iconc's sake.
- */
-static int sslpathFind(char target[], char buf[], int n)
-   {
-   char *path;
-   register int i;
-   int res = 1;
-   struct stat sbuf;
-
-   if ((path = getenv("PATH")) == 0)
-      path = "";
-
-   while(res && *path) {
-#if UNIX
-      for (i = 0; *path && *path != ':' && *path != ';' ; ++i)
-#else
-      for (i = 0; *path && *path != ';' ; ++i)
-#endif
-         buf[i] = *path++;
-      if (*path)                        /* skip the ; or : separator */
-         ++path;
-      if (i == 0)                       /* skip empty fragments in PATH */
-         continue;
-#if UNIX
-      if (i > 0 && buf[i-1] != '/' && buf[i-1] != '\\' && buf[i-1] != ':')
-            buf[i++] = '/';
-#else                                   /* UNIX */
-      if (i > 0 && buf[i-1] != '/' && buf[i-1] != '\\')
-            buf[i++] = '\\';
-#endif                                  /* UNIX */
-      strcpy(buf + i, target);
-      res = stat(buf, &sbuf);
-      /* exclude directories (and any other nasties) from selection */
-      if (res == 0 && sbuf.st_mode & S_IFDIR)
-         res = -1;
-      }
-   if (res != 0)
-      *buf = 0;
-   return res == 0;
-   }
-
 /*
  * upgrade to use something in discipline?
- * returns 'f' for file, 'd' for directory, or NUL for error.
+ * returns 'f' for file, 'd' for directory, 's' for the OpenSSL
+ * library's default locations, or NUL for error.
  */
 char get_storepath(Tpdisc_t *tpdisc, char *store_path)
 {
-   char path_to_ssl[1024];
-
    /* use SSL_CERT_FILE if available */
    if ((getenv_r("SSL_CERT_FILE", store_path, 1023)) == 0)
       return 'f';
@@ -287,22 +302,15 @@ char get_storepath(Tpdisc_t *tpdisc, char *store_path)
    if ((getenv_r("SSL_CERT_DIR", store_path, 1023)) == 0)
       return 'd';
 
-   /* if openssl command line client is available, use its output */
-   if (sslpathFind("openssl", path_to_ssl, 1024) == 1) {
-      FILE *f;
-      f = popen("openssl version -a | grep OPENSSLDIR", "r");
-      if (fgets(path_to_ssl, 1023, f) == NULL) return '\0';
-      pclose(f);
-      if (sscanf(path_to_ssl, "OPENSSLDIR: \"%s\"", store_path) == 1) {
-         /* sscanf was OK */
-         return 'd';
-         }
-      /* else fall through to return a default string */
-      }
-
-   /* if /usr/local/ssl/certs/ is present, use it */
-   sprintf(store_path, "/usr/lib/ssl/certs");
-   return 'd';
+   /*
+    * Otherwise use the default trust store of the OpenSSL library we
+    * are linked with ('s' for system).  This used to run whatever
+    * "openssl" was first on PATH and parse its output, which trusted
+    * PATH, could overflow the path buffer, and described the command
+    * line tool's configuration rather than the library's.
+    */
+   store_path[0] = '\0';
+   return 's';
 }
 
 int sslconnect(PURI puri, Tpdisc_t* tpdisc)
@@ -328,10 +336,17 @@ int sslconnect(PURI puri, Tpdisc_t* tpdisc)
  */
 int sslclose(Tpdisc_t* tpdisc)
 {
-   int rv;
-   if ((rv = BIO_free(((Tpssldisc_t*)tpdisc)->bio)) == 0) {
-      /* Error unable to free BIO */
-      (void)tpdisc->exceptf(TP_EMEM, NULL, tpdisc);
+   Tpssldisc_t* ssldisc = (Tpssldisc_t*)tpdisc;
+
+   /* never free twice */
+   if (ssldisc->bio != NULL) {
+      BIO_free_all(ssldisc->bio);
+      ssldisc->bio = NULL;
+      ssldisc->ssl = NULL;
+      }
+   if (ssldisc->ctx != NULL) {
+      SSL_CTX_free(ssldisc->ctx);
+      ssldisc->ctx = NULL;
       }
    return 1;
 }
@@ -407,6 +422,11 @@ ssize_t sslreadln(void* buf, size_t maxlen, Tpdisc_t* tpdisc)
   ssize_t n, rc;
   char    c;
   char*   ptr = buf;
+
+  if (maxlen == 0) {
+    return -1;
+  }
+  *ptr = '\0';  /* callers get a valid string even on EOF or error */
 
   for (n=1; n<maxlen; n++) {
   again:
@@ -494,6 +514,17 @@ static Tpssldisc_t _tpdssl =
 };
 
 Tpdisc_t* TpdSSL = (Tpdisc_t *)&_tpdssl;
+
+/* The socket descriptor under an SSL connection, or -1 if there is none. */
+int _tpssl_fileno(Tpdisc_t *disc)
+{
+   BIO *bio = ((Tpssldisc_t *)disc)->bio;
+   int fd = -1;
+
+   if (bio == NULL || BIO_get_fd(bio, &fd) <= 0)
+      return -1;
+   return fd;
+}
 
 void _tpssl_setparam(Tpdisc_t *disc, int val){
    ((Tpssldisc_t *)disc)->verify = val;

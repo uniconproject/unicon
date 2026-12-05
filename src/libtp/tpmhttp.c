@@ -97,37 +97,55 @@ Tpresponse_t* httpend(Tp_t* tp)
   Tpresponse_t* resp;
   char buf[4096];
   char header[8192];
-  size_t nread;
   size_t nleft;
-  int i;
+  ssize_t n;
+  int i, sc;
 
   TPLEAVE(tp, WRITING);
 
   resp = (Tpresponse_t*)disc->memf(sizeof(Tpresponse_t), disc);
+  if (resp == NULL) {
+    return NULL;
+  }
   bzero(resp, sizeof(Tpresponse_t));
   resp->sc = TP_ERRCODE + TP_EREAD;
 
-  if (disc->readf(buf, 5, disc) < 0) {
+  n = disc->readf(buf, 5, disc);
+  if (n < 0) {
     return resp;
   }
 
-  if (memcmp("HTTP/", buf, 5) != 0) {
+  if (n < 5 || memcmp("HTTP/", buf, 5) != 0) {
     /* We're talking to HTTP/0.9, so pushback the bytes we read */
-    memcpy(tp->rbuf, buf, 5);
+    memcpy(tp->rbuf, buf, n);
+    tp->rptr = tp->rbuf;
+    tp->rlen = n;
     TPENTER(tp, READING);
     resp->sc = 200;
     resp->msg = _tpastrcpy("OK (HTTP/0.9)", disc);
     return resp;
   }
 
-  disc->readlnf(buf, sizeof(buf), disc);
+  if (disc->readlnf(buf, sizeof(buf), disc) <= 0) {
+    TPSET(tp, BAD);
+    return resp;
+  }
+
   /*
    * Manpage for sscanf says %n fills in an int, not a size_t.
+   * %n is only stored if the whole status line matched, so start
+   * from a known value and reject a status line without a code.
    */
-  sscanf(buf, "%*[0-9].%*[0-9] %d %n", &(resp->sc), &i);
-  nread = i;
+  i = -1;
+  sc = 0;
+  if (sscanf(buf, "%*[0-9].%*[0-9] %d %n", &sc, &i) < 1 || i < 0 ||
+      (size_t)i > strlen(buf)) {
+    TPSET(tp, BAD);
+    return resp;
+  }
+  resp->sc = sc;
 
-  resp->msg = _tptrimnewline(_tpastrcpy(buf+nread, disc));
+  resp->msg = _tptrimnewline(_tpastrcpy(buf+i, disc));
 
   header[0] = '\0';
   nleft = sizeof(header) - 1;
@@ -150,13 +168,14 @@ Tpresponse_t* httpend(Tp_t* tp)
       break;
     }
 
-    strncat(header, buf, nleft);
-    if (len < nleft) {
-      nleft -= len;
-    }
-    else {
-      header[sizeof(header) - 1] = '\0';
-      break;
+    /*
+     * Keep reading (and discarding) header lines once the buffer is
+     * full, so that what is left on the connection is the body.
+     */
+    if (nleft > 0) {
+      size_t blen = strlen(buf);
+      strncat(header, buf, nleft);
+      nleft -= (blen < nleft) ? blen : nleft;
     }
   }
 

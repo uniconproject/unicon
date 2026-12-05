@@ -1008,6 +1008,7 @@ dptr rec_structinate(dptr dp, char *name, int nfields, char *a[]);
 struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq, int status);
 int Mclose(struct MFile* mf);
 int Mpop_delete(struct MFile* mf, unsigned int msgnum);
+int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result);
 void Mstartreading(struct MFile* mf);
 #endif                                  /* Messaging */
 

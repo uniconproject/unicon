@@ -231,38 +231,17 @@ operator{*} ! bang(underef x -> dx)
                   }
                if (strcmp(mf->tp->uri.scheme, "pop") == 0) {
                   char buf[100];
-                  Tprequest_t req = {0, NULL, 0};
                   unsigned msgnum;
-                  long int msglen;
 
-                  req.args = buf;
                   msgnum = 1;
                   for (;;) {
-                     snprintf(buf, sizeof(buf), "%d", msgnum);
-                     if (mf->resp != NULL)
-                        tp_freeresp(mf->tp, mf->resp);
-
-                     req.type = LIST;
-                     mf->resp = tp_sendreq(mf->tp, &req);
-                     if (mf->resp->sc != 200)
-                        fail;
-
-                     if (sscanf(mf->resp->msg, "%*s %*d %ld", &msglen) < 1)
-                        runerr(1212, dx);
-                     tp_freeresp(mf->tp, mf->resp);
-
-                     Protect(reserve(Strings, msglen), runerr(0));
-                     StrLen(result) = msglen;
-                     StrLoc(result) = alcstr(NULL, msglen);
-
-                     req.type = RETR;
-                     mf->resp = tp_sendreq(mf->tp, &req);
-                     if (mf->resp->sc != 200)
-                        runerr(1212, dx);
-
-                     tp_read(mf->tp, StrLoc(result), (size_t)msglen);
-                     while (buf[0] != '.')
-                        tp_readln(mf->tp, buf, sizeof(buf));
+                     snprintf(buf, sizeof(buf), "%u", msgnum);
+                     switch (Mpop_retrieve(mf, buf, &result)) {
+                        case 1:  break;
+                        case 0:  fail;
+                        case -2: runerr(0);
+                        default: runerr(1212, dx);
+                        }
 
                      suspend result;
                      msgnum++;
@@ -959,6 +938,9 @@ operator{0,1} [] subsc(underef x -> dx,y)
                if (!cnv:C_string(y, c_y)) {
                   runerr(103, y);
                   }
+               if (mf == NULL) {
+                  fail;
+                  }
                if ((mf->resp == NULL) && !MFIN(mf, READING)){
                   Mstartreading(mf);
                   }
@@ -988,33 +970,11 @@ operator{0,1} [] subsc(underef x -> dx,y)
                   }
                else if (c_y[0] >= '0' && c_y[0] <= '9' &&
                         strcmp(mf->tp->uri.scheme, "pop") == 0) {
-                  Tprequest_t req = { LIST, NULL, 0 };
-                  char buf[100];
-                  buf[0]='\0';
-
-                  req.args = c_y;
-                  tp_freeresp(mf->tp, mf->resp);
-                  mf->resp = tp_sendreq(mf->tp, &req);
-                  if (mf->resp->sc != 200) {
-                     fail;
-                     }
-                  if (sscanf(mf->resp->msg, "%*s %*d %ld", &msglen) < 1) {
-                     runerr(1212, dx);
-                     }
-                  tp_freeresp(mf->tp, mf->resp);
-
-                  Protect(reserve(Strings, msglen), runerr(0));
-                  StrLen(result) = msglen;
-                  StrLoc(result) = alcstr(NULL, msglen);
-
-                  req.type = RETR;
-                  mf->resp = tp_sendreq(mf->tp, &req);
-                  if (mf->resp->sc != 200) {
-                     runerr(1212, dx);
-                     }
-                  tp_read(mf->tp, StrLoc(result), (size_t)msglen);
-                  while (buf[0] != '.') {
-                     tp_readln(mf->tp, buf, sizeof(buf));
+                  switch (Mpop_retrieve(mf, c_y, &result)) {
+                     case 1:  break;
+                     case 0:  fail;
+                     case -2: runerr(0);
+                     default: runerr(1212, dx);
                      }
                   return result;
                   }

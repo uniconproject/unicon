@@ -1103,6 +1103,9 @@ long long sock_now_ms           (void);
 int sock_write                  (int f, char *s, int n);
 struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
+#if !COMPILER
+void run_pending_traps          (void);
+#endif                                  /* !COMPILER */
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);

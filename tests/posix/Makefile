@@ -44,8 +44,14 @@ IGNORE=
 #   pktinfo     pktinfo=yes (destination address/TTL on receive) needs recvmsg();
 #               not implemented on NT, where the attribute fails.
 #   iconxbeside Tests the Unix shell header of icode files only.
+#   trapsig     fork() and SIGUSR1.
+#   trapedge    fork(), kill() and SIGUSR1/SIGURG.
 #
-WINSKIP=pty_uni tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside
+WINSKIP=pty_uni tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge
+
+# iconc still runs a trapped signal's handler inside the OS signal
+# handler: compiled code has no instruction loop where it could wait.
+CSKIP=trapsig
 
 BSDSKIP=pty_uni uxsocket
 

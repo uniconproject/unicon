@@ -127,6 +127,63 @@ AC_DEFUN([do_arg_with],
 
 ])
 
+# pkg-config is optional.  Without it, or when it does not know a module,
+# the checks that use it search for the library as they always have.
+AC_DEFUN([find_pkg_config],
+[
+  AC_ARG_VAR([PKG_CONFIG], [path to pkg-config, used to find X11 and FreeType])
+  AC_PATH_TOOL([PKG_CONFIG], [pkg-config])
+])
+
+#
+# do_pkg_lib_check: do_lib_check with the paths that pkg-config gives
+# $1 pkg-config module
+# $2 libname
+# $3 headers to check
+# $4 function to check in the library
+# $5 the symbol to define if the function/lib exists
+# --cflags go to CPPFLAGS, and --libs less its -l flags to LDFLAGS;
+# AC_SEARCH_LIBS adds -l$2, as in do_lib_check.  On success, sets
+# cv_lib$2=yes and pkg_cflags.  On failure, restores the flags and drops
+# the cached results, so that a do_lib_check that follows starts afresh.
+AC_DEFUN([do_pkg_lib_check],
+[
+AC_REQUIRE([find_pkg_config])
+cv_lib$2=no
+if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists $1 >/dev/null 2>&1 ; then
+	pkg_cflags=`$PKG_CONFIG --cflags $1 2>/dev/null | sed 's/ *$//'`
+	pkg_ldflags=
+	for pkg_flag in `$PKG_CONFIG --libs $1 2>/dev/null`
+	do
+		case $pkg_flag in
+		-l*) ;;
+		*) pkg_ldflags="${pkg_ldflags:+$pkg_ldflags }$pkg_flag" ;;
+		esac
+	done
+	AC_MSG_CHECKING([pkg-config flags for $1])
+	AC_MSG_RESULT([$pkg_cflags $pkg_ldflags])
+	save_flags([$pkg_cflags], [$pkg_ldflags])
+	AC_LANG_PUSH([C])
+	cv_libthislib_h=yes
+	AC_CHECK_HEADERS([$3], [], [cv_libthislib_h=no], [])
+	if test x$cv_libthislib_h != xno ;  then
+	  AC_SEARCH_LIBS([$4], [$2],
+	     [cv_lib$2=yes
+	      AC_DEFINE([$5], [1], [Define to 1 if you have lib $2])])
+	fi
+	AC_LANG_POP([C])
+	if test x$cv_lib$2 != xyes ;  then
+	   fail_and_restore([$2 from pkg-config $1])
+	   for ac_header in $3
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	   as_fn_unset ac_cv_search_$4
+	fi
+fi
+])
+
 AC_DEFUN([CHECK_ZLIB],
 [
   do_arg_with([zlib])
@@ -139,6 +196,15 @@ AC_DEFUN([CHECK_FREETYPE],
 [
 do_arg_with([freetype])
 
+# Take FreeType from pkg-config only when X11 came from there too, so
+# that FreeType and Xft come from the same place.
+if test "x$with_freetype" != "xno" -a "x$freetype_HOME" = "x" -a "x$xlib_pkg" = "xyes"; then
+  do_pkg_lib_check([freetype2], [freetype], [freetype/fttypes.h],
+			 [FT_Open_Face], [HAVE_LIBFREETYPE])
+  if test "x$cv_libfreetype" = "xyes" ; then
+    FREETYPE_CFLAGS=$pkg_cflags
+  fi
+fi
 
 if test "x$freetype_HOME" = "x" ; then
    FREETYPE_HOME=/usr/X11
@@ -161,7 +227,7 @@ else
 #   AC_PATH_PROG(FREETYPE_CONFIG,freetype-config,,[$freetype_HOME/bin:$PATH])
 fi
 
-if test "x$with_freetype" != "xno"; then
+if test "x$with_freetype" != "xno" -a "x$cv_libfreetype" != "xyes"; then
   ftsave_CPPFLAGS=$CPPFLAGS
 #  if test -n "$FREETYPE_CONFIG"; then
 #     FREETYPE_CFLAGS=`$FREETYPE_CONFIG --cflags`
@@ -320,8 +386,17 @@ AC_DEFUN([CHECK_XLIB],
 [
 do_arg_with([xlib])
 
+# xlib_pkg=yes tells the checks that follow that X11 came from pkg-config
+xlib_pkg=no
 if test "x$with_xlib" != "xno"; then
   if test "x$xlib_HOME" = "x" ; then
+    do_pkg_lib_check([x11], [X11], [X11/Xlib.h X11/Xos.h X11/Xutil.h X11/Xatom.h],
+		    [XAllocColorCells], [HAVE_LIBX11])
+    xlib_pkg=$cv_libX11
+  fi
+  if test "x$xlib_pkg" = "xyes" ; then
+    XLIB_HOME=
+  elif test "x$xlib_HOME" = "x" ; then
     XLIB_HOME=/usr/X11
     if test ! -f "${XLIB_HOME}/include/X11/Xlib.h" ; then
        XLIB_HOME=/usr/X11R6
@@ -339,8 +414,10 @@ if test "x$with_xlib" != "xno"; then
     XLIB_HOME=$xlib_HOME
   fi
 
-  do_lib_check([X11], [${XLIB_HOME}], [X11/Xlib.h X11/Xos.h X11/Xutil.h X11/Xatom.h],
+  if test "x$xlib_pkg" != "xyes" ; then
+    do_lib_check([X11], [${XLIB_HOME}], [X11/Xlib.h X11/Xos.h X11/Xutil.h X11/Xatom.h],
 		    [XAllocColorCells], [HAVE_LIBX11], [C])
+  fi
 fi
 ])
 
@@ -586,7 +663,12 @@ AC_DEFUN([CHECK_XFT],
 [
 do_arg_with([Xft])
 if test "x$with_Xft" != "xno"; then
-  do_lib_check([Xft], [${Xft_HOME}], [X11/Xft/Xft.h], [XftFontOpenPattern], [HAVE_LIBXFT], [C])
+  if test "x$Xft_HOME" = "x" -a "x$xlib_pkg" = "xyes" ; then
+    do_pkg_lib_check([xft], [Xft], [X11/Xft/Xft.h], [XftFontOpenPattern], [HAVE_LIBXFT])
+  fi
+  if test "x$cv_libXft" != "xyes" ; then
+    do_lib_check([Xft], [${Xft_HOME}], [X11/Xft/Xft.h], [XftFontOpenPattern], [HAVE_LIBXFT], [C])
+  fi
   #
   # Xft fontconfig patterns (FcPattern*) need libfontconfig at link time.
   #
@@ -598,15 +680,21 @@ fi
 ])
 
 # libXpm is usually installed next to libX11, so look where CHECK_XLIB
-# found that unless --with-xpm=DIR says otherwise.
+# found that (pkg-config, or a directory) unless --with-xpm=DIR says
+# otherwise.
 AC_DEFUN([CHECK_XPM],
 [
 do_arg_with([xpm])
 if test "x$with_xpm" != "xno"; then
+  if test "x$xpm_HOME" = "x" -a "x$xlib_pkg" = "xyes" ; then
+    do_pkg_lib_check([xpm], [Xpm], [X11/xpm.h], [XpmReadFileToPixmap], [HAVE_LIBXPM])
+  fi
   if test "x$xpm_HOME" = "x" ; then
     xpm_HOME=$XLIB_HOME
   fi
-  do_lib_check([Xpm], [${xpm_HOME}], [X11/xpm.h], [XpmReadFileToPixmap], [HAVE_LIBXPM], [C])
+  if test "x$cv_libXpm" != "xyes" ; then
+    do_lib_check([Xpm], [${xpm_HOME}], [X11/xpm.h], [XpmReadFileToPixmap], [HAVE_LIBXPM], [C])
+  fi
   if test "x$cv_libXpm" = "xyes" ; then
     # iconc compiles user programs that include <X11/xpm.h> and links -lXpm.
     # Those compiles do not see the -I/-L saved for this build. When the

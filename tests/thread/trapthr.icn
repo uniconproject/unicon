@@ -1,0 +1,65 @@
+#
+# A trapped signal's handler runs at an instruction boundary in one of
+# the program's threads, whichever gets there first, not inside the
+# thread the signal interrupted (issue #695).  A child process sends
+# SIGUSR1 again each time the handler acknowledges the last one.  The
+# main thread waits for a message, so the signals land on a blocked
+# thread and the two allocating threads must run the handler.
+#
+global M, n, N, ack, done
+
+procedure main()
+   local P, pid, W, m
+
+   if not (&features == "concurrent threads") then
+      stop("This program requires concurrent threads.")
+
+   N := 5000
+   n := 0
+   M := &current
+   m := mutex()
+   P := pipe() | stop("pipe() failed: ", &errortext)
+   trap("SIGUSR1", handler)
+   # Before the child can signal: the handler may run at the next
+   # instruction after fork() returns.
+   ack := P[2]
+
+   if (pid := fork()) = 0 then {
+      close(P[2])
+      every 1 to N do {
+         kill(getppid(), "SIGUSR1") | exit(1)
+         reads(P[1], 1) | exit(2)
+         }
+      exit(0)
+      }
+   close(P[1])
+
+   W := [thread work(m), thread work(m)]
+   (<<@) | stop("no message from the handler")
+   critical m: done := 1
+   every wait(!W)
+   close(ack)
+   wait(pid)
+   write("handled ", n, " of ", N)
+end
+
+procedure work(m)
+   local i, L, d
+   i := 0
+   repeat {
+      L := [i +:= 1, string(i), table(i), [1, 2, 3]]
+      if i % 100 = 0 then {
+         critical m: d := done
+         if \d then break
+         }
+      }
+end
+
+procedure handler(s)
+   local x
+   x := [s, s || "!", table(1)]
+   n +:= 1
+   writes(ack, x[1][-1])
+   flush(ack)
+   if n = N then n @>> M
+end

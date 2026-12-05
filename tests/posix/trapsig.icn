@@ -1,0 +1,46 @@
+#
+# A trapped signal's handler runs between instructions, not inside
+# whatever the program was doing when the signal arrived (issue #695).
+# A child sends SIGUSR1 again each time the handler acknowledges the
+# last one, while the parent allocates; every signal must be handled
+# once and the program must finish.
+#
+global n, ack
+
+procedure main()
+   local N, P, pid, i, L
+
+   N := 20000
+   n := 0
+   P := pipe() | stop("pipe() failed: ", &errortext)
+   trap("SIGUSR1", handler)
+   # Before the child can signal: the handler may run at the next
+   # instruction after fork() returns.
+   ack := P[2]
+
+   if (pid := fork()) = 0 then {
+      close(P[2])
+      every 1 to N do {
+         kill(getppid(), "SIGUSR1") | exit(1)
+         reads(P[1], 1) | exit(2)
+         }
+      exit(0)
+      }
+   close(P[1])
+
+   i := 0
+   while n < N & (i +:= 1) < 10^8 do
+      L := [i, string(i), table(i), [1, 2, 3]]
+
+   close(ack)
+   wait(pid)
+   write("handled ", n, " of ", N)
+end
+
+procedure handler(s)
+   local x
+   n +:= 1
+   x := [s, s || "!", table(n)]
+   writes(ack, x[1][-1])
+   flush(ack)
+end

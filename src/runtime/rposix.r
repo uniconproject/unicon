@@ -7003,11 +7003,39 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
 
 /*
  * Signals and trapping
+ *
+ * signal_dispatcher() is the handler trap() installs with the OS.  It
+ * may run between any two machine instructions of the interpreter, the
+ * allocator or the collector, so it must not run Unicon code there.  For
+ * a trapped signal it only marks the signal pending and sets ATTN_TRAP in
+ * the program's attention word (traps_attention without MultiProgram).
+ * The interpreter loop sees that at the next instruction boundary and
+ * calls run_pending_traps(), which runs the Unicon handler, in whichever
+ * of the program's threads gets there first.  A thread blocked in a
+ * system call that the signal does not end runs it when the call
+ * returns, unless another thread has run it by then.
+ *
+ * Like a POSIX pending signal, a signal that arrives again before its
+ * handler has run is handled once.  A handler is not entered again for
+ * its own signal while it runs; a signal that arrives meanwhile runs it
+ * again after it returns.
+ *
+ * The compiler (iconc) has no instruction loop to poll, so it still calls
+ * the handler from signal_dispatcher(), as do the fault signals, whose
+ * handler cannot be put off: returning to the faulting instruction would
+ * only raise the fault again.  A concurrent build without C11 atomics
+ * does too: the marks would be plain ints written here and read by other
+ * threads, and a signal could be lost.
  */
 
 #ifndef MultiProgram
 /* Systems don't have more than, oh, about 50 signals, eh? */
 static struct descrip handlers[41];
+#if !COMPILER
+static AtomicInt trap_pending[41];      /* set by signal_dispatcher() */
+static int trap_running[41];            /* handler running, MTX_HANDLERS */
+AtomicInt traps_attention;              /* polled by the interpreter */
+#endif                                  /* !COMPILER */
 
 void init_sighandlers()
 {
@@ -7020,8 +7048,11 @@ void init_sighandlers()
 void init_sighandlers(struct progstate *pstate)
 {
    int i;
-   for(i = 0; i < 41; i++)
+   for(i = 0; i < 41; i++) {
       pstate->Handlers[i] = nulldesc;
+      ATOMIC_STORE(pstate->Trap_pending[i], 0);
+      pstate->Trap_running[i] = 0;
+      }
 }
 #endif                                  /* MultiProgram */
 
@@ -7040,9 +7071,27 @@ struct descrip register_sig(int sig, struct descrip handler)
    return old;
 }
 
+/*
+ * Call the Unicon handler proc for signal sig.
+ */
+static void call_trap(struct descrip proc, int sig)
+{
+   char *p;
+   struct descrip val;
+
+   p = si_i2s(signalnames, sig);
+   StrLen(val) = strlen(p);
+   StrLoc(val) = p;
+   (void) calliconproc(proc, &val, 1);
+}
+
 void signal_dispatcher(int sig)
 {
    struct descrip proc;
+   int saved_errno = errno;
+#ifdef MultiProgram
+   struct progstate *ps = curpstate;
+#endif                                  /* MultiProgram */
 
    proc = handlers[sig];
 #ifdef MultiProgram
@@ -7065,6 +7114,7 @@ void signal_dispatcher(int sig)
           */
          curpstate->signal = sig;
          ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
+         errno = saved_errno;
          return;
          }
       else {
@@ -7074,29 +7124,131 @@ void signal_dispatcher(int sig)
           */
          signal(sig, SIG_DFL);
          raise(sig);
+         errno = saved_errno;
          return;
          }
 #else
       signal(sig, SIG_DFL);
       raise(sig);
+      errno = saved_errno;
       return;
 #endif                                  /* MultiProgram */
       }
 
-   {
-     char *p;
-     struct descrip val;
-     /* Invoke proc */
-     p = si_i2s(signalnames, sig);
-     StrLen(val) = strlen(p);
-     StrLoc(val) = p;
+#if !COMPILER
+   switch (sig) {
+#ifdef SIGILL
+   case SIGILL:
+#endif                                  /* SIGILL */
+#ifdef SIGBUS
+   case SIGBUS:
+#endif                                  /* SIGBUS */
+   case SIGFPE: case SIGSEGV:
+      break;
+   default:
+#if defined(Concurrent) && !defined(HAVE_C11_ATOMICS)
+      /*
+       * No atomic marks to share with the other threads.  Run the
+       * handler below, as the compiler does.
+       */
+      break;
+#else                                   /* Concurrent && !HAVE_C11_ATOMICS */
+      /*
+       * Leave the handler to the interpreter loop.  The pending mark is
+       * stored before the bit that makes the loop look for it.
+       */
+#ifdef MultiProgram
+      ATOMIC_STORE(ps->Trap_pending[sig], 1);
+      ATOMIC_OR(ps->attention, ATTN_TRAP);
+#else                                   /* MultiProgram */
+      ATOMIC_STORE(trap_pending[sig], 1);
+      ATOMIC_OR(traps_attention, 1);
+#endif                                  /* MultiProgram */
+      /* Restore signal just in case (for non-BSD systems) */
+      signal(sig, signal_dispatcher);
+      errno = saved_errno;
+      return;
+#endif                                  /* Concurrent && !HAVE_C11_ATOMICS */
+      }
+#endif                                  /* !COMPILER */
 
-     (void) calliconproc(proc, &val, 1);
-   }
+   call_trap(proc, sig);
 
    /* Restore signal just in case (for non-BSD systems) */
    signal(sig, signal_dispatcher);
+   errno = saved_errno;
 }
+
+#if !COMPILER
+/*
+ * Run the Unicon handlers of the signals signal_dispatcher() left
+ * pending.  Called by the interpreter loop at an instruction boundary,
+ * by whichever of the program's threads gets there first.  The
+ * attention bit is cleared before the pending marks are read, so a
+ * signal that arrives after a mark is read sets the bit again and is
+ * seen at the next boundary.
+ */
+void run_pending_traps(void)
+{
+   int sig, again;
+   struct descrip proc;
+#ifdef MultiProgram
+   struct progstate *ps = curpstate;
+   AtomicInt *pending = ps->Trap_pending;
+   int *running = ps->Trap_running;
+
+   ATOMIC_AND(ps->attention, ~ATTN_TRAP);
+#else                                   /* MultiProgram */
+   AtomicInt *pending = trap_pending;
+   int *running = trap_running;
+
+   ATOMIC_AND(traps_attention, 0);
+#endif                                  /* MultiProgram */
+   /*
+    * The clear is a read-modify-write: it reads the bit signal_dispatcher()
+    * set after storing the mark, and the fence makes that mark visible.
+    */
+   ATOMIC_FENCE_ACQUIRE();
+
+   for (sig = 1; sig < 41; sig++) {
+      if (!ATOMIC_LOAD(pending[sig]))
+         continue;
+      MUTEX_LOCKID(MTX_HANDLERS);
+      /*
+       * A handler already running for sig, in this thread or another,
+       * looks at the mark again when it returns.
+       */
+      if (running[sig] || !ATOMIC_LOAD(pending[sig])) {
+         MUTEX_UNLOCKID(MTX_HANDLERS);
+         continue;
+         }
+      running[sig] = 1;
+      ATOMIC_STORE(pending[sig], 0);
+      proc = handlers[sig];
+      MUTEX_UNLOCKID(MTX_HANDLERS);
+
+      /* trap(sig, &null) since the signal arrived drops it. */
+      if (!is:null(proc))
+         call_trap(proc, sig);
+
+      MUTEX_LOCKID(MTX_HANDLERS);
+      running[sig] = 0;
+      again = ATOMIC_LOAD(pending[sig]);
+      MUTEX_UNLOCKID(MTX_HANDLERS);
+      /*
+       * The signal came again while the handler ran.  Run it again at
+       * the next boundary, so the program still moves under a stream
+       * of signals.
+       */
+      if (again)
+#ifdef MultiProgram
+         ATOMIC_OR(ps->attention, ATTN_TRAP);
+#else                                   /* MultiProgram */
+         ATOMIC_OR(traps_attention, 1);
+#endif                                  /* MultiProgram */
+      }
+}
+#endif                                  /* !COMPILER */
 
 /*
  * Unbuffered low-level reads - perform exactly one read(2) except if

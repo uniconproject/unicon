@@ -151,6 +151,26 @@ to a Unicon table. Furthermore, records and classes that adhere to
 Unicon-encoding syntax but whose constructors do not exist in the calling 
 program will also be converted to Unicon tables. 
 
+\texttt{jtou()} finds a record or class constructor by name, using
+\texttt{proc()}, so the constructor must be invocable in the program
+that decodes the JSON.
+The linker leaves out a record or class that the program declares but
+never refers to, and in that case \texttt{jtou()} does not report an
+error: it produces a table that holds the
+\texttt{"\_\_unirecord\_\_"} or \texttt{"\_\_uniclass\_\_"} pair and
+the fields as ordinary entries.
+This happens, for example, when the JSON was written by another program
+and the decoding program never builds such a record or object itself.
+A program that rebuilds records or classes with \texttt{jtou()} should
+therefore declare each of them invocable, for example
+
+\begin{verbatim}
+invocable "R", "Person"
+\end{verbatim}
+
+\noindent
+or use \texttt{invocable all}.
+
 The Unicon table is a superset of what the JSON object can represent. 
 A JSON object is a dictionary which only supports string keys, while
 a Unicon table supports any valid Unicon type as a key. To support

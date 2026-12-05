@@ -844,12 +844,15 @@ struct progstate {
    /* Systems don't have more than, oh, about 50 signals, eh?
     * Currently in the system there is 40 of them            */
    struct descrip Handlers[41];
+   AtomicInt Trap_pending[41];  /* signal caught, handler not yet run */
+   int Trap_running[41];        /* handler running; under MTX_HANDLERS */
    /*int Inited; not used anymore */
    int signal;
    /*
     * ATTN_SIGNAL when signal is waiting to be reported, ATTN_INTERP when
-    * the running interpreter should switch to interp_1.  The loop tests
-    * this word once.  thread_call is not part of it.
+    * the running interpreter should switch to interp_1, ATTN_TRAP when a
+    * trapped signal's handler is waiting to run.  The loop tests this
+    * word once.  thread_call is not part of it.
     */
    AtomicInt attention;
    /*

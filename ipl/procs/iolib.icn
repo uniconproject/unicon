@@ -37,6 +37,12 @@
 #  other systems which fail to implement the -g option of the stty
 #  command.  Iolib.icn is also simpler and faster than itlib.icn.
 #
+#  Itlib.icn links this file and adds getspeed().  When a program
+#  links itlib, directly or through a file such as iscreen.icn, these
+#  routines set the tty's tabs option and pad output for terminals
+#  that need it, as itlib always has.  That lets a program link both
+#  libraries, e.g. ansi.icn (which links iolib) with iscreen.icn.
+#
 #  I want to thank Norman Azadian for suggesting the whole idea of
 #  combining itlib.icn and itlibdos.icn into one distribution, for
 #  suggesting things like letting drive specifications appear in DOS
@@ -172,12 +178,18 @@
 
 
 global tc_table, isDOS
+# getspeed() is in itlib.icn; it is &null unless the program links itlib.
+global getspeed, tty_speed
 record true()
 
 
 procedure check_features()
 
     initial {
+
+	if \getspeed then
+	    find("UNIX",&features) |
+		er("check_features","unix system required",1)
 
 	if find("UNIX",&features) then
 	    isDOS := &null
@@ -187,6 +199,16 @@ procedure check_features()
 
 	find("expressi",&features) |
 	    er("check_features","co-expressions not implemented - &$#!",1)
+
+	if \getspeed then
+	    system("/bin/stty tabs") |
+		er("check_features","can't set tabs option",1)
+    }
+
+    if \getspeed then {
+	# clumsy, clumsy, clumsy, and probably won't work on all systems
+	tty_speed := getspeed()
+	return "term characteristics reset; features check out"
     }
 
     return
@@ -416,8 +438,12 @@ procedure maketc_table(entry)
 		# Get rid of null padding information.  Iolib can't
 		# handle it (unlike itlib.icn).  Leave star in.  It
 		# indicates a real dinosaur terminal, and will later
-		# prompt an abort.
-		str := ="*" | ""; tab(many(&digits))
+		# prompt an abort.  With itlib linked, keep it for
+		# iputs().
+		if /getspeed then {
+		    str := ="*" | ""; tab(many(&digits))
+		}
+		else str := ""
 		decoded_value := Decode(str || tab(find(":")))
 	    }
 	    else if k := 1(move(2), ="#")
@@ -548,18 +574,51 @@ procedure iputs(cp, affcnt)
 
     # Writes cp to the screen.  Use this instead of writes() for
     # compatibility with itlib (a UNIX-only version which can handle
-    # albeit inelegantly) terminals that need padding.
+    # albeit inelegantly) terminals that need padding.  With itlib
+    # linked, pads the output.
 
-    static num_chars
-    initial num_chars := &digits ++ '.'
+    local baud_rates, char_rates, i, delay, PC, minimum_padding_speed, char_time
+
+    static num_chars, char_times
+
+    initial {
+	num_chars := &digits ++ '.'
+	char_times := table()
+	# Baud rates in decimal, not octal (as in termio.h)
+	baud_rates := [0,7,8,9,10,11,12,13,14,15,16]
+	char_rates := [0,333,166,83,55,41,20,10,10,10,10]
+	every i := 1 to *baud_rates do {
+	    char_times[baud_rates[i]] := char_rates[i]
+	}
+    }
 
     type(cp) == "string" |
 	er("iputs","you can't iputs() a non-string value!",10)
 
     cp ? {
-	if tab(many(num_chars)) & ="*" then
-	    stop("iputs:  iolib can't use terminals that require padding.")
+	if /getspeed then {
+	    if tab(many(num_chars)) & ="*" then
+		stop("iputs:  iolib can't use terminals that require padding.")
+	}
+	else {
+	    delay := tab(many(num_chars))
+	    if ="*" then {
+		delay *:= \affcnt |
+		    er("iputs","affected line count missing",6)
+	    }
+	}
 	writes(tab(0))
+    }
+
+    if (\delay, tty_speed ~= 0) then {
+	minimum_padding_speed := getval("pb")
+	if /minimum_padding_speed | tty_speed >= minimum_padding_speed then {
+	    PC := tc_table["pc"] | "\000"
+	    char_time := char_times[tty_speed] | (return "speed error")
+	    delay := (delay * char_time) + (char_time / 2)
+	    every 1 to delay by 10
+	    do writes(PC)
+	}
     }
 
     return

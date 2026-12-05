@@ -1,0 +1,148 @@
+#
+# Edge cases of trap() (issue #695): what trap() returns, removing a
+# handler, a second signal while a handler runs, the same signal while
+# its handler runs, a handler that fails, raises an error or exits, a
+# signal during a read that restarts, and a fault signal raised with
+# kill().  The output is the same whether the handler runs between
+# instructions or, as with iconc, inside the OS signal handler.
+#
+global log, depth, calls
+
+procedure main()
+   local old, P, pid, s, i
+
+   log := []
+   depth := 0
+   calls := 0
+
+   # trap() returns the handler it replaces.
+   write("1 ", image(trap("SIGUSR2", count)))
+   write("2 ", image(trap("SIGUSR2", count2)))
+   write("3 ", image(trap("SIGUSR2", &null)))
+   write("4 ", image(trap("SIGUSR2", &null)))
+
+   # Removing a handler restores the default.  SIGURG is ignored by
+   # default, so the program goes on and the old handler is not run.
+   trap("SIGURG", count)
+   raise("SIGURG")
+   trap("SIGURG", &null)
+   kill(getpid(), "SIGURG")
+   every 1 to 1000
+   write("5 ", *log, " ", image(log[1]))
+
+   # A different signal while a handler runs is handled inside it; the
+   # same signal again is handled once more after the handler returns.
+   log := []
+   trap("SIGUSR1", outer)
+   trap("SIGUSR2", inner)
+   raise("SIGUSR1")
+   write("6 ", list2s(log))
+   trap("SIGUSR1", &null)
+   trap("SIGUSR2", &null)
+
+   # A handler that fails changes nothing.
+   log := []
+   trap("SIGUSR1", fails)
+   raise("SIGUSR1")
+   write("7 ", list2s(log))
+   trap("SIGUSR1", &null)
+
+   # A handler that calls exit() ends the program with that status.
+   if (pid := fork()) = 0 then {
+      trap("SIGUSR1", leave)
+      kill(getpid(), "SIGUSR1")
+      every 1 to 100000
+      exit(0)
+      }
+   wait(pid) ? write("8 ", (tab(upto(' ') + 1), tab(0)))
+
+   # A signal while the program is blocked in a read that restarts: the
+   # handler has run by the time the program goes on, and the read gets
+   # its data.
+   log := []
+   P := pipe() | stop("pipe() failed: ", &errortext)
+   trap("SIGUSR1", count)
+   if (pid := fork()) = 0 then {
+      close(P[1])
+      delay(200)
+      kill(getppid(), "SIGUSR1")
+      delay(200)
+      writes(P[2], "x")
+      exit(0)
+      }
+   close(P[2])
+   s := reads(P[1], 1)
+   every 1 to 1000
+   write("9 ", image(s), " ", list2s(log))
+   wait(pid)
+   trap("SIGUSR1", &null)
+
+   # A trapped fault signal raised by kill() runs its handler too.
+   log := []
+   trap("SIGFPE", count)
+   kill(getpid(), "SIGFPE")
+   every 1 to 1000
+   write("10 ", list2s(log))
+   trap("SIGFPE", &null)
+
+   # A handler with a run-time error is turned into failure when &error
+   # allows it (iconc needs -fe, as for any error conversion).
+   log := []
+   trap("SIGUSR1", oops)
+   &error := 1
+   raise("SIGUSR1")
+   write("11 ", list2s(log), " ", &errornumber, " ", &error)
+   &error := 0
+   trap("SIGUSR1", &null)
+end
+
+# Send sig to this process and give the handler time to run.
+procedure raise(sig)
+   kill(getpid(), sig)
+   every 1 to 1000
+end
+
+procedure count(s)
+   put(log, s)
+end
+
+procedure count2(s)
+   put(log, s || "2")
+end
+
+procedure outer(s)
+   depth +:= 1
+   calls +:= 1
+   put(log, "outer" || calls || " in at depth " || depth)
+   if calls = 1 then {
+      raise("SIGUSR2")
+      raise("SIGUSR1")
+      }
+   put(log, "outer" || calls || " out")
+   depth -:= 1
+end
+
+procedure inner(s)
+   put(log, "inner depth " || depth)
+end
+
+procedure fails(s)
+   put(log, "fails")
+   fail
+end
+
+procedure oops(s)
+   put(log, "oops")
+   return 1 + "a"
+end
+
+procedure leave(s)
+   exit(3)
+end
+
+procedure list2s(L)
+   local s
+   s := ""
+   every s ||:= !L || ","
+   return s[1:-1] | ""
+end

@@ -792,11 +792,13 @@
 
 /*
  * Bits in progstate.attention.  The interpreter loads that one word per
- * instruction.  A pending signal and a switch to the instrumented
- * interpreter set their own bits.  thread_call is a separate global.
+ * instruction.  A signal to report to the monitor, a switch to the
+ * instrumented interpreter and a trapped signal whose handler is waiting
+ * to run set their own bits.  thread_call is a separate global.
  */
 #define ATTN_SIGNAL 1
 #define ATTN_INTERP 2
+#define ATTN_TRAP   4
 
 /*
  * Serial numbers.  Every list, set, table, record, pattern and

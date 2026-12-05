@@ -349,6 +349,7 @@ typedef struct _wdisplay {
 #ifdef XWindows
   char          name[MAXDISPLAYNAME];
   Display *     display;
+  Atom          net_frame_extents;      /* _NET_FRAME_EXTENTS, or None */
   GC            icongc;
   Colormap      cmap;
 #ifdef HAVE_LIBXFT

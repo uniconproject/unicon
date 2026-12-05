@@ -245,6 +245,8 @@ jobs:
         case "${{ matrix.cfg.os }}" in
            ubuntu*|debian*)
               apt-get update -q -y
+              # the graphics tests draw in Xvfb; Mesa renders 3D in software
+              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y xvfb libgl1-mesa-dri fonts-dejavu-core
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y build-essential make autotools-dev libc6 libgcc-s1 libgl1-mesa-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libglu1-mesa-dev libxft-dev libxpm-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev
@@ -253,16 +255,19 @@ jobs:
               dnf -y update
               dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
               dnf -y install openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel
+              dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            rocky*)
               dnf -y update
               dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
               dnf -y install openssl-devel libssh-devel freetype-devel libXft-devel libXpm-devel
+              dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            fedora*)
               dnf -y update
               dnf -y install gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
               dnf -y install openal-soft-devel freealut-devel libogg-devel libvorbis-devel openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel
+              dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            alpine*)
               apk update
@@ -460,6 +465,8 @@ jobs:
         # Easy way to install all dependencies
         sudo apt-get install -q -y devscripts equivs
         sudo mk-build-deps --install debian/control
+        # the graphics tests draw in Xvfb; Mesa renders 3D in software
+        sudo apt-get install -q -y xvfb libgl1-mesa-dri
 
     - name: Configure
       run: ./configure ${{ matrix.cfg.opt }}
@@ -542,6 +549,8 @@ jobs:
         sudo apt-get update -q -y
         sudo apt-get install -q -y devscripts equivs
         sudo mk-build-deps --install debian/control
+        # the graphics tests draw in Xvfb; Mesa renders 3D in software
+        sudo apt-get install -q -y xvfb libgl1-mesa-dri
 
     - name: Configure
       run: ./configure ${{ matrix.cfg.opt }}
@@ -883,6 +892,8 @@ jobs:
         sudo apt-get update -q -y
         sudo apt-get install -q -y build-essential fakeroot devscripts equivs dh-autoreconf
         sudo mk-build-deps --install debian/control
+        # the graphics tests draw in Xvfb; Mesa renders 3D in software
+        sudo apt-get install -q -y xvfb libgl1-mesa-dri
 
     - name: Configure
       run: ./configure ${{ matrix.cfg.opt }}

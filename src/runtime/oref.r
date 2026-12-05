@@ -1285,6 +1285,13 @@ operator{0,1} [] subsc(underef x -> dx,y)
 
             if (Blk(rd,Proc)->ndynam == -3) {
                   i = cvpos(y, (word)(Blk(rd,Proc)->nfields-2));
+                  /*
+                   * Test for failure before adjusting: adding 2 to
+                   *  CvtFail gives 0, which is not CvtFail any more and
+                   *  would index the field before the first.
+                   */
+                  if (i == CvtFail)
+                     fail;
                   i += 2;
                   }
                else {

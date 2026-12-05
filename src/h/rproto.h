@@ -1047,6 +1047,16 @@ void    hgrow           (union block *bp);
 void    hshrink         (union block *bp);
 int     rng_real        (double *dp);
 int     rng_index       (word n, word *ip);
+int     rng_assign      (struct descrip y);
+int     rng_kywd_asgn   (dptr x, struct descrip y);
+int     rng_save        (dptr x, dptr eng, word *lcg, word *kr);
+void    rng_undo        (dptr eng, word lcg, word kr);
+int     rng_refuses     (dptr x, struct descrip y);
+int     rng_peek        (dptr x, dptr y, dptr rv);
+#ifdef Concurrent
+void    rng_handoff     (struct b_coexpr *cp);
+void    rng_inherit     (struct threadstate *ts, struct b_coexpr *cp);
+#endif                                  /* Concurrent */
 C_integer iipow         (C_integer n1, C_integer n2, int *over_flowp);
 void    init            (char *name, int *argcp, char *argv[], int trc_init);
 int     kbhit           (void);
@@ -1440,6 +1450,14 @@ int   crypto_write   (struct CryptoFile *cf, char *buf, word len);
 int   crypto_read    (struct CryptoFile *cf, char **bufp, word *lenp);
 int   crypto_rand_open (struct CryptoFile *cf, char *name, char *prov);
 int   crypto_rand_fill (struct CryptoFile *cf, unsigned char *p, word n);
+int   crypto_rand_engine (dptr f, struct CryptoFile **cfp);
+int   crypto_rand_word (struct CryptoFile *cf, uword *wp);
+int   crypto_rand_state (struct CryptoFile *cf, word *vp);
+int   crypto_rand_seed_int (struct CryptoFile *cf, word v);
+int   crypto_rand_seedable (struct CryptoFile *cf);
+int   crypto_rand_seed_bytes (struct CryptoFile *cf, char *s, word n);
+int   crypto_rand_seed_str (struct CryptoFile *cf, char *s, word n);
+void  crypto_rand_follow (struct CryptoFile *cf);
 int   crypto_reads   (struct CryptoFile *cf, word maxlen,
                       char **bufp, word *lenp);
 int   crypto_close   (struct CryptoFile *cf);

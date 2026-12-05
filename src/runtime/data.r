@@ -188,6 +188,8 @@ struct descrip k_eventvalue = {D_Null}; /* &eventvalue */
 #if !ConcurrentCOMPILER
 struct descrip k_subject;               /* &subject */
 struct descrip kywd_ran = {D_Integer};  /* &random */
+struct descrip rng_engine = {D_Null};   /* engine behind ?x, or &null */
+word rng_lcg;                           /* built-in generator's parked state */
 struct descrip kywd_pos = {D_Integer};  /* &pos */
 #endif                                  /* ConcurrentCOMPILER */
 #endif                                  /* MultiProgram */
@@ -461,6 +463,7 @@ struct errtab errtab[] = {
    1316, "invalid cryptographic operation state",
    1317, "cryptographic material could not be loaded",
    1318, "random bytes unavailable",
+   1319, "random source cannot be seeded",
 
    1320, "TLS certificate expired",
    1321, "TLS untrusted CA",

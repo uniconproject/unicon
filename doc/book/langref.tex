@@ -650,6 +650,14 @@ assigned a different sequence for each execution but may be explicitly
 set for reproducible results. Each thread has its own instance of
 \texttt{\&random}; \ConcurrencyIssue setting it in one thread does
 not affect the random sequence produced by another thread.
+
+Assigning a random-number handle \texttt{r},
+as in \texttt{r := open("splitmix64", "e?"); \&random := r},
+makes \texttt{?x} draw from that \emph{engine} in the current thread
+(a new thread starts on its creator's engine);
+assigning an integer or string then seeds it, and assigning
+\texttt{\&null} returns to the built-in generator, which resumes
+where it left off. \texttt{\&random} is always an integer. See UTR 32.
 \bigskip\hrule\vspace{0.1cm}
 \noindent
 {\bf \&regions : integer* } \hfill {\bf region sizes}

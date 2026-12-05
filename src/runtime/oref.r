@@ -1098,6 +1098,17 @@ operator{0,1} [] subsc(underef x -> dx,y)
 #endif                                  /* Concurrent */
                      runerr(174, dx);
                      }
+                  /*
+                   * r["engine"] on an engine is r itself, as
+                   *  &random["engine"] is the installed engine.
+                   */
+                  if (cf->op == CRYPTO_OP_RAND &&
+                      strcasecmp(c_y, "engine") == 0) {
+#ifdef Concurrent
+                     MUTEX_UNLOCKID(peek_mtx);
+#endif                                  /* Concurrent */
+                     return dx;
+                     }
                   peek_rc = crypto_peek(cf, c_y, &result);
 #ifdef Concurrent
                   MUTEX_UNLOCKID(peek_mtx);
@@ -1394,10 +1405,41 @@ operator{0,1} [] subsc(underef x -> dx,y)
 
       default: {
          /*
-          * dx must either be a string or be convertible to one. Decide
-          *  whether a substring trapped variable can be created.
+          * An integer keyword: &random[s] reads the installed engine
+          *  (rng_peek() in rmisc.r); any keyword with an integer index
+          *  is subscripted as the string of its value.
           */
-         if is:variable(x) && is:string(dx) then {
+         if is:kywdint(x) then {
+            abstract {
+               return any_value
+               }
+            body {
+               C_integer ci;
+               word i;
+               int rc;
+
+               if (!cnv:C_integer(y, ci)) {
+                  if (cnv:integer(y, result))
+                     fail;
+                  rc = rng_peek(&x, &y, &result);
+                  if (rc == 0)
+                     return result;
+                  if (rc == -1)
+                     fail;
+                  if (rc != RngPeekNot)
+                     runerr(rc, result);
+                  runerr(101, y);
+                  }
+               if (!cnv:string(dx, result))
+                  runerr(114, dx);
+               i = cvpos(ci, StrLen(result));
+               if (i == CvtFail || i > StrLen(result))
+                  fail;
+               return string(1, (char *)&allchars[
+                  FromAscii(*(StrLoc(result)+i-1)) & 0xFF]);
+               }
+            }
+         else if is:variable(x) && is:string(dx) then {
             abstract {
                return new tvsubs(type(x))
                }

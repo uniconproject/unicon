@@ -680,6 +680,9 @@ void initalloc(word codesize)
 #if !ConcurrentCOMPILER
    postqual(&k_subject);
    postqual(&kywd_prog);
+   if (!is:null(rng_engine)) {
+      PostDescrip(rng_engine);
+      }
 #endif                                  /* ConcurrentCOMPILER */
 #endif                                  /* MultiProgram */
 
@@ -839,6 +842,9 @@ static void markthread(struct threadstate *tcp)
    if(!is:null(tcp->Kywd_ran)) {
       PostDescrip(tcp->Kywd_ran);
       }
+   if(!is:null(tcp->Rng_engine)) {
+      PostDescrip(tcp->Rng_engine);
+      }
    if(!is:null(tcp->K_current)) {
       PostDescrip(tcp->K_current);
       }
@@ -875,6 +881,9 @@ static void markcotls(struct threadstate *tcp)
       }
    if(!is:null(tcp->Kywd_ran)) {
       PostDescrip(tcp->Kywd_ran);
+      }
+   if(!is:null(tcp->Rng_engine)) {
+      PostDescrip(tcp->Rng_engine);
       }
    if(!is:null(tcp->K_errortext)) {
       PostDescrip(tcp->K_errortext);
@@ -1265,6 +1274,7 @@ static void markblock1(dptr dp)
          markblock(&(cp->outbox));
        if (!is:null(cp->cequeue))
          markblock(&(cp->cequeue));
+       PostDescrip(cp->rngeng);           /* null until a new thread takes it */
        if (cp->handdata!=NULL)
             markblock((cp->handdata));
 

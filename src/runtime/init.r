@@ -707,6 +707,8 @@ void init_threadstate( struct threadstate *ts)
 
    ts->Kywd_ran = zerodesc;
    IntVal(ts->Kywd_ran) = unicon_getrandom();
+   ts->Rng_engine = nulldesc;          /* rng_inherit() may install one */
+   ts->Rng_lcg = 0;
    ts->K_errornumber = 0;
    ts->K_level = 0;
    ts->T_errornumber = 0;

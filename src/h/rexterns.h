@@ -181,6 +181,8 @@ extern struct b_real realzero;          /* real zero block */
    extern int k_patindex;               /* index for pattern element */
 #endif                         /* Pattern Type */
    extern struct descrip kywd_ran;      /* descriptor for &random */
+   extern struct descrip rng_engine;    /* engine behind ?x, or &null */
+   extern word rng_lcg;                 /* built-in generator's parked state */
    extern struct descrip t_errorvalue;  /* tentative k_errorvalue value */
 
 #ifdef DescripAmpAllocated

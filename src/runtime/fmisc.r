@@ -3445,6 +3445,7 @@ function{0,1} spawn(x, blocksize, stringsize, stacksize, soft)
             /*
              * Activate thread x for the first time.
              */
+            rng_handoff(cp);            /* the thread starts on our engine */
             CREATE_CE_THREAD(cp, _stks_, "spawn()");
             }
 
@@ -3644,6 +3645,13 @@ function{*} Attrib(argv[argc])
                continue;
                }
 
+            /*
+             * An op=rand handle's other attributes are fixed at open().
+             */
+            if (cryptof->op == CRYPTO_OP_RAND && strcasecmp(nbuf, "seed") != 0) {
+               set_errortext(1316);
+               fail;
+               }
             if ((rc = crypto_setattr(cryptof, nbuf, v, vlen)) != 0) {
                set_errortext(rc);
                fail;

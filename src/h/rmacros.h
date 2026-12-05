@@ -30,6 +30,14 @@
 #define RandC         453816694 /* random seed additive constant */
 #define RanScale 4.65661286e-10 /* random scale factor = 1/(2^31-1) */
 
+/*
+ * Results of rng_assign() other than a run-time error number.
+ */
+#define RngAsgnInt   (-1)       /* store y as the built-in generator's state */
+#define RngAsgnDone  (-2)       /* handled: engine installed, removed or seeded */
+#define RngAsgnErr   (-3)       /* error already reported (err_msg) */
+#define RngPeekNot   (-2)       /* rng_peek(): not &random[s] */
+
 #define Pi 3.14159265358979323846264338327950288419716939937511
 
 /*
@@ -1456,6 +1464,8 @@
       #define kywd_pos       (curtstate->Kywd_pos)
       #define k_subject      (curtstate->ksub)
       #define kywd_ran       (curtstate->Kywd_ran)
+      #define rng_engine     (curtstate->Rng_engine)
+      #define rng_lcg        (curtstate->Rng_lcg)
       #define value_tmp      (curtstate->Value_tmp)
 
       #define k_current     (curtstate->K_current)

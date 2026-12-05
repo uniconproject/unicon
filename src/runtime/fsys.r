@@ -1549,6 +1549,7 @@ Deliberate Syntax Error
                if (cf == NULL) { set_errortext(rc); fail; }
                }
             else {
+               int seeded = 0;
                char provbuf[32], *prov = NULL;
                cf = calloc(1, sizeof(struct CryptoFile));
                if (cf == NULL) { set_errortext(1317); fail; }
@@ -1598,12 +1599,15 @@ Deliberate Syntax Error
                      prov = provbuf;
                      continue;
                      }
+                  if (strcasecmp(nbuf, "seed") == 0) {  /* once the source is open */
+                     seeded = 1;
+                     continue;
+                     }
                   if ((rc = crypto_setattr(cf, nbuf, v, vlen)) != 0) {
                      cryptofile_free(cf); set_errortext(rc); fail;
                      }
                   }
-               if (cf->op == CRYPTO_OP_MATERIAL ||
-                   (prov != NULL && cf->op != CRYPTO_OP_RAND)) {
+               if (cf->op == CRYPTO_OP_MATERIAL) {
                   cryptofile_free(cf); set_errortext(1316); fail;
                   }
 
@@ -1611,6 +1615,9 @@ Deliberate Syntax Error
                 * op=rand needs no key material: the target names the
                 *  generator ("default", "ctr-drbg", "hash-drbg", ...).
                 */
+               if ((seeded || prov != NULL) && cf->op != CRYPTO_OP_RAND) {
+                  cryptofile_free(cf); set_errortext(1316); fail;
+                  }
                if (cf->op == CRYPTO_OP_RAND) {
                   for (a = 0; a < n; a++)       /* a source takes no handle */
                      if (is:file(attr[a])) {
@@ -1618,6 +1625,17 @@ Deliberate Syntax Error
                         }
                   if ((rc = crypto_rand_open(cf, fnamestr, prov)) != 0) {
                      cryptofile_free(cf); set_errortext(rc); fail;
+                     }
+                  for (a = 0; seeded && a < n; a++) {
+                     tended struct descrip as;
+                     if (is:null(attr[a]) || is:file(attr[a])) continue;
+                     if (!cnv:string(attr[a], as)) continue;
+                     if (StrLen(as) < 5 || strncasecmp(StrLoc(as), "seed=", 5) != 0)
+                        continue;
+                     if ((rc = crypto_setattr(cf, "seed", StrLoc(as) + 5,
+                                              StrLen(as) - 5)) != 0) {
+                        cryptofile_free(cf); set_errortext(rc); fail;
+                        }
                      }
                   }
                else {

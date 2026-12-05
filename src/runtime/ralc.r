@@ -275,6 +275,7 @@ void ce_noqueues(struct b_coexpr *ep){
    ep->inbox = nulldesc;
    ep->outbox = nulldesc;
    ep->cequeue = nulldesc;
+   ep->rngeng = nulldesc;
    ep->handdata = NULL;
    INIT_SHARED(ep);
 }

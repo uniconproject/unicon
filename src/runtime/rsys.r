@@ -269,8 +269,12 @@ int getstrg(register char *buf, int maxi, dptr file)
          }
       l = tp_readln(mf->tp, buf, maxi);
       if (l <= 0) {
-         tp_free(mf->tp);
-         MFSTATE(mf, CLOSED);
+         /*
+          * End of file.  The connection is left for close() to tear
+          * down: freeing it here would leave mf->tp dangling for every
+          * later operation on the file (another read, reads, key,
+          * select, subscripting, ...).
+          */
          return -1;
          }
       if (buf[l-1] == '\n') {
@@ -279,7 +283,8 @@ int getstrg(register char *buf, int maxi, dptr file)
       else if ((buf[l-1] == '\0') && (l==maxi)) {
          return -2;
          }
-      if ((!(BlkD(*file,File)->status & Fs_Untrans)) && (buf[l-1] == '\r')) {
+      if ((l > 0) && (!(BlkD(*file,File)->status & Fs_Untrans)) &&
+          (buf[l-1] == '\r')) {
          l--;
          }
       return l;

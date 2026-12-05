@@ -88,7 +88,9 @@ skipOP: switch (op) {
              */
             if (gp == NULL || (gp->g_flag & ~F_Global) == 0) {
                gp = putglobal(id, F_Record, n, ++nrecords);
-               while (n--) {    /* loop reading field numbers and names */
+               while (n-- > 0) {    /* loop reading field numbers and names */
+                  if (feof(infile))
+                     quit("unexpected end of ucode in record declaration");
                   skipblank();
                   k = getdec();
                   putfield(getid(), gp, k);
@@ -97,7 +99,9 @@ skipOP: switch (op) {
                }
             else {
                lfatal(&lsspace[id], "inconsistent redeclaration");
-               while (n--) {
+               while (n-- > 0) {
+                  if (feof(infile))
+                     quit("unexpected end of ucode in record declaration");
                   skipblank();
                   newline();
                   }
@@ -118,7 +122,9 @@ skipOP: switch (op) {
          case Op_Global:        /* global variable declarations */
             n = getdec();       /* number of global declarations */
             newline();
-            while (n--) {       /* process each declaration */
+            while (n-- > 0) {   /* process each declaration */
+               if (feof(infile))
+                  quit("unexpected end of ucode in global declarations");
                skipblank();
                getdec();        /* throw away sequence number */
                k = getoct();    /* get flags */
@@ -352,7 +358,7 @@ static void scanfile(char *filename)
    int i, k, f, op, nrefs, flags;
    word id, procid;
    char *name;
-   struct gentry *gp, **rp;
+   struct gentry *gp = NULL, **rp;
 
    makename(inname, SourceDir, filename, U1Suffix);
 
@@ -388,7 +394,8 @@ static void scanfile(char *filename)
          case Op_Proc:
             procid = getid();
             newline();
-            gp = glocate(procid);
+            if ((gp = glocate(procid)) == NULL)
+               quit("procedure not in global table");
             locinit();
             nrefs = 0;
             break;
@@ -402,6 +409,8 @@ static void scanfile(char *filename)
          case Op_Var:
             k = getdec();
             newline();
+            if (k < 0 || k > nlocal)
+               quit("bad variable index in ucode");
             f = lltable[k].l_flag;
             if ((f & F_Global) && (f & F_Unref)) {
                lltable[k].l_flag = f & ~F_Unref;
@@ -410,10 +419,11 @@ static void scanfile(char *filename)
             break;
          case Op_End:
             newline();
-            if (nrefs > 0) {
+            if (nrefs > 0 && gp != NULL) {
                rp = (struct gentry **)tcalloc(nrefs + 1, sizeof(*rp));
                gp->g_refs = rp;
-               for (i = 0; i <= nlocal; i++)
+               /* never store more than the nrefs entries allocated */
+               for (i = 0; i <= nlocal && rp < gp->g_refs + nrefs; i++)
                   if ((lltable[i].l_flag & (F_Unref + F_Global)) == F_Global)
                      *rp++ = lltable[i].l_val.global;
                *rp = NULL;

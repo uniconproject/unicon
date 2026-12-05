@@ -194,7 +194,11 @@ int getdec()
       c = getc(infile);
       }
    while (c >= '0' && c <= '9') {
-      n = n * 10 + (c - '0');
+      /* stop at the largest int rather than overflow */
+      if (n > (INT_MAX - (c - '0')) / 10)
+         n = INT_MAX;
+      else
+         n = n * 10 + (c - '0');
       c = getc(infile);
       }
    nlflag = (c == '\n');
@@ -230,39 +234,53 @@ word getint(int j,word *wp)
    register int c;
    int over = 0;
    register word indx;
+   word lim;
    double result = 0;
    word lresult = 0;
    double radix;
    long iradix;
 
-   ++j;   /* incase we need to add a '\0' and make it into a string */
+   /*
+    * j is the length the ucode file gives for the digits that follow.
+    * Room is reserved for that many characters, a radix letter and a
+    * NUL; characters beyond that are read but not stored.
+    */
+   if (j < 0 || j > INT_MAX - 3)
+      quit("bad integer literal length in ucode");
+   j += 2;   /* incase we need to add a '\0' and make it into a string */
    if (lsfree + j >= stsize)
       lsspace = (char *)trealloc(lsspace, NULL, &stsize, 1, j, "string space");
    indx = lsfree;
+   lim = lsfree + j - 1;
 
    while ((c = getc(infile)) >= '0' && c <= '9') {
-      lsspace[indx++] = c;
+      if (indx < lim)
+         lsspace[indx++] = c;
       result = result * 10 + (c - '0');
-      lresult = lresult * 10 + (c - '0');
+      if (!over)
+         lresult = lresult * 10 + (c - '0');
       if (result >= (double)MaxLong) {
          over = 1;                      /* flag overflow */
          result = 0;                    /* reset to avoid fp exception */
          }
       }
    if (c == 'r' || c == 'R') {
-      lsspace[indx++] = c;
+      if (indx < lim)
+         lsspace[indx++] = c;
       radix = result;
       iradix = (long)result;
       lresult = 0;
       result = 0;
-      while ((c = getc(infile)) != 0) {
-         lsspace[indx++] = c;
+      while ((c = getc(infile)) != 0 && c != EOF) {
+         if (indx < lim)
+            lsspace[indx++] = c;
          if (isdigit(c) || isalpha(c))
             c = tonum(c);
          else
             break;
          result = result * radix + c;
-         lresult = lresult * iradix + c;
+         if (!over)
+            lresult = lresult * iradix + c;
          if (result >= (double)MaxLong) {
             over = 1;                   /* flag overflow */
             result = 0;                 /* reset to avoid fp exception */
@@ -285,50 +303,69 @@ word getint(int j,word *wp)
  */
 double getreal()
    {
+   /*
+    * The digits are collected in a buffer that grows as needed.  A real
+    * literal can have any number of digits, in a ucode file and in the
+    * source it came from; a fixed-size buffer here was overrun by one
+    * longer than the buffer.
+    */
+   static char *cbuf = NULL;
+   static size_t cap = 0;
+   size_t len = 0, ep;
    double n;
-   register int c, d, e;
+   register int c;
+   long d, e;
    int esign;
-   register char *s, *ep;
-   char cbuf[128];
 
-   s = cbuf;
+#define RealPut(ch) do { \
+   if (len + 1 >= cap) { \
+      cap = cap ? cap * 2 : 128; \
+      if ((cbuf = (char *)realloc(cbuf, cap)) == NULL) \
+         quit("out of memory for real literal"); \
+      } \
+   cbuf[len++] = (ch); \
+   } while (0)
+
    d = 0;
    while ((c = getc(infile)) == '0')
       ;
    while (c >= '0' && c <= '9') {
-      *s++ = c;
-      d++;
+      RealPut(c);
+      if (d < 1000000)
+         d++;
       c = getc(infile);
       }
    if (c == '.') {
-      if (s == cbuf)
-         *s++ = '0';
-      *s++ = c;
+      if (len == 0)
+         RealPut('0');
+      RealPut(c);
       while ((c = getc(infile)) >= '0' && c <= '9')
-         *s++ = c;
+         RealPut(c);
       }
-   ep = s;
+   ep = len;
    if (c == 'e' || c == 'E') {
-      *s++ = c;
+      RealPut(c);
       if ((c = getc(infile)) == '+' || c == '-') {
          esign = (c == '-');
-         *s++ = c;
+         RealPut(c);
          c = getc(infile);
          }
       else
          esign = 0;
       e = 0;
       while (c >= '0' && c <= '9') {
-         e = e * 10 + c - '0';
-         *s++ = c;
+         if (e < 1000000)               /* far past LogHuge already */
+            e = e * 10 + c - '0';
+         RealPut(c);
          c = getc(infile);
          }
       if (esign) e = -e;
       e += d - 1;
-      if (abs(e) >= LogHuge)
-         *ep = '\0';
+      if (labs(e) >= LogHuge)
+         len = ep;
       }
-   *s = '\0';
+   RealPut('\0');
+#undef RealPut
    n = atof(cbuf);
    nlflag = (c == '\n');
    return n;
@@ -358,11 +395,17 @@ word getstrlit(register int l)
    {
    register word indx;
 
+   if (l < 0 || l > INT_MAX - 2)
+      quit("bad string literal length in ucode");
    if (lsfree + l >= stsize)
       lsspace = (char *)trealloc(lsspace, NULL, &stsize, 1, l, "string space");
    indx = lsfree;
-   while (!nlflag && l--)
-      lsspace[indx++] = getoct();
+   /*
+    * The caller records l as the literal's length, so fill all l
+    * characters even if the line or the file ends before that.
+    */
+   while (l-- > 0)
+      lsspace[indx++] = (nlflag || feof(infile)) ? 0 : getoct();
    if (indx >= stsize)
       lsspace = (char *)trealloc(lsspace, NULL, &stsize, 1, 1,
          "string space");

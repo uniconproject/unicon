@@ -72,9 +72,19 @@ trealloc(pointer table,      /* table to be realloc()ed */
    word i;
    char *new_tbl;
 
-   new_size = (*size * 3) / 2;
-   if (new_size - *size < min_units)
-      new_size = *size + min_units;
+   /*
+    * Compute the new size in a word, and refuse one that the table's
+    * unsigned size, or the byte count, cannot represent: a size that
+    * wrapped around would leave the table smaller than its callers think.
+    */
+   if (min_units < 0)
+      quitf("out of memory for %s", tbl_name);
+   new_size = ((word)*size * 3) / 2;
+   if (new_size - (word)*size < min_units)
+      new_size = (word)*size + min_units;
+   if (new_size > (word)(UINT_MAX / 2) || unit_size <= 0 ||
+       new_size > MaxLong / unit_size)
+      quitf("out of memory for %s", tbl_name);
    num_bytes = new_size * unit_size;
 
 #if IntBits == 16
@@ -103,11 +113,13 @@ trealloc(pointer table,      /* table to be realloc()ed */
     * The reason is that the string table, at least, is at present believed
     * to leave behind some live pointers after a trealloc.
     */
-   if ((new_tbl = (char *)malloc((unsigned)num_bytes)) == 0)
+   if ((new_tbl = (char *)malloc((size_t)num_bytes)) == 0)
       quitf("out of memory for %s", tbl_name);
-   memcpy(new_tbl, table, *size * unit_size);
+   memcpy(new_tbl, table, (size_t)*size * unit_size);
    {
    struct freedchunk *p = malloc(sizeof(struct freedchunk));
+   if (p == NULL)
+      quitf("out of memory for %s", tbl_name);
    p->p = (char *)table;
    p->next = freedchunks;
    freedchunks = p;

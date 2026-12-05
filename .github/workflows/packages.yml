@@ -566,6 +566,180 @@ jobs:
         UC: unicon
         UDB: udb
 
+  # FreeBSD has no container image, so each release builds in a vmactions
+  # VM, as in build.yml's FreeBSD job. freebsd/build-pkg.sh runs make
+  # install into a stage directory and pkg create, once per virtual
+  # machine: unicon and unicon-nographics, which conflict. pkg repo
+  # indexes the pair. repo-freebsd-* is the unsigned pkg repository the
+  # Pages site publishes, as repo-arch-* is for pacman. A package is tied
+  # to one major release (its ABI is FreeBSD:<major>:amd64), so each
+  # supported major gets its own build.
+  # continue-on-error: Pages publishes only after this whole workflow
+  # succeeds, and a FreeBSD VM failure should not hold back the deb, rpm
+  # and pacman repositories.
+  FreeBSD:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.cfg.name }}
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        - { release: '14.4', name: 'FreeBSD-14_amd64' }
+        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    - name: Start FreeBSD VM
+      uses: vmactions/freebsd-vm@v1.4.4
+      with:
+        release: ${{ matrix.cfg.release }}
+        usesh: true
+        # Base cc and base OpenSSL, as the ports tree builds. The graphics,
+        # audio and ODBC libraries are the ones debian/control builds with.
+        prepare: |
+          pkg install -y autoconf gmake git pkgconf libssh \
+            libX11 libXft libXpm freetype2 png jpeg-turbo mesa-libs libGLU \
+            openal-soft freealut libogg libvorbis unixODBC
+
+    - name: Package
+      shell: freebsd {0}
+      run: |
+        cd $GITHUB_WORKSPACE
+        git config --global --add safe.directory $GITHUB_WORKSPACE
+        export UNICON_PKG_REV="${GITHUB_RUN_NUMBER}.$(printf %.12s "$GITHUB_SHA")"
+        rm -rf freebsd-repo
+        unset UNICON_CONFIGURE_EXTRA
+        sh freebsd/build-pkg.sh freebsd-repo
+        UNICON_CONFIGURE_EXTRA="--disable-graphics --disable-audio" sh freebsd/build-pkg.sh freebsd-repo
+        # Unsigned, like the other dev repositories.
+        pkg repo freebsd-repo
+        ls -l freebsd-repo
+
+    # freebsd shell steps run over ssh, and the workspace is not copied
+    # back to the runner after each one. Pull the repository out for
+    # upload-artifact.
+    - name: Copy the packages out of the VM
+      run: |
+        set -euo pipefail
+        mkdir -p freebsd-repo
+        rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/freebsd-repo/" freebsd-repo/
+        ls -l freebsd-repo
+
+    - name: Publish
+      uses: actions/upload-artifact@v6
+      with:
+        name: freebsd-${{ matrix.cfg.name }}
+        # Not packagesite.pkg or data.pkg, which pkg repo also names .pkg.
+        path: freebsd-repo/unicon*.pkg
+        if-no-files-found: error
+
+    - name: Publish pkg repo
+      uses: actions/upload-artifact@v6
+      with:
+        name: repo-freebsd-${{ matrix.cfg.name }}
+        path: freebsd-repo/*
+        if-no-files-found: error
+
+  # Installs from that pkg repository on a fresh VM that has none of the
+  # build dependencies, so a library the package fails to depend on shows
+  # up here. pkg fetches the dependencies from the FreeBSD repository.
+  # Then the suite runs against the installed copy, as in the Deb and Rpm
+  # jobs.
+  FreeBSD-install:
+    needs: FreeBSD
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    name: ${{ matrix.cfg.name }} install and test
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        - { release: '14.4', name: 'FreeBSD-14_amd64' }
+        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    # Before the VM starts, so the repository is copied in with the checkout.
+    - name: Download pkg repo
+      uses: actions/download-artifact@v6
+      with:
+        name: repo-freebsd-${{ matrix.cfg.name }}
+        path: freebsd-repo
+
+    - name: Start FreeBSD VM
+      uses: vmactions/freebsd-vm@v1.4.4
+      with:
+        release: ${{ matrix.cfg.release }}
+        usesh: true
+        # Only what running the suite needs. cc is in base. Xvfb, Mesa's
+        # software GLX and DejaVu fonts let the graphics suite check the
+        # installed graphics package's pixels, 3D included.
+        prepare: |
+          pkg install -y gmake xorg-vfbserver mesa-dri dejavu
+
+    - name: Install and test
+      shell: freebsd {0}
+      run: |
+        cd $GITHUB_WORKSPACE
+        mkdir -p /usr/local/etc/pkg/repos
+        printf 'unicon-dev: { url: "file://%s/freebsd-repo", signature_type: "none" }\n' \
+          "$GITHUB_WORKSPACE" > /usr/local/etc/pkg/repos/unicon-dev.conf
+        pkg update -f
+        pkg install -y unicon
+        # The graphics package really was built with X11.
+        pkg query '%dn' unicon | grep -qx libX11
+        # A display for the graphics suite, which skips itself without one.
+        Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp > /tmp/xvfb.log 2>&1 &
+        xvfb=$!
+        trap 'kill $xvfb 2>/dev/null' EXIT
+        i=0
+        while [ ! -S /tmp/.X11-unix/X99 ]; do
+          i=$((i + 1))
+          if [ $i -gt 30 ]; then
+            cat /tmp/xvfb.log
+            echo "::error::Xvfb did not start"
+            exit 1
+          fi
+          sleep 1
+        done
+        # Installed package provides unicon and udb on PATH. tests/udb
+        # otherwise runs ../../bin/udb, which this job never builds.
+        export DISPLAY=:99 UC=unicon UDB=udb
+        # Test runs the suite; Report then prints the diffs and the summary.
+        gmake -C tests Test > test-run.log 2>&1 || true
+        cat test-run.log
+        gmake -C tests Report > test-report.txt 2>&1 || true
+        cat test-report.txt
+        sh config/scripts/ci-check-test-report.sh test-report.txt
+        # The graphics suite really ran rather than skipped.
+        if ! awk '$1 == "graphics" && $2 > 0 { ok = 1 } END { exit !ok }' test-report.txt; then
+          echo "::error::the graphics tests did not run under Xvfb"
+          exit 1
+        fi
+        kill $xvfb 2>/dev/null || true
+        trap - EXIT
+        unset DISPLAY
+        # unicon-nographics in its place: no X11 dependency, and it runs.
+        pkg delete -y unicon
+        pkg install -y unicon-nographics
+        if pkg query '%dn' unicon-nographics | grep -qx libX11; then
+          echo "::error::unicon-nographics depends on libX11"
+          exit 1
+        fi
+        mkdir -p /tmp/nographics
+        cd /tmp/nographics
+        printf 'procedure main()\n   write("hello")\nend\n' > hello.icn
+        unicon -s hello.icn
+        test "$(./hello)" = hello
+
   # One orig tarball, per-suite .dsc, and rpm trees for the local reprepro
   # and createrepo repos. Channel (dev/rc/release) is chosen when publishing,
   # not here; master is dev, a tag containing "rc" is rc, any other tag is

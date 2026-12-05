@@ -1,18 +1,21 @@
 #!/bin/bash
 # Build the unsigned development repositories published on GitHub Pages.
 #
-#   publish-unsigned-dev.sh <repo-incoming> <arch-artifacts> <out> <base-url>
+#   publish-unsigned-dev.sh <repo-incoming> <arch-artifacts> <out> <base-url> [freebsd-artifacts]
 #
-# Writes <out>/deb, <out>/rpm, <out>/arch, and <out>/cachyos. On the
-# Pages site <out> is pkgs/, so the public trees are /unicon/pkgs/deb
-# and so on.
+# Writes <out>/deb, <out>/rpm, <out>/arch, <out>/cachyos and
+# <out>/freebsd. On the Pages site <out> is pkgs/, so the public trees
+# are /unicon/pkgs/deb and so on.
 #
 # repo-incoming is the layout from assemble-repo-incoming.sh (deb/ and rpm/).
 # It may be missing. arch-artifacts is a directory of repo-arch-* folders
 # produced by repo-add in the Arch and CachyOS jobs. It may be missing.
+# freebsd-artifacts is a directory of repo-freebsd-* folders produced by
+# pkg repo in the FreeBSD jobs, one per major release. It may be missing.
 #
 # Only the dev component is published, and nothing is signed. apt is
-# expected to use Trusted: yes, dnf gpgcheck=0, pacman SigLevel = Never.
+# expected to use Trusted: yes, dnf gpgcheck=0, pacman SigLevel = Never,
+# pkg signature_type: "none".
 # Signed rc/stable/13.3 repositories are a separate, later step.
 
 set -euo pipefail
@@ -25,10 +28,11 @@ incoming=${1:-}
 arch_artifacts=${2:-}
 out=${3:-}
 base=${4:-https://uniconproject.github.io/unicon}
+freebsd_artifacts=${5:-}
 base=${base%/}
 
 if [[ -z "$out" ]]; then
-   echo "usage: $0 <repo-incoming> <arch-artifacts> <out> [base-url]" >&2
+   echo "usage: $0 <repo-incoming> <arch-artifacts> <out> [base-url] [freebsd-artifacts]" >&2
    exit 1
 fi
 
@@ -38,11 +42,14 @@ fi
 if [[ -n "$arch_artifacts" && -d "$arch_artifacts" ]]; then
    arch_artifacts=$(cd "$arch_artifacts" && pwd)
 fi
+if [[ -n "$freebsd_artifacts" && -d "$freebsd_artifacts" ]]; then
+   freebsd_artifacts=$(cd "$freebsd_artifacts" && pwd)
+fi
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
 write_client_files() {
-   mkdir -p "$out/deb" "$out/rpm" "$out/arch" "$out/cachyos"
+   mkdir -p "$out/deb" "$out/rpm" "$out/arch" "$out/cachyos" "$out/freebsd"
    cat > "$out/deb/unicon-dev.sources" <<EOF
 # Unsigned development builds from master. Suites must be your distro
 # codename: bookworm, trixie, jammy, noble, or resolute.
@@ -98,6 +105,15 @@ EOF
 [unicon-dev]
 Server = ${base}/pkgs/cachyos/\$arch
 SigLevel = Never
+EOF
+   # pkg expands VERSION_MAJOR and ARCH (14, amd64), so one file serves
+   # every release. It goes in /usr/local/etc/pkg/repos/.
+   cat > "$out/freebsd/unicon-dev.conf" <<EOF
+unicon-dev: {
+  url: "${base}/pkgs/freebsd/\${VERSION_MAJOR}/\${ARCH}",
+  signature_type: "none",
+  enabled: yes
+}
 EOF
 }
 
@@ -216,6 +232,24 @@ publish_pacman() {
    done
 }
 
+# repo-freebsd-FreeBSD-15_amd64 -> freebsd/15/amd64. An artifact cannot
+# hold the ':' of an ABI string (FreeBSD:15:amd64), so the path is the
+# major release and the architecture, which the client file expands.
+publish_freebsd() {
+   local dir base major arch
+   [[ -n "$freebsd_artifacts" && -d "$freebsd_artifacts" ]] || return 0
+   for dir in "$freebsd_artifacts"/repo-freebsd-FreeBSD-*; do
+      [[ -d "$dir" ]] || continue
+      base=$(basename "$dir")
+      base=${base#repo-freebsd-FreeBSD-}
+      major=${base%%_*}
+      arch=${base#*_}
+      mkdir -p "$out/freebsd/$major/$arch"
+      cp -a "$dir"/. "$out/freebsd/$major/$arch/"
+      echo "pkg freebsd/$major/$arch <- $(basename "$dir")"
+   done
+}
+
 write_client_files
 
 ch=dev
@@ -229,4 +263,5 @@ else
    publish_rpm
 fi
 publish_pacman
+publish_freebsd
 echo "unsigned dev repos under $out"

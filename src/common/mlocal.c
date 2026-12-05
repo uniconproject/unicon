@@ -119,6 +119,10 @@ char *relfile(char *prog, char *mod) {
          strcpy(baseloc, buf);
    }
 
+   if (strlen(baseloc) + strlen(mod) + 2 > sizeof(buf)) {
+      fprintf(stderr, "location of %s is too long\n", prog);
+      exit(EXIT_FAILURE);
+      }
    strcpy(buf, baseloc);                /* start with base location */
    strcat(buf, mod);                    /* append adjustment */
 
@@ -164,6 +168,10 @@ char *unirootfile(char *prog, char *mod) {
      */
     mod += 6;
     rv = malloc(strlen(uniroot+18) + strlen(mod) + 1);
+    if (rv == NULL) {
+       fprintf(stderr, "out of memory\n");
+       exit(EXIT_FAILURE);
+       }
     strcpy(rv, uniroot+18);
     strcat(rv, mod);
     return rv;
@@ -183,7 +191,8 @@ static char *findexe(char *name, char *buf, size_t len) {
    int n;
    char *s;
 
-   if (name == NULL)
+   /* name is argv[0], which can be any length; it has to fit in buf */
+   if (name == NULL || strlen(name) >= len)
       return NULL;
 
    /* if name does not contain a slash, search $PATH for file */

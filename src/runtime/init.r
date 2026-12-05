@@ -485,13 +485,17 @@ static FILE *readhdr(char *name, struct header *hdr)
 #ifdef Header
 
 #ifdef ShellHeader
-   char pathbuf[512];
+   /*
+    * Room for any path: tname can be MaxPath long, and so can the
+    * current directory that pathFind() starts from.
+    */
+   char pathbuf[MaxPath];
    int offset;
    struct stat sbuf;
    int rv;
    FILE *ftmp;
 
-   if ((rv = pathFind(tname, pathbuf, 150)) == 0)
+   if ((rv = pathFind(tname, pathbuf, sizeof(pathbuf))) == 0)
      error(name, errmsg);
    if (stat(pathbuf, &sbuf) != 0)
      error(name, errmsg);

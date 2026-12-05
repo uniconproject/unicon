@@ -2513,27 +2513,90 @@ int getvisual(wbp w, char *answer)
 }
 /*
  * getpos() - update the window state's notion of its current position
+ *
+ * pos names the upper-left corner of the window's frame, the window
+ * manager's title bar and border, as on Windows.  That is the corner
+ * that setting pos places: XMoveWindow() on a top-level window moves it
+ * so its frame lands at (x,y), under the default NorthWest gravity.  So
+ * reading pos gives back what was set.  The frame is taken from
+ * _NET_FRAME_EXTENTS when the window manager sets it, since that is
+ * what it places by, and a frame window may have invisible borders
+ * around it; otherwise from the outermost ancestor below the root,
+ * whose position is that of the outer corner of its border.  With no
+ * window manager that is the window itself.  A child window's pos stays
+ * where its origin is on the screen.
  */
 int getpos(wbp w)
 {
-   Window garbage1, garbage2;
-   int root_x, root_y, win_x, win_y;
-   unsigned int key_buttons;
+   Window child, root, parent, top, *kids;
+   Display *dpy;
+   int root_x, root_y, x, y;
+   unsigned int nkids, width, height, bw, depth;
    wsp ws = w->window;
 
    if (!ws->win) return Failed;
+   dpy = ws->display->display;
    /*
-    * This call is made because it is guaranteed to generate
-    * a synchronous request of the server, not just ask Xlib
-    * what the window position was last it knew.
+    * XTranslateCoordinates() makes a synchronous request of the server,
+    * rather than ask Xlib where the window was last it knew.
     */
-   if (XQueryPointer(ws->display->display, ws->win, &garbage1, &garbage2,
-                     &root_x, &root_y, &win_x, &win_y, &key_buttons) ==
-       False) {
+   if (!XTranslateCoordinates(dpy, ws->win, DefaultRootWindow(dpy), 0, 0,
+                              &root_x, &root_y, &child))
       return Failed;
+
+   if (!ws->parent) {
+      Atom type, net_frame_extents;
+      int format;
+      unsigned long n, after;
+      unsigned char *prop = NULL;
+
+      /*
+       * An atom belongs to one display.  The value is cached on the
+       * display, which alc_display() zeroes, so None means not yet.
+       */
+      net_frame_extents = ws->display->net_frame_extents;
+      if (net_frame_extents == None) {
+         net_frame_extents = XInternAtom(dpy, "_NET_FRAME_EXTENTS", False);
+         ws->display->net_frame_extents = net_frame_extents;
+         }
+      if (XGetWindowProperty(dpy, ws->win, net_frame_extents, 0, 4, False,
+                             XA_CARDINAL, &type, &format, &n, &after,
+                             &prop) == Success && prop != NULL &&
+          type == XA_CARDINAL && format == 32 && n == 4) {
+         /* left, right, top, bottom */
+         long *ext = (long *)prop;
+         root_x -= (int)ext[0];
+         root_y -= (int)ext[2];
+         XFree(prop);
+         }
+      else {
+         if (prop != NULL) XFree(prop);
+         /*
+          * The outermost ancestor below the root is the window manager's
+          * frame, or the window itself when nothing reparented it.
+          */
+         top = ws->win;
+         for (;;) {
+            if (!XQueryTree(dpy, top, &root, &parent, &kids, &nkids))
+               return Failed;
+            if (kids != NULL) XFree(kids);
+            if (parent == root || parent == None)
+               break;
+            top = parent;
+            }
+         /*
+          * Its x,y is the outer corner of its border, which is where
+          * XMoveWindow() put it.
+          */
+         if (!XGetGeometry(dpy, top, &root, &x, &y, &width, &height,
+                           &bw, &depth))
+            return Failed;
+         root_x = x;
+         root_y = y;
+         }
       }
-   ws->posx = root_x - win_x;
-   ws->posy = root_y - win_y;
+   ws->posx = root_x;
+   ws->posy = root_y;
    return Succeeded;
 }
 

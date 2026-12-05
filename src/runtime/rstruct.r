@@ -823,12 +823,16 @@ int
 rmkrec(int nargs, dptr cargp, dptr rslt)
 {
    int i;
-   dptr d;
+   struct descrip callee;
    struct b_proc * bp;
    tended struct b_record * rp;
 
-   d = cargp[-1].vword.descptr;
-   bp = (struct b_proc *)d->vword.bptr;
+   /*
+    * The slot before the arguments holds the constructor, as a variable
+    * or, from invoke(), maybe already dereferenced.
+    */
+   deref(&cargp[-1], &callee);
+   bp = (struct b_proc *)BlkLoc(callee);
    Protect(rp = alcrecd((int)bp->nfields, (union block *)bp), RunErr(0,NULL));
 
    for (i = (int)bp->nfields; i > nargs; i--)

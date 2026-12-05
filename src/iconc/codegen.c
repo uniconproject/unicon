@@ -698,7 +698,7 @@ void recconstr(struct rentry *r)
    fprintf(codefile, "      }\n");
    fprintf(codefile, "   for (i = %d; i >= 0; i--)\n", nfields - 1);
    fprintf(codefile, "      if (i < r_nargs)\n");
-   fprintf(codefile, "         deref(&r_args[i], &rp->fields[i]);\n");
+   fprintf(codefile, "         DerefAny(&r_args[i], &rp->fields[i]);\n");
    fprintf(codefile, "      else\n");
    fprintf(codefile, "         rp->fields[i] = nulldesc;\n");
    fprintf(codefile, "   r_rslt->vword.bptr = (union block *)rp;\n");
@@ -876,9 +876,9 @@ outerfnc(struct c_fnc *fnc, int reachable)
 #ifdef OptimizeLoop
          if (nparms == 2)  {
             fprintf(codefile, "   if (r_nargs > 0) {\n");
-            fprintf(codefile, "      deref(&r_args[0], &r_f.t.d[0]);\n");
+            fprintf(codefile, "      DerefAny(&r_args[0], &r_f.t.d[0]);\n");
             fprintf(codefile, "      if (r_nargs > 1)\n");
-            fprintf(codefile, "         deref(&r_args[1], &r_f.t.d[1]);\n");
+            fprintf(codefile, "         DerefAny(&r_args[1], &r_f.t.d[1]);\n");
             fprintf(codefile, "      else\n");
             fprintf(codefile, "         r_f.t.d[1].dword = D_Null;\n");
             fprintf(codefile, "   }\n");
@@ -890,9 +890,9 @@ outerfnc(struct c_fnc *fnc, int reachable)
          else {
             fprintf(codefile, "   for (i = 0; i < r_nargs ; ++i)\n");
             if (first_arg != 0)
-               fprintf(codefile, "      deref(&r_args[i], &r_f.t.d[i + %d]);\n",  first_arg);
+               fprintf(codefile, "      DerefAny(&r_args[i], &r_f.t.d[i + %d]);\n",  first_arg);
             else
-               fprintf(codefile, "      deref(&r_args[i], &r_f.t.d[i]);\n");
+               fprintf(codefile, "      DerefAny(&r_args[i], &r_f.t.d[i]);\n");
             fprintf(codefile, "   for( ; i < %d ; ++i)\n", nparms);
             if (first_arg != 0)
                fprintf(codefile, "      r_f.t.d[i + %d] = nulldesc;\n", first_arg);
@@ -903,7 +903,7 @@ outerfnc(struct c_fnc *fnc, int reachable)
          fprintf(codefile, "   for (i = 0; i < %d; ++i)\n", nparms);
          fprintf(codefile, "      if (i < r_nargs)\n");
          fprintf(codefile,
-            "         deref(&r_args[i], &r_f.t.d[i + %d]);\n",
+            "         DerefAny(&r_args[i], &r_f.t.d[i + %d]);\n",
             first_arg);
          fprintf(codefile, "      else\n");
          fprintf(codefile, "         r_f.t.d[i + %d] = nulldesc;\n",

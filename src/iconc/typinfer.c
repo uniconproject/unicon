@@ -5226,6 +5226,53 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
 }
 
 /*
+ * any_bit - does the type have any of the n bits starting at frst?
+ */
+static int any_bit(typeinfo_t *typ, int frst, int n)
+{
+   int i;
+
+   for (i = 0; i < n; ++i)
+      if (Vcall(bitset(typ, frst + i)))
+         return 1;
+   return 0;
+}
+
+/*
+ * drfkind - what kind of variables, if any, a value of this type may be,
+ *  as far as dereferencing it goes: DrfKVal for values, DrfKPlain for
+ *  named variables and record fields, DrfKElem for list elements (which
+ *  may be elements of an integer or real array), and DrfKTrap for trapped
+ *  variables and keywords, which only deref() can dereference. A table
+ *  element counts as trapped: !T, ?T and T[k] produce a table element
+ *  trapped variable whose type is the table's tbl_val.
+ */
+int drfkind(typeinfo_t *typ)
+{
+   int i;
+   int kind;
+
+   if (!do_typinfer || typ == NULL)
+      return DrfKTrap;
+   kind = 0;
+   if (any_bit(typ, 0, n_icntyp))
+      kind |= DrfKVal;
+   for (i = 0; i < num_typs; ++i)
+      if (icontypes[i].deref != DrfNone &&
+          any_bit(typ, type_array[i].frst_bit, type_array[i].num_bits))
+         kind |= DrfKTrap;
+   for (i = 0; i < num_cmpnts; ++i)
+      if (typecompnt[i].var &&
+          any_bit(typ, compnt_array[i].frst_bit, compnt_array[i].num_bits))
+         kind |= (i == lst_elem) ? DrfKElem :
+                 (i == tbl_val) ? DrfKTrap : DrfKPlain;
+   if (any_bit(typ, frst_fld, n_fld) || any_bit(typ, frst_gbl, n_gbl) ||
+       any_bit(typ, frst_loc, n_loc))
+      kind |= DrfKPlain;
+   return kind;
+}
+
+/*
  * mark_recs - go through the list of parent records for this field
  *  and mark those that are in the type. Also gather information
  *  to help generate better code.

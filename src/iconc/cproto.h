@@ -151,6 +151,7 @@ void           typeinfer  (void);
 struct node      *unary_nd   (nodeptr op, nodeptr arg);
 void           var_dcls   (void);
 int               varsubtyp  (typeinfo_t *typ, struct lentry **single);
+int               drfkind    (typeinfo_t *typ);
 void              writecheck (int rc);
 void              yyerror                       (char *s,int state);
 int               yylex      (void);

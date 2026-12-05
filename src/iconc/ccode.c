@@ -62,6 +62,8 @@ static struct val_loc *bound    (struct node *n, struct val_loc *rslt,
                                    int catch_fail);
 static struct code *check_var   (struct val_loc *d, struct code *lbl);
 static void deref_cd            (struct val_loc *src, struct val_loc *dest);
+static void deref_cdk           (struct val_loc *src, struct val_loc *dest,
+                                    int kind);
 /* mdw */static void deref_oparg_insitu(struct op_symentry *,
     struct implement *);
 /* mdw */static void deref_fld(struct val_loc *);
@@ -1585,7 +1587,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 * We must dereference the result into the variable.
                 */
                val = gencode(n, Tree3(n), NULL);
-               deref_cd(val, var);
+               deref_cdk(val, var, drfkind(Tree3(n)->type));
                break;
             }
 
@@ -1660,7 +1662,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 */
                val = chk_alc(NULL, n);
                mk_callop(oper_name(impl), impl->ret_flag, frst_arg, 2, val, 0);
-               deref_cd(val, var);
+               deref_cdk(val, var, drfkind(Typ4(n)));
                break;
             }
 
@@ -5198,15 +5200,35 @@ static struct val_loc *var_ref(struct lentry *sym)
    }
 
 /*
- * deref_cd - generate code to dereference a descriptor.
+ * deref_cd - generate code to dereference a descriptor that may be any
+ *  kind of variable.
  */
 static void deref_cd(struct val_loc *src, struct val_loc *dest)
    {
-   struct code *cd;
+   deref_cdk(src, dest, DrfKTrap);
+   }
 
+/*
+ * deref_cdk - generate code to dereference a descriptor that, from type
+ *  inference, may only be the kinds of variable in kind (see drfkind()).
+ *  Only deref() handles trapped variables and keywords; the other kinds
+ *  are dereferenced in line, and a value that is not a variable is copied
+ *  in line whatever the kind.
+ */
+static void deref_cdk(struct val_loc *src, struct val_loc *dest, int kind)
+   {
+   struct code *cd;
+   char *fnc;
+
+   if (kind == 0 || (kind & DrfKTrap))
+      fnc = "DerefAny(&";
+   else if (kind & DrfKElem)
+      fnc = "DerefElem(&";
+   else
+      fnc = "DerefPlain(&";
    cd = alc_ary(5);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =                  "deref(&";
+   cd->Str(0) =                  fnc;
    cd->ElemTyp(1) = A_ValLoc;
    cd->ValLoc(1) =               src;
    cd->ElemTyp(2) = A_Str;
@@ -5230,7 +5252,7 @@ deref_oparg_insitu(struct op_symentry * sym, struct implement * impl)
        * The Wop_OpArgDerefs optimization is not
        * enabled, so perform default behavior.
        */
-      deref_cd(sym->loc, sym->loc);
+      deref_cdk(sym->loc, sym->loc, sym->drf_kind);
       return;
       }
    if (strcmp("lexge", impl->name) == 0) {
@@ -5358,6 +5380,7 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
       symtab[i].n_rets = 0;     /* number of times returned directly */
       symtab[i].var_safe = 0;   /* Icon variable arg can be passed directly */
       symtab[i].adjust = 0;     /* adjustments needed to "dereference" */
+      symtab[i].drf_kind = DrfKTrap; /* kinds of variable to dereference */
       symtab[i].itmp_indx = -1; /* loc after "in-place" convert to C integer */
       symtab[i].dtmp_indx = -1; /* loc after "in-place" convert to C double */
       symtab[i].loc = NULL;     /* location as a descriptor */
@@ -5477,6 +5500,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                    */
                   arg_rslt = chk_alc(NULL,
                      n->n_field[FrstArg + j].n_ptr->lifetime);
+                  symtab[i].drf_kind =
+                     drfkind(n->n_field[FrstArg + j].n_ptr->type);
                   if (flag == DrfPrm && maybe_var[j])
                      symtab[i].adjust = AdjNDrf;  /* var: must dereference */
                   else
@@ -5491,6 +5516,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                    */
                   arg_rslt = chk_alc(NULL, max_lftm(n->intrnl_lftm,
                      n->n_field[FrstArg + j].n_ptr->lifetime));
+                  symtab[i].drf_kind =
+                     drfkind(n->n_field[FrstArg + j].n_ptr->type);
                   if (flag == DrfPrm && maybe_var[j])
                      symtab[i].adjust = AdjDrf;   /* var: must dereference */
                   else
@@ -5534,6 +5561,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                    *  and undereferenced parameter.
                    */
                   symtab[i].loc = arg_rslt;
+                  symtab[i].drf_kind =
+                     drfkind(n->n_field[FrstArg + j].n_ptr->type);
                   if (maybe_var[j])
                      symtab[i].adjust = AdjNDrf;
                   else if (symtab[i - 1].n_mods + symtab[i].n_mods == 0)
@@ -5695,7 +5724,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                /*
                 * Dereference the argument into the parameter list.
                 */
-               deref_cd(varg_rslt[v], tmp_loc(arg_loc + v));
+               deref_cdk(varg_rslt[v], tmp_loc(arg_loc + v),
+                  drfkind(n->n_field[FrstArg + j + v].n_ptr->type));
                }
             else if (arg_loc + v != varg_rslt[v]->u.tmp) {
                /*
@@ -5761,7 +5791,7 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                 *  parameter.
                 */
                arg_rslt = chk_alc(NULL, n->intrnl_lftm);
-               deref_cd(symtab[i].loc, arg_rslt);
+               deref_cdk(symtab[i].loc, arg_rslt, symtab[i].drf_kind);
                symtab[i].loc = arg_rslt;
                break;
             case AdjDrf:
@@ -5991,7 +6021,8 @@ inv_prc(nodeptr n, struct val_loc *rslt)
    for (i = 0; i < nparms && i < nargs;  ++i) {
       if (must_deref[i]) {
          if (single[i] == NULL)  {
-            deref_cd(arg_rslt[i], tmp_loc(arg_loc + i));
+            deref_cdk(arg_rslt[i], tmp_loc(arg_loc + i),
+               drfkind(n->n_field[FrstArg + i].n_ptr->type));
          }
          else {
             arg_rslt[i] = var_ref(single[i]);

@@ -662,6 +662,58 @@
 #define Deref0(d) if (Var(d)) deref_0(&d, &d)
 
 /*
+ * Dereference *sp into *dp, copying it in line when it is not a variable
+ *  and calling deref() only when it is: for code that iconc generates.
+ */
+#define DerefAny(sp, dp) do { \
+   dptr dr_s_ = (sp); \
+   if (Var(*dr_s_)) \
+      deref(dr_s_, (dp)); \
+   else \
+      *(dp) = *dr_s_; \
+   } while (0)
+
+/*
+ * Dereference *sp into *dp in line, for code that iconc generates when type
+ *  inference shows *sp should not be a trapped variable, keyword or table
+ *  element (one still goes to deref(), in case the inference is wrong):
+ *  DerefPlain when it may be a named variable or record field,
+ *  DerefElem when it may also be a list element, which may be an element
+ *  of an integer array, made into an integer here, or of a real array,
+ *  left to deref().
+ */
+#define DerefPlain(sp, dp) do { \
+   dptr dr_s_ = (sp); \
+   if (!Var(*dr_s_)) \
+      *(dp) = *dr_s_; \
+   else if (dr_s_->dword & F_Typecode) \
+      deref(dr_s_, (dp)); \
+   else \
+      *(dp) = *(dptr)((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
+   } while (0)
+#ifdef Arrays
+#define DerefElem(sp, dp) do { \
+   dptr dr_s_ = (sp); \
+   if (!Var(*dr_s_)) \
+      *(dp) = *dr_s_; \
+   else if (dr_s_->dword & F_Typecode) \
+      deref(dr_s_, (dp)); \
+   else if (Offset(*dr_s_) == 0) \
+      *(dp) = *VarLoc(*dr_s_); \
+   else if (BlkLoc(*dr_s_)->Intarray.title == T_Intarray) { \
+      (dp)->vword.integr = *((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
+      (dp)->dword = D_Integer; \
+      } \
+   else if (BlkLoc(*dr_s_)->Realarray.title == T_Realarray) \
+      deref(dr_s_, (dp)); \
+   else \
+      *(dp) = *(dptr)((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
+   } while (0)
+#else                                   /* Arrays */
+#define DerefElem(sp, dp) DerefPlain(sp, dp)
+#endif                                  /* Arrays */
+
+/*
  * In-line fast paths for the common conversions.  rtt emits these names
  * for cnv: and def: in operators and functions (see inline_cnv() in
  * rttout.c), and iconc for the same conversions in the code it puts in

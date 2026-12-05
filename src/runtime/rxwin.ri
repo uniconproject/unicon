@@ -2730,9 +2730,18 @@ int setaa(wbp w, char *val)
    wc->aa = on;
    spec = held;
    if (setfont(w, &spec) == Failed) {
-      wc->aa = on ? 0 : 1;
-      free(held);
-      return Failed;
+      /*
+       * A server may have no core font for the request (an Xvfb with only
+       * its built-in fonts has just "fixed"), so aa=off takes the default
+       * font rather than leave the window antialiased.
+       */
+      char dflt[] = "fixed";
+      spec = dflt;
+      if (on || setfont(w, &spec) == Failed) {
+         wc->aa = on ? 0 : 1;
+         free(held);
+         return Failed;
+         }
       }
    free(held);
    return Succeeded;

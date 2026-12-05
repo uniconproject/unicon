@@ -941,6 +941,9 @@ function{0,1} membernames(r)
          register struct b_lelem * bp;
          int i, j, n_flds;
 
+         /* a name too long for the buffer cannot be a class's */
+         if (StrLen(r) > (word)(sizeof(sbuf) - sizeof("__state")))
+            fail;
          for(i=0;i<StrLen(r);i++) sbuf[i] = StrLoc(r)[i];
          strcpy(sbuf+i, "__state");
          /* lookup the record type, given the class instance vector name */
@@ -950,12 +953,19 @@ function{0,1} membernames(r)
             if (!is:proc(d)) runerr(131,d);
 
             pr = BlkD(d, Proc);
+            /*
+             * only a record (-2) or class (-3) constructor has field
+             * names in lnames
+             */
+            if (pr->ndynam != -2 && pr->ndynam != -3) runerr(131,d);
             n_flds = pr->nfields;
             j = 0;
-            if (strcmp("__s",StrLoc(pr->lnames[j])) == 0) {
+            if (n_flds > 0 && StrLen(pr->lnames[j]) == 3 &&
+                strncmp("__s",StrLoc(pr->lnames[j]),3) == 0) {
                j++; n_flds--;
                }
-            if (strcmp("__m",StrLoc(pr->lnames[j])) == 0) {
+            if (n_flds > 0 && StrLen(pr->lnames[j]) == 3 &&
+                strncmp("__m",StrLoc(pr->lnames[j]),3) == 0) {
                j++; n_flds--;
                }
 
@@ -1446,6 +1456,12 @@ function{1} list(n, x)
          }
       if (nslots == 0)
          nslots = MinListSlots;
+      /*
+       * A size whose byte count does not fit in a word cannot be
+       *  allocated; the size computations below would wrap around.
+       */
+      else if ((uword)size > (uword)(MaxLong / sizeof(struct descrip)) - 64)
+         runerr(307);
 #ifdef Arrays
       else { /* Check to see if making an array is feasible */
         type_case x of {

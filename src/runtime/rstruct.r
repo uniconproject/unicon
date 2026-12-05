@@ -935,15 +935,24 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
       struct b_proc_list *bpelem = NULL;
       struct b_proc *bp = NULL;
       int i, ct=0;
-      if (n > longest_dr) {
+
+      /*
+       * dr_arrays[n] heads the list of record types with n fields, and
+       * longest_dr is the number of slots.  A record with no fields is
+       * legal, so slot 0 is used too.
+       */
+      if (n < 0) return NULL;
+      if (n >= longest_dr) {
          SUSPEND_THREADS();
-         if (n > longest_dr) {
-               dr_arrays = realloc(dr_arrays, n * sizeof (struct b_proc *));
-               if (dr_arrays == NULL){
+         if (n >= longest_dr) {
+               struct b_proc_list **new_dr = realloc(dr_arrays,
+                                   ((size_t)n + 1) * sizeof (*dr_arrays));
+               if (new_dr == NULL){
                   RESUME_THREADS();
                   return NULL;
                   }
-               while(longest_dr<n) {
+               dr_arrays = new_dr;
+               while(longest_dr<=n) {
                   dr_arrays[longest_dr++] = NULL;
                   }
             }
@@ -956,14 +965,17 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
        * it, so a thread that finds the type also sees its names.
        */
       MUTEX_LOCKID(MTX_DR_TBL);
-      if (n>0)
-      for(bpelem = dr_arrays[n-1]; bpelem; bpelem = bpelem->next, ct++) {
+      for(bpelem = dr_arrays[n]; bpelem; bpelem = bpelem->next, ct++) {
          bp = bpelem->this;
-         /* compare name of record */
-         if (strncmp(StrLoc(*s),StrLoc(bp->recname),StrLen(*s))) break;
+         /*
+          * compare name of record: the whole name, not a prefix of it,
+          * and keep looking if this one is some other type.
+          */
+         if ((StrLen(*s) != StrLen(bp->recname)) ||
+             memcmp(StrLoc(*s),StrLoc(bp->recname),StrLen(*s))) continue;
          for (i=0; i<n; i++) {
             if((StrLen(fields[i]) != StrLen(bp->lnames[i])) ||
-                strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]),StrLen(fields[i]))) break;
+                memcmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]),StrLen(fields[i]))) break;
             }
          if(i==n) {
             MUTEX_UNLOCKID(MTX_DR_TBL);
@@ -1000,7 +1012,7 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
             MUTEX_UNLOCKID(MTX_DR_TBL);
             return NULL;
             }
-         strncpy(StrLoc(bp->lnames[i]), StrLoc(fields[i]), StrLen(fields[i]));
+         memcpy(StrLoc(bp->lnames[i]), StrLoc(fields[i]), StrLen(fields[i]));
          StrLoc(bp->lnames[i])[StrLen(fields[i])] = '\0';
          }
       bpelem = malloc(sizeof (struct b_proc_list));
@@ -1009,8 +1021,8 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
          return NULL;
          }
       bpelem->this = bp;
-      bpelem->next = dr_arrays[n-1];
-      dr_arrays[n-1] = bpelem;
+      bpelem->next = dr_arrays[n];
+      dr_arrays[n] = bpelem;
       MUTEX_UNLOCKID(MTX_DR_TBL);
       return bp;
    }

@@ -866,6 +866,13 @@ int fldlookup(struct b_record * rec, const char * const fld)
 
 static struct b_proc_list * dr_tbl[128] = { 0 };
 
+/*
+ * The table is shared by every thread in the program.  Look the type up
+ * and link a new one under one hold of MTX_DR_TBL, as the interpreter's
+ * dynrecord() does, so two threads that ask for the same type get the
+ * same block.  The block is filled before it is linked.  A missing name
+ * is made before the lock is taken, since alcstr() can collect.
+ */
 struct b_proc *
 dynrecord(dptr s, dptr fields, int n)
 {
@@ -881,6 +888,7 @@ dynrecord(dptr s, dptr fields, int n)
       }
    hval = (hash(s) & 0x7f);
 
+   MUTEX_LOCKID(MTX_DR_TBL);
    for (bpl=dr_tbl[hval]; bpl; bpl=bpl->next) {
       bp = bpl->this;
       if (StrLen(*s) != StrLen(bp->recname))
@@ -895,13 +903,18 @@ dynrecord(dptr s, dptr fields, int n)
             (strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]), len)))
             break;
          }
-      if (i == n)
+      if (i == n) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
          return bp;
+         }
       }
 
    bp = (struct b_proc *)malloc(sizeof(struct b_proc) +
       sizeof(struct descrip) * n);
-   if (bp == NULL) return NULL;
+   if (bp == NULL) {
+      MUTEX_UNLOCKID(MTX_DR_TBL);
+      return NULL;
+      }
    bp->title = T_Proc;
    bp->blksize = sizeof(struct b_proc) + sizeof(struct descrip) * n;
    bp->ccode.p3idd = rmkrec;
@@ -910,21 +923,29 @@ dynrecord(dptr s, dptr fields, int n)
    bp->recnum = -1; /* recnum -1 means: dynamic record */
    bp->recid = 1;
    StrLoc(bp->recname) = malloc(StrLen(*s)+1);
-   if (StrLoc(bp->recname) == NULL) return NULL;
+   if (StrLoc(bp->recname) == NULL) {
+      MUTEX_UNLOCKID(MTX_DR_TBL);
+      return NULL;
+      }
    strncpy(StrLoc(bp->recname), StrLoc(*s), StrLen(*s));
    StrLen(bp->recname) = StrLen(*s);
    StrLoc(bp->recname)[StrLen(*s)] = '\0';
    for (i=0;i<n;i++) {
       StrLen(bp->lnames[i]) = StrLen(fields[i]);
       StrLoc(bp->lnames[i]) = malloc(StrLen(fields[i])+1);
-      if (StrLoc(bp->lnames[i]) == NULL) return NULL;
+      if (StrLoc(bp->lnames[i]) == NULL) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
+         return NULL;
+         }
       strncpy(StrLoc(bp->lnames[i]), StrLoc(fields[i]), StrLen(fields[i]));
       StrLoc(bp->lnames[i])[StrLen(fields[i])] = '\0';
       }
    bpl = malloc(sizeof(struct b_proc_list));
-   if (bpl == NULL) return NULL;
+   if (bpl == NULL) {
+      MUTEX_UNLOCKID(MTX_DR_TBL);
+      return NULL;
+      }
    bpl->this = bp;
-   MUTEX_LOCKID(MTX_DR_TBL);
    bpl->next = dr_tbl[hval];
    dr_tbl[hval] = bpl;
    MUTEX_UNLOCKID(MTX_DR_TBL);

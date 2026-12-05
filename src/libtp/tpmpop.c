@@ -25,47 +25,64 @@ int popbegin(Tp_t* tp, Tprequest_t* req)
   char* semi = NULL;
   char buf[4096];
 
+  if (tp->uri.user == NULL) {
+    disc->exceptf(TP_EINVAL, NULL, disc);
+    return -1;
+  }
+
   if ((semi = strchr(tp->uri.user, ';'))) {
-    user = (char*)disc->memf(semi - tp->uri.user + 1, disc);
-    strncat(user, tp->uri.user, semi - tp->uri.user);
+    size_t ulen = semi - tp->uri.user;
+    user = (char*)disc->memf(ulen + 1, disc);
+    if (user == NULL) {
+      return -1;
+    }
+    memcpy(user, tp->uri.user, ulen);
+    user[ulen] = '\0';
     auth = semi + 1;
   }
   else {
     user = tp->uri.user;
   }
 
-  pass = tp->uri.pass;
+  pass = tp->uri.pass ? tp->uri.pass : "";
 
   if ((auth != NULL) && (strcmp(auth, "USER") != 0)) {
+    if (user != tp->uri.user) disc->freef(user, disc);
     disc->exceptf(TPM_UNIMPLEMENTED, auth, disc);
     return -1;
   }
 
   if (!TPIN(tp, CONNECTED)) {
-    disc->connectf(&tp->uri, disc);
-    disc->readlnf(buf, sizeof(buf), disc);
-    if (strncasecmp(buf, "+OK", 3) != 0) {
-      popclose(tp);
-      disc->exceptf(TP_ESERVER, buf, disc);
-      return -1;
-    }
-    TPSET(tp, CONNECTED);
+    int ok;
 
-    _tpsends(disc, "USER %s\r\n", user);
-    disc->readlnf(buf, sizeof(buf), disc);
-    if (strncasecmp(buf, "+OK", 3) != 0) {
+    if (disc->connectf(&tp->uri, disc) < 0) {
+      if (user != tp->uri.user) disc->freef(user, disc);
+      return -1;
+    }
+    ok = (disc->readlnf(buf, sizeof(buf), disc) > 0 &&
+          strncasecmp(buf, "+OK", 3) == 0);
+    if (ok) {
+      TPSET(tp, CONNECTED);
+      _tpsends(disc, "USER %s\r\n", user);
+      ok = (disc->readlnf(buf, sizeof(buf), disc) > 0 &&
+            strncasecmp(buf, "+OK", 3) == 0);
+    }
+    if (ok) {
+      _tpsends(disc, "PASS %s\r\n", pass);
+      ok = (disc->readlnf(buf, sizeof(buf), disc) > 0 &&
+            strncasecmp(buf, "+OK", 3) == 0);
+    }
+    if (user != tp->uri.user) {
+      disc->freef(user, disc);
+    }
+    if (!ok) {
       popclose(tp);
       disc->exceptf(TP_ESERVER, buf, disc);
       return -1;
     }
-
-    _tpsends(disc, "PASS %s\r\n", pass);
-    disc->readlnf(buf, sizeof(buf), disc);
-    if (strncasecmp(buf, "+OK", 3) != 0) {
-      popclose(tp);
-      disc->exceptf(TP_ESERVER, buf, disc);
-      return -1;
-    }
+  }
+  else if (user != tp->uri.user) {
+    disc->freef(user, disc);
   }
 
   switch (req->type)
@@ -118,11 +135,15 @@ Tpresponse_t* popend(Tp_t* tp)
   Tpdisc_t* disc = tp->disc;
   Tpresponse_t* resp;
   char buf[4096];
+  ssize_t n;
 
-  disc->readlnf(buf, sizeof(buf), disc);
+  n = disc->readlnf(buf, sizeof(buf), disc);
   resp = (Tpresponse_t*)disc->memf(sizeof(Tpresponse_t), disc);
+  if (resp == NULL) {
+    return NULL;
+  }
   bzero(resp, sizeof(Tpresponse_t));
-  if (strncasecmp(buf, "+OK", 3) != 0) {
+  if (n <= 0 || strncasecmp(buf, "+OK", 3) != 0) {
     resp->sc = 500;
     if (TPIN(tp, READING)) {
       TPSET(tp, CONNECTED);
@@ -142,9 +163,14 @@ int popclose(Tp_t* tp)
   Tpdisc_t* disc = tp->disc;
   char buf[4096];
 
+  if (TPSTATE(tp, BAD)) {
+    return 1;                   /* already closed */
+  }
   disc->writef("QUIT\r\n", 6, disc);
   disc->readlnf(buf, sizeof(buf), disc);
   disc->closef(disc);
+  /* not CLOSED: tp_free() would call us again; BAD marks it done */
+  TPSET(tp, BAD);
   return 1;
 }
 

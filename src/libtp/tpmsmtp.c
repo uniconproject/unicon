@@ -19,18 +19,61 @@
 
 int smtpclose(Tp_t* tp);
 
+/*
+ * Read one line of an SMTP reply.  Returns 1 if more lines of the same
+ * reply follow ("250-..."), 0 if this was the last line, -1 on EOF or
+ * error.  The buffer always holds a valid string on return, and the
+ * line is drained to its end if it is longer than the buffer so that a
+ * reply line is never mistaken for the start of the next one.
+ */
+static int smtpreadreply(Tpdisc_t* disc, char* buf, size_t n)
+{
+  ssize_t len = disc->readlnf(buf, n, disc);
+  size_t blen;
+
+  if (len <= 0) {
+    buf[0] = '\0';
+    return -1;
+  }
+
+  blen = strlen(buf);
+  while (blen > 0 && buf[blen-1] != '\n') {
+    char rest[256];
+    if (disc->readlnf(rest, sizeof(rest), disc) <= 0) {
+      break;
+    }
+    blen = strlen(rest);
+    if (blen > 0 && rest[blen-1] == '\n') {
+      break;
+    }
+  }
+  return (strlen(buf) > 3 && buf[3] == '-') ? 1 : 0;
+}
+
+/* The text of a reply line, i.e. what follows "ddd " or "ddd-". */
+static const char* smtpreplytext(const char* buf)
+{
+  return (strlen(buf) > 4) ? buf + 4 : "";
+}
+
 int smtpbegin(Tp_t* tp, Tprequest_t* req)
 {
   Tpdisc_t* disc = tp->disc;
   char buf[4096];
-  int rc;
+  int rc, more;
 
   if (!TPIN(tp, CONNECTED)) {
-    disc->connectf(&tp->uri, disc);
-    disc->readlnf(buf, sizeof(buf), disc);
+    if (disc->connectf(&tp->uri, disc) < 0) {
+      TPSET(tp, BAD);
+      return -1;
+    }
+    more = smtpreadreply(disc, buf, sizeof(buf));
     rc = atoi(buf);
-    while (buf[3] == '-') {
-      disc->readlnf(buf, sizeof(buf), disc);
+    while (more > 0) {
+      more = smtpreadreply(disc, buf, sizeof(buf));
+    }
+    if (more < 0) {
+      rc = 421;                 /* connection dropped during greeting */
     }
     if (rc == 421) {
       disc->closef(disc);
@@ -48,14 +91,14 @@ int smtpbegin(Tp_t* tp, Tprequest_t* req)
 
       /* We have to handle the DATA response here.  tp_end() will return
        * the reponse from the end of the DATA transaction. */
-      disc->readlnf(buf, sizeof(buf), disc);
+      more = smtpreadreply(disc, buf, sizeof(buf));
       rc = atoi(buf);
       if (rc != 354) {
          disc->exceptf(TP_ECONNECT, "DATA", disc);
          return (-1);
          }
-      while(buf[3] == '-') disc->readlnf(buf, sizeof(buf), disc);
-      _tpsends(disc, "%s\r\n", req->header);
+      while (more > 0) more = smtpreadreply(disc, buf, sizeof(buf));
+      _tpsends(disc, "%s\r\n", req->header ? req->header : "");
       TPENTER(tp, WRITING);
       break;
 
@@ -82,8 +125,13 @@ Tpresponse_t* smtpend(Tp_t* tp)
   char msg[8192];
   size_t nleft;
   size_t len;
+  const char *text;
+  int more;
 
   resp = (Tpresponse_t*)disc->memf(sizeof(Tpresponse_t), disc);
+  if (resp == NULL) {
+    return NULL;
+  }
   resp->sc = 0;
   resp->msg = NULL;
   resp->header = NULL;
@@ -91,25 +139,29 @@ Tpresponse_t* smtpend(Tp_t* tp)
   if (TPIN(tp, WRITING)) {
      disc->writef("\r\n.\r\n", 5, disc);
      }
-#pragma GCC diagnostic push
-#if __GNUC__ > 7
-#  pragma GCC diagnostic ignored "-Wstringop-overflow"
-#endif
-  disc->readlnf(buf, sizeof(buf), disc);
+  /*
+   * Collect the text of every line of the reply.  nleft is the room
+   * left in msg, not counting its terminating NUL; whatever does not
+   * fit is read and dropped, so the reply is always consumed in full.
+   */
+  more = smtpreadreply(disc, buf, sizeof(buf));
   resp->sc = atoi(buf);
   msg[0] = '\0';
-  nleft = sizeof(msg);
-  len = strlen(buf+4);
-  strncat(msg, buf+4, (len < nleft) ? len : nleft);
-  nleft -= len;
-
-  while (buf[3] == '-' && nleft > 0) {
-    disc->readlnf(buf, sizeof(buf), disc);
-    len = strlen(buf+4);
-    strncat(msg, buf+4, (len < nleft) ? len : nleft);
+  nleft = sizeof(msg) - 1;
+  for (;;) {
+    text = smtpreplytext(buf);
+    len = strlen(text);
+    if (len > nleft) {
+      len = nleft;
+    }
+    memcpy(msg + (sizeof(msg) - 1 - nleft), text, len);
     nleft -= len;
+    msg[sizeof(msg) - 1 - nleft] = '\0';
+    if (more <= 0) {
+      break;
+    }
+    more = smtpreadreply(disc, buf, sizeof(buf));
   }
-#pragma GCC diagnostic pop
 
   resp->msg = _tpastrcpy(msg, disc);
 

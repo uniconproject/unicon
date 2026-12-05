@@ -21,4 +21,7 @@ typedef struct _scheme {
 
 extern SCHEME *schemes[];
 
+/* Set port and sport from the text after the ':' in host:port */
+int _uri_setport(PURI puri, const char *s);
+
 #endif /*! URI_SCHM_H */

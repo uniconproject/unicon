@@ -1,0 +1,138 @@
+#
+# Text, checked without comparing glyphs, which differ from font to font:
+# the font metrics must agree with each other, and the ink of drawn text
+# must fall where the metrics say.  Checked with the window's default text
+# and, where Xft is built in, with antialiased (aa=on) text.
+#
+global w, wd, ht
+
+procedure main()
+   # wide enough for the test string in a face with very wide cells
+   wd := 300; ht := 80
+   w := open("gfxtext", "g", "size=" || wd || "," || ht, "canvas=hidden",
+             "bg=white", "fg=black") | stop("no window")
+   textchecks("text")
+   if &features == "Xft" then {
+      WAttrib(w, "aa=on") | write("aa=on failed")
+      write("aa is ", WAttrib(w, "aa"))
+      textchecks("smooth text")
+      # a face found by fontconfig, in two sizes
+      Font(w, "mono,12") | write("font mono,12 failed")
+      textchecks("smooth mono 12")
+      Font(w, "sans,24") | write("font sans,24 failed")
+      textchecks("smooth sans 24")
+      WAttrib(w, "aa=off") | write("aa=off failed")
+      write("aa is ", WAttrib(w, "aa"))
+      }
+   else {                               # not built in
+      write("aa is on")
+      every write("smooth " || ("text" | "mono 12" | "sans 24") || ": ok")
+      write("aa is off")
+      }
+   close(w)
+end
+
+# check the current font of w: its metrics, then drawn text
+procedure textchecks(what)
+   local asc, desc, fh, fw, lead, s, tw, x, y, n1, n2, bad
+   bad := ""
+   asc := WAttrib(w, "ascent"); desc := WAttrib(w, "descent")
+   fh := WAttrib(w, "fheight"); fw := WAttrib(w, "fwidth")
+   lead := WAttrib(w, "leading")
+   if not (asc > 0 & desc >= 0 & fh = asc + desc & fw > 0 & lead > 0) then
+      bad ||:= " metrics " || asc || "+" || desc || " " || fw || "x" || fh
+   s := "Unicon"
+   tw := TextWidth(w, s)
+   if not (TextWidth(w, "") = 0 & 0 < TextWidth(w, "i") <= fw &
+           TextWidth(w, "M") <= fw & TextWidth(w, "MMM") = 3 * TextWidth(w, "M") &
+           *s <= tw <= *s * fw) then
+      bad ||:= " widths " || tw || " of " || fw
+
+   # DrawString() puts the text at a baseline; its ink stays in its box,
+   # give or take a pixel of overhang
+   EraseArea(w)
+   x := 10; y := 10 + asc
+   DrawString(w, x, y, s)
+   n1 := ink(x - 2, y - asc - 2, tw + 4, fh + 4)
+   if n1[1] < 2 * *s then bad ||:= " little ink " || n1[1]
+   if n1[2] > 0 then bad ||:= " ink outside " || n1[2]
+   if n1[3] > 0 then bad ||:= " ink of other colors " || n1[3]
+
+   # blanks leave no ink, and less text leaves less
+   EraseArea(w)
+   DrawString(w, x, y, "   ")
+   if ink(0, 0, 0, 0)[2] > 0 then bad ||:= " ink in blanks"
+   DrawString(w, x, y, s[1:4])
+   n2 := ink(x - 2, y - asc - 2, tw + 4, fh + 4)
+   if not (0 < n2[1] < n1[1]) | n2[2] > 0 then
+      bad ||:= " shorter text " || n2[1] || " of " || n1[1] || " outside " ||
+               n2[2]
+
+   # write() starts at row 1, column 1 and moves the text cursor
+   EraseArea(w)
+   GotoRC(w, 1, 1)
+   writes(w, "ab")
+   if WAttrib(w, "row") ~= 1 | WAttrib(w, "x") ~= TextWidth(w, "ab") then
+      bad ||:= " cursor " || WAttrib(w, "row") || "," || WAttrib(w, "x")
+   write(w)
+   if WAttrib(w, "row") ~= 2 | WAttrib(w, "col") ~= 1 then
+      bad ||:= " newline " || WAttrib(w, "row") || "," || WAttrib(w, "col")
+   n1 := ink(0, 0, TextWidth(w, "ab") + 2, lead + 2)
+   if n1[1] = 0 | n1[2] > 0 then
+      bad ||:= " written ink " || n1[1] || " outside " || n1[2]
+
+   # fg and bg color the text
+   EraseArea(w)
+   Fg(w, "red")
+   DrawString(w, x, y, s)
+   n1 := ink(x - 2, y - asc - 2, tw + 4, fh + 4)
+   if n1[1] = 0 | n1[2] > 0 | n1[3] > 0 then
+      bad ||:= " red ink " || n1[1] || " outside " || n1[2] || " other " ||
+               n1[3]
+   Fg(w, "black")
+   write(what, ":", if *bad = 0 then " ok" else bad)
+end
+
+#
+# Count the pixels that are not background: [those inside the rectangle,
+# those outside it, those that are not between fg and bg].  Smoothed text
+# blends the two colors along its edges.
+#
+procedure ink(x, y, wdt, hgt)
+   local p, px, py, nin, nout, nodd, fg, bg, c, i
+   fg := rgb(ColorValue(w, Fg(w)))
+   bg := rgb(ColorValue(w, Bg(w)))
+   nin := nout := nodd := 0
+   px := py := 0
+   every p := Pixel(w) do {
+      c := rgb(p)
+      if not near(c, bg) then {
+         if x <= px < x + wdt & y <= py < y + hgt then nin +:= 1
+         else nout +:= 1
+         every i := 1 to 3 do
+            if not (fg[i] - 3 <= c[i] <= bg[i] + 3 |
+                    bg[i] - 3 <= c[i] <= fg[i] + 3) then {
+               nodd +:= 1
+               break
+               }
+         }
+      if (px +:= 1) >= wd then { px := 0; py +:= 1 }
+      }
+   return [nin, nout, nodd]
+end
+
+# a color as a list of three 8-bit values
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, integer(tab(many(&digits))) / 257) do move(1)
+   return l
+end
+
+# are two colors the same, to within what a display can show?
+procedure near(a, b)
+   local i
+   every i := 1 to 3 do
+      if abs(a[i] - b[i]) > 3 then fail
+   return
+end

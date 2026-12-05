@@ -1,7 +1,7 @@
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
-# colors, events, and image file round trips.  The other programs here
-# (gpxtest.icn and friends) are run by hand; see README.
+# colors, events, text, and image file round trips.  The other programs
+# here (gpxtest.icn and friends) are run by hand; see README.
 #
 # X11 needs a display: $DISPLAY when it is set, or else, where xvfb-run is
 # installed, a private Xvfb server for each test.  Other builds, and X11
@@ -10,7 +10,7 @@
 
 include ../Makedefs
 
-GFXTESTS = gfxbasic imgrw
+GFXTESTS = gfxbasic gfxtext imgrw
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')

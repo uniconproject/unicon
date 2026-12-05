@@ -969,6 +969,7 @@ int     getche          (void);
 double  getdbl          (dptr dp);
 int     getimage        (dptr dp1, dptr dp2);
 int     getstrg         (char *buf, int maxi, dptr file);
+int     file_is_stdio   (struct b_file *fl);
 void    hgrow           (union block *bp);
 void    hshrink         (union block *bp);
 C_integer iipow         (C_integer n1, C_integer n2, int *over_flowp);

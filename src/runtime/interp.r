@@ -1114,17 +1114,29 @@ int interp_x(int fsig,dptr cargp)
 
 #ifdef MultiProgram
       /*
-       * One load covers a signal the child could not handle and, in the
-       * uninstrumented interpreter, a request to switch to interp_1.
-       * thread_call is tested on its own later in the loop.
+       * One load covers a signal the child could not handle, a trapped
+       * signal whose handler is waiting and, in the uninstrumented
+       * interpreter, a request to switch to interp_1.  thread_call is
+       * tested on its own later in the loop.
        */
       {
       int pending = ATOMIC_LOAD_ACQUIRE(curpstate->attention);
 #if e_line || e_loc
       /* Already instrumented.  ATTN_INTERP stays set for the session. */
-      pending &= ATTN_SIGNAL;
+      pending &= ATTN_SIGNAL | ATTN_TRAP;
 #endif                                  /* e_line || e_loc */
       if (pending) {
+#ifdef PosixFns
+         /*
+          * Run the handlers of trapped signals here, between
+          * instructions, rather than in the OS signal handler.
+          */
+         if (pending & ATTN_TRAP) {
+            ExInterp_sp;
+            run_pending_traps();
+            EntInterp_sp;
+            }
+#endif                                  /* PosixFns */
          /*
           * Report E_Signal to the parent, with the signal name.
           */
@@ -1160,6 +1172,12 @@ int interp_x(int fsig,dptr cargp)
 #endif                                  /* e_line || e_loc */
          }
       }
+#elif defined(PosixFns)                 /* MultiProgram */
+      if (ATOMIC_LOAD_ACQUIRE(traps_attention)) {
+         ExInterp_sp;
+         run_pending_traps();
+         EntInterp_sp;
+         }
 #endif                                  /* MultiProgram */
 
 #ifdef Concurrent

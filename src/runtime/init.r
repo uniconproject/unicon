@@ -763,6 +763,12 @@ void init_progstate(struct progstate *pstate);
 #if COMPILER && !defined(Concurrent)
    curstring = &rootstring;
    curblock  = &rootblock;
+   /*
+    * A zeroed descriptor is an empty string, not &null.  trap()
+    * returns the previous handler, so the slots have to start null.
+    * The other builds do this from the branch below.
+    */
+   init_sighandlers();
 #else                                   /* COMPILER && !Concurrent */
 
 #ifdef MultiProgram

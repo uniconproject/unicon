@@ -4562,7 +4562,6 @@ int x, y;
 void wfreersc()
 {
    wbp w;
-   extern struct palentry *palsetup_palette;
    while (wbndngs != NULL) {
       w = wbndngs;
       wbndngs = wbndngs->next;
@@ -4580,10 +4579,7 @@ void wfreersc()
       DeleteObject(palette);
       palette = 0;
       }
-   if (palsetup_palette) {
-      free(palsetup_palette);
-      palsetup_palette = 0;
-      }
+   palfree();
    if (scp) {
       free(scp);
       scp = 0;

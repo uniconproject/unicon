@@ -828,7 +828,7 @@ function{0,1} DrawImage(argv[argc])
       word nchars;
       unsigned char *s, *t, *z;
       struct descrip d;
-      struct palentry *e;
+      struct palentry *e, pal[256];
       OptWindow(w);
 
       /*
@@ -905,11 +905,14 @@ function{0,1} DrawImage(argv[argc])
          fail;
 
       /*
-       * Scan the image to see which colors are needed.
+       * Scan the image to see which colors are needed.  Threads share the
+       * palette's table, so mark them in a copy.
        */
       e = palsetup(p);
       if (e == NULL)
          runerr(305);
+      memcpy(pal, e, sizeof(pal));
+      e = pal;
       for (i = 0; i < 256; i++)
          e[i].used = 0;
       nchars = 0;

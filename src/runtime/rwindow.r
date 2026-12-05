@@ -3597,35 +3597,69 @@ int palnum(dptr d)
    }
 
 
-struct palentry *palsetup_palette;      /* current palette */
+/*
+ * paltables - the color table of each palette, made the first time the
+ * palette is used: c1 ... c6 at 1 ... 6, g2 ... g256 at 7 ... 261.
+ *
+ * Every thread shares these tables, so a table never changes once it is
+ * made, and a caller that marks the characters an image uses marks them
+ * in a copy.  MTX_PALETTE covers making a table and storing it here.
+ */
+#define PalIndex(p) ((p) > 0 ? (p) : 5 - (p))
+static struct palentry *paltables[PalIndex(-256) + 1];
+
+static struct palentry *palmake(int p);
 
 /*
- * palsetup(p) - set up palette for specified palette.
+ * palsetup(p) - return the color table of palette p, or NULL if there is
+ * no such palette or no memory for its table.  The table must not be
+ * changed.
  */
 struct palentry *palsetup(int p)
+   {
+   struct palentry *pal;
+
+   if (p == 0 || p > 6 || p < -256)
+      return NULL;
+   MUTEX_LOCKID(MTX_PALETTE);
+   if ((pal = paltables[PalIndex(p)]) == NULL)
+      pal = paltables[PalIndex(p)] = palmake(p);
+   MUTEX_UNLOCKID(MTX_PALETTE);
+   return pal;
+   }
+
+/*
+ * palfree() - free the color tables of all palettes.
+ */
+void palfree()
+   {
+   int i;
+
+   MUTEX_LOCKID(MTX_PALETTE);
+   for (i = 0; i < (int)ElemCount(paltables); i++) {
+      free(paltables[i]);
+      paltables[i] = NULL;
+      }
+   MUTEX_UNLOCKID(MTX_PALETTE);
+   }
+
+/*
+ * palmake(p) - make the color table of palette p.
+ */
+static struct palentry *palmake(int p)
    {
    int r, g, b, i, n, c;
    unsigned int rr, gg, bb;
    unsigned char *s = NULL, *t;
    double m;
-   struct palentry *e;
+   struct palentry *e, *pal;
 
-   static int palnumber;                /* current palette number */
+   pal = (struct palentry *)calloc(256, sizeof(struct palentry));
+   if (pal == NULL)
+      return NULL;
 
-   if (palnumber == p)
-      return palsetup_palette;
-   if (palsetup_palette == NULL) {
-      palsetup_palette =
-         (struct palentry *)malloc(256 * sizeof(struct palentry));
-      if (palsetup_palette == NULL)
-         return NULL;
-      }
-   palnumber = p;
-
-   for (i = 0; i < 256; i++)
-      palsetup_palette[i].valid = palsetup_palette[i].transpt = 0;
-   palsetup_palette[TCH1].transpt = 1;
-   palsetup_palette[TCH2].transpt = 1;
+   pal[TCH1].transpt = 1;
+   pal[TCH2].transpt = 1;
 
    if (p < 0) {                         /* grayscale palette */
       n = -p;
@@ -3636,27 +3670,27 @@ struct palentry *palsetup(int p)
       m = 1.0 / (n - 1);
 
       for (i = 0; i < n; i++) {
-         e = &palsetup_palette[*s++];
+         e = &pal[*s++];
          gg = 65535 * m * i;
          e->clr.red = e->clr.green = e->clr.blue = gg;
          e->valid = 1;
          e->transpt = 0;
          }
-      return palsetup_palette;
+      return pal;
       }
 
    if (p == 1) {                        /* special c1 palette */
       s = (unsigned char *)c1list;
       t = c1rgb;
       while ((c = *s++) != 0) {
-         e = &palsetup_palette[c];
+         e = &pal[c];
          e->clr.red   = 65535 * (((int)*t++) / 48.0);
          e->clr.green = 65535 * (((int)*t++) / 48.0);
          e->clr.blue  = 65535 * (((int)*t++) / 48.0);
          e->valid = 1;
          e->transpt = 0;
          }
-      return palsetup_palette;
+      return pal;
       }
 
    switch (p) {                         /* color cube plus extra grays */
@@ -3673,7 +3707,7 @@ struct palentry *palsetup(int p)
          gg = 65535 * m * g;
          for (b = 0; b < p; b++) {
             bb = 65535 * m * b;
-            e = &palsetup_palette[*s++];
+            e = &pal[*s++];
             e->clr.red = rr;
             e->clr.green = gg;
             e->clr.blue = bb;
@@ -3686,12 +3720,12 @@ struct palentry *palsetup(int p)
    for (g = 0; g < p * (p - 1); g++)
       if (g % p != 0) {
          gg = 65535 * m * g;
-         e = &palsetup_palette[*s++];
+         e = &pal[*s++];
          e->clr.red = e->clr.green = e->clr.blue = gg;
          e->valid = 1;
          e->transpt = 0;
          }
-   return palsetup_palette;
+   return pal;
    }
 
 /*

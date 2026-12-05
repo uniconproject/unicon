@@ -533,6 +533,7 @@ int checkOpenConsole( FILE *w, char *s );
    char *getselection   (wbp w, char *buf);
    void gotorc          (wbp w,int r,int c);
    void gotoxy          (wbp w, int x, int y);
+   void palfree         (void);
    struct palentry *palsetup(int p);
    int  palnum          (dptr d);
    int  parsecolor      (wbp w, char *s, long *r, long *g, long *b, long *a);

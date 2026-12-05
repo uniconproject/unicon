@@ -10,6 +10,11 @@ CON=$(shell $(UC) -features | grep -o "concurrent threads")
 # make sure we have concurrent threads, otherwise skip...
 ifeq ($(CON),concurrent threads)
 TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
+
+# palette looks up colors with the graphics functions.
+ifeq ($(shell $(UC) -features | grep -x graphics),)
+SKIP+=palette
+endif
 else
 skip:
 	@echo "\nConcurrent Threads are not available in this build"

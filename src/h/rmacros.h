@@ -1727,12 +1727,14 @@
    #define MTX_WINRSC           37
    #define MTX_GIF              38
 
+   #define MTX_PALETTE          39
+
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          39
+   #define MTX_INITIAL          40
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   40
+   #define NUM_STATIC_MUTEXES   41
 
    /* used by wait4GC function*/
 

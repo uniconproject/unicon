@@ -662,10 +662,64 @@
 #define Deref0(d) if (Var(d)) deref_0(&d, &d)
 
 /*
+ * Dereference *sp into *dp, copying it in line when it is not a variable
+ *  and calling deref() only when it is: for code that iconc generates.
+ */
+#define DerefAny(sp, dp) do { \
+   dptr dr_s_ = (sp); \
+   if (Var(*dr_s_)) \
+      deref(dr_s_, (dp)); \
+   else \
+      *(dp) = *dr_s_; \
+   } while (0)
+
+/*
+ * Dereference *sp into *dp in line, for code that iconc generates when type
+ *  inference shows *sp should not be a trapped variable, keyword or table
+ *  element (one still goes to deref(), in case the inference is wrong):
+ *  DerefPlain when it may be a named variable or record field,
+ *  DerefElem when it may also be a list element, which may be an element
+ *  of an integer array, made into an integer here, or of a real array,
+ *  left to deref().
+ */
+#define DerefPlain(sp, dp) do { \
+   dptr dr_s_ = (sp); \
+   if (!Var(*dr_s_)) \
+      *(dp) = *dr_s_; \
+   else if (dr_s_->dword & F_Typecode) \
+      deref(dr_s_, (dp)); \
+   else \
+      *(dp) = *(dptr)((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
+   } while (0)
+#ifdef Arrays
+#define DerefElem(sp, dp) do { \
+   dptr dr_s_ = (sp); \
+   if (!Var(*dr_s_)) \
+      *(dp) = *dr_s_; \
+   else if (dr_s_->dword & F_Typecode) \
+      deref(dr_s_, (dp)); \
+   else if (Offset(*dr_s_) == 0) \
+      *(dp) = *VarLoc(*dr_s_); \
+   else if (BlkLoc(*dr_s_)->Intarray.title == T_Intarray) { \
+      (dp)->vword.integr = *((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
+      (dp)->dword = D_Integer; \
+      } \
+   else if (BlkLoc(*dr_s_)->Realarray.title == T_Realarray) \
+      deref(dr_s_, (dp)); \
+   else \
+      *(dp) = *(dptr)((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
+   } while (0)
+#else                                   /* Arrays */
+#define DerefElem(sp, dp) DerefPlain(sp, dp)
+#endif                                  /* Arrays */
+
+/*
  * In-line fast paths for the common conversions.  rtt emits these names
  * for cnv: and def: in operators and functions (see inline_cnv() in
- * rttout.c): an argument that already has the wanted type, as most do, is
- * copied here, and anything else goes to the conversion routine.
+ * rttout.c), and iconc for the same conversions in the code it puts in
+ * line (see il_cnv() in iconc/inline.c): an argument that already has
+ * the wanted type, as most do, is copied here, and anything else goes to
+ * the conversion routine.
  * The source is read once.  Callers pass expressions such as *dp++,
  * and reading it again would skip values.
  */
@@ -714,6 +768,51 @@
    })
 #define DefCDbl(s, df, d) def_c_dbl(s, df, d)
 #endif                                  /* DescriptorDouble */
+
+#ifdef Arrays
+/*
+ * ArrayAsgn - assign *yp to *xp, an element of an array of integers or
+ *  reals, and produce Succeeded or Failed as array_asgn() does.  An
+ *  integer into an integer array, or a real held in its descriptor into
+ *  a real array, is stored here when the array is still an array and no
+ *  other thread shares it: array_asgn() takes no lock for such an array
+ *  either, and nothing here is called, so nothing can allocate or count
+ *  the thread out.  Anything else goes to array_asgn().  *xp is read
+ *  once, before the store.
+ */
+#ifdef Concurrent
+#define ArrayUnshared(lp) (!((struct b_list *)(lp))->shared)
+#else                                   /* Concurrent */
+#define ArrayUnshared(lp) 1
+#endif                                  /* Concurrent */
+#define ArrayStill(lp) (((struct b_list *)(lp))->listtail == NULL)
+/*
+ * The real store mentions vword.realval, which exists only when a real
+ * is held in its descriptor.  Both arms of ?: are type-checked, so the
+ * store is omitted entirely otherwise; a real in a block goes to
+ * array_asgn().
+ */
+#ifdef DescriptorDouble
+#define ArrayAsgnReal(ax, ay, ab) \
+   ((ay)->dword == D_Real && (ab)->Realarray.title == T_Realarray && \
+    ArrayUnshared((ab)->Realarray.listp) && \
+    ArrayStill((ab)->Realarray.listp)) ? \
+      (*(double *)((word *)VarLoc(*(ax)) + Offset(*(ax))) = \
+         (ay)->vword.realval, Succeeded) :
+#else                                   /* DescriptorDouble */
+#define ArrayAsgnReal(ax, ay, ab)
+#endif                                  /* DescriptorDouble */
+#define ArrayAsgn(xp, yp) ({ \
+   dptr _ax = (xp); \
+   dptr _ay = (yp); \
+   union block *_ab = BlkLoc(*_ax); \
+   (_ay->dword == D_Integer && _ab->Intarray.title == T_Intarray && \
+    ArrayUnshared(_ab->Intarray.listp) && ArrayStill(_ab->Intarray.listp)) ? \
+      (*((word *)VarLoc(*_ax) + Offset(*_ax)) = IntVal(*_ay), Succeeded) : \
+   ArrayAsgnReal(_ax, _ay, _ab) \
+   array_asgn(_ax, _ay); \
+   })
+#endif                                  /* Arrays */
 
 /*
  * Construct a substring trapped variable.

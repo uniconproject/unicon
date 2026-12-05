@@ -1,0 +1,53 @@
+#
+# A class instance compiled by iconc does not keep its methods; they are
+# in its class's vector table.  A reference to one of them, such as the
+# field naming the superclass, must find the vector table and not read or
+# write past the end of the instance.
+#
+record R(A, n)
+
+class A(a1)
+   method ma()
+      return "A.ma " || a1
+   end
+end
+
+class B : A(b1, b2)
+   method mb()
+      return "B.mb " || b1
+   end
+end
+
+class C : A(c1)
+   method mc()
+      return "C.mc " || c1
+   end
+end
+
+procedure main()
+   local o1, o2, o3, x, y, L
+
+   o1 := B(1, 2, 3)
+   o2 := B(4, 5, 6)
+   o3 := C(7, 8)
+   L := [o1, o2, o3]
+   every 1 to 1000 do
+      put(L, B(1, 2, 3), C(4, 5), [6])
+
+   # the superclass field of an instance, read after other allocations
+   x := o1.A
+   write(x.ma(o1))
+   x := o3.A
+   write(x.ma(o3))
+
+   # a field that is a record's member or a class's method
+   every x := R(o2, o2) | o1 | o3 do {
+      y := x.A
+      write(y.ma(if x === (o1 | o3) then x else x.n))
+      }
+
+   every x := o1 | o2 do
+      write(x.mb(), " ", x.ma())
+   write(o3.mc(), " ", o3.ma())
+   write(*L)
+end

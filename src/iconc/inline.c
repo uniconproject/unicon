@@ -1793,6 +1793,20 @@ struct code *il_cnv(int typcd, struct il_code *src, struct il_c *dflt, struct il
             break;
          }
 
+      /*
+       * Conversions to C integer and C double, and those to integer
+       *  without a default, have in-line fast paths for an argument that
+       *  already has the wanted type (rmacros.h).  rtt uses the same
+       *  macros in its own C.
+       */
+      if (typcd == TypCInt || typcd == TypCDbl ||
+          (dflt == NULL && (typcd == TypEInt || typcd == TypECInt))) {
+         cd->Str(0) = "";
+         cd->Str(1) = (typcd == TypCInt) ? (dflt ? "DefCInt(&(" : "CnvCInt(&(") :
+                      (typcd == TypCDbl) ? (dflt ? "DefCDbl(&(" : "CnvCDbl(&(") :
+                      (typcd == TypEInt) ? "CnvEInt(&(" : "CnvECInt(&(";
+         }
+
       il_var(src, cd, 2);
 
       cd->ElemTyp(3) = A_Str;

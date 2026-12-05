@@ -62,6 +62,8 @@ static struct val_loc *bound    (struct node *n, struct val_loc *rslt,
                                    int catch_fail);
 static struct code *check_var   (struct val_loc *d, struct code *lbl);
 static void deref_cd            (struct val_loc *src, struct val_loc *dest);
+static void deref_cdk           (struct val_loc *src, struct val_loc *dest,
+                                    int kind);
 /* mdw */static void deref_oparg_insitu(struct op_symentry *,
     struct implement *);
 /* mdw */static void deref_fld(struct val_loc *);
@@ -1585,7 +1587,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 * We must dereference the result into the variable.
                 */
                val = gencode(n, Tree3(n), NULL);
-               deref_cd(val, var);
+               deref_cdk(val, var, drfkind(Tree3(n)->type));
                break;
             }
 
@@ -1660,7 +1662,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 */
                val = chk_alc(NULL, n);
                mk_callop(oper_name(impl), impl->ret_flag, frst_arg, 2, val, 0);
-               deref_cd(val, var);
+               deref_cdk(val, var, drfkind(Typ4(n)));
                break;
             }
 
@@ -4051,6 +4053,57 @@ static struct val_loc *apply_keep_rec(struct val_loc *rec_loc)
    (n)->n_type == N_InvProc || (n)->n_type == N_Apply)
 
 /*
+ * fld_in_vtbl - a class instance record holds its class's methods only
+ *  until type inference is done; then adjust_class_recs() drops them,
+ *  and they are found in the class's vector table (<class>__oprec).
+ *  The record stays on the field's list with its old offset, past its
+ *  last field.  Return 1 if rp is such an entry, with the global index
+ *  of the vector table in *vidx and the field's offset there in *ofst,
+ *  both -1 if they cannot be found.  Return 0 for a field the record has.
+ */
+static int fld_in_vtbl(struct par_rec *rp, char *fld, int *vidx, int *ofst)
+{
+   struct gentry *g;
+   struct vtbl *vtbl;
+
+   if (rp->offset < rp->rec->nfields)
+      return 0;
+   *vidx = -1;
+   *ofst = -1;
+   if ((g = glookup(rp->rec->name)) != NULL &&
+       (vtbl = vtbl_get(g)) != NULL &&
+       (*ofst = vtbl_method_lkup(vtbl, fld)) >= 0)
+      *vidx = vtbl_index_get(vtbl);
+   return 1;
+}
+
+/*
+ * vtbl_fld_cd - generate code that points r_rp at the vector table in
+ *  globals[vidx] and r_dp at its field ofst.
+ */
+static void vtbl_fld_cd(int vidx, int ofst)
+{
+   struct code *cd;
+
+   cd = alc_ary(3);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =              "      r_rp = (struct b_record *)BlkLoc(globals[";
+   cd->ElemTyp(1) = A_Intgr;
+   cd->Intgr(1) =            vidx;
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =              "]);";
+   cd_add(cd);
+   cd = alc_ary(3);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =              "      r_dp = &r_rp->fields[";
+   cd->ElemTyp(1) = A_Intgr;
+   cd->Intgr(1) =            ofst;
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =              "];";
+   cd_add(cd);
+}
+
+/*
  * field_ref - generate code for a field reference.
  */
 static
@@ -4070,6 +4123,7 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
    int num_offsets;
    int offset;
    int bad_recs;
+   int nmarked, in_vtbl, vidx, ofst;
    struct val_loc * tmploc;
 
    rec = Tree0(n);
@@ -4190,10 +4244,53 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
    mark_recs(fp, cur_symtyps->types[0], &num_offsets, &offset, &bad_recs);
 
    /*
+    * A class instance record no longer has the methods that it held
+    *  during type inference; they are in its class's vector table.
+    *  Such a record cannot use the offset on the field's list.
+    */
+   nmarked = in_vtbl = 0;
+   vidx = ofst = -1;
+   for (rp = fp->rlist; rp != NULL; rp = rp->next) {
+      if (!rp->mark)
+         continue;
+      nmarked++;
+      if (fld_in_vtbl(rp, Str0(fld), &vidx, &ofst))
+         in_vtbl++;
+      }
+
+   /*
     * Generate code to insure that the field belongs to the record
     *  and to index into the record block.
     */
-   if (num_offsets == 1 && !bad_recs) {
+   if (num_offsets == 1 && !bad_recs && nmarked == 1 && in_vtbl == 1 &&
+       vidx >= 0) {
+      /*
+       * The one record is a class instance and the field is a method,
+       *  so it is in the class's vector table.
+       */
+      cd = alc_ary(1);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =              "dptr r_dp;";
+      cd_add(cd);
+      vtbl_fld_cd(vidx, ofst);
+      cd = alc_ary(2);
+      cd->ElemTyp(0) = A_ValLoc;
+      cd->ValLoc(0) =           rslt;
+      cd->ElemTyp(1) = A_Str;
+      cd->Str(1) =           ".dword = D_Var + ((word *)r_dp - (word *)r_rp);";
+      cd_add(cd);
+      cd = alc_ary(3);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =              "VarLoc(";
+      cd->ElemTyp(1) = A_ValLoc;
+      cd->ValLoc(1) =           rslt;
+      cd->ElemTyp(2) = A_Str;
+      cd->Str(2) =              ") = (dptr)r_rp;";
+      cd_add(cd);
+      for (rp = fp->rlist; rp != NULL; rp = rp->next)
+         rp->mark = 0;
+      }
+   else if (num_offsets == 1 && !bad_recs && in_vtbl == 0) {
       /*
        * We already know the offset of the field.
        */
@@ -4235,8 +4332,33 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
 
       rp = fp->rlist;
       while (rp != NULL) {
+         if (fld_in_vtbl(rp, Str0(fld), &vidx, &ofst)) {
+            /*
+             * A method, in the class's vector table.  Without the table,
+             *  leave the record to the lookup in the default case.
+             */
+            rp->mark = 0;
+            if (vidx >= 0) {
+               cd = alc_ary(3);
+               cd->ElemTyp(0) = A_Str;
+               cd->Str(0) =              "   case ";
+               cd->ElemTyp(1) = A_Intgr;
+               cd->Intgr(1) =            rp->rec->rec_num;
+               cd->ElemTyp(2) = A_Str;
+               cd->Str(2) =              ":";
+               cd_add(cd);
+               vtbl_fld_cd(vidx, ofst);
+               cd = alc_ary(1);
+               cd->ElemTyp(0) = A_Str;
+               cd->Str(0) =              "      break;";
+               cd_add(cd);
+               }
+            rp = rp->next;
+            continue;
+            }
          offset = rp->offset;
-         while (rp != NULL && rp->offset == offset) {
+         while (rp != NULL && rp->offset == offset &&
+                !fld_in_vtbl(rp, Str0(fld), &vidx, &ofst)) {
             /* originally this body was only done if rp->mark was on. */
             rp->mark = 0;
             cd = alc_ary(3);
@@ -5078,15 +5200,35 @@ static struct val_loc *var_ref(struct lentry *sym)
    }
 
 /*
- * deref_cd - generate code to dereference a descriptor.
+ * deref_cd - generate code to dereference a descriptor that may be any
+ *  kind of variable.
  */
 static void deref_cd(struct val_loc *src, struct val_loc *dest)
    {
-   struct code *cd;
+   deref_cdk(src, dest, DrfKTrap);
+   }
 
+/*
+ * deref_cdk - generate code to dereference a descriptor that, from type
+ *  inference, may only be the kinds of variable in kind (see drfkind()).
+ *  Only deref() handles trapped variables and keywords; the other kinds
+ *  are dereferenced in line, and a value that is not a variable is copied
+ *  in line whatever the kind.
+ */
+static void deref_cdk(struct val_loc *src, struct val_loc *dest, int kind)
+   {
+   struct code *cd;
+   char *fnc;
+
+   if (kind == 0 || (kind & DrfKTrap))
+      fnc = "DerefAny(&";
+   else if (kind & DrfKElem)
+      fnc = "DerefElem(&";
+   else
+      fnc = "DerefPlain(&";
    cd = alc_ary(5);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =                  "deref(&";
+   cd->Str(0) =                  fnc;
    cd->ElemTyp(1) = A_ValLoc;
    cd->ValLoc(1) =               src;
    cd->ElemTyp(2) = A_Str;
@@ -5110,7 +5252,7 @@ deref_oparg_insitu(struct op_symentry * sym, struct implement * impl)
        * The Wop_OpArgDerefs optimization is not
        * enabled, so perform default behavior.
        */
-      deref_cd(sym->loc, sym->loc);
+      deref_cdk(sym->loc, sym->loc, sym->drf_kind);
       return;
       }
    if (strcmp("lexge", impl->name) == 0) {
@@ -5238,6 +5380,7 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
       symtab[i].n_rets = 0;     /* number of times returned directly */
       symtab[i].var_safe = 0;   /* Icon variable arg can be passed directly */
       symtab[i].adjust = 0;     /* adjustments needed to "dereference" */
+      symtab[i].drf_kind = DrfKTrap; /* kinds of variable to dereference */
       symtab[i].itmp_indx = -1; /* loc after "in-place" convert to C integer */
       symtab[i].dtmp_indx = -1; /* loc after "in-place" convert to C double */
       symtab[i].loc = NULL;     /* location as a descriptor */
@@ -5357,6 +5500,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                    */
                   arg_rslt = chk_alc(NULL,
                      n->n_field[FrstArg + j].n_ptr->lifetime);
+                  symtab[i].drf_kind =
+                     drfkind(n->n_field[FrstArg + j].n_ptr->type);
                   if (flag == DrfPrm && maybe_var[j])
                      symtab[i].adjust = AdjNDrf;  /* var: must dereference */
                   else
@@ -5371,6 +5516,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                    */
                   arg_rslt = chk_alc(NULL, max_lftm(n->intrnl_lftm,
                      n->n_field[FrstArg + j].n_ptr->lifetime));
+                  symtab[i].drf_kind =
+                     drfkind(n->n_field[FrstArg + j].n_ptr->type);
                   if (flag == DrfPrm && maybe_var[j])
                      symtab[i].adjust = AdjDrf;   /* var: must dereference */
                   else
@@ -5414,6 +5561,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                    *  and undereferenced parameter.
                    */
                   symtab[i].loc = arg_rslt;
+                  symtab[i].drf_kind =
+                     drfkind(n->n_field[FrstArg + j].n_ptr->type);
                   if (maybe_var[j])
                      symtab[i].adjust = AdjNDrf;
                   else if (symtab[i - 1].n_mods + symtab[i].n_mods == 0)
@@ -5575,7 +5724,8 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                /*
                 * Dereference the argument into the parameter list.
                 */
-               deref_cd(varg_rslt[v], tmp_loc(arg_loc + v));
+               deref_cdk(varg_rslt[v], tmp_loc(arg_loc + v),
+                  drfkind(n->n_field[FrstArg + j + v].n_ptr->type));
                }
             else if (arg_loc + v != varg_rslt[v]->u.tmp) {
                /*
@@ -5641,7 +5791,7 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
                 *  parameter.
                 */
                arg_rslt = chk_alc(NULL, n->intrnl_lftm);
-               deref_cd(symtab[i].loc, arg_rslt);
+               deref_cdk(symtab[i].loc, arg_rslt, symtab[i].drf_kind);
                symtab[i].loc = arg_rslt;
                break;
             case AdjDrf:
@@ -5871,7 +6021,8 @@ inv_prc(nodeptr n, struct val_loc *rslt)
    for (i = 0; i < nparms && i < nargs;  ++i) {
       if (must_deref[i]) {
          if (single[i] == NULL)  {
-            deref_cd(arg_rslt[i], tmp_loc(arg_loc + i));
+            deref_cdk(arg_rslt[i], tmp_loc(arg_loc + i),
+               drfkind(n->n_field[FrstArg + i].n_ptr->type));
          }
          else {
             arg_rslt[i] = var_ref(single[i]);

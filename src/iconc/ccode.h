@@ -223,6 +223,7 @@ struct op_symentry {
     int adjust;          /* AdjNone, AdjInplc, or AdjToNew */
     int itmp_indx;       /* index of temporary C integer variable */
     int dtmp_indx;       /* index of temporary C double variable */
+    int drf_kind;        /* kinds of variable the arg may be (drfkind()) */
     struct val_loc *loc;
     };
 
@@ -261,3 +262,12 @@ extern struct op_symentry *cur_symtab; /* current operation symbol table */
 #define HasPrm 4    /* type contains parameters */
 #define HasGlb 8    /* type contains globals (including statics and elements) */
 #define HasVar(x) ((x) & (HasLcl | HasPrm | HasGlb))
+
+/*
+ * Kinds of variable a value may be, for choosing how to dereference it
+ *  (drfkind()).
+ */
+#define DrfKVal   1  /* not a variable */
+#define DrfKPlain 2  /* named variable or record field */
+#define DrfKElem  4  /* list element, possibly of an integer or real array */
+#define DrfKTrap  8  /* trapped variable, keyword or table element */

@@ -42,6 +42,11 @@ extern char *lpath;                     /* LPATH value */
  * unfortunately O(n^2) where n is the size of recs.  This routine is
  * only invoked once, though (after type inferencing), so it shouldn't be
  * a problem yet.
+ *
+ * The instance record stays on the list of records for each field that
+ * is removed, with an offset past its last field: code generation uses
+ * the list to tell a method from a data member, and finds the method in
+ * the vector table (see fld_in_vtbl() in ccode.c).
  */
 static
 void

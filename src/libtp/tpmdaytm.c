@@ -35,15 +35,19 @@ Tpresponse_t* daytimeend(Tp_t* tp)
   Tpresponse_t* resp;
 
   resp = (Tpresponse_t*)disc->memf(sizeof(Tpresponse_t), disc);
+  if (resp == NULL) {
+    return NULL;
+  }
   n = disc->readf(buf, sizeof(buf)-1, disc);
   if (n < 0) {
     resp->sc = 500;
-    resp->msg  = "Read Error";
+    /* allocated, since daytimefree() frees the message */
+    resp->msg  = _tpastrcpy("Read Error", disc);
     resp->header = NULL;
     return resp;
   }
 
-  buf[n+1] = '\0';
+  buf[n] = '\0';
   disc->closef(disc);
   TPSET(tp, CLOSED);
   resp->sc = 200;
@@ -67,8 +71,8 @@ int daytimefree(Tp_t* tp, Tpresponse_t* resp)
 {
   Tpdisc_t* disc = tp->disc;
 
-  if (disc->freef) {
-    disc->freef(resp->msg, disc);
+  if (disc->freef && resp != NULL) {
+    if (resp->msg) disc->freef(resp->msg, disc);
     disc->freef(resp, disc);
   }
   return 1;

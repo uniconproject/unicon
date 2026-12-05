@@ -33,6 +33,7 @@ static void     flushcode       (void);
 static void     intout          (int oint);
 static void     lemit           (int op,char *name);
 static void     lemitcon        (int k);
+static void     chkconst        (int k);
 static void     lemitin         (int op,word offset,int n,char *name);
 static void     lemitint        (int op,word i,char *name);
 static void     lemitl          (int op,int lab,char *name);
@@ -84,9 +85,9 @@ void gencode()
    register int op, k, lab;
    int j, nargs, flags, implicit;
    char *name, *synt;
-   word id, procname;
+   word id, procname = -1;
    struct centry *cp;
-   struct gentry *gp;
+   struct gentry *gp = NULL;
    struct fentry *fp;
    union xval gg;
 
@@ -194,6 +195,7 @@ void gencode()
          case Op_Real:
             k = getdec();
             newline();
+            chkconst(k);
             lemitr(op, lctable[k].c_pc, name);
             break;
 
@@ -226,6 +228,7 @@ void gencode()
             word i;
             k = getdec();
             newline();
+            chkconst(k);
             cp = &lctable[k];
             /*
              * Check to see if a large integers has been converted to a string.
@@ -333,7 +336,10 @@ void gencode()
                 lntable = (struct ipc_line *)trealloc(lntable, &lnfree, &nsize,
                            sizeof(struct ipc_line), 1, "line number table");
             lnfree->ipc_saved = pc;
-            lnfree->line = (colmno << 21) + (SyntCode(synt) << 16) + lineno;
+            /* shift as unsigned: a large column overflows a signed int */
+            lnfree->line = (int)(((unsigned)colmno << 21) +
+                                 ((unsigned)SyntCode(synt) << 16) +
+                                 (unsigned)lineno);
             lnfree++;
             break;
 
@@ -350,6 +356,7 @@ void gencode()
          case Op_Str:
             k = getdec();
             newline();
+            chkconst(k);
             cp = &lctable[k];
             lemitin(op, cp->c_val.sval, cp->c_length, name);
             break;
@@ -367,6 +374,8 @@ void gencode()
          case Op_Var:
             k = getdec();
             newline();
+            if (k < 0 || k > nlocal)
+               quit("bad variable index in ucode");
             flags = lltable[k].l_flag;
             if (flags & F_Global)
                lemitn(Op_Global, (word)(lltable[k].l_val.global->g_index),
@@ -416,6 +425,8 @@ void gencode()
             k = getdec();
             flags = getoct();
             id = getid();
+            if (procname < 0)
+               quit("local declaration outside a procedure in ucode");
             putlocal(k, id, flags, implicit, procname);
             break;
 
@@ -456,6 +467,7 @@ void gencode()
             else
                fprintf(stderr, "gencode: illegal constant\n");
             newline();
+            chkconst(k);
             lemitcon(k);
             break;
 
@@ -465,6 +477,8 @@ void gencode()
 
          case Op_Declend:
             newline();
+            if (gp == NULL)
+               quit("declend outside a procedure in ucode");
             gp->g_pc = pc;
             lemitproc(procname, nargs, dynoff, lstatics-static1, static1);
             break;
@@ -533,9 +547,11 @@ static void lemitl(int op, int lab, char *name)
       fprintf(dbgfile, "%ld:\t%d\tL%d\t\t\t# %s\n", (long)pc, op, lab, name);
 #endif                                  /* DeBugLinker */
 
-   if (lab >= maxlabels)
+   if (lab < 0)
+      quit("bad label in ucode");
+   if ((unsigned int)lab >= maxlabels)
       labels  = (word *) trealloc(labels, NULL, &maxlabels, sizeof(word),
-         lab - maxlabels + 1, "labels");
+         lab - (int)maxlabels + 1, "labels");
    outop(op);
    opndalign();
    if (labels[lab] <= 0) {              /* forward reference */
@@ -1780,6 +1796,15 @@ static void flushcode()
    }
 
 /*
+ * chkconst - check a constant table index read from a ucode file.
+ */
+static void chkconst(int k)
+   {
+   if (k < 0 || k > nconst)
+      quit("bad constant index in ucode");
+   }
+
+/*
  * clearlab - clear label table to all zeroes.
  */
 static void clearlab()
@@ -1800,9 +1825,11 @@ static void clearlab()
    char *cp, *cr;
    register int j;
 
-   if (lab >= maxlabels)
+   if (lab < 0)
+      quit("bad label in ucode");
+   if ((unsigned int)lab >= maxlabels)
       labels  = (word *) trealloc(labels, NULL, &maxlabels, sizeof(word),
-         lab - maxlabels + 1, "labels");
+         lab - (int)maxlabels + 1, "labels");
 
    p = labels[lab];
    if (p > 0)
@@ -1810,6 +1837,9 @@ static void clearlab()
    while (p < 0) {              /* follow reference chain */
       r = pc - (WordSize - p);  /* compute relative offset */
       q = codep - (pc + p);     /* point to word with address */
+      /* the chain must stay within the code generated so far */
+      if (q < codeb || q + WordSize > codep)
+         quit("bad label reference in ucode");
       cp = (char *) &p;         /* address of integer p       */
       cr = (char *) &r;         /* address of integer r       */
       for (j = 0; j < WordSize; j++) {    /* move bytes from word pointed to */

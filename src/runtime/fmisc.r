@@ -754,11 +754,16 @@ function{1,*} seq(from, by)
        * Suspend sequence, stopping when largest or smallest integer
        *  is reached.
        */
-      do {
+      /*
+       * Test before adding, rather than adding and looking for the sum
+       *  to have wrapped around: signed overflow is undefined in C.
+       */
+      for (;;) {
          suspend C_integer from;
+         if (by > 0 ? from > seq_ub - by : from < seq_lb - by)
+            break;
          from += by;
          }
-      while (from >= seq_lb && from <= seq_ub);
 
 #if !COMPILER
       {

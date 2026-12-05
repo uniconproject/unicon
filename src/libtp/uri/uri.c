@@ -56,6 +56,10 @@ PURI uri_parse(char *uri, int af_fam)
   /* Check for optional "URL:" */
   if (strcmp(puri->scheme, "URL") == 0) {
     uri_free(puri);
+    /* no recursion: do not let "URL:URL:URL:..." eat the C stack */
+    while (strncmp(colon+1, "URL:", 4) == 0) {
+      colon += 4;
+    }
     return uri_parse(colon+1, af_fam);
   }
   else {
@@ -85,6 +89,8 @@ PURI uri_new(void)
     return NULL;
   }
 
+  puri->status = URI_SUCCESS;
+  puri->af_family = 0;
   puri->scheme = NULL;
   puri->user = NULL;
   puri->pass = NULL;
@@ -97,8 +103,52 @@ PURI uri_new(void)
   return puri;
 }
 
+/*
+ * Extract the port from the text following the ':' of a host:port.
+ * The port ends where the path begins; the path is not part of what is
+ * handed to the resolver.  A port may be a number or the name of a
+ * service.  Sets puri->sport, and puri->port as atoi() would, leaving
+ * it zero for a name; returns 0 if the port is missing, is a number out
+ * of range, or sport cannot be allocated.
+ */
+int _uri_setport(PURI puri, const char *s)
+{
+  size_t n = 0, i;
+  long port = 0;
+
+  while (s[n] != '\0' && s[n] != '/') {
+    n++;
+  }
+  if (n == 0) {
+    return 0;
+  }
+  for (i = 0; i < n && s[i] >= '0' && s[i] <= '9'; i++) {
+    port = port * 10 + (s[i] - '0');
+    if (port > 65535) {
+      return 0;
+    }
+  }
+
+  if (puri->sport != NULL) {
+    free(puri->sport);
+  }
+  puri->sport = (char *)malloc(n + 1);
+  if (puri->sport == NULL) {
+    return 0;
+  }
+  memcpy(puri->sport, s, n);
+  puri->sport[n] = '\0';
+  puri->port = (unsigned short)port;
+  return 1;
+}
+
+/* Free a URI and everything it points to. */
 void uri_free(PURI puri)
 {
+  if (puri == NULL) {
+    return;
+  }
+
   if (puri->scheme != NULL) {
     free(puri->scheme);
   }
@@ -123,4 +173,6 @@ void uri_free(PURI puri)
   if (puri->path != NULL) {
     free(puri->path);
   }
+
+  free(puri);
 }

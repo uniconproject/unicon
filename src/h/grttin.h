@@ -285,6 +285,11 @@ typedef unsigned long mode_t;
 typedef int gzFile;
 #endif                                  /* HAVE_LIBZ */
 
+#if UNIX
+typedef int glob_t;
+typedef int wordexp_t;
+#endif                                  /* UNIX */
+
 #ifdef Messaging
 typedef int MFile;
 typedef int Tp_t;

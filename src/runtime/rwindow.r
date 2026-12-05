@@ -955,16 +955,19 @@ static int colorphrase(char *buf, long *r, long *g, long *b, long *a)
    lgt = -1.0;                          /* default no lightness mod */
    sat =  1.0;                          /* default vivid saturation */
    len = strlen(buf);
-   while (isspace(buf[len-1]))
+   while (len > 0 && isspace((unsigned char)buf[len-1]))
       len--;                            /* trim trailing spaces */
 
-   if (len >= sizeof(cbuffer))
-      return 0;                         /* if too long for valid Icon spec */
+   if (len == 0 || len >= sizeof(cbuffer))
+      return 0;                         /* empty, or too long for valid spec */
 
    /*
-    * copy spec, lowering case and replacing spaces and hyphens with NULs
+    * copy spec, lowering case and replacing spaces and hyphens with NULs.
+    * Copy only the len characters checked above: the trailing spaces
+    * trimmed from the count are not in it, and need not fit in cbuffer.
     */
-   for(p = cbuffer; (c = *buf) != 0; p++, buf++) {
+   for(p = cbuffer; p < cbuffer + len; p++, buf++) {
+      c = *buf;
       if (isupper(c)) *p = tolower(c);
       else if (c == ' ' || c == '-') *p = '\0';
       else *p = c;
@@ -1738,6 +1741,8 @@ static int gfimhdr(FILE *f)
       return 0;                         /* header short or missing */
    gf_width = hdr[4] + 256 * hdr[5];
    gf_height = hdr[6] + 256 * hdr[7];
+   if (gf_width == 0 || gf_height == 0)
+      return 0;                         /* no pixels to store data in */
    b = hdr[8];                          /* flag byte */
    gf_lcmap = b & 0x80;                 /* local color map flag */
    gf_ilace = b & 0x40;                 /* interlace flag */
@@ -1824,6 +1829,14 @@ static int gfrdata(FILE *f)
 
    if ((gf_cdsize = getc(f)) == EOF)
       return 0;
+   /*
+    * The code size is at most 8 bits, a pixel being an index into a
+    * table of 256 colors.  It also sizes the codes read below, which
+    * index tables of GifTableSize entries: a larger size from the file
+    * would have them read and write far outside those.
+    */
+   if (gf_cdsize < 1 || gf_cdsize > 8)
+      return 0;
    gf_clear = 1 << gf_cdsize;
    gf_eoi = gf_clear + 1;
    gf_free = gf_eoi + 1;
@@ -1842,6 +1855,14 @@ static int gfrdata(FILE *f)
          gf_lzwmask = (1 << gf_lzwbits) - 1;
          gf_free = gf_eoi + 1;
          prev = curr = gfrcode(f);
+         /*
+          * The first code after a reset has to be a pixel value.
+          * Another reset or the end is dealt with at the top of the loop.
+          */
+         if (curr == gf_clear || curr == gf_eoi)
+            continue;
+         if (curr > gf_clear)
+            return 0;
          gfgen(curr);
          }
       else if (curr < gf_free) {        /* if code is in table */
@@ -1850,6 +1871,8 @@ static int gfrdata(FILE *f)
          prev = curr;
          }
       else if (curr == gf_free) {       /* not yet in table */
+         if (prev >= gf_free)           /* nor is what it builds on */
+            return 0;
          c = gffirst(prev);
          gfgen(prev);
          gfput(c);
@@ -1942,6 +1965,8 @@ static void gfgen(int c)
  */
 static void gfput(int b)
    {
+   if (b < 0 || b > 255)                /* not a pixel value */
+      return;
    if (gf_nxt >= gf_lim) {              /* if current row is full */
       gf_row += gf_step;
       while (gf_row >= gf_height && gf_ilace && gf_step > 2) {
@@ -3984,6 +4009,12 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       lenval  = len - lenattr - 1;
       mid++;
 
+      /*
+       * abuf is the caller's buffer of abuflen characters.  No attribute
+       * has a name too long for it.
+       */
+      if (lenattr >= abuflen)
+         ReturnErrNum(145, RunError);
       strncpy(abuf, s, lenattr);
       abuf[lenattr] = '\0';
 
@@ -4444,6 +4475,12 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       default:
          ReturnErrNum(145, RunError);
          }
+      /*
+       * The result is the attribute as it was given, or as much of it
+       * as the caller's buffer holds: a value can be any length.
+       */
+      if (len >= abuflen)
+         len = abuflen - 1;
       strncpy(abuf, s, len);
       abuf[len] = '\0';
       }
@@ -4453,6 +4490,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       /*
        * get an attribute
        */
+      if (len >= abuflen)
+         ReturnErrNum(145, RunError);
       strncpy(abuf, s, len);
       abuf[len] = '\0';
       switch (a=si_s2i(attribs, abuf)) {

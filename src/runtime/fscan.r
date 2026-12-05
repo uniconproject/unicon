@@ -28,7 +28,10 @@ function{0,1+} move(i)
       /*
        * If attempted move is past either end of the string, fail.
        */
-      if (i + j <= 0 || i + j > StrLen(k_subject) + 1)
+      /*
+       * Compare without adding i to j: the sum can overflow.
+       */
+      if (i <= -j || i > StrLen(k_subject) + 1 - j)
          fail;
 
       /*

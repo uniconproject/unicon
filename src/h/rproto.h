@@ -969,6 +969,7 @@ int     getche          (void);
 double  getdbl          (dptr dp);
 int     getimage        (dptr dp1, dptr dp2);
 int     getstrg         (char *buf, int maxi, dptr file);
+int     file_is_stdio   (struct b_file *fl);
 void    hgrow           (union block *bp);
 void    hshrink         (union block *bp);
 C_integer iipow         (C_integer n1, C_integer n2, int *over_flowp);
@@ -1008,6 +1009,7 @@ dptr rec_structinate(dptr dp, char *name, int nfields, char *a[]);
 struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq, int status);
 int Mclose(struct MFile* mf);
 int Mpop_delete(struct MFile* mf, unsigned int msgnum);
+int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result);
 void Mstartreading(struct MFile* mf);
 #endif                                  /* Messaging */
 

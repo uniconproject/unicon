@@ -160,9 +160,12 @@ void putlocal(int n, word id, int flags, int imperror, word procname)
       int bn;
       } p;
 
-   if (n >= lsize)
+   /* the index comes from the ucode file */
+   if (n < 0)
+      quit("bad local index in ucode");
+   if ((unsigned int)n >= lsize)
       lltable  = (struct lentry *) trealloc(lltable, NULL, &lsize,
-         sizeof(struct lentry), 1, "local symbol table");
+         sizeof(struct lentry), n - (int)lsize + 1, "local symbol table");
    if (n > nlocal)
       nlocal = n;
    lp = &lltable[n];
@@ -227,9 +230,12 @@ struct gentry *putglobal(word id, int flags, int nargs, int procid)
 void putconst(int n, int flags, int len, word pc, union xval *valp)
    {
    register struct centry *p;
-   if (n >= csize)
+   /* the index comes from the ucode file */
+   if (n < 0)
+      quit("bad constant index in ucode");
+   if ((unsigned int)n >= csize)
       lctable  = (struct centry *) trealloc(lctable, NULL, &csize,
-         sizeof(struct centry), 1, "constant table");
+         sizeof(struct centry), n - (int)csize + 1, "constant table");
    if (nconst < n)
       nconst = n;
    p = &lctable[n];

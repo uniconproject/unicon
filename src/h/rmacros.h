@@ -2418,7 +2418,7 @@
 #define SAFE_strncpy(_dst, _src, _bufsize)      \
       do {                                      \
         strncpy(_dst, _src, _bufsize - 1);      \
-        _dst[_bufsize - 1] = '0';               \
+        _dst[_bufsize - 1] = '\0';              \
       } while (0)
 
 /*

@@ -48,6 +48,12 @@
 #include <arpa/inet.h>  /* For inet_pton(3) */
 #endif
 
+#ifdef MSG_NOSIGNAL
+# define TP_SEND_FLAGS MSG_NOSIGNAL
+#else
+# define TP_SEND_FLAGS 0
+#endif
+
 #define MAX_NAME_LOOKUPS 3
 #ifndef MAXADDRS
 # define MAXADDRS 35
@@ -60,6 +66,15 @@ int unixconnect(PURI puri, Tpdisc_t* tpdisc)
   Tpunixdisc_t* disc = (Tpunixdisc_t*)tpdisc;
   int rc;
   struct addrinfo hints, *res0, *res;
+  char portbuf[16];
+  const char *service;
+
+  /*
+   * The service is the port given in the URI, or else the scheme's
+   * name, as it always was, so that a services database which maps a
+   * scheme to a port of its own choosing is still honored.
+   */
+  service = puri->sport ? puri->sport : puri->scheme;
 
   memset(&hints, 0, sizeof(struct addrinfo));
   hints.ai_family = puri->af_family;
@@ -70,35 +85,44 @@ int unixconnect(PURI puri, Tpdisc_t* tpdisc)
   hints.ai_addr = NULL;
   hints.ai_next = NULL;
 
-  if ( (rc = getaddrinfo(puri->host, puri->sport?puri->sport:puri->scheme,
-                         &hints, &res0)) != 0) {
+  rc = getaddrinfo(puri->host, service, &hints, &res0);
+  if (rc != 0 && !puri->sport && puri->port) {
+    /*
+     * The services database has no entry under the scheme's name;
+     * "mailto" is not one, and a small system may have no database at
+     * all.  Use the scheme's port number.
+     */
+    snprintf(portbuf, sizeof(portbuf), "%u", (unsigned)puri->port);
+    rc = getaddrinfo(puri->host, portbuf, &hints, &res0);
+  }
+  if (rc != 0) {
     set_gaierrortext(rc);
     tpdisc->exceptf(TP_EHOST, NULL, tpdisc);
     return -1;
   }
 
+  /*
+   * Try each resolved address in turn and stop at the first one that
+   * connects.  A socket that fails to connect is closed before moving
+   * on.  Errors are only reported once every address has failed, since
+   * the exception handler may not return.
+   */
   disc->fd = -1;
   for (res = res0; res; res = res->ai_next) {
     if ((disc->fd = socket(res->ai_family, res->ai_socktype,
                            res->ai_protocol)) < 0) {
-      if (tpdisc->exceptf(TP_ESOCKET, NULL, tpdisc) > 0) {
-        continue;
-      }
-      else {
-        freeaddrinfo(res0);
-        return (-1);
-      }
+      continue;
     }
 
-    if (connect(disc->fd,res->ai_addr, res->ai_addrlen) < 0 ) {
-      if (tpdisc->exceptf(TP_ECONNECT, NULL, tpdisc) >= 0) {
-        continue;
-      }
-      else {
-        // TODO: we need to close(desc->fd);
-        freeaddrinfo(res0);
-        return (-1);
-      }
+    if (connect(disc->fd,res->ai_addr, res->ai_addrlen) == 0) {
+      break;
+    }
+
+    {
+      int saved_errno = errno;
+      close(disc->fd);
+      disc->fd = -1;
+      errno = saved_errno;
     }
   }
 
@@ -117,7 +141,13 @@ int unixconnect(PURI puri, Tpdisc_t* tpdisc)
 
 int unixclose(Tpdisc_t* tpdisc)
 {
-   close(((Tpunixdisc_t*)tpdisc)->fd);
+   Tpunixdisc_t* disc = (Tpunixdisc_t*)tpdisc;
+
+   /* never close twice: the descriptor number may have been reused */
+   if (disc->fd >= 0) {
+      close(disc->fd);
+      disc->fd = -1;
+      }
    return 1;
 }
 
@@ -311,6 +341,11 @@ ssize_t unixreadln(void* buf, size_t maxlen, Tpdisc_t* tpdisc)
   char    c;
   char*   ptr = buf;
 
+  if (maxlen == 0) {
+    return -1;
+  }
+  *ptr = '\0';  /* callers get a valid string even on EOF or error */
+
   for (n=1; n<maxlen; n++) {
   again:
     if ((rc = recv(disc->fd, &c, 1, 0)) == 1) {
@@ -368,7 +403,8 @@ ssize_t unixwrite(void* buf, size_t n, Tpdisc_t* tpdisc)
   nleft = n;
   nwritten = 0;
   while(nleft > 0) {
-    nwritten = send(disc->fd, cp, nleft, 0);
+    /* a peer that has gone away is an error to report, not a SIGPIPE */
+    nwritten = send(disc->fd, cp, nleft, TP_SEND_FLAGS);
     if (nwritten <= 0) {
       int action = tpdisc->exceptf(TP_EWRITE, NULL, tpdisc);
       if (action <= 0) {
@@ -390,12 +426,22 @@ ssize_t unixwrite(void* buf, size_t n, Tpdisc_t* tpdisc)
 /* The Unix discipline */
 static Tpunixdisc_t _tpdunix =
 { { unixconnect, unixclose, unixread, unixreadln,
-    unixwrite, unixmem, unixfree, unixexcept, unixnewdisc, 0 }, 0 };
+    unixwrite, unixmem, unixfree, unixexcept, unixnewdisc, 0 }, -1 };
 
 Tpdisc_t* TpdUnix = (Tpdisc_t *)&_tpdunix;
 
+#ifdef HAVE_LIBSSL
+extern int _tpssl_fileno(Tpdisc_t *disc);
+#endif                                  /* HAVE_LIBSSL */
+
 int tp_fileno(Tp_t *t)
 {
-   int fd = ((Tpunixdisc_t *)t->disc)->fd;
-   return fd;
+   if (t == NULL || t->disc == NULL)
+      return -1;
+#ifdef HAVE_LIBSSL
+   /* an SSL discipline is not a Tpunixdisc_t: it has no fd member */
+   if (t->disc->connectf != unixconnect)
+      return _tpssl_fileno(t->disc);
+#endif                                  /* HAVE_LIBSSL */
+   return ((Tpunixdisc_t *)t->disc)->fd;
 }

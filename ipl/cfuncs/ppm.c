@@ -296,9 +296,10 @@ static int convrow(char *a[], int w, int i, long max)
 
 int ppmimage(int argc, descriptor *argv)	/*: dither PPM to Icon image */
    {
-   int i, p, row, col, ir, ig, ib;
+   int i, n, p, row, col, ir, ig, ib;
    double m, gd, r, g, b, dither[MSIZE], *dp, d;
    char *pname, *flags, *s, *t, *rv;
+   char pfx[64];
    ppminfo hdr;
    static double dmults[7] = {0., 1./3., 1./1., 1./2., 1./3., 1./4., 1./5.};
    static double gmults[7] = {0., 3./6., 1./2., 1./3., 1./4., 1./5., 1./6.};
@@ -360,12 +361,20 @@ int ppmimage(int argc, descriptor *argv)	/*: dither PPM to Icon image */
    for (i = 0; i < MSIZE; i++)		/* build dithering table */
       dither[i] = m * (dfactor[i] / (double)(MSIZE)- 0.5);
 
-   rv = alcstr(NULL, 10 + hdr.npixels);	/* allocate room for output string */
+   /*
+    * allocate room for output string: the "width,palette," prefix, whose
+    * length depends on both, and a character for each pixel
+    */
+   n = snprintf(pfx, sizeof(pfx), "%d,%.*s,", hdr.w,
+                (int)(sizeof(pfx) - 16), pname);
+   if (n < 0 || n >= (int)sizeof(pfx))
+      Fail;
+   rv = alcstr(NULL, n + hdr.npixels);
    if (!rv)
       Error(306);
    hdr = ppmcrack(argv[1]);		/* get addr again -- may have moved */
-   sprintf(rv, "%d,%s,", hdr.w, pname);
-   t = rv + strlen(rv);
+   memcpy(rv, pfx, n);
+   t = rv + n;
 
    m = 1.0 / hdr.max;
    s = hdr.data;
@@ -445,9 +454,18 @@ static ppminfo ppmcrack(descriptor d)
    if (isspace(*s))
       s++;
 
+   /*
+    * The dimensions come from the string.  Negative ones would pass the
+    * length check below with a negative byte count, and the callers size
+    * their buffers and loops from them.  An image with no pixels is fine.
+    */
+   if (info.w < 0 || info.h < 0)
+      return zeroes;			/* illegal dimensions */
+
    info.npixels = (long)info.w * (long)info.h;
    info.nbytes =  3 * info.npixels;
-   if (s + info.nbytes > StringAddr(d) + StringLen(d))
+   if (s > StringAddr(d) + StringLen(d) ||
+       info.nbytes > (StringAddr(d) + StringLen(d)) - s)
       return zeroes;			/* file was truncated */
 
    info.data = s;

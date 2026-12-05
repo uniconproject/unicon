@@ -4515,10 +4515,26 @@ Pixmap loadimage(wbp w, char *filename,
       }
 
    if (isxbm) {    /* isxbm = 1 => .xbm file */
-      if (XReadBitmapFile(stddpy, DefaultRootWindow(stddpy), filename,
-                          width, height, &p1, &xhot, &yhot) != BitmapSuccess)
+      /*
+       * Read the bitmap into memory and look at its size before asking
+       * the server for a pixmap.  XReadBitmapFile() creates one of
+       * whatever size the file says, and a size the server refuses,
+       * zero for one, is an X protocol error that ends the program.
+       */
+      unsigned char *bits = NULL;
+      if (XReadBitmapFileData(filename, width, height, &bits,
+                              &xhot, &yhot) != BitmapSuccess)
          return (Pixmap) NULL;
-      else *status = 0;
+      if (*width == 0 || *height == 0 || *width > 32767 || *height > 32767) {
+         XFree(bits);
+         return (Pixmap) NULL;
+         }
+      p1 = XCreateBitmapFromData(stddpy, DefaultRootWindow(stddpy),
+                                 (char *)bits, *width, *height);
+      XFree(bits);
+      if (p1 == (Pixmap) NULL)
+         return (Pixmap) NULL;
+      *status = 0;
       p2 = XCreatePixmap(stddpy, DefaultRootWindow(stddpy), *width, *height,
                          DefaultDepth(stddpy,DefaultScreen(stddpy)));
       }

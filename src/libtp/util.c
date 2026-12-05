@@ -138,7 +138,9 @@ ssize_t _tpsends(Tpdisc_t* disc, char* fmt, ...)
 
       case 's':
         s = va_arg(ap, char*);
-        nsent += disc->writef(s, strlen(s), disc);
+        if (s != NULL) {
+          nsent += disc->writef(s, strlen(s), disc);
+        }
         break;
 
       case '%':
@@ -146,6 +148,7 @@ ssize_t _tpsends(Tpdisc_t* disc, char* fmt, ...)
         break;
 
       case '\0':
+        va_end(ap);
         return nsent;
 
       default:
@@ -155,6 +158,7 @@ ssize_t _tpsends(Tpdisc_t* disc, char* fmt, ...)
     }
     fmt++;
   }
+  va_end(ap);
   return nsent;
 }
 
@@ -178,13 +182,18 @@ char* _tpastrcpy(const char* s, Tpdisc_t* disc)
 /* Trim \r and \n from the end of a string. */
 char* _tptrimnewline(char* s)
 {
-  size_t len = strlen(s);
+  size_t len;
 
-  if (s[len-2] == '\r') {
-    s[len-2] = '\0';
+  if (s == NULL) {
+    return NULL;
   }
-  else if (s[len-1] == '\n') {
-    s[len-1] = '\0';
+
+  len = strlen(s);
+  if (len > 0 && s[len-1] == '\n') {
+    s[--len] = '\0';
+  }
+  if (len > 0 && s[len-1] == '\r') {
+    s[--len] = '\0';
   }
   return s;
 }

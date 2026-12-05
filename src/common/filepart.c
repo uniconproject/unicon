@@ -4,7 +4,7 @@
  */
 #include "../h/gsupport.h"
 
-static char *pathelem   (char *s, char *buf);
+static char *pathelem   (char *s, char *buf, size_t size);
 static char *tryfile    (char *buf, char *dir, char *name, char *extn);
 
 /*
@@ -114,7 +114,7 @@ char *pathfind(char *buf, char *path, char *name, char *extn)
       last_vetted_path = strdup(path);
       }
 
-   while ((s = pathelem(s, pbuf)) != 0) {       /* for each path element */
+   while ((s = pathelem(s, pbuf, sizeof(pbuf))) != 0) { /* each path element */
       if (tryfile(buf, pbuf, name, extn))       /* look for file */
          return buf;
    }
@@ -122,13 +122,17 @@ char *pathfind(char *buf, char *path, char *name, char *extn)
    }
 
 /*
- * pathelem(s,buf) -- copy next path element from s to buf.
+ * pathelem(s,buf,size) -- copy next path element from s to buf.
  *
- *  Returns the updated pointer s.
+ *  Returns the updated pointer s.  An element too long for buf, which
+ *  holds size characters, is truncated; it then names no directory
+ *  that could be opened anyway.
  */
-static char *pathelem(char *s, char *buf)
+static char *pathelem(char *s, char *buf, size_t size)
    {
    char c;
+   char *start = buf;
+   char *lim = buf + size - 2;          /* room for a separator and NUL */
 
    while ((c = *s) != '\0' && strchr(vetted_PathSep, c))
       s++;
@@ -138,14 +142,17 @@ static char *pathelem(char *s, char *buf)
    if (*s == '"') {
      s++;
      while ((c = *s) != '\0' && (c != '"')) {
-      *buf++ = c;
+       if (buf < lim)
+          *buf++ = c;
        s++;
      }
-     s++;
+     if (c == '"')                      /* skip the closing quote, if any */
+       s++;
    }
    else {
      while ((c = *s) != '\0' && !strchr(vetted_PathSep, c)) {
-       *buf++ = c;
+       if (buf < lim)
+          *buf++ = c;
        s++;
      }
    }
@@ -154,7 +161,7 @@ static char *pathelem(char *s, char *buf)
     * We have to append a path separator here.
     *  Seems like makename should really be the one to do that.
     */
-   if (!strchr(Prefix, buf[-1])) {      /* if separator not already there */
+   if (buf > start && !strchr(Prefix, buf[-1])) { /* if not already there */
       *buf++ = FileSep;
       }
 #endif                                  /* FileSep */
@@ -187,10 +194,27 @@ static char *tryfile(char *buf, char *dir, char *name, char *extn)
  */
 struct fileparts *fparse(char *s)
    {
-   static char buf[MaxFileName+2];
+   /*
+    * The parts are copied into a buffer sized for the name at hand; a
+    * fixed-size one was overrun by a name longer than MaxFileName.
+    */
+   static char *buf = NULL;
+   static size_t bufsize = 0;
    static struct fileparts fp;
+   size_t need;
    int n;
    char *p, *q;
+
+   need = strlen(s) + 3;
+   if (need > bufsize) {
+      char *nbuf = (char *)realloc(buf, need);
+      if (nbuf == NULL) {
+         fprintf(stderr, "out of memory for file name\n");
+         exit(EXIT_FAILURE);
+         }
+      buf = nbuf;
+      bufsize = need;
+      }
 
 #if MVS
    static char extbuf [MaxFileName+2] ;
@@ -260,7 +284,34 @@ char *makename(char *dest, char *d, char *name, char *e)
    else
 #endif                                  /* MVS */
 
-   sprintf(dest,"%s%s%s",fp.dir,fp.name,fp.ext);
+   /*
+    * dest holds MaxFileName characters, counting the NUL.  A name that
+    * does not fit is refused: a shortened name can name a different
+    * file.  Copied by hand so the length check is exact.  snprintf() of
+    * three unbounded strings is a truncation warning, and this build
+    * treats warnings as errors.
+    */
+   {
+   char *p = dest;
+   char *end = dest + (MaxFileName - 1);
+   const char *part[3];
+   int i;
+
+   part[0] = fp.dir;
+   part[1] = fp.name;
+   part[2] = fp.ext;
+   for (i = 0; i < 3; i++) {
+      const char *s = part[i];
+      while (*s != '\0') {
+         if (p >= end) {
+            fprintf(stderr, "file name too long\n");
+            exit(EXIT_FAILURE);
+            }
+         *p++ = *s++;
+         }
+      }
+   *p = '\0';
+   }
 
    return dest;
    }
@@ -301,11 +352,18 @@ int pathFind(char target[], char buf[], int n)
    char *path;
    register int i;
    int res;
+   size_t tlen;
    struct stat sbuf;
 
+   if (n <= 0)
+      return 0;
    if ((target[0] == '/') || (target[0] == '\\') ||
        (target[1]==':' && target[2]=='\\')) {
       if ((res = stat(target, &sbuf)) == 0) {
+         if (strlen(target) >= (size_t)n) {
+            *buf = 0;
+            return 0;
+            }
          strcpy(buf, target);
          return 1;
          }
@@ -339,7 +397,8 @@ int pathFind(char target[], char buf[], int n)
 
    /* attempt to find the icode file in the current directory first */
    /* this mimicks the behavior of COMMAND.COM */
-   if ((i = strlen(buf)) > 0) {
+   tlen = strlen(target);
+   if ((i = strlen(buf)) > 0 && i + 1 < n) {
       i = buf[i - 1];
       if (i != '\\' && i != '/' && i != ':')
 #if UNIX
@@ -348,21 +407,31 @@ int pathFind(char target[], char buf[], int n)
          strcat(buf, "\\");
 #endif                                  /* UNIX */
       }
-   strcat(buf, target);
-
-   res = stat(buf, &sbuf);
+   /* everything put in buf has to fit in its n characters */
+   if (strlen(buf) + tlen < (size_t)n) {
+      strcat(buf, target);
+      res = stat(buf, &sbuf);
+      }
+   else
+      res = -1;
 
    while(res && *path) {
+      int toolong = 0;
 #if UNIX
-      for (i = 0; *path && *path != ':' && *path != ';' ; ++i)
+      for (i = 0; *path && *path != ':' && *path != ';' ; path++)
 #else
-      for (i = 0; *path && *path != ';' ; ++i)
+      for (i = 0; *path && *path != ';' ; path++)
 #endif
-         buf[i] = *path++;
+         {
+         if ((size_t)i + tlen + 2 < (size_t)n)
+            buf[i++] = *path;
+         else
+            toolong = 1;
+         }
       if (*path)                        /* skip the ; or : separator */
          ++path;
-      if (i == 0)                       /* skip empty fragments in PATH */
-         continue;
+      if (i == 0 || toolong)            /* skip empty fragments in PATH, */
+         continue;                      /* and ones that do not fit */
 #if UNIX
       if (i > 0 && buf[i-1] != '/' && buf[i-1] != '\\' && buf[i-1] != ':')
             buf[i++] = '/';

@@ -44,7 +44,8 @@ procedure roundtrip(w, r, f)
    local fn, n, a, i, p, j
    if (f == "png" & not (&features == "PNG images")) |
       (f == "jpg" & not (&features == "JPEG images")) |
-      (f == "xpm" & not (&features == "XPM images")) then
+      (f == "xpm" & not (&features == "XPM images")) |
+      (f == "xbm" & not (&features == "X Windows")) then
       return write(f, ": ok")           # not built in
    fn := "local/imgrw." || f
    WriteImage(w, fn) | return write(f, ": write failed")

@@ -22,6 +22,10 @@ ifneq ($(UCFEAT),)
 ifeq ($(findstring secure sockets layer encryption,$(UCFEAT)),)
 SKIP += $(TARGETS)
 else
+# engine uses splitmix64, whose state is one 64-bit word.
+ifeq ($(findstring _64,$(shell $(UC) -features 2>/dev/null | grep "^Arch ")),)
+SKIP += engine
+endif
 # TLS echo tests need concurrent threads for the server harness.
 ifeq ($(findstring concurrent threads,$(UCFEAT)),)
 SKIP += $(TLS_TESTS)

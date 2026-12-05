@@ -250,6 +250,7 @@ struct CryptoFile {
    unsigned char used_iv[16];  /* IV actually used by encrypt/decrypt */
    int used_ivlen;
    int rsrc;                   /* op=rand: source (RAND_SRC_*) */
+   AtomicWord rmix;            /* op=rand: splitmix64 state */
    void *revp;                 /* op=rand: EVP_RAND_CTX for EVP sources */
    char rprov[32];             /* op=rand: provider, for r["provider"] */
 };
@@ -752,6 +753,8 @@ struct threadstate {
    struct descrip Kywd_pos;         /* TLS */
    struct descrip ksub;             /* TLS */
    struct descrip Kywd_ran;        /*  TLS  */
+   struct descrip Rng_engine;      /*  TLS: engine behind ?x, or &null */
+   word Rng_lcg;                   /*  TLS: built-in generator's parked state */
 #ifdef PatternType
    int  K_patindex;                /* TLS */
 #endif                                 /* PatternType */
@@ -1115,6 +1118,7 @@ struct b_coexpr {               /* co-expression stack block */
    struct descrip *handdata;     /*   result just handed  to the current ce */
    struct descrip cequeue;       /*   CEs waiting to receive results   */
    struct descrip inbox, outbox; /*   pending send/receive queues */
+   struct descrip rngeng;        /*   creator's &random engine, until a new thread takes it */
    word ini_blksize, ini_ssize;  /*   initial blksize and string size to want */
 
 #ifdef SoftThreads

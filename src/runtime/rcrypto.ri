@@ -671,6 +671,7 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
 #define E_CryptoState    1316
 #define E_CryptoLoad     1317
 #define E_CryptoRand     1318
+#define E_CryptoSeed     1319
 
 #define CRYPTO_DEF_MD     "sha256"
 #define CRYPTO_DEF_CIPHER "aes-256-gcm"
@@ -1078,6 +1079,17 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
     */
    char val[128];
 
+   /*
+    * seed= on an op=rand handle, at any time after open() (UTR 32).
+    *  Its other attributes (cipher=, alg=) are set only by open().
+    */
+   if (cf->op == CRYPTO_OP_RAND && strcasecmp(name, "seed") == 0) {
+      if (crypto_rand_seed_str(cf, rawval, vlen) != 0)
+         return E_CryptoSeed;
+      crypto_rand_follow(cf);
+      return 0;
+      }
+
    if (cf->initialized) return E_CryptoState;
    if (vlen < (word)sizeof(val)) {
       memcpy(val, rawval, vlen);
@@ -1459,6 +1471,7 @@ static void out_deliver(struct CryptoFile *cf, word maxlen,
 #define RAND_SRC_CPU     2              /* RDRAND, RNDR */
 #define RAND_SRC_CPUSEED 3              /* RDSEED, RNDRRS */
 #define RAND_SRC_EVP     4
+#define RAND_SRC_SPLITMIX 5             /* splitmix64: seedable, 64-bit state */
 
 /*
  * crypto_rand_evp -- instantiate EVP_RAND name into cf->revp.  cipher=
@@ -1590,6 +1603,181 @@ static int crypto_rand_evp(struct CryptoFile *cf, char *name, char *prov)
 }
 
 /*
+ * Engines.  Any op=rand handle can drive ?x once it is assigned to
+ *  &random (see rng_assign() in rmisc.r).  The runtime reaches it only
+ *  through the functions below.
+ */
+
+#if WordBits == 64
+#define SPLITMIX_GAMMA 0x9E3779B97F4A7C15UL
+
+/*
+ * splitmix_mix -- SplitMix64's output function (Steele, Lea & Flood,
+ *  OOPSLA 2014).
+ */
+static uword splitmix_mix(uword z)
+{
+   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+   z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+   return z ^ (z >> 31);
+}
+#endif                                  /* WordBits == 64 */
+
+/*
+ * crypto_rand_engine -- the CryptoFile behind f if f is an open op=rand
+ *  handle, else E_CryptoState.
+ */
+int crypto_rand_engine(dptr f, struct CryptoFile **cfp)
+{
+   struct b_file *fp;
+
+   if (!is:file(*f))
+      return E_CryptoState;
+   fp = BlkD(*f, File);
+   if (!(fp->status & Fs_Crypto) || fp->fd.cf == NULL ||
+       fp->fd.cf->op != CRYPTO_OP_RAND)
+      return E_CryptoState;
+   *cfp = fp->fd.cf;
+   return 0;
+}
+
+/*
+ * rmix_load, rmix_store -- the splitmix64 state of a handle that other
+ *  threads may share.  Without C11 atomics a word store is not promised
+ *  to be atomic, so the same mutex as crypto_rand_word() guards it.
+ */
+static word rmix_load(struct CryptoFile *cf)
+{
+   word v;
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   v = ATOMIC_LOAD(cf->rmix);
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+   return v;
+}
+
+static void rmix_store(struct CryptoFile *cf, word v)
+{
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   ATOMIC_STORE(cf->rmix, v);
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+}
+
+/*
+ * crypto_rand_word -- the engine's next word.
+ */
+int crypto_rand_word(struct CryptoFile *cf, uword *wp)
+{
+#if WordBits == 64
+   if (cf->rsrc == RAND_SRC_SPLITMIX) {
+      uword z;
+      /*
+       * The step is one addition, so a handle shared between threads
+       *  stays consistent: each draw takes its own state.
+       */
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+      z = (uword)ATOMIC_ADD(cf->rmix, (word)SPLITMIX_GAMMA) + SPLITMIX_GAMMA;
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+      SERIAL_LOCK(MTX_RNG_ENGINE);
+      z = (uword)cf->rmix + SPLITMIX_GAMMA;
+      cf->rmix = (word)z;
+      SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+      *wp = splitmix_mix(z);
+      return 0;
+      }
+#endif                                  /* WordBits == 64 */
+   return crypto_rand_fill(cf, (unsigned char *)wp, sizeof(*wp));
+}
+
+/*
+ * crypto_rand_state -- 1 and the state in *vp if the engine's whole
+ *  state is one integer, else 0.
+ */
+int crypto_rand_state(struct CryptoFile *cf, word *vp)
+{
+   if (cf->rsrc == RAND_SRC_SPLITMIX) {
+      *vp = rmix_load(cf);
+      return 1;
+      }
+   return 0;
+}
+
+/*
+ * crypto_rand_seed_int, crypto_rand_seed_bytes -- seed the engine.
+ *  0 on success, -1 if the engine cannot be seeded.
+ */
+int crypto_rand_seedable(struct CryptoFile *cf)
+{
+   return cf->rsrc == RAND_SRC_SPLITMIX;
+}
+
+int crypto_rand_seed_int(struct CryptoFile *cf, word v)
+{
+   if (cf->rsrc != RAND_SRC_SPLITMIX)
+      return -1;
+   rmix_store(cf, v);
+   return 0;
+}
+
+int crypto_rand_seed_bytes(struct CryptoFile *cf, char *s, word n)
+{
+#if WordBits == 64
+   uword st = 0, c;
+   word i, k;
+
+   if (cf->rsrc != RAND_SRC_SPLITMIX)
+      return -1;
+   /*
+    * Fold the bytes in, eight at a time, little-endian, the last chunk
+    *  zero-padded; the length goes in last so "a" and "a\0" differ.
+    */
+   for (i = 0; i < n; i += 8) {
+      c = 0;
+      for (k = 0; k < 8 && i + k < n; k++)
+         c |= (uword)(unsigned char)s[i + k] << (8 * k);
+      st = splitmix_mix((st + SPLITMIX_GAMMA) ^ c);
+      }
+   st = splitmix_mix((st + SPLITMIX_GAMMA) ^ (uword)n);
+   rmix_store(cf, (word)st);
+   return 0;
+#else                                   /* WordBits == 64 */
+   return -1;
+#endif                                  /* WordBits == 64 */
+}
+
+/*
+ * crypto_rand_seed_str -- seed the engine with a string: the integer it
+ *  converts to, as for the built-in generator, or else its bytes, so a
+ *  key (or a number too large for a word) reaches the engine intact.
+ *  0 on success, -1 if the engine cannot be seeded.
+ */
+int crypto_rand_seed_str(struct CryptoFile *cf, char *s, word n)
+{
+   tended struct descrip d;
+   C_integer i;
+
+   MakeStr(s, n, &d);
+   if (cnv_c_int(&d, &i))
+      return crypto_rand_seed_int(cf, (word)i);
+   /* A large integer may have been allocated: s can have moved. */
+   return crypto_rand_seed_bytes(cf, StrLoc(d), StrLen(d));
+}
+
+/*
+ * crypto_rand_follow -- if cf is the current thread's engine, make
+ *  &random its state again.
+ */
+void crypto_rand_follow(struct CryptoFile *cf)
+{
+   word st;
+   CURTSTATE();
+
+   if (is:file(rng_engine) && BlkD(rng_engine, File)->fd.cf == cf &&
+       crypto_rand_state(cf, &st))
+      k_random = st;
+}
+
+/*
  * crypto_rand_open -- bind op=rand to the source named by the target.
  *  prov is the provider= value, or NULL.  "unicon" takes only Unicon's
  *  own sources and "openssl" only OpenSSL's EVP_RAND names; any other
@@ -1630,6 +1818,20 @@ int crypto_rand_open(struct CryptoFile *cf, char *name, char *prov)
    else if (strcasecmp(name, "cpuseed") == 0 ||
             (cpu_rng_name(1) && strcasecmp(name, cpu_rng_name(1)) == 0))
       cf->rsrc = RAND_SRC_CPUSEED;
+   else if (strcasecmp(name, "splitmix64") == 0) {
+#if WordBits == 64
+      word w;
+      if (cf->cipher != NULL || cf->md != NULL)
+         return E_CryptoState;
+      cf->rsrc = RAND_SRC_SPLITMIX;
+      if (os_entropy(&w, sizeof(w)) != 0)   /* no OS entropy: the clock */
+         w = (word)(((uword)time(NULL) << 20) ^ (uword)millisec());
+      ATOMIC_STORE(cf->rmix, w);
+      return 0;
+#else                                   /* WordBits == 64 */
+      return E_CryptoAlg;               /* its state is one 64-bit word */
+#endif                                  /* WordBits == 64 */
+      }
    else if (prov != NULL)              /* provider=unicon */
       return E_CryptoAlg;
    else {
@@ -1653,6 +1855,21 @@ int crypto_rand_fill(struct CryptoFile *cf, unsigned char *p, word n)
    int chunk;
 
    switch (cf->rsrc) {
+#if WordBits == 64
+      case RAND_SRC_SPLITMIX: {
+         uword w;
+         int k;
+         while (n > 0) {
+            crypto_rand_word(cf, &w);
+            for (k = 0; k < 8 && n > 0; k++, n--) {
+               *p++ = (unsigned char)(w & 0xFF);    /* little-endian */
+               w >>= 8;
+               }
+            }
+         crypto_rand_follow(cf);
+         return 0;
+         }
+#endif                                  /* WordBits == 64 */
       case RAND_SRC_OS:
          return os_entropy(p, (size_t)n) == 0 ? 0 : E_CryptoRand;
       case RAND_SRC_CPU:
@@ -1692,6 +1909,7 @@ static char *crypto_rand_name(struct CryptoFile *cf)
       case RAND_SRC_OS:      return "os";
       case RAND_SRC_CPU:     return cpu_rng_name(0);
       case RAND_SRC_CPUSEED: return cpu_rng_name(1);
+      case RAND_SRC_SPLITMIX: return "splitmix64";
       }
 #host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
    if (cf->revp != NULL)
@@ -2656,6 +2874,16 @@ static int cg_source(void *h, dptr rv)
    return crypto_peek_alcstr(crypto_rand_name(cf), rv);
 }
 
+static int cg_state(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   word st;
+   if (cf->op != CRYPTO_OP_RAND || !crypto_rand_state(cf, &st))
+      return FILEPEEK_FAIL;
+   MakeInt(st, rv);
+   return FILEPEEK_OK;
+}
+
 static int cg_provider(void *h, dptr rv)
 {
    struct CryptoFile *cf = h;
@@ -2668,6 +2896,7 @@ static const struct filepeek_field crypto_rand_tab[] = {
    {"op",        cg_op},
    {"source",    cg_source},
    {"provider",  cg_provider},
+   {"state",     cg_state},
    {NULL, NULL}
 };
 

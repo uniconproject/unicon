@@ -547,6 +547,8 @@ int co_chng(struct b_coexpr *ncp,
          to->ksub = from->ksub;
          to->Kywd_pos = from->Kywd_pos;
          to->Kywd_ran = from->Kywd_ran;
+         to->Rng_engine = from->Rng_engine;
+         to->Rng_lcg = from->Rng_lcg;
          to->K_errornumber = from->K_errornumber;
          to->K_errortext = from->K_errortext;
          to->K_errorvalue = from->K_errorvalue;
@@ -924,6 +926,7 @@ void *nctramp(void *arg)
 
    init_threadstate(curtstate);
    tlschain_add(curtstate, ce);
+   rng_inherit(curtstate, ce);          /* the creator's engine, if any */
 #host #ifdef PTHREAD_CANCEL_ENABLE
    pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
 #host #endif                            /* PTHREAD_CANCEL_ENABLE */

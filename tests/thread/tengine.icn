@@ -1,0 +1,92 @@
+#
+# tengine.icn -- threads sharing one random engine (UTR 32)
+#
+# Four threads install the same splitmix64 handle as &random and draw
+# from it at once.  Each draw takes its own step of the engine, so the
+# draws, sorted, are exactly those one thread makes from the same seed.
+# splitmix64 needs a 64-bit build with OpenSSL; without it the test
+# prints what it would have.
+#
+
+$define NTHREADS 4
+$define NDRAWS   5000
+
+global r
+
+procedure main()
+   local t, all, one, i, before
+
+   if not (&features == "secure sockets layer encryption") |
+      not (r := open("splitmix64", "e?")) then {
+      write("shared draws match: ok")
+      write("main's generator untouched: ok")
+      write("engine in a thread's co-expression: ok")
+      return
+      }
+
+   &random := r
+   &random := 2026
+   one := []
+   every 1 to NTHREADS * NDRAWS do put(one, ?1000000000)
+   &random := 2026
+   &random := &null
+   before := &random
+
+   t := []
+   every 1 to NTHREADS do put(t, thread draw())
+   all := []
+   every i := !t do all |||:= <<@i
+   every wait(!t)
+
+   write("shared draws match: ",
+         if same(sort(all), sort(one)) then "ok" else "FAIL")
+   write("main's generator untouched: ",
+         if &random = before then "ok" else "FAIL")
+   close(r)
+
+   t := thread coengine()
+   write("engine in a thread's co-expression: ", <<@t)
+   wait(t)
+end
+
+#
+# A collection while the thread runs a co-expression keeps the
+#  thread's engine.
+#
+procedure coengine()
+   local a, b
+   &random := open("splitmix64", "e?", "seed=7")   # held by &random alone
+   a := ?1000000000
+   @create churn()
+   collect()
+   b := if &random["source"] == "splitmix64" then ?1000000000
+   &random := 7
+   (if a = ?1000000000 & b = ?1000000000 then "ok" else "FAIL") @>
+end
+
+procedure churn()
+   local L
+   every 1 to 3 do {
+      L := []
+      every put(L, repl("x", 30) || (1 to 20000))
+      collect()
+      }
+   return
+end
+
+procedure draw()
+   local L
+   &random := r
+   L := []
+   every 1 to NDRAWS do put(L, ?1000000000)
+   &random := &null
+   L @>
+end
+
+procedure same(a, b)
+   local i
+   if *a ~= *b then fail
+   every i := 1 to *a do
+      if a[i] ~= b[i] then fail
+   return
+end

@@ -218,8 +218,9 @@ through rather than mapped to a Unicon-defined set.
 
 Defaults are ``alg=sha256`` and ``cipher=aes-256-gcm``.
 
-The mode ``e?``, or ``e`` with ``op=rand``, produces secure random
-bytes. The ``open()`` target names the source:
+The mode ``e?``, or ``e`` with ``op=rand``, produces random bytes.
+The ``open()`` target names the source, and the source decides their
+strength: all but ``splitmix64`` are cryptographically secure.
 
 .. list-table::
    :header-rows: 1
@@ -233,6 +234,9 @@ bytes. The ``open()`` target names the source:
        ``arc4random_buf``, ``/dev/urandom`` or ``RtlGenRandom``)
    * - ``rdrand`` / ``rdseed``
      - The x86-64 instructions, raw; unavailable on other CPUs
+   * - ``splitmix64``
+     - SplitMix64, a fast generator for repeatable sequences, not for
+       secrets (64-bit builds); see UTR 32
    * - ``ctr-drbg``, ``hash-drbg``, ``hmac-drbg``, ``seed-src``
      - A private OpenSSL 3 ``EVP_RAND`` instance; any name a loaded
        provider adds also works
@@ -242,19 +246,21 @@ and ``hmac-drbg`` take ``alg=`` (default ``sha256``). Names are
 case-insensitive. An unknown source, one this machine lacks, or a
 rejected ``cipher=`` / ``alg=`` fails ``open()`` with 1311.
 
-Unicon's own sources (``default``, ``os``, ``rdrand``, ``rdseed``)
-come before OpenSSL's names. ``provider=`` says where the name is
-looked up: ``unicon`` takes only Unicon's own sources, ``openssl``
-only OpenSSL's ``EVP_RAND`` names, and any other value names the
-OpenSSL provider to fetch from, such as ``fips`` or a provider loaded
-through OpenSSL's configuration. An unknown provider, or a name the
-provider does not supply, fails ``open()`` with 1311.
+Unicon's own sources (``default``, ``os``, ``rdrand``, ``rdseed``,
+``splitmix64``) come before OpenSSL's names. ``provider=`` says where
+the name is looked up: ``unicon`` takes only Unicon's own sources,
+``openssl`` only OpenSSL's ``EVP_RAND`` names, and any other value
+names the OpenSSL provider to fetch from, such as ``fips`` or a
+provider loaded through OpenSSL's configuration. An unknown provider,
+or a name the provider does not supply, fails ``open()`` with 1311.
 
 ``reads(r, n)`` produces exactly ``n`` bytes and ``read(r)`` produces
 32, enough for an ``aes-256-gcm`` key. The stream has no end, so
 ``reads(r, -1)`` fails, as does ``write()``. If the source cannot
 produce bytes the read fails with 1318. ``r["source"]`` names the
-source in use and ``r["provider"]`` where it came from.
+source in use and ``r["provider"]`` where it came from. Other
+attributes are fixed by ``open()``, except ``seed=`` on
+``splitmix64``, which UTR 32 describes with ``r["state"]``.
 
 .. code-block:: unicon
 
@@ -271,7 +277,9 @@ for programs that specifically want them.
 
 This is the source to use for keys, nonces, salts and tokens.
 ``&random`` and ``?x`` are for simulation and games; their state
-can be read and assigned, so they must never produce secrets.
+can be read and assigned, so they must never produce secrets unless
+a secure source is installed as their engine (UTR 32). The engine is
+per thread: a new thread starts on its creator's engine.
 
 .. _sec-attrs:
 
@@ -530,11 +538,13 @@ Certificate names fail on a key-only handle.
    * - ``op``
      - ``rand``
    * - ``source``
-     - ``default``, ``os``, ``rdrand``, ``rdseed``, or the
-       ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``)
+     - ``default``, ``os``, ``rdrand``, ``rdseed``, ``splitmix64``, or
+       the ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``)
    * - ``provider``
      - ``unicon``, ``openssl``, or the OpenSSL provider named by
        ``provider=``
+   * - ``state``
+     - ``splitmix64`` only: its state, an integer (UTR 32)
 
 **TLS socket** (after handshake). These are not ``open()``
 attributes.
@@ -1149,6 +1159,9 @@ Error numbers, defined in ``src/runtime/data.r``:
    * - 1318
      - random bytes unavailable
      - The ``op=rand`` source could not produce bytes
+   * - 1319
+     - random source cannot be seeded
+     - ``seed=`` on an ``op=rand`` source other than ``splitmix64``
 
 .. _sec-build:
 

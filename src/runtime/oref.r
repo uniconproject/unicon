@@ -124,7 +124,8 @@ operator{*} ! bang(underef x -> dx)
                }
          body {
             FILE *fd;
-            char sbuf[MaxCvtLen];
+            /* one more than the longest piece read: gzgets() adds a NUL */
+            char sbuf[MaxCvtLen+1];
             register char *sptr;
             register C_integer slen, rlen;
             word status;
@@ -275,11 +276,13 @@ operator{*} ! bang(underef x -> dx)
                   if (status & Fs_Compress) {
                       if (gzeof((gzFile)fd)) fail;
                       if (gzgets((gzFile)fd,sbuf,MaxCvtLen+1) == Z_NULL) {
+                          /* the end of the file, found by reading */
+                          if (gzeof((gzFile)fd)) fail;
                           runerr(214);
                          }
                      slen = strlen(sbuf);
                      if (slen==MaxCvtLen && sbuf[slen-1]!='\n') slen = -2;
-                     else if (sbuf[slen-1] == '\n') {
+                     else if (slen > 0 && sbuf[slen-1] == '\n') {
                         sbuf[slen-1] = '\0';
                         slen--;
                         }

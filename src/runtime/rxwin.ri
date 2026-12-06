@@ -3731,7 +3731,8 @@ int strimage(wbp w,
        *  otherwise allocate new colors
        */
 
-        if (ws->vis->class == TrueColor)
+        if (ws->vis->class == TrueColor) {
+           unsigned long pixel = 0;
            while (iy < height) {
               ix = 0;
               while (ix < width) {
@@ -3742,13 +3743,14 @@ int strimage(wbp w,
                     //count++;
                  }
                  else{
-                    cp = (wclrp) alc_rgbTrueColor(w, r, g, b);
+                    pixel = truecolor_pixel(w, r, g, b);
                     lastr = r; lastg = g; lastb = b;
                  }
-                 XPutPixel(im, ix++, iy, cp->c);
+                 XPutPixel(im, ix++, iy, pixel);
                }
              iy++;
             }
+           }
         else
            while (iy < height) {
               ix = 0;
@@ -3845,9 +3847,9 @@ int getimstr(wbp w,
       /*
        * Sorted pixel values of the colors in use. The image string holds
        * at most DMAXCOLORS of them; the display table can be larger, and
-       * writing past clist or paltbl overflows. Slot 2 is TrueColor
-       * scratch, not a color of this window. A pixel that does not fit
-       * is stored as index 0.
+       * writing past clist or paltbl overflows. Slot 2 is reserved,
+       * not a color of this window. A pixel that does not fit is stored
+       * as index 0.
        */
       ncolors = 0;
       for (cp = wd->colors; cp < wd->colors + wd->numColors &&
@@ -4061,13 +4063,10 @@ int getpixel_init(wbp w, struct imgmem *imem)
    return Succeeded;
    }
 
-static wclrp lastcp;
-
 int getpixel_term(wbp w, struct imgmem *imem)
    {
    if (imem->im != NULL)
       XDestroyImage(imem->im);
-   lastcp = NULL;
    return Succeeded;
    }
 
@@ -4091,12 +4090,12 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
       c = colorcell.pixel = XGetPixel(imem->im, x - imem->x, y - imem->y);
    *rv = 0xff000000;
 
-   if (lastcp && (lastcp->c == c)) { cp = lastcp; goto foundc; }
-   else
+   /*
+    * A process-wide cache of the last color races two threads reading
+    * pixels, and dangles if the color table is replaced.
+    */
    for (cp = wd->colors ; cp < wd->colors + wd->numColors; cp++) {
       if (cp->c == c) {
-         lastcp = cp;
-      foundc:
          if (cp->type == CLR_MUTABLE)
             *rv = -c - 1;
          else {

@@ -230,29 +230,23 @@ static int highbit(unsigned long ul)
   return i;
 }
 
-wclrp alc_rgbTrueColor(wbp w, unsigned long r, unsigned long g, unsigned long b)
+/*
+ * The pixel value of a 16-bit-per-channel color on a TrueColor visual.
+ * It is worked out from the visual alone, so threads drawing at the same
+ * time need share nothing.
+ */
+unsigned long truecolor_pixel(wbp w, unsigned long r, unsigned long g,
+                              unsigned long b)
    {
-   XColor color;
    unsigned long rmask, gmask, bmask;
    int rshift, gshift, bshift;
    Visual *vis = w->window->vis;
-   wdp wd = w->window->display;
-
-   /*
-    * Old, slower version used to change into server-dependent R G B here
-    */
-   color.red = r;
-   color.green = g;
-   color.blue = b;
 
    /* shift r,g,b so that high bit of 16-bit color specification is
     * aligned with high bit of r,g,b-mask in visual,
     * AND each component with its mask,
     * and OR the three components together
     */
-
-   r = color.red;  g = color.green;  b = color.blue;
-
    rmask = vis->red_mask;
    gmask = vis->green_mask;
    bmask = vis->blue_mask;
@@ -261,7 +255,6 @@ wclrp alc_rgbTrueColor(wbp w, unsigned long r, unsigned long g, unsigned long b)
    gshift = 15 - highbit(gmask);
    bshift = 15 - highbit(bmask);
 
-   /* shift the bits around */
    if (rshift<0) r = r << (-rshift);
    else r = r >> rshift;
 
@@ -271,28 +264,8 @@ wclrp alc_rgbTrueColor(wbp w, unsigned long r, unsigned long g, unsigned long b)
    if (bshift<0) b = b << (-bshift);
    else b = b >> bshift;
 
-   r = r & rmask;
-   g = g & gmask;
-   b = b & bmask;
-
-   /* slot 2 is reserved scratch; it is not in the color hash */
-   wd->colors[2].c = r | g | b;    /*  pixel value */
-
-   /* put 'exact' colors into red,green,blue fields */
-   /* shift the bits BACK to where they were, now that they've been masked */
-   if (rshift<0) r = r >> (-rshift);
-            else r = r << rshift;
-
-   if (gshift<0) g = g >> (-gshift);
-            else g = g << gshift;
-
-   if (bshift<0) b = b >> (-bshift);
-            else b = b << bshift;
-
-   wd->colors[2].r = r;  wd->colors[2].g = g;  wd->colors[2].b = b;
-
-   return  &(wd->colors[2]);;
-}
+   return (r & rmask) | (g & gmask) | (b & bmask);
+   }
 
 /*
 *
@@ -407,7 +380,7 @@ int alc_centry(wdp wd)
 {
    int j;
 
-   /* slot 2 is alc_rgbTrueColor()'s scratch entry */
+   /* slot 2 is reserved */
    for (j = 3; j < wd->sizColors; j++)
       if (wd->colors[j].refcount == 0)
          break;
@@ -553,8 +526,7 @@ void free_xcolors(wbp w, int extent)
 
 
       /*
-       * 0 and 1 are black and white. 2 is TrueColor scratch and is
-       * not in the color hash.
+       * 0 and 1 are black and white; 2 is reserved.
        */
       if (j < 3)
          continue;
@@ -690,9 +662,8 @@ static wdp alc_display_l(char *s)
    /*
     * Color slots 0 and 1 are permanently reserved for black and white
     * respectively.  Allocate them explicitly so that they're preserved
-    * if we later switch to a virtual colormap.  Slot 2 is scratch for
-    * alc_rgbTrueColor(), which overwrites its r, g, b, and pixel and
-    * does not put it in the color hash, so no real color may live there.
+    * if we later switch to a virtual colormap.  Slot 2 is reserved and
+    * holds no color.
     */
    wd->sizColors = DMAXCOLORS;
    wd->colors = calloc(DMAXCOLORS, sizeof (struct wcolor));

@@ -1237,16 +1237,17 @@ static int gf_rem;                      /* remaining bytes in this block */
 struct palentry *bmp_paltbl(int n, int *colortable)
 {
    int i;
-   if (!(gf_paltbl=(struct palentry *)calloc(256, sizeof(struct palentry))))
+   struct palentry *pt;
+   if (!(pt=(struct palentry *)calloc(256, sizeof(struct palentry))))
       return NULL;
    for(i=0;i<n;i++) {
-      gf_paltbl[i].used = gf_paltbl[i].valid = 1;
-      gf_paltbl[i].transpt = 0;
-      gf_paltbl[i].clr.red = ((unsigned char)((char *)(colortable+i))[2]) * 257;
-      gf_paltbl[i].clr.green = ((unsigned char)((char *)(colortable+i))[1]) * 257;
-      gf_paltbl[i].clr.blue = ((unsigned char)((char *)(colortable+i))[0]) * 257;
+      pt[i].used = pt[i].valid = 1;
+      pt[i].transpt = 0;
+      pt[i].clr.red = ((unsigned char)((char *)(colortable+i))[2]) * 257;
+      pt[i].clr.green = ((unsigned char)((char *)(colortable+i))[1]) * 257;
+      pt[i].clr.blue = ((unsigned char)((char *)(colortable+i))[0]) * 257;
       }
-   return gf_paltbl;
+   return pt;
 }
 
 /*
@@ -1598,6 +1599,11 @@ int readGIF(char *filename, int p, struct imgdata *imd)
    {
    int r;
 
+   /*
+    * The reader and the writer keep their state in the gf_ statics, so
+    * one thread at a time may use them.
+    */
+   MUTEX_LOCKID_CONTROLLED(MTX_GIF);
    r = gfread(filename, p);                     /* read image */
 
    if (gf_prefix) {
@@ -1622,6 +1628,7 @@ int readGIF(char *filename, int p, struct imgdata *imd)
          free((pointer) gf_string);
          gf_string = NULL;
          }
+      MUTEX_UNLOCKID(MTX_GIF);
       return r;                                 /* return Failed or RunError */
       }
 
@@ -1629,6 +1636,9 @@ int readGIF(char *filename, int p, struct imgdata *imd)
    imd->height = gf_height;
    imd->paltbl = gf_paltbl;
    imd->data = gf_string;
+   gf_paltbl = NULL;                            /* the caller owns them now */
+   gf_string = NULL;
+   MUTEX_UNLOCKID(MTX_GIF);
 
    return Succeeded;                            /* return success */
    }
@@ -2588,9 +2598,14 @@ int writeBMP(wbp w, char *filename, int x, int y, int width, int height)
    if (strstr(filename, ".BMP")==NULL && strstr(filename,".bmp")==NULL)
       return NoCvt;
 
+   /*
+    * bmpwrite() uses the same gf_ statics as the GIF reader and writer.
+    */
+   MUTEX_LOCKID_CONTROLLED(MTX_GIF);
    r = bmpwrite(w, filename, x, y, width, height);
    if (gf_f) { fclose(gf_f); gf_f = NULL; }
    if (gf_string) { free((pointer)gf_string); gf_string = NULL; }
+   MUTEX_UNLOCKID(MTX_GIF);
    return r;
 }
 
@@ -2741,9 +2756,11 @@ int writeGIF(wbp w, char *filename, int x, int y, int width, int height)
    {
    int r;
 
+   MUTEX_LOCKID_CONTROLLED(MTX_GIF);            /* as in readGIF() */
    r = gfwrite(w, filename, x, y, width, height);
    if (gf_f) { fclose(gf_f); gf_f = NULL; }
    if (gf_string) { free((pointer)gf_string); gf_string = NULL; }
+   MUTEX_UNLOCKID(MTX_GIF);
    return r;
    }
 

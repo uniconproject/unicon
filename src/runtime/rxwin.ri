@@ -658,10 +658,29 @@ int handle_misc(wdp wd, wbp w)
    static int presscount = 0;
    wbp wb;
    wsp ws;
+   wbp held = NULL;
 
-   while ((w != NULL) || XPending(wd->display)) {
+#define release_held() do { \
+   if (held) { free_binding(held); held = NULL; } \
+   } while (0)
 
-      XNextEvent(wd->display, &event);
+   while (1) {
+      if (w != NULL)
+         XNextEvent(wd->display, &event);
+      else {
+         /*
+          * take a pending event, if there is still one: another thread
+          * may take it between XPending() and XNextEvent(), which would
+          * then wait for the next event, maybe forever
+          */
+         XLockDisplay(wd->display);
+         if (!XPending(wd->display)) {
+            XUnlockDisplay(wd->display);
+            break;
+            }
+         XNextEvent(wd->display, &event);
+         XUnlockDisplay(wd->display);
+         }
       evwin = event.xexpose.window;  /* go ahead, criticize all you like */
 
 /* could avoid doing this search every event by handling 1 window at a time */
@@ -677,6 +696,15 @@ int handle_misc(wdp wd, wbp w)
             if (ws->pix == evwin) break;
             if (ws->initialPix == evwin) break;
             }
+         }
+      /*
+       * Hold a live binding across the unlock. A binding whose count is
+       * already zero belongs to the thread waiting in free_window() for
+       * DestroyNotify; an extra reference there would free it twice.
+       */
+      if (wb && wb->refcount > 0) {
+         wb->refcount++;
+         held = wb;
          }
       winrsc_unlock();
       if (!wb) continue;
@@ -835,11 +863,15 @@ int handle_misc(wdp wd, wbp w)
          case NoExpose:
             break;
          case Expose:
-            if (!handle_exposures(wb, (XExposeEvent *)&event))
+            if (!handle_exposures(wb, (XExposeEvent *)&event)) {
+               release_held();
                return 1;
+               }
+            release_held();
             continue;
          case UnmapNotify:
             wb->window->iconic = IconicState;
+            release_held();
             continue;
          case MapNotify:
             if ((ws->width != DisplayWidth(wd->display, wd->screen)) ||
@@ -847,9 +879,11 @@ int handle_misc(wdp wd, wbp w)
                ws->iconic = NormalState;
             else
                ws->iconic = MaximizedState;
+            release_held();
             continue;
          case ConfigureNotify:
             if (!handle_config(wb, (XConfigureEvent *)&event)) {
+               release_held();
                return 0;
                }
             break;
@@ -863,28 +897,41 @@ int handle_misc(wdp wd, wbp w)
                ret = 1;
             MakeInt(WINDOWCLOSED, &d);
             qevent(ws, &d, 0, 0, 0, 0);
-            if (ws->inputmask & WindowClosureMask)
+            if (ws->inputmask & WindowClosureMask) {
+               release_held();
                return 1;
+               }
 
             SETCLOSED((wbp)wb);
             wclose(wb);
             BlkD(lastEventWin,File)->status &= ~(Fs_Write);
-            if (ret)
+            if (ret) {
+               release_held();
                return 1;
+               }
             else
                break;
             }
          case DestroyNotify:
-            if (!ISZOMBIE(wb)) return -1; /* error #141 */
+            if (!ISZOMBIE(wb)) {
+               release_held();
+               return -1; /* error #141 */
+               }
 
             /*
              * first of all, we are done with this window
              */
 #ifdef HAVE_LIBXFT
+            /*
+             * free_window() may free winDraw at the same time; whichever
+             * thread clears it under the lock frees it.
+             */
+            winrsc_lock();
             if (ws->winDraw) {
                XftDrawDestroy(ws->winDraw);
                ws->winDraw = NULL;
                }
+            winrsc_unlock();
 #endif                                  /* HAVE_LIBXFT */
             ws->win = (Window) NULL;
 
@@ -911,14 +958,25 @@ int handle_misc(wdp wd, wbp w)
                }
             break;
          default:
+            release_held();
             continue;
          }
       if ((w != NULL) &&
           ((evwin == w->window->win) || (evwin == w->window->iconwin))) {
+         release_held();
          return 1;
          }
+      release_held();
       }
-   }
+      /*
+       * The branch above drops its reference on the way out. An icon
+       * window's expose and configure events, which iconpos asks for,
+       * are handled in the other branch and fall through to here.
+       */
+      release_held();
+      }
+   release_held(); /* the loop can stop with the last event's reference */
+#undef release_held
    return 1;
    }
 
@@ -948,6 +1006,16 @@ int helper_thread_pollevent(){
 }
 #endif                                  /* HELPER_THREAD */
 
+#ifdef Concurrent
+/*
+ * pollevent() calls in progress on this thread. The outermost call holds
+ * MTX_POLLEVENT. free_window() waits for DestroyNotify by calling
+ * pollevent() again when handle_misc() drops the last reference to a
+ * window, and that inner call has to read the event while the lock is held.
+ */
+static __thread int pollevent_depth;
+#endif                                  /* Concurrent */
+
 int pollevent()
    {
 #ifndef HELPER_THREAD
@@ -958,15 +1026,20 @@ int pollevent()
 /*   CURTSTATE();
    if (BlkD(k_current, Coexpr)->id>1) return 100000;
 */
-   MUTEX_TRYLOCKID(MTX_POLLEVENT, isbusy);
-
-   if (isbusy) return POLL_INTERVAL;
+   if (pollevent_depth == 0) {
+      MUTEX_TRYLOCKID(MTX_POLLEVENT, isbusy);
+      if (isbusy) return POLL_INTERVAL;
+      }
+   pollevent_depth++;
 #endif                                    /* Concurrent */
    for (wd = next_display(NULL); wd; wd = next_display(wd)) {
       if ((hm = handle_misc(wd, NULL)) < 1) {
         if (hm == -1){
           free_display(wd);
-          MUTEX_UNLOCKID(MTX_POLLEVENT);
+#ifdef Concurrent
+          if (--pollevent_depth == 0)
+#endif                                    /* Concurrent */
+             MUTEX_UNLOCKID(MTX_POLLEVENT);
           return -1;
           }
          else if (hm == 0) {
@@ -974,7 +1047,10 @@ int pollevent()
             }
          }
       }
-   MUTEX_UNLOCKID(MTX_POLLEVENT);
+#ifdef Concurrent
+   if (--pollevent_depth == 0)
+#endif                                    /* Concurrent */
+      MUTEX_UNLOCKID(MTX_POLLEVENT);
 #endif                                  /* HELPER_THREAD */
 
    return 400;
@@ -1061,13 +1137,25 @@ static int close_coupling(wsp ws, Display *stddpy)
       ws->refcount--;
       destroy = !(ws->bits & 1);        /* !ISZOMBIE */
       ws->bits |= 1;                    /* SETZOMBIE */
+      /* under the lock, so handle_exposures() draws on it no more */
+      if (destroy) {
+#ifdef HAVE_LIBXFT
+         /*
+          * the server frees winDraw's Picture with the window; free it
+          * first, as free_window() does, or freeing it later is an error
+          */
+         if (ws->winDraw) {
+            XftDrawDestroy(ws->winDraw);
+            ws->winDraw = NULL;
+            }
+#endif                                  /* HAVE_LIBXFT */
+         XDestroyWindow(stddpy, ws->win);
+         }
       }
    winrsc_unlock();
    if (!coupled) return 0;
-   if (destroy) {
-      XDestroyWindow(stddpy, ws->win);
+   if (destroy)
       XFlush(stddpy);
-      }
    while (ws->win)
       if (pollevent() == -1) return -1;
    return 1;
@@ -1093,14 +1181,25 @@ int wclose(wbp w)
     * Force window to close (turn into a pixmap)
     */
 
-   while (ws->children) {
-      tmp_wb = w->window->children->child;
+   /*
+    * Unlink under the window lock. GRFX_DECREF takes that lock, so the
+    * reference drops happen after it is released.
+    */
+   for (;;) {
+      winrsc_lock();
+      if (!ws->children) {
+         winrsc_unlock();
+         break;
+         }
+      tmp_wb = ws->children->child;
       wbl = ws->children;
+      ws->children = ws->children->next;
+      wbl->next = NULL;
+      winrsc_unlock();
 #ifdef Graphics3D
       if(tmp_wb->window->is_3D)
          release_3d_resources(tmp_wb);
 #endif                                  /* Graphics3D */
-      ws->children = ws->children->next;
       GRFX_DECREF(ws->display);
       GRFX_DECREF(tmp_wb);
       tmp_wb->window->parent=NULL;
@@ -1108,11 +1207,11 @@ int wclose(wbp w)
       tmp_wb->window->win = (Window) 0;
       /* added next line */
       SETCLOSED(tmp_wb);
-      wbl->next=NULL;
       free(wbl);
       }
    p = ws->parent;
    if (p) {
+      winrsc_lock();
       t = p->window->children;
       b = NULL;
       while (t) {
@@ -1122,14 +1221,17 @@ int wclose(wbp w)
             else b->next = t->next;
             t->next = NULL;
             t->child = NULL;
-            free(t);
-            GRFX_DECREF(w);
             break;
             }
          b=t;
          t = t->next;
          }
       ws->parent=NULL;
+      winrsc_unlock();
+      if (t) {
+         free(t);
+         GRFX_DECREF(w);
+         }
       GRFX_DECREF(p);
       }
 
@@ -1396,6 +1498,30 @@ static void setclasshints(wbp w)
       }
    XSetClassHint(wd->display, ws->win, &clhints);
 }
+
+/*
+ * wait for a newly mapped window's first Expose, unless it starts out
+ * iconic.  Returns 1, or -1 on error.  With threads, another thread's
+ * handle_misc() may take that event, so rather than wait in XNextEvent()
+ * for an event that may never come, handle what is pending and look
+ * again every few milliseconds.
+ */
+static int wait_exposed(wbp w)
+   {
+   wsp ws = w->window;
+   wdp wd = ws->display;
+
+   while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
+#ifdef Concurrent
+      if (handle_misc(wd, NULL) == -1) return -1;
+      if (!ISEXPOSED(w))
+         iselect(XConnectionNumber(wd->display), 10);
+#else                                   /* Concurrent */
+      if (handle_misc(wd, w) == -1) return -1;
+#endif                                  /* Concurrent */
+      }
+   return 1;
+   }
 
 /*
  * Create a canvas.
@@ -1690,15 +1816,7 @@ int wmap(wbp w)
     */
    CLRZOMBIE(w);
    if (ws->win != (Window) NULL) {
-      int hm;
-      while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
-         if ((hm = handle_misc(wd, w)) < 1) {
-            if (hm == -1) return RunError;
-            else if (hm == 0) {
-               /* how to handle failure? */
-               }
-            }
-         }
+      if (wait_exposed(w) == -1) return RunError;
       }
 
    XSetFunction(stddpy, stdgc, wc->drawop);
@@ -2875,16 +2993,24 @@ static int handle_exposures(wbp w, XExposeEvent *event)
 
 #endif                                  /* Graphics3D */
       {
-      if (wc->drawop != GXcopy)
-         XSetFunction(stddpy, stdgc, GXcopy);
-      if (wc->clipw >= 0)
-         unsetclip(w);
-      XCopyArea(stddpy, stdpix, stdwin, stdgc, event->x,event->y,
-                event->width,event->height, event->x,event->y);
-      if (wc->clipw >= 0)
-         setclip(w);
-      if (wc->drawop != GXcopy)
-         XSetFunction(stddpy,stdgc,wc->drawop);
+      /*
+       * the thread that owns the window may be closing it: it destroys
+       * the window under the same lock, after marking it a zombie
+       */
+      winrsc_lock();
+      if (!ISZOMBIE(w) && ws->win) {
+         if (wc->drawop != GXcopy)
+            XSetFunction(stddpy, stdgc, GXcopy);
+         if (wc->clipw >= 0)
+            unsetclip(w);
+         XCopyArea(stddpy, stdpix, stdwin, stdgc, event->x,event->y,
+                   event->width,event->height, event->x,event->y);
+         if (wc->clipw >= 0)
+            setclip(w);
+         if (wc->drawop != GXcopy)
+            XSetFunction(stddpy,stdgc,wc->drawop);
+         }
+      winrsc_unlock();
       }
       }
    return returnval;
@@ -4841,13 +4967,19 @@ int children_close(wbp w)
     * Force window to close (turn into a pixmap)
     */
 
-        while (ws->children) {
+        for (;;) {
+                winrsc_lock();
+                if (!ws->children) {
+                   winrsc_unlock();
+                   break;
+                   }
                 tmp_wb = ws->children->child;
                 wbl = ws->children;
                 ws->children = ws->children->next;
+                wbl->next = NULL;
+                winrsc_unlock();
                 children_close(tmp_wb);
                 GRFX_DECREF(ws);
-                wbl->next=NULL;
                 free(wbl);
         }
 
@@ -5174,15 +5306,7 @@ char my_wmap(wbp w)
    CLRZOMBIE(w);
 
    if (ws->win != (Window) NULL) {
-      int hm;
-      while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
-         if ((hm = handle_misc(wd, w)) < 1) {
-            if (hm == -1) return 0;
-            else if (hm == 0) {
-               /* how to handle failure? */
-               }
-            }
-         }
+      if (wait_exposed(w) == -1) return 0;
       }
 
    XSetFunction(wd->display, wc->gc, wc->drawop);

@@ -1318,27 +1318,38 @@ int free_window(wsp ws)
    winrsc_lock();
    last = (--ws->refcount == 0);
    if (last) {
-      /* wclose() may have asked for the DestroyNotify already */
-      destroy = !(ws->bits & 1);
+      /*
+       * wclose() may have asked for the DestroyNotify already.  Destroy
+       * under the lock, so handle_exposures() draws on it no more.
+       */
+      destroy = !(ws->bits & 1) && ws->win != (Window) NULL;
       ws->bits |= 1;                    /* SETZOMBIE */
-      }
-   winrsc_unlock();
-   if (last) {
 #ifdef HAVE_LIBXFT
+      /*
+       * Free winDraw before the destroy request: the server frees its
+       * Picture with the window, and freeing it after is an X error.
+       * Do it under the lock, as once the lock is let go another thread
+       * may take the DestroyNotify in handle_misc(), which frees it too.
+       */
       if (ws->winDraw) {
          XftDrawDestroy(ws->winDraw);
          ws->winDraw = NULL;
          }
+#endif                                  /* HAVE_LIBXFT */
+      if (destroy)
+         XDestroyWindow(ws->display->display, ws->win);
+      }
+   winrsc_unlock();
+   if (last) {
+#ifdef HAVE_LIBXFT
       if (ws->pixDraw) {
          XftDrawDestroy(ws->pixDraw);
          ws->pixDraw = NULL;
       }
 #endif                                  /* HAVE_LIBXFT */
       if (ws->win != (Window) NULL) {
-         if (destroy) {
-            XDestroyWindow(ws->display->display, ws->win);
+         if (destroy)
             XFlush(ws->display->display);
-            }
          while (ws->win != (Window) NULL)
             if (pollevent() == -1) return -1;
          }

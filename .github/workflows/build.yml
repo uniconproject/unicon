@@ -794,8 +794,12 @@ jobs:
    - uses: actions/checkout@v6
    - name: Start FreeBSD VM
      id: vm
-     uses: vmactions/freebsd-vm@v1.4.4
+     # pkg builds libSDL3 on 15.1. That library needs libc symbol FBSD_1.9,
+     # which the 15.0 image does not have, so iconx cannot start. v1.4.4
+     # stops at 15.0; v1.6.0 provides 15.1.
+     uses: vmactions/freebsd-vm@v1.6.0
      with:
+      release: "15.1"
       usesh: true # default shell is csh, switch to sh
       prepare: |
         pkg install -y -f autoconf gmake git libssh openssl pkgconf sdl3 freetype2 png jpeg-turbo dejavu

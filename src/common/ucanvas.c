@@ -1274,6 +1274,7 @@ struct ucfont {
    const struct corefont *core;         /* laid out as this core X font */
    FT_Face face;
    int ascent, descent, maxwidth;       /* logical pixels */
+   int lift;                            /* glyphs drawn this much higher */
    struct ucglyph glyphs[256];
    };
 
@@ -1974,15 +1975,25 @@ static void core_layout(struct ucfont *f, const struct corefont *core)
                        72, 72);
       }
    f->core = core;
-   /* the core font's cell, reaching down to the underscore */
-   d = core->descent;
-   g = glyph(f, '_');
-   under = (g->h - g->top + f->scale - 1) / f->scale;
-   if (under > d && under < core->ascent + core->descent)
-      d = under;
-   f->ascent = core->ascent + core->descent - d;
-   f->descent = d;
+   /*
+    * The core font's cell, ascent and descent included, so the baseline
+    * sits where it did.  A face whose descenders or underscore reach
+    * below the core font's descent is drawn that much higher, so that
+    * they stay inside the cell: the next line's background is filled
+    * from the cell's bottom, and erases whatever is below it.
+    */
+   f->ascent = core->ascent;
+   f->descent = core->descent;
    f->maxwidth = core->maxwidth;
+   d = core->descent;
+   for (c = 33; c < 127; c++) {
+      g = glyph(f, (unsigned char)c);
+      if (g->h > 0) {
+         under = (g->h - g->top + f->scale - 1) / f->scale;
+         if (under - d > f->lift)
+            f->lift = under - d;
+         }
+      }
 }
 
 static struct ucfont *open_face(char *path, int fidx, int flags, int size,
@@ -2360,7 +2371,7 @@ static void draw_text_l(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
       struct ucglyph *g = glyph(f, (unsigned char)s[i]);
       /* glyph origin in device pixels of the canvas */
       long ox = (long)x * cs + (long)g->left * cs / fs;
-      long oy = (long)y * cs - (long)g->top * cs / fs;
+      long oy = (long)(y - f->lift) * cs - (long)g->top * cs / fs;
       long ex = ox + (long)g->w * cs / fs, ey = oy + (long)g->h * cs / fs;
       long py, px;
 

@@ -505,7 +505,7 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
          for (i = 0; i < n; i++) {
             cs[i].ucs4 = (unsigned char)str[i];
             cs[i].x = x;
-            cs[i].y = y;
+            cs[i].y = y - wc->font->lift;
             x += corefont_width(cf, (unsigned char)str[i]);
             }
          if (ws->pixDraw != NULL)
@@ -562,7 +562,7 @@ int xft_maxwidth(Display *dpy, XftFont *f, int core)
  * font's own proportion.  Glyphs and advances are not touched.
  */
 void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
-                   int *desc)
+                   int *desc, int *lift)
 {
    char *t;
    int a = f->ascent, d = f->descent, want, under;
@@ -571,6 +571,7 @@ void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
 
    *asc = a;
    *desc = d;
+   *lift = 0;
    /*
     * The underscore's depth below the baseline.  A line's cell must
     * reach it: the next line's background is filled from the cell's
@@ -580,13 +581,24 @@ void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
    under = (int)e.height - (int)e.y;
    if ((t = strstr(name, XFT_CORE_TAG)) != NULL &&
        (cf = corefont_get(atoi(t + strlen(XFT_CORE_TAG)))) != NULL) {
-      /* the core X font's cell, reaching down to the underscore */
-      want = cf->ascent + cf->descent;
-      d = cf->descent;
-      if (under > d && under < want)
-         d = under;
-      *asc = want - d;
-      *desc = d;
+      /*
+       * The core X font's cell, ascent and descent included, so the
+       * baseline sits where it did.  A face whose descenders or
+       * underscore reach below the core font's descent is drawn that
+       * much higher, so that they stay inside the cell.
+       */
+      FcChar8 ch;
+      int c;
+
+      *asc = cf->ascent;
+      *desc = cf->descent;
+      for (c = 33; c < 127; c++) {
+         ch = (FcChar8)c;
+         XftTextExtents8(dpy, f, &ch, 1, &e);
+         if (e.height > 0 &&
+             (int)e.height - (int)e.y - cf->descent > *lift)
+            *lift = (int)e.height - (int)e.y - cf->descent;
+         }
       return;
       }
    if ((t = strstr(name, XFT_CELL_TAG)) == NULL) {

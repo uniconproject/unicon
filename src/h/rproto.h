@@ -745,7 +745,7 @@ int checkOpenConsole( FILE *w, char *s );
       void      xft_fit_fixed           (Display *dpy, int scr);
       XftFont  *xft_open                (Display *dpy, int scr, char *name);
       void      xft_trim_cell           (Display *dpy, XftFont *f, char *name,
-                                         int *asc, int *desc);
+                                         int *asc, int *desc, int *lift);
       int       xft_maxwidth            (Display *dpy, XftFont *f, int core);
       int       xft_core                (char *name);
 #endif                                  /* HAVE_LIBXFT */

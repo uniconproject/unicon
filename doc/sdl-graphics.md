@@ -1,0 +1,207 @@
+# SDL graphics
+
+The SDL backend draws Unicon's 2D graphics through SDL3 and FreeType, and 3D
+through OpenGL. It is the default on macOS when SDL3 and FreeType are found.
+On other systems X11 stays the default, and configure falls back to SDL when
+X11 is missing and SDL3 and FreeType are found. MS Windows keeps its own
+graphics. To select SDL anywhere:
+
+```
+./configure --enable-sdl-graphics
+```
+
+fontconfig is optional. When it is installed, it is used to find fonts.
+Libraries outside the compiler's default search path are passed as
+`--with-SDL3=DIR` and `--with-freetype=DIR` (the directory that contains
+`include` and `lib`).
+
+On Windows the SDL backend does not provide the functions that only the
+native backend has, such as `WinButton()` and `WinOpenDialog()`.
+
+## Fonts
+
+Text is always antialiased. Fonts are chosen and sized as the X11 backend
+does with `aa=on` (Xft), so a program measures the same under both:
+
+- `fixed`, `mono`, `typewriter`, `sans` and `serif` ask fontconfig for the
+  same families Xft does. A fontconfig alias named `Unicon fixed`,
+  `Unicon mono`, `Unicon typewriter`, `Unicon sans` or `Unicon serif`
+  picks the face for that family.
+- Sizes are pixel heights. A spec the core X path opens a font for
+  (`fixed`, `mono`, `typewriter`, `sans`, `serif`, `courier`, `helvetica`,
+  `lucidatypewriter` or `times`; plain, bold, italic or both; unsized or 5
+  to 72 pixels) is laid out as that core font: its ascent, descent,
+  `fwidth` and every character's width come from a table of the core
+  fonts (`src/common/coretab.h`, written by `mkcorefont.icn`), and each
+  glyph is drawn where that font puts the character. A face wider than
+  the core font is set smaller to fit. Text therefore measures as it does
+  with the classic X fonts, with or without an X server. The cell still
+  reaches down to the face's underscore, which can lower the baseline by
+  a pixel or two.
+- Other sizes and styles are sized from the face. An explicitly sized
+  `fixed` (`fixed,12`), or any font with the `mono` style, is a cell
+  height: its ascent and descent are trimmed to sum to the size. The
+  `mono` family keeps its face's own height, as the core lucidatypewriter
+  cells are taller than their size. `typewriter` is a cell height at any
+  size, as the core courier font is. An unsized `fixed` is opened at the
+  largest size whose cells fit in 6x13 and keeps a 13-pixel cell. Other
+  fonts round their ascent and descent to the nearest pixel, and `fwidth`
+  is the widest Latin-1 character, as for a core X font. Every cell
+  reaches down to the underscore.
+- Glyphs are hinted as fontconfig's settings for the face say (`hinting`,
+  `hintstyle`, `autohint`), as Xft hints them; small mono text is fully
+  hinted, as with Xft. Text therefore renders as it does under Xft.
+- `fc:` followed by a fontconfig pattern (`fc:DejaVu Sans:bold:pixelsize=18`)
+  names a font directly.
+- A family that is not installed, and has no stand-in, gets fontconfig's
+  default face, as with Xft (without fontconfig, the sans face). A font
+  file that does not exist still fails.
+- `WAttrib("aa")` is `on`. Setting `aa` to `on` or `off` succeeds and
+  changes nothing.
+
+Without fontconfig, fonts are looked for in the usual system font
+directories, preferring faces with Helvetica/Arial, Times and Courier
+metrics, and `fc:` names fail.
+
+## Threads
+
+Any thread may draw in a 2D window. On macOS, where the window system may
+only be used from the main thread, other threads cannot open windows (2D or
+3D) or read the clipboard, and their changes to a window, such as its size,
+label or cursor, take effect when the main thread next handles events. Only
+the main thread receives events there.
+
+On MS Windows, a window's events reach it only while the thread that opened
+it is waiting for events, so a program that reads a window's events from
+another thread should open the window in that thread.
+
+A 3D window is drawn only by the thread that opened it: its OpenGL context
+is current in one thread at a time, and drawing from another thread may do
+nothing.
+
+## Linux
+
+Install the SDL3 and FreeType development packages, and fontconfig if you
+want it. For example:
+
+Debian/Ubuntu:
+
+```
+apt install pkg-config libsdl3-dev libfreetype6-dev libfontconfig1-dev
+```
+
+Fedora/CentOS (on some CentOS versions, use `yum` instead of `dnf`):
+
+```
+dnf install pkgconf-pkg-config SDL3-devel freetype-devel fontconfig-devel
+```
+
+Then:
+
+```
+./configure --enable-sdl-graphics
+```
+
+## FreeBSD
+
+Install SDL3, FreeType and pkg-config from packages, and fontconfig if you
+want it, then configure for SDL and build with GNU make:
+
+```
+pkg install pkgconf sdl3 freetype2 fontconfig
+./configure --enable-sdl-graphics
+gmake
+```
+
+## macOS
+
+With Homebrew:
+
+```
+brew install pkg-config sdl3 freetype
+./configure
+```
+
+configure then builds the SDL backend. No X server is needed. Without SDL3,
+configure falls back to X11, which needs the XQuartz package from
+https://www.xquartz.org/. `./configure --disable-sdl-graphics` asks for X11
+even when SDL3 is installed.
+
+SDL3 can also come from the official macOS disk image (`SDL3-<version>.dmg`
+on the [SDL releases page](https://github.com/libsdl-org/SDL/releases)).
+Open the image so it mounts at `/Volumes/SDL3`. The image is an Xcode
+xcframework; configure looks for `SDL3/SDL.h` and `-lSDL3`, so install the
+macOS framework as a normal library prefix. Copy the files off the image
+before linking: the library on the mounted volume is not valid to load, and
+its install name is `@rpath/SDL3.framework/Versions/A/SDL3`, which a Unicon
+executable will not find.
+
+```
+FW="/Volumes/SDL3/SDL3.xcframework/macos-arm64_x86_64/SDL3.framework"
+PREFIX="$HOME/opt/sdl3"
+mkdir -p "$PREFIX/include/SDL3" "$PREFIX/lib"
+cp -R "$FW/Headers/." "$PREFIX/include/SDL3/"
+cp "$FW/SDL3" "$PREFIX/lib/libSDL3.dylib"
+install_name_tool -id "$PREFIX/lib/libSDL3.dylib" "$PREFIX/lib/libSDL3.dylib"
+codesign --force --sign - "$PREFIX/lib/libSDL3.dylib"
+hdiutil detach "/Volumes/SDL3"
+```
+
+FreeType is not on that image. Build it from the source tarball on the
+[FreeType download page](https://freetype.org/download) (the files are also at
+`https://download.savannah.gnu.org/releases/freetype/`). `2.15.0` is the
+current stable release:
+
+```
+FTVER=2.15.0
+curl -fsSL -o "freetype-$FTVER.tar.xz" \
+  "https://download.savannah.gnu.org/releases/freetype/freetype-$FTVER.tar.xz"
+tar -xJf "freetype-$FTVER.tar.xz"
+cd "freetype-$FTVER"
+./configure --prefix="$HOME/opt/freetype"
+make -j
+make install
+cd ..
+```
+
+Point configure at both prefixes:
+
+```
+./configure --enable-sdl-graphics \
+  --with-SDL3="$HOME/opt/sdl3" --with-freetype="$HOME/opt/freetype"
+```
+
+## Windows
+
+Under MSYS2 UCRT64, install SDL3, FreeType, and pkg-config. The Windows build
+links both into the executable, so a program does not need `SDL3.dll` or
+`libfreetype-6.dll`. FreeType's static library also needs HarfBuzz,
+Graphite, Brotli, and bzip2. Graphite is C++, so this SDL link also includes
+the C++ runtime; the SDL backend is what needs it. Windows system DLLs,
+including the Universal C Runtime, remain. Pass `--with-graphics-libs=shared` to link
+the DLLs instead. A program then needs `SDL3.dll`, `libfreetype-6.dll`,
+and the libraries FreeType loads (HarfBuzz, Brotli, bzip2, libpng, and
+zlib). Keep the UCRT64 `bin` directory on `PATH`, or copy those DLLs
+next to the program.
+
+SDL3 is packaged for the current UCRT64 GCC. `mingw-w64-ucrt-x86_64-sdl3`
+depends on `mingw-w64-ucrt-x86_64-gcc-libs` from that toolchain, and the
+installed `gcc` is pinned to the `gcc-libs` version it was built with. On an
+older environment `pacman -S` of SDL3 stops at that pin. Update first:
+
+```
+pacman -Syu
+```
+
+The first run updates the MSYS2 runtime and closes every MSYS2 window. Open a
+new UCRT64 shell and run `pacman -Syu` again. When the core upgrade and the
+full upgrade both report that there is nothing to do, install SDL3 and the
+libraries the static link needs:
+
+```
+pacman -S mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 \
+  mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-harfbuzz \
+  mingw-w64-ucrt-x86_64-graphite2 mingw-w64-ucrt-x86_64-brotli \
+  mingw-w64-ucrt-x86_64-bzip2
+./configure --build=x86_64-w64-mingw32 --enable-sdl-graphics
+```

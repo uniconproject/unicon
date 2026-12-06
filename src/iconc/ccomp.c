@@ -405,7 +405,15 @@ Deliberate Syntax Error
    buf = growcat(buf, &buflen, 1, " -lXpm");
 #endif                                  /* HAVE_LIBXPM */
 #ifdef Graphics3D
+#if defined(MacOS) && defined(SDLGraphics)
+   /*
+    * macOS SDL 3D uses the OpenGL framework. -lGL and -lGLU are the
+    * XQuartz libraries, which this build does not have.
+    */
+   buf = growcat(buf, &buflen, 1, " -framework OpenGL");
+#else                                   /* MacOS && SDLGraphics */
    buf = growcat(buf, &buflen, 1, " -lGL -lGLU");
+#endif                                  /* MacOS && SDLGraphics */
 #endif                                  /* Graphics3D */
 #endif                                  /* Graphics */
 

@@ -3392,6 +3392,9 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
       tended char *cmdline;
       char **margv=NULL;
       IntVal(amperErrno) = 0;
+#ifdef SDLGraphics
+      wflushall();                      /* show windows before the wait */
+#endif                                  /* SDLGraphics */
 
       /* Decode the mode */
       if (is:integer(mode)) {
@@ -3713,9 +3716,9 @@ extern char *ArgvToCmdline(char **);
                   }
                g2 = ArgvToCmdline(garbage);
 
-#ifdef MSWindows
+#if defined(MSWindows) || defined(SDLWindows)
                i = (C_integer)mswinsystem(g2);
-#else                                   /* MSWindows */
+#else                                   /* MSWindows || SDLWindows */
                i = (C_integer)system(g2);
 #endif                                  /* MSWindows */
                free(garbage);
@@ -3741,9 +3744,9 @@ extern char *ArgvToCmdline(char **);
                   }
                --p;
                *p = '\0';
-#ifdef MSWindows
+#if defined(MSWindows) || defined(SDLWindows)
                i = (C_integer)mswinsystem(s);
-#else                                   /* MSWindows */
+#else                                   /* MSWindows || SDLWindows */
                i = (C_integer)system(s);
 #endif                                  /* MSWindows */
                free(margv);
@@ -3786,6 +3789,9 @@ function{1} system(s, o)
       C_integer i, j;
       char *cmdname;
       char *args[256];
+#ifdef SDLGraphics
+      wflushall();                      /* show windows before the wait */
+#endif                                  /* SDLGraphics */
 
 #ifdef Graphics
       pollctr >>= 1;
@@ -4649,8 +4655,18 @@ function{0,1} delay(n)
       }
 
    inline {
+#ifdef SDLGraphics
+      /*
+       * Under X11 the server shows what was drawn and keeps windows
+       * alive while the program sleeps; the SDL backend shows canvases
+       * and handles window events itself, during the delay too.
+       */
+      if (sdl_delay(n) == Failed)
+        fail;
+#else                                   /* SDLGraphics */
       if (idelay(n) == Failed)
         fail;
+#endif                                  /* SDLGraphics */
 #ifdef Graphics
 {
 #if !ConcurrentCOMPILER
@@ -4697,7 +4713,11 @@ function{1} flush(f)
       pollctr++;
 
       if (status & Fs_Window)
+#ifdef SDLGraphics
+         sdl_wflush((wbp)fp);           /* wflush() may skip the present */
+#else                                   /* SDLGraphics */
          wflush((wbp)fp);
+#endif                                  /* SDLGraphics */
       else
 #endif                                  /* Graphics */
       /*

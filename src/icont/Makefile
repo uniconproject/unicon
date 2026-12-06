@@ -13,6 +13,12 @@ LINKR= link.$(O) lglob.$(O) lcode.$(O) llex.$(O) lmem.$(O) lsym.$(O) opcode.$(O)
 
 OBJS=  tmain.$(O) util.$(O) tlocal.$(O) $(TRANS) $(LINKR)
 
+# Console icont does not draw. SDL3 is for iconx, wicont, and the
+# programs iconc links. Leaving it on the console link makes icont
+# load libSDL3.so at startup. wicont links the window objects, which
+# pull usdlwin.o out of libucommon, so it keeps LIBS, including SDL3.
+ICONT_LIBS = $(filter-out -lSDL3 -l:libSDL3.dll.a,$(LIBS))
+
 WOBJS=  ../runtime/xrwindow.$(O) ../runtime/xrwinsys.$(O) \
 	../runtime/xrwinrsc.$(O) ../common/dconsole.$(O)
 
@@ -35,7 +41,7 @@ $(UNICONT) $(ICONTEXE): ../../rt/lib/libucommon.a
 
 .PHONY: $(UNICONT)-relink
 $(UNICONT)-relink: $(OBJS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(LIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(ICONT_LIBS)
 	$(CP) $(PGMS) ../../bin
 	$(STRIP) ../../bin/$(PGMS)
 
@@ -50,7 +56,7 @@ $(UNICONWT)-relink: $(OBJS)
 
 else
 $(UNICONT) $(ICONTEXE):		 $(OBJS) ../../rt/lib/libucommon.a
-		$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(LIBS)
+		$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(ICONT_LIBS)
 		$(CP) $(PGMS) ../../bin
 		$(STRIP) ../../bin/$(PGMS)
 

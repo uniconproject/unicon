@@ -100,7 +100,7 @@ class IDE (
          which_tab, c, filedirectory
 
       if /filename then {
-$ifdef _UNIX
+$ifndef _MS_WINDOWS
          fd := HFileDialog()
 
          # set subdialog's position based on ide's position
@@ -249,7 +249,7 @@ $endif
 
       chdir(CurrentTabItem().filedirectory)
 
-      if /is_MSWindows then {
+      if /win_dialogs then {
          fd := HFileDialog()
          fd.set_attribs("label=Save File As:")
          fd.show_modal()
@@ -791,7 +791,7 @@ $endif
    method handle_openproject(ev, projectname, fname)
       local line, nchars, fd, file, found, which_tab, fin, tab_id, c
       if /projectname then {
-         if /is_MSWindows then {
+         if /win_dialogs then {
             fd := HFileDialog()
             fd.show_modal()
             projectname := fd.get_result() | fail
@@ -856,7 +856,7 @@ $endif
       local fd, filename, foo, numfiles := 0
 
       chdir(CurrentTabItem().filedirectory)
-      if /is_MSWindows then {
+      if /win_dialogs then {
          fd := HFileDialog()
          fd.show_modal()
          fd.set_attribs("label=Save Project As:")
@@ -1549,7 +1549,7 @@ $endif
       fileslist := []
       every put(fileslist,!open("."))
 
-      if /is_MSWindows then {
+      if /win_dialogs then {
          fd := HFileDialog()
          fd.set_attribs("label=Save File As:")
          fd.show_modal()

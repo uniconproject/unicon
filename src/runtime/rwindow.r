@@ -103,6 +103,10 @@ int wgetevent(wbp w, dptr res, int t)
             postcursor(w);
             }
 #endif                                  /* XWindows */
+#ifdef SDLGraphics
+         if (ISCLOSED(w))                       /* closed by another thread */
+            return -1;
+#endif                                  /* SDLGraphics */
 #ifdef MSWindows
          if (ISCURSORON(w) && w->window->hasCaret == 0) {
             wsp ws = w->window;
@@ -562,6 +566,18 @@ void wputstr(wbp w, char *s, int len)
    {
    char *s2 = s;
    tended struct descrip result;
+
+#ifdef ConsoleWindow
+   /*
+    * &output/&errout are marked as windows while their descriptor still
+    * holds stdout or stderr.  Do not treat that FILE as a window.
+    */
+   if (w == NULL) return;
+   if ((FILE *)w == stdout || (FILE *)w == stderr) {
+      w = (wbp)OpenConsole();
+      if (w == NULL) return;
+      }
+#endif                                  /* ConsoleWindow */
 
    /* turn off the cursor */
    hidecrsr(w->window);
@@ -1632,11 +1648,7 @@ static int gfread(char *filename, int p)
    if (!(gf_paltbl=(struct palentry *)malloc(256 * sizeof(struct palentry))))
       return Failed;
 
-#ifdef MSWindows
-           if ((gf_f = fopen(filename, "rb")) == NULL)
-#else                                   /* MSWindows */
-           if ((gf_f = fopen(filename, "r")) == NULL)
-#endif                                  /* MSWindows */
+   if ((gf_f = fopen(filename, "rb")) == NULL)
       return Failed;
 
    for (i = 0; i < 256; i++)            /* init palette table */
@@ -2109,11 +2121,7 @@ static int jpegread(char *filename, int p, struct imgdata *imd)
    int i, orient;
    static FILE *jpg_f = NULL;                   /* input file */
 
-#ifdef MSWindows
       if ((jpg_f = fopen(filename, "rb")) == NULL)
-#else                                   /* MSWindows */
-      if ((jpg_f = fopen(filename, "r")) == NULL)
-#endif                                  /* MSWindows */
          return Failed;
 
    cinfo.err = jpeg_std_error(&jerr.pub);
@@ -2278,11 +2286,7 @@ static int pngread(char *filename, int p, struct imgdata *imd)
 
    FILE * png_f = NULL;
 
-   #ifdef MSWindows
       if ((png_f = fopen(filename, "rb")) == NULL) {
-   #else                                        /* MSWindows */
-      if ((png_f = fopen(filename, "r")) == NULL) {
-   #endif                                       /* MSWindows */
          return Failed;
          }
 
@@ -4234,6 +4238,18 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_AA: {
 #ifdef HAVE_LIBXFT
          AttemptAttr(setaa(w, val));
+#elif defined(SDLGraphics)
+         /*
+          * SDL text is always antialiased, with the faces and sizes the
+          * X11 backend's aa=on uses, so either setting leaves it so.
+          * Accept the words setaa() accepts, so programs written for
+          * X11 run unchanged.
+          */
+         if (strcmp(val, "on") && strcmp(val, "off") &&
+             strcmp(val, "yes") && strcmp(val, "no") &&
+             strcmp(val, "true") && strcmp(val, "false") &&
+             strcmp(val, "1") && strcmp(val, "0"))
+            return Failed;
 #else                                   /* HAVE_LIBXFT */
          return Failed;
 #endif                                  /* HAVE_LIBXFT */
@@ -4792,6 +4808,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_AA:
 #ifdef HAVE_LIBXFT
          sprintf(abuf, "%s", w->context->aa ? "on" : "off");
+#elif defined(SDLGraphics)
+         sprintf(abuf, "on");
 #else                                   /* HAVE_LIBXFT */
          sprintf(abuf, "off");
 #endif                                  /* HAVE_LIBXFT */

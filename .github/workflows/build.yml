@@ -56,6 +56,7 @@ jobs:
       matrix:
         cfg:
         -  { os: windows-latest,  name: 'Windows 64-bit', pkg: 'Windows_64-bit',  opt: '--enable-werror' }
+        -  { os: windows-latest,  name: 'Windows 64-bit SDL', pkg: 'Windows_64-bit_SDL', opt: '--enable-werror --enable-sdl-graphics' }
         #-  { os: windows-latest,  name: 'Windows 32-bit', opt: '--build=i686-w64-mingw32 --host=i686-w64-mingw32' }
 
     defaults:
@@ -76,6 +77,10 @@ jobs:
           mingw-w64-ucrt-x86_64-libjpeg-turbo
           make
           git
+
+    - name: Install SDL3
+      if: contains(matrix.cfg.opt, 'sdl-graphics')
+      run: pacman -S --noconfirm mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-harfbuzz mingw-w64-ucrt-x86_64-graphite2 mingw-w64-ucrt-x86_64-brotli mingw-w64-ucrt-x86_64-bzip2
 
     - run: git config --global core.autocrlf input
       shell: bash
@@ -138,8 +143,9 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v6
 
+    # SDL3 makes configure choose the SDL graphics backend (the default on macOS)
     - name: Install dependencies
-      run: brew install openssl libssh
+      run: brew install openssl libssh sdl3 freetype jpeg-turbo libpng
 
     - name: Configure
       run: |
@@ -201,6 +207,7 @@ jobs:
         -  { os: 'ubuntu:26.04',  name: 'Ubuntu 26.04',   opt: '--enable-werror' }
         -  { os: 'fedora:44',     name: 'Fedora 44',      opt: '--enable-werror' }
         -  { os: 'debian:13',     name: 'Debian 13',      opt: '--enable-werror' }
+        -  { os: 'debian:13',     name: 'Debian 13 SDL',  opt: '--enable-werror --enable-sdl-graphics' }
         -  { os: 'debian:12',     name: 'Debian 12',      opt: '--enable-werror' }
         -  { os: 'rockylinux:9',  name: 'Rocky Linux 9',  opt: '--enable-werror' }
         -  { os: 'oraclelinux:8', name: 'Oracle Linux 8', opt: '--enable-werror' }
@@ -250,6 +257,11 @@ jobs:
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y build-essential make autotools-dev libc6 libgcc-s1 libgl1-mesa-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libglu1-mesa-dev libxft-dev libxpm-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev
+              case "${{ matrix.cfg.opt }}" in
+                 *sdl-graphics*)
+                    DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libsdl3-dev pkg-config libegl1
+                    ;;
+              esac
               ;;
            oracle*)
               dnf -y update
@@ -770,6 +782,71 @@ jobs:
         echo "unicon-features.log: (not present)"
       fi
 
+  # SDL graphics on FreeBSD: SDL3 and FreeType from packages, with the
+  # graphics suite on SDL's offscreen video driver, which needs no X
+  # server.  3D is left out, since it would need EGL from Mesa.
+  FreeBSD-SDL:
+   runs-on: ubuntu-latest
+   name: FreeBSD SDL
+   timeout-minutes: 45
+
+   steps:
+   - uses: actions/checkout@v6
+   - name: Start FreeBSD VM
+     id: vm
+     # pkg builds libSDL3 on 15.1. That library needs libc symbol FBSD_1.9,
+     # which the 15.0 image does not have, so iconx cannot start. v1.4.4
+     # stops at 15.0; v1.6.0 provides 15.1.
+     uses: vmactions/freebsd-vm@v1.6.0
+     with:
+      release: "15.1"
+      usesh: true # default shell is csh, switch to sh
+      prepare: |
+        pkg install -y -f autoconf gmake git libssh openssl pkgconf sdl3 freetype2 png jpeg-turbo dejavu
+
+   - name: Configure
+     shell: freebsd {0}
+     run: |
+      cd $GITHUB_WORKSPACE
+      git config --global --add safe.directory $GITHUB_WORKSPACE
+      ./configure --enable-sdl-graphics --disable-graphics3d
+      grep -q 'define SDLGraphics' src/h/auto.h
+
+   - name: Make
+     id: build
+     shell: freebsd {0}
+     run: cd $GITHUB_WORKSPACE && gmake
+
+   - name: Test
+     shell: freebsd {0}
+     run: cd $GITHUB_WORKSPACE && gmake Test
+
+   - name: TestReport
+     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       gmake -C tests Report 2>&1 | tee test-report.txt
+       sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" "$GITHUB_WORKSPACE/test-report.txt"
+
+   - name: Sync test report from VM to host
+     if: ${{ always() && steps.build.outcome == 'success' }}
+     run: |
+       set -euo pipefail
+       if ssh freebsd "test -f ${GITHUB_WORKSPACE}/test-report.txt"; then
+         rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/test-report.txt" "${GITHUB_WORKSPACE}/test-report.txt"
+       else
+         echo "::warning::test-report.txt not found in FreeBSD VM; skipping sync."
+       fi
+
+   - name: Upload test report
+     if: ${{ always() && steps.build.outcome == 'success' }}
+     uses: actions/upload-artifact@v6
+     with:
+       name: test-report-FreeBSD-SDL
+       path: test-report.txt
+       if-no-files-found: warn
+
   Haiku:
    runs-on: ubuntu-latest
    name: Haiku
@@ -970,6 +1047,7 @@ jobs:
       - Alpine
       - Features
       - FreeBSD
+      - FreeBSD-SDL
       - DebianPkg
       - Compiler
     runs-on: ubuntu-latest

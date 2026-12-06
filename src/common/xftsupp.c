@@ -15,6 +15,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "../h/corefont.h"
 
 int unicon_xft;
 
@@ -27,7 +28,14 @@ int unicon_xft;
 #define FIXED_CELL_H 13
 static int xft_fixed_px;
 
+/*
+ * Tags convert_spec() appends to a pattern name, for the font's layout;
+ * xft_open() takes them off.  XFT_CORE_TAG gives the core X font whose
+ * metrics the font is laid out with (see corefont.h).
+ */
+#define XFT_TAG ":unicon_"
 #define XFT_CELL_TAG ":unicon_cell="
+#define XFT_CORE_TAG ":unicon_core="
 
 static int xft_ready;
 
@@ -69,15 +77,17 @@ void xft_init(void)
 char *convert_spec(char *s)
 {
    static char res[256];
-   int flags, size, tp, sized, n;
+   int flags, size, tp, sized, n, fixed;
    char family[MAXFONTWORD+1];
    XftPattern *p;
+   const struct corefont *cf;
 
    if (!strncmp(s, "fc:", 3))
       return s + 3;
 
    if (!parsefont(s, family, &flags, &size, &tp))
       return s;
+   cf = corefont_find(family, flags, size);
 
    p = XftPatternCreate();
 
@@ -120,10 +130,23 @@ char *convert_spec(char *s)
     * Unicon font sizes are pixel heights, matching the XLFD pixel
     * field. XFT_SIZE is points and comes out larger on a normal display.
     */
-   sized = size > 0 && (flags & FONTFLAG_MONO);
+   /*
+    * Not "mono": the core lucidatypewriter is taller than its pixel
+    * size (16 high at 14), which the face's own metrics come close to.
+    */
+   sized = size > 0 && (flags & FONTFLAG_MONO) && strcmp(family, "mono");
+   fixed = size <= 0 && !strcmp(family, "fixed");
+   /*
+    * An unsized "fixed" with a core font is opened at that font's cell
+    * height, and fitted to its widths by xft_fit_core().
+    */
    if (size <= 0)
       size = strcmp(family, "fixed") ? DEFAULTFONTSIZE :
+         cf != NULL ? corefont_height(cf) :
          (xft_fixed_px > 0 ? xft_fixed_px : FIXED_CELL_H);
+   /* the core courier's cell is its pixel size, default size included */
+   if (!strcmp(family, "typewriter"))
+      sized = 1;
    XftPatternAddDouble(p, XFT_PIXEL_SIZE, (double)size);
 
    if (flags & FONTFLAG_MEDIUM)
@@ -146,7 +169,13 @@ char *convert_spec(char *s)
 
    if (flags & FONTFLAG_PROPORTIONAL)
       XftPatternAddInteger(p, XFT_SPACING, XFT_PROPORTIONAL);
-   if (flags & FONTFLAG_MONO)
+   /*
+    * Not for "typewriter": fontconfig's stock rules answer a request
+    * for mono spacing by putting its default monospace family first,
+    * ahead of the courier asked for.  Courier and its stand-ins are
+    * monospaced anyway.
+    */
+   if ((flags & FONTFLAG_MONO) && strcmp(family, "typewriter"))
       XftPatternAddInteger(p, XFT_SPACING, XFT_MONO);
 
    /*
@@ -177,9 +206,17 @@ char *convert_spec(char *s)
     * natural 6x13 cell.  Proportional fonts are left alone: their core
     * cells are already taller than the nominal size.
     */
-   if (sized) {
+   if (sized || fixed) {
+      /* the unsized "fixed" keeps the 6x13 cell it was fitted to */
       n = strlen(res);
-      snprintf(res + n, sizeof(res) - n, "%s%d", XFT_CELL_TAG, size);
+      snprintf(res + n, sizeof(res) - n, "%s%d", XFT_CELL_TAG,
+               fixed ? FIXED_CELL_H : size);
+      }
+   /* a spec the core X path opens a font for is laid out as that font */
+   if (cf != NULL) {
+      n = strlen(res);
+      snprintf(res + n, sizeof(res) - n, "%s%d", XFT_CORE_TAG,
+               corefont_number(cf));
       }
    return res;
 }
@@ -197,25 +234,11 @@ char *convert_spec(char *s)
  */
 #define XFT_FULLHINT 16
 
-XftFont *xft_open(Display *dpy, int scr, char *name)
+static void xft_hint(FcPattern *m)
 {
-   FcPattern *p, *m;
-   FcResult r;
-   XftFont *f;
    double px;
    int spacing;
-   char buf[256], *t;
 
-   strncpy(buf, name, sizeof(buf) - 1);
-   buf[sizeof(buf) - 1] = '\0';
-   if ((t = strstr(buf, XFT_CELL_TAG)) != NULL)
-      *t = '\0';
-   if ((p = XftNameParse(buf)) == NULL)
-      return NULL;
-   m = XftFontMatch(dpy, scr, p, &r);
-   FcPatternDestroy(p);
-   if (m == NULL)
-      return NULL;
    if (FcPatternGetDouble(m, FC_PIXEL_SIZE, 0, &px) == FcResultMatch &&
        px < XFT_FULLHINT &&
        FcPatternGetInteger(m, FC_SPACING, 0, &spacing) == FcResultMatch &&
@@ -227,9 +250,101 @@ XftFont *xft_open(Display *dpy, int scr, char *name)
       FcPatternDel(m, FC_AUTOHINT);
       FcPatternAddBool(m, FC_AUTOHINT, FcTrue);
       }
+}
+
+/*
+ * The characters a core X font has glyphs for: 32 to 126, 160 to 255.
+ */
+static int xft_latin1(FcChar8 *buf)
+{
+   int c, n = 0;
+
+   for (c = 32; c < 256; c++)
+      if (c < 127 || c >= 160)
+         buf[n++] = c;
+   return n;
+}
+
+/*
+ * A face laid out with a core X font's widths (XFT_CORE_TAG) is drawn
+ * with its glyphs at that font's character positions.  A face wider
+ * than the core font would crowd its glyphs together, so it is opened
+ * smaller, until its Latin-1 characters are as wide in all as the core
+ * font's.  The layout does not change, only how big the glyphs are.
+ */
+static void xft_fit_core(Display *dpy, FcPattern *m, int core)
+{
+   const struct corefont *cf = corefont_get(core);
+   FcPattern *t;
+   FcBool scalable;
+   XftFont *f;
+   XGlyphInfo e;
+   FcChar8 buf[256];
+   double px;
+   int n, cw;
+
+   if (cf == NULL ||
+       FcPatternGetBool(m, FC_SCALABLE, 0, &scalable) != FcResultMatch ||
+       !scalable ||
+       FcPatternGetDouble(m, FC_PIXEL_SIZE, 0, &px) != FcResultMatch)
+      return;
+   if ((t = FcPatternDuplicate(m)) == NULL)
+      return;
+   xft_hint(t);
+   if ((f = XftFontOpenPattern(dpy, t)) == NULL) {
+      FcPatternDestroy(t);
+      return;
+      }
+   n = xft_latin1(buf);
+   XftTextExtents8(dpy, f, buf, n, &e);
+   XftFontClose(dpy, f);
+   cw = corefont_textwidth(cf, (char *)buf, n);
+   if (e.xOff > cw && cw > 0) {
+      FcPatternDel(m, FC_PIXEL_SIZE);
+      FcPatternAddDouble(m, FC_PIXEL_SIZE, px * cw / e.xOff);
+      }
+}
+
+XftFont *xft_open(Display *dpy, int scr, char *name)
+{
+   FcPattern *p, *m;
+   FcResult r;
+   XftFont *f;
+   int core = 0;
+   char buf[256], *t;
+
+   strncpy(buf, name, sizeof(buf) - 1);
+   buf[sizeof(buf) - 1] = '\0';
+   if ((t = strstr(buf, XFT_CORE_TAG)) != NULL)
+      core = atoi(t + strlen(XFT_CORE_TAG));
+   if ((t = strstr(buf, XFT_TAG)) != NULL)
+      *t = '\0';
+   if ((p = XftNameParse(buf)) == NULL)
+      return NULL;
+   m = XftFontMatch(dpy, scr, p, &r);
+   FcPatternDestroy(p);
+   if (m == NULL)
+      return NULL;
+   if (core)
+      xft_fit_core(dpy, m, core);
+   xft_hint(m);
    if ((f = XftFontOpenPattern(dpy, m)) == NULL)
       FcPatternDestroy(m);
    return f;
+}
+
+/*
+ * The core font a pattern name is laid out with (XFT_CORE_TAG), or 0.
+ */
+int xft_core(char *name)
+{
+   char *t;
+   int n;
+
+   if ((t = strstr(name, XFT_CORE_TAG)) == NULL)
+      return 0;
+   n = atoi(t + strlen(XFT_CORE_TAG));
+   return corefont_get(n) != NULL ? n : 0;
 }
 
 /*
@@ -237,7 +352,7 @@ XftFont *xft_open(Display *dpy, int scr, char *name)
  */
 void xft_fit_fixed(Display *dpy, int scr)
 {
-   char spec[32], name[256];
+   char spec[32], name[256], *t;
    XftFont *f;
    int px, fits;
 
@@ -247,6 +362,8 @@ void xft_fit_fixed(Display *dpy, int scr)
       sprintf(spec, "fixed,%d", px);
       strncpy(name, convert_spec(spec), sizeof(name) - 1);
       name[sizeof(name) - 1] = '\0';
+      if ((t = strstr(name, XFT_CORE_TAG)) != NULL)
+         *t = '\0';                     /* the face's own widths */
       if ((f = xft_open(dpy, scr, name)) == NULL)
          break;
       fits = f->max_advance_width <= FIXED_CELL_W &&
@@ -316,6 +433,8 @@ int textwidth(wbp w, char *s, int n)
       return 0;
    if (w->context->font->xft == NULL)
       return XTextWidth(w->context->font->fsp, s, n);
+   if (w->context->font->core)
+      return corefont_textwidth(corefont_get(w->context->font->core), s, n);
    XftTextExtents8(wd->display, w->context->font->xft, (FcChar8 *)s, n, &extents);
    return extents.xOff;
 }
@@ -375,14 +494,64 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
    if (!XftColorAllocValue(wd->display, ws->vis, wd->cmap, &rc, &color))
       return;
 
-   if (ws->pixDraw != NULL)
-      XftDrawString8(ws->pixDraw, &color, wc->font->xft, x, y,
-                     (FcChar8 *)str, slen);
-   if (ws->win != (Window)NULL && ws->winDraw != NULL)
-      XftDrawString8(ws->winDraw, &color, wc->font->xft, x, y,
-                     (FcChar8 *)str, slen);
+   if (wc->font->core) {
+      /* each glyph at its core X font character's position */
+      const struct corefont *cf = corefont_get(wc->font->core);
+      XftCharSpec cs[128];
+      int i, n;
+
+      while (slen > 0) {
+         n = slen < 128 ? slen : 128;
+         for (i = 0; i < n; i++) {
+            cs[i].ucs4 = (unsigned char)str[i];
+            cs[i].x = x;
+            cs[i].y = y;
+            x += corefont_width(cf, (unsigned char)str[i]);
+            }
+         if (ws->pixDraw != NULL)
+            XftDrawCharSpec(ws->pixDraw, &color, wc->font->xft, cs, n);
+         if (ws->win != (Window)NULL && ws->winDraw != NULL)
+            XftDrawCharSpec(ws->winDraw, &color, wc->font->xft, cs, n);
+         str += n;
+         slen -= n;
+         }
+      }
+   else {
+      if (ws->pixDraw != NULL)
+         XftDrawString8(ws->pixDraw, &color, wc->font->xft, x, y,
+                        (FcChar8 *)str, slen);
+      if (ws->win != (Window)NULL && ws->winDraw != NULL)
+         XftDrawString8(ws->winDraw, &color, wc->font->xft, x, y,
+                        (FcChar8 *)str, slen);
+      }
 
    XftColorFree(wd->display, ws->vis, wd->cmap, &color);
+}
+
+/*
+ * fwidth for an Xft font.  A core X font reports max_bounds.width, the
+ * widest of its characters, which are Latin-1.  max_advance_width
+ * covers every glyph of the face, and comes out a third wider or more
+ * for a proportional face, so measure the same characters instead.
+ */
+int xft_maxwidth(Display *dpy, XftFont *f, int core)
+{
+   XGlyphInfo e;
+   FcChar8 ch;
+   int c, w = 0;
+
+   if (core)
+      return corefont_get(core)->maxwidth;
+
+   for (c = 32; c < 256; c++) {
+      if (c >= 127 && c < 160)
+         continue;
+      ch = c;
+      XftTextExtents8(dpy, f, &ch, 1, &e);
+      if (e.xOff > w)
+         w = e.xOff;
+      }
+   return w > 0 ? w : f->max_advance_width;
 }
 
 /*
@@ -392,19 +561,64 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
  * explicit size, trim ascent and descent so they sum to it, keeping the
  * font's own proportion.  Glyphs and advances are not touched.
  */
-void xft_trim_cell(XftFont *f, char *name, int *asc, int *desc)
+void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
+                   int *desc)
 {
    char *t;
-   int a = f->ascent, d = f->descent, want;
+   int a = f->ascent, d = f->descent, want, under;
+   const struct corefont *cf;
+   XGlyphInfo e;
 
    *asc = a;
    *desc = d;
-   if ((t = strstr(name, XFT_CELL_TAG)) == NULL)
+   /*
+    * The underscore's depth below the baseline.  A line's cell must
+    * reach it: the next line's background is filled from the cell's
+    * bottom, and erases whatever is below it.
+    */
+   XftTextExtents8(dpy, f, (FcChar8 *)"_", 1, &e);
+   under = (int)e.height - (int)e.y;
+   if ((t = strstr(name, XFT_CORE_TAG)) != NULL &&
+       (cf = corefont_get(atoi(t + strlen(XFT_CORE_TAG)))) != NULL) {
+      /* the core X font's cell, reaching down to the underscore */
+      want = cf->ascent + cf->descent;
+      d = cf->descent;
+      if (under > d && under < want)
+         d = under;
+      *asc = want - d;
+      *desc = d;
       return;
+      }
+   if ((t = strstr(name, XFT_CELL_TAG)) == NULL) {
+      /*
+       * No cell asked for.  Xft rounds the ascent and the descent up,
+       * each by most of a pixel at some sizes, and a line comes out
+       * one or two pixels taller than the core font's.  Round them to
+       * the nearest pixel instead.
+       */
+      FT_Face face = XftLockFace(f);
+      if (face != NULL) {
+         if (FT_IS_SCALABLE(face)) {
+            FT_Fixed ys = face->size->metrics.y_scale;
+            int ra = (int)((FT_MulFix(face->ascender, ys) + 32) >> 6);
+            int rd = (int)((FT_MulFix(-face->descender, ys) + 32) >> 6);
+            if (rd < under)             /* keep the underscore */
+               rd = under < d ? under : d;
+            if (ra > 0 && rd >= 0 && ra <= a && rd <= d) {
+               *asc = ra;
+               *desc = rd;
+               }
+            }
+         XftUnlockFace(f);
+         }
+      return;
+      }
    want = atoi(t + strlen(XFT_CELL_TAG));
    if (want < 1 || a + d <= want)
       return;
    d = (int)((double)d * want / (a + d) + 0.5);
+   if (under > d && under < want)      /* keep the underscore */
+      d = under;
    *asc = want - d;
    *desc = d;
 }

@@ -410,35 +410,70 @@ if test "z$orig_cxxflags" = "z"; then
   fi
 fi
 
+# Held until after the last test that runs a program. AC_CFLAG keeps a flag
+# it accepts, and AC_CHECK_SIZEOF then runs an instrumented binary. One linked
+# with -lnsl can spin in AddressSanitizer's SEGV handler, so configure never
+# returns. The third argument restores CFLAGS and remembers the flag instead.
+san_cflags=
+san_cxxflags=
+san_ldflags=
+
 if test x"$asan" = x"yes" ; then
-  AC_CFLAG([-fsanitize=address], [AC_MSG_ERROR([AddressSanitizer (-fsanitize=address) is not supported by $CC])])
-  AC_CXXFLAG([-fsanitize=address], [AC_MSG_ERROR([AddressSanitizer (-fsanitize=address) is not supported by $CXX])])
-  LDFLAGS="$LDFLAGS -fsanitize=address"
+  AC_CFLAG([-fsanitize=address],
+    [AC_MSG_ERROR([AddressSanitizer (-fsanitize=address) is not supported by $CC])],
+    [san_cflags="$san_cflags -fsanitize=address"])
+  AC_CXXFLAG([-fsanitize=address],
+    [AC_MSG_ERROR([AddressSanitizer (-fsanitize=address) is not supported by $CXX])],
+    [san_cxxflags="$san_cxxflags -fsanitize=address"])
+  san_ldflags="$san_ldflags -fsanitize=address"
+  # gcc 12's libasan places its shadow for a limited ASLR range. A PIE
+  # executable that lands outside that range loops in AddressSanitizer's
+  # SEGV handler at startup (DEADLYSIGNAL). -no-pie holds the executable at
+  # a fixed address. PLUGIN_LDFLAGS drops this flag for shared libraries.
+  case $host_os in
+    linux*) san_ldflags="$san_ldflags -no-pie" ;;
+  esac
 fi
 
 if test x"$tsan" = x"yes" ; then
-  AC_CFLAG([-fsanitize=thread], [AC_MSG_ERROR([ThreadSanitizer (-fsanitize=thread) is not supported by $CC])])
-  AC_CXXFLAG([-fsanitize=thread], [AC_MSG_ERROR([ThreadSanitizer (-fsanitize=thread) is not supported by $CXX])])
-  LDFLAGS="$LDFLAGS -fsanitize=thread"
+  AC_CFLAG([-fsanitize=thread],
+    [AC_MSG_ERROR([ThreadSanitizer (-fsanitize=thread) is not supported by $CC])],
+    [san_cflags="$san_cflags -fsanitize=thread"])
+  AC_CXXFLAG([-fsanitize=thread],
+    [AC_MSG_ERROR([ThreadSanitizer (-fsanitize=thread) is not supported by $CXX])],
+    [san_cxxflags="$san_cxxflags -fsanitize=thread"])
+  san_ldflags="$san_ldflags -fsanitize=thread"
   AC_DEFINE([ThreadSanitizer], [1], [Define if built with ThreadSanitizer (--enable-tsan).])
 fi
 
 if test x"$msan" = x"yes" ; then
-  AC_CFLAG([-fsanitize=memory], [AC_MSG_ERROR([MemorySanitizer (-fsanitize=memory) is not supported by $CC])])
-  AC_CXXFLAG([-fsanitize=memory], [AC_MSG_ERROR([MemorySanitizer (-fsanitize=memory) is not supported by $CXX])])
-  LDFLAGS="$LDFLAGS -fsanitize=memory"
+  AC_CFLAG([-fsanitize=memory],
+    [AC_MSG_ERROR([MemorySanitizer (-fsanitize=memory) is not supported by $CC])],
+    [san_cflags="$san_cflags -fsanitize=memory"])
+  AC_CXXFLAG([-fsanitize=memory],
+    [AC_MSG_ERROR([MemorySanitizer (-fsanitize=memory) is not supported by $CXX])],
+    [san_cxxflags="$san_cxxflags -fsanitize=memory"])
+  san_ldflags="$san_ldflags -fsanitize=memory"
 fi
 
 if test x"$hwasan" = x"yes" ; then
-  AC_CFLAG([-fsanitize=hwaddress], [AC_MSG_ERROR([HardwareAssisted AddressSanitizer (-fsanitize=hwaddress) is not supported by $CC])])
-  AC_CXXFLAG([-fsanitize=hwaddress], [AC_MSG_ERROR([HardwareAssisted AddressSanitizer (-fsanitize=hwaddress) is not supported by $CXX])])
-  LDFLAGS="$LDFLAGS -fsanitize=hwaddress"
+  AC_CFLAG([-fsanitize=hwaddress],
+    [AC_MSG_ERROR([HardwareAssisted AddressSanitizer (-fsanitize=hwaddress) is not supported by $CC])],
+    [san_cflags="$san_cflags -fsanitize=hwaddress"])
+  AC_CXXFLAG([-fsanitize=hwaddress],
+    [AC_MSG_ERROR([HardwareAssisted AddressSanitizer (-fsanitize=hwaddress) is not supported by $CXX])],
+    [san_cxxflags="$san_cxxflags -fsanitize=hwaddress"])
+  san_ldflags="$san_ldflags -fsanitize=hwaddress"
 fi
 
 if test x"$ubsan" = x"yes" ; then
-  AC_CFLAG([-fsanitize=undefined], [AC_MSG_ERROR([UndefinedBehaviorSanitizer (-fsanitize=undefined) is not supported by $CC])])
-  AC_CXXFLAG([-fsanitize=undefined], [AC_MSG_ERROR([UndefinedBehaviorSanitizer (-fsanitize=undefined) is not supported by $CXX])])
-  LDFLAGS="$LDFLAGS -fsanitize=undefined"
+  AC_CFLAG([-fsanitize=undefined],
+    [AC_MSG_ERROR([UndefinedBehaviorSanitizer (-fsanitize=undefined) is not supported by $CC])],
+    [san_cflags="$san_cflags -fsanitize=undefined"])
+  AC_CXXFLAG([-fsanitize=undefined],
+    [AC_MSG_ERROR([UndefinedBehaviorSanitizer (-fsanitize=undefined) is not supported by $CXX])],
+    [san_cxxflags="$san_cxxflags -fsanitize=undefined"])
+  san_ldflags="$san_ldflags -fsanitize=undefined"
 fi
 
 if test x"$warn" = x"yes" ; then
@@ -494,7 +529,10 @@ AC_CFLAG([-Werror -Wno-return-type], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-return-
 AC_PROG_CPP
 AC_PROG_RANLIB
 AC_CHECK_LIB(socket, socket)
-AC_CHECK_LIB(nsl, gethostbyname)
+# libc already provides gethostbyname on Linux. Linking -lnsl there pulls in
+# libnsl and libtirpc; an AddressSanitizer executable linked with those
+# libraries can spin in the sanitizer's SEGV handler. Solaris still gets -lnsl.
+AC_SEARCH_LIBS([gethostbyname], [nsl])
 
 AC_CHECK_HEADERS(errno.h netdb.h unistd.h strings.h arpa/inet.h net/errno.h \
 		 stdlib.h string.h fcntl.h memory.h sys/file.h sys/resource.h \
@@ -910,6 +948,10 @@ AC_CHECK_LIB(ndbm,main)
 # these (and the generic checks above) onto the names GDBM expects.
 AC_CHECK_SIZEOF(off_t)
 AC_FUNC_MMAP
+# Last test that runs a program. Instrument the build itself from here on.
+CFLAGS="$CFLAGS $san_cflags"
+CXXFLAGS="$CXXFLAGS $san_cxxflags"
+LDFLAGS="$LDFLAGS $san_ldflags"
 AC_CHECK_FUNCS([msync lockf])
 AC_CHECK_MEMBERS([struct stat.st_blksize])
 

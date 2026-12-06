@@ -28,9 +28,10 @@ ENV PATH=/src/bin:$PATH
 
 # The second tree, built with AddressSanitizer and UndefinedBehaviorSanitizer, for reproducing memory errors:
 # "/src-asan/bin/iconx prog" runs a program built by either tree. A failure here does not fail the image.
+# handle_segv=0 covers configure only: a test that faults must exit, or this step waits forever.
+# timeout turns that wait into the warning below. The built iconx keeps AddressSanitizer's own handler.
 RUN cd /src-asan \
-    && (./configure --enable-debug --enable-asan --enable-ubsan \
-        && ASAN_OPTIONS=detect_leaks=0 make -j"$(nproc)" \
+    && (timeout 60m bash -c 'ASAN_OPTIONS=handle_segv=0:halt_on_error=1:detect_leaks=0 ./configure --enable-debug --enable-asan --enable-ubsan && ASAN_OPTIONS=detect_leaks=0 make -j"$(nproc)"' \
         || echo "WARNING: the sanitizer build failed; /src is unaffected")
 
 # Run the regression tests so it is known that the image works, without letting a failing test abort the build.

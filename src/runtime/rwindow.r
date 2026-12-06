@@ -4857,23 +4857,37 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          geticonic(w, abuf);
          MakeStr(abuf, strlen(abuf), answer);
          break;
+      /*
+       * Another thread may set these strings meanwhile and free the old
+       * ones, so copy them under the lock the setters take.
+       */
       case A_ICONIMAGE:
+         winrsc_lock();
          if (ICONFILENAME(w) != NULL)
-            sprintf(abuf, "%s", ICONFILENAME(w));
+            snprintf(abuf, abuflen, "%s", ICONFILENAME(w));
          else *abuf = '\0';
+         winrsc_unlock();
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_ICONLABEL:
-         if (ICONLABEL(w) != NULL)
-            sprintf(abuf, "%s", ICONLABEL(w));
-         else return Failed;
+         winrsc_lock();
+         if (ICONLABEL(w) == NULL) {
+            winrsc_unlock();
+            return Failed;
+            }
+         snprintf(abuf, abuflen, "%s", ICONLABEL(w));
+         winrsc_unlock();
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_LABEL:
       case A_WINDOWLABEL:
-         if (WINDOWLABEL(w) != NULL)
-            sprintf(abuf,"%s", WINDOWLABEL(w));
-         else return Failed;
+         winrsc_lock();
+         if (WINDOWLABEL(w) == NULL) {
+            winrsc_unlock();
+            return Failed;
+            }
+         snprintf(abuf, abuflen, "%s", WINDOWLABEL(w));
+         winrsc_unlock();
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_ICONPOS: {
@@ -5483,7 +5497,7 @@ char child_window_generic(wbp w, wbp wp, int child_window)
    wc = w->context;
    wc->display = wd;
 
-   wd->refcount++;
+   GRFX_INCREF(wd);
 
    ws->listp.dword = D_List;
    BlkLoc(ws->listp) = (union block *) alclist(0, MinListSlots);
@@ -5491,13 +5505,15 @@ char child_window_generic(wbp w, wbp wp, int child_window)
 
    ws->children=NULL;
    ws->parent = wp;
-   wp->refcount++;
 
    curr = (struct wbind_list *) malloc(sizeof(struct wbind_list));
    curr->child = w;
+   winrsc_lock();                       /* threads may share the parent */
+   wp->refcount++;
    curr->next = wp->window->children;
    wp->window->children = curr;
    w->refcount++;
+   winrsc_unlock();
 
    /*
     * some attributes of the context determine window defaults

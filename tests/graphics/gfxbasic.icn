@@ -7,7 +7,7 @@ link enqueue
 global w, ref
 
 procedure main()
-   local r
+   local r, v, v2
    w := open("gfxbasic", "g", "size=60,40", "canvas=hidden", "bg=white",
              "fg=black") | stop("no window")
    ref := open("ref", "g", "size=1,1", "canvas=hidden") | stop("no window")
@@ -136,6 +136,18 @@ procedure main()
    e := Event(w)
    write("event ", image(e), " ", &x, ",", &y)
    close(w)
+
+   # a window on the screen closes, alone or with a second binding to it,
+   # instead of waiting forever for the window system.  SDL's offscreen
+   # driver opens no windows on macOS, which has no EGL for it.
+   if not (&features == "MacOS" & getenv("SDL_VIDEODRIVER") == "offscreen")
+   then {
+      v := open("visible", "g", "size=40,30") | stop("no visible window")
+      v2 := Clone(v)
+      close(v2)
+      close(v)
+      }
+   write("visible close: ok")
 end
 
 # the number and bounding box of the pixels of color c

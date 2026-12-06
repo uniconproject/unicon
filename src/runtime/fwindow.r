@@ -232,7 +232,7 @@ function{1} Clone(argv[argc])
 
       if (!child_window) {
         w2->window = w->window;
-        w2->window->refcount++;
+        GRFX_INCREF(w2->window);
       }
 
 
@@ -564,13 +564,13 @@ function{0,1} Couple(w,w2)
              * and up the context's reference count.
              */
             if (rebind(wb_new, BlkLoc(w2)->File.fd.wb) == Failed) fail;
-            wb_new->context->refcount++;
+            GRFX_INCREF(wb_new->context);
             }
          else
             runerr(140, w2);
 
          /* bump up refcount to ws */
-         ws->refcount++;
+         GRFX_INCREF(ws);
          }
       else
          runerr(140, w);

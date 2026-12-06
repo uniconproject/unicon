@@ -517,6 +517,8 @@ int checkOpenConsole( FILE *w, char *s );
     */
    wcp  alc_context     (wbp w);
    wbp  alc_wbinding    (void);
+   void winrsc_lock     (void);
+   void winrsc_unlock   (void);
    wsp  alc_winstate    (void);
    int  atobool         (char *s);
    void c_push          (dptr l,dptr val);  /* in fstruct.r */
@@ -712,6 +714,7 @@ int checkOpenConsole( FILE *w, char *s );
       int       handle_misc             (wdp display, wbp w);
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
+      wdp       next_display            (wdp wd);
       wfp       alc_font                (wbp w, char **s);
       wfp       tryfont                 (wbp w, char *s, int use_xft);
       wclrp     alc_rgb                 (wbp w, char *s, unsigned int r,

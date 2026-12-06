@@ -574,6 +574,7 @@ void free_xcolors(wbp w, int extent)
        */
       {
       wcp wc; int numhits = 0;
+      winrsc_lock();                    /* other threads add and drop contexts */
       for(wc=wcntxts; wc; wc=wc->next) {
          if ((wc->fg == j) || (wc->bg == j)) {
             if (numhits == 0)
@@ -581,6 +582,7 @@ void free_xcolors(wbp w, int extent)
             numhits++;
             }
          }
+      winrsc_unlock();
       if (numhits) {
          if (numhits > wd->colors[j].refcount)
             wd->colors[j].refcount = numhits;
@@ -629,7 +631,22 @@ int go_virtual(wbp w)
 /*
  * allocate a display on machine s
  */
+static wdp alc_display_l(char *s);
+
+/*
+ * Threads opening windows at once share one display per name: look it up
+ * and open it under the lock that free_display() takes to drop it.
+ */
 wdp alc_display(char *s)
+   {
+   wdp wd;
+   winrsc_lock();
+   wd = alc_display_l(s);
+   winrsc_unlock();
+   return wd;
+   }
+
+static wdp alc_display_l(char *s)
    {
    double g;
    wdp wd;
@@ -1048,8 +1065,10 @@ wfp tryfont(wbp w, char *s, int use_xft)
    wdp wd = w->window->display;
    wfp rv;
    /*
-    * see if the font is already loaded on this display
+    * see if the font is already loaded on this display; other threads
+    * may be loading fonts on it too
     */
+   winrsc_lock();
    for(rv = wd->fonts; rv != NULL; rv = rv->next) {
       if (strcmp(s, rv->name))
          continue;
@@ -1067,8 +1086,10 @@ wfp tryfont(wbp w, char *s, int use_xft)
       }
    if (rv != NULL) {
       rv->refcount++;
+      winrsc_unlock();
       return rv;
       }
+   winrsc_unlock();
 
    /*
     * load a new font
@@ -1083,10 +1104,12 @@ wfp tryfont(wbp w, char *s, int use_xft)
    /*
     * link the font into this displays fontlist (but not at the head!)
     */
+   winrsc_lock();
    rv->next = wd->fonts->next;
    rv->previous = wd->fonts;
    if (wd->fonts->next) wd->fonts->next->previous = rv;
    wd->fonts->next = rv;
+   winrsc_unlock();
    return rv;
    }
 
@@ -1149,9 +1172,8 @@ wcp alc_context(wbp w)
    CURTSTATE();
 
    GRFX_ALLOC(wc, _wcontext);
-   wc->serial = ++context_serial;
    wc->display = wd;
-   wd->refcount++;
+   GRFX_INCREF(wd);
    wd->colors[0].refcount++;
    wc->fg = 0;
    wd->colors[1].refcount++;
@@ -1174,7 +1196,10 @@ wcp alc_context(wbp w)
    wc->clipw = wc->cliph = -1;
    wc->linewidth = 1;
 
+   winrsc_lock();
+   wc->serial = ++context_serial;
    GRFX_LINK(wc, wcntxts);
+   winrsc_unlock();
    return wc;
    }
 
@@ -1205,7 +1230,7 @@ wcp clone_context(wbp w)
    rv->bg = wc->bg;
    wd->colors[rv->bg].refcount++;
    rv->font = wc->font;
-   rv->font->refcount++;
+   GRFX_INCREF(rv->font);
 #ifdef HAVE_LIBXFT
    rv->aa = wc->aa;
    /*
@@ -1248,7 +1273,7 @@ wcp clone_context(wbp w)
    gcv.cap_style  = CapProjecting;
    rv->gc = XCreateGC(w->window->display->display,w->window->pix,gcmask,&gcv);
    if (rv->gc == NULL) {
-      free(rv);
+      free_context(rv);                 /* it is on the list of contexts */
       return NULL;
       }
    if (rv->clipw >= 0) {
@@ -1269,7 +1294,6 @@ wsp alc_winstate()
    wsp ws;
    CURTSTATE();
    GRFX_ALLOC(ws, _wstate);
-   ws->serial = ++canvas_serial;
    ws->bits = 1024;                             /* echo ON; others OFF */
    ws->filep = nulldesc;
    ws->listp = nulldesc;
@@ -1291,8 +1315,26 @@ wsp alc_winstate()
   ws->texindex = -1;
 #endif                                  /* Graphics3D */
 
+   winrsc_lock();
+   ws->serial = ++canvas_serial;
    GRFX_LINK(ws, wstates);
+   winrsc_unlock();
    return ws;
+   }
+
+/*
+ * clear the binding pointers to a window state or context about to be
+ * freed, so that handle_misc() skips the binding until free_binding()
+ * takes it off the list.  The caller holds winrsc_lock().
+ */
+static void unbind_window(wsp ws, wcp wc)
+   {
+   wbp wb;
+
+   for (wb = wbndngs; wb; wb = wb->next) {
+      if (ws && wb->window == ws) wb->window = NULL;
+      if (wc && wb->context == wc) wb->context = NULL;
+      }
    }
 
 /*
@@ -1300,9 +1342,17 @@ wsp alc_winstate()
  */
 int free_window(wsp ws)
    {
-   ws->refcount--;
-   if(ws->refcount == 0) {
+   int last, destroy = 0;
+
+   winrsc_lock();
+   last = (--ws->refcount == 0);
+   if (last) {
+      /* wclose() may have asked for the DestroyNotify already */
+      destroy = !(ws->bits & 1);
       ws->bits |= 1;                    /* SETZOMBIE */
+      }
+   winrsc_unlock();
+   if (last) {
 #ifdef HAVE_LIBXFT
       if (ws->winDraw) {
          XftDrawDestroy(ws->winDraw);
@@ -1314,8 +1364,10 @@ int free_window(wsp ws)
       }
 #endif                                  /* HAVE_LIBXFT */
       if (ws->win != (Window) NULL) {
-         XDestroyWindow(ws->display->display, ws->win);
-         XFlush(ws->display->display);
+         if (destroy) {
+            XDestroyWindow(ws->display->display, ws->win);
+            XFlush(ws->display->display);
+            }
          while (ws->win != (Window) NULL)
             if (pollevent() == -1) return -1;
          }
@@ -1337,7 +1389,10 @@ int free_window(wsp ws)
       if (ws->theColors) { free(ws->theColors); ws->iconColors = NULL; }
       if (ws->iconColors) { free(ws->iconColors); ws->iconColors = NULL; }
       /* if (ws->selectiondata) { free(ws->selectiondata); ws->selectiondata = NULL; } ?? */
+      winrsc_lock();
+      unbind_window(ws, NULL);
       GRFX_UNLINK(ws, wstates);
+      winrsc_unlock();
       }
    return 0;
    }
@@ -1347,8 +1402,12 @@ int free_window(wsp ws)
  */
 void free_context(wcp wc)
    {
-   wc->refcount--;
-   if(wc->refcount == 0) {
+   int last;
+
+   winrsc_lock();
+   last = (--wc->refcount == 0);
+   winrsc_unlock();
+   if (last) {
       if (wc->gc != NULL)
          XFreeGC(wc->display->display, wc->gc);
 #ifdef HAVE_LIBXFT
@@ -1357,8 +1416,30 @@ void free_context(wcp wc)
 #endif                                  /* HAVE_LIBXFT */
       /* free color references to fg and bg? */
       free_display(wc->display);
+      winrsc_lock();
+      unbind_window(NULL, wc);
       GRFX_UNLINK(wc, wcntxts);
+      winrsc_unlock();
       }
+   }
+
+/*
+ * Step through the displays, holding each one so that another thread
+ * closing its last window cannot free it: next_display(NULL) gives the
+ * first, next_display(wd) drops wd and gives the one after it.  Stop
+ * early with free_display(wd).
+ */
+wdp next_display(wdp wd)
+   {
+   wdp next;
+   winrsc_lock();
+   next = wd ? wd->next : wdsplys;
+   if (next)
+      next->refcount++;
+   winrsc_unlock();
+   if (wd)
+      free_display(wd);
+   return next;
    }
 
 /*
@@ -1366,14 +1447,21 @@ void free_context(wcp wc)
  */
 void free_display(wdp wd)
    {
-   wd->refcount--;
-   if(wd->refcount == 0) {
+   int last;
+
+   /*
+    * Take the display off the list as its count drops to zero, so
+    * alc_display() in another thread cannot pick it up again.
+    */
+   winrsc_lock();
+   last = (--wd->refcount == 0);
+   if (last)
+      GRFX_UNCHAIN(wd, wdsplys);
+   winrsc_unlock();
+   if (last) {
       if (wd->cmap != DefaultColormap(wd->display, wd->screen))
          XFreeColormap(wd->display, wd->cmap);
       XCloseDisplay(wd->display);
-      if (wd->previous) wd->previous->next = wd->next;
-      else wdsplys = wd->next;
-      if (wd->next) wd->next->previous = wd->previous;
       free(wd);
       }
    }

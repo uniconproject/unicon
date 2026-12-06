@@ -464,9 +464,12 @@ static void subwin_changed(wsp ws)
 static wbp binding_of(wsp ws)
 {
    wbp wb;
-   /* a binding another thread is still making has no context yet */
+   /*
+    * a binding another thread is still making has no context yet,
+    * and one being freed has no references left
+    */
    for (wb = wbndngs; wb; wb = wb->next)
-      if (wb->window == ws && wb->context != NULL)
+      if (wb->window == ws && wb->context != NULL && wb->refcount > 0)
          return wb;
    return NULL;
 }
@@ -1904,9 +1907,9 @@ int seticonimage(wbp w, dptr dp)
    {
    tended char *tmp;
    {
-   wsp ws = w->window;
-   struct ucanvas *c = NULL;
-   char *name;
+   wsp ws = w->window, lw = NULL;
+   struct ucanvas *c = NULL, *oldpix;
+   char *name = NULL, *newname, *old;
    struct ucgc gc;
 
    if (is:file(*dp) && (BlkD(*dp,File)->status & Fs_Window)) {
@@ -1917,7 +1920,7 @@ int seticonimage(wbp w, dptr dp)
       c = uc_canvas_new(src->width, src->height, 0xFFFFFF);
       if (c == NULL) ReturnErrNum(305, RunError);
       uc_copy_area(src, 0, 0, src->width, src->height, c, &gc, 0, 0);
-      name = x->window->windowlabel ? x->window->windowlabel : "";
+      lw = x->window;           /* its label is read under the lock */
       }
    else if (is:string(*dp)) {
       if (!cnv:C_string(*dp, tmp))
@@ -1929,14 +1932,26 @@ int seticonimage(wbp w, dptr dp)
    else
       return Failed;
 
-   if (ws->iconimage) free(ws->iconimage);
-   if ((ws->iconimage = salloc(name)) == NULL) {
+   /*
+    * Another thread may set either window's label, or this icon, at
+    * the same time; copy and swap under the lock, free outside it.
+    */
+   usdl_lock();
+   if (lw)
+      name = lw->windowlabel ? lw->windowlabel : "";
+   if ((newname = salloc(name)) == NULL) {
+      usdl_unlock();
       uc_canvas_free(c);
       ReturnErrNum(305, RunError);
       }
-   if (ws->iconpix) uc_canvas_free(ws->iconpix);
+   old = ws->iconimage;
+   ws->iconimage = newname;
+   oldpix = ws->iconpix;
    ws->iconpix = c;
    if (ws->win) usdl_set_icon(ws->win, c);
+   usdl_unlock();
+   if (old) free(old);
+   if (oldpix) uc_canvas_free(oldpix);
    return Succeeded;
    }
    }
@@ -2154,7 +2169,9 @@ void getfntnam(wbp w, char *answer, int n)
 
 void getpointername(wbp w, char *answer)
    {
+   usdl_lock();                 /* as in setpointer() */
    strcpy(answer, w->window->cursorname ? w->window->cursorname : "left ptr");
+   usdl_unlock();
    }
 
 void getdrawop(wbp w, char *answer)
@@ -2325,7 +2342,12 @@ opened:
 
 static void sdl_freefont(wfp f)
    {
-   if (f == NULL || --f->refcount > 0) return;
+   int last;
+   if (f == NULL) return;
+   usdl_lock();                 /* cloned contexts share the font */
+   last = (--f->refcount <= 0);
+   usdl_unlock();
+   if (!last) return;
    uc_font_close(f->uf);
    if (f->name) free(f->name);
    free(f);
@@ -4071,29 +4093,39 @@ wdp alc_display(char *s)
    if ((s == NULL) && (getenv_r("DISPLAY", tmp, 255) == 0))
       s = tmp;
    if (s == NULL) s = "";
+   usdl_lock();                 /* other threads open and close windows */
    for(wd = wdsplys; wd; wd = wd->next)
       if (!strcmp(wd->name,s)) {
          wd->refcount++;
+         usdl_unlock();
          return wd;
          }
 
-   GRFX_ALLOC(wd, _wdisplay);
+   wd = (struct _wdisplay *)calloc(1, sizeof(struct _wdisplay));
+   if (wd == NULL) {
+      usdl_unlock();
+      ReturnErrNum(305, NULL);
+      }
+   wd->refcount = 1;
    if (strlen(s) >= MAXDISPLAYNAME)
       s = "";
    strcpy(wd->name, s);
    wd->gamma = GammaCorrection;
    GRFX_LINK(wd, wdsplys);
+   usdl_unlock();
    return wd;
    }
 
 void free_display(wdp wd)
    {
+   usdl_lock();
    wd->refcount--;
    if (wd->refcount <= 0) {
       free(wd->colors);
       wd->colors = NULL;
       GRFX_UNLINK(wd, wdsplys);
       }
+   usdl_unlock();
    }
 
 /*
@@ -4106,9 +4138,8 @@ wcp alc_context(wbp w)
    CURTSTATE();
 
    GRFX_ALLOC(wc, _wcontext);
-   wc->serial = ++context_serial;
    wc->display = w->window->display;
-   wc->display->refcount++;
+   GRFX_INCREF(wc->display);
    wc->fg = 0x000000;
    wc->bg = 0xFFFFFF;
    wc->fgname = salloc("black");
@@ -4139,7 +4170,10 @@ wcp alc_context(wbp w)
       }
    wc->leading = wc->font->height;
 
+   usdl_lock();                 /* other threads link and unlink too */
+   wc->serial = ++context_serial;
    GRFX_LINK(wc, wcntxts);
+   usdl_unlock();
    return wc;
    }
 
@@ -4154,9 +4188,8 @@ wcp clone_context(wbp w)
 
    wc = w->context;
    GRFX_ALLOC(rv, _wcontext);
-   rv->serial = ++context_serial;
    rv->display = wc->display;
-   rv->display->refcount++;
+   GRFX_INCREF(rv->display);
    rv->dx = wc->dx;
    rv->dy = wc->dy;
    rv->clipx = wc->clipx;
@@ -4168,7 +4201,7 @@ wcp clone_context(wbp w)
    rv->fgname = salloc(wc->fgname ? wc->fgname : "black");
    rv->bgname = salloc(wc->bgname ? wc->bgname : "white");
    rv->font = wc->font;
-   rv->font->refcount++;
+   GRFX_INCREF(rv->font);
    rv->fillstyle = wc->fillstyle;
    rv->linestyle = wc->linestyle;
    rv->linewidth = wc->linewidth;
@@ -4189,7 +4222,10 @@ wcp clone_context(wbp w)
    copy_3dcontext(wc, rv);
 #endif                                  /* Graphics3D */
 
+   usdl_lock();
+   rv->serial = ++context_serial;
    GRFX_LINK(rv, wcntxts);
+   usdl_unlock();
    return rv;
    }
 
@@ -4201,7 +4237,6 @@ wsp alc_winstate()
    wsp ws;
    CURTSTATE();
    GRFX_ALLOC(ws, _wstate);
-   ws->serial = ++canvas_serial;
    ws->bits = 1024;                             /* echo ON; others OFF */
    ws->filep = nulldesc;
    ws->listp = nulldesc;
@@ -4213,6 +4248,7 @@ wsp alc_winstate()
    ws->posx = ws->posy = -(MaxInt);
    ws->minwidth = ws->minheight = 0;
    usdl_lock();                 /* other threads walk this list */
+   ws->serial = ++canvas_serial;
    GRFX_LINK(ws, wstates);
    usdl_unlock();
    return ws;
@@ -4223,15 +4259,15 @@ wsp alc_winstate()
  */
 int free_window(wsp ws)
    {
+   /*
+    * Count down, close and drop the window and its canvas under the
+    * present lock, so a thread already in present() cannot use them
+    * after they are freed.  Keep the lock until the state is off the
+    * wstates list: other threads walk that list to present.
+    */
+   usdl_lock();
    ws->refcount--;
    if(ws->refcount == 0) {
-      /*
-       * Close and drop the window and its canvas under the present
-       * lock, so a thread already in present() cannot use them after
-       * they are freed.  Keep the lock until the state is off the
-       * wstates list: other threads walk that list to present.
-       */
-      usdl_lock();
       if (ws->win) {
          usdl_close(ws->win);
          ws->win = NULL;
@@ -4264,8 +4300,8 @@ int free_window(wsp ws)
       if (ws->cursorname) { free(ws->cursorname); ws->cursorname = NULL; }
       if (ws->display) free_display(ws->display);
       GRFX_UNLINK(ws, wstates);
-      usdl_unlock();
       }
+   usdl_unlock();
    return 0;
    }
 
@@ -4274,8 +4310,13 @@ int free_window(wsp ws)
  */
 void free_context(wcp wc)
    {
-   wc->refcount--;
-   if(wc->refcount == 0) {
+   int last;
+   usdl_lock();
+   last = (--wc->refcount == 0);
+   if (last)
+      GRFX_UNCHAIN(wc, wcntxts);
+   usdl_unlock();
+   if (last) {
       sdl_freefont(wc->font);
       wc->font = NULL;
       if (wc->patternname) free(wc->patternname);
@@ -4285,7 +4326,7 @@ void free_context(wcp wc)
       if (wc->bgname) free(wc->bgname);
       wc->bgname = NULL;
       if (wc->display) free_display(wc->display);
-      GRFX_UNLINK(wc, wcntxts);
+      free(wc);
       }
    }
 

@@ -881,23 +881,22 @@ dynrecord(dptr s, dptr fields, int n)
       }
    hval = (hash(s) & 0x7f);
 
-   if (n > 0) {
-      for (bpl=dr_tbl[hval]; bpl; bpl=bpl->next) {
-         bp = bpl->this;
-         if (StrLen(*s) != StrLen(bp->recname))
-            continue;
-         if (strncmp(StrLoc(*s), StrLoc(bp->recname), StrLen(*s)))
-            continue;
-         if (bp->nfields != n)
-            return NULL;
-         for (i=0; i<n; i++) {
-            len = StrLen(fields[i]);
-            if ((len != StrLen(bp->lnames[i])) ||
-               (strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]), len)))
-               return NULL;
-            }
-         return bp;
+   for (bpl=dr_tbl[hval]; bpl; bpl=bpl->next) {
+      bp = bpl->this;
+      if (StrLen(*s) != StrLen(bp->recname))
+         continue;
+      if (strncmp(StrLoc(*s), StrLoc(bp->recname), StrLen(*s)))
+         continue;
+      if (bp->nfields != n)
+         continue;
+      for (i=0; i<n; i++) {
+         len = StrLen(fields[i]);
+         if ((len != StrLen(bp->lnames[i])) ||
+            (strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]), len)))
+            break;
          }
+      if (i == n)
+         return bp;
       }
 
    bp = (struct b_proc *)malloc(sizeof(struct b_proc) +

@@ -1,6 +1,6 @@
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
-# colors, events, text, image file round trips, and 3D.  The other programs
+# colors, events, text, font sizes, image file round trips, and 3D.  The other programs
 # here (gpxtest.icn and friends) are run by hand; see README.
 #
 # SDL graphics runs them on SDL's offscreen video driver, so it needs no
@@ -17,6 +17,11 @@ GFXTESTS = gfxbasic gfxtext imgrw
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
+
+# Xft and SDL graphics give antialiased text the classic core font sizes
+ifneq ($(findstring ;Xft;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT)),)
+GFXTESTS += fonts
+endif
 
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)

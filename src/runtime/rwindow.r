@@ -5510,12 +5510,13 @@ char child_window_generic(wbp w, wbp wp, int child_window)
                return 0;
       }
    if (child_window >= CHILD_WINTEXTURE ){
-      wtp wt = &(ws->display->stex[ws->texindex]);
+      wtp wt;
+      ws->texindex = child_window - CHILD_WINTEXTURE;
+      wt = &(ws->display->stex[ws->texindex]);
       ws->height = wt->height;
       ws->width  = wt->width;
       ws->y = 0;
       ws->x = 0;
-      ws->texindex = child_window - CHILD_WINTEXTURE;
       ws->type = TEXTURE_WSTATE;
       wc->is_3D = 0;
       wc->buffermode = 1;

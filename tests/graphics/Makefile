@@ -1,14 +1,14 @@
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
-# colors, events, text, font sizes, image file round trips, and 3D.  The other programs
-# here (gpxtest.icn and friends) are run by hand; see README.
+# colors, events, text, font sizes and image file round trips.  3D tests
+# are in ../opengl.  The other programs here (gpxtest.icn and friends) are
+# run by hand; see README.
 #
 # SDL graphics runs them on SDL's offscreen video driver, so it needs no
-# display; 3D there needs EGL, which Linux has.  X11 needs a display:
-# $DISPLAY when it is set, or else, where xvfb-run is installed, a private
-# Xvfb server for each test.  3D needs GLX there; Mesa provides it in
-# software.  MS Windows graphics runs the 2D tests on the desktop.  Other
-# builds, and X11 with no display at all, skip the suite.
+# display.  X11 needs a display: $DISPLAY when it is set, or else, where
+# xvfb-run is installed, a private Xvfb server for each test.  MS Windows
+# graphics runs the tests on the desktop.  Other builds, and X11 with no
+# display at all, skip the suite.
 #
 
 include ../Makedefs
@@ -28,21 +28,12 @@ TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 TARGETS = $(GFXTESTS)
-# 3D on the offscreen driver needs EGL, as on Linux
-ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
-ifeq ($(filter Darwin Windows,$(TOS)),)
-TARGETS += gl3d
-endif
-endif
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 # the .wstd results are MS Windows graphics'; SDL's on MS Windows are .std
 NOWSTD = yes
 endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
-ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
-GFXTESTS += gl3d
-endif
 ifneq ($(DISPLAY),)
 TARGETS = $(GFXTESTS)
 TEST_ENV = $(TIMEOUT)
@@ -54,7 +45,7 @@ endif
 endif
 endif
 
-# Pixel() does not read a 3D window on MS Windows, so no gl3d there
+# MS Windows graphics draws on the desktop
 ifneq ($(findstring ;MS Windows;,$(UCFEAT)),)
 TARGETS = $(GFXTESTS)
 TEST_ENV = $(TIMEOUT)

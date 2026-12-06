@@ -1,0 +1,12 @@
+# Open and close 3D windows repeatedly, with 2D text on each, so the
+# display's OpenGL resources are released and set up again each time.
+procedure main()
+   every i := 1 to 15 do {
+      w := open("r" || i, "gl", "size=100,100") | stop("open gl ", i, ": ", &errortext)
+      DrawSphere(w, 0, 0, -3, 0.5)
+      WAttrib(w, "dim=2"); GotoXY(w, 5, 20); writes(w, "x"); WAttrib(w, "dim=3")
+      Refresh(w)
+      close(w)
+      }
+   write("ok")
+end

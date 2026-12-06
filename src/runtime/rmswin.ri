@@ -2964,9 +2964,16 @@ struct imgmem *imem;
 int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
    {
    COLORREF cr = imem->crp[(y-imem->y) * imem->width + (x-imem->x)];
+   double gamma = w->context->gamma;
    *rv = 1;
+   /*
+    * The bitmap holds the display's values, which mscolor() corrected for
+    * gamma; undo that, as X11 does, to give back the color asked for.
+    */
    sprintf(s, "%ld,%ld,%ld",
-           (long)RED(cr)*257L, (long)GREEN(cr)*257L, (long)BLUE(cr)*257L);
+           (long)(65535 * pow(RED(cr)   / 255.0, gamma) + 0.5),
+           (long)(65535 * pow(GREEN(cr) / 255.0, gamma) + 0.5),
+           (long)(65535 * pow(BLUE(cr)  / 255.0, gamma) + 0.5));
    return Succeeded;
    }
 

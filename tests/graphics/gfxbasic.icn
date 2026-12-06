@@ -12,10 +12,6 @@ procedure main()
              "fg=black") | stop("no window")
    ref := open("ref", "g", "size=1,1", "canvas=hidden") | stop("no window")
    write("size ", WAttrib(w, "width"), "x", WAttrib(w, "height"))
-   # MS Windows graphics has Pixel() report the display's own values; they
-   # are the colors asked for only when no gamma correction is applied
-   if &features == "MS Windows" then
-      every WAttrib(w | ref, "gamma=1.0")
    # the default font, "fixed", has X11's 6x13 cells, as layouts expect
    # (MS Windows graphics draws it with a system font of its own size)
    write("fixed font fits 6x13: ",
@@ -168,10 +164,12 @@ end
 
 # are two colors the same, to within what a display can show?  That is
 # 8 bits for each of red, green and blue.  X11 gives back the very 8 bits
-# it was given; MS Windows graphics may be one step, which is 257, away.
+# it was given.  MS Windows graphics gives back what it reads from the
+# display, one 8-bit step from the gamma-corrected color at most; undoing
+# the default gamma of 2.2 makes that step up to 2.2 times as wide.
 procedure near(c1, c2)
    local a, b, i, step
-   step := if &features == "MS Windows" then 257 else 3
+   step := if &features == "MS Windows" then 600 else 3
    a := []; c1 ? while put(a, tab(many(&digits))) do move(1)
    b := []; c2 ? while put(b, tab(many(&digits))) do move(1)
    every i := 1 to 3 do

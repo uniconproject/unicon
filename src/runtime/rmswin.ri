@@ -3197,6 +3197,28 @@ void drawarcs(wbp wb, XArc *arcs, int narcs)
 
 
 /*
+ * drawlastpoint - draw the end of a line as X11 does.  GDI leaves out the
+ *  last point of a line drawn with a one-pixel pen; a line from that point
+ *  to the next pixel covers the point alone, with the same pen and drawing
+ *  mode.  A wider pen's end cap covers the point already, and a polyline
+ *  that ends on one of its earlier vertices has drawn that point, which a
+ *  second stroke would erase in XOR mode.
+ */
+static void drawlastpoint(HDC dc, wcp wc, POINT *first, POINT *last)
+   {
+   POINT p[2], *q;
+   if (wc->pen.lopnWidth.x > 1)
+      return;
+   for (q = first; q < last - 1; q++)
+      if (q->x == last->x && q->y == last->y)
+         return;
+   p[0] = *last;
+   p[1].x = last->x + 1;
+   p[1].y = last->y;
+   Polyline(dc, p, 2);
+   }
+
+/*
  * drawlines - Support routine for DrawLine
  */
 void drawlines(wbinding *wb, XPoint *points, int npoints)
@@ -3209,11 +3231,13 @@ void drawlines(wbinding *wb, XPoint *points, int npoints)
       oldpen = SelectObject(stddc, hp);
       SetBkMode(stddc, wc->bkmode);
       Polyline(stddc, points, npoints);
+      drawlastpoint(stddc, wc, points, points + npoints - 1);
       SelectObject(stddc, oldpen);
       }
    oldpen2 = SelectObject(pixdc, hp);
    SetBkMode(pixdc, wc->bkmode);
    Polyline(pixdc, points, npoints);
+   drawlastpoint(pixdc, wc, points, points + npoints - 1);
    SelectObject(pixdc, oldpen2);
    DeleteObject(hp);
    FREE_STDLOCALS(wb);
@@ -3265,11 +3289,13 @@ void drawsegments(wbinding *wb, XSegment *segs, int nsegs)
       SetBkMode(stddc, wc->bkmode);
       for (i = 0; i < nsegs; i++) {
          Polyline(stddc, (POINT *)(segs+i), 2);
+         drawlastpoint(stddc, wc, (POINT *)(segs+i), (POINT *)(segs+i) + 1);
          }
       }
    SetBkMode(pixdc, wc->bkmode);
    for (i = 0; i < nsegs; i++) {
       Polyline(pixdc, (POINT *)(segs+i), 2);
+      drawlastpoint(pixdc, wc, (POINT *)(segs+i), (POINT *)(segs+i) + 1);
       }
    if (stdwin) SelectObject(stddc, oldpen);
    SelectObject(pixdc, oldpen2);

@@ -170,14 +170,14 @@ explicitly set the compiler as follows:
 ```
 ./configure CC=clang CXX=clang++
 ```
-For the graphics facilities of Unicon, install SDL3 and FreeType, for example
+For the graphics facilities of Unicon, install SDL3, FreeType, JPEG, and PNG, for example
 with Homebrew:
 ```
-brew install pkg-config sdl3 freetype
+brew install pkg-config sdl3 freetype jpeg-turbo libpng
 ```
 configure then builds the native SDL graphics backend, 2D and 3D (through
 Apple's OpenGL framework); no X server is needed.
-Other ways to install SDL3 and FreeType are in
+Other ways to install SDL3, FreeType, JPEG, and PNG are in
 [SDL graphics](doc/sdl-graphics.md).
 Without SDL3, configure falls back to X11, which needs the XQuartz package from
 https://www.xquartz.org/. `./configure --disable-sdl-graphics` asks for X11

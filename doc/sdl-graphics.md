@@ -115,10 +115,10 @@ gmake
 
 ## macOS
 
-With Homebrew:
+With Homebrew, including JPEG and PNG:
 
 ```
-brew install pkg-config sdl3 freetype
+brew install pkg-config sdl3 freetype jpeg-turbo libpng
 ./configure
 ```
 
@@ -169,6 +169,34 @@ Point configure at both prefixes:
 ```
 ./configure --enable-sdl-graphics \
   --with-SDL3="$HOME/opt/sdl3" --with-freetype="$HOME/opt/freetype"
+```
+
+JPEG and PNG are optional. The macOS SDK supplies zlib and neither image
+library. libjpeg-turbo publishes a prebuilt macOS disk image,
+`libjpeg-turbo-3.2.1.dmg`, on the
+[3.2.1 release](https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.1).
+Open it and run the installer. That places `jpeglib.h` and `libjpeg` in
+`/opt/libjpeg-turbo`. libpng publishes source only. `1.6.59` is the current
+stable release, and the zlib already on macOS is enough to build it:
+
+```
+PNGVER=1.6.59
+curl -fsSL -L -o "libpng-$PNGVER.tar.xz" \
+  "https://downloads.sourceforge.net/project/libpng/libpng16/$PNGVER/libpng-$PNGVER.tar.xz"
+tar -xJf "libpng-$PNGVER.tar.xz"
+cd "libpng-$PNGVER"
+./configure --prefix="$HOME/opt/libpng"
+make -j
+make install
+cd ..
+```
+
+Pass both prefixes along with SDL3 and FreeType:
+
+```
+./configure --enable-sdl-graphics \
+  --with-SDL3="$HOME/opt/sdl3" --with-freetype="$HOME/opt/freetype" \
+  --with-jpeg=/opt/libjpeg-turbo --with-png="$HOME/opt/libpng"
 ```
 
 ## Windows

@@ -12085,6 +12085,16 @@ if test "x$SDL3_HOME" = "x" ; then
   fi
 fi
 
+if test "x$SDL3_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/SDL3/SDL.h" ; then
+      SDL3_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/SDL3/SDL.h" ; then
+      SDL3_HOME=/usr/local
+    fi
+  fi
+fi
+
 
 if test  x${SDL3_HOME} != "x"
 then
@@ -12718,6 +12728,18 @@ if test "x$freetype_HOME" = "x" ; then
         FREETYPE_HOME=/usr
       fi
    fi
+   if test "x$freetype_HOME" = "x" ; then
+     if test "x$unicon_os" = "xmacos" ; then
+       if test -f "/opt/homebrew/include/freetype2/freetype/freetype.h" ; then
+         freetype_HOME=/opt/homebrew
+       elif test -f "/usr/local/include/freetype2/freetype/freetype.h" ; then
+         freetype_HOME=/usr/local
+       fi
+     fi
+   fi
+   if test "x$freetype_HOME" != "x" ; then
+      FREETYPE_HOME=$freetype_HOME
+   fi
 #   AC_PATH_PROG(FREETYPE_CONFIG,freetype-config)
 else
    FREETYPE_HOME=$freetype_HOME
@@ -13259,6 +13281,20 @@ if test "x$fontconfig_HOME" = "x" ; then
       fontconfig_HOME=$pkg_prefix
     fi
   fi
+fi
+
+if test "x$freetype_HOME" != "x/opt/X11" && \
+   test "x$freetype_HOME" != "x/usr/X11" && \
+   test "x$freetype_HOME" != "x/usr/X11R6" ; then
+if test "x$fontconfig_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/fontconfig/fontconfig.h" ; then
+      fontconfig_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/fontconfig/fontconfig.h" ; then
+      fontconfig_HOME=/usr/local
+    fi
+  fi
+fi
 fi
 
 
@@ -14262,6 +14298,18 @@ if test "x$freetype_HOME" = "x" ; then
         FREETYPE_HOME=/usr
       fi
    fi
+   if test "x$freetype_HOME" = "x" ; then
+     if test "x$unicon_os" = "xmacos" ; then
+       if test -f "/opt/homebrew/include/freetype2/freetype/freetype.h" ; then
+         freetype_HOME=/opt/homebrew
+       elif test -f "/usr/local/include/freetype2/freetype/freetype.h" ; then
+         freetype_HOME=/usr/local
+       fi
+     fi
+   fi
+   if test "x$freetype_HOME" != "x" ; then
+      FREETYPE_HOME=$freetype_HOME
+   fi
 #   AC_PATH_PROG(FREETYPE_CONFIG,freetype-config)
 else
    FREETYPE_HOME=$freetype_HOME
@@ -15131,6 +15179,27 @@ fi
 
 if test "x$with_jpeg" != "xno"; then
 
+if test "x$jpeg_HOME" = "x" ; then
+
+  if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists libjpeg ; then
+    pkg_prefix=`$PKG_CONFIG --variable=prefix libjpeg`
+    if test -n "$pkg_prefix" && test "x$pkg_prefix" != "x/usr" ; then
+      jpeg_HOME=$pkg_prefix
+    fi
+  fi
+fi
+
+if test "x$jpeg_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/jpeglib.h" ; then
+      jpeg_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/jpeglib.h" ; then
+      jpeg_HOME=/usr/local
+    fi
+  fi
+fi
+
+
 if test  x${jpeg_HOME} != "x"
 then
 
@@ -15436,6 +15505,27 @@ fi
 
 
 if test "x$with_png" != "xno"; then
+
+if test "x$png_HOME" = "x" ; then
+
+  if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists libpng ; then
+    pkg_prefix=`$PKG_CONFIG --variable=prefix libpng`
+    if test -n "$pkg_prefix" && test "x$pkg_prefix" != "x/usr" ; then
+      png_HOME=$pkg_prefix
+    fi
+  fi
+fi
+
+if test "x$png_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/png.h" ; then
+      png_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/png.h" ; then
+      png_HOME=/usr/local
+    fi
+  fi
+fi
+
 
 if test  x${png_HOME} != "x"
 then

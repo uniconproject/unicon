@@ -39,7 +39,7 @@ static int xft_fixed_px;
 
 static int xft_ready;
 
-static int xft_env_on(char *s)
+static int xft_env_off(char *s)
 {
    char buf[8];
    int i;
@@ -52,13 +52,15 @@ static int xft_env_on(char *s)
    if (s[i] != '\0')
       return 0;
    buf[i] = '\0';
-   return !strcmp(buf, "1") || !strcmp(buf, "on") ||
-          !strcmp(buf, "yes") || !strcmp(buf, "true");
+   return !strcmp(buf, "0") || !strcmp(buf, "off") ||
+          !strcmp(buf, "no") || !strcmp(buf, "false");
 }
 
 /*
  * Default for a new window's aa attribute. Read once, before the
- * first display loads its default font. Unset, 0, and off keep the
+ * first display loads its default font. Antialiased text is the
+ * default: a font the classic core X fonts have keeps that font's
+ * metrics and widths (see corefont.h).  UNICON_XFT=0 (or off) keeps the
  * classic X fonts. A window can still set aa=on or aa=off itself.
  */
 void xft_init(void)
@@ -68,10 +70,10 @@ void xft_init(void)
    if (xft_ready)
       return;
    xft_ready = 1;
-   unicon_xft = 0;
+   unicon_xft = 1;
    s = getenv("UNICON_XFT");
-   if (s != NULL && xft_env_on(s))
-      unicon_xft = 1;
+   if (s != NULL && xft_env_off(s))
+      unicon_xft = 0;
 }
 
 char *convert_spec(char *s)

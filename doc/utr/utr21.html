@@ -373,15 +373,15 @@ Font-related libraries serve different Unicon graphics paths.
 antialiased text for the classic 2D X11 backend
 (<code>open(...,&nbsp;"g")</code>); successful builds list
 <code>Xft</code> in <code>unicon&nbsp;-features</code>.
-Drawing still uses core X fonts unless a window's <code>aa</code>
-attribute is <code>on</code>. <code>UNICON_XFT=on</code> (or
-<code>1</code>, <code>yes</code>, <code>true</code>) is the default
-for new windows. With <code>aa=on</code>, a font the core X fonts
-have (<code>fixed</code>, <code>mono</code>, <code>typewriter</code>,
+Text is drawn antialiased when a window's <code>aa</code> attribute
+is <code>on</code>, which is the default for new windows. A font the core
+X fonts have (<code>fixed</code>, <code>mono</code>, <code>typewriter</code>,
 <code>sans</code>, <code>serif</code> and the classic family names,
-bold or italic, unsized or 5 to 72 pixels) keeps that core font's line
-height, <code>fwidth</code> and character widths, so programs lay out
-as before. <code>./configure --without-Xft</code> omits the
+bold or italic, unsized or 5 to 72 pixels) keeps that core font's
+ascent, descent, <code>fwidth</code> and character widths, so programs
+lay out as before, with <code>aa</code> on or off.
+<code>UNICON_XFT=off</code> (or <code>0</code>, <code>no</code>,
+<code>false</code>) makes core X fonts the default instead. <code>./configure --without-Xft</code> omits the
 library. <strong>FreeType</strong> rasterizes TrueType/OpenType font
 files for the OpenGL 2D/3D path and is also the usual rasterizer
 underneath Xft. TrueType/OpenType are font <em>file formats</em>, not

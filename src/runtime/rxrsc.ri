@@ -720,21 +720,26 @@ wdp alc_display(char *s)
 
    /*
     * Initialize fonts and other things. UNICON_XFT is read before the
-    * default font so one process does not mix the two metric systems.
+    * default font, which is antialiased unless it says off.
     */
 #ifdef HAVE_LIBXFT
    xft_init();
 #endif                                  /* HAVE_LIBXFT */
    wd->numFonts = 1;
+   wd->fonts = NULL;
 #ifdef HAVE_LIBXFT
    if (unicon_xft) {
       xft_fit_fixed(wd->display, wd->screen);
       wd->fonts = loadfont(wd, convert_spec(DEFAULTFONTNAME), 1);
+      /* no antialiased default font here: keep the core X fonts */
+      if (wd->fonts == NULL)
+         unicon_xft = 0;
       }
-   else
 #endif                                  /* HAVE_LIBXFT */
+   if (wd->fonts == NULL)
       wd->fonts = loadfont(wd, DEFAULTFONTNAME, 0);
    if (wd->fonts == NULL) {
+      XCloseDisplay(wd->display);
       free(wd);
       return NULL;
       }
@@ -764,7 +769,7 @@ wdp alc_display(char *s)
 
 /*
  * allocate font s in the display attached to w.
- * UNICON_XFT rewrites the spec as an Xft pattern. Otherwise the
+ * With aa=on the spec is rewritten as an Xft pattern. Otherwise the
  * classic XLFD lookup keeps the metrics existing programs expect.
  */
 wfp alc_font(wbp w, char **s)

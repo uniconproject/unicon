@@ -843,10 +843,16 @@ char *ArgvToCmdline(char **argv)
 {
    int i, q, len = 0;
    char *mytmp, *tmp2;
-   mytmp = malloc(1024);
    if ((argv == NULL) || (argv[0] == NULL)) return NULL;
    for (i=0; argv[i]; i++) len += strlen(argv[i]) + 1;
-   if (strcmp(".exe", argv[0]+(strlen(argv[0])-4))) {
+   /*
+    * Room for the program's path, which pathFind() below is told may be
+    * 2048 characters, a pair of quotes around it, and the arguments.
+    */
+   mytmp = malloc(len + 2048 + 4);
+   if (mytmp == NULL) return NULL;
+   if (strlen(argv[0]) < 4 ||
+       strcmp(".exe", argv[0]+(strlen(argv[0])-4))) {
       tmp2 = malloc(strlen(argv[0])+5);
       strcpy(tmp2, argv[0]);
       strcat(tmp2, ".exe");
@@ -867,7 +873,6 @@ char *ArgvToCmdline(char **argv)
          }
       }
    len += strlen(mytmp);
-   if (len > 1023) mytmp = realloc(mytmp, len+1);
 
    i = 1;
    while (argv[i] != NULL) {

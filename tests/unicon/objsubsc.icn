@@ -1,0 +1,46 @@
+#
+# objsubsc.icn - integer subscripts on an object
+#
+# An object is subscripted like a record of its own fields: 1 to n and
+# -n to -1 name them, and any other integer fails, both when the field
+# is read and when it is assigned to.
+#
+
+class Three(a, b, c)
+initially
+   a := 1; b := 2; c := 3
+end
+
+class None()
+end
+
+record rec(a, b, c)
+
+procedure show(what, x, lo, hi)
+   local i
+   writes(left(what, 14))
+   every i := lo to hi do
+      writes(right(i, 3), ":", left(image(x[i]) | "-", 2))
+   write()
+end
+
+procedure main()
+   local o, r, i
+
+   o := Three()
+   r := rec(1, 2, 3)
+
+   # an object and a record with the same fields behave alike
+   show("record", r, -6, 6)
+   show("object", o, -6, 6)
+   show("empty object", None(), -2, 2)
+
+   # assigning through a subscript that is out of range fails too
+   every i := -6 | -5 | -4 | 0 | 4 | 5 | 6 do
+      write("o[", i, "] := 9 ", (o[i] := 9, "assigned") | "fails")
+   write("fields: ", o.a, " ", o.b, " ", o.c)
+
+   o[1] := 10; o[2] := 20; o[-1] := 30
+   write("fields: ", o.a, " ", o.b, " ", o.c)
+   write("size: ", *o)
+end

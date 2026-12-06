@@ -42,10 +42,15 @@ PURI _finger_parse(char *uri, PURI puri)
 
   colon = strchr(uri, ':');
   slash = strchr(uri, '/');
+  if (colon && slash && colon > slash) {
+    colon = NULL;               /* a ':' in the request is not a port */
+  }
   if (colon) {
     /* With port specified */
-    puri->port = atoi(colon+1);
-    puri->sport = strdup(colon + 1);
+    if (!_uri_setport(puri, colon + 1)) {
+      puri->status = URI_EMALFORMED;
+      return puri;
+    }
     puri->host = (char *)malloc(colon - uri + 1);
     if (!puri->host) {
       puri->status = URI_ECHECKERRNO;

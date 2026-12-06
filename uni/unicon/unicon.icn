@@ -879,7 +879,7 @@ procedure unicon(argv)
             if match("-o ", cmd) then cmd[1:4] := ""
             if not (any('/\\', cmd) | (cmd[any(&letters,cmd)]==":")) then
                cmd := "./" || cmd
-            every cmd ||:= " " || argv[xec+1 to *argv]
+            every cmd ||:= " " || quotes(argv[xec+1 to *argv])
             rv := system(cmd)
             }
          }
@@ -896,7 +896,7 @@ procedure unicon(argv)
       cmd ||:= ilinkopt
       cmd ||:= linkline
       if \xec then {
-         every cmd ||:= " " || argv[xec to *argv]
+         every cmd ||:= " " || quotes(argv[xec to *argv])
          }
 
       rv := mysystem(cmd)
@@ -1186,7 +1186,34 @@ procedure warning(s, lineno, filenam, text)
    warnings +:= 1
 end
 
+#
+# quotes(s) - quote s as one word of a command line given to system()
+#
+# On UNIX the command line is read by the shell, so anything but a plain
+# name is put in single quotes: a file name may hold spaces, but also
+# $(...), backquotes, ; and the like, which the shell would otherwise act
+# on.  A single quote in s is written as '\''.
+#
 procedure quotes(s)
-   if find(" ", s) then s := "\"" || s || "\""
-   return s
+   local r
+   static safe
+   initial safe := &letters ++ &digits ++ '_./-+,=:@%^'
+
+   if &features == "MS Windows NT" then {
+      if find(" ", s) then s := "\"" || s || "\""
+      return s
+      }
+
+   if *s > 0 & (s ? (tab(many(safe)) & pos(0))) then
+      return s
+
+   r := "'"
+   s ? {
+      while r ||:= tab(find("'")) do {
+         r ||:= "'\\''"
+         move(1)
+         }
+      r ||:= tab(0)
+      }
+   return r || "'"
 end

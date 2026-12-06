@@ -96,14 +96,24 @@ word serial_batch(void *ctr, int isatomic)
 /*
  * AlcVarBlk - allocate a variable-length block.
  */
+/*
+ * The most descriptors a block can be asked to hold; leaves ample room
+ * for any block's fixed part.
+ */
+#define MaxDescCount ((uword)(MaxLong / sizeof(struct descrip)) - 64)
+
 #begdef AlcVarBlk(var, struct_nm, t_code, n_desc)
    {
    uword size;
 
    /*
     * Variable size blocks are declared with one descriptor, thus
-    *  we need add in only n_desc - 1 descriptors.
+    *  we need add in only n_desc - 1 descriptors.  Refuse a count whose
+    *  size in bytes does not fit in a word: it would wrap around to a
+    *  small block that the caller then writes far beyond.
     */
+   if ((uword)(n_desc) > MaxDescCount)
+      ReturnErrNum(307, NULL);
    size = sizeof(struct struct_nm) + (n_desc - 1) * sizeof(struct descrip);
    AlcBlk(var, struct_nm, t_code, size)
    var->blksize = size;
@@ -780,6 +790,8 @@ struct b_list *f(uword size, uword nslots)
    register word i;
    CURTSTATE();
 
+   if (nslots > MaxDescCount)
+      ReturnErrNum(307, NULL);
    if (!reserve(Blocks, (word)(sizeof(struct b_list) + sizeof (struct b_lelem)
       + (nslots - 1) * sizeof(struct descrip)))) return NULL;
    EVVal(sizeof (struct b_list), e_list);
@@ -833,6 +845,8 @@ struct b_list *f(uword size, uword nslots)
    register struct b_lelem *lblk;
    CURTSTATE();
 
+   if (nslots > MaxDescCount)
+      ReturnErrNum(307, NULL);
    if (!reserve(Blocks, (word)(sizeof(struct b_list) + i))) return NULL;
    EVVal(sizeof (struct b_list), e_list);
    EVVal(i, e_lelem);
@@ -1068,6 +1082,10 @@ char *f(register char *s, register word slen)
    register char *d;
    char *ofree;
 
+   /* a negative length would move strfree backwards over live strings */
+   if (slen < 0)
+      return NULL;
+
 #if e_string
    if (!noMTevents){
       StrLen(ts) = slen;
@@ -1300,6 +1318,19 @@ char *f(int region, word nbytes)
 #endif                                  /* Concurrent */
 
    curr_private = *pcurr;
+
+   /*
+    * A negative request can only come from a size computation that has
+    * overflowed.  It must not be granted: the caller would go on to move
+    * the free pointer backwards over live data.  A request too large for
+    * the arithmetic below cannot be met either.
+    */
+   if (nbytes < 0 || nbytes > MaxLong - memcushion - MinAbrSize) {
+      if (region == Blocks)
+         ReturnErrNum(307, NULL);
+      else
+         ReturnErrNum(306, NULL);
+      }
 
    /*
     * Check for space available now.
@@ -1634,7 +1665,8 @@ struct region *newregion(word nbytes, word stdsize)
          rp->size = Min(nbytes+stdsize,(unsigned int)MaxBlock);
 #else                                   /* IntBits == 16 */
       if (rp->size < nbytes)
-         rp->size = Max(nbytes+stdsize, nbytes);
+         rp->size = (stdsize > 0 && nbytes <= MaxLong - stdsize) ?
+                       nbytes + stdsize : nbytes;
 #endif                                  /* IntBits == 16 */
 
       do {
@@ -1649,7 +1681,8 @@ struct region *newregion(word nbytes, word stdsize)
 #endif                                  /* Concurrent */
             return rp;
             }
-         rp->size = (rp->size + nbytes)/2 - 1;
+         /* halfway back towards nbytes; computed so as not to overflow */
+         rp->size = nbytes + (rp->size - nbytes)/2 - 1;
          }
       while (rp->size >= minSize);
       free((char *)rp);
@@ -1669,6 +1702,8 @@ struct b_intarray *alcintarray(uword n)
    register struct b_intarray *blk;
    CURTSTATE();
 
+   if (n > MaxDescCount)
+      ReturnErrNum(307, NULL);
    AlcBlk(blk, b_intarray, T_Intarray, bsize);
    blk->blksize = bsize;
    blk->dims = NULL;
@@ -1682,6 +1717,8 @@ struct b_realarray *alcrealarray(uword n)
    register struct b_realarray *blk;
    CURTSTATE();
 
+   if (n > MaxDescCount)
+      ReturnErrNum(307, NULL);
    AlcBlk(blk, b_realarray, T_Realarray, bsize);
    blk->blksize = bsize;
    blk->dims = NULL;

@@ -9,7 +9,8 @@ Unicon is a community project: improvements to the language, runtime, libraries,
 ## Reporting issues and getting help
 
 - **Bugs and feature ideas:** use [GitHub Issues](https://github.com/uniconproject/unicon/issues) for reproducible bugs, concrete feature requests, and build failures on supported platforms.
-- **Email:** [jeffery@unicon.org](mailto:jeffery@unicon.org) when an issue tracker thread is not a good fit (e.g. security-sensitive reports, or very open-ended design discussion).
+- **Security problems:** report them privately as described in [`SECURITY.md`](SECURITY.md), not in a public issue.
+- **Email:** [jeffery@unicon.org](mailto:jeffery@unicon.org) when an issue tracker thread is not a good fit (e.g. very open-ended design discussion).
 
 ## Pull requests
 

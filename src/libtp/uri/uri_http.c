@@ -56,9 +56,10 @@ PURI _http_parse(char *uri, PURI puri)
   slash = strchr(uri, '/');
   if (colon) {
     /* With port specified */
-    /*FIXME: what if there is nothing after the colon  */
-    puri->port = atoi(colon+1);
-    puri->sport = strdup(colon + 1);
+    if (!_uri_setport(puri, colon + 1)) {
+      puri->status = URI_EMALFORMED;
+      return puri;
+    }
 
     puri->host = (char *)malloc(colon - uri + 1);
     if (!puri->host) {
@@ -82,6 +83,10 @@ PURI _http_parse(char *uri, PURI puri)
   else {
     /* No port, no path */
     puri->host = (char *)malloc(strlen(uri) + 1);
+    if (puri->host == NULL) {
+      puri->status = URI_ECHECKERRNO;
+      return puri;
+    }
     strcpy(puri->host, uri);
   }
 
@@ -106,7 +111,7 @@ PURI _http_parse(char *uri, PURI puri)
   }
 
   /* Sanity check */
-  if (!puri->host || !puri->port || !puri->path) {
+  if (!puri->host || !puri->host[0] || !puri->port || !puri->path) {
     puri->status = URI_EMALFORMED;
     return puri;
   }

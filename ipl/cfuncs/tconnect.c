@@ -33,12 +33,18 @@
 ############################################################################
 */
 
-#define _POSIX_SOURCE
+/*
+ * POSIX.1-2001, before any header.  _POSIX_SOURCE is the 1990 library,
+ * which has fdopen() but not snprintf().  Including stdio.h before the
+ * macro keeps the include guard from declaring fdopen() later.
+ */
+#define _POSIX_C_SOURCE 200112L
 
 #include <string.h>
 #include <stdio.h>
 
 #include <fcntl.h>
+#include <unistd.h>
 #include <netdb.h>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -70,14 +76,17 @@ int tconnect(int argc, descriptor *argv)	/*: connect to TCP socket */
    port = IntegerVal(argv[2]);
 
    /* get host address */
-   if (sscanf(hostname, "%d.%d.%d.%d", &d[0], &d[1], &d[2], &d[3]) == 4) {
+   if (sscanf(hostname, "%d.%d.%d.%d", &d[0], &d[1], &d[2], &d[3]) == 4 &&
+       d[0] >= 0 && d[0] <= 255 && d[1] >= 0 && d[1] <= 255 &&
+       d[2] >= 0 && d[2] <= 255 && d[3] >= 0 && d[3] <= 255) {
       p = (unsigned char *) &sin.sin_addr;
       for (i = 0; i < 4; i++)
          p[i] = d[i];
       }
    else {
       h = gethostbyname(hostname);
-      if (!h)
+      if (!h || h->h_addrtype != AF_INET ||
+          h->h_length < (int)sizeof(struct in_addr))
          Fail;
       memcpy(&sin.sin_addr, h->h_addr, sizeof(struct in_addr));
       endhostent();
@@ -88,15 +97,19 @@ int tconnect(int argc, descriptor *argv)	/*: connect to TCP socket */
    sin.sin_port = htons(port);
    if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0)
       Fail;
-   if (connect(fd, (struct sockaddr *) &sin, sizeof(sin)) < 0)
+   if (connect(fd, (struct sockaddr *) &sin, sizeof(sin)) < 0) {
+      close(fd);
       Fail;
+      }
 
    /* create stdio file pointer */
    fp = fdopen(fd, "r+");
-   if (!fp)
+   if (!fp) {
+      close(fd);
       Fail;
+      }
 
    /* return Icon file */
-   sprintf(filename, "%s:%d", hostname, port);
+   snprintf(filename, sizeof(filename), "%s:%d", hostname, port);
    RetFile(fp, Fs_Read | Fs_Write, filename);
    }

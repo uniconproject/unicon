@@ -49,6 +49,9 @@ PURI _ftp_parse(char *uri, PURI puri)
   at = strchr(uri, '@');
   if (at) {
     colon = strchr(uri, ':');
+    if (colon && colon > at) {
+      colon = NULL;             /* that ':' introduces the port */
+    }
     if (colon) {
       /* user and pass */
       if ((colon - uri) > 0) {
@@ -61,7 +64,7 @@ PURI _ftp_parse(char *uri, PURI puri)
         strncat(puri->user, uri, colon - uri);
 
         puri->pass = (char *)malloc(at - colon + 1);
-        if (!puri->user) {
+        if (!puri->pass) {
           puri->status = URI_ECHECKERRNO;
           return puri;
         }
@@ -77,6 +80,10 @@ PURI _ftp_parse(char *uri, PURI puri)
     else {
       /* user only */
       puri->user = (char *)malloc(at - uri + 1);
+      if (!puri->user) {
+        puri->status = URI_ECHECKERRNO;
+        return puri;
+      }
       puri->user[0] = '\0';
       strncat(puri->user, uri, at - uri);
     }
@@ -88,10 +95,15 @@ PURI _ftp_parse(char *uri, PURI puri)
   /* Get the host and port */
   colon = strchr(uri, ':');
   slash = strchr(uri, '/');
+  if (colon && slash && colon > slash) {
+    colon = NULL;               /* a ':' in the path is not a port */
+  }
   if (colon) {
     /* With port specified */
-    puri->port = atoi(colon+1);
-    puri->sport = strdup(colon + 1);
+    if (!_uri_setport(puri, colon + 1)) {
+      puri->status = URI_EMALFORMED;
+      return puri;
+    }
     puri->host = (char *)malloc(colon - uri + 1);
     if (!puri->host) {
       puri->status = URI_ECHECKERRNO;
@@ -102,7 +114,7 @@ PURI _ftp_parse(char *uri, PURI puri)
   }
   else if (slash) {
     /* No port specified */
-    puri->host = (char *)malloc(slash - uri);
+    puri->host = (char *)malloc(slash - uri + 1);
     if (puri->host == NULL) {
       puri->status = URI_ECHECKERRNO;
       return puri;
@@ -123,7 +135,7 @@ PURI _ftp_parse(char *uri, PURI puri)
   /* Get the path */
   if (slash) {
     /* Path specified */
-    puri->path = (char *)malloc(strlen(slash));
+    puri->path = (char *)malloc(strlen(slash) + 1);
     if (puri->path == NULL) {
       puri->status = URI_ECHECKERRNO;
       return puri;

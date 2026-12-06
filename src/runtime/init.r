@@ -390,6 +390,7 @@ int superstr(char *needle, char *haystack, int n)
 
 char *filebuffer;       /* malloced copy of icode file */
 char *precode;          /* pointer to start of code within filebuffer */
+static word precode_len = -1; /* bytes of the file from precode on, if known */
 
 /*
  * Open the icode file and read the header.
@@ -485,13 +486,17 @@ static FILE *readhdr(char *name, struct header *hdr)
 #ifdef Header
 
 #ifdef ShellHeader
-   char pathbuf[512];
+   /*
+    * Room for any path: tname can be MaxPath long, and so can the
+    * current directory that pathFind() starts from.
+    */
+   char pathbuf[MaxPath];
    int offset;
    struct stat sbuf;
    int rv;
    FILE *ftmp;
 
-   if ((rv = pathFind(tname, pathbuf, 150)) == 0)
+   if ((rv = pathFind(tname, pathbuf, sizeof(pathbuf))) == 0)
      error(name, errmsg);
    if (stat(pathbuf, &sbuf) != 0)
      error(name, errmsg);
@@ -542,6 +547,7 @@ static FILE *readhdr(char *name, struct header *hdr)
       }
    offset += 3; /* \f\n\0 */
    precode = filebuffer + offset + sizeof(*hdr);
+   precode_len = (word)sbuf.st_size - (word)offset - (word)sizeof(*hdr);
 
 #else                                   /* ShellHeader */
 #if HAVE_LIBZ
@@ -573,7 +579,9 @@ deliberate syntax errror
       v = NULL;
    if (v == NULL || (*v && strcmp(v, "Z"))) {
       fprintf(stderr,"icode version mismatch in %s\n", name);
-      fprintf(stderr,"\ticode version: %s\n",(char *)hdr->config);
+      /* the version need not be terminated within config */
+      fprintf(stderr,"\ticode version: %.*s\n", (int)sizeof(hdr->config),
+              (char *)hdr->config);
       fprintf(stderr,"\texpected version: %s\n",IVersion);
       close(fdname);
       if (versioncheck_only) exit(-1);
@@ -586,6 +594,26 @@ deliberate syntax errror
     * All this code should modified to handle icode load() failure gracefully.
     */
    if (versioncheck_only) exit(0);
+
+   /*
+    * The rest of the header says how many bytes of code and data follow
+    * and where each part of the program starts within them.  The parts
+    * come in a fixed order.  Refuse a header that puts one outside the
+    * program, or says the program is longer than what is left of an
+    * uncompressed file: a damaged or truncated file is better reported
+    * than run.
+    */
+   if (hdr->hsize <= 0 ||
+       hdr->Records < 0 || hdr->Records > hdr->Ftab ||
+       hdr->Ftab > hdr->Fnames || hdr->Fnames > hdr->Globals ||
+       hdr->Globals > hdr->Gnames || hdr->Gnames > hdr->Statics ||
+       hdr->Statics > hdr->Filenms || hdr->Filenms > hdr->linenums ||
+       hdr->linenums > hdr->Strcons || hdr->Strcons > hdr->hsize ||
+       (precode_len >= 0 && strchr((char *)(hdr->config), 'Z') == NULL &&
+        hdr->hsize > precode_len)) {
+      close(fdname);
+      error(name, "bad icode file: damaged header");
+      }
 
    /*
     * if version says to decompress, call gzdopen and read interpretable code

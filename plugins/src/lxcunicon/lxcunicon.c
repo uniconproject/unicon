@@ -53,7 +53,17 @@ word getid(){
   return csid;
 }
 
-#define CACHE(c, id) do { id=csid++; cs[id]=c;} while(0)
+/*
+ * Every container named by a string takes a slot, so the table can fill
+ * up; do not write past its end when it does.
+ */
+#define CACHE(c, id) do {                                               \
+    if (csid >= MAXC) {                                                 \
+      lxc_container_put(c);                                             \
+      Error(305);               /* out of space for containers */       \
+    }                                                                   \
+    id=csid++; cs[id]=c;                                                \
+  } while(0)
 
 #define NEWC(name, c) \
   if (!(c = lxc_container_new(name, NULL))) Error(305); /* out of memory */

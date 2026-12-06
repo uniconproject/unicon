@@ -162,7 +162,12 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
       j = alc_centry(wd);
       if (j == 0)
          return NULL;
-      strcpy(wd->colors[j].name, s);
+      /*
+       * A color specification can be longer than the name field, with
+       * leading zeros or trailing spaces for a start; keep what fits.
+       */
+      strncpy(wd->colors[j].name, s, sizeof(wd->colors[j].name) - 1);
+      wd->colors[j].name[sizeof(wd->colors[j].name) - 1] = '\0';
       /*
        * Store server color as requested in color table.
        */
@@ -356,7 +361,12 @@ wclrp alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
       j = alc_centry2(wd, wd->numColors);
       if (j == 0)
          return NULL;
-      strcpy(wd->colors[j].name, s);
+      /*
+       * A color specification can be longer than the name field, with
+       * leading zeros or trailing spaces for a start; keep what fits.
+       */
+      strncpy(wd->colors[j].name, s, sizeof(wd->colors[j].name) - 1);
+      wd->colors[j].name[sizeof(wd->colors[j].name) - 1] = '\0';
       /*
        * Store server color as requested in color table.
        */

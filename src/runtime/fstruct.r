@@ -241,10 +241,8 @@ function{0,1} get_or_pop(x,i)
          body {
             char buf[100];
             struct MFile* mf;
-            Tprequest_t req = { LIST, NULL, 0 };
             struct Mpoplist* mpl;
             unsigned int msgnum;
-            long int msglen;
 
             if (!(BlkD(x,File)->status & Fs_Messaging)) {
                runerr(1213, x);
@@ -261,32 +259,12 @@ function{0,1} get_or_pop(x,i)
                }
             msgnum = mpl->next->msgnum;
 
-            req.args = buf;
-            snprintf(req.args, sizeof(buf), "%d", msgnum);
-            if (mf->resp != NULL) {
-               tp_freeresp(mf->tp, mf->resp);
-               }
-            mf->resp = tp_sendreq(mf->tp, &req);
-            if (mf->resp->sc != 200) {
-               fail;
-               }
-            if (sscanf(mf->resp->msg, "%*s %*d %ld", &msglen) < 1) {
-               runerr(1212, x);
-               }
-            tp_freeresp(mf->tp, mf->resp);
-
-            Protect(reserve(Strings, msglen), runerr(0));
-            StrLen(result) = msglen;
-            StrLoc(result) = alcstr(NULL, msglen);
-
-            req.type = RETR;
-            mf->resp = tp_sendreq(mf->tp, &req);
-            if (mf->resp->sc != 200) {
-               runerr(1212, x);
-               }
-            tp_read(mf->tp, StrLoc(result), (size_t)msglen);
-            while (buf[0] != '.') {
-               tp_readln(mf->tp, buf, sizeof(buf));
+            snprintf(buf, sizeof(buf), "%u", msgnum);
+            switch (Mpop_retrieve(mf, buf, &result)) {
+               case 1:  break;
+               case 0:  fail;
+               case -2: runerr(0);
+               default: runerr(1212, x);
                }
 
             /* Delete the message we just read */
@@ -383,7 +361,10 @@ function{*} key(t)
 #ifdef Messaging
             if (status & Fs_Messaging) {
                   struct MFile *mf = BlkD(t,File)->fd.mf;
-                  char *field, *end;
+                  tended struct descrip hdr;
+                  word off, eol, colon, hlen;
+                  int has_msg;
+                  char *h;
 
                   if ((mf->resp == NULL) && !MFIN(mf, READING)){
                      Mstartreading(mf);
@@ -392,32 +373,53 @@ function{*} key(t)
                   if (mf->resp == NULL)
                      fail;
 
+                  /*
+                   * Take what is needed from the response before the
+                   * first suspend: the file may be closed, and the
+                   * response freed, before this generator is resumed.
+                   */
+                  has_msg = (mf->resp->msg != NULL && strlen(mf->resp->msg) > 0);
+                  hdr = emptystr;
+                  if (mf->resp->header != NULL) {
+                     hlen = strlen(mf->resp->header);
+                     Protect(StrLoc(hdr) = alcstr(mf->resp->header, hlen),
+                             runerr(0));
+                     StrLen(hdr) = hlen;
+                     }
+
                   Protect(StrLoc(result) = alcstr("Status-Code", 11),runerr(0));
                   StrLen(result) = 11;
                   suspend result;
 
-                  if (mf->resp->msg != NULL && strlen(mf->resp->msg) > 0){
+                  if (has_msg) {
                      Protect(StrLoc(result) = alcstr("Reason-Phrase", 13),runerr(0));
                      StrLen(result) = 13;
                      suspend result;
                      }
 
-                  if (mf->resp->header == NULL)
-                     fail;
-
-                  for (field = mf->resp->header;
-                       field != NULL;
-                       field = strchr(field, '\r')) {
+                  /*
+                   * The header comes from the server.  Produce the name
+                   * of each line that has one; skip lines with no colon
+                   * rather than trusting every line to be well formed.
+                   */
+                  hlen = StrLen(hdr);
+                  for (off = 0; off < hlen; off = eol) {
+                     h = StrLoc(hdr);
 
                      /* Skip to first letter of field name */
-                     while (strchr(" \r\n", *field)) {
-                        field++;
-                        }
+                     while (off < hlen && (h[off] == ' ' || h[off] == '\r' ||
+                                           h[off] == '\n'))
+                        off++;
 
-                     end = strchr(field, ':');
-                     Protect(StrLoc(result) = alcstr(field, end - field),runerr(0));
-                     StrLen(result) = end - field;
-                     suspend result;
+                     for (eol = off; eol < hlen && h[eol] != '\r' &&
+                             h[eol] != '\n'; eol++);
+                     for (colon = off; colon < eol && h[colon] != ':'; colon++);
+
+                     if (colon > off && colon < eol) {
+                        StrLoc(result) = h + off;
+                        StrLen(result) = colon - off;
+                        suspend result;
+                        }
                      }
                   fail;
                   }
@@ -939,6 +941,9 @@ function{0,1} membernames(r)
          register struct b_lelem * bp;
          int i, j, n_flds;
 
+         /* a name too long for the buffer cannot be a class's */
+         if (StrLen(r) > (word)(sizeof(sbuf) - sizeof("__state")))
+            fail;
          for(i=0;i<StrLen(r);i++) sbuf[i] = StrLoc(r)[i];
          strcpy(sbuf+i, "__state");
          /* lookup the record type, given the class instance vector name */
@@ -948,12 +953,19 @@ function{0,1} membernames(r)
             if (!is:proc(d)) runerr(131,d);
 
             pr = BlkD(d, Proc);
+            /*
+             * only a record (-2) or class (-3) constructor has field
+             * names in lnames
+             */
+            if (pr->ndynam != -2 && pr->ndynam != -3) runerr(131,d);
             n_flds = pr->nfields;
             j = 0;
-            if (strcmp("__s",StrLoc(pr->lnames[j])) == 0) {
+            if (n_flds > 0 && StrLen(pr->lnames[j]) == 3 &&
+                strncmp("__s",StrLoc(pr->lnames[j]),3) == 0) {
                j++; n_flds--;
                }
-            if (strcmp("__m",StrLoc(pr->lnames[j])) == 0) {
+            if (n_flds > 0 && StrLen(pr->lnames[j]) == 3 &&
+                strncmp("__m",StrLoc(pr->lnames[j]),3) == 0) {
                j++; n_flds--;
                }
 
@@ -1444,6 +1456,12 @@ function{1} list(n, x)
          }
       if (nslots == 0)
          nslots = MinListSlots;
+      /*
+       * A size whose byte count does not fit in a word cannot be
+       *  allocated; the size computations below would wrap around.
+       */
+      else if ((uword)size > (uword)(MaxLong / sizeof(struct descrip)) - 64)
+         runerr(307);
 #ifdef Arrays
       else { /* Check to see if making an array is feasible */
         type_case x of {

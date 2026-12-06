@@ -33,6 +33,8 @@ extern int StartupWinSocket(void);
 const char* DEFAULT_USER_AGENT = "User-Agent: Unicon Messaging/13.0";
 
 char *Maddtoheader(char header[HDRSIZE], const char* s, int slen, int* nleft);
+char *Mattrtoheader(char header[HDRSIZE], int *nleft, char *s,
+                    char *name, size_t namesize);
 void Mhttp(struct MFile* mf, dptr attr, int nattr);
 void Mpop(struct MFile* mf, dptr attr, int nattr);
 int Mpop_newlist(struct MFile* mf, unsigned n);
@@ -127,8 +129,12 @@ struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq,
       }
 
    tp = tp_new(puri, meth, disc);
-
    mfile = (struct MFile*)disc->memf(sizeof(struct MFile), disc);
+   if (tp == NULL || mfile == NULL) {
+      Mexcept(1200, NULL, NULL);
+      return NULL;
+      }
+   memset(mfile, 0, sizeof(struct MFile));
    mfile->flags = shortreq;
    mfile->tp = tp;
    mfile->resp = NULL;
@@ -158,7 +164,7 @@ void Mhttp(struct MFile* mf, dptr attr, int nattr)
 {
    int i, l;
    tended char *s;
-   char *end, *colon;
+   char *colon;
    char buf[4096];
    char header[HDRSIZE];
 
@@ -182,60 +188,37 @@ void Mhttp(struct MFile* mf, dptr attr, int nattr)
       if (!cnv:C_string(attr[i], s)) {
          abort();
          }
-      l = strlen(s);
-      end = s+l;
-      for (colon=s; colon<end; colon++) {
-         if (*colon == ':') {
-            break;
-            }
-         }
-
-      if (colon < end) {
-         if (hleft <= 0) {
-#ifdef MDEBUG
-            fprintf(stderr, "Warning: Header truncated at: %s\n", s);
-            fflush(stderr);
-#endif /* MDEBUG */
-            break;
-            }
-         strncat(header, s, colon - s);
-         hleft -= (colon - s);
-         switch (si_cs2i(headers, Mwashs(buf, s, colon - s)))
-            {
-               case -1:
-#ifdef MDEBUG
-                  fprintf(stderr, "Unknown header, passing through: %s\n", s);
-                  fflush(stderr);
-#endif /* MDEBUG */
-                  break;
-
-               case H_CONTENT_TYPE:
-                  if (strstr(colon, "form")) {
-                     req.type = POST;
-                     }
-                  else {
-                     req.type = PUT;
-                     }
-                  break;
-
-               case H_HOST:
-                  need_host = 0;
-                  break;
-
-               case H_USER_AGENT:
-                  need_user_agent = 0;
-                  break;
-               }
-         }
-      else {
+      colon = Mattrtoheader(header, &hleft, s, buf, sizeof(buf));
+      if (colon == NULL) {
          Mexcept(1207, NULL, NULL);
+         return;
          }
+      switch (si_cs2i(headers, buf))
+         {
+            case -1:
+#ifdef MDEBUG
+               fprintf(stderr, "Unknown header, passing through: %s\n", s);
+               fflush(stderr);
+#endif /* MDEBUG */
+               break;
 
-      /* Append the colon and space */
-      Maddtoheader(header, ": ", 2, &hleft);
-      while (strchr(" \t", *++colon) != NULL); /* Skip leading whitespace */
-      Maddtoheader(header, colon, s - colon, &hleft);
-      Maddtoheader(header, "\r\n", 2, &hleft);
+            case H_CONTENT_TYPE:
+               if (strstr(colon, "form")) {
+                  req.type = POST;
+                  }
+               else {
+                  req.type = PUT;
+                  }
+               break;
+
+            case H_HOST:
+               need_host = 0;
+               break;
+
+            case H_USER_AGENT:
+               need_user_agent = 0;
+               break;
+            }
       }
 
    /* Add standard fields */
@@ -251,7 +234,7 @@ void Mhttp(struct MFile* mf, dptr attr, int nattr)
       /* if the user set the port explicitly then add it to the header */
       if (mf->tp->uri.is_explicit_port != 0 ){
          Maddtoheader(header, ":", 1, &hleft);
-         l = sprintf(buf, "%d", mf->tp->uri.port);
+         l = snprintf(buf, sizeof(buf), "%d", mf->tp->uri.port);
          Maddtoheader(header, buf, l, &hleft);
          }
       Maddtoheader(header, "\r\n", 2, &hleft);
@@ -271,11 +254,13 @@ void Mpop(struct MFile* mf, dptr attr, int nattr)
 
    req.type = STAT;
    mf->resp = tp_sendreq(mf->tp, &req);
-   if (mf->resp->sc != 200) {
+   if (mf->resp == NULL || mf->resp->sc != 200 || mf->resp->msg == NULL) {
       Mexcept(1212, NULL, NULL);
+      return;
       }
-   if (sscanf(mf->resp->msg, "%*s %d %*d", &nmsg) < 1) {
+   if (sscanf(mf->resp->msg, "%*s %u %*d", &nmsg) < 1) {
       Mexcept(1212, NULL, NULL);
+      return;
       }
    if (nmsg == 0) {
       return;
@@ -311,9 +296,12 @@ int Mpop_delete(struct MFile* mf, unsigned int msgnum)
       }
    svrnum = mplCurrent->msgnum;
    req.args = (char *)buf;
-   snprintf(req.args, sizeof(buf), "%d", svrnum);
+   snprintf(req.args, sizeof(buf), "%u", svrnum);
+   if (mf->resp != NULL) {
+      tp_freeresp(mf->tp, mf->resp);
+      }
    mf->resp = tp_sendreq(mf->tp, &req);
-   if (mf->resp->sc < 300) {
+   if (mf->resp != NULL && mf->resp->sc < 300) {
       /* Delete from the list */
       mplCurrent->prev->next = mplCurrent->next;
       mplCurrent->next->prev = mplCurrent->prev;
@@ -323,6 +311,86 @@ int Mpop_delete(struct MFile* mf, unsigned int msgnum)
    else {
       return -1;
       }
+}
+
+/*
+ * Retrieve message msgarg (a message number, in decimal) from a POP
+ * mailbox into *result, a string allocated in the string region.
+ * Returns 1 on success, 0 if the server has no such message, -1 if the
+ * server's reply cannot be used, and -2 if memory runs out.
+ *
+ * Everything the server says is checked: the message size it reports
+ * decides how much string space is allocated and how many bytes are
+ * read into it, so it must be a sane, non-negative number, and the
+ * string is only as long as what actually arrived.
+ */
+int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result)
+{
+   Tprequest_t req = { LIST, NULL, NULL };
+   char buf[100];
+   long int msglen;
+   long int n;
+   char *p;
+
+   /* the argument is sent to the server: digits only */
+   if (msgarg == NULL || *msgarg == '\0') {
+      return 0;
+      }
+   for (p = msgarg; *p; p++) {
+      if (*p < '0' || *p > '9') {
+         return 0;
+         }
+      }
+
+   req.args = msgarg;
+   if (mf->resp != NULL) {
+      tp_freeresp(mf->tp, mf->resp);
+      mf->resp = NULL;
+      }
+   mf->resp = tp_sendreq(mf->tp, &req);
+   if (mf->resp == NULL || mf->resp->sc != 200) {
+      return 0;
+      }
+   if (mf->resp->msg == NULL ||
+       sscanf(mf->resp->msg, "%*s %*d %ld", &msglen) < 1 ||
+       msglen < 0) {
+      return -1;
+      }
+   tp_freeresp(mf->tp, mf->resp);
+   mf->resp = NULL;
+
+   if (reserve(Strings, msglen) == NULL) {
+      return -2;
+      }
+   if ((StrLoc(*result) = alcstr(NULL, msglen)) == NULL) {
+      return -2;
+      }
+   StrLen(*result) = 0;
+
+   req.type = RETR;
+   mf->resp = tp_sendreq(mf->tp, &req);
+   if (mf->resp == NULL || mf->resp->sc != 200) {
+      return -1;
+      }
+
+   n = (msglen > 0) ? tp_read(mf->tp, StrLoc(*result), (size_t)msglen) : 0;
+   /*
+    * A short count is EOF, not a complete body.  get() deletes the
+    * message when this returns success, so a partial message must fail.
+    */
+   if (n < 0 || (msglen > 0 && n != msglen)) {
+      return -1;
+      }
+   StrLen(*result) = n;
+
+   /* The message ends at a line of a single dot.  EOF is not that line. */
+   do {
+      n = tp_readln(mf->tp, buf, sizeof(buf));
+      } while (n > 0 && buf[0] != '.');
+   if (n <= 0)
+      return -1;
+
+   return 1;
 }
 
 void Mpop_freelist(struct MFile* mf)
@@ -363,6 +431,9 @@ int Mpop_newlist(struct MFile* mf, unsigned n)
    /* Initialize the list */
    mf->data = (void *)disc->memf(sizeof(struct Mpoplist), disc);
    mplHead = (struct Mpoplist *)(mf->data);
+   if (mplHead == NULL) {
+      return -1;
+      }
    mplHead->msgnum = 0;
    mplHead->next = mplHead;
    mplHead->prev = mplHead;
@@ -371,6 +442,11 @@ int Mpop_newlist(struct MFile* mf, unsigned n)
    for (i=1; i<=n; i++) {
       struct Mpoplist* mplNew;
       mplNew = (struct Mpoplist*)disc->memf(sizeof(struct Mpoplist), disc);
+      if (mplNew == NULL) {
+         /* out of memory: give back what was built of the list */
+         Mpop_freelist(mf);
+         return -1;
+         }
       mplNew->msgnum = i;
       mplNew->next = mplHead;
       mplNew->prev = mplCurrent;
@@ -385,10 +461,10 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    tended char *s;
    char smtpserver[1024] = { 0 };
    char useraddr[1024] = { 0 };
-   char *at, *colon, *end;
+   char *at, *colon;
    char buf[4096], tmpbuf[256];
    char header[HDRSIZE];
-   int l, hleft;
+   int hleft;
    int i;
    Tprequest_t req;
    Tpresponse_t* resp;
@@ -401,9 +477,12 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
       }
    else {
 #ifdef HAVE_GETHOSTNAME
-      if (gethostname(smtpserver, sizeof(smtpserver)) >= 0) {
-         if (getdomainname(buf, sizeof(buf)) >= 0) {
-            strncat(smtpserver, ".", 1);
+      /* neither call is required to NUL-terminate a truncated name */
+      if (gethostname(smtpserver, sizeof(smtpserver)-1) >= 0) {
+         smtpserver[sizeof(smtpserver)-1] = '\0';
+         if (getdomainname(buf, sizeof(buf)-1) >= 0) {
+            buf[sizeof(buf)-1] = '\0';
+            strncat(smtpserver, ".", sizeof(smtpserver)-strlen(smtpserver)-1);
             strncat(smtpserver, buf, sizeof(smtpserver)-strlen(smtpserver)-1);
             goto got_smtpserver;
             }
@@ -426,7 +505,8 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
 #if defined(HAVE_GETUID) && defined(HAVE_GETPWUID)
       struct passwd* pw, pwbuf;
       char buf[1024];
-      if(getpwuid_r(getuid(), &pwbuf, buf, 1024, &pw)==0){
+      /* success with pw == NULL means "no such user", not an entry */
+      if(getpwuid_r(getuid(), &pwbuf, buf, 1024, &pw)==0 && pw != NULL){
          snprintf(useraddr, sizeof(useraddr), "%s@%s",
                   pw->pw_name, smtpserver);
          goto got_useraddr;
@@ -451,8 +531,13 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
 
    req.type = HELO;
    req.args = at+1;
+   req.header = NULL;
 
    resp = tp_sendreq(mf->tp, &req);
+   if (resp == NULL) {
+      Mexcept(1200, NULL, NULL);
+      return;
+      }
    switch (resp->sc) {
       case 250: /* OK */
          break;
@@ -478,6 +563,10 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    req.type = MAIL;
    req.args = useraddr;
    resp = tp_sendreq(mf->tp, &req);
+   if (resp == NULL) {
+      Mexcept(1200, NULL, NULL);
+      return;
+      }
    switch (resp->sc) {
       case 250: /* success */
          break;
@@ -509,6 +598,10 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    req.type = RCPT;
    req.args = mf->tp->uri.path;
    resp = tp_sendreq(mf->tp, &req);
+   if (resp == NULL) {
+      Mexcept(1200, NULL, NULL);
+      return;
+      }
    switch (resp->sc) {
       case 250: /* OK */
       case 251: /* User not local; will forward to <forward-path> */
@@ -553,37 +646,14 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
       if (!cnv:C_string(attr[i], s)) {
          abort();
          }
-      l = strlen(s);
-      end = s+l;
-      for (colon=s; colon<end; colon++) {
-         if (*colon == ':') {
-            break;
-            }
-         }
-
-      if (colon < end) {
-         if (hleft <= 0) {
-#ifdef MDEBUG
-            fprintf(stderr, "Warning: Header truncated at: %s\n", s);
-            fflush(stderr);
-#endif /* MDEBUG */
-            break;
-            }
-         strncat(header, s, colon - s);
-         hleft -= (colon - s);
-         if (si_cs2i(headers, Mwashs(buf, s, colon - s)) == H_FROM) {
-            need_from = 0;
-            }
-         }
-      else {
+      colon = Mattrtoheader(header, &hleft, s, buf, sizeof(buf));
+      if (colon == NULL) {
          Mexcept(1207, NULL, NULL);
+         return;
          }
-
-      /* Append the colon and space */
-      Maddtoheader(header, ": ", 2, &hleft);
-      while (strchr(" \t", *++colon) != NULL); /* Skip leading whitespace */
-      Maddtoheader(header, colon, s - colon, &hleft);
-      Maddtoheader(header, "\r\n", 2, &hleft);
+      if (si_cs2i(headers, buf) == H_FROM) {
+         need_from = 0;
+         }
       }
 
    /* Add standard fields */
@@ -659,8 +729,40 @@ char *Mwashs(char* dest, char* s, size_t n)
    return dest;
 }
 
+/*
+ * Append the attribute s, of the form "Name: value", to the header as
+ * one header line.  The name with its whitespace removed is left in
+ * name[] (truncated to fit) for the caller to look up.  Returns a
+ * pointer to the value within s, or NULL if s has no colon.  The value
+ * is sent as the program gave it; what goes in a header is its business.
+ */
+char *Mattrtoheader(char header[HDRSIZE], int *nleft, char *s,
+                    char *name, size_t namesize)
+{
+   char *colon, *value;
+   size_t nlen;
+
+   if ((colon = strchr(s, ':')) == NULL)
+      return NULL;
+
+   nlen = colon - s;
+   Mwashs(name, s, (nlen < namesize) ? nlen : namesize - 1);
+
+   value = colon + 1;
+   while (*value == ' ' || *value == '\t')   /* Skip leading whitespace */
+      value++;
+
+   Maddtoheader(header, s, (nlen < HDRSIZE) ? (int)nlen : HDRSIZE, nleft);
+   Maddtoheader(header, ": ", 2, nleft);
+   nlen = strlen(value);
+   Maddtoheader(header, value, (nlen < HDRSIZE) ? (int)nlen : HDRSIZE, nleft);
+   Maddtoheader(header, "\r\n", 2, nleft);
+   return value;
+}
+
 char *Maddtoheader(char header[HDRSIZE], const char* s, int slen, int* nleft)
 {
+   if (slen < 0) return header;
    if (slen >= *nleft) if (0 >= (slen = *nleft - 1)) return header;
 
    memcpy(&header[HDRSIZE - *nleft], s, slen);

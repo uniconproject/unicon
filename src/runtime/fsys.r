@@ -1916,7 +1916,13 @@ Deliberate Syntax Error
          else if (stat(fnamestr, &st) < 0) {
             /* stat reported an error; file does not exist */
 
-            if ((strlen(fnamestr) < MaxPath) && (strchr(fnamestr, '*') || strchr(fnamestr, '?'))) {
+            /*
+             * A name with * or ? opened for reading lists the names that
+             * match.  Opened for writing, it is an ordinary name: the
+             * listing is not where the data should go.
+             */
+            if (!(status & Fs_Write) && (strlen(fnamestr) < MaxPath) &&
+                (strchr(fnamestr, '*') || strchr(fnamestr, '?'))) {
 #if NT
                char tempbuf[MaxPath + 1];
 #endif                                  /* NT */

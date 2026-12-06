@@ -971,6 +971,12 @@ CHECK_ZLIB()
 # and only one of them runs.
 find_pkg_config()
 
+# The checks below prepend -lX11, -lSDL3, FreeType, and the rest to LIBS.
+# Remember LIBS first so those can be moved to XLIBS afterwards. Console
+# icont links LIBS and does not draw. wicont links the window objects, so
+# it still gets XLIBS.
+libs_before_graphics=$LIBS
+
 if ! test "x$graphics" = "xno"; then
 
   # The SDL3 backend replaces X11 for 2D graphics.  It is the default
@@ -1258,6 +1264,21 @@ else
   AC_DEFINE([NoGraphics], [1], [No Graphics])
   AC_DEFINE([NoGraphics3D], [1], [No Graphics3D])
 fi
+
+# Keep the graphics libraries in XLIBS. iconx and wicont link XLIBS.
+# iconc passes XLIBS when it links a compiled program. Console icont
+# keeps the LIBS from before these checks, so it does not load SDL3 or
+# X11 at startup.
+graphics_libs=
+for graphics_lib in $LIBS
+do
+  case " $libs_before_graphics " in
+  *" $graphics_lib "*) ;;
+  *) graphics_libs="$graphics_libs $graphics_lib" ;;
+  esac
+done
+LIBS=$libs_before_graphics
+XLIBS=`echo $graphics_libs $XLIBS`
 
   AC_SUBST(XLIBS)
   AC_SUBST(GRAPHICS)

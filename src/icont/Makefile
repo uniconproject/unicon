@@ -13,10 +13,7 @@ LINKR= link.$(O) lglob.$(O) lcode.$(O) llex.$(O) lmem.$(O) lsym.$(O) opcode.$(O)
 
 OBJS=  tmain.$(O) util.$(O) tlocal.$(O) $(TRANS) $(LINKR)
 
-# The translator does not draw. SDL3 is for iconx, and for the programs
-# iconc links. Leaving it here makes icont load libSDL3.so at startup.
-ICONT_LIBS = $(filter-out -lSDL3 -l:libSDL3.dll.a,$(LIBS))
-
+# wicont links these window objects, so it needs $(XLIBS). Console icont does not.
 WOBJS=  ../runtime/xrwindow.$(O) ../runtime/xrwinsys.$(O) \
 	../runtime/xrwinrsc.$(O) ../common/dconsole.$(O)
 
@@ -39,7 +36,7 @@ $(UNICONT) $(ICONTEXE): ../../rt/lib/libucommon.a
 
 .PHONY: $(UNICONT)-relink
 $(UNICONT)-relink: $(OBJS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(ICONT_LIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(LIBS)
 	$(CP) $(PGMS) ../../bin
 	$(STRIP) ../../bin/$(PGMS)
 
@@ -49,17 +46,17 @@ $(UNICONWT) $(WICONTEXE): $(UNICONT) ../../rt/lib/libucommon.a common
 
 .PHONY: $(UNICONWT)-relink
 $(UNICONWT)-relink: $(OBJS)
-	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(ICONT_LIBS) $(WGLIBS)
+	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(XLIBS) $(LIBS) $(WGLIBS)
 	$(CP) $(UNICONWT)$(EXE) ../../bin
 
 else
 $(UNICONT) $(ICONTEXE):		 $(OBJS) ../../rt/lib/libucommon.a
-		$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(ICONT_LIBS)
+		$(CC) $(CFLAGS) $(LDFLAGS) -o $(UNICONT) $(OBJS) -lucommon $(LIBS)
 		$(CP) $(PGMS) ../../bin
 		$(STRIP) ../../bin/$(PGMS)
 
 $(UNICONWT) $(WICONTEXE): $(OBJS) ../../rt/lib/libucommon.a common
-	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(ICONT_LIBS) $(WGLIBS)
+	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(XLIBS) $(LIBS) $(WGLIBS)
 	$(CP) $(UNICONWT)$(EXE) ../../bin
 endif
 

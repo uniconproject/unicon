@@ -144,6 +144,10 @@
    Feature(1, "_XFT", "Xft")
 #endif                  /* HAVE_LIBXFT */
 
+#ifdef SDLGraphics
+   Feature(1, "_SDL_GRAPHICS", "SDL graphics")
+#endif                  /* SDLGraphics */
+
 #ifdef MSWindows
    Feature(1, "_MS_WINDOWS", "MS Windows")
 #ifdef NT
@@ -167,9 +171,9 @@
    Feature(1, "_PNG", "PNG images")
 #endif                  /* HAVE_LIBPNG */
 
-#if defined(XWindows) && defined(HAVE_LIBXPM)
+#if defined(SDLGraphics) || (defined(XWindows) && defined(HAVE_LIBXPM))
    Feature(1, "_XPM", "XPM images")
-#endif                  /* XWindows && HAVE_LIBXPM */
+#endif                  /* SDLGraphics || XWindows && HAVE_LIBXPM */
 
 #ifdef ISQL
    Feature(1, "_SQL", "SQL via ODBC")

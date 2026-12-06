@@ -35,7 +35,7 @@ $(OBJS):	../h/config.h ../h/cpuconf.h ../h/cstructs.h ../h/define.h\
 # that header is chosen over one left in the source tree.
 ccomp.o:	ccomp.c $(UNICON_TOP_BUILDDIR)/src/iconc/ccomp_param.h
 		$(CC) $(CFLAGS) -I$(UNICON_TOP_BUILDDIR)/src/iconc $(CPPFLAGS) \
-			-DICONC_LIB="\"$(LIBS)\"" -c ccomp.c
+			-DICONC_LIB="\"$(LIBS) $(XLIBS)\"" -c ccomp.c
 
 ccode.o:	../h/lexdef.h ctoken.h tv.h
 chkinv.o:	ctoken.h

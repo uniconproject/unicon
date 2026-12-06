@@ -248,7 +248,8 @@ char *growcat(char *buf, int *buflenp, int n, ...)
 
 /*
  * link_has - true if flag is already a whole word on the link line.
- * ICONC_LIB is configure's LIBS. The feature blocks below used to add
+ * ICONC_LIB is configure's LIBS plus the graphics libraries in XLIBS.
+ * The feature blocks below used to add
  * -lz, -lssl, -lcrypto, and -lssh again, and macOS ld warns about that.
  */
 static int link_has(char *line, char *flag)

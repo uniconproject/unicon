@@ -13,6 +13,7 @@ LINKR= link.$(O) lglob.$(O) lcode.$(O) llex.$(O) lmem.$(O) lsym.$(O) opcode.$(O)
 
 OBJS=  tmain.$(O) util.$(O) tlocal.$(O) $(TRANS) $(LINKR)
 
+# wicont links these window objects, so it needs $(XLIBS). Console icont does not.
 WOBJS=  ../runtime/xrwindow.$(O) ../runtime/xrwinsys.$(O) \
 	../runtime/xrwinrsc.$(O) ../common/dconsole.$(O)
 
@@ -45,7 +46,7 @@ $(UNICONWT) $(WICONTEXE): $(UNICONT) ../../rt/lib/libucommon.a common
 
 .PHONY: $(UNICONWT)-relink
 $(UNICONWT)-relink: $(OBJS)
-	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(LIBS) $(WGLIBS)
+	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(XLIBS) $(LIBS) $(WGLIBS)
 	$(CP) $(UNICONWT)$(EXE) ../../bin
 
 else
@@ -55,7 +56,7 @@ $(UNICONT) $(ICONTEXE):		 $(OBJS) ../../rt/lib/libucommon.a
 		$(STRIP) ../../bin/$(PGMS)
 
 $(UNICONWT) $(WICONTEXE): $(OBJS) ../../rt/lib/libucommon.a common
-	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(LIBS) $(WGLIBS)
+	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(XLIBS) $(LIBS) $(WGLIBS)
 	$(CP) $(UNICONWT)$(EXE) ../../bin
 endif
 

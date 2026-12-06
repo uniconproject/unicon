@@ -474,7 +474,8 @@ procedure Notice(captions[])            #: notice dialog
       }
 
    # use built-in if available
-   if \is_MSWindows & (p := proc("WinSelectDialog", 0)) then {
+   if \is_MSWindows & &features == "MS Windows" &
+      (p := proc("WinSelectDialog", 0)) then {
       p(win, captions)
       dialog_button := "Okay"
       }

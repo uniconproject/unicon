@@ -1,0 +1,174 @@
+#
+# mkcorefont - write coretab.h, the metrics of the classic core X fonts.
+#
+# The Xft and SDL backends draw with outline faces that are wider or
+# narrower than the core X bitmap fonts, and programs laid out for those
+# fonts would move.  So both backends take the line height, fwidth and
+# character widths of a font from this table whenever the core X path
+# would have opened a font for the same spec.  See corefont.c.
+#
+# Run under an X server that has the standard fonts (xfonts-base,
+# xfonts-75dpi, xfonts-100dpi, xfonts-scalable), with a Unicon built for
+# X11, and the classic core fonts (aa=off, UNICON_XFT unset):
+#
+#    unicon -s mkcorefont.icn -x > coretab.h
+#
+# Every spec the generic and the classic family names take, with no style,
+# bold, italic or both, unsized and at 5 to 72 pixels, is opened with
+# Font().  A spec the core path cannot open is left out of the table.
+#
+
+$define MINSIZE 5
+$define MAXSIZE 72
+
+global widthtab, widthlist, rowtab, rowlist
+
+procedure main()
+   local w, fam, sty, sz, spec, i, j, s, row, fams, stys, idx, line
+
+   w := open("mkcorefont", "g", "size=10,10", "canvas=hidden") |
+      stop("mkcorefont: cannot open a window")
+   WAttrib(w, "aa=off")                 # a Unicon built without Xft has no aa
+
+   fams := ["fixed", "mono", "typewriter", "sans", "serif",
+            "courier", "helvetica", "lucidatypewriter", "times"]
+   stys := ["", ",bold", ",italic", ",bold,italic"]
+
+   widthtab := table()
+   widthlist := []
+   rowtab := table()
+   rowlist := []
+   idx := []
+
+   every fam := !fams do
+      every sty := !stys do {
+         line := []
+         every sz := 0 | (MINSIZE to MAXSIZE) do {
+            spec := fam || sty || (if sz > 0 then "," || sz else "")
+            if Font(w, spec) then
+               put(line, rowindex(w))
+            else
+               put(line, -1)
+            }
+         put(idx, line)
+         }
+
+   write("/*")
+   write(" * coretab.h - metrics of the classic core X fonts.")
+   write(" *")
+   write(" * Written by mkcorefont.icn; do not edit.  Included by corefont.c.")
+   write(" */")
+   write()
+   write("#define CF_MINSIZE ", MINSIZE)
+   write("#define CF_MAXSIZE ", MAXSIZE)
+   write("#define CF_NSIZES ", MAXSIZE - MINSIZE + 2)
+   write()
+   write("static const char *const cf_families[] = {")
+   s := "  "
+   every s ||:= " \"" || !fams[1:6] || "\","
+   write(s)
+   s := "  "
+   every s ||:= " \"" || !fams[6:0] || "\","
+   write(s, " NULL };")
+   write()
+   write("/* each width plus 32, for characters 32 to 126, then 160 to 255 */")
+   write("static const char *const cf_widths[] = {")
+   every s := !widthlist do
+      write(cstring(s), ",")
+   write("   NULL };")
+   write()
+   write("/*")
+   write(" * ascent, descent, fwidth, the widths of 0-31 and of 127-159, then")
+   write(" * every other character's width, or 0 and a row of cf_widths")
+   write(" */")
+   write("static const struct corefont cf_rows[] = {")
+   every row := !rowlist do
+      write("   { ", row, " },")
+   write("   };")
+   write()
+   write("/* [family][style][size], style 1 bold, 2 italic; size 0 unsized */")
+   write("static const short cf_index[][4][CF_NSIZES] = {")
+   i := 0
+   every line := !idx do {
+      if i % 4 = 0 then write("   { /* ", fams[i / 4 + 1], " */")
+      s := "      {"
+      every j := 1 to *line do {
+         s ||:= right(line[j], 4) || (if j < *line then "," else " },")
+         if j % 14 = 0 & j < *line then {
+            write(s)
+            s := "       "
+            }
+         }
+      write(s)
+      if i % 4 = 3 then write("      },")
+      i +:= 1
+      }
+   write("   };")
+end
+
+#
+# The table row for w's current font, added if it is new.
+#
+procedure rowindex(w)
+   local c, ws, wl, lo, hi, uniform, wi, row
+
+   # control characters: a core font has no glyphs for them, or one glyph
+   every c := 0 to 31 do {
+      /lo := TextWidth(w, char(c))
+      lo = TextWidth(w, char(c)) | stop("mkcorefont: control widths differ")
+      }
+   every c := 127 to 159 do {
+      /hi := TextWidth(w, char(c))
+      hi = TextWidth(w, char(c)) | stop("mkcorefont: control widths differ")
+      }
+   wl := []
+   every c := (32 to 126) | (160 to 255) do
+      put(wl, TextWidth(w, char(c)))
+   uniform := wl[1]
+   every uniform ~= !wl do {
+      uniform := 0
+      break
+      }
+   if uniform > 0 then
+      wi := -1
+   else {
+      ws := ""
+      every c := !wl do
+         ws ||:= (c <= 94 & char(32 + c)) |
+            stop("mkcorefont: width ", c, " is too wide")
+      if /widthtab[ws] then {
+         widthtab[ws] := *widthlist
+         put(widthlist, ws)
+         }
+      wi := widthtab[ws]
+      }
+   row := WAttrib(w, "ascent") || ", " || WAttrib(w, "descent") || ", " ||
+          WAttrib(w, "fwidth") || ", " || lo || ", " || hi || ", " || uniform || ", " || wi
+   if /rowtab[row] then {
+      rowtab[row] := *rowlist
+      put(rowlist, row)
+      }
+   return rowtab[row]
+end
+
+#
+# s as one or more C string literals, each at most 72 characters long.
+#
+procedure cstring(s)
+   local r, t, c
+
+   r := ""
+   t := "   \""
+   every c := !s do {
+      t ||:= (if any('"\\?', c) then "\\" || c else c)
+      if *t >= 71 then {
+         r ||:= t || "\"\n"
+         t := "   \""
+         }
+      }
+   if *t > 4 then
+      r ||:= t || "\""
+   else
+      r[-1:0] := ""
+   return r
+end

@@ -290,7 +290,7 @@ procedure SelectDialog( 		#: selection dialog
    local maxl, lead, pad, default_button, i, maxw, cwidth, label_width
    local button, maxb, dialog, x, y, button_space, box_id
    local temp_win
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    local p, rv
 $endif
    static type
@@ -314,7 +314,7 @@ $endif
 
    default_button := buttons[index] 		# null if out of bounds
 
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    if (*labels=0) & (p := proc("WinSelectDialog", 0)) then {
       # call built-in selectdialog, but only for supported buttons
       every x := !buttons do
@@ -381,7 +381,7 @@ end
 
 procedure Notice(captions[])		#: notice dialog
    local win, temp_win
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    local p
 $endif
    static type
@@ -395,7 +395,7 @@ $endif
       /win := temp_win := WOpen("canvas=hidden", "bg=" || VBackground)
       }
 
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    if p := proc("WinSelectDialog", 0) then {	# use built-in if available
       p(win, captions)
       dialog_button := "Okay"
@@ -414,7 +414,7 @@ end
 
 procedure SaveDialog(win, caption, filename, len)	#: save dialog
    local temp_win
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    local p
 $endif
    static type
@@ -431,7 +431,7 @@ $endif
    /filename := ""
    /len := OpenWidth
 
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    if p := proc("WinSaveDialog", 0) then {	# use built-in if available
       SelectDialog(win, caption, , , ["Yes", "No", "Cancel"])
       if dialog_button == ("No" | "Cancel") then return dialog_button
@@ -454,7 +454,7 @@ end
 
 procedure OpenDialog(win, caption, filename, len)	#: open dialog
    local temp_win
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    local p
 $endif
    static type
@@ -471,7 +471,7 @@ $endif
    /filename := ""
    /len := OpenWidth
 
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    if p := proc("WinOpenDialog", 0) then {	# use built-in if available
       if dialog_value := p(win, caption, filename, len) then
          dialog_button := "Okay"
@@ -515,7 +515,7 @@ procedure ColorDialog(			#: color dialog
    win, captions, refcolor, callback, id
    )
    local x1, x2, dx, y, bw, lead, pad, dialog, box_id, temp_win
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    local p
 $endif
    static type
@@ -531,11 +531,12 @@ $endif
    /captions := "Select color:"
    if type(captions) ~== "list" then captions := [captions]
 
-$ifdef _MS_WINDOWS_NT
+$ifdef _MS_WINDOWS
    if p := proc("WinColorDialog", 0) then {	# use built-in if available
-      if dialog_value := p(win, caption, filename, len) then
+      if dialog_value := p(win, \refcolor | Fg(win) | "gray") then
          dialog_button := "Okay"
       else dialog_button := "Cancel"
+      WClose(\temp_win)
       return dialog_button
       }
 $endif

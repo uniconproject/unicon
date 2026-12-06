@@ -1,0 +1,172 @@
+#
+# Graphics from several threads at once: setting and reading one window's
+# label, reading and writing GIF files, and opening, cloning, coupling and
+# closing windows, hidden or on the screen, that other threads share.  Each part used to crash, or
+# give back garbage, on some runs.
+#
+
+global W, problems, seen
+
+procedure main()
+   problems := mutex([])
+   seen := 0
+   labels()
+   gifs()
+   windows()
+   shared()
+   every write(!problems)
+end
+
+procedure report(part, T)
+   every wait(!T)
+   write(part, ": ", if *problems = seen then "ok" else "FAILED")
+   seen := *problems
+end
+
+#
+# Two threads set the label while two others read it back: every label
+# read must be one that was set, whole.  (Labels stay under 256 bytes.)
+#
+procedure labels()
+   W := open("abcdefgh0", "g", "canvas=hidden", "size=40,30") |
+      stop("no window")
+   report("labels", [thread setlabels(1000), thread setlabels(1000),
+                     thread getlabels(1000), thread getlabels(1000)])
+   close(W)
+end
+
+procedure setlabels(n)
+   local i
+   every i := 1 to n do
+      WAttrib(W, "label=" || repl("abcdefgh", i % 28 + 1) || i)
+end
+
+procedure getlabels(n)
+   local s
+   every 1 to n do {
+      s := WAttrib(W, "label")
+      if not (s ? (tab(many('abcdefgh')) & tab(many(&digits)) & pos(0))) then
+         return put(problems, "label read back as " || image(s))
+      }
+end
+
+#
+# Four threads read the same GIF file, each into a window of its own, and
+# write and read back GIF files of their own.  Each must get the picture
+# that one thread alone gets.
+#
+procedure gifs()
+   local r, want, T, k
+   r := open("ref", "g", "canvas=hidden", "size=256,256") | stop("no window")
+   ReadImage(r, "unicon.gif") | stop("cannot read unicon.gif")
+   want := sample(r)
+   close(r)
+   T := []
+   every k := 1 to 4 do
+      put(T, thread gifworker(k, want, 25))
+   report("gif", T)
+end
+
+procedure gifworker(k, want, n)
+   local w, fn
+   # first, reads with little in between: a small window draws quickly
+   w := open("gif" || k, "g", "canvas=hidden", "size=10,10") |
+      return put(problems, "gif thread " || k || ": no window")
+   every 1 to 4 * n do
+      ReadImage(w, "unicon.gif") |
+         return put(problems, "gif thread " || k || ": ReadImage failed")
+   close(w)
+   w := open("gif" || k, "g", "canvas=hidden", "size=256,256") |
+      return put(problems, "gif thread " || k || ": no window")
+   fn := "local/gfxthreads" || k || ".gif"
+   every 1 to n do {
+      EraseArea(w)
+      ReadImage(w, "unicon.gif") |
+         return put(problems, "gif thread " || k || ": ReadImage failed")
+      sample(w) == want |
+         return put(problems, "gif thread " || k || ": wrong picture read")
+      WriteImage(w, fn) |
+         return put(problems, "gif thread " || k || ": WriteImage failed")
+      EraseArea(w)
+      ReadImage(w, fn) |
+         return put(problems, "gif thread " || k || ": cannot read " || fn)
+      sample(w) == want |
+         return put(problems, "gif thread " || k || ": wrong picture written")
+      }
+   close(w)
+   remove(fn)
+end
+
+#
+# A few pixels along the diagonal and across the middle
+#
+procedure sample(w)
+   local s, i
+   s := ""
+   every i := 8 to 248 by 16 do
+      s ||:= Pixel(w, i, i, 1, 1) || ";" || Pixel(w, i, 128, 1, 1) || ";"
+   return s
+end
+
+#
+# Each thread opens a window, clones it, couples the two and closes them,
+# over and over: the window states, contexts and displays they share are
+# counted by all of them.
+#
+procedure windows()
+   local T, k
+   T := []
+   every k := 1 to 4 do
+      put(T, thread winworker(k, 100, "canvas=hidden"))
+   report("windows", T)
+   # windows on the screen also wait for the window system, which may
+   # hand one thread's events to another.  SDL graphics on macOS opens
+   # them only from the main thread (AppKit allows no other), so there
+   # this part has nothing to try.
+   T := []
+   if not (&features == "MacOS" & &features == "SDL graphics") then
+      every k := 1 to 4 do
+         put(T, thread winworker(k, 20, "canvas=normal"))
+   report("visible windows", T)
+end
+
+procedure winworker(k, n, canvas)
+   local w, c, cp
+   every 1 to n do {
+      w := open("w" || k, "g", canvas, "size=40,30") |
+         return put(problems, "window thread " || k || ": no window")
+      c := Clone(w) |
+         return put(problems, "window thread " || k || ": no clone")
+      cp := Couple(w, c) |
+         return put(problems, "window thread " || k || ": no couple")
+      DrawLine(cp, 0, 0, 10, 10)
+      close(cp)
+      close(c)
+      close(w)
+      }
+end
+
+#
+# Four threads clone one window and let the clones go; the window must
+# still draw, and close, when they are done.
+#
+procedure shared()
+   local T, k
+   W := open("shared", "g", "canvas=hidden", "size=40,30", "bg=white") |
+      stop("no window")
+   T := []
+   every k := 1 to 4 do
+      put(T, thread cloneworker(k, 1000))
+   every wait(!T)
+   FillRectangle(W, 5, 5, 3, 3)
+   write("shared window: ",
+         if ColorValue(W, Pixel(W, 6, 6, 1, 1)) == ColorValue(W, "black")
+         then "ok" else "FAILED")
+   close(W)
+end
+
+procedure cloneworker(k, n)
+   every 1 to n do
+      Uncouple(Clone(W)) |
+         return put(problems, "clone thread " || k || ": no clone")
+end

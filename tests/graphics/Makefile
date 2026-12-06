@@ -23,11 +23,17 @@ ifneq ($(findstring ;Xft;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT)),)
 GFXTESTS += fonts
 endif
 
+# graphics from several threads at once, where threads run at once; not
+# on MS Windows graphics, whose window lists and labels have no lock yet
+ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
+THRTESTS = gfxthreads
+endif
+
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS)
+TARGETS = $(GFXTESTS) $(THRTESTS)
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 # the .wstd results are MS Windows graphics'; SDL's on MS Windows are .std
 NOWSTD = yes
@@ -35,11 +41,11 @@ endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(DISPLAY),)
-TARGETS = $(GFXTESTS)
+TARGETS = $(GFXTESTS) $(THRTESTS)
 TEST_ENV = $(TIMEOUT)
 else
 ifneq ($(shell command -v xvfb-run 2>/dev/null),)
-TARGETS = $(GFXTESTS)
+TARGETS = $(GFXTESTS) $(THRTESTS)
 TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif

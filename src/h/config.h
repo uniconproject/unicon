@@ -441,6 +441,15 @@
 #define Audio
 #endif
 
+/*
+ * PlayAudio through SDL3. This is the audio option, not the graphics
+ * backend: X11 and Windows graphics use it when SDL3 is present.
+ * --disable-audio leaves it out.
+ */
+#if defined(HAVE_LIBSDL3) && !defined(NoAudio)
+#define SDLAudio 1
+#endif
+
 #if !defined(NoGraphics)
    #if HAVE_LIBX11
    #define Graphics 1

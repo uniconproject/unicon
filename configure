@@ -16693,6 +16693,12 @@ printf "%s\n" "#define NoGraphics3D 1" >>confdefs.h
 
     fi
 
+    # MIDI through PlayAudio uses AudioToolbox. --disable-audio skips it.
+    if test "x$sdlgraphics" = "xyes" -a "x$unicon_os" = "xmacos" \
+         -a ! "x$audio" = "xno"; then
+       LIBS="$LIBS -framework AudioToolbox -framework CoreFoundation"
+    fi
+
     echo "Building with graphics..."
     GRAPHICS=graphics
 
@@ -19406,6 +19412,52 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
 fi
+
+   # SDL3 is a player of its own, not a piece of the SDL graphics backend.
+   # X11 and Windows graphics use it too. The graphics section already
+   # looked when it was choosing a backend.
+   if test "x$cv_libSDL3" != "xyes" && test "x$with_SDL3" != "xno"; then
+      sdl3_audio_ok=no
+      ac_save_CPPFLAGS=$CPPFLAGS
+      ac_save_LIBS=$LIBS
+      if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists sdl3; then
+         CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --cflags sdl3`"
+         LIBS="`$PKG_CONFIG --libs sdl3` $LIBS"
+      elif test "x$unicon_os" = "xmacos" && test -f /opt/homebrew/include/SDL3/SDL.h; then
+         CPPFLAGS="$CPPFLAGS -I/opt/homebrew/include"
+         LIBS="-L/opt/homebrew/lib -lSDL3 $LIBS"
+      elif test -f /usr/local/include/SDL3/SDL.h; then
+         CPPFLAGS="$CPPFLAGS -I/usr/local/include"
+         LIBS="-L/usr/local/lib -lSDL3 $LIBS"
+      else
+         LIBS="-lSDL3 $LIBS"
+      fi
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <SDL3/SDL.h>
+int main(void) { return SDL_Init(0); }
+_ACEOF
+      if ac_fn_c_try_link "$LINENO"; then
+         sdl3_audio_ok=yes
+      elif test "ms$unicon_os" = "mswindows"; then
+         LIBS="-l:libSDL3.dll.a $ac_save_LIBS"
+         if ac_fn_c_try_link "$LINENO"; then
+            sdl3_audio_ok=yes
+         fi
+      fi
+      rm -f core conftest.err conftest.$ac_objext conftest.beam \
+         conftest$ac_exeext conftest.$ac_ext
+      if test "x$sdl3_audio_ok" = "xyes"; then
+         cv_libSDL3=yes
+         printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
+         if test "x$unicon_os" = "xmacos"; then
+            LIBS="$LIBS -framework AudioToolbox -framework CoreFoundation"
+         fi
+      else
+         CPPFLAGS=$ac_save_CPPFLAGS
+         LIBS=$ac_save_LIBS
+      fi
+   fi
 
    # The audio mixer uses the OSS API, which only Linux provides as
    # linux/soundcard.h; elsewhere the mixer is a stub.
@@ -24261,12 +24313,13 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
   # if ogg was present but vorbis was missing, reset
   if test "$onAudio" = 3 ; then onAudio=2 ; fi
 
-  atmp="$atmp) | ("
+  # SMPEG is the old MP3 decoder. It is not the SDL3 player.
+  atmp="$atmp | "
   if test "x$cv_libsmpeg"   = "xyes" ; then
-    atmp="$atmp +SDL +SMPEG "
+    atmp="$atmp +SMPEG "
     if test "$onAudio" = 2 ; then onAudio=4 ; fi
   else
-    atmp="$atmp -SDL -SMPEG "
+    atmp="$atmp -SMPEG "
   fi
 
   atmp="$atmp)"
@@ -24283,6 +24336,19 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
 else
 #disabled Audio
   atmp=" ! Audio"
+fi
+
+# PlayAudio through SDL3 is part of the audio option, with whatever
+# graphics backend was chosen. +SDL3 names that player apart from SMPEG.
+if test "x$cv_libSDL3" = "xyes" && ! test "x$audio" = "xno"; then
+  case "$atmp" in
+    " ! Audio")
+      atmp=" + Audio              : +SDL3  !OpenAL"
+      ;;
+    *)
+      atmp=`echo "$atmp" | sed 's/^ - / + /; s/: /: +SDL3 /'`
+      ;;
+  esac
 fi
 
 # want voip

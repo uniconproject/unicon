@@ -1,0 +1,75 @@
+#
+# OpenGL 3D tests, on X11 with a display or xvfb-run, as for ../graphics.
+# SDL graphics runs gl3d on SDL's offscreen video driver, whose 3D needs
+# EGL, as on Linux.
+#
+# The tests open 3D windows, subwindows and 2D windows next to them and
+# must run cleanly on any 3D build; gl3d checks 3D drawing by its pixels.
+# Other builds skip the suite.
+#
+
+include ../Makedefs
+
+# one feature after another, each between semicolons
+UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
+
+# a test that waits forever must not hold up the rest
+TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
+
+# the tests in the order they run
+GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
+   text3d reopen dyntex texclone mix2d3d
+
+ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
+ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
+GLTESTS = $(GL3DTESTS)
+endif
+endif
+
+ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
+ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
+ifeq ($(filter Darwin Windows,$(TOS)),)
+TARGETS = gl3d
+TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+endif
+endif
+endif
+
+ifneq ($(GLTESTS),)
+ifneq ($(DISPLAY),)
+TARGETS = $(GLTESTS)
+TEST_ENV = $(TIMEOUT)
+else
+ifneq ($(shell command -v xvfb-run 2>/dev/null),)
+TARGETS = $(GLTESTS)
+TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
+endif
+endif
+endif
+
+ifeq ($(TARGETS),)
+skip:
+	@echo ""
+	@echo "OpenGL tests need 3D graphics on X11 with a display or xvfb-run."
+	@echo "SKIP: opengl tests"
+
+TARGETS = skip
+endif
+
+# Test must be the first goal so `make -C opengl` runs the suite.
+Test: DoTest
+
+include ../Makefile.test
+
+$(GL3DTESTS): glsnap.u
+
+glsnap.u: glsnap.icn
+	@$(UCI) $(UFLAGS) -c glsnap.icn >/dev/null 2>&1
+
+Clean distclean: cleanpics
+clean: cleanpics
+
+cleanpics:
+	-@rm -f local/*.png
+
+.PHONY: cleanpics

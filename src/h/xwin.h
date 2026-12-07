@@ -33,12 +33,13 @@
 extern int unicon_xft;
 #define TEXTWIDTH(w,s,n) textwidth(w, s, n)
 #define GC_FONT(wd, fp) ((fp)->xft ? (wd)->xfont->fid : (fp)->fsp->fid)
-#define ICON_ASCENT(wd) (unicon_xft ? (wd)->xfont->ascent \
+/* a display's default font is antialiased unless it fell back to core X */
+#define ICON_ASCENT(wd) ((wd)->fonts->xft ? (wd)->xfont->ascent \
                          : (wd)->fonts->fsp->max_bounds.ascent)
-#define ICON_FHEIGHT(wd) (unicon_xft \
+#define ICON_FHEIGHT(wd) ((wd)->fonts->xft \
                           ? ((wd)->xfont->ascent + (wd)->xfont->descent) \
                           : ((wd)->fonts->ascent + (wd)->fonts->descent))
-#define ICON_FWIDTH(wd, s, n) (unicon_xft \
+#define ICON_FWIDTH(wd, s, n) ((wd)->fonts->xft \
                                ? XTextWidth((wd)->xfont, (s), (n)) \
                                : XTextWidth((wd)->fonts->fsp, (s), (n)))
 #else                                   /* HAVE_LIBXFT */

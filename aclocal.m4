@@ -221,7 +221,13 @@ if test "x$freetype_HOME" = "x" ; then
         FREETYPE_HOME=/usr
       fi
    fi
-#   AC_PATH_PROG(FREETYPE_CONFIG,freetype-config)   
+   # The search above misses Homebrew on Apple Silicon, and on Intel it
+   # finds /usr/local without adding it to the link line.
+   brew_home([freetype], [include/freetype2/freetype/freetype.h])
+   if test "x$freetype_HOME" != "x" ; then
+      FREETYPE_HOME=$freetype_HOME
+   fi
+#   AC_PATH_PROG(FREETYPE_CONFIG,freetype-config)
 else
    FREETYPE_HOME=$freetype_HOME
 #   AC_PATH_PROG(FREETYPE_CONFIG,freetype-config,,[$freetype_HOME/bin:$PATH])
@@ -426,6 +432,8 @@ AC_DEFUN([CHECK_JPEG],
 [
 do_arg_with([jpeg])
 if test "x$with_jpeg" != "xno"; then
+  pkg_home([jpeg], [libjpeg])
+  brew_home([jpeg], [include/jpeglib.h])
   do_lib_check([jpeg], [${jpeg_HOME}], [jpeglib.h jerror.h], [jpeg_destroy_decompress], [HAVE_LIBJPEG], [C])
 fi
 ])
@@ -434,6 +442,8 @@ AC_DEFUN([CHECK_PNG],
 [
 do_arg_with([png])
 if test "x$with_png" != "xno"; then
+   pkg_home([png], [libpng])
+   brew_home([png], [include/png.h])
    do_lib_check([png], [${png_HOME}], [png.h], [png_read_image], [HAVE_LIBPNG], [C])
 fi
 ])
@@ -678,6 +688,24 @@ if test "x$$1_HOME" = "x" ; then
 fi
 ])
 
+# brew_home(var, header): when var_HOME is still unset, look in the
+# Homebrew prefix on macOS. Apple Silicon installs under /opt/homebrew;
+# Intel Homebrew uses /usr/local. header is the path under that prefix,
+# such as include/SDL3/SDL.h. A --with-var=DIR or a pkg-config prefix
+# wins, because those set var_HOME before this runs.
+AC_DEFUN([brew_home],
+[
+if test "x$$1_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/$2" ; then
+      $1_HOME=/opt/homebrew
+    elif test -f "/usr/local/$2" ; then
+      $1_HOME=/usr/local
+    fi
+  fi
+fi
+])
+
 #------------------------------------------------
 # SDL3, for the SDL graphics backend
 #------------------------------------------------
@@ -686,6 +714,7 @@ AC_DEFUN([CHECK_SDL3],
 do_arg_with([SDL3])
 if test "x$with_SDL3" != "xno"; then
   pkg_home([SDL3], [sdl3])
+  brew_home([SDL3], [include/SDL3/SDL.h])
   do_lib_check([SDL3], [${SDL3_HOME}], [SDL3/SDL.h], [SDL_CreateWindow], [HAVE_LIBSDL3], [C])
   # Windows builds link with --static, which skips SDL3's DLL import
   # library unless it is named outright
@@ -716,6 +745,14 @@ AC_DEFUN([CHECK_FONTCONFIG],
 do_arg_with([fontconfig])
 if test "x$with_fontconfig" != "xno"; then
   pkg_home([fontconfig], [fontconfig])
+  # SDL calls this. Homebrew fontconfig matches Homebrew FreeType.
+  # Leave it alone when FreeType came from XQuartz, so Xft does not
+  # link a second FreeType.
+  if test "x$freetype_HOME" != "x/opt/X11" && \
+     test "x$freetype_HOME" != "x/usr/X11" && \
+     test "x$freetype_HOME" != "x/usr/X11R6" ; then
+    brew_home([fontconfig], [include/fontconfig/fontconfig.h])
+  fi
   do_lib_check([fontconfig], [${fontconfig_HOME}], [fontconfig/fontconfig.h], [FcFontMatch], [HAVE_LIBFONTCONFIG], [C])
 fi
 ])

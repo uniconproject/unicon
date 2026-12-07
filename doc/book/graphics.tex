@@ -477,6 +477,21 @@ attribute containing a \texttt{"c"} requests an event when a window
 closure is externally triggered, as in the case when a titlebar
 \texttt{x} button is pressed.
 
+A key release event is a negative integer: for a key whose press is
+reported with the code \textit{c}, the release is $-(c+128)$. For a
+character key \textit{c} is the code of the character, so releasing
+\texttt{f} produces $-230$; for the keys named in
+\texttt{keysyms.icn} it is the key's integer code. MS Windows native
+graphics is an exception for character keys: it reports the release
+by the key's virtual-key code instead of the character. For a letter
+that is the code of the upper case letter (releasing \texttt{f}
+produces $-198$), and for punctuation it depends on the keyboard
+layout. With a \texttt{"k"} in the inputmask it also produces integer
+events for the press of a character key, ahead of the character
+itself, and for the press and release of modifier keys such as Shift.
+A portable program should accept either form of release and ignore
+integer events it does not recognize.
+
 \paragraph{Event Queue Manipulation}
 The event queue is an Unicon list that stores events until the program
 processes them. When a user presses a key, clicks or drags a mouse, or
@@ -591,14 +606,17 @@ when those libraries were found):
 \begin{itemize}\itemsep0pt
 \item \textbf{2D X11} (\texttt{open(..., "g")}): a build that
   includes Xft lists \texttt{Xft} in \texttt{unicon -features}
-  (configure's summary shows \texttt{+XFT}). Text still uses classic
-  core X / XLFD fonts unless the window attribute \texttt{aa} is
-  \texttt{on}. \texttt{aa=on} draws that window with Xft and
-  fontconfig; \texttt{aa=off} keeps the classic fonts. The default
-  comes from \texttt{UNICON\_XFT} (\texttt{on}, \texttt{1},
-  \texttt{yes}, or \texttt{true}); unset, \texttt{0}, and
-  \texttt{off} mean \texttt{aa=off}, because Xft metrics do not
-  match the faces existing programs were laid out for. Each window
+  (configure's summary shows \texttt{+XFT}). Text is drawn
+  antialiased, with Xft and fontconfig, when the window attribute
+  \texttt{aa} is \texttt{on}, which is the default;
+  \texttt{aa=off} keeps the classic core X / XLFD fonts. Antialiased
+  text keeps the sizes of the classic fonts, so programs laid out for
+  them look the same: for the standard families, bold or italic,
+  unsized or 5 to 72 pixels, the antialiased face takes the classic
+  core font's ascent, descent, \texttt{fwidth} and character widths,
+  whether or not the X server has that core font.
+  \texttt{UNICON\_XFT=off} (or \texttt{0}, \texttt{no},
+  \texttt{false}) makes \texttt{aa=off} the default. Each window
   chooses for itself, including after it is open:
   \texttt{WAttrib("aa=on")}. Unicon sizes stay pixel heights.
   With \texttt{aa=on}, \texttt{Font(w)} returns the string last

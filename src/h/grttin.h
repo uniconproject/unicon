@@ -620,6 +620,27 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
    } while(0)
 #enddef                         /* GRFX_ALLOC */
 
+/*
+ * Change the reference count of a binding, window state, context or
+ * display that other threads may share.  Freeing goes through the
+ * free_ functions, which take the same lock.
+ */
+#begdef GRFX_INCREF(var)
+   do {
+      winrsc_lock();
+      var->refcount++;
+      winrsc_unlock();
+   } while(0)
+#enddef                         /* GRFX_INCREF */
+
+#begdef GRFX_DECREF(var)
+   do {
+      winrsc_lock();
+      var->refcount--;
+      winrsc_unlock();
+   } while(0)
+#enddef                         /* GRFX_DECREF */
+
 #begdef GRFX_LINK(var, chain)
    do {
       var->next = chain;
@@ -629,11 +650,20 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
    } while(0)
 #enddef                         /* GRFX_LINK */
 
-#begdef GRFX_UNLINK(var, chain)
+/*
+ * Take var off its chain without freeing it.
+ */
+#begdef GRFX_UNCHAIN(var, chain)
    do {
       if (var->previous) var->previous->next = var->next;
       else chain = var->next;
       if (var->next) var->next->previous = var->previous;
+   } while(0)
+#enddef                         /* GRFX_UNCHAIN */
+
+#begdef GRFX_UNLINK(var, chain)
+   do {
+      GRFX_UNCHAIN(var, chain);
       free(var);
    } while(0)
 #enddef                         /* GRFX_UNLINK */

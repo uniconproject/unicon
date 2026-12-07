@@ -21,6 +21,33 @@ int win_highwater = -1;
 #endif                                  /* XWindows */
 
 /*
+ * Threads share bindings, window states, contexts and displays.  Their
+ * lists and reference counts, and the strings a window keeps such as its
+ * label, change under this lock.  SDL graphics uses its own lock, which it
+ * also holds while it presents windows and delivers their events.
+ * Elsewhere the lock is a mutex that a waiting thread holds without
+ * stopping a garbage collection; it must not be held across anything that
+ * allocates in the heap or waits for events, and it does not nest.
+ */
+void winrsc_lock()
+   {
+#ifdef SDLGraphics
+   usdl_lock();
+#else                                   /* SDLGraphics */
+   MUTEX_LOCKID_CONTROLLED(MTX_WINRSC);
+#endif                                  /* SDLGraphics */
+   }
+
+void winrsc_unlock()
+   {
+#ifdef SDLGraphics
+   usdl_unlock();
+#else                                   /* SDLGraphics */
+   MUTEX_UNLOCKID(MTX_WINRSC);
+#endif                                  /* SDLGraphics */
+   }
+
+/*
  * allocate a window binding structure
  */
 wbp alc_wbinding()
@@ -29,20 +56,33 @@ wbp alc_wbinding()
    CURTSTATE();
 
    GRFX_ALLOC(w, _wbinding);
+   winrsc_lock();
    GRFX_LINK(w, wbndngs);
+   winrsc_unlock();
    return w;
    }
 
 /*
- * free a window binding.
+ * free a window binding.  The last reference keeps it on the list
+ * until its window and context are gone: on X11, closing a window
+ * waits for its DestroyNotify, and handle_misc() finds the window
+ * through this list.  free_window() and free_context() clear the
+ * binding's pointers when they free what they point to.
  */
 void free_binding(wbp w)
    {
-   w->refcount--;
-   if(w->refcount == 0) {
+   int last;
+
+   winrsc_lock();
+   last = (--w->refcount == 0);
+   winrsc_unlock();
+   if (last) {
       if (w->window) free_window(w->window);
       if (w->context) free_context(w->context);
-      GRFX_UNLINK(w, wbndngs);
+      winrsc_lock();
+      GRFX_UNCHAIN(w, wbndngs);
+      winrsc_unlock();
+      free(w);
       }
    }
 

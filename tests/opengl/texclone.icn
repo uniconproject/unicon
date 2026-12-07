@@ -1,0 +1,15 @@
+link glsnap
+# Clone() of a texture gives a window that draws on the texture.
+procedure main()
+   src := open("src","g","size=64,64","bg=white") | stop("open: ",&errortext)
+   w := open("dyn","gl","size=256,256","bg=black") | stop("open: ",&errortext)
+   WAttrib(w,"texmode=on")
+   t := Texture(w,src) | stop("Texture(window) failed")
+   Texcoord(w, 0.0,0.0, 0.0,1.0, 1.0,1.0, 1.0,0.0)
+   FillPolygon(w, -1.0,-1.0,-3.0, -1.0,1.0,-3.0, 1.0,1.0,-3.0, 1.0,-1.0,-3.0)
+   c := Clone(t) | stop("Clone(texture) failed")
+   write(WAttrib(c,"width"), "x", WAttrib(c,"height"))
+   FillRectangle(c,8,8,24,24)
+   EraseArea(c,12,12,8,8)
+   snap(w,"texclone")
+end

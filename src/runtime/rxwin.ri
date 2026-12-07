@@ -658,16 +658,38 @@ int handle_misc(wdp wd, wbp w)
    static int presscount = 0;
    wbp wb;
    wsp ws;
+   wbp held = NULL;
 
-   while ((w != NULL) || XPending(wd->display)) {
+#define release_held() do { \
+   if (held) { free_binding(held); held = NULL; } \
+   } while (0)
 
-      XNextEvent(wd->display, &event);
+   while (1) {
+      if (w != NULL)
+         XNextEvent(wd->display, &event);
+      else {
+         /*
+          * take a pending event, if there is still one: another thread
+          * may take it between XPending() and XNextEvent(), which would
+          * then wait for the next event, maybe forever
+          */
+         XLockDisplay(wd->display);
+         if (!XPending(wd->display)) {
+            XUnlockDisplay(wd->display);
+            break;
+            }
+         XNextEvent(wd->display, &event);
+         XUnlockDisplay(wd->display);
+         }
       evwin = event.xexpose.window;  /* go ahead, criticize all you like */
 
 /* could avoid doing this search every event by handling 1 window at a time */
+      winrsc_lock();                    /* other threads add and drop bindings */
       for (wb = wbndngs; wb; wb=wb->next) {
          ws = wb->window;
 
+         /* skip bindings still being opened, or whose parts are freed */
+         if (ws == NULL || wb->context == NULL) continue;
          if (ws->display == wd) {
             if (ws->win == evwin) break;
             if (ws->iconwin == evwin) break;
@@ -675,6 +697,16 @@ int handle_misc(wdp wd, wbp w)
             if (ws->initialPix == evwin) break;
             }
          }
+      /*
+       * Hold a live binding across the unlock. A binding whose count is
+       * already zero belongs to the thread waiting in free_window() for
+       * DestroyNotify; an extra reference there would free it twice.
+       */
+      if (wb && wb->refcount > 0) {
+         wb->refcount++;
+         held = wb;
+         }
+      winrsc_unlock();
       if (!wb) continue;
       if (evwin == ws->iconwin) {
          switch (event.type) {
@@ -682,10 +714,13 @@ int handle_misc(wdp wd, wbp w)
                if (ws->iconpix)
                   XCopyArea(wd->display, ws->iconpix, ws->iconwin,
                             wd->icongc, 0, 0, ws->iconw, ws->iconh, 3, 3);
-               else
+               else {
+                  winrsc_lock();        /* as in seticonlabel() */
                   XDrawString(wd->display, evwin, wd->icongc, 4,
                               ICON_ASCENT(ws->display) + 2,
                               ws->iconlabel, strlen(ws->iconlabel));
+                  winrsc_unlock();
+                  }
                if (ws->iconic == IconicState)
                   SETEXPOSED(wb);
                break;
@@ -828,11 +863,15 @@ int handle_misc(wdp wd, wbp w)
          case NoExpose:
             break;
          case Expose:
-            if (!handle_exposures(wb, (XExposeEvent *)&event))
+            if (!handle_exposures(wb, (XExposeEvent *)&event)) {
+               release_held();
                return 1;
+               }
+            release_held();
             continue;
          case UnmapNotify:
             wb->window->iconic = IconicState;
+            release_held();
             continue;
          case MapNotify:
             if ((ws->width != DisplayWidth(wd->display, wd->screen)) ||
@@ -840,9 +879,11 @@ int handle_misc(wdp wd, wbp w)
                ws->iconic = NormalState;
             else
                ws->iconic = MaximizedState;
+            release_held();
             continue;
          case ConfigureNotify:
             if (!handle_config(wb, (XConfigureEvent *)&event)) {
+               release_held();
                return 0;
                }
             break;
@@ -856,28 +897,41 @@ int handle_misc(wdp wd, wbp w)
                ret = 1;
             MakeInt(WINDOWCLOSED, &d);
             qevent(ws, &d, 0, 0, 0, 0);
-            if (ws->inputmask & WindowClosureMask)
+            if (ws->inputmask & WindowClosureMask) {
+               release_held();
                return 1;
+               }
 
             SETCLOSED((wbp)wb);
             wclose(wb);
             BlkD(lastEventWin,File)->status &= ~(Fs_Write);
-            if (ret)
+            if (ret) {
+               release_held();
                return 1;
+               }
             else
                break;
             }
          case DestroyNotify:
-            if (!ISZOMBIE(wb)) return -1; /* error #141 */
+            if (!ISZOMBIE(wb)) {
+               release_held();
+               return -1; /* error #141 */
+               }
 
             /*
              * first of all, we are done with this window
              */
 #ifdef HAVE_LIBXFT
+            /*
+             * free_window() may free winDraw at the same time; whichever
+             * thread clears it under the lock frees it.
+             */
+            winrsc_lock();
             if (ws->winDraw) {
                XftDrawDestroy(ws->winDraw);
                ws->winDraw = NULL;
                }
+            winrsc_unlock();
 #endif                                  /* HAVE_LIBXFT */
             ws->win = (Window) NULL;
 
@@ -904,14 +958,25 @@ int handle_misc(wdp wd, wbp w)
                }
             break;
          default:
+            release_held();
             continue;
          }
       if ((w != NULL) &&
           ((evwin == w->window->win) || (evwin == w->window->iconwin))) {
+         release_held();
          return 1;
          }
+      release_held();
       }
-   }
+      /*
+       * The branch above drops its reference on the way out. An icon
+       * window's expose and configure events, which iconpos asks for,
+       * are handled in the other branch and fall through to here.
+       */
+      release_held();
+      }
+   release_held(); /* the loop can stop with the last event's reference */
+#undef release_held
    return 1;
    }
 
@@ -925,9 +990,10 @@ int helper_thread_pollevent(){
 
    wdp wd;
    int hm;
-   for (wd = wdsplys; wd; wd = wd->next) {
+   for (wd = next_display(NULL); wd; wd = next_display(wd)) {
       if ((hm = handle_misc(wd, NULL)) < 1) {
         if (hm == -1){
+          free_display(wd);
           return -1;
           }
          else if (hm == 0) {
@@ -940,6 +1006,16 @@ int helper_thread_pollevent(){
 }
 #endif                                  /* HELPER_THREAD */
 
+#ifdef Concurrent
+/*
+ * pollevent() calls in progress on this thread. The outermost call holds
+ * MTX_POLLEVENT. free_window() waits for DestroyNotify by calling
+ * pollevent() again when handle_misc() drops the last reference to a
+ * window, and that inner call has to read the event while the lock is held.
+ */
+static __thread int pollevent_depth;
+#endif                                  /* Concurrent */
+
 int pollevent()
    {
 #ifndef HELPER_THREAD
@@ -950,14 +1026,20 @@ int pollevent()
 /*   CURTSTATE();
    if (BlkD(k_current, Coexpr)->id>1) return 100000;
 */
-   MUTEX_TRYLOCKID(MTX_POLLEVENT, isbusy);
-
-   if (isbusy) return POLL_INTERVAL;
+   if (pollevent_depth == 0) {
+      MUTEX_TRYLOCKID(MTX_POLLEVENT, isbusy);
+      if (isbusy) return POLL_INTERVAL;
+      }
+   pollevent_depth++;
 #endif                                    /* Concurrent */
-   for (wd = wdsplys; wd; wd = wd->next) {
+   for (wd = next_display(NULL); wd; wd = next_display(wd)) {
       if ((hm = handle_misc(wd, NULL)) < 1) {
         if (hm == -1){
-          MUTEX_UNLOCKID(MTX_POLLEVENT);
+          free_display(wd);
+#ifdef Concurrent
+          if (--pollevent_depth == 0)
+#endif                                    /* Concurrent */
+             MUTEX_UNLOCKID(MTX_POLLEVENT);
           return -1;
           }
          else if (hm == 0) {
@@ -965,7 +1047,10 @@ int pollevent()
             }
          }
       }
-   MUTEX_UNLOCKID(MTX_POLLEVENT);
+#ifdef Concurrent
+   if (--pollevent_depth == 0)
+#endif                                    /* Concurrent */
+      MUTEX_UNLOCKID(MTX_POLLEVENT);
 #endif                                  /* HELPER_THREAD */
 
    return 400;
@@ -1036,11 +1121,53 @@ void scrubcursor(wbp w)
    }
 
 /*
+ * close one of several bindings to a canvas that still has its X window:
+ * drop the reference and destroy the window, once, even when two threads
+ * close bindings of the same canvas.  Returns 0, doing nothing, when this
+ * is the canvas's last reference, so the caller frees the whole canvas;
+ * 1 when done, or -1 on error.
+ */
+static int close_coupling(wsp ws, Display *stddpy)
+   {
+   int coupled, destroy = 0;
+
+   winrsc_lock();
+   coupled = (ws->win && ws->refcount > 1);
+   if (coupled) {
+      ws->refcount--;
+      destroy = !(ws->bits & 1);        /* !ISZOMBIE */
+      ws->bits |= 1;                    /* SETZOMBIE */
+      /* under the lock, so handle_exposures() draws on it no more */
+      if (destroy) {
+#ifdef HAVE_LIBXFT
+         /*
+          * the server frees winDraw's Picture with the window; free it
+          * first, as free_window() does, or freeing it later is an error
+          */
+         if (ws->winDraw) {
+            XftDrawDestroy(ws->winDraw);
+            ws->winDraw = NULL;
+            }
+#endif                                  /* HAVE_LIBXFT */
+         XDestroyWindow(stddpy, ws->win);
+         }
+      }
+   winrsc_unlock();
+   if (!coupled) return 0;
+   if (destroy)
+      XFlush(stddpy);
+   while (ws->win)
+      if (pollevent() == -1) return -1;
+   return 1;
+   }
+
+/*
  * wclose - close a window.  If is a real on-screen window,
  * wait for a DestroyNotify event from the server before returning.
  */
 int wclose(wbp w)
    {
+   int rv;
    wbp tmp_wb;
    wbp p;
    struct wbind_list *wbl, *t, *b;
@@ -1054,26 +1181,37 @@ int wclose(wbp w)
     * Force window to close (turn into a pixmap)
     */
 
-   while (ws->children) {
-      tmp_wb = w->window->children->child;
+   /*
+    * Unlink under the window lock. GRFX_DECREF takes that lock, so the
+    * reference drops happen after it is released.
+    */
+   for (;;) {
+      winrsc_lock();
+      if (!ws->children) {
+         winrsc_unlock();
+         break;
+         }
+      tmp_wb = ws->children->child;
       wbl = ws->children;
+      ws->children = ws->children->next;
+      wbl->next = NULL;
+      winrsc_unlock();
 #ifdef Graphics3D
       if(tmp_wb->window->is_3D)
          release_3d_resources(tmp_wb);
 #endif                                  /* Graphics3D */
-      ws->children = ws->children->next;
-      ws->display->refcount--;
-      tmp_wb->refcount--;
+      GRFX_DECREF(ws->display);
+      GRFX_DECREF(tmp_wb);
       tmp_wb->window->parent=NULL;
-      w->refcount--;
+      GRFX_DECREF(w);
       tmp_wb->window->win = (Window) 0;
       /* added next line */
       SETCLOSED(tmp_wb);
-      wbl->next=NULL;
       free(wbl);
       }
    p = ws->parent;
    if (p) {
+      winrsc_lock();
       t = p->window->children;
       b = NULL;
       while (t) {
@@ -1083,15 +1221,18 @@ int wclose(wbp w)
             else b->next = t->next;
             t->next = NULL;
             t->child = NULL;
-            free(t);
-            w->refcount--;
             break;
             }
          b=t;
          t = t->next;
          }
       ws->parent=NULL;
-      p->refcount--;
+      winrsc_unlock();
+      if (t) {
+         free(t);
+         GRFX_DECREF(w);
+         }
+      GRFX_DECREF(p);
       }
 
 #ifdef Graphics3D
@@ -1099,13 +1240,8 @@ int wclose(wbp w)
       release_3d_resources(w);
 #endif                                  /* Graphics3D */
 
-   if (ws->win && ws->refcount > 1) {
-      SETZOMBIE(w);
-      XDestroyWindow(stddpy, ws->win);
-      XFlush(stddpy);
-      ws->refcount--;
-      while (ws->win)
-         if (pollevent() == -1) return -1;
+   if ((rv = close_coupling(ws, stddpy)) != 0) {
+      if (rv == -1) return -1;
       }
    /*
     * Entire canvas terminates
@@ -1134,7 +1270,7 @@ void wflush(wbp w)
 void wflushall()
    {
    wdp wd;
-   for (wd = wdsplys; wd != NULL; wd = wd->next) {
+   for (wd = next_display(NULL); wd != NULL; wd = next_display(wd)) {
       XFlush(wd->display);
       }
    }
@@ -1146,7 +1282,7 @@ void wsync(wbp w)
    {
    wdp wd;
    if (w == NULL) {
-      for (wd = wdsplys; wd != NULL; wd = wd->next) {
+      for (wd = next_display(NULL); wd != NULL; wd = next_display(wd)) {
          XSync(wd->display, False);
          }
       }
@@ -1362,6 +1498,30 @@ static void setclasshints(wbp w)
       }
    XSetClassHint(wd->display, ws->win, &clhints);
 }
+
+/*
+ * wait for a newly mapped window's first Expose, unless it starts out
+ * iconic.  Returns 1, or -1 on error.  With threads, another thread's
+ * handle_misc() may take that event, so rather than wait in XNextEvent()
+ * for an event that may never come, handle what is pending and look
+ * again every few milliseconds.
+ */
+static int wait_exposed(wbp w)
+   {
+   wsp ws = w->window;
+   wdp wd = ws->display;
+
+   while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
+#ifdef Concurrent
+      if (handle_misc(wd, NULL) == -1) return -1;
+      if (!ISEXPOSED(w))
+         iselect(XConnectionNumber(wd->display), 10);
+#else                                   /* Concurrent */
+      if (handle_misc(wd, w) == -1) return -1;
+#endif                                  /* Concurrent */
+      }
+   return 1;
+   }
 
 /*
  * Create a canvas.
@@ -1595,12 +1755,16 @@ int wmap(wbp w)
          size_hints.min_width = size_hints.max_width = ws->width;
          size_hints.min_height = size_hints.max_height = ws->height;
          }
+      winrsc_lock();                    /* as in setwindowlabel() */
       if (ws->iconlabel == NULL) {
-         if ((ws->iconlabel = salloc(ws->windowlabel)) == NULL)
+         if ((ws->iconlabel = salloc(ws->windowlabel)) == NULL) {
+            winrsc_unlock();
             ReturnErrNum(305, RunError);
+            }
          }
       XSetStandardProperties(stddpy, stdwin, ws->windowlabel, ws->iconlabel,
                              0,0,0, &size_hints);
+      winrsc_unlock();
       XSelectInput(stddpy, stdwin, XMasks(ws->inputmask));
       }
 
@@ -1652,15 +1816,7 @@ int wmap(wbp w)
     */
    CLRZOMBIE(w);
    if (ws->win != (Window) NULL) {
-      int hm;
-      while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
-         if ((hm = handle_misc(wd, w)) < 1) {
-            if (hm == -1) return RunError;
-            else if (hm == 0) {
-               /* how to handle failure? */
-               }
-            }
-         }
+      if (wait_exposed(w) == -1) return RunError;
       }
 
    XSetFunction(stddpy, stdgc, wc->drawop);
@@ -1770,27 +1926,33 @@ void warpPointer(wbp w, int x, int y)
    }
 
 /*
- * #@#@ This is a bug
+ * Threads share a window: two must not free the same old label, nor one
+ * free the label the other is reading or giving to the X server.  So a
+ * label changes, and is read, under the window resource lock.
  */
 int seticonlabel(wbp w, char *val)
    {
    wsp ws = w->window;
    wdp wd = ws->display;
+   char *s, *old;
    CURTSTATE();
 
-   if (ws->iconlabel != NULL) free(ws->iconlabel);
-   if ((ws->iconlabel = salloc(val)) == NULL)
+   if ((s = salloc(val)) == NULL)
       ReturnErrNum(305, RunError);
 
+   winrsc_lock();
+   old = ws->iconlabel;
+   ws->iconlabel = s;
    if (wd->display && ws->win) {
-      XSetIconName(wd->display, ws->win, ws->iconlabel);
+      XSetIconName(wd->display, ws->win, s);
       if (ws->iconic == IconicState && !ws->iconpix && ws->iconwin) {
          XClearWindow(wd->display, ws->iconwin);
          XDrawString(wd->display, ws->iconwin, wd->icongc, 4,
-                     ICON_ASCENT(wd) + 2,
-                     ws->iconlabel, strlen(ws->iconlabel));
+                     ICON_ASCENT(wd) + 2, s, strlen(s));
          }
       }
+   winrsc_unlock();
+   if (old != NULL) free(old);
    return Succeeded;
    }
 
@@ -1800,13 +1962,18 @@ int seticonlabel(wbp w, char *val)
 int setwindowlabel(wbp w, char *s)
 {
    wsp ws = w->window;
+   char *t, *old;
    CURTSTATE();
-   if (ws->windowlabel != NULL) free(ws->windowlabel);
-   if ((ws->windowlabel = salloc(s)) == NULL)
+   if ((t = salloc(s)) == NULL)
       ReturnErrNum(305, RunError);
+   winrsc_lock();                       /* as in seticonlabel() */
+   old = ws->windowlabel;
+   ws->windowlabel = t;
    if (ws->display && ws->display->display && ws->win)
       XStoreName(ws->display->display, ws->win,
-         *ws->windowlabel ? ws->windowlabel : " ");    /* empty string fails */
+         *t ? t : " ");                 /* empty string fails */
+   winrsc_unlock();
+   if (old != NULL) free(old);
    return Succeeded;
 }
 
@@ -2826,16 +2993,24 @@ static int handle_exposures(wbp w, XExposeEvent *event)
 
 #endif                                  /* Graphics3D */
       {
-      if (wc->drawop != GXcopy)
-         XSetFunction(stddpy, stdgc, GXcopy);
-      if (wc->clipw >= 0)
-         unsetclip(w);
-      XCopyArea(stddpy, stdpix, stdwin, stdgc, event->x,event->y,
-                event->width,event->height, event->x,event->y);
-      if (wc->clipw >= 0)
-         setclip(w);
-      if (wc->drawop != GXcopy)
-         XSetFunction(stddpy,stdgc,wc->drawop);
+      /*
+       * the thread that owns the window may be closing it: it destroys
+       * the window under the same lock, after marking it a zombie
+       */
+      winrsc_lock();
+      if (!ISZOMBIE(w) && ws->win) {
+         if (wc->drawop != GXcopy)
+            XSetFunction(stddpy, stdgc, GXcopy);
+         if (wc->clipw >= 0)
+            unsetclip(w);
+         XCopyArea(stddpy, stdpix, stdwin, stdgc, event->x,event->y,
+                   event->width,event->height, event->x,event->y);
+         if (wc->clipw >= 0)
+            setclip(w);
+         if (wc->drawop != GXcopy)
+            XSetFunction(stddpy,stdgc,wc->drawop);
+         }
+      winrsc_unlock();
       }
       }
    return returnval;
@@ -3682,7 +3857,8 @@ int strimage(wbp w,
        *  otherwise allocate new colors
        */
 
-        if (ws->vis->class == TrueColor)
+        if (ws->vis->class == TrueColor) {
+           unsigned long pixel = 0;
            while (iy < height) {
               ix = 0;
               while (ix < width) {
@@ -3693,13 +3869,14 @@ int strimage(wbp w,
                     //count++;
                  }
                  else{
-                    cp = (wclrp) alc_rgbTrueColor(w, r, g, b);
+                    pixel = truecolor_pixel(w, r, g, b);
                     lastr = r; lastg = g; lastb = b;
                  }
-                 XPutPixel(im, ix++, iy, cp->c);
+                 XPutPixel(im, ix++, iy, pixel);
                }
              iy++;
             }
+           }
         else
            while (iy < height) {
               ix = 0;
@@ -3796,9 +3973,9 @@ int getimstr(wbp w,
       /*
        * Sorted pixel values of the colors in use. The image string holds
        * at most DMAXCOLORS of them; the display table can be larger, and
-       * writing past clist or paltbl overflows. Slot 2 is TrueColor
-       * scratch, not a color of this window. A pixel that does not fit
-       * is stored as index 0.
+       * writing past clist or paltbl overflows. Slot 2 is reserved,
+       * not a color of this window. A pixel that does not fit is stored
+       * as index 0.
        */
       ncolors = 0;
       for (cp = wd->colors; cp < wd->colors + wd->numColors &&
@@ -4012,13 +4189,10 @@ int getpixel_init(wbp w, struct imgmem *imem)
    return Succeeded;
    }
 
-static wclrp lastcp;
-
 int getpixel_term(wbp w, struct imgmem *imem)
    {
    if (imem->im != NULL)
       XDestroyImage(imem->im);
-   lastcp = NULL;
    return Succeeded;
    }
 
@@ -4042,12 +4216,12 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
       c = colorcell.pixel = XGetPixel(imem->im, x - imem->x, y - imem->y);
    *rv = 0xff000000;
 
-   if (lastcp && (lastcp->c == c)) { cp = lastcp; goto foundc; }
-   else
+   /*
+    * A process-wide cache of the last color races two threads reading
+    * pixels, and dangles if the color table is replaced.
+    */
    for (cp = wd->colors ; cp < wd->colors + wd->numColors; cp++) {
       if (cp->c == c) {
-         lastcp = cp;
-      foundc:
          if (cp->type == CLR_MUTABLE)
             *rv = -c - 1;
          else {
@@ -4095,25 +4269,26 @@ int query_rootpointer(XPoint *pp)
    Display *theDisplay;
    Window theWindow;
    Window garbage1, garbage2;
-   int root_x, root_y, win_x, win_y;
+   int root_x, root_y, win_x, win_y, drop;
    unsigned int key_buttons;
    wdp wd;
-   if (wdsplys == NULL) {
-      /*
-       * Initialize the window system
-       */
+   /*
+    * next_display() holds a reference for the caller. A display opened
+    * here is the one later windows reuse, so do not drop that reference:
+    * free_display() would close it and leak the colors and fonts it owns.
+    */
+   drop = 0;
+   if ((wd = next_display(NULL)) == NULL) {
       Protect(wd = alc_display(NULL), return Failed);
-
-      theDisplay = wd->display;
-      theWindow  = DefaultRootWindow(wd->display);
       }
-   else {
-      wd = wdsplys;
-      theDisplay = wd->display;
-      theWindow  = DefaultRootWindow(wd->display);
-      }
+   else
+      drop = 1;
+   theDisplay = wd->display;
+   theWindow  = DefaultRootWindow(wd->display);
    XQueryPointer(theDisplay, theWindow, &garbage1, &garbage2,
                  &root_x, &root_y, &win_x, &win_y, &key_buttons);
+   if (drop)
+      free_display(wd);                    /* drop next_display()'s ref */
    pp->x = root_x;
    pp->y = root_y;
    return Succeeded;
@@ -4323,14 +4498,29 @@ int seticonimage(wbp w, dptr dp)
    wsp ws = w->window;
    wdp wd = ws->display;
    Display *stddpy = wd->display;
+   char *newname, *old;
 
    /*
     * get the preloaded (in another window value) pixmap image
     */
    if (is:file(*dp) && (BlkD(*dp,File)->status & Fs_Window)) {
       wbp x = BlkLoc(*dp)->File.fd.wb;
-      if ((ws->iconimage = salloc(x->window->windowlabel)) == NULL)
+      /*
+       * Other threads may set x's label or read this icon's name;
+       * copy and swap under the lock, free outside it.
+       */
+      winrsc_lock();
+      newname = salloc(x->window->windowlabel ? x->window->windowlabel : "");
+      old = NULL;
+      if (newname) {
+         old = ws->iconimage;
+         ws->iconimage = newname;
+         }
+      winrsc_unlock();
+      if (newname == NULL)
          ReturnErrNum(305, RunError);
+      if (old != NULL)                  /* always malloc'd by salloc() */
+         free(old);
       pix = XCreatePixmap(stddpy, DefaultRootWindow(stddpy),
                           x->window->width, x->window->height,
                           DefaultDepth(stddpy,wd->screen));
@@ -4358,13 +4548,17 @@ int seticonimage(wbp w, dptr dp)
       if (!cnv:C_string(*dp,tmp))
          ReturnErrVal(103, *dp, RunError);
 
-      if ((ws->iconimage != NULL) && strcmp(ws->iconimage, ""))
-        free(ws->iconimage);
-      if ((ws->iconimage = salloc(tmp)) == NULL)
+      if ((newname = salloc(tmp)) == NULL)
          ReturnErrNum(305, RunError);
+      winrsc_lock();            /* as above */
+      old = ws->iconimage;
+      ws->iconimage = newname;
+      winrsc_unlock();
+      if (old != NULL)
+         free(old);
       if (ws->iconwin == (Window) NULL) makeIcon(w,0,0);
       else {
-         pix = loadimage(w, ws->iconimage, &height, &width, 0, &status);
+         pix = loadimage(w, newname, &height, &width, 0, &status);
          if (pix == (Pixmap) NULL)
             return Failed;
          XCopyArea(stddpy, pix, ws->iconwin, wd->icongc,
@@ -4760,6 +4954,7 @@ int walert(wbp w, int volume)
 
 int children_close(wbp w)
    {
+   int rv;
    wbp tmp_wb;
    struct wbind_list *wbl;
    wsp ws = w->window;
@@ -4772,24 +4967,25 @@ int children_close(wbp w)
     * Force window to close (turn into a pixmap)
     */
 
-        while (ws->children) {
+        for (;;) {
+                winrsc_lock();
+                if (!ws->children) {
+                   winrsc_unlock();
+                   break;
+                   }
                 tmp_wb = ws->children->child;
                 wbl = ws->children;
                 ws->children = ws->children->next;
+                wbl->next = NULL;
+                winrsc_unlock();
                 children_close(tmp_wb);
-                ws->refcount--;
-                wbl->next=NULL;
+                GRFX_DECREF(ws);
                 free(wbl);
         }
 
    SETCLOSED(w);
-   if (ws->win && ws->refcount > 1) {
-      SETZOMBIE(w);
-      XDestroyWindow(stddpy, ws->win);
-      XFlush(stddpy);
-      ws->refcount--;
-      while (ws->win)
-         if (pollevent() == -1) return -1;
+   if ((rv = close_coupling(ws, stddpy)) != 0) {
+      if (rv == -1) return -1;
       }
    /*
     * Entire canvas terminates
@@ -4798,8 +4994,8 @@ int children_close(wbp w)
       free_xcolors(w, 2);
       free_xcolors(w, 1);
 /*      free_window(ws);  */
-      w->window->display->refcount--;
-      w->window->display->refcount--;
+      GRFX_DECREF(w->window->display);
+      GRFX_DECREF(w->window->display);
       free_binding(w);
       }
 
@@ -5110,15 +5306,7 @@ char my_wmap(wbp w)
    CLRZOMBIE(w);
 
    if (ws->win != (Window) NULL) {
-      int hm;
-      while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
-         if ((hm = handle_misc(wd, w)) < 1) {
-            if (hm == -1) return 0;
-            else if (hm == 0) {
-               /* how to handle failure? */
-               }
-            }
-         }
+      if (wait_exposed(w) == -1) return 0;
       }
 
    XSetFunction(wd->display, wc->gc, wc->drawop);

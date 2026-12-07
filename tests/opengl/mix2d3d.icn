@@ -1,0 +1,18 @@
+link glsnap
+# 2D output on a 3D window: Fg(), Bg(), EraseArea() and text.
+procedure main()
+   w := open("mix","gl","size=200,200","bg=white") | stop("open: ",&errortext)
+   Fg(w,"red"); DrawCube(w,0,0,-3,0.4)
+   WAttrib(w,"dim=2")
+   Fg(w,"blue"); FillRectangle(w,10,10,40,40)
+   GotoXY(w,60,30); writes(w,"blue")
+   WAttrib(w,"dim=3")
+   snap(w,"mix2d3d_a")
+   Bg(w,"yellow")
+   EraseArea(w)
+   snap(w,"mix2d3d_b")
+   WAttrib(w,"dim=2")
+   FillRectangle(w,150,150,40,40)
+   WAttrib(w,"dim=3")
+   snap(w,"mix2d3d_c")
+end

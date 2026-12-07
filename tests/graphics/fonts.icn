@@ -1,0 +1,90 @@
+#
+# Antialiased text must take exactly the room the classic core X fonts
+# give it, so programs laid out for those fonts look the same with aa on.
+#
+# For each standard family and size, the font is loaded with aa=on and
+# its fwidth, fheight, ascent, descent and the TextWidth of a sample must
+# be the classic core font's, below.  Xft and SDL graphics take them from
+# the table of core font metrics (src/common/corefont.c), so they hold
+# whatever fonts the X server or the system has.
+#
+# Not on MS Windows: programs there were laid out for the fonts of MS
+# Windows graphics, and SDL graphics has those instead; see winfonts.icn.
+#
+global w, sample
+
+procedure main()
+   local g, m
+   w := open("fonts", "g", "size=300,60", "canvas=hidden") | stop("no window")
+   WAttrib(w, "aa=on") | stop("aa=on failed")
+   sample := "Hamburgefonts 0123"
+   every g := !golden() do {
+      writes(left(g[1], 16), show(g[2]))
+      if not (m := metrics(g[1])) then write(" MISMATCH no font")
+      else if same(m, g[2]) then write(" ok")
+      else write(" MISMATCH ", show(m))
+      }
+   close(w)
+end
+
+# fwidth, fheight, ascent, descent and TextWidth of spec, or fail
+procedure metrics(spec)
+   Font(w, spec) | fail
+   return [WAttrib(w, "fwidth"), WAttrib(w, "fheight"), WAttrib(w, "ascent"),
+           WAttrib(w, "descent"), TextWidth(w, sample)]
+end
+
+procedure same(a, b)
+   local i
+   every i := 1 to *a do
+      if a[i] ~= b[i] then fail
+   return
+end
+
+procedure show(m)
+   return m[1] || "x" || m[2] || " a" || m[3] || " d" || m[4] || " tw" || m[5]
+end
+
+#
+# fwidth, fheight, ascent, descent and the TextWidth of the sample, as
+# the misc, 75dpi and 100dpi core X fonts give them.
+#
+procedure golden()
+   return [
+      ["fixed",           [6, 13, 11, 2, 108]],
+      ["fixed,10",        [6, 10, 8, 2, 108]],
+      ["fixed,12",        [7, 13, 11, 2, 126]],
+      ["fixed,14",        [7, 14, 12, 2, 126]],
+      ["fixed,18",        [9, 18, 14, 4, 162]],
+      ["fixed,24",        [12, 24, 22, 2, 216]],
+      ["fixed,bold",      [7, 14, 12, 2, 126]],
+      ["mono",            [8, 16, 13, 3, 144]],
+      ["mono,10",         [6, 11, 9, 2, 108]],
+      ["mono,12",         [7, 13, 11, 2, 126]],
+      ["mono,14",         [8, 16, 13, 3, 144]],
+      ["mono,18",         [11, 19, 16, 3, 198]],
+      ["mono,24",         [14, 27, 22, 5, 252]],
+      ["mono,bold",       [8, 16, 13, 3, 144]],
+      ["typewriter",      [9, 14, 11, 3, 162]],
+      ["typewriter,10",   [6, 10, 8, 2, 108]],
+      ["typewriter,12",   [7, 13, 10, 3, 126]],
+      ["typewriter,14",   [9, 14, 11, 3, 162]],
+      ["typewriter,18",   [11, 18, 14, 4, 198]],
+      ["typewriter,24",   [15, 24, 19, 5, 270]],
+      ["typewriter,bold", [9, 15, 11, 4, 162]],
+      ["sans",            [14, 16, 13, 3, 131]],
+      ["sans,10",         [11, 12, 10, 2, 99]],
+      ["sans,12",         [12, 14, 11, 3, 115]],
+      ["sans,14",         [14, 16, 13, 3, 131]],
+      ["sans,18",         [18, 21, 16, 5, 171]],
+      ["sans,24",         [25, 27, 22, 5, 228]],
+      ["sans,bold",       [15, 16, 13, 3, 142]],
+      ["serif",           [13, 15, 12, 3, 120]],
+      ["serif,10",        [10, 12, 9, 3, 87]],
+      ["serif,12",        [12, 14, 11, 3, 105]],
+      ["serif,14",        [13, 15, 12, 3, 120]],
+      ["serif,18",        [18, 19, 15, 4, 155]],
+      ["serif,24",        [23, 26, 20, 6, 209]],
+      ["serif,bold",      [14, 15, 12, 3, 126]]
+      ]
+end

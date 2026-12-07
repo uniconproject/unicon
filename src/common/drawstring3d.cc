@@ -7,7 +7,13 @@
 #include <stdlib.h>
 
 #if HAVE_LIBGL && HAVE_LIBFTGL
+#if defined(__APPLE__) && defined(SDLGraphics)
+/* Apple deprecated OpenGL. The C build silences this the same way. */
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl.h>
+#else                                   /* __APPLE__ && SDLGraphics */
 #include <GL/gl.h>
+#endif                                  /* __APPLE__ && SDLGraphics */
 #include <FTGL/ftgl.h>
 
 static FTFont *fonts;

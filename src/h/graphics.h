@@ -251,6 +251,7 @@ typedef struct _wfont {
 #ifdef HAVE_LIBXFT
   XftFont     * xft;                    /* set only while UNICON_XFT is on */
   int           core;                   /* xft laid out as core font, or 0 */
+  int           lift;                   /* xft glyphs drawn this much higher */
 #endif                                  /* HAVE_LIBXFT */
 #endif                                  /* XWindows */
 #ifdef MSWindows

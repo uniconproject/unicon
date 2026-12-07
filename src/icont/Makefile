@@ -50,7 +50,7 @@ $(UNICONWT) $(WICONTEXE): $(UNICONT) ../../rt/lib/libucommon.a common
 	$(MAKE) NTCONSOLE="-DMSWindows" $(UNICONWT)-relink
 
 .PHONY: $(UNICONWT)-relink
-$(UNICONWT)-relink: $(OBJS)
+$(UNICONWT)-relink: $(OBJS) $(WOBJS)
 	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(LIBS) $(WGLIBS)
 	$(CP) $(UNICONWT)$(EXE) ../../bin
 
@@ -60,7 +60,7 @@ $(UNICONT) $(ICONTEXE):		 $(OBJS) ../../rt/lib/libucommon.a
 		$(CP) $(PGMS) ../../bin
 		$(STRIP) ../../bin/$(PGMS)
 
-$(UNICONWT) $(WICONTEXE): $(OBJS) ../../rt/lib/libucommon.a common
+$(UNICONWT) $(WICONTEXE): $(OBJS) $(WOBJS) ../../rt/lib/libucommon.a common
 	$(CC) -Wl,--subsystem,windows $(LDFLAGS) -o $(UNICONWT) -mwindows $(OBJS) $(WOBJS)  -lucommon -lwuconsole -lwinmm $(LIBS) $(WGLIBS)
 	$(CP) $(UNICONWT)$(EXE) ../../bin
 endif
@@ -68,7 +68,9 @@ endif
 common: $(COBJS) ../common/dconsole.$(O)
 #	cd ../common && $(MAKE) $(ICOBJS) CONSOLE=$(CONSOLE) DCONSOLE=../common/dconsole.o
 
-../common/dconsole.$(O):
+# No prerequisites would leave an existing dconsole.o up to date forever,
+# so wicont kept linking an object that predates NARthreads.
+../common/dconsole.$(O): ../common/dconsole.c
 	$(MAKE) -C ../common dconsole.$(O)
 
 $(OBJS):   ../h/define.h ../h/config.h ../h/cpuconf.h ../h/gsupport.h \

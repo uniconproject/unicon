@@ -1,0 +1,46 @@
+#
+# Threads that look up colors in different palettes at the same time.
+# Every thread must get the same color for a key that one thread alone
+# gets: looking up one palette must not change the colors of another.
+#
+
+global pals, ref, wrong
+
+procedure worker(id, rounds)
+   local i, p, k, keys, bad
+   bad := 0
+   every i := 1 to rounds do {
+      p := pals[(id + i) % *pals + 1]
+      keys := PaletteChars(p)
+      every k := keys[1 to *keys by 3] do
+         if PaletteColor(p, k) ~== ref[p][k] then
+            bad +:= 1
+      }
+   wrong[id] := bad
+end
+
+procedure main()
+   local p, k, i, threads, bad, n
+
+   pals := ["c1", "c2", "c3", "c4", "c5", "c6", "g2", "g16", "g64", "g256"]
+
+   # The colors one thread alone sees, the answers for every thread.
+   ref := table()
+   every p := !pals do {
+      ref[p] := table()
+      every k := !PaletteChars(p) do
+         ref[p][k] := PaletteColor(p, k)
+      }
+
+   n := 4
+   wrong := list(n, 0)
+   threads := []
+   every i := 1 to n do
+      put(threads, thread worker(i, 60))
+   every wait(!threads)
+   bad := 0
+   every bad +:= !wrong
+
+   write("palette colors seen by ", n, " threads at once: ",
+         if bad = 0 then "ok" else "FAIL (" || bad || " wrong)")
+end

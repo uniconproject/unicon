@@ -157,7 +157,7 @@
             if (Offset(x) > 0 &&
                 (BlkLoc(x)->Realarray.title == T_Realarray ||
                  BlkLoc(x)->Intarray.title == T_Intarray)) {
-               if (ArrayAsgn(&x, &y) == Failed)
+               if (ArrayAsgn(&x, (const dptr)&y) == Failed)
                   fail;
                }
             else

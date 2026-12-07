@@ -39,7 +39,7 @@ static int xft_fixed_px;
 
 static int xft_ready;
 
-static int xft_env_on(char *s)
+static int xft_env_off(char *s)
 {
    char buf[8];
    int i;
@@ -52,13 +52,15 @@ static int xft_env_on(char *s)
    if (s[i] != '\0')
       return 0;
    buf[i] = '\0';
-   return !strcmp(buf, "1") || !strcmp(buf, "on") ||
-          !strcmp(buf, "yes") || !strcmp(buf, "true");
+   return !strcmp(buf, "0") || !strcmp(buf, "off") ||
+          !strcmp(buf, "no") || !strcmp(buf, "false");
 }
 
 /*
  * Default for a new window's aa attribute. Read once, before the
- * first display loads its default font. Unset, 0, and off keep the
+ * first display loads its default font. Antialiased text is the
+ * default: a font the classic core X fonts have keeps that font's
+ * metrics and widths (see corefont.h).  UNICON_XFT=0 (or off) keeps the
  * classic X fonts. A window can still set aa=on or aa=off itself.
  */
 void xft_init(void)
@@ -68,10 +70,10 @@ void xft_init(void)
    if (xft_ready)
       return;
    xft_ready = 1;
-   unicon_xft = 0;
+   unicon_xft = 1;
    s = getenv("UNICON_XFT");
-   if (s != NULL && xft_env_on(s))
-      unicon_xft = 1;
+   if (s != NULL && xft_env_off(s))
+      unicon_xft = 0;
 }
 
 char *convert_spec(char *s)
@@ -505,7 +507,7 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
          for (i = 0; i < n; i++) {
             cs[i].ucs4 = (unsigned char)str[i];
             cs[i].x = x;
-            cs[i].y = y;
+            cs[i].y = y - wc->font->lift;
             x += corefont_width(cf, (unsigned char)str[i]);
             }
          if (ws->pixDraw != NULL)
@@ -562,7 +564,7 @@ int xft_maxwidth(Display *dpy, XftFont *f, int core)
  * font's own proportion.  Glyphs and advances are not touched.
  */
 void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
-                   int *desc)
+                   int *desc, int *lift)
 {
    char *t;
    int a = f->ascent, d = f->descent, want, under;
@@ -571,6 +573,7 @@ void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
 
    *asc = a;
    *desc = d;
+   *lift = 0;
    /*
     * The underscore's depth below the baseline.  A line's cell must
     * reach it: the next line's background is filled from the cell's
@@ -580,13 +583,24 @@ void xft_trim_cell(Display *dpy, XftFont *f, char *name, int *asc,
    under = (int)e.height - (int)e.y;
    if ((t = strstr(name, XFT_CORE_TAG)) != NULL &&
        (cf = corefont_get(atoi(t + strlen(XFT_CORE_TAG)))) != NULL) {
-      /* the core X font's cell, reaching down to the underscore */
-      want = cf->ascent + cf->descent;
-      d = cf->descent;
-      if (under > d && under < want)
-         d = under;
-      *asc = want - d;
-      *desc = d;
+      /*
+       * The core X font's cell, ascent and descent included, so the
+       * baseline sits where it did.  A face whose descenders or
+       * underscore reach below the core font's descent is drawn that
+       * much higher, so that they stay inside the cell.
+       */
+      FcChar8 ch;
+      int c;
+
+      *asc = cf->ascent;
+      *desc = cf->descent;
+      for (c = 33; c < 127; c++) {
+         ch = (FcChar8)c;
+         XftTextExtents8(dpy, f, &ch, 1, &e);
+         if (e.height > 0 &&
+             (int)e.height - (int)e.y - cf->descent > *lift)
+            *lift = (int)e.height - (int)e.y - cf->descent;
+         }
       return;
       }
    if ((t = strstr(name, XFT_CELL_TAG)) == NULL) {

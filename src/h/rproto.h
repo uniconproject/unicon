@@ -517,6 +517,8 @@ int checkOpenConsole( FILE *w, char *s );
     */
    wcp  alc_context     (wbp w);
    wbp  alc_wbinding    (void);
+   void winrsc_lock     (void);
+   void winrsc_unlock   (void);
    wsp  alc_winstate    (void);
    int  atobool         (char *s);
    void c_push          (dptr l,dptr val);  /* in fstruct.r */
@@ -531,6 +533,7 @@ int checkOpenConsole( FILE *w, char *s );
    char *getselection   (wbp w, char *buf);
    void gotorc          (wbp w,int r,int c);
    void gotoxy          (wbp w, int x, int y);
+   void palfree         (void);
    struct palentry *palsetup(int p);
    int  palnum          (dptr d);
    int  parsecolor      (wbp w, char *s, long *r, long *g, long *b, long *a);
@@ -712,6 +715,7 @@ int checkOpenConsole( FILE *w, char *s );
       int       handle_misc             (wdp display, wbp w);
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
+      wdp       next_display            (wdp wd);
       wfp       alc_font                (wbp w, char **s);
       wfp       tryfont                 (wbp w, char *s, int use_xft);
       wclrp     alc_rgb                 (wbp w, char *s, unsigned int r,
@@ -719,7 +723,7 @@ int checkOpenConsole( FILE *w, char *s );
                                            int is_iconcolor);
       wclrp     alc_rgb2                (wbp w, char *s, unsigned int r,
                                            unsigned int g, unsigned int b);
-      wclrp     alc_rgbTrueColor        (wbp w,unsigned long r,
+      unsigned long truecolor_pixel     (wbp w, unsigned long r,
                                            unsigned long g, unsigned long b);
       int       alc_centry              (wdp wd);
       int       buckinsert              (wdp wd, wclrp wc);
@@ -745,7 +749,7 @@ int checkOpenConsole( FILE *w, char *s );
       void      xft_fit_fixed           (Display *dpy, int scr);
       XftFont  *xft_open                (Display *dpy, int scr, char *name);
       void      xft_trim_cell           (Display *dpy, XftFont *f, char *name,
-                                         int *asc, int *desc);
+                                         int *asc, int *desc, int *lift);
       int       xft_maxwidth            (Display *dpy, XftFont *f, int core);
       int       xft_core                (char *name);
 #endif                                  /* HAVE_LIBXFT */
@@ -943,6 +947,7 @@ int checkOpenConsole( FILE *w, char *s );
       /* the console window of the GUI build */
       void waitkey(FILE *w);
       void closelog();
+      int playmedia             (wbp w, char *s);
 #endif                          /* SDLWindows */
 
 #endif                                  /* Graphics */

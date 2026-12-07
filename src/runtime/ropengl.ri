@@ -2469,10 +2469,15 @@ int imagestr(wbp w, char* str)
    else if (c != 'c' || p < 1 || p > 6) /* validate color number */
       return Failed;
 
-   /* Scan the image to see which colors are needed. */
+   /*
+    * Scan the image to see which colors are needed.  Threads share the
+    * palette's table, so mark them in a copy.
+    */
    e = palsetup(p);
    if (e == NULL)
       return Failed;
+   memcpy(pal, e, sizeof(pal));
+   e = pal;
    for (i = 0; i < 256; i++)
       e[i].used = 0;
    nchars = 0;
@@ -2494,8 +2499,7 @@ int imagestr(wbp w, char* str)
 
    height = nchars/width;
 
-   /* the palette's colors are linear: gamma correct a copy */
-   memcpy(pal, e, sizeof(pal));
+   /* the palette's colors are linear: gamma correct them in the copy */
    gldisplaypal(w, pal);
    i = textureimg(w, width, height, pal, s, (word)(z-s));
    if (i == Succeeded)
@@ -3848,24 +3852,11 @@ int copyareaToTex2D(wbp w2d, GLubyte *tex, int x, int y,
          tex[l+1] = GREEN(c);
          tex[l+2] = BLUE(c);
 #else                                   /* XWindows */
-         char *s2, strout[50];
-         long rv;
-
-         if (getpixel(w2d, x + i, y + j, &rv, strout, &imem) == Failed) {
-            getpixel_term(w2d, &imem);
-            return Failed;
-            }
-
-         /* parse string to get pixel values */
-         s2 = strout;
-         while(isspace(*s2)) s2++;
-         tex[l] = atoi(s2)/256;
-         while(isdigit(*s2)) s2++;
-         s2++;
-         tex[l+1] = atoi(s2)/256;
-         while (isdigit(*s2)) s2++;
-         s2++;
-         tex[l+2] = atoi(s2)/256;
+         /* the colors as shown; Pixel() gives the colors asked for */
+         COLORREF cr = imem.crp[j * width + i];
+         tex[l] = RED(cr);
+         tex[l+1] = GREEN(cr);
+         tex[l+2] = BLUE(cr);
 #endif                                  /* XWindows */
          l = l + 3;
          }

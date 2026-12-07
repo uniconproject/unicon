@@ -142,8 +142,10 @@ dnf install libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-
 
 `libXft` links antialiased 2D X11 text (`Xft` in `unicon -features`;
 fontconfig comes along as an Xft dependency). A window uses it when
-its `aa` attribute is `on` (`WOpen("aa=on")` or `WAttrib("aa=on")`).
-The default is off unless `UNICON_XFT=on`. `./configure --without-Xft`
+its `aa` attribute is `on`, which is the default; antialiased text keeps
+the sizes and layout of the classic core X fonts. `aa=off` in a window,
+or `UNICON_XFT=off` for a whole program, keeps the core X fonts.
+`./configure --without-Xft`
 leaves it out of the binary. FreeType rasterizes TrueType/OpenType
 fonts for OpenGL graphics and is also used under Xft. See the Fonts
 section of the Unicon book (Chapter 7) and UTR 21/22.
@@ -168,14 +170,14 @@ explicitly set the compiler as follows:
 ```
 ./configure CC=clang CXX=clang++
 ```
-For the graphics facilities of Unicon, install SDL3 and FreeType, for example
+For the graphics facilities of Unicon, install SDL3, FreeType, JPEG, and PNG, for example
 with Homebrew:
 ```
-brew install pkg-config sdl3 freetype
+brew install pkg-config sdl3 freetype jpeg-turbo libpng
 ```
 configure then builds the native SDL graphics backend, 2D and 3D (through
 Apple's OpenGL framework); no X server is needed.
-Other ways to install SDL3 and FreeType are in
+Other ways to install SDL3, FreeType, JPEG, and PNG are in
 [SDL graphics](doc/sdl-graphics.md).
 Without SDL3, configure falls back to X11, which needs the XQuartz package from
 https://www.xquartz.org/. `./configure --disable-sdl-graphics` asks for X11

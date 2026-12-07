@@ -1,14 +1,14 @@
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
-# colors, events, text, image file round trips, and 3D.  The other programs
-# here (gpxtest.icn and friends) are run by hand; see README.
+# colors, events, text, font sizes and image file round trips.  3D tests
+# are in ../opengl.  The other programs here (gpxtest.icn and friends) are
+# run by hand; see README.
 #
 # SDL graphics runs them on SDL's offscreen video driver, so it needs no
-# display; 3D there needs EGL, which Linux has.  X11 needs a display:
-# $DISPLAY when it is set, or else, where xvfb-run is installed, a private
-# Xvfb server for each test.  3D needs GLX there; Mesa provides it in
-# software.  MS Windows graphics runs the 2D tests on the desktop.  Other
-# builds, and X11 with no display at all, skip the suite.
+# display.  X11 needs a display: $DISPLAY when it is set, or else, where
+# xvfb-run is installed, a private Xvfb server for each test.  MS Windows
+# graphics runs the tests on the desktop.  Other builds, and X11 with no
+# display at all, skip the suite.
 #
 
 include ../Makedefs
@@ -18,38 +18,46 @@ GFXTESTS = gfxbasic gfxtext imgrw
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
 
+# Xft and SDL graphics give antialiased text the classic core font sizes.
+# On MS Windows the sizes to keep are those of MS Windows graphics, which
+# SDL graphics has there too.
+ifneq ($(findstring ;MS Windows NT;,$(UCFEAT)),)
+GFXTESTS += winfonts
+else
+ifneq ($(findstring ;Xft;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT)),)
+GFXTESTS += fonts
+endif
+endif
+
+# graphics from several threads at once, where threads run at once; not
+# on MS Windows graphics, whose window lists and labels have no lock yet
+ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
+THRTESTS = gfxthreads
+endif
+
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS)
-# 3D on the offscreen driver needs EGL, as on Linux
-ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
-ifeq ($(filter Darwin Windows,$(TOS)),)
-TARGETS += gl3d
-endif
-endif
+TARGETS = $(GFXTESTS) $(THRTESTS)
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 # the .wstd results are MS Windows graphics'; SDL's on MS Windows are .std
 NOWSTD = yes
 endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
-ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
-GFXTESTS += gl3d
-endif
 ifneq ($(DISPLAY),)
-TARGETS = $(GFXTESTS)
+TARGETS = $(GFXTESTS) $(THRTESTS)
 TEST_ENV = $(TIMEOUT)
 else
 ifneq ($(shell command -v xvfb-run 2>/dev/null),)
-TARGETS = $(GFXTESTS)
+TARGETS = $(GFXTESTS) $(THRTESTS)
 TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif
 endif
 
-# Pixel() does not read a 3D window on MS Windows, so no gl3d there
+# MS Windows graphics draws on the desktop
 ifneq ($(findstring ;MS Windows;,$(UCFEAT)),)
 TARGETS = $(GFXTESTS)
 TEST_ENV = $(TIMEOUT)

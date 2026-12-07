@@ -107,6 +107,19 @@ $endif
    precheck(_VOIP,              "Voice Over IP")
    precheck(_OVLD,              "operator overloading")
 
+   # $ifdef must see them too: icont replaces a symbol it knows in the
+   # code even when unicon's own preprocessor left it undefined
+$ifdef _XFT
+   precheck(1,                  "Xft")
+$else
+   precheck(&null,              "Xft")
+$endif
+$ifdef _XPM
+   precheck(1,                  "XPM images")
+$else
+   precheck(&null,              "XPM images")
+$endif
+
    write("done")
 end
 

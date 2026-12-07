@@ -7,19 +7,17 @@ link enqueue
 global w, ref
 
 procedure main()
-   local r
+   local r, v, v2
    w := open("gfxbasic", "g", "size=60,40", "canvas=hidden", "bg=white",
              "fg=black") | stop("no window")
    ref := open("ref", "g", "size=1,1", "canvas=hidden") | stop("no window")
    write("size ", WAttrib(w, "width"), "x", WAttrib(w, "height"))
-   # MS Windows graphics has Pixel() report the display's own values; they
-   # are the colors asked for only when no gamma correction is applied
-   if &features == "MS Windows" then
-      every WAttrib(w | ref, "gamma=1.0")
    # the default font, "fixed", has X11's 6x13 cells, as layouts expect
-   # (MS Windows graphics draws it with a system font of its own size)
+   # (on MS Windows it is a system font of its own size, with MS Windows
+   # graphics and with SDL graphics, which has the same fonts there; see
+   # winfonts.icn)
    write("fixed font fits 6x13: ",
-         if &features == "MS Windows" |
+         if &features == "MS Windows NT" |
             (WAttrib(w, "fwidth") = 6 & WAttrib(w, "fheight") <= 13) then "yes"
          else WAttrib(w, "fwidth") || "x" || WAttrib(w, "fheight"))
 
@@ -140,6 +138,18 @@ procedure main()
    e := Event(w)
    write("event ", image(e), " ", &x, ",", &y)
    close(w)
+
+   # a window on the screen closes, alone or with a second binding to it,
+   # instead of waiting forever for the window system.  SDL's offscreen
+   # driver opens no windows on macOS, which has no EGL for it.
+   if not (&features == "MacOS" & getenv("SDL_VIDEODRIVER") == "offscreen")
+   then {
+      v := open("visible", "g", "size=40,30") | stop("no visible window")
+      v2 := Clone(v)
+      close(v2)
+      close(v)
+      }
+   write("visible close: ok")
 end
 
 # the number and bounding box of the pixels of color c
@@ -168,10 +178,12 @@ end
 
 # are two colors the same, to within what a display can show?  That is
 # 8 bits for each of red, green and blue.  X11 gives back the very 8 bits
-# it was given; MS Windows graphics may be one step, which is 257, away.
+# it was given.  MS Windows graphics gives back what it reads from the
+# display, one 8-bit step from the gamma-corrected color at most; undoing
+# the default gamma of 2.2 makes that step up to 2.2 times as wide.
 procedure near(c1, c2)
    local a, b, i, step
-   step := if &features == "MS Windows" then 257 else 3
+   step := if &features == "MS Windows" then 600 else 3
    a := []; c1 ? while put(a, tab(many(&digits))) do move(1)
    b := []; c2 ? while put(b, tab(many(&digits))) do move(1)
    every i := 1 to 3 do

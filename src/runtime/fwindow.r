@@ -232,7 +232,7 @@ function{1} Clone(argv[argc])
 
       if (!child_window) {
         w2->window = w->window;
-        w2->window->refcount++;
+        GRFX_INCREF(w2->window);
       }
 
 
@@ -564,13 +564,13 @@ function{0,1} Couple(w,w2)
              * and up the context's reference count.
              */
             if (rebind(wb_new, BlkLoc(w2)->File.fd.wb) == Failed) fail;
-            wb_new->context->refcount++;
+            GRFX_INCREF(wb_new->context);
             }
          else
             runerr(140, w2);
 
          /* bump up refcount to ws */
-         ws->refcount++;
+         GRFX_INCREF(ws);
          }
       else
          runerr(140, w);
@@ -828,7 +828,7 @@ function{0,1} DrawImage(argv[argc])
       word nchars;
       unsigned char *s, *t, *z;
       struct descrip d;
-      struct palentry *e;
+      struct palentry *e, pal[256];
       OptWindow(w);
 
       /*
@@ -905,11 +905,14 @@ function{0,1} DrawImage(argv[argc])
          fail;
 
       /*
-       * Scan the image to see which colors are needed.
+       * Scan the image to see which colors are needed.  Threads share the
+       * palette's table, so mark them in a copy.
        */
       e = palsetup(p);
       if (e == NULL)
          runerr(305);
+      memcpy(pal, e, sizeof(pal));
+      e = pal;
       for (i = 0; i < 256; i++)
          e[i].used = 0;
       nchars = 0;
@@ -3018,11 +3021,6 @@ function{0,1} WinAssociate(ext)
       return string(l, s);
       }
 end
-#else                                   /* MSWindows || SDLWindows */
-MissingFunc1(WinAssociate)
-#endif                                  /* MSWindows || SDLWindows */
-
-#ifdef MSWindows
 
 "WinPlayMedia(w,x[]) - play a multimedia resource"
 
@@ -3045,7 +3043,12 @@ function{0,1} WinPlayMedia(argv[argc])
       return nulldesc;
       }
 end
+#else                                   /* MSWindows || SDLWindows */
+MissingFunc1(WinAssociate)
+MissingFuncV(WinPlayMedia)
+#endif                                  /* MSWindows || SDLWindows */
 
+#ifdef MSWindows
 
 /*
  * Simple Windows-native pushbutton
@@ -3679,7 +3682,6 @@ function{0,1} WinSaveDialog(argv[argc])
       }
 end
 #else                                   /* MSWindows */
-MissingFuncV(WinPlayMedia)
 MissingFuncV(WinButton)
 MissingFuncV(WinScrollBar)
 MissingFuncV(WinMenuBar)

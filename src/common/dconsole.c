@@ -98,6 +98,18 @@ void init_threadstate(struct threadstate *ts)
 
 }
 
+/*
+ * The window code's MUTEX_LOCKID_CONTROLLED() counts a blocked thread
+ * out of NARthreads and back in.  Never reached here: is_concurrent is 0.
+ */
+AtomicInt NARthreads;
+#ifdef HAVE_C11_ATOMICS
+int narthreads_inc_fast(void)
+{
+   return 1;
+}
+#endif                                  /* HAVE_C11_ATOMICS */
+
 pthread_key_t tstate_key;
 #ifdef HAVE_TLS
 __thread struct threadstate *tls_curtstate;

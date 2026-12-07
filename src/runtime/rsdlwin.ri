@@ -2234,12 +2234,39 @@ static struct ucfont *fixedfont(char *name, int flags, int *sizep)
    }
 
 /*
+ * The window font for a canvas font (NULL if that is), named as it was
+ * asked for.
+ */
+static wfp sdl_newfont(struct ucfont *uf, char *name, int size)
+   {
+   wfp f;
+
+   if (uf == NULL)
+      return NULL;
+   f = calloc(1, sizeof(struct _wfont));
+   if (f == NULL) {
+      uc_font_close(uf);
+      return NULL;
+      }
+   f->refcount = 1;
+   f->name = salloc(name);
+   f->size = size;
+   f->uf = uf;
+   f->ascent = uc_font_ascent(uf);
+   f->descent = uc_font_descent(uf);
+   f->height = f->ascent + f->descent;
+   f->maxwidth = uc_font_maxwidth(uf);
+   return f;
+   }
+
+/*
  * Open the font described by a Unicon font spec ("family,styles,size").
  * The family may also be the path of a TrueType or OpenType file, and
  * "fc:" followed by a fontconfig pattern names a font directly, as it
  * does in the X11 backend with aa=on.  Faces are chosen and sized as
  * that backend's Xft path does (xftsupp.c), so a program's fonts look
- * and measure the same in both.
+ * and measure the same in both.  On MS Windows a family gets the font
+ * that MS Windows graphics gives it instead, for the same reason.
  */
 static wfp sdl_mkfont(char *s)
    {
@@ -2247,7 +2274,6 @@ static wfp sdl_mkfont(char *s)
    int style, size, tp, flags = 0, n;
    const struct corefont *cf = NULL;
    struct ucfont *uf;
-   wfp f;
 
    /*
     * The first word is the family, or a font file.  parsefont()
@@ -2274,8 +2300,19 @@ static wfp sdl_mkfont(char *s)
       if (!parsefont(s, family, &style, &size, &tp))
          return NULL;
       strcpy(name, family);
+#if NT
+      /*
+       * The font MS Windows graphics has for the spec, at its sizes, so
+       * that programs laid out with it keep their layouts (uwinfont.c).
+       */
+      uf = uc_font_open_win(family, style, size, 0);
+      if (size < 0)
+         size = DEFAULTFONTSIZE;
+      goto opened;
+#else                                   /* NT */
       /* laid out as the core X font for the spec, if there is one */
       cf = corefont_find(family, style, size);
+#endif                                  /* NT */
       }
 
    /* the same precedence convert_spec() in xftsupp.c gives the styles */
@@ -2321,23 +2358,8 @@ static wfp sdl_mkfont(char *s)
          flags |= UC_FONT_CELL;
       uf = uc_font_open(name, flags, size, cf);
       }
-   if (uf == NULL)
-      return NULL;
 opened:
-   f = calloc(1, sizeof(struct _wfont));
-   if (f == NULL) {
-      uc_font_close(uf);
-      return NULL;
-      }
-   f->refcount = 1;
-   f->name = salloc(s);
-   f->size = size;
-   f->uf = uf;
-   f->ascent = uc_font_ascent(uf);
-   f->descent = uc_font_descent(uf);
-   f->height = f->ascent + f->descent;
-   f->maxwidth = uc_font_maxwidth(uf);
-   return f;
+   return sdl_newfont(uf, s, size);
    }
 
 static void sdl_freefont(wfp f)
@@ -4134,7 +4156,11 @@ void free_display(wdp wd)
 wcp alc_context(wbp w)
    {
    wcp wc;
+#if NT
+   char fnt[256], *face = NULL;
+#else                                   /* NT */
    char fnt[256], *spec = "fixed";
+#endif                                  /* NT */
    CURTSTATE();
 
    GRFX_ALLOC(wc, _wcontext);
@@ -4154,11 +4180,22 @@ wcp alc_context(wbp w)
    wc->clipw = wc->cliph = -1;
    uc_gc_init(&wc->gc);
 
+#if NT
+   /*
+    * The font MS Windows graphics gives a new window: a fixed-pitch one
+    * with lines 16 pixels high, called "fixed"; ICONFONT names its face
+    * there, not a font spec.
+    */
+   if (getenv_r("ICONFONT", fnt, 255) == 0)
+      face = fnt;
+   wc->font = sdl_newfont(uc_font_open_win(face, 0, 16, 1), "fixed", 16);
+#else                                   /* NT */
    if (getenv_r("ICONFONT", fnt, 255) == 0)
       spec = fnt;
    wc->font = sdl_mkfont(spec);
    if (wc->font == NULL && spec == fnt)
       wc->font = sdl_mkfont("fixed");   /* ICONFONT not found */
+#endif                                  /* NT */
    if (wc->font == NULL) {
       if (*uc_font_error())
          fprintf(stderr, "Unicon graphics: %s\n", uc_font_error());
@@ -4200,12 +4237,30 @@ wcp clone_context(wbp w)
    rv->bg = wc->bg;
    rv->fgname = salloc(wc->fgname ? wc->fgname : "black");
    rv->bgname = salloc(wc->bgname ? wc->bgname : "white");
+#if NT
+   /*
+    * MS Windows graphics opens the font of a clone by its name.  A new
+    * window's font is called "fixed" but is not the font which that name
+    * opens, so a clone of its context gets the other font, and that
+    * font's line height unless the leading was set apart from the font.
+    * Dialogs and much else are laid out with clones, and stay as they
+    * were only if this does the same.
+    */
+   rv->font = sdl_mkfont(wc->font->name);
+   if (rv->font == NULL) {
+      rv->font = wc->font;
+      GRFX_INCREF(rv->font);
+      }
+   rv->leading = (wc->leading == wc->font->height) ? rv->font->height :
+                 wc->leading;
+#else                                   /* NT */
    rv->font = wc->font;
    GRFX_INCREF(rv->font);
+   rv->leading = wc->leading;
+#endif                                  /* NT */
    rv->fillstyle = wc->fillstyle;
    rv->linestyle = wc->linestyle;
    rv->linewidth = wc->linewidth;
-   rv->leading = wc->leading;
    rv->drawop = wc->drawop;
    rv->rgbmode = wc->rgbmode;
    rv->gamma = wc->gamma;

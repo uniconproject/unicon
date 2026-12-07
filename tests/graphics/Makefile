@@ -18,9 +18,15 @@ GFXTESTS = gfxbasic gfxtext imgrw
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
 
-# Xft and SDL graphics give antialiased text the classic core font sizes
+# Xft and SDL graphics give antialiased text the classic core font sizes.
+# On MS Windows the sizes to keep are those of MS Windows graphics, which
+# SDL graphics has there too.
+ifneq ($(findstring ;MS Windows NT;,$(UCFEAT)),)
+GFXTESTS += winfonts
+else
 ifneq ($(findstring ;Xft;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT)),)
 GFXTESTS += fonts
+endif
 endif
 
 # graphics from several threads at once, where threads run at once; not

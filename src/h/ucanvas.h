@@ -175,6 +175,8 @@ struct corefont;
 struct ucfont *uc_font_open(char *family, int flags, int size,
                             const struct corefont *core);
 struct ucfont *uc_font_open_pattern(char *pattern, int *sizep);
+/* on MS Windows: the font MS Windows graphics has for a spec */
+struct ucfont *uc_font_open_win(char *family, int styles, int size, int def);
 void uc_font_close(struct ucfont *f);
 int  uc_font_ascent(struct ucfont *f);
 int  uc_font_descent(struct ucfont *f);

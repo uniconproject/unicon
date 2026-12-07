@@ -32,8 +32,10 @@ A `.mid` or `.rmi` file stops the one `WinPlayMedia()` was already playing.
 
 ## Fonts
 
-Text is always antialiased. Fonts are chosen and sized as the X11 backend
-does with `aa=on` (Xft), so a program measures the same under both:
+Text is always antialiased. On MS Windows the fonts are those of native
+graphics; see [Windows](#windows). Elsewhere fonts are chosen and sized as
+the X11 backend does with `aa=on` (Xft), so a program measures the same
+under both:
 
 - `fixed`, `mono`, `typewriter`, `sans` and `serif` ask fontconfig for the
   same families Xft does. A fontconfig alias named `Unicon fixed`,
@@ -223,6 +225,34 @@ the DLLs instead. A program then needs `SDL3.dll`, `libfreetype-6.dll`,
 and the libraries FreeType loads (HarfBuzz, Brotli, bzip2, libpng, and
 zlib). Keep the UCRT64 `bin` directory on `PATH`, or copy those DLLs
 next to the program.
+
+Programs written for native MS Windows graphics keep their colors and
+their layouts with the SDL backend:
+
+- The default gamma is 2.2, as with native graphics (elsewhere it is
+  X11's 2.2763), so a color name or value gives the same pixel.
+- A font spec gets the font native graphics gives it, from GDI: the
+  window's default font is a fixed-pitch one with lines 16 pixels high
+  (Courier New, 8x16), `mono` is Lucida Console, `typewriter` Courier New,
+  `sans` Arial, `serif` Times New Roman and `fixed` Lucida Sans, and any
+  other family is the installed font of that name, or what GDI picks in
+  its place. A size is the height of a line, 14 if none is given. The
+  ascent, descent, `fwidth`, leading and every text width are the ones
+  native graphics reports, so text windows and dialogs are the size they
+  were. The core X font sizes described under [Fonts](#fonts) do not apply.
+- As with native graphics, a new window's font is called `fixed` but is
+  not the font `Font("fixed")` opens, and `Clone()` gives the clone the
+  latter, with its line height. `ICONFONT` names the face of the default
+  font, not a font spec.
+- Glyphs are GDI's, drawn with the smoothing the system is set to. The
+  colored edges of ClearType come out grey, so text is as dark and as
+  wide as with native graphics but not identical pixel for pixel.
+- A font file (`Font("C:/fonts/x.ttf,12")`) is still opened with FreeType.
+
+Shapes are not drawn as GDI draws them: lines, arcs and fill patterns
+follow X11's rules, as the SDL backend does everywhere, so wide lines
+have square ends where native graphics rounds them. `WAttrib()` gives
+`display`, `pointer` and `depth` as the SDL backend does elsewhere.
 
 SDL3 is packaged for the current UCRT64 GCC. `mingw-w64-ucrt-x86_64-sdl3`
 depends on `mingw-w64-ucrt-x86_64-gcc-libs` from that toolchain, and the

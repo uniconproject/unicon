@@ -44,6 +44,9 @@
 
 #include "../h/ucanvas.h"
 #include "../h/corefont.h"
+#ifdef _WIN32
+#include "../h/uwinfont.h"
+#endif                                  /* _WIN32 */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -1273,7 +1276,11 @@ struct ucfont {
    double px;                           /* pixel size the face is set to */
    const struct corefont *core;         /* laid out as this core X font */
    FT_Face face;
+#ifdef _WIN32
+   struct uwinfont *win;                /* a font of MS Windows; no face */
+#endif                                  /* _WIN32 */
    int ascent, descent, maxwidth;       /* logical pixels */
+   int overhang;                        /* a text is this much wider */
    int lift;                            /* glyphs drawn this much higher */
    struct ucglyph glyphs[256];
    };
@@ -2211,10 +2218,64 @@ static void font_close_l(struct ucfont *f)
       if (*pp == f) { *pp = f->next; break; }
    for (i = 0; i < 256; i++)
       free(f->glyphs[i].bits);
+#ifdef _WIN32
+   if (f->win != NULL)
+      uwinfont_close(f->win);
+   else
+#endif                                  /* _WIN32 */
    FT_Done_Face(f->face);
    free(f->path);
    free(f);
 }
+
+#ifdef _WIN32
+/*
+ * Open the font MS Windows graphics gives a family, parsefont() styles
+ * and a size (negative if none), or with def set the font it gives a
+ * new window, of the face family names if it is not NULL.  The font,
+ * its metrics and its glyphs are GDI's (uwinfont.c), so that programs
+ * laid out for MS Windows graphics keep their layouts.
+ */
+struct ucfont *uc_font_open_win(char *family, int styles, int size, int def)
+{
+   struct ucfont *f;
+   char key[400];
+
+   UCLOCK();
+   font_err[0] = '\0';
+   snprintf(key, sizeof(key), "%s:%x:%s", def ? "windows default" : "windows",
+            (unsigned int)styles, family ? family : "");
+   for (f = fonts; f; f = f->next)
+      if (f->win != NULL && f->size == size && f->scale == dscale &&
+          !strcmp(f->path, key)) {
+         f->refcount++;
+         UCUNLOCK();
+         return f;
+         }
+   if ((f = calloc(1, sizeof(struct ucfont))) != NULL &&
+       (f->path = strdup(key)) != NULL &&
+       (f->win = uwinfont_open(family, styles, size, def, dscale)) != NULL) {
+      f->size = size;
+      f->scale = dscale;
+      f->refcount = 1;
+      f->ascent = uwinfont_ascent(f->win);
+      f->descent = uwinfont_descent(f->win);
+      f->maxwidth = uwinfont_maxwidth(f->win);
+      f->overhang = uwinfont_overhang(f->win);
+      f->next = fonts;
+      fonts = f;
+      }
+   else {
+      snprintf(font_err, sizeof(font_err), "no font found for \"%s\"",
+               family ? family : "a window");
+      if (f != NULL) free(f->path);
+      free(f);
+      f = NULL;
+      }
+   UCUNLOCK();
+   return f;
+}
+#endif                                  /* _WIN32 */
 
 #define UC_FULLHINT 16                  /* device pixels; see glyph() */
 
@@ -2231,6 +2292,14 @@ static struct ucglyph *glyph(struct ucfont *f, unsigned char ch)
     * once the glyph is complete, so a glyph is never seen half made.
     */
    if (g->loaded) return g;
+#ifdef _WIN32
+   if (f->win != NULL) {                /* GDI's advance and glyph */
+      g->advance = uwinfont_advance(f->win, ch);
+      uwinfont_glyph(f->win, ch, &g->w, &g->h, &g->left, &g->top, &g->bits);
+      g->loaded = 1;
+      return g;
+      }
+#endif                                  /* _WIN32 */
    if (f->core != NULL)                 /* laid out as a core X font */
       g->advance = corefont_width(f->core, ch);
    gi = FT_Get_Char_Index(f->face, ch);
@@ -2333,6 +2402,8 @@ static int text_width_l(struct ucfont *f, char *s, int n)
    int w = 0, i;
    for (i = 0; i < n; i++)
       w += glyph(f, (unsigned char)s[i])->advance;
+   if (n > 0)
+      w += f->overhang;
    return w;
 }
 

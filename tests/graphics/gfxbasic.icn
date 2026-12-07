@@ -13,9 +13,11 @@ procedure main()
    ref := open("ref", "g", "size=1,1", "canvas=hidden") | stop("no window")
    write("size ", WAttrib(w, "width"), "x", WAttrib(w, "height"))
    # the default font, "fixed", has X11's 6x13 cells, as layouts expect
-   # (MS Windows graphics draws it with a system font of its own size)
+   # (on MS Windows it is a system font of its own size, with MS Windows
+   # graphics and with SDL graphics, which has the same fonts there; see
+   # winfonts.icn)
    write("fixed font fits 6x13: ",
-         if &features == "MS Windows" |
+         if &features == "MS Windows NT" |
             (WAttrib(w, "fwidth") = 6 & WAttrib(w, "fheight") <= 13) then "yes"
          else WAttrib(w, "fwidth") || "x" || WAttrib(w, "fheight"))
 

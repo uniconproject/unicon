@@ -4292,7 +4292,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
 #elif defined(SDLGraphics)
          /*
           * SDL text is always antialiased, with the faces and sizes the
-          * X11 backend's aa=on uses, so either setting leaves it so.
+          * X11 backend's aa=on uses (on MS Windows, those of MS Windows
+          * graphics), so either setting leaves it so.
           * Accept the words setaa() accepts, so programs written for
           * X11 run unchanged.
           */

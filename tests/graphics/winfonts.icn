@@ -1,0 +1,56 @@
+#
+# On MS Windows, programs are laid out for the fonts MS Windows graphics
+# gives them, and SDL graphics there gives a font spec the same font, so
+# that they stay as they were.  Both must report the same fwidth, fheight,
+# ascent, descent, leading and TextWidth for the font of a new window and
+# for the standard families, which are faces every MS Windows system has:
+# Lucida Console, Courier New, Arial and Times New Roman.
+#
+# ("fixed" asks for Lucida Sans, which is not always installed, so it is
+# checked only against itself.)
+#
+global w, sample
+
+procedure main()
+   local c, spec
+   w := open("winfonts", "g", "size=300,60", "canvas=hidden") |
+      stop("no window")
+   sample := "Hamburgefonts 0123"
+   write(left("(new window)", 20), show(w))
+
+   # a clone of a new window's context has the font named "fixed", which
+   # is not the font of the new window; dialogs are laid out with clones
+   c := Clone(w) | stop("no clone")
+   Font(w, "fixed") | write("font fixed failed")
+   write("clone has the fixed font: ", if show(c) == show(w) then "yes"
+         else show(c) || " is not " || show(w))
+   Uncouple(c)
+
+   every spec := ("mono" | "typewriter" | "sans" | "serif") ||
+                 ("" | ",12" | ",18" | ",24" | ",bold" | ",italic") do {
+      writes(left(spec, 20))
+      if Font(w, spec) then write(show(w)) else write("no font")
+      }
+
+   # text moves the cursor by its width, and a line by the leading
+   Font(w, "sans,18")
+   GotoRC(w, 1, 1)
+   writes(w, sample)
+   write("cursor after text: ",
+         if WAttrib(w, "x") = TextWidth(w, sample) then "ok"
+         else WAttrib(w, "x") || " is not " || TextWidth(w, sample))
+   write(w)
+   write("cursor after line: ",
+         if WAttrib(w, "y") = WAttrib(w, "ascent") + WAttrib(w, "leading")
+         then "ok"
+         else WAttrib(w, "y") || " is not " ||
+              WAttrib(w, "ascent") + WAttrib(w, "leading"))
+   close(w)
+end
+
+# the metrics of the font of window win
+procedure show(win)
+   return WAttrib(win, "fwidth") || "x" || WAttrib(win, "fheight") ||
+          " a" || WAttrib(win, "ascent") || " d" || WAttrib(win, "descent") ||
+          " l" || WAttrib(win, "leading") || " tw" || TextWidth(win, sample)
+end

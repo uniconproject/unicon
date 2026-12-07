@@ -93,11 +93,17 @@
 #define NUMCURSORSYMS       78
 
 /*
- * The value the X11 backend computes from Xlib's answer for the color
+ * On MS Windows, the value MS Windows graphics uses (mswin.h), so that a
+ * program has the colors there that it has with that.  Elsewhere, the
+ * value the X11 backend computes from Xlib's answer for the color
  * "RGBi:.5/.5/.5"; using exactly the same value keeps every color the
  * same as under X11.
  */
+#if NT
+#define GammaCorrection 2.2
+#else                                   /* NT */
 #define GammaCorrection 2.276302720044383
+#endif                                  /* NT */
 
 /*
  * Geometry types used by the window-system independent code.

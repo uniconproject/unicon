@@ -17,6 +17,18 @@ Libraries outside the compiler's default search path are passed as
 
 On Windows the SDL backend does not provide the functions that only the
 native backend has, such as `WinButton()` and `WinOpenDialog()`.
+`WinAssociate()` and `WinPlayMedia()` do not depend on the native backend
+and are available. `_MS_WINDOWS` and `_WIN32` are defined only with native
+graphics, so a program that plays sound with either backend tests
+`_MS_WINDOWS_NT`:
+
+```
+$ifdef _MS_WINDOWS_NT
+   WinPlayMedia("fire.wav")
+$endif
+```
+
+A `.mid` or `.rmi` file stops the one `WinPlayMedia()` was already playing.
 
 ## Fonts
 

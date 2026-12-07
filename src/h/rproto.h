@@ -947,6 +947,7 @@ int checkOpenConsole( FILE *w, char *s );
       /* the console window of the GUI build */
       void waitkey(FILE *w);
       void closelog();
+      int playmedia             (wbp w, char *s);
 #endif                          /* SDLWindows */
 
 #endif                                  /* Graphics */

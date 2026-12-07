@@ -4409,3 +4409,47 @@ char my_wmap(wbp w)
    {
    return wmap(w) == Succeeded;
    }
+
+#ifdef SDLWindows
+#passthru #include <mmsystem.h>
+
+/*
+ * WinPlayMedia() under SDL graphics on MS Windows.  As in the native
+ * backend, a .wav file is played without waiting for it to end, a .mid or
+ * .rmi file is played by the MIDI sequencer, and any other string is an
+ * MCI command.
+ *
+ * The native backend has the sequencer notify its window when the file
+ * ends, and the window closes the device.  SDL owns the window procedure
+ * here, so the device has an alias instead and is closed when the next
+ * MIDI file is played; a new file therefore stops one that is playing.
+ */
+int playmedia(wbp w, char *s)
+   {
+   if (strstr(s, ".wav") || strstr(s, ".WAV")) {
+      sndPlaySound(s, SND_ASYNC);
+      return Succeeded;
+      }
+   else if (strstr(s, ".mid") || strstr(s, ".MID") ||
+            strstr(s, ".rmi") || strstr(s, ".RMI")) {
+      char cmd[MAX_PATH + 64];
+
+      /* the file name is quoted in the command */
+      if (strlen(s) >= MAX_PATH || strchr(s, '"'))
+         return Failed;
+      mciSendString("close uniconmidi", NULL, 0, NULL);
+      sprintf(cmd, "open \"%s\" type sequencer alias uniconmidi", s);
+      if (mciSendString(cmd, NULL, 0, NULL))
+         return Failed;
+      if (mciSendString("play uniconmidi", NULL, 0, NULL)) {
+         mciSendString("close uniconmidi", NULL, 0, NULL);
+         return Failed;
+         }
+      return Succeeded;
+      }
+   /* Interpret as an MCI command string */
+   if (mciSendString(s, NULL, 0, NULL))
+      return Failed;
+   return Succeeded;
+   }
+#endif                                  /* SDLWindows */

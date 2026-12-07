@@ -3021,11 +3021,6 @@ function{0,1} WinAssociate(ext)
       return string(l, s);
       }
 end
-#else                                   /* MSWindows || SDLWindows */
-MissingFunc1(WinAssociate)
-#endif                                  /* MSWindows || SDLWindows */
-
-#ifdef MSWindows
 
 "WinPlayMedia(w,x[]) - play a multimedia resource"
 
@@ -3048,7 +3043,12 @@ function{0,1} WinPlayMedia(argv[argc])
       return nulldesc;
       }
 end
+#else                                   /* MSWindows || SDLWindows */
+MissingFunc1(WinAssociate)
+MissingFuncV(WinPlayMedia)
+#endif                                  /* MSWindows || SDLWindows */
 
+#ifdef MSWindows
 
 /*
  * Simple Windows-native pushbutton
@@ -3682,7 +3682,6 @@ function{0,1} WinSaveDialog(argv[argc])
       }
 end
 #else                                   /* MSWindows */
-MissingFuncV(WinPlayMedia)
 MissingFuncV(WinButton)
 MissingFuncV(WinScrollBar)
 MissingFuncV(WinMenuBar)

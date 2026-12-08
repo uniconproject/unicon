@@ -381,6 +381,7 @@ typedef struct _wdisplay {
   int           numColors;            /* allocated color info */
   int           sizColors;            /* # elements of alloc. color array */
   struct wcolor *colors;
+  struct oldcolors *oldcolors;        /* tables colors outgrew, see alc_centry2 */
   int           screen;
   int           numFonts;
   wfp           fonts;
@@ -562,7 +563,7 @@ typedef struct _wstate {
   unsigned int  width;                  /* window width, in pixels */
   unsigned int  minheight;              /* minimum window height, in pixels */
   unsigned int  minwidth;               /* minimum window width, in pixels */
-  int           bits;                   /* window bits */
+  AtomicInt     bits;                   /* window bits, set by any thread */
   int           theCursor;              /* index into cursor table */
   word          timestamp;              /* last event time stamp */
   char          eventQueue[EQUEUELEN];  /* queue of cooked-mode keystrokes */

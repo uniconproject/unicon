@@ -1064,47 +1064,48 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                /*
                 * The receiver is tested again here: r_signal no longer
                 *  holds what is_obj() said once the arguments have been
-                *  evaluated, above all in a continuation.
+                *  evaluated, above all in a continuation.  A view of an
+                *  object as its superclass passes the object as self.
                 */
                cd = alc_ary(3);
                cd->ElemTyp(0) = A_Str;
                if (cur_fnc == fnc_lst)
-                  cd->Str(0) = "if (!is_obj_v(r_f.t.d[";
+                  cd->Str(0) = "if (!is_self(&r_f.t.d[";
                else
-                  cd->Str(0) = "if (!is_obj_v((*r_pfp).t.d[";
+                  cd->Str(0) = "if (!is_self(&(*r_pfp).t.d[";
                cd->ElemTyp(1) = A_Intgr;
                cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
                cd->ElemTyp(2) = A_Str;
                cd->Str(2) = "])) { /* adj invok args for rec-inst */";
                cd_add(cd);
-               cd = alc_ary(6);
-               cd->ElemTyp(0) = A_Str;
-               cd->Str(0) = "";
-               cd->ElemTyp(1) = A_Str;
-               cd->Str(1) = "      for(r_signal=";
-               cd->ElemTyp(2) = A_Intgr;
-               cd->Intgr(2) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
-               cd->ElemTyp(3) = A_Str;
-               cd->Str(3) = "; r_signal<";
-               cd->ElemTyp(4) = A_Intgr;
-               cd->Intgr(4) = frst_arg->u.tmp + cur_proc->tnd_loc + nargs - 1;
-               cd->ElemTyp(5) = A_Str;
                /*
-                * The following is necessary so that we can correctly access
-                * the procedure frame from within an "outer" function or from
-                * within a continuation. The check itself seems to work, but
-                * further refinement may be necessary.
+                * A record field gets one argument fewer: the procedure
+                *  takes the place of self, and invoke() starts there.
+                *  Nothing is shifted, so an argument that is resumed
+                *  still writes to its own place, and the others keep
+                *  their values.
                 */
+               cd = alc_ary(5);
+               cd->ElemTyp(0) = A_Str;
                if (cur_fnc == fnc_lst) /* is this an "outer" func? */
-                  cd->Str(5) = "; r_signal++)\n         "
-                     "r_f.t.d[r_signal] = r_f.t.d[r_signal+1];";
+                  cd->Str(0) = "      r_f.t.d[";
                else
-                  cd->Str(5) = "; r_signal++)\n         "
-                     "(*r_pfp).t.d[r_signal] = (*r_pfp).t.d[r_signal+1];";
+                  cd->Str(0) = "      (*r_pfp).t.d[";
+               cd->ElemTyp(1) = A_Intgr;
+               cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
+               cd->ElemTyp(2) = A_Str;
+               if (cur_fnc == fnc_lst)
+                  cd->Str(2) = "] = r_f.t.d[";
+               else
+                  cd->Str(2) = "] = (*r_pfp).t.d[";
+               cd->ElemTyp(3) = A_Intgr;
+               cd->Intgr(3) = frst_arg->u.tmp + cur_proc->tnd_loc;
+               cd->ElemTyp(4) = A_Str;
+               cd->Str(4) = "];";
                cd_add(cd);
                /*
-                * A record field gets one argument fewer: r_signal says
-                *  whether self was taken out, and invoke() is told.
+                * r_signal says whether self was taken out, and invoke()
+                *  is told.
                 */
                cd = alc_ary(1);
                cd->ElemTyp(0) = A_Str;
@@ -2941,6 +2942,8 @@ static void mk_callop(char *oper_nm, int ret_flag, struct val_loc *arg1rslt,
       }
    else
       n = 7;
+   if (nargs_less_signal && arg1rslt != NULL)
+      ++n;                              /* + r_signal */
    if (n == 0)
       arg_lst = NULL;
    else {
@@ -2983,6 +2986,14 @@ static void mk_callop(char *oper_nm, int ret_flag, struct val_loc *arg1rslt,
          arg_lst->ElemTyp(n) = A_ValLoc;
          arg_lst->ValLoc(n) = arg1rslt;
          ++n;
+         if (nargs_less_signal) {
+            /*
+             * Without self, the procedure is one place on, where self was.
+             */
+            arg_lst->ElemTyp(n) = A_Str;
+            arg_lst->Str(n) = " + r_signal";
+            ++n;
+            }
          }
       if (!optim || ret_flag & (DoesRet | DoesSusp)) {
          if (n > 0) {
@@ -3704,11 +3715,13 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    cd_add(cd);
 
    /*
-    * Attempt to find the field via the rtl fldlookup function.
+    * Attempt to find the field via the rtl fldlookup function, which
+    *  for a view of an object as its superclass (see __view()) finds
+    *  a method in the superclass's methods record.
     */
    cd = alc_ary(3);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =              "      if ((fld_idx = fldlookup(r_rp, \"";
+   cd->Str(0) =              "      if ((fld_idx = view_fldlookup(&r_rp, \"";
    cd->ElemTyp(1) = A_Str;
    cd->Str(1) = Str0(fld);
    cd->ElemTyp(2) = A_Str;
@@ -4390,9 +4403,14 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
       cd->Str(0) =              "   default:";
       cd_add(cd);
 
+      /*
+       * A record that is only known at run time; for a view of an
+       *  object as its superclass (see __view()), the field may be in
+       *  the superclass's methods record.
+       */
       cd = alc_ary(3);
       cd->ElemTyp(0) = A_Str;
-      cd->Str(0) =              "      if ((fld_idx = fldlookup(r_rp, \"";
+      cd->Str(0) =              "      if ((fld_idx = view_fldlookup(&r_rp, \"";
       cd->ElemTyp(1) = A_Str;
       cd->Str(1) = Str0(fld);
       cd->ElemTyp(2) = A_Str;

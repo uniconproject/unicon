@@ -1,0 +1,87 @@
+#
+# constructor() from several threads at once.  Each record type must be
+# made once: every thread gets the same constructor for a name and its
+# fields, and the records it builds have that name and those fields.
+#
+
+global ntypes, nthreads
+
+procedure check(label, cond)
+   write(left(label, 50), if \cond then "ok" else "FAIL")
+   return
+end
+
+# Wait for main's go, then ask for every type, starting at a different
+# one in each thread so the threads meet on the same names.
+procedure maker(id)
+   local L, i, k
+   <<@
+   L := list(ntypes)
+   every i := 0 to ntypes - 1 do {
+      k := (id + i) % ntypes + 1
+      L[k] := [constructor("dyn" || k, "x", "y"),
+               constructor("wide" || k, "f1", "f2", "f3", "f4", "f5", "f6",
+                  "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15",
+                  "f16", "f17", "f18", "f19", "f20")]
+      }
+   L @>>
+end
+
+procedure main()
+   local T, R, i, k, j, c, r, same, names, rec, wide, p, ab, a, a2
+
+   ntypes := 100
+   nthreads := 8
+
+   T := []
+   every i := 1 to nthreads do
+      put(T, thread maker(i))
+   every i := 1 to nthreads do
+      "go" @>> T[i]
+   R := []
+   every i := 1 to nthreads do
+      put(R, <<@ T[i])
+   every wait(!T)
+
+   same := names := rec := wide := 1
+   every k := 1 to ntypes do {
+      every j := 1 to 2 do {
+         c := R[1][k][j]
+         every i := 2 to nthreads do
+            if R[i][k][j] ~=== c then same := &null
+         }
+      c := R[1][k][1]
+      if image(c) ~== "record constructor dyn" || k then names := &null
+      r := c(k, -k)
+      if not (type(r) == "dyn" || k & r.x = k & r.y = -k) then rec := &null
+      r := R[1][k][2]()
+      r.f20 := k
+      if not (*r = 20 & r.f20 = k & image(R[1][k][2]) ==
+              "record constructor wide" || k) then wide := &null
+      }
+   check("one constructor per type in every thread", same)
+   check("each constructor has the name asked for", names)
+   check("records from the shared constructors", rec)
+   check("twenty-field types", wide)
+
+   # A name that is a prefix of an older type's name is its own type.
+   # The names are made at run time, as in maker(), so that a compiler
+   # cannot turn the calls into record declarations.
+   p := "pfx"
+   ab := constructor(p || "ab", "v")
+   a := constructor(p || "a", "v")
+   check("prefix name gets its own type",
+         if image(a) == "record constructor pfxa" then 1 else &null)
+   check("prefix name asked again",
+         if constructor(p || "a", "v") === a then 1 else &null)
+   check("longer name asked again",
+         if constructor(p || "ab", "v") === ab then 1 else &null)
+
+   # The same name with other fields makes another type and leaves the
+   # first one alone.
+   a2 := constructor(p || "a", "w")
+   check("same name, other fields",
+         if a2 ~=== a & a2("z").w == "z" then 1 else &null)
+   check("first type still found",
+         if constructor(p || "a", "v") === a then 1 else &null)
+end

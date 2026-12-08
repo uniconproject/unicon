@@ -1,0 +1,52 @@
+#
+# Record types made at run time by constructor().  The names are built
+# at run time so that a compiler cannot turn the calls into record
+# declarations.
+#
+
+procedure main()
+   local p, a, ab, b, a2, e1, e2, w, L, r, i
+
+   p := "dyn"
+
+   # A name that is a prefix of an older type's name is its own type.
+   ab := constructor(p || "ab", "v")
+   a := constructor(p || "a", "v")
+   write(image(ab), ", ", image(a))
+   write(if constructor(p || "a", "v") === a then "same" else "different")
+   write(if constructor(p || "ab", "v") === ab then "same" else "different")
+
+   # Another type with the same field count between two asks.
+   b := constructor(p || "b", "v")
+   write(if constructor(p || "a", "v") === a then "same" else "different")
+   write(if b ~=== a then "different" else "same")
+
+   # The same name with other fields is another type, and the first one
+   # is still found.
+   a2 := constructor(p || "a", "w")
+   write(image(a2), " ", a2("z").w)
+   write(if a2 ~=== a then "different" else "same")
+   write(if constructor(p || "a", "v") === a then "same" else "different")
+
+   # A type with no fields is found again too.
+   e1 := constructor(p || "e")
+   e2 := constructor(p || "e")
+   write(image(e1), " ", *e1(), " ", if e1 === e2 then "same" else "different")
+
+   # More fields than the interpreter's first table holds.
+   w := constructor(p || "wide", "f1", "f2", "f3", "f4", "f5", "f6", "f7",
+      "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17",
+      "f18", "f19", "f20")
+   r := w(1, 2)
+   r.f20 := 20
+   write(type(r), " ", *r, " ", r.f1, " ", r.f2, " ", image(r.f3), " ",
+      r.f20)
+
+   # Called from a list, not from a variable.
+   L := [a, ab, w]
+   r := L[1](5)
+   write(type(r), " ", r.v)
+   every i := 1 to 2 do
+      write(type(L[i](i)), " ", L[i](i).v)
+   write(*L[3](), " ", type(L[3]()))
+end

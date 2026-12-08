@@ -1403,16 +1403,20 @@ int init_2dcontext(wcp wc)
    SetColor(wc->glfg, 0, 0, 0, 65535, 0);
    sprintf(wc->glfg.name,"black");
 #ifdef XWindows
+   xcolors_lock();
    wc->glfg.c = wd->colors[0].c;
    wd->colors[0].refcount++;
+   xcolors_unlock();
 #endif                                  /* XWindows */
 
    /* default bg is white */
    SetColor(wc->glbg, 65535, 65535, 65535, 65535, 0);
    sprintf(wc->glbg.name,"white");
 #ifdef XWindows
+   xcolors_lock();
    wc->glbg.c = wd->colors[1].c;
    wd->colors[1].refcount++;
+   xcolors_unlock();
 #endif                                  /* XWindows */
 
    wc->rgbmode = 2;
@@ -7341,7 +7345,7 @@ char gl_child_window_stuff(wbp w, wbp wp, int child_window)
 int gl_rebind(wbp w, wbp w2)
    {
    if (w->window->display != w2->context->display) return Failed;
-   w->context = w2->context;
+   bind_context(w, w2->context);
    return Succeeded;
    }
 

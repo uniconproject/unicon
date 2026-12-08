@@ -1,0 +1,59 @@
+#
+# open() of a name that does not exist but holds * or ? lists the
+# names that match, one per line.  The pattern must never reach a
+# shell: a name such as "$(cmd)*" lists nothing and runs nothing.
+#
+
+procedure names(pat)
+   local f, L
+   L := []
+   if f := open(pat) then {
+      every put(L, !f)
+      close(f)
+      }
+   return sort(L)
+end
+
+procedure show(pat)
+   local L
+   L := names(pat)
+   writes(image(pat), ": ", *L)
+   every writes(" ", image(!L))
+   write()
+end
+
+#
+# A name with * or ? opened for writing is an ordinary name, so what is
+# written must be there to read back.  Windows refuses such a name, so
+# a failed open counts as nothing lost.
+#
+procedure written(name)
+   local f
+   f := open(name, "w") | return "nothing lost"
+   write(f, "data")
+   close(f)
+   f := open(name) | return "lost"
+   return if read(f) == "data" then (close(f), "nothing lost") else "lost"
+end
+
+procedure main()
+   local made, s
+
+   made := ["wild_a.tmp", "wild_b.tmp", "wild_proof", "wild_w?.tmp"]
+   every remove(!made)
+   every close(open(!made[1:3], "w"))
+
+   show("wild_?.tmp")
+   show("wild_*.tmp")
+   show("wild_z*.tmp")
+
+   s := "$(echo x > wild_proof)wild_*.tmp"
+   show(s)
+   show("`echo x > wild_proof`*")
+   show("wild_a.tmp;echo x > wild_proof;*")
+   write("shell ran: ", if close(open("wild_proof")) then "yes" else "no")
+
+   write("write to wild_w?.tmp: ", written("wild_w?.tmp"))
+
+   every remove(!made)
+end

@@ -2053,17 +2053,19 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "   return strncmp(StrLoc(d) + len - 7, \"__state\", 7) == 0;\n");
    fprintf(cfile, "}\n");
    /*
-    * is_obj_v - is_obj() of a receiver argument, which may still be
+    * is_self - is_obj() of a receiver argument, which may still be
     *  a variable.  An invocation tests its receiver again with this,
     *  since its arguments may have been evaluated in a continuation.
+    *  A receiver that is a view of an object as its superclass (see
+    *  __view()) is replaced by the object, which is self.
     */
-   fprintf(hfile, "static int is_obj_v(struct descrip d);\n");
+   fprintf(hfile, "static int is_self(dptr dp);\n");
    fprintf(cfile, "\n");
-   fprintf(cfile, "static\nint\nis_obj_v(d)\n   struct descrip d;\n");
+   fprintf(cfile, "static\nint\nis_self(dp)\n   dptr dp;\n");
    fprintf(cfile, "{\n");
    fprintf(cfile, "   struct descrip v;\n\n");
-   fprintf(cfile, "   deref(&d, &v);\n");
-   fprintf(cfile, "   return is_obj(v);\n");
+   fprintf(cfile, "   deref(dp, &v);\n");
+   fprintf(cfile, "   return is_obj(v) || view_self(dp);\n");
    fprintf(cfile, "}\n");
    /*
     * vtbl_of - the vector table (<class>__oprec) of a class instance,

@@ -72,9 +72,9 @@ extern int unicon_xft;
 #define showcrsr(x) /* noop */
 #define SysColor XColor
 /* 8-bit primary components of a current fg or bg index, used in 3D code */
-#define RED(colrindex) ((w->context->display->colors[colrindex].r)>>8)
-#define GREEN(colrindex) ((w->context->display->colors[colrindex].g)>>8)
-#define BLUE(colrindex) ((w->context->display->colors[colrindex].b)>>8)
+#define RED(colrindex) ((DCOLORS(w->context->display)[colrindex].r)>>8)
+#define GREEN(colrindex) ((DCOLORS(w->context->display)[colrindex].g)>>8)
+#define BLUE(colrindex) ((DCOLORS(w->context->display)[colrindex].b)>>8)
 #define ARCWIDTH(arc) ((arc).width)
 #define ARCHEIGHT(arc) ((arc).height)
 #define RECX(rec) ((rec).x)
@@ -225,6 +225,28 @@ typedef struct wcolor {
    int            type;                  /* CLR_SHARED or CLR_MUTABLE */
    int prev, next;                       /* hash table bucket prev/next */
 } *wclrp;
+
+/*
+ * A color table that grew is copied; the old copies stay until the
+ * display is freed, so a thread that read the old pointer still reads
+ * colors.  The table, its reference counts and the windows' lists of
+ * colors change under xcolors_lock().
+ */
+/*
+ * DCOLORS(wd) reads a display's color table.  Another thread can swap
+ * in a bigger table at any time (alc_centry2); the old one stays valid
+ * for colors held before the swap.
+ */
+#if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
+#define DCOLORS(wd) __atomic_load_n(&(wd)->colors, __ATOMIC_ACQUIRE)
+#else
+#define DCOLORS(wd) ((wd)->colors)
+#endif
+
+struct oldcolors {
+   struct wcolor    *colors;
+   struct oldcolors *next;
+};
 
 /*
  * macros performing row/column to pixel y,x translations

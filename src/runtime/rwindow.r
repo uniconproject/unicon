@@ -345,10 +345,29 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
 
 
 /*
+ * The window that last got an event, and its font metrics, belong to
+ * the program, and any of its threads may set them.  Set and read them
+ * together under MTX_EVENTWIN.
+ */
+void set_lasteventwin(dptr d)
+{
+   wbp w = BlkD(*d,File)->fd.wb;
+   int fwidth = FWIDTH(w), leading = LEADING(w), ascent = ASCENT(w);
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   lastEventWin = *d;
+   lastEvFWidth = fwidth;
+   lastEvLeading = leading;
+   lastEvAscent = ascent;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+}
+
+/*
  * Assignment side-effects for &x,&y,&row,&col
  */
 int xyrowcol(dptr dx)
 {
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
    if (VarLoc(*dx) == &amperX) { /* update &col too */
       wbp w;
       if (!is:file(lastEventWin) ||
@@ -397,6 +416,7 @@ int xyrowcol(dptr dx)
          MakeInt(ROWTOY(w, IntVal(amperRow)), &amperY);
          }
       }
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
    return 0;
    }
 
@@ -405,12 +425,14 @@ void linkfiletowindow(wbp w, struct b_file *fl)
 {
    w->window->filep.dword = D_File;
    BlkLoc(w->window->filep) = (union block *)fl;
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
    if (is:null(lastEventWin)) {
       lastEventWin = w->window->filep;
       lastEvFWidth = FWIDTH(w);
       lastEvLeading = LEADING(w);
       lastEvAscent = ASCENT(w);
       }
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
 }
 
 
@@ -4073,7 +4095,29 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       strncpy(abuf, s, lenattr);
       abuf[lenattr] = '\0';
 
+      a = si_s2i(attribs, abuf);
       if (lenval > 255) {
+         /*
+          * val holds 255 bytes.  Labels copy a longer value themselves,
+          * and attributes read from d take it whole; the rest fail.
+          * Unknown and read-only attributes still raise their errors.
+          */
+         switch (a) {
+            case A_ICONLABEL: case A_LABEL: case A_WINDOWLABEL:
+            case A_COL: case A_COLUMNS: case A_DX: case A_DY:
+            case A_HEIGHT: case A_ICONIMAGE: case A_LEADING: case A_LINES:
+            case A_LINEWIDTH: case A_POINTERCOL: case A_POINTERROW:
+            case A_POINTERX: case A_POINTERY: case A_ROW: case A_ROWS:
+            case A_SELECTION: case A_TEXTURE: case A_WIDTH: case A_X:
+            case A_Y:
+            case A_DEPTH: case A_DISPLAYHEIGHT: case A_DISPLAYWIDTH:
+            case A_FHEIGHT: case A_FWIDTH: case A_ASCENT: case A_DESCENT:
+            case -1:
+               break;
+            default:
+               return Failed;
+            }
+         val[0] = '\0';
          StrLen(d) = lenval;
          StrLoc(d) = mid;
          }
@@ -4084,7 +4128,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          StrLoc(d) = val;
          }
 
-      switch (a = si_s2i(attribs, abuf)) {
+      switch (a) {
       case A_LINES: case A_ROWS: {
          if (!cnv:C_integer(d, tmp))
             return Failed;
@@ -4257,21 +4301,31 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          break;
          }
       case A_ICONIMAGE: {
-         if (!val[0]) return Failed;
+         if (StrLen(d) == 0) return Failed;
          AttemptAttr(seticonimage(w, &d));
          break;
          }
-      case A_ICONLABEL: {
-         AttemptAttr(seticonlabel(w, val));
+      case A_ICONLABEL:
+      case A_LABEL:
+      case A_WINDOWLABEL: {
+         char *lab = val;
+         if (lenval > 255) {
+            if ((lab = malloc(lenval + 1)) == NULL)
+               ReturnErrNum(305, RunError);
+            memcpy(lab, mid, lenval);
+            lab[lenval] = '\0';
+            }
+         if (a == A_ICONLABEL)
+            r = seticonlabel(w, lab);
+         else
+            r = setwindowlabel(w, lab);
+         if (lab != val)
+            free(lab);
+         AttemptAttr(r);
          break;
          }
       case A_ICONPOS: {
          AttemptAttr(seticonpos(w,val));
-         break;
-         }
-      case A_LABEL:
-      case A_WINDOWLABEL: {
-         AttemptAttr(setwindowlabel(w, val));
          break;
          }
       case A_CURSOR: {
@@ -5540,13 +5594,12 @@ char child_window_generic(wbp w, wbp wp, int child_window)
     * allocate a window state, and a context
     */
 
-   Protect(w->window = alc_winstate(), { free_binding(w); return 0; });
-   ws = w->window;
+   Protect(ws = alc_winstate(), { free_binding(w); return 0; });
+   bind_window(w, ws);
    ws->display = wd;
     CLRTITLEBAR(ws);
-   Protect(w->context = alc_context(w), { free_binding(w); return 0; });
-
-   wc = w->context;
+   Protect(wc = alc_context(w), { free_binding(w); return 0; });
+   bind_context(w, wc);
    wc->display = wd;
 
    GRFX_INCREF(wd);

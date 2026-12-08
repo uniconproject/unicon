@@ -823,12 +823,16 @@ int
 rmkrec(int nargs, dptr cargp, dptr rslt)
 {
    int i;
-   dptr d;
+   struct descrip callee;
    struct b_proc * bp;
    tended struct b_record * rp;
 
-   d = cargp[-1].vword.descptr;
-   bp = (struct b_proc *)d->vword.bptr;
+   /*
+    * The slot before the arguments holds the constructor, as a variable
+    * or, from invoke(), maybe already dereferenced.
+    */
+   deref(&cargp[-1], &callee);
+   bp = (struct b_proc *)BlkLoc(callee);
    Protect(rp = alcrecd((int)bp->nfields, (union block *)bp), RunErr(0,NULL));
 
    for (i = (int)bp->nfields; i > nargs; i--)
@@ -860,8 +864,72 @@ int fldlookup(struct b_record * rec, const char * const fld)
     return i;
 }
 
+/*
+ * o.A, where A is a superclass of o's class, is o seen as an A.  As a
+ *  value, it is a record of the type stubrec, as in the interpreter:
+ *  __s is o and __m is A's methods record.  The type has no name.
+ */
+static struct {
+   word title;
+   word blksize;
+   int (*ccode)(int, dptr, dptr);
+   word nfields;
+   word ndynam;
+   word recnum;
+   word recid;
+   struct sdescrip quals[3];
+   } stubblk = {
+      T_Proc, sizeof(stubblk), rmkrec, 2, -2, -1, 1,
+      {{0, ""}, {3, "__s"}, {3, "__m"}}
+      };
+struct b_proc *stubrec = (struct b_proc *)&stubblk;
+
+/*
+ * view_fldlookup - fldlookup() in *rp, which may be a superclass view:
+ *  a field that the view does not have is one of its methods record,
+ *  and *rp is then set to that record.
+ */
+int view_fldlookup(struct b_record **rp, const char * const fld)
+{
+   int i;
+   struct b_record *mp;
+
+   i = fldlookup(*rp, fld);
+   if (i < 0 && (*rp)->recdesc == (union block *)stubrec &&
+       (*rp)->fields[1].dword == D_Record) {
+      mp = (struct b_record *)BlkLoc((*rp)->fields[1]);
+      if ((i = fldlookup(mp, fld)) >= 0)
+         *rp = mp;
+      }
+   return i;
+}
+
+/*
+ * view_self - if *dp, or the variable it refers to, is a superclass
+ *  view, replace it by the object that is viewed, which is self in a
+ *  call of a method found through the view, and return 1.
+ */
+int view_self(dptr dp)
+{
+   struct descrip d;
+
+   deref(dp, &d);
+   if (d.dword != D_Record ||
+       BlkD(d, Record)->recdesc != (union block *)stubrec)
+      return 0;
+   *dp = BlkD(d, Record)->fields[0];
+   return 1;
+}
+
 static struct b_proc_list * dr_tbl[128] = { 0 };
 
+/*
+ * The table is shared by every thread in the program.  Look the type up
+ * and link a new one under one hold of MTX_DR_TBL, as the interpreter's
+ * dynrecord() does, so two threads that ask for the same type get the
+ * same block.  The block is filled before it is linked.  A missing name
+ * is made before the lock is taken, since alcstr() can collect.
+ */
 struct b_proc *
 dynrecord(dptr s, dptr fields, int n)
 {
@@ -877,28 +945,33 @@ dynrecord(dptr s, dptr fields, int n)
       }
    hval = (hash(s) & 0x7f);
 
-   if (n > 0) {
-      for (bpl=dr_tbl[hval]; bpl; bpl=bpl->next) {
-         bp = bpl->this;
-         if (StrLen(*s) != StrLen(bp->recname))
-            continue;
-         if (strncmp(StrLoc(*s), StrLoc(bp->recname), StrLen(*s)))
-            continue;
-         if (bp->nfields != n)
-            return NULL;
-         for (i=0; i<n; i++) {
-            len = StrLen(fields[i]);
-            if ((len != StrLen(bp->lnames[i])) ||
-               (strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]), len)))
-               return NULL;
-            }
+   MUTEX_LOCKID(MTX_DR_TBL);
+   for (bpl=dr_tbl[hval]; bpl; bpl=bpl->next) {
+      bp = bpl->this;
+      if (StrLen(*s) != StrLen(bp->recname))
+         continue;
+      if (strncmp(StrLoc(*s), StrLoc(bp->recname), StrLen(*s)))
+         continue;
+      if (bp->nfields != n)
+         continue;
+      for (i=0; i<n; i++) {
+         len = StrLen(fields[i]);
+         if ((len != StrLen(bp->lnames[i])) ||
+            (strncmp(StrLoc(fields[i]), StrLoc(bp->lnames[i]), len)))
+            break;
+         }
+      if (i == n) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
          return bp;
          }
       }
 
    bp = (struct b_proc *)malloc(sizeof(struct b_proc) +
       sizeof(struct descrip) * n);
-   if (bp == NULL) return NULL;
+   if (bp == NULL) {
+      MUTEX_UNLOCKID(MTX_DR_TBL);
+      return NULL;
+      }
    bp->title = T_Proc;
    bp->blksize = sizeof(struct b_proc) + sizeof(struct descrip) * n;
    bp->ccode.p3idd = rmkrec;
@@ -907,21 +980,29 @@ dynrecord(dptr s, dptr fields, int n)
    bp->recnum = -1; /* recnum -1 means: dynamic record */
    bp->recid = 1;
    StrLoc(bp->recname) = malloc(StrLen(*s)+1);
-   if (StrLoc(bp->recname) == NULL) return NULL;
+   if (StrLoc(bp->recname) == NULL) {
+      MUTEX_UNLOCKID(MTX_DR_TBL);
+      return NULL;
+      }
    strncpy(StrLoc(bp->recname), StrLoc(*s), StrLen(*s));
    StrLen(bp->recname) = StrLen(*s);
    StrLoc(bp->recname)[StrLen(*s)] = '\0';
    for (i=0;i<n;i++) {
       StrLen(bp->lnames[i]) = StrLen(fields[i]);
       StrLoc(bp->lnames[i]) = malloc(StrLen(fields[i])+1);
-      if (StrLoc(bp->lnames[i]) == NULL) return NULL;
+      if (StrLoc(bp->lnames[i]) == NULL) {
+         MUTEX_UNLOCKID(MTX_DR_TBL);
+         return NULL;
+         }
       strncpy(StrLoc(bp->lnames[i]), StrLoc(fields[i]), StrLen(fields[i]));
       StrLoc(bp->lnames[i])[StrLen(fields[i])] = '\0';
       }
    bpl = malloc(sizeof(struct b_proc_list));
-   if (bpl == NULL) return NULL;
+   if (bpl == NULL) {
+      MUTEX_UNLOCKID(MTX_DR_TBL);
+      return NULL;
+      }
    bpl->this = bp;
-   MUTEX_LOCKID(MTX_DR_TBL);
    bpl->next = dr_tbl[hval];
    dr_tbl[hval] = bpl;
    MUTEX_UNLOCKID(MTX_DR_TBL);

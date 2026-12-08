@@ -311,6 +311,7 @@ extern struct descrip amperErrno;
    extern pthread_mutex_t mutex_noMTevents;
 #endif                                  /* ConcurrentCOMPILER */
    extern struct descrip statics[];     /* array of static variables */
+   extern struct b_proc *stubrec;       /* record type of a superclass view */
    extern struct b_proc *builtins[];    /* pointers to builtin functions */
    extern int noerrbuf;                 /* error buffering */
 #if !ConcurrentCOMPILER

@@ -1,0 +1,397 @@
+#
+# Field references on class instances must give the same results compiled
+# (unicon -C) as interpreted: data members, methods, the field that names
+# a superclass (o.A, which stands for o seen as an A, so o.A.m(args)
+# calls A's method m with o as self, and so does v.m(args) after
+# v := o.A), and errors.
+#
+record R(A, n)
+
+class A(a1)
+   method ma()
+      return "A.ma " || image(a1)
+   end
+   method mx(k)
+      return "A.mx " || image(a1) || " " || image(k)
+   end
+   method mg()
+      suspend a1 to a1 + 2
+   end
+   method mv(k[])
+      return "A.mv " || image(a1) || " " || *k
+   end
+   method me()
+      return self
+   end
+   method seta(x)
+      return a1 := x
+   end
+   method selfx(k)
+      return self.mx(k)
+   end
+   method plainx(k)
+      return mx(k)
+   end
+end
+
+class B : A(b1)
+   method mb()
+      return "B.mb " || image(b1)
+   end
+   method mx(k)
+      return "B.mx " || image(b1) || " " || image(k)
+   end
+   method superx(k)
+      return self$A.mx(k)
+   end
+   method dotx(k)
+      return self.A.mx(k)
+   end
+   method otherx(o, k)
+      return o.A.mx(k)
+   end
+   method shadowx(type, o)
+      return o.A.mx(type)
+   end
+   method viewA()
+      return self.A
+   end
+   method viewx(k)
+      local v
+      v := self.A
+      return v.mx(k)
+   end
+   method otherview(o)
+      return o.A
+   end
+end
+
+class C : B(c1)
+   method mc()
+      return "C.mc " || image(c1)
+   end
+   method mx(k)
+      return "C.mx " || image(c1) || " " || image(k)
+   end
+   method viewB()
+      return self.B
+   end
+end
+
+class D(A, d1)
+   method md()
+      return "D.md " || image(d1)
+   end
+   method memx(k)
+      return A.mx(k)
+   end
+   method mem()
+      return A
+   end
+   method setmem(x)
+      return A := x
+   end
+end
+
+class E(e1)
+end
+
+procedure try(label, e)
+   local x
+   &error := 1
+   if x := @e then
+      write(label, ": ", if type(x) == ("string" | "integer") then x
+                         else type(x))
+   else if &error = 0 then
+      write(label, ": error ", &errornumber)
+   else
+      write(label, ": failed")
+   &error := 0
+   return
+end
+
+#
+# every_of(label, e) - write every result of e
+#
+procedure every_of(label, e)
+   local s
+   s := label || ":"
+   while s ||:= " " || @e
+   write(s)
+   return
+end
+
+procedure ident(x)
+   return x
+end
+
+procedure callmx(o, k)
+   return o.mx(k)
+end
+
+procedure gen(x[])
+   suspend !x
+end
+
+#
+# views() - o.A as a value: o seen as an A, wherever the value goes
+#
+procedure views(a, b, c, d, e, r)
+   local v, w, u, x, L, T
+
+   # assigned to a variable
+   v := b.A
+   try("type(v)", create image(type(v)))
+   try("v.mx(5)", create v.mx(5))
+   try("v.ma()", create v.ma())
+   try("v.mv(1, 2, 3)", create v.mv(1, 2, 3))
+   try("v.mx ! [6]", create v.mx ! [6])
+   try("v.mv ! [1, 2]", create v.mv ! [1, 2])
+   every_of("every v.mg()", create v.mg())
+   every_of("every v.mx(1 to 3)", create v.mx(1 to 3))
+   every_of("every v.mx(v.mg())", create v.mx(v.mg()))
+   try("v.mx(v.ma())", create v.mx(v.ma()))
+   try("v.me() === b", create (v.me() === b, "same"))
+   try("v.selfx(7)", create v.selfx(7))
+   try("v.plainx(7)", create v.plainx(7))
+   try("v.seta(20)", create v.seta(20))
+   try("b.a1 after v.seta(20)", create b.a1)
+   try("v.seta(2)", create v.seta(2))
+   try("v === b", create v === b)
+   try("v === b.A", create v === b.A)
+   try("v === v", create (v === v, "same"))
+   try("v.__s === b", create (v.__s === b, "same"))
+   try("type(v.__m)", create type(v.__m))
+   try("v.__m === b.__m", create v.__m === b.__m)
+   try("v.__m === a.__m", create (v.__m === a.__m, "same"))
+   try("v.__m.mx(1)", create v.__m.mx(1))
+   try("v.__s.mx(1)", create v.__s.mx(1))
+   try("b.A.mx ! [6]", create b.A.mx ! [6])
+   try("b.A.mv ! [1, 2]", create b.A.mv ! [1, 2])
+   try("(b.A).mx ! [6]", create (b.A).mx ! [6])
+   try("copy(v).mx(5)", create copy(v).mx(5))
+   try("(\\v).mx(5)", create (\v).mx(5))
+   try("/v", create /v)
+
+   # a view of each class of a chain
+   w := c.B
+   try("type(c.B)", create image(type(w)))
+   try("w.mx(1)", create w.mx(1))
+   try("w.mb()", create w.mb())
+   try("w.ma()", create w.ma())
+   try("w.me() === c", create (w.me() === c, "same"))
+   try("w.selfx(1)", create w.selfx(1))
+   try("w.superx(1)", create w.superx(1))
+   try("w.dotx(1)", create w.dotx(1))
+   try("w.viewx(1)", create w.viewx(1))
+   v := c.A
+   try("(v := c.A).mx(1)", create v.mx(1))
+   try("(c.A).mx(1)", create (c.A).mx(1))
+   try("(c.B).mx(1)", create (c.B).mx(1))
+   try("(c.B).mb()", create (c.B).mb())
+
+   # passed as an argument, and returned
+   try("callmx(b.A, 2)", create callmx(b.A, 2))
+   try("callmx(c.B, 2)", create callmx(c.B, 2))
+   try("callmx(c.A, 2)", create callmx(c.A, 2))
+   try("callmx(b, 2)", create callmx(b, 2))
+   try("ident(b.A).mx(3)", create ident(b.A).mx(3))
+   try("ident(b.A).ma()", create ident(b.A).ma())
+   try("ident(c.B).mb()", create ident(c.B).mb())
+   try("b.viewA().mx(4)", create b.viewA().mx(4))
+   try("b.viewA().ma()", create b.viewA().ma())
+   try("c.viewA().mx(4)", create c.viewA().mx(4))
+   try("c.viewB().mx(4)", create c.viewB().mx(4))
+   try("c.viewB().mb()", create c.viewB().mb())
+   try("b.viewx(4)", create b.viewx(4))
+   try("c.viewx(4)", create c.viewx(4))
+   try("b.otherview(c).mx(4)", create b.otherview(c).mx(4))
+   try("b.otherview(r).mx(4)", create b.otherview(r).mx(4))
+   try("b.otherview(d).mx(4)", create b.otherview(d).mx(4))
+   v := b.viewA()
+   try("(v := b.viewA()).mx(4)", create v.mx(4))
+   v := ident(b).A
+   try("(v := ident(b).A).mx(4)", create v.mx(4))
+   try("ident(ident(c).B).mx(4)", create ident(ident(c).B).mx(4))
+   try("b.A.me().mx(4)", create b.A.me().mx(4))
+   try("b.viewA().me().mb()", create b.viewA().me().mb())
+
+   # in a structure, and with objects and records
+   L := [b.A, c.A, c.B, b, c, a]
+   every_of("every (!L).mx(8)", create (!L).mx(8))
+   every_of("every (!L).ma()", create (!L).ma())
+   every_of("every gen(b.A, c.B, r.A, b).mx(1 to 2)",
+      create gen(b.A, c.B, r.A, b).mx(1 to 2))
+   every_of("every (b.A | c.B).mg()", create (b.A | c.B).mg())
+   every v := b | b.A | r.A | c.B | d.A do
+      try("(b|b.A|r.A|c.B|d.A).mx(9)", create v.mx(9))
+   T := table()
+   T["v"] := c.B
+   try("T[\"v\"].mx(8)", create T["v"].mx(8))
+   x := R(b.A, c.B)
+   try("R(b.A, c.B).A.mx(8)", create x.A.mx(8))
+   try("R(b.A, c.B).n.mx(8)", create x.n.mx(8))
+   v := x.A
+   try("(v := R(b.A, c.B).A).mx(8)", create v.mx(8))
+
+   # a view of a view
+   w := c.B
+   u := w.A
+   try("type(c.B.A)", create image(type(u)))
+   try("u.me() === w", create (u.me() === w, "same"))
+   try("u.ma()", create u.ma())
+   try("u.mx(1)", create u.mx(1))
+   try("w.A.mx(1)", create w.A.mx(1))
+   try("c.B.A.mx(1)", create c.B.A.mx(1))
+   try("c.B.A.me() === c", create (c.B.A.me() === c, "same"))
+   try("(c.B).A.ma()", create (c.B).A.ma())
+   try("w.B", create w.B)
+   try("w.C", create w.C)
+
+   # errors
+   v := b.A
+   try("v.a1", create v.a1)
+   try("v.b1", create v.b1)
+   try("v.a1 := 3", create (v.a1 := 3))
+   try("v.mb()", create v.mb())
+   try("v.viewA()", create v.viewA())
+   try("v.nosuch", create v.nosuch)
+   try("v.nosuch()", create v.nosuch())
+   try("v.A", create v.A)
+   try("v.B", create v.B)
+   try("v.A.mx(1)", create v.A.mx(1))
+   try("(c.B).mc()", create (c.B).mc())
+   try("(c.B).c1", create (c.B).c1)
+   try("(e.A).mx(1)", create (e.A).mx(1))
+   try("(a.A).mx(1)", create (a.A).mx(1))
+   v := &null
+   try("&null.A", create v.A)
+   v := 9
+   try("9.A", create v.A)
+   v := [b]
+   try("[b].A", create v.A)
+
+   # a record or an object that has a data member named A
+   v := r.A
+   try("(v := r.A).mx(9)", create v.mx(9))
+   try("(v := r.A).mc()", create v.mc())
+   try("(r.A).mx(9)", create (r.A).mx(9))
+   try("ident(r.A).mx(9)", create ident(r.A).mx(9))
+   v := d.A
+   try("(v := d.A).mx(10)", create v.mx(10))
+   try("(v := d.A).mb()", create v.mb())
+   try("callmx(d.A, 10)", create callmx(d.A, 10))
+   try("r.A.A", create image(type(r.A.A)))
+   try("r.A.B.mx(1)", create r.A.B.mx(1))
+   v := r.A.B
+   try("(v := r.A.B).mx(1)", create v.mx(1))
+   x := R(c, 9)
+   try("x.A := b", create ((x.A := b) === b, "same"))
+   try("x.A.mx(9)", create x.A.mx(9))
+   try("x.A :=: x.n", create ((x.A :=: x.n), x.A))
+   try("x.n.mx(9)", create x.n.mx(9))
+   try("x.A +:= 1", create (x.A +:= 1))
+   try("/x.A", create /x.A)
+   try("\\x.A", create \x.A)
+   x.A := &null
+   try("/x.A := c", create ((/x.A := c) === c, "same"))
+   try("x.A.mx(9) again", create x.A.mx(9))
+   x := D(a, 8)
+   try("D(a, 8).A.mx(10)", create x.A.mx(10))
+   try("x.A := c", create ((x.A := c) === c, "same"))
+   try("x.A.mx(10)", create x.A.mx(10))
+   v := x.A
+   try("(v := x.A).mb()", create v.mb())
+   x.A := b.A
+   try("(x.A := b.A).mx(10)", create x.A.mx(10))
+   v := x.A
+   try("(v := x.A).ma()", create v.ma())
+   try("x.memx(10)", create x.memx(10))
+   try("x.mem().mx(10)", create x.mem().mx(10))
+   try("x.setmem(c)", create (x.setmem(c) === c, "same"))
+   try("x.memx(10) again", create x.memx(10))
+   try("x.mem().mb()", create x.mem().mb())
+   try("x.setmem(c.B)", create type(x.setmem(c.B)))
+   try("x.memx(10) once more", create x.memx(10))
+   try("x.mem().mb() once more", create x.mem().mb())
+   try("x.mem().mc()", create x.mem().mc())
+   return
+end
+
+procedure main()
+   local a, b, c, d, e, r, v
+
+   a := A(1)
+   b := B(2, 3)
+   c := C(4, 5, 6)
+   e := E(7)
+   d := D(b, 8)
+   r := R(c, 9)
+   every 1 to 500 do
+      put([], A(0), B(0, 0), [0])
+
+   # data members
+   try("b.b1", create b.b1)
+   try("b.a1", create b.a1)
+   try("c.a1", create c.a1)
+   try("b.b1 := 10", create (b.b1 := 10))
+   try("b.b1 again", create b.b1)
+   try("e.e1", create e.e1)
+
+   # methods
+   try("a.ma()", create a.ma())
+   try("b.ma()", create b.ma())
+   try("b.mb()", create b.mb())
+   try("b.mx(1)", create b.mx(1))
+   try("c.mx(1)", create c.mx(1))
+   try("c.mb()", create c.mb())
+   try("b.mx ! [2]", create b.mx ! [2])
+
+   # a superclass by name, from inside a method
+   try("b.superx(3)", create b.superx(3))
+   try("b.dotx(3)", create b.dotx(3))
+   try("c.superx(3)", create c.superx(3))
+   try("c.dotx(3)", create c.dotx(3))
+
+   # a superclass by name, from outside
+   try("b.A.ma()", create b.A.ma())
+   try("b.A.mx(4)", create b.A.mx(4))
+   try("b.A.mx(a)", create b.A.mx(a))
+   try("b.A.ma(c)", create b.A.ma(c))
+   try("c.A.mx(5)", create c.A.mx(5))
+   try("c.B.mx(5)", create c.B.mx(5))
+   try("c.B.mb()", create c.B.mb())
+   try("c.B.ma()", create c.B.ma())
+   try("c.A.ma()", create c.A.ma())
+   try("ident(b).A.ma()", create ident(b).A.ma())
+   try("b.otherx(c, 4)", create b.otherx(c, 4))
+   try("b.shadowx(5, c)", create b.shadowx(5, c))
+   try("r.A.A.ma()", create r.A.A.ma())
+   try("b.A.mv(1, 2, 3)", create b.A.mv(1, 2, 3))
+   try("b.A.mx(1 to 3)", create b.A.mx(1 to 3))
+   every_of("every b.A.mg()", create b.A.mg())
+   every_of("every b.A.mx(1 to 3)", create b.A.mx(1 to 3))
+   every_of("every (b|c).A.mx(1 to 2)", create (b | c).A.mx(1 to 2))
+   try("b.A.mx([: 1 to 3 :][2])", create b.A.mx([: 1 to 3 :][2]))
+   try("b.A.mx(b.A.mx(c.B.mb()))", create b.A.mx(b.A.mx(c.B.mb())))
+   try("b.A.nosuch()", create b.A.nosuch())
+   try("b.A.a1()", create b.A.a1())
+
+   # a record or an object that has a data member named A
+   try("r.A.mx(9)", create r.A.mx(9))
+   try("r.A.mb()", create r.A.mb())
+   try("d.A.mx(10)", create d.A.mx(10))
+   try("d.md()", create d.md())
+   every v := r | b | d do
+      try("(r|b|d).A.mx(11)", create v.A.mx(11))
+   every write("every (r|b|d).A.mx(12): ", (r | b | d).A.mx(12))
+
+   # errors
+   try("b.nosuch", create b.nosuch)
+   try("b.nosuch()", create b.nosuch())
+   try("e.A", create e.A)
+   try("e.A.ma()", create e.A.ma())
+   try("a.A", create a.A)
+
+   views(a, b, c, d, e, r)
+end

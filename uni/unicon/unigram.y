@@ -199,6 +199,7 @@ end
 global outline, outcol, outfilename,package_level_syms,package_level_class_syms
 global printAST
 global iconc_selfcalls # self.A.m() calls; see SimpleInvocation()
+global iconc_viewcalls # e.A.m() calls; see SimpleInvocation()
 global iconc_fieldrefs # f(x).y; see FieldRef()
 
 procedure Progend(x1)
@@ -275,6 +276,8 @@ procedure Progend(x1)
 #  iwrite("Generating code:")
    if \printAST then if \debugAutoLock | /lockAST then print_node(x1)
    if \lockAST then { InsertLocks(x1, []); if \printAST then print_node(x1)}
+   # after InsertLocks(), which must not see the arguments twice
+   if \iconc then iconc_view_calls(x1)
    yyprint(x1)
    write(yyout)
 
@@ -1071,6 +1074,21 @@ procedure SimpleInvocation(expr11, lparen, args, rparen)
                   iconc_selfcalls[n1] := [expr11.children[1].children[3],
                      expr11.children[3], lparen, args, rparen,
                      "__" || tmpcount]
+                  }
+               #
+               # e.A.m(args) calls method m of A with e as self when A is
+               # a superclass of e's class; iconc_view_calls() rewrites n1
+               # if A names a class.
+               #
+               else if inner := (\(\iconc_fieldrefs)[expr11.children[1]] |
+                                 expr11.children[1]) &
+                  type(inner) == "treenode" & inner.label == "field" &
+                  type(inner.children[3]) == "token" &
+                  type(expr11.children[3]) == "token" then {
+                  /iconc_viewcalls := table()
+                  iconc_viewcalls[n1] := [inner.children[1],
+                     inner.children[3], expr11.children[3], lparen, args,
+                     rparen, "__" || tmpcount, "__" || (tmpcount +:= 1)]
                   }
                return n1
                }

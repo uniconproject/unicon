@@ -1,6 +1,7 @@
 #
 # Superclass method calls through a package-qualified superclass name:
-# x$pkg::C.m(), x$::C.m() and x$pkg::C.initially().
+# x$pkg::C.m(), x$::C.m() and x$pkg::C.initially(), and through the field
+# that names the superclass, x.pkg__C.
 #
 import superpkg
 
@@ -39,4 +40,12 @@ procedure main()
    write(k.viamangled())
    write(k$superpkg::base.who())
    write(k.reinit(2).viapkg())
+   # a superclass as a field: k seen as an instance of it
+   write(k.superpkg__base.who())
+   write(k.glob.who())
+   v := k.superpkg__base
+   write(v.who())
+   v := k.glob
+   write(v.who())
+   write(image(type(v)))
 end

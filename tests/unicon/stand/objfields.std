@@ -1,0 +1,194 @@
+b.b1: 2
+b.a1: 3
+c.a1: 6
+b.b1 := 10: 10
+b.b1 again: 10
+e.e1: 7
+a.ma(): A.ma 1
+b.ma(): A.ma 3
+b.mb(): B.mb 10
+b.mx(1): B.mx 10 1
+c.mx(1): C.mx 4 1
+c.mb(): B.mb 5
+b.mx ! [2]: B.mx 10 2
+b.superx(3): A.mx 3 3
+b.dotx(3): A.mx 3 3
+c.superx(3): A.mx 6 3
+c.dotx(3): A.mx 6 3
+b.A.ma(): A.ma 3
+b.A.mx(4): A.mx 3 4
+b.A.mx(a): A.mx 3 object A_1(1)
+b.A.ma(c): A.ma 3
+c.A.mx(5): A.mx 6 5
+c.B.mx(5): B.mx 5 5
+c.B.mb(): B.mb 5
+c.B.ma(): A.ma 6
+c.A.ma(): A.ma 6
+ident(b).A.ma(): A.ma 3
+b.otherx(c, 4): A.mx 6 4
+b.shadowx(5, c): A.mx 6 5
+r.A.A.ma(): A.ma 6
+b.A.mv(1, 2, 3): A.mv 3 3
+b.A.mx(1 to 3): A.mx 3 1
+every b.A.mg(): 3 4 5
+every b.A.mx(1 to 3): A.mx 3 1 A.mx 3 2 A.mx 3 3
+every (b|c).A.mx(1 to 2): A.mx 3 1 A.mx 3 2 A.mx 6 1 A.mx 6 2
+b.A.mx([: 1 to 3 :][2]): A.mx 3 2
+b.A.mx(b.A.mx(c.B.mb())): A.mx 3 "A.mx 3 \"B.mb 5\""
+b.A.nosuch(): error 207
+b.A.a1(): error 207
+r.A.mx(9): C.mx 4 9
+r.A.mb(): B.mb 5
+d.A.mx(10): B.mx 10 10
+d.md(): D.md 8
+(r|b|d).A.mx(11): C.mx 4 11
+(r|b|d).A.mx(11): A.mx 3 11
+(r|b|d).A.mx(11): B.mx 10 11
+every (r|b|d).A.mx(12): C.mx 4 12
+every (r|b|d).A.mx(12): A.mx 3 12
+every (r|b|d).A.mx(12): B.mx 10 12
+b.nosuch: error 207
+b.nosuch(): error 207
+e.A: error 207
+e.A.ma(): error 207
+a.A: error 207
+type(v): ""
+v.mx(5): A.mx 3 5
+v.ma(): A.ma 3
+v.mv(1, 2, 3): A.mv 3 3
+v.mx ! [6]: A.mx 3 6
+v.mv ! [1, 2]: A.mv 3 2
+every v.mg(): 3 4 5
+every v.mx(1 to 3): A.mx 3 1 A.mx 3 2 A.mx 3 3
+every v.mx(v.mg()): A.mx 3 3 A.mx 3 4 A.mx 3 5
+v.mx(v.ma()): A.mx 3 "A.ma 3"
+v.me() === b: same
+v.selfx(7): B.mx 10 7
+v.plainx(7): B.mx 10 7
+v.seta(20): 20
+b.a1 after v.seta(20): 20
+v.seta(2): 2
+v === b: failed
+v === b.A: failed
+v === v: same
+v.__s === b: same
+type(v.__m): A__methods
+v.__m === b.__m: failed
+v.__m === a.__m: same
+v.__m.mx(1): error 107
+v.__s.mx(1): B.mx 10 1
+b.A.mx ! [6]: A.mx 2 6
+b.A.mv ! [1, 2]: A.mv 2 2
+(b.A).mx ! [6]: A.mx 2 6
+copy(v).mx(5): A.mx 2 5
+(\v).mx(5): A.mx 2 5
+/v: failed
+type(c.B): ""
+w.mx(1): B.mx 5 1
+w.mb(): B.mb 5
+w.ma(): A.ma 6
+w.me() === c: same
+w.selfx(1): C.mx 4 1
+w.superx(1): A.mx 6 1
+w.dotx(1): A.mx 6 1
+w.viewx(1): A.mx 6 1
+(v := c.A).mx(1): A.mx 6 1
+(c.A).mx(1): A.mx 6 1
+(c.B).mx(1): B.mx 5 1
+(c.B).mb(): B.mb 5
+callmx(b.A, 2): A.mx 2 2
+callmx(c.B, 2): B.mx 5 2
+callmx(c.A, 2): A.mx 6 2
+callmx(b, 2): B.mx 10 2
+ident(b.A).mx(3): A.mx 2 3
+ident(b.A).ma(): A.ma 2
+ident(c.B).mb(): B.mb 5
+b.viewA().mx(4): A.mx 2 4
+b.viewA().ma(): A.ma 2
+c.viewA().mx(4): A.mx 6 4
+c.viewB().mx(4): B.mx 5 4
+c.viewB().mb(): B.mb 5
+b.viewx(4): A.mx 2 4
+c.viewx(4): A.mx 6 4
+b.otherview(c).mx(4): A.mx 6 4
+b.otherview(r).mx(4): C.mx 4 4
+b.otherview(d).mx(4): B.mx 10 4
+(v := b.viewA()).mx(4): A.mx 2 4
+(v := ident(b).A).mx(4): A.mx 2 4
+ident(ident(c).B).mx(4): B.mx 5 4
+b.A.me().mx(4): B.mx 10 4
+b.viewA().me().mb(): B.mb 10
+every (!L).mx(8): A.mx 2 8 A.mx 6 8 B.mx 5 8 B.mx 10 8 C.mx 4 8 A.mx 1 8
+every (!L).ma(): A.ma 2 A.ma 6 A.ma 6 A.ma 2 A.ma 6 A.ma 1
+every gen(b.A, c.B, r.A, b).mx(1 to 2): A.mx 2 1 A.mx 2 2 B.mx 5 1 B.mx 5 2 C.mx 4 1 C.mx 4 2 B.mx 10 1 B.mx 10 2
+every (b.A | c.B).mg(): 2 3 4 6 7 8
+(b|b.A|r.A|c.B|d.A).mx(9): B.mx 10 9
+(b|b.A|r.A|c.B|d.A).mx(9): A.mx 2 9
+(b|b.A|r.A|c.B|d.A).mx(9): C.mx 4 9
+(b|b.A|r.A|c.B|d.A).mx(9): B.mx 5 9
+(b|b.A|r.A|c.B|d.A).mx(9): B.mx 10 9
+T["v"].mx(8): B.mx 5 8
+R(b.A, c.B).A.mx(8): A.mx 2 8
+R(b.A, c.B).n.mx(8): B.mx 5 8
+(v := R(b.A, c.B).A).mx(8): A.mx 2 8
+type(c.B.A): ""
+u.me() === w: same
+u.ma(): error 207
+u.mx(1): error 207
+w.A.mx(1): error 207
+c.B.A.mx(1): error 207
+c.B.A.me() === c: failed
+(c.B).A.ma(): error 207
+w.B: error 207
+w.C: error 207
+v.a1: error 207
+v.b1: error 207
+v.a1 := 3: error 207
+v.mb(): error 207
+v.viewA(): error 207
+v.nosuch: error 207
+v.nosuch(): error 207
+v.A: error 207
+v.B: error 207
+v.A.mx(1): error 207
+(c.B).mc(): error 207
+(c.B).c1: error 207
+(e.A).mx(1): error 207
+(a.A).mx(1): error 207
+&null.A: error 107
+9.A: error 107
+[b].A: error 107
+(v := r.A).mx(9): C.mx 4 9
+(v := r.A).mc(): C.mc 4
+(r.A).mx(9): C.mx 4 9
+ident(r.A).mx(9): C.mx 4 9
+(v := d.A).mx(10): B.mx 10 10
+(v := d.A).mb(): B.mb 10
+callmx(d.A, 10): B.mx 10 10
+r.A.A: ""
+r.A.B.mx(1): B.mx 5 1
+(v := r.A.B).mx(1): B.mx 5 1
+x.A := b: same
+x.A.mx(9): B.mx 10 9
+x.A :=: x.n: 9
+x.n.mx(9): B.mx 10 9
+x.A +:= 1: 10
+/x.A: failed
+\x.A: 10
+/x.A := c: same
+x.A.mx(9) again: C.mx 4 9
+D(a, 8).A.mx(10): A.mx 1 10
+x.A := c: same
+x.A.mx(10): C.mx 4 10
+(v := x.A).mb(): B.mb 5
+(x.A := b.A).mx(10): A.mx 2 10
+(v := x.A).ma(): A.ma 2
+x.memx(10): A.mx 2 10
+x.mem().mx(10): A.mx 2 10
+x.setmem(c): same
+x.memx(10) again: C.mx 4 10
+x.mem().mb(): B.mb 5
+x.setmem(c.B): 
+x.memx(10) once more: B.mx 5 10
+x.mem().mb() once more: B.mb 5
+x.mem().mc(): error 207

@@ -29,7 +29,7 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_word_chars,preproc_nest_level,preproc_include_name,
         preproc_include_set,preproc_print_filename,preproc_command,
         preproc_err_count, preproc_dollar_or_pound, preproc_fun_table,
-        preproc_fmacro_parse_error, preproc_open_max
+        preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed
 
 record preproc_fmacro(params, body)
 
@@ -135,7 +135,7 @@ procedure preprocessor(fname,predefined_syms)
         nonpunctuation := &letters ++ &digits ++ ' \t\f\r'
     }
 
-    preproc_new(fname,predefined_syms)
+    preproc_new(fname,predefined_syms) | fail
 
     while line := preproc_read() do line ? {
         preproc_space()
@@ -194,6 +194,7 @@ end
 # a_Initializes the preprocessor "object".
 #
 procedure preproc_new(fname,predefined_syms)
+   preproc_open_failed := &null
    if type(fname) == "list" then {
       preproc_file := fname
       preproc_include_set := set([type(fname)])
@@ -203,9 +204,16 @@ procedure preproc_new(fname,predefined_syms)
       if fname == "_stdin.icn" then
          preproc_file := &input
       else
-      # Normal file execution
-      preproc_file := open(fname) |
-         stop(&progname, ": cannot open ", image(fname))
+      # Normal file execution. A file that does not open is an error for
+      # the caller to report: the parser must not stop its program.
+      preproc_file := open(fname) | {
+         preproc_open_failed := fname
+         preproc_err_count := 1
+         /parsingErrors := []
+         push(parsingErrors,
+              ParseError(0, &progname || ": cannot open " || image(fname)))
+         fail
+         }
 
       preproc_include_set := set([fname])
       preproc_filename := preproc_include_name := fname

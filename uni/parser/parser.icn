@@ -49,6 +49,8 @@ procedure parse_unicon(fname)
       every ::insert(parse_macros, ::key(preproc_sym_table | preproc_fun_table))
       }
    every parse_error((!parsingErrors).errorMessage)
+   # a file that does not open has no program to parse
+   if \preproc_open_failed then fail
    yylex_reinit()
    yyout := &output
    rv := yyparse()

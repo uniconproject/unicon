@@ -642,6 +642,21 @@ int wputc(int ci, wbp w)
    }
 
 /*
+ * The display's cursor of shape i, made the first time a window asks.
+ * Windows of one display, in any thread, share them.
+ */
+static Cursor display_cursor(wdp wd, int i)
+   {
+   Cursor c;
+   winrsc_lock();
+   if (!(wd->cursors[i]))
+      wd->cursors[i] = XCreateFontCursor(wd->display, 2 * i);
+   c = wd->cursors[i];
+   winrsc_unlock();
+   return c;
+   }
+
+/*
  * handle_misc processes pending events on display.
  * if w is non-null, block until a returnable event arrives.
  * returns 1 on success, 0 on failure, and -1 on error.
@@ -1837,10 +1852,7 @@ int wmap(wbp w)
       }
 
    if (stdwin) {
-      i = ws->theCursor;
-      if (!(wd->cursors[i]))
-         wd->cursors[i] = XCreateFontCursor(stddpy, 2 * i);
-      XDefineCursor(stddpy, stdwin, wd->cursors[i]);
+      XDefineCursor(stddpy, stdwin, display_cursor(wd, ws->theCursor));
       }
 
    /*
@@ -2035,10 +2047,8 @@ int setpointer(wbp w, char *val)
    if (i < 0 || i >= NUMCURSORSYMS) return Failed;
 
    ws->theCursor = i;
-   if (!(wd->cursors[i]))
-      wd->cursors[i] = XCreateFontCursor(wd->display, 2 * i);
    if (ws->win)
-      XDefineCursor(wd->display, ws->win, wd->cursors[i]);
+      XDefineCursor(wd->display, ws->win, display_cursor(wd, i));
    return Succeeded;
    }
 
@@ -5531,12 +5541,8 @@ char my_wmap(wbp w)
    ws->height = attrs.height;
    if (!resizePixmap(w, ws->width, ws->height)) return 0;
 
-   if (ws->win) {
-      i = ws->theCursor;
-      if (!(wd->cursors[i]))
-         wd->cursors[i] = XCreateFontCursor(wd->display, 2 * i);
-      XDefineCursor(wd->display, ws->win, wd->cursors[i]);
-      }
+   if (ws->win)
+      XDefineCursor(wd->display, ws->win, display_cursor(wd, ws->theCursor));
 
    /*
     * busy loop for an expose event, unless of course we are starting out

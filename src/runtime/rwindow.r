@@ -4268,6 +4268,13 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          allowresize(w, ATOBOOL(val));
          break;
          }
+      case A_FULLSCREEN: {
+         if (strcmp(val, "on") & strcmp(val, "off"))
+            return Failed;
+         if (setfullscreen(w, ATOBOOL(val)) == Failed)
+            return Failed;
+         break;
+         }
       case A_TITLEBAR: {
          if (w->window->pix != 0) return Failed;
          if (strcmp(val, "on") & strcmp(val, "off"))
@@ -4889,6 +4896,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          sprintf(abuf,"%s",(ISRESIZABLE(w)?"on":"off"));
          MakeStr(abuf, strlen(abuf), answer);
          break;
+      case A_FULLSCREEN:
+         sprintf(abuf,"%s",(ISFULLSCREEN(w)?"on":"off"));
+         MakeStr(abuf, strlen(abuf), answer);
+         break;
       case A_DISPLAYHEIGHT:
          MakeInt(DISPLAYHEIGHT(w), answer);
          break;
@@ -5393,6 +5404,7 @@ stringint attribs[] = {
    {"fillstyle",        A_FILLSTYLE},
    {"font",             A_FONT},
    {"fovangle",         A_FOV},
+   {"fullscreen",       A_FULLSCREEN},
    {"fwidth",           A_FWIDTH},
    {"gamma",            A_GAMMA},
    {"geometry",         A_GEOMETRY},

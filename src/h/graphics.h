@@ -573,6 +573,7 @@ typedef struct _wstate {
   struct wbind_list *children;
   struct _wbinding *parent;
   wdp                display;
+  int           fullscreen;             /* fullscreen=on */
 #ifdef XWindows
   Window        win;                    /* X window */
   Pixmap        pix;                    /* current screen state */
@@ -596,6 +597,7 @@ typedef struct _wstate {
   int           iconx, icony;           /* location of icon */
   unsigned int  iconw, iconh;           /* width and height of icon */
   long          wmhintflags;            /* window manager hints */
+  int           fsx, fsy, fsw, fsh;     /* geometry to go back to */
 #endif                                  /* XWindows */
 #ifdef MSWindows
   HWND          win;                    /* client window */
@@ -613,6 +615,8 @@ typedef struct _wstate {
   HWND          focusChild;
   int           nChildren;
   childcontrol *child;
+  LONG          fsstyle;                /* style and place to go back to */
+  RECT          fsrect;
 #endif                                  /* MSWindows */
 #ifdef SDLGraphics
   struct usdlwin *win;                  /* on-screen window, if any */
@@ -630,6 +634,7 @@ typedef struct _wstate {
 #endif                                  /* SDLGraphics */
 #ifdef Graphics3D
   int            is_3D;        /* flag for 3D windows */
+  int            canvas3d;     /* init_3dcanvas() has set it up */
   struct descrip funclist;    /* descriptor to hold list of 3d functions */
 #endif                                  /* Graphics3D */
   int            no;          /* new field added for child windows */
@@ -756,7 +761,8 @@ struct wbind_list {
 #define A_GLVENDOR      87
 #define A_GLRENDERER    88
 #define A_AA            89
+#define A_FULLSCREEN    90
 
-#define NUMATTRIBS      89
+#define NUMATTRIBS      90
 
 #define XICONSLEEP      20 /* milliseconds */

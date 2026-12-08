@@ -161,6 +161,7 @@ int init_3dcanvas(wbp  w)
              0.125 * ws->height / ws->width, 0.25, 50000.0);
    glMatrixMode(GL_MODELVIEW);
    glLoadIdentity();
+   ws->canvas3d = 1;
    return Succeeded;
 }
 
@@ -877,6 +878,9 @@ int redraw3D(wbp w)
    wcp wc = w->context;
    wsp ws = w->window;
 
+   /* open() sets attributes before there is anything to draw on */
+   if (!ws->canvas3d)
+      return Succeeded;
    makecurrent(w);
 
    /*

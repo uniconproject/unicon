@@ -587,6 +587,7 @@ int checkOpenConsole( FILE *w, char *s );
    int  SetPattern      (wbp w, char *name, int len);
    int  SetPatternBits  (wbp w, int width, C_integer *bits, int nbits);
    int  allowresize     (wbp w, int on);
+   int  setfullscreen   (wbp w, int on);
    int  blimage         (wbp w, int x, int y, int wd, int h,
                           int ch, unsigned char *s, word len);
    char child_window_stuff(wbp w, wbp wp, int child_window);

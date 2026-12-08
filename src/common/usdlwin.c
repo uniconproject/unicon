@@ -102,7 +102,7 @@ static int offmain(void)
  */
 enum { D_CLOSE, D_TITLE, D_POSITION, D_SIZE, D_RESIZABLE, D_MINSIZE,
        D_SHOW, D_HIDE, D_RAISE, D_MINIMIZE, D_MAXIMIZE, D_RESTORE,
-       D_CURSOR, D_WARP, D_CLIPBOARD };
+       D_CURSOR, D_WARP, D_CLIPBOARD, D_FULLSCREEN };
 
 struct deferred {
    int op;
@@ -118,6 +118,7 @@ static void set_position_l(struct usdlwin *uw, int x, int y);
 static void set_size_l(struct usdlwin *uw, int w, int h);
 static void set_resizable_l(struct usdlwin *uw, int on);
 static void set_min_size_l(struct usdlwin *uw, int w, int h);
+static void set_fullscreen_l(struct usdlwin *uw, int on);
 static void show_l(struct usdlwin *uw);
 static void hide_l(struct usdlwin *uw);
 static void raise_l(struct usdlwin *uw);
@@ -151,6 +152,7 @@ static void SDLCALL run_deferred(void *p)
          case D_SIZE:       set_size_l(d->uw, d->a, d->b); break;
          case D_RESIZABLE:  set_resizable_l(d->uw, d->a); break;
          case D_MINSIZE:    set_min_size_l(d->uw, d->a, d->b); break;
+         case D_FULLSCREEN: set_fullscreen_l(d->uw, d->a); break;
          case D_SHOW:       show_l(d->uw); break;
          case D_HIDE:       hide_l(d->uw); break;
          case D_RAISE:      raise_l(d->uw); break;
@@ -554,6 +556,12 @@ static void set_min_size_l(struct usdlwin *uw, int w, int h)
 {
    if (defer(D_MINSIZE, uw, w, h, NULL, 0)) return;
    SDL_SetWindowMinimumSize(uw->win, w, h);
+}
+
+static void set_fullscreen_l(struct usdlwin *uw, int on)
+{
+   if (defer(D_FULLSCREEN, uw, on, 0, NULL, 0)) return;
+   SDL_SetWindowFullscreen(uw->win, on ? true : false);
 }
 
 static void show_l(struct usdlwin *uw)
@@ -1666,6 +1674,14 @@ void usdl_set_resizable(struct usdlwin *win, int on)
    LOCK();
    if (is_open(win))
       set_resizable_l(win, on);
+   UNLOCK();
+}
+
+void usdl_set_fullscreen(struct usdlwin *win, int on)
+{
+   LOCK();
+   if (is_open(win))
+      set_fullscreen_l(win, on);
    UNLOCK();
 }
 

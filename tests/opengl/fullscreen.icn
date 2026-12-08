@@ -1,0 +1,64 @@
+#
+# fullscreen= fills the screen and goes back; a 3D window draws again at
+# each size.
+#
+procedure main()
+   local w
+
+   w := open("fullscreen", "gl", "size=200,200", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "white"); DrawCube(w, 0, 0, -3, 0.6)
+
+   # a window manager may take a moment, and give it one monitor
+   write("fullscreen ", WAttrib(w, "fullscreen"))
+   WAttrib(w, "fullscreen=on") | write("fullscreen=on failed")
+   write("fullscreen ", WAttrib(w, "fullscreen"))
+   settle(w, 200, ">")
+   write("fills the screen: ",
+         if WAttrib(w, "width") > 200 & WAttrib(w, "height") > 200 then "yes"
+         else WAttrib(w, "size"))
+   write("cube drawn: ", if height(w) > 20 then "ok" else "no")
+   WAttrib(w, "fullscreen=off") | write("fullscreen=off failed")
+   settle(w, 200, "=")
+   write("fullscreen ", WAttrib(w, "fullscreen"), " size ", WAttrib(w, "size"))
+   write("cube drawn: ", if height(w) > 20 then "ok" else "no")
+   if WAttrib(w, "fullscreen=maybe") then write("fullscreen=maybe set")
+   close(w)
+
+   # given to open(), before there is anything to draw on
+   w := open("fullscreen2", "gl", "size=200,200", "bg=black",
+             "fullscreen=on") | stop("no 3D window: ", &errortext)
+   settle(w, 200, ">")
+   Fg(w, "white"); DrawCube(w, 0, 0, -3, 0.6)
+   write("open fullscreen ", WAttrib(w, "fullscreen"), ", cube drawn: ",
+         if height(w) > 20 then "ok" else "no")
+   close(w)
+end
+
+#
+# Wait up to two seconds for the window's width to become op n.
+#
+procedure settle(w, n, op)
+   every 1 to 40 do {
+      Pending(w)
+      if op(WAttrib(w, "width"), n) then return
+      delay(50)
+      }
+end
+
+#
+# The height in pixels of what is drawn in the middle column.
+#
+procedure height(w)
+   local x, y, top, bot, n
+   Refresh(w)
+   x := WAttrib(w, "width") / 2
+   n := WAttrib(w, "height")
+   every y := 0 to n - 1 do
+      if lit(Pixel(w, x, y, 1, 1)) then { /top := y; bot := y }
+   return (\bot - top + 1) | 0
+end
+
+procedure lit(s)
+   s ? return 30000 < integer(tab(many(&digits)))
+end

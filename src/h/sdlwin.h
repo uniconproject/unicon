@@ -61,7 +61,7 @@
 #define EXTENT(ang) (ang)
 #define FULLARC (2 * Pi)
 #define ISICONIC(w) ((w)->window->iconic == IconicState)
-#define ISFULLSCREEN(w) (0)
+#define ISFULLSCREEN(w) ((w)->window->fullscreen)
 #define ISROOTWIN(w) (0)
 #define ISNORMALWINDOW(w) ((w)->window->iconic == NormalState)
 #define ICONFILENAME(w) ((w)->window->iconimage)

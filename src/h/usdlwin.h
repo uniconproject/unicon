@@ -128,6 +128,7 @@ int usdl_stop(int handle);
 int usdl_audio_attr(const char *spec, int *loop, float *gain);
 /* Apply one attribute to a playing clip. 1 ok, 0 not playing, -1 bad, -2 unknown. */
 int usdl_clip_attrib(int handle, const char *spec);
+void usdl_set_fullscreen(struct usdlwin *win, int on);
 
 /* cursor shapes for usdl_set_cursor() */
 #define USDL_CURSOR_ARROW       0

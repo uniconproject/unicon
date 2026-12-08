@@ -242,6 +242,15 @@ if test "x$with_freetype" != "xno" -a "x$cv_libfreetype" != "xyes"; then
 #  else
      FREETYPE_CFLAGS="-I$FREETYPE_HOME/include/freetype2"
 #  fi
+  # Not every system keeps the headers in include/freetype2: Haiku uses
+  # /system/develop/headers/freetype2. Ask pkg-config, then try Haiku's.
+  if test ! -f "$FREETYPE_HOME/include/freetype2/freetype/freetype.h" ; then
+    if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists freetype2 ; then
+      FREETYPE_CFLAGS=`$PKG_CONFIG --cflags freetype2`
+    elif test -f /system/develop/headers/freetype2/freetype/freetype.h ; then
+      FREETYPE_CFLAGS="-I/system/develop/headers/freetype2"
+    fi
+  fi
 
   CPPFLAGS="$CPPFLAGS $FREETYPE_CFLAGS "
 

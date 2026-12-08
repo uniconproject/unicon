@@ -2,8 +2,11 @@ OpenGL 3D tests.  make Test runs them on X11, on $DISPLAY or, with
 xvfb-run installed, on a private Xvfb server; Mesa's software renderer is
 enough.  Builds without 3D graphics skip them.
 
-The tests (gl3d to mix2d3d, in the order the Makefile lists them)
+The tests (gl3d to frames, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
 cleanly on any 3D build; gl3d checks 3D drawing by the pixels it reads
-back.  snap() (glsnap.icn) keeps a picture of a window in local/ to look
+back.  frames draws a dozen scenes, each in a new window, and compares
+a coarse grid of mean colors with frames.ref; after an intended change
+in what a scene draws, record the reference again with
+FRAMES_RECORD=1 ./frames.  snap() (glsnap.icn) keeps a picture of a window in local/ to look
 at by hand.

@@ -323,6 +323,7 @@ int copy_3dcontext(wcp wc, wcp rv)
    rv->curtexture = wc->curtexture;
    rv->buffermode = wc->buffermode;
    rv->meshmode = wc->meshmode;
+   rv->fov = wc->fov;
    return Succeeded;
 }
 
@@ -618,30 +619,33 @@ int seteyeup(wbp w, char *s)
    return Succeeded;
 }
 
-/* set the fovangle attribute */
+/*
+ * set the fovangle attribute: the vertical angle of view in degrees, as
+ * in gluPerspective().  0 goes back to the default view, which spans
+ * -0.125 to 0.125 across the near plane whatever the shape of the window.
+ */
 int setfov(wbp w, char* s)
 {
-   tended struct descrip f;
-   tended struct descrip val;
-   double fov;
-   wcp wc = w->context;
+   wsp ws = w->window;
+   char *end;
+   double fov = strtod(s, &end);
+
+   while (*end == ' ')
+      end++;
+   if (end == s || *end != '\0' || fov < 0.0 || fov >= 180.0)
+      return Failed;
+   w->context->fov = fov;
+   if (!ws->canvas3d || ws->width <= 0 || ws->height <= 0)
+      return Succeeded;                 /* open() sets the view later */
 
    makecurrent(w);
-   /* create a list */
-   if (create3Dlisthdr(&f, "fov", 4)!=Succeeded)
-     return RunError;
-
-   fov = atof(s);
-#ifdef DescriptorDouble
-   val.vword.realval = fov;
-#else                                    /* DescriptorDouble */
-   BlkLoc(val) = (union block *)alcreal(fov);
-#endif                                    /* DescriptorDouble */
-   val.dword = D_Real;
-   c_put(&f, &val);
-   wc->fov = fov;
-
-   c_put(&(w->window->funclist), &f);
+#if HAVE_LIBGL
+   glMatrixMode(GL_PROJECTION);
+   glLoadIdentity();
+   gl_view_frustum(w, ws->width, ws->height);
+   glMatrixMode(GL_MODELVIEW);
+#endif                                  /* HAVE_LIBGL */
+   redraw3D(w);
    return Succeeded;
 }
 

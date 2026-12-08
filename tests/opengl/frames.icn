@@ -38,7 +38,7 @@ procedure main()
       }
 
    every s := "shapes" | "detail" | "materials" | "lights" | "transforms" |
-      "eye" | "lines" | "meshmode" | "texture" | "autotex" |
+      "eye" | "fov" | "lines" | "meshmode" | "texture" | "autotex" |
       "text" do
       scene(s)
    close(\out)
@@ -208,6 +208,12 @@ procedure eye(w)
    Eye(w, 1.5, 1.5, 1.5, 0, 0, -3, 0, 1, 0)
    Fg(w, "red");   DrawCube(w, 0, 0, -3, 0.8)
    Fg(w, "green"); DrawSphere(w, 0, 0.8, -3, 0.3)
+end
+
+procedure fov(w)
+   WAttrib(w, "fovangle=90")
+   Fg(w, "red");   DrawCube(w, -1.3, 0, -3, 1.2)
+   Fg(w, "green"); DrawCube(w, 1.3, 0, -3, 1.2)
 end
 
 procedure lines(w)

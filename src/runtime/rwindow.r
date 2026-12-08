@@ -4635,6 +4635,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_DIM:
          MakeInt(wc->dim, answer);
          break;
+      case A_FOV:
+         sprintf(abuf, "%g", wc->fov);
+         MakeStr(abuf, strlen(abuf), answer);
+         break;
       case A_EYE:
          sprintf(abuf,"%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
                  wc->eyeposx, wc->eyeposy, wc->eyeposz, wc->eyedirx,

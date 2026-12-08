@@ -574,13 +574,20 @@ void free_xcolor(wbp w, unsigned long c)
  */
 void free_xcolors(wbp w, int extent)
    {
+   free_ws_xcolors(w->window, w->context, extent);
+   }
+
+/*
+ * free_xcolors() for a window state; wc is needed only for extent 0.
+ */
+void free_ws_xcolors(wsp ws, wcp wc, int extent)
+   {
    int i;
    unsigned long *toFree;
    int freed = 0;
    int *numColors;
    int numSaved;
    int *theColors;
-   wsp ws = w->window;
    wdp wd = ws->display;
 
    xcolors_lock();
@@ -601,8 +608,8 @@ void free_xcolors(wbp w, int extent)
       /*
        * don't free fg, bg, or mutable color
        */
-      if (((extent==0) && (j == w->context->fg)) ||
-          ((extent==0) && (j == w->context->bg)) ||
+      if (((extent==0) && (j == wc->fg)) ||
+          ((extent==0) && (j == wc->bg)) ||
           (wd->colors[j].type == CLR_MUTABLE)) {
              theColors[numSaved++] = j;
              continue;
@@ -613,10 +620,10 @@ void free_xcolors(wbp w, int extent)
        * don't free ANY context's fg or bg
        */
       {
-      wcp wc; int numhits = 0;
+      wcp c; int numhits = 0;
       winrsc_lock();                    /* other threads add and drop contexts */
-      for(wc=wcntxts; wc; wc=wc->next) {
-         if ((wc->fg == j) || (wc->bg == j)) {
+      for(c=wcntxts; c; c=c->next) {
+         if ((c->fg == j) || (c->bg == j)) {
             if (numhits == 0)
                theColors[numSaved++] = j;
             numhits++;
@@ -1388,11 +1395,12 @@ static void unbind_window(wsp ws, wcp wc)
  */
 int free_window(wsp ws)
    {
-   int last, destroy = 0;
+   int last, destroy = 0, haswin = 0;
 
    winrsc_lock();
    last = (--ws->refcount == 0);
    if (last) {
+      haswin = (ws->win != (Window) NULL);
       /*
        * wclose() may have asked for the DestroyNotify already.  Destroy
        * under the lock, so handle_exposures() draws on it no more.
@@ -1422,11 +1430,20 @@ int free_window(wsp ws)
          ws->pixDraw = NULL;
       }
 #endif                                  /* HAVE_LIBXFT */
-      if (ws->win != (Window) NULL) {
+      if (haswin) {
+         /*
+          * Whichever thread takes the DestroyNotify clears ws->win, under
+          * the lock, when it is done with the window.
+          */
          if (destroy)
             XFlush(ws->display->display);
-         while (ws->win != (Window) NULL)
+         while (1) {
+            winrsc_lock();
+            haswin = (ws->win != (Window) NULL);
+            winrsc_unlock();
+            if (!haswin) break;
             if (pollevent() == -1) return -1;
+            }
          }
       else {
          /*

@@ -563,7 +563,7 @@ typedef struct _wstate {
   unsigned int  width;                  /* window width, in pixels */
   unsigned int  minheight;              /* minimum window height, in pixels */
   unsigned int  minwidth;               /* minimum window width, in pixels */
-  int           bits;                   /* window bits */
+  AtomicInt     bits;                   /* window bits, set by any thread */
   int           theCursor;              /* index into cursor table */
   word          timestamp;              /* last event time stamp */
   char          eventQueue[EQUEUELEN];  /* queue of cooked-mode keystrokes */

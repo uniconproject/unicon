@@ -651,7 +651,7 @@ int handle_misc(wdp wd, wbp w)
    XEvent event;
    Window evwin;
    static int presscount = 0;
-   wbp wb;
+   wbp wb, dying;
    wsp ws;
    wbp held = NULL;
 
@@ -680,22 +680,31 @@ int handle_misc(wdp wd, wbp w)
 
 /* could avoid doing this search every event by handling 1 window at a time */
       winrsc_lock();                    /* other threads add and drop bindings */
+      dying = NULL;
       for (wb = wbndngs; wb; wb=wb->next) {
          ws = wb->window;
 
          /* skip bindings still being opened, or whose parts are freed */
          if (ws == NULL || wb->context == NULL) continue;
-         if (ws->display == wd) {
-            if (ws->win == evwin) break;
-            if (ws->iconwin == evwin) break;
-            if (ws->pix == evwin) break;
-            if (ws->initialPix == evwin) break;
+         if (ws->display == wd &&
+             (ws->win == evwin || ws->iconwin == evwin)) {
+            /*
+             * A binding whose count is already zero belongs to the thread
+             * freeing it, which may free it as soon as the lock is let
+             * go.  Use it only for a DestroyNotify with no live binding
+             * on the canvas, and then only through its window state.
+             */
+            if (wb->refcount > 0) break;
+            if (event.type == DestroyNotify && !dying) dying = wb;
             }
          }
+      if (!wb && dying) {
+         wb = dying;
+         ws = wb->window;
+         }
       /*
-       * Hold a live binding across the unlock. A binding whose count is
-       * already zero belongs to the thread waiting in free_window() for
-       * DestroyNotify; an extra reference there would free it twice.
+       * Hold a live binding across the unlock; an extra reference on
+       * one being freed would free it twice.
        */
       if (wb && wb->refcount > 0) {
          wb->refcount++;
@@ -908,8 +917,10 @@ int handle_misc(wdp wd, wbp w)
             else
                break;
             }
-         case DestroyNotify:
-            if (!ISZOMBIE(wb)) {
+         case DestroyNotify: {
+            int last;
+            /* wb may be freed already; ws lives until ws->win is cleared */
+            if (!(ws->bits & 1)) {      /* not ISZOMBIE */
                release_held();
                return -1; /* error #141 */
                }
@@ -917,26 +928,30 @@ int handle_misc(wdp wd, wbp w)
             /*
              * first of all, we are done with this window
              */
+            winrsc_lock();
 #ifdef HAVE_LIBXFT
             /*
              * free_window() may free winDraw at the same time; whichever
              * thread clears it under the lock frees it.
              */
-            winrsc_lock();
             if (ws->winDraw) {
                XftDrawDestroy(ws->winDraw);
                ws->winDraw = NULL;
                }
-            winrsc_unlock();
 #endif                                  /* HAVE_LIBXFT */
-            ws->win = (Window) NULL;
+            last = (ws->refcount == 0);
+            if (!last)
+               ws->win = (Window) NULL;
+            winrsc_unlock();
 
             /*
              * if there are no more references, we are done with the pixmap
              *  too.  Free it and the colors allocated for this canvas.
+             *  The thread in free_window() frees the rest once ws->win
+             *  is cleared, so clear it last.
              */
-            if (ws->refcount == 0) {
-               if (wb->window->pix) {
+            if (last) {
+               if (ws->pix) {
                   Display *d = ws->display->display;
                   XSync(d, False);
                   if (ws->pix)
@@ -949,10 +964,14 @@ int handle_misc(wdp wd, wbp w)
                   XFreePixmap(d, ws->initialPix);
                   ws->initialPix = (Pixmap) NULL;
                   }
-               free_xcolors(wb, 2); /* free regular colors */
-               free_xcolors(wb, 1); /* free icon colors */
+               free_ws_xcolors(ws, NULL, 2); /* free regular colors */
+               free_ws_xcolors(ws, NULL, 1); /* free icon colors */
+               winrsc_lock();
+               ws->win = (Window) NULL;
+               winrsc_unlock();
                }
             break;
+            }
          default:
             release_held();
             continue;
@@ -1152,8 +1171,14 @@ static int close_coupling(wsp ws, Display *stddpy)
    if (!coupled) return 0;
    if (destroy)
       XFlush(stddpy);
-   while (ws->win)
+   while (1) {
+      Window win;
+      winrsc_lock();            /* handle_misc() clears it */
+      win = ws->win;
+      winrsc_unlock();
+      if (!win) break;
       if (pollevent() == -1) return -1;
+      }
    return 1;
    }
 
@@ -1323,11 +1348,12 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
       *err_index = -2;
       return NULL;
       }
-   if ((w->window = alc_winstate()) == NULL) {
+   if ((ws = alc_winstate()) == NULL) {
       *err_index = -2;
       free_binding(w);
       return NULL;
       }
+   bind_window(w, ws);
 
    if ((w->window->display = alc_display(display)) == NULL) {
       *err_index = -1;
@@ -1349,11 +1375,12 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
     * some attributes of the display and window are used in the context
     */
 
-   if ((wc = w->context = alc_context(w)) == NULL) {
+   if ((wc = alc_context(w)) == NULL) {
       *err_index = -2;
       free_binding(w);
       return NULL;
       }
+   bind_context(w, wc);
 
    /*
     * some attributes of the context determine window defaults
@@ -1584,7 +1611,7 @@ int wmap(wbp w)
             XCreateColormap(wd->display,
                             RootWindow(wd->display, wd->vis->screen),
                             wd->vis->visual, AllocNone);
-         ws->win = ((ws->iconic == RootState) ? DefaultRootWindow(stddpy) :
+         Window win = ((ws->iconic == RootState) ? DefaultRootWindow(stddpy) :
                         XCreateWindow (stddpy, DefaultRootWindow(stddpy),
                                        ws->posx < 0 ? 0 : ws->posx,
                                        ws->posy < 0 ? 0 : ws->posy,
@@ -1592,16 +1619,24 @@ int wmap(wbp w)
                                        wd->vis->depth, InputOutput,
                                        wd->vis->visual,
                                        CWBackPixel|CWBorderPixel|CWColormap|CWEventMask, &attr));
+         winrsc_lock();         /* handle_misc() looks for it */
+         ws->win = win;
+         winrsc_unlock();
          }
       else
 #endif                                  /* Graphics3D */
-         ws->win = ((ws->iconic == RootState) ? DefaultRootWindow(stddpy) :
+         {
+         Window win = ((ws->iconic == RootState) ? DefaultRootWindow(stddpy) :
                     XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy),
                                         ws->posx < 0 ? 0 : ws->posx,
                                         ws->posy < 0 ? 0 : ws->posy, ws->width,
                                         ws->height, 1,
                                         DCOLORS(wd)[wc->fg].c,
                                         DCOLORS(wd)[wc->bg].c));
+         winrsc_lock();         /* handle_misc() looks for it */
+         ws->win = win;
+         winrsc_unlock();
+         }
 
       if (ws->win == (Window) NULL) {
          /* consider freeing window binding/resources */
@@ -2044,7 +2079,7 @@ int setdrawop(wbp w, char *val)
 int rebind(wbp w, wbp w2)
    {
    if (w->window->display != w2->context->display) return Failed;
-   w->context = w2->context;
+   bind_context(w, w2->context);
    return Succeeded;
    }
 
@@ -4635,10 +4670,15 @@ int remap(wbp w, int x, int y)
    if (stdwin)
       XDestroyWindow(stddpy, stdwin);
 
-   ws->win = XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy),
-                                 ws->posx, ws->posy, ws->width,
-                                 ws->height, 4,
-                                 DCOLORS(wd)[wc->fg].c, DCOLORS(wd)[wc->bg].c);
+   {
+   Window win = XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy),
+                                    ws->posx, ws->posy, ws->width,
+                                    ws->height, 4, DCOLORS(wd)[wc->fg].c,
+                                    DCOLORS(wd)[wc->bg].c);
+   winrsc_lock();                       /* handle_misc() looks for it */
+   ws->win = win;
+   winrsc_unlock();
+   }
    XSetStandardProperties(stddpy, ws->win, ws->windowlabel,
                           ws->iconlabel, 0, 0, 0, &size_hints);
    XSelectInput(stddpy, ws->win, XMasks(ws->inputmask));
@@ -5290,6 +5330,7 @@ char my_wmap(wbp w)
    if (ws->iconic != HiddenState && wp->window->iconic != HiddenState) {
 
       XSetWindowAttributes attr;
+      Window win;
       attr.background_pixmap = None;
       attr.background_pixel = DCOLORS(wd)[wc->bg].c;
       attr.border_pixel = DCOLORS(wd)[wc->fg].c;
@@ -5301,7 +5342,7 @@ char my_wmap(wbp w)
             XCreateColormap(wd->display,
                             wp->window->win?wp->window->win:wp->window->pix,
                             wd->vis->visual, AllocNone);
-         ws->win = ((ws->iconic == RootState) ? DefaultRootWindow(wd->display):
+         win = ((ws->iconic == RootState) ? DefaultRootWindow(wd->display):
                     XCreateWindow (wd->display, (wp->window->win?wp->window->win:wp->window->pix), /*DefaultRootWindow(wd->display), */
                                   ws->posx < 0 ? 0 : ws->posx,
                                             ws->posy < 0 ? 0 : ws->posy,
@@ -5311,7 +5352,7 @@ char my_wmap(wbp w)
         }
         else
 #endif                                  /* Graphics3D */
-           ws->win = ((ws->iconic == RootState) ? DefaultRootWindow(wd->display) :
+           win = ((ws->iconic == RootState) ? DefaultRootWindow(wd->display) :
 
                        XCreateSimpleWindow(wd->display, (wp->window->win?wp->window->win:wp->window->pix), /*DefaultRootWindow(stddpy), */
                                      ws->posx < 0 ? 0 : ws->posx,
@@ -5319,6 +5360,9 @@ char my_wmap(wbp w)
                                      ws->height, 1,
                                            DCOLORS(wd)[wc->fg].c,
                                            DCOLORS(wd)[wc->bg].c));
+      winrsc_lock();                    /* handle_misc() looks for it */
+      ws->win = win;
+      winrsc_unlock();
 
     if (ws->win == (Window) NULL)
          return 0;

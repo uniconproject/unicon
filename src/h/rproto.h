@@ -577,6 +577,8 @@ int checkOpenConsole( FILE *w, char *s );
                           int x, int y, int width, int height);
    int  xyrowcol        (dptr dx);
    void set_lasteventwin(dptr d);
+   void bind_window     (wbp w, wsp ws);
+   void bind_context    (wbp w, wcp wc);
 
    /*
     * graphics implementation routines supplied for each platform
@@ -742,6 +744,7 @@ int checkOpenConsole( FILE *w, char *s );
       void      copy_colors             (wbp w1, wbp w2);
       void      free_xcolor             (wbp w, unsigned long c);
       void      free_xcolors            (wbp w, int extent);
+      void      free_ws_xcolors         (wsp ws, wcp wc, int extent);
       int       go_virtual              (wbp w);
       int       resizePixmap            (wbp w, int width, int height);
       void      wflushall               (void);

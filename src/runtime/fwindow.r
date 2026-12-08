@@ -231,7 +231,7 @@ function{1} Clone(argv[argc])
 #endif                                  /* Graphics3D */
 
       if (!child_window) {
-        w2->window = w->window;
+        bind_window(w2, w->window);
         GRFX_INCREF(w2->window);
       }
 
@@ -246,15 +246,23 @@ function{1} Clone(argv[argc])
          if (child_window)
             child_window_stuff(w2, w, child_window);
          else
-            Protect(w2->context =
-                 clone_context((wbp)BlkD(argv[warg],File)->fd.wb),runerr(0));
+            {
+            wcp wc;
+            Protect(wc = clone_context((wbp)BlkD(argv[warg],File)->fd.wb),
+                    runerr(0));
+            bind_context(w2, wc);
+            }
          warg++;
          }
       else {
          if (child_window)
             child_window_stuff(w2, w, child_window);
          else
-            Protect(w2->context = clone_context(w), runerr(0));
+            {
+            wcp wc;
+            Protect(wc = clone_context(w), runerr(0));
+            bind_context(w2, wc);
+            }
          }
 
 #ifdef Graphics3D
@@ -558,7 +566,8 @@ function{0,1} Couple(w,w2)
        */
       if (is:file(w) && (BlkD(w,File)->status & Fs_Window)) {
          wb = BlkLoc(w)->File.fd.wb;
-         wb_new->window = ws = wb->window;
+         ws = wb->window;
+         bind_window(wb_new, ws);
          if (is:file(w2) && (BlkD(w2,File)->status & Fs_Window)) {
             /*
              * Bind an existing window to an existing context,

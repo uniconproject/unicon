@@ -48,6 +48,24 @@ void winrsc_unlock()
    }
 
 /*
+ * Set a binding's window state or context.  A binding is on the list
+ * from the start, and handle_misc() reads these under the lock.
+ */
+void bind_window(wbp w, wsp ws)
+   {
+   winrsc_lock();
+   w->window = ws;
+   winrsc_unlock();
+   }
+
+void bind_context(wbp w, wcp wc)
+   {
+   winrsc_lock();
+   w->context = wc;
+   winrsc_unlock();
+   }
+
+/*
  * allocate a window binding structure
  */
 wbp alc_wbinding()

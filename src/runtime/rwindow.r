@@ -5562,13 +5562,12 @@ char child_window_generic(wbp w, wbp wp, int child_window)
     * allocate a window state, and a context
     */
 
-   Protect(w->window = alc_winstate(), { free_binding(w); return 0; });
-   ws = w->window;
+   Protect(ws = alc_winstate(), { free_binding(w); return 0; });
+   bind_window(w, ws);
    ws->display = wd;
     CLRTITLEBAR(ws);
-   Protect(w->context = alc_context(w), { free_binding(w); return 0; });
-
-   wc = w->context;
+   Protect(wc = alc_context(w), { free_binding(w); return 0; });
+   bind_context(w, wc);
    wc->display = wd;
 
    GRFX_INCREF(wd);

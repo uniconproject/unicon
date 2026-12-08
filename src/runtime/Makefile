@@ -38,7 +38,7 @@ update_rev:
 
 XOBJS=	xcnv.$(O)     xdata.$(O)    xdef.$(O)     xerrmsg.$(O)  xextcall.$(O) xfconv.$(O)  \
 	xfload.$(O)   xfmath.$(O)   xfmisc.$(O)   xfmonitr.$(O) xfscan.$(O)   xfstr.$(O)   \
-	xfstranl.$(O) xfstruct.$(O) xfsys.$(O)    xfwindow.$(O) ximain.$(O)   ximisc.$(O)  \
+	xfstranl.$(O) xfstruct.$(O) xfsys.$(O)    xfwindow.$(O) xfwindow3d.$(O) ximain.$(O) ximisc.$(O) \
 	xinit.$(O)    xinterp.$(O)  xinvoke.$(O)  xfdb.$(O)     xkeyword.$(O) xlmisc.$(O)  \
 	xoarith.$(O)  xoasgn.$(O)   xocat.$(O)    xocomp.$(O)	xomisc.$(O)   xoref.$(O)   \
 	xoset.$(O)    xovalue.$(O)  xralc.$(O)    xrcoexpr.$(O) xrcomp.$(O)   xrdb.$(O)    \
@@ -49,7 +49,7 @@ XOBJS=	xcnv.$(O)     xdata.$(O)    xdef.$(O)     xerrmsg.$(O)  xextcall.$(O) xfc
 # Compiler RTL objects from urtt (batched in one invocation); optional drawstring add-on.
 RTL_COBJS=	cnv.$(O)     data.$(O)    def.$(O)     errmsg.$(O)  extcall.$(O) fconv.$(O)  \
 	fload.$(O)   fmath.$(O)   fmisc.$(O)   fmonitr.$(O) fscan.$(O)   fstr.$(O)   \
-	fstranl.$(O) fstruct.$(O) fsys.$(O)    fwindow.$(O) imain.$(O)   imisc.$(O)  \
+	fstranl.$(O) fstruct.$(O) fsys.$(O)    fwindow.$(O) fwindow3d.$(O) imain.$(O) imisc.$(O) \
 	init.$(O)    interp.$(O)  invoke.$(O)  fdb.$(O)     keyword.$(O) lmisc.$(O)  \
 	oarith.$(O)  oasgn.$(O)   ocat.$(O)    ocomp.$(O)   omisc.$(O)   oref.$(O)   \
 	oset.$(O)    ovalue.$(O)  ralc.$(O)    rcoexpr.$(O) rcomp.$(O)   rdb.$(O)    \
@@ -145,6 +145,8 @@ xfsys.$(O): fsys.r $(HDRS) $(GRAPHICSHDRS)
 
 xfwindow.$(O): fwindow.r $(HDRS) $(GRAPHICSHDRS)
 
+xfwindow3d.$(O): fwindow3d.r $(HDRS) $(GRAPHICSHDRS)
+
 # Pin the interpreter's opcode cases to 32-byte boundaries; see
 # INTERP_CFLAGS in configure.ac.
 xinterp.$(O): CFLAGS += $(INTERP_CFLAGS)
@@ -176,7 +178,7 @@ xrwinrsc.$(O): rwinrsc.r $(HDRS) $(GRAPHICSHDRS) rxrsc.ri
 # Order matches RTL_COBJS / COBJS (all compiler RTL .r files).
 RTLSRC= cnv.r data.r def.r errmsg.r extcall.r fconv.r fload.r fmath.r\
 	fmisc.r fmonitr.r fscan.r fstr.r fstranl.r fstruct.r\
-	fsys.r fwindow.r imain.r imisc.r init.r interp.r invoke.r fdb.r keyword.r\
+	fsys.r fwindow.r fwindow3d.r imain.r imisc.r init.r interp.r invoke.r fdb.r keyword.r\
 	lmisc.r oarith.r oasgn.r ocat.r ocomp.r omisc.r\
 	oref.r oset.r ovalue.r ralc.r rcoexpr.r rcomp.r\
 	rdb.r rdebug.r rlrgint.r rlocal.r rmemmgt.r rmisc.r rstruct.r\

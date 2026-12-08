@@ -7,7 +7,7 @@ link enqueue
 global w, ref
 
 procedure main()
-   local r, v, v2
+   local r, v, v2, s
    w := open("gfxbasic", "g", "size=60,40", "canvas=hidden", "bg=white",
              "fg=black") | stop("no window")
    ref := open("ref", "g", "size=1,1", "canvas=hidden") | stop("no window")
@@ -129,6 +129,13 @@ procedure main()
       Fg(w, "black")
       EraseArea(w)
       }
+
+   # a label can be longer than 255 bytes
+   s := repl("label ", 60) || "end"
+   WAttrib(w, "label=" || s) | write("long label failed")
+   write("long label: ",
+         if WAttrib(w, "label") == s then "ok"
+         else image(WAttrib(w, "label")) | "none")
 
    Enqueue(w, "a", 3, 4)
    Enqueue(w, &lpress, 7, 8)

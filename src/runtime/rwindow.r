@@ -4095,7 +4095,29 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       strncpy(abuf, s, lenattr);
       abuf[lenattr] = '\0';
 
+      a = si_s2i(attribs, abuf);
       if (lenval > 255) {
+         /*
+          * val holds 255 bytes.  Labels copy a longer value themselves,
+          * and attributes read from d take it whole; the rest fail.
+          * Unknown and read-only attributes still raise their errors.
+          */
+         switch (a) {
+            case A_ICONLABEL: case A_LABEL: case A_WINDOWLABEL:
+            case A_COL: case A_COLUMNS: case A_DX: case A_DY:
+            case A_HEIGHT: case A_ICONIMAGE: case A_LEADING: case A_LINES:
+            case A_LINEWIDTH: case A_POINTERCOL: case A_POINTERROW:
+            case A_POINTERX: case A_POINTERY: case A_ROW: case A_ROWS:
+            case A_SELECTION: case A_TEXTURE: case A_WIDTH: case A_X:
+            case A_Y:
+            case A_DEPTH: case A_DISPLAYHEIGHT: case A_DISPLAYWIDTH:
+            case A_FHEIGHT: case A_FWIDTH: case A_ASCENT: case A_DESCENT:
+            case -1:
+               break;
+            default:
+               return Failed;
+            }
+         val[0] = '\0';
          StrLen(d) = lenval;
          StrLoc(d) = mid;
          }
@@ -4106,7 +4128,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          StrLoc(d) = val;
          }
 
-      switch (a = si_s2i(attribs, abuf)) {
+      switch (a) {
       case A_LINES: case A_ROWS: {
          if (!cnv:C_integer(d, tmp))
             return Failed;
@@ -4279,21 +4301,31 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          break;
          }
       case A_ICONIMAGE: {
-         if (!val[0]) return Failed;
+         if (StrLen(d) == 0) return Failed;
          AttemptAttr(seticonimage(w, &d));
          break;
          }
-      case A_ICONLABEL: {
-         AttemptAttr(seticonlabel(w, val));
+      case A_ICONLABEL:
+      case A_LABEL:
+      case A_WINDOWLABEL: {
+         char *lab = val;
+         if (lenval > 255) {
+            if ((lab = malloc(lenval + 1)) == NULL)
+               ReturnErrNum(305, RunError);
+            memcpy(lab, mid, lenval);
+            lab[lenval] = '\0';
+            }
+         if (a == A_ICONLABEL)
+            r = seticonlabel(w, lab);
+         else
+            r = setwindowlabel(w, lab);
+         if (lab != val)
+            free(lab);
+         AttemptAttr(r);
          break;
          }
       case A_ICONPOS: {
          AttemptAttr(seticonpos(w,val));
-         break;
-         }
-      case A_LABEL:
-      case A_WINDOWLABEL: {
-         AttemptAttr(setwindowlabel(w, val));
          break;
          }
       case A_CURSOR: {

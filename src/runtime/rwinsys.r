@@ -52,6 +52,8 @@ int main(int argc, char *argv[])
 #ifdef Graphics3D
 #include "rwin3d.ri"
 #if HAVE_LIBGL
+#include "r3dfront.ri"
+#include "rglcore.ri"
 #include "ropengl.ri"
 #endif                                  /* HAVE_LIBGL */
 #if HAVE_D3D

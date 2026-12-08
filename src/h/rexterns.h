@@ -395,6 +395,9 @@ extern stringint attribs[], drawops[];
 
 extern wfont gfont;
 extern wfont *start_font, *end_font, *curr_font;
+#ifdef U3DCore
+extern int u3d_core;                    /* shader-based 3D renderer in use */
+#endif                                  /* U3DCore */
 
 #endif                                  /* Graphics3D */
 

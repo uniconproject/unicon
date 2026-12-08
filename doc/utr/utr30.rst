@@ -1,0 +1,946 @@
+:title: A Shader-Based Renderer for Unicon 3D Graphics
+:author: Jafar Al-Gharaibeh
+:trnumber: 30
+:date: December 2026
+:copyright: 2026, Jafar Al-Gharaibeh
+:abstract: Unicon 3D graphics were drawn with the fixed-function
+   pipeline of OpenGL 1.x, which modern OpenGL no longer has.
+   This report describes a new renderer that moves them to the
+   OpenGL 3.3 core profile, where everything is drawn by
+   shaders, as the first step toward user-written shaders and
+   other graphics backends. A frontend keeps the matrix stacks,
+   materials and lights, tessellates the built-in shapes, lays
+   out 3D text with FreeType, and does picking on the CPU. A
+   small backend turns that into vertex buffers, textures and
+   one shader program. OpenGL 3.3 is the floor; macOS gets 4.1.
+   The language-level API does not change. The environment
+   variable UNICON3D=core selects the new renderer while it is
+   proven; the fixed-function renderer is then to be removed.
+   The report also covers the fovangle attribute, which now sets
+   the view angle, and the new fullscreen attribute.
+:keywords: Unicon, 3D graphics, OpenGL, core profile, shaders, GLSL,
+   FreeType, picking, SDL, macOS, technical report.
+:docclass: report
+
+.. _sec-intro:
+
+1. Introduction
+===============
+
+This report describes the shader-based renderer for Unicon 3D
+graphics: why it exists, how to use it, how it is built, and how
+its pictures differ from those of the fixed-function renderer. It
+is formatted as a Unicon Technical Report :cite:`Jeffery:UTR15`.
+The 3D graphics facilities themselves (``DrawSphere()``,
+``Eye()``, ``WSection()``, ``Texture()`` and the rest) are
+described in UTR 9 :cite:`Martinez:UTR9` and in *Programming with
+Unicon* :cite:`Jeffery:PwU`. Nothing in those documents changes
+here: the same programs run on both renderers.
+
+The frontend is ``src/runtime/r3dfront.ri`` and the OpenGL
+backend is ``src/runtime/rglcore.ri``. The fixed-function
+renderer stays in ``src/runtime/ropengl.ri``. The tests are in
+``tests/opengl``.
+
+.. _sec-motivation:
+
+2. Motivation
+=============
+
+Every 3D window in Unicon was drawn by the fixed-function
+pipeline: ``glBegin()`` and ``glEnd()``, the OpenGL matrix
+stacks, ``glLight*()`` and ``glMaterial*()``, GLU quadrics for
+spheres, cylinders and disks, texture coordinate generation,
+``glRenderMode(GL_SELECT)`` for picking, and FTGL :cite:`FTGL`
+for 3D text. All of these belong to OpenGL 2.1 :cite:`GL21`
+and earlier. OpenGL 3.x deprecated them, and the core profile
+of OpenGL 3.3 :cite:`GL33` does not have them at all.
+
+The goal of this work is to move Unicon 3D graphics to modern
+OpenGL, where everything is drawn by shaders. That has three
+parts.
+
+**A newer OpenGL.** The renderer is written against the core
+profile of OpenGL 3.3. It is the oldest version that has
+everything the renderer needs, and the newest that nearly every
+current driver offers, so 3.3 is the floor. Newer versions are
+used for what they add, on top of the same code, when a driver
+has them. On macOS the core profile is the only way past
+OpenGL 2.1: Apple offers a legacy 2.1 context or a core
+context up to 4.1 :cite:`GL41`, so the same renderer also gives
+macOS modern OpenGL.
+
+**Shaders.** Once every primitive is drawn by a shader, programs
+can supply shaders of their own. User shaders are part of this
+effort; :ref:`section 13 <sec-future>` describes the interface
+planned for them.
+
+**A frontend separate from its backend.** The renderer keeps its
+own matrices, lights and meshes, and hands the graphics API only
+vertices and a small description of state. The language-level
+facilities sit in a frontend; the graphics API sits in a
+backend, the same split that 2D graphics already has between
+its X11, SDL and Windows code. A second backend, such as one
+built on the SDL GPU API (Metal on macOS, Direct3D 12 on
+Windows, Vulkan elsewhere), can then be added without touching
+the frontend.
+
+Once the new renderer has proven itself, the fixed-function
+renderer is to be removed; there is no reason to maintain two.
+
+One rule held through the whole change: **no breaking changes at
+the language level.** Programs keep using the same functions,
+attributes and display-list records. Images do not have to be
+pixel-identical to those of the old renderer. What programs can
+observe or rely on must stay: matrix and light semantics,
+attribute values, picking results, the display list itself.
+
+.. _sec-principles:
+
+3. Design principles
+====================
+
+**The display list is still walked on every redraw.** A 3D
+window keeps a Unicon list of records and lists, returned by
+``WindowContents()``. Programs hold those entries and change
+their fields, then call ``Refresh()``. The renderer cannot see
+such changes, because Unicon records and lists have no write
+barrier. So it reads every entry on every redraw, as the
+fixed-function renderer does, and keeps nothing between two
+redraws that a program could change behind its back.
+
+**Cache only what depends on parameters alone.** A mesh is kept
+only if it is fully determined by the numbers it was built
+from, and it is looked up by those numbers each time. A sphere
+of a given number of slices and rings is the same mesh whatever
+its center or radius.
+
+**The frontend makes no graphics calls.** Matrix arithmetic,
+lighting state, tessellation, polygon triangulation, glyph
+outlines and picking are plain C code. The backend has fifteen
+entry points: make and free contexts, meshes and textures, set
+the viewport, clear, draw.
+
+**One program, one renderer.** The renderer is chosen when the
+first 3D window opens and stays for the life of the program. SDL
+builds share one kind of context among all 3D windows.
+
+**The old renderer stays for now.** The fixed-function renderer
+is the default and the fallback while the new one is being
+proven. Apart from the hooks that hand work to the frontend and
+the new view angle (:ref:`section 9 <sec-view>`), its code is
+unchanged. It is to be removed once the new renderer covers
+every platform (:ref:`section 13 <sec-future>`).
+
+.. _sec-use:
+
+4. Using the shader-based renderer
+==================================
+
+Set the environment variable ``UNICON3D`` to ``core`` before the
+program opens its first 3D window:
+
+.. code-block:: sh
+
+   UNICON3D=core ./myprogram
+
+Any other value, or no value, selects the fixed-function
+renderer. ``WAttrib(w, "glversion")`` reports the OpenGL context
+the window actually got, and ``glvendor`` and ``glrenderer``
+report the driver. With Mesa on Linux, for example, a core
+context reports a version string that contains ``(Core
+Profile)``, and a fixed-function window reports ``(Compatibility
+Profile)``.
+
+**Fallback.** If the shader-based renderer was asked for and
+cannot be had, the program says so on standard error and goes on
+with the fixed-function renderer. There are three messages:
+
+::
+
+   UNICON3D=core: this build has only the fixed-function renderer
+   UNICON3D=core: no OpenGL 3.3 core profile is available; using the fixed-function renderer
+   UNICON3D=core: cannot create an OpenGL 3.3 core profile context; using the fixed-function renderer
+
+The first comes from a build without the shader-based renderer.
+Such builds used to ignore the variable silently. The second
+comes when the OpenGL functions the backend needs cannot be
+found, or (on SDL) when no core profile context can be made. The
+third comes when X11 refuses to create a core profile context.
+Each message is printed once.
+
+**Which builds have it.** ``src/h/config.h`` defines ``U3DCore``
+when the build has 3D graphics, links with OpenGL, and uses
+either X11 or SDL for graphics. Native Microsoft Windows builds
+do not have it yet. 3D text in the shader-based renderer needs
+FreeType :cite:`FreeType`, which the Xft and SDL text paths
+already use. It does not need FTGL.
+
+.. _sec-example:
+
+5. An example
+=============
+
+The program below opens a 3D window, draws five shapes, and sets
+a 60 degree view. The ``+`` and ``-`` keys narrow and widen the
+view, ``f`` toggles fullscreen, and ``q`` or Escape quits. It
+runs unchanged on both renderers.
+
+.. code-block:: unicon
+
+   procedure main()
+      local w, fov
+      w := open("shapes", "gl", "size=480,360", "bg=black") |
+         stop("no 3D window: ", &errortext)
+      write("OpenGL ", WAttrib(w, "glversion"))
+      WAttrib(w, "fovangle=60")
+
+      Fg(w, "red");    DrawCube(w, -0.8, 0.4, -3.0, 0.5)
+      Fg(w, "green");  DrawSphere(w, 0.0, 0.4, -3.0, 0.3)
+      Fg(w, "blue");   DrawCylinder(w, 0.8, 0.2, -3.0, 0.4, 0.2, 0.2)
+      Fg(w, "yellow"); DrawTorus(w, -0.6, -0.5, -3.0, 0.1, 0.3)
+      Fg(w, "cyan");   DrawDisk(w, 0.6, -0.5, -3.0, 0.1, 0.3)
+
+      repeat case Event(w) of {
+         "+": if (fov := WAttrib(w, "fovangle")) > 10 then
+                 WAttrib(w, "fovangle=" || (fov - 10))
+         "-": if (fov := WAttrib(w, "fovangle")) < 170 then
+                 WAttrib(w, "fovangle=" || (fov + 10))
+         "f": WAttrib(w, "fullscreen=" ||
+                 (if WAttrib(w, "fullscreen") == "on" then "off"
+                  else "on"))
+         "q" | "\e": break
+         }
+      close(w)
+   end
+
+Run it as ``./shapes`` for the fixed-function renderer and as
+``UNICON3D=core ./shapes`` for the shader-based one. The first
+line of output tells which context the window got. Setting
+``fovangle`` redraws the window, so the keys need no
+``Refresh()``.
+
+.. figure:: utr30/shapes.png
+
+   The example on the fixed-function renderer, left, and on the shader-based one, right.
+
+.. _sec-arch:
+
+6. Architecture
+===============
+
+6.1 Where the new code hooks in
+-------------------------------
+
+The fixed-function renderer was never split into layers. Its
+entry points (``drawpoly()``, ``sphere()``, ``pushmatrix()``,
+``setlight()``, ``texture()``, ``redraw3D()`` and the others in
+``ropengl.ri``) are called both by the functions in
+``fwindow.r`` and ``fwindow3d.r`` and by the display-list walker
+``traversefunctionlist()``. The shader-based renderer keeps all
+of those callers. Each entry point that touches OpenGL state
+asks the frontend instead when ``u3d_core`` is set. Two macros
+in ``config.h`` keep that short:
+
+::
+
+   #define CORE3D(stmt) if (u3d_core) { stmt; } else
+   #define LEGACY3D if (!u3d_core)
+
+``CORE3D(u3d_translate(x, y, z)) glTranslated(x, y, z);`` runs
+the frontend call with the new renderer and the OpenGL call
+with the old one. ``LEGACY3D`` guards a statement that only the
+fixed-function renderer needs. In a build without ``U3DCore``
+both macros expand to nothing, and the old code is compiled as
+it was.
+
+So there is still one walker and one set of display-list
+semantics. ``WSection()`` skipping, ``Fg()`` and the material
+entries, ``Texture()``, ``Texcoord()``, ``Normals()``,
+``MultMatrix()`` and the attribute entries are interpreted by
+the same code for both renderers.
+
+6.2 The frontend
+----------------
+
+``r3dfront.ri`` keeps one ``struct u3d_state`` per graphics
+context. It holds:
+
+- a modelview stack of 32 matrices and a projection stack of 2,
+  the depths of the OpenGL stacks the old renderer used, with
+  the current matrix mode;
+- the current material (ambient, diffuse, specular and emission
+  colors and shininess);
+- eight lights, each on or off, with a direction and ambient,
+  diffuse and specular colors;
+- the texture in use;
+- a cache of up to 256 shape meshes;
+- a growable vertex buffer where primitives are assembled;
+- up to 16 fonts for 3D text with their glyph caches;
+- picking state (:ref:`section 7.7 <sec-picking>`).
+
+A vertex is a position, a normal and a pair of texture
+coordinates, all in single precision. Matrices are kept in
+double precision, by column as OpenGL keeps them, and converted
+to single precision for each draw.
+
+The matrix functions change the *live* matrices, the ones that
+``Translate()`` and its relatives change when a program calls
+them. ``Refresh()`` saves the live modelview matrix, loads the
+eye transform, walks the list, and puts the live matrix back.
+This is what the old renderer did with ``glPushMatrix()`` and
+``glPopMatrix()``. ``PushMatrix()`` past the depth limit and
+``PopMatrix()`` of the last matrix still fail with run-time
+error 151.
+
+.. _sec-backend:
+
+6.3 The backend
+---------------
+
+``rglcore.ri`` is the OpenGL 3.3 core backend. It needs nothing
+newer than OpenGL 1.1 from the system headers. The 31 newer
+functions it calls (shaders, programs, uniforms, buffers,
+vertex arrays, ``glGenerateMipmap``) are looked up by name when
+the first 3D window opens: with ``glXGetProcAddressARB`` on X11
+and ``SDL_GL_GetProcAddress`` on SDL. There is no GLEW or other
+loader library. If any function is missing, the renderer is not
+used.
+
+Each graphics context gets one shader program, one stream
+buffer for vertices that are drawn once, and the vertex buffers
+of its cached meshes. A core profile draws nothing without a
+vertex array object, and vertex array objects are never shared
+between OpenGL contexts. So each OpenGL context binds one
+vertex array object for good, and the vertex layout is given at
+each draw.
+
+The stream buffer is 4 MB. Each draw appends to it with
+``glBufferSubData``. When it is full it is orphaned with
+``glBufferData(..., NULL, GL_STREAM_DRAW)`` and filled from the
+start again. A single draw larger than the buffer grows it.
+
+The light uniforms are sent only when a light has changed since
+the program last saw them. Every other piece of state (matrices,
+material, texture mode) is sent with each draw.
+
+.. _sec-cache:
+
+6.4 What is cached, and why that is safe
+----------------------------------------
+
+The built-in shapes are cached as meshes. The key of a cached
+mesh is its kind, its slices and rings, and up to four numbers
+it was built from:
+
+- A sphere is built with radius 1 and a cube with side 1. The
+  center and size go into the model matrix. Every sphere with
+  the same slices and rings shares one mesh. The scale is
+  uniform, and normals are renormalized in the fragment shader,
+  so lighting is not affected.
+- A cylinder, a disk and a torus depend on ratios of their
+  dimensions, so the key holds the exact radii, height and
+  angles. The position still goes into the model matrix.
+
+When the cache is full, the mesh that has gone unused longest
+is replaced. A program that changes a cylinder's radius every
+frame gets a new tessellation every frame, as it would without
+a cache; one that does not change it gets a cache hit.
+
+Points, lines and polygons (``DrawPoint()``, ``DrawLine()``,
+``DrawPolygon()``, ``FillPolygon()`` and the rest) are never
+cached. Their coordinates are read from the program's arrays on
+every redraw, converted to floats, and appended to the stream
+buffer. A program that rewrites the vertices of a mesh in place
+each frame, or swaps in another array, sees the change at the
+next ``Refresh()``.
+
+Nothing on the GPU refers to Unicon heap memory. The walker
+copies what it needs as it goes.
+
+.. _sec-render:
+
+7. Rendering details
+====================
+
+7.1 Matrices and the view
+-------------------------
+
+``Translate()``, ``Rotate()``, ``Scale()``, ``MultMatrix()``,
+``IdentityMatrix()``, ``PushMatrix()``, ``PopMatrix()`` and
+``MatrixMode()`` work on the frontend's stacks with the same
+meaning as the OpenGL calls they replace. ``Eye()`` and the
+``eye`` attributes build the viewing transform the way
+``gluLookAt()`` does. The projection is the frustum described in
+:ref:`section 9 <sec-view>`, with the same near and far planes
+as before.
+
+.. _sec-lighting:
+
+7.2 Lighting and materials
+--------------------------
+
+The default shader computes the OpenGL 1.x lighting equation for
+directional lights, with the defaults the old renderer never
+changed: an infinite viewer, one-sided lighting, front material
+only, and a global ambient light of 0.2. For a unit normal
+``n``, a material with ambient, diffuse, specular and emission
+colors ``Am``, ``Dm``, ``Sm``, ``Em`` and shininess ``s``, and
+each enabled light ``i`` with direction ``Li`` and colors
+``Ai``, ``Di``, ``Si``, the color is:
+
+::
+
+   c = Em + 0.2 Am
+       + sum over lights i of
+           Ai Am + max(n.Li, 0) Di Dm
+           + [n.Li > 0] max(n.Hi, 0)^s Si Sm
+
+where ``Hi`` is the unit vector halfway between ``Li`` and the
+view direction (0, 0, 1). A shininess of 0 makes the specular
+factor 1. The color is clamped to the range 0 to 1, and alpha is
+the alpha of the diffuse color.
+
+The equation is evaluated for every fragment, not for every
+vertex. The vertex shader passes on the transformed normal and
+the fragment shader normalizes it and lights it. Compared with
+the per-vertex (Gouraud) shading of the fixed-function
+pipeline, this gives smoother highlights on shapes with few
+slices and rings.
+
+Lights keep the semantics programs rely on. All lights are
+directional, as before. A light's direction is transformed by
+the live modelview matrix at the time ``WAttrib()`` sets it,
+which does not include the ``Eye()`` transform, and it stays
+there. Light 0 is white and on by default; the other seven are
+black and off. ``WAttrib(w, "light0")`` and the material
+attributes read their values back from the frontend, where the
+old renderer queried OpenGL.
+
+Colors given by ``Fg()`` and the material attributes go through
+the window's gamma correction exactly as before.
+
+7.3 Textures
+------------
+
+``Texture()`` uploads the image as an RGB texture at its own
+size. The old renderer scaled any image whose sides were not
+powers of two down to the next smaller power of two with
+``gluScaleImage()``. A core profile has no such restriction, so
+the image keeps its full resolution. Textures repeat, are
+magnified with the nearest texel as before, and are minified
+through mipmaps that are built when the image is uploaded.
+
+The ``texmode`` attribute chooses how the texture combines with
+the lit color ``c`` from :ref:`section 7.2 <sec-lighting>`:
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``texmode``
+     - Result
+   * - ``off``
+     - ``c``
+   * - ``on``
+     - the texture color, with the alpha of ``c``
+   * - ``modulate``
+     - ``c`` times the texture color
+   * - ``blend``
+     - ``c`` times (1 minus the texture color)
+
+``blend`` matches ``GL_BLEND`` with the texture environment
+color left at black, which the old renderer never changed.
+
+Texture coordinates come from the same places as before. A
+polygon with no ``Texcoord()`` list gets the coordinates of
+``GL_OBJECT_LINEAR`` generation with the default planes: ``s``
+is the vertex's ``x`` and ``t`` is its ``y``. With a
+``Texcoord()`` list each vertex takes its own pair. Spheres,
+cylinders, disks and cubes get coordinates from their
+tessellators. A torus gets sphere-map coordinates, computed in
+the vertex shader from the reflected view vector, as
+``GL_SPHERE_MAP`` did.
+
+Texture names are kept in the display's table as before, so a
+texture made in one 3D window can be used in another (see
+:ref:`section 8 <sec-contexts>`).
+
+7.4 Shapes, polygons and mesh modes
+-----------------------------------
+
+The tessellators for spheres, cylinders, disks and tori are
+written from scratch. They use the standard parameterizations
+and give ``slices`` and ``rings`` the same meaning as GLU, but
+not GLU's exact vertices. The cube is 36 vertices with face
+normals.
+
+``meshmode`` selects how the vertices of a polygon connect:
+``points``, ``lines``, ``linestrip``, ``lineloop``,
+``triangles``, ``trianglefan``, ``trianglestrip``, ``quads``,
+``quadstrip`` or ``polygon``. A core profile has no quads and no
+polygons. The frontend turns every mode other than points,
+lines and plain triangles into separate triangles: quads become
+two triangles each, a quad strip becomes pairs of triangles, a
+fan or a polygon becomes a fan of triangles from the first
+vertex, and a triangle strip keeps its alternating winding.
+
+With ``normode=auto`` (the default), each triangle of a 3D
+polygon gets the normal of its own plane. A triangle with no
+area takes the normal of the one before it. With ``normode=on``
+the ``Normals()`` list supplies a normal per vertex, and
+otherwise the normal is (0, 0, 1).
+
+.. _sec-lines:
+
+7.5 Lines and points
+--------------------
+
+Lines and points are drawn with ``GL_LINES``,
+``GL_LINE_STRIP``, ``GL_LINE_LOOP`` and ``GL_POINTS`` and are
+lit like everything else, as they were before. The
+``linewidth`` attribute still goes to ``glLineWidth()``. The
+frontend does not yet widen lines itself, and a forward
+compatible context, which is what macOS gives, has no lines
+wider than one pixel. On macOS the SDL build therefore asks for
+width 1 there.
+
+7.6 3D text
+-----------
+
+The old renderer drew 3D text with FTGL, a C++ library that
+renders through the fixed-function pipeline. The shader-based
+renderer draws it with FreeType directly. A 3D font names one
+of six styles, as before:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Style
+     - How it is drawn
+   * - ``polygon``
+     - Triangles from the glyph outline, lit, in the scene.
+   * - ``outline``
+     - The lines of the glyph outline, in the scene.
+   * - ``extrude``
+     - The polygon with a back face and sides. The depth is 0
+       for now, as FTGL's was by default, so it draws as the
+       polygon style.
+   * - ``texture``
+     - One rectangle per character in the scene, textured with
+       the glyph's coverage and lit.
+   * - ``pixmap``
+     - Anti-aliased glyphs at the font's size in pixels, facing
+       the screen at the projected position of the string's
+       origin, unlit, in the material's diffuse color.
+   * - ``bitmap``
+     - As ``pixmap``, but rendered by FreeType in one bit per
+       pixel.
+
+Outlines are read in font units. Curves are flattened into 3 to
+12 line segments depending on their length. Each filled contour
+is joined with the holes inside it into a single ring, which is
+then cut into triangles by ear clipping
+:cite:`Eberly:EarClipping`. No GLU tessellator is involved.
+Glyph images for the texture style are rendered at 48 pixels
+per em into 1024 by 1024 single-channel textures, and the
+pixmap and bitmap styles get their own pages at the font's
+size. Outlines and glyph images are made the first time a
+glyph is drawn and kept with the font, which holds the glyph
+images of the eight sizes and styles drawn most recently.
+
+Strings are UTF-8. A byte that does not start a well-formed
+UTF-8 sequence is taken as a Latin-1 character, so existing
+Latin-1 strings still draw. Text is not shaped: there is one
+glyph per character, from left to right, with the font's
+kerning applied. The string's position is multiplied by 64
+before layout, as the old renderer did for FTGL, so a program
+places text with the same numbers in both renderers.
+
+``DrawString()`` on a 3D window now returns its display-list
+record, as the other 3D drawing functions do.
+
+.. _sec-picking:
+
+7.7 Picking
+-----------
+
+The old renderer picked by redrawing the scene in
+``GL_SELECT`` mode with a viewing volume three pixels wide
+around the pointer, pushing a name for each enabled
+``WSection()``. Selection mode is not in the core profile, and
+a color-ID buffer would only report the front-most object,
+where selection mode reports every section under the pointer.
+
+The shader-based renderer does the same computation on the CPU.
+On a mouse event in a window that uses selection, it walks the
+display list with the projection narrowed to the 3 by 3 pixels
+around the pointer. Nothing is drawn. Each point, line and
+triangle is transformed into clip coordinates and clipped
+against the six planes of that volume. If any part of it is
+left, that is a hit on the sections that are open, with the
+nearest and farthest depths of what is left. When a section
+opens or closes, the hit on the current name stack is recorded
+as OpenGL recorded it: the number of names, the two depths, and
+the names.
+
+The hit records go to ``pickresult()``, the code that turns
+selection records into the list of section names for ``&pick``,
+nearest first. Both renderers now share it. Shapes are
+tessellated for picking without using the mesh cache. 3D text
+is picked too: the outline, polygon, extrude and texture styles
+by their triangles, and the pixmap and bitmap styles by the
+rectangles they cover on the screen.
+
+.. _sec-contexts:
+
+8. Contexts per window system
+=============================
+
+8.1 X11
+-------
+
+On X11 the visual is still chosen as before. When the
+shader-based renderer is wanted, the GLX framebuffer
+configuration of that visual is looked up, and contexts are made
+with ``glXCreateContextAttribsARB`` :cite:`GLXCreateContext`.
+It asks for the newest core profile there is, from 4.6 down to
+3.3, since some drivers, NVIDIA's among them, give exactly the
+version asked for. A failure is reported as an X error, which is
+caught. If no core context has been made yet,
+the program then prints the third message of
+:ref:`section 4 <sec-use>` and uses the fixed-function
+renderer. Once one has, the renderer cannot change, and a window
+that cannot have a core context fails to open.
+
+Texture names come from the display's table and are made with
+``glGenTextures()`` in whatever context was current. A core
+profile binds only names made in its own share group. So the
+core contexts of a display all share with one extra context of
+that display, and with its version. That context is never made
+current and lives as long as the display. Window contexts are destroyed when their
+windows close, and the share group survives them, so a closing
+window first deletes its own buffers, meshes and glyph textures,
+with its context current. The mesh caches stay per graphics
+context.
+
+8.2 SDL
+-------
+
+SDL builds :cite:`SDL3` already drew 3D windows differently.
+There is one hidden window with a root context that is never
+deleted. Each 3D window has its own context, which shares
+objects with the root context and renders into a framebuffer
+object the size of the window. An on-screen 3D window is an
+OpenGL window, and a finished frame is copied straight to it. It
+is read back into the window's canvas only when something needs
+the canvas, so ``Pixel()``, ``WriteImage()`` and ``CopyArea()``
+see what was drawn. Subwindows, and every window with
+``UNICON_GLDIRECT=0``, read each frame back.
+
+The shader-based renderer keeps that design. When it is wanted,
+the root context is made with the newest core profile there is,
+from 4.6 down to 3.3, forward compatible on macOS, and every
+window context with the same version. The context attributes are set again
+before every context is made, because SDL's own 2D renderers
+change them. If no core profile root context can be made, a
+compatibility one is made instead, and the second message of
+:ref:`section 4 <sec-use>` is printed. A root context that no
+window has used yet is replaced if it is of the wrong kind.
+
+Because SDL contexts share buffers, textures and programs, these
+outlive the context that made them. The backend deletes them
+one by one when a graphics context is freed. Vertex array
+objects are not shared, hence one per OpenGL context
+(:ref:`section 6.3 <sec-backend>`).
+
+As before, SDL builds open 3D windows only on the main thread.
+
+8.3 macOS
+---------
+
+macOS has no core profile older than 3.2 and no compatibility
+profile. The SDL build asks for a core profile, forward
+compatible, and gets 4.1.
+The shader source declares ``#version 330 core``
+:cite:`GLSL330`, which 4.1 accepts, so one source serves every
+platform. On Apple silicon
+``WAttrib(w, "glversion")`` then reports a version that begins
+``4.1 Metal``.
+
+.. _sec-view:
+
+9. The view: default frustum and ``fovangle``
+=============================================
+
+The default viewing volume has not changed. The near plane is
+at distance 0.25 and the far plane at 50000. At the near plane
+the view spans ``x`` from -0.125 to 0.125, whatever the shape of
+the window, and its height follows the window's aspect ratio.
+That is a horizontal angle of about 53.13 degrees.
+
+The ``fovangle`` attribute was stored but never used, and
+setting it on a 3D window was a run-time error. It now works in
+both renderers. ``WAttrib(w, "fovangle=60")`` sets the
+*vertical* angle of view in degrees, as ``gluPerspective()``
+does: the half height at the near plane becomes
+``0.25 tan(fovangle/2)`` and the width follows the aspect
+ratio. The near and far planes stay where they are. Setting the
+attribute redraws the window. It may also be given in ``open()``,
+and the window then opens with that view. A value of 0 goes back to the
+default view, and so does never setting it. A value below 0, of
+180 or more, or that is not a number makes the assignment fail.
+``WAttrib(w, "fovangle")`` reports the angle, or 0.
+
+The two kinds of view behave differently when a window is
+resized. With the default, the width always spans the same
+view, so a taller window shows more above and below. With an
+angle, the height always spans the same view, so a wider window
+shows more at the sides. In a square window,
+``fovangle=53.130102`` gives the default view, since
+``tan(53.13/2)`` is 0.5.
+
+.. _sec-fullscreen:
+
+10. The ``fullscreen`` attribute
+================================
+
+``WAttrib(w, "fullscreen=on")`` makes a window fill the screen,
+and ``fullscreen=off`` puts it back. ``WAttrib(w,
+"fullscreen")`` reports ``on`` or ``off``. The attribute applies
+to 2D and 3D windows alike. Subwindows cannot be fullscreen. It
+may be given in ``open()``, in which case the window is made
+fullscreen when it is mapped.
+
+- **SDL** asks SDL for fullscreen, then takes the new size.
+- **X11** asks the window manager with the
+  ``_NET_WM_STATE_FULLSCREEN`` state :cite:`EWMH` when the
+  window manager lists it as supported. A window that is not
+  resizable has its size limits lifted while it is fullscreen.
+  Without such a window manager, the window covers the screen
+  itself: it moves to the top-left corner and takes the size of
+  the display, and ``fullscreen=off`` restores the old place
+  and size.
+- **Windows** drops the window frame and covers the monitor the
+  window is on; ``off`` puts back the frame, place and size.
+
+A window manager may take a moment to resize the window, and on
+a system with several monitors it gives the window one of them.
+
+.. _sec-diffs:
+
+11. Differences programs may notice
+===================================
+
+Images are not pixel-identical between the two renderers. The
+differences below are deliberate: rendering details of the old
+renderer were not reproduced where they do not matter to
+programs.
+
+- **Per-fragment lighting.** Highlights are smoother, most
+  visibly on spheres and cylinders with few slices.
+- **Tessellation.** Shapes are built by new tessellators with
+  the same ``slices`` and ``rings``, so their vertices, and the
+  lighting at them, differ slightly from GLU's.
+- **Full disks.** The old renderer drew a full disk
+  (``angle2`` of 360 or more) with 15 slices and 5 rings
+  whatever was asked, and honored ``slices`` and ``rings`` only
+  for partial disks. The new renderer honors them for both.
+- **Automatic normals.** The old renderer computed one normal,
+  from the first three vertices, for a whole 3D polygon, and
+  only when it had more than nine coordinates; otherwise the
+  normal was (0, 0, 1). The new renderer gives every triangle
+  the normal of its own plane.
+- **Textures.** Images that are not powers of two keep their
+  full size, and minified textures are filtered through
+  mipmaps instead of taking the nearest texel.
+- **Wide lines** are not wider than one pixel where the
+  context does not allow it (:ref:`section 7.5 <sec-lines>`).
+- **3D text** is drawn by FreeType, not FTGL, with its own
+  glyph rasterization and triangulation. It is available
+  whenever the build has FreeType, even without FTGL.
+
+What programs can observe stays the same: the display list,
+matrix and light semantics, attribute values, matrix stack
+limits, the default view, and the contents of ``&pick``.
+
+.. _sec-testing:
+
+12. Testing and status
+======================
+
+12.1 The test suite
+-------------------
+
+``tests/opengl`` runs under X11, on ``$DISPLAY`` or on a private
+Xvfb server through ``xvfb-run``. Mesa's software renderer is
+enough. On SDL builds other than macOS and Windows, only
+``gl3d`` runs, on SDL's offscreen video driver. In both cases
+the tests then run a second time with ``UNICON3D=core``. If a
+first run of ``gl3d`` with ``UNICON3D=core`` says that it fell
+back to the fixed-function renderer, the second pass is skipped
+with a message.
+
+The tests open 3D windows, subwindows and 2D windows next to
+them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
+drawing by the pixels it reads back. Four tests are new:
+
+- ``frames`` draws a dozen scenes, each in a new window:
+  shapes, sphere detail, materials, lights, transforms,
+  ``Eye()``, ``fovangle``, lines, ``meshmode``, textures and 3D
+  text. It reduces each frame to an 8 by 6 grid of mean colors
+  and compares it with ``frames.ref``. The reference names the
+  renderer it was recorded with, today the fixed-function one;
+  that renderer must stay within 16 of 255 in every cell, the
+  other within 48, and 3D text is compared only with the
+  renderer that recorded it. It is the first commit of this
+  work, so the shader-based renderer is held to what the old one
+  drew; the largest difference today, 35, is a sphere with six
+  slices, which the shader-based renderer lights per pixel.
+  ``FRAMES_RECORD=1`` records the reference again, for instance
+  from the shader-based renderer once the old one is gone.
+
+- ``font3d`` draws an ``H`` in each 3D text style and counts
+  lit pixels in and around the letter. It checks that bitmap
+  and pixmap text face the screen however the scene is turned,
+  that UTF-8 and Latin-1 strings draw the same characters, and
+  that a character beyond Latin-1 draws. It draws pixmap text
+  at more sizes than glyph images are kept for, and the first
+  size again. The pixels are checked
+  with ``UNICON3D=core``; with FTGL the text is only drawn.
+- ``fov`` measures the height of a cube on the screen. It
+  checks the default view, ``fovangle=53.130102`` against the
+  default in a square window, 90 degrees, a wide window with
+  and without an angle, 90 degrees given in ``open()``, and
+  that 180 and a non-number are refused.
+- ``fullscreen`` turns ``fullscreen`` on, checks that the window
+  grew and a cube is still drawn, turns it off, and checks that
+  the old size is back. It also opens a window with
+  ``fullscreen=on``.
+
+12.2 What has been checked where
+--------------------------------
+
+- **Linux, Mesa, X11 and SDL.** The suite runs with both
+  renderers.
+- **macOS on Apple silicon, SDL build.** With ``UNICON3D=core``
+  the 3D windows get a context that reports ``4.1 Metal``, and
+  an existing 3D game runs on the shader-based renderer. The
+  OpenGL suite does not run on macOS, so this check was by hand.
+- **Windows.** Untested. Native Windows builds do not have the
+  shader-based renderer; the ``fullscreen`` code for Windows has
+  not been run.
+
+No performance measurements have been taken.
+
+.. _sec-future:
+
+13. Future work
+===============
+
+The work ahead, in roughly the order it is planned.
+
+**Windows.** Each window system keeps its native API as the
+default: GLX on X11 and WGL on Windows, with SDL where there is
+no native one, as on macOS. Native Windows builds therefore
+need a core context created through
+``wglCreateContextAttribsARB`` from a temporary legacy context.
+Until then they have only the fixed-function renderer.
+
+**Retiring the fixed-function renderer.** Once every platform
+has a core context, the new renderer becomes the only one, and
+``ropengl.ri`` shrinks to the code that the window systems
+share. The build then no longer needs GLU, FTGL, or the C++ file
+that calls FTGL. The Direct3D placeholder ``rd3d.ri``, a set of
+empty functions that was never compiled, goes too. OpenGL 3.3
+becomes the minimum for 3D graphics.
+One setup loses 3D: indirect GLX, as used when a 3D program runs
+over ``ssh -X``, offers only OpenGL 2.1.
+
+**A backend interface.** The backend already has a small set of
+entry points (:ref:`section 6.3 <sec-backend>`). With the old
+renderer gone, the frontend no longer has to follow the shape
+of the old OpenGL calls it was hooked into, and the backend can
+become a table of operations chosen when the first 3D window
+opens: buffers, textures, a pipeline, draw, and reading pixels
+back. Creating a context stays with each window system (GLX,
+WGL, SDL), so the renderer never asks which one it is on.
+
+**Newer OpenGL on the same backend.** 3.3 stays the floor. The
+contexts are already the newest version the driver has, so the
+OpenGL backend can turn on what that version offers, such as tessellation (4.0), compute
+shaders and debug output (4.3), rather than being duplicated
+per version.
+
+**Meshes kept on the GPU.** Polygons are streamed on every
+redraw. If measurements on large static scenes show this to be
+too slow, vertex buffers can be kept per display-list entry and
+checked against the entry on each redraw.
+
+**Offscreen rendering.** Framebuffer objects give render-to-
+texture, saving a 3D window as an image, and running the tests
+without a display.
+
+**Wide lines and extruded text.** Lines wider than one pixel
+should be expanded into screen-space quads in the frontend, so
+that they work in every core context. Extruded text needs a
+depth.
+
+**Image comparison.** ``frames`` compares coarse grids. Keeping
+a difference image for each scene that strays would make the
+differences easier to judge, and would check a new backend
+against the OpenGL one.
+
+**User shaders.** User shaders are part of this effort, not an
+afterthought: once every primitive is drawn by a shader,
+programs can supply their own. The planned interface adds two
+functions and one attribute, each a display-list entry so that
+``WindowContents()``, ``WSection()`` and the mutable display
+list apply to them unchanged:
+
+::
+
+   s := Shading(W, vertex_source, fragment_source)
+   WAttrib(W, "shader=" || s.shader_handle)
+   u := Uniform(W, "glow", 0.8)
+   ...
+   u.value := 1.2; Refresh(W)
+
+``Shading()`` would compile a program and fail with the compiler
+log in ``&errortext``. The ``shader`` attribute would apply to
+the primitives that follow, and ``shader=default`` would go
+back. ``Uniform()`` would set a named value, and changing the
+record's ``value`` field would change it at the next redraw.
+The runtime would give every program the matrices, the
+material and light uniforms, the texture, and the vertex
+attributes under fixed names. Per-vertex data beyond position,
+normal and texture coordinates, and passes over the finished
+frame, are later questions. None of this is implemented.
+
+**An SDL GPU backend.** The frontend makes no OpenGL calls, so
+a second backend can be written against the SDL GPU API, which
+uses Metal on macOS, Direct3D 12 on Windows and Vulkan
+elsewhere. That one backend reaches all three, so Unicon need
+not target Direct3D or Vulkan itself. It would serve SDL builds
+the way SDL already serves 2D.
+
+**The shader language.** OpenGL takes GLSL. SDL GPU takes
+SPIR-V, Metal's shading language or DXIL, depending on the
+driver. The default shader can ship precompiled for each, but
+user shaders need one source language that Unicon accepts and a
+translator, such as SDL_shadercross, for backends that do not
+take it. That choice decides how far a user shader can move
+between backends, and it is to be made with the user-shader
+interface.
+
+**2D on the same backend.** The OpenGL 2D drawing work could
+later sit on this backend instead of keeping its own OpenGL
+code.
+
+**Open questions.** Appending to the display list from one
+thread while another redraws the window is not protected, as it
+was not before.
+
+References
+==========
+
+.. bibliography:: utr30.bib

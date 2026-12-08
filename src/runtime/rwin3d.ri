@@ -661,10 +661,12 @@ int setfov(wbp w, char* s)
 
    makecurrent(w);
 #if HAVE_LIBGL
-   glMatrixMode(GL_PROJECTION);
-   glLoadIdentity();
-   gl_view_frustum(w, ws->width, ws->height);
-   glMatrixMode(GL_MODELVIEW);
+   CORE3D(u3d_resize(w, ws->width, ws->height)) {
+      glMatrixMode(GL_PROJECTION);
+      glLoadIdentity();
+      gl_view_frustum(w, ws->width, ws->height);
+      glMatrixMode(GL_MODELVIEW);
+      }
 #endif                                  /* HAVE_LIBGL */
    /* with buffer=on, the next Refresh() shows the new view */
    if (w->context->buffermode == IMMEDIATE3D)

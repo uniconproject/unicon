@@ -1,0 +1,109 @@
+#
+# 3D text in each style a font can name, and UTF-8 strings.  The
+# shader-based renderer (UNICON3D=core) draws them all with FreeType, and
+# there the pixels are checked; the fixed-function renderer needs FTGL
+# and its styles differ, so with it the text is only drawn.
+#
+global core
+
+procedure main()
+   local w, canvas, style, n, k
+
+   core := (getenv("UNICON3D") == "core") | &null
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("font3d", "gl", "size=320,240", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "yellow")
+
+   # An H four units high, 20 units away, is 64 pixels high.  The shapes
+   # are filled where the H is and nowhere else; an outline is hollow.
+   every style := "polygon" | "texture" | "extrude" | "outline" do {
+      EraseArea(w)
+      Font(w, "sans,4," || style)
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      n := lit(w, 136, 94, 60, 54)
+      if style == "outline" then {
+         expect(style, n, 60, 500)
+         expect(style || " stem", lit(w, 144, 110, 2, 20), 0, 0)
+         }
+      else {
+         expect(style, n, 450, 800)
+         expect(style || " stem", lit(w, 144, 110, 2, 20), 40, 40)
+         }
+      expect(style || " counter", lit(w, 152, 100, 14, 12), 0, 0)
+      expect(style || " below", lit(w, 136, 148, 60, 20), 0, 0)
+      }
+
+   # bitmap and pixmap text is as many pixels high as the font's size
+   # and faces the screen, however the scene is turned
+   every style := "pixmap" | "bitmap" do {
+      EraseArea(w)
+      Font(w, "sans,64," || style)
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      n := lit(w, 136, 94, 60, 54)
+      expect(style, n, 450, 800)
+      expect(style || " counter", lit(w, 152, 100, 14, 12), 0, 0)
+      EraseArea(w)
+      PushMatrix(w)
+      Translate(w, -1.5, -1.5, -20.0)
+      Rotate(w, 90, 0, 0, 1)
+      Rotate(w, 60, 0, 1, 0)
+      DrawString(w, 0, 0, 0, "H")
+      PopMatrix(w)
+      expect(style || " turned", lit(w, 136, 94, 60, 54), n, n)
+      }
+
+   # UTF-8: four characters of two bytes each take the room of four,
+   # and bytes that are not UTF-8 are Latin-1 characters
+   EraseArea(w)
+   Font(w, "sans,2,polygon")
+   DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9")
+   n := lit(w, 16, 80, 90, 50)
+   expect("utf-8", n, 400, 1200)
+   expect("utf-8 width", lit(w, 106, 80, 200, 50), 0, 0)
+   EraseArea(w)
+   DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xe9\xe9\xe9\xe9")
+   expect("latin-1", lit(w, 16, 80, 90, 50), n, n)
+
+   # a character beyond Latin-1: an em dash is a bar and nothing else
+   EraseArea(w)
+   Font(w, "sans,4,polygon")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "\xe2\x80\x94")
+   expect("em dash", lit(w, 136, 120, 70, 20), 150, 600)
+   expect("em dash only", lit(w, 136, 80, 70, 38), 0, 0)
+
+   # glyph images are kept for a few sizes: a size drawn again after many
+   # others is drawn as before
+   EraseArea(w)
+   Font(w, "sans,20,pixmap")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+   n := lit(w, 136, 94, 60, 54)
+   every k := 21 to 40 do {
+      EraseArea(w)
+      Font(w, "sans," || k || ",pixmap")
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      expect("size " || k, lit(w, 136, 94, 60, 54), n, 800)
+      }
+   EraseArea(w)
+   Font(w, "sans,20,pixmap")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+   expect("size 20 again", lit(w, 136, 94, 60, 54), n, n)
+
+   write("3D text drawn")
+end
+
+# report a count of pixels that is out of range, where text is checked
+procedure expect(what, n, low, high)
+   if \core & not (low <= n <= high) then
+      write(what, ": ", n, " is not in ", low, "..", high)
+end
+
+# the number of pixels in a region that are not the dark background
+procedure lit(w, x, y, wd, ht)
+   local n, p
+   n := 0
+   every p := Pixel(w, x, y, wd, ht) do
+      p ? if tab(many(&digits)) > 25000 then n +:= 1
+   return n
+end

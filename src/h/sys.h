@@ -396,6 +396,7 @@
 #if HAVE_LIBFREETYPE
    #include <ft2build.h>
    #include FT_FREETYPE_H
+   #include FT_OUTLINE_H
    #define PNG_SKIP_SETJMP_CHECK        /*
                                          * Fixes compile error for Ubuntu 16.04:
                                          * 'expected [...] before __pngconf.h in

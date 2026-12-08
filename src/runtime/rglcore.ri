@@ -1,0 +1,674 @@
+/*
+ *  File: rglcore.ri
+ *     OpenGL 3.3 core profile backend of the shader-based 3D renderer.
+ *     It draws into whatever framebuffer is bound: a window's own on
+ *     X11, a framebuffer object on SDL (usdlwin.c).
+ *
+ *  The frontend (r3dfront.ri) hands over vertices and a description of
+ *  the state to draw them in; everything here is about getting that to
+ *  OpenGL: vertex buffers, textures, and the one shader program that
+ *  computes the lighting and texturing the fixed-function pipeline used
+ *  to provide.
+ */
+
+#ifdef U3DCore
+
+/*
+ * Functions newer than OpenGL 1.1 are looked up by name when the first
+ * 3D window opens, so that no extension loading library is needed.  For
+ * the same reason nothing newer is expected of the OpenGL header either:
+ * the types of OpenGL 1.5 and 2.0 are spelled out (GLchar is char, and
+ * ptrdiff_t and ptrdiff_t are as wide as a pointer), and the constants
+ * a header may lack follow.
+ */
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif                                  /* GL_CLAMP_TO_EDGE */
+#ifndef GL_RED
+#define GL_RED 0x1903
+#endif                                  /* GL_RED */
+#ifndef GL_R8
+#define GL_R8 0x8229
+#endif                                  /* GL_R8 */
+#ifndef GL_ARRAY_BUFFER
+#define GL_ARRAY_BUFFER 0x8892
+#endif                                  /* GL_ARRAY_BUFFER */
+#ifndef GL_STREAM_DRAW
+#define GL_STREAM_DRAW 0x88E0
+#endif                                  /* GL_STREAM_DRAW */
+#ifndef GL_DYNAMIC_DRAW
+#define GL_DYNAMIC_DRAW 0x88E8
+#endif                                  /* GL_DYNAMIC_DRAW */
+#ifndef GL_MAP_WRITE_BIT
+#define GL_MAP_WRITE_BIT 0x0002
+#endif                                  /* GL_MAP_WRITE_BIT */
+#ifndef GL_MAP_INVALIDATE_RANGE_BIT
+#define GL_MAP_INVALIDATE_RANGE_BIT 0x0004
+#endif                                  /* GL_MAP_INVALIDATE_RANGE_BIT */
+#ifndef GL_MAP_UNSYNCHRONIZED_BIT
+#define GL_MAP_UNSYNCHRONIZED_BIT 0x0020
+#endif                                  /* GL_MAP_UNSYNCHRONIZED_BIT */
+#ifndef GL_FRAGMENT_SHADER
+#define GL_FRAGMENT_SHADER 0x8B30
+#endif                                  /* GL_FRAGMENT_SHADER */
+#ifndef GL_VERTEX_SHADER
+#define GL_VERTEX_SHADER 0x8B31
+#endif                                  /* GL_VERTEX_SHADER */
+#ifndef GL_COMPILE_STATUS
+#define GL_COMPILE_STATUS 0x8B81
+#endif                                  /* GL_COMPILE_STATUS */
+#ifndef GL_LINK_STATUS
+#define GL_LINK_STATUS 0x8B82
+#endif                                  /* GL_LINK_STATUS */
+#ifndef GL_VERTEX_ARRAY_BINDING
+#define GL_VERTEX_ARRAY_BINDING 0x85B5
+#endif                                  /* GL_VERTEX_ARRAY_BINDING */
+
+static GLuint (*gl_CreateShader)(GLenum);
+static void (*gl_ShaderSource)(GLuint, GLsizei, const char **, const GLint *);
+static void (*gl_CompileShader)(GLuint);
+static void (*gl_GetShaderiv)(GLuint, GLenum, GLint *);
+static void (*gl_GetShaderInfoLog)(GLuint, GLsizei, GLsizei *, char *);
+static void (*gl_DeleteShader)(GLuint);
+static GLuint (*gl_CreateProgram)(void);
+static void (*gl_AttachShader)(GLuint, GLuint);
+static void (*gl_LinkProgram)(GLuint);
+static void (*gl_GetProgramiv)(GLuint, GLenum, GLint *);
+static void (*gl_GetProgramInfoLog)(GLuint, GLsizei, GLsizei *, char *);
+static void (*gl_DeleteProgram)(GLuint);
+static void (*gl_UseProgram)(GLuint);
+static GLint (*gl_GetUniformLocation)(GLuint, const char *);
+static void (*gl_Uniform1i)(GLint, GLint);
+static void (*gl_Uniform1f)(GLint, GLfloat);
+static void (*gl_Uniform1iv)(GLint, GLsizei, const GLint *);
+static void (*gl_Uniform3fv)(GLint, GLsizei, const GLfloat *);
+static void (*gl_Uniform4fv)(GLint, GLsizei, const GLfloat *);
+static void (*gl_UniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *);
+static void (*gl_UniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
+static void (*gl_GenVertexArrays)(GLsizei, GLuint *);
+static void (*gl_BindVertexArray)(GLuint);
+static void (*gl_GenBuffers)(GLsizei, GLuint *);
+static void (*gl_BindBuffer)(GLenum, GLuint);
+static void (*gl_BufferData)(GLenum, ptrdiff_t, const void *, GLenum);
+static void (*gl_BufferSubData)(GLenum, ptrdiff_t, ptrdiff_t, const void *);
+static void *(*gl_MapBufferRange)(GLenum, ptrdiff_t, ptrdiff_t, GLbitfield);
+static GLboolean (*gl_UnmapBuffer)(GLenum);
+static void (*gl_DeleteBuffers)(GLsizei, const GLuint *);
+static void (*gl_EnableVertexAttribArray)(GLuint);
+static void (*gl_VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean,
+                                      GLsizei, const void *);
+static void (*gl_GenerateMipmap)(GLenum);
+
+typedef void (*u3db_proc)(void);
+
+static struct {
+   char *name;
+   u3db_proc *proc;
+   } u3db_procs[] = {
+   {"glCreateShader",            (u3db_proc *)&gl_CreateShader},
+   {"glShaderSource",            (u3db_proc *)&gl_ShaderSource},
+   {"glCompileShader",           (u3db_proc *)&gl_CompileShader},
+   {"glGetShaderiv",             (u3db_proc *)&gl_GetShaderiv},
+   {"glGetShaderInfoLog",        (u3db_proc *)&gl_GetShaderInfoLog},
+   {"glDeleteShader",            (u3db_proc *)&gl_DeleteShader},
+   {"glCreateProgram",           (u3db_proc *)&gl_CreateProgram},
+   {"glAttachShader",            (u3db_proc *)&gl_AttachShader},
+   {"glLinkProgram",             (u3db_proc *)&gl_LinkProgram},
+   {"glGetProgramiv",            (u3db_proc *)&gl_GetProgramiv},
+   {"glGetProgramInfoLog",       (u3db_proc *)&gl_GetProgramInfoLog},
+   {"glDeleteProgram",           (u3db_proc *)&gl_DeleteProgram},
+   {"glUseProgram",              (u3db_proc *)&gl_UseProgram},
+   {"glGetUniformLocation",      (u3db_proc *)&gl_GetUniformLocation},
+   {"glUniform1i",               (u3db_proc *)&gl_Uniform1i},
+   {"glUniform1f",               (u3db_proc *)&gl_Uniform1f},
+   {"glUniform1iv",              (u3db_proc *)&gl_Uniform1iv},
+   {"glUniform3fv",              (u3db_proc *)&gl_Uniform3fv},
+   {"glUniform4fv",              (u3db_proc *)&gl_Uniform4fv},
+   {"glUniformMatrix3fv",        (u3db_proc *)&gl_UniformMatrix3fv},
+   {"glUniformMatrix4fv",        (u3db_proc *)&gl_UniformMatrix4fv},
+   {"glGenVertexArrays",         (u3db_proc *)&gl_GenVertexArrays},
+   {"glBindVertexArray",         (u3db_proc *)&gl_BindVertexArray},
+   {"glGenBuffers",              (u3db_proc *)&gl_GenBuffers},
+   {"glBindBuffer",              (u3db_proc *)&gl_BindBuffer},
+   {"glBufferData",              (u3db_proc *)&gl_BufferData},
+   {"glBufferSubData",           (u3db_proc *)&gl_BufferSubData},
+   {"glMapBufferRange",          (u3db_proc *)&gl_MapBufferRange},
+   {"glUnmapBuffer",             (u3db_proc *)&gl_UnmapBuffer},
+   {"glDeleteBuffers",           (u3db_proc *)&gl_DeleteBuffers},
+   {"glEnableVertexAttribArray", (u3db_proc *)&gl_EnableVertexAttribArray},
+   {"glVertexAttribPointer",     (u3db_proc *)&gl_VertexAttribPointer},
+   {"glGenerateMipmap",          (u3db_proc *)&gl_GenerateMipmap},
+   {NULL, NULL}
+   };
+
+/*
+ * The backend's own objects, one set per graphics context.  Each has its
+ * own shader program and buffers; where OpenGL contexts share them (SDL)
+ * they may be used in the OpenGL context of any window.  Vertex array
+ * objects are never shared, so each OpenGL context has just one, bound
+ * for good, and the layout of the vertices is given at every draw.
+ */
+struct u3db_context {
+   GLuint program;
+   GLint mv, proj, nm, spheremap;       /* uniform locations */
+   GLint mat, shininess;
+   GLint lon, lpos, lamb, ldiff, lspec;
+   GLint texenv, text, tex;
+   int lightserial;                     /* lights the program has */
+   GLuint vbo;                          /* for vertices drawn once */
+   long size, pos;                      /* of vbo, in bytes */
+   GLuint blanktex;                     /* u3db_blank(), in its share group */
+   };
+
+#define U3DB_STREAMSIZE (4L << 20)
+
+/*
+ * The default shader program: the lighting of OpenGL 1.x with directional
+ * lights, computed for every fragment, followed by texturing.
+ */
+static char *u3db_vertexshader[] = {
+   "#version 330 core\n",
+   "layout(location = 0) in vec3 a_position;\n",
+   "layout(location = 1) in vec3 a_normal;\n",
+   "layout(location = 2) in vec2 a_texcoord;\n",
+   "uniform mat4 u_modelview;\n",
+   "uniform mat4 u_projection;\n",
+   "uniform mat3 u_normalmatrix;\n",
+   "uniform int u_spheremap;\n",
+   "out vec3 v_normal;\n",
+   "out vec2 v_texcoord;\n",
+   "void main()\n",
+   "{\n",
+   "   vec4 eye = u_modelview * vec4(a_position, 1.0);\n",
+   "   v_normal = u_normalmatrix * a_normal;\n",
+   "   v_texcoord = a_texcoord;\n",
+   "   if (u_spheremap != 0) {\n",
+   "      vec3 r = reflect(normalize(eye.xyz), normalize(v_normal));\n",
+   "      float m = 2.0 * sqrt(r.x * r.x + r.y * r.y +\n",
+   "                           (r.z + 1.0) * (r.z + 1.0));\n",
+   "      if (m > 0.0) v_texcoord = r.xy / m + 0.5;\n",
+   "      }\n",
+   "   gl_Position = u_projection * eye;\n",
+   "}\n"
+   };
+
+static char *u3db_fragmentshader[] = {
+   "#version 330 core\n",
+   "in vec3 v_normal;\n",
+   "in vec2 v_texcoord;\n",
+   "uniform vec4 u_material[4];\n",     /* ambient diffuse specular emission */
+   "uniform float u_shininess;\n",
+   "uniform int u_lighton[8];\n",
+   "uniform vec3 u_lightpos[8];\n",
+   "uniform vec4 u_lightambient[8];\n",
+   "uniform vec4 u_lightdiffuse[8];\n",
+   "uniform vec4 u_lightspecular[8];\n",
+   "uniform int u_texenv;\n",
+   "uniform int u_text;\n",
+   "uniform sampler2D u_texture;\n",
+   "out vec4 fragcolor;\n",
+   "void main()\n",
+   "{\n",
+   "   float len = length(v_normal);\n",
+   "   vec3 n = len > 0.0 ? v_normal / len : vec3(0.0, 0.0, 1.0);\n",
+   "   vec3 c = u_material[3].rgb + 0.2 * u_material[0].rgb;\n",
+   "   for (int i = 0; i < 8; i++) {\n",
+   "      if (u_lighton[i] == 0) continue;\n",
+   "      vec3 l = normalize(u_lightpos[i]);\n",
+   "      float nl = max(dot(n, l), 0.0);\n",
+   "      c += u_lightambient[i].rgb * u_material[0].rgb +\n",
+   "           nl * u_lightdiffuse[i].rgb * u_material[1].rgb;\n",
+   "      if (nl > 0.0) {\n",
+   "         float nh = max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0);\n",
+   "         float s = u_shininess > 0.0 ? pow(nh, u_shininess) : 1.0;\n",
+   "         c += s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
+   "         }\n",
+   "      }\n",
+   "   c = clamp(c, 0.0, 1.0);\n",
+   "   float a = u_material[1].a;\n",
+   "   if (u_text != 0) {\n",
+   "      if (u_text == 2) c = u_material[1].rgb;\n",
+   "      a *= texture(u_texture, v_texcoord).r;\n",
+   "      if (a < 0.02) discard;\n",
+   "      }\n",
+   "   else if (u_texenv == 1)\n",
+   "      c = texture(u_texture, v_texcoord).rgb;\n",
+   "   else if (u_texenv == 2)\n",
+   "      c *= texture(u_texture, v_texcoord).rgb;\n",
+   "   else if (u_texenv == 3)\n",
+   "      c *= 1.0 - texture(u_texture, v_texcoord).rgb;\n",
+   "   fragcolor = vec4(c, a);\n",
+   "}\n"
+   };
+
+/*
+ * u3db_init() - look up the OpenGL functions; 0 if any is missing.  SDL
+ * shares one kind of context among all 3D windows and has to make it
+ * first; if it is no core profile, there is no point in looking.
+ */
+int u3db_init(void)
+{
+   int i;
+#ifdef SDLGraphics
+   /* they are looked up in a context of the kind that will use them */
+   if (usdl_gl_setup(1) != 2)
+      return 0;
+#endif                                  /* SDLGraphics */
+   for (i = 0; u3db_procs[i].name != NULL; i++) {
+#ifdef SDLGraphics
+      *u3db_procs[i].proc = (u3db_proc)usdl_gl_proc(u3db_procs[i].name);
+#else                                   /* SDLGraphics */
+      *u3db_procs[i].proc = (u3db_proc)
+         glXGetProcAddressARB((const GLubyte *)u3db_procs[i].name);
+#endif                                  /* SDLGraphics */
+      if (*u3db_procs[i].proc == NULL) {
+#ifdef SDLGraphics
+         (void) usdl_gl_setup(0);
+#endif                                  /* SDLGraphics */
+         return 0;
+         }
+      }
+   return 1;
+}
+
+static GLuint u3db_shader(GLenum type, char **src, int nlines)
+{
+   GLuint sh = gl_CreateShader(type);
+   GLint ok = 0;
+   char log[1024];
+
+   gl_ShaderSource(sh, nlines, (const char **)src, NULL);
+   gl_CompileShader(sh);
+   gl_GetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+   if (!ok) {
+      log[0] = '\0';
+      gl_GetShaderInfoLog(sh, sizeof(log), NULL, log);
+      fprintf(stderr, "3D shader does not compile: %s\n", log);
+      gl_DeleteShader(sh);
+      return 0;
+      }
+   return sh;
+}
+
+/* draw from buffer vbo, which holds struct u3d_vertex */
+static void u3db_vertices(GLuint vbo)
+{
+   GLsizei stride = sizeof(struct u3d_vertex);
+
+   gl_BindBuffer(GL_ARRAY_BUFFER, vbo);
+   gl_VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void *)0);
+   gl_VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
+                          (void *)(3 * sizeof(float)));
+   gl_VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                          (void *)(6 * sizeof(float)));
+}
+
+/* of the current context, which each thread has its own of (u3d_cur) */
+#ifdef Concurrent
+#host #ifndef __HAIKU__
+static __thread struct u3db_context *u3db_cur;
+#host #else                             /* __HAIKU__ */
+static struct u3db_context *u3db_cur;
+#host #endif                            /* __HAIKU__ */
+#else                                   /* Concurrent */
+static struct u3db_context *u3db_cur;
+#endif                                  /* Concurrent */
+
+/*
+ * u3db_makecurrent() - the OpenGL context that is current is going to
+ * draw with b.  A core profile draws nothing without a vertex array
+ * object.
+ */
+void u3db_makecurrent(void *bp)
+{
+   struct u3db_context *b = bp;
+   GLint vao = 0;
+
+   u3db_cur = b;
+   glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+   if (vao == 0) {
+      GLuint v;
+      gl_GenVertexArrays(1, &v);
+      gl_BindVertexArray(v);
+      gl_EnableVertexAttribArray(0);
+      gl_EnableVertexAttribArray(1);
+      gl_EnableVertexAttribArray(2);
+      }
+   gl_UseProgram(b->program);
+}
+
+/* a complete texture for a sampler that this draw does not use */
+static unsigned int u3db_blank(struct u3db_context *b);
+
+/*
+ * u3db_newcontext() - set up the current OpenGL context for drawing.
+ */
+void *u3db_newcontext(void)
+{
+   struct u3db_context *b;
+   GLuint vs, fs, p;
+   GLint ok = 0;
+   char log[1024];
+
+   vs = u3db_shader(GL_VERTEX_SHADER, u3db_vertexshader,
+                    ElemCount(u3db_vertexshader));
+   fs = u3db_shader(GL_FRAGMENT_SHADER, u3db_fragmentshader,
+                    ElemCount(u3db_fragmentshader));
+   if (vs == 0 || fs == 0)
+      return NULL;
+   p = gl_CreateProgram();
+   gl_AttachShader(p, vs);
+   gl_AttachShader(p, fs);
+   gl_LinkProgram(p);
+   gl_DeleteShader(vs);
+   gl_DeleteShader(fs);
+   gl_GetProgramiv(p, GL_LINK_STATUS, &ok);
+   if (!ok) {
+      log[0] = '\0';
+      gl_GetProgramInfoLog(p, sizeof(log), NULL, log);
+      fprintf(stderr, "3D shader program does not link: %s\n", log);
+      gl_DeleteProgram(p);
+      return NULL;
+      }
+
+   b = calloc(1, sizeof(struct u3db_context));
+   if (b == NULL) {
+      gl_DeleteProgram(p);
+      return NULL;
+      }
+   b->program = p;
+   b->mv = gl_GetUniformLocation(p, "u_modelview");
+   b->proj = gl_GetUniformLocation(p, "u_projection");
+   b->nm = gl_GetUniformLocation(p, "u_normalmatrix");
+   b->spheremap = gl_GetUniformLocation(p, "u_spheremap");
+   b->mat = gl_GetUniformLocation(p, "u_material");
+   b->shininess = gl_GetUniformLocation(p, "u_shininess");
+   b->lon = gl_GetUniformLocation(p, "u_lighton");
+   b->lpos = gl_GetUniformLocation(p, "u_lightpos");
+   b->lamb = gl_GetUniformLocation(p, "u_lightambient");
+   b->ldiff = gl_GetUniformLocation(p, "u_lightdiffuse");
+   b->lspec = gl_GetUniformLocation(p, "u_lightspecular");
+   b->texenv = gl_GetUniformLocation(p, "u_texenv");
+   b->text = gl_GetUniformLocation(p, "u_text");
+   b->tex = gl_GetUniformLocation(p, "u_texture");
+   gl_UseProgram(p);
+   gl_Uniform1i(b->tex, 0);
+   glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+
+   gl_GenBuffers(1, &b->vbo);
+   gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
+   b->size = U3DB_STREAMSIZE;
+   gl_BufferData(GL_ARRAY_BUFFER, b->size, NULL, GL_STREAM_DRAW);
+   return b;
+}
+
+/*
+ * OpenGL objects outlive the context they were made in when other
+ * contexts share them, so they are deleted one by one, which takes a
+ * current context of the same share group.  On SDL all 3D windows share
+ * one kind of context; on X11 every core context shares with one that
+ * lasts as long as the display (newglxcontext()), and the window's own
+ * context is made current before its objects are deleted.
+ */
+static int u3db_shared(void)
+{
+#ifdef SDLGraphics
+   return usdl_gl_setup(1) == 2;
+#else                                   /* SDLGraphics */
+   return 1;
+#endif                                  /* SDLGraphics */
+}
+
+/*
+ * u3db_freecontext() - the graphics context is being freed.
+ */
+void u3db_freecontext(void *bp)
+{
+   struct u3db_context *b = bp;
+   if (u3db_shared()) {
+      gl_DeleteProgram(b->program);
+      gl_DeleteBuffers(1, &b->vbo);
+      if (b->blanktex != 0)
+         glDeleteTextures(1, &b->blanktex);
+      }
+   if (u3db_cur == b)
+      u3db_cur = NULL;
+   free(b);
+}
+
+void u3db_freemesh(struct u3d_mesh *m)
+{
+   if (m->handle != 0 && u3db_shared())
+      gl_DeleteBuffers(1, &m->handle);
+   m->handle = 0;
+}
+
+void u3db_freetexture(unsigned int name)
+{
+   if (name != 0 && u3db_shared())
+      glDeleteTextures(1, &name);
+}
+
+void u3db_canvas(double r, double g, double b)
+{
+   glClearColor(r, g, b, 0.0);
+   glEnable(GL_DEPTH_TEST);
+   glEnable(GL_BLEND);
+   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+void u3db_viewport(int width, int height)
+{
+   glViewport(0, 0, (GLsizei)width, (GLsizei)height);
+}
+
+void u3db_clear(void)
+{
+   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+/*
+ * u3db_state() - give the shader program the state of a draw call.
+ */
+static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
+{
+   gl_UniformMatrix4fv(b->mv, 1, GL_FALSE, d->mv);
+   gl_UniformMatrix4fv(b->proj, 1, GL_FALSE, d->proj);
+   gl_UniformMatrix3fv(b->nm, 1, GL_FALSE, d->nm);
+   gl_Uniform4fv(b->mat, 4, d->mat->color[0]);
+   gl_Uniform1f(b->shininess, d->mat->shininess);
+   gl_Uniform1i(b->texenv, d->texenv);
+   gl_Uniform1i(b->spheremap, d->spheremap);
+   gl_Uniform1i(b->text, d->text);
+   /*
+    * Each draw binds its own texture, since the one before it may have
+    * bound another.  A sampler left on the default texture is unloadable
+    * on macOS, so a draw without a texture binds a blank one.
+    */
+   glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
+
+   if (b->lightserial != d->lightserial) {
+      GLint on[U3D_MAXLIGHTS];
+      GLfloat pos[U3D_MAXLIGHTS][3], color[3][U3D_MAXLIGHTS][4];
+      int i, k;
+      for (i = 0; i < U3D_MAXLIGHTS; i++) {
+         on[i] = d->light[i].on;
+         memcpy(pos[i], d->light[i].pos, 3 * sizeof(GLfloat));
+         for (k = 0; k < 3; k++)
+            memcpy(color[k][i], d->light[i].color[k], 4 * sizeof(GLfloat));
+         }
+      gl_Uniform1iv(b->lon, U3D_MAXLIGHTS, on);
+      gl_Uniform3fv(b->lpos, U3D_MAXLIGHTS, pos[0]);
+      gl_Uniform4fv(b->lamb, U3D_MAXLIGHTS, color[U3D_AMBIENT][0]);
+      gl_Uniform4fv(b->ldiff, U3D_MAXLIGHTS, color[U3D_DIFFUSE][0]);
+      gl_Uniform4fv(b->lspec, U3D_MAXLIGHTS, color[U3D_SPECULAR][0]);
+      b->lightserial = d->lightserial;
+      }
+}
+
+/*
+ * u3db_mesh() - keep n vertices as mesh m, replacing what m had.
+ */
+void u3db_mesh(void *bp, struct u3d_mesh *m, struct u3d_vertex *v, int n)
+{
+   if (m->handle == 0)
+      gl_GenBuffers(1, &m->handle);
+   gl_BindBuffer(GL_ARRAY_BUFFER, m->handle);
+   gl_BufferData(GL_ARRAY_BUFFER, (ptrdiff_t)n * sizeof(struct u3d_vertex),
+                 v, GL_DYNAMIC_DRAW);
+}
+
+/*
+ * u3db_drawmesh() - draw the triangles of a mesh.
+ */
+void u3db_drawmesh(void *bp, struct u3d_mesh *m, struct u3d_draw *d)
+{
+   u3db_state((struct u3db_context *)bp, d);
+   u3db_vertices(m->handle);
+   glDrawArrays(GL_TRIANGLES, 0, m->nverts);
+}
+
+/*
+ * u3db_stream() - copy bytes of v into the stream buffer, which must be
+ * bound, and return where they start.  Each copy goes past the ones
+ * before it, and the buffer starts afresh when it is full, so a copy
+ * never writes where a draw that is still under way reads: the buffer is
+ * mapped without waiting for those draws.
+ */
+static long u3db_stream(struct u3db_context *b, void *v, long bytes)
+{
+   void *at;
+   long pos;
+
+   if (bytes > b->size || b->pos + bytes > b->size) {
+      if (bytes > b->size)
+         b->size = bytes;
+      gl_BufferData(GL_ARRAY_BUFFER, b->size, NULL, GL_STREAM_DRAW);
+      b->pos = 0;
+      }
+   pos = b->pos;
+   at = gl_MapBufferRange(GL_ARRAY_BUFFER, pos, bytes, GL_MAP_WRITE_BIT |
+                          GL_MAP_INVALIDATE_RANGE_BIT |
+                          GL_MAP_UNSYNCHRONIZED_BIT);
+   if (at == NULL || (memcpy(at, v, bytes), !gl_UnmapBuffer(GL_ARRAY_BUFFER)))
+      gl_BufferSubData(GL_ARRAY_BUFFER, pos, bytes, v);
+   return pos;
+}
+
+/*
+ * u3db_draw() - draw n vertices that are not kept.  They are appended to
+ * one buffer, which is started afresh whenever it is full.
+ */
+void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
+               struct u3d_draw *d)
+{
+   struct u3db_context *b = bp;
+   long bytes = (long)n * sizeof(struct u3d_vertex);
+
+   if (n < 1)
+      return;
+   u3db_state(b, d);
+   u3db_vertices(b->vbo);
+   glDrawArrays(prim, (GLint)(u3db_stream(b, v, bytes) /
+                              sizeof(struct u3d_vertex)), n);
+   b->pos += bytes;
+}
+
+/*
+ * u3db_teximage() - set (or, if update is nonzero, replace) the image of
+ * the texture that is bound, from packed RGB bytes.  Any size will do.
+ *
+ * Stored as RGBA.  The macOS OpenGL driver will not hand a 3-channel
+ * texture to a float sampler: it logs that the texture on unit 0 is
+ * unloadable and draws black in its place.
+ */
+void u3db_teximage(int width, int height, unsigned char *rgb, int update)
+{
+   unsigned char *rgba;
+   size_t i, n;
+
+   if (width < 1 || height < 1)
+      return;
+   n = (size_t)width * (size_t)height;
+   rgba = malloc(n * 4);
+   if (rgba == NULL)
+      return;
+   for (i = 0; i < n; i++) {
+      rgba[i * 4] = rgb[i * 3];
+      rgba[i * 4 + 1] = rgb[i * 3 + 1];
+      rgba[i * 4 + 2] = rgb[i * 3 + 2];
+      rgba[i * 4 + 3] = 255;
+      }
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+   if (update)
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA,
+                      GL_UNSIGNED_BYTE, rgba);
+   else
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
+                   GL_UNSIGNED_BYTE, rgba);
+   free(rgba);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                   GL_LINEAR_MIPMAP_LINEAR);
+   gl_GenerateMipmap(GL_TEXTURE_2D);
+}
+
+/*
+ * A 1x1 white texture.  The default texture name is not a complete
+ * texture, and a shader that declares a sampler still refers to whatever
+ * is bound when the draw does not use one.  On macOS that is the same
+ * unloadable-texture report.  Each context keeps its own: names are
+ * only good in one share group, and on X11 there is one per display.
+ */
+static unsigned int u3db_blank(struct u3db_context *b)
+{
+   unsigned char px[4] = {255, 255, 255, 255};
+
+   if (b == NULL)
+      return 0;
+   if (b->blanktex != 0)
+      return b->blanktex;
+   glGenTextures(1, &b->blanktex);
+   glBindTexture(GL_TEXTURE_2D, b->blanktex);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA,
+                GL_UNSIGNED_BYTE, px);
+   return b->blanktex;
+}
+
+/*
+ * u3db_glyphtexture() - set the image of a texture of glyph coverage, one
+ * byte per pixel.  A new texture is made if name is 0.  It is left bound.
+ */
+unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
+                               unsigned char *a)
+{
+   if (name == 0)
+      glGenTextures(1, &name);
+   glBindTexture(GL_TEXTURE_2D, name);
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED,
+                GL_UNSIGNED_BYTE, a);
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                   GL_LINEAR_MIPMAP_LINEAR);
+   gl_GenerateMipmap(GL_TEXTURE_2D);
+   return name;
+}
+
+void u3db_bindtexture(unsigned int name)
+{
+   if (name == 0)
+      name = u3db_blank(u3db_cur);
+   glBindTexture(GL_TEXTURE_2D, name);
+}
+
+#endif                                  /* U3DCore */

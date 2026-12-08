@@ -15,7 +15,8 @@ XOBJS=	xcnv.$(O)     xdata.$(O)    xdef.$(O)     xerrmsg.$(O)  xextcall.$(O) xfc
 # HDRS and finds the .r and .ri files by its rules or vpath.
 GRAPHICSHDRS = ../h/graphics.h ../h/xwin.h ../h/sdlwin.h ../h/ucanvas.h ../h/usdlwin.h \
 	../h/corefont.h
-GRAPHICSRI = rxwin.ri rmswin.ri rsdlwin.ri rwin3d.ri ropengl.ri rd3d.ri
+GRAPHICSRI = rxwin.ri rmswin.ri rsdlwin.ri rwin3d.ri ropengl.ri rd3d.ri \
+	r3dfront.ri rglcore.ri
 
 xdata.$(O): data.r $(HDRS) ../h/kdefs.h ../h/fdefs.h ../h/odefs.h
 xfsys.$(O): fsys.r $(HDRS) $(GRAPHICSHDRS)

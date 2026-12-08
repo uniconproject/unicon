@@ -1453,6 +1453,8 @@ int wmap(wbp w)
       ws->bordercolor = wc->fg;
 #if defined(Graphics3D) && HAVE_LIBGL
       /* set up the OpenGL state of a 3D subwindow, as X11 does */
+      if (ws->is_3D)
+         makecurrent(w);
       if (ws->is_3D && init_3dcanvas(w) == Failed) {
          set_errortext(144);
          return Failed;
@@ -4473,6 +4475,14 @@ void free_context(wcp wc)
 int create3Dcontext(wbp w)
    {
    wsp ws = w->window;
+#ifdef U3DCore
+   /*
+    * The first 3D window chooses the renderer, and the kind of context;
+    * one this thread may not open does not choose.
+    */
+   if (ws->gl == NULL && usdl_gl_ready())
+      (void) u3d_wanted();
+#endif                                  /* U3DCore */
    if (ws->gl == NULL && (ws->gl = usdl_gl_open()) == NULL) {
       fprintf(stderr, "cannot open a 3D window: %s\n", usdl_error());
       return Failed;
@@ -4481,6 +4491,7 @@ int create3Dcontext(wbp w)
       fprintf(stderr, "cannot open a 3D window: %s\n", usdl_error());
       return Failed;
       }
+   makecurrent(w);
    /* as for a new window's context: the viewport covers the window */
    glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
    glPointSize((GLfloat)uc_get_scale());
@@ -4489,7 +4500,17 @@ int create3Dcontext(wbp w)
 
 void makecurrent(wbp w)
    {
+#ifdef U3DCore
+   /* attributes of open() are set before the window has a context */
+   if (w->window->gl == NULL) {
+      if (u3d_core)
+         u3d_nocurrent();
+      }
+   else if (usdl_gl_current(w->window->gl) && u3d_core)
+      u3d_makecurrent(w);
+#else                                   /* U3DCore */
    usdl_gl_current(w->window->gl);
+#endif                                  /* U3DCore */
    }
 
 /*
@@ -4532,11 +4553,17 @@ static void sdl_gl_resize(wbp w)
       return;
    if (usdl_gl_size(ws->gl, ws->width, ws->height) != 2)
       return;                           /* the same size */
-   glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
-   glMatrixMode(GL_PROJECTION);
-   glLoadIdentity();
-   gl_view_frustum(w, ws->width, ws->height);
-   glMatrixMode(GL_MODELVIEW);
+#ifdef U3DCore
+   if (u3d_core)
+      makecurrent(w);
+#endif                                  /* U3DCore */
+   CORE3D(u3d_resize(w, ws->width, ws->height)) {
+      glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
+      glMatrixMode(GL_PROJECTION);
+      glLoadIdentity();
+      gl_view_frustum(w, ws->width, ws->height);
+      glMatrixMode(GL_MODELVIEW);
+      }
    redraw3D(w);
    }
 #endif                                  /* Graphics3D && HAVE_LIBGL */

@@ -13,6 +13,15 @@ int textureimg(wbp w, int width, int height,
 int init_3dcontext(wcp wc);
 
 /*
+ * 3D text is drawn by FTGL, or by the shader-based renderer using FreeType.
+ */
+#if HAVE_LIBFTGL || (defined(U3DCore) && HAVE_LIBFREETYPE)
+#define HAVE_FONT3D 1
+#else                                   /* FTGL or FreeType */
+#define HAVE_FONT3D 0
+#endif                                  /* FTGL or FreeType */
+
+/*
  * Colors in Unicon are linear; 2D windows gamma correct them for the
  * screen.  These helpers do the same for OpenGL, using the window's gamma,
  * so that a color looks the same in a 3D window as in a 2D one.  (The
@@ -90,6 +99,15 @@ void gldisplaypal(wbp w, struct palentry *e)
          }
 }
 
+/*
+ * bindtexname(name) - make the texture with this OpenGL name current.
+ */
+static void bindtexname(GLuint name)
+{
+   CORE3D(u3d_bindtexture(name))
+   glBindTexture(GL_TEXTURE_2D, name);
+}
+
 FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
 {
    FILE *f;
@@ -157,6 +175,7 @@ int init_3dcanvas(wbp  w)
    glClearColor(RED(wc->bg)/(GLfloat)255, GREEN(wc->bg)/(GLfloat)255,
                 BLUE(wc->bg)/(GLfloat)255, 0.0);
 
+   LEGACY3D
    glShadeModel(GL_SMOOTH);
 
    if (wc->display->stex == NULL) {
@@ -170,6 +189,15 @@ int init_3dcanvas(wbp  w)
       if (init_texnames(w->context) == Failed) return Failed ;
 
       }
+
+#ifdef U3DCore
+   if (u3d_core) {
+      if (u3d_initcanvas(w) == Failed)
+         return Failed;
+      ws->canvas3d = 1;
+      return Succeeded;
+      }
+#endif                                  /* U3DCore */
 
    /*glPolygonMode(GL_FRONT, GL_FILL);*/
    glEnable(GL_DEPTH_TEST);
@@ -214,7 +242,17 @@ int release_3d_resources(wbp w)
       free(wc->selectionnamelist[--i]);
    }
    free(wc->selectionnamelist);
+#ifdef U3DCore
 #ifdef XWindows
+   /* its objects are deleted in its own share group */
+   if (wc->u3d != NULL)
+      makecurrent(w);
+#endif                                  /* XWindows */
+   u3d_free(w);
+#endif                                  /* U3DCore */
+#ifdef XWindows
+   if (glXGetCurrentContext() == wc->ctx)
+      glXMakeCurrent(w->window->display->display, None, NULL);
    glXDestroyContext(w->window->display->display, wc->ctx);
 #endif                                    /* XWindows */
    return 0;
@@ -349,6 +387,11 @@ int drawpoly(wbp w, double* v, int num, int type, int dim)
    wcp wc = w->context;
 
    makecurrent(w);
+
+#ifdef U3DCore
+   if (u3d_core)
+      return u3d_drawpoly(w, v, num, type, dim);
+#endif                                  /* U3DCore */
 
    /* each vertex has an x-coordinate and a y-coordinate */
    if (dim == 2){
@@ -586,6 +629,13 @@ void torus(double radius1, double radius2, double x,double y, double z,
    GLfloat cosTheta1, sinTheta1;
    GLfloat ringDelta, sliceDelta;
 
+#ifdef U3DCore
+   if (u3d_core) {
+      u3d_torus(radius1, radius2, x, y, z, slices, rings, gen);
+      return;
+      }
+#endif                                  /* U3DCore */
+
    /* generate texture coordinates if needed */
    if (gen == 1){
       glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
@@ -652,6 +702,13 @@ void cube(double length, double x, double y, double z, int gen)
    GLfloat v[8][3], len_div_2 = length / 2;
    GLint i;
 
+#ifdef U3DCore
+   if (u3d_core) {
+      u3d_cube(length, x, y, z, gen);
+      return;
+      }
+#endif                                  /* U3DCore */
+
    glPushMatrix();
 
    glTranslatef(x, y, z);
@@ -714,6 +771,14 @@ void cube(double length, double x, double y, double z, int gen)
 void sphere(double radius, double x, double y, double z, int slices, int rings, int gen)
 {
    GLUquadricObj *qobj;
+
+#ifdef U3DCore
+   if (u3d_core) {
+      u3d_sphere(radius, x, y, z, slices, rings, gen);
+      return;
+      }
+#endif                                  /* U3DCore */
+
    glPushMatrix();
    glTranslatef(x, y, z);
    qobj = gluNewQuadric();
@@ -743,6 +808,13 @@ void cylinder(double radius1, double radius2, double height,
               double x,  double y, double z, int slices, int rings, int gen)
 {
    GLUquadricObj *qobj;
+
+#ifdef U3DCore
+   if (u3d_core) {
+      u3d_cylinder(radius1, radius2, height, x, y, z, slices, rings, gen);
+      return;
+      }
+#endif                                  /* U3DCore */
 
    /*
     * translate to the specified x,y, and z
@@ -783,6 +855,13 @@ void disk(double radius1, double radius2, double angle1, double angle2,
 {
    GLUquadricObj *qobj;
 
+#ifdef U3DCore
+   if (u3d_core) {
+      u3d_disk(radius1, radius2, angle1, angle2, x, y, z, slices, rings, gen);
+      return;
+      }
+#endif                                  /* U3DCore */
+
    /* translate to the given x, y, z */
    glPushMatrix();
    glTranslatef(x, y, z);
@@ -820,6 +899,11 @@ void disk(double radius1, double radius2, double angle1, double angle2,
 int popmatrix()
 {
    int params1, params2;
+
+#ifdef U3DCore
+   if (u3d_core)
+      return u3d_popmatrix();
+#endif                                  /* U3DCore */
 
    /* determine what is the current matrix stack */
    glGetIntegerv(GL_MATRIX_MODE, &params1);
@@ -860,6 +944,11 @@ int popmatrix()
 int pushmatrix()
 {
    int params1, params2;
+
+#ifdef U3DCore
+   if (u3d_core)
+      return u3d_pushmatrix();
+#endif                                  /* U3DCore */
 
    /* determine the current matrix stack */
    glGetIntegerv(GL_MATRIX_MODE, &params1);
@@ -910,6 +999,109 @@ GLfloat deflt_diffuse[4] = {0.8, 0.8, 0.8, 1.0};
 GLfloat deflt_emission[4] = {0.0, 0.0, 0.0, 1.0};
 GLfloat deflt_specular[4] = {0.0, 0.0, 0.0, 1.0};
 
+#define PICKBUFSIZE 1024                /* numbers in a selection buffer */
+
+/*
+ * pickresult() - put the names of the sections that were hit, nearest
+ * first, on the window's event queue.  selectionbuf has selectionhits
+ * hit records as OpenGL's selection mode writes them.
+ */
+static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
+{
+   wcp wc = w->context;
+   wsp ws = w->window;
+   GLuint *bufp;
+   unsigned int j;
+   GLuint name, numnames, z1, z_buf[256];
+   tended struct b_list *namelist;
+   tended struct descrip selectednameslist;
+   GLuint savedhits=0;
+   int newnameadded=0;
+
+   if ((namelist = alclist(0, MinListSlots)) == NULL)
+      return Failed;
+   selectednameslist.dword = D_List;
+   selectednameslist.vword.bptr = (union block*) namelist;
+
+   /*
+    * First pass over the selection buffer to collect and sort z values.
+    */
+   bufp = selectionbuf;
+   for(j = 0; j < selectionhits; j++){
+      if (bufp - selectionbuf > PICKBUFSIZE - 4) {
+         /* Reading this would go past the end of the selection buffer. */
+         selectionhits = j;
+         break;
+         }
+      numnames = *bufp++;
+      z_buf[j] = *bufp++;
+      bufp++;           /* skip z2 */
+      bufp+=numnames;   /* skip names */
+      }
+
+   qsort(z_buf,selectionhits, sizeof(GLuint), compare_GLuint);
+
+   /* second pass : get the data  */
+   savedhits=0;
+   while (savedhits<selectionhits){
+      bufp = selectionbuf;
+      for(j = 0; j < selectionhits; j++){
+         numnames = *bufp++;
+         z1 = *bufp++;
+         bufp++; /* skip z2 */
+
+         if (z1 == 1 || z1>z_buf[savedhits]) {
+            bufp+=numnames;   /* skip names */
+            continue;
+            }
+         else {
+            tended char *tmpname;
+            tended struct descrip the_newselectedname;
+            int numnam=numnames, memsize=0;
+            GLuint *bufp2 = bufp;
+            /*
+             * z is 2 locations back. set it to 1 so that
+             * it will be skipped next time
+             */
+            *(bufp-2)=1;
+            savedhits++;
+            while (numnam--) {
+               int i = *bufp2++;
+               if ((0 <= i) && (i < wc->selectionnamecount))
+                  memsize += strlen(wc->selectionnamelist[i])+1;
+               }
+
+            Protect(tmpname = alcstr(NULL, memsize), return RunError);
+            tmpname[0] = '\0';
+
+            while (numnames) {
+               name = *bufp++;
+               --numnames;
+               /*
+                * Name being unsigned, it will never be negative,
+                * but it may be out of range.
+                */
+               if (name < wc->selectionnamecount) {
+                  strcat(tmpname, wc->selectionnamelist[name]);
+                  if (numnames)strcat(tmpname, "-");
+                  }
+               } /* while */
+
+            if ( strlen(tmpname) > 0 ){
+               newnameadded=1;
+               MakeStr(tmpname, strlen(tmpname), &the_newselectedname);
+               c_put(&selectednameslist, &the_newselectedname);
+               }
+            }/* else*/
+         } /*  for j  */
+      } /* savedhits */
+
+   /* stick the new list of selected names to the pending event queue */
+   if (newnameadded)
+      c_put(&(ws->listp), &selectednameslist);
+   return Succeeded;
+}
+
 /*
  * Functions that implement redrawing of windows.
  */
@@ -933,6 +1125,25 @@ int redraw3D(wbp w)
    setlinewidth(w, 1);
    glLineWidth(1.0);
    wc->dim = 3;
+
+#ifdef U3DCore
+   if (u3d_core) {
+      if (wc->selectionrendermode) {
+         GLuint selectionbuf[PICKBUFSIZE];
+         int selectionhits = u3d_pick(w, selectionbuf, PICKBUFSIZE);
+
+         if (selectionhits < 0 || selectionhits > 256)
+            return Failed;
+         if (selectionhits != 0)
+            return pickresult(w, selectionbuf, selectionhits);
+         return Succeeded;
+         }
+      if (u3d_redraw(w) == Failed)
+         return Failed;
+      glXSwapBuffers(w->window->display->display, w->window->win);
+      return Succeeded;
+      }
+#endif                                  /* U3DCore */
 
   /*
    *  render in GL_RENDER mode otherwise GL_SELECT
@@ -982,11 +1193,8 @@ int redraw3D(wbp w)
       }
    else {       /* GL_SELECT mode  */
       GLint viewport[4];
-      GLuint        selectionbuf[1024];        /* selection buffer */
+      GLuint        selectionbuf[PICKBUFSIZE];        /* selection buffer */
       GLint        selectionhits=0;           /* number of hits   */
-      GLuint *bufp = selectionbuf;
-      unsigned int j;
-
 
       /*  change the view volume  so that it is only restricted
        *  to a small region under the mouse cursor
@@ -1010,7 +1218,7 @@ int redraw3D(wbp w)
 
       /* switch to GL_SELECT render mode  */
 
-      glSelectBuffer(1024, selectionbuf);
+      glSelectBuffer(PICKBUFSIZE, selectionbuf);
       glRenderMode(GL_SELECT);
       glInitNames();
 
@@ -1030,92 +1238,9 @@ int redraw3D(wbp w)
          return Failed;
          }
       else if (selectionhits != 0) { /* > 0, hits were found */
-         GLuint name, numnames, z1, z_buf[256];
-         tended struct b_list *namelist;
-         tended struct descrip selectednameslist;
-         GLuint savedhits=0;
-         int newnameadded=0;
-
-         if ((namelist = alclist(0, MinListSlots)) == NULL)
-            return Failed;
-         selectednameslist.dword = D_List;
-         selectednameslist.vword.bptr = (union block*) namelist;
-
-         /*
-          * First pass over the selection buffer to collect and sort z values.
-          */
-         bufp = selectionbuf;
-         for(j = 0; j < selectionhits; j++){
-            if (bufp - selectionbuf > 1024 - 4) {
-               /* Reading this would go past the end of the selection buffer. */
-               selectionhits = j;
-               break;
-               }
-            numnames = *bufp++;
-            z_buf[j] = *bufp++;
-            bufp++;           /* skip z2 */
-            bufp+=numnames;   /* skip names */
-            }
-
-         qsort(z_buf,selectionhits, sizeof(GLuint), compare_GLuint);
-
-         /* second pass : get the data  */
-         savedhits=0;
-         while (savedhits<selectionhits){
-            bufp = selectionbuf;
-            for(j = 0; j < selectionhits; j++){
-               numnames = *bufp++;
-               z1 = *bufp++;
-               bufp++; /* skip z2 */
-
-               if (z1 == 1 || z1>z_buf[savedhits]) {
-                  bufp+=numnames;   /* skip names */
-                  continue;
-                  }
-               else {
-                  tended char *tmpname;
-                  tended struct descrip the_newselectedname;
-                  int numnam=numnames, memsize=0;
-                  GLuint *bufp2 = bufp;
-                  /*
-                   * z is 2 locations back. set it to 1 so that
-                   * it will be skipped next time
-                   */
-                  *(bufp-2)=1;
-                  savedhits++;
-                  while (numnam--) {
-                     int i = *bufp2++;
-                     if ((0 <= i) && (i < wc->selectionnamecount))
-                        memsize += strlen(wc->selectionnamelist[i])+1;
-                     }
-
-                  Protect(tmpname = alcstr(NULL, memsize), return RunError);
-                  tmpname[0] = '\0';
-
-                  while (numnames) {
-                     name = *bufp++;
-                     --numnames;
-                     /*
-                      * Name being unsigned, it will never be negative,
-                      * but it may be out of range.
-                      */
-                     if (name < wc->selectionnamecount) {
-                        strcat(tmpname, wc->selectionnamelist[name]);
-                        if (numnames)strcat(tmpname, "-");
-                        }
-                     } /* while */
-
-                  if ( strlen(tmpname) > 0 ){
-                     newnameadded=1;
-                     MakeStr(tmpname, strlen(tmpname), &the_newselectedname);
-                     c_put(&selectednameslist, &the_newselectedname);
-                     }
-                  }/* else*/
-               } /*  for j  */
-            } /* savedhits */
-
-           if (newnameadded)
-              c_put(&(ws->listp), &selectednameslist);     /*stick the new list of selected names to the pending event queue  */
+         int rv = pickresult(w, selectionbuf, selectionhits);
+         if (rv != Succeeded)
+            return rv;
          } /* selection hits  */
       glPopMatrix();
       glMatrixMode(GL_PROJECTION);
@@ -1299,13 +1424,16 @@ int traversefunctionlist(wbp w)
                 (wc->texmode?wc->autogen:0));
             break;
          case REDRAW_ROTATE:
+            CORE3D(u3d_rotate(v[3], v[0], v[1], v[2]))
             glRotated(v[3], v[0], v[1], v[2]);
             normals_follow_matrix();
             break;
          case REDRAW_TRANSLATE:
+            CORE3D(u3d_translate(v[0], v[1], v[2]))
             glTranslated(v[0], v[1], v[2]);
             break;
          case REDRAW_SCALE:
+            CORE3D(u3d_scale(v[0], v[1], v[2]))
             glScaled(v[0], v[1], v[2]);
             normals_follow_matrix();
             break;
@@ -1316,12 +1444,11 @@ int traversefunctionlist(wbp w)
             if (pushmatrix() != Succeeded) goto free_v_and_fail;
             break;
          case REDRAW_IDENTITY:
-            glLoadIdentity();
+            identitymatrix();
             break;
          case REDRAW_MATRIXMODE:
             if (!cnv:C_string(rp->fields[2], temp)) goto free_v_and_fail;
-            if (!strcmp("modelview", temp)) glMatrixMode(GL_MODELVIEW);
-            else if (!strcmp("projection", temp)) glMatrixMode(GL_PROJECTION);
+            (void) setmatrixmode(temp);
             break;
          case REDRAW_TEXTURE:
             /*
@@ -1331,23 +1458,24 @@ int traversefunctionlist(wbp w)
             if (!cnv:C_integer(rp->fields[2], num)) {
                goto free_v_and_fail;
                }
-            glBindTexture(GL_TEXTURE_2D, wc->display->stex[num].texName);
+            bindtexname(wc->display->stex[num].texName);
             if (wc->texmode)
+               LEGACY3D
                glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, wc->texmode);
             break;
          case REDRAW_FONT3D:
-#if HAVE_LIBFTGL
+#if HAVE_FONT3D
             curr_font = (wfont *) IntVal(rp->fields[2]);
-#endif                                  /* HAVE_LIBFTGL */
+#endif                                  /* HAVE_FONT3D */
             break;
          case REDRAW_DRAWSTRING3D:
-#if HAVE_LIBFTGL
+#if HAVE_FONT3D
             if (!cnv:C_double(rp->fields[2], v[0])) goto free_v_and_fail;
             if (!cnv:C_double(rp->fields[3], v[1])) goto free_v_and_fail;
             if (!cnv:C_double(rp->fields[4], v[2])) goto free_v_and_fail;
             if (!cnv:C_string(rp->fields[5], s)) goto free_v_and_fail;
             drawstrng3d(w,v[0],v[1],v[2],s);
-#endif                                  /* HAVE_LIBFTGL */
+#endif                                  /* HAVE_FONT3D */
             break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
@@ -1358,13 +1486,16 @@ int traversefunctionlist(wbp w)
 
            if (!count && wc->selectionenabled && wc->selectionrendermode ){
               GLuint int_code = IntVal(BlkLoc(flist)->Record.fields[5]);
+              CORE3D(u3d_pushname(int_code))
               glPushName(int_code);
               }
             }
             break;
          case REDRAW_ENDMARK:
-            if (wc->selectionenabled && wc->selectionrendermode)
-                    glPopName();
+            if (wc->selectionenabled && wc->selectionrendermode) {
+               CORE3D(u3d_popname())
+               glPopName();
+               }
             break;
          case REDRAW_MESHMODE:
             if (!cnv:C_integer(rp->fields[2], num)) goto free_v_and_fail;
@@ -1573,6 +1704,7 @@ int traversefunctionlist(wbp w)
             /* texturing is on */
             if (num) {
                if (wc->texmode == 0)
+                  LEGACY3D
                   glEnable(GL_TEXTURE_2D);
 
                wc->texmode = num;
@@ -1580,6 +1712,7 @@ int traversefunctionlist(wbp w)
                /* texturing is off */
             else {
                if (wc->texmode != 0)
+                  LEGACY3D
                   glDisable(GL_TEXTURE_2D);
                wc->texmode = 0;
                }
@@ -1665,16 +1798,20 @@ int traversefunctionlist(wbp w)
             if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
 
             if (num) {
-               glEnable(GL_TEXTURE_GEN_S);
-               glEnable(GL_TEXTURE_GEN_T);
+               LEGACY3D {
+                  glEnable(GL_TEXTURE_GEN_S);
+                  glEnable(GL_TEXTURE_GEN_T);
+                  }
                wc->autogen = 1;
                }
 
             /* there is a list of texture coordinates to use */
             else {
                struct b_realarray *ap;
-               glDisable(GL_TEXTURE_GEN_S);
-               glDisable(GL_TEXTURE_GEN_T);
+               LEGACY3D {
+                  glDisable(GL_TEXTURE_GEN_S);
+                  glDisable(GL_TEXTURE_GEN_T);
+                  }
                wc->autogen = 0;
 
                   if (used1 <= 1){
@@ -1745,6 +1882,7 @@ int traversefunctionlist(wbp w)
                         return Failed;
                       }
 #if HAVE_LIBGL
+                      CORE3D(u3d_multmatrix(ap->a))
                       glMultMatrixd((GLdouble *)ap->a);
                       normals_follow_matrix();
 #endif                                  /* HAVE_LIBGL */
@@ -1881,6 +2019,15 @@ int traversefunctionlist(wbp w)
 }
 
 /*
+ * setmaterial() - set one of the color properties of the material.
+ */
+static void setmaterial(int what, GLenum glwhat, GLfloat *color)
+{
+   CORE3D(u3d_material(what, color))
+   glMaterialfv(GL_FRONT, glwhat, color);
+}
+
+/*
  * traverse the given list and set material properties
  */
 int determinematerial(wbp w, char *temp, C_integer r, C_integer g, C_integer b, C_integer a)
@@ -1895,21 +2042,24 @@ int determinematerial(wbp w, char *temp, C_integer r, C_integer g, C_integer b, 
 
   /* set the material property */
    if (!strcmp(temp, "ambient"))
-      glMaterialfv(GL_FRONT, GL_AMBIENT, color);
+      setmaterial(U3D_AMBIENT, GL_AMBIENT, color);
    else if (!strcmp(temp, "diffuse"))
-      glMaterialfv(GL_FRONT, GL_DIFFUSE, color);
+      setmaterial(U3D_DIFFUSE, GL_DIFFUSE, color);
    else if (!strcmp(temp, "specular"))
-      glMaterialfv(GL_FRONT, GL_SPECULAR, color);
+      setmaterial(U3D_SPECULAR, GL_SPECULAR, color);
    else if (!strcmp(temp, "emission"))
-      glMaterialfv(GL_FRONT, GL_EMISSION, color);
-   else if(!strcmp(temp, "shininess"))
+      setmaterial(U3D_EMISSION, GL_EMISSION, color);
+   else if(!strcmp(temp, "shininess")) {
+      CORE3D(u3d_shininess(r))
       glMateriali(GL_FRONT, GL_SHININESS, r);
+      }
 
    /*
     * if it is not a material property, change the
     * current foreground color to r, g, b
     */
    if (!strcmp(temp, "none")) {
+      LEGACY3D
       glColor4f(color[0], color[1], color[2], color[3]);
       }
 
@@ -1921,15 +2071,15 @@ int determinematerial(wbp w, char *temp, C_integer r, C_integer g, C_integer b, 
 /* returns the current value of the specified light */
 int getlight(wbp w, int light, char* buf)
 {
-   GLfloat pos[4];
-   GLfloat amb[4];
-   GLfloat diff[4];
-   GLfloat spec[4];
+   GLfloat pos[4] = {0}, amb[4] = {0}, diff[4] = {0}, spec[4] = {0};
 
-   glGetLightfv(GL_LIGHT0 + light, GL_POSITION, pos);
-   glGetLightfv(GL_LIGHT0 + light, GL_AMBIENT, amb);
-   glGetLightfv(GL_LIGHT0 + light, GL_DIFFUSE, diff);
-   glGetLightfv(GL_LIGHT0 + light, GL_SPECULAR, spec);
+   makecurrent(w);                      /* w's lights, not another's */
+   CORE3D(u3d_getlight(light, pos, amb, diff, spec)) {
+      glGetLightfv(GL_LIGHT0 + light, GL_POSITION, pos);
+      glGetLightfv(GL_LIGHT0 + light, GL_AMBIENT, amb);
+      glGetLightfv(GL_LIGHT0 + light, GL_DIFFUSE, diff);
+      glGetLightfv(GL_LIGHT0 + light, GL_SPECULAR, spec);
+      }
    linearcolor(w, amb);
    linearcolor(w, diff);
    linearcolor(w, spec);
@@ -1941,18 +2091,18 @@ int getlight(wbp w, int light, char* buf)
 /* returns the current material properties */
 int getmaterials(wbp w, char* buf)
 {
-   GLfloat amb[4];
-   GLfloat diff[4];
-   GLfloat spec[4];
-   GLfloat emis[4];
-   GLfloat shine;
+   GLfloat amb[4] = {0}, diff[4] = {0}, spec[4] = {0}, emis[4] = {0};
+   GLfloat shine = 0;
 
-   /* query opengl for current values */
-   glGetMaterialfv(GL_FRONT, GL_EMISSION, emis);
-   glGetMaterialfv(GL_FRONT, GL_AMBIENT, amb);
-   glGetMaterialfv(GL_FRONT, GL_DIFFUSE, diff);
-   glGetMaterialfv(GL_FRONT, GL_SPECULAR, spec);
-   glGetMaterialfv(GL_FRONT, GL_SHININESS, &shine);
+   /* query opengl for w's current values */
+   makecurrent(w);
+   CORE3D(u3d_getmaterial(amb, diff, spec, emis, &shine)) {
+      glGetMaterialfv(GL_FRONT, GL_EMISSION, emis);
+      glGetMaterialfv(GL_FRONT, GL_AMBIENT, amb);
+      glGetMaterialfv(GL_FRONT, GL_DIFFUSE, diff);
+      glGetMaterialfv(GL_FRONT, GL_SPECULAR, spec);
+      glGetMaterialfv(GL_FRONT, GL_SHININESS, &shine);
+      }
    linearcolor(w, emis);
    linearcolor(w, amb);
    linearcolor(w, diff);
@@ -2036,7 +2186,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the property */
-         glMaterialfv(GL_FRONT, GL_AMBIENT, color);
+         setmaterial(U3D_AMBIENT, GL_AMBIENT, color);
          MakeStr("ambient", 7, &material);
          c_put(&f, &material);
            }
@@ -2059,7 +2209,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the property */
-         glMaterialfv(GL_FRONT, GL_DIFFUSE, color);
+         setmaterial(U3D_DIFFUSE, GL_DIFFUSE, color);
          MakeStr("diffuse", 7, &material);
          c_put(&f, &material);
          }
@@ -2082,7 +2232,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the property */
-         glMaterialfv(GL_FRONT, GL_SPECULAR, color);
+         setmaterial(U3D_SPECULAR, GL_SPECULAR, color);
          MakeStr("specular", 8, &material);
          c_put(&f, &material);
          }
@@ -2099,6 +2249,7 @@ int setmaterials(wbp w, char* s)
 
          /* set the shininess */
          shine = atof(sbuf2);
+         CORE3D(u3d_shininess(shine))
          glMaterialf(GL_FRONT, GL_SHININESS, shine);
          MakeStr("shininess", 9, &material);
          c_put(&f, &material);
@@ -2124,7 +2275,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the emission color */
-         glMaterialfv(GL_FRONT, GL_EMISSION, color);
+         setmaterial(U3D_EMISSION, GL_EMISSION, color);
          MakeStr("emission", 8, &material);
          c_put(&f, &material);
          }
@@ -2136,8 +2287,9 @@ int setmaterials(wbp w, char* s)
             return Failed;
          i = strlen(s);
          glcolor(w, rd, gr, bl, al, color);
+         LEGACY3D
          glColor4f(color[0], color[1], color[2], color[3]);
-         glMaterialfv(GL_FRONT, GL_DIFFUSE, color);
+         setmaterial(U3D_DIFFUSE, GL_DIFFUSE, color);
          MakeStr("diffuse", 7, &material);
          c_put(&f, &material);
          }
@@ -2182,9 +2334,11 @@ int setlight(wbp w, char* s, int light)
    /* turn on a light */
    if (!strncmp(s2, "on", 2)) {
       /* query opengl to see if it is already on */
-      glGetBooleanv(light, &params);
-      if (!params)
-         glEnable(light);
+      CORE3D(u3d_lighton(light - GL_LIGHT0, 1)) {
+         glGetBooleanv(light, &params);
+         if (!params)
+            glEnable(light);
+         }
       s2 = s2+2;
       if(*s2 != ',' && *s2 != '\0') return Failed;
       if(*s2 == ',') s2++;
@@ -2192,9 +2346,11 @@ int setlight(wbp w, char* s, int light)
    /* turn off the light */
    if (!strncmp(s2, "off", 3)) {
       /* query opengl to make sure the light is not already off */
-      glGetBooleanv(light, &params);
-      if (params)
-         glDisable(light);
+      CORE3D(u3d_lighton(light - GL_LIGHT0, 0)) {
+         glGetBooleanv(light, &params);
+         if (params)
+            glDisable(light);
+         }
       s2 = s2 + 3;
       if(*s2 != ',' && *s2 != '\0') return Failed;
       if(*s2 == ',') s2++;
@@ -2222,6 +2378,7 @@ int setlight(wbp w, char* s, int light)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the ambient light value */
+         CORE3D(u3d_light(light - GL_LIGHT0, U3D_AMBIENT, color))
          glLightfv(light, GL_AMBIENT, color);
          s2 = s2 + i;
          if(*s2 != ';' && *s2 != '\0') return Failed;
@@ -2245,6 +2402,7 @@ int setlight(wbp w, char* s, int light)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the diffuse value of the light */
+         CORE3D(u3d_light(light - GL_LIGHT0, U3D_DIFFUSE, color))
          glLightfv(light, GL_DIFFUSE, color);
          s2 = s2 + i;
          if (*s2 != ';' && *s2 != '\0') return Failed;
@@ -2264,6 +2422,7 @@ int setlight(wbp w, char* s, int light)
          if (parsecolor(w, s3, &rd, &gr, &bl, &al) == Failed)
             return Failed;
          glcolor(w, rd, gr, bl, al, color);
+         CORE3D(u3d_light(light - GL_LIGHT0, U3D_SPECULAR, color))
          glLightfv(light, GL_SPECULAR, color);
          s2 = s2 + i;
          if (*s2 != ';' && *s2 != '\0') return Failed;
@@ -2299,6 +2458,7 @@ int setlight(wbp w, char* s, int light)
          s2 = s2  + i;
          if (*s2 != ';' && *s2 != '\0') return Failed;
          if (*s2 != '\0') s2++;
+         CORE3D(u3d_light(light - GL_LIGHT0, U3D_POSITION, color))
          glLightfv(light, GL_POSITION, color);
          }
       }
@@ -2315,8 +2475,14 @@ int setlight(wbp w, char* s, int light)
  */
 int setmatrixmode(char *s)
 {
-   if (!strcmp("modelview", s)) { glMatrixMode(GL_MODELVIEW); }
-   else if (!strcmp("projection", s)) { glMatrixMode(GL_PROJECTION); }
+   if (!strcmp("modelview", s)) {
+      CORE3D(u3d_matrixmode(0))
+      glMatrixMode(GL_MODELVIEW);
+      }
+   else if (!strcmp("projection", s)) {
+      CORE3D(u3d_matrixmode(1))
+      glMatrixMode(GL_PROJECTION);
+      }
    else return RunError;
    return Succeeded;
 }
@@ -2327,8 +2493,10 @@ int setmatrixmode(char *s)
  */
 void apply_texmodechange(wbp w)
 {
-   if (w->context->texmode) glEnable(GL_TEXTURE_2D);
-   else glDisable(GL_TEXTURE_2D);
+   LEGACY3D {
+      if (w->context->texmode) glEnable(GL_TEXTURE_2D);
+      else glDisable(GL_TEXTURE_2D);
+      }
 }
 
 /*
@@ -2336,6 +2504,10 @@ void apply_texmodechange(wbp w)
  */
 void applyAutomaticTextureCoords(int enable)
 {
+#ifdef U3DCore
+   if (u3d_core)
+      return;
+#endif                                  /* U3DCore */
    if (enable) {
       if (!glIsEnabled(GL_TEXTURE_GEN_S))
          glEnable(GL_TEXTURE_GEN_S);
@@ -2376,10 +2548,7 @@ int settexcoords(wbp w, char* s)
     */
    if (!strcmp(s2, "auto")){
       w->context->autogen = 1;
-      if (!glIsEnabled(GL_TEXTURE_GEN_S))
-         glEnable(GL_TEXTURE_GEN_S);
-      if (!glIsEnabled(GL_TEXTURE_GEN_T))
-         glEnable(GL_TEXTURE_GEN_T);
+      applyAutomaticTextureCoords(1);
       mode = onedesc;
       c_put(&f, &mode);
       c_put(&(w->window->funclist), &f);
@@ -2396,10 +2565,7 @@ int settexcoords(wbp w, char* s)
       w->context->autogen = 0;
 
       /* must turn off automatic texture generation */
-      if (glIsEnabled(GL_TEXTURE_GEN_S))
-         glDisable(GL_TEXTURE_GEN_S);
-      if (glIsEnabled(GL_TEXTURE_GEN_T))
-         glDisable(GL_TEXTURE_GEN_T);
+      applyAutomaticTextureCoords(0);
       /* parse string */
       /* The first pass counts the # of texcoords */
       while(*s2 != '\0') {
@@ -2741,6 +2907,13 @@ int texture(int width, int height, GLubyte *tex, int texmode)
 {
    GLubyte *tex2;
 
+#ifdef U3DCore
+   if (u3d_core) {
+      u3db_teximage(width, height, tex, 0);
+      return Succeeded;
+      }
+#endif                                  /* U3DCore */
+
    /*
     * Callers pass tightly packed RGB (3 bytes per pixel, no row pad).
     * The default unpack alignment is 4, which reads past a row whose
@@ -2792,6 +2965,13 @@ int texture(int width, int height, GLubyte *tex, int texmode)
 int texture1(int width, int height, GLubyte *tex, int texmode)
 {
    GLubyte *tex2;
+
+#ifdef U3DCore
+   if (u3d_core) {
+      u3db_teximage(width, height, tex, 1);
+      return Succeeded;
+      }
+#endif                                  /* U3DCore */
 
    /* same packed RGB layout as texture(); see the comment there */
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -2859,6 +3039,7 @@ int translate(wbp w, dptr argv, int i, dptr f)
       if (!cnv:C_double(argv[i+j], coords[j])) return (-(i+j)-1);
 
    makecurrent(w);
+   CORE3D(u3d_translate(coords[0], coords[1], coords[2]))
    glTranslated(coords[0], coords[1], coords[2]);
 
    /*
@@ -2900,6 +3081,7 @@ int rotate(wbp w, dptr argv, int i, dptr f)
    for (j=0; j < 4; j++)
       if (!cnv:C_double(argv[i+j], coords[j])) return (-(i+j)-1);
    makecurrent(w);
+   CORE3D(u3d_rotate(coords[0], coords[1], coords[2], coords[3]))
    glRotated(coords[0], coords[1], coords[2], coords[3]);
    normals_follow_matrix();
 
@@ -2947,6 +3129,7 @@ int scale(wbp w, dptr argv, int i, dptr f)
    for(j=0; j<3; j++)
       if (!cnv:C_double(argv[i+j], coords[j])) return -(i+j)-1;
    makecurrent(w);
+   CORE3D(u3d_scale(coords[0], coords[1], coords[2]))
    glScaled(coords[0], coords[1], coords[2]);
    normals_follow_matrix();
 
@@ -3024,7 +3207,7 @@ int lookup_texture_byname(wbp w, char *name, int len, int ttype, int curtex)
    MakeStr(strdup(name), len, &wt->d);
    wt->w = w;
 
-   glBindTexture(GL_TEXTURE_2D, wt->texName);
+   bindtexname(wt->texName);
 
    if (ttype == 3)
       i = imagestr(w, name);
@@ -3080,10 +3263,13 @@ int texture_24img(wbp w, struct imgdata im)
       }
 }
 
-int drawstrng3d(wbp w, double x, double y, double z, char *s)
+/*
+ * font3dfile() - the full name of the current 3D font's file, to be freed
+ * by the caller.  The fonts are in dat/fonts of the Unicon installation.
+ */
+#if HAVE_FONT3D
+static char *font3dfile()
 {
-#if HAVE_LIBFTGL
-   int xx=0;
    char *p, *q;
 #ifdef WIN32
    char path[255] = "..\\dat\\fonts\\";
@@ -3097,14 +3283,10 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
    struct stat sb;
 #endif                                  /* NT */
 
-   int len_full_name=0, len_path=0, len_font;
-
    if (!curr_font) {
       add_3dfont("nimbu26.ttf", 5, 5);
       curr_font = end_font;
       }
-   len_font=strlen(curr_font->name);
-   makecurrent(w);
    if (full_name==NULL) {
       full_name = (char *) malloc(sizeof(char)*255);
       findonpath("unicon", full_name, 255);
@@ -3113,10 +3295,9 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
          q--;
       *q = '\0';
       }
-   len_path = strlen(path);
-   len_full_name = strlen(full_name);
-   p = (char *) malloc(sizeof(char)*(len_full_name+len_path+len_font+1));
-   if (!p) return Failed;
+   p = (char *) malloc(strlen(full_name) + strlen(path) +
+                       strlen(curr_font->name) + 1);
+   if (!p) return NULL;
    strcpy(p, full_name);
    strcat(p,path);
    strcat(p,curr_font->name);
@@ -3170,9 +3351,33 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
       fprintf(stderr, "can't stat font file %s\n", p);
       fflush(stderr);
       free(p);
-      return Failed;
+      return NULL;
       }
+   return p;
+}
+#endif                                  /* HAVE_FONT3D */
 
+int drawstrng3d(wbp w, double x, double y, double z, char *s)
+{
+#if HAVE_FONT3D
+   int xx=0;
+   char *p;
+
+   if ((p = font3dfile()) == NULL)
+      return Failed;
+   makecurrent(w);
+
+#ifdef U3DCore
+   if (u3d_core) {
+      /* text is laid out in units of 1/64, as FTGL does it */
+      xx = u3d_drawstring(x*64, y*64, z*64, s, p, curr_font->size,
+                          curr_font->type);
+      free(p);
+      return xx;
+      }
+#endif                                  /* U3DCore */
+
+#if HAVE_LIBFTGL
    xx=cpp_drawstring3d(x*64,y*64,z*64,s,p,curr_font->type, curr_font->size,
                        &(curr_font->fonts));
 
@@ -3181,17 +3386,20 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
    case 2: fprintf(stderr, "Insufficient Memory to allocate font\n"); break;
    case 3: fprintf(stderr, "Return 3\n"); break;
       }
+#else                                   /* HAVE_LIBFTGL */
+   xx = 1;
+#endif                                  /* HAVE_LIBFTGL */
 
    free(p);
    return ((xx==0)?Succeeded:Failed);
-#else                                   /* HAVE_LIBFTGL */
+#else                                   /* HAVE_FONT3D */
    return Failed;
-#endif                                  /* HAVE_LIBFTGL */
+#endif                                  /* HAVE_FONT3D */
 }
 
 int add_3dfont(char *fname, int fsize, char ftype)
 {
-#if HAVE_LIBFTGL
+#if HAVE_FONT3D
   if (end_font) {
      end_font->next = (struct _wfont *) malloc(sizeof(struct _wfont));
      end_font = end_font->next;
@@ -3209,14 +3417,14 @@ int add_3dfont(char *fname, int fsize, char ftype)
    end_font->type = ftype;
    end_font->fonts = 0;
    end_font->next = 0;
-#endif                                  /* HAVE_LIBFTGL */
+#endif                                  /* HAVE_FONT3D */
    return 1;
 }
 
 wfp
 srch_3dfont(char *fname, int fsize, char ftype)
 {
-#if HAVE_LIBFTGL
+#if HAVE_FONT3D
    wfp g = start_font;
    while (g) {
       if (!strcmp(g->name, fname) && g->size==fsize && g->type==ftype) {
@@ -3224,7 +3432,7 @@ srch_3dfont(char *fname, int fsize, char ftype)
          }
       g = g->next;
       }
-#endif                                  /* HAVE_LIBFTGL */
+#endif                                  /* HAVE_FONT3D */
   return 0;
 }
 
@@ -3408,8 +3616,7 @@ int setselectionmode(wbp w, char* s)
 
 
 #ifdef XWindows
-#define MKCURRENT3D(w3d) \
-   glXMakeCurrent(w3d->window->display->display, w3d->window->win, w3d->context->ctx);
+#define MKCURRENT3D(w3d) makecurrent(w3d);
 #endif                                  /* XWindows */
 
 #ifdef SDLGraphics
@@ -3427,7 +3634,7 @@ int setselectionmode(wbp w, char* s)
       if (wc->buffermode) { \
          wc->curtexture = texhand; \
          MKCURRENT3D(wc->display->stex[texhand].w); \
-         glBindTexture(GL_TEXTURE_2D, wc->display->stex[texhand].texName); \
+         bindtexname(wc->display->stex[texhand].texName); \
          texture1(wd, ht, tex, \
             wc->display->stex[texhand].w->context->texmode); }
 
@@ -3879,8 +4086,7 @@ int copyareaTexToTex(wbp w, int texhandle, int dest_texhandle,
         }
 
    MKCURRENT3D(w);
-   glBindTexture(GL_TEXTURE_2D,
-                 wd->stex[dest_texhandle].texName);
+   bindtexname(wd->stex[dest_texhandle].texName);
    texture(wd->stex[dest_texhandle].width,
            wd->stex[dest_texhandle].height,
            wd->stex[dest_texhandle].tex,
@@ -4006,7 +4212,7 @@ int copyareaToTex3D(wbp w3d, GLubyte *tex, int x, int y,
 
    /* change the current context to w2's context */
 #ifdef XWindows
-   glXMakeCurrent(w3d->window->display->display, w3d->window->win, w3d->context->ctx);
+   makecurrent(w3d);
    readshownpixels(x, y, width, height, GL_RGBA, tex2);
 #endif                                  /* XWindows */
 #ifdef SDLGraphics
@@ -4062,7 +4268,7 @@ int texwindow2D(wbp w, wbp w2d)
    /* apply the texture */
 
    MKCURRENT3D(w);
-   glBindTexture(GL_TEXTURE_2D, wc->display->stex[wc->curtexture].texName);
+   bindtexname(wc->display->stex[wc->curtexture].texName);
 
    r = texture(ws->width, ws->height, (GLubyte*)tex, w->context->texmode);
    if (r == Succeeded)  {
@@ -4097,12 +4303,12 @@ int texwindow3D(wbp w1, wbp w2)
     */
    /* change the current context to w2's context */
 #ifdef XWindows
-   glXMakeCurrent(ws->display->display, ws->win, wc->ctx);
+   makecurrent(w2);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
    readshownpixels(0, 0, width, height, GL_RGB, tex);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
-   glXMakeCurrent(w1->window->display->display, w1->window->win, w1c->ctx);
-   glBindTexture(GL_TEXTURE_2D, w1c->display->stex[w1c->curtexture].texName);
+   makecurrent(w1);
+   bindtexname(w1c->display->stex[w1c->curtexture].texName);
     i = texture(width, height, (GLubyte *)tex, w1->context->texmode);
 #endif                                  /* XWindows */
 #ifdef SDLGraphics
@@ -4111,7 +4317,7 @@ int texwindow3D(wbp w1, wbp w2)
    readshownpixels(0, 0, width, height, GL_RGB, tex);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    makecurrent(w1);
-   glBindTexture(GL_TEXTURE_2D, w1c->display->stex[w1c->curtexture].texName);
+   bindtexname(w1c->display->stex[w1c->curtexture].texName);
    i = texture(width, height, (GLubyte *)tex, w1->context->texmode);
 #endif                                  /* SDLGraphics */
 #ifdef MSWindows
@@ -4124,8 +4330,7 @@ int texwindow3D(wbp w1, wbp w2)
    ReleaseDC(ws->iconwin, stddc);
    stddc = CreateWinDC(w1);
    wglMakeCurrent(stddc, w1c->ctx);
-   glBindTexture(GL_TEXTURE_2D,
-                 w1c->display->stex[w1c->curtexture].texName);
+   bindtexname(w1c->display->stex[w1c->curtexture].texName);
    i = texture(width, height, (GLubyte *)tex, w1c->texmode);
    ReleaseDC(w1->window->iconwin, stddc);
    }
@@ -4180,6 +4385,7 @@ int TexCopyArea(wbp w, wbp w2, int texhandle, int x, int y, int width,
 
 int identitymatrix()
 {
+   CORE3D(u3d_loadidentity())
    glLoadIdentity();
    return Succeeded;
 }
@@ -4213,7 +4419,7 @@ void bindtexture(wbp w, int texturehandle)
 {
    wcp wc = w->context;
    wc->curtexture = texturehandle;
-   glBindTexture(GL_TEXTURE_2D, wc->display->stex[wc->curtexture].texName);
+   bindtexname(wc->display->stex[wc->curtexture].texName);
 }
 
 #ifndef SDLGraphics                     /* SDL: in rsdlwin.ri */
@@ -4226,10 +4432,10 @@ int create3Dcontext(wbp w)
    wc->ctx = wglCreateContext (hdc);
    wglMakeCurrent (hdc, wc->ctx);
 #else
-   wc->ctx = glXCreateContext(wd->display, wd->vis, None, GL_TRUE);
+   wc->ctx = newglxcontext(wd);
    if (wc->ctx == NULL)
       return Failed;
-   glXMakeCurrent(wd->display, w->window->win, wc->ctx);
+   makecurrent(w);
 #endif
    return Succeeded;
 }

@@ -1020,6 +1020,35 @@ Deliberate Syntax Error
 #undef Graphics3D
 #endif                                  /* Graphics */
 
+/*
+ * The OpenGL core profile versions a 3D window's context asks for,
+ * newest first, since some drivers give exactly the version asked for.
+ * 3.3 is the floor: the renderer's shaders are #version 330 core.
+ */
+#define U3D_COREVERSIONS \
+   {4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3}
+
+/*
+ * The shader-based renderer for 3D windows (OpenGL 3.3 core profile).
+ * It is chosen at run time with the environment variable UNICON3D=core;
+ * the fixed-function renderer is the default.  CORE3D(stmt) runs stmt
+ * instead of the statement that follows it when the shader-based renderer
+ * is in use; LEGACY3D guards a statement that only the fixed-function
+ * renderer needs.  CURRENT3D(w) makes w's context current for a 3D
+ * function that draws.  X11 and SDL builds have the shader-based renderer.
+ */
+#if defined(Graphics3D) && HAVE_LIBGL && \
+    (defined(XWindows) || defined(SDLGraphics))
+#define U3DCore 1
+#define CORE3D(stmt) if (u3d_core) { stmt; } else
+#define LEGACY3D if (!u3d_core)
+#define CURRENT3D(w) if (u3d_core) u3d_ensure(w)
+#else                                   /* Graphics3D && HAVE_LIBGL ... */
+#define CORE3D(stmt)
+#define LEGACY3D
+#define CURRENT3D(w)
+#endif                                  /* Graphics3D && HAVE_LIBGL ... */
+
 #if HAVE_LIBIODBC || HAVE_LIBODBC
 #define ISQL 1
 #endif                                  /* HAVE_LIBIODBC */

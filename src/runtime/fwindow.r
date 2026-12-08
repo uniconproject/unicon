@@ -1412,14 +1412,14 @@ end
 
 function{1} DrawString(argv[argc])
    abstract {
-      return file
+      return file ++ record
       }
    body {
       wbp w;
       int i, j, n, len, warg = 0, nf;
       tended char *s;
       double x, y, z;
-      struct descrip f;
+      tended struct descrip f;
       tended struct b_record *rp;
       static dptr constr;
       int draw_code;
@@ -1464,7 +1464,7 @@ function{1} DrawString(argv[argc])
          MakeStr(s, strlen(s), &(rp->fields[5]));
          c_put(&(w->window->funclist), &f);
 
-         ReturnWindow;
+         return f;
          }
       else
 #endif                      /* Graphics3D */

@@ -3,6 +3,10 @@ on:
   push:
     branches:
       - master
+    # A release tag, numeric like 13.2 so git describe and the version
+    # banner read it as a release. Path filters do not apply to tags.
+    tags:
+      - '[0-9]+.[0-9]+*'
     paths-ignore:
       - 'doc/**'
       - 'docs/**'
@@ -202,6 +206,8 @@ jobs:
           fi
         }
         base="${GITHUB_RUN_NUMBER}.$(printf %.12s "$GITHUB_SHA")"
+        # A release tag builds the release version, with no run suffix.
+        if [ "$GITHUB_REF_TYPE" = tag ]; then base=; fi
         rm -rf ../unicondist
         export UNICON_PKG_REV="$base"
         unset UNICON_CONFIGURE_EXTRA
@@ -377,6 +383,8 @@ jobs:
       run: |
         ./configure
         base="${GITHUB_RUN_NUMBER}.$(printf %.12s "$GITHUB_SHA")"
+        # A release tag builds the release version, with no run suffix.
+        if [ "$GITHUB_REF_TYPE" = tag ]; then base=; fi
         rm -rf ../rpmbuild
         export UNICON_PKG_REV="$base"
         unset UNICON_CONFIGURE_EXTRA
@@ -498,6 +506,8 @@ jobs:
     - name: Package
       run: |
         base="${GITHUB_RUN_NUMBER}.$(printf %.12s "$GITHUB_SHA")"
+        # A release tag builds the release version, with no run suffix.
+        if [ "$GITHUB_REF_TYPE" = tag ]; then base=; fi
         useradd -m builder
         mkdir -p arch-pkg
         chown -R builder:builder "$PWD"
@@ -566,6 +576,193 @@ jobs:
         UC: unicon
         UDB: udb
 
+  # FreeBSD has no container image, so each release builds in a vmactions
+  # VM, as in build.yml's FreeBSD job. freebsd/build-pkg.sh runs make
+  # install into a stage directory and pkg create, once per virtual
+  # machine: unicon and unicon-nographics, which conflict. pkg repo
+  # indexes the pair. repo-freebsd-* is the unsigned pkg repository the
+  # Pages site publishes, as repo-arch-* is for pacman. A package is tied
+  # to one major release (its ABI is FreeBSD:<major>:amd64), so each
+  # supported major gets its own build.
+  # continue-on-error: Pages publishes only after this whole workflow
+  # succeeds, and a FreeBSD VM failure should not hold back the deb, rpm
+  # and pacman repositories.
+  FreeBSD:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.cfg.name }}
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        - { release: '14.4', name: 'FreeBSD-14_amd64' }
+        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    - name: Start FreeBSD VM
+      uses: vmactions/freebsd-vm@v1.4.4
+      with:
+        release: ${{ matrix.cfg.release }}
+        usesh: true
+        # Base cc and base OpenSSL, as the ports tree builds. The graphics,
+        # audio and ODBC libraries are the ones debian/control builds with.
+        prepare: |
+          pkg install -y autoconf gmake git pkgconf libssh \
+            libX11 libXft libXpm freetype2 png jpeg-turbo mesa-libs libGLU \
+            openal-soft freealut libogg libvorbis unixODBC
+
+    - name: Package
+      shell: freebsd {0}
+      run: |
+        cd $GITHUB_WORKSPACE
+        git config --global --add safe.directory $GITHUB_WORKSPACE
+        export UNICON_PKG_REV="${GITHUB_RUN_NUMBER}.$(printf %.12s "$GITHUB_SHA")"
+        # A release tag builds the release version, with no run suffix.
+        if [ "$GITHUB_REF_TYPE" = tag ]; then UNICON_PKG_REV=; fi
+        rm -rf freebsd-repo
+        unset UNICON_CONFIGURE_EXTRA
+        sh freebsd/build-pkg.sh freebsd-repo
+        UNICON_CONFIGURE_EXTRA="--disable-graphics --disable-audio" sh freebsd/build-pkg.sh freebsd-repo
+        # Unsigned, like the other dev repositories.
+        pkg repo freebsd-repo
+        ls -l freebsd-repo
+
+    # freebsd shell steps run over ssh, and the workspace is not copied
+    # back to the runner after each one. Pull the repository out for
+    # upload-artifact.
+    - name: Copy the packages out of the VM
+      run: |
+        set -euo pipefail
+        mkdir -p freebsd-repo
+        rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/freebsd-repo/" freebsd-repo/
+        ls -l freebsd-repo
+
+    - name: Publish
+      uses: actions/upload-artifact@v6
+      with:
+        name: freebsd-${{ matrix.cfg.name }}
+        # Not packagesite.pkg or data.pkg, which pkg repo also names .pkg.
+        path: freebsd-repo/unicon*.pkg
+        if-no-files-found: error
+
+    - name: Publish pkg repo
+      uses: actions/upload-artifact@v6
+      with:
+        name: repo-freebsd-${{ matrix.cfg.name }}
+        path: freebsd-repo/*
+        if-no-files-found: error
+
+  # Installs from that pkg repository on a fresh VM that has none of the
+  # build dependencies, so a library the package fails to depend on shows
+  # up here. pkg fetches the dependencies from the FreeBSD repository.
+  # Then the suite runs against the installed copy, as in the Deb and Rpm
+  # jobs.
+  FreeBSD-install:
+    needs: FreeBSD
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    name: ${{ matrix.cfg.name }} install and test
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        - { release: '14.4', name: 'FreeBSD-14_amd64' }
+        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    # Before the VM starts, so the repository is copied in with the checkout.
+    - name: Download pkg repo
+      uses: actions/download-artifact@v6
+      with:
+        name: repo-freebsd-${{ matrix.cfg.name }}
+        path: freebsd-repo
+
+    - name: Start FreeBSD VM
+      uses: vmactions/freebsd-vm@v1.4.4
+      with:
+        release: ${{ matrix.cfg.release }}
+        usesh: true
+        # Only what running the suite needs. cc is in base. Xvfb, Mesa's
+        # software GLX and DejaVu fonts let the graphics suite check the
+        # installed graphics package's pixels, 3D included.
+        prepare: |
+          pkg install -y gmake xorg-vfbserver mesa-dri dejavu
+
+    - name: Install and test
+      shell: freebsd {0}
+      run: |
+        cd $GITHUB_WORKSPACE
+        mkdir -p /usr/local/etc/pkg/repos
+        printf 'unicon-dev: { url: "file://%s/freebsd-repo", signature_type: "none" }\n' \
+          "$GITHUB_WORKSPACE" > /usr/local/etc/pkg/repos/unicon-dev.conf
+        pkg update -f
+        pkg install -y unicon
+        # The graphics package really was built with X11.
+        pkg query '%dn' unicon | grep -qx libX11
+        # A display for the graphics suite, which skips itself without one.
+        Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp > /tmp/xvfb.log 2>&1 &
+        xvfb=$!
+        trap 'kill $xvfb 2>/dev/null' EXIT
+        i=0
+        while [ ! -S /tmp/.X11-unix/X99 ]; do
+          i=$((i + 1))
+          if [ $i -gt 30 ]; then
+            cat /tmp/xvfb.log
+            echo "::error::Xvfb did not start"
+            exit 1
+          fi
+          sleep 1
+        done
+        # Installed package provides unicon and udb on PATH. tests/udb
+        # otherwise runs ../../bin/udb, which this job never builds.
+        export DISPLAY=:99 UC=unicon UDB=udb
+        # Test runs the suite; Report then prints the diffs and the summary.
+        gmake -C tests Test > test-run.log 2>&1 || true
+        cat test-run.log
+        gmake -C tests Report > test-report.txt 2>&1 || true
+        cat test-report.txt
+        sh config/scripts/ci-check-test-report.sh test-report.txt
+        # The graphics suite really ran rather than skipped.
+        if ! awk '$1 == "graphics" && $2 > 0 { ok = 1 } END { exit !ok }' test-report.txt; then
+          echo "::error::the graphics tests did not run under Xvfb"
+          exit 1
+        fi
+        kill $xvfb 2>/dev/null || true
+        trap - EXIT
+        unset DISPLAY
+        # unicon-nographics in its place: no X11 dependency, and it runs.
+        pkg delete -y unicon
+        pkg install -y unicon-nographics
+        if pkg query '%dn' unicon-nographics | grep -qx libX11; then
+          echo "::error::unicon-nographics depends on libX11"
+          exit 1
+        fi
+        mkdir -p /tmp/nographics
+        cd /tmp/nographics
+        printf 'procedure main()\n   write("hello")\nend\n' > hello.icn
+        unicon -s hello.icn
+        test "$(./hello)" = hello
+
+    # The job continues on error, so its result reads as success either
+    # way. This marker exists only when every check above passed; the
+    # Release job attaches a FreeBSD release's packages only with it.
+    - name: Mark tested
+      run: echo "${{ matrix.cfg.name }}" > freebsd-tested
+    - name: Publish tested marker
+      uses: actions/upload-artifact@v6
+      with:
+        name: tested-freebsd-${{ matrix.cfg.name }}
+        path: freebsd-tested
+
   # One orig tarball, per-suite .dsc, and rpm trees for the local reprepro
   # and createrepo repos. Channel (dev/rc/release) is chosen when publishing,
   # not here; master is dev, a tag containing "rc" is rc, any other tag is
@@ -595,3 +792,195 @@ jobs:
         name: repo-incoming
         path: repo-incoming
         if-no-files-found: error
+
+  # On a release tag, publish what packagers and users download on the
+  # tag's GitHub release: the make dist tarball with its .sha256 (the file
+  # ports and recipes pin), and the packages this run built, one asset per
+  # platform (see config/scripts/release-assets.sh). A family of packages
+  # is attached only when all of its jobs succeeded, and a FreeBSD release
+  # only once its clean-install test passed. "Re-run failed jobs" reruns
+  # this job and replaces the package assets. The source tarball and its
+  # .sha256 stay as first uploaded: make dist is not byte-stable, so a new
+  # archive would change a checksum a port has pinned. A release that does
+  # not exist yet is created as a draft to review and publish by hand.
+  Release:
+    name: GitHub release
+    needs: [Windows, Deb, Rpm, Arch, FreeBSD, FreeBSD-install]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    # Full history and tags: version.sh writes git describe into
+    # revision.h, which make dist ships and the banner reads.
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - name: Check the tag
+      run: |
+        tag="$GITHUB_REF_NAME"
+        if ! git describe --exact-match HEAD >/dev/null 2>&1; then
+          echo "::error::$tag is not an annotated tag; git describe skips it. Tag with git tag -a."
+          exit 1
+        fi
+        ./configure > /dev/null
+        # configure rewrites Makefile from Makefile.in. If the two differ,
+        # the tree is dirty and the tarball's banner says -modified.
+        if ! git diff --quiet; then
+          echo "::error::configure changed tracked files; the release would report -modified (Makefile and Makefile.in out of step?)"
+          git diff --stat
+          exit 1
+        fi
+        mkvar() {
+          printf 'print-%%:\n\t@echo $($*)\n' | make -s -f Makefile -f - "print-$1"
+        }
+        vv=$(mkvar VV)
+        suffix=$(mkvar VSUFFIX)
+        if [ "$suffix" = "~prerelease" ]; then
+          echo "::error::Makefile.in still has VSUFFIX?=~prerelease; set it for the release before tagging $tag."
+          exit 1
+        fi
+        if [ "$tag" != "$vv${suffix#\~}" ]; then
+          echo "::error::tag $tag does not match the Makefile version $vv$suffix"
+          exit 1
+        fi
+        # Other places that carry the version. They do not stop the
+        # release, but the packages they name will say so.
+        script_ver=$(sh config/scripts/version.sh version)
+        if [ "$script_ver" != "$vv" ]; then
+          echo "::warning::config/scripts/version.sh says $script_ver, the Makefile $vv"
+        fi
+        if grep -q '^pkgver=.*prerelease' arch/PKGBUILD; then
+          echo "::warning::arch/PKGBUILD pkgver still names a prerelease"
+        fi
+        echo "UNICON_RELEASE_VERSION=$vv$suffix" >> "$GITHUB_ENV"
+
+    - name: Source tarball
+      run: |
+        mkdir -p "${RUNNER_TEMP}/dist"
+        make dist DISTROOT="${RUNNER_TEMP}/dist"
+
+    - name: Download Debian and Ubuntu packages
+      if: ${{ needs.Deb.result == 'success' }}
+      uses: actions/download-artifact@v6
+      with:
+        pattern: deb-*
+        path: release-artifacts
+    - name: Download Fedora, Rocky and openSUSE packages
+      if: ${{ needs.Rpm.result == 'success' }}
+      uses: actions/download-artifact@v6
+      with:
+        pattern: rpm-*
+        path: release-artifacts
+    - name: Download Arch and CachyOS packages
+      if: ${{ needs.Arch.result == 'success' }}
+      uses: actions/download-artifact@v6
+      with:
+        pattern: arch-*
+        path: release-artifacts
+    - name: Download Windows installers
+      if: ${{ needs.Windows.result == 'success' }}
+      uses: actions/download-artifact@v6
+      with:
+        pattern: win-*
+        path: release-artifacts
+    # FreeBSD jobs continue on error, so their result is no guide; the
+    # tested-freebsd-* markers are.
+    - name: Download FreeBSD packages
+      uses: actions/download-artifact@v6
+      continue-on-error: true
+      with:
+        pattern: freebsd-*
+        path: release-artifacts
+    - name: Download FreeBSD test markers
+      uses: actions/download-artifact@v6
+      continue-on-error: true
+      with:
+        pattern: tested-freebsd-*
+        path: freebsd-tested
+
+    - name: Lay out the assets
+      run: |
+        mkdir -p release-artifacts
+        for d in release-artifacts/freebsd-*/; do
+          [ -d "$d" ] || continue
+          name=$(basename "$d")
+          if [ ! -d "freebsd-tested/tested-$name" ]; then
+            echo "::warning::${name#freebsd-} packages did not pass the install test; not attached"
+            rm -rf "$d"
+          fi
+        done
+        sh config/scripts/release-assets.sh "$UNICON_RELEASE_VERSION" \
+          "${RUNNER_TEMP}/dist" release-artifacts release-assets
+
+    - name: Attach to the GitHub release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NEEDS: ${{ toJSON(needs) }}
+      run: |
+        set -euo pipefail
+        tag="$GITHUB_REF_NAME"
+        if gh release view "$tag" >/dev/null 2>&1; then
+          # make dist records timestamps, so this run's archive differs
+          # from the one already attached. Put that one back before
+          # uploading; --clobber still replaces the package assets.
+          # A download failure here stops the step, so a pinned archive
+          # is not replaced by accident.
+          names=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          if printf '%s\n' "$names" | grep -q '\.tar\.gz$'; then
+            kept="${RUNNER_TEMP}/kept-source"
+            mkdir -p "$kept"
+            gh release download "$tag" --dir "$kept" \
+              --pattern '*.tar.gz' --pattern '*.tar.gz.sha256'
+            kept_any=0
+            for f in "$kept"/*.tar.gz; do
+              [ -f "$f" ] || continue
+              base=$(basename "$f")
+              if [ ! -f "release-assets/$base" ] || [ ! -f "$kept/$base.sha256" ]; then
+                continue
+              fi
+              if ! (cd "$kept" && sha256sum -c "$base.sha256"); then
+                echo "::error::$base on the release does not match its .sha256"
+                exit 1
+              fi
+              cp "$f" "$kept/$base.sha256" release-assets/
+              echo "Keeping the source archive already published ($base)"
+              kept_any=1
+            done
+            if [ "$kept_any" != 1 ]; then
+              echo "::error::the release already has a source archive, and this run did not keep it"
+              exit 1
+            fi
+            (cd release-assets && find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name '*.sha256' |
+               sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
+          fi
+          gh release upload "$tag" release-assets/* --clobber
+        else
+          {
+            echo "Unicon $UNICON_RELEASE_VERSION."
+            echo
+            echo "The source tarball is the make dist output; its checksum is in the"
+            echo ".sha256 file next to it. SHA256SUMS covers every file. Each"
+            echo "platform's packages are in one .tar."
+          } > "${RUNNER_TEMP}/notes.md"
+          gh release create "$tag" release-assets/* --draft --verify-tag \
+            --title "Unicon $UNICON_RELEASE_VERSION" --notes-file "${RUNNER_TEMP}/notes.md"
+        fi
+        {
+          echo "### Release $tag"
+          echo
+          echo "| Job | Result |"
+          echo "|---|---|"
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
+          echo
+          echo "Attached:"
+          echo
+          for f in release-assets/*; do
+            echo "- $(basename "$f")"
+          done
+        } >> "$GITHUB_STEP_SUMMARY"
+        if printf '%s' "$NEEDS" | jq -e 'any(.[]; .result != "success")' >/dev/null; then
+          echo "::warning::Some package jobs did not succeed; their packages are not attached. Re-run the failed jobs to add them."
+        fi

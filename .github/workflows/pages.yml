@@ -166,7 +166,8 @@ jobs:
           PACKAGE_RUN_UPDATED: ${{ github.event_name == 'workflow_run' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'main') && github.event.workflow_run.updated_at || '' }}
         run: |
           set -euo pipefail
-          mkdir -p _site/downloads "${RUNNER_TEMP}/repo-incoming" "${RUNNER_TEMP}/repo-arch"
+          mkdir -p _site/downloads "${RUNNER_TEMP}/repo-incoming" "${RUNNER_TEMP}/repo-arch" \
+            "${RUNNER_TEMP}/repo-freebsd"
           run_id="${PACKAGE_RUN_ID}"
           run_updated="${PACKAGE_RUN_UPDATED}"
           if [ -z "$run_id" ]; then
@@ -196,6 +197,26 @@ jobs:
             else
               echo "No repo-arch artifacts"
             fi
+            if gh run download "$run_id" --pattern 'repo-freebsd-*' --dir "${RUNNER_TEMP}/repo-freebsd"; then
+              got=1
+              # The FreeBSD jobs continue on error, so a repository can
+              # exist when its install test failed. Publish one only when
+              # that run uploaded the tested-freebsd-* marker, as Release
+              # does. Deb, rpm and pacman still publish.
+              mkdir -p "${RUNNER_TEMP}/freebsd-tested"
+              gh run download "$run_id" --pattern 'tested-freebsd-*' \
+                --dir "${RUNNER_TEMP}/freebsd-tested" || true
+              for d in "${RUNNER_TEMP}/repo-freebsd"/repo-freebsd-*/; do
+                [ -d "$d" ] || continue
+                name=$(basename "$d")
+                if [ ! -d "${RUNNER_TEMP}/freebsd-tested/tested-${name#repo-}" ]; then
+                  echo "::warning::${name} did not pass the install test; not publishing it"
+                  rm -rf "$d"
+                fi
+              done
+            else
+              echo "No repo-freebsd artifacts"
+            fi
             if gh run download "$run_id" --pattern 'win-*' --dir _site/downloads; then
               got=1
             else
@@ -216,7 +237,8 @@ jobs:
             "${RUNNER_TEMP}/repo-incoming" \
             "${RUNNER_TEMP}/repo-arch" \
             _site/pkgs \
-            "https://${owner}.github.io/${name}"
+            "https://${owner}.github.io/${name}" \
+            "${RUNNER_TEMP}/repo-freebsd"
 
       - name: Build downloads index page
         run: |
@@ -298,6 +320,25 @@ jobs:
               echo '<p>On CachyOS use <code>/pkgs/cachyos/</code> instead of <code>/pkgs/arch/</code>, then <code>sudo pacman -Sy unicon</code>.</p>'
             else
               echo '<p><em>No pacman repository in this build yet.</em></p>'
+            fi
+            echo '<h2>FreeBSD</h2>'
+            if find _site/pkgs/freebsd -name meta.conf -print -quit 2>/dev/null | grep -q .; then
+              echo '<p>As root:</p>'
+              echo '<pre><code>mkdir -p /usr/local/etc/pkg/repos'
+              echo "fetch -o /usr/local/etc/pkg/repos/unicon-dev.conf ${base}/pkgs/freebsd/unicon-dev.conf"
+              echo 'pkg update'
+              echo 'pkg install unicon</code></pre>'
+              echo '<p><code>pkg install unicon-nographics</code> is the build without'
+              echo ' graphics and audio. The two conflict.'
+              releases=""
+              for d in _site/pkgs/freebsd/*/amd64; do
+                [ -f "$d/meta.conf" ] || continue
+                r=${d#_site/pkgs/freebsd/}
+                releases="${releases:+$releases, }${r%%/*}"
+              done
+              echo " FreeBSD ${releases}, amd64.</p>"
+            else
+              echo '<p><em>No pkg repository in this build yet.</em></p>'
             fi
             echo '<h2>Windows</h2>'
             echo '<p>Download the 64-bit <code>.exe</code> and run it. The installer'

@@ -707,7 +707,8 @@ jobs:
      run: |
       cd $GITHUB_WORKSPACE
       git config --global --add safe.directory $GITHUB_WORKSPACE
-      ./configure
+      # A prefix outside /usr/local, so the Install steps check a user-chosen prefix.
+      ./configure --prefix=/opt/unicon
 
    - name: Make
      id: build
@@ -744,6 +745,31 @@ jobs:
        cd $GITHUB_WORKSPACE
        gmake -C tests Report 2>&1 | tee test-report.txt
        sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" "$GITHUB_WORKSPACE/test-report.txt"
+
+   - name: Install
+     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       gmake install
+       sh config/scripts/ci-check-install.sh gmake
+
+   # Same as the Deb and Rpm jobs: run the suite again against the installed
+   # copy. The clone has no build tree, so nothing resolves to the workspace.
+   - name: Test installed
+     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       rm -rf /tmp/unicon-installed
+       git clone -q $GITHUB_WORKSPACE /tmp/unicon-installed
+       cd /tmp/unicon-installed
+       export PATH=/opt/unicon/bin:$PATH UC=unicon UDB=udb
+       # Test runs the suite; Report then prints the diffs and the summary table.
+       gmake -C tests Test > test-installed.log 2>&1 || true
+       cat test-installed.log
+       gmake -C tests Report > test-report-installed.txt 2>&1 || true
+       cat test-report-installed.txt
+       sh config/scripts/ci-check-test-report.sh test-report-installed.txt
 
    # Custom `shell: freebsd` steps run over SSH into a persistent VM; the host workspace is not
    # rsynced after each step (only the initial vmactions action copybacks). Pull the report onto the

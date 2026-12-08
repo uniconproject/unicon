@@ -7,11 +7,6 @@
 #define RootState IconicState+1
 
 /*
- * Global variables specific to X
- */
-XSizeHints size_hints;
-
-/*
  * Utility macros to extract RGB color components when dealing with
  * TRUE COLOR visuals.
  */
@@ -1538,6 +1533,7 @@ int wmap(wbp w)
    int i, r;
    int new_pixmap = 0;
    XWMHints wmhints;
+   XSizeHints size_hints;
    CURTSTATE();
    STDLOCALS(w);
 #ifdef Graphics3D
@@ -1736,6 +1732,7 @@ int wmap(wbp w)
    if (stdwin == (Window) NULL) return Succeeded;
 
    if (ws->iconic != RootState) {
+      memset(&size_hints, 0, sizeof size_hints);
       size_hints.flags = PSize | PMinSize | PMaxSize;
       size_hints.width = ws->width;
       size_hints.height= ws->height;
@@ -1871,14 +1868,14 @@ int do_config(wbp w, int status)
 int setheight(wbp w, SHORT new_height)
    {
    if (new_height < 0) return Failed;
-   w->window->height = size_hints.height = new_height;
+   w->window->height = new_height;
    return Succeeded;
    }
 
 int setwidth(wbp w, SHORT new_width)
 {
    if (new_width < 0) return Failed;
-   w->window->width = size_hints.width = new_width;
+   w->window->width = new_width;
    return Succeeded;
 }
 
@@ -1891,8 +1888,8 @@ int setgeometry(wbp w, char *geo)
    if ((status = parsegeometry(geo, &x, &y, &width, &height)) == 0)
       return RunError;
    if (status & 1) {
-      ws->width = size_hints.width = width;
-      ws->height = size_hints.height = height;
+      ws->width = width;
+      ws->height = height;
       }
    /*
     * can't set position on hidden windows (but can on opening ones)
@@ -2387,9 +2384,11 @@ int moveResizeWindow(wbp w, int x, int y, int width, int height)
    {
    wsp ws = w->window;
    wdp wd = ws->display;
+   XSizeHints size_hints;
    ws->width = width;
    ws->height = height;
 
+   memset(&size_hints, 0, sizeof size_hints);
    size_hints.flags = PMinSize | PMaxSize;
    if (ISRESIZABLE(w)) {
       size_hints.min_width = 0;
@@ -5419,6 +5418,7 @@ char my_wmap(wbp w)
    if (ws->win == (Window) NULL) return 1;
 
    if (ws->iconic != RootState) {
+      memset(&size_hints, 0, sizeof size_hints);
       size_hints.flags = PSize | PMinSize | PMaxSize;
       size_hints.width = ws->width;
       size_hints.height= ws->height;

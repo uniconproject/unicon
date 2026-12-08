@@ -1,17 +1,20 @@
 #
 # Graphics from several threads at once: setting and reading one window's
-# label, reading and writing GIF files, and opening, cloning, coupling and
-# closing windows, hidden or on the screen, that other threads share.  Each part used to crash, or
-# give back garbage, on some runs.
+# label, reading and writing GIF files, allocating colors on their own
+# windows and on one they share, and opening, cloning, coupling and
+# closing windows, hidden or on the screen, that other threads share.
+# Each part used to crash, or give back garbage, on some runs.
 #
 
-global W, problems, seen
+global W, problems, seen, erasing
 
 procedure main()
    problems := mutex([])
    seen := 0
    labels()
    gifs()
+   colors()
+   sharedcolors()
    windows()
    shared()
    every write(!problems)
@@ -135,7 +138,7 @@ procedure winworker(k, n, canvas)
    every 1 to n do {
       w := open("w" || k, "g", canvas, "size=40,30") |
          return put(problems, "window thread " || k || ": no window")
-      c := Clone(w) |
+      c := Clone(w, "fg=red") |
          return put(problems, "window thread " || k || ": no clone")
       cp := Couple(w, c) |
          return put(problems, "window thread " || k || ": no couple")
@@ -144,6 +147,81 @@ procedure winworker(k, n, canvas)
       close(c)
       close(w)
       }
+end
+
+#
+# Four threads each draw in hundreds of colors no other thread uses, so
+# the display's color table grows while the others use it.  Each pixel
+# must come back in the color it was drawn in.
+#
+procedure colors()
+   local T, k
+   T := []
+   every k := 1 to 4 do
+      put(T, thread colorworker(k, 300))
+   report("colors", T)
+end
+
+procedure colorworker(k, n)
+   local w, i, c
+   w := open("c" || k, "g", "canvas=hidden", "size=20,20") |
+      return put(problems, "color thread " || k || ": no window")
+   every i := 1 to n do {
+      c := ((64 * k - 1) * 257) || "," || (i % 256 * 257) || "," ||
+           (i / 256 * 64 * 257)
+      Fg(w, c) | {
+         close(w)
+         return put(problems, "color thread " || k || ": no color " || c)
+         }
+      DrawPoint(w, 3, 3)
+      if ColorValue(w, Pixel(w, 3, 3, 1, 1)) ~== ColorValue(w, c) then {
+         close(w)
+         return put(problems, "color thread " || k || ": drew " || c ||
+                    ", read back " || Pixel(w, 3, 3, 1, 1))
+         }
+      }
+   close(w)
+end
+
+#
+# Three threads set colors on their own clones of one window while a
+# fourth erases it, which frees the colors no context holds; a clone's
+# new color must not be freed before the clone has it.
+#
+procedure sharedcolors()
+   local w, T, k
+   w := open("sharedcolors", "g", "canvas=hidden", "size=20,20") |
+      stop("no window")
+   erasing := mutex([1])                # the eraser stops when this becomes 0
+   T := []
+   every k := 1 to 3 do
+      put(T, thread sharedcolorworker(w, k, 1000))
+   put(T, thread eraser(w))
+   every wait(T[1 to 3])
+   erasing[1] := 0
+   report("shared colors", T)
+   close(w)
+end
+
+procedure sharedcolorworker(w, k, n)
+   local c2, i, c
+   c2 := Clone(w) | return put(problems, "shared color thread " || k ||
+                               ": no clone")
+   every i := 1 to n do {
+      c := (k * 64 * 257) || "," || (i % 256 * 257) || "," ||
+           (i / 256 * 64 * 257 + 1)
+      Fg(c2, c) | return put(problems, "shared color thread " || k ||
+                             ": no color " || c)
+      if ColorValue(c2, Fg(c2)) ~== ColorValue(c2, c) then
+         return put(problems, "shared color thread " || k || ": set " ||
+                    c || ", got " || Fg(c2))
+      }
+   Uncouple(c2)
+end
+
+procedure eraser(w)
+   while erasing[1] = 1 do
+      EraseArea(w)
 end
 
 #

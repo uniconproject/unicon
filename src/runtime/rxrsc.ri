@@ -16,6 +16,25 @@ wfp loadfont(wdp wd, char *s, int use_xft);
 #define DEFAULTFONTNAME "fixed"
 
 
+/*
+ * Threads share a display's color table.  The table, the reference
+ * counts in it and the windows' lists of colors (theColors) change
+ * under this lock, and searches of the table look at it under the lock.
+ * The lock is recursive: allocating a color may switch to a virtual
+ * colormap, and freeing colors may look at the contexts.  Take it
+ * before winrsc_lock(), never while holding that.  Code that only reads
+ * the pixel of a color its context or window holds needs no lock.
+ */
+void xcolors_lock()
+   {
+   MUTEX_LOCKID_CONTROLLED(MTX_XCOLORS);
+   }
+
+void xcolors_unlock()
+   {
+   MUTEX_UNLOCKID(MTX_XCOLORS);
+   }
+
 int colorhash(int r, int g, int b)
 {
    return (((r * 37) + g) * 37 + b) & 16383;
@@ -88,7 +107,25 @@ int ensure_wcolor(int *numColors, int *sizColors, int **theColors, int limit)
  * per-display basis, but they are often freed on a per-window basis,
  * so they are remembered in two structures.
  */
-wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, int is_iconcolor)
+static int alc_rgb_l(wbp w, char *s, unsigned int r, unsigned int g,
+                     unsigned int b, int is_iconcolor);
+static int alc_rgb2_l(wbp w, char *s, unsigned int r, unsigned int g,
+                      unsigned int b);
+
+/*
+ * Returns the index of the color in the display's table, or -1.
+ */
+int alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, int is_iconcolor)
+   {
+   int i;
+   xcolors_lock();
+   i = alc_rgb_l(w, s, r, g, b, is_iconcolor);
+   xcolors_unlock();
+   return i;
+   }
+
+static int alc_rgb_l(wbp w, char *s, unsigned int r, unsigned int g,
+                     unsigned int b, int is_iconcolor)
    {
    LinearColor lc;
    XColor color;
@@ -104,14 +141,14 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
     * handle black and white specially (no allocation)
     */
    if ((r == 0) && (g == 0) && (b == 0))
-      return &(wd->colors[0]);
+      return 0;
    if ((r == 65535) && (g == 65535) && (b == 65535))
-      return &(wd->colors[1]);
+      return 1;
 
    if (is_iconcolor) {
       if (ws->iconColors == NULL) {
          ws->iconColors = (int *)calloc(WMAXCOLORS, sizeof(int));
-         if (ws->iconColors == NULL) return NULL;
+         if (ws->iconColors == NULL) return -1;
          ws->siziColors = WMAXCOLORS;
          }
       numColors = &(ws->numiColors);
@@ -121,7 +158,7 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
    else {
       if (ws->theColors == NULL) {
          ws->theColors = (int *)calloc(WMAXCOLORS*2, sizeof(int));
-         if (ws->theColors == NULL) return NULL;
+         if (ws->theColors == NULL) return -1;
          ws->sizColors = WMAXCOLORS*2;
          }
       numColors = &(ws->numColors);
@@ -151,17 +188,17 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
        */
       if (!ensure_wcolor(numColors, sizColors, theColors,
                          2 << DefaultDepth(stddpy, wd->screen)))
-         return NULL;
+         return -1;
 
       if (!XAllocColor(stddpy, wd->cmap, &color)) {
          /* try again with a virtual colormap (but not for an icon) */
          if (is_iconcolor || !go_virtual(w) ||
              !XAllocColor(stddpy, wd->cmap, &color))
-            return NULL;
+            return -1;
          }
       j = alc_centry(wd);
       if (j == 0)
-         return NULL;
+         return -1;
       /*
        * A color specification can be longer than the name field, with
        * leading zeros or trailing spaces for a start; keep what fits.
@@ -178,7 +215,7 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
       wd->colors[j].type = CLR_SHARED;
       (*theColors)[(*numColors)++] = j;
       buckinsert(wd, &(wd->colors[j]));
-      return &(wd->colors[j]);
+      return j;
       }
    else {
       /* color is found, alias it and put it in the window color table */
@@ -188,17 +225,17 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
 
       if (lastfound > 0 && lastfound < *numColors &&
           (*theColors)[lastfound] == i)
-         return &(wd->colors[i]);
+         return i;
       if (lastlastfound > 0 && lastlastfound < *numColors &&
           (*theColors)[lastlastfound] == i)
-         return &(wd->colors[i]);
+         return i;
 
       for(k=*numColors-1; k >= 0; k--){
          if ((*theColors)[k] == i) {
             /* already there, no further action needed */
             lastlastfound = lastfound;
             lastfound = k;
-            return &(wd->colors[i]);
+            return i;
             }
          }
       /*
@@ -207,12 +244,12 @@ wclrp alc_rgb(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b, in
        */
       if (!ensure_wcolor(numColors, sizColors, theColors,
                          2 << DefaultDepth(stddpy, wd->screen)))
-         return NULL;
+         return -1;
       wd->colors[i].refcount++;
       (*theColors)[(*numColors)++] = i;
       lastlastfound = lastfound;
       lastfound = *numColors-1;
-      return &(wd->colors[i]);
+      return i;
       }
    }
 /*
@@ -271,7 +308,17 @@ unsigned long truecolor_pixel(wbp w, unsigned long r, unsigned long g,
 *
 */
 
-wclrp alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
+int alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
+   {
+   int i;
+   xcolors_lock();
+   i = alc_rgb2_l(w, s, r, g, b);
+   xcolors_unlock();
+   return i;
+   }
+
+static int alc_rgb2_l(wbp w, char *s, unsigned int r, unsigned int g,
+                      unsigned int b)
    {
    XColor color;
    int i;
@@ -286,13 +333,13 @@ wclrp alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
     * handle black and white specially (no allocation)
     */
    if ((r == 0) && (g == 0) && (b == 0))
-      return &(wd->colors[0]);
+      return 0;
    if ((r == 65535) && (g == 65535) && (b == 65535))
-      return &(wd->colors[1]);
+      return 1;
 
       if (ws->theColors == NULL) {
          ws->theColors = (int *)calloc(WMAXCOLORS*2, sizeof(int));
-         if (ws->theColors == NULL) return NULL;
+         if (ws->theColors == NULL) return -1;
          ws->sizColors = WMAXCOLORS*2;
          }
       numColors = &(ws->numColors);
@@ -322,18 +369,18 @@ wclrp alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
        */
       if (!ensure_wcolor(numColors, sizColors, theColors,
                          2 << DefaultDepth(wd->display, wd->screen)))
-         return NULL;
+         return -1;
 
       if (!XAllocColor(stddpy, wd->cmap, &color)) {
          /* try again with a virtual colormap (but not for an icon) */
          if (!go_virtual(w) ||
              !XAllocColor(stddpy, wd->cmap, &color))
-            return NULL;
+            return -1;
          }
 
       j = alc_centry2(wd, wd->numColors);
       if (j == 0)
-         return NULL;
+         return -1;
       /*
        * A color specification can be longer than the name field, with
        * leading zeros or trailing spaces for a start; keep what fits.
@@ -350,7 +397,7 @@ wclrp alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
       wd->colors[j].type = CLR_SHARED;
       (*theColors)[(*numColors)++] = j;
       buckinsert(wd, &(wd->colors[j]));
-      return &(wd->colors[j]);
+      return j;
       }
    else {
       /*
@@ -361,20 +408,21 @@ wclrp alc_rgb2(wbp w, char *s, unsigned int r, unsigned int g, unsigned int b)
 
       for (k = *numColors - 1; k >= 0; k--) {
          if ((*theColors)[k] == i)
-            return &(wd->colors[i]);
+            return i;
          }
       if (!ensure_wcolor(numColors, sizColors, theColors,
                          2 << DefaultDepth(wd->display, wd->screen)))
-         return NULL;
+         return -1;
       wd->colors[i].refcount++;
       (*theColors)[(*numColors)++] = i;
-      return &(wd->colors[i]);
+      return i;
       }
    }
 
 
 /*
- * allocate a color entry, return index (or 0 if table is full)
+ * allocate a color entry, return index (or 0 if table is full).
+ * The caller holds xcolors_lock().
  */
 int alc_centry(wdp wd)
 {
@@ -392,18 +440,35 @@ int alc_centry2(wdp wd, int j)
 int i;
 
    if (j >= wd->sizColors-1) {
-      if (j >= 2 << DefaultDepth(wd->display, wd->screen)) return 0;
-      wd->colors = realloc(wd->colors,
-                           wd->sizColors * 2 * sizeof (struct wcolor));
-      if (wd->colors == NULL) return 0;
-      for(i=wd->sizColors;i<wd->sizColors*2;i++) {
-         wd->colors[i].refcount=0;
-         wd->colors[i].prev = wd->colors[i].next = -1;
-         }
-      wd->sizColors *= 2;
       /*
-       * reallocated color table to wd->sizColors
+       * Copy the table to one twice the size.  Other threads may be
+       * reading the old one without the lock, so keep it until the
+       * display is freed.
        */
+      struct wcolor *nc;
+      struct oldcolors *oc;
+      if (j >= 2 << DefaultDepth(wd->display, wd->screen)) return 0;
+      nc = malloc(wd->sizColors * 2 * sizeof (struct wcolor));
+      oc = malloc(sizeof (struct oldcolors));
+      if (nc == NULL || oc == NULL) {
+         free(nc);
+         free(oc);
+         return 0;
+         }
+      memcpy(nc, wd->colors, wd->sizColors * sizeof (struct wcolor));
+      for(i=wd->sizColors;i<wd->sizColors*2;i++) {
+         memset(&nc[i], 0, sizeof (struct wcolor));
+         nc[i].prev = nc[i].next = -1;
+         }
+      oc->colors = wd->colors;
+      oc->next = wd->oldcolors;
+      wd->oldcolors = oc;
+#if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
+      __atomic_store_n(&wd->colors, nc, __ATOMIC_RELEASE);
+#else                                   /* Concurrent && HAVE_ATOMIC_BUILTINS */
+      wd->colors = nc;
+#endif                                  /* Concurrent && HAVE_ATOMIC_BUILTINS */
+      wd->sizColors *= 2;
       }
    if (j == wd->numColors)
       wd->numColors++;
@@ -416,25 +481,23 @@ int i;
 }
 
 /*
- * allocate by named color and return Icon color pointer.
- *  This is used by setfg and setbg.
+ * allocate by named color and return its index in the display's table,
+ *  or -1.  This is used by setfg and setbg.
  */
-wclrp alc_color(wbp w, char *s)
+int alc_color(wbp w, char *s)
    {
-   wclrp rv;
    long r, g, b, a;
 
    /*
     * convert color to an r,g,b triple
     */
    if (parsecolor(w, s, &r, &g, &b, &a) != Succeeded)
-      return 0;
+      return -1;
 
    /*
-    * return Icon color structure, allocated & reference counted in display
+    * allocated & reference counted in display
     */
-   Protect(rv = alc_rgb(w, s, r, g, b, 0), return 0);
-   return rv;
+   return alc_rgb(w, s, r, g, b, 0);
    }
 
 /*
@@ -447,6 +510,7 @@ void copy_colors(wbp w1, wbp w2)
    wdp wd = ws1->display;
    int i1, i2, j;
 
+   xcolors_lock();
    for (i1 = 0; i1 < ws1->numColors; i1++) {
       j = ws1->theColors[i1];
       if (wd->colors[j].refcount > 0 && wd->colors[j].type != CLR_MUTABLE) {
@@ -471,6 +535,7 @@ void copy_colors(wbp w1, wbp w2)
             }
          }
       }
+   xcolors_unlock();
    }
 
 /*
@@ -482,6 +547,7 @@ void free_xcolor(wbp w, unsigned long c)
    wsp ws = w->window;
    wdp wd = ws->display;
 
+   xcolors_lock();
    for (i = 0; i < ws->numColors; i++) {
       if (wd->colors[ws->theColors[i]].c == c) break;
       }
@@ -497,6 +563,7 @@ void free_xcolor(wbp w, unsigned long c)
             ws->theColors[i] = ws->theColors[ws->numColors];
          }
       }
+   xcolors_unlock();
    }
 
 /*
@@ -516,6 +583,7 @@ void free_xcolors(wbp w, int extent)
    wsp ws = w->window;
    wdp wd = ws->display;
 
+   xcolors_lock();
    numColors = (extent==1 ? &(ws->numiColors) : &(ws->numColors));
    theColors = (extent==1 ? ws->iconColors : ws->theColors);
    toFree = malloc(*numColors * sizeof(unsigned long));
@@ -572,13 +640,14 @@ void free_xcolors(wbp w, int extent)
    if (freed>0)
       XFreeColors(wd->display, wd->cmap, toFree, freed,0);
    *numColors = numSaved;
+   xcolors_unlock();
    free(toFree);
    }
 
 /*
  * Allocate a virtual colormap with all colors used by the client copied from
  * the default colormap to new colormap, and set all windows to use this new
- * colormap.  Returns 0 on failure.
+ * colormap.  Returns 0 on failure.  The caller holds xcolors_lock().
  */
 int go_virtual(wbp w)
 {
@@ -593,9 +662,11 @@ int go_virtual(wbp w)
 
    /* set the colormap for all the windows to the new colormap */
 
+   winrsc_lock();
    for (ws = wstates; ws; ws = ws->next)
       if ((ws->display->display == stddpy) & (ws->win != (Window)NULL))
          XSetWindowColormap(stddpy, ws->win, wd->cmap);
+   winrsc_unlock();
 
    return 1;
 }
@@ -1145,10 +1216,12 @@ wcp alc_context(wbp w)
    GRFX_ALLOC(wc, _wcontext);
    wc->display = wd;
    GRFX_INCREF(wd);
+   xcolors_lock();                      /* free_xcolors() reads fg and bg */
    wd->colors[0].refcount++;
-   wc->fg = 0;
    wd->colors[1].refcount++;
+   wc->fg = 0;
    wc->bg = 1;
+   xcolors_unlock();
    wc->font = wd->fonts;
    wc->leading = wd->fonts->height;
 #ifdef HAVE_LIBXFT
@@ -1196,10 +1269,12 @@ wcp clone_context(wbp w)
    rv->clipy = wc->clipy;
    rv->clipw = wc->clipw;
    rv->cliph = wc->cliph;
+   xcolors_lock();
    rv->fg = wc->fg;
-   wd->colors[rv->fg].refcount++;
    rv->bg = wc->bg;
+   wd->colors[rv->fg].refcount++;
    wd->colors[rv->bg].refcount++;
+   xcolors_unlock();
    rv->font = wc->font;
    GRFX_INCREF(rv->font);
 #ifdef HAVE_LIBXFT
@@ -1229,10 +1304,10 @@ wcp clone_context(wbp w)
 #endif                                  /* Graphics3D */
 
    if (ISXORREVERSE(w))
-      gcv.foreground = wd->colors[rv->fg].c ^ wd->colors[rv->bg].c;
+      gcv.foreground = DCOLORS(wd)[rv->fg].c ^ DCOLORS(wd)[rv->bg].c;
    else
-      gcv.foreground = wd->colors[rv->fg].c;
-   gcv.background = wd->colors[rv->bg].c;
+      gcv.foreground = DCOLORS(wd)[rv->fg].c;
+   gcv.background = DCOLORS(wd)[rv->bg].c;
    gcv.font       = GC_FONT(wd, rv->font);
    gcv.line_style = rv->linestyle;
    gcv.line_width = rv->linewidth;
@@ -1444,6 +1519,13 @@ void free_display(wdp wd)
       if (wd->cmap != DefaultColormap(wd->display, wd->screen))
          XFreeColormap(wd->display, wd->cmap);
       XCloseDisplay(wd->display);
+      while (wd->oldcolors) {
+         struct oldcolors *oc = wd->oldcolors;
+         wd->oldcolors = oc->next;
+         free(oc->colors);
+         free(oc);
+         }
+      free(wd->colors);
       free(wd);
       }
    }

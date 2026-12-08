@@ -990,9 +990,11 @@ void init_threads()
    nmutexes = NUM_STATIC_MUTEXES;
 
    for(i=0; i<NUM_STATIC_MUTEXES-1; i++)
-      MUTEX_INITID(i, NULL);
+      if (i != MTX_XCOLORS)
+         MUTEX_INITID(i, NULL);
 
-   /* recursive mutex for initial clause */
+   /* recursive mutexes: X11 display colors, initial clause */
+   MUTEX_INITID( MTX_XCOLORS, &rmtx_attr);
    MUTEX_INITID( MTX_INITIAL, &rmtx_attr);
 }
 

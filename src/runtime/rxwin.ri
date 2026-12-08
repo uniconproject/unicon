@@ -83,9 +83,9 @@ void xdis(register wbp w, char *s, int n)
       int fill = wc->fillstyle;
       if (fill != FillSolid)
          XSetFillStyle(stddpy, stdgc, FillSolid);
-      XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+      XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
       RENDER4(XFillRectangle, x, y - ascent, delta_x, wc->font->height);
-      XSetForeground(stddpy, stdgc, wd->colors[wc->fg].c);
+      XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->fg].c);
       if (fill != FillSolid)
          XSetFillStyle(stddpy, stdgc, fill);
       drawstrng(w, x, y, s, n);
@@ -553,7 +553,7 @@ int wputc(int ci, wbp w)
           * (cf. eraseArea()).
           */
          if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, GXcopy);
-         XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+         XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
          XClearArea(stddpy, stdwin,
                     ws->x, ws->y-wc->font->ascent,
                     width-ws->x, lh, False);
@@ -561,8 +561,8 @@ int wputc(int ci, wbp w)
                         ws->x, ws->y - wc->font->ascent,
                         width - ws->x, lh);
          XSetForeground(stddpy, stdgc,
-                        wd->colors[wc->fg].c^(ISXORREVERSE(w)?
-                                              wd->colors[wc->bg].c:0));
+                        DCOLORS(wd)[wc->fg].c^(ISXORREVERSE(w)?
+                                              DCOLORS(wd)[wc->bg].c:0));
          if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, wc->drawop);
          }
       ws->y += lh;
@@ -580,11 +580,11 @@ int wputc(int ci, wbp w)
                    0, over,                     /* x, y */
                    width, height - over,        /* w, h */
                    0, 0);                       /* dstx,dsty */
-         XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+         XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
          XFillRectangle(stddpy, stdpix, stdgc,
                    0, height - over, width, over);
-         XSetForeground(stddpy, stdgc,wd->colors[wc->fg].c^(ISXORREVERSE(w)?
-                                                            wd->colors[wc->bg].c:0));
+         XSetForeground(stddpy, stdgc,DCOLORS(wd)[wc->fg].c^(ISXORREVERSE(w)?
+                                                            DCOLORS(wd)[wc->bg].c:0));
          if (stdwin)
             XCopyArea(stddpy, stdpix, stdwin, stdgc, 0, 0, width, height, 0,0);
          if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, wc->drawop);
@@ -1099,7 +1099,7 @@ void postcursor(wbp w)
 
    if (!ISCURSORON(w) || !ws->win) return;
    if (wc->drawop != GXcopy) XSetFunction(stddpy, wc->gc, GXcopy);
-   if (ISXORREVERSE(w)) XSetForeground(stddpy, wc->gc, wd->colors[wc->fg].c);
+   if (ISXORREVERSE(w)) XSetForeground(stddpy, wc->gc, DCOLORS(wd)[wc->fg].c);
 
    /* Draw only on window, not on backing pixmap */
    XFillRectangle(stddpy, ws->win, wc->gc, ws->x, ws->y, FWIDTH(w), DESCENT(w));
@@ -1117,7 +1117,7 @@ void scrubcursor(wbp w)
 
    if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, wc->drawop);
    if (ISXORREVERSE(w)) XSetForeground(stddpy, stdgc,
-                                       wd->colors[wc->fg].c ^ wd->colors[wc->bg].c);
+                                       DCOLORS(wd)[wc->fg].c ^ DCOLORS(wd)[wc->bg].c);
    }
 
 /*
@@ -1462,8 +1462,8 @@ void makeIcon(wbp w,
    /* create the icon window */
    ws->iconwin = XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy), x, y,
                                      ws->iconw, ws->iconh, 2,
-                                     wd->colors[wc->fg].c,
-                                     wd->colors[wc->bg].c);
+                                     DCOLORS(wd)[wc->fg].c,
+                                     DCOLORS(wd)[wc->bg].c);
 
    /* select events for the icon window */
    XSelectInput(stddpy, ws->iconwin,
@@ -1577,8 +1577,8 @@ int wmap(wbp w)
 
       XSetWindowAttributes attr;
       attr.background_pixmap = None;
-      attr.background_pixel = wd->colors[wc->bg].c;
-      attr.border_pixel = wd->colors[wc->fg].c;
+      attr.background_pixel = DCOLORS(wd)[wc->bg].c;
+      attr.border_pixel = DCOLORS(wd)[wc->fg].c;
       attr.event_mask = StructureNotifyMask | ExposureMask;
 
 #ifdef Graphics3D
@@ -1603,8 +1603,8 @@ int wmap(wbp w)
                                         ws->posx < 0 ? 0 : ws->posx,
                                         ws->posy < 0 ? 0 : ws->posy, ws->width,
                                         ws->height, 1,
-                                        wd->colors[wc->fg].c,
-                                        wd->colors[wc->bg].c));
+                                        DCOLORS(wd)[wc->fg].c,
+                                        DCOLORS(wd)[wc->bg].c));
 
       if (ws->win == (Window) NULL) {
          /* consider freeing window binding/resources */
@@ -1639,8 +1639,8 @@ int wmap(wbp w)
     * before creating the graphics context, construct a description
     * of any non-default initial graphics context values.
     */
-   gcv.foreground = wd->colors[wc->fg].c ^ (ISXORREVERSE(w) ? wd->colors[wc->bg].c : 0);
-   gcv.background = wd->colors[wc->bg].c;
+   gcv.foreground = DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w) ? DCOLORS(wd)[wc->bg].c : 0);
+   gcv.background = DCOLORS(wd)[wc->bg].c;
    gcv.font       = GC_FONT(wd, wc->font);
    if (wc->fillstyle)
       gcv.fill_style = wc->fillstyle;
@@ -1688,10 +1688,10 @@ int wmap(wbp w)
       setclip(w);
 
    if (new_pixmap) {
-      XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+      XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
       XFillRectangle(stddpy, ws->pix, stdgc, 0, 0, ws->width, ws->height);
       XSetForeground(stddpy, stdgc,
-                     wd->colors[wc->fg].c ^(ISXORREVERSE(w)?wd->colors[wc->bg].c:0));
+                     DCOLORS(wd)[wc->fg].c ^(ISXORREVERSE(w)?DCOLORS(wd)[wc->bg].c:0));
       }
 
    imd = &ws->initimage;
@@ -2024,14 +2024,14 @@ int setdrawop(wbp w, char *val)
          wc->drawop = GXxor;
          if (wc->gc)
             XSetForeground(wd->display, wc->gc,
-                           wd->colors[wc->fg].c ^ wd->colors[wc->bg].c);
+                           DCOLORS(wd)[wc->fg].c ^ DCOLORS(wd)[wc->bg].c);
          }
       }
    else {
       if (ISXORREVERSE(w)) {
          CLRXORREVERSE(w);
          if (wc->gc)
-            XSetForeground(wd->display, wc->gc, wd->colors[wc->fg].c);
+            XSetForeground(wd->display, wc->gc, DCOLORS(wd)[wc->fg].c);
          }
       wc->drawop = si_s2i(drawops,val);
       if (wc->drawop == -1) { wc->drawop = GXcopy; return RunError; }
@@ -2497,8 +2497,25 @@ int resetfg(wbp w)
    wdp wd = wc->display;
    if (wc->gc != NULL)
       XSetForeground(wc->display->display, wc->gc,
-                     wd->colors[wc->fg].c ^ (ISXORREVERSE(w) ? wd->colors[wc->bg].c : 0));
+                     DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w) ? DCOLORS(wd)[wc->bg].c : 0));
    return Succeeded;
+   }
+
+/*
+ * s may point into the string region.  The color lock counts this thread
+ * out, and a collection can move that string before it is read.  The
+ * copy is not in the heap.
+ */
+static char *stable_cstr(char *s)
+   {
+   size_t n;
+   char *p;
+
+   if (s == NULL) return NULL;
+   n = strlen(s) + 1;
+   p = malloc(n);
+   if (p != NULL) memcpy(p, s, n);
+   return p;
    }
 
 /*
@@ -2506,11 +2523,24 @@ int resetfg(wbp w)
  */
 int setfg(wbp w, char *s)
    {
-   wclrp cp;
+   int i;
+   char *copy;
    wcp wc = w->context;
-   wdp wd = w->window->display;
-   Protect(cp = alc_color(w,s), return Failed);
-   wc->fg = (cp - wd->colors);
+   /*
+    * Hold the lock until the context has the color, or free_xcolors()
+    * on another thread may free it first.
+    */
+   copy = stable_cstr(s);
+   if (copy == NULL) return Failed;
+   xcolors_lock();
+   if ((i = alc_color(w, copy)) < 0) {
+      xcolors_unlock();
+      free(copy);
+      return Failed;
+      }
+   wc->fg = i;
+   xcolors_unlock();
+   free(copy);
    return resetfg(w);
    }
 
@@ -2537,11 +2567,16 @@ int isetfg(wbp w, int fg)
       r = fg & 255;
       return setfgrgb(w, r * 257, g * 257, b * 257);
       }
+   xcolors_lock();
    for (i = 3; i < wd->numColors; i++)
       if (wd->colors[i].type == CLR_MUTABLE && wd->colors[i].c == -fg - 1)
          break;
-   if (i >= wd->numColors) return Failed;
+   if (i >= wd->numColors) {
+      xcolors_unlock();
+      return Failed;
+      }
    w->context->fg = i;
+   xcolors_unlock();
    return resetfg(w);
    }
 
@@ -2550,15 +2585,25 @@ int isetfg(wbp w, int fg)
  */
 int setbg(wbp w, char *s)
    {
-   wclrp cp;
+   int i;
    wcp wc = w->context;
    wdp wd = w->window->display;
    GC stdgc = wc->gc;
    Display *stddpy = wd->display;
-   Protect(cp = alc_color(w,s), return Failed);
-   wc->bg = (cp - wd->colors);
+   char *copy;
+   copy = stable_cstr(s);               /* as in setfg() */
+   if (copy == NULL) return Failed;
+   xcolors_lock();
+   if ((i = alc_color(w, copy)) < 0) {
+      xcolors_unlock();
+      free(copy);
+      return Failed;
+      }
+   wc->bg = i;
+   xcolors_unlock();
+   free(copy);
    if (stdgc != NULL)
-      XSetBackground(stddpy, stdgc, cp->c);
+      XSetBackground(stddpy, stdgc, DCOLORS(wd)[i].c);
    return ISXORREVERSE(w) ? resetfg(w) : Succeeded;
    }
 
@@ -2586,13 +2631,18 @@ int isetbg(wbp w, int bg)
       r = bg & 255;
       return setbgrgb(w, r * 257, g * 257, b * 257);
       }
+   xcolors_lock();
    for (i = 3; i < wd->numColors; i++)
       if (wd->colors[i].type == CLR_MUTABLE && wd->colors[i].c == -bg - 1)
          break;
-   if (i >= wd->numColors) return Failed;
+   if (i >= wd->numColors) {
+      xcolors_unlock();
+      return Failed;
+      }
    wc->bg = i;
+   xcolors_unlock();
    if (wc->gc != NULL)
-      XSetBackground(wd->display, wc->gc, wd->colors[wc->bg].c);
+      XSetBackground(wd->display, wc->gc, DCOLORS(wd)[wc->bg].c);
    return ISXORREVERSE(w) ? resetfg(w) : Succeeded;
    }
 
@@ -2603,9 +2653,12 @@ int setgamma(wbp w, double gamma)
    {
    wcp wc = w->context;
    wdp wd = w->window->display;
+   char fg[sizeof wd->colors->name], bg[sizeof wd->colors->name];
    wc->gamma = gamma;
-   setfg(w, wd->colors[wc->fg].name);   /* reinterpret current Fg/Bg spec */
-   setbg(w, wd->colors[wc->bg].name);
+   strcpy(fg, DCOLORS(wd)[wc->fg].name);
+   strcpy(bg, DCOLORS(wd)[wc->bg].name);
+   setfg(w, fg);   /* reinterpret current Fg/Bg spec */
+   setbg(w, bg);
    return Succeeded;
    }
 
@@ -2623,8 +2676,10 @@ int setdisplay(wbp w, char *s)
 
    Protect(d = alc_display(s), return 0);
    w->window->display = d;
+   xcolors_lock();
    w->context->fg = 0;
    w->context->bg = 1;
+   xcolors_unlock();
    w->context->font = d->fonts;
    return Succeeded;
    }
@@ -2651,13 +2706,15 @@ void toggle_fgbg(wbp w)
    wcp wc = w->context;
    wdp wd = w->window->display;
 
+   xcolors_lock();                      /* free_xcolors() reads fg and bg */
    tmp = wc->fg;
    wc->fg = wc->bg;
    wc->bg = tmp;
+   xcolors_unlock();
    if (w->window->pix) {
       XSetForeground(wd->display, wc->gc,
-                     wd->colors[wc->fg].c ^ (ISXORREVERSE(w)?wd->colors[wc->bg].c:0));
-      XSetBackground(wd->display, wc->gc, wd->colors[wc->bg].c);
+                     DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w)?DCOLORS(wd)[wc->bg].c:0));
+      XSetBackground(wd->display, wc->gc, DCOLORS(wd)[wc->bg].c);
       }
 }
 
@@ -2769,12 +2826,12 @@ int getpos(wbp w)
 
 void getfg(wbp w, char *answer)
 {
-   sprintf(answer, "%s", w->window->display->colors[w->context->fg].name);
+   sprintf(answer, "%s", DCOLORS(w->window->display)[w->context->fg].name);
 }
 
 void getbg(wbp w, char *answer)
 {
-   sprintf(answer, "%s", w->window->display->colors[w->context->bg].name);
+   sprintf(answer, "%s", DCOLORS(w->window->display)[w->context->bg].name);
 }
 
 void getlinestyle(wbp w, char *answer)
@@ -3049,7 +3106,7 @@ int resizePixmap(wbp w, int width, int height)
        * pixmap gets initialized including areas not in the old pixmap.
        * The window is redrawn.
        */
-      XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+      XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
       if (wc->drawop != GXcopy)
          XSetFunction(stddpy, stdgc, GXcopy);
       if (wc->fillstyle != FillSolid)
@@ -3068,7 +3125,7 @@ int resizePixmap(wbp w, int width, int height)
             XFillRectangle(stddpy, stdwin, stdgc, 0, y, x, height - y);
          }
       XSetForeground(stddpy, stdgc,
-                     wd->colors[wc->fg].c ^ (ISXORREVERSE(w)?wd->colors[wc->bg].c:0));
+                     DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w)?DCOLORS(wd)[wc->bg].c:0));
       XCopyArea(stddpy, stdpix, p, stdgc, 0, 0, x, y, 0, 0);
       if (wc->drawop != GXcopy)
          XSetFunction(stddpy,stdgc,wc->drawop);
@@ -3314,12 +3371,12 @@ void eraseArea(wbp w, int x, int y, int width, int height)
    /*
     * fill the rectangle with the background color
     */
-   XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+   XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
    if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, GXcopy);
    if (wc->fillstyle != FillSolid) XSetFillStyle(stddpy, stdgc, FillSolid);
    RENDER4(XFillRectangle, x, y, width, height);
    XSetForeground(stddpy, stdgc,
-                  wd->colors[wc->fg].c ^ (ISXORREVERSE(w)?wd->colors[wc->bg].c:0));
+                  DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w)?DCOLORS(wd)[wc->bg].c:0));
    if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, wc->drawop);
    if (wc->fillstyle != FillSolid) XSetFillStyle(stddpy, stdgc, wc->fillstyle);
 
@@ -3340,13 +3397,16 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
    int lpad, rpad, tpad, bpad;
    Pixmap src;
    wsp ws1 = w->window, ws2 = w2->window;
-   wclrp cp, cp2 = NULL;
+   wclrp cp;
+   int ci2 = -1;
    STDLOCALS(w2);
 
    if (w->window->display->display != w2->window->display->display) {
       wdp wd1 = ws1->display;
       unsigned long c = 0;
       int i, j;
+      char name[sizeof cp->name];
+      long r, g, b;
       Display *d1 = wd1->display;
       XColor clr;
       XImage *xim;
@@ -3362,14 +3422,15 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
       for (i=0; i < width; i++) {
          for (j=0; j < height; j++) {
             clr.pixel = XGetPixel(xim, i, j);
-            if (cp2 != NULL && c == clr.pixel) {
-               XSetForeground(stddpy, stdgc, cp2->c);
+            if (ci2 >= 0 && c == clr.pixel) {
+               XSetForeground(stddpy, stdgc, DCOLORS(wd)[ci2].c);
                RENDER2(XDrawPoint, i + x2, j + y2);
                continue;
                }
             c = clr.pixel;
-            cp2 = NULL;
-            for ( cp = wd1->colors; cp < wd->colors + wd->numColors; cp++) {
+            name[0] = '\0';
+            xcolors_lock();
+            for ( cp = wd1->colors; cp < wd1->colors + wd1->numColors; cp++) {
                if (cp->c == c) {
                   if (cp->name[0]=='\0') {
                      XQueryColor(d1, wd1->cmap, &clr);
@@ -3378,22 +3439,25 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
                      cp->b = clr.blue;
                      sprintf(cp->name,"%d,%d,%d",cp->r,cp->g,cp->b);
                      }
-                  cp2 = alc_rgb(w2, cp->name, cp->r, cp->g, cp->b, 0);
-                  if (cp2 == NULL) return Failed;
+                  strcpy(name, cp->name);
+                  r = cp->r; g = cp->g; b = cp->b;
                   break;
                   }
                }
-            if (cp2 == NULL) {
+            xcolors_unlock();
+            if (name[0] == '\0') {
                XQueryColor(d1, wd1->cmap, &clr);
-               cp2 = alc_rgb(w2, "unknown", clr.red, clr.green, clr.blue, 0);
+               strcpy(name, "unknown");
+               r = clr.red; g = clr.green; b = clr.blue;
                }
-            if (cp2 == NULL) return Failed;
-            XSetForeground(stddpy, stdgc, cp2->c);
+            ci2 = alc_rgb(w2, name, r, g, b, 0);
+            if (ci2 < 0) return Failed;
+            XSetForeground(stddpy, stdgc, DCOLORS(wd)[ci2].c);
             RENDER2(XDrawPoint, i + x2, j + y2);
             }
          }
       XSetForeground(stddpy, stdgc,
-                     wd->colors[wc->fg].c ^ (ISXORREVERSE(w2) ? wd->colors[wc->bg].c : 0));
+                     DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w2) ? DCOLORS(wd)[wc->bg].c : 0));
       XSetFunction(stddpy, stdgc, wc->drawop);
       XSync(stddpy,False);
       XDestroyImage(xim);
@@ -3412,7 +3476,7 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
                }
          copy_colors(w, w2);
          }
-      XSetForeground(stddpy, stdgc, wd->colors[wc->bg].c);
+      XSetForeground(stddpy, stdgc, DCOLORS(wd)[wc->bg].c);
       XSetFunction(stddpy, stdgc, GXcopy);
 
       if (x+width<0 || y+height<0 || x>=ws1->pixwidth || y>=ws1->pixheight) {
@@ -3465,7 +3529,7 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
          }
 
       XSetForeground(stddpy,stdgc,
-                     wd->colors[wc->fg].c^(ISXORREVERSE(w2) ? wd->colors[wc->bg].c :0));
+                     DCOLORS(wd)[wc->fg].c^(ISXORREVERSE(w2) ? DCOLORS(wd)[wc->bg].c :0));
       XSetFunction(stddpy, stdgc, wc->drawop);
       }
    return Succeeded;
@@ -3570,21 +3634,26 @@ int mutable_color(wbp w, dptr argv, int ac, int *retval)
     * Irix 4.0.1, and HP-UX 7.0.
     */
 
+   xcolors_lock();
    if (!XAllocColorCells(stddpy,wd->cmap,False,plane_masks,0,pixels,1)) {
       /*
        * try again with a virtual colormap
        */
       if (!go_virtual(w) ||
-          !XAllocColorCells(stddpy,wd->cmap,False,plane_masks,0,pixels,1))
+          !XAllocColorCells(stddpy,wd->cmap,False,plane_masks,0,pixels,1)) {
+         xcolors_unlock();
          return Failed;                         /* cannot allocate an entry */
+         }
       }
 
    /*
-    * allocate a slot in wdisplay->colors and wstate->theColors arrays
+    * allocate a slot in wd->colors and wstate->theColors arrays
     */
    i = alc_centry(wd);
-   if (i == 0)
+   if (i == 0) {
+      xcolors_unlock();
       return Failed;
+      }
    wd->colors[i].type = CLR_MUTABLE;
    wd->colors[i].c = pixels[0];
 
@@ -3597,13 +3666,16 @@ int mutable_color(wbp w, dptr argv, int ac, int *retval)
 
    if (ws->theColors == NULL) {
       ws->theColors = (int *)calloc(WMAXCOLORS, sizeof(int));
-      if (ws->theColors == NULL)
+      if (ws->theColors == NULL) {
+         xcolors_unlock();
          return RunError;
+         }
       ws->sizColors = WMAXCOLORS;
       }
    if (ensure_wcolor(&ws->numColors, &ws->sizColors, &ws->theColors,
                      2 << DefaultDepth(stddpy, wd->screen)))
       ws->theColors[ws->numColors++] = i;
+   xcolors_unlock();
 
    if (ac > 0) {                     /* set the color */
       if (ac != 1) return RunError;
@@ -3616,7 +3688,11 @@ int mutable_color(wbp w, dptr argv, int ac, int *retval)
          colorcell.pixel = -IntVal(argv[0]) - 1;
          XQueryColor(stddpy, wd->cmap, &colorcell);
          clr = lcolor(w, colorcell);
+         xcolors_lock();
+         colorname = wd->colors[i].name;
+         colorname += strlen(colorname) + 1;
          sprintf(colorname, "%ld,%ld,%ld", clr.red, clr.green, clr.blue);
+         xcolors_unlock();
          }
       else {
          if (!cnv:C_string(argv[0],str)) {
@@ -3626,7 +3702,11 @@ int mutable_color(wbp w, dptr argv, int ac, int *retval)
             free_xcolor(w, pixels[0]);
             return Failed;                   /* invalid color specification */
             }
+         xcolors_lock();
+         colorname = wd->colors[i].name;
+         colorname += strlen(colorname) + 1;
          strcpy(colorname, str);
+         xcolors_unlock();
          colorcell = xcolor(w, clr);
          }
       colorcell.pixel = pixels[0];
@@ -3638,22 +3718,82 @@ int mutable_color(wbp w, dptr argv, int ac, int *retval)
    }
    }
 
-char *get_mutable_name(wbp w, int mute_index)
+/*
+ * Index of the mutable color whose pixel is -mute_index-1, or -1.
+ * The caller holds xcolors_lock().  The table can be replaced when it
+ * grows, so a pointer into it is only safe while the lock is held.
+ */
+static int mutable_slot(wdp dp, int mute_index)
    {
-   wdp dp;
    int i;
-   char *colorname;
-
-   dp = w->window->display;
 
    for (i = 3; i < dp->numColors; i++)
       if (dp->colors[i].type == CLR_MUTABLE && dp->colors[i].c == -mute_index-1)
-            break;
-   if (i >= dp->numColors)
-      return NULL;
-   colorname = dp->colors[i].name;                      /* color name field */
-   colorname = colorname + strlen(colorname) + 1;       /* set value follows */
-   return colorname;
+         return i;
+   return -1;
+   }
+
+/*
+ * The setting is the second string in the name field, after the index.
+ * The caller holds xcolors_lock().
+ */
+static char *mutable_setting(struct wcolor *c)
+   {
+   return c->name + strlen(c->name) + 1;
+   }
+
+int get_mutable_name(wbp w, int mute_index, char *buf, int n)
+   {
+   wdp dp;
+   int i;
+   char *setting;
+
+   dp = w->window->display;
+
+   xcolors_lock();
+   i = mutable_slot(dp, mute_index);
+   if (i < 0) {
+      xcolors_unlock();
+      return Failed;
+      }
+   setting = mutable_setting(&dp->colors[i]);
+   if ((int)strlen(setting) >= n) {
+      xcolors_unlock();
+      return Failed;
+      }
+   strcpy(buf, setting);
+   xcolors_unlock();
+   return Succeeded;
+   }
+
+int set_mutable_name(wbp w, int mute_index, char *s)
+   {
+   wdp dp;
+   int i, rv;
+   char *name, *setting, *copy;
+   size_t room;
+
+   dp = w->window->display;
+   copy = stable_cstr(s);               /* as in setfg() */
+   if (copy == NULL) return Failed;
+
+   xcolors_lock();
+   rv = Failed;
+   i = mutable_slot(dp, mute_index);
+   if (i >= 0) {
+      name = dp->colors[i].name;
+      setting = mutable_setting(&dp->colors[i]);
+      if (setting < name + sizeof dp->colors[i].name) {
+         room = (name + sizeof dp->colors[i].name) - setting - 1;
+         if (strlen(copy) <= room) {
+            strcpy(setting, copy);
+            rv = Succeeded;
+            }
+         }
+      }
+   xcolors_unlock();
+   free(copy);
+   return rv;
    }
 
 int set_mutable(wbp w, int i, char *s)
@@ -3678,11 +3818,13 @@ void free_mutable(wbp w, int mute_index)
 
    dp = w->window->display;
 
+   xcolors_lock();
    for (i = 3; i < dp->numColors; i++)
       if (dp->colors[i].type == CLR_MUTABLE && dp->colors[i].c == -mute_index-1)
             break;
    if (i < dp->numColors)
       free_xcolor(w, dp->colors[i].c);
+   xcolors_unlock();
    }
 
 
@@ -3698,12 +3840,14 @@ void freecolor(wbp w, char *s)
    dp = w->window->display;
    color = xcolor(w, clr);
 
+   xcolors_lock();
    for (i = 3; i < dp->numColors; i++)
       if (dp->colors[i].r == color.red && dp->colors[i].g == color.green
       && dp->colors[i].b == color.blue && dp->colors[i].type != CLR_MUTABLE)
          break;
    if (i < dp->numColors)
       free_xcolor(w, dp->colors[i].c);
+   xcolors_unlock();
    }
 
 /*
@@ -3714,14 +3858,31 @@ int blimage(wbp w, int x, int y, int width, int height, int ch, unsigned char *s
    unsigned int m, msk1, c, ix, iy;
    long fg, bg;
    XImage *im;
+   unsigned char *pix = NULL;
    STDLOCALS(w);
+
+   /*
+    * s may point into the string region.  getximage() may free colors
+    * under the color lock, which counts this thread out, and a
+    * collection can move s before it is read.  The copy is not in the
+    * heap.
+    */
+   if (len > 0) {
+      pix = malloc((size_t)len);
+      if (pix == NULL)
+         return RunError;
+      memcpy(pix, s, (size_t)len);
+      s = pix;
+      }
 
    /*
     * Get an XImage structure and free the old color set if possible.
     */
    im = getximage(w, x, y, width, height, ch == TCH1);
-   if (im == NULL)
+   if (im == NULL) {
+      free(pix);
       return RunError;
+      }
 
    /*
     * Read the image string and set the pixel values.  Note that
@@ -3733,8 +3894,8 @@ int blimage(wbp w, int x, int y, int width, int height, int ch, unsigned char *s
    else
       msk1 = 1 << (m - 1);              /* mask for first byte of row */
 
-   fg = wd->colors[wc->fg].c;
-   bg = wd->colors[wc->bg].c;
+   fg = DCOLORS(wd)[wc->fg].c;
+   bg = DCOLORS(wd)[wc->bg].c;
    ix = width;
    iy = 0;
    m = msk1;
@@ -3770,6 +3931,7 @@ int blimage(wbp w, int x, int y, int width, int height, int ch, unsigned char *s
    RENDER7(XPutImage, im, 0, 0, x, y, width, height);
    XDestroyImage(im);
    if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, wc->drawop);
+   free(pix);
    return Succeeded;
    }
 
@@ -3783,14 +3945,31 @@ int strimage(wbp w,
    int c, v, ret = 0, trans = 0;
    unsigned int r, g, b, ix, iy;
    XImage *im;
-   wclrp cp;
    int ciarray[256];
    char tmp[32];
+   unsigned char *pix = NULL;
    wcp wc = w->context;
    wsp ws = w->window;
    wdp wd = ws->display;
    Display *stddpy = wd->display;
    GC  stdgc  = wc->gc;
+
+   /*
+    * s may point into the string region (DrawImage).  Drawing waits on
+    * the color lock, in getximage() when it frees colors and in
+    * alc_rgb() when it allocates them, and that wait counts this thread
+    * out.  A collection can move s before the pixels are read.  The
+    * copy is not in the heap.  A palette image reads len bytes.  A
+    * direct RGB image is already outside the string region, and it is
+    * longer than len.
+    */
+   if (e && len > 0) {
+      pix = malloc((size_t)len);
+      if (pix == NULL)
+         return -1;
+      memcpy(pix, s, (size_t)len);
+      s = pix;
+      }
 
    if (e) {
       /*
@@ -3800,8 +3979,10 @@ int strimage(wbp w,
          trans |= e[c].used && e[c].transpt;
       }
    im = getximage(w, x, y, width, height, trans);
-   if (im == NULL)
+   if (im == NULL) {
+      free(pix);
       return -1;
+      }
 
    if (e) {
    /*
@@ -3814,15 +3995,12 @@ int strimage(wbp w,
          g = e[c].clr.green;
          b = e[c].clr.blue;
          sprintf(tmp, "%d,%d,%d", r, g, b);
-         cp = alc_rgb(w, tmp, r, g, b, 0);
-         if (cp == NULL) {
+         ciarray[c] = alc_rgb(w, tmp, r, g, b, 0);
+         if (ciarray[c] < 0) {
             ret++;
-            if ((0.299 * r + 0.587 * g + 0.114 * b) > 32767)
-               cp = alc_rgb(w, "white", 65535, 65535, 65535, 0);
-            else
-               cp = alc_rgb(w, "black", 0, 0, 0, 0);
+            /* black and white are entries 0 and 1 */
+            ciarray[c] = (0.299 * r + 0.587 * g + 0.114 * b) > 32767;
             }
-         ciarray[c] = cp-wd->colors;
          }
 
    /*
@@ -3833,7 +4011,7 @@ int strimage(wbp w,
       c = *s++;
       v = e[c].valid;
       if (v)                            /* put char if valid */
-         XPutPixel(im, ix, iy, wd->colors[ciarray[c]].c);
+         XPutPixel(im, ix, iy, DCOLORS(wd)[ciarray[c]].c);
       if (v || e[c].transpt) {          /* advance if valid or transparent */
          if (++ix >= width) {
             ix = 0;                     /* reset for new row */
@@ -3843,13 +4021,13 @@ int strimage(wbp w,
       }
    if (ix > 0) {                        /* pad final row if incomplete */
       while (ix < width)
-         XPutPixel(im, ix++, iy, wd->colors[wc->bg].c);
+         XPutPixel(im, ix++, iy, DCOLORS(wd)[wc->bg].c);
       }
    }
    else {
       int lastr=-1, lastg=-1, lastb=-1;
       //int count = 0;
-      wclrp cp;
+      int ci = 0;
       iy = 0;
 
       /*
@@ -3887,9 +4065,9 @@ int strimage(wbp w,
                  if (r==lastr && g == lastg && b == lastb){
                     //count++;
                     }
-                 else
-                    cp = alc_rgb2(w,"anon", r, g, b);
-                 XPutPixel(im, ix++, iy, cp->c);
+                 else if ((ci = alc_rgb2(w,"anon", r, g, b)) < 0)
+                    ci = 0;
+                 XPutPixel(im, ix++, iy, DCOLORS(wd)[ci].c);
                  lastr = r; lastg = g; lastb = b;
                  }
               iy++;
@@ -3911,6 +4089,7 @@ int strimage(wbp w,
       }
    XDestroyImage(im);
    if (wc->drawop != GXcopy) XSetFunction(stddpy, stdgc, wc->drawop);
+   free(pix);
    return ret;
    }
 
@@ -3978,6 +4157,7 @@ int getimstr(wbp w,
        * as index 0.
        */
       ncolors = 0;
+      xcolors_lock();
       for (cp = wd->colors; cp < wd->colors + wd->numColors &&
            ncolors < DMAXCOLORS; cp++) {
          if (cp == wd->colors + 2 || cp->refcount <= 0)
@@ -3986,6 +4166,7 @@ int getimstr(wbp w,
          }
       if (ncolors == 0)
          clist[ncolors++] = wd->colors[0].c;
+      xcolors_unlock();
       qsort((char *)clist, ncolors, sizeof(*clist), (int (*)())ulcmp);
 
       for (y = 0; y < height; y++)
@@ -4211,7 +4392,7 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
 
    if (x < imem->x || x >= imem->x + imem->width ||
        y < imem->y || y >= imem->y + imem->height)
-      c = colorcell.pixel = wd->colors[wc->bg].c;
+      c = colorcell.pixel = DCOLORS(wd)[wc->bg].c;
    else
       c = colorcell.pixel = XGetPixel(imem->im, x - imem->x, y - imem->y);
    *rv = 0xff000000;
@@ -4220,6 +4401,7 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
     * A process-wide cache of the last color races two threads reading
     * pixels, and dangles if the color table is replaced.
     */
+   xcolors_lock();
    for (cp = wd->colors ; cp < wd->colors + wd->numColors; cp++) {
       if (cp->c == c) {
          if (cp->type == CLR_MUTABLE)
@@ -4235,6 +4417,7 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
          break;
          }
       }
+   xcolors_unlock();
    if (*rv == 0xff000000) {
       XQueryColor(stddpy, wd->cmap, &colorcell);
       *rv = 1;
@@ -4455,7 +4638,7 @@ int remap(wbp w, int x, int y)
    ws->win = XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy),
                                  ws->posx, ws->posy, ws->width,
                                  ws->height, 4,
-                                 wd->colors[wc->fg].c, wd->colors[wc->bg].c);
+                                 DCOLORS(wd)[wc->fg].c, DCOLORS(wd)[wc->bg].c);
    XSetStandardProperties(stddpy, ws->win, ws->windowlabel,
                           ws->iconlabel, 0, 0, 0, &size_hints);
    XSelectInput(stddpy, ws->win, XMasks(ws->inputmask));
@@ -4463,8 +4646,8 @@ int remap(wbp w, int x, int y)
    ws->iconwin = XCreateSimpleWindow(stddpy, DefaultRootWindow(stddpy),
                                      ws->iconx, ws->icony, ws->iconw,
                                      ws->iconh, 2,
-                                     wd->colors[wc->fg].c,
-                                     wd->colors[wc->bg].c);
+                                     DCOLORS(wd)[wc->fg].c,
+                                     DCOLORS(wd)[wc->bg].c);
    XSelectInput(stddpy, ws->iconwin,
                 ExposureMask | KeyPressMask | ButtonPressMask);
 
@@ -4780,13 +4963,19 @@ Pixmap loadimage(wbp w, char *filename,
       *status = XpmReadFileToPixmap(stddpy, DefaultRootWindow(stddpy),
                             filename, &p2, &dummy, &a);
 
-      if (*status == XpmColorFailed && go_virtual(w)) {
-         /* try again with a virtual colormap */
-         a.npixels = 0;
+      if (*status == XpmColorFailed) {
+         int virt;
+         xcolors_lock();                /* go_virtual() changes wd->cmap */
+         virt = go_virtual(w);
          a.colormap = wd->cmap;
-         a.valuemask = XpmReturnPixels | XpmColormap;
-         *status = XpmReadFileToPixmap(stddpy, DefaultRootWindow(stddpy),
-                                       filename, &p2, &dummy, &a);
+         xcolors_unlock();
+         if (virt) {
+            /* try again with a virtual colormap */
+            a.npixels = 0;
+            a.valuemask = XpmReturnPixels | XpmColormap;
+            *status = XpmReadFileToPixmap(stddpy, DefaultRootWindow(stddpy),
+                                          filename, &p2, &dummy, &a);
+            }
          }
 
       if (*status != XpmSuccess) {
@@ -4812,9 +5001,12 @@ Pixmap loadimage(wbp w, char *filename,
        * OK, now register all the allocated colors with the display
        * and window in which we are residing.
        */
+      xcolors_lock();
       for (i = 0; i < a.npixels; i++) {
-         if ((j = alc_centry(wd)) == 0)
+         if ((j = alc_centry(wd)) == 0) {
+            xcolors_unlock();
             return (Pixmap) NULL;
+            }
          /*
           * Store their allocated pixel (r,g,b) values.
           */
@@ -4832,6 +5024,7 @@ Pixmap loadimage(wbp w, char *filename,
             if (ws->theColors == NULL) {
                buckdelete(wd, &(wd->colors[j]));
                wd->colors[j].refcount = 0;
+               xcolors_unlock();
                return (Pixmap) NULL;
                }
             ws->sizColors = WMAXCOLORS;
@@ -4849,6 +5042,7 @@ Pixmap loadimage(wbp w, char *filename,
             }
          ws->theColors[ws->numColors++] = j;
          }
+      xcolors_unlock();
 #else                                   /* HAVE_LIBXPM */
       return (Pixmap) NULL;
 #endif                                  /* HAVE_LIBXPM */
@@ -4859,8 +5053,8 @@ Pixmap loadimage(wbp w, char *filename,
       }
 
    if (stdgc == NULL) {
-      gcv.foreground = wd->colors[wc->fg].c;
-      gcv.background = wd->colors[wc->bg].c;
+      gcv.foreground = DCOLORS(wd)[wc->fg].c;
+      gcv.background = DCOLORS(wd)[wc->bg].c;
       gcv.font       = GC_FONT(wd, wc->font);
       wc->gc = XCreateGC(stddpy, p2, gcmask, &gcv);
       stdgc = wc->gc;
@@ -5097,8 +5291,8 @@ char my_wmap(wbp w)
 
       XSetWindowAttributes attr;
       attr.background_pixmap = None;
-      attr.background_pixel = wd->colors[wc->bg].c;
-      attr.border_pixel = wd->colors[wc->fg].c;
+      attr.background_pixel = DCOLORS(wd)[wc->bg].c;
+      attr.border_pixel = DCOLORS(wd)[wc->fg].c;
         attr.event_mask = StructureNotifyMask | ExposureMask;
 
 #ifdef Graphics3D
@@ -5123,8 +5317,8 @@ char my_wmap(wbp w)
                                      ws->posx < 0 ? 0 : ws->posx,
                                      ws->posy < 0 ? 0 : ws->posy, ws->width,
                                      ws->height, 1,
-                                           wd->colors[wc->fg].c,
-                                           wd->colors[wc->bg].c));
+                                           DCOLORS(wd)[wc->fg].c,
+                                           DCOLORS(wd)[wc->bg].c));
 
     if (ws->win == (Window) NULL)
          return 0;
@@ -5137,8 +5331,8 @@ char my_wmap(wbp w)
     * before creating the graphics context, construct a description
     * of any non-default initial graphics context values.
     */
-   gcv.foreground = wd->colors[wc->fg].c ^ (ISXORREVERSE(w) ? wd->colors[wc->bg].c : 0);
-   gcv.background = wd->colors[wc->bg].c;
+   gcv.foreground = DCOLORS(wd)[wc->fg].c ^ (ISXORREVERSE(w) ? DCOLORS(wd)[wc->bg].c : 0);
+   gcv.background = DCOLORS(wd)[wc->bg].c;
    gcv.font       = GC_FONT(wd, wc->font);
    if (wc->fillstyle)
       gcv.fill_style = wc->fillstyle;
@@ -5184,10 +5378,10 @@ char my_wmap(wbp w)
       setclip(w);
 
    if (new_pixmap) {
-      XSetForeground(wd->display, wc->gc, wd->colors[wc->bg].c);
+      XSetForeground(wd->display, wc->gc, DCOLORS(wd)[wc->bg].c);
       XFillRectangle(wd->display, ws->pix, wc->gc, 0, 0, ws->width, ws->height);
       XSetForeground(wd->display, wc->gc,
-                     wd->colors[wc->fg].c ^(ISXORREVERSE(w)?wd->colors[wc->bg].c:0));
+                     DCOLORS(wd)[wc->fg].c ^(ISXORREVERSE(w)?DCOLORS(wd)[wc->bg].c:0));
       }
 
    imd = &ws->initimage;

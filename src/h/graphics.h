@@ -381,6 +381,7 @@ typedef struct _wdisplay {
   int           numColors;            /* allocated color info */
   int           sizColors;            /* # elements of alloc. color array */
   struct wcolor *colors;
+  struct oldcolors *oldcolors;        /* tables colors outgrew, see alc_centry2 */
   int           screen;
   int           numFonts;
   wfp           fonts;

@@ -3029,23 +3029,41 @@ HBITMAP loadimage(wbp w, char *filename, unsigned int *width,
    }
 
 
-char *get_mutable_name(wbp w, int mute_index)
+int get_mutable_name(wbp w, int mute_index, char *buf, int n)
    {
    char *tmp;
    PALETTEENTRY pe;
 
    if (-mute_index > numColors || scp[-mute_index].type != CLR_MUTABLE) {
-      return NULL;
+      return Failed;
       }
 
    if (GetPaletteEntries(palette, -mute_index, 1, &pe) == 0) {
-      return NULL;
+      return Failed;
       }
    tmp = scp[-mute_index].name;
    sprintf(tmp, "%d", mute_index);
    sprintf(tmp + strlen(tmp) + 1, "%d,%d,%d",
       (pe.peRed << 8) | 0xff, (pe.peGreen << 8) | 0xff, (pe.peBlue << 8) | 0xff);
-   return tmp + strlen(tmp) + 1;
+   tmp = tmp + strlen(tmp) + 1;
+   if ((int)strlen(tmp) >= n)
+      return Failed;
+   strcpy(buf, tmp);
+   return Succeeded;
+   }
+
+int set_mutable_name(wbp w, int mute_index, char *s)
+   {
+   char *tmp;
+
+   if (-mute_index > numColors || scp[-mute_index].type != CLR_MUTABLE)
+      return Failed;
+   tmp = scp[-mute_index].name;
+   if (tmp[0] == '\0')
+      sprintf(tmp, "%d", mute_index);
+   tmp = tmp + strlen(tmp) + 1;
+   strcpy(tmp, s);
+   return Succeeded;
    }
 
 int set_mutable(wbp w, int i, char *s)

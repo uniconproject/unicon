@@ -311,7 +311,7 @@ function{0,1} Color(argv[argc])
       int warg = 0;
       int i, len;
       C_integer n;
-      char *colorname, *srcname;
+      char mname[6+MAXCOLORNAME], sname[6+MAXCOLORNAME];
       tended char *tmp;
 
       OptWindow(w);
@@ -319,10 +319,10 @@ function{0,1} Color(argv[argc])
 
       if (argc - warg == 1) {                   /* if this is a query */
          CnvCInteger(argv[warg], n)
-         if ((colorname = get_mutable_name(w, n)) == NULL)
+         if (get_mutable_name(w, n, mname, sizeof mname) == Failed)
             fail;
-         len = strlen(colorname);
-         Protect(tmp = alcstr(colorname, len), runerr(0));
+         len = strlen(mname);
+         Protect(tmp = alcstr(mname, len), runerr(0));
          return string(len, tmp);
          }
 
@@ -330,16 +330,16 @@ function{0,1} Color(argv[argc])
 
       for (i = warg; i < argc; i += 2) {
          CnvCInteger(argv[i], n)
-         if ((colorname = get_mutable_name(w, n)) == NULL)
+         if (get_mutable_name(w, n, mname, sizeof mname) == Failed)
             fail;
 
          if (is:integer(argv[i+1])) {           /* copy another mutable  */
             if (IntVal(argv[i+1]) >= 0)
                runerr(205, argv[i+1]);                /* must be negative */
-            if ((srcname = get_mutable_name(w, IntVal(argv[i+1]))) == NULL)
+            if (get_mutable_name(w, IntVal(argv[i+1]), sname, sizeof sname) == Failed)
                fail;
-            if (set_mutable(w, n, srcname) == Failed) fail;
-            strcpy(colorname, srcname);
+            if (set_mutable(w, n, sname) == Failed) fail;
+            if (set_mutable_name(w, n, sname) == Failed) fail;
             }
 
          else {                                 /* specified by name */
@@ -348,7 +348,7 @@ function{0,1} Color(argv[argc])
                runerr(103,argv[i+1]);
 
             if (set_mutable(w, n, tmp) == Failed) fail;
-            strcpy(colorname, tmp);
+            if (set_mutable_name(w, n, tmp) == Failed) fail;
             }
          }
 
@@ -369,7 +369,7 @@ function{0,1} ColorValue(argv[argc])
       int warg = 0, len;
       long r, g, b, a = 65535;
       tended char *s;
-      char tmp[32], *t;
+      char tmp[32];
 
       if (is:file(argv[0]) && (BlkD(argv[0],File)->status & Fs_Window)) {
          w = BlkD(argv[0],File)->fd.wb; /* explicit window */
@@ -388,8 +388,9 @@ function{0,1} ColorValue(argv[argc])
          runerr(103);
 
       if (cnv:C_integer(argv[warg], n)) {
-         if (w != NULL && (t = get_mutable_name(w, n)))
-            Protect(s = alcstr(t, (word)strlen(t)+1), runerr(306));
+         char mname[6+MAXCOLORNAME];
+         if (w != NULL && get_mutable_name(w, n, mname, sizeof mname) == Succeeded)
+            Protect(s = alcstr(mname, (word)strlen(mname)+1), runerr(306));
          else
             fail;
          }
@@ -2184,6 +2185,7 @@ function{0,1} PaletteKey(argv[argc])
       int warg = 0, p;
       C_integer n;
       tended char *s;
+      char mname[6+MAXCOLORNAME], *spec;
       long r, g, b, a;
 
       if (is:file(argv[0]) && (BlkD(argv[0],File)->status & Fs_Window)) {
@@ -2205,13 +2207,16 @@ function{0,1} PaletteKey(argv[argc])
          fail;
 
       if (cnv:C_integer(argv[warg + 1], n)) {
-         if (w == NULL || (s = get_mutable_name(w, n)) == NULL)
+         if (w == NULL || get_mutable_name(w, n, mname, sizeof mname) == Failed)
             fail;
+         spec = mname;
          }
       else if (!cnv:C_string(argv[warg + 1], s))
          runerr(103, argv[warg + 1]);
+      else
+         spec = s;
 
-      if (parsecolor(w, s, &r, &g, &b, &a) == Succeeded)
+      if (parsecolor(w, spec, &r, &g, &b, &a) == Succeeded)
          return string(1, rgbkey(p, r / 65535.0, g / 65535.0, b / 65535.0));
       else
          fail;

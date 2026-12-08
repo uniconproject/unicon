@@ -600,7 +600,7 @@ int checkOpenConsole( FILE *w, char *s );
    void free_mutable    (wbp w, int mute_index);
    int  free_window     (wsp ws);
    void freecolor       (wbp w, char *s);
-   char *get_mutable_name (wbp w, int mute_index);
+   int  get_mutable_name (wbp w, int mute_index, char *buf, int n);
    void getbg           (wbp w, char *answer);
    void getcanvas       (wbp w, char *s);
    int  getdefault      (wbp w, char *prog, char *opt, char *answer);
@@ -641,6 +641,7 @@ int checkOpenConsole( FILE *w, char *s );
    int  readimage       (wbp w, char *filename, int x, int y, int *status);
    int  rebind          (wbp w, wbp w2);
    int  set_mutable     (wbp w, int i, char *s);
+   int  set_mutable_name (wbp w, int mute_index, char *s);
    int  setbg           (wbp w, char *s);
    int  setcanvas       (wbp w, char *s);
    void setclip         (wbp w);
@@ -722,10 +723,10 @@ int checkOpenConsole( FILE *w, char *s );
       wdp       next_display            (wdp wd);
       wfp       alc_font                (wbp w, char **s);
       wfp       tryfont                 (wbp w, char *s, int use_xft);
-      wclrp     alc_rgb                 (wbp w, char *s, unsigned int r,
+      int       alc_rgb                 (wbp w, char *s, unsigned int r,
                                            unsigned int g, unsigned int b,
                                            int is_iconcolor);
-      wclrp     alc_rgb2                (wbp w, char *s, unsigned int r,
+      int       alc_rgb2                (wbp w, char *s, unsigned int r,
                                            unsigned int g, unsigned int b);
       unsigned long truecolor_pixel     (wbp w, unsigned long r,
                                            unsigned long g, unsigned long b);
@@ -734,7 +735,9 @@ int checkOpenConsole( FILE *w, char *s );
       int       buckdelete              (wdp wd, wclrp wc);
       int       ensure_wcolor           (int *numColors, int *sizColors,
                                            int **theColors, int limit);
-      wclrp     alc_color               (wbp w, char *s);
+      int       alc_color               (wbp w, char *s);
+      void      xcolors_lock            (void);
+      void      xcolors_unlock          (void);
       void      copy_colors             (wbp w1, wbp w2);
       void      free_xcolor             (wbp w, unsigned long c);
       void      free_xcolors            (wbp w, int extent);

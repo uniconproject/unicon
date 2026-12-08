@@ -472,7 +472,7 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
    apply_xft_clip(w, ws->pixDraw);
    apply_xft_clip(w, ws->winDraw);
 
-   c = &wd->colors[wc->fg];
+   c = &DCOLORS(wd)[wc->fg];
    /*
     * Mutable colors are changed with XStoreColor. That updates the
     * pixel and the colormap entry, not these cached components, so

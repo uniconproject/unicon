@@ -345,10 +345,29 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
 
 
 /*
+ * The window that last got an event, and its font metrics, belong to
+ * the program, and any of its threads may set them.  Set and read them
+ * together under MTX_EVENTWIN.
+ */
+void set_lasteventwin(dptr d)
+{
+   wbp w = BlkD(*d,File)->fd.wb;
+   int fwidth = FWIDTH(w), leading = LEADING(w), ascent = ASCENT(w);
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   lastEventWin = *d;
+   lastEvFWidth = fwidth;
+   lastEvLeading = leading;
+   lastEvAscent = ascent;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+}
+
+/*
  * Assignment side-effects for &x,&y,&row,&col
  */
 int xyrowcol(dptr dx)
 {
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
    if (VarLoc(*dx) == &amperX) { /* update &col too */
       wbp w;
       if (!is:file(lastEventWin) ||
@@ -397,6 +416,7 @@ int xyrowcol(dptr dx)
          MakeInt(ROWTOY(w, IntVal(amperRow)), &amperY);
          }
       }
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
    return 0;
    }
 
@@ -405,12 +425,14 @@ void linkfiletowindow(wbp w, struct b_file *fl)
 {
    w->window->filep.dword = D_File;
    BlkLoc(w->window->filep) = (union block *)fl;
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
    if (is:null(lastEventWin)) {
       lastEventWin = w->window->filep;
       lastEvFWidth = FWIDTH(w);
       lastEvLeading = LEADING(w);
       lastEvAscent = ASCENT(w);
       }
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
 }
 
 

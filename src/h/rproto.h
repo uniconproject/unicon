@@ -576,6 +576,7 @@ int checkOpenConsole( FILE *w, char *s );
    int  writeBMP        (wbp w, char *filename,
                           int x, int y, int width, int height);
    int  xyrowcol        (dptr dx);
+   void set_lasteventwin(dptr d);
 
    /*
     * graphics implementation routines supplied for each platform

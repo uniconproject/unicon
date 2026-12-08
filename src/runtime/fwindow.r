@@ -1586,18 +1586,17 @@ function{1} Event(argv[argc])
          fail;
          }
       if (i == 0) {
+         tended struct descrip evwin;
          if (is:file(kywd_xwin[XKey_Window]) &&
                w == BlkD(kywd_xwin[XKey_Window],File)->fd.wb)
-            lastEventWin = kywd_xwin[XKey_Window];
+            evwin = kywd_xwin[XKey_Window];
          else
-            lastEventWin = argv[warg-1];
-         lastEvFWidth = FWIDTH(BlkD(lastEventWin,File)->fd.wb);
-         lastEvLeading = LEADING(BlkD(lastEventWin,File)->fd.wb);
-         lastEvAscent = ASCENT(BlkD(lastEventWin,File)->fd.wb);
+            evwin = argv[warg-1];
+         set_lasteventwin(&evwin);
          if (is:integer(d) && IntVal(d)==WINDOWCLOSED &&
              !(w->window->inputmask & WindowClosureMask)) {
             /* closed, don't accept more I/O on it */
-            BlkLoc(lastEventWin)->File.status &= ~(Fs_Read|Fs_Write);
+            BlkLoc(evwin)->File.status &= ~(Fs_Read|Fs_Write);
             }
          return d;
          }

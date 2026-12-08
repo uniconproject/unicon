@@ -1,9 +1,10 @@
 #
-# Graphics from several threads at once: setting and reading one window's
-# label, reading and writing GIF files, allocating colors on their own
-# windows and on one they share, and opening, cloning, coupling and
-# closing windows, hidden or on the screen, that other threads share.
-# Each part used to crash, or give back garbage, on some runs.
+# Graphics from several threads at once: opening the first windows,
+# setting and reading one window's label, reading and writing GIF files,
+# allocating colors on their own windows and on one they share, and
+# opening, cloning, coupling and closing windows, hidden or on the
+# screen, that other threads share.  Each part used to crash, or give
+# back garbage, on some runs.
 #
 
 global W, problems, seen, erasing
@@ -11,6 +12,7 @@ global W, problems, seen, erasing
 procedure main()
    problems := mutex([])
    seen := 0
+   firstwindows()
    labels()
    gifs()
    colors()
@@ -24,6 +26,25 @@ procedure report(part, T)
    every wait(!T)
    write(part, ": ", if *problems = seen then "ok" else "FAILED")
    seen := *problems
+end
+
+#
+# Four threads open the program's first windows at once; one of them
+# becomes the window that &x, &y, &row and &col refer to.
+#
+procedure firstwindows()
+   local T, k, L
+   L := mutex([])
+   T := []
+   every k := 1 to 4 do
+      put(T, thread put(L, open("first" || k, "g", "canvas=hidden",
+                                "size=40,30")))
+   every wait(!T)
+   *L = 4 | put(problems, "first windows: only " || *L || " opened")
+   &x := 30
+   integer(&col) > 0 | put(problems, "first windows: &col is " || image(&col))
+   every close(!L)
+   report("first windows", [])
 end
 
 #

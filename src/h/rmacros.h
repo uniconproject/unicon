@@ -1731,12 +1731,14 @@
 
    #define MTX_XCOLORS          40
 
+   #define MTX_EVENTWIN         41
+
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          41
+   #define MTX_INITIAL          42
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   42
+   #define NUM_STATIC_MUTEXES   43
 
    /* used by wait4GC function*/
 

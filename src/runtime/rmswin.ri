@@ -1064,8 +1064,8 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       else if (ws->refcount < 0) { /* window was closed by program */
          ws->refcount = -ws->refcount;
          }
-      if (BlkLoc(lastEventWin))
-         BlkD(lastEventWin,File)->status &= ~(Fs_Write);
+      if (is:file(ws->filep))
+         BlkD(ws->filep,File)->status &= ~(Fs_Write);
 
 #ifdef ConsoleWindow
       if (ConsoleBinding && (ws == ((wbp)ConsoleBinding)->window)) {

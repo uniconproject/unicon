@@ -899,7 +899,8 @@ int handle_misc(wdp wd, wbp w)
 
             SETCLOSED((wbp)wb);
             wclose(wb);
-            BlkD(lastEventWin,File)->status &= ~(Fs_Write);
+            if (is:file(ws->filep))
+               BlkD(ws->filep,File)->status &= ~(Fs_Write);
             if (ret) {
                release_held();
                return 1;

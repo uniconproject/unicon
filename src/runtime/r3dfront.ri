@@ -33,6 +33,7 @@
 #define U3D_MAXMESHES  256              /* cached shapes */
 #define U3D_NAMEDEPTH   64              /* nested names when picking */
 #define U3D_MAXPUFFS  4096              /* particles of one emitter */
+#define U3D_SHADOWSIZE 2048             /* side of the shadow map */
 
 /* how a texture is combined with the lit color */
 #define U3D_TEXOFF      0
@@ -73,6 +74,8 @@ struct u3d_mesh {
    int slices, rings;
    double par[4];
    int nverts;
+   double radius;                       /* of a sphere around the origin
+                                           that holds it */
    unsigned long used;                  /* for replacing the oldest */
    unsigned int handle;                 /* the backend's */
    };
@@ -98,6 +101,9 @@ struct u3d_draw {
    int fog;                             /* fog is on */
    float fogcolor[3];
    float fogrange[2];                   /* where fog starts and ends */
+   int shadow;                          /* light that casts shadows, + 1 */
+   float shadowmat[16];                 /* eye to shadow map coordinates */
+   float shadowamount;                  /* of that light taken away */
    };
 
 /*
@@ -164,6 +170,20 @@ struct u3d_state {
    int walking;                         /* in the middle of one */
    struct u3d_effectparams effect[U3D_MAXEFFECTS];      /* of Effect() */
    int neffects;
+   struct u3d_shadowparams shadow;      /* of the last Shadows() walked */
+   int shadowseen;                      /* one was, in this walk */
+   struct u3d_shadowparams shadowmap;   /* what the shadow map was made for */
+   int shadowtried;                     /* a map was tried in this redraw */
+   int shadowready;                     /* and made */
+   int shadowpass;                      /* walking for the shadow map */
+   int shadowlight;                     /* the light that casts them */
+   double lightproj[16];                /* eye to the light's clip space */
+   float shadowmat[16];                 /* eye to shadow map coordinates */
+   double baseproj[16];                 /* the projection of the redraw */
+   double bmin[3], bmax[3];             /* around what the walk has drawn */
+   int bvalid;
+   double lastmin[3], lastmax[3];       /* and what the last one drew */
+   int lastvalid;
    void *backend;
    };
 
@@ -188,6 +208,8 @@ void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
 void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
 void u3db_skybox(void *b, struct u3d_draw *d, struct u3d_skyparams *sky);
+int u3db_shadowbegin(void *b, int size);
+void u3db_shadowend(void *b);
 unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
                                unsigned char *a);
 void u3db_bindtexture(unsigned int name);
@@ -697,7 +719,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
 
    for (i = 0; i < 16; i++) {
       d->mv[i] = mv[i];
-      d->proj[i] = pr[i];
+      d->proj[i] = st->shadowpass ? st->lightproj[i] : pr[i];
       }
 
    /*
@@ -743,6 +765,154 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    memcpy(d->fogcolor, wc->fogcolor, sizeof(d->fogcolor));
    d->fogrange[0] = wc->fogstart;
    d->fogrange[1] = wc->fogend;
+
+   d->shadow = 0;
+   if (st->shadowready && !st->shadowpass) {
+      d->shadow = st->shadowlight + 1;
+      memcpy(d->shadowmat, st->shadowmat, sizeof(d->shadowmat));
+      d->shadowamount = st->shadowmap.amount;
+      }
+}
+
+/*
+ * Shadows.  A redraw that casts shadows first walks the display list as
+ * seen from the light, drawing only depths, into the shadow map; the
+ * walk that follows looks up there whether each pixel sees the light.
+ * The light's view is a box around what the last redraw drew, or around
+ * where the eye looks if the size is given.
+ */
+
+/*
+ * u3d_noshadow() - in the shadow pass, whether a draw is left out: one
+ * drawn over the scene with a projection of its own, such as a heads-up
+ * display, rather than seen through the redraw's.
+ */
+static int u3d_noshadow(void)
+{
+   struct u3d_state *st = u3d_cur;
+   return st->shadowpass &&
+      memcmp(st->pr[st->prtop], st->baseproj, sizeof(st->baseproj)) != 0;
+}
+
+/*
+ * u3d_bound(mv, v, n, radius) - in a redraw, widen the box around what
+ * it has drawn, in eye coordinates, by n vertices v, or if v is NULL by
+ * a sphere of the radius around the origin; mv is the modelview matrix.
+ */
+static void u3d_bound(double *mv, struct u3d_vertex *v, int n, double radius)
+{
+   struct u3d_state *st = u3d_cur;
+   double p[3], r, s;
+   int i, j, k;
+
+   if (!st->walking ||
+       memcmp(st->pr[st->prtop], st->baseproj, sizeof(st->baseproj)) != 0)
+      return;
+   for (i = 0; i < (v ? n : 1); i++) {
+      double x = v ? v[i].p[0] : 0.0, y = v ? v[i].p[1] : 0.0,
+             z = v ? v[i].p[2] : 0.0;
+      for (j = 0; j < 3; j++)
+         p[j] = mv[j] * x + mv[4 + j] * y + mv[8 + j] * z + mv[12 + j];
+      r = 0.0;
+      if (v == NULL)                    /* the largest scale of mv */
+         for (k = 0; k < 3; k++) {
+            s = sqrt(mv[4 * k] * mv[4 * k] + mv[4 * k + 1] * mv[4 * k + 1] +
+                     mv[4 * k + 2] * mv[4 * k + 2]);
+            if (s * radius > r) r = s * radius;
+            }
+      for (j = 0; j < 3; j++) {
+         if (!st->bvalid || p[j] - r < st->bmin[j]) st->bmin[j] = p[j] - r;
+         if (!st->bvalid || p[j] + r > st->bmax[j]) st->bmax[j] = p[j] + r;
+         }
+      st->bvalid = 1;
+      }
+}
+
+/*
+ * u3d_shadows(sh) - cast shadows in this redraw as sh says.  The last
+ * Shadows() in the display list counts, wherever it is.
+ */
+void u3d_shadows(struct u3d_shadowparams *sh)
+{
+   struct u3d_state *st = u3d_cur;
+
+   if (st == NULL || st->pick || !st->walking)
+      return;
+   st->shadow = *sh;
+   st->shadowseen = sh->amount > 0.0;
+}
+
+/*
+ * u3d_lightview() - work out the light's view for the shadow map made
+ * for st->shadowmap.  Fails if no light is on, or nothing is known of
+ * what will be drawn.
+ */
+static int u3d_lightview(wbp w)
+{
+   struct u3d_state *st = u3d_cur;
+   wcp wc = w->context;
+   struct u3d_shadowparams *sh = &st->shadowmap;
+   double l[3], c[3], e[3], up[3], o[16], b[16], r, f;
+   int i, n = sh->light;
+
+   if (n < 0)
+      for (i = 0; i < U3D_MAXLIGHTS && n < 0; i++)
+         if (st->light[i].on) n = i;
+   if (n < 0 || !st->light[n].on)
+      return 0;
+   for (i = 0; i < 3; i++)
+      l[i] = st->light[n].pos[i];
+   if (l[0] == 0.0 && l[1] == 0.0 && l[2] == 0.0)
+      return 0;
+   u3d_normalize(l);
+
+   if (sh->size > 0.0) {                /* around where the eye looks */
+      double dx = wc->eyedirx - wc->eyeposx, dy = wc->eyediry - wc->eyeposy,
+             dz = wc->eyedirz - wc->eyeposz;
+      c[0] = c[1] = 0.0;
+      c[2] = -sqrt(dx * dx + dy * dy + dz * dz);
+      r = sh->size;
+      }
+   else {                               /* around what was drawn */
+      if (!st->lastvalid)
+         return 0;
+      r = 0.0;
+      for (i = 0; i < 3; i++) {
+         c[i] = (st->lastmin[i] + st->lastmax[i]) / 2.0;
+         f = st->lastmax[i] - st->lastmin[i];
+         r += f * f;
+         }
+      r = sqrt(r) / 2.0 * 1.1;          /* with room for what moves */
+      if (r <= 0.0)
+         r = 1.0;
+      }
+
+   /* looking from the light toward the middle, across a box of side 2r */
+   for (i = 0; i < 3; i++)
+      e[i] = c[i] + 4.0 * r * l[i];
+   up[0] = up[2] = 0.0; up[1] = 1.0;
+   if (fabs(l[1]) > 0.9) {
+      up[0] = 1.0; up[1] = 0.0;
+      }
+   for (i = 0; i < 16; i++)
+      o[i] = 0.0;
+   o[0] = o[5] = 1.0 / r;
+   o[10] = -2.0 / (5.0 * r);
+   o[14] = -1.0;
+   o[15] = 1.0;
+   u3d_identity(st->lightproj);
+   u3d_mult(st->lightproj, o);
+   u3d_lookat(st->lightproj, e, c, up);
+
+   /* from clip space, -1 to 1, to the map's 0 to 1 */
+   u3d_identity(b);
+   u3d_mtranslate(b, 0.5, 0.5, 0.5);
+   u3d_mscale(b, 0.5, 0.5, 0.5);
+   u3d_mult(b, st->lightproj);
+   for (i = 0; i < 16; i++)
+      st->shadowmat[i] = b[i];
+   st->shadowlight = n;
+   return 1;
 }
 
 /*
@@ -1003,6 +1173,13 @@ static struct u3d_mesh *u3d_getmesh(int kind, int slices, int rings,
    m->rings = rings;
    m->par[0] = a; m->par[1] = b; m->par[2] = c; m->par[3] = d;
    m->nverts = st->nv;
+   m->radius = 0.0;
+   for (i = 0; i < st->nv; i++) {
+      double s;
+      float *p = st->v[i].p;
+      s = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+      if (s > m->radius) m->radius = s;
+      }
    m->used = ++st->clock;
    u3db_mesh(st->backend, m, st->v, st->nv);
    return m;
@@ -1185,8 +1362,10 @@ static void u3d_shape(int kind, int slices, int rings, double a, double b,
          u3d_pickprims(st->v, st->nv, U3D_TRIANGLES, mv);
       return;
       }
-   if ((m = u3d_getmesh(kind, slices, rings, a, b, c, d)) == NULL)
+   if (u3d_noshadow() ||
+       (m = u3d_getmesh(kind, slices, rings, a, b, c, d)) == NULL)
       return;
+   u3d_bound(mv, NULL, 0, m->radius);
    u3d_setdraw(&dr, mv, gen);
    dr.spheremap = spheremap;
    u3db_drawmesh(st->backend, m, &dr);
@@ -1429,6 +1608,9 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
    if (dim == 3 && wc->normode == 1 && prim == U3D_TRIANGLES)
       u3d_facenormals(p, n / 3);
 
+   if (u3d_noshadow())
+      return Succeeded;
+   u3d_bound(st->mv[st->mvtop], p, n, 0.0);
    u3d_setdraw(&d, st->mv[st->mvtop], wc->texmode);
    u3db_draw(st->backend, p, n, prim, &d);
    return Succeeded;
@@ -2219,6 +2401,9 @@ static int u3d_drawoutlines(struct u3d_font *f, struct u3d_run *run, int n,
                     st->mv[st->mvtop]);
       return Succeeded;
       }
+   if (u3d_noshadow())
+      return Succeeded;
+   u3d_bound(st->mv[st->mvtop], st->v, st->nv, 0.0);
    u3d_setdraw(&d, st->mv[st->mvtop], 0);
    u3db_draw(st->backend, st->v, st->nv,
              style == U3D_FOUTLINE ? U3D_LINES : U3D_TRIANGLES, &d);
@@ -2383,6 +2568,9 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
    double ident[16], scale, kern = size / em, pen;
    int i, pg, flat = (style != U3D_FTEXTURE);
 
+   /* text that faces the window casts no shadow */
+   if (st->shadowpass && (flat || u3d_noshadow()))
+      return Succeeded;
    r = u3d_getraster(f, flat ? size : U3D_FONTPIXELS, style);
    if (r == NULL)
       return Failed;
@@ -2426,6 +2614,7 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
       d.proj[10] = d.proj[15] = 1;
       d.proj[12] = d.proj[13] = -1;
       d.text = 2;
+      d.shadow = 0;
       }
    else {
       scale = (double)size / U3D_FONTPIXELS;
@@ -2468,6 +2657,8 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
          r->page[pg].dirty = 0;
          }
       d.tex = r->page[pg].tex;
+      if (!flat)
+         u3d_bound(st->mv[st->mvtop], st->v, st->nv, 0.0);
       u3db_draw(st->backend, st->v, st->nv, U3D_TRIANGLES, &d);
       }
    u3db_bindtexture(st->texname);
@@ -2585,7 +2776,7 @@ int u3d_particles(long id, struct u3d_emitparams *e)
    double now, dt, from, maxlife;
    int i, k, m, burst;
 
-   if (st == NULL || st->pick)
+   if (st == NULL || st->pick || st->shadowpass)
       return 0;
    for (em = st->emitters; em != NULL; em = em->next)
       if (em->id == id)
@@ -2701,7 +2892,7 @@ void u3d_skybox(struct u3d_skyparams *sky)
    struct u3d_state *st = u3d_cur;
    struct u3d_draw d;
 
-   if (st == NULL || st->pick)
+   if (st == NULL || st->pick || st->shadowpass)
       return;
    u3d_setdraw(&d, st->mv[st->mvtop], 0);
    u3db_skybox(st->backend, &d, sky);
@@ -2734,19 +2925,24 @@ static int u3d_walk(wbp w)
    wc->autogen = 1;
 
    /* emitters that the last redraw passed by are forgotten */
-   if (!st->pick) {
+   if (!st->pick && !st->shadowpass) {
       st->walk++;
       u3d_freeemitters(st, st->walk - 1);
       st->walking = 1;
       st->neffects = 0;
+      st->shadowseen = 0;
+      st->bvalid = 0;
       }
 
    if (w->window->funclist.vword.bptr != NULL)
       rv = traversefunctionlist(w);
 
-   if (!st->pick) {
+   if (!st->pick && !st->shadowpass) {
       struct u3d_emitter *em;
       st->walking = 0;
+      st->lastvalid = st->bvalid;
+      memcpy(st->lastmin, st->bmin, sizeof(st->lastmin));
+      memcpy(st->lastmax, st->bmax, sizeof(st->lastmax));
       for (em = st->emitters; em != NULL; em = em->next)
          if (em->queued) {
             em->queued = 0;
@@ -2757,6 +2953,25 @@ static int u3d_walk(wbp w)
    st->mvtop = savedtop;
    memcpy(st->mv[savedtop], saved, sizeof(saved));
    return rv;
+}
+
+/*
+ * u3d_shadowpass(w) - make the shadow map for st->shadowmap, as seen
+ * from its light, by walking the display list without drawing colors.
+ */
+static void u3d_shadowpass(wbp w)
+{
+   struct u3d_state *st = u3d_cur;
+
+   st->shadowtried = 1;
+   st->shadowready = 0;
+   if (!u3d_lightview(w) || !u3db_shadowbegin(st->backend, U3D_SHADOWSIZE))
+      return;
+   st->shadowpass = 1;
+   u3d_walk(w);
+   st->shadowpass = 0;
+   u3db_shadowend(st->backend);
+   st->shadowready = 1;
 }
 
 /*
@@ -2775,7 +2990,32 @@ int u3d_redraw(wbp w)
    /* the default viewing volume */
    u3d_projection(w);
    memcpy(proj, st->pr[st->prtop], sizeof(proj));
+   memcpy(st->baseproj, proj, sizeof(proj));
+
+   /*
+    * Shadows are cast as the last redraw's Shadows() said.  If this walk
+    * finds they are wanted otherwise, as when they first appear, the
+    * frame is drawn again with a shadow map made for what it found.
+    */
+   st->shadowtried = st->shadowready = 0;
+   if (st->shadowmap.amount > 0.0)
+      u3d_shadowpass(w);
    rv = u3d_walk(w);
+   if (rv == Succeeded) {
+      struct u3d_shadowparams *want = &st->shadow, *had = &st->shadowmap;
+      if (!st->shadowseen)
+         want->amount = 0.0;
+      if (want->amount != had->amount ||
+          (want->amount > 0.0 && (!st->shadowtried ||
+             want->size != had->size || want->light != had->light))) {
+         *had = *want;
+         st->shadowready = 0;
+         u3db_clear();
+         if (had->amount > 0.0)
+            u3d_shadowpass(w);
+         rv = u3d_walk(w);
+         }
+      }
    if (st->neffects > 0) {
       u3db_effects(st->backend, st->effect, st->neffects, proj);
       st->neffects = 0;

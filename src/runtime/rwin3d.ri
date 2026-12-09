@@ -17,8 +17,8 @@ int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* 
  * holds the record constructor for that type of primitive.
  * The first field is named "name"; for > 1 field, their names are in
  * an array. If fields > 3, then fields 2-4 are named "x", "y", "z",
- * except for gl_mark, gl_texture, gl_shading, gl_fog, gl_effect and
- * gl_skybox, whose field names all come from the array.
+ * except for gl_mark, gl_texture, gl_shading, gl_fog, gl_effect,
+ * gl_skybox and gl_shadows, whose field names all come from the array.
  */
 struct descrip gl_torus = {D_Null};
 struct descrip gl_cube = {D_Null};
@@ -43,6 +43,7 @@ struct descrip gl_fog = {D_Null};
 struct descrip gl_particles = {D_Null};
 struct descrip gl_effect = {D_Null};
 struct descrip gl_skybox = {D_Null};
+struct descrip gl_shadows = {D_Null};
 
 char * gl_torus_fields[] = {"radius1","radius2"};
 char * gl_cube_fields[] = {"length"};
@@ -63,6 +64,7 @@ char * gl_particles_fields[] = {"kind", "rate", "burst", "life", "size",
    "speed", "spread", "area", "dx", "dy", "dz", "color", "clock", "emitter"};
 char * gl_effect_fields[] = {"kind", "amount", "color"};
 char * gl_skybox_fields[] = {"top", "horizon", "bottom", "texture"};
+char * gl_shadows_fields[] = {"amount", "size", "light"};
 
 
 /*
@@ -70,7 +72,7 @@ char * gl_skybox_fields[] = {"top", "horizon", "bottom", "texture"};
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 39 },           /* number of entries */
+   { 0,                 40 },           /* number of entries */
    { "DrawCube",        REDRAW_CUBE | 4 },
    { "DrawCylinder",    REDRAW_CYLINDER | 6},
    { "DrawDisk",        REDRAW_DISK | 7 },
@@ -100,6 +102,7 @@ stringint redraw3Dnames[] = {
    { "Rotate",          REDRAW_ROTATE | 4 },
    { "Scale",           REDRAW_SCALE | 3 },
    { "Shading",         REDRAW_SHADING },
+   { "Shadows",         REDRAW_SHADOWS },
    { "Skybox",          REDRAW_SKYBOX },
    { "Texcoord",        REDRAW_TEXCOORD },
    { "Texture",         REDRAW_TEXTURE },
@@ -231,6 +234,8 @@ dptr rec_structor3d(char *name)
       return rec_structnamed(&gl_effect, "gl_effect", 5, gl_effect_fields);
    else if (!strcmp(name, "gl_skybox"))
       return rec_structnamed(&gl_skybox, "gl_skybox", 6, gl_skybox_fields);
+   else if (!strcmp(name, "gl_shadows"))
+      return rec_structnamed(&gl_shadows, "gl_shadows", 5, gl_shadows_fields);
 #endif                                  /* Graphics3D */
 
    return 0;

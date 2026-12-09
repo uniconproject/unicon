@@ -1500,6 +1500,10 @@ int traversefunctionlist(wbp w)
             if (drawskybox(w, rp) != Succeeded)
                goto free_v_and_fail;
             break;
+         case REDRAW_SHADOWS:
+            if (applyshadows(w, rp) != Succeeded)
+               goto free_v_and_fail;
+            break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
             if (is:integer(d) && IntVal(d)==1) {
@@ -2811,6 +2815,36 @@ int applyeffect(wbp w, struct b_record *rp)
    if (!is:null(d) && getcolor3d(w, &d, fx.color) == Failed)
       return Failed;
    CORE3D(u3d_effect(&fx));
+   return Succeeded;
+}
+
+/*
+ * applyshadows(w, rp) - cast shadows as a Shadows() record says, from
+ * here on in the redraw.  Null fields take the defaults.  Fails if a
+ * field is not valid.  Only the shader-based renderer draws shadows.
+ */
+int applyshadows(wbp w, struct b_record *rp)
+{
+   tended struct b_record *r = rp;
+   tended struct descrip d;
+   struct u3d_shadowparams sh;
+   C_integer n;
+
+   sh.amount = 0.7;
+   sh.size = 0.0;
+   sh.light = -1;
+   if (pfield(&r->fields[2], &sh.amount, 0.0) == Failed || sh.amount > 1.0)
+      return Failed;
+   d = r->fields[3];
+   if (!is:null(d) && (!cnv:C_double(d, sh.size) || sh.size <= 0.0))
+      return Failed;
+   d = r->fields[4];
+   if (!is:null(d)) {
+      if (!cnv:C_integer(d, n) || n < 0 || n > 7)
+         return Failed;
+      sh.light = n;
+      }
+   CORE3D(u3d_shadows(&sh));
    return Succeeded;
 }
 

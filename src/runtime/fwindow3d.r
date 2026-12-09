@@ -1549,6 +1549,57 @@ function{1} Skybox(argv[argc])
       }
 end
 
+/*
+ * Shadows(w, amount, size, light) - cast shadows from a light.  Where the
+ * light is blocked, amount of its light is taken away (default 0.7; 0
+ * turns shadows off).  A null size casts shadows from all that is drawn;
+ * a size casts them within that distance of the point the eye looks at.
+ * A null light is the first light that is on.  Only the shader-based
+ * renderer draws shadows.
+ */
+"Shadows(w, amount, size, light) - cast shadows from a light"
+
+function{1} Shadows(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_shadows")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Shadows", 7, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Shadows");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      /* a bad field fails here rather than at every redraw */
+      makecurrent(w);
+      if (applyshadows(w, rp) != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      /* the whole frame changes, so it is drawn again */
+      if (w->context->buffermode) {
+         CORE3D(redraw3D(w));
+         }
+      return f;
+      }
+end
+
 #else                                   /* Graphics3D */
 MissingFuncV(DrawTorus)
 MissingFuncV(DrawCube)
@@ -1578,4 +1629,5 @@ MissingFuncV(Fog)
 MissingFuncV(DrawParticles)
 MissingFuncV(Effect)
 MissingFuncV(Skybox)
+MissingFuncV(Shadows)
 #endif                                  /* Graphics3D */

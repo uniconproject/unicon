@@ -68,6 +68,7 @@
 #define REDRAW_PARTICLES        0x250
 #define REDRAW_EFFECT           0x260
 #define REDRAW_SKYBOX           0x270
+#define REDRAW_SHADOWS          0x280
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0
@@ -119,6 +120,14 @@ struct u3d_effectparams {
 struct u3d_skyparams {
    float top[3], horizon[3], bottom[3];
    unsigned int texture;                /* OpenGL name of a panorama, or 0 */
+   };
+
+/* the fields of a Shadows() record, with defaults filled in */
+struct u3d_shadowparams {
+   double amount;                       /* of the light taken away; 0: off */
+   double size;                         /* radius around where the eye
+                                           looks, or 0: all that is drawn */
+   int light;                           /* the light, or -1: the first on */
    };
 
 /* aliases for better comprehension */

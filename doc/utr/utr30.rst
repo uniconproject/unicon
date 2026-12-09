@@ -12,14 +12,15 @@
    materials and lights, tessellates the built-in shapes, lays
    out 3D text with FreeType, and does picking on the CPU. A
    small backend turns that into vertex buffers, textures and
-   one shader program. OpenGL 3.3 is the floor; macOS gets 4.1.
+   a few shader programs. OpenGL 3.3 is the floor; macOS gets 4.1.
    The language-level API does not change. The environment
    variable UNICON3D=core selects the new renderer while it is
    proven; the fixed-function renderer is then to be removed.
    The report also covers the fovangle attribute, which now sets
-   the view angle, the new fullscreen attribute, and two new
-   functions: Shading(), which picks one of a few built-in looks,
-   and Fog().
+   the view angle, the new fullscreen attribute, and new
+   functions for what only shaders draw: Shading(), which picks
+   one of a few built-in looks, Fog(), DrawParticles(), Effect(),
+   Skybox() and Shadows().
 :keywords: Unicon, 3D graphics, OpenGL, core profile, shaders, GLSL,
    FreeType, picking, SDL, macOS, technical report.
 :docclass: report
@@ -79,8 +80,9 @@ first step is a few built-in looks and fog, set from Unicon with
 with no shader code in the program, particles for smoke,
 fire and sparks (:ref:`section 7.9 <sec-particles>`), and
 effects over the whole frame, such as bloom and outlines
-(:ref:`section 7.10 <sec-effects>`), and a sky behind the scene
-(:ref:`section 7.11 <sec-skybox>`). Shader code of the
+(:ref:`section 7.10 <sec-effects>`), a sky behind the scene
+(:ref:`section 7.11 <sec-skybox>`), and shadows
+(:ref:`section 7.12 <sec-shadows>`). Shader code of the
 program's own comes only if built-in effects fall short
 (:ref:`section 13 <sec-future>`).
 
@@ -126,9 +128,10 @@ its center or radius.
 
 **The frontend makes no graphics calls.** Matrix arithmetic,
 lighting state, tessellation, polygon triangulation, glyph
-outlines and picking are plain C code. The backend has fifteen
+outlines and picking are plain C code. The backend has twenty
 entry points: make and free contexts, meshes and textures, set
-the viewport, clear, draw.
+the viewport, clear, draw, and draw particles, the sky, effects
+and shadows.
 
 **One program, one renderer.** The renderer is chosen when the
 first 3D window opens and stays for the life of the program. SDL
@@ -272,8 +275,8 @@ the same code for both renderers.
 6.2 The frontend
 ----------------
 
-``r3dfront.ri`` keeps one ``struct u3d_state`` per graphics
-context. It holds:
+``r3dfront.ri`` keeps one ``struct u3d_state`` per 3D window,
+with the window's OpenGL context. It holds:
 
 - a modelview stack of 32 matrices and a projection stack of 2,
   the depths of the OpenGL stacks the old renderer used, with
@@ -285,7 +288,7 @@ context. It holds:
 - the texture in use;
 - a cache of up to 256 shape meshes;
 - a growable vertex buffer where primitives are assembled;
-- up to 16 fonts for 3D text with their glyph caches;
+- the fonts used for 3D text, with their glyph caches;
 - picking state (:ref:`section 7.7 <sec-picking>`).
 
 A vertex is a position, a normal and a pair of texture
@@ -308,15 +311,17 @@ error 151.
 ---------------
 
 ``rglcore.ri`` is the OpenGL 3.3 core backend. It needs nothing
-newer than OpenGL 1.1 from the system headers. The 31 newer
+newer than OpenGL 1.1 from the system headers. The 43 newer
 functions it calls (shaders, programs, uniforms, buffers,
-vertex arrays, ``glGenerateMipmap``) are looked up by name when
+vertex arrays, framebuffers, ``glGenerateMipmap``) are looked up by name when
 the first 3D window opens: with ``glXGetProcAddressARB`` on X11
 and ``SDL_GL_GetProcAddress`` on SDL. There is no GLEW or other
 loader library. If any function is missing, the renderer is not
 used.
 
-Each graphics context gets one shader program, one stream
+Each context gets a shader program for what is lit and
+textured, and once they are used one each for particles, the sky
+and effects; one stream
 buffer for vertices that are drawn once, and the vertex buffers
 of its cached meshes. A core profile draws nothing without a
 vertex array object, and vertex array objects are never shared
@@ -979,6 +984,81 @@ view, and picks its color from that direction: by height for the
 colors, or by longitude and latitude in the panorama. The
 fixed-function renderer keeps the records but draws no sky.
 
+.. _sec-shadows:
+
+7.12 Shadows
+------------
+
+Objects that stand on the ground look as if they float until
+they cast shadows. ``Shadows()`` turns them on:
+
+::
+
+   Shadows(W, amount, size, light)   # record gl_shadows
+
+Where something lies between a point and the light, ``amount``
+of that light's diffuse and specular light is taken away there;
+its ambient light, and the other lights, stay. The record has the
+fields ``amount``, ``size`` and ``light``, and null fields take
+the defaults:
+
+==========  ===========  ========================================
+field       default      what it is
+==========  ===========  ========================================
+``amount``  0.7          from 0, no shadows, to 1, only the
+                         ambient light left
+``size``    (all)        shadows are cast within this distance
+                         of the point the eye looks at
+``light``   (first on)   the light, 0 to 7, that casts them
+==========  ===========  ========================================
+
+Shadows apply to the whole scene, wherever the record is in the
+list, and the last ``Shadows()`` in the list counts. Everything
+drawn with the projection of the redraw casts a shadow and
+receives one, 3D text in the scene included; particles, the
+sky, and bitmap or pixmap text, which faces the window, do not.
+Changing a field shows at the next redraw; ``amount`` 0 turns
+shadows off. Picking ignores them.
+
+::
+
+   Shadows(W)                        # from the first light
+   Shadows(W, 0.5, 20)               # paler, around the player
+   s := Shadows(W, , , 1)            # from light1, the sun
+   s.amount := 0                     # night falls
+
+``Shadows()`` fails on an ``amount`` that is not from 0 to 1, a
+``size`` that is not positive, or a light that is not from 0 to
+7.
+
+The program below lights a small scene from the upper left,
+under a sky, and turns shadows on. With ``turn`` as its second
+argument, it moves the eye around to the right and makes the
+shadows paler by changing a field of the record.
+
+.. literalinclude:: utr30/shadows.icn
+   :language: unicon
+
+.. figure:: utr30/shadows.png
+
+   The scene, left, and turned with the amount at 0.4, right.
+
+Lights in Unicon are directional, so the shadows are those of
+the sun: the backend makes a shadow map, a 2048 by 2048 depth
+texture, from an orthographic view along the light. Before the
+frame is drawn, the display list is walked once more, as seen
+from the light, drawing only depths into the map; the frame then
+looks up, at every pixel, whether the map holds something nearer
+the light, over the 3 by 3 texels around it for softer edges. The
+light's view is a box around everything the last redraw drew,
+with a little room for what moves, or around the point the eye
+looks at if ``size`` is given. A large scene, such as a wide
+ground, spreads the map thin, so a ``size`` near the action gives
+sharper shadows. The first redraw that finds a ``Shadows()``, or
+one whose fields changed, is drawn twice, the second time with
+a map made for what the first found. The fixed-function renderer
+keeps the records but draws no shadows.
+
 .. _sec-contexts:
 
 8. Contexts per window system
@@ -1158,6 +1238,9 @@ programs.
 - **Skybox.** Only the shader-based renderer draws
   ``Skybox()``; the fixed-function one draws no sky
   (:ref:`section 7.11 <sec-skybox>`).
+- **Shadows.** Only the shader-based renderer draws
+  ``Shadows()``; the fixed-function one draws none
+  (:ref:`section 7.12 <sec-shadows>`).
 
 What programs can observe stays the same: the display list,
 matrix and light semantics, attribute values, matrix stack
@@ -1173,21 +1256,26 @@ limits, the default view, and the contents of ``&pick``.
 
 ``tests/opengl`` runs under X11, on ``$DISPLAY`` or on a private
 Xvfb server through ``xvfb-run``. Mesa's software renderer is
-enough. On SDL builds other than macOS and Windows, only
-``gl3d`` runs, on SDL's offscreen video driver. In both cases
-the tests then run a second time with ``UNICON3D=core``. If a
+enough. SDL builds on Linux run them the same way, through
+SDL's X11 video driver, all but ``fullscreen``, which needs a
+window manager, and then once more with ``UNICON_GLDIRECT=0``;
+with no display they run only ``gl3d``, on SDL's offscreen
+driver. SDL builds on macOS run them on the Mac's display, all
+but ``fullscreen``. These passes use the fixed-function
+renderer whatever ``UNICON3D`` says. Every way, the tests then
+run once more with ``UNICON3D=core``. If a
 first run of ``gl3d`` with ``UNICON3D=core`` says that it fell
 back to the fixed-function renderer, the second pass is skipped
 with a message.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Eight tests are new:
+drawing by the pixels it reads back. Nine tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
-  ``Eye()``, ``fovangle``, lines, ``meshmode``, textures, fog
-  and 3D text. It reduces each frame to an 8 by 6 grid of mean colors
+  ``Eye()``, ``fovangle``, lines, ``meshmode``, textures,
+  automatic texture coordinates, fog and 3D text. It reduces each frame to an 8 by 6 grid of mean colors
   and compares it with ``frames.ref``. The reference names the
   renderer it was recorded with, today the fixed-function one;
   that renderer must stay within 16 of 255 in every cell, the
@@ -1245,6 +1333,15 @@ drawing by the pixels it reads back. Eight tests are new:
   panorama read from an image file is red above and blue below;
   with the fixed-function renderer, that no sky is drawn. With
   both it checks the values that are refused.
+- ``shadows`` looks down on a red sphere above a white floor
+  and finds the darkest gray in the window. With
+  ``UNICON3D=core`` it checks that the sphere's shadow darkens
+  the floor, that a smaller ``amount`` darkens it less, that
+  ``size`` and ``light`` 0 still cast it, and that light1,
+  which is off, ``amount`` 0 and taking the record away cast
+  none; with the fixed-function renderer, that the floor is
+  never darkened. With both it checks the values that are
+  refused.
 
 12.2 What has been checked where
 --------------------------------
@@ -1253,8 +1350,9 @@ drawing by the pixels it reads back. Eight tests are new:
   renderers.
 - **macOS on Apple silicon, SDL build.** With ``UNICON3D=core``
   the 3D windows get a context that reports ``4.1 Metal``, and
-  an existing 3D game runs on the shader-based renderer. The
-  OpenGL suite does not run on macOS, so this check was by hand.
+  an existing 3D game runs on the shader-based renderer. This
+  check was by hand; the OpenGL suite runs on a Mac's display
+  too, but has not been run there for this work.
 - **Windows.** Untested. Native Windows builds do not have the
   shader-based renderer; the ``fullscreen`` code for Windows has
   not been run.
@@ -1329,7 +1427,11 @@ and give a wider glow. Particles
 (:ref:`section 7.9 <sec-particles>`) could gain textures and
 collisions with the ground; at very large counts,
 moving them in a compute shader (OpenGL 4.3) would take the
-bookkeeping off the CPU.
+bookkeeping off the CPU. Shadows
+(:ref:`section 7.12 <sec-shadows>`) come from one light with one
+map; cascades of maps would keep them sharp from near to far,
+and positional lights, if Unicon gains them, would need maps of
+their own.
 
 **User shaders.** Shader code of a program's own should come
 only if built-in effects fall short. GLSL in Unicon strings

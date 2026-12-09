@@ -875,6 +875,7 @@ int checkOpenConsole( FILE *w, char *s );
       int applyeffect(wbp w, struct b_record *rp);
       int drawskybox(wbp w, struct b_record *rp);
       int setskybox(wbp w, struct b_record *rp);
+      int applyshadows(wbp w, struct b_record *rp);
       int add_3dfont(char *fname, int fsize, char ftype);
       int c_traverse(struct b_list *hp, struct descrip * res, int position);
       int cpp_drawstring3d(double x, double y, double z, char *s, char *f,

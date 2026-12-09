@@ -103,6 +103,12 @@
 #ifndef GL_COLOR_ATTACHMENT0
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #endif                                  /* GL_COLOR_ATTACHMENT0 */
+#ifndef GL_DEPTH_ATTACHMENT
+#define GL_DEPTH_ATTACHMENT 0x8D00
+#endif                                  /* GL_DEPTH_ATTACHMENT */
+#ifndef GL_FRAMEBUFFER_COMPLETE
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#endif                                  /* GL_FRAMEBUFFER_COMPLETE */
 #ifndef GL_TEXTURE_MAX_LEVEL
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #endif                                  /* GL_TEXTURE_MAX_LEVEL */
@@ -150,6 +156,7 @@ static void (*gl_GenFramebuffers)(GLsizei, GLuint *);
 static void (*gl_DeleteFramebuffers)(GLsizei, const GLuint *);
 static void (*gl_BindFramebuffer)(GLenum, GLuint);
 static void (*gl_FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
+static GLenum (*gl_CheckFramebufferStatus)(GLenum);
 
 typedef void (*u3db_proc)(void);
 
@@ -199,6 +206,7 @@ static struct {
    {"glDeleteFramebuffers",      (u3db_proc *)&gl_DeleteFramebuffers},
    {"glBindFramebuffer",         (u3db_proc *)&gl_BindFramebuffer},
    {"glFramebufferTexture2D",    (u3db_proc *)&gl_FramebufferTexture2D},
+   {"glCheckFramebufferStatus",  (u3db_proc *)&gl_CheckFramebufferStatus},
    {NULL, NULL}
    };
 
@@ -217,6 +225,7 @@ struct u3db_context {
    GLint texenv, text, tex;
    GLint look, lookamount, lookcolor;
    GLint fog, fogcolor, fogrange;
+   GLint shadow, shadowmat, shadowamount;
    int lightserial;                     /* lights the program has */
    GLuint pprogram;                     /* for particles, or 0 */
    GLint pmv, pproj, ptime, pkind, plife, psize, pspeed, pspread;
@@ -230,6 +239,11 @@ struct u3db_context {
    GLuint sprogram;                     /* for a sky, or 0 */
    GLint sfrustum, srotation, sperspective, stop, shorizon, sbottom;
    GLint stextured;
+   GLuint shadowtex;                    /* the shadow map, or 0 */
+   int shadowsize;
+   GLuint shadowfbo;                    /* draws into it, or 0 */
+   int shadowing;                       /* while it is drawn */
+   GLint shadowdraw, shadowread, shadowview[4];      /* to go back to */
    GLuint vbo;                          /* for vertices drawn once */
    long size, pos;                      /* of vbo, in bytes */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
@@ -292,7 +306,26 @@ static char *u3db_fragmentshader[] = {
    "uniform int u_fog;\n",
    "uniform vec3 u_fogcolor;\n",
    "uniform vec2 u_fogrange;\n",
+   "uniform int u_shadow;\n",          /* light that casts them, + 1 */
+   "uniform mat4 u_shadowmat;\n",
+   "uniform float u_shadowamount;\n",
+   "uniform sampler2D u_shadowmap;\n",
    "out vec4 fragcolor;\n",
+   "float lit(float nl)\n",            /* how much the light reaches */
+   "{\n",
+   "   vec4 s = u_shadowmat * vec4(v_eye, 1.0);\n",
+   "   vec3 p = s.xyz / s.w;\n",
+   "   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 ||\n",
+   "       p.z >= 1.0) return 1.0;\n",
+   "   vec2 t = 1.0 / vec2(textureSize(u_shadowmap, 0));\n",
+   "   float bias = 0.0005 + 0.0015 * (1.0 - nl);\n",
+   "   float sum = 0.0;\n",
+   "   for (int x = -1; x <= 1; x++)\n",
+   "      for (int y = -1; y <= 1; y++)\n",
+   "         sum += p.z - bias > texture(u_shadowmap,\n",
+   "                   p.xy + vec2(x, y) * t).r ? 0.0 : 1.0;\n",
+   "   return 1.0 - u_shadowamount * (1.0 - sum / 9.0);\n",
+   "}\n",
    "void main()\n",
    "{\n",
    "   float len = length(v_normal);\n",
@@ -310,6 +343,8 @@ static char *u3db_fragmentshader[] = {
    "         if (u_look == 2)\n",           /* toon: in bands, none dark */
    "            d = min((floor(nl * u_lookamount) + 1.0) / u_lookamount,\n",
    "                    1.0);\n",
+   "         float sh = u_shadow == i + 1 ? lit(nl) : 1.0;\n",
+   "         d *= sh;\n",
    "         c += u_lightambient[i].rgb * u_material[0].rgb +\n",
    "              d * u_lightdiffuse[i].rgb * u_material[1].rgb;\n",
    "         if (nl > 0.0) {\n",
@@ -317,7 +352,7 @@ static char *u3db_fragmentshader[] = {
    "                           0.0);\n",
    "            float s = u_shininess > 0.0 ? pow(nh, u_shininess) : 1.0;\n",
    "            if (u_look == 2) s = step(0.5, s);\n",
-   "            c += s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
+   "            c += sh * s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
    "            }\n",
    "         }\n",
    "      if (u_look == 3) {\n",            /* rim: glow at the edges */
@@ -753,6 +788,11 @@ void u3db_makecurrent(void *bp)
       gl_EnableVertexAttribArray(2);
       }
    gl_UseProgram(b->program);
+
+   /* SDL binds the window's own framebuffer, which is not to end a
+      shadow pass */
+   if (b->shadowing)
+      gl_BindFramebuffer(GL_FRAMEBUFFER, b->shadowfbo);
 }
 
 /*
@@ -830,6 +870,9 @@ void *u3db_newcontext(void)
    b->fog = gl_GetUniformLocation(p, "u_fog");
    b->fogcolor = gl_GetUniformLocation(p, "u_fogcolor");
    b->fogrange = gl_GetUniformLocation(p, "u_fogrange");
+   b->shadow = gl_GetUniformLocation(p, "u_shadow");
+   b->shadowmat = gl_GetUniformLocation(p, "u_shadowmat");
+   b->shadowamount = gl_GetUniformLocation(p, "u_shadowamount");
 
    /* without it, particles are not drawn, and nothing else changes */
    pp = u3db_program(u3db_pvertexshader, ElemCount(u3db_pvertexshader),
@@ -887,6 +930,7 @@ void *u3db_newcontext(void)
 
    gl_UseProgram(p);
    gl_Uniform1i(b->tex, 0);
+   gl_Uniform1i(gl_GetUniformLocation(p, "u_shadowmap"), 1);
    glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
 
    gl_GenBuffers(1, &b->vbo);
@@ -932,6 +976,8 @@ void u3db_freecontext(void *bp)
          glDeleteTextures(1, &b->edepth);
          glDeleteTextures(2, b->gtex);
          }
+      if (b->shadowtex != 0)
+         glDeleteTextures(1, &b->shadowtex);
       gl_DeleteBuffers(1, &b->vbo);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
@@ -995,12 +1041,22 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
     * on macOS, so a draw without a texture binds a blank one.
     */
    glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
+   if (d->shadow == 0) {
+      gl_ActiveTexture(GL_TEXTURE0 + 1);
+      glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+      gl_ActiveTexture(GL_TEXTURE0);
+      }
    gl_Uniform1i(b->look, d->look);
    gl_Uniform1f(b->lookamount, d->lookamount);
    gl_Uniform3fv(b->lookcolor, 1, d->lookcolor);
    gl_Uniform1i(b->fog, d->fog);
    gl_Uniform3fv(b->fogcolor, 1, d->fogcolor);
    gl_Uniform2fv(b->fogrange, 1, d->fogrange);
+   gl_Uniform1i(b->shadow, d->shadow);
+   if (d->shadow) {
+      gl_UniformMatrix4fv(b->shadowmat, 1, GL_FALSE, d->shadowmat);
+      gl_Uniform1f(b->shadowamount, d->shadowamount);
+      }
 
    if (b->lightserial != d->lightserial) {
       GLint on[U3D_MAXLIGHTS];
@@ -1087,6 +1143,88 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
    glDrawArrays(prim, (GLint)(u3db_stream(b, v, bytes) /
                               sizeof(struct u3d_vertex)), n);
    b->pos += bytes;
+}
+
+/*
+ * u3db_shadowbegin() - draw from now on only depths, into the shadow map,
+ * a texture of size by size kept with the context, as is the framebuffer
+ * that draws into it.  Framebuffers belong to one OpenGL context and are
+ * freed with it.  Returns 0 if it cannot be made.
+ */
+int u3db_shadowbegin(void *bp, int size)
+{
+   struct u3db_context *b = bp;
+   int fresh = 0;
+
+   if (b->shadowsize != size) {
+      if (b->shadowtex == 0)
+         glGenTextures(1, &b->shadowtex);
+      gl_ActiveTexture(GL_TEXTURE0 + 1);
+      glBindTexture(GL_TEXTURE_2D, b->shadowtex);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0,
+                   GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      gl_ActiveTexture(GL_TEXTURE0);
+      b->shadowsize = size;
+      fresh = 1;                        /* attach it again */
+      }
+
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &b->shadowdraw);
+   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &b->shadowread);
+   glGetIntegerv(GL_VIEWPORT, b->shadowview);
+   if (b->shadowfbo == 0) {
+      gl_GenFramebuffers(1, &b->shadowfbo);
+      fresh = 1;
+      }
+   gl_BindFramebuffer(GL_FRAMEBUFFER, b->shadowfbo);
+   if (fresh) {
+      gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                              GL_TEXTURE_2D, b->shadowtex, 0);
+      glDrawBuffer(GL_NONE);
+      glReadBuffer(GL_NONE);
+      }
+   if (gl_CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->shadowdraw);
+      gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->shadowread);
+      gl_DeleteFramebuffers(1, &b->shadowfbo);
+      b->shadowfbo = 0;
+      return 0;
+      }
+   b->shadowing = 1;
+   /* not to be looked up while it is drawn */
+   gl_ActiveTexture(GL_TEXTURE0 + 1);
+   glBindTexture(GL_TEXTURE_2D, 0);
+   gl_ActiveTexture(GL_TEXTURE0);
+   U3DB_VIEWPORT(0, 0, size, size);
+   glClear(GL_DEPTH_BUFFER_BIT);
+   glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+   glEnable(GL_POLYGON_OFFSET_FILL);
+   glPolygonOffset(2.0, 4.0);
+   return 1;
+}
+
+/*
+ * u3db_shadowend() - go back to drawing the frame, with the shadow map
+ * on texture unit 1 for the program to look up.
+ */
+void u3db_shadowend(void *bp)
+{
+   struct u3db_context *b = bp;
+
+   glDisable(GL_POLYGON_OFFSET_FILL);
+   glPolygonOffset(0.0, 0.0);
+   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+   gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->shadowdraw);
+   gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->shadowread);
+   b->shadowing = 0;
+   U3DB_VIEWPORT(b->shadowview[0], b->shadowview[1], b->shadowview[2],
+                 b->shadowview[3]);
+   gl_ActiveTexture(GL_TEXTURE0 + 1);
+   glBindTexture(GL_TEXTURE_2D, b->shadowtex);
+   gl_ActiveTexture(GL_TEXTURE0);
 }
 
 /*

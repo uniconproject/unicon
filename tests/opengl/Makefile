@@ -1,7 +1,8 @@
 #
 # OpenGL 3D tests, on X11 with a display or xvfb-run, as for ../graphics.
-# SDL graphics runs gl3d on SDL's offscreen video driver, whose 3D needs
-# EGL, as on Linux.
+# SDL graphics on Linux runs them the same way, through SDL's X11 video
+# driver, all but fullscreen, which needs a window manager; with no
+# display it runs gl3d on SDL's offscreen driver, whose 3D needs EGL.
 #
 # The tests open 3D windows, subwindows and 2D windows next to them and
 # must run cleanly on any 3D build; gl3d checks 3D drawing by its pixels.
@@ -26,11 +27,14 @@ GLTESTS = $(GL3DTESTS)
 endif
 endif
 
+SDLENV =
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
 ifeq ($(filter Darwin Windows,$(TOS)),)
 TARGETS = gl3d
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+GLTESTS = $(filter-out fullscreen,$(GL3DTESTS))
+SDLENV = SDL_VIDEODRIVER=x11
 endif
 endif
 endif
@@ -38,11 +42,11 @@ endif
 ifneq ($(GLTESTS),)
 ifneq ($(DISPLAY),)
 TARGETS = $(GLTESTS)
-TEST_ENV = $(TIMEOUT)
+TEST_ENV = $(SDLENV) $(TIMEOUT)
 else
 ifneq ($(shell command -v xvfb-run 2>/dev/null),)
 TARGETS = $(GLTESTS)
-TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
+TEST_ENV = $(SDLENV) xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif
 endif

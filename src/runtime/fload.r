@@ -106,11 +106,307 @@ int glue(int, dptr);
 #endif                                  /* COMPILER */
 
 /*
+ * Bare library names: "m" stands for libm.so, the newest libm.so.N,
+ *  libm.dylib, m.dll, libm-N.dll and the like.
+ */
+#if NT
+#define LibSep ";"
+#define LibDirSep "\\"
+#define libncmp _strnicmp
+#else                                   /* NT */
+#define LibSep ":"
+#define LibDirSep "/"
+#define libncmp strncmp
+#endif                                  /* NT */
+
+/*
+ * libvercmp(a, b) -- compare two version numbers part by part:
+ *  "6" < "6.1" < "7" < "10".
+ */
+static int libvercmp(char *a, char *b)
+   {
+   while (*a || *b) {
+      long x = strtol(a, &a, 10), y = strtol(b, &b, 10);
+      if (x != y)
+         return x < y ? -1 : 1;
+      if (*a == '.') a++;
+      if (*b == '.') b++;
+      }
+   return 0;
+   }
+
+/*
+ * libconsider(fname, pre, post, below, best, bestv) -- if file name fname
+ *  is pre, a version number and post, and the version is older than below
+ *  (if below is not empty) and newer than bestv, make fname the best so
+ *  far.
+ */
+static void libconsider(char *fname, char *pre, char *post, char *below,
+                        char *best, char *bestv)
+   {
+   int k = strlen(pre), m = strlen(post), n = strlen(fname), i;
+   char v[64];
+
+   if (n <= k + m || n - k - m >= (int)sizeof(v) || n >= MaxPath ||
+       libncmp(fname, pre, k) != 0 || libncmp(fname + n - m, post, m) != 0 ||
+       !isdigit((unsigned char)fname[k]))
+      return;
+   /*
+    * Only digits and dots between pre and post.  post may start with a
+    * dot, as in ".dylib", so stop before it.
+    */
+   for (i = k; i < n - m; i++)
+      if (!isdigit((unsigned char)fname[i]) && fname[i] != '.')
+         return;
+   memcpy(v, fname + k, n - k - m);
+   v[n - k - m] = '\0';
+   if (below[0] != '\0' && libvercmp(v, below) >= 0)
+      return;
+   if (best[0] == '\0' || libvercmp(v, bestv) > 0) {
+      strcpy(best, fname);
+      strcpy(bestv, v);
+      }
+   }
+
+/*
+ * libscan(dir, pre, post) -- open the newest library in dir whose name
+ *  is pre, a version number and post, such as libm.so.6 for "libm.so."
+ *  and "", or libffi-8.dll for "libffi-" and ".dll".  If the newest does
+ *  not open, such as a linker script or a library for another machine,
+ *  try the next older.
+ */
+static void *libscan(char *dir, char *pre, char *post)
+   {
+   char path[MaxPath], best[MaxPath], bestv[64], below[64];
+   void *handle;
+   int tries;
+
+   if (*dir == '\0' || strlen(dir) + strlen(pre) + strlen(post) + 32 >= MaxPath)
+      return NULL;
+   below[0] = '\0';
+   for (tries = 0; tries < 8; tries++) {
+      best[0] = '\0';
+#if NT
+      {
+      WIN32_FIND_DATAA fd;
+      HANDLE h;
+      snprintf(path, MaxPath, "%s\\%s*%s", dir, pre, post);
+      if ((h = FindFirstFileA(path, &fd)) == INVALID_HANDLE_VALUE)
+         return NULL;
+      do
+         libconsider(fd.cFileName, pre, post, below, best, bestv);
+      while (FindNextFileA(h, &fd));
+      FindClose(h);
+      }
+#else                                   /* NT */
+      {
+      DIR *d;
+      struct dirent *de;
+      if (!(d = opendir(dir)))
+         return NULL;
+      while ((de = readdir(d)) != NULL)
+         libconsider(de->d_name, pre, post, below, best, bestv);
+      closedir(d);
+      }
+#endif                                  /* NT */
+      if (best[0] == '\0' || strlen(dir) + strlen(best) + 2 >= MaxPath)
+         return NULL;
+      strcpy(path, dir);
+      strcat(path, LibDirSep);
+      strcat(path, best);
+      if ((handle = dlopen(path, RTLD_LAZY)) != NULL)
+         return handle;
+      strcpy(below, bestv);
+      }
+   return NULL;
+   }
+
+/*
+ * libtry(dir, file, pre, post) -- open dir/file, or else the newest
+ *  versioned library in dir that libscan() finds.
+ */
+static void *libtry(char *dir, char *file, char *pre, char *post)
+   {
+   char path[MaxPath];
+   void *handle;
+
+   if (*dir == '\0' || strlen(dir) + strlen(file) + 2 >= MaxPath)
+      return NULL;
+   if (file[0]) {
+      strcpy(path, dir);
+      strcat(path, LibDirSep);
+      strcat(path, file);
+      if ((handle = dlopen(path, RTLD_LAZY)) != NULL)
+         return handle;
+      }
+   return libscan(dir, pre, post);
+   }
+
+/*
+ * libtrylist(list, file, pre, post) -- libtry() each directory in a
+ *  search path such as $PATH.
+ */
+static void *libtrylist(char *list, char *file, char *pre, char *post)
+   {
+   char dir[MaxPath], *p, *q;
+   void *handle;
+
+   if (list == NULL)
+      return NULL;
+   for (p = list; *p; p = *q ? q + 1 : q) {
+      q = p + strcspn(p, LibSep);
+      if (q - p > 0 && q - p < MaxPath) {
+         memcpy(dir, p, q - p);
+         dir[q - p] = '\0';
+         if ((handle = libtry(dir, file, pre, post)) != NULL)
+            return handle;
+         }
+      }
+   return NULL;
+   }
+
+/*
+ * loadfunc_bare(name) -- open the library that a bare name, with no
+ *  directory and no suffix, stands for.  The name may have dots, as in
+ *  "glib-2.0".
+ *   Linux and BSD: libm.so, else the newest libm.so.N in LD_LIBRARY_PATH,
+ *     the C library's directory and the usual directories.
+ *     Haiku: the same with LIBRARY_PATH and Haiku's directories;
+ *     "c", "m" and "pthread" stand for libroot.so.
+ *   macOS: libm.dylib, else the newest libm.N.dylib, in the usual places
+ *     and Homebrew's and MacPorts' directories.
+ *   Windows: m.dll, libm.dll, else the newest libm-N.dll or mN.dll along
+ *     PATH, which is where MSYS2 keeps them; "z" is zlib1.dll, and "c"
+ *     and "m" are the C runtime.
+ */
+static void *loadfunc_bare(char *name)
+   {
+   char file[MaxPath], pre[MaxPath];
+   void *handle;
+
+   if (*name == '\0' || strlen(name) + 32 >= MaxPath || strpbrk(name, "/\\:"))
+      return NULL;
+#if NT
+   snprintf(file, MaxPath, "%s.dll", name);
+   if ((handle = dlopen(file, RTLD_LAZY)) != NULL)
+      return handle;
+   snprintf(file, MaxPath, "lib%s.dll", name);
+   if ((handle = dlopen(file, RTLD_LAZY)) != NULL)
+      return handle;
+   /*
+    * Names that follow none of these patterns: zlib is zlib1.dll, and the
+    * C and math libraries are the C runtime that Unicon itself uses.  They
+    * come before the versioned names, which for "c" would take Visual
+    * C++'s c1.dll and c2.dll.
+    */
+   if (!strcmp(name, "z"))
+      return dlopen("zlib1.dll", RTLD_LAZY);
+   if (!strcmp(name, "c") || !strcmp(name, "m")) {
+#host #ifdef _UCRT
+      return dlopen("ucrtbase.dll", RTLD_LAZY);
+#host #else
+      return dlopen("msvcrt.dll", RTLD_LAZY);
+#host #endif
+      }
+   /*
+    * setenv() changes the Windows environment, which the C runtime's
+    * getenv() does not see, so read PATH from Windows.
+    */
+   {
+   char *path = getenv_var("PATH");
+   snprintf(pre, MaxPath, "lib%s-", name);
+   if ((handle = libtrylist(path, "", pre, ".dll")) == NULL)
+      handle = libtrylist(path, "", name, ".dll");
+   free(path);
+   return handle;
+   }
+#elif defined(MacOS)
+   {
+   static char *dirs[] = {"/opt/homebrew/lib", "/usr/local/lib",
+                          "/opt/local/lib", "/usr/lib"};
+   char dir[MaxPath], *p;
+   int i;
+
+   snprintf(file, MaxPath, "lib%s.dylib", name);
+   if ((handle = dlopen(file, RTLD_LAZY)) != NULL)
+      return handle;
+   snprintf(pre, MaxPath, "lib%s.", name);
+   if ((handle = libtrylist(getenv("DYLD_LIBRARY_PATH"), file, pre,
+                            ".dylib")) != NULL)
+      return handle;
+   if ((p = getenv("HOMEBREW_PREFIX")) != NULL && strlen(p) + 5 < MaxPath) {
+      snprintf(dir, MaxPath, "%s/lib", p);
+      if ((handle = libtry(dir, file, pre, ".dylib")) != NULL)
+         return handle;
+      }
+   for (i = 0; i < (int)(sizeof(dirs) / sizeof(dirs[0])); i++)
+      if ((handle = libtry(dirs[i], file, pre, ".dylib")) != NULL)
+         return handle;
+   return NULL;
+   }
+#else                                   /* NT */
+   {
+   /*
+    * lib<name>.so is often missing or a linker script, which dlopen()
+    * cannot use, so look for lib<name>.so.N too.
+    */
+   static char *dirs[] = {"/usr/local/lib", "/usr/lib64", "/lib64",
+                          "/usr/lib", "/lib",            /* Haiku: */
+                          "/boot/system/non-packaged/lib",
+                          "/boot/system/lib"};
+   char dir[MaxPath], *p, *libpath;
+   void *fn = NULL;
+   Dl_info info;
+   int i;
+
+#host #ifdef __HAIKU__
+   libpath = getenv("LIBRARY_PATH");
+   /*
+    * Haiku keeps the C and math libraries, and POSIX threads, in libroot.
+    */
+   if (!strcmp(name, "c") || !strcmp(name, "m") || !strcmp(name, "pthread"))
+      name = "root";
+#host #else
+   libpath = getenv("LD_LIBRARY_PATH");
+#host #endif
+   snprintf(file, MaxPath, "lib%s.so", name);
+   if ((handle = dlopen(file, RTLD_LAZY)) != NULL)
+      return handle;
+   snprintf(pre, MaxPath, "lib%s.so.", name);
+   if ((handle = libtrylist(libpath, "", pre, "")) != NULL)
+      return handle;
+   /*
+    * The C library's directory, such as /usr/lib/x86_64-linux-gnu.  In a
+    * program built without -fPIE, fopen's address is in the program
+    * itself, so ask for the C library's own fopen.
+    */
+#host #ifdef RTLD_NEXT
+   fn = dlsym(RTLD_NEXT, "fopen");
+#host #endif
+   if (fn == NULL)
+      fn = (void *)fopen;
+   if (dladdr(fn, &info) && info.dli_fname &&
+       strlen(info.dli_fname) < MaxPath &&
+       (p = strrchr(strcpy(dir, info.dli_fname), '/')) != NULL) {
+      *p = '\0';
+      if ((handle = libscan(dir, pre, "")) != NULL)
+         return handle;
+      }
+   for (i = 0; i < (int)(sizeof(dirs) / sizeof(dirs[0])); i++)
+      if ((handle = libscan(dirs[i], pre, "")) != NULL)
+         return handle;
+   return NULL;
+   }
+#endif                                  /* NT */
+   }
+
+/*
  * loadfunc_lib(filename) -- open a library, or return the handle that
  *  an earlier call opened.  The caller holds MTX_CURFILE_HANDLE.
  *
  *  A file name with no directory is also looked for in the program's
- *  own directory, and then in the plugins/lib directories.
+ *  own directory.  A bare name such as "m" stands for the system
+ *  library libm.  Then the plugins/lib directories are searched.
  */
 void *loadfunc_lib(char *filename)
    {
@@ -180,6 +476,9 @@ void *loadfunc_lib(char *filename)
          handle = dlopen(path, RTLD_LAZY);
          }
       }
+
+   if (!handle)
+      handle = loadfunc_bare(filename);
 
    /*
     * If not found, look in our plugins/lib directory

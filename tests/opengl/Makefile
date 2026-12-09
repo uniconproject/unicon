@@ -19,7 +19,7 @@ TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 # the tests in the order they run
 GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
-   text3d reopen dyntex texclone mix2d3d fullscreen fov frames
+   text3d reopen dyntex texclone mix2d3d overlay fullscreen fov frames
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
@@ -74,6 +74,6 @@ Clean distclean: cleanpics
 clean: cleanpics
 
 cleanpics:
-	-@rm -f local/*.png
+	-@rm -f local/*.png local/*.gif
 
 .PHONY: cleanpics

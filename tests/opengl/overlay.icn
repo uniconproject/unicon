@@ -1,0 +1,77 @@
+#
+# 2D drawing and pixel reads on a 3D window that is shown on the
+# screen: Pixel(), CopyArea() and WriteImage() see the last frame, 2D
+# drawing goes on top of it, and the next frame replaces that drawing.
+#
+link glsnap
+
+procedure main()
+   local w, h, f, i
+
+   w := open("overlay", "gl", "size=160,120", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "red");   DrawCube(w, -0.6, 0, -3, 0.5)
+   Fg(w, "green"); DrawSphere(w, 0.6, 0, -3, 0.3)
+   check(w, "background", 5, 5, "black")
+   check(w, "red cube", 52, 60, "red")
+   check(w, "green sphere", 112, 60, "green")
+
+   # 2D drawing goes on top of the frame
+   WAttrib(w, "dim=2")
+   Fg(w, "blue"); FillRectangle(w, 0, 0, 30, 30)
+   WAttrib(w, "dim=3")
+   check(w, "2D rectangle", 10, 10, "blue")
+   check(w, "cube under 2D", 52, 60, "red")
+
+   # a copy and a written image show the frame and the rectangle
+   h := open("copy", "g", "size=160,120", "bg=white", "canvas=hidden") |
+      stop("no window")
+   CopyArea(w, h, 0, 0, 160, 120, 0, 0)
+   check(h, "copied rectangle", 10, 10, "blue")
+   # On X11 the frame is on the screen and CopyArea() copies the 2D
+   # canvas, so the cube is not copied there.
+   check(h, "copied cube", 52, 60,
+         if &features == "X Windows" then "black" else "red")
+   f := "local/overlay.gif"
+   WriteImage(w, f) | write("WriteImage failed")
+   i := open("read", "g", "image=" || f, "canvas=hidden") |
+      stop("no image")
+   check(i, "written rectangle", 10, 10, "blue")
+   check(i, "written sphere", 112, 60, "green")
+   close(i); close(h)
+
+   # the next frame replaces the 2D drawing
+   Refresh(w)
+   check(w, "after refresh", 10, 10, "black")
+   check(w, "cube after refresh", 52, 60, "red")
+
+   # a later frame is what is read
+   Fg(w, "yellow"); DrawSphere(w, 0, 0.6, -3, 0.2)
+   check(w, "new sphere", 80, 32, "yellow")
+   snap(w, "overlay")
+end
+
+# is the pixel at x,y of w (nearly) color c?  Lit surfaces are shaded,
+# so only the hue is compared.
+procedure check(w, what, x, y, c)
+   local p, q
+   p := rgb(Pixel(w, x, y, 1, 1))
+   q := rgb(ColorValue(c))
+   write(what, ": ", if near(p, q) then "ok" else Pixel(w, x, y, 1, 1))
+end
+
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l
+end
+procedure near(p, q)
+   local i
+   every i := 1 to 3 do {
+      # a channel that is off must be dark; one that is on must be lit
+      if q[i] = 0 & p[i] > 60 then fail
+      if q[i] = 255 & p[i] < 100 then fail
+      }
+   return
+end

@@ -1,0 +1,54 @@
+#
+# Bare library names with dots and versions: "ffi.dot-1.0" finds the
+# newest versioned file for it that opens along the platform's library
+# path (libffi.dot-1.0.so.N, libffi.dot-1.0.N.dylib or
+# libffi.dot-1.0-N.dll).
+# Haiku's path is LIBRARY_PATH, the other systems' LD_LIBRARY_PATH.
+#
+link ffilib
+
+procedure main()
+   local dir, f, old, new, bad, vars, v, sep, path
+
+   dir := "dotlib"
+   mkdir(dir)
+   if &features == "MS Windows NT" then {
+      old := "libffi.dot-1.0-2.dll"; new := "libffi.dot-1.0-10.dll"
+      bad := "libffi.dot-1.0-11.dll"
+      vars := ["PATH"]; sep := ";"
+      }
+   else if &features == "MacOS" then {
+      old := "libffi.dot-1.0.2.dylib"; new := "libffi.dot-1.0.10.dylib"
+      bad := "libffi.dot-1.0.11.dylib"
+      vars := ["DYLD_LIBRARY_PATH"]; sep := ":"
+      }
+   else {
+      old := "libffi.dot-1.0.so.2"; new := "libffi.dot-1.0.so.10"
+      bad := "libffi.dot-1.0.so.11"
+      vars := ["LD_LIBRARY_PATH", "LIBRARY_PATH"]; sep := ":"
+      }
+   copyfile(ffilib(), dir || "/" || new)
+   # an older and a newer version that are not libraries: the newer one
+   # is tried first and fails, the older one would fail too
+   close(open(dir || "/" || old, "w"))
+   close(open(dir || "/" || bad, "w"))
+   path := chdir() || "/" || dir
+   every setenv(v := !vars, path || (sep || ("" ~== getenv(v)) | ""))
+
+   f := loadfunc("ffi.dot-1.0", "add_int", "int add_int(int, int)")
+   write("add_int ", f(40, 2))
+
+   remove(dir || "/" || old)
+   remove(dir || "/" || new)
+   remove(dir || "/" || bad)
+   rmdir(dir)
+end
+
+procedure copyfile(src, dst)
+   local f, g
+   f := open(src, "ru") | stop("cannot open ", src)
+   g := open(dst, "wu") | stop("cannot create ", dst)
+   writes(g, reads(f, 1000000000))
+   close(f)
+   close(g)
+end

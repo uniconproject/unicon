@@ -1,0 +1,36 @@
+#
+# Pointer arguments and results are external values that remember
+# the declared type.
+#
+link ffilib
+
+procedure main()
+   local c, nxt, s, push, pop, size, v
+
+   c := bind("struct counter *counter_new(int)")(10)
+   write("type ", type(c))
+   nxt := bind("int counter_next(struct counter *)")
+   write("next ", nxt(c), " ", nxt(c), " ", nxt(c))
+   write("none ", try(bind("struct counter *counter_none(void)")))
+   write("null arg ", bind("int is_null_ptr(void *)")(&null))
+   write("non-null arg ", bind("int is_null_ptr(void *)")(c))
+
+   s := bind("stack *stack_new(void)")()
+   push := bind("void stack_push(stack *, double)")
+   pop := bind("double stack_pop(stack *)")
+   size := bind("int stack_size(const stack *)")
+   every push(s, 1 to 3)
+   write("size ", size(s))
+   write("pop ", pop(s), " ", pop(s))
+   write("wrong pointer type ", try(nxt, s))
+   write("wrong pointer type ", try(size, c))
+   write("not a pointer ", try(size, 42))
+   write("not a pointer ", try(size, "stack"))
+
+   v := bind("void *as_void(stack *)")(s)
+   write("void * to stack * ", size(v))
+   write("same pointer ", if v === s then "identical" else "distinct values")
+
+   bind("void counter_free(struct counter *)")(c)
+   bind("void stack_free(stack *)")(s)
+end

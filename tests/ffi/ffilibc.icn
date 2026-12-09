@@ -1,0 +1,29 @@
+#
+# Calls into the system C library and math library (glibc names, so
+# this test runs on Linux only).
+#
+link ffilib
+
+procedure main()
+   local cos, pow, getenv, fopen, fputs, fclose, f, fn
+
+   cos := loadfunc("libm.so.6", "cos", "double cos(double)")
+   pow := loadfunc("libm.so.6", "pow", "double pow(double, double)")
+   write("cos(0) ", cos(0))
+   write("pow(2, 10) ", pow(2, 10))
+   write("strlen ", loadfunc("libc.so.6", "strlen", "size_t strlen(const char *)")("unicon"))
+   getenv := loadfunc("libc.so.6", "getenv", "char *getenv(const char *name)")
+   write("getenv set ", if getenv("PATH") then "yes" else "no")
+   write("getenv unset ", if getenv("NO_SUCH_VARIABLE_FFI") then "yes" else "no")
+
+   fopen := loadfunc("libc.so.6", "fopen", "FILE *fopen(const char *, const char *)")
+   fputs := loadfunc("libc.so.6", "fputs", "int fputs(const char *, FILE *)")
+   fclose := loadfunc("libc.so.6", "fclose", "int fclose(FILE *)")
+   fn := "local/ffilibc.tmp"
+   f := fopen(fn, "w") | stop("fopen failed")
+   fputs("written from C\n", f)
+   fclose(f)
+   write("read back ", read(open(fn)))
+   remove(fn)
+   write("fopen missing ", if fopen("no/such/dir/x", "r") then "yes" else "fails")
+end

@@ -1,0 +1,48 @@
+#
+# Message queue operators on arrays: a plain array becomes a list the
+# first time a value goes in or out, and an array with a C element type
+# stays an array, so the operators give error 220.
+#
+procedure main()
+   local a, t
+   if not (&features == "concurrent threads") then
+      stop("This program requires concurrent threads.")
+
+   a := condvar(array(3, 7))
+   t := thread every (4 to 6) @>> a
+   wait(t)
+   while writes(0 <<@ a, " ")
+   write("size ", *a)
+
+   a := condvar(array(2, 1.5))
+   9 @> a
+   write(<@ a, " ", a[-1], " ", *a)
+
+   a := condvar(array(2, 5, "uint8_t"))
+   write("typed ", try(send, a), " ", try(receive, a), " ",
+         try(receive_wait, a), " ", *a, " ", a[2])
+end
+
+procedure send(L)
+   return 1 @> L
+end
+
+procedure receive(L)
+   return <@ L
+end
+
+procedure receive_wait(L)
+   return 0 <<@ L
+end
+
+procedure try(p, args[])
+   &error := 1
+   if p ! args then {
+      &error := 0
+      return "ok"
+      }
+   if &error = 0 then
+      return "error " || &errornumber
+   &error := 0
+   return "failed"
+end

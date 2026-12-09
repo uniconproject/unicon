@@ -1,0 +1,151 @@
+#
+# Arrays with a C element type: array(n, x, ctype).  Each element takes
+# the C type's size, reads as an integer or real, and a store checks the
+# value; such an array never becomes a list.
+#
+procedure main()
+   local t, a, b, c, L, x
+
+   every t := ["int8_t", -128, 127] | ["uint8_t", 0, 255] |
+         ["signed char", -128, 127] | ["unsigned char", 0, 255] |
+         ["int16_t", -32768, 32767] | ["uint16_t", 0, 65535] |
+         ["short", -32768, 32767] | ["unsigned short", 0, 65535] |
+         ["int32_t", -2147483648, 2147483647] | ["uint32_t", 0, 4294967295] |
+         ["int64_t", -9223372036854775808, 9223372036854775807] |
+         ["uint64_t", 0, 18446744073709551615] | ["_Bool", 0, 1] do {
+      a := array(3, 0, t[1])
+      a[1] := t[2]
+      a[3] := t[3]
+      write(left(t[1], 15), image(a[1]), " ", image(a[2]), " ", image(a[3]),
+            " low ", try(store, a, 2, t[2] - 1),
+            " high ", try(store, a, 2, t[3] + 1))
+      }
+
+   # values that are not integers
+   a := array(2, 5, "uint8_t")
+   write("real ", try(store, a, 1, 2.5), " string ", try(store, a, 1, "x"),
+         " numeric string ", try(store, a, 1, "7"), " ", a[1])
+   write("still an array ", try(put, a, 1), " ", try(push, a, 1), " ",
+         try(pull, a), " ", *a)
+
+   # reals
+   a := array(4, 0.5, "float")
+   a[2] := 1
+   a[3] := 0.1
+   write("float ", a[1], " ", a[2], " ", a[3] = 0.1 | "rounded", " ",
+         try(store, a, 4, "x"))
+   a := array(2, 0.1, "double")
+   write("double ", a[1], " ", a[2] = 0.1)
+
+   # initial values that do not fit
+   write("array init ", try(array, 3, 300, "int8_t"), " ",
+         try(array, 3, "x", "float"), " ", try(array, 3, 1, "char *"), " ",
+         try(array, 3, 1, "struct x"), " ", try(array, 3, 1, "void"))
+
+   # operations on the elements
+   a := array(5, 0, "int16_t")
+   every x := 1 to 5 do a[x] := x * 1000 - 3000
+   every writes(" ", !a); write()
+   every !a +:= 1
+   every writes(" ", !a); write()
+   write("max ", max(a), " min ", min(a), " ?a in a ", member_of(?a, a))
+   write("image ", image(a[2]))
+   b := a[2:4]
+   b[1] := -1
+   write("section ", *b, " ", b[1], " ", b[2], " ", a[2], " ",
+         try(store, b, 1, 40000))
+   c := copy(a)
+   c[5] := 7
+   write("copy ", c[5], " ", a[5], " ", try(store, c, 5, -40000))
+   L := a ||| [1]
+   write("concat ", *L, " ", L[1], " ", L[6])
+   write("reverse ", reverse(a)[1], " sort ", sort(a)[1])
+   write("apply ", f ! a)
+   write("repl ", *repl(a, 2))
+   write("list ", *[: !a :])
+   write("set ", *set(a), " ", *set(array(3, 2)))
+   write("name ", index(name(a[2])), " ", index(name(array(3, 1.5)[3])),
+         " ", index(name(array(3, 1)[1])))
+
+   # a big one, outside the block region
+   a := array(100000, 200, "uint8_t")
+   a[100000] := 7
+   write("big ", *a, " ", a[1], " ", a[100000])
+   a := array(70000, 1.25, "float")
+   write("big float ", a[70000])
+
+   # a small one, also outside the block region
+   a := array(10, 3, "uint16_t")
+   collect()
+   a[10] := 65535
+   write("small ", a[1], " ", a[10])
+
+   # unsigned 64-bit values past the largest word
+   a := array(2, 18446744073709551615, "uint64_t")
+   a[2] -:= 1
+   write("uint64 ", a[1], " ", a[2])
+   every 1 to 3 do {
+      b := array(array(3, 18446744073709551615, "uint64_t"))
+      collect()
+      }
+   write("uint64 to reals ", type(b[1]), " ", b[3])
+
+   # floats: a value too big for a float is an error, not infinity
+   a := array(2, 0.0, "float")
+   write("float ", try(store, a, 1, 1e300), " ", try(store, a, 1, -1e300),
+         " ", try(store, a, 2, 1e30), " ", a[1], " ", a[2] > 1e29)
+
+   # the initial value is checked even for no elements
+   write("empty ", try(array, 0, "x", "int8_t"), " ",
+         try(array, 0, 300, "int8_t"), " ", *array(0, 3, "int8_t"))
+
+   # receiving makes a plain array a list, and refuses a typed one
+   a := array(3, 7)
+   write("receive ", <@ a, " ", *a, " ", a[-1])
+   write("typed receive ", try(receive, array(2, 5, "uint8_t")))
+
+   # sortf() reads an element of each typed array by its C type
+   L := [array(2, -2, "int8_t"), array(2, 2.5, "float"),
+         array(2, 18446744073709551615, "uint64_t"), array(2, 1, "uint16_t")]
+   every a := !sortf(L, 2) do writes(" ", image(a[2]))
+   write()
+   # integers beyond a word keep their order
+   L := [array(1, 18446744073709551615, "uint64_t"), array(1, -1, "int64_t"),
+         array(1, 18446744073709551614, "uint64_t"), array(1, 5, "uint64_t")]
+   every a := !sortf(L, 1) do writes(" ", a[1])
+   write()
+end
+
+procedure receive(L)
+   return <@ L
+end
+
+# the [i] of an element's name, list_N[i]
+procedure index(s)
+   return s ? (tab(upto('[')), tab(0))
+end
+
+procedure store(a, i, v)
+   return a[i] := v
+end
+
+procedure member_of(x, a)
+   return if x = !a then "yes" else "no"
+end
+
+procedure f(x[])
+   return *x
+end
+
+procedure try(p, args[])
+   local x
+   &error := 1
+   if x := p ! args then {
+      &error := 0
+      return "ok"
+      }
+   if &error = 0 then
+      return "error " || &errornumber
+   &error := 0
+   return "failed"
+end

@@ -1964,6 +1964,12 @@ void usdl_gl_viewport(int x, int y, int w, int h)
    glViewport(x * s, y * s, w * s, h * s);
 }
 
+/* x, y, w, h are already framebuffer pixels */
+void usdl_gl_device_viewport(int x, int y, int w, int h)
+{
+   glViewport(x, y, w, h);
+}
+
 void usdl_gl_linewidth(double w)
 {
    w *= uc_get_scale();

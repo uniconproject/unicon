@@ -1442,6 +1442,58 @@ function{1} DrawParticles(argv[argc])
       }
 end
 
+/*
+ * Effect(w, kind, amount, color) - add a pass over the whole frame,
+ * made after everything else is drawn: "bloom" (amount is its strength),
+ * "outline" (its thickness in pixels, in color), "blur" (its radius in
+ * pixels), "grade" (the saturation, tinted by color) or "vignette" (its
+ * strength, towards color).  Null fields give the kind's defaults; with
+ * no kind the effects before it in the display list are taken away.
+ * Only the shader-based renderer draws effects.
+ */
+"Effect(w, kind, amount, color) - add a pass over the whole frame"
+
+function{1} Effect(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_effect")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Effect", 6, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Effect");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      /* a bad field fails here rather than at every redraw */
+      makecurrent(w);
+      if (applyeffect(w, rp) != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      /* the whole frame changes, so it is drawn again */
+      if (w->context->buffermode) {
+         CORE3D(redraw3D(w));
+         }
+      return f;
+      }
+end
+
 #else                                   /* Graphics3D */
 MissingFuncV(DrawTorus)
 MissingFuncV(DrawCube)
@@ -1469,4 +1521,5 @@ MissingFuncV(WSection)
 MissingFuncV(Shading)
 MissingFuncV(Fog)
 MissingFuncV(DrawParticles)
+MissingFuncV(Effect)
 #endif                                  /* Graphics3D */

@@ -14,6 +14,19 @@
 #ifdef U3DCore
 
 /*
+ * In the SDL build glViewport() is a macro that turns Unicon pixels into
+ * framebuffer pixels.  u3db_viewport() is the one call that takes Unicon
+ * pixels.  Every other viewport here is already in framebuffer pixels, so
+ * it goes through usdl_gl_device_viewport() and must not be scaled again.
+ */
+#ifdef SDLGraphics
+#define U3DB_VIEWPORT(x, y, w, h) usdl_gl_device_viewport(x, y, w, h)
+#else                                   /* SDLGraphics */
+#define U3DB_VIEWPORT(x, y, w, h) \
+   glViewport((GLint)(x), (GLint)(y), (GLsizei)(w), (GLsizei)(h))
+#endif                                  /* SDLGraphics */
+
+/*
  * Functions newer than OpenGL 1.1 are looked up by name when the first
  * 3D window opens, so that no extension loading library is needed.  For
  * the same reason nothing newer is expected of the OpenGL header either:
@@ -63,6 +76,36 @@
 #ifndef GL_VERTEX_ARRAY_BINDING
 #define GL_VERTEX_ARRAY_BINDING 0x85B5
 #endif                                  /* GL_VERTEX_ARRAY_BINDING */
+#ifndef GL_TEXTURE0
+#define GL_TEXTURE0 0x84C0
+#endif                                  /* GL_TEXTURE0 */
+#ifndef GL_ACTIVE_TEXTURE
+#define GL_ACTIVE_TEXTURE 0x84E0
+#endif                                  /* GL_ACTIVE_TEXTURE */
+#ifndef GL_DEPTH_COMPONENT24
+#define GL_DEPTH_COMPONENT24 0x81A6
+#endif                                  /* GL_DEPTH_COMPONENT24 */
+#ifndef GL_FRAMEBUFFER
+#define GL_FRAMEBUFFER 0x8D40
+#endif                                  /* GL_FRAMEBUFFER */
+#ifndef GL_READ_FRAMEBUFFER
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#endif                                  /* GL_READ_FRAMEBUFFER */
+#ifndef GL_DRAW_FRAMEBUFFER
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#endif                                  /* GL_DRAW_FRAMEBUFFER */
+#ifndef GL_READ_FRAMEBUFFER_BINDING
+#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
+#endif                                  /* GL_READ_FRAMEBUFFER_BINDING */
+#ifndef GL_DRAW_FRAMEBUFFER_BINDING
+#define GL_DRAW_FRAMEBUFFER_BINDING 0x8CA6
+#endif                                  /* GL_DRAW_FRAMEBUFFER_BINDING */
+#ifndef GL_COLOR_ATTACHMENT0
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#endif                                  /* GL_COLOR_ATTACHMENT0 */
+#ifndef GL_TEXTURE_MAX_LEVEL
+#define GL_TEXTURE_MAX_LEVEL 0x813D
+#endif                                  /* GL_TEXTURE_MAX_LEVEL */
 
 static GLuint (*gl_CreateShader)(GLenum);
 static void (*gl_ShaderSource)(GLuint, GLsizei, const char **, const GLint *);
@@ -96,11 +139,17 @@ static void *(*gl_MapBufferRange)(GLenum, ptrdiff_t, ptrdiff_t, GLbitfield);
 static GLboolean (*gl_UnmapBuffer)(GLenum);
 static void (*gl_DeleteBuffers)(GLsizei, const GLuint *);
 static void (*gl_EnableVertexAttribArray)(GLuint);
+static void (*gl_DisableVertexAttribArray)(GLuint);
 static void (*gl_VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean,
                                       GLsizei, const void *);
 static void (*gl_GenerateMipmap)(GLenum);
 static void (*gl_VertexAttribDivisor)(GLuint, GLuint);
 static void (*gl_DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
+static void (*gl_ActiveTexture)(GLenum);
+static void (*gl_GenFramebuffers)(GLsizei, GLuint *);
+static void (*gl_DeleteFramebuffers)(GLsizei, const GLuint *);
+static void (*gl_BindFramebuffer)(GLenum, GLuint);
+static void (*gl_FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
 
 typedef void (*u3db_proc)(void);
 
@@ -140,10 +189,16 @@ static struct {
    {"glUnmapBuffer",             (u3db_proc *)&gl_UnmapBuffer},
    {"glDeleteBuffers",           (u3db_proc *)&gl_DeleteBuffers},
    {"glEnableVertexAttribArray", (u3db_proc *)&gl_EnableVertexAttribArray},
+   {"glDisableVertexAttribArray",(u3db_proc *)&gl_DisableVertexAttribArray},
    {"glVertexAttribPointer",     (u3db_proc *)&gl_VertexAttribPointer},
    {"glGenerateMipmap",          (u3db_proc *)&gl_GenerateMipmap},
    {"glVertexAttribDivisor",     (u3db_proc *)&gl_VertexAttribDivisor},
    {"glDrawArraysInstanced",     (u3db_proc *)&gl_DrawArraysInstanced},
+   {"glActiveTexture",           (u3db_proc *)&gl_ActiveTexture},
+   {"glGenFramebuffers",         (u3db_proc *)&gl_GenFramebuffers},
+   {"glDeleteFramebuffers",      (u3db_proc *)&gl_DeleteFramebuffers},
+   {"glBindFramebuffer",         (u3db_proc *)&gl_BindFramebuffer},
+   {"glFramebufferTexture2D",    (u3db_proc *)&gl_FramebufferTexture2D},
    {NULL, NULL}
    };
 
@@ -166,6 +221,12 @@ struct u3db_context {
    GLuint pprogram;                     /* for particles, or 0 */
    GLint pmv, pproj, ptime, pkind, plife, psize, pspeed, pspread;
    GLint parea, pdir, pcolor, pfog, pfogcolor, pfogrange;
+   GLuint eprogram;                     /* for effects, or 0 */
+   GLint emode, eamount, ecolor, estep, eproj, ehasdepth, erect;
+   GLuint etex[4], edepth;              /* the frame, and passes over it */
+   GLuint gtex[2];                      /* the glow of bloom, smaller */
+   int ewidth, eheight;                 /* of those textures */
+   GLuint efbo;                         /* draws into them, or 0 */
    GLuint vbo;                          /* for vertices drawn once */
    long size, pos;                      /* of vbo, in bytes */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
@@ -439,6 +500,112 @@ static char *u3db_pfragmentshader[] = {
    };
 
 /*
+ * The effects program draws one pass of an effect over the whole frame,
+ * from a triangle that covers the viewport, made up from the vertex
+ * number alone.  u_mode says which pass: 0 copies, 1 keeps what is
+ * bright at a quarter of the size, 2 blurs along u_step, 3 adds a blurred
+ * glow (bloom), 4 draws outlines where the depth (or, without one, the
+ * brightness) jumps, 5 changes the saturation and tints, and 6 darkens
+ * towards the corners.
+ */
+static char *u3db_evertexshader[] = {
+   "#version 330 core\n",
+   "void main()\n",
+   "{\n",
+   "   int k = gl_VertexID;\n",
+   "   vec2 p = vec2(float((k << 1) & 2), float(k & 2));\n",
+   "   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n",
+   "}\n",
+   };
+
+static char *u3db_efragmentshader[] = {
+   "#version 330 core\n",
+   /* where this pass's viewport sits, so the sample matches that pixel */
+   "uniform vec4 u_rect;\n",
+   "uniform sampler2D u_image;\n",
+   "uniform sampler2D u_glow;\n",
+   "uniform sampler2D u_depth;\n",
+   "uniform int u_mode;\n",
+   "uniform float u_amount;\n",
+   "uniform vec3 u_color;\n",
+   "uniform vec2 u_step;\n",
+   "uniform vec3 u_proj;\n",
+   "uniform int u_hasdepth;\n",
+   "out vec4 fragcolor;\n",
+   "vec2 screenuv()\n",
+   "{\n",
+   "   return (gl_FragCoord.xy - u_rect.xy) / u_rect.zw;\n",
+   "}\n",
+   "float luma(vec3 c)\n",
+   "{\n",
+   "   return dot(c, vec3(0.2126, 0.7152, 0.0722));\n",
+   "}\n",
+   "float dist(vec2 uv)\n",
+   "{\n",
+   "   float z = texture(u_depth, uv).r * 2.0 - 1.0;\n",
+   "   if (u_proj.z != 0.0) return u_proj.y / (z + u_proj.x);\n",
+   "   return z + 2.0;\n",
+   "}\n",
+   "vec3 blur()\n",
+   "{\n",
+   "   vec3 s = vec3(0.0);\n",
+   "   float n = 0.0;\n",
+   "   for (int i = -6; i <= 6; i++) {\n",
+   "      float t = float(i) / 6.0;\n",
+   "      float k = exp(-4.5 * t * t);\n",
+   "      s += k * texture(u_image, screenuv() + u_step * t).rgb;\n",
+   "      n += k;\n",
+   "      }\n",
+   "   return s / n;\n",
+   "}\n",
+   "void main()\n",
+   "{\n",
+   "   vec2 v_uv = screenuv();\n",
+   "   vec3 c = texture(u_image, v_uv).rgb;\n",
+   "   if (u_mode == 1) {\n",           /* the mean of 4 by 4 pixels */
+   "      c = (texture(u_image, v_uv + u_step * vec2(-1.0, -1.0)).rgb +\n",
+   "           texture(u_image, v_uv + u_step * vec2(1.0, -1.0)).rgb +\n",
+   "           texture(u_image, v_uv + u_step * vec2(-1.0, 1.0)).rgb +\n",
+   "           texture(u_image, v_uv + u_step).rgb) * 0.25;\n",
+   "      c *= clamp((luma(c) - 0.6) / 0.4, 0.0, 1.0);\n",
+   "      }\n",
+   "   else if (u_mode == 2)\n",
+   "      c = blur();\n",
+   "   else if (u_mode == 3)\n",
+   "      c += 2.0 * u_amount * texture(u_glow, v_uv).rgb;\n",
+   "   else if (u_mode == 4) {\n",
+   "      vec2 d[4] = vec2[](vec2(1.0, 0.0), vec2(-1.0, 0.0),\n",
+   "                         vec2(0.0, 1.0), vec2(0.0, -1.0));\n",
+   "      float e = 0.0;\n",
+   "      if (u_hasdepth != 0) {\n",
+   "         float z = dist(v_uv);\n",
+   "         for (int i = 0; i < 4; i++) {\n",
+   "            float n = dist(v_uv + d[i] * u_step);\n",
+   "            e = max(e, abs(n - z) / min(n, z));\n",
+   "            }\n",
+   "         e = smoothstep(0.05, 0.15, e);\n",
+   "         }\n",
+   "      else {\n",
+   "         float l = luma(c);\n",
+   "         for (int i = 0; i < 4; i++) {\n",
+   "            vec3 n = texture(u_image, v_uv + d[i] * u_step).rgb;\n",
+   "            e = max(e, abs(luma(n) - l));\n",
+   "            }\n",
+   "         e = smoothstep(0.1, 0.3, e);\n",
+   "         }\n",
+   "      c = mix(c, u_color, e);\n",
+   "      }\n",
+   "   else if (u_mode == 5)\n",
+   "      c = mix(vec3(luma(c)), c, u_amount) * u_color;\n",
+   "   else if (u_mode == 6) {\n",
+   "      float r = length(v_uv - 0.5) / 0.7071;\n",
+   "      c = mix(c, u_color, u_amount * smoothstep(0.35, 1.0, r));\n",
+   "      }\n",
+   "   fragcolor = vec4(clamp(c, 0.0, 1.0), 1.0);\n",
+   "}\n",
+   };
+
+/*
  * u3db_init() - look up the OpenGL functions; 0 if any is missing.  SDL
  * shares one kind of context among all 3D windows and has to make it
  * first; if it is no core profile, there is no point in looking.
@@ -631,6 +798,24 @@ void *u3db_newcontext(void)
       b->pfogrange = gl_GetUniformLocation(pp, "u_fogrange");
       }
 
+   /* without it, effects are not drawn either */
+   pp = u3db_program(u3db_evertexshader, ElemCount(u3db_evertexshader),
+                     u3db_efragmentshader, ElemCount(u3db_efragmentshader));
+   if (pp != 0) {
+      b->eprogram = pp;
+      b->emode = gl_GetUniformLocation(pp, "u_mode");
+      b->eamount = gl_GetUniformLocation(pp, "u_amount");
+      b->ecolor = gl_GetUniformLocation(pp, "u_color");
+      b->estep = gl_GetUniformLocation(pp, "u_step");
+      b->eproj = gl_GetUniformLocation(pp, "u_proj");
+      b->ehasdepth = gl_GetUniformLocation(pp, "u_hasdepth");
+      b->erect = gl_GetUniformLocation(pp, "u_rect");
+      gl_UseProgram(pp);
+      gl_Uniform1i(gl_GetUniformLocation(pp, "u_image"), 0);
+      gl_Uniform1i(gl_GetUniformLocation(pp, "u_glow"), 1);
+      gl_Uniform1i(gl_GetUniformLocation(pp, "u_depth"), 2);
+      }
+
    gl_UseProgram(p);
    gl_Uniform1i(b->tex, 0);
    glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
@@ -669,6 +854,13 @@ void u3db_freecontext(void *bp)
       gl_DeleteProgram(b->program);
       if (b->pprogram != 0)
          gl_DeleteProgram(b->pprogram);
+      if (b->eprogram != 0)
+         gl_DeleteProgram(b->eprogram);
+      if (b->ewidth > 0) {
+         glDeleteTextures(4, b->etex);
+         glDeleteTextures(1, &b->edepth);
+         glDeleteTextures(2, b->gtex);
+         }
       gl_DeleteBuffers(1, &b->vbo);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
@@ -701,7 +893,11 @@ void u3db_canvas(double r, double g, double b)
 
 void u3db_viewport(int width, int height)
 {
+#ifdef SDLGraphics
+   usdl_gl_viewport(0, 0, width, height);
+#else                                   /* SDLGraphics */
    glViewport(0, 0, (GLsizei)width, (GLsizei)height);
+#endif                                  /* SDLGraphics */
 }
 
 void u3db_clear(void)
@@ -884,6 +1080,247 @@ void u3db_particles(void *bp, struct u3d_puff *p, int n, struct u3d_draw *d,
 
    for (i = 0; i < 3; i++)
       gl_VertexAttribDivisor(i, 0);
+   gl_UseProgram(b->program);
+}
+
+/*
+ * The glow of bloom is blurred, so it is made in textures with a quarter of
+ * the width and height of the frame.  A pass has them as U3DB_GLOW and
+ * U3DB_GLOW + 1.
+ */
+#define U3DB_GLOW 4
+#define U3DB_GLOWSIZE(n) (((n) + 3) / 4)
+
+/*
+ * u3db_etexture() - the texture that passes call i.
+ */
+static GLuint u3db_etexture(struct u3db_context *b, int i)
+{
+   return i < U3DB_GLOW ? b->etex[i] : b->gtex[i - U3DB_GLOW];
+}
+
+/*
+ * u3db_etextures() - make the textures of the effects the size of the
+ * frame: four for the frame and the passes over it, one for depth, and
+ * two smaller ones for glow.
+ */
+static void u3db_etextures(struct u3db_context *b, int width, int height)
+{
+   GLuint t;
+   int i;
+
+   if (b->ewidth == width && b->eheight == height)
+      return;
+   if (b->ewidth == 0) {
+      glGenTextures(4, b->etex);
+      glGenTextures(1, &b->edepth);
+      glGenTextures(2, b->gtex);
+      }
+   for (i = 0; i < 7; i++) {
+      t = (i == 6) ? b->edepth : u3db_etexture(b, i);
+      glBindTexture(GL_TEXTURE_2D, t);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                      (i < 6) ? GL_LINEAR : GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                      (i < 6) ? GL_LINEAR : GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      /* only the base level is filled; a higher max level is incomplete */
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+      if (i < 4)
+         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
+                      GL_UNSIGNED_BYTE, NULL);
+      else if (i < 6)
+         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, U3DB_GLOWSIZE(width),
+                      U3DB_GLOWSIZE(height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      NULL);
+      else
+         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height,
+                      0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+      }
+   b->ewidth = width;
+   b->eheight = height;
+}
+
+/*
+ * u3db_epass() - draw one pass of the effects program from texture src
+ * (and glow, for bloom) into texture dst, or into the frame if dst < 0.
+ */
+static void u3db_epass(struct u3db_context *b, GLuint fbo, GLint frame,
+                       GLint *vp, int mode, int src, int glow, int dst,
+                       double amount, float *color, double sx, double sy)
+{
+   GLfloat step[2], c[3], rect[4];
+   int i, w = vp[2], h = vp[3];
+
+   if (dst < 0) {
+      gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
+      U3DB_VIEWPORT(vp[0], vp[1], vp[2], vp[3]);
+      rect[0] = vp[0];
+      rect[1] = vp[1];
+      }
+   else {
+      gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+      gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                              GL_TEXTURE_2D, u3db_etexture(b, dst), 0);
+      if (dst >= U3DB_GLOW) {
+         w = U3DB_GLOWSIZE(w);
+         h = U3DB_GLOWSIZE(h);
+         }
+      U3DB_VIEWPORT(0, 0, w, h);
+      rect[0] = 0;
+      rect[1] = 0;
+      }
+   rect[2] = w;
+   rect[3] = h;
+   gl_Uniform4fv(b->erect, 1, rect);
+   gl_ActiveTexture(GL_TEXTURE0 + 1);
+   glBindTexture(GL_TEXTURE_2D,
+                 glow >= 0 ? u3db_etexture(b, glow) : u3db_blank(b));
+   gl_ActiveTexture(GL_TEXTURE0);
+   glBindTexture(GL_TEXTURE_2D, u3db_etexture(b, src));
+   step[0] = (GLfloat)sx;
+   step[1] = (GLfloat)sy;
+   for (i = 0; i < 3; i++)
+      c[i] = color ? color[i] : 1.0;
+   gl_Uniform1i(b->emode, mode);
+   gl_Uniform1f(b->eamount, (GLfloat)amount);
+   gl_Uniform3fv(b->ecolor, 1, c);
+   gl_Uniform2fv(b->estep, 1, step);
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+/*
+ * u3db_eother() - a texture of the effects other than x and y.
+ */
+static int u3db_eother(int x, int y)
+{
+   int i;
+   for (i = 0; i == x || i == y; i++)
+      ;
+   return i;
+}
+
+/*
+ * u3db_effects() - make the passes of n effects over the frame drawn so
+ * far, given the projection it was drawn with.  The frame is copied into
+ * a texture, and each pass draws into another, the last into the frame
+ * itself, which keeps its depth for whatever is drawn later.
+ */
+void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
+                  double *proj)
+{
+   struct u3db_context *b = bp;
+   GLint vp[4], frame = 0, readbuf = 0, active = 0, tex[3];
+   GLboolean depthtest, blend;
+   GLuint fbo;
+   GLfloat pr[3];
+   int i, w, h, cur, out, a, c, last, hasdepth = 0;
+   double r;
+
+   if (b->eprogram == 0 || n < 1)
+      return;
+   glGetIntegerv(GL_VIEWPORT, vp);
+   w = vp[2];
+   h = vp[3];
+   if (w < 1 || h < 1)
+      return;
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &frame);
+   glGetIntegerv(GL_READ_BUFFER, &readbuf);
+   glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+   for (i = 0; i < 3; i++) {
+      gl_ActiveTexture(GL_TEXTURE0 + i);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex[i]);
+      }
+   depthtest = glIsEnabled(GL_DEPTH_TEST);
+   blend = glIsEnabled(GL_BLEND);
+   while (glGetError() != GL_NO_ERROR)  /* those of others */
+      ;
+
+   /* the frame, and its depth if an outline needs it */
+   u3db_etextures(b, w, h);
+   glReadBuffer(frame == 0 ? GL_BACK : GL_COLOR_ATTACHMENT0);
+   gl_ActiveTexture(GL_TEXTURE0);
+   glBindTexture(GL_TEXTURE_2D, b->etex[0]);
+   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);
+   if (glGetError() != GL_NO_ERROR)
+      n = 0;
+   for (i = 0; i < n; i++)
+      if (fx[i].kind == U3D_OUTLINE) {
+         gl_ActiveTexture(GL_TEXTURE0 + 2);
+         glBindTexture(GL_TEXTURE_2D, b->edepth);
+         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);
+         hasdepth = (glGetError() == GL_NO_ERROR);
+         break;
+         }
+
+   if (b->efbo == 0)
+      gl_GenFramebuffers(1, &b->efbo);
+   fbo = b->efbo;
+   gl_UseProgram(b->eprogram);
+   glDisable(GL_DEPTH_TEST);
+   glDisable(GL_BLEND);
+   for (i = 0; i < 3; i++)
+      gl_DisableVertexAttribArray(i);
+   pr[0] = (GLfloat)proj[10];           /* to tell distances from depths */
+   pr[1] = (GLfloat)proj[14];
+   pr[2] = (proj[11] != 0.0);
+   gl_Uniform3fv(b->eproj, 1, pr);
+   gl_Uniform1i(b->ehasdepth, hasdepth);
+   /* the depth sampler is in the program even when this frame has none */
+   gl_ActiveTexture(GL_TEXTURE0 + 2);
+   glBindTexture(GL_TEXTURE_2D, hasdepth ? b->edepth : u3db_blank(b));
+   gl_ActiveTexture(GL_TEXTURE0);
+
+   cur = 0;
+   for (i = 0; i < n; i++) {
+      last = (i == n - 1);
+      a = u3db_eother(cur, cur);
+      switch (fx[i].kind) {
+      case U3D_BLOOM:                   /* bright parts, blurred, added */
+         c = U3DB_GLOW;
+         r = h / 24.0;
+         u3db_epass(b, fbo, frame, vp, 1, cur, -1, c, 0.0, NULL, 1.0 / w,
+                    1.0 / h);
+         u3db_epass(b, fbo, frame, vp, 2, c, -1, c + 1, 0.0, NULL, r / w,
+                    0.0);
+         u3db_epass(b, fbo, frame, vp, 2, c + 1, -1, c, 0.0, NULL, 0.0,
+                    r / h);
+         out = last ? -1 : a;
+         u3db_epass(b, fbo, frame, vp, 3, cur, c, out, fx[i].amount, NULL,
+                    0.0, 0.0);
+         break;
+      case U3D_BLUR:                    /* across, then up and down */
+         r = fx[i].amount;
+         u3db_epass(b, fbo, frame, vp, 2, cur, -1, a, 0.0, NULL, r / w, 0.0);
+         out = last ? -1 : cur;
+         u3db_epass(b, fbo, frame, vp, 2, a, -1, out, 0.0, NULL, 0.0, r / h);
+         break;
+      default:
+         out = last ? -1 : a;
+         r = fx[i].amount;
+         u3db_epass(b, fbo, frame, vp,
+                    (fx[i].kind == U3D_OUTLINE) ? 4 :
+                    (fx[i].kind == U3D_GRADE) ? 5 : 6,
+                    cur, -1, out, fx[i].amount, fx[i].color, r / w, r / h);
+         break;
+         }
+      cur = out;
+      }
+
+   /* put everything back */
+   gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
+   glReadBuffer(readbuf);
+   U3DB_VIEWPORT(vp[0], vp[1], vp[2], vp[3]);
+   for (i = 2; i >= 0; i--) {
+      gl_ActiveTexture(GL_TEXTURE0 + i);
+      glBindTexture(GL_TEXTURE_2D, tex[i] != 0 ? tex[i] : u3db_blank(b));
+      }
+   gl_ActiveTexture(active);
+   if (depthtest) glEnable(GL_DEPTH_TEST);
+   if (blend) glEnable(GL_BLEND);
+   for (i = 0; i < 3; i++)
+      gl_EnableVertexAttribArray(i);
    gl_UseProgram(b->program);
 }
 

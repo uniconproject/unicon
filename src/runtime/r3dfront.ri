@@ -162,6 +162,8 @@ struct u3d_state {
    struct u3d_emitter *emitters;        /* of DrawParticles() */
    unsigned long walk;                  /* count of redraws */
    int walking;                         /* in the middle of one */
+   struct u3d_effectparams effect[U3D_MAXEFFECTS];      /* of Effect() */
+   int neffects;
    void *backend;
    };
 
@@ -184,6 +186,7 @@ void u3db_draw(void *b, struct u3d_vertex *v, int n, int prim,
 void u3db_teximage(int width, int height, unsigned char *rgb, int update);
 void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
+void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
 unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
                                unsigned char *a);
 void u3db_bindtexture(unsigned int name);
@@ -2669,6 +2672,25 @@ int u3d_particles(long id, struct u3d_emitparams *e)
 }
 
 /*
+ * u3d_effect(fx) - add an effect to the frame being drawn, or with fx
+ * NULL take away those added so far.  Effects are passes over the whole
+ * frame, made when the redraw has drawn everything else, in the order
+ * they come in the display list.  Outside a redraw nothing is done: the
+ * frame they apply to is the next one.
+ */
+void u3d_effect(struct u3d_effectparams *fx)
+{
+   struct u3d_state *st = u3d_cur;
+
+   if (st == NULL || st->pick || !st->walking)
+      return;
+   if (fx == NULL)
+      st->neffects = 0;
+   else if (st->neffects < U3D_MAXEFFECTS)
+      st->effect[st->neffects++] = *fx;
+}
+
+/*
  * u3d_walk(w) - go through the whole display list.
  */
 static int u3d_walk(wbp w)
@@ -2699,6 +2721,7 @@ static int u3d_walk(wbp w)
       st->walk++;
       u3d_freeemitters(st, st->walk - 1);
       st->walking = 1;
+      st->neffects = 0;
       }
 
    if (w->window->funclist.vword.bptr != NULL)
@@ -2724,13 +2747,23 @@ static int u3d_walk(wbp w)
  */
 int u3d_redraw(wbp w)
 {
-   if (u3d_cur == NULL)
+   struct u3d_state *st = u3d_cur;
+   double proj[16];
+   int rv;
+
+   if (st == NULL)
       return Failed;
    u3db_clear();
 
    /* the default viewing volume */
    u3d_projection(w);
-   return u3d_walk(w);
+   memcpy(proj, st->pr[st->prtop], sizeof(proj));
+   rv = u3d_walk(w);
+   if (st->neffects > 0) {
+      u3db_effects(st->backend, st->effect, st->neffects, proj);
+      st->neffects = 0;
+      }
+   return rv;
 }
 
 /*

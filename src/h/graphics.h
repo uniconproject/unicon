@@ -66,6 +66,7 @@
 #define REDRAW_SHADING          0x230
 #define REDRAW_FOG              0x240
 #define REDRAW_PARTICLES        0x250
+#define REDRAW_EFFECT           0x260
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0
@@ -96,6 +97,21 @@ struct u3d_emitparams {
    double area;                         /* radius they start within */
    float color[3];
    double clock;                        /* seconds, or < 0: the real time */
+   };
+
+/* the kinds of Effect(), passes over the finished frame */
+#define U3D_BLOOM       0
+#define U3D_OUTLINE     1
+#define U3D_BLUR        2
+#define U3D_GRADE       3
+#define U3D_VIGNETTE    4
+#define U3D_MAXEFFECTS  16
+
+/* the fields of an Effect() record, with defaults filled in */
+struct u3d_effectparams {
+   int kind;                            /* U3D_BLOOM, ... */
+   double amount;
+   float color[3];
    };
 
 /* aliases for better comprehension */

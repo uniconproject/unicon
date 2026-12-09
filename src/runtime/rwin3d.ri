@@ -17,8 +17,8 @@ int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* 
  * holds the record constructor for that type of primitive.
  * The first field is named "name"; for > 1 field, their names are in
  * an array. If fields > 3, then fields 2-4 are named "x", "y", "z",
- * except for gl_mark, gl_texture, gl_shading and gl_fog, whose field
- * names all come from the array.
+ * except for gl_mark, gl_texture, gl_shading, gl_fog and gl_effect,
+ * whose field names all come from the array.
  */
 struct descrip gl_torus = {D_Null};
 struct descrip gl_cube = {D_Null};
@@ -41,6 +41,7 @@ struct descrip gl_endmark = {D_Null};
 struct descrip gl_shading = {D_Null};
 struct descrip gl_fog = {D_Null};
 struct descrip gl_particles = {D_Null};
+struct descrip gl_effect = {D_Null};
 
 char * gl_torus_fields[] = {"radius1","radius2"};
 char * gl_cube_fields[] = {"length"};
@@ -59,6 +60,7 @@ char * gl_shading_fields[] = {"look", "amount", "color"};
 char * gl_fog_fields[] = {"color", "near", "far"};
 char * gl_particles_fields[] = {"kind", "rate", "burst", "life", "size",
    "speed", "spread", "area", "dx", "dy", "dz", "color", "clock", "emitter"};
+char * gl_effect_fields[] = {"kind", "amount", "color"};
 
 
 /*
@@ -66,7 +68,7 @@ char * gl_particles_fields[] = {"kind", "rate", "burst", "life", "size",
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 37 },           /* number of entries */
+   { 0,                 38 },           /* number of entries */
    { "DrawCube",        REDRAW_CUBE | 4 },
    { "DrawCylinder",    REDRAW_CYLINDER | 6},
    { "DrawDisk",        REDRAW_DISK | 7 },
@@ -78,6 +80,7 @@ stringint redraw3Dnames[] = {
    { "DrawSphere",      REDRAW_SPHERE | 4 },
    { "DrawString3d",    REDRAW_DRAWSTRING3D | 3},
    { "DrawTorus",       REDRAW_TORUS | 5},
+   { "Effect",          REDRAW_EFFECT },
    { "EndMark",         REDRAW_ENDMARK},
    { "Fg",              REDRAW_FG},
    { "FillPolygon",     REDRAW_FILLPOLYGON },
@@ -221,6 +224,8 @@ dptr rec_structor3d(char *name)
    else if (!strcmp(name, "gl_particles"))
       return rec_structinate(&gl_particles, "gl_particles", 19,
                              gl_particles_fields);
+   else if (!strcmp(name, "gl_effect"))
+      return rec_structnamed(&gl_effect, "gl_effect", 5, gl_effect_fields);
 #endif                                  /* Graphics3D */
 
    return 0;

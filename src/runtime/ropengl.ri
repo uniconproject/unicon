@@ -1492,6 +1492,10 @@ int traversefunctionlist(wbp w)
             if (drawparticles(w, rp) != Succeeded)
                goto free_v_and_fail;
             break;
+         case REDRAW_EFFECT:
+            if (applyeffect(w, rp) != Succeeded)
+               goto free_v_and_fail;
+            break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
             if (is:integer(d) && IntVal(d)==1) {
@@ -2751,6 +2755,58 @@ int drawparticles(wbp w, struct b_record *rp)
    CORE3D(drawn = u3d_particles(IntVal(r->fields[18]), &e));
    if (drawn && e.burst > 0)            /* not used up by picking */
       MakeInt(0, &r->fields[7]);
+   return Succeeded;
+}
+
+/*
+ * The kinds of Effect(), and what their null fields stand for.
+ */
+static struct {
+   char *name;
+   double amount;
+   float color[3];
+   } u3d_effects[] = {
+   { "bloom",    1.0,  {1, 1, 1} },     /* strength */
+   { "outline",  1.0,  {0, 0, 0} },     /* thickness in pixels */
+   { "blur",     2.0,  {1, 1, 1} },     /* radius in pixels */
+   { "grade",    1.25, {1, 1, 1} },     /* saturation, and a tint */
+   { "vignette", 0.5,  {0, 0, 0} },     /* strength */
+   };
+
+/*
+ * applyeffect(w, rp) - add the effect of an Effect() record to the frame
+ * being drawn.  A null kind takes away the effects before it.  Fails if
+ * a field is not valid.  Only the shader-based renderer draws effects.
+ */
+int applyeffect(wbp w, struct b_record *rp)
+{
+   tended struct b_record *r = rp;
+   tended struct descrip d;
+   tended char *s;
+   struct u3d_effectparams fx;
+   int k;
+
+   d = r->fields[2];
+   if (is:null(d)) {
+      CORE3D(u3d_effect(NULL));
+      return Succeeded;
+      }
+   if (!cnv:C_string(d, s))
+      return Failed;
+   for (k = 0; k < ElemCount(u3d_effects); k++)
+      if (!strcmp(s, u3d_effects[k].name))
+         break;
+   if (k == ElemCount(u3d_effects))
+      return Failed;
+   fx.kind = k;
+   fx.amount = u3d_effects[k].amount;
+   memcpy(fx.color, u3d_effects[k].color, sizeof(fx.color));
+   if (pfield(&r->fields[3], &fx.amount, 0.0) == Failed)
+      return Failed;
+   d = r->fields[4];
+   if (!is:null(d) && getcolor3d(w, &d, fx.color) == Failed)
+      return Failed;
+   CORE3D(u3d_effect(&fx));
    return Succeeded;
 }
 

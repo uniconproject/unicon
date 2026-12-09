@@ -1,0 +1,31 @@
+# An empty expression () that stands as a statement compiles to no
+# code (icont tcode.c, N_Slist), so a release assert costs nothing.
+# These check that dropping it changes no result.
+
+procedure f()
+   ()
+   return "f"
+end
+
+procedure g()
+   ();
+   ()
+   fail
+end
+
+procedure main()
+   local x
+   write("a")
+   ()
+   write("b")
+   every write({ (); 1 to 3 })
+   x := { 1; () }
+   write(image(x))
+   x := { (); 2 }
+   write(image(x))
+   write(f())
+   write(image(g()) | "g failed")
+   if 1 = 1 then () else write("wrong branch")
+   every 1 to 2 do ()
+   write("done")
+end

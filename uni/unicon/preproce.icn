@@ -15,6 +15,11 @@
 
 # This preprocessor comes to Unicon courtesy of Bob Alexander, its author.
 # It was obtained from the Jcon distribution, with minimal edits.
+#
+# The translator and the parser both use this file. A program that links
+# it declares the globals parsingErrors, comp and fset, the record
+# ParseError and, to accept $C blocks, the procedure CIncludesParser;
+# uni/parser/parserglobals.icn does so for the parser.
 
 #
 # a_Global declarations of variables in the preprocessor "object"
@@ -24,7 +29,7 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_word_chars,preproc_nest_level,preproc_include_name,
         preproc_include_set,preproc_print_filename,preproc_command,
         preproc_err_count, preproc_dollar_or_pound, preproc_fun_table,
-        preproc_fmacro_parse_error
+        preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed
 
 record preproc_fmacro(params, body)
 
@@ -130,7 +135,7 @@ procedure preprocessor(fname,predefined_syms)
         nonpunctuation := &letters ++ &digits ++ ' \t\f\r'
     }
 
-    preproc_new(fname,predefined_syms)
+    preproc_new(fname,predefined_syms) | fail
 
     while line := preproc_read() do line ? {
         preproc_space()
@@ -157,16 +162,39 @@ end
 # Open an include file only if it exists.  open() treats a missing name
 # that has * or ? in it as a pattern and hands it to a shell, so an
 # $include in source text must not reach open() unless it names a file.
+# A link is followed when it names a regular file. A device is not
+# opened: the next read would not finish. preproc_open_max, when set,
+# is the largest file this caller will open.
 #
 procedure preproc_open(fname)
-   stat(fname) | fail
-   return open(fname)
+   local path, st
+   path := preproc_regular(fname) | fail
+   st := stat(path) | fail
+   if \preproc_open_max & st.size > preproc_open_max then fail
+   return open(path)
+end
+
+# path if it is a regular file, or a link to one. A device fails.
+procedure preproc_regular(path)
+   local st, target, i
+   every 1 to 8 do {
+      st := stat(path) | fail
+      if st.mode[1] == "-" then return path
+      st.mode[1] == "l" | fail
+      target := readlink(path) | fail
+      if not (target[1] == "/" | (*target >= 3 & target[2] == ":" & target[3] == "/")) then {
+         every i := find("/", path)
+         target := (path[1:\i] | ".") || "/" || target
+         }
+      path := target
+      }
 end
 
 #
 # a_Initializes the preprocessor "object".
 #
 procedure preproc_new(fname,predefined_syms)
+   preproc_open_failed := &null
    if type(fname) == "list" then {
       preproc_file := fname
       preproc_include_set := set([type(fname)])
@@ -176,9 +204,16 @@ procedure preproc_new(fname,predefined_syms)
       if fname == "_stdin.icn" then
          preproc_file := &input
       else
-      # Normal file execution
-      preproc_file := open(fname) |
-         stop(&progname, ": cannot open ", image(fname))
+      # Normal file execution. A file that does not open is an error for
+      # the caller to report: the parser must not stop its program.
+      preproc_file := open(fname) | {
+         preproc_open_failed := fname
+         preproc_err_count := 1
+         /parsingErrors := []
+         push(parsingErrors,
+              ParseError(0, &progname || ": cannot open " || image(fname)))
+         fail
+         }
 
       preproc_include_set := set([fname])
       preproc_filename := preproc_include_name := fname

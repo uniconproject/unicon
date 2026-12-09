@@ -300,7 +300,8 @@ procedure iconc_yyparse(fname, tmplist)
    every yyin ||:= preprocessor(fname, uni_predefs) do
       yyin ||:= "\n"
    if preproc_err_count > 0 then {
-      every pe := !parsingErrors do {
+      # only this file's errors: they are in front of earlier ones
+      every pe := parsingErrors[1 to preproc_err_count] do {
          write(&errout, pe.errorMessage)
          }
       istop()     # force error exit (abruptly)
@@ -683,7 +684,8 @@ procedure unicon(argv)
          yyin := ""
          every yyin ||:= preprocessor(yyfilename, uni_predefs) do yyin ||:= "\n"
          if preproc_err_count > 0 then {
-            every pe := !parsingErrors do {
+            # only this file's errors: they are in front of earlier ones
+            every pe := parsingErrors[1 to preproc_err_count] do {
                write(&errout, pe.errorMessage)
                }
             istop()     # force error exit (abruptly)

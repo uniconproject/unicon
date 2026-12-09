@@ -14,7 +14,7 @@ UCFILES= unicon.icn unigram.icn unilex.icn tree.icn preproce.icn idol.u unix.icn
 
 # Files from this dir that (for now) we copy into lib/ for use by external
 # programs.  Long term, need to reconcile with or replace by stuff in parser/
-LIBFILES= ../lib/unilex.u ../lib/tree.u
+LIBFILES= ../lib/unilex.u ../lib/tree.u ../lib/preproce.u
 
 all: unicon $(WUNICONTARGET)
 unicon $(UNICONEXE): nocc.icn $(U) $(LIBFILES)
@@ -58,6 +58,9 @@ tree.u : tree.icn
 
 tokens.u : tokens.icn ytab_h.icn
 	$(ICONT) $(UFLAGS) -c tokens
+
+../lib/preproce.u: preproce.u
+	$(CP) preproce.u ../lib
 
 preproce.u : preproce.icn
 	$(ICONT) $(UFLAGS) -c preproce

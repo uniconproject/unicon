@@ -1,0 +1,21 @@
+# A sky behind a small scene: a gradient, or with a second argument,
+# the panorama in that image file.
+procedure main(args)
+   local w
+   w := open("skybox", "gl", "size=480,270", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "fovangle=60",
+      "light0=on, diffuse white; position 0,1,1")   # from above
+   Eye(w, 0, 0.5, 6, 0, 1.2, 0)
+   if /args[2] then
+      Skybox(w, "deep sky blue", "light orange", "dark olive green")
+   else
+      Skybox(w, args[2]) | stop("cannot read ", args[2])
+   Fg(w, "diffuse dark green")
+   DrawPolygon(w, -4, -1, 4, 4, -1, 4, 4, -1, -4, -4, -1, -4)
+   Fg(w, "diffuse red"); DrawSphere(w, -1.6, 0, 0, 0.8)
+   Fg(w, "diffuse light blue"); DrawCube(w, 1.6, 0, 0, 1.2)
+   Refresh(w)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

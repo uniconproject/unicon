@@ -1496,6 +1496,10 @@ int traversefunctionlist(wbp w)
             if (applyeffect(w, rp) != Succeeded)
                goto free_v_and_fail;
             break;
+         case REDRAW_SKYBOX:
+            if (drawskybox(w, rp) != Succeeded)
+               goto free_v_and_fail;
+            break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
             if (is:integer(d) && IntVal(d)==1) {
@@ -2808,6 +2812,88 @@ int applyeffect(wbp w, struct b_record *rp)
       return Failed;
    CORE3D(u3d_effect(&fx));
    return Succeeded;
+}
+
+/*
+ * drawskybox(w, rp) - draw the sky of a Skybox() record behind what is
+ * drawn: a panorama texture if the texture field holds one, or else
+ * colors from top through horizon to bottom.  A null horizon is the top
+ * color paled, and a null bottom the horizon.  Fails if a field is not
+ * valid.  Only the shader-based renderer draws a sky.
+ */
+int drawskybox(wbp w, struct b_record *rp)
+{
+   tended struct b_record *r = rp;
+   tended struct descrip d;
+   struct u3d_skyparams sky;
+   wdp wd = w->context->display;
+   C_integer h;
+   int i;
+
+   memset(&sky, 0, sizeof(sky));
+   d = r->fields[5];
+   if (!is:null(d)) {
+      if (!cnv:C_integer(d, h) || h < 0 || h >= wd->ntextures)
+         return Failed;
+      sky.texture = wd->stex[h].texName;
+      }
+   else {
+      d = r->fields[2];
+      if (is:null(d) || getcolor3d(w, &d, sky.top) == Failed)
+         return Failed;
+      for (i = 0; i < 3; i++)
+         sky.horizon[i] = sky.top[i] + 0.6 * (1.0 - sky.top[i]);
+      d = r->fields[3];
+      if (!is:null(d) && getcolor3d(w, &d, sky.horizon) == Failed)
+         return Failed;
+      memcpy(sky.bottom, sky.horizon, sizeof(sky.bottom));
+      d = r->fields[4];
+      if (!is:null(d) && getcolor3d(w, &d, sky.bottom) == Failed)
+         return Failed;
+      }
+   CORE3D(u3d_skybox(&sky));
+   return Succeeded;
+}
+
+/*
+ * setskybox(w, rp) - a new Skybox() record: if its top field is the
+ * record of a Texture(), or not a color but the name of an image file,
+ * that is the panorama; its texture handle goes into the texture field
+ * and top becomes null.  Then the sky is drawn.  Fails if the image
+ * cannot be read or a field is not valid.
+ */
+int setskybox(wbp w, struct b_record *rp)
+{
+   tended struct b_record *r = rp;
+   tended struct descrip d;
+   tended char *s;
+   wcp wc = w->context;
+   float c[3];
+   int saved, n;
+
+   d = r->fields[2];
+   if (is:record(d)) {
+      if (!cnv:C_string(BlkD(d, Record)->fields[0], s) || strcmp(s, "Texture"))
+         return Failed;
+      r->fields[5] = BlkD(d, Record)->fields[2];
+      r->fields[2] = nulldesc;
+      }
+   else if (!is:null(d) && getcolor3d(w, &d, c) == Failed) {
+      if (!cnv:C_string(d, s))
+         return Failed;
+      saved = wc->curtexture;
+      n = wc->display->ntextures;
+      if (lookup_texture_byname(w, s, strlen(s), 1, -1) == Failed)
+         return Failed;
+      MakeInt(wc->curtexture, &r->fields[5]);
+      r->fields[2] = nulldesc;
+      wc->curtexture = saved;
+      if (saved >= 0 && saved < n)
+         bindtexture(w, saved);
+      else                              /* -1: there was none */
+         bindtexname(0);
+      }
+   return drawskybox(w, r);
 }
 
 /*

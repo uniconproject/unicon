@@ -227,6 +227,9 @@ struct u3db_context {
    GLuint gtex[2];                      /* the glow of bloom, smaller */
    int ewidth, eheight;                 /* of those textures */
    GLuint efbo;                         /* draws into them, or 0 */
+   GLuint sprogram;                     /* for a sky, or 0 */
+   GLint sfrustum, srotation, sperspective, stop, shorizon, sbottom;
+   GLint stextured;
    GLuint vbo;                          /* for vertices drawn once */
    long size, pos;                      /* of vbo, in bytes */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
@@ -606,6 +609,57 @@ static char *u3db_efragmentshader[] = {
    };
 
 /*
+ * The sky program fills what nothing has been drawn on with the sky: a
+ * triangle that covers the window at the far plane, where the depth
+ * test lets it through only where the depth is still that of a cleared
+ * window.  Each pixel's direction from the eye picks its color, from
+ * the panorama texture or from the three colors of a gradient.
+ */
+static char *u3db_svertexshader[] = {
+   "#version 330 core\n",
+   "uniform vec4 u_frustum;\n",
+   "uniform mat3 u_rotation;\n",
+   "uniform int u_perspective;\n",
+   "out vec3 v_dir;\n",
+   "void main()\n",
+   "{\n",
+   "   int k = gl_VertexID;\n",
+   "   vec2 p = vec2(float((k << 1) & 2), float(k & 2)) * 2.0 - 1.0;\n",
+   "   vec3 e = vec3(0.0, 0.0, -1.0);\n",
+   "   if (u_perspective != 0)\n",
+   "      e = vec3((p + u_frustum.zw) / u_frustum.xy, -1.0);\n",
+   "   v_dir = transpose(u_rotation) * e;\n",
+   "   gl_Position = vec4(p, 1.0, 1.0);\n",
+   "}\n",
+   };
+
+static char *u3db_sfragmentshader[] = {
+   "#version 330 core\n",
+   "in vec3 v_dir;\n",
+   "uniform vec3 u_top;\n",
+   "uniform vec3 u_horizon;\n",
+   "uniform vec3 u_bottom;\n",
+   "uniform int u_textured;\n",
+   "uniform sampler2D u_texture;\n",
+   "out vec4 fragcolor;\n",
+   "void main()\n",
+   "{\n",
+   "   vec3 d = normalize(v_dir);\n",
+   "   vec3 c;\n",
+   "   if (u_textured != 0) {\n",
+   "      vec2 t = vec2(atan(d.x, -d.z) / 6.2831853 + 0.5,\n",
+   "                    asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5);\n",
+   "      c = textureLod(u_texture, t, 0.0).rgb;\n",
+   "      }\n",
+   "   else if (d.y >= 0.0)\n",
+   "      c = mix(u_horizon, u_top, sqrt(d.y));\n",
+   "   else\n",
+   "      c = mix(u_horizon, u_bottom, sqrt(-d.y));\n",
+   "   fragcolor = vec4(c, 1.0);\n",
+   "}\n",
+   };
+
+/*
  * u3db_init() - look up the OpenGL functions; 0 if any is missing.  SDL
  * shares one kind of context among all 3D windows and has to make it
  * first; if it is no core profile, there is no point in looking.
@@ -798,7 +852,22 @@ void *u3db_newcontext(void)
       b->pfogrange = gl_GetUniformLocation(pp, "u_fogrange");
       }
 
-   /* without it, effects are not drawn either */
+   /* nor without these */
+   pp = u3db_program(u3db_svertexshader, ElemCount(u3db_svertexshader),
+                     u3db_sfragmentshader, ElemCount(u3db_sfragmentshader));
+   if (pp != 0) {
+      b->sprogram = pp;
+      b->sfrustum = gl_GetUniformLocation(pp, "u_frustum");
+      b->srotation = gl_GetUniformLocation(pp, "u_rotation");
+      b->sperspective = gl_GetUniformLocation(pp, "u_perspective");
+      b->stop = gl_GetUniformLocation(pp, "u_top");
+      b->shorizon = gl_GetUniformLocation(pp, "u_horizon");
+      b->sbottom = gl_GetUniformLocation(pp, "u_bottom");
+      b->stextured = gl_GetUniformLocation(pp, "u_textured");
+      gl_UseProgram(pp);
+      gl_Uniform1i(gl_GetUniformLocation(pp, "u_texture"), 0);
+      }
+
    pp = u3db_program(u3db_evertexshader, ElemCount(u3db_evertexshader),
                      u3db_efragmentshader, ElemCount(u3db_efragmentshader));
    if (pp != 0) {
@@ -856,6 +925,8 @@ void u3db_freecontext(void *bp)
          gl_DeleteProgram(b->pprogram);
       if (b->eprogram != 0)
          gl_DeleteProgram(b->eprogram);
+      if (b->sprogram != 0)
+         gl_DeleteProgram(b->sprogram);
       if (b->ewidth > 0) {
          glDeleteTextures(4, b->etex);
          glDeleteTextures(1, &b->edepth);
@@ -1080,6 +1151,61 @@ void u3db_particles(void *bp, struct u3d_puff *p, int n, struct u3d_draw *d,
 
    for (i = 0; i < 3; i++)
       gl_VertexAttribDivisor(i, 0);
+   gl_UseProgram(b->program);
+}
+
+/*
+ * u3db_skybox() - draw a sky where nothing has been drawn yet, as seen
+ * with the matrices of d.
+ */
+void u3db_skybox(void *bp, struct u3d_draw *d, struct u3d_skyparams *sky)
+{
+   struct u3db_context *b = bp;
+   GLfloat frustum[4], rot[9];
+   GLint depthfunc = GL_LESS, tex = 0;
+   GLboolean blend;
+   int i;
+
+   if (b->sprogram == 0)
+      return;
+   frustum[0] = d->proj[0];
+   frustum[1] = d->proj[5];
+   frustum[2] = d->proj[8];
+   frustum[3] = d->proj[9];
+   for (i = 0; i < 3; i++) {
+      rot[i] = d->mv[i];
+      rot[3 + i] = d->mv[4 + i];
+      rot[6 + i] = d->mv[8 + i];
+      }
+
+   gl_UseProgram(b->sprogram);
+   gl_Uniform4fv(b->sfrustum, 1, frustum);
+   gl_UniformMatrix3fv(b->srotation, 1, GL_FALSE, rot);
+   gl_Uniform1i(b->sperspective, d->proj[11] != 0.0);
+   gl_Uniform3fv(b->stop, 1, sky->top);
+   gl_Uniform3fv(b->shorizon, 1, sky->horizon);
+   gl_Uniform3fv(b->sbottom, 1, sky->bottom);
+   gl_Uniform1i(b->stextured, sky->texture != 0);
+   if (sky->texture != 0) {
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+      glBindTexture(GL_TEXTURE_2D, sky->texture);
+      }
+
+   glGetIntegerv(GL_DEPTH_FUNC, &depthfunc);
+   blend = glIsEnabled(GL_BLEND);
+   glDepthFunc(GL_LEQUAL);
+   glDepthMask(GL_FALSE);
+   glDisable(GL_BLEND);
+   for (i = 0; i < 3; i++)
+      gl_DisableVertexAttribArray(i);
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   for (i = 0; i < 3; i++)
+      gl_EnableVertexAttribArray(i);
+   if (blend) glEnable(GL_BLEND);
+   glDepthMask(GL_TRUE);
+   glDepthFunc(depthfunc);
+   if (sky->texture != 0)
+      glBindTexture(GL_TEXTURE_2D, tex);
    gl_UseProgram(b->program);
 }
 

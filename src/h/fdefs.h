@@ -443,6 +443,7 @@ FncDef(fetch,2)
   FncDefV(Fog)
   FncDefV(DrawParticles)
   FncDefV(Effect)
+  FncDefV(Skybox)
 
   FncDefV(array)
 

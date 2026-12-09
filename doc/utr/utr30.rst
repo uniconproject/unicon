@@ -79,7 +79,8 @@ first step is a few built-in looks and fog, set from Unicon with
 with no shader code in the program, particles for smoke,
 fire and sparks (:ref:`section 7.9 <sec-particles>`), and
 effects over the whole frame, such as bloom and outlines
-(:ref:`section 7.10 <sec-effects>`). Shader code of the
+(:ref:`section 7.10 <sec-effects>`), and a sky behind the scene
+(:ref:`section 7.11 <sec-skybox>`). Shader code of the
 program's own comes only if built-in effects fall short
 (:ref:`section 13 <sec-future>`).
 
@@ -919,6 +920,65 @@ graphics context and made again when the window changes size.
 The fixed-function renderer keeps the records but draws no
 effects.
 
+.. _sec-skybox:
+
+7.11 Skybox
+-----------
+
+A scene in the open needs a sky behind it, one that turns with
+the view but never comes nearer. ``Skybox()`` adds one to the
+display list:
+
+::
+
+   Skybox(W, top, horizon, bottom)   # record gl_skybox
+   Skybox(W, s)                      # s an image file or Texture()
+
+With colors, the sky goes from ``top``, straight up, through
+``horizon`` to ``bottom``, straight down. A null ``horizon`` is
+the top color paled, and a null ``bottom`` is the horizon. With
+the name of an image file, or the record that ``Texture()``
+returned, the image is drawn all around as a panorama: its width
+goes once around, and its height from straight down to straight
+up, the usual equirectangular layout. The record has the fields
+``top``, ``horizon``, ``bottom`` and ``texture``; for a panorama,
+``top`` is null and ``texture`` holds the texture. Changing a
+field shows at the next redraw.
+
+::
+
+   Skybox(W, "sky blue")                       # a clear day
+   Skybox(W, "black", "dark blue", "black")    # space
+   Skybox(W, "clouds.jpg")                     # a photographed sky
+
+The sky lies behind everything, wherever the record is in the
+list: it covers only the pixels that nothing else has drawn.
+Moving the eye does not move it; turning the view turns it.
+Fog does not reach it, and picking ignores it. If the list holds
+more than one sky, the last one shows. ``Skybox()`` fails on an
+image it cannot read or a color it cannot parse.
+
+The program below puts a gradient sky behind a small scene, or
+the panorama in the image file that its second argument names.
+``utr30/pano.png`` is such a panorama, 1024 by 512 pixels: a
+range of hills under an evening sky.
+
+.. literalinclude:: utr30/skybox.icn
+   :language: unicon
+
+.. figure:: utr30/skybox.png
+
+   The gradient sky, left, and the panorama, right.
+
+The backend draws one triangle that covers the window, with a
+fourth small shader program, at the far end of the depth range
+and with the depth test passing only where the depth is still
+the cleared one. Each pixel turns its place on the screen into
+a direction through the projection and the rotation of the
+view, and picks its color from that direction: by height for the
+colors, or by longitude and latitude in the panorama. The
+fixed-function renderer keeps the records but draws no sky.
+
 .. _sec-contexts:
 
 8. Contexts per window system
@@ -1095,6 +1155,9 @@ programs.
 - **Effects.** Only the shader-based renderer draws
   ``Effect()``; the fixed-function one draws the frame without
   them (:ref:`section 7.10 <sec-effects>`).
+- **Skybox.** Only the shader-based renderer draws
+  ``Skybox()``; the fixed-function one draws no sky
+  (:ref:`section 7.11 <sec-skybox>`).
 
 What programs can observe stays the same: the display list,
 matrix and light semantics, attribute values, matrix stack
@@ -1119,7 +1182,7 @@ with a message.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Seven tests are new:
+drawing by the pixels it reads back. Eight tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1174,6 +1237,14 @@ drawing by the pixels it reads back. Seven tests are new:
   the corners, that bloom spreads light around a white sphere on
   black, and the values that are refused; with the
   fixed-function renderer, that the frame is drawn as it is.
+- ``skybox`` reads a column of pixels down the window. With
+  ``UNICON3D=core`` it checks that a gradient goes from its top
+  color to a paler horizon, that ``bottom`` colors the lower
+  half, that a sphere in front hides the sky, that a sky put
+  after the sphere in the list still stays behind it, and that a
+  panorama read from an image file is red above and blue below;
+  with the fixed-function renderer, that no sky is drawn. With
+  both it checks the values that are refused.
 
 12.2 What has been checked where
 --------------------------------

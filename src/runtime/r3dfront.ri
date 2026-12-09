@@ -187,6 +187,7 @@ void u3db_teximage(int width, int height, unsigned char *rgb, int update);
 void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
 void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
+void u3db_skybox(void *b, struct u3d_draw *d, struct u3d_skyparams *sky);
 unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
                                unsigned char *a);
 void u3db_bindtexture(unsigned int name);
@@ -2688,6 +2689,22 @@ void u3d_effect(struct u3d_effectparams *fx)
       st->neffects = 0;
    else if (st->neffects < U3D_MAXEFFECTS)
       st->effect[st->neffects++] = *fx;
+}
+
+/*
+ * u3d_skybox(sky) - draw a sky behind everything, as seen from the eye
+ * of the modelview matrix.  It covers only what nothing has been drawn
+ * on, so it may come anywhere in the display list.
+ */
+void u3d_skybox(struct u3d_skyparams *sky)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_draw d;
+
+   if (st == NULL || st->pick)
+      return;
+   u3d_setdraw(&d, st->mv[st->mvtop], 0);
+   u3db_skybox(st->backend, &d, sky);
 }
 
 /*

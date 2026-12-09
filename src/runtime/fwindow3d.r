@@ -1494,6 +1494,61 @@ function{1} Effect(argv[argc])
       }
 end
 
+/*
+ * Skybox(w, top, horizon, bottom) - draw a sky behind the scene, in
+ * colors that go from top, overhead, through horizon to bottom, below.
+ * A null horizon is the top color paled, and a null bottom the horizon.
+ * Skybox(w, s) with s the name of an image file, or the record of a
+ * Texture(), draws that image all around instead, as a panorama: its
+ * width goes once around and its height from straight down to straight
+ * up.  The texture field of the record holds the texture.  Only the
+ * shader-based renderer draws a sky.
+ */
+"Skybox(w, top, horizon, bottom) - draw a sky behind the scene"
+
+function{1} Skybox(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      wcp wc;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      wc = w->context;
+      if (argc - warg < 1) runerr(103);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_skybox")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Skybox", 6, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Skybox");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+      rp->fields[5] = nulldesc;
+
+      /* a bad field fails here rather than at every redraw */
+      makecurrent(w);
+      if (setskybox(w, rp) != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      if (wc->buffermode)
+         swapbuffers(w, 0);
+      return f;
+      }
+end
+
 #else                                   /* Graphics3D */
 MissingFuncV(DrawTorus)
 MissingFuncV(DrawCube)
@@ -1522,4 +1577,5 @@ MissingFuncV(Shading)
 MissingFuncV(Fog)
 MissingFuncV(DrawParticles)
 MissingFuncV(Effect)
+MissingFuncV(Skybox)
 #endif                                  /* Graphics3D */

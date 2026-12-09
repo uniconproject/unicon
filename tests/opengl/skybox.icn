@@ -1,0 +1,104 @@
+#
+# Skies (Skybox), checked by the pixels at the top and bottom of the
+# window and behind a sphere.  Only the shader-based renderer
+# (UNICON3D=core) draws a sky; the fixed-function renderer leaves the
+# background as it is.
+#
+procedure main()
+   local w, canvas, core, s, t, row, col, file, g
+
+   core := getenv("UNICON3D") == "core"
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("skybox", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 0, 5, 0, 0, 0)
+
+   s := Skybox(w, "blue")
+   write("fields: ", image(s.top), " ", image(s.horizon), " ",
+         image(s.bottom), " ", image(s.texture))
+
+   # blue overhead, paler at the horizon, as pale below
+   col := readcol(w, 2)
+   result("gradient", create if \core then
+             blue(col[1]) & pale(col[60], col[1]) & pale(col[120], col[1])
+          else black(col[1]) & black(col[120]))
+
+   # the bottom color, and a sphere drawn after the sky hides it
+   s.bottom := "dark green"
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, 0, 1)
+   col := readcol(w, 80)
+   result("bottom", create if \core then green(col[120]) else black(col[120]))
+   result("hidden", create red(col[60]))
+
+   # a sky drawn after the sphere does not cover it
+   EraseArea(w)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, 0, 1)
+   Skybox(w, "blue")
+   col := readcol(w, 80)
+   result("behind", create red(col[60]) &
+          (if \core then blue(col[1]) else black(col[1])))
+
+   # a panorama, red above and blue below, from an image file
+   file := "skybox-pano.gif"
+   g := open("pano", "g", "size=64,32", "canvas=hidden") |
+      stop("no 2D window: ", &errortext)
+   Fg(g, "red"); FillRectangle(g, 0, 0, 64, 16)
+   Fg(g, "blue"); FillRectangle(g, 0, 16, 64, 16)
+   WriteImage(g, file) | stop("cannot write ", file)
+   close(g)
+   EraseArea(w)
+   t := Skybox(w, file)
+   col := readcol(w, 2)
+   result("panorama", create integer(t.texture) & /t.top &
+          (if \core then red(col[1]) & blue(col[120])
+           else black(col[1])))
+   remove(file)
+
+   write(if Skybox(w, "no-such-sky.gif") then "missing image drawn"
+         else "missing image fails")
+   write(if Skybox(w, "blue", "no-such-color") then "bad color drawn"
+         else "bad color fails")
+end
+
+procedure readcol(w, x)
+   local l
+   Refresh(w)
+   l := []
+   every put(l, rgb(Pixel(w, x, 0, 1, 120)))
+   return l
+end
+
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+procedure black(p)
+   if p[1] + p[2] + p[3] < 30 then return
+end
+
+procedure blue(p)
+   if p[3] > 150 & p[1] < 80 & p[2] < 80 then return
+end
+
+# bluish, and less saturated than q
+procedure pale(p, q)
+   if p[3] > 150 & p[1] > q[1] + 20 & p[2] > q[2] + 20 then return
+end
+
+procedure green(p)
+   if p[2] > p[1] + 20 & p[2] > p[3] + 20 then return
+end
+
+procedure red(p)
+   if p[1] > 100 & p[2] < 60 & p[3] < 60 then return
+end

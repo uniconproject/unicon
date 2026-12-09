@@ -67,6 +67,7 @@
 #define REDRAW_FOG              0x240
 #define REDRAW_PARTICLES        0x250
 #define REDRAW_EFFECT           0x260
+#define REDRAW_SKYBOX           0x270
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0
@@ -112,6 +113,12 @@ struct u3d_effectparams {
    int kind;                            /* U3D_BLOOM, ... */
    double amount;
    float color[3];
+   };
+
+/* the fields of a Skybox() record: colors, or a texture */
+struct u3d_skyparams {
+   float top[3], horizon[3], bottom[3];
+   unsigned int texture;                /* OpenGL name of a panorama, or 0 */
    };
 
 /* aliases for better comprehension */

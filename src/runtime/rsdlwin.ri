@@ -4448,7 +4448,8 @@ void sdl_gl_swap(wbp w)
    wsp ws = w->window;
    if (ws->gl && ws->pix) {
       usdl_gl_show(ws->gl, ws->pix, 0, 0);
-      present(ws, 0);
+      /* unlike a 2D draw, a 3D frame is finished: show every one */
+      present(ws, 1);
       }
    }
 

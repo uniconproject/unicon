@@ -7098,6 +7098,14 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
   fi
 fi
 
+# Held until after the last test that runs a program. AC_CFLAG keeps a flag
+# it accepts, and AC_CHECK_SIZEOF then runs an instrumented binary. One linked
+# with -lnsl can spin in AddressSanitizer's SEGV handler, so configure never
+# returns. The third argument restores CFLAGS and remembers the flag instead.
+san_cflags=
+san_cxxflags=
+san_ldflags=
+
 if test x"$asan" = x"yes" ; then
   {
 	ac_ext=c
@@ -7126,6 +7134,9 @@ then :
 
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
+
+				CFLAGS="$ac_c_flag_save"
+				san_cflags="$san_cflags -fsanitize=address"
 
 
 else $as_nop
@@ -7172,6 +7183,9 @@ then :
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
+				CXXFLAGS="$ac_cxx_flag_save"
+				san_cxxflags="$san_cxxflags -fsanitize=address"
+
 
 else $as_nop
 
@@ -7189,7 +7203,14 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	}
-  LDFLAGS="$LDFLAGS -fsanitize=address"
+  san_ldflags="$san_ldflags -fsanitize=address"
+  # gcc 12's libasan places its shadow for a limited ASLR range. A PIE
+  # executable that lands outside that range loops in AddressSanitizer's
+  # SEGV handler at startup (DEADLYSIGNAL). -no-pie holds the executable at
+  # a fixed address. PLUGIN_LDFLAGS drops this flag for shared libraries.
+  case $host_os in
+    linux*) san_ldflags="$san_ldflags -no-pie" ;;
+  esac
 fi
 
 if test x"$tsan" = x"yes" ; then
@@ -7220,6 +7241,9 @@ then :
 
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
+
+				CFLAGS="$ac_c_flag_save"
+				san_cflags="$san_cflags -fsanitize=thread"
 
 
 else $as_nop
@@ -7266,6 +7290,9 @@ then :
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
+				CXXFLAGS="$ac_cxx_flag_save"
+				san_cxxflags="$san_cxxflags -fsanitize=thread"
+
 
 else $as_nop
 
@@ -7283,7 +7310,7 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	}
-  LDFLAGS="$LDFLAGS -fsanitize=thread"
+  san_ldflags="$san_ldflags -fsanitize=thread"
 
 printf "%s\n" "#define ThreadSanitizer 1" >>confdefs.h
 
@@ -7317,6 +7344,9 @@ then :
 
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
+
+				CFLAGS="$ac_c_flag_save"
+				san_cflags="$san_cflags -fsanitize=memory"
 
 
 else $as_nop
@@ -7363,6 +7393,9 @@ then :
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
+				CXXFLAGS="$ac_cxx_flag_save"
+				san_cxxflags="$san_cxxflags -fsanitize=memory"
+
 
 else $as_nop
 
@@ -7380,7 +7413,7 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	}
-  LDFLAGS="$LDFLAGS -fsanitize=memory"
+  san_ldflags="$san_ldflags -fsanitize=memory"
 fi
 
 if test x"$hwasan" = x"yes" ; then
@@ -7411,6 +7444,9 @@ then :
 
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
+
+				CFLAGS="$ac_c_flag_save"
+				san_cflags="$san_cflags -fsanitize=hwaddress"
 
 
 else $as_nop
@@ -7457,6 +7493,9 @@ then :
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
+				CXXFLAGS="$ac_cxx_flag_save"
+				san_cxxflags="$san_cxxflags -fsanitize=hwaddress"
+
 
 else $as_nop
 
@@ -7474,7 +7513,7 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	}
-  LDFLAGS="$LDFLAGS -fsanitize=hwaddress"
+  san_ldflags="$san_ldflags -fsanitize=hwaddress"
 fi
 
 if test x"$ubsan" = x"yes" ; then
@@ -7505,6 +7544,9 @@ then :
 
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
+
+				CFLAGS="$ac_c_flag_save"
+				san_cflags="$san_cflags -fsanitize=undefined"
 
 
 else $as_nop
@@ -7551,6 +7593,9 @@ then :
 			{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
+				CXXFLAGS="$ac_cxx_flag_save"
+				san_cxxflags="$san_cxxflags -fsanitize=undefined"
+
 
 else $as_nop
 
@@ -7568,7 +7613,7 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	}
-  LDFLAGS="$LDFLAGS -fsanitize=undefined"
+  san_ldflags="$san_ldflags -fsanitize=undefined"
 fi
 
 if test x"$warn" = x"yes" ; then
@@ -8579,14 +8624,16 @@ then :
 
 fi
 
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for gethostbyname in -lnsl" >&5
-printf %s "checking for gethostbyname in -lnsl... " >&6; }
-if test ${ac_cv_lib_nsl_gethostbyname+y}
+# libc already provides gethostbyname on Linux. Linking -lnsl there pulls in
+# libnsl and libtirpc; an AddressSanitizer executable linked with those
+# libraries can spin in the sanitizer's SEGV handler. Solaris still gets -lnsl.
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing gethostbyname" >&5
+printf %s "checking for library containing gethostbyname... " >&6; }
+if test ${ac_cv_search_gethostbyname+y}
 then :
   printf %s "(cached) " >&6
 else $as_nop
-  ac_check_lib_save_LIBS=$LIBS
-LIBS="-lnsl  $LIBS"
+  ac_func_search_save_LIBS=$LIBS
 cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 
@@ -8602,23 +8649,40 @@ return gethostbyname ();
   return 0;
 }
 _ACEOF
-if ac_fn_c_try_link "$LINENO"
+for ac_lib in '' nsl
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
 then :
-  ac_cv_lib_nsl_gethostbyname=yes
-else $as_nop
-  ac_cv_lib_nsl_gethostbyname=no
+  ac_cv_search_gethostbyname=$ac_res
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext conftest.$ac_ext
-LIBS=$ac_check_lib_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_nsl_gethostbyname" >&5
-printf "%s\n" "$ac_cv_lib_nsl_gethostbyname" >&6; }
-if test "x$ac_cv_lib_nsl_gethostbyname" = xyes
+    conftest$ac_exeext
+  if test ${ac_cv_search_gethostbyname+y}
 then :
-  printf "%s\n" "#define HAVE_LIBNSL 1" >>confdefs.h
+  break
+fi
+done
+if test ${ac_cv_search_gethostbyname+y}
+then :
 
-  LIBS="-lnsl $LIBS"
+else $as_nop
+  ac_cv_search_gethostbyname=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_gethostbyname" >&5
+printf "%s\n" "$ac_cv_search_gethostbyname" >&6; }
+ac_res=$ac_cv_search_gethostbyname
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
 
 fi
 
@@ -10854,6 +10918,10 @@ printf "%s\n" "#define HAVE_MMAP 1" >>confdefs.h
 fi
 rm -f conftest.mmap conftest.txt
 
+# Last test that runs a program. Instrument the build itself from here on.
+CFLAGS="$CFLAGS $san_cflags"
+CXXFLAGS="$CXXFLAGS $san_cxxflags"
+LDFLAGS="$LDFLAGS $san_ldflags"
 ac_fn_c_check_func "$LINENO" "msync" "ac_cv_func_msync"
 if test "x$ac_cv_func_msync" = xyes
 then :

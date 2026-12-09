@@ -1,0 +1,48 @@
+#
+# zcrc.icn -- zlib from Unicon: CRC-32 of files, and a compress round trip.
+# Shows $C library declarations, strings as input bytes, and typed arrays
+# as output buffers and out-parameters.
+#
+$C
+"z" {
+   char *zlibVersion(void),
+   unsigned long crc32(unsigned long crc, const char *buf, unsigned len),
+   unsigned long compressBound(unsigned long n),
+   int compress2(unsigned char dest[], unsigned long destlen[],
+                 const char *src, unsigned long n, int level) as zcompress,
+   int uncompress(unsigned char dest[], unsigned long destlen[],
+                  const unsigned char src[], unsigned long n) as zuncompress
+}
+$Cend
+
+procedure main(args)
+   local fname, f, s, crc, dest, dlen, back, blen, t
+   write("zlib ", zlibVersion())
+   every fname := !args do {
+      f := open(fname, "ru") | { write(&errout, fname, ": cannot open"); next }
+      crc := 0
+      while s := reads(f, 65536) do crc := crc32(crc, s, *s)
+      close(f)
+      write(right(hex8(crc), 8), "  ", fname)
+      }
+
+   s := repl("Unicon calls C. ", 4096)
+   dest := array(compressBound(*s), 0, "unsigned char")
+   dlen := array(1, *dest, "unsigned long")      # in: room, out: bytes used
+   zcompress(dest, dlen, s, *s, 9) = 0 | stop("compress failed")
+   write(*s, " bytes compress to ", dlen[1])
+
+   back := array(*s, 0, "unsigned char")
+   blen := array(1, *back, "unsigned long")
+   zuncompress(back, blen, dest, dlen[1]) = 0 | stop("uncompress failed")
+   t := ""
+   every t ||:= char(back[1 to blen[1]])
+   write("round trip ", if t == s then "ok" else "FAILED")
+end
+
+procedure hex8(n)
+   local s
+   s := ""
+   every 1 to 8 do { s := "0123456789abcdef"[n % 16 + 1] || s; n /:= 16 }
+   return s
+end

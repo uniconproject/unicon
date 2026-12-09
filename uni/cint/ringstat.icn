@@ -1,0 +1,44 @@
+#
+# ringstat.icn -- C that keeps a pointer to a Unicon array between calls.
+# An array with a C element type never moves, so C attaches to it once
+# and then fills it on every call, and Unicon reads the samples without
+# any copying.  The same pattern serves audio buffers, vertex arrays and
+# memory-mapped device data.
+#
+$C
+#include <math.h>
+static double *ring;
+static int size, at;
+
+void ring_attach(double buf[], int n) { ring = buf; size = n; at = 0; }
+
+/* store n samples of a slow sine wave plus a ramp */
+void ring_feed(int n)
+{
+   static long tick;
+   for (; n > 0; n--, tick++) {
+      ring[at] = sin(tick * 0.05) + tick * 0.001;
+      at = (at + 1) % size;
+      }
+}
+$Cend
+
+procedure main()
+   local buf, i, sum, hi
+   buf := array(64, 0.0, "double")     # stays where it is, always
+   ring_attach(buf, *buf)
+   every i := 1 to 5 do {
+      ring_feed(200)
+      every 1 to 2000 do list(50)      # make garbage: collections happen
+      collect()
+      sum := 0.0; hi := buf[1]
+      every sum +:= !buf
+      every hi <:= !buf
+      write("round ", i, ": mean ", fixed(sum / *buf), " max ", fixed(hi))
+      }
+end
+
+# r to three places
+procedure fixed(r)
+   return integer(r * 1000 + (if r < 0 then -0.5 else 0.5)) / 1000.0
+end

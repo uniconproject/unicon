@@ -1,0 +1,38 @@
+#
+# zpack.icn -- inline C that calls a library.  The C in a $C block is
+# linked against every library that the file's $C blocks name, so the
+# "z" block lets packed_size() call zlib, and "z" {} would do the same
+# with no declarations.  This needs zlib's header (zlib1g-dev, zlib-devel).
+#
+$C
+#include <stdlib.h>
+#include <zlib.h>
+"z" {
+   const char *zlibVersion(void)
+}
+
+/* the bytes that s packs to, or -1 */
+long packed_size(const char *s, long n)
+{
+   uLongf out = compressBound(n);
+   Bytef *buf = malloc(out);
+   int rc;
+   if (buf == NULL)
+      return -1;
+   rc = compress(buf, &out, (const Bytef *)s, n);
+   free(buf);
+   return rc == Z_OK ? (long)out : -1;
+}
+$Cend
+
+procedure main(args)
+   local s, f
+   write("zlib ", zlibVersion())
+   every s := "Unicon " | repl("Unicon calls C. ", 1000) do
+      write(*s, " bytes pack to ", packed_size(s, *s))
+   every f := open(!args, "ru") do {
+      s := reads(f, -1) | ""
+      close(f)
+      write(*s, " bytes of a file pack to ", packed_size(s, *s))
+      }
+end

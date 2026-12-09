@@ -1,0 +1,51 @@
+#
+# mandel.icn -- inline C for the inner loop, Unicon for everything else.
+# Each thread computes rows of the Mandelbrot set in C.  The other
+# threads keep running (and collecting) while one is in C; each row is
+# an array of bytes that C fills.
+#
+$C
+void mandel_row(unsigned char row[], int w, double x0, double dx,
+                double y, int maxit)
+{
+   int i, n;
+   for (i = 0; i < w; i++) {
+      double cr = x0 + i * dx, zr = 0, zi = 0, t;
+      for (n = 0; n < maxit && zr * zr + zi * zi < 4.0; n++) {
+         t = zr * zr - zi * zi + cr;
+         zi = 2 * zr * zi + y;
+         zr = t;
+         }
+      row[i] = n * 9 / maxit;          /* 0..9 */
+      }
+}
+$Cend
+
+global rows
+
+procedure main(args)
+   local w, h, nthreads, L, k, y, row, shades
+   w := integer(args[1]) | 72
+   h := integer(args[2]) | 24
+   nthreads := integer(args[3]) | 4
+   rows := list(h)
+   L := []
+   every k := 0 to nthreads - 1 do
+      put(L, thread band(k, nthreads, w, h))
+   every wait(!L)
+   shades := " .:-=+*#%@"
+   every row := !rows do {
+      every writes(shades[!row + 1])
+      write()
+      }
+end
+
+# rows k, k+n, k+2n, ... : each thread stores into its own slots of rows
+procedure band(k, n, w, h)
+   local y, row
+   every y := k to h - 1 by n do {
+      row := array(w, 0, "unsigned char")
+      mandel_row(row, w, -2.2, 3.2 / w, -1.2 + 2.4 * y / (h - 1), 60)
+      rows[y + 1] := row
+      }
+end

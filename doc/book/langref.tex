@@ -1900,6 +1900,34 @@ argument number \texttt{i} within co-expression \texttt{C}.
 
 \bigskip
 \hrule\vspace{0.1cm}
+\index{array}
+\noindent
+{\bf array(i, x, s:\&null) : list } \hfill {\bf create array}
+
+\noindent
+\index{array()}\texttt{array(i,x)} creates a list of \texttt{i}
+copies of the integer or real \texttt{x}, stored as one block of words
+or of doubles. It works like a list until a value of another type is
+stored in it or it changes size, when it turns into an ordinary list.
+\texttt{array(i,x,s)} gives the elements the C type named by the
+string \texttt{s}, such as \texttt{"uint8\_t"}, \texttt{"int16\_t"},
+\texttt{"unsigned short"}, \texttt{"float"} or \texttt{"double"}: each
+element takes that type's size, reads as an integer or real, and a
+value that is not a number of that type or does not fit in it is
+run-time error 101 (102 for \texttt{float} and \texttt{double}). Such an
+array never turns into a list: \texttt{put()}, \texttt{push()} and the
+other functions that change its size are error 220. Its sections and
+copies keep its type; \texttt{|||}, \texttt{repl()}, \texttt{sort()} and
+the like give ordinary lists. A type that is not a C number type is
+error 205. Arrays go to C functions bound by \texttt{loadfunc()} in
+place when their element type matches the parameter's. Every array
+that \texttt{array()} makes is kept outside the block region from the
+start and never moves, so C code may keep a pointer to its elements;
+arrays made by \texttt{list(n, 0)} and other ways stay in the block
+region and are copied when C gets them.
+
+\bigskip
+\hrule\vspace{0.1cm}
 \index{asin}
 \noindent
 {\bf asin(real) : real } \hfill {\bf arc sine}
@@ -2706,14 +2734,56 @@ region sizes.
 \bigskip\hrule\vspace{0.1cm}
 \index{loadfunc}
 \noindent
-{\bf loadfunc(s, s) : procedure } \hfill {\bf load C function}
+{\bf loadfunc(s, s, s:\&null) : procedure } \hfill {\bf load C function}
 
 \noindent
 \index{load!C function}\texttt{loadfunc(filename,funcname)} dynamically
 loads a compiled C function from the object library file given by
 \texttt{filename}. \texttt{funcname} must be a specially written
 interface function that handles Icon data representations and calling
-conventions.
+conventions. While it runs, other threads cannot collect garbage, unless
+it brackets a stretch that uses no Unicon value, such as a long wait,
+with the \texttt{icall.h} macros \texttt{LeaveRuntime()} and
+\texttt{EnterRuntime()}. A \texttt{filename} with no directory is also looked for
+in the directory of the running program. A bare name, with no
+directory and no suffix, names a system library: \texttt{"m"} finds
+\texttt{libm.so} or else the newest \texttt{libm.so.}\textit{N} in
+the library directories, \texttt{libm.dylib} or the newest
+\texttt{libm.}\textit{N}\texttt{.dylib} on macOS (Homebrew's and
+MacPorts' directories included), or \texttt{m.dll},
+\texttt{libm.dll} or the newest \texttt{libm-}\textit{N}\texttt{.dll}
+or \texttt{m}\textit{N}\texttt{.dll} along the \texttt{PATH} on
+Windows, where \texttt{"z"} is also \texttt{zlib1.dll} and
+\texttt{"c"} and \texttt{"m"} are the C runtime. On Haiku
+\texttt{"c"}, \texttt{"m"} and \texttt{"pthread"} find
+\texttt{libroot.so}. A bare name may have dots, as in
+\texttt{"glib-2.0"}.
+
+\index{foreign function interface}\texttt{loadfunc(filename,funcname,prototype)}
+loads any C function, given its C \texttt{prototype}, such as
+\texttt{"double hypot(double, double)"}, and returns a procedure that
+converts its arguments to C, calls the function through libffi and
+converts the result back. Parameter names and the function's own name
+in the prototype are optional. Integer types of any width convert to
+and from integers (error 101 out of range; \texttt{\_Bool} takes 0 and
+1); \texttt{float} and \texttt{double} to and from reals (error 102 for
+a value too big for a \texttt{float}); \texttt{char *} to and from strings
+(a NULL result fails); a pointer to a numeric type, or an array of one,
+takes a list or an array, which is passed in place where the element type
+matches and copied in and back otherwise (\texttt{const} skips the
+copy back); any other pointer is an external value tagged with its
+type, and \&null passes NULL (a NULL result fails). Missing arguments
+are \&null and extra ones are ignored. A prototype that cannot be used
+is error 205, and \&errortext says why. Other threads
+run and collect garbage during the call; arrays outside the block
+region (see \texttt{array()}) are passed in place and cannot become
+lists until the call returns, and other arrays get a copy. A prototype
+cannot take a variable number of arguments, a structure by value, a
+pointer to a pointer filled in by C, or a pointer to a function, so C
+cannot call back into Unicon; a little C in a \$C block can wrap such
+a function. A \texttt{char *} result is copied up to its first NUL
+byte. This form is available when \texttt{\&features} includes
+\texttt{"foreign function interface"}.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{localnames}
@@ -5014,6 +5084,21 @@ replaced by the \textit{text} within the current file. Note that
 \index{include}The named file is inserted into the compilation in place
 of the \$include line.
 
+A file whose name ends in \texttt{.c} or \texttt{.h} is C, not Unicon
+source. A \texttt{.c} file is read as if it were the C of a \$C
+block: each function in it that is not \texttt{static} becomes a
+procedure. A \texttt{.h} file defines its constants: each
+\texttt{\#define} whose value is one literal or an earlier constant,
+and each \texttt{enum} member, as if by \$define, unless the program
+has already defined the name. Anything under \texttt{\#if},
+\texttt{\#ifdef} or \texttt{\#ifndef}, other than the header's include
+guard, is left out, and so are expressions, casts and macros with
+arguments. When the \texttt{.c} file of the same name is beside the
+header, each function prototype in the header also becomes a procedure
+and the \texttt{.c} file is built into the library. A C file is looked
+for beside the source file, then where \$include looks, and a header
+also where the C compiler looks for headers.
+
 \bigskip\hrule\vspace{0.1cm}
 \noindent
 {\bf \$ifdef symbol } \hfill {\bf conditional compilation}
@@ -5048,6 +5133,44 @@ supplied text as a message.
 The subsequent lines of code are treated by the compiler as commencing
 from line \textit{number} in the file \textit{filename} or the current
 file if no filename is given.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \$C } \hfill {\bf C functions}
+\linebreak
+{\textbf \$Cend } \hfill {\bf end of C functions}
+
+\noindent
+\index{C functions}The lines up to \$Cend declare C functions to call
+from Unicon, through the three-argument form of \texttt{loadfunc()}.
+Each one becomes a procedure that loads its function on its first
+call. A line such as
+
+\iconcode{
+./mylib.so \{ int add(int, int), double scale(double *v, int n) as sc \}
+}%iconcode
+
+\noindent
+declares functions in a shared library; \texttt{as} gives the
+procedure another name. A bare library name is quoted, as in
+\texttt{"m" \{ double cbrt(double) \}}. The rest of the block is C source: each
+function in it that is not \texttt{static} becomes a procedure too. A
+function written as \texttt{int f(int argc, descriptor argv[])} gets
+the Unicon values themselves, as for the two-argument
+\texttt{loadfunc()}, and its C sees \texttt{icall.h}. A declaration may
+also name a \texttt{.c} or \texttt{.o} file. The translator compiles a
+source file's C, with the C compiler named by the environment variable
+\texttt{CC} or else the one that built Unicon, into a library named
+after the source file (\texttt{prog.icn} gives \texttt{prog-c.so}, or
+\texttt{prog-c.dll} on Windows) in the directory of the program.
+An \texttt{\#include "file"} in the C finds files beside the source
+file. The C is linked against each library that the file's \$C blocks
+name by a bare name, so \texttt{"z" \{\}} with no declarations lets
+the C call zlib; that library's development files (its header and the
+unversioned \texttt{libz.so}) must be installed. A C function named
+after a Unicon reserved word, such as \texttt{next}, needs \texttt{as}
+or must be \texttt{static}. The examples in \texttt{uni/cint} show
+each of these forms.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -5102,6 +5225,7 @@ platforms. These symbols include:
 \_DYNAMIC\_LOADING\ \ \ \ dynamic loading\\
 \_EVENT\_MONITOR\ \ \ \ event monitoring\\
 \_EXTERNAL\_FUNCTIONS\ \ external functions\\
+\_FFI\ \ \ \ \ \ \ \ \ \ \ \ foreign function interface\\
 \_KEYBOARD\_FUNCTIONS\ \ \index{keyboard}keyboard functions\\
 \_LARGE\_INTEGERS\ \ \ \ large integers\\
 \_MULTITASKING\ \ \ \ \ \ multiple programs\\
@@ -5258,6 +5382,7 @@ length\\
 216 \ \ \ \ \ \ \ external function not found\\
 217 \ \ \ \ \ \ \ unsafe inter-program variable assignment\\
 218 \ \ \ \ \ \ \ invalid file name\\
+220 \ \ \ \ \ \ \ array in use by C or typed array cannot become a list\\
 301 \ \ \ \ \ \ \ evaluation stack overflow\\
 302 \ \ \ \ \ \ \ memory violation\\
 303 \ \ \ \ \ \ \ inadequate space for evaluation stack\\

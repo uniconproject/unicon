@@ -1741,13 +1741,15 @@ struct region *newregion(word nbytes, word stdsize)
  *  The registry below lists every block outside it: the collector marks
  *  one in place like a block of a region it is not collecting
  *  (markblock1, markptr1), then offheap_sweep() frees the ones left
- *  unmarked.
+ *  unmarked.  A C call holds the arrays it uses in place, which
+ *  keeps them arrays for that call.
  */
 #define OffHeapEmpty ((char *)0)
 #define OffHeapGone  ((char *)1)
 
 struct offheap_slot {
    char *blk;
+   int held;                            /* by C calls under way */
    };
 
 static struct offheap_slot *offheap_tab;
@@ -1810,6 +1812,7 @@ static int offheap_put(char *blk)
    if (offheap_tab[i].blk == OffHeapEmpty)
       offheap_used++;
    offheap_tab[i].blk = blk;
+   offheap_tab[i].held = 0;
    offheap_live++;
    if (offheap_lo == NULL || blk < offheap_lo)
       offheap_lo = blk;
@@ -1846,6 +1849,37 @@ static char *offheap_alloc(uword nbytes)
 int offheap_has(char *blk)
 {
    return offheap_find(blk) != NULL;
+}
+
+/*
+ * offheap_held - is blk an array block that a C call is using?
+ */
+int offheap_held(char *blk)
+{
+   struct offheap_slot *slot;
+   int r;
+
+   MUTEX_LOCKID(MTX_OFFHEAP);
+   slot = offheap_find(blk);
+   r = (slot != NULL && slot->held > 0);
+   MUTEX_UNLOCKID(MTX_OFFHEAP);
+   return r;
+}
+
+/*
+ * offheap_hold - add delta to the count of C calls using blk.
+ *  Returns 0 if blk is not an array block outside the block region.
+ */
+int offheap_hold(char *blk, int delta)
+{
+   struct offheap_slot *slot;
+
+   MUTEX_LOCKID(MTX_OFFHEAP);
+   slot = offheap_find(blk);
+   if (slot != NULL)
+      slot->held += delta;
+   MUTEX_UNLOCKID(MTX_OFFHEAP);
+   return slot != NULL;
 }
 
 /*

@@ -1339,7 +1339,14 @@ int arraytolist(struct descrip *arr)
       if (lparr->listtail!=NULL) return Succeeded;
       }
    else
-      return RunError;
+      ReturnErrVal(108, *arr, RunError);
+
+   /*
+    * A C call may be using the elements of an array outside
+    * the block region, so it stays one.
+    */
+   if (offheap_held((char *)lparr->listhead))
+      ReturnErrVal(220, *arr, RunError);
 
    if (BlkType(lparr->listhead) == T_Realarray) {
 
@@ -1354,7 +1361,9 @@ int arraytolist(struct descrip *arr)
                (ap->blksize - sizeof(struct b_realarray) + sizeof(double)) /
                sizeof(double));
 
-      Protect(lelemp = alclstb(lsize, (word)0, (word)0) , return RunError );
+      lelemp = alclstb(lsize, (word)0, (word)0);
+      if (lelemp == NULL)
+         ReturnErrNum(307, RunError);
       lelemp->listprev = lelemp->listnext = (union block *) lparr;
       lparr->listhead = lparr->listtail = (union block *)lelemp;
 
@@ -1432,7 +1441,9 @@ int arraytolist(struct descrip *arr)
       lsize = (ndims>1? ap->dims->Intarray.a[0]:
        (ap->blksize - sizeof(struct b_intarray) + sizeof(word))/sizeof(word));
 
-      Protect(lelemp = alclstb(lsize, (word)0, (word)0) , return RunError );
+      lelemp = alclstb(lsize, (word)0, (word)0);
+      if (lelemp == NULL)
+         ReturnErrNum(307, RunError);
       lelemp->listprev = lelemp->listnext = (union block *) lparr;
       lparr->listhead = lparr->listtail = (union block *)lelemp;
 

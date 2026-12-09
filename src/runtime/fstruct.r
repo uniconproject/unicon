@@ -92,7 +92,7 @@ function{1} delete(s, x[n])
             if (BlkD(s,List)->listtail==NULL)
                if (arraytolist(&s)!=Succeeded) {
                   MUTEX_UNLOCKBLK(BlkD(s, List), "delete(): unlock list");
-                  fail;
+                  runerr(0);
                   }
 #endif                                  /* Arrays*/
 
@@ -236,7 +236,7 @@ function{0,1} get_or_pop(x,i)
             if (BlkD(x, List)->listtail==NULL)
                if (arraytolist(&x)!=Succeeded) {
                   MUTEX_UNLOCKBLK(BlkD(x, List), "get(): unlock list");
-                  fail;
+                  runerr(0);
                   }
 #endif                                  /* Arrays*/
             hp = BlkD(x, List);
@@ -808,7 +808,7 @@ function{1} insert(s, x[n])
             if (BlkD(s,List)->listtail==NULL)
                if (arraytolist(&s)!=Succeeded) {
                   MUTEX_UNLOCKBLK(BlkD(s, List), "insert(): unlock list");
-                  fail;
+                  runerr(0);
                   }
 #endif                                  /* Arrays*/
 
@@ -1815,7 +1815,7 @@ function{0,1} pull(x,n)
       if (BlkD(x,List)->listtail==NULL)
          if (arraytolist(&x)!=Succeeded) {
             MUTEX_UNLOCKBLK(BlkD(x, List), "pull(): unlock list");
-            fail;
+            runerr(0);
             }
 #endif                                  /* Arrays*/
 
@@ -1974,7 +1974,7 @@ function{1} push(x, vals[n])
       if (BlkD(x,List)->listtail==NULL)
          if (arraytolist(&x)!=Succeeded) {
             MUTEX_UNLOCKBLK(BlkD(x, List), "push(): unlock list");
-            fail;
+            runerr(0);
             }
 #endif                                  /* Arrays*/
 
@@ -2155,7 +2155,7 @@ function{1} put(x, vals[n])
       if (BlkD(x,List)->listtail==NULL)
          if (arraytolist(&x)!=Succeeded) {
             MUTEX_UNLOCKBLK(BlkD(x,List), "put(): unlock list");
-            fail;
+            runerr(0);
             }
 #endif                                  /* Arrays*/
 
@@ -2510,3 +2510,4 @@ end
 #else                                   /* Arrays */
 MissingFuncV(array)
 #endif                                  /* Arrays */
+

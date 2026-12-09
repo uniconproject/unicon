@@ -157,7 +157,10 @@
             if (Offset(x) > 0 &&
                 (BlkLoc(x)->Realarray.title == T_Realarray ||
                  BlkLoc(x)->Intarray.title == T_Intarray)) {
-               if (ArrayAsgn(&x, (const dptr)&y) == Failed)
+               int r = ArrayAsgn(&x, (const dptr)&y);
+               if (r == RunError)
+                  runerr(0);
+               if (r == Failed)
                   fail;
                }
             else
@@ -475,7 +478,7 @@ int array_asgn(dptr dest, const dptr src)
       dlist.dword = D_List;
       if (arraytolist(&dlist)!=Succeeded) {
          MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
-         return Failed;
+         return RunError;
          }
       xlist = (struct b_list *)dlist.vword.bptr;
       *(dptr)(&xlist->listhead->Lelem.lslots[i]) = *src;

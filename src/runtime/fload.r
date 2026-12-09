@@ -22,6 +22,46 @@
 #define RTLD_LAZY 1
 #endif                                  /* RTLD_LAZY */
 
+/*
+ * Why the thread is counted out of the run-time system while C runs:
+ *  RtoutLeave after icall.h's LeaveRuntime(), RtoutCall for a call through
+ *  a prototype.  LeaveRuntime() and EnterRuntime() do nothing in a call
+ *  through a prototype, a second LeaveRuntime() does nothing, and a
+ *  function that returns without EnterRuntime() is counted back in.
+ */
+#define RtoutLeave 1
+#define RtoutCall 2
+
+#ifdef Concurrent
+static int rtout_get(void)
+   {
+   CURTSTATE();
+   return curtstate->Rtout;
+   }
+
+static void rtout_set(int why)
+   {
+   CURTSTATE();
+   curtstate->Rtout = why;
+   }
+#else                                   /* Concurrent */
+static int rtout;
+#define rtout_get() rtout
+#define rtout_set(why) (rtout = (why))
+#endif                                  /* Concurrent */
+
+/*
+ * rtout_back() -- count a loadfunc-convention function back in if it
+ *  returned between LeaveRuntime() and EnterRuntime().
+ */
+static void rtout_back(void)
+   {
+   if (rtout_get() == RtoutLeave) {
+      INC_NARTHREADS_CONTROLLED;
+      rtout_set(0);
+      }
+   }
+
 #if NT
 void *dlopen(char *name, int flag)
 { /* LoadLibrary */
@@ -290,6 +330,8 @@ void *loadfunc_find(char *filename, char *funcname, int callinit)
             struct b_real * (*Alcreal) (double);
             double (*Getdbl) (dptr);
             int (*Cnvcstr)(dptr,dptr);
+            void (*Leaveruntime)(void);
+            void (*Enterruntime)(void);
             } rtentryvector;
    #undef cnv_int_0
          rtentryvector.Cnvint = cnv_int;
@@ -306,6 +348,8 @@ void *loadfunc_find(char *filename, char *funcname, int callinit)
          rtentryvector.Alcreal = alcreal;
 #endif
          rtentryvector.Getdbl = getdbl;
+         rtentryvector.Leaveruntime = icall_leave_runtime;
+         rtentryvector.Enterruntime = icall_enter_runtime;
 
          ((void (*)(struct rtentrypts *))*func)(&rtentryvector);
          }
@@ -747,11 +791,12 @@ int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp)
    }
 
 /*
- * ffi_copyback -- copy a C array of type t back into list or array *dp,
- *  whose size may have changed since only if C called back into Unicon,
- *  which it cannot.  Returns 0 or 307.
+ * ffi_copyback -- copy the nbuf elements of C array buf, of type t, back
+ *  into list or array *dp.  Another thread may have changed *dp during
+ *  the call, so only as many elements as both have are copied.
+ *  Returns 0 or 307.
  */
-int ffi_copyback(struct uffi_type *t, dptr dp, char *buf)
+int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf)
    {
    tended union block *ep;
    tended struct descrip x;
@@ -760,6 +805,8 @@ int ffi_copyback(struct uffi_type *t, dptr dp, char *buf)
    int status;
 
    n = BlkD(*dp, List)->size;
+   if (n > nbuf)
+      n = nbuf;
    ep = BlkD(*dp, List)->listhead;
    if (ep == NULL)
       return 0;
@@ -847,6 +894,8 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    union uffi_value av[UFFI_MAXARGS], rv;
    char *bufs[UFFI_MAXARGS];
    char inplace[UFFI_MAXARGS];
+   word nbuf[UFFI_MAXARGS];
+   char *held[UFFI_MAXARGS];
    struct uffi_type *t;
    tended struct descrip d;
    int i, status = 0;
@@ -854,7 +903,9 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
 
    for (i = 0; i < sig->nargs; i++) {
       bufs[i] = NULL;
+      held[i] = NULL;
       inplace[i] = 0;
+      nbuf[i] = 0;
       }
 
    /*
@@ -903,6 +954,7 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
             if (ffi_inplace(t, &d))
                inplace[i] = 1;
             else {
+               nbuf[i] = BlkD(d, List)->size;
                status = ffi_copyin(t, &d, &bufs[i]);
                av[i].p = bufs[i];
                }
@@ -921,20 +973,65 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
 
    /*
     * Arrays used in place: from here to the end of the call, nothing
-    * allocates, so their data does not move.
+    * allocates in this thread.  The call lets other threads collect,
+    * which moves blocks in the block region, so such an array gets a
+    * copy; an array outside the region stays in place, held so that it
+    * stays an array.
     */
+#ifdef Arrays
    for (i = 0; i < sig->nargs; i++)
       if (inplace[i]) {
          union block *hp = BlkD(argv[i + 1], List)->listhead;
-#ifdef Arrays
+         char *a;
          if (BlkType(hp) == T_Realarray)
-            av[i].p = Blk(hp, Realarray)->a;
+            a = (char *)Blk(hp, Realarray)->a;
          else
-            av[i].p = Blk(hp, Intarray)->a;
-#endif                                  /* Arrays */
+            a = (char *)Blk(hp, Intarray)->a;
+         if (offheap_hold((char *)hp, 1))
+            held[i] = (char *)hp;
+         else {
+            /*
+             * No more elements than the block holds: another thread
+             * may have changed the list since hp was read.
+             */
+            word cap = ((BlkType(hp) == T_Realarray ?
+                         Blk(hp, Realarray)->blksize :
+                         Blk(hp, Intarray)->blksize) -
+                        (a - (char *)hp)) / sig->args[i].size;
+            nbuf[i] = BlkD(argv[i + 1], List)->size;
+            if (nbuf[i] > cap)
+               nbuf[i] = cap;
+            bufs[i] = malloc((nbuf[i] > 0 ? nbuf[i] : 1) * sig->args[i].size);
+            if (!bufs[i]) {
+               status = 307;
+               argv[0] = argv[i + 1];
+               goto done;
+               }
+            memcpy(bufs[i], a, nbuf[i] * sig->args[i].size);
+            a = bufs[i];
+            }
+         av[i].p = a;
          }
+#endif                                  /* Arrays */
 
+   /*
+    * The thread is counted out for the call, as around the run-time
+    * system's own blocking system calls, so other threads run and
+    * collect.  C holds nothing in the heap while it runs.
+    */
+   rtout_set(RtoutCall);
+   DEC_NARTHREADS;
    uffi_call(sig, &rv, av);
+   INC_NARTHREADS_CONTROLLED;
+   rtout_set(0);
+
+#ifdef Arrays
+   for (i = 0; i < sig->nargs; i++)
+      if (held[i]) {
+         offheap_hold(held[i], -1);
+         held[i] = NULL;
+         }
+#endif                                  /* Arrays */
 
    /*
     * Copy arrays back into the lists or arrays they came from.
@@ -942,7 +1039,7 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    for (i = 0; i < sig->nargs; i++)
       if (bufs[i] && sig->args[i].kind == UF_ARRAY && !sig->args[i].isconst) {
          d = argv[i + 1];
-         if ((status = ffi_copyback(&sig->args[i], &d, bufs[i])) != 0) {
+         if ((status = ffi_copyback(&sig->args[i], &d, bufs[i], nbuf[i])) != 0) {
             argv[0] = nulldesc;
             goto done;
             }
@@ -997,8 +1094,13 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
       }
 
 done:
-   for (i = 0; i < sig->nargs; i++)
+   for (i = 0; i < sig->nargs; i++) {
+#ifdef Arrays
+      if (held[i])
+         offheap_hold(held[i], -1);
+#endif                                  /* Arrays */
       free(bufs[i]);
+      }
    return status;
    }
 #endif                                  /* HAVE_LIBFFI */
@@ -1033,7 +1135,10 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
                             argc, dargv);
    else
 #endif                                  /* HAVE_LIBFFI */
+      {
       status = (*func)(argc, dargv);    /* call func */
+      rtout_back();
+      }
 
    /*
     * Put the procedure back: a call that is resumed (in every, or with
@@ -1076,7 +1181,10 @@ int glue(int argc, dptr dargv)
                             argc, dargv);
    else
 #endif                                  /* HAVE_LIBFFI */
+      {
       status = (*func)(argc, dargv);    /* call func */
+      rtout_back();
+      }
 
    if (status == 0)
       Return;                           /* success */
@@ -1091,6 +1199,26 @@ int glue(int argc, dptr dargv)
    }
 
 #endif                                          /* COMPILER */
+
+/*
+ * A function in the loadfunc convention calls these, through icall.h's
+ * LeaveRuntime() and EnterRuntime(), around a stretch in which it uses
+ * no Unicon value and calls nothing in the run-time system, such as a
+ * long wait.  The thread is counted out meanwhile, as for a call through
+ * a prototype, so other threads run and collect.
+ */
+void icall_leave_runtime(void)
+   {
+   if (rtout_get() == 0) {
+      rtout_set(RtoutLeave);
+      DEC_NARTHREADS;
+      }
+   }
+
+void icall_enter_runtime(void)
+   {
+   rtout_back();
+   }
 
 #else                                           /* LoadFunc */
 /*static char junk;                     /* avoid empty module */

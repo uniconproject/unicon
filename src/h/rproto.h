@@ -1297,6 +1297,8 @@ union uffi_value;
 int makefunc    (dptr d, char *name, int (*func)());
 void *loadfunc_lib(char *filename);
 void *loadfunc_find(char *filename, char *funcname, int callinit);
+void icall_leave_runtime(void);
+void icall_enter_runtime(void);
 #ifdef HAVE_LIBFFI
 int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv);
 int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v);
@@ -1306,7 +1308,7 @@ int ffi_inplace(struct uffi_type *t, dptr dp);
 int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp);
 void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
 int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp);
-int ffi_copyback(struct uffi_type *t, dptr dp, char *buf);
+int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf);
 int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
 #endif                                  /* HAVE_LIBFFI */
 #endif                                  /* LoadFunc */
@@ -1317,6 +1319,8 @@ struct b_realarray *alcrealarray(uword n);
 union block *alcarray(word t, uword n, int offheap);
 word offheapreserve(word nbytes);
 int offheap_has(char *blk);
+int offheap_held(char *blk);
+int offheap_hold(char *blk, int delta);
 void offheap_sweep(void);
 #endif                                  /* Arrays */
 

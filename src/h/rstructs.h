@@ -692,6 +692,10 @@ struct threadstate {
    pthread_t tid;
    int Pollctr;
 
+   /* used in fload.r: why the thread is counted out of the run-time
+    * system, if it is: RtoutLeave or RtoutCall */
+   int Rtout;
+
    /* used in fmath.r, log() */
    double Lastbase;
    double Divisor;

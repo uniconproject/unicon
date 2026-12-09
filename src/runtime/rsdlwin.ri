@@ -1125,16 +1125,16 @@ void wflushall()
    }
 
 /*
- * sync: flush and let the window system catch up
+ * sync: flush.  Every move, resize or state change already waits for
+ * the window system with usdl_sync(); waiting again here made each
+ * Pending() take about 10 ms, which capped animations near 80 fps.
  */
 void wsync(wbp w)
    {
    if (w == NULL)
       wflushall();
-   else {
+   else
       present(w->window, 1);
-      usdl_sync(w->window->win);
-      }
    }
 
 /*

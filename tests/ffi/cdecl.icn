@@ -14,6 +14,14 @@ procedure main()
    every writes(" ", !a); write()
    write("greeting ", greeting())
    write("no_string ", if no_string() then "yes" else "fails")
+$ifdef _FFI
+   write("_FFI is defined")
+$endif
+   # under error conversion every call reports the bad prototype
+   &error := -1
+   every 1 to 2 do
+      bad_proto(1) | write("bad_proto error ", &errornumber)
+   &error := 0
    write("image ", image(add_int))
    write("triple ", triple(5))
    write("slow ", slow_sum([1.0, 2.0], 2))
@@ -25,6 +33,7 @@ $C
                   void scale_doubles(double *, int, double) }
    "./ffitest.so" {const char *greeting(void), const char *no_string()}
    ./ffitest.so {int add_int(int, int) as plus}
+   ./ffitest.so {int add_int(int, ...) as bad_proto}
    cfile.c {int triple(int)}
    ./ffitest.so {double slow_sum(const double v[], int n)}
 $Cend

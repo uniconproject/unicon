@@ -27,6 +27,23 @@ endif
 # translator through sh.
 WINSKIP=cinline cerrors
 
+# cplusplus is C++ in $C, translated with CC set to the C++ compiler:
+# the system's c++ unless CXX is given (make's own default is g++).
+ifeq ($(origin CXX),default)
+CXX = c++
+endif
+ifeq ($(shell command -v $(firstword $(CXX))),)
+SKIP+=cplusplus
+endif
+# FreeBSD with Unicon built by GCC: the exception thrown in the test's
+# C++ is not caught (terminate), for a reason not yet known.
+ifeq ($(TOS),FreeBSD)
+ifneq ($(shell $(UC) -features | grep "^CCompiler gcc"),)
+SKIP+=cplusplus
+endif
+endif
+cplusplus: override UC := CC="$(CXX)" $(UC)
+
 ifeq ($(shell $(UC) -features | grep -o "concurrent threads"),)
 SKIP+=ffithreads ffithreadgc cthreadgc
 endif

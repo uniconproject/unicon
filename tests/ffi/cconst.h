@@ -8,5 +8,11 @@
 #define CCONST_LETTER 'A'
 #define CCONST_MINE 1
 #define CCONST_EMPTY
+#define CCONST_LATER 1
+#define CCONST_LATER 2
+#define CCONST_GONE 3
+#undef CCONST_GONE
+#undef CCONST_MINE
+#define end 4
 typedef enum { CCONST_A = -1, CCONST_B, CCONST_C = 1 << 3, CCONST_D } cconst_t;
 #endif

@@ -1,0 +1,78 @@
+#
+# C++ in $C: definitions with C linkage, one at a time or in an
+# extern "C" block, are bound like C functions; the code inside them is
+# C++. The test makefile translates this program with CC set to the C++
+# compiler.
+#
+procedure main()
+   L := [9.5, 1.0, 4.0, 7.0, 2.5]
+   write(median(L, *L))
+   L := [3.0, 1.0, 2.0, 4.0]
+   write(median(L, *L))
+   write(nwords("the quick brown fox"))
+   write(upper("unicon"))
+   write(quotient(7, 2) | "no quotient")
+   write(quotient(7, 0) | "no quotient")
+   write("C++ linkage only: ", if proc("words") then "bound" else "not bound")
+end
+
+$C
+#include <algorithm>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+extern "C" double median(const double a[], int n)
+{
+   std::vector<double> v(a, a + n);
+   std::sort(v.begin(), v.end());
+   return n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+}
+
+/* C++ linkage: called from C++, not bound */
+std::vector<std::string> words(const char *s)
+{
+   std::istringstream in(s);
+   std::vector<std::string> v;
+   std::string w;
+   while (in >> w)
+      v.push_back(w);
+   return v;
+}
+
+extern "C" {
+int nwords(const char *s)
+{
+   return (int)words(s).size();
+}
+}
+
+/* an exception never leaves a function that C calls */
+static int divide(int a, int b)
+{
+   if (b == 0)
+      throw std::domain_error("division by zero");
+   return a / b;
+}
+
+extern "C" int quotient(int argc, descriptor argv[])
+{
+   ArgInteger(1);
+   ArgInteger(2);
+   try {
+      RetInteger(divide(IntegerVal(argv[1]), IntegerVal(argv[2])));
+   }
+   catch (const std::exception &) {
+      Fail;
+   }
+}
+
+extern "C" int upper(int argc, descriptor argv[])
+{
+   ArgString(1);
+   std::string s(StringAddr(argv[1]), StringLen(argv[1]));
+   std::transform(s.begin(), s.end(), s.begin(), ::toupper);
+   RetStringN((char *)s.c_str(), (int)s.size());
+}
+$Cend

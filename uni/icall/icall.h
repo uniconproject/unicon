@@ -99,12 +99,20 @@
 ############################################################################
  */
 
+#ifndef ICALL_H
+#define ICALL_H
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <limits.h>
 #include <stdint.h>
+
+/* C linkage for the runtime functions when the code is C++ */
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /*
  * If uintptr_t is provided by the implementation it is the best choice
@@ -616,3 +624,9 @@ double *getRArrDataPtr( listblock * L);
  */
 #define RetExternal(E) \
   return (argv[0].dword = D_External, argv[0].vword.bptr = (union block *)E, 0)
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif                                  /* ICALL_H */

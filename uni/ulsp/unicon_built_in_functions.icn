@@ -6,22 +6,23 @@
 #
 
 # <p>
-#   Play audio file.
-#   <[param fname]>
+#   play a sound. Attributes are loop= and volume=.
+#   <[param argv]>
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fxaudio.ri:9
-procedure PlayAudio(fname)
+# Source: fxaudio.ri:50
+procedure PlayAudio(argv[])
 end
 
 # <p>
-#   StopAudio - kill the audio thread.
-#   <[param f]>
+#   stop clip n. With no argument, stop the loop.
+#   <[param argv]>
 #   <[returns integer]>
+#   <[fails]>
 # </p>
-# Source: fxaudio.ri:27
-procedure StopAudio(f)
+# Source: fxaudio.ri:96
+procedure StopAudio(argv[])
 end
 
 # <p>
@@ -32,7 +33,7 @@ end
 #   <[returns list]>
 #   <[fails]>
 # </p>
-# Source: fxaudio.ri:52
+# Source: fxaudio.ri:132
 procedure VAttrib(argv[])
 end
 
@@ -2121,7 +2122,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:305
+# Source: fwindow.r:313
 procedure Color(argv[])
 end
 
@@ -2131,7 +2132,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:362
+# Source: fwindow.r:370
 procedure ColorValue(argv[])
 end
 
@@ -2141,7 +2142,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:415
+# Source: fwindow.r:424
 procedure CopyArea(argv[])
 end
 
@@ -2152,7 +2153,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:540
+# Source: fwindow.r:549
 procedure Couple(w, w2)
 end
 
@@ -2161,7 +2162,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:591
+# Source: fwindow.r:601
 procedure DrawArc(argv[])
 end
 
@@ -2170,7 +2171,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:672
+# Source: fwindow.r:682
 procedure DrawCircle(argv[])
 end
 
@@ -2179,7 +2180,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:698
+# Source: fwindow.r:708
 procedure DrawCurve(argv[])
 end
 
@@ -2190,7 +2191,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:819
+# Source: fwindow.r:829
 procedure DrawImage(argv[])
 end
 
@@ -2199,7 +2200,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:948
+# Source: fwindow.r:961
 procedure DrawLine(argv[])
 end
 
@@ -2208,7 +2209,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1054
+# Source: fwindow.r:1067
 procedure DrawPoint(argv[])
 end
 
@@ -2217,7 +2218,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1151
+# Source: fwindow.r:1164
 procedure DrawPolygon(argv[])
 end
 
@@ -2226,7 +2227,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1240
+# Source: fwindow.r:1253
 procedure DrawRectangle(argv[])
 end
 
@@ -2235,7 +2236,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1300
+# Source: fwindow.r:1313
 procedure DrawSegment(argv[])
 end
 
@@ -2243,8 +2244,9 @@ end
 #   DrawString(argv[]){1} - draw text
 #   <[param argv]>
 #   <[returns file]>
+#   <[returns record]>
 # </p>
-# Source: fwindow.r:1400
+# Source: fwindow.r:1413
 procedure DrawString(argv[])
 end
 
@@ -2253,7 +2255,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1481
+# Source: fwindow.r:1494
 procedure EraseArea(argv[])
 end
 
@@ -2263,7 +2265,7 @@ end
 #   <[returns string]>
 #   <[returns integer]>
 # </p>
-# Source: fwindow.r:1542
+# Source: fwindow.r:1555
 procedure Event(argv[])
 end
 
@@ -2273,7 +2275,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:1610
+# Source: fwindow.r:1622
 procedure Fg(argv[])
 end
 
@@ -2282,7 +2284,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1675
+# Source: fwindow.r:1687
 procedure FillArc(argv[])
 end
 
@@ -2291,7 +2293,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1750
+# Source: fwindow.r:1762
 procedure FillCircle(argv[])
 end
 
@@ -2300,7 +2302,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1774
+# Source: fwindow.r:1786
 procedure FillPolygon(argv[])
 end
 
@@ -2309,7 +2311,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1855
+# Source: fwindow.r:1867
 procedure FillRectangle(argv[])
 end
 
@@ -2319,7 +2321,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:1916
+# Source: fwindow.r:1928
 procedure Font(argv[])
 end
 
@@ -2328,7 +2330,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:1969
+# Source: fwindow.r:1981
 procedure FreeColor(argv[])
 end
 
@@ -2337,7 +2339,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2004
+# Source: fwindow.r:2016
 procedure GotoRC(argv[])
 end
 
@@ -2346,7 +2348,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2032
+# Source: fwindow.r:2044
 procedure GotoXY(argv[])
 end
 
@@ -2355,7 +2357,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2060
+# Source: fwindow.r:2072
 procedure Lower(argv[])
 end
 
@@ -2365,7 +2367,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2076
+# Source: fwindow.r:2088
 procedure NewColor(argv[])
 end
 
@@ -2375,7 +2377,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2095
+# Source: fwindow.r:2107
 procedure PaletteChars(argv[])
 end
 
@@ -2385,7 +2387,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2133
+# Source: fwindow.r:2145
 procedure PaletteColor(argv[])
 end
 
@@ -2395,7 +2397,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2175
+# Source: fwindow.r:2187
 procedure PaletteKey(argv[])
 end
 
@@ -2404,7 +2406,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2221
+# Source: fwindow.r:2237
 procedure Pattern(argv[])
 end
 
@@ -2414,7 +2416,7 @@ end
 #   <[returns list]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2250
+# Source: fwindow.r:2266
 procedure Pending(argv[])
 end
 
@@ -2424,7 +2426,7 @@ end
 #   <[returns integer]>
 #   <[returns string]>
 # </p>
-# Source: fwindow.r:2316
+# Source: fwindow.r:2332
 procedure Pixel(argv[])
 end
 
@@ -2434,7 +2436,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2418
+# Source: fwindow.r:2434
 procedure QueryPointer(w)
 end
 
@@ -2443,7 +2445,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2446
+# Source: fwindow.r:2462
 procedure Raise(argv[])
 end
 
@@ -2453,7 +2455,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2462
+# Source: fwindow.r:2478
 procedure ReadImage(argv[])
 end
 
@@ -2462,7 +2464,7 @@ end
 #   <[param argv]>
 #   <[returns integer]>
 # </p>
-# Source: fwindow.r:2631
+# Source: fwindow.r:2647
 procedure TextWidth(argv[])
 end
 
@@ -2471,7 +2473,7 @@ end
 #   <[param w]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2653
+# Source: fwindow.r:2669
 procedure Uncouple(w)
 end
 
@@ -2482,7 +2484,7 @@ end
 #   <[generates string]>
 #   <[generates integer]>
 # </p>
-# Source: fwindow.r:2671
+# Source: fwindow.r:2687
 procedure WAttrib(argv[])
 end
 
@@ -2492,7 +2494,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2868
+# Source: fwindow.r:2884
 procedure WDefault(argv[])
 end
 
@@ -2501,7 +2503,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:2897
+# Source: fwindow.r:2913
 procedure WFlush(argv[])
 end
 
@@ -2511,7 +2513,7 @@ end
 #   <[returns file]>
 #   <[returns null]>
 # </p>
-# Source: fwindow.r:2603
+# Source: fwindow.r:2619
 procedure WSync(w)
 end
 
@@ -2521,7 +2523,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2917
+# Source: fwindow.r:2933
 procedure WriteImage(argv[])
 end
 
@@ -2531,7 +2533,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:2994
+# Source: fwindow.r:3010
 procedure WinAssociate(ext)
 end
 
@@ -2541,7 +2543,7 @@ end
 #   <[returns null]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3029
+# Source: fwindow.r:3040
 procedure WinPlayMedia(argv[])
 end
 
@@ -2552,7 +2554,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3260
+# Source: fwindow.r:3276
 procedure WinEditRegion(argv[])
 end
 
@@ -2562,7 +2564,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3055
+# Source: fwindow.r:3071
 procedure WinButton(argv[])
 end
 
@@ -2572,7 +2574,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3124
+# Source: fwindow.r:3140
 procedure WinScrollBar(argv[])
 end
 
@@ -2582,7 +2584,7 @@ end
 #   <[returns file]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3221
+# Source: fwindow.r:3237
 procedure WinMenuBar(argv[])
 end
 
@@ -2592,7 +2594,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3386
+# Source: fwindow.r:3402
 procedure WinColorDialog(argv[])
 end
 
@@ -2602,7 +2604,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3413
+# Source: fwindow.r:3429
 procedure WinFontDialog(argv[])
 end
 
@@ -2612,7 +2614,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3446
+# Source: fwindow.r:3462
 procedure WinOpenDialog(argv[])
 end
 
@@ -2622,7 +2624,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3597
+# Source: fwindow.r:3613
 procedure WinSaveDialog(argv[])
 end
 
@@ -2632,7 +2634,7 @@ end
 #   <[returns string]>
 #   <[fails]>
 # </p>
-# Source: fwindow.r:3535
+# Source: fwindow.r:3551
 procedure WinSelectDialog(argv[])
 end
 
@@ -2846,7 +2848,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:3767
+# Source: fwindow3d.r:21
 procedure DrawTorus(argv[])
 end
 
@@ -2855,7 +2857,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:3836
+# Source: fwindow3d.r:90
 procedure DrawCube(argv[])
 end
 
@@ -2864,7 +2866,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:3904
+# Source: fwindow3d.r:158
 procedure DrawSphere(argv[])
 end
 
@@ -2873,7 +2875,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4125
+# Source: fwindow3d.r:379
 procedure Eye(argv[])
 end
 
@@ -2882,7 +2884,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4175
+# Source: fwindow3d.r:429
 procedure Rotate(argv[])
 end
 
@@ -2891,7 +2893,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4204
+# Source: fwindow3d.r:458
 procedure Translate(argv[])
 end
 
@@ -2900,7 +2902,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4233
+# Source: fwindow3d.r:487
 procedure Scale(argv[])
 end
 
@@ -2910,7 +2912,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4317
+# Source: fwindow3d.r:571
 procedure PushMatrix(argv[])
 end
 
@@ -2920,7 +2922,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4359
+# Source: fwindow3d.r:613
 procedure PushTranslate(argv[])
 end
 
@@ -2930,7 +2932,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4390
+# Source: fwindow3d.r:644
 procedure PushRotate(argv[])
 end
 
@@ -2940,7 +2942,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4421
+# Source: fwindow3d.r:675
 procedure PushScale(argv[])
 end
 
@@ -2949,7 +2951,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4260
+# Source: fwindow3d.r:514
 procedure PopMatrix(argv[])
 end
 
@@ -2958,7 +2960,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow.r:4838
+# Source: fwindow3d.r:1092
 procedure MultMatrix(argv[])
 end
 
@@ -2967,7 +2969,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4454
+# Source: fwindow3d.r:708
 procedure IdentityMatrix(argv[])
 end
 
@@ -2976,7 +2978,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4499
+# Source: fwindow3d.r:753
 procedure MatrixMode(argv[])
 end
 
@@ -2985,7 +2987,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:3973
+# Source: fwindow3d.r:227
 procedure DrawCylinder(argv[])
 end
 
@@ -2994,7 +2996,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4042
+# Source: fwindow3d.r:296
 procedure DrawDisk(argv[])
 end
 
@@ -3003,7 +3005,7 @@ end
 #   <[param argv]>
 #   <[returns record]>
 # </p>
-# Source: fwindow.r:4559
+# Source: fwindow3d.r:813
 procedure Texture(argv[])
 end
 
@@ -3013,7 +3015,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow.r:4713
+# Source: fwindow3d.r:967
 procedure Texcoord(argv[])
 end
 
@@ -3023,7 +3025,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow.r:4788
+# Source: fwindow3d.r:1042
 procedure Normals(argv[])
 end
 
@@ -3032,7 +3034,7 @@ end
 #   <[param argv]>
 #   <[returns file]>
 # </p>
-# Source: fwindow.r:4892
+# Source: fwindow3d.r:1146
 procedure Refresh(argv[])
 end
 
@@ -3042,7 +3044,7 @@ end
 #   <[param argv]>
 #   <[returns list]>
 # </p>
-# Source: fwindow.r:4912
+# Source: fwindow3d.r:1166
 procedure WindowContents(argv[])
 end
 
@@ -3052,7 +3054,7 @@ end
 #   <[returns file]>
 #   <[returns integer]>
 # </p>
-# Source: fwindow.r:4926
+# Source: fwindow3d.r:1180
 procedure WSection(argv[])
 end
 

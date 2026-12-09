@@ -340,16 +340,21 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
 
    status = (*func)(argc, dargv);       /* call func */
 
+   /*
+    * Put the procedure back: a call that is resumed (in every, or with
+    * a generator for an argument) calls again from the same arguments.
+    */
+   r = dargv[0];                        /* save result value */
+   dargv[0] = p;
+
    if (status == 0) {
-      *rslt = dargv[0];
+      *rslt = r;
       Return;                           /* success */
       }
 
    if (status < 0)
       Fail;                             /* failure */
 
-   r = dargv[0];                        /* save result value */
-   dargv[0] = p;                        /* restore proc for traceback */
    if (is:null(r))
       RunErr(status, NULL);             /* error, no value */
    RunErr(status, &r);                  /* error, with value */

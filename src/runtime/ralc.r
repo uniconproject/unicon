@@ -179,6 +179,22 @@ alcbignum_macro(alcbignum,0)
 
 #endif                                  /* LargeInts */
 
+/*
+ * alcextrnl - allocate an external block with n words of data.  The
+ *  data words hold no descriptors and no block pointers.
+ */
+struct b_external *alcextrnl(int n)
+   {
+   register struct b_external *blk;
+   register uword size;
+   CURTSTATE();
+
+   size = sizeof(struct b_external) + (n - 1) * sizeof(word);
+   AlcBlk(blk, b_external, T_External, size);
+   blk->blksize = size;
+   return blk;
+   }
+
 #ifdef Concurrent
 /*
  * Make *q a message queue: an empty list with room for size values and its

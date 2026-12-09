@@ -170,7 +170,7 @@ end
 #   <[returns any_value]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:1621
+# Source: fmisc.r:1619
 procedure cofail(CE)
 end
 
@@ -1348,7 +1348,7 @@ end
 #   <[returns variable]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:1435
+# Source: fmisc.r:1433
 procedure variable(s, c, i)
 end
 
@@ -1363,14 +1363,15 @@ procedure istate(ce, attrib)
 end
 
 # <p>
-#   load C function dynamically.
+#   load C function dynamically; with a C prototype, call it through libffi.
 #   <[param filename]>
 #   <[param funcname]>
+#   <[param proto]>
 #   <[returns proc]>
 #   <[fails]>
 # </p>
-# Source: fload.r:70
-procedure loadfunc(filename, funcname)
+# Source: fload.r:321
+procedure loadfunc(filename, funcname, proto)
 end
 
 # <p>
@@ -2643,7 +2644,7 @@ end
 #   <[param r]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1605
+# Source: fmisc.r:1603
 procedure fieldnames(r)
 end
 
@@ -2652,7 +2653,7 @@ end
 #   <[param ce]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:2100
+# Source: fmisc.r:2098
 procedure globalnames(ce)
 end
 
@@ -2663,7 +2664,7 @@ end
 #   <[param i]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1658
+# Source: fmisc.r:1656
 procedure localnames(ce, i)
 end
 
@@ -2674,7 +2675,7 @@ end
 #   <[param i]>
 #   <[generates string]>
 # </p>
-# Source: fmisc.r:1725
+# Source: fmisc.r:1723
 procedure staticnames(ce, i)
 end
 
@@ -2685,7 +2686,7 @@ end
 #   <[param i]>
 #   <[returns string]>
 # </p>
-# Source: fmisc.r:1789
+# Source: fmisc.r:1787
 procedure paramnames(ce, i)
 end
 
@@ -2697,7 +2698,7 @@ end
 #   <[generates table]>
 #   <[generates record]>
 # </p>
-# Source: fmisc.r:2533
+# Source: fmisc.r:2531
 procedure structure(x)
 end
 
@@ -2713,7 +2714,7 @@ end
 #   <[param stacksize]>
 #   <[returns coexpr]>
 # </p>
-# Source: fmisc.r:1863
+# Source: fmisc.r:1861
 procedure load(s, arglist, infile, outfile, errfile, blocksize, stringsize, stacksize)
 end
 
@@ -2722,7 +2723,7 @@ end
 #   <[param ce]>
 #   <[returns coexpr]>
 # </p>
-# Source: fmisc.r:2039
+# Source: fmisc.r:2037
 procedure parent(ce)
 end
 
@@ -2733,7 +2734,7 @@ end
 #   <[param i]>
 #   <[generates any_value]>
 # </p>
-# Source: fmisc.r:2139
+# Source: fmisc.r:2137
 procedure keyword(keyname, ce, i)
 end
 
@@ -2767,7 +2768,7 @@ end
 #   <[returns cset]>
 #   <[returns null]>
 # </p>
-# Source: fmisc.r:2064
+# Source: fmisc.r:2062
 procedure eventmask(ce, cs, vmask)
 end
 
@@ -3078,7 +3079,7 @@ end
 #   <[returns coexpr]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:3248
+# Source: fmisc.r:3246
 procedure spawn(x, blocksize, stringsize, stacksize, soft)
 end
 
@@ -3089,7 +3090,7 @@ end
 #   <[param y]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:3009
+# Source: fmisc.r:3007
 procedure mutex(x, y)
 end
 
@@ -3099,7 +3100,7 @@ end
 #   <[returns any]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:3135
+# Source: fmisc.r:3133
 procedure trylock(x)
 end
 
@@ -3108,7 +3109,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:3086
+# Source: fmisc.r:3084
 procedure lock(x)
 end
 
@@ -3117,7 +3118,7 @@ end
 #   <[param x]>
 #   <[returns any]>
 # </p>
-# Source: fmisc.r:3203
+# Source: fmisc.r:3201
 procedure unlock(x)
 end
 
@@ -3128,7 +3129,7 @@ end
 #   <[returns list]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:2923
+# Source: fmisc.r:2921
 procedure condvar(x)
 end
 
@@ -3141,7 +3142,7 @@ end
 #   <[returns integer]>
 #   <[fails]>
 # </p>
-# Source: fmisc.r:2949
+# Source: fmisc.r:2947
 procedure signal(x, y)
 end
 
@@ -3151,7 +3152,7 @@ end
 #   <[generates string]>
 #   <[generates integer]>
 # </p>
-# Source: fmisc.r:3455
+# Source: fmisc.r:3453
 procedure Attrib(argv[])
 end
 
@@ -3160,6 +3161,6 @@ end
 #   <[param argv]>
 #   <[returns integer]>
 # </p>
-# Source: fmisc.r:3966
+# Source: fmisc.r:3964
 procedure opencl(argv[])
 end

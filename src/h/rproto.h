@@ -1285,8 +1285,30 @@ void    qalloc                  (struct ISQLFile *f, long n); /* query space all
 void heaperr(char *msg, union block *p, int t);
 #endif                                  /* DebugHeap */
 
+/*
+ * Declared in uffi.h, which files that only see these prototypes, such
+ * as the console library's, do not include.
+ */
+struct uffi_type;
+struct uffi_sig;
+union uffi_value;
+
 #ifdef LoadFunc
 int makefunc    (dptr d, char *name, int (*func)());
+void *loadfunc_lib(char *filename);
+void *loadfunc_find(char *filename, char *funcname, int callinit);
+#ifdef HAVE_LIBFFI
+int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv);
+int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v);
+int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp);
+int ffi_mkreal(double r, dptr dp);
+int ffi_inplace(struct uffi_type *t, dptr dp);
+int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp);
+void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
+int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp);
+int ffi_copyback(struct uffi_type *t, dptr dp, char *buf);
+int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
+#endif                                  /* HAVE_LIBFFI */
 #endif                                  /* LoadFunc */
 
 #ifdef Arrays

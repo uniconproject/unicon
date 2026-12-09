@@ -1441,12 +1441,10 @@ function{1} type(x)
 #endif                                  /* EventMon */
       default:
          inline {
-#if !COMPILER
             if (!Qual(x) && (Type(x)==T_External)) {
                return C_string "external";
                }
             else
-#endif                                  /* !COMPILER */
                runerr(123,x);
             }
       }

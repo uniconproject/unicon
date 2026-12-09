@@ -1,0 +1,67 @@
+/*
+ * uffi.h -- C prototypes for loadfunc(lib, name, prototype).
+ *
+ *  src/common/uffi.c parses a C prototype into a uffi_sig and makes
+ *  the call through libffi.  The runtime (fload.r) converts Unicon
+ *  values to and from the C values that a uffi_sig describes, and
+ *  never sees a libffi type, so this header is plain C.
+ */
+
+#ifndef UFFI_H
+#define UFFI_H 1
+
+#define UFFI_MAXARGS 32
+
+/*
+ * Kinds of C type.
+ */
+#define UF_VOID    0    /* void (results only) */
+#define UF_INT     1    /* integer types, _Bool included */
+#define UF_REAL    2    /* float, double */
+#define UF_STRING  3    /* char *: a NUL-terminated string */
+#define UF_ARRAY   4    /* T[] or T * for a numeric T: an array of T */
+#define UF_POINTER 5    /* any other pointer: an external value */
+
+struct uffi_type {
+   char kind;           /* UF_* */
+   char size;           /* bytes of the value, or of an array element */
+   char isunsigned;     /* UF_INT, or an integer array element */
+   char isreal;         /* array of float or double */
+   char isconst;        /* const array: not copied back */
+   char *tag;           /* UF_POINTER: the type name, "void" for void * */
+   };
+
+struct uffi_sig {
+   void *fn;                            /* the C function */
+   char *name;                          /* its name, for messages */
+   void *cif;                           /* libffi call data */
+   struct uffi_type ret;                /* result type */
+   int nargs;                           /* number of parameters */
+   struct uffi_type args[UFFI_MAXARGS]; /* parameter types */
+   };
+
+/*
+ * The external value that holds a C pointer: exdata[0] is UFFI_MAGIC,
+ * exdata[1] the pointer and exdata[2] the type name.
+ */
+#define UFFI_MAGIC 0x46464970L      /* "pIFF" */
+#define UFFI_EXWORDS 3
+
+/*
+ * A C value on its way to or from a call.  Integers are widened to 64
+ * bits (u for unsigned types, i otherwise), float to double.
+ */
+union uffi_value {
+   long long i;
+   unsigned long long u;
+   double r;
+   void *p;
+   };
+
+struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen);
+int uffi_prep(struct uffi_sig *sig);
+void uffi_call(struct uffi_sig *sig, union uffi_value *result,
+               union uffi_value *args);
+void uffi_free(struct uffi_sig *sig);
+
+#endif                                  /* UFFI_H */

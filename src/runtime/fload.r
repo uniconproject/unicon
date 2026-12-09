@@ -65,131 +65,202 @@ int glue(int, dptr, dptr, continuation);
 int glue(int, dptr);
 #endif                                  /* COMPILER */
 
-"loadfunc(filename,funcname) - load C function dynamically."
+/*
+ * loadfunc_lib(filename) -- open a library, or return the handle that
+ *  an earlier call opened.  The caller holds MTX_CURFILE_HANDLE.
+ *
+ *  A file name with no directory is also looked for in the program's
+ *  own directory, and then in the plugins/lib directories.
+ */
+void *loadfunc_lib(char *filename)
+   {
+   static struct libent {
+      char *name;
+      void *handle;
+      struct libent *next;
+      } *libs;
+   struct libent *le;
+   void *handle;
 
-function{0,1} loadfunc(filename,funcname)
-   declare {
-      tended char *cfile;
-      tended char *cfunc;
-      }
+   for (le = libs; le; le = le->next)
+      if (strcmp(le->name, filename) == 0)
+         return le->handle;
 
-   if !cnv:C_string(filename, cfile) then
-      runerr(103, filename)
-   if !cnv:C_string(funcname, cfunc) then
-      runerr(103, funcname)
+   handle = dlopen(filename, RTLD_LAZY);
 
-   abstract {
-      return proc
-      }
-   body
-      {
-      int (*func)();
-      static char *curfile;
-      static void *handle;
-      char *funcname2;
-
-      /*
-       * Get a library handle, reusing it over successive calls.
-       */
-      MUTEX_LOCKID(MTX_CURFILE_HANDLE);
-      if (!handle || !curfile || strcmp(cfile, curfile) != 0) {
-         if (curfile)
-            free((pointer)curfile);     /* free the old file name */
-         curfile = salloc(cfile);    /* save the new name */
-         handle = dlopen(cfile, RTLD_LAZY);  /* get the handle */
+   /*
+    * Look next to the program: C compiled from $C blocks is put there.
+    */
+   if (!handle && !strchr(filename, '/')
+#if NT
+       && !strchr(filename, '\\')
+#endif                                  /* NT */
+       && StrLen(kywd_prog) > 0 && StrLen(kywd_prog) < MaxPath) {
+      char path[MaxPath];
+      int n = StrLen(kywd_prog);
+      memcpy(path, StrLoc(kywd_prog), n);
+      path[n] = '\0';
+#if COMPILER
+      /* a compiled program started through PATH has no directory */
+      if (!strchr(path, '/')
+#if NT
+          && !strchr(path, '\\')
+#endif                                  /* NT */
+          ) {
+         char found[MaxPath];
+         if (findonpath(path, found, MaxPath))
+            strcpy(path, found);
          }
-
-      /*
-       * If not found, look in our plugins/lib directory
-       * We are assuming that the plugins directory is either one
-       * level up from iconx (which should be on the path) or it
-       * is in the installed location.
-       * TODO: this code is used at least in one other place
-       *       (keyword.r), so it should be pulled into a util
-       *       function.
-       */
+#endif                                  /* COMPILER */
 #if UNIX
-      if (!handle) {
-         char path[MaxPath];
-         if (findonpath(UNICONX, path, MaxPath)) {
-            int n = strlen(path);
-            /* Try the "not installed" location */
-            snprintf(path+n-strlen(UNICONX), MaxPath - n, "../plugins/lib/%s", cfile );
-            handle = dlopen(path, RTLD_LAZY);   /* get the handle */
-            if (!handle) {
-              /* Try the "installed" location */
-              snprintf(path+n-strlen(UNICONX), MaxPath - n, "../lib/unicon/plugins/lib/%s", cfile );
-              handle = dlopen(path, RTLD_LAZY); /* get the handle */
-            }
-            }
+      /* a program started through a symbolic link */
+      {
+      char *real = realpath(path, NULL);
+      if (real) {
+         if (strlen(real) < MaxPath)
+            strcpy(path, real);
+         free(real);
          }
+      }
+#endif                                  /* UNIX */
+      n = strlen(path);
+      while (n > 0 && path[n - 1] != '/'
+#if NT
+             && path[n - 1] != '\\'
+#endif                                  /* NT */
+             )
+         n--;
+      if (n == 0) {
+         /* a program name with no directory was found here */
+         strcpy(path, "./");
+         n = 2;
+         }
+      if (n + strlen(filename) < MaxPath) {
+         strcpy(path + n, filename);
+         handle = dlopen(path, RTLD_LAZY);
+         }
+      }
+
+   /*
+    * If not found, look in our plugins/lib directory
+    * We are assuming that the plugins directory is either one
+    * level up from iconx (which should be on the path) or it
+    * is in the installed location.
+    * TODO: this code is used at least in one other place
+    *       (keyword.r), so it should be pulled into a util
+    *       function.
+    */
+#if UNIX
+   if (!handle) {
+      char path[MaxPath];
+      if (findonpath(UNICONX, path, MaxPath)) {
+         int n = strlen(path);
+         /* Try the "not installed" location */
+         snprintf(path+n-strlen(UNICONX), MaxPath - n, "../plugins/lib/%s", filename );
+         handle = dlopen(path, RTLD_LAZY);   /* get the handle */
+         if (!handle) {
+           /* Try the "installed" location */
+           snprintf(path+n-strlen(UNICONX), MaxPath - n, "../lib/unicon/plugins/lib/%s", filename );
+           handle = dlopen(path, RTLD_LAZY); /* get the handle */
+         }
+         }
+      }
 #endif                                  /* UNIX */
 #if NT
-      /*
-       * Replicate the UNIX logic above but with the added complications
-       * of converting / to \ and trying lib.dll if lib.so doesn't work.
-       */
-      if (!handle) {
-        char path[MaxPath];
-        if (findonpath(UNICONX, path, MaxPath)) {
-          int n = strlen(path);
-          /* step backwards over the name of the executable (which ends in.exe) */
-          while ((n > 0) && (path[n] != '\\') && (path[n] != '/')) --n;
-          ++n;
-          { /* Convert solidus to backslash */
-            int slash;
-            for (slash = 0; slash <= n; ++slash) {
-              if (path[slash] == '/') path[slash] = '\\';
-            }
-          }
-          /* Try the "not installed" location */
-          snprintf(path+n, MaxPath - n, "..\\plugins\\lib\\%s", cfile );
-          handle = dlopen(path, RTLD_LAZY);
-          if (!handle) { /* Try the "installed" location */
-            snprintf(path+n, MaxPath - n,
-                     "..\\lib\\unicon\\plugins\\lib\\%s", cfile );
-            handle = dlopen(path, RTLD_LAZY);
-            if (!handle) { /* Repeat the whole process with .dll instead of .so */
-              int ext = strlen(cfile);
-              if ((ext > 3)
-                  && (cfile[--ext] == 'o')
-                  && (cfile[--ext] == 's')
-                  && (cfile[--ext] == '.')) {
-                char dllname[ext+5];    /* the stem, "dll" and the NUL */
-                /*
-                 * gcc is clever enough to warn
-                 *    "specified bound depends on the length of the source argument"
-                 * but not clever enough to realise the length of the destination
-                 * is always big enough for it to fit (because it also depends on
-                 * the length of the source argument).
-                 */
+   /*
+    * Replicate the UNIX logic above but with the added complications
+    * of converting / to \ and trying lib.dll if lib.so doesn't work.
+    */
+   if (!handle) {
+     char path[MaxPath];
+     if (findonpath(UNICONX, path, MaxPath)) {
+       int n = strlen(path);
+       /* step backwards over the name of the executable (which ends in.exe) */
+       while ((n > 0) && (path[n] != '\\') && (path[n] != '/')) --n;
+       ++n;
+       { /* Convert solidus to backslash */
+         int slash;
+         for (slash = 0; slash <= n; ++slash) {
+           if (path[slash] == '/') path[slash] = '\\';
+         }
+       }
+       /* Try the "not installed" location */
+       snprintf(path+n, MaxPath - n, "..\\plugins\\lib\\%s", filename );
+       handle = dlopen(path, RTLD_LAZY);
+       if (!handle) { /* Try the "installed" location */
+         snprintf(path+n, MaxPath - n,
+                  "..\\lib\\unicon\\plugins\\lib\\%s", filename );
+         handle = dlopen(path, RTLD_LAZY);
+         if (!handle) { /* Repeat the whole process with .dll instead of .so */
+           int ext = strlen(filename);
+           if ((ext > 3)
+               && (filename[--ext] == 'o')
+               && (filename[--ext] == 's')
+               && (filename[--ext] == '.')) {
+             char dllname[ext+5];    /* the stem, "dll" and the NUL */
+             /*
+              * gcc is clever enough to warn
+              *    "specified bound depends on the length of the source argument"
+              * but not clever enough to realise the length of the destination
+              * is always big enough for it to fit (because it also depends on
+              * the length of the source argument).
+              */
 #pragma GCC diagnostic push
-                /*
-                 * Why am I using _Pragma( ... )?
-                 * Because #pragma ... doesn't suppress the warning
-                 */
+             /*
+              * Why am I using _Pragma( ... )?
+              * Because #pragma ... doesn't suppress the warning
+              */
 _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
-                strncpy(dllname, cfile, ext+1);
+             strncpy(dllname, filename, ext+1);
 #pragma GCC diagnostic pop
-                dllname[ext+1] = 'd'; dllname[ext+2] = 'l'; dllname[ext+3] = 'l';
-                dllname[ext+4] = '\0';
-                handle = dlopen(dllname, RTLD_LAZY);
-                if (!handle) { /* Try the "not installed" location */
-                  snprintf(path+n, MaxPath - n, "..\\plugins\\lib\\%s", dllname);
-                  handle = dlopen(path, RTLD_LAZY);
-                  if (!handle) { /* Try the "installed" location */
-                    snprintf(path+n, MaxPath - n,
-                             "..\\lib\\unicon\\plugins\\lib\\%s", dllname);
-                    handle = dlopen(path, RTLD_LAZY);
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+             dllname[ext+1] = 'd'; dllname[ext+2] = 'l'; dllname[ext+3] = 'l';
+             dllname[ext+4] = '\0';
+             handle = dlopen(dllname, RTLD_LAZY);
+             if (!handle) { /* Try the "not installed" location */
+               snprintf(path+n, MaxPath - n, "..\\plugins\\lib\\%s", dllname);
+               handle = dlopen(path, RTLD_LAZY);
+               if (!handle) { /* Try the "installed" location */
+                 snprintf(path+n, MaxPath - n,
+                          "..\\lib\\unicon\\plugins\\lib\\%s", dllname);
+                 handle = dlopen(path, RTLD_LAZY);
+               }
+             }
+           }
+         }
+       }
+     }
+   }
 #endif                                  /* NT */
 
+
+   if (handle) {
+      le = malloc(sizeof(struct libent));
+      if (le) {
+         le->name = salloc(filename);
+         le->handle = handle;
+         le->next = libs;
+         libs = le;
+         }
+      }
+   return handle;
+   }
+
+/*
+ * loadfunc_find(filename, funcname, callinit) -- find a function in a
+ *  library, or return NULL after a message on stderr.  If callinit is
+ *  set and the library has a function named "init", call it with the
+ *  entry points that icall.h uses.
+ */
+void *loadfunc_find(char *filename, char *funcname, int callinit)
+   {
+   int (*func)();
+   void *handle;
+   char *funcname2;
+
+   MUTEX_LOCKID(MTX_CURFILE_HANDLE);
+   handle = loadfunc_lib(filename);
+
+   if (callinit) {
       /*
        * if handle has an "init" function, call it.
        * if not, we cannot run on Windows, but *NIX is OK.
@@ -220,7 +291,7 @@ _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
             double (*Getdbl) (dptr);
             int (*Cnvcstr)(dptr,dptr);
             } rtentryvector;
-#undef cnv_int_0
+   #undef cnv_int_0
          rtentryvector.Cnvint = cnv_int;
          rtentryvector.Cnvreal = cnv_real;
          rtentryvector.Cnvstr = cnv_str;
@@ -229,53 +300,157 @@ _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
          rtentryvector.Cnvcset = cnv_cset;
          rtentryvector.Deref = deref;
          rtentryvector.Alcstr = alcstr;
+#ifdef DescriptorDouble
+         rtentryvector.Alcreal = NULL;  /* reals live in descriptors */
+#else
+         rtentryvector.Alcreal = alcreal;
+#endif
          rtentryvector.Getdbl = getdbl;
 
          ((void (*)(struct rtentrypts *))*func)(&rtentryvector);
          }
 
-      /*
-       * Load the function.  Diagnose both library and function errors here.
-       */
-      if (handle) {
-         func = (int (*)())dlsym(handle, cfunc);
-         if (!func) {
-            /*
-             * If no function, try again by prepending an underscore.
-             * (for OpenBSD and similar systems.)
-             */
-            funcname2 = malloc(strlen(cfunc) + 2);
-            if (funcname2) {
-               *funcname2 = '_';
-               strcpy(funcname2 + 1, cfunc);
-               func = (int (*)())dlsym(handle, funcname2);
-               free(funcname2);
-               }
+      }
+
+   /*
+    * Load the function.  Diagnose both library and function errors here.
+    */
+   if (handle) {
+      func = (int (*)())dlsym(handle, funcname);
+      if (!func) {
+         /*
+          * If no function, try again by prepending an underscore.
+          * (for OpenBSD and similar systems.)
+          */
+         funcname2 = malloc(strlen(funcname) + 2);
+         if (funcname2) {
+            *funcname2 = '_';
+            strcpy(funcname2 + 1, funcname);
+            func = (int (*)())dlsym(handle, funcname2);
+            free(funcname2);
             }
          }
-      if (!handle || !func) {
+      }
+
+   if (!handle || !func) {
 #if COMPILER && NT
-         fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): dl error\n",
-            cfile, cfunc);
+      fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): dl error\n",
+         filename, funcname);
 #else                                           /* COMPILER && NT */
-         if (!handle) {
-           fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): cannot open file\n",
-                   cfile, cfunc);
-         } else {
-           fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): %s\n",
-                   cfile, cfunc, dlerror());
-         }
+      if (!handle) {
+        fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): cannot open file\n",
+                filename, funcname);
+      } else {
+        fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): %s\n",
+                filename, funcname, dlerror());
+      }
 #endif                                          /* COMPILER && NT*/
-         MUTEX_UNLOCKID(MTX_CURFILE_HANDLE);
-         runerr(216);
+      func = NULL;
+      }
+   MUTEX_UNLOCKID(MTX_CURFILE_HANDLE);
+   return (void *)func;
+   }
+
+"loadfunc(filename,funcname,proto) - load C function dynamically; with a C prototype, call it through libffi."
+
+function{0,1} loadfunc(filename,funcname,proto)
+   declare {
+      tended char *cfile;
+      tended char *cfunc;
+      tended char *cproto;
+      }
+
+   if !cnv:C_string(filename, cfile) then
+      runerr(103, filename)
+   if !cnv:C_string(funcname, cfunc) then
+      runerr(103, funcname)
+
+   if is:null(proto) then {
+      abstract {
+         return proc
          }
-      MUTEX_UNLOCKID(MTX_CURFILE_HANDLE);
-      /*
-       * Build and return a proc descriptor.
-       */
-      if (!makefunc(&result, cfunc, func))
-         runerr(305);
-      return result;
+      body
+         {
+         int (*func)();
+
+         func = (int (*)())loadfunc_find(cfile, cfunc, 1);
+         if (!func)
+            runerr(216);
+         /*
+          * Build and return a proc descriptor.
+          */
+         if (!makefunc(&result, cfunc, func))
+            runerr(305);
+         return result;
+         }
+      }
+   else {
+      if !cnv:C_string(proto, cproto) then
+         runerr(103, proto)
+      abstract {
+         return proc
+         }
+      body
+         {
+#ifdef HAVE_LIBFFI
+         struct uffi_sig *sig;
+         struct descrip pd;
+         char err[128];
+
+         /*
+          * Parse the prototype first, so that a bad one is reported
+          * whether or not the library is there.
+          */
+         sig = uffi_parse(cproto, err, sizeof(err));
+         if (!sig) {
+            char *msg;
+            int n;
+            if (!strcmp(err, "out of memory"))
+               runerr(307);
+            /*
+             * The offending value says what is wrong: "reason (in proto)".
+             */
+            n = strlen(err) + 5 + strlen(cproto) + 1;
+            if ((msg = malloc(n + 1)) == NULL)
+               runerr(307);
+            snprintf(msg, n + 1, "%s (in %s)", err, cproto);
+            StrLoc(pd) = alcstr(msg, n);
+            free(msg);
+            if (StrLoc(pd) == NULL)
+               runerr(307);
+            StrLen(pd) = n;
+            runerr(-205, pd);   /* the reason is &errortext too */
+            }
+         sig->fn = loadfunc_find(cfile, cfunc, 0);
+         if (!sig->fn) {
+            uffi_free(sig);
+            runerr(216);
+            }
+         if (!sig->name || strcmp(sig->name, cfunc) != 0) {
+            free(sig->name);
+            sig->name = salloc(cfunc);
+            }
+         if (uffi_prep(sig) != 0) {
+            uffi_free(sig);
+            StrLoc(pd) = cproto;
+            StrLen(pd) = strlen(cproto);
+            runerr(205, pd);
+            }
+         if (!makefunc(&result, cfunc, NULL)) {
+            uffi_free(sig);
+            runerr(305);
+            }
+         /*
+          * lnames[0] holds the binding in place of the C function;
+          * its dword says which.
+          */
+         BlkD(result, Proc)->lnames[0].dword = 1;
+         BlkD(result, Proc)->lnames[0].vword.sptr = (char *)sig;
+         return result;
+#else                                   /* HAVE_LIBFFI */
+         runerr(121);
+#endif                                  /* HAVE_LIBFFI */
+         }
       }
 end
 
@@ -314,6 +489,520 @@ int makefunc(dptr d, char *name, int (*func)())
    return 1;
    }
 
+#ifdef HAVE_LIBFFI
+/*
+ * Calls through a C prototype.  ffi_dispatch() follows the convention
+ *  of loaded C functions: argv[1..argc] are the arguments, the result
+ *  goes in argv[0], and it returns 0, -1 to fail, or an error number
+ *  with the offending value in argv[0].
+ *
+ *  Nothing may allocate in the heap between taking the address of an
+ *  array's data and the end of the C call, so the arguments are
+ *  converted first, then the addresses taken, and every result value
+ *  is made after the call.
+ */
+
+/*
+ * ffi_int -- convert *dp to an integer of type t in *v.  Returns 0 or
+ *  error 101 (not an integer, or out of range for t).
+ */
+int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v)
+   {
+   tended struct descrip i, s;
+   int bits = t->size * 8;
+   int neg;
+
+   if (!cnv_int(dp, &i))
+      return 101;
+   if (i.dword == D_Integer) {
+      neg = IntVal(i) < 0;
+      v->i = IntVal(i);
+      }
+#ifdef LargeInts
+   else {
+      /*
+       * A large integer: go through its decimal string.
+       */
+      char buf[32], *end;
+      if (!cnv_str(&i, &s) || StrLen(s) >= (word)sizeof(buf))
+         return 101;
+      memcpy(buf, StrLoc(s), StrLen(s));
+      buf[StrLen(s)] = '\0';
+      neg = buf[0] == '-';
+      errno = 0;
+      if (neg)
+         v->i = strtoll(buf, &end, 10);
+      else
+         v->u = strtoull(buf, &end, 10);
+      if (errno || *end)
+         return 101;
+      if (!neg && !t->isunsigned && v->u > (unsigned long long)LLONG_MAX)
+         return 101;
+      }
+#else                                   /* LargeInts */
+   else
+      return 101;
+#endif                                  /* LargeInts */
+
+   if (t->isunsigned) {
+      if (neg || (bits < 64 && v->u >> bits))
+         return 101;
+      }
+   else if (bits < 64 && (v->i < -((long long)1 << (bits - 1)) ||
+                          v->i >= ((long long)1 << (bits - 1))))
+      return 101;
+   return 0;
+   }
+
+/*
+ * ffi_mkint -- make an integer descriptor from a C integer of type t.
+ *  Returns 0, or an error number if a large integer is needed and
+ *  cannot be made.
+ */
+int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp)
+   {
+   if (t->isunsigned ? v->u <= (unsigned long long)MaxLong :
+       (v->i <= (long long)MaxLong && v->i >= -(long long)MaxLong - 1)) {
+      MakeInt((word)v->i, dp);
+      return 0;
+      }
+#ifdef LargeInts
+   {
+   char buf[32];
+   struct descrip s;
+   if (t->isunsigned)
+      snprintf(buf, sizeof(buf), "%llu", v->u);
+   else
+      snprintf(buf, sizeof(buf), "%lld", v->i);
+   StrLoc(s) = buf;
+   StrLen(s) = strlen(buf);
+   if (!cnv_int(&s, dp))
+      return 307;
+   return 0;
+   }
+#else                                   /* LargeInts */
+   return 203;
+#endif                                  /* LargeInts */
+   }
+
+/*
+ * ffi_mkreal -- make a real descriptor.  Returns 0 or 307.
+ */
+int ffi_mkreal(double r, dptr dp)
+   {
+#ifdef DescriptorDouble
+   dp->dword = D_Real;
+   dp->vword.realval = r;
+#else                                   /* DescriptorDouble */
+   struct b_real *bp;
+   bp = alcreal(r);
+   if (!bp)
+      return 307;
+   dp->dword = D_Real;
+   BlkLoc(*dp) = (union block *)bp;
+#endif                                  /* DescriptorDouble */
+   return 0;
+   }
+
+/*
+ * ffi_inplace -- is *dp an array that C can use in place for type t?
+ *  A realarray serves double[], and an intarray serves an integer
+ *  array whose elements are as wide as a word.
+ */
+int ffi_inplace(struct uffi_type *t, dptr dp)
+   {
+#ifdef Arrays
+   union block *hp;
+   if (dp->dword != D_List)
+      return 0;
+   hp = BlkD(*dp, List)->listhead;
+   if (BlkD(*dp, List)->listtail != NULL || hp == NULL)
+      return 0;
+   if (BlkType(hp) == T_Realarray)
+      return t->isreal && t->size == sizeof(double);
+   if (BlkType(hp) == T_Intarray)
+      return !t->isreal && t->size == sizeof(word);
+#endif                                  /* Arrays */
+   return 0;
+   }
+
+/*
+ * ffi_elem -- store element i of an array of type t at buf from *dp.
+ *  Returns 0, or 101 or 102 for an element of the wrong type.
+ */
+int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp)
+   {
+   union uffi_value v;
+   double r;
+   int status;
+
+   if (t->isreal) {
+      if (!cnv_c_dbl(dp, &r))
+         return 102;
+      if (t->size == sizeof(float))
+         ((float *)buf)[i] = (float)r;
+      else
+         ((double *)buf)[i] = r;
+      return 0;
+      }
+   if ((status = ffi_int(t, dp, &v)) != 0)
+      return status;
+   switch (t->size) {
+      case 1: ((unsigned char *)buf)[i] = (unsigned char)v.u; break;
+      case 2: ((unsigned short *)buf)[i] = (unsigned short)v.u; break;
+      case 4: ((unsigned int *)buf)[i] = (unsigned int)v.u; break;
+      default: ((unsigned long long *)buf)[i] = v.u; break;
+      }
+   return 0;
+   }
+
+/*
+ * ffi_getelem -- element i of an array of type t at buf.
+ */
+void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v)
+   {
+   if (t->isreal) {
+      v->r = t->size == sizeof(float) ? ((float *)buf)[i] : ((double *)buf)[i];
+      return;
+      }
+   switch (t->size) {
+      case 1:
+         if (t->isunsigned) v->u = ((unsigned char *)buf)[i];
+         else v->i = ((signed char *)buf)[i];
+         break;
+      case 2:
+         if (t->isunsigned) v->u = ((unsigned short *)buf)[i];
+         else v->i = ((short *)buf)[i];
+         break;
+      case 4:
+         if (t->isunsigned) v->u = ((unsigned int *)buf)[i];
+         else v->i = ((int *)buf)[i];
+         break;
+      default:
+         if (t->isunsigned) v->u = ((unsigned long long *)buf)[i];
+         else v->i = ((long long *)buf)[i];
+      }
+   }
+
+/*
+ * ffi_copyin -- copy list or array *dp into a new C array of type t.
+ *  Returns 0 or an error number; *bufp is set (to be freed) either way.
+ */
+int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp)
+   {
+   tended union block *ep;
+   tended struct descrip x;
+   word n, i, j, k;
+   int status;
+
+   n = BlkD(*dp, List)->size;
+   *bufp = malloc((n > 0 ? n : 1) * t->size);
+   if (!*bufp)
+      return 307;
+   ep = BlkD(*dp, List)->listhead;
+   if (ep == NULL)
+      return 0;
+#ifdef Arrays
+   if (BlkType(ep) == T_Realarray) {
+      for (i = 0; i < n; i++) {
+         x.dword = D_Real;
+#ifdef DescriptorDouble
+         x.vword.realval = Blk(ep, Realarray)->a[i];
+#else                                   /* DescriptorDouble */
+         {
+         union uffi_value v;
+         v.r = Blk(ep, Realarray)->a[i];
+         if ((status = ffi_mkreal(v.r, &x)) != 0)
+            return status;
+         }
+#endif                                  /* DescriptorDouble */
+         if ((status = ffi_elem(t, *bufp, i, &x)) != 0)
+            return status;
+         }
+      return 0;
+      }
+   if (BlkType(ep) == T_Intarray) {
+      for (i = 0; i < n; i++) {
+         MakeInt(Blk(ep, Intarray)->a[i], &x);
+         if ((status = ffi_elem(t, *bufp, i, &x)) != 0)
+            return status;
+         }
+      return 0;
+      }
+#endif                                  /* Arrays */
+   i = 0;
+   for (; BlkType(ep) == T_Lelem; ep = Blk(ep, Lelem)->listnext)
+      for (j = 0; j < Blk(ep, Lelem)->nused; j++) {
+         k = Blk(ep, Lelem)->first + j;
+         if (k >= Blk(ep, Lelem)->nslots)
+            k -= Blk(ep, Lelem)->nslots;
+         x = Blk(ep, Lelem)->lslots[k];
+         if (i < n && (status = ffi_elem(t, *bufp, i, &x)) != 0) {
+            *dp = x;
+            return status;
+            }
+         i++;
+         }
+   return 0;
+   }
+
+/*
+ * ffi_copyback -- copy a C array of type t back into list or array *dp,
+ *  whose size may have changed since only if C called back into Unicon,
+ *  which it cannot.  Returns 0 or 307.
+ */
+int ffi_copyback(struct uffi_type *t, dptr dp, char *buf)
+   {
+   tended union block *ep;
+   tended struct descrip x;
+   union uffi_value v;
+   word n, i, j, k;
+   int status;
+
+   n = BlkD(*dp, List)->size;
+   ep = BlkD(*dp, List)->listhead;
+   if (ep == NULL)
+      return 0;
+#ifdef Arrays
+   if (BlkType(ep) == T_Realarray) {
+      for (i = 0; i < n; i++) {
+         ffi_getelem(t, buf, i, &v);
+         Blk(ep, Realarray)->a[i] = t->isreal ? v.r :
+            (t->isunsigned ? (double)v.u : (double)v.i);
+         }
+      return 0;
+      }
+   if (BlkType(ep) == T_Intarray) {
+      /*
+       * A value that is not a whole number, or does not fit in a word,
+       * is error 101, as it is for an array with a C element type.
+       */
+      for (i = 0; i < n; i++) {
+         ffi_getelem(t, buf, i, &v);
+         if (t->isreal) {
+            if (!(v.r >= (double)MinLong && v.r < -(double)MinLong) ||
+                (double)(word)v.r != v.r)
+               return 101;
+            Blk(ep, Intarray)->a[i] = (word)v.r;
+            }
+         else if (t->isunsigned) {
+            if (v.u > (unsigned long long)MaxLong)
+               return 101;
+            Blk(ep, Intarray)->a[i] = (word)v.u;
+            }
+         else {
+            if (v.i < (long long)MinLong || v.i > (long long)MaxLong)
+               return 101;
+            Blk(ep, Intarray)->a[i] = (word)v.i;
+            }
+         }
+      return 0;
+      }
+#endif                                  /* Arrays */
+   i = 0;
+   for (; BlkType(ep) == T_Lelem; ep = Blk(ep, Lelem)->listnext)
+      for (j = 0; j < Blk(ep, Lelem)->nused && i < n; j++, i++) {
+         ffi_getelem(t, buf, i, &v);
+         if (t->isreal)
+            status = ffi_mkreal(v.r, &x);
+         else
+            status = ffi_mkint(t, &v, &x);
+         if (status)
+            return status;
+         /* the allocation may have moved the block: ep is tended */
+         k = Blk(ep, Lelem)->first + j;
+         if (k >= Blk(ep, Lelem)->nslots)
+            k -= Blk(ep, Lelem)->nslots;
+         Blk(ep, Lelem)->lslots[k] = x;
+         }
+   return 0;
+   }
+
+/*
+ * ffi_ptrarg -- the C pointer held by external value *dp, checked
+ *  against type t.  Returns 0 or error 123.
+ */
+int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v)
+   {
+   struct b_external *ex;
+   char *tag;
+
+   if (dp->dword != D_External)
+      return 123;
+   ex = BlkD(*dp, External);
+   if (ex->blksize < (word)(sizeof(struct b_external) +
+                            (UFFI_EXWORDS - 1) * sizeof(word)) ||
+       ex->exdata[0] != (word)UFFI_MAGIC)
+      return 123;
+   tag = (char *)ex->exdata[2];
+   if (strcmp(t->tag, "void") != 0 && strcmp(tag, "void") != 0 &&
+       strcmp(t->tag, tag) != 0)
+      return 123;
+   v->p = (void *)ex->exdata[1];
+   return 0;
+   }
+
+int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
+   {
+   union uffi_value av[UFFI_MAXARGS], rv;
+   char *bufs[UFFI_MAXARGS];
+   char inplace[UFFI_MAXARGS];
+   struct uffi_type *t;
+   tended struct descrip d;
+   int i, status = 0;
+   word n;
+
+   for (i = 0; i < sig->nargs; i++) {
+      bufs[i] = NULL;
+      inplace[i] = 0;
+      }
+
+   /*
+    * Convert the arguments.  This may allocate (strings, large
+    * integers), so no address of heap data is kept yet.
+    */
+   for (i = 0; i < sig->nargs; i++) {
+      t = &sig->args[i];
+      d = i < argc ? argv[i + 1] : nulldesc;
+      av[i].p = NULL;
+      switch (t->kind) {
+         case UF_INT:
+            status = ffi_int(t, &d, &av[i]);
+            break;
+         case UF_REAL:
+            if (!cnv_c_dbl(&d, &av[i].r))
+               status = 102;
+            break;
+         case UF_STRING:
+            if (is:null(d))
+               break;
+            if (!cnv_str(&d, &d)) {
+               status = 103;
+               break;
+               }
+            /*
+             * C gets a NUL-terminated copy outside the heap.
+             */
+            n = StrLen(d);
+            bufs[i] = malloc(n + 1);
+            if (!bufs[i]) {
+               status = 307;
+               break;
+               }
+            memcpy(bufs[i], StrLoc(d), n);
+            bufs[i][n] = '\0';
+            av[i].p = bufs[i];
+            break;
+         case UF_ARRAY:
+            if (is:null(d))
+               break;
+            if (d.dword != D_List) {
+               status = 108;
+               break;
+               }
+            if (ffi_inplace(t, &d))
+               inplace[i] = 1;
+            else {
+               status = ffi_copyin(t, &d, &bufs[i]);
+               av[i].p = bufs[i];
+               }
+            break;
+         case UF_POINTER:
+            if (is:null(d))
+               break;
+            status = ffi_ptrarg(t, &d, &av[i]);
+            break;
+         }
+      if (status) {
+         argv[0] = d;
+         goto done;
+         }
+      }
+
+   /*
+    * Arrays used in place: from here to the end of the call, nothing
+    * allocates, so their data does not move.
+    */
+   for (i = 0; i < sig->nargs; i++)
+      if (inplace[i]) {
+         union block *hp = BlkD(argv[i + 1], List)->listhead;
+#ifdef Arrays
+         if (BlkType(hp) == T_Realarray)
+            av[i].p = Blk(hp, Realarray)->a;
+         else
+            av[i].p = Blk(hp, Intarray)->a;
+#endif                                  /* Arrays */
+         }
+
+   uffi_call(sig, &rv, av);
+
+   /*
+    * Copy arrays back into the lists or arrays they came from.
+    */
+   for (i = 0; i < sig->nargs; i++)
+      if (bufs[i] && sig->args[i].kind == UF_ARRAY && !sig->args[i].isconst) {
+         d = argv[i + 1];
+         if ((status = ffi_copyback(&sig->args[i], &d, bufs[i])) != 0) {
+            argv[0] = nulldesc;
+            goto done;
+            }
+         }
+
+   /*
+    * The result.
+    */
+   t = &sig->ret;
+   switch (t->kind) {
+      case UF_VOID:
+         argv[0] = nulldesc;
+         break;
+      case UF_INT:
+         status = ffi_mkint(t, &rv, &argv[0]);
+         break;
+      case UF_REAL:
+         status = ffi_mkreal(rv.r, &argv[0]);
+         break;
+      case UF_STRING:
+         if (rv.p == NULL) {
+            status = -1;
+            break;
+            }
+         n = strlen((char *)rv.p);
+         StrLoc(argv[0]) = alcstr((char *)rv.p, n);
+         if (StrLoc(argv[0]) == NULL) {
+            argv[0] = nulldesc;
+            status = 306;
+            break;
+            }
+         StrLen(argv[0]) = n;
+         break;
+      case UF_POINTER: {
+         struct b_external *ex;
+         if (rv.p == NULL) {
+            status = -1;
+            break;
+            }
+         ex = alcextrnl(UFFI_EXWORDS);
+         if (!ex) {
+            status = 307;
+            break;
+            }
+         ex->exdata[0] = (word)UFFI_MAGIC;
+         ex->exdata[1] = (word)rv.p;
+         ex->exdata[2] = (word)t->tag;
+         argv[0].dword = D_External;
+         BlkLoc(argv[0]) = (union block *)ex;
+         break;
+         }
+      }
+
+done:
+   for (i = 0; i < sig->nargs; i++)
+      free(bufs[i]);
+   return status;
+   }
+#endif                                  /* HAVE_LIBFFI */
+
 /*
  * This glue routine is called when a loaded function is invoked.
  * It digs the actual C code address out of the proc block, and calls that.
@@ -338,7 +1027,13 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
    p = dargv[0];                        /* save proc for traceback */
    dargv[0] = nulldesc;                 /* set default return value */
 
-   status = (*func)(argc, dargv);       /* call func */
+#ifdef HAVE_LIBFFI
+   if (blk->lnames[0].dword == 1)       /* a C prototype binding */
+      status = ffi_dispatch((struct uffi_sig *)blk->lnames[0].vword.sptr,
+                            argc, dargv);
+   else
+#endif                                  /* HAVE_LIBFFI */
+      status = (*func)(argc, dargv);    /* call func */
 
    /*
     * Put the procedure back: a call that is resumed (in every, or with
@@ -375,7 +1070,13 @@ int glue(int argc, dptr dargv)
    p = dargv[0];                        /* save proc for traceback */
    dargv[0] = nulldesc;                 /* set default return value */
 
-   status = (*func)(argc, dargv);       /* call func */
+#ifdef HAVE_LIBFFI
+   if (blk->lnames[0].dword == 1)       /* a C prototype binding */
+      status = ffi_dispatch((struct uffi_sig *)blk->lnames[0].vword.sptr,
+                            argc, dargv);
+   else
+#endif                                  /* HAVE_LIBFFI */
+      status = (*func)(argc, dargv);    /* call func */
 
    if (status == 0)
       Return;                           /* success */

@@ -236,6 +236,7 @@ void err_msg(int n, dptr v)
    register struct errtab *p;
    char *lfile = NULL;
    FILE *logfptr = NULL;
+   int valtext = 0;
 
 #ifdef Messaging
    int saveerrno = errno;
@@ -256,6 +257,16 @@ void err_msg(int n, dptr v)
       if (IntVal(kywd_err) == 0 || !err_conv)
          SUSPEND_THREADS();
 #endif                                  /* Concurrent */
+
+   /*
+    * A negative error number with a string offending value says that
+    * the string also serves as &errortext, in place of the table's
+    * message.
+    */
+   if (n < 0 && v != NULL && Qual(*v)) {
+      n = -n;
+      valtext = 1;
+      }
 
    if (logopt != NULL)
       logfptr = fopen(logopt, "a");
@@ -283,7 +294,9 @@ void err_msg(int n, dptr v)
       IntVal(amperErrno) = 0;
 
    MakeStr("", 0, &k_errortext);
-   for (p = errtab; p->err_no > 0; p++)
+   if (valtext)
+      k_errortext = k_errorvalue;
+   else for (p = errtab; p->err_no > 0; p++)
       if (p->err_no == k_errornumber) {
          MakeStr(p->errmsg,strlen(p->errmsg),&k_errortext);
          break;
@@ -311,7 +324,7 @@ void err_msg(int n, dptr v)
       }
    else
       fprintf(stderr, "\nRun-time error %d in startup code\n", n);
-   fprintf(stderr, "%s\n", StrLoc(k_errortext));
+   fprintf(stderr, "%.*s\n", (int)StrLen(k_errortext), StrLoc(k_errortext));
 
    if (have_errval) {
       fprintf(stderr, "offending value: ");
@@ -347,7 +360,8 @@ void err_msg(int n, dptr v)
       fprintf(logfptr, "File %s; Line %ld\n", findfile(ipc.opnd),
               (long)findline(ipc.opnd));
 #endif                                  /* COMPILER */
-      fprintf(logfptr, "%s\n", StrLoc(k_errortext));
+      fprintf(logfptr, "%.*s\n", (int)StrLen(k_errortext),
+              StrLoc(k_errortext));
       if (have_errval) {
          fprintf(logfptr, "offending value: ");
          outimage(logfptr, &k_errorvalue, 0);

@@ -36,6 +36,10 @@ procedure main()
    a := array(3, 7)
    bind("void square_ints(int *, int)")(a, *a)
    every writes(" ", !a); write()
+   a := array(3, 2)
+   scale(a, *a, 3.0)
+   every writes(" ", !a); write()
+   write("scale intarray by 0.25 ", try(scale, a, *a, 0.25))
 
    write("sum_floats ", bind("double sum_floats(const float v[], int)")([0.5, 0.25], 2))
    write("sum_floats realarray ",

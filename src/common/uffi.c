@@ -1,0 +1,620 @@
+/*
+ * uffi.c -- C prototypes and calls through libffi for
+ *  loadfunc(lib, name, prototype).
+ *
+ *  uffi_parse() turns a prototype such as "double cos(double)" into a
+ *  uffi_sig, uffi_prep() builds the libffi call data for it, and
+ *  uffi_call() calls the function.  The runtime (src/runtime/fload.r)
+ *  converts Unicon values to and from the uffi_value that each call
+ *  takes and gives back.
+ *
+ *  The prototype is C text for one function: a result type, an
+ *  optional name, and a parameter list of types with optional names.
+ *  Types are the integer types (char through long long, signed and
+ *  unsigned, _Bool, size_t and the <stdint.h> names), float and
+ *  double, char * for strings, T[] or T * for arrays of a numeric T,
+ *  and any other pointer, which becomes an external value tagged with
+ *  the pointer's type name.
+ */
+
+#include "../h/define.h"
+#include "../h/config.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef HAVE_LIBFFI
+/*
+ * Windows builds link statically (configure passes --static), so
+ * libffi's data symbols are not imported from a DLL.
+ */
+#if defined(_WIN32) && !defined(FFI_STATIC_BUILD)
+#define FFI_STATIC_BUILD
+#endif
+#include <ffi.h>
+#endif                                  /* HAVE_LIBFFI */
+
+#include "../h/uffi.h"
+
+/*
+ * Tokens of a prototype: identifiers, and the punctuation * [ ] ( ) ,
+ * Numbers inside [] are skipped.  "..." is a token of its own.
+ */
+#define MAXTOKENS 400
+#define TOKLEN 64
+
+struct pstate {
+   char tok[MAXTOKENS][TOKLEN];
+   int ntok, pos;
+   char *err;
+   int errlen;
+   };
+
+static int tokenize(struct pstate *ps, char *s);
+static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
+                 char *name);
+static int fail(struct pstate *ps, char *msg, char *arg);
+
+static int fail(struct pstate *ps, char *msg, char *arg)
+   {
+   if (ps->err && ps->errlen > 0) {
+      if (arg)
+         snprintf(ps->err, ps->errlen, "%s: %s", msg, arg);
+      else
+         snprintf(ps->err, ps->errlen, "%s", msg);
+      }
+   return 0;
+   }
+
+static int tokenize(struct pstate *ps, char *s)
+   {
+   int n;
+
+   ps->ntok = ps->pos = 0;
+   while (*s) {
+      if (isspace((unsigned char)*s)) {
+         s++;
+         continue;
+         }
+      if (ps->ntok >= MAXTOKENS)
+         return fail(ps, "prototype too long", NULL);
+      if (isalpha((unsigned char)*s) || *s == '_') {
+         for (n = 0; isalnum((unsigned char)*s) || *s == '_'; s++)
+            if (n < TOKLEN - 1)
+               ps->tok[ps->ntok][n++] = *s;
+            else
+               return fail(ps, "name too long", NULL);
+         ps->tok[ps->ntok++][n] = '\0';
+         }
+      else if (isdigit((unsigned char)*s)) {
+         while (isalnum((unsigned char)*s))
+            s++;
+         strcpy(ps->tok[ps->ntok++], "0");
+         }
+      else if (strncmp(s, "...", 3) == 0) {
+         strcpy(ps->tok[ps->ntok++], "...");
+         s += 3;
+         }
+      else if (strchr("*[](),", *s)) {
+         ps->tok[ps->ntok][0] = *s++;
+         ps->tok[ps->ntok++][1] = '\0';
+         }
+      else {
+         char c[2];
+         c[0] = *s;
+         c[1] = '\0';
+         return fail(ps, "unexpected character", c);
+         }
+      }
+   return 1;
+   }
+
+#define Peek(ps) ((ps)->pos < (ps)->ntok ? (ps)->tok[(ps)->pos] : "")
+#define Is(ps, s) (strcmp(Peek(ps), (s)) == 0)
+
+static int iskeyword(char *s)
+   {
+   static char *kw[] = {"const", "volatile", "restrict", "signed",
+      "unsigned", "short", "long", "int", "char", "float", "double", "void",
+      "_Bool", "bool", "struct", "union", "enum", NULL};
+   int i;
+   for (i = 0; kw[i]; i++)
+      if (strcmp(s, kw[i]) == 0)
+         return 1;
+   return 0;
+   }
+
+/*
+ * Typedef names that stand for integer types.
+ */
+static struct {
+   char *name;
+   int size, isunsigned;
+   } inttypes[] = {
+   {"int8_t", 1, 0}, {"uint8_t", 1, 1},
+   {"int16_t", 2, 0}, {"uint16_t", 2, 1},
+   {"int32_t", 4, 0}, {"uint32_t", 4, 1},
+   {"int64_t", 8, 0}, {"uint64_t", 8, 1},
+   {"size_t", sizeof(size_t), 1}, {"ssize_t", sizeof(size_t), 0},
+   {"ptrdiff_t", sizeof(ptrdiff_t), 0},
+   {"intptr_t", sizeof(intptr_t), 0}, {"uintptr_t", sizeof(uintptr_t), 1},
+   {"intmax_t", sizeof(intmax_t), 0}, {"uintmax_t", sizeof(uintmax_t), 1},
+   {NULL, 0, 0}};
+
+/*
+ * ptype -- parse one type, with an optional name after it (copied to
+ *  name when name is not NULL) and, for a parameter, an optional [n].
+ */
+static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
+                 char *name)
+   {
+   int nconst = 0, nsigned = 0, nunsigned = 0, nshort = 0, nlong = 0;
+   int nint = 0, nchar = 0, nfloat = 0, ndouble = 0, nvoid = 0, nbool = 0;
+   int stars = 0, constbase = 0, isarray = 0, i;
+   char tname[2 * TOKLEN + 2];  /* typedef, struct or union name */
+   int isenum = 0, numeric = 0, size = 0, isunsigned = 0, isreal = 0;
+   char *tk;
+
+   memset(t, 0, sizeof(*t));
+   tname[0] = '\0';
+   if (name)
+      name[0] = '\0';
+
+   /*
+    * Specifiers and qualifiers.
+    */
+   for (;;) {
+      tk = Peek(ps);
+      if (!strcmp(tk, "const")) nconst++;
+      else if (!strcmp(tk, "volatile") || !strcmp(tk, "restrict")) ;
+      else if (!strcmp(tk, "signed")) nsigned++;
+      else if (!strcmp(tk, "unsigned")) nunsigned++;
+      else if (!strcmp(tk, "short")) nshort++;
+      else if (!strcmp(tk, "long")) nlong++;
+      else if (!strcmp(tk, "int")) nint++;
+      else if (!strcmp(tk, "char")) nchar++;
+      else if (!strcmp(tk, "float")) nfloat++;
+      else if (!strcmp(tk, "double")) ndouble++;
+      else if (!strcmp(tk, "void")) nvoid++;
+      else if (!strcmp(tk, "_Bool") || !strcmp(tk, "bool")) nbool++;
+      else if (!strcmp(tk, "struct") || !strcmp(tk, "union") ||
+               !strcmp(tk, "enum")) {
+         if (tname[0] || isenum)
+            return fail(ps, "two type names", tk);
+         ps->pos++;
+         if (!isalpha((unsigned char)*Peek(ps)) && *Peek(ps) != '_')
+            return fail(ps, "name expected after", tk);
+         if (!strcmp(tk, "enum"))
+            isenum = 1;
+         else
+            snprintf(tname, sizeof(tname), "%s %s", tk, Peek(ps));
+         }
+      else if ((isalpha((unsigned char)*tk) || *tk == '_') && !iskeyword(tk)
+               && !tname[0] && !isenum && !(nsigned + nunsigned + nshort +
+                  nlong + nint + nchar + nfloat + ndouble + nvoid + nbool))
+         strcpy(tname, tk);
+      else
+         break;
+      ps->pos++;
+      }
+   constbase = nconst;
+
+   /*
+    * Pointers, then an optional name and [n].
+    */
+   while (Is(ps, "*") || Is(ps, "const") || Is(ps, "volatile") ||
+          Is(ps, "restrict")) {
+      if (Is(ps, "*"))
+         stars++;
+      ps->pos++;
+      }
+   if (isalpha((unsigned char)*Peek(ps)) || *Peek(ps) == '_') {
+      if (iskeyword(Peek(ps)))
+         return fail(ps, "unexpected", Peek(ps));
+      if (name)
+         strcpy(name, Peek(ps));
+      ps->pos++;
+      }
+   if (Is(ps, "[")) {
+      if (isresult)
+         return fail(ps, "a function cannot return an array", NULL);
+      ps->pos++;
+      if (Is(ps, "0"))
+         ps->pos++;
+      if (!Is(ps, "]"))
+         return fail(ps, "] expected", NULL);
+      ps->pos++;
+      if (Is(ps, "["))
+         return fail(ps, "arrays of arrays are not supported", NULL);
+      isarray = 1;
+      stars++;
+      }
+
+   /*
+    * Work out the base type.
+    */
+   if (tname[0] || isenum) {
+      if (nsigned + nunsigned + nshort + nlong + nint + nchar + nfloat +
+          ndouble + nvoid + nbool)
+         return fail(ps, "invalid type", tname[0] ? tname : "enum");
+      if (isenum) {
+         numeric = 1;
+         size = sizeof(int);
+         }
+      else
+         for (i = 0; inttypes[i].name; i++)
+            if (!strcmp(tname, inttypes[i].name)) {
+               numeric = 1;
+               size = inttypes[i].size;
+               isunsigned = inttypes[i].isunsigned;
+               }
+      }
+   else if (nvoid) {
+      if (nvoid > 1 || nsigned + nunsigned + nshort + nlong + nint + nchar +
+          nfloat + ndouble + nbool)
+         return fail(ps, "invalid type", "void");
+      }
+   else if (nfloat || ndouble) {
+      if (nfloat + ndouble > 1 || nsigned + nunsigned + nshort + nint +
+          nchar + nbool)
+         return fail(ps, "invalid floating type", NULL);
+      if (nlong)
+         return fail(ps, "long double is not supported", NULL);
+      numeric = isreal = 1;
+      size = nfloat ? sizeof(float) : sizeof(double);
+      }
+   else if (nbool) {
+      if (nbool > 1 || nsigned + nunsigned + nshort + nlong + nint + nchar)
+         return fail(ps, "invalid type", "_Bool");
+      numeric = isunsigned = 1;
+      size = 1;
+      }
+   else if (nsigned + nunsigned + nshort + nlong + nint + nchar) {
+      if (nsigned + nunsigned > 1 || nint > 1 || nchar > 1 || nshort > 1 ||
+          nlong > 2 || (nchar && (nshort || nlong || nint)) ||
+          (nshort && nlong))
+         return fail(ps, "invalid integer type", NULL);
+      numeric = 1;
+      isunsigned = nunsigned;
+      if (nchar) {
+         size = 1;
+         if (!nsigned && !nunsigned)
+            isunsigned = ((char)-1 > 0);  /* plain char is unsigned on ARM */
+         /*
+          * char * is a string; signed char * and unsigned char * are
+          * arrays of bytes.
+          */
+         if (stars == 1 && !isarray && !nsigned && !nunsigned) {
+            t->kind = UF_STRING;
+            t->size = sizeof(char *);
+            return 1;
+            }
+         }
+      else if (nshort)
+         size = sizeof(short);
+      else if (nlong == 2)
+         size = sizeof(long long);
+      else if (nlong == 1)
+         size = sizeof(long);
+      else
+         size = sizeof(int);
+      }
+   else
+      return fail(ps, "type expected", *Peek(ps) ? Peek(ps) : NULL);
+
+   /*
+    * Values, arrays and pointers.
+    */
+   if (stars == 0) {
+      if (nvoid) {
+         t->kind = UF_VOID;
+         return 1;
+         }
+      if (!numeric) {
+         if (strncmp(tname, "struct ", 7) && strncmp(tname, "union ", 6))
+            return fail(ps, "unknown type", tname);
+         return fail(ps, "a struct or union is passed by pointer", tname);
+         }
+      t->kind = numeric && isreal ? UF_REAL : UF_INT;
+      t->size = size;
+      t->isunsigned = isunsigned;
+      return 1;
+      }
+   if (stars == 1 && numeric) {
+      if (isresult)
+         return fail(ps, "a function cannot return an array", NULL);
+      t->kind = UF_ARRAY;
+      t->size = size;
+      t->isunsigned = isunsigned;
+      t->isreal = isreal;
+      t->isconst = constbase > 0;
+      return 1;
+      }
+
+   /*
+    * An external value, tagged with the pointer's type: void * is
+    * "void", stack * is "stack", char ** is "char *".  Qualifiers are
+    * not part of the tag.
+    */
+   {
+   char tag[3 * TOKLEN];
+   int n;
+   if (tname[0])
+      snprintf(tag, sizeof(tag), "%s", tname);
+   else if (nvoid)
+      strcpy(tag, "void");
+   else {
+      tag[0] = '\0';
+      if (nunsigned) strcat(tag, "unsigned ");
+      if (nsigned) strcat(tag, "signed ");
+      if (nshort) strcat(tag, "short ");
+      for (i = 0; i < nlong; i++) strcat(tag, "long ");
+      if (nchar) strcat(tag, "char ");
+      if (nint) strcat(tag, "int ");
+      if (nfloat) strcat(tag, "float ");
+      if (ndouble) strcat(tag, "double ");
+      if (nbool) strcat(tag, "_Bool ");
+      tag[strlen(tag) - 1] = '\0';
+      }
+   for (i = 1; i < stars; i++) {
+      n = strlen(tag);
+      if (n + 3 >= (int)sizeof(tag))
+         return fail(ps, "type too long", NULL);
+      strcat(tag, " *");
+      }
+   t->kind = UF_POINTER;
+   t->size = sizeof(void *);
+   t->tag = strdup(tag);
+   if (!t->tag)
+      return fail(ps, "out of memory", NULL);
+   }
+   return 1;
+   }
+
+/*
+ * uffi_parse -- parse a prototype into a new uffi_sig, or return NULL
+ *  with a message in errbuf.
+ */
+struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen)
+   {
+   struct pstate *ps;
+   struct uffi_sig *sig;
+   char name[TOKLEN];
+
+   if (errbuf && errlen > 0)
+      errbuf[0] = '\0';
+   ps = calloc(1, sizeof(struct pstate));
+   sig = calloc(1, sizeof(struct uffi_sig));
+   if (!ps || !sig) {
+      free(ps);
+      free(sig);
+      if (errbuf && errlen > 0)
+         snprintf(errbuf, errlen, "out of memory");
+      return NULL;
+      }
+   ps->err = errbuf;
+   ps->errlen = errlen;
+
+   if (!tokenize(ps, proto))
+      goto bad;
+   if (!ptype(ps, &sig->ret, 1, name))
+      goto bad;
+   if (name[0])
+      sig->name = strdup(name);
+   if (!Is(ps, "(")) {
+      fail(ps, "( expected", *Peek(ps) ? Peek(ps) : NULL);
+      goto bad;
+      }
+   ps->pos++;
+
+   /*
+    * Parameters: none, "void", or a list.
+    */
+   if (Is(ps, "void") && ps->pos + 1 < ps->ntok &&
+       !strcmp(ps->tok[ps->pos + 1], ")"))
+      ps->pos++;
+   else if (!Is(ps, ")"))
+      for (;;) {
+         if (Is(ps, "...")) {
+            fail(ps, "variable arguments are not supported", NULL);
+            goto bad;
+            }
+         if (sig->nargs >= UFFI_MAXARGS) {
+            fail(ps, "too many parameters", NULL);
+            goto bad;
+            }
+         if (!ptype(ps, &sig->args[sig->nargs], 0, NULL))
+            goto bad;
+         if (sig->args[sig->nargs].kind == UF_VOID) {
+            fail(ps, "void parameter", NULL);
+            goto bad;
+            }
+         sig->nargs++;
+         if (Is(ps, ","))
+            ps->pos++;
+         else
+            break;
+         }
+   if (!Is(ps, ")")) {
+      fail(ps, ") expected", *Peek(ps) ? Peek(ps) : NULL);
+      goto bad;
+      }
+   ps->pos++;
+   if (ps->pos != ps->ntok) {
+      fail(ps, "unexpected text after )", Peek(ps));
+      goto bad;
+      }
+   free(ps);
+   return sig;
+
+bad:
+   free(ps);
+   uffi_free(sig);
+   return NULL;
+   }
+
+void uffi_free(struct uffi_sig *sig)
+   {
+   int i;
+   if (!sig)
+      return;
+   free(sig->name);
+   free(sig->ret.tag);
+   for (i = 0; i < sig->nargs; i++)
+      free(sig->args[i].tag);
+   free(sig->cif);
+   free(sig);
+   }
+
+#ifdef HAVE_LIBFFI
+
+struct uffi_cif {
+   ffi_cif cif;
+   ffi_type *atypes[UFFI_MAXARGS];
+   };
+
+static ffi_type *ffitype(struct uffi_type *t)
+   {
+   switch (t->kind) {
+      case UF_VOID:
+         return &ffi_type_void;
+      case UF_REAL:
+         return t->size == sizeof(float) ? &ffi_type_float : &ffi_type_double;
+      case UF_INT:
+         switch (t->size) {
+            case 1: return t->isunsigned ? &ffi_type_uint8 : &ffi_type_sint8;
+            case 2: return t->isunsigned ? &ffi_type_uint16 : &ffi_type_sint16;
+            case 4: return t->isunsigned ? &ffi_type_uint32 : &ffi_type_sint32;
+            default: return t->isunsigned ? &ffi_type_uint64 : &ffi_type_sint64;
+            }
+      default:
+         return &ffi_type_pointer;
+      }
+   }
+
+/*
+ * uffi_prep -- build the libffi call data.  Returns 0 on success.
+ */
+int uffi_prep(struct uffi_sig *sig)
+   {
+   struct uffi_cif *c;
+   int i;
+
+   c = calloc(1, sizeof(struct uffi_cif));
+   if (!c)
+      return -1;
+   for (i = 0; i < sig->nargs; i++)
+      c->atypes[i] = ffitype(&sig->args[i]);
+   if (ffi_prep_cif(&c->cif, FFI_DEFAULT_ABI, sig->nargs,
+                    ffitype(&sig->ret), c->atypes) != FFI_OK) {
+      free(c);
+      return -1;
+      }
+   sig->cif = c;
+   return 0;
+   }
+
+/*
+ * Storage for one argument or result in its C width.  libffi wants
+ * room for an ffi_arg for an integer result narrower than that.
+ */
+union cval {
+   int8_t i8; uint8_t u8; int16_t i16; uint16_t u16;
+   int32_t i32; uint32_t u32; int64_t i64; uint64_t u64;
+   float f; double d; void *p; ffi_arg a; ffi_sarg sa;
+   };
+
+static void tocval(struct uffi_type *t, union uffi_value *v, union cval *c)
+   {
+   switch (t->kind) {
+      case UF_REAL:
+         if (t->size == sizeof(float))
+            c->f = (float)v->r;
+         else
+            c->d = v->r;
+         break;
+      case UF_INT:
+         switch (t->size) {
+            case 1: if (t->isunsigned) c->u8 = v->u; else c->i8 = v->i; break;
+            case 2: if (t->isunsigned) c->u16 = v->u; else c->i16 = v->i; break;
+            case 4: if (t->isunsigned) c->u32 = v->u; else c->i32 = v->i; break;
+            default: if (t->isunsigned) c->u64 = v->u; else c->i64 = v->i;
+            }
+         break;
+      default:
+         c->p = v->p;
+      }
+   }
+
+void uffi_call(struct uffi_sig *sig, union uffi_value *result,
+               union uffi_value *args)
+   {
+   union cval cv[UFFI_MAXARGS], rv;
+   void *av[UFFI_MAXARGS];
+   struct uffi_type *t = &sig->ret;
+   int i;
+
+   for (i = 0; i < sig->nargs; i++) {
+      tocval(&sig->args[i], &args[i], &cv[i]);
+      av[i] = &cv[i];
+      }
+   memset(&rv, 0, sizeof(rv));
+   ffi_call(&((struct uffi_cif *)sig->cif)->cif, (void (*)(void))sig->fn,
+            &rv, av);
+
+   memset(result, 0, sizeof(*result));
+   switch (t->kind) {
+      case UF_VOID:
+         break;
+      case UF_REAL:
+         result->r = t->size == sizeof(float) ? rv.f : rv.d;
+         break;
+      case UF_INT:
+         /*
+          * libffi widens an integer result no wider than ffi_arg to an
+          * ffi_arg, so read it back at that width: on 32-bit systems
+          * that includes a 4-byte int or long.
+          */
+         if (t->size < 8) {
+            if (t->isunsigned)
+               result->u = (ffi_arg)rv.a;
+            else
+               result->i = (ffi_sarg)rv.sa;
+            /* narrow again: the callee may leave the high bits unset */
+            switch (t->size) {
+               case 1: if (t->isunsigned) result->u = (uint8_t)result->u;
+                       else result->i = (int8_t)result->i; break;
+               case 2: if (t->isunsigned) result->u = (uint16_t)result->u;
+                       else result->i = (int16_t)result->i; break;
+               case 4: if (t->isunsigned) result->u = (uint32_t)result->u;
+                       else result->i = (int32_t)result->i; break;
+               }
+            }
+         else if (t->isunsigned)
+            result->u = rv.u64;
+         else
+            result->i = rv.i64;
+         break;
+      default:
+         result->p = rv.p;
+      }
+   }
+
+#else                                   /* HAVE_LIBFFI */
+
+int uffi_prep(struct uffi_sig *sig)
+   {
+   return -1;
+   }
+
+void uffi_call(struct uffi_sig *sig, union uffi_value *result,
+               union uffi_value *args)
+   {
+   memset(result, 0, sizeof(*result));
+   }
+
+#endif                                  /* HAVE_LIBFFI */

@@ -1303,6 +1303,9 @@ static int sdl_mapwindow(wbp w)
    if (!ISTITLEBAR(ws)) flags |= USDL_BORDERLESS;
    if (ws->iconic == IconicState) flags |= USDL_MINIMIZED;
    if (ws->iconic == MaximizedState) flags |= USDL_MAXIMIZED;
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (ws->is_3D && ws->gl) flags |= USDL_OPENGL;
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    x = (ws->posx == -(MaxInt)) ? USDL_POS_UNDEFINED : ws->posx;
    y = (ws->posy == -(MaxInt)) ? USDL_POS_UNDEFINED : ws->posy;
 
@@ -1312,6 +1315,10 @@ static int sdl_mapwindow(wbp w)
       set_errortext(144);
       return Failed;
       }
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (flags & USDL_OPENGL)
+      usdl_gl_attach(ws->gl, ws->win);  /* its context draws for it */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    if (ws->windowlabel)
       usdl_set_title(ws->win, ws->windowlabel);
    if (ws->iconpix)

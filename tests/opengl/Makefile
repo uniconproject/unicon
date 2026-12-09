@@ -51,6 +51,14 @@ endif
 endif
 endif
 
+# On SDL the suite runs once more with UNICON_GLDIRECT=0, the way frames
+# are shown where OpenGL cannot copy them straight to the window.
+ifneq ($(SDLENV),)
+ifeq ($(TARGETS),$(GLTESTS))
+TARGETS += readback
+endif
+endif
+
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
@@ -70,10 +78,18 @@ $(GL3DTESTS): glsnap.u
 glsnap.u: glsnap.icn
 	@$(UCI) $(UFLAGS) -c glsnap.icn >/dev/null 2>&1
 
+# After the normal run. With only glsnap.u here, make -j would compile,
+# run, and delete these same programs at the same time as the first run.
+# That run removes each program, and this one builds and runs it again.
+readback: $(GLTESTS)
+	@echo "With UNICON_GLDIRECT=0:"
+	@$(MAKE) -s --no-print-directory \
+	   TEST_ENV='UNICON_GLDIRECT=0 $(TEST_ENV)' $(GLTESTS)
+
 Clean distclean: cleanpics
 clean: cleanpics
 
 cleanpics:
 	-@rm -f local/*.png local/*.gif
 
-.PHONY: cleanpics
+.PHONY: cleanpics readback

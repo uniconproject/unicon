@@ -41,7 +41,7 @@ procedure main()
 
    every s := "shapes" | "detail" | "materials" | "lights" | "transforms" |
       "eye" | "fov" | "lines" | "meshmode" | "texture" | "autotex" |
-      "text" do
+      "fog" | "text" do
       scene(s)
    close(\out)
 end
@@ -275,6 +275,17 @@ procedure autotex(w)
    WAttrib(w, "texmode=on", "texcoord=auto")
    Texture(w, "4,g2,1010010110100101") | write("texture failed")
    DrawSphere(w, 0, 0, -3, 1)
+end
+
+# red cubes fading into blue fog with distance, then one with the fog off
+procedure fog(w)
+   local i
+   Fg(w, "diffuse red")
+   Fog(w, "blue", 2, 14) | write("Fog failed")
+   every i := 0 to 3 do
+      DrawCube(w, -1.2 + 0.9 * i, 0.4, -3 - 2.5 * i, 0.8)
+   Fog(w)
+   DrawCube(w, 0.5, -0.8, -8, 0.8)
 end
 
 procedure text(w)

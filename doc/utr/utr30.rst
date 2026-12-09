@@ -7,7 +7,7 @@
    pipeline of OpenGL 1.x, which modern OpenGL no longer has.
    This report describes a new renderer that moves them to the
    OpenGL 3.3 core profile, where everything is drawn by
-   shaders, as the first step toward user-written shaders and
+   shaders, as the first step toward shader effects and
    other graphics backends. A frontend keeps the matrix stacks,
    materials and lights, tessellates the built-in shapes, lays
    out 3D text with FreeType, and does picking on the CPU. A
@@ -17,7 +17,9 @@
    variable UNICON3D=core selects the new renderer while it is
    proven; the fixed-function renderer is then to be removed.
    The report also covers the fovangle attribute, which now sets
-   the view angle, and the new fullscreen attribute.
+   the view angle, the new fullscreen attribute, and two new
+   functions: Shading(), which picks one of a few built-in looks,
+   and Fog().
 :keywords: Unicon, 3D graphics, OpenGL, core profile, shaders, GLSL,
    FreeType, picking, SDL, macOS, technical report.
 :docclass: report
@@ -70,10 +72,13 @@ OpenGL 2.1: Apple offers a legacy 2.1 context or a core
 context up to 4.1 :cite:`GL41`, so the same renderer also gives
 macOS modern OpenGL.
 
-**Shaders.** Once every primitive is drawn by a shader, programs
-can supply shaders of their own. User shaders are part of this
-effort; :ref:`section 13 <sec-future>` describes the interface
-planned for them.
+**Shaders.** Once every primitive is drawn by a shader, the
+shader can do more than the fixed-function pipeline could. The
+first step is a few built-in looks and fog, set from Unicon with
+``Shading()`` and ``Fog()`` (:ref:`section 7.8 <sec-looks>`),
+with no shader code in the program. Whole-frame effects come
+next, and shader code of the program's own only if built-in
+effects fall short (:ref:`section 13 <sec-future>`).
 
 **A frontend separate from its backend.** The renderer keeps its
 own matrices, lights and meshes, and hands the graphics API only
@@ -591,6 +596,84 @@ is picked too: the outline, polygon, extrude and texture styles
 by their triangles, and the pixmap and bitmap styles by the
 rectangles they cover on the screen.
 
+.. _sec-looks:
+
+7.8 Looks and fog
+-----------------
+
+Two new functions give programs some of what shaders can do
+without writing any shader code. Each puts a record on the
+display list and returns it, as the other 3D drawing functions
+do, so ``WindowContents()``, ``WSection()`` and the mutable
+display list apply to them unchanged. What a record sets holds
+for everything drawn after it in the list, until the next record
+of its kind; every redraw starts with the default look and no
+fog.
+
+::
+
+   Shading(W, look, amount, color)    # record gl_shading
+   Fog(W, color, near, far)          # record gl_fog
+
+``Shading()`` picks how lit surfaces look. Its record has the
+fields ``look``, ``amount`` and ``color``; a null field takes
+its default.
+
+- ``default`` (or a null look) is the lighting of
+  :ref:`section 7.2 <sec-lighting>`.
+- ``flat`` leaves lighting out: a surface has its diffuse color
+  all over, as for markers, diagrams and user interfaces.
+- ``toon`` puts the diffuse light in ``amount`` bands (3 by
+  default, at least 2) with no band dark, and makes the
+  highlight either on or off, for a cartoon look.
+- ``rim`` adds a glow of ``color`` (white by default) where a
+  surface turns away from the viewer, ``amount`` times as
+  strong (1 by default).
+
+``Fog()`` makes what is drawn fade into ``color`` with distance:
+fully visible up to ``near`` (default 0) and gone into the fog
+at ``far`` (default 100), linearly in between, measured along
+the view direction from the eye. ``Fog(W)``, with no color,
+turns fog off for what follows.
+
+Both functions fail on a look they do not know, a color they
+cannot parse, an ``amount`` below 0 (below 2 for ``toon``), or a
+``far`` that is not beyond ``near``. Colors go through the
+window's gamma correction, as ``Fg()`` does.
+
+Changing a field of the returned record changes the next redraw,
+as it does for the other display-list records. There is no
+separate function to set shader values: the record's fields are
+them.
+
+::
+
+   s := Shading(W, "rim", 0, "orange")
+   DrawSphere(W, 0, 0, -3, 1)
+   Fog(W, "gray", 2, 20)
+   every DrawCube(W, 0, -1, -4 to -20 by -4, 1)
+   ...
+   s.amount := 2; Refresh(W)        # the sphere glows
+
+The program below draws a sphere in each look, and behind them a
+row of cubes that fade into fog. Like the other examples in
+section 7, it writes what it draws to the image file that its
+first argument names, if it has one, and otherwise waits for a
+key; run it with ``UNICON3D=core``.
+
+.. literalinclude:: utr30/looks.icn
+   :language: unicon
+
+.. figure:: utr30/looks.png
+
+   The default, flat, toon and rim looks, from the left, in front of cubes in fog.
+
+The shader-based renderer draws all of this in its one shader
+program; the look and fog are a few more uniforms. The
+fixed-function renderer draws fog with ``glFog()`` and draws
+every look as the default one, since its pipeline has no way to
+draw them.
+
 .. _sec-contexts:
 
 8. Contexts per window system
@@ -758,6 +841,9 @@ programs.
 - **3D text** is drawn by FreeType, not FTGL, with its own
   glyph rasterization and triangulation. It is available
   whenever the build has FreeType, even without FTGL.
+- **Looks.** Only the shader-based renderer draws the looks of
+  ``Shading()``; the fixed-function one draws them all as the
+  default (:ref:`section 7.8 <sec-looks>`).
 
 What programs can observe stays the same: the display list,
 matrix and light semantics, attribute values, matrix stack
@@ -782,12 +868,12 @@ with a message.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Four tests are new:
+drawing by the pixels it reads back. Five tests are new:
 
-- ``frames`` draws a dozen scenes, each in a new window:
+- ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
-  ``Eye()``, ``fovangle``, lines, ``meshmode``, textures and 3D
-  text. It reduces each frame to an 8 by 6 grid of mean colors
+  ``Eye()``, ``fovangle``, lines, ``meshmode``, textures, fog
+  and 3D text. It reduces each frame to an 8 by 6 grid of mean colors
   and compares it with ``frames.ref``. The reference names the
   renderer it was recorded with, today the fixed-function one;
   that renderer must stay within 16 of 255 in every cell, the
@@ -816,6 +902,13 @@ drawing by the pixels it reads back. Four tests are new:
   grew and a cube is still drawn, turns it off, and checks that
   the old size is back. It also opens a window with
   ``fullscreen=on``.
+- ``looks`` reads the row of pixels across a lit sphere. With
+  ``UNICON3D=core`` it checks that ``flat`` draws one color,
+  that ``toon`` draws a few, and that ``rim`` lights the edge;
+  with the fixed-function renderer, that every look draws the
+  default. With both it checks fog, changes to the fields of
+  the two records, turning fog off, and the values that are
+  refused.
 
 12.2 What has been checked where
 --------------------------------
@@ -890,31 +983,26 @@ a difference image for each scene that strays would make the
 differences easier to judge, and would check a new backend
 against the OpenGL one.
 
-**User shaders.** User shaders are part of this effort, not an
-afterthought: once every primitive is drawn by a shader,
-programs can supply their own. The planned interface adds two
-functions and one attribute, each a display-list entry so that
-``WindowContents()``, ``WSection()`` and the mutable display
-list apply to them unchanged:
+**Effects.** Shaders allow more than the built-in looks and fog
+of :ref:`section 7.8 <sec-looks>`. More looks and fog modes fit
+the same two functions. Effects over the finished frame, such
+as bloom, outlines, blur or a color grade, need a pass of their
+own over an offscreen copy of the frame, and could take the same
+form: one function per effect, such as ``Effect(W, "bloom",
+0.5)``, returning a record whose fields can be changed.
+Offscreen rendering, below, comes first.
 
-::
-
-   s := Shading(W, vertex_source, fragment_source)
-   WAttrib(W, "shader=" || s.shader_handle)
-   u := Uniform(W, "glow", 0.8)
-   ...
-   u.value := 1.2; Refresh(W)
-
-``Shading()`` would compile a program and fail with the compiler
-log in ``&errortext``. The ``shader`` attribute would apply to
-the primitives that follow, and ``shader=default`` would go
-back. ``Uniform()`` would set a named value, and changing the
-record's ``value`` field would change it at the next redraw.
-The runtime would give every program the matrices, the
-material and light uniforms, the texture, and the vertex
-attributes under fixed names. Per-vertex data beyond position,
-normal and texture coordinates, and passes over the finished
-frame, are later questions. None of this is implemented.
+**User shaders.** Shader code of a program's own should come
+only if built-in effects fall short. GLSL in Unicon strings
+reads badly in Unicon source, so the code would rather come from
+a file, or from a ``$shader`` block that the preprocessor keeps
+as one string. The runtime would give every program the
+matrices, the material and light uniforms, the texture, and the
+vertex attributes under fixed names, and values of the
+program's own would again be fields of a record. A general way
+to call C from Unicon, which is being looked at separately,
+bears on the same question of how foreign code is kept in
+Unicon programs. None of this is designed in detail yet.
 
 **An SDL GPU backend.** The frontend makes no OpenGL calls, so
 a second backend can be written against the SDL GPU API, which

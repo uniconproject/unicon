@@ -1290,6 +1290,98 @@ function{1} WSection(argv[argc])
   }
 end
 
+
+/*
+ * Shading(w, look, amount, color) - draw what follows with a built-in
+ * look: "default", "flat" (no lighting), "toon" (lighting in amount
+ * bands, 3 if omitted) or "rim" (a glow at the edges of the given color,
+ * white if omitted, and strength, 1 if omitted).  The record's fields
+ * may be changed, and take effect when the window is next redrawn.
+ */
+"Shading(w, look, amount, color) - draw what follows with a built-in look"
+
+function{1} Shading(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_shading")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Shading", 7, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Shading");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      makecurrent(w);
+      if (setlook(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
+          != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      return f;
+      }
+end
+
+/*
+ * Fog(w, color, near, far) - draw what follows in fog: things fade into
+ * color from distance near to distance far from the eye (0 and 100 if
+ * omitted).  Fog(w) turns fog off.  The record's fields may be changed,
+ * and take effect when the window is next redrawn.
+ */
+"Fog(w, color, near, far) - draw what follows in fog"
+
+function{1} Fog(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_fog")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Fog", 3, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Fog");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      makecurrent(w);
+      if (setfog(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
+          != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      return f;
+      }
+end
+
 #else                                   /* Graphics3D */
 MissingFuncV(DrawTorus)
 MissingFuncV(DrawCube)
@@ -1314,4 +1406,6 @@ MissingFuncV(Texcoord)
 MissingFuncV(Refresh)
 MissingFuncV(WindowContents)
 MissingFuncV(WSection)
+MissingFuncV(Shading)
+MissingFuncV(Fog)
 #endif                                  /* Graphics3D */

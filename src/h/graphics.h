@@ -63,6 +63,14 @@
 #define REDRAW_NORMODE          0x200
 #define REDRAW_SLICES           0x210
 #define REDRAW_RINGS            0x220
+#define REDRAW_SHADING          0x230
+#define REDRAW_FOG              0x240
+
+/* the built-in looks of Shading() */
+#define U3D_LOOKDEFAULT 0
+#define U3D_LOOKFLAT    1
+#define U3D_LOOKTOON    2
+#define U3D_LOOKRIM     3
 
 /* aliases for better comprehension */
 #define GL3D_CUBE       REDRAW_CUBE
@@ -503,6 +511,13 @@ typedef struct _wcontext {
   struct b_realarray  *texcoords;       /* texture coordinates */
 
   int           curtexture;             /* subscript of current texture */
+
+  int           look;                   /* U3D_LOOK..., from Shading() */
+  double        lookamount;             /* toon bands or rim glow strength */
+  float         lookcolor[3];           /* rim glow color */
+  int           fog;                    /* fog is on, from Fog() */
+  float         fogcolor[3];
+  double        fogstart, fogend;       /* distances where fog starts, ends */
 #ifdef U3DCore
   struct u3d_state *u3d;                /* shader-based renderer state */
 #endif                                  /* U3DCore */

@@ -1,0 +1,21 @@
+# The four looks on the same sphere, then a row of cubes in fog.
+procedure main(args)
+   local w, x, look
+   w := open("looks", "gl", "size=720,300", "bg=light gray") |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 1.5, 8, 0, 0.4, -2)
+   Fg(w, "diffuse red; specular white; shininess 40")
+   x := -2.4
+   every look := "default" | "flat" | "toon" | "rim" do {
+      Shading(w, look, , "yellow")
+      DrawSphere(w, x, 0.9, 0, 0.7)
+      x +:= 1.6
+      }
+   Shading(w)                            # back to the default look
+   Fog(w, "light gray", 4, 16)
+   Fg(w, "diffuse steel blue; specular black")
+   every DrawCube(w, -3 to 3 by 2, -0.6, 0 to -12 by -3, 0.8)
+   Refresh(w)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

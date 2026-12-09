@@ -439,6 +439,8 @@ FncDef(fetch,2)
   FncDefV(Refresh)
   FncDefV(WindowContents)
   FncDefV(WSection)
+  FncDefV(Shading)
+  FncDefV(Fog)
 
   FncDefV(array)
 

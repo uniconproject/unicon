@@ -16,7 +16,9 @@ int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* 
  * For each 3D graphics operation, there is a descriptor that
  * holds the record constructor for that type of primitive.
  * The first field is named "name"; for > 1 field, their names are in
- * an array. If fields > 2, then fields 2-4 are named "x", "y", "z".
+ * an array. If fields > 3, then fields 2-4 are named "x", "y", "z",
+ * except for gl_mark, gl_texture, gl_shading and gl_fog, whose field
+ * names all come from the array.
  */
 struct descrip gl_torus = {D_Null};
 struct descrip gl_cube = {D_Null};
@@ -36,6 +38,8 @@ struct descrip gl_font3d = {D_Null};
 struct descrip gl_drawstring3d = {D_Null};
 struct descrip gl_mark = {D_Null};
 struct descrip gl_endmark = {D_Null};
+struct descrip gl_shading = {D_Null};
+struct descrip gl_fog = {D_Null};
 
 char * gl_torus_fields[] = {"radius1","radius2"};
 char * gl_cube_fields[] = {"length"};
@@ -50,6 +54,8 @@ char * gl_font_fields[] = {"font_ptr"};
 char * gl_drawstring3d_fields[] = {"str"};
 char * gl_mark_fields[] = {"section_name","skip","count","int_code", "depth"};
 char * gl_endmark_fields[] = {"depth"};
+char * gl_shading_fields[] = {"look", "amount", "color"};
+char * gl_fog_fields[] = {"color", "near", "far"};
 
 
 /*
@@ -57,7 +63,7 @@ char * gl_endmark_fields[] = {"depth"};
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 34 },           /* number of entries */
+   { 0,                 36 },           /* number of entries */
    { "DrawCube",        REDRAW_CUBE | 4 },
    { "DrawCylinder",    REDRAW_CYLINDER | 6},
    { "DrawDisk",        REDRAW_DISK | 7 },
@@ -71,6 +77,7 @@ stringint redraw3Dnames[] = {
    { "EndMark",         REDRAW_ENDMARK},
    { "Fg",              REDRAW_FG},
    { "FillPolygon",     REDRAW_FILLPOLYGON },
+   { "Fog",             REDRAW_FOG },
    { "Font3d",          REDRAW_FONT3D },
    { "Identity",        REDRAW_IDENTITY },
    { "Mark",            REDRAW_MARK},
@@ -83,6 +90,7 @@ stringint redraw3Dnames[] = {
    { "PushMatrix",      REDRAW_PUSHMATRIX },
    { "Rotate",          REDRAW_ROTATE | 4 },
    { "Scale",           REDRAW_SCALE | 3 },
+   { "Shading",         REDRAW_SHADING },
    { "Texcoord",        REDRAW_TEXCOORD },
    { "Texture",         REDRAW_TEXTURE },
    { "Translate",       REDRAW_TRANSLATE | 3 },
@@ -95,18 +103,22 @@ stringint redraw3Dnames[] = {
    };
 
 /*
- * Build the constructor for 3D record type name and publish it in *dp.
+ * rec_make(dp, name, nfields, a, xyz) - the record constructor *dp of a
+ * 3D record, made the first time.  Its fields are name and code, then x,
+ * y and z if xyz is set, then those named in a; a record of 3 fields has
+ * a[0] as its third.  Returns NULL if dynrecord() fails.
+ *
  * Two threads can ask for the same type before either has published it.
  * Build it outside MTX_DR_TBL, which dynrecord() takes itself, then
  * publish *dp under the lock, as posix_structor() does.  Readers check
  * *dp under the lock too, so a thread that finds it set also sees its
- * block.  Returns NULL if dynrecord() fails.
+ * block.
  */
-dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
+static dptr rec_make(dptr dp, char *name, int nfields, char *a[], int xyz)
 {
-   int i, built;
+   int i, first, built;
    struct descrip s;
-   struct descrip fields[16];
+   struct descrip fields[24];
    struct b_proc *bp;
 
    MUTEX_LOCKID(MTX_DR_TBL);
@@ -119,17 +131,15 @@ dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
    AsgnCStr(fields[0], "name");
    AsgnCStr(fields[1], "code");
    if (nfields > 3) {
-      if (!strcmp(name,"gl_mark") || !strcmp(name, "gl_texture")) {
-        for(i=2; i < nfields; i++)
-           AsgnCStr(fields[i], a[i-2]);
-        }
-      else {
-        AsgnCStr(fields[2], "x");
-        AsgnCStr(fields[3], "y");
-        AsgnCStr(fields[4], "z");
-        for(i=5; i < nfields; i++)
-           AsgnCStr(fields[i], a[i-5]);
-        }
+      first = 2;
+      if (xyz) {
+         AsgnCStr(fields[2], "x");
+         AsgnCStr(fields[3], "y");
+         AsgnCStr(fields[4], "z");
+         first = 5;
+         }
+      for (i = first; i < nfields; i++)
+         AsgnCStr(fields[i], a[i - first]);
       }
    else if (nfields == 3)
       AsgnCStr(fields[2], a[0]);
@@ -143,6 +153,18 @@ dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
    built = !is:null(*dp);
    MUTEX_UNLOCKID(MTX_DR_TBL);
    return built ? dp : NULL;
+}
+
+/* a record whose fields after name and code are x, y, z, then a's */
+dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
+{
+   return rec_make(dp, name, nfields, a, 1);
+}
+
+/* a record whose fields after name and code are all named in a */
+static dptr rec_structnamed(dptr dp, char *name, int nfields, char *a[])
+{
+   return rec_make(dp, name, nfields, a, 0);
 }
 
 
@@ -178,7 +200,7 @@ dptr rec_structor3d(char *name)
       return rec_structinate(&gl_meshmode, "gl_meshmode",
                                 3, gl_meshmode_fields);
    else if (!strcmp(name, "gl_texture"))
-      return rec_structinate(&gl_texture, "gl_texture", 4, gl_texture_fields);
+      return rec_structnamed(&gl_texture, "gl_texture", 4, gl_texture_fields);
    else if (!strcmp(name, "gl_font3d"))
       return rec_structinate(&gl_font3d, "gl_font3d", 3, gl_font_fields);
    else if (!strcmp(name, "gl_drawstring3d"))
@@ -187,7 +209,11 @@ dptr rec_structor3d(char *name)
    else if (!strcmp(name, "gl_endmark"))
       return rec_structinate(&gl_endmark, "gl_endmark", 3, gl_mark_fields);
    else if (!strcmp(name, "gl_mark"))
-        return rec_structinate(&gl_mark, "gl_mark", 7, gl_mark_fields);
+        return rec_structnamed(&gl_mark, "gl_mark", 7, gl_mark_fields);
+   else if (!strcmp(name, "gl_shading"))
+      return rec_structnamed(&gl_shading, "gl_shading", 5, gl_shading_fields);
+   else if (!strcmp(name, "gl_fog"))
+      return rec_structnamed(&gl_fog, "gl_fog", 5, gl_fog_fields);
 #endif                                  /* Graphics3D */
 
    return 0;
@@ -306,6 +332,8 @@ int init_3dcontext(wcp wc)
    wc->curtexture = -1;
    wc->buffermode = IMMEDIATE3D;
    wc->meshmode = U3D_POLYGON;
+   wc->look = U3D_LOOKDEFAULT;
+   wc->fog = 0;
    return Succeeded;
 }
 
@@ -342,6 +370,13 @@ int copy_3dcontext(wcp wc, wcp rv)
    rv->buffermode = wc->buffermode;
    rv->meshmode = wc->meshmode;
    rv->fov = wc->fov;
+   rv->look = wc->look;
+   rv->lookamount = wc->lookamount;
+   memcpy(rv->lookcolor, wc->lookcolor, sizeof(rv->lookcolor));
+   rv->fog = wc->fog;
+   memcpy(rv->fogcolor, wc->fogcolor, sizeof(rv->fogcolor));
+   rv->fogstart = wc->fogstart;
+   rv->fogend = wc->fogend;
    return Succeeded;
 }
 

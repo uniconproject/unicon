@@ -91,6 +91,12 @@ struct u3d_draw {
    int spheremap;                       /* texture coordinates from normals */
    int text;                            /* texture is glyph coverage: 1 if
                                            lit, 2 if in the plain color */
+   int look;                            /* U3D_LOOK... */
+   float lookamount;                    /* toon bands or rim glow */
+   float lookcolor[3];                  /* rim glow color */
+   int fog;                             /* fog is on */
+   float fogcolor[3];
+   float fogrange[2];                   /* where fog starts and ends */
    };
 
 struct u3d_font;                        /* a font for 3D text */
@@ -641,6 +647,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    struct u3d_state *st = u3d_cur;
    double *pr = st->pr[st->prtop];
    double c[9], det;
+   wcp wc;
    int i;
 
    for (i = 0; i < 16; i++) {
@@ -682,6 +689,15 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
       }
    d->spheremap = 0;
    d->text = 0;
+
+   wc = st->w->context;
+   d->look = wc->look;
+   d->lookamount = wc->lookamount;
+   memcpy(d->lookcolor, wc->lookcolor, sizeof(d->lookcolor));
+   d->fog = wc->fog;
+   memcpy(d->fogcolor, wc->fogcolor, sizeof(d->fogcolor));
+   d->fogrange[0] = wc->fogstart;
+   d->fogrange[1] = wc->fogend;
 }
 
 /*

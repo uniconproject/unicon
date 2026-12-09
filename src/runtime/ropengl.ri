@@ -1125,6 +1125,7 @@ int redraw3D(wbp w)
    setlinewidth(w, 1);
    glLineWidth(1.0);
    wc->dim = 3;
+   resetlooks(w);
 
 #ifdef U3DCore
    if (u3d_core) {
@@ -1476,6 +1477,16 @@ int traversefunctionlist(wbp w)
             if (!cnv:C_string(rp->fields[5], s)) goto free_v_and_fail;
             drawstrng3d(w,v[0],v[1],v[2],s);
 #endif                                  /* HAVE_FONT3D */
+            break;
+         case REDRAW_SHADING:
+            if (setlook(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
+                != Succeeded)
+               goto free_v_and_fail;
+            break;
+         case REDRAW_FOG:
+            if (setfog(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
+                != Succeeded)
+               goto free_v_and_fail;
             break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
@@ -2497,6 +2508,136 @@ void apply_texmodechange(wbp w)
       if (w->context->texmode) glEnable(GL_TEXTURE_2D);
       else glDisable(GL_TEXTURE_2D);
       }
+}
+
+/*
+ * getcolor3d(w, d, c) - the color named by d, as three floats in c.
+ */
+static int getcolor3d(wbp w, dptr d, float *c)
+{
+   tended char *s;
+   long r, g, b, a;
+   GLfloat gc[4];
+
+   if (!cnv:C_string(*d, s) || parsecolor(w, s, &r, &g, &b, &a) == Failed)
+      return Failed;
+   glcolor(w, r, g, b, a, gc);
+   c[0] = gc[0];
+   c[1] = gc[1];
+   c[2] = gc[2];
+   return Succeeded;
+}
+
+/*
+ * setlook(w, look, amount, color) - draw what follows with one of the
+ * built-in looks, from the fields of a Shading() record.  Null fields
+ * take their defaults.  Fails if a field is not valid.  Only the
+ * shader-based renderer has looks; the fixed-function renderer draws
+ * every look as the default one.
+ */
+int setlook(wbp w, dptr look, dptr amount, dptr color)
+{
+   wcp wc = w->context;
+   tended struct descrip lk, am, co;
+   tended char *s;
+   float c[3] = {1.0, 1.0, 1.0};
+   double a;
+   int l;
+
+   /* copied before anything is allocated, which may move the record */
+   lk = *look;
+   am = *amount;
+   co = *color;
+
+   if (is:null(lk))
+      l = U3D_LOOKDEFAULT;
+   else if (!cnv:C_string(lk, s))
+      return Failed;
+   else if (!strcmp(s, "default"))
+      l = U3D_LOOKDEFAULT;
+   else if (!strcmp(s, "flat"))
+      l = U3D_LOOKFLAT;
+   else if (!strcmp(s, "toon"))
+      l = U3D_LOOKTOON;
+   else if (!strcmp(s, "rim"))
+      l = U3D_LOOKRIM;
+   else
+      return Failed;
+
+   if (is:null(am))
+      a = (l == U3D_LOOKTOON) ? 3.0 : 1.0;
+   else if (!cnv:C_double(am, a))
+      return Failed;
+   if ((l == U3D_LOOKTOON && a < 2.0) || a < 0.0)
+      return Failed;                    /* toon needs two bands or more */
+
+   if (!is:null(co) && getcolor3d(w, &co, c) == Failed)
+      return Failed;
+
+   wc->look = l;
+   wc->lookamount = a;
+   memcpy(wc->lookcolor, c, sizeof(c));
+   return Succeeded;
+}
+
+/*
+ * setfog(w, color, fnear, ffar) - draw what follows in fog of the given
+ * color, from the fields of a Fog() record: things fade into it from
+ * distance fnear to distance ffar from the eye.  A null color turns fog
+ * off.  Fails if a field is not valid.
+ */
+int setfog(wbp w, dptr color, dptr fnear, dptr ffar)
+{
+   wcp wc = w->context;
+   tended struct descrip co, st, en;
+   float c[3];
+   double s = 0.0, e = 100.0;
+
+   co = *color;
+   st = *fnear;
+   en = *ffar;
+
+   if (is:null(co))
+      wc->fog = 0;
+   else {
+      if (getcolor3d(w, &co, c) == Failed)
+         return Failed;
+      if (!is:null(st) && !cnv:C_double(st, s))
+         return Failed;
+      if (!is:null(en) && !cnv:C_double(en, e))
+         return Failed;
+      if (e <= s)
+         return Failed;
+      wc->fog = 1;
+      memcpy(wc->fogcolor, c, sizeof(c));
+      wc->fogstart = s;
+      wc->fogend = e;
+      }
+
+   LEGACY3D {
+      if (wc->fog) {
+         GLfloat fc[4];
+         fc[0] = c[0]; fc[1] = c[1]; fc[2] = c[2]; fc[3] = 1.0;
+         glFogi(GL_FOG_MODE, GL_LINEAR);
+         glFogfv(GL_FOG_COLOR, fc);
+         glFogf(GL_FOG_START, (GLfloat)s);
+         glFogf(GL_FOG_END, (GLfloat)e);
+         glEnable(GL_FOG);
+         }
+      else
+         glDisable(GL_FOG);
+      }
+   return Succeeded;
+}
+
+/*
+ * resetlooks(w) - a redraw starts with the default look and no fog.
+ */
+void resetlooks(wbp w)
+{
+   w->context->look = U3D_LOOKDEFAULT;
+   w->context->fog = 0;
+   LEGACY3D glDisable(GL_FOG);
 }
 
 /*

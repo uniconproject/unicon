@@ -81,6 +81,7 @@ static GLint (*gl_GetUniformLocation)(GLuint, const char *);
 static void (*gl_Uniform1i)(GLint, GLint);
 static void (*gl_Uniform1f)(GLint, GLfloat);
 static void (*gl_Uniform1iv)(GLint, GLsizei, const GLint *);
+static void (*gl_Uniform2fv)(GLint, GLsizei, const GLfloat *);
 static void (*gl_Uniform3fv)(GLint, GLsizei, const GLfloat *);
 static void (*gl_Uniform4fv)(GLint, GLsizei, const GLfloat *);
 static void (*gl_UniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *);
@@ -122,6 +123,7 @@ static struct {
    {"glUniform1i",               (u3db_proc *)&gl_Uniform1i},
    {"glUniform1f",               (u3db_proc *)&gl_Uniform1f},
    {"glUniform1iv",              (u3db_proc *)&gl_Uniform1iv},
+   {"glUniform2fv",              (u3db_proc *)&gl_Uniform2fv},
    {"glUniform3fv",              (u3db_proc *)&gl_Uniform3fv},
    {"glUniform4fv",              (u3db_proc *)&gl_Uniform4fv},
    {"glUniformMatrix3fv",        (u3db_proc *)&gl_UniformMatrix3fv},
@@ -154,6 +156,8 @@ struct u3db_context {
    GLint mat, shininess;
    GLint lon, lpos, lamb, ldiff, lspec;
    GLint texenv, text, tex;
+   GLint look, lookamount, lookcolor;
+   GLint fog, fogcolor, fogrange;
    int lightserial;                     /* lights the program has */
    GLuint vbo;                          /* for vertices drawn once */
    long size, pos;                      /* of vbo, in bytes */
@@ -164,7 +168,9 @@ struct u3db_context {
 
 /*
  * The default shader program: the lighting of OpenGL 1.x with directional
- * lights, computed for every fragment, followed by texturing.
+ * lights, computed for every fragment, followed by texturing and fog.
+ * The built-in looks of Shading() change the lighting: flat leaves it
+ * out, toon puts it in bands and rim adds a glow at the edges.
  */
 static char *u3db_vertexshader[] = {
    "#version 330 core\n",
@@ -177,9 +183,11 @@ static char *u3db_vertexshader[] = {
    "uniform int u_spheremap;\n",
    "out vec3 v_normal;\n",
    "out vec2 v_texcoord;\n",
+   "out vec3 v_eye;\n",
    "void main()\n",
    "{\n",
    "   vec4 eye = u_modelview * vec4(a_position, 1.0);\n",
+   "   v_eye = eye.xyz;\n",
    "   v_normal = u_normalmatrix * a_normal;\n",
    "   v_texcoord = a_texcoord;\n",
    "   if (u_spheremap != 0) {\n",
@@ -196,6 +204,7 @@ static char *u3db_fragmentshader[] = {
    "#version 330 core\n",
    "in vec3 v_normal;\n",
    "in vec2 v_texcoord;\n",
+   "in vec3 v_eye;\n",
    "uniform vec4 u_material[4];\n",     /* ambient diffuse specular emission */
    "uniform float u_shininess;\n",
    "uniform int u_lighton[8];\n",
@@ -206,22 +215,43 @@ static char *u3db_fragmentshader[] = {
    "uniform int u_texenv;\n",
    "uniform int u_text;\n",
    "uniform sampler2D u_texture;\n",
+   "uniform int u_look;\n",             /* default flat toon rim */
+   "uniform float u_lookamount;\n",
+   "uniform vec3 u_lookcolor;\n",
+   "uniform int u_fog;\n",
+   "uniform vec3 u_fogcolor;\n",
+   "uniform vec2 u_fogrange;\n",
    "out vec4 fragcolor;\n",
    "void main()\n",
    "{\n",
    "   float len = length(v_normal);\n",
    "   vec3 n = len > 0.0 ? v_normal / len : vec3(0.0, 0.0, 1.0);\n",
-   "   vec3 c = u_material[3].rgb + 0.2 * u_material[0].rgb;\n",
-   "   for (int i = 0; i < 8; i++) {\n",
-   "      if (u_lighton[i] == 0) continue;\n",
-   "      vec3 l = normalize(u_lightpos[i]);\n",
-   "      float nl = max(dot(n, l), 0.0);\n",
-   "      c += u_lightambient[i].rgb * u_material[0].rgb +\n",
-   "           nl * u_lightdiffuse[i].rgb * u_material[1].rgb;\n",
-   "      if (nl > 0.0) {\n",
-   "         float nh = max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0);\n",
-   "         float s = u_shininess > 0.0 ? pow(nh, u_shininess) : 1.0;\n",
-   "         c += s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
+   "   vec3 c;\n",
+   "   if (u_look == 1)\n",                 /* flat: the diffuse color */
+   "      c = u_material[1].rgb;\n",
+   "   else {\n",
+   "      c = u_material[3].rgb + 0.2 * u_material[0].rgb;\n",
+   "      for (int i = 0; i < 8; i++) {\n",
+   "         if (u_lighton[i] == 0) continue;\n",
+   "         vec3 l = normalize(u_lightpos[i]);\n",
+   "         float nl = max(dot(n, l), 0.0);\n",
+   "         float d = nl;\n",
+   "         if (u_look == 2)\n",           /* toon: in bands, none dark */
+   "            d = min((floor(nl * u_lookamount) + 1.0) / u_lookamount,\n",
+   "                    1.0);\n",
+   "         c += u_lightambient[i].rgb * u_material[0].rgb +\n",
+   "              d * u_lightdiffuse[i].rgb * u_material[1].rgb;\n",
+   "         if (nl > 0.0) {\n",
+   "            float nh = max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))),\n",
+   "                           0.0);\n",
+   "            float s = u_shininess > 0.0 ? pow(nh, u_shininess) : 1.0;\n",
+   "            if (u_look == 2) s = step(0.5, s);\n",
+   "            c += s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
+   "            }\n",
+   "         }\n",
+   "      if (u_look == 3) {\n",            /* rim: glow at the edges */
+   "         float r = 1.0 - max(dot(n, normalize(-v_eye)), 0.0);\n",
+   "         c += u_lookamount * r * r * u_lookcolor;\n",
    "         }\n",
    "      }\n",
    "   c = clamp(c, 0.0, 1.0);\n",
@@ -237,6 +267,11 @@ static char *u3db_fragmentshader[] = {
    "      c *= texture(u_texture, v_texcoord).rgb;\n",
    "   else if (u_texenv == 3)\n",
    "      c *= 1.0 - texture(u_texture, v_texcoord).rgb;\n",
+   "   if (u_fog != 0) {\n",               /* linear in the eye's depth */
+   "      float f = (u_fogrange.y - abs(v_eye.z)) /\n",
+   "                (u_fogrange.y - u_fogrange.x);\n",
+   "      c = mix(u_fogcolor, c, clamp(f, 0.0, 1.0));\n",
+   "      }\n",
    "   fragcolor = vec4(c, a);\n",
    "}\n"
    };
@@ -391,6 +426,12 @@ void *u3db_newcontext(void)
    b->texenv = gl_GetUniformLocation(p, "u_texenv");
    b->text = gl_GetUniformLocation(p, "u_text");
    b->tex = gl_GetUniformLocation(p, "u_texture");
+   b->look = gl_GetUniformLocation(p, "u_look");
+   b->lookamount = gl_GetUniformLocation(p, "u_lookamount");
+   b->lookcolor = gl_GetUniformLocation(p, "u_lookcolor");
+   b->fog = gl_GetUniformLocation(p, "u_fog");
+   b->fogcolor = gl_GetUniformLocation(p, "u_fogcolor");
+   b->fogrange = gl_GetUniformLocation(p, "u_fogrange");
    gl_UseProgram(p);
    gl_Uniform1i(b->tex, 0);
    glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
@@ -486,6 +527,12 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
     * on macOS, so a draw without a texture binds a blank one.
     */
    glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
+   gl_Uniform1i(b->look, d->look);
+   gl_Uniform1f(b->lookamount, d->lookamount);
+   gl_Uniform3fv(b->lookcolor, 1, d->lookcolor);
+   gl_Uniform1i(b->fog, d->fog);
+   gl_Uniform3fv(b->fogcolor, 1, d->fogcolor);
+   gl_Uniform2fv(b->fogrange, 1, d->fogrange);
 
    if (b->lightserial != d->lightserial) {
       GLint on[U3D_MAXLIGHTS];

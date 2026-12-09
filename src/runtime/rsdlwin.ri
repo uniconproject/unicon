@@ -370,10 +370,16 @@ static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
 }
 
 /*
- * The canvas of window state ws, for drawing on or reading from.
+ * The canvas of window state ws, for drawing on or reading from.  A 3D
+ * window that shows its frames straight on the screen copies the last
+ * one into its canvas first.
  */
 struct ucanvas *sdl_pix(wsp ws)
    {
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (ws->gl && ws->pix && usdl_gl_stale(ws->gl))
+      usdl_gl_refresh(ws->gl, ws->pix);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    return ws->pix;
    }
 
@@ -408,6 +414,12 @@ static void present(wsp ws, int force)
       }
 
    /* with subwindows, what is shown is a composite canvas */
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (ws->gl && usdl_gl_stale(ws->gl)) {
+      sdl_pix(ws);
+      ws->recompose = 1;
+      }
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    if (ws->comp && (ws->comp->width != ws->pix->width ||
                     ws->comp->height != ws->pix->height)) {
       uc_canvas_free(ws->comp);
@@ -4456,12 +4468,28 @@ void makecurrent(wbp w)
    }
 
 /*
- * The frame is done: show it.
+ * The frame is done: show it, straight in the window if it can be, else
+ * by way of the canvas.  A window with subwindows shows its canvas, with
+ * the subwindows drawn over it.
  */
 void sdl_gl_swap(wbp w)
    {
    wsp ws = w->window;
    if (ws->gl && ws->pix) {
+      usdl_lock();
+      if (ws->win && !ISSUBWIN(ws) && ws->children == NULL) {
+         /* the last subwindow has closed: no more composite to show */
+         if (ws->comp) {
+            uc_canvas_free(ws->comp);
+            ws->comp = NULL;
+            }
+         }
+      if (ws->win && !ISSUBWIN(ws) && ws->children == NULL &&
+          usdl_gl_swap(ws->gl, ws->win)) {
+         usdl_unlock();
+         return;
+         }
+      usdl_unlock();
       usdl_gl_show(ws->gl, ws->pix, 0, 0);
       /* unlike a 2D draw, a 3D frame is finished: show every one */
       present(ws, 1);

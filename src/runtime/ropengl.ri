@@ -913,8 +913,6 @@ int redraw3D(wbp w)
    /*
     * reset the defaults for those objects that used them
     */
-   glClear(GL_COLOR_BUFFER_BIT |GL_DEPTH_BUFFER_BIT);
-
    setlinewidth(w, 1);
    glLineWidth(1.0);
    wc->dim = 3;
@@ -923,6 +921,11 @@ int redraw3D(wbp w)
    *  render in GL_RENDER mode otherwise GL_SELECT
    */
    if (!wc->selectionrendermode) {      /* GL_RENDER mode  */
+      /*
+       * Clear only to draw: a pick draws nothing, and on SDL the frame
+       * it would clear is still read back for Pixel() and the screen.
+       */
+      glClear(GL_COLOR_BUFFER_BIT |GL_DEPTH_BUFFER_BIT);
 
     /* restore the viewing volume to the default  */
       glMatrixMode(GL_PROJECTION);

@@ -1320,11 +1320,14 @@ int usdl_wait(struct usdl_event *ev, int timeout_ms)
  * against one hidden window and share their textures.
  *
  * An on-screen 3D window is an OpenGL window (see open_l), and its
- * context is current on it.  Its canvas is shown with a context of its
- * own, glshow, on the main thread: the canvas is uploaded to a texture
- * and copied to the window.  glread stays on glwin, so any thread may
- * use it under the lock (macOS moves a context between views only on
- * the main thread).
+ * context is current on it.  A finished frame is copied straight to the
+ * window (gl_swap_l), and read back into the canvas only when something
+ * needs the canvas: until then the frame is stale.  The canvas, with 2D
+ * drawing over the frame or subwindows, is shown with a context of its
+ * own, glshow, on the main thread: it is uploaded to a texture and
+ * copied to the window.  Frames are read with glread, which stays on
+ * glwin, so any thread may use it under the lock (macOS moves a context
+ * between views only on the main thread).
  */
 #include <SDL3/SDL_opengl.h>
 
@@ -1334,6 +1337,7 @@ struct usdlgl {
    int w, h;
    unsigned int *buf;                   /* read-back buffer */
    struct usdlwin *uw;                  /* its OpenGL window, if any */
+   int stale;                           /* the canvas lags the frame */
    };
 
 static SDL_GLContext glroot;            /* never deleted; others share it */
@@ -1615,6 +1619,20 @@ static void gl_present_l(struct usdlwin *uw, struct ucanvas *c)
       return;
       }
    gl_BindFramebuffer(GL_FRAMEBUFFER, glshowfbo);
+   if (uw->gl && uw->gl->stale) {
+      /* the window shows the frame, not the canvas: show it again */
+      struct usdlgl *g = uw->gl;
+      gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 GL_RENDERBUFFER, g->color);
+      gl_blit_l(uw, g->w, g->h, uc_get_scale(), 0);
+      /* blit left the window bound; detach from glshow's framebuffer */
+      gl_BindFramebuffer(GL_FRAMEBUFFER, glshowfbo);
+      gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 GL_RENDERBUFFER, 0);
+      c->dirty = 0;
+      GLRESTORE;
+      return;
+      }
    if (uw->gltex == 0)
       glGenTextures(1, &uw->gltex);
    glBindTexture(GL_TEXTURE_2D, uw->gltex);
@@ -1745,13 +1763,12 @@ static int gl_size_l(struct usdlgl *g, int w, int h)
 }
 
 /*
- * Copy the rendered frame into canvas c at (x,y).
+ * Copy the frame in the read framebuffer into canvas c at (x,y).
  */
-static int gl_show_l(struct usdlgl *g, struct ucanvas *c, int x, int y)
+static void gl_read_l(struct usdlgl *g, struct ucanvas *c, int x, int y)
 {
    GLint align, rowlen;
 
-   if (c == NULL || g->buf == NULL || !usdl_gl_current(g)) return 0;
    glGetIntegerv(GL_PACK_ALIGNMENT, &align);
    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowlen);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -1764,6 +1781,71 @@ static int gl_show_l(struct usdlgl *g, struct ucanvas *c, int x, int y)
                         g->w, 1);
    else if (uc_get_scale() == 1)
       uc_put_rgb(c, x, y, g->w, g->h, g->buf, g->w, 1);
+}
+
+/*
+ * Copy the rendered frame into canvas c at (x,y).
+ */
+static int gl_show_l(struct usdlgl *g, struct ucanvas *c, int x, int y)
+{
+   if (c == NULL || g->buf == NULL || !usdl_gl_current(g)) return 0;
+   gl_read_l(g, c, x, y);
+   g->stale = 0;
+   return 1;
+}
+
+/*
+ * Bring the canvas of a window showing frames up to date.  This thread
+ * may not have g's context, so glread reads the frame.  The window shows
+ * the same pixels, so the canvas is not dirty.
+ */
+static int gl_refresh_l(struct usdlgl *g, struct ucanvas *c)
+{
+   int ok;
+   if (c == NULL || g->buf == NULL || !g->stale) return 0;
+   {
+   GLSAVE;
+   ok = SDL_GL_MakeCurrent(glwin, glread);
+   if (ok) {
+      gl_BindFramebuffer(GL_FRAMEBUFFER, glreadfbo);
+      gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 GL_RENDERBUFFER, g->color);
+      gl_read_l(g, c, 0, 0);
+      /* let go of g's storage, which g may delete in its own context */
+      gl_FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 GL_RENDERBUFFER, 0);
+      c->dirty = 0;
+      g->stale = 0;
+      }
+   GLRESTORE;
+   }
+   return ok;
+}
+
+/*
+ * Show the finished frame of g, which draws for uw, straight in uw's
+ * window; 0 if that cannot be done here, and the frame must be read back.
+ * g's context must be current in this thread.
+ */
+static int gl_swap_l(struct usdlgl *g, struct usdlwin *uw)
+{
+   GLboolean scissor;
+
+   if (g == NULL || uw == NULL || g->uw != uw || !uw->direct || offmain() ||
+       g->buf == NULL || SDL_GL_GetCurrentContext() != g->ctx)
+      return 0;
+   if (SDL_GL_GetCurrentWindow() != uw->win &&
+       !SDL_GL_MakeCurrent(uw->win, g->ctx))
+      return 0;
+   scissor = glIsEnabled(GL_SCISSOR_TEST);
+   if (scissor) glDisable(GL_SCISSOR_TEST);
+   gl_BindFramebuffer(GL_READ_FRAMEBUFFER, g->fbo);
+   gl_blit_l(uw, g->w, g->h, uc_get_scale(), 0);
+   gl_BindFramebuffer(GL_FRAMEBUFFER, g->fbo);
+   if (scissor) glEnable(GL_SCISSOR_TEST);
+   g->stale = 1;
+   uw->glfull = 1;                      /* the texture is old too */
+   uw->redraw = 0;
    return 1;
 }
 
@@ -1862,6 +1944,30 @@ int usdl_gl_show(struct usdlgl *g, struct ucanvas *c, int x, int y)
    int r;
    LOCK();
    r = gl_show_l(g, c, x, y);
+   UNLOCK();
+   return r;
+}
+
+int usdl_gl_swap(struct usdlgl *g, struct usdlwin *win)
+{
+   int r = 0;
+   LOCK();
+   if (is_open(win))
+      r = gl_swap_l(g, win);
+   UNLOCK();
+   return r;
+}
+
+int usdl_gl_stale(struct usdlgl *g)
+{
+   return g != NULL && g->stale;
+}
+
+int usdl_gl_refresh(struct usdlgl *g, struct ucanvas *c)
+{
+   int r;
+   LOCK();
+   r = g && gl_refresh_l(g, c);
    UNLOCK();
    return r;
 }

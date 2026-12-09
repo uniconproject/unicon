@@ -4,4 +4,23 @@ procedure main()
    Fg(w,"white"); DrawCube(w,0,0,-3,0.6)
    Eye(w, 1.5,1.5,1.5, 0,0,-3, 0,1,0)
    snap(w,"eye")
+
+   # with buffer=off, a moved eye shows at once
+   Eye(w, 5,0,0, 5,0,-3, 0,1,0)
+   write("eye moved away: ", lit(w))
+   Eye(w, 0,0,0, 0,0,-3, 0,1,0)
+   write("eye moved back: ", lit(w))
+
+   # with buffer=on, it shows at the next Refresh()
+   WAttrib(w, "buffer=on")
+   Eye(w, 5,0,0, 5,0,-3, 0,1,0)
+   write("buffered eye: ", lit(w))
+   Refresh(w)
+   write("after refresh: ", lit(w))
+end
+
+# whether the cube is at the middle of w
+procedure lit(w)
+   Pixel(w, 160, 120, 1, 1) ? return if tab(many(&digits)) > 10000
+                                     then "cube" else "background"
 end

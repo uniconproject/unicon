@@ -471,7 +471,7 @@ int seteye(wbp w, char *s)
       return RunError;
       }
 
-   if (redraw3D(w) == Failed)
+   if (wc->buffermode == IMMEDIATE3D && redraw3D(w) == Failed)
       return Failed;
    return Succeeded;
 }
@@ -517,7 +517,8 @@ int seteyedir(wbp w, char *s)
       }
    /* if there are more entries return an error */
    if (*s2) return RunError;
-   redraw3D(w);
+   if (w->context->buffermode == IMMEDIATE3D)
+      redraw3D(w);
    return Succeeded;
 }
 
@@ -565,7 +566,8 @@ int seteyepos(wbp w, char *s)
       }
    if (*s2) return RunError;
 
-   redraw3D(w);
+   if (w->context->buffermode == IMMEDIATE3D)
+      redraw3D(w);
    return Succeeded;
 }
 
@@ -615,7 +617,8 @@ int seteyeup(wbp w, char *s)
       while (isdigit(*s2)) s2++;
       }
    if (*s2) return RunError;
-   redraw3D(w);
+   if (w->context->buffermode == IMMEDIATE3D)
+      redraw3D(w);
    return Succeeded;
 }
 

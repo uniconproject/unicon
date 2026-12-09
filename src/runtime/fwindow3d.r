@@ -407,7 +407,8 @@ function{1} Eye(argv[argc])
          i++;
          }
 
-      if (warg < argc) redraw3D(w);
+      /* with buffer=on, the next Refresh() shows the new view */
+      if (warg < argc && wc->buffermode == IMMEDIATE3D) redraw3D(w);
 
       sprintf(abuf,"%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
               wc->eyeposx, wc->eyeposy, wc->eyeposz, wc->eyedirx,

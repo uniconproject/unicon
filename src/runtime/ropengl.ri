@@ -2281,7 +2281,8 @@ int setlight(wbp w, char* s, int light)
       }
 
       /* the lighting on the scene has changed, we must redraw the window */
-      redraw3D(w);
+      if (w->context->buffermode == IMMEDIATE3D)
+         redraw3D(w);
       return Succeeded;
 }
 

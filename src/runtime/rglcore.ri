@@ -99,6 +99,8 @@ static void (*gl_EnableVertexAttribArray)(GLuint);
 static void (*gl_VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean,
                                       GLsizei, const void *);
 static void (*gl_GenerateMipmap)(GLenum);
+static void (*gl_VertexAttribDivisor)(GLuint, GLuint);
+static void (*gl_DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
 
 typedef void (*u3db_proc)(void);
 
@@ -140,6 +142,8 @@ static struct {
    {"glEnableVertexAttribArray", (u3db_proc *)&gl_EnableVertexAttribArray},
    {"glVertexAttribPointer",     (u3db_proc *)&gl_VertexAttribPointer},
    {"glGenerateMipmap",          (u3db_proc *)&gl_GenerateMipmap},
+   {"glVertexAttribDivisor",     (u3db_proc *)&gl_VertexAttribDivisor},
+   {"glDrawArraysInstanced",     (u3db_proc *)&gl_DrawArraysInstanced},
    {NULL, NULL}
    };
 
@@ -159,6 +163,9 @@ struct u3db_context {
    GLint look, lookamount, lookcolor;
    GLint fog, fogcolor, fogrange;
    int lightserial;                     /* lights the program has */
+   GLuint pprogram;                     /* for particles, or 0 */
+   GLint pmv, pproj, ptime, pkind, plife, psize, pspeed, pspread;
+   GLint parea, pdir, pcolor, pfog, pfogcolor, pfogrange;
    GLuint vbo;                          /* for vertices drawn once */
    long size, pos;                      /* of vbo, in bytes */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
@@ -277,6 +284,161 @@ static char *u3db_fragmentshader[] = {
    };
 
 /*
+ * The particle program draws every particle of an emitter as a square
+ * that faces the eye, from the four corners of one instance per particle.
+ * Its motion, size, color and fading follow from its age and a few
+ * numbers made up from its seed: a direction within the spread, a speed,
+ * a size and a life, each within a quarter or so of the emitter's own.
+ * Smoke slows down, grows and thins out; a flame shrinks and turns red;
+ * sparks fall; dust is thrown out and settles; steam swells and is
+ * gone; rain falls in streaks along its path; snow drifts and sways.
+ * They start within a disk of the emitter's area across its direction.
+ * The fragment shader makes the square a soft disk.
+ */
+static char *u3db_pvertexshader[] = {
+   "#version 330 core\n",
+   "layout(location = 0) in vec3 a_start;\n",
+   "layout(location = 1) in vec2 a_born;\n",   /* time born, seed */
+   "uniform mat4 u_modelview;\n",
+   "uniform mat4 u_projection;\n",
+   "uniform float u_time;\n",
+   "uniform int u_kind;\n",                    /* U3D_SMOKE, ... */
+   "uniform float u_life;\n",
+   "uniform float u_size;\n",
+   "uniform float u_speed;\n",
+   "uniform float u_spread;\n",                /* cosine of the angle */
+   "uniform float u_area;\n",
+   "uniform vec3 u_dir;\n",
+   "uniform vec3 u_color;\n",
+   "out vec2 v_corner;\n",
+   "out vec4 v_color;\n",
+   "out vec3 v_eye;\n",
+   "float rnd(float n)\n",
+   "{\n",
+   "   return fract(sin(n * 12.9898 + 78.233) * 43758.5453);\n",
+   "}\n",
+   "void main()\n",
+   "{\n",
+   "   float s = a_born.y;\n",
+   "   float life = u_life * (0.75 + 0.5 * rnd(s + 0.1));\n",
+   "   float age = u_time - a_born.x;\n",
+   "   float u = age / life;\n",
+   "   v_corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1))\n",
+   "              * 2.0 - 1.0;\n",
+   "   if (u < 0.0 || u >= 1.0) {\n",          /* not yet, or gone */
+   "      v_color = vec4(0.0);\n",
+   "      v_eye = vec3(0.0);\n",
+   "      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n",
+   "      return;\n",
+   "      }\n",
+   "   float ct = mix(1.0, u_spread, rnd(s + 0.2));\n",
+   "   float st = sqrt(max(0.0, 1.0 - ct * ct));\n",
+   "   float ph = 6.2831853 * rnd(s + 0.3);\n",
+   "   vec3 o = abs(u_dir.x) < 0.9 ? vec3(1.0, 0.0, 0.0)\n",
+   "                               : vec3(0.0, 1.0, 0.0);\n",
+   "   vec3 t1 = normalize(cross(u_dir, o));\n",
+   "   vec3 t2 = cross(u_dir, t1);\n",
+   "   vec3 d = ct * u_dir + st * (cos(ph) * t1 + sin(ph) * t2);\n",
+   "   float r = u_area * sqrt(rnd(s + 1.1));\n",
+   "   float q = 6.2831853 * rnd(s + 1.2);\n",
+   "   vec3 start = a_start + r * (cos(q) * t1 + sin(q) * t2);\n",
+   "   float sp = u_speed * (0.7 + 0.6 * rnd(s + 0.4));\n",
+   "   float size = u_size * (0.7 + 0.6 * rnd(s + 0.5));\n",
+   "   float fade = min(1.0, u * 10.0) * min(1.0, (1.0 - u) * 10.0);\n",
+   "   float w = 6.2831853 * rnd(s + 0.7) + 2.0 * age;\n",
+   "   vec3 sway = t1 * sin(w) + t2 * cos(w);\n",
+   "   vec2 axis = vec2(0.0, 1.0);\n",
+   "   float len = 0.0;\n",                    /* of a streak */
+   "   vec3 p, c;\n",
+   "   float a;\n",
+   "   if (u_kind == 0) {\n",                  /* smoke: slows, billows */
+   "      p = start + d * sp * age * (1.0 - 0.4 * u) + sway * u_size * u;\n",
+   "      size *= (0.6 + 0.8 * rnd(s + 0.8)) * (1.0 + 2.0 * u);\n",
+   "      c = u_color * (0.7 + 0.5 * rnd(s + 0.6));\n",
+   "      a = (0.25 + 0.4 * rnd(s + 0.9)) * (1.0 - u) * min(1.0, u * 10.0);\n",
+   "      }\n",
+   "   else if (u_kind == 1) {\n",             /* flame: shrinks, reddens */
+   "      p = start + d * sp * age;\n",
+   "      size *= 1.0 - 0.6 * u;\n",
+   "      c = mix(u_color, vec3(0.8, 0.1, 0.0), u);\n",
+   "      a = 0.5 * (1.0 - u);\n",
+   "      }\n",
+   "   else if (u_kind == 2) {\n",             /* spark: falls */
+   "      p = start + d * sp * age - vec3(0.0, 1.5 * age * age, 0.0);\n",
+   "      c = u_color;\n",
+   "      a = 1.0 - u * u;\n",
+   "      }\n",
+   "   else if (u_kind == 3) {\n",             /* dust: thrown, settles */
+   "      p = start + d * sp * age * (1.0 - 0.5 * u)\n",
+   "          - vec3(0.0, 0.4 * age * age, 0.0);\n",
+   "      size *= (0.6 + 0.8 * rnd(s + 0.8)) * (1.0 + 1.5 * u);\n",
+   "      c = u_color * (0.75 + 0.5 * rnd(s + 0.6));\n",
+   "      a = 0.45 * (1.0 - u) * min(1.0, u * 10.0);\n",
+   "      }\n",
+   "   else if (u_kind == 4) {\n",             /* steam: swells, vanishes */
+   "      p = start + d * sp * age * (1.0 - 0.3 * u)\n",
+   "          + sway * u_size * 0.5 * u;\n",
+   "      size *= 1.0 + 3.0 * u;\n",
+   "      c = u_color;\n",
+   "      a = 0.35 * (1.0 - u) * (1.0 - u) * min(1.0, u * 10.0);\n",
+   "      }\n",
+   "   else if (u_kind == 5) {\n",             /* rain: falls in streaks */
+   "      p = start + d * sp * age;\n",
+   "      vec2 ve = (mat3(u_modelview) * d).xy;\n",
+   "      if (length(ve) > 0.0001) axis = normalize(ve);\n",
+   "      len = max(size, sp * 0.03 * length(ve) / length(d));\n",
+   "      c = u_color;\n",
+   "      a = 0.6 * fade;\n",
+   "      }\n",
+   "   else {\n",                              /* snow: drifts, sways */
+   "      p = start + d * sp * age + sway * 6.0 * u_size;\n",
+   "      c = u_color;\n",
+   "      a = 0.9 * fade;\n",
+   "      }\n",
+   "   vec4 eye = u_modelview * vec4(p, 1.0);\n",
+   "   float k = length(u_modelview[0].xyz);\n",
+   "   if (len > 0.0)\n",
+   "      eye.xy += (v_corner.x * size * vec2(-axis.y, axis.x)\n",
+   "                 + v_corner.y * len * axis) * k;\n",
+   "   else\n",
+   "      eye.xy += v_corner * size * k;\n",
+   "   v_eye = eye.xyz;\n",
+   "   v_color = vec4(c, a);\n",
+   "   gl_Position = u_projection * eye;\n",
+   "}\n",
+   };
+
+static char *u3db_pfragmentshader[] = {
+   "#version 330 core\n",
+   "in vec2 v_corner;\n",
+   "in vec4 v_color;\n",
+   "in vec3 v_eye;\n",
+   "uniform int u_kind;\n",
+   "uniform int u_fog;\n",
+   "uniform vec3 u_fogcolor;\n",
+   "uniform vec2 u_fogrange;\n",
+   "out vec4 fragcolor;\n",
+   "void main()\n",
+   "{\n",
+   "   float r2 = dot(v_corner, v_corner);\n",
+   "   if (r2 >= 1.0) discard;\n",
+   "   float k = 1.0 - r2;\n",
+   "   vec3 c = v_color.rgb;\n",
+   "   float a = v_color.a * k * k;\n",
+   "   bool glow = u_kind == 1 || u_kind == 2;\n", /* fire adds its light */
+   "   if (glow)\n",                           /* and is white-hot inside */
+   "      c = mix(c, vec3(1.0, 1.0, 0.85), 0.6 * k * k);\n",
+   "   if (u_fog != 0) {\n",
+   "      float f = clamp((u_fogrange.y - abs(v_eye.z)) /\n",
+   "                      (u_fogrange.y - u_fogrange.x), 0.0, 1.0);\n",
+   "      if (glow) a *= f;\n",                /* light fades out in fog */
+   "      else c = mix(u_fogcolor, c, f);\n",
+   "      }\n",
+   "   fragcolor = vec4(c, a);\n",
+   "}\n",
+   };
+
+/*
  * u3db_init() - look up the OpenGL functions; 0 if any is missing.  SDL
  * shares one kind of context among all 3D windows and has to make it
  * first; if it is no core profile, there is no point in looking.
@@ -372,25 +534,22 @@ void u3db_makecurrent(void *bp)
    gl_UseProgram(b->program);
 }
 
-/* a complete texture for a sampler that this draw does not use */
-static unsigned int u3db_blank(struct u3db_context *b);
-
 /*
- * u3db_newcontext() - set up the current OpenGL context for drawing.
+ * u3db_program() - compile and link a program, or return 0.
  */
-void *u3db_newcontext(void)
+static GLuint u3db_program(char **vsrc, int nv, char **fsrc, int nf)
 {
-   struct u3db_context *b;
    GLuint vs, fs, p;
    GLint ok = 0;
    char log[1024];
 
-   vs = u3db_shader(GL_VERTEX_SHADER, u3db_vertexshader,
-                    ElemCount(u3db_vertexshader));
-   fs = u3db_shader(GL_FRAGMENT_SHADER, u3db_fragmentshader,
-                    ElemCount(u3db_fragmentshader));
-   if (vs == 0 || fs == 0)
-      return NULL;
+   vs = u3db_shader(GL_VERTEX_SHADER, vsrc, nv);
+   fs = u3db_shader(GL_FRAGMENT_SHADER, fsrc, nf);
+   if (vs == 0 || fs == 0) {
+      if (vs != 0) gl_DeleteShader(vs);
+      if (fs != 0) gl_DeleteShader(fs);
+      return 0;
+      }
    p = gl_CreateProgram();
    gl_AttachShader(p, vs);
    gl_AttachShader(p, fs);
@@ -403,8 +562,26 @@ void *u3db_newcontext(void)
       gl_GetProgramInfoLog(p, sizeof(log), NULL, log);
       fprintf(stderr, "3D shader program does not link: %s\n", log);
       gl_DeleteProgram(p);
-      return NULL;
+      return 0;
       }
+   return p;
+}
+
+/* a complete texture for a sampler that this draw does not use */
+static unsigned int u3db_blank(struct u3db_context *b);
+
+/*
+ * u3db_newcontext() - set up the current OpenGL context for drawing.
+ */
+void *u3db_newcontext(void)
+{
+   struct u3db_context *b;
+   GLuint p, pp;
+
+   p = u3db_program(u3db_vertexshader, ElemCount(u3db_vertexshader),
+                    u3db_fragmentshader, ElemCount(u3db_fragmentshader));
+   if (p == 0)
+      return NULL;
 
    b = calloc(1, sizeof(struct u3db_context));
    if (b == NULL) {
@@ -432,6 +609,28 @@ void *u3db_newcontext(void)
    b->fog = gl_GetUniformLocation(p, "u_fog");
    b->fogcolor = gl_GetUniformLocation(p, "u_fogcolor");
    b->fogrange = gl_GetUniformLocation(p, "u_fogrange");
+
+   /* without it, particles are not drawn, and nothing else changes */
+   pp = u3db_program(u3db_pvertexshader, ElemCount(u3db_pvertexshader),
+                     u3db_pfragmentshader, ElemCount(u3db_pfragmentshader));
+   if (pp != 0) {
+      b->pprogram = pp;
+      b->pmv = gl_GetUniformLocation(pp, "u_modelview");
+      b->pproj = gl_GetUniformLocation(pp, "u_projection");
+      b->ptime = gl_GetUniformLocation(pp, "u_time");
+      b->pkind = gl_GetUniformLocation(pp, "u_kind");
+      b->plife = gl_GetUniformLocation(pp, "u_life");
+      b->psize = gl_GetUniformLocation(pp, "u_size");
+      b->pspeed = gl_GetUniformLocation(pp, "u_speed");
+      b->pspread = gl_GetUniformLocation(pp, "u_spread");
+      b->parea = gl_GetUniformLocation(pp, "u_area");
+      b->pdir = gl_GetUniformLocation(pp, "u_dir");
+      b->pcolor = gl_GetUniformLocation(pp, "u_color");
+      b->pfog = gl_GetUniformLocation(pp, "u_fog");
+      b->pfogcolor = gl_GetUniformLocation(pp, "u_fogcolor");
+      b->pfogrange = gl_GetUniformLocation(pp, "u_fogrange");
+      }
+
    gl_UseProgram(p);
    gl_Uniform1i(b->tex, 0);
    glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
@@ -468,6 +667,8 @@ void u3db_freecontext(void *bp)
    struct u3db_context *b = bp;
    if (u3db_shared()) {
       gl_DeleteProgram(b->program);
+      if (b->pprogram != 0)
+         gl_DeleteProgram(b->pprogram);
       gl_DeleteBuffers(1, &b->vbo);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
@@ -619,6 +820,71 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
    glDrawArrays(prim, (GLint)(u3db_stream(b, v, bytes) /
                               sizeof(struct u3d_vertex)), n);
    b->pos += bytes;
+}
+
+/*
+ * u3db_particles() - draw the n particles of an emitter, at time now.
+ * Each is one instance of a square of four corners.  They are blended
+ * over what is drawn and leave the depth buffer as it is; fire and
+ * sparks add their light.
+ */
+void u3db_particles(void *bp, struct u3d_puff *p, int n, struct u3d_draw *d,
+                    struct u3d_emitparams *e, double now)
+{
+   struct u3db_context *b = bp;
+   long bytes = (long)n * sizeof(struct u3d_puff);
+   GLsizei stride = sizeof(struct u3d_puff);
+   GLfloat dir[3], color[3];
+   double len;
+   void *at;
+   int i;
+
+   if (n < 1 || b->pprogram == 0)
+      return;
+   len = sqrt(e->dir[0]*e->dir[0] + e->dir[1]*e->dir[1] + e->dir[2]*e->dir[2]);
+   for (i = 0; i < 3; i++) {
+      dir[i] = (len > 0.0) ? e->dir[i] / len : (i == 1);
+      color[i] = e->color[i];
+      }
+
+   gl_UseProgram(b->pprogram);
+   gl_UniformMatrix4fv(b->pmv, 1, GL_FALSE, d->mv);
+   gl_UniformMatrix4fv(b->pproj, 1, GL_FALSE, d->proj);
+   gl_Uniform1f(b->ptime, (GLfloat)now);
+   gl_Uniform1i(b->pkind, e->kind);
+   gl_Uniform1f(b->plife, (GLfloat)e->life);
+   gl_Uniform1f(b->psize, (GLfloat)e->size);
+   gl_Uniform1f(b->pspeed, (GLfloat)e->speed);
+   gl_Uniform1f(b->pspread, (GLfloat)cos(e->spread * Pi / 180.0));
+   gl_Uniform1f(b->parea, (GLfloat)e->area);
+   gl_Uniform3fv(b->pdir, 1, dir);
+   gl_Uniform3fv(b->pcolor, 1, color);
+   gl_Uniform1i(b->pfog, d->fog);
+   gl_Uniform3fv(b->pfogcolor, 1, d->fogcolor);
+   gl_Uniform2fv(b->pfogrange, 1, d->fogrange);
+
+   gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
+   at = (void *)(ptrdiff_t)u3db_stream(b, p, bytes);
+   gl_VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, at);
+   at = (void *)(ptrdiff_t)(b->pos + 3 * sizeof(float));
+   gl_VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, at);
+   gl_VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, at);
+   for (i = 0; i < 3; i++)
+      gl_VertexAttribDivisor(i, 1);
+   /* u3db_draw() counts the buffer in vertices */
+   b->pos += bytes + sizeof(struct u3d_vertex) - 1;
+   b->pos -= b->pos % sizeof(struct u3d_vertex);
+
+   glDepthMask(GL_FALSE);
+   if (e->kind == U3D_FLAME || e->kind == U3D_SPARK)
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+   gl_DrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
+   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+   glDepthMask(GL_TRUE);
+
+   for (i = 0; i < 3; i++)
+      gl_VertexAttribDivisor(i, 0);
+   gl_UseProgram(b->program);
 }
 
 /*

@@ -1488,6 +1488,10 @@ int traversefunctionlist(wbp w)
                 != Succeeded)
                goto free_v_and_fail;
             break;
+         case REDRAW_PARTICLES:
+            if (drawparticles(w, rp) != Succeeded)
+               goto free_v_and_fail;
+            break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
             if (is:integer(d) && IntVal(d)==1) {
@@ -2627,6 +2631,126 @@ int setfog(wbp w, dptr color, dptr fnear, dptr ffar)
       else
          glDisable(GL_FOG);
       }
+   return Succeeded;
+}
+
+/*
+ * The kinds of DrawParticles(), and what their null fields stand for.
+ */
+static struct {
+   char *name;
+   double rate, life, size, speed, spread, area, dy;
+   float color[3];
+   } u3d_kinds[] = {
+   /* in the order of U3D_SMOKE, ...; dy is 1 for up, -1 for down */
+   { "smoke",  20.0, 2.5, 0.25,  0.6,  15.0, 0.0,  1.0, {0.6, 0.6, 0.6} },
+   { "flame",  60.0, 0.6, 0.2,   1.2,  12.0, 0.0,  1.0, {1.0, 0.55, 0.15} },
+   { "spark",  40.0, 0.9, 0.04,  3.0, 180.0, 0.0,  1.0, {1.0, 0.85, 0.4} },
+   { "dust",   30.0, 1.5, 0.15,  1.0,  60.0, 0.0,  1.0, {0.6, 0.5, 0.35} },
+   { "steam",  30.0, 1.2, 0.12,  1.2,  10.0, 0.0,  1.0, {0.95, 0.95, 0.95} },
+   { "rain",  300.0, 1.0, 0.015, 8.0,   2.0, 3.0, -1.0, {0.7, 0.75, 0.85} },
+   { "snow",   80.0, 6.0, 0.04,  0.8,  10.0, 3.0, -1.0, {1.0, 1.0, 1.0} },
+   };
+
+/* a field that is null, or a number that is at least lo */
+static int pfield(dptr d, double *x, double lo)
+{
+   if (is:null(*d))
+      return Succeeded;
+   if (!cnv:C_double(*d, *x) || *x < lo)
+      return Failed;
+   return Succeeded;
+}
+
+/*
+ * drawparticles(w, rp) - draw the particles of a DrawParticles() record.
+ * Null fields take the defaults of its kind.  A burst is fired once:
+ * the field is set back to 0.  Fails if a field is not valid.  Only the
+ * shader-based renderer draws particles.
+ */
+int drawparticles(wbp w, struct b_record *rp)
+{
+   static long lastid;
+   tended struct b_record *r = rp;
+   tended struct descrip d;
+   tended char *s;
+   struct u3d_emitparams e;
+   double x;
+   int i, k, drawn = 0;
+
+   d = r->fields[5];
+   if (is:null(d))
+      k = U3D_SMOKE;
+   else {
+      if (!cnv:C_string(d, s))
+         return Failed;
+      for (k = 0; k < ElemCount(u3d_kinds); k++)
+         if (!strcmp(s, u3d_kinds[k].name))
+            break;
+      if (k == ElemCount(u3d_kinds))
+         return Failed;
+      }
+   e.kind = k;
+   e.rate = u3d_kinds[k].rate;
+   e.life = u3d_kinds[k].life;
+   e.size = u3d_kinds[k].size;
+   e.speed = u3d_kinds[k].speed;
+   e.spread = u3d_kinds[k].spread;
+   e.area = u3d_kinds[k].area;
+   memcpy(e.color, u3d_kinds[k].color, sizeof(e.color));
+   e.burst = 0;
+   e.clock = -1.0;
+
+   for (i = 0; i < 3; i++)
+      if (!cnv:C_double(r->fields[2 + i], e.pos[i]))
+         return Failed;
+   if (pfield(&r->fields[6], &e.rate, 0.0) == Failed)
+      return Failed;
+   x = 0.0;
+   if (pfield(&r->fields[7], &x, 0.0) == Failed)
+      return Failed;
+   e.burst = (x > U3D_MAXPUFFS) ? U3D_MAXPUFFS : (int)x;
+   if (pfield(&r->fields[8], &e.life, 0.0) == Failed || e.life <= 0.0)
+      return Failed;
+   if (pfield(&r->fields[9], &e.size, 0.0) == Failed ||
+       pfield(&r->fields[10], &e.speed, 0.0) == Failed ||
+       pfield(&r->fields[11], &e.spread, 0.0) == Failed || e.spread > 180.0 ||
+       pfield(&r->fields[12], &e.area, 0.0) == Failed)
+      return Failed;
+
+   /* the direction: the kind's, unless any of dx, dy, dz is given */
+   e.dir[0] = 0.0; e.dir[1] = u3d_kinds[k].dy; e.dir[2] = 0.0;
+   if (!is:null(r->fields[13]) || !is:null(r->fields[14]) ||
+       !is:null(r->fields[15])) {
+      for (i = 0; i < 3; i++) {
+         e.dir[i] = 0.0;
+         if (!is:null(r->fields[13 + i]) &&
+             !cnv:C_double(r->fields[13 + i], e.dir[i]))
+            return Failed;
+         }
+      if (e.dir[0] == 0.0 && e.dir[1] == 0.0 && e.dir[2] == 0.0)
+         e.dir[1] = u3d_kinds[k].dy;
+      }
+
+   d = r->fields[16];
+   if (!is:null(d) && getcolor3d(w, &d, e.color) == Failed)
+      return Failed;
+   d = r->fields[17];
+   if (!is:null(d)) {
+      if (!cnv:C_double(d, e.clock) || e.clock < 0.0)
+         return Failed;
+      }
+
+   if (!is:integer(r->fields[18])) {
+      long id;
+      MUTEX_LOCKID(MTX_RECID);
+      id = ++lastid;
+      MUTEX_UNLOCKID(MTX_RECID);
+      MakeInt(id, &r->fields[18]);
+      }
+   CORE3D(drawn = u3d_particles(IntVal(r->fields[18]), &e));
+   if (drawn && e.burst > 0)            /* not used up by picking */
+      MakeInt(0, &r->fields[7]);
    return Succeeded;
 }
 

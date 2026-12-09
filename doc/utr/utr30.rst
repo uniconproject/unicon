@@ -76,7 +76,8 @@ macOS modern OpenGL.
 shader can do more than the fixed-function pipeline could. The
 first step is a few built-in looks and fog, set from Unicon with
 ``Shading()`` and ``Fog()`` (:ref:`section 7.8 <sec-looks>`),
-with no shader code in the program. Whole-frame effects come
+with no shader code in the program, and particles for smoke,
+fire and sparks (:ref:`section 7.9 <sec-particles>`). Whole-frame effects come
 next, and shader code of the program's own only if built-in
 effects fall short (:ref:`section 13 <sec-future>`).
 
@@ -674,6 +675,122 @@ fixed-function renderer draws fog with ``glFog()`` and draws
 every look as the default one, since its pipeline has no way to
 draw them.
 
+.. _sec-particles:
+
+7.9 Particles
+-------------
+
+Smoke trails, rocket flames, explosions, dust, steam, rain and
+snow are drawn as many small soft-edged sprites that move, grow
+and fade with age. One function draws an emitter of them, since
+every kind has the same fields; a kind is a set of defaults and
+a motion:
+
+::
+
+   DrawParticles(W, x, y, z, kind)   # record gl_particles
+
+``kind`` is ``"smoke"`` (the default), ``"flame"``,
+``"spark"``, ``"dust"``, ``"steam"``, ``"rain"`` or ``"snow"``.
+The record has the fields ``x``, ``y``, ``z`` and ``kind`` from
+the call, and ``rate``, ``burst``, ``life``, ``size``,
+``speed``, ``spread``, ``area``, ``dx``, ``dy``, ``dz``,
+``color`` and ``clock``, which start out null and take the
+kind's defaults. The field ``emitter`` is the renderer's own.
+
+=========  ====  ====  =====  =====  ======  ====  ====  ============
+kind       rate  life  size   speed  spread  area  goes  color
+=========  ====  ====  =====  =====  ======  ====  ====  ============
+``smoke``  20    2.5   0.25   0.6    15      0     up    light gray
+``flame``  60    0.6   0.2    1.2    12      0     up    orange
+``spark``  40    0.9   0.04   3.0    180     0     up    pale yellow
+``dust``   30    1.5   0.15   1.0    60      0     up    tan
+``steam``  30    1.2   0.12   1.2    10      0     up    white
+``rain``   300   1.0   0.015  8.0    2       3     down  pale blue
+``snow``   80    6.0   0.04   0.8    10      3     down  white
+=========  ====  ====  =====  =====  ======  ====  ====  ============
+
+``rate`` is particles per second, ``life`` their life in
+seconds, ``size`` the half width of one, ``speed`` its speed in
+units per second, and ``spread`` the angle in degrees of the
+cone around the direction (``dx``, ``dy``, ``dz``; the kind's
+when all three are null) in which they leave. They start within
+``area`` of the emitter, on a disk across the direction: rain
+and snow fall from a disk of radius 3 by default, above the
+scene. ``burst`` fires that many
+at once on the next draw and is then set back to 0. Each
+particle varies its own speed, size and life by about a quarter.
+Smoke slows down, grows to three times its size, billows and
+thins out; a flame shrinks and turns red; sparks fall; dust is
+thrown out, slows down and settles; steam swells and is soon
+gone; rain falls in streaks along its path; snow drifts down
+and sways. Flames and sparks add their light to what is behind
+them; the other kinds are blended over it. Particles do not
+collide with anything, so rain and snow fall for their ``life``
+times their ``speed``.
+
+A program animates particles the way it animates anything else
+on the display list: it changes fields of the record and
+redraws. Moving the emitter leaves a trail, since particles are
+made along the way from its last position at times spread over
+the time since its last draw. An emitter whose ``rate`` was 0 at
+its last draw leaves none: its particles start where it is now.
+Time is real time unless
+``clock`` is a number, in which case it is the time in seconds;
+setting ``clock`` makes the result repeatable, as the tests do,
+or pauses the particles. ``rate`` 0 stops new particles; the
+ones already out live out their lives.
+
+::
+
+   trail := DrawParticles(W, x, y, z, "smoke")
+   flame := DrawParticles(W, x, y, z, "flame")
+   flame.dy := -1                    # out of the back of the rocket
+   repeat {
+      ...                            # move the rocket
+      every (trail | flame).x := x
+      Refresh(W)
+      }
+   boom := DrawParticles(W, x, y, z, "spark")
+   boom.rate := 0; boom.burst := 300
+
+``DrawParticles()`` fails on an unknown kind, a color it cannot
+parse, a negative ``rate``, ``burst``, ``size``, ``speed`` or ``area``, a
+``life`` that is not positive, a ``spread`` outside 0 to 180, or
+a negative ``clock``. Fog applies to particles: smoke fades into
+the fog color, and fire fades out.
+
+The first program below is the rocket of the fragment above, made
+whole. It flies for three seconds, or as many as its second
+argument says, at 30 frames a second with ``clock`` set, so it
+draws the same each time. The second program draws every kind
+from an emitter of its own.
+
+.. literalinclude:: utr30/rocket.icn
+   :language: unicon
+
+.. figure:: utr30/rocket.png
+
+   The rocket after 1.5 seconds, left, and after 2.4, right.
+
+.. literalinclude:: utr30/particle-kinds.icn
+   :language: unicon
+
+.. figure:: utr30/particle-kinds.png
+
+   Smoke, flame, spark, dust, steam, rain and snow, from the left, after five seconds.
+
+The frontend keeps only when and where each particle started and
+a number to vary it by, and forgets particles that have lived
+1.25 lives. An emitter that a redraw passes by is forgotten
+after the next. During a redraw, particles are drawn after
+everything else, so that what is drawn later in the list shows
+through them; they are depth tested but do not write depth. The
+backend draws each emitter with one instanced draw of a second,
+small shader program, which works out every particle's motion,
+size, color and fading from its age. The fixed-function
+renderer draws no particles.
+
 .. _sec-contexts:
 
 8. Contexts per window system
@@ -844,6 +961,9 @@ programs.
 - **Looks.** Only the shader-based renderer draws the looks of
   ``Shading()``; the fixed-function one draws them all as the
   default (:ref:`section 7.8 <sec-looks>`).
+- **Particles.** Only the shader-based renderer draws
+  ``DrawParticles()``; the fixed-function one draws none
+  (:ref:`section 7.9 <sec-particles>`).
 
 What programs can observe stays the same: the display list,
 matrix and light semantics, attribute values, matrix stack
@@ -868,7 +988,7 @@ with a message.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Five tests are new:
+drawing by the pixels it reads back. Six tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -909,6 +1029,13 @@ drawing by the pixels it reads back. Five tests are new:
   default. With both it checks fog, changes to the fields of
   the two records, turning fog off, and the values that are
   refused.
+- ``particles`` sets the ``clock`` field of its records and
+  reads the pixels around an emitter. With ``UNICON3D=core`` it
+  checks that smoke is gray and goes away once its particles
+  have lived, that a flame is yellow to red and points where
+  told, that a burst is fired once, that snow and rain fall,
+  and that a sphere in front hides particles behind it; with
+  the fixed-function renderer, that none are drawn.
 
 12.2 What has been checked where
 --------------------------------
@@ -990,7 +1117,11 @@ as bloom, outlines, blur or a color grade, need a pass of their
 own over an offscreen copy of the frame, and could take the same
 form: one function per effect, such as ``Effect(W, "bloom",
 0.5)``, returning a record whose fields can be changed.
-Offscreen rendering, below, comes first.
+Offscreen rendering, below, comes first. Particles
+(:ref:`section 7.9 <sec-particles>`) could gain textures and
+collisions with the ground; at very large counts,
+moving them in a compute shader (OpenGL 4.3) would take the
+bookkeeping off the CPU.
 
 **User shaders.** Shader code of a program's own should come
 only if built-in effects fall short. GLSL in Unicon strings

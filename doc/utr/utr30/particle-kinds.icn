@@ -1,0 +1,27 @@
+# Every kind of particles, each from an emitter of its own.
+procedure main(args)
+   local w, x, kind, p, L, f
+   w := open("particles", "gl", "size=960,320", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "fovangle=30")
+   Eye(w, 0, 1.2, 10, 0, 0.3, 0)
+   Fg(w, "diffuse dark slate gray")
+   DrawPolygon(w, -9, -1, 9, 9, -1, 9, 9, -1, -4, -9, -1, -4)
+   L := []
+   x := -6
+   every kind := "smoke" | "flame" | "spark" | "dust" | "steam" |
+                 "rain" | "snow" do {
+      if kind == ("rain" | "snow") then {
+         put(L, p := DrawParticles(w, x, 3.5, 0, kind))
+         p.area := 1                    # a narrow fall, not the default 3
+         }
+      else put(L, DrawParticles(w, x, -0.9, 0, kind))
+      x +:= 2
+      }
+   every f := 1 to 150 do {             # five seconds at 30 frames
+      every (!L).clock := f / 30.0
+      Refresh(w)
+      }
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

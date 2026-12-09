@@ -65,12 +65,38 @@
 #define REDRAW_RINGS            0x220
 #define REDRAW_SHADING          0x230
 #define REDRAW_FOG              0x240
+#define REDRAW_PARTICLES        0x250
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0
 #define U3D_LOOKFLAT    1
 #define U3D_LOOKTOON    2
 #define U3D_LOOKRIM     3
+
+/* the kinds of DrawParticles() */
+#define U3D_SMOKE       0
+#define U3D_FLAME       1
+#define U3D_SPARK       2
+#define U3D_DUST        3
+#define U3D_STEAM       4
+#define U3D_RAIN        5
+#define U3D_SNOW        6
+
+/* the fields of a DrawParticles() record, with defaults filled in */
+struct u3d_emitparams {
+   int kind;                            /* U3D_SMOKE, ... */
+   double pos[3];                       /* where puffs start */
+   double dir[3];                       /* which way they go */
+   double rate;                         /* puffs per second */
+   int burst;                           /* puffs all at once */
+   double life;                         /* seconds a puff lasts */
+   double size;                         /* radius of a puff */
+   double speed;                        /* units per second */
+   double spread;                       /* degrees around dir */
+   double area;                         /* radius they start within */
+   float color[3];
+   double clock;                        /* seconds, or < 0: the real time */
+   };
 
 /* aliases for better comprehension */
 #define GL3D_CUBE       REDRAW_CUBE

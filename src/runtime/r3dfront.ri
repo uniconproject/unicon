@@ -32,6 +32,7 @@
 #define U3D_PRDEPTH      2              /* projection stack depth */
 #define U3D_MAXMESHES  256              /* cached shapes */
 #define U3D_NAMEDEPTH   64              /* nested names when picking */
+#define U3D_MAXPUFFS  4096              /* particles of one emitter */
 
 /* how a texture is combined with the lit color */
 #define U3D_TEXOFF      0
@@ -99,6 +100,39 @@ struct u3d_draw {
    float fogrange[2];                   /* where fog starts and ends */
    };
 
+/*
+ * A particle, as the backend gets it: where and when it started, and a
+ * number from which the shader makes up its own direction, speed, size
+ * and life.  Everything else about it follows from its age.
+ */
+struct u3d_puff {
+   float start[3];
+   float born;                          /* in the emitter's seconds */
+   float seed;
+   };
+
+/*
+ * What is kept of a DrawParticles() emitter between two redraws.  It is
+ * forgotten when a redraw passes it by.
+ */
+struct u3d_emitter {
+   struct u3d_emitter *next;
+   long id;                             /* the record's emitter field */
+   unsigned long seen;                  /* walk in which it was drawn */
+   double epoch;                        /* real time of its first draw */
+   double last;                         /* its time when last drawn */
+   double owed;                         /* fraction of a puff to come */
+   double lastpos[3];
+   unsigned long count;                 /* puffs made, for their seeds */
+   int n;                               /* puffs held, oldest first */
+   struct u3d_puff *puff;               /* U3D_MAXPUFFS at the most */
+   int room;                            /* for so many */
+   int queued;                          /* to be drawn when the walk ends */
+   double now;
+   struct u3d_emitparams e;
+   struct u3d_draw d;
+   };
+
 struct u3d_font;                        /* a font for 3D text */
 
 struct u3d_state {
@@ -125,6 +159,9 @@ struct u3d_state {
    double hitmin, hitmax;               /* its depth, from 0 to 1 */
    unsigned int *pickbuf;               /* where hits are recorded */
    int picksize, pickused, nhits;
+   struct u3d_emitter *emitters;        /* of DrawParticles() */
+   unsigned long walk;                  /* count of redraws */
+   int walking;                         /* in the middle of one */
    void *backend;
    };
 
@@ -145,6 +182,8 @@ void u3db_drawmesh(void *b, struct u3d_mesh *m, struct u3d_draw *d);
 void u3db_draw(void *b, struct u3d_vertex *v, int n, int prim,
                struct u3d_draw *d);
 void u3db_teximage(int width, int height, unsigned char *rgb, int update);
+void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
+                    struct u3d_emitparams *e, double now);
 unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
                                unsigned char *a);
 void u3db_bindtexture(unsigned int name);
@@ -167,6 +206,7 @@ static struct u3d_state *u3d_cur;
 #endif                                  /* Concurrent */
 
 static void u3d_freefonts(struct u3d_state *st);
+static void u3d_freeemitters(struct u3d_state *st, unsigned long before);
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846264338327950288419716939937511
@@ -436,6 +476,7 @@ void u3d_free(wbp w)
    if (u3d_cur == st)
       u3d_cur = NULL;
    u3d_freefonts(st);
+   u3d_freeemitters(st, ~0UL);
    for (i = 0; i < U3D_MAXMESHES; i++)
       u3db_freemesh(&st->mesh[i]);
    u3db_freecontext(st->backend);
@@ -2470,6 +2511,164 @@ int u3d_drawstring(double x, double y, double z, char *s, char *fontfile,
 #endif                                  /* HAVE_LIBFREETYPE */
 
 /*
+ * Particles.  The frontend only keeps track of when and where each
+ * particle started; the backend's shaders work out the rest.  Puffs are
+ * made between the emitter's last position and its new one, at times
+ * spread over the time since it was last drawn, so a trail stays smooth
+ * however fast the emitter moves.
+ */
+
+static double u3d_seconds(void)
+{
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   return tv.tv_sec + tv.tv_usec / 1e6;
+}
+
+/* forget the emitters last drawn before the given walk */
+static void u3d_freeemitters(struct u3d_state *st, unsigned long before)
+{
+   struct u3d_emitter **ep = &st->emitters, *em;
+
+   while ((em = *ep) != NULL) {
+      if (em->seen < before) {
+         *ep = em->next;
+         free(em->puff);
+         free(em);
+         }
+      else
+         ep = &em->next;
+      }
+}
+
+static void u3d_puffat(struct u3d_emitter *em, double *a, double *b,
+                       double f, double born)
+{
+   struct u3d_puff *p;
+   int i;
+
+   if (em->n == em->room) {
+      i = em->room ? 2 * em->room : 64;
+      if (em->room >= U3D_MAXPUFFS ||   /* room is made before */
+          (p = realloc(em->puff, i * sizeof(struct u3d_puff))) == NULL)
+         return;
+      em->puff = p;
+      em->room = i;
+      }
+   p = &em->puff[em->n++];
+   for (i = 0; i < 3; i++)
+      p->start[i] = a[i] + f * (b[i] - a[i]);
+   p->born = born;
+   p->seed = (float)(em->count++ % 100000);
+}
+
+static void u3d_drawemitter(struct u3d_state *st, struct u3d_emitter *em)
+{
+   if (em->n > 0)
+      u3db_particles(st->backend, em->puff, em->n, &em->d, &em->e, em->now);
+}
+
+/*
+ * u3d_particles(id, e) - draw the particles of emitter id, whose record
+ * has the fields e.  In the middle of a redraw they are drawn when it
+ * ends, after everything solid, since they do not hide what is behind.
+ * Returns 0 if nothing was done, as when picking.
+ */
+int u3d_particles(long id, struct u3d_emitparams *e)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_emitter *em;
+   double now, dt, from, maxlife;
+   int i, k, m, burst;
+
+   if (st == NULL || st->pick)
+      return 0;
+   for (em = st->emitters; em != NULL; em = em->next)
+      if (em->id == id)
+         break;
+   if (em == NULL) {
+      em = calloc(1, sizeof(struct u3d_emitter));
+      if (em == NULL)
+         return 0;
+      em->id = id;
+      em->epoch = u3d_seconds();
+      em->last = -1.0;
+      memcpy(em->lastpos, e->pos, sizeof(em->lastpos));
+      em->next = st->emitters;
+      st->emitters = em;
+      }
+   em->seen = st->walk;
+
+   /* puffs keep single precision times, so these start over now and then */
+   now = u3d_seconds() - em->epoch;
+   if (e->clock < 0.0 && now > 2000.0 && em->last > 1000.0) {
+      em->epoch += 1000.0;
+      em->last -= 1000.0;
+      for (k = 0; k < em->n; k++)
+         em->puff[k].born -= 1000.0;
+      now -= 1000.0;
+      }
+   if (e->clock >= 0.0)
+      now = e->clock;
+   if (em->last < 0.0 || now < em->last) {      /* new, or rewound */
+      em->n = 0;
+      em->owed = 0.0;
+      dt = 0.0;
+      }
+   else
+      dt = now - em->last;
+
+   /* those that have had their time go; none lives past 1.25 lives */
+   maxlife = 1.25 * e->life;
+   for (k = 0; k < em->n && now - em->puff[k].born >= maxlife; k++)
+      ;
+   if (k > 0) {
+      memmove(em->puff, em->puff + k, (em->n - k) * sizeof(struct u3d_puff));
+      em->n -= k;
+      }
+
+   /* new ones, spread over the time since the last draw */
+   from = (dt > maxlife) ? now - maxlife : now - dt;
+   em->owed += e->rate * (now - from);
+   if (em->owed > U3D_MAXPUFFS)         /* no more than fit at once */
+      em->owed = U3D_MAXPUFFS;
+   m = (int)em->owed;
+   em->owed -= m;
+   burst = (e->burst < 0) ? 0 :
+           (e->burst > U3D_MAXPUFFS) ? U3D_MAXPUFFS : e->burst;
+   if (m > U3D_MAXPUFFS - burst)
+      m = U3D_MAXPUFFS - burst;
+
+   /* the oldest give way to them, all at once */
+   k = em->n + m + burst - U3D_MAXPUFFS;
+   if (k > 0) {
+      memmove(em->puff, em->puff + k, (em->n - k) * sizeof(struct u3d_puff));
+      em->n -= k;
+      }
+
+   /*
+    * An emitter whose rate was 0 when it was last drawn made nothing on
+    * its way here: its puffs start where it is now.
+    */
+   for (i = 1; i <= m; i++)
+      u3d_puffat(em, (em->e.rate > 0.0) ? em->lastpos : e->pos, e->pos,
+                 (double)i / m, from + (now - from) * i / m);
+   for (i = 0; i < burst; i++)
+      u3d_puffat(em, e->pos, e->pos, 0.0, now);
+
+   em->last = now;
+   memcpy(em->lastpos, e->pos, sizeof(em->lastpos));
+   em->now = now;
+   em->e = *e;
+   u3d_setdraw(&em->d, st->mv[st->mvtop], 0);
+   if (st->walking)
+      em->queued = 1;
+   else
+      u3d_drawemitter(st, em);
+   return 1;
+}
+
+/*
  * u3d_walk(w) - go through the whole display list.
  */
 static int u3d_walk(wbp w)
@@ -2495,8 +2694,25 @@ static int u3d_walk(wbp w)
    u3d_defaultmaterial();
    wc->autogen = 1;
 
+   /* emitters that the last redraw passed by are forgotten */
+   if (!st->pick) {
+      st->walk++;
+      u3d_freeemitters(st, st->walk - 1);
+      st->walking = 1;
+      }
+
    if (w->window->funclist.vword.bptr != NULL)
       rv = traversefunctionlist(w);
+
+   if (!st->pick) {
+      struct u3d_emitter *em;
+      st->walking = 0;
+      for (em = st->emitters; em != NULL; em = em->next)
+         if (em->queued) {
+            em->queued = 0;
+            u3d_drawemitter(st, em);
+            }
+      }
 
    st->mvtop = savedtop;
    memcpy(st->mv[savedtop], saved, sizeof(saved));

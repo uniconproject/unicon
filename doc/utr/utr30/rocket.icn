@@ -1,0 +1,35 @@
+# A rocket climbs on a flame, leaving a smoke trail, and blows up.
+# The second argument is how many seconds to run, 3 by default.
+procedure main(args)
+   local w, secs, body, flame, trail, boom, puff, f, t, x, y, p
+   secs := real(args[2]) | 3.0
+   w := open("rocket", "gl", "size=480,360", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "diffuse white")
+   body := DrawCylinder(w, -3, -2.5, -9, 0.5, 0.08, 0.08)
+   flame := DrawParticles(w, -3, -2.5, -9, "flame")
+   flame.dy := -1                       # out of the back of the rocket
+   trail := DrawParticles(w, -3, -2.5, -9, "smoke")
+   trail.rate := 40; trail.speed := 0.15; trail.dy := -1
+   every f := 1 to 30 * secs do {
+      t := f / 30.0                     # the time, the same every run
+      if t < 1.8 then {                 # climbing up and to the right
+         x := -3 + 2 * t; y := -2.5 + 1.6 * t + 0.3 * t * t
+         body.x := x; body.y := y
+         every p := flame | trail do { p.x := x; p.y := y - 0.05 }
+         }
+      else if /boom then {              # gone in sparks and smoke
+         body.radius1 := body.radius2 := 0
+         flame.rate := trail.rate := 0
+         boom := DrawParticles(w, x, y, -9, "spark")
+         boom.rate := 0; boom.burst := 300
+         puff := DrawParticles(w, x, y, -9, "smoke")
+         puff.rate := 0; puff.burst := 60; puff.spread := 180
+         puff.speed := 0.8; puff.size := 0.35
+         }
+      every (flame | trail | \boom | \puff).clock := t
+      Refresh(w)
+      }
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

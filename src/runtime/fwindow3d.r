@@ -4,7 +4,8 @@
  * Contents: DrawTorus, DrawCube, DrawSphere, DrawCylinder, DrawDisk,
  *  Eye, Rotate, Translate, Scale, PopMatrix, PushMatrix, PushTranslate,
  *  PushRotate, PushScale, IdentityMatrix, MatrixMode, Texture, Texcoord,
- *  Normals, MultMatrix, Refresh, WindowContents, WSection
+ *  Normals, MultMatrix, Refresh, WindowContents, WSection, Shading, Fog,
+ *  DrawParticles
  *
  * DrawString and the other functions that draw on 2D and 3D windows
  * alike are in fwindow.r.
@@ -1382,6 +1383,65 @@ function{1} Fog(argv[argc])
       }
 end
 
+/*
+ * DrawParticles(w, x, y, z, kind) - draw an emitter of particles at x, y,
+ * z: "smoke" (the default), "flame", "spark", "dust", "steam", "rain" or
+ * "snow".  The shader-based renderer moves and fades the particles by
+ * their age, so they animate as long as the window is redrawn.  The
+ * record's other fields (rate, burst, life, size, speed, spread, area,
+ * dx, dy, dz, color and clock) start out null, which gives the kind's
+ * defaults, and may be changed at any time.
+ */
+"DrawParticles(w, x, y, z, kind) - draw an emitter of particles"
+
+function{1} DrawParticles(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      wcp wc;
+      int warg = 0, i, nfields, draw_code;
+      double d;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      wc = w->context;
+      if (wc->dim == 2) runerr(150);
+      if (argc - warg < 3) runerr(146);
+      for (i = 0; i < 3; i++)
+         if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_particles")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("DrawParticles", 13, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "DrawParticles");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 4; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+      for (i = 6; i < nfields; i++)
+         rp->fields[i] = nulldesc;
+
+      /* a bad field fails here rather than at every redraw */
+      makecurrent(w);
+      if (drawparticles(w, rp) != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      if (wc->buffermode)
+         swapbuffers(w, 0);
+      return f;
+      }
+end
+
 #else                                   /* Graphics3D */
 MissingFuncV(DrawTorus)
 MissingFuncV(DrawCube)
@@ -1408,4 +1468,5 @@ MissingFuncV(WindowContents)
 MissingFuncV(WSection)
 MissingFuncV(Shading)
 MissingFuncV(Fog)
+MissingFuncV(DrawParticles)
 #endif                                  /* Graphics3D */

@@ -101,7 +101,7 @@ int             anycmpBase      (dptr dp1,dptr dp2,int sortType);
 int             arraytolist     (struct descrip *arr);
 int             array_asgn      (dptr dest, const dptr src);
 int             cplist2realarray(dptr dp, dptr dp2, word i, word j,
-                                 word skipcopyelements);
+                                 word how);
 #endif                                  /* Arrays */
 int             bfunc           (void);
 struct b_proc   *bi_strprc      (dptr s, C_integer arity);
@@ -1314,6 +1314,10 @@ int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
 #ifdef Arrays
 struct b_intarray *alcintarray(uword n);
 struct b_realarray *alcrealarray(uword n);
+union block *alcarray(word t, uword n, int offheap);
+word offheapreserve(word nbytes);
+int offheap_has(char *blk);
+void offheap_sweep(void);
 #endif                                  /* Arrays */
 
 #ifdef PthreadCoswitch

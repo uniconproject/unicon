@@ -1541,21 +1541,32 @@ int c_traverse(struct b_list *hp, struct descrip * res, int position)
    return 1;
 }
 
-int cplist2realarray(dptr dp, dptr dp2, word i, word j,  word skipcopyelements)
+/*
+ * cplist2realarray(dp,dp2,i,j,how) - copy the elements i through j-1 of
+ *  the list *dp, or of the descriptors at dp, into a new array of reals
+ *  *dp2.  how is 0, or the sum of CpNoElements (leave the elements
+ *  unset) and CpOffHeap (put the array outside the block region).
+ */
+int cplist2realarray(dptr dp, dptr dp2, word i, word j, word how)
 {
-   word size;
+   word size, bsize;
    tended struct b_realarray *ap2;
 
    /*
    * Calculate the size of the sublist.
    */
    size =j - i ;
-   if (!reserve(Blocks, (word)(sizeof(struct b_list) + (word)sizeof(struct b_realarray)
-      + size * (word)sizeof(double))))  return RunError;
+   bsize = (word)sizeof(struct b_realarray) + size * (word)sizeof(double);
+   if (how & CpOffHeap)
+      bsize = offheapreserve(bsize);
+   if (!reserve(Blocks, (word)sizeof(struct b_list) + bsize))
+      return RunError;
 
-   Protect(ap2 = (struct b_realarray *) alcrealarray(size), return RunError);
+   Protect(ap2 = (struct b_realarray *) alcarray(T_Realarray, size,
+                                                 (how & CpOffHeap) != 0),
+           return RunError);
 
-   if (!skipcopyelements){
+   if (!(how & CpNoElements)){
       word k;
       /* copy elements i throgh j to the new array ap2*/
       if (is:list(*dp)){

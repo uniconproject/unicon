@@ -771,6 +771,12 @@
 
 #ifdef Arrays
 /*
+ * How cplist2realarray() makes its array.
+ */
+#define CpNoElements 1                  /* leave the elements unset */
+#define CpOffHeap    2                  /* outside the block region */
+
+/*
  * ArrayAsgn - assign *yp to *xp, an element of an array of integers or
  *  reals, and produce Succeeded or Failed as array_asgn() does.  An
  *  integer into an integer array, or a real held in its descriptor into
@@ -1762,12 +1768,14 @@
 
    #define MTX_EVENTWIN         41
 
+   #define MTX_OFFHEAP          42
+
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          42
+   #define MTX_INITIAL          43
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   43
+   #define NUM_STATIC_MUTEXES   44
 
    /* used by wait4GC function*/
 

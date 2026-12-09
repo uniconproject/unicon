@@ -2464,7 +2464,8 @@ function{1} array(x[n])
          }
       else if (is:list(x[n-1])) {
          /* get the first element of x[n-1], use it to set i_or_real */
-         if (cplist2realarray(&x[n-1], &d, 0, BlkD(x[n-1],List)->size, 0) !=
+         if (cplist2realarray(&x[n-1], &d, 0, BlkD(x[n-1],List)->size,
+                              CpOffHeap) !=
              Succeeded)
             runerr(102, x[n-1]);
          return d;
@@ -2474,12 +2475,16 @@ function{1} array(x[n])
       /*
        * reserve # of bytes for both header and array block
        */
-      if (!reserve(Blocks, (word)(sizeof(struct b_list) + bsize))) runerr(0);
+      if (!reserve(Blocks, (word)sizeof(struct b_list) + offheapreserve(bsize)))
+         runerr(0);
 
-      d.vword.bptr = (union block *) alclisthdr(num,
-         ((i_or_real == 1) ? ((union block *)alcintarray(num)) :
-                             ((union block *)alcrealarray(num))));
+      {
+      union block *ap;
+      Protect(ap = alcarray((i_or_real == 1) ? T_Intarray : T_Realarray,
+                            num, 1), runerr(0));
+      d.vword.bptr = (union block *) alclisthdr(num, ap);
       d.dword = D_List;
+      }
 
       if (n>2) {
          dims = alcintarray(n-1);

@@ -370,6 +370,14 @@ static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
 }
 
 /*
+ * The canvas of window state ws, for drawing on or reading from.
+ */
+struct ucanvas *sdl_pix(wsp ws)
+   {
+   return ws->pix;
+   }
+
+/*
  * Show the canvas of window state ws on screen; a subwindow is shown by
  * showing its top-level window.
  */
@@ -928,7 +936,7 @@ static void togglecursor(wbp w)
    struct ucgc gc;
    wcp wc = w->context;
    wsp ws = w->window;
-   if (!ws->pix) return;
+   if (!sdl_pix(ws)) return;
    uc_gc_init(&gc);
    gc.op = UC_OP_XOR;
    gc.fg = (unsigned int)(wc->fg ^ wc->bg);
@@ -1934,7 +1942,7 @@ int seticonimage(wbp w, dptr dp)
 
    if (is:file(*dp) && (BlkD(*dp,File)->status & Fs_Window)) {
       wbp x = BlkLoc(*dp)->File.fd.wb;
-      struct ucanvas *src = x->window->pix;
+      struct ucanvas *src = sdl_pix(x->window);
       if (src == NULL) return Failed;
       uc_gc_init(&gc);
       c = uc_canvas_new(src->width, src->height, 0xFFFFFF);
@@ -2524,7 +2532,7 @@ void eraseArea(wbp w, int x, int y, int width, int height)
 int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
    {
    int lpad, rpad, tpad, bpad;
-   struct ucanvas *src = w->window->pix;
+   struct ucanvas *src = sdl_pix(w->window);
    struct ucgc gc;
    wsp ws1 = w->window;
    STDLOCALS(w2);
@@ -3328,7 +3336,7 @@ int getimstr(wbp w, int x, int y, int width, int height,
    {
    unsigned long *clist, px;
    int i, j, n = 0, cube = 0;
-   struct ucanvas *c = w->window->pix;
+   struct ucanvas *c = sdl_pix(w->window);
    unsigned long bg = w->context->bg;
 
    if (c == NULL) return 0;
@@ -3398,7 +3406,7 @@ int getimstr24(wbp w, int xx, int yy, int width, int height, unsigned char *data
    {
    int x, y;
    unsigned long px;
-   struct ucanvas *c = w->window->pix;
+   struct ucanvas *c = sdl_pix(w->window);
    unsigned long bg = w->context->bg;
    if (c == NULL) return 0;
    for (y = 0; y < height; y++)
@@ -3885,7 +3893,7 @@ static void xpm_key(unsigned int i, unsigned int cpp, unsigned int base,
 int dumpimage(wbp w, char *filename, unsigned int x, unsigned int y,
               unsigned int width, unsigned int height)
    {
-   struct ucanvas *c = w->window->pix;
+   struct ucanvas *c = sdl_pix(w->window);
    char name[256];
    unsigned int i, j;
    FILE *f;
@@ -3984,7 +3992,7 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
    {
    unsigned long c;
    long r, g, b;
-   struct ucanvas *cv = w->window->pix;
+   struct ucanvas *cv = sdl_pix(w->window);
 
    if (cv == NULL || x < imem->x || x >= imem->x + imem->width ||
        y < imem->y || y >= imem->y + imem->height ||

@@ -236,6 +236,14 @@ line of output tells which context the window got. Setting
 
    The example on the fixed-function renderer, left, and on the shader-based one, right.
 
+For the newer features, ``uni/gprogs/gltour.icn`` flies a camera
+through a small scene and adds a look, fog, a sky, shadows,
+particles and effects one at a time, each with a caption naming
+the call that adds it. Build it in ``uni/gprogs`` and run it there
+as ``UNICON3D=core ./gltour``; the window's title shows the frame
+rate, and at the end it writes the averages that
+:ref:`section 12.3 <sec-fps>` lists.
+
 .. _sec-arch:
 
 6. Architecture
@@ -1091,6 +1099,8 @@ window first deletes its own buffers, meshes and glyph textures,
 with its context current. The mesh caches stay per graphics
 context.
 
+.. _sec-sdl:
+
 8.2 SDL
 -------
 
@@ -1353,11 +1363,70 @@ drawing by the pixels it reads back. Nine tests are new:
   an existing 3D game runs on the shader-based renderer. This
   check was by hand; the OpenGL suite runs on a Mac's display
   too, but has not been run there for this work.
+- **Linux, NVIDIA, X11 and SDL.** ``gltour`` runs on both
+  renderers in both builds; :ref:`section 12.3 <sec-fps>` has its
+  frame rates.
 - **Windows.** Untested. Native Windows builds do not have the
   shader-based renderer; the ``fullscreen`` code for Windows has
   not been run.
 
-No performance measurements have been taken.
+.. _sec-fps:
+
+12.3 Frame rates
+----------------
+
+``gltour`` (:ref:`section 5 <sec-example>`) writes the frame rate
+it averaged over its 58 seconds, and in each of its stages. These
+are from one Linux machine: an AMD Ryzen 9 9950X with an NVIDIA
+GeForce RTX 4060 (driver 595.84), Ubuntu 24.04 in an X11 session,
+and a 75 Hz screen. The window is 960 by 540.
+
+.. list-table:: Average frames per second over the tour
+   :header-rows: 1
+
+   * - Build
+     - Renderer
+     - Vsync on
+     - Vsync off
+   * - X11
+     - fixed-function
+     - 74
+     - 819
+   * - X11
+     - shader-based
+     - 74
+     - 4518
+   * - SDL
+     - fixed-function
+     - 427
+     - 426
+   * - SDL
+     - shader-based
+     - 768
+     - 764
+
+Vsync off means ``__GL_SYNC_TO_VBLANK=0``. With vsync on, an X11
+build waits for the screen at every buffer swap, so it runs at the
+screen's rate. There the shader-based renderer used 1.5 seconds of
+CPU time over the tour, and the fixed-function one 5.1.
+
+The shader-based renderer is the faster of the two in every case,
+even though from the shadows on it draws what the fixed-function
+one leaves out. On X11 it draws about 6600 frames per second until
+the shadows come on, about 3300 with shadows, particles and the
+outline effect, and about 2400 with bloom, a vignette and snow.
+
+The SDL rows are for frames read back into the window's canvas,
+as subwindows and windows with ``UNICON_GLDIRECT=0`` are drawn
+(:ref:`section 8.2 <sec-sdl>`). The read back waits for the GPU
+to finish each frame and costs about a millisecond whatever the
+scene, and SDL's renderer, which shows the canvas, does not wait
+for the screen, so vsync makes no difference there. The
+shader-based renderer then draws about 845 frames per second in
+the first stages and 665 in the last. An on-screen 3D window
+copies its frames straight to the screen instead, and
+``UNICON_VSYNC`` sets whether it waits for it; that path is not
+in the table.
 
 .. _sec-future:
 

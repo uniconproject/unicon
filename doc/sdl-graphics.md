@@ -102,6 +102,10 @@ read back unless the program reads pixels (`Pixel()`, `WriteImage()`,
 a window that has subwindows still read each frame back.
 `UNICON_GLDIRECT=0` reads every frame back, as before.
 
+`UNICON_VSYNC=1` makes each frame wait for the display's refresh, `0`
+does not wait, and `-1` waits unless the frame is late (or waits, where
+the driver cannot tell). Unset, the driver's setting holds, as on X11.
+
 ## Linux
 
 Install the SDL3 and FreeType development packages, and fontconfig if you

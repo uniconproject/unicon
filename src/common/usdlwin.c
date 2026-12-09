@@ -1495,6 +1495,22 @@ static int glsetup(void)
 }
 
 /*
+ * UNICON_VSYNC=1 waits for the display's refresh at each frame, 0 does
+ * not, -1 waits unless the frame is late; unset, the driver's setting
+ * holds, as for an X11 build.  Some drivers keep the setting per context,
+ * so it is set for each context current on a window.
+ */
+static void gl_vsync(void)
+{
+   char *e;
+   if ((e = getenv("UNICON_VSYNC")) != NULL && *e) {
+      int n = atoi(e);
+      if (!SDL_GL_SetSwapInterval(n) && n < 0)
+         SDL_GL_SetSwapInterval(1);
+      }
+}
+
+/*
  * Can uw, a new OpenGL window, show frames?  The contexts were made for
  * glwin; glshow stands for them all.
  */
@@ -1503,6 +1519,7 @@ static int gl_window_l(struct usdlwin *uw)
    int ok;
    GLSAVE;
    ok = SDL_GL_MakeCurrent(uw->win, glshow);
+   if (ok) gl_vsync();
    GLRESTORE;
    if (!ok) return 0;
    uw->direct = 1;
@@ -1526,6 +1543,7 @@ static int gl_attach_l(struct usdlgl *g, struct usdlwin *uw)
    uw->gl = g;
    uw->glfull = 1;
    gl_BindFramebuffer(GL_FRAMEBUFFER, g->fbo);
+   gl_vsync();
    return 1;
 }
 

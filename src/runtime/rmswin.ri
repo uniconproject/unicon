@@ -222,6 +222,8 @@ char *lookcmdname(char *buf, char *s)
  *  -1  : ordinary failure
  *  -2  : out of memory
  */
+static void mswinfullscreen(wsp ws, int on);
+
 FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int is_3d)
    {
    wbp w;
@@ -397,6 +399,10 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
    if (!ISTOBEHIDDEN(ws)) {
       ws->win = ws->iconwin;
       ShowWindow(ws->win, ncmdShow);
+      if (ws->fullscreen) {
+         ws->fullscreen = 0;
+         mswinfullscreen(ws, 1);
+         }
       }
    else ws->win = 0;
 
@@ -502,13 +508,12 @@ int handle_config(wbp w, UINT msg, WPARAM wp, LPARAM lp)
 #ifdef Graphics3D
    if(ws->is_3D) {
       HDC tmpdc = GetDC(ws->iconwin);
-      double tb = 0.125 * ws->height / ws->width;
 #if HAVE_LIBGL
       wglMakeCurrent(tmpdc, w->context->ctx);
       glViewport(0, 0, (GLsizei)neww, (GLsizei) newh);
       glMatrixMode(GL_PROJECTION);
       glLoadIdentity();
-      glFrustum(-0.125, 0.125, -tb, tb, 0.25, 50000.0);
+      gl_view_frustum(w, neww, newh);
       glMatrixMode(GL_MODELVIEW);
 #endif                                  /* HAVE_LIBGL */
       ReleaseDC(ws->iconwin, tmpdc);
@@ -953,7 +958,7 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       break;
    case WM_GETMINMAXINFO: {
       MINMAXINFO *mmi = (MINMAXINFO *)lp;
-      if (! ISRESIZABLE(wb)) {
+      if (! ISRESIZABLE(wb) && ! ws->fullscreen) {
          mmi->ptMinTrackSize.x = mmi->ptMaxTrackSize.x =
             ws->width + BORDWIDTH;
          mmi->ptMinTrackSize.y = mmi->ptMaxTrackSize.y =
@@ -1465,7 +1470,7 @@ int setcanvas(w,s)
 wbp w;
 char *s;
    {
-   int cmd;
+   int cmd, hidden = 0;
    wsp ws = w->window;
    HWND stdwin = ws->win;
 
@@ -1475,6 +1480,7 @@ char *s;
       }
    else if (!strcmp(s, "normal")) {
       cmd = SW_RESTORE;
+      hidden = ISTOBEHIDDEN(ws);
       stdwin = ws->win = ws->iconwin;
       CLRTOBEHIDDEN(ws);
       }
@@ -1492,6 +1498,16 @@ char *s;
       }
    if (stdwin)
       ShowWindow(stdwin, cmd);
+
+   /*
+    * Opened hidden with fullscreen=on: the frame has not been dropped yet,
+    * so fsstyle is still 0. A window that was already fullscreen keeps the
+    * style and rectangle it will return to.
+    */
+   if (hidden && ws->fullscreen && ws->iconwin != NULL && ws->fsstyle == 0) {
+      ws->fullscreen = 0;
+      mswinfullscreen(ws, 1);
+      }
 
    return Succeeded;
    }
@@ -3341,6 +3357,54 @@ int on;
    return Succeeded;
    }
 
+/*
+ * fullscreen=on drops the frame and covers the monitor the window is
+ * on; off puts the frame and the old place back.
+ */
+static void mswinfullscreen(wsp ws, int on)
+   {
+   HWND hwnd = ws->iconwin;
+   MONITORINFO mi;
+
+   if (on) {
+      mi.cbSize = sizeof(mi);
+      ws->fsstyle = GetWindowLong(hwnd, GWL_STYLE);
+      GetWindowRect(hwnd, &ws->fsrect);
+      GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+      ws->fullscreen = 1;
+      SetWindowLong(hwnd, GWL_STYLE,
+                    ws->fsstyle & ~(WS_OVERLAPPEDWINDOW | WS_DLGFRAME));
+      SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                   mi.rcMonitor.right - mi.rcMonitor.left,
+                   mi.rcMonitor.bottom - mi.rcMonitor.top,
+                   SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+      }
+   else {
+      SetWindowLong(hwnd, GWL_STYLE, ws->fsstyle);
+      SetWindowPos(hwnd, NULL, ws->fsrect.left, ws->fsrect.top,
+                   ws->fsrect.right - ws->fsrect.left,
+                   ws->fsrect.bottom - ws->fsrect.top,
+                   SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+      ws->fullscreen = 0;               /* after the size limits are off */
+      }
+   }
+
+int setfullscreen(wbp w, int on)
+   {
+   wsp ws = w->window;
+
+   if (ws->parent)
+      return Failed;
+   on = on ? 1 : 0;
+   if (on == ws->fullscreen)
+      return Succeeded;
+   if (ws->iconwin == NULL || ws->win == NULL)
+      ws->fullscreen = on;              /* wopen() does it */
+   else
+      mswinfullscreen(ws, on);
+   return Succeeded;
+   }
+
 char *getselection(wbp w, char *buf)
 {
    char *p;
@@ -4232,10 +4296,7 @@ int status;
       glViewport(0, 0, (GLsizei)wid, (GLsizei)ht);
       glMatrixMode(GL_PROJECTION);
       glLoadIdentity();
-      {
-      double tb = 0.125 * ws->height / ws->width;
-      glFrustum(-0.125, 0.125, -tb, tb, 0.25, 50000.0);
-      }
+      gl_view_frustum(w, wid, ht);
       glMatrixMode(GL_MODELVIEW);
       glLoadIdentity();
 #endif                                  /* HAVE_LIBGL */

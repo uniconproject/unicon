@@ -587,6 +587,7 @@ int checkOpenConsole( FILE *w, char *s );
    int  SetPattern      (wbp w, char *name, int len);
    int  SetPatternBits  (wbp w, int width, C_integer *bits, int nbits);
    int  allowresize     (wbp w, int on);
+   int  setfullscreen   (wbp w, int on);
    int  blimage         (wbp w, int x, int y, int wd, int h,
                           int ch, unsigned char *s, word len);
    char child_window_stuff(wbp w, wbp wp, int child_window);
@@ -831,6 +832,8 @@ int checkOpenConsole( FILE *w, char *s );
       int pushmatrix();
       int pushmatrix_rd(wbp w, dptr f);
       int redraw3D(wbp w);
+      void gl_view_extent(wbp w, int width, int height, double *r, double *t);
+      void gl_view_frustum(wbp w, int width, int height);
       int release_3d_resources(wbp w);
       int rotate(wbp w, dptr argv, int i, dptr f);
       int scale(wbp w, dptr argv, int i, dptr f);

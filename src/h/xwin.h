@@ -84,7 +84,7 @@ extern int unicon_xft;
 #define ANGLE(ang) (-(ang) * 180 / Pi * 64)
 #define EXTENT(ang) (-(ang) * 180 / Pi * 64)
 #define ISICONIC(w) ((w)->window->iconic == IconicState)
-#define ISFULLSCREEN(w) (0)
+#define ISFULLSCREEN(w) ((w)->window->fullscreen)
 #define ISROOTWIN(w) ((w)->window->iconic == RootState)
 #define ISNORMALWINDOW(w) ((w)->window->iconic == NormalState)
 #define ICONFILENAME(w) ((w)->window->iconimage)

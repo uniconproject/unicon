@@ -1566,6 +1566,8 @@ static int wait_exposed(wbp w)
  *  If a window, cause the window to actually become visible on the screen.
  *  returns Succeeded, Failed, or RunError
  */
+static int wmfullscreen(wbp w, Atom fs);
+
 int wmap(wbp w)
    {
    XWindowAttributes attrs;
@@ -1574,7 +1576,7 @@ int wmap(wbp w)
       GCFont | GCForeground | GCBackground | GCFillStyle | GCCapStyle;
    struct imgdata *imd;
    int i, r;
-   int new_pixmap = 0;
+   int new_pixmap = 0, fullscreen;
    XWMHints wmhints;
    XSizeHints size_hints;
    CURTSTATE();
@@ -1793,7 +1795,7 @@ int wmap(wbp w)
       else size_hints.flags |= USPosition;
       size_hints.x = ws->posx;
       size_hints.y = ws->posy;
-      if (ISRESIZABLE(w)) {
+      if (ISRESIZABLE(w) || ws->fullscreen) {
          size_hints.min_width = 0;
          size_hints.min_height = 0;
          size_hints.max_width = DisplayWidth(stddpy, wd->screen);
@@ -1838,6 +1840,21 @@ int wmap(wbp w)
       }
    XSync(stddpy, False);
 
+   fullscreen = ws->fullscreen && ws->iconic != RootState && !ws->parent;
+   if (fullscreen) {
+      Atom fs = XInternAtom(stddpy, "_NET_WM_STATE_FULLSCREEN", False);
+      /* the size to come back to; the window manager may resize next */
+      ws->fsw = ws->width;
+      ws->fsh = ws->height;
+      if (wmfullscreen(w, fs)) {
+         XChangeProperty(stddpy, stdwin,
+                         XInternAtom(stddpy, "_NET_WM_STATE", False),
+                         XA_ATOM, 32, PropModeReplace,
+                         (unsigned char *)&fs, 1);
+         fullscreen = 0;
+         }
+      }
+
    if (ws->iconic != RootState) {
       CLREXPOSED(w);
       XMapWindow(stddpy, stdwin);
@@ -1866,6 +1883,13 @@ int wmap(wbp w)
 
    XSetFunction(stddpy, stdgc, wc->drawop);
    XSync(stddpy, False);
+
+   if (fullscreen) {
+      /* no window manager does it */
+      ws->fullscreen = 0;
+      if (setfullscreen(w, 1) == Failed)
+         return Failed;
+      }
    return Succeeded;
 }
 
@@ -1898,7 +1922,7 @@ int do_config(wbp w, int status)
             glViewport(0, 0, (GLsizei) wid, (GLsizei) ht);
             glMatrixMode(GL_PROJECTION);
             glLoadIdentity();
-            glFrustum(-0.125, 0.125, -0.125 * ws->height / ws->width, 0.125 * ws->height / ws->width, 0.25, 50000.0);
+            gl_view_frustum(w, wid, ht);
             glMatrixMode(GL_MODELVIEW);
 /*            glLoadIdentity(); */
 #endif                                  /* HAVE_LIBGL */
@@ -1961,6 +1985,128 @@ int allowresize(wbp w, int on)
       SETRESIZABLE(w);
    else
       CLRRESIZABLE(w);
+   return Succeeded;
+   }
+
+/*
+ * Does the window manager do _NET_WM_STATE_FULLSCREEN?
+ */
+static int wmfullscreen(wbp w, Atom fs)
+   {
+   wdp wd = w->window->display;
+   Atom supported, type, *list = NULL;
+   int format, found = 0;
+   unsigned long n, after, i;
+
+   supported = XInternAtom(wd->display, "_NET_SUPPORTED", False);
+   if (XGetWindowProperty(wd->display, RootWindow(wd->display, wd->screen),
+                          supported, 0, 4096, False, XA_ATOM, &type, &format,
+                          &n, &after, (unsigned char **)&list) != Success)
+      return 0;
+   if (list != NULL) {
+      if (type == XA_ATOM && format == 32)
+         for (i = 0; i < n; i++)
+            if (list[i] == fs)
+               found = 1;
+      XFree(list);
+      }
+   return found;
+   }
+
+/*
+ * The size limits for the window manager: a window that is not
+ * resizable may still fill the screen while it is fullscreen.
+ */
+static void setsizelimits(wbp w, int width, int height)
+   {
+   wsp ws = w->window;
+   wdp wd = ws->display;
+   XSizeHints hints;
+
+   memset(&hints, 0, sizeof hints);
+   hints.flags = PMinSize | PMaxSize;
+   if (ISRESIZABLE(w) || ws->fullscreen) {
+      hints.min_width = hints.min_height = 0;
+      hints.max_width = DisplayWidth(wd->display, wd->screen);
+      hints.max_height = DisplayHeight(wd->display, wd->screen);
+      }
+   else {
+      hints.min_width = hints.max_width = width;
+      hints.min_height = hints.max_height = height;
+      }
+   XSetNormalHints(wd->display, ws->win, &hints);
+   }
+
+/*
+ * fullscreen=on asks the window manager for the whole screen; without a
+ * window manager that does that, the window covers the screen itself.
+ * Before the window is mapped, wmap() does it.
+ */
+int setfullscreen(wbp w, int on)
+   {
+   wsp ws = w->window;
+   wdp wd = ws->display;
+   Display *dpy = wd->display;
+   Window root, child;
+   Atom fs;
+
+   if (ws->parent)
+      return Failed;
+   on = on ? 1 : 0;
+   if (on == ws->fullscreen)
+      return Succeeded;
+   if (ws->win == (Window) NULL || ws->iconic == RootState) {
+      ws->fullscreen = on;
+      return Succeeded;
+      }
+
+   root = RootWindow(dpy, wd->screen);
+   fs = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
+   if (on) {
+      XTranslateCoordinates(dpy, ws->win, root, 0, 0, &ws->fsx, &ws->fsy,
+                            &child);
+      ws->fsw = ws->width;
+      ws->fsh = ws->height;
+      }
+   ws->fullscreen = on;
+
+   if (wmfullscreen(w, fs)) {
+      XEvent e;
+      memset(&e, 0, sizeof(e));
+      e.xclient.type = ClientMessage;
+      e.xclient.window = ws->win;
+      e.xclient.message_type = XInternAtom(dpy, "_NET_WM_STATE", False);
+      e.xclient.format = 32;
+      e.xclient.data.l[0] = on;         /* _NET_WM_STATE_ADD or REMOVE */
+      e.xclient.data.l[1] = fs;
+      e.xclient.data.l[3] = 1;          /* from an application */
+      if (on)
+         setsizelimits(w, ws->width, ws->height);
+      XSendEvent(dpy, root, False,
+                 SubstructureRedirectMask | SubstructureNotifyMask, &e);
+      if (!on)
+         setsizelimits(w, ws->fsw, ws->fsh);
+      XSync(dpy, False);
+      return Succeeded;
+      }
+
+   if (on) {
+      ws->posx = ws->posy = 0;
+      ws->width = DisplayWidth(dpy, wd->screen);
+      ws->height = DisplayHeight(dpy, wd->screen);
+      }
+   else {
+      ws->posx = ws->fsx;
+      ws->posy = ws->fsy;
+      ws->width = ws->fsw;
+      ws->height = ws->fsh;
+      }
+   if (do_config(w, 3) == Failed)
+      return Failed;
+#ifdef Graphics3D
+   if (ws->is_3D)
+      redraw3D(w);
+#endif                                  /* Graphics3D */
    return Succeeded;
    }
 
@@ -2436,7 +2582,7 @@ int moveResizeWindow(wbp w, int x, int y, int width, int height)
 
    memset(&size_hints, 0, sizeof size_hints);
    size_hints.flags = PMinSize | PMaxSize;
-   if (ISRESIZABLE(w)) {
+   if (ISRESIZABLE(w) || ws->fullscreen) {
       size_hints.min_width = 0;
       size_hints.min_height = 0;
       size_hints.max_width = DisplayWidth(wd->display, wd->screen);
@@ -3223,12 +3369,11 @@ static int handle_config(wbp w, XConfigureEvent *event)
 
 #ifdef Graphics3D
    if (ws->is_3D) {
-      double tb = 0.125 * ws->height / ws->width;
 #if HAVE_LIBGL
       glViewport(0, 0, (GLsizei)event->width, (GLsizei) event->height);
       glMatrixMode(GL_PROJECTION);
       glLoadIdentity();
-      glFrustum(-0.125, 0.125, -tb, tb, 0.25, 50000.0);
+      gl_view_frustum(w, event->width, event->height);
       glMatrixMode(GL_MODELVIEW);
 #endif                                  /* HAVE_LIBGL */
       }

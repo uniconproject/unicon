@@ -1215,6 +1215,12 @@ if ! test "x$graphics" = "xno"; then
       AC_DEFINE([NoGraphics3D], [1], [No Graphics3D])
     fi
 
+    # MIDI through PlayAudio uses AudioToolbox. --disable-audio skips it.
+    if test "x$sdlgraphics" = "xyes" -a "x$unicon_os" = "xmacos" \
+         -a ! "x$audio" = "xno"; then
+       LIBS="$LIBS -framework AudioToolbox -framework CoreFoundation"
+    fi
+
     echo "Building with graphics..."
     GRAPHICS=graphics
 
@@ -1318,6 +1324,16 @@ if ! test "x$audio" = "xno"; then
    CHECK_SDL()
    CHECK_SMPEG()
    CHECK_OPENAL()
+   # SDL3 is a player of its own, not a piece of the SDL graphics backend.
+   # X11 and Windows graphics use it too. The graphics section already
+   # looked when it was choosing a backend.
+   if test "x$cv_libSDL3" != "xyes"; then
+      CHECK_SDL3()
+   fi
+   if test "x$cv_libSDL3" = "xyes" -a "x$unicon_os" = "xmacos" \
+        -a "x$sdlgraphics" != "xyes"; then
+      LIBS="$LIBS -framework AudioToolbox -framework CoreFoundation"
+   fi
    # The audio mixer uses the OSS API, which only Linux provides as
    # linux/soundcard.h; elsewhere the mixer is a stub.
    AC_CHECK_HEADERS([linux/soundcard.h])
@@ -1583,12 +1599,13 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
   # if ogg was present but vorbis was missing, reset
   if test "$onAudio" = 3 ; then onAudio=2 ; fi
 
-  atmp="$atmp) | ("
+  # SMPEG is the old MP3 decoder. It is not the SDL3 player.
+  atmp="$atmp | "
   if test "x$cv_libsmpeg"   = "xyes" ; then
-    atmp="$atmp +SDL +SMPEG "
+    atmp="$atmp +SMPEG "
     if test "$onAudio" = 2 ; then onAudio=4 ; fi
   else
-    atmp="$atmp -SDL -SMPEG "
+    atmp="$atmp -SMPEG "
   fi
 
   atmp="$atmp)"
@@ -1605,6 +1622,19 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
 else
 #disabled Audio
   atmp=" ! Audio"
+fi
+
+# PlayAudio through SDL3 is part of the audio option, with whatever
+# graphics backend was chosen. +SDL3 names that player apart from SMPEG.
+if test "x$cv_libSDL3" = "xyes" && ! test "x$audio" = "xno"; then
+  case "$atmp" in
+    " ! Audio")
+      atmp=" + Audio              : +SDL3  !OpenAL"
+      ;;
+    *)
+      atmp=`echo "$atmp" | sed 's/^ - / + /; s/: /: +SDL3 /'`
+      ;;
+  esac
 fi
 
 # want voip

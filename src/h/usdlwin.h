@@ -110,6 +110,26 @@ int  usdl_poll(struct usdl_event *ev);
 int  usdl_wait(struct usdl_event *ev, int timeout_ms);
 unsigned long usdl_ticks(void);
 
+/* The looping track. One-shot clips use handles 1..8. */
+#define USDL_MUSIC_HANDLE 9
+
+/* Play a WAV once. gain < 0 keeps full volume. Returns a handle, or 0. */
+int usdl_play_wav(const char *path, float gain);
+/* Loop a WAV, or a MIDI file where the system can. Returns the music handle, or 0. */
+int usdl_start_music(const char *path, float gain);
+void usdl_stop_music(void);
+/* Stop one clip. The music handle stops the loop. 1 if it was playing. */
+int usdl_stop(int handle);
+/*
+ * Classify one attribute string.
+ * 1: loop, *loop is 0 or 1.  2: volume, *gain is 0..1.
+ * 0: not an audio attribute.  -1: the value is not valid.
+ */
+int usdl_audio_attr(const char *spec, int *loop, float *gain);
+/* Apply one attribute to a playing clip. 1 ok, 0 not playing, -1 bad, -2 unknown. */
+int usdl_clip_attrib(int handle, const char *spec);
+void usdl_set_fullscreen(struct usdlwin *win, int on);
+
 /* cursor shapes for usdl_set_cursor() */
 #define USDL_CURSOR_ARROW       0
 #define USDL_CURSOR_TEXT        1

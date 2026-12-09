@@ -127,6 +127,19 @@ pkg install pkgconf sdl3 freetype2 fontconfig
 gmake
 ```
 
+## Haiku
+
+Install SDL3 and FreeType with their development packages, then configure
+for SDL:
+
+```
+./configure --enable-sdl-graphics
+make
+```
+
+configure finds the FreeType headers in `/system/develop/headers/freetype2`
+through pkg-config, or directly if pkg-config is not installed.
+
 ## macOS
 
 With Homebrew, including JPEG and PNG:

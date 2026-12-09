@@ -1,0 +1,61 @@
+#
+# fovangle= sets the vertical angle of view.  A cube's height in pixels
+# shows the view: unset, a window's width always spans the same view;
+# with an angle, its height does.
+#
+procedure main()
+   local w, v, h0
+
+   w := open("fov", "gl", "size=200,200", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "white"); DrawCube(w, 0, 0, -3, 0.6)
+   write("fovangle ", WAttrib(w, "fovangle"))
+   h0 := height(w)
+   write("cube drawn: ", if h0 > 20 then "ok" else h0)
+
+   # tan(53.13/2) is 0.5: in a square window that is the default view
+   WAttrib(w, "fovangle=53.130102")
+   write("fovangle ", WAttrib(w, "fovangle"))
+   same("53.13 square", height(w), h0)
+   WAttrib(w, "fovangle=90")
+   same("90 square", height(w), h0 / 2)
+
+   # a wide window keeps the angle up and down, and sees more at the sides
+   WAttrib(w, "fovangle=53.130102", "size=400,200")
+   same("53.13 wide", height(w), h0)
+   WAttrib(w, "fovangle=0")
+   same("default wide", height(w), 2 * h0)
+
+   # given to open(), the angle sets the first view
+   v := open("fov2", "gl", "size=200,200", "bg=black", "fovangle=90") |
+      stop("no 3D window: ", &errortext)
+   Fg(v, "white"); DrawCube(v, 0, 0, -3, 0.6)
+   same("90 at open", height(v), h0 / 2)
+   close(v)
+
+   if WAttrib(w, "fovangle=180") then write("fovangle=180 set")
+   if WAttrib(w, "fovangle=wide") then write("fovangle=wide set")
+   write("fovangle ", WAttrib(w, "fovangle"))
+   close(w)
+end
+
+#
+# The height in pixels of what is drawn in the middle column.
+#
+procedure height(w)
+   local x, y, top, bot, n
+   Refresh(w)
+   x := WAttrib(w, "width") / 2
+   n := WAttrib(w, "height")
+   every y := 0 to n - 1 do
+      if lit(Pixel(w, x, y, 1, 1)) then { /top := y; bot := y }
+   return (\bot - top + 1) | 0
+end
+
+procedure lit(s)
+   s ? return 30000 < integer(tab(many(&digits)))
+end
+
+procedure same(what, a, b)
+   write(what, ": ", if abs(a - b) <= 2 then "ok" else a || " not " || b)
+end

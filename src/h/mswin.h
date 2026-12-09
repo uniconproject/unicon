@@ -54,7 +54,7 @@
 #define EXTENT(ang) (ang)
 #define FULLARC 2 * Pi
 #define ISICONIC(w) (IsIconic((w)->window->iconwin))
-#define ISFULLSCREEN(w) 0
+#define ISFULLSCREEN(w) ((w)->window->fullscreen)
 #define ISROOTWIN(w) (0) 0
 #define ISNORMALWINDOW(w) 0
 #define ICONFILENAME(w) ""

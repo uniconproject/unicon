@@ -1,0 +1,262 @@
+#
+# Whole 3D frames compared with pictures recorded before.  Each scene is
+# drawn in a new window and reduced to a grid of cells, each the mean
+# color of its pixels, so small differences in rasterizing or lighting
+# between drivers and renderers do not matter but a missing shape, a wrong
+# color, light or transform does.
+#
+# frames.ref names the renderer it was recorded with.  That renderer is
+# held to it closely, another one more loosely, and not at all for 3D
+# text, which each renderer draws its own way and the fixed-function one
+# does not draw without FTGL.  To record it again after an intended
+# change:
+#
+#    FRAMES_RECORD=1 ./frames
+#
+# FRAMES_SHOW=1 prints how far each scene strays.
+#
+link glsnap
+invocable all
+
+$define W 160
+$define H 120
+$define CW 20          # cell size; W and H are multiples of it
+
+global canvas, renderer, ref, recording, out
+
+procedure main()
+   local s
+
+   renderer := if getenv("UNICON3D") == "core" then "core" else "legacy"
+   recording := getenv("FRAMES_RECORD")
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   ref := readref("frames.ref")
+   if \recording then {
+      out := open("frames.ref", "w") | stop("can't write frames.ref")
+      write(out, "renderer ", renderer)
+      }
+
+   every s := "shapes" | "detail" | "materials" | "lights" | "transforms" |
+      "eye" | "fov" | "lines" | "meshmode" | "texture" | "autotex" |
+      "text" do
+      scene(s)
+   close(\out)
+end
+
+#
+# Draw the scene s in a new window and compare or record its grid.
+#
+procedure scene(s)
+   local w, g
+
+   w := open("frames " || s, "gl", "size=" || W || "," || H, "bg=black",
+             canvas) | stop("no 3D window: ", &errortext)
+   s(w)
+   Refresh(w)
+   g := grid(w)
+   snap(w, "frames_" || s)
+   close(w)
+
+   if \recording then {
+      write(out, s, " ", g)
+      write(s, ": recorded")
+      return
+      }
+   compare(s, g)
+end
+
+#
+# How far the grid may stray from the reference.
+#
+procedure tolerance(s)
+   if ref["renderer"] == renderer then return 16
+   if s == "text" then fail
+   return 48
+end
+
+procedure compare(s, g)
+   local r, a, b, i, worst, at, d, tol
+
+   if not (r := \ref[s]) then
+      return write(s, ": no reference")
+   if not (tol := tolerance(s)) then
+      return write(s, ": ok")
+   a := numbers(r); b := numbers(g)
+   # without FTGL the fixed-function renderer draws no 3D text
+   if s == "text" & renderer == "legacy" & not (!b ~= 0) then
+      return write(s, ": ok")
+   if *a ~= *b then
+      return write(s, ": grid has ", *b, " values, reference ", *a)
+   worst := 0
+   every i := 1 to *a do
+      if (d := abs(a[i] - b[i])) > worst then {
+         worst := d
+         at := (i - 1) / 3
+         }
+   if \getenv("FRAMES_SHOW") then write(&errout, s, " worst ", worst)
+   if worst <= tol then write(s, ": ok")
+   else write(s, ": off by ", worst, " in cell ", at % (W / CW), ",",
+              at / (W / CW), "; see local/frames_", s, ".png")
+end
+
+#
+# The mean color of each cell, as "r,g,b" triples from 0 to 255 in rows
+# from the top, separated by spaces.
+#
+procedure grid(w)
+   local sums, p, i, x, y, c, s, n
+
+   sums := list((W / CW) * (H / CW) * 3, 0)
+   x := y := 0
+   every p := Pixel(w, 0, 0, W, H) do {
+      c := ((y / CW) * (W / CW) + x / CW) * 3
+      p ? every i := 1 to 3 do {
+         sums[c + i] +:= integer(tab(many(&digits))) / 257
+         move(1)
+         }
+      if (x +:= 1) = W then {
+         x := 0
+         y +:= 1
+         }
+      }
+   n := CW * CW
+   s := ""
+   every i := 1 to *sums by 3 do
+      s ||:= " " || (sums[i] / n) || "," || (sums[i+1] / n) || "," ||
+         (sums[i+2] / n)
+   return s[2:0]
+end
+
+procedure numbers(s)
+   local l
+   l := []
+   s ? while tab(upto(&digits)) do put(l, integer(tab(many(&digits))))
+   return l
+end
+
+procedure readref(fname)
+   local f, t, line
+   t := table()
+   if f := open(fname) then {
+      while line := read(f) do
+         line ? t[tab(upto(' '))] := (move(1), tab(0))
+      close(f)
+      }
+   return t
+end
+
+#
+# The scenes.
+#
+
+procedure shapes(w)
+   Fg(w, "red");    DrawCube(w, -0.8, 0.4, -3.0, 0.5)
+   Fg(w, "green");  DrawSphere(w, 0.0, 0.4, -3.0, 0.3)
+   Fg(w, "blue");   DrawCylinder(w, 0.8, 0.2, -3.0, 0.4, 0.2, 0.2)
+   Fg(w, "yellow"); DrawTorus(w, -0.6, -0.5, -3.0, 0.1, 0.3)
+   Fg(w, "cyan");   DrawDisk(w, 0.6, -0.5, -3.0, 0.1, 0.3)
+end
+
+# coarse spheres show their facets
+procedure detail(w)
+   WAttrib(w, "slices=6", "rings=4")
+   Fg(w, "white"); DrawSphere(w, -0.6, 0, -3, 0.5)
+   WAttrib(w, "slices=40", "rings=40")
+   Fg(w, "white"); DrawSphere(w, 0.6, 0, -3, 0.5)
+end
+
+procedure materials(w)
+   Fg(w, "diffuse red; specular white; shininess 20000")
+   DrawSphere(w, -0.6, 0.3, -3, 0.4)
+   Fg(w, "diffuse blue; specular black")
+   DrawSphere(w, 0.6, 0.3, -3, 0.4)
+   Fg(w, "emission green")
+   DrawCube(w, 0, -0.6, -3, 0.4)
+end
+
+# two colored lights from either side on a white sphere
+procedure lights(w)
+   WAttrib(w, "light0=off")
+   WAttrib(w, "light1=diffuse red; position -5.0, 0.0, 0.0")
+   WAttrib(w, "light1=on")
+   WAttrib(w, "light2=diffuse blue; position 5.0, 0.0, 0.0")
+   WAttrib(w, "light2=on")
+   Fg(w, "diffuse white")
+   DrawSphere(w, 0, 0, -3, 0.8)
+end
+
+procedure transforms(w)
+   Fg(w, "red")
+   PushMatrix(w)
+   Translate(w, -0.7, 0, -3)
+   Rotate(w, 45, 0, 0, 1)
+   Scale(w, 1, 0.5, 1)
+   DrawCube(w, 0, 0, 0, 0.6)
+   PopMatrix(w)
+   Fg(w, "green")
+   PushMatrix(w)
+   # a translation, column by column
+   MultMatrix(w, 1,0,0,0, 0,1,0,0, 0,0,1,0, 0.7,0.3,-3,1)
+   DrawCube(w, 0, 0, 0, 0.4)
+   PopMatrix(w)
+   Fg(w, "blue")
+   DrawCube(w, 0.7, -0.5, -3, 0.3)
+end
+
+procedure eye(w)
+   Eye(w, 1.5, 1.5, 1.5, 0, 0, -3, 0, 1, 0)
+   Fg(w, "red");   DrawCube(w, 0, 0, -3, 0.8)
+   Fg(w, "green"); DrawSphere(w, 0, 0.8, -3, 0.3)
+end
+
+procedure fov(w)
+   WAttrib(w, "fovangle=90")
+   Fg(w, "red");   DrawCube(w, -1.3, 0, -3, 1.2)
+   Fg(w, "green"); DrawCube(w, 1.3, 0, -3, 1.2)
+end
+
+procedure lines(w)
+   WAttrib(w, "light0=off")
+   Fg(w, "emission yellow")
+   FillPolygon(w, -1.2,0.2,-3, -0.2,0.2,-3, -0.7,1,-3)
+   Fg(w, "emission cyan")
+   DrawPolygon(w, 0.2,0.2,-3, 1.2,0.2,-3, 0.7,1,-3)
+   WAttrib(w, "linewidth=3")
+   Fg(w, "emission magenta")
+   DrawLine(w, -1.2,-0.2,-3, -0.2,-0.9,-3)
+   DrawSegment(w, 0.2,-0.2,-3, 1.2,-0.2,-3, 0.2,-0.9,-3, 1.2,-0.9,-3)
+   Fg(w, "emission white")
+   DrawPoint(w, 0,0,-3)
+end
+
+procedure meshmode(w)
+   WAttrib(w, "light0=off")
+   Fg(w, "emission orange")
+   WAttrib(w, "meshmode=triangles")
+   FillPolygon(w, -1.2,0,-3, -0.2,0,-3, -0.7,0.9,-3,
+                  -1.2,-0.1,-3, -0.2,-0.1,-3, -0.7,-1,-3)
+   Fg(w, "emission white")
+   WAttrib(w, "meshmode=trianglefan")
+   FillPolygon(w, 0.7,0,-3, 1.2,0,-3, 1.05,0.6,-3, 0.7,0.8,-3)
+end
+
+procedure texture(w)
+   WAttrib(w, "texmode=on")
+   Texture(w, "4,g2,1010010110100101") | write("texture failed")
+   Texcoord(w, 0,0, 1,0, 1,1, 0,1)
+   FillPolygon(w, -1,-0.8,-3, 1,-0.8,-3, 1,0.8,-3, -1,0.8,-3)
+end
+
+# texture coordinates made for a sphere
+procedure autotex(w)
+   WAttrib(w, "texmode=on", "texcoord=auto")
+   Texture(w, "4,g2,1010010110100101") | write("texture failed")
+   DrawSphere(w, 0, 0, -3, 1)
+end
+
+procedure text(w)
+   Fg(w, "yellow")
+   Font(w, "sans,4,polygon")
+   DrawString(w, -2.0 / 64, -1.5 / 64, -20.0 / 64, "Hi")
+end

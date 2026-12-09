@@ -40,9 +40,126 @@ function{1} StopAudio(f)
 end
 
 #else                                   /* Audio */
+#ifdef SDLAudio
+
+/*
+ * No OpenAL in this build. SDL, already used for the window, plays the sound.
+ * PlayAudio(file) plays a WAV once and returns its handle.
+ * PlayAudio(file, "loop=yes") repeats a WAV, or a MIDI file where the system
+ * can, on the music stream. "volume=0.45" sets the level, from 0 to 1.
+ * StopAudio() stops the loop. StopAudio(n) stops the clip n.
+ */
+
+"PlayAudio(file,attribs[]) - play a sound. Attributes are loop= and volume=."
+function{0,1} PlayAudio(argv[argc])
+
+   abstract {
+      return integer;
+      }
+
+   body {
+      word i;
+      int loop = 0, k, handle, bit;
+      float gain = -1.0f, level;
+      tended char *fname;
+      tended char *spec;
+      extern int usdl_play_wav(const char *, float);
+      extern int usdl_start_music(const char *, float);
+      extern int usdl_audio_attr(const char *, int *, float *);
+
+      if (argc < 1) runerr(130, nulldesc);
+      if (!cnv:C_string(argv[0], fname))
+         runerr(103, argv[0]);
+
+      for (i = 1; i < argc; i++) {
+         bit = 0;
+         level = 0.0f;
+
+         if (!cnv:C_string(argv[i], spec))
+            runerr(103, argv[i]);
+         k = usdl_audio_attr(spec, &bit, &level);
+         if (k < 0 || k == 0) runerr(205, argv[i]);
+         if (k == 1) loop = bit;
+         else gain = level;
+         }
+
+      if (loop)
+         handle = usdl_start_music(fname, gain);
+      else {
+         if (gain < 0.0f) gain = 1.0f;
+         handle = usdl_play_wav(fname, gain);
+         }
+      if (!handle) fail;
+      return C_integer handle;
+      }
+end
+
+"StopAudio(n) - stop clip n. With no argument, stop the loop."
+function{0,1} StopAudio(argv[argc])
+
+   abstract {
+      return integer;
+      }
+
+   body {
+      C_integer handle;
+      extern void usdl_stop_music(void);
+      extern int usdl_stop(int);
+
+      if (argc == 0) {
+         usdl_stop_music();
+         return C_integer 1;
+         }
+      if (argc != 1) runerr(130, nulldesc);
+      if (!cnv:C_integer(argv[0], handle))
+         runerr(101, argv[0]);
+      if (!usdl_stop((int)handle)) fail;
+      return C_integer 1;
+      }
+end
+
+#else                                   /* SDLAudio */
 MissingFunc1(PlayAudio)
 MissingFunc1(StopAudio)
+#endif                                  /* SDLAudio */
 #endif                                  /* Audio */
+
+#if defined(SDLAudio) && !defined(Audio) && !defined(HAVE_VOICE)
+
+/*
+ * An integer from PlayAudio is an audio handle. Attrib() already uses a
+ * bare integer for a thread, so the handle is changed here.
+ */
+
+"VAttrib(n,attribs[]) - set loop= or volume= on a playing sound."
+function{0,1} VAttrib(argv[argc])
+
+   abstract {
+      return integer;
+      }
+
+   body {
+      word i;
+      C_integer handle;
+      int rc;
+      tended char *spec;
+      extern int usdl_clip_attrib(int, const char *);
+
+      if (argc < 2) runerr(130, nulldesc);
+      if (!cnv:C_integer(argv[0], handle))
+         runerr(101, argv[0]);
+      for (i = 1; i < argc; i++) {
+         if (!cnv:C_string(argv[i], spec))
+            runerr(103, argv[i]);
+         rc = usdl_clip_attrib((int)handle, spec);
+         if (rc < 0) runerr(205, argv[i]);
+         if (rc == 0) fail;
+         }
+      return C_integer handle;
+      }
+end
+
+#endif                                  /* SDLAudio && !Audio && !HAVE_VOICE */
 
 #if defined(HAVE_VOICE) || defined(Audio)
 
@@ -161,6 +278,6 @@ function{0,1} VAttrib(argv[argc])
       }
 end
 
-#else                           /* HAVE_VOICE  || Audio */
+#elif !defined(SDLAudio)                /* HAVE_VOICE  || Audio */
 MissingFuncV(VAttrib)
-#endif                          /* HAVE_VOICE  || Audio */
+#endif                                  /* HAVE_VOICE  || Audio */

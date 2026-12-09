@@ -1311,6 +1311,8 @@ static int sdl_mapwindow(wbp w)
    if (ws->minwidth || ws->minheight)
       usdl_set_min_size(ws->win, ws->minwidth, ws->minheight);
    usdl_set_cursor(ws->win, ws->cursor);
+   if (ws->fullscreen)
+      setfullscreen(w, 1);
    usdl_sync(ws->win);
    if (ws->posx == -(MaxInt) || ws->posy == -(MaxInt))
       usdl_get_position(ws->win, &ws->posx, &ws->posy);
@@ -1527,6 +1529,24 @@ int allowresize(wbp w, int on)
       CLRRESIZABLE(w);
    if (w->window->win)
       usdl_set_resizable(w->window->win, on);
+   return Succeeded;
+   }
+
+int setfullscreen(wbp w, int on)
+   {
+   int ww, hh;
+   wsp ws = w->window;
+
+   if (ws->parent)
+      return Failed;
+   ws->fullscreen = on ? 1 : 0;
+   if (ws->win == NULL)
+      return Succeeded;
+   usdl_set_fullscreen(ws->win, on);
+   usdl_sync(ws->win);
+   usdl_get_size(ws->win, &ww, &hh);
+   if (ww > 0 && hh > 0)
+      handle_config(w, ww, hh);
    return Succeeded;
    }
 
@@ -4446,8 +4466,7 @@ static void sdl_gl_resize(wbp w)
    glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
    glMatrixMode(GL_PROJECTION);
    glLoadIdentity();
-   glFrustum(-0.125, 0.125, -0.125 * ws->height / ws->width,
-             0.125 * ws->height / ws->width, 0.25, 50000.0);
+   gl_view_frustum(w, ws->width, ws->height);
    glMatrixMode(GL_MODELVIEW);
    redraw3D(w);
    }

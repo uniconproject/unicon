@@ -241,10 +241,14 @@ char *usdl_error(void)
  */
 #if defined(Graphics3D) && HAVE_LIBGL
 static SDL_Window *glwin;               /* hidden; 3D contexts need a window */
-#define GLSAVE SDL_GLContext glsaved = SDL_GL_GetCurrentContext()
+/* the context and the window it was current on: glwin or a 3D window */
+#define GLSAVE SDL_GLContext glsaved = SDL_GL_GetCurrentContext(); \
+   SDL_Window *glsavedwin = SDL_GL_GetCurrentWindow()
 #define GLRESTORE do { \
-   if (SDL_GL_GetCurrentContext() != glsaved) \
-      SDL_GL_MakeCurrent(glsaved ? glwin : NULL, glsaved); \
+   if (SDL_GL_GetCurrentContext() != glsaved || \
+       SDL_GL_GetCurrentWindow() != glsavedwin) \
+      SDL_GL_MakeCurrent(glsaved ? (glsavedwin ? glsavedwin : glwin) : NULL, \
+                         glsaved); \
    } while (0)
 #else                                   /* Graphics3D && HAVE_LIBGL */
 #define GLSAVE
@@ -1281,6 +1285,12 @@ struct usdlgl {
 
 static SDL_GLContext glroot;            /* never deleted; others share it */
 
+/* the window g's context is made current on */
+static SDL_Window *gl_target(struct usdlgl *g)
+{
+   return glwin;
+}
+
 static PFNGLGENFRAMEBUFFERSPROC          gl_GenFramebuffers;
 static PFNGLDELETEFRAMEBUFFERSPROC       gl_DeleteFramebuffers;
 static PFNGLBINDFRAMEBUFFERPROC          gl_BindFramebuffer;
@@ -1397,9 +1407,12 @@ static struct usdlgl *gl_open_l(void)
  */
 static int gl_current_l(struct usdlgl *g)
 {
+   SDL_Window *target;
    if (g == NULL) return 0;
-   if (SDL_GL_GetCurrentContext() != g->ctx &&
-       !SDL_GL_MakeCurrent(glwin, g->ctx))
+   target = gl_target(g);
+   if ((SDL_GL_GetCurrentContext() != g->ctx ||
+        SDL_GL_GetCurrentWindow() != target) &&
+       !SDL_GL_MakeCurrent(target, g->ctx))
       return 0;
    gl_BindFramebuffer(GL_FRAMEBUFFER, g->fbo);
    return 1;

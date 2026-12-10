@@ -639,6 +639,10 @@ static int traverse(register nodeptr t)
          break;
 
       case N_Slist:                     /* semicolon-separated expr list */
+         if (TType(Tree0(t)) == N_Empty) {      /* (); e2 is just e2 */
+            traverse(Tree1(t));
+            break;
+            }
          lab = alclab(1);
          emitl("mark", lab);
          loopsp->markcount++;

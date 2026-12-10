@@ -32,3 +32,7 @@ superpkg.u: data/superpkg.icn
 	@$(UCI) -s -u -c $^
 
 pkgsuper: | superpkg.u
+
+# Built-in assert and its modes set on the command line.
+assert_cmdline_test: UFLAGS += -Dassert -D__test__
+assert_cmdline_errconv: UFLAGS += -Dassert -D__debug__

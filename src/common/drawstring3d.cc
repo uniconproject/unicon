@@ -54,6 +54,9 @@ extern "C" int cpp_drawstring3d(double x, double y, double z, char *s,
       }
    glPushMatrix();
       glTranslatef(x, y, z);
+      /* bitmap and pixmap fonts draw at the raster position */
+      if (t == 3 || t == 4)
+         glRasterPos3d(0.0, 0.0, 0.0);
       fonts->Render(s);
    glPopMatrix();
    if (t == 2) {

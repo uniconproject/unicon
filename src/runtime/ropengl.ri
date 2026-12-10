@@ -913,8 +913,6 @@ int redraw3D(wbp w)
    /*
     * reset the defaults for those objects that used them
     */
-   glClear(GL_COLOR_BUFFER_BIT |GL_DEPTH_BUFFER_BIT);
-
    setlinewidth(w, 1);
    glLineWidth(1.0);
    wc->dim = 3;
@@ -923,6 +921,11 @@ int redraw3D(wbp w)
    *  render in GL_RENDER mode otherwise GL_SELECT
    */
    if (!wc->selectionrendermode) {      /* GL_RENDER mode  */
+      /*
+       * Clear only to draw: a pick draws nothing, and on SDL the frame
+       * it would clear is still read back for Pixel() and the screen.
+       */
+      glClear(GL_COLOR_BUFFER_BIT |GL_DEPTH_BUFFER_BIT);
 
     /* restore the viewing volume to the default  */
       glMatrixMode(GL_PROJECTION);
@@ -2265,6 +2268,7 @@ int setlight(wbp w, char* s, int light)
            }
          while (isspace(*s2)) s2++;
          if (*s2 == '\0') return Failed;
+         i = 0;
          while (s2[i] != '\0' && s2[i] != ';') {
             s3[i] = s2[i];
             i++;
@@ -2280,7 +2284,8 @@ int setlight(wbp w, char* s, int light)
       }
 
       /* the lighting on the scene has changed, we must redraw the window */
-      redraw3D(w);
+      if (w->context->buffermode == IMMEDIATE3D)
+         redraw3D(w);
       return Succeeded;
 }
 
@@ -3214,6 +3219,7 @@ void mkfont3d(char *s)
               else strcat(fn, "22");
               }
            else if ((strcmp(stdfam, "Courier New")==0) ||
+                    (strcmp(stdfam, "Lucida Console")==0) ||
                     (strcmp(stdfam, "Lucida Sans")==0)
                     ) {
               strcpy(fn,"nimbu" /* "cour" */);
@@ -3875,7 +3881,7 @@ int copyareaToTex2D(wbp w2d, GLubyte *tex, int x, int y,
          tex[l+2] = clrcell.blue >> 8;
 #elif defined(SDLGraphics)
          /* the canvas holds the colors as shown */
-         c = uc_get_pixel(w2d->window->pix, x + i, y + j);
+         c = uc_get_pixel(sdl_pix(w2d->window), x + i, y + j);
          tex[l] = RED(c);
          tex[l+1] = GREEN(c);
          tex[l+2] = BLUE(c);

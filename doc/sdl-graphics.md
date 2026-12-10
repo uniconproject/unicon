@@ -93,6 +93,19 @@ A 3D window is drawn only by the thread that opened it: its OpenGL context
 is current in one thread at a time, and drawing from another thread may do
 nothing.
 
+## 3D windows
+
+A shown 3D window is an OpenGL window: each frame is copied on the
+graphics card from the window's frame buffer to the screen, and nothing is
+read back unless the program reads pixels (`Pixel()`, `WriteImage()`,
+`CopyArea()` from the window) or draws 2D on the frame. A subwindow and
+a window that has subwindows still read each frame back.
+`UNICON_GLDIRECT=0` reads every frame back, as before.
+
+`UNICON_VSYNC=1` makes each frame wait for the display's refresh, `0`
+does not wait, and `-1` waits unless the frame is late (or waits, where
+the driver cannot tell). Unset, the driver's setting holds, as on X11.
+
 ## Linux
 
 Install the SDL3 and FreeType development packages, and fontconfig if you

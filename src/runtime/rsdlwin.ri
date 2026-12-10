@@ -370,6 +370,20 @@ static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
 }
 
 /*
+ * The canvas of window state ws, for drawing on or reading from.  A 3D
+ * window that shows its frames straight on the screen copies the last
+ * one into its canvas first.
+ */
+struct ucanvas *sdl_pix(wsp ws)
+   {
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (ws->gl && ws->pix && usdl_gl_stale(ws->gl))
+      usdl_gl_refresh(ws->gl, ws->pix);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
+   return ws->pix;
+   }
+
+/*
  * Show the canvas of window state ws on screen; a subwindow is shown by
  * showing its top-level window.
  */
@@ -400,6 +414,12 @@ static void present(wsp ws, int force)
       }
 
    /* with subwindows, what is shown is a composite canvas */
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (ws->gl && usdl_gl_stale(ws->gl)) {
+      sdl_pix(ws);
+      ws->recompose = 1;
+      }
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    if (ws->comp && (ws->comp->width != ws->pix->width ||
                     ws->comp->height != ws->pix->height)) {
       uc_canvas_free(ws->comp);
@@ -928,7 +948,7 @@ static void togglecursor(wbp w)
    struct ucgc gc;
    wcp wc = w->context;
    wsp ws = w->window;
-   if (!ws->pix) return;
+   if (!sdl_pix(ws)) return;
    uc_gc_init(&gc);
    gc.op = UC_OP_XOR;
    gc.fg = (unsigned int)(wc->fg ^ wc->bg);
@@ -1125,16 +1145,16 @@ void wflushall()
    }
 
 /*
- * sync: flush and let the window system catch up
+ * sync: flush.  Every move, resize or state change already waits for
+ * the window system with usdl_sync(); waiting again here made each
+ * Pending() take about 10 ms, which capped animations near 80 fps.
  */
 void wsync(wbp w)
    {
    if (w == NULL)
       wflushall();
-   else {
+   else
       present(w->window, 1);
-      usdl_sync(w->window->win);
-      }
    }
 
 /*
@@ -1295,6 +1315,9 @@ static int sdl_mapwindow(wbp w)
    if (!ISTITLEBAR(ws)) flags |= USDL_BORDERLESS;
    if (ws->iconic == IconicState) flags |= USDL_MINIMIZED;
    if (ws->iconic == MaximizedState) flags |= USDL_MAXIMIZED;
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (ws->is_3D && ws->gl) flags |= USDL_OPENGL;
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    x = (ws->posx == -(MaxInt)) ? USDL_POS_UNDEFINED : ws->posx;
    y = (ws->posy == -(MaxInt)) ? USDL_POS_UNDEFINED : ws->posy;
 
@@ -1304,6 +1327,10 @@ static int sdl_mapwindow(wbp w)
       set_errortext(144);
       return Failed;
       }
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (flags & USDL_OPENGL)
+      usdl_gl_attach(ws->gl, ws->win);  /* its context draws for it */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    if (ws->windowlabel)
       usdl_set_title(ws->win, ws->windowlabel);
    if (ws->iconpix)
@@ -1934,7 +1961,7 @@ int seticonimage(wbp w, dptr dp)
 
    if (is:file(*dp) && (BlkD(*dp,File)->status & Fs_Window)) {
       wbp x = BlkLoc(*dp)->File.fd.wb;
-      struct ucanvas *src = x->window->pix;
+      struct ucanvas *src = sdl_pix(x->window);
       if (src == NULL) return Failed;
       uc_gc_init(&gc);
       c = uc_canvas_new(src->width, src->height, 0xFFFFFF);
@@ -2524,7 +2551,7 @@ void eraseArea(wbp w, int x, int y, int width, int height)
 int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
    {
    int lpad, rpad, tpad, bpad;
-   struct ucanvas *src = w->window->pix;
+   struct ucanvas *src = sdl_pix(w->window);
    struct ucgc gc;
    wsp ws1 = w->window;
    STDLOCALS(w2);
@@ -3328,7 +3355,7 @@ int getimstr(wbp w, int x, int y, int width, int height,
    {
    unsigned long *clist, px;
    int i, j, n = 0, cube = 0;
-   struct ucanvas *c = w->window->pix;
+   struct ucanvas *c = sdl_pix(w->window);
    unsigned long bg = w->context->bg;
 
    if (c == NULL) return 0;
@@ -3398,7 +3425,7 @@ int getimstr24(wbp w, int xx, int yy, int width, int height, unsigned char *data
    {
    int x, y;
    unsigned long px;
-   struct ucanvas *c = w->window->pix;
+   struct ucanvas *c = sdl_pix(w->window);
    unsigned long bg = w->context->bg;
    if (c == NULL) return 0;
    for (y = 0; y < height; y++)
@@ -3885,7 +3912,7 @@ static void xpm_key(unsigned int i, unsigned int cpp, unsigned int base,
 int dumpimage(wbp w, char *filename, unsigned int x, unsigned int y,
               unsigned int width, unsigned int height)
    {
-   struct ucanvas *c = w->window->pix;
+   struct ucanvas *c = sdl_pix(w->window);
    char name[256];
    unsigned int i, j;
    FILE *f;
@@ -3984,7 +4011,7 @@ int getpixel(wbp w, int x, int y, long *rv, char *s, struct imgmem *imem)
    {
    unsigned long c;
    long r, g, b;
-   struct ucanvas *cv = w->window->pix;
+   struct ucanvas *cv = sdl_pix(w->window);
 
    if (cv == NULL || x < imem->x || x >= imem->x + imem->width ||
        y < imem->y || y >= imem->y + imem->height ||
@@ -4441,14 +4468,31 @@ void makecurrent(wbp w)
    }
 
 /*
- * The frame is done: show it.
+ * The frame is done: show it, straight in the window if it can be, else
+ * by way of the canvas.  A window with subwindows shows its canvas, with
+ * the subwindows drawn over it.
  */
 void sdl_gl_swap(wbp w)
    {
    wsp ws = w->window;
    if (ws->gl && ws->pix) {
+      usdl_lock();
+      if (ws->win && !ISSUBWIN(ws) && ws->children == NULL) {
+         /* the last subwindow has closed: no more composite to show */
+         if (ws->comp) {
+            uc_canvas_free(ws->comp);
+            ws->comp = NULL;
+            }
+         }
+      if (ws->win && !ISSUBWIN(ws) && ws->children == NULL &&
+          usdl_gl_swap(ws->gl, ws->win)) {
+         usdl_unlock();
+         return;
+         }
+      usdl_unlock();
       usdl_gl_show(ws->gl, ws->pix, 0, 0);
-      present(ws, 0);
+      /* unlike a 2D draw, a 3D frame is finished: show every one */
+      present(ws, 1);
       }
    }
 

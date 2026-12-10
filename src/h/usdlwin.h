@@ -21,6 +21,7 @@ struct usdlgl;
 #define USDL_HIDDEN      4
 #define USDL_MINIMIZED   8
 #define USDL_MAXIMIZED   16
+#define USDL_OPENGL      32     /* a 3D window: show frames with OpenGL */
 
 /* window states from usdl_state() */
 #define USDL_STATE_NORMAL    0
@@ -100,6 +101,10 @@ struct usdlgl *usdl_gl_open(void);
 int  usdl_gl_current(struct usdlgl *g);
 int  usdl_gl_size(struct usdlgl *g, int w, int h);
 int  usdl_gl_show(struct usdlgl *g, struct ucanvas *c, int x, int y);
+int  usdl_gl_attach(struct usdlgl *g, struct usdlwin *win);
+int  usdl_gl_swap(struct usdlgl *g, struct usdlwin *win);
+int  usdl_gl_stale(struct usdlgl *g);
+int  usdl_gl_refresh(struct usdlgl *g, struct ucanvas *c);
 void usdl_gl_close(struct usdlgl *g);
 void usdl_gl_viewport(int x, int y, int w, int h);
 void usdl_gl_linewidth(double w);

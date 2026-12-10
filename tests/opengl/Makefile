@@ -1,7 +1,8 @@
 #
 # OpenGL 3D tests, on X11 with a display or xvfb-run, as for ../graphics.
-# SDL graphics runs gl3d on SDL's offscreen video driver, whose 3D needs
-# EGL, as on Linux.
+# SDL graphics on Linux runs them the same way, through SDL's X11 video
+# driver, all but fullscreen, which needs a window manager; with no
+# display it runs gl3d on SDL's offscreen driver, whose 3D needs EGL.
 #
 # The tests open 3D windows, subwindows and 2D windows next to them and
 # must run cleanly on any 3D build; gl3d checks 3D drawing by its pixels.
@@ -18,7 +19,7 @@ TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 # the tests in the order they run
 GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
-   text3d reopen dyntex texclone mix2d3d fullscreen fov frames
+   text3d reopen dyntex texclone mix2d3d overlay fullscreen fov frames
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
@@ -26,11 +27,14 @@ GLTESTS = $(GL3DTESTS)
 endif
 endif
 
+SDLENV =
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
 ifeq ($(filter Darwin Windows,$(TOS)),)
 TARGETS = gl3d
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+GLTESTS = $(filter-out fullscreen,$(GL3DTESTS))
+SDLENV = SDL_VIDEODRIVER=x11
 endif
 endif
 endif
@@ -38,12 +42,20 @@ endif
 ifneq ($(GLTESTS),)
 ifneq ($(DISPLAY),)
 TARGETS = $(GLTESTS)
-TEST_ENV = $(TIMEOUT)
+TEST_ENV = $(SDLENV) $(TIMEOUT)
 else
 ifneq ($(shell command -v xvfb-run 2>/dev/null),)
 TARGETS = $(GLTESTS)
-TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
+TEST_ENV = $(SDLENV) xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
+endif
+endif
+
+# On SDL the suite runs once more with UNICON_GLDIRECT=0, the way frames
+# are shown where OpenGL cannot copy them straight to the window.
+ifneq ($(SDLENV),)
+ifeq ($(TARGETS),$(GLTESTS))
+TARGETS += readback
 endif
 endif
 
@@ -66,10 +78,18 @@ $(GL3DTESTS): glsnap.u
 glsnap.u: glsnap.icn
 	@$(UCI) $(UFLAGS) -c glsnap.icn >/dev/null 2>&1
 
+# After the normal run. With only glsnap.u here, make -j would compile,
+# run, and delete these same programs at the same time as the first run.
+# That run removes each program, and this one builds and runs it again.
+readback: $(GLTESTS)
+	@echo "With UNICON_GLDIRECT=0:"
+	@$(MAKE) -s --no-print-directory \
+	   TEST_ENV='UNICON_GLDIRECT=0 $(TEST_ENV)' $(GLTESTS)
+
 Clean distclean: cleanpics
 clean: cleanpics
 
 cleanpics:
-	-@rm -f local/*.png
+	-@rm -f local/*.png local/*.gif
 
-.PHONY: cleanpics
+.PHONY: cleanpics readback

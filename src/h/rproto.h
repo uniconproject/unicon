@@ -783,6 +783,7 @@ int checkOpenConsole( FILE *w, char *s );
       int       seticonimage    (wbp w, dptr dp);
       void      wflushall       (void);
       void      sdl_wflush      (wbp w);
+      struct ucanvas *sdl_pix   (wsp ws);
       void      drawarcs        (wbp w, XArc *arcs, int narcs);
       void      drawlines       (wbp w, XPoint *points, int npoints);
       void      drawpoints      (wbp w, XPoint *points, int npoints);

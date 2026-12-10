@@ -147,7 +147,7 @@ struct sdlcolor {
 #define STDLOCALS(w) \
    wcp wc = (w)->context; \
    wsp ws = (w)->window; \
-   struct ucanvas *stdpix = ws->pix; \
+   struct ucanvas *stdpix = sdl_pix(ws); \
    struct ucgc *stdgc = sdl_gc(w);
 
 /*

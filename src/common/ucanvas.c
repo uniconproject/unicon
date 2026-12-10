@@ -1406,6 +1406,16 @@ static char *font_dirs[] = {
    "/Library/Fonts",
    "~/Library/Fonts",
 #endif                                  /* __APPLE__ */
+#ifdef __HAIKU__
+   "/boot/system/data/fonts/ttfonts",
+   "/boot/system/data/fonts/otfonts",
+   "/system/data/fonts/ttfonts",
+   "/system/data/fonts/otfonts",
+   "/boot/system/data/fonts",
+   "/boot/system/non-packaged/data/fonts",
+   "/boot/home/config/non-packaged/data/fonts",
+   "/boot/home/config/data/fonts",
+#endif                                  /* __HAIKU__ */
    "/usr/share/fonts/truetype/dejavu",
    "/usr/share/fonts/dejavu",
    "/usr/share/fonts/TTF",
@@ -1427,21 +1437,23 @@ static char *font_dirs[] = {
  */
 static char *mono_files[] = {
    "Menlo", "SFNSMono", "Monaco", "DejaVuSansMono", "LiberationMono",
-   "FreeMono", "Courier New", "Andale Mono", "consola", "lucon", "cour",
+   "FreeMono", "NotoSansMono", "NotoMono",
+   "Courier New", "Andale Mono", "consola", "lucon", "cour",
    NULL };
 static char *typewriter_files[] = {
    "Courier", "Courier New", "LiberationMono", "FreeMono",
-   "DejaVuSansMono", "Menlo", "cour", NULL };
+   "NotoSansMono", "NotoMono", "DejaVuSansMono", "Menlo", "cour", NULL };
 /*
  * The X11 backend asks for Helvetica/Arial and Times, so faces with their
  * metrics (Liberation) come before others.
  */
 static char *sans_files[] = {
    "Helvetica", "HelveticaNeue", "Arial", "arial", "LiberationSans",
-   "Arimo", "Geneva", "DejaVuSans", "FreeSans", "segoeui", NULL };
+   "Arimo", "Geneva", "DejaVuSans", "NotoSans", "FreeSans", "segoeui",
+   NULL };
 static char *serif_files[] = {
    "Times", "Times New Roman", "times", "LiberationSerif", "Tinos",
-   "NewYork", "Georgia", "DejaVuSerif", "FreeSerif", NULL };
+   "NewYork", "Georgia", "DejaVuSerif", "NotoSerif", "FreeSerif", NULL };
 static char *arial_files[] = {
    "Arial", "arial", "LiberationSans", "Arimo", NULL };
 
@@ -1958,11 +1970,14 @@ static void drop_glyphs(struct ucfont *f)
 
 /*
  * Lay a font out as a core X font (corefont.h): its cell, fwidth and
- * character widths, so that text measures as it did with that font.  A
- * face wider than the core font would crowd its glyphs together, so it
- * is set smaller, until its Latin-1 characters are as wide in all as the
- * core font's.  This is what xft_fit_core() and xft_trim_cell() do in
- * the X11 backend's Xft path (xftsupp.c).
+ * character widths, so that text measures as it did with that font.
+ * The advances used later are the core font's, so a face that is not
+ * the same width would either crowd its glyphs together or leave a gap
+ * in every letter.  It is set larger or smaller until its Latin-1
+ * characters are as wide in all as the core font's.  xft_fit_core() in
+ * the X11 backend only sets a wider face smaller; a narrower one, such
+ * as Noto on Haiku standing in for Helvetica, is set larger here so the
+ * letters fill those widths.
  */
 static void core_layout(struct ucfont *f, const struct corefont *core)
 {
@@ -1976,7 +1991,7 @@ static void core_layout(struct ucfont *f, const struct corefont *core)
       cw += corefont_width(core, c);
       }
    drop_glyphs(f);
-   if (fw > cw && cw > 0 && FT_IS_SCALABLE(f->face)) {
+   if (fw > 0 && cw > 0 && fw != cw && FT_IS_SCALABLE(f->face)) {
       f->px = f->size * (double)cw / fw;
       FT_Set_Char_Size(f->face, 0, (FT_F26Dot6)(f->px * f->scale * 64.0),
                        72, 72);

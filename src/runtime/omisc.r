@@ -165,7 +165,7 @@ operator{*} = tabmat(x)
          return string
          }
       body {
-         int oldpos;
+         word oldpos;
          int start;
          int stop;
          struct b_pattern *pattern = NULL;
@@ -192,31 +192,23 @@ operator{*} = tabmat(x)
           * a sub-string if it succeeds.
           */
          if (internal_match(pattern_subject, subject_len, pattern->stck_size,
-            x, phead, &start, &stop, k_pos - 1, 1)){
+            x, phead, &start, &stop, k_pos, 1)){
             /*
              * Set new &pos.
              */
             k_pos = stop + 1;
             EVVal(k_pos, E_Spos);
-            oldpos = k_pos;
             /*
              * Suspend sub-string that matches pattern.
              */
             suspend string(stop - start, StrLoc(k_subject)+ start);
-
-            pattern_subject = StrLoc(k_subject);
-            if (subject_len != StrLen(k_subject)) {
-               k_pos += StrLen(k_subject) - subject_len;
-               subject_len = StrLen(k_subject);
-               }
             }
          /*
-          * If tab is resumed, restore the old position and fail.
+          * If =p is resumed, restore &pos to where it was before the
+          *  match and fail, as =s does.
           */
-         if (oldpos > StrLen(k_subject) + 1){
-
+         if (oldpos > StrLen(k_subject) + 1)
             runerr(205, kywd_pos);
-            }
          else {
             k_pos = oldpos;
             EVVal(k_pos, E_Spos);

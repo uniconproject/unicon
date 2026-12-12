@@ -1845,10 +1845,11 @@ threads beside the program's.
 8. Worked examples
 ==================
 
-The distribution includes six example programs in ``uni/cint``,
-one for each mode of use. ``make`` builds them and ``make run``
-runs them. The excerpts below show the relevant parts of each;
-some long lines are wrapped.
+The distribution includes seven example programs in
+``uni/cint``, one for each mode of use and one for the Raspberry
+Pi. ``make`` builds them and ``make run`` runs all but the last.
+The excerpts below show the relevant parts of each; some long
+lines are wrapped.
 
 8.1 sysinfo: C library calls, nothing compiled
 ----------------------------------------------
@@ -2100,6 +2101,56 @@ prints:
                                .......@@@:.... ..
                                     ...#@.:
                                       ....
+
+8.7 gpioblink: GPIO with libgpiod v2
+------------------------------------
+
+libgpiod :cite:`libgpiod` controls the GPIO lines of Linux
+boards such as the Raspberry Pi through the kernel's character
+devices. Version 2 of its interface consists of opaque objects: a
+chip, line settings, a line configuration, a line request, and an
+edge event buffer. A ``$C`` block declares the functions; nothing
+is compiled. Each object is returned as a typed external value, a
+NULL result fails, and enumerations are ints. The program defines
+the constants it uses with ``$define``, so that it builds where
+``gpiod.h`` is not installed; where it is, ``$include "gpiod.h"``
+defines all of them (:ref:`section 7.4 <sec-cfiles>`).
+
+.. code-block:: unicon
+
+   $C
+   "gpiod" {
+      struct gpiod_chip *gpiod_chip_open(const char *path),
+      int gpiod_line_config_add_line_settings(struct gpiod_line_config *c,
+         const unsigned int offsets[], size_t n,
+         struct gpiod_line_settings *s),
+      int gpiod_line_request_wait_edge_events(
+         struct gpiod_line_request *r, int64_t timeout_ns),
+      ...
+   }
+   $Cend
+   ...
+   chip := gpiod_chip_open(chipname) | stop(chipname, ": ", strerror(&errno))
+   ...
+   every 1 to secs * 4 do {
+      gpiod_line_request_set_value(req, led, on := 1 - on)
+      if gpiod_line_request_wait_edge_events(req, 250000000) > 0 then {
+         n := gpiod_line_request_read_edge_events(req, buf, 16)
+         every i := 0 to n - 1 do {
+            e := gpiod_edge_event_buffer_get_event(buf, i)
+            ...
+
+The LED on line 17 blinks at 2 Hz, and the wait for button edges
+provides the delay; other threads run during the wait. The line
+offsets are passed as a list, converted to an ``unsigned int``
+array for the call. When the request fails, the program saves
+``&errno`` before releasing the settings, since those calls may
+change it.
+
+The prototypes and enumeration values match ``gpiod.h`` of
+libgpiod 2 (C API 2.2.1). On a system without a GPIO chip the
+program reports the library version and then the failure to open
+the chip, with its ``&errno`` text.
 
 .. _sec-impl:
 
@@ -2614,9 +2665,11 @@ lists; ``arrayq`` covers the message queue operators on arrays.
 
 The 25 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
 the distribution) under the interpreter and under the compiler
-(``unicon -C -fa``). The six example programs were built and run
-on the same system; their output appears in
-:ref:`section 8 <sec-examples>`.
+(``unicon -C -fa``). Six of the seven example programs were built
+and run on the same system; their output appears in
+:ref:`section 8 <sec-examples>`. ``gpioblink`` was run against
+libgpiod on a system with no GPIO chip
+(:ref:`section 8.7 <sec-examples>`).
 
 The CI jobs run the tests on the other Linux distributions,
 Alpine on x86 and emulated riscv64, macOS on Intel and ARM,

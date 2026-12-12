@@ -41,11 +41,16 @@ endif
 # The prefix overrides that for this test only.
 tdeepgc: TEST_ENV := BLKSIZE=67108864 STRSIZE=1048576
 
+# The userve that goes with $(UC): ../../bin/userve for ../../bin/unicon,
+# and the installed one when UC is an installed unicon on the PATH.
+USERVE?=$(if $(findstring /,$(firstword $(UC))),$(dir $(firstword $(UC)))userve,userve)
+export USERVE
+
 # The small-thread case needs the Unix overflow handler.  spawn() gives
 # the thread its own C stack, which the evaluation-stack check cannot cover.
-# trapthr uses fork() and SIGUSR1.
+# trapthr uses fork() and SIGUSR1.  userve ends the server with kill().
 # There is no crypt() on Windows.
-WINSKIP=tdeeprec trapthr cryptthr
+WINSKIP=tdeeprec trapthr userve cryptthr
 
 # There is no crypt() on Android, where uname -s says Linux.
 ifneq ($(filter Android,$(shell uname -o 2>/dev/null))$(ANDROID_ROOT),)

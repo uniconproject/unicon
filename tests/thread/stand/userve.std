@@ -1,0 +1,143 @@
+userve: uservedir/users has passwords that are not hashed
+userve: without -c and -k, passwords cross the network unprotected
+== no password
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== right password
+HTTP/1.1 200 OK
+file a.txt
+== password that is not hashed
+HTTP/1.1 200 OK
+file a.txt
+== wrong password
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== unknown name
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== not a password
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== another scheme
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== no name that can be read
+HTTP/1.1 403 Forbidden
+Forbidden
+== the same after an edit
+HTTP/1.1 403 Forbidden
+Forbidden
+== PUT without a password
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== PUT a new file
+HTTP/1.1 201 Created
+Location: /new.txt
+Created
+== GET it
+HTTP/1.1 200 OK
+one
+== PUT it again
+HTTP/1.1 200 OK
+Replaced
+== GET it
+HTTP/1.1 200 OK
+two
+== PUT over a set-user-ID file
+HTTP/1.1 200 OK
+Replaced
+mode: -rwxr-xr-x
+== POST over it
+HTTP/1.1 409 Conflict
+The file exists
+== POST a new file
+HTTP/1.1 201 Created
+Location: /sub/post.txt
+Created
+== GET it
+HTTP/1.1 200 OK
+posted
+== PUT a type that is not allowed
+HTTP/1.1 403 Forbidden
+Forbidden
+== PUT a file with no type
+HTTP/1.1 403 Forbidden
+Forbidden
+== PUT outside the directory
+HTTP/1.1 403 Forbidden
+Forbidden
+== the same, encoded
+HTTP/1.1 403 Forbidden
+Forbidden
+== PUT into no directory
+HTTP/1.1 409 Conflict
+No such directory
+== PUT over a directory
+HTTP/1.1 403 Forbidden
+Forbidden
+== PUT more than -m
+HTTP/1.1 413 Content Too Large
+Content Too Large
+== a form
+HTTP/1.1 415 Unsupported Media Type
+Send the file itself as the body
+== a request from another site
+HTTP/1.1 403 Forbidden
+Forbidden
+== a request from this site
+HTTP/1.1 200 OK
+Replaced
+== an Arabic name
+HTTP/1.1 201 Created
+Location: /%D9%85%D9%82%D9%87%D9%89.txt
+Created
+== DELETE without a password
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="userve", charset="UTF-8"
+Unauthorized
+== DELETE
+HTTP/1.1 200 OK
+Removed
+== DELETE it again
+HTTP/1.1 404 Not Found
+Not Found
+== DELETE a type that is not allowed
+HTTP/1.1 403 Forbidden
+Forbidden
+== DELETE a directory
+HTTP/1.1 403 Forbidden
+Forbidden
+== DELETE the password file
+HTTP/1.1 403 Forbidden
+Forbidden
+file: "a.txt"
+file: "dir.txt"
+file: "pic.png"
+file: "sub"
+file: "sub/post.txt"
+file: "users"
+file: "\xd9\x85\xd9\x82\xd9\x87\xd9\x89.txt"
+== PUT, not turned on
+HTTP/1.1 405 Method Not Allowed
+Allow: GET, HEAD
+Method Not Allowed
+== DELETE, not turned on
+HTTP/1.1 405 Method Not Allowed
+Allow: GET, HEAD
+Method Not Allowed
+== GET
+HTTP/1.1 200 OK
+file a.txt
+userve: users.link has passwords that are not hashed
+userve: without -c and -k, passwords cross the network unprotected
+== the file behind a link
+HTTP/1.1 403 Forbidden
+Forbidden
+bad password file: userve: uservedir/a.txt: not a name:password line: file a.txt
+no types: userve: no file types: ","

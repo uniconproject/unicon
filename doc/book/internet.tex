@@ -596,6 +596,168 @@ solution is that this particular collaborative whiteboard application
 would work fine across differing platforms (Linux, Microsoft Windows,
 and so on) and require only a couple hundred lines of code!
 
+\section{A Web Server: the http Package}
+\index{HTTP server}\index{HttpServer}\index{userve}
+
+Package \texttt{http} has a small HTTP/1.1 server, in the spirit of
+Python's \texttt{http.server} but written the Unicon way. A handler is
+an ordinary procedure that takes the request. What it produces is
+the reply, a handler that fails lets the next route try, and a
+handler that generates several results streams them.
+
+\iconcode{
+import http \\
+\ \\
+procedure main() \\
+\>   s := HttpServer(8000) \\
+\>   s.get("/hello/:name", hello) \\
+\>   s.post("/sum", sum) \\
+\>   s.get("/ticks", ticks) \\
+\>   s.mount("/", ".") \ \ \ \ \ \ \ \ \ \ \# files from this directory \\
+\>   s.serve() \\
+end \\
+\ \\
+procedure hello(req) \\
+\>   return "Hello, " {\textbar}{\textbar} req.params["name"] {\textbar}{\textbar} "!{\textbackslash}n" \\
+end \\
+\ \\
+procedure sum(req) \\
+\>   L := req.json() {\textbar} fail \ \ \ \ \ \# not JSON: let another route try \\
+\>   n := 0 \\
+\>   every n +:= !L \\
+\>   return table("sum", n) \ \ \ \ \ \ \# sent as JSON \\
+end \\
+\ \\
+procedure ticks(req) \\
+\>   every i := 1 to 5 do \{ suspend "tick " {\textbar}{\textbar} i {\textbar}{\textbar} "{\textbackslash}n"; delay(1000) \} \\
+end
+}
+
+What the handler produces decides the reply. A string is the body,
+sent as HTML when it starts with \texttt{<} and as plain text
+otherwise. A list, table, set, record or object is sent as JSON. An
+open file is sent from the file. Failure means ``not mine'': the next
+matching route runs, and \texttt{404 Not Found} goes out when none is
+left. More than one result streams the results as they come, one
+chunk each, which is how a long download or a live feed is written.
+A run-time error in a handler becomes \texttt{500 Internal Server
+Error} and is logged, and the server keeps running. As with
+\texttt{\&error}, the expression that met the error fails and the
+handler goes on from there, but what it then produces is not sent.
+
+A route pattern may hold \texttt{:name} segments, which land in
+\texttt{req.params}, and a final \texttt{*}, which takes the rest of
+the path. The request also has \texttt{verb}, \texttt{path},
+\texttt{headers}, \texttt{body}, \texttt{arg(name)} for the query
+string, \texttt{form()} and \texttt{json()} for posted bodies, and
+\texttt{peer}. A handler may set \texttt{req.status} and
+\texttt{req.type}, add headers with \texttt{req.add\_header()}, or
+end with \texttt{return req.redirect("/login")}.
+
+\texttt{mount(prefix, dir)} serves a directory: an
+\texttt{index.html} when there is one, a listing when there is not,
+and \texttt{304 Not Modified} for a file the client already has.
+Paths that climb out of the directory are refused, and only regular
+files are sent. A symbolic link to a directory is followed on the way
+to a file, wherever it leads; a link that is itself what the request
+names gets \texttt{403 Forbidden}. \texttt{tls()}
+takes the same attributes as a TLS socket and serves HTTPS:
+
+\iconcode{
+\>   s := HttpServer(8443).tls("cert=server.crt", "key=server.key")
+}
+
+On a runtime with concurrent threads each connection gets a thread
+of its own and connections stay open for further requests;
+otherwise connections are served one at a time, each for one request,
+and a client that sends nothing for 2 seconds is dropped; one that
+sends its request slowly still holds up the others. Four threads wait for
+clients; \texttt{acceptors(n)} changes the number. \texttt{stop()},
+called from a handler or from another thread, makes \texttt{serve()}
+finish the requests it is answering, close the port and return.
+
+The server reads requests strictly and within limits, which are
+fields of the server that a program may set before it calls
+\texttt{serve()}. A client has \texttt{first\_wait} milliseconds (30
+seconds) for the TLS handshake and for its first request line and
+headers, and \texttt{idle} milliseconds (15 seconds) between requests
+and between the parts of a body; one that stops in the middle of a
+request gets \texttt{408 Request Timeout}. A body may be at most
+\texttt{max\_body} bytes (10~MB), a request or header line at most
+\texttt{max\_line} bytes (8~KB), and at most \texttt{max\_clients}
+connections (256) are served at a time. A request whose length could
+be read in two ways, such as one with both \texttt{Content-Length} and
+\texttt{Transfer-Encoding} or with two different lengths, is refused
+with \texttt{400 Bad Request} and its connection closed, and so are
+header lines that are not a name, a colon and a value.
+\texttt{req.json()} fails for a body that is not one JSON value or that nests
+more than 100 levels deep.
+
+\texttt{check(p)} has procedure \texttt{p} look at every request
+before its body is read and before the routes are tried, which is the
+place to ask for a password. If \texttt{p} fails, the request goes on;
+what it produces otherwise is the reply, and the connection is closed:
+
+\iconcode{
+\>   s.check(known) \\
+\ \\
+procedure known(req) \\
+\>   if req.header("X-Key") == key then fail \ \ \ \# let it in \\
+\>   req.status := 401 \\
+\>   return "Unauthorized{\textbackslash}n" \\
+end
+}
+
+A program that would
+rather not use routes can walk the requests itself:
+
+\iconcode{
+\>   every req := HttpServer(8000).requests() do \\
+\>   \>   req.reply("You asked for " {\textbar}{\textbar} req.path {\textbar}{\textbar} "{\textbackslash}n")
+}
+
+The \texttt{userve} program in \texttt{uni/progs} is the
+\texttt{python -m http.server} of Unicon. It serves the current
+directory on port 8000, or the port it is given:
+
+\iconcode{
+\>   userve \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \ \# http://localhost:8000/ \\
+\>   userve -d site -b 127.0.0.1 9000 \\
+\>   userve -c server.crt -k server.key 8443
+}
+
+Option \texttt{-a} asks every client for a name and password, by HTTP
+Basic authentication. Its argument is a file with one
+\texttt{name:password} line for each user. The password should be a
+hash of the kind that \texttt{crypt()} makes; \texttt{openssl passwd -6}
+writes one. A password that is not hashed is accepted, with a warning.
+Basic authentication sends the password with each request, so it needs
+HTTPS on any network that others can read.
+
+\iconcode{
+\>   echo "sam:\$(openssl passwd -6)" {\textgreater}{\textgreater} users \\
+\>   userve -a users -c server.crt -k server.key 8443
+}
+
+By default the server only reads files. Option \texttt{-u} lets clients
+upload files of the types it lists, and \texttt{-r} lets them remove
+files; \texttt{any} stands for every type. The body of the request is
+the file itself, as \texttt{curl -T} sends it, of at most 10~MB or the
+size that \texttt{-m} gives in megabytes. \texttt{PUT} makes a new file
+or replaces one, \texttt{POST} makes a new file and answers
+\texttt{409 Conflict} when the name is taken, and \texttt{DELETE}
+removes a file. Other types get \texttt{403 Forbidden}, and so do the
+password file and the private key, whatever the request, and requests
+to change a file that a page from another site has a browser send. Windows does not number files, so there userve
+cannot tell these two files from others, and warns to keep them out of
+the directory.
+
+\iconcode{
+\>   userve -a users -u txt,png -r txt \\
+\>   curl -u sam -T notes.txt http://localhost:8000/notes.txt \\
+\>   curl -u sam -X DELETE http://localhost:8000/notes.txt
+}
+
 \section{Raw IP Examples: uping and uigmp}
 \index{uping}\index{uigmp}\index{raw socket}
 

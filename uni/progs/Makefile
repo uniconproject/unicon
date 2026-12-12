@@ -2,7 +2,7 @@ BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-BINPROGS=ie uprof  umake 
+BINPROGS=ie uprof  umake userve
 PROGS= idxGen uget splitmail csv genAcc heap_demo mapStrings rpn \
 	uping uigmp ussh $(BINPROGS)
 
@@ -52,6 +52,13 @@ uigmp: uigmp.icn
 	$(UNICON) $(UFLAGS) $<
 
 ussh: ussh.icn
+	$(UNICON) $(UFLAGS) $<
+
+# import http: relink if uni/lib/httpserver.icn changed
+../lib/httpserver.u: ../lib/httpserver.icn
+	$(MAKE) -C ../lib httpserver.u
+
+userve: userve.icn ../lib/httpserver.u
 	$(UNICON) $(UFLAGS) $<
 
 clean Clean:

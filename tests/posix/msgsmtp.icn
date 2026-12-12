@@ -1,0 +1,71 @@
+#
+# msgsmtp.icn -- send mail through a messaging file to a small SMTP
+# server in a thread, on a port named in UNICON_SMTPSERVER.  A server
+# that hangs up during open(), or refuses a command, makes open() fail.
+#
+
+global heard
+
+procedure main()
+   local port, cmd
+
+   port := 5371
+   setenv("UNICON_USERADDRESS", "me@example.org")
+   mail("a mail", port)
+   every cmd := "HELO" | "MAIL" | "RCPT" do
+      mail("a hang-up after " || cmd, port +:= 1, cmd)
+   every cmd := "MAIL" | "RCPT" do
+      mail("a refusal of " || cmd, port +:= 1, , cmd)
+end
+
+# mail -- send one mail to a server that answers every command, or
+# hangs up on the command named in manner, or refuses the command named
+# in refuse; show what the server heard.
+procedure mail(what, port, manner, refuse)
+   local l, t, f
+
+   heard := []
+   setenv("UNICON_SMTPSERVER", "127.0.0.1:" || port)
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   t := thread serve(l, manner, refuse)
+   if f := open("mailto:bob@example.com", "m", "Subject: hi") then {
+      write(f, "Hello, Bob.")
+      close(f)
+      write(what, ": sent")
+      }
+   else
+      write(what, ": open failed: ", &errornumber, " ", &errortext)
+   wait(t)
+   every write("   ", !heard)
+end
+
+# serve -- take one connection on listener l and play an SMTP server.
+procedure serve(l, manner, refuse)
+   local s
+
+   *select(l, 5000) > 0 | fail
+   writes(l, "220 test\r\n")
+   while s := trim(read(l), '\r') do {
+      put(heard, s)
+      if s == "DATA" then {
+         writes(l, "354 go ahead\r\n")
+         while s := trim(read(l), '\r') do {
+            put(heard, s)
+            if s == "." then break
+            }
+         writes(l, "250 ok\r\n")
+         }
+      else if s == "QUIT" then {
+         writes(l, "221 bye\r\n")
+         break
+         }
+      else if match(\manner, s) then
+         break
+      else if match(\refuse, s) then
+         writes(l, "550 5.1.1 no such user here\r\n")
+      else
+         writes(l, "250 ok\r\n")
+      }
+   close(l)
+end

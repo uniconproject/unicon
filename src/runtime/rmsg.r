@@ -57,6 +57,9 @@ int Mexcept(int e, void* obj, Tpdisc_t* disc)
 #endif
 
 
+   if (e == TP_ESERVER)
+      set_errortext_detail(1212, (char *)obj);
+
    if (disc == NULL) {
       Merror = e;
       rc = (-1);
@@ -254,11 +257,13 @@ void Mpop(struct MFile* mf, dptr attr, int nattr)
 
    req.type = STAT;
    mf->resp = tp_sendreq(mf->tp, &req);
-   if (mf->resp == NULL || mf->resp->sc != 200 || mf->resp->msg == NULL) {
-      Mexcept(1212, NULL, NULL);
+   if (mf->resp == NULL) {
+      Mexcept(TP_EREAD, NULL, NULL);
       return;
       }
-   if (sscanf(mf->resp->msg, "%*s %u %*d", &nmsg) < 1) {
+   if (mf->resp->sc != 200 || mf->resp->msg == NULL ||
+       sscanf(mf->resp->msg, "%*s %u %*d", &nmsg) < 1) {
+      set_errortext_detail(1212, mf->resp->msg);
       Mexcept(1212, NULL, NULL);
       return;
       }
@@ -456,36 +461,81 @@ int Mpop_newlist(struct MFile* mf, unsigned n)
    return n;
 }
 
+/*
+ * The SMTP server refused a command: open() fails with 1212 and the
+ * server's reply in &errortext.
+ */
+static void Mrefuse(struct MFile* mf, Tpresponse_t* resp)
+{
+   char buf[512];
+
+   snprintf(buf, sizeof(buf), "%d %s", resp->sc,
+            resp->msg ? resp->msg : "");
+   set_errortext_detail(1212, buf);
+   tp_freeresp(mf->tp, resp);
+   Mclose(mf);
+   Mexcept(1212, NULL, NULL);
+}
+
+/*
+ * Send one SMTP command and return the server's reply.  A server that
+ * hangs up instead of replying gets the open() failed with TP_EREAD.
+ */
+static Tpresponse_t *Msmtpreq(struct MFile* mf, Tprequest_t *req)
+{
+   Tpresponse_t* resp = tp_sendreq(mf->tp, req);
+
+   if (resp == NULL || resp->sc >= TP_ERRCODE) {
+      if (resp != NULL)
+         tp_freeresp(mf->tp, resp);
+      Mclose(mf);
+      Mexcept(TP_EREAD, NULL, NULL);
+      }
+   return resp;
+}
+
 void Msmtp(struct MFile* mf, dptr attr, int nattr)
 {
    tended char *s;
    char smtpserver[1024] = { 0 };
    char useraddr[1024] = { 0 };
-   char *at, *colon;
-   char buf[4096], tmpbuf[256];
+   char *at, *colon, *p;
+   char buf[4096];
    char header[HDRSIZE];
    int hleft;
-   int i;
+   int i, port = 25;
+   char *ev;
    Tprequest_t req;
    Tpresponse_t* resp;
 
    int need_from = 1;
 
-   if (getenv_r("UNICON_SMTPSERVER", tmpbuf, 255)==0) {
-      strncat(smtpserver, tmpbuf, sizeof(smtpserver)-1);
+   /*
+    * getenv_var() and not getenv_r(): on MS Windows only the former
+    * sees what the program gave setenv().
+    */
+   if ((ev = getenv_var("UNICON_SMTPSERVER")) != NULL) {
+      strncat(smtpserver, ev, sizeof(smtpserver)-1);
       smtpserver[sizeof(smtpserver)-1] = '\0';
+      free(ev);
       }
    else {
 #ifdef HAVE_GETHOSTNAME
       /* neither call is required to NUL-terminate a truncated name */
       if (gethostname(smtpserver, sizeof(smtpserver)-1) >= 0) {
          smtpserver[sizeof(smtpserver)-1] = '\0';
-         if (getdomainname(buf, sizeof(buf)-1) >= 0) {
+#ifdef HAVE_GETDOMAINNAME
+         /* Linux gives "(none)" when no domain is set. */
+         if (strchr(smtpserver, '.') == NULL &&
+             getdomainname(buf, sizeof(buf)-1) >= 0) {
             buf[sizeof(buf)-1] = '\0';
-            strncat(smtpserver, ".", sizeof(smtpserver)-strlen(smtpserver)-1);
-            strncat(smtpserver, buf, sizeof(smtpserver)-strlen(smtpserver)-1);
-            goto got_smtpserver;
+            if (buf[0] != '\0' && strcmp(buf, "(none)") != 0) {
+               strncat(smtpserver, ".", sizeof(smtpserver)-strlen(smtpserver)-1);
+               strncat(smtpserver, buf, sizeof(smtpserver)-strlen(smtpserver)-1);
+               }
             }
+#endif                                  /* HAVE_GETDOMAINNAME */
+         goto got_smtpserver;
          }
 #endif /* HAVE_GETHOSTNAME */
       Mexcept(1209, NULL, NULL);
@@ -496,10 +546,25 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
  got_smtpserver:
  #endif /* HAVE_GETHOSTNAME */
 
-   if(getenv_r("UNICON_USERADDRESS", tmpbuf, 255)==0) {
-      tmpbuf[255] = '\0';
-      strncat(useraddr, tmpbuf, sizeof(useraddr)-1);
+   /*
+    * The server may carry a port: host:port or [address]:port.  An
+    * IPv6 address without brackets has more than one colon, and no port.
+    */
+   p = strrchr(smtpserver, ':');
+   if (p != NULL && p[1] != '\0' && strspn(p+1, "0123456789") == strlen(p+1)
+       && (strchr(smtpserver, ':') == p || (smtpserver[0] == '[' && p[-1] == ']'))) {
+      port = atoi(p+1);
+      *p = '\0';
+      }
+   if (smtpserver[0] == '[' && (p = strchr(smtpserver, ']')) != NULL && p[1] == '\0') {
+      *p = '\0';
+      memmove(smtpserver, smtpserver+1, strlen(smtpserver));
+      }
+
+   if ((ev = getenv_var("UNICON_USERADDRESS")) != NULL) {
+      strncat(useraddr, ev, sizeof(useraddr)-1);
       useraddr[sizeof(useraddr)-1] = '\0';
+      free(ev);
       }
    else {
 #if defined(HAVE_GETUID) && defined(HAVE_GETPWUID)
@@ -521,7 +586,7 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
 #endif
 
    mf->tp->uri.host = _tpastrcpy(smtpserver, mf->tp->disc);
-   mf->tp->uri.port = 25;
+   mf->tp->uri.port = port;
 
    at = strchr(useraddr, '@');
    if (!at) {
@@ -533,11 +598,7 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    req.args = at+1;
    req.header = NULL;
 
-   resp = tp_sendreq(mf->tp, &req);
-   if (resp == NULL) {
-      Mexcept(1200, NULL, NULL);
-      return;
-      }
+   resp = Msmtpreq(mf, &req);
    switch (resp->sc) {
       case 250: /* OK */
          break;
@@ -545,16 +606,18 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
       case 501: /* Argument syntax error */
       case 502: /* Command not implemented */
       case 504: /* Command parameter not implemented */
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       case 421: /* Service not available, closing transmission channel */
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       default:
+         if (resp->sc >= 400) {
+            Mrefuse(mf, resp);
+            return;
+            }
          fprintf(stderr, "Msmtp: unrecognized response to HELO: %d\n",
                  resp->sc);
       }
@@ -562,11 +625,7 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    tp_freeresp(mf->tp, resp);
    req.type = MAIL;
    req.args = useraddr;
-   resp = tp_sendreq(mf->tp, &req);
-   if (resp == NULL) {
-      Mexcept(1200, NULL, NULL);
-      return;
-      }
+   resp = Msmtpreq(mf, &req);
    switch (resp->sc) {
       case 250: /* success */
          break;
@@ -574,22 +633,23 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
       case 451: /* Requested action aborted: local error in processing */
       case 452: /* Requested action not taken: insufficient system storage */
       case 552: /* Requested mail action aborted: exceeded storage allocation */
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       case 500: /* Syntax error, command unrecognized */
       case 501: /* Syntax error in parameters or arguments */
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       case 421:
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       default:
+         if (resp->sc >= 400) {
+            Mrefuse(mf, resp);
+            return;
+            }
          fprintf(stderr, "Msmtp: unrecognized response to MAIL: %d\n",
                  resp->sc);
       }
@@ -597,11 +657,7 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
    tp_freeresp(mf->tp, resp);
    req.type = RCPT;
    req.args = mf->tp->uri.path;
-   resp = tp_sendreq(mf->tp, &req);
-   if (resp == NULL) {
-      Mexcept(1200, NULL, NULL);
-      return;
-      }
+   resp = Msmtpreq(mf, &req);
    switch (resp->sc) {
       case 250: /* OK */
       case 251: /* User not local; will forward to <forward-path> */
@@ -614,23 +670,24 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
       case 551: /* User not local; please try <forward-path> */
       case 552: /* Requested mail action aborted: exceeded storage allocation */
       case 553: /* Requested action not taken: mailbox name not allowed */
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       case 500: /* Syntax error, command unrecognized */
       case 501: /* Syntax error in parameters or arguments */
       case 503: /* Bad sequence of commands */
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       case 421:
-         Mclose(mf);
-         Mexcept(1212, NULL, NULL);
+         Mrefuse(mf, resp);
          return;
 
       default:
+         if (resp->sc >= 400) {
+            Mrefuse(mf, resp);
+            return;
+            }
          fprintf(stderr, "Msmtp: unrecognized response to MAIL: %d\n",
                  resp->sc);
       }

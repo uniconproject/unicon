@@ -1341,6 +1341,7 @@ char * getenv_var(const char *name);
 
 /* defined unguarded in errmsg.r; used by socket and SSL attribute code */
 void set_errortext_with_val(int i, char* errval);
+void set_errortext_detail(int i, char *detail);
 
 #if HAVE_LIBSSL
 #define TLS_SERVER 1

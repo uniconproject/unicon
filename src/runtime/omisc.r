@@ -137,6 +137,19 @@ operator{1} * size(x)
             return C_integer(numrows);
             }
 #endif                                  /* ISQL */
+#ifdef Messaging
+         if ((status & Fs_Messaging) &&
+             strcmp(BlkD(x,File)->fd.mf->tp->uri.scheme, "pop") == 0) {
+            /* The messages not yet read or deleted. */
+            struct Mpoplist *head, *p;
+            C_integer count = 0;
+            head = (struct Mpoplist *)BlkD(x,File)->fd.mf->data;
+            if (head != NULL)
+               for (p = head->next; p != head; p = p->next)
+                  count++;
+            return C_integer count;
+            }
+#endif                                  /* Messaging */
          runerr(1100, x); /* not ODBC file */
          }
       default: {

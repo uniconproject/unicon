@@ -1398,6 +1398,11 @@ Deliberate Syntax Error
                      }
 
                   f = (FILE *)Mopen(puri, &attr[timeout_set], n-timeout_set, is_shortreq, status);
+                  if (Merror == 1212) {
+                     /* The server refused; &errortext has its reply. */
+                     uri_free(puri);
+                     fail;
+                     }
                   if (Merror > 1200) {
                     uri_free(puri);
                     runerr(Merror, fname);
@@ -1412,9 +1417,12 @@ Deliberate Syntax Error
                      case TP_EHOST:
                         set_errortext(1206);
                         fail;
+                     case TP_EREAD:
+                        set_errortext(1216);
+                        fail;
                      case TP_ESERVER:
-                        runerr(1212, fname);
-                        break;
+                        /* The server refused; &errortext has its reply. */
+                        fail;
                      case TP_ETRUST:
                         set_errortext(1214);
                         fail;

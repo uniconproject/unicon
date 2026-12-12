@@ -145,6 +145,13 @@ Tpresponse_t* smtpend(Tp_t* tp)
    * fit is read and dropped, so the reply is always consumed in full.
    */
   more = smtpreadreply(disc, buf, sizeof(buf));
+  if (more < 0) {
+    /* The server hung up: the library's own error, as in httpend(). */
+    TPSET(tp, BAD);
+    resp->sc = TP_ERRCODE + TP_EREAD;
+    resp->msg = _tpastrcpy("No reply from the server", disc);
+    return resp;
+  }
   resp->sc = atoi(buf);
   msg[0] = '\0';
   nleft = sizeof(msg) - 1;

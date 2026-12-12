@@ -1294,6 +1294,12 @@ open("mailto:unicon-group", "m", "Reply To: jeffery@cs.uidaho.edu")}
 supplies a Reply To field as a third parameter to \texttt{open()} on an
 SMTP connection.
 
+When an SMTP server refuses the sender or a recipient, or a POP server
+refuses the login, \texttt{open()} fails with \texttt{\&errornumber}
+1212 and the server's reply in \texttt{\&errortext}, as in
+\texttt{"server error: 550 no such user"}. A server that hangs up
+instead makes \texttt{open()} fail with 1216.
+
 Header fields from the server's response to a
 connection are read by subscripting the message connection value
 with a string header name; an example is in the next section.
@@ -1328,7 +1334,10 @@ with the desired header. For example, in the previous program, checking
 to detect HTTP errors, and
 \texttt{f1["Location"]} would allow us to
 find the new location of the file, if the HTTP server had informed us
-that the file had moved. You can retrieve this status information on a
+that the file had moved. If the server hangs up without a reply, or
+sends something that is not an HTTP reply, the status code is 900 or
+more and \texttt{f1["Reason-Phrase"]} says what went wrong.
+You can retrieve this status information on a
 remote file without retrieving the file itself. If you open a URI with
 mode \texttt{"ms"} instead of
 \texttt{"m"}, an HTTP request for header
@@ -1348,7 +1357,8 @@ by the remote site.
 an SMTP server machine on which the user must have a valid account.
 These default to the current user on the current host machine. Two
 environment variables UNICON\_SMTPSERVER and UNICON\_USERADDRESS can be
-set to override the default behavior.
+set to override the default behavior. The server may name a port after
+a colon, as in \texttt{mail.example.com:2525}; the default port is 25.
 
 \index{POP}POP is used to read mail messages. POP is the least file-like
 of these protocols. A POP connection feels like a list of strings, each

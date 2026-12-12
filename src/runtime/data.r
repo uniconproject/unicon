@@ -434,6 +434,7 @@ struct errtab errtab[] = {
    1211, "invalid email address",
    1212, "server error",
    1213, "POP messaging file expected",
+   1216, "server closed the connection",
 
 #ifdef HAVE_LIBSSL
    1214, "cannot find certificate store (set SSL_CERT_FILE or SSL_CERT_DIR)",

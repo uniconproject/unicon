@@ -18,6 +18,15 @@ endif
 ifeq ($(findstring secure shell,$(UCFEAT)),)
 SKIP += ssh
 endif
+# msghttp, msgpop and msgsmtp need the "messaging" feature (open() mode
+# "m"), and msgpop and msgsmtp run their servers in a thread.
+ifeq ($(findstring messaging,$(UCFEAT)),)
+SKIP += msghttp msgpop msgsmtp
+else
+ifeq ($(findstring concurrent threads,$(UCFEAT)),)
+SKIP += msgpop msgsmtp
+endif
+endif
 endif
 
 TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))

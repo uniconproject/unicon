@@ -198,6 +198,9 @@ AC_ARG_ENABLE([iconcurrency],
 AC_ARG_ENABLE([ovld],
 	[AS_HELP_STRING([--enable-ovld], [Enable operator overloading])],
 			[ovld=yes], [ovld=no])
+AC_ARG_ENABLE([stackless-generators],
+	[AS_HELP_STRING([--enable-stackless-generators], [Step to-by and ! inside the interpreter, off the C stack])],
+			[stacklessgen=$enableval], [stacklessgen=no])
 
 AC_ARG_ENABLE([udbtools],
 	[AS_HELP_STRING([--enable-udbtools], [Enable Unicon debugger tools])],
@@ -1053,6 +1056,10 @@ fi
 if test "x$ovld" = "xyes"; then
   AC_DEFINE([OVLD], [1], [Enable Operator Overloading])
 fi
+
+if test "x$stacklessgen" = "xyes"; then
+  AC_DEFINE([StacklessGenerators], [1], [Step to-by and ! inside the interpreter])
+fi
 #AM_CONDITIONAL([GRAPHICS], [test x$graphics = xyes])
 
 CHECK_ZLIB()
@@ -1903,6 +1910,12 @@ if test "x$ovld" = "xyes"  ||  test "x$ovld" = "xon" ; then
   echo " + Overloading" >> unicon-config.log
 else
   echo " ! Overloading" >> unicon-config.log
+fi
+
+if test "x$stacklessgen" = "xyes" ; then
+  echo " + Stackless generators" >> unicon-config.log
+else
+  echo " ! Stackless generators" >> unicon-config.log
 fi
 
 cat unicon-config.log

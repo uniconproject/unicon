@@ -27,7 +27,8 @@ end
 procedure viagen(n)
    local x
    if n = 0 then return 0
-   every x := !"a" do return 1 + viagen(n-1)
+   # find() keeps a C frame at every level; ! may not
+   every x := find("a", "a") do return 1 + viagen(n-1)
 end
 
 procedure susp(n)

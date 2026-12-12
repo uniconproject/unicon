@@ -330,15 +330,20 @@ operator{*} ... toby(from, to, by)
             /*
              * Count up or down (depending on relationship of from and to)
              *  and suspend each value in sequence, failing
-             *  when the limit has been exceeded.
+             *  when the limit has been exceeded, or when the next value
+             *  would not fit in a word.
              */
             if (by > 0)
                for ( ; from <= to; from += by) {
                   suspend C_integer from;
+                  if (from > MaxLong - by)
+                     break;
                   }
             else
                for ( ; from >= to; from += by) {
                   suspend C_integer from;
+                  if (from < MinLong - by)
+                     break;
                   }
                fail;
                }
@@ -399,6 +404,8 @@ operator{*} ... to(from, to)
       inline {
          for ( ; from <= to; ++from) {
             suspend C_integer from;
+            if (from == to)
+               break;
             }
          fail;
          }
@@ -411,6 +418,8 @@ operator{*} ... to(from, to)
          inline {
             for ( ; from <= to; ++from) {
                suspend C_integer from;
+               if (from == to)
+                  break;
                }
             fail;
             }

@@ -1,0 +1,23 @@
+#
+# tooverflow.icn -- i to j and i to j by k stop at the largest and the
+# smallest integer instead of wrapping around past them.
+#
+# The interpreter steps small integers itself and passes other operands,
+# such as strings, to the to-by operator, which compiled code also uses.
+# Both must stop at the same place.
+#
+
+procedure main()
+   local m, n
+   m := 9223372036854775807
+   n := -m - 1
+   every writes((m - 2) to m, " "); write()
+   every writes((m - 3) to m by 2, " "); write()
+   every writes((m - 1) to m by 5, " "); write()
+   every writes((n + 2) to n by -1, " "); write()
+   every writes((n + 1) to n by -3, " "); write()
+   every writes(string(m - 1) to m, " "); write()
+   every writes((m - 1) to string(m) by "1", " "); write()
+   every writes(((m - 2) to m) \ 10, " "); write()
+   write(*[: (m - 5) to m :])
+end

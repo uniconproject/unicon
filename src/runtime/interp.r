@@ -877,6 +877,187 @@ static void answer_call(void)
       fatalerr(301, NULL); \
       }
 
+/*
+ * Susp_Frame - a built-in operation is suspending the value in argp[0].
+ *  Create a generator frame of the given type on top of the stack and
+ *  copy to above it the part of the stack the operation was called from,
+ *  ending with that value.
+ */
+#begdef Susp_Frame(gtype, argp)
+      newgfp = (struct gf_marker *)(rsp + 1);
+      newgfp->gf_gentype = gtype;
+      newgfp->gf_gfp = gfp;
+      newgfp->gf_efp = efp;
+      newgfp->gf_ipc = ripc;
+      rsp += Wsizeof(struct gf_smallmarker);
+
+      /*
+       * Region extends from first word after the marker for the generator
+       *  or expression frame enclosing the call to the now-suspending
+       *  routine to the first argument of the routine.
+       */
+      if (gfp != 0) {
+         if (gfp->gf_gentype == G_Psusp)
+            firstwd = (word *)gfp + Wsizeof(*gfp);
+         else
+            firstwd = (word *)gfp + Wsizeof(struct gf_smallmarker);
+         }
+      else
+         firstwd = (word *)efp + Wsizeof(*efp);
+      lastwd = (word *)argp + 1;
+
+      /*
+       * Copy the portion of the stack with endpoints firstwd and lastwd
+       *  (inclusive) to the top of the stack.
+       */
+      SuspStackCheck(firstwd, lastwd);
+      for (wd = firstwd; wd <= lastwd; wd++)
+         *++rsp = *wd;
+      gfp = newgfp;
+#enddef                                 /* Susp_Frame */
+
+/*
+ * Resusp_Frame - a generator stepped by the interpreter suspends again.
+ *  Its generator frame marker at resgfp is as it was, so only the copy
+ *  of the stack above it is made again; it takes the room it took before.
+ */
+#begdef Resusp_Frame(resgfp, argp)
+      rsp = (word *)resgfp + Wsizeof(struct gf_smallmarker) - 1;
+      if (gfp != 0) {
+         if (gfp->gf_gentype == G_Psusp)
+            firstwd = (word *)gfp + Wsizeof(*gfp);
+         else
+            firstwd = (word *)gfp + Wsizeof(struct gf_smallmarker);
+         }
+      else
+         firstwd = (word *)efp + Wsizeof(*efp);
+      lastwd = (word *)argp + 1;
+      for (wd = firstwd; wd <= lastwd; wd++)
+         *++rsp = *wd;
+      gfp = (struct gf_marker *)resgfp;
+#enddef                                 /* Resusp_Frame */
+
+#ifdef StacklessGenerators
+/*
+ * Built-in generators stepped by the interpreter, with
+ *  StacklessGenerators (configure --enable-stackless-generators).
+ *
+ * The commonest built-in generators are not called as C functions that
+ *  suspend by calling interp().  The uninstrumented interpreter keeps
+ *  their state in their arguments on the stack, under a generator frame
+ *  of their own type (G_Itoby, G_Ilist, G_Iarray, G_Istr, G_Isubs), and computes
+ *  the next value where the failure that resumes them is handled.  They
+ *  hold no C frame and are not counted in ilevel, like the generator
+ *  frames of alternation.  Like the fast paths for arithmetic, this is
+ *  not used while an event mask is installed; the instrumented
+ *  interpreter only finishes the generators that were begun before,
+ *  and reports no events for them.
+ *
+ * Each Step macro puts the next value in ap[0], or does fail if there is
+ *  none.  The state, in argument descriptors that the collector sees:
+ *    i to j by k   ap[1] the last value, ap[2] the limit, ap[3] the step
+ *    !L            ap[1] the list element block, ap[2] the next index in it
+ *    !L, an array  ap[1] the array block, ap[2] the next index, ap[3] the
+ *                  size; ap[3] is pushed for this
+ *    !s            ap[1] the string, ap[2] the next index, from 0
+ *    !s, variable  ap[1] the variable, ap[2] the last position
+ */
+#begdef Step_Toby(ap, first, fail)
+   {
+   word r_v = IntVal(ap[1]);
+   if (!first) {
+#ifdef HAVE_BUILTIN_OVERFLOW
+      if (__builtin_add_overflow(r_v, IntVal(ap[3]), &r_v))
+         fail;
+#else                                   /* HAVE_BUILTIN_OVERFLOW */
+      int over_flow;
+      r_v = add(r_v, IntVal(ap[3]), &over_flow);
+      if (over_flow)
+         fail;
+#endif                                  /* HAVE_BUILTIN_OVERFLOW */
+      }
+   if (IntVal(ap[3]) > 0 ? r_v > IntVal(ap[2]) : r_v < IntVal(ap[2]))
+      fail;
+   IntVal(ap[1]) = r_v;
+   ap[0].dword = D_Integer;
+   IntVal(ap[0]) = r_v;
+   }
+#enddef                                 /* Step_Toby */
+
+#begdef Step_List(ap, fail)
+   {
+   union block *r_ep = BlkLoc(ap[1]);
+   word r_i = IntVal(ap[2]), r_j;
+   while (r_i >= r_ep->Lelem.nused) {
+      r_ep = r_ep->Lelem.listnext;
+      r_i = 0;
+      if (BlkType(r_ep) != T_Lelem)
+         fail;
+      }
+   r_j = r_ep->Lelem.first + r_i;
+   if (r_j >= r_ep->Lelem.nslots)
+      r_j -= r_ep->Lelem.nslots;
+   BlkLoc(ap[1]) = r_ep;
+   IntVal(ap[2]) = r_i + 1;
+   ap[0].dword = D_Var + ((word *)&r_ep->Lelem.lslots[r_j] - (word *)r_ep);
+   VarLoc(ap[0]) = (dptr)r_ep;
+   }
+#enddef                                 /* Step_List */
+
+#ifdef Arrays
+#begdef Step_Array(ap, fail)
+   {
+   union block *r_ep = BlkLoc(ap[1]);
+   word r_i = IntVal(ap[2]);
+   if (r_i >= IntVal(ap[3]))
+      fail;
+   IntVal(ap[2]) = r_i + 1;
+   if (BlkType(r_ep) == T_Intarray)
+      ap[0].dword = D_Var + ((word *)&r_ep->Intarray.a[r_i] - (word *)r_ep);
+   else
+      ap[0].dword = D_Var + ((word *)&r_ep->Realarray.a[r_i] - (word *)r_ep);
+   VarLoc(ap[0]) = (dptr)r_ep;
+   }
+#enddef                                 /* Step_Array */
+#endif                                  /* Arrays */
+
+#begdef Step_Str(ap, fail)
+   {
+   word r_i = IntVal(ap[2]);
+   if (r_i >= StrLen(ap[1]))
+      fail;
+   IntVal(ap[2]) = r_i + 1;
+   StrLen(ap[0]) = 1;
+   StrLoc(ap[0]) = (char *)&allchars[FromAscii(StrLoc(ap[1])[r_i]) & 0xFF];
+   }
+#enddef                                 /* Step_Str */
+
+#begdef Step_Subs(ap, fail)
+   {
+   struct descrip r_d;
+   word r_i = IntVal(ap[2]) + 1;
+   r_d = *VarLoc(ap[1]);
+   if (!Qual(r_d)) {
+      ExInterp_sp;
+      lastop = Op_Bang;                 /* for the traceback */
+      xargp = ap;
+      err_msg(103, &r_d);
+      fail;
+      }
+   if (r_i > StrLen(r_d))
+      fail;
+   IntVal(ap[2]) = r_i;
+   ExInterp_sp;
+   BlkLoc(ap[0]) = (union block *)alcsubs((word)1, r_i, &ap[1]);
+   if (BlkLoc(ap[0]) == NULL) {
+      err_msg(307, NULL);
+      fail;
+      }
+   ap[0].dword = D_Tvsubs;
+   }
+#enddef                                 /* Step_Subs */
+#endif                                  /* StacklessGenerators */
+
 /*#define ExInterp_ipc  ipc = ripc;
 #define EntInterp_ipc   ripc = ripc;
 
@@ -1050,36 +1231,7 @@ int interp_x(int fsig,dptr cargp)
       /*
        * Create the generator frame.
        */
-      newgfp = (struct gf_marker *)(rsp + 1);
-      newgfp->gf_gentype = fsig;
-      newgfp->gf_gfp = gfp;
-      newgfp->gf_efp = efp;
-      newgfp->gf_ipc = ripc;
-      rsp += Wsizeof(struct gf_smallmarker);
-
-      /*
-       * Region extends from first word after the marker for the generator
-       *  or expression frame enclosing the call to the now-suspending
-       *  routine to the first argument of the routine.
-       */
-      if (gfp != 0) {
-         if (gfp->gf_gentype == G_Psusp)
-            firstwd = (word *)gfp + Wsizeof(*gfp);
-         else
-            firstwd = (word *)gfp + Wsizeof(struct gf_smallmarker);
-         }
-      else
-         firstwd = (word *)efp + Wsizeof(*efp);
-      lastwd = (word *)cargp + 1;
-
-      /*
-       * Copy the portion of the stack with endpoints firstwd and lastwd
-       *  (inclusive) to the top of the stack.
-       */
-      SuspStackCheck(firstwd, lastwd);
-      for (wd = firstwd; wd <= lastwd; wd++)
-         *++rsp = *wd;
-      gfp = newgfp;
+      Susp_Frame(fsig, cargp);
       }
 /*
  * Top of the interpreter loop.
@@ -1560,6 +1712,63 @@ L_astatic:
 
          case Op_Bang:          /* !e */
             PushNull;
+#ifdef StacklessGenerators
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            /*
+             * Step a list that is not an array, a string value, and the
+             *  string in a simple variable here; see Step_List.
+             */
+            dptr ap = (dptr)(rsp - 1) - 2;
+            struct descrip lx;
+            lx = ap[1];
+            if (Var(lx) && !(lx.dword & F_Typecode) && Offset(lx) == 0) {
+               lx = *VarLoc(lx);
+               if (Qual(lx)) {
+                  ap[2].dword = D_Integer;
+                  IntVal(ap[2]) = 0;
+                  Step_Subs(ap, goto efail_noev);
+                  Susp_Frame(G_Isubs, ap);
+                  break;
+                  }
+               }
+            else if (Qual(lx)) {
+               ap[2].dword = D_Integer;
+               IntVal(ap[2]) = 0;
+               Step_Str(ap, goto efail_noev);
+               Susp_Frame(G_Istr, ap);
+               break;
+               }
+            if (lx.dword == D_List) {
+               union block *ep = BlkLoc(lx)->List.listhead;
+               ap[2].dword = D_Integer;
+               IntVal(ap[2]) = 0;
+               if (BlkType(ep) == T_Lelem) {
+                  ap[1].dword = D_Lelem;
+                  BlkLoc(ap[1]) = ep;
+                  Step_List(ap, goto efail_noev);
+                  Susp_Frame(G_Ilist, ap);
+                  break;
+                  }
+#ifdef Arrays
+               else {
+                  ap[1].dword = (BlkType(ep) == T_Intarray) ?
+                     D_Intarray : D_Realarray;
+                  BlkLoc(ap[1]) = ep;
+                  PushVal(D_Integer);
+                  PushVal(BlkLoc(lx)->List.size);
+                  Step_Array(ap, goto efail_noev);
+                  Susp_Frame(G_Iarray, ap);
+                  break;
+                  }
+#endif                                  /* Arrays */
+               }
+            }
+#endif                                  /* !e_ocall */
+#endif                                  /* StacklessGenerators */
             Setup_Op(2, e_ocall, e_ofail, e_oret, e_orem);
             HandleOVLD(1);
             Call_Gen;
@@ -1728,6 +1937,34 @@ L_astatic:
                                 /* Generative ternary operators */
 
          case Op_Toby:          /* e1 to e2 by e3 */
+#ifdef StacklessGenerators
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            /*
+             * Step small integers here; see Step_Toby.
+             */
+            dptr ap = (dptr)(rsp - 1) - 3;
+            struct descrip lx, ly, lz;
+            lx = ap[1]; ly = ap[2]; lz = ap[3];
+            if (Var(lx) && !(lx.dword & F_Typecode) && Offset(lx) == 0)
+               lx = *VarLoc(lx);
+            if (Var(ly) && !(ly.dword & F_Typecode) && Offset(ly) == 0)
+               ly = *VarLoc(ly);
+            if (Var(lz) && !(lz.dword & F_Typecode) && Offset(lz) == 0)
+               lz = *VarLoc(lz);
+            if (lx.dword == D_Integer && ly.dword == D_Integer &&
+                lz.dword == D_Integer && IntVal(lz) != 0) {
+               ap[1] = lx; ap[2] = ly; ap[3] = lz;
+               Step_Toby(ap, 1, goto efail_noev);
+               Susp_Frame(G_Itoby, ap);
+               break;
+               }
+            }
+#endif                                  /* !e_ocall */
+#endif                                  /* StacklessGenerators */
             Setup_Op(3, e_ocall, e_ofail, e_oret, e_orem);
             HandleOVLD(3);
             DerefArg(1);
@@ -2551,6 +2788,45 @@ efail_noev:
                      EVVal(DiffPtrs(sp, stack), e_cstack);
 #endif                                  /* StackCheck */
                      return A_Resume;
+
+#ifdef StacklessGenerators
+                  case G_Itoby: {
+                     dptr ap = (dptr)(rsp - 1) - 3;
+                     Step_Toby(ap, 0, goto efail_noev);
+                     Resusp_Frame(resgfp, ap);
+                     break;
+                     }
+
+                  case G_Ilist: {
+                     dptr ap = (dptr)(rsp - 1) - 2;
+                     Step_List(ap, goto efail_noev);
+                     Resusp_Frame(resgfp, ap);
+                     break;
+                     }
+
+#ifdef Arrays
+                  case G_Iarray: {
+                     dptr ap = (dptr)(rsp - 1) - 3;
+                     Step_Array(ap, goto efail_noev);
+                     Resusp_Frame(resgfp, ap);
+                     break;
+                     }
+#endif                                  /* Arrays */
+
+                  case G_Istr: {
+                     dptr ap = (dptr)(rsp - 1) - 2;
+                     Step_Str(ap, goto efail_noev);
+                     Resusp_Frame(resgfp, ap);
+                     break;
+                     }
+
+                  case G_Isubs: {
+                     dptr ap = (dptr)(rsp - 1) - 2;
+                     Step_Subs(ap, goto efail_noev);
+                     Resusp_Frame(resgfp, ap);
+                     break;
+                     }
+#endif                                  /* StacklessGenerators */
 
                   case G_Esusp:
                      InterpEVVal((word)0, e_eresum);

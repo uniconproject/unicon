@@ -1,0 +1,1588 @@
+#<p>
+# A small HTTP/1.1 server, in the spirit of Python's http.server but
+# written the Unicon way: a handler is an ordinary procedure, what it
+# returns is the reply, a handler that fails lets the next route try,
+# and a handler that generates several results streams them.
+#</p>
+#<p>
+# <b>Author:</b> Jafar Al-Gharaibeh
+#</p>
+#<p>
+#  This file is in the <i>public domain</i>.
+#</p>
+#<pre>
+# import http
+#
+# procedure main()
+#    s := HttpServer(8000)
+#    s.get("/hello/:name", hello)
+#    s.mount("/", ".")           # everything else: files from here
+#    s.serve()
+# end
+#
+# procedure hello(req)
+#    return "Hello, " || req.params["name"] || "!\n"
+# end
+#</pre>
+#<p>
+# What a handler produces decides the reply:
+#</p>
+#<ul>
+# <li>a string is the body (HTML if it starts with "&lt;", otherwise
+#     plain text, unless the handler set <tt>req.type</tt>);</li>
+# <li>a list, table, set, record or object is sent as JSON;</li>
+# <li>an open file is sent from the file, which is then closed;</li>
+# <li>&amp;null is an empty body;</li>
+# <li>failure means "not mine": the next matching route is tried, and
+#     404 Not Found is sent when none is left;</li>
+# <li>more than one result streams the results, one chunk each, which
+#     is how server-sent events and long downloads are written; a
+#     handler that sets <tt>req.type</tt> to
+#     <tt>"text/event-stream"</tt> streams from its first result.</li>
+# </ul>
+#<p>
+# A run-time error in a handler becomes 500 Internal Server Error and
+# is logged; the server keeps running.  As with <tt>&amp;error</tt>, the
+# expression that met the error fails and the handler goes on from
+# there, but whatever it then produces is not sent.  Handlers may set
+# <tt>req.status</tt>, <tt>req.type</tt> and reply headers with
+# <tt>req.add_header()</tt> before they produce a result.
+#</p>
+#<p>
+# The limits, all fields of the server that a program may change
+# before it calls <tt>serve()</tt>: a client gets <tt>first_wait</tt>
+# ms (30 seconds) to finish the TLS handshake and to send its first
+# request line and headers (without threads it must begin within 2
+# seconds), <tt>idle</tt> ms (15 seconds) between
+# requests and between the parts of a body; one that runs out of time
+# in the middle of a request gets 408 Request Timeout.  A body may be
+# at most <tt>max_body</tt> bytes (10 MB; 413 Content Too Large).  A
+# request line longer than <tt>max_line</tt> bytes (8 KB) gets 414 URI
+# Too Long, and a header line longer than that, or more than 100
+# header lines, 431.  At most <tt>max_clients</tt> connections (256)
+# are served at a time; the next one gets 503 Service Unavailable.
+#</p>
+#<p>
+# Requests are read strictly, since a request that two programs could
+# read differently is how one client's request gets attached to
+# another's.  400 Bad Request answers a request line that is not
+# <tt>METHOD target HTTP/1.x</tt>, a header line that is not
+# <tt>Name: value</tt> (a continuation line, a space before the colon,
+# a control character), an HTTP/1.1 request without exactly one Host
+# header, a Content-Length that is not one plain number or that comes
+# with Transfer-Encoding, and a malformed chunked body.  A
+# Transfer-Encoding other than <tt>chunked</tt> gets 501.  After any
+# of these the connection is closed.
+#</p>
+
+package http
+
+import json
+
+$define CRLF "\r\n"
+
+# One route: a verb ("GET", "POST", ..., or "*" for any), the path
+# pattern split into segments, and either a handler procedure or the
+# directory it serves.
+record http_route(verb, parts, handler, dir)
+
+# One connection's input: the file; a flag set when a line ran past
+# max_line; what has been read and not yet used; the time by which the
+# part being read must be complete, or how long to wait for more of
+# it; a flag set when that time ran out; the status that says why
+# a chunked body was not taken; and a flag set when a request was
+# refused whose body is still to come.
+record http_input(f, toolong, buf, deadline, wait, timedout, bad, unread)
+
+#<p>
+# The server.  <tt>HttpServer(port, host)</tt> listens on all
+# addresses unless <tt>host</tt> names one.  Call <tt>tls()</tt> to
+# serve HTTPS, add routes with <tt>route()</tt>, <tt>get()</tt>,
+# <tt>post()</tt> and <tt>mount()</tt>, then call <tt>serve()</tt>,
+# or walk <tt>requests()</tt> with <tt>every</tt>.
+#</p>
+class HttpServer(port, host, attrs, routes, log, max_body, max_line,
+                 idle, first_wait,
+                 threaded, naccept, running, waking, family, scheme, name,
+                 errlock, inhandler, saved_error,
+                 max_clients, nclients, waiting, listeners, fams,
+                 accept_error, checker)
+
+   #<p>
+   # Serve HTTPS.  The arguments are the same attributes that a TLS
+   # socket takes: <tt>"cert=server.crt", "key=server.key"</tt>, or
+   # material handles from <tt>open(path, "e")</tt>.
+   #</p>
+   method tls(a[])
+      attrs := a
+      scheme := "https"
+      return self
+   end
+
+   #<p>
+   # Add a route.  <tt>pattern</tt> is a path whose segments may be
+   # <tt>:name</tt>, which matches one segment and stores it in
+   # <tt>req.params["name"]</tt>, or a final <tt>*</tt>, which matches
+   # the rest of the path (in <tt>req.params["*"]</tt>).  Routes are
+   # tried in the order they were added.  Returns the server, so calls
+   # can be chained.
+   #</p>
+   method route(meth, pattern, handler)
+      put(routes, http_route(map(meth, &lcase, &ucase), http_split_path(pattern),
+                             handler))
+      return self
+   end
+
+   #<p> Add a route for GET (and HEAD). </p>
+   method get(pattern, handler)
+      return route("GET", pattern, handler)
+   end
+
+   #<p> Add a route for POST. </p>
+   method post(pattern, handler)
+      return route("POST", pattern, handler)
+   end
+
+   #<p> Add a route for PUT. </p>
+   method put_route(pattern, handler)
+      return route("PUT", pattern, handler)
+   end
+
+   #<p> Add a route for DELETE. </p>
+   method delete_route(pattern, handler)
+      return route("DELETE", pattern, handler)
+   end
+
+   #<p>
+   # Serve the files under directory <tt>dir</tt> at URL
+   # <tt>prefix</tt>.  A directory is answered with its
+   # <tt>index.html</tt>, or with a listing when it has none.  Only
+   # regular files are sent.  A symbolic link to a directory is followed
+   # on the way to a file, so a path can lead outside <tt>dir</tt>; a
+   # link that is itself what the request names gets 403.
+   #</p>
+   method mount(prefix, dir)
+      local parts
+      parts := http_split_path(prefix)
+      put(parts, "*")
+      put(routes, http_route("GET", parts, &null, trim(dir, '/') | dir))
+      return self
+   end
+
+   #<p>
+   # Call <tt>handler(req)</tt> for every request, before its body is
+   # read and before the routes are tried: the place to ask for a
+   # password.  A handler that fails lets the request go on.  What it
+   # produces otherwise is the reply, and the connection is closed, so
+   # a client that is turned away cannot make the server read a body.
+   #</p>
+   method check(handler)
+      checker := handler
+      return self
+   end
+
+   #<p>
+   # Send the access log to file <tt>f</tt>, or turn it off with
+   # <tt>&amp;null</tt>.  The default is <tt>&amp;errout</tt>.
+   #</p>
+   method logto(f)
+      log := f
+      return self
+   end
+
+   #<p>
+   # Wait for clients in <tt>n</tt> threads (4 by default).  Has no
+   # effect without concurrent threads.
+   #</p>
+   method acceptors(n)
+      naccept := 0 < integer(n) | runerr(101, n)
+      return self
+   end
+
+   #<p> The URL the server answers on. </p>
+   method url()
+      return scheme || "://" || (\host | "localhost") || ":" || port || "/"
+   end
+
+   #<p>
+   # Accept connections and answer requests until <tt>stop()</tt> is
+   # called.  When the runtime has concurrent threads, several threads
+   # wait for clients (see <tt>acceptors()</tt>) and each connection
+   # gets a thread of its own, up to <tt>max_clients</tt> connections
+   # at a time; otherwise connections are served one at a time, each
+   # for one request, and a client that sends nothing for 2 seconds is
+   # dropped.  One that sends its request slowly still holds up the
+   # others.
+   # Fails, with <tt>&amp;errortext</tt> set, if the port cannot be
+   # opened.
+   #</p>
+   method serve()
+      local L, fam
+      start() | fail
+      if /threaded then
+         while \running do
+            connection(accept() | break)
+      else {
+         L := []
+         every fam := !fams do
+            every 1 to naccept do
+               put(L, thread accept_loop(fam))
+         every wait(!L)
+         # Give the requests that are being answered time to finish.
+         L := http_now_ms() + idle
+         while clients() > 0 & http_now_ms() < L do delay(20)
+         }
+      finish()
+      return /accept_error
+   end
+
+   # accept_loop -- one of the threads that wait for clients of one
+   # address family.  After stop(), the thread that takes the next
+   # connection serves it and wakes the others, which are still waiting
+   # in accept().
+   method accept_loop(fam)
+      local f, last, full
+      while \running do {
+         f := accept(fam) | break
+         if /running then {
+            critical errlock: if /waking[fam] then last := waking[fam] := 1
+            if /last then {
+               close(f)
+               next
+               }
+            every 2 to naccept do wake(fam)
+            }
+         full := &null
+         critical errlock:
+            if nclients < max_clients then nclients +:= 1 else full := 1
+         if \full then {
+            # Too many connections: say so where it can be said in the
+            # clear, and take no more of this client's time.
+            if scheme == "http" then
+               writes(f, "HTTP/1.1 503 Service Unavailable" || CRLF ||
+                         "Connection: close" || CRLF ||
+                         "Content-Length: 0" || CRLF || CRLF)
+            close(f)
+            }
+         else
+            thread counted_connection(f)
+         }
+      return
+   end
+
+   # clients -- the number of connections being served.
+   method clients()
+      local n
+      critical errlock: n := nclients
+      return n
+   end
+
+   # counted_connection -- a connection that holds one of the
+   # max_clients places while it lasts.
+   method counted_connection(f)
+      connection(f)
+      critical errlock: nclients -:= 1
+      return
+   end
+
+   # wake -- connect to the server's own port, so that a thread waiting
+   # in accept() for family fam returns and sees that the server has
+   # stopped.
+   method wake(fam)
+      local h, f
+      h := if /host | host == "" then (if fam == "6" then "::1" else "127.0.0.1")
+           else if host == "0.0.0.0" then "127.0.0.1"
+           else if host == "::" then "::1" else host
+      if f := open(h || ":" || port, "n" || fam, 2000) then close(f)
+      return
+   end
+
+   #<p>
+   # Generate requests one at a time, for programs that would rather
+   # write <tt>every req := s.requests() do ...</tt> than routes.
+   # Each request is answered with <tt>req.reply(x)</tt>; one that is
+   # not answered gets 404.  One request is read per connection.
+   #</p>
+   method requests()
+      local f, req, conn
+      start() | fail
+      while \running do {
+         f := accept() | break
+         if conn := secure(f) then {
+            if req := read_request(http_input(conn, , ""), 1) then {
+               req.keep := &null
+               suspend req
+               if /req.sent then {
+                  req.status := 404
+                  respond(req, "Not Found\n")
+                  }
+               }
+            close(conn)
+            }
+         }
+      finish()
+   end
+
+   #<p>
+   # Ask <tt>serve()</tt> or <tt>requests()</tt> to stop.  No more
+   # clients are taken; <tt>serve()</tt> gives the requests that are
+   # being answered up to <tt>idle</tt> ms to finish, closes the port
+   # and returns.
+   #</p>
+   method stop()
+      local n
+      lock(\errlock)
+      running := &null
+      n := waiting
+      unlock(\errlock)
+      # A thread that waits for a client learns of it from a connection.
+      if n > 0 then every wake(!fams)
+      return
+   end
+
+   # ---------------------------------------------------------------
+   # Connections and requests
+   # ---------------------------------------------------------------
+
+   # start -- open the port.  A listener takes one address family.
+   # With no address to listen on, the server listens on all IPv4
+   # addresses and, when there are threads to wait on both, on all IPv6
+   # addresses too, where the system has them.  Fails if the port
+   # cannot be opened.
+   method start()
+      local addr, fam, l
+      finish()
+      addr := (\host | "") || ":" || port
+      every fam := (if \host ~== "" then (if upto(':', host) then "6" else "")
+                    else "" | (\threaded & "6")) do
+         if l := open(addr, "nl" || fam) then {
+            put(listeners, l)
+            put(fams, fam)
+            }
+         else if *fams = 0 then
+            fail
+      family := fams[1]
+      running := 1
+      waking := table()
+      accept_error := &null
+      waiting := nclients := 0
+      # A client that goes away mid-reply would otherwise end the
+      # program with SIGPIPE; with a handler the write just fails.
+      trap("SIGPIPE", http_ignore_signal)
+      log_line(&null, "serving " || url())
+      return
+   end
+
+   # finish -- stop listening on the port.
+   method finish()
+      running := &null
+      every close(!listeners)
+      listeners := []
+      fams := []
+      return
+   end
+
+   # accept -- wait for the next client of address family fam (the
+   # server's first one by default).  Fails after stop().  If the port
+   # takes no more connections, stops the server and fails.
+   method accept(fam)
+      local f
+      /fam := family
+      lock(\errlock)
+      if /running then {
+         unlock(\errlock)
+         fail
+         }
+      waiting +:= 1
+      unlock(\errlock)
+      f := open((\host | "") || ":" || port, "na" || fam)
+      lock(\errlock)
+      waiting -:= 1
+      unlock(\errlock)
+      if /f & \running then {
+         accept_error := &errortext
+         log_line(&null, "accept: " || &errortext)
+         stop()
+         }
+      return \f
+   end
+
+   # peer_of -- the client's address.  It comes from the image of the
+   # socket, which one thread at a time asks for.
+   method peer_of(f)
+      local p
+      lock(\errlock)
+      p := http_peer(f)
+      unlock(\errlock)
+      return p
+   end
+
+   # secure -- the file to talk to the client on f through: f itself,
+   # or with HTTPS a TLS connection started on it.  The handshake gets
+   # first_wait ms unless the attributes given to tls() set a limit.
+   # A client that fails it is logged and dropped.
+   method secure(f)
+      local t, a, peer
+      if scheme ~== "https" then return f
+      a := attrs
+      if not (type(!a) == "integer" | match("timeout=", string(!a))) then
+         a := [first_wait] ||| a
+      peer := peer_of(f)
+      if t := open ! ([f, "ea"] ||| a) then {
+         close(f)
+         return t
+         }
+      if \running then
+         log_line(&null, &errortext || " (connection " || peer || ")")
+      errorclear()
+      close(f)
+   end
+
+   # connection -- answer the requests on connection f, then close it.
+   # A run-time error outside a handler is logged, answered with 500
+   # if nothing was sent yet, and ends the connection.
+   method connection(f)
+      local req, first, in, box, guard, peer
+      peer := peer_of(f)
+      f := secure(f) | fail
+      first := 1
+      in := http_input(f, , "")
+      box := [&null]
+      while req := read_request(in, first, peer) do {
+         first := &null
+         # After stop() this is the connection's last request, and
+         # without threads each connection has only one.
+         if /running | /threaded then req.keep := &null
+         box[1] := req
+         /guard := create |dispatch(box[1])
+         if not result(guard, req) then {
+            if /req.sent then {
+               req.status := 500
+               req.keep := &null
+               respond(req, "Internal Server Error\n")
+               }
+            break
+            }
+         if /req.keep then break
+         }
+      if \in.unread then linger(in)
+      close(f)
+      return
+   end
+
+   # linger -- the client of a request that was refused before its body
+   # was read may still be sending.  Closing the connection at once
+   # could take the reply away from it, so what it sends is read and
+   # dropped, for a second at most.
+   method linger(in)
+      local limit, ms
+      limit := http_now_ms() + 1000
+      while 0 < (ms := limit - http_now_ms()) & *select(in.f, ms) > 0 do
+         ready(in.f, 65536) | break
+      errorclear()
+      return
+   end
+
+   # read_request -- read one request from input in, or fail at the end
+   # of the connection.  The first request waits at most first_wait ms,
+   # later ones idle ms, and without threads 2 seconds at most; once a request has started, the rest of its
+   # request line and headers get first_wait ms.  A request that cannot
+   # be told apart from an attack on the framing of the connection is
+   # refused and the connection closed.
+   method read_request(in, first, peer)
+      local f, line, req, h, n, v, k, te, cl, quiet
+      static token, ctl
+      initial {
+         token := &letters ++ &digits ++ '!#$%&\'*+-.^_`|~'
+         ctl := &cset[1:33] ++ '\d'
+         }
+      f := in.f
+      /in.buf := ""
+      /peer := peer_of(f)
+      in.wait := &null
+      in.deadline := http_now_ms() + (if \first then first_wait else idle)
+      # A connection that waits for a request ends when the server
+      # stops; one that has begun a request finishes it.
+      # Without threads a silent connection holds up all others.
+      quiet := in.deadline
+      if /threaded then quiet >:= http_now_ms() + 2000
+      while *in.buf = 0 & *select(f, 200) = 0 do
+         if /running | http_now_ms() >= quiet then fail
+      # Blank lines before a request line are skipped.
+      repeat {
+         line := read_line(in) | {
+            if \in.toolong then
+               refuse(in, peer, 414, "URI Too Long")
+            else if \in.timedout & *in.buf > 0 then
+               refuse(in, peer, 408, "Request Timeout")
+            fail
+            }
+         if *line > 0 then break
+         }
+      in.deadline := http_now_ms() + first_wait
+      req := ServerRequest(self, f, peer)
+      req.version := "1.0"
+      req.verb := req.target := "-"
+      line ? {
+         ((v := tab(many(token))) & =" " &
+          (k := tab(upto(' '))) & =" HTTP/" &
+          (h := tab(any(&digits)) || ="." || tab(any(&digits))) & pos(0) &
+          *k > 0 & not upto(ctl, k)) |
+            return refuse_request(req, 400, "Bad Request")
+         }
+      req.verb := v
+      req.target := k
+      if h == ("1.0" | "1.1") then
+         req.version := h
+      else
+         return refuse_request(req, 505, "HTTP Version Not Supported")
+      n := 0
+      repeat {
+         line := read_line(in) | {
+            if \in.toolong then
+               return refuse_request(req, 431, "Request Header Fields Too Large")
+            if \in.timedout then
+               return refuse_request(req, 408, "Request Timeout")
+            fail
+            }
+         if *line = 0 then break
+         if (n +:= 1) > 100 then
+            return refuse_request(req, 431, "Request Header Fields Too Large")
+         # A name is a token that the colon follows at once; a line that
+         # continues the one before it is not taken.
+         line ? {
+            ((k := map(tab(many(token)))) & =":") |
+               return refuse_request(req, 400, "Bad Request")
+            tab(many(' \t'))
+            v := trim(tab(0), ' \t')
+            if upto(ctl -- '\t', v) then
+               return refuse_request(req, 400, "Bad Request")
+            # Repeated headers are joined, as RFC 9110 allows.
+            req.headers[k] := (\req.headers[k] || ", " || v) | v
+            }
+         }
+      req.split_target() | return refuse_request(req, 400, "Bad Request")
+
+      # HTTP/1.1 needs one Host header.
+      if req.version == "1.1" then {
+         h := \req.headers["host"] | return refuse_request(req, 400, "Bad Request")
+         if upto(', \t', h) then
+            return refuse_request(req, 400, "Bad Request")
+         }
+
+      h := map(\req.headers["connection"]) | ""
+      if req.version == "1.1" then
+         req.keep := if find("close", h) then &null else 1
+      else
+         req.keep := if find("keep-alive", h) then 1 else &null
+
+      # Turned away by check()?
+      if \checker then {
+         h := req.keep
+         req.keep := &null
+         if run_handler(req, checker) then {
+            in.unread := \req.headers["transfer-encoding" | "content-length"]
+            fail
+            }
+         req.keep := h
+         }
+
+      # The body: chunked, or as long as Content-Length says.  A request
+      # that gives both, or gives a length that is not one plain number,
+      # could be read differently by a proxy in front of the server.
+      te := req.headers["transfer-encoding"]
+      cl := req.headers["content-length"]
+      in.deadline := &null
+      in.wait := idle
+      if \te then {
+         if \cl | req.version == "1.0" then
+            return refuse_request(req, 400, "Bad Request")
+         if map(te) ~== "chunked" then
+            return refuse_request(req, 501, "Not Implemented")
+         expects(req)
+         req.body := read_chunked(in) | {
+            if \in.timedout then
+               return refuse_request(req, 408, "Request Timeout")
+            if \in.bad then
+               return refuse_request(req, in.bad, http_reason(in.bad))
+            fail
+            }
+         }
+      else if \cl then {
+         (cl ? (tab(many(&digits)) & pos(0))) |
+            return refuse_request(req, 400, "Bad Request")
+         if (n := integer(cl)) > max_body then {
+            in.unread := 1
+            return refuse_request(req, 413, "Content Too Large")
+            }
+         expects(req)
+         req.body := read_bytes(in, n) | {
+            if \in.timedout then
+               return refuse_request(req, 408, "Request Timeout")
+            fail
+            }
+         }
+      else
+         req.body := ""
+      return req
+   end
+
+   # expects -- tell a client that asked to send its body.
+   method expects(req)
+      if req.version == "1.1" & map(\req.headers["expect"]) == "100-continue" then
+         writes(req.conn, "HTTP/1.1 100 Continue" || CRLF || CRLF)
+      return
+   end
+
+   # refuse_request -- answer req with an error and close the
+   # connection.  Fails, as read_request() does for a request that is
+   # not to be dispatched.
+   method refuse_request(req, code, text)
+      req.status := code
+      req.keep := &null
+      respond(req, text || "\n")
+      fail
+   end
+
+   # refuse -- the same before there is a request line to go by.
+   method refuse(in, peer, code, text)
+      local req
+      req := ServerRequest(self, in.f, peer)
+      req.version := "1.0"
+      req.verb := req.target := "-"
+      return refuse_request(req, code, text)
+   end
+
+   # fill -- wait for more input on in and add it to in.buf.  Fails at
+   # the end of the connection, or with in.timedout set when the time
+   # for this part of the request is up: in.deadline (in ms, as
+   # http_now_ms() counts them) when it is set, otherwise in.wait ms
+   # without any input.
+   method fill(in)
+      local ms, s
+      ms := \in.wait | (in.deadline - http_now_ms())
+      if ms <= 0 | *select(in.f, ms) = 0 then {
+         in.timedout := 1
+         fail
+         }
+      # The end of a connection is not an error, though a TLS read that
+      # meets it sets &errornumber.
+      s := ready(in.f, 65536) | { errorclear(); fail }
+      in.buf ||:= s
+      return
+   end
+
+   # read_line -- the next line of input in, without its line end.
+   # Fails at the end of the connection, when time runs out (see
+   # fill()), or with in.toolong set when the line runs past max_line
+   # bytes, so that a client cannot make the server hold an endless
+   # line.  A line ends in CRLF or LF.
+   method read_line(in)
+      local i, line
+      until i := find("\n", in.buf) do {
+         if *in.buf > max_line then {
+            in.toolong := 1
+            fail
+            }
+         fill(in) | fail
+         }
+      if i - 1 > max_line then {
+         in.toolong := 1
+         fail
+         }
+      line := in.buf[1:i]
+      in.buf := in.buf[i+1:0]
+      if line[-1] == "\r" then line := line[1:-1]
+      return line
+   end
+
+   # read_bytes -- exactly n bytes from input in.
+   method read_bytes(in, n)
+      local s
+      while *in.buf < n do
+         fill(in) | fail
+      s := in.buf[1+:n]
+      in.buf := in.buf[n+1:0]
+      return s
+   end
+
+   # read_chunked -- a body sent with Transfer-Encoding: chunked.
+   # Fails with in.bad set to the status that says why when the body
+   # is malformed or longer than max_body.
+   method read_chunked(in)
+      local s, line, n, k
+      static hex
+      initial hex := &digits ++ 'abcdefABCDEF'
+      s := ""
+      repeat {
+         line := read_line(in) | { if \in.toolong then in.bad := 400; fail }
+         # The size, then perhaps chunk extensions after a semicolon.
+         line ? {
+            (n := tab(many(hex)) & (pos(0) | =";" | (tab(many(' \t')) & (pos(0) | =";")))) | {
+               in.bad := 400
+               fail
+               }
+            }
+         if *n > 16 | (n := integer("16r" || n)) > max_body - *s then {
+            in.bad := 413
+            fail
+            }
+         if n = 0 then break
+         s ||:= read_bytes(in, n) | fail
+         # The line end after the data.
+         line := read_line(in) | fail
+         if *line > 0 then {
+            in.bad := 400
+            fail
+            }
+         }
+      # Trailer fields, up to the blank line.
+      k := 0
+      repeat {
+         line := read_line(in) | { if \in.toolong then in.bad := 400; fail }
+         if *line = 0 then break
+         if (k +:= 1) > 100 then {
+            in.bad := 400
+            fail
+            }
+         }
+      return s
+   end
+
+   # dispatch -- find the route for req and send its reply.
+   method dispatch(req)
+      local r, p, allowed, tried
+      allowed := set()
+      every r := !routes do {
+         p := http_match_route(r.parts, req.path) | next
+         if not (r.verb == ("*" | req.verb) |
+                 (r.verb == "GET" & req.verb == "HEAD")) then {
+            insert(allowed, r.verb)
+            next
+            }
+         req.params := p
+         tried := 1
+         if \r.dir then {
+            if serve_file(req, r.dir, p["*"]) then return
+            }
+         else if run_handler(req, r.handler) then return
+         }
+      # 405 only when no route took this verb; one that did and
+      # failed means there is nothing here.
+      if *allowed > 0 & /tried then {
+         if member(allowed, "GET") then insert(allowed, "HEAD")
+         req.add_header("Allow", http_join(sort(allowed), ", "))
+         req.status := 405
+         respond(req, "Method Not Allowed\n")
+         }
+      else {
+         req.status := 404
+         respond(req, "Not Found\n")
+         }
+      return
+   end
+
+   # run_handler -- call handler(req) and send what it produces.  Fails
+   # if the handler fails, so the next route can try.  A run-time error
+   # in the handler is answered with 500, or ends a streamed reply.
+   method run_handler(req, handler)
+      local e, x, y
+      e := create handler(req)
+      x := result(e, req) | {
+         if \req.failed then return server_error(req)
+         fail
+         }
+      # An event stream starts at once; otherwise a second result is
+      # what makes the reply a stream.
+      if req.type === "text/event-stream" then
+         stream(req, e, x)
+      else if y := result(e, req) then
+         stream(req, e, x, y)
+      else if \req.failed then
+         server_error(req)
+      else
+         respond(req, x)
+      return
+   end
+
+   # server_error -- the reply to a request whose handler stopped with
+   # a run-time error.
+   method server_error(req)
+      req.status := 500
+      req.keep := &null
+      req.type := &null
+      req.out := table()
+      respond(req, "Internal Server Error\n")
+      return
+   end
+
+   # result -- the next result of co-expression e, which works on req.
+   # A run-time error in it does not end the program: the expression
+   # that met it fails, and the error is logged and req.failed set, so
+   # that the result, if there still is one, is not taken for a good
+   # one.  &error is shared by all threads of the program, so it stays
+   # -1 while any handler runs and goes back to its old value after the
+   # last one.  Functions that fail with an error number of 1000 or
+   # more (a refused TLS connection, say) set &errornumber too; a
+   # handler that goes on to produce a result has dealt with that.
+   method result(e, req)
+      local x, got
+      lock(\errlock)
+      if inhandler = 0 then saved_error := &error
+      inhandler +:= 1
+      &error := -1
+      unlock(\errlock)
+      errorclear()
+      if x := @e then got := 1
+      lock(\errlock)
+      inhandler -:= 1
+      if inhandler = 0 then &error := saved_error
+      unlock(\errlock)
+      if \&errornumber then {
+         if /got | &errornumber < 1000 then {
+            log_line(req, "error " || &errornumber || ": " || &errortext ||
+                     (", offending value: " || image(&errorvalue) | ""))
+            req.failed := 1
+            got := &null
+            }
+         errorclear()
+         }
+      if \got then return x
+   end
+
+   # respond -- send one complete reply whose body comes from x.
+   method respond(req, x)
+      local body, f, len, n, s
+      if \req.sent then return
+      req.sent := 1
+      if type(x) == "file" then {
+         f := x
+         len := http_file_size(f)
+         }
+      else
+         body := as_body(req, x)
+      /req.type := http_guess_type(\body) | "application/octet-stream"
+      # 1xx, 204 and 304 replies have no body.
+      if req.status = (204 | 304) | req.status < 200 then {
+         send_head(req) | (req.keep := &null)
+         close(\f)
+         log_line(req, req.status || " -")
+         return
+         }
+      req.add_header("Content-Type", req.type)
+      req.add_header("Content-Length", \len | *body)
+      if req.verb == "HEAD" then
+         send_head(req) | (req.keep := &null)
+      else if \f then {
+         send_head(req) | (req.keep := &null)
+         n := 0
+         while n < len & s := http_bytes(reads(f, min(65536, len - n))) do {
+            writes(req.conn, s) | break
+            n +:= *s
+            }
+         # A file that could not be sent whole leaves the client
+         # waiting for the rest, so the connection ends here.
+         if n < len then req.keep := &null
+         }
+      else
+         send_head(req, body) | (req.keep := &null)
+      close(\f)
+      log_line(req, req.status || " " || (\len | *body))
+      return
+   end
+
+   # stream -- send x, y and the rest of e's results as they come,
+   # chunked on HTTP/1.1, or until the connection closes on HTTP/1.0.
+   method stream(req, e, x, y)
+      local chunk, n, f, chunked
+      req.sent := 1
+      /req.type := http_guess_type(as_body(req, x))
+      req.add_header("Content-Type", req.type)
+      /req.out["Cache-Control"] := "no-cache"
+      if req.version == "1.1" then {
+         chunked := 1
+         req.add_header("Transfer-Encoding", "chunked")
+         }
+      else
+         req.keep := &null
+      send_head(req)
+      n := 0
+      f := req.conn
+      if req.verb == "HEAD" then {
+         # The headers are the whole reply; the handler is not resumed.
+         log_line(req, req.status || " -")
+         return
+         }
+      every chunk := as_chunk(req, x | \y | |result(e, req)) do {
+         if *chunk = 0 then next
+         n +:= *chunk
+         if \chunked then
+            writes(f, http_hex(*chunk) || CRLF || chunk || CRLF) | break
+         else
+            writes(f, chunk) | break
+         }
+      if \req.failed then
+         req.keep := &null
+      else if \chunked then
+         writes(f, "0" || CRLF || CRLF)
+      log_line(req, req.status || " " || n || " (streamed)")
+      return
+   end
+
+   # send_head -- the status line and headers, and body if given.  One
+   # write for the whole reply keeps a keep-alive client from waiting
+   # out a delayed ACK between the headers and the body.  A line end in
+   # a header would start a header, or a reply, of its own: it is sent
+   # as a space.  The headers of the reply go out in alphabetical order.
+   method send_head(req, body)
+      local s, h
+      static eol, sp
+      initial {
+         eol := "\r\n\0"
+         sp := "   "
+         }
+      s := "HTTP/1.1 " || req.status || " " || http_reason(req.status) || CRLF ||
+           "Date: " || http_date(&now) || CRLF ||
+           "Server: " || map(name, eol, sp) || CRLF
+      every h := !sort(req.out) do
+         s ||:= map(h[1], eol, sp) || ": " || map(h[2], eol, sp) || CRLF
+      s ||:= "Connection: " || (if \req.keep then "keep-alive" else "close") ||
+             CRLF || CRLF
+      return writes(req.conn, s || (\body | ""))
+   end
+
+   # as_body -- what a handler produced, as the bytes to send.
+   method as_body(req, x)
+      case type(x) of {
+         "null": return ""
+         "string" | "integer" | "real" | "cset": return http_bytes(x)
+         default: {
+            /req.type := "application/json"
+            return http_bytes(tojson(x))
+            }
+         }
+   end
+
+   # as_chunk -- one streamed result; structures become one JSON line.
+   method as_chunk(req, x)
+      case type(x) of {
+         "string" | "integer" | "real" | "cset": return http_bytes(x)
+         "null": return ""
+         default: return http_bytes(tojson(x)) || "\n"
+         }
+   end
+
+   # ---------------------------------------------------------------
+   # Files
+   # ---------------------------------------------------------------
+
+   # serve_file -- answer req from directory dir; rest is the part of
+   # the path below the mount point.  Fails when there is no such
+   # file, so a later route may answer.
+   method serve_file(req, dir, rest)
+      local path, st, f, mtime, idx
+      path := http_file_path(dir, rest) | {
+         req.status := 403
+         respond(req, "Forbidden\n")
+         return
+         }
+      st := stat(path) | fail
+      if st.mode[1] == "d" then {
+         if req.path[-1] ~== "/" then {
+            # One leading slash: "//name/" would send the client to
+            # another host.
+            req.status := 301
+            req.add_header("Location", "/" ||
+                           http_url_encode(req.path[many('/', req.path):0]) ||
+                           "/" || ("?" || \req.query_string | ""))
+            respond(req, "")
+            return
+            }
+         idx := path || "/index.html"
+         if st := stat(idx) then
+            path := idx
+         else {
+            req.type := "text/html; charset=utf-8"
+            respond(req, listing(req.path, path))
+            return
+            }
+         }
+      # Only regular files: opening a FIFO or a device could wait for
+      # ever.
+      if st.mode[1] ~== "-" then {
+         req.status := 403
+         respond(req, "Forbidden\n")
+         return
+         }
+      mtime := http_date(st.mtime)
+      if \req.headers["if-modified-since"] == mtime then {
+         req.status := 304
+         req.add_header("Last-Modified", mtime)
+         respond(req)
+         return
+         }
+      f := open(path, "ru") | {
+         req.status := 403
+         respond(req, "Forbidden\n")
+         return
+         }
+      req.type := http_mime_type(path)
+      req.add_header("Last-Modified", mtime)
+      respond(req, f)
+      return
+   end
+
+   # listing -- an HTML page listing directory path.
+   method listing(urlpath, path)
+      local names, n, s, d
+      names := []
+      d := open(path) | return "Cannot list this directory\n"
+      every n := !d do
+         if not (n == ("." | "..")) then
+            put(names, if stat(path || "/" || n).mode[1] == "d" then n || "/"
+                       else n)
+      close(d)
+      s := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n" ||
+           "<title>Directory listing for " || http_html_escape(urlpath) ||
+           "</title></head>\n<body>\n<h1>Directory listing for " ||
+           http_html_escape(urlpath) || "</h1>\n<hr>\n<ul>\n"
+      every n := !sort(names) do
+         s ||:= "<li><a href=\"" || http_url_encode(n) || "\">" ||
+                http_html_escape(n) || "</a></li>\n"
+      return s || "</ul>\n<hr>\n</body></html>\n"
+   end
+
+   # ---------------------------------------------------------------
+   # Logging
+   # ---------------------------------------------------------------
+
+   method log_line(req, s)
+      local who
+      if /log then return
+      who := if \req then req.peer || " \"" || req.verb || " " ||
+                          req.target || " HTTP/" || req.version || "\" "
+             else ""
+      # One line at a time: lines from several threads stay whole, and
+      # the date and time are read by one thread at a time.
+      lock(\errlock)
+      write(log, "[" || &date || " " || &clock || "] " || who || s)
+      unlock(\errlock)
+      return
+   end
+
+initially(p, h)
+   port := \p | 8000
+   host := h
+   attrs := []
+   routes := []
+   log := &errout
+   max_body := 10 * 1024 * 1024
+   max_line := 8192
+   idle := 15000
+   first_wait := 30000
+   naccept := 4
+   family := ""
+   scheme := "http"
+   name := "Unicon-httpserver/1.0"
+   inhandler := 0
+   max_clients := 256
+   nclients := waiting := 0
+   listeners := []
+   fams := []
+   if &features == "concurrent threads" then {
+      threaded := 1
+      errlock := mutex()
+      }
+end
+
+#<p>
+# One request, and the reply that is being built for it.  The
+# request side: <tt>verb</tt> (the method: GET, POST, ...), <tt>target</tt> (as sent),
+# <tt>path</tt> (decoded), <tt>query</tt> (name to first value),
+# <tt>version</tt>, <tt>headers</tt> (lower-case names),
+# <tt>body</tt>, <tt>params</tt> (from the route) and <tt>peer</tt>.
+# Their strings are the bytes the client sent, after decoding;
+# <tt>unicode()</tt> gives the characters of one that holds UTF-8 text.
+# The reply side: <tt>status</tt>, <tt>type</tt> and the headers
+# added with <tt>add_header()</tt>.
+#</p>
+class ServerRequest(server, conn, peer, verb, target, path, query,
+                    query_string, version, headers, body, params,
+                    status, type, out, keep, sent, failed)
+
+   #<p> The value of header <tt>name</tt>; fails if there is none. </p>
+   method header(name)
+      return \headers[map(name)]
+   end
+
+   #<p> The first value of query argument <tt>name</tt>. </p>
+   method arg(name)
+      return \query[name]
+   end
+
+   #<p> Generate every value of query argument <tt>name</tt>. </p>
+   method args(name)
+      local v
+      every v := !http_fields(\query_string, '&') do
+         v ? if http_url_decode(tab(upto('=') | 0), 1) == name then {
+            move(1)
+            suspend http_url_decode(tab(0), 1)
+            }
+   end
+
+   #<p>
+   # The body of a form post (<tt>application/x-www-form-urlencoded</tt>)
+   # as a table from name to value.
+   #</p>
+   method form()
+      return http_parse_query(body)
+   end
+
+   #<p>
+   # The body decoded as JSON; fails if it is not one JSON value, or if
+   # its arrays and objects are nested more than 100 deep.
+   #</p>
+   method json()
+      local errors, L
+      # The parser calls itself for each level, and a client must not
+      # be able to run the program out of stack.
+      if http_json_depth(body) > 100 then fail
+      # Parse the body only as text, quietly: jtou() would take a body
+      # that is not JSON for a file name and read that file.
+      errors := ErrorHandler(, 1)
+      L := []
+      every put(L, _jparse(body, errors) \ 2)
+      if *L = 1 & /errors.error then return L[1]
+   end
+
+   #<p> Add header <tt>name</tt> to the reply. </p>
+   method add_header(name, value)
+      out[name] := value
+      return self
+   end
+
+   #<p>
+   # Redirect the client to <tt>location</tt> (302 unless
+   # <tt>code</tt> says otherwise).  A handler can end with
+   # <tt>return req.redirect("/login")</tt>.
+   #</p>
+   method redirect(location, code)
+      status := \code | 302
+      add_header("Location", location)
+      return ""
+   end
+
+   #<p>
+   # Send <tt>x</tt> as the reply now.  This is how a program that walks
+   # <tt>HttpServer.requests()</tt> answers; <tt>x</tt> is treated the
+   # same way as a handler's result.
+   #</p>
+   method reply(x, code)
+      status := \code
+      server.respond(self, x)
+      return self
+   end
+
+   # split_target -- the path and query of the target: a path, a whole
+   # URL (whose host is not looked at), or "*" for OPTIONS.  Fails for
+   # anything else.
+   method split_target()
+      target ? {
+         if ="*" & pos(0) then {
+            verb == "OPTIONS" | fail
+            path := "*"
+            }
+         else {
+            if tab(match("http://" | "https://", map(target))) then {
+               tab(upto('/?#') | 0)
+               if not any('/') then path := "/"
+               }
+            else
+               any('/') | fail
+            /path := http_url_decode(tab(upto('?#') | 0))
+            if ="?" then query_string := tab(upto('#') | 0)
+            }
+         }
+      query := http_parse_query(\query_string) | table()
+      return
+   end
+
+initially(s, c, p)
+   server := s
+   conn := c
+   peer := p
+   headers := table()
+   params := table()
+   out := table()
+   status := 200
+end
+
+# ---------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------
+
+# now_ms -- the time in milliseconds, for measuring how long a client
+# takes.
+procedure http_now_ms()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+# json_depth -- how deep the arrays and objects of JSON text s nest.
+procedure http_json_depth(s)
+   local d, deepest
+   d := deepest := 0
+   s ? while tab(upto('[]{}"')) do
+      case move(1) of {
+         "[" | "{": deepest <:= (d +:= 1)
+         "]" | "}": d -:= 1
+         default: {
+            # A string: to its closing quote, past escaped characters.
+            repeat {
+               tab(upto('\\"')) | { tab(0); break }
+               if ="\\" then move(1) else { move(1); break }
+               }
+            }
+         }
+   return deepest
+end
+
+# Signal handlers take the signal name.
+procedure http_ignore_signal(sig)
+end
+
+# split_path -- the non-empty segments of a path.
+procedure http_split_path(s)
+   local l, seg
+   l := []
+   s ? while not pos(0) do {
+      tab(many('/'))
+      seg := tab(upto('/') | 0)
+      if *seg > 0 then put(l, seg)
+      }
+   return l
+end
+
+#<p>
+# The name of the file that URL path <tt>rest</tt> means below
+# directory <tt>dir</tt>.  Fails for a path that would leave the
+# directory, or that has a character with a meaning of its own in a
+# file name.
+#</p>
+procedure http_file_path(dir, rest)
+   local p, path
+   path := dir
+   every p := !http_split_path(rest) do {
+      if p == ".." | upto('\\:\0', p) then fail
+      if p ~== "." then path ||:= "/" || p
+      }
+   return ("" ~== path) | "/"
+end
+
+# match_route -- the params when path matches parts, else fail.
+procedure http_match_route(parts, path)
+   local segs, p, i, params
+   segs := http_split_path(path)
+   params := table()
+   every i := 1 to *parts do {
+      p := parts[i]
+      if p == "*" then {
+         params["*"] := http_join(segs[i:0], "/") | ""
+         return params
+         }
+      if not segs[i] then fail
+      if p[1] == ":" then
+         params[p[2:0]] := segs[i]
+      else if p ~== segs[i] then fail
+      }
+   if *segs > *parts then fail
+   return params
+end
+
+# bytes -- the byte view of x as a string.  A length in a reply counts
+# bytes, and the size of a tagged string counts characters.  proc(, 0)
+# reaches the builtin even if a program has its own bytes().
+procedure http_bytes(x)
+   return ::proc("bytes", 0)(string(x))
+end
+
+# join -- the strings of list l joined with sep.
+procedure http_join(l, sep)
+   local s, x
+   every x := !l do
+      s := (\s || sep || x) | x
+   return \s | ""
+end
+
+# http_parse_query -- "a=1&b=2" as a table; the first value wins.
+procedure http_parse_query(s)
+   local t, item, k
+   t := table()
+   every item := !http_fields(s, '&') do
+      item ? {
+         k := http_url_decode(tab(upto('=') | 0), 1)
+         if *k = 0 then next
+         /t[k] := (="=" & http_url_decode(tab(0), 1)) | ""
+         }
+   return t
+end
+
+# fields -- the pieces of s between characters in c.
+procedure http_fields(s, c)
+   local l
+   l := []
+   s ? {
+      while put(l, tab(upto(c))) do move(1)
+      put(l, tab(0))
+      }
+   return l
+end
+
+#<p>
+# Decode %XX escapes in <tt>s</tt>; with <tt>plus</tt>, also "+" to
+# space, as in query strings.
+#</p>
+procedure http_url_decode(s, plus)
+   local r, h
+   r := ""
+   http_bytes(s) ? {
+      while r ||:= tab(upto('%+')) do {
+         if ="+" then
+            r ||:= if \plus then " " else "+"
+         else {
+            move(1)
+            if h := tab(any('0123456789abcdefABCDEF')) ||
+                    tab(any('0123456789abcdefABCDEF')) then
+               r ||:= char(integer("16r" || h))
+            else
+               r ||:= "%"
+            }
+         }
+      return r || tab(0)
+      }
+end
+
+#<p> Escape <tt>s</tt> for use in a URL path. </p>
+procedure http_url_encode(s)
+   local r
+   static ok
+   initial ok := &letters ++ &digits ++ '-._~/'
+   r := ""
+   http_bytes(s) ? while not pos(0) do
+      r ||:= tab(many(ok)) | ("%" || http_hex(ord(move(1)), 2))
+   return r
+end
+
+#<p> Escape &amp;, &lt;, &gt; and quotes for HTML. </p>
+procedure http_html_escape(s)
+   local r
+   r := ""
+   s ? {
+      while r ||:= tab(upto('&<>"\'')) do
+         r ||:= case move(1) of {
+            "&": "&amp;"
+            "<": "&lt;"
+            ">": "&gt;"
+            "\"": "&quot;"
+            "'": "&#39;"
+            }
+      return r || tab(0)
+      }
+end
+
+# hex -- n in upper-case hexadecimal, at least width digits.
+procedure http_hex(n, width)
+   local s
+   s := ""
+   repeat {
+      s := "0123456789ABCDEF"[n % 16 + 1] || s
+      n /:= 16
+      if n = 0 then break
+      }
+   return right(s, \width, "0") | s
+end
+
+# file_size -- the size of open file f.
+procedure http_file_size(f)
+   local here, n
+   here := where(f)
+   n := (seek(f, 0) & where(f)) - 1
+   seek(f, here)
+   return n
+end
+
+# peer -- the client's address, from the image of its socket.
+procedure http_peer(f)
+   local a, i
+   # A connection's image is file(:port:address:port).
+   image(f) ? {
+      tab(find(":") + 1)
+      tab(find(":") + 1) | return "-"
+      a := tab(-1)
+      }
+   every i := find(":", a)
+   return http_unmap(a[1:\i]) | a
+end
+
+# http_unmap -- an IPv4-mapped address, ::ffff:a.b.c.d, as plain IPv4.
+procedure http_unmap(a)
+   a ? if ="::ffff:" & any(&digits) then return tab(0)
+   return a
+end
+
+#<p> Time <tt>t</tt> (seconds since the epoch) as an HTTP date. </p>
+procedure http_date(t)
+   local wd, mon, day, hms, yr
+   # gtime() gives "Sat Dec 12 02:54:29 2026".
+   gtime(t) ? {
+      wd := tab(upto(' ')); tab(many(' '))
+      mon := tab(upto(' ')); tab(many(' '))
+      day := tab(upto(' ')); tab(many(' '))
+      hms := tab(upto(' ')); tab(many(' '))
+      yr := tab(0)
+      }
+   return wd || ", " || right(day, 2, "0") || " " || mon || " " || yr ||
+          " " || hms || " GMT"
+end
+
+# guess_type -- plain text, or HTML when the body starts with "<".
+procedure http_guess_type(body)
+   body ? {
+      tab(many(' \t\r\n'))
+      if ="<" then return "text/html; charset=utf-8"
+      }
+   return "text/plain; charset=utf-8"
+end
+
+#<p> The MIME type for a file name, from its extension. </p>
+procedure http_mime_type(path)
+   local s
+   static types
+   initial {
+      # Text gets a charset; what is not listed is sent as bytes.
+      types := table("application/octet-stream")
+      every types[("html" | "htm")] := "text/html; charset=utf-8"
+      types["css"] := "text/css; charset=utf-8"
+      every types[("js" | "mjs")] := "text/javascript; charset=utf-8"
+      every types[("txt" | "icn" | "c" | "h" | "md" | "rst" | "log")] :=
+         "text/plain; charset=utf-8"
+      types["csv"] := "text/csv; charset=utf-8"
+      types["ics"] := "text/calendar; charset=utf-8"
+      # Data and programs
+      types["json"] := "application/json"
+      types["jsonld"] := "application/ld+json"
+      types["xml"] := "application/xml"
+      types["xhtml"] := "application/xhtml+xml"
+      types["wasm"] := "application/wasm"
+      types["jar"] := "application/java-archive"
+      types["sh"] := "application/x-sh"
+      types["csh"] := "application/x-csh"
+      types["swf"] := "application/x-shockwave-flash"
+      # Images
+      types["svg"] := "image/svg+xml"
+      types["png"] := "image/png"
+      types["apng"] := "image/apng"
+      every types[("jpg" | "jpeg")] := "image/jpeg"
+      types["gif"] := "image/gif"
+      types["bmp"] := "image/bmp"
+      types["webp"] := "image/webp"
+      types["avif"] := "image/avif"
+      every types[("tif" | "tiff")] := "image/tiff"
+      types["ico"] := "image/vnd.microsoft.icon"
+      # Sound and video
+      types["mp3"] := "audio/mpeg"
+      types["aac"] := "audio/aac"
+      types["wav"] := "audio/wav"
+      every types[("oga" | "opus")] := "audio/ogg"
+      types["weba"] := "audio/webm"
+      types["flac"] := "audio/flac"
+      every types[("mid" | "midi")] := "audio/midi"
+      types["cda"] := "application/x-cdf"
+      types["mp4"] := "video/mp4"
+      types["mpeg"] := "video/mpeg"
+      types["webm"] := "video/webm"
+      types["ogv"] := "video/ogg"
+      types["ogx"] := "application/ogg"
+      types["avi"] := "video/x-msvideo"
+      types["ts"] := "video/mp2t"
+      types["3gp"] := "video/3gpp"
+      types["3g2"] := "video/3gpp2"
+      # Fonts
+      types["woff"] := "font/woff"
+      types["woff2"] := "font/woff2"
+      types["ttf"] := "font/ttf"
+      types["otf"] := "font/otf"
+      types["eot"] := "application/vnd.ms-fontobject"
+      # Documents
+      types["pdf"] := "application/pdf"
+      types["rtf"] := "application/rtf"
+      types["epub"] := "application/epub+zip"
+      types["azw"] := "application/vnd.amazon.ebook"
+      types["abw"] := "application/x-abiword"
+      types["doc"] := "application/msword"
+      types["xls"] := "application/vnd.ms-excel"
+      types["ppt"] := "application/vnd.ms-powerpoint"
+      types["vsd"] := "application/vnd.visio"
+      s := "application/vnd.openxmlformats-officedocument."
+      types["docx"] := s || "wordprocessingml.document"
+      types["xlsx"] := s || "spreadsheetml.sheet"
+      types["pptx"] := s || "presentationml.presentation"
+      s := "application/vnd.oasis.opendocument."
+      types["odt"] := s || "text"
+      types["ods"] := s || "spreadsheet"
+      types["odp"] := s || "presentation"
+      types["xul"] := "application/vnd.mozilla.xul+xml"
+      # Archives
+      types["zip"] := "application/zip"
+      types["gz"] := "application/gzip"
+      types["bz"] := "application/x-bzip"
+      types["bz2"] := "application/x-bzip2"
+      types["tar"] := "application/x-tar"
+      types["7z"] := "application/x-7z-compressed"
+      types["rar"] := "application/vnd.rar"
+      types["arc"] := "application/x-freearc"
+      types["mpkg"] := "application/vnd.apple.installer+xml"
+      types["php"] := "application/x-httpd-php"
+      }
+   return types[http_file_type(path)]
+end
+
+#<p>
+# The extension of a file name, in lower case and without its dot: "gz"
+# for <tt>dir/Notes.tar.GZ</tt>, and "" for a name that has none.
+#</p>
+procedure http_file_type(path)
+   local ext
+   ext := ""
+   path ? while tab(upto('./')) do
+      if ="." then ext := map(tab(upto('./') | 0)) else { move(1); ext := "" }
+   return ext
+end
+
+#<p> The reason phrase for status <tt>code</tt>. </p>
+procedure http_reason(code)
+   static r
+   initial {
+      r := table("Unknown")
+      r[100] := "Continue";            r[101] := "Switching Protocols"
+      r[200] := "OK";                  r[201] := "Created"
+      r[202] := "Accepted";            r[204] := "No Content"
+      r[206] := "Partial Content"
+      r[301] := "Moved Permanently";   r[302] := "Found"
+      r[303] := "See Other";           r[304] := "Not Modified"
+      r[307] := "Temporary Redirect";  r[308] := "Permanent Redirect"
+      r[400] := "Bad Request";         r[401] := "Unauthorized"
+      r[403] := "Forbidden";           r[404] := "Not Found"
+      r[405] := "Method Not Allowed";  r[408] := "Request Timeout"
+      r[409] := "Conflict"
+      r[413] := "Content Too Large";   r[414] := "URI Too Long"
+      r[415] := "Unsupported Media Type"
+      r[429] := "Too Many Requests"
+      r[431] := "Request Header Fields Too Large"
+      r[500] := "Internal Server Error"
+      r[501] := "Not Implemented";     r[503] := "Service Unavailable"
+      r[505] := "HTTP Version Not Supported"
+      }
+   return r[code]
+end

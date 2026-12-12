@@ -15,12 +15,13 @@
    a C file named by $include, are compiled by the translator and
    bound through the first layer. Integers of every width, reals,
    strings, numeric arrays and typed pointers are converted and
-   range-checked. C structs map to records. An optional argument
-   of array() assigns a C element type to an array. Arrays
-   created by array() are allocated outside the block region and
-   never move, so C can operate on them in place and retain
-   pointers into them; arrays created by list() remain in the
-   block region. Other threads continue to run and to collect
+   range-checked. C structs map to records, and a procedure may be
+   passed where C expects a pointer to a function. An optional
+   argument of array() assigns a C element type to an array.
+   Arrays created by array() are allocated outside the block
+   region and never move, so C can operate on them in place and
+   retain pointers into them; arrays created by list() remain in
+   the block region. Other threads continue to run and to collect
    garbage while one thread executes C code. The interpreter and
    the compiler behave identically.
 :keywords: Unicon, foreign function interface, FFI, C, libffi,
@@ -312,6 +313,8 @@ fails. The value returned by ``loadfunc()`` is a procedure whose
 image is that of a built-in function. The local variable
 ``getenv`` hides Unicon's built-in ``getenv()`` within ``main``.
 
+.. _sec-protos:
+
 4.2 Prototypes
 --------------
 
@@ -337,6 +340,8 @@ The supported types are:
 - ``struct`` *name* and ``struct`` *name* ``*`` when the prototype
   specifies the struct's layout, a record
   (:ref:`section 4.11 <sec-structs>`);
+- a pointer to a function, as a parameter, which accepts a
+  Unicon procedure (:ref:`section 4.12 <sec-callbacks>`);
 - any other pointer, such as ``FILE *``, ``struct tm *``,
   ``void *`` or ``char **``;
 - ``void``, as a result type.
@@ -386,6 +391,9 @@ A prototype may declare at most 32 parameters. It may end with
    * - ``struct`` *name*, ``struct`` *name* ``*`` with a layout
      - a record (:ref:`section 4.11 <sec-structs>`); any other value is error 107. ``&null`` passes zeros, or NULL for a pointer
      - a new record. A NULL result fails
+   * - a pointer to a function
+     - a procedure, which C may call for the duration of the call (:ref:`section 4.12 <sec-callbacks>`), or an external value; any other value is error 106. ``&null`` passes NULL
+     - not allowed: the prototype is error 205
    * - other pointers
      - an external value of the same pointer type; any other value is error 123. ``&null`` passes NULL
      - an external value. A NULL result fails
@@ -842,6 +850,85 @@ as that of ``localtime()`` is copied into the record immediately.
 A pointer that the program must retain, for example to release it
 later, is declared without a layout and is then an external
 value.
+
+.. _sec-callbacks:
+
+4.12 Pointers to functions
+--------------------------
+
+A parameter of pointer-to-function type accepts a Unicon
+procedure, which C then calls through the pointer. The following
+program sorts with ``qsort()`` from the C library and a Unicon
+comparison procedure:
+
+.. code-block:: unicon
+
+   $C
+   "c" {
+      void qsort(int base[], size_t n, size_t size,
+                 int (*cmp)(const int *a, const int *b))
+   }
+   $Cend
+
+   procedure main()
+      L := [31, 4, 15, 9, 26, 5]
+      qsort(L, *L, 4, by_last_digit)     # 4 is sizeof(int)
+      every writes(!L, " ")
+      write()
+   end
+
+   # by last digit, then by value
+   procedure by_last_digit(a, b)
+      return 0 ~= (a % 10 - b % 10) | a - b
+   end
+
+writes ``31 4 5 15 26 9``. The parameter is declared as in C,
+``T (*name)(params)`` or the equivalent ``T name(params)``; names
+are optional. Its result and parameters may use the types of
+:ref:`section 4.2 <sec-protos>`, except that it cannot declare
+``...`` or another pointer to a function, and cannot return an
+array. These raise error 205, as does a function returning a
+pointer to a function.
+
+The argument is a procedure, ``&null`` for NULL, or an external
+value, passed unchanged. Any other value raises error 106.
+
+On each call from C, C's arguments are converted to Unicon values
+as results are (:ref:`section 4.3 <sec-types>`), with two
+differences: a pointer to a number is passed as the number it
+points to, as for ``qsort()`` above, and a NULL pointer is passed
+as ``&null``. A struct passed by pointer is a record; when the
+procedure returns, the record's fields are written back to C's
+struct unless the parameter is ``const``. A field left ``&null``
+retains C's value.
+
+The procedure's result is converted for C as an argument of the
+function's result type would be. A string or struct pointer
+created for C remains valid until the call that passed the
+procedure returns. A procedure for a ``void`` function may fail;
+failure of any other procedure ends the call with error 205, ``a
+procedure that C called failed:`` followed by the procedure's
+name. A result of the wrong type raises error 101, 102, 103, 107
+or 123, as for an argument. A run-time error in the procedure
+terminates the program or, under ``&error``, is converted to
+failure at the point of the error, as elsewhere. After an error,
+further calls from C through the pointer return zero immediately,
+and the error is raised when C returns.
+
+The pointer is valid only until the call returns, and only on the
+calling thread; C must not retain it. A call through the pointer
+from another thread returns zero, and the outer call ends with
+error 205, ``C called a procedure from another thread:`` followed
+by the procedure's name. A build without concurrent threads does
+not make this check, and there C must not call through the pointer
+from another thread. A procedure called from C may itself
+call C with a procedure, to any depth, and ``errno`` is preserved
+across the callback.
+
+The thread, which is outside the run-time system for the duration
+of the call (:ref:`section 6 <sec-threads>`), re-enters it while
+the procedure runs and leaves it again when the procedure returns
+to C.
 
 .. _sec-arrays:
 
@@ -1385,8 +1472,8 @@ A ``.c`` file is searched for in the directory of the source
 file, then in the ``$include`` search path. In a header,
 ``extern``, ``inline``, ``__attribute__((...))`` and
 ``extern "C"``, before a prototype or as a guard, are ignored, and
-pointers to functions are
-not bound.
+a pointer to a function,
+or a function that returns one, is not bound.
 
 .. _sec-structlines:
 
@@ -2022,7 +2109,8 @@ prints:
 **The prototype parser.** The parser tokenizes the prototype and
 reads a result type, an optional name and the parameters. Each
 type is represented by a ``struct uffi_type``: a kind (void,
-integer, real, string, array, pointer), a size in bytes, and
+integer, real, string, array, pointer, struct, struct pointer,
+function pointer), a size in bytes, and
 flags for unsigned, real, ``const`` and ``_Bool``; a pointer also
 carries its type name. A struct with a layout is represented by a
 ``struct uffi_struct`` that lists each field's name, offset, size
@@ -2074,6 +2162,25 @@ has.
 words: a tag identifying values created by the interface, the
 address, and the address of the type name in the originating
 signature.
+
+**Pointers to functions.** For each procedure argument,
+``ffi_dispatch()`` creates a libffi closure from the parameter's
+signature, prepared when the function was loaded, and passes the
+closure's code address. When C invokes it, the closure's entry
+point saves ``errno``, passes the C arguments to
+``ffi_callback()`` in the run-time system, and stores the result
+in the form libffi requires, widening small integers to a full
+word. ``ffi_callback()`` verifies the thread, places the arguments
+on the tended list, and calls the procedure with
+``calliconproc()``, the routine also used to call signal handlers
+and pattern procedures. The first error is retained until the end
+of the call, and the closures are freed when the call returns.
+
+``calliconproc()`` allocates its instruction buffer on its own
+stack, so a callback that calls C with another procedure does not
+disturb the outer call's buffer. On return it restores the
+traceback's record of the current call, so an error after a
+callback produces a complete traceback.
 
 **Arrays.** An array block carries an element-kind word: 0 for
 plain arrays of words or doubles, otherwise the element size with
@@ -2276,10 +2383,6 @@ A prototype cannot express every C declaration. Most of the
 following restrictions can be avoided with a short C wrapper in a
 ``$C`` block, which Unicon calls in place of the function.
 
-**Pointers to functions.** A parameter cannot be a pointer to a
-function, so C cannot call Unicon procedures; ``qsort()`` cannot
-be given a Unicon comparison.
-
 **Array results.** A function that returns ``int *`` or
 ``double *`` must be declared to return ``void *``, and its
 elements are then not accessible from Unicon. Declared with its
@@ -2442,7 +2545,7 @@ and ``memset()`` writes far past the end of the array:
 12.1 The test suite
 -------------------
 
-The interface has 22 test programs with expected output. They
+The interface has 25 test programs with expected output. They
 use a common test library and are skipped, with a message, in a
 build without the interface.
 
@@ -2454,7 +2557,7 @@ build without the interface.
    * - ``ffitypes``
      - integers of every width at their limits, ``_Bool``, reals, mixed and ten-parameter calls, strings (UTF-8, NULL both ways), ``void``, extra arguments, generator arguments
    * - ``ffierrors``
-     - twenty-one bad prototypes and layouts with their reasons; wrong and out-of-range arguments
+     - twenty-five bad prototypes and layouts with their reasons; wrong and out-of-range arguments
    * - ``ffiptr``
      - typed pointers, NULL results, the wrong pointer type, ``void *`` both ways
    * - ``ffiarrays``
@@ -2475,6 +2578,12 @@ build without the interface.
      - ``...``: ``int`` and ``long long`` at their edges, reals, strings, NULL, ``[type, value]`` lists with promotions, typed pointers and ``sscanf()`` into an array and a list, wrong and out-of-range values
    * - ``ffistruct``
      - structs by value and by pointer, results, ``as``, ``const``, a field the struct does not list, ``char`` arrays, ``void *`` fields, a layout written by hand, wrong records and field values
+   * - ``fficallback``
+     - procedures as pointers to functions: ``qsort()``, every argument and result kind, struct pointers written back, NULL, nesting, a collection while C holds an array, failures and wrong results
+   * - ``fficbconcur``
+     - several threads in callbacks at the same time, each with its own results
+   * - ``fficbthread``
+     - a procedure called from a thread that C started
    * - ``ffilibc``
      - glibc and libm by file name, ``FILE *`` (Linux only)
    * - ``ffibare``, ``ffidotted``
@@ -2503,7 +2612,7 @@ lists; ``arrayq`` covers the message queue operators on arrays.
 12.2 Platforms
 --------------
 
-The 22 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
+The 25 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
 the distribution) under the interpreter and under the compiler
 (``unicon -C -fa``). The six example programs were built and run
 on the same system; their output appears in
@@ -2515,20 +2624,22 @@ FreeBSD, Haiku, Windows (UCRT64), arm64 under the thread stress
 job, and a thread sanitizer build. The macOS, BSD and Haiku jobs
 skip ``ffilibc``, which names glibc's libraries. The Windows jobs
 also skip ``cinline``, which requires the run-time entries
-described in :ref:`section 10 <sec-portability>`, and ``cerrors``,
-which runs the translator through ``sh``.
+described in :ref:`section 10 <sec-portability>`, ``cerrors``,
+which runs the translator through ``sh``, and ``fficbthread``,
+which starts a POSIX thread. Builds without threads skip
+``ffithreads``, ``ffithreadgc``, ``cthreadgc``, ``fficbthread`` and
+``fficbconcur``.
 
 .. _sec-future:
 
 13. Future work
 ===============
 
-**Callbacks.** libffi can create a C function pointer that calls
-into the program that created it (a closure). Such pointers would
-allow ``qsort()`` to take a Unicon comparison and GUI or audio
-libraries to call Unicon procedures. The Unicon code would then
-run on a stack owned by C, possibly on a thread not started by
-Unicon, which requires a design of its own.
+**Persistent callbacks.** GUI and audio libraries retain a
+function pointer and call it later, often from their own threads.
+Supporting them requires a pointer that remains valid until the
+program releases it, and a means of running the procedure on a
+Unicon thread, for example through a message queue.
 
 **Structure layouts.** Nested structs, numeric array fields and
 unions in a layout, and lists of records as arrays of structs.

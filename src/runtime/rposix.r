@@ -7535,26 +7535,38 @@ dptr make_host(struct hostent *hs,  dptr result)
  * Calling Icon from C
  */
 
+/*
+ * calliconproc_into(proc, args, nargs, result) calls proc with nargs
+ *  arguments and puts its result, not dereferenced, in *result, which the
+ *  caller tends.  It returns result, or NULL if proc failed.  Two threads
+ *  can be in it at once; calliconproc() returns a pointer that, under
+ *  iconc, the next call overwrites.
+ */
 #if COMPILER
-dptr calliconproc(struct descrip p, dptr args, int nargs)
+dptr calliconproc_into(struct descrip p, dptr args, int nargs, dptr result)
 {
    int i;
-   static struct descrip rv;
    struct descrip *cargs = calloc(nargs+1, sizeof(struct descrip));
    cargs[0] = p;
    for (i = 0; i < nargs; i++) cargs[i+1] = args[i];
-   i = invoke(nargs+1, cargs , &rv , (continuation)NULL);
+   i = invoke(nargs+1, cargs , result , (continuation)NULL);
    free(cargs);
    if (i == -2) /* success */
-      return &rv;
+      return result;
    return NULL; /* failure */
+}
+
+dptr calliconproc(struct descrip p, dptr args, int nargs)
+{
+   static struct descrip rv;
+   return calliconproc_into(p, args, nargs, &rv);
 }
 #else                                   /* COMPILER */
 
-/* No provision for resumption */
-#ifndef Concurrent
-word *callproc, callproc_ibuf[100];
-#endif                                  /* Concurrent */
+/*
+ * No provision for resumption.  The instructions are this call's own, so
+ * that the procedure can call C that calls Icon again.
+ */
 dptr calliconproc(struct descrip proc, dptr args, int nargs)
 {
    int i, off, retval;
@@ -7562,9 +7574,16 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    word *saved_sp;
    inst wp;
    dptr dp, ret = NULL;
+   dptr saved_xargp;
+   word saved_xnargs, saved_lastop;
+   word callproc[100];
    CURTSTATE_AND_CE();
 
    saved_sp = sp;
+   /* the caller's operation and arguments, for a traceback */
+   saved_xargp = xargp;
+   saved_xnargs = xnargs;
+   saved_lastop = lastop;
 
 #ifdef HP
    bcopy(&ipc, &saved_ipc, sizeof(ipc));
@@ -7572,7 +7591,7 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    saved_ipc = ipc;
 #endif                                  /* HP */
 
-   wp.opnd = callproc = callproc_ibuf;
+   wp.opnd = callproc;
    ipad(wp);  *wp.op++ = Op_Mark;   *wp.opnd++ = (2 + nargs+1)*2 * WordSize;
    ipad(wp);  *wp.op++ = Op_Copyd;  *wp.opnd++ = -(nargs+1);
    off = -nargs;
@@ -7611,8 +7630,21 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    ipc = saved_ipc;
 #endif
    sp = saved_sp;
+   xargp = saved_xargp;
+   xnargs = saved_xnargs;
+   lastop = saved_lastop;
 
    return ret;
+}
+
+dptr calliconproc_into(struct descrip proc, dptr args, int nargs,
+                       dptr result)
+{
+   dptr rp = calliconproc(proc, args, nargs);
+   if (rp == NULL)
+      return NULL;
+   *result = *rp;
+   return result;
 }
 #endif                                  /* !COMPILER */
 

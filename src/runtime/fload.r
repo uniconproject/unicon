@@ -1172,29 +1172,41 @@ int ffi_vararg(dptr dp, struct uffi_type *t, int *named)
  */
 
 /*
- * Strings that a call's struct arguments point to, freed after it.
+ * Memory that C may use until a call ends, such as the strings that
+ *  its struct arguments point to: freed after it.
  */
 struct ffi_mem {
    char **p;
    int n, max;
    };
 
-static char *ffi_keepstr(struct ffi_mem *m, dptr s)
+static char *ffi_keep(struct ffi_mem *m, char *p)
    {
-   char *p, **np;
+   char **np;
 
+   if (!p)
+      return NULL;
    if (m->n == m->max) {
       np = realloc(m->p, (m->max + 8) * sizeof(char *));
-      if (!np)
+      if (!np) {
+         free(p);
          return NULL;
+         }
       m->p = np;
       m->max += 8;
       }
+   return m->p[m->n++] = p;
+   }
+
+static char *ffi_keepstr(struct ffi_mem *m, dptr s)
+   {
+   char *p;
+
    if (!(p = malloc(StrLen(*s) + 1)))
       return NULL;
    memcpy(p, StrLoc(*s), StrLen(*s));
    p[StrLen(*s)] = '\0';
-   return m->p[m->n++] = p;
+   return ffi_keep(m, p);
    }
 
 static void ffi_freemem(struct ffi_mem *m)
@@ -1281,9 +1293,10 @@ static union block *ffi_recdesc(struct uffi_struct *st)
    }
 
 /*
- * ffi_structin -- fill the C struct st at buf, which is zeroed, from
- *  record *dp.  A field that is &null, or that the record does not
- *  have, stays 0.  Returns 0, or an error number with the offending
+ * ffi_structin -- fill the C struct st at buf from record *dp.  A field
+ *  that is &null, or that the record does not have, keeps what buf
+ *  holds: 0 for a new struct, C's value for one that C passed to a
+ *  procedure it called.  Returns 0, or an error number with the offending
  *  value in *bad.
  */
 static int ffi_structin(struct uffi_struct *st, dptr dp, char *buf,
@@ -1325,8 +1338,10 @@ static int ffi_structin(struct uffi_struct *st, dptr dp, char *buf,
                status = 103;
             else if (StrLen(v) >= f->size)
                status = 205;            /* too long for the array */
-            else
+            else {
                memcpy(p, StrLoc(v), StrLen(v));
+               p[StrLen(v)] = '\0';
+               }
             break;
          case UF_POINTER:
             if ((status = ffi_ptrarg(&f->type, &v, &u)) == 0)
@@ -1454,7 +1469,274 @@ static int ffi_mkstruct(struct uffi_struct *st, char *buf, dptr dp)
    return ffi_structout(st, buf, dp);
    }
 
+/*
+ * ffi_cvalue -- the Unicon value in *dp of a C value v of type t: a
+ *  result, or an argument of a call back into Unicon.  A struct passed
+ *  by value is at v->p; in a call back, a pointer to a number is the
+ *  number it points to.  Returns 0, -1 for a NULL pointer, or an error
+ *  number.
+ */
+static int ffi_cvalue(struct uffi_type *t, union uffi_value *v, dptr dp)
+   {
+   struct b_external *ex;
+   union uffi_value u;
+   word n;
+
+   *dp = nulldesc;
+   switch (t->kind) {
+      case UF_VOID:
+         return 0;
+      case UF_INT:
+         return ffi_mkint(t, v, dp);
+      case UF_REAL:
+         return ffi_mkreal(v->r, dp);
+      case UF_STRUCT:
+         return ffi_mkstruct(t->st, v->p, dp);
+      }
+   if (v->p == NULL)
+      return -1;
+   switch (t->kind) {
+      case UF_SPTR:
+         return ffi_mkstruct(t->st, v->p, dp);
+      case UF_STRING:
+         n = strlen((char *)v->p);
+         if (!(StrLoc(*dp) = alcstr((char *)v->p, n))) {
+            *dp = nulldesc;
+            return 306;
+            }
+         StrLen(*dp) = n;
+         return 0;
+      case UF_ARRAY:
+         ffi_getelem(t, v->p, 0, &u);
+         if (t->isreal)
+            return ffi_mkreal(u.r, dp);
+         if (t->isbool)
+            u.u = (u.u & 0xff) != 0;
+         return ffi_mkint(t, &u, dp);
+      default:                          /* UF_POINTER, UF_FUNC */
+         if (!(ex = alcextrnl(UFFI_EXWORDS)))
+            return 307;
+         ex->exdata[0] = (word)UFFI_MAGIC;
+         ex->exdata[1] = (word)v->p;
+         ex->exdata[2] = (word)t->tag;
+         dp->dword = D_External;
+         BlkLoc(*dp) = (union block *)ex;
+         return 0;
+      }
+   }
+
+/*
+ * Pointers to functions.  A procedure passed for one becomes a libffi
+ *  closure, which calls the procedure when C calls through it, on the
+ *  calling thread, until the call ends.
+ */
+struct ffi_cbcall {             /* one call that passes procedures */
+   struct ffi_mem *mem;         /* strings and structs that results need */
+   int status;                  /* the first error in a call back */
+   dptr errval;                 /* its offending value (tended) */
+   int otherthread;             /* a call back came from another thread */
+#ifdef Concurrent
+   pthread_t thread;
+#endif                                  /* Concurrent */
+   };
+
+struct ffi_cb {
+   struct ffi_cbcall *call;
+   dptr procp;                  /* the procedure, among the arguments */
+   };
+
+/*
+ * ffi_cresult -- the C value in *v of Unicon value *dp, the result of a
+ *  procedure that C called back, for type t: as for an argument, but
+ *  strings and structs live until the call ends.  A struct passed by
+ *  value is written where v->p points.  Returns 0 or an error number,
+ *  with the offending value in *bad.
+ */
+static int ffi_cresult(struct uffi_type *t, dptr dp, union uffi_value *v,
+                       struct ffi_mem *m, dptr bad)
+   {
+   tended struct descrip d;
+   char *p;
+
+   d = *dp;
+   *bad = d;
+   switch (t->kind) {
+      case UF_VOID:
+         return 0;
+      case UF_INT:
+         return ffi_int(t, &d, v);
+      case UF_REAL:
+         if (!cnv_c_dbl(&d, &v->r) || !ffi_realfits(t, v->r))
+            return 102;
+         return 0;
+      case UF_STRING:
+         v->p = NULL;
+         if (is:null(d))
+            return 0;
+         if (!cnv_str(&d, &d))
+            return 103;
+         if (!(v->p = ffi_keepstr(m, &d)))
+            return 307;
+         return 0;
+      case UF_STRUCT:
+         if (is:null(d))
+            return 0;
+         if (!ffi_isrec(t->st, &d))
+            return 107;
+         return ffi_structin(t->st, &d, v->p, m, bad);
+      case UF_SPTR:
+         v->p = NULL;
+         if (is:null(d))
+            return 0;
+         if (d.dword == D_External)
+            return ffi_ptrarg(t, &d, v);
+         if (!ffi_isrec(t->st, &d))
+            return 107;
+         if (!(p = ffi_keep(m, calloc(1, t->st->size))))
+            return 307;
+         v->p = p;
+         return ffi_structin(t->st, &d, p, m, bad);
+      default:                          /* UF_POINTER */
+         v->p = NULL;
+         if (is:null(d))
+            return 0;
+         return ffi_ptrarg(t, &d, v);
+      }
+   }
+
+/*
+ * ffi_callback -- the handler of a closure: call the procedure with the
+ *  C arguments and make its result C's.  An error, or a procedure that
+ *  fails when C wants a result, is noted for the end of the call, and
+ *  C then gets zeros from this call back and every later one.
+ */
+static int ffi_callback(void *data, struct uffi_sig *cb,
+                        union uffi_value *result, union uffi_value *args)
+   {
+   struct ffi_cb *c = data;
+   struct ffi_cbcall *k = c->call;
+   struct {
+      struct tend_desc *previous;
+      int num;
+      struct descrip d[UFFI_MAXARGS + 2];
+      } tv;
+   dptr rp, bad;
+   int i, n = cb->nargs, status = 0;
+
+#ifdef Concurrent
+   if (!pthread_equal(pthread_self(), k->thread)) {
+      k->otherthread = 1;
+      return -1;
+      }
+#endif                                  /* Concurrent */
+   if (k->status || k->otherthread)
+      return -1;
+   INC_NARTHREADS_CONTROLLED;
+   rtout_set(0);                        /* in while the procedure runs */
+   {
+   CURTSTATE_AND_CE();
+
+   /*
+    * d[0] is the result, d[1..n] the arguments and d[n+1] a bad value.
+    */
+   for (i = 0; i < n + 2; i++)
+      tv.d[i] = nulldesc;
+   tv.num = n + 2;
+   tv.previous = tend;
+   tend = (struct tend_desc *)&tv;
+   bad = &tv.d[n + 1];
+
+   for (i = 0; i < n && !status; i++)
+      if ((status = ffi_cvalue(&cb->args[i], &args[i], &tv.d[i + 1])) < 0)
+         status = 0;                    /* NULL is &null */
+   if (!status) {
+      rp = calliconproc_into(*c->procp, &tv.d[1], n, &tv.d[0]);
+      if (rp)
+         deref(rp, &tv.d[0]);
+      else if (cb->ret.kind != UF_VOID) {
+         status = -205;                 /* failed: named after the call */
+         *bad = *c->procp;
+         }
+      }
+   /*
+    * A struct that C passed by pointer gets the record's fields back.
+    */
+   for (i = 0; i < n && !status; i++)
+      if (cb->args[i].kind == UF_SPTR && !cb->args[i].isconst &&
+          args[i].p && ffi_isrec(cb->args[i].st, &tv.d[i + 1]))
+         status = ffi_structin(cb->args[i].st, &tv.d[i + 1], args[i].p,
+                               k->mem, bad);
+   if (!status)
+      status = ffi_cresult(&cb->ret, &tv.d[0], result, k->mem, bad);
+   if (status) {
+      k->status = status;
+      *k->errval = *bad;
+      }
+   tend = tv.previous;
+   }
+   rtout_set(RtoutCall);
+   DEC_NARTHREADS;
+   return status ? -1 : 0;
+   }
+
+/*
+ * ffi_cberror -- the error in *dp for a procedure that C called back
+ *  and that failed, or that C called from another thread: -205 with
+ *  the message as the offending value.
+ */
+static int ffi_cberror(char *msg, dptr proc, dptr dp)
+   {
+   char buf[256];
+   struct descrip name;
+   word n;
+
+   name = Blk(BlkLoc(*proc), Proc)->pname;
+   n = snprintf(buf, sizeof(buf), "%s: %.*s", msg,
+                (int)(StrLen(name) < 128 ? StrLen(name) : 128), StrLoc(name));
+   if (n < 0 || n >= (word)sizeof(buf))
+      n = strlen(buf);
+   if (!(StrLoc(*dp) = alcstr(buf, n))) {
+      *dp = nulldesc;
+      return 306;
+      }
+   StrLen(*dp) = n;
+   return -205;
+   }
+
+static int ffi_dispatch1(struct uffi_sig *sig, int argc, dptr argv);
+
+/*
+ * ffi_dispatch -- call through a prototype.  An argument [type, value]
+ *  after the parameters is replaced by its value for the call and put
+ *  back afterwards: a resumed call, and a traceback, see the arguments
+ *  as they were given.
+ */
 int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
+   {
+   struct {
+      struct tend_desc *previous;
+      int num;
+      struct descrip d[UFFI_MAXARGS];
+      } tv;
+   int i, n, status;
+   CURTSTATE_AND_CE();
+
+   n = argc < UFFI_MAXARGS ? argc : UFFI_MAXARGS;
+   if (!sig->variadic || n <= sig->nargs)
+      return ffi_dispatch1(sig, argc, argv);
+   for (i = sig->nargs; i < n; i++)
+      tv.d[i - sig->nargs] = argv[i + 1];
+   tv.num = n - sig->nargs;
+   tv.previous = tend;
+   tend = (struct tend_desc *)&tv;
+   status = ffi_dispatch1(sig, argc, argv);
+   for (i = sig->nargs; i < n; i++)
+      argv[i + 1] = tv.d[i - sig->nargs];
+   tend = tv.previous;
+   return status;
+   }
+
+static int ffi_dispatch1(struct uffi_sig *sig, int argc, dptr argv)
    {
    union uffi_value av[UFFI_MAXARGS], rv;
    struct uffi_type types[UFFI_MAXARGS];
@@ -1466,12 +1748,17 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    struct uffi_type *t;
    struct ffi_mem mem;
    char *rbuf = NULL;
-   tended struct descrip d;
-   int i, nall, cerr, cok, status = 0;
+   struct ffi_cbcall cbcall;
+   struct ffi_cb cbs[UFFI_MAXARGS];
+   void *closures[UFFI_MAXARGS];
+   tended struct descrip d, cberr;
+   int i, nall, cerr, cok, ncb = 0, status = 0;
    word n;
 
    mem.p = NULL;
    mem.n = mem.max = 0;
+   for (i = 0; i < UFFI_MAXARGS; i++)
+      closures[i] = NULL;
 
    /*
     * The arguments: one for each parameter, and for a function with
@@ -1573,6 +1860,20 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
                break;
             status = ffi_ptrarg(t, &d, &av[i]);
             break;
+         case UF_FUNC:
+            /*
+             * A procedure gets a closure below; C's own function
+             * pointers come as external values.
+             */
+            if (is:null(d))
+               break;
+            if (d.dword == D_External)
+               status = ffi_ptrarg(t, &d, &av[i]);
+            else if (d.dword == D_Proc)
+               ncb++;
+            else
+               status = 106;
+            break;
          case UF_SPTR:
          case UF_STRUCT:
             /*
@@ -1615,6 +1916,32 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
          goto done;
          }
       rv.p = rbuf;
+      }
+
+   /*
+    * Closures for procedures.
+    */
+   if (ncb) {
+      cbcall.mem = &mem;
+      cbcall.status = cbcall.otherthread = 0;
+      cberr = nulldesc;
+      cbcall.errval = &cberr;
+#ifdef Concurrent
+      cbcall.thread = pthread_self();
+#endif                                  /* Concurrent */
+      for (i = 0; i < sig->nargs; i++)
+         if (types[i].kind == UF_FUNC && i < argc &&
+             argv[i + 1].dword == D_Proc) {
+            cbs[i].call = &cbcall;
+            cbs[i].procp = &argv[i + 1];
+            closures[i] = uffi_closure(types[i].cb, ffi_callback, &cbs[i],
+                                       &av[i].p);
+            if (!closures[i]) {
+               status = 205;            /* libffi cannot make a closure */
+               argv[0] = argv[i + 1];
+               goto done;
+               }
+            }
       }
 
 #ifdef Arrays
@@ -1736,6 +2063,26 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
 #endif                                  /* Arrays */
 
    /*
+    * An error in a call back is the call's.
+    */
+   if (ncb && (cbcall.status || cbcall.otherthread)) {
+      for (i = 0; i < sig->nargs; i++)
+         if (closures[i])
+            break;
+      if (cbcall.otherthread)
+         status = ffi_cberror("C called a procedure from another thread",
+                              &argv[i + 1], &argv[0]);
+      else if (cbcall.status == -205)
+         status = ffi_cberror("a procedure that C called failed", &cberr,
+                              &argv[0]);
+      else {
+         status = cbcall.status;
+         argv[0] = cberr;
+         }
+      goto done;
+      }
+
+   /*
     * Copy arrays back into the lists or arrays they came from, and C
     * structs into their records.
     */
@@ -1757,62 +2104,9 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
          }
 
    /*
-    * The result.
+    * The result: a NULL pointer fails.
     */
-   t = &sig->ret;
-   switch (t->kind) {
-      case UF_VOID:
-         argv[0] = nulldesc;
-         break;
-      case UF_INT:
-         status = ffi_mkint(t, &rv, &argv[0]);
-         break;
-      case UF_REAL:
-         status = ffi_mkreal(rv.r, &argv[0]);
-         break;
-      case UF_STRING:
-         if (rv.p == NULL) {
-            status = -1;
-            break;
-            }
-         n = strlen((char *)rv.p);
-         StrLoc(argv[0]) = alcstr((char *)rv.p, n);
-         if (StrLoc(argv[0]) == NULL) {
-            argv[0] = nulldesc;
-            status = 306;
-            break;
-            }
-         StrLen(argv[0]) = n;
-         break;
-      case UF_STRUCT:
-         status = ffi_mkstruct(t->st, rbuf, &argv[0]);
-         break;
-      case UF_SPTR:
-         if (rv.p == NULL) {
-            status = -1;
-            break;
-            }
-         status = ffi_mkstruct(t->st, rv.p, &argv[0]);
-         break;
-      case UF_POINTER: {
-         struct b_external *ex;
-         if (rv.p == NULL) {
-            status = -1;
-            break;
-            }
-         ex = alcextrnl(UFFI_EXWORDS);
-         if (!ex) {
-            status = 307;
-            break;
-            }
-         ex->exdata[0] = (word)UFFI_MAGIC;
-         ex->exdata[1] = (word)rv.p;
-         ex->exdata[2] = (word)t->tag;
-         argv[0].dword = D_External;
-         BlkLoc(argv[0]) = (union block *)ex;
-         break;
-         }
-      }
+   status = ffi_cvalue(&sig->ret, &rv, &argv[0]);
 
 done:
    for (i = 0; i < nall; i++) {
@@ -1821,6 +2115,7 @@ done:
          offheap_hold(held[i], -1);
 #endif                                  /* Arrays */
       free(bufs[i]);
+      uffi_closure_free(closures[i]);
       if (named[i])
          free(types[i].tag);
       }
@@ -1839,7 +2134,7 @@ done:
 
 int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
    {
-     int i, status, (*func)(int,dptr);
+     int i, status, isproto, (*func)(int,dptr);
    struct b_proc *blk;
    struct descrip r;
    tended struct descrip p;
@@ -1854,8 +2149,9 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
    p = dargv[0];                        /* save proc for traceback */
    dargv[0] = nulldesc;                 /* set default return value */
 
+   isproto = blk->lnames[0].dword == 1; /* a C prototype binding */
 #ifdef HAVE_LIBFFI
-   if (blk->lnames[0].dword == 1)       /* a C prototype binding */
+   if (isproto)
       status = ffi_dispatch((struct uffi_sig *)blk->lnames[0].vword.sptr,
                             argc, dargv);
    else
@@ -1877,7 +2173,11 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
       Return;                           /* success */
       }
 
-   if (status < 0)
+   /*
+    * A prototype binding's error below -1 has its message as the
+    * offending value.
+    */
+   if (status == -1 || (status < 0 && !isproto))
       Fail;                             /* failure */
 
    if (is:null(r))
@@ -1889,7 +2189,7 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
 
 int glue(int argc, dptr dargv)
    {
-     int status, (*func)(int,dptr);
+     int status, isproto, (*func)(int,dptr);
    struct b_proc *blk;
    struct descrip r;
    tended struct descrip p;
@@ -1900,8 +2200,9 @@ int glue(int argc, dptr dargv)
    p = dargv[0];                        /* save proc for traceback */
    dargv[0] = nulldesc;                 /* set default return value */
 
+   isproto = blk->lnames[0].dword == 1; /* a C prototype binding */
 #ifdef HAVE_LIBFFI
-   if (blk->lnames[0].dword == 1)       /* a C prototype binding */
+   if (isproto)
       status = ffi_dispatch((struct uffi_sig *)blk->lnames[0].vword.sptr,
                             argc, dargv);
    else
@@ -1913,7 +2214,11 @@ int glue(int argc, dptr dargv)
 
    if (status == 0)
       Return;                           /* success */
-   if (status < 0)
+   /*
+    * A prototype binding's error below -1 has its message as the
+    * offending value.
+    */
+   if (status == -1 || (status < 0 && !isproto))
       Fail;                             /* failure */
 
    r = dargv[0];                        /* save result value */

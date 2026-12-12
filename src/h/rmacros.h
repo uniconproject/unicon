@@ -1007,8 +1007,6 @@
    #define maps3                (curtstate->Maps3)
 
    /* used in rposix.r */
-   #define callproc             (curtstate->Callproc)
-   #define callproc_ibuf        (curtstate->Callproc_Ibuf)
 
    #define pollctr              (curtstate->Pollctr)
 

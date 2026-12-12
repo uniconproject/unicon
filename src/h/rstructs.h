@@ -714,8 +714,6 @@ struct threadstate {
    char Maptab[256];
 
    /* used in rposix.r */
-   word *Callproc;
-   word Callproc_Ibuf[100];
 
 #ifdef PosixFns
    char Savedbuf[BUFSIZ];

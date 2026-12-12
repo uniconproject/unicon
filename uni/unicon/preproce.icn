@@ -1346,9 +1346,10 @@ procedure preproc_cblock(lines, cline, inc)
          ";": {
             c ||:= f; bol := &null
             if depth = 0 then {
-               # a header's prototypes, but not pointers to functions
-               if inc === "h" & not (header ? (tab(upto('(')) & move(1) &
-                                               tab(many(white)) | "" & ="*")) then
+               # a header's prototypes, but not one that returns a
+               # pointer to a function
+               if inc === "h" & not (header ? (tab(upto('('))\1 & move(1) &
+                                               (tab(many(white)) | "") & ="*")) then
                   stub ||:= preproc_cfunc(header,
                                          cline + 1 + preproc_clines(text[1:&pos]))
                start := 1

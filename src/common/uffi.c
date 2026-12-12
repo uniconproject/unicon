@@ -32,6 +32,9 @@
 #include <stdint.h>
 #include <errno.h>
 #include <time.h>
+#ifdef Concurrent
+#include <pthread.h>
+#endif                                  /* Concurrent */
 
 #ifdef HAVE_LIBFFI
 /*
@@ -58,11 +61,13 @@ struct pstate {
    int ntok, pos;
    char *err;
    int errlen;
+   int fnptr;           /* ptype1 saw a pointer to a function */
    };
 
 static int tokenize(struct pstate *ps, char *s);
 static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
                  char *name);
+static int pparams(struct pstate *ps, struct uffi_sig *sig, int iscallback);
 static int fail(struct pstate *ps, char *msg, char *arg);
 
 static int fail(struct pstate *ps, char *msg, char *arg)
@@ -156,11 +161,14 @@ static struct {
    {NULL, 0, 0}};
 
 /*
- * ptype -- parse one type, with an optional name after it (copied to
+ * ptype1 -- parse one type, with an optional name after it (copied to
  *  name when name is not NULL) and, for a parameter, an optional [n].
+ *  For a parameter that points to a function, "T (*name)(...)" or
+ *  "T name(...)", it parses up to the "(" of the function's parameters,
+ *  leaves the function's result type T in *t and sets ps->fnptr.
  */
-static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
-                 char *name)
+static int ptype1(struct pstate *ps, struct uffi_type *t, int isresult,
+                  char *name)
    {
    int nconst = 0, nsigned = 0, nunsigned = 0, nshort = 0, nlong = 0;
    int nint = 0, nchar = 0, nfloat = 0, ndouble = 0, nvoid = 0, nbool = 0;
@@ -222,14 +230,40 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
          stars++;
       ps->pos++;
       }
-   if (isalpha((unsigned char)*Peek(ps)) || *Peek(ps) == '_') {
+   if (Is(ps, "(") && ps->pos + 1 < ps->ntok &&
+       !strcmp(ps->tok[ps->pos + 1], "*")) {
+      /*
+       * A pointer to a function: "(*name)" and then its parameters.
+       */
+      if (isresult)
+         return fail(ps, "a function cannot return a pointer to a function",
+                     NULL);
+      ps->pos += 2;
+      if (isalpha((unsigned char)*Peek(ps)) || *Peek(ps) == '_') {
+         if (iskeyword(Peek(ps)))
+            return fail(ps, "unexpected", Peek(ps));
+         if (name)
+            strcpy(name, Peek(ps));
+         ps->pos++;
+         }
+      if (!Is(ps, ")"))
+         return fail(ps, ") expected", *Peek(ps) ? Peek(ps) : NULL);
+      ps->pos++;
+      if (!Is(ps, "("))
+         return fail(ps, "( expected", *Peek(ps) ? Peek(ps) : NULL);
+      ps->fnptr = 1;
+      }
+   else if (isalpha((unsigned char)*Peek(ps)) || *Peek(ps) == '_') {
       if (iskeyword(Peek(ps)))
          return fail(ps, "unexpected", Peek(ps));
       if (name)
          strcpy(name, Peek(ps));
       ps->pos++;
+      /* a parameter declared as a function is a pointer to one */
+      if (!isresult && Is(ps, "("))
+         ps->fnptr = 1;
       }
-   if (Is(ps, "[")) {
+   if (!ps->fnptr && Is(ps, "[")) {
       if (isresult)
          return fail(ps, "a function cannot return an array", NULL);
       ps->pos++;
@@ -400,6 +434,54 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
    }
 
 /*
+ * ptype -- parse one type as ptype1 does.  A pointer to a function gets
+ *  a prototype of its own, parsed here from its parameters.
+ */
+static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
+                 char *name)
+   {
+   struct uffi_sig *cb;
+   int k;
+
+   ps->fnptr = 0;
+   if (!ptype1(ps, t, isresult, name))
+      return 0;
+   if (!ps->fnptr)
+      return 1;
+   ps->fnptr = 0;
+   if (!(cb = calloc(1, sizeof(struct uffi_sig)))) {
+      free(t->tag);
+      return fail(ps, "out of memory", NULL);
+      }
+   cb->ret = *t;
+   memset(t, 0, sizeof(*t));
+   t->kind = UF_FUNC;
+   t->size = sizeof(void *);
+   t->cb = cb;
+   if (!(t->tag = strdup("void")))
+      goto bad;
+   if (!pparams(ps, cb, 1))
+      goto bad;
+   if (cb->ret.kind == UF_ARRAY) {
+      fail(ps, "a function that C calls back cannot return an array", NULL);
+      goto bad;
+      }
+   for (k = 0; k < cb->nargs; k++)
+      if (cb->args[k].kind == UF_FUNC) {
+         fail(ps, "a function that C calls back cannot take a function",
+              NULL);
+         goto bad;
+         }
+   return 1;
+
+bad:
+   uffi_free(cb);
+   free(t->tag);
+   memset(t, 0, sizeof(*t));
+   return 0;
+   }
+
+/*
  * pnum -- a number token into *v.
  */
 static int pnum(struct pstate *ps, long *v, char *what)
@@ -510,14 +592,66 @@ static int pstruct(struct pstate *ps, struct uffi_sig *sig)
    }
 
 /*
+ * pparams -- parse "(" parameters ")" into sig: none, "void", or a list
+ *  that may end with "...", which a function that C calls back cannot.
+ */
+static int pparams(struct pstate *ps, struct uffi_sig *sig, int iscallback)
+   {
+   if (!Is(ps, "("))
+      return fail(ps, "( expected", *Peek(ps) ? Peek(ps) : NULL);
+   ps->pos++;
+   if (Is(ps, "void") && ps->pos + 1 < ps->ntok &&
+       !strcmp(ps->tok[ps->pos + 1], ")"))
+      ps->pos++;
+   else if (!Is(ps, ")"))
+      for (;;) {
+         if (Is(ps, "...")) {
+            if (iscallback)
+               return fail(ps, "a function that C calls back cannot take ...",
+                           NULL);
+            if (sig->nargs == 0)
+               return fail(ps, "a parameter must come before ...", NULL);
+            sig->variadic = 1;
+            ps->pos++;
+            break;
+            }
+         if (sig->nargs >= UFFI_MAXARGS)
+            return fail(ps, "too many parameters", NULL);
+         if (!ptype(ps, &sig->args[sig->nargs], 0, NULL))
+            return 0;
+         if (sig->args[sig->nargs].kind == UF_VOID)
+            return fail(ps, "void parameter", NULL);
+         sig->nargs++;
+         if (Is(ps, ","))
+            ps->pos++;
+         else
+            break;
+         }
+   if (!Is(ps, ")"))
+      return fail(ps, ") expected", *Peek(ps) ? Peek(ps) : NULL);
+   ps->pos++;
+   return 1;
+   }
+
+/*
  * resolve -- give a struct passed by value, or a pointer to a struct,
- *  its layout.
+ *  its layout, and the types of a pointer to a function theirs.
  */
 static int resolve(struct pstate *ps, struct uffi_sig *sig,
                    struct uffi_type *t)
    {
    struct uffi_struct *st;
+   int i;
 
+   if (t->kind == UF_FUNC) {
+      /* the function's own types use the prototype's layouts */
+      if (!resolve(ps, sig, &t->cb->ret))
+         return 0;
+      for (i = 0; i < t->cb->nargs; i++)
+         if (!resolve(ps, sig, &t->cb->args[i]))
+            return 0;
+      return 1;
+      }
    if ((t->kind != UF_STRUCT && t->kind != UF_POINTER) || !t->tag)
       return 1;
    for (st = sig->structs; st; st = st->next)
@@ -564,50 +698,8 @@ struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen)
       goto bad;
    if (name[0])
       sig->name = strdup(name);
-   if (!Is(ps, "(")) {
-      fail(ps, "( expected", *Peek(ps) ? Peek(ps) : NULL);
+   if (!pparams(ps, sig, 0))
       goto bad;
-      }
-   ps->pos++;
-
-   /*
-    * Parameters: none, "void", or a list.
-    */
-   if (Is(ps, "void") && ps->pos + 1 < ps->ntok &&
-       !strcmp(ps->tok[ps->pos + 1], ")"))
-      ps->pos++;
-   else if (!Is(ps, ")"))
-      for (;;) {
-         if (Is(ps, "...")) {
-            if (sig->nargs == 0) {
-               fail(ps, "a parameter must come before ...", NULL);
-               goto bad;
-               }
-            sig->variadic = 1;
-            ps->pos++;
-            break;
-            }
-         if (sig->nargs >= UFFI_MAXARGS) {
-            fail(ps, "too many parameters", NULL);
-            goto bad;
-            }
-         if (!ptype(ps, &sig->args[sig->nargs], 0, NULL))
-            goto bad;
-         if (sig->args[sig->nargs].kind == UF_VOID) {
-            fail(ps, "void parameter", NULL);
-            goto bad;
-            }
-         sig->nargs++;
-         if (Is(ps, ","))
-            ps->pos++;
-         else
-            break;
-         }
-   if (!Is(ps, ")")) {
-      fail(ps, ") expected", *Peek(ps) ? Peek(ps) : NULL);
-      goto bad;
-      }
-   ps->pos++;
    /*
     * The layouts of structs that it takes or returns.
     */
@@ -708,6 +800,7 @@ int uffi_varargtype(char *type, struct uffi_type *t, char *errbuf, int errlen)
    free(ps);
    if (!ok) {
       free(t->tag);
+      uffi_free(t->cb);
       memset(t, 0, sizeof(*t));
       return 0;
       }
@@ -738,13 +831,16 @@ void uffi_free(struct uffi_sig *sig)
       return;
    free(sig->name);
    free(sig->ret.tag);
-   for (i = 0; i < sig->nargs; i++)
+   for (i = 0; i < sig->nargs; i++) {
       free(sig->args[i].tag);
+      uffi_free(sig->args[i].cb);
+      }
    while ((st = sig->structs) != NULL) {
       sig->structs = st->next;
       for (i = 0; i < st->nfields; i++) {
          free(st->fields[i].name);
          free(st->fields[i].type.tag);
+         uffi_free(st->fields[i].type.cb);
          }
       free(st->fields);
       free(st->tag);
@@ -882,6 +978,9 @@ int uffi_prep(struct uffi_sig *sig, char *errbuf, int errlen)
    for (i = -1; i < sig->nargs; i++) {
       struct uffi_type *t = i < 0 ? &sig->ret : &sig->args[i];
       if (t->kind == UF_STRUCT && !structtype(t->st, errbuf, errlen))
+         return -1;
+      if (t->kind == UF_FUNC && !t->cb->cif &&
+          uffi_prep(t->cb, errbuf, errlen) != 0)
          return -1;
       }
    c = calloc(1, sizeof(struct uffi_cif));
@@ -1023,6 +1122,157 @@ int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
    return 0;
    }
 
+/*
+ * Closures: C function pointers that call back into Unicon.
+ */
+struct uffi_closure {
+   ffi_closure *cl;
+   struct uffi_sig *cb;
+   uffi_handler handler;
+   void *data;
+   };
+
+/*
+ * fromc -- the C value of type t at p, widened as for a result.
+ */
+static void fromc(struct uffi_type *t, void *p, union uffi_value *v)
+   {
+   memset(v, 0, sizeof(*v));
+   switch (t->kind) {
+      case UF_REAL:
+         v->r = t->size == sizeof(float) ? *(float *)p : *(double *)p;
+         break;
+      case UF_INT:
+         switch (t->size) {
+            case 1: if (t->isunsigned) v->u = *(uint8_t *)p;
+                    else v->i = *(int8_t *)p; break;
+            case 2: if (t->isunsigned) v->u = *(uint16_t *)p;
+                    else v->i = *(int16_t *)p; break;
+            case 4: if (t->isunsigned) v->u = *(uint32_t *)p;
+                    else v->i = *(int32_t *)p; break;
+            default: if (t->isunsigned) v->u = *(uint64_t *)p;
+                     else v->i = *(int64_t *)p;
+            }
+         if (t->isbool)
+            v->u = (v->u & 0xff) != 0;
+         break;
+      case UF_STRUCT:
+         v->p = p;                      /* the struct itself */
+         break;
+      default:
+         v->p = *(void **)p;
+      }
+   }
+
+static void closure_entry(ffi_cif *cif, void *ret, void **args, void *user)
+   {
+   struct uffi_closure *c = user;
+   struct uffi_sig *cb = c->cb;
+   struct uffi_type *t = &cb->ret;
+   union uffi_value av[UFFI_MAXARGS], rv;
+   int i, saved = errno;
+
+   for (i = 0; i < cb->nargs; i++)
+      fromc(&cb->args[i], args[i], &av[i]);
+   memset(&rv, 0, sizeof(rv));
+   if (t->kind == UF_STRUCT) {
+      memset(ret, 0, t->st->size);
+      rv.p = ret;
+      }
+   if (c->handler(c->data, cb, &rv, av) != 0) {
+      if (t->kind == UF_STRUCT)
+         memset(ret, 0, t->st->size);
+      memset(&rv, 0, sizeof(rv));
+      }
+   switch (t->kind) {
+      case UF_VOID:
+      case UF_STRUCT:
+         break;
+      case UF_REAL:
+         if (t->size == sizeof(float))
+            *(float *)ret = (float)rv.r;
+         else
+            *(double *)ret = rv.r;
+         break;
+      case UF_INT:
+         /*
+          * libffi wants an integer result no wider than ffi_arg widened
+          * to an ffi_arg (on 32-bit systems, a 4-byte int or long too).
+          */
+         if (t->size < 8) {
+            if (t->isunsigned)
+               *(ffi_arg *)ret = (ffi_arg)rv.u;
+            else
+               *(ffi_sarg *)ret = (ffi_sarg)rv.i;
+            }
+         else if (t->isunsigned)
+            *(uint64_t *)ret = rv.u;
+         else
+            *(int64_t *)ret = rv.i;
+         break;
+      default:
+         *(void **)ret = rv.p;
+      }
+   errno = saved;
+   }
+
+#ifdef Concurrent
+/*
+ * libffi sets up its closure allocator on first use and checks that
+ * it did so without a lock, so the first allocation is made once,
+ * under pthread_once, before any thread makes its own.
+ */
+static pthread_once_t closure_once = PTHREAD_ONCE_INIT;
+
+static void closure_init(void)
+   {
+   void *fn;
+   ffi_closure *cl = ffi_closure_alloc(sizeof(ffi_closure), &fn);
+   if (cl)
+      ffi_closure_free(cl);
+   }
+#endif                                  /* Concurrent */
+
+/*
+ * uffi_closure -- a closure for prototype cb, whose C function pointer
+ *  goes in *fnp.  Returns NULL if libffi cannot make one.
+ */
+void *uffi_closure(struct uffi_sig *cb, uffi_handler handler, void *data,
+                   void **fnp)
+   {
+   struct uffi_closure *c;
+
+   *fnp = NULL;
+#ifdef Concurrent
+   pthread_once(&closure_once, closure_init);
+#endif                                  /* Concurrent */
+   if (!cb->cif || !(c = calloc(1, sizeof(struct uffi_closure))))
+      return NULL;
+   c->cb = cb;
+   c->handler = handler;
+   c->data = data;
+   c->cl = ffi_closure_alloc(sizeof(ffi_closure), fnp);
+   if (!c->cl || ffi_prep_closure_loc(c->cl,
+                                      &((struct uffi_cif *)cb->cif)->cif,
+                                      closure_entry, c, *fnp) != FFI_OK) {
+      if (c->cl)
+         ffi_closure_free(c->cl);
+      free(c);
+      *fnp = NULL;
+      return NULL;
+      }
+   return c;
+   }
+
+void uffi_closure_free(void *closure)
+   {
+   struct uffi_closure *c = closure;
+   if (!c)
+      return;
+   ffi_closure_free(c->cl);
+   free(c);
+   }
+
 #else                                   /* HAVE_LIBFFI */
 
 int uffi_prep(struct uffi_sig *sig, char *errbuf, int errlen)
@@ -1038,6 +1288,17 @@ int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
    memset(result, 0, sizeof(*result));
    *errp = 0;
    return -1;
+   }
+
+void *uffi_closure(struct uffi_sig *cb, uffi_handler handler, void *data,
+                   void **fnp)
+   {
+   *fnp = NULL;
+   return NULL;
+   }
+
+void uffi_closure_free(void *closure)
+   {
    }
 
 #endif                                  /* HAVE_LIBFFI */

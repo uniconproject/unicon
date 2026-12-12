@@ -1,0 +1,276 @@
+#
+# Pointers to functions: Unicon procedures that C calls back.
+#
+$C
+#include <stdlib.h>
+#include <string.h>
+
+struct point { double x, y; };
+struct tag { char name[8]; int n; };
+
+struct point (x, y)
+struct tag (name, n)
+
+double integrate(double (*f)(double), double a, double b, int n)
+{
+   double h = (b - a) / n, s = 0;
+   int i;
+   for (i = 0; i < n; i++)
+      s += f(a + (i + 0.5) * h);
+   return s * h;
+}
+
+void sort_ints(int a[], int n, int (*cmp)(const int *, const int *))
+{
+   qsort(a, n, sizeof(int), (int (*)(const void *, const void *))cmp);
+}
+
+int count_to(int n, void (*f)(int i, const char *s))
+{
+   static const char *names[] = {"one", "two", "three"};
+   int i;
+   for (i = 0; i < n && i < 3; i++)
+      f(i + 1, names[i]);
+   return i;
+}
+
+int total_len(int n, const char *name(int))
+{
+   int i, t = 0;
+   for (i = 0; i < n; i++) {
+      const char *s = name(i);
+      t += s ? (int)strlen(s) : -100;
+   }
+   return t;
+}
+
+double move_all(void (*f)(struct point *p))
+{
+   struct point a = {1, 2}, b = {3, 4};
+   f(&a);
+   f(&b);
+   return a.x + a.y + b.x + b.y;
+}
+
+int rename_tag(void (*f)(struct tag *t))
+{
+   struct tag t = {"abcdefg", 3};
+   f(&t);
+   return (int)strlen(t.name) * 10 + t.n;
+}
+
+struct point make(struct point (*mk)(int), int i)
+{
+   return mk(i);
+}
+
+void *token(void)
+{
+   static int t;
+   return &t;
+}
+
+int is_token(void *p)
+{
+   return p == token();
+}
+
+void *pass(void *(*f)(void *), void *p)
+{
+   return f(p);
+}
+
+int call_or(int (*f)(int), int x)
+{
+   return f ? f(x) : x;
+}
+
+unsigned char narrow(unsigned char (*f)(unsigned char), unsigned char x)
+{
+   return f(x);
+}
+
+float half(float (*f)(float), float x)
+{
+   return f(x) / 2;
+}
+
+int sum_after(int a[], int n, void (*f)(void))
+{
+   int i, s = 0;
+   f();
+   for (i = 0; i < n; i++)
+      s += a[i];
+   return s;
+}
+
+int twice(int (*f)(int), int x)
+{
+   return f(f(x));
+}
+
+int with2(int (*f)(int, int), int x, int y)
+{
+   return f(x, y);
+}
+$Cend
+
+record pt3(x, y, z)
+
+procedure main()
+   local L, A, e, i
+
+   write("integral ", round(integrate(square, 0, 3, 300)))
+   write("collecting ", round(integrate(collecting, 0, 3, 30)))
+
+   L := [5, 3, 9, 1, 7]
+   sort_ints(L, *L, compare)
+   every writes(!L, " "); write()
+   A := array(4, 0)
+   every i := 1 to 4 do A[i] := [10, -2, 33, 4][i]
+   sort_ints(A, *A, compare)
+   every writes(!A, " "); write()
+
+   write("counted ", count_to(5, show))
+   write("lengths ", total_len(3, word))
+   write("moved ", move_all(shift))
+   write("renamed ", rename_tag(shorten))
+   e := make(point_of, 7)
+   write(type(e), " ", e.x, " ", e.y)
+   write("same pointer ", is_token(pass(same, token())))
+   write("null fn ", call_or(&null, 5), " ", call_or(negate, 5))
+   write("nested ", with2(outer, 3, 4))
+   write("narrow ", narrow(inc_byte, 200))
+   write("float ", half(dbl, 1.5))
+
+   # a callback collects while C holds a small array
+   A := array(3, 2)
+   write("after collect ", sum_after(A, 3, garbage))
+
+   write(try(count_to, 1, "show"))
+   write(try(call_or, nope, 1))
+   write(try(narrow, inc_byte, 255))
+   write(try(call_or, bad_int, 1))
+   write(try(half, big, 1.0))
+   write(try(total_len, 2, bad_str))
+   write(try(make, bad_rec, 1))
+   write(try(twice, fails_second, 1))
+
+   # an error in the procedure that &error turns into failure
+   &error := 2
+   e := call_or(divzero, 1) | "failed"
+   write(if &error = 0 then "error " || &errornumber || ": " ||
+         image(&errorvalue) else e)
+   errorclear()
+   &error := 0
+   write("after errors ", call_or(negate, 2))
+end
+
+procedure round(x)
+   return integer(x * 1e6 + 0.5)
+end
+
+procedure try(f, a[])
+   local r
+   &error := 1
+   r := (f ! a) | "failed"
+   if &error = 0 then {
+      r := "error " || &errornumber || ": " ||
+           (image(string(&errorvalue)) | type(&errorvalue))
+      errorclear()
+      }
+   &error := 0
+   return r
+end
+
+procedure square(x)
+   return x * x
+end
+
+procedure collecting(x)
+   collect()
+   return x * x
+end
+
+procedure compare(a, b)
+   return a - b
+end
+
+procedure show(i, s)
+   write(i, " ", s)
+end
+
+procedure word(i)
+   return ["a", "bb", "ccc"][i + 1]
+end
+
+procedure shift(p)
+   p.x +:= 10
+   p.y := &null          # left as C had it
+end
+
+procedure shorten(t)
+   t.name := "xy"
+end
+
+procedure point_of(i)
+   return point(i, -i)
+end
+
+procedure same(p)
+   return p
+end
+
+procedure negate(x)
+   return -x
+end
+
+procedure outer(x, y)
+   return twice(inner, x) + y
+end
+
+procedure inner(x)
+   return x * 10
+end
+
+procedure inc_byte(x)
+   return x + 1
+end
+
+procedure dbl(x)
+   return x * 2
+end
+
+procedure garbage()
+   every 1 to 1000 do [1, 2, 3]
+   collect()
+end
+
+procedure nope(x)
+end
+
+procedure bad_int(x)
+   return "x"
+end
+
+procedure big(x)
+   return 1e300
+end
+
+procedure bad_str(i)
+   return []
+end
+
+procedure bad_rec(i)
+   return pt3(1, 2, 3)
+end
+
+procedure fails_second(x)
+   static n
+   /n := 0
+   if (n +:= 1) = 1 then return x
+end
+
+procedure divzero(x)
+   return x / 0
+end

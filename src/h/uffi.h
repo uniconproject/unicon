@@ -23,8 +23,10 @@
 #define UF_POINTER 5    /* any other pointer: an external value */
 #define UF_STRUCT  6    /* a struct with a layout, passed by value */
 #define UF_SPTR    7    /* a pointer to a struct with a layout: a record */
+#define UF_FUNC    8    /* a pointer to a function: a Unicon procedure */
 
 struct uffi_struct;
+struct uffi_sig;
 
 struct uffi_type {
    char kind;           /* UF_* */
@@ -35,6 +37,7 @@ struct uffi_type {
    char isbool;         /* _Bool: 0 or 1 */
    char *tag;           /* UF_POINTER: the type name, "void" for void * */
    struct uffi_struct *st;  /* UF_STRUCT, UF_SPTR: the layout */
+   struct uffi_sig *cb;     /* UF_FUNC: the function's own prototype */
    };
 
 /*
@@ -99,6 +102,19 @@ int uffi_varargtype(char *type, struct uffi_type *t, char *errbuf,
                     int errlen);
 void uffi_promote(struct uffi_type *t);
 void uffi_free(struct uffi_sig *sig);
+
+/*
+ * A closure: a C function pointer that calls handler(data, cb, &result,
+ *  args) with the arguments of a call through it, converted as for a
+ *  result.  The handler sets *result as for an argument (a struct
+ *  result is written where result->p points) and returns 0, or nonzero
+ *  for a result of zeros.  errno is kept across the handler.
+ */
+typedef int (*uffi_handler)(void *data, struct uffi_sig *cb,
+                            union uffi_value *result, union uffi_value *args);
+void *uffi_closure(struct uffi_sig *cb, uffi_handler handler, void *data,
+                   void **fnp);
+void uffi_closure_free(void *closure);
 int uffi_elemtype(char *type, struct uffi_type *t, char *errbuf,
                   int errlen);
 

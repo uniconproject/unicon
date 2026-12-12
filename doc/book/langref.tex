@@ -2806,10 +2806,17 @@ and a pointer argument is copied back after the call unless it is
 \texttt{const}. A structure result, or a pointer result (a NULL result
 fails), is a new record of the program's record type of that name, or
 one made for it. A structure passed by value must list every field. A
-prototype cannot take a
-pointer to a pointer filled in by C, or a pointer to a function, so C
-cannot call back into Unicon; a little C in a \$C block can wrap such
-a function. A \texttt{char *} result is copied up to its first NUL
+parameter that is a pointer to a function, as in \texttt{"void
+qsort(int[], size\_t, size\_t, int (*cmp)(const int *, const int
+*))"}, takes a procedure (or \&null, or an external value; error 106
+otherwise), which C may call until the call returns, on the calling
+thread only: C's arguments convert as results do, a pointer to a
+number is that number, a structure pointer is a record whose fields are
+written back, and the procedure's result converts as an argument; a
+procedure that fails where C wants a result, or that C calls from
+another thread, is error 205 when the call returns. A prototype cannot
+take a pointer to a pointer filled in by C; a little C in a \$C block
+can wrap such a function. A \texttt{char *} result is copied up to its first NUL
 byte and the pointer is forgotten. A function whose result the caller
 must free is declared to return \texttt{void *}; a C function
 \texttt{char *cstr(void *p) \{ return p; \}} in a \$C block reads its

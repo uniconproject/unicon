@@ -1017,6 +1017,8 @@ struct b_tvsubs *alcsubs        (word len,word pos,dptr var);
 #endif                                  /* MultiProgram */
 int     bfunc           (void);
 dptr    calliconproc    (struct descrip proc, dptr args, int nargs);
+dptr    calliconproc_into (struct descrip proc, dptr args, int nargs,
+                          dptr result);
 long    ckadd           (long i, long j);
 long    ckmul           (long i, long j);
 long    cksub           (long i, long j);

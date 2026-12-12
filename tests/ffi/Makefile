@@ -24,8 +24,8 @@ SKIP+=ffilibc
 endif
 # On Windows, C in $C reaches the runtime only through icall.c's table,
 # which has no IListVal or RListVal yet (cinline), and cerrors runs the
-# translator through sh.
-WINSKIP=cinline cerrors
+# translator through sh; fficbthread starts a POSIX thread in C.
+WINSKIP=cinline cerrors fficbthread
 
 # cplusplus is C++ in $C, translated with CC set to the C++ compiler:
 # the system's c++ unless CXX is given (make's own default is g++).
@@ -45,7 +45,7 @@ endif
 cplusplus: override UC := CC="$(CXX)" $(UC)
 
 ifeq ($(shell $(UC) -features | grep -o "concurrent threads"),)
-SKIP+=ffithreads ffithreadgc cthreadgc
+SKIP+=ffithreads ffithreadgc cthreadgc fficbthread fficbconcur
 endif
 else
 skip:

@@ -4,6 +4,25 @@
 # helper rule listed first in a suite Makefile cannot steal the goal.
 .DEFAULT_GOAL := Test
 
+# A test that never ends must not hold up the rest, or a CI job until the
+# job's own limit: each test runs under timeout (gtimeout from Homebrew's
+# coreutils) where there is one, and one that is stopped fails with what
+# it had written.  --foreground, where timeout has it, leaves the test in
+# this process group, so that one reading a terminal is not stopped for
+# reading it from the background.  Not on MS Windows, where a timeout
+# found on the PATH may be the system's, which only waits.
+TEST_LIMIT ?= 600
+ifndef TEST_TIMEOUT
+TEST_TIMEOUT :=
+ifneq ($(TOS),Windows)
+TEST_TIMEOUT := $(shell for t in timeout gtimeout; do \
+   if $$t --foreground 1 true >/dev/null 2>&1; then \
+      echo $$t --foreground $(TEST_LIMIT); break; \
+   elif $$t 1 true >/dev/null 2>&1; then \
+      echo $$t $(TEST_LIMIT); break; fi; done)
+endif
+endif
+
 # Do the tests (Summary is a separate target; list as Test: DoTest Summary in each suite Makefile)
 DoTest: clean TestHdr $(TARGETS)
 
@@ -99,8 +118,8 @@ endif
 	-@$E -n "[Testing $@]... "
 	@$(UC) $(UFLAGS) $<
 	@if [ -f data/$@.dat ] ; then \
-	$(TEST_ENV) ./$@ < data/$@.dat  > local/$@.out 2>&1; \
-	else $(TEST_ENV) ./$@ > local/$@.out 2>&1; fi || true
+	$(TEST_ENV) $(TEST_TIMEOUT) ./$@ < data/$@.dat  > local/$@.out 2>&1; \
+	else $(TEST_ENV) $(TEST_TIMEOUT) ./$@ > local/$@.out 2>&1; fi || true
 	@tr -d '\r' < local/$@.out > local/$@.nr; \
 	if [ x$(EXE) = x.exe ] && [ -z "$(NOWSTD)" ] && [ -f stand/$@.wstd ] ; then \
 	diff -wq stand/$@.wstd local/$@.nr >/dev/null; \

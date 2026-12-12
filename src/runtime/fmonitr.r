@@ -139,7 +139,7 @@ void assign_event_functions(struct progstate *p, struct descrip cs)
       p->Cnvstr = cnv_str_1;
       p->Cnvtcset = cnv_tcset_1;
       p->Cnvtstr = cnv_tstr_1;
-#ifdef PatternTypexb
+#ifdef PatternType
       p->Cnvpattern = cnv_pattern_1;
 #endif                                  /* PatternType */
       }
@@ -169,6 +169,9 @@ void assign_event_functions(struct progstate *p, struct descrip cs)
        Testb((word)ToAscii(E_PatFail), cs) ||
        Testb((word)ToAscii(E_PatMatch), cs) ||
        Testb((word)ToAscii(E_PatArg), cs) ||
+       Testb((word)ToAscii(E_PatVal), cs) ||
+       Testb((word)ToAscii(E_PatPush), cs) ||
+       Testb((word)ToAscii(E_PatPop), cs) ||
        Testb((word)ToAscii(E_PelemAttempt), cs) ||
        Testb((word)ToAscii(E_PelemMatch), cs) ||
        Testb((word)ToAscii(E_PelemFail), cs) ||
@@ -336,12 +339,17 @@ function{0,1} EvGet(cs,vmask,flag)
             }
 
 #if E_Cofail || E_Coret
-         switch(*StrLoc(curpstate->eventcode)) {
-         case E_Cofail: case E_Coret: {
-            if (BlkD(curpstate->eventsource,Coexpr)->id == 1) {
+         /*
+          * The main co-expression leaving the program is its end, not a
+          * switch within it.  When main fails that comes after E_Exit, so
+          * EvGet fails.  When main returns it comes before, so EvGet goes
+          * on to the E_Exit.
+          */
+         if (BlkD(curpstate->eventsource,Coexpr)->id == 1) {
+            if (*StrLoc(curpstate->eventcode) == E_Cofail)
                fail;
-               }
-            }
+            if (*StrLoc(curpstate->eventcode) == E_Coret)
+               continue;
             }
 #endif                                  /* E_Cofail || E_Coret */
 
@@ -433,7 +441,14 @@ void EVVariable(dptr dx, int eventcode)
       /*
        * we are dereferencing a result, glbl_argp is not the procedure.
        * is this a stable state to leave the TP in?
+       *
+       * With no procedure there is no name to give the variable; the
+       * empty string says so, where the last event's value would not.
        */
+      parent->eventval = emptystr;
+      if (!is:null(curpstate->valuemask) &&
+          (invaluemask(curpstate, eventcode, &(parent->eventval)) != Succeeded))
+         return;
       actparent(eventcode);
       return;
       }

@@ -850,9 +850,8 @@ the array is the value of the first element of the list.
 %% integer value that may be assigned to)?
 %%        A descriptor is built by calling struct_var
 %% What happens when a real value is assigned to an integer array and vice-versa?
-%%        The code for the assignment operator checks the type of the header block
-%%        to see if it's an array. If so it converts the array to a list of the
-%%        type changes.
+%%        The value is converted to the array's type if it can be; only if it
+%%        cannot is the array converted to a list (see below).
 %% What do array slices do?
 %%
 %% Does the garbage collector need to know about arrays? I suspect yes
@@ -906,46 +905,57 @@ The only change to the diagram above will be that the null pointer in the
 \texttt{dims} field will be replaced by a pointer to another intarray block
 that contains each of the values $dimen_1$ \dots $dimen_n$.
 
-Provided that the elements in the array are only assigned values of the
-same initial type, they will stay together in one contiguous block and
-enjoy the benefits of faster access. If a value of a different type is
-assigned or an array element is deleted, or the array is extended (by
-\texttt{push} or \texttt{put}) the runtime system converts the array into a
-conventional list. The code extract to convert an integer array to a list
-(taken from the \texttt{asgn} operator) is below.  In the extract,
-\texttt{x} is a descriptor that points to the array element and \texttt{y}
-is a descriptor that points to the new value.
+An assignment to an element keeps the array in its one contiguous block,
+with its faster access, whenever the new value converts to the array's
+element type. A real array takes any value that converts to a real, so
+after
+
+\iconline{a := array(3, 0.0); a[1] := 5; a[2] := "7"}
+
+\noindent \texttt{a[1]} is \texttt{5.0} and \texttt{a[2]} is
+\texttt{7.0}. An integer array takes any value that converts exactly to
+an integer that fits in a word, so \texttt{"3"} is stored as \texttt{3};
+a real, even \texttt{4.0}, does not convert, and neither does a large
+integer. When the new value does not convert, or an array element is
+deleted, or the array is extended (by \texttt{push} or \texttt{put}), the
+runtime system converts the array into a conventional list, and the new
+value is stored as it is. The code extract for an integer array (taken
+from \texttt{array\_asgn()}, which the \texttt{asgn} operator calls) is
+below. In the extract, \texttt{dest} is a descriptor that points to the
+array element and \texttt{src} is a descriptor that points to the new
+value; \texttt{xlist} is the array's list header, locked while the
+assignment runs.
 
 \begin{iconcode}
-if (BlkD(x,Intarray)->title==T\_Intarray)\{\\
-\>C\_integer ii;\\
-\>if (cnv:(exact)C\_integer(y, ii)) \\
-\>\> *((word *)VarLoc(x) + Offset(x)) = ii;\\
-\>else\{ /* y is not integer, try to convert the intarray to list*/\\
-\>\>   tended struct b\_list *xlist= BlkD(x, Intarray)->listp;\\
-\>\>   tended struct descrip dlist;\\
-\>\>   word i;\\
-\>\>   \\
-\>\>   i = (Offset(x)*sizeof(word)-sizeof(struct b\_intarray)+\\
-\>\>  sizeof(word)) / sizeof(word);\\
-\>\>   \\
-\>\>   dlist.vword.bptr = (union block *) xlist;\\
-\>\>   dlist.dword = D\_List;		     \\
-\>\>   if (arraytolist(\&dlist)!=Succeeded) fail;\\
-\>\>   \\
-\>\>   /* \\
-\>\>   * assuming the new list has one lelem block only, \\
-\>\>   * i should be in the first block. no need to loop \\
-\>\>   * through several blocks\\
-\>\>   */\\
-\>\>\\
-\>\>   *(dptr)(\&xlist->listhead->Lelem.lslots[i]) = y;\\
-\>  \}\\
-\}
+C\_integer ii;\\
+\\
+stored = 0;\\
+if (xlist->listtail == NULL) \{\\
+\>if (cnv:(exact)C\_integer(*src, ii)) \{\\
+\>\>*((word *)VarLoc(*dest) + Offset(*dest)) = ii;\\
+\>\>stored = 1;\\
+\>\>\}\\
+\>\}\\
+\\
+if (!stored) \{ /* src does not convert: make the array a list */\\
+\>dlist.vword.bptr = (union block *) xlist;\\
+\>dlist.dword = D\_List;\\
+\>if (arraytolist(\&dlist) != Succeeded) \{\\
+\>\>MUTEX\_UNLOCKBLK(xlist, "asgn: unlock list");\\
+\>\>return Failed;\\
+\>\>\}\\
+\>xlist = (struct b\_list *)dlist.vword.bptr;\\
+\>/*\\
+\>\ * assuming the new list has one lelem block only,\\
+\>\ * i should be in the first block. no need to loop\\
+\>\ * through several blocks\\
+\>\ */\\
+\>*(dptr)(\&xlist->listhead->Lelem.lslots[i]) = *src;\\
+\>\}
 \end{iconcode}
 
-The code to convert an array of real values is very similar to the code for
-integer arrays.
+The code for an array of real values is very similar, with
+\texttt{cnv:C\_double()} in place of the exact integer conversion.
 
 \bigskip\bigskip
 \textsc{Retrospective}: The structures used for implementing lists are

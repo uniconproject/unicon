@@ -665,7 +665,6 @@ int handle_misc(wdp wd, wbp w)
 {
    XEvent event;
    Window evwin;
-   static int presscount = 0;
    wbp wb, dying;
    wsp ws;
    wbp held = NULL;
@@ -861,7 +860,7 @@ int handle_misc(wdp wd, wbp w)
             handle_keypress(wb, (XKeyEvent *)&event);
             break;
          case ButtonPress:
-            presscount++;
+            ATOMIC_ADD(wd->presscount, 1);
             handle_mouse(wb, (XButtonEvent *)&event);
 #ifdef Graphics3D
             if (wb->context->is_3D && wb->context->app_use_selection3D){
@@ -872,11 +871,12 @@ int handle_misc(wdp wd, wbp w)
 #endif                                  /* Graphics3D */
             break;
          case ButtonRelease:
-            if (--presscount < 0) presscount = 0;
+            if (ATOMIC_ADD(wd->presscount, -1) <= 0)
+               ATOMIC_STORE(wd->presscount, 0);
             handle_mouse(wb, (XButtonEvent *)&event);
             break;
          case MotionNotify:
-            if (presscount || wb->window->inputmask)
+            if (ATOMIC_LOAD(wd->presscount) || wb->window->inputmask)
                handle_mouse(wb, (XButtonEvent *)&event);
             break;
          case NoExpose:
@@ -888,16 +888,24 @@ int handle_misc(wdp wd, wbp w)
                }
             release_held();
             continue;
+         /*
+          * The window's owner may be in wmap() or wait_exposed(), setting
+          * its size or waiting for it to show: winrsc_lock() orders them.
+          */
          case UnmapNotify:
+            winrsc_lock();
             wb->window->iconic = IconicState;
+            winrsc_unlock();
             release_held();
             continue;
          case MapNotify:
+            winrsc_lock();
             if ((ws->width != DisplayWidth(wd->display, wd->screen)) ||
                 (ws->height != DisplayHeight(wd->display, wd->screen)))
                ws->iconic = NormalState;
             else
                ws->iconic = MaximizedState;
+            winrsc_unlock();
             release_held();
             continue;
          case ConfigureNotify:
@@ -1409,6 +1417,11 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
 #ifdef Graphics3D
    wc->is_3D = ws->is_3D = is_3d;
    if (is_3d) {
+      /* the defaults come first: the attributes below change them */
+      if (init_3dcontext(wc) == Failed) {
+         *err_index = -2;
+         return NULL;
+         }
       /* create an empty list for list of function calls */
       if (create_display_list(w, 40000) == Failed) {
          *err_index = -2;
@@ -1425,6 +1438,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
        *  except "display=" attribute, which is done earlier
        */
       if((StrLen(attr[i])<9)||strncmp(StrLoc(attr[i]),"display=",8)) {
+         attrrslt = nulldesc;
          switch (wattrib((wbp) w, StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
                          answer, sizeof answer)) {
          case RunError:
@@ -1436,6 +1450,8 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
             set_errortext(145);
             return NULL;
             }
+         wattrib_drop(StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
+                      answer);
          }
       }
    if (ws->windowlabel == NULL) {
@@ -1544,12 +1560,21 @@ static void setclasshints(wbp w)
  * for an event that may never come, handle what is pending and look
  * again every few milliseconds.
  */
+static int is_iconic(wsp ws)
+   {
+   int r;
+   winrsc_lock();                       /* handle_misc() sets iconic */
+   r = (ws->iconic == IconicState);
+   winrsc_unlock();
+   return r;
+   }
+
 static int wait_exposed(wbp w)
    {
    wsp ws = w->window;
    wdp wd = ws->display;
 
-   while (!ISEXPOSED(w) && (ws->iconic != IconicState || ws->iconwin)) {
+   while (!ISEXPOSED(w) && (!is_iconic(ws) || ws->iconwin)) {
 #ifdef Concurrent
       if (handle_misc(wd, NULL) == -1) return -1;
       if (!ISEXPOSED(w))
@@ -1861,8 +1886,10 @@ int wmap(wbp w)
       }
 
    XGetWindowAttributes(stddpy, stdwin, &attrs);
+   winrsc_lock();                       /* handle_misc() reads the size */
    ws->width = attrs.width;
    ws->height = attrs.height;
+   winrsc_unlock();
    if (!resizePixmap(w, ws->width, ws->height)) {
       set_errortext(144);
       return Failed;

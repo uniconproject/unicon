@@ -3598,6 +3598,41 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
          deref_fld(recloc);
       }
    setloc(fld);
+
+   /*
+    * Make sure the operand is a record before its block is read, as
+    *  field_ref() does: error 107, as in the interpreter.
+    */
+   cur_symtyps = n->symtyps;
+   if (eval_is(rec_typ, 0) & MaybeFalse) {
+      struct code *lbl = alc_lbl("is record", 0);
+      cd_add(lbl);
+      cur_fnc->cursor = lbl->prev;        /* code goes before label */
+      cd = NewCode(2);
+      cd->cd_id = C_If;
+      cd1 = alc_ary(3);
+      cd1->ElemTyp(0) = A_Str;
+      cd1->Str(0) =                  "(";
+      cd1->ElemTyp(1) = A_ValLoc;
+      cd1->ValLoc(1) =               recloc;
+      cd1->ElemTyp(2) = A_Str;
+      cd1->Str(2) =                  ").dword == D_Record";
+      cd->Cond = cd1;
+      cd->ThenStmt = mk_goto(lbl);
+      cd_add(cd);
+      cd = alc_ary(3);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =                   "err_msg(107, &";
+      cd->ElemTyp(1) = A_ValLoc;
+      cd->ValLoc(1) =                recloc;
+      cd->ElemTyp(2) = A_Str;
+      cd->Str(2) =                   ");";
+      cd_add(cd);
+      if (err_conv)
+         cd_add(sig_cd(on_failure, cur_fnc));
+      cur_fnc->cursor = lbl;
+      }
+
    if (n == apply_fld)
       apply_rec_loc = apply_keep_rec(recloc);
 

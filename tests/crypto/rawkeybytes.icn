@@ -1,0 +1,38 @@
+#
+# open(bytes, "er") takes the bytes as the key: a zero byte or a
+# leading ~/ is part of the key, not a file name.
+#
+
+procedure main()
+   local k
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+
+   every k := "\x00" || repl("k", 31) | "~/" || repl("k", 30) |
+              repl("k", 15) || "\x00" || repl("k", 16) do {
+      write(image(k[1:4]), " key: ", roundtrip(k, k))
+      k[-1] := "j"
+      write(image(k[1:4]), " other key: ", roundtrip(k, k[1:-1] || "k"))
+      }
+   write("open(\"a\\x00b\"): ",
+         (open("a\x00b") & "opened") | &errortext)
+end
+
+# Encrypt with key bytes k1, decrypt with key bytes k2.
+procedure roundtrip(k1, k2)
+   local ky, c, ct, pt
+   ky := open(k1, "er") | return "open failed: " || &errortext
+   c := open(ky, "e", "op=encrypt") | stop(&errortext)
+   write(c, "hello")
+   ct := read(c)
+   close(c)
+   close(ky)
+   ky := open(k2, "er") | return "open failed: " || &errortext
+   c := open(ky, "e", "op=decrypt") | stop(&errortext)
+   write(c, ct)
+   pt := read(c) | "no plaintext"
+   close(c)
+   close(ky)
+   return pt
+end

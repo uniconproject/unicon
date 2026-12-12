@@ -1372,8 +1372,21 @@ struct b_coexpr *topact(struct b_coexpr *ce)
 #ifdef MultiProgram
    if (ce->program == curtstate->c->program){
 #endif                                  /* MultiProgram */
-      if (abp->nactivators == 0)
+      if (abp != NULL && abp->nactivators == 0)
          abp = abp->astk_nxt;
+      if (abp == NULL) {
+         /*
+          * No co-expression of its own program has activated ce, or all
+          * that did have been returned to.  That is the main co-expression
+          * of a loaded program: mt_activate() counts no activator for it,
+          * and it returns to its parent's &main, as popact() has it.
+          */
+#ifdef MultiProgram
+         if (ce->program->parent != NULL)
+            return BlkD(ce->program->parent->K_main, Coexpr);
+#endif                                  /* MultiProgram */
+         return ce;
+         }
       return abp->arec[abp->nactivators-1].activator;
 #ifdef MultiProgram
        }
@@ -1448,7 +1461,7 @@ int findloc(word *ipc_in)
       return 0;
    ipc_offset = DiffPtrs((char *)ipc_in,(char *)code);
    base = ilines;
-   size = DiffPtrs((char *)elines,(char *)ilines) / sizeof(struct ipc_line *);
+   size = DiffPtrs((char *)elines,(char *)ilines) / sizeof(struct ipc_line);
    while (size > 1) {
       if (ipc_offset >= base[size / two].ipc_saved) {
          base = &base[size / two];
@@ -1480,7 +1493,7 @@ int findloc_p(word *ipc_in, struct progstate *prog)
       return 0;
    ipc_offset = DiffPtrs((char *)ipc_in,(char *)prog->Code);
    base = prog->Ilines;
-   size = DiffPtrs((char *)prog->Elines,(char *)prog->Ilines) / sizeof(struct ipc_line *);
+   size = DiffPtrs((char *)prog->Elines,(char *)prog->Ilines) / sizeof(struct ipc_line);
    while (size > 1) {
       if (ipc_offset >= base[size / 2].ipc_saved) {
          base = &base[size / 2];
@@ -1512,7 +1525,7 @@ int findipc(int line)
                            by a constant that is a power of two ... */
 
    base = ilines;
-   size = DiffPtrs((char *)elines,(char *)ilines) / sizeof(struct ipc_line *);
+   size = DiffPtrs((char *)elines,(char *)ilines) / sizeof(struct ipc_line);
    while (size > 1) {
       if (line >= base[size / two].line) {
          base = &base[size / two];
@@ -1578,7 +1591,7 @@ int findipc(int line)
       return 0;
    ipc_offset = DiffPtrs((char *)ipc_in,(char *)code);
    base = ilines;
-   size = DiffPtrs((char *)elines,(char *)ilines) / sizeof(struct ipc_line *);
+   size = DiffPtrs((char *)elines,(char *)ilines) / sizeof(struct ipc_line);
    while (size > 1) {
       if (ipc_offset >= base[size / two].ipc_saved) {
          base = &base[size / two];
@@ -2761,6 +2774,15 @@ int getimage(dptr dp1, dptr dp2)
       record: {
          long size;
          /*
+          * o.A, o seen as its superclass A, is a record of the type
+          *  stubrec; its image is that of o.
+          */
+         if (BlkD(source,Record)->recdesc == (union block *)stubrec) {
+            tended struct descrip obj;
+            obj = BlkD(source,Record)->fields[0];
+            return getimage(&obj, dp2);
+            }
+         /*
           * Produce:
           *  "record name_m(n)" -- under construction
           * where n is the number of fields.
@@ -3182,6 +3204,7 @@ void varargs(dptr argp, int nargs, dptr rslt)
    {
    tended struct b_list *hp;
    tended struct b_lelem *bp; /* deref() can alloc, needs to be tended. */
+   tended struct descrip v;
    register word i;
 
    /*
@@ -3191,10 +3214,13 @@ void varargs(dptr argp, int nargs, dptr rslt)
    bp = Blk(hp->listhead, Lelem);
 
    /*
-    * Copy the arguments into the list
+    * Copy the arguments into the list.  A collection can move bp while
+    *  deref() waits for a shared table's lock, so deref into v.
     */
-   for (i = 0; i < nargs; i++)
-      deref(&argp[i], &bp->lslots[i]);
+   for (i = 0; i < nargs; i++) {
+      deref(&argp[i], &v);
+      bp->lslots[i] = v;
+      }
 
    rslt->dword = D_List;
    rslt->vword.bptr = (union block *) hp;

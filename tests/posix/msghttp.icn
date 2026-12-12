@@ -1,0 +1,43 @@
+#
+# msghttp.icn -- what an HTTP messaging file reports when the server
+# answers badly: the reply's code and reason, or the library's own code
+# (900 and up) with a reason that says what went wrong.
+#
+# One process plays both sides: the request is written when open()
+# returns, so a listener can take it before the client asks for the
+# reply.
+#
+
+global port
+
+procedure main()
+   port := 5361
+   ask("a good reply", "HTTP/1.0 200 Fine\r\nContent-Length: 2\r\n\r\nhi")
+   ask("no reply", &null)
+   ask("a bad status line", "HTTP/1.1 xyz\r\n\r\n")
+   ask("half a status line", "HTTP/")
+end
+
+# ask -- send a request to a server that answers with reply (or hangs
+# up without a word if reply is null), and show what the client sees.
+procedure ask(what, reply)
+   local l, c, f, s, code
+
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   f := open("http://127.0.0.1:" || port || "/x", "m") |
+      stop(what, ": open: ", &errortext)
+   *select(l, 5000) > 0 | stop(what, ": no connection")
+   c := l
+   # Read the request up to its blank line, then answer.
+   while s := read(c) do
+      if s == ("" | "\r") then break
+   writes(c, \reply)
+   close(c)
+
+   code := f["Status-Code"]
+   write(what, ": ", code, " ", image(f["Reason-Phrase"]))
+   if code < 900 then write("   body ", image(read(f)) | "none")
+   close(f)
+   port +:= 1
+end

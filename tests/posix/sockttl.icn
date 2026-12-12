@@ -1,0 +1,25 @@
+#
+# f["ttl"] reports the hop limit the socket's traffic uses: the
+# unicast one on a plain socket, the multicast one on a socket bound
+# to a group or sending to one.
+#
+
+procedure main()
+   local u, g, s
+
+   u := open(":5121", "nua4") | stop("udp open failed: ", &errortext)
+   write("plain udp: ", if u["ttl"] > 1 then "unicast" else u["ttl"])
+   Attrib(u, "ttl=9") | stop("Attrib ttl failed")
+   write("plain udp after ttl=9: ", u["ttl"])
+   close(u)
+
+   g := open("239.42.42.49:5122", "nua4", "iface=127.0.0.1") |
+      stop("group bind failed: ", &errortext)
+   write("group bind: ", g["ttl"])
+   close(g)
+
+   s := open("239.42.42.49:5122", "nu4", "iface=127.0.0.1") |
+      stop("group send failed: ", &errortext)
+   write("group send: ", s["ttl"])
+   close(s)
+end

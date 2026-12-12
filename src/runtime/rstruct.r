@@ -867,7 +867,9 @@ int fldlookup(struct b_record * rec, const char * const fld)
 /*
  * o.A, where A is a superclass of o's class, is o seen as an A.  As a
  *  value, it is a record of the type stubrec, as in the interpreter:
- *  __s is o and __m is A's methods record.  The type has no name.
+ *  __s is o and __m is A's methods record.  The type has no name, and is
+ *  an object's (ndynam -3), so its size and subscripts leave out __s and
+ *  __m as the interpreter's do.
  */
 static struct {
    word title;
@@ -879,7 +881,7 @@ static struct {
    word recid;
    struct sdescrip quals[3];
    } stubblk = {
-      T_Proc, sizeof(stubblk), rmkrec, 2, -2, -1, 1,
+      T_Proc, sizeof(stubblk), rmkrec, 2, -3, -1, 1,
       {{0, ""}, {3, "__s"}, {3, "__m"}}
       };
 struct b_proc *stubrec = (struct b_proc *)&stubblk;

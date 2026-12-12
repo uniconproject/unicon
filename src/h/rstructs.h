@@ -128,6 +128,11 @@ struct b_unicset {
 #define SSH_CHUNK_STDERR 1
 #define SSH_CHUNK_EXIT   2
 
+/* what ssh_pump() waits for */
+#define SSH_WANT_ANY     0
+#define SSH_WANT_STDOUT  1
+#define SSH_WANT_EXIT    2
+
 struct SSHchunk {
    struct SSHchunk *next;
    int tag;                     /* SSH_CHUNK_* */

@@ -1,0 +1,23 @@
+#
+# o.A, o seen as its superclass A: its image is o's, and its size and
+# subscripts leave out the hidden fields, under iconc as in the
+# interpreter.
+#
+class A(a)
+   method m(x)
+      return "A.m " || image(x)
+   end
+end
+class B : A(b)
+end
+procedure main()
+   o := B(1, 2)
+   v := o.A
+   write(image(v))
+   write(*v)
+   write(image(v[1]) | "v[1] fails")
+   write(image(v[-1]) | "v[-1] fails")
+   write(image(o.A) == image(o) | "differ")
+   write(v.m(3))
+   write(type(v))
+end

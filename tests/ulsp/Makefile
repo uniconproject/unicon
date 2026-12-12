@@ -15,8 +15,9 @@ export ULSP
 TARGETS=$(filter-out lspclient,$(patsubst %.icn,%,$(wildcard *.icn)))
 SKIP=
 IGNORE=
-# The tests use /-separated file URIs and a POSIX shell
-WINSKIP=$(TARGETS)
+# diagnostics makes symbolic links, includes /dev/zero and sets file
+# times with touch -r.  The others need only the sh that make runs with.
+WINSKIP=diagnostics
 
 # Do the tests
 Test: DoTest

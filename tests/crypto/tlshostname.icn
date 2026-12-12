@@ -1,0 +1,54 @@
+#
+# A verifying "ne" client checks that the server's certificate names the
+# host it dialed, as a DNS name or an IP address.  verifyPeer=no and mode
+# "ne-" skip the check along with the rest of verification.
+#
+
+link tlsutil
+
+procedure main()
+   local port, key, cert, other, ca, host
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   key := "key=./data/unicon-server.key"
+   cert := "cert=./data/unicon-server.crt"
+   other := "cert=./data/unicon-wrongname.crt"
+   ca := "ca=./data/unicon-ca.crt"
+
+   # The server certificate names 127.0.0.1 (IP) and localhost (DNS).
+   port := tls_port()
+   tls_start([port, "nae", key, cert], 2)
+   if tls_echo([port, "ne", 5000, ca]) then
+      write("ip name:ok")
+   else
+      write("ip name:fail ", &errortext)
+   delay(250)
+   host := "localhost:" || port[find(":", port) + 1:0]
+   if tls_echo([host, "ne4", 5000, ca]) then
+      write("dns name:ok")
+   else
+      write("dns name:fail ", &errortext)
+   delay(250)
+
+   # This one names only elsewhere.unicon.invalid.
+   port := tls_port()
+   tls_start([port, "nae", key, other], 3)
+   if tls_echo([port, "ne", 5000, ca]) then
+      write("wrong name:fail")
+   else
+      write("wrong name: ", &errornumber, " ", &errortext)
+   delay(250)
+   if tls_echo([port, "ne", 5000, ca, "verifyPeer=no"]) then
+      write("verifyPeer=no:ok")
+   else
+      write("verifyPeer=no:fail ", &errortext)
+   delay(250)
+   if tls_echo([port, "ne-", 5000, ca]) then
+      write("dash:ok")
+   else
+      write("dash:fail ", &errortext)
+end

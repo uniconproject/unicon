@@ -1,0 +1,44 @@
+#
+# httpclient.icn -- fetch a page with http::HttpClient from a small
+# HTTP server in a thread.
+#
+
+import http, net
+
+procedure main()
+   local port, l, t, c, r, resp
+
+   port := 5391
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   t := thread serve(l)
+   c := HttpClient()
+   r := HttpRequest()
+   r.set_url(URL("http://127.0.0.1:" || port || "/hello")) | stop("bad URL")
+   if resp := c.retrieve(r) then {
+      write("status: ", resp.get_status())
+      write("type: ", resp.get_first_header("content-type"))
+      write("data: ", image(resp.get_data()))
+      }
+   else {
+      # only the last reason: a report cuts a long line short
+      resp := c.get_reason()
+      resp ?:= (tab(find("last reason:") + 12) & tab(0))
+      write("retrieve failed: ", resp)
+      }
+   c.close()
+   wait(t)
+end
+
+# serve -- answer one request on listener l.
+procedure serve(l)
+   local s, body
+
+   *select(l, 5000) > 0 | fail
+   while s := read(l) do
+      if s == ("" | "\r") then break
+   body := "Hello, client.\n"
+   writes(l, "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n",
+          "Content-Length: ", *body, "\r\n\r\n", body)
+   close(l)
+end

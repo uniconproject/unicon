@@ -175,21 +175,26 @@ class Package : declaration(files, dir, classes)
 
       f := uniclass_open(dir || "/uniclass", "dr") |
          stop("Couldn't re-open uniclass db in " || dir)
+      # A package imported twice is still one place a name can come from.
       every s := (if \sym then sym else fields.foreach()) do {
-         if member(imported, s) then
-             put(imported[s], self.name)
-          else {
-             imported[s] := [self.name]
-          }
+         if member(imported, s) then {
+            if not (!imported[s] == self.name) then
+               put(imported[s], self.name)
+            }
+         else {
+            imported[s] := [self.name]
+            }
 
          if fetch(f, self.name || "__" || s) then {
-            if member(imported_classes, s) then
-               put(imported_classes[s], self.name)
+            if member(imported_classes, s) then {
+               if not (!imported_classes[s] == self.name) then
+                  put(imported_classes[s], self.name)
+               }
             else {
                imported_classes[s] := [self.name]
+               }
             }
          }
-      }
       close(f)
    end
    method Read(line)

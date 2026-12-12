@@ -238,8 +238,9 @@ as success.
        default is ``yes``.
    * - ``reuseaddr=`` / ``reuseport=``
      - Bind reuse. Listeners default to ``reuseaddr=yes``
-       (UNIX). Multicast binds also get ``reuseport=yes``
-       where available (and ``reuseaddr=yes`` on Windows).
+       (UNIX). Multicast receivers (a group bind or ``join=``)
+       also get ``reuseport=yes`` where available (and
+       ``reuseaddr=yes`` on Windows); other listeners do not.
    * - ``broadcast=``
      - ``SO_BROADCAST``. Opening ``255.255.255.255`` sets it.
    * - ``rcvbuf=`` / ``sndbuf=``

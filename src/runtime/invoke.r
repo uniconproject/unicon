@@ -41,14 +41,19 @@ int invoke(int nargs, dptr args, dptr rslt, continuation succ_cont)
        * C(args) activates C, transmitting the list of the arguments.
        */
       tended struct b_list *hp;
-      tended struct descrip lst;
-      struct b_lelem *bp;
+      tended struct descrip lst, v;
       int i;
 
-      Protect(hp = alclist_raw(nargs, nargs), RunErr(0, NULL));
-      bp = Blk(hp->listhead, Lelem);
-      for (i = 0; i < nargs; i++)
-         deref(&args[i], &bp->lslots[i]);
+      /*
+       * deref() can wait for a shared table's lock, and a collection can
+       *  run while it waits, so the slots start as &null and each value
+       *  goes through a tended descriptor.
+       */
+      Protect(hp = alclist(nargs, nargs), RunErr(0, NULL));
+      for (i = 0; i < nargs; i++) {
+         deref(&args[i], &v);
+         Blk(hp->listhead, Lelem)->lslots[i] = v;
+         }
       lst.dword = D_List;
       BlkLoc(lst) = (union block *)hp;
       if (activate(&lst, BlkD(callee, Coexpr), rslt) == A_Resume)

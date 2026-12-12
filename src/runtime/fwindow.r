@@ -276,11 +276,13 @@ function{1} Clone(argv[argc])
          if (!is:null(argv[n])) {
             if (!cnv:tmp_string(argv[n], sbuf))  /* sbuf not allocated */
                runerr(109, argv[n]);
+            sbuf2 = nulldesc;
             switch (wattrib(w2, StrLoc(argv[n]), StrLen(argv[n]), &sbuf2,
                             answer, sizeof answer)) {
             case Failed: fail;
             case RunError: runerr(0, argv[n]);
                }
+            wattrib_drop(StrLoc(argv[n]), StrLen(argv[n]), &sbuf2, answer);
             }
          }
       if (child_window)
@@ -1421,7 +1423,7 @@ function{1} DrawString(argv[argc])
       double x, y, z;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
       int draw_code;
 
       OptWindow(w);
@@ -1937,7 +1939,7 @@ function{0,1} Font(argv[argc])
       char buf[MaxCvtLen];
       struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
 
       OptWindow(w);
 
@@ -2634,7 +2636,11 @@ function{1} WSync(w)
          _w_ = BlkLoc(w)->File.fd.wb;
          }
 
+#ifdef SDLGraphics
+      sdl_wsync(_w_);
+#else                                   /* SDLGraphics */
       wsync(_w_);
+#endif                                  /* SDLGraphics */
 #endif
       pollevent();
       return w;

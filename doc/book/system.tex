@@ -510,10 +510,10 @@ mean an entire line is available; \texttt{select()} only guarantees
 that at least one character is available. The command shell log
 application in Chapter 14 shows the usage of \texttt{select()}. Another
 primary application area for \texttt{select()} is network programming,
-described later in this chapter. For network connections, the function
-\texttt{reads(f, i)} will return as soon as it has some input
-characters available, rather than waiting for its maximum string size
-of \texttt{i}. But if no input is available, reads() blocks.
+described later in this chapter. On a network connection,
+\texttt{reads(f, i)} waits until \texttt{i} characters have arrived or
+the connection closes; after \texttt{select()}, use \texttt{ready()}
+to take just the characters that are there.
 
 \subsection*{Non-blocking input and the \texttt{ready()} function}
 
@@ -876,8 +876,10 @@ UNIX.
 \item[\texttt{reuseport=yes{\textbar}no}]
 Where the platform provides \texttt{SO\_REUSEPORT}, allows several
 sockets to bind the same address and port (useful when sharing a
-multicast group among processes). Multicast binds enable it by
-default when available.
+multicast group among processes). Multicast receivers (a group bind
+or \texttt{join=}) enable it by default when available; other
+listeners do not, so a second server on a busy port fails with
+``Address already in use''.
 \item[\texttt{broadcast=yes{\textbar}no}]
 Enables sending to the limited broadcast address. Opening
 \texttt{255.255.255.255} sets this automatically.
@@ -1077,8 +1079,11 @@ procedure main() \\
 end
 }
 
+A client that verifies the server also checks that the certificate
+names the host it dialed, as a DNS name or an IP address; a mismatch
+makes \texttt{open()} fail with error 1322.
 Mode \texttt{"ne-"} or \texttt{verifyPeer=no} skips peer certificate
-verification. \texttt{keypass=} unlocks an encrypted private key.
+verification, the name check included. \texttt{keypass=} unlocks an encrypted private key.
 
 \subsection*{Secure Shell (SSH)}
 
@@ -1292,6 +1297,12 @@ open("mailto:unicon-group", "m", "Reply To: jeffery@cs.uidaho.edu")}
 supplies a Reply To field as a third parameter to \texttt{open()} on an
 SMTP connection.
 
+When an SMTP server refuses the sender or a recipient, or a POP server
+refuses the login, \texttt{open()} fails with \texttt{\&errornumber}
+1212 and the server's reply in \texttt{\&errortext}, as in
+\texttt{"server error: 550 no such user"}. A server that hangs up
+instead makes \texttt{open()} fail with 1216.
+
 Header fields from the server's response to a
 connection are read by subscripting the message connection value
 with a string header name; an example is in the next section.
@@ -1326,7 +1337,10 @@ with the desired header. For example, in the previous program, checking
 to detect HTTP errors, and
 \texttt{f1["Location"]} would allow us to
 find the new location of the file, if the HTTP server had informed us
-that the file had moved. You can retrieve this status information on a
+that the file had moved. If the server hangs up without a reply, or
+sends something that is not an HTTP reply, the status code is 900 or
+more and \texttt{f1["Reason-Phrase"]} says what went wrong.
+You can retrieve this status information on a
 remote file without retrieving the file itself. If you open a URI with
 mode \texttt{"ms"} instead of
 \texttt{"m"}, an HTTP request for header
@@ -1346,7 +1360,8 @@ by the remote site.
 an SMTP server machine on which the user must have a valid account.
 These default to the current user on the current host machine. Two
 environment variables UNICON\_SMTPSERVER and UNICON\_USERADDRESS can be
-set to override the default behavior.
+set to override the default behavior. The server may name a port after
+a colon, as in \texttt{mail.example.com:2525}; the default port is 25.
 
 \index{POP}POP is used to read mail messages. POP is the least file-like
 of these protocols. A POP connection feels like a list of strings, each

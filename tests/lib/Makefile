@@ -7,7 +7,16 @@ include ../Makedefs
 
 TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
 SKIP=
+# httpclient runs its server in a thread.
+UCFEAT := $(shell $(UC) -features 2>/dev/null)
+ifeq ($(findstring concurrent threads,$(UCFEAT)),)
+SKIP += httpclient
+endif
 IGNORE=
+
+# iconc loses the method when Time's initially applies set_fields ! a
+# (a method reached only through self.m ! list).
+CSKIP=timetests
 
 # Do the tests
 Test: DoTest

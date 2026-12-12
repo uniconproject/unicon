@@ -242,7 +242,10 @@ alignments in :ref:`section 6.3 <sec-attrs-shared>`.
    * - ``minProto=`` / ``maxProto=``
      - Protocol version bounds, e.g. ``TLS1.2``, ``TLS1.3``
    * - ``verifyPeer=``
-     - ``yes`` / ``no``; ``no`` is the same as mode ``-``
+     - ``yes`` / ``no``; ``no`` is the same as mode ``-``. A
+       verifying client also checks that the certificate names the
+       host it dialed (DNS name or IP address); a mismatch fails
+       ``open()`` with 1322.
 
 Socket attributes (``reuseaddr``, ``ttl``, ``iface``, ``join``,
 ``proto``, ...) are applied separately and are unaffected.

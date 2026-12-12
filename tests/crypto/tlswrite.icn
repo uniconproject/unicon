@@ -1,0 +1,48 @@
+#
+# write() ends each line on a TLS socket, also when a later argument
+# switches to another file.
+#
+
+link tlsutil
+
+global port, skey, scert, ca
+
+procedure main()
+   local sock, f
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   skey := "key=./data/unicon-server.key"
+   scert := "cert=./data/unicon-server.crt"
+   ca := "ca=./data/unicon-ca.crt"
+
+   port := tls_port()
+   tls_server_ready := &null
+   thread server()
+   tls_wait()
+   delay(300)                   # until the server listens
+
+   sock := open(port, "ne", 5000, ca) | stop("client open: ", &errortext)
+   every 1 to 3 do
+      write("line: ", image(read(sock)))
+   close(sock)
+   f := open("tlswrite.tmp") | stop("no tlswrite.tmp")
+   write("file: ", image(read(f)))
+   close(f)
+   remove("tlswrite.tmp")
+end
+
+procedure server()
+   local sock, f
+   tls_server_ready := 1
+   sock := open(port, "nae", skey, scert, ca) | stop("server open: ", &errortext)
+   write(sock, "one")
+   f := open("tlswrite.tmp", "w") | stop("cannot write tlswrite.tmp")
+   write(sock, "two", f, "switched")
+   close(f)
+   write(sock, "three")
+   close(sock)
+end

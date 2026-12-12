@@ -1363,6 +1363,8 @@ int sock_udp_connect_saved(int fd);
  */
 int ossl_connect(SSL *ssl);
 int ossl_accept(SSL *ssl);
+int ossl_handshake(SSL *ssl, int server, long ms);
+#define TLS_HANDSHAKE_LIMIT 30000  /* ms a "nae" open() waits for a handshake */
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);

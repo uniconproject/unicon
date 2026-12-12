@@ -1,0 +1,57 @@
+#
+# A leading integer in open() limits the TLS handshake.  A client that
+# connects and says nothing makes "nae" fail with 1327 after the limit,
+# and the next client is served (with a longer limit, so a slow machine
+# still finishes that handshake).  A "ne" client fails the same way
+# when the server never answers.
+#
+
+link tlsutil
+
+global port, skey, scert, ca
+
+procedure server()
+   local i, f, limit
+   every i := 1 to 2 do {
+      limit := if i = 1 then 500 else 10000
+      if f := open(port, "nae", limit, skey, scert) then {
+         write("server ", i, ": ", read(f) | "no line")
+         close(f)
+         }
+      else
+         write("server ", i, ": ", &errornumber, " ", &errortext)
+      }
+end
+
+procedure main()
+   local t, silent, c, l, p2, t0
+
+   skey := "key=" || test_srcdir() || "data/unicon-server.key"
+   scert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
+
+   port := tls_port()
+   t := thread server()
+   every 1 to 100 do {
+      if silent := open(port, "n") then break
+      delay(20)
+      }
+   \silent | stop("cannot connect")
+   delay(900)
+   c := open(port, "ne", 3000, ca) | stop("client: ", &errortext)
+   write(c, "hello")
+   close(c)
+   close(silent)
+   wait(t)
+
+   p2 := tls_port()
+   l := open(p2, "nl") | stop("listener: ", &errortext)
+   t0 := gettimeofday()
+   if open(p2, "ne", 500, ca) then
+      write("client: connected to a silent server")
+   else
+      write("client: ", &errornumber, " ", &errortext)
+   if (gettimeofday().sec - t0.sec) < 5 then
+      write("client: gave up in time")
+   close(l)
+end

@@ -1755,6 +1755,7 @@ Deliberate Syntax Error
 #if HAVE_LIBSSL
                if(fd > 0 && status & Fs_Encrypt) {
                  int err;
+                 C_integer hs_timeout = TLS_HANDSHAKE_LIMIT;
                  ssl = SSL_new(ctx);
                   if (ssl == NULL) {
                     set_ssl_context_errortext(0, NULL);
@@ -1774,12 +1775,29 @@ Deliberate Syntax Error
                         }
                      }
                   else {
+                  /*
+                   * The handshake has a time limit, so a client that
+                   * connects and stays silent cannot hold open().  A
+                   * leading integer sets it; 0 means no limit.
+                   */
+                  if (n > 0 && !is:null(attr[0]) &&
+                      !cnv:C_integer(attr[0], hs_timeout))
+                     hs_timeout = TLS_HANDSHAKE_LIMIT;
                   SSL_set_fd(ssl, fd);
                   DEC_NARTHREADS;
-                  err = ossl_accept(ssl);
+                  err = ossl_handshake(ssl, 1, (hs_timeout > 2147483647)
+                                       ? 2147483647 : (long)hs_timeout);
                   INC_NARTHREADS_CONTROLLED;
 
                   /*Check for error in accept.*/
+                  if (err == -2) {
+                    set_errortext(1327);
+                    if (sock_purge(fd))      /* fd may be a cached listener */
+                       sock_close(fd);
+                    SSL_free(ssl);
+                    SSL_CTX_free(ctx);
+                    fail;
+                  }
                   if (err<1) {
                     set_ssl_handshake_errortext(ssl, err);
                     if (sock_purge(fd))      /* fd may be a cached listener */
@@ -1854,9 +1872,19 @@ Deliberate Syntax Error
                      }
                   else {
                   SSL_set_fd(ssl, fd);
-                  err = ossl_connect(ssl);
+                  DEC_NARTHREADS;
+                  err = ossl_handshake(ssl, 0, (timeout > 2147483647)
+                                       ? 2147483647 : (long)timeout);
+                  INC_NARTHREADS_CONTROLLED;
 
                   /*Check for error in connect.*/
+                  if (err == -2) {
+                    set_errortext(1327);
+                    sock_close(fd);
+                    SSL_free(ssl);
+                    SSL_CTX_free(ctx);
+                    fail;
+                  }
                   if (err<1) {
                     set_ssl_handshake_errortext(ssl, err);
                     sock_close(fd);

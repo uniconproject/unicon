@@ -2967,7 +2967,12 @@ host \texttt{s} and port \texttt{i}; otherwise, it is the name of a Unix
 domain socket. If the host name is null, it represents the current
 host. Mode \texttt{"n"} allows an optional third parameter,
 an integer timeout (in milliseconds) after which \texttt{open()} fails
-if no connection has been established by that time.
+if no connection has been established by that time. With
+\texttt{"e"} the same limit applies to the TLS handshake, and in mode
+\texttt{"nae"} the handshake with the client that was accepted is
+limited to 30 seconds, or to a leading integer when one is given
+(0 or less means no limit); a handshake that runs out of time fails with
+error 1327.
 Trailing arguments may also be \texttt{"\textit{name}=\textit{value}"}
 socket attributes (\texttt{join}, \texttt{leave}, \texttt{source},
 \texttt{iface}, \texttt{ttl}, \texttt{mcastloop},
@@ -5216,6 +5221,7 @@ length\\
 1324 \ \ \ \ \ \ \ TLS protocol version mismatch\\
 1325 \ \ \ \ \ \ \ TLS handshake failed\\
 1326 \ \ \ \ \ \ \ bad TLS status field\\
+1327 \ \ \ \ \ \ \ TLS handshake timed out\\
 1330 \ \ \ \ \ \ \ SSH error\\
 1331 \ \ \ \ \ \ \ bad ssh attribute\\
 1332 \ \ \ \ \ \ \ SSH authentication error\\

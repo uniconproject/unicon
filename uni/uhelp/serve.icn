@@ -1,0 +1,94 @@
+#
+# serve.icn: the network side of uhelp.
+#
+# uhelp serves its pages with the HttpServer class from the http
+# package in uni/lib, on 127.0.0.1 only. Every request goes to one
+# handler, uhelp_route() in uhelp.icn, which also answers --get.
+#
+# Author: Jafar Al-Gharaibeh
+#
+
+import http
+
+$define UHELP_FIRST_PORT 8500
+$define UHELP_PORTS 100
+
+#
+# Pick the port: the one asked for, or the first free one from 8500 up.
+#
+procedure uhelp_port(port)
+   local p
+   if port ~= 0 then {
+      if port_taken(port) then
+         stop("uhelp: something is already listening on port ", port)
+      return port
+      }
+   every p := UHELP_FIRST_PORT to UHELP_FIRST_PORT + UHELP_PORTS - 1 do
+      if not port_taken(p) then return p
+end
+
+#
+# Whether something already answers on port p. The server binds the
+# port only once it waits for clients, after the address is printed and
+# the browser opened, so a port in use is found here by connecting.
+#
+procedure port_taken(p)
+   local c
+   if c := open("127.0.0.1:" || p, "n", 500) then {
+      close(c)
+      return
+      }
+end
+
+procedure uhelp_serve(port, url, nobrowser)
+   local s, addr
+   port := uhelp_port(port) |
+      stop("uhelp: no free port from ", UHELP_FIRST_PORT, " to ",
+           UHELP_FIRST_PORT + UHELP_PORTS - 1)
+   # load the indexes before any thread reads them
+   load_topics()
+   load_search()
+   # Listen on 127.0.0.1 only, never on other interfaces: the help
+   # pages are for this computer.
+   s := HttpServer(port, "127.0.0.1")
+   s.logto(&null)
+   s.route("*", "/*", uhelp_handler)
+   addr := "http://127.0.0.1:" || port
+   write("Unicon help at ", addr, url, "  (Ctrl-C to stop)")
+   if /nobrowser then open_browser(addr || url)
+   s.serve() | stop("uhelp: can't listen on 127.0.0.1:", port, ": ", &errortext)
+end
+
+#
+# The one route: hand the request to uhelp_route() and turn its reply
+# record into the server's reply.
+#
+procedure uhelp_handler(req)
+   local r
+   r := uhelp_route(req.verb, req.target)
+   req.status := r.status
+   req.type := \r.ctype
+   req.add_header("Location", \r.location)
+   req.add_header("Cache-Control", "no-cache")
+   if r.status = 405 then req.add_header("Allow", "GET, HEAD")
+   return \r.body | ""
+end
+
+#
+# Open url in the user's browser, without waiting for it. The address
+# is already on the terminal, for when no browser opens.
+#
+procedure open_browser(url)
+   local null
+   if find("MS Windows", &features) then
+      system("start \"\" \"" || url || "\"")
+   else {
+      null := open("/dev/null", "rw") | &null
+      # a list runs without the shell's quoting; the url arrives as $0
+      system(["/bin/sh", "-c", "if command -v xdg-open >/dev/null 2>&1; _
+               then exec xdg-open \"$0\"; else exec open \"$0\"; fi", url],
+             null, null, null, "nowait")
+      close(\null)
+      }
+   return
+end

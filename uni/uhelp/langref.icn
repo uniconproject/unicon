@@ -1,0 +1,400 @@
+#
+# langref.icn: build the language reference pages of uhelp from
+# doc/book/langref.tex, one page per section, with an anchor on every
+# entry (keyword, reserved word, operator, function, preprocessor
+# command, runtime error).
+#
+# Author: Jafar Al-Gharaibeh
+#
+
+# An entry: its signatures and the text under them. A signature has its
+# own description and thread-safety mark.
+record lr_entry(sigs, body)
+record lr_sig(text, what, nts)
+
+global lr_count       # running count for operator ids
+global lr_errs        # error numbers that have an anchor
+
+#
+# Read texfile, write the pages into dir (help/langref), and register
+# every entry and section with the help index. Fails if texfile can't
+# be read.
+#
+procedure langref_build(texfile)
+   local f, s, intro, title, body, sections, sec, toc, page, i, slug
+   f := open(texfile) | fail
+   s := ""
+   while s ||:= reads(f, 65536)
+   close(f)
+   tex_init()
+   s := tex_prepare(s)
+
+   sections := []
+   s ? {
+      tab(find("\\chapter"))
+      tex_skipcmd()
+      intro := tab(find("\\section") | 0)
+      while ="\\section" do {
+         ="*"
+         title := tex_group()
+         body := tab(find("\\section") | 0)
+         put(sections, [title, body])
+         }
+      }
+
+   lr_count := 0
+   lr_errs := set()
+   toc := "<h1>Unicon Language Reference</h1>\n" || tex_blocks(intro) || "<ul class=\"toc\">\n"
+   every i := 1 to *sections do {
+      sec := sections[i]
+      slug := lr_slug(sec[1])
+      title := tex_plain(sec[1])
+      page := lr_section(sec[1], sec[2], "langref/" || slug || ".html")
+      help_page("langref/" || slug || ".html", title || " - Unicon Language Reference",
+                lr_nav(sections, i) || page)
+      help_index("langref/" || slug || ".html", title, "Language reference",
+                 html_text(page))
+      toc ||:= "<li><a href=\"" || slug || ".html\">" || tex_html(sec[1]) ||
+               "</a>" || lr_subtoc(sec[2], slug) || "</li>\n"
+      }
+   toc ||:= "</ul>\n"
+   help_page("langref/index.html", "Unicon Language Reference", toc)
+   help_index("langref/index.html", "Unicon Language Reference",
+              "Language reference", html_text(toc))
+   return
+end
+
+# Skip a command and its group argument, inside a scan.
+procedure tex_skipcmd()
+   ="\\" & tab(many(&letters)) & ="*" | &null
+   tex_group()
+   return
+end
+
+procedure lr_slug(title)
+   local t
+   t := map(tex_plain(title))
+   return case t ? tab(upto(' :') | 0) of {
+      "immutable": "immutable-types"
+      "mutable": "mutable-types"
+      "control": "control-structures"
+      "operators": "functions"
+      "execution": "errors"
+      default: lr_idchars(t ? tab(upto(' :') | 0))
+      }
+   return
+end
+
+procedure lr_idchars(s)
+   local out, c
+   out := ""
+   every c := !s do
+      out ||:= (if any(&letters ++ &digits, c) then c else "-")
+   return out
+end
+
+procedure lr_nav(sections, i)
+   local s, j
+   s := "<p class=\"crumbs\"><a href=\"index.html\">Language Reference</a>"
+   if j := i - 1 & j > 0 then
+      s ||:= " | <a href=\"" || lr_slug(sections[j][1]) || ".html\">&larr; " ||
+             tex_html(sections[j][1]) || "</a>"
+   if j := i + 1 & j <= *sections then
+      s ||:= " | <a href=\"" || lr_slug(sections[j][1]) || ".html\">" ||
+             tex_html(sections[j][1]) || " &rarr;</a>"
+   return s || "</p>\n"
+end
+
+# The subsections of a section, as a nested list for the contents page.
+procedure lr_subtoc(body, slug)
+   local s, t
+   s := ""
+   body ? while tab(find("\\subsection")) do {
+      ="\\subsection" & ="*" | &null
+      t := tex_group() | next
+      s ||:= "<li><a href=\"" || slug || ".html#" || lr_idchars(map(tex_plain(t))) ||
+              "\">" || tex_html(t) || "</a></li>"
+      }
+   if *s > 0 then return "<ul>" || s || "</ul>"
+   return ""
+end
+
+#
+# One section: split into prose, subsection headings and entries.
+#
+procedure lr_section(title, body, url)
+   local out, piece, kind, e, t, sub, reserved
+   out := "<h1>" || tex_html(title) || "</h1>\n"
+   sub := ""
+   # In the section of reserved words an entry is about the word that
+   # its text names first, which need not begin its syntax.
+   if find("reserved word", map(tex_plain(title))) then reserved := 1
+   every piece := lr_pieces(body) do {
+      kind := piece[1]
+      case kind of {
+         "sub": {
+            t := piece[2]
+            sub := tex_plain(t)
+            out ||:= "<h2 id=\"" || lr_idchars(map(sub)) || "\">" || tex_html(t) ||
+                     "</h2>\n" || lr_prose(piece[3], url)
+            }
+         "entry": {
+            e := lr_parse_entry(piece[2]) | {
+               out ||:= lr_prose(piece[2], url)
+               next
+               }
+            out ||:= lr_entry_html(e, url, sub, reserved)
+            }
+         default: out ||:= lr_prose(piece[2], url)
+         }
+      }
+   return out
+end
+
+#
+# Generate [kind, ...] pieces: ["text", s], ["sub", title, s],
+# ["entry", s]. Entries start at \hrule.
+#
+procedure lr_pieces(body)
+   local s, title
+   body ? {
+      s := tab(lr_nextmark() | 0)
+      suspend ["text", lr_trimskip(s)]
+      while not pos(0) do {
+         if ="\\subsection" | ="\\subsubsection" then {
+            ="*"
+            title := tex_group() | ""
+            s := tab(lr_nextmark() | 0)
+            suspend ["sub", title, lr_trimskip(s)]
+            }
+         else if ="\\hrule" then {
+            s := tab(lr_nextmark() | 0)
+            suspend ["entry", lr_trimskip(s)]
+            }
+         else move(1)
+         }
+      }
+   fail
+end
+
+procedure lr_nextmark()
+   return scan_first("\\subsection", "\\subsubsection", "\\hrule")
+end
+
+# Strip a trailing \bigskip and the \vspace that follows an \hrule.
+procedure lr_trimskip(s)
+   s := trim(s, ' \t\n', 0)
+   s ? {
+      tab(many(' \t\n'))
+      if ="\\vspace" then tex_group()
+      s := tab(0)
+      }
+   while s[-*"\\bigskip":0] == "\\bigskip" do
+      s := trim(s[1:-*"\\bigskip"], ' \t\n', 0)
+   return s
+end
+
+#
+# Pull the {\bf signature } \hfill {\bf description} header lines off
+# the front of an entry. Each line has its own description, and a
+# \WarningNotThreadSafe after it marks that signature. Fails if the
+# entry has none.
+#
+procedure lr_parse_entry(s)
+   local sigs, sig, w, p, i
+   sigs := []
+   s ? {
+      repeat {
+         tab(many(' \t\n'))
+         if ="\\noindent" | ="\\linebreak" | ="\\\\" then next
+         if ="\\index" then { tex_group(); next }
+         if ="\\WarningNotThreadSafe" then { (\sigs[-1]).nts := 1; next }
+         if any('{') then {
+            p := &pos
+            sig := tex_group() | break
+            tab(many(' \t'))
+            if ="\\hfill" then {
+               tab(many(' \t'))
+               w := tex_group() | ""
+               put(sigs, lr_sig(lr_unbf(sig), lr_unbf(w)))
+               next
+               }
+            # one group may hold both: {\bf signature \hfill description}
+            if i := find("\\hfill", sig) then {
+               w := sig[i + *"\\hfill":0]
+               w ? { ="\\ "; w := tab(0) }
+               put(sigs, lr_sig(lr_unbf(sig[1:i]), lr_unbf(w)))
+               next
+               }
+            # not a header: put it back
+            &pos := p
+            }
+         break
+         }
+      if *sigs = 0 then fail
+      return lr_entry(sigs, tab(0))
+      }
+   fail
+end
+
+# {\bf x} -> x
+procedure lr_unbf(s)
+   s ? {
+      tab(many(' \t\n'))
+      if ="\\bf" | ="\\textbf" then return trim(tab(0), ' \t\n', 0)
+      }
+   return trim(s, ' \t\n', 0)
+end
+
+#
+# HTML for one entry; registers its anchor as a topic.
+#
+procedure lr_entry_html(e, url, sub, reserved)
+   local out, sig, plain, what, key, k, id, first, s
+   first := tex_plain(e.sigs[1].text)
+   key := lr_key(first, sub)
+   if \reserved then key := lr_reserved(e, first) | key
+   id := lr_anchor(key, sub)
+   out := "<div class=\"entry\" id=\"" || id || "\">\n"
+   every sig := !e.sigs do {
+      out ||:= "<h3><span class=\"sig\">" || tex_html(sig.text, 1) || "</span>" ||
+               (if \sig.nts then tex_zero["WarningNotThreadSafe"] else "") ||
+               "<span class=\"what\">" || tex_html(sig.what) || "</span></h3>\n"
+      }
+   s := lr_prose(e.body, url)
+   out ||:= s || "</div>\n"
+   every sig := !e.sigs do {
+      plain := tex_plain(sig.text)
+      what := tex_plain(sig.what)
+      k := if sig === e.sigs[1] then key else lr_key(plain, sub)
+      help_topic(trim(k, ' ', 1), url || "#" || id, plain, what)
+      # an operator can also be looked up by its symbol alone: * or +:=
+      if key[1] == " " then
+         help_topic(lr_opsym(plain), url || "#" || id, plain, what)
+      }
+   help_index(url || "#" || id, first || " - " || tex_plain(e.sigs[1].what),
+              "Language reference", html_text(s))
+   return out
+end
+
+#
+# The reserved word that an entry describes: the first word that its
+# text sets in typewriter type, when the first signature has that word.
+# "if expr1 then expr2 else expr3" is the entry of else.
+#
+procedure lr_reserved(e, plain)
+   local w, v
+   e.body ? {
+      tab(find("\\texttt{")) | fail
+      move(*"\\texttt")
+      w := tex_plain(tex_group()) | fail
+      }
+   w := trim(w, ' ', 0)
+   if *w > 0 & not upto(~&letters, w) then
+      plain ? while tab(upto(&letters)) do {
+         v := tab(many(&letters))
+         if v == w then return w
+         }
+end
+
+#
+# The lookup key of an entry: a function name, a &keyword, a $directive,
+# a reserved word, or the operator text itself.
+#
+procedure lr_key(plain, sub)
+   if find("operator", map(sub)) then
+      return " " || trim(plain ? (tab(find(" : ")) | tab(0)))
+   plain ? {
+      tab(many(' '))
+      if ="&" then return "&" || tab(many(&letters ++ &digits))
+      if ="$" then return "$" || tab(many(&letters))
+      if any(&letters) then return tab(many(&letters ++ &digits ++ '_'))
+      }
+   return trim(plain)
+end
+
+# The symbol of an operator signature, without its operands and result.
+procedure lr_opsym(sig)
+   local op
+   op := ""
+   sig ? (sig := tab(find(" : ")))
+   sig ? {
+      while not pos(0) do {
+         if tab(many(&letters ++ &digits ++ '_')) then {
+            # the hyphen of a word such as co-expression is no operator
+            while (="-", tab(many(&letters)))
+            next
+            }
+         if tab(many(' ')) then next
+         op ||:= move(1)
+         }
+      }
+   if 0 < *op <= 4 & not upto('()[]{},', op) then return op
+end
+
+procedure lr_anchor(key, sub)
+   if key[1] == " " then return "op-" || (lr_count +:= 1)
+   if any(&letters, key) then return key
+   if key[1] == "&" then return "kw-" || key[2:0]
+   if key[1] == "$" then return "pp-" || key[2:0]
+   return "op-" || (lr_count +:= 1)
+end
+
+#
+# Prose: runtime error lines like "101 \ \ \ integer expected\\" become a
+# table with an anchor per error number; the rest goes to tex_blocks().
+# The text of an error may run on over the next lines, up to its \\. A
+# number listed a second time gets a row but no second anchor.
+#
+procedure lr_prose(s, url)
+   local out, line, rest, n, txt, errs, p, id
+   out := ""
+   rest := ""
+   errs := ""
+   s ? while line := tab(find("\n") | 0) do {
+      if n := lr_errnum(line) then {
+         if *rest > 0 then { out ||:= tex_blocks(rest); rest := "" }
+         txt := trim(line[*n + 1:0], ' \t', 0)
+         until txt[-2:0] == "\\\\" do {
+            p := &pos
+            line := (move(1), tab(find("\n") | 0)) | break
+            if lr_errnum(line) | not upto(~' \t', line) then {
+               &pos := p
+               break
+               }
+            txt ||:= " " || trim(line, ' \t', 0)
+            }
+         if txt[-2:0] == "\\\\" then txt := txt[1:-2]
+         txt ? { tab(many(' \\')); txt := trim(tab(0), ' \t', 0) }
+         if member(lr_errs, n) then id := ""
+         else {
+            insert(lr_errs, n)
+            id := " id=\"err-" || n || "\""
+            help_topic(n, url || "#err-" || n, "error " || n, tex_plain(txt))
+            }
+         errs ||:= "<tr" || id || "><td>" || n || "</td><td>" ||
+                   tex_html(txt) || "</td></tr>\n"
+         }
+      else {
+         if *errs > 0 then {
+            out ||:= "<table class=\"errors\">\n" || errs || "</table>\n"
+            errs := ""
+            }
+         rest ||:= line || "\n"
+         }
+      move(1) | break
+      }
+   if *errs > 0 then out ||:= "<table class=\"errors\">\n" || errs || "</table>\n"
+   return out || tex_blocks(rest)
+end
+
+# The number that starts an error line: three or four digits, then "\ ".
+procedure lr_errnum(line)
+   local n
+   line ? if n := tab(many(&digits)) & 3 <= *n <= 4 & =" \\ " then return n
+end
+
+# LaTeX to plain text (for keys, titles and the search index).
+procedure tex_plain(s)
+   return html_unent(html_text(tex_html(s, 1)))
+end

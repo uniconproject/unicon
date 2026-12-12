@@ -1,0 +1,390 @@
+#
+# uhelp.icn: Unicon help in the browser.
+#
+#   uhelp [topic]          serve the help tree on localhost and open it
+#   unicon -doc [topic]    the same, from the translator
+#   uhelp --build DIR      assemble the help tree from a source tree
+#
+# The help tree (see helpgen.icn) is static HTML plus two indexes;
+# uhelp adds search and topic lookup on top when it serves it.
+#
+# Author: Jafar Al-Gharaibeh
+#
+
+import http
+
+$include "uhelpdir.icn"
+
+record reply(status, ctype, body, location)
+
+global help_root      # the help tree being served
+global search_recs    # loaded search.txt records
+global topic_recs     # key -> list of [url, title, what]
+
+procedure main(args)
+   local opts, topic, port, url, root, r
+
+   opts := uhelp_options(args)
+   if \opts["help"] then usage()
+
+   if \opts["build"] then {
+      help_build(\opts["top"] | "../..", opts["built"], opts["build"])
+      return
+      }
+
+   help_root := uhelp_docdir(opts["docdir"]) |
+      stop("uhelp: can't find the Unicon help pages. Build them with _
+            \"make -C uni/uhelp\", or name them with --docdir.")
+
+   topic := ""
+   every topic ||:= (if topic == "" then "" else " ") || !args
+   url := if topic == "" then "/" else "/topic/" || http_url_encode(topic)
+
+   if \opts["get"] then {
+      r := uhelp_route("GET", opts["get"])
+      write("Status: ", r.status)
+      write("Content-Type: ", \r.ctype)
+      write("Location: ", \r.location)
+      write()
+      writes(\r.body)
+      return
+      }
+
+   port := \opts["port"] | 0
+   uhelp_serve(port, url, opts["no-browser"])
+end
+
+#
+# Options take one dash or two, and a value as the next word or after =.
+# What is left in args is the topic.
+#
+procedure uhelp_options(args)
+   local opts, rest, a, name, val
+   static valued, flags
+   initial {
+      valued := set("build", "built", "top", "docdir", "port", "get")
+      flags := set("no-browser", "help", "h", "?")
+      }
+   opts := table()
+   rest := []
+   while a := get(args) do {
+      if a == "--" then { while put(rest, get(args)); break }
+      if not match("-", a) | a == "-" then { put(rest, a); next }
+      a ? {
+         ="-"; ="-"
+         name := tab(upto('=') | 0)
+         val := (="=", tab(0)) | &null
+         }
+      if member(flags, name) then {
+         if \val then stop("uhelp: --", name, " takes no value")
+         opts[if name == ("h" | "?") then "help" else name] := 1
+         }
+      else if member(valued, name) then {
+         /val := get(args) | stop("uhelp: --", name, " needs a value")
+         opts[name] := val
+         }
+      else stop("uhelp: unknown option ", a, " (try uhelp --help)")
+      }
+   if \opts["port"] then
+      (opts["port"] := integer(opts["port"]), 0 <= opts["port"] <= 65535) |
+         stop("uhelp: --port needs a port number")
+   every put(args, !rest)
+   return opts
+end
+
+procedure usage()
+   write("Usage: uhelp [options] [topic]")
+   write("   or: unicon -doc [topic]")
+   write()
+   write("Serve the Unicon documentation on this computer and open it in a")
+   write("browser. A topic (a function, &keyword, reserved word, $directive")
+   write("or runtime error number) opens its entry; other words are searched.")
+   write()
+   write("  --port N       listen on port N (default: any free port)")
+   write("  --no-browser   print the address instead of opening a browser")
+   write("  --docdir DIR   serve the help pages in DIR")
+   write("  --get PATH     print the response to one request and exit")
+   write("  --build DIR    assemble the help pages into DIR")
+   write("  --top DIR      the Unicon source tree for --build (default ../..)")
+   write("  --built DIR    the Unicon build tree for --build, when it is another one")
+   exit(0)
+end
+
+#
+# Where the help pages are: --docdir, then the source tree or install
+# tree around this binary, then the directory that make install used.
+#
+procedure uhelp_docdir(dir)
+   local bin, d
+   if \dir then return (stat(dir || "/index.html"), dir)
+   every bin := (&features ? (="Binaries at " & tab(0))) |
+                uhelp_dirname(&progname) do {
+      if not any('/\\', bin[-1]) then bin ||:= "/"
+      every d := bin || ("../doc/help" | "../lib/unicon/help") do
+         if stat(d || "/index.html") then return d
+      }
+   if stat(UHELP_DIR || "/index.html") then return UHELP_DIR
+end
+
+# The directory part of a path, with its last separator.
+procedure uhelp_dirname(path)
+   local i
+   every i := upto('/\\', path)
+   return path[1:\i + 1]
+end
+
+#
+# Answer one request. Only GET (and HEAD, by the caller) is served.
+#
+procedure uhelp_route(verb, target)
+   local path, query, p, st, ctype
+   if not (verb == ("GET" | "HEAD")) then
+      return reply(405, "text/plain", "Only GET is served here.\n")
+   target ? {
+      path := http_url_decode(tab(upto('?') | 0))
+      query := (="?", tab(0)) | ""
+      }
+   if path == "/" then return reply(302, , , "/index.html")
+   if path == "/search" then
+      return reply(200, "text/html; charset=utf-8",
+                   search_page(query_arg(query, "q") | ""))
+   if match("/topic/", path) then
+      return topic_reply(path[8:0])
+   if path == "/topic" then
+      return topic_reply(query_arg(query, "q") | "")
+
+   p := safe_path(path) | return not_found(path)
+   st := stat(help_root || p) | return not_found(path)
+   if st.mode[1] == "d" then {
+      # p, not the path as it came: "//host" would name another site
+      if path[-1] ~== "/" then return reply(301, , , http_url_encode(p) || "/")
+      p ||:= "/index.html"
+      st := stat(help_root || p) | return not_found(path)
+      }
+   else if path[-1] == "/" then return not_found(path)
+   ctype := http_mime_type(p)
+   return reply(200, ctype, page_body(help_root || p, ctype)) |
+      not_found(path)
+end
+
+# A path inside the help tree, or failure for one that climbs out of it
+# or is not a path at all.
+procedure safe_path(path)
+   local seg, out
+   out := ""
+   path ? {
+      match("/") | fail
+      while ="/" do {
+         seg := tab(upto('/') | 0)
+         # one slash may end the path; an empty name elsewhere is no page
+         if seg == "" then { if pos(0) then break else fail }
+         if seg == (".." | ".") | upto('\\:\0', seg) then fail
+         out ||:= "/" || seg
+         }
+      pos(0) | fail
+      }
+   return if out == "" then "/" else out
+end
+
+procedure not_found(path)
+   return reply(404, "text/html; charset=utf-8",
+                help_shell("Not found", "<h1>Not found</h1><p>There is no page _
+                <code>" || html_esc(path) || "</code>. Try the search box, or _
+                go to the <a href=\"/index.html\">start page</a>.</p>"))
+end
+
+#
+# A file's bytes. Pages copied from doc/ get the help bar, so every page
+# leads back to the start page and the search box.
+#
+procedure page_body(fname, ctype)
+   local f, s, p
+   f := open(fname, "ru") | fail
+   s := ""
+   while s ||:= reads(f, 65536)
+   close(f)
+   if match("text/html", ctype) & not find("uhelp-bar", s) then {
+      s ? if tab(find("<body") | find("<BODY")) & tab(upto('>') + 1) then
+         s := s[1:&pos] || "\n" || uhelp_bar_style() || help_bar("/") ||
+              "\n" || s[&pos:0]
+      }
+   return s
+end
+
+# The bar's own style, for pages that don't load uhelp.css.
+procedure uhelp_bar_style()
+   # The parentheses keep the translator from returning &null when a
+   # string continued with _ follows return.
+   return ("<style>.uhelp-bar{position:sticky;top:0;z-index:999;display:flex;_
+      gap:1em;align-items:center;padding:.4em 1.5em;background:#1f3a5f;_
+      font:15px system-ui,sans-serif}.uhelp-bar a{color:#fff;_
+      text-decoration:none}.uhelp-bar .home{font-weight:bold}_
+      .uhelp-bar form{margin:0 0 0 auto}.uhelp-bar input{padding:.2em .5em;_
+      width:14em}</style>")
+end
+
+# A whole page around body, for answers that uhelp makes itself.
+procedure help_shell(title, body)
+   # The parentheses keep the translator from returning &null when a
+   # string continued with _ follows return.
+   return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">_
+      <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">_
+      <title>" || html_esc(title) || " - Unicon Help</title>_
+      <link rel=\"stylesheet\" href=\"/uhelp.css\"></head><body>" ||
+      help_bar("/") || "<main>\n" || body || "\n</main></body></html>\n")
+end
+
+#
+# Topics: an exact name goes straight to its entry; anything else is
+# searched.
+#
+procedure topic_reply(name)
+   local hits, h, body
+   name := trim(name, ' ', 0)
+   name := trim(name, ' ', 1)
+   hits := topic_lookup(name)
+   # one entry, or one entry found under several signatures
+   if *hits > 0 & not (hits[1][1] ~== (!hits)[1]) then
+      return reply(302, , , "/" || hits[1][1])
+   if *hits > 1 then {
+      body := "<h1>" || html_esc(name) || "</h1>\n<ul>\n"
+      every h := !hits do
+         body ||:= "<li><a href=\"/" || html_esc(h[1]) || "\"><code>" || html_esc(h[2]) ||
+                   "</code></a> " || html_esc(h[3]) || "</li>\n"
+      return reply(200, "text/html; charset=utf-8",
+                   help_shell(name, body || "</ul>\n"))
+      }
+   return reply(302, , , "/search?q=" || http_url_encode(name))
+end
+
+procedure topic_lookup(name)
+   local hits, k, n
+   load_topics()
+   if name == "" then return []
+   n := name
+   if n[-2:0] == "()" then n := n[1:-2]
+   hits := copy(\topic_recs[n]) |
+           copy(\topic_recs["&" || n]) |
+           copy(\topic_recs["$" || n]) | []
+   if *hits = 0 then
+      every k := key(topic_recs) do
+         if map(k) == map(n) then every put(hits, !topic_recs[k])
+   return hits
+end
+
+procedure load_topics()
+   local f, line, r
+   if \topic_recs then return
+   topic_recs := table()
+   f := open(help_root || "/topics.txt") | return
+   while line := read(f) do {
+      r := split_tabs(line)
+      /topic_recs[r[1]] := []
+      put(topic_recs[r[1]], r[2:0])
+      }
+   close(f)
+   return
+end
+
+procedure split_tabs(line)
+   local r
+   r := []
+   line ? {
+      while put(r, tab(upto('\t'))) do move(1)
+      put(r, tab(0))
+      }
+   return r
+end
+
+#
+# Search: every word must appear; a hit in the title counts for more.
+#
+procedure search_page(q)
+   local terms, hits, r, score, body, n, t, ltitle, ltext
+   load_search()
+   terms := []
+   q ? while tab(upto(~' \t')) do put(terms, map(tab(upto(' \t') | 0)))
+   body := "<h1>Search</h1>\n<form action=\"/search\" method=\"get\">_
+            <input type=\"search\" name=\"q\" value=\"" || html_esc(q) ||
+           "\" autofocus> <button>Search</button></form>\n"
+   if *terms = 0 then return help_shell("Search", body)
+   hits := []
+   every r := !search_recs do {
+      ltitle := map(r[2])
+      ltext := map(r[4])
+      score := 0
+      every t := !terms do {
+         if find(t, ltitle) then score +:= 10
+         else if find(t, ltext) then score +:= 1
+         else { score := 0; break }
+         }
+      if score > 0 then {
+         if ltitle ? (tab(many(' ')) | "", =terms[1]) then score +:= 5
+         put(hits, [-score, *hits, r])
+         }
+      }
+   hits := sortf(hits, 1)
+   n := *hits
+   body ||:= "<p class=\"what\">" || n || " result" || (if n = 1 then "" else "s") ||
+             " for <b>" || html_esc(q) || "</b>.</p>\n"
+   every r := (!hits)[3] \ 50 do
+      body ||:= "<div class=\"hit\"><a href=\"/" || html_esc(r[1]) || "\">" ||
+                html_esc(r[2]) || "</a> <span class=\"where\">" ||
+                html_esc(r[3]) || "</span><p>" || snippet(r[4], terms) ||
+                "</p></div>\n"
+   return help_shell("Search: " || q, body)
+end
+
+procedure load_search()
+   local f, line
+   if \search_recs then return
+   search_recs := []
+   f := open(help_root || "/search.txt") | return
+   while line := read(f) do put(search_recs, split_tabs(line))
+   close(f)
+   return
+end
+
+# Some text around the first term, as HTML with the terms marked.
+procedure snippet(text, terms)
+   local i, s
+   i := find(terms[1], map(text)) | 1
+   s := text[html_start(text, max(1, i - 80)):
+             html_start(text, min(*text + 1, i + 160))]
+   return (if i > 80 then "&hellip;" else "") || mark(s, terms)
+end
+
+#
+# s as HTML with every term in it marked. The terms are found in the
+# text before it is escaped, so that one never matches inside an entity
+# or a tag.
+#
+procedure mark(s, terms)
+   local out, ls, i, j, n, t
+   out := ""
+   ls := map(s)
+   s ? {
+      repeat {
+         # the nearest term from here; the longest of those that start there
+         i := &null
+         every t := !terms do
+            if j := find(t, ls, &pos) then
+               if /i | j < i | (j = i & *t > n) then { i := j; n := *t }
+         if /i then break
+         out ||:= html_esc(tab(i)) || "<mark>" || html_esc(move(n)) || "</mark>"
+         }
+      out ||:= html_esc(tab(0))
+      }
+   return out
+end
+
+procedure query_arg(q, name)
+   local k, v
+   q ? repeat {
+      k := tab(upto('=&') | 0)
+      v := if ="=" then tab(upto('&') | 0) else ""
+      if http_url_decode(k, 1) == name then return http_url_decode(v, 1)
+      ="&" | fail
+      }
+end
+

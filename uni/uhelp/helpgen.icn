@@ -1,0 +1,607 @@
+#
+# helpgen.icn: "uhelp --build" assembles the help tree that uhelp serves.
+#
+#   help/index.html        start page, built from the catalog in doc/README.md
+#   help/langref/          the language reference, from doc/book/langref.tex
+#   help/builtins.html     every built-in function, from uni/ulsp's table
+#   help/utr, unicon, ...  rendered reports and pages copied from doc/
+#   help/topics.txt        lookup key -> page, for "unicon -doc topic"
+#   help/search.txt        text of every page and entry, for search
+#
+# Author: Jafar Al-Gharaibeh
+#
+
+global help_out       # output directory
+global help_topics    # key -> list of [url, title, what]
+global help_search    # list of [url, title, where, text]
+
+#
+# top is the source tree. built is the build tree when that is another
+# directory, and null when it is not.
+#
+procedure help_build(top, built, out)
+   local catalog, name
+   help_out := out
+   help_topics := table()
+   help_search := []
+   help_mkpath(out) | stop("uhelp: can't make ", out)
+   help_copy_css()
+
+   # rendered documents shipped under doc/, and those the build made
+   every name := "utr" | "unicon" | "udb" | "icon" | "uscribe/out" | "uni-api" do
+      every help_copy_tree((top | \built) || "/doc/" || name, out || "/" || name)
+
+   langref_build(top || "/doc/book/langref.tex") |
+      write(&errout, "uhelp: no ", top, "/doc/book/langref.tex; skipping the _
+                      language reference")
+   builtins_build(top || "/uni/ulsp/unicon_built_in_functions.icn") |
+      write(&errout, "uhelp: no built-in function table; skipping it")
+
+   catalog := help_catalog(top || "/doc/README.md")
+   help_index_files(out, "")
+   help_front(catalog)
+   help_write_index()
+   return
+end
+
+#
+# Write a page into the help tree. url is relative to the tree; the page
+# gets the shared header (home, search box) and style sheet.
+#
+procedure help_page(url, title, body)
+   local f, up
+   help_mkdirs(url)
+   f := open(help_out || "/" || url, "w") |
+      stop("uhelp: can't write ", help_out, "/", url)
+   up := repl("../", help_depth(url))
+   write(f, "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">")
+   write(f, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+   write(f, "<title>", html_esc(title), "</title>")
+   write(f, "<link rel=\"stylesheet\" href=\"", up, "uhelp.css\"></head><body>")
+   write(f, help_bar(up))
+   write(f, "<main>\n", body, "\n</main></body></html>")
+   close(f)
+   return
+end
+
+# The bar at the top of every page; uhelp also puts it on copied pages.
+procedure help_bar(up)
+   return "<nav class=\"uhelp-bar\"><a class=\"home\" href=\"" || up ||
+          "index.html\">Unicon Help</a> <a href=\"" || up ||
+          "langref/index.html\">Language</a> <a href=\"" || up ||
+          "builtins.html\">Functions</a>_
+          <form action=\"/search\" method=\"get\"><input type=\"search\" _
+          name=\"q\" placeholder=\"Search\"></form></nav>"
+end
+
+procedure help_depth(url)
+   local n
+   n := 0
+   url ? while tab(upto('/')) do { move(1); n +:= 1 }
+   return n
+end
+
+procedure help_mkdirs(url)
+   local d
+   d := help_out
+   url ? while d ||:= "/" || tab(upto('/')) do {
+      move(1)
+      stat(d) | mkdir(d)
+      }
+   return
+end
+
+# mkdir -p
+procedure help_mkpath(d)
+   local p, s
+   p := ""
+   d ? {
+      if ="/" then p := "/"
+      while s := tab(upto('/') | 0) do {
+         p ||:= s
+         if *s > 0 then stat(p) | mkdir(p) | fail
+         if pos(0) then break
+         move(1)
+         p ||:= "/"
+         }
+      }
+   return
+end
+
+procedure help_topic(key, url, title, what)
+   /help_topics[key] := []
+   put(help_topics[key], [url, title, what])
+   return
+end
+
+procedure help_index(url, title, where, text)
+   # text comes from HTML; the index holds it as plain text
+   put(help_search, [url, title, where, html_unent(text)])
+   return
+end
+
+#
+# Copy a directory tree, keeping only what a browser shows. Sources
+# (.tex, .rst, office files) stay behind; the text copies of a report's
+# sources that its pages link to are kept.
+#
+procedure help_copy_tree(src, dst)
+   local d, name, st
+   st := stat(src) | fail
+   st.mode[1] == "d" | fail
+   help_mkpath(dst)
+   d := open(src) | fail
+   every name := !d do {
+      if name == ("." | "..") then next
+      st := stat(src || "/" || name) | next
+      if st.mode[1] == "d" then help_copy_tree(src || "/" || name, dst || "/" || name)
+      else if help_shown(name) then help_copy_file(src || "/" || name, dst || "/" || name)
+      }
+   close(d)
+   return
+end
+
+procedure help_shown(name)
+   local ext
+   ext := map(name[find(".", name) + 1 : 0]) | fail
+   while ext := ext[find(".", ext) + 1 : 0]
+   return member(help_exts(), ext)
+end
+
+procedure help_exts()
+   static exts
+   initial {
+      exts := set()
+      every insert(exts, "html" | "htm" | "css" | "js" | "pdf" | "png" | "jpg" |
+                   "jpeg" | "gif" | "svg" | "txt" | "woff" | "woff2" | "ico")
+      }
+   return exts
+end
+
+#
+# Every page is served as UTF-8. An HTML page that is not UTF-8 is
+# Windows-1252, whatever it declares, and its characters outside ASCII
+# are written as character references.
+#
+procedure help_copy_file(src, dst)
+   local f, g, s, page
+   f := open(src, "ru") | fail
+   g := open(dst, "wu") | { close(f); fail }
+   if map(src) ? (tab(-4) & ="html" | (tab(-3) & ="htm")) then {
+      page := ""
+      while page ||:= reads(f, 65536)
+      if not html_utf8(page) then page := html_refs(page)
+      writes(g, page)
+      }
+   else while s := reads(f, 65536) do writes(g, s)
+   close(f)
+   close(g)
+   return
+end
+
+#
+# Index every copied HTML page for search: one record per heading that
+# has an id, so a hit lands on the right part of a long report.
+#
+procedure help_index_files(dir, rel)
+   local d, names, name, st, path
+   d := open(dir) | fail
+   every put(names := [], !d)
+   close(d)
+   # in order, so that the same documents always give the same index
+   every name := !sort(names) do {
+      if name == ("." | "..") then next
+      path := dir || "/" || name
+      st := stat(path) | next
+      if st.mode[1] == "d" then {
+         if not (rel || name == ("langref" | "uni-api" |
+                                 "uscribe/out/_static" | "utr/html/_static"))
+         then
+            help_index_files(path, rel || name || "/")
+         }
+      else if map(name) ? (tab(find(".htm")) & =(".htm" | ".html") & pos(0)) &
+              name ~== "search.html" & rel ~== "" then
+         help_index_html(path, rel || name)
+      }
+   return
+end
+
+procedure help_index_html(path, url)
+   local f, s, title, where, part, id, head, tag
+   f := open(path, "ru") | fail
+   s := ""
+   while s ||:= reads(f, 65536)
+   close(f)
+   title := html_unent(html_text(help_tagtext(s, "title"))) | url
+   if title == "" then title := url
+   where := help_where(url)
+   s ? {
+      tab(find("<body") | find("<BODY") | 1)
+      head := title
+      id := ""
+      repeat {
+         part := html_text(tab(help_nexthead() | 0))
+         # the text before a page's first heading may be empty
+         if upto(~' \t\r\n', part) then
+            help_index(url || (if id == "" then "" else "#" || id), head, where,
+                       part)
+         if pos(0) then break
+         tag := tab(upto('>') + 1) | break
+         id := (tag ? (tab(find("id=\"")) & move(4) & tab(upto('"')))) | ""
+         head := html_unent(html_text(tab(scan_first("</h", "</H") | 0)))
+         if *head > 100 then head := head[1:html_start(head, 98)] || "..."
+         if head ~== title then head ||:= " - " || title
+         }
+      }
+   return
+end
+
+# The position of the next <h1>..<h3>, inside a scan.
+procedure help_nexthead()
+   return scan_first("<h1", "<h2", "<h3", "<H1", "<H2", "<H3")
+end
+
+# Inside a scan: the nearest position where any of the strings starts.
+procedure scan_first(strs[])
+   local p, q, s
+   every s := !strs do
+      if q := find(s) & (/p | q < p) then p := q
+   return \p
+end
+
+procedure help_tagtext(s, tag)
+   s ? {
+      tab(find("<" || tag) | find("<" || map(tag, &lcase, &ucase))) | fail
+      tab(upto('>') + 1)
+      return tab(find("</") | 0)
+      }
+   fail
+end
+
+# Which document a copied page belongs to, for search results.
+procedure help_where(url)
+   url ? {
+      if ="utr/" then return "Technical report"
+      if ="uscribe/" then return "uscribe guide"
+      if ="udb/" then return "UDB"
+      if ="icon/" then return "Icon 9.3 documents"
+      }
+   return "Unicon documents"
+end
+
+#
+# The catalog: doc/README.md lists every document with its title. Keep
+# the entries whose files were copied, each file once.
+#
+procedure help_catalog(readme)
+   local f, line, cat, group, title, links, href, label, seen
+   cat := []
+   seen := set()
+   f := open(readme) | return cat
+   while line := read(f) do {
+      if line ? (="## " | ="### ") then {
+         group := (line ? (tab(many('# ')), tab(0)))
+         put(cat, [group, []])
+         next
+         }
+      if *cat = 0 then next
+      links := []
+      line ? while tab(find("](")) do {
+         label := &subject[help_lbracket(&pos):&pos] | ""
+         move(2)
+         href := tab(upto(')')) | break
+         if href ? (="http" | ="#") then next
+         if href[-1] == "/" then href ||:= "index.html"
+         # a path is no name for a document
+         if upto('/', label) then label := ""
+         if help_shown(href) & stat(help_out || "/" || href) &
+            not member(seen, href) then {
+            insert(seen, href)
+            put(links, [label, href])
+            }
+         }
+      if *links = 0 then next
+      title := help_title(line) | help_dashtext(line) | ("" ~== links[1][1]) |
+               help_doctitle(links[1][2]) | links[1][2]
+      put(cat[-1][2], [title, links])
+      }
+   close(f)
+   help_unlisted(cat, seen)
+   return cat
+end
+
+#
+# Add the reports that the build rendered into utr/html and the catalog
+# does not list, in the order of their numbers.
+#
+procedure help_unlisted(cat, seen)
+   local d, name, n, t, g, href
+   d := open(help_out || "/utr/html") | return
+   t := table()
+   every name := !d do
+      name ? if ="utr" & n := integer(tab(many(&digits))) & =".html" & pos(0) &
+                not member(seen, "utr/html/" || name) then
+         t[n] := "utr/html/" || name
+   close(d)
+   if *t = 0 then return
+   if not (g := !cat & find("Technical Reports", g[1])) then
+      put(cat, g := ["Unicon Technical Reports", []])
+   every n := !sort(t, 1) do {
+      href := n[2]
+      put(g[2], ["UTR #" || n[1] || " " || (help_doctitle(href) | href),
+                 [["HTML", href]]])
+      }
+   return
+end
+
+# The title of a copied HTML page.
+procedure help_doctitle(href)
+   local f, s, t
+   map(href) ? (tab(find(".htm")) & =(".htm" | ".html") & pos(0)) | fail
+   f := open(help_out || "/" || href, "ru") | fail
+   s := ""
+   while s ||:= reads(f, 65536)
+   close(f)
+   t := html_unent(html_text(help_tagtext(s, "title"))) | fail
+   return "" ~== t
+end
+
+# What a catalog line says after its dash: "- [file](path) — text".
+procedure help_dashtext(line)
+   local t
+   line ? {
+      tab(find(" \xe2\x80\x94 ")) | fail
+      move(5)
+      t := trim(tab(0), ' \t', 0)
+      }
+   return "" ~== t
+end
+
+procedure help_lbracket(p)
+   local q
+   every q := find("[", &subject[1:p])
+   return (\q + 1) | fail
+end
+
+# The *title* of a catalog line, or its bold label.
+procedure help_title(line)
+   local t, n
+   line ? {
+      if n := (tab(find("**")), move(2), tab(find("**"))) then
+         n ||:= " "
+      }
+   line ? {
+      while tab(find("*")) do {
+         move(1)
+         if ="*" then { tab(find("**") + 2) | break; next }
+         t := tab(find("*")) | break
+         return (\n | "") || t
+         }
+      }
+   fail
+end
+
+#
+# The start page: what to read first, then the catalog groups.
+#
+procedure help_front(catalog)
+   local body, g, item, l, s
+   body := "<h1>Unicon Help</h1>\n_
+      <p>Documentation shipped with this copy of Unicon. Type in the search _
+      box above, or run <code>unicon -doc <i>name</i></code> to go straight _
+      to a function, keyword or error.</p>\n<ul class=\"cards\">\n_
+      <li><a href=\"langref/index.html\"><b>Language reference</b></a> _
+      keywords, operators, control structures, built-in functions, _
+      preprocessor and runtime errors</li>\n_
+      <li><a href=\"builtins.html\"><b>Built-in functions</b></a> every _
+      function in this build, with its arguments</li>\n"
+   if stat(help_out || "/uni-api/index.html") then
+      body ||:= "<li><a href=\"uni-api/index.html\"><b>Class library</b></a> _
+                 the uni/lib classes and procedures</li>\n"
+   body ||:= "</ul>\n"
+   every g := !catalog do {
+      if *g[2] = 0 then next
+      if g[1] == ("Contents" | "Building PDFs from LaTeX") then next
+      body ||:= "<h2>" || html_esc(g[1]) || "</h2>\n<ul>\n"
+      every item := !g[2] do {
+         s := ""
+         every l := !item[2] do
+            s ||:= (if s == "" then "" else ", ") || "<a href=\"" || l[2] ||
+                   "\">" || html_esc(help_kind(l)) || "</a>"
+         body ||:= "<li>" || html_esc(item[1]) || " <span class=\"what\">" ||
+                   s || "</span></li>\n"
+         }
+      body ||:= "</ul>\n"
+      }
+   help_page("index.html", "Unicon Help", body)
+   return
+end
+
+procedure help_kind(l)
+   local ext
+   ext := map(l[2] ? (tab(upto('#') | 0)))
+   if match("PDF", l[1]) | (ext[-4:0] == ".pdf") then return "PDF"
+   if l[1] == ("" | "README") | *l[1] > 20 then return "HTML"
+   return l[1]
+end
+
+procedure help_write_index()
+   local f, k, e, r
+   f := open(help_out || "/topics.txt", "w") | stop("uhelp: can't write topics")
+   every k := key(help_topics) do
+      every e := !help_topics[k] do
+         write(f, k, "\t", e[1], "\t", help_clean(e[2]), "\t", help_clean(e[3]))
+   close(f)
+   f := open(help_out || "/search.txt", "w") | stop("uhelp: can't write search")
+   every r := !help_search do
+      write(f, r[1], "\t", help_clean(r[2]), "\t", r[3], "\t", help_clean(r[4]))
+   close(f)
+   return
+end
+
+procedure help_clean(s)
+   return map(s, "\t\n\r", "   ")
+end
+
+procedure help_copy_css()
+   local f
+   f := open(help_out || "/uhelp.css", "w") | stop("uhelp: can't write css")
+   writes(f, help_css())
+   close(f)
+   return
+end
+
+procedure help_css()
+   # The parentheses keep the translator from returning &null when a
+   # string continued with _ follows return.
+   return ("body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d1d1f;_
+background:#fff}main{max-width:52em;margin:0 auto;padding:1em 1.5em 4em}_
+code,pre,.sig{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}_
+pre{background:#f4f4f6;padding:.6em .8em;overflow:auto}_
+a{color:#0b57d0}h1{font-size:1.7em}h2{margin-top:1.6em;border-bottom:1px solid #ddd}_
+.entry{border-top:1px solid #ddd;padding-top:.4em;margin-top:1em}_
+.entry h3{display:flex;justify-content:space-between;gap:1em;margin:.2em 0;_
+font-size:1em}.entry h3 .what{font-weight:normal;color:#555}_
+.nts{color:#b06000;margin-left:.4em}.note{color:#666;font-style:italic}_
+.what{color:#555}.crumbs{font-size:.9em}table.tex,table.errors,table.fns{border-collapse:collapse}_
+table.tex td,table.errors td,table.fns td{padding:.15em .7em;vertical-align:top;_
+border-bottom:1px solid #eee}.center{text-align:center}_
+.uhelp-bar{position:sticky;top:0;z-index:9;display:flex;gap:1em;align-items:center;_
+padding:.4em 1.5em;background:#1f3a5f;font:15px system-ui,sans-serif}_
+.uhelp-bar a{color:#fff;text-decoration:none}.uhelp-bar .home{font-weight:bold}_
+.uhelp-bar form{margin-left:auto}.uhelp-bar input{padding:.2em .5em;width:14em}_
+ul.cards li{margin:.4em 0}.hit{margin:.8em 0}.hit .where{color:#555;font-size:.9em}_
+.hit p{margin:.2em 0}mark{background:#fde68a}_
+@media (prefers-color-scheme:dark){body{background:#111418;color:#e3e3e3}_
+a{color:#8ab4f8}pre{background:#1d2127}.what,.entry h3 .what,.hit .where{color:#aaa}_
+h2,.entry,table.tex td,table.errors td,table.fns td{border-color:#333}}\n")
+end
+
+#
+# Small HTML helpers.
+#
+procedure html_esc(s)
+   local out
+   out := ""
+   s ? {
+      while out ||:= tab(upto('&<>"')) do
+         out ||:= case move(1) of {
+            "&": "&amp;"
+            "<": "&lt;"
+            ">": "&gt;"
+            "\"": "&quot;"
+            }
+      return out || tab(0)
+      }
+   return
+end
+
+# Text of an HTML fragment: tags, scripts and styles removed, spaces
+# collapsed. Entities stay as they are.
+procedure html_text(s)
+   local out, t
+   out := ""
+   s ? {
+      while out ||:= tab(upto('<')) do {
+         if match("<script" | "<style" | "<SCRIPT" | "<STYLE") then
+            tab(find("</") | 0) & tab(upto('>') + 1 | 0)
+         else tab(upto('>') + 1 | 0)
+         out ||:= " "
+         }
+      out ||:= tab(0)
+      }
+   t := ""
+   out ? while not pos(0) do {
+      t ||:= tab(upto(' \t\r\n') | 0)
+      tab(many(' \t\r\n'))
+      if not pos(0) then t ||:= " "
+      }
+   return trim(t, ' ', 0)
+end
+
+procedure html_unent(s)
+   local out, e, i
+   static ents
+   initial {
+      ents := table()
+      e := ["amp", "&", "lt", "<", "gt", ">", "quot", "\"", "nbsp", " ",
+            "ldquo", "\"", "rdquo", "\"", "lsquo", "'", "rsquo", "'",
+            "mdash", "--", "ndash", "-", "hellip", "...", "thinsp", " ",
+            "laquo", "<<", "raquo", ">>", "minus", "-"]
+      every ents[e[i := 1 to *e by 2]] := e[i + 1]
+      e := ["copy", 169, "larr", 8592, "rarr", 8594, "uArr", 8657, "dArr", 8659]
+      every ents[e[i := 1 to *e by 2]] := html_char(e[i + 1])
+      }
+   out := ""
+   s ? {
+      while out ||:= tab(upto('&')) do {
+         move(1)
+         if e := tab(upto(';')) & *e < 9 & move(1) then
+            out ||:= \ents[e] | html_char(html_refnum(e)) |
+                     ("&" || e || ";")
+         else out ||:= "&"
+         }
+      return out || tab(0)
+      }
+   return
+end
+
+# Whether s is well-formed UTF-8.
+procedure html_utf8(s)
+   local n
+   static high
+   initial high := &cset -- &ascii
+   s ? while tab(upto(high)) do {
+      n := ord(move(1))
+      n := if 194 <= n <= 223 then 1 else if 224 <= n <= 239 then 2
+           else if 240 <= n <= 244 then 3 else fail
+      every 1 to n do (128 <= ord(move(1)) <= 191) | fail
+      }
+   return
+end
+
+# Windows-1252 text with its characters outside ASCII as references.
+procedure html_refs(s)
+   local out, n
+   static high, cp1252
+   initial {
+      high := &cset -- &ascii
+      # the codepoints of 16r80 to 16r9F
+      cp1252 := [8364, 129, 8218, 402, 8222, 8230, 8224, 8225,
+                 710, 8240, 352, 8249, 338, 141, 381, 143,
+                 144, 8216, 8217, 8220, 8221, 8226, 8211, 8212,
+                 732, 8482, 353, 8250, 339, 157, 382, 376]
+      }
+   out := ""
+   s ? {
+      while out ||:= tab(upto(high)) do {
+         n := ord(move(1))
+         out ||:= "&#" || (cp1252[n - 127] | n) || ";"
+         }
+      return out || tab(0)
+      }
+end
+
+# The codepoint of a reference such as #8217 or #x2019.
+procedure html_refnum(e)
+   e ? return (="#", integer(if =("x" | "X") then "16r" || tab(0) else tab(0)))
+end
+
+# The UTF-8 bytes of a codepoint.
+procedure html_char(n)
+   if n < 0 | n > 16r10FFFF | 16rD800 <= n <= 16rDFFF then fail
+   if n < 16r80 then return char(n)
+   if n < 16r800 then return char(192 + n / 64) || char(128 + n % 64)
+   if n < 16r10000 then
+      return char(224 + n / 4096) || char(128 + n / 64 % 64) ||
+             char(128 + n % 64)
+   return char(240 + n / 262144) || char(128 + n / 4096 % 64) ||
+          char(128 + n / 64 % 64) || char(128 + n % 64)
+end
+
+# The position at or before i where a character of UTF-8 text s starts,
+# so that s is cut between characters.
+procedure html_start(s, i)
+   while i > 1 & 128 <= ord(s[i]) <= 191 do i -:= 1
+   return i
+end

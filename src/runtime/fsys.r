@@ -64,7 +64,8 @@ function{0,1} close(f)
       int status = BlkD(f,File)->status;
       CURTSTATE();
 
-      if ((status & (Fs_Read|Fs_Write)) == 0) return f;
+      /* An ODBC connection or statement has neither flag. */
+      if ((status & (Fs_Read|Fs_Write|FsNoStream_ODBC)) == 0) return f;
 
       /*
        * Close f, using fclose, pclose, closedir, or wclose as appropriate.
@@ -115,7 +116,12 @@ function{0,1} close(f)
          return C_integer 0;
          }
 #endif                                  /* HAVE_LIBSSH */
-      if (BlkD(f,File)->status & Fs_Socket) {
+      /*
+       * The saved status picks the branch: another thread may close f
+       * meanwhile, and a socket or ODBC file must not fall through to
+       * fclose().  Each branch checks again under the lock.
+       */
+      if (status & Fs_Socket) {
          int s;
 #ifdef Concurrent
          MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
@@ -174,9 +180,22 @@ function{0,1} close(f)
 #endif                                  /* HAVE_LIBZ */
 
 #ifdef ISQL
-      if (BlkD(f,File)->status & Fs_ODBC) {
+      if (status & Fs_ODBC) {
+         int rc;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+         /* another thread may have closed f while we waited */
+         if ((BlkD(f,File)->status & Fs_ODBC) == 0) {
+            MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+            return C_integer 0;
+            }
+#endif                                  /* Concurrent */
          BlkLoc(f)->File.status = 0;
-         if (dbclose((struct ISQLFile *)fp)) fail; /* sets errornumber/text*/
+         rc = dbclose(BlkLoc(f)->File.fd.sqlf);
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (rc) fail; /* sets errornumber/text*/
          return C_integer 0;
          }
 #endif                                  /* ISQL */

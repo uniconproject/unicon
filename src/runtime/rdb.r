@@ -10,6 +10,16 @@
 
 struct ISQLFile *isqlfiles;
 
+#ifdef Concurrent
+/* guards ISQLEnv creation and the isqlfiles list */
+static pthread_mutex_t isql_mtx = PTHREAD_MUTEX_INITIALIZER;
+#define ISQL_LOCK()   pthread_mutex_lock(&isql_mtx)
+#define ISQL_UNLOCK() pthread_mutex_unlock(&isql_mtx)
+#else                                   /* Concurrent */
+#define ISQL_LOCK()
+#define ISQL_UNLOCK()
+#endif                                  /* Concurrent */
+
 int dbclose(struct ISQLFile *fp)
 {
     if (SQLFreeStmt(fp->hstmt, SQL_DROP)!=SQL_SUCCESS) {
@@ -38,7 +48,9 @@ int dbclose(struct ISQLFile *fp)
        }
     fp->qsize = 0;        /* reset query buffer sz  */
 
+    ISQL_LOCK();
     GRFX_UNLINK(fp, isqlfiles);
+    ISQL_UNLOCK();
     return 0;
 }
 
@@ -53,9 +65,11 @@ FILE *isql_open(char *db, dptr table, dptr user, dptr password)
    fp->hdbc = SQL_NULL_HDBC;
    fp->hstmt = SQL_NULL_HSTMT;
 
+   ISQL_LOCK();
    if (ISQLEnv==NULL) {
-      ISQLEnv=SQL_NULL_HENV;
-      if (SQLAllocEnv(&ISQLEnv)!=SQL_SUCCESS) {
+      SQLHENV env = SQL_NULL_HENV;
+      if (SQLAllocEnv(&env)!=SQL_SUCCESS) {
+         ISQL_UNLOCK();
          odbcerror(fp, ALLOC_ENV_ERR);
 isql_open_fail:
          free(fp);
@@ -63,10 +77,12 @@ isql_open_fail:
          }
 
 #passthru #if (ODBCVER >= 0x0300)
-      SQLSetEnvAttr(ISQLEnv, SQL_ATTR_ODBC_VERSION, (SQLPOINTER) SQL_OV_ODBC3,
+      SQLSetEnvAttr(env, SQL_ATTR_ODBC_VERSION, (SQLPOINTER) SQL_OV_ODBC3,
                     SQL_IS_INTEGER);
 #passthru #endif                                        /* ODBCVER >= 0x0300 */
+      ISQLEnv = env;
       }
+   ISQL_UNLOCK();
 
    if (SQLAllocConnect(ISQLEnv, &(fp->hdbc))!=SQL_SUCCESS) {
       odbcerror(fp, ALLOC_CONNECT_ERR);
@@ -104,9 +120,40 @@ failed_connect:
    /* empty query buffer */
    fp->query=NULL;
    fp->qsize=0;
+   ISQL_LOCK();
    GRFX_LINK(fp, isqlfiles);
+   ISQL_UNLOCK();
    return (FILE *) fp;
    }
+
+/*
+ * Did SQLGetData() cut the value short?  rc and ind are what the call
+ * returned.  Drivers report it with SQLSTATE 01004.  The indicator may
+ * not show it: a driver that converts the text can count it in other
+ * units, and one may end a piece early rather than split a multibyte
+ * character, so a cut piece's length is measured, not taken from ind.
+ */
+static int piececut(SQLHSTMT h, SQLRETURN rc, SQLLEN ind)
+{
+   SQLCHAR state[6], msg[8];
+   SQLINTEGER native;
+   SQLSMALLINT len, rec;
+   SQLRETURN drc;
+
+   if (rc != SQL_SUCCESS_WITH_INFO)
+      return 0;
+   if (ind == SQL_NO_TOTAL || ind >= BUFF_SZ)
+      return 1;
+   for (rec = 1; rec <= 32; rec++) {
+      drc = SQLGetDiagRec(SQL_HANDLE_STMT, h, rec, state, &native,
+                          msg, sizeof(msg), &len);
+      if (drc != SQL_SUCCESS && drc != SQL_SUCCESS_WITH_INFO)
+         break;
+      if (!strcmp((char *)state, "01004"))
+         return 1;
+      }
+   return 0;
+}
 
 int dbfetch(struct ISQLFile *fp, dptr pR)
 {
@@ -118,7 +165,7 @@ int dbfetch(struct ISQLFile *fp, dptr pR)
     * SQLINTEGER, SQLLEN, or SDWORD? Depending on ODBC version and doc
     * you read.  SQLLEN tried, and did not magically fix on AMD64.
     */
-   SQLLEN colsz, len;
+   SQLLEN colsz;
    SQLULEN typesize;
    char buff[BUFF_SZ*2]; /* data buffer */
    UCHAR colname[MAX_COL_NAME+1];
@@ -178,22 +225,36 @@ int dbfetch(struct ISQLFile *fp, dptr pR)
        t_have_val = 0;
        return RunError;
        }
+    /*
+     * alcrecd() leaves the fields unset, and filling them below can
+     * collect, so null them first.
+     */
+    for (p = 0; p < numcols; p++)
+       r->fields[p] = nulldesc;
     pR->dword=D_Record;
     pR->vword.bptr=(union block *) r;
 
     /* while data to retrieve */
 
-    if (SQLFetch(fp->hstmt)!=SQL_SUCCESS) {
+    rc = SQLFetch(fp->hstmt);
+    if (rc != SQL_SUCCESS && rc != SQL_SUCCESS_WITH_INFO) {
        odbcerror(fp, FETCH_ERR);
        return Failed;
     }
 
     for(i=1; i<=numcols; i++) {
+      char *data = buff;
+      SQLLEN total;
+
+      p = i-1;
       SQLDescribeCol(fp->hstmt, i, colname, MAX_COL_NAME, &colsize,
                      &SQLType, &typesize, &scale, &nullable);
 
       rc = SQLGetData(fp->hstmt, i, SQL_C_CHAR, buff, BUFF_SZ, &colsz);
-
+      if (rc != SQL_SUCCESS && rc != SQL_SUCCESS_WITH_INFO) {
+         odbcerror(fp, FETCH_ERR);
+         return Failed;
+         }
 #if WordBits == 64
       /*
        * On Fedora Core 3 AMD64, SQLGetData seems to be filling
@@ -203,14 +264,81 @@ int dbfetch(struct ISQLFile *fp, dptr pR)
       colsz = (long)(int) (colsz & 0xFFFFFFFF);
 #endif                                  /* WordBits == 64 */
 
-      /*
-       * reserve contiguous space for this column
-       */
-      Protect(reserve(Strings, colsz), return RunError);
+      /* an SQL NULL is &null */
+      if (colsz == SQL_NULL_DATA) {
+         r->fields[p] = nulldesc;
+         continue;
+         }
 
-      /* if the column is NULL colsz=-1 */
-      colsz = colsz>0?colsz:0; /* normalize colsz to prevent a crash! */
-      p = i-1;
+      /*
+       * A long value comes in pieces of up to BUFF_SZ-1 bytes, each
+       * ending in a NUL; the driver may not know the total
+       * (SQL_NO_TOTAL).  SQL_SUCCESS_WITH_INFO can mean other things
+       * than a cut piece; piececut() tells.
+       */
+      if (piececut(fp->hstmt, rc, colsz))
+         total = strnlen(buff, BUFF_SZ - 1);
+      else {
+         total = (colsz >= 0 && colsz < BUFF_SZ) ? colsz :
+                 (SQLLEN)strnlen(buff, BUFF_SZ - 1);
+         rc = SQL_SUCCESS;
+         }
+      if (rc == SQL_SUCCESS_WITH_INFO) {
+         SQLLEN cap = BUFF_SZ * 2, more;
+         if ((data = malloc(cap)) == NULL) {
+            t_errornumber = 305;
+            t_errorvalue = nulldesc;
+            t_have_val = 0;
+            return RunError;
+            }
+         memcpy(data, buff, total);
+         do {
+            if (cap - total < BUFF_SZ) {
+               char *bigger = realloc(data, cap * 2);
+               if (bigger == NULL) {
+                  free(data);
+                  t_errornumber = 305;
+                  t_errorvalue = nulldesc;
+                  t_have_val = 0;
+                  return RunError;
+                  }
+               data = bigger;
+               cap *= 2;
+               }
+            rc = SQLGetData(fp->hstmt, i, SQL_C_CHAR, data + total,
+                            BUFF_SZ, &more);
+#if WordBits == 64
+            more = (long)(int) (more & 0xFFFFFFFF);
+#endif                                  /* WordBits == 64 */
+            if (piececut(fp->hstmt, rc, more)) {
+               SQLLEN n = strnlen(data + total, BUFF_SZ - 1);
+               if (n == 0) {            /* no progress: stop, not loop */
+                  rc = SQL_ERROR;
+                  break;
+                  }
+               total += n;
+               }
+            else if (rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO) {
+               /*
+                * The value was cut before, so the driver's count may be
+                * in other units: never take more than the piece holds.
+                */
+               SQLLEN n = strnlen(data + total, BUFF_SZ - 1);
+               if (more >= 0 && more < n)
+                  n = more;
+               total += n;
+               rc = SQL_SUCCESS;
+               }
+            } while (rc == SQL_SUCCESS_WITH_INFO);
+         if (rc != SQL_SUCCESS && rc != SQL_NO_DATA) {
+            free(data);
+            odbcerror(fp, FETCH_ERR);
+            return Failed;
+            }
+         }
+      if (total < 0)
+         total = 0;
+      data[total] = '\0';
 
       switch (SQLType) {
         case SQL_BIT:
@@ -218,71 +346,48 @@ int dbfetch(struct ISQLFile *fp, dptr pR)
         /* SQL_BIGINT (64 bits)*/
         case SQL_SMALLINT:
         case SQL_TINYINT:
-          MakeInt(atol(buff),&(r->fields[p]));
+          MakeInt(atol(data),&(r->fields[p]));
           break;
 
         case SQL_DOUBLE:
         case SQL_FLOAT:
         case SQL_REAL:
 #ifdef DescriptorDouble
-          r->fields[p].vword.realval = atof(buff);
+          r->fields[p].vword.realval = atof(data);
 #else                                   /* DescriptorDouble */
-          BlkLoc(r->fields[p])=(union block *) alcreal(atof(buff));
+          BlkLoc(r->fields[p])=(union block *) alcreal(atof(data));
 #endif                                  /* DescriptorDouble */
           (r->fields[p]).dword=D_Real;
           break;
 
-        case SQL_CHAR:
-        case SQL_VARCHAR:
-        case SQL_LONGVARCHAR:
-        case SQL_BINARY:
-        case SQL_VARBINARY:
-        case SQL_LONGVARBINARY:
-        case SQL_DECIMAL:
-        case SQL_NUMERIC:
-        case SQL_DATE:
-        case SQL_TIME:
-        case SQL_TIMESTAMP:
         default:
           /*
            * for all other data types, try to convert it to string
            */
-          /* allocate column */
-          StrLoc(r->fields[p])=colsz>0?alcstr(NULL, colsz+1):"";
-          if (StrLoc(r->fields[p])==NULL) {
-             t_errornumber = 306;
-             t_errorvalue = nulldesc;
-             t_have_val = 0;
-             return RunError;
-             /* used to return Failed for strange types */
+          if (total == 0)
+             r->fields[p] = emptystr;
+          else {
+             if (!reserve(Strings, total)) {
+                if (data != buff)
+                   free(data);
+                return RunError;
+                }
+             StrLoc(r->fields[p]) = alcstr(data, total);
+             if (StrLoc(r->fields[p]) == NULL) {
+                if (data != buff)
+                   free(data);
+                t_errornumber = 306;
+                t_errorvalue = nulldesc;
+                t_have_val = 0;
+                return RunError;
+                }
+             StrLen(r->fields[p]) = total;
              }
-          StrLen(r->fields[p])=colsz>0?colsz:0;
-
-          /* copy buffer to column */
-
-          len=colsz>BUFF_SZ?BUFF_SZ-1:colsz;
-          memcpy(StrLoc(r->fields[p]), buff, len);
-
-{int tot = colsz;
-          /* still data to read (BLOBs) */
-/*          while (rc==SQL_SUCCESS_WITH_INFO) { */
-          while (colsz > 0 && len < tot) {
-            rc=SQLGetData(fp->hstmt, i, SQL_C_CHAR,
-                          StrLoc(r->fields[p])+len-1, BUFF_SZ, &colsz);
-#if WordBits == 64
-            /*
-             * On Fedora Core 3 AMD64, SQLGetData seems to be filling
-             * in the least-significant 32-bits of colsz.  This workaround
-             * might be a bad idea on some platforms.
-             */
-            colsz = (long)(int) (colsz & 0xFFFFFFFF);
-#endif                                  /* WordBits == 64 */
-            len+=colsz>BUFF_SZ?BUFF_SZ-2:colsz;
-            }
           break;
           } /* switch */
-}
 
+      if (data != buff)
+         free(data);
       } /* for */
    return Succeeded;
 }
@@ -291,7 +396,7 @@ int dbfetch(struct ISQLFile *fp, dptr pR)
 void odbcerror(struct ISQLFile *fp, int errornum)
 {
    SQLCHAR  SQLState[6];
-   static char ErrMsg[SQL_MAX_MESSAGE_LENGTH]; /* FIXME: static! */
+   char ErrMsg[SQL_MAX_MESSAGE_LENGTH];
    SQLINTEGER NativeErr;
    SWORD  ErrMsgLen;
 

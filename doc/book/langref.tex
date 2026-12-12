@@ -2392,7 +2392,8 @@ databases, when the string \texttt{k} is omitted,
 \texttt{fetch(d)} produces the next row \WarningNotThreadSafe
 in the current selection, and advances the cursor to the next row. A
 row is a record whose field names and types are determined by the
-columns specified in the current query. \texttt{fetch(d)} fails if there are no
+columns specified in the current query; an SQL NULL column is
+\texttt{\&null} in the row. \texttt{fetch(d)} fails if there are no
 more rows to return from the current query. Typically a call to
 \texttt{dbselect()} will be followed by a while{}-loop that calls
 \texttt{fetch()} repeatedly until it fails.

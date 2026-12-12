@@ -2514,7 +2514,18 @@ function{0,1} fetch(d, k)
             int rv;
             if (!is:null(k) && (!cnv:string(k, dkey)))
                 runerr(103, k);
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(BlkD(d,File)->mutexid);
+            /* another thread may have closed d while we waited */
+            if (!(BlkD(d,File)->status & Fs_ODBC)) {
+               MUTEX_UNLOCKID(BlkD(d,File)->mutexid);
+               runerr(190, d);
+               }
+#endif                                  /* Concurrent */
             rv = dbfetch(BlkLoc(d)->File.fd.sqlf, &result);
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(d,File)->mutexid);
+#endif                                  /* Concurrent */
             if (rv == Succeeded) {
                if (is:null(k))
                   return result;

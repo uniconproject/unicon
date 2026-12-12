@@ -1,0 +1,33 @@
+#
+# fetch() gives &null for an SQL NULL column, and whole values that are
+# longer than the driver's transfer buffer, also when a piece ends
+# inside a multibyte character.
+#
+procedure main()
+   local db, r, big, wide
+
+   db := open("unicontest", "o", "", "") | stop("open: ", &errortext)
+   sql(db, "DROP TABLE IF EXISTS t")
+   sql(db, "CREATE TABLE t (id INTEGER, name TEXT, score REAL)") |
+      stop("create: ", &errortext)
+   sql(db, "INSERT INTO t VALUES (1, 'one', 1.5)")
+   sql(db, "INSERT INTO t VALUES (2, NULL, NULL)")
+   sql(db, "INSERT INTO t VALUES (3, '', 0.0)")
+   big := repl("abcdefghij", 10000)
+   sql(db, "INSERT INTO t VALUES (4, '" || big || "', 4.0)")
+   wide := repl("\xc3\xa9", 40000)            # UTF-8 e-acute
+   sql(db, "INSERT INTO t VALUES (5, '" || wide || "', 5.0)")
+
+   sql(db, "SELECT id, name, score FROM t ORDER BY id")
+   while r := fetch(db) do
+      write(r.id, ": ", image(if *\r.name > 20 then *r.name else r.name),
+            " ", image(r.score))
+   write("long value intact: ",
+         if (sql(db, "SELECT name FROM t WHERE id = 4") &
+             fetch(db).name == big) then "yes" else "no")
+   write("long multibyte value intact: ",
+         if (sql(db, "SELECT name FROM t WHERE id = 5") &
+             fetch(db).name == wide) then "yes" else "no")
+   sql(db, "DROP TABLE t")
+   close(db)
+end

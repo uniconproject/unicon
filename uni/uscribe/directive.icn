@@ -579,32 +579,34 @@ end
 # <[returns a <tt>TableNode</tt>]>
 #</p>
 procedure handleListTable(raw, parser)
-    local opts, rows, row, ln, tbl, i, headerN, l, cells, cellText
+    local opts, rows, row, ln, tbl, i, headerN, l, cells, cellText, ind,
+        cellInd
     opts := parseFieldOptions(raw.getBodyLines())
     headerN := integer(\opts["header-rows"] | "0") | 0
     rows := []
     row := &null
     every ln := !raw.getBodyLines() do {
+        ind := *ln - *trim(ln, ' ', 1)
         ln := trim(ln, ' ', 0)
         if *ln = 0 then next
-        if ln[1] == ":" then next
-        cellText := &null
+        if /row & ln[1] == ":" then next
         ln ? {
-            if ="*" then {
+            if ind = 0 & ="*" & tab(many(' ')) & ="-" then {
+                cellInd := &pos - 2
                 tab(many(' '))
-                if ="-" then {
-                    tab(many(' '))
-                    cellText := trim(tab(0), ' ', 0)
-                    if \row then put(rows, row)
-                    row := [cellText]
-                    }
+                cellText := trim(tab(0), ' ', 0)
+                if \row then put(rows, row)
+                row := [cellText]
                 }
-            else if ="-" then {
+            else if ind = \cellInd & ="-" & (pos(0) | any(' ')) then {
                 tab(many(' '))
                 cellText := trim(tab(0), ' ', 0)
                 /row := []
                 put(row, cellText)
                 }
+            else if *\row > 0 then
+                # a line that goes on with the last cell's text
+                row[-1] ||:= (if *row[-1] > 0 then " " else "") || ln
             }
         }
     if \row then put(rows, row)

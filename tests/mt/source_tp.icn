@@ -1,0 +1,15 @@
+#
+# source_tp.icn -- the program that source.icn loads.
+#
+global src
+
+procedure main()
+   local c
+
+   src := &source
+   write("target: &source is a ", type(src))
+   # a co-expression of its own comes and goes, and &source is as before
+   c := create &source
+   if @c === &main then write("target: a co-expression's &source is &main")
+   if &source === src then write("target: &source is unchanged")
+end

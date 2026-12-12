@@ -1,0 +1,28 @@
+#
+# evconv.icn -- load evconv_tp and report its syntax and conversion
+#   events: a control structure's end is a syntax event as its start is,
+#   a conversion to a string is E_Sconv, and a real that is asked to be
+#   a real is E_Nconv.
+#
+
+$include "evdefs.icn"
+link evinit
+
+procedure main()
+   local names
+
+   if not (&features == "event monitoring") then
+      stop("This program requires event monitoring.")
+
+   names := table()
+   names[E_Syntax] := "syntax"
+   names[E_Aconv] := "attempt"; names[E_Tconv] := "target"
+   names[E_Sconv] := "converted"; names[E_Nconv] := "not needed"
+   names[E_Fconv] := "failed"
+
+   EvInit("evconv_tp") | stop("cannot load evconv_tp")
+   while EvGet(E_Syntax ++ E_Aconv ++ E_Tconv ++ E_Sconv ++ E_Nconv ++
+               E_Fconv) do
+      write(names[&eventcode], " ", image(&eventvalue))
+   write("monitor: done")
+end

@@ -1,0 +1,20 @@
+#
+# source.icn -- load source_tp, whose main asks for &source.  No
+#   co-expression of the loaded program has activated its &main, so its
+#   &source is the &main of the program that loaded it.
+#
+
+procedure main()
+   local c
+
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+
+   c := load("source_tp") | stop("cannot load source_tp")
+   @c
+   if variable("src", c) === &main then
+      write("loader: the target's &source is the loader's &main")
+   else
+      write("loader: the target's &source is ", image(variable("src", c)))
+   write("loader: done")
+end

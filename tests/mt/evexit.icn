@@ -1,0 +1,31 @@
+#
+# evexit.icn -- load evexit_tp, whose main returns, under masks with and
+#   without E_Coret: E_Exit must come in every one.
+#
+
+$include "evdefs.icn"
+link evinit
+
+procedure main()
+   local mask, names, v
+
+   if not (&features == "event monitoring") then
+      stop("This program requires event monitoring.")
+
+   names := table()
+   names[E_Exit] := "exit";   names[E_Pret] := "return"
+   names[E_Coret] := "coret"; names[E_Cofail] := "cofail"
+
+   every mask := E_Exit | E_Coret ++ E_Exit | E_Cofail ++ E_Exit |
+                 E_Pret ++ E_Coret ++ E_Cofail ++ E_Exit do {
+      EvInit("evexit_tp") | stop("cannot load evexit_tp")
+      write("mask ", image(mask))
+      while EvGet(mask) do {
+         v := &eventvalue
+         if type(v) == "co-expression" then v := "co-expression"
+         else v := image(v)
+         write("   ", names[&eventcode], " ", v)
+         }
+      }
+   write("monitor: done")
+end

@@ -1,0 +1,31 @@
+#
+# evmore_tp.icn -- the program that evmore.icn loads: a list that grows,
+#   a co-expression that is refreshed, patterns that back up, and
+#   procedures that return variables.
+#
+global g
+
+procedure main()
+   local L, c, i, p, v
+
+   L := []
+   every i := 1 to 40 do put(L, i)
+   c := create 1 to 3
+   @c
+   c := ^c
+   p := ("ab" .| "a") || ("x" .| "bc") -> v
+   "abc" ?? p
+   g := 5
+   i := f() + 1
+   i := h()
+end
+
+procedure f()
+   local x
+   x := 7
+   return x
+end
+
+procedure h()
+   return g
+end

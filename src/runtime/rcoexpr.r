@@ -276,6 +276,28 @@ int co_chng(struct b_coexpr *ncp,
 #endif                                  /* COMPILER */
 
    /*
+    * A co-expression that activates itself has nowhere to switch to: the
+    * value it transmits is its result.  Going on would leave tvalloc on a
+    * result location that is gone once the caller returns or, for a
+    * co-expression with queues, put the value in its own outbox.
+    */
+   if (ncp == ccp && (swtch_typ == A_Coact
+#ifdef MultiProgram
+       || swtch_typ == A_MTEvent
+#endif                                  /* MultiProgram */
+       )) {
+      if (valloc != NULL) {
+#if !COMPILER
+         if (Var(*valloc))
+            retderef(valloc, (word *)glbl_argp, sp);
+#endif                                  /* COMPILER */
+         if (rsltloc != NULL && rsltloc != valloc)
+            *rsltloc = *valloc;
+         }
+      return A_Coact;
+      }
+
+   /*
     * Determine if we need to transmit a value.
     */
    if (valloc != NULL) {

@@ -1054,7 +1054,8 @@ static void setloc(nodeptr n, char *s)
     */
    /* shift as unsigned: a column past 1023 would overflow a signed int */
    loc = (int)(((unsigned)Col(n) << 21) +
-               ((unsigned)(s ? SyntCode(s) : 0) << 16) + (unsigned)Line(n));
+               ((unsigned)(s ? SyntCode(s) : 0) << 16) +
+               (unsigned)(Line(n) > 65535 ? 65535 : Line(n)));
    if (loc != lastlin) {
       lastlin = loc;
       emitn("line",Line(n));

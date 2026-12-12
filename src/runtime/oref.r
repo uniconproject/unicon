@@ -61,7 +61,25 @@ operator{*} ! bang(underef x -> dx)
 
 #ifdef Arrays
             ep = BlkD(dx,List)->listhead;
-            if (BlkType(ep)==T_Realarray){
+            if ((BlkType(ep)==T_Realarray || BlkType(ep)==T_Intarray) &&
+                ArrKind(ep) != 0) {
+               tended union block *ap = ep;
+               word asize = BlkD(dx,List)->size;
+
+               /*
+                * The variable's offset is the element's index past the
+                * header: see ArrFirst().
+                */
+               for (i=0;i<asize;i++){
+#if E_Lsub
+                  ++xi;
+                  EVVal(xi, E_Lsub);
+#endif                                  /* E_Lsub */
+
+                  suspend struct_var((word *)ap + ArrFirst(ap) + i, ap);
+                  }
+               }
+            else if (BlkType(ep)==T_Realarray){
                tended struct b_realarray *ap =  ( struct b_realarray * ) ep;
                word asize = BlkD(dx,List)->size;
 
@@ -599,7 +617,9 @@ operator{0,1} ? random(underef x -> dx)
 #ifdef Arrays
                }
             MUTEX_UNLOCKBLK(BlkD(dx,List), "?x: unlock list");
-            if (BlkType(bp)==T_Realarray)
+            if (ArrKind(bp) != 0)
+               return struct_var((word *)bp + ArrFirst(bp) + i-1, bp);
+            else if (BlkType(bp)==T_Realarray)
                return  struct_var(&((struct b_realarray *)(bp))->a[i-1], bp);
             else  /* if (Blk(bp, Intarray)->title==T_Intarray)     assumed to be int array*/
                return  struct_var(&((struct b_intarray *)(bp))->a[i-1], bp);
@@ -1250,6 +1270,10 @@ operator{0,1} [] subsc(underef x -> dx,y)
                return struct_var(&bp->Lelem.lslots[i], bp);
 #ifdef Arrays
             }
+            else if (ArrKind(bp) != 0) {
+               MUTEX_UNLOCKBLK(BlkD(dx,List), "x[y]: unlock list");
+               return struct_var((word *)bp + ArrFirst(bp) + i-1, bp);
+               }
             else if (BlkType(bp)==T_Realarray) {
                MUTEX_UNLOCKBLK(BlkD(dx,List), "x[y]: unlock list");
                return  struct_var(&((struct b_realarray *)(bp))->a[i-1], bp);

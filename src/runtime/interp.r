@@ -1919,7 +1919,9 @@ L_astatic:
                   word *ep;
 #ifdef Arrays
                   if (lp->listtail == NULL) {
-                     if (BlkType(bp) == T_Realarray)
+                     if (ArrKind(bp) != 0)
+                        ep = (word *)bp + ArrFirst(bp) + i-1;
+                     else if (BlkType(bp) == T_Realarray)
                         ep = (word *)&((struct b_realarray *)bp)->a[i-1];
                      else
                         ep = (word *)&((struct b_intarray *)bp)->a[i-1];
@@ -2075,6 +2077,21 @@ L_astatic:
                      }
 
 #ifdef Arrays
+                  /*
+                   * The elements of an array with a C element type are
+                   * made into values (some allocate) in a list first.
+                   */
+                  if (!Blk(bp,List)->listtail &&
+                      ArrKind(Blk(bp,List)->listhead) != 0) {
+                     ExInterp_sp;
+                     if (arr_native(&value_tmp) == RunError) {
+                        xargp = (dptr)(rsp - 1);
+                        err_msg(0, NULL);
+                        goto efail;
+                        }
+                     EntInterp_sp;
+                     bp = BlkLoc(value_tmp);
+                     }
                   if(Blk(bp,List)->listtail) {
 #endif                                  /* Arrays */
                   for (bp = Blk(bp,List)->listhead; BlkType(bp) == T_Lelem;

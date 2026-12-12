@@ -1293,6 +1293,14 @@ struct uffi_type;
 struct uffi_sig;
 union uffi_value;
 
+int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v);
+int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp);
+int ffi_mkreal(double r, dptr dp);
+int ffi_realfits(struct uffi_type *t, double r);
+int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp);
+void ffi_putelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
+void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
+
 #ifdef LoadFunc
 int makefunc    (dptr d, char *name, int (*func)());
 void *loadfunc_lib(char *filename);
@@ -1301,12 +1309,8 @@ void icall_leave_runtime(void);
 void icall_enter_runtime(void);
 #ifdef HAVE_LIBFFI
 int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv);
-int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v);
-int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp);
-int ffi_mkreal(double r, dptr dp);
 int ffi_inplace(struct uffi_type *t, dptr dp);
-int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp);
-void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
+int ffi_inplaceblk(struct uffi_type *t, union block *hp);
 int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp);
 int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf);
 int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
@@ -1314,14 +1318,21 @@ int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
 #endif                                  /* LoadFunc */
 
 #ifdef Arrays
+union block *alcarray(word t, word kind, uword n, int offheap);
+uword arraybytes(word t, word kind, uword n);
 struct b_intarray *alcintarray(uword n);
 struct b_realarray *alcrealarray(uword n);
-union block *alcarray(word t, uword n, int offheap);
 word offheapreserve(word nbytes);
 int offheap_has(char *blk);
 int offheap_held(char *blk);
 int offheap_hold(char *blk, int delta);
 void offheap_sweep(void);
+void arr_type(union block *bp, struct uffi_type *t);
+int cptypedarray(dptr dp, void *buf, int isreal);
+int arr_get(union block *bp, word i, dptr dp);
+int arr_set(union block *bp, word i, dptr dp);
+int arr_section(dptr dp1, dptr dp2, word i, word j);
+int arr_native(dptr dp);
 #endif                                  /* Arrays */
 
 #ifdef PthreadCoswitch

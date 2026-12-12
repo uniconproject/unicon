@@ -2300,6 +2300,7 @@ function{1} set(x[n])
 
          body {
             tended union block *pb, *ps;
+            tended struct descrip e;
             word i, j;
             int arg, res;
 
@@ -2316,6 +2317,21 @@ function{1} set(x[n])
             for (arg = 0; arg < n; arg++) {
               if (is:list(x[arg])) {
                 pb = BlkLoc(x[arg]);
+#ifdef Arrays
+                if (Blk(pb,List)->listtail == NULL && pb->List.listhead &&
+                    (BlkType(pb->List.listhead) == T_Intarray ||
+                     BlkType(pb->List.listhead) == T_Realarray)) {
+                   /*
+                    * An array: insert each element's value.
+                    */
+                   for (i = 0; i < Blk(pb,List)->size; i++) {
+                      if (arr_get(Blk(pb,List)->listhead, i, &e) ||
+                          c_insertset(&ps, &e) == -1)
+                         runerr(0);
+                      }
+                   continue;
+                   }
+#endif                                  /* Arrays */
                 if(!(reserve(Blocks,
                      Blk(pb,List)->size * (2*sizeof(struct b_selem))))){
                    runerr(0);
@@ -2414,6 +2430,8 @@ end
 
 /*
  * array(dim1,...,dimN,initvalue) allocate an array.
+ * array(n,initvalue,ctype) allocate an array whose elements have the
+ *  C number type ctype, such as "int16_t" or "float".
  */
 function{1} array(x[n])
    abstract {
@@ -2430,8 +2448,23 @@ function{1} array(x[n])
       word k;                          /* fill count; int overflows past 2^31-1 */
       uword bsize;
       int i_or_real = 0;
+      word kind = 0;
+      int na = n;                      /* arguments, less a C type */
+      struct uffi_type et;
+      tended char *ename = NULL;
 
-      if( n>2 ){
+      /*
+       * A C element type as a third argument.
+       */
+      if (na == 3 && is:string(x[2])) {
+         if (!cnv:C_string(x[2], ename) || !uffi_elemtype(ename, &et, NULL, 0))
+            runerr(205, x[2]);
+         kind = et.size | (et.isunsigned ? ArrUnsigned : 0) |
+                (et.isreal ? ArrReal : 0) | (et.isbool ? ArrBool : 0);
+         na = 2;
+         }
+
+      if( na>2 ){
          fprintf(stderr,
            "multi-dimensional array support has not been added yet\n");
          runerr(101, x[2]);
@@ -2441,36 +2474,60 @@ function{1} array(x[n])
        * Prepare dimensions.
        * Calculate total # of elements for n-dimensional array.
        */
-      for(i=0;i<n-1;i++){
+      for(i=0;i<na-1;i++){
          if (!cnv:C_integer(x[i], ci)) runerr(101, x[i]);
          if (!is:integer(x[i])) MakeInt(ci, &(x[i]));
          }
-      for(i=0;i<n-1;i++) num *= IntVal(x[i]);
+      for(i=0;i<na-1;i++) num *= IntVal(x[i]);
       if (num < 0 || num > (word)((MaxLong - sizeof(struct b_list) -
                                    sizeof(struct b_realarray)) / sizeof(double)))
          runerr(205, x[0]);
 
+      if (kind != 0) {
+         word t = (kind & ArrReal) ? T_Realarray : T_Intarray;
+         word es = ArrElSize(kind);
+         int status;
+         union uffi_value cval;        /* the initial value in C */
+         union block *ap;
+
+         /*
+          * Convert the initial value first, so it is checked even for an
+          * empty array, then copy it into each element.
+          */
+         if ((status = ffi_elem(&et, (char *)&cval, 0, &x[1])) != 0)
+            runerr(status, x[1]);
+         if (!reserve(Blocks, (word)sizeof(struct b_list) +
+                      offheapreserve((word)arraybytes(t, kind, num))))
+            runerr(0);
+         Protect(ap = alcarray(t, kind, num, 1), runerr(0));
+         for (k = 0; k < num; k++)
+            memcpy(ArrData(ap) + k * es, &cval, es);
+         d.vword.bptr = (union block *)alclisthdr(num, ap);
+         d.dword = D_List;
+         return d;
+         }
+
       /*
        * Decide whether we are doing the IntArray or RealArray.
        */
-      if (cnv:(exact)C_integer(x[n-1], ci)) {
+      if (cnv:(exact)C_integer(x[na-1], ci)) {
          i_or_real = 1; /* integer */
          bsize = sizeof(struct b_intarray) + (uword)(num ? num-1 : 0) * sizeof(word);
          if (!is:integer(x[i])) MakeInt(ci, &(x[i]));
          }
-      else if (cnv:C_double(x[n-1], dv)) {
+      else if (cnv:C_double(x[na-1], dv)) {
          i_or_real = 2; /* real */
          bsize = sizeof(struct b_realarray) + (uword)(num ? num-1 : 0) * sizeof(double);
          }
-      else if (is:list(x[n-1])) {
+      else if (is:list(x[na-1])) {
          /* get the first element of x[n-1], use it to set i_or_real */
-         if (cplist2realarray(&x[n-1], &d, 0, BlkD(x[n-1],List)->size,
+         if (cplist2realarray(&x[na-1], &d, 0, BlkD(x[na-1],List)->size,
                               CpOffHeap) !=
              Succeeded)
-            runerr(102, x[n-1]);
+            runerr(102, x[na-1]);
          return d;
          }
-      else runerr(102, x[n-1]);
+      else runerr(102, x[na-1]);
 
       /*
        * reserve # of bytes for both header and array block
@@ -2481,14 +2538,14 @@ function{1} array(x[n])
       {
       union block *ap;
       Protect(ap = alcarray((i_or_real == 1) ? T_Intarray : T_Realarray,
-                            num, 1), runerr(0));
+                            0, num, 1), runerr(0));
       d.vword.bptr = (union block *) alclisthdr(num, ap);
       d.dword = D_List;
       }
 
-      if (n>2) {
-         dims = alcintarray(n-1);
-         for (i=0;i<n-1;i++) dims->a[i] = IntVal(x[i]);
+      if (na>2) {
+         dims = alcintarray(na-1);
+         for (i=0;i<na-1;i++) dims->a[i] = IntVal(x[i]);
          if (i_or_real == 1)
             d.vword.bptr->List.listhead->Intarray.dims = (union block *)dims;
          else
@@ -2497,7 +2554,7 @@ function{1} array(x[n])
 
       if (i_or_real == 1) {
          a_ip = d.vword.bptr->List.listhead->Intarray.a;
-         for(k=0; k<num; k++) a_ip[k] = IntVal(x[n-1]);
+         for(k=0; k<num; k++) a_ip[k] = IntVal(x[na-1]);
          }
       else {
          a_dp = d.vword.bptr->List.listhead->Realarray.a;
@@ -2510,4 +2567,3 @@ end
 #else                                   /* Arrays */
 MissingFuncV(array)
 #endif                                  /* Arrays */
-

@@ -846,185 +846,42 @@ int makefunc(dptr d, char *name, int (*func)())
  */
 
 /*
- * ffi_int -- convert *dp to an integer of type t in *v.  Returns 0 or
- *  error 101 (not an integer, or out of range for t).
- */
-int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v)
-   {
-   tended struct descrip i, s;
-   int bits = t->size * 8;
-   int neg;
-
-   if (!cnv_int(dp, &i))
-      return 101;
-   if (i.dword == D_Integer) {
-      neg = IntVal(i) < 0;
-      v->i = IntVal(i);
-      }
-#ifdef LargeInts
-   else {
-      /*
-       * A large integer: go through its decimal string.
-       */
-      char buf[32], *end;
-      if (!cnv_str(&i, &s) || StrLen(s) >= (word)sizeof(buf))
-         return 101;
-      memcpy(buf, StrLoc(s), StrLen(s));
-      buf[StrLen(s)] = '\0';
-      neg = buf[0] == '-';
-      errno = 0;
-      if (neg)
-         v->i = strtoll(buf, &end, 10);
-      else
-         v->u = strtoull(buf, &end, 10);
-      if (errno || *end)
-         return 101;
-      if (!neg && !t->isunsigned && v->u > (unsigned long long)LLONG_MAX)
-         return 101;
-      }
-#else                                   /* LargeInts */
-   else
-      return 101;
-#endif                                  /* LargeInts */
-
-   if (t->isunsigned) {
-      if (neg || (bits < 64 && v->u >> bits))
-         return 101;
-      }
-   else if (bits < 64 && (v->i < -((long long)1 << (bits - 1)) ||
-                          v->i >= ((long long)1 << (bits - 1))))
-      return 101;
-   return 0;
-   }
-
-/*
- * ffi_mkint -- make an integer descriptor from a C integer of type t.
- *  Returns 0, or an error number if a large integer is needed and
- *  cannot be made.
- */
-int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp)
-   {
-   if (t->isunsigned ? v->u <= (unsigned long long)MaxLong :
-       (v->i <= (long long)MaxLong && v->i >= -(long long)MaxLong - 1)) {
-      MakeInt((word)v->i, dp);
-      return 0;
-      }
-#ifdef LargeInts
-   {
-   char buf[32];
-   struct descrip s;
-   if (t->isunsigned)
-      snprintf(buf, sizeof(buf), "%llu", v->u);
-   else
-      snprintf(buf, sizeof(buf), "%lld", v->i);
-   StrLoc(s) = buf;
-   StrLen(s) = strlen(buf);
-   if (!cnv_int(&s, dp))
-      return 307;
-   return 0;
-   }
-#else                                   /* LargeInts */
-   return 203;
-#endif                                  /* LargeInts */
-   }
-
-/*
- * ffi_mkreal -- make a real descriptor.  Returns 0 or 307.
- */
-int ffi_mkreal(double r, dptr dp)
-   {
-#ifdef DescriptorDouble
-   dp->dword = D_Real;
-   dp->vword.realval = r;
-#else                                   /* DescriptorDouble */
-   struct b_real *bp;
-   bp = alcreal(r);
-   if (!bp)
-      return 307;
-   dp->dword = D_Real;
-   BlkLoc(*dp) = (union block *)bp;
-#endif                                  /* DescriptorDouble */
-   return 0;
-   }
-
-/*
  * ffi_inplace -- is *dp an array that C can use in place for type t?
- *  A realarray serves double[], and an intarray serves an integer
- *  array whose elements are as wide as a word.
+ *  A realarray serves double[], an intarray an integer array whose
+ *  elements are as wide as a word, and an array with a C element type
+ *  an array of that type.
  */
 int ffi_inplace(struct uffi_type *t, dptr dp)
    {
 #ifdef Arrays
-   union block *hp;
-   if (dp->dword != D_List)
+   if (dp->dword != D_List || BlkD(*dp, List)->listtail != NULL)
       return 0;
-   hp = BlkD(*dp, List)->listhead;
-   if (BlkD(*dp, List)->listtail != NULL || hp == NULL)
-      return 0;
-   if (BlkType(hp) == T_Realarray)
-      return t->isreal && t->size == sizeof(double);
-   if (BlkType(hp) == T_Intarray)
-      return !t->isreal && t->size == sizeof(word);
+   return ffi_inplaceblk(t, BlkD(*dp, List)->listhead);
+#else                                   /* Arrays */
+   return 0;
 #endif                                  /* Arrays */
-   return 0;
    }
 
 /*
- * ffi_elem -- store element i of an array of type t at buf from *dp.
- *  Returns 0, or 101 or 102 for an element of the wrong type.
+ * ffi_inplaceblk -- is hp, the head of a list, an array block that C can
+ *  use in place for type t?
  */
-int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp)
+int ffi_inplaceblk(struct uffi_type *t, union block *hp)
    {
-   union uffi_value v;
-   double r;
-   int status;
+#ifdef Arrays
+   struct uffi_type at;
 
-   if (t->isreal) {
-      if (!cnv_c_dbl(dp, &r))
-         return 102;
-      if (t->size == sizeof(float))
-         ((float *)buf)[i] = (float)r;
-      else
-         ((double *)buf)[i] = r;
+   if (hp == NULL || (BlkType(hp) != T_Realarray && BlkType(hp) != T_Intarray))
       return 0;
-      }
-   if ((status = ffi_int(t, dp, &v)) != 0)
-      return status;
-   switch (t->size) {
-      case 1: ((unsigned char *)buf)[i] = (unsigned char)v.u; break;
-      case 2: ((unsigned short *)buf)[i] = (unsigned short)v.u; break;
-      case 4: ((unsigned int *)buf)[i] = (unsigned int)v.u; break;
-      default: ((unsigned long long *)buf)[i] = v.u; break;
-      }
+   arr_type(hp, &at);
+   if (at.isreal != t->isreal || at.size != t->size)
+      return 0;
+   if (at.isbool != t->isbool)
+      return 0;
+   return at.isreal || ArrKind(hp) == 0 || at.isunsigned == t->isunsigned;
+#else                                   /* Arrays */
    return 0;
-   }
-
-/*
- * ffi_getelem -- element i of an array of type t at buf.
- */
-void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v)
-   {
-   if (t->isreal) {
-      v->r = t->size == sizeof(float) ? ((float *)buf)[i] : ((double *)buf)[i];
-      return;
-      }
-   switch (t->size) {
-      case 1:
-         if (t->isunsigned) v->u = ((unsigned char *)buf)[i];
-         else v->i = ((signed char *)buf)[i];
-         break;
-      case 2:
-         if (t->isunsigned) v->u = ((unsigned short *)buf)[i];
-         else v->i = ((short *)buf)[i];
-         break;
-      case 4:
-         if (t->isunsigned) v->u = ((unsigned int *)buf)[i];
-         else v->i = ((int *)buf)[i];
-         break;
-      default:
-         if (t->isunsigned) v->u = ((unsigned long long *)buf)[i];
-         else v->i = ((long long *)buf)[i];
-      }
+#endif                                  /* Arrays */
    }
 
 /*
@@ -1046,6 +903,18 @@ int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp)
    if (ep == NULL)
       return 0;
 #ifdef Arrays
+   if ((BlkType(ep) == T_Realarray || BlkType(ep) == T_Intarray) &&
+       ArrKind(ep) != 0) {
+      for (i = 0; i < n; i++) {
+         if ((status = arr_get(ep, i, &x)) != 0)
+            return status;
+         if ((status = ffi_elem(t, *bufp, i, &x)) != 0) {
+            *dp = x;
+            return status;
+            }
+         }
+      return 0;
+      }
    if (BlkType(ep) == T_Realarray) {
       for (i = 0; i < n; i++) {
          x.dword = D_Real;
@@ -1093,7 +962,7 @@ int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp)
  * ffi_copyback -- copy the nbuf elements of C array buf, of type t, back
  *  into list or array *dp.  Another thread may have changed *dp during
  *  the call, so only as many elements as both have are copied.
- *  Returns 0 or 307.
+ *  Returns 0 or an error number.
  */
 int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf)
    {
@@ -1110,6 +979,19 @@ int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf)
    if (ep == NULL)
       return 0;
 #ifdef Arrays
+   if ((BlkType(ep) == T_Realarray || BlkType(ep) == T_Intarray) &&
+       ArrKind(ep) != 0) {
+      for (i = 0; i < n; i++) {
+         ffi_getelem(t, buf, i, &v);
+         if (t->isreal)
+            status = ffi_mkreal(v.r, &x);
+         else
+            status = ffi_mkint(t, &v, &x);
+         if (status || (status = arr_set(ep, i, &x)) != 0)
+            return status;
+         }
+      return 0;
+      }
    if (BlkType(ep) == T_Realarray) {
       for (i = 0; i < n; i++) {
          ffi_getelem(t, buf, i, &v);
@@ -1220,7 +1102,7 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
             status = ffi_int(t, &d, &av[i]);
             break;
          case UF_REAL:
-            if (!cnv_c_dbl(&d, &av[i].r))
+            if (!cnv_c_dbl(&d, &av[i].r) || !ffi_realfits(t, av[i].r))
                status = 102;
             break;
          case UF_STRING:
@@ -1270,18 +1152,56 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
          }
       }
 
+#ifdef Arrays
+   /*
+    * Converting a later argument can collect, and another thread may
+    * then have turned an array into a list.  Such an argument gets a
+    * copy, which can collect again, so check them all again.
+    */
+ recheck:
+   for (i = 0; i < sig->nargs; i++)
+      if (inplace[i] && !ffi_inplace(&sig->args[i], &argv[i + 1])) {
+         inplace[i] = 0;
+         d = argv[i + 1];
+         nbuf[i] = BlkD(d, List)->size;
+         status = ffi_copyin(&sig->args[i], &d, &bufs[i]);
+         av[i].p = bufs[i];
+         if (status) {
+            argv[0] = d;
+            goto done;
+            }
+         goto recheck;
+         }
+
    /*
     * Arrays used in place: from here to the end of the call, nothing
     * allocates in this thread.  The call lets other threads collect,
     * which moves blocks in the block region, so such an array gets a
     * copy; an array outside the region stays in place, held so that it
-    * stays an array.
+    * stays an array and is not freed.  Each array is looked at once,
+    * since another thread may turn it into a list at any time; the old
+    * array block then lives until the call ends, but C's changes to it
+    * are lost.
     */
-#ifdef Arrays
    for (i = 0; i < sig->nargs; i++)
       if (inplace[i]) {
          union block *hp = BlkD(argv[i + 1], List)->listhead;
          char *a;
+         if (!ffi_inplaceblk(&sig->args[i], hp)) {
+            /* turned into a list just now: copy it, as above */
+            int j;
+            for (j = 0; j < i; j++) {
+               if (held[j]) {
+                  offheap_hold(held[j], -1);
+                  held[j] = NULL;
+                  }
+               if (inplace[j] && bufs[j]) {
+                  free(bufs[j]);
+                  bufs[j] = NULL;
+                  }
+               }
+            goto recheck;
+            }
          if (BlkType(hp) == T_Realarray)
             a = (char *)Blk(hp, Realarray)->a;
          else

@@ -606,6 +606,13 @@ operator{0,1} @> snd(x,y)
          fail;
          }
 #endif                                  /* Concurrent */
+#ifdef Arrays
+      /* An array has no list elements to queue: make it a list. */
+      if (hp->listtail == NULL && arraytolist(&L) != Succeeded) {
+         MUTEX_UNLOCKBLK(hp, "queue: unlock list");
+         runerr(0);
+         }
+#endif                                  /* Arrays */
       c_put(&L, &x);
       CV_SIGNAL_EMPTYBLK(hp);
       n = hp->size;
@@ -714,6 +721,13 @@ operator{0,1} @>> sndbk(x,y)
          hp->full--;
          }
 #endif                                  /* Concurrent */
+#ifdef Arrays
+      /* An array has no list elements to queue: make it a list. */
+      if (hp->listtail == NULL && arraytolist(&L) != Succeeded) {
+         MUTEX_UNLOCKBLK(hp, "queue: unlock list");
+         runerr(0);
+         }
+#endif                                  /* Arrays */
       c_put(&L, &x);
       CV_SIGNAL_EMPTYBLK(hp);
       n = hp->size;
@@ -877,6 +891,13 @@ operator{0,1} <@ rcv(x,y)
 
    body{
       MUTEX_LOCKBLK_CONTROLLED(hp, "rcv(): list mutex");
+#ifdef Arrays
+      /* An array has no list elements to queue: make it a list. */
+      if (hp->listtail == NULL && arraytolist(&y) != Succeeded) {
+         MUTEX_UNLOCKBLK(hp, "queue: unlock list");
+         runerr(0);
+         }
+#endif                                  /* Arrays */
       if (hp->size==0){
          CV_SIGNAL_FULLBLK(hp);
          MUTEX_UNLOCKBLK(hp, "rcv(): list mutex");
@@ -1005,6 +1026,12 @@ operator{0,1} <<@ rcvbk(x,y)
       switch (x){
          case -1 :
             MUTEX_LOCKBLK_CONTROLLED(hp, "rcvbk(): list mutex");
+#ifdef Arrays
+            if (hp->listtail == NULL && arraytolist(&y) != Succeeded) {
+               MUTEX_UNLOCKBLK(hp, "queue: unlock list");
+               runerr(0);
+               }
+#endif                                  /* Arrays */
             if (hp->size==0){
 #ifdef Concurrent
                hp->empty++;
@@ -1030,6 +1057,12 @@ operator{0,1} <<@ rcvbk(x,y)
 
          case 0  :
             MUTEX_LOCKBLK_CONTROLLED(hp, "rcvbk(): list mutex");
+#ifdef Arrays
+            if (hp->listtail == NULL && arraytolist(&y) != Succeeded) {
+               MUTEX_UNLOCKBLK(hp, "queue: unlock list");
+               runerr(0);
+               }
+#endif                                  /* Arrays */
             if (hp->size==0){
                CV_SIGNAL_FULLBLK(hp);
                MUTEX_UNLOCKBLK(hp, "receive(): list mutex");
@@ -1065,6 +1098,12 @@ operator{0,1} <<@ rcvbk(x,y)
                }
 
             MUTEX_LOCKBLK_CONTROLLED(hp, "receive(): list mutex");
+#ifdef Arrays
+            if (hp->listtail == NULL && arraytolist(&y) != Succeeded) {
+               MUTEX_UNLOCKBLK(hp, "queue: unlock list");
+               runerr(0);
+               }
+#endif                                  /* Arrays */
             if (hp->size==0){
 #ifdef Concurrent
                hp->empty++;

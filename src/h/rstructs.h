@@ -358,6 +358,10 @@ struct b_intarray {
    word blksize;                /* size of block */
    union block *listp;          /* pointer to the list block */
    union block *dims;           /* dimension sizes, NULL for 1D */
+   word elkind;                 /* C element type, 0 for word (ArrKind*) */
+#if WordBits == 32
+   word pad;                    /* keeps a[] 8-byte aligned for C */
+#endif                                  /* WordBits == 32 */
    word a[1];                   /* true array size == size, above */
    };
 
@@ -366,6 +370,10 @@ struct b_realarray {
    word blksize;                /* size of block */
    union block *listp;          /* pointer to the list block */
    union block *dims;           /* dimension sizes, NULL for 1D */
+   word elkind;                 /* C element type, 0 for double (ArrKind*) */
+#if WordBits == 32
+   word pad;                    /* keeps a[] 8-byte aligned for C */
+#endif                                  /* WordBits == 32 */
    double a[1];                 /* true array size == size, above */
    };
 

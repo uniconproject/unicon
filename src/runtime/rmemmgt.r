@@ -2697,7 +2697,7 @@ static void vrfy_Intarray(struct b_intarray *b)
         vrfyCrash("Intarray at %p: hdr (%p) bad head ptr (%p)",
                   b, b->listp, hdr->listhead);
         }
-        blksize = sizeof(struct b_intarray) + (hdr->size - 1)*sizeof(b->a[0]);
+        blksize = arraybytes(T_Intarray, b->elkind, hdr->size);
         if (b->blksize != blksize) {
           vrfyCrash("Intarray at %p: wrong size (%ld) should be %ld",
                     b, b->blksize, blksize);
@@ -2725,7 +2725,7 @@ static void vrfy_Realarray(struct b_realarray *b)
           vrfyCrash("Realarray at %p: hdr (%p) bad head ptr (%p)",
                     b, b->listp, hdr->listhead);
         }
-        blksize = sizeof(struct b_realarray) + (hdr->size - 1)*sizeof(b->a[0]);
+        blksize = arraybytes(T_Realarray, b->elkind, hdr->size);
         if (b->blksize != blksize) {
           vrfyCrash("Realarray at %p: wrong size (%ld) should be %ld",
                     b, b->blksize, blksize);

@@ -483,6 +483,20 @@ int get_name(dptr dp1,dptr dp0)
                   Protect(StrLoc(*dp0) = alcstr(sbuf,i), return RunError);
                   StrLen(*dp0) = i;
                   break;
+#ifdef Arrays
+               case T_Intarray:         /* array */
+               case T_Realarray:
+                  i = Offset(*dp1) - ArrFirst(blkptr);
+                  if (BlkType(blkptr) == T_Realarray && ArrKind(blkptr) == 0)
+                     i = i * sizeof(word) / sizeof(double);
+                  sprintf(sbuf,"list_%ld[%ld]",
+                          (long)Blk(blkptr->Intarray.listp,List)->id,
+                          (long)i + 1);
+                  i = strlen(sbuf);
+                  Protect(StrLoc(*dp0) = alcstr(sbuf,i), return RunError);
+                  StrLen(*dp0) = i;
+                  break;
+#endif                                  /* Arrays */
                case T_Telem:            /* table */
                   t = keyref(blkptr,dp0);
                   if (t == RunError)

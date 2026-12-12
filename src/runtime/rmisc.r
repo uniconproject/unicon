@@ -936,16 +936,11 @@ uword hash(dptr dp)
              * descriptors that do not point at a variable descriptor.
              */
             if (Offset(*dp) &&
-                (((struct b_intarray *)VarLoc(*dp))->title == T_Intarray)) {
-               fprintf(f, "%ld",(long)
-                       ((struct b_intarray *)VarLoc(*dp))->a[Offset(*dp)-4]);
-               }
-            else if (Offset(*dp) &&
-                     (((struct b_realarray *)VarLoc(*dp))->title==T_Realarray)){
-               char s[30];
-               struct descrip rd;
-               rtos(((struct b_realarray *)VarLoc(*dp))->a[Offset(*dp)-4], &rd, s);
-               fprintf(f, "%s", StrLoc(rd));
+                (((struct b_intarray *)VarLoc(*dp))->title == T_Intarray ||
+                 ((struct b_realarray *)VarLoc(*dp))->title == T_Realarray)) {
+               struct descrip v;
+               deref(dp, &v);
+               outimage(f, &v, noimage);
                }
             else {
                dp = (dptr)((word *)VarLoc(*dp) + Offset(*dp));
@@ -1103,6 +1098,24 @@ static void printimage(FILE *f, int c, int q)
          }
       }
 #ifdef Arrays
+   else if (ArrKind(lp->listhead) != 0) {
+      tended struct descrip d;
+      tended struct b_list *tlp = lp;
+
+      for (i=0;i<size;i++) {
+         if (i < ListLimit/2 || i >= size - ListLimit/2) {
+            if (arr_get(tlp->listhead, i, &d))
+               d = nulldesc;
+            outimage(f, &d, noimage+1);
+            if (i < size-1)
+               putc(',', f);
+            }
+         else if (i == ListLimit/2){
+            fprintf(f, "...,");
+            i=size-ListLimit/2-1;
+            }
+         }
+      }
    else if (BlkType(lp->listhead) ==T_Realarray){
       tended struct descrip d;
 #ifndef DescriptorDouble

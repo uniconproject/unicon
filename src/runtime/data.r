@@ -370,7 +370,7 @@ struct errtab errtab[] = {
    217, "unsafe inter-program variable assignment",
    218, "invalid file name",
 #ifdef Arrays
-   220, "array in use by C cannot become a list",
+   220, "array in use by C or typed array cannot become a list",
 #endif                                  /* Arrays */
 
    301, "evaluation stack overflow",

@@ -28,6 +28,7 @@ struct uffi_type {
    char isunsigned;     /* UF_INT, or an integer array element */
    char isreal;         /* array of float or double */
    char isconst;        /* const array: not copied back */
+   char isbool;         /* _Bool: 0 or 1 */
    char *tag;           /* UF_POINTER: the type name, "void" for void * */
    };
 
@@ -63,5 +64,7 @@ int uffi_prep(struct uffi_sig *sig);
 void uffi_call(struct uffi_sig *sig, union uffi_value *result,
                union uffi_value *args);
 void uffi_free(struct uffi_sig *sig);
+int uffi_elemtype(char *type, struct uffi_type *t, char *errbuf,
+                  int errlen);
 
 #endif                                  /* UFFI_H */

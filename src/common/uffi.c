@@ -322,6 +322,8 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
       t->kind = numeric && isreal ? UF_REAL : UF_INT;
       t->size = size;
       t->isunsigned = isunsigned;
+      t->isbool = nbool > 0;
+      t->isreal = isreal;
       return 1;
       }
    if (stars == 1 && numeric) {
@@ -330,6 +332,7 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
       t->kind = UF_ARRAY;
       t->size = size;
       t->isunsigned = isunsigned;
+      t->isbool = nbool > 0;
       t->isreal = isreal;
       t->isconst = constbase > 0;
       return 1;
@@ -455,6 +458,41 @@ bad:
    free(ps);
    uffi_free(sig);
    return NULL;
+   }
+
+/*
+ * uffi_elemtype -- parse the C type of an array element, a number type
+ *  such as "int16_t" or "unsigned char", into t.  Returns 0, with a
+ *  message in errbuf, for anything else.
+ */
+int uffi_elemtype(char *type, struct uffi_type *t, char *errbuf, int errlen)
+   {
+   struct pstate *ps;
+   char name[TOKLEN];
+   int ok;
+
+   memset(t, 0, sizeof(*t));
+   if (errbuf && errlen > 0)
+      errbuf[0] = '\0';
+   ps = calloc(1, sizeof(struct pstate));
+   if (!ps) {
+      if (errbuf && errlen > 0)
+         snprintf(errbuf, errlen, "out of memory");
+      return 0;
+      }
+   ps->err = errbuf;
+   ps->errlen = errlen;
+   ok = tokenize(ps, type) && ptype(ps, t, 1, name);
+   if (ok && (name[0] || ps->pos != ps->ntok))
+      ok = fail(ps, "unexpected", name[0] ? name : Peek(ps));
+   if (ok && t->kind != UF_INT && t->kind != UF_REAL)
+      ok = fail(ps, "not a number type", type);
+   free(ps);
+   if (!ok) {
+      free(t->tag);
+      memset(t, 0, sizeof(*t));
+      }
+   return ok;
    }
 
 void uffi_free(struct uffi_sig *sig)
@@ -598,6 +636,8 @@ void uffi_call(struct uffi_sig *sig, union uffi_value *result,
             result->u = rv.u64;
          else
             result->i = rv.i64;
+         if (t->isbool)
+            result->u = (result->u != 0);
          break;
       default:
          result->p = rv.p;

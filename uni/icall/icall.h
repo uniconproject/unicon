@@ -521,21 +521,27 @@ do { int n; char *v; \
 */
 #define IListVal(d,a) \
 do {if (sizeof(a[0]) != sizeof(int))  FailCode(101); \
-    register int n = ListLen(d); \
-    register int i; \
-    struct descrip slot[n];       \
-    cpslots(&(d),&slot[0],1,n+1); \
-    for(i=0; i<n; i++) a[i] = IntegerVal(slot[i]); \
+    int n = ListLen(d); \
+    int i = cptypedarray(&(d), (void *)&a[0], 0); \
+    if (i > 0) FailCode(i); \
+    if (i < 0) { \
+       struct descrip slot[n]; \
+       cpslots(&(d),&slot[0],1,n+1); \
+       for(i=0; i<n; i++) a[i] = IntegerVal(slot[i]); \
+       } \
    } while(0);
 
 /* Given an Icon list descrip "d", fill the C array of doubles "a". */
 #define RListVal(d,a) \
 do {if (sizeof(a[0]) != sizeof(double))  FailCode(102); \
-    register int n = ListLen(d); \
-    register int i; \
-    struct descrip slot[n]; \
-    cpslots(&(d),&slot[0],1,n+1); \
-    for (i=0; i<n; i++) a[i] = RealVal(slot[i]); \
+    int n = ListLen(d); \
+    int i = cptypedarray(&(d), (void *)&a[0], 1); \
+    if (i > 0) FailCode(i); \
+    if (i < 0) { \
+       struct descrip slot[n]; \
+       cpslots(&(d),&slot[0],1,n+1); \
+       for (i=0; i<n; i++) a[i] = RealVal(slot[i]); \
+       } \
    } while(0);
 
 /* Given a descriptor, return the address of the external data */
@@ -593,6 +599,9 @@ listblock * mkRlist(double x[], int n);
 
 listblock * mkIArray(int x[], int n);
 listblock * mkRArray(double x[], int n);
+
+/* For IListVal and RListVal: an array with a C element type. */
+int cptypedarray(dptr d, void *buf, int isreal);
 
 word   *getIArrDataPtr( listblock * L);
 double *getRArrDataPtr( listblock * L);

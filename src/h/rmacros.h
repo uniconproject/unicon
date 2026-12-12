@@ -679,8 +679,8 @@
  *  element (one still goes to deref(), in case the inference is wrong):
  *  DerefPlain when it may be a named variable or record field,
  *  DerefElem when it may also be a list element, which may be an element
- *  of an integer array, made into an integer here, or of a real array,
- *  left to deref().
+ *  of an integer array, made into an integer here, or of a real or
+ *  typed array, left to deref().
  */
 #define DerefPlain(sp, dp) do { \
    dptr dr_s_ = (sp); \
@@ -700,11 +700,13 @@
       deref(dr_s_, (dp)); \
    else if (Offset(*dr_s_) == 0) \
       *(dp) = *VarLoc(*dr_s_); \
-   else if (BlkLoc(*dr_s_)->Intarray.title == T_Intarray) { \
+   else if (BlkLoc(*dr_s_)->Intarray.title == T_Intarray && \
+            ArrKind(BlkLoc(*dr_s_)) == 0) { \
       (dp)->vword.integr = *((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
       (dp)->dword = D_Integer; \
       } \
-   else if (BlkLoc(*dr_s_)->Realarray.title == T_Realarray) \
+   else if (BlkLoc(*dr_s_)->Realarray.title == T_Realarray || \
+            BlkLoc(*dr_s_)->Intarray.title == T_Intarray) \
       deref(dr_s_, (dp)); \
    else \
       *(dp) = *(dptr)((word *)VarLoc(*dr_s_) + Offset(*dr_s_)); \
@@ -777,6 +779,25 @@
 #define CpOffHeap    2                  /* outside the block region */
 
 /*
+ * The element kind of an array block: 0 for an array of words
+ *  (T_Intarray) or doubles (T_Realarray), else the size in bytes of a
+ *  C element, plus ArrUnsigned for an unsigned integer type (and
+ *  ArrBool for _Bool) or ArrReal for float and double.  The elements of such a typed array are read and stored
+ *  only through arr_get() and arr_set(), and an element variable's
+ *  offset is ArrFirst(bp) plus the element's index.
+ */
+#define ArrUnsigned 0x100
+#define ArrReal 0x200
+#define ArrBool 0x400
+#define ArrKind(bp) ((bp)->Intarray.elkind)
+#define ArrElSize(k) ((k) & 0xff)
+#define ArrFirst(bp) (BlkType(bp) == T_Intarray ? \
+   (word)(offsetof(struct b_intarray, a) / sizeof(word)) : \
+   (word)(offsetof(struct b_realarray, a) / sizeof(word)))
+#define ArrData(bp) (BlkType(bp) == T_Intarray ? \
+   (char *)(bp)->Intarray.a : (char *)(bp)->Realarray.a)
+
+/*
  * ArrayAsgn - assign *yp to *xp, an element of an array of integers or
  *  reals, and produce Succeeded or Failed as array_asgn() does.  An
  *  integer into an integer array, or a real held in its descriptor into
@@ -801,7 +822,7 @@
 #ifdef DescriptorDouble
 #define ArrayAsgnReal(ax, ay, ab) \
    ((ay)->dword == D_Real && (ab)->Realarray.title == T_Realarray && \
-    ArrayUnshared((ab)->Realarray.listp) && \
+    ArrKind(ab) == 0 && ArrayUnshared((ab)->Realarray.listp) && \
     ArrayStill((ab)->Realarray.listp)) ? \
       (*(double *)((word *)VarLoc(*(ax)) + Offset(*(ax))) = \
          (ay)->vword.realval, Succeeded) :
@@ -813,7 +834,7 @@
    dptr _ay = (yp); \
    union block *_ab = BlkLoc(*_ax); \
    (_ay->dword == D_Integer && _ab->Intarray.title == T_Intarray && \
-    ArrayUnshared(_ab->Intarray.listp) && ArrayStill(_ab->Intarray.listp)) ? \
+    ArrKind(_ab) == 0 && ArrayUnshared(_ab->Intarray.listp) && ArrayStill(_ab->Intarray.listp)) ? \
       (*((word *)VarLoc(*_ax) + Offset(*_ax)) = IntVal(*_ay), Succeeded) : \
    ArrayAsgnReal(_ax, _ay, _ab) \
    array_asgn(_ax, _ay); \

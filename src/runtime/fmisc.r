@@ -1271,6 +1271,34 @@ word sort_field;                /* field number, set by sort function */
 #endif                                  /* DescriptorDouble */
 static dptr nth (dptr d, dptr tmp, NthReal *rb);
 
+#ifdef Arrays
+/*
+ * arr_nthint(d, isu, v) - the nth element of an array of a C integer
+ *  type, in *v (unsigned if *isu); fails for anything else.
+ */
+static int arr_nthint(dptr d, int *isu, union uffi_value *v)
+   {
+   struct b_list *lp;
+   struct uffi_type t;
+   word i;
+
+   if (d->dword != D_List)
+      return 0;
+   lp = (struct b_list *)BlkLoc(*d);
+   if (lp->listtail != NULL)
+      return 0;
+   i = cvpos((long)sort_field, (long)lp->size);
+   if (i == CvtFail || i > lp->size)
+      return 0;
+   arr_type(lp->listhead, &t);
+   if (t.isreal)
+      return 0;
+   ffi_getelem(&t, ArrData(lp->listhead), i-1, v);
+   *isu = t.isunsigned;
+   return 1;
+   }
+#endif                                  /* Arrays */
+
 int nthcmp(dptr d1, dptr d2)
    {
    int t1, t2, rv;
@@ -1280,6 +1308,32 @@ int nthcmp(dptr d1, dptr d2)
 
    t1 = Type(*d1);
    t2 = Type(*d2);
+#ifdef Arrays
+   if (t1 == T_List && t2 == T_List) {
+      /*
+       * Two integer arrays: their elements compare exactly, also those
+       *  too big for a word, which nth() gives as reals.
+       */
+      int u1, u2, n1, n2;
+      union uffi_value v1, v2;
+      if (arr_nthint(d1, &u1, &v1) && arr_nthint(d2, &u2, &v2)) {
+         n1 = !u1 && v1.i < 0;
+         n2 = !u2 && v2.i < 0;
+         if (n1 != n2)
+            return n1 ? -1 : 1;
+         if (n1)
+            rv = (v1.i > v2.i) - (v1.i < v2.i);
+         else {
+            unsigned long long a = u1 ? v1.u : (unsigned long long)v1.i;
+            unsigned long long b = u2 ? v2.u : (unsigned long long)v2.i;
+            rv = (a > b) - (a < b);
+            }
+         if (rv != 0)
+            return rv;
+         return anycmp(d1, d2);
+         }
+      }
+#endif                                  /* Arrays */
    if (t1 == t2 && (t1 == T_Record || t1 == T_List)) {
       e1 = nth(d1, &tmp1, &rb1);  /* get nth field, or NULL if none such */
       e2 = nth(d2, &tmp2, &rb2);
@@ -1337,21 +1391,31 @@ static dptr nth(dptr d, dptr tmp, NthReal *rb)
 #ifdef Arrays
          if (lp->listtail == NULL) {
             /*
-             * An array: its elements are numbers, not descriptors.
+             * An array: its elements are numbers, not descriptors.  An
+             *  integer too big for a word is compared as a real, since a
+             *  large integer would need an allocation.
              */
+            struct uffi_type t;
+            union uffi_value v;
+
             bp = lp->listhead;
-            if (BlkType(bp) == T_Realarray) {
+            arr_type(bp, &t);
+            ffi_getelem(&t, ArrData(bp), i-1, &v);
+            if (!t.isreal && (t.isunsigned ? v.u <= (unsigned long long)MaxLong :
+                              (v.i >= MinLong && v.i <= MaxLong)))
+               MakeInt((word)v.i, tmp);
+            else {
+               double r = t.isreal ? v.r :
+                  t.isunsigned ? (double)v.u : (double)v.i;
 #ifdef DescriptorDouble
-               tmp->vword.realval = Blk(bp,Realarray)->a[i-1];
+               tmp->vword.realval = r;
 #else                                   /* DescriptorDouble */
                rb->title = T_Real;
-               rb->realval = Blk(bp,Realarray)->a[i-1];
+               rb->realval = r;
                BlkLoc(*tmp) = (union block *)rb;
 #endif                                  /* DescriptorDouble */
                tmp->dword = D_Real;
                }
-            else
-               MakeInt(Blk(bp,Intarray)->a[i-1], tmp);
             return tmp;
             }
 #endif                                  /* Arrays */

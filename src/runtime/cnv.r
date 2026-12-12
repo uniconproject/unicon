@@ -745,7 +745,13 @@ void f(dptr s, dptr d)
       default: {
 #ifdef Arrays
          if (Offset(*s) > 0) {
-            if (BlkLoc(*s)->Realarray.title == T_Realarray) {
+            if ((BlkLoc(*s)->Realarray.title == T_Realarray ||
+                 BlkLoc(*s)->Intarray.title == T_Intarray) &&
+                ArrKind(BlkLoc(*s)) != 0) {
+               if (arr_get(BlkLoc(*s), Offset(*s) - ArrFirst(BlkLoc(*s)), d))
+                  *d = nulldesc;
+               }
+            else if (BlkLoc(*s)->Realarray.title == T_Realarray) {
 #ifdef DescriptorDouble
                d->vword.realval = *(double *)((word *)VarLoc(*s) + Offset(*s));
 #else                                   /* DescriptorDouble */
@@ -794,12 +800,14 @@ void f(dptr s, dptr d)
          return;
          }
 #ifdef Arrays
-      if (BlkLoc(*s)->Intarray.title == T_Intarray) {
+      if (BlkLoc(*s)->Intarray.title == T_Intarray &&
+          ArrKind(BlkLoc(*s)) == 0) {
          d->vword.integr = *((word *)VarLoc(*s) + Offset(*s));
          d->dword = D_Integer;
          return;
          }
-      if (BlkLoc(*s)->Realarray.title != T_Realarray)
+      if (BlkLoc(*s)->Realarray.title != T_Realarray &&
+          BlkLoc(*s)->Intarray.title != T_Intarray)
 #endif                                  /* Arrays */
          {
          *d = *(dptr)((word *)VarLoc(*s) + Offset(*s));

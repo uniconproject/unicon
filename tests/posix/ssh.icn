@@ -122,6 +122,19 @@ procedure live_test()
    write("live exit status: ", s["exitstatus"])
    close(s)
 
+   # An AEAD cipher has no separate MAC, so the session's "mac" fails.
+   if s := open ! ssh_opts(addr, "h", "channel=no") then {
+      c := s["cipher"] | ""
+      write("live mac: ",
+         if find("gcm" | "poly1305", c) then
+            (if s["mac"] then "fail" else "pass")
+         else
+            (if s["mac"] then "pass" else "fail"))
+      close(s)
+      }
+   else
+      write("live mac: open failed: ", &errortext)
+
    # Second connection: receive() ordering + stderr/exit events
    opts := ssh_opts(addr, "hc", "cmd=echo out1; echo err1 1>&2; echo out2; exit 3")
    s := open ! opts | {
@@ -151,6 +164,28 @@ procedure live_test()
    m := receive(s, 5000) | &null
    write("live receive timeout: ", if /first & e ~= 0 & \m &
       m.type == "stdout" & trim(m.msg, '\n') == "late" then "pass" else "fail")
+   close(s)
+
+   # The command closes its output well before it exits, so the exit
+   # status arrives after EOF; both receive() and the peek must see it.
+   opts := ssh_opts(addr, "hc", "cmd=exec >&- 2>&-; sleep 0.2; exit 6")
+   s := open ! opts | {
+      write("live exit after eof: open failed: ", &errortext)
+      return
+      }
+   got := &null
+   while m := receive(s) do
+      if m.type == "exitstatus" then got := m.msg
+   write("live exit after eof (receive): ", if got == "6" then "pass" else "fail")
+   close(s)
+   opts := ssh_opts(addr, "hc", "cmd=exec >&- 2>&-; sleep 0.2; exit 6")
+   s := open ! opts | {
+      write("live exit after eof: open failed: ", &errortext)
+      return
+      }
+   while read(s)
+   write("live exit after eof (peek): ",
+         if s["exitstatus"] = 6 then "pass" else "fail")
    close(s)
 
    #

@@ -5067,16 +5067,41 @@ static void ssh_chan_release(struct SSHfile *sshf, ssh_channel chan, int do_clos
 
 /*
  * ssh_pump() - let libssh process incoming packets so the channel
- * callbacks can run.  Returns 1 once the queue has what the caller
- * wants (a stdout chunk when want_stdout, else any chunk), 0 at EOF
- * with nothing wanted queued, 2 when nonblocking and nothing has
- * arrived yet, -1 on error (does NOT set &errortext -- callers that
- * run under DEC_NARTHREADS must call set_ssh_errortext only after
- * re-registering the thread).
+ * callbacks can run.  want says what the caller is waiting for:
+ * SSH_WANT_STDOUT (a stdout chunk), SSH_WANT_ANY (any queued event) or
+ * SSH_WANT_EXIT (the exit status).  Returns 1 once that is there, 0
+ * when it can no longer come (EOF, or the channel closed), 2 when
+ * nonblocking and nothing has arrived yet, -1 on error (does NOT set
+ * &errortext -- callers that run under DEC_NARTHREADS must call
+ * set_ssh_errortext only after re-registering the thread).
  */
-int ssh_pump(struct SSHfile *sshf, int block, int want_stdout)
+int ssh_pump(struct SSHfile *sshf, int block, int want)
 {
-   return ssh_pump_timed(sshf, block ? -1 : 0, want_stdout);
+   return ssh_pump_timed(sshf, block ? -1 : 0, want);
+}
+
+/*
+ * ssh_poll_session() - process whatever packets arrive on a session
+ * within ms milliseconds (0: only what is already there), running the
+ * channel callbacks.  ssh_channel_poll_timeout() reads nothing once
+ * the server has sent EOF on the channel, but OpenSSH sends the exit
+ * status after the EOF, so this is how it gets read.
+ */
+static int ssh_poll_session(ssh_session sess, int ms)
+{
+   ssh_event ev;
+   int rc;
+
+   if ((ev = ssh_event_new()) == NULL)
+      return SSH_ERROR;
+   if (ssh_event_add_session(ev, sess) != SSH_OK) {
+      ssh_event_free(ev);
+      return SSH_ERROR;
+      }
+   rc = ssh_event_dopoll(ev, ms);
+   ssh_event_remove_session(ev, sess);
+   ssh_event_free(ev);
+   return rc == SSH_ERROR ? SSH_ERROR : SSH_OK;
 }
 
 /*
@@ -5084,9 +5109,9 @@ int ssh_pump(struct SSHfile *sshf, int block, int want_stdout)
  * milliseconds (0: do not wait; negative: no limit) for what the caller
  * wants.  Same results; 2 means the time ran out first.
  */
-int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want_stdout)
+int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want)
 {
-   int rc, slice;
+   int rc, slice, at_eof;
    long long deadline = 0, left;
 
    if (sshf == NULL || sshf->closed)
@@ -5095,10 +5120,18 @@ int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want_stdout)
       deadline = sock_now_ms() + timeout;
 
    for (;;) {
-      if (want_stdout ? (sshf->q_stdout > 0) : (sshf->qhead != NULL))
+      if (want == SSH_WANT_STDOUT ? (sshf->q_stdout > 0) :
+          want == SSH_WANT_EXIT ? sshf->exit_seen : (sshf->qhead != NULL))
          return 1;
-      if (sshf->chan == NULL || sshf->eof_seen ||
-          ssh_channel_is_eof(sshf->chan))
+      if (sshf->chan == NULL)
+         return 0;
+      at_eof = sshf->eof_seen || ssh_channel_is_eof(sshf->chan);
+      /*
+       * After EOF only the exit status can still come, and only until
+       * the channel closes.
+       */
+      if (at_eof && (want == SSH_WANT_STDOUT || sshf->exit_seen ||
+                     ssh_channel_is_closed(sshf->chan)))
          return 0;
       if (timeout < 0)
          slice = 100;
@@ -5106,14 +5139,20 @@ int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want_stdout)
          left = (timeout == 0) ? 0 : deadline - sock_now_ms();
          slice = (left <= 0) ? 0 : (left < 100 ? (int)left : 100);
          }
-      rc = ssh_channel_poll_timeout(sshf->chan, slice, 0);
+      if (at_eof)
+         rc = ssh_poll_session(sshf->sess, slice);
+      else
+         rc = ssh_channel_poll_timeout(sshf->chan, slice, 0);
       if (rc == SSH_ERROR)
          return -1;
       if (timeout >= 0 && slice == 0) {
-         if (want_stdout ? (sshf->q_stdout > 0) : (sshf->qhead != NULL))
+         if (want == SSH_WANT_STDOUT ? (sshf->q_stdout > 0) :
+             want == SSH_WANT_EXIT ? sshf->exit_seen : (sshf->qhead != NULL))
             return 1;
-         if (sshf->eof_seen || rc == SSH_EOF ||
-             ssh_channel_is_eof(sshf->chan))
+         if ((sshf->eof_seen || rc == SSH_EOF ||
+              ssh_channel_is_eof(sshf->chan)) &&
+             (want == SSH_WANT_STDOUT || sshf->exit_seen ||
+              ssh_channel_is_closed(sshf->chan)))
             return 0;
          return 2;
          }
@@ -5295,7 +5334,7 @@ static int sshg_pump(struct SSHfile *sshf, int want_exit)
    if (sshf->chan == NULL)
       return 0;
    DEC_NARTHREADS;
-   prc = ssh_pump(sshf, want_exit, 0);
+   prc = ssh_pump(sshf, want_exit, want_exit ? SSH_WANT_EXIT : SSH_WANT_ANY);
    INC_NARTHREADS_CONTROLLED;
    if (prc < 0) {
       set_ssh_errortext(sshf->sess, 1334);
@@ -5383,6 +5422,12 @@ static int sshg_mac(void *h, dptr rv)
    if (sess == NULL)
       return FILEPEEK_FAIL;
    c = ssh_get_hmac_in(sess);
+   /*
+    * An AEAD cipher (chacha20-poly1305, aes-gcm) has no separate MAC;
+    * libssh names it "aead-poly1305" or "aead-gcm".  Report none.
+    */
+   if (c != NULL && strncmp(c, "aead-", 5) == 0)
+      return FILEPEEK_FAIL;
    return ssh_peek_alcstr((char *)c, rv);
 }
 

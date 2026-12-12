@@ -798,6 +798,7 @@ enable_pattern
 enable_database
 enable_ssl
 enable_ssh
+enable_ffi
 enable_audio
 enable_voip
 enable_plugins
@@ -845,6 +846,7 @@ with_odbc
 with_pthread
 with_ssl
 with_libssh
+with_libffi
 '
       ac_precious_vars='build_alias
 host_alias
@@ -1495,6 +1497,7 @@ Optional Features:
   --disable-database      No database support
   --disable-ssl           No SSL support
   --disable-ssh           No SSH support
+  --disable-ffi           No foreign function interface (libffi)
   --disable-audio         No audio support
   --disable-voip          No VOIP support
   --disable-plugins       No loadfunc or plugins support
@@ -1570,6 +1573,7 @@ Optional Packages:
   --with-pthread[=DIR]    Use pthread package (DIR: custom library path)
   --with-ssl[=DIR]        Use ssl package (DIR: custom library path)
   --with-libssh[=DIR]     Use libssh package (DIR: custom library path)
+  --with-libffi[=DIR]     Use libffi package (DIR: custom library path)
 
 Some influential environment variables:
   CC          C compiler command
@@ -3744,6 +3748,15 @@ then :
   enableval=$enable_ssh; ssh=$enableval
 else $as_nop
   ssh=on
+fi
+
+
+# Check whether --enable-ffi was given.
+if test ${enable_ffi+y}
+then :
+  enableval=$enable_ffi; ffi=$enableval
+else $as_nop
+  ffi=on
 fi
 
 # Check whether --enable-audio was given.
@@ -10141,6 +10154,10 @@ if test "x$thin" = "xyes"; then
 
    if test "x$ssh" = "xon"; then
       ssh=no
+   fi
+
+   if test "x$ffi" = "xon"; then
+      ffi=no
    fi
 
    if test "x$multiprograms" = "xon"; then
@@ -22565,6 +22582,489 @@ fi
 
 fi
 
+if ! test "x$ffi" = "xno" ; then
+
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if libffi is wanted" >&5
+printf %s "checking if libffi is wanted... " >&6; }
+
+# Check whether --with-libffi was given.
+if test ${with_libffi+y}
+then :
+  withval=$with_libffi; if test x$withval != xno ; then
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+      if test x$withval != xyes ; then
+         libffi_HOME="$withval"
+      fi
+    else
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+    fi
+else $as_nop
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+fi
+
+
+
+if test "x$with_libffi" != "xno"; then
+  cv_libffi=no
+  if test "x$libffi_HOME" = "x"; then
+
+
+cv_libffi=no
+if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists libffi >/dev/null 2>&1 ; then
+	pkg_cflags=`$PKG_CONFIG --cflags libffi 2>/dev/null | sed 's/ *$//'`
+	pkg_ldflags=
+	for pkg_flag in `$PKG_CONFIG --libs libffi 2>/dev/null`
+	do
+		case $pkg_flag in
+		-l*) ;;
+		*) pkg_ldflags="${pkg_ldflags:+$pkg_ldflags }$pkg_flag" ;;
+		esac
+	done
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking pkg-config flags for libffi" >&5
+printf %s "checking pkg-config flags for libffi... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $pkg_cflags $pkg_ldflags" >&5
+printf "%s\n" "$pkg_cflags $pkg_ldflags" >&6; }
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in $pkg_cflags
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in $pkg_ldflags
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	cv_libthislib_h=yes
+	       for ac_header in ffi.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "ffi.h" "ac_cv_header_ffi_h" "$ac_includes_default"
+if test "x$ac_cv_header_ffi_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_FFI_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h != xno ;  then
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing ffi_call" >&5
+printf %s "checking for library containing ffi_call... " >&6; }
+if test ${ac_cv_search_ffi_call+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char ffi_call ();
+int
+main (void)
+{
+return ffi_call ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' ffi
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_ffi_call=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_ffi_call+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_ffi_call+y}
+then :
+
+else $as_nop
+  ac_cv_search_ffi_call=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_ffi_call" >&5
+printf "%s\n" "$ac_cv_search_ffi_call" >&6; }
+ac_res=$ac_cv_search_ffi_call
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+  cv_libffi=yes
+
+printf "%s\n" "#define HAVE_LIBFFI 1" >>confdefs.h
+
+fi
+
+	fi
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	if test x$cv_libffi != xyes ;  then
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ffi from pkg-config libffi" >&5
+printf %s "checking for lib ffi from pkg-config libffi... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+	   for ac_header in ffi.h
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	   as_fn_unset ac_cv_search_ffi_call
+	fi
+fi
+
+    if test "x$cv_libffi" != "xyes"; then
+      for d in /opt/homebrew/opt/libffi /usr/local/opt/libffi; do
+        if test -f $d/include/ffi.h; then
+          libffi_HOME=$d
+          break
+        fi
+      done
+    fi
+  fi
+  if test "x$cv_libffi" != "xyes"; then
+
+if test  x${libffi_HOME} != "x"
+then
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${libffi_HOME}/include
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${libffi_HOME}/lib
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	cv_libthislib_h=yes
+	       for ac_header in ffi.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "ffi.h" "ac_cv_header_ffi_h" "$ac_includes_default"
+if test "x$ac_cv_header_ffi_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_FFI_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h = xno ;  then
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${libffi_HOME}
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${libffi_HOME}
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	   # dash rejects == in test and skips this branch, so a header that
+	   # lives directly under DIR is never tried. Also drop the cached
+	   # miss for ${libffi_HOME}/include; the check below must compile with -I${libffi_HOME}.
+	   for ac_header in ffi.h
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	fi
+else
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+fi
+        ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	# If we have multiple headers, any missing one will set this to no
+	cv_libthislib_h=yes
+               for ac_header in ffi.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "ffi.h" "ac_cv_header_ffi_h" "$ac_includes_default"
+if test "x$ac_cv_header_ffi_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_FFI_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h != xno ;  then
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing ffi_call" >&5
+printf %s "checking for library containing ffi_call... " >&6; }
+if test ${ac_cv_search_ffi_call+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char ffi_call ();
+int
+main (void)
+{
+return ffi_call ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' ffi
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_ffi_call=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_ffi_call+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_ffi_call+y}
+then :
+
+else $as_nop
+  ac_cv_search_ffi_call=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_ffi_call" >&5
+printf "%s\n" "$ac_cv_search_ffi_call" >&6; }
+ac_res=$ac_cv_search_ffi_call
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+  cv_libffi=yes
+	      if test -n HAVE_LIBFFI ; then
+
+printf "%s\n" "#define HAVE_LIBFFI 1" >>confdefs.h
+
+	      fi
+
+else $as_nop
+  cv_libffi=no
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ffi in (${libffi_HOME})" >&5
+printf %s "checking for lib ffi in (${libffi_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+fi
+
+        else
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ffi in (${libffi_HOME})" >&5
+printf %s "checking for lib ffi in (${libffi_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+	fi
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+
+  fi
+fi
+
+fi
+
 # autoconf does this too late, so just do it now...
 test "x$prefix" = xNONE && prefix=$ac_default_prefix
 test "x$exec_prefix" = xNONE && exec_prefix='${prefix}'
@@ -24668,6 +25168,21 @@ else
   sshtmp=" ! SSH"
 fi
 
+# want ffi
+if test "x$ffi" = "xyes" || test "x$ffi" = "xon" ; then
+  if test "x$cv_libffi"      = "xyes" ; then
+     ffitmp=" + FFI                : +ffi"
+  else
+     if test "x$ffi" = "xyes" ; then
+        as_fn_error $? "\"ffi requires libffi-dev or equivalent\"" "$LINENO" 5
+     fi
+     ffitmp=" - FFI                : -ffi"
+  fi
+else
+#disabled ffi
+  ffitmp=" ! FFI"
+fi
+
 revision=`UNICON_TOP_BUILDDIR="$ac_pwd" "$srcdir/config/scripts/version.sh" "revision"`
 
 san_summary=""
@@ -24712,6 +25227,7 @@ $vtmp
 $dtmp
 $stmp
 $sshtmp
+$ffitmp
 EOF
 
 

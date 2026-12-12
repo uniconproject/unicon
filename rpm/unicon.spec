@@ -40,6 +40,7 @@ BuildRequires: libopenssl-3-devel, libssh-devel, unixODBC-devel
 %else
 BuildRequires: openssl-devel, libssh-devel, unixODBC-devel
 %endif
+BuildRequires: libffi-devel
 # OpenAL, freealut, ogg, and vorbis are not in RHEL/Rocky. Runtime dependencies
 # for libraries that were actually linked come from the automatic soname
 # generator, so a Rocky build does not require OpenAL. openSUSE has them.
@@ -174,6 +175,8 @@ Requires: (unicon-runtime-nographics or unicon-runtime)
 # supplies the shared library, not the header or the linker name.
 Requires: libXpm-devel
 %endif
+# Compiled programs link -lffi.
+Requires: libffi-devel
 Obsoletes: unicon < 13.3~prerelease-1
 
 %description compiler
@@ -351,6 +354,7 @@ fi
 %files translator -f %{_builddir}/unicon/translator.files
 %{_bindir}/unicon
 %{_libdir}/unicon/uni/parser
+%{_libdir}/unicon/uni/icall
 %{_mandir}/man1/unicon.1*
 
 %files patchstr

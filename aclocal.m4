@@ -518,6 +518,31 @@ fi
 ])
 
 
+# libffi for loadfunc with a C prototype.  Headers live in an arch
+# directory on Debian, and under a keg-only prefix with Homebrew, so try
+# pkg-config first.
+AC_DEFUN([CHECK_LIBFFI],
+[
+do_arg_with([libffi])
+if test "x$with_libffi" != "xno"; then
+  cv_libffi=no
+  if test "x$libffi_HOME" = "x"; then
+    do_pkg_lib_check([libffi], [ffi], [ffi.h], [ffi_call], [HAVE_LIBFFI])
+    if test "x$cv_libffi" != "xyes"; then
+      for d in /opt/homebrew/opt/libffi /usr/local/opt/libffi; do
+        if test -f $d/include/ffi.h; then
+          libffi_HOME=$d
+          break
+        fi
+      done
+    fi
+  fi
+  if test "x$cv_libffi" != "xyes"; then
+    do_lib_check([ffi], [${libffi_HOME}], [ffi.h], [ffi_call], [HAVE_LIBFFI], [C])
+  fi
+fi
+])
+
 AC_DEFUN([CHECK_OPENGL],
 [
 

@@ -58,8 +58,8 @@ jobs:
     timeout-minutes: 75
     env:
       CI_CONFIGS: |
-        64-bit|tree|--enable-werror --enable-audio --disable-sdl-graphics
-        64-bit SDL|oot|--enable-werror --enable-audio --enable-sdl-graphics
+        64-bit|tree|--enable-werror --enable-audio --disable-sdl-graphics --enable-ffi
+        64-bit SDL|oot|--enable-werror --enable-audio --enable-sdl-graphics --enable-ffi
       CI_REPORTS: ci-reports
     defaults:
       run:
@@ -77,6 +77,7 @@ jobs:
           mingw-w64-ucrt-x86_64-libssh
           mingw-w64-ucrt-x86_64-libpng
           mingw-w64-ucrt-x86_64-libjpeg-turbo
+          mingw-w64-ucrt-x86_64-libffi
           mingw-w64-ucrt-x86_64-pkgconf
           mingw-w64-ucrt-x86_64-sdl3
           mingw-w64-ucrt-x86_64-freetype
@@ -172,9 +173,9 @@ jobs:
         # pre-built, and builds SDL3 itself.  It goes without libssh and
         # without coreutils' timeout.
         -  { os: macos-15-intel, name: 'macOS intel', opt: '--enable-werror CC=clang CXX=clang++',
-             brew: '--ignore-dependencies ftgl', ssl: 'openssl@3', sdl: '3.4.22' }
+             brew: '--ignore-dependencies ftgl libffi', ssl: 'openssl@3', sdl: '3.4.22' }
         -  { os: macos-latest, name: 'macOS arm', opt: '--enable-werror CC=clang CXX=clang++',
-             brew: 'openssl libssh sdl3 freetype ftgl jpeg-turbo libpng coreutils', ssl: 'openssl' }
+             brew: 'openssl libssh sdl3 freetype ftgl jpeg-turbo libpng coreutils libffi', ssl: 'openssl' }
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -212,7 +213,7 @@ jobs:
     - name: Configure
       run: |
         OPENSSL_PREFIX="$(brew --prefix ${{ matrix.cfg.ssl }})"
-        sh configure ${{ matrix.cfg.opt }} --with-ssl="$OPENSSL_PREFIX"
+        sh configure ${{ matrix.cfg.opt }} --with-ssl="$OPENSSL_PREFIX" --enable-ffi
 
     - name: Make
       id: build
@@ -260,7 +261,7 @@ jobs:
         mkdir ../oot-build
         cd ../oot-build
         OPENSSL_PREFIX="$(brew --prefix ${{ matrix.cfg.ssl }})"
-        sh ../oot-src/configure ${{ matrix.cfg.opt }} --with-ssl="$OPENSSL_PREFIX"
+        sh ../oot-src/configure ${{ matrix.cfg.opt }} --with-ssl="$OPENSSL_PREFIX" --enable-ffi
         make -j$(sysctl -n hw.ncpu)
 
     - name: Summary
@@ -286,8 +287,8 @@ jobs:
     # config/scripts/ci-build.sh.
     env:
       CI_CONFIGS: |
-        ${{ matrix.cfg.tree || matrix.cfg.name }}|tree|${{ matrix.cfg.opt }}
-        ${{ matrix.cfg.oot }}|oot|${{ matrix.cfg.ootopt }}
+        ${{ matrix.cfg.tree || matrix.cfg.name }}|tree|${{ matrix.cfg.opt }} --enable-ffi
+        ${{ matrix.cfg.oot }}|oot|${{ matrix.cfg.ootopt }} --enable-ffi
       CI_REPORTS: ci-reports
     strategy:
       fail-fast: false
@@ -352,7 +353,7 @@ jobs:
               # names the functions in the C stack a fault outside Unicon prints
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libunwind-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libglu1-mesa-dev libxft-dev libxpm-dev
-              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev
+              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev libffi-dev
               case "${{ matrix.cfg.ootopt }}" in
                  *enable-sdl-graphics*)
                     DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libsdl3-dev pkg-config libegl1
@@ -362,24 +363,24 @@ jobs:
            oracle*)
               dnf -y update
               dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
-              dnf -y install openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel
+              dnf -y install openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            rocky*)
               dnf -y update
               dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
-              dnf -y install openssl-devel libssh-devel freetype-devel libXft-devel libXpm-devel
+              dnf -y install openssl-devel libssh-devel freetype-devel libXft-devel libXpm-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            fedora*)
               dnf -y update
               dnf -y install gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
-              dnf -y install openal-soft-devel freealut-devel libogg-devel libvorbis-devel openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel
+              dnf -y install openal-soft-devel freealut-devel libogg-devel libvorbis-devel openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            alpine*)
               apk update
-              apk add build-base diffutils libssh-dev openssl-dev
+              apk add build-base diffutils libssh-dev openssl-dev libffi-dev
               ;;
             esac
 
@@ -481,12 +482,13 @@ jobs:
           diffutils
           openssl-dev
           libssh-dev
+          libffi-dev
 
     - name: Checkout
       uses: actions/checkout@v6
 
     - name: Configure
-      run: ./configure ${{ matrix.platform.configure_opt }}
+      run: ./configure ${{ matrix.platform.configure_opt }} --enable-ffi
       shell: alpine.sh {0}
 
     - name: Make
@@ -555,20 +557,20 @@ jobs:
         cfg:
         # -  { os: ubuntu-latest, name: 'Ubuntu 32-bit',  opt: '--host=i686-pc-linux-gnu' }
         - { os: ubuntu-latest, runner: A, name: 'Clang, No Graphics',
-            b1: 'Clang', o1: 'CC=clang CXX=clang++ --enable-werror',
-            b2: 'No Graphics', o2: '--disable-graphics --enable-werror' }
+            b1: 'Clang', o1: 'CC=clang CXX=clang++ --enable-werror --enable-ffi',
+            b2: 'No Graphics', o2: '--disable-graphics --enable-werror --enable-ffi' }
         - { os: ubuntu-latest, runner: B, name: 'No 3D Graphics, No Concurrency',
-            b1: 'No 3D Graphics', o1: '--disable-graphics3d --enable-werror',
-            b2: 'No Concurrency', o2: '--disable-concurrency --enable-werror' }
+            b1: 'No 3D Graphics', o1: '--disable-graphics3d --enable-werror --enable-ffi',
+            b2: 'No Concurrency', o2: '--disable-concurrency --enable-werror --enable-ffi' }
         - { os: ubuntu-latest, runner: C, name: 'Pthreadcoswitch, Thin Build',
-            b1: 'Pthreadcoswitch', o1: '--disable-native-coswitch --enable-werror',
+            b1: 'Pthreadcoswitch', o1: '--disable-native-coswitch --enable-werror --enable-ffi',
             b2: 'Thin Build', o2: '--enable-thin --enable-werror' }
         - { os: ubuntu-latest, runner: D, name: 'Heap Test, Dev Mode',
-            b1: 'Heap Test', o1: '--enable-debugheap --enable-verifyheap --enable-werror',
-            b2: 'Dev Mode', o2: '--enable-devmode' }
+            b1: 'Heap Test', o1: '--enable-debugheap --enable-verifyheap --enable-werror --enable-ffi',
+            b2: 'Dev Mode', o2: '--enable-devmode --enable-ffi' }
         - { os: ubuntu-24.04-arm, runner: Ubuntu arm64, name: 'Ubuntu arm64, Stackless Generators',
-            b1: 'Ubuntu arm64', o1: '--enable-werror',
-            b2: 'Stackless Generators', o2: '--enable-stackless-generators --enable-werror' }
+            b1: 'Ubuntu arm64', o1: '--enable-werror --enable-ffi',
+            b2: 'Stackless Generators', o2: '--enable-stackless-generators --enable-werror --enable-ffi' }
         # -  { os: ubuntu-24.04-arm, name: 'Ubuntu arm32',  opt: '--host=armv7-unknown-linux-gnueabihf --build=armv7-unknown-linux-gnueabihf --enable-werror' }
 
     steps:
@@ -723,8 +725,8 @@ jobs:
       # Compiler threads follow interpreter threads unless turned off.
       # Both builds must say which compiler they are testing.
       CI_CONFIGS: |
-        iconc|oot|--disable-iconcurrency --enable-werror
-        Concurrent iconc|oot|--enable-iconcurrency --enable-werror
+        iconc|oot|--disable-iconcurrency --enable-werror --enable-ffi
+        Concurrent iconc|oot|--enable-iconcurrency --enable-werror --enable-ffi
       CI_REPORTS: ci-reports
       # The commit of github.com/proebsting/icon-tests that tests/icon-tests
       # holds the known results for.
@@ -875,7 +877,7 @@ jobs:
       run: sudo sysctl -w vm.mmap_rnd_bits=28
 
     - name: Configure
-      run: ./configure ${{ matrix.cfg.opt }}
+      run: ./configure ${{ matrix.cfg.opt }} --enable-ffi
 
     - name: Make
       run: make -j$(nproc)
@@ -979,7 +981,7 @@ jobs:
       release: "15.1"
       usesh: true # default shell is csh, switch to sh
       prepare: |
-        pkg install -y -f autoconf gmake lang/gcc git libssh openssl rsync
+        pkg install -y -f autoconf gmake lang/gcc git libssh openssl rsync libffi
         # names the functions in the C stack a fault outside Unicon prints
         pkg install -y -f libunwind
         # X11 graphics and 3D, and an X server with no screen for their tests
@@ -996,8 +998,8 @@ jobs:
       cd $GITHUB_WORKSPACE
       git config --global --add safe.directory $GITHUB_WORKSPACE
       CI_CONFIGS='
-        X11|tree|--prefix=/opt/unicon --disable-sdl-graphics
-        SDL|oot|--enable-sdl-graphics CC=cc' sh config/scripts/ci-build.sh setup
+        X11|tree|--prefix=/opt/unicon --disable-sdl-graphics --enable-ffi
+        SDL|oot|--enable-sdl-graphics CC=cc --enable-ffi' sh config/scripts/ci-build.sh setup
 
    - name: Configure X11
      id: conf1
@@ -1225,7 +1227,7 @@ jobs:
       prepare: |
         pkgman refresh
         pkgman install -y cmd:gcc cmd:make cmd:autoconf cmd:git cmd:diff \
-          devel:libz devel:libssl devel:libcrypto devel:libssh
+          devel:libz devel:libssl devel:libcrypto devel:libssh devel:libffi
 
    # Haiku does not receive GITHUB_* over ssh. The action injects them only
    # for its prepare/run scripts, rewriting the runner path to
@@ -1249,7 +1251,7 @@ jobs:
       fi
       cd "$(dirname "$1")"
       git config --global --add safe.directory "$(pwd)"
-      ./configure
+      ./configure --enable-ffi
 
    - name: Make
      id: build

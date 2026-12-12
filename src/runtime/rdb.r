@@ -20,21 +20,27 @@ static pthread_mutex_t isql_mtx = PTHREAD_MUTEX_INITIALIZER;
 #define ISQL_UNLOCK()
 #endif                                  /* Concurrent */
 
-int dbclose(struct ISQLFile *fp)
+/*
+ * Disconnect and free a connection once nothing uses it.  It is
+ * unlinked and freed even if the driver reports an error, which is
+ * then returned as -1 (the first error is kept).
+ */
+static int isql_disconnect(struct ISQLFile *fp)
 {
+    int rc = 0;
+
     if (SQLFreeStmt(fp->hstmt, SQL_DROP)!=SQL_SUCCESS) {
        odbcerror(fp, FREE_STMT_ERR);
-       return -1;
+       rc = -1;
        }
 
     if (SQLDisconnect(fp->hdbc)!=SQL_SUCCESS) {
-       odbcerror(fp, DISCONNECT_ERR);
-       return -1;
+       if (rc == 0) odbcerror(fp, DISCONNECT_ERR);
+       rc = -1;
        }
-
-    if (SQLFreeConnect(fp->hdbc)!=SQL_SUCCESS) {
-       odbcerror(fp, FREE_CONNECT_ERR);
-       return -1;
+    else if (SQLFreeConnect(fp->hdbc)!=SQL_SUCCESS) {
+       if (rc == 0) odbcerror(fp, FREE_CONNECT_ERR);
+       rc = -1;
        }
 
     if (fp->tablename) {
@@ -51,7 +57,60 @@ int dbclose(struct ISQLFile *fp)
     ISQL_LOCK();
     GRFX_UNLINK(fp, isqlfiles);
     ISQL_UNLOCK();
-    return 0;
+    return rc;
+}
+
+/*
+ * Close a connection or a statement.  A connection stays connected
+ * until its last statement is closed too.  The caller holds the
+ * connection's mutex.
+ */
+int dbclose(struct ISQLFile *fp)
+{
+    struct ISQLFile *conn = fp->conn;
+    int rc = 0;
+
+    if (conn == NULL) {
+       if (--fp->refcount > 0)
+          return 0;
+       return isql_disconnect(fp);
+       }
+
+    if (SQLFreeStmt(fp->hstmt, SQL_DROP)!=SQL_SUCCESS) {
+       odbcerror(fp, FREE_STMT_ERR);
+       rc = -1;
+       }
+    ISQL_LOCK();
+    GRFX_UNLINK(fp, isqlfiles);
+    ISQL_UNLOCK();
+    if (--conn->refcount == 0 && isql_disconnect(conn) != 0)
+       rc = -1;
+    return rc;
+}
+
+/*
+ * Make a statement with its own cursor on connection conn.
+ * The caller holds the connection's mutex.
+ */
+struct ISQLFile *isql_stmt(struct ISQLFile *conn)
+{
+   struct ISQLFile *fp = NULL;
+   CURTSTATE();
+
+   GRFX_ALLOC(fp, ISQLFile);
+   fp->hdbc = conn->hdbc;
+   fp->hstmt = SQL_NULL_HSTMT;
+   if (SQLAllocStmt(conn->hdbc, &(fp->hstmt))!=SQL_SUCCESS) {
+      odbcerror(conn, ALLOC_STMT_ERR);
+      free(fp);
+      return NULL;
+      }
+   fp->conn = conn;
+   conn->refcount++;
+   ISQL_LOCK();
+   GRFX_LINK(fp, isqlfiles);
+   ISQL_UNLOCK();
+   return fp;
 }
 
 FILE *isql_open(char *db, dptr table, dptr user, dptr password)

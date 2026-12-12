@@ -302,7 +302,8 @@ struct b_file {                 /* file block */
     long qsize;                 /* SQL query buffer size */
     char *tablename;
     struct b_proc *proc;        /* current record constructor procedure */
-    int refcount;
+    int refcount;               /* connection: 1 + its open statements */
+    struct ISQLFile *conn;      /* statement: its connection, else NULL */
     struct ISQLFile *previous, *next; /* links, so we can find & free these*/
   };
 

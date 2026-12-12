@@ -670,31 +670,54 @@ function {0,1} dbproduct(f)
 end
 
 
-"sql(f, query) - submit an SQL query on an ODBC file f"
-function{0,1} sql(f, query)
+"sql(f, query, mode) - submit an SQL query on an ODBC file f, or with mode 's' make a statement"
+function{0,1} sql(f, query, mode)
   if !is:file(f) then
     runerr(105, f)              /* f is not a file */
 
   abstract {
-    return integer
+    return integer ++ file
   }
 
   body {
 
-    int rc;
+    int rc, status;
 
-    struct ISQLFile *fp;
+    struct ISQLFile *fp, *sfp = NULL;
+    tended struct descrip fname;
+    tended struct b_file *fl;
 
     if (!Qual(query)) runerr(103, query);
+    if (!is:null(mode)) {
+       if (!Qual(mode)) runerr(103, mode);
+       if (StrLen(mode) != 1 || *StrLoc(mode) != 's') runerr(205, mode);
+       }
 
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* ODBC file */
       runerr(NOT_ODBC_FILE_ERR, f);
     }
 
-    fp=FDESC(f);
 #ifdef Concurrent
     MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+      MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+      runerr(NOT_ODBC_FILE_ERR, f);
+    }
 #endif                                  /* Concurrent */
+    fp=FDESC(f);
+    status = BlkD(f,File)->status;
+    if (!is:null(mode)) {
+       /* a new statement on the same connection, with its own cursor */
+       sfp = isql_stmt(fp->conn ? fp->conn : fp);
+       if (sfp == NULL) {
+#ifdef Concurrent
+          MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+          fail;
+          }
+       fp = sfp;
+       }
     fp->proc = NULL;
 
     SQLFreeStmt(fp->hstmt, SQL_CLOSE);
@@ -703,6 +726,7 @@ function{0,1} sql(f, query)
 
     if(rc==SQL_ERROR || rc==SQL_SUCCESS_WITH_INFO) {
       odbcerror(fp, EXEC_DIRECT_ERR);
+      if (sfp) dbclose(sfp);
 #ifdef Concurrent
       MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
@@ -712,7 +736,31 @@ function{0,1} sql(f, query)
     MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
 
-    return C_integer(rc);
+    if (sfp == NULL)
+       return C_integer(rc);
+
+    /*
+     * The statement is a file of its own.  It shares the connection's
+     * mutex, so threads that use the connection and its statements
+     * take turns with the driver.
+     */
+    fname = BlkD(f,File)->fname;
+#ifdef Concurrent
+    fl = alcfile_shared((FILE *)sfp, status, &fname, BlkD(f,File)->mutexid);
+#else                                   /* Concurrent */
+    fl = alcfile((FILE *)sfp, status, &fname);
+#endif                                  /* Concurrent */
+    if (fl == NULL) {
+#ifdef Concurrent
+       MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+       dbclose(sfp);
+#ifdef Concurrent
+       MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+       runerr(0);
+       }
+    return file(fl);
   }
 end
 

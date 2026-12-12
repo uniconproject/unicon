@@ -3530,7 +3530,7 @@ The defaults are 10\% of the corresponding sizes for the main thread.
 \bigskip\hrule\vspace{0.1cm}
 \index{sql}
 \noindent
-{\bf sql(D, s) : integer } \hfill {\bf execute SQL statement}
+{\bf sql(D, s1, s2?) : integer {\textbar} file } \hfill {\bf execute SQL statement}
 
 \noindent
 \index{sql()}\texttt{sql(db, query)} executes arbitrary SQL code on
@@ -3538,6 +3538,17 @@ The defaults are 10\% of the corresponding sizes for the main thread.
 and many SQL statements that cannot be expressed otherwise using the
 Unicon database facilities. \texttt{sql()} can leave the database in an
 arbitrary state and should be used with care.
+
+A connection has one cursor, so a second \texttt{sql(db, query)}
+discards the rows of the first.  \texttt{sql(db, query, "s")} instead
+runs the query on a new statement and returns it as a file with a
+cursor of its own: \texttt{fetch()} reads its rows, \texttt{*} counts
+the rows it changed, and \texttt{close()} frees it.  Several statements
+on one connection can be read at once, also from different threads,
+which take turns with the driver.  A connection that is closed stays
+connected until its last statement is closed, so a statement that is
+never closed keeps it open until the program ends.  \texttt{sql()} fails if
+the query fails.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{sqrt}

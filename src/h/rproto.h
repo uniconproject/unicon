@@ -79,6 +79,9 @@ struct b_pelem  *alcpelem(word pattern_code, word *origin_ipc);
 #endif                                  /* COMPILER */
 #endif                                  /* PatternType */
 #endif                                  /* MultiProgram */
+#ifdef Concurrent
+struct b_file   *alcfile_shared (FILE *fd,int status,dptr name,word mutexid);
+#endif                                  /* Concurrent */
 #ifdef Arrays
 struct b_list   *alclisthdr     (uword size, union block *bptr);
 #endif                                  /* Arrays */
@@ -1259,6 +1262,7 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n);
 #ifdef ISQL
 FILE   *isql_open (char *, dptr, dptr, dptr);
 int     dbclose(struct ISQLFile *);
+struct ISQLFile *isql_stmt(struct ISQLFile *);
 int     dbfetch(struct ISQLFile *, dptr);
 void    odbcerror               (struct ISQLFile *fp, int errornum);
 void    qalloc                  (struct ISQLFile *f, long n); /* query space alloc */

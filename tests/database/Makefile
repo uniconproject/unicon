@@ -11,7 +11,7 @@
 include ../Makedefs
 
 TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
-ODBC_TESTS := sqlnull sqlshare
+ODBC_TESTS := sqlnull sqlshare sqlstmt
 HAVE_SQLITE_ODBC := $(shell odbcinst -q -d 2>/dev/null | grep -qx '\[SQLite3\]' && echo yes)
 ifeq ($(HAVE_SQLITE_ODBC),yes)
 SKIP := $(filter-out $(ODBC_TESTS),$(TARGETS))

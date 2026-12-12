@@ -2572,8 +2572,22 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
 
       if (strcmp(abuf, "reuseaddr") == 0)
          rc = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "reuseport") == 0)
-         rc = setsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on, sizeof(on));
+      else if (strcmp(abuf, "reuseport") == 0) {
+         /*
+          * Without SO_REUSEPORT (Windows) it is always off: "no" has
+          * nothing to do, and "yes" is a bad attribute.
+          */
+         if (SO_REUSEPORT < 0) {
+            if (on) {
+               errno = 0;
+               set_errortext_with_val(1310, tmps);
+               return 0;
+               }
+            }
+         else
+            rc = setsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on,
+                            sizeof(on));
+         }
       else if (strcmp(abuf, "broadcast") == 0)
          rc = setsockopt(s, SOL_SOCKET, SO_BROADCAST, (char *)&on, sizeof(on));
       else if (strcmp(abuf, "hdrincl") == 0)
@@ -3622,6 +3636,7 @@ int sock_listen(char *addr, int sock_type, int keep_listener, int af_fam,
    unsigned int fromlen;
    struct sockaddr_storage from;
    int created = 0, uncached = 0, parallel = 0, retried = 0;
+   int accept_attrs = 0;
    int has_attrs = sock_open_has_attrs(attr, nattr);
    int is_dgram_or_raw = (sock_type == SOCK_T_DGRAM ||
                           sock_type == SOCK_T_RAW);
@@ -3647,8 +3662,16 @@ again:
     * After a failed claim (entry closing under us), retried!=0 forces
     * a fresh create rather than failing open().
     */
+   /*
+    * A TCP accept ("na") on a cached listener accepts on it and applies
+    * the attributes to the new connection instead: a second listening
+    * socket would only take a share of the connections, or fail to bind
+    * beside a listener without reuseport.
+    */
    s = sock_get(key);
-   if (s >= 0 && (has_attrs || retried)) {
+   accept_attrs = (s >= 0 && has_attrs && !retried &&
+                   !is_dgram_or_raw && !keep_listener);
+   if (s >= 0 && (has_attrs || retried) && !accept_attrs) {
       sock_release(s);
       parallel = 1;
       s = -1;
@@ -3985,6 +4008,38 @@ again:
      return s;
      }
 
+   if (accept_attrs) {
+      /*
+       * Check the attributes on a scratch socket of the listener's
+       * family first, so a bad attribute fails open() without taking
+       * (and then dropping) a waiting client.
+       */
+      struct sockaddr_storage lname;
+      unsigned int lnamelen = sizeof(lname);
+      int probe, ok;
+      if (getsockname(s, (struct sockaddr *)&lname, &lnamelen) < 0 ||
+          (probe = socket(((struct sockaddr *)&lname)->sa_family,
+                          SOCK_STREAM, 0)) < 0)
+         probe = -1;
+      if (probe >= 0) {
+         ok = apply_sock_attrs(probe, 1, attr, nattr, NULL, NULL, 0) &&
+              apply_sock_attrs(probe, 0, attr, nattr, NULL, NULL, 0);
+         sock_release_fd_meta(probe);
+#if NT
+         closesocket(probe);
+#else                                   /* NT */
+         close(probe);
+#endif                                  /* NT */
+         if (!ok) {
+            if (uncached)
+               sock_close(s);
+            else
+               sock_release(s);
+            return 0;
+            }
+         }
+      }
+
    fromlen = sizeof(from);
    DEC_NARTHREADS;
    if ((fd = accept(s, (struct sockaddr*) &from, &fromlen)) < 0) fd = 0;
@@ -4001,6 +4056,13 @@ again:
       sock_close(s);                    /* not retained in the cache */
    else
       sock_release(s);
+
+   if (fd > 0 && accept_attrs &&
+       (!apply_sock_attrs(fd, 1, attr, nattr, NULL, NULL, 0) ||
+        !apply_sock_attrs(fd, 0, attr, nattr, NULL, NULL, 0))) {
+      sock_close(fd);
+      return 0;
+      }
    return fd;
 }
 

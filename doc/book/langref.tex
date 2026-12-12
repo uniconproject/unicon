@@ -2983,7 +2983,12 @@ group or sends to one, and the unicast one otherwise; \texttt{mcastloop} control
 multicasts (default on); \texttt{rcvbuf}/\texttt{sndbuf} take a byte
 size. Listeners default to \texttt{reuseaddr=yes}; multicast receivers
 (a group bind or \texttt{join=}) also get \texttt{reuseport=yes} where
-available, so another server on a busy unicast port fails. Binding a UDP socket
+available, so another server on a busy unicast port fails. Where
+there is no \texttt{SO\_REUSEPORT} (Windows), \texttt{reuseport=no}
+does nothing and \texttt{reuseport=yes} fails. Mode
+\texttt{"na"} keeps its listener, so opening the same port again
+accepts the next connection on it; attributes given to that later
+\texttt{open()} apply to the accepted connection. Binding a UDP socket
 to a multicast group joins that group; \texttt{source@group:port} or
 \texttt{source=} performs a source-specific join instead (IPv4 and
 IPv6; for IPv6 SSM prefer an explicit \texttt{iface=}). Sending to

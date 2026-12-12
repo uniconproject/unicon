@@ -38,6 +38,7 @@ struct uffi_sig {
    void *cif;                           /* libffi call data */
    struct uffi_type ret;                /* result type */
    int nargs;                           /* number of parameters */
+   int variadic;                        /* ... after the parameters */
    struct uffi_type args[UFFI_MAXARGS]; /* parameter types */
    };
 
@@ -61,8 +62,11 @@ union uffi_value {
 
 struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen);
 int uffi_prep(struct uffi_sig *sig);
-int uffi_call(struct uffi_sig *sig, union uffi_value *result,
-              union uffi_value *args);
+int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
+              union uffi_value *result, union uffi_value *args, int *errp);
+int uffi_varargtype(char *type, struct uffi_type *t, char *errbuf,
+                    int errlen);
+void uffi_promote(struct uffi_type *t);
 void uffi_free(struct uffi_sig *sig);
 int uffi_elemtype(char *type, struct uffi_type *t, char *errbuf,
                   int errlen);

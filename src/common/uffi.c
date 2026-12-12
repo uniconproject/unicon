@@ -11,6 +11,8 @@
  *
  *  The prototype is C text for one function: a result type, an
  *  optional name, and a parameter list of types with optional names.
+ *  A prototype may end with "...": the types of the arguments after the
+ *  parameters come from their values at each call.
  *  Types are the integer types (char through long long, signed and
  *  unsigned, _Bool, size_t and the <stdint.h> names), float and
  *  double, char * for strings, T[] or T * for arrays of a numeric T,
@@ -425,8 +427,13 @@ struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen)
    else if (!Is(ps, ")"))
       for (;;) {
          if (Is(ps, "...")) {
-            fail(ps, "variable arguments are not supported", NULL);
-            goto bad;
+            if (sig->nargs == 0) {
+               fail(ps, "a parameter must come before ...", NULL);
+               goto bad;
+               }
+            sig->variadic = 1;
+            ps->pos++;
+            break;
             }
          if (sig->nargs >= UFFI_MAXARGS) {
             fail(ps, "too many parameters", NULL);
@@ -497,6 +504,61 @@ int uffi_elemtype(char *type, struct uffi_type *t, char *errbuf, int errlen)
    return ok;
    }
 
+/*
+ * uffi_varargtype -- parse the C type that a program gives an argument
+ *  after "...", such as "long" or "struct gpiod_chip *", into t.  The
+ *  value is converted as that type, then uffi_promote() gives it the
+ *  type that C passes.  Numbers, strings, arrays and pointers only.
+ *  Returns 0, with a message in errbuf, otherwise.
+ */
+int uffi_varargtype(char *type, struct uffi_type *t, char *errbuf, int errlen)
+   {
+   struct pstate *ps;
+   char name[TOKLEN];
+   int ok;
+
+   memset(t, 0, sizeof(*t));
+   if (errbuf && errlen > 0)
+      errbuf[0] = '\0';
+   ps = calloc(1, sizeof(struct pstate));
+   if (!ps) {
+      if (errbuf && errlen > 0)
+         snprintf(errbuf, errlen, "out of memory");
+      return 0;
+      }
+   ps->err = errbuf;
+   ps->errlen = errlen;
+   ok = tokenize(ps, type) && ptype(ps, t, 0, name);
+   if (ok && (name[0] || ps->pos != ps->ntok))
+      ok = fail(ps, "unexpected", name[0] ? name : Peek(ps));
+   if (ok && t->kind != UF_INT && t->kind != UF_REAL &&
+       t->kind != UF_STRING && t->kind != UF_ARRAY && t->kind != UF_POINTER)
+      ok = fail(ps, "not a type for an argument after ...", type);
+   free(ps);
+   if (!ok) {
+      free(t->tag);
+      memset(t, 0, sizeof(*t));
+      return 0;
+      }
+   return 1;
+   }
+
+/*
+ * uffi_promote -- give a converted argument after "..." the type that C
+ *  passes it as: a float becomes a double, and an integer narrower than
+ *  int, _Bool included, an int.
+ */
+void uffi_promote(struct uffi_type *t)
+   {
+   if (t->kind == UF_REAL)
+      t->size = sizeof(double);
+   else if (t->kind == UF_INT && t->size < (int)sizeof(int)) {
+      t->size = sizeof(int);
+      t->isunsigned = 0;
+      t->isbool = 0;
+      }
+   }
+
 void uffi_free(struct uffi_sig *sig)
    {
    int i;
@@ -549,8 +611,11 @@ int uffi_prep(struct uffi_sig *sig)
       return -1;
    for (i = 0; i < sig->nargs; i++)
       c->atypes[i] = ffitype(&sig->args[i]);
-   if (ffi_prep_cif(&c->cif, FFI_DEFAULT_ABI, sig->nargs,
-                    ffitype(&sig->ret), c->atypes) != FFI_OK) {
+   if ((sig->variadic ?
+        ffi_prep_cif_var(&c->cif, FFI_DEFAULT_ABI, sig->nargs, sig->nargs,
+                         ffitype(&sig->ret), c->atypes) :
+        ffi_prep_cif(&c->cif, FFI_DEFAULT_ABI, sig->nargs,
+                     ffitype(&sig->ret), c->atypes)) != FFI_OK) {
       free(c);
       return -1;
       }
@@ -591,28 +656,44 @@ static void tocval(struct uffi_type *t, union uffi_value *v, union cval *c)
    }
 
 /*
- * uffi_call -- call the function.  errno is 0 going in, so the value
- *  returned is what the function set, or 0.
+ * uffi_call -- call the function with nargs arguments of the given
+ *  types: the parameters', then, for a function with "...", those of the
+ *  arguments after them.  errno is 0 going in, so *errp is what the
+ *  function set, or 0.  Returns -1 if libffi cannot make the call, 0
+ *  otherwise.
  */
-int uffi_call(struct uffi_sig *sig, union uffi_value *result,
-              union uffi_value *args)
+int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
+              union uffi_value *result, union uffi_value *args, int *errp)
    {
    union cval cv[UFFI_MAXARGS], rv;
    void *av[UFFI_MAXARGS];
+   ffi_type *at[UFFI_MAXARGS];
+   ffi_cif vcif, *cif = &((struct uffi_cif *)sig->cif)->cif;
    struct uffi_type *t = &sig->ret;
-   int i, err;
+   int i;
 
-   for (i = 0; i < sig->nargs; i++) {
-      tocval(&sig->args[i], &args[i], &cv[i]);
+   memset(result, 0, sizeof(*result));
+   for (i = 0; i < nargs; i++) {
+      tocval(&types[i], &args[i], &cv[i]);
       av[i] = &cv[i];
+      }
+   if (sig->variadic && nargs > sig->nargs) {
+      /*
+       * The arguments after the parameters were promoted by their
+       * values (int, long long, double or a pointer), as C expects.
+       */
+      for (i = 0; i < nargs; i++)
+         at[i] = ffitype(&types[i]);
+      if (ffi_prep_cif_var(&vcif, FFI_DEFAULT_ABI, sig->nargs, nargs,
+                           ffitype(t), at) != FFI_OK)
+         return -1;
+      cif = &vcif;
       }
    memset(&rv, 0, sizeof(rv));
    errno = 0;
-   ffi_call(&((struct uffi_cif *)sig->cif)->cif, (void (*)(void))sig->fn,
-            &rv, av);
-   err = errno;
+   ffi_call(cif, (void (*)(void))sig->fn, &rv, av);
+   *errp = errno;
 
-   memset(result, 0, sizeof(*result));
    switch (t->kind) {
       case UF_VOID:
          break;
@@ -650,7 +731,7 @@ int uffi_call(struct uffi_sig *sig, union uffi_value *result,
       default:
          result->p = rv.p;
       }
-   return err;
+   return 0;
    }
 
 #else                                   /* HAVE_LIBFFI */
@@ -660,11 +741,12 @@ int uffi_prep(struct uffi_sig *sig)
    return -1;
    }
 
-int uffi_call(struct uffi_sig *sig, union uffi_value *result,
-              union uffi_value *args)
+int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
+              union uffi_value *result, union uffi_value *args, int *errp)
    {
    memset(result, 0, sizeof(*result));
-   return 0;
+   *errp = 0;
+   return -1;
    }
 
 #endif                                  /* HAVE_LIBFFI */

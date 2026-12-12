@@ -1314,6 +1314,7 @@ int ffi_inplaceblk(struct uffi_type *t, union block *hp);
 int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp);
 int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf);
 int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
+int ffi_vararg(dptr dp, struct uffi_type *t, int *named);
 #endif                                  /* HAVE_LIBFFI */
 #endif                                  /* LoadFunc */
 

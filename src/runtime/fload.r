@@ -1070,40 +1070,172 @@ int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v)
    return 0;
    }
 
+/*
+ * ffi_typepair -- the two elements of a list [type, value], into *tp and
+ *  *vp, when *dp is such a list with a string first.
+ */
+static int ffi_typepair(dptr dp, dptr tp, dptr vp)
+   {
+   union block *bp;
+   struct descrip e[2];
+   word i, j, n = 0;
+
+   if (dp->dword != D_List || BlkD(*dp, List)->size != 2)
+      return 0;
+   for (bp = BlkD(*dp, List)->listhead; n < 2 && bp != NULL &&
+        BlkType(bp) == T_Lelem; bp = bp->Lelem.listnext)
+      for (i = 0, j = bp->Lelem.first; i < bp->Lelem.nused && n < 2; i++) {
+         e[n++] = bp->Lelem.lslots[j];
+         if (++j >= bp->Lelem.nslots)
+            j = 0;
+         }
+   if (n != 2 || !is:string(e[0]))
+      return 0;
+   *tp = e[0];
+   *vp = e[1];
+   return 1;
+   }
+
+/*
+ * ffi_vararg -- the C type of an argument after the parameters of a
+ *  function with "...".  A list [type, value] gives the type, which is
+ *  parsed into t with t->tag allocated (*named is set), and leaves the
+ *  value in *dp.  Otherwise the value decides: an integer is an int if
+ *  it fits and a long long otherwise, a real is a double, a string a
+ *  char *, and &null or an external value a pointer.  Returns 0 or an
+ *  error number; for -205, *dp is the message.
+ */
+int ffi_vararg(dptr dp, struct uffi_type *t, int *named)
+   {
+   struct descrip ty, v;
+   char tbuf[128], ebuf[160], msg[320];
+   word n;
+
+   memset(t, 0, sizeof(*t));
+   *named = 0;
+   if (ffi_typepair(dp, &ty, &v)) {
+      int ok;
+      n = StrLen(ty);
+      if (n >= (word)sizeof(tbuf)) {
+         n = sizeof(tbuf) - 1;
+         strcpy(ebuf, "type name too long");
+         ok = 0;
+         }
+      else
+         ok = 1;
+      memcpy(tbuf, StrLoc(ty), n);
+      tbuf[n] = '\0';
+      if (!ok || !uffi_varargtype(tbuf, t, ebuf, sizeof(ebuf))) {
+         n = snprintf(msg, sizeof(msg), "%s (in [\"%s\", ...])", ebuf, tbuf);
+         if (n < 0 || n >= (word)sizeof(msg))
+            n = strlen(msg);
+         if (!(StrLoc(*dp) = alcstr(msg, n))) {
+            *dp = nulldesc;
+            return 306;
+            }
+         StrLen(*dp) = n;
+         return -205;
+         }
+      *named = 1;
+      *dp = v;
+      return 0;
+      }
+   if (dp->dword == D_Integer
+#ifdef LargeInts
+       || dp->dword == D_Lrgint
+#endif                                  /* LargeInts */
+      ) {
+      t->kind = UF_INT;
+      t->size = sizeof(long long);
+      }
+   else if (dp->dword == D_Real) {
+      t->kind = UF_REAL;
+      t->size = sizeof(double);
+      }
+   else if (is:string(*dp))
+      t->kind = UF_STRING;
+   else if (is:null(*dp) || dp->dword == D_External) {
+      t->kind = UF_POINTER;
+      t->tag = "void";
+      }
+   else
+      return 123;
+   return 0;
+   }
+
 int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    {
    union uffi_value av[UFFI_MAXARGS], rv;
+   struct uffi_type types[UFFI_MAXARGS];
    char *bufs[UFFI_MAXARGS];
    char inplace[UFFI_MAXARGS];
    word nbuf[UFFI_MAXARGS];
    char *held[UFFI_MAXARGS];
+   char named[UFFI_MAXARGS];
    struct uffi_type *t;
    tended struct descrip d;
-   int i, cerr, status = 0;
+   int i, nall, cerr, cok, status = 0;
    word n;
 
-   for (i = 0; i < sig->nargs; i++) {
+   /*
+    * The arguments: one for each parameter, and for a function with
+    * "...", the rest of those given.
+    */
+   nall = sig->nargs;
+   if (sig->variadic && argc > nall) {
+      if (argc > UFFI_MAXARGS) {
+         argv[0] = argv[UFFI_MAXARGS + 1];
+         return 205;
+         }
+      nall = argc;
+      }
+   for (i = 0; i < nall; i++) {
       bufs[i] = NULL;
       held[i] = NULL;
       inplace[i] = 0;
       nbuf[i] = 0;
+      named[i] = 0;
+      }
+   for (i = 0; i < sig->nargs; i++)
+      types[i] = sig->args[i];
+   for (; i < nall; i++) {
+      int nm;
+      if ((status = ffi_vararg(&argv[i + 1], &types[i], &nm)) != 0) {
+         argv[0] = argv[i + 1];
+         while (--i >= sig->nargs)
+            if (named[i])
+               free(types[i].tag);
+         return status;
+         }
+      named[i] = nm;
       }
 
    /*
     * Convert the arguments.  This may allocate (strings, large
     * integers), so no address of heap data is kept yet.
     */
-   for (i = 0; i < sig->nargs; i++) {
-      t = &sig->args[i];
+   for (i = 0; i < nall; i++) {
+      t = &types[i];
       d = i < argc ? argv[i + 1] : nulldesc;
       av[i].p = NULL;
       switch (t->kind) {
          case UF_INT:
             status = ffi_int(t, &d, &av[i]);
+            /*
+             * an integer after the parameters is an int if it fits,
+             * unless the program named its type
+             */
+            if (!status && i >= sig->nargs && !named[i] &&
+                av[i].i >= INT_MIN && av[i].i <= INT_MAX)
+               t->size = sizeof(int);
+            if (!status && i >= sig->nargs && named[i])
+               uffi_promote(t);
             break;
          case UF_REAL:
             if (!cnv_c_dbl(&d, &av[i].r) || !ffi_realfits(t, av[i].r))
                status = 102;
+            else if (i >= sig->nargs && named[i])
+               uffi_promote(t);
             break;
          case UF_STRING:
             if (is:null(d))
@@ -1159,12 +1291,12 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
     * copy, which can collect again, so check them all again.
     */
  recheck:
-   for (i = 0; i < sig->nargs; i++)
-      if (inplace[i] && !ffi_inplace(&sig->args[i], &argv[i + 1])) {
+   for (i = 0; i < nall; i++)
+      if (inplace[i] && !ffi_inplace(&types[i], &argv[i + 1])) {
          inplace[i] = 0;
          d = argv[i + 1];
          nbuf[i] = BlkD(d, List)->size;
-         status = ffi_copyin(&sig->args[i], &d, &bufs[i]);
+         status = ffi_copyin(&types[i], &d, &bufs[i]);
          av[i].p = bufs[i];
          if (status) {
             argv[0] = d;
@@ -1183,11 +1315,11 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
     * array block then lives until the call ends, but C's changes to it
     * are lost.
     */
-   for (i = 0; i < sig->nargs; i++)
+   for (i = 0; i < nall; i++)
       if (inplace[i]) {
          union block *hp = BlkD(argv[i + 1], List)->listhead;
          char *a;
-         if (!ffi_inplaceblk(&sig->args[i], hp)) {
+         if (!ffi_inplaceblk(&types[i], hp)) {
             /* turned into a list just now: copy it, as above */
             int j;
             for (j = 0; j < i; j++) {
@@ -1216,17 +1348,17 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
             word cap = ((BlkType(hp) == T_Realarray ?
                          Blk(hp, Realarray)->blksize :
                          Blk(hp, Intarray)->blksize) -
-                        (a - (char *)hp)) / sig->args[i].size;
+                        (a - (char *)hp)) / types[i].size;
             nbuf[i] = BlkD(argv[i + 1], List)->size;
             if (nbuf[i] > cap)
                nbuf[i] = cap;
-            bufs[i] = malloc((nbuf[i] > 0 ? nbuf[i] : 1) * sig->args[i].size);
+            bufs[i] = malloc((nbuf[i] > 0 ? nbuf[i] : 1) * types[i].size);
             if (!bufs[i]) {
                status = 307;
                argv[0] = argv[i + 1];
                goto done;
                }
-            memcpy(bufs[i], a, nbuf[i] * sig->args[i].size);
+            memcpy(bufs[i], a, nbuf[i] * types[i].size);
             a = bufs[i];
             }
          av[i].p = a;
@@ -1240,9 +1372,14 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
     */
    rtout_set(RtoutCall);
    DEC_NARTHREADS;
-   cerr = uffi_call(sig, &rv, av);
+   cok = uffi_call(sig, nall, types, &rv, av, &cerr);
    INC_NARTHREADS_CONTROLLED;
    rtout_set(0);
+   if (cok < 0) {
+      status = 205;                     /* libffi cannot make this call */
+      argv[0] = nulldesc;
+      goto done;
+      }
 
 #ifdef PosixFns
    /*
@@ -1258,7 +1395,7 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
 #endif                                  /* PosixFns */
 
 #ifdef Arrays
-   for (i = 0; i < sig->nargs; i++)
+   for (i = 0; i < nall; i++)
       if (held[i]) {
          offheap_hold(held[i], -1);
          held[i] = NULL;
@@ -1268,10 +1405,10 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    /*
     * Copy arrays back into the lists or arrays they came from.
     */
-   for (i = 0; i < sig->nargs; i++)
-      if (bufs[i] && sig->args[i].kind == UF_ARRAY && !sig->args[i].isconst) {
+   for (i = 0; i < nall; i++)
+      if (bufs[i] && types[i].kind == UF_ARRAY && !types[i].isconst) {
          d = argv[i + 1];
-         if ((status = ffi_copyback(&sig->args[i], &d, bufs[i], nbuf[i])) != 0) {
+         if ((status = ffi_copyback(&types[i], &d, bufs[i], nbuf[i])) != 0) {
             argv[0] = nulldesc;
             goto done;
             }
@@ -1326,12 +1463,14 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
       }
 
 done:
-   for (i = 0; i < sig->nargs; i++) {
+   for (i = 0; i < nall; i++) {
 #ifdef Arrays
       if (held[i])
          offheap_hold(held[i], -1);
 #endif                                  /* Arrays */
       free(bufs[i]);
+      if (named[i])
+         free(types[i].tag);
       }
    return status;
    }

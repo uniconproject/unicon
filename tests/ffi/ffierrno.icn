@@ -6,6 +6,8 @@
 procedure main()
    local e, t, n
    write("set_errno ", set_errno(5), " &errno ", &errno)
+   write("a negative errno is a value: ",
+         if set_errno(-5) = -1 then "yes" else "no")
    write("twice ", twice(4), " &errno ", &errno)
    write("to_long ", to_long("12"), " &errno ", &errno)
    # the next call sets &errno again, so keep it first

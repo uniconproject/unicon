@@ -2782,7 +2782,19 @@ what the function left in C's \texttt{errno}, or 0 if it left none. Other thread
 run and collect garbage during the call; arrays outside the block
 region (see \texttt{array()}) are passed in place and cannot become
 lists until the call returns, and other arrays get a copy. A prototype
-cannot take a variable number of arguments, a structure by value, a
+may end with \texttt{...}, as in \texttt{"int printf(const char *,
+...)"}; each argument after the parameters gets its C type from its
+value: an integer is an \texttt{int} if it fits and a \texttt{long
+long} otherwise, a real a \texttt{double}, a string a \texttt{char *},
+and \&null or an external value a pointer (anything else is error
+123). A list \texttt{[type, value]} passes the value as the C type it
+names instead, as in \texttt{["long", 5]}, \texttt{["float", 0.5]},
+\texttt{["struct tm *", p]} or \texttt{["int *", A]}, with C's own
+promotions: a \texttt{float} goes as a \texttt{double}, and an integer
+narrower than \texttt{int} as an \texttt{int}. The type may be a number
+type, \texttt{char *}, a pointer, or a pointer to numbers, which takes
+an array or a list as such a parameter does; any other is error 205.
+A prototype cannot take a structure by value, a
 pointer to a pointer filled in by C, or a pointer to a function, so C
 cannot call back into Unicon; a little C in a \$C block can wrap such
 a function. A \texttt{char *} result is copied up to its first NUL

@@ -349,7 +349,9 @@ the C compiler that built Unicon: ``long`` occupies 8 bytes on
 64-bit Linux and macOS and 4 on Windows, and the signedness of
 plain ``char`` follows the platform.
 
-A prototype may declare at most 32 parameters.
+A prototype may declare at most 32 parameters. It may end with
+``...`` after at least one parameter, for a function such as
+``printf()`` (:ref:`section 4.10 <sec-varargs>`).
 
 .. _sec-types:
 
@@ -459,7 +461,7 @@ built-in function raises.
 
 ::
 
-   error 205: variable arguments are not supported (in int printf(const char *fmt, ...))
+   error 205: a parameter must come before ... (in int printf(...))
    error 205: a struct or union is passed by pointer: struct tm (in struct tm localtime(const time_t *t))
    error 205: long double is not supported (in long double sqrtl(long double))
    error 205: ) expected (in int abs(int)
@@ -474,8 +476,8 @@ An uncaught error reports the cause in the termination message:
 
    Run-time error 205
    File e1.icn; Line 3
-   variable arguments are not supported (in int printf(const char *fmt, ...))
-   offending value: "variable argumen..."
+   a parameter must come before ... (in int printf(...))
+   offending value: "a parameter must..."
 
 A library that cannot be opened, or a function not found in it,
 raises error 216, as in the two-argument form, and a diagnostic
@@ -690,6 +692,78 @@ string, so the pointer is never visible to the program:
 
 The first form expresses all C access through prototypes; the
 second performs the operation in a single call.
+
+.. _sec-varargs:
+
+4.10 Variable arguments
+-----------------------
+
+A prototype ending with ``...`` accepts any number of arguments
+after its declared parameters. Since C provides no type
+information for them, each argument's C type is determined by its
+value at the call:
+
+.. list-table:: Arguments after the declared parameters
+   :header-rows: 1
+
+   * - Unicon value
+     - C type
+   * - an integer within the range of ``int``
+     - ``int``
+   * - any other integer
+     - ``long long``; error 101 if out of range
+   * - a real
+     - ``double``
+   * - a string
+     - ``char *``, a NUL-terminated copy
+   * - ``&null`` or an external value
+     - a pointer (``&null`` is NULL)
+
+Any other value raises error 123. These are the types produced by
+C's default argument promotions, so the callee reads them with
+``va_arg(ap, int)``, ``va_arg(ap, long long)``,
+``va_arg(ap, double)`` and ``va_arg(ap, char *)``.
+
+.. code-block:: unicon
+
+   printf := loadfunc("c", "printf", "int printf(const char *, ...)")
+   printf("%d %lld %.2f %s\n", 3, 2^40, 2.5, "text")
+
+The type is determined by the value, not by the format string:
+``printf("%f\n", 1)`` passes an ``int`` where ``printf()`` expects
+a ``double``, which is undefined behavior, as in C; ``1.0`` or ``["double", 1]``,
+described below, is correct. The string ``"12"`` is passed as a
+``char *``, never as a number. Output written by C to ``stdout``
+shares its buffer with ``write()``, so ordering is preserved. A
+call may pass at most 32 arguments in total; error 205 identifies
+the first argument beyond that limit.
+
+When an argument's natural type differs from the type C expects,
+a list ``[type, value]`` specifies it. The type is written as in a
+prototype, and the value is converted as for a parameter of that
+type, with C's default argument promotions applied: a ``float``
+is passed as a ``double``, and an integer narrower than ``int``
+as an ``int``. A pointer to a numeric type accepts an array or a
+list, which C may modify, so ``sscanf()`` is supported:
+
+.. code-block:: unicon
+
+   sscanf := loadfunc("c", "sscanf", "int sscanf(const char *, const char *, ...)")
+   n := array(1, 0, "int")
+   x := array(1, 0.0, "double")
+   sscanf("12 3.5", "%d %lf", ["int *", n], ["double *", x])
+   write(n[1], " ", x[1])
+
+writes ``12 3.5``. ``["double", 1]`` passes ``1.0``,
+``["long", 5]`` passes a ``long`` for ``%ld`` on every platform,
+``["unsigned", 4294967295]`` passes an ``unsigned int`` for
+``%u``, and ``["struct tm *", p]`` verifies that the external
+value ``p`` is a ``struct tm *``. A type other than a numeric,
+string or pointer type, such as a struct, raises error 205, as
+does a type that cannot be parsed; a value out of range raises
+error 101 or 102. The notation follows Brian Tiffin's ``uniffi``
+(:ref:`section 2 <sec-motivation>`), which wrote it ``[value,
+TYPE]``; here the type comes first, as in a C cast.
 
 .. _sec-arrays:
 
@@ -2038,9 +2112,6 @@ A prototype cannot express every C declaration. Most of the
 following restrictions can be avoided with a short C wrapper in a
 ``$C`` block, which Unicon calls in place of the function.
 
-**Variable arguments.** A prototype cannot end with ``...``, so
-``int printf(const char *, ...)`` is rejected.
-
 **Structures by value.** A struct cannot be passed or returned by
 value. A pointer to a struct can be passed, but its fields are not
 accessible from Unicon.
@@ -2211,7 +2282,7 @@ and ``memset()`` writes far past the end of the array:
 12.1 The test suite
 -------------------
 
-The interface has 20 test programs with expected output. They
+The interface has 21 test programs with expected output. They
 use a common test library and are skipped, with a message, in a
 build without the interface.
 
@@ -2240,6 +2311,8 @@ build without the interface.
      - ``&errno`` after calls that set ``errno``, leave it alone, and fail
    * - ``ffifree``
      - a ``void *`` result read through a C helper and freed
+   * - ``ffivarargs``
+     - ``...``: ``int`` and ``long long`` at their edges, reals, strings, NULL, ``[type, value]`` lists with promotions, typed pointers and ``sscanf()`` into an array and a list, wrong and out-of-range values
    * - ``ffilibc``
      - glibc and libm by file name, ``FILE *`` (Linux only)
    * - ``ffibare``, ``ffidotted``
@@ -2268,7 +2341,7 @@ lists; ``arrayq`` covers the message queue operators on arrays.
 12.2 Platforms
 --------------
 
-The 20 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
+The 21 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
 the distribution) under the interpreter and under the compiler
 (``unicon -C -fa``). The six example programs were built and run
 on the same system; their output appears in
@@ -2306,10 +2379,6 @@ typed pointer through a parameter, and reading the elements behind
 a pointer result, would remove the two wrappers shown in
 :ref:`section 11 <sec-limits>`.
 
-**Variable arguments.** libffi supports variadic calls. The C
-types of the additional arguments could be determined from the
-Unicon values at each call.
-
 **Constant expressions.** ``$include`` of a header defines
 literal constants only. Constants defined by expressions, casts
 or conditional sections could be evaluated by the C compiler.
@@ -2337,11 +2406,12 @@ joined Bell Labs in 1982 and was at AT&T Labs Research from
 2003 to 2020, rebuilt it as ``cip.nw``, gave ``$C`` its
 present form, and is one of the authors of ``icall.h`` with
 Gregg Townsend and others. Brian Tiffin called C from
-Unicon through libffi in his book *Unicon Programming*. Don Ward
-wrote the ``sqlite``, ``SHA``
-and ``bitman`` plugins, is one of the authors of ``icall.h``,
-and has worked with libgpiod v2; his work and its requirements
-influenced this interface. This work is also made possible by
+Unicon through libffi in his book *Unicon Programming*, and the
+lists that give an argument after ``...`` its C type come from
+his ``uniffi``. The ``sqlite``, ``SHA`` and ``bitman`` plugins
+and the libgpiod v2 work of Don Ward, one of the authors of
+``icall.h``, and their requirements, influenced this interface.
+This work is also made possible by
 libffi :cite:`libffi`.
 
 License

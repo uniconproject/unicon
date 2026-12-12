@@ -598,6 +598,99 @@ Every call through a prototype overwrites ``&errno``, so a
 program saves it before calling another C function, including
 one that only retrieves the value of ``ERANGE`` for comparison.
 
+.. _sec-free:
+
+4.9 Memory allocated by C
+-------------------------
+
+A ``char *`` result is copied into a string and the pointer is
+discarded. This is correct for a pointer into storage owned by
+the library, such as the result of ``getenv()``, and leaks memory
+that the caller must free, such as the result of ``strdup()``.
+Such a function is declared to return ``void *``, which retains
+the pointer as an external value. A one-line C function in a
+``$C`` block reads the text, and the library's release function
+frees the memory:
+
+.. code-block:: unicon
+
+   procedure main()
+      local p
+      p := strdup("hello")      # an external value
+      write(cstr(p))            # hello
+      free(p)
+   end
+
+   $C
+   "c" { void *strdup(const char *), void free(void *) }
+   char *cstr(void *p) { return p; }
+   $Cend
+
+``cstr()`` accepts any pointer, since its parameter is
+``void *``, and its ``char *`` result is copied up to the first
+NUL. After ``free()``, the external value still holds the
+address; using it again is undefined, as in C.
+
+In practice the pointer is best confined to one procedure that
+returns a Unicon string, as ``getenv()`` does. ``realpath()`` is
+such a function: with NULL as its second argument, it returns
+the absolute path in memory that the caller must free, or NULL
+if the file does not exist. It is defined by POSIX; on Windows,
+``_fullpath(NULL, name, 0)`` is equivalent.
+
+.. code-block:: unicon
+
+   procedure main()
+      write(full_path("."))                   # /home/me/src
+      write(full_path("nowhere") | "no such file")
+   end
+
+   # the pointer stays in here: copy the text, free the memory
+   procedure full_path(name)
+      local p, s
+      p := realpath(name, &null) | fail     # a NULL result fails
+      s := cstr(p)
+      free(p)
+      return s
+   end
+
+   $C
+   #include <stdlib.h>
+   "c" { void *realpath(const char *name, char *resolved),
+         void free(void *p) }
+   char *cstr(void *p) { return p; }
+   $Cend
+
+Alternatively, the same operation can be written in C as a
+function in the loadfunc convention
+(:ref:`section 7.3 <sec-convention>`). It copies the text into a
+Unicon string with ``alcstr()``, frees the memory and returns the
+string, so the pointer is never visible to the program:
+
+.. code-block:: unicon
+
+   $C
+   #include <stdlib.h>
+   #include <string.h>
+   int full_path(int argc, descriptor argv[])
+   {
+      char *p, *s;
+      word n;
+      ArgString(1);
+      if ((p = realpath(StringVal(argv[1]), NULL)) == NULL)
+         Fail;
+      n = strlen(p);
+      s = alcstr(p, n);            /* a Unicon string */
+      free(p);
+      if (s == NULL)
+         Error(306);
+      RetAlcString(s, n);
+   }
+   $Cend
+
+The first form expresses all C access through prototypes; the
+second performs the operation in a single call.
+
 .. _sec-arrays:
 
 5. Arrays
@@ -1048,6 +1141,8 @@ Because the directives are processed by the preprocessor, and
 expanding a block into procedures involves no compilation, tools
 that only preprocess a program, including the language server,
 see the generated procedures.
+
+.. _sec-convention:
 
 7.3 The loadfunc convention
 ---------------------------
@@ -2049,7 +2144,7 @@ modify the original. Binary data is passed in arrays of
 pointer discarded, so ``"c" { char *strdup(const char *s) }``
 leaks every string that ``strdup()`` allocates. Such a function
 is declared to return ``void *``, and the program frees the
-memory.
+memory, as shown in :ref:`section 4.9 <sec-free>`.
 
 **At most 32 parameters.** A longer prototype is error 205,
 ``too many parameters``. A wrapper can receive the arguments in an
@@ -2116,7 +2211,7 @@ and ``memset()`` writes far past the end of the array:
 12.1 The test suite
 -------------------
 
-The interface has 19 test programs with expected output. They
+The interface has 20 test programs with expected output. They
 use a common test library and are skipped, with a message, in a
 build without the interface.
 
@@ -2143,6 +2238,8 @@ build without the interface.
      - four threads call the same bound functions
    * - ``ffierrno``
      - ``&errno`` after calls that set ``errno``, leave it alone, and fail
+   * - ``ffifree``
+     - a ``void *`` result read through a C helper and freed
    * - ``ffilibc``
      - glibc and libm by file name, ``FILE *`` (Linux only)
    * - ``ffibare``, ``ffidotted``
@@ -2171,7 +2268,7 @@ lists; ``arrayq`` covers the message queue operators on arrays.
 12.2 Platforms
 --------------
 
-The 19 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
+The 20 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
 the distribution) under the interpreter and under the compiler
 (``unicon -C -fa``). The six example programs were built and run
 on the same system; their output appears in

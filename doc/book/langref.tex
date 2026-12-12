@@ -2786,7 +2786,11 @@ cannot take a variable number of arguments, a structure by value, a
 pointer to a pointer filled in by C, or a pointer to a function, so C
 cannot call back into Unicon; a little C in a \$C block can wrap such
 a function. A \texttt{char *} result is copied up to its first NUL
-byte. This form is available when \texttt{\&features} includes
+byte and the pointer is forgotten. A function whose result the caller
+must free is declared to return \texttt{void *}; a C function
+\texttt{char *cstr(void *p) \{ return p; \}} in a \$C block reads its
+text, and the library's \texttt{free()} releases it. This form is
+available when \texttt{\&features} includes
 \texttt{"foreign function interface"}.
 
 \bigskip\hrule\vspace{0.1cm}

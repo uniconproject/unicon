@@ -35,9 +35,11 @@ procedure main()
 
    t0 := now()
    m := receive(r, 300)
+   e := &errortext
    el := now() - t0
    check("receive(r, 300) on an empty socket fails", ((/m) & 1) | &null)
    check("  after about 300 ms", ((250 <= el < 2000) & 1) | &null)
+   check("  and sets &errortext", ((*\e > 0 & e ~== ("Success" | "No error")) & 1) | &null)
 
    send("127.0.0.1:" || port, "one") | stop("send: ", &errortext)
    # send() can return before loopback queues the datagram (Windows,

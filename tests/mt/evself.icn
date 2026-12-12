@@ -1,0 +1,23 @@
+#
+# evself.icn -- a co-expression that activates itself, with @ or with
+#   EvSend(), gets the value it transmits, at any depth of the stack.
+#
+
+procedure main()
+   local L
+
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+
+   write(image(7 @ &current))
+   write(image(@&current))
+   write(image(EvSend("a", 1, &current)))
+   write(image(EvSend("b", 2, &main)))
+   L := [1, 2, 3, EvSend("c", 3, &current), 9 @ &current]
+   every writes(image(!L), " ")
+   write()
+   # values transmitted to itself are not left waiting for anyone
+   L := [create |(EvSend("d", 4, &current) | 5)]
+   write(image(@L[1]), " ", image(@L[1]), " ", image(@L[1]))
+   write("done")
+end

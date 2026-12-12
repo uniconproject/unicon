@@ -472,7 +472,7 @@ class Time : Error : Object(seconds, year, month, mday, hour, min, sec,
    # Compute seconds past base date based on broken down fields.
    #
    method compute_seconds()
-      local days, year, mon, mday, year_diff, l, n
+      local days, year_diff, n
 
       #
       # Normalize seconds
@@ -541,7 +541,8 @@ class Time : Error : Object(seconds, year, month, mday, hour, min, sec,
       year_diff := self.year - Time_data_base_year
 
       days := 365 * year_diff + (year_diff + 3) / 4 - (year_diff + 99) / 100 +
-         (year_diff + 399) / 400 + get_cum_days(year, month) + mday - 1
+         (year_diff + 399) / 400 + get_cum_days(self.year, self.month) +
+         self.mday - 1
 
       return seconds :=  86400 * days + 3600 * hour + 60 * min + sec -
          zone.get_offset()

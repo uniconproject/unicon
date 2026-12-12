@@ -94,7 +94,6 @@ FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
 {
    FILE *f;
    wbp  w;
-   wcp  wc;
 
 #ifdef XWindows
    /*
@@ -122,11 +121,11 @@ FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
 
    if (!f) return NULL;
    w = (wbp) f;
-   wc = w->context;
 
-   if (init_3dcontext(wc) == Failed) return NULL;
-
-   /* create displaylist moved up into wopen so it exists during attrib sets */
+   /*
+    * The display list and the context's 3D defaults are made in wopen(),
+    * so they are there for the attributes it sets, and stay as set.
+    */
 
    /* initialize opengl state*/
    if (init_3dcanvas(w) == Failed) return NULL;
@@ -561,6 +560,22 @@ int drawpoly(wbp w, double* v, int num, int type, int dim)
 }
 
 
+/*
+ * Call after turning or stretching the modelview matrix.  Apple's
+ * software renderer, which a Mac with no graphics hardware gets (a
+ * virtual machine, a CI runner), decides at one draw whether normals
+ * need the matrix applied and keeps that decision through later matrix
+ * calls: an object drawn after an unrotated one was lit as if it had
+ * not been rotated.  A change of lighting state makes it decide again.
+ */
+void normals_follow_matrix(void)
+{
+#if MacOS
+   glDisable(GL_NORMALIZE);
+   glEnable(GL_NORMALIZE);
+#endif                                  /* MacOS */
+}
+
 /* helper function to draw a torus */
 void torus(double radius1, double radius2, double x,double y, double z,
            int slices, int rings, int gen)
@@ -587,6 +602,7 @@ void torus(double radius1, double radius2, double x,double y, double z,
 
    /* rotate to make the torus look nicer */
    glRotatef(130.0, 1.0, 0.0, 0.0);
+   normals_follow_matrix();
    ringDelta = 2.0 * M_PI / rings;
    sliceDelta = 2.0 * M_PI / slices;
    theta = 0.0;
@@ -737,6 +753,7 @@ void cylinder(double radius1, double radius2, double height,
     * rotate so cylinder points "up" by default
     */
    glRotated(270.0, 1.0, 0.0, 0.0);
+   normals_follow_matrix();
    qobj = gluNewQuadric();
 
    gluQuadricDrawStyle(qobj, GLU_FILL);
@@ -1283,12 +1300,14 @@ int traversefunctionlist(wbp w)
             break;
          case REDRAW_ROTATE:
             glRotated(v[3], v[0], v[1], v[2]);
+            normals_follow_matrix();
             break;
          case REDRAW_TRANSLATE:
             glTranslated(v[0], v[1], v[2]);
             break;
          case REDRAW_SCALE:
             glScaled(v[0], v[1], v[2]);
+            normals_follow_matrix();
             break;
          case REDRAW_POPMATRIX:
             if (popmatrix() != Succeeded) goto free_v_and_fail;
@@ -1727,6 +1746,7 @@ int traversefunctionlist(wbp w)
                       }
 #if HAVE_LIBGL
                       glMultMatrixd((GLdouble *)ap->a);
+                      normals_follow_matrix();
 #endif                                  /* HAVE_LIBGL */
                      } /*used1>0 */
             break;
@@ -2822,7 +2842,7 @@ int texture1(int width, int height, GLubyte *tex, int texmode)
  */
 int translate(wbp w, dptr argv, int i, dptr f)
 {
-   static dptr constr;
+   dptr constr = NULL;
    double coords[3];
    int j, nfields, draw_code;
    tended struct b_record *rp;
@@ -2868,7 +2888,7 @@ int rotate(wbp w, dptr argv, int i, dptr f)
 {
    int nfields, j, draw_code;
    double coords[4];
-   static dptr constr;
+   dptr constr = NULL;
    tended struct b_record *rp;
 
    if (!constr)
@@ -2881,6 +2901,7 @@ int rotate(wbp w, dptr argv, int i, dptr f)
       if (!cnv:C_double(argv[i+j], coords[j])) return (-(i+j)-1);
    makecurrent(w);
    glRotated(coords[0], coords[1], coords[2], coords[3]);
+   normals_follow_matrix();
 
    /*
     * create a record of the graphical object and its parameters
@@ -2912,7 +2933,7 @@ int scale(wbp w, dptr argv, int i, dptr f)
 {
    int nfields, j, draw_code;
    double coords[3];
-   static dptr constr;
+   dptr constr = NULL;
    tended struct b_record *rp;
 
    if (!constr)
@@ -2927,6 +2948,7 @@ int scale(wbp w, dptr argv, int i, dptr f)
       if (!cnv:C_double(argv[i+j], coords[j])) return -(i+j)-1;
    makecurrent(w);
    glScaled(coords[0], coords[1], coords[2]);
+   normals_follow_matrix();
 
    /*
     * create a record of the graphical object and its parameters
@@ -3100,6 +3122,29 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
    strcat(p,path);
    strcat(p,curr_font->name);
 
+#if UNIX
+   /*
+    * The fonts that go with this iconx come first.  The unicon on the
+    * PATH may be another one, such as an installed one with no fonts
+    * beside it while a program of the build tree runs.  relfile() has
+    * had this iconx's location since startup, whatever name it is given.
+    */
+   {
+   char rel[64 + 255];
+   char *r;
+   snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", curr_font->name);
+   r = relfile("iconx", rel);
+   if (r != NULL) {
+      if (stat(r, &sb) == 0) {
+         free(p);
+         p = r;
+         }
+      else
+         free(r);
+      }
+   }
+#endif                                  /* UNIX */
+
    if (stat(p, &sb) == -1) {
       fprintf(stderr, "can't stat font file %s\n", p);
       fflush(stderr);
@@ -3250,7 +3295,7 @@ void mkfont3d(char *s)
 int setmeshmode(wbp w, char* s)
 {
    int draw_code, t=0;
-   static dptr constr;
+   dptr constr = NULL;
    int nfields;
    tended struct b_record *rp;
    tended struct descrip f;

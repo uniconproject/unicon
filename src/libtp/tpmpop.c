@@ -16,6 +16,19 @@
 
 int popclose(Tp_t* tp);
 
+/*
+ * Read one reply line into buf: 1 for +OK, 0 for a refusal (-ERR or
+ * anything else), -1 when the server hung up.
+ */
+static int popreply(Tpdisc_t* disc, char* buf, size_t n)
+{
+  if (disc->readlnf(buf, n, disc) <= 0) {
+    buf[0] = '\0';
+    return -1;
+  }
+  return strncasecmp(buf, "+OK", 3) == 0;
+}
+
 int popbegin(Tp_t* tp, Tprequest_t* req)
 {
   Tpdisc_t* disc = tp->disc;
@@ -53,31 +66,32 @@ int popbegin(Tp_t* tp, Tprequest_t* req)
   }
 
   if (!TPIN(tp, CONNECTED)) {
+    /* 1: +OK, 0: the server refused (reply in buf), -1: it hung up */
     int ok;
 
     if (disc->connectf(&tp->uri, disc) < 0) {
       if (user != tp->uri.user) disc->freef(user, disc);
       return -1;
     }
-    ok = (disc->readlnf(buf, sizeof(buf), disc) > 0 &&
-          strncasecmp(buf, "+OK", 3) == 0);
-    if (ok) {
+    ok = popreply(disc, buf, sizeof(buf));
+    if (ok > 0) {
       TPSET(tp, CONNECTED);
       _tpsends(disc, "USER %s\r\n", user);
-      ok = (disc->readlnf(buf, sizeof(buf), disc) > 0 &&
-            strncasecmp(buf, "+OK", 3) == 0);
+      ok = popreply(disc, buf, sizeof(buf));
     }
-    if (ok) {
+    if (ok > 0) {
       _tpsends(disc, "PASS %s\r\n", pass);
-      ok = (disc->readlnf(buf, sizeof(buf), disc) > 0 &&
-            strncasecmp(buf, "+OK", 3) == 0);
+      ok = popreply(disc, buf, sizeof(buf));
     }
     if (user != tp->uri.user) {
       disc->freef(user, disc);
     }
-    if (!ok) {
+    if (ok <= 0) {
       popclose(tp);
-      disc->exceptf(TP_ESERVER, buf, disc);
+      if (ok < 0)
+        disc->exceptf(TP_EREAD, NULL, disc);
+      else
+        disc->exceptf(TP_ESERVER, buf, disc);
       return -1;
     }
   }

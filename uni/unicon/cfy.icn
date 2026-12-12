@@ -195,12 +195,15 @@ procedure cfy(ifname, ofname)
       write(fo, "# numargs: ", numargs, " varc: ", varc);
 
       #
-      # initialize any baseclass instance vars found
+      # The superclass fields (self.B for a superclass B) live in the
+      # class's shared methods record, which the initial clause above
+      # sets once.  The assignment tells type inference what self.B
+      # holds; the test keeps constructors from writing the shared
+      # record, since self.B is already set when they get here.
       #
-      every i := 1 to *bcinits do {
-         s := bcinits[i]
-         write(fo, "  self." || s || " := " || s || "__oprec")
-         }
+      every s := !bcinits do
+         write(fo, "  if /self." || s || " then self." || s || " := " ||
+               s || "__oprec")
 
       #
       # write the rest of the ctor, dropping "self.__s := self" and

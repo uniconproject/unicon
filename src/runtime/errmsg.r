@@ -50,6 +50,43 @@ void set_errortext_with_val(int i, char* errval)
          }
 }
 
+/*
+ * set &errornumber to i and &errortext to its message, a colon and
+ * detail (for instance the reply a server gave).  Trailing line ends
+ * and blanks in detail are dropped; a missing or empty detail gives
+ * the plain message.
+ */
+void set_errortext_detail(int i, char *detail)
+{
+   register struct errtab *p;
+   char buf[512];
+   int n;
+   CURTSTATE();
+
+   set_errortext(i);
+   if (detail == NULL)
+      return;
+   while (*detail == ' ' || *detail == '\t')
+      detail++;
+   if (*detail == '\0' || *detail == '\r' || *detail == '\n')
+      return;
+   for (p = errtab; p->err_no > 0; p++)
+      if (p->err_no == i)
+         break;
+   n = snprintf(buf, sizeof(buf), "%s: %s",
+                p->err_no > 0 ? p->errmsg : "error", detail);
+   if (n < 0)
+      return;
+   if (n >= (int)sizeof(buf))
+      n = sizeof(buf) - 1;
+   while (n > 0 && strchr(" \t\r\n", buf[n-1]) != NULL)
+      n--;
+   if ((StrLoc(k_errortext) = alcstr(buf, n)) != NULL)
+      StrLen(k_errortext) = n;
+   else
+      set_errortext(i);
+}
+
 #ifdef HAVE_GETADDRINFO
 /*
  * set &errornumber and &errortext based on error values from getaddrinfo() and getnameinfo().

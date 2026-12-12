@@ -992,7 +992,6 @@ int interp_x(int fsig,dptr cargp)
     * when this check does not see the stack.
     */
    {
-   extern __thread char *cstack_safe_lo, *cstack_safe_hi;
    int cerr;
 
    if ((&cstack_mark < cstack_safe_lo || &cstack_mark >= cstack_safe_hi) &&
@@ -1262,7 +1261,7 @@ dispatch_nopoll:
             else {
                current_line_ptr = ilines;
                size = DiffPtrs((char *)elines, (char *)ilines) /
-                  sizeof(struct ipc_line *);
+                  sizeof(struct ipc_line);
                while (size > 1) {
                   if (ipc_offset >= current_line_ptr[size>>1].ipc_saved) {
                      current_line_ptr = &current_line_ptr[size>>1];
@@ -2048,7 +2047,8 @@ mark0:
              * Remove any suspended C generators.
              */
 Unmark_uw:
-            InterpEVValS((word *) ripc.opnd - 1, e_syntax); /* -new- */
+            /* the unmark just fetched: an opcode is an int, not a word */
+            InterpEVValS((word *)(ripc.op - 1), e_syntax);
             if (efp->ef_ilevel < ilevel) {
                --ilevel;
                ExInterp_sp;
@@ -2462,8 +2462,9 @@ efail_noev:
                if (ripc.op == 0)
                   goto efail;
 
+               /* the opcode before the failure label, an int back */
                if (pfp != NULL &&  sp != rsp)
-                  InterpEVValS((word *) ripc.opnd - 1, e_syntax); /* -new- */
+                  InterpEVValS((word *)(ripc.op - 1), e_syntax);
 
                InterpPoll();
                continue;                   /* poll */

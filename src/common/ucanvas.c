@@ -1995,6 +1995,32 @@ static void core_layout(struct ucfont *f, const struct corefont *core)
       f->px = f->size * (double)cw / fw;
       FT_Set_Char_Size(f->face, 0, (FT_F26Dot6)(f->px * f->scale * 64.0),
                        72, 72);
+      if (fw < cw) {
+         /*
+          * A face set larger grows taller too, but its ascent stays the
+          * core font's: it grows only as far as its tallest glyph still
+          * fits under that, and never below its own size.
+          */
+         int top = 0;
+         double px;
+         for (c = 33; c < 127; c++) {
+            g = glyph(f, (unsigned char)c);
+            if (g->h > 0 && g->top > top)
+               top = g->top;
+            }
+         drop_glyphs(f);
+         top = (top + f->scale - 1) / f->scale;
+         if (top > core->ascent) {
+            px = f->px * core->ascent / top;
+            if (px < f->size)
+               px = f->size;
+            if (px < f->px) {
+               f->px = px;
+               FT_Set_Char_Size(f->face, 0,
+                                (FT_F26Dot6)(f->px * f->scale * 64.0), 72, 72);
+               }
+            }
+         }
       }
    f->core = core;
    /*

@@ -427,6 +427,17 @@ void            fpath_add       (char *dir);
 #endif                                  /* COMPILER */
 void            segv_thread_init(char *altstack, int ismain);
 int             cstack_peril    (char *mark);
+/*
+ * interp() need not call cstack_peril() for a C stack address in
+ * [cstack_safe_lo, cstack_safe_hi).  Haiku has no __thread variables
+ * (see cstack_here() in init.r): there both stay NULL, so it always
+ * does.
+ */
+#ifdef __HAIKU__
+extern char *cstack_safe_lo, *cstack_safe_hi;
+#else                                   /* __HAIKU__ */
+extern __thread char *cstack_safe_lo, *cstack_safe_hi;
+#endif                                  /* __HAIKU__ */
 #else                                   /* UNIX */
 void            segvtrap        (void);
 #endif                                  /* UNIX */
@@ -564,6 +575,7 @@ int checkOpenConsole( FILE *w, char *s );
    int  ulcmp           (pointer p1, pointer p2);
    int  wattrib         (wbp w, char *s, long len, dptr answer, char *abuf,
                           int abuflen);
+   void wattrib_drop    (char *s, long len, dptr d, char *buf);
    int  wgetche         (wbp w, dptr res);
    int  wgetchne        (wbp w, dptr res);
    int  wgetevent       (wbp w, dptr res, int t);
@@ -783,6 +795,7 @@ int checkOpenConsole( FILE *w, char *s );
       int       seticonimage    (wbp w, dptr dp);
       void      wflushall       (void);
       void      sdl_wflush      (wbp w);
+      void      sdl_wsync       (wbp w);
       struct ucanvas *sdl_pix   (wsp ws);
       void      drawarcs        (wbp w, XArc *arcs, int narcs);
       void      drawlines       (wbp w, XPoint *points, int npoints);
@@ -829,6 +842,7 @@ int checkOpenConsole( FILE *w, char *s );
       int copy_3dcontext(wcp wc, wcp rv);
       void makecurrent(wbp w);
       int make_enough_texture_space(wdp wc);
+      void normals_follow_matrix(void);
       int popmatrix();
       int pushmatrix();
       int pushmatrix_rd(wbp w, dptr f);
@@ -1139,6 +1153,8 @@ dptr make_host                  (struct hostent *pw, dptr result);
 
 dptr make_host_from_addrinfo(char *name, struct addrinfo *inforesult, dptr result);
 struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family);
+char *sock_unbracket            (char *host, char *buf, int buflen);
+int ip_version                  (const char *src);
 void            set_gaierrortext(int i);
 
 dptr make_serv                  (struct servent *pw, dptr result);
@@ -1162,6 +1178,7 @@ long long sock_now_ms           (void);
 int sock_write                  (int f, char *s, int n);
 struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
+void trap_dispatch              (int sig);
 #if !COMPILER
 void run_pending_traps          (void);
 #endif                                  /* !COMPILER */
@@ -1324,6 +1341,7 @@ char * getenv_var(const char *name);
 
 /* defined unguarded in errmsg.r; used by socket and SSL attribute code */
 void set_errortext_with_val(int i, char* errval);
+void set_errortext_detail(int i, char *detail);
 
 #if HAVE_LIBSSL
 #define TLS_SERVER 1
@@ -1348,6 +1366,8 @@ int ossl_accept(SSL *ssl);
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);
+void tls_set_servername(SSL *ssl, char *fname);
+int tls_set_verify_host(SSL *ssl, char *fname);
 
 struct CryptoFile *crypto_open_material(dptr target, int israw, dptr attr,
                                         int nattr, int *rc);
@@ -1377,8 +1397,8 @@ struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n);
 void ssh_close_file(struct SSHfile *sshf);
 int ssh_file_write(struct SSHfile *sshf, char *s, word n);
 int ssh_getstrg(char *buf, int maxi, struct SSHfile *sshf);
-int ssh_pump(struct SSHfile *sshf, int block, int want_stdout);
-int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want_stdout);
+int ssh_pump(struct SSHfile *sshf, int block, int want);
+int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want);
 int ssh_chan_read(struct SSHfile *sshf, char *buf, int n, int block);
 int ssh_file_pending(struct b_file *fp);
 void ssh_drain_stderr(struct SSHfile *sshf, dptr d);

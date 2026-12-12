@@ -386,6 +386,7 @@ typedef struct _wdisplay {
   int           numFonts;
   wfp           fonts;
   int           buckets[16384];       /* hash table for quicker lookups */
+  AtomicInt     presscount;           /* mouse buttons held, any thread */
 #endif                                  /* XWindows */
 #ifdef Graphics3D
   int           ntextures;            /* # textures actually used */

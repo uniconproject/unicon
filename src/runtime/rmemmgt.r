@@ -2037,6 +2037,26 @@ void blkdump()
  * It returns 0 if we don't know how to return the requested information
  * on this system.
  */
+#ifdef MacOS
+/*
+ * sysctlvalue(name) - an integer sysctl of 4 or 8 bytes, or 0.
+ */
+static unsigned long sysctlvalue(char *name)
+{
+   unsigned int v4;                     /* 4 bytes on macOS */
+   unsigned long v8;                    /* 8 */
+   size_t len = sizeof(v8);
+
+   if (sysctlbyname(name, &v8, &len, NULL, 0) != 0)
+      return 0;
+   if (len == sizeof(v4)) {
+      memcpy(&v4, &v8, sizeof(v4));
+      return v4;
+      }
+   return (len == sizeof(v8)) ? v8 : 0;
+}
+#endif                                  /* MacOS */
+
 #if NT
 unsigned long long int memorysize(int available)
 #else                                   /* NT */
@@ -2063,15 +2083,20 @@ unsigned long memorysize(int available)
 /*
  * Method #2: call sysctlbyname(). MacOS and maybe BSD too.
  * Todo: write autoconf rule, change to HAVE_SYSCTLBYNAME.
+ * What is available is, as Linux's MemAvailable, the free pages and
+ * those the system can take back at once: file cache and purgeable.
+ * Without it the defaults that depend on it stay at their minimums;
+ * a co-expression's C stack, for one, is then too small for graphics
+ * libraries.
  */
 #ifdef MacOS
-   if (!available) {
-
-      unsigned long mem;
-      size_t len = sizeof(mem);
-      sysctlbyname("hw.memsize", &mem, &len, NULL, 0);
-      i = mem;
-      return i;
+   if (!available)
+      return sysctlvalue("hw.memsize");
+   else {
+      unsigned long pages = sysctlvalue("vm.page_free_count") +
+         sysctlvalue("vm.page_pageable_external_count") +
+         sysctlvalue("vm.page_purgeable_count");
+      return pages * sysctlvalue("vm.pagesize");
       }
 #endif                                  /* MacOS */
 

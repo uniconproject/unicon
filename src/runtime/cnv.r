@@ -463,7 +463,7 @@ cnv_int_macro(cnv_int_1,E_Aconv,E_Tconv,E_Nconv,E_Fconv,E_Sconv)
 cnv_int_macro(cnv_int,0,0,0,0,0)
 #endif                                  /* MultiProgram */
 
-#begdef cnv_real_macro(f,e_aconv,e_tconv,e_sconv,e_fconv)
+#begdef cnv_real_macro(f,e_aconv,e_tconv,e_nconv,e_sconv,e_fconv)
 /*
  * cnv_real - cnv:real(*s, *d), convert to real
  */
@@ -474,6 +474,11 @@ int f(dptr s, dptr d)
    EVValD(s, e_aconv);
    EVValD(&rzerodesc, e_tconv);
 
+   if (is:real(*s)) {
+      *d = *s;
+      EVValD(s, e_nconv);
+      return 1;
+      }
    if (cnv_c_dbl(s, &dbl)) {
 #ifdef DescriptorDouble
       d->vword.realval = dbl;
@@ -492,14 +497,14 @@ int f(dptr s, dptr d)
 
 #ifdef MultiProgram
 #passthru #undef cnv_real
-cnv_real_macro(cnv_real,0,0,0,0)
-cnv_real_macro(cnv_real_1,E_Aconv,E_Tconv,E_Sconv,E_Fconv)
+cnv_real_macro(cnv_real,0,0,0,0,0)
+cnv_real_macro(cnv_real_1,E_Aconv,E_Tconv,E_Nconv,E_Sconv,E_Fconv)
 #else                                   /* MultiProgram */
-cnv_real_macro(cnv_real,0,0,0,0)
+cnv_real_macro(cnv_real,0,0,0,0,0)
 #endif                                  /* MultiProgram */
 
 
-#begdef cnv_str_macro(f, e_aconv, e_tconv, e_nconv, e_sconf, e_fconv)
+#begdef cnv_str_macro(f, e_aconv, e_tconv, e_nconv, e_sconv, e_fconv)
 /*
  * cnv_str - cnv:string(*s, *d), convert to a string
  */
@@ -710,11 +715,17 @@ void f(dptr s, dptr d)
 #endif                                  /* Dbm */
                fatalerr(103, s);
                }
+         /*
+          * Another thread may be adding keys to a shared table.
+          */
+         MUTEX_LOCKBLK_CONTROLLED(Blk(Blk(bp,Tvtbl)->clink, Table),
+                                  "deref: lock table");
          ep = memb(bp->Tvtbl.clink,&(bp->Tvtbl.tref), bp->Tvtbl.hashnum, &res);
          if (res == 1)
             *d = Blk((*ep),Telem)->tval;                /* found; use value */
          else
             *d = Blk(Blk(bp,Tvtbl)->clink,Table)->defvalue;  /* use default */
+         MUTEX_UNLOCKBLK(Blk(Blk(bp,Tvtbl)->clink, Table), "deref: unlock table");
          }
 
       kywdint:

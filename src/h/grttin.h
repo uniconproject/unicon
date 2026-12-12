@@ -341,7 +341,7 @@ typedef int /* STACK_OF(X509) */ stack_st_X509;
 #endif                                  /* LIBSSL */
 
 #if HAVE_LIBSSH
-typedef int ssh_session, ssh_channel, ssh_key, sftp_session, sftp_file, sftp_dir;
+typedef int ssh_session, ssh_channel, ssh_key, sftp_session, sftp_file, sftp_dir, ssh_event;
 typedef int sftp_attributes;
 typedef int uint32_t;
 /*

@@ -108,10 +108,16 @@ Tpresponse_t* httpend(Tp_t* tp)
     return NULL;
   }
   bzero(resp, sizeof(Tpresponse_t));
+  /*
+   * Until a status line is read, the response is the library's own
+   * error, a code of TP_ERRCODE and up; msg says what went wrong.
+   */
   resp->sc = TP_ERRCODE + TP_EREAD;
+  resp->msg = _tpastrcpy("No reply from the server", disc);
 
   n = disc->readf(buf, 5, disc);
-  if (n < 0) {
+  if (n <= 0) {
+    TPSET(tp, BAD);
     return resp;
   }
 
@@ -122,12 +128,15 @@ Tpresponse_t* httpend(Tp_t* tp)
     tp->rlen = n;
     TPENTER(tp, READING);
     resp->sc = 200;
+    if (resp->msg) disc->freef(resp->msg, disc);
     resp->msg = _tpastrcpy("OK (HTTP/0.9)", disc);
     return resp;
   }
 
   if (disc->readlnf(buf, sizeof(buf), disc) <= 0) {
     TPSET(tp, BAD);
+    if (resp->msg) disc->freef(resp->msg, disc);
+    resp->msg = _tpastrcpy("Incomplete status line from the server", disc);
     return resp;
   }
 
@@ -141,10 +150,13 @@ Tpresponse_t* httpend(Tp_t* tp)
   if (sscanf(buf, "%*[0-9].%*[0-9] %d %n", &sc, &i) < 1 || i < 0 ||
       (size_t)i > strlen(buf)) {
     TPSET(tp, BAD);
+    if (resp->msg) disc->freef(resp->msg, disc);
+    resp->msg = _tpastrcpy("Bad status line from the server", disc);
     return resp;
   }
   resp->sc = sc;
 
+  if (resp->msg) disc->freef(resp->msg, disc);
   resp->msg = _tptrimnewline(_tpastrcpy(buf+i, disc));
 
   header[0] = '\0';

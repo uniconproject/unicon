@@ -899,6 +899,8 @@ struct b_lelem *f(uword nslots, uword first, uword nused)
    register word i;
    CURTSTATE();
 
+   EVVal(sizeof(struct b_lelem) + (nslots - 1) * sizeof(struct descrip),
+         t_lelem);
    AlcVarBlk(blk, b_lelem, T_Lelem, nslots)
    blk->nslots = nslots;
    blk->first = first;
@@ -1030,6 +1032,8 @@ struct b_refresh *f(word *entryx, int na, int nl)
    struct b_refresh *blk;
    CURTSTATE();
 
+   EVVal(sizeof(struct b_refresh) + (na + nl - 1) * sizeof(struct descrip),
+         e_refresh);
    AlcVarBlk(blk, b_refresh, T_Refresh, na + nl);
    blk->ep = entryx;
    blk->nlocals = nl;

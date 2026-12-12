@@ -1,0 +1,39 @@
+#
+# evmore.icn -- load evmore_tp three times, for events that were not
+#   reported: E_Lelem when a list grows and E_Refresh when a co-expression
+#   is refreshed; the pattern stack events when they are all that is
+#   asked for; and E_Deref for a procedure's result, whose variable has
+#   no name to give.
+#
+
+$include "evdefs.icn"
+link evinit
+
+procedure main()
+   local n, names, v
+
+   if not (&features == "event monitoring") then
+      stop("This program requires event monitoring.")
+
+   # a list of 40 elements is more than the one block it starts with
+   EvInit("evmore_tp") | stop("cannot load evmore_tp")
+   n := table(0)
+   while EvGet(E_Lelem ++ E_Refresh) do n[&eventcode] +:= 1
+   write("list element blocks: ", if n[E_Lelem] > 1 then "several" else n[E_Lelem])
+   write("refresh blocks: ", n[E_Refresh])
+
+   names := table()
+   names[E_PatPush] := "push"; names[E_PatPop] := "pop"
+   names[E_PatVal] := "value"
+   EvInit("evmore_tp") | stop("cannot load evmore_tp")
+   while EvGet(E_PatPush ++ E_PatPop ++ E_PatVal) do
+      write(names[&eventcode], " ", image(&eventvalue))
+
+   # the variables read from f() on: x is f's result
+   EvInit("evmore_tp") | stop("cannot load evmore_tp")
+   while EvGet(E_Deref) do {
+      if &eventvalue == "f+" then v := 1
+      if \v then write("deref ", image(&eventvalue))
+      }
+   write("monitor: done")
+end

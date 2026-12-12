@@ -28,7 +28,8 @@ procedure main()
    setenv("LPATH", "/nonexistent/a;src/rel")
    lsp_open("incdir.icn", "$include \"defs.icn\"\nprocedure main()\n   write(ANSWER)\nend\n")
    lsp_open("increl.icn", "$include \"reldefs.icn\"\nprocedure main()\n   write(RELANSWER)\nend\n")
-   # the classes of a document stay out of the class database IDOLENV names
+   # IDOLENV names no class database any more: the classes of a document
+   # stay out of the one it names
    shared := lsp_dir || "/local/shared-uniclass"
    every remove(shared | shared || (".dir" | ".pag"))
    setenv("IDOLENV", shared)
@@ -95,7 +96,7 @@ procedure unused(x)\n   return x + y\nend\n")
    writefile("local/same.inc", "global samevar\n")
    writefile("local/same2.inc", "global sameold\n")
    lsp_open("same.icn", "$include \"../local/same.inc\"\nprocedure main()\n   write(samevar)\nend\n")
-   lsp_pause("cp -p local/same.inc local/same.old && cp local/same2.inc local/same.inc && touch -r local/same.old local/same.inc")
+   lsp_pause("touch -r local/same.inc local/same.old && cp local/same2.inc local/same.inc && touch -r local/same.old local/same.inc")
    lsp_save("local/same.inc")
    lsp_pause()
    # a sibling .icn file, saved again with the same mtime and size
@@ -104,7 +105,7 @@ procedure unused(x)\n   return x + y\nend\n")
    writefile("src/sib/extra2.icn", "procedure other()\n   return 1\nend\n")
    writefile("src/sib/main.icn", "procedure main()\n   return extra()\nend\n")
    lsp_open("sib/main.icn")
-   lsp_pause("cp -p src/sib/extra.icn src/sib/extra.old && cp src/sib/extra2.icn src/sib/extra.icn && touch -r src/sib/extra.old src/sib/extra.icn")
+   lsp_pause("touch -r src/sib/extra.icn src/sib/extra.old && cp src/sib/extra2.icn src/sib/extra.icn && touch -r src/sib/extra.old src/sib/extra.icn")
    lsp_save("src/sib/extra.icn")
    lsp_pause()
    # a quoted $include name is a Unicon string: \x65 is "e", so this is esc.inc

@@ -49,6 +49,11 @@ end
 
 procedure init_timezone()
    local s, t1, pat, t2, f, t
+   static done
+   # Several entry points call this, and it makes Timezones and parses
+   # times itself, which call it again: do the work once.
+   if \done then return
+   done := 1
    known_timezones := ::table()
 
    utc_timezone := Timezone(0, "UTC")

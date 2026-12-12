@@ -1,0 +1,26 @@
+#
+# A failed mkdir(), rmdir() or chmod() sets &errortext as well as
+# &errno.
+#
+
+procedure main()
+   local d
+
+   d := "syserrtext.dir"
+   rmdir(d)
+   mkdir(d) | stop("mkdir failed: ", &errortext)
+
+   open("syserrtext.none")              # leaves &errortext set
+   # Haiku words EEXIST "File or Directory already exists"
+   mkdir(d) | write("mkdir again: ",
+                    if find("exists", &errortext) then "File exists"
+                    else &errortext)
+
+   mkdir(d)                             # sets "File exists"
+   rmdir(d || "/none/deeper") | write("rmdir missing: ", &errortext)
+
+   mkdir(d)
+   chmod(d || "/none", 8r644) | write("chmod missing: ", &errortext)
+
+   rmdir(d) | stop("rmdir failed: ", &errortext)
+end

@@ -4,8 +4,8 @@
 # are in ../opengl.  The other programs here (gpxtest.icn and friends) are
 # run by hand; see README.
 #
-# SDL graphics runs them on SDL's offscreen video driver, so it needs no
-# display.  X11 needs a display: $DISPLAY when it is set, or else, where
+# SDL graphics runs them on SDL's offscreen video driver, or its dummy
+# one on macOS, so it needs no display.  X11 needs a display: $DISPLAY when it is set, or else, where
 # xvfb-run is installed, a private Xvfb server for each test.  MS Windows
 # graphics runs the tests on the desktop.  Other builds, and X11 with no
 # display at all, skip the suite.
@@ -13,7 +13,7 @@
 
 include ../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw
+GFXTESTS = gfxbasic gfxtext imgrw attrlong
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -35,23 +35,37 @@ ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
 THRTESTS = gfxthreads
 endif
 
+# Event(w, t) timing out; not on MS Windows graphics, whose event wait
+# ignores the timeout
+EVTESTS = evtimeout
+
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
+# Homebrew's coreutils has it as gtimeout
+ifeq ($(TIMEOUT),)
+TIMEOUT := $(shell command -v gtimeout >/dev/null 2>&1 && echo gtimeout 120)
+endif
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+# On macOS the offscreen driver cannot make a window that is not hidden:
+# SDL wants OpenGL for it there, and that driver's OpenGL is EGL, which
+# macOS does not have.  The dummy driver makes one with nothing.
+ifeq ($(TOS),Darwin)
+TEST_ENV = SDL_VIDEODRIVER=dummy $(TIMEOUT)
+endif
 # the .wstd results are MS Windows graphics'; SDL's on MS Windows are .std
 NOWSTD = yes
 endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(DISPLAY),)
-TARGETS = $(GFXTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = $(TIMEOUT)
 else
 ifneq ($(shell command -v xvfb-run 2>/dev/null),)
-TARGETS = $(GFXTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif

@@ -549,18 +549,14 @@ end
 # names without spaces.
 #
 # The translator writes the classes and packages it sees into the class
-# database that IDOLENV names, "uniclass" in the current directory if it
-# is not set. A document that is being edited must not get into one that
-# other programs read, so IDOLENV is set to "uniclass" while it runs, the
-# database in dir. (The translator looks for the uniclass databases of
-# imported packages under that name in any case.)
+# database "uniclass" in the current directory, here the one in dir, so a
+# document that is being edited stays out of the databases other
+# programs read.
 #
 procedure run_unicon(unicon, dir, args, log)
-   local here, status, cmd, oldenv
+   local here, status, cmd
    here := chdir() | fail
    chdir(dir) | fail
-   if oldenv := getenv("IDOLENV") then
-      setenv("IDOLENV", "uniclass")
    if &features == "MS Windows NT" then {
       cmd := "\"" || unicon || "\""
       every cmd ||:= " " || !args
@@ -568,7 +564,6 @@ procedure run_unicon(unicon, dir, args, log)
    }
    else
       status := system([unicon] ||| args, , log, log)
-   setenv("IDOLENV", \oldenv)
    chdir(here)
    return status
 end

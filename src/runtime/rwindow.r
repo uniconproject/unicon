@@ -89,6 +89,7 @@ int wgetevent(wbp w, dptr res, int t)
    struct b_list *hp;
    uword i;
    int retval;
+   int waited = 0;
 
    if (wstates != NULL && wstates->next != NULL         /* if multiple windows*/
    && (BlkD(w->window->listp,List)->size == 0)) {       /* & queue is empty */
@@ -119,17 +120,29 @@ int wgetevent(wbp w, dptr res, int t)
 #endif                                  /* MSWindows */
          if (pollevent() < 0)                           /* poll all windows */
             break;                                      /* break on error */
-#if UNIX || VMS
-         idelay(XICONSLEEP);
-#endif                                  /* UNIX || VMS */
+         if (BlkD(w->window->listp,List)->size > 0)
+            break;
+         if (t > 0 && waited >= t)                      /* timeout expired */
+            break;
+         /*
+          * Every build waits here.  SDL graphics on MS Windows is neither
+          * UNIX nor MSWindows: left out, it spun without counting the
+          * time, and never timed out.
+          */
 #ifdef MSWindows
          Sleep(20);
+         waited += 20;
+#else                                   /* MSWindows */
+         idelay(XICONSLEEP);
+         waited += XICONSLEEP;
 #endif                                  /* MSWindows */
          }
 #ifdef XWindows
       if (ISCURSORON(w))
          scrubcursor(w);
 #endif
+      if (t > 0 && BlkD(w->window->listp,List)->size == 0 && waited >= t)
+         return -3;                                     /* timeout expired */
       }
 
    retval = wgetq(w,res,t);
@@ -4041,7 +4054,45 @@ int parsegeometry(char *buf, SHORT *x, SHORT *y, SHORT *width, SHORT *height)
 
 
 /* return failure if operation returns either failure or error */
-#define AttemptAttr(operation) do { switch (operation) { case RunError: t_errornumber=145; StrLen(t_errorvalue)=strlen(val);StrLoc(t_errorvalue)=val;return RunError; case Succeeded: break; default: return Failed; } } while(0)
+#define AttemptAttr(operation) do { switch (operation) { case RunError: attr_errval(mid, lenval); return RunError; case Succeeded: break; default: return Failed; } } while(0)
+
+/*
+ * wattrib_drop(s, len, d, buf) - free a string that wattrib() made in C
+ *  memory for the attribute s, for a caller that has no use for the result.
+ *  Only a query makes one, and anything it gives outside buf, the caller's
+ *  buffer, is such a string.  A set, such as selection=, may give its own
+ *  value, which is not ours to free.
+ */
+void wattrib_drop(char *s, long len, dptr d, char *buf)
+   {
+   if (memchr(s, '=', len) == NULL && Qual(*d) && StrLoc(*d) != buf &&
+       StrLoc(*d) != NULL)
+      free(StrLoc(*d));
+   *d = nulldesc;
+   }
+
+/*
+ * attr_errval(v, n) - make the n characters at v, an attribute's value,
+ *  error 145's offending value.  They are copied into the string region,
+ *  through C memory since a collection may move the caller's string.
+ */
+static void attr_errval(char *v, long n)
+   {
+   char *c, *p = NULL;
+   CURTSTATE();
+   t_errornumber = 145;
+   t_errorvalue = nulldesc;
+   t_have_val = 0;
+   if ((c = malloc(n + 1)) == NULL)
+      return;
+   memcpy(c, v, n);
+   if ((p = alcstr(c, n)) != NULL) {
+      StrLoc(t_errorvalue) = p;
+      StrLen(t_errorvalue) = n;
+      t_have_val = 1;
+      }
+   free(c);
+   }
 
 /* does string (already checked for "on" or "off") say "on"? */
 /* passthru so clang doesn't complain about extra parentheses*/
@@ -4996,9 +5047,22 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             winrsc_unlock();
             return Failed;
             }
-         snprintf(abuf, abuflen, "%s", ICONLABEL(w));
+         if (strlen(ICONLABEL(w)) < abuflen) {
+            snprintf(abuf, abuflen, "%s", ICONLABEL(w));
+            MakeStr(abuf, strlen(abuf), answer);
+            }
+         else {
+            /*
+             * Too long for abuf: a C copy, which the caller frees.
+             */
+            char *lab = salloc(ICONLABEL(w));
+            winrsc_unlock();
+            if (lab == NULL)
+               ReturnErrNum(305, RunError);
+            MakeStr(lab, strlen(lab), answer);
+            break;
+            }
          winrsc_unlock();
-         MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_LABEL:
       case A_WINDOWLABEL:
@@ -5007,9 +5071,22 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             winrsc_unlock();
             return Failed;
             }
-         snprintf(abuf, abuflen, "%s", WINDOWLABEL(w));
+         if (strlen(WINDOWLABEL(w)) < abuflen) {
+            snprintf(abuf, abuflen, "%s", WINDOWLABEL(w));
+            MakeStr(abuf, strlen(abuf), answer);
+            }
+         else {
+            /*
+             * Too long for abuf: a C copy, which the caller frees.
+             */
+            char *lab = salloc(WINDOWLABEL(w));
+            winrsc_unlock();
+            if (lab == NULL)
+               ReturnErrNum(305, RunError);
+            MakeStr(lab, strlen(lab), answer);
+            break;
+            }
          winrsc_unlock();
-         MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_ICONPOS: {
          switch (geticonpos(w,abuf)) {

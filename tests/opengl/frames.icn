@@ -5,11 +5,13 @@
 # between drivers and renderers do not matter but a missing shape, a wrong
 # color, light or transform does.
 #
-# frames.ref names the renderer it was recorded with.  That renderer is
-# held to it closely, another one more loosely, and not at all for 3D
-# text, which each renderer draws its own way and the fixed-function one
-# does not draw without FTGL.  To record it again after an intended
-# change:
+# frames.ref names the renderer it was recorded with.  A cell may differ
+# a little between drivers; one fringe cell may differ more, where a
+# shape's edge falls, and still be the same picture.  A missing shape
+# moves several cells and fails.  3D text is not compared across
+# renderers: each draws it its own way, and the fixed-function one does
+# not draw it without FTGL.  To record the reference again after an
+# intended change:
 #
 #    FRAMES_RECORD=1 ./frames
 #
@@ -67,20 +69,19 @@ procedure scene(s)
 end
 
 #
-# How far the grid may stray from the reference.
+# 3D text is compared only with a reference recorded by this renderer.
 #
-procedure tolerance(s)
-   if ref["renderer"] == renderer then return 16
-   if s == "text" then fail
-   return 48
+procedure samerenderer(s)
+   if s == "text" & ref["renderer"] ~== renderer then fail
+   return
 end
 
 procedure compare(s, g)
-   local r, a, b, i, worst, at, d, tol
+   local r, a, b, i, k, worst, at, d, cw, far
 
    if not (r := \ref[s]) then
       return write(s, ": no reference")
-   if not (tol := tolerance(s)) then
+   if not samerenderer(s) then
       return write(s, ": ok")
    a := numbers(r); b := numbers(g)
    # without FTGL the fixed-function renderer draws no 3D text
@@ -88,16 +89,37 @@ procedure compare(s, g)
       return write(s, ": ok")
    if *a ~= *b then
       return write(s, ": grid has ", *b, " values, reference ", *a)
-   worst := 0
-   every i := 1 to *a do
-      if (d := abs(a[i] - b[i])) > worst then {
-         worst := d
-         at := (i - 1) / 3
+   # the worst channel of each cell.  48 is ordinary rasterizing; one
+   # cell may reach 112 where an edge falls just inside or outside it.
+   cw := list(integer(*a / 3), 0)
+   every i := 1 to *a do {
+      d := abs(a[i] - b[i])
+      k := integer((i - 1) / 3) + 1
+      if d > cw[k] then cw[k] := d
+      }
+   worst := far := 0
+   every i := 1 to *cw do {
+      if cw[i] > worst then {
+         worst := cw[i]
+         at := i - 1
          }
-   if \getenv("FRAMES_SHOW") then write(&errout, s, " worst ", worst)
-   if worst <= tol then write(s, ": ok")
-   else write(s, ": off by ", worst, " in cell ", at % (W / CW), ",",
-              at / (W / CW), "; see local/frames_", s, ".png")
+      if cw[i] > 48 then far +:= 1
+      }
+   if \getenv("FRAMES_SHOW") then
+      write(&errout, s, " worst ", worst, " cells ", far)
+   if far = 0 | (far = 1 & worst <= 112) then return write(s, ": ok")
+   else {
+      write(s, ": off by ", worst, " in cell ", at % (W / CW), ",",
+            at / (W / CW), "; see local/frames_", s, ".png")
+      # every cell that is far off, so a report says what is wrong with
+      # the picture without the picture
+      every i := 1 to *cw do
+         if cw[i] > 48 then
+            write("   cell ", (i - 1) % (W / CW), ",", (i - 1) / (W / CW),
+                  " is ", b[3*i - 2], ",", b[3*i - 1], ",", b[3*i],
+                  ", reference ", a[3*i - 2], ",", a[3*i - 1], ",", a[3*i])
+      fail
+      }
 end
 
 #

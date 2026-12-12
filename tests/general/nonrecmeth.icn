@@ -1,0 +1,28 @@
+# Calling a method or taking a field of a value that is not a record is
+# error 107 in both the interpreter and iconc, and error conversion
+# turns it into failure.
+
+class C(v)
+  method mx(a)
+    return a + v
+  end
+end
+
+procedure try(x)
+   &error := 1
+   write(image(x.mx(1)) | ("failed " || &errornumber))
+   &error := 1
+   write(image(x.v) | ("failed " || &errornumber))
+   &error := 1
+   write(image(x.mx ! [2]) | ("failed " || &errornumber))
+   &error := 0
+end
+
+procedure main()
+   try(9)
+   try("abc")
+   try(&null)
+   try(C(10))
+   y := C(5)
+   write(y.mx(1))
+end

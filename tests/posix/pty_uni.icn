@@ -122,23 +122,30 @@ $endif
 end
 
 procedure response(fi, skipstr, responsestr)
-   local line, cntskip
+   local line, skipped, i, t
+   static pending
+   initial pending := ""
 
-   line := ""
-   cntskip := 0
+   # ready() gives all that is waiting, so what comes after responsestr
+   # in the same piece is kept for the next call
+   line := pending
+   pending := ""
 
    # keep track of time and don't wait for more than
    # 2.5 CPU seconds for a response
    t:=&time
    repeat {
-       if line ||:= ready(fi) then {
-           if find(skipstr, line) & cntskip = 0 then {
-                cntskip +:= 1
-                line := ""
+       if /skipped & i := find(skipstr, line) then {
+           line := line[i + *skipstr:0]
+           skipped := 1
            }
+       if \skipped & i := find(responsestr, line) then {
+           pending := line[i + *responsestr:0]
+           return line[1:i + *responsestr]
+           }
+       if &time-t>2500 then break
+       if line ||:= ready(fi) then
            t:=&time # target process is still talking to us
-        }
-       if find(responsestr, line) | (&time-t>2500) then break
    }
    return line
 end

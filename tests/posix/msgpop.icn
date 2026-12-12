@@ -1,0 +1,73 @@
+#
+# msgpop.icn -- read mail through a POP messaging file from a small POP
+# server in a thread.  *f counts the messages not yet taken by pop()
+# or deleted.  A server that refuses the login makes open() fail.
+#
+
+global heard
+
+procedure main()
+   local port, l, t, f
+
+   port := 5381
+   heard := []
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   t := thread serve(l, 3)
+   f := open("pop://me:secret@127.0.0.1:" || port, "m") |
+      stop("open: ", &errortext)
+   write("messages: ", *f)
+   write("first: ", image(pop(f)))
+   write("messages: ", *f)
+   write("messages: ", *f)
+   delete(f, 1)
+   write("messages after a delete: ", *f)
+   close(f)
+   wait(t)
+   every write("   ", !heard)
+
+   port +:= 1
+   heard := []
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   t := thread serve(l, 0, "PASS")
+   if f := open("pop://me:wrong@127.0.0.1:" || port, "m") then {
+      write("a refused login: opened")
+      close(f)
+      }
+   else
+      write("a refused login: open failed: ", &errornumber, " ", &errortext)
+   wait(t)
+   every write("   ", !heard)
+end
+
+# serve -- take one connection on listener l and play a POP server
+# with n messages; refuse the command named in refuse.
+procedure serve(l, n, refuse)
+   local s, i, m
+
+   *select(l, 5000) > 0 | fail
+   writes(l, "+OK test\r\n")
+   while s := trim(read(l), '\r') do {
+      put(heard, s)
+      if match(\refuse, s) then
+         writes(l, "-ERR invalid password\r\n")
+      else if s == "STAT" then
+         writes(l, "+OK ", n, " ", n * 20, "\r\n")
+      else if i := integer(s ? (="LIST " & tab(0))) then
+         writes(l, "+OK ", i, " ", *text(i), "\r\n")
+      else if i := integer(s ? (="RETR " & tab(0))) then
+         writes(l, "+OK\r\n", text(i), ".\r\n")
+      else if s == "QUIT" then {
+         writes(l, "+OK bye\r\n")
+         break
+         }
+      else
+         writes(l, "+OK\r\n")
+      }
+   close(l)
+end
+
+# text -- the text of message i.
+procedure text(i)
+   return "Subject: m" || i || "\r\n\r\nmessage " || i || "\r\n"
+end

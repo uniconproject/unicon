@@ -1,0 +1,12 @@
+#
+# unicon -C must see A as a class in data/viewuse.icn, which comes first
+# on the command line, though A is only declared in a file that this
+# one includes.  See the viewinc rule in the Makefile.
+#
+$include "data/viewcls.icn"
+
+class B : A(b)
+   method m(x)
+      return "B.m " || image(b) || " " || image(x)
+   end
+end

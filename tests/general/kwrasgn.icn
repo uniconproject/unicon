@@ -1,0 +1,24 @@
+#
+# Reversible assignment to keywords, as a statement of its own and
+# resumed, the same under iconc as under the interpreter.
+#
+procedure main()
+   &random <- 3
+   write(&random)
+   (&random <- 7 & &fail) | write(&random)
+   "abc" ? {
+      &pos <- 2
+      write(&pos)
+      (&pos <- 3 & &fail) | write(&pos)
+      (&pos <- 9) | write("pos out of range fails")
+      }
+   "abc" ? {
+      &subject <- "xyz"
+      write(&subject, " ", &pos)
+      }
+   &trace <- 0
+   write(&trace)
+   x := 1
+   x <- 2
+   write(x)
+end

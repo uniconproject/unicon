@@ -1,0 +1,19 @@
+#
+# Importing a package twice, then inheriting from one of its classes by
+# its bare name.  The second import used to make the class ambiguous
+# ("can't read spec for class base").
+#
+import superpkg
+import superpkg
+
+class kid : base()
+   method who()
+      return "kid, child of " || self$base.who()
+   end
+   initially
+      self$base.initially(3)
+end
+
+procedure main()
+   write(kid().who())
+end

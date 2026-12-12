@@ -1326,7 +1326,11 @@ static int findloops(struct node *n, int resume, typeinfo_t *rslt_type)
             n->type = Vcall(alloc_typ(n_intrtyp));
          else
             n->type = rslt_type;
-         can_fail = findloops(Tree0(n), resume, NULL);
+         /*
+          * With error conversion, a field of a non-record fails back
+          *  into the record expression.
+          */
+         can_fail = findloops(Tree0(n), resume | err_conv, NULL);
          n->symtyps = symtyps(1);
          break;
 
@@ -2561,6 +2565,14 @@ static void infer_nd(nodeptr n)
             if (Vcall(bitset(n->symtyps->types[0], frst_rec + rp->rec->rec_num)))
                Vcall(set_typ(n->type, frst_fld + rp->rec->frst_fld + rp->offset));
             }
+
+         /*
+          * A field of a non-record is error 107, which error conversion
+          *  turns into failure.
+          */
+         if (err_conv && fail_store != NULL &&
+             Vcall(other_type(n->symtyps->types[0], rec_typ)))
+            mrg_store(succ_store, fail_store);
          }
          break;
 

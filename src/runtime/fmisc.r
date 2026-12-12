@@ -3556,8 +3556,8 @@ function{*} Attrib(argv[argc])
        * Attrib(f, "binary=yes") / Attrib(f, "binary=no"), the same as
        * opening it with or without "u"; this is how a program gets
        * &input and &output untranslated, as the runtime opens them.
-       * Entered only when the first attribute is tty or binary so other
-       * non-socket Attrib forms are untouched.
+       * A file that is not a socket or a handle has no other attribute;
+       * any other is error 1309 with the attribute, here or in the loop.
        */
       if (is:file(argv[0]) &&
           !(BlkD(argv[0], File)->status & (Fs_Socket
@@ -3641,7 +3641,7 @@ function{*} Attrib(argv[argc])
                      if (*eq == '=') break;
                   nlen = (eq < end) ? (eq - p) : StrLen(sbuf);
                   if (eq >= end)
-                     runerr(1310, argv[i]); /* query not supported */
+                     runerr(1309, argv[i]); /* query not supported */
 
                   if (nlen == 6 && strncmp(p, "binary", 6) == 0) {
                      long vlen = end - (eq + 1);
@@ -3687,7 +3687,7 @@ function{*} Attrib(argv[argc])
                      continue;
                      }
                   if (nlen != 3 || strncmp(p, "tty", 3) != 0)
-                     runerr(1310, argv[i]);
+                     runerr(1309, argv[i]);
 
                   {
                   long vlen = end - (eq + 1);
@@ -3717,7 +3717,12 @@ function{*} Attrib(argv[argc])
                   }
                fail;
                }
+            /* such a file has no other attribute */
+            runerr(1309, argv[1]);
             }
+         if (argc < 2)
+            runerr(130, nulldesc);
+         runerr(103, argv[1]);
          }
 
       /*

@@ -1,0 +1,33 @@
+#
+# Long window attribute values read back whole, in WAttrib() and in
+# Clone(), and a bad value is error 145's offending value as given.
+#
+procedure main()
+   local w, w2, n, s, v
+   w := open("attrlong", "g", "canvas=hidden", "size=100,100") |
+      stop("no window")
+   every n := 1400 | 4095 | 4096 | 5000 | 20000 do {
+      s := repl("abcdefghij", n / 10 + 1)[1+:n]
+      WAttrib(w, "label=" || s)
+      write("label ", n, ": ", *WAttrib(w, "label"), " ",
+         if WAttrib(w, "label") == s then "same" else "differs")
+      WAttrib(w, "iconlabel=" || s)
+      write("iconlabel ", n, ": ",
+         if WAttrib(w, "iconlabel") == s then "same" else "differs")
+      }
+   w2 := Clone(w, "label=" || s, "label")
+   write("Clone: ", if WAttrib(w2, "label") == s then "same" else "differs")
+   every v := "size=abc" | "pos=zz" | "fillstyle=bogus" do {
+      &error := 1
+      WAttrib(w, v)
+      write(&errornumber, " ", *&errorvalue, " ",
+         if &errorvalue == v[find("=", v) + 1:0] then "same" else "differs")
+      }
+   close(w2)
+   close(w)
+   w := open("attrlong", "g", "size=100,100") | stop("no window")
+   w2 := Clone(w, "selection=abc") | stop("Clone selection= fails")
+   write("Clone selection= done")
+   close(w2)
+   close(w)
+end

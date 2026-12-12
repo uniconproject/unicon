@@ -1,0 +1,113 @@
+#
+# Socket addresses and the listener cache:
+#  - a TCP and a UDP listener on the same port are two sockets
+#  - writes() on a bound UDP server (no destination) fails
+#  - "[address]:port" works in open() and send()
+#  - send() and gethost() take IPv6 addresses; a server replies with
+#    send(m.addr, ...), which for an IPv6 peer is "address:port"
+# The IPv6 part is silent unless the host has IPv6 and it misbehaves.
+#
+
+procedure check(label, cond)
+   write(left(label, 44), if \cond then "ok" else "FAIL")
+   return
+end
+
+procedure main()
+   local t, u, m, c, h, port, r, f, txt
+
+   port := 5341
+
+   # TCP then UDP on one port: the UDP open gets a UDP socket
+   t := open("127.0.0.1:" || port, "nl") | stop("nl: ", &errortext)
+   u := open("127.0.0.1:" || port, "nua") | stop("nua: ", &errortext)
+   send("127.0.0.1:" || port, "udp") | stop("send: ", &errortext)
+   m := receive(u, 2000) | &null
+   check("udp listener beside a tcp one gets data", ((\m).msg == "udp") & 1)
+   c := open("127.0.0.1:" || port, "n", 2000) | &null
+   check("tcp listener still accepts", (\c & 1))
+   close(\c)
+   close(t)
+
+   # A bound UDP server has no destination: writes() fails
+   r := writes(u, "x") | &null
+   txt := &errortext
+   check("writes() on a \"nua\" socket fails", ((/r) & 1))
+   check("  with &errortext set", ((*\txt > 0) & 1))
+   close(u)
+
+   # [address]:port
+   port +:= 1
+   u := open("[127.0.0.1]:" || port, "nua") | &null
+   check("open(\"[127.0.0.1]:port\", \"nua\")", (\u & 1))
+   r := (send("[127.0.0.1]:" || port, "brackets") & 1) | &null
+   check("send(\"[127.0.0.1]:port\", s)", (\r & 1))
+   m := receive(\u, 2000) | &null
+   check("  arrives", ((\m).msg == "brackets") & 1)
+   c := open("[127.0.0.1]:" || port, "nu") | &null
+   writes(\c, "client")
+   m := receive(\u, 2000) | &null
+   check("open(\"[127.0.0.1]:port\", \"nu\") sends", ((\m).msg == "client") & 1)
+   close(\c)
+   close(\u)
+
+   # send() failures set &errortext
+   r := (send("127.0.0.1", "no port") & 1) | &null
+   txt := &errortext
+   check("send() without a port fails", ((/r) & 1))
+   check("  with &errortext set", ((*\txt > 0) & 1))
+
+   h := gethost("::1") | &null
+   check("gethost(\"::1\")", (\h & 1))
+
+   ipv6(port + 1)
+end
+
+# IPv6 loopback; prints only when the host has IPv6 and something fails.
+procedure ipv6(port)
+   local r, c, m, t, s, u
+   r := open("[::1]:" || port, "nua") | return
+   if not send("::1:" || port, "six") then
+      write("ipv6 send(\"::1:port\"): FAIL ", &errortext)
+   m := receive(r, 2000) | &null
+   if not ((\m).msg == "six") then
+      write("ipv6 send/receive: FAIL")
+   # the documented server pattern: reply with send(m.addr, ...)
+   c := open("[::1]:" || port, "nu") | {
+      write("ipv6 open(\"[::1]:port\", \"nu\"): FAIL ", &errortext)
+      fail
+      }
+   writes(c, "ask")
+   m := receive(r, 2000) | &null
+   if not ((\m).msg == "ask") then
+      write("ipv6 client datagram: FAIL")
+   else if not send(m.addr, "answer") then
+      write("ipv6 send(m.addr): FAIL ", image(m.addr), " ", &errortext)
+   else if not (receive(c, 2000).msg == "answer") then
+      write("ipv6 reply to m.addr: FAIL")
+   close(c)
+   close(r)
+
+   # TCP and UDP on one IPv6 port, and an IPv6 listener beside an IPv4 one
+   port +:= 1
+   t := open("[::1]:" || port, "nl") | {
+      write("ipv6 open(\"[::1]:port\", \"nl\"): FAIL ", &errortext)
+      fail
+      }
+   s := open("[::1]:" || port, "n", 2000) | write("ipv6 tcp connect: FAIL ", &errortext)
+   close(\s)
+   close(t)
+
+   # an IPv6 listener opened after an IPv4 one on the same port
+   port +:= 1
+   t := open(":" || port, "nl4") | fail
+   u := open(":" || port, "nl6") | {
+      write("ipv6 \"nl6\" beside \"nl4\": FAIL ", &errortext)
+      fail
+      }
+   s := open("[::1]:" || port, "n", 2000) |
+      write("ipv6 listener beside an ipv4 one: FAIL ", &errortext)
+   close(\s)
+   close(u)
+   close(t)
+end

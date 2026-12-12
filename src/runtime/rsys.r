@@ -1149,10 +1149,6 @@ struct ptstruct *ptopen(char *command)
 #endif                                  /* !NT */
 
    CmdParamToArgv(command, &av, 0);
-   /*
-    * Maybe need to conduct a path search for av[0], augment
-    * command string with path if found; fail if not found.
-    */
 
 #if NT
    /* Set up the security attributes struct. */
@@ -1240,9 +1236,14 @@ struct ptstruct *ptopen(char *command)
       EXITERROR(newPtStruct);
       }
 
-   /* finally open the slave pty file descriptor */
+   /*
+    * finally open the slave pty file descriptor.  It is not to be this
+    * process's controlling terminal, and where a first open would make
+    * it one, Haiku refuses the open to a process that does not lead its
+    * session.
+    */
    if((newPtStruct->slave_fd=open(newPtStruct->slave_filename,
-                                  O_RDWR)) == -1) {
+                                  O_RDWR | O_NOCTTY)) == -1) {
       EXITERROR(newPtStruct);
       }
 
@@ -1265,10 +1266,22 @@ struct ptstruct *ptopen(char *command)
          dup2(newPtStruct->slave_fd,2) == -1)
          _exit(127);
 
-      /* attempt to execute the command slave process */
-      execve(av[0], av, NULL);
+      /*
+       * Run the command as a shell would: found on the PATH, with this
+       * program's environment.  A bare name not on the PATH still runs
+       * from the current directory, as it did before the PATH search.
+       */
+      execvp(av[0], av);
+      if (strchr(av[0], '/') == NULL)
+         execv(av[0], av);
       _exit(127);
       }
+   /*
+    * Only the child keeps the slave open, so that once it is gone a
+    * read of the master ends instead of waiting for more.
+    */
+   close(newPtStruct->slave_fd);
+   newPtStruct->slave_fd = -1;
 #endif                                  /* NT */
 
   return newPtStruct;
@@ -1377,11 +1390,10 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
             break;
 #else                                   /* NT */
             /*
-             * Negative read() is an error; 0 just means wait for more.
-             * But even if negative, we might just need to try again.
+             * EAGAIN means wait for more.  0, or EIO on Linux, means the
+             * command has ended and closed its end of the pty.
              */
-            if ((bytes_read < 0) && (errno != EAGAIN)) {
-               /* non-continuing error */
+            if (bytes_read == 0 || errno != EAGAIN) {
                break;
                }
             usleep(5000);

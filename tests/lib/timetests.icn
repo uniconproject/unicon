@@ -1,0 +1,26 @@
+#
+# timetests.icn -- util Timezone and Time.  Making the first Timezone
+# sets up the known zones, which makes Timezones and Times itself.
+#
+
+import util
+
+procedure main()
+   local t, t2
+
+   write(Timezone(3600).get_id())
+   write(Timezone(-19800).get_id())
+   write(Timezone("EST").get_offset())
+   write(get_known_timezone("PDT").get_offset())
+
+   t := Time(1990, 12, 2, 11, 22, 3, Timezone(-18000))
+   write(t.to_string())
+   t2 := Time()
+   t2.parse("Sun, 02 Dec 1990 16:22:03 GMT", "E, dd MMM yyyy HH:mm:ss z") |
+      stop("parse failed")
+   write(t2.to_string())
+   write("same instant: ", if t.get_seconds() = t2.get_seconds() then "yes" else "no")
+
+   # Day 60 of a leap year is Feb 29; of other years, Mar 1.
+   every write(Time(2000 | 1900 | 2024, 1, 60, 0, 0, 0, Timezone(0)).to_string())
+end

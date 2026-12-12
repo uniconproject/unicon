@@ -1,0 +1,18 @@
+#
+# audionodev.icn - PlayAudio with no audio device.
+#
+# The Makefile hides every audio device. Each call must return, played or
+# failed, and later calls must not wait on an earlier failure.
+#
+
+procedure main()
+   local i, f
+
+   f := "../special/alert.wav"
+   &error := -1
+   every i := 1 to 5 do {
+      PlayAudio(f)            # a build with no audio gets error 121
+      write("call ", i, " returned")
+      }
+   write("done")
+end

@@ -339,7 +339,7 @@ void gencode()
             /* shift as unsigned: a large column overflows a signed int */
             lnfree->line = (int)(((unsigned)colmno << 21) +
                                  ((unsigned)SyntCode(synt) << 16) +
-                                 (unsigned)lineno);
+                                 (unsigned)(lineno > 65535 ? 65535 : lineno));
             lnfree++;
             break;
 

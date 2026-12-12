@@ -717,7 +717,13 @@ static int body_fnc(struct il_code *il)
          /*
           * The body function returns a signal.
           */
-         callo_add(oper_nm, ret_flag, cont1, 0, arg_lst, mk_goto(*scont_strt));
+         /*
+          * A body that cannot return needs no jump to the success
+          *  continuation, whose label may not exist yet: one that is
+          *  put in-line is made only when the suspend is reached.
+          */
+         callo_add(oper_nm, ret_flag, cont1, 0, arg_lst,
+            (ret_flag & DoesRet) ? mk_goto(*scont_strt) : NULL);
          break;
       }
    /*

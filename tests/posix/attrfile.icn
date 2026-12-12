@@ -1,0 +1,20 @@
+#
+# attrfile.icn: a file that is not a socket has the attributes tty and
+# binary; anything else given to Attrib() is error 1309 with the
+# attribute, whichever argument it is
+#
+procedure main()
+   local f, s
+   f := open("attrfile.icn") | stop("cannot read attrfile.icn")
+   &error := -1
+   every s := "foo=1" | "foo" | "tty" | "binary" do
+      Attrib(f, s) | write(s, ": error ", &errornumber, " ", image(&errorvalue))
+   every write("binary=yes, foo=1: ", Attrib(f, "binary=yes", "foo=1") |
+               ("error " || &errornumber || " " || image(&errorvalue)))
+   Attrib(f, "foo=1", "binary=yes") |
+      write("foo=1, binary=yes: error ", &errornumber, " ", image(&errorvalue))
+   Attrib(f) | write("no attribute: error ", &errornumber)
+   Attrib(f, []) | write("a list: error ", &errornumber)
+   write("binary=no: ", Attrib(f, "binary=no"))
+   close(f)
+end

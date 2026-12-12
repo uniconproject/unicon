@@ -1,0 +1,22 @@
+#
+# =p with a pattern p produces the text p matched and moves &pos past it,
+# as =s does for a string s.
+#
+procedure main()
+   write(image("abcdefgh" ? =Len(2)))
+   write(image("abcdefgh" ? (move(3) & =Len(2))))
+   write(image("abcdefgh" ? (tab(0) & =Rem())))
+   write(image("abcdefgh" ? =(Len(2) || Len(3))))
+   write(image("abcdefgh" ? (move(1) & =("bc" .| "x"))))
+   "abcdefgh" ? { =Len(3); write(&pos) }
+   write(image("abcdefgh" ? (move(7) & =Len(2))) | "fails")
+   resumed()
+end
+
+# Resumed, =p puts &pos back where it was and fails, as =s does.
+procedure resumed()
+   "abcdefgh" ? { move(2); (=Len(2) & &fail) | write(&pos) }
+   "abcdefgh" ? { (=Len(3) & &fail) | write(&pos) }
+   "abcdefgh" ? { (=Len(2) & =Len(9)) | write(&pos) }
+   "abcdefgh" ? { (=Len(2) & ="x") | (="ab" & write(&pos)) }
+end

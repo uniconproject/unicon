@@ -1,0 +1,61 @@
+#
+# T[k] := v on a mutex(table()) from several threads at once.  Every
+# thread adds its own keys while the others add theirs and read back,
+# so new keys and table growth meet under the table's lock.  Table
+# elements also go to a procedure with a variable argument list, whose
+# list must come out whole when a collection runs during the wait for
+# the lock.
+#
+
+global T, nkeys, nthreads
+
+procedure check(label, cond)
+   write(left(label, 50), if \cond then "ok" else "FAIL")
+   return
+end
+
+procedure args(a[])
+   return a
+end
+
+procedure adder(id)
+   local i, k, bad, a
+   <<@
+   every i := 1 to nkeys do {
+      k := id * 100000 + i
+      T[k] := -k
+      # Read back an own key and a key another thread may be adding.
+      if T[k] ~= -k then bad := 1
+      T[(id % nthreads + 1) * 100000 + i]
+      a := args(T[k], [i], T[k], "x" || i)
+      if not (a[1] = a[3] = -k & a[2][1] = i & a[4] == "x" || i) then
+         bad := 1
+      }
+   (\bad | "ok") @>>
+end
+
+procedure main()
+   local L, i, k, all, vals
+
+   nkeys := 5000
+   nthreads := 8
+   T := mutex(table())
+
+   L := []
+   every i := 1 to nthreads do
+      put(L, thread adder(i))
+   every i := 1 to nthreads do
+      "go" @>> L[i]
+   all := 1
+   every i := 1 to nthreads do
+      if (<<@ L[i]) ~=== "ok" then all := &null
+   every wait(!L)
+
+   check("each thread reads back its own keys", all)
+   check("table holds every key", if *T = nkeys * nthreads then 1)
+   vals := 1
+   every i := 1 to nthreads do
+      every k := i * 100000 + (1 to nkeys) do
+         if T[k] ~=== -k then vals := &null
+   check("every key has its value", vals)
+end

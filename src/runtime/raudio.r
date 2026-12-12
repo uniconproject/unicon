@@ -759,7 +759,10 @@ int StartAudioThread(char filename[])
    char *strptr;
    if (pthread_mutex_lock(&mutex) != 0) return -1;
    if (isPlaying == -1) {
-      if (alutInit(NULL, NULL) != AL_TRUE) return -1;
+      if (alutInit(NULL, NULL) != AL_TRUE) {
+         pthread_mutex_unlock(&mutex);
+         return -1;
+         }
       for(i = 0; i < 16 ; ++i) {
          alGenSources(1, &arraySource[i].source);
          alGenBuffers(4, arraySource[i].buffer);
@@ -827,7 +830,7 @@ int StartAudioThread(char filename[])
          return i;
 #else                                   /* !WIN32 */
          /* WIN32 : WAV is not implemented yet, you can use WinPlayMedia() */
-         return -1;
+         goto errfail;
 #endif                                  /* !WIN32 */
 #else
          goto errfail;

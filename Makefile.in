@@ -207,8 +207,8 @@ plugins:
 # profile it wrote to PGO_DIR.  A failed test does not stop the build, the
 # profile of the tests that did run is still used; the result is reported
 # and the output of the run is kept in PGO_DIR/train.log.  The tests are
-# run one at a time (-j1) even in a parallel build, as "make Test" does
-# when it is run by hand.
+# run one at a time (-j1, and TEST_JOBS=1 for the suites) even in a
+# parallel build.
 
 PGO_DIR=$(UNICON_TOP_BUILDDIR)/pgo-profile
 
@@ -221,7 +221,7 @@ pgo:
 		   PGO_CFLAGS="$(PGO_GEN_CFLAGS) -fprofile-dir=$(PGO_DIR)" \
 		   PGO_LDFLAGS="-fprofile-generate"
 		@echo "   [PGO] training: make Test (output in $(PGO_DIR)/train.log)"
-		@if $(MAKE) -j1 Test > $(PGO_DIR)/train.log 2>&1; then :; else \
+		@if $(MAKE) -j1 Test TEST_JOBS=1 > $(PGO_DIR)/train.log 2>&1; then :; else \
 		   echo "   [PGO] warning: the training run failed, see $(PGO_DIR)/train.log"; \
 		fi
 		@echo "   [PGO] training `grep 'Result:' $(PGO_DIR)/train.log | tail -1`"

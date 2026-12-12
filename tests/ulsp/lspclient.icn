@@ -139,11 +139,13 @@ procedure lsp_run(name)
          # wait for the answer to the pause's request, and a second more
          # if ulsp is to be idle then; then run the command
          if type(m) == "list" then
-            # Give up if ulsp never answers, so a server that did not
-            # start cannot leave the test running.
+            # Give up if ulsp has not answered in two minutes, so a server
+            # that did not start cannot leave the test running.  A slow
+            # emulated machine running other suites beside this one can
+            # take more than half a minute.
             feed ||:= "; n=0; until grep -qs '\"id\":" || m[2] || "[,}]' " || outfile ||
                       "; do n=`expr $n + 1`; " ||
-                      "if [ $n -ge 30 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
+                      "if [ $n -ge 120 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
                       "sleep 1; done; " || (if \m[3] then "sleep 1; " else "") ||
                       (\m[4] || "; " | "")
          infile := "local/" || name || "." || (part +:= 1) || ".lspin"

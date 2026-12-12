@@ -23,6 +23,12 @@ TEST_TIMEOUT := $(shell for t in timeout gtimeout; do \
 endif
 endif
 
+# The tests of a suite run one at a time, also under "make -j": they share
+# the suite's class database, its local directory and helper programs, and
+# each prints its result after its name. tests/Makefile runs whole suites
+# side by side instead.
+.NOTPARALLEL:
+
 # Do the tests (Summary is a separate target; list as Test: DoTest Summary in each suite Makefile)
 DoTest: clean TestHdr $(TARGETS)
 

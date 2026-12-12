@@ -34,62 +34,21 @@ lib: $(UFILES)
 tools: listener.u $(Tools)
 	$(CP) $(Tools) ../../../bin
 
-$(Tools): $%
-	$(UC) $(UFLAGS) $(STANDALONE) $(LDFLAGS) $@
+$(Tools): %: %.icn listener.u
+	$(UC) $(UFLAGS) $(STANDALONE) $(LDFLAGS) -o $@ $<
 
-listener.u: listener.icn
-	$(UC) $(CFLAGS) listener.icn
+# What each ucode needs before it is translated, from unicon -MM
+deps.mk: $(SRC)
+	$(UC) -MM -o $@ $^
+ifeq ($(filter clean Clean Pure,$(MAKECMDGOALS)),)
+-include deps.mk
+endif
 
-memory.u: memory.icn listener.u
-	$(UC) $(CFLAGS) memory.icn
-
-memory_alloc.u: memory_alloc.icn
-	$(UC) $(CFLAGS) memory_alloc.icn
-
-structaliases.u: structaliases.icn listener.u
-	$(UC) $(CFLAGS) structaliases.icn
-
-structusage.u: structusage.icn listener.u
-	$(UC) $(CFLAGS) structusage.icn
-
-looptime.u: looptime.icn listener.u
-	$(UC) $(CFLAGS) looptime.icn
-
-proctime.u: proctime.icn listener.u
-	$(UC) $(CFLAGS) proctime.icn
-
-procprofile.u: procprofile.icn listener.u
-	$(UC) $(CFLAGS) procprofile.icn
-
-varprofile.u: varprofile.icn listener.u
-	$(UC) $(CFLAGS) varprofile.icn
-
-deadvar.u: deadvar.icn listener.u
-	$(UC) $(CFLAGS) deadvar.icn
-
-typechange.u: typechange.icn listener.u
-	$(UC) $(CFLAGS) typechange.icn
-
-failedloop.u: failedloop.icn listener.u
-	$(UC) $(CFLAGS) failedloop.icn
-
-failedsubscript.u: failedsubscript.icn listener.u
-	$(UC) $(CFLAGS) failedsubscript.icn
-
-counter_deref.u: counter_deref.icn listener.u
-	$(UC) $(CFLAGS) counter_deref.icn
-
-counter_pcall.u: counter_pcall.icn listener.u
-	$(UC) $(CFLAGS) counter_pcall.icn
-
-counter_line.u: counter_line.icn listener.u
-	$(UC) $(CFLAGS) counter_line.icn
-
-counter_syntax.u: counter_syntax.icn listener.u
-	$(UC) $(CFLAGS) counter_syntax.icn
+%.u: %.icn
+	$(UC) $(CFLAGS) $<
 
 clean:
-	-$(RM) *.u *.pag *.dir *.db *~ *.ps *.exe $(Tools)
+	-$(RM) *.u deps.mk *.pag *.dir *.db *~ *.ps *.exe $(Tools)
 
 cleantools:
 	@for i in $(Tools) ; do\

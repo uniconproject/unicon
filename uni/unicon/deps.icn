@@ -1,0 +1,114 @@
+#
+# deps.icn: unicon -MM, make rules for the ucode of each file
+#
+# For each source file, after preprocessing, the tokens are read for its
+# link, import, package and class declarations; nothing is translated and
+# no class database is read or written. deps_write() then writes
+#
+#   a.u: a.icn defs.icn b.u
+#   # a.icn links: io options
+#   # a.icn imports: lang json
+#
+# The prerequisites are the source, the files it $includes that are not
+# found on LPATH, and the ucode of each other file on the command line that
+# declares a package this file imports or a class it inherits from. Links
+# are only noted: a link is not needed to translate a file, and two files
+# may link each other.
+#
+
+$include "ytab_h.icn"
+
+record depinfo(src, ucode, incs, links, imports, pkg, classes, supers)
+
+procedure deps_scan(src, ucode)
+   local d, t, L, name
+   d := depinfo(src, ucode, \preproc_deps | [], [], [], &null, [], [])
+   preproc_deps := &null
+   put(deplist, d)
+   yylex_reinit()
+   t := yylex()
+   while not (t = (0 | EOFX)) do {
+      case t of {
+         LINK | IMPORT: {
+            L := if t = LINK then d.links else d.imports
+            while (t := yylex()) = (IDENT | STRINGLIT) do {
+               put(L, deps_word(t))
+               if (t := yylex()) ~= COMMA then break
+               }
+            next
+            }
+         PACKAGE: {
+            if yylex() = IDENT then d.pkg := yytext
+            }
+         CLASS: {
+            if yylex() = IDENT then {
+               put(d.classes, yytext)
+               # supers: each is ": name", ": pkg::name" or ": ::name"
+               t := yylex()
+               while t = COLON do {
+                  name := ""
+                  while (t := yylex()) = (IDENT | COLONCOLON) do
+                     name ||:= yytext
+                  put(d.supers, name)
+                  }
+               next
+               }
+            }
+         }
+      t := yylex()
+      }
+end
+
+# a link or import name: an identifier, or a string without its quotes
+procedure deps_word(t)
+   if t = STRINGLIT then return yytext[2:-1]
+   return yytext
+end
+
+procedure deps_write()
+   local f, d, pkgs, cls, pre, seen, s, u, name
+   if \ofilename then
+      f := open(ofilename, "w") | stop("unicon: can't write ", ofilename)
+   else
+      f := &output
+   # the ucode of the files that declare each package and class
+   pkgs := table()
+   cls := table()
+   every d := !deplist do {
+      /pkgs[\d.pkg] := []
+      put(pkgs[\d.pkg], d.ucode)
+      every name := !d.classes do {
+         cls[name] := d.ucode
+         cls[\d.pkg || "::" || name] := d.ucode
+         }
+      }
+   every d := !deplist do {
+      pre := [d.src]
+      every put(pre, !d.incs)
+      every put(pre, !\pkgs[!d.imports])
+      every s := !d.supers do {
+         s ?:= (="::", tab(0))
+         put(pre, \cls[s])
+         }
+      seen := set(d.ucode)
+      writes(f, d.ucode, ":")
+      every u := !pre do
+         if not member(seen, u) then {
+            insert(seen, u)
+            writes(f, " ", u)
+            }
+      write(f)
+      deps_note(f, d.src, "links", d.links)
+      deps_note(f, d.src, "imports", d.imports)
+      }
+   if f ~=== &output then close(f)
+end
+
+procedure deps_note(f, src, what, L)
+   local s
+   if *L > 0 then {
+      writes(f, "# ", src, " ", what, ":")
+      every s := !L do writes(f, " ", s)
+      write(f)
+      }
+end

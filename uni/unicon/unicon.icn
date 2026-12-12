@@ -40,6 +40,7 @@ global yydbg, yyout, linkline, translateducode, imported, imported_classes
 global warnings
 global plainnames   # -N: record source names without their directories
 global ofilename    # the -o name
+global depsonly, deplist   # -MM: list dependencies, and what was found
 global iconc_tmpfnames  # translated files that unicon -C hands to iconc
 
 #
@@ -451,6 +452,7 @@ procedure unicon_help()
    "   -fs         : prevent removal of unreferenced declarations",
    "   -G          : generate graphics (wiconx) executable",
    "   -M          : report error message to the authorities",
+   "   -MM         : write make rules for the ucode of each file, translate nothing",
    "   -N          : record source file names without their directories",
    "   -o ofile    : generate executable named ofile",
    "   -O          : optimize (under construction)",
@@ -556,7 +558,8 @@ procedure unicon(argv)
       files, n, local_name, v, mw_tmpname, rv, pe, srcpath
 
    fset:='s'  # doing -fs by default now
-   plainnames := ofilename := dbname := &null
+   plainnames := ofilename := dbname := depsonly := &null
+   deplist := []
 # before initialize, set global option vars:
    comp := 0
    every !argv ?
@@ -699,6 +702,7 @@ procedure unicon(argv)
 
                "-nofs": no_iconc_fs := 1
                "-M" : merrflag := 1
+               "-MM" : depsonly := parseonly := 1
                "-N" : plainnames := 1
                "-r" : returnErrorsFlag := 1
                "-h" | "-help" | "--help" | "-?": unicon_help()
@@ -748,6 +752,7 @@ procedure unicon(argv)
          if \plainnames then
             yyfilename := plainname(yyfilename)
          yyin := ""
+         if \depsonly then preproc_deps := []
          every yyin ||:= preprocessor(srcpath, uni_predefs, yyfilename) do
             yyin ||:= "\n"
          if preproc_err_count > 0 then {
@@ -756,6 +761,11 @@ procedure unicon(argv)
                write(&errout, pe.errorMessage)
                }
             istop()     # force error exit (abruptly)
+            }
+         if \depsonly then {
+            deps_scan(srcpath, ucodefile)
+            reinitialize()
+            next
             }
          yylex_reinit()
          cmd := selecticont()
@@ -822,6 +832,9 @@ procedure unicon(argv)
    # all files associated with link-refs and import-refs, and yyparse
    # each of said files once.
    #
+   if \depsonly then
+      deps_write()
+
    if \iconc then {
       iconc_import := 1   # suppress writing to uniclass databases
       locallinks := table()

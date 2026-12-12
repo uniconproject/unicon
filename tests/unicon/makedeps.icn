@@ -1,0 +1,63 @@
+#
+# unicon -MM writes a make rule for the ucode of each file: its source,
+# the files it $includes that are not on LPATH, and the ucode of each
+# other file named that declares a package it imports or a class it
+# inherits from. Links and imports are comments. Nothing is translated.
+#
+
+procedure main()
+   local uc, d
+   uc := unicon_for_tests()
+   d := "local/mm"
+   every mkdir("local" | d)
+   writefile(d || "/a.icn", "$include \"defs.icn\"\n_
+      import geo, lists\nlink strings, \"options\"\n_
+      class A : B : E (x)\nend\nprocedure main()\n   write(A().x)\nend\n")
+   writefile(d || "/defs.icn", "$include \"more.icn\"\n$define N 3\n")
+   writefile(d || "/more.icn", "global more\n")
+   writefile(d || "/geo.icn", "package geo\nclass Point (x, y)\nend\n")
+   writefile(d || "/b.icn", "class B : geo::Point ()\nend\n")
+   writefile(d || "/e.icn", "class E ()\nend\n")
+   # a library include, found on LPATH, is left out
+   writefile(d || "/c.icn", "$include \"evdefs.icn\"\nprocedure c()\nend\n")
+   every remove(d || "/" || ("a" | "b" | "c" | "e" | "geo") || ".u")
+   show(uc || " -MM " || d || "/a.icn " || d || "/geo.icn " || d || "/b.icn " ||
+        d || "/c.icn " || d || "/e.icn")
+   write("translated: ", if stat(d || "/a.u" | "a.u") then "yes" else "no")
+   # with -o, the rules go to that file
+   system(uc || " -MM -o " || d || "/deps.mk " || d || "/b.icn")
+   show(&null, d || "/deps.mk")
+end
+
+procedure show(cmd, file)
+   local f
+   if \cmd then {
+      file := "local/mm/out"
+      system(cmd || " > " || file || " 2>&1")
+      }
+   f := open(file) | stop("cannot open ", file)
+   while write(read(f))
+   close(f)
+end
+
+procedure writefile(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+procedure unicon_for_tests()
+   local u, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   u := getenv("UNICON" | "UC")
+   if \u & stat(u) then return u
+   u := "../../bin/unicon" || exe
+   if stat(u) then return u
+   if path := (&features ? (="Binaries at " & tab(0))) & *path > 0 then {
+      if not (path[-1] == ("/" | "\\")) then path ||:= "/"
+      u := path || "unicon" || exe
+      if stat(u) then return u
+      }
+   return "unicon"
+end

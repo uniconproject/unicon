@@ -15,11 +15,15 @@ SRC     = atomic_agent.icn temporals.icn
 
 all: $(UFILES)
 
-atomic_agent.u: atomic_agent.icn
-	$(UC) $(CFLAGS) atomic_agent
+# What each ucode needs before it is translated, from unicon -MM
+deps.mk: $(SRC)
+	$(UC) -MM -o $@ $^
+ifeq ($(filter clean Clean Pure,$(MAKECMDGOALS)),)
+-include deps.mk
+endif
 
-temporals.u: temporals.icn
-	$(UC) $(CFLAGS) temporals
+%.u: %.icn
+	$(UC) $(CFLAGS) $<
 
 clean:
-	-rm *.u *.pag *.dir *.db *~
+	-rm *.u deps.mk *.pag *.dir *.db *~

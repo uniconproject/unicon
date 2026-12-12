@@ -30,7 +30,7 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_include_set,preproc_print_filename,preproc_command,
         preproc_err_count, preproc_dollar_or_pound, preproc_fun_table,
         preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed,
-        preproc_dir
+        preproc_dir, preproc_deps
 
 record preproc_fmacro(params, body)
 
@@ -389,6 +389,10 @@ procedure preproc_scan_directive()
                                     preproc_dir || sym) |
                                  (!path_list || "/" || sym))
                               then {
+                            # unicon -MM lists the includes that are not
+                            # found on LPATH
+                            if new_filename == (sym | (\preproc_dir || sym)) then
+                               put(\preproc_deps, new_filename)
                             push(preproc_file_stack,
                                  preproc_file,preproc_filename,
                                  preproc_include_name,preproc_line,

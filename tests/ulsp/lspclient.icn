@@ -10,10 +10,11 @@
 link strings
 import json
 
-global lsp_dir, lsp_msgs, lsp_id
+global lsp_dir, lsp_root, lsp_msgs, lsp_id
 
 procedure lsp_init()
    lsp_dir := map(chdir(), "\\", "/")
+   lsp_root := lsp_diruri(lsp_dir)
    lsp_msgs := []
    lsp_id := 0
    lsp_request("initialize", table("processId", &null, "rootUri", lsp_uri(""),
@@ -23,7 +24,29 @@ procedure lsp_init()
 end
 
 procedure lsp_uri(f)
-   return "file://" || lsp_dir || "/" || f
+   return lsp_root || "/" || f
+end
+
+#
+# The file:// uri of directory d, as ulsp writes one: a character that
+# is not plain in a uri is %XX, and a Windows path such as C:/dir has a
+# / before its drive letter, so it is file:///C%3A/dir.
+#
+procedure lsp_diruri(d)
+   local uri, c
+   static plain, hex
+   initial {
+      plain := &letters ++ &digits ++ '-._~/'
+      hex := "0123456789ABCDEF"
+      }
+   if d ? (any(&letters) & move(1) & =":") then d := "/" || d
+   uri := "file://"
+   d ? repeat {
+      uri ||:= (tab(many(plain)) | "")
+      c := ord(move(1)) | break
+      uri ||:= "%" || hex[c / 16 + 1] || hex[c % 16 + 1]
+      }
+   return uri
 end
 
 procedure lsp_request(meth, params)
@@ -96,8 +119,13 @@ end
 # Without pauses, ulsp reads them all from a file; with them, from a pipe
 # that a shell fills a part at a time, waiting at each pause.
 #
+# The command is written to a file that sh runs, so that it is the same
+# command on MS Windows, where system() would hand it to cmd.  The files
+# of messages are untranslated: a header ends in "\r\n\r\n", and
+# Content-Length counts bytes.
+#
 procedure lsp_run(name)
-   local infile, outfile, f, m, body, replies, len, s, ulsp, part, feed
+   local infile, outfile, f, m, body, replies, len, s, ulsp, part, feed, script
    lsp_request("shutdown", &null)
    lsp_notify("exit", &null)
    outfile := "local/" || name || ".lspout"
@@ -112,15 +140,14 @@ procedure lsp_run(name)
          # if ulsp is to be idle then; then run the command
          if type(m) == "list" then
             # Give up if ulsp never answers, so a server that did not
-            # start cannot leave the test running. No ">" in this
-            # command: system() treats one as its own redirection.
+            # start cannot leave the test running.
             feed ||:= "; n=0; until grep -qs '\"id\":" || m[2] || "[,}]' " || outfile ||
                       "; do n=`expr $n + 1`; " ||
                       "if [ $n -ge 30 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
                       "sleep 1; done; " || (if \m[3] then "sleep 1; " else "") ||
                       (\m[4] || "; " | "")
          infile := "local/" || name || "." || (part +:= 1) || ".lspin"
-         f := open(infile, "w") | stop("cannot write ", infile)
+         f := open(infile, "wu") | stop("cannot write ", infile)
          feed ||:= "cat " || infile
       }
       # a string is a message already in wire form
@@ -133,19 +160,22 @@ procedure lsp_run(name)
    }
    close(f)
    # ULSP names the server to test, e.g. an installed ulsp (see Makefile).
-   # system() takes > and 2> as its own redirections, so they stay at the
-   # end; what ulsp writes to standard error, such as why a message is
-   # not JSON, goes to local/name.lsperr.
+   # What ulsp writes to standard error, such as why a message is not
+   # JSON, goes to local/name.lsperr.
    ulsp := getenv("ULSP") | "../../bin/ulsp"
+   script := "local/" || name || ".sh"
+   f := open(script, "wu") | stop("cannot write ", script)
    if part = 1 then
-      system(ulsp || " --stdio --loglevel 0 < " || infile || " > " || outfile ||
-             " 2> local/" || name || ".lsperr")
+      write(f, ulsp, " --stdio --loglevel 0 < ", infile, " > ", outfile,
+            " 2> local/", name, ".lsperr")
    else
-      system("(" || feed || ") | " || ulsp || " --stdio --loglevel 0 > " || outfile ||
-             " 2> local/" || name || ".lsperr")
+      write(f, "(", feed, ") | ", ulsp, " --stdio --loglevel 0 > ", outfile,
+            " 2> local/", name, ".lsperr")
+   close(f)
+   system("sh " || script)
    if stat(outfile || ".timeout") then
       stop("ulsp: timed out waiting for a reply from ", ulsp)
-   f := open(outfile) | stop("cannot read ", outfile)
+   f := open(outfile, "ru") | stop("cannot read ", outfile)
    s := reads(f, -1) | ""
    close(f)
    *s > 0 | stop("no replies from ", ulsp)

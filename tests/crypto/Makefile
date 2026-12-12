@@ -5,7 +5,9 @@
 
 include ../Makedefs
 
-TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
+# tlsutil is a helper the TLS tests link, not a test, so it is not a target
+# and is not counted as skipped.
+TARGETS=$(filter-out tlsutil,$(patsubst %.icn,%,$(wildcard *.icn)))
 SKIP=
 IGNORE=
 TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname
@@ -19,8 +21,6 @@ ifneq ($(UCFEAT),)
 ifeq ($(findstring secure sockets layer encryption,$(UCFEAT)),)
 SKIP += $(TARGETS)
 else
-# Link-only helper, not a standalone test.
-SKIP += tlsutil
 # TLS echo tests need concurrent threads for the server harness.
 ifeq ($(findstring concurrent threads,$(UCFEAT)),)
 SKIP += $(TLS_TESTS)

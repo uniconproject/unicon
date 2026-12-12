@@ -3,6 +3,7 @@
 # SDL graphics on Linux runs them the same way, through SDL's X11 video
 # driver, all but fullscreen, which needs a window manager; with no
 # display it runs gl3d on SDL's offscreen driver, whose 3D needs EGL.
+# SDL graphics on macOS runs them on the Mac's display, all but fullscreen.
 # Haiku has neither X11 nor EGL, so its SDL builds skip the suite too.
 #
 # The tests open 3D windows, subwindows and 2D windows next to them and
@@ -17,6 +18,10 @@ UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
 
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
+# Homebrew's coreutils has it as gtimeout
+ifeq ($(TIMEOUT),)
+TIMEOUT := $(shell command -v gtimeout >/dev/null 2>&1 && echo gtimeout 120)
+endif
 
 # the tests in the order they run
 GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
@@ -36,6 +41,19 @@ TARGETS = gl3d
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 GLTESTS = $(filter-out fullscreen,$(GL3DTESTS))
 SDLENV = SDL_VIDEODRIVER=x11
+endif
+endif
+endif
+
+# SDL graphics on macOS draws on the Mac's own display, when the tests
+# are run in a session that has one, such as a terminal's.
+ifeq ($(TOS),Darwin)
+ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
+ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
+ifeq ($(shell launchctl managername 2>/dev/null),Aqua)
+TARGETS = $(filter-out fullscreen,$(GL3DTESTS))
+TEST_ENV = $(TIMEOUT)
+endif
 endif
 endif
 endif
@@ -63,7 +81,8 @@ endif
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
-	@echo "OpenGL tests need 3D graphics on X11 with a display or xvfb-run."
+	@echo "OpenGL tests need 3D graphics on X11 with a display or xvfb-run,"
+	@echo "or SDL graphics on a Mac's display."
 	@echo "SKIP: opengl tests"
 
 TARGETS = skip

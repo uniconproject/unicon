@@ -27,11 +27,11 @@ tester.u: data/tester.icn
 
 list_test FxPtTest: | tester.u
 
-# Package whose class pkgsuper.icn inherits from.
+# Package whose class pkgsuper.icn and pkgimport2.icn inherit from.
 superpkg.u: data/superpkg.icn
 	@$(UCI) -s -u -c $^
 
-pkgsuper: | superpkg.u
+pkgsuper pkgimport2: | superpkg.u
 
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc data/viewuse.icn

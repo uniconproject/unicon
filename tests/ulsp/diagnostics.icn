@@ -28,7 +28,8 @@ procedure main()
    setenv("LPATH", "/nonexistent/a;src/rel")
    lsp_open("incdir.icn", "$include \"defs.icn\"\nprocedure main()\n   write(ANSWER)\nend\n")
    lsp_open("increl.icn", "$include \"reldefs.icn\"\nprocedure main()\n   write(RELANSWER)\nend\n")
-   # the classes of a document stay out of the class database IDOLENV names
+   # IDOLENV names no class database any more: the classes of a document
+   # stay out of the one it names
    shared := lsp_dir || "/local/shared-uniclass"
    every remove(shared | shared || (".dir" | ".pag"))
    setenv("IDOLENV", shared)

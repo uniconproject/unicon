@@ -1,0 +1,15 @@
+procedure main()
+   local hypot, strlen, getenv, toupper
+   hypot := loadfunc("m", "hypot", "double hypot(double, double)")
+   strlen := loadfunc("c", "strlen", "size_t strlen(const char *s)")
+   getenv := loadfunc("c", "getenv", "char *getenv(const char *name)")
+   toupper := loadfunc("c", "toupper", "int (int)")
+
+   write(hypot(3, 4))
+   write(strlen("Unicon"), " ", strlen("يونيكون"))
+   setenv("GREETING", "hello")
+   write(getenv("GREETING") | "GREETING is not set")
+   write(getenv("NO_SUCH_VARIABLE") | "NO_SUCH_VARIABLE is not set")
+   write(char(toupper(ord("u"))))
+   write(image(hypot), " ", type(hypot))
+end

@@ -1,0 +1,26 @@
+procedure main()
+   local a, b
+   a := array(4, 250, "uint8_t")
+   a[2] := 7
+   every writes(" ", !a)
+   write("   ", type(a), " of ", *a)
+
+   &error := 3
+   (a[1] := 256) | write("a[1] := 256: error ", &errornumber, ", ", &errortext)
+   (a[1] := "x") | write("a[1] := \"x\": error ", &errornumber)
+   put(a, 1)     | write("put(a, 1): error ", &errornumber, ", ", &errortext)
+   &error := 0
+
+   b := a[2:4]                    # a section keeps the element type
+   &error := 1
+   (b[1] := -1) | write("b[1] := -1: error ", &errornumber)
+
+   b := a ||| a                   # a concatenation is an ordinary list
+   put(b, "anything")
+   write(*b, " elements in the list")
+
+   a := array(2, 18446744073709551615, "uint64_t")
+   write(a[1])
+   a := array(3, 0.1, "float")
+   write(a[1])
+end

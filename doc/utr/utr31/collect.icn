@@ -1,0 +1,18 @@
+# Collect while another thread sleeps for half a second in C.
+procedure main()
+   local nap, t, t0
+   nap := loadfunc("c", "usleep", "int usleep(unsigned int usec)")
+   t := thread nap(500000)
+   delay(50)
+   t0 := ms()
+   collect()
+   write("collect() waited ", if ms() - t0 < 100 then "under" else "over",
+         " 100 ms")
+   wait(t)
+end
+
+procedure ms()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end

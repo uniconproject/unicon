@@ -1,0 +1,24 @@
+procedure main()
+   local fopen, fputs, fclose, opendir, closedir, f, d
+   fopen := loadfunc("c", "fopen", "FILE *fopen(const char *, const char *)")
+   fputs := loadfunc("c", "fputs", "int fputs(const char *, FILE *)")
+   fclose := loadfunc("c", "fclose", "int fclose(FILE *)")
+   opendir := loadfunc("c", "opendir", "DIR *opendir(const char *)")
+   closedir := loadfunc("c", "closedir", "int closedir(DIR *)")
+
+   f := fopen("utr31.tmp", "w") | stop("cannot open the file")
+   write(type(f), " ", image(f))
+   fputs("written from C\n", f)
+   fclose(f)
+   write(read(open("utr31.tmp")))
+   remove("utr31.tmp")
+
+   if not fopen("/no/such/directory/file", "r") then
+      write("a NULL result fails")
+
+   d := opendir(".")
+   &error := 1
+   if not fclose(d) then
+      write("error ", &errornumber, ": ", &errortext)
+   closedir(d)
+end

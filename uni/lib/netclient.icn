@@ -120,7 +120,10 @@ class NetClient:Connectable:Error:SetFields(server, port, connection, sbuff, tim
          if *l = 0 then
             return error("Failed to select (timeout)")
       }
-      return sysread(connection, len) | error("EOF encountered")
+      else
+         ::select(connection) | return error("Failed to select:" || strerror())
+      # The connection is readable: ready() fails only at EOF.
+      return ::ready(connection, len) | error("EOF encountered")
    end
 
    #

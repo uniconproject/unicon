@@ -2761,6 +2761,15 @@ int getimage(dptr dp1, dptr dp2)
       record: {
          long size;
          /*
+          * o.A, o seen as its superclass A, is a record of the type
+          *  stubrec; its image is that of o.
+          */
+         if (BlkD(source,Record)->recdesc == (union block *)stubrec) {
+            tended struct descrip obj;
+            obj = BlkD(source,Record)->fields[0];
+            return getimage(&obj, dp2);
+            }
+         /*
           * Produce:
           *  "record name_m(n)" -- under construction
           * where n is the number of fields.

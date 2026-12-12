@@ -32,3 +32,6 @@ superpkg.u: data/superpkg.icn
 	@$(UCI) -s -u -c $^
 
 pkgsuper: | superpkg.u
+
+# The view comes in a file translated before the one that includes A.
+viewinc: UFLAGS += -o viewinc data/viewuse.icn

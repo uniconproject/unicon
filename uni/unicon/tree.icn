@@ -1178,8 +1178,29 @@ procedure iconc_view_nodes(n)
    i := 1
    if n.label == ("invoke" | "apply" | "Pdco0" | "Pdco1") &
       type(c := n.children[1]) == "treenode" & c.label == "field" then {
-      iconc_view_nodes(c.children[1])
-      i := 2
+      ee := c.children[1]
+      #
+      # e.A.m ! L and e.A.m{...}: take the view into a temporary, so
+      # that the receiver iconc passes again as self is a variable.
+      #
+      tt := &null
+      if type(ee) == "treenode" & ee.label == "field" &
+         type(ee.children[3]) == "token" & iconc_isclass(ee.children[3].s)
+      then tt := 1
+      iconc_view_nodes(ee)
+      every iconc_view_nodes(n.children[2 to *n.children])
+      if \tt then {
+         M := "__" || (tmpcount +:= 1)
+         tt := treenode(n.label, &null, n.children)
+         every type(m := !tt.children) == "treenode" & m.parent := tt
+         c.children[1] := M
+         n.label := "Paren"
+         n.children := ["(",
+            node("Paren", "(", node("assign", M, " := ", ee), ")"), " & ",
+            tt, ")"]
+         tt.parent := n
+         }
+      fail
       }
    else if n.label == "field" & type(c := n.children[3]) == "token" &
       iconc_isclass(c.s) then {
@@ -1220,27 +1241,49 @@ end
 
 #
 # iconc_cmdline_classes(argv) - note the classes declared in the source
-# files on the command line, so that e.A is seen as a view of e even
-# when A's file comes after e.A's.  Files they include are not read.
+# files on the command line, and in the files they $include, so that
+# e.A is seen as a view of e even when A's file comes after e.A's.
 #
 procedure iconc_cmdline_classes(argv)
-   local a, f, line, nm
+   local a
    iconc_cmdclasses := set()
    every a := !argv do {
       if a == "-x" then break
       if a[1] == "-" then next
       if not (map(a[-4:0]) == ".icn") then a ||:= ".icn"
-      f := open(a) | next
-      while line := read(f) do
-         line ? {
-            tab(many(' \t'))
+      iconc_scan_classes(a, set())
+      }
+end
+
+#
+# iconc_scan_classes(fname, seen) - add the classes declared in fname, and
+# in the files it includes, to iconc_cmdclasses.  An included file is
+# looked for as the preprocessor does: by name, then in the library paths.
+#
+procedure iconc_scan_classes(fname, seen)
+   local f, line, nm, inc
+   if member(seen, fname) then return
+   f := preproc_open(fname) | fail
+   insert(seen, fname)
+   while line := read(f) do
+      line ? {
+         tab(many(' \t'))
+         if ="$include" & tab(many(' \t')) then {
+            inc := (="\"" & tab(find("\""))) |
+                   tab(many(&letters ++ &digits ++ '_./-'))
+            if *inc > 0 then
+               every iconc_scan_classes(inc | (!lpaths_get() || "/" || inc),
+                                        seen) do break
+            }
+         else {
             if ="abstract" & any(' \t') then tab(many(' \t'))
             if ="class" & tab(many(' \t')) &
                nm := tab(many(&letters ++ &digits ++ '_')) then
                insert(iconc_cmdclasses, nm)
             }
-      close(f)
-      }
+         }
+   close(f)
+   return
 end
 
 #

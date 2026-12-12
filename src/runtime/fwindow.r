@@ -1421,7 +1421,7 @@ function{1} DrawString(argv[argc])
       double x, y, z;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
       int draw_code;
 
       OptWindow(w);
@@ -1937,7 +1937,7 @@ function{0,1} Font(argv[argc])
       char buf[MaxCvtLen];
       struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
 
       OptWindow(w);
 

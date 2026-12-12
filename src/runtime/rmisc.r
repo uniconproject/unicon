@@ -3182,6 +3182,7 @@ void varargs(dptr argp, int nargs, dptr rslt)
    {
    tended struct b_list *hp;
    tended struct b_lelem *bp; /* deref() can alloc, needs to be tended. */
+   tended struct descrip v;
    register word i;
 
    /*
@@ -3191,10 +3192,13 @@ void varargs(dptr argp, int nargs, dptr rslt)
    bp = Blk(hp->listhead, Lelem);
 
    /*
-    * Copy the arguments into the list
+    * Copy the arguments into the list.  A collection can move bp while
+    *  deref() waits for a shared table's lock, so deref into v.
     */
-   for (i = 0; i < nargs; i++)
-      deref(&argp[i], &bp->lslots[i]);
+   for (i = 0; i < nargs; i++) {
+      deref(&argp[i], &v);
+      bp->lslots[i] = v;
+      }
 
    rslt->dword = D_List;
    rslt->vword.bptr = (union block *) hp;

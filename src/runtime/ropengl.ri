@@ -2822,7 +2822,7 @@ int texture1(int width, int height, GLubyte *tex, int texmode)
  */
 int translate(wbp w, dptr argv, int i, dptr f)
 {
-   static dptr constr;
+   dptr constr = NULL;
    double coords[3];
    int j, nfields, draw_code;
    tended struct b_record *rp;
@@ -2868,7 +2868,7 @@ int rotate(wbp w, dptr argv, int i, dptr f)
 {
    int nfields, j, draw_code;
    double coords[4];
-   static dptr constr;
+   dptr constr = NULL;
    tended struct b_record *rp;
 
    if (!constr)
@@ -2912,7 +2912,7 @@ int scale(wbp w, dptr argv, int i, dptr f)
 {
    int nfields, j, draw_code;
    double coords[3];
-   static dptr constr;
+   dptr constr = NULL;
    tended struct b_record *rp;
 
    if (!constr)
@@ -3250,7 +3250,7 @@ void mkfont3d(char *s)
 int setmeshmode(wbp w, char* s)
 {
    int draw_code, t=0;
-   static dptr constr;
+   dptr constr = NULL;
    int nfields;
    tended struct b_record *rp;
    tended struct descrip f;

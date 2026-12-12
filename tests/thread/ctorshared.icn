@@ -1,0 +1,42 @@
+#
+# Objects of a class with a superclass made in several threads at once.
+# Each call of the constructor must leave the class's shared methods
+# alone, and every object must reach its superclass's methods.
+#
+class base(z)
+   method mb()
+      return z
+   end
+end
+
+class derived : base(x, y)
+   method ma()
+      return x + y
+   end
+end
+
+procedure maker(id)
+   local i, o, bad
+   <<@
+   every i := 1 to 2000 do {
+      o := derived(i, id, -i)
+      if not (o.ma() = i + id & o.mb() = -i & o.base.mb() = -i) then
+         bad := i
+      }
+   (\bad | "ok") @>>
+end
+
+procedure main()
+   local T, i, all
+   T := []
+   every i := 1 to 8 do
+      put(T, thread maker(i))
+   every i := 1 to *T do
+      "go" @>> T[i]
+   all := 1
+   every i := 1 to *T do
+      if (<<@ T[i]) ~=== "ok" then all := &null
+   every wait(!T)
+   write("objects made in threads reach their methods: ",
+         if \all then "ok" else "FAIL")
+end

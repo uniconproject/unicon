@@ -9,6 +9,13 @@
  */
 struct b_proc *stubrec;
 
+/*
+ * Switch to program p only when it is not the current one already:
+ * threads all reading fields of their own program's records must not
+ * all write the shared curpstate.
+ */
+#define FieldPState(p) if ((p) != curpstate) { ENTERPSTATE(p); }
+
 LibDcl(field,2,".")
    {
    register word fnum;
@@ -104,7 +111,7 @@ linearsearch:
          progtouse = curpstate;
 
       /* use the correct field table */
-      ENTERPSTATE(progtouse);
+      FieldPState(progtouse);
 #endif                                  /* MultiProgram */
 
 #ifdef FieldTableCompression
@@ -140,7 +147,7 @@ linearsearch:
 #endif                                  /* FieldTableCompression */
 
 #ifdef MultiProgram
-      ENTERPSTATE(thisprog);
+      FieldPState(thisprog);
 #endif                                  /* MultiProgram */
       }
 
@@ -194,7 +201,7 @@ linearsearch:
             }
          else {
 #ifdef MultiProgram
-            ENTERPSTATE(progtouse);
+            FieldPState(progtouse);
 #endif
 #ifdef FieldTableCompression
             fnum = FTAB(FO(IntVal(Arg2)) + (rd2->Proc.recnum - 1));
@@ -223,7 +230,7 @@ linearsearch:
 #endif                                  /* FieldTableCompression */
 
 #ifdef MultiProgram
-            ENTERPSTATE(thisprog);
+            FieldPState(thisprog);
 #endif
             }
          if (fnum < 0) {

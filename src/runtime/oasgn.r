@@ -639,7 +639,18 @@ int tvtbl_asgn(dptr dest, const dptr src)
          return Failed; /* should set runerr instead, or maybe syserr */
       }
 
-   Protect(te = alctelem(), return RunError);
+   /*
+    * Hold a shared table's lock from the lookup to the insert, so that
+    *  threads adding keys at the same time do not lose entries.  Take
+    *  the lock before allocating te: waiting for it lets a collection
+    *  run, and te is not tended.
+    */
+   MUTEX_LOCKBLK_CONTROLLED(Blk(bp->clink, Table), "T[k]:=v: lock table");
+   te = alctelem();
+   if (te == NULL) {
+      MUTEX_UNLOCKBLK(Blk(bp->clink, Table), "T[k]:=v: unlock table");
+      return RunError;
+      }
 
    /*
     * First see if reference is in the table; if it is, just update
@@ -671,6 +682,7 @@ int tvtbl_asgn(dptr dest, const dptr src)
       if (TooCrowded(tp))               /* grow hash table if now too full */
          hgrow((union block *)tp);
       }
+   MUTEX_UNLOCKBLK(Blk(bp->clink, Table), "T[k]:=v: unlock table");
    return Succeeded;
    }
 

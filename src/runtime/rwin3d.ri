@@ -95,36 +95,54 @@ stringint redraw3Dnames[] = {
    };
 
 /*
- *
+ * Build the constructor for 3D record type name and publish it in *dp.
+ * Two threads can ask for the same type before either has published it.
+ * Build it outside MTX_DR_TBL, which dynrecord() takes itself, then
+ * publish *dp under the lock, as posix_structor() does.  Readers check
+ * *dp under the lock too, so a thread that finds it set also sees its
+ * block.  Returns NULL if dynrecord() fails.
  */
 dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
 {
-   int i;
+   int i, built;
    struct descrip s;
    struct descrip fields[16];
-   if (is:null(*dp)) {
-      AsgnCStr(s, name);
-      AsgnCStr(fields[0], "name");
-      AsgnCStr(fields[1], "code");
-      if (nfields > 3) {
-         if (!strcmp(name,"gl_mark") || !strcmp(name, "gl_texture")) {
-           for(i=2; i < nfields; i++)
-              AsgnCStr(fields[i], a[i-2]);
-           }
-         else {
-           AsgnCStr(fields[2], "x");
-           AsgnCStr(fields[3], "y");
-           AsgnCStr(fields[4], "z");
-           for(i=5; i < nfields; i++)
-              AsgnCStr(fields[i], a[i-5]);
-           }
-         }
-      else if (nfields == 3)
-         AsgnCStr(fields[2], a[0]);
-      dp->dword = D_Proc;
-      dp->vword.bptr = (union block *)dynrecord(&s, fields, nfields);
+   struct b_proc *bp;
+
+   MUTEX_LOCKID(MTX_DR_TBL);
+   built = !is:null(*dp);
+   MUTEX_UNLOCKID(MTX_DR_TBL);
+   if (built)
+      return dp;
+
+   AsgnCStr(s, name);
+   AsgnCStr(fields[0], "name");
+   AsgnCStr(fields[1], "code");
+   if (nfields > 3) {
+      if (!strcmp(name,"gl_mark") || !strcmp(name, "gl_texture")) {
+        for(i=2; i < nfields; i++)
+           AsgnCStr(fields[i], a[i-2]);
+        }
+      else {
+        AsgnCStr(fields[2], "x");
+        AsgnCStr(fields[3], "y");
+        AsgnCStr(fields[4], "z");
+        for(i=5; i < nfields; i++)
+           AsgnCStr(fields[i], a[i-5]);
+        }
       }
-   return dp;
+   else if (nfields == 3)
+      AsgnCStr(fields[2], a[0]);
+   bp = (struct b_proc *)dynrecord(&s, fields, nfields);
+
+   MUTEX_LOCKID(MTX_DR_TBL);
+   if (is:null(*dp) && bp != NULL) {
+      dp->vword.bptr = (union block *)bp;
+      dp->dword = D_Proc;
+      }
+   built = !is:null(*dp);
+   MUTEX_UNLOCKID(MTX_DR_TBL);
+   return built ? dp : NULL;
 }
 
 

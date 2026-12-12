@@ -710,11 +710,17 @@ void f(dptr s, dptr d)
 #endif                                  /* Dbm */
                fatalerr(103, s);
                }
+         /*
+          * Another thread may be adding keys to a shared table.
+          */
+         MUTEX_LOCKBLK_CONTROLLED(Blk(Blk(bp,Tvtbl)->clink, Table),
+                                  "deref: lock table");
          ep = memb(bp->Tvtbl.clink,&(bp->Tvtbl.tref), bp->Tvtbl.hashnum, &res);
          if (res == 1)
             *d = Blk((*ep),Telem)->tval;                /* found; use value */
          else
             *d = Blk(Blk(bp,Tvtbl)->clink,Table)->defvalue;  /* use default */
+         MUTEX_UNLOCKBLK(Blk(Blk(bp,Tvtbl)->clink, Table), "deref: unlock table");
          }
 
       kywdint:

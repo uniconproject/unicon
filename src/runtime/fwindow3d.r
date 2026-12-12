@@ -27,7 +27,7 @@ function{1} DrawTorus(argv[argc])
       double r1, r2, x, y, z;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
       char bfmode;
 
       OptWindow(w);
@@ -95,7 +95,7 @@ function{1} DrawCube(argv[argc])
       double l, x, y, z;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
       char bfmode;
 
       OptWindow(w);
@@ -164,7 +164,7 @@ function{1} DrawSphere(argv[argc])
       double r, x, y, z;
       tended struct b_record *rp;
       tended struct descrip f;
-      static dptr constr;
+      dptr constr = NULL;
       char bfmode;
 
       OptWindow(w);
@@ -233,7 +233,7 @@ function{1} DrawCylinder(argv[argc])
       double r1, r2, h, x, y, z;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
       char bfmode;
 
       OptWindow(w);
@@ -301,7 +301,7 @@ function{1} DrawDisk(argv[argc])
       int warg = 0, i, nfields, draw_code;
       double r1, r2, a1, a2, x, y, z;
       tended struct descrip f;
-      static dptr constr;
+      dptr constr = NULL;
       tended struct b_record *rp;
       char bfmode;
 
@@ -520,7 +520,7 @@ function{1} PopMatrix(argv[argc])
       int warg = 0, nfields, i, draw_code;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
 
       OptWindow(w);
       EnsureWindow3D(w);
@@ -576,7 +576,7 @@ function{1} PushMatrix(argv[argc])
       int warg = 0,  nfields, draw_code;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
 
       OptWindow(w);
       EnsureWindow3D(w);
@@ -713,7 +713,7 @@ function{1} IdentityMatrix(argv[argc])
       int warg = 0, nfields, draw_code;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
 
       OptWindow(w);
       EnsureWindow3D(w);
@@ -759,7 +759,7 @@ function{1} MatrixMode(argv[argc])
       tended char* temp;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
 
       OptWindow(w);
       EnsureWindow3D(w);
@@ -820,7 +820,7 @@ function{1} Texture(argv[argc])
       tended char* tmp;
       tended struct descrip f;
       tended struct b_record *rp;
-      static dptr constr;
+      dptr constr = NULL;
       C_integer theTexture=-1;
 
       OptWindow(w);
@@ -1187,7 +1187,7 @@ function{1} WSection(argv[argc])
       tended struct descrip f;
       tended struct b_record *rp;
       tended char* tmp;
-      static dptr constr, constr2;
+      dptr constr = NULL, constr2 = NULL;
       /*
        * Section one is the outer most section.
        * every new nested section increment one

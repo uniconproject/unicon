@@ -1,0 +1,33 @@
+#
+# Record fields and methods read in several threads at once.  Under the
+# thread sanitizer this must report nothing: reading a field of one of
+# the program's own records changes no state that threads share.
+#
+record point(x, y)
+
+class counter(n)
+   method get()
+      return n
+   end
+end
+
+procedure reader(id)
+   local i, p, c, sum
+   sum := 0
+   p := point(id, -id)
+   c := counter(id)
+   every i := 1 to 5000 do
+      sum +:= p.x + p.y + c.get() + c.n
+   sum @>>
+end
+
+procedure main()
+   local T, i, sum
+   T := []
+   every i := 1 to 8 do
+      put(T, thread reader(i))
+   every i := 1 to *T do
+      if (<<@ T[i]) ~= 10000 * i then write("thread ", i, " read wrong values")
+   every wait(!T)
+   write("fields read in threads")
+end

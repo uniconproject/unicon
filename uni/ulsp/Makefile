@@ -16,7 +16,7 @@ export IPATH=$(UNI)/unidoc
 # the top of the source tree, for the runtime sources
 SRCTOP=$(srcdir)/../..
 
-.PHONY: all builtins check-builtins
+.PHONY: all builtins check-builtins deps
 
 all: $(prog)
 $(prog): $(OBJ)
@@ -26,18 +26,12 @@ $(prog): $(OBJ)
 jsonrpc-test: jsonrpc-test.u
 	$(UC) -o jsonrpc-test $<
 
-launch-lsp.u:launch-lsp.icn uri.u diagnostics.u file_handler.u database.u server.u completion.u signature.u \
-				 hover.u definition.u lsif.u symbols.u folding.u unifmt.u formatting.u scopes.u references.u
-lsif.u: lsif.icn database.u file_handler.u hover.u definition.u
+# deps.out is written by unidep; run make deps after changing which
+# symbols a file uses from the others.
+deps:
+	cd $(srcdir) && IPATH=$(abspath $(UNI)/unidoc) $(abspath $(UNIDEP)) $(SRC) -nb -f deps.out
 
-server.u:server.icn uri.u diagnostics.u references.u database.u completion.u file_handler.u signature.u hover.u definition.u \
-		   symbols.u folding.u formatting.u
-hover.u:hover.icn signature.u
-definition.u: definition.icn hover.u
-formatting.u: formatting.icn unifmt.u diagnostics.u
-scopes.u: scopes.icn unifmt.u formatting.u
-references.u: references.icn scopes.u
-file_handler.u: file_handler.icn scopes.u
+deps.out: ;
 
 # Regenerate unicon_built_in_functions.icn from the runtime sources, after a
 # built-in function is added or its description in src/runtime changes.
@@ -70,3 +64,5 @@ zip:
 
 clean:
 	$(RM) -f *.u $(prog) mkbuiltins uniclass*
+
+include $(srcdir)/deps.out

@@ -327,12 +327,14 @@ class FileArg(file,
                #
                # Neither of these two circumstances apply if the absolute ref
 	       # refers to something else in this file's package.
+               # The parser gives pack::sym as packageref(pack, sym), and
+               # ::sym as packageref(&null, sym).
                "packageref" : {
-                  if *node.children = 3 then {
+                  if \node.children[1] then {
                      if (parsed_program.package_name ~=== node.children[1].s) &
                         (t := symbol_table.get_table_for_package(node.children[1].s)) then {
-                        if member(t, node.children[3].s) then {
-                           si := t[node.children[3].s]
+                        if member(t, node.children[2].s) then {
+                           si := t[node.children[2].s]
                            if \si.filearg then {
                               if \debug then 
                                  write("creating dependency on absolute ",
@@ -344,10 +346,11 @@ class FileArg(file,
                      }
                   }
                }
-               "keyword" : {
+               # &name is a keyword, not a use of a symbol called name
+               "Keyword" : {
                }
                # Field references of the form a.b.c need special handling
-               "field" : {
+               "Field" : {
                   scopecheck_field(node, res1, res2, local_vars, self_vars)
                }
                default :
@@ -367,9 +370,10 @@ class FileArg(file,
 
    method scopecheck_field(node, res1, res2, local_vars, self_vars)
       local lhs, rhs
-      while type(node) == "treenode" & node.label === "field" do {
+      # The parser gives a.b as Field(a, b)
+      while type(node) == "treenode" & node.label === "Field" do {
          lhs := node.children[1]
-         rhs := node.children[3]
+         rhs := node.children[2]
 
          if type(rhs) == "token" then {
             if type(lhs) == "token" & lhs.s === "self" then {
@@ -428,7 +432,8 @@ class FileArg(file,
    end
 
    #
-   # Check whether the unused imports set is non-empty
+   # Warn when a file imports a package that it uses no symbol from.  This
+   # is not an error: an import also links every file of the package.
    #
    method check_for_unused_imports()
       local s, e
@@ -439,8 +444,8 @@ class FileArg(file,
          s ||:= e || ","
       }
       s[-1] := ""
-      err("File " || file ||
-	  " imports the following package(s) unnecessarily: " || s)
+      write(&errout, "Warning: file ", file,
+	    " uses no symbol from imported package(s): ", s)
    end
 
    #

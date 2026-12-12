@@ -61,8 +61,8 @@ union uffi_value {
 
 struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen);
 int uffi_prep(struct uffi_sig *sig);
-void uffi_call(struct uffi_sig *sig, union uffi_value *result,
-               union uffi_value *args);
+int uffi_call(struct uffi_sig *sig, union uffi_value *result,
+              union uffi_value *args);
 void uffi_free(struct uffi_sig *sig);
 int uffi_elemtype(char *type, struct uffi_type *t, char *errbuf,
                   int errlen);

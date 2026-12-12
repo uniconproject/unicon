@@ -4,7 +4,8 @@
  *
  *  uffi_parse() turns a prototype such as "double cos(double)" into a
  *  uffi_sig, uffi_prep() builds the libffi call data for it, and
- *  uffi_call() calls the function.  The runtime (src/runtime/fload.r)
+ *  uffi_call() calls the function and returns the errno it left.  The
+ *  runtime (src/runtime/fload.r)
  *  converts Unicon values to and from the uffi_value that each call
  *  takes and gives back.
  *
@@ -26,6 +27,7 @@
 #include <ctype.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <errno.h>
 
 #ifdef HAVE_LIBFFI
 /*
@@ -588,21 +590,27 @@ static void tocval(struct uffi_type *t, union uffi_value *v, union cval *c)
       }
    }
 
-void uffi_call(struct uffi_sig *sig, union uffi_value *result,
-               union uffi_value *args)
+/*
+ * uffi_call -- call the function.  errno is 0 going in, so the value
+ *  returned is what the function set, or 0.
+ */
+int uffi_call(struct uffi_sig *sig, union uffi_value *result,
+              union uffi_value *args)
    {
    union cval cv[UFFI_MAXARGS], rv;
    void *av[UFFI_MAXARGS];
    struct uffi_type *t = &sig->ret;
-   int i;
+   int i, err;
 
    for (i = 0; i < sig->nargs; i++) {
       tocval(&sig->args[i], &args[i], &cv[i]);
       av[i] = &cv[i];
       }
    memset(&rv, 0, sizeof(rv));
+   errno = 0;
    ffi_call(&((struct uffi_cif *)sig->cif)->cif, (void (*)(void))sig->fn,
             &rv, av);
+   err = errno;
 
    memset(result, 0, sizeof(*result));
    switch (t->kind) {
@@ -642,6 +650,7 @@ void uffi_call(struct uffi_sig *sig, union uffi_value *result,
       default:
          result->p = rv.p;
       }
+   return err;
    }
 
 #else                                   /* HAVE_LIBFFI */
@@ -651,10 +660,11 @@ int uffi_prep(struct uffi_sig *sig)
    return -1;
    }
 
-void uffi_call(struct uffi_sig *sig, union uffi_value *result,
-               union uffi_value *args)
+int uffi_call(struct uffi_sig *sig, union uffi_value *result,
+              union uffi_value *args)
    {
    memset(result, 0, sizeof(*result));
+   return 0;
    }
 
 #endif                                  /* HAVE_LIBFFI */

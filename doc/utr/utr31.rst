@@ -571,6 +571,33 @@ functions all use the loadfunc convention.
 Programs compiled by ``iconc`` link libffi, so the compiler
 packages depend on libffi's development files.
 
+.. _sec-errno:
+
+4.8 &errno
+----------
+
+After each call through a prototype, ``&errno`` holds the value
+the function left in C's ``errno``, or 0 if it set none;
+``errno`` is cleared immediately before the call. A call that
+fails, for example because of a NULL result, also sets it. In
+the interpreter the keyword is per thread; in a program compiled
+by ``iconc`` it is shared by all threads, as it is for the
+built-in functions that set it. As after a failed system call, a
+nonzero value also sets ``&errortext`` to the system's message,
+and ``&errornumber`` and ``&errorvalue`` then fail.
+
+.. code-block:: unicon
+
+   strtol := loadfunc("c", "strtol",
+                      "long strtol(const char *, void *, int)")
+   n := strtol("99999999999999999999", &null, 10)
+   e := &errno            # ERANGE: the number is too big for a long
+   write(&errortext)      # Numerical result out of range
+
+Every call through a prototype overwrites ``&errno``, so a
+program saves it before calling another C function, including
+one that only retrieves the value of ``ERANGE`` for comparison.
+
 .. _sec-arrays:
 
 5. Arrays
@@ -2089,7 +2116,7 @@ and ``memset()`` writes far past the end of the array:
 12.1 The test suite
 -------------------
 
-The interface has 18 test programs with expected output. They
+The interface has 19 test programs with expected output. They
 use a common test library and are skipped, with a message, in a
 build without the interface.
 
@@ -2114,6 +2141,8 @@ build without the interface.
      - other threads collect during a call; a held array gives error 220; arrays made by ``list()`` are copied back
    * - ``ffithreads``
      - four threads call the same bound functions
+   * - ``ffierrno``
+     - ``&errno`` after calls that set ``errno``, leave it alone, and fail
    * - ``ffilibc``
      - glibc and libm by file name, ``FILE *`` (Linux only)
    * - ``ffibare``, ``ffidotted``
@@ -2142,7 +2171,7 @@ lists; ``arrayq`` covers the message queue operators on arrays.
 12.2 Platforms
 --------------
 
-The 18 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
+The 19 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
 the distribution) under the interpreter and under the compiler
 (``unicon -C -fa``). The six example programs were built and run
 on the same system; their output appears in

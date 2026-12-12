@@ -1079,7 +1079,7 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    char *held[UFFI_MAXARGS];
    struct uffi_type *t;
    tended struct descrip d;
-   int i, status = 0;
+   int i, cerr, status = 0;
    word n;
 
    for (i = 0; i < sig->nargs; i++) {
@@ -1240,9 +1240,22 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
     */
    rtout_set(RtoutCall);
    DEC_NARTHREADS;
-   uffi_call(sig, &rv, av);
+   cerr = uffi_call(sig, &rv, av);
    INC_NARTHREADS_CONTROLLED;
    rtout_set(0);
+
+#ifdef PosixFns
+   /*
+    * &errno is what the function left in errno, or 0.  A nonzero
+    * value also sets &errortext, as a failed system call does.
+    */
+   if (cerr != 0)
+      set_syserrortext(cerr);
+   else {
+      CURTSTATE();
+      IntVal(amperErrno) = 0;
+      }
+#endif                                  /* PosixFns */
 
 #ifdef Arrays
    for (i = 0; i < sig->nargs; i++)

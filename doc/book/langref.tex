@@ -407,11 +407,14 @@ logarithms, 2.7182818...
 
 \noindent
 \texttt{\&errno} is the platform-specific error code for the previous
-failed system call, if there was one. The two error keywords stay in
+failed system call, if there was one. After a call through a C
+prototype (see \texttt{loadfunc()}), it is the value that the C
+function left in \texttt{errno}, or 0. The two error keywords stay in
 step with \texttt{\&errortext}: a run-time error, or a function that
 fails with its own message, sets \texttt{\&errno} to 0, and after a
-failed system call \texttt{\&errornumber} and \texttt{\&errorvalue}
-fail.
+failed system call, or a C call that leaves a nonzero
+\texttt{errno}, \texttt{\&errortext} is the system's message and
+\texttt{\&errornumber} and \texttt{\&errorvalue} fail.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -2774,7 +2777,8 @@ matches and copied in and back otherwise (\texttt{const} skips the
 copy back); any other pointer is an external value tagged with its
 type, and \&null passes NULL (a NULL result fails). Missing arguments
 are \&null and extra ones are ignored. A prototype that cannot be used
-is error 205, and \&errortext says why. Other threads
+is error 205, and \&errortext says why. After each call, \&errno is
+what the function left in C's \texttt{errno}, or 0 if it left none. Other threads
 run and collect garbage during the call; arrays outside the block
 region (see \texttt{array()}) are passed in place and cannot become
 lists until the call returns, and other arrays get a copy. A prototype

@@ -1110,11 +1110,17 @@ procedure cblock_compile()
       else if /runtime & \uname == ("Linux" | "FreeBSD" | "NetBSD" |
                                   "DragonFly") then
          cmd ||:= " -Wl,-z,defs"
+      # Haiku: Unicon is built with positive errno values, so the C sees
+      # the same numbers as &errno (and links the mapper, as below)
+      if \uname == "Haiku" then
+         cmd ||:= " -DB_USE_POSITIVE_POSIX_ERRORS"
       cmd ||:= " -o " || quotes(out) || " " || quotes(cfile)
       every cmd ||:= " " || quotes(!sort(preproc_cfiles))
       # the libraries that the file's $C blocks name, such as "z"
       every cmd ||:= " -l" || quotes(!sort(preproc_clibs))
       cmd ||:= " -lm"
+      if \uname == "Haiku" then
+         cmd ||:= " -lposix_error_mapper"
       }
    # #include "file" in the C finds files beside the source file
    every cmd ||:= " -I" || quotes(!preproc_cdirs)

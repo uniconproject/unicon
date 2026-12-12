@@ -139,14 +139,14 @@ end
 #
 # Preprocesses a file, generating output lines.
 #
-procedure preprocessor(fname,predefined_syms)
+procedure preprocessor(fname,predefined_syms,srcname)
     local line, result, tmppos
     static nonpunctuation
     initial {
         nonpunctuation := &letters ++ &digits ++ ' \t\f\r'
     }
 
-    preproc_new(fname,predefined_syms) | fail
+    preproc_new(fname,predefined_syms,srcname) | fail
 
     while line := preproc_read() do line ? {
         preproc_space()
@@ -204,7 +204,7 @@ end
 #
 # a_Initializes the preprocessor "object".
 #
-procedure preproc_new(fname,predefined_syms)
+procedure preproc_new(fname,predefined_syms,srcname)
    preproc_open_failed := &null
    if type(fname) == "list" then {
       preproc_file := fname
@@ -228,7 +228,9 @@ procedure preproc_new(fname,predefined_syms)
          }
 
       preproc_include_set := set([fname])
-      preproc_filename := preproc_include_name := fname
+      # srcname, if given, is the name to report for fname
+      preproc_include_name := fname
+      preproc_filename := \srcname | fname
       preproc_dir := preproc_dirname(fname)
       }
    preproc_sym_table := copy(\predefined_syms) |table()

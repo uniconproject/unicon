@@ -110,6 +110,8 @@ pplist[] = {
    { 0,         0       }};
 
 static infile nofile;                   /* ancestor of all files; all zero */
+
+int pp_plainname = 0;                   /* nz: main file goes by its name alone */
 static infile *curfile;                 /* pointer to current entry */
 
 static buffer *bstack;                  /* stack of pending buffers */
@@ -202,6 +204,8 @@ static int ppopen(char *fname, int m4)
       if (strchr(DirEnd, *p))
          q = p + 1;
    *q = '\0';
+   if (pp_plainname && curfile == &nofile)
+      strcpy(fs->fname, fname + (q - fs->dir));
    }
    fs->lno = 0;
    fs->m4flag = m4;

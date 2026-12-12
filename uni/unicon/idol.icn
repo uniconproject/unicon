@@ -16,6 +16,7 @@ link getpaths
 global fin,fout,fLine,alpha,alphadot,white,nonwhite,nonalpha,reserved
 global classes,comp,exec,strict,links,imports,loud,compiles,ct,tmpcount
 global yyfilename, iconc_import
+global dbname   # with -c -o: the source name for the class database
 
 # Class specs queued by WriteSpec and written by flush_uniclass.
 global pending_class_specs
@@ -37,8 +38,8 @@ procedure flush_uniclass()
       }
    if /thePackage & (not (*\pending_class_specs > 0)) then
       return
-   f := uniclass_open(env, "d") |
-      stop("can't open class database ", image(env))
+   f := uniclass_open((\envdir | "") || env, "d") |
+      stop("can't open class database ", image((\envdir | "") || env))
    every spec := !\pending_class_specs do {
       insert(f, spec[1], spec[2]) |
          stop("...insert fails on ", image(spec[1]), " value of size ", *spec[2])
@@ -207,6 +208,7 @@ class Package : declaration(files, dir, classes)
    end
    method insertfname(filename)
       /files := idTaque(":")
+      filename := dbfilename(filename)
       if files.insert(filename) then {
          iwrite(filename, " is added to package ", name)
          }
@@ -259,7 +261,7 @@ class Package : declaration(files, dir, classes)
    method writespec()
    local f
    if \iconc_import then return
-   f := uniclass_open(env, "d") |
+   f := uniclass_open((\envdir | "") || env, "d") |
       stop("can't write package spec for ", image(name))
    write_into(f)
    close(f)
@@ -446,7 +448,7 @@ class Class : declaration (supers,
     if \iconc_import then return # Do not write anything during the iconc import phase
 
     nam := self.name
-    s := yyfilename || "\nclass " || nam
+    s := dbfilename(yyfilename) || "\nclass " || nam
     if *(superstr := self.supers$String()) > 0 then {
        s ||:= " : "; s ||:= superstr
        }
@@ -1107,6 +1109,15 @@ procedure fetchspec(name)
       # throw away initial "." and trailing "/"
       if basedir[-1] == ("\\"|"/") then basedir := basedir[2:-1]
       }
+   # with -c -o, the class database is beside the ucode
+   if basedir == "." & \envdir &
+      (f := uniclass_open(envdir || env, "dr")) then {
+      if s := fetch(f, name) then {
+         close(f)
+         return db_entry(envdir[1:-1], s)
+         }
+      close(f)
+      }
    if f := uniclass_open(basedir || "/" || env,"dr") then {
       if s := fetch(f, name) then {
          close(f)
@@ -1461,4 +1472,18 @@ procedure dehtml(line)
       }
 
    return rv
+end
+
+#
+# dbfilename(s): the file name as the class database keeps it. With -c -o
+# it is the name of the ucode's source; with -N it has no directory, as
+# the ucode is written where unicon runs and not beside the source.
+# Otherwise it is the name given, which iconc uses to find the source.
+#
+global plainnames   # -N, in unicon.icn
+
+procedure dbfilename(s)
+   if \dbname then return dbname
+   if \plainnames then return plainname(s)
+   return s
 end

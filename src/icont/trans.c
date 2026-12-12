@@ -61,6 +61,7 @@ int trans(char **ifiles)
    }
 
 extern char *pofile;
+extern char *cofile;
 /*
  * translate one file.
  */
@@ -69,6 +70,7 @@ static void trans1(char *filename)
    char oname1[MaxFileName];    /* buffer for constructing file name */
    char oname2[MaxFileName];    /* buffer for constructing file name */
    char oname3[MaxFileName];    /* buffer for constructing file name */
+   char *uname, *udir;          /* the ucode name, and its directory */
 
    __merr_errors = 0;                   /* reset error counts */
    nocode = 0;                  /* allow code generation */
@@ -89,6 +91,19 @@ static void trans1(char *filename)
 
    report(filename);
 
+   /*
+    * The ucode goes in the target directory and is named after the
+    * source, unless -c -o named it.
+    */
+   if (cofile != NULL) {
+      uname = cofile;
+      udir = NULL;
+      }
+   else {
+      uname = filename;
+      udir = TargetDir;
+      }
+
    if (pponly) {
       ppecho();
       return;
@@ -99,7 +114,7 @@ static void trans1(char *filename)
     *  Write the ucode version number to the .u2 file.
     */
 
-   makename(oname1, TargetDir, filename, U1Suffix);
+   makename(oname1, udir, uname, U1Suffix);
 
 #if MVS || VM
 /*
@@ -122,7 +137,7 @@ static void trans1(char *filename)
    if (codefile == NULL)
       quitf("cannot create %s", oname1);
 
-   makename(oname2, TargetDir, filename, U2Suffix);
+   makename(oname2, udir, uname, U2Suffix);
 
 #if MVS || VM
    globfile = fopen(oname2, WriteBinary);
@@ -155,7 +170,7 @@ static void trans1(char *filename)
    else {
       FILE *ftemp;
       int c;
-      makename(oname3, TargetDir, filename, USuffix);
+      makename(oname3, udir, uname, USuffix);
       /*
        * rename the .u2 file to be .u; append a control L and then the .u1.
        * If rename fails, copy and delete the old fashioned way.

@@ -2,46 +2,55 @@ TOPDIR=..
 
 default: all
 
+# Each directory's make runs on its own, so "make -j" builds the
+# directories below side by side. A directory waits for the ones whose
+# class database (uniclass.*) and ucode it imports or links.
+UNI_PARALLEL=1
+
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-.PHONY: all unicon lib xml gui
+NOGRAPHICS=udb parser progs unidep util unidoc uscribe uflex ulsp
 
-all: nographics $(GRAPHICS)  $(UDBTOOLS)
+.PHONY: all unicon lib xml gui 3d ui ivib nographics graphics \
+	udbtools uniprogs $(NOGRAPHICS)
+
+# graphics is first so that gui, which the long ivib link waits for, is
+# among the first directories a parallel make starts.
+all: $(GRAPHICS) nographics $(UDBTOOLS)
 
 unicon:
-	cd unicon; $(MAKE)
+	$(MAKE) -C unicon
 
 lib: unicon
-	cd lib; $(MAKE)
+	$(MAKE) -C lib
 
-xml: lib
-	cd xml; $(MAKE)
+xml gui 3d udb parser util uscribe uflex: lib
+	$(MAKE) -C $@
 
-nographics: xml
-	cd udb; $(MAKE)
-	cd parser; $(MAKE)
-	cd progs; $(MAKE)
-	cd unidep; $(MAKE)
-	cd util; $(MAKE)
-	cd unidoc; $(MAKE)
-	cd uscribe; $(MAKE)
-	cd uflex; $(MAKE)
-	cd ulsp; $(MAKE)
+progs: xml
+	$(MAKE) -C progs
 
-udbtools:
-	cd udb; $(MAKE) tools
+unidep unidoc: parser
+	$(MAKE) -C $@
 
-uniprogs:
-	cd progs; $(MAKE)
+ulsp: unidoc
+	$(MAKE) -C ulsp
 
-gui: nographics
-	cd gui; $(MAKE)
+nographics: xml $(NOGRAPHICS)
 
-graphics: gui
-	cd ide; $(MAKE)
-	cd 3d; $(MAKE)
+# udb/lib is built by udb, too.
+udbtools: udb
+	$(MAKE) -C udb tools
+
+uniprogs: progs
+
+# ide builds ui here and ivib in ide/ivib; neither uses the other.
+ui ivib: gui
+	$(MAKE) -C ide $@
+
+graphics: ui ivib 3d
 
 # clean, Clean, and Pure remove what this tree built, including copies
 # installed under bin/. Configure output is not here.

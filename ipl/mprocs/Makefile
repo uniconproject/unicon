@@ -1,4 +1,6 @@
 TOPDIR = ../..
+# icont translates each file on its own: no class database is shared.
+UNI_PARALLEL=1
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 

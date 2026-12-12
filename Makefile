@@ -23,9 +23,7 @@ LPATH=
 unicwd=`basename \`pwd\``
 
 
-default_target: allsrc
-	$(MAKE) -C $(TOPDIR)/ipl/lib
-	$(MAKE) -C $(TOPDIR)/uni
+default_target: allsrc uni
 	@if test -n "$(PLUGINS)"; then $(MAKE) -C $(TOPDIR)/plugins; fi
 	@if test -n "$(PGO)"; then $(MAKE) pgo; fi
 	$(MAKE) docrule
@@ -37,7 +35,8 @@ default_target: allsrc
 	@cat unicon-features.log
 	@echo "add $(shell cd $(TOPDIR) && pwd)/bin to your path or do \"make install\" to install Unicon on your system"
 
-.PHONY: plugins update_rev doc config help seed-makedefs-uni pgo
+.PHONY: plugins update_rev doc config help seed-makedefs-uni pgo \
+	allsrc srcbase ipllib uni
 
 # Optional $(wildcard config.status): do not require config.status before it exists
 # (e.g. debian/rules clean / dh_auto_clean runs make distclean without configuring).
@@ -91,8 +90,21 @@ help:
 
 All:	Icont Ilib Ibin
 
-allsrc: Makedefs update_rev
-	$(MAKE) -C $(TOPDIR)/src
+# src is built in two steps so that "make -j" can build ipl and uni, which
+# need only the first, beside the second, the compiler.
+SRCBASE=Icont iyacc $(WICONXTARGET) $(WICONTTARGET)
+
+srcbase: Makedefs update_rev
+	$(MAKE) -C $(TOPDIR)/src $(SRCBASE)
+
+allsrc: srcbase
+	@if test -n "$(ICONCTARGET)"; then $(MAKE) -C $(TOPDIR)/src Iconc-only; fi
+
+ipllib: srcbase
+	$(MAKE) -C $(TOPDIR)/ipl/lib
+
+uni: ipllib
+	$(MAKE) -C $(TOPDIR)/uni
 
 
 ##################################################################

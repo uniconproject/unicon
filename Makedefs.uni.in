@@ -50,7 +50,12 @@ UFLAGS=-s
 %.u: %.icn
 	$(UNICON) $(UFLAGS) -c $<
 
+# The unicon compiles of one directory share its class database
+# (uniclass.*) and run one at a time. A makefile whose targets are safe
+# to run side by side sets UNI_PARALLEL before it includes this file.
+ifndef UNI_PARALLEL
 .NOTPARALLEL:
+endif
 
 WUNICONTARGET=@WUNICONTARGET@
 ICONXEXE=@ICONXEXE@

@@ -48,5 +48,15 @@ data/linkrelsub.u: $(DATA)/linkrelsub.icn
 
 linkrel: | data/linkrelsub.u
 
+# linkcwd links the linkcwdsub.u of the current directory, and not the
+# half-written linkcwdsub.u1 of a directory of IPATH.
+linkcwdsub.u: $(DATA)/linkcwdsub.icn
+	@mkdir -p local/linkcwd.d && echo version > local/linkcwd.d/linkcwdsub.u1
+	@$(UCI) -s -u -c $^
+
+linkcwd: | linkcwdsub.u
+linkcwd: export IPATH = $(abspath local/linkcwd.d)
+linkcwd: export LPATH = $(abspath $(DATA))
+
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn

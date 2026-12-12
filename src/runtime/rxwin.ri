@@ -1417,6 +1417,11 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
 #ifdef Graphics3D
    wc->is_3D = ws->is_3D = is_3d;
    if (is_3d) {
+      /* the defaults come first: the attributes below change them */
+      if (init_3dcontext(wc) == Failed) {
+         *err_index = -2;
+         return NULL;
+         }
       /* create an empty list for list of function calls */
       if (create_display_list(w, 40000) == Failed) {
          *err_index = -2;

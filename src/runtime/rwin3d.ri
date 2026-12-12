@@ -666,7 +666,9 @@ int setfov(wbp w, char* s)
    gl_view_frustum(w, ws->width, ws->height);
    glMatrixMode(GL_MODELVIEW);
 #endif                                  /* HAVE_LIBGL */
-   redraw3D(w);
+   /* with buffer=on, the next Refresh() shows the new view */
+   if (w->context->buffermode == IMMEDIATE3D)
+      redraw3D(w);
    return Succeeded;
 }
 

@@ -831,6 +831,7 @@ int checkOpenConsole( FILE *w, char *s );
       int copy_3dcontext(wcp wc, wcp rv);
       void makecurrent(wbp w);
       int make_enough_texture_space(wdp wc);
+      void normals_follow_matrix(void);
       int popmatrix();
       int pushmatrix();
       int pushmatrix_rd(wbp w, dptr f);

@@ -1132,6 +1132,7 @@ function{1} MultMatrix(argv[argc])
       c_put(&(w->window->funclist), &f);
 #if HAVE_LIBGL
       glMultMatrixd((GLdouble *)ap->a);
+      normals_follow_matrix();
 #endif                                  /* HAVE_LIBGL */
       return f;
       }

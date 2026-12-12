@@ -7,6 +7,12 @@ default: all
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs
 
+# The C files urtt writes here name the headers by their path from the
+# source directory ("../h/...").
+ifneq ($(srcdir),.)
+CPPFLAGS += -I$(srcdir)
+endif
+
 # Parallel gcc in urtt: only pass -j N when known. Else omit -j so urtt uses MAKEFLAGS/RTT_JOBS (never force -j 1).
 # Parent may export RTT_CC_JOBS (see src/Makefile). ?= keeps an env export from a parallel top-level make.
 RTT_CC_JOBS ?= $(patsubst -j%,%,$(filter -j%,$(MAKEFLAGS)))
@@ -29,7 +35,7 @@ GRAPHICSRI = rxwin.ri rmswin.ri rsdlwin.ri rwin3d.ri ropengl.ri rd3d.ri
 all:	interp_all comp_all
 
 update_rev:
-	@../../config/scripts/version.sh
+	@UNICON_TOP_BUILDDIR=$(UNICON_TOP_BUILDDIR) $(TOPDIR)/config/scripts/version.sh
 
 ####################################################################
 #
@@ -129,8 +135,8 @@ endif
 
 # prepare the icon for the executables
 icon.$(O):
-	$(CP) -u ../../config/win32/gcc/icon.rc .
-	$(CP) -u ../../config/win32/gcc/unicon.ico .
+	$(CP) -u $(TOPDIR)/config/win32/gcc/icon.rc .
+	$(CP) -u $(TOPDIR)/config/win32/gcc/unicon.ico .
 	windres $(RCFLAGS) icon.rc icon.$(O)
 
 # urtt's preprocessor does not see $(CPPFLAGS); pass -I so config.h finds auto.h (iconx and iconc).
@@ -152,7 +158,7 @@ xfwindow3d.$(O): fwindow3d.r $(HDRS) $(GRAPHICSHDRS)
 xinterp.$(O): CFLAGS += $(INTERP_CFLAGS)
 
 xkeyword.$(O): keyword.r $(HDRS) ../h/feature.h ../h/revision.h
-	$(SLNT)$(RTT) $(RTT_JFLAG) $(NTCONSOLE) -x -I$(dir $(AUTO_H)) keyword.r
+	$(SLNT)$(RTT) $(RTT_JFLAG) $(NTCONSOLE) -x -I$(dir $(AUTO_H)) $<
 	$(SLNT)$(CC) $(NTCONSOLE) $(CPPFLAGS) $(CFLAGS) $(PGO_CFLAGS) -c xkeyword.c
 	$(SLNT)$(RM) xkeyword.c
 
@@ -201,7 +207,8 @@ rt.a: ../../rt/lib/libucommon.a ../../rt/lib/libgdbm.a ../../rt/lib/libtp.a ../.
 compiler-rtl-stamp: $(RTL_BATCH_DEPS)
 	$(CMNT)	@echo "   [ICONC RTT batch] $(RTLSRC)"
 	$(RM) rt.db $(RTL_COBJS)
-	$(SLNT)$(RTT) $(RTT_JFLAG) $(DASHS) $(WCONSOLE) -I$(dir $(AUTO_H)) -c -H "$(CC)" -O "$(CFLAGS) $(CPPFLAGS)" $(RTLSRC)
+	$(SLNT)$(RTT) $(RTT_JFLAG) $(DASHS) $(WCONSOLE) -I$(dir $(AUTO_H)) -c -H "$(CC)" -O "$(CFLAGS) $(CPPFLAGS)" $(filter %.r,$^)
+
 	@touch compiler-rtl-stamp
 
 # Objects come from the stamp recipe; if you delete a single $(RTL_COBJS) by hand,

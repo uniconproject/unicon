@@ -18,21 +18,21 @@ LIBFILES= ../lib/unilex.u ../lib/tree.u ../lib/preproce.u
 
 all: unicon $(WUNICONTARGET)
 unicon $(UNICONEXE): nocc.icn $(U) $(LIBFILES)
-	$(ICONT) $(U)
+	$(ICONT) -o unicon$(EXE) $(filter-out ../lib/%,$(filter %.u,$^))
 	$(CP) unicon$(EXE) $(BIN)
 
 # A windows-specific build option
 wunicon $(WUNICONEXE): nocc.icn $(U)
-	$(ICONT) -G -o wunicon$(EXE) $(U)
+	$(ICONT) -G -o wunicon$(EXE) $(filter %.u,$^)
 	$(CP) wunicon$(EXE) $(BIN)
 
 %.u: %.icn
 
 unicon.u : unicon.icn
-	$(ICONT) $(UFLAGS) -c unicon
+	$(ICONT) $(UFLAGS) -c $<
 
 nocc.u : nocc.icn nocchelper$(EXE)
-	$(ICONT) $(UFLAGS) -c nocc
+	$(ICONT) $(UFLAGS) -c $<
 
 nocc.icn : nocchelper$(EXE)
 	./nocchelper$(EXE) > nocc.icn
@@ -45,31 +45,31 @@ nocchelper$(EXE) : nocchelper.c
 	$(CP) unilex.u ../lib
 
 unilex.u : unilex.icn ytab_h.icn
-	$(ICONT) $(UFLAGS) -c unilex
+	$(ICONT) $(UFLAGS) -c $<
 
 main.u: main.icn
-	$(ICONT) $(UFLAGS) -c main
+	$(ICONT) $(UFLAGS) -c $<
 
 ../lib/tree.u: tree.u
 	$(CP) tree.u ../lib
 
 tree.u : tree.icn
-	$(ICONT) $(UFLAGS) -c tree
+	$(ICONT) $(UFLAGS) -c $<
 
 tokens.u : tokens.icn ytab_h.icn
-	$(ICONT) $(UFLAGS) -c tokens
+	$(ICONT) $(UFLAGS) -c $<
 
 ../lib/preproce.u: preproce.u
 	$(CP) preproce.u ../lib
 
 preproce.u : preproce.icn
-	$(ICONT) $(UFLAGS) -c preproce
+	$(ICONT) $(UFLAGS) -c $<
 
 cfy.u : cfy.icn
-	$(ICONT) $(UFLAGS) -c cfy
+	$(ICONT) $(UFLAGS) -c $<
 
 ca.u : ca.icn
-	$(ICONT) $(UFLAGS) -c ca
+	$(ICONT) $(UFLAGS) -c $<
 
 deps.u : deps.icn ytab_h.icn
 	$(ICONT) $(UFLAGS) -c $<
@@ -101,14 +101,14 @@ deps.u : deps.icn ytab_h.icn
 #	./merr -u unicon
 
 yyerror.u: yyerror.icn
-	$(ICONT) -c yyerror
+	$(ICONT) -c $<
 
 # Uncomment if you modify idol.icn
 #idol.u: idol.icn
 #	$(UNICON) -c idol
 
 unix.u: unix.icn
-	$(ICONT) $(UFLAGS) -c unix
+	$(ICONT) $(UFLAGS) -c $<
 
 #
 # Don't clean everything, we need some .u files for bootstrapping.

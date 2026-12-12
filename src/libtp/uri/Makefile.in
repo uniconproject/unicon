@@ -10,7 +10,7 @@ include $(UNICON_TOP_BUILDDIR)/Makedefs
 RM = rm -f
 AR = ar
 RANLIB = ranlib
-SHTOOL = ../shtool/shtool
+SHTOOL = $(srcdir)/../shtool/shtool
 
 DEFINES = -DHAVE_CONFIG_H -D_LIBTP_
 

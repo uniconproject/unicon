@@ -25,7 +25,8 @@ class LSPDB(
    keywords,                     # List containing all keywords
    preprocessors,                # List containing all preprocessors
    dir_list,
-   unicon_dir
+   unicon_dir,                   # Unicon directory with the built files
+   source_dir                    # Unicon directory with the sources
    )
 
 
@@ -74,7 +75,7 @@ class LSPDB(
       local idoc, dirPath, source_table, source_file, _procedure, param_in_procedure, paramName, paramType, paramDef
       idoc := UniAll()
 
-      dirPath := unicon_dir
+      dirPath := source_dir
 
       dirPath ||:= "uni/ulsp/unicon_built_in_functions.icn"
 
@@ -118,8 +119,13 @@ class LSPDB(
          if not (dir == ("." | "")) then
             put(db_paths, dir)
 
+      # Out of tree, the sources of the libraries are in the source tree.
+      every dir := !lpaths_get() do
+         if not (dir == ("." | "")) & not (dir == !db_paths) then
+            put(db_paths, dir)
+
       if \unicon_dir then
-         put(db_paths, unicon_dir || "ipl/procs", unicon_dir || "uni/unidoc")
+         put(db_paths, source_dir || "ipl/procs", source_dir || "uni/unidoc")
 
       Logger.debug1_kind("db", "Looking in unicon paths")
       every dir := !db_paths do {
@@ -128,7 +134,7 @@ class LSPDB(
          Logger.debug2_kind("db:path", "Processing ", dir)
          build_by_path(dir)
       }
-      put(dir_list, unicon_dir || "uni/ulsp")
+      put(dir_list, source_dir || "uni/ulsp")
    end
 
    method build_by_path(path)
@@ -260,6 +266,7 @@ class LSPDB(
 
    initially
       unicon_dir := map(ulibprefix(), "\\", "/")
+      source_dir := map(usrcprefix() | ulibprefix(), "\\", "/")
 end
 
 #

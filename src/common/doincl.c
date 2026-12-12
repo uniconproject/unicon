@@ -1,12 +1,15 @@
 /*
  * doincl.c -- expand include directives (recursively)
  *
- *  Usage:  doinclude [-o outfile] filename...
+ *  Usage:  doinclude [-I dir] [-o outfile] filename...
  *
  *  Doinclude copies a C source file, expanding non-system include directives.
  *  For each line of the form
  *      #include "filename"
  *  the named file is interpolated; all other lines are copied verbatim.
+ *
+ *  A file that is not found beside the one that includes it is looked for
+ *  in the -I directory, where a build directory keeps its generated headers.
  *
  *  No error is generated if a file cannot be opened.
  */
@@ -20,6 +23,7 @@ void    doinclude       (char *fname);
 #define MAXPATH 4096    /* resolved #include "..." paths */
 
 FILE *outfile;          /* output file */
+char *incdir;           /* -I directory, or NULL */
 
 /*
  * Copy directory prefix of fname (through final '/') into dir, or "" if none.
@@ -56,6 +60,11 @@ int main(int argc, char *argv[])
    char *progname = argv[0];
 
    outfile = stdout;
+   if (argc > 3 && strcmp(argv[1], "-I") == 0) {
+      incdir = argv[2];
+      argv += 2;
+      argc -= 2;
+      }
    if (argc > 3 && strcmp(argv[1], "-o") == 0) {
       if ((outfile = fopen(argv[2], "w")) != NULL) {
          argv += 2;
@@ -67,7 +76,7 @@ int main(int argc, char *argv[])
          }
       }
    if (argc < 2) {
-      fprintf(stderr, "usage: %s [-o outfile] filename...\n", progname);
+      fprintf(stderr, "usage: %s [-I dir] [-o outfile] filename...\n", progname);
       exit(1);
       }
 
@@ -110,8 +119,20 @@ void doinclude(char *fname)
                           fname, dir, newname);
                   fprintf(outfile, "/* [file not found] */\n");
                   }
-               else
+               else {
+                  char altpath[MAXPATH];
+                  FILE *t = fopen(fullpath, "r");
+
+                  if (t == NULL && incdir != NULL) {   /* generated header? */
+                     snprintf(altpath, sizeof(altpath), "%s%s%s", incdir,
+                        incdir[strlen(incdir) - 1] == '/' ? "" : "/", newname);
+                     if ((t = fopen(altpath, "r")) != NULL)
+                        strcpy(fullpath, altpath);
+                     }
+                  if (t != NULL)
+                     fclose(t);
                   doinclude(fullpath);         /* relative to this file */
+                  }
                }
             }
          else

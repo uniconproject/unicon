@@ -27,6 +27,18 @@
 char patchpath[MaxPath+18] = "%PatchStringHere->";
 char uniroot[MaxPath+18] = "%PatchUnirotHere->";
 
+/*
+ * An out-of-tree build names its source tree, where the library sources
+ * and include files are; the binaries and ucode are in the build tree.
+ * make install patches it out of the libraries that iconc links, so that
+ * compiled programs do not carry it.
+ */
+#ifdef UniconSrcRoot
+char unisrcroot[MaxPath+18] = "%PatchUnisrcHere->" UniconSrcRoot;
+#else                                   /* UniconSrcRoot */
+char unisrcroot[MaxPath+18] = "%PatchUnisrcHere->";
+#endif                                  /* UniconSrcRoot */
+
 static char *findexe(char *name, char *buf, size_t len);
 char *findonpath(char *name, char *buf, size_t len);
 static char *followsym(char *name, char *buf, size_t len);
@@ -177,6 +189,29 @@ char *unirootfile(char *prog, char *mod) {
     return rv;
   }
   else return relfile(prog, mod);
+}
+
+/*
+ *  unisrcfile(mod) -- find related file in the source tree.
+ *
+ *  Like unirootfile(), but in the source tree of an out-of-tree build.
+ *  Fails (returns NULL) for an installed program, whose uniroot is
+ *  patched, for a program compiled with the installed libraries, and
+ *  for an in-tree build, which has no separate source tree.
+ */
+char *unisrcfile(char *mod) {
+  char *rv;
+  if (strlen(unisrcroot) <= 18 || strlen(uniroot) > 18)
+    return NULL;
+  mod += 6;                             /* drop the leading /../.. */
+  rv = malloc(strlen(unisrcroot+18) + strlen(mod) + 1);
+  if (rv == NULL) {
+     fprintf(stderr, "out of memory\n");
+     exit(EXIT_FAILURE);
+     }
+  strcpy(rv, unisrcroot+18);
+  strcat(rv, mod);
+  return rv;
 }
 
 /*
@@ -443,43 +478,53 @@ void quotestrcat(char *buf, char *s)
 
 /*
  * Return path after appending lib directories.
- * FIXME: replace localbuf+salloc with precalculated malloc.
  */
 char *libpath(char *prog, char *envname) {
-   char buf[2000], *s;
+   char *part[24], *buf, *s;
    char *sep = ";";
+   int n = 0, i;
+   size_t len = 1;
+   int lpath = !strcmp(envname, "LPATH");
+   static char *incl[] = { "/../../ipl/mincl", "/../../ipl/gincl",
+                           "/../../ipl/incl", NULL };
+   static char *uni[] = { "/../../uni/lib", "/../../uni/gui",
+                          "/../../uni/xml", "/../../uni/parser",
+                          "/../../uni/3d", "/../../plugins/lib", NULL };
+   char **d;
 
    s = getenv(envname);
-   if (s != NULL)
-      strcpy(buf, s);
-   else
-      strcpy(buf, ".");
-   if (!strcmp(envname, "IPATH")) {
-      strcat(buf, sep);
-      quotestrcat(buf, unirootfile(prog, "/../../ipl/lib"));
-     }
-   else if (!strcmp(envname, "LPATH")) {
-      strcat(buf, sep);
-      quotestrcat(buf, unirootfile(prog, "/../../ipl/mincl"));
-      strcat(buf, sep);
-      quotestrcat(buf, unirootfile(prog, "/../../ipl/gincl"));
-      strcat(buf, sep);
-      quotestrcat(buf, unirootfile(prog, "/../../ipl/incl"));
-      }
-   strcat(buf, sep);
-   quotestrcat(buf, unirootfile(prog, "/../../uni/lib"));
-   strcat(buf, sep);
-   quotestrcat(buf, unirootfile(prog, "/../../uni/gui"));
-   strcat(buf, sep);
-   quotestrcat(buf, unirootfile(prog, "/../../uni/xml"));
-   strcat(buf, sep);
-   quotestrcat(buf, unirootfile(prog, "/../../uni/parser"));
-   strcat(buf, sep);
-   quotestrcat(buf, unirootfile(prog, "/../../uni/3d"));
-   strcat(buf, sep);
-   quotestrcat(buf, unirootfile(prog, "/../../plugins/lib"));
+   part[n++] = (s != NULL) ? s : ".";
+   if (!strcmp(envname, "IPATH"))
+      part[n++] = unirootfile(prog, "/../../ipl/lib");
+   else if (lpath)
+      for (d = incl; *d; d++)
+         part[n++] = unirootfile(prog, *d);
+   for (d = uni; *d; d++)
+      part[n++] = unirootfile(prog, *d);
 
-   return salloc(buf);
+   /*
+    * Out of tree, sources and include files are in the source tree.
+    */
+   if (lpath && unisrcfile("/../..") != NULL) {
+      for (d = incl; *d; d++)
+         part[n++] = unisrcfile(*d);
+      for (d = uni; *d; d++)
+         part[n++] = unisrcfile(*d);
+      }
+
+   for (i = 0; i < n; i++)
+      len += strlen(part[i]) + 3;       /* separator and quotes */
+   buf = malloc(len);
+   if (buf == NULL) {
+      fprintf(stderr, "out of memory\n");
+      exit(EXIT_FAILURE);
+      }
+   strcpy(buf, part[0]);                /* the environment's, as it is */
+   for (i = 1; i < n; i++) {
+      strcat(buf, sep);
+      quotestrcat(buf, part[i]);
+      }
+   return buf;
    }
 
 #else                                  /* UNIX */

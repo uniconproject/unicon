@@ -19,7 +19,9 @@ RFC6234Files = $(RFCDIR)/sha1.o $(RFCDIR)/sha224-256.o ./$(RFCDIR)/sha384-512.o 
 
 # One sub-make for all RFC6234 objects (stamp: works on GNU Make 3.81+). Parallel
 # make must not run "cd RFC6234; $(MAKE)" once per .o or sub-makes race on shatest/*.o.
-RFC6234_SRC := $(wildcard $(RFCDIR)/*.c)
+# srcdir is set here, before the wildcard below expands it.
+srcdir ?= .
+RFC6234_SRC := $(wildcard $(srcdir)/$(RFCDIR)/*.c)
 RFC6234_STAMP := $(RFCDIR)/.built
 
 # @Replace: add any additional (non-standard name) c source file(s) here
@@ -32,21 +34,19 @@ MYLIBS=$(LIBS)
 # Relative to top level
 TOPDIR=../../..
 
-# lib relative to top
-TDIR=../..
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 default:	 $(LIBD)/$(LNAME).u
 
 $(RFC6234Files): $(RFC6234_STAMP) ;
 
-$(RFC6234_STAMP): $(RFC6234_SRC) $(RFCDIR)/Makefile
+$(RFC6234_STAMP): $(RFC6234_SRC) $(srcdir)/$(RFCDIR)/Makefile
 	cd $(RFCDIR) && $(MAKE)
 	@touch $@
 
 shaPlugTest: shaPlugTest.icn
-	$(TOPDIR)/bin/unicon -s $< -o $@
+	$(UNICON_TOP_BUILDDIR)/bin/unicon -s $< -o $@
 
 test: shaPlugTest
 	./shaPlugTest All

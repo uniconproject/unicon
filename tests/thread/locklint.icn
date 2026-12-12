@@ -31,7 +31,8 @@
 # parser: a finding that has been reviewed and is safe goes in the allow
 # list below, with the reason.
 #
-# Usage: locklint [dir]       (dir defaults to ../../src/runtime)
+# Usage: locklint [dir]       (dir defaults to $LOCKLINT_DIR, and without
+#                              it to ../../src/runtime)
 #
 # Prints each finding that is not allowed and "locklint: ok" if there are
 # none.  Exits with status 1 if there are findings.
@@ -52,7 +53,7 @@ procedure main(args)
    rtl_names := set()
    allowed := allow_list()
 
-   dir := args[1] | "../../src/runtime"
+   dir := args[1] | getenv("LOCKLINT_DIR") | "../../src/runtime"
    files := source_files(dir) | stop("locklint: cannot read directory ", dir)
    if *files = 0 then stop("locklint: no runtime sources in ", dir)
 

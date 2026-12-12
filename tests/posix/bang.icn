@@ -2,13 +2,18 @@
 # f is a directory that has been opened.  Output is sorted because the
 # order the filenames come out of open() is not guaranteed.
 #
-# test-dir may contain a symlink "d" (created by ls.icn).  On Windows, symlink()
+# test-dir has a symlink "d", from git.  On Windows, symlink()
 # is not implemented in the runtime (NT stub in fxposix.ri), so "d" never appears;
 # stand/bang.wstd has one fewer line than bang.std.
 #
 procedure main()
     L := []
-    every put(L, !open("test-dir"))
+    every put(L, !open(test_srcdir() || "test-dir"))
     L := sort(L)
     every write(!L)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

@@ -78,12 +78,12 @@ clean:
 	$(RM) ivib$(EXE) *.u uniclass.dir uniclass.pag uniclass.db
 
 deps:
-	$(UNIDEP) *.icn -f deps.out -nb
+	cd $(srcdir) && $(abspath $(UNIDEP)) *.icn -f deps.out -nb
 
 deps.out: ;
 
-ivib$(EXE): $(UFILES)
-	$(UNICON) $(DASHG) -o ivib linkfiles.icn
+ivib$(EXE): linkfiles.icn $(UFILES)
+	$(UNICON) $(DASHG) -o ivib $<
 	$(CP) ivib$(EXE) $(BIN)
 
 icons: $(ICONS)
@@ -102,4 +102,4 @@ $(ICONDIR)/xpmtoims: $(ICONDIR)/xpmtoims.icn
 $(ICONDIR)/%.icon: $(ICONDIR)/%.xpm $(ICONDIR)/xpmtoims
 	$(ICONDIR)/xpmtoims $< >$@
 
-include deps.out
+include $(srcdir)/deps.out

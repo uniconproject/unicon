@@ -29,18 +29,25 @@ endif
 # side by side instead.
 .NOTPARALLEL:
 
+# Out of tree, the test programs are in the suite's source directory,
+# and names of files there are taken out of the output.  On MS Windows,
+# programs see that directory as pwd -W writes it (D:/...), so that form
+# is taken out too.
+vpath %.icn $(srcdir)
+ifneq ($(srcdir),.)
+SRCDIR_W := $(shell cd $(srcdir) && pwd -W 2>/dev/null)
+OUT_FILTER = | sed -e 's|$(srcdir)/||g'$(if $(SRCDIR_W), -e 's|$(SRCDIR_W)/||g')
+endif
+
 # Do the tests (Summary is a separate target; list as Test: DoTest Summary in each suite Makefile)
 DoTest: clean TestHdr $(TARGETS)
 
 %.u: %.icn
 	@$(UC) $(UFLAGS) $<
 
-# For a test that does not have a data file
-# or standard output file, the following two
-# rule makes sure there are empty ones
-
-%.std:
-	-@touch stand/$@
+# A test that has no expected output file is compared with empty
+# output: the rule only lets such a test run.
+%.std: ;
 
 local:
 	-mkdir local
@@ -48,7 +55,7 @@ local:
 # Tests that compiled programs (UC with -C) cannot run yet. Each suite's
 # CSKIP is the list of iconc gaps still open for that suite.  A compiled
 # program whose output rightly differs, because it has no evaluation stack
-# for instance, is compared with stand/<test>.cstd when there is one.
+# for instance, is compared with $(STAND)/<test>.cstd when there is one.
 ifneq ($(UNICONC),)
 CSKIP_ONLY := $(filter-out $(SKIP),$(CSKIP))
 SKIP += $(CSKIP_ONLY)
@@ -66,12 +73,12 @@ LINUXSKIP_ONLY := $(filter-out $(SKIP),$(LINUXSKIP))
 
 $(IGNORE):
 	-@$E -n "[Testing $@]... "
-	@$(UC) $(UFLAGS) $@
-	@if [ -f data/$@.dat ] ; then \
-	./$@ < data/$@.dat  > local/$@.out 2>&1; \
+	@$(UC) $(UFLAGS) $(srcdir)/$@.icn
+	@if [ -f $(DATA)/$@.dat ] ; then \
+	./$@ < $(DATA)/$@.dat  > local/$@.out 2>&1; \
 	else ./$@ > local/$@.out 2>&1; fi || true
 	-@echo "Expect/ignore these differences in $@:"
-	-@diff stand/$@.std local/$@.out; \
+	-@diff $(STAND)/$@.std local/$@.out; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else echo "[Test $@] ignored"; fi || true
 	-@rm $@$(EXE)
@@ -116,39 +123,40 @@ endif
 
 # Compile and test, generate a short diff file if there are differences
 # Optional per-target env (e.g. gc2: TEST_ENV := BLKSIZE=... in a suite Makefile).
-# Strip CR from captured output so stand/*.std can stay LF-only on Windows (see coexpr).
+# Strip CR from captured output so $(STAND)/*.std can stay LF-only on Windows (see coexpr).
 # Use local/$@.nr (not diff -) — MSYS diff.exe rejects stdin `-` on Windows.
 # A suite sets NOWSTD when its results on MS Windows are the .std ones
 # after all, as with SDL graphics, which draws there as it does elsewhere.
 %: %.icn local %.std
 	-@$E -n "[Testing $@]... "
 	@$(UC) $(UFLAGS) $<
-	@if [ -f data/$@.dat ] ; then \
-	$(TEST_ENV) $(TEST_TIMEOUT) ./$@ < data/$@.dat  > local/$@.out 2>&1; \
+	@if [ -f $(DATA)/$@.dat ] ; then \
+	$(TEST_ENV) $(TEST_TIMEOUT) ./$@ < $(DATA)/$@.dat  > local/$@.out 2>&1; \
 	else $(TEST_ENV) $(TEST_TIMEOUT) ./$@ > local/$@.out 2>&1; fi || true
-	@tr -d '\r' < local/$@.out > local/$@.nr; \
-	if [ x$(EXE) = x.exe ] && [ -z "$(NOWSTD)" ] && [ -f stand/$@.wstd ] ; then \
-	diff -wq stand/$@.wstd local/$@.nr >/dev/null; \
+	@tr -d '\r' < local/$@.out $(OUT_FILTER) > local/$@.nr; \
+	std=$(STAND)/$@.std; [ -f $$std ] || std=/dev/null; \
+	if [ x$(EXE) = x.exe ] && [ -z "$(NOWSTD)" ] && [ -f $(STAND)/$@.wstd ] ; then \
+	diff -wq $(STAND)/$@.wstd local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "w pass"; \
 	else echo "w FAIL"; \
-	diff --suppress-common-lines -wy stand/$@.wstd local/$@.nr > $@.diff; fi \
-	elif [ "$(TOS)" = Haiku ] && [ -f stand/$@.hstd ]; then \
-	diff -wq stand/$@.hstd local/$@.nr >/dev/null; \
+	diff --suppress-common-lines -wy $(STAND)/$@.wstd local/$@.nr > $@.diff; fi \
+	elif [ "$(TOS)" = Haiku ] && [ -f $(STAND)/$@.hstd ]; then \
+	diff -wq $(STAND)/$@.hstd local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else echo "FAIL"; \
-	diff --suppress-common-lines -wy stand/$@.hstd local/$@.nr > $@.diff; fi \
-	elif [ -n "$(UNICONC)" ] && [ -f stand/$@.cstd ]; then \
-	diff -wq stand/$@.cstd local/$@.nr >/dev/null; \
+	diff --suppress-common-lines -wy $(STAND)/$@.hstd local/$@.nr > $@.diff; fi \
+	elif [ -n "$(UNICONC)" ] && [ -f $(STAND)/$@.cstd ]; then \
+	diff -wq $(STAND)/$@.cstd local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else echo "FAIL"; \
-	diff --suppress-common-lines -wy stand/$@.cstd local/$@.nr > $@.diff; fi \
+	diff --suppress-common-lines -wy $(STAND)/$@.cstd local/$@.nr > $@.diff; fi \
 	else \
-	diff -wq stand/$@.std local/$@.nr >/dev/null; \
+	diff -wq $$std local/$@.nr >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else \
 	if grep -qi "This Program Requires" local/$@.out; then cat local/$@.out; \
 	else echo "FAIL"; \
-	diff --suppress-common-lines -wy stand/$@.std local/$@.nr > $@.diff; fi \
+	diff --suppress-common-lines -wy $$std local/$@.nr > $@.diff; fi \
 	fi; \
 	rm -f local/$@.nr; \
 	fi || true

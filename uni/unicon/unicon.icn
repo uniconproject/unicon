@@ -132,7 +132,7 @@ end
 
 procedure calc_posix_loc()
    local prefix
-   if \(prefix := ulibprefix()) then
+   if \(prefix := usrcprefix() | ulibprefix()) then
       iconc_posixloc := (prefix || "ipl" || PATHCHAR ||  "procs" || PATHCHAR || "posix.icn")
    else
        istop("cannot calculate location of posix.icn relative to iconx")
@@ -285,15 +285,31 @@ procedure iconc_importref_resolve(ref)
    entry ? {
       tab(upto(':'))
       tab(many(' :'))
-      while put(rslt, (ipaths[i] || sep || tab(upto(':')))) do
+      while put(rslt, iconc_srcfile(ipaths[i], tab(upto(':')))) do
          tab(many(' :'))
       if k := find("(") then
-         put(rslt, (ipaths[i] || sep || tab(k)))
+         put(rslt, iconc_srcfile(ipaths[i], tab(k)))
       else
-         put(rslt, (ipaths[i] || sep || tab(0)))
+         put(rslt, iconc_srcfile(ipaths[i], tab(0)))
       }
 
    return rslt
+end
+
+#
+# iconc_srcfile(dir, name): the source file name from the class
+# database in dir.  The database may sit in a build directory while
+# the sources stay in the source tree, so look along the link path
+# when the file is not beside the database.
+#
+procedure iconc_srcfile(dir, name)
+   local f, d
+   f := dir || PATHCHAR || name
+   if close(open(f)) then return f
+   every d := !lpaths_get() do
+      if close(open(d || PATHCHAR || name)) then
+         return d || PATHCHAR || name
+   return f
 end
 
 procedure iconc_yyparse(fname, tmplist)

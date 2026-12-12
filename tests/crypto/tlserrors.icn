@@ -25,9 +25,9 @@ end
 #
 procedure handshake(label, sopts, copts)
    local port, t, sock, key, cert, ca, n
-   key := "key=./data/unicon-server.key"
-   cert := "cert=./data/unicon-server.crt"
-   ca := "ca=./data/unicon-ca.crt"
+   key := "key=" || test_srcdir() || "data/unicon-server.key"
+   cert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
    port := tls_port()
    srv_err := &null
    t := thread serve([port, "nae", key, cert, ca] ||| sopts)

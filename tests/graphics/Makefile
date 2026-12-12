@@ -1,3 +1,4 @@
+srcdir ?= .
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
 # colors, events, text, font sizes and image file round trips.  3D tests
@@ -11,7 +12,7 @@
 # display at all, skip the suite.
 #
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 GFXTESTS = gfxbasic gfxtext imgrw attrlong
 
@@ -90,12 +91,12 @@ endif
 # Test must be the first goal so `make -C graphics` runs the suite.
 Test: DoTest
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 # Clean and distclean also remove the programs here that are built by hand
 Clean distclean: cleanprogs
 
 cleanprogs:
-	-@rm -f $(patsubst %.icn,%,$(wildcard *.icn))
+	-@rm -f $(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 
 .PHONY: cleanprogs

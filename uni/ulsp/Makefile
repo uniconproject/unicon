@@ -2,7 +2,7 @@ BASE = ../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-UFLAGS=-s -u
+UFLAGS=-s -u -N
 
 prog=ulsp
 
@@ -13,6 +13,9 @@ OBJ=launch-lsp.u uri.u diagnostics.u file_handler.u database.u server.u completi
 
 export IPATH=$(UNI)/unidoc
 
+# the top of the source tree, for the runtime sources
+SRCTOP=$(srcdir)/../..
+
 .PHONY: all builtins check-builtins
 
 all: $(prog)
@@ -21,7 +24,7 @@ $(prog): $(OBJ)
 	$(CP) $(prog)$(EXE) ../../bin
 
 jsonrpc-test: jsonrpc-test.u
-	$(UC) -o jsonrpc-test jsonrpc-test.u
+	$(UC) -o jsonrpc-test $<
 
 launch-lsp.u:launch-lsp.icn uri.u diagnostics.u file_handler.u database.u server.u completion.u signature.u \
 				 hover.u definition.u lsif.u symbols.u folding.u unifmt.u formatting.u scopes.u references.u
@@ -39,8 +42,8 @@ file_handler.u: file_handler.icn scopes.u
 # Regenerate unicon_built_in_functions.icn from the runtime sources, after a
 # built-in function is added or its description in src/runtime changes.
 builtins: mkbuiltins
-	./mkbuiltins $(BASE) > unicon_built_in_functions.new
-	$(CP) unicon_built_in_functions.new unicon_built_in_functions.icn
+	./mkbuiltins $(SRCTOP) > unicon_built_in_functions.new
+	$(CP) unicon_built_in_functions.new $(srcdir)/unicon_built_in_functions.icn
 	$(RM) unicon_built_in_functions.new
 
 # Warn when unicon_built_in_functions.icn is behind the runtime: a built-in
@@ -49,8 +52,8 @@ builtins: mkbuiltins
 # runtime edits that only move a function do not warn; make builtins
 # brings those up to date too. A mismatch does not fail the build.
 check-builtins: mkbuiltins
-	./mkbuiltins $(BASE) | sed 's/^\(# Source: [^:]*\):[0-9]*$$/\1/' > builtins.check.new
-	sed 's/^\(# Source: [^:]*\):[0-9]*$$/\1/' unicon_built_in_functions.icn > builtins.check.old
+	./mkbuiltins $(SRCTOP) | sed 's/^\(# Source: [^:]*\):[0-9]*$$/\1/' > builtins.check.new
+	sed 's/^\(# Source: [^:]*\):[0-9]*$$/\1/' $(srcdir)/unicon_built_in_functions.icn > builtins.check.old
 	@if cmp -s builtins.check.old builtins.check.new; then \
 	   $(RM) builtins.check.old builtins.check.new; \
 	else \
@@ -60,7 +63,7 @@ check-builtins: mkbuiltins
 	fi
 
 mkbuiltins: mkbuiltins.icn
-	$(UC) -o mkbuiltins mkbuiltins.icn
+	$(UC) -o mkbuiltins $<
 
 zip:
 	zip ulsp.zip Makefile *.icn

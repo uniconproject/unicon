@@ -106,6 +106,9 @@ class UIDE : Dialog(
    # Set Doc Path Proc:
    #
    method set_docpath()
+      # Out of tree, the documentation is in the source tree.
+      if docpath := (&features ? (="Sources at " & tab(0) || "/")) then
+         return
       match("Binaries at ", docpath := &features) |
       Notice("What, no binaries?" ||
              "Have you added Unicon's bin directory to your path?")

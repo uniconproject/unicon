@@ -51,9 +51,9 @@ $(FUNCS):	$(ICALLDIR)/icall.h
 
 # Icon interface
 cfunc.u:	cfunc.icn
-		$(ICONT) $(IFLAGS) -c cfunc.icn
+		$(ICONT) $(IFLAGS) -c $<
 cfunc.icn:	$(CSRC) mkfunc.sh
-		sh mkfunc.sh $(FUNCLIB) $(FUNCS) >cfunc.icn
+		sh $(srcdir)/mkfunc.sh $(FUNCLIB) $(addprefix $(srcdir)/,$(FUNCS)) >cfunc.icn
 
 
 # cleanup

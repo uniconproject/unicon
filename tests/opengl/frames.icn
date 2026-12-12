@@ -33,9 +33,9 @@ procedure main()
    recording := getenv("FRAMES_RECORD")
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
-   ref := readref("frames.ref")
+   ref := readref(test_srcdir() || "frames.ref")
    if \recording then {
-      out := open("frames.ref", "w") | stop("can't write frames.ref")
+      out := open(test_srcdir() || "frames.ref", "w") | stop("can't write frames.ref")
       write(out, "renderer ", renderer)
       }
 
@@ -281,4 +281,9 @@ procedure text(w)
    Fg(w, "yellow")
    Font(w, "sans,4,polygon")
    DrawString(w, -2.0 / 64, -1.5 / 64, -20.0 / 64, "Hi")
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

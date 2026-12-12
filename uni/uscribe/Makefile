@@ -5,8 +5,8 @@ BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-SRCS   := $(wildcard ./*.icn)
-UFILES := $(patsubst %.icn, %.u, $(SRCS))
+SRCS   := $(wildcard $(srcdir)/*.icn)
+UFILES := $(patsubst %.icn, %.u, $(notdir $(SRCS)))
 
 .PHONY: all clean deps depends install
 
@@ -24,7 +24,7 @@ uscribe$(EXE): $(UFILES) ../lib/json.u
 install: uscribe$(EXE)
 
 deps depends:
-	unidep $(SRCS)
+	cd $(srcdir) && $(abspath $(UNIDEP)) $(notdir $(SRCS))
 
 clean:
 	$(RM) uscribe$(EXE) *.u uniclass.dir uniclass.pag uniclass.db *~

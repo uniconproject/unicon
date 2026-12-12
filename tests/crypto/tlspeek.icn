@@ -13,9 +13,9 @@ procedure main()
    if not (&features == "concurrent threads") then
       stop("needs concurrent threads")
 
-   skey := "key=./data/unicon-server.key"
-   scert := "cert=./data/unicon-server.crt"
-   ca := "ca=./data/unicon-ca.crt"
+   skey := "key=" || test_srcdir() || "data/unicon-server.key"
+   scert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
 
    port := tls_port()
    tls_start([port, "nae", skey, scert, ca], 1)

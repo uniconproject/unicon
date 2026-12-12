@@ -21,7 +21,10 @@
 CC = @CC@
 CXX = @CXX@
 
-# Set by top Makefile when building out-of-tree; defaults to source tree.
+# TOPDIR is the source tree and srcdir the source directory of the makefile
+# that includes this file. In an out-of-tree build the Makefile configure
+# wrote in the build directory sets both, and UNICON_TOP_BUILDDIR.
+srcdir = .
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 # auto.h is generated in the configure directory (see AC_CONFIG_HEADERS).
 AUTO_H = $(UNICON_TOP_BUILDDIR)/src/h/auto.h
@@ -29,7 +32,14 @@ AUTO_H = $(UNICON_TOP_BUILDDIR)/src/h/auto.h
 RSWITCH_REL=@RSWITCH_REL@
 RSWITCH_SRC=$(TOPDIR)/$(RSWITCH_REL)
 
+# In tree, UNICON_TOP_BUILDDIR comes from the top Makefile as an absolute
+# path, an MSYS one on Windows, and urtt hands CFLAGS to the native C
+# compiler with no path conversion, so keep RTDIR relative there.
+ifeq ($(abspath $(TOPDIR)),$(abspath $(UNICON_TOP_BUILDDIR)))
 RTDIR=$(TOPDIR)/rt
+else
+RTDIR=$(UNICON_TOP_BUILDDIR)/rt
+endif
 
 CFLAGS = @CFLAGS@ -I$(RTDIR)/include
 CXXFLAGS = @CXXFLAGS@
@@ -97,7 +107,12 @@ SHELL = /bin/sh
 # Prepend detect_leaks=0 for urtt so LSan does not fail the build when ASan is on;
 # merge with any ASAN_OPTIONS the user already set (e.g. abort_on_error=1).
 # urtt: runtime may pass -j N via RTT_JFLAG when RTT_CC_JOBS is known; else urtt uses MAKEFLAGS. Override: RTT_JOBS env. RTT_PCH=0 in the environment: no precompiled header for those C files.
-RTT=env ASAN_OPTIONS="detect_leaks=0$${ASAN_OPTIONS:+:$${ASAN_OPTIONS}}" ../../bin/urtt
+# urtt looks for grttin.h and rt.h beside its bin directory; in an out-of-tree
+# build they are in the source tree.
+ifneq ($(srcdir),.)
+RTT_REF=-r $(TOPDIR)/src/
+endif
+RTT=env ASAN_OPTIONS="detect_leaks=0$${ASAN_OPTIONS:+:$${ASAN_OPTIONS}}" ../../bin/urtt $(RTT_REF)
 RM = rm -f
 CP = cp -f
 AR = ar
@@ -164,4 +179,4 @@ HTMLDOC=@HTMLDOC@
 
 SHTOOL=$(TOPDIR)/shtool
 PATCHSTRX=patchstr$(EXE)
-PATCHSTR=$(TOPDIR)/bin/$(PATCHSTRX)
+PATCHSTR=$(UNICON_TOP_BUILDDIR)/bin/$(PATCHSTRX)

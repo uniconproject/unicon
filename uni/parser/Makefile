@@ -17,13 +17,14 @@ all: $(UFILES) $(PROGS)
 clean:
 	$(RM) $(PROGS) unigram.icn *.u uniclass.dir uniclass.pag uniclass.db
 
+# unigram.icn is generated, and is beside the sources only in tree.
 deps:
-	$(UNIDEP) *.icn -f deps.out -nb
+	cd $(srcdir) && $(abspath $(UNIDEP)) $(filter-out unigram.icn,$(notdir $(wildcard $(srcdir)/*.icn))) -f deps.out -nb
 
 deps.out: ;
 
 unigram.icn : unigram.y ytab_h.icn unigram.action.icn unigram.prefix.icn unigram.suffix.icn
-	$(IYACC) -i unigram.y
+	$(IYACC) -i -b unigram $<
 
 unigram.action.u: unigram.action.icn
 
@@ -32,4 +33,4 @@ unigram.prefix.u: unigram.prefix.icn
 unigram.suffix.u: unigram.suffix.icn
 
 
-include deps.out
+include $(srcdir)/deps.out

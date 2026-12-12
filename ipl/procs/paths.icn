@@ -54,6 +54,22 @@ procedure ulibprefix()
    return prefix
 end
 
+# return the top level directory of the source tree, when the program
+# comes from an out-of-tree build and its library sources and include
+# files are in a separate tree from its binaries and ucode; fail otherwise
+procedure usrcprefix()
+   static prefix
+   local path
+   initial {
+      if path := (&features ? (="Sources at " & tab(0))) then {
+         prefix := path || "/"
+         if &features=="MS Windows NT" then
+            prefix:=map(prefix, '/', '\\')
+         }
+      }
+   return \prefix
+end
+
 # unicon library paths
 procedure ulibpaths()
    static libpath
@@ -103,6 +119,18 @@ local sep, prefix
             prefix || "/ipl/gprocs" || sep ||
             prefix || "/ipl/gprogs" || sep ||
             prefix || "/ipl/cfuncs" || sep
+
+      # Out of tree, the sources and include files are in the source tree.
+      if prefix := usrcprefix() then {
+         every pathstr ||:=
+            prefix || ("uni/lib" | "uni/gui" | "uni/xml" | "uni/parser" |
+                       "uni/3d" | "plugins/lib" | "ipl/incl" | "ipl/gincl" |
+                       "ipl/mincl") || sep
+         if \iconc then
+            every pathstr ||:=
+               prefix || ("ipl/procs" | "ipl/gprocs" | "ipl/gprogs" |
+                          "ipl/cfuncs") || sep
+         }
 
       pathstr := (semicolonpath("LPATH") | ".") || sep || pathstr
       if &features=="MS Windows NT" then

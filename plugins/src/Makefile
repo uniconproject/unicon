@@ -6,11 +6,11 @@ default: default_target
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs
 
-LIBD=$(TOPDIR)/plugins/lib
+LIBD=$(UNICON_TOP_BUILDDIR)/plugins/lib
 ICALLDIR=$(TOPDIR)/uni/icall
 
-UC=$(TOPDIR)/bin/unicon
-WUC=$(TOPDIR)/bin/unicon -G
+UC=$(UNICON_TOP_BUILDDIR)/bin/unicon
+WUC=$(UNICON_TOP_BUILDDIR)/bin/unicon -G
 
 UFLAGS=-s -u -c
 #SO=so
@@ -73,9 +73,7 @@ $(PMOS): $(LIBD)/uso.u
 
 # Unicon interface
 $(LIBD)/%.u:	%.icn $(CSRC)
-	$(CP) $< $(LIBD)/
-	cd $(LIBD); $(UC) $(UFLAGS) $<
-	rm $(LIBD)/$<
+	$(UC) $(UFLAGS) -o $@ $<
 
 #TODO
 zip:

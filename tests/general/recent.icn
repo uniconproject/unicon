@@ -57,7 +57,7 @@ procedure main ()
 
 #  test seek() and where()
 
-   f := open("data/concord.dat")
+   f := open(test_srcdir() || "data/concord.dat")
    write(image(seek(f,11)))
    write(where(f))
    write(image(reads(f,10)))
@@ -95,7 +95,7 @@ procedure main ()
 
 #  test open(directory)
 
-   f := open(".") | stop("can't open `.'")
+   f := open(test_srcdir() || ".") | stop("can't open `.'")
    fset := set()
    # try three kinds of reading in rotation
    while insert(fset, read(f)) do {
@@ -289,3 +289,8 @@ procedure same (a, b)
         if a[i] ~=== b[i] then fail
     return
     end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

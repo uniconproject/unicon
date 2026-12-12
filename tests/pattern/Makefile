@@ -1,6 +1,7 @@
+srcdir ?= .
 #  Makefile for testing Icon
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 PATTERNTST = ABCss assignss balss bigpss breaks expss failss fence fish lenss nspantst pairss pany parb parbno pcoexpr pimmed peval plen ppos prem ptab ralternate rasterisk rbasic rcurly rplus rquestion rtab sawss setcur tabmatp unevalcharss unevalintss 
 
@@ -22,7 +23,7 @@ endif
 Test: DoTest
 
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 Icont Test-icont Pattern Pattern-icont:
 		IC=unicon sh Test-icon $(PATTERNTST)

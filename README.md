@@ -110,6 +110,32 @@ train it, and then rebuild `iconx` with the collected profile. The build takes
 longer, since `iconx` is compiled three times and the tests are run once. The
 profile is kept in `pgo-profile` in the build directory and `make clean` removes it.
 
+### Building outside the source tree
+
+To keep the source tree clean, run configure from another directory and build there:
+```
+mkdir build
+cd build
+../configure
+make
+```
+Everything the build writes stays in that directory, `bin` included, and the
+usual targets (`make Test`, `make install`, `make htmldoc`, ...) work there.
+One source tree can serve several build directories with different configure
+options. The source tree itself must not be configured: run `make distclean`
+in it first if it is.
+
+The build directory holds only what the build writes: small makefiles that
+read the ones in the source tree, objects, ucode, programs and test output.
+It has no links to the sources and no copies of them. The programs built
+there find the include files and library sources through the source root
+that configure records (`unicon -features` shows it as "Sources at"), and the
+tests read their expected output and data from the source tree. Installed
+programs, from `make install`, a package or the Windows installer, have
+their own copies and never show "Sources at". `make -j` and the parallel
+test runs work the same way in a build directory, and so does
+`make WinInstaller`, which writes the installer to `Output` there.
+
 ### SDL graphics
 
 SDL3 and FreeType draw 2D graphics, and 3D through OpenGL. This is the

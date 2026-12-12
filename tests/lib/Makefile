@@ -1,11 +1,12 @@
+srcdir ?= .
 #
 # lib test
 #
 
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
-TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
+TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 SKIP=
 # httpclient runs its server in a thread.
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
@@ -21,4 +22,4 @@ CSKIP=timetests
 # Do the tests
 Test: DoTest
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test

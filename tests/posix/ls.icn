@@ -4,8 +4,19 @@ link printf
 
 procedure main()
 
-   chdir("test-dir")
-   symlink("a", "d")
+   # The files are made here, with their modes set, so that what is
+   # listed does not depend on the umask or on the source tree.
+   every mkdir("local" | "local/test-dir")
+   chdir("local/test-dir") | stop("cannot enter local/test-dir")
+   chmod(".", 8r755)
+   every n := "a" | "b" | "c" do {
+      close(open(n, "w")) | stop("cannot write ", n)
+      chmod(n, 8r644)
+      }
+   # Windows has no symlink(); d is then the file that a git checkout
+   # makes of a symbolic link
+   symlink("a", "d") | (find("NT", &features) & writes(f := open("d", "w"), "a") &
+      close(f))
 
    f := open(".") | stop(sys_errstr(&errno), image("test-dir"))
    L := list()
@@ -39,4 +50,3 @@ procedure format(p, name)
    }
 
 end
-

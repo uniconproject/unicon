@@ -5,8 +5,10 @@
 procedure main()
    local ky, cert, signer, verifier, signature
 
-   ky := open("data/client.key", "e") | stop("load key failed: ", &errortext)
-   cert := open("data/client.crt", "e") | stop("load cert failed: ", &errortext)
+   ky := open(test_srcdir() || "data/client.key", "e") |
+      stop("load key failed: ", &errortext)
+   cert := open(test_srcdir() || "data/client.crt", "e") |
+      stop("load cert failed: ", &errortext)
    signer := open(ky, "e", "op=sign", "alg=sha256") |
       stop("open sign failed: ", &errortext)
    verifier := open(cert, "e", "op=verify", "alg=sha256") |
@@ -23,4 +25,9 @@ procedure main()
       write("badverify:ok ", &errornumber)
 
    every close(signer | verifier | ky | cert)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

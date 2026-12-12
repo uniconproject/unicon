@@ -10,49 +10,49 @@ all: $(PROGS)
 	$(CP) $(BINPROGS) ../../bin
 
 csv: csv.icn
-	$(UNICON) $(UFLAGS) csv
+	$(UNICON) $(UFLAGS) $<
 
 genAcc: genAcc.icn
-	$(UNICON) $(UFLAGS) genAcc
+	$(UNICON) $(UFLAGS) $<
 
 heap_demo: heap_demo.icn
-	$(UNICON) $(UFLAGS) heap_demo
+	$(UNICON) $(UFLAGS) $<
 
 ie: ie.icn
-	$(UNICON) $(UFLAGS) ie
+	$(UNICON) $(UFLAGS) $<
 
 mapStrings: mapStrings.icn
-	$(UNICON) $(UFLAGS) mapStrings
+	$(UNICON) $(UFLAGS) $<
 
 rpn: rpn.icn
-	$(UNICON) $(UFLAGS) rpn
+	$(UNICON) $(UFLAGS) $<
 
 uprof: uprof.icn
-	$(UNICON) $(UFLAGS) uprof
+	$(UNICON) $(UFLAGS) $<
 
 uget: uget.icn
-	$(UNICON) $(UFLAGS) uget
+	$(UNICON) $(UFLAGS) $<
 
 umake: umake.icn
-	$(UNICON) $(UFLAGS) -DMAIN umake
+	$(UNICON) $(UFLAGS) -DMAIN $<
 
 umake.u: umake.icn
-	$(UNICON) $(UFLAGS) -c umake
+	$(UNICON) $(UFLAGS) -c $<
 
 idxGen: idxGen.icn
-	$(UNICON) $(UFLAGS) -u idxGen
+	$(UNICON) $(UFLAGS) -u $<
 
 splitmail: splitmail.icn
-	$(UNICON) $(UFLAGS) splitmail
+	$(UNICON) $(UFLAGS) $<
 
 uping: uping.icn
-	$(UNICON) $(UFLAGS) uping
+	$(UNICON) $(UFLAGS) $<
 
 uigmp: uigmp.icn
-	$(UNICON) $(UFLAGS) uigmp
+	$(UNICON) $(UFLAGS) $<
 
 ussh: ussh.icn
-	$(UNICON) $(UFLAGS) ussh
+	$(UNICON) $(UFLAGS) $<
 
 clean Clean:
 	@$(RM) $(PROGS) *.exe uniclass.pag uniclass.dir uniclass.db

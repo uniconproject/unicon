@@ -9,8 +9,8 @@ include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
 # Some variables to reduce typing later...
 #
-SRCS   := $(wildcard ./*.icn)
-UFILES := $(patsubst %.icn, %.u, $(SRCS))
+SRCS   := $(wildcard $(srcdir)/*.icn)
+UFILES := $(patsubst %.icn, %.u, $(notdir $(SRCS)))
 
 # The first target is the default target.
 #    The "@"'s tell make to suppress printing the command before
@@ -46,7 +46,7 @@ doc docs:	unidoc
 	./buildDocs.sh
 
 deps depends:
-	unidep $(SRCS)
+	cd $(srcdir) && $(abspath $(UNIDEP)) $(notdir $(SRCS))
 
 
 htmldoc:

@@ -5,10 +5,10 @@ include $(UNICON_TOP_BUILDDIR)/Makedefs
 UNI=$(TOPDIR)/uni
 IPL=$(TOPDIR)/ipl
 
-LIBD=$(TOPDIR)/plugins/lib
+LIBD=$(UNICON_TOP_BUILDDIR)/plugins/lib
 
-UC=$(TDIR)/bin/unicon
-WUC=$(TDIR)/bin/unicon -G
+UC=$(UNICON_TOP_BUILDDIR)/bin/unicon
+WUC=$(UNICON_TOP_BUILDDIR)/bin/unicon -G
 UFLAGS=-s -u -c
 
 CFDYN2= $(CFDYN)
@@ -33,9 +33,7 @@ $(TLIB): $(COBJ)
 	
 # Unicon interface
 $(LIBD)/%.u: %.icn  $(TLIB)
-	cp $< $(LIBD)/
-	cd $(LIBD); $(UC) $(UFLAGS) $< uso.u
-	rm $(LIBD)/$<
+	$(UC) $(UFLAGS) -o $@ $<
 
 %.o: %.c
 	$(CC) $(CFDYN2) -c $<

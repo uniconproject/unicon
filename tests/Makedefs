@@ -5,7 +5,18 @@ E=/bin/echo
 CWD=$(shell pwd)
 TESTNAME=$(shell basename $(CWD))
 
-UFLAGS=-s
+# Out of tree, the stub makefile sets srcdir to the suite's source
+# directory: the expected output and data come from there, and tests
+# that read files beside them find it in TEST_SRCDIR. -N keeps the
+# source directory out of file names in messages and traces.
+srcdir ?= .
+STAND ?= $(srcdir)/stand
+DATA ?= $(srcdir)/data
+ifneq ($(srcdir),.)
+export TEST_SRCDIR := $(srcdir)
+endif
+
+UFLAGS=-s -N
 UC?=../../bin/unicon
 UCC?=../../bin/unicon -C
 # Helper libraries (.u files) are translated with -c.  unicon refuses

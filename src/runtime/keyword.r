@@ -556,6 +556,18 @@ void get_arch(char *);
          suspend C_string s;
          }
 
+      {
+      char *src = unisrcfile("/../..");   /* out of tree: the source tree */
+      if (src != NULL) {
+         char *s;
+         s = alcstr(NULL, strlen(src) + strlen("Sources at ") + 1);
+         strcpy(s, "Sources at ");
+         strcat(s, src);
+         free(src);
+         suspend C_string s;
+         }
+      }
+
       fail;
       }
 end

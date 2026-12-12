@@ -5,9 +5,10 @@
 procedure main()
    local ky, f, raw, chunk, pending
 
-   ky := open("data/aes.key", "e") | stop("open key failed: ", &errortext)
+   ky := open(test_srcdir() || "data/aes.key", "e") |
+      stop("open key failed: ", &errortext)
 
-   f := open("data/tamper.dat", "we", "op=encrypt", ky) |
+   f := open("local/tamper.dat", "we", "op=encrypt", ky) |
       stop("open we failed: ", &errortext)
    writes(f, "authentic")
    close(f)
@@ -15,17 +16,17 @@ procedure main()
    # Flip a byte in the middle of the ciphertext file.
    # "u" is required on Windows: text-mode reads treat 0x1A as EOF, which
    # truncates random AEAD ciphertext ("ciphertext too short").
-   f := open("data/tamper.dat", "ru") | stop("open raw failed: ", &errortext)
+   f := open("local/tamper.dat", "ru") | stop("open raw failed: ", &errortext)
    raw := reads(f, 10000) | stop("read raw failed")
    close(f)
    if *raw < 8 then
       stop("ciphertext too short")
    raw[8] := char(ixor(ord(raw[8]), 1))
-   f := open("data/tamper.dat", "wu") | stop("rewrite failed")
+   f := open("local/tamper.dat", "wu") | stop("rewrite failed")
    writes(f, raw)
    close(f)
 
-   f := open("data/tamper.dat", "re", "op=decrypt", ky) |
+   f := open("local/tamper.dat", "re", "op=decrypt", ky) |
       stop("open re failed: ", &errortext)
    pending := []
    while chunk := reads(f, 4096) do
@@ -37,4 +38,9 @@ procedure main()
       write("filetamper:fail")
    close(f)
    close(ky)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

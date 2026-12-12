@@ -134,7 +134,7 @@ Pure: Clean
 
 
 # force full runtime system rebuild
-	touch h/define.h
+	if test "$(srcdir)" = "."; then touch h/define.h; fi
 
 
 #  The following entry forces rebuilding of everthing from first-generation

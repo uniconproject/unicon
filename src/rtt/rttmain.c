@@ -1010,16 +1010,29 @@ int main(int argc, char **argv)
 
 #if WildCards
       FINDDATA_T fd;
+      size_t dirlen;
 
       if (!FINDFIRST(argv[optind], &fd)) {
          fprintf(stderr,"File %s: no match\n", argv[optind]);
          fflush(stderr);
          exit(EXIT_FAILURE);
          }
+      /*
+       * The match is a bare file name; keep the argument's directory, so
+       *  a source named by its path (an out-of-tree build) is found.
+       */
+      dirlen = strlen(argv[optind]);
+      while (dirlen > 0 && argv[optind][dirlen - 1] != '/' &&
+             argv[optind][dirlen - 1] != '\\' &&
+             argv[optind][dirlen - 1] != ':')
+         dirlen--;
       do {
-         argv[optind] = FILENAME(&fd);
-         rtt_progress_file(argv[optind]);
-         trans(argv[optind]);
+         char *name = FILENAME(&fd);
+         char *path = (char *)alloc(dirlen + strlen(name) + 1);
+         memcpy(path, argv[optind], dirlen);
+         strcpy(path + dirlen, name);
+         rtt_progress_file(path);
+         trans(path);
       } while (FINDNEXT(&fd));
       FINDCLOSE(&fd);
 #else                                   /* WildCards */

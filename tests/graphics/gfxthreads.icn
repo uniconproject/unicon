@@ -82,7 +82,7 @@ end
 procedure gifs()
    local r, want, T, k
    r := open("ref", "g", "canvas=hidden", "size=256,256") | stop("no window")
-   ReadImage(r, "unicon.gif") | stop("cannot read unicon.gif")
+   ReadImage(r, test_srcdir() || "unicon.gif") | stop("cannot read unicon.gif")
    want := sample(r)
    close(r)
    T := []
@@ -97,7 +97,7 @@ procedure gifworker(k, want, n)
    w := open("gif" || k, "g", "canvas=hidden", "size=10,10") |
       return put(problems, "gif thread " || k || ": no window")
    every 1 to 4 * n do
-      ReadImage(w, "unicon.gif") |
+      ReadImage(w, test_srcdir() || "unicon.gif") |
          return put(problems, "gif thread " || k || ": ReadImage failed")
    close(w)
    w := open("gif" || k, "g", "canvas=hidden", "size=256,256") |
@@ -105,7 +105,7 @@ procedure gifworker(k, want, n)
    fn := "local/gfxthreads" || k || ".gif"
    every 1 to n do {
       EraseArea(w)
-      ReadImage(w, "unicon.gif") |
+      ReadImage(w, test_srcdir() || "unicon.gif") |
          return put(problems, "gif thread " || k || ": ReadImage failed")
       sample(w) == want |
          return put(problems, "gif thread " || k || ": wrong picture read")
@@ -268,4 +268,9 @@ procedure cloneworker(k, n)
    every 1 to n do
       Uncouple(Clone(W)) |
          return put(problems, "clone thread " || k || ": no clone")
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

@@ -3134,13 +3134,21 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
    char *r;
    snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", curr_font->name);
    r = relfile("iconx", rel);
-   if (r != NULL) {
-      if (stat(r, &sb) == 0) {
-         free(p);
-         p = r;
+   if (r != NULL && stat(r, &sb) == 0) {
+      free(p);
+      p = r;
+      }
+   else {
+      free(r);
+      /* Out of tree, the fonts are in the source tree. */
+      if (stat(p, &sb) == -1 && (r = unisrcfile(rel)) != NULL) {
+         if (stat(r, &sb) == 0) {
+            free(p);
+            p = r;
+            }
+         else
+            free(r);
          }
-      else
-         free(r);
       }
    }
 #endif                                  /* UNIX */

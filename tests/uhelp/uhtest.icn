@@ -1,0 +1,79 @@
+#
+# uhtest.icn: shared by the uhelp tests.
+#
+# UHELP names the uhelp to test (see Makefile). The tests serve a help
+# tree that uhelp builds from the small source tree in src/.
+#
+
+# Build local/help from src/ once.
+procedure uh_tree()
+   if not stat("local/help/index.html") then
+      uh_run("--build local/help --top " || uh_src()) |
+         stop("uhelp --build failed")
+   return "local/help"
+end
+
+# src/, which is under TEST_SRCDIR in an out-of-tree build
+procedure uh_src()
+   return ((getenv("TEST_SRCDIR") || "/") | "") || "src"
+end
+
+procedure uh_cmd()
+   return getenv("UHELP") | "../../bin/uhelp"
+end
+
+# Run uhelp with args; produce its output lines.
+procedure uh_run(args)
+   local p, L
+   L := []
+   # open() fails with "empty pipe" for a command that writes nothing
+   p := open(uh_cmd() || " " || args || " 2>&1", "p") | {
+      if &errortext == "empty pipe" then return L
+      stop("can't run ", uh_cmd(), ": ", &errortext)
+      }
+   while put(L, read(p))
+   close(p)
+   return L
+end
+
+# Answer one request through uhelp --get: [status, headers, body lines].
+procedure uh_get(path)
+   local L, status, heads, line
+   L := uh_run("--docdir " || uh_tree() || " --get " || uh_quote(path))
+   status := (get(L) ? (="Status: ", tab(0))) | stop("no status for ", path)
+   heads := table()
+   while line := get(L) do {
+      if line == "" then break
+      line ? heads[tab(upto(':'))] := (move(2), tab(0))
+      }
+   return [status, heads, L]
+end
+
+# Quote a word for the shell that open(, "p") runs.
+procedure uh_quote(s)
+   if &features == "MS Windows NT" then return "\"" || s || "\""
+   return "'" || s || "'"
+end
+
+# Print a request's status and the headers that matter.
+procedure uh_show(path)
+   local r
+   r := uh_get(path)
+   writes(path, " -> ", r[1])
+   writes(" ", \r[2]["Location"])
+   writes(" [", \r[2]["Content-Type"], "]")
+   write()
+   return r
+end
+
+# The text between <main> and </main>, a line at a time.
+procedure uh_main(lines)
+   local out, in
+   out := []
+   every line := !lines do {
+      if find("<main>", line) then { in := 1; next }
+      if find("</main>", line) then break
+      if \in then put(out, line)
+      }
+   return out
+end

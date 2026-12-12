@@ -1,0 +1,166 @@
+\chapter{Language Reference}	% a small langref.tex for the uhelp tests
+
+Unicon is expression-based. Types are listed for parameters and
+results; generators are marked with an asterisk (\texttt{\textbf{*}})
+and expressions that can fail with a question mark (\texttt{?}).
+% a comment that must not show
+
+\section{Keywords}
+
+Keywords begin with an ampersand character.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \&pos := integer } \hfill {\bf string scanning position}
+
+\noindent
+\index{pos}\texttt{\&pos} is the position within the current subject
+of ``string scanning''. It may not be assigned a value outside the
+range of legal indices --- see \texttt{\&subject}.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \&subject := string } \hfill {\bf string scanning subject}
+
+\noindent
+\texttt{\&subject} holds the default subject of \textit{string scanning}.
+
+\section{Control Structures and Reserved Words}
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf break expr } \hfill {\bf exit loop}
+
+\noindent
+The \texttt{\bf break} expression exits the nearest enclosing loop.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf if expr1 then expr2 else expr3 } \hfill {\bf else branch}
+
+\noindent
+\index{else}The \texttt{else} expression is executed if \textit{expr1} fails.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \textbf{if} \textit{expr} then \textit{expr2} [else \textit{expr3}] } \hfill {\bf conditional expression}
+
+\noindent
+\index{if}The \texttt{if} expression evaluates \textit{expr2} only if
+\textit{expr} produces a result.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf invocable procedure } \hfill {\bf allow string invocation}
+
+\noindent
+{\bf invocable all } \hfill {\bf allow string invocation}
+
+\noindent
+The \texttt{invocable} declaration keeps procedures for string invocation.
+
+\section{Operators and Built-in Functions}
+
+\subsection*{Unary operators}
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf * x : integer } \hfill {\bf size}
+
+\noindent
+The size operator returns the number of elements in \texttt{x}.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \^{} co{}-expression } \hfill {\bf refresh co{}-expression}
+
+\noindent
+The refresh operator restarts a co-expression.
+
+\subsection*{Binary operators}
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf var := expr } \hfill {\bf assign} \\
+{\bf var1 :=: var2 } \hfill {\bf swap}\WarningNotThreadSafe
+
+\noindent
+The assignment operators assign a value to a variable.
+
+\subsection*{Built-in functions}
+
+\bigskip
+\hrule\vspace{0.1cm}
+\index{find}
+\noindent
+{\bf find(s1,s2,i:1,i:0) : integer*} \hfill {\bf find string}
+
+\noindent
+\texttt{find(s1,s2,i1,i2)} generates the positions in \texttt{s2}
+where \texttt{s1} occurs, from $i_1$ to $i_2$.
+
+\begin{verbatim}
+every write(find("a", "banana"))
+\end{verbatim}
+
+\bigskip
+\hrule\vspace{0.1cm}
+\index{tab}
+\noindent
+{\bf tab(i:0) : string?} \hfill {\bf set scanning position}
+
+\noindent
+\texttt{tab(i)} sets \texttt{\&pos} to \texttt{i} and returns the
+substring of \texttt{\&subject} it moves over.
+\begin{itemize}
+\item It is reversible.
+\item It fails if \texttt{i} is out of range.
+\end{itemize}
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf Scale(w, x, y, z) : record \hfill\ scale objects}
+
+\noindent
+\texttt{Scale(w, x, y, z)} scales the objects drawn after it.
+
+\section{Preprocessor}
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \$define symbol text } \hfill {\bf symbolic substitution}
+
+\noindent
+All later occurrences of \textit{symbol} are replaced by \textit{text}.
+
+\iconcode{
+\$define N 10 \\
+\> every write(1 to N)
+}%iconcode
+
+\section{Execution Errors}
+
+\subsection*{Runtime errors}
+
+101 \ \ \ \ \ \ \ integer expected or out of range\\
+103 \ \ \ \ \ \ \ string expected\\
+208 \ \ \ \ \ \ \ second and third arguments to map of unequal
+length\\
+1040 \ \ \ \ \ \ \ socket error \\
+
+\subsection*{System errors}
+
+1039 \ \ \ \ \ Directory not empty
+
+1040 \ \ \ \ \ socket error\\
+
+\section{Syntax}
+
+\newcommand{\mc}[1]{\multicolumn{2}{l}{\tt#1}\\}
+\begin{tabular}{|l|l|}
+\hline
+{\tt \^{}} & power \\
+\multicolumn{2}{|c|}{all binary operators} \\
+\mc{break \textit{expr}}
+\hline
+\end{tabular}

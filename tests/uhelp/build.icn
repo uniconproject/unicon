@@ -1,0 +1,48 @@
+#
+# build.icn: uhelp --build makes the help tree, its topics and its index
+#
+link uhtest
+
+procedure main()
+   local f, line, n, files
+   remove_tree("local/help")
+   every write(!uh_run("--build local/help --top " || uh_src()))
+   files := []
+   walk("local/help", "", files)
+   every write("file ", !sort(files))
+   write("topics:")
+   f := open("local/help/topics.txt") | stop("no topics.txt")
+   every write("  ", !sort([: |read(f) :]))
+   close(f)
+   write("search entries:")
+   f := open("local/help/search.txt") | stop("no search.txt")
+   n := 0
+   while line := read(f) do
+      line ? write("  ", tab(upto('\t')), " | ", (move(1), tab(upto('\t'))))
+   close(f)
+end
+
+procedure walk(dir, rel, files)
+   local d, name, st
+   d := open(dir) | fail
+   every name := !d do {
+      if name == ("." | "..") then next
+      st := stat(dir || "/" || name) | next
+      if st.mode[1] == "d" then walk(dir || "/" || name, rel || name || "/", files)
+      else put(files, rel || name)
+      }
+   close(d)
+end
+
+procedure remove_tree(dir)
+   local d, name, st
+   d := open(dir) | fail
+   every name := !d do {
+      if name == ("." | "..") then next
+      st := stat(dir || "/" || name) | next
+      if st.mode[1] == "d" then remove_tree(dir || "/" || name)
+      else remove(dir || "/" || name)
+      }
+   close(d)
+   rmdir(dir)
+end

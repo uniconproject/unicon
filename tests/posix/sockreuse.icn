@@ -1,0 +1,36 @@
+#
+# sockreuse.icn -- a plain TCP listener does not take SO_REUSEPORT, so a
+# second server on the same port fails with "Address already in use"
+# instead of quietly sharing it.  Multicast receivers still take it.
+#
+
+procedure main(a)
+   local l, m
+
+   if a[1] == "second" then {
+      if l := open(":5396", "nl4") then
+         write("second listener: opened")
+      else
+         # musl words EADDRINUSE "Address in use"
+         write("second listener: ",
+               if find("in use", &errortext) then "Address already in use"
+               else &errortext)
+      return
+      }
+
+   l := open(":5396", "nl4") | stop("listener: ", &errortext)
+   write("listener reuseaddr: ", image(l["reuseaddr"]))
+   write("listener reuseport: ", image(l["reuseport"]))
+   flush(&output)
+   system(&progname || " second")
+
+   m := open(":5397", "nua", "join=239.42.42.50", "iface=127.0.0.1") |
+      stop("receiver: ", &errortext)
+   write("receiver reuseport: ", image(m["reuseport"]))
+   close(m)
+
+   m := open(":5398", "nua", "reuseport=yes") | stop("udp: ", &errortext)
+   write("asked reuseport: ", image(m["reuseport"]))
+   close(m)
+   close(l)
+end

@@ -1490,10 +1490,29 @@ char* print_sockaddrport(struct sockaddr* sa, char* buf, int buflen ) {
   return NULL;
 }
 
+/*
+ * sock_unbracket() - an IPv6 address may be written in brackets,
+ * "[::1]", as in "[::1]:8080", so the port reads apart from the address.
+ * Returns the host without them (copied into buf) or host itself.
+ */
+char *sock_unbracket(char *host, char *buf, int buflen)
+{
+   int n;
+
+   if (host == NULL || host[0] != '[')
+      return host;
+   n = strlen(host);
+   if (n < 3 || host[n - 1] != ']' || n - 2 >= buflen)
+      return host;
+   memcpy(buf, host + 1, n - 2);
+   buf[n - 2] = '\0';
+   return buf;
+}
+
 struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family){
   int nohost = 0, rc, sock, proto;
   struct addrinfo hints, *res0;
-  char *service;
+  char *service, hostbuf[NI_MAXHOST];
 
   /*
    * Raw sockets often have no port (ICMP et al.).  TCP/UDP still require
@@ -1511,6 +1530,8 @@ struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family)
 
   if (addr == NULL || addr[0] == '\0')
     nohost = 1;
+  else
+    addr = sock_unbracket(addr, hostbuf, sizeof(hostbuf));
 #if NT
   if (!StartupWinSocket()) return 0;
 #endif                                  /*NT*/
@@ -1554,8 +1575,9 @@ struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family)
  * "join" attributes that follow it.
  *
  * DWIM defaults (overridable with an explicit attribute):
- *   - listeners get reuseaddr=yes (UNIX); multicast binds also get
- *     reuseport=yes where available, and reuseaddr=yes on Windows
+ *   - listeners get reuseaddr=yes (UNIX); multicast receivers (a group
+ *     bind or join=) and parallel opens also get reuseport=yes where
+ *     available, and reuseaddr=yes on Windows
  *   - binding a UDP socket to a multicast group address joins it (ASM);
  *     source@group:port or source= joins that group as SSM instead
  *   - no iface=: join on all IPv4 interfaces; multicast send uses the
@@ -1590,6 +1612,24 @@ static int sock_attr_bool(char *val)
    if (strcmp(val, "no") == 0)
       return 0;
    return -1;
+}
+
+/*
+ * Number attribute values (rcvbuf, sndbuf, ttl) are whole decimal
+ * numbers that fit an int.  Returns 1 and sets *out, or 0 for anything else.
+ */
+static int sock_attr_int(char *val, int *out)
+{
+   char *end;
+   long n;
+   if (!isdigit((unsigned char)*val))
+      return 0;
+   errno = 0;
+   n = strtol(val, &end, 10);
+   if (*end != '\0' || errno == ERANGE || n > INT_MAX)
+      return 0;
+   *out = (int)n;
+   return 1;
 }
 
 /*
@@ -2362,6 +2402,26 @@ int sock_attrs_af(dptr attr, int nattr)
 }
 
 /*
+ * True if open() was given a join= attribute, that is, the socket is a
+ * multicast receiver even when it binds the wildcard address.
+ */
+static int sock_open_joins(dptr attr, int nattr)
+{
+   tended char *tmps;
+   int a;
+
+   for (a = 0; a < nattr; a++) {
+      if (is:null(attr[a]))
+         continue;
+      if (!cnv:C_string(attr[a], tmps))
+         continue;
+      if (strncmp(tmps, "join=", 5) == 0)
+         return 1;
+      }
+   return 0;
+}
+
+/*
  * True if open() was given at least one socket attribute (not SSL and
  * not a leading timeout integer).  Used to decide whether a cache hit
  * can be a pure File alias or needs an independent socket.
@@ -2497,6 +2557,17 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          }
 
       ival = atol(val);
+      if (strcmp(abuf, "rcvbuf") == 0 || strcmp(abuf, "sndbuf") == 0 ||
+          strcmp(abuf, "ttl") == 0) {
+         int n;
+         if (!sock_attr_int(val, &n)) {
+            errno = 0;
+            set_errortext_with_val(1310, tmps);
+            return 0;
+            }
+         ival = n;
+         }
+
       rc = 0;
 
       if (strcmp(abuf, "reuseaddr") == 0)
@@ -2760,20 +2831,45 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       return Succeeded;
       }
    if (strcmp(name, "ttl") == 0) {
-      /* report the multicast hop limit; set writes both uni and mcast */
+      /*
+       * Setting ttl writes both the unicast and the multicast hop
+       * limit.  Report the one this socket's traffic uses: multicast
+       * when it joined a group or is bound or sends to a group
+       * address, unicast otherwise.
+       */
+      struct sock_meta *m = sock_meta_get(s, 0);
+      struct sockaddr_storage ss;
+      unsigned int sslen;
+      int mc = (m != NULL && m->groups != NULL && m->groups[0] != '\0');
+      if (!mc && saddrs != NULL && s >= 0 && s < saddrs_n &&
+          saddrs[s] != NULL)
+         mc = sockaddr_is_multicast(saddrs[s]->ai_addr);
+      sslen = sizeof(ss);
+      if (!mc && getpeername(s, (struct sockaddr *)&ss, &sslen) == 0)
+         mc = sockaddr_is_multicast((struct sockaddr *)&ss);
+      sslen = sizeof(ss);
+      if (!mc && getsockname(s, (struct sockaddr *)&ss, &sslen) == 0)
+         mc = sockaddr_is_multicast((struct sockaddr *)&ss);
       if (af == AF_INET6) {
          olen = sizeof(v);
-         if (getsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_HOPS,
+         if (getsockopt(s, IPPROTO_IPV6,
+                        mc ? IPV6_MULTICAST_HOPS : IPV6_UNICAST_HOPS,
                         (char *)&v, &olen) < 0)
             return Failed;
          MakeInt(v, answer);
          }
-      else {
+      else if (mc) {
          olen = sizeof(uc);
          if (getsockopt(s, IPPROTO_IP, IP_MULTICAST_TTL,
                         (char *)&uc, &olen) < 0)
             return Failed;
          MakeInt((word)uc, answer);
+         }
+      else {
+         olen = sizeof(v);
+         if (getsockopt(s, IPPROTO_IP, IP_TTL, (char *)&v, &olen) < 0)
+            return Failed;
+         MakeInt(v, answer);
          }
       return Succeeded;
       }
@@ -3127,6 +3223,42 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
             errno = cc;
             sock_close(s);
             return 0;
+         }
+
+         /*
+          * Writable with no error is taken to mean connected, but only
+          * a peer proves it.  On Haiku a client that connected with a
+          * timeout has now and then failed at its first write or its
+          * TLS handshake, as if the connection were not yet made.  Wait
+          * for the peer, within the same time limit.
+          */
+         {
+         struct sockaddr_storage peer;
+         unsigned int plen;
+         long long end = sock_now_ms() + timeout;
+
+         for (;;) {
+            plen = sizeof(peer);
+            if (getpeername(s, (struct sockaddr *)&peer, &plen) == 0 ||
+                errno != ENOTCONN)
+               break;
+            cclen = sizeof(cc);
+            if (getsockopt(s, SOL_SOCKET, SO_ERROR, &cc, &cclen) == 0 &&
+                cc != 0) {
+               errno = cc;
+               sock_close(s);
+               return 0;
+               }
+            if (sock_now_ms() >= end) {
+               errno = ETIMEDOUT;
+               sock_close(s);
+               return 0;
+               }
+            DEC_NARTHREADS;
+            usleep(1000);
+            INC_NARTHREADS_CONTROLLED;
+            }
+         errno = 0;
          }
 
          return 1;
@@ -3493,6 +3625,14 @@ int sock_listen(char *addr, int sock_type, int keep_listener, int af_fam,
    int has_attrs = sock_open_has_attrs(attr, nattr);
    int is_dgram_or_raw = (sock_type == SOCK_T_DGRAM ||
                           sock_type == SOCK_T_RAW);
+   char key[BUFSIZ + 32];
+
+   /*
+    * The listener cache is keyed by the address, the socket type and the
+    * family asked for: a UDP open of a port must not get the TCP listener
+    * on it, nor an IPv6 open the IPv4 one.
+    */
+   snprintf(key, sizeof(key), "%s|%d|%d", addr, sock_type, af_fam);
 
 again:
    created = 0;
@@ -3507,7 +3647,7 @@ again:
     * After a failed claim (entry closing under us), retried!=0 forces
     * a fresh create rather than failing open().
     */
-   s = sock_get(addr);
+   s = sock_get(key);
    if (s >= 0 && (has_attrs || retried)) {
       sock_release(s);
       parallel = 1;
@@ -3517,7 +3657,8 @@ again:
    if (s < 0) {
      char *p, *mcsrc, fname[BUFSIZ], group[INET6_ADDRSTRLEN];
      char srcbuf[INET6_ADDRSTRLEN];
-     int on, is_mc = 0;
+     int on, is_mc = 0, bind_err = 0, joins = sock_open_joins(attr, nattr);
+     int only6 = 0;
      created = 1;
 
      /*
@@ -3529,6 +3670,9 @@ again:
 
       SAFE_strncpy(fname,addr, sizeof(fname));
       mcsrc = NULL;
+
+      /* the "6" flag, as opposed to a family that a join= picks below */
+      only6 = (af_fam == AF_INET6);
 
       /* let a join attribute's group address pick the family */
       if (af_fam == AF_UNSPEC)
@@ -3582,17 +3726,19 @@ again:
            /*
             * Listeners default to reuseaddr=yes so a restarted server
             * can rebind through TIME_WAIT; an explicit reuseaddr=no
-            * attribute overrides it below.  On UNIX also set reuseport
-            * (best effort): BSD/macOS need it on every sharer to bind the
-            * same UDP port, including a later parallel open with attrs
-            * beside a cached listener.  On Windows SO_REUSEADDR instead
-            * allows a second live bind, so only multicast receivers and
-            * parallel opens get it there.
+            * attribute overrides it below.  On UNIX, multicast receivers
+            * (a group bind or a join= attribute) and parallel opens also
+            * get reuseport (best effort), which BSD/macOS need on every
+            * sharer of a port.  Other listeners do not, so a second
+            * server on a busy port fails instead of quietly sharing it.
+            * On Windows SO_REUSEADDR instead allows a second live bind,
+            * so only multicast receivers and parallel opens get it there.
             */
            on = 1;
 #if UNIX
            setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on));
-           setsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on, sizeof(on));
+           if (is_mc || parallel || joins)
+              setsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on, sizeof(on));
 #else                                   /* UNIX */
            /*
             * Windows: REUSEADDR on every UDP listener so a later
@@ -3602,6 +3748,18 @@ again:
            if (is_mc || parallel || sock_type == SOCK_T_DGRAM)
               setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on));
 #endif                                  /* UNIX */
+
+#host #ifdef IPV6_V6ONLY
+           /*
+            * A listener opened with "6" takes IPv6 only.  Linux and
+            * macOS would otherwise have its wildcard address take IPv4
+            * as well, and Linux then refuses to bind it beside an IPv4
+            * listener on the same port.  The test is the C
+            * compiler's: rtt does not see the system's headers.
+            */
+           if (only6 && res->ai_family == AF_INET6)
+              setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&on, sizeof(on));
+#host #endif
 
            /* reuse flags et al. only take effect before bind() */
            if (!apply_sock_attrs(s, 1, attr, nattr, NULL, NULL, 0)) {
@@ -3646,6 +3804,7 @@ again:
                  }
 #else                                   /* NT */
               if (bind(s, res->ai_addr, res->ai_addrlen) < 0) {
+                 bind_err = errno;
                  sock_close(s);
                  s = -1;
                  continue;
@@ -3662,6 +3821,7 @@ again:
                            group, sizeof(group));
               }
            else if (bind(s, res->ai_addr, res->ai_addrlen) < 0) {
+             bind_err = errno;
              sock_close(s);
              s = -1;
              continue;
@@ -3684,6 +3844,12 @@ again:
                  errno = wsa;
               }
 #endif                                  /* NT */
+           /*
+            * A busy port is the news, not a later address family the
+            * host lacks (socket() failing for IPv6, say).
+            */
+           if (bind_err != 0)
+              errno = bind_err;
            if (errno != 0)
               set_syserrortext(errno);
            return 0;  /* failed to bind to any address */
@@ -3772,13 +3938,13 @@ again:
        * Cache full (-1): keep this listener uncached rather than
        * closing a valid socket.
        */
-      put = sock_put(addr, s);
+      put = sock_put(key, s);
       if (put == 0) {
          if (parallel || has_attrs)
             uncached = 1;
          else {
             sock_close(s);
-            if ((s = sock_get(addr)) < 0) {
+            if ((s = sock_get(key)) < 0) {
                if (retried)
                   return 0;
                retried = 1;
@@ -3916,13 +4082,19 @@ int sock_me(int s, char* addrbuf, int bufsize)
 /* Used by function send(): in other words, create a socket, send, close it */
 int sock_send(char *adr, char *msg, int msglen, int af_fam)
 {
-   char *host, *p, hostname[MAXHOSTNAMELEN], addr[BUFSIZ];
+   char *host, *p, hostname[MAXHOSTNAMELEN], addr[BUFSIZ], v6[NI_MAXHOST];
    int s, rc;
    struct addrinfo *res0, *res;
 
+   errno = 0;
    SAFE_strncpy(addr, adr, sizeof(addr));
 
-   if (!(p = strchr(addr, ':')))
+   /*
+    * The port follows the last colon: an IPv6 address has colons of its
+    * own ("::1:7000", or "[::1]:7000"), as in the addr that receive()
+    * gives for a datagram from an IPv6 peer.
+    */
+   if (!(p = strrchr(addr, ':')))
       return 0;
 
    host = addr;
@@ -3933,11 +4105,16 @@ int sock_send(char *adr, char *msg, int msglen, int af_fam)
       host = hostname;
    }
 
+   /* The default family (IPv4) cannot send to an IPv6 address. */
+   if (af_fam == AF_INET &&
+       ip_version(sock_unbracket(host, v6, sizeof(v6))) == 6)
+      af_fam = AF_INET6;
+
    res0 = uni_getaddrinfo(host, p+1, SOCK_T_DGRAM, af_fam);
    *p = ':';
 
    if (!res0)
-     return 0;
+     return (errno == ENXIO) ? 0 : -1;  /* -1: &errortext already set */
 
    s = -1;
    for (res = res0; res; res = res->ai_next) {
@@ -3947,15 +4124,21 @@ int sock_send(char *adr, char *msg, int msglen, int af_fam)
        break;  /* okay we got one */
    }
 
-   if (s > 0) {
-     rc =sendto(s, msg, msglen, 0, res->ai_addr, res->ai_addrlen);
+   if (s >= 0) {
+     rc = sendto(s, msg, msglen, 0, res->ai_addr, res->ai_addrlen);
+     if (rc < 0)
+        rc = errno;
+     else
+        rc = 0;
      sock_close(s);
      freeaddrinfo(res0);
-     if (rc >= 0)
-       return 1 ;
+     errno = rc;
+     return (rc == 0);
    }
    else {
-       freeaddrinfo(res0);
+      rc = errno;
+      freeaddrinfo(res0);
+      errno = rc;
    }
 
    return 0;
@@ -4364,6 +4547,14 @@ int sock_write(int f, char *msg, int n)
       return 0;
 
    if (s_type == SOCK_DGRAM || s_type == SOCK_RAW) {
+      /*
+       * A bound UDP server ("nua") has no destination of its own: it
+       * replies with send() to the addr that receive() gave.
+       */
+      if (saddrs == NULL || fd >= saddrs_n || saddrs[fd] == NULL) {
+         errno = EDESTADDRREQ;
+         return -1;
+         }
       rv = sendto(fd, msg, n, 0,
                   saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
    }

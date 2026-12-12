@@ -510,10 +510,10 @@ mean an entire line is available; \texttt{select()} only guarantees
 that at least one character is available. The command shell log
 application in Chapter 14 shows the usage of \texttt{select()}. Another
 primary application area for \texttt{select()} is network programming,
-described later in this chapter. For network connections, the function
-\texttt{reads(f, i)} will return as soon as it has some input
-characters available, rather than waiting for its maximum string size
-of \texttt{i}. But if no input is available, reads() blocks.
+described later in this chapter. On a network connection,
+\texttt{reads(f, i)} waits until \texttt{i} characters have arrived or
+the connection closes; after \texttt{select()}, use \texttt{ready()}
+to take just the characters that are there.
 
 \subsection*{Non-blocking input and the \texttt{ready()} function}
 
@@ -876,8 +876,10 @@ UNIX.
 \item[\texttt{reuseport=yes{\textbar}no}]
 Where the platform provides \texttt{SO\_REUSEPORT}, allows several
 sockets to bind the same address and port (useful when sharing a
-multicast group among processes). Multicast binds enable it by
-default when available.
+multicast group among processes). Multicast receivers (a group bind
+or \texttt{join=}) enable it by default when available; other
+listeners do not, so a second server on a busy port fails with
+``Address already in use''.
 \item[\texttt{broadcast=yes{\textbar}no}]
 Enables sending to the limited broadcast address. Opening
 \texttt{255.255.255.255} sets this automatically.

@@ -470,6 +470,7 @@ struct errtab errtab[] = {
 #endif                                  /* Messaging */
 
 #ifdef PosixFns
+   1309, "bad file attribute",
    1310, "bad socket attribute",
 #endif                                  /* PosixFns */
 

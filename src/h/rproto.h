@@ -1141,6 +1141,8 @@ dptr make_host                  (struct hostent *pw, dptr result);
 
 dptr make_host_from_addrinfo(char *name, struct addrinfo *inforesult, dptr result);
 struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family);
+char *sock_unbracket            (char *host, char *buf, int buflen);
+int ip_version                  (const char *src);
 void            set_gaierrortext(int i);
 
 dptr make_serv                  (struct servent *pw, dptr result);

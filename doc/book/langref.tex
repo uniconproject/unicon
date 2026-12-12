@@ -2978,10 +2978,12 @@ accepts an IPv4 address, a numeric interface index, or (on UNIX) an
 interface name; when omitted, a multicast join covers every UP IPv4
 interface and a multicast send uses the first non-loopback IPv4
 address (else loopback). \texttt{ttl} sets unicast and multicast hop
-limits; \texttt{mcastloop} controls delivery of the host's own
+limits; reading it gives the multicast one on a socket that joined a
+group or sends to one, and the unicast one otherwise; \texttt{mcastloop} controls delivery of the host's own
 multicasts (default on); \texttt{rcvbuf}/\texttt{sndbuf} take a byte
-size. Listeners default to \texttt{reuseaddr=yes}; multicast binds
-also get \texttt{reuseport=yes} where available. Binding a UDP socket
+size. Listeners default to \texttt{reuseaddr=yes}; multicast receivers
+(a group bind or \texttt{join=}) also get \texttt{reuseport=yes} where
+available, so another server on a busy unicast port fails. Binding a UDP socket
 to a multicast group joins that group; \texttt{source@group:port} or
 \texttt{source=} performs a source-specific join instead (IPv4 and
 IPv6; for IPv6 SSM prefer an explicit \texttt{iface=}). Sending to
@@ -3215,8 +3217,10 @@ end of line marker is discarded.
 \noindent
 \index{reads(f,i)}\texttt{reads(f,i)} reads up to \texttt{i} characters
 from file \texttt{f}. It fails on end of file. If \texttt{f} is a
-network connection, \texttt{reads()} returns as soon as it has input
-available, even if fewer than \texttt{i} characters were delivered. If
+network connection, \texttt{reads()} waits until \texttt{i}
+characters have arrived or the connection closes, and then produces
+what arrived; \texttt{ready()} returns at once with whatever input is
+available. If
 \texttt{i} is -1, \texttt{reads()} reads and produces the entire file
 as a string. Care should be exercised when using this feature to read
 very large files.
@@ -5188,6 +5192,7 @@ length\\
 1306 \ \ \ \ \ \ \ cipher error\\
 1307 \ \ \ \ \ \ \ private key and certificate mismatch\\
 1308 \ \ \ \ \ \ \ unknown protocol\\
+1309 \ \ \ \ \ \ \ bad file attribute\\
 1310 \ \ \ \ \ \ \ bad socket attribute\\
 1311 \ \ \ \ \ \ \ unknown cryptographic algorithm or cipher\\
 1312 \ \ \ \ \ \ \ cryptographic handle lacks required material\\

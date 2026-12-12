@@ -47,8 +47,10 @@ IGNORE=
 #   iconxbeside Tests the Unix shell header of icode files only.
 #   trapsig     fork() and SIGUSR1.
 #   trapedge    fork(), kill() and SIGUSR1/SIGURG.
+#   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
+#               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge
+WINSKIP=pty_uni ptyend tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge sockreuse
 
 # iconc still runs a trapped signal's handler inside the OS signal
 # handler: compiled code has no instruction loop where it could wait.

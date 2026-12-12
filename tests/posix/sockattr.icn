@@ -1,0 +1,26 @@
+#
+# sockattr.icn: number socket attributes (ttl, rcvbuf, sndbuf) take whole
+# decimal numbers; anything else is error 1310: open() fails, and
+# Attrib() gives a run-time error.
+#
+procedure main()
+   local f, a
+   if f := open(":5131", "nua4", "ttl=abc") then {
+      write("open ttl=abc: opened")
+      close(f)
+      }
+   else write("open ttl=abc: ", &errornumber, " ", image(&errorvalue))
+
+   f := open(":5131", "nua4", "ttl=7") | stop("open failed: ", &errortext)
+   write("ttl=", f["ttl"])
+   every a := "ttl=3x" | "ttl=-1" | "ttl=+4" | "rcvbuf=12k" |
+         "sndbuf=99999999999999999999" | "rcvbuf=0x100" do {
+      &error := 1          # Attrib() gives a run-time error; turn it to failure
+      if Attrib(f, a) then write(a, ": accepted")
+      else write(a, ": ", &errornumber, " ", image(&errorvalue))
+      }
+   write("ttl=", f["ttl"])
+   Attrib(f, "rcvbuf=65536", "sndbuf=65536") | stop("buffers: ", &errortext)
+   write("buffers set")
+   close(f)
+end

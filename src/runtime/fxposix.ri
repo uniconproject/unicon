@@ -2155,7 +2155,7 @@ end
    abstract { return null }
    body {
      tended char* fstr;
-     int af_fam;
+     int af_fam, rc;
 #if !ConcurrentCOMPILER
       CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
@@ -2174,8 +2174,9 @@ end
           af_fam = AF_INET;
       }
       IntVal(amperErrno) = 0;
-      if (!sock_send(addr, StrLoc(msg), StrLen(msg), af_fam)) {
-         IntVal(amperErrno) = errno;
+      if ((rc = sock_send(addr, StrLoc(msg), StrLen(msg), af_fam)) <= 0) {
+         if (rc == 0)                   /* -1: lookup failed, text set */
+            set_syserrortext(errno ? errno : EINVAL);
          fail;
          }
       return nulldesc;
@@ -2341,7 +2342,7 @@ function{0,1} receive(f, timeout)
                INC_NARTHREADS_CONTROLLED;
                }
             if (lk != 0) {
-               IntVal(amperErrno) = ETIMEDOUT;
+               set_syserrortext(ETIMEDOUT);
                fail;
                }
             if (timeout > 0) {
@@ -2376,7 +2377,7 @@ function{0,1} receive(f, timeout)
 #ifdef Concurrent
             MUTEX_UNLOCKID(ssh_mtx);
 #endif                                  /* Concurrent */
-            IntVal(amperErrno) = ETIMEDOUT;
+            set_syserrortext(ETIMEDOUT);
             fail;                       /* timed out */
             }
 
@@ -2432,18 +2433,18 @@ function{0,1} receive(f, timeout)
          for (;;) {
             left = deadline - sock_now_ms();
             if (timeout > 0 && left <= 0) {
-               IntVal(amperErrno) = ETIMEDOUT;
+               set_syserrortext(ETIMEDOUT);
                fail;
                }
             if (timeout == 0 && tried) {
-               IntVal(amperErrno) = ETIMEDOUT;
+               set_syserrortext(ETIMEDOUT);
                fail;
                }
             rc = sock_wait_readable(s, timeout == 0 ? 0 : (int)left);
             if (rc < 0 && errno == EINTR)
                continue;
             if (rc <= 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(rc == 0 ? ETIMEDOUT : errno);
                fail;
                }
             tried = 1;
@@ -2453,17 +2454,17 @@ function{0,1} receive(f, timeout)
             if (ret == -1)
                runerr(171, f);
             if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
             if (timeout == 0) {
-               IntVal(amperErrno) = ETIMEDOUT;
+               set_syserrortext(ETIMEDOUT);
                fail;
                }
             }
          }
       else if ((ret = sock_recv(BlkD(f,File)->fd.fd, &rp, 0, fmtx)) == 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       else if (ret == -1)
@@ -3309,7 +3310,8 @@ function{0,1} gethost(h, f)
             cnv:C_string(h, name);
 
             if (is:null(f)){
-               af_fam = AF_INET;
+               /* IPv4 unless the name is an IPv6 address */
+               af_fam = (ip_version(name) == 6) ? AF_INET6 : AF_INET;
             } else {
                if (!cnv:C_string(f, fstr))
                   runerr(103, f);

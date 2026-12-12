@@ -423,7 +423,8 @@ procedure unicon_usage(continue_flag)
    local f, msg
    if \continue_flag then f := iwrite else f := istop
    msg := "Usage: unicon [-bcBCstuEGyZMhRK] [-Dsym=val] [-f[adelns]...] [-o ofile]\n   _
-            [-nofs] [-help] [-version] [-features] [-v i] file... [-x args]"
+            [-nofs] [-help] [-version] [-features] [-v i] file... [-x args]\n   _
+            unicon -doc [topic]"
    f(msg)
 end
 
@@ -482,6 +483,7 @@ procedure unicon_help()
    "   -c          : compile only, do not link",
    "   -C          : generate (optimized) C code executable",
    "   -Dsym[=val] : define preprocessor symbol",
+   "   -doc [topic]: open the Unicon documentation in a browser",
    "   -e efile    : redirect icont's standard error output to efile",
    "   -E          : preprocess only, do not compile",
    "   -features   : report Unicon features supported in this build",
@@ -697,6 +699,7 @@ procedure unicon(argv)
                   return 0
                   }
                "-x"      : { xec := i; break } # exit the every loop
+               "-doc"    : return uhelp(argv[i+1:0])
                #
                # Really, -e should redirect *our* stderr output, and then
                # tell the icont invocation to append its stderr output.
@@ -1813,6 +1816,32 @@ procedure iconc_features(args)
    remove(base)
    every iwrite(!L)
    return rv
+end
+
+#
+# unicon -doc [topic]: run uhelp, which serves the documentation on this
+# computer and opens it in a browser. uhelp lives with the other binaries.
+#
+procedure uhelp(args)
+   local cmd, exe
+   cmd := ((&features ? (="Binaries at " & tab(0))) |
+           (&progname ? tab(find("unicon"))) | "")
+   if &features=="MS Windows NT" then {
+      exe := ".exe"
+      if (cmd ~== "") & (not (cmd[-1] == "\\")) then cmd ||:= "\\"
+      }
+   else {
+      exe := ""
+      if (cmd ~== "") & (not (cmd[-1] == "/")) then cmd ||:= "/"
+      }
+   if not stat(cmd || "uhelp" || exe) then {
+      write(&errout, "unicon: no uhelp found next to unicon in ", image(cmd),
+            " (packages have it in unicon-uhelp)")
+      return 1
+      }
+   # a list reaches uhelp as it is; in a command string the shell and
+   # system() would take & $ > in a topic for their own
+   return system([cmd || "uhelp" || exe] ||| args)
 end
 
 # find the iconc to use. An ICONC variable overrides defaults.

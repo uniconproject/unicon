@@ -241,7 +241,7 @@ function{0,1} close(f)
          int rv;
          BlkLoc(f)->File.status = 0;
          if ((rv = pclose(fp)) == -1) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
             }
          return C_integer((rv >> 8) & 0377);
@@ -249,7 +249,7 @@ function{0,1} close(f)
       else
 #endif                                  /* UNIX || ... */
          if (fclose(fp) != 0) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
             }
 
@@ -1999,7 +1999,21 @@ Deliberate Syntax Error
                         bad = 1;
                         break;
                         }
-                     if (*p == '"' || *p == '\'') {
+                     if (quote == '"') {
+                        if (*p == '"') {
+                           quote = 0;
+                           continue;
+                           }
+                        }
+                     /*
+                      * Unquoted, these end a command or redirect it, and
+                      * wordexp(3) refuses a name that has one.
+                      */
+                     else if (strchr("|&;<>(){}\n", *p) != NULL) {
+                        bad = 1;
+                        break;
+                        }
+                     else if (*p == '"' || *p == '\'') {
                         quote = *p;
                         if (!inword) {
                            words[nwords++] = w;
@@ -2007,7 +2021,7 @@ Deliberate Syntax Error
                            }
                         continue;
                         }
-                     if (*p == ' ' || *p == '\t') {
+                     if (quote == 0 && (*p == ' ' || *p == '\t')) {
                         if (inword) {
                            *w++ = '\0';
                            inword = 0;

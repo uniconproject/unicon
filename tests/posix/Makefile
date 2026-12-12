@@ -8,7 +8,7 @@ SKIP=
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 ifneq ($(UCFEAT),)
 ifeq ($(findstring pseudo terminals,$(UCFEAT)),)
-SKIP += pty_uni
+SKIP += pty_uni ptyend
 else
 ifeq ($(findstring multiple programs,$(UCFEAT)),)
 SKIP += pty_uni
@@ -32,6 +32,7 @@ IGNORE=
 # stubs POSIX pieces (see src/runtime/fxposix.ri).  Re-enable when the runtime or test is fixed.
 #
 #   pty_uni     Needs PTY + multitasking (SKIP above already); not Windows-specific only.
+#   ptyend      The NT pty runs a command with CreateProcess, not on a pty.
 #   tcp, udp    Use fork() for client/server; need fork on NT or rewrite with threads/one process.
 #   wait        fork + wait + signals (SIGTERM, SIGSTOP); mostly Unix semantics.
 #   fork        Exercises fork(); stubbed on NT (immediate fail).
@@ -47,7 +48,7 @@ IGNORE=
 #   trapsig     fork() and SIGUSR1.
 #   trapedge    fork(), kill() and SIGUSR1/SIGURG.
 #
-WINSKIP=pty_uni tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge
+WINSKIP=pty_uni ptyend tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge
 
 # iconc still runs a trapped signal's handler inside the OS signal
 # handler: compiled code has no instruction loop where it could wait.

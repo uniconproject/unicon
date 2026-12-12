@@ -7072,6 +7072,27 @@ struct descrip register_sig(int sig, struct descrip handler)
 }
 
 /*
+ * Have signal_dispatcher() handle signal sig.  A system call that the
+ * signal interrupts is restarted, so a read goes on to get its data once
+ * the handler has run.  signal() asks for that on Linux, the BSDs and
+ * macOS but not everywhere: on Haiku the read failed.
+ */
+void trap_dispatch(int sig)
+{
+#if UNIX
+   struct sigaction sa;
+
+   memset(&sa, 0, sizeof(sa));
+   sa.sa_handler = signal_dispatcher;
+   sigemptyset(&sa.sa_mask);
+   sa.sa_flags = SA_RESTART;
+   sigaction(sig, &sa, NULL);
+#else                                   /* UNIX */
+   signal(sig, signal_dispatcher);
+#endif                                  /* UNIX */
+}
+
+/*
  * Call the Unicon handler proc for signal sig.
  */
 static void call_trap(struct descrip proc, int sig)
@@ -7165,7 +7186,7 @@ void signal_dispatcher(int sig)
       ATOMIC_OR(traps_attention, 1);
 #endif                                  /* MultiProgram */
       /* Restore signal just in case (for non-BSD systems) */
-      signal(sig, signal_dispatcher);
+      trap_dispatch(sig);
       errno = saved_errno;
       return;
 #endif                                  /* Concurrent && !HAVE_C11_ATOMICS */
@@ -7175,7 +7196,7 @@ void signal_dispatcher(int sig)
    call_trap(proc, sig);
 
    /* Restore signal just in case (for non-BSD systems) */
-   signal(sig, signal_dispatcher);
+   trap_dispatch(sig);
    errno = saved_errno;
 }
 

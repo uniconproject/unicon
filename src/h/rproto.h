@@ -1164,6 +1164,7 @@ long long sock_now_ms           (void);
 int sock_write                  (int f, char *s, int n);
 struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
+void trap_dispatch              (int sig);
 #if !COMPILER
 void run_pending_traps          (void);
 #endif                                  /* !COMPILER */

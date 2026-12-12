@@ -181,7 +181,7 @@ function{0,1} hardlink(s1, s2)
       fail;
 #else                                   /* NT */
       if (link(s1, s2) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -212,7 +212,7 @@ function{0,1} symlink(s1, s2)
       fail;
 #else                                   /* NT */
       if (symlink(s1, s2) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -251,7 +251,7 @@ function{0,1} readlink(s)
          strtotal += n;
          strfree = StrLoc(result);              /* reset free pointer */
 
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
 
@@ -310,7 +310,7 @@ function{0,1} kill(pid, signal)
       fail;
 #else                                   /* NT */
       if (kill(pid, sig) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -353,7 +353,7 @@ function{0,1} trap(nsignal, handler)
          struct b_proc *pp = BlkD(handler, Proc);
          if (pp->nparam != 1 && pp->nparam != -1)
             runerr(172, handler);
-         signal(sig, signal_dispatcher);
+         trap_dispatch(sig);
          }
       else
          runerr(106, handler);
@@ -431,7 +431,7 @@ function{0,1} chown(s, u, g)
             fail;
 #else                                   /* NT */
             if (chown(fname, i_u, i_g) != 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
             return nulldesc;
@@ -451,7 +451,7 @@ function{0,1} chown(s, u, g)
             fail;
 #else                                   /* NT */
             if (fchown(fd, i_u, i_g) != 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
             return nulldesc;
@@ -484,7 +484,7 @@ function{0,1} chmod(s, m)
                cnv:C_string(m, cmode);
                i = getmodenam(fname, cmode);
                if (i == -1) {
-                  IntVal(amperErrno) = errno;
+                  set_syserrortext(errno);
                   fail;
                   }
                if (i == -2)
@@ -497,7 +497,7 @@ function{0,1} chmod(s, m)
 #define chmod _chmod
 #endif
             if (chmod(fname, i) != 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
             }
             return nulldesc;
@@ -518,7 +518,7 @@ function{0,1} chmod(s, m)
                cnv:C_string(m, cmode);
                i = getmodefd(fd, cmode);
                if (i == -1) {
-                  IntVal(amperErrno) = errno;
+                  set_syserrortext(errno);
                   fail;
                }
                if (i == -2)
@@ -530,7 +530,7 @@ function{0,1} chmod(s, m)
             fail;
 #else                                   /* NT */
             if (fchmod(fd, i) != 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
             return nulldesc;
@@ -563,7 +563,7 @@ function{0,1} chroot(d)
       fail;
 #else                                   /* NT */
       if (chroot(d) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -588,7 +588,7 @@ function{0,1} rmdir(s)
 #define rmdir _rmdir
 #endif
       if (rmdir(s) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -616,7 +616,7 @@ function{0,1} mkdir(s, m)
          cnv:C_string(m, cmode);
          mode = getmodenam(0, cmode);
          if (mode == -1) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
          }
          if (mode == -2)
@@ -635,7 +635,7 @@ function{0,1} mkdir(s, m)
 #endif
 #endif
       if (mkdir(s, mode) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
       }
       return nulldesc;
@@ -662,14 +662,14 @@ function{0,1} truncate(f, l)
             int fd;
             if (((fd = _open(s, _O_RDWR | _O_CREAT, _S_IWRITE)) == -1) ||
                 (_chsize(fd, l) != 0)) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
             _close(fd);
             }
 #else                                   /* NT */
             if (truncate(s, l) != 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
 #endif                                  /* NT */
@@ -693,7 +693,7 @@ function{0,1} truncate(f, l)
             if ((fd = get_fd(f, 0)) < 0)
                runerr(174, f);
             if (ftruncate(fd, l) != 0) {
-               IntVal(amperErrno) = errno;
+               set_syserrortext(errno);
                fail;
                }
             return nulldesc;
@@ -775,7 +775,7 @@ function{0} flock(f, cmd)
          runerr(174, f);
 
       if (flock(fd, option) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -898,7 +898,7 @@ function{0,1} fcntl(f, action, options)
 
          IntVal(amperErrno) = 0;
          if (fcntl(fd, cmd, &fl) < 0) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
          }
 
@@ -950,7 +950,7 @@ function{0,1} fcntl(f, action, options)
 
          IntVal(amperErrno) = 0;
          if ((retval = fcntl(fd, cmd, o)) < 0) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
          }
 
@@ -998,7 +998,7 @@ function{0,1} utime(f, atime, mtime)
       t.modtime = mtime;
       IntVal(amperErrno) = 0;
       if (utime(f, &t) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -1042,7 +1042,7 @@ function{0,1} ioctl(f, action, options)
       {
       int retval;
       if ((retval = ioctl(fd, action, options)) < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
        }
@@ -1075,7 +1075,7 @@ function{0,1} filepair()
 #else                                   /* NT */
       IntVal(amperErrno) = 0;
       if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       /* create a list to put them in */
@@ -1159,7 +1159,7 @@ function{0,1} fork()
       fail;
 #else                                   /* NT */
       if ((pid = fork()) < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return C_integer pid;
@@ -1207,7 +1207,7 @@ function{0,1} fdup(src, dest)
 
       IntVal(amperErrno) = 0;
       if (dup2(fd_src, fd_dest) < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       BlkLoc(dest)->File.status = status = BlkD(src,File)->status;
@@ -1255,7 +1255,7 @@ function{0,1} exec(f, argv[argc])
 #else
       if (execvp(f, margv) != 0) {
 #endif
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -1404,7 +1404,7 @@ function{0,1} setuid(u)
       fail;
 #else                                   /* NT */
       if (setuid(u) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -1433,7 +1433,7 @@ function{0,1} setgid(g)
       fail;
 #else                                   /* NT */
       if (setgid(g) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -1479,7 +1479,7 @@ function{0,1} setpgrp()
       fail;
 #else                                   /* NT */
       if (Setpgrp() != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       return nulldesc;
@@ -1519,7 +1519,7 @@ function{0} crypt(key, salt)
 #endif                                  /* HAVE_CRYPT_R */
 #endif                                  /* HAVE_CRYPT */
       if (s == NULL) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
       }
       String(result, alcstr(s, strlen(s)));
@@ -1705,14 +1705,14 @@ function{0,1} wait(pid, options)
 
       IntVal(amperErrno) = 0;
       if ((wpid = wait4(pid, &status, option, &rusage)) < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
       }
 #else                                   /* BSD */
       if (pid == -1) {
          IntVal(amperErrno) = 0;
          if ((wpid = wait(&status)) < 0) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
             }
          }
@@ -1725,7 +1725,7 @@ function{0,1} wait(pid, options)
 
          IntVal(amperErrno) = 0;
          if ((wpid = waitpid(pid, &status, option)) < 0) {
-            IntVal(amperErrno) = errno;
+            set_syserrortext(errno);
             fail;
          }
       }
@@ -1772,7 +1772,7 @@ function{0,1} wait(pid, options)
 
       IntVal(amperErrno) = 0;
       if ((wpid = _cwait(&termstat, pid, option)) < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       sprintf(retval, "%d terminated:%d", wpid, termstat);
@@ -1800,26 +1800,31 @@ function{0,1} name(t)
    inline {
       int l;
       char *p;
+      /*
+       * A time_t of its own: it is wider than a C_integer where a
+       * 32-bit system has a 64-bit time_t, as musl on x86 does.
+       */
+      time_t tt = (time_t)t;
 #if HAVE_CTIME_R || HAVE_GMTIME_R
       char buf[32];
 #endif                                  /* HAVE_CTIME_R || HAVE_GMTIME_R */
 #if i
 #if HAVE_CTIME_R
-      if ((p = ctime_r((time_t *)&t, buf)) == NULL) runerr(0);
+      if ((p = ctime_r(&tt, buf)) == NULL) runerr(0);
 #else                                   /* HAVE_CTIME_R */
       /* need to add mutex here for thread-safe version if Concurrent */
-      if ((p = ctime((time_t *)&t)) == NULL) runerr(0);
+      if ((p = ctime(&tt)) == NULL) runerr(0);
 #endif                                  /* HAVE_CTIME_R */
 #else
 #if HAVE_GMTIME_R && HAVE_ASCTIME_R
     {
       struct tm gmt;
-      if (gmtime_r((time_t *)&t, &gmt) == NULL) runerr(0);
+      if (gmtime_r(&tt, &gmt) == NULL) runerr(0);
       if ((p = asctime_r(&gmt, buf)) == NULL) runerr(0);
      }
 #else                                   /* HAVE_GMTIME_R && HAVE_ASCTIME_R */
       /* need to add mutex here for thread-safe version if Concurrent */
-      p = asctime(gmtime((time_t *)&t));
+      p = asctime(gmtime(&tt));
 #endif                                  /* HAVE_GMTIME_R && HAVE_ASCTIME_R */
 #endif
       l = strlen(p) - 1;
@@ -1854,7 +1859,7 @@ function{0,1} gettimeofday()
       _ftime( &wtp );
 #else                                   /* NT */
       if (gettimeofday(&tp, 0) < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
 #endif                                  /* NT */
@@ -1906,7 +1911,7 @@ function{0,1} getrusage(who)
       else fail;
 
       if (getrusage(iwho, &usage) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
          }
       if (!(constr = rec_structor("posix_rusage")))
@@ -1943,7 +1948,7 @@ function{0,1} lstat(f)
 #define lstat _stat
 #endif                                  /* NT */
       if (lstat(f, &sbuf) != 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
       }
 
@@ -2715,15 +2720,16 @@ function{0,1} select(files[nargs])
       return new list(file)
       }
    body {
-      int rv, acc_time = 0, check_time, clocks;
+      int rv;
       int i, j, k=0, n=0, nset;
       C_integer timeout = -1;
-#if UNIX
-      struct tms t;
-      int base_time = times(&t), ctps = sysconf(_SC_CLK_TCK);
-#else                                   /* UNIX */
-      int base_time = clock(), ctps = CLOCKS_PER_SEC;
-#endif                                  /* UNIX */
+      /*
+       * Elapsed time comes from a millisecond clock.  It used to come
+       * from times(), whose return value is not a usable clock everywhere:
+       * on Haiku a select() with a timeout and nothing to read never
+       * returned.
+       */
+      long long base_time = sock_now_ms(), waited = 0;
       fd_set fds;
       struct timeval tv, *ptv = &tv;
       tended struct b_list *lp = NULL;
@@ -2955,8 +2961,11 @@ function{0,1} select(files[nargs])
             ptv = 0;
          }
       else {
-         tv.tv_sec = timeout/1000;
-         tv.tv_usec = (timeout%1000)*1000;
+         /* wait only for what is left of the timeout */
+         long long left = timeout - waited;
+         if (left < 0) left = 0;
+         tv.tv_sec = left/1000;
+         tv.tv_usec = (left%1000)*1000;
          }
 
       errno = 0;
@@ -3094,28 +3103,10 @@ function{0,1} select(files[nargs])
              }
            }
          }
-         /*
-          * This little gem tries to check if the timeout has elapsed.
-          * On some buggy versions of linux, at least, the struct members
-          * that t points at don't get updated, although times()'s return
-          * value does show forward progress.  Use that return value,
-          * try to handle overflow.  More ifdef's will be needed here
-          * if times() return value doesn't work on some systems.
-          */
-#if UNIX
-         clocks = times(&t);
-#else                                   /* UNIX */
-         clocks = clock();
-#endif                                  /* UNIX */
-         if (clocks > base_time) {
-            acc_time = clocks - base_time;
-            check_time = acc_time;
-            }
-         else {
-            check_time = clocks + acc_time;
-            }
+         waited = sock_now_ms() - base_time;
+         if (waited < 0) waited = 0;
       } while ((BlkD(d,List)->size == 0) &&
-               ((timeout < 0)||(check_time*1000/ctps<timeout)));
+               ((timeout < 0) || (waited < timeout)));
 
       Desc_EVValD(lp, E_Lcreate, D_List);
       return list(lp);
@@ -3164,7 +3155,8 @@ function{0,1} getpw(u)
             tended char* name;
             cnv:C_string(u, name);
 
-            if(getpwnam_r(name, &pwbuf, buf, 1024, &pw)!=0)
+            /* success with no entry means there is none */
+            if (getpwnam_r(name, &pwbuf, buf, 1024, &pw) != 0 || pw == NULL)
                fail;
 
             if (make_pwd(pw, &result) == 0)
@@ -3181,7 +3173,8 @@ function{0,1} getpw(u)
             C_integer uid;
             if (!cnv:C_integer(u, uid)) runerr(101, u);
 
-            if(getpwuid_r(uid, &pwbuf, buf, 1024, &pw)!=0)
+            /* success with no entry means there is none */
+            if (getpwuid_r(uid, &pwbuf, buf, 1024, &pw) != 0 || pw == NULL)
                fail;
 
             if (make_pwd(pw, &result) == 0)
@@ -3236,7 +3229,8 @@ function{0,1} getgr(g)
 #if NT
             fail;
 #else                                   /* NT */
-            if (getgrnam_r(name, &grbuf, buf, 4096, &gr)!=0)
+            /* success with no entry means there is none */
+            if (getgrnam_r(name, &grbuf, buf, 4096, &gr) != 0 || gr == NULL)
               fail;
 
             if (make_group(gr, &result) == 0)
@@ -3252,7 +3246,8 @@ function{0,1} getgr(g)
 #if NT
             fail;
 #else                                   /* NT */
-            if (getgrgid_r(gid, &grbuf, buf, 4096, &gr)!=0)
+            /* success with no entry means there is none */
+            if (getgrgid_r(gid, &grbuf, buf, 4096, &gr) != 0 || gr == NULL)
                fail;
 
             if (make_group(gr, &result) == 0)
@@ -3267,7 +3262,8 @@ function{0,1} getgr(g)
             fail;
 #else                                   /* NT */
 #ifdef HAVE_GETGRENT_R
-            if (getgrent_r( &grbuf, buf, 4096, &gr) != 0)
+            /* success with no entry means there is none */
+            if (getgrent_r( &grbuf, buf, 4096, &gr) != 0 || gr == NULL)
               fail;
 #else                                   /* HAVE_GETGRENT_R */
             /*
@@ -3611,6 +3607,7 @@ function{0, 1} ready(f, i)
       if (status & Fs_Pty) {
          tended char *sbuf = NULL;
          struct ptstruct *pt = BlkD(f,File)->fd.pt;
+         word nbytes;
 #if NT
          DWORD tb;
          if ((PeekNamedPipe(pt->master_read, NULL, 0, NULL, &tb, NULL) != 0)
@@ -3623,8 +3620,12 @@ function{0, 1} ready(f, i)
          FD_SET(pt->master_fd, &readset);
          tv.tv_sec = tv.tv_usec = 0;
          if (select(pt->master_fd+1, &readset, NULL, NULL, &tv) > 0) {
-            /* performance bug: how many bytes are really available? */
-            tb = 1;
+            /*
+             * A read from a pty gives what is waiting and no more, so ask
+             * for plenty.  FIONREAD would count it on some systems, but
+             * says 0 for the master side on others.
+             */
+            tb = MaxReadStr;
 #endif                                  /* NT */
             if (i == 0) i = tb;
             else if (tb < i) i = tb;
@@ -3633,8 +3634,15 @@ function{0, 1} ready(f, i)
             status = ReadFile(pt->master_read, sbuf, i, &tb, NULL);
 #else
             tb = read(pt->master_fd, sbuf, i);
-            status = (tb != -1);
+            /* nothing read is the end of the command's output, as -1 is */
+            status = (tb > 0);
 #endif                                  /* NT */
+            if (!status) tb = 0;
+            /* give back what the read did not fill, as reads() does */
+            nbytes = DiffPtrs(sbuf + tb, strfree);
+            EVStrAlc(nbytes);
+            strtotal += nbytes;
+            strfree = sbuf + tb;
             if (!status) fail;
             StrLoc(desc) = sbuf;
             StrLen(desc) = tb;
@@ -3690,9 +3698,23 @@ function{0, 1} syswrite(f, s)
       BlkLoc(f)->File.status = status;
 
       IntVal(amperErrno) = 0;
+#if NT
+      /*
+       * On MS Windows a socket is not a C library descriptor, and
+       * write() refuses it.
+       */
+      if (status & Fs_Socket) {
+         rc = sock_write(fd, StrLoc(s), StrLen(s));
+         if (rc < 0) {
+            int wsa = WSAGetLastError();
+            errno = (wsa == WSAEWOULDBLOCK) ? EAGAIN : wsa;
+            }
+         }
+      else
+#endif                                  /* NT */
       rc = write(fd, StrLoc(s), StrLen(s));
       if (rc < 0) {
-         IntVal(amperErrno) = errno;
+         set_syserrortext(errno);
          fail;
       }
       return C_integer(rc);

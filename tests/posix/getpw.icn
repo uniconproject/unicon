@@ -10,6 +10,9 @@ $ifdef _MS_WINDOWS_NT
    getpw(uname) | stop ("Couldn't get pw for ", image(uname), ".")
    write("getpw: ok")
 $else
+   # A name or id with no entry fails; it used to be a memory violation.
+   if getpw("no-such-user-zz") then write("oops: found no-such-user-zz")
+   if getgr("no-such-group-zz") then write("oops: found no-such-group-zz")
    r := getpw("root")
    if \r then
       pwdump(r)

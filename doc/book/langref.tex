@@ -2794,7 +2794,19 @@ promotions: a \texttt{float} goes as a \texttt{double}, and an integer
 narrower than \texttt{int} as an \texttt{int}. The type may be a number
 type, \texttt{char *}, a pointer, or a pointer to numbers, which takes
 an array or a list as such a parameter does; any other is error 205.
-A prototype cannot take a structure by value, a
+A structure, or a pointer to one, is a record when the prototype
+is followed by the structure's layout, as in \texttt{"double norm(struct
+point); struct point = 16 8 \{double x 0 8, double y 8 8\}"}: its size
+and alignment, then each field's type, name, offset and size. A \$C
+block writes the layout from the C header (see \$C). The argument is a
+record named for the structure, or for the name after \texttt{as} in
+\texttt{struct point as pt = ...} (error 107 otherwise); fields are
+matched by name, \&null fields and fields the layout leaves out are 0,
+and a pointer argument is copied back after the call unless it is
+\texttt{const}. A structure result, or a pointer result (a NULL result
+fails), is a new record of the program's record type of that name, or
+one made for it. A structure passed by value must list every field. A
+prototype cannot take a
 pointer to a pointer filled in by C, or a pointer to a function, so C
 cannot call back into Unicon; a little C in a \$C block can wrap such
 a function. A \texttt{char *} result is copied up to its first NUL
@@ -5189,7 +5201,20 @@ name by a bare name, so \texttt{"z" \{\}} with no declarations lets
 the C call zlib; that library's development files (its header and the
 unversioned \texttt{libz.so}) must be installed. A C function named
 after a Unicon reserved word, such as \texttt{next}, needs \texttt{as}
-or must be \texttt{static}. The examples in \texttt{uni/cint} show
+or must be \texttt{static}. A line of its own such as
+
+\iconcode{
+struct tm (tm\_year, tm\_mon, tm\_mday) as date
+}%iconcode
+
+\noindent
+declares the record \texttt{date(tm\_year, tm\_mon, tm\_mday)} for
+\texttt{struct tm}, without \texttt{as} a record named \texttt{tm}; the
+C compiler reports where the fields are, so every function in the
+source file after the line that takes or returns the structure, or a
+pointer to it, takes and returns such records (see
+\texttt{loadfunc()}). The structure must be defined in the block or a
+header it includes. The examples in \texttt{uni/cint} show
 each of these forms.
 
 \bigskip\hrule\vspace{0.1cm}

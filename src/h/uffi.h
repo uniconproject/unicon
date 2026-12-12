@@ -21,6 +21,10 @@
 #define UF_STRING  3    /* char *: a NUL-terminated string */
 #define UF_ARRAY   4    /* T[] or T * for a numeric T: an array of T */
 #define UF_POINTER 5    /* any other pointer: an external value */
+#define UF_STRUCT  6    /* a struct with a layout, passed by value */
+#define UF_SPTR    7    /* a pointer to a struct with a layout: a record */
+
+struct uffi_struct;
 
 struct uffi_type {
    char kind;           /* UF_* */
@@ -30,6 +34,32 @@ struct uffi_type {
    char isconst;        /* const array: not copied back */
    char isbool;         /* _Bool: 0 or 1 */
    char *tag;           /* UF_POINTER: the type name, "void" for void * */
+   struct uffi_struct *st;  /* UF_STRUCT, UF_SPTR: the layout */
+   };
+
+/*
+ * The layout of a C struct, from a clause after the prototype such as
+ *  "struct point = 16 8 {double x 0 8, double y 8 8}": its size and
+ *  alignment, then each field's type, name, offset and size.  A record
+ *  named for the struct (or for the name after "as") holds the fields
+ *  in Unicon.  A char array field, "char name[] 8 32", holds a string.
+ */
+struct uffi_field {
+   char *name;
+   long offset, size;
+   struct uffi_type type;       /* UF_INT, UF_REAL, UF_STRING, UF_POINTER,
+                                   or UF_ARRAY of char */
+   };
+
+struct uffi_struct {
+   char *tag;                   /* "struct point" */
+   char *recname;               /* "point" */
+   long size, align;
+   int nfields;
+   struct uffi_field *fields;
+   void *ffitype;               /* libffi type, for UF_STRUCT */
+   void *recdesc;               /* the runtime's record constructor */
+   struct uffi_struct *next;
    };
 
 struct uffi_sig {
@@ -40,6 +70,7 @@ struct uffi_sig {
    int nargs;                           /* number of parameters */
    int variadic;                        /* ... after the parameters */
    struct uffi_type args[UFFI_MAXARGS]; /* parameter types */
+   struct uffi_struct *structs;         /* layouts after the prototype */
    };
 
 /*
@@ -61,7 +92,7 @@ union uffi_value {
    };
 
 struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen);
-int uffi_prep(struct uffi_sig *sig);
+int uffi_prep(struct uffi_sig *sig, char *errbuf, int errlen);
 int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
               union uffi_value *result, union uffi_value *args, int *errp);
 int uffi_varargtype(char *type, struct uffi_type *t, char *errbuf,

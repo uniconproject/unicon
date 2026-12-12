@@ -31,7 +31,7 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed,
         preproc_dir, preproc_deps,
         preproc_ctext, preproc_clib, preproc_cconv, preproc_cfiles,
-        preproc_cdirs, preproc_clibs
+        preproc_cdirs, preproc_clibs, preproc_cstructs, preproc_cstructc
 
 record preproc_fmacro(params, body)
 
@@ -242,6 +242,10 @@ procedure preproc_new(fname,predefined_syms,srcname)
    preproc_cfiles := set()
    # bare library names, such as "z", that the C is linked against
    preproc_clibs := set()
+   # struct lines: the C tag of each struct gives its record's name, and
+   # preproc_cstructc holds the C that reports their layouts
+   preproc_cstructs := table()
+   preproc_cstructc := []
    # directories for #include "file" in that C: the source file's first
    preproc_cdirs := [("" ~== \preproc_dir) | "."]
    preproc_sym_table := copy(\predefined_syms) |table()
@@ -1234,7 +1238,7 @@ end
 #
 procedure preproc_cblock(lines, cline, inc)
    local text, c, stub, depth, start, header, bol, p, q, file, body, f,
-         item, chunk, externc, cxx
+         item, chunk, externc, k, cxx
    static stop_chars, white, fchars
    initial {
       stop_chars := '/"\'#{};\n'
@@ -1242,10 +1246,13 @@ procedure preproc_cblock(lines, cline, inc)
       fchars := &letters ++ &digits ++ '._-/+~\\:'
       }
 
+   # struct lines become records, each on a line of its own
+   stub := ""
+   if /inc then every k := 1 to *lines do
+      stub ||:= preproc_cstruct(lines, k, cline + k)
    text := ""
    every text ||:= !lines || "\n"
    c := ""
-   stub := ""
    depth := externc := 0
    # C++ code: only functions with C linkage are bound
    if find("extern \"C\"", text) then cxx := 1
@@ -1365,6 +1372,117 @@ procedure preproc_cblock(lines, cline, inc)
    preproc_print_line := preproc_line
    return "#line " || (cline - 1) || " \"" || preproc_filename || "\"\n" ||
           stub || "#line " || preproc_line || " \"" || preproc_filename || "\""
+end
+
+#
+# A struct line, such as
+#
+#    struct tm (tm_year, tm_mon, tm_mday) as date
+#
+# makes a record, here date(tm_year, tm_mon, tm_mday), that stands for the
+# C struct in the functions that take or return it, and blanks lines[k]
+# for the C compiler. A C function in the library, __uffi_struct_date,
+# reports where the fields are and what types they have, and a procedure
+# of the same name turns that into the layout that loadfunc prototypes
+# carry after a ";". The result is the Unicon text for the line.
+#
+procedure preproc_cstruct(lines, k, line)
+   local tag, rec, fields, f, names, imgs, seen, cfun, t, i, body
+   static white, idchars
+   initial {
+      white := ' \t\r\f\v'
+      idchars := &letters ++ &digits ++ '_'
+      }
+   fields := []
+   lines[k] ? {
+      tab(many(white))
+      (="struct" & tab(many(white)) & tag := tab(many(idchars)) &
+         any(&letters ++ '_', tag) & (tab(many(white)) | "") & ="(") | fail
+      repeat {
+         tab(many(white))
+         (put(fields, f := tab(many(idchars))) & any(&letters ++ '_', f)) | fail
+         tab(many(white))
+         if ="," then next
+         =")" | fail
+         break
+         }
+      tab(many(white))
+      if ="as" & tab(many(white)) then
+         (rec := tab(many(idchars)) & any(&letters ++ '_', rec)) | fail
+      tab(many(white))
+      =";"
+      tab(many(white))
+      pos(0) | fail
+      }
+   /rec := tag
+   lines[k] := ""
+   if \preproc_cstructs[tag] then {
+      preproc_cerror("a second struct line for struct " || tag, line)
+      return ""
+      }
+   preproc_cresword(rec, line, "; name it with \"as name\"", "the record") |
+      return ""
+   seen := set()
+   every f := !fields do {
+      preproc_cresword(f, line, "", "the field") | return ""
+      if member(seen, f) then {
+         preproc_cerror("struct " || tag || " lists " || f || " twice", line)
+         return ""
+         }
+      insert(seen, f)
+      }
+   cfun := "__uffi_struct_" || rec
+   preproc_cstructs[tag] := cfun
+
+   # the C: sizeof, alignment, then each field's offset, type and size
+   t := "#line " || line || " " || preproc_cstring(preproc_filename) ||
+      "\n#ifndef __UFFI_T\n#include <stddef.h>\n" ||
+      "#define __UFFI_T(T, f) _Generic(&((T *)0)->f, _Bool *: 1, " ||
+      "char *: 2, signed char *: 3, unsigned char *: 4, short *: 5, " ||
+      "unsigned short *: 6, int *: 7, unsigned int *: 8, long *: 9, " ||
+      "unsigned long *: 10, long long *: 11, unsigned long long *: 12, " ||
+      "float *: 13, double *: 14, char **: 15, const char **: 15, " ||
+      "void **: 16, const void **: 16, " ||
+      "char (*)[sizeof(((T *)0)->f)]: 17, default: 0)\n#endif\n" ||
+      "long " || cfun || "(int i)\n{\n   switch (i) {\n" ||
+      "   case 0: return (long)sizeof(struct " || tag || ");\n" ||
+      "   case 1: return (long)_Alignof(struct " || tag || ");\n"
+   every i := 1 to *fields do
+      t ||:= "   case " || (3 * i - 1) || ": return (long)offsetof(struct " ||
+         tag || ", " || fields[i] || ");\n" ||
+         "   case " || (3 * i) || ": return __UFFI_T(struct " || tag || ", " ||
+         fields[i] || ");\n" ||
+         "   case " || (3 * i + 1) || ": return (long)sizeof(((struct " ||
+         tag || " *)0)->" || fields[i] || ");\n"
+   put(preproc_cstructc, t || "   }\n   return -1;\n}\n")
+
+   names := imgs := ""
+   every f := !fields do {
+      names ||:= ", " || f
+      imgs ||:= ", " || image(f)
+      }
+   #
+   # The layout is worked out once, in an initial clause, so threads that
+   # load functions at once wait for it; a failed load is tried again on
+   # a later call, not twice in one.
+   #
+   body := "if f := loadfunc(" || image(preproc_clib) || ", " ||
+      image(cfun) || ", " || image("long " || cfun || "(int)") || ") then { " ||
+      "t := [\"void\", \"_Bool\", \"char\", \"signed char\", " ||
+      "\"unsigned char\", \"short\", \"unsigned short\", \"int\", " ||
+      "\"unsigned\", \"long\", \"unsigned long\", \"long long\", " ||
+      "\"unsigned long long\", \"float\", \"double\", \"char *\", " ||
+      "\"void *\"]; n := [" || imgs[3:0] || "]; " ||
+      "c := " || image("struct " || tag || (if rec ~== tag then " as " || rec else "")) ||
+      " || \" = \" || f(0) || \" \" || f(1) || \" {\"; " ||
+      "every i := 1 to *n do c ||:= (if i > 1 then \", \" else \" \") || " ||
+      "(if f(3 * i) = 17 then \"char \" || n[i] || \"[]\" else " ||
+      "t[f(3 * i) + 1] || \" \" || n[i]) || \" \" || f(3 * i - 1) || " ||
+      "\" \" || f(3 * i + 1); s := c || \" }\" }"
+   return "record " || rec || "(" || names[3:0] || ")\n" ||
+      "procedure " || cfun || "(); static s; local f, t, n, i, c, __t; " ||
+      "initial { __t := 1; " || body || " }; " ||
+      "if /__t & /s then { " || body || " }; return \\s; end\n"
 end
 
 #
@@ -1840,10 +1958,12 @@ procedure preproc_cnoattr(s)
    return preproc_csqueeze(r)
 end
 
-# Fail, with an error, if a C function's name is a Unicon reserved word.
-procedure preproc_cresword(cname, line, hint)
+# Fail, with an error, if a C function's name (or what names) is a Unicon
+# reserved word.
+procedure preproc_cresword(cname, line, hint, what)
    if preproc_creserved(cname) then {
-      preproc_cerror("the C function " || cname ||
+      /what := "the C function"
+      preproc_cerror(what || " " || cname ||
                      " has the name of a Unicon reserved word" || hint, line)
       fail
       }
@@ -1988,14 +2108,24 @@ end
 # Under error conversion a failed loadfunc fails the call, and the next
 # call tries again, so each call reports the error.
 procedure preproc_cproc(uname, file, cname, proto)
-   local load
+   local p, w, prev, seen, load
+   # a prototype that names a struct with a struct line carries its layout
+   if p := image(\proto) then {
+      seen := set()
+      every w := preproc_cwords(proto) do {
+         if prev === "struct" & not member(seen, w) &
+            p ||:= " || \"; \" || " || \preproc_cstructs[w] || "()" then
+            insert(seen, w)
+         prev := w
+         }
+      }
    #
    # Load the function once, in an initial clause, so threads that make
    # the first call at once wait for one load; a failed load is tried
    # again on a later call, not twice in one.
    #
    load := "loadfunc(" || image(file) || ", " || image(cname) ||
-      ((", " || image(\proto)) | "") || ")"
+      ((", " || \p) | "") || ")"
    return "procedure " || uname || "(__a[]); static __f; local __t; " ||
       "initial { __t := 1; __f := " || load || " }; " ||
       "if /__t then /__f := " || load || "; return (\\__f | fail) ! __a; end\n"

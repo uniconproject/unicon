@@ -745,9 +745,17 @@ function{0,1} loadfunc(filename,funcname,proto)
           * whether or not the library is there.
           */
          sig = uffi_parse(cproto, err, sizeof(err));
-         if (!sig) {
+         if (!sig || uffi_prep(sig, err, sizeof(err)) != 0) {
             char *msg;
             int n;
+            if (sig && !err[0]) {
+               /* libffi cannot make this call */
+               uffi_free(sig);
+               StrLoc(pd) = cproto;
+               StrLen(pd) = strlen(cproto);
+               runerr(205, pd);
+               }
+            uffi_free(sig);
             if (!strcmp(err, "out of memory"))
                runerr(307);
             /*
@@ -772,12 +780,6 @@ function{0,1} loadfunc(filename,funcname,proto)
          if (!sig->name || strcmp(sig->name, cfunc) != 0) {
             free(sig->name);
             sig->name = salloc(cfunc);
-            }
-         if (uffi_prep(sig) != 0) {
-            uffi_free(sig);
-            StrLoc(pd) = cproto;
-            StrLen(pd) = strlen(cproto);
-            runerr(205, pd);
             }
          if (!makefunc(&result, cfunc, NULL)) {
             uffi_free(sig);
@@ -1163,6 +1165,295 @@ int ffi_vararg(dptr dp, struct uffi_type *t, int *named)
    return 0;
    }
 
+/*
+ * C structs are records.  The record type is the one that the program
+ *  declares under the struct's name, or one made for it.  Fields are
+ *  matched by name.
+ */
+
+/*
+ * Strings that a call's struct arguments point to, freed after it.
+ */
+struct ffi_mem {
+   char **p;
+   int n, max;
+   };
+
+static char *ffi_keepstr(struct ffi_mem *m, dptr s)
+   {
+   char *p, **np;
+
+   if (m->n == m->max) {
+      np = realloc(m->p, (m->max + 8) * sizeof(char *));
+      if (!np)
+         return NULL;
+      m->p = np;
+      m->max += 8;
+      }
+   if (!(p = malloc(StrLen(*s) + 1)))
+      return NULL;
+   memcpy(p, StrLoc(*s), StrLen(*s));
+   p[StrLen(*s)] = '\0';
+   return m->p[m->n++] = p;
+   }
+
+static void ffi_freemem(struct ffi_mem *m)
+   {
+   while (m->n > 0)
+      free(m->p[--m->n]);
+   free(m->p);
+   m->p = NULL;
+   m->max = 0;
+   }
+
+/*
+ * ffi_recfield -- the index of the field named name in record
+ *  constructor rd, or -1.
+ */
+static int ffi_recfield(union block *rd, char *name)
+   {
+   word n = strlen(name);
+   int j;
+
+   for (j = 0; j < Blk(rd, Proc)->nfields; j++)
+      if (StrLen(Blk(rd, Proc)->lnames[j]) == n &&
+          !strncmp(StrLoc(Blk(rd, Proc)->lnames[j]), name, n))
+         return j;
+   return -1;
+   }
+
+/*
+ * ffi_isrec -- is *dp a record for struct st?
+ */
+static int ffi_isrec(struct uffi_struct *st, dptr dp)
+   {
+   union block *rd;
+
+   if (dp->dword != D_Record)
+      return 0;
+   rd = BlkD(*dp, Record)->recdesc;
+   return StrLen(Blk(rd, Proc)->recname) == (word)strlen(st->recname) &&
+      !strncmp(StrLoc(Blk(rd, Proc)->recname), st->recname,
+               StrLen(Blk(rd, Proc)->recname));
+   }
+
+/*
+ * ffi_recdesc -- the record constructor for struct st: the program's
+ *  record of that name if it has the struct's fields, or else one made
+ *  at run time.
+ */
+static union block *ffi_recdesc(struct uffi_struct *st)
+   {
+   struct descrip name, *fields;
+   union block *rd = NULL;
+   int i, j;
+
+   if (st->recdesc)
+      return st->recdesc;
+   name.dword = strlen(st->recname);
+   StrLoc(name) = st->recname;
+   for (i = 0; i < n_globals; i++)
+      if (eq(&name, &gnames[i])) {
+         if (globals[i].dword == D_Proc &&
+             BlkD(globals[i], Proc)->ndynam == -2) {
+            rd = BlkLoc(globals[i]);
+            for (j = 0; j < st->nfields; j++)
+               if (ffi_recfield(rd, st->fields[j].name) < 0) {
+                  rd = NULL;
+                  break;
+                  }
+            }
+         break;
+         }
+   if (!rd) {
+      fields = malloc((st->nfields + 1) * sizeof(struct descrip));
+      if (!fields)
+         return NULL;
+      for (j = 0; j < st->nfields; j++) {
+         StrLen(fields[j]) = strlen(st->fields[j].name);
+         StrLoc(fields[j]) = st->fields[j].name;
+         }
+      rd = (union block *)dynrecord(&name, fields, st->nfields);
+      free(fields);
+      }
+   st->recdesc = rd;
+   return rd;
+   }
+
+/*
+ * ffi_structin -- fill the C struct st at buf, which is zeroed, from
+ *  record *dp.  A field that is &null, or that the record does not
+ *  have, stays 0.  Returns 0, or an error number with the offending
+ *  value in *bad.
+ */
+static int ffi_structin(struct uffi_struct *st, dptr dp, char *buf,
+                        struct ffi_mem *m, dptr bad)
+   {
+   tended struct descrip r, v;
+   struct uffi_field *f;
+   union uffi_value u;
+   char *p, *cs;
+   int k, j, status = 0;
+
+   r = *dp;
+   for (k = 0; k < st->nfields; k++) {
+      f = &st->fields[k];
+      j = ffi_recfield(BlkD(r, Record)->recdesc, f->name);
+      if (j < 0)
+         continue;
+      v = BlkD(r, Record)->fields[j];
+      if (is:null(v))
+         continue;
+      p = buf + f->offset;
+      switch (f->type.kind) {
+         case UF_INT:
+         case UF_REAL:
+            /* through an aligned copy: a packed field may be unaligned */
+            if ((status = ffi_elem(&f->type, (char *)&u, 0, &v)) == 0)
+               memcpy(p, &u, f->type.size);
+            break;
+         case UF_STRING:
+            if (!cnv_str(&v, &v))
+               status = 103;
+            else if (!(cs = ffi_keepstr(m, &v)))
+               status = 307;
+            else
+               memcpy(p, &cs, sizeof(cs));
+            break;
+         case UF_ARRAY:                 /* char name[]: a string */
+            if (!cnv_str(&v, &v))
+               status = 103;
+            else if (StrLen(v) >= f->size)
+               status = 205;            /* too long for the array */
+            else
+               memcpy(p, StrLoc(v), StrLen(v));
+            break;
+         case UF_POINTER:
+            if ((status = ffi_ptrarg(&f->type, &v, &u)) == 0)
+               memcpy(p, &u.p, sizeof(u.p));
+            break;
+         }
+      if (status) {
+         *bad = v;
+         return status;
+         }
+      }
+   return 0;
+   }
+
+/*
+ * ffi_structout -- set the fields of record *dp from the C struct st at
+ *  buf.  Returns 0 or an error number.
+ */
+static int ffi_structout(struct uffi_struct *st, char *buf, dptr dp)
+   {
+   tended struct descrip r, v;
+   struct uffi_field *f;
+   union uffi_value u;
+   struct b_external *ex;
+   char *p, *cs;
+   int k, j, status = 0;
+   word n;
+
+   r = *dp;
+   for (k = 0; k < st->nfields; k++) {
+      f = &st->fields[k];
+      j = ffi_recfield(BlkD(r, Record)->recdesc, f->name);
+      if (j < 0)
+         continue;
+      p = buf + f->offset;
+      v = nulldesc;
+      switch (f->type.kind) {
+         case UF_INT:
+         case UF_REAL: {
+            /* through an aligned copy: a packed field may be unaligned */
+            union uffi_value a;
+            memcpy(&a, p, f->type.size);
+            ffi_getelem(&f->type, (char *)&a, 0, &u);
+            if (f->type.kind == UF_REAL)
+               status = ffi_mkreal(u.r, &v);
+            else {
+               if (f->type.isbool)
+                  u.u = (u.u & 0xff) != 0;
+               status = ffi_mkint(&f->type, &u, &v);
+               }
+            break;
+            }
+         case UF_STRING:
+         case UF_ARRAY:
+            if (f->type.kind == UF_STRING) {
+               memcpy(&cs, p, sizeof(cs));
+               if (!cs)
+                  break;
+               n = strlen(cs);
+               }
+            else {
+               cs = p;
+               for (n = 0; n < f->size && cs[n]; n++)
+                  ;
+               }
+            StrLoc(v) = alcstr(cs, n);
+            if (!StrLoc(v)) {
+               v = nulldesc;
+               status = 306;
+               break;
+               }
+            StrLen(v) = n;
+            break;
+         case UF_POINTER:
+            memcpy(&u.p, p, sizeof(u.p));
+            if (!u.p)
+               break;
+            /* the same pointer keeps its external value */
+            v = BlkD(r, Record)->fields[j];
+            if (v.dword == D_External) {
+               ex = BlkD(v, External);
+               if (ex->blksize >= (word)(sizeof(struct b_external) +
+                                 (UFFI_EXWORDS - 1) * sizeof(word)) &&
+                   ex->exdata[0] == (word)UFFI_MAGIC &&
+                   ex->exdata[1] == (word)u.p)
+                  break;
+               }
+            if (!(ex = alcextrnl(UFFI_EXWORDS))) {
+               v = nulldesc;
+               status = 307;
+               break;
+               }
+            ex->exdata[0] = (word)UFFI_MAGIC;
+            ex->exdata[1] = (word)u.p;
+            ex->exdata[2] = (word)f->type.tag;
+            v.dword = D_External;
+            BlkLoc(v) = (union block *)ex;
+            break;
+         }
+      if (status)
+         return status;
+      BlkD(r, Record)->fields[j] = v;
+      }
+   return 0;
+   }
+
+/*
+ * ffi_mkstruct -- a new record in *dp from the C struct st at buf.
+ *  Returns 0 or an error number.
+ */
+static int ffi_mkstruct(struct uffi_struct *st, char *buf, dptr dp)
+   {
+   union block *rd;
+   struct b_record *rp;
+   int i;
+
+   if (!(rd = ffi_recdesc(st)))
+      return 307;
+   if (!(rp = alcrecd(Blk(rd, Proc)->nfields, rd)))
+      return 307;
+   for (i = 0; i < Blk(rd, Proc)->nfields; i++)
+      rp->fields[i] = nulldesc;
+   dp->dword = D_Record;
+   BlkLoc(*dp) = (union block *)rp;
+   return ffi_structout(st, buf, dp);
+   }
+
 int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    {
    union uffi_value av[UFFI_MAXARGS], rv;
@@ -1173,9 +1464,14 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
    char *held[UFFI_MAXARGS];
    char named[UFFI_MAXARGS];
    struct uffi_type *t;
+   struct ffi_mem mem;
+   char *rbuf = NULL;
    tended struct descrip d;
    int i, nall, cerr, cok, status = 0;
    word n;
+
+   mem.p = NULL;
+   mem.n = mem.max = 0;
 
    /*
     * The arguments: one for each parameter, and for a function with
@@ -1277,11 +1573,48 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
                break;
             status = ffi_ptrarg(t, &d, &av[i]);
             break;
+         case UF_SPTR:
+         case UF_STRUCT:
+            /*
+             * A record is copied into a C struct, which is copied back
+             * after the call when C gets a pointer to it.  A pointer
+             * parameter also takes &null or an external value.
+             */
+            if (t->kind == UF_SPTR && is:null(d))
+               break;
+            if (t->kind == UF_SPTR && d.dword == D_External) {
+               status = ffi_ptrarg(t, &d, &av[i]);
+               break;
+               }
+            if (!is:null(d) && !ffi_isrec(t->st, &d)) {
+               status = 107;
+               break;
+               }
+            if (!(bufs[i] = calloc(1, t->st->size))) {
+               status = 307;
+               break;
+               }
+            av[i].p = bufs[i];
+            if (!is:null(d))
+               status = ffi_structin(t->st, &d, bufs[i], &mem, &d);
+            break;
          }
       if (status) {
          argv[0] = d;
          goto done;
          }
+      }
+
+   /*
+    * Room for a struct result.  libffi may store a small one as a
+    * whole register.
+    */
+   if (sig->ret.kind == UF_STRUCT) {
+      if (!(rbuf = calloc(1, sig->ret.st->size + 2 * sizeof(long long)))) {
+         status = 307;
+         goto done;
+         }
+      rv.p = rbuf;
       }
 
 #ifdef Arrays
@@ -1403,12 +1736,21 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
 #endif                                  /* Arrays */
 
    /*
-    * Copy arrays back into the lists or arrays they came from.
+    * Copy arrays back into the lists or arrays they came from, and C
+    * structs into their records.
     */
    for (i = 0; i < nall; i++)
       if (bufs[i] && types[i].kind == UF_ARRAY && !types[i].isconst) {
          d = argv[i + 1];
          if ((status = ffi_copyback(&types[i], &d, bufs[i], nbuf[i])) != 0) {
+            argv[0] = nulldesc;
+            goto done;
+            }
+         }
+      else if (bufs[i] && types[i].kind == UF_SPTR &&
+               !types[i].isconst) {
+         d = argv[i + 1];
+         if ((status = ffi_structout(types[i].st, bufs[i], &d)) != 0) {
             argv[0] = nulldesc;
             goto done;
             }
@@ -1442,6 +1784,16 @@ int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv)
             }
          StrLen(argv[0]) = n;
          break;
+      case UF_STRUCT:
+         status = ffi_mkstruct(t->st, rbuf, &argv[0]);
+         break;
+      case UF_SPTR:
+         if (rv.p == NULL) {
+            status = -1;
+            break;
+            }
+         status = ffi_mkstruct(t->st, rv.p, &argv[0]);
+         break;
       case UF_POINTER: {
          struct b_external *ex;
          if (rv.p == NULL) {
@@ -1472,6 +1824,8 @@ done:
       if (named[i])
          free(types[i].tag);
       }
+   free(rbuf);
+   ffi_freemem(&mem);
    return status;
    }
 #endif                                  /* HAVE_LIBFFI */

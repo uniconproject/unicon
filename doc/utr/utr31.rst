@@ -133,7 +133,8 @@ version that marshalled arguments in per-platform assembly; it
 was not included in the Unicon distribution. It demonstrated
 that libffi can replace a wrapper for any function, and its rule
 that C never modifies a string in place is kept here: strings
-are passed to C as copies, and C writes only into arrays.
+are passed to C as copies, and C writes only into arrays and
+records.
 
 **Why libffi.** A C function can be called without a wrapper
 when another component marshals the arguments according to the
@@ -328,11 +329,14 @@ The supported types are:
   ``long long``, signed and unsigned, ``_Bool`` (or ``bool``),
   and the names ``int8_t`` to ``uint64_t``, ``size_t``,
   ``ssize_t``, ``ptrdiff_t``, ``intptr_t``, ``uintptr_t``,
-  ``intmax_t`` and ``uintmax_t``;
+  ``intmax_t``, ``uintmax_t`` and ``time_t``;
 - ``enum`` *name*, treated as ``int``;
 - ``float`` and ``double``;
 - ``char *``, a string;
 - ``T *`` or ``T[]`` for any numeric type ``T``, an array;
+- ``struct`` *name* and ``struct`` *name* ``*`` when the prototype
+  specifies the struct's layout, a record
+  (:ref:`section 4.11 <sec-structs>`);
 - any other pointer, such as ``FILE *``, ``struct tm *``,
   ``void *`` or ``char **``;
 - ``void``, as a result type.
@@ -379,6 +383,9 @@ A prototype may declare at most 32 parameters. It may end with
    * - ``T *``, ``T[]`` for a numeric type ``T``
      - a list or an array, passed in place or copied (:ref:`section 5.3 <sec-arrayargs>`); any other value is error 108. ``&null`` passes NULL
      - not allowed: the prototype is error 205 (:ref:`section 11 <sec-limits>`)
+   * - ``struct`` *name*, ``struct`` *name* ``*`` with a layout
+     - a record (:ref:`section 4.11 <sec-structs>`); any other value is error 107. ``&null`` passes zeros, or NULL for a pointer
+     - a new record. A NULL result fails
    * - other pointers
      - an external value of the same pointer type; any other value is error 123. ``&null`` passes NULL
      - an external value. A NULL result fails
@@ -415,7 +422,9 @@ A pointer other than a string or a numeric array is represented
 as an external value. It holds the address and the name of the
 pointed-to type, taken from the prototype: ``FILE`` for
 ``FILE *``, ``struct tm`` for ``struct tm *``, ``char *`` for
-``char **``. Qualifiers are not part of the name.
+``char **``. Qualifiers are not part of the name. A pointer to a
+struct whose layout is specified in the prototype is a record
+instead (:ref:`section 4.11 <sec-structs>`).
 
 A pointer argument must be an external value whose type name
 matches the parameter. ``void *`` is exempt in both directions:
@@ -462,7 +471,7 @@ built-in function raises.
 ::
 
    error 205: a parameter must come before ... (in int printf(...))
-   error 205: a struct or union is passed by pointer: struct tm (in struct tm localtime(const time_t *t))
+   error 205: a struct passed by value needs its layout: struct tm (in struct tm localtime(const time_t *t))
    error 205: long double is not supported (in long double sqrtl(long double))
    error 205: ) expected (in int abs(int)
    error 101: integer expected or out of range: 1099511627776
@@ -764,6 +773,75 @@ does a type that cannot be parsed; a value out of range raises
 error 101 or 102. The notation follows Brian Tiffin's ``uniffi``
 (:ref:`section 2 <sec-motivation>`), which wrote it ``[value,
 TYPE]``; here the type comes first, as in a C cast.
+
+.. _sec-structs:
+
+4.11 Structures
+---------------
+
+A C struct maps to a Unicon record. The struct's layout follows
+the prototype, separated by ``;``:
+
+.. code-block:: unicon
+
+   record point(x, y)
+
+   procedure main()
+      norm := loadfunc("./geo.so", "norm",
+                       "double norm(struct point p); " ||
+                       "struct point = 16 8 {double x 0 8, double y 8 8}")
+      write(norm(point(3, 4)))
+   end
+
+writes ``5.0``. The layout gives the struct's size and alignment,
+followed by each field's C type, name, offset and size, as
+reported by ``sizeof``, ``_Alignof`` and ``offsetof``. A
+hand-written layout is valid for a single ABI only; a ``$C``
+block derives it from the C header
+(:ref:`section 7.5 <sec-structlines>`), which is the recommended
+method. A prototype may specify several layouts, each after its
+own ``;``.
+
+The record type is the one named after the struct, or after the
+name following ``as`` in ``struct point as pt = ...``. Record
+fields are matched to struct fields by name:
+
+- A ``&null`` field is passed as 0, or NULL for a pointer, as is
+  any struct field the layout omits. Changes made by C to such a
+  field are not visible.
+- A numeric field accepts the values accepted by a numeric
+  parameter of its type (error 101 or 102). A ``char *`` field is
+  a string, copied for C and read back up to its first NUL, or
+  ``&null`` for NULL. A ``char`` *name* ``[]`` field holds a
+  string that must fit with its terminating NUL (error 205
+  otherwise). Any other pointer field is an external value; a
+  pointer field that C does not modify retains its external
+  value.
+- A layout cannot describe a nested struct, an array other than a
+  ``char`` array, a union or a bit-field.
+
+A parameter declared as a pointer to the struct accepts the
+record, which is copied into a C struct for the call and copied
+back afterwards unless the parameter is ``const``. It also
+accepts an external value of the struct's type, passed unchanged,
+and ``&null``, passed as NULL.
+
+A parameter of the struct type itself accepts the record, or
+``&null`` for a zero-initialized struct, and is not copied back.
+libffi must reproduce the C compiler's layout, so the layout of a
+struct passed by value must list every field; an incomplete
+layout raises error 205, ``a struct passed by value must list all
+its fields``.
+
+A struct result, or a pointer-to-struct result, is a new record;
+a NULL result fails. Its type is the program's record of that
+name if the record declares every field of the layout, and
+otherwise a record type of that name created at run time, which
+``type()`` and field references treat identically. A result such
+as that of ``localtime()`` is copied into the record immediately.
+A pointer that the program must retain, for example to release it
+later, is declared without a layout and is then an external
+value.
 
 .. _sec-arrays:
 
@@ -1169,7 +1247,7 @@ Parameters and results follow :ref:`section 4.3 <sec-types>`,
 because the binding is an ordinary ``loadfunc()`` call with the
 function's declaration as the prototype. A function whose
 declaration the prototype parser does not accept, such as one
-with a ``struct`` parameter passed by value, compiles, but its
+with a ``union`` parameter passed by value, compiles, but its
 first call from Unicon raises error 205. Such a function should
 be declared ``static`` if it is used only from C.
 
@@ -1310,9 +1388,81 @@ file, then in the ``$include`` search path. In a header,
 pointers to functions are
 not bound.
 
+.. _sec-structlines:
+
+7.5 Struct lines
+----------------
+
+A line by itself in a ``$C`` block such as
+
+::
+
+   struct tm (tm_year, tm_mon, tm_mday) as date
+
+declares the record ``date(tm_year, tm_mon, tm_mday)`` for
+``struct tm`` (without ``as``, a record named ``tm``), and
+supplies its layout to every function in the source file that
+follows the line and takes or returns the struct or a pointer to
+it. The line is not C and is not passed to the C compiler.
+
+.. literalinclude:: utr31/structs.icn
+   :language: unicon
+
+::
+
+   1798191000
+   weekday 5, day 359 of the year
+   2027-1-1
+
+``timegm()`` normalizes the struct and fills in the weekday and
+the day of the year, which the record receives because the
+parameter is a pointer. ``gmtime_r()`` returns the pointer it was
+given, so its result is a second record with the same fields.
+``time_t *`` is a pointer to a number, so it accepts a list.
+
+For each struct line the translator adds a small C function to
+the program's library. It reports ``sizeof`` and ``_Alignof`` of
+the struct and, for each field, ``offsetof``, ``sizeof`` and a
+type code, which C11's ``_Generic`` selects from the numeric
+types, ``char *``, ``void *`` and ``char`` arrays. The struct must
+be defined in the block or in a header that the block includes.
+A field of any other type raises error 205, ``field type not
+supported``, at the first call of a function that uses the
+struct, and a bit-field causes a compilation error.
+
+A struct line must precede the functions that use it, including
+the prototypes of a header named by ``$include``. A record name
+that coincides with the name of a bound function, as with
+``struct stat`` and ``stat()``, requires ``as``. In the following
+example both are renamed, the record because Unicon has its own
+``stat()``, and the C function because the record would otherwise
+take its name:
+
+.. code-block:: unicon
+
+   procedure main()
+      local st
+      st := statinfo()
+      if cstat("notes.txt", st) = 0 then
+         write("notes.txt has ", st.st_size, " bytes")
+      write(stat("notes.txt").size)      # Unicon's stat(), the same
+   end
+
+   $C
+   #include <sys/stat.h>
+   struct stat (st_size, st_mode) as statinfo
+   "c" { int stat(const char *path, struct stat *buf) as cstat }
+   $Cend
+
+Without the first ``as``, the record ``stat`` and the procedure
+``stat`` share a name, and the translator reports ``"stat":
+inconsistent redeclaration``. With only ``as cstat``, the record
+``stat`` shadows Unicon's ``stat()``, and ``stat("notes.txt")``
+constructs a record instead of returning the file's status.
+
 .. _sec-howbuilt:
 
-7.5 Building the C code
+7.6 Building the C code
 -----------------------
 
 All C code of one Unicon source file is linked into one shared
@@ -1386,7 +1536,7 @@ library serves both the interpreter and ``iconc``.
 
 .. _sec-cplusplus:
 
-7.6 C++
+7.7 C++
 -------
 
 C++ code is reached through functions with C linkage. In a
@@ -1445,10 +1595,13 @@ linkage, so the loadfunc convention is available from C++ as
 from C. A C++ library that exports C functions, usually through a
 header with ``extern "C"`` guards, is declared, loaded or named in
 ``$include`` like a C library and needs no C++ compiler.
+Struct lines (:ref:`section 7.5 <sec-structlines>`) are not
+available in C++ code, because the code generated for them uses
+C11's ``_Generic``.
 
 .. _sec-otherlangs:
 
-7.7 Other languages
+7.8 Other languages
 -------------------
 
 Any language that builds a shared library of functions with the C
@@ -1565,7 +1718,7 @@ library allocates is freed by the library's own function, or by
 as Go, starts it when the library is loaded and keeps its own
 threads beside the program's.
 
-7.8 Translator diagnostics
+7.9 Translator diagnostics
 --------------------------
 
 .. list-table:: Diagnostics for $C and C files
@@ -1583,6 +1736,14 @@ threads beside the program's.
      - text after a prototype other than ``as`` and a name
    * - ``$C: the C function next has the name of a Unicon reserved word; ...``
      - a function that cannot become a procedure under its own name
+   * - ``$C: the field next has the name of a Unicon reserved word``
+     - a struct line listing a field that a record cannot have
+   * - ``$C: the record end has the name of a Unicon reserved word; ...``
+     - a struct line whose record requires ``as``
+   * - ``$C: struct s lists a twice``
+     - a field listed twice in a struct line
+   * - ``$C: a second struct line for struct s``
+     - two struct lines for the same struct in one source file
    * - ``$include: cannot open "file"``
      - the file cannot be found
    * - ``$include: no function prototypes or constants in "file.h"``
@@ -1863,7 +2024,10 @@ reads a result type, an optional name and the parameters. Each
 type is represented by a ``struct uffi_type``: a kind (void,
 integer, real, string, array, pointer), a size in bytes, and
 flags for unsigned, real, ``const`` and ``_Bool``; a pointer also
-carries its type name. A complete prototype is a ``struct uffi_sig``. The same parser reads
+carries its type name. A struct with a layout is represented by a
+``struct uffi_struct`` that lists each field's name, offset, size
+and type, and caches its record constructor once resolved. A
+complete prototype is a ``struct uffi_sig``. The same parser reads
 the element type of ``array(n, x, ctype)``, so both interpret type
 names identically.
 
@@ -2112,10 +2276,6 @@ A prototype cannot express every C declaration. Most of the
 following restrictions can be avoided with a short C wrapper in a
 ``$C`` block, which Unicon calls in place of the function.
 
-**Structures by value.** A struct cannot be passed or returned by
-value. A pointer to a struct can be passed, but its fields are not
-accessible from Unicon.
-
 **Pointers to functions.** A parameter cannot be a pointer to a
 function, so C cannot call Unicon procedures; ``qsort()`` cannot
 be given a Unicon comparison.
@@ -2282,7 +2442,7 @@ and ``memset()`` writes far past the end of the array:
 12.1 The test suite
 -------------------
 
-The interface has 21 test programs with expected output. They
+The interface has 22 test programs with expected output. They
 use a common test library and are skipped, with a message, in a
 build without the interface.
 
@@ -2294,7 +2454,7 @@ build without the interface.
    * - ``ffitypes``
      - integers of every width at their limits, ``_Bool``, reals, mixed and ten-parameter calls, strings (UTF-8, NULL both ways), ``void``, extra arguments, generator arguments
    * - ``ffierrors``
-     - fifteen bad prototypes with their reasons; wrong and out-of-range arguments
+     - twenty-one bad prototypes and layouts with their reasons; wrong and out-of-range arguments
    * - ``ffiptr``
      - typed pointers, NULL results, the wrong pointer type, ``void *`` both ways
    * - ``ffiarrays``
@@ -2313,6 +2473,8 @@ build without the interface.
      - a ``void *`` result read through a C helper and freed
    * - ``ffivarargs``
      - ``...``: ``int`` and ``long long`` at their edges, reals, strings, NULL, ``[type, value]`` lists with promotions, typed pointers and ``sscanf()`` into an array and a list, wrong and out-of-range values
+   * - ``ffistruct``
+     - structs by value and by pointer, results, ``as``, ``const``, a field the struct does not list, ``char`` arrays, ``void *`` fields, a layout written by hand, wrong records and field values
    * - ``ffilibc``
      - glibc and libm by file name, ``FILE *`` (Linux only)
    * - ``ffibare``, ``ffidotted``
@@ -2341,7 +2503,7 @@ lists; ``arrayq`` covers the message queue operators on arrays.
 12.2 Platforms
 --------------
 
-The 21 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
+The 22 tests pass on Ubuntu 24.04 (x86_64, gcc 13.3, libffi from
 the distribution) under the interpreter and under the compiler
 (``unicon -C -fa``). The six example programs were built and run
 on the same system; their output appears in
@@ -2368,11 +2530,8 @@ libraries to call Unicon procedures. The Unicon code would then
 run on a stack owned by C, possibly on a thread not started by
 Unicon, which requires a design of its own.
 
-**Structures.** libffi can pass structs by value. A record
-declared with the C layout of its fields could be passed to C and
-returned, and a pointer to a struct could be read and written
-field by field. A short C wrapper in a ``$C`` block can access a
-struct's fields in the meantime.
+**Structure layouts.** Nested structs, numeric array fields and
+unions in a layout, and lists of records as arrays of structs.
 
 **Pointer output parameters and array results.** Receiving a
 typed pointer through a parameter, and reading the elements behind

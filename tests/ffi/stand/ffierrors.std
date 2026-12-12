@@ -8,11 +8,17 @@
 "int add_int(void, int)"       error 205 "void parameter (in int add_int(void, int))"
 "int add_int(int, int, int, in error 205 "too many parameters (in int add_int(int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int))"
 "int add_int(...)"             error 205 "a parameter must come before ... (in int add_int(...))"
-"struct counter counter_new(in error 205 "a struct or union is passed by pointer: struct counter (in struct counter counter_new(int))"
+"struct counter counter_new(in error 205 "a struct passed by value needs its layout: struct counter (in struct counter counter_new(int))"
+"int add_int(union u)"         error 205 "a union is passed by pointer: union u (in int add_int(union u))"
+"int add_int(struct p *); stru error 205 "field does not fit: x (in int add_int(struct p *); struct p = 8 4 {int x 0 8})"
+"int add_int(struct p *); stru error 205 "field type not supported: x (in int add_int(struct p *); struct p = 8 4 {int x[] 0 4})"
+"int add_int(struct p *); stru error 205 "invalid size or alignment: struct p (in int add_int(struct p *); struct p = 8 3 {int x 0 4})"
+"int add_int(struct p *); stru error 205 "unexpected text after }: x (in int add_int(struct p *); struct p = 8 4 {int x 0 4} x)"
+"int add_int(struct p *); stru error 205 "layout given twice: struct p (in int add_int(struct p *); struct p = 8 4 {}; struct p = 8 4 {})"
 "unsigned double half(double)" error 205 "invalid floating type (in unsigned double half(double))"
 "int add_int(int, int) x"      error 205 "unexpected text after ): x (in int add_int(int, int) x)"
 ""                             error 205 "type expected (in )"
-42                             error 205 "type expected: 0 (in 42)"
+42                             error 205 "type expected: 42 (in 42)"
 string arg error 101
 real arg 2
 list arg error 101

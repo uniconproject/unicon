@@ -12,6 +12,14 @@ procedure main()
              procedure main()\nend\n")
    translate("static", "$C\nstatic int end(void) { return 0; }\n_
              int wrap(void) { return end(); }\n$Cend\nprocedure main()\nend\n")
+   translate("struct field", "$C\nstruct s { int next; };\n_
+             struct s (next)\n$Cend\nprocedure main()\nend\n")
+   translate("struct record", "$C\nstruct end { int a; };\n_
+             struct end (a)\n$Cend\nprocedure main()\nend\n")
+   translate("struct twice", "$C\nstruct s { int a; };\n_
+             struct s (a, a)\n$Cend\nprocedure main()\nend\n")
+   translate("struct again", "$C\nstruct s { int a, b; };\n_
+             struct s (a)\nstruct s (b) as t\n$Cend\nprocedure main()\nend\n")
    put_file("cerrnone.h", "/* nothing to bind */\n#define NOTHING(x) x\n")
    put_file("cerrnone.c", "int nothing;\n")
    translate("empty header", "$include \"cerrnone.h\"\nprocedure main()\nend\n")

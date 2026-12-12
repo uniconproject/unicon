@@ -1057,7 +1057,7 @@ end
 #
 procedure cblock_compile()
    local cc, cfile, f, out, cmd, k, icalldir, rv, uname, d, runtime
-   if *\preproc_ctext + *\preproc_cfiles = 0 then return
+   if *\preproc_ctext + *\preproc_cfiles + *\preproc_cstructc = 0 then return
    # -y and -E only translate
    if (\parseonly & /iconc) | find("-E", icontopt) then return
 
@@ -1069,6 +1069,8 @@ procedure cblock_compile()
    f := open(cfile, "w") | istop("can't open temporary file ", cfile)
    if \preproc_cconv then write(f, "#include \"icall.h\"")
    every write(f, !preproc_ctext)
+   # what the struct lines need, after any C that defines the structs
+   every write(f, !\preproc_cstructc)
    close(f)
 
    # the feature line is the compiler and its version, after "MinGW" on

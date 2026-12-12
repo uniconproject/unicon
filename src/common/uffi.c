@@ -14,10 +14,11 @@
  *  A prototype may end with "...": the types of the arguments after the
  *  parameters come from their values at each call.
  *  Types are the integer types (char through long long, signed and
- *  unsigned, _Bool, size_t and the <stdint.h> names), float and
+ *  unsigned, _Bool, size_t, time_t and the <stdint.h> names), float and
  *  double, char * for strings, T[] or T * for arrays of a numeric T,
  *  and any other pointer, which becomes an external value tagged with
- *  the pointer's type name.
+ *  the pointer's type name.  A struct, or a pointer to one, needs its
+ *  layout after the prototype ("; struct tm = ..."): it is then a record.
  */
 
 #include "../h/define.h"
@@ -30,6 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <errno.h>
+#include <time.h>
 
 #ifdef HAVE_LIBFFI
 /*
@@ -45,8 +47,8 @@
 #include "../h/uffi.h"
 
 /*
- * Tokens of a prototype: identifiers, and the punctuation * [ ] ( ) ,
- * Numbers inside [] are skipped.  "..." is a token of its own.
+ * Tokens of a prototype: identifiers, numbers, and the punctuation
+ *  * [ ] ( ) , ; = { }   "..." is a token of its own.
  */
 #define MAXTOKENS 400
 #define TOKLEN 64
@@ -95,15 +97,18 @@ static int tokenize(struct pstate *ps, char *s)
          ps->tok[ps->ntok++][n] = '\0';
          }
       else if (isdigit((unsigned char)*s)) {
-         while (isalnum((unsigned char)*s))
-            s++;
-         strcpy(ps->tok[ps->ntok++], "0");
+         for (n = 0; isalnum((unsigned char)*s); s++)
+            if (n < TOKLEN - 1)
+               ps->tok[ps->ntok][n++] = *s;
+            else
+               return fail(ps, "number too long", NULL);
+         ps->tok[ps->ntok++][n] = '\0';
          }
       else if (strncmp(s, "...", 3) == 0) {
          strcpy(ps->tok[ps->ntok++], "...");
          s += 3;
          }
-      else if (strchr("*[](),", *s)) {
+      else if (strchr("*[](),;={}", *s)) {
          ps->tok[ps->ntok][0] = *s++;
          ps->tok[ps->ntok++][1] = '\0';
          }
@@ -147,6 +152,7 @@ static struct {
    {"ptrdiff_t", sizeof(ptrdiff_t), 0},
    {"intptr_t", sizeof(intptr_t), 0}, {"uintptr_t", sizeof(uintptr_t), 1},
    {"intmax_t", sizeof(intmax_t), 0}, {"uintmax_t", sizeof(uintmax_t), 1},
+   {"time_t", sizeof(time_t), 0},
    {NULL, 0, 0}};
 
 /*
@@ -227,7 +233,7 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
       if (isresult)
          return fail(ps, "a function cannot return an array", NULL);
       ps->pos++;
-      if (Is(ps, "0"))
+      if (isdigit((unsigned char)*Peek(ps)))
          ps->pos++;
       if (!Is(ps, "]"))
          return fail(ps, "] expected", NULL);
@@ -319,9 +325,19 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
          return 1;
          }
       if (!numeric) {
-         if (strncmp(tname, "struct ", 7) && strncmp(tname, "union ", 6))
+         if (!strncmp(tname, "struct ", 7)) {
+            /*
+             * Passed by value: its layout comes after the prototype.
+             */
+            t->kind = UF_STRUCT;
+            t->tag = strdup(tname);
+            if (!t->tag)
+               return fail(ps, "out of memory", NULL);
+            return 1;
+            }
+         if (strncmp(tname, "union ", 6))
             return fail(ps, "unknown type", tname);
-         return fail(ps, "a struct or union is passed by pointer", tname);
+         return fail(ps, "a union is passed by pointer", tname);
          }
       t->kind = numeric && isreal ? UF_REAL : UF_INT;
       t->size = size;
@@ -375,10 +391,146 @@ static int ptype(struct pstate *ps, struct uffi_type *t, int isresult,
       }
    t->kind = UF_POINTER;
    t->size = sizeof(void *);
+   t->isconst = constbase > 0;
    t->tag = strdup(tag);
    if (!t->tag)
       return fail(ps, "out of memory", NULL);
    }
+   return 1;
+   }
+
+/*
+ * pnum -- a number token into *v.
+ */
+static int pnum(struct pstate *ps, long *v, char *what)
+   {
+   char *end;
+   if (!isdigit((unsigned char)*Peek(ps)))
+      return fail(ps, "number expected", what);
+   *v = strtol(Peek(ps), &end, 10);
+   if (*end || *v < 0 || *v > 0x7fffffff)
+      return fail(ps, "invalid number", Peek(ps));
+   ps->pos++;
+   return 1;
+   }
+
+/*
+ * pstruct -- parse the layout of a struct after the prototype:
+ *
+ *    struct tag [as recname] = size align { type name offset size, ... }
+ *
+ *  A field's type is a number type, char *, a pointer, or char name[]
+ *  for a char array that holds a string.
+ */
+static int pstruct(struct pstate *ps, struct uffi_sig *sig)
+   {
+   struct uffi_struct *st, *s2;
+   struct uffi_field *f;
+   char name[TOKLEN], tag[TOKLEN + 8];
+   long a;
+   int n;
+
+   if (!Is(ps, "struct"))
+      return fail(ps, "struct expected after ;", *Peek(ps) ? Peek(ps) : NULL);
+   ps->pos++;
+   if (!isalpha((unsigned char)*Peek(ps)) && *Peek(ps) != '_')
+      return fail(ps, "name expected after", "struct");
+   snprintf(tag, sizeof(tag), "struct %s", Peek(ps));
+   for (s2 = sig->structs; s2; s2 = s2->next)
+      if (!strcmp(s2->tag, tag))
+         return fail(ps, "layout given twice", tag);
+   st = calloc(1, sizeof(struct uffi_struct));
+   if (!st)
+      return fail(ps, "out of memory", NULL);
+   st->next = sig->structs;
+   sig->structs = st;
+   st->tag = strdup(tag);
+   st->recname = strdup(Peek(ps));
+   if (!st->tag || !st->recname)
+      return fail(ps, "out of memory", NULL);
+   ps->pos++;
+   if (Is(ps, "as")) {
+      ps->pos++;
+      if (!isalpha((unsigned char)*Peek(ps)) && *Peek(ps) != '_')
+         return fail(ps, "name expected after", "as");
+      free(st->recname);
+      if (!(st->recname = strdup(Peek(ps))))
+         return fail(ps, "out of memory", NULL);
+      ps->pos++;
+      }
+   if (!Is(ps, "="))
+      return fail(ps, "= expected after", tag);
+   ps->pos++;
+   if (!pnum(ps, &st->size, tag) || !pnum(ps, &st->align, tag))
+      return 0;
+   if (st->size == 0 || st->align == 0 || (st->align & (st->align - 1)))
+      return fail(ps, "invalid size or alignment", tag);
+   if (!Is(ps, "{"))
+      return fail(ps, "{ expected", tag);
+   ps->pos++;
+   for (n = 0; !Is(ps, "}"); ) {
+      f = realloc(st->fields, (n + 1) * sizeof(struct uffi_field));
+      if (!f)
+         return fail(ps, "out of memory", NULL);
+      st->fields = f;
+      f = &st->fields[n];
+      memset(f, 0, sizeof(*f));
+      st->nfields = ++n;
+      if (!ptype(ps, &f->type, 0, name))
+         return 0;
+      if (!name[0])
+         return fail(ps, "field name expected in", tag);
+      if (!(f->name = strdup(name)))
+         return fail(ps, "out of memory", NULL);
+      switch (f->type.kind) {
+         case UF_INT: case UF_REAL: case UF_STRING: case UF_POINTER:
+            break;
+         case UF_ARRAY:
+            /* only char name[], which holds a string */
+            if (f->type.size == 1 && !f->type.isreal && !f->type.isbool &&
+                !strcmp(ps->tok[ps->pos - 1], "]"))
+               break;
+            /* fall through */
+         default:
+            return fail(ps, "field type not supported", name);
+         }
+      if (!pnum(ps, &f->offset, name) || !pnum(ps, &f->size, name))
+         return 0;
+      a = f->type.kind == UF_ARRAY ? 1 : f->type.size;
+      if ((f->type.kind == UF_ARRAY ? f->size < 1 : f->size != a) ||
+          f->offset > st->size || f->size > st->size - f->offset)
+         return fail(ps, "field does not fit", name);
+      if (Is(ps, ","))
+         ps->pos++;
+      else if (!Is(ps, "}"))
+         return fail(ps, ", or } expected after", name);
+      }
+   ps->pos++;
+   return 1;
+   }
+
+/*
+ * resolve -- give a struct passed by value, or a pointer to a struct,
+ *  its layout.
+ */
+static int resolve(struct pstate *ps, struct uffi_sig *sig,
+                   struct uffi_type *t)
+   {
+   struct uffi_struct *st;
+
+   if ((t->kind != UF_STRUCT && t->kind != UF_POINTER) || !t->tag)
+      return 1;
+   for (st = sig->structs; st; st = st->next)
+      if (!strcmp(st->tag, t->tag))
+         break;
+   if (t->kind == UF_STRUCT) {
+      if (!st)
+         return fail(ps, "a struct passed by value needs its layout", t->tag);
+      t->size = 0;
+      }
+   else if (st)
+      t->kind = UF_SPTR;
+   t->st = st;
    return 1;
    }
 
@@ -456,10 +608,29 @@ struct uffi_sig *uffi_parse(char *proto, char *errbuf, int errlen)
       goto bad;
       }
    ps->pos++;
+   /*
+    * The layouts of structs that it takes or returns.
+    */
+   while (Is(ps, ";")) {
+      ps->pos++;
+      if (ps->pos == ps->ntok)
+         break;
+      if (!pstruct(ps, sig))
+         goto bad;
+      }
    if (ps->pos != ps->ntok) {
-      fail(ps, "unexpected text after )", Peek(ps));
+      fail(ps, sig->structs ? "unexpected text after }" :
+           "unexpected text after )", Peek(ps));
       goto bad;
       }
+   {
+   int i;
+   if (!resolve(ps, sig, &sig->ret))
+      goto bad;
+   for (i = 0; i < sig->nargs; i++)
+      if (!resolve(ps, sig, &sig->args[i]))
+         goto bad;
+   }
    free(ps);
    return sig;
 
@@ -561,6 +732,7 @@ void uffi_promote(struct uffi_type *t)
 
 void uffi_free(struct uffi_sig *sig)
    {
+   struct uffi_struct *st;
    int i;
    if (!sig)
       return;
@@ -568,6 +740,23 @@ void uffi_free(struct uffi_sig *sig)
    free(sig->ret.tag);
    for (i = 0; i < sig->nargs; i++)
       free(sig->args[i].tag);
+   while ((st = sig->structs) != NULL) {
+      sig->structs = st->next;
+      for (i = 0; i < st->nfields; i++) {
+         free(st->fields[i].name);
+         free(st->fields[i].type.tag);
+         }
+      free(st->fields);
+      free(st->tag);
+      free(st->recname);
+#ifdef HAVE_LIBFFI
+      if (st->ffitype) {
+         free(((ffi_type *)st->ffitype)->elements);
+         free(st->ffitype);
+         }
+#endif                                  /* HAVE_LIBFFI */
+      free(st);
+      }
    free(sig->cif);
    free(sig);
    }
@@ -593,19 +782,108 @@ static ffi_type *ffitype(struct uffi_type *t)
             case 4: return t->isunsigned ? &ffi_type_uint32 : &ffi_type_sint32;
             default: return t->isunsigned ? &ffi_type_uint64 : &ffi_type_sint64;
             }
+      case UF_STRUCT:
+         return (ffi_type *)t->st->ffitype;
       default:
          return &ffi_type_pointer;
       }
    }
 
+static int fieldcmp(const void *a, const void *b)
+   {
+   long x = (*(struct uffi_field **)a)->offset;
+   long y = (*(struct uffi_field **)b)->offset;
+   return x < y ? -1 : x > y;
+   }
+
 /*
- * uffi_prep -- build the libffi call data.  Returns 0 on success.
+ * structtype -- the libffi type of a struct passed by value.  Its fields
+ *  must be listed, all of them: libffi lays them out the C way, and the
+ *  result must be the layout that the C compiler gave.  Returns NULL,
+ *  with a message in errbuf, if it is not.
  */
-int uffi_prep(struct uffi_sig *sig)
+static ffi_type *structtype(struct uffi_struct *st, char *errbuf, int errlen)
+   {
+   struct uffi_field **sorted;
+   ffi_type *ft, **el, *e;
+   ffi_cif cif;
+   int i, j, n;
+   size_t off;
+
+   if (st->ffitype)
+      return st->ffitype;
+   for (n = i = 0; i < st->nfields; i++)
+      n += st->fields[i].type.kind == UF_ARRAY ? st->fields[i].size : 1;
+   ft = calloc(1, sizeof(ffi_type));
+   el = calloc(n + 1, sizeof(ffi_type *));
+   sorted = calloc(st->nfields + 1, sizeof(struct uffi_field *));
+   if (!ft || !el || !sorted) {
+      free(ft); free(el); free(sorted);
+      snprintf(errbuf, errlen, "out of memory");
+      return NULL;
+      }
+   for (i = 0; i < st->nfields; i++)
+      sorted[i] = &st->fields[i];
+   qsort(sorted, st->nfields, sizeof(sorted[0]), fieldcmp);
+   for (n = i = 0; i < st->nfields; i++)
+      if (sorted[i]->type.kind == UF_ARRAY)
+         for (j = 0; j < sorted[i]->size; j++)
+            el[n++] = &ffi_type_sint8;
+      else
+         el[n++] = ffitype(&sorted[i]->type);
+   ft->type = FFI_TYPE_STRUCT;
+   ft->elements = el;
+   /*
+    * libffi works out the size and alignment when it first sees the type.
+    */
+   if (ffi_prep_cif(&cif, FFI_DEFAULT_ABI, 0, ft, NULL) != FFI_OK)
+      goto bad;
+   off = 0;
+   for (n = i = 0; i < st->nfields; i++) {
+      e = el[n];
+      off = (off + e->alignment - 1) / e->alignment * e->alignment;
+      if (off != (size_t)sorted[i]->offset)
+         goto bad;
+      if (sorted[i]->type.kind == UF_ARRAY) {
+         off += sorted[i]->size;
+         n += sorted[i]->size;
+         }
+      else {
+         off += e->size;
+         n++;
+         }
+      }
+   if (ft->size != (size_t)st->size || ft->alignment != st->align)
+      goto bad;
+   free(sorted);
+   st->ffitype = ft;
+   return ft;
+
+bad:
+   free(sorted);
+   free(el);
+   free(ft);
+   snprintf(errbuf, errlen,
+            "a struct passed by value must list all its fields: %s", st->tag);
+   return NULL;
+   }
+
+/*
+ * uffi_prep -- build the libffi call data.  Returns 0 on success, or -1
+ *  with a message in errbuf.
+ */
+int uffi_prep(struct uffi_sig *sig, char *errbuf, int errlen)
    {
    struct uffi_cif *c;
    int i;
 
+   if (errbuf && errlen > 0)
+      errbuf[0] = '\0';
+   for (i = -1; i < sig->nargs; i++) {
+      struct uffi_type *t = i < 0 ? &sig->ret : &sig->args[i];
+      if (t->kind == UF_STRUCT && !structtype(t->st, errbuf, errlen))
+         return -1;
+      }
    c = calloc(1, sizeof(struct uffi_cif));
    if (!c)
       return -1;
@@ -666,17 +944,27 @@ int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
               union uffi_value *result, union uffi_value *args, int *errp)
    {
    union cval cv[UFFI_MAXARGS], rv;
-   void *av[UFFI_MAXARGS];
+   void *av[UFFI_MAXARGS], *rp = &rv;
    ffi_type *at[UFFI_MAXARGS];
    ffi_cif vcif, *cif = &((struct uffi_cif *)sig->cif)->cif;
    struct uffi_type *t = &sig->ret;
    int i;
 
-   memset(result, 0, sizeof(*result));
-   for (i = 0; i < nargs; i++) {
-      tocval(&types[i], &args[i], &cv[i]);
-      av[i] = &cv[i];
-      }
+   /*
+    * A struct result goes where result->p points, a struct argument is
+    * read from where its p points.
+    */
+   if (t->kind == UF_STRUCT)
+      rp = result->p;
+   else
+      memset(result, 0, sizeof(*result));
+   for (i = 0; i < nargs; i++)
+      if (types[i].kind == UF_STRUCT)
+         av[i] = args[i].p;
+      else {
+         tocval(&types[i], &args[i], &cv[i]);
+         av[i] = &cv[i];
+         }
    if (sig->variadic && nargs > sig->nargs) {
       /*
        * The arguments after the parameters were promoted by their
@@ -691,11 +979,12 @@ int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
       }
    memset(&rv, 0, sizeof(rv));
    errno = 0;
-   ffi_call(cif, (void (*)(void))sig->fn, &rv, av);
+   ffi_call(cif, (void (*)(void))sig->fn, rp, av);
    *errp = errno;
 
    switch (t->kind) {
       case UF_VOID:
+      case UF_STRUCT:
          break;
       case UF_REAL:
          result->r = t->size == sizeof(float) ? rv.f : rv.d;
@@ -736,8 +1025,10 @@ int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
 
 #else                                   /* HAVE_LIBFFI */
 
-int uffi_prep(struct uffi_sig *sig)
+int uffi_prep(struct uffi_sig *sig, char *errbuf, int errlen)
    {
+   if (errbuf && errlen > 0)
+      errbuf[0] = '\0';
    return -1;
    }
 

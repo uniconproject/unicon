@@ -504,6 +504,8 @@ deb: dist
 	@echo "Then run:"
 	@echo "	 debuild -us -uc"
 
+# debuild runs make one job at a time unless DEB_BUILD_OPTIONS asks for
+# more, so ask for one job per core when the caller has not.
 debin: deb
 	src="$(DISTROOT)/$(udist)/$(PKG_STRNAME)"; \
 	if test -n "$(UNICON_PKG_REV)" || test -n "$$UNICON_DEB_REV" || test -n "$$UNICON_DEB_CODENAME"; then \
@@ -530,6 +532,11 @@ debin: deb
 	    DEB_BUILD_PROFILES="$${DEB_BUILD_PROFILES:+$$DEB_BUILD_PROFILES }pkg.unicon.nographics"; \
 	    export DEB_BUILD_PROFILES; \
 	    ;; \
+	esac; \
+	case " $$DEB_BUILD_OPTIONS " in \
+	  *" parallel="*) ;; \
+	  *) DEB_BUILD_OPTIONS="$${DEB_BUILD_OPTIONS:+$$DEB_BUILD_OPTIONS }parallel=`nproc 2>/dev/null || echo 1`"; \
+	     export DEB_BUILD_OPTIONS;; \
 	esac; \
 	cd "$$src" && DEB_BUILD_MAINT_OPTIONS="$${DEB_BUILD_MAINT_OPTIONS:+$$DEB_BUILD_MAINT_OPTIONS }optimize=-lto" debuild -us -uc $(SIGNOPT) --lintian-opts --profile debian
 	ls -lh $(DISTROOT)/$(udist)/*.deb

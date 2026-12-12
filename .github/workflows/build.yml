@@ -47,18 +47,20 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # Both Windows builds share one runner, which saves an MSYS2 setup. The
+  # plain build is in the source tree, as most Windows builds are; the SDL
+  # build is out of tree, from a clone.  Each build and test is a step of
+  # its own, and each build says which graphics it wants, since the runner
+  # has the SDL3 packages. Audio is SDL3 alone; the runner has no OpenAL.
   Windows:
-    runs-on: ${{ matrix.cfg.os }}
-    name: ${{ matrix.cfg.name }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        cfg:
-        -  { os: windows-latest,  name: 'Windows 64-bit', pkg: 'Windows_64-bit',  opt: '--enable-werror' }
-        -  { os: windows-latest,  name: 'Windows 64-bit SDL', pkg: 'Windows_64-bit_SDL', opt: '--enable-werror --enable-sdl-graphics' }
-        #-  { os: windows-latest,  name: 'Windows 32-bit', opt: '--build=i686-w64-mingw32 --host=i686-w64-mingw32' }
-
+    runs-on: windows-latest
+    name: Windows 64-bit, with and without SDL
+    timeout-minutes: 75
+    env:
+      CI_CONFIGS: |
+        64-bit|tree|--enable-werror --enable-audio --disable-sdl-graphics
+        64-bit SDL|oot|--enable-werror --enable-audio --enable-sdl-graphics
+      CI_REPORTS: ci-reports
     defaults:
       run:
         shell: msys2 {0}
@@ -75,12 +77,15 @@ jobs:
           mingw-w64-ucrt-x86_64-libssh
           mingw-w64-ucrt-x86_64-libpng
           mingw-w64-ucrt-x86_64-libjpeg-turbo
+          mingw-w64-ucrt-x86_64-pkgconf
+          mingw-w64-ucrt-x86_64-sdl3
+          mingw-w64-ucrt-x86_64-freetype
+          mingw-w64-ucrt-x86_64-harfbuzz
+          mingw-w64-ucrt-x86_64-graphite2
+          mingw-w64-ucrt-x86_64-brotli
+          mingw-w64-ucrt-x86_64-bzip2
           make
           git
-
-    - name: Install SDL3
-      if: contains(matrix.cfg.opt, 'sdl-graphics')
-      run: pacman -S --noconfirm mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-harfbuzz mingw-w64-ucrt-x86_64-graphite2 mingw-w64-ucrt-x86_64-brotli mingw-w64-ucrt-x86_64-bzip2
 
     - run: git config --global core.autocrlf input
       shell: bash
@@ -88,46 +93,68 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v6
 
-    - name: Configure
-      run: sh configure  ${{ matrix.cfg.opt }}
+    - name: Set up the builds
+      run: sh config/scripts/ci-build.sh setup
 
-    - name: Make
-      id: build
-      run: make -j8
+    - name: Configure 64-bit
+      id: conf1
+      run: sh config/scripts/ci-build.sh configure "64-bit"
+
+    - name: Build 64-bit
+      id: build1
+      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "64-bit"
+
+    - name: Configure 64-bit SDL
+      id: conf2
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh configure "64-bit SDL"
+
+    - name: Build 64-bit SDL
+      id: build2
+      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "64-bit SDL"
+
+    - name: Check the out-of-tree build of 64-bit SDL
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh oot-check "64-bit SDL"
 
     - name: HtmlDoc
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
       run: make htmldoc
 
-    - name: Test
-      run: make Test
+    - name: Test 64-bit
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "64-bit"
 
-    - name: TestReport
-      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: |
-        make -C tests Report 2>&1 | tee tests/test-report.txt
-        sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" tests/test-report.txt
+    - name: Test 64-bit SDL
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "64-bit SDL"
+
+    - name: Test report 64-bit
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "64-bit"
+
+    - name: Test report 64-bit SDL
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "64-bit SDL"
 
     - name: Upload test report
-      if: ${{ always() && steps.build.outcome == 'success' }}
+      if: always()
       uses: actions/upload-artifact@v6
       with:
-        name: test-report-Windows-${{ matrix.cfg.name }}
-        path: tests/test-report.txt
+        name: test-report-Windows
+        path: ci-reports/
         if-no-files-found: warn
 
-    - name: Summary
-      if: always()
-      run: |
-        if [ -f unicon-config.log ]; then
-          cat unicon-config.log
-        else
-          echo "unicon-config.log: (not present)"
-        fi
-        if [ -f unicon-features.log ]; then
-          cat unicon-features.log
-        else
-          echo "unicon-features.log: (not present)"
-        fi
+    - name: Logs 64-bit
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "64-bit"
+
+    - name: Logs 64-bit SDL
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "64-bit SDL"
+
 
   macOS:
     runs-on: ${{ matrix.cfg.os }}
@@ -189,7 +216,7 @@ jobs:
 
     - name: Make
       id: build
-      run: make
+      run: make -j$(sysctl -n hw.ncpu)
 
     - name: Install
       run: sudo make install
@@ -223,6 +250,19 @@ jobs:
         path: tests/opengl/local/*.png
         if-no-files-found: ignore
 
+    # Build once more from a clean clone, in a directory of its own, to
+    # check that the out-of-tree build works with the make that macOS has.
+    # The Features jobs run the tests that way.
+    - name: Out-of-tree build
+      if: ${{ !cancelled() && matrix.cfg.os == 'macos-latest' }}
+      run: |
+        git clone -q . ../oot-src
+        mkdir ../oot-build
+        cd ../oot-build
+        OPENSSL_PREFIX="$(brew --prefix ${{ matrix.cfg.ssl }})"
+        sh ../oot-src/configure ${{ matrix.cfg.opt }} --with-ssl="$OPENSSL_PREFIX"
+        make -j$(sysctl -n hw.ncpu)
+
     - name: Summary
       if: always()
       run: |
@@ -241,7 +281,14 @@ jobs:
     runs-on: ubuntu-latest
     name: ${{ matrix.cfg.name }}
     container: ${{ matrix.cfg.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    # The build in the tree, and any the entry adds out of tree; see
+    # config/scripts/ci-build.sh.
+    env:
+      CI_CONFIGS: |
+        ${{ matrix.cfg.tree || matrix.cfg.name }}|tree|${{ matrix.cfg.opt }}
+        ${{ matrix.cfg.oot }}|oot|${{ matrix.cfg.ootopt }}
+      CI_REPORTS: ci-reports
     strategy:
       fail-fast: false
       matrix:
@@ -250,8 +297,11 @@ jobs:
         -  { os: 'ubuntu:24.04',  name: 'Ubuntu 24.04',   opt: '--enable-werror' }
         -  { os: 'ubuntu:26.04',  name: 'Ubuntu 26.04',   opt: '--enable-werror' }
         -  { os: 'fedora:44',     name: 'Fedora 44',      opt: '--enable-werror' }
-        -  { os: 'debian:13',     name: 'Debian 13',      opt: '--enable-werror' }
-        -  { os: 'debian:13',     name: 'Debian 13 SDL',  opt: '--enable-werror --enable-sdl-graphics' }
+        # One runner builds Debian 13 twice: X11 in the tree, and SDL out
+        # of tree, from a clone, one after the other.  Both say which graphics they
+        # want, since the runner has the packages for both.
+        -  { os: 'debian:13',     name: 'Debian 13',      opt: '--enable-werror --disable-sdl-graphics', tree: 'X11',
+             oot: 'SDL', ootopt: '--enable-werror --enable-sdl-graphics' }
         -  { os: 'debian:12',     name: 'Debian 12',      opt: '--enable-werror' }
         -  { os: 'rockylinux:9',  name: 'Rocky Linux 9',  opt: '--enable-werror' }
         -  { os: 'oraclelinux:8', name: 'Oracle Linux 8', opt: '--enable-werror' }
@@ -301,8 +351,8 @@ jobs:
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y build-essential make autotools-dev libc6 libgcc-s1 libgl1-mesa-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libglu1-mesa-dev libxft-dev libxpm-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev
-              case "${{ matrix.cfg.opt }}" in
-                 *sdl-graphics*)
+              case "${{ matrix.cfg.ootopt }}" in
+                 *enable-sdl-graphics*)
                     DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libsdl3-dev pkg-config libegl1
                     ;;
               esac
@@ -331,54 +381,77 @@ jobs:
               ;;
             esac
 
-    - name: Configure
-      run: ./configure ${{ matrix.cfg.opt }}
+    - name: Set up the builds
+      run: sh config/scripts/ci-build.sh setup
 
-    - name: Make
-      id: build
-      run: make
+    - name: Configure ${{ matrix.cfg.tree || matrix.cfg.name }}
+      id: conf1
+      run: sh config/scripts/ci-build.sh configure "${{ matrix.cfg.tree || matrix.cfg.name }}"
+
+    - name: Build ${{ matrix.cfg.tree || matrix.cfg.name }}
+      id: build1
+      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "${{ matrix.cfg.tree || matrix.cfg.name }}"
+
+    - name: Configure ${{ matrix.cfg.oot || 'out of tree' }}
+      id: conf2
+      if: ${{ !cancelled() && matrix.cfg.oot }}
+      run: sh config/scripts/ci-build.sh configure "${{ matrix.cfg.oot }}"
+
+    - name: Build ${{ matrix.cfg.oot || 'out of tree' }}
+      id: build2
+      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "${{ matrix.cfg.oot }}"
+
+    - name: Check the out-of-tree build of ${{ matrix.cfg.oot || 'out of tree' }}
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh oot-check "${{ matrix.cfg.oot }}"
 
     - name: Check ulsp built-ins
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
       run: make -C uni/ulsp check-builtins
 
     - name: Install
-      run:  make install
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: make install
 
     - name: HtmlDoc
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
       run: make htmldoc
 
-    - name: Test
-      run: make Test
+    - name: Test ${{ matrix.cfg.tree || matrix.cfg.name }}
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.tree || matrix.cfg.name }}"
 
-    # In container jobs, ${{ github.workspace }} is expanded to the runner host path; the shell runs
-    # inside the container where the repo lives under $GITHUB_WORKSPACE instead.
-    - name: TestReport
-      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: |
-        make -C tests Report 2>&1 | tee tests/test-report.txt
-        sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" tests/test-report.txt
+    - name: Test ${{ matrix.cfg.oot || 'out of tree' }}
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.oot }}"
+
+    # The reports go under ci-reports in the workspace; a relative path,
+    # since in container jobs ${{ github.workspace }} is the runner host path.
+    - name: Test report ${{ matrix.cfg.tree || matrix.cfg.name }}
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "${{ matrix.cfg.tree || matrix.cfg.name }}"
+
+    - name: Test report ${{ matrix.cfg.oot || 'out of tree' }}
+      if: ${{ !cancelled() && matrix.cfg.oot }}
+      run: sh config/scripts/ci-build.sh report "${{ matrix.cfg.oot }}"
 
     - name: Upload test report
-      if: ${{ always() && steps.build.outcome == 'success' }}
+      if: always()
       uses: actions/upload-artifact@v6
       with:
         name: test-report-Linux-${{ matrix.cfg.name }}
-        path: tests/test-report.txt
+        path: ci-reports/
         if-no-files-found: warn
 
-    - name: Summary
-      if: always()
-      run: |
-        if [ -f unicon-config.log ]; then
-          cat unicon-config.log
-        else
-          echo "unicon-config.log: (not present)"
-        fi
-        if [ -f unicon-features.log ]; then
-          cat unicon-features.log
-        else
-          echo "unicon-features.log: (not present)"
-        fi
+    - name: Logs ${{ matrix.cfg.tree || matrix.cfg.name }}
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.tree || matrix.cfg.name }}"
+
+    - name: Logs ${{ matrix.cfg.oot || 'out of tree' }}
+      if: ${{ always() && matrix.cfg.oot }}
+      run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.oot }}"
 
   Alpine:
     name: Alpine ${{ matrix.platform.arch }}
@@ -389,7 +462,7 @@ jobs:
       matrix:
         platform:
          -  { arch: riscv64, configure_opt: "", make_flags: '-j8' } # emulated
-         -  { arch: x86, configure_opt: "", make_flags: '' }
+         -  { arch: x86, configure_opt: "", make_flags: '-j4' }
     steps:
     - name: Install extra dependencies
       shell: 'sh'
@@ -459,25 +532,40 @@ jobs:
           echo "unicon-features.log: (not present)"
         fi
       shell: alpine.sh {0}
-
+  # Each runner builds two configurations out of tree, one after the
+  # other, from a source tree it cannot write to, and checks that neither
+  # build left links or copied sources behind, changed the source tree, or
+  # missed a file when installed.
   Features:
     runs-on: ${{ matrix.cfg.os }}
     name: ${{ matrix.cfg.name }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      # Every build is out of tree; an entry with one build leaves b2 empty.
+      CI_CONFIGS: |
+        ${{ matrix.cfg.b1 }}|oot|${{ matrix.cfg.o1 }}
+        ${{ matrix.cfg.b2 }}|oot|${{ matrix.cfg.o2 }}
+      # set VRFY globally even though it is only needed in the debug test
+      VRFY: -2
     strategy:
       fail-fast: false
       matrix:
         cfg:
         # -  { os: ubuntu-latest, name: 'Ubuntu 32-bit',  opt: '--host=i686-pc-linux-gnu' }
-        -  { os: ubuntu-latest, name: 'Clang',          opt: 'CC=clang CXX=clang++ --enable-werror' }
-        -  { os: ubuntu-latest, name: 'No Graphics',    opt: '--disable-graphics --enable-werror' }
-        -  { os: ubuntu-latest, name: 'No 3D Graphics', opt: '--disable-graphics3d --enable-werror' }
-        -  { os: ubuntu-latest, name: 'No Concurrency', opt: '--disable-concurrency --enable-werror' }
-        -  { os: ubuntu-latest, name: 'Pthreadcoswitch', opt: '--disable-native-coswitch --enable-werror' }
-        -  { os: ubuntu-latest, name: 'Heap Test',      opt: '--enable-debugheap  --enable-verifyheap --enable-werror' }
-        -  { os: ubuntu-latest, name: 'Thin Build',     opt: '--enable-thin --enable-werror' }
-        -  { os: ubuntu-latest, name: 'Dev Mode',       opt: '--enable-devmode' }
-        -  { os: ubuntu-24.04-arm, name: 'Ubuntu arm64',  opt: '--enable-werror' }
+        - { os: ubuntu-latest, runner: A, name: 'Clang, No Graphics',
+            b1: 'Clang', o1: 'CC=clang CXX=clang++ --enable-werror',
+            b2: 'No Graphics', o2: '--disable-graphics --enable-werror' }
+        - { os: ubuntu-latest, runner: B, name: 'No 3D Graphics, No Concurrency',
+            b1: 'No 3D Graphics', o1: '--disable-graphics3d --enable-werror',
+            b2: 'No Concurrency', o2: '--disable-concurrency --enable-werror' }
+        - { os: ubuntu-latest, runner: C, name: 'Pthreadcoswitch, Thin Build',
+            b1: 'Pthreadcoswitch', o1: '--disable-native-coswitch --enable-werror',
+            b2: 'Thin Build', o2: '--enable-thin --enable-werror' }
+        - { os: ubuntu-latest, runner: D, name: 'Heap Test, Dev Mode',
+            b1: 'Heap Test', o1: '--enable-debugheap --enable-verifyheap --enable-werror',
+            b2: 'Dev Mode', o2: '--enable-devmode' }
+        - { os: ubuntu-24.04-arm, runner: Ubuntu arm64, name: 'Ubuntu arm64',
+            b1: 'Ubuntu arm64', o1: '--enable-werror' }
         # -  { os: ubuntu-24.04-arm, name: 'Ubuntu arm32',  opt: '--host=armv7-unknown-linux-gnueabihf --build=armv7-unknown-linux-gnueabihf --enable-werror' }
 
     steps:
@@ -518,71 +606,123 @@ jobs:
         sudo apt install -q -y gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
         fi
 
-        # Easy way to install all dependencies
+        # Easy way to install all dependencies.  mk-build-deps leaves its
+        # package files, owned by root, in the current directory, so run it
+        # outside the source tree, which is made read-only next.
         sudo apt-get install -q -y devscripts equivs
-        sudo mk-build-deps --install debian/control
+        (cd "$RUNNER_TEMP" && sudo mk-build-deps --install --remove "$GITHUB_WORKSPACE/debian/control")
         # the graphics tests draw in Xvfb; Mesa renders 3D in software
         sudo apt-get install -q -y xvfb libgl1-mesa-dri
 
-    - name: Configure
-      run: ./configure ${{ matrix.cfg.opt }}
-
-    - name: Make
-      id: build
-      run: make
-      # set VRFY globally even though it is only needed in the debug test
-      env:
-        VRFY: -2
-
-    - name: HtmlDoc
-      run: make htmldoc
-
-    - name: Test
-      run: make Test
-      # set VRFY globally even though it is only needed in the debug test
-      env:
-        VRFY: -2
-
-    - name: TestReport
-      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+    # The builds must not write to the source tree, so take the permission
+    # away, and keep the builds and their reports outside it.
+    - name: Make the source tree read-only
       run: |
-        make -C tests Report 2>&1 | tee tests/test-report.txt
-        sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" tests/test-report.txt
+        chmod -R a-w .
+        echo "CI_WORK=$RUNNER_TEMP/ci-work" >> "$GITHUB_ENV"
+        echo "CI_REPORTS=$RUNNER_TEMP/ci-reports" >> "$GITHUB_ENV"
+
+    - name: Set up the builds
+      run: sh config/scripts/ci-build.sh setup
+
+    - name: Configure ${{ matrix.cfg.b1 }}
+      id: conf1
+      run: sh config/scripts/ci-build.sh configure "${{ matrix.cfg.b1 }}"
+
+    - name: Build ${{ matrix.cfg.b1 }}
+      id: build1
+      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "${{ matrix.cfg.b1 }}"
+
+    - name: Configure ${{ matrix.cfg.b2 || 'second build' }}
+      id: conf2
+      if: ${{ !cancelled() && matrix.cfg.b2 }}
+      run: sh config/scripts/ci-build.sh configure "${{ matrix.cfg.b2 }}"
+
+    - name: Build ${{ matrix.cfg.b2 || 'second build' }}
+      id: build2
+      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "${{ matrix.cfg.b2 }}"
+
+    - name: Check the out-of-tree build of ${{ matrix.cfg.b1 }}
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh oot-check "${{ matrix.cfg.b1 }}"
+
+    - name: Check the out-of-tree build of ${{ matrix.cfg.b2 || 'second build' }}
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh oot-check "${{ matrix.cfg.b2 }}"
+
+    - name: HtmlDoc ${{ matrix.cfg.b1 }}
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh run "${{ matrix.cfg.b1 }}" make htmldoc
+
+    - name: HtmlDoc ${{ matrix.cfg.b2 || 'second build' }}
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh run "${{ matrix.cfg.b2 }}" make htmldoc
+
+    - name: Test ${{ matrix.cfg.b1 }}
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.b1 }}"
+
+    - name: Test ${{ matrix.cfg.b2 || 'second build' }}
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.b2 }}"
+
+    - name: Test report ${{ matrix.cfg.b1 }}
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "${{ matrix.cfg.b1 }}"
+
+    - name: Test report ${{ matrix.cfg.b2 || 'second build' }}
+      if: ${{ !cancelled() && matrix.cfg.b2 }}
+      run: sh config/scripts/ci-build.sh report "${{ matrix.cfg.b2 }}"
 
     - name: Upload test report
-      if: ${{ always() && steps.build.outcome == 'success' }}
+      if: always()
       uses: actions/upload-artifact@v6
       with:
-        name: test-report-Features-${{ matrix.cfg.name }}
-        path: tests/test-report.txt
+        name: test-report-Features-${{ matrix.cfg.runner }}
+        path: ${{ runner.temp }}/ci-reports/
         if-no-files-found: warn
 
-    - name: Summary
-      if: always()
+    - name: Install ${{ matrix.cfg.b1 }}
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh install-check "${{ matrix.cfg.b1 }}"
+
+    - name: Install ${{ matrix.cfg.b2 || 'second build' }}
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh install-check "${{ matrix.cfg.b2 }}"
+
+    - name: Source tree unchanged
+      if: ${{ always() }}
       run: |
-        if [ -f unicon-config.log ]; then
-          cat unicon-config.log
-        else
-          echo "unicon-config.log: (not present)"
-        fi
-        if [ -f unicon-features.log ]; then
-          cat unicon-features.log
-        else
-          echo "unicon-features.log: (not present)"
+        changed=$(git status --porcelain --ignored)
+        if [ -n "$changed" ]; then
+          echo "::error::a build changed the source tree"
+          echo "$changed"
+          exit 1
         fi
 
+    - name: Logs ${{ matrix.cfg.b1 }}
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.b1 }}"
+
+    - name: Logs ${{ matrix.cfg.b2 || 'second build' }}
+      if: ${{ always() && matrix.cfg.b2 }}
+      run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.b2 }}"
+
+  # Both compilers on one runner, built out of tree and tested one after
+  # the other.
   Compiler:
-    runs-on: ${{ matrix.cfg.os }}
-    name: ${{ matrix.cfg.name }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        cfg:
-        # Compiler threads follow interpreter threads unless turned off.
-        # These two jobs must say which compiler they are testing.
-        -  { os: ubuntu-latest, name: 'iconc',            opt: '--disable-iconcurrency --enable-werror' }
-        -  { os: ubuntu-latest, name: 'Concurrent iconc', opt: '--enable-iconcurrency --enable-werror' }
+    runs-on: ubuntu-latest
+    name: iconc and Concurrent iconc
+    timeout-minutes: 90
+    env:
+      # Compiler threads follow interpreter threads unless turned off.
+      # Both builds must say which compiler they are testing.
+      CI_CONFIGS: |
+        iconc|oot|--disable-iconcurrency --enable-werror
+        Concurrent iconc|oot|--enable-iconcurrency --enable-werror
+      CI_REPORTS: ci-reports
 
     steps:
     - name: Checkout
@@ -608,44 +748,61 @@ jobs:
         # the graphics tests draw in Xvfb; Mesa renders 3D in software
         sudo apt-get install -q -y xvfb libgl1-mesa-dri
 
-    - name: Configure
-      run: ./configure ${{ matrix.cfg.opt }}
+    - name: Set up the builds
+      run: sh config/scripts/ci-build.sh setup
 
-    - name: Make
-      id: build
-      run: make
+    - name: Configure iconc
+      id: conf1
+      run: sh config/scripts/ci-build.sh configure "iconc"
+
+    - name: Build iconc
+      id: build1
+      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "iconc"
+
+    - name: Configure Concurrent iconc
+      id: conf2
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh configure "Concurrent iconc"
+
+    - name: Build Concurrent iconc
+      id: build2
+      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "Concurrent iconc"
 
     # Every test is compiled by iconc (unicon -C -fa) instead of the interpreter.
-    - name: Test
-      run: make -C tests Test-uniconc
+    - name: Test iconc
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "iconc" -C tests Test-uniconc
 
-    - name: TestReport
-      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: |
-        make -C tests Report-uniconc 2>&1 | tee tests/test-report.txt
-        sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" tests/test-report.txt
+    - name: Test Concurrent iconc
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "Concurrent iconc" -C tests Test-uniconc
+
+    - name: Test report iconc
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "iconc" Report-uniconc
+
+    - name: Test report Concurrent iconc
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "Concurrent iconc" Report-uniconc
 
     - name: Upload test report
-      if: ${{ always() && steps.build.outcome == 'success' }}
+      if: always()
       uses: actions/upload-artifact@v6
       with:
-        name: test-report-Compiler-${{ matrix.cfg.name }}
-        path: tests/test-report.txt
+        name: test-report-Compiler
+        path: ci-reports/
         if-no-files-found: warn
 
-    - name: Summary
-      if: always()
-      run: |
-        if [ -f unicon-config.log ]; then
-          cat unicon-config.log
-        else
-          echo "unicon-config.log: (not present)"
-        fi
-        if [ -f unicon-features.log ]; then
-          cat unicon-features.log
-        else
-          echo "unicon-features.log: (not present)"
-        fi
+    - name: Logs iconc
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "iconc"
+
+    - name: Logs Concurrent iconc
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "Concurrent iconc"
+
 
   Threads:
     runs-on: ${{ matrix.cfg.os }}
@@ -693,7 +850,7 @@ jobs:
       run: ./configure ${{ matrix.cfg.opt }}
 
     - name: Make
-      run: make
+      run: make -j$(nproc)
 
     - name: Thread tests
       working-directory: tests/thread
@@ -701,6 +858,7 @@ jobs:
         # No shell key means bash -e, without pipefail. A failing make
         # would otherwise be hidden by tee, and the step would continue.
         set -o pipefail
+        start=$(date +%s)
         # One test at a time, so each sanitizer log is named after its test.
         mkdir -p local tsan
         if [ -n "${{ matrix.cfg.heap }}" ]; then
@@ -729,99 +887,221 @@ jobs:
             *) status=1 ;;
           esac
         done
+        echo $(( $(date +%s) - start )) > duration
         exit $status
 
+    # The combined summary reads a Result line, so count the results:
+    # every test of every run, and each sanitizer log as a failure.
+    - name: TestReport
+      if: ${{ !cancelled() }}
+      working-directory: tests/thread
+      run: |
+        [ -f results.txt ] || { echo "no results.txt; the tests did not run"; exit 1; }
+        p=$(grep -c 'pass$' results.txt || true)
+        f=$(grep -c 'FAIL$' results.txt || true)
+        failed=$(awk 'match($0, /\[Testing [^]]*\]/) { t = substr($0, RSTART + 9, RLENGTH - 10) }
+                      /FAIL$/ { print t ".icn" }' results.txt | sort -u | tr '\n' ' ')
+        for log in tsan/*; do
+          [ -f "$log" ] || continue
+          case "$log" in
+            tsan/stress.*) ;;
+            *) f=$((f + 1)); failed="$failed ${log}" ;;
+          esac
+        done
+        if [ "$f" -eq 0 ]; then res=pass; else res=FAIL; fi
+        {
+          cat results.txt
+          echo ""
+          if [ "$f" -ne 0 ]; then printf 'thread      FAIL: %s\n' "$failed"; fi
+          echo "Result: $res  ($p passed, $f failed, 0 skipped) in $(cat duration 2>/dev/null || echo 0) seconds"
+        } > test-report.txt
+        tail -3 test-report.txt
+
+    - name: Upload test report
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: test-report-Threads-${{ matrix.cfg.name }}
+        path: tests/thread/test-report.txt
+        if-no-files-found: warn
+  # One FreeBSD VM builds Unicon twice, one after the other: X11 graphics
+  # in the tree, and SDL graphics out of tree from a clone.  Each says
+  # which graphics it wants, and the SDL build uses the system compiler,
+  # since the VM has the packages of both.
+  #
+  # The X11 tests draw in an Xvfb server, given through DISPLAY since
+  # FreeBSD has no xvfb-run.  The SDL build runs its graphics suite on
+  # SDL's offscreen video driver, which needs no X server, and its opengl
+  # suite through SDL's X11 driver on the same Xvfb.  Mesa renders 3D in
+  # software.
   FreeBSD:
    runs-on: ubuntu-latest
-   name: FreeBSD
-   timeout-minutes: 45
+   name: FreeBSD, X11 and SDL
+   timeout-minutes: 75
 
    steps:
    - uses: actions/checkout@v6
    - name: Start FreeBSD VM
      id: vm
      # pkg builds its packages on 15.1.  xkbcomp, which Xvfb runs to start,
-     # needs libc symbol FBSD_1.9, which the 15.0 image does not have.
-     # v1.4.4 stops at 15.0; v1.6.0 provides 15.1.
+     # and libSDL3 need libc symbol FBSD_1.9, which the 15.0 image does not
+     # have.  v1.4.4 stops at 15.0; v1.6.0 provides 15.1.
      uses: vmactions/freebsd-vm@v1.6.0
      with:
       release: "15.1"
       usesh: true # default shell is csh, switch to sh
       prepare: |
-        pkg install -y -f autoconf gmake lang/gcc git libssh openssl
-        # X11 graphics and 3D, and an X server with no screen for their tests;
-        # Mesa renders 3D in software
+        pkg install -y -f autoconf gmake lang/gcc git libssh openssl rsync
+        # X11 graphics and 3D, and an X server with no screen for their tests
         pkg install -y -f pkgconf libX11 libXft libXpm png jpeg-turbo freetype2 mesa-libs mesa-dri libGLU ftgl
         pkg install -y -f xorg-vfbserver xkbcomp xkeyboard-config font-misc-misc font-alias dejavu
+        # SDL graphics
+        pkg install -y -f sdl3
 
-   - name: Configure
+   # A prefix outside /usr/local, so the Install steps check a user-chosen prefix.
+   - name: Set up the builds
      shell: freebsd {0}
      run: |
       cd $GITHUB_WORKSPACE
       git config --global --add safe.directory $GITHUB_WORKSPACE
-      # A prefix outside /usr/local, so the Install steps check a user-chosen prefix.
-      ./configure --prefix=/opt/unicon
+      CI_CONFIGS='
+        X11|tree|--prefix=/opt/unicon --disable-sdl-graphics
+        SDL|oot|--enable-sdl-graphics CC=cc' sh config/scripts/ci-build.sh setup
 
-   - name: Make
-     id: build
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE && gmake
-      # the graphics and opengl suites are skipped without these, which
-      # is easy to miss
-      ./bin/unicon -features | grep -x 'X Windows'
-      ./bin/unicon -features | grep -x '3D graphics'
-
-   - name: HtmlDoc
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE
-      # UniDoc with --resolve is heavy; default stack rlimit has caused intermittent
-      # SIGBUS (Bus error) on FreeBSD CI. vmactions flakes also show up here.
-      ulimit -s unlimited 2>/dev/null || true
-      n=0
-      until gmake htmldoc; do
-        n=$((n + 1))
-        if [ "$n" -ge 3 ]; then
-          echo "gmake htmldoc failed after 3 attempts"
-          exit 1
-        fi
-        echo "gmake htmldoc failed (attempt $n), retrying in 5s..."
-        sleep 5
-      done
-
-   # FreeBSD has no xvfb-run, so the graphics tests get one Xvfb server
-   # for the step through DISPLAY.
-   - name: Test
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE
-      # stopped when the step ends, or the session would wait for it
-      Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
-      trap "kill $! 2>/dev/null" EXIT
-      # wait for its socket, and show why if it never comes
-      n=0
-      until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
-      [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
-      DISPLAY=:99 gmake Test
-
-   # Tee to repo root so the file is on the runner workspace (vmactions sometimes omits subpaths under tests/).
-   - name: TestReport
-     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+   - name: Configure X11
+     id: conf1
      shell: freebsd {0}
      run: |
        cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh configure X11
+
+   - name: Build X11
+     id: build1
+     if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh make X11
+       # the graphics and opengl suites are skipped without these, which is
+       # easy to miss
+       ./bin/unicon -features | grep -x 'X Windows'
+       ./bin/unicon -features | grep -x '3D graphics'
+
+   - name: Configure SDL
+     id: conf2
+     if: ${{ !cancelled() }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh configure SDL
+       grep -q 'define SDLGraphics' "$(sh config/scripts/ci-build.sh dir SDL)/src/h/auto.h" ||
+         { echo "::error::SDL build has no SDL graphics"; exit 1; }
+
+   - name: Build SDL
+     id: build2
+     if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh make SDL
+       "$(sh config/scripts/ci-build.sh dir SDL)/bin/unicon" -features | grep -x '3D graphics'
+
+   - name: Check the out-of-tree build of SDL
+     if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh oot-check SDL
+
+   - name: HtmlDoc
+     if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       # UniDoc with --resolve is heavy; default stack rlimit has caused intermittent
+       # SIGBUS (Bus error) on FreeBSD CI. vmactions flakes also show up here.
+       ulimit -s unlimited 2>/dev/null || true
+       n=0
+       until gmake htmldoc; do
+         n=$((n + 1))
+         if [ "$n" -ge 3 ]; then
+           echo "gmake htmldoc failed after 3 attempts"
+           exit 1
+         fi
+         echo "gmake htmldoc failed (attempt $n), retrying in 5s..."
+         sleep 5
+       done
+
+   - name: Test X11
+     if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       # stopped when the step ends, or the session would wait for it
        Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
        trap "kill $! 2>/dev/null" EXIT
+       # wait for its socket, and show why if it never comes
        n=0
        until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
        [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
-       export DISPLAY=:99
-       gmake -C tests Report 2>&1 | tee test-report.txt
-       sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" "$GITHUB_WORKSPACE/test-report.txt"
+       DISPLAY=:99 sh config/scripts/ci-build.sh test X11
+
+   - name: Test SDL
+     if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       # stopped when the step ends, or the session would wait for it
+       Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
+       trap "kill $! 2>/dev/null" EXIT
+       # wait for its socket, and show why if it never comes
+       n=0
+       until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
+       [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
+       DISPLAY=:99 sh config/scripts/ci-build.sh test SDL
+
+   # The reports are written in the VM, outside the workspace, and copied
+   # to the runner below.
+   - name: Test report X11
+     if: ${{ !cancelled() }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       # stopped when the step ends, or the session would wait for it
+       Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
+       trap "kill $! 2>/dev/null" EXIT
+       # wait for its socket, and show why if it never comes
+       n=0
+       until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
+       [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
+       DISPLAY=:99 CI_REPORTS=/tmp/ci-reports sh config/scripts/ci-build.sh report X11
+
+   - name: Test report SDL
+     if: ${{ !cancelled() }}
+     shell: freebsd {0}
+     run: |
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       # stopped when the step ends, or the session would wait for it
+       Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
+       trap "kill $! 2>/dev/null" EXIT
+       # wait for its socket, and show why if it never comes
+       n=0
+       until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
+       [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
+       DISPLAY=:99 CI_REPORTS=/tmp/ci-reports sh config/scripts/ci-build.sh report SDL
 
    - name: Install
-     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+     if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
        cd $GITHUB_WORKSPACE
@@ -831,7 +1111,7 @@ jobs:
    # Same as the Deb and Rpm jobs: run the suite again against the installed
    # copy. The clone has no build tree, so nothing resolves to the workspace.
    - name: Test installed
-     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+     if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
        rm -rf /tmp/unicon-installed
@@ -846,128 +1126,42 @@ jobs:
        sh config/scripts/ci-check-test-report.sh test-report-installed.txt
 
    # Custom `shell: freebsd` steps run over SSH into a persistent VM; the host workspace is not
-   # rsynced after each step (only the initial vmactions action copybacks). Pull the report onto the
-   # runner so upload-artifact can see it.
-   - name: Sync test report from VM to host
-     if: ${{ always() && steps.build.outcome == 'success' }}
+   # rsynced after each step (only the initial vmactions action copybacks). Pull the reports onto the
+   # runner so upload-artifact can see them.
+   - name: Sync test reports from VM to host
+     if: always()
      run: |
        set -euo pipefail
-       if ssh freebsd "test -f ${GITHUB_WORKSPACE}/test-report.txt"; then
-         rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/test-report.txt" "${GITHUB_WORKSPACE}/test-report.txt"
+       if ssh freebsd "test -d /tmp/ci-reports"; then
+         rsync -a -e ssh "freebsd:/tmp/ci-reports/" "${GITHUB_WORKSPACE}/ci-reports/"
        else
-         echo "::warning::test-report.txt not found in FreeBSD VM; skipping sync (TestReport may have failed before tee wrote a file)."
+         echo "::warning::/tmp/ci-reports not found in FreeBSD VM; skipping sync (TestReport may have failed before it wrote one)."
        fi
 
    - name: Upload test report
-     if: ${{ always() && steps.build.outcome == 'success' }}
+     if: always()
      uses: actions/upload-artifact@v6
      with:
        name: test-report-FreeBSD
-       path: test-report.txt
+       path: ci-reports/
        if-no-files-found: warn
 
-   - name: Summary
-     if: always()
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE
-      if [ -f unicon-config.log ]; then
-        cat unicon-config.log
-      else
-        echo "unicon-config.log: (not present)"
-      fi
-      if [ -f unicon-features.log ]; then
-        cat unicon-features.log
-      else
-        echo "unicon-features.log: (not present)"
-      fi
-
-  # SDL graphics on FreeBSD: SDL3 and FreeType from packages, with the
-  # graphics suite on SDL's offscreen video driver, which needs no X
-  # server.  3D has OpenGL and EGL from Mesa, which renders in software.
-  # The opengl suite runs through SDL's X11 driver on an Xvfb server,
-  # given through DISPLAY since FreeBSD has no xvfb-run; with no display
-  # it would run gl3d alone, on the offscreen driver.
-  FreeBSD-SDL:
-   runs-on: ubuntu-latest
-   name: FreeBSD SDL
-   timeout-minutes: 45
-
-   steps:
-   - uses: actions/checkout@v6
-   - name: Start FreeBSD VM
-     id: vm
-     # pkg builds libSDL3 on 15.1. That library needs libc symbol FBSD_1.9,
-     # which the 15.0 image does not have, so iconx cannot start. v1.4.4
-     # stops at 15.0; v1.6.0 provides 15.1.
-     uses: vmactions/freebsd-vm@v1.6.0
-     with:
-      release: "15.1"
-      usesh: true # default shell is csh, switch to sh
-      prepare: |
-        pkg install -y -f autoconf gmake git libssh openssl pkgconf sdl3 freetype2 png jpeg-turbo dejavu
-        pkg install -y -f mesa-libs mesa-dri libGLU ftgl
-        pkg install -y -f xorg-vfbserver xkbcomp xkeyboard-config font-misc-misc font-alias
-
-   - name: Configure
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE
-      git config --global --add safe.directory $GITHUB_WORKSPACE
-      ./configure --enable-sdl-graphics
-      grep -q 'define SDLGraphics' src/h/auto.h
-
-   - name: Make
-     id: build
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE && gmake
-      # the opengl suite is skipped without it, which is easy to miss
-      ./bin/unicon -features | grep -x '3D graphics'
-
-   - name: Test
-     shell: freebsd {0}
-     run: |
-      cd $GITHUB_WORKSPACE
-      # stopped when the step ends, or the session would wait for it
-      Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
-      trap "kill $! 2>/dev/null" EXIT
-      n=0
-      until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
-      [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
-      DISPLAY=:99 gmake Test
-
-   - name: TestReport
-     if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+   - name: Logs X11
+     if: ${{ always() }}
      shell: freebsd {0}
      run: |
        cd $GITHUB_WORKSPACE
-       Xvfb :99 -ac -screen 0 1280x1024x24 </dev/null >/tmp/xvfb.log 2>&1 &
-       trap "kill $! 2>/dev/null" EXIT
-       n=0
-       until [ -S /tmp/.X11-unix/X99 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
-       [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start:"; cat /tmp/xvfb.log; exit 1; }
-       export DISPLAY=:99
-       gmake -C tests Report 2>&1 | tee test-report.txt
-       sh "$GITHUB_WORKSPACE/config/scripts/ci-check-test-report.sh" "$GITHUB_WORKSPACE/test-report.txt"
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh logs X11
 
-   - name: Sync test report from VM to host
-     if: ${{ always() && steps.build.outcome == 'success' }}
+   - name: Logs SDL
+     if: ${{ always() }}
+     shell: freebsd {0}
      run: |
-       set -euo pipefail
-       if ssh freebsd "test -f ${GITHUB_WORKSPACE}/test-report.txt"; then
-         rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/test-report.txt" "${GITHUB_WORKSPACE}/test-report.txt"
-       else
-         echo "::warning::test-report.txt not found in FreeBSD VM; skipping sync."
-       fi
+       cd $GITHUB_WORKSPACE
+       export MAKE=gmake
+       sh config/scripts/ci-build.sh logs SDL
 
-   - name: Upload test report
-     if: ${{ always() && steps.build.outcome == 'success' }}
-     uses: actions/upload-artifact@v6
-     with:
-       name: test-report-FreeBSD-SDL
-       path: test-report.txt
-       if-no-files-found: warn
 
   Haiku:
    runs-on: ubuntu-latest
@@ -1023,7 +1217,7 @@ jobs:
       fi
       set -- "$root"/*/*/configure
       cd "$(dirname "$1")"
-      make
+      make -j$(nproc 2>/dev/null || echo 2)
 
    - name: HtmlDoc
      shell: haiku {0}
@@ -1195,7 +1389,7 @@ jobs:
         path: tests/test-report.txt
         if-no-files-found: warn
 
-  # Merge every per-job tests/test-report.txt (uploaded as test-report-*) into one artifact.
+  # Merge every test report (uploaded as test-report-*) into one artifact.
   test-report-all-platforms:
     name: Combined test report (all platforms)
     if: always()
@@ -1206,10 +1400,10 @@ jobs:
       - Alpine
       - Features
       - FreeBSD
-      - FreeBSD-SDL
       - Haiku
       - DebianPkg
       - Compiler
+      - Threads
     runs-on: ubuntu-latest
     steps:
       - name: Download all test-report artifacts
@@ -1281,9 +1475,18 @@ jobs:
           else
             while IFS= read -r report_file; do
               [ -n "$report_file" ] || continue
+              # An artifact holds one report, or one for each build
+              # of a runner that built several, under the build's name.
+              # Those rows read "runner / build".
               rel="${report_file#collected/}"
-              section="${rel%%/*}"
-              section="${section#test-report-}"
+              art="${rel%%/*}"
+              section="${art#test-report-}"
+              inner="${rel#*/}"
+              if [ "$inner" != test-report.txt ]; then
+                build="${inner%/test-report.txt}"
+                count=$(find "collected/$art" -type f -name test-report.txt | wc -l)
+                if [ "$count" -gt 1 ]; then section="${section} / ${build}"; fi
+              fi
               echo "" >> "$out"
               echo "################################################################" >> "$out"
               echo "# ${section}" >> "$out"
@@ -1313,10 +1516,12 @@ jobs:
               else
                 flist_disp=""
                 if tr -d '\r' < "$report_file" | grep -qE '^Result:[[:space:]]+FAIL' 2>/dev/null; then
+                  # "Result: FAIL  (the build failed)" gives its reason.
+                  why=$(tr -d '\r' < "$report_file" | sed -n 's/^Result:[[:space:]]*FAIL[[:space:]]*(\(.*\))[[:space:]]*$/(\1)/p' | tail -1)
                   if [ -n "${flist}" ]; then
                     flist_disp="${flist}"
                   else
-                    flist_disp="(see full report)"
+                    flist_disp="${why:-(see full report)}"
                   fi
                 fi
                 printf '%s\t-\t-\t-\t-\t%s\n' "$section" "$flist_disp" >> "$stats"
@@ -1333,8 +1538,10 @@ jobs:
               echo "All platforms summary"
               echo "================================================================"
               echo ""
-              printf '%-32s %5s %5s %5s %8s  %s\n' "Platform" "pass" "fail" "skip" "time" "failed tests (.icn)"
-              printf '%-32s %5s %5s %5s %8s  %s\n' "--------------------------------" "-----" "-----" "-----" "--------" "-------------------------"
+              echo "A row \"runner / build\" is one of several builds that shared a runner."
+              echo ""
+              printf '%-40s %5s %5s %5s %8s  %s\n' "Platform" "pass" "fail" "skip" "time" "failed tests (.icn)"
+              printf '%-40s %5s %5s %5s %8s  %s\n' "----------------------------------------" "-----" "-----" "-----" "--------" "-------------------------"
               tp=0 tf=0 ts=0 ttot=0 thave=0
               while IFS=$'\t' read -r sec pp ff ss tt flrow; do
                 [ -n "${sec:-}" ] || continue
@@ -1343,7 +1550,7 @@ jobs:
                 if [[ "${ff:-}" =~ ^[0-9]+$ ]] && [ "${ff}" -eq 0 ]; then
                   fdisp=""
                 fi
-                printf '%-32s %5s %5s %5s %8s  %s\n' "$sec" "$pp" "$ff" "$ss" "$ttfmt" "$fdisp"
+                printf '%-40s %5s %5s %5s %8s  %s\n' "$sec" "$pp" "$ff" "$ss" "$ttfmt" "$fdisp"
                 if [[ "$pp" =~ ^[0-9]+$ ]]; then tp=$((tp + pp)); fi
                 if [[ "$ff" =~ ^[0-9]+$ ]]; then tf=$((tf + ff)); fi
                 if [[ "$ss" =~ ^[0-9]+$ ]]; then ts=$((ts + ss)); fi
@@ -1351,12 +1558,14 @@ jobs:
               done < "$stats"
               ttdisp="-"
               if [ "${thave:-0}" -ne 0 ]; then ttdisp=$(sec_to_mmss "$ttot"); fi
-              printf '%-32s %5s %5s %5s %8s  %s\n' "--------------------------------" "-----" "-----" "-----" "--------" ""
-              printf '%-32s %5s %5s %5s %8s  %s\n' "Total:" "$tp" "$tf" "$ts" "$ttdisp" ""
+              printf '%-40s %5s %5s %5s %8s  %s\n' "----------------------------------------" "-----" "-----" "-----" "--------" ""
+              printf '%-40s %5s %5s %5s %8s  %s\n' "Total:" "$tp" "$tf" "$ts" "$ttdisp" ""
               echo ""
             } >> "$out"
             {
               echo "### All platforms summary" > platform-summary.md
+              echo "" >> platform-summary.md
+              echo "A row *runner / build* is one of several builds that shared a runner." >> platform-summary.md
               echo "" >> platform-summary.md
               echo "| Platform | pass | fail | skip | time | failed tests |" >> platform-summary.md
               echo "|----------|-----:|-----:|-----:|------|--------------|" >> platform-summary.md

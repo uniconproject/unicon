@@ -1366,6 +1366,8 @@ int ossl_accept(SSL *ssl);
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);
+void tls_set_servername(SSL *ssl, char *fname);
+int tls_set_verify_host(SSL *ssl, char *fname);
 
 struct CryptoFile *crypto_open_material(dptr target, int israw, dptr attr,
                                         int nattr, int *rc);

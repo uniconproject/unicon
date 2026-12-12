@@ -8,7 +8,7 @@ include ../Makedefs
 TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
 SKIP=
 IGNORE=
-TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline
+TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname
 
 # tlsline needs fcntl() for non-blocking mode, which Windows lacks.
 WINSKIP=tlsline

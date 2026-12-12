@@ -671,38 +671,6 @@ Deliberate Syntax Error
       if (!cnv:C_string(fname, fnamestr))
          runerr(103,fname);
 
-      /* poison NUL resistance. */
-      if (strlen(fnamestr) != StrLen(fname)) {
-         set_errortext(218);
-         fail;
-         }
-
-      /*
-       * TODO: Preliminary tilde $HOME support. Need to extend to Windows,
-       * and flesh out support for tilde-based syntax.  Need to think
-       * about whether further is needed for multi-arg fnamestr e.g. mode "p"
-       */
-      if (fnamestr[0] == '~') {
-         /*
-          * Expand only if HOME is set and the result fits; otherwise
-          * the name is used as given.
-          */
-         if (fnamestr[1] == '/' &&
-             getenv_r("HOME", home_sbuf, sizeof(home_sbuf)-1) == 0) {
-            home_sbuf[sizeof(home_sbuf)-1] = '\0';
-            if (strlen(home_sbuf) + strlen(fnamestr+1) < sizeof(home_sbuf)) {
-               strcat(home_sbuf, fnamestr+1);
-               /*
-                * The file keeps its name, so the expanded name has to
-                * outlive this call: put it in the string region rather
-                * than leave the file pointing at home_sbuf on the stack.
-                */
-               Protect(fnamestr = alcstr(home_sbuf, strlen(home_sbuf)+1),
-                       runerr(0));
-               }
-            }
-         }
-
       status = 0;
 
       /*
@@ -965,6 +933,47 @@ Deliberate Syntax Error
             status |= Fs_Crypto;
          }
 #endif                                  /* HAVE_LIBSSL */
+
+      /*
+       * Mode "er" takes raw key bytes rather than a file name, so a
+       * zero byte or a leading ~/ in it is part of the key.
+       */
+#if HAVE_LIBSSL
+      if (!(crypto_raw && (status & Fs_Crypto)))
+#endif                                  /* HAVE_LIBSSL */
+         {
+         /* poison NUL resistance. */
+         if (strlen(fnamestr) != StrLen(fname)) {
+            set_errortext(218);
+            fail;
+            }
+
+         /*
+          * TODO: Preliminary tilde $HOME support. Need to extend to Windows,
+          * and flesh out support for tilde-based syntax.  Need to think
+          * about whether further is needed for multi-arg fnamestr e.g. mode "p"
+          */
+         if (fnamestr[0] == '~') {
+            /*
+             * Expand only if HOME is set and the result fits; otherwise
+             * the name is used as given.
+             */
+            if (fnamestr[1] == '/' &&
+                getenv_r("HOME", home_sbuf, sizeof(home_sbuf)-1) == 0) {
+               home_sbuf[sizeof(home_sbuf)-1] = '\0';
+               if (strlen(home_sbuf) + strlen(fnamestr+1) < sizeof(home_sbuf)) {
+                  strcat(home_sbuf, fnamestr+1);
+                  /*
+                   * The file keeps its name, so the expanded name has to
+                   * outlive this call: put it in the string region rather
+                   * than leave the file pointing at home_sbuf on the stack.
+                   */
+                  Protect(fnamestr = alcstr(home_sbuf, strlen(home_sbuf)+1),
+                          runerr(0));
+                  }
+               }
+            }
+         }
 
       /*
        * A dbm or SQL database is one kind of file and cannot also be
@@ -1823,6 +1832,14 @@ Deliberate Syntax Error
                   if (ssl == NULL) {
                     set_ssl_context_errortext(0, NULL);
                     sock_close(fd);
+                    SSL_CTX_free(ctx);
+                    fail;
+                  }
+                  tls_set_servername(ssl, fnamestr);
+                  if (!tls_set_verify_host(ssl, fnamestr)) {
+                    set_ssl_context_errortext(0, NULL);
+                    sock_close(fd);
+                    SSL_free(ssl);
                     SSL_CTX_free(ctx);
                     fail;
                   }
@@ -4026,6 +4043,21 @@ end
       else
 #endif                                  /* HAVE_LIBSSH */
       if (status & Fs_Socket) {
+#if HAVE_LIBSSL
+         if (status & Fs_Encrypt) {
+            int rc = ossl_write(f.ssl, "\n", 1);
+            if (rc <= 0) {
+               MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+               syserr("ossl_write failed in stop()");
+#else
+               set_ssl_connection_errortext(f.ssl, rc);
+               fail;
+#endif
+               }
+            }
+         else
+#endif                                  /* HAVE_LIBSSL */
          if (sock_write(f.fd, "\n", 1) < 0){
             MUTEX_UNLOCKID(fblk->mutexid);
 #if terminate
@@ -4301,7 +4333,26 @@ function {1} name(x[nargs])
                         else
 #endif                                  /* HAVE_LIBSSH */
                         if (status & Fs_Socket) {
+#if HAVE_LIBSSL
+                           int rc;
+                           if ((status & Fs_Encrypt) &&
+                               (rc = ossl_write(f.ssl, "\n", 1)) <= 0) {
+#ifdef Concurrent
+                              if (fblk)
+                              MUTEX_UNLOCKID(fblk->mutexid);
+#endif                                  /* Concurrent */
+#if terminate
+                              syserr("ossl_write failed in stop()");
+#else
+                              set_ssl_connection_errortext(f.ssl, rc);
+                              fail;
+#endif
+                              }
+                           else if (!(status & Fs_Encrypt) &&
+                                    sock_write(f.fd, "\n", 1) < 0){
+#else                                   /* HAVE_LIBSSL */
                            if (sock_write(f.fd, "\n", 1) < 0){
+#endif                                  /* HAVE_LIBSSL */
 #ifdef Concurrent
                               if (fblk)
                               MUTEX_UNLOCKID(fblk->mutexid);
@@ -4462,7 +4513,17 @@ function {1} name(x[nargs])
                      if (status & Fs_Socket) {
 #if HAVE_LIBSSL
                         if(status & Fs_Encrypt) {
-                          ossl_write(f.ssl, StrLoc(t), StrLen(t));
+                          int rc = StrLen(t) == 0 ? 1 :
+                             ossl_write(f.ssl, StrLoc(t), StrLen(t));
+                          if (rc <= 0) {
+                           MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+                           syserr("ossl_write failed in stop()");
+#else
+                           set_ssl_connection_errortext(f.ssl, rc);
+                           fail;
+#endif
+                           }
                         }
                         else{
 #endif                                  /* HAVE_LIBSSL */

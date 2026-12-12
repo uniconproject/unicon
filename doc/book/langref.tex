@@ -3063,8 +3063,10 @@ Modes \texttt{"re"} and \texttt{"we"} take a data-file path as the
 target and obtain key material from \texttt{key=} or a handle attribute.
 Encrypted sockets (\texttt{"ne"}, \texttt{"nue"}, \ldots) also accept
 crypto material handles as attributes so identity can be reused across
-connections. Mode \texttt{"ne-"} or \texttt{verifyPeer=no} skips peer
-certificate verification; \texttt{keypass=} unlocks an encrypted
+connections. A verifying client also checks that the server's certificate names
+the host it dialed (error 1322 if not).
+Mode \texttt{"ne-"} or \texttt{verifyPeer=no} skips peer
+certificate verification and the name check; \texttt{keypass=} unlocks an encrypted
 private key. See Chapter~6.
 
 \bigskip\hrule\vspace{0.1cm}

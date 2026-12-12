@@ -1433,6 +1433,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
        *  except "display=" attribute, which is done earlier
        */
       if((StrLen(attr[i])<9)||strncmp(StrLoc(attr[i]),"display=",8)) {
+         attrrslt = nulldesc;
          switch (wattrib((wbp) w, StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
                          answer, sizeof answer)) {
          case RunError:
@@ -1444,6 +1445,8 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
             set_errortext(145);
             return NULL;
             }
+         wattrib_drop(StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
+                      answer);
          }
       }
    if (ws->windowlabel == NULL) {

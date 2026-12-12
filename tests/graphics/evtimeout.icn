@@ -1,0 +1,31 @@
+# Event(w, t) fails once t milliseconds pass with no event, also when
+# more than one window is open.
+
+link enqueue
+
+procedure wait(w, t)
+   local t0, e
+   t0 := gettimeofday()
+   if e := Event(w, t) then
+      return "event " || image(e)
+   t0 := msdiff(t0, gettimeofday())
+   return "timed out" || (if t0 < t then " early" else "")
+end
+
+procedure msdiff(a, b)
+   return (b.sec - a.sec) * 1000 + (b.usec - a.usec) / 1000
+end
+
+procedure main()
+   w1 := open("one", "g", "canvas=hidden", "size=100,100") |
+      stop("can't open a window: ", &errortext)
+   write("one window: ", wait(w1, 150))
+   w2 := open("two", "g", "canvas=hidden", "size=100,100") |
+      stop("can't open a second window: ", &errortext)
+   write("two windows: ", wait(w1, 150))
+   write("second window: ", wait(w2, 150))
+   Enqueue(w1, "a")
+   write("queued: ", wait(w1, 150))
+   close(w2)
+   close(w1)
+end

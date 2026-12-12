@@ -966,8 +966,13 @@ int wgetq(wbp w, dptr res, int t)
    int cursor = 0, r;
    wsp ws;
 
+   /*
+    * The clock counts whole milliseconds, so the one that is under way
+    * may be nearly over: one more keeps the wait from ending up to a
+    * millisecond before t have passed.
+    */
    if (t > 0)
-      deadline = usdl_ticks() + t;
+      deadline = usdl_ticks() + t + 1;
    while (1) {
       if (!EVQUEEMPTY(w)) {
          if (cursor) togglecursor(w);
@@ -1158,6 +1163,18 @@ void wsync(wbp w)
    }
 
 /*
+ * WSync(): flush and let the window system catch up with a deferred
+ * change, such as a title, cursor or show made from another thread.
+ * Pending() uses wsync() and does not wait.
+ */
+void sdl_wsync(wbp w)
+   {
+   wsync(w);
+   if (w != NULL)
+      usdl_sync(w->window->win);
+   }
+
+/*
  * ------------------------------------------------------------------
  * Opening windows
  * ------------------------------------------------------------------
@@ -1272,6 +1289,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
        *  except "display=" attribute, which is done earlier
        */
       if((StrLen(attr[i])<9)||strncmp(StrLoc(attr[i]),"display=",8)) {
+         attrrslt = nulldesc;
          switch (wattrib((wbp) w, StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
                          answer, sizeof answer)) {
          case RunError:
@@ -1283,6 +1301,8 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
             set_errortext(145);
             return NULL;
             }
+         wattrib_drop(StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
+                      answer);
          }
       }
    if (ws->windowlabel == NULL) {

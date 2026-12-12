@@ -13,7 +13,7 @@
 
 include ../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw
+GFXTESTS = gfxbasic gfxtext imgrw attrlong
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -35,11 +35,15 @@ ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
 THRTESTS = gfxthreads
 endif
 
+# Event(w, t) timing out; not on MS Windows graphics, whose event wait
+# ignores the timeout
+EVTESTS = evtimeout
+
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 # the .wstd results are MS Windows graphics'; SDL's on MS Windows are .std
 NOWSTD = yes
@@ -47,11 +51,11 @@ endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(DISPLAY),)
-TARGETS = $(GFXTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = $(TIMEOUT)
 else
 ifneq ($(shell command -v xvfb-run 2>/dev/null),)
-TARGETS = $(GFXTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif

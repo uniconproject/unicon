@@ -281,7 +281,8 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
    /*
     * process the passed in attributes - by calling wattrib
     */
-   for(i = 0; i < n; i++)
+   for(i = 0; i < n; i++) {
+      attrrslt = nulldesc;
       switch (wattrib(w, StrLoc(attr[i]), StrLen(attr[i]), &attrrslt,
                         answer, sizeof answer)) {
       case Failed:
@@ -293,6 +294,8 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
          *err_idx = i;
          return NULL;
          }
+      wattrib_drop(StrLoc(attr[i]), StrLen(attr[i]), &attrrslt, answer);
+      }
 
    /*
     * set the title, defaulting to the "filename" supplied to open()

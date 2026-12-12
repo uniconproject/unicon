@@ -48,8 +48,8 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
         anchor := ""
         every n := !doc.getChildren() do
             if isSectionNode(n) then {
-                title := n.getTitle()
-                anchor := \n.getLabel() | slugify(title)
+                title := n.getNavTitle()
+                anchor := \n.getLabel() | titleSlug(n.getTitle())
                 break
                 }
         byDoc[stem] := [outName, anchor, title]
@@ -92,13 +92,15 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
     # <[param srcFile HTML basename for the containing chapter]>
     # </p>
     method registerSection(sectionNode, srcFile)
-        local anchor
-        anchor := \sectionNode.getLabel() | slugify(sectionNode.getTitle())
+        local anchor, title
+        # Link text and slug leave out the title's footnotes.
+        title := sectionNode.getNavTitle()
+        anchor := \sectionNode.getLabel() | titleSlug(sectionNode.getTitle())
         if \sectionNode.getLabel() then
-            byLabel[sectionNode.getLabel()] :=
-                [srcFile, anchor, sectionNode.getTitle()]
-        bySlug[slugify(sectionNode.getTitle())] :=
-            [srcFile, anchor, sectionNode.getTitle()]
+            byLabel[normalizeLabel(sectionNode.getLabel())] :=
+                [srcFile, anchor, title]
+        bySlug[titleSlug(sectionNode.getTitle())] :=
+            [srcFile, anchor, title]
         return
     end
 
@@ -111,7 +113,7 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
     # </p>
     method registerLabeled(label, srcFile, anchor, display)
         if /label then return
-        byLabel[label] := [srcFile, anchor, display]
+        byLabel[normalizeLabel(label)] := [srcFile, anchor, display]
         return
     end
 
@@ -146,8 +148,13 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
                 # else: leave the PendingXref in place; the Outputter's
                 # visitBrokenXref() will surface it as a warning.
                 }
-            else if kids := tryGetChildren(n) then
-                walkResolve(kids)
+            else {
+                if kids := tryGetChildren(n) then
+                    walkResolve(kids)
+                # A heading's own inline nodes (links, footnote refs).
+                if n.nodeType() == "Section" then
+                    walkResolve(\n.getTitleNodes())
+                }
             }
         return
     end
@@ -170,9 +177,12 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
             ref.setText(\xref.getDisplayText() | hit[3] | xref.getLabel())
             return ref
             }
-        hit := \byLabel[xref.getLabel()] | \bySlug[slugify(xref.getLabel())] | fail
+        key := normalizeLabel(xref.getLabel())
+        hit := \byLabel[key | \(\labelAliases)[key]] |
+               \bySlug[slugify(xref.getLabel())] | fail
         ref := Reference()
         ref.setTarget(hit[1], hit[2])
+        if \hit[4] then ref.setBuiltin()
         ref.setText(\xref.getDisplayText() | hit[3] | xref.getLabel())
         return ref
     end
@@ -181,6 +191,59 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
         byLabel := table()
         bySlug := table()
         byDoc := table()
+        # Sphinx's built-in targets.
+        byLabel["search"] := ["search.html", "", "Search Page", 1]
+        byLabel["genindex"] := ["index.html", "", "Index", 1]
+end
+
+global labelAliases
+
+#<p>
+# Record that label <tt>alias</tt> names the same target as
+# <tt>label</tt> (several <tt>.. _x:</tt> lines in a row).
+# <[param alias the extra label]>
+# <[param label the label the target carries]>
+#</p>
+procedure addLabelAlias(alias, label)
+    /labelAliases := table()
+    labelAliases[alias] := label
+    return
+end
+
+#<p>
+# Normalize a label or <tt>:ref:</tt> target the way Docutils does
+# (backslash escapes removed, case folded, whitespace runs joined),
+# then make it safe as an HTML id: whitespace becomes <tt>-</tt> and
+# any other character outside letters, digits, <tt>-_.</tt> becomes
+# <tt>x</tt> and its hex code (<tt>op@</tt> is <tt>opx40</tt>).
+# <[param s label text]>
+# <[returns the normalized label]>
+#</p>
+procedure normalizeLabel(s)
+    local out, c
+    static safe, hex
+    initial {
+        safe := &letters ++ &digits ++ '-_.'
+        hex := "0123456789abcdef"
+        }
+    out := ""
+    s := map(trim(s, ' \t', 0), &ucase, &lcase)
+    s ? {
+        tab(many(' \t'))
+        while not pos(0) do {
+            if ="\\" then
+                c := move(1) | break
+            else if tab(many(' \t\n')) then {
+                out ||:= "-"
+                next
+                }
+            else
+                c := move(1)
+            out ||:= if any(safe, c) then c
+                     else "x" || hex[ord(c) / 16 + 1] || hex[ord(c) % 16 + 1]
+            }
+        }
+    return out
 end
 
 # <p>
@@ -290,7 +353,7 @@ procedure tryGetChildren(n)
     initial withChildren := set(["Document","Section","Paragraph",
         "BulletList","EnumList","ListItem","Admonition","Table",
         "TableRow","TableCell","DefinitionList","DefinitionItem",
-        "Emphasis","Strong"])
+        "Emphasis","Strong","Footnote"])
     if member(withChildren, n.nodeType()) then
         return n.getChildren()
     fail

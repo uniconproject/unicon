@@ -21,7 +21,7 @@ import json
 import uscribe
 
 global targetDir, bookTitle, bookOutputName, themeName, copyrightNotice, logoHref
-global bookConfig, logoSrc
+global bookConfig, logoSrc, buildFormat
 
 #<p>
 # Parse CLI options, load the manifest, run the two-pass build, and
@@ -48,6 +48,7 @@ procedure main(args)
     if not member(set(["html","latex","pdf"]), format) then
         stop("uscribe: --format must be html, latex, or pdf (got '",
              format, "')")
+    buildFormat := format
     cliDocClass := Args().getOpt("docclass") | (\bookConfig).get("docclass")
     if \cliDocClass then {
         cliDocClass := map(cliDocClass, &ucase, &lcase)
@@ -164,7 +165,10 @@ procedure renderHtml(docs, labels)
 
     writeSearchIndex(targetDir, indexDocs)
     writeSearchPage(targetDir, bookTitle, catalogNav, bookPdf, reports)
-    writeIndexPage(targetDir, bookTitle, catalogNav, docs)
+    # A book whose manifest has its own index chapter keeps it as the
+    # front page; otherwise write a contents page.
+    if not (chapterOutputName((!docs).getSrcName()) == "index.html") then
+        writeIndexPage(targetDir, bookTitle, catalogNav, docs)
     if parseSources() then
         ensureDir(targetDir || "/_sources")
     else
@@ -550,7 +554,8 @@ procedure installThemeAssets(themesRoot, defaultTheme, destStatic)
 end
 
 #<p>
-# Copy every <tt>.. image::</tt> asset referenced by <tt>docs</tt> into
+# Copy every <tt>.. image::</tt> asset and <tt>:download:</tt> file
+# referenced by <tt>docs</tt> into
 # <tt>targetDir</tt>, preserving the URI's relative path. Looks next to
 # each chapter source, then under the process cwd. Skips
 # <tt>http:</tt>/<tt>https:</tt>/<tt>data:</tt> URIs.
@@ -564,14 +569,16 @@ procedure copyDocumentImages(docs)
 end
 
 #<p>
-# Recursively find <tt>Image</tt> nodes and copy their local files.
+# Recursively find <tt>Image</tt> nodes and download links and copy
+# their local files.
 # <[param nodeList a list of Node]>
 # <[param srcDir directory of the containing chapter source]>
 #</p>
 procedure walkCopyImages(nodeList, srcDir)
     local n, kids
     every n := !nodeList do {
-        if n.nodeType() == "Image" then
+        if n.nodeType() == "Image" |
+           (n.nodeType() == "Hyperlink" & n.isDownload()) then
             copyImageAsset(n, srcDir)
         else if kids := tryGetChildren(n) then
             walkCopyImages(kids, srcDir)
@@ -580,8 +587,8 @@ procedure walkCopyImages(nodeList, srcDir)
 end
 
 #<p>
-# Copy one image node into <tt>targetDir</tt> when its URI names a
-# local file. Relative URIs are resolved next to the chapter, then
+# Copy one image node (or download link) into <tt>targetDir</tt> when
+# its URI names a local file. Relative URIs are resolved next to the chapter, then
 # under cwd, and written under <tt>targetDir</tt> with the same
 # relative path. Absolute paths are copied to
 # <tt>targetDir/&lt;basename&gt;</tt> and the node's URI is rewritten
@@ -596,6 +603,11 @@ procedure copyImageAsset(img, srcDir)
     # Remote / embedded: leave the URI as written in the output.
     if uri ? (match("http:") | match("https:") | match("data:")) then
         return
+
+    # Sphinx's "name.*" picks whichever format exists for this build.
+    if uri[-2:0] == ".*" then
+        uri := pickImageFormat(uri[1:-2], srcDir) | uri
+    img.setURI(uri)
 
     # Absolute POSIX path, or Windows drive path (C:...).
     if uri[1] == "/" then
@@ -620,8 +632,12 @@ procedure copyImageAsset(img, srcDir)
                 }
             }
         }
-    if /src | not (fin := open(src)) then {
-        write(&errout, "warning: image not found: ", uri)
+    # A "name.*" with no format found is still a wildcard, and open()
+    # would list the (no) matches rather than fail.
+    if /src | upto('*?', src) | not (fin := open(src)) then {
+        write(&errout, "warning: ",
+              if img.nodeType() == "Image" then "image" else "download",
+              " not found: ", uri)
         return
         }
     close(fin)
@@ -638,15 +654,37 @@ procedure copyImageAsset(img, srcDir)
         ensureDir(parent)
 
     # pdflatex cannot include GIF; convert to PNG when convert(1) exists.
-    if *uri >= 4 & map(uri[*uri-3:0], &ucase, &lcase) == ".gif" then {
+    if img.nodeType() == "Image" & *uri >= 4 &
+       map(uri[*uri-3:0], &ucase, &lcase) == ".gif" then {
         if convertGifToPng(src, dst, img, uri) then
             return
         }
 
     copyFile(src, dst) |
-        write(&errout, "warning: could not copy image '", src, "' to '",
+        write(&errout, "warning: could not copy '", src, "' to '",
               dst, "'")
     return
+end
+
+#<p>
+# Resolve a Sphinx wildcard image (<tt>images/logo.*</tt>) to the first
+# existing file in the order the output format prefers.
+# <[param stem URI without the trailing <tt>.*</tt>]>
+# <[param srcDir chapter source directory]>
+# <[returns the URI with its extension]>
+# <[fails if no candidate exists]>
+#</p>
+procedure pickImageFormat(stem, srcDir)
+    local ext, f, cand
+    every ext := if /buildFormat | buildFormat == "html" then
+                     ("svg" | "png" | "gif" | "jpg" | "jpeg" | "pdf")
+                 else ("pdf" | "png" | "jpg" | "jpeg" | "gif") do
+        every cand := (srcDir || "/" || stem || "." || ext) |
+                      (stem || "." || ext) do
+            if f := open(cand) then {
+                close(f)
+                return stem || "." || ext
+                }
 end
 
 #<p>
@@ -795,7 +833,8 @@ procedure buildSectionNavEntries(doc)
     nav := []
     every n := !doc.getChildren() do
         if n.nodeType() == "Section" then
-            put(nav, ["#" || sectionAnchor(n), n.getTitle(), n.getLevel()])
+            put(nav, ["#" || sectionAnchor(n), n.getNavTitle(),
+                      n.getLevel()])
     return nav
 end
 
@@ -808,7 +847,8 @@ procedure chapterNavTitle(doc)
     local tr, title
     if doc.isReport() then {
         tr := \doc.getTrNumber()
-        title := \doc.getTitle() | chapterDisplayTitle(doc)
+        title := \doc.getNavTitle() | dropFootnoteRefs(\doc.getTitle()) |
+                 chapterDisplayTitle(doc)
         if \tr then {
             if \doc.getTitle() then
                 return "UTR " || tr || ": " || title
@@ -829,10 +869,10 @@ end
 procedure chapterDisplayTitle(doc)
     local n
     if doc.isReport() & \doc.getTitle() then
-        return doc.getTitle()
+        return \doc.getNavTitle() | dropFootnoteRefs(doc.getTitle())
     every n := !doc.getChildren() do
         if n.nodeType() == "Section" then
-            return n.getTitle()
+            return n.getNavTitle()
     return chapterOutputName(doc.getSrcName())
 end
 
@@ -1115,7 +1155,8 @@ procedure writeReportIndex(f, docs)
         pdfHref := chapterTexBase(doc.getSrcName()) || ".pdf"
         srcTxt := basename(doc.getSrcName()) || ".txt"
         tr := \doc.getTrNumber() | ""
-        title := \doc.getTitle() | chapterDisplayTitle(doc)
+        title := \doc.getNavTitle() | dropFootnoteRefs(\doc.getTitle()) |
+                 chapterDisplayTitle(doc)
         authors := reportAuthorsText(doc)
         date := \doc.getDate() | ""
         write(f, "<tr>")

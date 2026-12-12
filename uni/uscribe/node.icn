@@ -123,7 +123,7 @@ end
 #</p>
 class Document : Block (children, title, srcName, authors, trNumber,
                         dateStr, copyrightStr, abstractText, keywordsText,
-                        docClass)
+                        docClass, navTitle)
 
     #<p>
     # Set the source file path for this document.
@@ -144,11 +144,13 @@ class Document : Block (children, title, srcName, authors, trNumber,
     end
 
     #<p>
-    # Set the document title.
+    # Set the document title.  A navigation title set before is for
+    # the old title, so it goes.
     # <[param t title string]>
     #</p>
     method setTitle(t)
         title := t
+        navTitle := &null
         return
     end
 
@@ -159,6 +161,27 @@ class Document : Block (children, title, srcName, authors, trNumber,
     #</p>
     method getTitle()
         return \title
+    end
+
+    #<p>
+    # Keep the title as navigation shows it: without the footnote
+    # references its file defines, worked out while they are known.
+    # <[param s title string]>
+    #</p>
+    method setNavTitle(s)
+        navTitle := s
+        return
+    end
+
+    #<p>
+    # Return the title for navigation, page lists and the HTML title.
+    # inline.icn, which removes footnote references, comes after this
+    # file, so a caller removes them when this fails.
+    # <[returns the title without its defined footnote references]>
+    # <[fails if unset]>
+    #</p>
+    method getNavTitle()
+        return \navTitle
     end
 
     #<p>
@@ -321,7 +344,44 @@ end
 # A heading plus everything nested under it until the next heading of
 # equal or lesser level. Level is 1-based (1 == top-level chapter title).
 #</p>
-class Section : Block (children, title, level, label)
+class Section : Block (children, title, level, label, titleNodes, navTitle)
+
+    #<p>
+    # Keep the title parsed as inline markup while its file's footnotes
+    # are known, so a footnote in a heading uses its own chapter's text.
+    # <[param L list of inline nodes]>
+    #</p>
+    method setTitleNodes(L)
+        titleNodes := L
+        return
+    end
+
+    #<p>
+    # Return the title parsed as inline markup.
+    # <[returns a list of inline nodes]>
+    # <[fails if the title was not parsed when it was read]>
+    #</p>
+    method getTitleNodes()
+        return \titleNodes
+    end
+
+    #<p>
+    # Keep the title as navigation shows it: without the footnote
+    # references its file defines, worked out while they are known.
+    # <[param s title string]>
+    #</p>
+    method setNavTitle(s)
+        navTitle := s
+        return
+    end
+
+    #<p>
+    # Return the title for navigation, page lists and link text.
+    # <[returns the title without its defined footnote references]>
+    #</p>
+    method getNavTitle()
+        return \navTitle | title
+    end
 
     #<p>
     # Set the section heading text.
@@ -1300,9 +1360,20 @@ class Literal : Inline (str)
 end
 
 #<p>
-# External hyperlink (<tt>`text &lt;url&gt;`_</tt>).
+# External hyperlink (<tt>`text &lt;url&gt;`_</tt>). A
+# <tt>:download:</tt> link is marked so its file is copied into the
+# output.
 #</p>
-class Hyperlink : Inline (uri, text)
+class Hyperlink : Inline (uri, text, download)
+
+    method setDownload()
+        download := 1
+        return
+    end
+
+    method isDownload()
+        return \download
+    end
 
     method setURI(u)
         uri := u
@@ -1398,9 +1469,19 @@ end
 
 #<p>
 # Auto-numbered footnote from <tt>:footnote:`body`</tt>.
-# <tt>number</tt> is filled by the outputter on first visit.
+# <tt>number</tt> is filled by the outputter on first visit;
+# <tt>children</tt> holds the body parsed as inline markup.
 #</p>
-class Footnote : Inline (body, number)
+class Footnote : Inline (body, number, children)
+
+    method setChildren(L)
+        children := L
+        return
+    end
+
+    method getChildren()
+        return \children | []
+    end
 
     method setBody(s)
         body := s
@@ -1530,7 +1611,23 @@ end
 # <tt>PendingXref</tt> by <tt>LabelTable</tt> during pass 2 -- see
 # <tt>labeltable.icn</tt>.
 #</p>
-class Reference : Inline (text, targetFile, targetAnchor)
+class Reference : Inline (text, targetFile, targetAnchor, builtin)
+
+    #<p>
+    # Mark the link as going to a page that only HTML has, such as
+    # Sphinx's search page or general index.
+    #</p>
+    method setBuiltin()
+        builtin := 1
+        return
+    end
+
+    #<p>
+    # Succeed if the link goes to a page that only HTML has.
+    #</p>
+    method isBuiltin()
+        return \builtin
+    end
 
     #<p>
     # Set the display text for the link.
@@ -1756,6 +1853,20 @@ procedure mkHyperlink(uri, text)
     n := Hyperlink()
     n.setURI(uri)
     n.setText(\text | uri)
+    return n
+end
+
+#<p>
+# Build a <tt>Hyperlink</tt> to a local file that the build copies
+# next to the pages (<tt>:download:</tt>).
+# <[param uri file path relative to the chapter]>
+# <[param text link text, or null for the path]>
+# <[returns a <tt>Hyperlink</tt> instance]>
+#</p>
+procedure mkDownload(uri, text)
+    local n
+    n := mkHyperlink(uri, text)
+    n.setDownload()
     return n
 end
 

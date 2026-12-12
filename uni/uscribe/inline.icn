@@ -39,7 +39,10 @@ package uscribe
 #   <tt>:sub:`text`</tt> / <tt>:sup:`text`</tt> -> <tt>ScriptText</tt>
 #   <tt>:cite:`key`</tt> / <tt>:cite:`k1,k2`</tt> -> <tt>Cite</tt>
 #   <tt>:footnote:`body`</tt> -> <tt>Footnote</tt>
+#   <tt>[#name]_</tt>, <tt>[#]_</tt>, <tt>[1]_</tt> -> <tt>Footnote</tt> with
+#     the body of the matching <tt>".. [label]"</tt> definition
 #   <tt>:math:`latex`</tt> -> <tt>Math</tt> (inline)
+#   <tt>"\\ "</tt> (backslash, space) -> nothing, as in RST
 # Anything else is plain <tt>Text</tt>. Longer/more specific tokens
 # are tried before shorter ones so e.g.
 # <tt>"**bold**"</tt> is not misread as two adjacent <tt>"*emph*"</tt>
@@ -52,7 +55,7 @@ package uscribe
 # <[returns a list of <tt>Inline</tt> node instances]>
 #</p>
 procedure parseInline(s)
-    local out, buf, tok, parts
+    local out, buf, tok, parts, role, kind, fn
 
     out := []
     buf := ""
@@ -89,7 +92,7 @@ procedure parseInline(s)
                 if tok := tab(find("`")) then {
                     move(1)
                     flushText(out, buf); buf := ""
-                    put(out, mkFootnote(tok))
+                    put(out, mkInlineFootnote(tok))
                     }
                 else
                     buf ||:= ":footnote:`"
@@ -120,6 +123,24 @@ procedure parseInline(s)
                     }
                 else
                     buf ||:= ":sup:`"
+                }
+            else if role := (=":" || roleName() || =":`") &
+                    kind := compatRoleKind(role[2:-2]) then {
+                if tok := tab(find("`")) then {
+                    move(1)
+                    flushText(out, buf); buf := ""
+                    case kind of {
+                        "literal":  put(out, mkLiteral(tok))
+                        "text":     put(out, mkText(tok))
+                        "download": {
+                            parts := parseRolePayload(tok)
+                            put(out, mkDownload(parts[1], parts[2]))
+                            }
+                        "drop": &null     # decoration only; no output
+                        }
+                    }
+                else
+                    buf ||:= role
                 }
             else if ="**" then {
                 if tok := tab(find("**")) then {
@@ -163,6 +184,17 @@ procedure parseInline(s)
                 else
                     buf ||:= "`"
                 }
+            else if ="\\\\" then {
+                buf ||:= "\\\\"
+                }
+            else if ="\\ " then {
+                # RST escaped space: joins markup to the next word
+                }
+            else if ="[" & tok := tab(upto(']')) & ="]_" &
+                    not any(&letters ++ &digits) & fn := rstFootnoteRef(tok) then {
+                flushText(out, buf); buf := ""
+                put(out, fn)
+                }
             else {
                 buf ||:= move(1)
                 }
@@ -170,6 +202,49 @@ procedure parseInline(s)
         }
     flushText(out, buf)
     return out
+end
+
+#<p>
+# How to show a Sphinx role that uscribe has no special node for:
+# <tt>"literal"</tt> for code-like roles (<tt>:file:</tt>,
+# <tt>:command:</tt>, <tt>:func:</tt>, …), <tt>"text"</tt> for roles
+# shown as plain text, <tt>"download"</tt> for a link to the named
+# file, and <tt>"drop"</tt> for HTML-only decoration. Roles not
+# listed show as <tt>"literal"</tt>.
+# <[param name role name without the colons]>
+# <[returns the kind string]>
+#</p>
+procedure compatRoleKind(name)
+    static kinds
+    initial {
+        kinds := table()
+        every kinds["code" | "file" | "command" | "program" | "func" |
+                    "data" | "envvar" | "makevar" | "manpage" | "samp" |
+                    "kbd" | "option" | "class" | "meth" | "attr" |
+                    "mod" | "obj" | "var" | "t" | "unicon" | "mem"] :=
+            "literal"
+        every kinds["term" | "abbr" | "dfn" | "strike" | "title"] := "text"
+        kinds["download"] := "download"
+        kinds["floatright"] := "drop"
+        }
+    # A domain role such as c:func goes by its last part.
+    while name ?:= (tab(upto(':')) & move(1) & tab(0))
+    # Any other role (a project's own, say) shows its text as code.
+    return \kinds[name] | "literal"
+end
+
+#<p>
+# Internal: match a role name, a letter then letters, digits,
+# <tt>"-"</tt> and <tt>"_"</tt>, with <tt>":"</tt> between the parts
+# of a domain role such as <tt>c:func</tt>.
+# <[returns the name matched]>
+#</p>
+procedure roleName()
+    local cs, s
+    cs := &letters ++ &digits ++ '-_'
+    s := tab(any(&letters)) || (tab(many(cs)) | "") | fail
+    while s ||:= (=":" || tab(any(&letters)) || (tab(many(cs)) | ""))
+    return s
 end
 
 #<p>
@@ -197,4 +272,134 @@ procedure mkPendingXrefFromPayload(payload, kind)
     if \parts[2] then
         xref.setDisplayText(parts[2])
     return xref
+end
+
+# <p>
+# RST footnotes of the file being parsed: <tt>rstFootnotes</tt> maps a
+# label (<tt>"#name"</tt> or a number) to its text, and
+# <tt>rstAnonFootnotes</tt> holds the <tt>"[#]"</tt> and
+# <tt>"[*]"</tt> texts in order. <tt>rstFootnoteNodes</tt> keeps one
+# node per label so repeated references share a number.
+# </p>
+global rstFootnotes, rstAnonFootnotes, rstFootnoteNodes, rstFootnoteBusy
+
+# <p>
+# How many references each shared footnote node has, so an output can
+# give later ones the first one's number.
+# </p>
+global rstFootnoteUses
+
+# <p>
+# Set while a title is parsed for navigation, which may be another
+# chapter's: footnote references then show nothing and use up no
+# footnotes.
+# </p>
+global rstTitleOnly
+
+# <p>
+# True when <tt>lab</tt> is an RST footnote label: digits,
+# <tt>"#"</tt>, <tt>"#name"</tt> or <tt>"*"</tt>.
+# <[param lab label text between the brackets]>
+# <[fails otherwise]>
+# </p>
+procedure isFootnoteLabel(lab)
+    if lab == ("#" | "*") then return
+    return lab ? ((="#" | &null), tab(many(&letters ++ &digits ++ '-_.:+')), pos(0))
+end
+
+# <p>
+# The <tt>Footnote</tt> for a reference <tt>"[lab]_"</tt>: the same
+# node for every reference to a named or numbered footnote, a new
+# one for each <tt>"[#]_"</tt> or <tt>"[*]_"</tt>.
+# <[param lab label text between the brackets]>
+# <[returns a <tt>Footnote</tt>]>
+# <[fails if no definition matches]>
+# </p>
+procedure rstFootnoteRef(lab)
+    local body
+    isFootnoteLabel(lab) | fail
+    # A navigation title keeps only the references its file left
+    # undefined, which show as text as they do in the body.
+    if \rstTitleOnly then fail
+    if lab == ("#" | "*") then
+        return mkInlineFootnote(get(\rstAnonFootnotes))
+    body := \(\rstFootnotes)[lab] | fail
+    /rstFootnoteNodes := table()
+    if /rstFootnoteNodes[lab] then {
+        # A footnote that refers back to one being built is left as
+        # text, so footnotes that cite each other don't recurse.
+        /rstFootnoteBusy := set()
+        if member(rstFootnoteBusy, lab) then fail
+        insert(rstFootnoteBusy, lab)
+        rstFootnoteNodes[lab] := mkInlineFootnote(body)
+        delete(rstFootnoteBusy, lab)
+        }
+    /rstFootnoteUses := table(0)
+    rstFootnoteUses[rstFootnoteNodes[lab]] +:= 1
+    return rstFootnoteNodes[lab]
+end
+
+# <p>
+# A title as plain text for navigation, page titles and the like,
+# without its footnote references.
+# <[param s a title]>
+# <[param defined optional set of the labels the title's file defines;
+#   with it, a reference to any other label stays, as in the body]>
+# <[returns <tt>s</tt> without <tt>[label]_</tt> references]>
+# </p>
+procedure dropFootnoteRefs(s, defined)
+    local out, lab
+    out := ""
+    s ? {
+        while out ||:= tab(upto('[:')) do {
+            if ="[" & lab := tab(upto(']')) & ="]_" & isFootnoteLabel(lab) &
+                    (/defined | member(defined, lab)) &
+                    not any(&letters ++ &digits) then
+                out := trim(out, ' \t', 0)
+            else if =":footnote:`" & tab(upto('`')) & ="`" then
+                out := trim(out, ' \t', 0)
+            else
+                out ||:= move(1)
+            }
+        out ||:= tab(0)
+        }
+    return out
+end
+
+# <p>
+# The footnote labels the file being parsed defines, with
+# <tt>"#"</tt> and <tt>"*"</tt> while it has auto-numbered ones left.
+# <[returns a set of labels]>
+# </p>
+procedure definedFootnoteLabels()
+    local S
+    S := set()
+    every insert(S, key(\rstFootnotes))
+    if *\rstAnonFootnotes > 0 then
+        insert(S, "#", "*")
+    return S
+end
+
+# <p>
+# The anchor slug of a section title, without its footnote references,
+# so renaming a footnote does not move the anchor.
+# <[param s title text]>
+# <[returns slug]>
+# </p>
+procedure titleSlug(s)
+    return slugify(dropFootnoteRefs(s))
+end
+
+# <p>
+# A <tt>Footnote</tt> whose body is also parsed as inline markup, so
+# literals, emphasis and references in it render.
+# <[param body footnote text]>
+# <[returns a <tt>Footnote</tt>]>
+# </p>
+procedure mkInlineFootnote(body)
+    local n
+    if \rstTitleOnly then return mkText("")
+    n := mkFootnote(body)
+    n.setChildren(parseInline(body))
+    return n
 end

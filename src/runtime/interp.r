@@ -635,20 +635,75 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 deliberate syntax error
 #endif
 
-#ifdef Concurrent
 /*
  * What the threads build does rarely is kept out of interp(): the first
  * run of an opcode that rewrites itself, initial clauses, and answering
  * a collection.  Inline among the hot opcodes it makes gcc lay the loop
  * out worse, and every program pays for it; a profile-guided build moves
  * it out by itself.  gcc also takes a call to a cold function as the
- * unlikely way of a branch.
+ * unlikely way of a branch.  The C stack check and the bad opcode error
+ * are kept out the same way in every build.
  */
 #passthru #if defined(__GNUC__)
 #passthru #define ColdCode __attribute__((cold, noinline))
 #passthru #else
 #passthru #define ColdCode
 #passthru #endif
+#passthru static void cstack_check(char *mark) ColdCode;
+#passthru static void bad_opcode(word op) ColdCode;
+
+/*
+ * The C stack checks of interp(), for a call that is not well inside the
+ * system stack of its thread.
+ *
+ * Suspension re-enters interp() on the C stack.  A native
+ * co-expression's C stack grows down toward its evaluation stack in
+ * the same block, with no guard page between them, so stop before
+ * they meet, leaving room for the error traceback.  Only the
+ * process &main uses the system stack.  A program started by load()
+ * has its own &main in a co-expression block, so it is checked too.
+ */
+static void cstack_check(char *mark)
+{
+   CURTSTATE();
+
+#ifdef MultiProgram
+   if ((struct b_coexpr *)BlkLoc(k_current) != rootpstate.Mainhead) {
+#else                                   /* MultiProgram */
+   if (BlkLoc(k_current) != BlkLoc(k_main)) {
+#endif                                  /* MultiProgram */
+      struct b_coexpr *cecs = BlkD(k_current,Coexpr);
+      char *lo = (char *)cecs->es_stack, *hi = (char *)cecs->es_stackend;
+      if (lo < hi && mark > lo &&
+          mark < hi + Min(CStackPeril, (hi - lo) / 4))
+         fatalerr(308, NULL);
+      }
+
+#if UNIX
+   /*
+    * &main and threads run on a system stack that has a guard page.
+    * Stop while fatalerr() still has room; segvtrap() is the backstop
+    * when this check does not see the stack.
+    */
+   {
+   int cerr;
+
+   if ((cerr = cstack_peril(mark)) != 0)
+      fatalerr(cerr, NULL);
+   }
+#endif                                  /* UNIX */
+}
+
+static void bad_opcode(word op)
+{
+   char buf[50];
+
+   sprintf(buf, "unimplemented opcode: %ld (0x%08x)\n",
+      (long)op, (unsigned int)op);
+   syserr(buf);
+}
+
+#ifdef Concurrent
 #passthru static void rel_to_abs(inst at, int op) ColdCode;
 #passthru static word *init_enter(inst at, struct threadstate *curtstate, struct pf_marker *frame) ColdCode;
 #passthru static void init_leave(struct threadstate *owner, struct pf_marker *frame) ColdCode;
@@ -1147,38 +1202,15 @@ int interp_x(int fsig,dptr cargp)
    inst ripc = IPC_MEM;                 /* PROTO: ipc kept in a register */
 
    /*
-    * Suspension re-enters interp() on the C stack.  A native
-    * co-expression's C stack grows down toward its evaluation stack in
-    * the same block, with no guard page between them, so stop before
-    * they meet, leaving room for the error traceback.  Only the
-    * process &main uses the system stack.  A program started by load()
-    * has its own &main in a co-expression block, so it is checked too.
+    * Suspension re-enters interp() on the C stack.  Well inside the
+    * system stack of its thread nothing has to be checked: that stack is
+    * never a co-expression's.  Anywhere else see cstack_check().
     */
-#ifdef MultiProgram
-   if ((struct b_coexpr *)BlkLoc(k_current) != rootpstate.Mainhead) {
-#else                                   /* MultiProgram */
-   if (BlkLoc(k_current) != BlkLoc(k_main)) {
-#endif                                  /* MultiProgram */
-      struct b_coexpr *cecs = BlkD(k_current,Coexpr);
-      char *lo = (char *)cecs->es_stack, *hi = (char *)cecs->es_stackend;
-      if (lo < hi && &cstack_mark > lo &&
-          &cstack_mark < hi + Min(CStackPeril, (hi - lo) / 4))
-         fatalerr(308, NULL);
-      }
-
 #if UNIX
-   /*
-    * &main and threads run on a system stack that has a guard page.
-    * Stop while fatalerr() still has room; segvtrap() is the backstop
-    * when this check does not see the stack.
-    */
-   {
-   int cerr;
-
-   if ((&cstack_mark < cstack_safe_lo || &cstack_mark >= cstack_safe_hi) &&
-       (cerr = cstack_peril(&cstack_mark)) != 0)
-      fatalerr(cerr, NULL);
-   }
+   if (&cstack_mark < cstack_safe_lo || &cstack_mark >= cstack_safe_hi)
+      cstack_check(&cstack_mark);
+#else                                   /* UNIX */
+   cstack_check(&cstack_mark);
 #endif                                  /* UNIX */
 
 #if e_intcall
@@ -1205,16 +1237,12 @@ int interp_x(int fsig,dptr cargp)
 
    switch (fsig) {
    case G_Csusp: case G_Fsusp: case G_Osusp:
-#if 0
-      value_tmp = *(dptr)(rsp - 1);     /* argument? */
-#else
+#if e_fsusp || e_osusp || e_bsusp
+      /*
+       * The suspended value is only looked at to report it.
+       */
       value_tmp = cargp[0];
-#endif
-#ifdef MultiProgram
       Deref0(value_tmp);
-#else                                   /* MultiProgram */
-      Deref(value_tmp);
-#endif                                  /* MultiProgram */
       if (fsig == G_Fsusp) {
          InterpEVValD(&value_tmp, e_fsusp);
          }
@@ -1224,9 +1252,14 @@ int interp_x(int fsig,dptr cargp)
       else {
          InterpEVValD(&value_tmp, e_bsusp);
          }
+#endif                                  /* e_fsusp || e_osusp || e_bsusp */
+      /*
+       * variable() looks at value_tmp for the operator a monitored
+       *  program is stopped in, so leave no stale one behind.
+       */
+      value_tmp = nulldesc;
 
       oldsp = rsp;
-      value_tmp = nulldesc;
 
       /*
        * Create the generator frame.
@@ -3160,13 +3193,8 @@ L_agoto:
             goto interp_quit;
 
 
-         default: {
-            char buf[50];
-
-            sprintf(buf, "unimplemented opcode: %ld (0x%08x)\n",
-               (long)lastop, (unsigned int)lastop);
-            syserr(buf);
-            }
+         default:
+            bad_opcode(lastop);
          }
          goto dispatch_nopoll;
 

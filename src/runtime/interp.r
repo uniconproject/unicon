@@ -992,7 +992,6 @@ int interp_x(int fsig,dptr cargp)
     * when this check does not see the stack.
     */
    {
-   extern __thread char *cstack_safe_lo, *cstack_safe_hi;
    int cerr;
 
    if ((&cstack_mark < cstack_safe_lo || &cstack_mark >= cstack_safe_hi) &&

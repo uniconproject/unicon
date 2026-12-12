@@ -3,6 +3,7 @@
 # SDL graphics on Linux runs them the same way, through SDL's X11 video
 # driver, all but fullscreen, which needs a window manager; with no
 # display it runs gl3d on SDL's offscreen driver, whose 3D needs EGL.
+# Haiku has neither X11 nor EGL, so its SDL builds skip the suite too.
 #
 # The tests open 3D windows, subwindows and 2D windows next to them and
 # must run cleanly on any 3D build; gl3d checks 3D drawing by its pixels.
@@ -30,7 +31,7 @@ endif
 SDLENV =
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
-ifeq ($(filter Darwin Windows,$(TOS)),)
+ifeq ($(filter Darwin Windows Haiku,$(TOS)),)
 TARGETS = gl3d
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 GLTESTS = $(filter-out fullscreen,$(GL3DTESTS))

@@ -13,6 +13,8 @@ procedure main()
    line := read() |
       write("Read failed: ",
             # musl / some macOS tty paths leave &errno at 0 on this failure; match EAGAIN text.
-            if &errno = 0 then "Resource temporarily unavailable"
+            # Haiku words EAGAIN differently from one release to the next.
+            if &errno = 0 | sys_errstr(&errno) == "Operation would block" then
+               "Resource temporarily unavailable"
             else sys_errstr(&errno))
 end

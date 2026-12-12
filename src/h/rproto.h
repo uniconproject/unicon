@@ -427,6 +427,17 @@ void            fpath_add       (char *dir);
 #endif                                  /* COMPILER */
 void            segv_thread_init(char *altstack, int ismain);
 int             cstack_peril    (char *mark);
+/*
+ * interp() need not call cstack_peril() for a C stack address in
+ * [cstack_safe_lo, cstack_safe_hi).  Haiku has no __thread variables
+ * (see cstack_here() in init.r): there both stay NULL, so it always
+ * does.
+ */
+#ifdef __HAIKU__
+extern char *cstack_safe_lo, *cstack_safe_hi;
+#else                                   /* __HAIKU__ */
+extern __thread char *cstack_safe_lo, *cstack_safe_hi;
+#endif                                  /* __HAIKU__ */
 #else                                   /* UNIX */
 void            segvtrap        (void);
 #endif                                  /* UNIX */

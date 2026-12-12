@@ -1574,16 +1574,53 @@ static void install_cstack_signals(void)
  * from the handler with write() and _exit().  interp() usually stops
  * first, via cstack_peril(), while the C stack can still run fatalerr().
  */
-static __thread char *cstack_top;       /* near the start of this C stack */
-static __thread char *cstack_lo;        /* low end of this C stack, if known */
-static __thread int cstack_is_main;     /* non-zero in the &main thread */
+struct cstack_info {
+   char *top;                           /* near the start of this C stack */
+   char *lo;                            /* low end of this C stack, if known */
+   int is_main;                         /* non-zero in the &main thread */
+   };
 /*
  * A C stack address in [cstack_safe_lo, cstack_safe_hi) is above the
  * headroom cstack_peril() keeps, so interp() need not call it there.
  * Both are NULL while the stack's low end is unknown.
  */
+#host #ifndef __HAIKU__
 __thread char *cstack_safe_lo;
 __thread char *cstack_safe_hi;
+static __thread struct cstack_info cstack_tls;
+
+static struct cstack_info *cstack_here(void)
+   {
+   return &cstack_tls;
+   }
+#host #else
+/*
+ * Haiku (R1 beta 6): once a process has about 720 threads, a new
+ * thread's first use of a __thread variable never returns, and with it
+ * everything that waits for the thread.  Nothing else in a threaded
+ * build uses one there, so a thread's record is kept under a key
+ * instead.  &main, and a thread with no record, use the static one.
+ * The safe range is never set, so interp() makes the full check, as
+ * it does on macOS.
+ */
+char *cstack_safe_lo;
+char *cstack_safe_hi;
+static struct cstack_info cstack_main;
+#ifdef Concurrent
+static pthread_key_t cstack_key;
+static int cstack_key_made;
+#endif                                  /* Concurrent */
+
+static struct cstack_info *cstack_here(void)
+   {
+#ifdef Concurrent
+   struct cstack_info *p;
+   if (cstack_key_made && (p = pthread_getspecific(cstack_key)) != NULL)
+      return p;
+#endif                                  /* Concurrent */
+   return &cstack_main;
+   }
+#host #endif
 
 #ifdef Concurrent
 static pthread_key_t segv_altstack_key;
@@ -1611,7 +1648,7 @@ void segv_thread_init(char *altstack, int ismain)
    {
    stack_t ss;
    char here;
-
+   struct cstack_info *cs;
    /*
     * Only &main installs the process-wide handler.  Every thread still
     * needs its own alternate stack, which is what makes segvtrap()
@@ -1619,10 +1656,34 @@ void segv_thread_init(char *altstack, int ismain)
     */
    if (ismain)
       install_cstack_signals();
-   cstack_top = &here;
-   cstack_lo = NULL;
-   cstack_is_main = ismain;
+#host #ifdef __HAIKU__
+#ifdef Concurrent
+   if (ismain) {
+      if (pthread_key_create(&cstack_key, free) == 0)
+         cstack_key_made = 1;
+      }
+   else {
+      /*
+       * Without a record of its own a thread must not write &main's.
+       * It then goes without the checks, and without a signal stack.
+       */
+      struct cstack_info *p;
+      if (!cstack_key_made || (p = calloc(1, sizeof(*p))) == NULL)
+         return;
+      if (pthread_setspecific(cstack_key, p) != 0) {
+         free(p);
+         return;
+         }
+      }
+#endif                                  /* Concurrent */
+#host #endif
+   cs = cstack_here();
+   cs->top = &here;
+   cs->lo = NULL;
+   cs->is_main = ismain;
+#host #ifndef __HAIKU__
    cstack_safe_lo = cstack_safe_hi = NULL;
+#host #endif
 #ifdef Concurrent
    /*
     * spawn() may give this thread a C stack that is not RLIMIT_STACK.
@@ -1668,12 +1729,12 @@ void segv_thread_init(char *altstack, int ismain)
           * &here is below the high end.  The real top keeps a fault in
           * this mapping from looking like it is above the stack.
           */
-         if (hi != NULL && (cstack_top == NULL || hi > cstack_top))
-            cstack_top = hi;
+         if (hi != NULL && (cs->top == NULL || hi > cs->top))
+            cs->top = hi;
       }
 #host #endif
       if (addr != NULL && sz > 0)
-         cstack_lo = (char *)addr;
+         cs->lo = (char *)addr;
    }
 #endif                                  /* Concurrent */
    /*
@@ -1693,20 +1754,20 @@ void segv_thread_init(char *altstack, int ismain)
     */
    if (ismain) {
       struct rlimit rl;
-      char *mapped = cstack_lo;
+      char *mapped = cs->lo;
       char *rlim_lo = NULL;
 
       if (getrlimit(RLIMIT_STACK, &rl) == 0 &&
           rl.rlim_cur != RLIM_INFINITY &&
           rl.rlim_cur < ((uword)1 << 30) &&
-          (uword)rl.rlim_cur < (uword)cstack_top)
-         rlim_lo = cstack_top - (uword)rl.rlim_cur;
+          (uword)rl.rlim_cur < (uword)cs->top)
+         rlim_lo = cs->top - (uword)rl.rlim_cur;
       if (rlim_lo == NULL)
-         cstack_lo = NULL;
+         cs->lo = NULL;
       else if (mapped != NULL && mapped < rlim_lo)
-         cstack_lo = mapped;
+         cs->lo = mapped;
       else
-         cstack_lo = rlim_lo;
+         cs->lo = rlim_lo;
       }
    /*
     * The same headroom as cstack_peril(), which stays the full check
@@ -1714,13 +1775,13 @@ void segv_thread_init(char *altstack, int ismain)
     * also asks the thread for its stack, whose low end can be above the
     * one recorded here for &main, so macOS always makes the full check.
     */
-#host #ifndef __APPLE__
-   if (cstack_lo != NULL && cstack_lo < cstack_top) {
+#host #if !defined(__APPLE__) && !defined(__HAIKU__)
+   if (cs->lo != NULL && cs->lo < cs->top) {
       uword margin = CStackPeril;
-      if (margin > (uword)(cstack_top - cstack_lo) / 4)
-         margin = (uword)(cstack_top - cstack_lo) / 4;
-      cstack_safe_lo = cstack_lo + margin;
-      cstack_safe_hi = cstack_top;
+      if (margin > (uword)(cs->top - cs->lo) / 4)
+         margin = (uword)(cs->top - cs->lo) / 4;
+      cstack_safe_lo = cs->lo + margin;
+      cstack_safe_hi = cs->top;
       }
 #host #endif
 #ifdef Concurrent
@@ -1745,21 +1806,22 @@ static int is_cstack_fault(void *addr)
    struct rlimit rl;
    uword lim = (uword)1 << 30;
    char *a = (char *)addr;
+   struct cstack_info *cs = cstack_here();
 
-   if (cstack_top == NULL || a == NULL || a >= cstack_top)
+   if (cs->top == NULL || a == NULL || a >= cs->top)
       return 0;
    /*
     * A recorded mapping is the stack this thread actually received,
     * plus the guard page just below it.  Anything still unknown falls
     * back to the process limit.
     */
-   if (cstack_lo != NULL && cstack_lo < cstack_top)
-      return (uword)(cstack_top - a) <=
-             (uword)(cstack_top - cstack_lo) + 1024 * 1024;
+   if (cs->lo != NULL && cs->lo < cs->top)
+      return (uword)(cs->top - a) <=
+             (uword)(cs->top - cs->lo) + 1024 * 1024;
    if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
        rl.rlim_cur < lim)
       lim = rl.rlim_cur;
-   return (uword)(cstack_top - a) <= lim + 1024 * 1024;
+   return (uword)(cs->top - a) <= lim + 1024 * 1024;
    }
 
 /*
@@ -1771,8 +1833,9 @@ static int is_cstack_fault(void *addr)
  */
 int cstack_peril(char *mark)
    {
-   char *lo = cstack_lo;
-   char *top = cstack_top;
+   struct cstack_info *cs = cstack_here();
+   char *lo = cs->lo;
+   char *top = cs->top;
    uword size, margin;
 
 #host #if defined(__APPLE__) && defined(Concurrent)
@@ -1805,14 +1868,14 @@ int cstack_peril(char *mark)
     */
    if (mark < lo)
       return ((uword)(lo - mark) < ((uword)1 << 20)) ?
-         (cstack_is_main ? 301 : 308) : 0;
+         (cs->is_main ? 301 : 308) : 0;
    size = (uword)(top - lo);
    margin = CStackPeril;
    if (margin > size / 4)
       margin = size / 4;
    if ((uword)(mark - lo) >= margin)
       return 0;
-   return cstack_is_main ? 301 : 308;
+   return cs->is_main ? 301 : 308;
    }
 
 #if COMPILER
@@ -1893,7 +1956,7 @@ void segvtrap()
       _exit(EXIT_FAILURE);
       }
    if (si != NULL && is_cstack_fault(si->si_addr))
-      cstack_abort(cstack_is_main ? 301 : 308);
+      cstack_abort(cstack_here()->is_main ? 301 : 308);
 #host #if defined(__APPLE__) || defined(__FreeBSD__)
    /*
     * Stack overflow is SIGBUS.  The address is not always in the
@@ -1903,10 +1966,10 @@ void segvtrap()
     * the address is clearly somewhere else.
     */
    if (sig == SIGBUS) {
-      if (si != NULL && si->si_addr != NULL && cstack_top != NULL &&
+      if (si != NULL && si->si_addr != NULL && cstack_here()->top != NULL &&
           !is_cstack_fault(si->si_addr))
          cstack_abort(302);
-      cstack_abort(cstack_is_main ? 301 : 308);
+      cstack_abort(cstack_here()->is_main ? 301 : 308);
       }
 #host #endif
 #endif                                  /* UNIX */

@@ -597,14 +597,17 @@ jobs:
       matrix:
         cfg:
         - { release: '14.4', name: 'FreeBSD-14_amd64' }
-        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+        - { release: '15.1', name: 'FreeBSD-15_amd64' }
 
     steps:
     - name: Checkout
       uses: actions/checkout@v6
 
     - name: Start FreeBSD VM
-      uses: vmactions/freebsd-vm@v1.4.4
+      # pkg builds the 15 packages on 15.1, and some need libc symbol
+      # FBSD_1.9, which the 15.0 image does not have. v1.4.4 stops at
+      # 15.0; v1.6.0 provides 15.1, as in build.yml.
+      uses: vmactions/freebsd-vm@v1.6.0
       with:
         release: ${{ matrix.cfg.release }}
         usesh: true
@@ -673,7 +676,7 @@ jobs:
       matrix:
         cfg:
         - { release: '14.4', name: 'FreeBSD-14_amd64' }
-        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+        - { release: '15.1', name: 'FreeBSD-15_amd64' }
 
     steps:
     - name: Checkout
@@ -687,7 +690,8 @@ jobs:
         path: freebsd-repo
 
     - name: Start FreeBSD VM
-      uses: vmactions/freebsd-vm@v1.4.4
+      # The same release as the FreeBSD job: see there.
+      uses: vmactions/freebsd-vm@v1.6.0
       with:
         release: ${{ matrix.cfg.release }}
         usesh: true

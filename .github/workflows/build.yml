@@ -962,6 +962,7 @@ jobs:
    - name: Set up the builds
      shell: freebsd {0}
      run: |
+      set -e
       cd $GITHUB_WORKSPACE
       git config --global --add safe.directory $GITHUB_WORKSPACE
       CI_CONFIGS='
@@ -972,6 +973,7 @@ jobs:
      id: conf1
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh configure X11
@@ -981,6 +983,7 @@ jobs:
      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh make X11
@@ -994,6 +997,7 @@ jobs:
      if: ${{ !cancelled() }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh configure SDL
@@ -1005,6 +1009,7 @@ jobs:
      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh make SDL
@@ -1014,6 +1019,7 @@ jobs:
      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh oot-check SDL
@@ -1022,6 +1028,7 @@ jobs:
      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        # UniDoc with --resolve is heavy; default stack rlimit has caused intermittent
@@ -1042,6 +1049,7 @@ jobs:
      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        # stopped when the step ends, or the session would wait for it
@@ -1057,6 +1065,7 @@ jobs:
      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        # stopped when the step ends, or the session would wait for it
@@ -1074,6 +1083,7 @@ jobs:
      if: ${{ !cancelled() }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        # stopped when the step ends, or the session would wait for it
@@ -1089,6 +1099,7 @@ jobs:
      if: ${{ !cancelled() }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        # stopped when the step ends, or the session would wait for it
@@ -1104,6 +1115,7 @@ jobs:
      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        gmake install
        sh config/scripts/ci-check-install.sh gmake
@@ -1114,6 +1126,7 @@ jobs:
      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
      shell: freebsd {0}
      run: |
+       set -e
        rm -rf /tmp/unicon-installed
        git clone -q $GITHUB_WORKSPACE /tmp/unicon-installed
        cd /tmp/unicon-installed
@@ -1150,6 +1163,7 @@ jobs:
      if: ${{ always() }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh logs X11
@@ -1158,6 +1172,7 @@ jobs:
      if: ${{ always() }}
      shell: freebsd {0}
      run: |
+       set -e
        cd $GITHUB_WORKSPACE
        export MAKE=gmake
        sh config/scripts/ci-build.sh logs SDL

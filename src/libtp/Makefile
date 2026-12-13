@@ -9,7 +9,7 @@ default: all
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs
 
-SHTOOL = shtool/shtool
+SHTOOL = $(srcdir)/shtool/shtool
 RANLIB=ranlib
 
 INCLUDES = -Iuri
@@ -45,8 +45,8 @@ libtp.a:  CP_HEADERS $(OBJS) $(LIBURI)
 	$(CP) $@ ../../rt/lib/
 
 CP_HEADERS: tp.h uri/uri.h
-	$(CP) tp.h ../../rt/include/
-	$(CP) uri/uri.h ../../rt/include/uri/
+	$(CP) $(srcdir)/tp.h ../../rt/include/
+	$(CP) $(srcdir)/uri/uri.h ../../rt/include/uri/
 
 $(LIBURI) uri:
 	cd uri && $(MAKE)

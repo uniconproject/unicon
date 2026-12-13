@@ -13,6 +13,7 @@ import json
 global lsp_dir, lsp_root, lsp_msgs, lsp_id
 
 procedure lsp_init()
+   initial lsp_workdir()
    lsp_dir := map(chdir(), "\\", "/")
    lsp_root := lsp_diruri(lsp_dir)
    lsp_msgs := []
@@ -21,6 +22,33 @@ procedure lsp_init()
                                    "capabilities", table("textDocument",
                                       table("rename", table("prepareSupport", "__true__")))))
    lsp_notify("initialized", table())
+end
+
+#
+# Work in local/ws.NAME, with a fresh copy of src/ and a local/ of its
+# own, so that what a test writes stays out of src/, and so that tests run
+# out of tree, where src/ is under TEST_SRCDIR.  ULSP is made absolute
+# first, as it may name ulsp relative to here.
+#
+procedure lsp_workdir()
+   local name, ws, src, ulsp, script, f
+   map(&progname, "\\", "/") ? {
+      while tab(upto('/') + 1)
+      name := tab(find(".exe") | 0)
+      }
+   ws := "local/ws." || name
+   src := (\getenv("TEST_SRCDIR") || "/" | "") || "src"
+   ulsp := map(getenv("ULSP") | "../../bin/ulsp", "\\", "/")
+   if find("/", ulsp) & not (ulsp ? (="/" | (any(&letters) & move(1) & =":"))) then
+      setenv("ULSP", map(chdir(), "\\", "/") || "/" || ulsp)
+   script := "local/" || name || ".ws.sh"
+   f := open(script, "w") | stop("cannot write ", script)
+   # the copy is made writable, since the source tree may not be
+   write(f, "chmod -R u+w ", ws, " 2>/dev/null; rm -rf ", ws, " && mkdir -p ", ws,
+         "/local && cp -R ", src, " ", ws, "/src && chmod -R u+w ", ws)
+   close(f)
+   system("sh " || script) = 0 | stop("cannot make ", ws)
+   chdir(ws) | stop("cannot change to ", ws)
 end
 
 procedure lsp_uri(f)
@@ -139,11 +167,13 @@ procedure lsp_run(name)
          # wait for the answer to the pause's request, and a second more
          # if ulsp is to be idle then; then run the command
          if type(m) == "list" then
-            # Give up if ulsp never answers, so a server that did not
-            # start cannot leave the test running.
+            # Give up if ulsp has not answered in two minutes, so a server
+            # that did not start cannot leave the test running.  A slow
+            # emulated machine running other suites beside this one can
+            # take more than half a minute.
             feed ||:= "; n=0; until grep -qs '\"id\":" || m[2] || "[,}]' " || outfile ||
                       "; do n=`expr $n + 1`; " ||
-                      "if [ $n -ge 30 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
+                      "if [ $n -ge 120 ]; then cp /dev/null " || outfile || ".timeout; exit 1; fi; " ||
                       "sleep 1; done; " || (if \m[3] then "sleep 1; " else "") ||
                       (\m[4] || "; " | "")
          infile := "local/" || name || "." || (part +:= 1) || ".lspin"

@@ -273,6 +273,9 @@ CXXFLAGS=""
 AC_LANG([C])
 AC_USE_SYSTEM_EXTENSIONS
 AC_CONFIG_SRCDIR([src/runtime/imain.r])
+if test "x$srcdir" != "x." && test -f "$srcdir/config.status"; then
+  AC_MSG_ERROR([$srcdir is configured for a build in the source tree; run "make distclean" there first])
+fi
 AC_PROG_CC
 dnl Discover CXX before any AC_CXXFLAG; otherwise autoconf inlines AC_PROG_CXX at the
 dnl first C++ compile with empty CXXFLAGS and later resets CXXFLAGS to defaults.
@@ -1499,6 +1502,12 @@ AC_CONFIG_FILES([Makedefs.uni:Makedefs.uni.in],)
 AC_CONFIG_HEADERS([src/h/auto.h:src/h/auto.in],)
 AC_CONFIG_FILES([src/iconc/ccomp_param.h:src/iconc/ccomp_param.h.in],)
 
+dnl Out-of-tree build: set up the build directory (see the script).
+AC_CONFIG_COMMANDS([build-tree], [
+if test "x$srcdir" != "x."; then
+  $SHELL "$srcdir/config/scripts/buildtree.sh" "$srcdir" || as_fn_error $? "cannot set up the build directory"
+fi
+])
 
 AC_OUTPUT
 
@@ -1599,7 +1608,8 @@ else
   fi
 fi
 
-# want audio
+# want audio. --enable-audio is satisfied by SDL3 alone, or by OpenAL and
+# ALUT with a decoder.
 if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
   atmp="Audio              :"
   onAudio=0
@@ -1607,8 +1617,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +OpenAL "
     onAudio="1"
   else
-     if test "x$audio" = "xyes" ; then
-        AC_MSG_ERROR("audio requires libopenal-dev")
+     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+        AC_MSG_ERROR("audio requires libsdl3-dev or libopenal-dev")
      fi
     atmp="$atmp -OpenAL "
   fi
@@ -1617,8 +1627,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +alut "
     if test "$onAudio" = 1 ; then onAudio=2 ; fi
   else
-     if test "x$audio" = "xyes" ; then
-        AC_MSG_ERROR("audio requires libalut-dev")
+     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+        AC_MSG_ERROR("audio requires libsdl3-dev or libalut-dev")
      fi
      atmp="$atmp -alut "
   fi
@@ -1657,8 +1667,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp=" + $atmp"
   else
     atmp=" - $atmp"
-    if test "x$audio" = "xyes" ; then
-       AC_MSG_ERROR("audio requires libsmpeg or libogg and libvorbis-dev")
+    if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+       AC_MSG_ERROR("audio requires libsdl3-dev; otherwise libsmpeg or libogg and libvorbis-dev")
     fi
   fi
 
@@ -1772,7 +1782,7 @@ else
   sshtmp=" ! SSH"
 fi
 
-revision=`./config/scripts/version.sh "revision"`
+revision=`UNICON_TOP_BUILDDIR="$ac_pwd" "$srcdir/config/scripts/version.sh" "revision"`
 
 san_summary=""
 test x"$asan" = x"yes" && san_summary="$san_summary${san_summary:+ }ASan"

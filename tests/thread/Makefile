@@ -1,15 +1,16 @@
+srcdir ?= .
 #
 # threads test
 #
 
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 CON=$(shell $(UC) -features | grep -o "concurrent threads")
 
 # make sure we have concurrent threads, otherwise skip...
 ifeq ($(CON),concurrent threads)
-TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
+TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 
 # palette looks up colors with the graphics functions.
 ifeq ($(shell $(UC) -features | grep -x graphics),)
@@ -28,6 +29,13 @@ endif
 GC_BLKSIZE ?= 1000000
 gc: TEST_ENV := BLKSIZE=$(GC_BLKSIZE)
 
+# locklint reads the run-time sources. An out-of-tree build has them in
+# the source tree, which the Makefile in its src/runtime names.
+RTSRC := $(shell sed -n 's/^override srcdir := //p' ../../src/runtime/Makefile 2>/dev/null)
+ifneq ($(RTSRC),)
+locklint: TEST_ENV := LOCKLINT_DIR=$(RTSRC)
+endif
+
 # Each thread owns inbox, outbox and cequeue blocks, about 35KB together.
 # Thread-stress jobs set BLKSIZE=300000, which cannot hold the chain.
 # The prefix overrides that for this test only.
@@ -45,4 +53,4 @@ CSKIP=trapthr
 # Do the tests
 Test: DoTest
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test

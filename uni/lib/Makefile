@@ -32,30 +32,28 @@ COPYINS=selection3D.u
 all: $(UFILES) $(COPYINS)
 
 selection3D.u: ../3d/selection3D.icn
-	$(CP) ../3d/selection3D.icn .
-	$(UNICON) $(UFLAGS) -c selection3D.icn
-	$(RM) selection3D.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 yaml.u: yaml.icn json.u
-	$(UNICON) $(UFLAGS) -c yaml.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 utf8.u: utf8.icn classobject.u
-	$(UNICON) $(UFLAGS) -c utf8.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 classobject.u: classobject.icn errorsystem.u
-	$(UNICON) $(UFLAGS) -c classobject.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 errorsystem.u: errorsystem.icn runtimeerrors.u utilities.u
-	$(UNICON) $(UFLAGS) -c errorsystem.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 runtimeerrors.u: runtimeerrors.icn
-	$(UNICON) $(UFLAGS) -c runtimeerrors.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 utilities.u: utilities.icn
-	$(UNICON) $(UFLAGS) -c utilities.icn
+	$(UNICON) $(UFLAGS) -c $<
 
 deps:
-	$(UNIDEP) *.icn -nb -f deps.out
+	cd $(srcdir) && $(abspath $(UNIDEP)) *.icn -nb -f deps.out
 
 deps.out: ;
 
@@ -65,4 +63,4 @@ clean:
 tar:
 	tar zcvf guifiles.tgz gui.icn makefile *.icn
 
-include deps.out
+include $(srcdir)/deps.out

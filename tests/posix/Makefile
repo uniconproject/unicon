@@ -1,5 +1,6 @@
+srcdir ?= .
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 # pty_uni needs PTY I/O and multitasking (see pty_uni.icn / runtime).  Omit when either
 # feature is unavailable (e.g. --enable-thin disables multiple programs).  See feature.h:
@@ -29,7 +30,7 @@ endif
 endif
 endif
 
-TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
+TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 
 # A small string region makes ssh.icn's live checks see a collection
 # during open(), so attribute values that do not survive one show up.
@@ -71,7 +72,7 @@ BSDSKIP=pty_uni uxsocket
 Test:  DoTest
 
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 
 Icont Test-icont:

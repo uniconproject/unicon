@@ -23,10 +23,9 @@ MYLIBS=$(LIBS)
 # Relative to top level
 TOPDIR=../../..
 
-# lib relative to top
-TDIR=../..
 
-include ../Makedefs
+srcdir ?= .
+include $(srcdir)/../Makedefs
 
 default:	 $(LIBD)/$(LNAME).u
 

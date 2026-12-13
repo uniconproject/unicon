@@ -856,9 +856,11 @@ procedure tempname(			#: get temporary file name
 
    randomize()
 
+   # The process id keeps apart programs started in the same second,
+   # whose random sequences are the same.
    repeat {
       ?1				# change &random
-      name := prefix || left(&random, 8, "0") || suffix
+      name := prefix || getpid() || left(&random, 8, "0") || suffix
       if not exists(name) then return name
       }
 

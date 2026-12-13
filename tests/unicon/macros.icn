@@ -88,11 +88,16 @@ procedure main()
    ASSERT_EQ(0, ZERO(), "zero-arg")
    ASSERT_TRUE(HAS_SUM = 1, "ifdef on function macro")
    ASSERT_TRUE(TEMP_IS_DEFINED = 0, "undef function macro")
-   ASSERT_TRUE(compile_fails("data/macros_bad_too_few.icn", "wrong number of args in macro call to SUM"), "too few args should fail")
-   ASSERT_TRUE(compile_fails("data/macros_bad_too_many.icn", "wrong number of args in macro call to SUM"), "too many args should fail")
-   ASSERT_TRUE(compile_fails("data/macros_bad_omitted.icn", "wrong number of args in macro call to SUM"), "omitted arg should fail")
-   ASSERT_TRUE(compile_fails("data/macros_bad_empty_middle.icn", "empty macro argument"), "empty middle arg should fail")
-   ASSERT_TRUE(compile_fails("data/macros_bad_dup_params.icn", "duplicate parameter name in $define"), "duplicate parameter names should fail")
+   ASSERT_TRUE(compile_fails(test_srcdir() || "data/macros_bad_too_few.icn", "wrong number of args in macro call to SUM"), "too few args should fail")
+   ASSERT_TRUE(compile_fails(test_srcdir() || "data/macros_bad_too_many.icn", "wrong number of args in macro call to SUM"), "too many args should fail")
+   ASSERT_TRUE(compile_fails(test_srcdir() || "data/macros_bad_omitted.icn", "wrong number of args in macro call to SUM"), "omitted arg should fail")
+   ASSERT_TRUE(compile_fails(test_srcdir() || "data/macros_bad_empty_middle.icn", "empty macro argument"), "empty middle arg should fail")
+   ASSERT_TRUE(compile_fails(test_srcdir() || "data/macros_bad_dup_params.icn", "duplicate parameter name in $define"), "duplicate parameter names should fail")
    write("arity-checks-ok")
    write("asserts-ok")
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

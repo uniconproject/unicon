@@ -58,74 +58,18 @@ udb: $(UFILES) $(LIBRARY) $(DTA_UFILES)
 	$(UC) $(ldflags) $(LIBRARY) $(DTA_UFILES) $(UFILES) -o udb
 	$(CP) udb$(EXE) ../../bin
 
-udb.u: udb.icn console.u
-	$(UC) $(cflags) udb
+# What each ucode needs before it is translated, from unicon -MM
+deps.mk: $(SRC)
+	$(UC) -MM -o $@ $^
+ifeq ($(filter clean Clean Pure,$(MAKECMDGOALS)),)
+-include deps.mk
+endif
 
-adapter.u: adapter.icn dap_message.u
-	$(UC) $(cflags) adapter
+%.u: %.icn
+	$(UC) $(cflags) $<
 
-dap_message.u: dap_message.icn
-	$(UC) $(cflags) dap_message
-
-console.u: console.icn defaults.icn state.u session.u evaluator.u adapter.u
-	$(UC) $(cflags) console
-
-session.u: session.icn defaults.icn state.u evaluator.u externals.u
-	$(UC) $(cflags) session
-
-help.u: help.icn defaults.icn state.u
-	$(UC) $(cflags) help
-
-evaluator.u: evaluator.icn defaults.icn state.u data.u trace.u internals.u externals.u $(EVD)
-	$(UC) $(cflags) evaluator
-
-state.u: state.icn defaults.icn srcfile.u icode.u $(EVD)
-	$(UC) $(cflags) state
-
-srcfile.u: srcfile.icn
-	$(UC) $(cflags) srcfile
-
-icode.u: icode.icn
-	$(UC) $(cflags) icode
-
-breakpoint.u: breakpoint.icn defaults.icn state.u $(EVD)
-	$(UC) $(cflags) breakpoint
-
-watchpoint.u: watchpoint.icn defaults.icn state.u $(EVD)
-	$(UC) $(cflags) watchpoint
-
-stepping.u: stepping.icn defaults.icn state.u
-	$(UC) $(cflags) stepping
-
-stack.u: stack.icn defaults.icn state.u
-	$(UC) $(cflags) stack
-
-data.u: data.icn defaults.icn state.u
-	$(UC) $(cflags) data
-
-exparser.u: exparser.icn
-	$(UC) $(cflags) exparser
-
-trace.u: trace.icn defaults.icn state.u $(EVD)
-	$(UC) $(cflags) trace
-
-agent.u: agent.icn state.u
-	$(UC) $(cflags) agent
-
-internals.u: internals.icn defaults.icn agent.u state.u $(EVD)
-	$(UC) $(cflags) internals
-
-externals.u: externals.icn defaults.icn agent.u state.u
-	$(UC) $(cflags) externals
-
-coexp.u: coexp.icn
-	$(UC) $(cflags) coexp
-
-symtab.u: symtab.icn 
-	$(UC) $(cflags) symtab
-
-system.u: system.icn
-	$(UC) $(cflags) system
+# unicon -MM leaves out evdefs.icn, which is found on LPATH
+evaluator.u state.u breakpoint.u watchpoint.u trace.u internals.u: $(EVD)
 
 print:
 	enscript -1 -b " " $(SRC) -o udb.ps
@@ -138,7 +82,7 @@ Pure: Clean
 Clean: clean
 
 clean:
-	$(DEL) *.u
+	$(DEL) *.u deps.mk
 	$(DEL) $(EXEs) 
 	$(DEL) *.exe
 	$(DEL) *.dir

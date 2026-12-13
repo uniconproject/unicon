@@ -12,7 +12,8 @@ mkvar() {
   printf 'print-%%:\n\t@echo $($*)\n' | "$make_prog" -s -f Makefile -f - "print-$1"
 }
 
-top=$(mkvar TOPDIR)
+# The build directory: an out-of-tree build has the same layout here.
+top=.
 bindir="${DESTDIR:-}$(mkvar bindir)"
 docdir="${DESTDIR:-}$(mkvar docdir)"
 mandir="${DESTDIR:-}$(mkvar mandir)"

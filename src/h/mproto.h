@@ -36,6 +36,7 @@ int     ppch            (void);
 void    ppdef           (char *name, char *value);
 void    ppecho          (void);
 int     ppinit          (char *fname, char *inclpath, int m4flag);
+extern int pp_plainname;                /* ppinit: main file by name alone */
 int     prt_i_str       (FILE *f, char *s, int len);
 int     redirerr        (char *p);
 char    *salloc         (char *s);
@@ -65,6 +66,7 @@ void    lear_sbuf       (struct str_buf *sbuf);
    (struct type *)alloc((unsigned int) sizeof (struct type))
 
 char *relfile   (char *prog, char *mod);
+char *unisrcfile (char *mod);
 #if UNIX
    FILE *pathOpen       (char *fname, char*mode);
 #endif

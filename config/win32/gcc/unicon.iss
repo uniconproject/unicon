@@ -9,8 +9,22 @@
 ; #define AppRevision "6192-69ae5230"
 ; #define WithGraphics
 ; WithGraphics is present only when this build includes the graphics subsystem.
+;
+; An out-of-tree build compiles a script in its build directory that defines
+; these, adds OutOfTree, SrcDir (the source tree) and BuildDir (the build
+; tree), and then includes this script.
 
+#ifndef AppVersion
 #include "unicon_version.iss"
+#endif
+#ifndef SrcDir
+; top dir level to unicon.iss
+#define SrcDir "..\..\.."
+#endif
+#ifndef BuildDir
+; built files, relative to SourceDir
+#define BuildDir "."
+#endif
 #define AppName "Unicon"
 #define AppPublisher "unicon.org"
 #define AppURL "http://unicon.org/"
@@ -51,8 +65,8 @@ SetupMutex=SetupMutex{#SetupSetting("AppId")}
 ChangesEnvironment=yes
 ShowLanguageDialog=yes
 
-; top dir level to unicon.iss
-SourceDir=.\..\..\..\
+SourceDir={#SrcDir}
+OutputDir={#BuildDir}\Output
 
 #ifdef WithGraphics
 [Tasks]
@@ -62,12 +76,12 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "A
 [Files]
 Source: "config\win32\gcc\uninstall.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "config\win32\gcc\internet.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "bin\*.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
-;Source: "bin\*.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "rt\lib\*.*"; DestDir: "{app}\rt\lib"; Flags: ignoreversion
-Source: "rt\include\*.h"; DestDir: "{app}\rt\include"; Flags: ignoreversion
-Source: "rt\include\uri\*.h"; DestDir: "{app}\rt\include\uri"; Flags: ignoreversion
-Source: "rt\include\openssl\*.h"; DestDir: "{app}\rt\include\openssl"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#BuildDir}\bin\*.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+;Source: "{#BuildDir}\bin\*.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#BuildDir}\rt\lib\*.*"; DestDir: "{app}\rt\lib"; Flags: ignoreversion
+Source: "{#BuildDir}\rt\include\*.h"; DestDir: "{app}\rt\include"; Flags: ignoreversion
+Source: "{#BuildDir}\rt\include\uri\*.h"; DestDir: "{app}\rt\include\uri"; Flags: ignoreversion
+Source: "{#BuildDir}\rt\include\openssl\*.h"; DestDir: "{app}\rt\include\openssl"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "COPYING"; DestDir: "{app}"; DestName: "COPYING.txt"; Flags: ignoreversion
 
 ; Documentation
@@ -87,12 +101,18 @@ Source: "doc\unicon\utr6\*.*"; DestDir: "{app}\doc\unicon\utr6"; Flags: ignoreve
 Source: "doc\udb\*.html"; DestDir: "{app}\doc\udb"; Flags: ignoreversion
 Source: "doc\udb\*.pdf"; DestDir: "{app}\doc\udb"; Flags: ignoreversion
 
-Source: "doc\book\ub.pdf"; DestDir: "{app}\doc\book"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#BuildDir}\doc\book\ub.pdf"; DestDir: "{app}\doc\book"; Flags: ignoreversion skipifsourcedoesntexist
 
 ;IPL
 Source: "ipl\cfuncs\*.*"; DestDir: "{app}\ipl\cfuncs"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\ipl\cfuncs\*.*"; DestDir: "{app}\ipl\cfuncs"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "ipl\packs\*.*"; DestDir: "{app}\ipl\packs"; Flags: ignoreversion
 Source: "ipl\procs\*.*"; DestDir: "{app}\ipl\procs"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\ipl\procs\*.*"; DestDir: "{app}\ipl\procs"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "ipl\progs\*.*"; DestDir: "{app}\ipl\progs"; Flags: ignoreversion
 Source: "ipl\incl\*.*"; DestDir: "{app}\ipl\incl"; Flags: ignoreversion
 Source: "ipl\data\*.*"; DestDir: "{app}\ipl\data"; Flags: ignoreversion
@@ -100,6 +120,9 @@ Source: "ipl\docs\*.*"; DestDir: "{app}\ipl\docs"; Flags: ignoreversion
 #ifdef WithGraphics
 Source: "ipl\gpacks\*.*"; DestDir: "{app}\ipl\gpacks"; Flags: ignoreversion
 Source: "ipl\gprocs\*.*"; DestDir: "{app}\ipl\gprocs"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\ipl\gprocs\*.*"; DestDir: "{app}\ipl\gprocs"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "ipl\gprogs\*.*"; DestDir: "{app}\ipl\gprogs"; Flags: ignoreversion
 Source: "ipl\gincl\*.*"; DestDir: "{app}\ipl\gincl"; Flags: ignoreversion
 Source: "ipl\gdata\*.*"; DestDir: "{app}\ipl\gdata"; Flags: ignoreversion
@@ -107,50 +130,59 @@ Source: "ipl\gdocs\*.*"; DestDir: "{app}\ipl\gdocs"; Flags: ignoreversion
 #endif
 Source: "ipl\mpacks\*.*"; DestDir: "{app}\ipl\mpacks"; Flags: ignoreversion
 Source: "ipl\mprocs\*.*"; DestDir: "{app}\ipl\mprocs"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\ipl\mprocs\*.*"; DestDir: "{app}\ipl\mprocs"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "ipl\mprogs\*.*"; DestDir: "{app}\ipl\mprogs"; Flags: ignoreversion
 Source: "ipl\mincl\*.*"; DestDir: "{app}\ipl\mincl"; Flags: ignoreversion
 Source: "ipl\mdata\*.*"; DestDir: "{app}\ipl\mdata"; Flags: ignoreversion
 Source: "ipl\mdocs\*.*"; DestDir: "{app}\ipl\mdocs"; Flags: ignoreversion
-Source: "ipl\lib\*.*"; DestDir: "{app}\ipl\lib"; Flags: ignoreversion
+Source: "{#BuildDir}\ipl\lib\*.*"; DestDir: "{app}\ipl\lib"; Flags: ignoreversion
 
 ; uni misc
-Source: "Makedefs.uni"; DestDir: "{app}\"; Flags: ignoreversion
+Source: "{#BuildDir}\Makedefs.uni"; DestDir: "{app}\"; Flags: ignoreversion
 Source: "uni\lib\*.*"; DestDir: "{app}\uni\lib"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\uni\lib\*.*"; DestDir: "{app}\uni\lib"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "uni\util\*.icn"; DestDir: "{app}\uni\util"; Flags: ignoreversion
 Source: "uni\util\Makefile"; DestDir: "{app}\uni\util"; Flags: ignoreversion
 Source: "uni\progs\Makefile"; DestDir: "{app}\uni\progs"; Flags: ignoreversion
 Source: "uni\progs\*.icn"; DestDir: "{app}\uni\progs"; Flags: ignoreversion
 
 ;xml
-Source: "uni\xml\*.u"; DestDir: "{app}\uni\xml"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\xml\*.u"; DestDir: "{app}\uni\xml"; Flags: ignoreversion
 Source: "uni\xml\*.icn"; DestDir: "{app}\uni\xml"; Flags: ignoreversion
 Source: "uni\xml\Makefile"; DestDir: "{app}\uni\xml"; Flags: ignoreversion
-Source: "uni\xml\uniclass.*"; DestDir: "{app}\uni\xml"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\xml\uniclass.*"; DestDir: "{app}\uni\xml"; Flags: ignoreversion
 
 ;parser
-Source: "uni\parser\*.u"; DestDir: "{app}\uni\parser"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\parser\*.u"; DestDir: "{app}\uni\parser"; Flags: ignoreversion
 Source: "uni\parser\*.icn"; DestDir: "{app}\uni\parser"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\uni\parser\*.icn"; DestDir: "{app}\uni\parser"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "uni\parser\Makefile"; DestDir: "{app}\uni\parser"; Flags: ignoreversion
-Source: "uni\parser\uniclass.*"; DestDir: "{app}\uni\parser"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\parser\uniclass.*"; DestDir: "{app}\uni\parser"; Flags: ignoreversion
 
 ;unidep
-Source: "uni\unidep\*.u"; DestDir: "{app}\uni\unidep"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\unidep\*.u"; DestDir: "{app}\uni\unidep"; Flags: ignoreversion
 Source: "uni\unidep\*.icn"; DestDir: "{app}\uni\unidep"; Flags: ignoreversion
 Source: "uni\unidep\Makefile"; DestDir: "{app}\uni\unidep"; Flags: ignoreversion
-Source: "uni\unidep\uniclass.*"; DestDir: "{app}\uni\unidep"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\unidep\uniclass.*"; DestDir: "{app}\uni\unidep"; Flags: ignoreversion
 
 ;unidoc
-Source: "uni\unidoc\*.u"; DestDir: "{app}\uni\unidoc"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\unidoc\*.u"; DestDir: "{app}\uni\unidoc"; Flags: ignoreversion
 Source: "uni\unidoc\*.icn"; DestDir: "{app}\uni\unidoc"; Flags: ignoreversion
 Source: "uni\unidoc\Makefile"; DestDir: "{app}\uni\unidoc"; Flags: ignoreversion
-Source: "uni\unidoc\uniclass.*"; DestDir: "{app}\uni\unidoc"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\unidoc\uniclass.*"; DestDir: "{app}\uni\unidoc"; Flags: ignoreversion
 
 
 ; GUI library, IVIB, and the IDE are built only with graphics.
 #ifdef WithGraphics
 Source: "uni\gui\*.icn"; DestDir: "{app}\uni\gui"; Flags: ignoreversion
-Source: "uni\gui\*.u"; DestDir: "{app}\uni\gui"; Flags: ignoreversion
-Source: "uni\gui\uniclass.*"; DestDir: "{app}\uni\gui"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\gui\*.u"; DestDir: "{app}\uni\gui"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\gui\uniclass.*"; DestDir: "{app}\uni\gui"; Flags: ignoreversion
 Source: "uni\gui\Makefile"; DestDir: "{app}\uni\gui"; Flags: ignoreversion
 
 Source: "uni\gui\guidemos\*.icn"; DestDir: "{app}\uni\gui\guidemos"; Flags: ignoreversion
@@ -184,6 +216,9 @@ Source: "uni\udb\lib\Makefile"; DestDir: "{app}\uni\udb\lib"; Flags: ignoreversi
 
 ; Unicon!
 Source: "uni\unicon\*.icn"; DestDir: "{app}\uni\unicon"; Flags: ignoreversion
+#ifdef OutOfTree
+Source: "{#BuildDir}\uni\unicon\*.icn"; DestDir: "{app}\uni\unicon"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "uni\unicon\idol.u"; DestDir: "{app}\uni\unicon"; Flags: ignoreversion
 Source: "uni\unicon\unigram.u"; DestDir: "{app}\uni\unicon"; Flags: ignoreversion
 Source: "uni\unicon\Makefile"; DestDir: "{app}\uni\unicon"; Flags: ignoreversion
@@ -191,8 +226,8 @@ Source: "uni\unicon\Makefile"; DestDir: "{app}\uni\unicon"; Flags: ignoreversion
 ; 3D library is built only with graphics.
 #ifdef WithGraphics
 Source: "uni\3d\*.icn"; DestDir: "{app}\uni\3d"; Flags: ignoreversion
-Source: "uni\3d\*.u"; DestDir: "{app}\uni\3d"; Flags: ignoreversion
-Source: "uni\3d\uniclass.*"; DestDir: "{app}\uni\3d"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\3d\*.u"; DestDir: "{app}\uni\3d"; Flags: ignoreversion
+Source: "{#BuildDir}\uni\3d\uniclass.*"; DestDir: "{app}\uni\3d"; Flags: ignoreversion
 Source: "uni\3d\viewer\*.icn"; DestDir: "{app}\uni\3d\viewer"; Flags: ignoreversion
 Source: "uni\3d\viewer\Makefile"; DestDir: "{app}\uni\3d\viewer"; Flags: ignoreversion
 Source: "uni\3d\models\*.*"; DestDir: "{app}\uni\3d\models"; Flags: ignoreversion
@@ -395,13 +430,27 @@ begin
 
           Result := Result + PatchExe(' -DPatchUnirotHere ' +  FindRec.Name + ' ' +
                             ExpandConstant('{app}'));
-        end
+        end;
+        // drop the source tree that an out-of-tree build names
+        if FindRec.Name <> 'patchstr.exe' then
+          Result := Result + PatchExe(' -DPatchUnisrcHere ' + FindRec.Name + ' ""');
       end;
     until
       // when there no next file item, the loop ends
       not FindNext(FindRec);
   finally
     // release the allocated search resources
+    FindClose(FindRec);
+  end;
+  // programs that iconc compiles with these libraries do not name the
+  // source tree of an out-of-tree build either
+  if FindFirst(ExpandConstant('{app}\rt\lib\*.a'), FindRec) then
+  try
+    repeat
+      Result := Result + PatchExe(' -DPatchUnisrcHere ..\rt\lib\' + FindRec.Name + ' ""');
+    until
+      not FindNext(FindRec);
+  finally
     FindClose(FindRec);
   end;
 end;

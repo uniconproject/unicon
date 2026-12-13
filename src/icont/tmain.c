@@ -73,6 +73,7 @@ char *libpath (char *prog, char *envname);
  */
 
 char *pofile = NULL;                    /* piped input file name */
+char *cofile = NULL;                    /* -c -o: the ucode file name */
 int bundleiconx = 0;
 
 /*
@@ -329,8 +330,8 @@ void iconx(int argc, char** argv){
    /*
     * Process options. NOTE: Keep Usage definition in sync with getopt() call.
     */
-   #define Usage "[-cBstuEGK] [-f s] [-l logfile] [-o ofile] [-v i]"    /* omit -e from doc */
-   while ((c = getopt(argc,argv, "cBe:f:l:o:O:stuGv:ELKZ")) != EOF)
+   #define Usage "[-cBstuEGKN] [-f s] [-l logfile] [-o ofile] [-v i]"   /* omit -e from doc */
+   while ((c = getopt(argc,argv, "cBe:f:l:o:O:stuGv:ELKNZ")) != EOF)
       switch (c) {
          case 'B':
             bundleiconx = 1;
@@ -390,6 +391,10 @@ void iconx(int argc, char** argv){
             break;
 
          case 'n':                      /* Ignore: compiler only */
+            break;
+
+         case 'N':                      /* -N: source names without dirs */
+            pp_plainname = 1;
             break;
 
          case 'o':                      /* -o file: name output file */
@@ -568,6 +573,13 @@ void iconx(int argc, char** argv){
 
    ipath = libpath(argv[0], "IPATH");   /* set library search paths */
    lpath = libpath(argv[0], "LPATH");
+
+   /*
+    * With -c, -o names the ucode file when one file is translated; with
+    * more, it is ignored, as it always was.
+    */
+   if (nolink && ofile != NULL && !pponly && tptr - tfiles == 1)
+      cofile = ofile;
 
    /*
     * Translate .icn files to make .u files.

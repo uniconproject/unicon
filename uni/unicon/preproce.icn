@@ -29,9 +29,20 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_word_chars,preproc_nest_level,preproc_include_name,
         preproc_include_set,preproc_print_filename,preproc_command,
         preproc_err_count, preproc_dollar_or_pound, preproc_fun_table,
-        preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed
+        preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed,
+        preproc_dir, preproc_deps
 
 record preproc_fmacro(params, body)
+
+#
+# preproc_dirname(fname): the directory part of fname, with its separator,
+# or "" if it has none.
+#
+procedure preproc_dirname(fname)
+   local i
+   every i := upto('/\\', fname)
+   return fname[1:\i+1] | ""
+end
 
 procedure predefs()
     local s, t
@@ -128,14 +139,14 @@ end
 #
 # Preprocesses a file, generating output lines.
 #
-procedure preprocessor(fname,predefined_syms)
+procedure preprocessor(fname,predefined_syms,srcname)
     local line, result, tmppos
     static nonpunctuation
     initial {
         nonpunctuation := &letters ++ &digits ++ ' \t\f\r'
     }
 
-    preproc_new(fname,predefined_syms) | fail
+    preproc_new(fname,predefined_syms,srcname) | fail
 
     while line := preproc_read() do line ? {
         preproc_space()
@@ -193,12 +204,13 @@ end
 #
 # a_Initializes the preprocessor "object".
 #
-procedure preproc_new(fname,predefined_syms)
+procedure preproc_new(fname,predefined_syms,srcname)
    preproc_open_failed := &null
    if type(fname) == "list" then {
       preproc_file := fname
       preproc_include_set := set([type(fname)])
       preproc_filename := preproc_include_name := type(fname)
+      preproc_dir := &null
       }
    else {
       if fname == "_stdin.icn" then
@@ -216,7 +228,10 @@ procedure preproc_new(fname,predefined_syms)
          }
 
       preproc_include_set := set([fname])
-      preproc_filename := preproc_include_name := fname
+      # srcname, if given, is the name to report for fname
+      preproc_include_name := fname
+      preproc_filename := \srcname | fname
+      preproc_dir := preproc_dirname(fname)
       }
    preproc_sym_table := copy(\predefined_syms) |table()
    preproc_fun_table := table()
@@ -240,7 +255,8 @@ end
 procedure preproc_done()
     preproc_sym_table := preproc_if_stack := preproc_file_stack :=
             preproc_filename := preproc_print_filename :=
-            preproc_file := preproc_include_set := preproc_fun_table := &null
+            preproc_file := preproc_include_set := preproc_fun_table :=
+            preproc_dir := &null
     return
 end
 
@@ -361,14 +377,28 @@ procedure preproc_scan_directive()
                     if member(preproc_include_set,sym) then {
                         preproc_error("circular reference to " || image(sym))
                     } else {
+                        # the current directory, the including file's
+                        # directory, then LPATH; a file that includes a
+                        # file of its own name finds it on LPATH
                         if new_file := preproc_open(
-                              new_filename := sym | (!path_list || "/" || sym))
+                              new_filename := sym |
+                                 (*\preproc_dir > 0 &
+                                    not (preproc_dir || sym ===
+                                       (preproc_filename | preproc_include_name |
+                                        !preproc_file_stack)) &
+                                    preproc_dir || sym) |
+                                 (!path_list || "/" || sym))
                               then {
+                            # unicon -MM lists the includes that are not
+                            # found on LPATH
+                            if new_filename == (sym | (\preproc_dir || sym)) then
+                               put(\preproc_deps, new_filename)
                             push(preproc_file_stack,
                                  preproc_file,preproc_filename,
                                  preproc_include_name,preproc_line,
-                                 preproc_nest_level)
+                                 preproc_nest_level,preproc_dir)
                             preproc_filename := new_filename
+                            preproc_dir := preproc_dirname(new_filename)
                             preproc_include_name := sym
                             preproc_file := new_file
                             preproc_line := 0
@@ -585,7 +615,8 @@ procedure preproc_read()
       if type(preproc_file) ~== "list" & preproc_file ~=== &input then
          close(preproc_file)
       delete(preproc_include_set,preproc_include_name)
-      (preproc_nest_level := pop(preproc_file_stack) &
+      (preproc_dir := pop(preproc_file_stack) &
+       preproc_nest_level := pop(preproc_file_stack) &
        preproc_line := pop(preproc_file_stack) &
        preproc_include_name := pop(preproc_file_stack) &
        preproc_filename := pop(preproc_file_stack) &

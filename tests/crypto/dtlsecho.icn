@@ -12,9 +12,9 @@ procedure main()
    if not (&features == "concurrent threads") then
       stop("needs concurrent threads")
 
-   key := "key=./data/unicon-server.key"
-   cert := "cert=./data/unicon-server.crt"
-   ca := "ca=./data/unicon-ca.crt"
+   key := "key=" || test_srcdir() || "data/unicon-server.key"
+   cert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
 
    port := tls_port()
    tls_start([port, "naue", key, cert, ca], 1)

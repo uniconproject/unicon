@@ -25,19 +25,25 @@
 #	  packages with the dnf program.
 #
 
+# Out of tree, srcdir is the source directory: pdflatex runs there, so
+# that the sources find their files and images by their relative names,
+# and writes its output into this directory.
+srcdir ?= .
+LATEX = cd $(srcdir) && pdflatex -output-directory=$(CURDIR)
+
 SRC=admin.tex advanced.tex assoc.tex cgi.tex classes.tex database.tex diffs.tex genetic.tex graphics.tex gui.tex internet.tex intro.tex ipl.tex langref.tex large.tex lexyacc.tex port.tex preface.tex programs.tex referenc.tex string.tex struct.tex system.tex thread.tex ub.tex ucl.tex usecase.tex install.tex
 
 ub.pdf: $(SRC)
-	pdflatex ub
+	$(LATEX) ub
 	makeindex ub.idx
-	pdflatex ub
+	$(LATEX) ub
 
 ub.ps: ub.pdf
 	echo "the following pdf2ps command runs silent and deep 1-2 minutes..."
 	pdf2ps ub.pdf
 
 zip:
-	zip -r ub.zip $(SRC) makefile icon.sty ub-img
+	cd $(srcdir) && zip -r $(CURDIR)/ub.zip $(SRC) Makefile icon.sty ub-img
 
 publish: ub.pdf
 	scp ub.pdf web.sf.net:/home/project-web/unicon/htdocs/book/ub.pdf

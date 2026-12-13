@@ -1,13 +1,14 @@
+srcdir ?= .
 #
 # Cryptographic facilities (UTR 27) — hash, HMAC, sign/verify, encrypt,
 # plus focused TLS socket coverage.
 #
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 # tlsutil is a helper the TLS tests link, not a test, so it is not a target
 # and is not counted as skipped.
-TARGETS=$(filter-out tlsutil,$(patsubst %.icn,%,$(wildcard *.icn)))
+TARGETS=$(filter-out tlsutil,$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn))))
 SKIP=
 IGNORE=
 TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname
@@ -31,10 +32,10 @@ endif
 # Test must be the first goal so `make -C crypto` runs the suite.
 Test: DoTest
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 # Ensure tlsutil.u exists before any test that links it.
 $(TLS_TESTS): tlsutil.u
 
 tlsutil.u: tlsutil.icn
-	@$(UCI) -c -s tlsutil.icn
+	@$(UCI) -c -s $<

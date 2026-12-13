@@ -18,9 +18,18 @@ PROGS= libucommon.a doincl$(EXE) patchstr$(EXE) libuconsole.a $(LIBWUCONSOLE)
 
 all: $(PROGS) 
 
-doincl$(EXE):doincl.$(O)
+# Out of tree, the programs look for library sources and include files
+# in the source tree too (see unisrcroot in mlocal.c).
+ifneq ($(abspath $(TOPDIR)),$(abspath $(UNICON_TOP_BUILDDIR)))
+# pwd -W, in MSYS, gives the path as a Windows program opens it.
+SRCROOT := $(shell cd $(TOPDIR) && (pwd -W 2>/dev/null || pwd))
+mlocal.$(O): CPPFLAGS += -DUniconSrcRoot='"$(SRCROOT)"'
+endif
+
+# auto.h and revision.h are in the build directory, which -I names.
+doincl$(EXE):doincl.$(O) ../h/rt.h
 	$(CC) $(CPPFLAGS) $(LDFLAGS) -o doincl doincl.$(O)
-	-./doincl -o ../../rt/include/rt.h ../h/rt.h
+	-./doincl -I $(dir $(AUTO_H)) -o ../../rt/include/rt.h $(filter %/rt.h,$^)
 
 # TODO: if the above rule doesn't work on windows we have to make switch to the rule below
 TMPdoincl.exe:     doincl.$(O)
@@ -64,8 +73,8 @@ libwuconsole.a: wuconsole.$(O)
 	$(RANLIB) $@
 	$(CP) $@ ../../rt/lib/
 
-common:         doincl$(EXE) patchstr$(EXE)
-		./doincl -o ../../rt/include/rt.h ../h/rt.h
+common:         doincl$(EXE) patchstr$(EXE) ../h/rt.h
+		./doincl -I $(dir $(AUTO_H)) -o ../../rt/include/rt.h $(filter %/rt.h,$^)
 
 $(OBJS): $(HDRS)
 
@@ -100,7 +109,7 @@ drawstring3d.$(O): drawstring3d.cc
 	$(SLNT)set -- $(CXX); \
 	if command -v "$$1" >/dev/null 2>&1; then \
 		echo "Got C++, building drawstring3d.o"; \
-		$(CXX) -c $(CPPFLAGS) $(CXXFLAGS) -o drawstring3d.o drawstring3d.cc; \
+		$(CXX) -c $(CPPFLAGS) $(CXXFLAGS) -o drawstring3d.o $<; \
 	else \
 		echo "No C++, too bad"; \
 		echo "extern void syserr(char*); int cpp_drawstring3d(double x, double y, double z, char *s, char *f, int t, int size, void **tfont) { syserr(\"no C++; it is required for 3d fonts\"); return -1; } " > drawstring3d.c ; \

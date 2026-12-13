@@ -147,7 +147,7 @@ end
 procedure builtin_location(filehandler, name)
    local f, path, src, line, n, col
    f := filehandler.getBuiltInFunctions()[name] | fail
-   path := (\filehandler.lsp_database.unicon_dir) || "src/runtime/" || \f["file"] | fail
+   path := (\filehandler.lsp_database.source_dir) || "src/runtime/" || \f["file"] | fail
    src := open(path) | fail
    n := 0
    while line := read(src) do

@@ -1,4 +1,9 @@
 # Makedefs for language level source code
+
+# The directory of the makefile's sources: set by the build directory's
+# stub makefile out of tree.
+srcdir ?= .
+
 UNIOS=@unicon_os@
 UNIOSDIST=@unicon_osdist@
 UNIOSREL=@unicon_osrel@
@@ -42,7 +47,7 @@ UNIDOC=$(UNI)/unidoc/unidoc
 
 ICON_IPL=$(BASE)/ipl
 
-UFLAGS=-s
+UFLAGS=-s -N
 
 %$(EXE): %.u
 	$(UNICON) $<
@@ -50,7 +55,12 @@ UFLAGS=-s
 %.u: %.icn
 	$(UNICON) $(UFLAGS) -c $<
 
+# The unicon compiles of one directory share its class database
+# (uniclass.*) and run one at a time. A makefile whose targets are safe
+# to run side by side sets UNI_PARALLEL before it includes this file.
+ifndef UNI_PARALLEL
 .NOTPARALLEL:
+endif
 
 WUNICONTARGET=@WUNICONTARGET@
 ICONXEXE=@ICONXEXE@

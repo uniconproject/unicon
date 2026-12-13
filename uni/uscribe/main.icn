@@ -432,10 +432,12 @@ end
 # <tt>Libraries at</tt> (install prefix, e.g. <tt>lib/unicon</tt>).
 #</p>
 procedure themeSearchRoots()
-    local bin, lib
+    local src, bin, lib
     suspend "./themes"
     suspend "../themes"
     suspend "themes"
+    if src := (&features ? (="Sources at " & tab(0))) then
+        suspend trimDirSep(src) || "/uni/uscribe/themes"
     if bin := (&features ? (="Binaries at " & tab(0))) then
         suspend dirname(trimDirSep(bin)) || "/uni/uscribe/themes"
     if lib := (&features ? (="Libraries at " & tab(upto(';') | 0))) then {
@@ -484,7 +486,12 @@ end
 # <[fails if none of the Unicon search roots look valid]>
 #</p>
 procedure uniconThemesRoot()
-    local bin, lib, root
+    local src, bin, lib, root
+    if src := (&features ? (="Sources at " & tab(0))) then {
+        root := trimDirSep(src) || "/uni/uscribe/themes"
+        if fileReadable(root || "/_shared/search.js") then
+            return root
+        }
     if bin := (&features ? (="Binaries at " & tab(0))) then {
         root := dirname(trimDirSep(bin)) || "/uni/uscribe/themes"
         if fileReadable(root || "/_shared/search.js") then

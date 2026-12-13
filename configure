@@ -5141,6 +5141,9 @@ then :
 fi
 
 
+if test "x$srcdir" != "x." && test -f "$srcdir/config.status"; then
+  as_fn_error $? "$srcdir is configured for a build in the source tree; run \"make distclean\" there first" "$LINENO" 5
+fi
 ac_ext=c
 ac_cpp='$CPP $CPPFLAGS'
 ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
@@ -22991,6 +22994,8 @@ ac_config_headers="$ac_config_headers src/h/auto.h:src/h/auto.in"
 ac_config_files="$ac_config_files src/iconc/ccomp_param.h:src/iconc/ccomp_param.h.in"
 
 
+ac_config_commands="$ac_config_commands build-tree"
+
 
 cat >confcache <<\_ACEOF
 # This file is a shell script that caches the results of configure
@@ -23519,6 +23524,7 @@ cat >>$CONFIG_STATUS <<_ACEOF || ac_write_fail=1
 # Files that config.status was made for.
 config_files="$ac_config_files"
 config_headers="$ac_config_headers"
+config_commands="$ac_config_commands"
 
 _ACEOF
 
@@ -23547,6 +23553,9 @@ $config_files
 
 Configuration headers:
 $config_headers
+
+Configuration commands:
+$config_commands
 
 Report bugs to <jeffery@unicon.org>.
 Unicon home page: <http://www.unicon.org>."
@@ -23683,6 +23692,7 @@ do
     "Makedefs.uni") CONFIG_FILES="$CONFIG_FILES Makedefs.uni:Makedefs.uni.in" ;;
     "src/h/auto.h") CONFIG_HEADERS="$CONFIG_HEADERS src/h/auto.h:src/h/auto.in" ;;
     "src/iconc/ccomp_param.h") CONFIG_FILES="$CONFIG_FILES src/iconc/ccomp_param.h:src/iconc/ccomp_param.h.in" ;;
+    "build-tree") CONFIG_COMMANDS="$CONFIG_COMMANDS build-tree" ;;
 
   *) as_fn_error $? "invalid argument: \`$ac_config_target'" "$LINENO" 5;;
   esac
@@ -23696,6 +23706,7 @@ done
 if $ac_need_defaults; then
   test ${CONFIG_FILES+y} || CONFIG_FILES=$config_files
   test ${CONFIG_HEADERS+y} || CONFIG_HEADERS=$config_headers
+  test ${CONFIG_COMMANDS+y} || CONFIG_COMMANDS=$config_commands
 fi
 
 # Have a temporary directory for convenience.  Make it in the build tree
@@ -23992,7 +24003,7 @@ cat >>$CONFIG_STATUS <<\_ACEOF || ac_write_fail=1
 fi # test -n "$CONFIG_HEADERS"
 
 
-eval set X "  :F $CONFIG_FILES  :H $CONFIG_HEADERS    "
+eval set X "  :F $CONFIG_FILES  :H $CONFIG_HEADERS    :C $CONFIG_COMMANDS"
 shift
 for ac_tag
 do
@@ -24225,9 +24236,20 @@ printf "%s\n" "$as_me: $ac_file is unchanged" >&6;}
   fi
  ;;
 
-
+  :C)  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: executing $ac_file commands" >&5
+printf "%s\n" "$as_me: executing $ac_file commands" >&6;}
+ ;;
   esac
 
+
+  case $ac_file$ac_mode in
+    "build-tree":C)
+if test "x$srcdir" != "x."; then
+  $SHELL "$srcdir/config/scripts/buildtree.sh" "$srcdir" || as_fn_error $? "cannot set up the build directory"
+fi
+ ;;
+
+  esac
 done # for ac_tag
 
 
@@ -24370,8 +24392,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +OpenAL "
     onAudio="1"
   else
-     if test "x$audio" = "xyes" ; then
-        as_fn_error $? "\"audio requires libopenal-dev\"" "$LINENO" 5
+     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+        as_fn_error $? "\"audio requires libsdl3-dev or libopenal-dev\"" "$LINENO" 5
      fi
     atmp="$atmp -OpenAL "
   fi
@@ -24380,8 +24402,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +alut "
     if test "$onAudio" = 1 ; then onAudio=2 ; fi
   else
-     if test "x$audio" = "xyes" ; then
-        as_fn_error $? "\"audio requires libalut-dev\"" "$LINENO" 5
+     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+        as_fn_error $? "\"audio requires libsdl3-dev or libalut-dev\"" "$LINENO" 5
      fi
      atmp="$atmp -alut "
   fi
@@ -24420,8 +24442,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp=" + $atmp"
   else
     atmp=" - $atmp"
-    if test "x$audio" = "xyes" ; then
-       as_fn_error $? "\"audio requires libsmpeg or libogg and libvorbis-dev\"" "$LINENO" 5
+    if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+       as_fn_error $? "\"audio requires libsdl3-dev; otherwise libsmpeg or libogg and libvorbis-dev\"" "$LINENO" 5
     fi
   fi
 
@@ -24535,7 +24557,7 @@ else
   sshtmp=" ! SSH"
 fi
 
-revision=`./config/scripts/version.sh "revision"`
+revision=`UNICON_TOP_BUILDDIR="$ac_pwd" "$srcdir/config/scripts/version.sh" "revision"`
 
 san_summary=""
 test x"$asan" = x"yes" && san_summary="$san_summary${san_summary:+ }ASan"

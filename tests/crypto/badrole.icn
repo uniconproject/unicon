@@ -5,11 +5,17 @@
 procedure main()
    local cert
 
-   cert := open("data/client.crt", "e") | stop("load cert failed: ", &errortext)
+   cert := open(test_srcdir() || "data/client.crt", "e") |
+      stop("load cert failed: ", &errortext)
    # Cert supplies a public key only; signing needs a private key.
    if open(cert, "e", "op=sign") then
       write("badrole:fail")
    else
       write("badrole:ok ", &errornumber)
    close(cert)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

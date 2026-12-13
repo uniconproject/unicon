@@ -4,13 +4,18 @@ BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-# needed to link idol.u
-export IPATH:=$(UNI)/unicon
+# needed to link idol.u, which comes with the sources. IPATH is read by
+# icont, so on Windows the source directory is given as pwd -W writes it,
+# and MSYS2 is told to pass IPATH as it is: it would read the drive's
+# colon as a separator and turn the rest into a path under MSYS2's root.
+IDOLDIR := $(shell cd $(srcdir)/../unicon && (pwd -W 2>/dev/null || pwd))
+export IPATH:=$(UNI)/unicon;$(IDOLDIR)
+export MSYS2_ENV_CONV_EXCL:=IPATH$(if $(MSYS2_ENV_CONV_EXCL),;$(MSYS2_ENV_CONV_EXCL))
 
 # nothing to configure here yet
 
-UFLAGS=-s -c -u
-UFLAGS2=-s -c
+UFLAGS=-s -c -u -N
+UFLAGS2=-s -c -N
 
 SRC=ui.icn ide.icn hfiledialog.icn buffertextlist.icn buffertabset.icn \
 	buffertabitem.icn mainbar.icn modified.icn preferences.icn \
@@ -36,59 +41,59 @@ ui:	$(OBJ)
 	$(CP) ui$(EXE) ../../bin
 
 funclookup.u: funclookup.icn
-	$(UC) $(UFLAGS) funclookup
+	$(UC) $(UFLAGS) $<
 
 
 ide.u: ide.icn
-	$(UC) $(UFLAGS) ide
+	$(UC) $(UFLAGS) $<
 
 hfiledialog.u: hfiledialog.icn
-	$(UC) $(UFLAGS) hfiledialog
+	$(UC) $(UFLAGS) $<
 
 online.u: online.icn
-	$(UC) $(UFLAGS) online
+	$(UC) $(UFLAGS) $<
 
 about.u: about.icn
-	$(UC) $(UFLAGS) about
+	$(UC) $(UFLAGS) $<
 
 is_binary.u: is_binary.icn
-	$(UC) $(UFLAGS) is_binary
+	$(UC) $(UFLAGS) $<
 
 buffertextlist.u: buffertextlist.icn ../gui/editabletextlist.icn
-	$(UC) $(UFLAGS) buffertextlist
+	$(UC) $(UFLAGS) $<
 
 buffertabitem.u: buffertabitem.icn
-	$(UC) $(UFLAGS) buffertabitem
+	$(UC) $(UFLAGS) $<
 
 buffertabset.u: buffertabset.icn
-	$(UC) $(UFLAGS) buffertabset
+	$(UC) $(UFLAGS) $<
 
 matchparen.u: matchparen.icn
-	$(UC) $(UFLAGS)  matchparen
+	$(UC) $(UFLAGS) $<
 
 preferences.u: preferences.icn
-	$(UC) $(UFLAGS)  preferences
+	$(UC) $(UFLAGS) $<
 
 mainbar.u: mainbar.icn
-	$(UC) $(UFLAGS) mainbar
+	$(UC) $(UFLAGS) $<
 
 templates.u: templates.icn
-	$(UC) $(UFLAGS) templates
+	$(UC) $(UFLAGS) $<
 
 definitions.u: definitions.icn
-	$(UC) $(UFLAGS) definitions
+	$(UC) $(UFLAGS) $<
 
 uproject.u: uproject.icn
-	$(UC) $(UFLAGS) uproject
+	$(UC) $(UFLAGS) $<
 
 qu_replace.u: qu_replace.icn
-	$(UC) $(UFLAGS) qu_replace
+	$(UC) $(UFLAGS) $<
 
 ptyDispatcher.u: ptyDispatcher.icn
-	$(UC) $(UFLAGS) ptyDispatcher
+	$(UC) $(UFLAGS) $<
 
 shelletl.u: shelletl.icn
-	$(UC) $(UFLAGS) shelletl
+	$(UC) $(UFLAGS) $<
 
 #idol.u: idol.icn
 #	$(UC) $(UFLAGS2) idol
@@ -103,16 +108,16 @@ shelletl.u: shelletl.icn
 #	$(UC) $(UFLAGS2) unicon
 
 classbrowser.u: classbrowser.icn  imgs.u
-	$(UC) $(UFLAGS2) classbrowser
+	$(UC) $(UFLAGS2) $<
 
 #tree.u: tree.icn
 #	$(UC) $(UFLAGS2) tree
 
 utags.u: utags.icn
-	$(UC) $(UFLAGS2) utags
+	$(UC) $(UFLAGS2) $<
 
 ui.u: ui.icn
-	$(UC) $(UFLAGS) ui
+	$(UC) $(UFLAGS) $<
 
 ui.exe: ui
 

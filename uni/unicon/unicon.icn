@@ -38,6 +38,9 @@ global classes,comp,xec,strict,links,imports,loud,ct,reserved,optimize
 global icontopt,ilinkopt,tempenv,tmpcount, exename,widollog,tmpname,silent
 global yydbg, yyout, linkline, translateducode, imported, imported_classes
 global warnings
+global plainnames   # -N: record source names without their directories
+global ofilename    # the -o name
+global depsonly, deplist   # -MM: list dependencies, and what was found
 global iconc_tmpfnames  # translated files that unicon -C hands to iconc
 
 #
@@ -129,7 +132,7 @@ end
 
 procedure calc_posix_loc()
    local prefix
-   if \(prefix := ulibprefix()) then
+   if \(prefix := usrcprefix() | ulibprefix()) then
       iconc_posixloc := (prefix || "ipl" || PATHCHAR ||  "procs" || PATHCHAR || "posix.icn")
    else
        istop("cannot calculate location of posix.icn relative to iconx")
@@ -244,7 +247,7 @@ end
 
 procedure iconc_importref_resolve(ref)
    static sep, ipaths
-   local i, k, f, entry, rslt
+   local i, f, entry, rslt
 
    initial {
       sep := PATHCHAR
@@ -280,17 +283,27 @@ procedure iconc_importref_resolve(ref)
    # parse the ndbm entry, adding its files into rslt[]
    #
    entry ? {
-      tab(upto(':'))
-      tab(many(' :'))
-      while put(rslt, (ipaths[i] || sep || tab(upto(':')))) do
-         tab(many(' :'))
-      if k := find("(") then
-         put(rslt, (ipaths[i] || sep || tab(k)))
-      else
-         put(rslt, (ipaths[i] || sep || tab(0)))
+      tab(upto(':') + 1)
+      every put(rslt, iconc_srcfile(ipaths[i], pkgfiles(tab(find("(") | 0)\1)))
       }
 
    return rslt
+end
+
+#
+# iconc_srcfile(dir, name): the source file name from the class
+# database in dir.  The database may sit in a build directory while
+# the sources stay in the source tree, so look along the link path
+# when the file is not beside the database.
+#
+procedure iconc_srcfile(dir, name)
+   local f, d
+   f := dir || PATHCHAR || name
+   if close(open(f)) then return f
+   every d := !lpaths_get() do
+      if close(open(d || PATHCHAR || name)) then
+         return d || PATHCHAR || name
+   return f
 end
 
 procedure iconc_yyparse(fname, tmplist)
@@ -389,6 +402,52 @@ procedure unicon_usage(continue_flag)
    f(msg)
 end
 
+# plainname(s): the file name s without its directory
+procedure plainname(s)
+   local i
+   every i := upto('/\\', s)
+   return s[\i+1:0] | s
+end
+
+#
+# output_option(argv): the last -o value before any -x, read before the
+# sources are translated, so that -c -o names the ucode wherever -o is
+# on the command line
+#
+procedure output_option(argv)
+   local i, o
+   i := 0
+   while (i +:= 1) <= *argv do {
+      if argv[i] == "-o" then
+         o := argv[i +:= 1]
+      else if argv[i] == ("-e" | "-log" | "-I" | "-L" | "-v") then
+         i +:= 1
+      else if argv[i] == "-x" then
+         break
+      }
+   return \o
+end
+
+#
+# source_count(argv): the number of source files named on the command
+# line, before any -x
+#
+procedure source_count(argv)
+   local i, n
+   n := 0
+   i := 0
+   while (i +:= 1) <= *argv do {
+      if argv[i] == ("-o" | "-e" | "-log" | "-I" | "-L" | "-v") then
+         i +:= 1
+      else if argv[i] == "-x" then
+         break
+      else if not (argv[i][1] == "-" & *argv[i] > 1) &
+            not (map(argv[i])[-2:0] == ".u" | map(argv[i])[-3:0] == (".u1" | ".u2")) then
+         n +:= 1
+      }
+   return n
+end
+
 procedure unicon_help()
    unicon_usage(1)
    every iwrite ( ! [
@@ -403,6 +462,8 @@ procedure unicon_help()
    "   -fs         : prevent removal of unreferenced declarations",
    "   -G          : generate graphics (wiconx) executable",
    "   -M          : report error message to the authorities",
+   "   -MM         : write make rules for the ucode of each file, translate nothing",
+   "   -N          : record source file names without their directories",
    "   -o ofile    : generate executable named ofile",
    "   -O          : optimize (under construction)",
    "   -s          : work silently",
@@ -504,9 +565,11 @@ procedure unicon(argv)
    local tmpfnames, tmpopt, skip, parseonly,
       EmptyNode, N_Empty, i, thepath, tmp_s, ucodefile,
       cmd, wilog, flog2, locallinks, localimports, k,
-      files, n, local_name, v, mw_tmpname, rv, pe
+      files, n, local_name, v, mw_tmpname, rv, pe, srcpath
 
    fset:='s'  # doing -fs by default now
+   plainnames := ofilename := dbname := depsonly := &null
+   deplist := []
 # before initialize, set global option vars:
    comp := 0
    every !argv ?
@@ -518,6 +581,7 @@ procedure unicon(argv)
           "n" : ="ofs" & fset --:= "s" # -nofs, remove s
           }
    if \iconc then iconc_cmdline_classes(argv)
+   ofilename := output_option(argv)
 
 
    initialize()
@@ -603,6 +667,7 @@ procedure unicon(argv)
                "-o"      : {
                   if (i=1) | (argv[i-1] ~=== "-o") then {
                      exename := " -o " || quotes(argv[i+1]) || " "
+                     ofilename := argv[i+1]
                      argv[i+1] := "-o"
                      }
                   }
@@ -647,6 +712,8 @@ procedure unicon(argv)
 
                "-nofs": no_iconc_fs := 1
                "-M" : merrflag := 1
+               "-MM" : depsonly := parseonly := 1
+               "-N" : plainnames := 1
                "-r" : returnErrorsFlag := 1
                "-h" | "-help" | "--help" | "-?": unicon_help()
                "-printAST" | "-printast" : printAST := 1 # global defined in unigram.y
@@ -671,6 +738,14 @@ procedure unicon(argv)
          else {
             # we are gonna translate, and if we link, we remove the .u
             ucodefile := basename(yyfilename, ".icn") || ".u"
+            # -c -o names the ucode, and the class database goes beside
+            # it; with more than one source file -o is ignored, as it
+            # always was
+            if comp = -1 & \ofilename & /iconc & source_count(argv) = 1 then {
+               ucodefile := ofilename
+               envdir := ("" ~== preproc_dirname(ofilename))
+               dbname := basename(ofilename, ".u") || ".icn"
+               }
             linkline ||:= " " || quotes(ucodefile)
             /translateducode := []
             put(translateducode, ucodefile)
@@ -681,14 +756,26 @@ procedure unicon(argv)
             }
 
          outfilename := yyfilename
+         # With -N, the file is read from its path, and from here on it
+         # goes by its name alone: in ucode, &file and messages.
+         srcpath := yyfilename
+         if \plainnames then
+            yyfilename := plainname(yyfilename)
          yyin := ""
-         every yyin ||:= preprocessor(yyfilename, uni_predefs) do yyin ||:= "\n"
+         if \depsonly then preproc_deps := []
+         every yyin ||:= preprocessor(srcpath, uni_predefs, yyfilename) do
+            yyin ||:= "\n"
          if preproc_err_count > 0 then {
             # only this file's errors: they are in front of earlier ones
             every pe := parsingErrors[1 to preproc_err_count] do {
                write(&errout, pe.errorMessage)
                }
             istop()     # force error exit (abruptly)
+            }
+         if \depsonly then {
+            deps_scan(srcpath, ucodefile)
+            reinitialize()
+            next
             }
          yylex_reinit()
          cmd := selecticont()
@@ -697,6 +784,8 @@ procedure unicon(argv)
             cmd ||:= " -l "|| wilog
             }
          cmd ||:= " -c "||icontopt||" -O "|| quotes(yyfilename) ||" "
+         if \dbname then
+            cmd ||:= "-o " || quotes(ofilename) || " "
          if /yydbg then {
             tmpname := tempname("uni",,,5)
             yyout := open(tmpname, "w") |
@@ -753,6 +842,9 @@ procedure unicon(argv)
    # all files associated with link-refs and import-refs, and yyparse
    # each of said files once.
    #
+   if \depsonly then
+      deps_write()
+
    if \iconc then {
       iconc_import := 1   # suppress writing to uniclass databases
       locallinks := table()

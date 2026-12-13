@@ -1,6 +1,7 @@
 #CFLAGS = -D ORIGINAL_SHA_CODE_NOT_THREAD_SAFE -D USE_32BIT_ONLY
 TOPDIR=../../../..
-include ../../Makedefs
+srcdir ?= .
+include $(srcdir)/../../Makedefs
 
 default:	shatest
 

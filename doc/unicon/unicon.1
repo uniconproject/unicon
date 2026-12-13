@@ -95,6 +95,9 @@ Enable full string invocation.
 .TP
 \fH\-o \fIname\fR
 Name the output file \fIname\fR.
+With \fH\-c\fR and one source file, name its ucode file;
+\fHunicon\fR writes the class database beside it.
+With more than one source file, \fH\-o\fR is ignored.
 .TP
 \fH\-s\fR
 Suppress informative messages.
@@ -125,11 +128,24 @@ Print the version of Unicon and exit.
 .TP 4
 \fH\-features
 Print the features compiled into this implementation of Unicon and exit.
+.TP 4
+\fH\-MM\fR
+Translate nothing, and write a make rule for the ucode of each file
+named: the source, the files it \fH$include\fRs that are not found on
+\fHLPATH\fR, and the ucode of each other file named that declares a
+package it imports or a class it inherits from. Its links and imports
+follow as comments. With \fH\-o\fR the rules go to that file.
+Dependencies through the use of a package's names are not found.
 .PP
 The following additional options are recognized only by \fHunicon\fR and \fHicont\fR:
 .TP 4
 \fH\-B\fR
 Bundle a copy of the iconx VM into the executable.
+.TP 4
+\fH\-N\fR
+Record source file names without their directories, so that
+\fH&file\fR, error messages and trace output name a file the same way
+wherever it was translated from.
 .TP 4
 \fH\-G\fR
 Bundle a graphics-enabled VM (MS Windows)
@@ -229,6 +245,9 @@ The current directory is always searched first, regardless of the value of
 The location of source files
 specified in preprocessor \fH$include\fR directives and in link
 declarations for \fHiconc\fR.
+\fH$include\fR looks for a file in the current directory first, then
+in the directory of the file that holds the \fH$include\fR, then in
+\fHLPATH\fR.
 \fHLPATH\fR is otherwise similar to \fHIPATH\fR.
 .TP
 \fHMSTKSIZE\fR (50000)

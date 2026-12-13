@@ -28,8 +28,8 @@ clean:
 	$(RM) *.u uniclass.dir uniclass.pag uniclass.db
 
 deps:
-	$(UNIDEP) *.icn -f deps.out -nb
+	cd $(srcdir) && $(abspath $(UNIDEP)) *.icn -f deps.out -nb
 
 deps.out: ;
 
-include deps.out
+include $(srcdir)/deps.out

@@ -27,9 +27,18 @@
 
 #define HTBINS 256                      /* number of hash bins */
 
+/* the characters that end the directory part of a file name */
+#if MSDOS
+   #define DirEnd "/:\\"
+#else                                   /* MSDOS */
+   #define DirEnd "/"
+#endif                                  /* MSDOS */
+
 typedef struct fstruct {                /* input file structure */
    struct fstruct *prev;                /* previous file */
-   char *fname;                         /* file name */
+   char *fname;                         /* file name, as messages give it */
+   char *path;                          /* file name it was opened by */
+   char *dir;                           /* directory it was opened from */
    long lno;                            /* line number */
    FILE *fp;                            /* stdio file pointer */
    int m4flag;                          /* nz if preprocessed by m4 */
@@ -74,6 +83,8 @@ static  char *  elsedir (char *s);
 static  char *  endif   (char *s);
 static  char *  errdir  (char *s);
 static  char *  include (char *s);
+static  int     readable (char *s);
+static  int     opened  (char *s);
 static  char *  setline (char *s);
 static  char *  wskip   (char *s);
 static  char *  nskip   (char *s);
@@ -99,6 +110,8 @@ pplist[] = {
    { 0,         0       }};
 
 static infile nofile;                   /* ancestor of all files; all zero */
+
+int pp_plainname = 0;                   /* nz: main file goes by its name alone */
 static infile *curfile;                 /* pointer to current entry */
 
 static buffer *bstack;                  /* stack of pending buffers */
@@ -164,11 +177,10 @@ static int ppopen(char *fname, int m4)
    FILE *f;
    infile *fs;
 
-   for (fs = curfile; fs->fname != NULL; fs = fs->prev)
-      if (strcmp(fname, fs->fname) == 0) {
-         pfatal("circular include", fname);     /* issue error message */
-         return 1;                              /* treat as success */
-         }
+   if (opened(fname)) {
+      pfatal("circular include", fname);        /* issue error message */
+      return 1;                                 /* treat as success */
+      }
    if (m4)
       f = m4pipe(fname);
    else if (curfile == &nofile && strcmp(fname, "-") == 0) { /* 1st file only */
@@ -184,6 +196,17 @@ static int ppopen(char *fname, int m4)
    fs->prev = curfile;
    fs->fp = f;
    fs->fname = salloc(fname);
+   fs->path = salloc(fname);
+   fs->dir = salloc(fname);
+   {
+   char *p, *q = fs->dir;               /* keep up to the last separator */
+   for (p = fs->dir; *p; p++)
+      if (strchr(DirEnd, *p))
+         q = p + 1;
+   *q = '\0';
+   if (pp_plainname && curfile == &nofile)
+      strcpy(fs->fname, fname + (q - fs->dir));
+   }
    fs->lno = 0;
    fs->m4flag = m4;
    fs->ifdepth = ifdepth;
@@ -380,6 +403,8 @@ int ppch()
             fclose(fs->fp);             /* close current file */
 
          free((char *)fs->fname);
+         free((char *)fs->path);
+         free((char *)fs->dir);
          free((char *)fs);
          if (curfile == &nofile)        /* if at outer level, return EOF */
             return EOF;
@@ -589,6 +614,31 @@ static char *undef(char *s)
    }
 
 /*
+ * readable(s) -- is s a file that can be opened for reading?
+ */
+static int readable(char *s)
+   {
+   FILE *f = fopen(s, ReadText);
+   if (f == NULL)
+      return 0;
+   fclose(f);
+   return 1;
+   }
+
+/*
+ * opened(s) -- is s the file being read, or one that includes it?
+ */
+static int opened(char *s)
+   {
+   infile *fs;
+
+   for (fs = curfile; fs->fname != NULL; fs = fs->prev)
+      if (strcmp(s, fs->path) == 0)
+         return 1;
+   return 0;
+   }
+
+/*
  * include(s) -- handle $include directive.
  */
 static char *include(char *s)
@@ -601,6 +651,21 @@ static char *include(char *s)
       return "$include: invalid file name";
    if (*wskip(s) != '\0')
       return "$include: too many arguments";
+   /*
+    * Search the current directory, the directory of the including file,
+    * then LPATH. A file that includes a file of its own name finds it
+    * on LPATH, not itself beside it.
+    */
+   if (!readable(fname) && curfile->dir[0] != '\0' &&
+         strlen(curfile->dir) + strlen(fname) < MaxFileName) {
+      strcpy(fullpath, curfile->dir);
+      strcat(fullpath, fname);
+      if (!opened(fullpath) && readable(fullpath)) {
+         if (!ppopen(fullpath, 0))
+            pfatal("cannot open", fname);
+         return NULL;
+         }
+      }
    if (!pathfind(fullpath, lpath, fname, (char *)NULL) || !ppopen(fullpath, 0))
       pfatal("cannot open", fname);
    return NULL;

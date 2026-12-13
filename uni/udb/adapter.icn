@@ -126,7 +126,10 @@ class Adapter(
             put_cmdQueue("dir args " || dir)
       }
 
-      if procs := pathfind("udb") then {
+      # Out of tree, the library sources are in the source tree.
+      if procs := (&features ? (="Sources at " & tab(0))) then
+         put_cmdQueue("dir args " || procs || "/ipl/procs")
+      else if procs := pathfind("udb") then {
          procs ? procs := tab(findre("unicon") + 6)
          procs ||:= "/ipl/procs"
          put_cmdQueue("dir args " || procs)

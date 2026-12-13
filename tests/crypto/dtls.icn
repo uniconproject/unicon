@@ -7,7 +7,8 @@ procedure main()
 
    # Missing key: fail inside create_ssl_context for the DTLS client path.
    f := open("127.0.0.1:1", "nue",
-             "cert=data/client.crt", "key=data/missing.key",
+             "cert=" || test_srcdir() || "data/client.crt",
+             "key=" || test_srcdir() || "data/missing.key",
              "verifyPeer=no")
    if \f then {
       write("ctx:unexpected-success")
@@ -17,4 +18,9 @@ procedure main()
       write("dtls-ctx:ok")
    else
       write("dtls-ctx:fail")
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

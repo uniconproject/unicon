@@ -14,20 +14,20 @@ PROGRAM = uflex$(EXE)
 all: $(PROGRAM)
 
 $(PROGRAM): flexgram.u main.u uflex-lex.u ulexskel.u uflexskel.u automata.u tree.u convert.u automatadfa.u ulpp.icn
-	$(UNICON) -s -o uflex flexgram.u main.u uflex-lex.u ulexskel.u uflexskel.u automata.u tree.u convert.u automatadfa.u ulpp.icn
+	$(UNICON) -s -o uflex $^
 	@$(CP) $(PROGRAM) ../../bin/
 
 tst:
 	@cd test; $(MAKE)
 
 flexgram.icn flexgram_tab.icn: flexgram.y
-	$(IYACC) -i -d flexgram.y
+	$(IYACC) -i -d -b flexgram $<
 
 nfa2dfa: nfa2dfa.icn nfa2dfa.icn
-	$(UNICON) -s -o nfa2dfa nfa2dfa.icn
+	$(UNICON) -s -o nfa2dfa $<
 
 dfa2auto: dfa2auto.icn dfa2auto.icn ulexskel.icn
-	$(UNICON) -s -o dfa2auto dfa2auto.icn ulexskel.u
+	$(UNICON) -s -o dfa2auto $< ulexskel.u
 
 convert.u: convert.icn flexgram_tab.icn
 

@@ -50,6 +50,13 @@
 # 'T1/phvb/bx/n' and 'T1/phvb/m/n' are is missing.
 #
 
+# Out of tree, srcdir is the source directory: pdflatex runs there, so
+# that the sources find their files and images by their relative names,
+# and writes its output into this directory.
+srcdir ?= .
+LATEX = cd $(srcdir) && pdflatex -output-directory=$(CURDIR)
+IDXGEN = $(abspath ../../uni/progs/idxGen)
+
 P1= p1-intro.tex p1-iconOverview.tex p1-organization.tex p1-values.tex p1-strings-csets.tex p1-lists.tex p1-sets-tables.tex p1-interpreter.tex p1-exprEval.tex p1-procs-coexprs.tex p1-records-classes.tex p1-storage.tex p1-runTime.tex
 KW=kw/figure3-2.png kw/figure4-6.png
 P2=p2-preface.tex p2-compiler.tex p2-transModel.tex p2-typeTheory.tex p2-liveness.tex p2-overview.tex p2-iconcOrg.tex p2-typeInfer.tex p2-codeGen.tex p2-ctrlflow.tex p2-invoke.tex p2-codePerform.tex p2-futureWork.tex p2-space.tex p2-iconcOpt.tex $(KW)
@@ -58,7 +65,7 @@ P4=appA.tex appB.tex appC.tex appD.tex app-projects.tex app-solutions.tex app-rt
 SRC=ib.tex intro.tex preface.tex $(P1) $(P2) $(P3) $(P4) references.tex gnudoclicence.tex idxterms.xml index-xref.tex
 
 ib.pdf: $(SRC) ib.ind
-	pdflatex ib.tex
+	$(LATEX) ib.tex
 
 publish: ib.pdf
 	scp ib.pdf web.sf.net:/home/project-web/unicon/htdocs/book/ib.pdf
@@ -77,7 +84,7 @@ nightly: ib.pdf
 index: ib.ind
 
 ib.ind: idxtmp $(SRC)
-	../../uni/progs/idxGen -Dir idxtmp/ib -wait 60 -float *.tex
+	cd $(srcdir) && $(IDXGEN) -Dir $(CURDIR)/idxtmp/ib -wait 60 -float *.tex
 # Suppress the output from the two pdflatex commands in idxtmp
 # Also ignore errors (because the error messages are also swallowed).
 # Any errors will be seen when the final pdflatex command (above) is executed.
@@ -90,12 +97,12 @@ ib.ind: idxtmp $(SRC)
 
 idxtmp:
 	test ! -d idxtmp && mkdir idxtmp
-	(cd ..; tar -c -f - --exclude '*idxtmp*' *.sty ib/* ) | (cd idxtmp; tar -x -f - )
+	(cd $(srcdir)/..; tar -c -f - --exclude '*idxtmp*' *.sty ib/* ) | (cd idxtmp; tar -x -f - )
 
 
 # Temporary development aid: Just run idxGen with maximum output
 indexrun:
-	../../uni/progs/idxGen -V -Dir idxtmp/ib -wait 30  -float *.tex
+	cd $(srcdir) && $(IDXGEN) -V -Dir $(CURDIR)/idxtmp/ib -wait 30  -float *.tex
 
 Clean clean:
 	rm -f *.aux *.log ib.ind

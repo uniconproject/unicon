@@ -1,3 +1,4 @@
+srcdir ?= .
 #
 # OpenGL 3D tests, on X11 with a display or xvfb-run, as for ../graphics.
 # SDL graphics on Linux runs them the same way, through SDL's X11 video
@@ -11,7 +12,7 @@
 # Other builds skip the suite.
 #
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -91,12 +92,12 @@ endif
 # Test must be the first goal so `make -C opengl` runs the suite.
 Test: DoTest
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 $(GL3DTESTS): glsnap.u
 
 glsnap.u: glsnap.icn
-	@$(UCI) $(UFLAGS) -c glsnap.icn >/dev/null 2>&1
+	@$(UCI) $(UFLAGS) -c $< >/dev/null 2>&1
 
 # After the normal run. With only glsnap.u here, make -j would compile,
 # run, and delete these same programs at the same time as the first run.

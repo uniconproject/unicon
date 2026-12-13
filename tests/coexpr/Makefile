@@ -1,7 +1,8 @@
+srcdir ?= .
 #  Makefile for testing Unicon coexpressions
 
 BIN=../../bin
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 #
 # for verbose progress, run as:
@@ -10,7 +11,7 @@ include ../Makedefs
 # Verbose=1 $(MAKE) -e [target ...]
 #
 
-#TARGETS=$(patsubst %.icn,%,$(wildcard *.icn))
+#TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 #IGNORE=$(COTST)
 # ^ skipped.
 TARGETS= moveco co cobench stressCo stressCollectCo
@@ -22,7 +23,7 @@ Uniconc :
 	Verbose=1 UC="$(UCC)" $(MAKE) -e Test
 
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 #icont Icont Test-icont :
 #	SKIP=stressCollectCo IC=$(BIN)/icont sh Test-icon $(COTST)

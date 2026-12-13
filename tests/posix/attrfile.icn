@@ -5,7 +5,7 @@
 #
 procedure main()
    local f, s
-   f := open("attrfile.icn") | stop("cannot read attrfile.icn")
+   f := open(test_srcdir() || "attrfile.icn") | stop("cannot read attrfile.icn")
    &error := -1
    every s := "foo=1" | "foo" | "tty" | "binary" do
       Attrib(f, s) | write(s, ": error ", &errornumber, " ", image(&errorvalue))
@@ -17,4 +17,9 @@ procedure main()
    Attrib(f, []) | write("a list: error ", &errornumber)
    write("binary=no: ", Attrib(f, "binary=no"))
    close(f)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

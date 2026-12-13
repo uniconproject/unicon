@@ -1,11 +1,16 @@
 TOPDIR = ../..
+# The four directories do not use one another, and each copies ucode of
+# its own here.
+UNI_PARALLEL=1
 UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
-all:
-	$(MAKE) Cfun
-	cd ../procs; $(MAKE)
-	cd ../gprocs; $(MAKE)
-	cd ../mprocs; $(MAKE)
+
+.PHONY: all Cfun procs gprocs mprocs
+
+all: Cfun procs gprocs mprocs
+
+procs gprocs mprocs:
+	$(MAKE) -C ../$@
 
 # CFUNCTARGET is "windows" / "disabled" when the shared lib is not built; only
 # copy artifacts when they exist (avoids noisy ignored cp errors on Windows).

@@ -85,6 +85,12 @@ endif
 
 # force Iconx to always build first (shared runtime tree with compiler RTL).
 Iconc: Common Iconx
+	$(MAKE) Iconc-only
+
+# The compiler without Common and Iconx, for a make that has built them.
+# The top-level make runs this beside ipl and uni, which are using icont
+# and iconx by then, so it must not go through their makes again.
+Iconc-only:
 	$(RM) iconc/*.$(O)
 	$(RM) common/doincl$(EXE)
 	$(MAKE) -C runtime comp_all_uniconc
@@ -101,7 +107,7 @@ FreshIconc:
 	$(MAKE) -C iconc
 	$(MAKE) -C common doincl
 
-.PHONY: Common Icont Iconx Iconc Clean Pure tp gdbm gdbm-headers iyacc libs \
+.PHONY: Common Icont Iconx Iconc Iconc-only Clean Pure tp gdbm gdbm-headers iyacc libs \
 	Wiconx wiconx wuniconx Wicont wicont wunicont
 
 clean Clean:
@@ -128,7 +134,7 @@ Pure: Clean
 
 
 # force full runtime system rebuild
-	touch h/define.h
+	if test "$(srcdir)" = "."; then touch h/define.h; fi
 
 
 #  The following entry forces rebuilding of everthing from first-generation

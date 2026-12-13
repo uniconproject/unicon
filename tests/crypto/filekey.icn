@@ -6,7 +6,7 @@ procedure main()
    local ky, cipher, ciphertext, plaintext
 
    # Path form of mode "e" loads raw key bytes from the file.
-   ky := open("data/aes.key", "e", "keypass=unused") |
+   ky := open(test_srcdir() || "data/aes.key", "e", "keypass=unused") |
       stop("open aes.key failed: ", &errortext)
    write("type=", ky["type"])
 
@@ -26,4 +26,9 @@ procedure main()
 
    close(cipher)
    close(ky)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

@@ -28,6 +28,7 @@ char *java_semantic_type;/*rwj -- for Java!*/
 
 char *symbol_prefix;
 char *file_prefix = "y";
+static char bflag;      /* -b given: it also names the Unicon output */
 char *java_class_name = "parser";/*rwj*/
 char *java_extend_name = "Thread";/*rwj*/
 char *myname = "yacc";
@@ -149,7 +150,7 @@ void usage(void)
      "      [-s java_semantic_type] [-f class_name] filename\n", myname);
 */
     fprintf(stderr,
-     "usage: %s [--help] [-d[d]] [-ilrtv] [-p symbol_prefix] filename\n", myname);
+     "usage: %s [--help] [-d[d]] [-ilrtv] [-b file_prefix] [-p symbol_prefix] filename\n", myname);
 
     exit(1);
 }
@@ -164,6 +165,7 @@ void help(void)
            "\n   %s [-d[d]] [-ilrtv] [-p symbol_prefix] filename\n", myname);
    fprintf(stderr, "\ntakes in a filename.y grammar and writes a filename.icn parser\n");
    fprintf(stderr, "\nOptions:\n\n");
+   fprintf(stderr, "   -b file_prefix    name the output file_prefix.icn, not filename.icn\n");
    fprintf(stderr, "   -d                write a filename_tab.icn include file w/ token $define's\n");
    fprintf(stderr, "   -dd               produce java compatible object definitions\n");
    fprintf(stderr, "   -i                generate Icon/Unicon (default)\n");
@@ -202,6 +204,7 @@ void getargs(int argc,char **argv)
             goto no_more_options;
 
         case 'b':
+            bflag = 1;
             if (*++s)
                  file_prefix = s;
             else if (++i < argc)
@@ -408,11 +411,13 @@ void create_file_names(void)
 
     else if (iflag)
       {
-        len = lastdot(input_file_name);
+        /* x.y gives x.icn beside it, or with -b, prefix.icn */
+        char *base = bflag ? file_prefix : input_file_name;
+        len = bflag ? strlen(file_prefix) : lastdot(input_file_name);
 
         output_file_name = MALLOC(len + 5);/*for '.icn\0' */
         if (output_file_name == 0) no_space();
-        strncpy(output_file_name, input_file_name, len);
+        strncpy(output_file_name, base, len);
         strcpy(output_file_name + len, ICON_OUTPUT_SUFFIX);
       }
 
@@ -441,11 +446,12 @@ void create_file_names(void)
     {
         if (iflag)
         {
+            char *base = bflag ? file_prefix : input_file_name;
             defines_file_name = MALLOC(len + 11);
             if (defines_file_name == 0)
               no_space();
-            len = lastdot(input_file_name);
-            strncpy(defines_file_name, input_file_name, len);
+            len = bflag ? strlen(file_prefix) : lastdot(input_file_name);
+            strncpy(defines_file_name, base, len);
             strcpy(defines_file_name + len, "_tab" ICON_OUTPUT_SUFFIX);
         }
         else

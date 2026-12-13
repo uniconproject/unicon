@@ -82,7 +82,7 @@ libgdbm.a: CP_HEADERS $(OBJS)
 
 CP_HEADERS: gdbm.h ndbm.h
 	$(CP) gdbm.h ../../rt/include/
-	$(CP) ndbm.h ../../rt/include/
+	$(CP) $(srcdir)/ndbm.h ../../rt/include/
 
 # Substitute what upstream configure would put into gdbm.h.
 gdbm.h: gdbm.h.in Makefile

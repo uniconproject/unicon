@@ -2282,6 +2282,7 @@ int usdl_poll(struct usdl_event *ev)
 #include <CoreFoundation/CoreFoundation.h>
 #endif
 #ifdef _WIN32
+#include <windows.h>                    /* mmsystem.h needs its types */
 #include <mmsystem.h>
 #endif
 

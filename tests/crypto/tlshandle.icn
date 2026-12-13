@@ -6,8 +6,10 @@
 procedure main()
    local certh, keyh, f
 
-   certh := open("data/client.crt", "e") | stop("open cert: ", &errortext)
-   keyh := open("data/client.key", "e") | stop("open key: ", &errortext)
+   certh := open(test_srcdir() || "data/client.crt", "e") |
+      stop("open cert: ", &errortext)
+   keyh := open(test_srcdir() || "data/client.key", "e") |
+      stop("open key: ", &errortext)
    write("cert type=", certh["type"])
    write("key type=", keyh["type"])
 
@@ -35,4 +37,9 @@ procedure main()
 
    close(certh)
    close(keyh)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

@@ -18,13 +18,45 @@ TESTS=general posix thread pattern mt unicon coexpr lib crypto ulsp udb graphics
 
 default: Test
 
-Test: Hdr
-	@for dir in $(TESTS); do \
-	  t0=$$(date +%s); \
-	  $(MAKE) -C $$dir; \
-	  t1=$$(date +%s); \
-	  echo $$((t1 - t0)) > $$dir/.suite_duration; \
-	done
+#  Suites run side by side, TEST_JOBS at a time: by default one for each
+#  CPU core that "unicon -features" reports. "make -j N Test" runs N at
+#  a time instead, and "make Test TEST_JOBS=1" one after another.  The
+#  tests of one suite always run one at a time (see Makefile.test).
+#
+#  Each suite writes to its .suite_log.  The logs are shown in suite
+#  order, line by line as they grow, so the output reads as it does when
+#  the suites run one after another.
+Test: SUITE_GOAL=
+all: SUITE_GOAL=all
+
+#  The longest suites, started first so that they do not wait for a free
+#  slot behind the short ones.
+LONGEST=ulsp posix
+
+Test all: Hdr
+	@rm -f $(TESTS:%=%/.suite_duration) $(TESTS:%=%/.suite_log)
+	@case " $(MAKEFLAGS)" in \
+	*" -j"*|*jobserver*) j=;; \
+	*) j="$(TEST_JOBS)"; \
+	   [ -n "$$j" ] || j=`$(UC) -features 2>/dev/null | tr -d '\r' | sed -n 's/^CPU cores \([0-9][0-9]*\).*/\1/p'`; \
+	   j=-j$${j:-1};; \
+	esac; \
+	$(MAKE) $$j SUITE_GOAL=$(SUITE_GOAL) $(LONGEST) $(TESTS) & \
+	suites=$$!; \
+	for dir in $(TESTS); do \
+	  n=0; \
+	  while :; do \
+	    last=; \
+	    if [ -f $$dir/.suite_duration ] || ! kill -0 $$suites 2>/dev/null; then last=1; fi; \
+	    if [ -f $$dir/.suite_log ]; then \
+	      m=$$(($$(wc -l < $$dir/.suite_log))); \
+	      if [ $$m -gt $$n ]; then sed -n "$$((n + 1)),$${m}p" $$dir/.suite_log; n=$$m; fi; \
+	    fi; \
+	    if [ -n "$$last" ]; then break; fi; \
+	    sleep 1; \
+	  done; \
+	done; \
+	wait
 	@echo ""
 	@echo "Test Suite   P   F   S   Time   Result"
 	@echo "==========  === === ===  ======  ================================================================"
@@ -34,21 +66,17 @@ Test: Hdr
 	@$(MAKE) -s aggregate-summary
 	@echo ""
 
-all: Hdr
-	@for dir in $(TESTS); do \
-	  t0=$$(date +%s); \
-	  $(MAKE) -C $$dir all; \
-	  t1=$$(date +%s); \
-	  echo $$((t1 - t0)) > $$dir/.suite_duration; \
-	done
-	@echo ""
-	@echo "Test Suite   P   F   S   Time   Result"
-	@echo "==========  === === ===  ======  ================================================================"
-	@for dir in $(TESTS); do \
-	$(MAKE) -C $$dir Summary; \
-	done
-	@$(MAKE) -s aggregate-summary
-	@echo ""
+# One suite, its time in .suite_duration, which also says it is done.
+$(TESTS):
+	@t0=$$(date +%s); \
+	$(MAKE) -C $@ $(SUITE_GOAL) > $@/.suite_log 2>&1; \
+	t1=$$(date +%s); \
+	echo $$((t1 - t0)) > $@/.suite_duration
+
+# Without a display each graphics and opengl test starts an Xvfb of its
+# own with "xvfb-run -a", which can pick a display number another one is
+# just taking. So the two suites do not run at the same time.
+opengl: graphics
 
 # Performance micro-benchmarks; not part of Test.  See perf/README.
 Perf:
@@ -188,4 +216,4 @@ clean Clean Pure:
 		-cd lib &&	$(MAKE) Clean
 		-cd crypto &&	$(MAKE) Clean
 		-cd ulsp &&	$(MAKE) Clean
-		-for d in $(TESTS); do rm -f $$d/.suite_duration; done
+		-for d in $(TESTS); do rm -f $$d/.suite_duration $$d/.suite_log; done

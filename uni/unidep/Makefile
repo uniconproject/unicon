@@ -12,7 +12,7 @@ clean:
 	$(RM) unidep$(EXE) *.u uniclass.dir uniclass.pag uniclass.db
 
 deps:
-	$(UNIDEP) *.icn -f deps.out -nb
+	cd $(srcdir) && $(abspath $(UNIDEP)) *.icn -f deps.out -nb
 
 deps.out: ;
 
@@ -23,4 +23,4 @@ unidep$(EXE): $(UFILES)
 %.u: %.icn
 	$(UNICON) $(UFLAGS) -c $<
 
-include deps.out
+include $(srcdir)/deps.out

@@ -5,12 +5,12 @@ AUTO_H = $(UNICON_TOP_BUILDDIR)/src/h/auto.h
 
 export PATH:=$(BIN):$(PATH)
 
-U= unicon.u unigram.u unilex.u tree.u preproce.u idol.u unix.u tokens.u yyerror.u main.u cfy.u ca.u nocc.u
+U= unicon.u unigram.u unilex.u tree.u preproce.u idol.u unix.u tokens.u yyerror.u main.u cfy.u ca.u deps.u nocc.u
 
 # Don't delete unigram.u and idol.u, needed for bootstrapping
-UDEL= unicon.u unilex.u tree.u preproce.u unix.u tokens.u yyerror.u main.u cfy.u ca.u nocc.u
+UDEL= unicon.u unilex.u tree.u preproce.u unix.u tokens.u yyerror.u main.u cfy.u ca.u deps.u nocc.u
 
-UCFILES= unicon.icn unigram.icn unilex.icn tree.icn preproce.icn idol.u unix.icn tokens.icn yyerror.icn main.icn cfy.icn ca.icn
+UCFILES= unicon.icn unigram.icn unilex.icn tree.icn preproce.icn idol.u unix.icn tokens.icn yyerror.icn main.icn cfy.icn ca.icn deps.icn
 
 # Files from this dir that (for now) we copy into lib/ for use by external
 # programs.  Long term, need to reconcile with or replace by stuff in parser/
@@ -18,21 +18,21 @@ LIBFILES= ../lib/unilex.u ../lib/tree.u ../lib/preproce.u
 
 all: unicon $(WUNICONTARGET)
 unicon $(UNICONEXE): nocc.icn $(U) $(LIBFILES)
-	$(ICONT) $(U)
+	$(ICONT) -o unicon$(EXE) $(filter-out ../lib/%,$(filter %.u,$^))
 	$(CP) unicon$(EXE) $(BIN)
 
 # A windows-specific build option
 wunicon $(WUNICONEXE): nocc.icn $(U)
-	$(ICONT) -G -o wunicon$(EXE) $(U)
+	$(ICONT) -G -o wunicon$(EXE) $(filter %.u,$^)
 	$(CP) wunicon$(EXE) $(BIN)
 
 %.u: %.icn
 
 unicon.u : unicon.icn
-	$(ICONT) $(UFLAGS) -c unicon
+	$(ICONT) $(UFLAGS) -c $<
 
 nocc.u : nocc.icn nocchelper$(EXE)
-	$(ICONT) $(UFLAGS) -c nocc
+	$(ICONT) $(UFLAGS) -c $<
 
 nocc.icn : nocchelper$(EXE)
 	./nocchelper$(EXE) > nocc.icn
@@ -45,31 +45,34 @@ nocchelper$(EXE) : nocchelper.c
 	$(CP) unilex.u ../lib
 
 unilex.u : unilex.icn ytab_h.icn
-	$(ICONT) $(UFLAGS) -c unilex
+	$(ICONT) $(UFLAGS) -c $<
 
 main.u: main.icn
-	$(ICONT) $(UFLAGS) -c main
+	$(ICONT) $(UFLAGS) -c $<
 
 ../lib/tree.u: tree.u
 	$(CP) tree.u ../lib
 
 tree.u : tree.icn
-	$(ICONT) $(UFLAGS) -c tree
+	$(ICONT) $(UFLAGS) -c $<
 
 tokens.u : tokens.icn ytab_h.icn
-	$(ICONT) $(UFLAGS) -c tokens
+	$(ICONT) $(UFLAGS) -c $<
 
 ../lib/preproce.u: preproce.u
 	$(CP) preproce.u ../lib
 
 preproce.u : preproce.icn
-	$(ICONT) $(UFLAGS) -c preproce
+	$(ICONT) $(UFLAGS) -c $<
 
 cfy.u : cfy.icn
-	$(ICONT) $(UFLAGS) -c cfy
+	$(ICONT) $(UFLAGS) -c $<
 
 ca.u : ca.icn
-	$(ICONT) $(UFLAGS) -c ca
+	$(ICONT) $(UFLAGS) -c $<
+
+deps.u : deps.icn ytab_h.icn
+	$(ICONT) $(UFLAGS) -c $<
 
 # Commented out to avoid bootstrap problem.
 # Uncomment if you modify unigram.y/unigram.icn
@@ -98,14 +101,14 @@ ca.u : ca.icn
 #	./merr -u unicon
 
 yyerror.u: yyerror.icn
-	$(ICONT) -c yyerror
+	$(ICONT) -c $<
 
 # Uncomment if you modify idol.icn
 #idol.u: idol.icn
 #	$(UNICON) -c idol
 
 unix.u: unix.icn
-	$(ICONT) $(UFLAGS) -c unix
+	$(ICONT) $(UFLAGS) -c $<
 
 #
 # Don't clean everything, we need some .u files for bootstrapping.

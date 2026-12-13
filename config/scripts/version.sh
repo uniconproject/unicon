@@ -9,11 +9,20 @@ if [ "x$1" = "xversion"  ]; then
     exit 0
 fi
 
-# cd to top level directory
 SCRIPT_DIR=`dirname "$0"`
+
+# The revision file goes to the build directory, which is the source
+# directory unless UNICON_TOP_BUILDDIR names another one.
+REV_DIR=`cd "${UNICON_TOP_BUILDDIR:-$SCRIPT_DIR/../..}" && pwd`
+REV_FILE=$REV_DIR/src/h/revision.h
+
+# cd to top level directory
 cd $SCRIPT_DIR/../..
 
-REV_FILE=./src/h/revision.h
+# A source tree without git brings its own revision file
+if [ ! -d .git ] && [ ! -f $REV_FILE ] && [ -f ./src/h/revision.h ]; then
+  cp ./src/h/revision.h $REV_FILE
+fi
 
 # If we have .git directory let us assume we are in tree
 if [ -d .git ]; then
@@ -51,7 +60,7 @@ else # not under git revision control
       echo "#define UNICON_VERSION_DATE \"${UNICON_VERSION_DATE}\"" >> $REV_FILE
   fi 
 
-  REPO_REV=`cat src/h/revision.h | sed -n -e 's/^.*REPO_REVISION //p'`
+  REPO_REV=`cat $REV_FILE | sed -n -e 's/^.*REPO_REVISION //p'`
   
 fi
 

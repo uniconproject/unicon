@@ -1,3 +1,4 @@
+srcdir ?= .
 #
 # UDB test makefile
 #
@@ -13,9 +14,17 @@
 # &col and &row are not printed: keyword() aborts without graphics.
 #
 
-include ../Makedefs
+include $(srcdir)/../Makedefs
 
 UDB?=../../bin/udb
+
+# The programs record their source names without directories (-N), and
+# out of tree udb finds the sources through LPATH, absolute because udb
+# does not find a source through a relative path with .. in it.
+UFLAGS=-s -N
+ifneq ($(srcdir),.)
+UDB_ENV=LPATH="$(abspath $(srcdir))"
+endif
 
 CON=$(shell $(UC) -features | grep -o "event monitoring")
 PAT=$(shell $(UC) -features 2>/dev/null | grep -o "pattern type")
@@ -58,7 +67,7 @@ endif
 
 $(filter-out $(SKIP),$(UDBTST)): local
 	-@$E -n "[Testing $@]... "
-	@$(UDB) --line $(PROG) < input/$@.udb 2>&1 | tr -d '\r' | \
+	@$(UDB_ENV) $(UDB) --line $(PROG) < $(srcdir)/input/$@.udb 2>&1 | tr -d '\r' | \
 	sed -e '/UDB Version/d' \
 	    -e '/found [0-9]*-bit icode /d' \
 	    -e 's/: loaded [0-9]* of [0-9]*-bit/: loaded/' \
@@ -70,30 +79,30 @@ $(filter-out $(SKIP),$(UDBTST)): local
 	    -e 's/Total Garbage Collections  = [0-9]* Byte(s)/Total Garbage Collections  = N Byte(s)/' \
 	    -e 's/--String Region = [0-9]* times(s)/--String Region = N times(s)/' \
 	    -e 's/--Block  Region = [0-9]* times(s)/--Block  Region = N times(s)/' \
-	    -e 's/E_Syntax events is : [0-9]*/E_Syntax events is : N/' > local/$@.out || true
-	@diff -wq stand/$@.std local/$@.out >/dev/null; \
+	    -e 's/E_Syntax events is : [0-9]*/E_Syntax events is : N/' $(OUT_FILTER) > local/$@.out || true
+	@diff -wq $(STAND)/$@.std local/$@.out >/dev/null; \
 	if [ $$? -eq 0 ] ; then echo "pass"; \
 	else echo "FAIL"; \
-	diff --suppress-common-lines -wy stand/$@.std local/$@.out > $@.diff; \
+	diff --suppress-common-lines -wy $(STAND)/$@.std local/$@.out > $@.diff; \
 	fi || true
 
 watchme: watchme.icn
-	@$(UC) $(UFLAGS) watchme
+	@$(UC) $(UFLAGS) $<
 
 printme: printme.icn
-	@$(UC) $(UFLAGS) printme
+	@$(UC) $(UFLAGS) $<
 
 prime: foo.icn prime.icn
-	@$(UC) $(UFLAGS) -o $@ foo.icn prime.icn
+	@$(UC) $(UFLAGS) -o $@ $^
 
 scopes: scopepkg.icn scopes.icn
-	@$(UC) $(UFLAGS) -o $@ scopepkg.icn scopes.icn
+	@$(UC) $(UFLAGS) -o $@ $^
 
 Clean : Pure
 
 clean : pure
 
-include ../Makefile.test
+include $(srcdir)/../Makefile.test
 
 # The scripts have no .icn of their own to show beside their diff
 %.report: %.diff

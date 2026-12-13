@@ -1608,7 +1608,8 @@ else
   fi
 fi
 
-# want audio
+# want audio. --enable-audio is satisfied by SDL3 alone, or by OpenAL and
+# ALUT with a decoder.
 if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
   atmp="Audio              :"
   onAudio=0
@@ -1616,8 +1617,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +OpenAL "
     onAudio="1"
   else
-     if test "x$audio" = "xyes" ; then
-        AC_MSG_ERROR("audio requires libopenal-dev")
+     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+        AC_MSG_ERROR("audio requires libsdl3-dev or libopenal-dev")
      fi
     atmp="$atmp -OpenAL "
   fi
@@ -1626,8 +1627,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +alut "
     if test "$onAudio" = 1 ; then onAudio=2 ; fi
   else
-     if test "x$audio" = "xyes" ; then
-        AC_MSG_ERROR("audio requires libalut-dev")
+     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+        AC_MSG_ERROR("audio requires libsdl3-dev or libalut-dev")
      fi
      atmp="$atmp -alut "
   fi
@@ -1666,8 +1667,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp=" + $atmp"
   else
     atmp=" - $atmp"
-    if test "x$audio" = "xyes" ; then
-       AC_MSG_ERROR("audio requires libsmpeg or libogg and libvorbis-dev")
+    if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
+       AC_MSG_ERROR("audio requires libsdl3-dev; otherwise libsmpeg or libogg and libvorbis-dev")
     fi
   fi
 

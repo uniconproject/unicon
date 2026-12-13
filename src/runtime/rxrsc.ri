@@ -1395,7 +1395,7 @@ static void unbind_window(wsp ws, wcp wc)
  */
 int free_window(wsp ws)
    {
-   int last, destroy = 0, haswin = 0;
+   int last, destroy = 0, haswin = 0, r;
 
    winrsc_lock();
    last = (--ws->refcount == 0);
@@ -1437,13 +1437,14 @@ int free_window(wsp ws)
           */
          if (destroy)
             XFlush(ws->display->display);
-         while (1) {
-            winrsc_lock();
-            haswin = (ws->win != (Window) NULL);
-            winrsc_unlock();
-            if (!haswin) break;
-            if (pollevent() == -1) return -1;
-            }
+         r = wait_destroyed(ws);
+         if (r == -1) return -1;
+         /*
+          * No DestroyNotify came.  Another thread that takes it late
+          * still uses ws, so keep ws (and what the event would free)
+          * rather than free it under that thread.
+          */
+         if (r == 0) return 0;
          }
       else {
          /*

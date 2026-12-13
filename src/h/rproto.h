@@ -737,6 +737,7 @@ int checkOpenConsole( FILE *w, char *s );
       void      makeIcon                (wbp w, int x, int y);
       int       translate_key_event     (XKeyEvent *k1, char *s, KeySym *k2);
       int       handle_misc             (wdp display, wbp w);
+      int       wait_destroyed          (wsp ws);
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
       wdp       next_display            (wdp wd);

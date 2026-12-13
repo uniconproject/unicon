@@ -247,7 +247,7 @@ end
 
 procedure iconc_importref_resolve(ref)
    static sep, ipaths
-   local i, k, f, entry, rslt
+   local i, f, entry, rslt
 
    initial {
       sep := PATHCHAR
@@ -283,14 +283,8 @@ procedure iconc_importref_resolve(ref)
    # parse the ndbm entry, adding its files into rslt[]
    #
    entry ? {
-      tab(upto(':'))
-      tab(many(' :'))
-      while put(rslt, iconc_srcfile(ipaths[i], tab(upto(':')))) do
-         tab(many(' :'))
-      if k := find("(") then
-         put(rslt, iconc_srcfile(ipaths[i], tab(k)))
-      else
-         put(rslt, iconc_srcfile(ipaths[i], tab(0)))
+      tab(upto(':') + 1)
+      every put(rslt, iconc_srcfile(ipaths[i], pkgfiles(tab(find("(") | 0)\1)))
       }
 
    return rslt

@@ -201,7 +201,7 @@ class Package : declaration(files, dir, classes)
    method Read(line)
       self$declaration.Read(line)
       self.files := idTaque(":")
-      self.files$parse(line[find(":",line)+1:find("(",line)] | "")
+      every self.files$insert(pkgfiles(line[find(":",line)+1:find("(",line)]\1))
    end
    method size()
       return fields$size()
@@ -235,16 +235,13 @@ class Package : declaration(files, dir, classes)
    # union its files and symbols with this compile, then store once.
    #
    method write_into(f)
-      local s, diskfiles, diskfields, id
+      local s, diskfields, id
       if /name then
          stop("can't write package spec for ", image(name))
       if s := fetch(f, name) then {
          if find(":", s) & find("(", s) then {
-            diskfiles := idTaque(":")
-            diskfiles.parse(s[find(":", s)+1:find("(", s)])
             /files := idTaque(":")
-            every id := diskfiles.foreach() do
-               files.insert(id)
+            every files.insert(pkgfiles(s[find(":", s)+1:find("(", s)]\1))
             }
          if find("(", s) & find(")", s) then {
             diskfields := classFields()
@@ -1481,6 +1478,23 @@ end
 # Otherwise it is the name given, which iconc uses to find the source.
 #
 global plainnames   # -N, in unicon.icn
+
+#
+# pkgfiles(s): the file names in a package's list, which separates them
+# with colons.  The colon after a drive letter (D:/dir/f.icn on MS
+# Windows) is part of a name.
+#
+procedure pkgfiles(s)
+   local name
+   s ? until pos(0) do {
+      tab(many(' \t'))
+      name := trim(tab(upto(':') | 0), ' \t')
+      if *name = 1 & any(&letters, name) & any('/\\', &subject, &pos + 1) then
+         name ||:= move(1) || trim(tab(upto(':') | 0), ' \t')
+      if *name > 0 then suspend name
+      move(1)
+      }
+end
 
 procedure dbfilename(s)
    if \dbname then return dbname

@@ -900,6 +900,24 @@
 #define ATTN_TRAP   4
 
 /*
+ * Before a read or write that might block: let a waiting trap() handler
+ * run first (trap_fd_wait() in rposix.r).  True if it closed file f.
+ * RunWaitingTraps() runs one that is waiting, where a wait for a time
+ * limit got EINTR.
+ */
+#if !COMPILER && UNIX
+#define ReadWaitClosed(f, raw) (read_wait(&(f), raw, NULL) < 0)
+#define ReadWaitClosedFor(f, limit) (read_wait(&(f), 0, &(limit)) < 0)
+#define WriteWaitClosed(f) (write_wait(&(f)) < 0)
+#define RunWaitingTraps() run_waiting_traps()
+#else                                   /* !COMPILER && UNIX */
+#define ReadWaitClosed(f, raw) 0
+#define ReadWaitClosedFor(f, limit) 0
+#define WriteWaitClosed(f) 0
+#define RunWaitingTraps()
+#endif                                  /* !COMPILER && UNIX */
+
+/*
  * Serial numbers.  Every list, set, table, record, pattern and
  * co-expression takes the next number from a counter shared by all
  * threads.  Once threads are running, an atomic add on that one word for

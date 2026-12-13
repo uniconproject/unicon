@@ -133,7 +133,7 @@ int sock_getstrg(register char *buf, int maxi, dptr file)
        */
 #if HAVE_LIBSSL
       if (ssl != NULL) {
-         r = SSL_peek(ssl, buf + p, maxi - p);
+         r = ossl_peek(ssl, buf + p, maxi - p);
          if (r <= 0) {
             if (p > 0 && ssl_eof(ssl, r))
                return p;                /* EOF: hand over what is left */
@@ -156,6 +156,8 @@ int sock_getstrg(register char *buf, int maxi, dptr file)
             return p > 0 ? p : -1;
          set_errortext(1040); /* could use WSAGetLastError() to do better */
 #else                                   /* NT */
+         if (errno == EINTR)
+            continue;                   /* a signal came first */
          if (errno == EAGAIN || errno == EWOULDBLOCK) {
             if (p > 0)
                return sock_wait_line(fd, buf, p);
@@ -194,6 +196,9 @@ int sock_getstrg(register char *buf, int maxi, dptr file)
 #if NT
          if (WSAGetLastError() == WSAESHUTDOWN)
             return p > 0 ? p : -1;
+#else                                   /* NT */
+         if (errno == EINTR)
+            continue;                   /* peek again */
 #endif                                  /* NT */
          set_errortext(1040);
          return sock_fail_line(fd, buf, p);
@@ -379,7 +384,15 @@ int getstrg(register char *buf, int maxi, dptr file)
          }
       }
 #endif                                  /* NT */
-         if ((c = GetcLine(fd)) != '\n') /* consume following \n */
+         do {                           /* consume following \n */
+            errno = 0;
+            c = GetcLine(fd);
+            if (c == EOF && errno == EINTR && ferror(fd))
+               clearerr(fd);            /* a signal broke in: again */
+            else
+               break;
+            } while (1);
+         if (c != '\n')
              ungetc(c, fd);             /* (put back if not \n) */
          break;
          }
@@ -393,6 +406,10 @@ int getstrg(register char *buf, int maxi, dptr file)
          }
       }
 #endif                                  /* NT */
+      if (c == EOF && errno == EINTR && ferror(fd)) {
+         clearerr(fd);                  /* a signal broke in: read again */
+         continue;
+         }
       if (c == EOF) {
 #if NT
          if (ntpipe) {
@@ -518,7 +535,17 @@ word longread(char *s, int width,  word len, FILE *fd)
 #endif                                  /* XWindows || SDLGraphics */
 
    while (len > 0) {
+      errno = 0;
       n = fread(ts, width, (int)((len < MaxIn) ? len : MaxIn), fd);
+      /*
+       * A signal broke into the read.  Haiku does not restart it, even
+       * with SA_RESTART, so read again as other systems do.
+       */
+      if (errno == EINTR && ferror(fd)) {
+         clearerr(fd);
+         if (n <= 0)
+            continue;
+         }
       if (n <= 0) {
 #if NT
          fseek(fd, pos + tally, SEEK_SET);
@@ -1347,8 +1374,29 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
    if(WaitForSingleObject(ptStruct->master_read,waittime) != WAIT_FAILED) {
 #else                                   /* NT */
 
-   if((ret=select(wait_fd,&rd_set,NULL,NULL,timeoutp)) > 0
-      && FD_ISSET(ptStruct->master_fd,&rd_set) ) {
+   /*
+    * select() is never restarted after a signal; wait again for the
+    * time that is left.
+    */
+   {
+   long long deadline = sock_now_ms() + (long long)(waittime / 1000);
+   for (;;) {
+      ret = select(wait_fd,&rd_set,NULL,NULL,timeoutp);
+      if (ret >= 0 || errno != EINTR)
+         break;
+      FD_ZERO(&rd_set);
+      FD_SET(ptStruct->master_fd,&rd_set);
+      if (timeoutp != NULL) {
+         long long left = deadline - sock_now_ms();
+         if (left < 0)
+            left = 0;
+         timeout.tv_sec  = left / 1000;
+         timeout.tv_usec = (left % 1000) * 1000;
+         }
+      }
+   }
+
+   if (ret > 0 && FD_ISSET(ptStruct->master_fd,&rd_set) ) {
 
 #endif                                  /* NT */
 
@@ -1393,10 +1441,11 @@ int ptgetstrt(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
              * EAGAIN means wait for more.  0, or EIO on Linux, means the
              * command has ended and closed its end of the pty.
              */
-            if (bytes_read == 0 || errno != EAGAIN) {
+            if (bytes_read == 0 || (errno != EAGAIN && errno != EINTR)) {
                break;
                }
-            usleep(5000);
+            if (errno == EAGAIN)
+               usleep(5000);
             continue;
 #endif                                  /* NT */
             }
@@ -1548,10 +1597,20 @@ int ptputstr(struct ptstruct *ptStruct, char *buffer, int bufsize)
    else
       return -3; /* invalid output file descriptor - return error */
 
-   if ((sel_ret=select(ptStruct->master_fd+1,NULL,&wd_set,NULL,&timeout)) > 0){
+   while ((sel_ret=select(ptStruct->master_fd+1,NULL,&wd_set,NULL,&timeout))
+          < 0 && errno == EINTR) {
+      FD_ZERO(&wd_set);
+      FD_SET(ptStruct->master_fd,&wd_set);
+      timeout.tv_sec=0L;
+      timeout.tv_usec=0L;
+      }
+   if (sel_ret > 0){
       /* if the file descriptor is ready to write to ... */
       if(FD_ISSET(ptStruct->master_fd,&wd_set)) {
-         if((bytes_written=write(ptStruct->master_fd,buffer,bufsize)) < 0)
+         do {
+            bytes_written=write(ptStruct->master_fd,buffer,bufsize);
+            } while (bytes_written < 0 && errno == EINTR);
+         if(bytes_written < 0)
             ret = -1; /* -1 indicates error writing to file descriptor */
          else
             ret=bytes_written;

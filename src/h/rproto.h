@@ -1143,6 +1143,7 @@ int is_sock_attr                (char *name);
 int sock_getstrg                (char *buf, int maxi, dptr file);
 int sock_pend_take              (int fd, char *buf, int maxi, int line);
 int sock_pend_unread            (int fd, char *s, int n);
+int sock_pend_has               (int fd);
 void sock_putback               (dptr file, char *s, word n);
 int getmodefd                   (int fd, char *mode);
 int getmodenam                  (char *path, char *mode);
@@ -1186,6 +1187,11 @@ void trap_dispatch              (int sig);
 #if !COMPILER
 void run_pending_traps          (void);
 #endif                                  /* !COMPILER */
+#if !COMPILER && UNIX
+int read_wait                   (dptr f, int raw, long *limit);
+int write_wait                  (dptr f);
+void run_waiting_traps          (void);
+#endif                                  /* !COMPILER && UNIX */
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
@@ -1372,6 +1378,7 @@ int ossl_handshake(SSL *ssl, int server, long ms);
 #define TLS_HANDSHAKE_LIMIT 30000  /* ms a "nae" open() waits for a handshake */
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
+int ossl_peek(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);
 void tls_set_servername(SSL *ssl, char *fname);
 int tls_set_verify_host(SSL *ssl, char *fname);

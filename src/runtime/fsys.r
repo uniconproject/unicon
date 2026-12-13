@@ -202,6 +202,7 @@ function{0,1} close(f)
 
 #ifdef PseudoPty
       if (BlkD(f,File)->status & Fs_Pty) {
+         BlkLoc(f)->File.status = 0;
          ptclose(BlkLoc(f)->File.fd.pt);
          return C_integer 0;
          }
@@ -2429,6 +2430,9 @@ function{0,1} read(f)
        if (status & Fs_Socket) {
           StrLen(s) = 0;
           do {
+             /* a waiting trap() handler runs first; s is tended */
+             if (ReadWaitClosed(f, 0))
+                runerr(212, f);
              DEC_NARTHREADS;
              if ((slen = sock_getstrg(sbuf, MaxReadStr, &f)) == -1) {
                 /* EOF is no error; a last line without newline is a line */
@@ -2620,9 +2624,13 @@ function{0,1} read(f)
 /*            struct timeval timeout;
               timeout.tv_sec = 1L;
               timeout.tv_usec = 0L; */
+              /* ptgetstr()'s 10 seconds, less what read_wait() took */
+              long left = 10000;
+              if (ReadWaitClosedFor(f, left))
+                 runerr(212, f);
               DEC_NARTHREADS;
-              if ((slen = ptgetstr(sbuf, MaxReadStr, (struct ptstruct *)fp, 0))
-                == -1){
+              if ((slen = ptgetstrt(sbuf, MaxReadStr, (struct ptstruct *)fp,
+                                    (unsigned long)left * 1000, 0)) == -1){
                  INC_NARTHREADS_CONTROLLED;
                  set_errortext(214);
                  fail;
@@ -2632,12 +2640,16 @@ function{0,1} read(f)
          else
 #endif                                  /* PseudoPty */
 
+         {
+         if (ReadWaitClosed(f, 0))
+            runerr(212, f);
          if ((slen = getstrg(sbuf, MaxReadStr, &f)) == -1) {
 #ifdef PosixFns
             set_syserrortext(errno);
 #endif                                  /* PosixFns */
             fail;
             }
+         }
 
          /*
           * Allocate the string read and make s a descriptor for it.
@@ -2815,8 +2827,12 @@ function{0,1} reads(f,i)
 
 #ifdef PseudoPty
       if (status & Fs_Pty) {
-         struct ptstruct *p = (struct ptstruct *)BlkLoc(f)->File.fd.fp;
-         tended char *s = alcstr(NULL, i);
+         struct ptstruct *p;
+         tended char *s;
+         if (ReadWaitClosed(f, 0))
+            runerr(212, f);
+         p = (struct ptstruct *)BlkLoc(f)->File.fd.fp;
+         s = alcstr(NULL, i);
          DEC_NARTHREADS;
          if ((slen = ptlongread(s, i, p)) == -1) {
             INC_NARTHREADS_CONTROLLED;
@@ -2956,6 +2972,9 @@ function{0,1} reads(f,i)
                   else
                      Maxread = MaxReadStr;
                   }
+               /* not for SSH, read under its lock */
+               if (ReadWaitClosed(f, 0))
+                  runerr(212, f);
                DEC_NARTHREADS;
                if ((slen = sock_getstrg(sbuf, Maxread, &f)) == -1) {
                     /*IntVal(amperErrno) = errno; */
@@ -3104,11 +3123,19 @@ function{0,1} reads(f,i)
           * We do one read(2) call here to avoid interactions with stdio.
           * u_read() counts out around the read itself.
           */
+         if (ReadWaitClosed(f, 1))
+            runerr(212, f);
          if (u_read(&f, i, status, &s) == 0)    /* EOF, or sets errortext */
             fail;
          return s;
       }
 #endif                                  /* PosixFns */
+
+      /*
+       * A waiting trap() handler runs first, before the string is made.
+       */
+      if (ReadWaitClosed(f, 0))
+         runerr(212, f);
 
       /*
        * For now, assume we can read the full number of bytes.

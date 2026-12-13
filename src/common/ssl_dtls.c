@@ -292,17 +292,54 @@ int ossl_shutdown(SSL *ssl)
    return rc;
 }
 
+/*
+ * A signal that interrupts the socket read or write under a TLS call
+ * makes OpenSSL's socket BIO ask to try again: SSL_get_error gives
+ * WANT_READ or WANT_WRITE with errno EINTR.  Call again, as
+ * read() callers do; SSL_write needs the same arguments again.
+ */
+static int ossl_interrupted(SSL *ssl, int rc, int err)
+{
+   int e;
+   if (rc > 0 || err != EINTR)
+      return 0;
+   e = SSL_get_error(ssl, rc);
+   return e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE;
+}
+
 int ossl_read(SSL *ssl, void *buf, int num)
 {
-   int rc;
-   OSSL_CALL(ssl, rc = SSL_read(ssl, buf, num));
+   int rc, err;
+   do {
+      errno = 0;
+      OSSL_CALL(ssl, rc = SSL_read(ssl, buf, num));
+      err = errno;
+      } while (ossl_interrupted(ssl, rc, err));
+   errno = err;
+   return rc;
+}
+
+int ossl_peek(SSL *ssl, void *buf, int num)
+{
+   int rc, err;
+   do {
+      errno = 0;
+      OSSL_CALL(ssl, rc = SSL_peek(ssl, buf, num));
+      err = errno;
+      } while (ossl_interrupted(ssl, rc, err));
+   errno = err;
    return rc;
 }
 
 int ossl_write(SSL *ssl, const void *buf, int num)
 {
-   int rc;
-   OSSL_CALL(ssl, rc = SSL_write(ssl, buf, num));
+   int rc, err;
+   do {
+      errno = 0;
+      OSSL_CALL(ssl, rc = SSL_write(ssl, buf, num));
+      err = errno;
+      } while (ossl_interrupted(ssl, rc, err));
+   errno = err;
    return rc;
 }
 

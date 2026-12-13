@@ -1047,6 +1047,24 @@ int sock_pend_take(int fd, char *buf, int maxi, int line)
  * Put n bytes back in front of any already kept for fd.  Returns 0 if
  * there is no memory for them.
  */
+/*
+ * Are bytes kept for fd?
+ */
+int sock_pend_has(int fd)
+{
+   struct sock_pend *p;
+   int n = 0;
+
+   MUTEX_LOCKID(MTX_SOCK_MAP);
+   for (p = sock_pends; p != NULL; p = p->next)
+      if (p->fd == fd) {
+         n = p->n;
+         break;
+         }
+   MUTEX_UNLOCKID(MTX_SOCK_MAP);
+   return n > 0;
+}
+
 int sock_pend_unread(int fd, char *s, int n)
 {
    struct sock_pend *p;
@@ -3202,18 +3220,28 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
          int sc, cc;
          unsigned int cclen;
 
-         tv.tv_sec = timeout / 1000;
-         tv.tv_usec = 1000 * (timeout % 1000);
-         FD_ZERO(&ws);
-         FD_SET(s, &ws);
-         FD_ZERO(&es);
-         FD_SET(s, &es);
-         errno = 0;
-         DEC_NARTHREADS;
-         sc = select(FD_SETSIZE, NULL, &ws, &es, &tv);
-         cc = errno;
-         INC_NARTHREADS_CONTROLLED;
-         errno = cc;
+         long long deadline = sock_now_ms() + timeout, left = timeout;
+
+         /* select() is never restarted after a signal: wait again. */
+         do {
+            tv.tv_sec = (long)(left / 1000);
+            tv.tv_usec = (long)(1000 * (left % 1000));
+            FD_ZERO(&ws);
+            FD_SET(s, &ws);
+            FD_ZERO(&es);
+            FD_SET(s, &es);
+            errno = 0;
+            DEC_NARTHREADS;
+            sc = select(FD_SETSIZE, NULL, &ws, &es, &tv);
+            cc = errno;
+            INC_NARTHREADS_CONTROLLED;
+            errno = cc;
+            if (sc >= 0 || cc != EINTR)
+               break;
+            left = deadline - sock_now_ms();
+            if (left < 0)
+               left = 0;
+            } while (1);
          /*
           * A result of 0 is a timeout. select() leaves errno at 0, so set
           * ETIMEDOUT. A negative result keeps select()'s errno.
@@ -4429,12 +4457,16 @@ int sock_recv(int s, struct b_record **rp, int nb, word mtx)
       rflags = MSG_DONTWAIT;
 #endif                                  /* NT */
 
-#if NT
 peek_again:
-#endif                                  /* NT */
    msglen = recvfrom(s, small, SOCK_RECV_SMALL, MSG_PEEK | rflags,
                      sa, &addrlen);
    if (msglen < 0) {
+#if !NT
+      if (!nb && errno == EINTR) {      /* a signal came first */
+         addrlen = sizeof(conn);
+         goto peek_again;
+         }
+#endif                                  /* !NT */
 #if NT
       errno = sock_wsa_errno();
       /*
@@ -4617,11 +4649,37 @@ int sock_write(int f, char *msg, int n)
          errno = EDESTADDRREQ;
          return -1;
          }
-      rv = sendto(fd, msg, n, 0,
-                  saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+      do {
+         rv = sendto(fd, msg, n, 0,
+                     saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+#if NT
+         } while (0);
+#else                                   /* NT */
+         } while (rv < 0 && errno == EINTR);
+#endif                                  /* NT */
    }
-   else
-      rv = send(fd, msg, n, 0);
+   else {
+      /*
+       * A signal that interrupts a blocking send() makes it return what
+       * it sent so far, or -1 with EINTR if it sent nothing: send the
+       * rest.  A non-blocking socket that is full returns what went.
+       */
+      int sent = 0;
+      do {
+         rv = send(fd, msg + sent, n - sent, 0);
+         if (rv < 0) {
+#if !NT
+            if (errno == EINTR)
+               continue;
+            if (sent > 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+               return sent;
+#endif                                  /* !NT */
+            return -1;
+            }
+         sent += rv;
+         } while (sent < n);
+      rv = sent;
+   }
    return rv;
 }
 
@@ -7311,7 +7369,9 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
  * calls run_pending_traps(), which runs the Unicon handler, in whichever
  * of the program's threads gets there first.  A thread blocked in a
  * system call that the signal does not end runs it when the call
- * returns, unless another thread has run it by then.
+ * returns, unless another thread has run it by then.  Reads, and
+ * syswrite(), wait first in poll(), which a signal does end, so their
+ * handlers run at once (trap_fd_wait()).
  *
  * Like a POSIX pending signal, a signal that arrives again before its
  * handler has run is handled once.  A handler is not entered again for
@@ -7354,6 +7414,12 @@ void init_sighandlers(struct progstate *pstate)
 }
 #endif                                  /* MultiProgram */
 
+/*
+ * How many trap() handlers are set, in all programs.  read_wait() polls
+ * only while there is one.
+ */
+static AtomicInt traps_set;
+
 struct descrip register_sig(int sig, struct descrip handler)
 {
    struct descrip old;
@@ -7365,6 +7431,10 @@ struct descrip register_sig(int sig, struct descrip handler)
    MUTEX_LOCKID(MTX_HANDLERS);
    old = handlers[sig];
    handlers[sig] = handler;
+   if (is:null(old) && !is:null(handler))
+      ATOMIC_STORE(traps_set, ATOMIC_LOAD(traps_set) + 1);
+   else if (!is:null(old) && is:null(handler))
+      ATOMIC_STORE(traps_set, ATOMIC_LOAD(traps_set) - 1);
    MUTEX_UNLOCKID(MTX_HANDLERS);
    return old;
 }
@@ -7373,7 +7443,9 @@ struct descrip register_sig(int sig, struct descrip handler)
  * Have signal_dispatcher() handle signal sig.  A system call that the
  * signal interrupts is restarted, so a read goes on to get its data once
  * the handler has run.  signal() asks for that on Linux, the BSDs and
- * macOS but not everywhere: on Haiku the read failed.
+ * macOS but not everywhere.  Haiku does not restart a read even with
+ * SA_RESTART, so longread(), getstrg() and u_read() read again after
+ * EINTR.
  */
 void trap_dispatch(int sig)
 {
@@ -7569,6 +7641,172 @@ void run_pending_traps(void)
 }
 #endif                                  /* !COMPILER */
 
+#if !COMPILER && UNIX
+/*
+ * Does stdio hold bytes of fp that a read would take without a system
+ * call?  Where the C library is not known, say yes, so the read goes
+ * ahead as before.  The C compiler, not rtt, tests these: rtt does not
+ * read the system headers that define them.  With glibc, flag 0x100
+ * (_IO_IN_BACKUP) means ungetc() bytes are being read and the main
+ * buffer may hold more; on the BSDs and macOS, _ub holds ungetc() bytes
+ * while _ur keeps what is left of the buffer.  musl and Haiku have
+ * __freadahead(), which counts ungetc() bytes too.
+ */
+#passthru #if defined(__GLIBC__)
+#passthru #define StdioUnread(fp) ((fp)->_IO_read_ptr < (fp)->_IO_read_end || ((fp)->_flags & 0x100))
+#passthru #elif defined(__APPLE__) || defined(__FreeBSD__)
+#passthru #define StdioUnread(fp) ((fp)->_r > 0 || (fp)->_ub._base != NULL)
+#passthru #elif defined(HAVE___FREADAHEAD)
+#passthru size_t __freadahead(FILE *);
+#passthru #define StdioUnread(fp) (__freadahead(fp) > 0)
+#passthru #else
+#passthru #define StdioUnread(fp) 1
+#passthru #endif
+
+/*
+ * Run the trap() handlers that are waiting, if any.  For a caller that
+ * can run Unicon code: counted in, with no file lock held.
+ */
+void run_waiting_traps(void)
+{
+#ifdef MultiProgram
+   if (ATOMIC_LOAD_ACQUIRE(curpstate->attention) & ATTN_TRAP)
+#else                                   /* MultiProgram */
+   if (ATOMIC_LOAD_ACQUIRE(traps_attention))
+#endif                                  /* MultiProgram */
+      run_pending_traps();
+}
+
+/*
+ * Wait before a read or write on file f that might block, while a
+ * trap() handler is set.  A trapped signal only marks its handler
+ * pending; the interpreter runs it at the next instruction.  A blocked
+ * read or write does not return for the signal (SA_RESTART restarts
+ * it), so the handler would wait for the data, or for room to write.
+ * poll() is never restarted, so waiting there first lets the handler
+ * run now: here, counted in and with no file lock held by the caller.
+ * Bytes already buffered for a read (stdio, a kept partial line, TLS)
+ * mean no wait.  raw is set for reads that go to the descriptor
+ * directly, past any stdio buffer.  With limit, the wait ends after
+ * *limit milliseconds, and *limit is set to the time that is left.
+ *
+ * Returns 0 to go ahead, or -1 if a handler closed f.
+ */
+static int trap_fd_wait(dptr f, int raw, int events, long *limit)
+{
+   struct pollfd pfd;
+   int status, fd, flags, r, e, ms;
+   int in = (events == POLLIN);
+   long long deadline = limit ? sock_now_ms() + *limit : 0;
+
+   for (;;) {
+      /* A handler run below may have closed f, then removed itself. */
+      status = BlkD(*f,File)->status;
+      if (!(status & ((in ? Fs_Read : Fs_Write) | Fs_Socket)))
+         return -1;                     /* closed */
+      if (!ATOMIC_LOAD(traps_set))
+         return 0;
+      if (status & (Fs_Directory | Fs_Window
+#ifdef Messaging
+                    | Fs_Messaging
+#endif                                  /* Messaging */
+#if HAVE_LIBZ
+                    | Fs_Compress
+#endif                                  /* HAVE_LIBZ */
+#ifdef Dbm
+                    | Fs_Dbm
+#endif                                  /* Dbm */
+#if HAVE_LIBSSL
+                    | Fs_Crypto
+#endif                                  /* HAVE_LIBSSL */
+#if HAVE_LIBSSH
+                    | Fs_SSH
+#endif                                  /* HAVE_LIBSSH */
+                   ))
+         return 0;                      /* (some are read under a lock) */
+#ifdef MultiProgram
+      if (ATOMIC_LOAD_ACQUIRE(curpstate->attention) & ATTN_TRAP)
+#else                                   /* MultiProgram */
+      if (ATOMIC_LOAD_ACQUIRE(traps_attention))
+#endif                                  /* MultiProgram */
+         {
+         run_pending_traps();
+         continue;
+         }
+#ifdef PseudoPty
+      if (status & Fs_Pty)
+         fd = BlkD(*f,File)->fd.pt->master_fd;
+      else
+#endif                                  /* PseudoPty */
+      if (status & Fs_Socket) {
+#if HAVE_LIBSSL
+         if (status & Fs_Encrypt) {
+            SSL *ssl = BlkD(*f,File)->fd.ssl;
+            if (in && SSL_has_pending(ssl))
+               return 0;
+            fd = SSL_get_fd(ssl);
+            }
+         else
+#endif                                  /* HAVE_LIBSSL */
+            fd = BlkD(*f,File)->fd.fd;
+         if (in && sock_pend_has(fd))
+            return 0;
+         }
+      else {
+         FILE *fp = BlkD(*f,File)->fd.fp;
+         if (in && !raw && StdioUnread(fp))
+            return 0;
+         fd = fileno(fp);
+         }
+      /* A pty's descriptor is non-blocking; its reads wait in select(). */
+      if (fd < 0 || (flags = fcntl(fd, F_GETFL, 0)) == -1 ||
+          ((flags & O_NONBLOCK) && !(status & Fs_Pty)))
+         return 0;
+      ms = 1000;
+      if (limit) {
+         long long left = deadline - sock_now_ms();
+         if (left <= 0) {
+            *limit = 0;
+            return 0;
+            }
+         if (left < ms)
+            ms = (int)left;
+         *limit = (long)left;
+         }
+
+      /*
+       * Wake now and then to look for a handler that another thread
+       * took the signal for, or one whose signal came just before the
+       * poll.
+       */
+      pfd.fd = fd;
+      pfd.events = events;
+      pfd.revents = 0;
+      DEC_NARTHREADS;
+      r = poll(&pfd, 1, ms);
+      e = errno;
+      INC_NARTHREADS_CONTROLLED;
+      if (r > 0 || (r < 0 && e != EINTR)) {
+         if (limit) {
+            long long left = deadline - sock_now_ms();
+            *limit = left > 0 ? (long)left : 0;
+            }
+         return 0;                      /* the call reports any error */
+         }
+      }
+}
+
+int read_wait(dptr f, int raw, long *limit)
+{
+   return trap_fd_wait(f, raw, POLLIN, limit);
+}
+
+int write_wait(dptr f)
+{
+   return trap_fd_wait(f, 1, POLLOUT, NULL);
+}
+#endif                                  /* !COMPILER && UNIX */
+
 /*
  * Unbuffered low-level reads - perform exactly one read(2) except if
  * n is zero, in which case read as much as possible without blocking
@@ -7666,16 +7904,20 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
 #endif                                  /* LIBSSL */
           {
           DEC_NARTHREADS;
-          tally = recv(fd, buf, n, 0);
-          err = errno;
+          do {                          /* again after a signal (Haiku) */
+             tally = recv(fd, buf, n, 0);
+             err = errno;
+             } while (tally < 0 && err == EINTR);
           INC_NARTHREADS_CONTROLLED;
           errno = err;
           }
       }
       else {
         DEC_NARTHREADS;
-        tally = read(fd, buf, n);
-        err = errno;
+        do {                            /* again after a signal (Haiku) */
+           tally = read(fd, buf, n);
+           err = errno;
+           } while (tally < 0 && err == EINTR);
         INC_NARTHREADS_CONTROLLED;
         errno = err;
         }

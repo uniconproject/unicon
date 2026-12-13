@@ -2,7 +2,8 @@
 # ptyend.icn: a command opened with mode "prw" is found on the PATH and
 # gets this program's environment, and reading it ends once it has.  A
 # bare name not on the PATH still runs from the current directory.
-# ready() gives all of the output that is waiting.
+# ready() gives all of the output that is waiting.  A closed pty can't
+# be read.
 #
 procedure main()
    local p, n, l, f
@@ -55,4 +56,10 @@ procedure main()
    p := open("no-such-command-ptyend", "prw") | stop("can't open")
    write("missing command: ", image(read(p)) | "fails")
    close(p)
+
+   # Once closed, a pty cannot be read
+   p := open("printf abc", "prw") | stop("can't open printf")
+   close(p)
+   &error := 1
+   write("read after close: ", image(read(p)) | ("error " || &errornumber))
 end

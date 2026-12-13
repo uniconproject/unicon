@@ -2,14 +2,16 @@
 # Edge cases of trap() (issue #695): what trap() returns, removing a
 # handler, a second signal while a handler runs, the same signal while
 # its handler runs, a handler that fails, raises an error or exits, a
-# signal during a read that restarts, and a fault signal raised with
-# kill().  The output is the same whether the handler runs between
-# instructions or, as with iconc, inside the OS signal handler.
+# signal during a reads() or read() that restarts (also on a socket and
+# a pty, and during a long socket write), a handler that runs while a
+# read waits, and a fault signal raised with kill().  The output is the
+# same whether the handler runs between instructions or, as with iconc,
+# inside the OS signal handler.
 #
-global log, depth, calls
+global log, depth, calls, feedto
 
 procedure main()
-   local old, P, pid, s, i
+   local old, P, pid, s, i, f, addr
 
    log := []
    depth := 0
@@ -94,6 +96,121 @@ procedure main()
    write("11 ", list2s(log), " ", &errornumber, " ", &error)
    &error := 0
    trap("SIGUSR1", &null)
+
+   # The same for read(), which reads a line.
+   log := []
+   P := pipe() | stop("pipe() failed: ", &errortext)
+   trap("SIGUSR1", count)
+   if (pid := fork()) = 0 then {
+      close(P[1])
+      delay(200)
+      kill(getppid(), "SIGUSR1")
+      delay(200)
+      write(P[2], "line")
+      exit(0)
+      }
+   close(P[2])
+   s := read(P[1])
+   every 1 to 1000
+   write("12 ", image(s), " ", list2s(log))
+   wait(pid)
+
+   # A line read from a socket, a line read from a pty, and a long
+   # write to a socket all go on when a signal comes while they wait.
+   log := []
+   addr := "127.0.0.1:" || string(20000 + ?20000)
+   if (pid := fork()) = 0 then {
+      every 1 to 100 do {
+         if f := open(addr, "n") then break
+         delay(100)
+         }
+      \f | exit(1)
+      delay(200)
+      kill(getppid(), "SIGUSR1")
+      delay(200)
+      write(f, "sockline")
+      close(f)
+      exit(0)
+      }
+   f := open(addr, "na") | stop("can't listen: ", &errortext)
+   s := read(f) | ("fails: " || &errortext)
+   every 1 to 1000
+   write("13 ", image(s), " ", list2s(log))
+   close(f)
+   wait(pid)
+
+   log := []
+   f := open("trapedge-cmd", "w") | stop("can't write trapedge-cmd")
+   write(f, "#!/bin/sh\nsleep 1\necho ptyline")
+   close(f)
+   chmod("trapedge-cmd", 8r755) | stop("can't chmod trapedge-cmd")
+   f := open("./trapedge-cmd", "prw") | stop("can't open trapedge-cmd")
+   if (pid := fork()) = 0 then {
+      delay(300)
+      kill(getppid(), "SIGUSR1")
+      exit(0)
+      }
+   s := read(f) | ("fails: " || &errortext)
+   every 1 to 1000
+   write("14 ", image(s), " ", list2s(log))
+   close(f)
+   wait(pid)
+   remove("trapedge-cmd")
+
+   # The reader waits before it reads, so the writer is still sending
+   # when the signal comes.
+   log := []
+   addr := "127.0.0.1:" || string(20000 + ?20000)
+   s := repl("0123456789", 800000)
+   P := pipe() | stop("pipe() failed: ", &errortext)
+   if (pid := fork()) = 0 then {
+      close(P[1])
+      every 1 to 100 do {
+         if f := open(addr, "n") then break
+         delay(100)
+         }
+      \f | exit(1)
+      delay(200)
+      kill(getppid(), "SIGUSR1")
+      delay(200)
+      i := 0
+      while i +:= *reads(f, 65536)
+      write(P[2], i)
+      close(f)
+      exit(0)
+      }
+   close(P[2])
+   f := open(addr, "na") | stop("can't listen: ", &errortext)
+   writes(f, s) | write("writes fails: ", &errortext)
+   close(f)
+   write("15 ", read(P[1]) = *s | "short", " ", list2s(log))
+   wait(pid)
+
+   # The handler runs while a read waits, before any data comes: here
+   # it writes the line that the read then gets.
+   P := pipe() | stop("pipe() failed: ", &errortext)
+   feedto := P[2]
+   trap("SIGUSR1", feed)
+   if (pid := fork()) = 0 then {
+      close(P[1])
+      delay(300)
+      kill(getppid(), "SIGUSR1")
+      delay(3000)
+      write(P[2], "late")
+      exit(0)
+      }
+   s := read(P[1])
+   write("16 ", image(s))
+   close(P[1])
+   close(P[2])
+   kill(pid, "SIGKILL")
+   wait(pid)
+   trap("SIGUSR1", &null)
+end
+
+procedure feed(s)
+   write(feedto, "fed")
+   flush(feedto)
 end
 
 # Send sig to this process and give the handler time to run.

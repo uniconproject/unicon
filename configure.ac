@@ -956,7 +956,7 @@ AC_FUNC_MMAP
 CFLAGS="$CFLAGS $san_cflags"
 CXXFLAGS="$CXXFLAGS $san_cxxflags"
 LDFLAGS="$LDFLAGS $san_ldflags"
-AC_CHECK_FUNCS([msync lockf])
+AC_CHECK_FUNCS([msync lockf __freadahead])
 AC_CHECK_MEMBERS([struct stat.st_blksize])
 
 # we don't need sqlite to be added to $LIBS, not yet at least

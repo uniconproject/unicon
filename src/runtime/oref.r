@@ -184,6 +184,8 @@ operator{*} ! bang(underef x -> dx)
               for (;;) {
                 StrLen(result) = 0;
                 do {
+                  if (ReadWaitClosed(dx, 0))
+                    fail;
                   DEC_NARTHREADS;
                   if ((slen = sock_getstrg(sbuf, MaxReadStr, &dx)) == -1) {
                     /* EOF is no error; a last line without newline is a line */
@@ -331,8 +333,12 @@ operator{*} ! bang(underef x -> dx)
                   else
 #endif                                  /* Dbm */
 
+                  {
+                  if (ReadWaitClosed(dx, 0))
+                     fail;
                   if ((slen = getstrg(sbuf,MaxCvtLen,&dx)) == -1)
                      fail;
+                  }
                   rlen = slen < 0 ? (word)MaxCvtLen : slen;
 
                   Protect(reserve(Strings, rlen), runerr(0));

@@ -954,6 +954,8 @@ operator{0,1} <<@ rcvbk(x,y)
       if (status & Fs_Socket) {
          StrLen(s) = 0;
          do {
+            if (ReadWaitClosed(y, 0))
+               runerr(212, y);
             DEC_NARTHREADS;
             if ((slen = sock_getstrg(sbuf, MaxReadStr, &y)) == -1) {
                /*IntVal(amperErrno) = errno; */

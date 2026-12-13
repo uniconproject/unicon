@@ -70,7 +70,7 @@ keyword{2} clock
       return string
       }
    inline {
-      int i, tz_sec, offset_hrs;
+      int i, offset_hrs;
       time_t t;
       struct tm *ct;
       char sbuf[128], *tmp;
@@ -81,19 +81,21 @@ keyword{2} clock
       time(&t);
       ct = localtime(&t);
 
+      /*
+       * Hours west of UTC, as timezone counts them, less one in summer
+       * time.  tm_gmtoff counts east and already includes summer time.
+       * FreeBSD before 15 has no timezone variable, only a function.
+       */
 #if defined(SUN) || NT || defined(HAVE_TIMEZONE)
-      tz_sec = timezone;
+      offset_hrs = timezone/3600;
+      if (ct->tm_isdst) offset_hrs--;
 #else                                   /* HAVE_TIMEZONE */
-      tz_sec = ct->tm_gmtoff;
+      offset_hrs = -ct->tm_gmtoff/3600;
 #endif                                  /* HAVE_TIMEZONE */
 
       sprintf(sbuf,"%02d:%02d:%02d", ct->tm_hour, ct->tm_min, ct->tm_sec);
       Protect(tmp = alcstr(sbuf,(word)8), runerr(0));
       suspend string(8, tmp);
-
-      /* Timezone information. Warning: portability problem here. */
-      offset_hrs = tz_sec/3600;
-      if (ct->tm_isdst) offset_hrs--;
 
 #if defined(SUN) || NT || defined(HAVE_TZNAME)
       sprintf(sbuf, "UTC%+d %s", offset_hrs, ct->tm_isdst?tzname[1]:tzname[0]);
@@ -211,7 +213,7 @@ keyword{2} dateline
       int hour;
       char *merid, *tmp;
       int i;
-      int tz_sec, offset_hrs;
+      int offset_hrs;
       CURTSTATVAR();
 
 #ifdef _UCRT
@@ -236,18 +238,20 @@ keyword{2} dateline
       Protect(tmp = alcstr(sbuf, i), runerr(0));
       suspend string(i, tmp);
 
+      /* Hours west of UTC, as in &clock. */
 #ifdef _UCRT
-      _get_timezone(&tz_sec);
-#elif defined(FreeBSD)
-       tz_sec = ct->tm_gmtoff;
+      {
+        long tz_sec;
+        _get_timezone(&tz_sec);
+        offset_hrs = tz_sec/3600;
+        if (ct->tm_isdst) offset_hrs--;
+      }
 #elif defined(SUN) || NT || defined(HAVE_TIMEZONE)
-      tz_sec = timezone;
-#else
-      tz_sec = ct->tm_gmtoff;
-#endif
-
-      offset_hrs = tz_sec/3600;
+      offset_hrs = timezone/3600;
       if (ct->tm_isdst) offset_hrs--;
+#else                                   /* HAVE_TIMEZONE */
+      offset_hrs = -ct->tm_gmtoff/3600;
+#endif                                  /* HAVE_TIMEZONE */
 #ifdef _UCRT
       {
         size_t tzNameSize = -1;
@@ -255,7 +259,7 @@ keyword{2} dateline
         if (tzNameSize > 0) {
           char tzNameBuf[tzNameSize];
           _get_tzname(&tzNameSize, &tzNameBuf[0],tzNameSize, (ct->tm_isdst ? 1 : 0));
-          sprintf(sbuf, "UTC%+d %s", offset_hrs, &tzNameBuff[0]);
+          sprintf(sbuf, "UTC%+d %s", offset_hrs, &tzNameBuf[0]);
         } else {
           sprintf(sbuf, "UTC%+d (unknown timezone)", offset_hrs);
         }

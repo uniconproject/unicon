@@ -7,12 +7,14 @@
 procedure main()
    local p, n, l, f
    if not (&features == "pseudo terminals") then stop("no ptys in VM")
-   setenv("PTYEND_VAR", "from the parent")
+   # No spaces in the value: coreutils 9.12 env quotes such a value
+   # when its output is a terminal, as it is through a pty.
+   setenv("PTYEND_VAR", "from-the-parent")
 
    p := open("env", "prw") | stop("can't open env")
    n := 0
    while l := read(p) do
-      if l == "PTYEND_VAR=from the parent" then n +:= 1
+      if l == "PTYEND_VAR=from-the-parent" then n +:= 1
    write("env saw the variable ", n, " time(s)")
    write("read after the end: ", image(read(p)) | "fails")
    write("reads after the end: ", image(reads(p, 10)) | "fails")

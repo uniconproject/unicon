@@ -490,11 +490,25 @@ void u3d_makecurrent(wbp w)
 
 /*
  * u3d_free(w) - forget the state of w's OpenGL context, which is going
- * away.
+ * away, deleting its objects with that context current.
  */
 void u3d_free(wbp w)
 {
    struct u3d_state **slot = u3d_slot(w);
+
+   if (*slot == NULL)
+      return;
+   u3d_cur = NULL;
+   makecurrent(w);
+   if (u3d_cur == *slot)                /* its context is current */
+      u3d_drop(slot);
+}
+
+/*
+ * u3d_drop(slot) - free the state in slot.  Its OpenGL context is current.
+ */
+void u3d_drop(struct u3d_state **slot)
+{
    struct u3d_state *st = *slot;
    int i;
    if (st == NULL)

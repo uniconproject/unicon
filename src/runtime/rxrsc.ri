@@ -1489,6 +1489,10 @@ void free_context(wcp wc)
       if (wc->fontreq != NULL)
          free(wc->fontreq);
 #endif                                  /* HAVE_LIBXFT */
+#if defined(Graphics3D) && HAVE_LIBGL
+      if (wc->ctx != NULL)
+         free_3d_context(wc);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
       /* free color references to fg and bg? */
       free_display(wc->display);
       winrsc_lock();

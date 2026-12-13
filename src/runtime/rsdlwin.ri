@@ -4423,6 +4423,11 @@ int free_window(wsp ws)
          ws->iconpix = NULL;
          }
 #if defined(Graphics3D) && HAVE_LIBGL
+#ifdef U3DCore
+      /* not closed, as when its last binding is uncoupled */
+      if (ws->u3d != NULL && ws->gl && usdl_gl_current(ws->gl))
+         u3d_drop(&ws->u3d);
+#endif                                  /* U3DCore */
       if (ws->gl) {
          usdl_gl_close(ws->gl);
          ws->gl = NULL;

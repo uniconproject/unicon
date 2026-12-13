@@ -911,6 +911,9 @@ int checkOpenConsole( FILE *w, char *s );
       void gl_view_extent(wbp w, int width, int height, double *r, double *t);
       void gl_view_frustum(wbp w, int width, int height);
       int release_3d_resources(wbp w);
+#if defined(XWindows) && HAVE_LIBGL
+      void free_3d_context(wcp wc);
+#endif
       int rotate(wbp w, dptr argv, int i, dptr f);
       int scale(wbp w, dptr argv, int i, dptr f);
       int section_length(wbp w);
@@ -974,6 +977,7 @@ int checkOpenConsole( FILE *w, char *s );
          void u3d_nocurrent(void);
          void u3d_ensure(wbp w);
          void u3d_free(wbp w);
+         void u3d_drop(struct u3d_state **slot);
          int u3d_initcanvas(wbp w);
          void u3d_resize(wbp w, int width, int height);
          int u3d_redraw(wbp w);

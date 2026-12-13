@@ -243,20 +243,41 @@ int release_3d_resources(wbp w)
    }
    free(wc->selectionnamelist);
 #ifdef U3DCore
-#ifdef XWindows
-   /* its objects are deleted in its own share group */
-   if (wc->u3d != NULL)
-      makecurrent(w);
-#endif                                  /* XWindows */
    u3d_free(w);
 #endif                                  /* U3DCore */
 #ifdef XWindows
-   if (glXGetCurrentContext() == wc->ctx)
+#ifdef U3DCore
+   if (u3d_core && glXGetCurrentContext() == wc->ctx)
       glXMakeCurrent(w->window->display->display, None, NULL);
+#endif                                  /* U3DCore */
    glXDestroyContext(w->window->display->display, wc->ctx);
+   wc->ctx = NULL;
 #endif                                    /* XWindows */
    return 0;
 }
+
+#if defined(XWindows) && HAVE_LIBGL
+/*
+ * free_3d_context(wc) - free the OpenGL context of a graphics context
+ * that goes away while its window stays open, as a Clone() does when it
+ * is uncoupled.
+ */
+void free_3d_context(wcp wc)
+{
+   Display *dpy = wc->display->display;
+#ifdef U3DCore
+   /* a core context can be made current without a window */
+   if (wc->u3d != NULL && glXMakeContextCurrent(dpy, None, None, wc->ctx)) {
+      u3d_cur = NULL;
+      u3d_drop(&wc->u3d);
+      }
+#endif                                  /* U3DCore */
+   if (glXGetCurrentContext() == wc->ctx)
+      glXMakeCurrent(dpy, None, NULL);
+   glXDestroyContext(dpy, wc->ctx);
+   wc->ctx = NULL;
+}
+#endif                                  /* XWindows && HAVE_LIBGL */
 
 /*
  * check if we have enough textures names (and records)

@@ -1,10 +1,11 @@
 #<p>
-# Helpers and (eventually) higher-level abstractions for Unicon's
-# cryptographic facilities.  Digests, MACs, signatures, and
-# encryption are primarily accessed via
+# Helpers for Unicon's cryptographic facilities.  Digests, MACs,
+# signatures, and encryption are accessed via
 # <tt>open</tt>/<tt>read</tt>/<tt>write</tt>/<tt>close</tt> with
 # mode <tt>e</tt>/<tt>er</tt>/<tt>eh</tt>; this package supplies
-# encodings and other utilities that sit beside that API.
+# one-shot procedures built on that API (<tt>hash</tt>, <tt>hmac</tt>,
+# <tt>sign</tt>, <tt>verify</tt>, <tt>encrypt</tt>, <tt>decrypt</tt>),
+# and encodings that sit beside it.
 #</p>
 #<p>
 # <b>Author:</b> Jafar Al-Gharaibeh
@@ -67,4 +68,88 @@ procedure hexdecode(s)
          }
       }
    return r
+end
+
+#<p>
+# One-shot operations.  Each opens a handle, writes <tt>s</tt>, reads
+# the result and closes the handle, so a short message needs no
+# open/write/read/close of its own.  <tt>alg</tt> and <tt>cipher</tt>
+# default as they do for <tt>open()</tt> (sha256, aes-256-gcm).  A key
+# is a handle from <tt>open(..., "e")</tt> or <tt>"er"</tt>, or a
+# string: raw key bytes for <tt>hmac</tt>, <tt>encrypt</tt> and
+# <tt>decrypt</tt>, the name of a PEM key or certificate file for
+# <tt>sign</tt> and <tt>verify</tt>.  Each fails, with
+# <tt>&amp;errortext</tt> set, when the operation does.
+#</p>
+
+#<p>
+# The digest of <tt>s</tt> with algorithm <tt>alg</tt> (default
+# sha256), as binary bytes; see <tt>hexencode</tt>.
+#</p>
+procedure hash(s, alg)
+   /alg := "sha256"
+   return crypto_once(::open(alg, "eh"), s)
+end
+
+#<p>
+# The HMAC of <tt>s</tt> under <tt>key</tt>.
+#</p>
+procedure hmac(key, s, alg)
+   /alg := "sha256"
+   return crypto_keyed(key, "er", s, "op=hmac", "alg=" || alg)
+end
+
+#<p>
+# The signature of <tt>s</tt> made with a private key.
+#</p>
+procedure sign(key, s, alg)
+   /alg := "sha256"
+   return crypto_keyed(key, "e", s, "op=sign", "alg=" || alg)
+end
+
+#<p>
+# Succeeds if <tt>sig</tt> is a valid signature of <tt>s</tt> for the
+# public key or certificate <tt>key</tt>; fails otherwise.
+#</p>
+procedure verify(key, s, sig, alg)
+   /alg := "sha256"
+   return crypto_keyed(key, "e", s, "op=verify", "alg=" || alg,
+                       "sig=" || sig)
+end
+
+#<p>
+# <tt>s</tt> encrypted under <tt>key</tt>, with a fresh IV in front.
+#</p>
+procedure encrypt(key, s, cipher)
+   /cipher := "aes-256-gcm"
+   return crypto_keyed(key, "er", s, "op=encrypt", "cipher=" || cipher)
+end
+
+#<p>
+# The plaintext of <tt>s</tt>, as made by <tt>encrypt</tt>.
+#</p>
+procedure decrypt(key, s, cipher)
+   /cipher := "aes-256-gcm"
+   return crypto_keyed(key, "er", s, "op=decrypt", "cipher=" || cipher)
+end
+
+# Open an operation on key (a handle, or a string opened with mode m),
+# then run it on s.
+procedure crypto_keyed(key, m, s, attrs[])
+   local k, r
+   if ::type(key) == "file" then
+      return crypto_once(::open ! ([key, "e"] ||| attrs), s)
+   k := ::open(key, m) | fail
+   r := crypto_once(::open ! ([k, "e"] ||| attrs), s)
+   ::close(k)
+   return \r
+end
+
+# Write s to the handle h, read the result and close h.
+procedure crypto_once(h, s)
+   local r
+   if ::writes(h, s) then
+      r := ::read(h)
+   ::close(h)
+   return \r
 end

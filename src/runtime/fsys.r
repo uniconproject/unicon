@@ -607,7 +607,13 @@ function{0,1} open(fname, spec)
                }
 
             status |= Fs_Read | Fs_Write;
-            cfname = BlkD(fname,File)->fname;
+            {
+               /* image() names an operation handle by its operation */
+               char *hn = crypto_handle_name(cf);
+               Protect(StrLoc(cfname) = alcstr(hn, (word)strlen(hn)),
+                       { cryptofile_free(cf); runerr(0); });
+               StrLen(cfname) = strlen(hn);
+            }
             Protect(cfl = alcfile(NULL, status, &cfname), runerr(0));
             cfl->fd.cf = cf;
             return file(cfl);
@@ -1456,8 +1462,22 @@ Deliberate Syntax Error
                }
             }
 
-         StrLen(filename) = strlen(fnamestr);
-         StrLoc(filename) = fnamestr;
+         /*
+          * image() names a handle by its role or operation when the
+          * target was raw key bytes or the handle is an operation, so
+          * the key never shows; a key file keeps its name.
+          */
+         if (crypto_raw ||
+             (cf->op != CRYPTO_OP_MATERIAL && cf->op != CRYPTO_OP_HASH)) {
+            char *hn = crypto_handle_name(cf);
+            Protect(StrLoc(filename) = alcstr(hn, (word)strlen(hn)),
+                    runerr(0));
+            StrLen(filename) = strlen(hn);
+            }
+         else {
+            StrLen(filename) = strlen(fnamestr);
+            StrLoc(filename) = fnamestr;
+            }
          Protect(fl = alcfile(NULL, status, &filename), runerr(0));
          fl->fd.cf = cf;
          return file(fl);
@@ -2530,9 +2550,20 @@ function{0,1} read(f)
          char *buf;
          word len;
          int rc;
-         rc = crypto_read(BlkD(f,File)->fd.cf, &buf, &len);
+         struct CryptoFile *cf = BlkD(f,File)->fd.cf;
+         int xform = (cf != NULL && cf->xform);
+         rc = crypto_read(cf, &buf, &len);
          if (rc != 0) { set_errortext(rc); fail; }
-         if (len == 0) fail;
+         /*
+          * A file transform ends like a file: read() fails at its end.
+          * An operation handle delivers its finished result once, even
+          * when it is empty; a later read() is error 1316.
+          */
+         if (len == 0) {
+            if (xform)
+               fail;
+            return emptystr;
+            }
          Protect(StrLoc(s) = alcstr(buf, len), runerr(0));
          StrLen(s) = len;
          return s;
@@ -2931,9 +2962,13 @@ function{0,1} reads(f,i)
             StrLen(s) = len;
             return s;
             }
+         /*
+          * The finished result is delivered once, even when it is empty;
+          * a later read() is error 1316.
+          */
          rc = crypto_read(BlkD(f,File)->fd.cf, &buf, &len);
          if (rc != 0) { set_errortext(rc); fail; }
-         if (len == 0) fail;
+         if (len == 0) return emptystr;
          Protect(StrLoc(s) = alcstr(buf, len), runerr(0));
          StrLen(s) = len;
          return s;

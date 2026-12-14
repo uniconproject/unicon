@@ -1397,6 +1397,7 @@ void  cryptofile_free    (struct CryptoFile *cf);
 int   crypto_setattr (struct CryptoFile *cf, char *name, char *val, word vlen);
 int   crypto_merge   (struct CryptoFile *cf, char *name, char *val);
 int   crypto_borrow  (struct CryptoFile *op, struct CryptoFile *src);
+char *crypto_handle_name(struct CryptoFile *cf);
 char *crypto_rolename(struct CryptoFile *cf);
 int   crypto_peek(struct CryptoFile *cf, char *name, dptr rv);
 char *crypto_peek_field(struct CryptoFile *cf, int i);

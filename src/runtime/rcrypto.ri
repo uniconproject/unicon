@@ -1033,9 +1033,21 @@ static int crypto_load_key_path(struct CryptoFile *cf, char *path, word pathlen)
    return 0;
 }
 
-int crypto_setattr(struct CryptoFile *cf, char *name, char *val, word vlen)
+int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
 {
+   /*
+    * rawval points into a Unicon string, which need not end in a NUL:
+    * name values (op, alg, cipher) are read from a terminated copy.
+    */
+   char val[128];
+
    if (cf->initialized) return E_CryptoState;
+   if (vlen < (word)sizeof(val)) {
+      memcpy(val, rawval, vlen);
+      val[vlen] = '\0';
+      }
+   else
+      val[0] = '\0';                   /* too long to name anything */
 
    if (strcmp(name, "op") == 0) {
       if      (strcmp(val, "hash")    == 0) cf->op = CRYPTO_OP_HASH;
@@ -1064,7 +1076,7 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *val, word vlen)
       cf->ivlen = (int)vlen;
       cf->iv = malloc(cf->ivlen ? cf->ivlen : 1);
       if (cf->iv == NULL) return E_CryptoLoad;
-      if (vlen > 0) memcpy(cf->iv, val, vlen);
+      if (vlen > 0) memcpy(cf->iv, rawval, vlen);
       return 0;
       }
    if (strcmp(name, "sig") == 0) {
@@ -1072,11 +1084,11 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *val, word vlen)
       cf->siglen = (int)vlen;
       cf->sig = malloc(cf->siglen ? cf->siglen : 1);
       if (cf->sig == NULL) return E_CryptoLoad;
-      if (vlen > 0) memcpy(cf->sig, val, vlen);
+      if (vlen > 0) memcpy(cf->sig, rawval, vlen);
       return 0;
       }
    if (strcmp(name, "key") == 0)
-      return crypto_load_key_path(cf, val, vlen);
+      return crypto_load_key_path(cf, rawval, vlen);
    return E_CryptoState;
 }
 
@@ -1969,6 +1981,16 @@ static char *crypto_op_name(struct CryptoFile *cf)
       case CRYPTO_OP_DECRYPT: return "decrypt";
       default:                return crypto_rolename(cf);
       }
+}
+
+/*
+ * crypto_handle_name() - the name image() shows for a handle made from
+ *  raw key bytes, or for an operation: its role or its operation, never
+ *  the key itself.
+ */
+char *crypto_handle_name(struct CryptoFile *cf)
+{
+   return crypto_op_name(cf);
 }
 
 static int cg_type(void *h, dptr rv)

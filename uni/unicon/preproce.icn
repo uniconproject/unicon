@@ -2107,7 +2107,10 @@ end
 
 # One procedure that binds a C function through loadfunc on its first call.
 # Under error conversion a failed loadfunc fails the call, and the next
-# call tries again, so each call reports the error.
+# call tries again, so each call reports the error.  The procedure is
+# invocable, so proc() finds it by name.  Called with itself as its only
+# argument, it returns the C function it binds; that is how the runtime
+# finds a custom random engine's functions.
 procedure preproc_cproc(uname, file, cname, proto)
    local p, w, prev, seen, load
    # a prototype that names a struct with a struct line carries its layout
@@ -2127,7 +2130,10 @@ procedure preproc_cproc(uname, file, cname, proto)
    #
    load := "loadfunc(" || image(file) || ", " || image(cname) ||
       ((", " || \p) | "") || ")"
-   return "procedure " || uname || "(__a[]); static __f; local __t; " ||
+   return "invocable " || image(uname) || " procedure " || uname ||
+      "(__a[]); static __f; local __t; " ||
       "initial { __t := 1; __f := " || load || " }; " ||
-      "if /__t then /__f := " || load || "; return (\\__f | fail) ! __a; end\n"
+      "if /__t then /__f := " || load || "; " ||
+      "if *__a = 1 & __a[1] === " || uname || " then return \\__f; " ||
+      "return (\\__f | fail) ! __a; end\n"
 end

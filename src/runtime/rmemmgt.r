@@ -937,7 +937,15 @@ static void markprogram(struct progstate *pstate)
     * This replaces some of the former programstate marking below
     */
 #ifdef Concurrent
-   markthreads();
+   /*
+    * The thread chain starts at the root program, so walk it only once.
+    * Under pthread co-switching a loaded program's own thread state is
+    * on the chain too; markthreads() leaves it to this function.
+    */
+   if (pstate == &rootpstate)
+      markthreads();
+   else
+      markthread(pstate->tstate);
 #else                                   /* Concurrent */
    markthread(pstate->tstate);
 #endif                                  /* Concurrent */

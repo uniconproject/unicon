@@ -1,0 +1,66 @@
+#
+# loadgc.icn - collect with a loaded program alive.
+#
+#   Each program has its own &subject.  A collection, started from
+#   either program, must keep both, and must not move any block twice.
+#
+
+link io
+
+# Resolve unicon without stat(&null).  &features is a generator; ? scans each line.
+procedure compiler_for_mt_load()
+   local p, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   p := getenv("UNICON" | "UC")
+   if \p & exists(p) then return p
+
+   p := "../../bin/unicon" || exe
+   if exists(p) then return p
+   if path := (&features ? (="Binaries at " & tab(0))) then {
+      if *path > 0 then {
+         if not (path[-1] == "/" | path[-1] == "\\") then path ||:= "/"
+         p := path || "unicon" || exe
+         if exists(p) then return p
+         }
+      }
+   return "unicon" || exe
+end
+
+procedure main()
+   local f, ss, x, i
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+
+   if find("NT", &features) then remove("lgc.exe")
+   else remove("lgc")
+
+   f := open("lgc.icn","w") | stop("can't write lgc.icn")
+   write(f, "procedure main()\n_
+                local i\n_
+                &subject := \"child\" || repl(\"-\", 3)\n_
+                every 1 to 3 do {\n_
+                   every i := 1 to 2000 do [i]\n_
+                   collect()\n_
+                   write(\"child: \", &subject)\n_
+                   @&source\n_
+                   }\n_
+             end")
+   close(f)
+   if ss := system(compiler_for_mt_load() || " -s lgc.icn") then {
+      if ss ~= 0 then stop("compile returned ", image(ss))
+      }
+   else stop("system(unicon lgc.icn) failed")
+
+   &subject := "root" || repl("+", 3)
+   x := load("lgc") | stop("couldn't load(lgc)")
+   every 1 to 3 do {
+      @x
+      every i := 1 to 2000 do [i]
+      collect()
+      write("root: ", &subject)
+      }
+
+   remove("lgc.icn")
+   if find("NT", &features) then remove("lgc.exe")
+   else remove("lgc")
+end

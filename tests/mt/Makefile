@@ -5,7 +5,7 @@ include $(srcdir)/../Makedefs
 
 CON=$(shell $(UC) -features | grep -o "multiple programs")
 EVM=$(shell $(UC) -features | grep -o "event monitoring")
-MTTST=level load loaderr loadglobal source evself evmon evexit evconv evmore evgen
+MTTST=level load loaderr loadglobal loadgc source evself evmon evexit evconv evmore evgen
 
 # evmon needs event monitoring as well
 ifneq ($(EVM),event monitoring)
@@ -77,8 +77,8 @@ clean :  pure
 include $(srcdir)/../Makefile.test
 
 Pure :
-	rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp *.out load local/*.out
+	rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* lgc lgc.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp *.out load local/*.out
 # still clean if no multiple programs
 
 pure :
-	@rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp *.out load local/*.out
+	@rm -f *.diff $(TARGETS) $(MTTST) a a.* lg lg.* lgc lgc.* level level_tp evmon evmon_tp evexit evexit_tp source source_tp evself evconv evconv_tp evmore evmore_tp evgen evgen_tp *.out load local/*.out

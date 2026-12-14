@@ -60,6 +60,7 @@ struct caf {
    char * alias;
    char * pkgname;
    struct imp * imps;
+   struct imp * invs;   /* names in invocable declarations */
    struct lnk * lnks;
    struct prc * prcs;
    struct cls * clss;
@@ -142,6 +143,7 @@ static void read_bndl_class(void *);
 static void read_bndl_name(void);
 static void read_caf_class(void);
 static void read_caf_import(void);
+static void read_caf_invocable(void);
 static void read_caf_link(void);
 static void read_caf_name(void);
 static void read_caf_pkgname(void);
@@ -153,6 +155,7 @@ static int resolve_invk(struct caf *, struct prc *, struct invk *,
    struct caf *[], struct prc *[]);
 static int resolve_invks(struct caf *, struct prc *);
 static void resolve_parsed(void);
+static void resolve_invocables(void);
 
 extern
 int
@@ -294,7 +297,10 @@ ca_init(char * fname, int argc,
                }
             break;
          case 'i':
-            read_caf_import();
+            if (strncmp(buf_, "inv:", 4) == 0)
+               read_caf_invocable();
+            else
+               read_caf_import();
             break;
          case 'l':
             read_caf_link();
@@ -420,6 +426,7 @@ ca_resolve(void)
    gui_app_init();
    /* printf("ca-resolve: _resolving...\n"); */
    resolve_invks(main_caf, main_prc);
+   resolve_invocables();
    resolve_parsed();
    report_stats();
    cleanup();
@@ -467,6 +474,13 @@ caf_free(struct caf * caf)
    while (caf->imps) {
       imp = caf->imps;
       caf->imps = caf->imps->next;
+      if (imp->name)
+         free(imp->name);
+      free(imp);
+      }
+   while (caf->invs) {
+      imp = caf->invs;
+      caf->invs = caf->invs->next;
       if (imp->name)
          free(imp->name);
       free(imp);
@@ -1003,6 +1017,53 @@ read_caf_class(void)
    cafs->clss = cls;
 }
 
+/*
+ * read_caf_invocable - a name in an invocable declaration of the cur caf
+ */
+static
+void
+read_caf_invocable(void)
+{
+   int len;
+   char * p;
+   struct imp * inv;
+
+   inv = alloc(sizeof(struct imp));
+   for (p=buf_; *p && *p != ':'; p++)
+      ;
+   if (*p == ':')
+      p++;
+   len = strlen(p);
+   inv->name = alloc(sizeof(char) * (len + 1));
+   strcpy(inv->name, p);
+   if (len > 0 && inv->name[len - 1] == '\n')
+      inv->name[len - 1] = 0; /* clobber cr */
+   inv->next = cafs->invs;
+   cafs->invs = inv;
+}
+
+/*
+ * resolve_invocables - a procedure named in an invocable declaration may
+ *  be called by name, also by the run-time system, so it stays in the
+ *  program as a call would keep it.
+ */
+static
+void
+resolve_invocables(void)
+{
+   struct caf * caf;
+   struct caf * pcaf;
+   struct imp * inv;
+   struct prc * prc;
+
+   for (caf=cafs; caf; caf=caf->next)
+      for (inv=caf->invs; inv; inv=inv->next)
+         if ((prc = prc_lkup(inv->name, &pcaf)) != NULL) {
+            caf_parse(pcaf, inv->name);
+            resolve_invks(pcaf, prc);
+            }
+}
+
 static
 void
 read_caf_import(void)
@@ -1074,6 +1135,7 @@ read_caf_name(void)
    caf->flgs = 0;
    caf->lnks = NULL;
    caf->imps = NULL;
+   caf->invs = NULL;
    caf->prcs = NULL;
    caf->clss = NULL;
    /* enqueue the caf */

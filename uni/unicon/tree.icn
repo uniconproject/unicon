@@ -1091,6 +1091,12 @@ procedure iconc_prep_parse_tree(parent, child)
                   child.children[i].s := ""
                   }
                }
+            if child.label == ("invocable" | "invoclist" | "invocop3") then {
+               every i := 1 to *child.children do
+                  if type(child.children[i]) == "token" &
+                     child.children[i].s ~== ("invocable" | "," | ":") then
+                     ca_add_invocable(yyfilename, child.children[i].s)
+               }
             if child.label == "package" then {
                #
                # eliminate package decls

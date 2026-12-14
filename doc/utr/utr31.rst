@@ -1304,11 +1304,13 @@ following procedure, shown here on several lines:
 
 .. code-block:: unicon
 
+   invocable "dist"
    procedure dist(__a[]); static __f; local __t;
       initial { __t := 1
          __f := loadfunc("m", "hypot", "double hypot(double x, double y)") }
       if /__t then
          /__f := loadfunc("m", "hypot", "double hypot(double x, double y)")
+      if *__a = 1 & __a[1] === dist then return \__f
       return (\__f | fail) ! __a; end
 
 The library is therefore opened at the first call, not at program
@@ -1318,6 +1320,12 @@ at the first call. The ``initial`` clause ensures that threads
 calling the function concurrently for the first time wait for a
 single load. Under error conversion the call fails, and each
 subsequent call retries the load and reports the error again.
+
+The procedure is invocable, so ``proc()`` finds it by name and the
+linker keeps it even when no call in the program names it. Called
+with itself as its only argument, it produces the bound C function
+instead of calling it; the runtime uses this to call C functions
+directly, as for random engines written in C (UTR 32).
 
 7.2 C functions in the source
 -----------------------------

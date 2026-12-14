@@ -1,0 +1,66 @@
+#
+# TLS on a connected plain socket (STARTTLS): open(sock, "e") starts
+# the client side, open(sock, "ea") the server side, and the new file
+# takes the connection over from the plain one.
+#
+
+link tlsutil
+
+global port, key, cert, ca
+
+procedure main()
+   local c, t, s, line, L
+
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   key := "key=" || test_srcdir() || "data/unicon-server.key"
+   cert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
+   port := tls_port()
+
+   tls_server_ready := &null
+   thread server()
+   tls_wait()
+
+   c := tls_open([port, "n", 5000], ["refused"]) |
+      stop("connect: ", &errortext)
+   write(c, "STARTTLS")
+   line := read(c) | stop("no reply")
+   write("plain reply: ", line)
+
+   &error := 1
+   open(c, "e", "ttl=3") | write("socket attribute: ", &errornumber)
+   &error := 1
+   open(c, "eb") | write("bad letter: ", &errornumber)
+   &error := 0
+
+   t := open(c, "e", 5000, ca) | stop("client STARTTLS: ", &errortext)
+   write("client image: ", if find("127.0.0.1", image(t)) then "ok"
+                           else image(t))
+   write(t, "hello over tls")
+   L := select(t, 5000)
+   if *L > 0 then
+      write("echo: ", read(t))
+   &error := 1
+   write(c, "plain again") | write("plain file after: ", &errornumber)
+   &error := 0
+   close(c)
+   close(t)
+end
+
+procedure server()
+   local l, s, t, line
+   l := open(port, "nl") | stop("listen: ", &errortext)
+   tls_server_ready := 1
+   s := open(port, "na") | stop("accept: ", &errortext)
+   line := read(s) | stop("server read")
+   write(s, if line == "STARTTLS" then "GO" else "NO")
+   t := open(s, "ea", 5000, key, cert) |
+      stop("server STARTTLS: ", &errortext)
+   line := read(t) | stop("server tls read: ", &errortext)
+   write(t, line)
+   select(t, 5000)
+   close(t)
+   close(l)
+end

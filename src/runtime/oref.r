@@ -1069,7 +1069,8 @@ operator{0,1} [] subsc(underef x -> dx,y)
                   }
 #endif                                  /* HAVE_LIBSSH */
 #if HAVE_LIBSSL
-               if ((status & Fs_Encrypt) && (status & Fs_Socket)) {
+               if ((status & Fs_Encrypt) && (status & Fs_Socket) &&
+                   tls_peek_is_field(c_y)) {
                   SSL *ssl;
 #ifdef Concurrent
                   MUTEX_LOCKID_CONTROLLED(peek_mtx);
@@ -1125,6 +1126,10 @@ operator{0,1} [] subsc(underef x -> dx,y)
 #ifdef Concurrent
                   MUTEX_UNLOCKID(peek_mtx);
 #endif                                  /* Concurrent */
+#if HAVE_LIBSSL
+                  if (peek_rc == FILEPEEK_ERR && (status & Fs_Encrypt))
+                     runerr(1326, y);
+#endif                                  /* HAVE_LIBSSL */
                   if (peek_rc == FILEPEEK_ERR)
                      runerr(1310, y);
                   if (peek_rc == FILEPEEK_FAIL)

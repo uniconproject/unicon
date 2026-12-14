@@ -364,6 +364,80 @@ int ssh_file_pending(struct b_file *fp)
 }
 #endif                                  /* HAVE_LIBSSH */
 
+#if HAVE_LIBSSL
+/*
+ * Does OpenSSL hold input for ssl that the descriptor shows nothing
+ * for?  SSL_pending() counts only processed bytes.  A DTLS datagram
+ * can carry more whole records than one read processes; TLS input may
+ * hold part of a record, which a read would wait to complete.
+ */
+static int tls_ssl_pending(SSL *ssl)
+{
+#host #if OPENSSL_VERSION_NUMBER >= 0x10101000L && !defined(LIBRESSL_VERSION_NUMBER)
+   if (SSL_is_dtls(ssl))
+      return SSL_has_pending(ssl);
+#host #endif
+   return SSL_pending(ssl) > 0;
+}
+#endif                                  /* HAVE_LIBSSL */
+
+/*
+ * Has OpenSSL already decrypted bytes for this TLS socket?  Its
+ * descriptor shows nothing for them.  The caller holds the file's lock
+ * (u_read()).
+ */
+int tls_input_buffered(dptr f)
+{
+#if HAVE_LIBSSL
+   struct b_file *fp = BlkD(*f, File);
+   if ((fp->status & Fs_Socket) && (fp->status & Fs_Encrypt) &&
+       fp->fd.ssl != NULL && tls_ssl_pending(fp->fd.ssl))
+      return 1;
+#endif                                  /* HAVE_LIBSSL */
+   return 0;
+}
+
+/*
+ * file_input_pending() - 1 if a file has input that select() cannot
+ * see on its descriptor: bytes libssh has queued, or bytes OpenSSL has
+ * already decrypted (a record holds more than a read() took).  The
+ * start of a line a socket read kept for later is not new input, so
+ * select() still waits for more bytes on the descriptor.
+ */
+int file_input_pending(struct b_file *fp)
+{
+   if (fp == NULL)
+      return 0;
+#if HAVE_LIBSSH
+   if (fp->status & Fs_SSH)
+      return ssh_file_pending(fp);
+#endif                                  /* HAVE_LIBSSH */
+#if HAVE_LIBSSL
+   if ((fp->status & Fs_Socket) && (fp->status & Fs_Encrypt) &&
+       !(fp->status & Fs_Listen) && fp->fd.ssl != NULL) {
+      int pending;
+#ifdef Concurrent
+      /*
+       * A thread that holds the file is reading it: leave the check to
+       * the descriptor rather than wait for that read.
+       */
+      int busy;
+      MUTEX_TRYLOCKID(fp->mutexid, busy);
+      if (busy)
+         return 0;
+#endif                                  /* Concurrent */
+      /* close() in another thread may have freed it meanwhile */
+      pending = ((fp->status & Fs_Encrypt) && fp->fd.ssl != NULL &&
+                 tls_ssl_pending(fp->fd.ssl));
+#ifdef Concurrent
+      MUTEX_UNLOCKID(fp->mutexid);
+#endif                                  /* Concurrent */
+      return pending;
+      }
+#endif                                  /* HAVE_LIBSSL */
+   return 0;
+}
+
 int get_uid(char *name)
 {
 #if NT
@@ -7741,10 +7815,25 @@ static int trap_fd_wait(dptr f, int raw, int events, long *limit)
       if (status & Fs_Socket) {
 #if HAVE_LIBSSL
          if (status & Fs_Encrypt) {
-            SSL *ssl = BlkD(*f,File)->fd.ssl;
-            if (in && SSL_has_pending(ssl))
+            SSL *ssl;
+            int pend = 0;
+#ifdef Concurrent
+            /* close() in another thread frees the SSL object */
+            MUTEX_LOCKID_CONTROLLED(BlkD(*f,File)->mutexid);
+#endif                                  /* Concurrent */
+            ssl = (BlkD(*f,File)->status & Fs_Encrypt) ?
+               BlkD(*f,File)->fd.ssl : NULL;
+            if (ssl != NULL) {
+               pend = in && SSL_has_pending(ssl);
+               fd = SSL_get_fd(ssl);
+               }
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(*f,File)->mutexid);
+#endif                                  /* Concurrent */
+            if (ssl == NULL)
+               continue;                /* closed: seen above */
+            if (pend)
                return 0;
-            fd = SSL_get_fd(ssl);
             }
          else
 #endif                                  /* HAVE_LIBSSL */
@@ -7813,7 +7902,36 @@ int write_wait(dptr f)
  *
  * returns an allocated string. If EOF then returns 0.
  */
+static dptr u_read_file(dptr f, int n, int fstatus, dptr d);
+
 dptr u_read(dptr f, int n, int fstatus, dptr d)
+{
+#if HAVE_LIBSSL && defined(Concurrent)
+   /*
+    * close() in another thread frees a TLS socket's SSL object, and
+    * OpenSSL does not allow two threads in one SSL object at once:
+    * hold the file's lock for the whole read, as SSH reads do.  The
+    * callers wait for input before a counted read, unlocked.
+    */
+   if ((fstatus & Fs_Socket) && (fstatus & Fs_Encrypt)) {
+      word mtx = BlkD(*f,File)->mutexid;
+      dptr rv;
+      MUTEX_LOCKID_CONTROLLED(mtx);
+      if (!(BlkD(*f,File)->status & Fs_Encrypt) ||
+          BlkD(*f,File)->fd.ssl == NULL) {
+         MUTEX_UNLOCKID(mtx);
+         set_errortext(212);            /* closed meanwhile */
+         return 0;
+         }
+      rv = u_read_file(f, n, fstatus, d);
+      MUTEX_UNLOCKID(mtx);
+      return rv;
+      }
+#endif                                  /* HAVE_LIBSSL && Concurrent */
+   return u_read_file(f, n, fstatus, d);
+}
+
+static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
 {
    int fd, tally = 0, nbytes;
    CURTSTATE();
@@ -8011,7 +8129,7 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
           */
          if (fstatus & Fs_Socket)
             pend_n = sock_pend_take(fd, pend_buf, (int)sizeof(pend_buf), 0);
-         if (pend_n == 0) {
+         if (pend_n == 0 && !tls_input_buffered(f)) {
             FD_ZERO(&readset);
             FD_SET(fd, &readset);
             tv.tv_sec = tv.tv_usec = 0;
@@ -8058,10 +8176,14 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
                tally = pend_n;
                goto chunk_done;
                }
-            FD_ZERO(&readset);
-            FD_SET(fd, &readset);
-            tv.tv_sec = tv.tv_usec = 0;
-            srv = select(fd+1, &readset, NULL, NULL, &tv);
+            if (tls_input_buffered(f))
+               srv = 1;
+            else {
+               FD_ZERO(&readset);
+               FD_SET(fd, &readset);
+               tv.tv_sec = tv.tv_usec = 0;
+               srv = select(fd+1, &readset, NULL, NULL, &tv);
+               }
             if (srv < 0) {
                int err = errno;
                sock_pend_unread(fd, pend_buf, pend_n);

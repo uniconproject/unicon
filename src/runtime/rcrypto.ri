@@ -509,6 +509,13 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
        return NULL;
      }
    }
+   if (ca_store != NULL) {
+     if (!ssl_load_ca_store(ctx, ca_store)) {
+       set_ssl_context_errortext(1305, ca_store);
+       SSL_CTX_free(ctx);
+       return NULL;
+     }
+   }
    /*
     * Mode '-' is verifyPeer=no.  An explicit verifyPeer= wins.
     */
@@ -532,26 +539,6 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
        return NULL;
        }
    }
-
-   //SSL_CTX_set_verify_depth(ctx, 4);
-
-
-   /*
-   if (ca_dir != NULL) {
-     if (SSL_CTX_set_default_verify_dir(ctx);SSL_CTX_load_verify_dir(ctx, ca_dir) != 1) {
-       set_ssl_context_errortext(0, "ca dir");
-       return NULL;
-     }
-   }
-
-     if (ca_store != NULL) {
-        if (SSL_CTX_load_verify_store(ctx,ca_store) <= 0) {
-           set_ssl_context_errortext(0, "ca dir");
-           return NULL;
-         }
-         SSL_CTX_set_default_verify_store(ctx);
-     }
-   */
 
    if (SSL_CTX_set_default_verify_paths(ctx) != 1) {
        set_ssl_context_errortext(1305, "verify paths");
@@ -584,6 +571,20 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
          }
       }
 
+   /*
+    * A certificate or key from a handle and the same role from a path
+    * would leave one of them unused.
+    */
+   if ((cert_obj != NULL && certFile != NULL) ||
+       (key_obj != NULL && keyFile != NULL)) {
+      set_errortext_with_val(1313, (cert_obj != NULL && certFile != NULL)
+                             ? "cert" : "key");
+      if (cert_obj) X509_free(cert_obj);
+      if (key_obj) EVP_PKEY_free(key_obj);
+      SSL_CTX_free(ctx);
+      return NULL;
+      }
+
    if (cert_obj != NULL) {
       if (SSL_CTX_use_certificate(ctx, cert_obj) <= 0) {
          set_ssl_context_errortext(1304, NULL);
@@ -596,8 +597,11 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
       cert_obj = NULL;
       }
    else if (certFile != NULL) {
-     /* set the local certificate from CertFile */
-     if (SSL_CTX_use_certificate_file(ctx, certFile, SSL_FILETYPE_PEM) <= 0) {
+     /*
+      * The certificate from certFile, and any intermediate certificates
+      * after it in the file, so peers can build the chain.
+      */
+     if (SSL_CTX_use_certificate_chain_file(ctx, certFile) <= 0) {
        set_ssl_context_errortext(1304, certFile);
        if (key_obj) EVP_PKEY_free(key_obj);
        SSL_CTX_free(ctx);
@@ -2691,6 +2695,23 @@ static const struct filepeek_field tls_peek_tab[] = {
    {"hostnamematch", tlsg_hostnamematch},
    {NULL, NULL}
 };
+
+/*
+ * tls_peek_is_field() - is name a TLS field (or "*")?  Other names on a
+ * TLS socket are the socket's own fields.
+ */
+int tls_peek_is_field(char *name)
+{
+   int i;
+   if (name == NULL)
+      return 0;
+   if (strcmp(name, "*") == 0)
+      return 1;
+   for (i = 0; tls_peek_tab[i].name != NULL; i++)
+      if (strcasecmp(name, tls_peek_tab[i].name) == 0)
+         return 1;
+   return 0;
+}
 
 int tls_peek(struct b_file *fl, char *name, dptr rv)
 {

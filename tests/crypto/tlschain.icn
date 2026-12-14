@@ -1,0 +1,52 @@
+#
+# cert= sends the intermediate certificates that follow the server's own
+# certificate in the file, so a client that trusts only the root CA
+# verifies the server.  caStore= loads trust anchors from a store URI.
+# A certificate handle together with cert= is an error.
+#
+
+link tlsutil
+
+procedure main()
+   local port, key, cert, ca, store, certh, f
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   key := "key=" || test_srcdir() || "data/unicon-server.key"
+   cert := "cert=" || test_srcdir() || "data/unicon-server-chain.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
+   store := "caStore=file:" || abspath(test_srcdir() || "data/unicon-ca.crt")
+
+   port := tls_port()
+   tls_start([port, "nae", key, cert], 2)
+
+   if tls_echo([port, "ne", 5000, ca]) then
+      write("chain:ok")
+   else
+      write("chain:fail ", &errortext)
+   delay(250)
+
+   if tls_echo([port, "ne", 5000, store]) then
+      write("castore:ok")
+   else
+      write("castore:fail ", &errortext)
+
+   certh := open(test_srcdir() || "data/client.crt", "e") |
+      stop("open cert: ", &errortext)
+   if f := open(port, "ne", certh, cert, "verifyPeer=no") then {
+      write("handle+cert: opened")
+      close(f)
+      }
+   else
+      write("handle+cert: ", &errornumber, " ", &errortext)
+   close(certh)
+end
+
+procedure abspath(s)
+   if s[1] == "/" | s[2:4] == ":/" then
+      return s
+   return chdir() || "/" || s
+end

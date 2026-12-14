@@ -1144,6 +1144,8 @@ int sock_getstrg                (char *buf, int maxi, dptr file);
 int sock_pend_take              (int fd, char *buf, int maxi, int line);
 int sock_pend_unread            (int fd, char *s, int n);
 int sock_pend_has               (int fd);
+int file_input_pending          (struct b_file *fp);
+int tls_input_buffered          (dptr f);
 void sock_putback               (dptr file, char *s, word n);
 int getmodefd                   (int fd, char *mode);
 int getmodenam                  (char *path, char *mode);
@@ -1365,8 +1367,9 @@ int is_ssl_attr(char *name);
 int set_ssl_connection_errortext(SSL *ssl, int err);
 void set_ssl_handshake_errortext(SSL *ssl, int err);
 void set_ssl_context_errortext(int err, char* errtext);
-int ssl_dtls_accept(SSL *ssl, int fd);
-int ssl_dtls_connect(SSL *ssl, int fd);
+int ssl_dtls_accept(SSL *ssl, int fd, long ms);
+int ssl_dtls_connect(SSL *ssl, int fd, long ms);
+int ssl_load_ca_store(SSL_CTX *ctx, const char *uri);
 int sock_udp_connect_saved(int fd);
 /*
  * SSL_* wrappers that stop a peer reset from raising SIGPIPE and killing
@@ -1375,7 +1378,7 @@ int sock_udp_connect_saved(int fd);
 int ossl_connect(SSL *ssl);
 int ossl_accept(SSL *ssl);
 int ossl_handshake(SSL *ssl, int server, long ms);
-#define TLS_HANDSHAKE_LIMIT 30000  /* ms a "nae" open() waits for a handshake */
+#define TLS_HANDSHAKE_LIMIT 30000  /* ms a TLS or DTLS open() waits for a handshake by default */
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_peek(SSL *ssl, void *buf, int num);
@@ -1398,6 +1401,7 @@ char *crypto_rolename(struct CryptoFile *cf);
 int   crypto_peek(struct CryptoFile *cf, char *name, dptr rv);
 char *crypto_peek_field(struct CryptoFile *cf, int i);
 int   crypto_peek_key_nth(struct CryptoFile *cf, int i, dptr key);
+int   tls_peek_is_field(char *name);
 int   tls_peek(struct b_file *fl, char *name, dptr rv);
 char *tls_peek_field(struct b_file *fl, int i);
 int   tls_peek_key_nth(struct b_file *fl, int i, dptr key);

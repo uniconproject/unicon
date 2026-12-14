@@ -386,6 +386,147 @@ function{0,1} open(fname, spec)
 #endif                                  /* HAVE_LIBSSH */
          struct b_file *cfl;
 
+#if HAVE_LIBSSL && defined(PosixFns)
+         /*
+          * TLS on a connected TCP socket (STARTTLS): open(sock, "e")
+          * starts the client side, open(sock, "ea") the server side; "-"
+          * skips verification.  The attributes are the TLS ones open()
+          * takes, after an optional handshake time limit.  The new file
+          * takes over the connection and the plain file is closed.  The
+          * plain file stays open if the context cannot be made; a failed
+          * handshake closes the connection.
+          */
+         if ((BlkD(fname,File)->status & Fs_Socket) &&
+#if HAVE_LIBSSH
+             !(BlkD(fname,File)->status & Fs_SSH) &&
+#endif                                  /* HAVE_LIBSSH */
+             !(BlkD(fname,File)->status & Fs_Crypto)) {
+            tended struct descrip ms, sname;
+            SSL_CTX *tctx;
+            SSL *tssl;
+            int tserver = 0, tverify = 1, have_e = 0, tfd, err, stype, ost;
+            unsigned int olen;
+            C_integer hs = TLS_HANDSHAKE_LIMIT;
+            word k, a;
+            struct b_file *tfl;
+
+            if (is:null(spec) || !cnv:tmp_string(spec, ms))
+               runerr(103, spec);
+            for (k = 0; k < StrLen(ms); k++) {
+               switch (StrLoc(ms)[k]) {
+                  case 'e': case 'E': have_e = 1; break;
+                  case 'a': case 'A': tserver = 1; break;
+                  case '-': tverify = 0; break;
+                  default: runerr(209, spec);
+                  }
+               }
+            ost = BlkD(fname,File)->status;
+            if (!have_e || (ost & (Fs_Encrypt|Fs_Listen)))
+               runerr(209, spec);
+            if (!(ost & Fs_Read))
+               runerr(212, fname);
+            tfd = BlkD(fname,File)->fd.fd;
+            olen = sizeof(stype);
+            if (getsockopt(tfd, SOL_SOCKET, SO_TYPE, (char *)&stype,
+                           &olen) < 0 || stype != SOCK_STREAM)
+               runerr(209, spec);       /* DTLS needs its own open() */
+
+            for (a = 0; a < n; a++) {
+               tended struct descrip as;
+               char nbuf[32];
+               if (is:null(attr[a]) || is:file(attr[a])) continue;
+               if (a == 0 && cnv:C_integer(attr[a], hs)) continue;
+               if (!cnv:string(attr[a], as)) runerr(103, attr[a]);
+               for (k = 0; k < StrLen(as) && StrLoc(as)[k] != '='; k++)
+                  ;
+               if (k >= StrLen(as) || k >= (word)sizeof(nbuf)) {
+                  set_errortext(1302); fail;
+                  }
+               memcpy(nbuf, StrLoc(as), k);
+               nbuf[k] = '\0';
+               if (!is_ssl_attr(nbuf)) {
+                  set_errortext_with_val(1302, nbuf); fail;
+                  }
+               }
+            /* plain bytes a read() kept would be lost under TLS */
+            if (sock_pend_has(tfd)) {
+               set_errortext_with_val(1325, "unread plain input");
+               fail;
+               }
+
+            tctx = create_ssl_context(attr, n,
+                                      tserver ? TLS_SERVER : TLS_CLIENT,
+                                      tverify);
+            if (tctx == NULL)
+               fail;                    /* &errortext is set */
+            tssl = SSL_new(tctx);
+            if (tssl == NULL) {
+               set_ssl_context_errortext(0, NULL);
+               SSL_CTX_free(tctx);
+               fail;
+               }
+            if (!tserver) {
+               char hbuf[256];
+               word hl = StrLen(BlkD(fname,File)->fname);
+               if (hl >= (word)sizeof(hbuf)) hl = sizeof(hbuf) - 1;
+               memcpy(hbuf, StrLoc(BlkD(fname,File)->fname), hl);
+               hbuf[hl] = '\0';
+               tls_set_servername(tssl, hbuf);
+               if (!tls_set_verify_host(tssl, hbuf)) {
+                  set_ssl_context_errortext(0, NULL);
+                  SSL_free(tssl);
+                  SSL_CTX_free(tctx);
+                  fail;
+                  }
+               }
+
+            /* take the connection over from the plain file */
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(BlkD(fname,File)->mutexid);
+#endif                                  /* Concurrent */
+            if (BlkD(fname,File)->status != ost) {
+#ifdef Concurrent
+               MUTEX_UNLOCKID(BlkD(fname,File)->mutexid);
+#endif                                  /* Concurrent */
+               SSL_free(tssl);
+               SSL_CTX_free(tctx);
+               runerr(212, fname);
+               }
+            BlkLoc(fname)->File.status = 0;
+            BlkLoc(fname)->File.sock_gen = 0;
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(fname,File)->mutexid);
+#endif                                  /* Concurrent */
+
+            SSL_set_fd(tssl, tfd);
+            DEC_NARTHREADS;
+            err = ossl_handshake(tssl, tserver,
+                                 (hs > 2147483647) ? 2147483647 : (long)hs);
+            INC_NARTHREADS_CONTROLLED;
+            if (err < 1) {
+               if (err == -2)
+                  set_errortext(1327);
+               else
+                  set_ssl_handshake_errortext(tssl, err);
+               SSL_free(tssl);
+               SSL_CTX_free(tctx);
+               if (sock_purge(tfd))
+                  sock_close(tfd);
+               fail;
+               }
+
+            sname = BlkD(fname,File)->fname;
+            Protect(tfl = alcfile(0, Fs_Socket|Fs_Read|Fs_Write|Fs_Encrypt|
+                                  (ost & Fs_Unbuf), &sname), runerr(0));
+            tfl->fd.ssl = tssl;
+#ifdef Concurrent
+            tfl->mutexid = sock_shared_mutex(tfd, tfl->mutexid);
+#endif                                  /* Concurrent */
+            tfl->sock_gen = sock_file_gen();
+            return file(tfl);
+            }
+#endif                                  /* HAVE_LIBSSL && PosixFns */
+
 #if HAVE_LIBSSL
          /*
           * Crypto: open(material_handle, mode, attrs...).  Mode must
@@ -1663,6 +1804,7 @@ Deliberate Syntax Error
       {
 #if HAVE_LIBSSL
         SSL *ssl;
+        SSL_CTX *ctx = NULL;
 #endif                                  /* HAVE_LIBSSL */
 #if HAVE_LIBSSH
          if (status & Fs_SSH) {
@@ -1751,7 +1893,6 @@ Deliberate Syntax Error
                runerr(209, spec);
             if (status & Fs_Append) {
 #if HAVE_LIBSSL
-               SSL_CTX *ctx;
                if(status & Fs_Encrypt) {
                   int ssl_type = (sock_type == SOCK_T_DGRAM)
                      ? DTLS_SERVER : TLS_SERVER;
@@ -1784,17 +1925,6 @@ Deliberate Syntax Error
                     SSL_CTX_free(ctx);
                     fail;
                   }
-                  if (sock_type == SOCK_T_DGRAM) {
-                     if (!ssl_dtls_accept(ssl, fd)) {
-                        set_ssl_handshake_errortext(ssl, -1);
-                        if (sock_purge(fd))
-                           sock_close(fd);
-                        SSL_free(ssl);
-                        SSL_CTX_free(ctx);
-                        fail;
-                        }
-                     }
-                  else {
                   /*
                    * The handshake has a time limit, so a client that
                    * connects and stays silent cannot hold open().  A
@@ -1803,6 +1933,24 @@ Deliberate Syntax Error
                   if (n > 0 && !is:null(attr[0]) &&
                       !cnv:C_integer(attr[0], hs_timeout))
                      hs_timeout = TLS_HANDSHAKE_LIMIT;
+                  if (sock_type == SOCK_T_DGRAM) {
+                     DEC_NARTHREADS;
+                     err = ssl_dtls_accept(ssl, fd, (hs_timeout > 2147483647)
+                                           ? 2147483647 : (long)hs_timeout);
+                     INC_NARTHREADS_CONTROLLED;
+                     if (err != 1) {
+                        if (err == -2)
+                           set_errortext(1327);
+                        else
+                           set_ssl_handshake_errortext(ssl, -1);
+                        if (sock_purge(fd))
+                           sock_close(fd);
+                        SSL_free(ssl);
+                        SSL_CTX_free(ctx);
+                        fail;
+                        }
+                     }
+                  else {
                   SSL_set_fd(ssl, fd);
                   DEC_NARTHREADS;
                   err = ossl_handshake(ssl, 1, (hs_timeout > 2147483647)
@@ -1834,7 +1982,11 @@ Deliberate Syntax Error
             else {
                C_integer timeout = 0;
 #if HAVE_LIBSSL
-               SSL_CTX *ctx;
+               /*
+                * A client handshake has the same default limit as a
+                * server's; a leading integer replaces it.
+                */
+               C_integer hs_timeout = TLS_HANDSHAKE_LIMIT;
                if(status & Fs_Encrypt) {
                   int ssl_type = (sock_type == SOCK_T_DGRAM)
                      ? DTLS_CLIENT : TLS_CLIENT;
@@ -1854,6 +2006,10 @@ Deliberate Syntax Error
                    */
                   if (!cnv:C_integer(attr[0], timeout))
                      timeout = 0;
+#if HAVE_LIBSSL
+                  else
+                     hs_timeout = timeout;
+#endif                                  /* HAVE_LIBSSL */
                }
 #endif                                  /* Graphics || Messaging || ISQL */
                /*
@@ -1882,8 +2038,17 @@ Deliberate Syntax Error
                     fail;
                   }
                   if (sock_type == SOCK_T_DGRAM) {
-                     if (!ssl_dtls_connect(ssl, fd)) {
-                        set_ssl_handshake_errortext(ssl, -1);
+                     DEC_NARTHREADS;
+                     err = ssl_dtls_connect(ssl, fd, (hs_timeout > 2147483647)
+                                            ? 2147483647 : (long)hs_timeout);
+                     INC_NARTHREADS_CONTROLLED;
+                     if (err != 1) {
+                        if (err == -2)
+                           set_errortext(1327);
+                        else if (err == -3)
+                           set_syserrortext(ECONNREFUSED);
+                        else
+                           set_ssl_handshake_errortext(ssl, -1);
                         sock_close(fd);
                         SSL_free(ssl);
                         SSL_CTX_free(ctx);
@@ -1893,8 +2058,8 @@ Deliberate Syntax Error
                   else {
                   SSL_set_fd(ssl, fd);
                   DEC_NARTHREADS;
-                  err = ossl_handshake(ssl, 0, (timeout > 2147483647)
-                                       ? 2147483647 : (long)timeout);
+                  err = ossl_handshake(ssl, 0, (hs_timeout > 2147483647)
+                                       ? 2147483647 : (long)hs_timeout);
                   INC_NARTHREADS_CONTROLLED;
 
                   /*Check for error in connect.*/
@@ -1947,6 +2112,10 @@ Deliberate Syntax Error
                 */
                if (errno != 0)
                   set_syserrortext(errno);
+#if HAVE_LIBSSL
+               if (ctx != NULL)
+                  SSL_CTX_free(ctx);
+#endif                                  /* HAVE_LIBSSL */
                fail;
                }
 

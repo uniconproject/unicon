@@ -2700,12 +2700,18 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          /*
           * Set both unicast and multicast hop limits.  The stack uses
           * whichever matches the destination; one attr covers UDP/raw.
+          * A stream socket has no multicast limit, so TCP sets only
+          * the unicast one.
           */
+         int stype = 0;
+         unsigned int stlen = sizeof(stype);
+         int mcast = getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&stype,
+                                &stlen) != 0 || stype != SOCK_STREAM;
          if (sock_family(s) == AF_INET6) {
             int hops = ival;
             rc = setsockopt(s, IPPROTO_IPV6, IPV6_UNICAST_HOPS,
                             (char *)&hops, sizeof(hops));
-            if (rc == 0)
+            if (rc == 0 && mcast)
                rc = setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_HOPS,
                                (char *)&hops, sizeof(hops));
             }
@@ -2714,7 +2720,7 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
             unsigned char mttl = ival;
             rc = setsockopt(s, IPPROTO_IP, IP_TTL,
                             (char *)&ttl4, sizeof(ttl4));
-            if (rc == 0)
+            if (rc == 0 && mcast)
                rc = setsockopt(s, IPPROTO_IP, IP_MULTICAST_TTL,
                                (char *)&mttl, sizeof(mttl));
             }

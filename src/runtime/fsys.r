@@ -350,7 +350,8 @@ function{0,1} getenv(s)
 end
 
 
-#if defined(Graphics) || defined(Messaging) || defined(ISQL) || defined(Dbm)
+#if defined(Graphics) || defined(Messaging) || defined(ISQL) || defined(Dbm) || HAVE_LIBSSL || HAVE_LIBSSH || defined(PosixFns)
+#define OpenAttrs 1
 "open(s1, s2, ...) - open file named s1 with options s2"
 " and attributes given in trailing arguments."
 function{0,1} open(fname, spec, attr[n])
@@ -778,9 +779,9 @@ function{0,1} open(fname, spec)
       tended struct b_list *hp;
 #endif                                  /* Graphics */
 
+      int do_verify = 1;
 #ifdef Messaging
       int is_shortreq = 0;
-      int do_verify = 1;
 #endif                                  /* Messaging */
 #if HAVE_LIBSSH
       int ssh_cmd = 0, ssh_sftp = 0;
@@ -1998,7 +1999,7 @@ Deliberate Syntax Error
                }
 #endif                                  /* HAVE_LIBSSL */
 
-#if defined(Graphics) || defined(Messaging) || defined(ISQL)
+#ifdef OpenAttrs
                if (n > 0 && !is:null(attr[0])) {
                   /*
                    * A leading integer is a connection timeout; anything
@@ -2011,7 +2012,7 @@ Deliberate Syntax Error
                      hs_timeout = timeout;
 #endif                                  /* HAVE_LIBSSL */
                }
-#endif                                  /* Graphics || Messaging || ISQL */
+#endif                                  /* OpenAttrs */
                /*
                 * Connect to a port (or raw destination).  As with
                 * sock_listen(), sock_connect() counts itself out only

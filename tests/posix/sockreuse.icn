@@ -2,13 +2,15 @@
 # sockreuse.icn -- a plain TCP listener does not take SO_REUSEPORT, so a
 # second server on the same port fails with "Address already in use"
 # instead of quietly sharing it.  Multicast receivers still take it.
+# A second "nl" of the same port in one program shares the listener;
+# with attributes it is a new socket, which cannot bind beside it.
 #
 
 procedure main(a)
-   local l, m
+   local l, m, l2, p
 
    if a[1] == "second" then {
-      if l := open(":5396", "nl4") then
+      if l := open(":" || a[2], "nl4") then
          write("second listener: opened")
       else
          # musl words EADDRINUSE "Address in use"
@@ -18,19 +20,54 @@ procedure main(a)
       return
       }
 
-   l := open(":5396", "nl4") | stop("listener: ", &errortext)
+   p := free_port()
+   l := open(":" || p, "nl4") | stop("listener: ", &errortext)
    write("listener reuseaddr: ", image(l["reuseaddr"]))
    write("listener reuseport: ", image(l["reuseport"]))
    flush(&output)
-   system(&progname || " second")
+   system(&progname || " second " || p)
 
-   m := open(":5397", "nua", "join=239.42.42.50", "iface=127.0.0.1") |
+   l2 := open(":" || p, "nl4") | stop("same-program listener: ", &errortext)
+   write("same-program listener: ",
+         if image(l2) == image(l) then "shared" else image(l2))
+   close(l2)
+   write("same-program listener with attributes: ",
+         image(open(":" || p, "nl4", "rcvbuf=65536")) |
+         (if find("in use", &errortext) then "Address already in use"
+          else &errortext))
+
+   m := open(":" || free_port(), "nua", "join=239.42.42.50", "iface=127.0.0.1") |
       stop("receiver: ", &errortext)
    write("receiver reuseport: ", image(m["reuseport"]))
    close(m)
 
-   m := open(":5398", "nua", "reuseport=yes") | stop("udp: ", &errortext)
+   m := open(":" || free_port(), "nua", "reuseport=yes") | stop("udp: ", &errortext)
    write("asked reuseport: ", image(m["reuseport"]))
    close(m)
    close(l)
+end
+
+#
+# A free port below 32768, out of the range systems hand out to
+# outgoing connections: both a TCP listener and a UDP socket can bind it
+# without address reuse.  Ports given out earlier are not given again.
+#
+procedure free_port()
+   local p, t, u
+   static given
+   initial given := set()
+   every 1 to 200 do {
+      p := 20000 + ?12000
+      if member(given, p) then next
+      t := open(":" || p, "nl4", "reuseaddr=no") | next
+      u := open(":" || p, "nua4", "reuseaddr=no") | {
+         close(t)
+         next
+         }
+      close(u)
+      close(t)
+      insert(given, p)
+      return p
+      }
+   stop("no free port")
 end

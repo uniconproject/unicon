@@ -1483,8 +1483,8 @@ jobs:
             {
               echo "### All platforms summary"
               echo ""
-              echo "| Platform | passed | failed | skipped | time (mm:ss) |"
-              echo "|----------|--------|--------|---------|--------------|"
+              echo "| Platform | passed | failed | skipped | time (mm:ss) | load |"
+              echo "|----------|--------|--------|---------|--------------|------|"
               echo "| *(no artifacts downloaded)* | - | - | - | - | - |"
             } > platform-summary.md
           else
@@ -1510,6 +1510,9 @@ jobs:
               # Do not use grep -i 'FAIL' on the report: -i matches the substring "fail"
               # inside "0 failed" on PASS lines, so every platform was listed as failed.
               flist=$(failed_icns_from_report "$report_file")
+              # "Load average: 2.85 on 4 CPU cores" shows as 2.85/4.
+              load=$(tr -d '\r' < "$report_file" | sed -n 's/^Load average: \([0-9.]*\) on \([0-9?]*\) CPU cores.*/\1\/\2/p' | tail -1)
+              load="${load:--}"
               line=$(tr -d '\r' < "$report_file" | grep -E 'Result:.*\([0-9]+ passed,' 2>/dev/null | tail -1 || true)
               if [[ -n "${line:-}" ]] && [[ "$line" =~ \(([0-9]+)\ passed,\ ([0-9]+)\ failed,\ ([0-9]+)\ skipped\) ]]; then
                 p="${BASH_REMATCH[1]}"
@@ -1527,7 +1530,7 @@ jobs:
                     flist_disp="(see full report)"
                   fi
                 fi
-                printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$section" "$p" "$failed_n" "$s" "$tsec" "$flist_disp" >> "$stats"
+                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$section" "$p" "$failed_n" "$s" "$tsec" "$load" "$flist_disp" >> "$stats"
               else
                 flist_disp=""
                 if tr -d '\r' < "$report_file" | grep -qE '^Result:[[:space:]]+FAIL' 2>/dev/null; then
@@ -1539,7 +1542,7 @@ jobs:
                     flist_disp="${why:-(see full report)}"
                   fi
                 fi
-                printf '%s\t-\t-\t-\t-\t%s\n' "$section" "$flist_disp" >> "$stats"
+                printf '%s\t-\t-\t-\t-\t%s\t%s\n' "$section" "$load" "$flist_disp" >> "$stats"
               fi
             done < "$list"
             _sorttmp=$(mktemp)
@@ -1554,18 +1557,19 @@ jobs:
               echo "================================================================"
               echo ""
               echo "A row \"runner / build\" is one of several builds that shared a runner."
+              echo "load is the mean 1-minute load average during the tests / CPU cores."
               echo ""
-              printf '%-40s %5s %5s %5s %8s  %s\n' "Platform" "pass" "fail" "skip" "time" "failed tests (.icn)"
-              printf '%-40s %5s %5s %5s %8s  %s\n' "----------------------------------------" "-----" "-----" "-----" "--------" "-------------------------"
+              printf '%-40s %5s %5s %5s %8s %9s  %s\n' "Platform" "pass" "fail" "skip" "time" "load" "failed tests (.icn)"
+              printf '%-40s %5s %5s %5s %8s %9s  %s\n' "----------------------------------------" "-----" "-----" "-----" "--------" "---------" "-------------------------"
               tp=0 tf=0 ts=0 ttot=0 thave=0
-              while IFS=$'\t' read -r sec pp ff ss tt flrow; do
+              while IFS=$'\t' read -r sec pp ff ss tt ld flrow; do
                 [ -n "${sec:-}" ] || continue
                 ttfmt=$(sec_to_mmss "$tt")
                 fdisp="${flrow:-}"
                 if [[ "${ff:-}" =~ ^[0-9]+$ ]] && [ "${ff}" -eq 0 ]; then
                   fdisp=""
                 fi
-                printf '%-40s %5s %5s %5s %8s  %s\n' "$sec" "$pp" "$ff" "$ss" "$ttfmt" "$fdisp"
+                printf '%-40s %5s %5s %5s %8s %9s  %s\n' "$sec" "$pp" "$ff" "$ss" "$ttfmt" "$ld" "$fdisp"
                 if [[ "$pp" =~ ^[0-9]+$ ]]; then tp=$((tp + pp)); fi
                 if [[ "$ff" =~ ^[0-9]+$ ]]; then tf=$((tf + ff)); fi
                 if [[ "$ss" =~ ^[0-9]+$ ]]; then ts=$((ts + ss)); fi
@@ -1573,18 +1577,19 @@ jobs:
               done < "$stats"
               ttdisp="-"
               if [ "${thave:-0}" -ne 0 ]; then ttdisp=$(sec_to_mmss "$ttot"); fi
-              printf '%-40s %5s %5s %5s %8s  %s\n' "----------------------------------------" "-----" "-----" "-----" "--------" ""
-              printf '%-40s %5s %5s %5s %8s  %s\n' "Total:" "$tp" "$tf" "$ts" "$ttdisp" ""
+              printf '%-40s %5s %5s %5s %8s %9s  %s\n' "----------------------------------------" "-----" "-----" "-----" "--------" "---------" ""
+              printf '%-40s %5s %5s %5s %8s %9s  %s\n' "Total:" "$tp" "$tf" "$ts" "$ttdisp" "" ""
               echo ""
             } >> "$out"
             {
               echo "### All platforms summary" > platform-summary.md
               echo "" >> platform-summary.md
               echo "A row *runner / build* is one of several builds that shared a runner." >> platform-summary.md
+              echo "*load* is the mean 1-minute load average during the tests / CPU cores." >> platform-summary.md
               echo "" >> platform-summary.md
-              echo "| Platform | pass | fail | skip | time | failed tests |" >> platform-summary.md
-              echo "|----------|-----:|-----:|-----:|------|--------------|" >> platform-summary.md
-              while IFS=$'\t' read -r sec pp ff ss tt flrow; do
+              echo "| Platform | pass | fail | skip | time | load | failed tests |" >> platform-summary.md
+              echo "|----------|-----:|-----:|-----:|------|-----:|--------------|" >> platform-summary.md
+              while IFS=$'\t' read -r sec pp ff ss tt ld flrow; do
                 [ -n "${sec:-}" ] || continue
                 ttfmt=$(sec_to_mmss "$tt")
                 fdisp="${flrow:-}"
@@ -1592,10 +1597,10 @@ jobs:
                   fdisp=""
                 fi
                 esc=$(printf '%s' "$fdisp" | sed 's/|/\\|/g')
-                echo "| ${sec} | ${pp} | ${ff} | ${ss} | ${ttfmt} | ${esc} |" >> platform-summary.md
+                echo "| ${sec} | ${pp} | ${ff} | ${ss} | ${ttfmt} | ${ld} | ${esc} |" >> platform-summary.md
               done < "$stats"
               tp=0 tf=0 ts=0 ttot=0 thave=0
-              while IFS=$'\t' read -r sec pp ff ss tt flrow; do
+              while IFS=$'\t' read -r sec pp ff ss tt ld flrow; do
                 [ -n "${sec:-}" ] || continue
                 if [[ "$pp" =~ ^[0-9]+$ ]]; then tp=$((tp + pp)); fi
                 if [[ "$ff" =~ ^[0-9]+$ ]]; then tf=$((tf + ff)); fi
@@ -1604,7 +1609,7 @@ jobs:
               done < "$stats"
               ttdisp="-"
               if [ "${thave:-0}" -ne 0 ]; then ttdisp=$(sec_to_mmss "$ttot"); fi
-              echo "| **Total** | **${tp}** | **${tf}** | **${ts}** | **${ttdisp}** | |" >> platform-summary.md
+              echo "| **Total** | **${tp}** | **${tf}** | **${ts}** | **${ttdisp}** | | |" >> platform-summary.md
             }
           fi
 

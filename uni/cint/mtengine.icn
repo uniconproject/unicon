@@ -1,0 +1,71 @@
+#
+# mtengine.icn -- a Mersenne Twister (MT19937-64) random engine written
+# in C.  open(name, "e?", "provider=custom") finds the C functions
+# mt_size, mt_seed and mt_next, and the handle it returns serves ?x,
+# reads() and &random like any built-in engine.
+#
+procedure main()
+   local mt, s, w, i, deck
+
+   mt := open("mt", "e?", "provider=custom", "seed=5489") |
+      stop("open: ", &errortext)
+
+   # The reference MT19937-64 gives 14514284786278117030 as its first
+   # output for seed 5489; reads() returns it least significant byte first.
+   s := reads(mt, 8)
+   w := 0
+   every i := 8 to 1 by -1 do w := w * 256 + ord(s[i])
+   write("first output: ", w)
+
+   # Installed in &random, the engine drives ?x everywhere.
+   &random := mt
+   &random := 2026
+   writes("dice:"); every 1 to 10 do writes(" ", ?6); write()
+   deck := []
+   every put(deck, !"A23456789TJQK" || !"SHDC")
+   every i := *deck to 2 by -1 do deck[?i] :=: deck[i]
+   writes("hand:"); every writes(" ", deck[1 to 5]); write()
+
+   # The same seed gives the same sequence.
+   &random := 2026
+   writes("again:"); every 1 to 10 do writes(" ", ?6); write()
+   close(mt)
+end
+
+$C
+#include <stdint.h>
+#include <stddef.h>
+
+#define NN 312
+#define MM 156
+
+/* the state: NN words and the index of the next one */
+size_t mt_size(void) { return (NN + 1) * sizeof(uint64_t); }
+
+void mt_seed(uint64_t *s, uint64_t v)
+{
+   int i;
+   s[0] = v;
+   for (i = 1; i < NN; i++)
+      s[i] = 6364136223846793005UL * (s[i-1] ^ (s[i-1] >> 62)) + i;
+   s[NN] = NN;
+}
+
+uint64_t mt_next(uint64_t *s)
+{
+   uint64_t x;
+   int i;
+   if (s[NN] >= NN) {
+      for (i = 0; i < NN; i++) {
+         x = (s[i] & 0xFFFFFFFF80000000UL) | (s[(i+1) % NN] & 0x7FFFFFFFUL);
+         s[i] = s[(i+MM) % NN] ^ (x >> 1) ^ ((x & 1) ? 0xB5026F5AA96619E9UL : 0);
+      }
+      s[NN] = 0;
+   }
+   x = s[s[NN]++];
+   x ^= (x >> 29) & 0x5555555555555555UL;
+   x ^= (x << 17) & 0x71D67FFFEDA60000UL;
+   x ^= (x << 37) & 0xFFF7EEE000000000UL;
+   return x ^ (x >> 43);
+}
+$Cend

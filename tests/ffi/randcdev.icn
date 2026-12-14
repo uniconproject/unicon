@@ -1,0 +1,113 @@
+#
+# A random engine written in C that reads a device: NAME_open and
+# NAME_close manage the device, and without a seed function the engine
+# takes no seed.  Windows has no random device, so there the engine
+# makes its bytes itself.
+#
+procedure main()
+   local r, s, i, ok, e
+   r := open("dev", "e?", "provider=custom") | stop("open: ", &errortext)
+   write("opens: ", dev_opens(), " closes: ", dev_closes())
+   s := reads(r, 32)
+   write("reads: ", *s)
+   &random := r
+   ok := "ok"
+   every i := 1 to 100 do
+      if not (1 <= ?6 <= 6) then ok := "FAIL"
+   write("draws: ", ok)
+   &error := 1
+   &random := 42
+   write("seed: ", &errornumber, " ", &errortext)
+   write("seed=: ", (open("dev", "e?", "provider=custom", "seed=1") &
+                     "opened") | &errortext)
+   write("opens: ", dev_opens(), " closes: ", dev_closes())
+   &random := &null
+   close(r)
+   write("opens: ", dev_opens(), " closes: ", dev_closes())
+
+   e := enoent()
+   write("missing: ", (open("nodev", "e?", "provider=custom") & "opened") |
+         (if &errno = e then "errno ENOENT" else &errno || " " || &errortext))
+   write("refused: ", (open("nogo", "e?", "provider=custom") & "opened") |
+         &errortext)
+   write("opens: ", dev_opens(), " closes: ", dev_closes())
+end
+
+$C
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <unistd.h>
+
+struct dev { int fd; uint64_t x; };
+static int opens, closes;
+
+int dev_opens(void) { return opens; }
+int dev_closes(void) { return closes; }
+int enoent(void) { return ENOENT; }
+
+static int devfill(struct dev *d, void *b, size_t n)
+{
+   char *p = b;
+#ifdef _WIN32
+   while (n > 0) {                      /* SplitMix64 */
+      uint64_t z = (d->x += 0x9E3779B97F4A7C15ULL);
+      z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+      z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+      z ^= z >> 31;
+      *p++ = (char)z;
+      n--;
+      }
+   return 0;
+#endif
+   while (n > 0) {
+      ssize_t k = read(d->fd, p, n);
+      if (k <= 0)
+         return -1;
+      p += k;
+      n -= (size_t)k;
+      }
+   return 0;
+}
+
+size_t dev_size(void) { return sizeof(struct dev); }
+int dev_open(struct dev *d)
+{
+#ifdef _WIN32
+   d->fd = -1;
+   d->x = (uint64_t)(uintptr_t)d;
+#else
+   if ((d->fd = open("/dev/urandom", O_RDONLY)) < 0)
+      return -1;
+#endif
+   opens++;
+   return 0;
+}
+void dev_close(struct dev *d)
+{
+   if (d->fd >= 0)
+      close(d->fd);
+   closes++;
+}
+uint64_t dev_next(struct dev *d)
+{
+   uint64_t w = 0;
+   devfill(d, &w, sizeof(w));
+   return w;
+}
+int dev_bytes(struct dev *d, char *b, size_t n) { return devfill(d, b, n); }
+
+size_t nodev_size(void) { return sizeof(struct dev); }
+int nodev_open(struct dev *d)
+{
+   return (d->fd = open("/nonexistent/random", O_RDONLY)) < 0 ? -1 : 0;
+}
+void nodev_close(struct dev *d) { closes++; }
+uint64_t nodev_next(struct dev *d) { return 0; }
+
+size_t nogo_size(void) { return 8; }
+int nogo_open(void *s) { errno = 0; return 2; }
+void nogo_close(void *s) { closes++; }
+uint64_t nogo_next(void *s) { return 0; }
+$Cend

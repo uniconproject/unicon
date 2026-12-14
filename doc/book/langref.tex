@@ -657,7 +657,12 @@ makes \texttt{?x} draw from that \emph{engine} in the current thread
 (a new thread starts on its creator's engine);
 assigning an integer or string then seeds it, and assigning
 \texttt{\&null} returns to the built-in generator, which resumes
-where it left off. \texttt{\&random} is always an integer. See UTR 32.
+where it left off. \texttt{\&random} is always an integer;
+\texttt{\&random["engine"]} produces the installed engine and fails
+when none is installed. A program
+can supply an engine in C: \texttt{open("NAME", "e?", "provider=custom")}
+uses the functions \texttt{NAME\_next}, \texttt{NAME\_size} and
+\texttt{NAME\_seed} from its \$C blocks. See UTR 32.
 \bigskip\hrule\vspace{0.1cm}
 \noindent
 {\bf \&regions : integer* } \hfill {\bf region sizes}

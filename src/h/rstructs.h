@@ -253,6 +253,7 @@ struct CryptoFile {
    AtomicWord rmix;            /* op=rand: splitmix64 state */
    void *revp;                 /* op=rand: EVP_RAND_CTX for EVP sources */
    char rprov[32];             /* op=rand: provider, for r["provider"] */
+   void *rcust;                /* op=rand: a custom engine's functions */
 };
 #endif                                  /* HAVE_LIBSSL */
 

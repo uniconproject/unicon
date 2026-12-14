@@ -232,8 +232,11 @@ strength: all but ``splitmix64`` are cryptographically secure.
    * - ``os``
      - The operating system's CSPRNG directly (``getentropy``,
        ``arc4random_buf``, ``/dev/urandom`` or ``RtlGenRandom``)
-   * - ``rdrand`` / ``rdseed``
-     - The x86-64 instructions, raw; unavailable on other CPUs
+   * - ``cpu`` / ``cpuseed``
+     - The processor's random number instruction: RDRAND / RDSEED on
+       x86-64, RNDR / RNDRRS on 64-bit ARM
+   * - ``rdrand``, ``rdseed``, ``rndr``, ``rndrrs``
+     - The named instruction, on its own architecture only
    * - ``splitmix64``
      - SplitMix64, a fast generator for repeatable sequences, not for
        secrets (64-bit builds); see UTR 32
@@ -246,13 +249,17 @@ and ``hmac-drbg`` take ``alg=`` (default ``sha256``). Names are
 case-insensitive. An unknown source, one this machine lacks, or a
 rejected ``cipher=`` / ``alg=`` fails ``open()`` with 1311.
 
-Unicon's own sources (``default``, ``os``, ``rdrand``, ``rdseed``,
-``splitmix64``) come before OpenSSL's names. ``provider=`` says where
+Unicon's own sources (``default``, ``os``, the CPU sources,
+``splitmix64``) come before OpenSSL's names, which prefer OpenSSL's
+default provider. ``provider=`` says where
 the name is looked up: ``unicon`` takes only Unicon's own sources,
-``openssl`` only OpenSSL's ``EVP_RAND`` names, and any other value
-names the OpenSSL provider to fetch from, such as ``fips`` or a
-provider loaded through OpenSSL's configuration. An unknown provider,
-or a name the provider does not supply, fails ``open()`` with 1311.
+``openssl`` only OpenSSL's ``EVP_RAND`` names, ``custom`` an engine
+written in C in the program (functions ``NAME_next``, ``NAME_size``,
+``NAME_seed`` and so on; see UTR 32), and any other value names the
+OpenSSL provider to fetch from, such as ``fips`` or ``tpm2``. A
+provider that OpenSSL's configuration does not activate is loaded on
+first use, for random engines only, and stays loaded. An unknown provider, or a name the
+provider does not supply, fails ``open()`` with 1311.
 
 ``reads(r, n)`` produces exactly ``n`` bytes and ``read(r)`` produces
 32, enough for an ``aes-256-gcm`` key. The stream has no end, so
@@ -260,7 +267,8 @@ or a name the provider does not supply, fails ``open()`` with 1311.
 produce bytes the read fails with 1318. ``r["source"]`` names the
 source in use and ``r["provider"]`` where it came from. Other
 attributes are fixed by ``open()``, except ``seed=`` on
-``splitmix64``, which UTR 32 describes with ``r["state"]``.
+``splitmix64`` and on engines written in C, which UTR 32 describes
+with ``r["state"]``.
 
 .. code-block:: unicon
 
@@ -271,8 +279,8 @@ attributes are fixed by ``open()``, except ``seed=`` on
    d := open("ctr-drbg", "e?", "cipher=aes-128-ctr")
    f := open("ctr-drbg", "e?", "provider=fips")
 
-Use ``default`` unless there is a reason not to. ``rdrand`` and
-``rdseed`` are raw hardware output with no conditioning by Unicon,
+Use ``default`` unless there is a reason not to. The CPU sources
+give the instruction's output with no further processing by Unicon,
 for programs that specifically want them.
 
 This is the source to use for keys, nonces, salts and tokens.
@@ -538,11 +546,13 @@ Certificate names fail on a key-only handle.
    * - ``op``
      - ``rand``
    * - ``source``
-     - ``default``, ``os``, ``rdrand``, ``rdseed``, ``splitmix64``, or
-       the ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``)
+     - ``default``, ``os``, the instruction a CPU source uses
+       (``rdrand``, ``rdseed``, ``rndr``, ``rndrrs``), ``splitmix64``,
+       the ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``), or
+       the target of a ``custom`` engine
    * - ``provider``
-     - ``unicon``, ``openssl``, or the OpenSSL provider named by
-       ``provider=``
+     - ``unicon``, ``openssl``, ``custom``, or the name of the
+       OpenSSL provider named by ``provider=``
    * - ``state``
      - ``splitmix64`` only: its state, an integer (UTR 32)
 
@@ -1161,7 +1171,7 @@ Error numbers, defined in ``src/runtime/data.r``:
      - The ``op=rand`` source could not produce bytes
    * - 1319
      - random source cannot be seeded
-     - ``seed=`` on an ``op=rand`` source other than ``splitmix64``
+     - ``seed=`` on an ``op=rand`` source that cannot be seeded
 
 .. _sec-build:
 

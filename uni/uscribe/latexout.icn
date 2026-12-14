@@ -28,7 +28,8 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                                   chapterBase, chapterIndex, figureNo,
                                   docClass, reportDoc, citationTable,
                                   footnoteList, logoFile, currentDoc,
-                                  wroteByline, tableNcols)
+                                  wroteByline, tableNcols, inShortTitle, inTitle,
+                                  fnMarks, fnDepth, fnPending)
 
     #<p>
     # Set the open file to which LaTeX is written.
@@ -124,6 +125,14 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     method writeBookPreamble()
         write(outFile, "\\documentclass[11pt,openany]{book}")
         writeCommonPackages()
+        # A long chapter or section title does not fit the running head
+        # beside the page number; shrink such a head to fit.
+        write(outFile, "\\makeatletter")
+        write(outFile, "\\newcommand{\\uscribe@fithead}[1]{\\sbox\\z@{#1}%")
+        write(outFile, "  \\ifdim\\wd\\z@>.85\\textwidth\\resizebox{.85\\textwidth}{!}{\\usebox\\z@}\\else\\usebox\\z@\\fi}")
+        write(outFile, "\\def\\@evenhead{\\thepage\\hfil\\uscribe@fithead{\\slshape\\leftmark}}")
+        write(outFile, "\\def\\@oddhead{\\uscribe@fithead{\\slshape\\rightmark}\\hfil\\thepage}")
+        write(outFile, "\\makeatother")
         write(outFile, "\\title{", escapeLatex(\bookTitle) | "Untitled", "}")
         write(outFile, "\\author{}")
         write(outFile, "\\date{}")
@@ -238,7 +247,15 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     method writeCommonPackages()
         write(outFile, "\\usepackage[T1]{fontenc}")
         write(outFile, "\\usepackage[utf8]{inputenc}")
+        # pdflatex stops on a character it has no glyph for (Arabic, CJK);
+        # print a bold ? with a warning instead. xelatex/lualatex skip this.
+        write(outFile, "\\makeatletter")
+        write(outFile, "\\ifdefined\\UTFviii@undefined@err")
+        write(outFile, "  \\def\\UTFviii@undefined@err#1{\\PackageWarning{uscribe}{No glyph for a Unicode character; printed ?}\\textbf{?}}")
+        write(outFile, "\\fi")
+        write(outFile, "\\makeatother")
         write(outFile, "\\usepackage{graphicx}")
+        write(outFile, "\\usepackage{amsmath,amssymb}")
         write(outFile, "\\usepackage{hyperref}")
         write(outFile, "\\usepackage{xcolor}")
         write(outFile, "\\usepackage{fancyvrb}")
@@ -270,6 +287,22 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         write(outFile, "  \\newcommand{\\uscribecaptionstar}[1]{{\\centering\\small ##1\\par}}%")
         write(outFile, "}")
         write(outFile, "\\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}")
+        # Let a line with a long literal stretch its spaces a little more
+        # rather than run into the margin.
+        write(outFile, "\\setlength{\\emergencystretch}{3em}")
+        write(outFile, "\\tolerance=1000")
+        # A space in an inline literal: as wide as a typewriter space,
+        # but it may stretch or shrink a little. PDF bookmarks get a
+        # plain space.
+        write(outFile, "\\DeclareRobustCommand{\\uscribettsp}{\\ \\hspace{0pt plus .2em minus .05em}}")
+        write(outFile, "\\pdfstringdefDisableCommands{\\def\\uscribettsp{ }}")
+        # A description term too wide for the line gets a line of its
+        # own and wraps there, instead of running into the margin.
+        write(outFile, "\\makeatletter")
+        write(outFile, "\\newcommand{\\uscribeterm}[1]{\\sbox\\z@{\\normalfont\\bfseries #1}%")
+        write(outFile, "  \\ifdim\\wd\\z@>\\linewidth\\item[]\\hskip-\\labelsep{\\normalfont\\bfseries\\raggedright #1\\par}%")
+        write(outFile, "  \\else\\item[{#1}]\\fi}")
+        write(outFile, "\\makeatother")
         return
     end
 
@@ -309,7 +342,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[param n a Section node]>
     #</p>
     method visitSection(n)
-        local cmd, id, level
+        local cmd, id, level, pieces
         level := n.getLevel()
         if isReport() then
             cmd := case level of {
@@ -326,8 +359,21 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                 4: "subsubsection"
                 default: "paragraph"
                 }
-        writes(outFile, "\\", cmd, "{")
-        writeInlineTitle(n.getTitle())
+        writes(outFile, "\\", cmd)
+        pieces := \n.getTitleNodes() | parseInline(n.getTitle())
+        if find("]_", n.getTitle()) | (!pieces).nodeType() == "Footnote" then {
+            # A footnote in a title stays out of the table of contents,
+            # the running head and the PDF bookmark.
+            writes(outFile, "[{")
+            inShortTitle := 1
+            every (!pieces).accept(self)
+            inShortTitle := &null
+            writes(outFile, "}]")
+            }
+        writes(outFile, "{")
+        inTitle := 1
+        every (!pieces).accept(self)
+        inTitle := &null
         write(outFile, "}")
         id := latexLabelId(chapterBase, anchorFor(n))
         write(outFile, "\\label{", id, "}")
@@ -440,7 +486,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     #</p>
     method visitAdmonition(n)
         write(outFile, "\\begin{quote}")
-        write(outFile, "\\textbf{", escapeLatex(capitalize(n.getKind())), ".}")
+        write(outFile, "\\textbf{", escapeLatex(admonitionTitle(n.getKind())), ".}")
         write(outFile)
         every (!n.getChildren()).accept(self)
         write(outFile, "\\end{quote}")
@@ -572,7 +618,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[param n a DefinitionItem node]>
     #</p>
     method visitDefinitionItem(n)
-        write(outFile, "\\item[", escapeLatex(n.getTerm()), "]")
+        write(outFile, "\\uscribeterm{", escapeLatex(n.getTerm()), "}")
         every (!n.getChildren()).accept(self)
         return
     end
@@ -647,17 +693,21 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         uri := n.getURI()
         alt := \n.getAlt() | ""
         cap := \n.getCaption() | ""
-        # pdflatex/xelatex need PDF/PNG/JPEG; SVG is noted as a placeholder
-        if *uri >= 4 & map(uri[*uri-3:0], &ucase, &lcase) == ".svg" then {
+        # pdflatex/xelatex need PDF/PNG/JPEG; SVG, and an image that is
+        # not in the build (missing or remote), get a placeholder box.
+        if (*uri >= 4 & map(uri[*uri-3:0], &ucase, &lcase) == ".svg") |
+           not imageInBuild(uri) then {
             write(outFile, "\\begin{center}\\fbox{\\parbox{0.9\\linewidth}{")
             write(outFile, "\\textit{[figure: ", escapeLatex(uri))
             if *cap > 0 then
                 write(outFile, " - ", escapeLatex(cap))
-            write(outFile, " (SVG: convert to PDF/PNG for TeX)]}")
-            write(outFile, "}\\end{center}")
+            write(outFile, if imageInBuild(uri) then
+                  " (SVG: convert to PDF/PNG for TeX)]}" else " (not found)]}")
+            write(outFile, "}}\\end{center}")
             if \n.getLabel() then
                 write(outFile, "\\label{", latexLabelId(n.getLabel()), "}")
-            write(&errout, "warning: SVG not embedded in LaTeX: ", uri)
+            if imageInBuild(uri) then
+                write(&errout, "warning: SVG not embedded in LaTeX: ", uri)
             }
         else if n.isFigureNode() | *cap > 0 then {
             write(outFile, "\\begin{figure}[htbp]")
@@ -701,7 +751,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[param n a Text node]>
     #</p>
     method visitText(n)
-        writes(outFile, escapeLatex(n.getText()))
+        writes(outFile, escapeLatexProse(n.getText()))
         return
     end
 
@@ -742,12 +792,22 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     #</p>
     method visitReference(n)
         local id, fileBase
+        if n.isBuiltin() then {
+            # Sphinx's search page and index exist only in HTML.
+            writes(outFile, escapeLatex(n.getText()))
+            return
+            }
         fileBase := \n.getTargetFile() | ""
         if *fileBase >= 5 & fileBase[*fileBase-4:0] == ".html" then
             fileBase := fileBase[1:*fileBase-4]
         id := latexLabelId(fileBase, \n.getTargetAnchor() | "")
-        writes(outFile, "\\hyperref[", id, "]{",
-               escapeLatex(n.getText()), "}")
+        if \inTitle | \inShortTitle then
+            # PDF bookmarks take the text alone.
+            writes(outFile, "\\texorpdfstring{\\hyperref[", id, "]{",
+                   escapeLatex(n.getText()), "}}{", escapeLatex(n.getText()), "}")
+        else
+            writes(outFile, "\\hyperref[", id, "]{",
+                   escapeLatex(n.getText()), "}")
         return
     end
 
@@ -756,7 +816,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[param n an unresolved xref node]>
     #</p>
     method visitBrokenXref(n)
-        writes(outFile, "\\textbf{[?}", escapeLatex(n.getLabel()), "?]}")
+        writes(outFile, "\\textbf{[?", escapeLatex(n.getLabel()), "?]}")
         write(&errout, "warning: unresolved xref '", n.getLabel(), "'")
         return
     end
@@ -849,11 +909,90 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     end
 
     #<p>
-    # Emit <tt>\\footnote{...}</tt>.
+    # Emit <tt>\\footnote{...}</tt>. A footnote referred to again
+    # outside a title reuses its first number with
+    # <tt>\\footnotemark</tt>, as the HTML output does. LaTeX drops
+    # the text of a footnote inside another footnote's text, so such a
+    # footnote gets a <tt>\\footnotemark</tt> there and its text in a
+    # <tt>\\footnotetext</tt> after the outer footnote.
     # <[param n a Footnote node]>
     #</p>
     method visitFootnote(n)
-        writes(outFile, "\\footnote{", escapeLatex(n.getBody()), "}")
+        local mark, outer
+        if \inShortTitle then return
+        /fnMarks := table()
+        /fnDepth := 0
+        /fnPending := []
+        if /inTitle & mark := \fnMarks[n] then {
+            writes(outFile, "\\footnotemark[\\csname ", mark, "\\endcsname]")
+            return
+            }
+        if /inTitle & fnDepth > 0 then {
+            writes(outFile, "\\footnotemark")
+            markFootnote(n, "\\arabic{footnote}")
+            put(fnPending, n)
+            return
+            }
+        if \inTitle then writes(outFile, "\\protect")
+        else
+            markFootnote(n, "\\the\\numexpr\\value{footnote}+1\\relax")
+        outer := fnPending
+        fnPending := []
+        writes(outFile, "\\footnote{")
+        writeFootnoteBody(n)
+        writes(outFile, "}")
+        writeFootnoteTexts()
+        fnPending := outer
+        return
+    end
+
+    #<p>
+    # Remember the number of a footnote that is referred to more than
+    # once, so later references can reuse it.
+    # <[param n a Footnote node]>
+    # <[param num TeX text that expands to its number]>
+    #</p>
+    method markFootnote(n, num)
+        local mark
+        if (\rstFootnoteUses)[n] > 1 then {
+            mark := "uscribefn" || (*fnMarks + 1)
+            fnMarks[n] := mark
+            writes(outFile, "\\expandafter\\xdef\\csname ", mark,
+                   "\\endcsname{", num, "}")
+            }
+        return
+    end
+
+    #<p>
+    # Write a footnote's text, counting it as inside a footnote.
+    # <[param n a Footnote node]>
+    #</p>
+    method writeFootnoteBody(n)
+        fnDepth +:= 1
+        if *n.getChildren() > 0 then
+            every (!n.getChildren()).accept(self)
+        else
+            writes(outFile, escapeLatex(n.getBody()))
+        fnDepth -:= 1
+        return
+    end
+
+    #<p>
+    # Write the <tt>\\footnotetext</tt> of each footnote that was only
+    # marked inside the footnote just closed, numbered as its marks.
+    #</p>
+    method writeFootnoteTexts()
+        local todo, m
+        if *fnPending = 0 then return
+        todo := fnPending
+        fnPending := []
+        writes(outFile, "\\addtocounter{footnote}{-", *todo, "}")
+        every m := !todo do {
+            writes(outFile, "\\stepcounter{footnote}\\footnotetext{")
+            writeFootnoteBody(m)
+            writes(outFile, "}")
+            }
+        writeFootnoteTexts()
         return
     end
 
@@ -891,14 +1030,16 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[returns anchor string]>
     #</p>
     method anchorFor(sectionNode)
-        return \sectionNode.getLabel() | slugify(sectionNode.getTitle())
+        return \sectionNode.getLabel() | titleSlug(sectionNode.getTitle())
     end
 end
 
 #<p>
 # Escape <tt>\ { }</tt> for fancyvrb when <tt>commandchars=\\\{\}</tt>
 # is set, so a source line <tt>\end{Verbatim}</tt> is typeset literally
-# and does not terminate the environment.
+# and does not terminate the environment.  A backslash is the command
+# character there, so <tt>\\</tt> would be a line break; it becomes
+# <tt>\textbackslash{}</tt>.
 # <[param s input line, or null treated as empty]>
 # <[returns escaped line]>
 #</p>
@@ -908,12 +1049,27 @@ procedure escapeVerbatimLine(s)
     out := ""
     every c := !s do
         out ||:= case c of {
-            "\\": "\\\\"
+            "\\": "\\textbackslash{}"
             "{": "\\{"
             "}": "\\}"
             default: c
             }
     return out
+end
+
+#<p>
+# Succeed if image <tt>uri</tt> was copied into the build directory, so
+# <tt>\\includegraphics</tt> can find it.
+# <[param uri image URI as rewritten by the asset copy]>
+#</p>
+procedure imageInBuild(uri)
+    local f
+    if uri ? (match("http:") | match("https:") | match("data:")) then fail
+    # open() lists the matches of a name with * or ?; that is no image.
+    if upto('*?', uri) then fail
+    f := open((\targetDir || "/" | "") || uri) | fail
+    close(f)
+    return
 end
 
 #<p>
@@ -959,7 +1115,7 @@ end
 #</p>
 procedure normalizeLatexUnicode(s)
     local rest, pair, fromStr, toStr
-    static uMap
+    static uMap, ctrl
     initial {
         uMap := [
             ["—", "---"], ["–", "--"], ["−", "-"], ["∗", "*"],
@@ -972,9 +1128,11 @@ procedure normalizeLatexUnicode(s)
             [char(194) || char(147), "``"],
             [char(194) || char(148), "''"],
             [char(194) || char(145), "`"],
-            [char(194) || char(146), "'"],
-            [char(15), ""]
+            [char(194) || char(146), "'"]
             ]
+        # ASCII control bytes other than tab, newline and return;
+        # pdflatex stops on them.
+        ctrl := &ascii[1:10] ++ &ascii[12:14] ++ &ascii[15:33] ++ char(127)
         }
     /s := ""
     every pair := !uMap do {
@@ -990,7 +1148,13 @@ procedure normalizeLatexUnicode(s)
             }
         s := rest
         }
-    return s
+    rest := ""
+    s ? {
+        while rest ||:= tab(upto(ctrl)) do
+            tab(many(ctrl))
+        rest ||:= tab(0)
+        }
+    return rest
 end
 
 #<p>
@@ -1021,12 +1185,51 @@ procedure escapeLatex(s)
 end
 
 #<p>
+# Escape prose like <tt>escapeLatex</tt>, but let a bare URL
+# (<tt>http://</tt>, <tt>https://</tt>, <tt>ftp://</tt>) wrap after
+# its slashes, dots and other separators, so a long one does not run
+# into the margin.
+# <[param s input string, or null treated as empty]>
+# <[returns escaped string]>
+#</p>
+procedure escapeLatexProse(s)
+    local out, url, raw, c
+    out := ""
+    (\s | "") ? {
+        while out ||:= escapeLatex(tab(firstUrlPos())) do {
+            raw := tab(upto(' \t\n') | 0)
+            url := ""
+            every c := !raw do
+                url ||:= escapeLatex(c) ||
+                    (if any('/.-_#?&=%', c) then "\\allowbreak{}" else "")
+            out ||:= url
+            }
+        out ||:= escapeLatex(tab(0))
+        }
+    return out
+end
+
+#<p>
+# In the current scan, the position of the nearest bare URL.
+# <[returns the position; fails if there is none]>
+#</p>
+procedure firstUrlPos()
+    local i, k
+    every k := find("http://" | "https://" | "ftp://") do
+        if /i | (k < i) then i := k
+    return \i
+end
+
+#<p>
 # Escape for <tt>\\texttt{...}</tt>: same specials as
-# <tt>escapeLatex</tt>, plus spaces become <tt>~</tt>. Underscores
+# <tt>escapeLatex</tt>, plus each space becomes <tt>\\uscribettsp{}</tt>
+# (a typewriter space that can stretch), so a literal keeps its spaces
+# and can still wrap at them. Underscores
 # and commas get <tt>\\allowbreak{}</tt> so long identifiers and
 # comma-separated name lists can wrap inside table <tt>p</tt>
 # columns without overflowing the page. Slashes, hyphens, dots,
-# and <tt>@</tt> get the same break. The empty group stops TeX
+# <tt>@</tt>, <tt>|</tt>, <tt>=</tt>, parentheses and brackets get the same
+# break, and a backslash may break before it. The empty group stops TeX
 # from gluing the next letter into the control-word name.
 # <[param s input string, or null treated as empty]>
 # <[returns escaped string]>
@@ -1037,7 +1240,7 @@ procedure escapeLatexTT(s)
     out := ""
     every c := !s do
         out ||:= case c of {
-            "\\": "\\textbackslash{}"
+            "\\": "\\allowbreak{}\\textbackslash{}"
             "{": "\\{"
             "}": "\\}"
             "$": "\\$"
@@ -1046,13 +1249,18 @@ procedure escapeLatexTT(s)
             "#": "\\#"
             "^": "\\textasciicircum{}"
             "_": "\\_\\allowbreak{}"
+            "|": "|\\allowbreak{}"
+            "]": "]\\allowbreak{}"
+            "=": "=\\allowbreak{}"
             ",": ",\\allowbreak{}"
             "/": "/\\allowbreak{}"
             "-": "-\\allowbreak{}"
             ".": ".\\allowbreak{}"
             "@": "@\\allowbreak{}"
+            "(": "(\\allowbreak{}"
+            "[": "[\\allowbreak{}"
             "~": "\\textasciitilde{}"
-            " ": "~"
+            " ": "\\uscribettsp{}"
             default: c
             }
     return out

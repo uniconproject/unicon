@@ -20,6 +20,12 @@ IGNORE=
 # times with touch -r.  The others need only the sh that make runs with.
 WINSKIP=diagnostics
 
+# Under emulation (riscv64 in CI) ulsp takes too long to start for
+# every test.
+ifeq ($(shell uname -m),riscv64)
+SKIP+=$(TARGETS)
+endif
+
 # Do the tests
 Test: DoTest
 

@@ -99,6 +99,296 @@ procedure registerBuiltins(reg)
     reg.register("raw", handleRaw)
     reg.register("bibliography", handleBibliography)
     reg.register("math", handleMath)
+    reg.register("command-output", handleCommandOutput)
+    reg.register("program-output", handleCommandOutput)
+    registerSphinxCompat(reg)
+end
+
+#<p>
+# Sphinx directives with a plain uscribe equivalent, so books written
+# for Sphinx build without edits: <tt>sourcecode</tt> is
+# <tt>code-block</tt> (the diagram directives show their source);
+# <tt>seealso</tt> and <tt>todo</tt> are
+# admonitions; <tt>function</tt> and the C domain are
+# <tt>clicmd</tt>-style signatures; <tt>only</tt> keeps its body for
+# matching output formats; <tt>rst-class</tt>, <tt>hlist</tt>,
+# <tt>pull-quote</tt> and <tt>container</tt> keep their body;
+# <tt>toctree</tt> lists the chapters; and the index and blog
+# bookkeeping directives are dropped.
+# <[param reg a <tt>DirectiveRegistry</tt> to populate]>
+#</p>
+procedure registerSphinxCompat(reg)
+    local name
+    every name := "sourcecode" | "blockdiag" | "seqdiag" | "actdiag" do
+        reg.register(name, handleCodeBlock)
+    every name := "seealso" | "todo" do
+        reg.register(name, handleAdmonition)
+    every name := "function" | "c:function" | "c:type" | "c:macro" |
+                  "c:var" | "c:member" do
+        reg.register(name, handleClicmd)
+    reg.register("only", handleOnly)
+    reg.register("toctree", handleTocTree)
+    every name := "rst-class" | "hlist" | "pull-quote" | "container" do
+        reg.register(name, handleBodyOnly)
+    every name := "index" | "meta" | "todolist" | "post" | "postlist" |
+                  "highlight" | "tabularcolumns" do
+        reg.register(name, handleDrop)
+end
+
+#<p>
+# Expand <tt>.. only:: expr</tt>: the body is kept when the tag
+# expression holds for this build. Tags are <tt>html</tt> and
+# <tt>latex</tt> (a PDF build is <tt>latex</tt>); <tt>not</tt>,
+# <tt>and</tt> and <tt>or</tt> combine them left to right.
+# <[param raw a <tt>RawDirective</tt>]>
+# <[param parser owning <tt>Parser</tt>]>
+# <[returns list of body block nodes (empty when excluded)]>
+#</p>
+procedure handleOnly(raw, parser)
+    if onlyHolds(\raw.getArg() | "") then
+        return parser.parseBodyLines(raw.getBodyLines())
+    return []
+end
+
+#<p>
+# Evaluate an <tt>only</tt> tag expression for the current build.
+# <[param expr expression text, e.g. <tt>"not html"</tt>]>
+# <[fails if the expression is false]>
+#</p>
+procedure onlyHolds(expr)
+    local result, op, negate, word, val, tag
+    tag := if /buildFormat | buildFormat == "html" then "html" else "latex"
+    op := "or"
+    expr ? while tab(upto(&letters)) do {
+        word := tab(many(&letters ++ &digits ++ '_-'))
+        case word of {
+            "not": negate := if /negate then 1 else &null
+            "and" | "or": op := word
+            default: {
+                val := if word == tag then 1 else &null
+                if \negate then val := if /val then 1 else &null
+                negate := &null
+                if op == "and" then
+                    result := if \result & \val then 1 else &null
+                else
+                    result := if \result | \val then 1 else &null
+                }
+            }
+        }
+    return \result
+end
+
+#<p>
+# Expand <tt>.. toctree::</tt> into a list of chapter links for HTML,
+# leaving out entries with no source next to the chapter. LaTeX has
+# its own table of contents, so there it is dropped, as is a
+# <tt>:hidden:</tt> tree.
+# <[param raw a <tt>RawDirective</tt>]>
+# <[param parser owning <tt>Parser</tt>]>
+# <[returns list of block nodes]>
+#</p>
+procedure handleTocTree(raw, parser)
+    local items, ln, entry, name, dir, f
+    if \buildFormat ~== "html" then return []
+    dir := dirname(\parser.getSrcPath() | ".")
+    items := []
+    every ln := trim(!raw.getBodyLines(), ' \t', 0) do {
+        ln := trim(ln, ' \t', 1)
+        if ln == ":hidden:" then return []
+        if *ln = 0 | ln[1] == ":" then next
+        entry := ln
+        name := if entry[-1] == ">" & find("<", entry) then
+                    entry[find("<", entry) + 1:-1]
+                else entry
+        # open() of a name with * or ? lists matches, so it never fails.
+        if not upto('*?', name) & (f := open(dir || "/" || name || ".rst")) then {
+            close(f)
+            put(items, "- :doc:`" || entry || "`")
+            }
+        }
+    return parser.parseBodyLines(items)
+end
+
+#<p>
+# Replace a wrapper directive by its parsed body, dropping any
+# leading option lines (<tt>:columns:</tt> and the like).
+# <[param raw a <tt>RawDirective</tt>]>
+# <[param parser owning <tt>Parser</tt>]>
+# <[returns list of body block nodes]>
+#</p>
+procedure handleBodyOnly(raw, parser)
+    local body, ln
+    body := []
+    every ln := !raw.getBodyLines() do
+        if *body > 0 | not (trim(ln, ' ', 0) ?
+                            (=":", tab(many(&letters ++ &digits ++ '-_ ')),
+                             =":", pos(0) | any(' \t'))) then
+            put(body, ln)
+    return parser.parseBodyLines(body)
+end
+
+#<p>
+# Drop a directive that has no output in uscribe.
+# <[returns an empty list]>
+#</p>
+procedure handleDrop(raw, parser)
+    return []
+end
+
+#<p>
+# Expand <tt>.. command-output:: cmd</tt> and
+# <tt>.. program-output:: cmd</tt> (sphinxcontrib-programoutput) by
+# running the command at build time and showing what it printed.
+# <tt>command-output</tt>, or <tt>:prompt:</tt>, puts a
+# <tt>$ cmd</tt> line first. The command runs through <tt>/bin/sh</tt>
+# with no input, in the chapter's directory or <tt>:cwd:</tt> relative
+# to it; stderr is merged unless <tt>:nostderr:</tt> is given.
+# <tt>:returncode:</tt> is the expected exit status (default 0);
+# <tt>:ellipsis: N</tt> or <tt>N,M</tt> keeps lines before N and from
+# M on (negative counts from the end); <tt>:extraargs:</tt> is appended
+# to the command, but not to the prompt.
+# <[param raw a <tt>RawDirective</tt>]>
+# <[param parser owning <tt>Parser</tt> (chapter path)]>
+# <[returns a <tt>CodeBlock</tt>]>
+#</p>
+procedure handleCommandOutput(raw, parser)
+    local cmd, runCmd, opts, dir, lines, status, expect, cb, ln
+    cmd := trim(\raw.getArg() | "", ' ', 0)
+    if *cmd = 0 then {
+        write(&errout, "warning: ", raw.getName(), " without a command")
+        fail
+        }
+    opts := parseFieldOptions(raw.getBodyLines())
+    dir := includeDirname(\parser.getSrcPath() | "")
+    dir := commandDir(dir, opts["cwd"])
+    runCmd := cmd
+    if *(\opts["extraargs"]) > 0 then
+        runCmd ||:= " " || opts["extraargs"]
+    lines := runCommand(runCmd, dir, opts["nostderr"])
+    status := pull(lines)
+    expect := integer(\opts["returncode"]) | 0
+    if status ~= expect then
+        write(&errout, "warning: ", raw.getName(), " exited ", status,
+              " (expected ", expect, "): ", cmd)
+    lines := applyEllipsis(lines, opts["ellipsis"])
+    while *lines > 0 & *trim(lines[-1], ' \t', 0) = 0 do
+        pull(lines)
+    cb := CodeBlock()
+    cb.setLanguage(\opts["language"] | "text")
+    if raw.getName() == "command-output" | member(opts, "prompt") then
+        cb.addLine("$ " || cmd)
+    every ln := !lines do
+        cb.addLine(ln)
+    return cb
+end
+
+#<p>
+# Working directory for a command: <tt>cwd</tt> joined to the
+# chapter directory, or the chapter directory itself.
+# <[param base chapter directory (<tt>"."</tt> for the current one)]>
+# <[param cwd the <tt>:cwd:</tt> option, if any]>
+# <[returns a directory path]>
+#</p>
+procedure commandDir(base, cwd)
+    if /cwd | *cwd = 0 then return base
+    if cwd[1] == "/" | base == "." then return cwd
+    return base || "/" || cwd
+end
+
+#<p>
+# Run <tt>cmd</tt> through <tt>/bin/sh</tt> in <tt>dir</tt> with
+# stdin from <tt>/dev/null</tt>, collecting its output in a temporary
+# file. The list form of <tt>system()</tt> is used because the string
+# form rewrites <tt>&gt;</tt> redirections itself, and
+# <tt>open(cmd, "p")</tt> fails when the command exits non-zero at once.
+# <[param cmd shell command]>
+# <[param dir working directory]>
+# <[param nostderr non-null (the option's value) to drop stderr
+#         instead of merging it]>
+# <[returns list of output lines with the exit status appended]>
+#</p>
+procedure runCommand(cmd, dir, nostderr)
+    local tmpdir, tmp, status, lines, out, err, nul
+    # The output goes in a directory only uscribe can write, made
+    # fresh (mkdir fails on any name already there), so nobody can
+    # put a file or link in its place.
+    every 1 to 20 do {
+        tmpdir := (getenv("TMPDIR") | "/tmp") || "/uscribe-" ||
+                  map(&clock, ":", "-") || "-" || ?999999999
+        if mkdir(tmpdir, 8r700) then break
+        tmpdir := &null
+        }
+    if /tmpdir then {
+        write(&errout, "warning: cannot make a temporary directory")
+        return [-1]
+        }
+    tmp := tmpdir || "/out"
+    out := open(tmp, "w") | {
+        write(&errout, "warning: cannot create ", tmp)
+        rmdir(tmpdir)
+        return [-1]
+        }
+    nul := open("/dev/null", "rw") | open("/dev/null")
+    err := if \nostderr then nul else out
+    status := system(["/bin/sh", "-c",
+                      "cd " || shellQuote(dir) || " && ( " || cmd || " )"],
+                     nul, out, err)
+    close(out)
+    close(nul)
+    lines := readTextLines(tmp) | []
+    remove(tmp)
+    rmdir(tmpdir)
+    put(lines, integer(status) | -1)
+    return lines
+end
+
+#<p>
+# Quote a string for <tt>/bin/sh</tt> with single quotes.
+# <[param s a string]>
+# <[returns the quoted string]>
+#</p>
+procedure shellQuote(s)
+    local out
+    out := "'"
+    s ? {
+        while out ||:= tab(find("'")) do {
+            out ||:= "'\\''"
+            move(1)
+            }
+        out ||:= tab(0)
+        }
+    return out || "'"
+end
+
+#<p>
+# Shorten command output as sphinxcontrib-programoutput does, which
+# replaces the Python slice <tt>lines[N:M]</tt> by an ellipsis:
+# <tt>"N"</tt> keeps the first N lines and an ellipsis; <tt>"N,M"</tt>
+# also keeps the lines after the first M. Negative numbers count from
+# the end.
+# <[param lines list of output lines]>
+# <[param spec the <tt>:ellipsis:</tt> value, or null]>
+# <[returns the (possibly) shortened list]>
+#</p>
+procedure applyEllipsis(lines, spec)
+    local a, b, out, i
+    if /spec then return lines
+    spec ? {
+        a := integer(tab(upto(',') | 0)) | return lines
+        if ="," then b := integer(tab(0)) | return lines
+        }
+    /b := *lines
+    # Clamp both ends into 0..*lines, as a Python slice does.
+    if a < 0 then a := 0 < *lines + a | 0
+    if b < 0 then b := 0 < *lines + b | 0
+    a >:= *lines
+    b >:= *lines
+    b <:= a
+    out := []
+    every i := 1 to a do put(out, lines[i])
+    put(out, "...")
+    every i := b + 1 to *lines do put(out, lines[i])
+    return out
 end
 
 #<p>
@@ -184,8 +474,12 @@ procedure handleAdmonition(raw, parser)
     local adm, kids, para, ln
     adm := Admonition()
     adm.setKind(raw.getName())
-    # Nested blocks (lists, code, nested directives) via parseBlocks.
-    kids := parser.parseBodyLines(raw.getBodyLines())
+    # Nested blocks (lists, code, nested directives) via parseBlocks;
+    # text on the directive line itself (``.. seealso:: X``) leads.
+    kids := parser.parseBodyLines(
+        if trim(\raw.getArg() | "", ' ', 0) ~== "" then
+            push(copy(raw.getBodyLines()), raw.getArg(), "")
+        else raw.getBodyLines())
     if *kids > 0 then
         every adm.addChild(!kids)
     else {
@@ -285,32 +579,34 @@ end
 # <[returns a <tt>TableNode</tt>]>
 #</p>
 procedure handleListTable(raw, parser)
-    local opts, rows, row, ln, tbl, i, headerN, l, cells, cellText
+    local opts, rows, row, ln, tbl, i, headerN, l, cells, cellText, ind,
+        cellInd
     opts := parseFieldOptions(raw.getBodyLines())
     headerN := integer(\opts["header-rows"] | "0") | 0
     rows := []
     row := &null
     every ln := !raw.getBodyLines() do {
+        ind := *ln - *trim(ln, ' ', 1)
         ln := trim(ln, ' ', 0)
         if *ln = 0 then next
-        if ln[1] == ":" then next
-        cellText := &null
+        if /row & ln[1] == ":" then next
         ln ? {
-            if ="*" then {
+            if ind = 0 & ="*" & tab(many(' ')) & ="-" then {
+                cellInd := &pos - 2
                 tab(many(' '))
-                if ="-" then {
-                    tab(many(' '))
-                    cellText := trim(tab(0), ' ', 0)
-                    if \row then put(rows, row)
-                    row := [cellText]
-                    }
+                cellText := trim(tab(0), ' ', 0)
+                if \row then put(rows, row)
+                row := [cellText]
                 }
-            else if ="-" then {
+            else if ind = \cellInd & ="-" & (pos(0) | any(' ')) then {
                 tab(many(' '))
                 cellText := trim(tab(0), ' ', 0)
                 /row := []
                 put(row, cellText)
                 }
+            else if *\row > 0 then
+                # a line that goes on with the last cell's text
+                row[-1] ||:= (if *row[-1] > 0 then " " else "") || ln
             }
         }
     if \row then put(rows, row)

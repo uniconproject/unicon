@@ -26,10 +26,27 @@ SQLHENV ISQLEnv=NULL;           /* global environment variable */
 #define FSTATUS(f) BlkD(f,File)->status                 /* file status */
 #define FDESC(f)   BlkD(f,File)->fd.sqlf                /* ISQLFile * */
 
+/*
+ * Null out a new record's fields before filling them: alcrecd() leaves
+ * them unset, and the string allocations that fill them can collect.
+ */
+#define NullFields(r, n) { int i_; for (i_ = 0; i_ < (n); i_++) (r)->fields[i_] = nulldesc; }
+
 
 /*-- functions implementation --*/
 
 "dbcolumns(f, T) - get information about columns in an ODBC table"
+
+/*
+ * Unlock an ODBC file's mutex on the way out of a function that holds
+ * it while it uses the connection.
+ */
+#ifdef Concurrent
+#define DbUnlock(f) MUTEX_UNLOCKID(BlkD(f,File)->mutexid)
+#else                                   /* Concurrent */
+#define DbUnlock(f)
+#endif                                  /* Concurrent */
+
 function{0,1} dbcolumns(f,table_name)
    if !is:file(f) then runerr(105, f)   /* f is not a file */
 
@@ -112,17 +129,25 @@ function{0,1} dbcolumns(f,table_name)
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* ODBC file */
       runerr(NOT_ODBC_FILE_ERR, f);
       }
+#ifdef Concurrent
+    MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+       DbUnlock(f);
+       runerr(NOT_ODBC_FILE_ERR, f);
+       }
+#endif                                  /* Concurrent */
 
     fp=FDESC(f); /* file descriptor */
 
     if (is:null(table_name) && (fp->tablename != NULL)) {
        MakeStr(fp->tablename, strlen(fp->tablename), &table_name);
        }
-    else if (!Qual(table_name)) runerr(103, table_name);
+    else if (!Qual(table_name)) { DbUnlock(f); runerr(103, table_name); }
 
     if (SQLAllocStmt(fp->hdbc, &hstmt)==SQL_ERROR) {
       odbcerror(fp, ALLOC_STMT_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
     retcode=SQLColumns(hstmt,
@@ -133,7 +158,7 @@ function{0,1} dbcolumns(f,table_name)
 
     if (retcode!=SQL_SUCCESS) {
       odbcerror(fp, COLUMNS_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
     /* bind columns in result set to buffer (ODBC 3.x) */
@@ -153,7 +178,7 @@ function{0,1} dbcolumns(f,table_name)
 
     /* create empty list */
 
-    if ((hp=alclist(0, MinListSlots)) == NULL) fail;
+    if ((hp=alclist(0, MinListSlots)) == NULL) { DbUnlock(f); fail; }
     L.dword=D_List;
     L.vword.bptr=(union block *) hp;
 
@@ -165,6 +190,7 @@ function{0,1} dbcolumns(f,table_name)
 
       /* allocate record */
       r = alcrecd(DBCOLNCOLS, (union block *)proc);
+      NullFields(r, DBCOLNCOLS);
       R.dword=D_Record;
       R.vword.bptr=(union block *) r;
 
@@ -211,7 +237,7 @@ function{0,1} dbcolumns(f,table_name)
       StrLoc(r->fields[11])=cbRemarks>0?alcstr((char *) szRemarks, cbRemarks):"";
       StrLen(r->fields[11])=cbRemarks>0?cbRemarks:0;
       if (StrLoc(r->fields[11]) == NULL) {
-         runerr(306);
+         { DbUnlock(f); runerr(306); }
          }
 
       c_put(&L, &R);
@@ -219,9 +245,9 @@ function{0,1} dbcolumns(f,table_name)
 
     if (SQLFreeStmt(hstmt, SQL_DROP)!=SQL_SUCCESS) { /* release statement */
       odbcerror(fp, FREE_STMT_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
-    return L;
+    { DbUnlock(f); return L; }
   }
 end
 
@@ -282,6 +308,14 @@ function {0,1} dbdriver(f)
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* not an ODBC file */
       runerr(NOT_ODBC_FILE_ERR, f);
       }
+#ifdef Concurrent
+    MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+       DbUnlock(f);
+       runerr(NOT_ODBC_FILE_ERR, f);
+       }
+#endif                                  /* Concurrent */
     fp=FDESC(f); /* file descriptor */
     fp->proc = NULL;
 
@@ -290,6 +324,7 @@ function {0,1} dbdriver(f)
        proc = dynrecord(&rectypename, colnames, DBDRVNCOLS);
        }
     r = alcrecd(DBDRVNCOLS, (union block *)proc);
+    NullFields(r, DBDRVNCOLS);
     R.dword=D_Record;
     R.vword.bptr=(union block *) r;
 
@@ -299,7 +334,7 @@ function {0,1} dbdriver(f)
         StrLoc(r->fields[i])=alcstr(sbuf, len);
         StrLen(r->fields[i])=len;
         if (StrLoc(r->fields[i]) == NULL)
-           runerr(306);
+           { DbUnlock(f); runerr(306); }
       }
       else { /* result is a number */
         SQLGetInfo(fp->hdbc, (SQLUSMALLINT)sql_parm[i],
@@ -308,7 +343,7 @@ function {0,1} dbdriver(f)
       }
     }
 
-    return R;
+    { DbUnlock(f); return R; }
   }
 end
 
@@ -360,6 +395,14 @@ function{1} dbkeys(f, table_name)
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* ODBC mode */
       runerr(NOT_ODBC_FILE_ERR, f);
     }
+#ifdef Concurrent
+    MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+       DbUnlock(f);
+       runerr(NOT_ODBC_FILE_ERR, f);
+       }
+#endif                                  /* Concurrent */
 
     fp=FDESC(f); /* file descriptor */
     fp->proc = NULL;
@@ -367,11 +410,11 @@ function{1} dbkeys(f, table_name)
     if (is:null(table_name) && (fp->tablename != NULL)) {
        MakeStr(fp->tablename, strlen(fp->tablename), &table_name);
        }
-    else if (!Qual(table_name)) runerr(103, table_name);
+    else if (!Qual(table_name)) { DbUnlock(f); runerr(103, table_name); }
 
     if (SQLAllocStmt(fp->hdbc, &hstmt)!=SQL_SUCCESS) {
       odbcerror(fp, ALLOC_STMT_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
     SQLBindCol(hstmt, 4, SQL_C_CHAR, szPkCol, COL_LEN, &cbPkCol);
@@ -384,12 +427,12 @@ function{1} dbkeys(f, table_name)
 
     if (retcode!=SQL_SUCCESS) {
       odbcerror(fp, PRIMARY_KEYS_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
     /* create empty list */
 
-    if ((hp=alclist(0, MinListSlots)) == NULL) fail;
+    if ((hp=alclist(0, MinListSlots)) == NULL) { DbUnlock(f); fail; }
     L.dword=D_List;
     L.vword.bptr=(union block *) hp;
 
@@ -403,13 +446,14 @@ function{1} dbkeys(f, table_name)
     while (SQLFetch(hstmt)==SQL_SUCCESS) {
       /* allocate record */
       r = alcrecd(DBKEYSNCOLS, (union block *)proc);
+      NullFields(r, DBKEYSNCOLS);
       R.dword=D_Record;
       R.vword.bptr=(union block *) r;
 
       /* key column (varchar) */
       StrLoc(r->fields[0])=cbPkCol>0?alcstr((char *) szPkCol, cbPkCol):"";
       StrLen(r->fields[0])=cbPkCol>0?cbPkCol:0;
-      if (StrLoc(r->fields[0]) == NULL) runerr(306);
+      if (StrLoc(r->fields[0]) == NULL) { DbUnlock(f); runerr(306); }
 
       /* key sequence (integer) */
       MakeInt(iKeySeq, &(r->fields[1]));
@@ -419,10 +463,10 @@ function{1} dbkeys(f, table_name)
 
     if (SQLFreeStmt(hstmt, SQL_DROP)!=SQL_SUCCESS) {
       odbcerror(fp, FREE_STMT_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
-    return L;
+    { DbUnlock(f); return L; }
   }
 end
 
@@ -519,6 +563,14 @@ function {0,1} dblimits(f)
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* not an ODBC file */
       runerr(NOT_ODBC_FILE_ERR, f);
       }
+#ifdef Concurrent
+    MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+       DbUnlock(f);
+       runerr(NOT_ODBC_FILE_ERR, f);
+       }
+#endif                                  /* Concurrent */
     fp=FDESC(f); /* file descriptor */
     fp->proc = NULL;
 
@@ -528,6 +580,7 @@ function {0,1} dblimits(f)
 
     /* allocate record */
     r = alcrecd(DBLIMITSNCOLS, (union block *)proc);
+    NullFields(r, DBLIMITSNCOLS);
     R.dword=D_Record;
     R.vword.bptr=(union block *) r;
 
@@ -535,7 +588,7 @@ function {0,1} dblimits(f)
       if (is_str[i]) {
         SQLGetInfo(fp->hdbc, (SQLUSMALLINT)sql_parm[i], sbuf, 255, &len);
         StrLoc(r->fields[i])=alcstr(sbuf,len);
-        if (StrLoc(r->fields[i]) == NULL) runerr(306);
+        if (StrLoc(r->fields[i]) == NULL) { DbUnlock(f); runerr(306); }
         StrLen(r->fields[i])=len;
       }
       else {
@@ -544,7 +597,7 @@ function {0,1} dblimits(f)
       }
     }
 
-    return R;
+    { DbUnlock(f); return R; }
   }
 end
 
@@ -586,6 +639,14 @@ function {0,1} dbproduct(f)
       if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* not an ODBC file */
          runerr(NOT_ODBC_FILE_ERR, f);
          }
+#ifdef Concurrent
+      MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+      /* another thread may have closed f while we waited */
+      if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+         DbUnlock(f);
+         runerr(NOT_ODBC_FILE_ERR, f);
+         }
+#endif                                  /* Concurrent */
 
       fp=FDESC(f); /* file descriptor */
       fp->proc = NULL;
@@ -595,41 +656,68 @@ function {0,1} dbproduct(f)
          proc = (struct b_proc *)dynrecord(&rectypename, colnames,DBPRODNCOLS);
 
       r = alcrecd(DBPRODNCOLS, (union block *)proc);
+      NullFields(r, DBPRODNCOLS);
       R.dword=D_Record;
       R.vword.bptr=(union block *) r;
       for (i=0; i<DBPRODNCOLS; i++) {
          SQLGetInfo(fp->hdbc, (SQLUSMALLINT)sql_parm[i], sbuf, 255, &len);
          StrLoc(r->fields[i])=alcstr(sbuf, len);
-         if (StrLoc(r->fields[i]) == NULL) runerr(306);
+         if (StrLoc(r->fields[i]) == NULL) { DbUnlock(f); runerr(306); }
          StrLen(r->fields[i])=len;
          }
-      return R;
+      { DbUnlock(f); return R; }
       }
 end
 
 
-"sql(f, query) - submit an SQL query on an ODBC file f"
-function{0,1} sql(f, query)
+"sql(f, query, mode) - submit an SQL query on an ODBC file f, or with mode 's' make a statement"
+function{0,1} sql(f, query, mode)
   if !is:file(f) then
     runerr(105, f)              /* f is not a file */
 
   abstract {
-    return integer
+    return integer ++ file
   }
 
   body {
 
-    int rc;
+    int rc, status;
 
-    struct ISQLFile *fp;
+    struct ISQLFile *fp, *sfp = NULL;
+    tended struct descrip fname;
+    tended struct b_file *fl;
 
     if (!Qual(query)) runerr(103, query);
+    if (!is:null(mode)) {
+       if (!Qual(mode)) runerr(103, mode);
+       if (StrLen(mode) != 1 || *StrLoc(mode) != 's') runerr(205, mode);
+       }
 
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* ODBC file */
       runerr(NOT_ODBC_FILE_ERR, f);
     }
 
+#ifdef Concurrent
+    MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+      MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+      runerr(NOT_ODBC_FILE_ERR, f);
+    }
+#endif                                  /* Concurrent */
     fp=FDESC(f);
+    status = BlkD(f,File)->status;
+    if (!is:null(mode)) {
+       /* a new statement on the same connection, with its own cursor */
+       sfp = isql_stmt(fp->conn ? fp->conn : fp);
+       if (sfp == NULL) {
+#ifdef Concurrent
+          MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+          fail;
+          }
+       fp = sfp;
+       }
     fp->proc = NULL;
 
     SQLFreeStmt(fp->hstmt, SQL_CLOSE);
@@ -638,10 +726,41 @@ function{0,1} sql(f, query)
 
     if(rc==SQL_ERROR || rc==SQL_SUCCESS_WITH_INFO) {
       odbcerror(fp, EXEC_DIRECT_ERR);
+      if (sfp) dbclose(sfp);
+#ifdef Concurrent
+      MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
       fail;
     }
+#ifdef Concurrent
+    MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
 
-    return C_integer(rc);
+    if (sfp == NULL)
+       return C_integer(rc);
+
+    /*
+     * The statement is a file of its own.  It shares the connection's
+     * mutex, so threads that use the connection and its statements
+     * take turns with the driver.
+     */
+    fname = BlkD(f,File)->fname;
+#ifdef Concurrent
+    fl = alcfile_shared((FILE *)sfp, status, &fname, BlkD(f,File)->mutexid);
+#else                                   /* Concurrent */
+    fl = alcfile((FILE *)sfp, status, &fname);
+#endif                                  /* Concurrent */
+    if (fl == NULL) {
+#ifdef Concurrent
+       MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+       dbclose(sfp);
+#ifdef Concurrent
+       MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+       runerr(0);
+       }
+    return file(fl);
   }
 end
 
@@ -707,20 +826,28 @@ function{0,1} dbtables(f)
     if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) { /* ODBC file */
       runerr(NOT_ODBC_FILE_ERR, f);
     }
+#ifdef Concurrent
+    MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+    /* another thread may have closed f while we waited */
+    if ((FSTATUS(f) & Fs_ODBC)!=Fs_ODBC) {
+       DbUnlock(f);
+       runerr(NOT_ODBC_FILE_ERR, f);
+       }
+#endif                                  /* Concurrent */
 
     fp=FDESC(f); /* file descriptor */
     fp->proc = NULL;
 
     if (SQLAllocStmt(fp->hdbc, &hstmt) != SQL_SUCCESS) {
       odbcerror(fp, ALLOC_STMT_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
     retcode=SQLTables(hstmt, NULL, 0, NULL, 0, (SQLCHAR *) "%", SQL_NTS, NULL, 0);
 
     if (retcode!=SQL_SUCCESS) {
       odbcerror(fp, TABLES_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
     /* bind columns in result set to buffer (ODBC 2.x) */
@@ -733,7 +860,7 @@ function{0,1} dbtables(f)
 
     /* create empty list */
 
-    if ((hp=alclist(0, MinListSlots)) == NULL) fail;
+    if ((hp=alclist(0, MinListSlots)) == NULL) { DbUnlock(f); fail; }
     L.dword=D_List;
     L.vword.bptr=(union block *) hp;
 
@@ -744,24 +871,25 @@ function{0,1} dbtables(f)
     while (SQLFetch(hstmt)==SQL_SUCCESS) {
       /* allocate record */
       r = alcrecd(DBTBLNCOLS, (union block *)proc);
+      NullFields(r, DBTBLNCOLS);
       R.dword=D_Record;
       R.vword.bptr=(union block *) r;
 
       /* fill fields */
       StrLoc(r->fields[0])=cbQualif>0?alcstr((char *) szTblQualif,cbQualif):"";
-      if (StrLoc(r->fields[0]) == NULL) runerr(306);
+      if (StrLoc(r->fields[0]) == NULL) { DbUnlock(f); runerr(306); }
       StrLen(r->fields[0])=cbQualif>0?cbQualif:0;
       StrLoc(r->fields[1])=cbOwner>0?alcstr((char *) szTblOwner,cbOwner):"";
-      if (StrLoc(r->fields[1]) == NULL) runerr(306);
+      if (StrLoc(r->fields[1]) == NULL) { DbUnlock(f); runerr(306); }
       StrLen(r->fields[1])=cbOwner>0?cbOwner:0;
       StrLoc(r->fields[2])=cbName>0?alcstr((char *) szTblName,cbName):"";
-      if (StrLoc(r->fields[2]) == NULL) runerr(306);
+      if (StrLoc(r->fields[2]) == NULL) { DbUnlock(f); runerr(306); }
       StrLen(r->fields[2])=cbName>0?cbName:0;
       StrLoc(r->fields[3])=cbType>0?alcstr((char *) szTblType,cbType):"";
-      if (StrLoc(r->fields[3]) == NULL) runerr(306);
+      if (StrLoc(r->fields[3]) == NULL) { DbUnlock(f); runerr(306); }
       StrLen(r->fields[3])=cbType>0?cbType:0;
       StrLoc(r->fields[4])=cbRemarks>0?alcstr((char *) szRemarks,cbRemarks):"";
-      if (StrLoc(r->fields[4]) == NULL) runerr(306);
+      if (StrLoc(r->fields[4]) == NULL) { DbUnlock(f); runerr(306); }
       StrLen(r->fields[4])=cbRemarks>0?cbRemarks:0;
 
       c_put(&L, &R);
@@ -769,10 +897,10 @@ function{0,1} dbtables(f)
 
     if (SQLFreeStmt(hstmt, SQL_DROP)!=SQL_SUCCESS) {
       odbcerror(fp, FREE_STMT_ERR);
-      fail;
+      { DbUnlock(f); fail; }
     }
 
-    return L;
+    { DbUnlock(f); return L; }
   }
 end
 

@@ -616,10 +616,12 @@ fi
 
 AC_DEFUN([AC_VAR_TIMEZONE_EXTERNALS],
 [  AC_REQUIRE([AC_STRUCT_TIMEZONE])dnl
+   dnl FreeBSD before 15 has a timezone() function instead, which a cast
+   dnl to int would accept; arithmetic needs the variable.
    AC_CACHE_CHECK(for timezone external, mb_cv_var_timezone,
    [  AC_LINK_IFELSE(
       [AC_LANG_PROGRAM([[#include <time.h>]],
-               [[return (int)timezone;]])],
+               [[long t = timezone * 1; return (int)t;]])],
       mb_cv_var_timezone=yes,
       mb_cv_var_timezone=no
       )

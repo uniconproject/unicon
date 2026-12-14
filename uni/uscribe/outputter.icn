@@ -351,7 +351,8 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
               escapeHtml(safeThemeName(\defaultTheme | "basic")), "\"><head>")
         write(outFile, "<meta charset=\"utf-8\">")
         write(outFile, "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-        write(outFile, "<title>", escapeHtml(\n.getTitle()) | "", "</title>")
+        write(outFile, "<title>", escapeHtml(\n.getNavTitle() | dropFootnoteRefs(\n.getTitle())) | "",
+              "</title>")
         writeThemeBoot(\defaultTheme | "basic")
         write(outFile, "<link rel=\"stylesheet\" href=\"_static/highlight.css\">")
         write(outFile, "<script defer src=\"_static/search.js\"></script>")
@@ -381,14 +382,18 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     #</p>
     method writeFootnotes()
         local fn, num
-        if *(\footnoteList | []) = 0 then return
+        if /footnoteList | *footnoteList = 0 then return
         write(outFile, "<section class=\"footnotes\"><hr>")
         write(outFile, "<ol class=\"footnote-list\">")
         every fn := !footnoteList do {
             num := fn.getNumber()
-            write(outFile, "<li id=\"fn-", string(num), "\" value=\"",
-                  string(num), "\">", escapeHtml(fn.getBody()),
-                  " <a class=\"footnote-back\" href=\"#fnref-",
+            writes(outFile, "<li id=\"fn-", string(num), "\" value=\"",
+                   string(num), "\">")
+            if *fn.getChildren() > 0 then
+                every (!fn.getChildren()).accept(self)
+            else
+                writes(outFile, escapeHtml(fn.getBody()))
+            write(outFile, " <a class=\"footnote-back\" href=\"#fnref-",
                   string(num), "\">&larr;</a></li>")
             }
         write(outFile, "</ol></section>")
@@ -735,13 +740,14 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     # <[param n a Section node]>
     #</p>
     method visitSection(n)
-        local h
+        local h, pieces
         h := n.getLevel() + 1  # h2 for level 1, h3 for level 2, ...
         if h > 6 then
             h := 6
         h := "h" || h
         write(outFile, "<", h, " id=\"", escapeHtml(anchorFor(n)), "\">")
-        writeInlineTitle(n.getTitle())
+        pieces := \n.getTitleNodes() | parseInline(n.getTitle())
+        every (!pieces).accept(self)
         write(outFile, "</", h, ">")
         if n.getLevel() = 1 then
             writeChapterByline()
@@ -853,7 +859,7 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     method visitAdmonition(n)
         write(outFile, "<div class=\"admonition ", escapeHtml(n.getKind()), "\">")
         write(outFile, "<p class=\"admonition-title\">",
-              escapeHtml(capitalize(n.getKind())), "</p>")
+              escapeHtml(admonitionTitle(n.getKind())), "</p>")
         every (!n.getChildren()).accept(self)
         write(outFile, "</div>")
         return
@@ -1081,6 +1087,11 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     #</p>
     method visitReference(n)
         local href, anchor
+        if \rstTitleOnly then {
+            # Navigation titles are links already.
+            writes(outFile, escapeHtml(n.getText()))
+            return
+            }
         href := escapeHtml(n.getTargetFile())
         anchor := \n.getTargetAnchor() | ""
         if *anchor > 0 then
@@ -1189,6 +1200,11 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     method visitFootnote(n)
         local num
         /footnoteList := []
+        if num := n.getNumber() & n === !footnoteList then {
+            writes(outFile, "<sup class=\"footnote-ref\"><a href=\"#fn-",
+                   string(num), "\">", string(num), "</a></sup>")
+            return
+            }
         num := *footnoteList + 1
         n.setNumber(num)
         put(footnoteList, n)
@@ -1217,6 +1233,11 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     # <[param n an unresolved xref node]>
     #</p>
     method visitBrokenXref(n)
+        if \rstTitleOnly then {
+            # The page's own heading warns about it.
+            writes(outFile, escapeHtml(n.getLabel()))
+            return
+            }
         write(outFile, "<span class=\"broken-xref\">", escapeHtml(n.getLabel()),
               "</span>")
         write(&errout, "warning: unresolved xref '", n.getLabel(), "'")
@@ -1229,9 +1250,15 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     # <[param titleText raw title string]>
     #</p>
     method writeInlineTitle(titleText)
-        local piece
-        every piece := !parseInline(titleText) do
+        local piece, pieces
+        # A title in the navigation shows no footnotes; the page's own
+        # heading keeps them.
+        rstTitleOnly := 1
+        pieces := parseInline(titleText)
+        (\labelTable).walkResolve(pieces)
+        every piece := !pieces do
             piece.accept(self)
+        rstTitleOnly := &null
         return
     end
 
@@ -1254,7 +1281,7 @@ end
 # <[returns anchor string]>
 #</p>
 procedure sectionAnchor(sectionNode)
-    return \sectionNode.getLabel() | slugify(sectionNode.getTitle())
+    return \sectionNode.getLabel() | titleSlug(sectionNode.getTitle())
 end
 
 #<p>
@@ -1278,8 +1305,8 @@ procedure chapterSectionNavEntries(doc)
                 next
                 }
             if n.getLevel() >= 2 & n.getLevel() <= 3 then
-                put(nav, ["#" || sectionAnchor(n), n.getTitle(),
-                          n.getLevel()])
+                put(nav, ["#" || sectionAnchor(n),
+                          n.getNavTitle(), n.getLevel()])
             }
     return nav
 end
@@ -1438,4 +1465,14 @@ end
 #</p>
 procedure capitalize(s)
     return map(s[1], &lcase, &ucase) || s[2:0]
+end
+
+#<p>
+# Title for an admonition of the given kind: Sphinx's <tt>seealso</tt>
+# reads "See also"; any other kind is capitalized.
+# <[param kind admonition kind (directive name)]>
+# <[returns the title text]>
+#</p>
+procedure admonitionTitle(kind)
+    return if kind == "seealso" then "See also" else capitalize(kind)
 end

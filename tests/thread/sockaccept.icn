@@ -1,0 +1,45 @@
+#
+# Accept on one port several times with open(..., "na", attributes).
+# The first open makes the listener and keeps it; a later open must
+# accept on that listener and give the attributes to the new
+# connection, not bind a second socket beside it.
+#
+
+procedure client(port, n)
+   local s, i
+   every i := 1 to n do {
+      every 1 to 100 do {
+         if s := open("127.0.0.1:" || port, "n") then break
+         delay(20)
+         }
+      writes(\s, "hello ", i, "\n")
+      close(\s)
+      s := &null
+      }
+end
+
+procedure main()
+   local port, t, f, i, size
+
+   port := 5361
+   t := thread client(port, 4)
+   every i := 1 to 3 do {
+      size := 16384 * (i + 1)
+      f := open("127.0.0.1:" || port, "na", "reuseport=no", "rcvbuf=" || size) |
+         stop("open ", i, ": ", &errortext)
+      write("open ", i, ": ", read(f) | "no line")
+      write("  rcvbuf at least asked: ",
+            if f["rcvbuf"] >= size then "ok" else "FAIL " || f["rcvbuf"])
+      close(f)
+      }
+   # A bad attribute fails open() before it takes a waiting client.
+   if open("127.0.0.1:" || port, "na", "reuseport=no", "rcvbuf=lots") then
+      write("bad attribute: FAIL, opened")
+   else
+      write("bad attribute: failed")
+   f := open("127.0.0.1:" || port, "na", "reuseport=no") |
+      stop("open 4: ", &errortext)
+   write("open 4: ", read(f) | "no line")
+   close(f)
+   wait(t)
+end

@@ -1,2 +1,38 @@
 # Test fixture: avoid CRLF/LF flip on Windows (diff shows as ^M otherwise)
 tests/general/foo.baz text eol=lf
+
+# GitHub Linguist overrides for the language bar, see
+# https://github.com/github-linguist/linguist/blob/main/docs/overrides.md
+
+# RTL sources are C with RTL extensions, not R or Rez
+*.r  linguist-language=C
+*.ri linguist-language=C
+
+# Idol sources, not Jolie
+*.iol linguist-detectable=false
+
+# Generated files
+src/rtt/rttparse.c                     linguist-generated
+src/icont/tparse.c                     linguist-generated
+src/iconc/cparse.c                     linguist-generated
+src/common/coretab.h                   linguist-generated
+src/common/lextab.h                    linguist-generated
+src/common/icontype.h                  linguist-generated
+src/h/kdefs.h                          linguist-generated
+src/icont/keyword.h                    linguist-generated
+src/h/auto.in                          linguist-generated
+src/lib/audio/config.h                 linguist-generated
+uni/unicon/unigram.icn                 linguist-generated
+uni/ulsp/unicon_built_in_functions.icn linguist-generated
+
+# Third-party code
+src/gdbm/**                 linguist-vendored
+plugins/src/SHA/RFC6234/**  linguist-vendored
+install-sh                  linguist-vendored
+shtool                      linguist-vendored
+src/libtp/shtool/shtool     linguist-vendored
+
+# Documentation
+ipl/docs/**                 linguist-documentation
+ipl/gdocs/**                linguist-documentation
+ipl/packs/loadfuncpp/doc/** linguist-documentation

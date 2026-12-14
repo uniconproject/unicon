@@ -1,0 +1,79 @@
+#
+# sql(db, q, "s") returns a statement with its own cursor, so several
+# queries on one connection can be read at once, also by threads.
+#
+global bad, badmtx
+
+procedure main()
+   local db, a, b, r, s, n, threads, i
+
+   db := open("unicontest", "o", "", "") | stop("open: ", &errortext)
+   sql(db, "DROP TABLE IF EXISTS t")
+   sql(db, "CREATE TABLE t (x INTEGER)")
+   every i := 1 to 5 do
+      sql(db, "INSERT INTO t VALUES (" || i || ")")
+
+   # the old form still gives an integer
+   write("old form: ", type(sql(db, "SELECT x FROM t")))
+
+   # two cursors read in turn
+   a := sql(db, "SELECT x FROM t ORDER BY x", "s") | stop(&errortext)
+   b := sql(db, "SELECT x FROM t ORDER BY x DESC", "s") | stop(&errortext)
+   write("statement: ", type(a))
+   s := ""
+   while r := fetch(a) do {
+      s ||:= r.x || ":" || (fetch(b).x | "-") || " "
+      }
+   write("interleaved: ", s)
+   close(a)
+   close(b)
+
+   # the connection's own cursor is not disturbed by a statement
+   sql(db, "SELECT x FROM t WHERE x <= 2 ORDER BY x")
+   a := sql(db, "SELECT x FROM t WHERE x >= 4 ORDER BY x", "s")
+   write("connection: ", fetch(db).x, " statement: ", fetch(a).x,
+         " connection: ", fetch(db).x, " statement: ", fetch(a).x)
+   close(a)
+
+   # a bad query fails
+   write("bad query fails: ", (sql(db, "SELECT nothere FROM t", "s"), "no") | "yes")
+
+   # a statement outlives close() on its connection
+   a := sql(db, "SELECT COUNT(*) AS n FROM t", "s")
+   b := sql(db, "SELECT x FROM t ORDER BY x", "s")
+   close(db)
+   write("after close: ", fetch(a).n, " ", fetch(b).x)
+   close(a)
+   write("still open: ", fetch(b).x)
+   close(b)
+
+   # threads, each with a statement on one connection
+   db := open("unicontest", "o", "", "") | stop("open: ", &errortext)
+   bad := 0
+   badmtx := mutex()
+   threads := []
+   every i := 1 to 4 do
+      put(threads, thread asker(db, i))
+   every wait(!threads)
+   write("threads with wrong rows: ", bad)
+   sql(db, "DROP TABLE t")
+   close(db)
+end
+
+procedure asker(db, i)
+   local st, r, k, n
+   every k := 1 to 100 do {
+      st := sql(db, "SELECT " || i || " AS who, x FROM t ORDER BY x", "s") |
+         stop("thread ", i, ": ", &errortext)
+      n := 0
+      while r := fetch(st) do {
+         n +:= 1
+         if r.who ~= i | r.x ~= n then {
+            critical badmtx: bad +:= 1
+            break
+            }
+         }
+      if n ~= 5 then critical badmtx: bad +:= 1
+      close(st)
+      }
+end

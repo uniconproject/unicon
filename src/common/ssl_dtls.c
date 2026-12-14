@@ -165,6 +165,126 @@ int ossl_accept(SSL *ssl)
    return rc;
 }
 
+/*
+ * TLS handshake with a time limit in milliseconds (0 or less: no
+ * limit).  The socket is non-blocking for the handshake and blocking
+ * again after it.  Returns what SSL_accept/SSL_connect returned, or -2
+ * when the time ran out first.
+ */
+#if UNIX
+#include <fcntl.h>
+#include <errno.h>
+#include <poll.h>
+#include <time.h>
+#endif                                  /* UNIX */
+
+static int ossl_set_nonblock(int fd, int on)
+{
+#if UNIX
+   int fl = fcntl(fd, F_GETFL, 0);
+   if (fl < 0)
+      return 0;
+   fl = on ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK);
+   return fcntl(fd, F_SETFL, fl) == 0;
+#elif NT
+   unsigned long mode = on ? 1 : 0;
+   return ioctlsocket(fd, FIONBIO, &mode) == 0;
+#else
+   (void)fd; (void)on;
+   return 0;
+#endif
+}
+
+/* A clock that only moves forward, in milliseconds. */
+static long long ossl_now_ms(void)
+{
+#if UNIX
+   struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#elif NT
+   return (long long)GetTickCount64();
+#else
+   return 0;
+#endif
+}
+
+/*
+ * Wait up to ms milliseconds for fd to be readable (rd) or writable.
+ * Returns 1 when it is, 0 on time out, -1 on error (-1 with EINTR to
+ * try again).
+ */
+static int ossl_wait(int fd, int rd, long long ms)
+{
+#if UNIX
+   struct pollfd p;
+   int rc;
+   p.fd = fd;
+   p.events = rd ? POLLIN : POLLOUT;
+   p.revents = 0;
+   if (ms > 2147483647)
+      ms = 2147483647;
+   rc = poll(&p, 1, (int)ms);
+   return rc > 0 ? 1 : rc;
+#else
+   fd_set rs, ws;
+   struct timeval tv;
+   int sel;
+   FD_ZERO(&rs);
+   FD_ZERO(&ws);
+   FD_SET(fd, rd ? &rs : &ws);
+   tv.tv_sec = (long)(ms / 1000);
+   tv.tv_usec = (long)(ms % 1000) * 1000;
+   sel = select(fd + 1, &rs, &ws, NULL, &tv);
+#if NT
+   if (sel < 0 && WSAGetLastError() == WSAEINTR)
+      errno = EINTR;
+#endif
+   return sel > 0 ? 1 : sel;
+#endif
+}
+
+int ossl_handshake(SSL *ssl, int server, long ms)
+{
+   int rc, fd, err, w;
+   long long deadline, left;
+
+   if (ms <= 0)
+      return server ? ossl_accept(ssl) : ossl_connect(ssl);
+
+   fd = SSL_get_fd(ssl);
+   if (fd < 0 || !ossl_set_nonblock(fd, 1))
+      return server ? ossl_accept(ssl) : ossl_connect(ssl);
+
+   deadline = ossl_now_ms() + ms;
+   for (;;) {
+      rc = server ? ossl_accept(ssl) : ossl_connect(ssl);
+      if (rc == 1)
+         break;
+      err = SSL_get_error(ssl, rc);
+      if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE)
+         break;
+      left = deadline - ossl_now_ms();
+      if (left <= 0) {
+         rc = -2;
+         break;
+         }
+      errno = 0;
+      w = ossl_wait(fd, err == SSL_ERROR_WANT_READ, left);
+      if (w == 0) {
+         rc = -2;
+         break;
+         }
+      if (w < 0 && errno != EINTR)
+         break;
+      }
+
+   err = errno;
+   ossl_set_nonblock(fd, 0);
+   errno = err;
+   return rc;
+}
+
 int ossl_shutdown(SSL *ssl)
 {
    int rc;
@@ -172,17 +292,54 @@ int ossl_shutdown(SSL *ssl)
    return rc;
 }
 
+/*
+ * A signal that interrupts the socket read or write under a TLS call
+ * makes OpenSSL's socket BIO ask to try again: SSL_get_error gives
+ * WANT_READ or WANT_WRITE with errno EINTR.  Call again, as
+ * read() callers do; SSL_write needs the same arguments again.
+ */
+static int ossl_interrupted(SSL *ssl, int rc, int err)
+{
+   int e;
+   if (rc > 0 || err != EINTR)
+      return 0;
+   e = SSL_get_error(ssl, rc);
+   return e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE;
+}
+
 int ossl_read(SSL *ssl, void *buf, int num)
 {
-   int rc;
-   OSSL_CALL(ssl, rc = SSL_read(ssl, buf, num));
+   int rc, err;
+   do {
+      errno = 0;
+      OSSL_CALL(ssl, rc = SSL_read(ssl, buf, num));
+      err = errno;
+      } while (ossl_interrupted(ssl, rc, err));
+   errno = err;
+   return rc;
+}
+
+int ossl_peek(SSL *ssl, void *buf, int num)
+{
+   int rc, err;
+   do {
+      errno = 0;
+      OSSL_CALL(ssl, rc = SSL_peek(ssl, buf, num));
+      err = errno;
+      } while (ossl_interrupted(ssl, rc, err));
+   errno = err;
    return rc;
 }
 
 int ossl_write(SSL *ssl, const void *buf, int num)
 {
-   int rc;
-   OSSL_CALL(ssl, rc = SSL_write(ssl, buf, num));
+   int rc, err;
+   do {
+      errno = 0;
+      OSSL_CALL(ssl, rc = SSL_write(ssl, buf, num));
+      err = errno;
+      } while (ossl_interrupted(ssl, rc, err));
+   errno = err;
    return rc;
 }
 

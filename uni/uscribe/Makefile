@@ -34,11 +34,11 @@ bib.u : bib.icn labeltable.u
 config.u : config.icn
 directive.u : directive.icn inline.u node.u
 inline.u : inline.icn node.u scan.u
-labeltable.u : labeltable.icn node.u
+labeltable.u : labeltable.icn inline.u node.u
 latexout.u : latexout.icn bib.u inline.u labeltable.u node.u outputter.u
-main.u : main.icn bib.u config.u directive.u labeltable.u latexout.u manifest.u outputter.u parser.u
+main.u : main.icn bib.u config.u directive.u inline.u labeltable.u latexout.u manifest.u outputter.u parser.u
 manifest.u : manifest.icn
 node.u : node.icn
 outputter.u : outputter.icn bib.u inline.u labeltable.u node.u
-parser.u : parser.icn directive.u inline.u node.u
+parser.u : parser.icn directive.u inline.u labeltable.u node.u
 scan.u : scan.icn

@@ -79,6 +79,9 @@ struct b_pelem  *alcpelem(word pattern_code, word *origin_ipc);
 #endif                                  /* COMPILER */
 #endif                                  /* PatternType */
 #endif                                  /* MultiProgram */
+#ifdef Concurrent
+struct b_file   *alcfile_shared (FILE *fd,int status,dptr name,word mutexid);
+#endif                                  /* Concurrent */
 #ifdef Arrays
 struct b_list   *alclisthdr     (uword size, union block *bptr);
 #endif                                  /* Arrays */
@@ -734,6 +737,7 @@ int checkOpenConsole( FILE *w, char *s );
       void      makeIcon                (wbp w, int x, int y);
       int       translate_key_event     (XKeyEvent *k1, char *s, KeySym *k2);
       int       handle_misc             (wdp display, wbp w);
+      int       wait_destroyed          (wsp ws);
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
       wdp       next_display            (wdp wd);
@@ -1139,6 +1143,7 @@ int is_sock_attr                (char *name);
 int sock_getstrg                (char *buf, int maxi, dptr file);
 int sock_pend_take              (int fd, char *buf, int maxi, int line);
 int sock_pend_unread            (int fd, char *s, int n);
+int sock_pend_has               (int fd);
 void sock_putback               (dptr file, char *s, word n);
 int getmodefd                   (int fd, char *mode);
 int getmodenam                  (char *path, char *mode);
@@ -1182,6 +1187,11 @@ void trap_dispatch              (int sig);
 #if !COMPILER
 void run_pending_traps          (void);
 #endif                                  /* !COMPILER */
+#if !COMPILER && UNIX
+int read_wait                   (dptr f, int raw, long *limit);
+int write_wait                  (dptr f);
+void run_waiting_traps          (void);
+#endif                                  /* !COMPILER && UNIX */
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
@@ -1259,6 +1269,7 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n);
 #ifdef ISQL
 FILE   *isql_open (char *, dptr, dptr, dptr);
 int     dbclose(struct ISQLFile *);
+struct ISQLFile *isql_stmt(struct ISQLFile *);
 int     dbfetch(struct ISQLFile *, dptr);
 void    odbcerror               (struct ISQLFile *fp, int errornum);
 void    qalloc                  (struct ISQLFile *f, long n); /* query space alloc */
@@ -1363,8 +1374,11 @@ int sock_udp_connect_saved(int fd);
  */
 int ossl_connect(SSL *ssl);
 int ossl_accept(SSL *ssl);
+int ossl_handshake(SSL *ssl, int server, long ms);
+#define TLS_HANDSHAKE_LIMIT 30000  /* ms a "nae" open() waits for a handshake */
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
+int ossl_peek(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);
 void tls_set_servername(SSL *ssl, char *fname);
 int tls_set_verify_host(SSL *ssl, char *fname);

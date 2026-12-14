@@ -10961,6 +10961,12 @@ then :
   printf "%s\n" "#define HAVE_LOCKF 1" >>confdefs.h
 
 fi
+ac_fn_c_check_func "$LINENO" "__freadahead" "ac_cv_func___freadahead"
+if test "x$ac_cv_func___freadahead" = xyes
+then :
+  printf "%s\n" "#define HAVE___FREADAHEAD 1" >>confdefs.h
+
+fi
 
 ac_fn_c_check_member "$LINENO" "struct stat" "st_blksize" "ac_cv_member_struct_stat_st_blksize" "$ac_includes_default"
 if test "x$ac_cv_member_struct_stat_st_blksize" = xyes
@@ -22805,7 +22811,7 @@ else $as_nop
 int
 main (void)
 {
-return (int)timezone;
+long t = timezone * 1; return (int)t;
   ;
   return 0;
 }

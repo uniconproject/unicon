@@ -68,6 +68,7 @@ jobs:
     # --disable-graphics is not mixed with objects from the graphics build.
     - name: Graphics installer
       run: |
+        set -e
         sh configure --enable-uniconx ${{ matrix.cfg.opt }}
         make -j8
         make WinInstaller
@@ -83,6 +84,7 @@ jobs:
 
     - name: No-graphics installer
       run: |
+        set -e
         make distclean
         rm -f Output/setup-unicon*.exe
         sh configure --disable-graphics --disable-audio --enable-uniconx ${{ matrix.cfg.opt }}
@@ -597,14 +599,17 @@ jobs:
       matrix:
         cfg:
         - { release: '14.4', name: 'FreeBSD-14_amd64' }
-        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+        - { release: '15.1', name: 'FreeBSD-15_amd64' }
 
     steps:
     - name: Checkout
       uses: actions/checkout@v6
 
     - name: Start FreeBSD VM
-      uses: vmactions/freebsd-vm@v1.4.4
+      # pkg builds the 15 packages on 15.1, and some need libc symbol
+      # FBSD_1.9, which the 15.0 image does not have. v1.4.4 stops at
+      # 15.0; v1.6.0 provides 15.1, as in build.yml.
+      uses: vmactions/freebsd-vm@v1.6.0
       with:
         release: ${{ matrix.cfg.release }}
         usesh: true
@@ -617,29 +622,52 @@ jobs:
 
     - name: Package
       shell: freebsd {0}
+      # The freebsd shell runs the script with plain sh, so set -e, or a
+      # failed build-pkg.sh lets the step go on and only Publish fails.
+      # The output goes to a file in the VM, which the next step prints:
+      # on 14.4 the step's output stopped partway through configure, so
+      # it showed neither how far the build got nor why it stopped.
       run: |
+        set -e
         cd $GITHUB_WORKSPACE
         git config --global --add safe.directory $GITHUB_WORKSPACE
         export UNICON_PKG_REV="${GITHUB_RUN_NUMBER}.$(printf %.12s "$GITHUB_SHA")"
         # A release tag builds the release version, with no run suffix.
         if [ "$GITHUB_REF_TYPE" = tag ]; then UNICON_PKG_REV=; fi
-        rm -rf freebsd-repo
+        rm -rf freebsd-repo freebsd-build.log
         unset UNICON_CONFIGURE_EXTRA
-        sh freebsd/build-pkg.sh freebsd-repo
-        UNICON_CONFIGURE_EXTRA="--disable-graphics --disable-audio" sh freebsd/build-pkg.sh freebsd-repo
-        # Unsigned, like the other dev repositories.
-        pkg repo freebsd-repo
-        ls -l freebsd-repo
+        # set -e does not reach into a list that || tests, hence the &&.
+        # The repository is unsigned, like the other dev repositories.
+        {
+          sh freebsd/build-pkg.sh freebsd-repo &&
+          UNICON_CONFIGURE_EXTRA="--disable-graphics --disable-audio" \
+            sh freebsd/build-pkg.sh freebsd-repo &&
+          pkg repo freebsd-repo &&
+          ls -l freebsd-repo
+        } > freebsd-build.log 2>&1 < /dev/null || status=$?
+        tail -n 40 freebsd-build.log
+        exit ${status:-0}
 
     # freebsd shell steps run over ssh, and the workspace is not copied
-    # back to the runner after each one. Pull the repository out for
-    # upload-artifact.
+    # back to the runner after each one. Pull the repository and the build
+    # log out for upload-artifact, and print the log here, where a
+    # connection to the VM cannot cut it short. Runs after a failed
+    # Package step too, for its log.
     - name: Copy the packages out of the VM
+      if: always()
       run: |
         set -euo pipefail
         mkdir -p freebsd-repo
-        rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/freebsd-repo/" freebsd-repo/
+        rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/freebsd-repo/" freebsd-repo/ || true
+        rsync -a -e ssh "freebsd:${GITHUB_WORKSPACE}/freebsd-build.log" . || true
+        echo "::group::Package step output"
+        cat freebsd-build.log 2>/dev/null || echo "no freebsd-build.log in the VM"
+        echo "::endgroup::"
         ls -l freebsd-repo
+        if ! ls freebsd-repo/unicon*.pkg > /dev/null 2>&1; then
+          echo "::error::no unicon package was built; see the Package step output above"
+          exit 1
+        fi
 
     - name: Publish
       uses: actions/upload-artifact@v6
@@ -673,7 +701,7 @@ jobs:
       matrix:
         cfg:
         - { release: '14.4', name: 'FreeBSD-14_amd64' }
-        - { release: '15.0', name: 'FreeBSD-15_amd64' }
+        - { release: '15.1', name: 'FreeBSD-15_amd64' }
 
     steps:
     - name: Checkout
@@ -687,7 +715,8 @@ jobs:
         path: freebsd-repo
 
     - name: Start FreeBSD VM
-      uses: vmactions/freebsd-vm@v1.4.4
+      # The same release as the FreeBSD job: see there.
+      uses: vmactions/freebsd-vm@v1.6.0
       with:
         release: ${{ matrix.cfg.release }}
         usesh: true
@@ -700,6 +729,7 @@ jobs:
     - name: Install and test
       shell: freebsd {0}
       run: |
+        set -e
         cd $GITHUB_WORKSPACE
         mkdir -p /usr/local/etc/pkg/repos
         printf 'unicon-dev: { url: "file://%s/freebsd-repo", signature_type: "none" }\n' \

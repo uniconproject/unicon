@@ -1047,9 +1047,8 @@ int helper_thread_pollevent(){
 #ifdef Concurrent
 /*
  * pollevent() calls in progress on this thread. The outermost call holds
- * MTX_POLLEVENT. free_window() waits for DestroyNotify by calling
- * pollevent() again when handle_misc() drops the last reference to a
- * window, and that inner call has to read the event while the lock is held.
+ * MTX_POLLEVENT, and an inner call, from code that pollevent() runs,
+ * must not take it again.
  */
 static __thread int pollevent_depth;
 #endif                                  /* Concurrent */
@@ -1194,14 +1193,7 @@ static int close_coupling(wsp ws, Display *stddpy)
    if (!coupled) return 0;
    if (destroy)
       XFlush(stddpy);
-   while (1) {
-      Window win;
-      winrsc_lock();            /* handle_misc() clears it */
-      win = ws->win;
-      winrsc_unlock();
-      if (!win) break;
-      if (pollevent() == -1) return -1;
-      }
+   if (wait_destroyed(ws) == -1) return -1;
    return 1;
    }
 
@@ -1577,13 +1569,49 @@ static int wait_exposed(wbp w)
    while (!ISEXPOSED(w) && (!is_iconic(ws) || ws->iconwin)) {
 #ifdef Concurrent
       if (handle_misc(wd, NULL) == -1) return -1;
-      if (!ISEXPOSED(w))
+      /* handle_misc() can return with events still queued */
+      if (!ISEXPOSED(w) && !XEventsQueued(wd->display, QueuedAlready))
          iselect(XConnectionNumber(wd->display), 10);
 #else                                   /* Concurrent */
       if (handle_misc(wd, w) == -1) return -1;
 #endif                                  /* Concurrent */
       }
    return 1;
+   }
+
+/*
+ * wait until handle_misc(), in this thread or another, has taken the
+ * DestroyNotify for ws's window and cleared ws->win.  Returns 1, 0 if
+ * no DestroyNotify came within DESTROY_WAIT_MS (the window was
+ * destroyed by someone else, or the server never answered), or -1 on
+ * error.  Read the display's events here, not through pollevent(),
+ * which returns at once while another thread polls, and sleep until
+ * the connection has more to read, at most 10 ms, between looks.  A
+ * loop that only locked and looked again ran hundreds of thousands of
+ * times for one close when four threads closed windows at once.
+ */
+#define DESTROY_WAIT_MS 5000
+int wait_destroyed(wsp ws)
+   {
+   wdp wd = ws->display;
+   Window win;
+   long long deadline = sock_now_ms() + DESTROY_WAIT_MS;
+
+   while (1) {
+      winrsc_lock();                    /* handle_misc() clears it */
+      win = ws->win;
+      winrsc_unlock();
+      if (!win) return 1;
+      if (handle_misc(wd, NULL) == -1) return -1;
+      winrsc_lock();
+      win = ws->win;
+      winrsc_unlock();
+      if (!win) return 1;
+      if (sock_now_ms() >= deadline) return 0;
+      /* handle_misc() can return with events still queued */
+      if (!XEventsQueued(wd->display, QueuedAlready))
+         iselect(XConnectionNumber(wd->display), 10);
+      }
    }
 
 /*

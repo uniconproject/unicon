@@ -23,7 +23,24 @@ import lang
 # Holds a <tt>DirectiveRegistry</tt> used when expanding
 # <tt>".. name::"</tt> directives during <tt>parseBlocks()</tt>.
 # </p>
-class Parser : Object (registry, srcPath, includeStack, pendingLabel)
+class Parser : Object (registry, srcPath, includeStack, pendingLabel,
+                       headingStyles)
+
+    # <p>
+    # Section level for a heading adornment style, RST style: the first
+    # style seen in a chapter is level 1, the next new one level 2, and
+    # so on. Includes and directive bodies share the chapter's list.
+    # <[param style underline character, followed by <tt>"o"</tt> when
+    #         the heading also has an overline]>
+    # <[returns an integer section level]>
+    # </p>
+    method headingLevel(style)
+        local k
+        every k := 1 to *headingStyles do
+            if headingStyles[k] == style then return k
+        put(headingStyles, style)
+        return *headingStyles
+    end
 
     # <p>
     # Install the directive registry used by <tt>parseDirective()</tt>.
@@ -52,17 +69,19 @@ class Parser : Object (registry, srcPath, includeStack, pendingLabel)
     # </p>
     method takePendingLabel()
         local l
-        l := \pendingLabel | fail
+        l := (\pendingLabel)[1] | fail
+        every addLabelAlias(!pendingLabel[2:0], l)
         pendingLabel := &null
         return l
     end
 
     # <p>
-    # Stash a label to apply to the next section, figure, or table.
+    # Stash a label to apply to the next section, figure, or table;
+    # several labels in a row all name that target.
     # <[param l label string]>
     # </p>
     method setPendingLabel(l)
-        pendingLabel := l
+        put(pendingLabel := (\pendingLabel | []), l)
         return
     end
 
@@ -97,6 +116,12 @@ class Parser : Object (registry, srcPath, includeStack, pendingLabel)
         srcPath := path
         doc := Document()
         doc.setSrcName(path)
+        headingStyles := []
+        rstFootnotes := table()
+        rstAnonFootnotes := []
+        rstFootnoteNodes := table()
+        rstFootnoteBusy := set()
+        collectFootnotes(lines)
         start := parseDocFields(doc, lines)
         parseBlocks(self, lines, start, *lines, doc, 0)
         srcPath := saved
@@ -125,6 +150,7 @@ class Parser : Object (registry, srcPath, includeStack, pendingLabel)
         srcPath := path
         holder := Document()
         holder.setSrcName(path)
+        collectFootnotes(lines)
         parseBlocks(self, lines, 1, *lines, holder, 0)
         srcPath := saved
         pull(includeStack)
@@ -134,6 +160,7 @@ class Parser : Object (registry, srcPath, includeStack, pendingLabel)
     initially
         /registry := DirectiveRegistry()
         includeStack := []
+        headingStyles := []
 end
 
 # <p>
@@ -184,8 +211,10 @@ procedure parseDocFields(doc, lines)
             i +:= 1
             }
         case name of {
-            "title":
+            "title": {
                 doc.setTitle(val)
+                doc.setNavTitle(dropFootnoteRefs(val, definedFootnoteLabels()))
+                }
             "author":
                 if *val > 0 then
                     put(authors, val)
@@ -228,7 +257,7 @@ end
 # <[returns the index just past the last line consumed]>
 # </p>
 procedure parseBlocks(parser, lines, i, limit, container, level)
-    local blankRun, para, curSection, hLevel, l
+    local blankRun, para, curSection, hLevel, l, title
 
     curSection := container
     while i <= limit do {
@@ -246,17 +275,39 @@ procedure parseBlocks(parser, lines, i, limit, container, level)
             next
             }
 
-        # Underline-style heading: a non-blank line followed by a line
-        # of repeated punctuation at least as long as the title.
-        if isHeadingAt(lines, i, limit) then {
-            hLevel := headingLevelFor(lines[i+1][1])
+        # Heading: a title line under a run of punctuation at least
+        # as long as the title, optionally with a matching overline.
+        # Levels follow the order styles first appear in the chapter.
+        if isOverHeadingAt(lines, i, limit) |
+           isHeadingAt(lines, i, limit) then {
+            if isOverHeadingAt(lines, i, limit) then {
+                hLevel := parser.headingLevel(lines[i][1] || "o")
+                title := lines[i+1]
+                i +:= 3
+                }
+            else {
+                hLevel := parser.headingLevel(lines[i+1][1])
+                title := lines[i]
+                i +:= 2
+                }
             curSection := Section()
-            curSection.setTitle(trim(lines[i], ' ', 0))
+            curSection.setTitle(trim(title, ' ', 0))
+            curSection.setNavTitle(dropFootnoteRefs(curSection.getTitle(),
+                                                    definedFootnoteLabels()))
+            curSection.setTitleNodes(parseInline(curSection.getTitle()))
             curSection.setLevel(hLevel)
             if l := parser.takePendingLabel() then
                 curSection.setLabel(l)
             container.addChild(curSection)
-            i +:= 2
+            next
+            }
+
+        # Comment: ".." plus text that is not a directive, label,
+        # footnote or substitution, with any indented lines after it.
+        # A footnote definition is skipped the same way; its text was
+        # collected by collectFootnotes() for the references.
+        if isCommentLine(lines[i]) | footnoteDefLabel(lines[i]) then {
+            i := skipComment(lines, i, limit)
             next
             }
 
@@ -328,9 +379,13 @@ procedure parseParagraph(lines, i, limit, container)
     buf := []
     while i <= limit & not isBlank(lines[i]) &
           not isDirectiveLine(lines[i]) & not isLabelTarget(lines[i]) &
+          # As in docutils, ".. " needs a blank line before it to start
+          # a comment, so inside a paragraph it is text.
+          (*buf > 0 | not isCommentLine(lines[i])) &
           not isBulletLine(lines[i]) & not isEnumLine(lines[i]) &
           not isTableSepLine(lines[i]) & not isGridTableSep(lines[i]) &
           not isLiteralIntro(lines[i]) &
+          not isOverHeadingAt(lines, i, limit) &
           not isHeadingAt(lines, i, limit) do {
         put(buf, trim(lines[i]))
         i +:= 1
@@ -829,36 +884,46 @@ end
 # <[fails if there is no heading at <tt>i</tt>]>
 # </p>
 procedure isHeadingAt(lines, i, limit)
-    return i < limit & isUnderline(lines[i+1]) &
-           *lines[i+1] >= *trim(lines[i])
+    return i < limit & not isBlank(lines[i]) &
+           not isUnderline(lines[i]) & isUnderline(lines[i+1]) &
+           *trim(lines[i+1], ' ', 0) >= *trim(lines[i])
 end
 
 # <p>
-# True when <tt>s</tt> is a non-empty line of repeated heading
-# underline characters (<tt>=</tt>, <tt>-</tt>, <tt>~</tt>,
-# <tt>^</tt>, or <tt>"</tt>).
+# True when <tt>lines[i]</tt> is an overline, <tt>lines[i+1]</tt> the
+# title, and <tt>lines[i+2]</tt> an underline of the same character
+# and length (RST overline-and-underline heading).
+# <[param lines list of source lines]>
+# <[param i candidate overline index]>
+# <[param limit last index (inclusive)]>
+# <[fails if there is no such heading at <tt>i</tt>]>
+# </p>
+procedure isOverHeadingAt(lines, i, limit)
+    local over, under
+    if i + 2 > limit | isBlank(lines[i+1]) then fail
+    isUnderline(lines[i]) | fail
+    isUnderline(lines[i+2]) | fail
+    over := trim(lines[i], ' ', 0)
+    under := trim(lines[i+2], ' ', 0)
+    return over == under & *over >= *trim(lines[i+1], ' ', 0)
+end
+
+# <p>
+# True when <tt>s</tt> is a non-empty line of one repeated RST
+# adornment character (<tt>= - ~ ^ " . ' ` * + # _ :</tt>).
+# A bare <tt>".."</tt> (comment) or <tt>"::"</tt> (literal block)
+# is not an underline.
 # <[param s a source line]>
 # <[fails if <tt>s</tt> is not an underline]>
 # </p>
 procedure isUnderline(s)
-    local t
+    local t, ch
     /s := ""
     t := trim(s, ' ', 0)
-    if *t = 0 then fail
-    return t ? (tab(many('=-~^"')), pos(0))
-end
-
-# <p>
-# Map an underline character to a 1-based section level
-# (<tt>=</tt>=1, <tt>-</tt>=2, <tt>~</tt>=3, <tt>^</tt>=4,
-# <tt>"</tt>=5; anything else defaults to 4).
-# <[param ch the first character of an underline line]>
-# <[returns an integer section level]>
-# </p>
-procedure headingLevelFor(ch)
-    static order
-    initial order := "=-~^" || char(34)
-    return (find(ch, order) | 4)
+    if *t = 0 | t == (".." | "::") then fail
+    ch := t[1]
+    any('=-~^".\'`*+#_:', ch) | fail
+    return t ? (tab(many(ch)), pos(0))
 end
 
 # <p>
@@ -867,7 +932,57 @@ end
 # <[fails if <tt>s</tt> is not a directive header]>
 # </p>
 procedure isDirectiveLine(s)
-    return s ? (=".. ", find("::"))
+    local name
+    return s ? (=".. ", name := tab(find("::")), *name > 0,
+                not upto(' \t', name))
+end
+
+# <p>
+# True when <tt>s</tt> starts an RST comment: <tt>".."</tt> alone, or
+# followed by text that is not a directive (<tt>".. name::"</tt>), a
+# label or hyperlink target (<tt>".. _x:"</tt>), a footnote or
+# citation (<tt>".. [x]"</tt>) or a substitution (<tt>".. |x|"</tt>).
+# A line like <tt>".. pending include:: x"</tt> is a comment, since a
+# directive name has no spaces.
+# <[param s a source line]>
+# <[fails if <tt>s</tt> is not a comment start]>
+# </p>
+procedure isCommentLine(s)
+    local t
+    t := trim(s, ' \t', 0)
+    if t == ".." then return
+    return t ? (=".. ", not any('_[|'), not isDirectiveLine(t))
+end
+
+# <p>
+# Skip a comment starting at line <tt>i</tt>: an empty <tt>".."</tt>
+# followed by a blank line is the whole comment; otherwise the
+# comment runs on through lines indented deeper than its start, and
+# blank lines between them.
+# <[param lines source lines]>
+# <[param i index of the comment line]>
+# <[param limit last line index]>
+# <[returns the index just past the comment]>
+# </p>
+procedure skipComment(lines, i, limit)
+    local base, j, k
+    base := leadingSpaceCount(lines[i])
+    if trim(lines[i], ' \t', 0) == ".." & (i = limit | isBlank(lines[i+1])) then
+        return i + 1
+    j := i + 1
+    while j <= limit do {
+        if isBlank(lines[j]) then {
+            k := j
+            while k <= limit & isBlank(lines[k]) do k +:= 1
+            if k > limit | leadingSpaceCount(lines[k]) <= base then break
+            j := k
+            }
+        else if leadingSpaceCount(lines[j]) > base then
+            j +:= 1
+        else
+            break
+        }
+    return j
 end
 
 # <p>
@@ -878,24 +993,71 @@ end
 # <[fails if not a label target]>
 # </p>
 procedure isLabelTarget(s)
-    local t
-    t := trim(s, ' ', 0)
-    return t ? (=".. _", tab(many(&letters ++ &digits ++ '_-.')) , =":", pos(0))
+    return labelTargetName(s)
 end
 
 # <p>
-# Extract the label name from a <tt>".. _name:"</tt> line.
-# <[param s a label-target line]>
-# <[returns the name string]>
+# Extract the label name from a <tt>".. _name:"</tt> line. As in
+# Docutils the name may hold any characters (<tt>op@</tt>,
+# <tt>automatic semicolon insertion</tt>), backslash escapes, or be
+# back-quoted; it is returned normalized by <tt>normalizeLabel()</tt>.
+# <[param s a source line]>
+# <[returns the normalized name]>
+# <[fails if not a label target]>
 # </p>
 procedure labelTargetName(s)
     local t, name
-    t := trim(s, ' ', 0)
+    t := trim(s, ' \t', 0)
     t ? {
-        =".. _"
-        name := tab(many(&letters ++ &digits ++ '_-.'))
+        =".. _" | fail
+        name := tab(-1) | fail
+        =":" | fail
         }
-    return name
+    if name[1] == "`" & name[-1] == "`" & *name > 2 then
+        name := name[2:-1]
+    # ".. __:" is anonymous; "::" ends a directive, not a label.
+    if *name = 0 | name[1] == "_" | (name[-1] == ":" & name[-2] ~== "\\")
+        then fail
+    return checkLabelClash(name)
+end
+
+# <p>
+# Distinct labels can give the same anchor (<tt>bound expression</tt>
+# and <tt>bound-expression</tt>, or <tt>op@</tt> and <tt>opx40</tt>),
+# and then links to either reach one target. Warn once for each such
+# pair.
+# <[param name label text as written]>
+# <[returns the normalized label]>
+# </p>
+procedure checkLabelClash(name)
+    local key, ref
+    static refNames, warned
+    initial {
+        refNames := table()
+        warned := set()
+        }
+    key := normalizeLabel(name)
+    # the name as Docutils compares it: escapes removed, case folded,
+    # whitespace runs joined
+    ref := ""
+    map(trim(name, ' \t', 0), &ucase, &lcase) ? {
+        tab(many(' \t'))
+        while not pos(0) do {
+            if ="\\" then
+                ref ||:= move(1) | break
+            else if tab(many(' \t\n')) then
+                ref ||:= " "
+            else
+                ref ||:= move(1)
+            }
+        }
+    /refNames[key] := ref
+    if refNames[key] ~== ref & not member(warned, key) then {
+        insert(warned, key)
+        write(&errout, "warning: labels '", refNames[key], "' and '", ref,
+              "' give the same anchor '", key, "'; links to either reach one")
+        }
+    return key
 end
 
 # <p>
@@ -1334,7 +1496,7 @@ procedure isDefListAt(lines, i, limit)
     if isBlank(lines[i]) then fail
     if leadingSpaceCount(lines[i]) > 0 then fail
     if isDirectiveLine(lines[i]) | isLabelTarget(lines[i]) |
-       isBulletLine(lines[i]) | isEnumLine(lines[i]) |
+       isCommentLine(lines[i]) | isBulletLine(lines[i]) | isEnumLine(lines[i]) |
        isTableSepLine(lines[i]) | isGridTableSep(lines[i]) |
        isLiteralIntro(lines[i]) | isHeadingAt(lines, i, limit) then
         fail
@@ -1489,4 +1651,99 @@ procedure joinLines(buf)
     every ln := !buf do
         out ||:= (if *out > 0 then " " else "") || ln
     return out
+end
+
+# <p>
+# The label of an RST footnote definition line
+# <tt>".. [label] text"</tt>, where the label is a number,
+# <tt>"#"</tt>, <tt>"#name"</tt> or <tt>"*"</tt>.
+# <[param s a source line]>
+# <[returns the label]>
+# <[fails if <tt>s</tt> is not a footnote definition]>
+# </p>
+procedure footnoteDefLabel(s)
+    local lab
+    s ? {
+        tab(many(' \t'))
+        if =".. [" & lab := tab(upto(']')) & ="]" & (pos(0) | any(' \t')) &
+           isFootnoteLabel(lab) then
+            return lab
+        }
+end
+
+# <p>
+# True when the lines indented under <tt>ln</tt> are taken as they are:
+# a literal block after <tt>"::"</tt>, a code or output directive, or
+# a comment.
+# <[param ln a source line]>
+# <[fails otherwise]>
+# </p>
+procedure opensVerbatimBody(ln)
+    local t, name
+    t := trim(ln, ' \t', 0)
+    t ? {
+        tab(many(' \t'))
+        if =".." & (pos(0) | any(' \t')) then {
+            tab(many(' \t'))
+            if pos(0) then return              # empty comment
+            if any('[_|') then fail            # footnote, label, substitution
+            if name := tab(upto(':')) & ="::" & not upto(' \t', name) then
+                return member(verbatimDirectives(), map(name))
+            return                             # comment
+            }
+        }
+    if *t >= 2 & t[-2:0] == "::" then return   # literal block follows
+end
+
+# <p>
+# Directives whose bodies are code or program text.
+# <[returns a set of directive names]>
+# </p>
+procedure verbatimDirectives()
+    static names
+    initial names := set("code", "code-block", "sourcecode", "literalinclude",
+                         "highlight", "parsed-literal", "raw", "math",
+                         "command-output", "program-output", "productionlist")
+    return names
+end
+
+# <p>
+# Collect the footnote definitions in <tt>lines</tt>: the text after
+# the label plus any lines indented deeper, joined into one line.
+# <[param lines source lines of a chapter or include]>
+# </p>
+procedure collectFootnotes(lines)
+    local i, j, lab, base, body
+    /rstFootnotes := table()
+    /rstAnonFootnotes := []
+    i := 1
+    while i <= *lines do {
+        if opensVerbatimBody(lines[i]) then {
+            # a code example or comment: its body defines no footnotes
+            base := leadingSpaceCount(lines[i])
+            i +:= 1
+            while i <= *lines & (isBlank(lines[i]) |
+                                 leadingSpaceCount(lines[i]) > base) do
+                i +:= 1
+            }
+        else if lab := footnoteDefLabel(lines[i]) then {
+            base := leadingSpaceCount(lines[i])
+            body := trim(lines[i][find("]", lines[i]) + 1:0], ' \t', 0)
+            j := i + 1
+            while j <= *lines & (isBlank(lines[j]) |
+                                 leadingSpaceCount(lines[j]) > base) do {
+                body ||:= " " || trim(lines[j], ' \t', 0)
+                j +:= 1
+                }
+            body := trim(body, ' \t', 0)
+            if lab == ("#" | "*") then
+                put(rstAnonFootnotes, body)
+            else
+                rstFootnotes[lab] := body
+            i := j
+            }
+        else
+            i +:= 1
+        }
+    return
 end

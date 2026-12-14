@@ -64,7 +64,8 @@ function{0,1} close(f)
       int status = BlkD(f,File)->status;
       CURTSTATE();
 
-      if ((status & (Fs_Read|Fs_Write)) == 0) return f;
+      /* An ODBC connection or statement has neither flag. */
+      if ((status & (Fs_Read|Fs_Write|FsNoStream_ODBC)) == 0) return f;
 
       /*
        * Close f, using fclose, pclose, closedir, or wclose as appropriate.
@@ -115,7 +116,12 @@ function{0,1} close(f)
          return C_integer 0;
          }
 #endif                                  /* HAVE_LIBSSH */
-      if (BlkD(f,File)->status & Fs_Socket) {
+      /*
+       * The saved status picks the branch: another thread may close f
+       * meanwhile, and a socket or ODBC file must not fall through to
+       * fclose().  Each branch checks again under the lock.
+       */
+      if (status & Fs_Socket) {
          int s;
 #ifdef Concurrent
          MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
@@ -174,15 +180,29 @@ function{0,1} close(f)
 #endif                                  /* HAVE_LIBZ */
 
 #ifdef ISQL
-      if (BlkD(f,File)->status & Fs_ODBC) {
+      if (status & Fs_ODBC) {
+         int rc;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+         /* another thread may have closed f while we waited */
+         if ((BlkD(f,File)->status & Fs_ODBC) == 0) {
+            MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+            return C_integer 0;
+            }
+#endif                                  /* Concurrent */
          BlkLoc(f)->File.status = 0;
-         if (dbclose((struct ISQLFile *)fp)) fail; /* sets errornumber/text*/
+         rc = dbclose(BlkLoc(f)->File.fd.sqlf);
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (rc) fail; /* sets errornumber/text*/
          return C_integer 0;
          }
 #endif                                  /* ISQL */
 
 #ifdef PseudoPty
       if (BlkD(f,File)->status & Fs_Pty) {
+         BlkLoc(f)->File.status = 0;
          ptclose(BlkLoc(f)->File.fd.pt);
          return C_integer 0;
          }
@@ -1755,6 +1775,7 @@ Deliberate Syntax Error
 #if HAVE_LIBSSL
                if(fd > 0 && status & Fs_Encrypt) {
                  int err;
+                 C_integer hs_timeout = TLS_HANDSHAKE_LIMIT;
                  ssl = SSL_new(ctx);
                   if (ssl == NULL) {
                     set_ssl_context_errortext(0, NULL);
@@ -1774,12 +1795,29 @@ Deliberate Syntax Error
                         }
                      }
                   else {
+                  /*
+                   * The handshake has a time limit, so a client that
+                   * connects and stays silent cannot hold open().  A
+                   * leading integer sets it; 0 means no limit.
+                   */
+                  if (n > 0 && !is:null(attr[0]) &&
+                      !cnv:C_integer(attr[0], hs_timeout))
+                     hs_timeout = TLS_HANDSHAKE_LIMIT;
                   SSL_set_fd(ssl, fd);
                   DEC_NARTHREADS;
-                  err = ossl_accept(ssl);
+                  err = ossl_handshake(ssl, 1, (hs_timeout > 2147483647)
+                                       ? 2147483647 : (long)hs_timeout);
                   INC_NARTHREADS_CONTROLLED;
 
                   /*Check for error in accept.*/
+                  if (err == -2) {
+                    set_errortext(1327);
+                    if (sock_purge(fd))      /* fd may be a cached listener */
+                       sock_close(fd);
+                    SSL_free(ssl);
+                    SSL_CTX_free(ctx);
+                    fail;
+                  }
                   if (err<1) {
                     set_ssl_handshake_errortext(ssl, err);
                     if (sock_purge(fd))      /* fd may be a cached listener */
@@ -1854,9 +1892,19 @@ Deliberate Syntax Error
                      }
                   else {
                   SSL_set_fd(ssl, fd);
-                  err = ossl_connect(ssl);
+                  DEC_NARTHREADS;
+                  err = ossl_handshake(ssl, 0, (timeout > 2147483647)
+                                       ? 2147483647 : (long)timeout);
+                  INC_NARTHREADS_CONTROLLED;
 
                   /*Check for error in connect.*/
+                  if (err == -2) {
+                    set_errortext(1327);
+                    sock_close(fd);
+                    SSL_free(ssl);
+                    SSL_CTX_free(ctx);
+                    fail;
+                  }
                   if (err<1) {
                     set_ssl_handshake_errortext(ssl, err);
                     sock_close(fd);
@@ -2382,6 +2430,9 @@ function{0,1} read(f)
        if (status & Fs_Socket) {
           StrLen(s) = 0;
           do {
+             /* a waiting trap() handler runs first; s is tended */
+             if (ReadWaitClosed(f, 0))
+                runerr(212, f);
              DEC_NARTHREADS;
              if ((slen = sock_getstrg(sbuf, MaxReadStr, &f)) == -1) {
                 /* EOF is no error; a last line without newline is a line */
@@ -2573,9 +2624,13 @@ function{0,1} read(f)
 /*            struct timeval timeout;
               timeout.tv_sec = 1L;
               timeout.tv_usec = 0L; */
+              /* ptgetstr()'s 10 seconds, less what read_wait() took */
+              long left = 10000;
+              if (ReadWaitClosedFor(f, left))
+                 runerr(212, f);
               DEC_NARTHREADS;
-              if ((slen = ptgetstr(sbuf, MaxReadStr, (struct ptstruct *)fp, 0))
-                == -1){
+              if ((slen = ptgetstrt(sbuf, MaxReadStr, (struct ptstruct *)fp,
+                                    (unsigned long)left * 1000, 0)) == -1){
                  INC_NARTHREADS_CONTROLLED;
                  set_errortext(214);
                  fail;
@@ -2585,12 +2640,16 @@ function{0,1} read(f)
          else
 #endif                                  /* PseudoPty */
 
+         {
+         if (ReadWaitClosed(f, 0))
+            runerr(212, f);
          if ((slen = getstrg(sbuf, MaxReadStr, &f)) == -1) {
 #ifdef PosixFns
             set_syserrortext(errno);
 #endif                                  /* PosixFns */
             fail;
             }
+         }
 
          /*
           * Allocate the string read and make s a descriptor for it.
@@ -2768,8 +2827,12 @@ function{0,1} reads(f,i)
 
 #ifdef PseudoPty
       if (status & Fs_Pty) {
-         struct ptstruct *p = (struct ptstruct *)BlkLoc(f)->File.fd.fp;
-         tended char *s = alcstr(NULL, i);
+         struct ptstruct *p;
+         tended char *s;
+         if (ReadWaitClosed(f, 0))
+            runerr(212, f);
+         p = (struct ptstruct *)BlkLoc(f)->File.fd.fp;
+         s = alcstr(NULL, i);
          DEC_NARTHREADS;
          if ((slen = ptlongread(s, i, p)) == -1) {
             INC_NARTHREADS_CONTROLLED;
@@ -2909,6 +2972,9 @@ function{0,1} reads(f,i)
                   else
                      Maxread = MaxReadStr;
                   }
+               /* not for SSH, read under its lock */
+               if (ReadWaitClosed(f, 0))
+                  runerr(212, f);
                DEC_NARTHREADS;
                if ((slen = sock_getstrg(sbuf, Maxread, &f)) == -1) {
                     /*IntVal(amperErrno) = errno; */
@@ -3057,11 +3123,19 @@ function{0,1} reads(f,i)
           * We do one read(2) call here to avoid interactions with stdio.
           * u_read() counts out around the read itself.
           */
+         if (ReadWaitClosed(f, 1))
+            runerr(212, f);
          if (u_read(&f, i, status, &s) == 0)    /* EOF, or sets errortext */
             fail;
          return s;
       }
 #endif                                  /* PosixFns */
+
+      /*
+       * A waiting trap() handler runs first, before the string is made.
+       */
+      if (ReadWaitClosed(f, 0))
+         runerr(212, f);
 
       /*
        * For now, assume we can read the full number of bytes.

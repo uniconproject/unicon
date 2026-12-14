@@ -18,10 +18,13 @@ Headings
    Subsection
    ~~~~~~~~~~
 
-Characters ``= - ~ ^ "`` are recognized as underline styles
-(chapter through heading 5). Heading level follows the underline
-character. The underline length must be greater than or equal to
-the title length.
+Any of ``= - ~ ^ " . ' ` * + # _ :`` can underline a heading, and a
+heading may also have a matching overline. As in Docutils, the level
+follows the order in which each style first appears in a chapter:
+the first style is the chapter title, the next new one a section, and
+so on. An overlined style is distinct from the same character used as
+an underline only. The underline (and overline) must be at least as
+long as the title.
 
 Document fields
 ---------------
@@ -170,6 +173,11 @@ Live refs (explicit label and display-text form):
 - with display text: :ref:`Jump here <stable-labels>`
 - chapter: :doc:`install`
 
+Label names follow Docutils: any characters are allowed (``op@``,
+``bound expression``), case does not matter, and several labels in a
+row all name the next target. The ``search`` and ``genindex`` labels
+link to the search page and the book index.
+
 Title-only refs (matching a heading exactly) still work. Full chapter
 sources are linked from each HTML footer as **source** (and **txt**
 in the report index Formats column).
@@ -180,9 +188,27 @@ Inline markup
 - single asterisks for *emphasis*
 - double asterisks for **strong**
 - backticks for ``inline literals``
+- a backslash before a space removes both, to join markup to the
+  next word: ``*i*\ th`` gives *i*\ th
+
+Footnotes
+---------
+
+The ``footnote`` role puts a footnote where it stands. RST footnotes
+work too: ``[#name]_``, ``[#]_`` or ``[1]_`` refers to a definition
+anywhere in the same file, and every reference to one label shares
+its number::
+
+   A claim [#src]_.
+
+   .. [#src] Where the claim comes from.
 
 Directives
 ----------
+
+A ``..`` line that is not a directive, label, footnote or
+substitution is a comment: it and the indented lines after it are
+left out of the output.
 
 Admonition bodies are re-parsed as nested blocks (lists, code, nested
 directives). Source then rendered:
@@ -287,6 +313,79 @@ The same file, only the body between markers:
 
    :start-after: procedure main()
    :end-before: end
+
+Command output
+--------------
+
+``command-output`` runs a command while the book is built and shows
+it after a ``$`` prompt, followed by what it printed;
+``program-output`` shows only the output. Both follow
+sphinxcontrib-programoutput. The command runs through ``/bin/sh``
+with no input, in the chapter's directory (or ``:cwd:``, relative to
+it), with stderr merged unless ``:nostderr:`` is given. A different
+exit status than ``:returncode:`` (default 0) prints a warning.
+
+.. code-block:: rst
+
+   .. command-output:: unicon -s hello.icn -x
+      :cwd: examples
+
+   .. program-output:: ./report --summary
+      :returncode: 1
+      :ellipsis: 10,-3
+
+``:ellipsis: N`` keeps the first ``N`` lines; ``N,M`` also keeps the
+lines after the first ``M`` (negative numbers count from the end), as
+in sphinxcontrib-programoutput.
+``:prompt:`` adds the ``$`` line to ``program-output``, and
+``:extraargs:`` is appended to the command without being shown.
+Since these run shell commands as the user who builds the book,
+build only sources you trust.
+
+.. command-output:: echo Hello from the build
+
+Sphinx roles and directives
+---------------------------
+
+Books written for Sphinx build without edits. Roles that uscribe has
+no node for show their text as code, so :file:`book.conf`,
+:command:`make` and :func:`write` come from the ``:file:``,
+``:command:`` and ``:func:`` roles. The ``:download:`` role links to
+the named file, which the book copies next to its pages. ``:term:``,
+``:abbr:`` and ``:strike:`` show plain text.
+
+.. seealso:: The ``only`` directive below.
+
+These directives map onto ones described above:
+
+- ``sourcecode`` is ``code-block``; ``blockdiag``, ``seqdiag`` and
+  ``actdiag`` show their source.
+- An ``image`` path ending in ``.*`` picks the format that suits the
+  output: SVG or PNG for HTML, PDF or PNG for LaTeX.
+- ``seealso`` and ``todo`` are admonitions titled "See also" and
+  "Todo"; text on the directive line starts the body.
+- ``function`` and ``c:function`` (and the other C domain entries)
+  are ``clicmd`` signatures.
+- ``only`` keeps its body when the expression holds for the build:
+  tags are ``html`` and ``latex`` (a PDF build is ``latex``),
+  combined with ``not``, ``and`` and ``or``.
+- ``toctree`` lists the chapters it names that have a source. A
+  manifest that includes ``index.rst`` uses that chapter as the front
+  page instead of a generated contents page.
+- ``rst-class``, ``hlist``, ``pull-quote`` and ``container`` keep
+  their body and drop the wrapper.
+- ``index``, ``meta``, ``highlight``, ``tabularcolumns``,
+  ``todolist``, ``post`` and ``postlist`` are dropped.
+
+.. code-block:: rst
+
+   .. only:: html
+
+      Shown on the web pages only.
+
+   .. only:: not html
+
+      Shown in the PDF only.
 
 Unicon listings
 ---------------

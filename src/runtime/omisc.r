@@ -129,8 +129,19 @@ operator{1} * size(x)
             int rc;
 
             SQLLEN numrows;                     /* was SQLINTEGER */
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(BlkD(x,File)->mutexid);
+            /* another thread may have closed x while we waited */
+            if (!(BlkD(x,File)->status & Fs_ODBC)) {
+               MUTEX_UNLOCKID(BlkD(x,File)->mutexid);
+               runerr(1100, x);
+               }
+#endif                                  /* Concurrent */
             fp = BlkLoc(x)->File.fd.sqlf;
             rc = SQLRowCount(fp->hstmt, &numrows);
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(x,File)->mutexid);
+#endif                                  /* Concurrent */
             if (rc != SQL_SUCCESS) {
               //TODO: handle failure
             }

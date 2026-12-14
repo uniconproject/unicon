@@ -570,12 +570,7 @@ alccset_macro(alccset,0)
 #endif                                  /* MultiProgram */
 
 
-#begdef alcfile_macro(f, e_file)
-/*
- * alcfile - allocate a file block in the block region.
- */
-
-struct b_file *f(FILE *fd, int status, dptr name)
+#begdef alcfile_body(e_file, mtx)
    {
    tended struct descrip tname = *name;
    register struct b_file *blk;
@@ -589,12 +584,35 @@ struct b_file *f(FILE *fd, int status, dptr name)
    blk->sock_gen = 0;
 #endif                                  /* PosixFns */
 #ifdef Concurrent
-   blk->mutexid = get_mutex(&rmtx_attr);
+   blk->mutexid = mtx;
 #endif                                  /* Concurrent */
 
    return blk;
    }
 #enddef
+
+#begdef alcfile_macro(f, e_file)
+/*
+ * alcfile - allocate a file block in the block region.
+ */
+
+struct b_file *f(FILE *fd, int status, dptr name)
+alcfile_body(e_file, get_mutex(&rmtx_attr))
+#enddef
+
+#ifdef Concurrent
+/*
+ * alcfile_shared - allocate a file block that takes turns on the mutex
+ *  of another file instead of a new one (an ODBC statement uses its
+ *  connection's).
+ */
+struct b_file *alcfile_shared(FILE *fd, int status, dptr name, word mutexid)
+#ifdef MultiProgram
+alcfile_body(E_File, mutexid)
+#else                                   /* MultiProgram */
+alcfile_body(0, mutexid)
+#endif                                  /* MultiProgram */
+#endif                                  /* Concurrent */
 
 #ifdef MultiProgram
 #passthru #undef alcfile

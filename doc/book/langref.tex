@@ -2392,7 +2392,8 @@ databases, when the string \texttt{k} is omitted,
 \texttt{fetch(d)} produces the next row \WarningNotThreadSafe
 in the current selection, and advances the cursor to the next row. A
 row is a record whose field names and types are determined by the
-columns specified in the current query. \texttt{fetch(d)} fails if there are no
+columns specified in the current query; an SQL NULL column is
+\texttt{\&null} in the row. \texttt{fetch(d)} fails if there are no
 more rows to return from the current query. Typically a call to
 \texttt{dbselect()} will be followed by a while{}-loop that calls
 \texttt{fetch()} repeatedly until it fails.
@@ -2967,7 +2968,12 @@ host \texttt{s} and port \texttt{i}; otherwise, it is the name of a Unix
 domain socket. If the host name is null, it represents the current
 host. Mode \texttt{"n"} allows an optional third parameter,
 an integer timeout (in milliseconds) after which \texttt{open()} fails
-if no connection has been established by that time.
+if no connection has been established by that time. With
+\texttt{"e"} the same limit applies to the TLS handshake, and in mode
+\texttt{"nae"} the handshake with the client that was accepted is
+limited to 30 seconds, or to a leading integer when one is given
+(0 or less means no limit); a handshake that runs out of time fails with
+error 1327.
 Trailing arguments may also be \texttt{"\textit{name}=\textit{value}"}
 socket attributes (\texttt{join}, \texttt{leave}, \texttt{source},
 \texttt{iface}, \texttt{ttl}, \texttt{mcastloop},
@@ -2983,7 +2989,12 @@ group or sends to one, and the unicast one otherwise; \texttt{mcastloop} control
 multicasts (default on); \texttt{rcvbuf}/\texttt{sndbuf} take a byte
 size. Listeners default to \texttt{reuseaddr=yes}; multicast receivers
 (a group bind or \texttt{join=}) also get \texttt{reuseport=yes} where
-available, so another server on a busy unicast port fails. Binding a UDP socket
+available, so another server on a busy unicast port fails. Where
+there is no \texttt{SO\_REUSEPORT} (Windows), \texttt{reuseport=no}
+does nothing and \texttt{reuseport=yes} fails. Mode
+\texttt{"na"} keeps its listener, so opening the same port again
+accepts the next connection on it; attributes given to that later
+\texttt{open()} apply to the accepted connection. Binding a UDP socket
 to a multicast group joins that group; \texttt{source@group:port} or
 \texttt{source=} performs a source-specific join instead (IPv4 and
 IPv6; for IPv6 SSM prefer an explicit \texttt{iface=}). Sending to
@@ -3519,7 +3530,7 @@ The defaults are 10\% of the corresponding sizes for the main thread.
 \bigskip\hrule\vspace{0.1cm}
 \index{sql}
 \noindent
-{\bf sql(D, s) : integer } \hfill {\bf execute SQL statement}
+{\bf sql(D, s1, s2?) : integer {\textbar} file } \hfill {\bf execute SQL statement}
 
 \noindent
 \index{sql()}\texttt{sql(db, query)} executes arbitrary SQL code on
@@ -3527,6 +3538,17 @@ The defaults are 10\% of the corresponding sizes for the main thread.
 and many SQL statements that cannot be expressed otherwise using the
 Unicon database facilities. \texttt{sql()} can leave the database in an
 arbitrary state and should be used with care.
+
+A connection has one cursor, so a second \texttt{sql(db, query)}
+discards the rows of the first.  \texttt{sql(db, query, "s")} instead
+runs the query on a new statement and returns it as a file with a
+cursor of its own: \texttt{fetch()} reads its rows, \texttt{*} counts
+the rows it changed, and \texttt{close()} frees it.  Several statements
+on one connection can be read at once, also from different threads,
+which take turns with the driver.  A connection that is closed stays
+connected until its last statement is closed, so a statement that is
+never closed keeps it open until the program ends.  \texttt{sql()} fails if
+the query fails.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{sqrt}
@@ -5211,6 +5233,7 @@ length\\
 1324 \ \ \ \ \ \ \ TLS protocol version mismatch\\
 1325 \ \ \ \ \ \ \ TLS handshake failed\\
 1326 \ \ \ \ \ \ \ bad TLS status field\\
+1327 \ \ \ \ \ \ \ TLS handshake timed out\\
 1330 \ \ \ \ \ \ \ SSH error\\
 1331 \ \ \ \ \ \ \ bad ssh attribute\\
 1332 \ \ \ \ \ \ \ SSH authentication error\\

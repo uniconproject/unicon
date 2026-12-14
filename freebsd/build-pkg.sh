@@ -117,6 +117,9 @@ maintainer=$(sed -n 's/^Maintainer: .*<\(.*\)>.*/\1/p' debian/control)
 # names: Unicon (GPLv2+, LGPLv2+ runtime), the vendored GDBM (GPLv3+),
 # src/libtp (BSD 2-clause) and the public-domain Icon code. All of them
 # end up in the package, hence "multi".
+# No conflicts key: pkg registers each one against an installed
+# package and fails a sqlite constraint when $other is not installed.
+# pkg install finds the conflict from the files the two share.
 write_manifest() {
   cat > "$meta/+MANIFEST" <<EOF
 name: "$name"
@@ -129,7 +132,6 @@ prefix: "$prefix"
 categories: [ "lang" ]
 licenselogic: "multi"
 licenses: [ "GPLv2+", "LGPL20+", "GPLv3+", "BSD2CLAUSE", "PD" ]
-conflicts: [ "$other" ]
 annotations: { repo_rev: "$gitrev" }
 desc: <<EOD
 Unicon is a modern dialect of the Icon programming language.

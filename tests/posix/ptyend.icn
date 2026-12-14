@@ -2,17 +2,20 @@
 # ptyend.icn: a command opened with mode "prw" is found on the PATH and
 # gets this program's environment, and reading it ends once it has.  A
 # bare name not on the PATH still runs from the current directory.
-# ready() gives all of the output that is waiting.
+# ready() gives all of the output that is waiting.  A closed pty can't
+# be read.
 #
 procedure main()
    local p, n, l, f
    if not (&features == "pseudo terminals") then stop("no ptys in VM")
-   setenv("PTYEND_VAR", "from the parent")
+   # No spaces in the value: coreutils 9.12 env quotes such a value
+   # when its output is a terminal, as it is through a pty.
+   setenv("PTYEND_VAR", "from-the-parent")
 
    p := open("env", "prw") | stop("can't open env")
    n := 0
    while l := read(p) do
-      if l == "PTYEND_VAR=from the parent" then n +:= 1
+      if l == "PTYEND_VAR=from-the-parent" then n +:= 1
    write("env saw the variable ", n, " time(s)")
    write("read after the end: ", image(read(p)) | "fails")
    write("reads after the end: ", image(reads(p, 10)) | "fails")
@@ -53,4 +56,10 @@ procedure main()
    p := open("no-such-command-ptyend", "prw") | stop("can't open")
    write("missing command: ", image(read(p)) | "fails")
    close(p)
+
+   # Once closed, a pty cannot be read
+   p := open("printf abc", "prw") | stop("can't open printf")
+   close(p)
+   &error := 1
+   write("read after close: ", image(read(p)) | ("error " || &errornumber))
 end

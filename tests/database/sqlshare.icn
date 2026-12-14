@@ -1,0 +1,58 @@
+#
+# Threads that share one ODBC connection must not crash it.  The
+# answers can still be another thread's, since a connection has one
+# current query; this only checks that every thread finishes.  For
+# right answers, give each thread a statement (see sqlstmt.icn).
+#
+global done, donemtx
+
+procedure main()
+   local db, threads, i
+
+   db := open("unicontest", "o", "", "") | stop("open: ", &errortext)
+   sql(db, "DROP TABLE IF EXISTS s")
+   sql(db, "CREATE TABLE s (x INTEGER)")
+   sql(db, "INSERT INTO s VALUES (1)")
+   done := 0
+   donemtx := mutex()
+   threads := []
+   every i := 1 to 4 do
+      put(threads, thread asker(db, i))
+   every wait(!threads)
+   write("threads finished: ", done)
+   sql(db, "DROP TABLE s")
+   close(db)
+
+   # Closing the connection while other threads use it stops them
+   # with an error, not a crash.
+   &error := 1
+   sql(db, "SELECT 1")
+   write("sql after close: error ", &errornumber)
+   db := open("unicontest", "o", "", "") | stop("open: ", &errortext)
+   &error := -1             # every thread: an error after close fails
+   threads := []
+   every i := 1 to 4 do
+      put(threads, thread user(db, i))
+   delay(50)
+   close(db)
+   every wait(!threads)
+   write("closed while in use")
+end
+
+procedure user(db, i)
+   repeat {
+      sql(db, "SELECT " || i || " AS who") | break
+      fetch(db)
+      *db
+      }
+end
+
+procedure asker(db, i)
+   local k
+   every k := 1 to 300 do {
+      sql(db, "SELECT " || i || " AS who, COUNT(*) AS n FROM s")
+      fetch(db)
+      *db
+      }
+   critical donemtx: done +:= 1
+end

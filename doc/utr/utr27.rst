@@ -481,7 +481,12 @@ attributes.
 Handshake failure means ``open()`` failed; there is no handle to
 subscript. Distinguish expired / untrusted CA / hostname
 mismatch / no shared cipher / protocol version via
-``&errornumber`` 1320--1325.
+``&errornumber`` 1320--1325. A leading integer in ``open()`` limits
+the handshake in milliseconds, for ``"ne"`` and ``"nae"`` alike.
+``"nae"`` limits it to 30 seconds when no integer is given (0 or less means
+no limit).  A handshake that runs out of time fails with 1327, so a
+client that connects and says nothing cannot hold a server's
+``open()``.
 
 .. code-block:: unicon
 

@@ -2441,8 +2441,14 @@ function{0,1} receive(f, timeout)
                fail;
                }
             rc = sock_wait_readable(s, timeout == 0 ? 0 : (int)left);
-            if (rc < 0 && errno == EINTR)
+            if (rc < 0 && errno == EINTR) {
+               /* a waiting trap() handler runs before the wait goes on */
+               RunWaitingTraps();
+               if (!(BlkD(f,File)->status & Fs_Socket))
+                  runerr(175, f);
+               s = BlkD(f,File)->fd.fd;
                continue;
+               }
             if (rc <= 0) {
                set_syserrortext(rc == 0 ? ETIMEDOUT : errno);
                fail;
@@ -2463,6 +2469,8 @@ function{0,1} receive(f, timeout)
                }
             }
          }
+      else if (ReadWaitClosed(f, 1))
+         runerr(175, f);
       else if ((ret = sock_recv(BlkD(f,File)->fd.fd, &rp, 0, fmtx)) == 0) {
          set_syserrortext(errno);
          fail;
@@ -2514,7 +2522,18 @@ function{0,1} fetch(d, k)
             int rv;
             if (!is:null(k) && (!cnv:string(k, dkey)))
                 runerr(103, k);
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(BlkD(d,File)->mutexid);
+            /* another thread may have closed d while we waited */
+            if (!(BlkD(d,File)->status & Fs_ODBC)) {
+               MUTEX_UNLOCKID(BlkD(d,File)->mutexid);
+               runerr(190, d);
+               }
+#endif                                  /* Concurrent */
             rv = dbfetch(BlkLoc(d)->File.fd.sqlf, &result);
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(d,File)->mutexid);
+#endif                                  /* Concurrent */
             if (rv == Succeeded) {
                if (is:null(k))
                   return result;
@@ -3635,7 +3654,9 @@ function{0, 1} ready(f, i)
 #if NT
             status = ReadFile(pt->master_read, sbuf, i, &tb, NULL);
 #else
-            tb = read(pt->master_fd, sbuf, i);
+            do {
+               tb = read(pt->master_fd, sbuf, i);
+               } while (tb < 0 && errno == EINTR);
             /* nothing read is the end of the command's output, as -1 is */
             status = (tb > 0);
 #endif                                  /* NT */
@@ -3657,6 +3678,9 @@ function{0, 1} ready(f, i)
       if (status & Fs_Buff)
          runerr(1048, f);
 
+      /* ready(f, 0) does not wait */
+      if (i > 0 && ReadWaitClosed(f, 1))
+         runerr(212, f);
       if (u_read(&f, i, status, &desc) == 0)
          fail;
       return desc;
@@ -3699,6 +3723,12 @@ function{0, 1} syswrite(f, s)
          runerr(1048, f);
       BlkLoc(f)->File.status = status;
 
+      /* a waiting trap() handler runs first; s is tended */
+      if (WriteWaitClosed(f))
+         runerr(213, f);
+      if ((fd = get_fd(f, 0)) < 0)
+         runerr(174, f);
+
       IntVal(amperErrno) = 0;
 #if NT
       /*
@@ -3714,7 +3744,9 @@ function{0, 1} syswrite(f, s)
          }
       else
 #endif                                  /* NT */
-      rc = write(fd, StrLoc(s), StrLen(s));
+      do {
+         rc = write(fd, StrLoc(s), StrLen(s));
+         } while (rc < 0 && errno == EINTR);   /* a signal came first */
       if (rc < 0) {
          set_syserrortext(errno);
          fail;

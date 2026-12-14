@@ -241,6 +241,8 @@ as success.
        (UNIX). Multicast receivers (a group bind or ``join=``)
        also get ``reuseport=yes`` where available (and
        ``reuseaddr=yes`` on Windows); other listeners do not.
+       Where there is no ``SO_REUSEPORT`` (Windows),
+       ``reuseport=no`` does nothing and ``reuseport=yes`` fails.
    * - ``broadcast=``
      - ``SO_BROADCAST``. Opening ``255.255.255.255`` sets it.
    * - ``rcvbuf=`` / ``sndbuf=``

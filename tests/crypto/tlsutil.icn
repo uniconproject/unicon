@@ -5,8 +5,30 @@
 
 global tls_server_ready
 
+#
+# A random port below 32768, out of the range Linux hands out to
+# outgoing connections, so no other socket is likely to hold it.
+#
 procedure tls_port()
-   return "127.0.0.1:" || (30000 + ?10000)
+   return "127.0.0.1:" || (20000 + ?12000)
+end
+
+#
+# open!opt, tried again for up to two seconds while it fails with an
+# error whose text contains one of the words in `why` (e.g. a busy port,
+# or a server that is not listening yet).  Handshake errors fail at once.
+#
+procedure tls_open(opt, why)
+   local sock, n
+   n := 0
+   repeat {
+      if sock := open ! opt then
+         return sock
+      n +:= 1
+      if n >= 40 | not find(!why, &errortext) then
+         fail
+      delay(50)
+      }
 end
 
 procedure tls_wait()
@@ -46,7 +68,9 @@ procedure tls_serve(opt, rounds)
    local sock, i
    tls_server_ready := 1
    every i := 1 to rounds do {
-      sock := open ! opt | {
+      sock := tls_open(opt, ["in use"]) | {
+         if find("in use", &errortext) then
+            write(&errout, "tlsutil: server open: ", &errortext)
          delay(50)
          next
          }
@@ -68,7 +92,7 @@ end
 #
 procedure tls_echo(opt)
    local sock, msg, reply, L
-   sock := open ! opt | fail
+   sock := tls_open(opt, ["refused"]) | fail
    every msg := !["Unicon", "Is", "Awesome"] do {
       writes(sock, msg) | {
          close(sock)

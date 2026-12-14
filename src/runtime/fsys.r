@@ -1624,7 +1624,10 @@ Deliberate Syntax Error
                         cryptofile_free(cf); set_errortext(1316); fail;
                         }
                   if ((rc = crypto_rand_open(cf, fnamestr, prov)) != 0) {
-                     cryptofile_free(cf); set_errortext(rc); fail;
+                     cryptofile_free(cf);
+                     if (rc > 0)                /* else &errortext is set */
+                        set_errortext(rc);
+                     fail;
                      }
                   for (a = 0; seeded && a < n; a++) {
                      tended struct descrip as;

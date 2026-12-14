@@ -3312,10 +3312,11 @@ static word rng_step(void)
 
 #if HAVE_LIBSSL
 /*
- * rng_engine_word - the installed engine's next word.  An engine whose
- *  whole state is one integer keeps &random equal to that state.
+ * rng_engine_words - the installed engine's next n words, drawn
+ *  together.  An engine whose whole state is one integer keeps &random
+ *  equal to that state.
  */
-static int rng_engine_word(uword *wp)
+static int rng_engine_words(uword *wp, int n)
 {
    struct CryptoFile *cf;
    word st;
@@ -3324,7 +3325,27 @@ static int rng_engine_word(uword *wp)
 
    if ((rc = crypto_rand_engine(&rng_engine, &cf)) != 0)
       return rc;
-   if ((rc = crypto_rand_word(cf, wp)) != 0)
+   if ((rc = crypto_rand_words(cf, wp, n)) != 0)
+      return rc;
+   if (crypto_rand_state(cf, &st))
+      k_random = st;
+   return 0;
+}
+
+/*
+ * rng_engine_real - the installed engine's own real in [0,1): 0, -1 if
+ *  it makes reals from words, or an error number.
+ */
+static int rng_engine_real(double *dp)
+{
+   struct CryptoFile *cf;
+   word st;
+   int rc;
+   CURTSTATE();
+
+   if ((rc = crypto_rand_engine(&rng_engine, &cf)) != 0)
+      return rc;
+   if ((rc = crypto_rand_real(cf, dp)) != 0)
       return rc;
    if (crypto_rand_state(cf, &st))
       k_random = st;
@@ -3345,19 +3366,23 @@ int rng_real(double *dp)
       }
 #if HAVE_LIBSSL
    {
-   uword w;
    int rc;
 
-   if ((rc = rng_engine_word(&w)) != 0)
+   if ((rc = rng_engine_real(dp)) >= 0)  /* the engine's own reals */
       return rc;
 #if WordBits == 64
+   {
+   uword w;
+   if ((rc = rng_engine_words(&w, 1)) != 0)
+      return rc;
    *dp = (double)(w >> 11) * (1.0 / 9007199254740992.0);    /* 53 bits */
+   }
 #else                                   /* WordBits == 64 */
    {
-   uword w2;                            /* 27 + 26 bits from two words */
-   if ((rc = rng_engine_word(&w2)) != 0)
+   uword w[2];                          /* 27 + 26 bits from two words */
+   if ((rc = rng_engine_words(w, 2)) != 0)
       return rc;
-   *dp = ((double)(w >> 5) * 67108864.0 + (double)(w2 >> 6)) *
+   *dp = ((double)(w[0] >> 5) * 67108864.0 + (double)(w[1] >> 6)) *
          (1.0 / 9007199254740992.0);
    }
 #endif                                  /* WordBits == 64 */
@@ -3370,9 +3395,9 @@ int rng_real(double *dp)
 
 /*
  * rng_index - an integer in [0,n), n > 0.  The built-in generator
- *  scales a real, so existing seeded programs replay unchanged.  An
- *  engine rejects the lowest 2^w mod n words, so every value is equally
- *  likely for any n.
+ *  scales a real, so existing seeded programs replay unchanged, and so
+ *  does an engine with its own reals.  Any other engine rejects the
+ *  lowest 2^w mod n words, so every value is equally likely for any n.
  */
 int rng_index(word n, word *ip)
 {
@@ -3387,14 +3412,28 @@ int rng_index(word n, word *ip)
 #if HAVE_LIBSSL
    {
    uword un = (uword)n, w, threshold;
+   double r;
    int rc;
+
+   /*
+    * An engine with its own reals scales one, as the built-in
+    *  generator does.
+    */
+   if ((rc = rng_engine_real(&r)) >= 0) {
+      if (rc != 0)
+         return rc;
+      *ip = (word)(r * n);
+      if (*ip >= n)
+         *ip = n - 1;
+      return 0;
+      }
 
    /*
     * Reject the lowest (2^WordBits mod n) words so w mod n is uniform. The
     *  threshold is below n, so it is computed only for such a word.
     */
    do {
-      if ((rc = rng_engine_word(&w)) != 0)
+      if ((rc = rng_engine_words(&w, 1)) != 0)
          return rc;
       } while (w < un && w < (threshold = (0 - un) % un));
    *ip = (word)(w % un);
@@ -3583,9 +3622,11 @@ void rng_undo(dptr eng, word lcg, word kr)
    word st;
 
    if (!is:null(*eng) && crypto_rand_engine(eng, &cf) == 0) {
-      if (!is:null(rng_engine) && BlkLoc(rng_engine) == BlkLoc(*eng))
-         crypto_rand_seed_int(cf, kr);  /* fails harmlessly if unseedable */
-      else if (crypto_rand_state(cf, &st))
+      if (!crypto_rand_state(cf, &st))
+         ;                              /* no integer state to restore */
+      else if (!is:null(rng_engine) && BlkLoc(rng_engine) == BlkLoc(*eng))
+         crypto_rand_seed_int(cf, kr);
+      else
          kr = st;
       }
    }

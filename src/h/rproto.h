@@ -1452,6 +1452,8 @@ int   crypto_rand_open (struct CryptoFile *cf, char *name, char *prov);
 int   crypto_rand_fill (struct CryptoFile *cf, unsigned char *p, word n);
 int   crypto_rand_engine (dptr f, struct CryptoFile **cfp);
 int   crypto_rand_word (struct CryptoFile *cf, uword *wp);
+int   crypto_rand_words (struct CryptoFile *cf, uword *wp, int n);
+int   crypto_rand_real (struct CryptoFile *cf, double *dp);
 int   crypto_rand_state (struct CryptoFile *cf, word *vp);
 int   crypto_rand_seed_int (struct CryptoFile *cf, word v);
 int   crypto_rand_seedable (struct CryptoFile *cf);

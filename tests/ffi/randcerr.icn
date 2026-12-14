@@ -1,0 +1,35 @@
+#
+# Run-time errors from a random engine written in C: a real outside
+# [0,1) and a seed the engine refuses.
+#
+procedure main()
+   local a
+   &random := open("realout", "e?", "provider=custom", "seed=1") |
+      stop("open: ", &errortext)
+   &error := 1
+   ?10
+   write("realout: ", &errornumber, " ", &errortext)
+   &random := open("refuse", "e?", "provider=custom") |
+      stop("open: ", &errortext)
+   &error := 1
+   &random := 7
+   write("refuse: ", &errornumber, " ", &errortext)
+   &random := 8
+   a := ?100
+   &random := 8
+   write("accepted: ", if ?100 = a then "repeats" else "FAIL")
+end
+
+$C
+#include <stdint.h>
+#include <stddef.h>
+
+size_t realout_size(void) { return 8; }
+void realout_seed(void *s, uint64_t v) { }
+uint64_t realout_next(void *s) { return 1; }
+double realout_real(void *s) { return 1.5; }
+
+size_t refuse_size(void) { return 8; }
+int refuse_seed(uint64_t *s, uint64_t v) { *s = v; return v == 7 ? -1 : 0; }
+uint64_t refuse_next(uint64_t *s) { return *s += 0x9E3779B97F4A7C15UL; }
+$Cend

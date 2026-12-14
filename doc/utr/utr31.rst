@@ -1853,9 +1853,10 @@ threads beside the program's.
 8. Worked examples
 ==================
 
-The distribution includes seven example programs in
-``uni/cint``, one for each mode of use and one for the Raspberry
-Pi. ``make`` builds them and ``make run`` runs all but the last.
+The distribution includes nine example programs in
+``uni/cint``: one for each mode of use, one for the Raspberry Pi
+and two random engines. ``make`` builds them and ``make run`` runs
+all but the Raspberry Pi example.
 The excerpts below show the relevant parts of each; some long
 lines are wrapped.
 
@@ -2159,6 +2160,35 @@ The prototypes and enumeration values match ``gpiod.h`` of
 libgpiod 2 (C API 2.2.1). On a system without a GPIO chip the
 program reports the library version and then the failure to open
 the chip, with its ``&errno`` text.
+
+8.8 mtengine and rabbitengine: random engines in C
+--------------------------------------------------
+
+A random engine written in C is a set of functions named after the
+engine. ``open(name, "e?", "provider=custom")`` finds them, and the
+handle it returns serves ``?x``, ``reads()`` and ``&random`` like a
+built-in engine (UTR 32, section 8). ``mtengine`` implements the
+64-bit Mersenne Twister, MT19937-64:
+
+.. code-block:: unicon
+
+   mt := open("mt", "e?", "provider=custom", "seed=5489")
+   &random := mt
+   &random := 2026
+   every 1 to 10 do writes(" ", ?6)
+   ...
+   $C
+   size_t mt_size(void) { return (NN + 1) * sizeof(uint64_t); }
+   void mt_seed(uint64_t *s, uint64_t v) { ... }
+   uint64_t mt_next(uint64_t *s) { ... }
+   $Cend
+
+Its first output for seed 5489 is 14514284786278117030, the
+reference value. ``rabbitengine`` implements the Rabbit stream
+cipher (RFC 4503). A string of 48 hexadecimal digits sets its key
+and IV, 16 digits set a new IV, and ``rbt_real`` supplies the reals
+for ``?x``. Its draws match those of the rngRbt plugin for the same
+seed. Both examples need a build with OpenSSL.
 
 .. _sec-impl:
 

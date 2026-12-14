@@ -101,21 +101,25 @@ $endif
    #
    write(write(fi, "where")); #flush(fi)
    #
-   # skip everything up to the command sent above and then return everything
-   # up to prompt that is placed on a new line.
+   # skip everything up to udb's own echo of the command sent above and then
+   # return everything up to prompt that is placed on a new line.  udb reads
+   # a key at a time and draws "(udb) " and the line so far after each one,
+   # ending with the whole line and a newline.  If the command comes before
+   # udb has gone into raw mode, the terminal echoes it first, and the
+   # redrawn lines after it would land in the output; so skip to udb's echo.
    #
-   writes(response(fi, "where\r\n", "\r\n(udb)"))
+   writes(response(fi, "(udb) where\r\n", "\r\n(udb)"))
    #
    # send down the next command to udb and also print this on the standard
    # output for this program.
    #
    write(write(fi, "quit"))
    #
-   # skip everything up to the command sent above and then return everything
-   # up to final word that udb send on quitting. We use write here to place the
-   # next set of messages on a new line.
+   # skip everything up to udb's echo of the command sent above and then
+   # return everything up to final word that udb send on quitting. We use
+   # write here to place the next set of messages on a new line.
    #
-   write(response(fi, "quit\r\n", "Goodbye"))
+   write(response(fi, "(udb) quit\r\n", "Goodbye"))
    writes("\nclosing link to udb")
    close(fi)
    write("...done")

@@ -198,6 +198,22 @@ static char *trc_indent = "";
 #endif                                  /* TypTrc */
 
 /*
+ * is_cwrapper - a procedure the translator made for a C function in $C:
+ *  procedure name(__a[]) with the static __f.
+ */
+static int is_cwrapper(struct pentry *p)
+   {
+   struct lentry *l;
+
+   if (p->nargs != -1 || p->args == NULL || strcmp(p->args->name, "__a") != 0)
+      return 0;
+   for (l = p->statics; l != NULL; l = l->next)
+      if (strcmp(l->name, "__f") == 0)
+         return 1;
+   return 0;
+   }
+
+/*
  * typeinfer - infer types of operands. If "do_typinfer" is set, actually
  *   do abstract interpretation, otherwise assume any type for all operands.
  */
@@ -206,6 +222,8 @@ void typeinfer()
    struct gentry *gptr;
    struct lentry *lptr;
    nodeptr call_main;
+   nodeptr *call_rt = NULL;     /* calls the run-time system makes */
+   int n_call_rt = 0;
    struct pentry *p;
    struct rentry *rec;
    struct t_coexpr *coexp;
@@ -668,6 +686,30 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
          }
 
    /*
+    * The run-time system calls a $C procedure with itself to get its C
+    *  function, as for a random engine's name_next.  No call in the
+    *  program shows that, so give each such procedure that call here.
+    */
+   for (i = 0; i < GHSize; i++)
+      for (gptr = ghash[i]; gptr != NULL; gptr = gptr->blink) {
+         nodeptr call;
+         if (!(gptr->flag & F_Proc) || !(gptr->flag & F_StrInv) ||
+             (gptr->flag & F_SmplInv) || !is_cwrapper(gptr->val.proc))
+            continue;
+         call = invk_main(gptr->val.proc);
+         call->type = Vcall(alloc_typ(n_intrtyp));
+         Tree2(call)->type = Vcall(alloc_typ(n_intrtyp));
+         Vcall(set_typ(Tree2(call)->type,
+            type_array[proc_typ].frst_bit + gptr->init_type));
+         call->store = alloc_stor(n_gbl + n_loc, n_icntyp);
+         call_rt = (nodeptr *)realloc(call_rt,
+            (n_call_rt + 1) * sizeof(nodeptr));
+         if (call_rt == NULL)
+            tsyserr("out of memory");
+         call_rt[n_call_rt++] = call;
+         }
+
+   /*
     * Initialize types for predefined variable types.
     */
    for (i = 0; i < num_typs; ++i) {
@@ -729,6 +771,11 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
       succ_store = cpy_store(init_store);
       fail_store = f_store;
       infer_nd(call_main);
+      for (i = 0; i < n_call_rt; ++i) {
+         succ_store = cpy_store(init_store);
+         fail_store = f_store;
+         infer_nd(call_rt[i]);
+         }
       /*
        * If requested, monitor the progress of inferencing.
        */

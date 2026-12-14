@@ -250,9 +250,10 @@ status:
 5. Attributes and authentication
 ================================
 
-Trailing ``open()`` arguments are ``name=value`` strings. Empty
-values and unknown names fail (error 1331). Every attribute
-must contain ``=``.
+Trailing ``open()`` arguments are ``name=value`` strings, or a
+crypto handle for ``key=``. Names match in any case
+(``verifypeer=`` is ``verifyPeer=``). Empty values and unknown
+names fail (error 1331). Every attribute must contain ``=``.
 
 .. list-table::
    :header-rows: 1
@@ -264,7 +265,8 @@ must contain ``=``.
      - Remote login name
      - Overridden by ``user@host``
    * - ``key=``
-     - Path to a private key file
+     - Path to a private key file, or a crypto handle that holds
+       a private key
      - Same convention as SSL's ``key=``
    * - ``keypass=``
      - Passphrase for an encrypted private key
@@ -291,8 +293,12 @@ must contain ``=``.
      - Remote ``TERM`` for a PTY
      - Default ``$TERM`` or ``xterm``
    * - ``cols=`` / ``rows=``
-     - PTY size
-     - Default from the local tty, else 80x24
+     - PTY size, 1 to 10000
+     - Default from the local tty, else 80x24; ``Attrib()``
+       resizes an open channel
+   * - ``timeout=``
+     - Connect limit in milliseconds
+     - Same as a leading integer
 
 ``keypass=`` is the shared name for a key-file passphrase on TLS,
 crypto, and SSH. SSH ``password=`` remains the remote login
@@ -310,9 +316,22 @@ trusted and its key is added to the ``known_hosts`` file
 (``hostkeyfile=``, else libssh's default), which is created if
 missing; a host whose key differs from the one on file still fails.
 
-A leading integer attribute is a connect timeout in milliseconds
-and is applied as libssh's ``SSH_OPTIONS_TIMEOUT`` /
-``TIMEOUT_USEC``. The default port is 22 when ``:port`` is omitted.
+A leading integer attribute, or ``timeout=``, is a connect
+timeout in milliseconds and is applied as libssh's
+``SSH_OPTIONS_TIMEOUT`` / ``TIMEOUT_USEC``. Given both,
+``timeout=`` is used.
+
+A crypto handle loaded with ``open(path, "e")`` may stand in for
+``key=``, so one key serves TLS, signing and SSH. The handle must
+hold a PEM private key that OpenSSL loads, such as an RSA or ECDSA
+key; a handle with no private key is error 1331:
+
+.. code-block:: unicon
+
+   k := open("id_ecdsa.pem", "e") | stop(&errortext)
+   s := open("user@host", "hc", k, "cmd=uptime") | stop(&errortext)
+
+The default port is 22 when ``:port`` is omitted.
 
 .. _sec-auth:
 
@@ -658,8 +677,24 @@ only**. They are enough when the caller does not need to
 distinguish stderr or preserve cross-stream order.
 
 Writes to a channel call ``ssh_channel_write()`` and retry short
-writes. Writes to a transport-only session (no channel) fail with
-1334. SFTP regular files use ``sftp_write()`` on the same path.
+writes; SFTP regular files use ``sftp_write()`` on the same path.
+A transport-only session (no channel) has no stream: writing to it
+is run-time error 213 and reading from it is run-time error 212.
+``read()`` produces a last line that has no newline, as for a
+local file.
+
+``close()`` of a command channel sends end of file, waits up to
+five seconds for the remote command to finish, and produces its
+exit status, or -1 if the server sends none, so a one-shot command
+needs no peek. A shell does not end on end of file, so ``close()``
+of a shell channel waits only when the shell has already ended,
+and otherwise produces -1 at once:
+
+.. code-block:: unicon
+
+   c := open("user@host", "hc", "cmd=make test") | stop(&errortext)
+   while write(read(c))
+   write("exit status: ", close(c))
 
 .. _sec-attrib:
 
@@ -835,7 +870,9 @@ whatever is at the head. One mechanism, three accessors.
 --------------
 
 An interactive channel requests a PTY before ``shell``. Size and
-``TERM`` are described in :ref:`section 4.3 <sec-default>`. The
+``TERM`` are described in :ref:`section 4.3 <sec-default>`.
+``Attrib(c, "cols=n", "rows=n")`` resizes the PTY of an open
+channel, for example after the local window changes size. The
 session file is also marked ``Fs_Socket`` so existing socket
 dispatch (including ``select()`` and ``get_fd()``) applies.
 
@@ -976,7 +1013,21 @@ Mode ``"hs"`` is SFTP; read/write/append intent comes from the
 usual mode characters (``r`` / ``w`` / ``a`` / ``b``), either in
 the same string (``"hsw"``) or as a trailing mode-only token.
 ``path=`` is required. Backed by ``sftp_open()`` / ``sftp_read()`` /
-``sftp_write()`` / ``sftp_close()``. Structurally a plain file --
+``sftp_write()`` / ``sftp_close()``. ``seek()`` and ``where()``
+move and report the position in a remote file.
+
+Given a host instead of a session, ``"hs"`` opens the session and
+the file in one call, taking the session attributes along with
+``path=``; closing the file closes that session too:
+
+.. code-block:: unicon
+
+   f := open("user@host", "hs", "key=id_ed25519", "path=/etc/hostname")
+   write(read(f))
+   close(f)
+
+``f["kind"]`` is ``"sftp"`` on an SFTP file and ``"ssh"`` on a
+session or channel. Structurally a plain file --
 another variant feeding the existing dispatch. SFTP regular files
 are **not** marked ``Fs_Socket``: they are byte streams, not
 select-able channels.

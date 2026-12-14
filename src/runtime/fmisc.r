@@ -3649,6 +3649,24 @@ function{*} Attrib(argv[argc])
                fail;
                }
             }
+
+         /*
+          * Every setting was applied; produce each assigned value, as
+          * Attrib() does for sockets, files and windows.
+          */
+         for (i = 1; i < argc; i++) {
+            tended struct descrip sbuf, ans;
+            word eq;
+
+            if (is:null(argv[i]) || !cnv:string(argv[i], sbuf))
+               continue;
+            for (eq = 0; eq < StrLen(sbuf); eq++)
+               if (StrLoc(sbuf)[eq] == '=') break;
+            if (eq >= StrLen(sbuf))
+               continue;
+            MakeStr(StrLoc(sbuf) + eq + 1, StrLen(sbuf) - eq - 1, &ans);
+            suspend ans;
+            }
          fail;
          }
 #endif                                  /* HAVE_LIBSSL */

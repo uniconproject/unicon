@@ -103,7 +103,9 @@ plaintext of an encrypted empty string, reads as ``""``.
 **``Attrib()`` reconfigures only in the idle window** -- before
 the first ``write()``, or after a ``read()`` and before the next
 ``write()``. Changing ``op=``, ``alg=``, ``cipher=``, or
-``iv=`` mid-operation fails. Handles are accepted by ``open()``.
+``iv=`` mid-operation fails. When every setting is applied,
+``Attrib()`` produces each assigned value, as it does for sockets.
+Handles are accepted by ``open()``.
 
 .. _sec-modes:
 

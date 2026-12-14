@@ -16,6 +16,27 @@ procedure main()
       if i % 50 = 0 then collect()
       }
    write(@L[1], " ", @L[200])
+   write(@create keywords())
+end
+
+#
+# &subject and &errortext set in a co-expression survive collections
+#  made there.
+#
+procedure keywords()
+   local L, i
+   &subject := repl("subject", 3) || 7
+   &error := 1
+   runerr(500, repl("value", 2))
+   &error := 0
+   L := []
+   every i := 1 to 20000 do put(L, repl("q", 20) || i)
+   L := &null
+   collect(); collect(2)
+   L := []
+   every i := 1 to 20000 do put(L, repl("z", 20) || i)
+   collect(2)
+   return &subject || " " || image(&errorvalue)
 end
 
 procedure pairs(e)

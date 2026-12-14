@@ -329,38 +329,36 @@ int get_fd(struct descrip file, unsigned int errmask)
 int ssh_file_pending(struct b_file *fp)
 {
    struct SSHfile *sshf;
-#ifdef Concurrent
-   word mtx;
-#endif                                  /* Concurrent */
+   int ready;
 
    if (fp == NULL || !(fp->status & Fs_SSH))
       return 0;
-   sshf = fp->fd.sshf;
-   if (sshf == NULL || sshf->closed)
-      return 0;
 #ifdef Concurrent
    /*
-    * Keep the mutex id, not fp: the lock may wait through a collection,
-    * which can move the file block.
+    * A thread that holds the file is reading it: leave the check to
+    * the descriptor rather than wait for that read.  Not waiting also
+    * keeps fp in place: no collection can move it meanwhile.
     */
-   mtx = fp->mutexid;
-   MUTEX_LOCKID_CONTROLLED(mtx);
-#endif                                  /* Concurrent */
-   if (sshf->nl_pending || sshf->q_stdout > 0) {
-#ifdef Concurrent
-      MUTEX_UNLOCKID(mtx);
-#endif                                  /* Concurrent */
-      return 1;
-      }
-   if (sshf->chan != NULL || sshf->sfile != NULL)
-      ssh_pump(sshf, 0, 1);             /* want stdout for reads()/select */
    {
-   int ready = (sshf->nl_pending || sshf->q_stdout > 0 || sshf->eof_seen);
+   int busy;
+   MUTEX_TRYLOCKID(fp->mutexid, busy);
+   if (busy)
+      return 0;
+   }
+#endif                                  /* Concurrent */
+   /* fetched under the lock: a close() in another thread frees it */
+   sshf = (fp->status & Fs_SSH) ? fp->fd.sshf : NULL;
+   ready = 0;
+   if (sshf != NULL && !sshf->closed) {
+      if (!sshf->nl_pending && sshf->q_stdout == 0 &&
+          (sshf->chan != NULL || sshf->sfile != NULL))
+         ssh_pump(sshf, 0, 1);          /* want stdout for reads()/select */
+      ready = (sshf->nl_pending || sshf->q_stdout > 0 || sshf->eof_seen);
+      }
 #ifdef Concurrent
-   MUTEX_UNLOCKID(mtx);
+   MUTEX_UNLOCKID(fp->mutexid);
 #endif                                  /* Concurrent */
    return ready;
-   }
 }
 #endif                                  /* HAVE_LIBSSH */
 
@@ -5123,6 +5121,7 @@ int sock_purge(int fd)
 #define SSH_VERIFY_ACCEPT_NEW  2   /* verifyPeer=accept-new */
 
 #define SSH_AUTH_ATTR_KEY      1
+#define SSH_AUTH_ATTR_KEYPEM   3
 #define SSH_AUTH_ATTR_PASSWORD 2
 
 /*
@@ -5714,8 +5713,28 @@ static const struct filepeek_field ssh_session_tab[] = {
    {NULL, NULL}
 };
 
+static int sshg_cols(void *h, dptr rv)
+{
+   struct SSHfile *sshf = (struct SSHfile *)h;
+   if (sshf->pty_cols <= 0)
+      return FILEPEEK_FAIL;
+   MakeInt(sshf->pty_cols, rv);
+   return FILEPEEK_OK;
+}
+
+static int sshg_rows(void *h, dptr rv)
+{
+   struct SSHfile *sshf = (struct SSHfile *)h;
+   if (sshf->pty_rows <= 0)
+      return FILEPEEK_FAIL;
+   MakeInt(sshf->pty_rows, rv);
+   return FILEPEEK_OK;
+}
+
 static const struct filepeek_field ssh_channel_tab[] = {
    {"type",          sshg_type},
+   {"cols",          sshg_cols},
+   {"rows",          sshg_rows},
    {"exitstatus",    sshg_exitstatus},
    {"stderr",        sshg_stderr},
    {"eof",           sshg_eof},
@@ -5754,7 +5773,8 @@ int ssh_peek_key_nth(struct SSHfile *sshf, int i, dptr key)
  * term NULL => $TERM or "xterm"; cols/rows <= 0 => local TIOCGWINSZ
  * (or 80x24).
  */
-static int ssh_request_interactive_pty(ssh_channel chan, const char *term,
+static int ssh_request_interactive_pty(struct SSHfile *sshf,
+                                       ssh_channel chan, const char *term,
                                        int cols, int rows)
 {
    const char *t = term;
@@ -5782,7 +5802,29 @@ static int ssh_request_interactive_pty(ssh_channel chan, const char *term,
       if (rows <= 0)
          rows = 24;
       }
+   sshf->pty_cols = cols;
+   sshf->pty_rows = rows;
    return ssh_channel_request_pty_size(chan, t, cols, rows);
+}
+
+/*
+ * A PTY dimension: a whole number of characters, 1 to SSH_PTY_MAX.
+ * Returns 0 for anything else.
+ */
+#define SSH_PTY_MAX 10000
+int ssh_pty_dim(char *val, C_integer *out)
+{
+   char *end;
+   long v;
+
+   if (val == NULL || !isdigit((unsigned char)*val))
+      return 0;
+   errno = 0;
+   v = strtol(val, &end, 10);
+   if (*end != '\0' || errno != 0 || v < 1 || v > SSH_PTY_MAX)
+      return 0;
+   *out = v;
+   return 1;
 }
 
 /*
@@ -5804,6 +5846,20 @@ struct ssh_attr {
 static struct ssh_attr *ssh_attr_alloc(int n)
 {
    return calloc((size_t)n + 1, sizeof(struct ssh_attr));
+}
+
+/*
+ * ssh_keypem_free() - wipe and free a private key in PEM form.
+ */
+static void ssh_keypem_free(char *pem, size_t n)
+{
+   volatile char *p = pem;
+   size_t i;
+   if (pem == NULL)
+      return;
+   for (i = 0; i < n; i++)
+      p[i] = '\0';
+   free(pem);
 }
 
 static void ssh_attr_free(struct ssh_attr *copies, int n)
@@ -5987,7 +6043,7 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
    struct ssh_attr *copies;
    char namebuf[512];
    char *user, *host, *at, *colon, *rbrack;
-   int auth_order[2];
+   int auth_order[3];            /* key=, password= and a key handle */
    int nauth = 0;
    struct SSHfile *sshf;
    ssh_session sess = NULL;
@@ -5999,6 +6055,8 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
    int want_channel = 1;                /* channel=yes by default */
    char *envbuf = NULL;                 /* env= values, see ssh_env_add() */
    size_t envlen = 0;
+   char *keypem = NULL;                 /* a key handle's private key */
+   size_t keypemlen = 0;
 
    /*
     * Split "user@host[:port]" (or "[ipv6]:port") into storage that
@@ -6076,10 +6134,48 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
          }
       if (a==0 && cnv:C_integer(attr[a], timeout))
          continue;
+#if HAVE_LIBSSL
+      /* a crypto key handle (open(keyfile, "e")) is an identity */
+      if (is:file(attr[a])) {
+         struct b_file *kf;
+         char *why = NULL;
+         /*
+          * Hold the handle's lock until the key is exported, so that
+          * close() in another thread cannot free it meanwhile.
+          */
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(attr[a], File)->mutexid);
+#endif                                  /* Concurrent */
+         kf = BlkD(attr[a], File);
+         if (!(kf->status & Fs_Crypto) || kf->fd.cf == NULL)
+            why = "not a key handle";
+         else if (keypem != NULL)
+            why = "more than one key handle";
+         else if ((keypem = crypto_privkey_pem(kf->fd.cf,
+                                                &keypemlen)) == NULL)
+            why = "key handle has no private key";
+#ifdef Concurrent
+         MUTEX_UNLOCKID(kf->mutexid);
+#endif                                  /* Concurrent */
+         if (why != NULL) {
+            set_errortext_with_val(1331, why);
+            goto attr_fail;
+            }
+         if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_KEYPEM;
+         continue;
+         }
+#endif                                  /* HAVE_LIBSSL */
       if (!cnv:C_string(attr[a], tmps)) {
          set_errortext(1331);
          goto attr_fail;
          }
+      /*
+       * "hs" takes its access as a trailing mode-only token too, as in
+       * open(host, "hs", "path=...", "w"); open() reads it.
+       */
+      if (ssh_sftp && tmps[0] != '\0' && strchr(tmps, '=') == NULL &&
+          strspn(tmps, "rwabRWAB") == strlen(tmps))
+         continue;
       /* a value may itself end in '=' (env=NAME=, a base64 password) */
       if (strlen(tmps) < 3 || tmps[0] == '=') {
          set_errortext_with_val(1331, tmps);
@@ -6110,11 +6206,11 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
          userattr = val;
       else if (strcmp(name, "key") == 0) {
          key = val;
-         if (nauth < 2) auth_order[nauth++] = SSH_AUTH_ATTR_KEY;
+         if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_KEY;
          }
       else if (strcmp(name, "password") == 0) {
          password = val;
-         if (nauth < 2) auth_order[nauth++] = SSH_AUTH_ATTR_PASSWORD;
+         if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_PASSWORD;
          }
       else if (strcmp(name, "keypass") == 0)
          keypass = val;
@@ -6130,10 +6226,12 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
          }
       else if (strcmp(name, "term") == 0)
          term = val;
-      else if (strcmp(name, "cols") == 0)
-         pty_cols = atol(val);
-      else if (strcmp(name, "rows") == 0)
-         pty_rows = atol(val);
+      else if (strcmp(name, "cols") == 0 || strcmp(name, "rows") == 0) {
+         if (!ssh_pty_dim(val, (name[0] == 'c') ? &pty_cols : &pty_rows)) {
+            set_errortext_with_val(1331, name);
+            goto attr_fail;
+            }
+         }
       else if (strcmp(name, "channel") == 0) {
          want_channel = sock_attr_bool(val);
          if (want_channel < 0) {
@@ -6152,6 +6250,8 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             goto attr_fail;
             }
          }
+      else if (ssh_sftp && strcmp(name, "path") == 0)
+         ;                              /* the SFTP file's; see create_sftp_file() */
       else {
          set_errortext_with_val(1331, name);
          goto attr_fail;
@@ -6279,11 +6379,22 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             ssh_key_free(privkey);
             }
          }
+      else if (auth_order[a] == SSH_AUTH_ATTR_KEYPEM) {
+         ssh_key privkey = NULL;
+         if (ssh_pki_import_privkey_base64(keypem, NULL, NULL, NULL,
+                                           &privkey) == SSH_OK) {
+            if (ssh_userauth_publickey(sess, NULL, privkey) == SSH_AUTH_SUCCESS)
+               authed = 1;
+            ssh_key_free(privkey);
+            }
+         }
       else {
          if (ssh_auth_password(sess, password))
             authed = 1;
          }
       }
+   ssh_keypem_free(keypem, keypemlen);
+   keypem = NULL;
    if (!authed) {
       err = 1332;
       goto ssh_fail;
@@ -6311,11 +6422,12 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             goto ssh_fail;
          }
       else {
-         if (ssh_request_interactive_pty(chan, term,
+         if (ssh_request_interactive_pty(sshf, chan, term,
                                          (int)pty_cols, (int)pty_rows) != SSH_OK)
             goto ssh_fail;
          if (ssh_channel_request_shell(chan) != SSH_OK)
             goto ssh_fail;
+         sshf->shell = 1;
          }
       }
 
@@ -6329,6 +6441,7 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
 
 ssh_fail:
    INC_NARTHREADS_CONTROLLED;
+   ssh_keypem_free(keypem, keypemlen);
    set_ssh_errortext(sess, err);
    ssh_chan_release(sshf, chan, 0);
    ssh_disconnect(sess);
@@ -6339,6 +6452,7 @@ ssh_fail:
    return NULL;
 
 attr_fail:
+   ssh_keypem_free(keypem, keypemlen);
    free(envbuf);
    ssh_attr_free(copies, n);
    return NULL;
@@ -6615,10 +6729,12 @@ struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n)
          }
       else if (strcmp(name, "term") == 0)
          term = val;
-      else if (strcmp(name, "cols") == 0)
-         pty_cols = atol(val);
-      else if (strcmp(name, "rows") == 0)
-         pty_rows = atol(val);
+      else if (strcmp(name, "cols") == 0 || strcmp(name, "rows") == 0) {
+         if (!ssh_pty_dim(val, (name[0] == 'c') ? &pty_cols : &pty_rows)) {
+            set_errortext_with_val(1331, name);
+            goto attr_fail;
+            }
+         }
       else {
          set_errortext_with_val(1331, name);
          goto attr_fail;
@@ -6646,11 +6762,12 @@ struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n)
          goto chan_fail;
       }
    else {
-      if (ssh_request_interactive_pty(chan, term,
+      if (ssh_request_interactive_pty(sshf, chan, term,
                                       (int)pty_cols, (int)pty_rows) != SSH_OK)
          goto chan_fail;
       if (ssh_channel_request_shell(chan) != SSH_OK)
          goto chan_fail;
+      sshf->shell = 1;
       }
    INC_NARTHREADS_CONTROLLED;
 
@@ -6733,6 +6850,9 @@ struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,
          attr[a] = emptystr;
          continue;
          }
+      /* open(host,"hs") shares its list with the session's attributes */
+      if (as_owner && is:file(attr[a]))
+         continue;
       if (!cnv:C_string(attr[a], tmps)) {
          set_errortext(1331);
          goto sftp_fail;
@@ -6755,6 +6875,10 @@ struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,
       *val = '\0';
       val++;
       if (strcmp(name, "path") != 0) {
+         if (as_owner) {                /* checked by create_ssh_session() */
+            free(name);
+            continue;
+            }
          set_errortext_with_val(1331, name);
          free(name);
          goto sftp_fail;
@@ -7984,10 +8108,13 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
       StrLen(*d) = 0;
 #if HAVE_LIBSSH
       if (fstatus & Fs_SSH) {
-         struct SSHfile *sshf = BlkD(*f,File)->fd.sshf;
+         struct SSHfile *sshf;
 #ifdef Concurrent
          MUTEX_LOCKID_CONTROLLED(BlkD(*f,File)->mutexid);
 #endif                                  /* Concurrent */
+         /* a close() in another thread may have freed it meanwhile */
+         sshf = (BlkD(*f,File)->status & Fs_SSH) ?
+            BlkD(*f,File)->fd.sshf : NULL;
          if (sshf == NULL || sshf->closed ||
              (sshf->chan == NULL && sshf->sfile == NULL &&
               sshf->q_stdout == 0)) {
@@ -8085,7 +8212,8 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
              * SFTP files have no channel queue -- just try a read.
              * The shared session mutex (above) covers pump + dequeue.
              */
-            struct SSHfile *sshf = BlkD(*f,File)->fd.sshf;
+            struct SSHfile *sshf = (BlkD(*f,File)->status & Fs_SSH) ?
+               BlkD(*f,File)->fd.sshf : NULL;
             if (sshf == NULL || sshf->closed ||
                 (sshf->chan == NULL && sshf->sfile == NULL &&
                  sshf->q_stdout == 0)) {

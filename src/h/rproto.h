@@ -1117,6 +1117,7 @@ int sock_peek_key_nth           (int fd, int i, dptr key);
 #define FILEPEEK_OK     1
 #define FILEPEEK_FAIL   0
 #define FILEPEEK_ERR   -1
+#define FILEPEEK_GONE  -2       /* the handle was closed meanwhile */
 
 struct filepeek_field {
    char *name;
@@ -1398,6 +1399,7 @@ int   crypto_setattr (struct CryptoFile *cf, char *name, char *val, word vlen);
 int   crypto_merge   (struct CryptoFile *cf, char *name, char *val);
 int   crypto_borrow  (struct CryptoFile *op, struct CryptoFile *src);
 char *crypto_handle_name(struct CryptoFile *cf);
+char *crypto_privkey_pem(struct CryptoFile *cf, size_t *lenp);
 char *crypto_rolename(struct CryptoFile *cf);
 int   crypto_peek(struct CryptoFile *cf, char *name, dptr rv);
 char *crypto_peek_field(struct CryptoFile *cf, int i);
@@ -1422,6 +1424,7 @@ int ssh_chan_read(struct SSHfile *sshf, char *buf, int n, int block);
 int ssh_file_pending(struct b_file *fp);
 void ssh_drain_stderr(struct SSHfile *sshf, dptr d);
 int  ssh_peek(struct SSHfile *sshf, char *name, dptr rv);
+int  ssh_pty_dim(char *val, C_integer *out);
 char *ssh_peek_field(struct SSHfile *sshf, int i);
 int  ssh_peek_key_nth(struct SSHfile *sshf, int i, dptr key);
 struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,

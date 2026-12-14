@@ -64,8 +64,15 @@ function{0,1} close(f)
       int status = BlkD(f,File)->status;
       CURTSTATE();
 
-      /* An ODBC connection or statement has neither flag. */
+      /*
+       * An ODBC connection or statement has neither flag; nor has an SSH
+       * session without a channel, which still has to be closed below.
+       */
+#if HAVE_LIBSSH
+      if ((status & (Fs_Read|Fs_Write|FsNoStream_ODBC|Fs_SSH)) == 0) return f;
+#else
       if ((status & (Fs_Read|Fs_Write|FsNoStream_ODBC)) == 0) return f;
+#endif
 
       /*
        * Close f, using fclose, pclose, closedir, or wclose as appropriate.
@@ -103,17 +110,38 @@ function{0,1} close(f)
        * libssh objects.  Cascade-close of a session invalidates children.
        */
       if (status & Fs_SSH) {
+         struct SSHfile *sf;
+         C_integer xstatus = 0;
 #ifdef Concurrent
          MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
-         ssh_close_file(BlkD(f,File)->fd.sshf);
+         sf = BlkD(f,File)->fd.sshf;
+         /*
+          * Like close() of a pipe, close() of a command channel produces
+          * its exit status: send EOF and wait for the status, up to
+          * SSH_CLOSE_WAIT ms; -1 if it does not come.  A shell does not
+          * end on EOF, so close() of a shell channel waits only when the
+          * remote side has already ended the channel.
+          */
+         if (sf != NULL && sf->chan != NULL && !sf->closed) {
+            if (!sf->exit_seen && (!sf->shell || sf->eof_seen)) {
+               ssh_channel_send_eof(sf->chan);
+               DEC_NARTHREADS;
+               (void)ssh_pump_timed(sf, SSH_CLOSE_WAIT, SSH_WANT_EXIT);
+               INC_NARTHREADS_CONTROLLED;
+               }
+            xstatus = sf->exit_seen ? sf->exit_status : -1;
+            }
+         else if (sf != NULL && sf->exit_seen)
+            xstatus = sf->exit_status;
+         ssh_close_file(sf);
          BlkLoc(f)->File.fd.sshf = NULL;
          BlkLoc(f)->File.status = 0;
          BlkLoc(f)->File.sock_gen = 0;
 #ifdef Concurrent
          MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
-         return C_integer 0;
+         return C_integer xstatus;
          }
 #endif                                  /* HAVE_LIBSSH */
       /*
@@ -791,6 +819,7 @@ function{0,1} open(fname, spec)
 #endif                                  /* Messaging */
 #if HAVE_LIBSSH
       int ssh_cmd = 0, ssh_sftp = 0;
+      int read_default = 0;             /* no access letter in spec */
 #endif                                  /* HAVE_LIBSSH */
 
 /*
@@ -1201,8 +1230,12 @@ Deliberate Syntax Error
       if (!(status & Fs_ODBC))
 #endif                                  /* ISQL */
 
-      if ((status & (Fs_Read|Fs_Write)) == 0)   /* default: read only */
+      if ((status & (Fs_Read|Fs_Write)) == 0) { /* default: read only */
          status |= Fs_Read;
+#if HAVE_LIBSSH
+         read_default = 1;
+#endif                                  /* HAVE_LIBSSH */
+         }
       if (status & Fs_Create)
          mode[0] = 'w';
       else if (status & Fs_Append)
@@ -1852,7 +1885,11 @@ Deliberate Syntax Error
                /*
                 * Access can live in spec ("hsw") or in a trailing
                 * mode-only token: open(host, "hs", "path=...", "w").
+                * A token's access replaces the default read, so "w"
+                * alone truncates the file rather than open it for
+                * reading and writing.
                 */
+               word tacc = 0;
                for (ai = 0; ai < n; ai++) {
                   if (is:null(attr[ai]) || !cnv:tmp_string(attr[ai], filename))
                      continue;
@@ -1863,13 +1900,16 @@ Deliberate Syntax Error
                      continue;
                   for (k = 0; k < StrLen(filename); k++) {
                      switch (StrLoc(filename)[k]) {
-                        case 'r': case 'R': status |= Fs_Read; break;
-                        case 'w': case 'W': status |= Fs_Write; break;
-                        case 'a': case 'A': status |= Fs_Write|Fs_Append; break;
-                        case 'b': case 'B': status |= Fs_Read|Fs_Write; break;
+                        case 'r': case 'R': tacc |= Fs_Read; break;
+                        case 'w': case 'W': tacc |= Fs_Write; break;
+                        case 'a': case 'A': tacc |= Fs_Write|Fs_Append; break;
+                        case 'b': case 'B': tacc |= Fs_Read|Fs_Write; break;
                         }
                      }
                   }
+               if (tacc != 0 && read_default)
+                  status &= ~Fs_Read;
+               status |= tacc;
                sftpf = create_sftp_file(sshf, attr, n, status, &isdir, 1);
                if (sftpf == NULL) {
                   ssh_close_file(sshf);
@@ -1886,6 +1926,8 @@ Deliberate Syntax Error
                }
             else if (sshf->chan != NULL)
                status |= Fs_Socket | Fs_Read | Fs_Write;
+            else
+               status = Fs_SSH;  /* no channel: read and write are errors */
             StrLen(filename) = strlen(fnamestr);
             StrLoc(filename) = fnamestr;
             Protect(fl = alcfile(0, status, &filename), runerr(0));
@@ -2593,6 +2635,9 @@ function{0,1} read(f)
 #ifdef Concurrent
                 MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
+                /* end of file: a last line without a newline is a line */
+                if (StrLen(s) > 0)
+                   return s;
                 fail;
                 }
              INC_NARTHREADS_CONTROLLED;
@@ -3619,6 +3664,60 @@ function{0,1} seek(f,o)
          }
 #endif                                 /* HAVE_LIBZ */
 
+#if HAVE_LIBSSH
+      /*
+       * An SFTP file seeks on the server's file; o <= 0 counts from its
+       * end, as for a local file.
+       */
+      if (BlkD(f,File)->status & Fs_SSH) {
+         struct SSHfile *sf;
+         uword spos;
+         int err = 0;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         sf = BlkD(f,File)->fd.sshf;
+         if (sf == NULL || sf->sfile == NULL || sf->closed)
+            err = 174;
+         else {
+            if (o > 0)
+               spos = (uword)(o - 1);
+            else {
+               sftp_attributes at;
+               DEC_NARTHREADS;
+               at = sftp_fstat(sf->sfile);
+               INC_NARTHREADS_CONTROLLED;
+               if (at == NULL)
+                  err = 1335;
+               else {
+                  if ((at->flags & SSH_FILEXFER_ATTR_SIZE) == 0 ||
+                      (uword)(-o) > (uword)at->size)
+                     err = -1;          /* before the start: just fail */
+                  else
+                     spos = (uword)at->size - (uword)(-o);
+                  sftp_attributes_free(at);
+                  }
+               }
+            if (err == 0) {
+               if (sftp_seek64(sf->sfile, spos) < 0)
+                  err = 1335;
+               else
+                  sf->nl_pending = 0;
+               }
+            }
+         if (err == 174)
+            set_errortext(174);
+         else if (err > 0)
+            set_ssh_errortext(sf->sess, err);
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (err != 0)
+            fail;
+         return f;
+         }
+#endif                                  /* HAVE_LIBSSH */
+
       /*
        * Only a C FILE can be given to fseek().
        */
@@ -4185,6 +4284,28 @@ function{0,1} where(f)
          fail;
          }
 #endif                                  /* Graphics */
+
+#if HAVE_LIBSSH
+      if (BlkLoc(f)->File.status & Fs_SSH) {
+         struct SSHfile *sf;
+         C_integer pos = 0;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         sf = BlkD(f,File)->fd.sshf;
+         /* a line read took the newline it has not delivered yet */
+         if (sf != NULL && sf->sfile != NULL && !sf->closed)
+            pos = (C_integer)sftp_tell64(sf->sfile) + 1 - sf->nl_pending;
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (pos == 0) {
+            set_errortext(174);
+            fail;
+            }
+         return C_integer pos;
+         }
+#endif                                  /* HAVE_LIBSSH */
 
       /*
        * Only a C FILE has a position ftell() can report.

@@ -3541,10 +3541,130 @@ function{*} Attrib(argv[argc])
 
 #if HAVE_LIBSSH
       /*
-       * SSH status is peeked with c["name"] / key(c).
-       * Attrib() has no SSH setters.
+       * SSH: Attrib(c, "cols=N", "rows=N") resizes a channel's PTY and
+       * produces the new values; Attrib(c, "name") produces c["name"].
        */
       if (is:file(argv[0]) && (BlkD(argv[0],File)->status & Fs_SSH)) {
+         tended struct descrip sbuf, ans;
+         struct SSHfile *sshf;
+         C_integer cols = -1, rows = -1, v;
+         word i, nlen;
+         int rc;
+         char *p, *eq, val[16];
+#ifdef Concurrent
+         word mtx = BlkD(argv[0],File)->mutexid;
+#endif                                  /* Concurrent */
+
+         if (argc < 2)
+            runerr(130, nulldesc);
+         for (i = 1; i < argc; i++) {
+            if (!cnv:tmp_string(argv[i], sbuf))
+               runerr(109, argv[i]);
+            p = StrLoc(sbuf);
+            eq = memchr(p, '=', StrLen(sbuf));
+            if (eq == NULL)
+               continue;
+            nlen = StrLen(sbuf) - (eq - p) - 1;
+            if (eq - p != 4 ||
+                (strncasecmp(p, "cols", 4) != 0 &&
+                 strncasecmp(p, "rows", 4) != 0) ||
+                nlen >= sizeof(val))
+               runerr(1331, argv[i]);
+            memcpy(val, eq + 1, nlen);
+            val[nlen] = '\0';
+            if (!ssh_pty_dim(val, &v))
+               runerr(1331, argv[i]);
+            if (tolower((unsigned char)*p) == 'c')
+               cols = v;
+            else
+               rows = v;
+            }
+
+         /*
+          * Another thread may close the file and free its SSHfile, so
+          * look it up and resize it under the file's lock.
+          */
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(mtx);
+#endif                                  /* Concurrent */
+         sshf = BlkD(argv[0],File)->fd.sshf;
+         if (!(BlkD(argv[0],File)->status & Fs_SSH) || sshf == NULL ||
+             sshf->closed)
+            rc = 174;
+         else if (cols < 0 && rows < 0)
+            rc = 0;
+         else if (sshf->chan == NULL || sshf->pty_cols == 0)
+            rc = 1334;                  /* no PTY to resize */
+         else {
+            if (cols < 0)
+               cols = sshf->pty_cols;
+            if (rows < 0)
+               rows = sshf->pty_rows;
+            rc = 0;
+            if (cols != sshf->pty_cols || rows != sshf->pty_rows) {
+               DEC_NARTHREADS;
+               rc = ssh_channel_change_pty_size(sshf->chan, (int)cols,
+                                                (int)rows);
+               INC_NARTHREADS_CONTROLLED;
+               if (rc == SSH_OK) {
+                  sshf->pty_cols = cols;
+                  sshf->pty_rows = rows;
+                  rc = 0;
+                  }
+               else {
+                  set_ssh_errortext(sshf->sess, 1334);
+                  rc = -1;
+                  }
+               }
+            }
+#ifdef Concurrent
+         MUTEX_UNLOCKID(mtx);
+#endif                                  /* Concurrent */
+         if (rc == 174)
+            runerr(174, argv[0]);
+         if (rc == 1334) {
+            for (i = 1; i < argc; i++)
+               if (cnv:tmp_string(argv[i], sbuf) &&
+                   memchr(StrLoc(sbuf), '=', StrLen(sbuf)) != NULL)
+                  break;
+            runerr(1334, argv[i]);
+            }
+         if (rc == -1)
+            fail;
+         for (i = 1; i < argc; i++) {
+            char nbuf[32];
+            if (!cnv:tmp_string(argv[i], sbuf))
+               runerr(109, argv[i]);
+            p = StrLoc(sbuf);
+            eq = memchr(p, '=', StrLen(sbuf));
+            nlen = (eq != NULL) ? eq - p : StrLen(sbuf);
+            if (nlen >= sizeof(nbuf))
+               runerr(1331, argv[i]);
+            memcpy(nbuf, p, nlen);
+            nbuf[nlen] = '\0';
+            /*
+             * The generator may resume after close(argv[0]), which frees
+             * the SSHfile: look it up again on every answer.
+             */
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(mtx);
+#endif                                  /* Concurrent */
+            sshf = BlkD(argv[0],File)->fd.sshf;
+            if (!(BlkD(argv[0],File)->status & Fs_SSH) || sshf == NULL ||
+                sshf->closed)
+               rc = FILEPEEK_GONE;
+            else
+               rc = ssh_peek(sshf, nbuf, &ans);
+#ifdef Concurrent
+            MUTEX_UNLOCKID(mtx);
+#endif                                  /* Concurrent */
+            if (rc == FILEPEEK_GONE)
+               fail;
+            if (rc == FILEPEEK_ERR)
+               runerr(1331, argv[i]);
+            if (rc == FILEPEEK_OK)
+               suspend ans;
+            }
          fail;
          }
 #endif                                  /* HAVE_LIBSSH */

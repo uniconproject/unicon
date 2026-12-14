@@ -1984,6 +1984,33 @@ static char *crypto_op_name(struct CryptoFile *cf)
 }
 
 /*
+ * crypto_privkey_pem() - the private key of a material handle as an
+ *  unencrypted PEM string in malloc'd storage (for an SSH identity), or
+ *  NULL if the handle has no private key.  The caller wipes and frees it.
+ */
+char *crypto_privkey_pem(struct CryptoFile *cf, size_t *lenp)
+{
+   BIO *bio;
+   char *data, *pem = NULL;
+   long n;
+
+   if (cf == NULL || cf->pkey == NULL || !(cf->roles & CRYPTO_ROLE_PRIVKEY))
+      return NULL;
+   if ((bio = BIO_new(BIO_s_mem())) == NULL)
+      return NULL;
+   if (PEM_write_bio_PrivateKey(bio, cf->pkey, NULL, NULL, 0, NULL, NULL)) {
+      n = BIO_get_mem_data(bio, &data);
+      if (n > 0 && (pem = malloc((size_t)n + 1)) != NULL) {
+         memcpy(pem, data, (size_t)n);
+         pem[n] = '\0';
+         *lenp = (size_t)n;
+         }
+      }
+   BIO_free(bio);                       /* BIO_s_mem clears its buffer */
+   return pem;
+}
+
+/*
  * crypto_handle_name() - the name image() shows for a handle made from
  *  raw key bytes, or for an operation: its role or its operation, never
  *  the key itself.

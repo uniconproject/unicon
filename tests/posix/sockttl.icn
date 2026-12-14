@@ -6,7 +6,7 @@
 #
 
 procedure main()
-   local u, g, s, l, c, p
+   local u, g, s, l, c, p, n
 
    u := open(":" || free_port(), "nua4") | stop("udp open failed: ", &errortext)
    write("plain udp: ", if u["ttl"] > 1 then "unicast" else u["ttl"])
@@ -34,6 +34,18 @@ procedure main()
    write("tcp after ttl=12: ", c["ttl"])
    close(c)
    close(l)
+
+   # Attrib() stops producing answers once the socket is closed, even
+   # when a new socket takes over its descriptor.
+   u := open(":" || free_port(), "nua4") | stop("udp: ", &errortext)
+   n := 0
+   every Attrib(u, "ttl", "ttl") do {
+      n +:= 1
+      close(u)
+      g := open(":" || free_port(), "nua4") | stop("udp: ", &errortext)
+      }
+   close(g)
+   write("answers after close: ", n)
 end
 
 #

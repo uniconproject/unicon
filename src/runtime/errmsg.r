@@ -15,6 +15,7 @@ void set_errortext(int i)
    register struct errtab *p;
    CURTSTATE();
    k_errornumber = i;
+   IntVal(amperErrno) = 0;          /* keep &errno in step */
    MakeStr("", 0, &k_errortext);
    for (p = errtab; p->err_no > 0; p++)
       if (p->err_no == i) {
@@ -32,6 +33,7 @@ void set_errortext_with_val(int i, char* errval)
    register struct errtab *p;
    CURTSTATE();
    k_errornumber = i;
+   IntVal(amperErrno) = 0;          /* keep &errno in step */
 
    if (errval != NULL) {
      int buflen = strlen(errval);
@@ -97,6 +99,7 @@ void set_gaierrortext(int i)
    char buf[512];
    CURTSTATE();
    k_errornumber = i;
+   IntVal(amperErrno) = 0;
    snprintf(buf, 511, "%s", gai_strerror(i));
    buf[511] = 0;
    buflen = strlen(buf);
@@ -121,6 +124,7 @@ void set_ssh_errortext(ssh_session sess, int err)
    CURTSTATE();
 
    k_errornumber = err;
+   IntVal(amperErrno) = 0;
    if (sess != NULL)
       buf = (char *) ssh_get_error(sess);
    if (buf == NULL || *buf == '\0') {
@@ -141,6 +145,10 @@ void set_syserrortext(int ern)
 {
    CURTSTATE();
    IntVal(amperErrno) = ern;
+   if (ern != 0) {                  /* a system error replaces a run-time error */
+      k_errornumber = 0;
+      have_errval = 0;
+      }
    if ((StrLoc(k_errortext) = alc_strerror(ern)) != NULL) {
       StrLen(k_errortext) = strlen(StrLoc(k_errortext));
       }
@@ -157,6 +165,8 @@ void set_gzerrortext(gzFile f)
    CURTSTATE();
    slen = strlen(s);
    IntVal(amperErrno) = 214;
+   k_errornumber = 0;
+   have_errval = 0;
    if ((StrLoc(k_errortext) = alcstr(NULL, slen)) != NULL) {
       strcpy(StrLoc(k_errortext), s);
       StrLen(k_errortext) = slen;
@@ -243,6 +253,9 @@ void err_msg(int n, dptr v)
          have_errval = 1;
          }
       }
+   /* Keep &errno in step; error 1200 refers to it. */
+   if (k_errornumber != 1200)
+      IntVal(amperErrno) = 0;
 
    MakeStr("", 0, &k_errortext);
    for (p = errtab; p->err_no > 0; p++)

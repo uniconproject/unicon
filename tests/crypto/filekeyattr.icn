@@ -21,6 +21,11 @@ procedure main()
    else
       write("filekeyattr:fail")
    close(f)
+
+   # a key passphrase is keypass=, on crypto handles as on TLS and SSH
+   write("password= on a key file: ",
+      if open(test_srcdir() || "data/aes.key", "e", "password=x") then "opened"
+      else &errortext)
 end
 
 # The directory of this test's files: TEST_SRCDIR in an out-of-tree build.

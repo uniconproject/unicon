@@ -9,21 +9,25 @@ global tls_server_ready, tls_ports_given
 # A free port below 32768, out of the range systems hand out to
 # outgoing connections.  A port is free when both a TCP listener and a
 # UDP socket can bind it without address reuse.  A port given out
-# earlier in this program is never given again: a second "nl" of a port
-# the program already listens on shares that listener instead of
-# failing.
+# earlier in this program is never given again, since its listener may
+# still be open.
 #
-procedure tls_port()
+procedure free_port()
    local p
    /tls_ports_given := set()
    every 1 to 200 do {
       p := 20000 + ?12000
       if not member(tls_ports_given, p) & port_free(p) then {
          insert(tls_ports_given, p)
-         return "127.0.0.1:" || p
+         return p
          }
       }
    stop("tlsutil: no free port")
+end
+
+# The address of a free port on the loopback interface.
+procedure tls_port()
+   return "127.0.0.1:" || free_port()
 end
 
 procedure port_free(p)

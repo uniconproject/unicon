@@ -35,7 +35,7 @@ Test: DoTest
 include $(srcdir)/../Makefile.test
 
 # Ensure tlsutil.u exists before any test that links it.
-$(TLS_TESTS): tlsutil.u
+$(TLS_TESTS) attrcase handlekind: tlsutil.u
 
 tlsutil.u: tlsutil.icn
 	@$(UCI) -c -s $<

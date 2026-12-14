@@ -1386,7 +1386,7 @@ int filepeek_lookup(const struct filepeek_field *tab, void *h,
    if (strcmp(name, "*") == 0)
       return filepeek_snapshot(tab, h, rv);
    for (i = 0; tab[i].name != NULL; i++)
-      if (strcmp(name, tab[i].name) == 0)
+      if (strcasecmp(name, tab[i].name) == 0)
          return (*tab[i].get)(h, rv);
    set_errortext(unknown_err);
    return FILEPEEK_ERR;
@@ -1679,14 +1679,14 @@ struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family)
 static char *sock_attr_names[] = {
    "reuseaddr", "reuseport", "broadcast", "rcvbuf", "sndbuf",
    "join", "leave", "source", "ttl", "mcastloop", "iface",
-   "proto", "hdrincl", "pktinfo", NULL
+   "proto", "hdrincl", "pktinfo", "timeout", NULL
    };
 
 int is_sock_attr(char *name)
 {
    int i;
    for (i = 0; sock_attr_names[i]; i++)
-      if (strcmp(name, sock_attr_names[i]) == 0)
+      if (strcasecmp(name, sock_attr_names[i]) == 0)
          return 1;
    return 0;
 }
@@ -1720,6 +1720,40 @@ static int sock_attr_int(char *val, int *out)
       return 0;
    *out = (int)n;
    return 1;
+}
+
+/*
+ * open_timeout_attr() - find timeout=N among open()'s attributes, the
+ * named form of a leading integer time limit in milliseconds.  Returns
+ * 1 and sets *t when found (the last one wins), 0 when absent, and -1
+ * with &errortext set to err when a value is not a whole number.
+ */
+int open_timeout_attr(dptr attr, int n, C_integer *t, int err)
+{
+   int a, v, found = 0;
+   word len;
+   char buf[24];
+   for (a = 0; a < n; a++) {
+      if (is:null(attr[a]) || !is:string(attr[a]))
+         continue;
+      if (StrLen(attr[a]) < 8 ||
+          strncasecmp(StrLoc(attr[a]), "timeout=", 8) != 0)
+         continue;
+      len = StrLen(attr[a]) - 8;
+      if (len < 1 || len >= (word)sizeof(buf)) {
+         set_errortext_with_val(err, "timeout");
+         return -1;
+         }
+      memcpy(buf, StrLoc(attr[a]) + 8, len);
+      buf[len] = '\0';
+      if (!sock_attr_int(buf, &v)) {
+         set_errortext_with_val(err, "timeout");
+         return -1;
+         }
+      *t = v;
+      found = 1;
+      }
+   return found;
 }
 
 /*
@@ -1790,7 +1824,7 @@ static int sock_attr_proto(dptr attr, int nattr, int *proto_out)
       strcpy(abuf, tmps);
       val = strchr(abuf, '=');
       *val++ = '\0';
-      if (strcmp(abuf, "proto") != 0)
+      if (strcasecmp(abuf, "proto") != 0)
          continue;
       if (!sock_lookup_proto(val, proto_out)) {
          errno = 0;
@@ -2478,7 +2512,7 @@ int sock_attrs_af(dptr attr, int nattr)
          continue;
       if (!cnv:C_string(attr[a], tmps))
          continue;
-      if (strncmp(tmps, "join=", 5) != 0)
+      if (strncasecmp(tmps, "join=", 5) != 0)
          continue;
       SAFE_strncpy(grp, tmps+5, sizeof(grp));
       if ((e = strchr(grp, ',')) != NULL)
@@ -2505,7 +2539,7 @@ static int sock_open_joins(dptr attr, int nattr)
          continue;
       if (!cnv:C_string(attr[a], tmps))
          continue;
-      if (strncmp(tmps, "join=", 5) == 0)
+      if (strncasecmp(tmps, "join=", 5) == 0)
          return 1;
       }
    return 0;
@@ -2617,28 +2651,39 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          return 0;
          }
 
+      /* timeout= is open()'s; see open_timeout_attr() */
+      if (strcasecmp(abuf, "timeout") == 0) {
+         int ms;
+         if (!sock_attr_int(val, &ms)) {
+            errno = 0;
+            set_errortext_with_val(1310, tmps);
+            return 0;
+            }
+         continue;
+         }
+
       /*
        * Cache-hit opens share the kernel socket with earlier aliases.
        * Only additive membership (join=/source=) is allowed; leave= and
        * option changes would retune traffic for every live File.
        */
       if (join_only &&
-          strcmp(abuf, "join") != 0 && strcmp(abuf, "source") != 0) {
+          strcasecmp(abuf, "join") != 0 && strcasecmp(abuf, "source") != 0) {
          errno = 0;
          set_errortext_with_val(1310, tmps);
          return 0;
          }
 
       /* skip attributes that belong to the other pass */
-      is_pre = (strcmp(abuf, "reuseaddr") == 0 ||
-                strcmp(abuf, "reuseport") == 0);
+      is_pre = (strcasecmp(abuf, "reuseaddr") == 0 ||
+                strcasecmp(abuf, "reuseport") == 0);
       if (is_pre != (prebind != 0))
          continue;
 
       /* boolean attributes take yes/no, like verifyPeer */
-      if (strcmp(abuf, "reuseaddr") == 0 || strcmp(abuf, "reuseport") == 0 ||
-          strcmp(abuf, "broadcast") == 0 || strcmp(abuf, "mcastloop") == 0 ||
-          strcmp(abuf, "hdrincl") == 0 || strcmp(abuf, "pktinfo") == 0) {
+      if (strcasecmp(abuf, "reuseaddr") == 0 || strcasecmp(abuf, "reuseport") == 0 ||
+          strcasecmp(abuf, "broadcast") == 0 || strcasecmp(abuf, "mcastloop") == 0 ||
+          strcasecmp(abuf, "hdrincl") == 0 || strcasecmp(abuf, "pktinfo") == 0) {
          if ((on = sock_attr_bool(val)) < 0) {
             errno = 0;
             set_errortext_with_val(1310, tmps);
@@ -2647,8 +2692,8 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          }
 
       ival = atol(val);
-      if (strcmp(abuf, "rcvbuf") == 0 || strcmp(abuf, "sndbuf") == 0 ||
-          strcmp(abuf, "ttl") == 0) {
+      if (strcasecmp(abuf, "rcvbuf") == 0 || strcasecmp(abuf, "sndbuf") == 0 ||
+          strcasecmp(abuf, "ttl") == 0) {
          int n;
          if (!sock_attr_int(val, &n)) {
             errno = 0;
@@ -2660,9 +2705,9 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
 
       rc = 0;
 
-      if (strcmp(abuf, "reuseaddr") == 0)
+      if (strcasecmp(abuf, "reuseaddr") == 0)
          rc = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "reuseport") == 0) {
+      else if (strcasecmp(abuf, "reuseport") == 0) {
          /*
           * Without SO_REUSEPORT (Windows) it is always off: "no" has
           * nothing to do, and "yes" is a bad attribute.
@@ -2678,23 +2723,23 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
             rc = setsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on,
                             sizeof(on));
          }
-      else if (strcmp(abuf, "broadcast") == 0)
+      else if (strcasecmp(abuf, "broadcast") == 0)
          rc = setsockopt(s, SOL_SOCKET, SO_BROADCAST, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "hdrincl") == 0)
+      else if (strcasecmp(abuf, "hdrincl") == 0)
          rc = setsockopt(s, IPPROTO_IP, IP_HDRINCL, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "pktinfo") == 0)
+      else if (strcasecmp(abuf, "pktinfo") == 0)
          rc = sock_set_pktinfo(s, on);
-      else if (strcmp(abuf, "proto") == 0)
+      else if (strcasecmp(abuf, "proto") == 0)
          rc = 0;                        /* consumed at socket() for SOCK_RAW */
-      else if (strcmp(abuf, "rcvbuf") == 0) {
+      else if (strcasecmp(abuf, "rcvbuf") == 0) {
          int sz = ival;
          rc = setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char *)&sz, sizeof(sz));
          }
-      else if (strcmp(abuf, "sndbuf") == 0) {
+      else if (strcasecmp(abuf, "sndbuf") == 0) {
          int sz = ival;
          rc = setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&sz, sizeof(sz));
          }
-      else if (strcmp(abuf, "ttl") == 0) {
+      else if (strcasecmp(abuf, "ttl") == 0) {
          /*
           * Set both unicast and multicast hop limits.  The stack uses
           * whichever matches the destination; one attr covers UDP/raw.
@@ -2723,7 +2768,7 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
                                (char *)&mttl, sizeof(mttl));
             }
          }
-      else if (strcmp(abuf, "mcastloop") == 0) {
+      else if (strcasecmp(abuf, "mcastloop") == 0) {
          if (sock_family(s) == AF_INET6) {
             unsigned int loop6 = on;
             rc = setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_LOOP,
@@ -2735,7 +2780,7 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
                             (char *)&loop4, sizeof(loop4));
             }
          }
-      else if (strcmp(abuf, "iface") == 0) {
+      else if (strcasecmp(abuf, "iface") == 0) {
          struct in_addr ifa;
          unsigned int ifx = 0;
          int have4 = 0, have6 = 0;
@@ -2771,7 +2816,7 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
                }
             }
          }
-      else if (strcmp(abuf, "join") == 0) {
+      else if (strcasecmp(abuf, "join") == 0) {
          saw_join = 1;
          if ((src = strchr(val, ',')) != NULL)
             *src++ = '\0';
@@ -2779,14 +2824,14 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          if (rc >= 0)
             sock_meta_join(s, val, src);
          }
-      else if (strcmp(abuf, "leave") == 0) {
+      else if (strcasecmp(abuf, "leave") == 0) {
          if ((src = strchr(val, ',')) != NULL)
             *src++ = '\0';
          rc = sock_leave_group(s, val, src, mcif4, mcif6);
          if (rc >= 0)
             sock_meta_leave(s, val, src);
          }
-      else if (strcmp(abuf, "source") == 0) {
+      else if (strcasecmp(abuf, "source") == 0) {
          /*
           * SSM shortcut: join the group this socket was bound to, from
           * the given source.  Requires a multicast bind address; use
@@ -2881,13 +2926,13 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
    /* query */
    if (!is_sock_attr(name))
       return RunError;
-   if (strcmp(name, "join") == 0 || strcmp(name, "leave") == 0 ||
-       strcmp(name, "source") == 0 || strcmp(name, "proto") == 0)
+   if (strcasecmp(name, "join") == 0 || strcasecmp(name, "leave") == 0 ||
+       strcasecmp(name, "source") == 0 || strcasecmp(name, "proto") == 0)
       return Failed;                    /* memberships/create-time only */
 
    af = sock_family(s);
 
-   if (strcmp(name, "reuseaddr") == 0) {
+   if (strcasecmp(name, "reuseaddr") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, &olen) < 0)
          return Failed;
@@ -2895,7 +2940,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "reuseport") == 0) {
+   if (strcasecmp(name, "reuseport") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on, &olen) < 0)
          return Failed;
@@ -2903,7 +2948,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "broadcast") == 0) {
+   if (strcasecmp(name, "broadcast") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, SOL_SOCKET, SO_BROADCAST, (char *)&on, &olen) < 0)
          return Failed;
@@ -2911,7 +2956,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "hdrincl") == 0) {
+   if (strcasecmp(name, "hdrincl") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, IPPROTO_IP, IP_HDRINCL, (char *)&on, &olen) < 0)
          return Failed;
@@ -2919,28 +2964,28 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "pktinfo") == 0) {
+   if (strcasecmp(name, "pktinfo") == 0) {
       if ((on = sock_get_pktinfo(s)) < 0)
          return Failed;
       strcpy(abuf, on ? "yes" : "no");
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "rcvbuf") == 0) {
+   if (strcasecmp(name, "rcvbuf") == 0) {
       olen = sizeof(v);
       if (getsockopt(s, SOL_SOCKET, SO_RCVBUF, (char *)&v, &olen) < 0)
          return Failed;
       MakeInt(v, answer);
       return Succeeded;
       }
-   if (strcmp(name, "sndbuf") == 0) {
+   if (strcasecmp(name, "sndbuf") == 0) {
       olen = sizeof(v);
       if (getsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&v, &olen) < 0)
          return Failed;
       MakeInt(v, answer);
       return Succeeded;
       }
-   if (strcmp(name, "ttl") == 0) {
+   if (strcasecmp(name, "ttl") == 0) {
       /*
        * Setting ttl writes both the unicast and the multicast hop
        * limit.  Report the one this socket's traffic uses: multicast
@@ -2983,7 +3028,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
          }
       return Succeeded;
       }
-   if (strcmp(name, "mcastloop") == 0) {
+   if (strcasecmp(name, "mcastloop") == 0) {
       if (af == AF_INET6) {
          olen = sizeof(u);
          if (getsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_LOOP,
@@ -3002,7 +3047,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "iface") == 0) {
+   if (strcasecmp(name, "iface") == 0) {
       if (af == AF_INET6) {
          olen = sizeof(u);
          if (getsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_IF,
@@ -6202,44 +6247,45 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
          set_errortext_with_val(1331, name);
          goto attr_fail;
          }
-      if (strcmp(name, "user") == 0)
+      if (strcasecmp(name, "user") == 0)
          userattr = val;
-      else if (strcmp(name, "key") == 0) {
+      else if (strcasecmp(name, "key") == 0) {
          key = val;
          if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_KEY;
          }
-      else if (strcmp(name, "password") == 0) {
+      else if (strcasecmp(name, "password") == 0) {
          password = val;
          if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_PASSWORD;
          }
-      else if (strcmp(name, "keypass") == 0)
+      else if (strcasecmp(name, "keypass") == 0)
          keypass = val;
-      else if (strcmp(name, "hostkeyfile") == 0)
+      else if (strcasecmp(name, "hostkeyfile") == 0)
          hostkeyfile = val;
-      else if (strcmp(name, "cmd") == 0)
+      else if (strcasecmp(name, "cmd") == 0)
          cmd = val;
-      else if (strcmp(name, "env") == 0) {
+      else if (strcasecmp(name, "env") == 0) {
          if (ssh_env_add(&envbuf, &envlen, val) < 0) {
             set_errortext_with_val(1331, "env");
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "term") == 0)
+      else if (strcasecmp(name, "term") == 0)
          term = val;
-      else if (strcmp(name, "cols") == 0 || strcmp(name, "rows") == 0) {
-         if (!ssh_pty_dim(val, (name[0] == 'c') ? &pty_cols : &pty_rows)) {
+      else if (strcasecmp(name, "cols") == 0 || strcasecmp(name, "rows") == 0) {
+         if (!ssh_pty_dim(val, (tolower((unsigned char)name[0]) == 'c')
+                            ? &pty_cols : &pty_rows)) {
             set_errortext_with_val(1331, name);
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "channel") == 0) {
+      else if (strcasecmp(name, "channel") == 0) {
          want_channel = sock_attr_bool(val);
          if (want_channel < 0) {
             set_errortext_with_val(1331, name);
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "verifyPeer") == 0) {
+      else if (strcasecmp(name, "verifyPeer") == 0) {
          /* accept-new: OpenSSH's StrictHostKeyChecking=accept-new */
          if (strcmp(val, "accept-new") == 0)
             do_verify = SSH_VERIFY_ACCEPT_NEW;
@@ -6250,7 +6296,15 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             goto attr_fail;
             }
          }
-      else if (ssh_sftp && strcmp(name, "path") == 0)
+      else if (strcasecmp(name, "timeout") == 0) {
+         int ms;
+         if (!sock_attr_int(val, &ms)) {
+            set_errortext_with_val(1331, name);
+            goto attr_fail;
+            }
+         timeout = ms;
+         }
+      else if (ssh_sftp && strcasecmp(name, "path") == 0)
          ;                              /* the SFTP file's; see create_sftp_file() */
       else {
          set_errortext_with_val(1331, name);
@@ -6719,18 +6773,19 @@ struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n)
          set_errortext_with_val(1331, name);
          goto attr_fail;
          }
-      if (strcmp(name, "cmd") == 0)
+      if (strcasecmp(name, "cmd") == 0)
          cmd = val;
-      else if (strcmp(name, "env") == 0) {
+      else if (strcasecmp(name, "env") == 0) {
          if (ssh_env_add(&envbuf, &envlen, val) < 0) {
             set_errortext_with_val(1331, "env");
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "term") == 0)
+      else if (strcasecmp(name, "term") == 0)
          term = val;
-      else if (strcmp(name, "cols") == 0 || strcmp(name, "rows") == 0) {
-         if (!ssh_pty_dim(val, (name[0] == 'c') ? &pty_cols : &pty_rows)) {
+      else if (strcasecmp(name, "cols") == 0 || strcasecmp(name, "rows") == 0) {
+         if (!ssh_pty_dim(val, (tolower((unsigned char)name[0]) == 'c')
+                            ? &pty_cols : &pty_rows)) {
             set_errortext_with_val(1331, name);
             goto attr_fail;
             }
@@ -6874,7 +6929,7 @@ struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,
       val = strchr(name, '=');
       *val = '\0';
       val++;
-      if (strcmp(name, "path") != 0) {
+      if (strcasecmp(name, "path") != 0) {
          if (as_owner) {                /* checked by create_ssh_session() */
             free(name);
             continue;

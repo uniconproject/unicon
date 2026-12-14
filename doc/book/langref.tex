@@ -1935,8 +1935,9 @@ hyperbolic tangent of \texttt{r}. Arguments are given in radians.
 For a network socket file, trailing \texttt{"\textit{name}=\textit{value}"}
 strings set options (including \texttt{join}/\texttt{leave} for multicast
 memberships), using the same names as \texttt{open()} socket attributes
-and \texttt{WAttrib()}. Status is peeked with \texttt{f["\textit{name}"]},
-not with a bare name to \texttt{Attrib()}.
+and \texttt{WAttrib()}. A bare name produces the field's value, as
+\texttt{f["\textit{name}"]} does; on a TLS socket that includes the TLS
+fields.
 Boolean values are \texttt{yes}/\texttt{no}; numeric values are
 integers. Socket attributes do not require the Concurrent build
 feature.
@@ -3068,7 +3069,7 @@ a digest name (\texttt{"eh"}), a key/certificate path, a raw key string
 Trailing attributes include \texttt{op=} (\texttt{hash}, \texttt{hmac},
 \texttt{sign}, \texttt{verify}, \texttt{encrypt}, \texttt{decrypt}),
 \texttt{alg=}, \texttt{cipher=}, \texttt{iv=}, \texttt{sig=}, and
-\texttt{keypass=} (key-file passphrase; \texttt{password=} is an alias).
+\texttt{keypass=} (key-file passphrase).
 Defaults are \texttt{sha256} and \texttt{aes-256-gcm}.
 Modes \texttt{"re"} and \texttt{"we"} take a data-file path as the
 target and obtain key material from \texttt{key=} or a handle attribute.

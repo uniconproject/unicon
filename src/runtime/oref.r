@@ -1017,6 +1017,48 @@ operator{0,1} [] subsc(underef x -> dx,y)
 #endif                                  /* Concurrent */
                if (!cnv:C_string(y, c_y))
                   runerr(103, y);
+               if (status == 0)
+                  runerr(174, dx);        /* a closed handle */
+
+               /*
+                * f["kind"] names the kind of handle open() made: "socket",
+                * "tls", "ssh", "sftp" or "crypto".
+                */
+               if (strcasecmp(c_y, "kind") == 0) {
+                  char *kind = NULL;
+                  if (status & Fs_Socket)
+                     kind = "socket";
+#if HAVE_LIBSSL
+                  if ((status & Fs_Socket) && (status & Fs_Encrypt))
+                     kind = "tls";
+                  if (status & Fs_Crypto)
+                     kind = "crypto";
+#endif                                  /* HAVE_LIBSSL */
+#if HAVE_LIBSSH
+                  if (status & Fs_SSH) {
+                     struct SSHfile *ksf;
+                     int sftp;
+#ifdef Concurrent
+                     MUTEX_LOCKID_CONTROLLED(peek_mtx);
+#endif                                  /* Concurrent */
+                     ksf = BlkD(dx,File)->fd.sshf;
+                     if ((BlkD(dx,File)->status & Fs_SSH) == 0) {
+#ifdef Concurrent
+                        MUTEX_UNLOCKID(peek_mtx);
+#endif                                  /* Concurrent */
+                        runerr(174, dx);
+                        }
+                     sftp = (ksf != NULL &&
+                             (ksf->sfile != NULL || ksf->sdir != NULL));
+#ifdef Concurrent
+                     MUTEX_UNLOCKID(peek_mtx);
+#endif                                  /* Concurrent */
+                     kind = sftp ? "sftp" : "ssh";
+                     }
+#endif                                  /* HAVE_LIBSSH */
+                  if (kind != NULL)
+                     return string(strlen(kind), kind);
+                  }
 
 #if HAVE_LIBSSL
                if (status & Fs_Crypto) {

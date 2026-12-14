@@ -56,6 +56,13 @@ procedure main()
    write("hs path= accepted: ",
          if /f & not find("bad ssh attribute", &errortext) then "yes" else "no")
 
+   # timeout= is the named form of a leading integer connection timeout.
+   f := open("nobody@127.0.0.1", "h", "timeout=abc")
+   write("bad timeout open fails: ", failed_bad_attribute(f))
+   f := open("nobody@127.0.0.1:1", "hc", "cmd=true", "timeout=500")
+   write("timeout= accepted: ",
+         if /f & not find("bad ssh attribute", &errortext) then "yes" else "no")
+
    live_test()
    write("ssh test done")
 end
@@ -160,8 +167,8 @@ procedure live_test()
    else
       write("live session read: open failed: ", &errortext)
 
-   # cols=/rows= size the PTY, and Attrib() resizes it.
-   if s := open ! ssh_opts(addr, "h", "cols=90", "rows=30") then {
+   # cols=/rows= size the PTY in any case, and Attrib() resizes it.
+   if s := open ! ssh_opts(addr, "h", "COLS=90", "rows=30") then {
       write("live pty size: ", s["cols"], "x", s["rows"])
       Attrib(s, "COLS=120")
       write(s, "stty size; exit")
@@ -340,6 +347,7 @@ procedure close_status_test(addr)
       return
       }
    while read(c)
+   write("live ssh kind: ", if c["kind"] == "ssh" then "pass" else "fail")
    write("live close status: ", if close(c) = 3 then "pass" else "fail")
 
    # A shell does not end on EOF: close() does not wait for it.
@@ -418,6 +426,7 @@ procedure sftp_seek_test(addr, remote)
          seek(c, -10) & read(c) == "three" & where(c) = 30 &
          read(c) == "last" & not read(c) &
          seek(c, 0) & not read(c) then "pass" else "fail"
+   write("live sftp kind: ", if c["kind"] == "sftp" then "pass" else "fail")
    close(c)
    write("live sftp seek: ", ok)
    # "w" alone writes the file anew: no bytes of the longer old content

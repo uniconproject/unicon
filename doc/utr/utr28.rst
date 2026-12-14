@@ -276,7 +276,8 @@ Output::
 
 Assignments in one call are applied together, preserving
 ``iface`` then ``join`` order. Status is peeked with
-``f["name"]``. Unknown names raise
+``f["name"]``, or with a bare name to ``Attrib()``, as in
+``Attrib(f, "ttl")``. Unknown names raise
 1310. An unpopulated field fails. Boolean fields that answered
 succeed with ``"yes"`` or ``&null``.
 ``key(f)`` generates every answerable field. ``f["*"]``

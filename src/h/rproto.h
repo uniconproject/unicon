@@ -1111,6 +1111,7 @@ int apply_sock_attrs            (int s, int prebind, dptr attr, int nattr,
 int sattrib                     (int s, char *str, long len, dptr answer,
                                  char *abuf);
 int sock_peek                   (int fd, char *name, dptr rv);
+int attrib_sock_fd              (dptr f, int *status);
 char *sock_peek_field           (int fd, int i);
 int sock_peek_key_nth           (int fd, int i, dptr key);
 
@@ -1141,6 +1142,7 @@ int filepeek_list_putstr        (dptr lst, char *s, word n);
 int filepeek_csv_list           (char *csv, dptr rv);
 int sock_attrs_af               (dptr attr, int nattr);
 int is_sock_attr                (char *name);
+int open_timeout_attr         (dptr attr, int n, C_integer *t, int err);
 int sock_getstrg                (char *buf, int maxi, dptr file);
 int sock_pend_take              (int fd, char *buf, int maxi, int line);
 int sock_pend_unread            (int fd, char *s, int n);
@@ -1357,6 +1359,8 @@ char * getenv_var(const char *name);
 void set_errortext_with_val(int i, char* errval);
 void set_errortext_detail(int i, char *detail);
 
+int   open_mode_letters_ok(char *m, word len, int status, int sftp);
+
 #if HAVE_LIBSSL
 #define TLS_SERVER 1
 #define TLS_CLIENT 2
@@ -1398,6 +1402,7 @@ void  cryptofile_free    (struct CryptoFile *cf);
 int   crypto_setattr (struct CryptoFile *cf, char *name, char *val, word vlen);
 int   crypto_merge   (struct CryptoFile *cf, char *name, char *val);
 int   crypto_borrow  (struct CryptoFile *op, struct CryptoFile *src);
+int   crypto_check_material(struct CryptoFile *cf);
 char *crypto_handle_name(struct CryptoFile *cf);
 char *crypto_privkey_pem(struct CryptoFile *cf, size_t *lenp);
 char *crypto_rolename(struct CryptoFile *cf);

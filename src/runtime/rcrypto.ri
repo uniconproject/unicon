@@ -27,7 +27,7 @@ int is_ssl_attr(char *name)
 {
    int i;
    for (i = 0; ssl_attr_names[i]; i++)
-      if (strcmp(name, ssl_attr_names[i]) == 0)
+      if (strcasecmp(name, ssl_attr_names[i]) == 0)
          return 1;
    return 0;
 }
@@ -45,6 +45,7 @@ void set_ssl_context_errortext(int err, char* errval)
      k_errornumber = err;
    else
      k_errornumber = 1301;
+   IntVal(amperErrno) = 0;
 
    if (errval != NULL) {
      buflen = strlen(errval);
@@ -281,27 +282,27 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
            return NULL;
          }
          //printf("attr: %s=%s\n", tmps, val);
-         if (strcmp(tmps, "cert") == 0)
+         if (strcasecmp(tmps, "cert") == 0)
            certFile = val;
-         else if (strcmp(tmps, "key") == 0)
+         else if (strcasecmp(tmps, "key") == 0)
            keyFile = val;
-         else if (strcmp(tmps, "keypass") == 0)
+         else if (strcasecmp(tmps, "keypass") == 0)
            password = val;
-         else if (strcmp(tmps, "ca") == 0)
+         else if (strcasecmp(tmps, "ca") == 0)
            ca_file = val;
-         else if (strcmp(tmps, "caDir") == 0)
+         else if (strcasecmp(tmps, "caDir") == 0)
            ca_dir = val;
-         else if (strcmp(tmps, "caStore") == 0)
+         else if (strcasecmp(tmps, "caStore") == 0)
            ca_store = val;
-         else if (strcmp(tmps, "ciphers") == 0)
+         else if (strcasecmp(tmps, "ciphers") == 0)
            ciphers = val;
-         else if (strcmp(tmps, "ciphers1.3") == 0)
+         else if (strcasecmp(tmps, "ciphers1.3") == 0)
            ciphers13 = val;
-         else if (strcmp(tmps, "minProto") == 0)
+         else if (strcasecmp(tmps, "minProto") == 0)
            min_proto = val;
-         else if (strcmp(tmps, "maxProto") == 0)
+         else if (strcasecmp(tmps, "maxProto") == 0)
            max_proto = val;
-         else if (strcmp(tmps, "verifyPeer") == 0)
+         else if (strcasecmp(tmps, "verifyPeer") == 0)
            verifyPeer = val;
          else if (is_sock_attr(tmps))
            ; /* socket attribute: applied by apply_sock_attrs() */
@@ -650,6 +651,7 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
 #define CRYPTO_OUT_CHUNK 4096
 #define CRYPTO_AEAD_TAGLEN 16
 
+#define E_CryptoAttr     1302
 #define E_CryptoAlg      1311
 #define E_CryptoRole     1312
 #define E_CryptoDupRole  1313
@@ -851,9 +853,9 @@ struct CryptoFile *crypto_open_material(dptr target, int israw, dptr attr,
       val = strchr(tmps, '=');
       if (val == NULL) continue;
       *val++ = '\0';
-      if (strcmp(tmps, "keypass") == 0 || strcmp(tmps, "password") == 0)
+      if (strcasecmp(tmps, "keypass") == 0)
          password = val;
-      else if (strcmp(tmps, "type") == 0) {
+      else if (strcasecmp(tmps, "type") == 0) {
          if      (strcmp(val, "cert")   == 0) want = CRYPTO_ROLE_CERT;
          else if (strcmp(val, "key")    == 0) want = CRYPTO_ROLE_PRIVKEY;
          else if (strcmp(val, "pubkey") == 0) want = CRYPTO_ROLE_PUBKEY;
@@ -1049,29 +1051,29 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
    else
       val[0] = '\0';                   /* too long to name anything */
 
-   if (strcmp(name, "op") == 0) {
+   if (strcasecmp(name, "op") == 0) {
       if      (strcmp(val, "hash")    == 0) cf->op = CRYPTO_OP_HASH;
       else if (strcmp(val, "hmac")    == 0) cf->op = CRYPTO_OP_HMAC;
       else if (strcmp(val, "sign")    == 0) cf->op = CRYPTO_OP_SIGN;
       else if (strcmp(val, "verify")  == 0) cf->op = CRYPTO_OP_VERIFY;
       else if (strcmp(val, "encrypt") == 0) cf->op = CRYPTO_OP_ENCRYPT;
       else if (strcmp(val, "decrypt") == 0) cf->op = CRYPTO_OP_DECRYPT;
-      else return E_CryptoState;
+      else return E_CryptoAttr;
       return 0;
       }
-   if (strcmp(name, "alg") == 0) {
+   if (strcasecmp(name, "alg") == 0) {
       const EVP_MD *md = EVP_get_digestbyname(val);
       if (md == NULL) return E_CryptoAlg;
       cf->md = md;
       return 0;
       }
-   if (strcmp(name, "cipher") == 0) {
+   if (strcasecmp(name, "cipher") == 0) {
       const EVP_CIPHER *c = EVP_get_cipherbyname(val);
       if (c == NULL) return E_CryptoAlg;
       cf->cipher = c;
       return 0;
       }
-   if (strcmp(name, "iv") == 0) {
+   if (strcasecmp(name, "iv") == 0) {
       free(cf->iv);
       cf->ivlen = (int)vlen;
       cf->iv = malloc(cf->ivlen ? cf->ivlen : 1);
@@ -1079,7 +1081,7 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
       if (vlen > 0) memcpy(cf->iv, rawval, vlen);
       return 0;
       }
-   if (strcmp(name, "sig") == 0) {
+   if (strcasecmp(name, "sig") == 0) {
       free(cf->sig);
       cf->siglen = (int)vlen;
       cf->sig = malloc(cf->siglen ? cf->siglen : 1);
@@ -1087,9 +1089,32 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
       if (vlen > 0) memcpy(cf->sig, rawval, vlen);
       return 0;
       }
-   if (strcmp(name, "key") == 0)
+   if (strcasecmp(name, "key") == 0)
       return crypto_load_key_path(cf, rawval, vlen);
-   return E_CryptoState;
+   return E_CryptoAttr;                 /* no such attribute */
+}
+
+/*
+ * crypto_check_material() - at open(), check that an op= handle has
+ *  the material its operation needs, so a missing key is reported by
+ *  open() rather than by the first read() or write().
+ */
+int crypto_check_material(struct CryptoFile *cf)
+{
+   switch (cf->op) {
+      case CRYPTO_OP_HMAC:
+      case CRYPTO_OP_ENCRYPT:
+      case CRYPTO_OP_DECRYPT:
+         if (cf->symkey == NULL) return E_CryptoRole;
+         break;
+      case CRYPTO_OP_SIGN:
+      case CRYPTO_OP_VERIFY:
+         if (cf->pkey == NULL) return E_CryptoRole;
+         break;
+      default:
+         break;
+      }
+   return 0;
 }
 
 static int lazy_init(struct CryptoFile *cf)

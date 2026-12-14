@@ -191,11 +191,6 @@ operator{0,1} := asgn(underef x, y)
    GeneralAsgn(x, y)
 
    inline {
-#ifdef PatternType
-      if (is:tvsubs(x)) {
-         return BlkD(x, Tvsubs)->ssvar;
-         }
-#endif
       /*
        * The returned result is the variable to which assignment is being
        *  made.

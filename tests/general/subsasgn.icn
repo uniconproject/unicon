@@ -1,0 +1,44 @@
+#
+# Assignment to a substring produces the substring variable, as in Icon:
+# its value is the assigned string, and assigning to it again replaces
+# that part of the string.  The same under iconc as under the interpreter.
+#
+procedure main()
+   s := "abc"
+   v := (s[1] := "Q")
+   write(image(v), " ", image(s))
+
+   s := "abc"
+   v := (s[2:3] := "XYZ")
+   write(image(v), " ", image(s))
+
+   s := "abc"
+   (s[1] := "Q") := "R"
+   write(image(s))
+
+   s := "abc"
+   (s[2] := "XY") := ""
+   write(image(s))
+
+   s := "abc"
+   v := (s[1] ||:= "Q")
+   write(image(v), " ", image(s))
+
+   s := "abc"
+   v := (s[1] <- "Q")
+   write(image(v), " ", image(s))
+
+   s := "abc"
+   v := (s[3:0] := "def")
+   write(image(v), " ", image(s))
+
+   t := table()
+   t["k"] := "abc"
+   v := (t["k"][2] := "B")
+   write(image(v), " ", image(t["k"]))
+
+   "abc" ? {
+      v := (&subject[3] := "C")
+      write(image(v), " ", image(&subject), " ", &pos)
+      }
+end

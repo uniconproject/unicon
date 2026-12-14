@@ -1252,12 +1252,27 @@ function{0,1} exec(f, argv[argc])
       margv[i] = 0;
 #if NT
       if (execvp(f, (const char* const*)margv) != 0) {
-#else
-      if (execvp(f, margv) != 0) {
-#endif
          set_syserrortext(errno);
          fail;
          }
+#else
+      {
+      /*
+       * The profiling timer started by profil() survives execvp(), but
+       * the SIGPROF handler does not, so the new program would die at
+       * its first tick.  Stop the timer, and restart it if exec fails.
+       */
+      struct itimerval stop, old;
+      int err;
+      memset(&stop, 0, sizeof(stop));
+      setitimer(ITIMER_PROF, &stop, &old);
+      execvp(f, margv);
+      err = errno;
+      setitimer(ITIMER_PROF, &old, NULL);
+      set_syserrortext(err);
+      fail;
+      }
+#endif
       return nulldesc;
       }
 end

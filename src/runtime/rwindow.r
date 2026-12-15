@@ -26,9 +26,12 @@ int pollctr;
 
 FILE *ConsoleBinding = NULL;
 /*
- * the global buffer used as work space for printing string, etc
+ * the global buffer used as work space for printing string, etc.
+ * Initialized so it is not a common symbol: a common of this size
+ * makes macOS ld align __DATA,__common to 32KB and then warn that
+ * it has to reduce that to 16KB.
  */
-char ConsoleStringBuf[MaxReadStr * 48];
+char ConsoleStringBuf[MaxReadStr * 48] = { 0 };
 char *ConsoleStringBufPtr = ConsoleStringBuf;
 
 int canvas_serial, context_serial;

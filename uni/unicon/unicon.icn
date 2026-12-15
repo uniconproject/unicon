@@ -47,6 +47,7 @@ global iconc_tmpfnames  # translated files that unicon -C hands to iconc
 # These globals for -C
 #
 global iconc, iconc_links, iconc_parsed, iconc_imports
+global iconc_filepath # directory-bearing name of the file being parsed
 global iconc_posixloc, iconc_parsed_posix, iconc_perifile_idx
 global iconc_fd # if iconc is used, add the -fd option (off by default)
 global no_iconc_fs # don't add -fs by default, if iconc is used
@@ -309,6 +310,7 @@ end
 procedure iconc_yyparse(fname, tmplist)
    local pe, rv
    yyfilename := outfilename := fname
+   iconc_filepath := fname
    yyin := ""
    every yyin ||:= preprocessor(fname, uni_predefs) do
       yyin ||:= "\n"
@@ -797,6 +799,9 @@ procedure unicon(argv)
 
          write(yyout, "#line 0 \"", yyfilename, "\"")
          iwrites(&errout, "Parsing ", yyfilename ,": ")
+         # -N has replaced yyfilename with the bare name. Links are
+         # resolved beside this path, which still has the directory.
+         iconc_filepath := srcpath
          rv := yyparse()
          if not (*\parsingErrors > 0) then iwrite(&errout)
          else {

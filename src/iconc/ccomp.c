@@ -367,14 +367,18 @@ Deliberate Syntax Error
 #endif                                  /* NTGCC */
 
 #ifdef Graphics
-#ifdef MacOS
+#if defined(MacOS) && !defined(SDLGraphics)
+   /*
+    * X11 headers and libraries. An SDL build already has the include
+    * and link flags configure found, and /usr/X11 is not on this Mac.
+    */
    buf = growcat(buf, &buflen, 1,
          " -I/usr/X11/include  -I/usr/X11 -I/usr/X11/include/freetype2 -L/usr/X11/lib");
-#else                                   /* MacOS */
+#elif !defined(MacOS)
 #ifdef ICONC_FREETYPE_CPPFLAGS
    buf = growcat(buf, &buflen, 2, " ", ICONC_FREETYPE_CPPFLAGS);
 #endif                                  /* ICONC_FREETYPE_CPPFLAGS */
-#endif                                  /* MacOS */
+#endif                                  /* MacOS && !SDLGraphics */
 #ifdef ICONC_XPM_FLAGS
    buf = growcat(buf, &buflen, 2, " ", ICONC_XPM_FLAGS);
 #endif                                  /* ICONC_XPM_FLAGS */
@@ -438,7 +442,12 @@ Deliberate Syntax Error
    buf = growcat(buf, &buflen, 2, " ", LinkLibs);
 
 #if defined(MacOS) || defined(HAVE_LIBFTGL)
-   buf = growcat(buf, &buflen, 1, " -lstdc++");
+   /*
+    * FTGL is C++. Apple's linker treats -lstdc++ as -lc++, which
+    * configure already recorded, and warns if that library is named twice.
+    */
+   if (!link_has(buf, "-lstdc++") && !link_has(buf, "-lc++"))
+      buf = growcat(buf, &buflen, 1, " -lstdc++");
 #endif                                  /* MacOS || HAVE_LIBFTGL */
 
 #if HAVE_LIBSSL
@@ -504,10 +513,20 @@ Deliberate Syntax Error
       return EXIT_FAILURE;      /* command failed */
 
 #if UNIX || NTGCC
-   /* Strip debug symbols from target unless they were requested. */
+   /*
+    * Strip debug symbols from target unless they were requested.  On
+    * macOS a full strip also drops the global names a loadfunc() library
+    * looks up in this program, such as nulldesc, and dlopen of
+    * libcfunc.so fails; -x drops only the local ones.  An ELF program
+    * keeps those names in its dynamic symbol table.
+    */
    if (!strstr(buf, " -g ") && !dbgsyms) {
+#ifdef MacOS
+      strcpy(buf, "strip -x ");
+#else                                   /* MacOS */
       strcpy(buf, "strip ");
-      s = buf + 6;
+#endif                                  /* MacOS */
+      s = buf + strlen(buf);
       strcpy(s, exename);
 #if NTGCC
       strcat(s, ".exe");

@@ -2,6 +2,7 @@ global uftbl  # tbl of all ufiles
 global ubndls # list of all ubundles
 global ufmain # ufile containing main proc
 global ca_curfile # the source file being parsed
+global plainnames # -N, in unicon.icn
 
 record ufile(tmpnm, imps, lnks, procs, classes, pkg)
 record ubndl(typ, name, entry, classes, syms)
@@ -11,11 +12,14 @@ record ucls(name, fullname, entry, supers)
 # ca_ufile(fname, what) - the ufile of source file fname.  A declaration
 # from a file brought in by $include, or after a #line naming another
 # file, carries that file's name; it belongs to the file being parsed.
+# With -N a source is filed under its name alone, and a link is resolved
+# later by the path it was read from.
 #
 procedure ca_ufile(fname, what)
    local uf
 
-   if uf := \uftbl[fname] | \uftbl[\ca_curfile] then
+   if uf := \uftbl[fname] | \uftbl[(\plainnames, plainname(fname))] |
+            \uftbl[\ca_curfile] then
       return uf
    write("ca-add-", what, ": \"", fname, "\" not ready.")
    exit(-1)

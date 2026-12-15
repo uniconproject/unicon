@@ -74,6 +74,20 @@ procedure main()
    else
       write("key:fail")
 
+   write("kind: ", sock["kind"])
+   write("Attrib query: ",
+      if Attrib(sock, "cipher") == sock["cipher"] &
+         Attrib(sock, "rcvbuf") = sock["rcvbuf"] then "ok" else "fail")
+
+   # names that are not TLS fields are the socket's own
+   write("socket fields: ",
+      if integer(sock["ttl"]) > 0 & integer(sock["rcvbuf"]) > 0 then "ok"
+      else "fail")
+   &error := 1
+   write("unknown field: ",
+      if sock["nosuchfield"] then "found" else &errornumber)
+   &error := 0
+
    if match("file(", image(sock)) then
       write("image:ok")
    else

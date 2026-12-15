@@ -33,8 +33,14 @@ all: SUITE_GOAL=all
 #  slot behind the short ones.
 LONGEST=ulsp posix
 
+#  While the suites run, the 1-minute load average is sampled once a
+#  second into .load_samples; the summary reports their mean beside the
+#  number of CPU cores.  Systems without /proc/loadavg or uptime record
+#  no samples.
+LOADAVG=( cat /proc/loadavg 2>/dev/null || uptime 2>/dev/null | sed -n 's/.*load averages*: *\([0-9.]*\).*/\1/p' ) | awk 'NR == 1 && $$1 ~ /^[0-9.]+$$/ { print $$1 }'
+
 Test all: Hdr
-	@rm -f $(TESTS:%=%/.suite_duration) $(TESTS:%=%/.suite_log)
+	@rm -f $(TESTS:%=%/.suite_duration) $(TESTS:%=%/.suite_log) .load_samples
 	@case " $(MAKEFLAGS)" in \
 	*" -j"*|*jobserver*) j=;; \
 	*) j="$(TEST_JOBS)"; \
@@ -53,6 +59,7 @@ Test all: Hdr
 	      if [ $$m -gt $$n ]; then sed -n "$$((n + 1)),$${m}p" $$dir/.suite_log; n=$$m; fi; \
 	    fi; \
 	    if [ -n "$$last" ]; then break; fi; \
+	    $(LOADAVG) >> .load_samples; \
 	    sleep 1; \
 	  done; \
 	done; \
@@ -116,6 +123,10 @@ aggregate-summary:
 	done; \
 	if [ $$tf -eq 0 ]; then res=pass; else res=FAIL; fi; \
 	echo "-------------------------------------------------------------------------------"; \
+	if [ -s .load_samples ]; then \
+	  cores=`$(UC) -features 2>/dev/null | tr -d '\r' | sed -n 's/^CPU cores \([0-9][0-9]*\).*/\1/p'`; \
+	  awk -v c="$${cores:-?}" '{ t += $$1; n++ } END { printf "Load average: %.2f on %s CPU cores\n", t / n, c }' .load_samples; \
+	fi; \
 	if [ $$tt -gt 0 ]; then \
 	  echo "Result: $$res  ($$tp passed, $$tf failed, $$ts skipped) in $$tt seconds"; \
 	else \

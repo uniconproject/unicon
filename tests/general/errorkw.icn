@@ -1,0 +1,33 @@
+#
+# errorkw.icn -- run-time errors under &error, and fields of the
+# records that the run-time system fills in.  Compiled programs must
+# give the same output as the interpreter.
+#
+
+procedure main()
+   local f, m, got, fname
+
+   &error := 10
+   ord("ab")
+   write("ord: ", &errornumber)
+   read(&output)
+   write("read: ", &errornumber)
+   reads(&output)
+   write("reads: ", &errornumber)
+   write(read(&output) | "read failed")
+   write("errors left: ", &error)
+
+   fname := "errorkw.tmp"
+   f := open(fname, "w") | stop("cannot open ", fname)
+   writes(f, "hello!")             # no newline: Windows text files add CR
+   close(f)
+   got := &null
+   every m := stat(fname) do
+      got := m.size
+   write("size: ", if got == "6" then "6" else "wrong")
+   got := &null
+   every m := stat(fname) do
+      got := m.mode
+   write("mode: ", if got[1] == "-" then "file" else "wrong")
+   remove(fname)
+end

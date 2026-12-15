@@ -20,6 +20,11 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #endif                                  /* NT */
+#include <openssl/hmac.h>
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L && !defined(LIBRESSL_VERSION_NUMBER)
+#include <openssl/store.h>
+#endif
+#include <openssl/err.h>
 #endif                                  /* HAVE_LIBSSL */
 
 #if HAVE_LIBSSL
@@ -345,34 +350,194 @@ int ossl_write(SSL *ssl, const void *buf, int num)
 
 #ifndef OPENSSL_NO_DTLS
 
-#define DTLS_COOKIE_SECRET_LEN 16
+#define DTLS_COOKIE_SECRET_LEN 32
 
+/*
+ * A cookie is an HMAC of the client's address and port under a secret
+ * made once per process, so a cookie sent to one address does not pass
+ * for another.
+ */
 static unsigned char dtls_cookie_secret[DTLS_COOKIE_SECRET_LEN];
-static int dtls_cookie_ready = 0;
+static int dtls_cookie_ok = 0;
+
+#ifdef Concurrent
+static pthread_once_t dtls_cookie_once = PTHREAD_ONCE_INIT;
+#endif                                  /* Concurrent */
+
+static void dtls_cookie_init(void)
+{
+   dtls_cookie_ok =
+      RAND_bytes(dtls_cookie_secret, DTLS_COOKIE_SECRET_LEN) == 1;
+}
+
+static int dtls_cookie_secret_ready(void)
+{
+#ifdef Concurrent
+   pthread_once(&dtls_cookie_once, dtls_cookie_init);
+#else                                   /* Concurrent */
+   if (!dtls_cookie_ok)
+      dtls_cookie_init();
+#endif                                  /* Concurrent */
+   return dtls_cookie_ok;
+}
 
 extern int sock_udp_connect_saved(int fd);
+
+/* HMAC-SHA256 of the peer's family, port and address. */
+static int dtls_peer_mac(SSL *ssl, unsigned char *mac, unsigned int *maclen)
+{
+   BIO_ADDR *peer;
+   unsigned char buf[2 + sizeof(unsigned short) + 16];
+   size_t alen = 16;
+   unsigned short port;
+   int family, ok = 0;
+
+   if (!dtls_cookie_secret_ready())
+      return 0;
+   peer = BIO_ADDR_new();
+   if (peer == NULL)
+      return 0;
+   if (BIO_dgram_get_peer(SSL_get_rbio(ssl), peer) <= 0)
+      goto done;
+   family = BIO_ADDR_family(peer);
+   port = BIO_ADDR_rawport(peer);
+   memset(buf, 0, sizeof buf);
+   buf[0] = (unsigned char)(family >> 8);
+   buf[1] = (unsigned char)family;
+   memcpy(buf + 2, &port, sizeof port);
+   if (!BIO_ADDR_rawaddress(peer, buf + 2 + sizeof port, &alen))
+      goto done;
+   ok = HMAC(EVP_sha256(), dtls_cookie_secret, DTLS_COOKIE_SECRET_LEN,
+             buf, 2 + sizeof port + alen, mac, maclen) != NULL;
+done:
+   BIO_ADDR_free(peer);
+   return ok;
+}
 
 static int dtls_generate_cookie(SSL *ssl, unsigned char *cookie,
                                 unsigned int *cookie_len)
 {
-   (void)ssl;
-   if (!dtls_cookie_ready) {
-      if (RAND_bytes(dtls_cookie_secret, DTLS_COOKIE_SECRET_LEN) != 1)
-         return 0;
-      dtls_cookie_ready = 1;
-      }
-   memcpy(cookie, dtls_cookie_secret, DTLS_COOKIE_SECRET_LEN);
-   *cookie_len = DTLS_COOKIE_SECRET_LEN;
-   return 1;
+   return dtls_peer_mac(ssl, cookie, cookie_len);
 }
 
 static int dtls_verify_cookie(SSL *ssl, const unsigned char *cookie,
                               unsigned int cookie_len)
 {
-   (void)ssl;
-   if (!dtls_cookie_ready || cookie_len != DTLS_COOKIE_SECRET_LEN)
+   unsigned char mac[EVP_MAX_MD_SIZE];
+   unsigned int maclen = 0;
+
+   if (!dtls_peer_mac(ssl, mac, &maclen) || cookie_len != maclen)
       return 0;
-   return CRYPTO_memcmp(cookie, dtls_cookie_secret, DTLS_COOKIE_SECRET_LEN) == 0;
+   return CRYPTO_memcmp(cookie, mac, maclen) == 0;
+}
+
+/*
+ * Before each read, the datagram BIO sets the socket's receive timeout
+ * to the DTLS retransmission timer.  Where a receive timeout makes a
+ * socket blocking again (Haiku), that undoes the non-blocking
+ * handshake, and a read that times out fails the handshake.  During the
+ * handshake a filter over the datagram BIO keeps the timer to itself;
+ * dtls_wait() runs the timer instead.  After the handshake the filter
+ * passes everything through.
+ */
+#define DTLS_HS_ON ((void *)1)
+static BIO_METHOD *dtls_hs_meth;
+static int dtls_hs_type;
+static CRYPTO_ONCE dtls_hs_once = CRYPTO_ONCE_STATIC_INIT;
+
+static int dtls_hs_write(BIO *b, const char *in, int inl)
+{
+   int rv;
+   BIO_clear_retry_flags(b);
+   rv = BIO_write(BIO_next(b), in, inl);
+   BIO_copy_next_retry(b);
+   return rv;
+}
+
+static int dtls_hs_read(BIO *b, char *out, int outl)
+{
+   int rv;
+   BIO_clear_retry_flags(b);
+   rv = BIO_read(BIO_next(b), out, outl);
+   BIO_copy_next_retry(b);
+   return rv;
+}
+
+static long dtls_hs_ctrl(BIO *b, int cmd, long num, void *ptr)
+{
+   if (BIO_next(b) == NULL)
+      return 0;
+   if (cmd == BIO_CTRL_DGRAM_SET_NEXT_TIMEOUT && BIO_get_data(b) == DTLS_HS_ON)
+      return 1;
+   return BIO_ctrl(BIO_next(b), cmd, num, ptr);
+}
+
+static long dtls_hs_callback_ctrl(BIO *b, int cmd, BIO_info_cb *fp)
+{
+   if (BIO_next(b) == NULL)
+      return 0;
+   return BIO_callback_ctrl(BIO_next(b), cmd, fp);
+}
+
+static int dtls_hs_create(BIO *b)
+{
+   BIO_set_data(b, NULL);
+   BIO_set_init(b, 1);
+   return 1;
+}
+
+static void dtls_hs_init(void)
+{
+   int type = BIO_get_new_index();
+   BIO_METHOD *m;
+   if (type < 0)
+      return;
+   type |= BIO_TYPE_FILTER;
+   m = BIO_meth_new(type, "DTLS handshake filter");
+   if (m == NULL)
+      return;
+   if (!BIO_meth_set_write(m, dtls_hs_write) ||
+       !BIO_meth_set_read(m, dtls_hs_read) ||
+       !BIO_meth_set_ctrl(m, dtls_hs_ctrl) ||
+       !BIO_meth_set_callback_ctrl(m, dtls_hs_callback_ctrl) ||
+       !BIO_meth_set_create(m, dtls_hs_create)) {
+      BIO_meth_free(m);
+      return;
+      }
+   dtls_hs_type = type;
+   dtls_hs_meth = m;
+}
+
+/* Put the handshake filter over bio, or leave bio as it is. */
+static BIO *dtls_hs_push(BIO *bio)
+{
+   BIO *f;
+   if (!CRYPTO_THREAD_run_once(&dtls_hs_once, dtls_hs_init) ||
+       dtls_hs_meth == NULL)
+      return bio;
+   f = BIO_new(dtls_hs_meth);
+   if (f == NULL)
+      return bio;
+   BIO_set_data(f, DTLS_HS_ON);
+   return BIO_push(f, bio);
+}
+
+/*
+ * End of the handshake: let the timer through again, and give reads
+ * and writes their time limits: secs seconds (1 for a server, 5 for a
+ * client).  Where clearing non-blocking mode clears the socket's
+ * timeouts too (Haiku), they are set only now.
+ */
+static void dtls_hs_end(SSL *ssl, BIO *bio, long secs)
+{
+   BIO *f = SSL_get_rbio(ssl);
+   struct timeval tv;
+   if (f != NULL && f != bio && BIO_method_type(f) == dtls_hs_type)
+      BIO_set_data(f, NULL);
+   tv.tv_sec = secs;
+   tv.tv_usec = 0;
+   BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_RECV_TIMEOUT, 0, &tv);
+   BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_SEND_TIMEOUT, 0, &tv);
 }
 
 static int dtls_want_retry(SSL *ssl, int rv)
@@ -412,35 +577,122 @@ static int dtls_connect_peer(int fd, BIO_ADDR *peer, void *sa_out)
    return -1;
 }
 
-int ssl_dtls_accept(SSL *ssl, int fd)
+/*
+ * The handshake runs on a non-blocking socket, so the time limit and
+ * the DTLS retransmission timer are kept with poll(), not with socket
+ * receive timeouts.  dtls_wait() waits for fd to be readable (rd) or
+ * writable, the retransmission timer or the deadline (0: none).  It
+ * returns 0 to try again, -2 when the time ran out, or -1 on error.
+ */
+static int dtls_wait(SSL *ssl, int fd, int rd, long long deadline)
 {
-   BIO *bio;
-   BIO_ADDR *client;
-   SSL_CTX *ctx;
    struct timeval tv;
-   struct sockaddr_storage peer_sa;
-   int rv, tries;
+   long long ms = 2147483647, left;
+   int w;
 
-   bio = BIO_new_dgram(fd, BIO_NOCLOSE);
-   if (bio == NULL)
+   if (DTLSv1_get_timeout(ssl, &tv))
+      ms = (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+   if (deadline) {
+      left = deadline - ossl_now_ms();
+      if (left <= 0)
+         return -2;
+      if (left < ms)
+         ms = left;
+      }
+   errno = 0;
+   w = ossl_wait(fd, rd, ms);
+   if (w == 0) {
+      if (deadline && ossl_now_ms() >= deadline)
+         return -2;
+      /* The retransmission timer ran out: resend the last flight. */
+      if (DTLSv1_handle_timeout(ssl) < 0)
+         return -1;
       return 0;
-   /* Short recv timeout so we can re-enter DTLSv1_listen while the client starts. */
-   tv.tv_sec = 1;
-   tv.tv_usec = 0;
-   BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_RECV_TIMEOUT, 0, &tv);
-   BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_SEND_TIMEOUT, 0, &tv);
-   SSL_set_bio(ssl, bio, bio);
+      }
+   if (w < 0 && errno != EINTR)
+      return -1;
+   return 0;
+}
 
-   ctx = SSL_get_SSL_CTX(ssl);
-   SSL_CTX_set_cookie_generate_cb(ctx, dtls_generate_cookie);
-   SSL_CTX_set_cookie_verify_cb(ctx, dtls_verify_cookie);
-   SSL_set_options(ssl, SSL_OP_COOKIE_EXCHANGE);
+/*
+ * Retry a DTLS handshake step until it is done, fails, or the time
+ * runs out.  Returns 1, 0 on failure, -2 when the time ran out, or
+ * -3 when a client's hello was refused (nothing listens at the peer).
+ */
+static int dtls_finish(SSL *ssl, int fd, int server, long long deadline)
+{
+   int rv, e, w;
+   for (;;) {
+#ifdef NT
+      WSASetLastError(0);
+#else                                   /* NT */
+      errno = 0;
+#endif                                  /* NT */
+      rv = server ? ossl_accept(ssl) : ossl_connect(ssl);
+      if (rv == 1)
+         return 1;
+#ifdef NT
+      e = WSAGetLastError();
+#else                                   /* NT */
+      e = errno;
+#endif                                  /* NT */
+      /* only a failed system call leaves its errno */
+      if (SSL_get_error(ssl, rv) != SSL_ERROR_SYSCALL)
+         e = 0;
+      if (!dtls_want_retry(ssl, rv)) {
+         /*
+          * A client hello that met a closed port comes back as a
+          * refused receive (WSAECONNRESET on Windows).
+          */
+#ifdef NT
+         if (!server && e == WSAECONNRESET)
+            return -3;
+#else                                   /* NT */
+#ifdef ECONNREFUSED
+         if (!server && e == ECONNREFUSED)
+            return -3;
+#endif                                  /* ECONNREFUSED */
+#endif                                  /* NT */
+         return 0;
+         }
+      w = dtls_wait(ssl, fd,
+                    SSL_get_error(ssl, rv) == SSL_ERROR_WANT_READ, deadline);
+      if (w == -2)
+         return -2;
+      if (w < 0)
+         return 0;
+      }
+}
+
+/* Run step on fd made non-blocking, then make fd blocking again. */
+#define DTLS_NONBLOCKING(fd, rv, step) do { \
+   int dtls_nb_err; \
+   if (!ossl_set_nonblock(fd, 1)) \
+      rv = 0; \
+   else { \
+      rv = (step); \
+      dtls_nb_err = errno; \
+      ossl_set_nonblock(fd, 0); \
+      errno = dtls_nb_err; \
+      } \
+   } while (0)
+
+/*
+ * DTLS server handshake on an unconnected UDP socket: wait for a
+ * client's verified hello, connect the socket to it, and finish.
+ * ms is the time limit (0 or less: none).  Returns 1, 0 on failure,
+ * or -2 when the time ran out.
+ */
+static int dtls_accept_nb(SSL *ssl, int fd, BIO *bio, long long deadline)
+{
+   BIO_ADDR *client;
+   struct sockaddr_storage peer_sa;
+   int rv, w;
 
    client = BIO_ADDR_new();
    if (client == NULL)
       return 0;
-   rv = 0;
-   for (tries = 0; tries < 20; tries++) {
+   for (;;) {
       rv = DTLSv1_listen(ssl, client);
       if (rv > 0)
          break;
@@ -448,10 +700,12 @@ int ssl_dtls_accept(SSL *ssl, int fd)
          BIO_ADDR_free(client);
          return 0;
          }
-      }
-   if (rv <= 0) {
-      BIO_ADDR_free(client);
-      return 0;
+      /* No verified hello yet: wait for the next datagram. */
+      w = dtls_wait(ssl, fd, 1, deadline);
+      if (w < 0) {
+         BIO_ADDR_free(client);
+         return w == -2 ? -2 : 0;
+         }
       }
    if (dtls_connect_peer(fd, client, &peer_sa) < 0) {
       BIO_ADDR_free(client);
@@ -459,18 +713,41 @@ int ssl_dtls_accept(SSL *ssl, int fd)
       }
    BIO_ADDR_free(client);
    BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_CONNECTED, 0, &peer_sa);
-   rv = ossl_accept(ssl);
-   while (rv <= 0 && dtls_want_retry(ssl, rv))
-      rv = ossl_accept(ssl);
-   return rv == 1;
+   return dtls_finish(ssl, fd, 1, deadline);
 }
 
-int ssl_dtls_connect(SSL *ssl, int fd)
+int ssl_dtls_accept(SSL *ssl, int fd, long ms)
 {
-   BIO *bio;
+   BIO *bio, *top;
+   SSL_CTX *ctx;
+   long long deadline = ms > 0 ? ossl_now_ms() + ms : 0;
+   int rv;
+
+   bio = BIO_new_dgram(fd, BIO_NOCLOSE);
+   if (bio == NULL)
+      return 0;
+   top = dtls_hs_push(bio);
+   SSL_set_bio(ssl, top, top);
+
+   ctx = SSL_get_SSL_CTX(ssl);
+   SSL_CTX_set_cookie_generate_cb(ctx, dtls_generate_cookie);
+   SSL_CTX_set_cookie_verify_cb(ctx, dtls_verify_cookie);
+   SSL_set_options(ssl, SSL_OP_COOKIE_EXCHANGE);
+
+   DTLS_NONBLOCKING(fd, rv, dtls_accept_nb(ssl, fd, bio, deadline));
+   if (rv == 1)
+      dtls_hs_end(ssl, bio, 1);
+   return rv;
+}
+
+/* DTLS client handshake; same results as ssl_dtls_accept(), or -3
+ * when the peer refused the hello. */
+int ssl_dtls_connect(SSL *ssl, int fd, long ms)
+{
+   BIO *bio, *top;
    struct sockaddr_storage peer;
    socklen_t peerlen = sizeof(peer);
-   struct timeval tv;
+   long long deadline = ms > 0 ? ossl_now_ms() + ms : 0;
    int rv;
 
    /* Unicon UDP sockets are unconnected; connect to open()'s peer. */
@@ -481,34 +758,88 @@ int ssl_dtls_connect(SSL *ssl, int fd)
    bio = BIO_new_dgram(fd, BIO_NOCLOSE);
    if (bio == NULL)
       return 0;
-   tv.tv_sec = 5;
-   tv.tv_usec = 0;
-   BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_RECV_TIMEOUT, 0, &tv);
-   BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_SEND_TIMEOUT, 0, &tv);
    BIO_ctrl(bio, BIO_CTRL_DGRAM_SET_CONNECTED, 0, &peer);
-   SSL_set_bio(ssl, bio, bio);
-   rv = ossl_connect(ssl);
-   while (rv <= 0 && dtls_want_retry(ssl, rv))
-      rv = ossl_connect(ssl);
-   return rv == 1;
+   top = dtls_hs_push(bio);
+   SSL_set_bio(ssl, top, top);
+   DTLS_NONBLOCKING(fd, rv, dtls_finish(ssl, fd, 0, deadline));
+   if (rv == 1)
+      dtls_hs_end(ssl, bio, 5);
+   return rv;
 }
 
 #else /* OPENSSL_NO_DTLS */
 
-int ssl_dtls_accept(SSL *ssl, int fd)
+int ssl_dtls_accept(SSL *ssl, int fd, long ms)
 {
    (void)ssl;
    (void)fd;
+   (void)ms;
    return 0;
 }
 
-int ssl_dtls_connect(SSL *ssl, int fd)
+int ssl_dtls_connect(SSL *ssl, int fd, long ms)
 {
    (void)ssl;
    (void)fd;
+   (void)ms;
    return 0;
 }
 
 #endif /* OPENSSL_NO_DTLS */
+
+/*
+ * Load the certificates and CRLs of an OpenSSL store URI, such as
+ * "file:/etc/ssl/certs" or "org.openssl.winstore:", into ctx's
+ * verification store. Returns 1 on success, 0 if the store cannot be
+ * opened or holds no certificate.
+ */
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
+int ssl_load_ca_store(SSL_CTX *ctx, const char *uri)
+{
+   return SSL_CTX_load_verify_store(ctx, uri) == 1;
+}
+#elif OPENSSL_VERSION_NUMBER >= 0x10101000L && !defined(LIBRESSL_VERSION_NUMBER)
+int ssl_load_ca_store(SSL_CTX *ctx, const char *uri)
+{
+   X509_STORE *xs = SSL_CTX_get_cert_store(ctx);
+   OSSL_STORE_CTX *sc;
+   int certs = 0, more = 1;
+
+   if (xs == NULL)
+      return 0;
+   sc = OSSL_STORE_open(uri, NULL, NULL, NULL, NULL);
+   if (sc == NULL)
+      return 0;
+   while (more && !OSSL_STORE_eof(sc)) {
+      OSSL_STORE_INFO *info = OSSL_STORE_load(sc);
+      if (info == NULL) {
+         /* Stop at an item the store cannot decode; keep what was read. */
+         if (OSSL_STORE_error(sc))
+            more = 0;
+         continue;
+      }
+      switch (OSSL_STORE_INFO_get_type(info)) {
+      case OSSL_STORE_INFO_CERT:
+         if (X509_STORE_add_cert(xs, OSSL_STORE_INFO_get0_CERT(info)) == 1)
+            certs++;
+         break;
+      case OSSL_STORE_INFO_CRL:
+         X509_STORE_add_crl(xs, OSSL_STORE_INFO_get0_CRL(info));
+         break;
+      }
+      OSSL_STORE_INFO_free(info);
+   }
+   OSSL_STORE_close(sc);
+   ERR_clear_error();
+   return certs > 0;
+}
+#else
+int ssl_load_ca_store(SSL_CTX *ctx, const char *uri)
+{
+   (void)ctx;
+   (void)uri;
+   return 0;
+}
+#endif
 
 #endif /* HAVE_LIBSSL */

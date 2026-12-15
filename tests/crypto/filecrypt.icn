@@ -3,7 +3,7 @@
 #
 
 procedure main()
-   local ky, f, chunk, pending, plaintext
+   local ky, f, chunk, pending, plaintext, n
 
    ky := open(test_srcdir() || "data/aes.key", "e") |
       stop("open key failed: ", &errortext)
@@ -31,6 +31,15 @@ procedure main()
       else
          write("filecrypt:fail image=", image(plaintext))
       }
+   close(f)
+
+   # read() drains the rest, then fails at the end like any file.
+   f := open("local/secrets.dat", "re", "op=decrypt", "cipher=aes-256-gcm", ky) |
+      stop("open re decrypt failed: ", &errortext)
+   n := 0
+   while plaintext := read(f) do
+      if (n +:= 1) > 10 then break
+   write("read: ", if n = 1 then "ends" else "reads " || n)
    close(f)
    close(ky)
 end

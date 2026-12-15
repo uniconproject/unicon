@@ -3,18 +3,47 @@
 # Not a standalone test — skipped by the suite Makefile.
 #
 
-global tls_server_ready
+global tls_server_ready, tls_ports_given
 
 #
-# A random port below 32768, out of the range Linux hands out to
-# outgoing connections, so no other socket is likely to hold it.
+# A free port below 32768, out of the range systems hand out to
+# outgoing connections.  A port is free when both a TCP listener and a
+# UDP socket can bind it without address reuse.  A port given out
+# earlier in this program is never given again, since its listener may
+# still be open.
 #
+procedure free_port()
+   local p
+   /tls_ports_given := set()
+   every 1 to 200 do {
+      p := 20000 + ?12000
+      if not member(tls_ports_given, p) & port_free(p) then {
+         insert(tls_ports_given, p)
+         return p
+         }
+      }
+   stop("tlsutil: no free port")
+end
+
+# The address of a free port on the loopback interface.
 procedure tls_port()
-   return "127.0.0.1:" || (20000 + ?12000)
+   return "127.0.0.1:" || free_port()
+end
+
+procedure port_free(p)
+   local t, u
+   t := open(":" || p, "nl4", "reuseaddr=no") | fail
+   u := open(":" || p, "nua4", "reuseaddr=no") | {
+      close(t)
+      fail
+      }
+   close(u)
+   close(t)
+   return
 end
 
 #
-# open!opt, tried again for up to two seconds while it fails with an
+# open!opt, tried again for up to five seconds while it fails with an
 # error whose text contains one of the words in `why` (e.g. a busy port,
 # or a server that is not listening yet).  Handshake errors fail at once.
 #
@@ -25,7 +54,7 @@ procedure tls_open(opt, why)
       if sock := open ! opt then
          return sock
       n +:= 1
-      if n >= 40 | not find(!why, &errortext) then
+      if n >= 100 | not find(!why, &errortext) then
          fail
       delay(50)
       }

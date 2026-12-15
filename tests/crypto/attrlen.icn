@@ -1,0 +1,20 @@
+#
+# Attribute values built at run time need not end in a NUL byte in
+# memory: open() reads alg=, cipher= and op= by their length.
+#
+
+procedure main()
+   local ky, h, alg, a, b
+
+   ky := open("secret-key-bytes", "er") | stop("key: ", &errortext)
+   every alg := "sha256" | "sha1" do {
+      # The value is followed in memory by the next string made.
+      a := "alg=" || alg
+      b := a || "garbage"
+      h := open(ky, "e", "op" || "=" || "hmac", a) |
+         stop(alg, ": ", &errortext)
+      writes(h, "msg")
+      write(alg, ": ", *read(h), " bytes")
+      close(h)
+      }
+end

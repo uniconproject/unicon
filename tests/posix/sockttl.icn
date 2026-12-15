@@ -1,25 +1,74 @@
 #
 # f["ttl"] reports the hop limit the socket's traffic uses: the
 # unicast one on a plain socket, the multicast one on a socket bound
-# to a group or sending to one.
+# to a group or sending to one.  ttl= on a TCP socket sets the
+# unicast limit, which is the only one it has.
 #
 
 procedure main()
-   local u, g, s
+   local u, g, s, l, c, p, n
 
-   u := open(":5121", "nua4") | stop("udp open failed: ", &errortext)
+   u := open(":" || free_port(), "nua4") | stop("udp open failed: ", &errortext)
    write("plain udp: ", if u["ttl"] > 1 then "unicast" else u["ttl"])
    Attrib(u, "ttl=9") | stop("Attrib ttl failed")
    write("plain udp after ttl=9: ", u["ttl"])
    close(u)
 
-   g := open("239.42.42.49:5122", "nua4", "iface=127.0.0.1") |
+   p := free_port()
+   g := open("239.42.42.49:" || p, "nua4", "iface=127.0.0.1") |
       stop("group bind failed: ", &errortext)
    write("group bind: ", g["ttl"])
    close(g)
 
-   s := open("239.42.42.49:5122", "nu4", "iface=127.0.0.1") |
+   s := open("239.42.42.49:" || p, "nu4", "iface=127.0.0.1") |
       stop("group send failed: ", &errortext)
    write("group send: ", s["ttl"])
    close(s)
+
+   p := free_port()
+   l := open(":" || p, "nl4") | stop("tcp listen failed: ", &errortext)
+   c := open("127.0.0.1:" || p, "n", "ttl=7") |
+      stop("tcp ttl= failed: ", &errortext)
+   write("tcp ttl=7: ", c["ttl"])
+   Attrib(c, "ttl=12") | stop("tcp Attrib ttl failed: ", &errortext)
+   write("tcp after ttl=12: ", c["ttl"])
+   close(c)
+   close(l)
+
+   # Attrib() stops producing answers once the socket is closed, even
+   # when a new socket takes over its descriptor.
+   u := open(":" || free_port(), "nua4") | stop("udp: ", &errortext)
+   n := 0
+   every Attrib(u, "ttl", "ttl") do {
+      n +:= 1
+      close(u)
+      g := open(":" || free_port(), "nua4") | stop("udp: ", &errortext)
+      }
+   close(g)
+   write("answers after close: ", n)
+end
+
+#
+# A free port below 32768, out of the range systems hand out to
+# outgoing connections: both a TCP listener and a UDP socket can bind it
+# without address reuse.  Ports given out earlier are not given again.
+#
+procedure free_port()
+   local p, t, u
+   static given
+   initial given := set()
+   every 1 to 200 do {
+      p := 20000 + ?12000
+      if member(given, p) then next
+      t := open(":" || p, "nl4", "reuseaddr=no") | next
+      u := open(":" || p, "nua4", "reuseaddr=no") | {
+         close(t)
+         next
+         }
+      close(u)
+      close(t)
+      insert(given, p)
+      return p
+      }
+   stop("no free port")
 end

@@ -95,7 +95,8 @@ bytes use mode ``er``. A handle avoids re-parsing.
 underlying EVP context until the first ``write()`` (or the first
 transforming ``read()`` on a file). A handle that is never used
 costs nothing. ``read()`` finalizes and resets, so the next
-``write()`` initializes again.
+``write()`` initializes again. An empty result, such as the
+plaintext of an encrypted empty string, reads as ``""``.
 
 **``Attrib()`` reconfigures only in the idle window** -- before
 the first ``write()``, or after a ``read()`` and before the next
@@ -211,8 +212,11 @@ Defaults are ``alg=sha256`` and ``cipher=aes-256-gcm``.
 =============
 
 Trailing ``open()`` arguments are ``name=value`` strings or
-crypto handles. Empty values and unknown names fail (TLS
-attribute errors use 1302; crypto state/name mistakes use 1316).
+crypto handles. Names match in any case (``verifypeer=`` is
+``verifyPeer=``). Empty values and unknown names fail with 1302;
+setting an attribute while an operation is under way is 1316.
+``f["kind"]`` names the kind of handle: ``"crypto"`` here,
+``"tls"`` on a TLS socket.
 
 .. _sec-attrs-tls:
 
@@ -229,13 +233,17 @@ alignments in :ref:`section 6.3 <sec-attrs-shared>`.
    * - Attribute
      - Meaning
    * - ``cert=``
-     - Certificate file path
+     - Certificate file path; intermediate certificates that
+       follow the leaf in the file are sent as the chain
    * - ``key=``
      - Private key file path
    * - ``keypass=``
      - Passphrase for an encrypted private key
    * - ``ca=`` / ``caDir=`` / ``caStore=``
-     - Trust store
+     - Trust store: a file, a directory, or an OpenSSL store
+       URI such as ``file:/etc/ssl/certs`` (``caStore=``
+       needs OpenSSL 1.1.1 or later, and ``org.openssl.winstore:``
+       OpenSSL 3.2; error 1305 otherwise)
    * - ``ciphers=`` / ``ciphers1.3=``
      - TLS 1.2 list (e.g. ``HIGH``, ``ECDHE-RSA-AES256-GCM-SHA384``)
        and TLS 1.3 suites (e.g. ``TLS_AES_256_GCM_SHA384``)
@@ -248,7 +256,9 @@ alignments in :ref:`section 6.3 <sec-attrs-shared>`.
        ``open()`` with 1322.
 
 Socket attributes (``reuseaddr``, ``ttl``, ``iface``, ``join``,
-``proto``, ...) are applied separately and are unaffected.
+``proto``, ``timeout``, ...) are applied separately, and a TLS
+socket answers their peeks too: ``conn["rcvbuf"]`` reads the
+socket's receive buffer size.
 Live-session status is :ref:`section 6.4 <sec-peek>`.
 
 .. _sec-attrs-crypto:
@@ -310,7 +320,11 @@ Status peeks are :ref:`section 6.4 <sec-peek>`.
 -------------------------
 
 ``key=`` is a private-key path on TLS, crypto, and SSH.
-``keypass=`` is the shared name for a key-file passphrase. SSH
+``keypass=`` is the key-file passphrase on all three.
+On SSH, ``password=`` is the login password; crypto and TLS
+take no ``password=``. An SSH ``key=`` may also be a crypto
+handle that holds a private key, so one loaded key serves
+TLS, signing and SSH.
 
 ``verifyPeer=yes|no`` and mode ``-`` mean the same thing on TLS
 and SSH. An explicit ``verifyPeer=`` overrides the mode flag.
@@ -329,8 +343,8 @@ SSH uses ``hostkeyfile=`` (OpenSSH ``known_hosts``).
 ``sig=``, ...). Unknown names raise
 1302 on a crypto handle and 1326 on a TLS socket. An unpopulated
 field fails. A boolean field that *did* answer succeeds:
-``"yes"`` for true, ``&null`` for false , which
-would make things like ``if \h["expired"]`` succeed on a valid certificate.
+``"yes"`` for true, ``&null`` for false, so
+``if \h["expired"]`` succeeds only on an expired certificate.
 ``key(h)`` generates every *answerable* field, including false
 booleans, so any ``k`` from ``key(h)`` makes ``h[k]`` succeed.
 Dump with ``image(h[k])`` so ``&null`` is visible.
@@ -481,12 +495,17 @@ attributes.
 Handshake failure means ``open()`` failed; there is no handle to
 subscript. Distinguish expired / untrusted CA / hostname
 mismatch / no shared cipher / protocol version via
-``&errornumber`` 1320--1325. A leading integer in ``open()`` limits
-the handshake in milliseconds, for ``"ne"`` and ``"nae"`` alike.
-``"nae"`` limits it to 30 seconds when no integer is given (0 or less means
-no limit).  A handshake that runs out of time fails with 1327, so a
-client that connects and says nothing cannot hold a server's
-``open()``.
+``&errornumber`` 1320--1325. A leading integer in ``open()``, or
+``timeout=`` (which is used when both are given), limits the handshake in
+milliseconds, for clients and servers alike. With neither, the
+limit is 30 seconds (0 or less means no limit). A handshake that
+runs out of time fails with 1327, so a peer that connects and says
+nothing cannot hold an ``open()``. A DTLS server binds its cookies
+to the client's address.
+
+``select()`` and ``ready()`` count input the TLS library has
+already decrypted and buffered, so a record that arrived with an
+earlier one does not wait for more network data.
 
 .. code-block:: unicon
 
@@ -535,7 +554,7 @@ role:
 
    procedure main()
       local k
-      k := open("sixteen-byte-key-material-here!!", "er") |
+      k := open("thirty-two-byte-key-material-ok!", "er") |
          stop(&errortext)
       write(type(k))
       write(k["type"])
@@ -553,6 +572,9 @@ Material split across files can be merged:
 
    idh := open("client.pem", "e")
    Attrib(idh, "key=client.key")
+
+``image(h)`` names a handle by its role or operation
+(``file(symkey)``, ``file(sha256)``), never by its key bytes.
 
 A handle is a file value (``type(h)`` is ``"file"``) carrying
 ``Fs_Crypto``, the same way a window or socket is a file that
@@ -769,7 +791,7 @@ matters:
 
    procedure main()
       local ky, c, ct, pt
-      ky := open("sixteen-byte-key-material-here!!", "er") |
+      ky := open("thirty-two-byte-key-material-ok!", "er") |
          stop(&errortext)
       c := open(ky, "e", "op=encrypt") | stop(&errortext)
       write(c, "hello")
@@ -794,7 +816,7 @@ below include the IV and AEAD tag:
 
    procedure main()
       local ky, c, msg, ct
-      ky := open("sixteen-byte-key-material-here!!", "er") |
+      ky := open("thirty-two-byte-key-material-ok!", "er") |
          stop(&errortext)
       c := open(ky, "e", "op=encrypt") | stop(&errortext)
       every msg := !["alpha", "beta", "gamma"] do {
@@ -839,7 +861,7 @@ error.
 
    procedure main()
       local ky, f, chunk, pending
-      ky := open("sixteen-byte-key-material-here!!", "er") |
+      ky := open("thirty-two-byte-key-material-ok!", "er") |
          stop(&errortext)
       f := open("secrets.dat", "we", "op=encrypt", ky) |
          stop(&errortext)
@@ -905,7 +927,53 @@ as PEM strings; see :ref:`section 6.4 <sec-peek>`
 not session fields.
 
 Encrypted UDP (DTLS) uses ``"nue"`` / ``"naue"``. The runtime
-selects a DTLS context when the socket is datagram.
+selects a DTLS context when the socket is datagram. After the
+handshake, a read waits at most 5 seconds for a datagram on the
+client side and 1 second on the server side, then fails.
+
+8.7 STARTTLS
+------------
+
+A protocol that starts in the clear and then switches to TLS opens
+a TLS file on the connected socket: ``open(sock, "e", ...)`` for
+the client side and ``open(sock, "ea", ...)`` for the server side.
+Both take the TLS attributes of :ref:`section 6.1 <sec-attrs-tls>`
+and a leading integer or ``timeout=`` for the handshake. The new
+file takes the connection over: the plain socket can no longer be
+read or written, and closing it has no effect. A handshake that
+fails or runs out of time closes the connection, so the plain
+socket is no longer usable either.
+
+.. code-block:: unicon
+
+   c := open("mail.example:587", "n") | stop(&errortext)
+   write(c, "STARTTLS")
+   read(c)
+   t := open(c, "e", 5000, "ca=ca.crt") | stop(&errortext)
+   write(t, "EHLO client.example")
+
+8.8 One-shot procedures
+-----------------------
+
+Package ``crypto`` wraps the open / write / read / close cycle for
+short messages: ``hash(s, alg)``, ``hmac(key, s, alg)``,
+``sign(key, s, alg)``, ``verify(key, s, sig, alg)``,
+``encrypt(key, s, cipher)`` and ``decrypt(key, s, cipher)``. A key
+is a handle, or a string: raw bytes for ``hmac``, ``encrypt`` and
+``decrypt``, a PEM file name for ``sign`` and ``verify``. Each fails
+with ``&errortext`` set when the operation does.
+
+.. code-block:: unicon
+
+   import crypto
+
+   procedure main()
+      local k, c
+      write(hexencode(hash("abc")))
+      k := "thirty-two-byte-key-material-ok!"
+      c := encrypt(k, "attack at dawn")
+      write(decrypt(k, c))
+   end
 
 .. _sec-io:
 
@@ -955,8 +1023,10 @@ Crypto and TLS connect failures **fail**, they do not
 ``runerr``. This matches the SSL connect path: set
 ``&errortext``, tear down what was allocated, and fail, so
 callers write ``if h := open(...) then ... else ...``. Runtime
-errors are reserved for type mistakes (a bad mode letter, a
-non-file where a handle is required).
+errors are reserved for mistakes in the program: a mode letter
+that means nothing for the kind of file (209), a non-file where
+a handle is required, or a
+peek or ``key()`` walk on a closed handle (174).
 
 Error numbers, defined in ``src/runtime/data.r``:
 
@@ -969,6 +1039,9 @@ Error numbers, defined in ``src/runtime/data.r``:
    * - 1300--1308
      - SSL / certificate / cipher errors
      - TLS context and handshake
+   * - 1302
+     - bad ssl attribute
+     - Unknown attribute name, bad ``op=`` value, empty value
    * - 1311
      - unknown cryptographic algorithm or cipher
      - Bad ``alg=`` or ``cipher=``
@@ -986,7 +1059,7 @@ Error numbers, defined in ``src/runtime/data.r``:
      - ``op=verify`` did not match
    * - 1316
      - invalid cryptographic operation state
-     - Mid-operation ``Attrib()``, bad ``op=``, empty read
+     - Mid-operation ``Attrib()``, empty read
    * - 1317
      - cryptographic material could not be loaded
      - Unreadable path, parse failure, allocation

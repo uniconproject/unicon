@@ -407,7 +407,11 @@ logarithms, 2.7182818...
 
 \noindent
 \texttt{\&errno} is the platform-specific error code for the previous
-failed system call, if there was one.
+failed system call, if there was one. The two error keywords stay in
+step with \texttt{\&errortext}: a run-time error, or a function that
+fails with its own message, sets \texttt{\&errno} to 0, and after a
+failed system call \texttt{\&errornumber} and \texttt{\&errorvalue}
+fail.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -429,7 +433,8 @@ There is not one \texttt{\&error} integer for each thread \ConcurrencyIssue\
 
 \noindent
 \texttt{\&errornumber} is the error number of the last runtime error
-that was converted to failure, if there was one.
+that was converted to failure, if there was one. After a later failed
+system call it fails; see \texttt{\&errno}.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -1935,8 +1940,9 @@ hyperbolic tangent of \texttt{r}. Arguments are given in radians.
 For a network socket file, trailing \texttt{"\textit{name}=\textit{value}"}
 strings set options (including \texttt{join}/\texttt{leave} for multicast
 memberships), using the same names as \texttt{open()} socket attributes
-and \texttt{WAttrib()}. Status is peeked with \texttt{f["\textit{name}"]},
-not with a bare name to \texttt{Attrib()}.
+and \texttt{WAttrib()}. A bare name produces the field's value, as
+\texttt{f["\textit{name}"]} does; on a TLS socket that includes the TLS
+fields.
 Boolean values are \texttt{yes}/\texttt{no}; numeric values are
 integers. Socket attributes do not require the Concurrent build
 feature.
@@ -3068,7 +3074,8 @@ a digest name (\texttt{"eh"}), a key/certificate path, a raw key string
 Trailing attributes include \texttt{op=} (\texttt{hash}, \texttt{hmac},
 \texttt{sign}, \texttt{verify}, \texttt{encrypt}, \texttt{decrypt}),
 \texttt{alg=}, \texttt{cipher=}, \texttt{iv=}, \texttt{sig=}, and
-\texttt{keypass=} (key-file passphrase; \texttt{password=} is an alias).
+\texttt{keypass=} (key-file passphrase). \texttt{image()} names a
+handle by its role or operation, such as \texttt{file(sha256)} or \texttt{file(symkey)}.
 Defaults are \texttt{sha256} and \texttt{aes-256-gcm}.
 Modes \texttt{"re"} and \texttt{"we"} take a data-file path as the
 target and obtain key material from \texttt{key=} or a handle attribute.
@@ -3079,6 +3086,84 @@ the host it dialed (error 1322 if not).
 Mode \texttt{"ne-"} or \texttt{verifyPeer=no} skips peer
 certificate verification and the name check; \texttt{keypass=} unlocks an encrypted
 private key. See Chapter~6.
+
+The table below lists the attributes \texttt{open()} takes on network,
+TLS and SSH handles.
+
+\medskip
+\noindent
+\begin{tabular}{|p{1.0in}|p{4.2in}|}
+\hline
+\textbf{Kind} & \textbf{Attributes} \\
+\hline
+socket (\texttt{"n"}, \texttt{"nu"}, \texttt{"nl"}, \ldots) &
+\texttt{timeout=}, \texttt{reuseaddr=}, \texttt{reuseport=},
+\texttt{broadcast=}, \texttt{rcvbuf=}, \texttt{sndbuf=}, \texttt{join=},
+\texttt{leave=}, \texttt{source=}, \texttt{ttl=}, \texttt{mcastloop=},
+\texttt{iface=}, \texttt{proto=}, \texttt{hdrincl=}, \texttt{pktinfo=} \\
+\hline
+TLS (\texttt{"ne"}, \texttt{"nue"}, \texttt{"nae"}, \ldots) &
+the socket attributes and \texttt{cert=}, \texttt{key=},
+\texttt{keypass=}, \texttt{ca=}, \texttt{caDir=}, \texttt{caStore=},
+\texttt{ciphers=}, \texttt{ciphers1.3=}, \texttt{minProto=},
+\texttt{maxProto=}, \texttt{verifyPeer=}, and crypto handles \\
+\hline
+SSH (\texttt{"h"}, \texttt{"hc"}, \texttt{"hs"}) &
+\texttt{timeout=}, \texttt{user=}, \texttt{key=}, \texttt{keypass=},
+\texttt{password=}, \texttt{hostkeyfile=}, \texttt{verifyPeer=},
+\texttt{cmd=}, \texttt{env=}, \texttt{term=}, \texttt{cols=},
+\texttt{rows=}, \texttt{channel=}, \texttt{path=} (\texttt{"hs"}) \\
+\hline
+crypto (\texttt{"e"}, \texttt{"er"}, \texttt{"eh"}, \texttt{"re"},
+\texttt{"we"}) &
+\texttt{op=}, \texttt{alg=}, \texttt{cipher=}, \texttt{iv=},
+\texttt{sig=}, \texttt{key=}, \texttt{keypass=}, \texttt{type=} \\
+\hline
+\end{tabular}
+\medskip
+
+These rules hold for all of them:
+
+\begin{itemize}
+\item Attribute names match in any case: \texttt{RcvBuf=} and
+  \texttt{rcvbuf=} are the same attribute.
+\item A mode letter that means nothing for the kind of file is
+  run-time error 209. An attribute that is unknown, means nothing for
+  the kind of file or has a bad value makes \texttt{open()} fail and
+  sets \texttt{\&errornumber}: 1310 for a socket attribute, 1302 for
+  a TLS or crypto attribute, 1331 for an SSH attribute. The same
+  mistakes in \texttt{Attrib()} are run-time errors with these
+  numbers.
+\item \texttt{timeout=\textit{ms}} is the named form of a leading
+  integer; given both, \texttt{timeout=} is used. A bad value is
+  1310. On a client socket it limits the connect; on a TLS or DTLS
+  socket it also limits the handshake, which otherwise waits 30
+  seconds (error 1327 when the limit passes). On a TLS or DTLS server
+  it limits the handshake of the accepted connection; a listener and
+  a plain accept take no \texttt{timeout=} (1310). On an SSH session
+  it limits the connect.
+\item \texttt{f["\textit{name}"]} reads a field of an open handle, and
+  \texttt{Attrib(f, "\textit{name}")} with no value reads the same
+  field on a socket. A TLS socket answers its TLS fields and the
+  socket fields. Reading a field of a closed handle is error 174.
+\item \texttt{f["kind"]} produces \texttt{"socket"}, \texttt{"tls"},
+  \texttt{"crypto"}, \texttt{"ssh"} or \texttt{"sftp"}.
+\item \texttt{open(s, "e", \ldots)} on a connected TCP socket starts
+  TLS on it as the client, and \texttt{open(s, "ea", \ldots)} as the
+  server. They take the TLS attributes above, and the new file takes
+  the connection over from \texttt{s}.
+\item A server sends the whole chain in its \texttt{cert=} file;
+  \texttt{caStore=} names an OpenSSL store URI (OpenSSL 1.1.1 or later).
+\item An SSH \texttt{key=} may be a crypto handle that holds a private
+  key. \texttt{Attrib(s, "cols=\textit{n}", "rows=\textit{n}")}
+  resizes the PTY of an interactive channel. \texttt{close()} of a
+  channel produces the remote command's exit status, or $-1$ if the
+  server sends none. \texttt{read()} on a session opened with
+  \texttt{channel=no} is error 212.
+\item \texttt{open("\textit{host}", "hs", "path=\textit{path}", \ldots)}
+  opens a remote file over a new SSH session in one call;
+  \texttt{seek()} and \texttt{where()} work on SFTP files.
+\end{itemize}
 
 \bigskip\hrule\vspace{0.1cm}
 \index{opmask}

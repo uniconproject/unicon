@@ -86,24 +86,32 @@ readdb(char *db_name)
 
    db_close();
 
-   /*
-    * If error conversion is supported, make sure it is reflected in
-    *   the minimum result sequence of operations.
-    */
-   if (err_conv) {
-      for (i = 0; i < IHSize; ++i)
-         for (ip = bhash[i]; ip != NULL; ip = ip->blink)
-            if (ip->ret_flag & DoesEFail)
-               ip->min_result = 0;
-      for (i = 0; i < IHSize; ++i)
-         for (ip = ohash[i]; ip != NULL; ip = ip->blink)
-            if (ip->ret_flag & DoesEFail)
-               ip->min_result = 0;
-      for (i = 0; i < IHSize; ++i)
-         for (ip = khash[i]; ip != NULL; ip = ip->blink)
-            if (ip->ret_flag & DoesEFail)
-               ip->min_result = 0;
-      }
+   if (err_conv)
+      errconv_results();
+}
+
+/*
+ * errconv_results - with error conversion, an operation that can fail
+ *  by a run-time error can produce no result: lower its minimum result
+ *  sequence accordingly.
+ */
+void errconv_results()
+{
+   int i;
+   struct implement *ip;
+
+   for (i = 0; i < IHSize; ++i)
+      for (ip = bhash[i]; ip != NULL; ip = ip->blink)
+         if (ip->ret_flag & DoesEFail)
+            ip->min_result = 0;
+   for (i = 0; i < IHSize; ++i)
+      for (ip = ohash[i]; ip != NULL; ip = ip->blink)
+         if (ip->ret_flag & DoesEFail)
+            ip->min_result = 0;
+   for (i = 0; i < IHSize; ++i)
+      for (ip = khash[i]; ip != NULL; ip = ip->blink)
+         if (ip->ret_flag & DoesEFail)
+            ip->min_result = 0;
 }
 
 /*

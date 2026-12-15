@@ -1252,12 +1252,27 @@ function{0,1} exec(f, argv[argc])
       margv[i] = 0;
 #if NT
       if (execvp(f, (const char* const*)margv) != 0) {
-#else
-      if (execvp(f, margv) != 0) {
-#endif
          set_syserrortext(errno);
          fail;
          }
+#else
+      {
+      /*
+       * The profiling timer started by profil() survives execvp(), but
+       * the SIGPROF handler does not, so the new program would die at
+       * its first tick.  Stop the timer, and restart it if exec fails.
+       */
+      struct itimerval stop, old;
+      int err;
+      memset(&stop, 0, sizeof(stop));
+      setitimer(ITIMER_PROF, &stop, &old);
+      execvp(f, margv);
+      err = errno;
+      setitimer(ITIMER_PROF, &old, NULL);
+      set_syserrortext(err);
+      fail;
+      }
+#endif
       return nulldesc;
       }
 end
@@ -2663,26 +2678,23 @@ void post_if_ready(dptr ldp, dptr f, fd_set *fdsp)
       return;
 #endif                                  /* NT */
 
-#if FIXME_HAVE_LIBSSL
-   if ((status & Fs_Socket) && (status & Fs_Encrypt)) {
-     if (SSL_has_pending(BlkD(*f, File)->fd.ssl) == 0 )
-       return;
-   }
-#endif                                  /* LIBSSL */
-
-#if HAVE_LIBSSH
    /*
+    * Input already buffered (decrypted TLS bytes, libssh queues) is
+    * ready whatever the descriptor says.
+    *
     * SSH: only report ready when stdout (or EOF) is actually available.
-    * A readable TCP fd alone is not enough — it may be protocol noise or
-    * stderr; reads() would then block forever waiting for stdout.
+    * A readable TCP fd alone is not enough: it may be protocol noise or
+    * stderr, and reads() would then block waiting for stdout.
     * ssh_file_pending() nonblocking-pumps first so we notice data that
     * select() saw on the wire (or that was left in libssh buffers).
     */
-   if (status & Fs_SSH) {
-      if (ssh_file_pending(BlkD(*f, File)))
-         c_put(ldp, f);
+   if (file_input_pending(BlkD(*f, File))) {
+      c_put(ldp, f);
       return;
       }
+#if HAVE_LIBSSH
+   if (status & Fs_SSH)
+      return;
 #endif                                  /* HAVE_LIBSSH */
 
    fd = get_fd(*f, Fs_Read|Fs_Socket|Fs_Messaging);
@@ -2901,47 +2913,47 @@ function{0,1} select(files[nargs])
                }
             }
 
-#if HAVE_LIBSSH
          /*
-          * If any SSH file already has queued/pumpable data, do not block
-          * in select() — the TCP fd may be idle while the prompt sits in
-          * libssh buffers from open().
+          * If any file already has input that its descriptor does not
+          * show (libssh queues, decrypted TLS bytes), do not block in
+          * select(): the fd may stay idle while the data sits in a
+          * buffer.
           */
          {
-         int ssh_ready = 0;
-         for (k = 0; k < nargs && !ssh_ready; k++) {
+         int pend_ready = 0;
+         for (k = 0; k < nargs && !pend_ready; k++) {
             if ((k + 1 == nargs) && is:integer(files[k]))
                continue;
             if (is:file(files[k]) &&
-                (BlkD(files[k], File)->status & Fs_SSH) &&
-                ssh_file_pending(BlkD(files[k], File)))
-               ssh_ready = 1;
+                file_input_pending(BlkD(files[k], File)))
+               pend_ready = 1;
             else if (is:list(files[k])) {
                for (ep = BlkD(files[k], List)->listhead;
-                    BlkType(ep) == T_Lelem && !ssh_ready;
+                    BlkType(ep) == T_Lelem && !pend_ready;
                     ep = Blk(ep, Lelem)->listnext) {
-                  for (i = 0; i < Blk(ep, Lelem)->nused && !ssh_ready; i++) {
+                  for (i = 0; i < Blk(ep, Lelem)->nused && !pend_ready; i++) {
                      j = Blk(ep, Lelem)->first + i;
                      if (j >= ep->Lelem.nslots)
                         j -= Blk(ep, Lelem)->nslots;
                      f = Blk(ep, Lelem)->lslots[j];
-                     if (is:file(f) && (BlkD(f, File)->status & Fs_SSH) &&
-                         ssh_file_pending(BlkD(f, File)))
-                        ssh_ready = 1;
+                     if (is:file(f) && file_input_pending(BlkD(f, File)))
+                        pend_ready = 1;
                      }
                   }
                }
+            else if (is:set(files[k])) {
+               for (ep = hgfirst(BlkLoc(files[k]), &state);
+                    ep != 0 && !pend_ready;
+                    ep = hgnext(BlkLoc(files[k]), &state, ep)) {
+                  f = ep->Selem.setmem;
+                  if (is:file(f) && file_input_pending(BlkD(f, File)))
+                     pend_ready = 1;
+                  }
+               }
             }
-         if (ssh_ready) {
-            tv.tv_sec = 0;
-            tv.tv_usec = 0;
-            ptv = &tv;
-            /* fall through: still set timeout branch may overwrite ptv */
-            }
-         if (ssh_ready)
+         if (pend_ready)
             timeout = 0;
          }
-#endif                                  /* HAVE_LIBSSH */
 
       /* Set the tv struct */
       if (timeout < 0) {

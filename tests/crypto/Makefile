@@ -11,7 +11,7 @@ include $(srcdir)/../Makedefs
 TARGETS=$(filter-out tlsutil,$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn))))
 SKIP=
 IGNORE=
-TLS_TESTS = tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname tlstimeout
+TLS_TESTS = tlspending tlschain tlsstart tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname tlstimeout
 
 # tlsline needs fcntl() for non-blocking mode, which Windows lacks.
 WINSKIP=tlsline
@@ -35,7 +35,7 @@ Test: DoTest
 include $(srcdir)/../Makefile.test
 
 # Ensure tlsutil.u exists before any test that links it.
-$(TLS_TESTS): tlsutil.u
+$(TLS_TESTS) attrcase handlekind: tlsutil.u
 
 tlsutil.u: tlsutil.icn
 	@$(UCI) -c -s $<

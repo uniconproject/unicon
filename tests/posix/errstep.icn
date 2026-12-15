@@ -1,0 +1,17 @@
+#
+# &errornumber and &errno stay in step: a system error clears
+# &errornumber, and a run-time error converted to failure clears &errno.
+#
+
+procedure main()
+   &error := -1
+   open("127.0.0.1:1", "nz")
+   write("run-time error: ", &errornumber, " errno=", &errno)
+   open("/no/such/dir/file") | write("system error: errornumber=",
+      (&errornumber | "none"), " errno set: ", if &errno > 0 then "yes" else "no")
+   open("127.0.0.1:1", "nz")
+   write("run-time error again: ", &errornumber, " errno=", &errno)
+   open("/no/such/dir/file")
+   1 + "x"
+   write("converted run-time error: ", &errornumber, " errno=", &errno)
+end

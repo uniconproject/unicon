@@ -1,9 +1,10 @@
 #
-# A leading integer in open() limits the TLS handshake.  A client that
+# A leading integer in open(), or timeout=, limits the TLS handshake;
+# given both, timeout= is used.  A client that
 # connects and says nothing makes "nae" fail with 1327 after the limit,
 # and the next client is served (with a longer limit, so a slow machine
 # still finishes that handshake).  A "ne" client fails the same way
-# when the server never answers.
+# when the server never answers, and so do DTLS servers and clients.
 #
 
 link tlsutil
@@ -13,8 +14,10 @@ global port, skey, scert, ca
 procedure server()
    local i, f, limit
    every i := 1 to 2 do {
-      limit := if i = 1 then 500 else 10000
-      if f := open(port, "nae", limit, skey, scert) then {
+      # the first server names its limit, the second gives it first
+      limit := if i = 1 then "timeout=500" else 10000
+      if f := (if i = 1 then open(port, "nae", skey, scert, limit)
+               else open(port, "nae", limit, skey, scert)) then {
          write("server ", i, ": ", read(f) | "no line")
          close(f)
          }
@@ -38,7 +41,9 @@ procedure main()
       }
    \silent | stop("cannot connect")
    delay(900)
-   c := open(port, "ne", 3000, ca) | stop("client: ", &errortext)
+   # server 2 may not be listening yet: retry a refused connect
+   c := tls_open([port, "ne", 3000, ca], ["refused"]) |
+      stop("client: ", &errortext)
    write(c, "hello")
    close(c)
    close(silent)
@@ -47,11 +52,36 @@ procedure main()
    p2 := tls_port()
    l := open(p2, "nl") | stop("listener: ", &errortext)
    t0 := gettimeofday()
-   if open(p2, "ne", 500, ca) then
+   # given both, timeout= is the limit used
+   if open(p2, "ne", 60000, ca, "timeout=500") then
       write("client: connected to a silent server")
    else
       write("client: ", &errornumber, " ", &errortext)
    if (gettimeofday().sec - t0.sec) < 5 then
       write("client: gave up in time")
    close(l)
+
+   p2 := tls_port()
+   t0 := gettimeofday()
+   if open(p2, "naue", skey, scert, "Timeout=500") then
+      write("dtls server: got a client")
+   else
+      write("dtls server: ", &errornumber, " ", &errortext)
+   if (gettimeofday().sec - t0.sec) < 5 then
+      write("dtls server: gave up in time")
+
+   p2 := tls_port()
+   l := open(p2, "nau") | stop("udp: ", &errortext)
+   t0 := gettimeofday()
+   if open(p2, "nue", 500, ca) then
+      write("dtls client: connected to a silent server")
+   else
+      write("dtls client: ", &errornumber, " ", &errortext)
+   if (gettimeofday().sec - t0.sec) < 5 then
+      write("dtls client: gave up in time")
+   close(l)
+
+   write("timeout=abc: ",
+      if open(tls_port(), "ne", ca, "timeout=abc") then "opened"
+      else &errornumber || " " || &errortext)
 end

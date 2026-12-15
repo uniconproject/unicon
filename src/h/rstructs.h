@@ -132,6 +132,7 @@ struct b_unicset {
 #define SSH_WANT_ANY     0
 #define SSH_WANT_STDOUT  1
 #define SSH_WANT_EXIT    2
+#define SSH_CLOSE_WAIT   5000  /* ms close() waits for an exit status */
 
 struct SSHchunk {
    struct SSHchunk *next;
@@ -175,6 +176,8 @@ struct SSHfile {
                                  * holds this SSHfile until its own close */
    word bytesread;              /* stdout/SFTP bytes delivered to Unicon */
    word byteswritten;           /* bytes sent on the channel/SFTP file */
+   int pty_cols, pty_rows;      /* this channel's PTY size; 0 without one */
+   int shell;                   /* channel runs a login shell, not cmd= */
    };
 #endif                                  /* HAVE_LIBSSH */
 

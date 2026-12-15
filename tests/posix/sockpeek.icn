@@ -11,6 +11,7 @@ procedure main()
    f := open(":" || port, "nua4") | stop("open failed: ", &errortext)
    Attrib(f, "ttl=5") | stop("Attrib ttl failed")
    write("ttl=", f["ttl"])
+   write("Attrib query: ", Attrib(f, "ttl") || " " || Attrib(f, "ttl=6", "ttl"))
    Attrib(f, "iface=127.0.0.1", "join=" || group) |
       stop("join failed: ", &errortext)
    Attrib(f, "iface=127.0.0.1", "join=" || group2) |

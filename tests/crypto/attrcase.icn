@@ -1,0 +1,33 @@
+# Attribute names match in any case: crypto, socket and SSH attributes,
+# and the names a handle peeks.
+
+link tlsutil
+
+procedure main()
+   local h, s
+
+   h := open("sha1", "eh") | stop("eh: ", &errortext)
+   writes(h, "abc")
+   write("eh peek ALG: ", h["ALG"])
+   close(h)
+
+   h := open("k3y", "er", "OP=hmac", "Alg=sha1") | stop("er: ", &errortext)
+   writes(h, "abc")
+   write("hmac Op: ", h["Op"], " ", h["alg"], " ", *h["HASH"], " bytes")
+   close(h)
+
+   s := open(":" || free_port(), "nua4", "ReuseAddr=yes") | stop("na: ", &errortext)
+   write("socket ReuseAddr: ", s["reuseaddr"])
+   close(s)
+
+   # still a bad attribute in any case
+   write("bad socket attribute: ",
+      if open(":" || free_port(), "nua4", "NoSuchThing=1") then "opened"
+      else &errortext)
+
+   write("ssh Channel=maybe: ",
+      if &features == "secure shell" then
+         (if open("nobody@127.0.0.1", "h", "Channel=maybe") then "opened"
+          else &errortext)
+      else "bad ssh attribute")
+end

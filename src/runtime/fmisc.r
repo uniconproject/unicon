@@ -3450,6 +3450,28 @@ word set_queue_limit(dptr lp, word n)
 }
 #endif                                  /* Concurrent */
 
+#ifdef PosixFns
+/*
+ * The descriptor of socket file *f for an Attrib() query, read again
+ * under the file's lock, since another thread or the program between
+ * generated answers may close the file.  Returns -1 once it is closed.
+ */
+int attrib_sock_fd(dptr f, int *status)
+{
+   *status = BlkD(*f,File)->status;
+   if ((*status & Fs_Socket) == 0)
+      return -1;
+#if HAVE_LIBSSL
+   if (*status & Fs_Encrypt) {
+      if (BlkD(*f,File)->fd.ssl == NULL)
+         return -1;
+      return SSL_get_fd(BlkD(*f,File)->fd.ssl);
+      }
+#endif                                  /* HAVE_LIBSSL */
+   return BlkD(*f,File)->fd.fd;
+}
+#endif                                  /* PosixFns */
+
 "Attrib(argv[]) - read/write attributes (threads, sockets, ttys, ...)"
 
 function{*} Attrib(argv[argc])
@@ -3541,10 +3563,130 @@ function{*} Attrib(argv[argc])
 
 #if HAVE_LIBSSH
       /*
-       * SSH status is peeked with c["name"] / key(c).
-       * Attrib() has no SSH setters.
+       * SSH: Attrib(c, "cols=N", "rows=N") resizes a channel's PTY and
+       * produces the new values; Attrib(c, "name") produces c["name"].
        */
       if (is:file(argv[0]) && (BlkD(argv[0],File)->status & Fs_SSH)) {
+         tended struct descrip sbuf, ans;
+         struct SSHfile *sshf;
+         C_integer cols = -1, rows = -1, v;
+         word i, nlen;
+         int rc;
+         char *p, *eq, val[16];
+#ifdef Concurrent
+         word mtx = BlkD(argv[0],File)->mutexid;
+#endif                                  /* Concurrent */
+
+         if (argc < 2)
+            runerr(130, nulldesc);
+         for (i = 1; i < argc; i++) {
+            if (!cnv:tmp_string(argv[i], sbuf))
+               runerr(109, argv[i]);
+            p = StrLoc(sbuf);
+            eq = memchr(p, '=', StrLen(sbuf));
+            if (eq == NULL)
+               continue;
+            nlen = StrLen(sbuf) - (eq - p) - 1;
+            if (eq - p != 4 ||
+                (strncasecmp(p, "cols", 4) != 0 &&
+                 strncasecmp(p, "rows", 4) != 0) ||
+                nlen >= sizeof(val))
+               runerr(1331, argv[i]);
+            memcpy(val, eq + 1, nlen);
+            val[nlen] = '\0';
+            if (!ssh_pty_dim(val, &v))
+               runerr(1331, argv[i]);
+            if (tolower((unsigned char)*p) == 'c')
+               cols = v;
+            else
+               rows = v;
+            }
+
+         /*
+          * Another thread may close the file and free its SSHfile, so
+          * look it up and resize it under the file's lock.
+          */
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(mtx);
+#endif                                  /* Concurrent */
+         sshf = BlkD(argv[0],File)->fd.sshf;
+         if (!(BlkD(argv[0],File)->status & Fs_SSH) || sshf == NULL ||
+             sshf->closed)
+            rc = 174;
+         else if (cols < 0 && rows < 0)
+            rc = 0;
+         else if (sshf->chan == NULL || sshf->pty_cols == 0)
+            rc = 1334;                  /* no PTY to resize */
+         else {
+            if (cols < 0)
+               cols = sshf->pty_cols;
+            if (rows < 0)
+               rows = sshf->pty_rows;
+            rc = 0;
+            if (cols != sshf->pty_cols || rows != sshf->pty_rows) {
+               DEC_NARTHREADS;
+               rc = ssh_channel_change_pty_size(sshf->chan, (int)cols,
+                                                (int)rows);
+               INC_NARTHREADS_CONTROLLED;
+               if (rc == SSH_OK) {
+                  sshf->pty_cols = cols;
+                  sshf->pty_rows = rows;
+                  rc = 0;
+                  }
+               else {
+                  set_ssh_errortext(sshf->sess, 1334);
+                  rc = -1;
+                  }
+               }
+            }
+#ifdef Concurrent
+         MUTEX_UNLOCKID(mtx);
+#endif                                  /* Concurrent */
+         if (rc == 174)
+            runerr(174, argv[0]);
+         if (rc == 1334) {
+            for (i = 1; i < argc; i++)
+               if (cnv:tmp_string(argv[i], sbuf) &&
+                   memchr(StrLoc(sbuf), '=', StrLen(sbuf)) != NULL)
+                  break;
+            runerr(1334, argv[i]);
+            }
+         if (rc == -1)
+            fail;
+         for (i = 1; i < argc; i++) {
+            char nbuf[32];
+            if (!cnv:tmp_string(argv[i], sbuf))
+               runerr(109, argv[i]);
+            p = StrLoc(sbuf);
+            eq = memchr(p, '=', StrLen(sbuf));
+            nlen = (eq != NULL) ? eq - p : StrLen(sbuf);
+            if (nlen >= sizeof(nbuf))
+               runerr(1331, argv[i]);
+            memcpy(nbuf, p, nlen);
+            nbuf[nlen] = '\0';
+            /*
+             * The generator may resume after close(argv[0]), which frees
+             * the SSHfile: look it up again on every answer.
+             */
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(mtx);
+#endif                                  /* Concurrent */
+            sshf = BlkD(argv[0],File)->fd.sshf;
+            if (!(BlkD(argv[0],File)->status & Fs_SSH) || sshf == NULL ||
+                sshf->closed)
+               rc = FILEPEEK_GONE;
+            else
+               rc = ssh_peek(sshf, nbuf, &ans);
+#ifdef Concurrent
+            MUTEX_UNLOCKID(mtx);
+#endif                                  /* Concurrent */
+            if (rc == FILEPEEK_GONE)
+               fail;
+            if (rc == FILEPEEK_ERR)
+               runerr(1331, argv[i]);
+            if (rc == FILEPEEK_OK)
+               suspend ans;
+            }
          fail;
          }
 #endif                                  /* HAVE_LIBSSH */
@@ -3717,7 +3859,9 @@ function{*} Attrib(argv[argc])
                   }
                fail;
                }
-            /* such a file has no other attribute */
+            /* a closed file has no attributes; an open one has no others */
+            if (BlkD(argv[0],File)->status == 0)
+               runerr(174, argv[0]);
             runerr(1309, argv[1]);
             }
          if (argc < 2)
@@ -3731,8 +3875,9 @@ function{*} Attrib(argv[argc])
        * drop multicast memberships after open.
        */
       if (is:file(argv[0]) && (BlkD(argv[0],File)->status & Fs_Socket)) {
-         tended struct descrip sbuf, ans;
+         tended struct descrip sbuf, ans, curf;
          struct descrip setv[64];
+         word setix[64];
          char abuf[256];
          word i, j, nset;
          int s, status;
@@ -3741,14 +3886,6 @@ function{*} Attrib(argv[argc])
          if (argc < 2)
             runerr(130, nulldesc);
 
-         status = BlkD(argv[0],File)->status;
-#if HAVE_LIBSSL
-         if (status & Fs_Encrypt)
-            s = SSL_get_fd(BlkD(argv[0],File)->fd.ssl);
-         else
-#endif                                  /* HAVE_LIBSSL */
-            s = BlkD(argv[0],File)->fd.fd;
-
          /*
           * Pass 1: apply all "name=value" assignments for each socket
           * together via apply_sock_attrs(), same as open().  Applying
@@ -3756,19 +3893,14 @@ function{*} Attrib(argv[argc])
           * iface=lo0 still let join= succeed with INADDR_ANY) and
           * lost same-call iface→join ordering.
           */
+         curf = argv[0];
          for (i = 1; i < argc; ) {
             if (is:null(argv[i]))
                runerr(109, argv[i]);
             if (is:file(argv[i])) {
                if (!(BlkD(argv[i],File)->status & Fs_Socket))
                   runerr(174, argv[i]);
-               status = BlkD(argv[i],File)->status;
-#if HAVE_LIBSSL
-               if (status & Fs_Encrypt)
-                  s = SSL_get_fd(BlkD(argv[i],File)->fd.ssl);
-               else
-#endif                                  /* HAVE_LIBSSL */
-                  s = BlkD(argv[i],File)->fd.fd;
+               curf = argv[i];
                i++;
                continue;
                }
@@ -3785,16 +3917,48 @@ function{*} Attrib(argv[argc])
                if (eq < end) {
                   if (nset >= 64)
                      runerr(1310, argv[j]);
-                  setv[nset++] = argv[j];
+                  setix[nset++] = j;
                   }
                }
             if (nset > 0) {
+               /*
+                * Copy the assignments out of the heap: setv is not
+                * tended, and a collection while waiting for the lock
+                * or converting an attribute would move heap strings.
+                */
+               char *copy, *cp;
+               word k, total = 0;
+               int ok;
                CURTSTATE();
+               for (k = 0; k < nset; k++) {
+                  if (!cnv:tmp_string(argv[setix[k]], sbuf))
+                     runerr(109, argv[setix[k]]);
+                  total += StrLen(sbuf) + 1;
+                  }
+               if ((copy = malloc(total)) == NULL)
+                  runerr(305);
+               for (cp = copy, k = 0; k < nset; k++) {
+                  cnv:tmp_string(argv[setix[k]], sbuf);
+                  memcpy(cp, StrLoc(sbuf), StrLen(sbuf));
+                  cp[StrLen(sbuf)] = '\0';
+                  StrLoc(setv[k]) = cp;
+                  StrLen(setv[k]) = StrLen(sbuf);
+                  cp += StrLen(sbuf) + 1;
+                  }
+#ifdef Concurrent
+               MUTEX_LOCKID_CONTROLLED(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
                k_errornumber = 0;
-               if (!apply_sock_attrs(s, 1, setv, nset, NULL, NULL, 0) ||
-                   !apply_sock_attrs(s, 0, setv, nset, NULL, NULL, 0)) {
+               ok = (s = attrib_sock_fd(&curf, &status)) >= 0 &&
+                    apply_sock_attrs(s, 1, setv, nset, NULL, NULL, 0) &&
+                    apply_sock_attrs(s, 0, setv, nset, NULL, NULL, 0);
+#ifdef Concurrent
+               MUTEX_UNLOCKID(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+               free(copy);
+               if (!ok) {
                   if (k_errornumber == 1310)
-                     runerr(1310, setv[0]);
+                     runerr(1310, argv[setix[0]]);
                   fail;
                   }
                }
@@ -3802,19 +3966,15 @@ function{*} Attrib(argv[argc])
             }
 
          /* Pass 2: produce values (queries and assigned set values) */
+         /* descriptors are read under each file's lock below */
+         curf = argv[0];
          for (i = 1; i < argc; i++) {
             if (is:null(argv[i]))
                continue;
             if (is:file(argv[i])) {
                if (!(BlkD(argv[i],File)->status & Fs_Socket))
                   runerr(174, argv[i]);
-               status = BlkD(argv[i],File)->status;
-#if HAVE_LIBSSL
-               if (status & Fs_Encrypt)
-                  s = SSL_get_fd(BlkD(argv[i],File)->fd.ssl);
-               else
-#endif                                  /* HAVE_LIBSSL */
-                  s = BlkD(argv[i],File)->fd.fd;
+               curf = argv[i];
                continue;
                }
             if (!cnv:tmp_string(argv[i], sbuf))
@@ -3825,20 +3985,83 @@ function{*} Attrib(argv[argc])
             for (eq = p; eq < end; eq++)
                if (*eq == '=') break;
 
-            /* Query form moved to f["name"]; Attrib() is setters only. */
-            if (eq >= end)
+            /* Attrib(f, "ttl") produces what f["ttl"] does */
+            if (eq >= end) {
+               char nbuf[32];
+               int prc;
+               if (StrLen(sbuf) >= (word)sizeof(nbuf))
+                  runerr(1310, argv[i]);
+               memcpy(nbuf, p, StrLen(sbuf));
+               nbuf[StrLen(sbuf)] = '\0';
+               if (strcasecmp(nbuf, "kind") == 0) {
+                  if (BlkD(curf,File)->status == 0)
+                     runerr(174, curf);
+#if HAVE_LIBSSL
+                  if (BlkD(curf,File)->status & Fs_Encrypt)
+                     suspend C_string "tls";
+                  else
+#endif                                  /* HAVE_LIBSSL */
+                     suspend C_string "socket";
+                  continue;
+                  }
+#ifdef Concurrent
+               MUTEX_LOCKID_CONTROLLED(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+               if ((s = attrib_sock_fd(&curf, &status)) < 0) {
+#ifdef Concurrent
+                  MUTEX_UNLOCKID(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+                  fail;
+                  }
+#if HAVE_LIBSSL
+               if ((status & Fs_Encrypt) && tls_peek_is_field(nbuf))
+                  prc = tls_peek(BlkD(curf,File), nbuf, &ans);
+               else
+#endif                                  /* HAVE_LIBSSL */
+                  prc = sock_peek(s, nbuf, &ans);
+#ifdef Concurrent
+               MUTEX_UNLOCKID(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+               if (prc == FILEPEEK_ERR) {
+#if HAVE_LIBSSL
+                  if (status & Fs_Encrypt)
+                     runerr(1326, argv[i]);
+#endif                                  /* HAVE_LIBSSL */
+                  runerr(1310, argv[i]);
+                  }
+               if (prc == FILEPEEK_OK)
+                  suspend ans;
                continue;
+               }
 
             {
             long nlen = (eq < end) ? (eq - p) : StrLen(sbuf);
-            switch (sattrib(s, p, nlen, &ans, abuf)) {
+            int arc;
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+            /* a collection while waiting for the lock may move the string */
+            p = StrLoc(sbuf);
+            eq = p + nlen;
+            end = p + StrLen(sbuf);
+            if ((s = attrib_sock_fd(&curf, &status)) < 0) {
+#ifdef Concurrent
+               MUTEX_UNLOCKID(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+               fail;
+               }
+            arc = sattrib(s, p, nlen, &ans, abuf);
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(curf,File)->mutexid);
+#endif                                  /* Concurrent */
+            switch (arc) {
             case Failed:
                /*
                 * join/leave/source are set-only; after a successful
                 * assignment, produce the assigned value.
                 */
-               if (eq < end) {
-                  MakeStr(eq + 1, end - (eq + 1), &ans);
+               if (nlen < StrLen(sbuf)) {
+                  MakeStr(StrLoc(sbuf) + nlen + 1, StrLen(sbuf) - nlen - 1, &ans);
                   Protect(StrLoc(ans) = alcstr(StrLoc(ans), StrLen(ans)),
                           runerr(0));
                   suspend ans;

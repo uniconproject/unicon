@@ -567,6 +567,18 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
    any_typ = Vcall(alc_set(n_rttyp));
 
    /*
+    * The run-time system fills in the records of posix.icn (stat(),
+    *  receive() and the like); the program never stores into them.
+    *  Their fields may hold any value.
+    */
+   if (do_typinfer)
+      for (rec = rec_lst; rec != NULL; rec = rec->next)
+         if (strncmp(rec->name, "posix_", 6) == 0)
+            for (i = 0; i < rec->nfields; ++i)
+               Vpp(MrgTyp(n_icntyp, any_typ,
+                          fld_stor->types[rec->frst_fld + i]));
+
+   /*
     *  Initialize stores and return values for procedures. Also initialize
     *   flag indicating whether the procedure can be executed.
     */

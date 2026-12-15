@@ -1085,6 +1085,46 @@ makes \texttt{open()} fail with error 1322.
 Mode \texttt{"ne-"} or \texttt{verifyPeer=no} skips peer certificate
 verification, the name check included. \texttt{keypass=} unlocks an encrypted private key.
 
+A client waits at most 30 seconds for the handshake, as a server does
+for each one it accepts. A leading integer or
+\texttt{timeout=\textit{ms}} sets both the connect limit and the
+handshake limit; a handshake that runs past it fails with error 1327.
+A DTLS server binds its cookies to the client's address, so a client
+must finish its handshake from the address it started from.
+
+A \texttt{cert=} file may hold the server's certificate followed by the
+intermediate certificates; the server sends the whole chain.
+\texttt{ca=} names a file and \texttt{caDir=} a directory of trusted
+certificates; with OpenSSL 1.1.1 or later, \texttt{caStore=} names an
+OpenSSL store URI, such as \texttt{org.openssl.winstore:} on Windows
+(OpenSSL 3.2 or later).
+
+\texttt{select()} and \texttt{ready()} count input that the TLS
+library has already decrypted and buffered, so a record that arrived
+along with an earlier one is not left waiting for more network data.
+
+A protocol that starts in the clear and switches to TLS (STARTTLS) opens
+a TLS file on the connected socket. \texttt{open(s, "e", \ldots)} starts
+the client side and \texttt{open(s, "ea", \ldots)} the server side; both
+take the usual TLS attributes, and the new file takes the connection
+over from \texttt{s}, which can no longer be read or written.
+
+\iconcode{
+\>   c := open("mail.example:587", "n") {\textbar} stop(\&errortext) \\
+\>   write(c, "STARTTLS"); read(c) \\
+\>   t := open(c, "e") {\textbar} stop(\&errortext) \\
+\>   write(t, "EHLO client.example")
+}
+
+A TLS socket answers the socket fields as well as its own:
+\texttt{t["rcvbuf"]} reads the receive buffer size and
+\texttt{t["version"]} the TLS version. \texttt{f["kind"]} tells the
+kinds of handle apart: \texttt{"socket"}, \texttt{"tls"},
+\texttt{"crypto"}, \texttt{"ssh"} or \texttt{"sftp"}. On a socket,
+\texttt{Attrib(f, "\textit{name}")} with no value reads a field, and
+\texttt{Attrib(f, "\textit{name}=\textit{value}")} sets one.
+Attribute names match in any case.
+
 \subsection*{Secure Shell (SSH)}
 
 When Unicon is built with \texttt{libssh}, mode \texttt{"h"} opens an
@@ -1101,8 +1141,7 @@ procedure main() \\
 \>   s := open("user@router.example", "hc", "key=~/.ssh/id\_rsa", \\
 \>\>\>\>"cmd=show version") {\textbar} stop(\&errortext) \\
 \>   while write(read(s)) \\
-\>   write("exit status: ", s["exitstatus"]) \\
-\>   close(s) \\
+\>   write("exit status: ", close(s)) \\
 end
 }
 
@@ -1133,6 +1172,27 @@ display CRLF mapping. \texttt{channel=no} opens an authenticated session with no
 mode \texttt{"hc"} or \texttt{cmd=} fails. The default port is 22 when \texttt{:port} is
 omitted.
 
+\texttt{close()} of a command channel sends end of file, waits up to
+five seconds for the remote command to finish, and produces its exit
+status, or $-1$ if the server sends none; \texttt{c["exitstatus"]}
+reads the status while the channel is still open. A shell does not end
+on end of file, so \texttt{close()} of a shell channel produces $-1$ at
+once unless the shell has already ended. \texttt{read()} on a session
+opened with \texttt{channel=no} is error 212, since it has no stream to
+read. \texttt{timeout=\textit{ms}}, like a leading integer, limits the
+connect; given both, \texttt{timeout=} is used. \texttt{Attrib(c, "cols=\textit{n}", "rows=\textit{n}")}
+resizes the PTY of an interactive channel, for example after the local
+window changes size; a size outside 1 to 10000 is an error.
+
+A crypto handle that holds a PEM private key OpenSSL loads, such as
+an RSA or ECDSA key, may stand in for \texttt{key=}, so a key loaded
+once with \texttt{open(\textit{path}, "e")} serves both TLS and SSH:
+
+\iconcode{
+\>   k := open("id\_ecdsa.pem", "e") {\textbar} stop(\&errortext) \\
+\>   s := open("user@host", "hc", k, "cmd=uptime")
+}
+
 A second \texttt{open(s, ...)} on an existing SSH file opens another
 channel or SFTP handle on the same session (no new handshake). The
 second argument is a mode string: \texttt{"hc"} for an extra
@@ -1160,7 +1220,12 @@ method names; \texttt{s["kex"]} is the key-exchange algorithm.
 SFTP uses the same session. Mode \texttt{"hs"} with
 \texttt{path=} transfers a remote file (or lists a remote directory,
 with the same auto-detect behavior as a local directory open).
-\texttt{reads}/\texttt{writes} transfer raw bytes.
+\texttt{reads}/\texttt{writes} transfer raw bytes, and
+\texttt{seek()} and \texttt{where()} move and report the position in
+a remote file. Given a host instead of a session, mode \texttt{"hs"}
+opens the session and the file in one call, taking the session
+attributes along with \texttt{path=}; closing the file closes that
+session too.
 \texttt{stat(s, path)}, \texttt{remove(s, path)}, and
 \texttt{rename(s, from, to)} extend the usual builtins with a leading
 SSH session argument.
@@ -1228,7 +1293,19 @@ Symmetric encrypt/decrypt defaults to \texttt{aes-256-gcm}. With no
 ciphertext; an explicit \texttt{iv=} omits that prefix. Package
 \texttt{crypto} (Unicon class library) supplies \texttt{hexencode}~/
 \texttt{hexbytes}, \texttt{hexdecode}, and base64 helpers for dumping
-binary digests and keys.
+binary digests and keys, and one-shot procedures for short messages:
+\texttt{hash(s, alg)}, \texttt{hmac(key, s, alg)},
+\texttt{sign(key, s, alg)}, \texttt{verify(key, s, sig, alg)},
+\texttt{encrypt(key, s, cipher)} and \texttt{decrypt(key, s, cipher)}.
+Each opens a handle, writes \texttt{s}, reads the result and closes
+the handle. A key is a handle, or a string: raw key bytes for
+\texttt{hmac}, \texttt{encrypt} and \texttt{decrypt}, or the name of a
+PEM file for \texttt{sign} and \texttt{verify}.
+
+\iconcode{
+\>   write(hexencode(hash("abc"))) \\
+\>   c := encrypt(k, "attack at dawn"); p := decrypt(k, c)
+}
 
 Modes \texttt{"we"} and \texttt{"re"} apply the same operations to a
 named file: writes encrypt (finalized on \texttt{close()}), reads
@@ -1263,8 +1340,8 @@ Subject Alternative Names.
 Useful attributes include \texttt{op=} (\texttt{hash}, \texttt{hmac},
 \texttt{sign}, \texttt{verify}, \texttt{encrypt}, \texttt{decrypt}),
 \texttt{alg=} (digest name), \texttt{cipher=}, \texttt{iv=},
-\texttt{sig=} (for verify), and \texttt{keypass=} (key-file passphrase;
-\texttt{password=} is an alias). Mode \texttt{"ne-"} is the same as
+\texttt{sig=} (for verify), and \texttt{keypass=} (key-file
+passphrase). Mode \texttt{"ne-"} is the same as
 \texttt{verifyPeer=no}. \texttt{Attrib()} may change them only in
 the idle window between operations; a change while a digest or cipher
 is in flight fails. \texttt{h["type"]} reports the material
@@ -1277,6 +1354,8 @@ sign handle, \texttt{h["hash"]} peeks
 the current digest, MAC, or signature without finalizing. On encrypt/decrypt,
 \texttt{h["iv"]} peeks the IV that was set or generated.
 \texttt{key(h)} generates answerable field names.
+\texttt{image(h)} names a handle by its role or operation, such as
+\texttt{file(sha256)} or \texttt{file(symkey)}, never by the key bytes.
 
 \section{Messaging Facilities}
 

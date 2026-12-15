@@ -64,8 +64,15 @@ function{0,1} close(f)
       int status = BlkD(f,File)->status;
       CURTSTATE();
 
-      /* An ODBC connection or statement has neither flag. */
+      /*
+       * An ODBC connection or statement has neither flag; nor has an SSH
+       * session without a channel, which still has to be closed below.
+       */
+#if HAVE_LIBSSH
+      if ((status & (Fs_Read|Fs_Write|FsNoStream_ODBC|Fs_SSH)) == 0) return f;
+#else
       if ((status & (Fs_Read|Fs_Write|FsNoStream_ODBC)) == 0) return f;
+#endif
 
       /*
        * Close f, using fclose, pclose, closedir, or wclose as appropriate.
@@ -103,17 +110,38 @@ function{0,1} close(f)
        * libssh objects.  Cascade-close of a session invalidates children.
        */
       if (status & Fs_SSH) {
+         struct SSHfile *sf;
+         C_integer xstatus = 0;
 #ifdef Concurrent
          MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
-         ssh_close_file(BlkD(f,File)->fd.sshf);
+         sf = BlkD(f,File)->fd.sshf;
+         /*
+          * Like close() of a pipe, close() of a command channel produces
+          * its exit status: send EOF and wait for the status, up to
+          * SSH_CLOSE_WAIT ms; -1 if it does not come.  A shell does not
+          * end on EOF, so close() of a shell channel waits only when the
+          * remote side has already ended the channel.
+          */
+         if (sf != NULL && sf->chan != NULL && !sf->closed) {
+            if (!sf->exit_seen && (!sf->shell || sf->eof_seen)) {
+               ssh_channel_send_eof(sf->chan);
+               DEC_NARTHREADS;
+               (void)ssh_pump_timed(sf, SSH_CLOSE_WAIT, SSH_WANT_EXIT);
+               INC_NARTHREADS_CONTROLLED;
+               }
+            xstatus = sf->exit_seen ? sf->exit_status : -1;
+            }
+         else if (sf != NULL && sf->exit_seen)
+            xstatus = sf->exit_status;
+         ssh_close_file(sf);
          BlkLoc(f)->File.fd.sshf = NULL;
          BlkLoc(f)->File.status = 0;
          BlkLoc(f)->File.sock_gen = 0;
 #ifdef Concurrent
          MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
-         return C_integer 0;
+         return C_integer xstatus;
          }
 #endif                                  /* HAVE_LIBSSH */
       /*
@@ -350,7 +378,51 @@ function{0,1} getenv(s)
 end
 
 
-#if defined(Graphics) || defined(Messaging) || defined(ISQL) || defined(Dbm)
+/*
+ * open_mode_letters_ok() - for sockets, SSH and crypto handles, check
+ *  that every letter of the mode means something for that kind of file.
+ *  Ordinary files are not checked here.
+ */
+int open_mode_letters_ok(char *m, word len, int status, int sftp)
+{
+   char *allowed;
+   word i;
+   int c;
+
+#ifdef PosixFns
+   if (status & Fs_Socket) {
+      /* "nl" listens; TLS starts only on an accepted connection. */
+      allowed = (status & Fs_Listen) ? "nlu46" : "naure46-";
+      }
+   else
+#endif                                  /* PosixFns */
+#if HAVE_LIBSSH
+   if (status & Fs_SSH)
+      allowed = sftp ? "hsrwab-" : "hc-";
+   else
+#endif                                  /* HAVE_LIBSSH */
+#if HAVE_LIBSSL
+   if (status & Fs_Encrypt) {
+      /* "e", "er", "eh": handles; "re", "we", ...: file transforms */
+      if (status & (Fs_Read|Fs_Write|Fs_Append|Fs_Create))
+         allowed = "erwabct";
+      else
+         allowed = "erh";
+      }
+   else
+#endif                                  /* HAVE_LIBSSL */
+      return 1;
+
+   for (i = 0; i < len; i++) {
+      c = tolower((unsigned char)m[i]);
+      if (strchr(allowed, c) == NULL)
+         return 0;
+      }
+   return 1;
+}
+
+#if defined(Graphics) || defined(Messaging) || defined(ISQL) || defined(Dbm) || HAVE_LIBSSL || HAVE_LIBSSH || defined(PosixFns)
+#define OpenAttrs 1
 "open(s1, s2, ...) - open file named s1 with options s2"
 " and attributes given in trailing arguments."
 function{0,1} open(fname, spec, attr[n])
@@ -386,13 +458,159 @@ function{0,1} open(fname, spec)
 #endif                                  /* HAVE_LIBSSH */
          struct b_file *cfl;
 
+         if (BlkD(fname,File)->status == 0)
+            runerr(174, fname);           /* a closed file */
+
+#if HAVE_LIBSSL && defined(PosixFns)
+         /*
+          * TLS on a connected TCP socket (STARTTLS): open(sock, "e")
+          * starts the client side, open(sock, "ea") the server side; "-"
+          * skips verification.  The attributes are the TLS ones open()
+          * takes, after an optional handshake time limit.  The new file
+          * takes over the connection and the plain file is closed.  The
+          * plain file stays open if the context cannot be made; a failed
+          * handshake closes the connection.
+          */
+         if ((BlkD(fname,File)->status & Fs_Socket) &&
+#if HAVE_LIBSSH
+             !(BlkD(fname,File)->status & Fs_SSH) &&
+#endif                                  /* HAVE_LIBSSH */
+             !(BlkD(fname,File)->status & Fs_Crypto)) {
+            tended struct descrip ms, sname;
+            SSL_CTX *tctx;
+            SSL *tssl;
+            int tserver = 0, tverify = 1, have_e = 0, tfd, err, stype, ost;
+            unsigned int olen;
+            C_integer hs = TLS_HANDSHAKE_LIMIT;
+            word k, a;
+            struct b_file *tfl;
+
+            if (is:null(spec) || !cnv:tmp_string(spec, ms))
+               runerr(103, spec);
+            for (k = 0; k < StrLen(ms); k++) {
+               switch (StrLoc(ms)[k]) {
+                  case 'e': case 'E': have_e = 1; break;
+                  case 'a': case 'A': tserver = 1; break;
+                  case '-': tverify = 0; break;
+                  default: runerr(209, spec);
+                  }
+               }
+            ost = BlkD(fname,File)->status;
+            if (!have_e || (ost & (Fs_Encrypt|Fs_Listen)))
+               runerr(209, spec);
+            if (!(ost & Fs_Read))
+               runerr(212, fname);
+            tfd = BlkD(fname,File)->fd.fd;
+            olen = sizeof(stype);
+            if (getsockopt(tfd, SOL_SOCKET, SO_TYPE, (char *)&stype,
+                           &olen) < 0 || stype != SOCK_STREAM)
+               runerr(209, spec);       /* DTLS needs its own open() */
+
+            for (a = 0; a < n; a++) {
+               tended struct descrip as;
+               char nbuf[32];
+               if (is:null(attr[a]) || is:file(attr[a])) continue;
+               if (a == 0 && cnv:C_integer(attr[a], hs)) continue;
+               if (!cnv:string(attr[a], as)) runerr(103, attr[a]);
+               for (k = 0; k < StrLen(as) && StrLoc(as)[k] != '='; k++)
+                  ;
+               if (k >= StrLen(as) || k >= (word)sizeof(nbuf)) {
+                  set_errortext(1302); fail;
+                  }
+               memcpy(nbuf, StrLoc(as), k);
+               nbuf[k] = '\0';
+               if (!is_ssl_attr(nbuf) && strcasecmp(nbuf, "timeout") != 0) {
+                  set_errortext_with_val(1302, nbuf); fail;
+                  }
+               }
+            if (open_timeout_attr(attr, n, &hs, 1310) < 0)
+               fail;
+            /* plain bytes a read() kept would be lost under TLS */
+            if (sock_pend_has(tfd)) {
+               set_errortext_with_val(1325, "unread plain input");
+               fail;
+               }
+
+            tctx = create_ssl_context(attr, n,
+                                      tserver ? TLS_SERVER : TLS_CLIENT,
+                                      tverify);
+            if (tctx == NULL)
+               fail;                    /* &errortext is set */
+            tssl = SSL_new(tctx);
+            if (tssl == NULL) {
+               set_ssl_context_errortext(0, NULL);
+               SSL_CTX_free(tctx);
+               fail;
+               }
+            if (!tserver) {
+               char hbuf[256];
+               word hl = StrLen(BlkD(fname,File)->fname);
+               if (hl >= (word)sizeof(hbuf)) hl = sizeof(hbuf) - 1;
+               memcpy(hbuf, StrLoc(BlkD(fname,File)->fname), hl);
+               hbuf[hl] = '\0';
+               tls_set_servername(tssl, hbuf);
+               if (!tls_set_verify_host(tssl, hbuf)) {
+                  set_ssl_context_errortext(0, NULL);
+                  SSL_free(tssl);
+                  SSL_CTX_free(tctx);
+                  fail;
+                  }
+               }
+
+            /* take the connection over from the plain file */
+#ifdef Concurrent
+            MUTEX_LOCKID_CONTROLLED(BlkD(fname,File)->mutexid);
+#endif                                  /* Concurrent */
+            if (BlkD(fname,File)->status != ost) {
+#ifdef Concurrent
+               MUTEX_UNLOCKID(BlkD(fname,File)->mutexid);
+#endif                                  /* Concurrent */
+               SSL_free(tssl);
+               SSL_CTX_free(tctx);
+               runerr(212, fname);
+               }
+            BlkLoc(fname)->File.status = 0;
+            BlkLoc(fname)->File.sock_gen = 0;
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(fname,File)->mutexid);
+#endif                                  /* Concurrent */
+
+            SSL_set_fd(tssl, tfd);
+            DEC_NARTHREADS;
+            err = ossl_handshake(tssl, tserver,
+                                 (hs > 2147483647) ? 2147483647 : (long)hs);
+            INC_NARTHREADS_CONTROLLED;
+            if (err < 1) {
+               if (err == -2)
+                  set_errortext(1327);
+               else
+                  set_ssl_handshake_errortext(tssl, err);
+               SSL_free(tssl);
+               SSL_CTX_free(tctx);
+               if (sock_purge(tfd))
+                  sock_close(tfd);
+               fail;
+               }
+
+            sname = BlkD(fname,File)->fname;
+            Protect(tfl = alcfile(0, Fs_Socket|Fs_Read|Fs_Write|Fs_Encrypt|
+                                  (ost & Fs_Unbuf), &sname), runerr(0));
+            tfl->fd.ssl = tssl;
+#ifdef Concurrent
+            tfl->mutexid = sock_shared_mutex(tfd, tfl->mutexid);
+#endif                                  /* Concurrent */
+            tfl->sock_gen = sock_file_gen();
+            return file(tfl);
+            }
+#endif                                  /* HAVE_LIBSSL && PosixFns */
+
 #if HAVE_LIBSSL
          /*
           * Crypto: open(material_handle, mode, attrs...).  Mode must
           * contain 'e'; op= selects the operation.
           */
          if (BlkD(fname,File)->status & Fs_Crypto) {
-            struct CryptoFile *cf, *src;
+            struct CryptoFile *cf;
             tended struct descrip cfname;
             int crypto_op = CRYPTO_OP_MATERIAL;
             int status = 0;
@@ -414,6 +632,8 @@ function{0,1} open(fname, spec)
                      if (status & Fs_Encrypt)
                         crypto_op = CRYPTO_OP_HASH;
                      break;
+                  default:
+                     runerr(209, spec);
                   }
                }
             if (!(status & Fs_Crypto))
@@ -429,10 +649,14 @@ function{0,1} open(fname, spec)
                word eq, vlen;
                char *v;
                if (is:null(attr[a]) || is:file(attr[a])) continue;
-               if (!cnv:string(attr[a], as)) continue;
+               if (!cnv:string(attr[a], as)) {
+                  cryptofile_free(cf); runerr(103, attr[a]);
+                  }
                for (eq = 0; eq < StrLen(as); eq++)
                   if (StrLoc(as)[eq] == '=') break;
-               if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) continue;
+               if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) {
+                  cryptofile_free(cf); set_errortext(1302); fail;
+                  }
                memcpy(nbuf, StrLoc(as), eq);
                nbuf[eq] = '\0';
                v = StrLoc(as) + eq + 1;
@@ -448,24 +672,28 @@ function{0,1} open(fname, spec)
                fail;
                }
 
-            src = BlkD(fname,File)->fd.cf;
-            if (src == NULL) { cryptofile_free(cf); set_errortext(1312); fail; }
-            if ((rc = crypto_borrow(cf, src)) != 0) {
+            if ((rc = crypto_borrow_handle(cf, &fname)) != 0) {
                cryptofile_free(cf); set_errortext(rc); fail;
                }
 
             for (a = 0; a < n; a++) {
                if (is:null(attr[a]) || !is:file(attr[a])) continue;
-               if (!(BlkD(attr[a],File)->status & Fs_Crypto)) {
-                  cryptofile_free(cf); set_errortext(1312); fail;
-                  }
-               if ((rc = crypto_borrow(cf, BlkD(attr[a],File)->fd.cf)) != 0) {
+               if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                   cryptofile_free(cf); set_errortext(rc); fail;
                   }
                }
+            if ((rc = crypto_check_material(cf)) != 0) {
+               cryptofile_free(cf); set_errortext(rc); fail;
+               }
 
             status |= Fs_Read | Fs_Write;
-            cfname = BlkD(fname,File)->fname;
+            {
+               /* image() names an operation handle by its operation */
+               char *hn = crypto_handle_name(cf);
+               Protect(StrLoc(cfname) = alcstr(hn, (word)strlen(hn)),
+                       { cryptofile_free(cf); runerr(0); });
+               StrLen(cfname) = strlen(hn);
+            }
             Protect(cfl = alcfile(NULL, status, &cfname), runerr(0));
             cfl->fd.cf = cf;
             return file(cfl);
@@ -637,12 +865,13 @@ function{0,1} open(fname, spec)
       tended struct b_list *hp;
 #endif                                  /* Graphics */
 
+      int do_verify = 1;
 #ifdef Messaging
       int is_shortreq = 0;
-      int do_verify = 1;
 #endif                                  /* Messaging */
 #if HAVE_LIBSSH
       int ssh_cmd = 0, ssh_sftp = 0;
+      int read_default = 0;             /* no access letter in spec */
 #endif                                  /* HAVE_LIBSSH */
 
 /*
@@ -706,8 +935,11 @@ Deliberate Syntax Error
             case 'E':
 #if HAVE_LIBSSL
                status |= Fs_Encrypt;
-#endif                                  /* HAVE_LIBSSL */
                continue;
+#else                                   /* HAVE_LIBSSL */
+               set_errortext(1045);
+               fail;
+#endif                                  /* HAVE_LIBSSL */
             case 'h':
             case 'H':
 #if HAVE_LIBSSL
@@ -720,8 +952,11 @@ Deliberate Syntax Error
 #endif                                  /* HAVE_LIBSSL */
 #if HAVE_LIBSSH
                status |= Fs_SSH;
-#endif                                  /* HAVE_LIBSSH */
                continue;
+#else                                   /* HAVE_LIBSSH */
+               set_errortext(1045);
+               fail;
+#endif                                  /* HAVE_LIBSSH */
             case 'a':
             case 'A':
                status |= Fs_Write|Fs_Append;
@@ -933,6 +1168,15 @@ Deliberate Syntax Error
             }
          }
 
+      if (!open_mode_letters_ok(StrLoc(spec), StrLen(spec), status,
+#if HAVE_LIBSSH
+                                ssh_sftp
+#else                                   /* HAVE_LIBSSH */
+                                0
+#endif                                  /* HAVE_LIBSSH */
+                                ))
+         runerr(209, spec);
+
 #if HAVE_LIBSSL
       /*
        * Pure crypto modes ("e" / "er" / "eh"): Fs_Encrypt without a
@@ -1053,8 +1297,12 @@ Deliberate Syntax Error
       if (!(status & Fs_ODBC))
 #endif                                  /* ISQL */
 
-      if ((status & (Fs_Read|Fs_Write)) == 0)   /* default: read only */
+      if ((status & (Fs_Read|Fs_Write)) == 0) { /* default: read only */
          status |= Fs_Read;
+#if HAVE_LIBSSH
+         read_default = 1;
+#endif                                  /* HAVE_LIBSSH */
+         }
       if (status & Fs_Create)
          mode[0] = 'w';
       else if (status & Fs_Append)
@@ -1130,13 +1378,17 @@ Deliberate Syntax Error
                word eq, vlen;
                char *v;
                if (is:null(attr[a]) || is:file(attr[a])) continue;
-               if (!cnv:string(attr[a], as)) continue;
+               if (!cnv:string(attr[a], as)) {
+                  cryptofile_free(cf); runerr(103, attr[a]);
+                  }
                for (eq = 0; eq < StrLen(as); eq++)
                   if (StrLoc(as)[eq] == '=') break;
-               if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) continue;
+               if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) {
+                  cryptofile_free(cf); set_errortext(1302); fail;
+                  }
                memcpy(nbuf, StrLoc(as), eq);
                nbuf[eq] = '\0';
-               if (strcmp(nbuf, "key") == 0) continue;
+               if (strcasecmp(nbuf, "key") == 0) continue;
                v = StrLoc(as) + eq + 1;
                vlen = StrLen(as) - eq - 1;
                if ((rc = crypto_setattr(cf, nbuf, v, vlen)) != 0) {
@@ -1156,7 +1408,7 @@ Deliberate Syntax Error
                if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) continue;
                memcpy(nbuf, StrLoc(as), eq);
                nbuf[eq] = '\0';
-               if (strcmp(nbuf, "key") != 0) continue;
+               if (strcasecmp(nbuf, "key") != 0) continue;
                v = StrLoc(as) + eq + 1;
                vlen = StrLen(as) - eq - 1;
                if ((rc = crypto_setattr(cf, nbuf, v, vlen)) != 0) {
@@ -1165,10 +1417,7 @@ Deliberate Syntax Error
                }
             for (a = 0; a < n; a++) {
                if (is:null(attr[a]) || !is:file(attr[a])) continue;
-               if (!(BlkD(attr[a],File)->status & Fs_Crypto)) {
-                  cryptofile_free(cf); set_errortext(1312); fail;
-                  }
-               if ((rc = crypto_borrow(cf, BlkD(attr[a],File)->fd.cf)) != 0) {
+               if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                   cryptofile_free(cf); set_errortext(rc); fail;
                   }
                }
@@ -1239,15 +1488,22 @@ Deliberate Syntax Error
                word eq, vlen;
                char *v;
                if (is:null(attr[a]) || is:file(attr[a])) continue;
-               if (!cnv:string(attr[a], as)) continue;
+               if (!cnv:string(attr[a], as)) {
+                  cryptofile_free(cf); runerr(103, attr[a]);
+                  }
                for (eq = 0; eq < StrLen(as); eq++)
                   if (StrLoc(as)[eq] == '=') break;
-               if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) continue;
+               if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) {
+                  cryptofile_free(cf); set_errortext(1302); fail;
+                  }
                memcpy(nbuf, StrLoc(as), eq);
                nbuf[eq] = '\0';
                v = StrLoc(as) + eq + 1;
                vlen = StrLen(as) - eq - 1;
-               if (strcmp(nbuf, "alg") == 0) continue;
+               /* the target names the algorithm; alg= would be a second one */
+               if (strcasecmp(nbuf, "alg") == 0) {
+                  cryptofile_free(cf); set_errortext(1302); fail;
+                  }
                if ((rc = crypto_setattr(cf, nbuf, v, vlen)) != 0) {
                   cryptofile_free(cf); set_errortext(rc); fail;
                   }
@@ -1259,10 +1515,26 @@ Deliberate Syntax Error
                tended char *tmps;
                if (is:null(attr[a]) || is:file(attr[a])) continue;
                if (!cnv:C_string(attr[a], tmps)) continue;
-               if (strncmp(tmps, "op=", 3) == 0) { have_op = 1; break; }
+               if (strncasecmp(tmps, "op=", 3) == 0) { have_op = 1; break; }
                }
 
             if (!have_op) {
+               /* a material handle takes only keypass= and type= */
+               for (a = 0; a < n; a++) {
+                  tended char *tmps;
+                  char *eqp;
+                  if (is:null(attr[a])) continue;
+                  if (is:file(attr[a])) {
+                     set_errortext(1302); fail;
+                     }
+                  if (!cnv:C_string(attr[a], tmps)) runerr(103, attr[a]);
+                  eqp = strchr(tmps, '=');
+                  if (eqp == NULL ||
+                      !((eqp - tmps == 7 && strncasecmp(tmps, "keypass", 7) == 0) ||
+                        (eqp - tmps == 4 && strncasecmp(tmps, "type", 4) == 0))) {
+                     set_errortext(1302); fail;
+                     }
+                  }
                cf = crypto_open_material(&fname, crypto_raw, attr, n, &rc);
                if (cf == NULL) { set_errortext(rc); fail; }
                }
@@ -1277,10 +1549,14 @@ Deliberate Syntax Error
                   word eq, vlen;
                   char *v;
                   if (is:null(attr[a]) || is:file(attr[a])) continue;
-                  if (!cnv:string(attr[a], as)) continue;
+                  if (!cnv:string(attr[a], as)) {
+                     cryptofile_free(cf); runerr(103, attr[a]);
+                     }
                   for (eq = 0; eq < StrLen(as); eq++)
                      if (StrLoc(as)[eq] == '=') break;
-                  if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) continue;
+                  if (eq >= StrLen(as) || eq >= (word)sizeof(nbuf)) {
+                     cryptofile_free(cf); set_errortext(1302); fail;
+                     }
                   memcpy(nbuf, StrLoc(as), eq);
                   nbuf[eq] = '\0';
                   v = StrLoc(as) + eq + 1;
@@ -1304,18 +1580,32 @@ Deliberate Syntax Error
 
                for (a = 0; a < n; a++) {
                   if (is:null(attr[a]) || !is:file(attr[a])) continue;
-                  if (!(BlkD(attr[a],File)->status & Fs_Crypto)) {
-                     cryptofile_free(cf); set_errortext(1312); fail;
-                     }
-                  if ((rc = crypto_borrow(cf, BlkD(attr[a],File)->fd.cf)) != 0) {
+                  if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                      cryptofile_free(cf); set_errortext(rc); fail;
                      }
+                  }
+               if ((rc = crypto_check_material(cf)) != 0) {
+                  cryptofile_free(cf); set_errortext(rc); fail;
                   }
                }
             }
 
-         StrLen(filename) = strlen(fnamestr);
-         StrLoc(filename) = fnamestr;
+         /*
+          * image() names a handle by its role or operation when the
+          * target was raw key bytes or the handle is an operation, so
+          * the key never shows; a key file keeps its name.
+          */
+         if (crypto_raw ||
+             (cf->op != CRYPTO_OP_MATERIAL && cf->op != CRYPTO_OP_HASH)) {
+            char *hn = crypto_handle_name(cf);
+            Protect(StrLoc(filename) = alcstr(hn, (word)strlen(hn)),
+                    runerr(0));
+            StrLen(filename) = strlen(hn);
+            }
+         else {
+            StrLen(filename) = strlen(fnamestr);
+            StrLoc(filename) = fnamestr;
+            }
          Protect(fl = alcfile(NULL, status, &filename), runerr(0));
          fl->fd.cf = cf;
          return file(fl);
@@ -1663,6 +1953,7 @@ Deliberate Syntax Error
       {
 #if HAVE_LIBSSL
         SSL *ssl;
+        SSL_CTX *ctx = NULL;
 #endif                                  /* HAVE_LIBSSL */
 #if HAVE_LIBSSH
          if (status & Fs_SSH) {
@@ -1689,7 +1980,11 @@ Deliberate Syntax Error
                /*
                 * Access can live in spec ("hsw") or in a trailing
                 * mode-only token: open(host, "hs", "path=...", "w").
+                * A token's access replaces the default read, so "w"
+                * alone truncates the file rather than open it for
+                * reading and writing.
                 */
+               word tacc = 0;
                for (ai = 0; ai < n; ai++) {
                   if (is:null(attr[ai]) || !cnv:tmp_string(attr[ai], filename))
                      continue;
@@ -1700,13 +1995,16 @@ Deliberate Syntax Error
                      continue;
                   for (k = 0; k < StrLen(filename); k++) {
                      switch (StrLoc(filename)[k]) {
-                        case 'r': case 'R': status |= Fs_Read; break;
-                        case 'w': case 'W': status |= Fs_Write; break;
-                        case 'a': case 'A': status |= Fs_Write|Fs_Append; break;
-                        case 'b': case 'B': status |= Fs_Read|Fs_Write; break;
+                        case 'r': case 'R': tacc |= Fs_Read; break;
+                        case 'w': case 'W': tacc |= Fs_Write; break;
+                        case 'a': case 'A': tacc |= Fs_Write|Fs_Append; break;
+                        case 'b': case 'B': tacc |= Fs_Read|Fs_Write; break;
                         }
                      }
                   }
+               if (tacc != 0 && read_default)
+                  status &= ~Fs_Read;
+               status |= tacc;
                sftpf = create_sftp_file(sshf, attr, n, status, &isdir, 1);
                if (sftpf == NULL) {
                   ssh_close_file(sshf);
@@ -1723,6 +2021,8 @@ Deliberate Syntax Error
                }
             else if (sshf->chan != NULL)
                status |= Fs_Socket | Fs_Read | Fs_Write;
+            else
+               status = Fs_SSH;  /* no channel: read and write are errors */
             StrLen(filename) = strlen(fnamestr);
             StrLoc(filename) = fnamestr;
             Protect(fl = alcfile(0, status, &filename), runerr(0));
@@ -1749,9 +2049,56 @@ Deliberate Syntax Error
 #endif                                  /* HAVE_LIBSSL */
 ))
                runerr(209, spec);
-            if (status & Fs_Append) {
 #if HAVE_LIBSSL
-               SSL_CTX *ctx;
+            if ((status & Fs_Encrypt) && sock_type == SOCK_T_RAW)
+               runerr(209, spec);       /* no TLS over raw IP */
+            if (!(status & Fs_Encrypt)) {
+               /* TLS attributes on a plain socket would do nothing */
+               word ai, k;
+               char nbuf[32];
+               for (ai = 0; ai < n; ai++) {
+                  tended struct descrip as;
+                  if (is:null(attr[ai]) || !is:string(attr[ai])) continue;
+                  as = attr[ai];
+                  for (k = 0; k < StrLen(as) && StrLoc(as)[k] != '='; k++)
+                     ;
+                  if (k >= StrLen(as) || k >= (word)sizeof(nbuf)) continue;
+                  memcpy(nbuf, StrLoc(as), k);
+                  nbuf[k] = '\0';
+                  if (is_ssl_attr(nbuf)) {
+                     set_errortext_with_val(1310, nbuf);
+                     fail;
+                     }
+                  }
+               }
+#endif                                  /* HAVE_LIBSSL */
+            if (status & Fs_Append) {
+               /*
+                * On a server, timeout= limits the TLS or DTLS handshake
+                * of an accepted connection; a plain accept and a
+                * listener have nothing for it to limit.
+                */
+               {
+               C_integer tmo;
+               int tr = open_timeout_attr(attr, n, &tmo, 1310);
+               if (tr < 0)
+                  fail;
+               if (tr > 0 && ((status & Fs_Listen)
+#if HAVE_LIBSSL
+                              || !(status & Fs_Encrypt)
+#endif                                  /* HAVE_LIBSSL */
+                              )) {
+                  set_errortext_with_val(1310, "timeout");
+                  fail;
+                  }
+#if !HAVE_LIBSSL
+               if (tr > 0) {
+                  set_errortext_with_val(1310, "timeout");
+                  fail;
+                  }
+#endif                                  /* !HAVE_LIBSSL */
+               }
+#if HAVE_LIBSSL
                if(status & Fs_Encrypt) {
                   int ssl_type = (sock_type == SOCK_T_DGRAM)
                      ? DTLS_SERVER : TLS_SERVER;
@@ -1784,17 +2131,6 @@ Deliberate Syntax Error
                     SSL_CTX_free(ctx);
                     fail;
                   }
-                  if (sock_type == SOCK_T_DGRAM) {
-                     if (!ssl_dtls_accept(ssl, fd)) {
-                        set_ssl_handshake_errortext(ssl, -1);
-                        if (sock_purge(fd))
-                           sock_close(fd);
-                        SSL_free(ssl);
-                        SSL_CTX_free(ctx);
-                        fail;
-                        }
-                     }
-                  else {
                   /*
                    * The handshake has a time limit, so a client that
                    * connects and stays silent cannot hold open().  A
@@ -1803,6 +2139,25 @@ Deliberate Syntax Error
                   if (n > 0 && !is:null(attr[0]) &&
                       !cnv:C_integer(attr[0], hs_timeout))
                      hs_timeout = TLS_HANDSHAKE_LIMIT;
+                  (void)open_timeout_attr(attr, n, &hs_timeout, 1310); /* checked above */
+                  if (sock_type == SOCK_T_DGRAM) {
+                     DEC_NARTHREADS;
+                     err = ssl_dtls_accept(ssl, fd, (hs_timeout > 2147483647)
+                                           ? 2147483647 : (long)hs_timeout);
+                     INC_NARTHREADS_CONTROLLED;
+                     if (err != 1) {
+                        if (err == -2)
+                           set_errortext(1327);
+                        else
+                           set_ssl_handshake_errortext(ssl, -1);
+                        if (sock_purge(fd))
+                           sock_close(fd);
+                        SSL_free(ssl);
+                        SSL_CTX_free(ctx);
+                        fail;
+                        }
+                     }
+                  else {
                   SSL_set_fd(ssl, fd);
                   DEC_NARTHREADS;
                   err = ossl_handshake(ssl, 1, (hs_timeout > 2147483647)
@@ -1834,7 +2189,36 @@ Deliberate Syntax Error
             else {
                C_integer timeout = 0;
 #if HAVE_LIBSSL
-               SSL_CTX *ctx;
+               /*
+                * A client handshake has the same default limit as a
+                * server's; a leading integer replaces it.
+                */
+               C_integer hs_timeout = TLS_HANDSHAKE_LIMIT;
+#endif                                  /* HAVE_LIBSSL */
+               if (n > 0 && !is:null(attr[0])) {
+                  /*
+                   * A leading integer is a connection timeout; anything
+                   * else is a socket attribute handled in sock_connect().
+                   */
+                  C_integer lead;
+                  if (cnv:C_integer(attr[0], lead)) {
+                     timeout = lead;
+#if HAVE_LIBSSL
+                     hs_timeout = lead;
+#endif                                  /* HAVE_LIBSSL */
+                     }
+               }
+               /*
+                * timeout= is the named form of the leading integer;
+                * given both, timeout= is the one used.
+                */
+               switch (open_timeout_attr(attr, n, &timeout, 1310)) {
+                  case -1: fail;
+#if HAVE_LIBSSL
+                  case 1: hs_timeout = timeout; break;
+#endif                                  /* HAVE_LIBSSL */
+                  }
+#if HAVE_LIBSSL
                if(status & Fs_Encrypt) {
                   int ssl_type = (sock_type == SOCK_T_DGRAM)
                      ? DTLS_CLIENT : TLS_CLIENT;
@@ -1846,16 +2230,6 @@ Deliberate Syntax Error
                }
 #endif                                  /* HAVE_LIBSSL */
 
-#if defined(Graphics) || defined(Messaging) || defined(ISQL)
-               if (n > 0 && !is:null(attr[0])) {
-                  /*
-                   * A leading integer is a connection timeout; anything
-                   * else is a socket attribute handled in sock_connect().
-                   */
-                  if (!cnv:C_integer(attr[0], timeout))
-                     timeout = 0;
-               }
-#endif                                  /* Graphics || Messaging || ISQL */
                /*
                 * Connect to a port (or raw destination).  As with
                 * sock_listen(), sock_connect() counts itself out only
@@ -1882,8 +2256,17 @@ Deliberate Syntax Error
                     fail;
                   }
                   if (sock_type == SOCK_T_DGRAM) {
-                     if (!ssl_dtls_connect(ssl, fd)) {
-                        set_ssl_handshake_errortext(ssl, -1);
+                     DEC_NARTHREADS;
+                     err = ssl_dtls_connect(ssl, fd, (hs_timeout > 2147483647)
+                                            ? 2147483647 : (long)hs_timeout);
+                     INC_NARTHREADS_CONTROLLED;
+                     if (err != 1) {
+                        if (err == -2)
+                           set_errortext(1327);
+                        else if (err == -3)
+                           set_syserrortext(ECONNREFUSED);
+                        else
+                           set_ssl_handshake_errortext(ssl, -1);
                         sock_close(fd);
                         SSL_free(ssl);
                         SSL_CTX_free(ctx);
@@ -1893,8 +2276,8 @@ Deliberate Syntax Error
                   else {
                   SSL_set_fd(ssl, fd);
                   DEC_NARTHREADS;
-                  err = ossl_handshake(ssl, 0, (timeout > 2147483647)
-                                       ? 2147483647 : (long)timeout);
+                  err = ossl_handshake(ssl, 0, (hs_timeout > 2147483647)
+                                       ? 2147483647 : (long)hs_timeout);
                   INC_NARTHREADS_CONTROLLED;
 
                   /*Check for error in connect.*/
@@ -1947,6 +2330,10 @@ Deliberate Syntax Error
                 */
                if (errno != 0)
                   set_syserrortext(errno);
+#if HAVE_LIBSSL
+               if (ctx != NULL)
+                  SSL_CTX_free(ctx);
+#endif                                  /* HAVE_LIBSSL */
                fail;
                }
 
@@ -2360,9 +2747,20 @@ function{0,1} read(f)
          char *buf;
          word len;
          int rc;
-         rc = crypto_read(BlkD(f,File)->fd.cf, &buf, &len);
+         struct CryptoFile *cf = BlkD(f,File)->fd.cf;
+         int xform = (cf != NULL && cf->xform);
+         rc = crypto_read(cf, &buf, &len);
          if (rc != 0) { set_errortext(rc); fail; }
-         if (len == 0) fail;
+         /*
+          * A file transform ends like a file: read() fails at its end.
+          * An operation handle delivers its finished result once, even
+          * when it is empty; a later read() is error 1316.
+          */
+         if (len == 0) {
+            if (xform)
+               fail;
+            return emptystr;
+            }
          Protect(StrLoc(s) = alcstr(buf, len), runerr(0));
          StrLen(s) = len;
          return s;
@@ -2392,6 +2790,9 @@ function{0,1} read(f)
 #ifdef Concurrent
                 MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
+                /* end of file: a last line without a newline is a line */
+                if (StrLen(s) > 0)
+                   return s;
                 fail;
                 }
              INC_NARTHREADS_CONTROLLED;
@@ -2761,9 +3162,13 @@ function{0,1} reads(f,i)
             StrLen(s) = len;
             return s;
             }
+         /*
+          * The finished result is delivered once, even when it is empty;
+          * a later read() is error 1316.
+          */
          rc = crypto_read(BlkD(f,File)->fd.cf, &buf, &len);
          if (rc != 0) { set_errortext(rc); fail; }
-         if (len == 0) fail;
+         if (len == 0) return emptystr;
          Protect(StrLoc(s) = alcstr(buf, len), runerr(0));
          StrLen(s) = len;
          return s;
@@ -3414,6 +3819,60 @@ function{0,1} seek(f,o)
          }
 #endif                                 /* HAVE_LIBZ */
 
+#if HAVE_LIBSSH
+      /*
+       * An SFTP file seeks on the server's file; o <= 0 counts from its
+       * end, as for a local file.
+       */
+      if (BlkD(f,File)->status & Fs_SSH) {
+         struct SSHfile *sf;
+         uword spos;
+         int err = 0;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         sf = BlkD(f,File)->fd.sshf;
+         if (sf == NULL || sf->sfile == NULL || sf->closed)
+            err = 174;
+         else {
+            if (o > 0)
+               spos = (uword)(o - 1);
+            else {
+               sftp_attributes at;
+               DEC_NARTHREADS;
+               at = sftp_fstat(sf->sfile);
+               INC_NARTHREADS_CONTROLLED;
+               if (at == NULL)
+                  err = 1335;
+               else {
+                  if ((at->flags & SSH_FILEXFER_ATTR_SIZE) == 0 ||
+                      (uword)(-o) > (uword)at->size)
+                     err = -1;          /* before the start: just fail */
+                  else
+                     spos = (uword)at->size - (uword)(-o);
+                  sftp_attributes_free(at);
+                  }
+               }
+            if (err == 0) {
+               if (sftp_seek64(sf->sfile, spos) < 0)
+                  err = 1335;
+               else
+                  sf->nl_pending = 0;
+               }
+            }
+         if (err == 174)
+            set_errortext(174);
+         else if (err > 0)
+            set_ssh_errortext(sf->sess, err);
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (err != 0)
+            fail;
+         return f;
+         }
+#endif                                  /* HAVE_LIBSSH */
+
       /*
        * Only a C FILE can be given to fseek().
        */
@@ -3980,6 +4439,28 @@ function{0,1} where(f)
          fail;
          }
 #endif                                  /* Graphics */
+
+#if HAVE_LIBSSH
+      if (BlkLoc(f)->File.status & Fs_SSH) {
+         struct SSHfile *sf;
+         C_integer pos = 0;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         sf = BlkD(f,File)->fd.sshf;
+         /* a line read took the newline it has not delivered yet */
+         if (sf != NULL && sf->sfile != NULL && !sf->closed)
+            pos = (C_integer)sftp_tell64(sf->sfile) + 1 - sf->nl_pending;
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (pos == 0) {
+            set_errortext(174);
+            fail;
+            }
+         return C_integer pos;
+         }
+#endif                                  /* HAVE_LIBSSH */
 
       /*
        * Only a C FILE has a position ftell() can report.

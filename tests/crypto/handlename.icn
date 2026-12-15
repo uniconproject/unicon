@@ -1,0 +1,32 @@
+#
+# image() of a crypto handle shows its role or operation, never the raw
+# key bytes it was made from; a key file keeps its name.
+#
+
+procedure main()
+   local ky, h, cert, s
+
+   ky := open("secret-key-bytes", "er") | stop("key: ", &errortext)
+   write("raw key: ", image(ky))
+   h := open(ky, "e", "op=hmac")
+   write("hmac: ", image(h))
+   close(h)
+   h := open("secret-key-bytes", "er", "op=encrypt")
+   write("encrypt from bytes: ", image(h))
+   close(h)
+   h := open("sha256", "eh")
+   write("hash: ", image(h))
+   close(h)
+   cert := open(test_srcdir() || "data/client.crt", "e") |
+      stop("cert: ", &errortext)
+   s := image(cert)
+   write("cert file: ", if find("client.crt", s) then "named" else s)
+   h := open(cert, "e", "op=verify")
+   write("verify: ", image(h))
+   every close(h | cert | ky)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

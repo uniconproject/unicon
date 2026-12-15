@@ -1,0 +1,28 @@
+# f["kind"] names the kind of handle open() made.
+
+link tlsutil
+
+procedure main()
+   local h, k, s, f
+
+   h := open("sha1", "eh") | stop("eh: ", &errortext)
+   write("hash handle: ", h["kind"])
+   k := open("k3y", "er") | stop("er: ", &errortext)
+   write("key material: ", k["KIND"])
+   close(k)
+   close(h)
+
+   s := open(":" || free_port(), "nua4") | stop("udp: ", &errortext)
+   write("udp socket: ", s["kind"])
+   close(s)
+
+   # a closed handle and an ordinary file have no fields
+   &error := 1
+   write("closed handle: ", h["kind"] | &errornumber)
+   &error := 1
+   write("key() of a closed handle: ", key(h) | &errornumber)
+   f := open("local/handlekind.txt", "w") | stop("cannot open local/handlekind.txt")
+   &error := 1
+   write("ordinary file: ", f["kind"] | &errornumber)
+   close(f)
+end

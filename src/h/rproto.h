@@ -1111,12 +1111,14 @@ int apply_sock_attrs            (int s, int prebind, dptr attr, int nattr,
 int sattrib                     (int s, char *str, long len, dptr answer,
                                  char *abuf);
 int sock_peek                   (int fd, char *name, dptr rv);
+int attrib_sock_fd              (dptr f, int *status);
 char *sock_peek_field           (int fd, int i);
 int sock_peek_key_nth           (int fd, int i, dptr key);
 
 #define FILEPEEK_OK     1
 #define FILEPEEK_FAIL   0
 #define FILEPEEK_ERR   -1
+#define FILEPEEK_GONE  -2       /* the handle was closed meanwhile */
 
 struct filepeek_field {
    char *name;
@@ -1140,10 +1142,13 @@ int filepeek_list_putstr        (dptr lst, char *s, word n);
 int filepeek_csv_list           (char *csv, dptr rv);
 int sock_attrs_af               (dptr attr, int nattr);
 int is_sock_attr                (char *name);
+int open_timeout_attr         (dptr attr, int n, C_integer *t, int err);
 int sock_getstrg                (char *buf, int maxi, dptr file);
 int sock_pend_take              (int fd, char *buf, int maxi, int line);
 int sock_pend_unread            (int fd, char *s, int n);
 int sock_pend_has               (int fd);
+int file_input_pending          (struct b_file *fp);
+int tls_input_buffered          (dptr f);
 void sock_putback               (dptr file, char *s, word n);
 int getmodefd                   (int fd, char *mode);
 int getmodenam                  (char *path, char *mode);
@@ -1354,6 +1359,8 @@ char * getenv_var(const char *name);
 void set_errortext_with_val(int i, char* errval);
 void set_errortext_detail(int i, char *detail);
 
+int   open_mode_letters_ok(char *m, word len, int status, int sftp);
+
 #if HAVE_LIBSSL
 #define TLS_SERVER 1
 #define TLS_CLIENT 2
@@ -1365,8 +1372,9 @@ int is_ssl_attr(char *name);
 int set_ssl_connection_errortext(SSL *ssl, int err);
 void set_ssl_handshake_errortext(SSL *ssl, int err);
 void set_ssl_context_errortext(int err, char* errtext);
-int ssl_dtls_accept(SSL *ssl, int fd);
-int ssl_dtls_connect(SSL *ssl, int fd);
+int ssl_dtls_accept(SSL *ssl, int fd, long ms);
+int ssl_dtls_connect(SSL *ssl, int fd, long ms);
+int ssl_load_ca_store(SSL_CTX *ctx, const char *uri);
 int sock_udp_connect_saved(int fd);
 /*
  * SSL_* wrappers that stop a peer reset from raising SIGPIPE and killing
@@ -1375,7 +1383,7 @@ int sock_udp_connect_saved(int fd);
 int ossl_connect(SSL *ssl);
 int ossl_accept(SSL *ssl);
 int ossl_handshake(SSL *ssl, int server, long ms);
-#define TLS_HANDSHAKE_LIMIT 30000  /* ms a "nae" open() waits for a handshake */
+#define TLS_HANDSHAKE_LIMIT 30000  /* ms a TLS or DTLS open() waits for a handshake by default */
 int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_peek(SSL *ssl, void *buf, int num);
@@ -1394,10 +1402,15 @@ void  cryptofile_free    (struct CryptoFile *cf);
 int   crypto_setattr (struct CryptoFile *cf, char *name, char *val, word vlen);
 int   crypto_merge   (struct CryptoFile *cf, char *name, char *val);
 int   crypto_borrow  (struct CryptoFile *op, struct CryptoFile *src);
+int   crypto_borrow_handle(struct CryptoFile *op, dptr d);
+int   crypto_check_material(struct CryptoFile *cf);
+char *crypto_handle_name(struct CryptoFile *cf);
+char *crypto_privkey_pem(struct CryptoFile *cf, size_t *lenp);
 char *crypto_rolename(struct CryptoFile *cf);
 int   crypto_peek(struct CryptoFile *cf, char *name, dptr rv);
 char *crypto_peek_field(struct CryptoFile *cf, int i);
 int   crypto_peek_key_nth(struct CryptoFile *cf, int i, dptr key);
+int   tls_peek_is_field(char *name);
 int   tls_peek(struct b_file *fl, char *name, dptr rv);
 char *tls_peek_field(struct b_file *fl, int i);
 int   tls_peek_key_nth(struct b_file *fl, int i, dptr key);
@@ -1417,6 +1430,7 @@ int ssh_chan_read(struct SSHfile *sshf, char *buf, int n, int block);
 int ssh_file_pending(struct b_file *fp);
 void ssh_drain_stderr(struct SSHfile *sshf, dptr d);
 int  ssh_peek(struct SSHfile *sshf, char *name, dptr rv);
+int  ssh_pty_dim(char *val, C_integer *out);
 char *ssh_peek_field(struct SSHfile *sshf, int i);
 int  ssh_peek_key_nth(struct SSHfile *sshf, int i, dptr key);
 struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,

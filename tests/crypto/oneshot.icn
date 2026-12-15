@@ -1,0 +1,48 @@
+#
+# One-shot procedures in package crypto: hash, hmac, sign, verify,
+# encrypt and decrypt, with handles and with strings as keys.
+#
+
+import crypto
+
+procedure main()
+   local ky, kf, cf, ct, sig, d
+
+   write("sha256(abc)=", hexencode(hash("abc"), 1))
+   write("sha1(abc)=", hexencode(hash("abc", "sha1"), 1))
+   write("hash(\"\"): ", hexencode(hash(""), 1) | "failed")
+   hash("abc", "nosuchalg") | write("bad alg: ", &errortext)
+
+   ky := open("secret-key-bytes", "er") | stop("key: ", &errortext)
+   write("hmac same: ",
+      if hmac(ky, "msg") == hmac("secret-key-bytes", "msg") then "ok"
+      else "fail")
+
+   kf := test_srcdir() || "data/client.key"
+   cf := test_srcdir() || "data/client.crt"
+   sig := sign(kf, "signed text") | stop("sign: ", &errortext)
+   write("verify: ", if verify(cf, "signed text", sig) then "ok" else "fail")
+   write("verify altered: ",
+      if verify(cf, "signed text!", sig) then "fail" else "ok")
+
+   ky := open("sixteen-byte-key-material-here!!", "er") |
+      stop("key: ", &errortext)
+   ct := encrypt(ky, "attack at dawn") | stop("encrypt: ", &errortext)
+   write("encrypt twice differs: ",
+      if ct ~== encrypt(ky, "attack at dawn") then "ok" else "fail")
+   d := decrypt("sixteen-byte-key-material-here!!", ct) |
+      stop("decrypt: ", &errortext)
+   write("decrypt: ", d)
+   write("decrypt empty: ",
+      image(decrypt(ky, encrypt(ky, ""))) | ("fail " || &errortext))
+   ct[-1] := char((ord(ct[-1]) + 1) % 256)
+   write("tampered: ", if decrypt(ky, ct) then "fail" else "ok")
+   close(ky)
+   write("short key: ",
+      if encrypt("short", "x") then "fail" else &errornumber)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

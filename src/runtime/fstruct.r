@@ -430,6 +430,8 @@ function{*} key(t)
 #ifdef Concurrent
                word peek_mtx = BlkD(t,File)->mutexid;
 #endif                                  /* Concurrent */
+               if (status == 0)
+                  runerr(174, t);         /* a closed handle */
 #if HAVE_LIBSSL
                if (status & Fs_Crypto) {
                   struct CryptoFile *cf, *cf_id = NULL;

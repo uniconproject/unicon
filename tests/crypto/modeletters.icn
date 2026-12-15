@@ -1,0 +1,59 @@
+#
+# open() rejects mode letters and attributes that mean nothing for the
+# kind of file: 209 for a bad letter, 1302 for a bad crypto attribute,
+# 1310 for a TLS attribute on a plain socket, 1312 for an op= handle
+# without the material it needs.
+#
+
+procedure try(label, args[])
+   local f
+   &error := 1
+   f := open ! args
+   if \f then {
+      write(label, ": opened")
+      close(f)
+      }
+   else if &errornumber then
+      write(label, ": ", &errornumber)
+   else
+      write(label, ": failed")
+   &error := 0
+end
+
+procedure main()
+   local ky, cert
+
+   every m := "nle" | "nw" | "nt" | "nz" | "nre" do
+      try(m, "127.0.0.1:1", m)
+   try("plain socket cert=", "127.0.0.1:1", "n", "cert=x")
+   try("erz", "k", "erz")
+   try("e-", "k", "e-")
+   try("eh alg=", "sha256", "eh", "alg=sha1")
+   try("eh no =", "sha256", "eh", "junk")
+   try("eh", "sha256", "eh")
+   try("er no =", "secret-key-bytes", "er", "junk")
+   try("er unknown", "secret-key-bytes", "er", "bogus=1")
+   try("er keypass=", "secret-key-bytes", "er", "keypass=x")
+
+   ky := open("secret-key-bytes", "er") | stop("open key: ", &errortext)
+   cert := open(test_srcdir() || "data/client.crt", "e") |
+      stop("open cert: ", &errortext)
+   try("handle ez", ky, "ez", "op=hmac")
+   try("handle no =", ky, "e", "op=hmac", "junk")
+   try("handle unknown", ky, "e", "op=hmac", "bogus=1")
+   try("handle password=", ky, "e", "op=hmac", "password=x")
+   try("handle op=", ky, "e", "op=frob")
+   try("hmac key", ky, "e", "op=hmac")
+   try("hmac cert", cert, "e", "op=hmac")
+   try("encrypt cert", cert, "e", "op=encrypt")
+   try("verify key", ky, "e", "op=verify")
+   try("we no =", "modeletters.tmp", "we", ky, "op=encrypt", "junk")
+   remove("modeletters.tmp")
+   close(ky)
+   close(cert)
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

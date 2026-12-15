@@ -1,0 +1,9 @@
+#
+# exec() stops Unicon's profiling timer, so a new program that runs
+# long enough to see a timer tick is not killed by SIGPROF.
+#
+procedure main()
+   exec("/bin/sh", "sh", "-c",
+        "i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; echo done")
+   write("error (", &errno, "): ", &errortext)
+end

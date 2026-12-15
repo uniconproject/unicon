@@ -49,6 +49,20 @@ procedure main()
    f := open("nobody@127.0.0.1:1", "hc", "cmd=true")
    write("connect-refused open fails: ", failed_with_text(f))
 
+   # path= belongs to "hs" alone; with it, the open gets as far as connecting.
+   f := open("nobody@127.0.0.1", "h", "path=/tmp/x")
+   write("path-without-s open fails: ", failed_bad_attribute(f))
+   f := open("nobody@127.0.0.1:1", "hs", "path=/tmp/x", "w")
+   write("hs path= accepted: ",
+         if /f & not find("bad ssh attribute", &errortext) then "yes" else "no")
+
+   # timeout= is the named form of a leading integer connection timeout.
+   f := open("nobody@127.0.0.1", "h", "timeout=abc")
+   write("bad timeout open fails: ", failed_bad_attribute(f))
+   f := open("nobody@127.0.0.1:1", "hc", "cmd=true", "timeout=500")
+   write("timeout= accepted: ",
+         if /f & not find("bad ssh attribute", &errortext) then "yes" else "no")
+
    live_test()
    write("ssh test done")
 end
@@ -134,6 +148,42 @@ procedure live_test()
       }
    else
       write("live mac: open failed: ", &errortext)
+
+   # A session with no channel is open for neither reading nor writing.
+   if s := open ! ssh_opts(addr, "h", "channel=no") then {
+      &error := 1
+      read(s)
+      write("live session read: ", &errornumber)
+      &error := 1
+      write(s, "x")
+      write("live session write: ", &errornumber)
+      &error := 0
+      close(s)
+      &error := 1
+      s["cipher"]
+      write("live session closed: ", &errornumber)
+      &error := 0
+      }
+   else
+      write("live session read: open failed: ", &errortext)
+
+   # cols=/rows= size the PTY in any case, and Attrib() resizes it.
+   if s := open ! ssh_opts(addr, "h", "COLS=90", "rows=30") then {
+      write("live pty size: ", s["cols"], "x", s["rows"])
+      Attrib(s, "COLS=120")
+      write(s, "stty size; exit")
+      got := ""
+      while got ||:= read(s)
+      write("live pty resize: ",
+            if find("30 120", got) then "pass" else "fail")
+      close(s)
+      }
+   else
+      write("live pty size: open failed: ", &errortext)
+   if open ! ssh_opts(addr, "h", "cols=wide") then
+      write("live bad cols: opened")
+   else
+      write("live bad cols: ", &errornumber)
 
    # Second connection: receive() ordering + stderr/exit events
    opts := ssh_opts(addr, "hc", "cmd=echo out1; echo err1 1>&2; echo out2; exit 3")
@@ -242,6 +292,8 @@ procedure live_test()
    close(s)
 
    gc_attr_test(addr)
+   close_status_test(addr)
+   key_handle_test(addr)
 
    # Optional SFTP checks when a remote writable directory is provided
    remote := getenv("UNICON_SSH_SFTPPATH") | {
@@ -284,6 +336,114 @@ procedure live_test()
    write("live sftp big write: ", if got == big then "pass" else "fail")
    remove(s, remote || "/unicon_ssh_big.txt")
    close(s)
+   sftp_seek_test(addr, remote)
+end
+
+# close() of a command channel produces the command's exit status.
+procedure close_status_test(addr)
+   local c, t, n, L
+   c := open ! ssh_opts(addr, "hc", "cmd=exit 3") | {
+      write("live close status: open failed: ", &errortext)
+      return
+      }
+   while read(c)
+   write("live ssh kind: ", if c["kind"] == "ssh" then "pass" else "fail")
+   write("live close status: ", if close(c) = 3 then "pass" else "fail")
+
+   # A shell does not end on EOF: close() does not wait for it.
+   c := open ! ssh_opts(addr, "h") | {
+      write("live shell close: open failed: ", &errortext)
+      return
+      }
+   t := &time
+   close(c)
+   write("live shell close: ", if &time - t < 2000 then "pass" else "fail")
+
+   # A last line with no newline is still a line.
+   c := open ! ssh_opts(addr, "hc", "cmd=printf 'a\\nlast'") | {
+      write("live last line: open failed: ", &errortext)
+      return
+      }
+   L := []
+   while put(L, read(c))
+   close(c)
+   write("live last line: ",
+      if *L = 2 & L[1] == "a" & L[2] == "last" then "pass" else "fail")
+
+   # Attrib() stops producing once close() frees the channel.
+   c := open ! ssh_opts(addr, "h", "cols=90", "rows=30") | {
+      write("live attrib close: open failed: ", &errortext)
+      return
+      }
+   n := 0
+   every Attrib(c, "cols", "rows") do {
+      n +:= 1
+      close(c)
+      }
+   write("live attrib close: ", if n = 1 then "pass" else "fail")
+end
+
+# A crypto key handle is an identity, when UNICON_SSH_TESTKEY is a PEM key.
+procedure key_handle_test(addr)
+   local k, c, opts, kh, got
+   k := open(getenv("UNICON_SSH_TESTKEY"), "e") | &null
+   if /k | k["type"] ~== "key" then {
+      write("live key handle: skipped (UNICON_SSH_TESTKEY is not a PEM key)")
+      close(\k)
+      return
+      }
+   opts := [addr, "hc", "cmd=echo by_handle", k]
+   if kh := getenv("UNICON_SSH_KNOWNHOSTS") then put(opts, "hostkeyfile=" || kh)
+   else opts[2] := "hc-"
+   c := open ! opts | {
+      write("live key handle: open failed: ", &errortext)
+      close(k)
+      return
+      }
+   got := read(c) | ""
+   close(c)
+   close(k)
+   write("live key handle: ", if got == "by_handle" then "pass" else "fail")
+end
+
+# open(host, "hs", "path=...", "w"), then where() and seek() on SFTP.
+procedure sftp_seek_test(addr, remote)
+   local c, path, ok
+   path := remote || "/unicon_ssh_seek.txt"
+   c := open ! ssh_opts(addr, "hs", "path=" || path, "w") | {
+      write("live sftp seek: open failed: ", &errortext)
+      return
+      }
+   writes(c, "line one\nline two\nline three\nlast")
+   ok := (where(c) = 34)
+   close(c)
+   c := open ! ssh_opts(addr, "hs", "path=" || path) | {
+      write("live sftp seek: read-open failed: ", &errortext)
+      return
+      }
+   ok := if \ok & read(c) == "line one" & where(c) = 10 &
+         seek(c, 10) & read(c) == "line two" &
+         seek(c, -10) & read(c) == "three" & where(c) = 30 &
+         read(c) == "last" & not read(c) &
+         seek(c, 0) & not read(c) then "pass" else "fail"
+   write("live sftp kind: ", if c["kind"] == "sftp" then "pass" else "fail")
+   close(c)
+   write("live sftp seek: ", ok)
+   # "w" alone writes the file anew: no bytes of the longer old content
+   ok := "fail"
+   if c := open ! ssh_opts(addr, "hs", "path=" || path, "w") then {
+      writes(c, "short")
+      close(c)
+      if c := open ! ssh_opts(addr, "hs", "path=" || path) then {
+         if reads(c, -1) == "short" then ok := "pass"
+         close(c)
+         }
+      }
+   write("live sftp overwrite: ", ok)
+   if c := open ! ssh_opts(addr, "h", "channel=no") then {
+      remove(c, path)
+      close(c)
+      }
 end
 
 # env= on channels, only when UNICON_SSH_ENVOK names a variable the

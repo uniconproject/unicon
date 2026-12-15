@@ -329,40 +329,112 @@ int get_fd(struct descrip file, unsigned int errmask)
 int ssh_file_pending(struct b_file *fp)
 {
    struct SSHfile *sshf;
-#ifdef Concurrent
-   word mtx;
-#endif                                  /* Concurrent */
+   int ready;
 
    if (fp == NULL || !(fp->status & Fs_SSH))
       return 0;
-   sshf = fp->fd.sshf;
-   if (sshf == NULL || sshf->closed)
-      return 0;
 #ifdef Concurrent
    /*
-    * Keep the mutex id, not fp: the lock may wait through a collection,
-    * which can move the file block.
+    * A thread that holds the file is reading it: leave the check to
+    * the descriptor rather than wait for that read.  Not waiting also
+    * keeps fp in place: no collection can move it meanwhile.
     */
-   mtx = fp->mutexid;
-   MUTEX_LOCKID_CONTROLLED(mtx);
-#endif                                  /* Concurrent */
-   if (sshf->nl_pending || sshf->q_stdout > 0) {
-#ifdef Concurrent
-      MUTEX_UNLOCKID(mtx);
-#endif                                  /* Concurrent */
-      return 1;
-      }
-   if (sshf->chan != NULL || sshf->sfile != NULL)
-      ssh_pump(sshf, 0, 1);             /* want stdout for reads()/select */
    {
-   int ready = (sshf->nl_pending || sshf->q_stdout > 0 || sshf->eof_seen);
+   int busy;
+   MUTEX_TRYLOCKID(fp->mutexid, busy);
+   if (busy)
+      return 0;
+   }
+#endif                                  /* Concurrent */
+   /* fetched under the lock: a close() in another thread frees it */
+   sshf = (fp->status & Fs_SSH) ? fp->fd.sshf : NULL;
+   ready = 0;
+   if (sshf != NULL && !sshf->closed) {
+      if (!sshf->nl_pending && sshf->q_stdout == 0 &&
+          (sshf->chan != NULL || sshf->sfile != NULL))
+         ssh_pump(sshf, 0, 1);          /* want stdout for reads()/select */
+      ready = (sshf->nl_pending || sshf->q_stdout > 0 || sshf->eof_seen);
+      }
 #ifdef Concurrent
-   MUTEX_UNLOCKID(mtx);
+   MUTEX_UNLOCKID(fp->mutexid);
 #endif                                  /* Concurrent */
    return ready;
-   }
 }
 #endif                                  /* HAVE_LIBSSH */
+
+#if HAVE_LIBSSL
+/*
+ * Does OpenSSL hold input for ssl that the descriptor shows nothing
+ * for?  SSL_pending() counts only processed bytes.  A DTLS datagram
+ * can carry more whole records than one read processes; TLS input may
+ * hold part of a record, which a read would wait to complete.
+ */
+static int tls_ssl_pending(SSL *ssl)
+{
+#host #if OPENSSL_VERSION_NUMBER >= 0x10101000L && !defined(LIBRESSL_VERSION_NUMBER)
+   if (SSL_is_dtls(ssl))
+      return SSL_has_pending(ssl);
+#host #endif
+   return SSL_pending(ssl) > 0;
+}
+#endif                                  /* HAVE_LIBSSL */
+
+/*
+ * Has OpenSSL already decrypted bytes for this TLS socket?  Its
+ * descriptor shows nothing for them.  The caller holds the file's lock
+ * (u_read()).
+ */
+int tls_input_buffered(dptr f)
+{
+#if HAVE_LIBSSL
+   struct b_file *fp = BlkD(*f, File);
+   if ((fp->status & Fs_Socket) && (fp->status & Fs_Encrypt) &&
+       fp->fd.ssl != NULL && tls_ssl_pending(fp->fd.ssl))
+      return 1;
+#endif                                  /* HAVE_LIBSSL */
+   return 0;
+}
+
+/*
+ * file_input_pending() - 1 if a file has input that select() cannot
+ * see on its descriptor: bytes libssh has queued, or bytes OpenSSL has
+ * already decrypted (a record holds more than a read() took).  The
+ * start of a line a socket read kept for later is not new input, so
+ * select() still waits for more bytes on the descriptor.
+ */
+int file_input_pending(struct b_file *fp)
+{
+   if (fp == NULL)
+      return 0;
+#if HAVE_LIBSSH
+   if (fp->status & Fs_SSH)
+      return ssh_file_pending(fp);
+#endif                                  /* HAVE_LIBSSH */
+#if HAVE_LIBSSL
+   if ((fp->status & Fs_Socket) && (fp->status & Fs_Encrypt) &&
+       !(fp->status & Fs_Listen) && fp->fd.ssl != NULL) {
+      int pending;
+#ifdef Concurrent
+      /*
+       * A thread that holds the file is reading it: leave the check to
+       * the descriptor rather than wait for that read.
+       */
+      int busy;
+      MUTEX_TRYLOCKID(fp->mutexid, busy);
+      if (busy)
+         return 0;
+#endif                                  /* Concurrent */
+      /* close() in another thread may have freed it meanwhile */
+      pending = ((fp->status & Fs_Encrypt) && fp->fd.ssl != NULL &&
+                 tls_ssl_pending(fp->fd.ssl));
+#ifdef Concurrent
+      MUTEX_UNLOCKID(fp->mutexid);
+#endif                                  /* Concurrent */
+      return pending;
+      }
+#endif                                  /* HAVE_LIBSSL */
+   return 0;
+}
 
 int get_uid(char *name)
 {
@@ -1314,7 +1386,7 @@ int filepeek_lookup(const struct filepeek_field *tab, void *h,
    if (strcmp(name, "*") == 0)
       return filepeek_snapshot(tab, h, rv);
    for (i = 0; tab[i].name != NULL; i++)
-      if (strcmp(name, tab[i].name) == 0)
+      if (strcasecmp(name, tab[i].name) == 0)
          return (*tab[i].get)(h, rv);
    set_errortext(unknown_err);
    return FILEPEEK_ERR;
@@ -1607,14 +1679,14 @@ struct addrinfo *uni_getaddrinfo(char* addr, char* p, int sock_type, int family)
 static char *sock_attr_names[] = {
    "reuseaddr", "reuseport", "broadcast", "rcvbuf", "sndbuf",
    "join", "leave", "source", "ttl", "mcastloop", "iface",
-   "proto", "hdrincl", "pktinfo", NULL
+   "proto", "hdrincl", "pktinfo", "timeout", NULL
    };
 
 int is_sock_attr(char *name)
 {
    int i;
    for (i = 0; sock_attr_names[i]; i++)
-      if (strcmp(name, sock_attr_names[i]) == 0)
+      if (strcasecmp(name, sock_attr_names[i]) == 0)
          return 1;
    return 0;
 }
@@ -1648,6 +1720,40 @@ static int sock_attr_int(char *val, int *out)
       return 0;
    *out = (int)n;
    return 1;
+}
+
+/*
+ * open_timeout_attr() - find timeout=N among open()'s attributes, the
+ * named form of a leading integer time limit in milliseconds.  Returns
+ * 1 and sets *t when found (the last one wins), 0 when absent, and -1
+ * with &errortext set to err when a value is not a whole number.
+ */
+int open_timeout_attr(dptr attr, int n, C_integer *t, int err)
+{
+   int a, v, found = 0;
+   word len;
+   char buf[24];
+   for (a = 0; a < n; a++) {
+      if (is:null(attr[a]) || !is:string(attr[a]))
+         continue;
+      if (StrLen(attr[a]) < 8 ||
+          strncasecmp(StrLoc(attr[a]), "timeout=", 8) != 0)
+         continue;
+      len = StrLen(attr[a]) - 8;
+      if (len < 1 || len >= (word)sizeof(buf)) {
+         set_errortext_with_val(err, "timeout");
+         return -1;
+         }
+      memcpy(buf, StrLoc(attr[a]) + 8, len);
+      buf[len] = '\0';
+      if (!sock_attr_int(buf, &v)) {
+         set_errortext_with_val(err, "timeout");
+         return -1;
+         }
+      *t = v;
+      found = 1;
+      }
+   return found;
 }
 
 /*
@@ -1718,7 +1824,7 @@ static int sock_attr_proto(dptr attr, int nattr, int *proto_out)
       strcpy(abuf, tmps);
       val = strchr(abuf, '=');
       *val++ = '\0';
-      if (strcmp(abuf, "proto") != 0)
+      if (strcasecmp(abuf, "proto") != 0)
          continue;
       if (!sock_lookup_proto(val, proto_out)) {
          errno = 0;
@@ -2406,7 +2512,7 @@ int sock_attrs_af(dptr attr, int nattr)
          continue;
       if (!cnv:C_string(attr[a], tmps))
          continue;
-      if (strncmp(tmps, "join=", 5) != 0)
+      if (strncasecmp(tmps, "join=", 5) != 0)
          continue;
       SAFE_strncpy(grp, tmps+5, sizeof(grp));
       if ((e = strchr(grp, ',')) != NULL)
@@ -2433,7 +2539,7 @@ static int sock_open_joins(dptr attr, int nattr)
          continue;
       if (!cnv:C_string(attr[a], tmps))
          continue;
-      if (strncmp(tmps, "join=", 5) == 0)
+      if (strncasecmp(tmps, "join=", 5) == 0)
          return 1;
       }
    return 0;
@@ -2545,28 +2651,39 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          return 0;
          }
 
+      /* timeout= is open()'s; see open_timeout_attr() */
+      if (strcasecmp(abuf, "timeout") == 0) {
+         int ms;
+         if (!sock_attr_int(val, &ms)) {
+            errno = 0;
+            set_errortext_with_val(1310, tmps);
+            return 0;
+            }
+         continue;
+         }
+
       /*
        * Cache-hit opens share the kernel socket with earlier aliases.
        * Only additive membership (join=/source=) is allowed; leave= and
        * option changes would retune traffic for every live File.
        */
       if (join_only &&
-          strcmp(abuf, "join") != 0 && strcmp(abuf, "source") != 0) {
+          strcasecmp(abuf, "join") != 0 && strcasecmp(abuf, "source") != 0) {
          errno = 0;
          set_errortext_with_val(1310, tmps);
          return 0;
          }
 
       /* skip attributes that belong to the other pass */
-      is_pre = (strcmp(abuf, "reuseaddr") == 0 ||
-                strcmp(abuf, "reuseport") == 0);
+      is_pre = (strcasecmp(abuf, "reuseaddr") == 0 ||
+                strcasecmp(abuf, "reuseport") == 0);
       if (is_pre != (prebind != 0))
          continue;
 
       /* boolean attributes take yes/no, like verifyPeer */
-      if (strcmp(abuf, "reuseaddr") == 0 || strcmp(abuf, "reuseport") == 0 ||
-          strcmp(abuf, "broadcast") == 0 || strcmp(abuf, "mcastloop") == 0 ||
-          strcmp(abuf, "hdrincl") == 0 || strcmp(abuf, "pktinfo") == 0) {
+      if (strcasecmp(abuf, "reuseaddr") == 0 || strcasecmp(abuf, "reuseport") == 0 ||
+          strcasecmp(abuf, "broadcast") == 0 || strcasecmp(abuf, "mcastloop") == 0 ||
+          strcasecmp(abuf, "hdrincl") == 0 || strcasecmp(abuf, "pktinfo") == 0) {
          if ((on = sock_attr_bool(val)) < 0) {
             errno = 0;
             set_errortext_with_val(1310, tmps);
@@ -2575,8 +2692,8 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          }
 
       ival = atol(val);
-      if (strcmp(abuf, "rcvbuf") == 0 || strcmp(abuf, "sndbuf") == 0 ||
-          strcmp(abuf, "ttl") == 0) {
+      if (strcasecmp(abuf, "rcvbuf") == 0 || strcasecmp(abuf, "sndbuf") == 0 ||
+          strcasecmp(abuf, "ttl") == 0) {
          int n;
          if (!sock_attr_int(val, &n)) {
             errno = 0;
@@ -2588,9 +2705,9 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
 
       rc = 0;
 
-      if (strcmp(abuf, "reuseaddr") == 0)
+      if (strcasecmp(abuf, "reuseaddr") == 0)
          rc = setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "reuseport") == 0) {
+      else if (strcasecmp(abuf, "reuseport") == 0) {
          /*
           * Without SO_REUSEPORT (Windows) it is always off: "no" has
           * nothing to do, and "yes" is a bad attribute.
@@ -2606,32 +2723,38 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
             rc = setsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on,
                             sizeof(on));
          }
-      else if (strcmp(abuf, "broadcast") == 0)
+      else if (strcasecmp(abuf, "broadcast") == 0)
          rc = setsockopt(s, SOL_SOCKET, SO_BROADCAST, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "hdrincl") == 0)
+      else if (strcasecmp(abuf, "hdrincl") == 0)
          rc = setsockopt(s, IPPROTO_IP, IP_HDRINCL, (char *)&on, sizeof(on));
-      else if (strcmp(abuf, "pktinfo") == 0)
+      else if (strcasecmp(abuf, "pktinfo") == 0)
          rc = sock_set_pktinfo(s, on);
-      else if (strcmp(abuf, "proto") == 0)
+      else if (strcasecmp(abuf, "proto") == 0)
          rc = 0;                        /* consumed at socket() for SOCK_RAW */
-      else if (strcmp(abuf, "rcvbuf") == 0) {
+      else if (strcasecmp(abuf, "rcvbuf") == 0) {
          int sz = ival;
          rc = setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char *)&sz, sizeof(sz));
          }
-      else if (strcmp(abuf, "sndbuf") == 0) {
+      else if (strcasecmp(abuf, "sndbuf") == 0) {
          int sz = ival;
          rc = setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&sz, sizeof(sz));
          }
-      else if (strcmp(abuf, "ttl") == 0) {
+      else if (strcasecmp(abuf, "ttl") == 0) {
          /*
           * Set both unicast and multicast hop limits.  The stack uses
           * whichever matches the destination; one attr covers UDP/raw.
+          * A stream socket has no multicast limit, so TCP sets only
+          * the unicast one.
           */
+         int stype = 0;
+         unsigned int stlen = sizeof(stype);
+         int mcast = getsockopt(s, SOL_SOCKET, SO_TYPE, (char *)&stype,
+                                &stlen) != 0 || stype != SOCK_STREAM;
          if (sock_family(s) == AF_INET6) {
             int hops = ival;
             rc = setsockopt(s, IPPROTO_IPV6, IPV6_UNICAST_HOPS,
                             (char *)&hops, sizeof(hops));
-            if (rc == 0)
+            if (rc == 0 && mcast)
                rc = setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_HOPS,
                                (char *)&hops, sizeof(hops));
             }
@@ -2640,12 +2763,12 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
             unsigned char mttl = ival;
             rc = setsockopt(s, IPPROTO_IP, IP_TTL,
                             (char *)&ttl4, sizeof(ttl4));
-            if (rc == 0)
+            if (rc == 0 && mcast)
                rc = setsockopt(s, IPPROTO_IP, IP_MULTICAST_TTL,
                                (char *)&mttl, sizeof(mttl));
             }
          }
-      else if (strcmp(abuf, "mcastloop") == 0) {
+      else if (strcasecmp(abuf, "mcastloop") == 0) {
          if (sock_family(s) == AF_INET6) {
             unsigned int loop6 = on;
             rc = setsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_LOOP,
@@ -2657,7 +2780,7 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
                             (char *)&loop4, sizeof(loop4));
             }
          }
-      else if (strcmp(abuf, "iface") == 0) {
+      else if (strcasecmp(abuf, "iface") == 0) {
          struct in_addr ifa;
          unsigned int ifx = 0;
          int have4 = 0, have6 = 0;
@@ -2693,7 +2816,7 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
                }
             }
          }
-      else if (strcmp(abuf, "join") == 0) {
+      else if (strcasecmp(abuf, "join") == 0) {
          saw_join = 1;
          if ((src = strchr(val, ',')) != NULL)
             *src++ = '\0';
@@ -2701,14 +2824,14 @@ int apply_sock_attrs(int s, int prebind, dptr attr, int nattr,
          if (rc >= 0)
             sock_meta_join(s, val, src);
          }
-      else if (strcmp(abuf, "leave") == 0) {
+      else if (strcasecmp(abuf, "leave") == 0) {
          if ((src = strchr(val, ',')) != NULL)
             *src++ = '\0';
          rc = sock_leave_group(s, val, src, mcif4, mcif6);
          if (rc >= 0)
             sock_meta_leave(s, val, src);
          }
-      else if (strcmp(abuf, "source") == 0) {
+      else if (strcasecmp(abuf, "source") == 0) {
          /*
           * SSM shortcut: join the group this socket was bound to, from
           * the given source.  Requires a multicast bind address; use
@@ -2803,13 +2926,13 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
    /* query */
    if (!is_sock_attr(name))
       return RunError;
-   if (strcmp(name, "join") == 0 || strcmp(name, "leave") == 0 ||
-       strcmp(name, "source") == 0 || strcmp(name, "proto") == 0)
+   if (strcasecmp(name, "join") == 0 || strcasecmp(name, "leave") == 0 ||
+       strcasecmp(name, "source") == 0 || strcasecmp(name, "proto") == 0)
       return Failed;                    /* memberships/create-time only */
 
    af = sock_family(s);
 
-   if (strcmp(name, "reuseaddr") == 0) {
+   if (strcasecmp(name, "reuseaddr") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, SOL_SOCKET, SO_REUSEADDR, (char *)&on, &olen) < 0)
          return Failed;
@@ -2817,7 +2940,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "reuseport") == 0) {
+   if (strcasecmp(name, "reuseport") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, SOL_SOCKET, SO_REUSEPORT, (char *)&on, &olen) < 0)
          return Failed;
@@ -2825,7 +2948,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "broadcast") == 0) {
+   if (strcasecmp(name, "broadcast") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, SOL_SOCKET, SO_BROADCAST, (char *)&on, &olen) < 0)
          return Failed;
@@ -2833,7 +2956,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "hdrincl") == 0) {
+   if (strcasecmp(name, "hdrincl") == 0) {
       olen = sizeof(on);
       if (getsockopt(s, IPPROTO_IP, IP_HDRINCL, (char *)&on, &olen) < 0)
          return Failed;
@@ -2841,28 +2964,28 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "pktinfo") == 0) {
+   if (strcasecmp(name, "pktinfo") == 0) {
       if ((on = sock_get_pktinfo(s)) < 0)
          return Failed;
       strcpy(abuf, on ? "yes" : "no");
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "rcvbuf") == 0) {
+   if (strcasecmp(name, "rcvbuf") == 0) {
       olen = sizeof(v);
       if (getsockopt(s, SOL_SOCKET, SO_RCVBUF, (char *)&v, &olen) < 0)
          return Failed;
       MakeInt(v, answer);
       return Succeeded;
       }
-   if (strcmp(name, "sndbuf") == 0) {
+   if (strcasecmp(name, "sndbuf") == 0) {
       olen = sizeof(v);
       if (getsockopt(s, SOL_SOCKET, SO_SNDBUF, (char *)&v, &olen) < 0)
          return Failed;
       MakeInt(v, answer);
       return Succeeded;
       }
-   if (strcmp(name, "ttl") == 0) {
+   if (strcasecmp(name, "ttl") == 0) {
       /*
        * Setting ttl writes both the unicast and the multicast hop
        * limit.  Report the one this socket's traffic uses: multicast
@@ -2905,7 +3028,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
          }
       return Succeeded;
       }
-   if (strcmp(name, "mcastloop") == 0) {
+   if (strcasecmp(name, "mcastloop") == 0) {
       if (af == AF_INET6) {
          olen = sizeof(u);
          if (getsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_LOOP,
@@ -2924,7 +3047,7 @@ int sattrib(int s, char *str, long len, dptr answer, char *abuf)
       MakeStr(abuf, strlen(abuf), answer);
       return Succeeded;
       }
-   if (strcmp(name, "iface") == 0) {
+   if (strcasecmp(name, "iface") == 0) {
       if (af == AF_INET6) {
          olen = sizeof(u);
          if (getsockopt(s, IPPROTO_IPV6, IPV6_MULTICAST_IF,
@@ -5043,6 +5166,7 @@ int sock_purge(int fd)
 #define SSH_VERIFY_ACCEPT_NEW  2   /* verifyPeer=accept-new */
 
 #define SSH_AUTH_ATTR_KEY      1
+#define SSH_AUTH_ATTR_KEYPEM   3
 #define SSH_AUTH_ATTR_PASSWORD 2
 
 /*
@@ -5634,8 +5758,28 @@ static const struct filepeek_field ssh_session_tab[] = {
    {NULL, NULL}
 };
 
+static int sshg_cols(void *h, dptr rv)
+{
+   struct SSHfile *sshf = (struct SSHfile *)h;
+   if (sshf->pty_cols <= 0)
+      return FILEPEEK_FAIL;
+   MakeInt(sshf->pty_cols, rv);
+   return FILEPEEK_OK;
+}
+
+static int sshg_rows(void *h, dptr rv)
+{
+   struct SSHfile *sshf = (struct SSHfile *)h;
+   if (sshf->pty_rows <= 0)
+      return FILEPEEK_FAIL;
+   MakeInt(sshf->pty_rows, rv);
+   return FILEPEEK_OK;
+}
+
 static const struct filepeek_field ssh_channel_tab[] = {
    {"type",          sshg_type},
+   {"cols",          sshg_cols},
+   {"rows",          sshg_rows},
    {"exitstatus",    sshg_exitstatus},
    {"stderr",        sshg_stderr},
    {"eof",           sshg_eof},
@@ -5674,7 +5818,8 @@ int ssh_peek_key_nth(struct SSHfile *sshf, int i, dptr key)
  * term NULL => $TERM or "xterm"; cols/rows <= 0 => local TIOCGWINSZ
  * (or 80x24).
  */
-static int ssh_request_interactive_pty(ssh_channel chan, const char *term,
+static int ssh_request_interactive_pty(struct SSHfile *sshf,
+                                       ssh_channel chan, const char *term,
                                        int cols, int rows)
 {
    const char *t = term;
@@ -5702,7 +5847,29 @@ static int ssh_request_interactive_pty(ssh_channel chan, const char *term,
       if (rows <= 0)
          rows = 24;
       }
+   sshf->pty_cols = cols;
+   sshf->pty_rows = rows;
    return ssh_channel_request_pty_size(chan, t, cols, rows);
+}
+
+/*
+ * A PTY dimension: a whole number of characters, 1 to SSH_PTY_MAX.
+ * Returns 0 for anything else.
+ */
+#define SSH_PTY_MAX 10000
+int ssh_pty_dim(char *val, C_integer *out)
+{
+   char *end;
+   long v;
+
+   if (val == NULL || !isdigit((unsigned char)*val))
+      return 0;
+   errno = 0;
+   v = strtol(val, &end, 10);
+   if (*end != '\0' || errno != 0 || v < 1 || v > SSH_PTY_MAX)
+      return 0;
+   *out = v;
+   return 1;
 }
 
 /*
@@ -5724,6 +5891,20 @@ struct ssh_attr {
 static struct ssh_attr *ssh_attr_alloc(int n)
 {
    return calloc((size_t)n + 1, sizeof(struct ssh_attr));
+}
+
+/*
+ * ssh_keypem_free() - wipe and free a private key in PEM form.
+ */
+static void ssh_keypem_free(char *pem, size_t n)
+{
+   volatile char *p = pem;
+   size_t i;
+   if (pem == NULL)
+      return;
+   for (i = 0; i < n; i++)
+      p[i] = '\0';
+   free(pem);
 }
 
 static void ssh_attr_free(struct ssh_attr *copies, int n)
@@ -5907,7 +6088,7 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
    struct ssh_attr *copies;
    char namebuf[512];
    char *user, *host, *at, *colon, *rbrack;
-   int auth_order[2];
+   int auth_order[3];            /* key=, password= and a key handle */
    int nauth = 0;
    struct SSHfile *sshf;
    ssh_session sess = NULL;
@@ -5919,6 +6100,8 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
    int want_channel = 1;                /* channel=yes by default */
    char *envbuf = NULL;                 /* env= values, see ssh_env_add() */
    size_t envlen = 0;
+   char *keypem = NULL;                 /* a key handle's private key */
+   size_t keypemlen = 0;
 
    /*
     * Split "user@host[:port]" (or "[ipv6]:port") into storage that
@@ -5996,10 +6179,48 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
          }
       if (a==0 && cnv:C_integer(attr[a], timeout))
          continue;
+#if HAVE_LIBSSL
+      /* a crypto key handle (open(keyfile, "e")) is an identity */
+      if (is:file(attr[a])) {
+         struct b_file *kf;
+         char *why = NULL;
+         /*
+          * Hold the handle's lock until the key is exported, so that
+          * close() in another thread cannot free it meanwhile.
+          */
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(attr[a], File)->mutexid);
+#endif                                  /* Concurrent */
+         kf = BlkD(attr[a], File);
+         if (!(kf->status & Fs_Crypto) || kf->fd.cf == NULL)
+            why = "not a key handle";
+         else if (keypem != NULL)
+            why = "more than one key handle";
+         else if ((keypem = crypto_privkey_pem(kf->fd.cf,
+                                                &keypemlen)) == NULL)
+            why = "key handle has no private key";
+#ifdef Concurrent
+         MUTEX_UNLOCKID(kf->mutexid);
+#endif                                  /* Concurrent */
+         if (why != NULL) {
+            set_errortext_with_val(1331, why);
+            goto attr_fail;
+            }
+         if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_KEYPEM;
+         continue;
+         }
+#endif                                  /* HAVE_LIBSSL */
       if (!cnv:C_string(attr[a], tmps)) {
          set_errortext(1331);
          goto attr_fail;
          }
+      /*
+       * "hs" takes its access as a trailing mode-only token too, as in
+       * open(host, "hs", "path=...", "w"); open() reads it.
+       */
+      if (ssh_sftp && tmps[0] != '\0' && strchr(tmps, '=') == NULL &&
+          strspn(tmps, "rwabRWAB") == strlen(tmps))
+         continue;
       /* a value may itself end in '=' (env=NAME=, a base64 password) */
       if (strlen(tmps) < 3 || tmps[0] == '=') {
          set_errortext_with_val(1331, tmps);
@@ -6026,42 +6247,45 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
          set_errortext_with_val(1331, name);
          goto attr_fail;
          }
-      if (strcmp(name, "user") == 0)
+      if (strcasecmp(name, "user") == 0)
          userattr = val;
-      else if (strcmp(name, "key") == 0) {
+      else if (strcasecmp(name, "key") == 0) {
          key = val;
-         if (nauth < 2) auth_order[nauth++] = SSH_AUTH_ATTR_KEY;
+         if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_KEY;
          }
-      else if (strcmp(name, "password") == 0) {
+      else if (strcasecmp(name, "password") == 0) {
          password = val;
-         if (nauth < 2) auth_order[nauth++] = SSH_AUTH_ATTR_PASSWORD;
+         if (nauth < 3) auth_order[nauth++] = SSH_AUTH_ATTR_PASSWORD;
          }
-      else if (strcmp(name, "keypass") == 0)
+      else if (strcasecmp(name, "keypass") == 0)
          keypass = val;
-      else if (strcmp(name, "hostkeyfile") == 0)
+      else if (strcasecmp(name, "hostkeyfile") == 0)
          hostkeyfile = val;
-      else if (strcmp(name, "cmd") == 0)
+      else if (strcasecmp(name, "cmd") == 0)
          cmd = val;
-      else if (strcmp(name, "env") == 0) {
+      else if (strcasecmp(name, "env") == 0) {
          if (ssh_env_add(&envbuf, &envlen, val) < 0) {
             set_errortext_with_val(1331, "env");
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "term") == 0)
+      else if (strcasecmp(name, "term") == 0)
          term = val;
-      else if (strcmp(name, "cols") == 0)
-         pty_cols = atol(val);
-      else if (strcmp(name, "rows") == 0)
-         pty_rows = atol(val);
-      else if (strcmp(name, "channel") == 0) {
+      else if (strcasecmp(name, "cols") == 0 || strcasecmp(name, "rows") == 0) {
+         if (!ssh_pty_dim(val, (tolower((unsigned char)name[0]) == 'c')
+                            ? &pty_cols : &pty_rows)) {
+            set_errortext_with_val(1331, name);
+            goto attr_fail;
+            }
+         }
+      else if (strcasecmp(name, "channel") == 0) {
          want_channel = sock_attr_bool(val);
          if (want_channel < 0) {
             set_errortext_with_val(1331, name);
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "verifyPeer") == 0) {
+      else if (strcasecmp(name, "verifyPeer") == 0) {
          /* accept-new: OpenSSH's StrictHostKeyChecking=accept-new */
          if (strcmp(val, "accept-new") == 0)
             do_verify = SSH_VERIFY_ACCEPT_NEW;
@@ -6072,6 +6296,16 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             goto attr_fail;
             }
          }
+      else if (strcasecmp(name, "timeout") == 0) {
+         int ms;
+         if (!sock_attr_int(val, &ms)) {
+            set_errortext_with_val(1331, name);
+            goto attr_fail;
+            }
+         timeout = ms;
+         }
+      else if (ssh_sftp && strcasecmp(name, "path") == 0)
+         ;                              /* the SFTP file's; see create_sftp_file() */
       else {
          set_errortext_with_val(1331, name);
          goto attr_fail;
@@ -6199,11 +6433,22 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             ssh_key_free(privkey);
             }
          }
+      else if (auth_order[a] == SSH_AUTH_ATTR_KEYPEM) {
+         ssh_key privkey = NULL;
+         if (ssh_pki_import_privkey_base64(keypem, NULL, NULL, NULL,
+                                           &privkey) == SSH_OK) {
+            if (ssh_userauth_publickey(sess, NULL, privkey) == SSH_AUTH_SUCCESS)
+               authed = 1;
+            ssh_key_free(privkey);
+            }
+         }
       else {
          if (ssh_auth_password(sess, password))
             authed = 1;
          }
       }
+   ssh_keypem_free(keypem, keypemlen);
+   keypem = NULL;
    if (!authed) {
       err = 1332;
       goto ssh_fail;
@@ -6231,11 +6476,12 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
             goto ssh_fail;
          }
       else {
-         if (ssh_request_interactive_pty(chan, term,
+         if (ssh_request_interactive_pty(sshf, chan, term,
                                          (int)pty_cols, (int)pty_rows) != SSH_OK)
             goto ssh_fail;
          if (ssh_channel_request_shell(chan) != SSH_OK)
             goto ssh_fail;
+         sshf->shell = 1;
          }
       }
 
@@ -6249,6 +6495,7 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
 
 ssh_fail:
    INC_NARTHREADS_CONTROLLED;
+   ssh_keypem_free(keypem, keypemlen);
    set_ssh_errortext(sess, err);
    ssh_chan_release(sshf, chan, 0);
    ssh_disconnect(sess);
@@ -6259,6 +6506,7 @@ ssh_fail:
    return NULL;
 
 attr_fail:
+   ssh_keypem_free(keypem, keypemlen);
    free(envbuf);
    ssh_attr_free(copies, n);
    return NULL;
@@ -6525,20 +6773,23 @@ struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n)
          set_errortext_with_val(1331, name);
          goto attr_fail;
          }
-      if (strcmp(name, "cmd") == 0)
+      if (strcasecmp(name, "cmd") == 0)
          cmd = val;
-      else if (strcmp(name, "env") == 0) {
+      else if (strcasecmp(name, "env") == 0) {
          if (ssh_env_add(&envbuf, &envlen, val) < 0) {
             set_errortext_with_val(1331, "env");
             goto attr_fail;
             }
          }
-      else if (strcmp(name, "term") == 0)
+      else if (strcasecmp(name, "term") == 0)
          term = val;
-      else if (strcmp(name, "cols") == 0)
-         pty_cols = atol(val);
-      else if (strcmp(name, "rows") == 0)
-         pty_rows = atol(val);
+      else if (strcasecmp(name, "cols") == 0 || strcasecmp(name, "rows") == 0) {
+         if (!ssh_pty_dim(val, (tolower((unsigned char)name[0]) == 'c')
+                            ? &pty_cols : &pty_rows)) {
+            set_errortext_with_val(1331, name);
+            goto attr_fail;
+            }
+         }
       else {
          set_errortext_with_val(1331, name);
          goto attr_fail;
@@ -6566,11 +6817,12 @@ struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n)
          goto chan_fail;
       }
    else {
-      if (ssh_request_interactive_pty(chan, term,
+      if (ssh_request_interactive_pty(sshf, chan, term,
                                       (int)pty_cols, (int)pty_rows) != SSH_OK)
          goto chan_fail;
       if (ssh_channel_request_shell(chan) != SSH_OK)
          goto chan_fail;
+      sshf->shell = 1;
       }
    INC_NARTHREADS_CONTROLLED;
 
@@ -6653,6 +6905,9 @@ struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,
          attr[a] = emptystr;
          continue;
          }
+      /* open(host,"hs") shares its list with the session's attributes */
+      if (as_owner && is:file(attr[a]))
+         continue;
       if (!cnv:C_string(attr[a], tmps)) {
          set_errortext(1331);
          goto sftp_fail;
@@ -6674,7 +6929,11 @@ struct SSHfile *create_sftp_file(struct SSHfile *sf, dptr attr, int n,
       val = strchr(name, '=');
       *val = '\0';
       val++;
-      if (strcmp(name, "path") != 0) {
+      if (strcasecmp(name, "path") != 0) {
+         if (as_owner) {                /* checked by create_ssh_session() */
+            free(name);
+            continue;
+            }
          set_errortext_with_val(1331, name);
          free(name);
          goto sftp_fail;
@@ -7741,10 +8000,25 @@ static int trap_fd_wait(dptr f, int raw, int events, long *limit)
       if (status & Fs_Socket) {
 #if HAVE_LIBSSL
          if (status & Fs_Encrypt) {
-            SSL *ssl = BlkD(*f,File)->fd.ssl;
-            if (in && SSL_has_pending(ssl))
+            SSL *ssl;
+            int pend = 0;
+#ifdef Concurrent
+            /* close() in another thread frees the SSL object */
+            MUTEX_LOCKID_CONTROLLED(BlkD(*f,File)->mutexid);
+#endif                                  /* Concurrent */
+            ssl = (BlkD(*f,File)->status & Fs_Encrypt) ?
+               BlkD(*f,File)->fd.ssl : NULL;
+            if (ssl != NULL) {
+               pend = in && SSL_has_pending(ssl);
+               fd = SSL_get_fd(ssl);
+               }
+#ifdef Concurrent
+            MUTEX_UNLOCKID(BlkD(*f,File)->mutexid);
+#endif                                  /* Concurrent */
+            if (ssl == NULL)
+               continue;                /* closed: seen above */
+            if (pend)
                return 0;
-            fd = SSL_get_fd(ssl);
             }
          else
 #endif                                  /* HAVE_LIBSSL */
@@ -7813,7 +8087,36 @@ int write_wait(dptr f)
  *
  * returns an allocated string. If EOF then returns 0.
  */
+static dptr u_read_file(dptr f, int n, int fstatus, dptr d);
+
 dptr u_read(dptr f, int n, int fstatus, dptr d)
+{
+#if HAVE_LIBSSL && defined(Concurrent)
+   /*
+    * close() in another thread frees a TLS socket's SSL object, and
+    * OpenSSL does not allow two threads in one SSL object at once:
+    * hold the file's lock for the whole read, as SSH reads do.  The
+    * callers wait for input before a counted read, unlocked.
+    */
+   if ((fstatus & Fs_Socket) && (fstatus & Fs_Encrypt)) {
+      word mtx = BlkD(*f,File)->mutexid;
+      dptr rv;
+      MUTEX_LOCKID_CONTROLLED(mtx);
+      if (!(BlkD(*f,File)->status & Fs_Encrypt) ||
+          BlkD(*f,File)->fd.ssl == NULL) {
+         MUTEX_UNLOCKID(mtx);
+         set_errortext(212);            /* closed meanwhile */
+         return 0;
+         }
+      rv = u_read_file(f, n, fstatus, d);
+      MUTEX_UNLOCKID(mtx);
+      return rv;
+      }
+#endif                                  /* HAVE_LIBSSL && Concurrent */
+   return u_read_file(f, n, fstatus, d);
+}
+
+static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
 {
    int fd, tally = 0, nbytes;
    CURTSTATE();
@@ -7860,10 +8163,13 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
       StrLen(*d) = 0;
 #if HAVE_LIBSSH
       if (fstatus & Fs_SSH) {
-         struct SSHfile *sshf = BlkD(*f,File)->fd.sshf;
+         struct SSHfile *sshf;
 #ifdef Concurrent
          MUTEX_LOCKID_CONTROLLED(BlkD(*f,File)->mutexid);
 #endif                                  /* Concurrent */
+         /* a close() in another thread may have freed it meanwhile */
+         sshf = (BlkD(*f,File)->status & Fs_SSH) ?
+            BlkD(*f,File)->fd.sshf : NULL;
          if (sshf == NULL || sshf->closed ||
              (sshf->chan == NULL && sshf->sfile == NULL &&
               sshf->q_stdout == 0)) {
@@ -7961,7 +8267,8 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
              * SFTP files have no channel queue -- just try a read.
              * The shared session mutex (above) covers pump + dequeue.
              */
-            struct SSHfile *sshf = BlkD(*f,File)->fd.sshf;
+            struct SSHfile *sshf = (BlkD(*f,File)->status & Fs_SSH) ?
+               BlkD(*f,File)->fd.sshf : NULL;
             if (sshf == NULL || sshf->closed ||
                 (sshf->chan == NULL && sshf->sfile == NULL &&
                  sshf->q_stdout == 0)) {
@@ -8011,7 +8318,7 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
           */
          if (fstatus & Fs_Socket)
             pend_n = sock_pend_take(fd, pend_buf, (int)sizeof(pend_buf), 0);
-         if (pend_n == 0) {
+         if (pend_n == 0 && !tls_input_buffered(f)) {
             FD_ZERO(&readset);
             FD_SET(fd, &readset);
             tv.tv_sec = tv.tv_usec = 0;
@@ -8058,10 +8365,14 @@ dptr u_read(dptr f, int n, int fstatus, dptr d)
                tally = pend_n;
                goto chunk_done;
                }
-            FD_ZERO(&readset);
-            FD_SET(fd, &readset);
-            tv.tv_sec = tv.tv_usec = 0;
-            srv = select(fd+1, &readset, NULL, NULL, &tv);
+            if (tls_input_buffered(f))
+               srv = 1;
+            else {
+               FD_ZERO(&readset);
+               FD_SET(fd, &readset);
+               tv.tv_sec = tv.tv_usec = 0;
+               srv = select(fd+1, &readset, NULL, NULL, &tv);
+               }
             if (srv < 0) {
                int err = errno;
                sock_pend_unread(fd, pend_buf, pend_n);

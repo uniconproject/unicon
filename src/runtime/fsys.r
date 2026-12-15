@@ -610,7 +610,7 @@ function{0,1} open(fname, spec)
           * contain 'e'; op= selects the operation.
           */
          if (BlkD(fname,File)->status & Fs_Crypto) {
-            struct CryptoFile *cf, *src;
+            struct CryptoFile *cf;
             tended struct descrip cfname;
             int crypto_op = CRYPTO_OP_MATERIAL;
             int status = 0;
@@ -672,18 +672,13 @@ function{0,1} open(fname, spec)
                fail;
                }
 
-            src = BlkD(fname,File)->fd.cf;
-            if (src == NULL) { cryptofile_free(cf); set_errortext(1312); fail; }
-            if ((rc = crypto_borrow(cf, src)) != 0) {
+            if ((rc = crypto_borrow_handle(cf, &fname)) != 0) {
                cryptofile_free(cf); set_errortext(rc); fail;
                }
 
             for (a = 0; a < n; a++) {
                if (is:null(attr[a]) || !is:file(attr[a])) continue;
-               if (!(BlkD(attr[a],File)->status & Fs_Crypto)) {
-                  cryptofile_free(cf); set_errortext(1312); fail;
-                  }
-               if ((rc = crypto_borrow(cf, BlkD(attr[a],File)->fd.cf)) != 0) {
+               if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                   cryptofile_free(cf); set_errortext(rc); fail;
                   }
                }
@@ -1422,10 +1417,7 @@ Deliberate Syntax Error
                }
             for (a = 0; a < n; a++) {
                if (is:null(attr[a]) || !is:file(attr[a])) continue;
-               if (!(BlkD(attr[a],File)->status & Fs_Crypto)) {
-                  cryptofile_free(cf); set_errortext(1312); fail;
-                  }
-               if ((rc = crypto_borrow(cf, BlkD(attr[a],File)->fd.cf)) != 0) {
+               if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                   cryptofile_free(cf); set_errortext(rc); fail;
                   }
                }
@@ -1588,10 +1580,7 @@ Deliberate Syntax Error
 
                for (a = 0; a < n; a++) {
                   if (is:null(attr[a]) || !is:file(attr[a])) continue;
-                  if (!(BlkD(attr[a],File)->status & Fs_Crypto)) {
-                     cryptofile_free(cf); set_errortext(1312); fail;
-                     }
-                  if ((rc = crypto_borrow(cf, BlkD(attr[a],File)->fd.cf)) != 0) {
+                  if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                      cryptofile_free(cf); set_errortext(rc); fail;
                      }
                   }

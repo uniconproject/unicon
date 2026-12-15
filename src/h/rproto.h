@@ -1402,6 +1402,7 @@ void  cryptofile_free    (struct CryptoFile *cf);
 int   crypto_setattr (struct CryptoFile *cf, char *name, char *val, word vlen);
 int   crypto_merge   (struct CryptoFile *cf, char *name, char *val);
 int   crypto_borrow  (struct CryptoFile *op, struct CryptoFile *src);
+int   crypto_borrow_handle(struct CryptoFile *op, dptr d);
 int   crypto_check_material(struct CryptoFile *cf);
 char *crypto_handle_name(struct CryptoFile *cf);
 char *crypto_privkey_pem(struct CryptoFile *cf, size_t *lenp);

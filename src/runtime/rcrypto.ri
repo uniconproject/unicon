@@ -986,6 +986,29 @@ int crypto_borrow(struct CryptoFile *op, struct CryptoFile *src)
 }
 
 /*
+ * crypto_borrow_handle() - let operation handle cf take its material
+ *  from the crypto handle in *d.  The handle's lock is held throughout,
+ *  so that close() in another thread cannot free the material meanwhile.
+ *  Returns 0 or an error number.
+ */
+int crypto_borrow_handle(struct CryptoFile *cf, dptr d)
+{
+   struct b_file *hf;
+   int rc;
+#ifdef Concurrent
+   MUTEX_LOCKID_CONTROLLED(BlkD(*d,File)->mutexid);
+#endif                                  /* Concurrent */
+   hf = BlkD(*d,File);
+   if (!(hf->status & Fs_Crypto) || hf->fd.cf == NULL)
+      rc = 1312;
+   else
+      rc = crypto_borrow(cf, hf->fd.cf);
+#ifdef Concurrent
+   MUTEX_UNLOCKID(hf->mutexid);
+#endif                                  /* Concurrent */
+   return rc;
+}
+/*
  * crypto_setattr -- idle-window reconfiguration.  vlen is the value
  * length (needed for binary sig=/iv=); for text attributes it
  * may be strlen(val).

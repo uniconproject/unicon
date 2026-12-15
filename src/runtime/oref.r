@@ -3,6 +3,33 @@
  *  Contents: bang, random, sect, subsc
  */
 
+#ifdef UniconUnicode
+/*
+ * uq_tvlen - make the substring variable tv cover n positions of the
+ *  string it names as that string is now: n characters if it is
+ *  tagged, n bytes if not.  Positions that the string no longer has
+ *  count one byte each, so the length reaches past its end as it
+ *  does for an untagged string.
+ */
+void uq_tvlen(dptr tv, word n)
+{
+   struct b_tvsubs *bp = BlkD(*tv, Tvsubs);
+   struct descrip v;
+   word from = bp->sspos - 1, b, k;
+
+   deref(&bp->ssvar, &v);
+   if (!is:string(v) || from > StrLen(v))
+      return;
+   if (IsUniQual(v)) {
+      for (b = from, k = 0; k < n && b < StrLen(v); k++)
+         b += uq_char_width((unsigned char *)StrLoc(v) + b, StrLen(v) - b);
+      bp->sslen = b - from + (n - k);
+      }
+   else
+      bp->sslen = n;
+}
+#endif                                  /* UniconUnicode */
+
 "!x - generate successive values from object x."
 
 operator{*} ! bang(underef x -> dx)
@@ -13,7 +40,7 @@ operator{*} ! bang(underef x -> dx)
       char ch;
 #ifdef UniconUnicode
       tended struct descrip uq_prev;
-      word uq_i, uq_n, uq_next;
+      word uq_i, uq_n, uq_next, uq_wn;
 #endif                                  /* UniconUnicode */
       }
 
@@ -68,6 +95,7 @@ operator{*} ! bang(underef x -> dx)
                uq_i = i;
                uq_n = n;
                uq_next = bpos + w;
+               uq_wn = n;
                suspend tvsubs(&x, bpos + 1, w);
                }
             else
@@ -75,8 +103,20 @@ operator{*} ! bang(underef x -> dx)
             {
                if (i > StrLen(dx))
                   break;
+#ifdef UniconUnicode
+               uq_wn = StrLen(dx);
+#endif                                  /* UniconUnicode */
                suspend tvsubs(&x, i, (word)1);
                }
+#ifdef UniconUnicode
+            /*
+             * A substring variable keeps its length in positions: an
+             *  assignment through the trap can change how many bytes
+             *  that is when the string it names is tagged.
+             */
+            if (is:tvsubs(x))
+               uq_tvlen(&x, uq_wn);
+#endif                                  /* UniconUnicode */
             deref(&x, &dx);
             if (!is:string(dx))
                runerr(103, dx);
@@ -1109,10 +1149,7 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
           */
 #ifdef UniconUnicode
          if (IsUniQual(dx)) {
-            if (CpCount(dx) != CpCountSentinel)
-               uq_total = CpCount(dx);
-            else
-               uq_scan((unsigned char *)StrLoc(dx), StrLen(dx), &uq_total);
+            uq_total = uq_count(&dx);
             }
          else
 #endif                                  /* UniconUnicode */
@@ -1135,8 +1172,8 @@ operator{0,1} [:] sect(underef x -> dx, i, j)
 #ifdef UniconUnicode
          if (IsUniQual(dx)) {
             unsigned char *uq_bytes = (unsigned char *)StrLoc(dx);
-            word uq_bstart = uq_seek_cp(uq_bytes, StrLen(dx), i - 1);
-            word uq_bend = uq_seek_cp(uq_bytes, StrLen(dx), i - 1 + j);
+            word uq_bstart = uq_seek_pos(&dx, i - 1);
+            word uq_bend = uq_seek_pos(&dx, i - 1 + j);
             word uq_blen = uq_bend - uq_bstart;
 
             if (use_trap) {
@@ -1709,15 +1746,21 @@ operator{0,1} [] subsc(underef x -> dx,y)
             if (is:string(dx) && IsUniQual(dx)) {
                /*
                 * Tagged Unicon string: y is a codepoint index, not a
-                * byte index. Walk from the start (no index cache yet)
-                * via uq_seek_cp; the count is the cached one when the
-                * string has it.
+                * byte index. A string from a variable or a value
+                * (use_trap, or x itself a string) is counted and sought
+                * through the per-thread position cache (uq_count,
+                * uq_seek_pos), so a loop over s[i] walks each character
+                * once. A cset converted into a temporary buffer is
+                * walked from the start, since its buffer is reused.
                 */
                unsigned char *bytes = (unsigned char *)StrLoc(dx);
                word blen = StrLen(dx);
                word ncps, bpos;
+               int uq_cache = use_trap || Qual(x);
 
-               if (CpCount(dx) != CpCountSentinel)
+               if (uq_cache)
+                  ncps = uq_count(&dx);
+               else if (CpCount(dx) != CpCountSentinel)
                   ncps = CpCount(dx);
                else
                   uq_scan(bytes, blen, &ncps);
@@ -1726,7 +1769,10 @@ operator{0,1} [] subsc(underef x -> dx,y)
                if (i == CvtFail || i > ncps)
                   fail;
 
-               bpos = uq_seek_cp(bytes, blen, i - 1);
+               if (uq_cache)
+                  bpos = uq_seek_pos(&dx, i - 1);
+               else
+                  bpos = uq_seek_cp(bytes, blen, i - 1);
 
                /* a single extracted character is an untagged
                   qualifier */

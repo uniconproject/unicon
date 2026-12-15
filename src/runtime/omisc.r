@@ -436,7 +436,7 @@ operator{*} = tabmat(x)
          if (IsUniQual(k_subject)) {
             unsigned char *uq_b = (unsigned char *)StrLoc(k_subject);
             word uq_blen = StrLen(k_subject);
-            word uq_bpos = uq_seek_cp(uq_b, uq_blen, i - 1), uq_n;
+            word uq_bpos = uq_seek_pos(&k_subject, i - 1), uq_n;
 
             if (uq_blen - uq_bpos < StrLen(x))
                fail;
@@ -445,12 +445,15 @@ operator{*} = tabmat(x)
             uq_n = uq_span(uq_b, uq_blen, uq_bpos, uq_bpos + StrLen(x));
             if (uq_n < 0)
                fail;
+            uq_seek_note(&k_subject, i - 1 + uq_n, uq_bpos + StrLen(x));
             k_pos += uq_n;
             EVVal(k_pos, E_Spos);
 
             suspend x;
 
-            if (i > UqPosLen(k_subject) + 1)
+            /* &subject may have changed meanwhile, tagged or not */
+            if (i > (IsUniQual(k_subject) ? uq_count(&k_subject) :
+                     (word)StrLen(k_subject)) + 1)
                runerr(205, kywd_pos);
             else {
                k_pos = i;

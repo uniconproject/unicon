@@ -96,6 +96,24 @@ procedure main()
       }
    write("random-wide-ok")
 
+   # a substring variable keeps its length in characters while its
+   # characters are replaced by ones of another width
+   s := "aéb€c"
+   every !s[2:4] := "Q"
+   write(s)
+   s := "axb€c"
+   every !s[2:4] := "é"
+   write(s)
+   s := "aéb"
+   every !s[2:4] := "x"
+   write(s, " ", *s)
+   s := "aébcd"
+   every !s[2:4] := "ωω"
+   write(s)
+   s := "abcde"
+   every !s[2:4] := "QQ"
+   write(s)
+
    # each result is one character, of one or more bytes
    every writes(*!"éa", " "); write()
    write(*?"éé", " ", image(?"é"))

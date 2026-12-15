@@ -31,6 +31,10 @@ WINSKIP=cfuncs deeprec ansiscr ansilink
 # Compiled programs have no evaluation stack, so MSTKSIZE does not limit
 # them and a co-expression runs out of C stack (308): stand/deeprec.cstd.
 
+# errorkw checks that a compiled program that uses &error turns on error
+# conversion by itself, so it is compiled without -fa.
+errorkw: override UC := $(filter-out -fa,$(UC))
+
 # Do the tests
 Test: DoTest
 

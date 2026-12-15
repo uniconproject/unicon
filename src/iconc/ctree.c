@@ -174,6 +174,8 @@ nodeptr i_str_leaf(int type, nodeptr loc_model, char *a, int b)
    return t;
    }
 
+int uses_kerror = 0;                    /* program refers to &error */
+
 /*
  * key_leaf - create a leaf node for a keyword.
  */
@@ -189,6 +191,8 @@ nodeptr key_leaf(nodeptr loc_model, char *keyname)
     * Find the data base entry for the keyword, if it exists.
     */
    ip = db_ilkup(keyname, khash);
+   if (strcmp(keyname, "error") == 0)
+      uses_kerror = 1;
 
    if (ip == NULL)
       tfatal("invalid keyword", keyname);

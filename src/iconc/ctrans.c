@@ -170,6 +170,18 @@ int trans(char *argv0)
                "spawn() or trap() is used: type inference is off\n");
          }
 
+      /*
+       * A program that sets &error expects run-time errors to become
+       *  failure, as in the interpreter: support error conversion as
+       *  with -fe.
+       */
+      if (uses_kerror && !err_conv) {
+         err_conv = 1;
+         errconv_results();
+         if (verbose > 1)
+            fprintf(stderr, "&error is used: error conversion is on\n");
+         }
+
       if (__merr_errors == 0) {
          chkstrinv();  /* see what needs be available for string invocation */
          chkinv();     /* perform "naive" optimizations */

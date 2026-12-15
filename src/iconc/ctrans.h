@@ -53,6 +53,7 @@ extern struct srcfile *srclst;
  * External definitions needed throughout translator.
  */
 extern int twarns;
+extern int uses_kerror;                 /* program refers to &error */
 
 #ifdef TranStats
 #include "tstats.h"

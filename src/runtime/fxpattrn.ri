@@ -270,8 +270,10 @@ static struct b_pelem * ResolveReferences(struct b_pelem * P )
       /*            --  Copies of elements of P, indexed by Index field. */
       struct b_pelem **Copy;
       tended struct b_pelem * E;
+      tended struct b_pelem * root;
+      word ncoll;
       int J;
-      int RefLen = P->index + 1;
+      int RefLen = tP->index + 1;
       if (!reserve(Blocks, RefLen * sizeof(struct b_pelem)))
          ReturnErrNum(307, NULL);
 
@@ -304,9 +306,22 @@ static struct b_pelem * ResolveReferences(struct b_pelem * P )
              ((struct b_pelem *)(BlkLoc(E->parameter)) != &EOP))
             (BlkLoc(E->parameter)) = (union block *)
                Copy[((struct b_pelem *)(BlkLoc(E->parameter)))->index];
-         /*
-          * Resolve references
-          */
+         }
+
+      /*
+       * Resolve references.  Looking up a variable or resolving a list
+       * can collect, which moves the copies Copy points to, so Copy is
+       * filled again from the root after a collection.
+       */
+      root = Copy[tP->index];
+      ncoll = coll_tot;
+      for(J = 1; J < RefLen; J++) {
+         if (coll_tot != ncoll) {
+            memset(Copy, 0, RefLen * sizeof(struct b_pelem *));
+            Record_PE(root, Copy);
+            ncoll = coll_tot;
+            }
+         E = Copy[J];
          switch(E->pcode){
          case PC_Pos_NP:
          case PC_Len_NP:
@@ -377,7 +392,7 @@ static struct b_pelem * ResolveReferences(struct b_pelem * P )
             }
          }
       }
-   E =  Copy[tP->index];
+   E =  root;
    free(Refs);
    free(Copy);
    return E;
@@ -389,7 +404,8 @@ static struct b_pelem * ResolveReferences(struct b_pelem * P )
  */
 struct b_pelem * Copy(struct b_pelem * P)
 {
-   if (P == NULL) {
+   tended struct b_pelem *tP = P;
+   if (tP == NULL) {
       fatalerr(162, NULL);
       }
    else {
@@ -399,12 +415,18 @@ struct b_pelem * Copy(struct b_pelem * P)
       struct b_pelem **Copy;
       struct b_pelem * E;
       int J;
-      int RefLen = P->index + 1;
+      int RefLen = tP->index + 1;
 
+      /*
+       * Refs and Copy hold block pointers that a collection would not
+       * update: make room for every copy first, so none is collected.
+       */
+      if (!reserve(Blocks, RefLen * sizeof(struct b_pelem)))
+         fatalerr(307, NULL);
       Refs = (struct b_pelem **)alloc(RefLen * sizeof(struct b_pelem *));
       Copy = (struct b_pelem **)alloc(RefLen * sizeof(struct b_pelem *));
 
-      Record_PE(P, Refs);
+      Record_PE(tP, Refs);
 
       /* Now copy all nodes */
       for(J = 1; J < RefLen; J++)
@@ -427,7 +449,7 @@ struct b_pelem * Copy(struct b_pelem * P)
             (BlkLoc(E->parameter)) = (union block *)Copy[((struct b_pelem *)
                                         (BlkLoc(E->parameter)))->index];
          }
-      E =  Copy[P->index];
+      E =  Copy[tP->index];
       free(Refs);
       free(Copy);
       return E;
@@ -644,6 +666,15 @@ function {*} pattern_match(underef psub -> dpsub, pat)
             else if (k_pos > StrLen(dpsub)+1) k_pos = StrLen(dpsub);
             EVVal(k_pos, E_Spos);
             }
+         /*
+          * After an empty match the next match starts a character later,
+          *  so the matching ends.
+          */
+         if (stop == start) {
+            if (k_pos > StrLen(dpsub))
+               fail;
+            k_pos++;
+            }
          }
       fail;
       }
@@ -857,11 +888,14 @@ function {1} Nspan(char_set)
 end
 
 
-struct b_pattern * breakx_make(struct b_pelem * B)
+struct b_pattern * breakx_make(struct b_pelem * B_in)
 {
-   tended struct b_pelem *X =  pelem_make(B,PC_BreakX_X, 2, nulldesc);
+   tended struct b_pelem *B;
+   tended struct b_pelem *X;
    tended struct descrip param;
    tended struct b_pelem *A;
+   B = B_in;
+   X = (struct b_pelem *)pelem_make(B, PC_BreakX_X, 2, nulldesc);
    param.dword = D_Pelem;
    BlkLoc(param) =  (union block *)X;
    A =  (struct b_pelem *)pelem_make(&EOP,PC_Alt, 1, param);
@@ -1056,8 +1090,9 @@ end
  * Arbno
  */
 
-struct b_pelem * Arbno_Simple(struct b_pelem *pe)
+struct b_pelem * Arbno_Simple(struct b_pelem *pe_in)
 {
+   tended struct b_pelem *pe = pe_in;
    tended struct descrip var;
    tended struct b_pelem *S;
    var.dword = D_Pelem;
@@ -1076,7 +1111,7 @@ function {1} Arbno(ARBPAT)
    body {
       int pattype;
       union block *bp;
-      struct b_pattern * P;
+      tended struct b_pattern * P;
       tended struct b_pelem * X;
       if (is:string(ARBPAT) || is:cset(ARBPAT)) pattype = 1;
       else if (is:pattern(ARBPAT)) pattype = 2;
@@ -1289,6 +1324,7 @@ function {1} pattern_concat(L, R)
       union block *bp;
       tended struct b_pattern *lpattern;
       tended struct b_pattern *rpattern;
+      tended struct b_pelem *lpe, *rpe;
       struct b_pelem *pe;
 
       if (!cnv_pattern(&L, &L)) runerr(127, L);
@@ -1296,8 +1332,9 @@ function {1} pattern_concat(L, R)
 
       lpattern = (struct b_pattern *)BlkLoc(L);
       rpattern = (struct b_pattern *)BlkLoc(R);
-      pe = Concat(Copy((struct b_pelem *)lpattern->pe),
-                  Copy((struct b_pelem *)rpattern->pe), rpattern->stck_size);
+      lpe = Copy((struct b_pelem *)lpattern->pe);
+      rpe = Copy((struct b_pelem *)rpattern->pe);
+      pe = Concat(lpe, rpe, rpattern->stck_size);
       bp = pattern_make_pelem(lpattern->stck_size + rpattern->stck_size,pe);
       return pattern(bp);
       }
@@ -1335,6 +1372,7 @@ struct b_pelem * Alternate(struct b_pelem * L,struct b_pelem * R)
          P = Refs[J];
          P->index += rpe->index;
          }
+      free(Refs);
       return (struct b_pelem *)pelem_make(lpe, PC_Alt, lpe->index + 1, param);
       }
 }
@@ -1351,6 +1389,7 @@ function{1} pattern_alternate (LPAT, RPAT )
    body {
       tended struct b_pattern * lpattern;
       tended struct b_pattern * rpattern;
+      tended struct b_pelem *lpe, *rpe;
       struct b_pelem *pe;
       union block *bp;
 
@@ -1361,9 +1400,9 @@ function{1} pattern_alternate (LPAT, RPAT )
 
       lpattern = (struct b_pattern *)BlkLoc(LPAT);
       rpattern = (struct b_pattern *)BlkLoc(RPAT);
-      pe = Alternate(Copy((struct b_pelem *)lpattern->pe),
-                     Copy((struct b_pelem *)rpattern->pe)
-                     );
+      lpe = Copy((struct b_pelem *)lpattern->pe);
+      rpe = Copy((struct b_pelem *)rpattern->pe);
+      pe = Alternate(lpe, rpe);
       bp =pattern_make_pelem(MAX(lpattern->stck_size, rpattern->stck_size),pe);
       return pattern(bp);
       }
@@ -1448,9 +1487,9 @@ function {1} Fence(P)
    body {
        struct b_pattern * p;
       union block *bp;
-      struct b_pelem *Pat;
-      struct b_pelem *E;
-      struct b_pelem *X;
+      tended struct b_pelem *Pat;
+      tended struct b_pelem *E;
+      tended struct b_pelem *X;
 
       if (!cnv_pattern(&P, &P)) runerr(127, P);
 
@@ -1483,9 +1522,9 @@ function {1} pattern_assign_onmatch (PAT, name)
    body {
       struct b_pattern *p;
       union block *bp;
-      struct b_pelem *P;
-      struct b_pelem *E;
-      struct b_pelem *A;
+      tended struct b_pelem *P;
+      tended struct b_pelem *E;
+      tended struct b_pelem *A;
       struct b_pelem *pe;
 
       if (!cnv_pattern(&PAT, &PAT)) runerr(127, PAT);
@@ -1956,6 +1995,7 @@ dptr processMethodCallList(struct b_list *lp)
    dptr call_result;
    tended struct b_list *lp = (struct b_list *)BlkLoc(Node->parameter);
    call_result = processFuncCallList(lp);
+   PatSubRefresh();
    if (call_result != 0) {
       EVValD(call_result, E_PatVal);
       cresult = *call_result;
@@ -1976,6 +2016,7 @@ tended struct b_list *lp = (struct b_list *)BlkLoc(Node->parameter);
 
 if (is:list(Node->parameter)) {
    call_result = processMethodCallList(lp);
+   PatSubRefresh();
    if (call_result != 0) {
       EVValD(call_result, E_PatVal);
       cresult = *call_result;
@@ -1985,6 +2026,12 @@ else {
    fatalerr(163, NULL);
    }
 #enddef
+
+/*
+ * pat_sub points into the string region, which a collection compacts:
+ *  read it again from &subject after anything that can allocate.
+ */
+#define PatSubRefresh() do { if (pat_ks) pat_sub = StrLoc(k_subject); } while (0)
 
 #define Stack_Init 1
 #define Stack_Size 200
@@ -2001,6 +2048,7 @@ int f(char * pat_sub, int Length, int Pat_S, struct descrip op,
 {
    int i, Stack_Ptr, Stack_Base;
    int Assign_OnM = 0, Region_Level = 0;
+   int pat_ks;
    tended struct b_cons *Stack;
    tended struct b_pelem *tpattern;
    tended struct descrip evalue;
@@ -2038,6 +2086,7 @@ int f(char * pat_sub, int Length, int Pat_S, struct descrip op,
 
    EVValD(&op, E_PatAttempt);
 
+   pat_ks = (pat_sub == StrLoc(k_subject));
    tpattern = pat;
    Node = NULL;
 #if COMPILER
@@ -2047,6 +2096,7 @@ int f(char * pat_sub, int Length, int Pat_S, struct descrip op,
 #endif                                  /* COMPILER */
    PE_Unanchored->pthen = (union block *)tpattern;
    PE_Unanchored->parameter = nulldesc;
+   PatSubRefresh();
 
    bsia.title = T_Intarray;
    bsia.blksize = sizeof(bsia);
@@ -2200,6 +2250,7 @@ Node_Succeed:
  *       --    Stack_Ptr     current stack pointer
  */
  Match:
+   PatSubRefresh();
 /*
  *
  *       -- Main Pattern Match Element Matching Routines --
@@ -3001,10 +3052,11 @@ Node_Succeed:
       }
 
       /*
-       *   Tab (integer case)
+       *   Tab (integer case).  Fails if the target is left of the cursor.
        */
    case  PC_Tab_Nat: {
-      if (IntVal(Node->parameter) - 1 <= Length){
+      if (IntVal(Node->parameter) - 1 <= Length &&
+          IntVal(Node->parameter) >= k_pos) {
          k_pos = IntVal(Node->parameter);
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3019,7 +3071,8 @@ Node_Succeed:
       if (!cnv_int(&var,&var)) {
          fatalerr(101, &var);
          }
-      if (IntVal(var) - 1 <= Length) {
+      if (IntVal(var) - 1 <= Length &&
+          IntVal(var) >= k_pos) {
          k_pos = IntVal(var);
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3034,7 +3087,8 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if (IntVal(cresult) - 1 <= Length) {
+      if (IntVal(cresult) - 1 <= Length &&
+          IntVal(cresult) >= k_pos) {
          k_pos = IntVal(cresult);
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3054,7 +3108,8 @@ Node_Succeed:
             fatalerr(101, &cresult);
          cresult.dword = D_Integer;
          }
-      if (IntVal(cresult) - 1 <= Length) {
+      if (IntVal(cresult) - 1 <= Length &&
+          IntVal(cresult) >= k_pos) {
          k_pos = IntVal(cresult);
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3125,10 +3180,11 @@ Node_Succeed:
       }
 
       /*
-       *   RTab (integer case).
+       *   RTab (integer case).  Fails if the target is left of the cursor.
        */
    case  PC_RTab_Nat: {
-      if ((0<=IntVal(Node->parameter)) & (IntVal(Node->parameter) <= Length)) {
+      if ((0<=IntVal(Node->parameter)) & (IntVal(Node->parameter) <= Length) &&
+          Length - IntVal(Node->parameter) + 1 >= k_pos) {
          k_pos = Length - IntVal(Node->parameter) + 1;
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3145,7 +3201,8 @@ Node_Succeed:
          fatalerr(101, &var);
          }
       DEBUGF(20,(stdout, "matching Len\n"));
-      if ((0<=IntVal(var)) & (IntVal(var) <= Length)) {
+      if ((0<=IntVal(var)) & (IntVal(var) <= Length) &&
+          Length - IntVal(var) + 1 >= k_pos) {
          k_pos = Length - IntVal(var) + 1;
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3161,7 +3218,8 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= Length)) {
+      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= Length) &&
+          Length - IntVal(cresult) + 1 >= k_pos) {
          k_pos = Length - IntVal(cresult) + 1;
          EVVal(k_pos, e_spos);
          goto Node_Succeed;
@@ -3177,7 +3235,8 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= Length)) {
+      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= Length) &&
+          Length - IntVal(cresult) + 1 >= k_pos) {
          k_pos = Length - IntVal(cresult) + 1;
          EVVal(k_pos, e_spos);
          goto Node_Succeed;

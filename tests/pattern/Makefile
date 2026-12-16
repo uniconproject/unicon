@@ -3,7 +3,7 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-PATTERNTST = ABCss assignss balss bigpss breaks expss failss fence fish lenss nspantst pairss pany parb parbno pcoexpr pimmed peval plen ppos prem ptab ralternate rasterisk rbasic rcurly rplus rquestion rtab sawss setcur subsasgn tabmatp unevalcharss unevalintss 
+PATTERNTST = ABCss assignss balss bigpss breaks expss failss fence fish lenss nspantst pairss pany parb parbno pcoexpr pempty pgc pimmed peval plen ppos prem ptab ralternate rasterisk rbasic rcurly rplus rquestion rtab sawss setcur subsasgn tabmatp unevalcharss unevalintss 
 
 PAT=$(shell $(UC) -features 2>/dev/null | grep -o "pattern type")
 
@@ -18,6 +18,9 @@ skip:
 
 TARGETS=skip
 endif
+
+# Small heaps, so the matches run while collections move the blocks.
+pgc: TEST_ENV := BLKSIZE=4000 STRSIZE=4000
 
 # Do the tests
 Test: DoTest

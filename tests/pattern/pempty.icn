@@ -1,0 +1,17 @@
+#
+# ?? after an empty match starts the next match a character later.
+#
+procedure show(label, e)
+   local s
+   s := ""
+   every s ||:= image(|@e) || " "
+   write(label, ": ", s)
+end
+
+procedure main()
+   show("Rem", create "abc" ?? Rem())
+   show("Arb", create "abc" ?? Arb())
+   show("empty", create "abc" ?? "")
+   show("Break", create "aXbX" ?? Break('X'))
+   show("Span", create "aab" ?? Span('a'))
+end

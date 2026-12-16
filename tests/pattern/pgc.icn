@@ -1,0 +1,35 @@
+#
+# Patterns built and matched while collections run: with small
+#  heaps, the same match done twice gives the same results.
+#
+procedure L(e)
+   local s, x
+   s := ""
+   while x := @e do s ||:= image(x) || ","
+   return s
+end
+
+procedure rs()
+   local s
+   s := ""
+   every 1 to ?8 - 1 do s ||:= ?"ab()c \t"
+   return s
+end
+
+procedure main()
+   local it, s, c, k, x, y, z, bad1, bad2
+   bad1 := bad2 := 0
+   every it := 1 to 20000 do {
+      s := rs()
+      c := ?['a', 'ab', ' \t', '()', &letters, '']
+      k := ?(*s + 1)
+      x := ""
+      every z := s ?? (Len(k % 3) || Any(c)) do x ||:= image(z) || ","
+      y := ""
+      every z := s ?? (Len(k % 3) || Any(c)) do y ||:= image(z) || ","
+      if x ~== y then bad1 +:= 1
+      if L(create s ?? (Len(k % 3) || Any(c))) ~== x then bad2 +:= 1
+      }
+   write("different results: ", bad1)
+   write("different results in co-expressions: ", bad2)
+end

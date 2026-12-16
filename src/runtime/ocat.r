@@ -16,7 +16,8 @@ operator{1} || cater(x, y)
          return pattern;
          }
       body {
-         struct b_pattern *lp, *rp;
+         tended struct b_pattern *lp, *rp;
+         tended struct b_pelem *lpe, *rpe;
          struct b_pelem *pe;
          union block *bp;
 
@@ -26,7 +27,9 @@ operator{1} || cater(x, y)
          rp = (struct b_pattern *)BlkLoc(y);
 
          /* perform concatenation in patterns */
-         pe = (struct b_pelem *)Concat(Copy((struct b_pelem *)lp->pe), Copy((struct b_pelem *)rp->pe), rp->stck_size);
+         lpe = Copy((struct b_pelem *)lp->pe);
+         rpe = Copy((struct b_pelem *)rp->pe);
+         pe = (struct b_pelem *)Concat(lpe, rpe, rp->stck_size);
          bp = (union block *)pattern_make_pelem(lp->stck_size + rp->stck_size,pe);
          return pattern(bp);
          }
@@ -36,7 +39,8 @@ operator{1} || cater(x, y)
          return pattern;
          }
       body {
-         struct b_pattern *lp, *rp;
+         tended struct b_pattern *lp, *rp;
+         tended struct b_pelem *lpe, *rpe;
          struct b_pelem *pe;
          union block *bp;
 
@@ -46,8 +50,9 @@ operator{1} || cater(x, y)
          rp = (struct b_pattern *)BlkLoc(y);
 
          /* perform concatenation in patterns */
-         pe = (struct b_pelem *)Concat(Copy((struct b_pelem *)lp->pe),
-                                 Copy((struct b_pelem *)rp->pe), rp->stck_size);
+         lpe = Copy((struct b_pelem *)lp->pe);
+         rpe = Copy((struct b_pelem *)rp->pe);
+         pe = (struct b_pelem *)Concat(lpe, rpe, rp->stck_size);
          bp = (union block *)pattern_make_pelem(lp->stck_size+rp->stck_size,pe);
          return pattern(bp);
          }

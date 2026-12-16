@@ -185,7 +185,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         writeCommonPackages()
         write(outFile, "\\begin{document}")
         write(outFile, "\\begin{titlepage}")
-        write(outFile, "\\null\\vfil\\vskip 40pt")
+        write(outFile, "\\null\\vfil")
         write(outFile, "\\begin{center}")
         if \logoFile & *logoFile > 0 then
             write(outFile, "\\includegraphics[width=0.42\\textwidth,",
@@ -214,7 +214,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         if \d & \d.getDate() then
             write(outFile, "{\\large\\bfseries ",
                   escapeLatex(d.getDate()), "\\par}")
-        write(outFile, "\\vskip 5.5em")
+        write(outFile, "\\vskip 3em")
         if \d & \d.getAbstract() then {
             write(outFile, "{\\bfseries Abstract}\\par")
             write(outFile, "\\begin{quote}")
@@ -228,7 +228,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
             write(outFile, "\\end{quote}")
             }
         if \d & (\d.getOrganization() | \d.getContact()) then {
-            write(outFile, "\\vskip 0.8in")
+            write(outFile, "\\vskip 0.5in")
             write(outFile, "{\\large\\bfseries")
             if \d.getOrganization() then {
                 writes(outFile, escapeLatex(d.getOrganization()))

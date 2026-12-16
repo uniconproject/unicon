@@ -1,0 +1,44 @@
+subject: 7 characters
+Len(2): "a\xc3\xa9"/2 3
+Len(3) Pos(4): "a\xc3\xa9b"/3 4
+Len(8): fails
+Len(7) Pos(8): "a\xc3\xa9b\xe2\x82\xacc\xf0\x9d\x84\x9ed"/7 8
+Any Any: "a\xc3\xa9"/2 3
+Span: "a\xc3\xa9b"/3 4
+Nspan: ""/0 1
+Break: "a\xc3\xa9b"/3 4
+Breakx: "a\xc3\xa9b\xe2\x82\xac"/4 5
+NotAny: "a"/1 2
+Tab(5): "a\xc3\xa9b\xe2\x82\xac"/4 5
+Len(1) Rtab(2): "a\xc3\xa9b\xe2\x82\xacc"/5 6
+Tab(6) Rpos(2): "a\xc3\xa9b\xe2\x82\xacc"/5 6
+Len(1) Rem: "a\xc3\xa9b\xe2\x82\xacc\xf0\x9d\x84\x9ed"/7 8
+Arb Any: "a\xc3\xa9b\xe2\x82\xacc\xf0\x9d\x84\x9e"/6 7
+from 3, Len(2): "b\xe2\x82\xac"/2 5
+Bal: "(\xc3\xa9)"/3
+.> and ->: 3 "b"/1
+=>: "a\xc3\xa9b"/3
+Len(n): "a\xc3\xa9b"/3 4
+Any(`c`): "a\xc3\xa9"/2 3
+Tab(`n`): "a\xc3\xa9"/2 3
+&pos during the match: 3
+call: "a\xc3\xa9b"/3 4
+call moves &pos: "a\xc3\xa9b\xe2\x82\xacc"/5 6
+??: "\xc3\xa9b"/2
+??: "\xe2\x82\xacc"/2
+??: "\xf0\x9d\x84\x9ed"/2
+assign wider: "\xcf\x89\xcf\x89\xcf\x89\xcf\x89\xcf\x89\xcf\x89"/6 3
+assign narrower: "zab"/3 1
+Rpos(0) in "ab": 0
+Rpos(0) in "\xc3\xa9b": 0
+Rpos(0) in "b\xc3\xa9": 0
+Tab(3) from 5: fails 5
+Rtab(4) from 5: fails 5
+Tab(5) from 5: ""/0 5
+stray byte: "\xc3\xa9\xff"/2 3
+bytes: "a\xc3"/2 3
+ASCII: "abcd"/4 5
+half a character: fails
+half and Any: fails
+half and Len: fails 1
+empty matches: ""/0 ""/0 ""/0 ""/0 

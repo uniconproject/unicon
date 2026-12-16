@@ -565,6 +565,27 @@ struct b_pelem * ResolvePattern(struct b_pattern *pat)
 }
 
 
+/*
+ * Suspend the part of the subject that pat matched, tagged with its
+ * count when the subject is tagged and the part holds a multi-byte
+ * character.
+ */
+#ifdef UniconUnicode
+#begdef PatSuspendSub()
+   {
+   struct descrip pat_res;      /* suspended at once, not tended */
+   MakeStr(StrLoc(dpsub) + start, stop - start, &pat_res);
+   if (IsUniQual(dpsub))
+      UqTagIfMulti(pat_res);
+   suspend pat_res;
+   }
+#enddef
+#else                                   /* UniconUnicode */
+#begdef PatSuspendSub()
+   suspend string(stop - start, StrLoc(dpsub)+ start);
+#enddef
+#endif                                  /* UniconUnicode */
+
 "pattern_match(psub,pat) - psub ?? pat: match pattern pat against string psub, which becomes &subject, generating each substring of psub that pat matches."
 function {*} pattern_match(underef psub -> dpsub, pat)
    declare {
@@ -598,6 +619,9 @@ function {*} pattern_match(underef psub -> dpsub, pat)
       tended struct b_pelem *phead;
 
       int subject_len;
+#ifdef UniconUnicode
+      word pos_b, pos_c;        /* &pos at the suspension: bytes, characters */
+#endif                                  /* UniconUnicode */
 #if !ConcurrentCOMPILER
       CURTSTATE();
 #endif                                  /* ConcurrentCOMPILER */
@@ -622,6 +646,17 @@ function {*} pattern_match(underef psub -> dpsub, pat)
              internal_match(StrLoc(k_subject), subject_len, ((struct b_pattern *)BlkLoc(pat))->stck_size,
                            pat,  phead, &start, &stop, k_pos, 0)
              ){
+#ifdef UniconUnicode
+         /*
+          * On a tagged subject the match left k_pos as a byte cursor:
+          * &pos counts characters while the result is suspended.
+          */
+         pos_b = k_pos;
+         if (IsUniQual(k_subject))
+            k_pos = uq_walk_count((unsigned char *)StrLoc(k_subject),
+                                  k_pos - 1) + 1;
+         pos_c = k_pos;
+#endif                                  /* UniconUnicode */
          /* check if psub no longer refers to what k_subject holds.
           * if so, we can't suspend a trapped variable reference to it.
           */
@@ -631,14 +666,14 @@ function {*} pattern_match(underef psub -> dpsub, pat)
 
             /* if it is &subject, we can't make a tvsubs from it. */
             if (psub.vword.descptr == &k_subject) {
-               suspend string(stop - start, StrLoc(dpsub)+ start);
+               PatSuspendSub();
                }
             else {
                suspend tvsubs(&psub, start+1,stop - start);
                }
             }
          else {
-            suspend string(stop - start, StrLoc(dpsub)+ start);
+            PatSuspendSub();
             }
          /*
           * Deref again, in case psub was altered.  Only a variable can
@@ -652,6 +687,23 @@ function {*} pattern_match(underef psub -> dpsub, pat)
                fail;
             }
          k_subject = dpsub;
+#ifdef UniconUnicode
+         /*
+          * Back to a byte cursor.  If &pos is as it was suspended, that
+          * is the cursor the match left: the bytes after the match are
+          * the same, and a change in the length of the subject moves
+          * the cursor below as it does for an untagged subject.  A
+          * position that the program set is taken in the subject as
+          * it is now.
+          */
+         if (k_pos == pos_c)
+            k_pos = pos_b;
+         else if (IsUniQual(k_subject) && k_pos > 0) {
+            k_pos = uq_seek_cp((unsigned char *)StrLoc(k_subject),
+                               StrLen(k_subject), k_pos - 1) + 1;
+            subject_len = StrLen(dpsub);
+            }
+#endif                                  /* UniconUnicode */
          /*
           * Someone has monkeyed with the string we are scanning.
           * Update &pos, and check that it remains in bounds.
@@ -664,6 +716,12 @@ function {*} pattern_match(underef psub -> dpsub, pat)
             subject_len = StrLen(dpsub);
             if (k_pos < 1) k_pos = 1;
             else if (k_pos > StrLen(dpsub)+1) k_pos = StrLen(dpsub);
+#ifdef UniconUnicode
+            if (IsUniQual(k_subject))
+               EVVal(uq_walk_count((unsigned char *)StrLoc(k_subject),
+                                   k_pos - 1) + 1, E_Spos);
+            else
+#endif                                  /* UniconUnicode */
             EVVal(k_pos, E_Spos);
             }
          /*
@@ -673,6 +731,12 @@ function {*} pattern_match(underef psub -> dpsub, pat)
          if (stop == start) {
             if (k_pos > StrLen(dpsub))
                fail;
+#ifdef UniconUnicode
+            if (IsUniQual(k_subject))
+               k_pos += uq_char_width((unsigned char *)StrLoc(k_subject) +
+                                      k_pos - 1, StrLen(k_subject) - (k_pos - 1));
+            else
+#endif                                  /* UniconUnicode */
             k_pos++;
             }
          }
@@ -1985,6 +2049,124 @@ dptr processMethodCallList(struct b_list *lp)
    return call_result;
    }
 
+#ifdef UniconUnicode
+/*
+ * Matching on a tagged subject.  The matcher keeps its cursor k_pos
+ * in bytes and moves it a whole character at a time, so it always
+ * rests on a character boundary.  Csets are tested against the
+ * character at the cursor, and the numbers that Len, Pos, RPos, Tab
+ * and RTab take, the value .> assigns, and &pos as code called
+ * during the match sees it, count characters.  struct pat_uq holds
+ * the subject's length in characters and the last boundary converted,
+ * so a cursor that moves forward is converted without a walk from the
+ * start of the subject.
+ */
+struct pat_uq {
+   int on;                      /* the subject is tagged */
+   word total;                  /* its length in characters, or -1 */
+   word cb, cc;                 /* byte offset cb starts character cc */
+   };
+
+/*
+ * Character position (1-based) of the byte cursor k (1-based).
+ */
+static word pat_cp(char *s, word len, struct pat_uq *u, word k)
+{
+   unsigned char *b = (unsigned char *)s;
+   word off = k - 1, bp, cp;
+
+   if (off < 0)
+      return k;
+   if (off > len)
+      off = len;
+   if (off >= u->cb) {
+      bp = u->cb;
+      cp = u->cc;
+      }
+   else
+      bp = cp = 0;
+   while (bp < off) {
+      bp += uq_char_width(b + bp, len - bp);
+      cp++;
+      }
+   if (bp == off) {
+      u->cb = bp;
+      u->cc = cp;
+      }
+   return cp + 1;
+}
+
+/*
+ * Byte cursor (1-based) of character position n (1-based).  A position
+ * past the end lies past the end by as many bytes as characters; a
+ * position below 1 is returned as is, as for an untagged subject.
+ */
+static word pat_byte(char *s, word len, struct pat_uq *u, word n)
+{
+   unsigned char *b = (unsigned char *)s;
+   word t = n - 1, bp, cp;
+
+   if (n < 1)
+      return n;
+   if (t >= u->cc) {
+      bp = u->cb;
+      cp = u->cc;
+      }
+   else
+      bp = cp = 0;
+   while (cp < t && bp < len) {
+      bp += uq_char_width(b + bp, len - bp);
+      cp++;
+      }
+   u->cb = bp;
+   u->cc = cp;
+   return bp + 1 + (t - cp);
+}
+
+/* Length of the subject in characters. */
+static word pat_total(char *s, word len, struct pat_uq *u)
+{
+   if (u->total < 0)
+      u->total = pat_cp(s, len, u, len + 1) - 1;
+   return u->total;
+}
+
+#define PatWAt(P) (uq.on ? \
+   uq_char_width((unsigned char *)pat_sub + (P), Length - (P)) : 1)
+#define PatInAt(P, c) (uq.on ? \
+   UqInCset(pat_sub + (P), PatWAt(P), c) : Testb(ToAscii(pat_sub[P]), c))
+#define PatCur()  (uq.on ? pat_cp(pat_sub, Length, &uq, k_pos) : k_pos)
+#define PatEnd()  (uq.on ? pat_total(pat_sub, Length, &uq) : Length)
+#define PatAt(n)  (uq.on ? pat_byte(pat_sub, Length, &uq, (n)) : (n))
+#define PatTag(d) do { if (uq.on) UqTagIfMulti(*(d)); } while (0)
+/*
+ * A string of n bytes matched at the cursor ends on a character
+ *  boundary, so the cursor stays on one.
+ */
+#define PatEndsAt(n) (!uq.on || \
+   uq_span((unsigned char *)pat_sub, Length, k_pos - 1, k_pos - 1 + (n)) >= 0)
+/*
+ * Code called during the match sees &pos in characters; a position it
+ * leaves in &pos is converted back.
+ */
+#define PatCallEnter() word pat_saved = k_pos, pat_user = PatCur(); \
+   k_pos = pat_user
+#define PatCallLeave() \
+   k_pos = (k_pos == pat_user) ? pat_saved : PatAt(k_pos)
+#else                                   /* UniconUnicode */
+#define PatWAt(P) 1
+#define PatInAt(P, c) Testb(ToAscii(pat_sub[P]), c)
+#define PatCur()  k_pos
+#define PatEnd()  Length
+#define PatAt(n)  (n)
+#define PatTag(d)
+#define PatEndsAt(n) 1
+#define PatCallEnter()
+#define PatCallLeave()
+#endif                                  /* UniconUnicode */
+#define PatW()    PatWAt(k_pos - 1)
+#define PatIn(c)  PatInAt(k_pos - 1, c)
+
 /*
  * uses the list stored in the parameter field of a node to
  * 1. obtains the name of the procedure from the first element of the list
@@ -1994,7 +2176,11 @@ dptr processMethodCallList(struct b_list *lp)
    tended struct descrip cresult;
    dptr call_result;
    tended struct b_list *lp = (struct b_list *)BlkLoc(Node->parameter);
+   {
+   PatCallEnter();
    call_result = processFuncCallList(lp);
+   PatCallLeave();
+   }
    PatSubRefresh();
    if (call_result != 0) {
       EVValD(call_result, E_PatVal);
@@ -2015,7 +2201,11 @@ dptr call_result;
 tended struct b_list *lp = (struct b_list *)BlkLoc(Node->parameter);
 
 if (is:list(Node->parameter)) {
+   {
+   PatCallEnter();
    call_result = processMethodCallList(lp);
+   PatCallLeave();
+   }
    PatSubRefresh();
    if (call_result != 0) {
       EVValD(call_result, E_PatVal);
@@ -2083,8 +2273,21 @@ int f(char * pat_sub, int Length, int Pat_S, struct descrip op,
       struct descrip lslots[Stack_Size];
       } bsle;
    struct b_cons bcons;
+#ifdef UniconUnicode
+   struct pat_uq uq;
+#endif                                  /* UniconUnicode */
 
    EVValD(&op, E_PatAttempt);
+
+#ifdef UniconUnicode
+   /*
+    * On a tagged subject the cursor stays in bytes and always on a
+    * character boundary; see struct pat_uq.
+    */
+   uq.on = IsUniQual(k_subject) && StrLoc(k_subject) == pat_sub;
+   uq.total = -1;
+   uq.cb = uq.cc = 0;
+#endif                                  /* UniconUnicode */
 
    pat_ks = (pat_sub == StrLoc(k_subject));
    tpattern = pat;
@@ -2204,6 +2407,7 @@ Match_Succeed:
                else {
                   EVVar(&varref, e_assign);
                   MakeStr(pat_sub + Start, Stop - Start, pvar);
+                  PatTag(pvar);
                   EVValD(pvar, e_value);
                   }
                }
@@ -2331,9 +2535,9 @@ Node_Succeed:
       }
    case PC_Any_CS:{
       DEBUGF(20,(stdout,"Matching Any\n"));
-      if ((k_pos <= Length) && Testb(ToAscii(pat_sub[k_pos - 1]), Node->parameter)){
-         k_pos++;
-         EVVal(k_pos, e_spos);
+      if ((k_pos <= Length) && PatIn(Node->parameter)){
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2347,9 +2551,9 @@ Node_Succeed:
       if (!cnv_cset(&var,&var)) {
          fatalerr(104, &var);
          }
-      if ((k_pos <= Length) && Testb(ToAscii(pat_sub[k_pos - 1]), var)) {
-         k_pos++;
-         EVVal(k_pos, e_spos);
+      if ((k_pos <= Length) && PatIn(var)) {
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2362,9 +2566,9 @@ Node_Succeed:
       DEBUGF(20,(stdout,"Matching Any unevaluated function call\n"));
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
-      if ((k_pos <= Length) && Testb(ToAscii(pat_sub[k_pos - 1]), cresult)) {
-         k_pos++;
-         EVVal(k_pos, e_spos);
+      if ((k_pos <= Length) && PatIn(cresult)) {
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2377,9 +2581,9 @@ Node_Succeed:
       DEBUGF(20,(stdout,"Matching Any unevaluated method call\n"));
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
-      if ((k_pos <= Length) && Testb(ToAscii(pat_sub[k_pos - 1]), cresult)) {
-         k_pos++;
-         EVVal(k_pos, e_spos);
+      if ((k_pos <= Length) && PatIn(cresult)) {
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2404,9 +2608,9 @@ Node_Succeed:
    case PC_Arb_Y : {
       DEBUGF(20,(stdout, "extending Arb"));
       if (k_pos <= Length){
-         k_pos++;
+         k_pos += PatW();
          Push (Node);
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2492,6 +2696,7 @@ Node_Succeed:
       else {
          EVVar(&varref, E_Assign);
          MakeStr(pat_sub + StackCursor(Stack_Base - 1), (k_pos - 1) - StackCursor(Stack_Base - 1), pvar);
+         PatTag(pvar);
          EVValD(pvar, E_Value);
          }
       Pop_Region();
@@ -2526,7 +2731,7 @@ Node_Succeed:
          DEBUGF(2,(stdout,
                    "Paren_Count = %d  Pos = %ld\n", Paren_Count, k_pos));
          while(1) {
-            k_pos++;
+            k_pos += PatW();
             if ((k_pos - 1) >= Length) {
                goto Node_Fail;
                }
@@ -2550,12 +2755,12 @@ Node_Succeed:
                }
             }
          }
-        k_pos++;
+        k_pos += PatW();
         Push (Node);
         DEBUGF(2,(stdout,
                   "matching or extending Bal succeeded, Pos = %ld\n",
                   k_pos));
-        EVVal(k_pos, e_spos);
+        EVVal(PatCur(), e_spos);
         goto Node_Succeed;
     }
 
@@ -2566,13 +2771,13 @@ Node_Succeed:
       int start_kpos = k_pos;
       DEBUGF(20,(stdout, "matching Break\n"));
       while( k_pos <= Length ){
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), Node->parameter)) {
+         if (PatIn(Node->parameter)) {
             if (k_pos != start_kpos)
-               EVVal(k_pos, e_spos);
+               EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
       /* probably discarded, but if Break() failed, k_pos didn't change. */
@@ -2589,13 +2794,13 @@ Node_Succeed:
          fatalerr(104, &var);
          }
       while( k_pos <= Length ){
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), var)) {
+         if (PatIn(var)) {
             if (k_pos != start_kpos)
-               EVVal(k_pos, e_spos);
+               EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
       if (k_pos != start_kpos)
@@ -2610,13 +2815,13 @@ Node_Succeed:
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
       while (k_pos <= Length ){
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), cresult)) {
+         if (PatIn(cresult)) {
             if (k_pos != start_kpos)
-               EVVal(k_pos, e_spos);
+               EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
       if (k_pos != start_kpos)
@@ -2632,13 +2837,13 @@ Node_Succeed:
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
       while( k_pos <= Length ){
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), cresult)) {
+         if (PatIn(cresult)) {
             if (k_pos != start_kpos)
-               EVVal(k_pos, e_spos);
+               EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
       /* if a Break has failed, should &pos have changed at all? */
@@ -2656,15 +2861,15 @@ Node_Succeed:
    case PC_BreakX_CS: {
       DEBUGF(20,(stdout, "matching Breakx\n"));
       while( k_pos <= Length ){
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), Node->parameter)) {
-            EVVal(k_pos, e_spos);
+         if (PatIn(Node->parameter)) {
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
-      EVVal(k_pos, e_spos);
+      EVVal(PatCur(), e_spos);
       goto Node_Fail;
       break;
       }
@@ -2676,15 +2881,15 @@ Node_Succeed:
          }
 
       while (k_pos <= Length) {
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), var)) {
-            EVVal(k_pos, e_spos);
+         if (PatIn(var)) {
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
-      EVVal(k_pos, e_spos);
+      EVVal(PatCur(), e_spos);
       goto Node_Fail;
       break;
       }
@@ -2694,15 +2899,15 @@ Node_Succeed:
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
       while (k_pos <= Length) {
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), cresult)) {
-            EVVal(k_pos, e_spos);
+         if (PatIn(cresult)) {
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
-      EVVal(k_pos, e_spos);
+      EVVal(PatCur(), e_spos);
       goto Node_Fail;
       break;
       }
@@ -2712,15 +2917,15 @@ Node_Succeed:
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
       while (k_pos <= Length) {
-         if (Testb(ToAscii(pat_sub[k_pos - 1]), cresult)) {
-            EVVal(k_pos, e_spos);
+         if (PatIn(cresult)) {
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
-            k_pos++;
+            k_pos += PatW();
             }
          }
-      EVVal(k_pos, e_spos);
+      EVVal(PatCur(), e_spos);
       goto Node_Fail;
       break;
       }
@@ -2731,8 +2936,8 @@ Node_Succeed:
        *   skip past the break character and extend the break.
        */
    case  PC_BreakX_X : {
-      k_pos++;
-      EVVal(k_pos, e_spos);
+      k_pos += PatW();
+      EVVal(PatCur(), e_spos);
       goto Node_Succeed;
       }
 
@@ -2801,9 +3006,9 @@ Node_Succeed:
             int LV_Len = StrLen(cresult);
             DEBUGF(20,(stdout, "Matching unevaluated String variable \n"));
             if ((Length - (k_pos - 1) >= LV_Len )
-                && !strncmp(pat_sub + (k_pos - 1), StrLoc(cresult), LV_Len)){
+                && !strncmp(pat_sub + (k_pos - 1), StrLoc(cresult), LV_Len) && PatEndsAt(LV_Len)){
                k_pos += LV_Len;
-               EVVal(k_pos, e_spos);
+               EVVal(PatCur(), e_spos);
                goto Node_Succeed;
                }
             else {
@@ -2821,12 +3026,12 @@ Node_Succeed:
        * k_pos is 1-based. k_pos + Len should be allowed, as a legal value,
        * to go up to Length+1.  Greater than Length+1 it is out of range.
        */
-      if (k_pos + IntVal(Node->parameter) > Length+1) {
+      if (PatCur() + IntVal(Node->parameter) > PatEnd() + 1) {
          goto Node_Fail;
          }
       else {
-         k_pos += IntVal(Node->parameter);
-         EVVal(k_pos, e_spos);
+         k_pos = PatAt(PatCur() + IntVal(Node->parameter));
+         EVVal(PatCur(), e_spos);
          }
       goto Node_Succeed;
       break;
@@ -2838,12 +3043,12 @@ Node_Succeed:
          fatalerr(101, &var);
          }
       DEBUGF(20,(stdout, "matching Len\n"));
-      if (k_pos + IntVal(var) > Length+1) {
+      if (PatCur() + IntVal(var) > PatEnd() + 1) {
          goto Node_Fail;
          }
       else {
-         k_pos += IntVal(var);
-         EVVal(k_pos, e_spos);
+         k_pos = PatAt(PatCur() + IntVal(var));
+         EVVal(PatCur(), e_spos);
          }
       goto Node_Succeed;
       break;
@@ -2855,11 +3060,11 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if (k_pos + IntVal(cresult) > Length+1) {
+      if (PatCur() + IntVal(cresult) > PatEnd() + 1) {
          goto Node_Fail;
          }
-      k_pos += IntVal(cresult);
-      EVVal(k_pos, e_spos);
+      k_pos = PatAt(PatCur() + IntVal(cresult));
+      EVVal(PatCur(), e_spos);
       goto Node_Succeed;
       break;
       }
@@ -2870,11 +3075,11 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if (k_pos + IntVal(cresult) > Length+1) {
+      if (PatCur() + IntVal(cresult) > PatEnd() + 1) {
          goto Node_Fail;
          }
-      k_pos += IntVal(cresult);
-      EVVal(k_pos, e_spos);
+      k_pos = PatAt(PatCur() + IntVal(cresult));
+      EVVal(PatCur(), e_spos);
       goto Node_Succeed;
       break;
       }
@@ -2882,9 +3087,9 @@ Node_Succeed:
    case PC_NotAny_CS : {
       DEBUGF(20,(stdout, "matching NotAny\n"));
       if ((k_pos <= Length) &&
-          !Testb(ToAscii(pat_sub[k_pos - 1]), Node->parameter)) {
-         k_pos++;
-         EVVal(k_pos, e_spos);
+          !PatIn(Node->parameter)) {
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2900,9 +3105,9 @@ Node_Succeed:
          }
       DEBUGF(20,(stdout, "matching NotAny_VP\n"));
       if ((k_pos <= Length) &&
-          !Testb(ToAscii(pat_sub[k_pos - 1]), var)){
-         k_pos++;
-         EVVal(k_pos, e_spos);
+          !PatIn(var)){
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2917,9 +3122,9 @@ Node_Succeed:
          fatalerr(104, &cresult);
       DEBUGF(20,(stdout, "matching NotAny\n"));
       if ((k_pos <= Length) &&
-          !Testb(ToAscii(pat_sub[k_pos - 1]), cresult)){
-         k_pos++;
-         EVVal(k_pos, e_spos);
+          !PatIn(cresult)){
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2934,9 +3139,9 @@ Node_Succeed:
          fatalerr(104, &cresult);
       DEBUGF(20,(stdout, "matching NotAny\n"));
       if ((k_pos <= Length) &&
-          !Testb(ToAscii(pat_sub[k_pos - 1]), cresult)){
-         k_pos++;
-         EVVal(k_pos, e_spos);
+          !PatIn(cresult)){
+         k_pos += PatW();
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -2954,9 +3159,9 @@ Node_Succeed:
          int LV_Len = StrLen(var);
          DEBUGF(20,(stdout, "Matching unevaluated String variable \n"));
          if ((Length - (k_pos - 1) >= LV_Len )
-             && !strncmp(pat_sub + (k_pos - 1), StrLoc(var), LV_Len)){
+             && !strncmp(pat_sub + (k_pos - 1), StrLoc(var), LV_Len) && PatEndsAt(LV_Len)){
             k_pos += LV_Len;
-            EVVal(k_pos, e_spos);
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
@@ -2967,9 +3172,9 @@ Node_Succeed:
 
       cset: {
          DEBUGF(20,(stdout,"Matching unevaluated cset variable\n"));
-         if ((k_pos <= Length) && Testb(ToAscii(pat_sub[k_pos - 1]), var)) {
-            k_pos++;
-            EVVal(k_pos, e_spos);
+         if ((k_pos <= Length) && PatIn(var)) {
+            k_pos += PatW();
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
@@ -3001,7 +3206,7 @@ Node_Succeed:
        *  Pos
        */
    case PC_Pos_Nat: {
-      if (k_pos == IntVal(Node->parameter))
+      if (PatCur() == IntVal(Node->parameter))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3015,7 +3220,7 @@ Node_Succeed:
          fatalerr(101, &var);
          }
       DEBUGF(20,(stdout, "matching Len\n"));
-      if (k_pos == IntVal(var))
+      if (PatCur() == IntVal(var))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3028,7 +3233,7 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if (k_pos == IntVal(cresult))
+      if (PatCur() == IntVal(cresult))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3041,7 +3246,7 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if (k_pos == IntVal(cresult))
+      if (PatCur() == IntVal(cresult))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3052,10 +3257,10 @@ Node_Succeed:
        *   Tab (integer case).  Fails if the target is left of the cursor.
        */
    case  PC_Tab_Nat: {
-      if (IntVal(Node->parameter) - 1 <= Length &&
-          IntVal(Node->parameter) >= k_pos) {
-         k_pos = IntVal(Node->parameter);
-         EVVal(k_pos, e_spos);
+      if (IntVal(Node->parameter) - 1 <= PatEnd() &&
+          PatAt(IntVal(Node->parameter)) >= k_pos) {
+         k_pos = PatAt(IntVal(Node->parameter));
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3068,10 +3273,10 @@ Node_Succeed:
       if (!cnv_int(&var,&var)) {
          fatalerr(101, &var);
          }
-      if (IntVal(var) - 1 <= Length &&
-          IntVal(var) >= k_pos) {
-         k_pos = IntVal(var);
-         EVVal(k_pos, e_spos);
+      if (IntVal(var) - 1 <= PatEnd() &&
+          PatAt(IntVal(var)) >= k_pos) {
+         k_pos = PatAt(IntVal(var));
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3084,10 +3289,10 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if (IntVal(cresult) - 1 <= Length &&
-          IntVal(cresult) >= k_pos) {
-         k_pos = IntVal(cresult);
-         EVVal(k_pos, e_spos);
+      if (IntVal(cresult) - 1 <= PatEnd() &&
+          PatAt(IntVal(cresult)) >= k_pos) {
+         k_pos = PatAt(IntVal(cresult));
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3105,10 +3310,10 @@ Node_Succeed:
             fatalerr(101, &cresult);
          cresult.dword = D_Integer;
          }
-      if (IntVal(cresult) - 1 <= Length &&
-          IntVal(cresult) >= k_pos) {
-         k_pos = IntVal(cresult);
-         EVVal(k_pos, e_spos);
+      if (IntVal(cresult) - 1 <= PatEnd() &&
+          PatAt(IntVal(cresult)) >= k_pos) {
+         k_pos = PatAt(IntVal(cresult));
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3121,7 +3326,7 @@ Node_Succeed:
        */
    case PC_Rest: {
       k_pos = Length + 1;
-      EVVal(k_pos, e_spos);
+      EVVal(PatCur(), e_spos);
       goto Node_Succeed;
       }
 
@@ -3129,7 +3334,7 @@ Node_Succeed:
        *  RPos
        */
    case PC_RPos_Nat: {
-      if ((k_pos - 1) == (Length - IntVal(Node->parameter)))
+      if ((PatCur() - 1) == (PatEnd() - IntVal(Node->parameter)))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3143,7 +3348,7 @@ Node_Succeed:
          fatalerr(101, &var);
          }
       DEBUGF(20,(stdout, "matching Len\n"));
-      if ((k_pos - 1) == (Length - IntVal(var)))
+      if ((PatCur() - 1) == (PatEnd() - IntVal(var)))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3156,7 +3361,7 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if ((k_pos - 1) == (Length - IntVal(cresult)))
+      if ((PatCur() - 1) == (PatEnd() - IntVal(cresult)))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3169,7 +3374,7 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if ((k_pos - 1) == (Length - IntVal(cresult)))
+      if ((PatCur() - 1) == (PatEnd() - IntVal(cresult)))
          goto Node_Succeed;
       else {
          goto Node_Fail;
@@ -3180,10 +3385,10 @@ Node_Succeed:
        *   RTab (integer case).  Fails if the target is left of the cursor.
        */
    case  PC_RTab_Nat: {
-      if ((0<=IntVal(Node->parameter)) & (IntVal(Node->parameter) <= Length) &&
-          Length - IntVal(Node->parameter) + 1 >= k_pos) {
-         k_pos = Length - IntVal(Node->parameter) + 1;
-         EVVal(k_pos, e_spos);
+      if ((0<=IntVal(Node->parameter)) & (IntVal(Node->parameter) <= PatEnd()) &&
+          PatAt(PatEnd() - IntVal(Node->parameter) + 1) >= k_pos) {
+         k_pos = PatAt(PatEnd() - IntVal(Node->parameter) + 1);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3198,10 +3403,10 @@ Node_Succeed:
          fatalerr(101, &var);
          }
       DEBUGF(20,(stdout, "matching Len\n"));
-      if ((0<=IntVal(var)) & (IntVal(var) <= Length) &&
-          Length - IntVal(var) + 1 >= k_pos) {
-         k_pos = Length - IntVal(var) + 1;
-         EVVal(k_pos, e_spos);
+      if ((0<=IntVal(var)) & (IntVal(var) <= PatEnd()) &&
+          PatAt(PatEnd() - IntVal(var) + 1) >= k_pos) {
+         k_pos = PatAt(PatEnd() - IntVal(var) + 1);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3215,10 +3420,10 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= Length) &&
-          Length - IntVal(cresult) + 1 >= k_pos) {
-         k_pos = Length - IntVal(cresult) + 1;
-         EVVal(k_pos, e_spos);
+      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= PatEnd()) &&
+          PatAt(PatEnd() - IntVal(cresult) + 1) >= k_pos) {
+         k_pos = PatAt(PatEnd() - IntVal(cresult) + 1);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3232,10 +3437,10 @@ Node_Succeed:
       if (!cnv_c_int(&cresult, &(cresult.vword.integr)))
          fatalerr(101, &cresult);
       cresult.dword = D_Integer;
-      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= Length) &&
-          Length - IntVal(cresult) + 1 >= k_pos) {
-         k_pos = Length - IntVal(cresult) + 1;
-         EVVal(k_pos, e_spos);
+      if ((0<=IntVal(cresult)) & (IntVal(cresult) <= PatEnd()) &&
+          PatAt(PatEnd() - IntVal(cresult) + 1) >= k_pos) {
+         k_pos = PatAt(PatEnd() - IntVal(cresult) + 1);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3291,7 +3496,7 @@ Node_Succeed:
       DEBUGF(20,(stdout, "Matching Setcur assigning Position = %ld\n", k_pos));
       EVVar(&varref, e_assign);
       pvar->dword = D_Integer;
-      IntVal(*pvar) = k_pos;
+      IntVal(*pvar) = PatCur();
       EVValD(pvar, e_value);
       goto Node_Succeed;
       }
@@ -3299,11 +3504,11 @@ Node_Succeed:
    case  PC_Span_CS : {
       int P = k_pos - 1;
       DEBUGF(20,(stdout,"Matching Span_CS\n"));
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),Node->parameter))
-         P++;
+      while ((P < Length) && PatInAt(P, Node->parameter))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3319,11 +3524,11 @@ Node_Succeed:
          fatalerr(104, &var);
          }
       DEBUGF(20,(stdout,"Matching Span_VP\n"));
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),var))
-         P++;
+      while ((P < Length) && PatInAt(P, var))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3337,11 +3542,11 @@ Node_Succeed:
       DEBUGF(20,(stdout,"Matching Span_VF unevaluated function call\n"));
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),cresult))
-         P++;
+      while ((P < Length) && PatInAt(P, cresult))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3355,11 +3560,11 @@ Node_Succeed:
       DEBUGF(20,(stdout,"Matching Span_MF unevaluated function call\n"));
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),cresult))
-         P++;
+      while ((P < Length) && PatInAt(P, cresult))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3370,11 +3575,11 @@ Node_Succeed:
    case  PC_NSpan_CS : {
       int P = k_pos - 1;
       DEBUGF(20,(stdout,"Matching NSpan_CS\n"));
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),Node->parameter))
-         P++;
+      while ((P < Length) && PatInAt(P, Node->parameter))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          }
       goto Node_Succeed;
       }
@@ -3387,11 +3592,11 @@ Node_Succeed:
          fatalerr(104, &var);
          }
       DEBUGF(20,(stdout,"Matching NSpan_VP\n"));
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),var))
-         P++;
+      while ((P < Length) && PatInAt(P, var))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          }
       goto Node_Succeed;
       }
@@ -3402,11 +3607,11 @@ Node_Succeed:
       DEBUGF(20,(stdout,"Matching NSpan_VF unevaluated function call\n"));
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),cresult))
-         P++;
+      while ((P < Length) && PatInAt(P, cresult))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          }
       goto Node_Succeed;
       }
@@ -3417,11 +3622,11 @@ Node_Succeed:
       DEBUGF(20,(stdout,"Matching NSpan_MF unevaluated function call\n"));
       if (!cnv_cset(&cresult,&cresult))
          fatalerr(104, &cresult);
-      while ((P < Length) && Testb(ToAscii(pat_sub[P]),cresult))
-         P++;
+      while ((P < Length) && PatInAt(P, cresult))
+         P += PatWAt(P);
       if (P != (k_pos - 1)) {
          k_pos = P + 1;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          }
       goto Node_Succeed;
       }
@@ -3430,9 +3635,9 @@ Node_Succeed:
       int LV_Len = StrLen(Node->parameter);
       DEBUGF(20,(stdout,"Matching String \"%*s\" against %s, Length %d Pos %ld Len %d\n", LV_Len, StrLoc(Node->parameter), pat_sub, Length, k_pos, LV_Len));
       if ((Length - (k_pos - 1) >= LV_Len) &&
-          !strncmp(pat_sub + (k_pos - 1), StrLoc(Node->parameter), LV_Len)) {
+          !strncmp(pat_sub + (k_pos - 1), StrLoc(Node->parameter), LV_Len) && PatEndsAt(LV_Len)) {
          k_pos += LV_Len;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3446,9 +3651,9 @@ Node_Succeed:
       LV_Len = StrLen(var);
       DEBUGF(20,(stdout,"Matching String\n"));
       if ((Length -(k_pos - 1) >= LV_Len) &&
-          !strncmp(pat_sub + (k_pos - 1), StrLoc(var), LV_Len)) {
+          !strncmp(pat_sub + (k_pos - 1), StrLoc(var), LV_Len) && PatEndsAt(LV_Len)) {
          k_pos += LV_Len;
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       else {
@@ -3464,9 +3669,9 @@ Node_Succeed:
          int LV_Len = StrLen(cresult);
          DEBUGF(20,(stdout,"Matching String\n"));
          if ((Length - (k_pos - 1) >= LV_Len) &&
-             !strncmp(pat_sub + (k_pos - 1), StrLoc(cresult), LV_Len)) {
+             !strncmp(pat_sub + (k_pos - 1), StrLoc(cresult), LV_Len) && PatEndsAt(LV_Len)) {
             k_pos += LV_Len;
-            EVVal(k_pos, e_spos);
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
@@ -3483,9 +3688,9 @@ Node_Succeed:
          int LV_Len = StrLen(cresult);
          DEBUGF(20,(stdout,"Matching String\n"));
          if ((Length - (k_pos - 1) >= LV_Len) &&
-             !strncmp(pat_sub + (k_pos - 1), StrLoc(cresult), LV_Len)) {
+             !strncmp(pat_sub + (k_pos - 1), StrLoc(cresult), LV_Len) && PatEndsAt(LV_Len)) {
             k_pos += LV_Len;
-            EVVal(k_pos, e_spos);
+            EVVal(PatCur(), e_spos);
             goto Node_Succeed;
             }
          else {
@@ -3507,13 +3712,13 @@ Node_Succeed:
 
    case PC_Unanchored : {
       /* --  All done if we tried every position  */
-      if (k_pos >= Length )
+      if (k_pos >= Length || k_pos + PatW() > Length)
          goto Match_Fail;
       /* --  Otherwise extend the anchor point, and restack ourself */
       else{
-         k_pos++;
+         k_pos += PatW();
          Push (Node);
-         EVVal(k_pos, e_spos);
+         EVVal(PatCur(), e_spos);
          goto Node_Succeed;
          }
       }

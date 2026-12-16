@@ -328,10 +328,11 @@ int main(int argc, char **argv)
          } else { /* See if we have -help --help or -version */
            if ((0 == strncmp("-help", opts[n], 5)) ||
                (0 == strncmp("--help", opts[n], 6))) {
-             printf("Usage: %s [-cEgmstTuU] [-help] [-version] [-C comp]\n", progname);
+             printf("Usage: %s [-bcEgmstTuU] [-help] [-version] [-C comp]\n", progname);
              printf("       [-e efile] [-f[adelns]] [-n[acest]] [-o ofile]\n");
              printf("       [-p opt] [-r path] [-v i] [-w[bf]] file ... [-x args]\n");
              printf("options may be one of:\n");
+             printf("   -b          : keep string and cset literals as bytes (no Unicode tag)\n");
              printf("   -c          : produce C file(s) only; do not compile\n");
              printf("   -C comp     : the C compiler is called comp\n");
              printf("   -e efile    : redirect standard error output to efile\n");
@@ -378,7 +379,7 @@ int main(int argc, char **argv)
    /*
     * Process options.
     */
-   while ((c = getopt(argc,argv,"A:C:EL:S:KTU:ce:f:gmn:o:p:r:stuv:w:x")) != EOF)
+   while ((c = getopt(argc,argv,"A:C:EL:S:KTU:bce:f:gmn:o:p:r:stuv:w:x")) != EOF)
       switch (c) {
          case 'A': /* here come the perifiles... */
             ca_init(optarg, argc, argv);
@@ -412,6 +413,9 @@ int main(int argc, char **argv)
             printf("iconc: unicon-mode: %s.\n", unicon_mode == UM_Ambig ?
                 "UM_Ambig" : "UM_Normal");
             */
+            break;
+         case 'b': /* -b: keep string and cset literals as bytes */
+            bytelits = 1;
             break;
          case 'c': /* -c: produce C file only */
             no_c_comp = 1;

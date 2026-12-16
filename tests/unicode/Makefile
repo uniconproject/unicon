@@ -13,10 +13,8 @@ UNICODTST = size subsc subsc_loop concat convert scan section bang many match fi
 
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 
-# iconc does not tag literals: compiled, a string literal stays a byte
-# string and a cset literal a byte cset.  Only the tests that do not rely
-# on tagged literals are run compiled (unicon -C).
-CSKIP=$(filter-out many file_i socket_i pipe_i ascii_basic ascii_ops cset_gc bytelits,$(UNICODTST))
+# Compiled with iconc, display() needs -fd, which the tests do not use.
+CSKIP=cset_compl
 
 # A build without --enable-unicode: skip the suite.
 ifeq ($(findstring Unicode,$(UCFEAT)),)

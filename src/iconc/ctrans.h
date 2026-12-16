@@ -14,7 +14,7 @@ typedef struct tv typeinfo_t;
 #define Vpp(x) Tv##x
 
 #ifndef CUsage
-   #define CUsage "[-C C-comp] [-E] [-T] [-c] [-f{adelns}] [-n{acest}]\n\
+   #define CUsage "[-C C-comp] [-E] [-T] [-b] [-c] [-f{adelns}] [-n{acest}]\n\
  [-o ofile] [-p C-opts] [-r runtime] [-s] [-t] [-u] [-v i]"
 #endif                          /* CUsage */
 

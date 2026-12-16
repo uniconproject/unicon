@@ -14,6 +14,7 @@ extern char *runtime;
  */
 Global char *progname   Init("iconc");  /* program name for diagnostics */
 
+Global int bytelits     Init(0);        /* -b: never tag literals as text */
 Global int debug_info   Init(0);        /* -fd, -t: generate debugging info */
 Global int err_conv     Init(0);        /* -fe: support error conversion */
 Global int largeints    Init(0);        /* -fl: support large integers */

@@ -56,7 +56,7 @@ link basename, io, paths
 
 $define MERRADDRESS "jeffery@cs.nmt.edu"
 global merrflag, merraddress, uni_predefs
-global bytelits # -b: pass -b to icont so literals stay byte strings
+global bytelits # -b: pass -b to icont or iconc so literals stay byte strings
 
 $ifdef _MS_WINDOWS_NT
 $define PATHCHAR "\\"
@@ -676,7 +676,7 @@ procedure unicon(argv)
                      }
                   }
                "-O": optimize := 1
-               # -b goes to icont only; iconc never tags literals
+               # -b goes to icont, or to iconc for a compiled program
                "-b": bytelits := "-b "
                # -I and -L: add argv[i+1] to LPATH or IPATH, respectively
                "-I"|"-L": {
@@ -949,6 +949,7 @@ procedure unicon(argv)
          cfy(tmpfnames[k], (tmpfnames[k] || "-iconc"));
       cmd := selecticonc() || " "
       cmd ||:= \icontopt
+      cmd ||:= \bytelits
       if \iconc_fd & (not find("-fd", icontopt)) then cmd ||:= " -fd "
       if /no_iconc_fs & (not find("-fs", icontopt)) then cmd ||:= " -fs "
       cmd ||:= \ilinkopt

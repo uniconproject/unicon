@@ -480,17 +480,9 @@ keyword{1,*} features
 
 {
         char *s = alcstr(NULL, 44);
-#if NT
-        unsigned long long int l = physicalmemorysize();
-#else                                           /* NT */
-        unsigned long l = physicalmemorysize();
-#endif                                          /* NT */
+        unsigned long long l = physicalmemorysize();
         if (l > 0) {
-#if NT
            sprintf(s, "Physical memory: %llu bytes", l);
-#else                                          /* NT */
-           sprintf(s, "Physical memory: %lu bytes", l);
-#endif                                         /* NT */
            suspend C_string s;
            }
 }

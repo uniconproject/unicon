@@ -17,7 +17,7 @@ static struct region *findgap   (struct region *curr, word nbytes);
 extern word alcnum;
 extern word alcmax;
 #ifdef Concurrent
-extern unsigned long coexp_avail;
+extern unsigned long long coexp_avail;
 #endif                                  /* Concurrent */
 
 #ifndef MultiProgram
@@ -405,7 +405,7 @@ struct b_coexpr *alccoexp()
    {
    struct b_coexpr *ep = NULL;
 #ifdef Concurrent
-   unsigned long available;
+   unsigned long long available;
 #endif                                  /* Concurrent */
    CURTSTATE();
 

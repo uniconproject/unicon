@@ -2186,9 +2186,10 @@ built-in engine (UTR 32, section 8). ``mtengine`` implements the
 Its first output for seed 5489 is 14514284786278117030, the
 reference value. ``rabbitengine`` implements the Rabbit stream
 cipher (RFC 4503). A string of 48 hexadecimal digits sets its key
-and IV, 16 digits set a new IV, and ``rbt_real`` supplies the reals
-for ``?x``. Its draws match those of the rngRbt plugin for the same
-seed. Both examples need a build with OpenSSL.
+and IV, 16 digits set a new IV, ``rbt_real`` supplies the reals
+for ``?x``, and ``rbt_bytes`` and ``rbt_skip`` serve ``reads()`` and
+``seek()`` from whole keystream blocks. Its draws match those of the
+rngRbt plugin for the same seed. Both examples need a build with OpenSSL.
 
 .. _sec-impl:
 

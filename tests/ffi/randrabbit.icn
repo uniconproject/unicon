@@ -2,6 +2,8 @@
 # A Rabbit stream cipher (RFC 4503) random engine written in C and
 # opened with provider=custom.  Seeding and draws follow PR 200's
 # rngRbt plugin, so the output matches tests/rand/pr200-rabbit.out.
+# PR 200's rngbits() is written below over reads() and seek(), which
+# make the same keystream calls through rbt_bytes and rbt_skip.
 #
 global rbt
 
@@ -28,17 +30,37 @@ procedure run(seed)
    writes("?list:"); L := ["alpha","bravo","charlie","delta","echo","foxtrot"]
    every 1 to 8 do writes(" ", ?L); write()
    writes("?cset:"); every 1 to 8 do writes(" ", ?'+-.'); write()
-   # The rngbits() calls in the reference draw five keystream blocks;
-   # reads() draws them here, one block for each 8 bytes.
-   every 1 to 5 do reads(rbt, 8)
+   writes("bits64:"); every writes(" ", !rngbits(64)); write()
+   writes("bits128:"); every writes(" ", !rngbits(128)); write()
+   writes("bits256:"); every writes(" ", !rngbits(256)); write()
+   writes("bits0:"); every writes(" ", !rngbits(0)); write()
    writes("mix:")
-   writes(" ", ?100); reads(rbt, 8); writes(" ", ?100, " ", ?100)
-   reads(rbt, 8)
-   writes(" ", ?100); writes(" r=", ?0); reads(rbt, 8); write()
+   writes(" ", ?100); writes(" b=", rngbits(64)[1]); writes(" ", ?100, " ", ?100)
+   rngbits(-64) & writes(" adv")
+   writes(" ", ?100); writes(" r=", ?0); writes(" b=", rngbits(64)[1]); write()
    writes("?2^40:"); every 1 to 3 do writes(" ", ?(2^40)); write()
    &random := seed
    out := ""; every 1 to 20 do out ||:= " " || ?100
    write("reseed ?100:", out)
+end
+
+#
+# rngbits(n) as PR 200 defined it: n > 0 gives n random bits as a list
+# of 64-bit integers, 0 one 128-bit block, and n < 0 moves past -n bits.
+#
+procedure rngbits(n)
+   local s, L, i, w, k
+   if n < 0 then return seek(rbt, (-n + 7) / 8)
+   if n = 0 then n := 128
+   s := reads(rbt, (n + 7) / 8)
+   L := []
+   every i := 1 to *s by 8 do {
+      w := 0
+      every k := min(i + 7, *s) to i by -1 do w := w * 256 + ord(s[k])
+      if w >= 2 ^ 63 then w -:= 2 ^ 64
+      put(L, w)
+      }
+   return L
 end
 
 $C
@@ -198,6 +220,25 @@ double rbt_real(void *st)
    keystream(r, (uint8_t *)a, sizeof a);
    r->cached = 5.421010862427517e-20 * a[1];
    return 5.421010862427517e-20 * a[0];
+}
+
+/* reads(): n keystream bytes in one call */
+void rbt_bytes(void *st, char *buf, size_t n)
+{
+   rbt *r = st;
+   r->cached = 1.0;
+   keystream(r, (uint8_t *)buf, n);
+}
+
+/* seek(): forward by whole blocks; Rabbit cannot step back */
+int rbt_skip(void *st, int64_t n)
+{
+   rbt *r = st;
+   if (n < 0) return -1;
+   r->cached = 1.0;
+   for (n = (n + 15) / 16; n > 0; n--)
+      next_state(&r->work);
+   return 0;
 }
 
 uint64_t rbt_next(void *st)

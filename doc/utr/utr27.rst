@@ -262,9 +262,12 @@ first use, for random engines only, and stays loaded. An unknown provider, or a 
 provider does not supply, fails ``open()`` with 1311.
 
 ``reads(r, n)`` produces exactly ``n`` bytes and ``read(r)`` produces
-32, enough for an ``aes-256-gcm`` key. The stream has no end, so
-``reads(r, -1)`` fails, as does ``write()``. If the source cannot
-produce bytes the read fails with 1318. ``r["source"]`` names the
+32, enough for an ``aes-256-gcm`` key. The stream has no end, so a
+count ``n <= 0`` is run-time error 205, and ``write()`` fails. If the source cannot
+produce bytes the read fails with 1318. ``seek(r, n)`` moves the
+source ``n`` bytes forward without producing them, or back when
+``n < 0`` on a source that can step back; elsewhere a move back fails
+with 1328. ``r["source"]`` names the
 source in use and ``r["provider"]`` where it came from. Other
 attributes are fixed by ``open()``, except ``seed=`` on
 ``splitmix64`` and on engines written in C, which UTR 32 describes
@@ -1172,6 +1175,10 @@ Error numbers, defined in ``src/runtime/data.r``:
    * - 1319
      - random source cannot be seeded
      - ``seed=`` on an ``op=rand`` source that cannot be seeded
+   * - 1328
+     - random source cannot move back
+     - ``seek(r, n)`` with ``n < 0`` on an ``op=rand`` source that
+       cannot move back
 
 .. _sec-build:
 

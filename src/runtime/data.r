@@ -473,6 +473,7 @@ struct errtab errtab[] = {
    1325, "TLS handshake failed",
    1326, "bad TLS status field",
    1327, "TLS handshake timed out",
+   1328, "random source cannot move back",
 
 #endif                                  /* HAVE_LIBSSL */
 

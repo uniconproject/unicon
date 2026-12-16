@@ -399,6 +399,10 @@ installed (assigned to ``&random``).
        ``reads(r, 0)`` and ``reads(r, -1)`` are run-time error 205
    * - ``read(r)``
      - A string of 32 random bytes
+   * - ``seek(r, n)``
+     - Moves the engine ``n`` bytes forward, and ``seek(r, -n)``
+       moves it ``n`` bytes back. Produces ``r``. Fails on a source
+       that cannot move back (:ref:`section 6.4 <sec-seek>`)
    * - ``r["source"]``
      - The source. For an OpenSSL generator it is OpenSSL's spelling
        of the name, such as ``CTR-DRBG``; for an engine written in C
@@ -456,8 +460,8 @@ prints:
    os: random source cannot be seeded
    os: random source cannot be seeded
 
-``read()``, ``reads()`` and ``seed=`` act on the same state that
-``?x`` uses when the engine is installed. A failed operation sets
+``read()``, ``reads()``, ``seek()`` and ``seed=`` act on the same
+state that ``?x`` uses when the engine is installed. A failed operation sets
 ``&errornumber`` and ``&errortext``; :ref:`section 10 <sec-errors>`
 lists the codes.
 
@@ -811,6 +815,55 @@ value of the wrong type raises the error of the corresponding
 assignment; if ``&random`` is the right operand, the left operand has
 been assigned by then.
 
+.. _sec-seek:
+
+6.4 Moving through the stream
+-----------------------------
+
+``seek(r, n)`` moves an engine through its output without producing
+it: ``seek(r, n)`` moves ``n`` bytes forward, and ``seek(r, -n)``
+moves ``n`` bytes back. It produces ``r``, and ``seek(r, 0)`` leaves
+the engine as it is. On the built-in sources,
+``seek(r, n)`` leaves the engine where ``reads(r, n)`` would have,
+and on ``splitmix64`` the next ``reads(r, n)`` after ``seek(r, -n)``
+repeats the last ``n`` bytes read. A DRBG's output depends on the
+sizes of the reads as well as their total, so on a DRBG
+``seek(r, n)`` matches one ``reads(r, n)``, not several smaller reads
+that add up to ``n``.
+
+How an engine moves depends on its source.
+
+* ``splitmix64`` moves by whole words in either direction, so a
+  count that is not a multiple of 8 moves to the next word boundary
+  beyond it. A move of any length is one addition to the state.
+* An engine written in C with ``NAME_skip`` moves itself
+  (:ref:`section 8.5 <sec-customdraws>`).
+* Every other source moves forward by drawing the bytes and
+  discarding them, and cannot move back: ``seek(r, n)`` with
+  ``n < 0`` fails with ``&errornumber`` 1328.
+
+.. code-block:: unicon
+
+   procedure main()
+      local r, s, os
+      r := open("splitmix64", "e?", "seed=2026") | stop(&errortext)
+      s := reads(r, 24)
+      seek(r, -16)                          # back two words
+      write(if reads(r, 8) == s[9:17] then "second word again")
+      seek(r, 8000000)                      # a million words ahead
+      write(r["state"])
+      os := open("os", "e?")
+      seek(os, -8) | write("os: ", &errortext)
+   end
+
+prints:
+
+::
+
+   second word again
+   4147157754398404436
+   os: random source cannot move back
+
 .. _sec-draws:
 
 7. How ``?x`` Draws
@@ -980,6 +1033,10 @@ with ``NAME_``.
      - no
      - Stores the next ``n`` random bytes at ``b``, for ``reads()``
        and ``read()``
+   * - ``int NAME_skip(void *s, int64_t n)``
+     - no
+     - Moves the engine ``n`` bytes forward, or ``-n`` bytes back, for
+       ``seek()``. Returns 0, or another value to refuse the move
    * - ``int NAME_open(void *s)``
      - no
      - Prepares a new handle's state. Returns 0, or another value to
@@ -1006,6 +1063,7 @@ The prototypes may vary as follows.
   such a function, and is refused.
 * ``NAME_bytes`` may return ``int``. A result other than 0 makes the
   read fail with ``&errornumber`` 1318.
+* ``NAME_skip`` may return ``void`` if it accepts every move.
 * ``NAME_close`` may return ``int``; the result is ignored.
 * ``NAME_state`` may return ``uint64_t``, ``int32_t`` or
   ``uint32_t``. A ``uint64_t`` result is reported as the signed
@@ -1190,8 +1248,8 @@ refused as for a secure engine (:ref:`section 5.3 <sec-unseedable>`).
 
 .. _sec-customdraws:
 
-8.5 Words, bytes and reals
---------------------------
+8.5 Words, bytes, reals and moves
+---------------------------------
 
 The runtime builds words from the engine's results so that the
 engine's byte stream is the same on every build.
@@ -1209,6 +1267,16 @@ so ``reads(r, n)`` is ``NAME_bytes(s, b, n)``, and the engine decides
 how its output maps to bytes, for instance taking whole blocks of a
 stream cipher's keystream. ``?x`` still draws words through
 ``NAME_next`` or ``NAME_next32``.
+
+An engine with ``NAME_skip`` serves ``seek(r, n)`` with the single
+call ``NAME_skip(s, n)``. The count is in bytes and negative for a
+move back; the engine decides how a count maps to its own steps, for
+instance whole blocks of a keystream, or a jump that does not compute
+the values passed over. A result other than 0 refuses the move:
+``seek()`` fails with ``&errornumber`` 1328 for a move back and 1318
+for a move forward. Without ``NAME_skip``, ``seek()`` moves forward
+by drawing and discarding words, or bytes from ``NAME_bytes`` in
+calls of at most 65536 bytes, and cannot move back.
 
 An engine without ``NAME_real`` serves ``?x`` from its words, as
 every built-in engine does (:ref:`section 7 <sec-draws>`). An engine
@@ -1350,7 +1418,8 @@ the functions of an engine written in C follow its model:
    * - ``getRandomInt``
      - ``NAME_next``, ``NAME_next32``
    * - ``getRandomBits``
-     - ``NAME_bytes``
+     - ``NAME_bytes``, and ``NAME_skip`` for a request without a
+       buffer
    * - ``getRandomFpt``
      - ``NAME_real``
    * - ``getErrorText``
@@ -1360,6 +1429,31 @@ the functions of an engine written in C follow its model:
 ``rabbitengine`` is the Rabbit generator of PR #200's ``rngRbt``
 library written as an engine. For the same seeds it produces the same
 results from ``?x`` as that library.
+
+PR #200's function ``rngbits(n)`` gives ``n`` bits of a generator's
+output as a list of integers, and ``rngbits(-n)`` moves the generator
+past ``n`` bits. On an engine with ``NAME_bytes`` and ``NAME_skip``,
+``reads()`` and ``seek()`` make the same calls into the generator, so
+``rngbits()`` can be written in Unicon with identical results. For
+``rabbitengine`` each call is one call of the keystream function or
+of the block skip, as in ``rngRbt``:
+
+.. code-block:: unicon
+
+   procedure rngbits(r, n)
+      local s, L, i, k, w
+      if n < 0 then return seek(r, (-n + 7) / 8)
+      if n = 0 then n := 128                # one Rabbit block
+      s := reads(r, (n + 7) / 8)
+      L := []
+      every i := 1 to *s by 8 do {
+         w := 0
+         every k := min(i + 7, *s) to i by -1 do w := w * 256 + ord(s[k])
+         if w >= 2 ^ 63 then w -:= 2 ^ 64   # a signed 64-bit word
+         put(L, w)
+         }
+      return L
+   end
 
 .. _sec-threads:
 
@@ -1559,11 +1653,16 @@ Functions fail and set ``&errornumber`` and ``&errortext``.
        applied to an engine
    * - 1318
      - random bytes unavailable
-     - ``read()`` or ``reads()`` cannot get bytes from the source
+     - ``read()`` or ``reads()`` cannot get bytes from the source, or
+       an engine written in C refuses a read or a move forward
    * - 1319
      - random source cannot be seeded
      - ``open()`` or ``Attrib()`` is given ``seed=`` for an engine
        that cannot be seeded or refuses the seed
+   * - 1328
+     - random source cannot move back
+     - ``seek(r, n)`` is given ``n < 0`` for an engine that cannot
+       move back or refuses the move
 
 .. _sec-examples:
 
@@ -1689,7 +1788,9 @@ the interpreter, apart from the timing of signal handlers
 an integer and assignment to it has no effect on types. The
 procedures that bind the C functions of an engine are reached only
 by name, at run time; ``iconc`` keeps them, as it keeps every
-invocable procedure.
+invocable procedure. A program whose integers grow past a word, such
+as ``rngbits()`` in :ref:`section 8.7 <sec-pr200>`, is compiled
+with ``-fl``, which enables large integers.
 
 .. _sec-tests:
 
@@ -1716,7 +1817,9 @@ suite verifies the following.
        1319 carry the documented offending values. Reversible
        assignment and swaps restore the generator. An engine
        referenced only by ``&random`` survives garbage collection.
-       Co-expressions and new threads draw from the expected engine
+       Co-expressions and new threads draw from the expected engine.
+       ``seek()`` moves ``splitmix64`` both ways by whole words,
+       ``&random`` follows it, and other sources refuse to move back
    * - ``tests/thread``
      - Four threads draw from one shared ``splitmix64`` handle;
        sorted, their draws are those of one thread from the same seed
@@ -1728,10 +1831,17 @@ suite verifies the following.
        mismatched functions are rejected by name; a package engine
        opens as ``pkg::NAME``; a shared handle is drawn from by
        several threads; a real outside ``[0,1)`` and a refused seed
-       raise 1318 and 1319
+       raise 1318 and 1319; ``NAME_bytes`` receives each read in one
+       call; ``NAME_skip`` moves an engine both ways and its refusal
+       fails ``seek()``; an engine without it moves forward only;
+       ``NAME_state`` gives ``r["state"]``, ``&random`` follows it
+       through draws and ``seek()``, and assigning it back resumes
+       the sequence
    * - ``tests/rand``
      - Reference output of PR #200's Rabbit generator for six seeds,
-       which the Rabbit engine in ``tests/ffi`` reproduces exactly
+       ``rngbits()`` included, which the Rabbit engine in
+       ``tests/ffi`` reproduces exactly through ``?x``, ``reads()``
+       and ``seek()``
 
 The seeded sequences of the built-in generator are verified by the
 existing tests of ``?x``, whose expected output is unchanged.

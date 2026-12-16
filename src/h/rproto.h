@@ -1450,6 +1450,7 @@ int   crypto_write   (struct CryptoFile *cf, char *buf, word len);
 int   crypto_read    (struct CryptoFile *cf, char **bufp, word *lenp);
 int   crypto_rand_open (struct CryptoFile *cf, char *name, char *prov);
 int   crypto_rand_fill (struct CryptoFile *cf, unsigned char *p, word n);
+int   crypto_rand_skip (struct CryptoFile *cf, word n);
 int   crypto_rand_engine (dptr f, struct CryptoFile **cfp);
 int   crypto_rand_word (struct CryptoFile *cf, uword *wp);
 int   crypto_rand_words (struct CryptoFile *cf, uword *wp, int n);

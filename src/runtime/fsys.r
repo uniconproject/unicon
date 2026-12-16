@@ -4020,6 +4020,21 @@ function{0,1} seek(f,o)
          }
 #endif                                  /* HAVE_LIBSSH */
 
+#if HAVE_LIBSSL
+      /*
+       * A random engine moves its stream o bytes forward, or -o back.
+       */
+      if ((BlkD(f,File)->status & Fs_Crypto) && BlkD(f,File)->fd.cf != NULL &&
+          BlkD(f,File)->fd.cf->op == CRYPTO_OP_RAND) {
+         int rc;
+         if ((rc = crypto_rand_skip(BlkD(f,File)->fd.cf, o)) != 0) {
+            set_errortext(rc);
+            fail;
+            }
+         return f;
+         }
+#endif                                  /* HAVE_LIBSSL */
+
       /*
        * Only a C FILE can be given to fseek().
        */

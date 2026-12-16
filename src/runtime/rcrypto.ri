@@ -661,6 +661,7 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
 #define E_CryptoLoad     1317
 #define E_CryptoRand     1318
 #define E_CryptoSeed     1319
+#define E_CryptoBack     1328
 
 #define CRYPTO_DEF_MD     "sha256"
 #define CRYPTO_DEF_CIPHER "aes-256-gcm"
@@ -1605,6 +1606,7 @@ struct rng_custom {
    unsigned long long size;
    void *next, *next32, *real;          /* draws */
    void *bytes;                         /* reads() in one call */
+   void *skip;                          /* seek() */
    void *seed, *seedbytes;              /* seeding */
    void *open, *close;                  /* NAME_open, NAME_close */
    void *getstate;                      /* NAME_state */
@@ -1615,6 +1617,7 @@ struct rng_custom {
    int bytesargs;                       /* seedbytes takes a length */
    int bytesnarrow, seednarrow;         /* their size_t is 32 bits */
    int drawret;                         /* bytes returns int, 0 when done */
+   int skipret;                         /* skip returns int, 0 when moved */
    int seeded;
 #if WordBits == 32
    int hashi;                           /* next's high half is waiting */
@@ -1956,6 +1959,30 @@ static int rng_custom_bytes(struct rng_custom *c, unsigned char *p, word n)
 }
 
 /*
+ * rng_custom_skip -- move c's stream n bytes with its NAME_skip.  A
+ *  refusal is E_CryptoBack for a move back, E_CryptoRand forward.
+ */
+static int rng_custom_skip(struct rng_custom *c, word n)
+{
+   int rc;
+
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if ((rc = rng_custom_ready(c)) == 0) {
+#if WordBits == 32
+      c->hashi = 0;
+#endif                                  /* WordBits == 32 */
+      if (c->skipret) {
+         if (((int (*)(void *, long long))c->skip)(c->state, (long long)n) != 0)
+            rc = n < 0 ? E_CryptoBack : E_CryptoRand;
+         }
+      else
+         ((void (*)(void *, long long))c->skip)(c->state, (long long)n);
+      }
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return rc;
+}
+
+/*
  * rng_custom_state -- 1 and c's state, from its NAME_state, in *vp, or
  *  0 if the engine has not been seeded and cannot be, or the value does
  *  not fit a word.  A 64-bit value reads as a signed word, as
@@ -2032,7 +2059,7 @@ static int rng_custom_open(struct CryptoFile *cf, char *target)
    var = sig
 
    {
-   struct uffi_sig *nx, *n32, *rl, *sz, *sd, *sb, *by, *op, *cl, *gs;
+   struct uffi_sig *nx, *n32, *rl, *sz, *sd, *sb, *by, *sk, *op, *cl, *gs;
 
    RNG_FIND(nx, "next");
    RNG_FIND(n32, "next32");
@@ -2041,6 +2068,7 @@ static int rng_custom_open(struct CryptoFile *cf, char *target)
    RNG_FIND(sd, "seed");
    RNG_FIND(sb, "seedbytes");
    RNG_FIND(by, "bytes");
+   RNG_FIND(sk, "skip");
    RNG_FIND(op, "open");
    RNG_FIND(cl, "close");
    RNG_FIND(gs, "state");
@@ -2078,6 +2106,16 @@ static int rng_custom_open(struct CryptoFile *cf, char *target)
       c->bytes = by->fn;
       c->bytesnarrow = by->args[2].size == 4;
       c->drawret = by->ret.kind == UF_INT;
+      }
+   if (sk != NULL) {
+      if ((sk->ret.kind != UF_VOID &&
+           (sk->ret.kind != UF_INT || sk->ret.size != 4)) ||
+          sk->nargs != 2 || sk->variadic ||
+          !rng_custom_isstate(&sk->args[0]) ||
+          sk->args[1].kind != UF_INT || sk->args[1].size != 8)
+         return rng_custom_bad(name, "skip", sk, "int", "void *, int64_t");
+      c->skip = sk->fn;
+      c->skipret = sk->ret.kind == UF_INT;
       }
    if (sz == NULL || sz->ret.kind != UF_INT ||
        (sz->ret.size != 4 && sz->ret.size != 8) || sz->nargs != 0 ||
@@ -2604,6 +2642,67 @@ int crypto_rand_fill(struct CryptoFile *cf, unsigned char *p, word n)
       n -= chunk;
       }
    return 0;
+}
+
+/*
+ * crypto_rand_skip -- move cf's stream n bytes forward, or -n back
+ *  (seek).  splitmix64 moves by whole words either way and an engine
+ *  written in C with NAME_skip moves itself; any other source moves
+ *  forward by drawing the bytes and dropping them, and cannot move back.
+ */
+int crypto_rand_skip(struct CryptoFile *cf, word n)
+{
+   unsigned char *buf;
+   word k, size;
+   int rc = 0;
+
+   if (n == 0)
+      return 0;
+#if WordBits == 64
+   if (cf->rsrc == RAND_SRC_SPLITMIX) {
+      uword m = n < 0 ? (uword)0 - (uword)n : (uword)n, d;
+      d = (m / 8 + (m % 8 != 0)) * SPLITMIX_GAMMA;
+      if (n < 0)
+         d = (uword)0 - d;
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+      (void)ATOMIC_ADD(cf->rmix, (word)d);
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+      SERIAL_LOCK(MTX_RNG_ENGINE);
+      cf->rmix = (word)((uword)cf->rmix + d);
+      SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+      crypto_rand_follow(cf);
+      return 0;
+      }
+#endif                                  /* WordBits == 64 */
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM &&
+       ((struct rng_custom *)cf->rcust)->skip != NULL) {
+      if ((rc = rng_custom_skip(cf->rcust, n)) == 0 &&
+          ((struct rng_custom *)cf->rcust)->getstate != NULL)
+         crypto_rand_follow(cf);
+      return rc;
+      }
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   if (n < 0)
+      return E_CryptoBack;
+   /*
+    * A DRBG's output depends on the sizes of its requests.  Draw in
+    *  pieces of 65536 bytes, the largest request of every DRBG here, so
+    *  that the engine ends where one reads(r, n) leaves it.
+    */
+   size = n > 65536 ? 65536 : n;
+   if ((buf = malloc((size_t)size)) == NULL)
+      return E_CryptoRand;
+   while (n > 0) {
+      k = n > size ? size : n;
+      if ((rc = crypto_rand_fill(cf, buf, k)) != 0)
+         break;
+      n -= k;
+      }
+   OPENSSL_cleanse(buf, (size_t)size);
+   free(buf);
+   return rc;
 }
 
 /*

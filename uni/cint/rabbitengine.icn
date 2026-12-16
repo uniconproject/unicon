@@ -22,6 +22,12 @@ procedure main()
    s := reads(rbt, 8)
    writes("keystream:"); every writes(" ", hex(ord(!s))); write()
 
+   # seek() moves forward through the keystream with rbt_skip, here
+   # past the next two blocks without reading them.
+   seek(rbt, 32)
+   s := reads(rbt, 8)
+   writes("after seek:"); every writes(" ", hex(ord(!s))); write()
+
    # A new IV restarts the keystream under the same key.
    &random := "0001020304050607"
    writes("new IV:"); every 1 to 10 do writes(" ", ?100); write()
@@ -198,6 +204,17 @@ void rbt_bytes(void *st, char *buf, size_t n)
    rbt *r = st;
    r->cached = 1.0;
    keystream(r, (uint8_t *)buf, n);
+}
+
+/* seek(): forward by whole blocks; Rabbit cannot step back */
+int rbt_skip(void *st, int64_t n)
+{
+   rbt *r = st;
+   if (n < 0) return -1;
+   r->cached = 1.0;
+   for (n = (n + 15) / 16; n > 0; n--)
+      next_state(&r->work);
+   return 0;
 }
 
 uint64_t rbt_next(void *st)

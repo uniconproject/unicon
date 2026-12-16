@@ -38,10 +38,10 @@ procedure main()
    "éab" ? { move(2); (="b" & (&subject := char(195) || char(169)) & &fail) |
       write("=s resumed on an untagged subject: ", &pos) }
 
-   # =p matches bytes, sets &pos in characters, and fails inside one
+   # =p counts characters and sets &pos in characters
    s := repl("😀", 6)
-   s ? { write("=Len(23): ", (=Len(23) & "match") | "fails")
-         y := =Len(8); write("=Len(8): ", &pos, " ", *y)
+   s ? { write("=Len(7): ", (=Len(7) & "match") | "fails")
+         y := =Len(2); write("=Len(2): ", &pos, " ", *y)
          write("then tab(0): ", *tab(0)) }
    "ééxyz" ? { move(2); write("=x after é: ", =("x" || Len(1)), " ", &pos) }
    "ééxyz" ? { move(1); (=Len(2) & &fail) | write("=p resumed: ", &pos) }

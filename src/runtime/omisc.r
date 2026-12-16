@@ -329,11 +329,11 @@ operator{*} = tabmat(x)
 
 #ifdef UniconUnicode
          /*
-          * Patterns match bytes, and internal_match moves &pos itself as
-          *  a byte cursor. On a tagged &subject, &pos counts characters:
-          *  hand it the byte cursor, then count the characters matched,
-          *  and take a match only if it ends on a character boundary, as
-          *  =s does.
+          * internal_match moves &pos itself as a byte cursor that stays
+          *  on character boundaries. On a tagged &subject, &pos counts
+          *  characters: hand it the byte cursor, then count the
+          *  characters matched, and take a match only if it ends on a
+          *  character boundary, as =s does.
           */
          if (IsUniQual(k_subject)) {
             unsigned char *uq_b = (unsigned char *)pattern_subject;

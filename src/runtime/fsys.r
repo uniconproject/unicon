@@ -5013,7 +5013,9 @@ function {1} name(x[nargs])
 
 #if HAVE_LIBZ
                   if (status & Fs_Compress){
-                     if (gzputs((gzFile)f.fp, StrLoc(t))==-1){
+                     if (StrLen(t) > 0 &&
+                         gzwrite((gzFile)f.fp, StrLoc(t),
+                                 (unsigned)StrLen(t)) == 0){
                         MUTEX_UNLOCKID(fblk->mutexid);
                         runerr(214);
                         }

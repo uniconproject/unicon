@@ -205,11 +205,14 @@ operator{*} = tabmat(x)
           * set cursor position, and subject to match
           */
          oldpos = k_pos;
+         phead = (struct b_pelem *)ResolvePattern(BlkD(x, Pattern));
+         /*
+          * ResolvePattern can allocate, so the collector may have moved
+          *  the pattern block and the subject: read both after it.
+          */
+         pattern = (struct b_pattern *)BlkD(x, Pattern);
          pattern_subject = StrLoc(k_subject);
          subject_len = StrLen(k_subject);
-         pattern = (struct b_pattern *)BlkD(x, Pattern);
-
-         phead = (struct b_pelem *)ResolvePattern(pattern);
 
          /*
           * runs a pattern match in the Anchored Mode and returns

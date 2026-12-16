@@ -894,10 +894,20 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
 
     #<p>
     # Emit a simple <tt>thebibliography</tt>-style list of cited works.
+    # Right under a heading of the source, as in a References section
+    # that holds only the list, the heading LaTeX adds is left out, so
+    # it does not appear twice. After other text of a section the list
+    # keeps LaTeX's heading: the one above it is not its own.
     # <[param n a Bibliography node]>
     #</p>
     method visitBibliography(n)
-        local key, entry, num
+        local key, entry, num, sec, p
+        if (p := \n.getParent()) & p.nodeType() == "Section" &
+           p.getChildren()[1] === n then {
+            sec := 1
+            write(outFile, "\\begingroup")
+            write(outFile, "\\def\\section#1#2{}\\def\\chapter#1#2{}%")
+            }
         write(outFile, "\\begin{thebibliography}{99}")
         if \citationTable then
             every key := !citationTable.getOrderedKeys() do {
@@ -914,6 +924,8 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                 write(outFile)
                 }
         write(outFile, "\\end{thebibliography}")
+        if \sec then
+            write(outFile, "\\endgroup")
         return
     end
 

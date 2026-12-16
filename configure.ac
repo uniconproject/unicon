@@ -300,6 +300,18 @@ else
    fi
 fi
 
+# Unicon needs C11.
+AC_CACHE_CHECK([whether the C compiler supports C11], [ac_cv_c11],
+  [AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L
+#error C11 is required
+#endif
+int main(void) { return 0; }
+]])], [ac_cv_c11=yes], [ac_cv_c11=no])])
+if test "x$ac_cv_c11" != "xyes" ; then
+   AC_MSG_ERROR([Unicon needs a C compiler that supports C11])
+fi
+
 # try to add -m32 or -m64
 ARCHFLAG="-m$ARCHBITS"
 AC_CFLAG([$ARCHFLAG],[

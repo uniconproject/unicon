@@ -6406,6 +6406,36 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
    fi
 fi
 
+# Unicon needs C11.
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether the C compiler supports C11" >&5
+printf %s "checking whether the C compiler supports C11... " >&6; }
+if test ${ac_cv_c11+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L
+#error C11 is required
+#endif
+int main(void) { return 0; }
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ac_cv_c11=yes
+else $as_nop
+  ac_cv_c11=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_c11" >&5
+printf "%s\n" "$ac_cv_c11" >&6; }
+if test "x$ac_cv_c11" != "xyes" ; then
+   as_fn_error $? "Unicon needs a C compiler that supports C11" "$LINENO" 5
+fi
+
 # try to add -m32 or -m64
 ARCHFLAG="-m$ARCHBITS"
 {

@@ -67,7 +67,7 @@ ships two complete installers instead of these separate packages.
 
 _Prerequisites_
 - Gnu/Unix utilities such as shell, make, grep, etc.
-- C language compiler that supports C99 such as gcc or clang
+- C language compiler that supports C11, such as gcc or clang
 
 The initial configuration is done via a standard GNU autoconf script, run:
 ```

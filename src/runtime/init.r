@@ -1986,6 +1986,17 @@ void segvtrap()
       cstack_abort(cstack_here()->is_main ? 301 : 308);
       }
 #host #endif
+#ifdef Concurrent
+   /*
+    * A thread the run-time system did not start, such as a renderer
+    * thread of a graphics library, has no thread state, and fatalerr()
+    * needs one.  Show where the thread was in C and stop here.
+    */
+   if (TSTATE_GET() == NULL) {
+      print_cstack(si != NULL ? si->si_addr : NULL);
+      cstack_abort(302);
+      }
+#endif                                  /* Concurrent */
 #endif                                  /* UNIX */
 
    MUTEX_LOCKID_CONTROLLED(MTX_SEGVTRAP_N);
@@ -1995,6 +2006,19 @@ void segvtrap()
       exit(1);
       }
    n++;
+
+#if UNIX
+   /*
+    * With no Unicon frame, the report says only "in startup code": the
+    * fault was before main() was called or after it returned.  Show
+    * where it was in C.
+    */
+   {
+   CURTSTATE_AND_CE();
+   if (pfp == NULL)
+      print_cstack(si != NULL ? si->si_addr : NULL);
+   }
+#endif                                  /* UNIX */
 
    fatalerr(errnum, NULL);
    MUTEX_UNLOCKID(MTX_SEGVTRAP_N);

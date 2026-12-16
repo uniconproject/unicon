@@ -176,6 +176,10 @@ leaves it out of the binary. FreeType rasterizes TrueType/OpenType
 fonts for OpenGL graphics and is also used under Xft. See the Fonts
 section of the Unicon book (Chapter 7) and UTR 21/22.
 
+`libunwind` (`libunwind-dev`, `libunwind-devel`) is used when configure
+finds it: a memory violation outside Unicon code then prints a C stack
+that names static functions too.
+
 Go into the Unicon directory and run:
 ```
 ./configure

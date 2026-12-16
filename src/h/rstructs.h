@@ -254,6 +254,13 @@ struct CryptoFile {
    void *revp;                 /* op=rand: EVP_RAND_CTX for EVP sources */
    char rprov[32];             /* op=rand: provider, for r["provider"] */
    void *rcust;                /* op=rand: a custom engine's functions */
+   struct CryptoFile *rfrom;   /* op=rand: entropy source for reseeds */
+   int ronly;                  /* op=rand: rfrom is the only entropy */
+   void *rpar;                 /* op=rand: TEST-RAND parent fed by rfrom */
+   AtomicWord rhold;           /* op=rand: engines that reseed from this */
+   double rrate;               /* op=rand: entropy= per byte, 0 means 1 */
+   word rgen, rreq, rmax;      /* op=rand: generates since reseed, limits */
+   word rwhen, rint;           /* op=rand: last reseed time, interval */
 };
 #endif                                  /* HAVE_LIBSSL */
 

@@ -1549,7 +1549,7 @@ Deliberate Syntax Error
                if (cf == NULL) { set_errortext(rc); fail; }
                }
             else {
-               int seeded = 0;
+               int seeded = 0, rated = 0, srcrole = 0; /* 1 "seed", 2 "reseed" */
                char provbuf[32], *prov = NULL;
                cf = calloc(1, sizeof(struct CryptoFile));
                if (cf == NULL) { set_errortext(1317); fail; }
@@ -1563,6 +1563,20 @@ Deliberate Syntax Error
                   if (is:null(attr[a]) || is:file(attr[a])) continue;
                   if (!cnv:string(attr[a], as)) {
                      cryptofile_free(cf); runerr(103, attr[a]);
+                     }
+                  /*
+                   * "seed" or "reseed" alone says how an op=rand handle
+                   *  uses its source handle: as its only entropy, or
+                   *  added to the operating system's.
+                   */
+                  if ((StrLen(as) == 4 && strncasecmp(StrLoc(as), "seed", 4) == 0) ||
+                      (StrLen(as) == 6 && strncasecmp(StrLoc(as), "reseed", 6) == 0)) {
+                     int role = StrLen(as) == 4 ? 1 : 2;
+                     if (srcrole != 0 && srcrole != role) {
+                        cryptofile_free(cf); set_errortext(1316); fail;
+                        }
+                     srcrole = role;
+                     continue;
                      }
                   for (eq = 0; eq < StrLen(as); eq++)
                      if (StrLoc(as)[eq] == '=') break;
@@ -1599,8 +1613,13 @@ Deliberate Syntax Error
                      prov = provbuf;
                      continue;
                      }
-                  if (strcasecmp(nbuf, "seed") == 0) {  /* once the source is open */
+                  if (strcasecmp(nbuf, "seed") == 0 ||   /* once the source is open */
+                      strcasecmp(nbuf, "reseed") == 0) {
                      seeded = 1;
+                     continue;
+                     }
+                  if (strcasecmp(nbuf, "entropy") == 0) {  /* once op=rand is known */
+                     rated = 1;
                      continue;
                      }
                   if ((rc = crypto_setattr(cf, nbuf, v, vlen)) != 0) {
@@ -1615,28 +1634,81 @@ Deliberate Syntax Error
                 * op=rand needs no key material: the target names the
                 *  generator ("default", "ctr-drbg", "hash-drbg", ...).
                 */
-               if ((seeded || prov != NULL) && cf->op != CRYPTO_OP_RAND) {
+               if ((seeded || rated || prov != NULL) && cf->op != CRYPTO_OP_RAND) {
+                  cryptofile_free(cf); set_errortext(1316); fail;
+                  }
+               if (srcrole != 0 && cf->op != CRYPTO_OP_RAND) {
                   cryptofile_free(cf); set_errortext(1316); fail;
                   }
                if (cf->op == CRYPTO_OP_RAND) {
-                  for (a = 0; a < n; a++)       /* a source takes no handle */
-                     if (is:file(attr[a])) {
+                  int pass, nsrc = 0;
+                  /*
+                   * A handle argument is the entropy source of a DRBG:
+                   *  held before the DRBG is opened, since a "seed"
+                   *  source seeds it from the start.
+                   */
+                  for (a = 0; a < n; a++) {
+                     struct b_file *hf;
+                     if (is:null(attr[a]) || !is:file(attr[a])) continue;
+                     if (nsrc++ > 0) {          /* one source */
                         cryptofile_free(cf); set_errortext(1316); fail;
                         }
-                  if ((rc = crypto_rand_open(cf, fnamestr, prov)) != 0) {
+#ifdef Concurrent
+                     MUTEX_LOCKID_CONTROLLED(BlkD(attr[a],File)->mutexid);
+#endif                                  /* Concurrent */
+                     hf = BlkD(attr[a],File);
+                     if (!(hf->status & Fs_Crypto) || hf->fd.cf == NULL)
+                        rc = 1316;
+                     else
+                        rc = crypto_rand_hold(cf, hf->fd.cf, srcrole == 1);
+#ifdef Concurrent
+                     MUTEX_UNLOCKID(hf->mutexid);
+#endif                                  /* Concurrent */
+                     if (rc != 0) {
+                        cryptofile_free(cf); set_errortext(rc); fail;
+                        }
+                     }
+                  if (srcrole != 0 && nsrc == 0) {
+                     cryptofile_free(cf); set_errortext(1316); fail;
+                     }
+                  /*
+                   * entropy= before the source opens, since a "seed"
+                   *  source feeds the DRBG from the start.
+                   */
+                  for (a = 0; rated && a < n; a++) {
+                     tended struct descrip as;
+                     if (is:null(attr[a]) || is:file(attr[a])) continue;
+                     if (!cnv:string(attr[a], as)) continue;
+                     if (StrLen(as) <= 7 || StrLoc(as)[7] != '=' ||
+                         strncasecmp(StrLoc(as), "entropy", 7) != 0)
+                        continue;
+                     if ((rc = crypto_setattr(cf, "entropy", StrLoc(as) + 8,
+                                              StrLen(as) - 8)) != 0) {
+                        cryptofile_free(cf); set_errortext(rc); fail;
+                        }
+                     }
+                  if ((rc = crypto_rand_open(cf, fnamestr, prov)) != 0 ||
+                      (rc = crypto_rand_start(cf)) != 0) {
                      cryptofile_free(cf);
                      if (rc > 0)                /* else &errortext is set */
                         set_errortext(rc);
                      fail;
                      }
-                  for (a = 0; seeded && a < n; a++) {
+                  /*
+                   * seed=, then reseed=.
+                   */
+                  for (pass = 0; seeded && pass < 2; pass++)
+                  for (a = 0; a < n; a++) {
                      tended struct descrip as;
+                     char *nm = pass == 0 ? "seed" : "reseed";
+                     word plen = (word)strlen(nm);
                      if (is:null(attr[a]) || is:file(attr[a])) continue;
                      if (!cnv:string(attr[a], as)) continue;
-                     if (StrLen(as) < 5 || strncasecmp(StrLoc(as), "seed=", 5) != 0)
+                     if (StrLen(as) <= plen || StrLoc(as)[plen] != '=' ||
+                         strncasecmp(StrLoc(as), nm, plen) != 0)
                         continue;
-                     if ((rc = crypto_setattr(cf, "seed", StrLoc(as) + 5,
-                                              StrLen(as) - 5)) != 0) {
+                     if ((rc = crypto_setattr(cf, nm, StrLoc(as) + plen + 1,
+                                              StrLen(as) - plen - 1)) != 0) {
                         cryptofile_free(cf); set_errortext(rc); fail;
                         }
                      }
@@ -1650,7 +1722,7 @@ Deliberate Syntax Error
                   if (rc != 0) { cryptofile_free(cf); set_errortext(rc); fail; }
                   }
 
-               for (a = 0; a < n; a++) {
+               for (a = 0; cf->op != CRYPTO_OP_RAND && a < n; a++) {
                   if (is:null(attr[a]) || !is:file(attr[a])) continue;
                   if ((rc = crypto_borrow_handle(cf, &attr[a])) != 0) {
                      cryptofile_free(cf); set_errortext(rc); fail;

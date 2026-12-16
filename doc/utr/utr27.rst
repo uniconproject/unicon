@@ -271,7 +271,25 @@ with 1328. ``r["source"]`` names the
 source in use and ``r["provider"]`` where it came from. Other
 attributes are fixed by ``open()``, except ``seed=`` on
 ``splitmix64`` and on engines written in C, which UTR 32 describes
-with ``r["state"]``.
+with ``r["state"]``, and ``entropy=`` and ``reseed=``.
+
+A DRBG takes entropy from the program in two ways. Another engine
+passed to ``open()`` is its source, read when the DRBG is opened and
+each time it reseeds; the word ``"reseed"`` (the default) adds the
+source's bytes to the operating system's entropy, and ``"seed"`` makes
+the source its only entropy. ``reseed=`` supplies entropy bytes
+directly. ``entropy=``, a real in ``(0,1]`` (default 1), states how
+much of a byte's worth of entropy each such byte carries; the DRBG
+takes enough for its full strength, and ``reseed=`` with fewer bytes
+fails with 1319. On ``default``, ``reseed=`` adds any number of
+bytes to OpenSSL's shared DRBG with that credit. UTR 32 describes
+both.
+
+.. code-block:: unicon
+
+   s := open("cpuseed", "e?")
+   d := open("ctr-drbg", "e?", s, "reseed", "entropy=0.5")
+   Attrib(d, "reseed=" || reads(s, 64))
 
 .. code-block:: unicon
 
@@ -558,6 +576,8 @@ Certificate names fail on a key-only handle.
        OpenSSL provider named by ``provider=``
    * - ``state``
      - ``splitmix64`` only: its state, an integer (UTR 32)
+   * - ``entropy``
+     - A DRBG or ``default``: its ``entropy=``, a real
 
 **TLS socket** (after handshake). These are not ``open()``
 attributes.
@@ -1174,7 +1194,9 @@ Error numbers, defined in ``src/runtime/data.r``:
      - The ``op=rand`` source could not produce bytes
    * - 1319
      - random source cannot be seeded
-     - ``seed=`` on an ``op=rand`` source that cannot be seeded
+     - ``seed=`` on an ``op=rand`` source that cannot be seeded;
+       ``entropy=`` outside ``(0,1]``; ``reseed=`` with too few bytes
+       or on a source that takes none
    * - 1328
      - random source cannot move back
      - ``seek(r, n)`` with ``n < 0`` on an ``op=rand`` source that

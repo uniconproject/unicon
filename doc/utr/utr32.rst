@@ -134,8 +134,9 @@ examples, and sections 12 and 13 state the limitations and the tests.
    * - Secure engine
      - An engine whose source is a cryptographically secure
        generator of the operating system, the processor or OpenSSL.
-       The program cannot seed it, and its output cannot be repeated.
-       An engine written in C that implements a cryptographically
+       The program cannot seed it, and its output cannot be repeated
+       unless a DRBG takes a repeatable source in the ``"seed"`` role
+       (:ref:`section 5.4 <sec-entropy>`). An engine written in C that implements a cryptographically
        secure algorithm, such as a stream cipher, is a seedable
        engine: its output is as unpredictable as its seed is secret
    * - Seedable engine
@@ -208,6 +209,7 @@ arguments are ``name=value`` attributes:
 .. code-block:: unicon
 
    open(source, "e?", "provider=...", "seed=...")
+   open(drbg, "e?", r, "seed" | "reseed", "entropy=...")
 
 .. list-table:: Attributes of open() for an engine
    :header-rows: 1
@@ -221,8 +223,17 @@ arguments are ``name=value`` attributes:
      - A seed for a seedable engine, read the same way as a string
        seed (:ref:`section 5.1 <sec-seedforms>`)
    * - ``cipher=``, ``alg=``
-     - The cipher or digest of an OpenSSL generator
-       :cite:`AlGharaibeh:UTR27`
+     - The cipher or digest of an OpenSSL generator that takes one,
+       such as ``ctr-drbg`` (cipher) or ``hash-drbg`` and
+       ``hmac-drbg`` (digest) :cite:`AlGharaibeh:UTR27`. Every other
+       source refuses them, and no engine takes ``iv=``, ``sig=`` or
+       ``key=``
+   * - An engine ``r``, then ``"seed"`` or ``"reseed"``
+     - The entropy source of a DRBG and its role
+       (:ref:`section 5.4 <sec-entropy>`)
+   * - ``entropy=``, ``reseed=``
+     - Entropy per byte from the source, and entropy bytes, for a
+       DRBG or ``default`` (:ref:`section 5.4 <sec-entropy>`)
 
 Attribute names are written in lower case. A handle owns its state,
 so a program can hold several engines at once, including several with
@@ -414,16 +425,32 @@ installed (assigned to ``&random``).
        written in C that reports one
        (:ref:`section 8.3 <sec-customstate>`). Fails for every other
        source
+   * - ``r["engine"]``
+     - ``r`` itself (:ref:`section 4.1 <sec-randomfields>`)
+   * - ``r["op"]``
+     - ``"rand"``, the operation of every engine
+   * - ``r["entropy"]``
+     - The ``entropy=`` of a DRBG or ``default``, a real
+       (:ref:`section 5.4 <sec-entropy>`)
    * - ``Attrib(r, "seed=" || s)``
      - Seeds the engine with ``s`` and produces ``s``. Fails on an
        engine that does not take the seed
+   * - ``Attrib(r, "entropy=" || x, "reseed=" || b)``
+     - Adds the bytes ``b``, each carrying ``x`` of a byte's worth of
+       entropy, to a DRBG or ``default``
+       (:ref:`section 5.4 <sec-entropy>`)
    * - ``close(r)``
      - Closes the engine
 
-``Attrib()`` and ``open()`` read the value of ``seed=`` as a string
-seed is read in :ref:`section 5.1 <sec-seedforms>`. ``seed=`` is the
-only attribute that ``Attrib()`` sets on an engine; the others are
-fixed by ``open()``.
+Once ``r`` is closed, ``r[s]`` is run-time error 174 for every name,
+as it is for any closed file.
+
+``Attrib()`` and ``open()`` read the value of ``seed=`` the same way
+as a string seed (:ref:`section 5.1 <sec-seedforms>`). ``seed=``,
+``entropy=`` and ``reseed=`` are the attributes that ``Attrib()`` sets
+on an engine; the others are fixed by ``open()``. ``Attrib()`` applies
+its settings in order, and a refused setting leaves the earlier ones
+in effect.
 
 On ``splitmix64`` and on engines written in C, the bytes of
 ``reads()`` are the engine's words, least significant byte first.
@@ -704,6 +731,95 @@ Seeding through the handle follows the convention of ``open()`` and
 ``Attrib()`` instead: with ``seed=`` both fail on such an engine, set
 ``&errornumber`` to 1319 and leave the engine as it was
 (:ref:`section 3.4 <sec-handle>`).
+
+.. _sec-entropy:
+
+5.4 Entropy for a DRBG
+----------------------
+
+A DRBG (``ctr-drbg``, ``hash-drbg``, ``hmac-drbg``) takes its
+entropy from the operating system when it is opened, and again each
+time it reseeds, on the schedule OpenSSL sets for it: after a number
+of requests and after a time interval. A program can give it entropy
+of its own in two ways: an engine as its source, read at each of
+these points, and bytes supplied with ``reseed=``.
+
+**A source engine.** Any engine may be passed to ``open()`` as the
+source of a DRBG. A word after it gives its role:
+
+.. list-table:: Roles of a source engine
+   :header-rows: 1
+
+   * - Word
+     - Role
+   * - ``"reseed"``, or no word
+     - The source's bytes are added to the operating system's
+       entropy.
+   * - ``"seed"``
+     - The source is the only entropy. The DRBG's output depends on
+       the source alone, so a repeatable source, such as a seeded
+       ``splitmix64``, gives a repeatable DRBG.
+
+**entropy=** states how much entropy each byte from the source or
+from ``reseed=`` carries, as a fraction of a byte's worth: a real
+greater than 0 and at most 1, 1 by default. The DRBG reads enough
+bytes for its full strength. A 256-bit DRBG reads 32 bytes at
+``entropy=1`` and 64 bytes at ``entropy=0.5``, and in the ``"seed"``
+role it also reads a nonce of half that much when it is opened;
+``r["entropy"]`` reports the value. If the source fails, every read
+from the DRBG fails until a reseed from the source succeeds.
+
+A source engine stays with its DRBG until the DRBG is closed, even
+after the program closes the source engine. Garbage collection does
+not close engines (:ref:`section 4 <sec-selecting>`), so a program
+should keep its source engines in variables and close them after
+their DRBGs.
+
+**reseed=** supplies entropy bytes directly, through ``open()`` or
+``Attrib()``, and produces them. A DRBG needs enough bytes for its
+full strength at the current ``entropy=``, and fails with error 1319
+otherwise. On ``default``, OpenSSL's shared generator, any number of
+bytes is added, credited with ``entropy=`` of their length. Other
+sources fail with error 1319.
+
+.. code-block:: unicon
+
+   procedure main()
+      local s, d, d2, k, k2, b
+      s := open("cpuseed", "e?") | open("os", "e?")
+      d := open("ctr-drbg", "e?", s, "entropy=0.5") | stop(&errortext)
+      write(d["entropy"], " ", *reads(d, 16))
+
+      k := open("splitmix64", "e?", "seed=7")
+      k2 := open("splitmix64", "e?", "seed=7")
+      d := open("ctr-drbg", "e?", k, "seed")
+      d2 := open("ctr-drbg", "e?", k2, "seed")
+      b := reads(d, 8)
+      write(if b == reads(d2, 8) then "repeatable" else "different")
+      every close(d | d2 | k | k2)
+
+      d := open("ctr-drbg", "e?")
+      Attrib(d, "reseed=" || reads(s, 32)) & write("reseeded")
+      Attrib(d, "entropy=0.5", "reseed=" || reads(s, 32)) |
+         write(&errortext)
+   end
+
+prints:
+
+::
+
+   0.5 16
+   repeatable
+   reseeded
+   random source cannot be seeded
+
+A DRBG cannot be seeded with ``seed=`` or ``&random := n``
+(:ref:`section 5.3 <sec-unseedable>`); a repeatable DRBG takes a
+source engine in the ``"seed"`` role.
+
+Under OpenSSL's FIPS provider (``provider=fips``), OpenSSL uses bytes
+that a program supplies as additional input rather than entropy, as
+NIST SP 800-90A :cite:`NIST:SP800-90A` requires.
 
 .. _sec-reading:
 
@@ -1512,6 +1628,8 @@ the engine's state as of that thread's own last draw or seed;
 ``r["state"]`` is the state now.
 
 A shared handle must stay open while other threads draw from it.
+A source engine (:ref:`section 5.4 <sec-entropy>`) may serve DRBGs in
+several threads at once.
 
 **Separate streams.** A thread that needs a repeatable stream of its
 own installs its own engine:
@@ -1647,18 +1765,30 @@ Functions fail and set ``&errornumber`` and ``&errortext``.
        mismatched function
    * - 1316
      - invalid cryptographic operation state
-     - ``open()`` is given ``op=`` other than ``rand`` or a handle
-       argument; ``Attrib()`` is given an attribute other than
-       ``seed=``; ``reads(r, n)`` is given ``n <= 0``; ``write()`` is
-       applied to an engine
+     - ``open()`` is given ``op=`` other than ``rand``, a handle
+       argument that is not an engine, a handle argument or
+       ``"seed"`` for a source other than a DRBG, two handle
+       arguments, ``"seed"`` or ``"reseed"`` without one, or both;
+       ``entropy=`` is given for a source other than a DRBG or
+       ``default``; ``cipher=`` or ``alg=`` is given for a source
+       that does not take it; ``iv=``, ``sig=`` or ``key=`` is given;
+       ``Attrib()`` is given an attribute other than ``seed=``,
+       ``entropy=`` or ``reseed=``; ``write()`` is applied to an
+       engine
    * - 1318
      - random bytes unavailable
      - ``read()`` or ``reads()`` cannot get bytes from the source, or
-       an engine written in C refuses a read or a move forward
+       from a DRBG's source engine when it reseeds, or an engine
+       written in C refuses a read or a move forward
    * - 1319
      - random source cannot be seeded
      - ``open()`` or ``Attrib()`` is given ``seed=`` for an engine
-       that cannot be seeded or refuses the seed
+       that cannot be seeded or refuses the seed, ``entropy=`` outside
+       ``(0,1]``, or ``reseed=`` with too few bytes for a DRBG's
+       strength or for a source that takes none; a DRBG cannot reseed
+       from its source engine; ``read()``, ``reads()`` or ``seek()``
+       reaches an engine written in C that refuses the seed the
+       operating system supplies
    * - 1328
      - random source cannot move back
      - ``seek(r, n)`` is given ``n < 0`` for an engine that cannot
@@ -1819,10 +1949,22 @@ suite verifies the following.
        referenced only by ``&random`` survives garbage collection.
        Co-expressions and new threads draw from the expected engine.
        ``seek()`` moves ``splitmix64`` both ways by whole words,
-       ``&random`` follows it, and other sources refuse to move back
+       ``&random`` follows it, and other sources refuse to move back.
+       ``&random[s]`` produces the installed engine and its fields,
+       fails with the built-in generator, and refuses assignment,
+       unknown names and a closed engine; ``reads(r, n)`` with
+       ``n <= 0`` is error 205.
+       DRBGs take a source engine in both roles; in the ``"seed"``
+       role the same source gives the same stream for all three
+       DRBGs, also after ``reseed=``; ``entropy=`` reads more bytes;
+       a closed source stays with its DRBG; ``reseed=`` takes enough
+       bytes for a DRBG's strength and any number on ``default``; and
+       invalid sources, roles and values are refused
    * - ``tests/thread``
      - Four threads draw from one shared ``splitmix64`` handle;
-       sorted, their draws are those of one thread from the same seed
+       sorted, their draws are those of one thread from the same seed.
+       Four threads open DRBGs on one shared source engine, draw from
+       two shared DRBGs and reseed one of them at once
    * - ``tests/ffi``
      - Engines written in C: the 64-bit Mersenne Twister reproduces
        its reference output for seed 5489; engines with only

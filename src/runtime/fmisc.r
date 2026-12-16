@@ -3646,9 +3646,12 @@ function{*} Attrib(argv[argc])
                }
 
             /*
-             * An op=rand handle's other attributes are fixed at open().
+             * An op=rand handle's attributes other than seed=, entropy=
+             *  and reseed= are fixed at open().
              */
-            if (cryptof->op == CRYPTO_OP_RAND && strcasecmp(nbuf, "seed") != 0) {
+            if (cryptof->op == CRYPTO_OP_RAND && strcasecmp(nbuf, "seed") != 0 &&
+                strcasecmp(nbuf, "entropy") != 0 &&
+                strcasecmp(nbuf, "reseed") != 0) {
                set_errortext(1316);
                fail;
                }

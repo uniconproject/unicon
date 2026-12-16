@@ -1,7 +1,7 @@
 #<p>
 # LaTeX doctree outputter: <tt>LatexOutputter</tt> renders a resolved
 # <tt>Document</tt> tree as LaTeX, plus helpers <tt>escapeLatex</tt>,
-# <tt>escapeLatexTT</tt>, <tt>escapeLatexPath</tt>,
+# <tt>escapeLatexTT</tt>, <tt>escapeLatexPath</tt>, <tt>escapeLatexUrl</tt>,
 # <tt>escapeVerbatimLine</tt>, and <tt>latexLabelId</tt>. The driver writes
 # one <tt>--name</tt>.tex (default <tt>book.tex</tt>; preamble + every
 # chapter + <tt>\\end{document}</tt>); <tt>--format=pdf</tt> then runs
@@ -173,11 +173,13 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     end
 
     #<p>
-    # Report-mode preamble: <tt>article</tt> class and a
-    # <tt>utr.sty</tt>-like title page from <tt>reportDoc</tt> metadata.
+    # Report-mode preamble: <tt>article</tt> class and a title page
+    # built from <tt>reportDoc</tt> metadata. <tt>:organization:</tt>
+    # and <tt>:contact:</tt> are printed when the source sets them.
+    # No address is added.
     #</p>
     method writeReportPreamble()
-        local d, a, first, authors
+        local d, a, first, authors, c
         d := \reportDoc
         write(outFile, "\\documentclass[letterpaper,12pt]{article}")
         writeCommonPackages()
@@ -225,15 +227,22 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                   escapeLatex(d.getKeywords()))
             write(outFile, "\\end{quote}")
             }
-        write(outFile, "\\vskip 0.8in")
-        write(outFile, "{\\large\\bfseries")
-        write(outFile, "Unicon Project\\\\")
-        write(outFile, "\\url{http://unicon.org}\\\\")
-        write(outFile, "\\ \\")
-        write(outFile, "University of Idaho\\\\")
-        write(outFile, "Department of Computer Science\\\\")
-        write(outFile, "Moscow, ID, 83844, USA")
-        write(outFile, "}")
+        if \d & (\d.getOrganization() | \d.getContact()) then {
+            write(outFile, "\\vskip 0.8in")
+            write(outFile, "{\\large\\bfseries")
+            if \d.getOrganization() then {
+                writes(outFile, escapeLatex(d.getOrganization()))
+                if \d.getContact() then writes(outFile, "\\\\")
+                write(outFile)
+                }
+            if c := \d.getContact() then {
+                if c[1:8] == "http://" | c[1:9] == "https://" then
+                    write(outFile, "\\url{", escapeLatexUrl(c), "}")
+                else
+                    write(outFile, escapeLatex(c))
+                }
+            write(outFile, "}")
+            }
         write(outFile, "\\end{center}")
         write(outFile, "\\vfil\\null")
         write(outFile, "\\end{titlepage}")
@@ -1101,11 +1110,30 @@ procedure escapeLatexPath(s)
 end
 
 #<p>
-# Escape text for ordinary LaTeX prose (not verbatim, not
-# <tt>\\verb</tt>). Normalizes a few Unicode punctuation marks first.
-# <[param s input string, or null treated as empty]>
-# <[returns escaped string]>
+# Escape a web address for <tt>\\url{...}</tt>. <tt>\\url</tt> reads
+# its argument with <tt>~</tt>, <tt>#</tt>, <tt>%</tt>, and <tt>_</tt>
+# as ordinary characters, so the prose escaper must not run first:
+# <tt>~</tt> would become <tt>\\textasciitilde{}</tt> and the address
+# would change. Braces and a backslash still break the argument, so
+# those are percent-encoded.
+# <[param s URL, or null treated as empty]>
+# <[returns a string safe to embed in <tt>\\url{...}</tt>]>
 #</p>
+procedure escapeLatexUrl(s)
+    local out, c
+    /s := ""
+    out := ""
+    every c := !s do
+        out ||:= case c of {
+            "{": "%7B"
+            "}": "%7D"
+            "\\": "%5C"
+            "\n" | "\r" | "\t": ""
+            default: c
+            }
+    return out
+end
+
 #<p>
 # Normalize Unicode punctuation (and a few legacy bytes) to forms
 # <tt>pdflatex</tt> can typeset. Shared by prose, <tt>\\texttt</tt>, and

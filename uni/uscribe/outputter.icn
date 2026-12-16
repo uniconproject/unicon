@@ -406,7 +406,7 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     # <[param n a Document with report metadata]>
     #</p>
     method writeReportMasthead(n)
-        local a, first, pdfName, pdfPath, pf, bits
+        local a, first, pdfName, pdfPath, pf, bits, c
         write(outFile, "<header class=\"report-masthead\">")
         write(outFile, "<h1 class=\"report-title\">",
               escapeHtml(\n.getTitle()) | "Untitled", "</h1>")
@@ -465,6 +465,21 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
                       "class=\"report-keywords-label\">Keywords:</span> ",
                       escapeHtml(n.getKeywords()), "</p>")
             write(outFile, "</div>")
+            }
+        if \n.getOrganization() | \n.getContact() then {
+            writes(outFile, "<p class=\"report-organization\">")
+            if \n.getOrganization() then
+                writes(outFile, escapeHtml(n.getOrganization()))
+            if \n.getOrganization() & \n.getContact() then
+                writes(outFile, "<br>")
+            if c := \n.getContact() then {
+                if c[1:8] == "http://" | c[1:9] == "https://" then
+                    writes(outFile, "<a href=\"", escapeHtml(c), "\">",
+                           escapeHtml(c), "</a>")
+                else
+                    writes(outFile, escapeHtml(c))
+                }
+            write(outFile, "</p>")
             }
         write(outFile, "</header>")
         return

@@ -3,6 +3,8 @@
 :trnumber: 26
 :date: August 2026
 :copyright: 2026, Jafar Al-Gharaibeh
+:organization: Unicon Project
+:contact: http://unicon.org
 :abstract: Unicon historically had no native SSH client: programs
    that needed remote command execution or file transfer shelled out
    to an external ssh binary. This report describes the current

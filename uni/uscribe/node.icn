@@ -115,7 +115,8 @@ end
 # <tt>Manifest</tt>'s job (<tt>manifest.icn</tt>), not the doctree's.
 # Optional bibliographic metadata (<tt>authors</tt>, <tt>trNumber</tt>,
 # <tt>dateStr</tt>, <tt>copyrightStr</tt>, <tt>abstractText</tt>,
-# <tt>keywordsText</tt>, <tt>docClass</tt>) comes from a leading RST
+# <tt>keywordsText</tt>, <tt>organization</tt>, <tt>contactStr</tt>,
+# <tt>docClass</tt>) comes from a leading RST
 # field list.
 # <tt>docClass</tt> of <tt>"report"</tt> (or a set <tt>trNumber</tt>)
 # selects article/UTR rendering. Book chapters may still carry
@@ -123,7 +124,7 @@ end
 #</p>
 class Document : Block (children, title, srcName, authors, trNumber,
                         dateStr, copyrightStr, abstractText, keywordsText,
-                        docClass, navTitle)
+                        organization, contactStr, docClass, navTitle)
 
     #<p>
     # Set the source file path for this document.
@@ -290,6 +291,44 @@ class Document : Block (children, title, srcName, authors, trNumber,
     #</p>
     method getKeywords()
         return \keywordsText
+    end
+
+    #<p>
+    # Set the organization responsible for the report (Docutils
+    # <tt>:organization:</tt>).
+    # <[param s organization name]>
+    #</p>
+    method setOrganization(s)
+        organization := s
+        return
+    end
+
+    #<p>
+    # Return the organization, if any.
+    # <[returns the organization name]>
+    # <[fails if unset]>
+    #</p>
+    method getOrganization()
+        return \organization
+    end
+
+    #<p>
+    # Set contact information, usually an email or web address
+    # (Docutils <tt>:contact:</tt>).
+    # <[param s contact string]>
+    #</p>
+    method setContact(s)
+        contactStr := s
+        return
+    end
+
+    #<p>
+    # Return the contact string, if any.
+    # <[returns the contact string]>
+    # <[fails if unset]>
+    #</p>
+    method getContact()
+        return \contactStr
     end
 
     #<p>

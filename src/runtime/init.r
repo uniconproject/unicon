@@ -887,7 +887,7 @@ MUTEX_UNLOCKID(MTX_PUBLICBLKHEAP);
     *  touching pages it never needed.
     * Set the default interpreter stack size to (2%/4) of available memory.
     */
-   { unsigned long l, twopercent, region;
+   { unsigned long long l, twopercent, region;
      if ((l = memorysize(1))) {
         twopercent = l * 2 / 100;
         region = twopercent < MaxDefaultRegion ? twopercent : MaxDefaultRegion;

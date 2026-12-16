@@ -1,0 +1,52 @@
+#
+# tentropy.icn -- threads sharing DRBGs and their entropy sources (UTR 32)
+#
+# Four threads open DRBGs on one shared source handle, draw from two
+# shared DRBGs (one per source role) and reseed the "seed" one with
+# reseed= at the same time, while setting entropy= on them.  The DRBGs
+# need OpenSSL 3; without it the test prints what it would have.
+#
+
+$define NTHREADS 4
+$define ROUNDS   100
+
+global s, add, only
+
+procedure main()
+   local t, ok
+
+   if not (&features == "secure sockets layer encryption") |
+      not open("ctr-drbg", "e?") then {
+      write("threads share sources: ",
+            if not (&features == "secure sockets layer encryption") |
+               &errortext == "unknown cryptographic algorithm or cipher"
+            then "ok" else "FAIL (" || &errortext || ")")
+      return
+      }
+   s := open("os", "e?") | stop("os: ", &errortext)
+   add := open("ctr-drbg", "e?", s, "reseed") | stop("reseed: ", &errortext)
+   only := open("ctr-drbg", "e?", open("os", "e?"), "seed") |
+      stop("seed: ", &errortext)
+
+   t := []
+   every 1 to NTHREADS do put(t, thread work())
+   ok := "ok"
+   every ok := ("FAIL" == <<@!t)
+   every wait(!t)
+   write("threads share sources: ", ok)
+   close(s); close(add); close(only)
+end
+
+procedure work()
+   local d, ok
+   ok := 1
+   every 1 to ROUNDS do {
+      (d := open("hash-drbg", "e?", s, "entropy=0.5") &
+       *reads(d, 64) = 64 & close(d)) | (ok := &null)
+      *reads(add, 1000) = 1000 | (ok := &null)
+      Attrib(add, "entropy=" || ?["1", "0.5"]) | (ok := &null)
+      *reads(only, 1000) = 1000 | (ok := &null)
+      Attrib(only, "reseed=" || reads(add, 32)) | (ok := &null)
+      }
+   (if \ok then "ok" else "FAIL") @>
+end

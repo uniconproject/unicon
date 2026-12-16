@@ -1090,6 +1090,10 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
       crypto_rand_follow(cf);
       return 0;
       }
+   if (cf->op == CRYPTO_OP_RAND && strcasecmp(name, "entropy") == 0)
+      return crypto_rand_entropy(cf, rawval, vlen);
+   if (cf->op == CRYPTO_OP_RAND && strcasecmp(name, "reseed") == 0)
+      return crypto_rand_reseed(cf, rawval, vlen);
 
    if (cf->initialized) return E_CryptoState;
    if (vlen < (word)sizeof(val)) {
@@ -1485,6 +1489,7 @@ static void out_deliver(struct CryptoFile *cf, word maxlen,
  */
 #host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 static OSSL_LIB_CTX *rand_libctx;      /* providers loaded by provider= */
+static int rand_parent(struct CryptoFile *cf, unsigned int bits);
 #host #endif
 
 static int crypto_rand_evp(struct CryptoFile *cf, char *name, char *prov)
@@ -1562,7 +1567,25 @@ static int crypto_rand_evp(struct CryptoFile *cf, char *name, char *prov)
       return E_CryptoState;
       }
    }
-   ctx = EVP_RAND_CTX_new(rand, NULL);  /* no parent: seeded by the OS */
+   /*
+    * No parent: the OS seeds the DRBG.  With a "seed" source the DRBG's
+    *  parent hands it the source's bytes, which are then its only
+    *  entropy; no DRBG here is stronger than 256 bits.
+    */
+   if (cf->rfrom != NULL &&
+       OSSL_PARAM_locate_const(EVP_RAND_settable_ctx_params(rand),
+                               OSSL_DRBG_PARAM_RESEED_REQUESTS) == NULL) {
+      EVP_RAND_free(rand);
+      return E_CryptoState;             /* only a DRBG takes a source */
+      }
+   if (cf->rfrom != NULL && cf->ronly) {
+      int rc = rand_parent(cf, 256);
+      if (rc != 0) {
+         EVP_RAND_free(rand);
+         return rc;
+         }
+      }
+   ctx = EVP_RAND_CTX_new(rand, cf->rpar);
    EVP_RAND_free(rand);
    if (ctx == NULL) {
       ERR_clear_error();
@@ -2583,6 +2606,343 @@ int crypto_rand_open(struct CryptoFile *cf, char *name, char *prov)
 }
 
 /*
+ * rand_rate -- entropy= of cf, 1 when unset.  Threads sharing cf may
+ *  set it while others read it.
+ */
+static double rand_rate(struct CryptoFile *cf)
+{
+   double r;
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   r = cf->rrate;
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return r > 0 ? r : 1.0;
+}
+
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+/*
+ * rand_need -- the bytes that carry bits of entropy when each byte
+ *  carries entropy= of a byte's worth.
+ */
+static size_t rand_need(struct CryptoFile *cf, unsigned int bits)
+{
+   double need = (bits / 8.0) / rand_rate(cf);
+   size_t n;
+   if (need > 1048577.0)                /* more than rand_read_from takes */
+      return 1048577;
+   n = (size_t)need;
+   if ((double)n < need)
+      n++;
+   return n;
+}
+
+/*
+ * rand_read_from -- n bytes from cf's source into a new buffer.
+ */
+static int rand_read_from(struct CryptoFile *cf, size_t n, unsigned char **bp)
+{
+   int rc;
+   if (n > 1048576)                     /* entropy= too small to use */
+      return E_CryptoSeed;
+   if ((*bp = malloc(n)) == NULL)
+      return E_CryptoRand;
+   if ((rc = crypto_rand_fill(cf->rfrom, *bp, (word)n)) != 0) {
+      free(*bp);
+      *bp = NULL;
+      }
+   return rc;
+}
+
+static void rand_drop(unsigned char *b, size_t n)
+{
+   OPENSSL_cleanse(b, n);
+   free(b);
+}
+
+/*
+ * rand_feed -- give a "seed" source's bytes to the TEST-RAND parent that
+ *  is a DRBG's only entropy: ent always, nonce when not NULL.
+ */
+static int rand_feed(void *par, unsigned char *ent, size_t n,
+                     unsigned char *nonce, size_t nn)
+{
+   OSSL_PARAM params[3], *q = params;
+   *q++ = OSSL_PARAM_construct_octet_string(OSSL_RAND_PARAM_TEST_ENTROPY,
+                                            ent, n);
+   if (nonce != NULL)
+      *q++ = OSSL_PARAM_construct_octet_string(OSSL_RAND_PARAM_TEST_NONCE,
+                                               nonce, nn);
+   *q = OSSL_PARAM_construct_end();
+   if (!EVP_RAND_CTX_set_params(par, params)) {
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   return 0;
+}
+
+/*
+ * rand_parent -- a TEST-RAND parent for a DRBG whose only entropy is
+ *  cf's "seed" source, fed with enough for bits of strength and a nonce.
+ *  The DRBG reads the parent only when it is instantiated or reseeded.
+ */
+static int rand_parent(struct CryptoFile *cf, unsigned int bits)
+{
+   EVP_RAND *tr;
+   EVP_RAND_CTX *par;
+   unsigned int strength = 1024;
+   OSSL_PARAM params[2];
+   unsigned char *ent, *nonce;
+   size_t n = rand_need(cf, bits), nn = rand_need(cf, bits / 2);
+   int rc;
+
+   tr = EVP_RAND_fetch(NULL, "TEST-RAND", "?provider=default");
+   if (tr == NULL) {
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   par = EVP_RAND_CTX_new(tr, NULL);
+   EVP_RAND_free(tr);
+   params[0] = OSSL_PARAM_construct_uint(OSSL_RAND_PARAM_STRENGTH, &strength);
+   params[1] = OSSL_PARAM_construct_end();
+   if (par == NULL || !EVP_RAND_instantiate(par, 0, 0, NULL, 0, params)) {
+      EVP_RAND_CTX_free(par);
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   if ((rc = rand_read_from(cf, n, &ent)) != 0) {
+      EVP_RAND_CTX_free(par);
+      return rc;
+      }
+   if ((rc = rand_read_from(cf, nn, &nonce)) != 0) {
+      rand_drop(ent, n);
+      EVP_RAND_CTX_free(par);
+      return rc;
+      }
+   rc = rand_feed(par, ent, n, nonce, nn);
+   rand_drop(ent, n);
+   rand_drop(nonce, nn);
+   if (rc != 0) {
+      EVP_RAND_CTX_free(par);
+      return rc;
+      }
+   cf->rpar = par;
+   return 0;
+}
+
+/*
+ * rand_reseed -- reseed cf's DRBG with n bytes of entropy, or from its
+ *  parent alone when ent is NULL.  Without a "seed" source OpenSSL
+ *  mixes in fresh bytes from the operating system as well.  A parent's
+ *  bytes change only under the lock, so a reseed reads the bytes it
+ *  was given.
+ */
+static int rand_reseed(struct CryptoFile *cf, unsigned char *ent, size_t n)
+{
+   int ok;
+   if (cf->rpar != NULL) {
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      }
+   ok = EVP_RAND_reseed(cf->revp, 0, ent, ent ? n : 0, NULL, 0);
+   if (cf->rpar != NULL) {
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   if (!ok) {
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   return 0;
+}
+
+/*
+ * rand_reseed_from -- reseed cf's DRBG from its source handle.  The
+ *  source is read outside the lock, since it may be an engine that
+ *  takes the lock itself.
+ */
+static int rand_reseed_from(struct CryptoFile *cf)
+{
+   size_t n = rand_need(cf, EVP_RAND_get_strength(cf->revp));
+   unsigned char *ent;
+   int rc, ok;
+
+   if ((rc = rand_read_from(cf, n, &ent)) != 0)
+      return rc;
+   if (cf->ronly) {
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      if ((rc = rand_feed(cf->rpar, ent, n, NULL, 0)) == 0) {
+         ok = EVP_RAND_reseed(cf->revp, 0, NULL, 0, NULL, 0);
+         if (!ok) {
+            ERR_clear_error();
+            rc = E_CryptoSeed;
+            }
+         }
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   else
+      rc = rand_reseed(cf, ent, n);
+   rand_drop(ent, n);
+   return rc;
+}
+
+/*
+ * rand_fill_from -- n bytes from a DRBG that reseeds from a source.
+ *  It draws in OpenSSL's largest requests and reseeds on OpenSSL's
+ *  schedule, which crypto_rand_start() turned off in the DRBG itself.
+ */
+static int rand_fill_from(struct CryptoFile *cf, unsigned char *p, word n)
+{
+   word k;
+   int due, rc;
+
+   while (n > 0) {
+      k = n > cf->rmax ? cf->rmax : n;
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      due = (cf->rreq > 0 && cf->rgen >= cf->rreq) ||
+            (cf->rint > 0 && (word)time(NULL) - cf->rwhen >= cf->rint);
+      if (!due)
+         cf->rgen++;
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      /*
+       * The schedule restarts only after a reseed succeeds: while the
+       *  source fails, every request fails.
+       */
+      if (due) {
+         if ((rc = rand_reseed_from(cf)) != 0)
+            return rc;
+         MUTEX_LOCKID(MTX_RNG_ENGINE);
+         cf->rgen = 1;
+         cf->rwhen = (word)time(NULL);
+         MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+         }
+      if (!EVP_RAND_generate(cf->revp, p, (size_t)k, 0, 0, NULL, 0)) {
+         ERR_clear_error();
+         return E_CryptoRand;
+         }
+      p += k;
+      n -= k;
+      }
+   return 0;
+}
+#host #endif
+
+/*
+ * crypto_rand_hold -- make src the entropy source of cf, before cf's
+ *  source is opened; only says that src is the only entropy.  src
+ *  stays open for cf until cf closes.
+ */
+int crypto_rand_hold(struct CryptoFile *cf, struct CryptoFile *src, int only)
+{
+   if (cf->rfrom != NULL || src == NULL || src->op != CRYPTO_OP_RAND)
+      return E_CryptoState;
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+   (void)ATOMIC_ADD(src->rhold, 1);
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   src->rhold++;
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+   cf->rfrom = src;
+   cf->ronly = only;
+   return 0;
+}
+
+/*
+ * crypto_rand_start -- once cf's source is open, check that a source
+ *  handle and entropy= suit it, take over the DRBG's reseed schedule,
+ *  and reseed from a "reseed" source at once.
+ */
+int crypto_rand_start(struct CryptoFile *cf)
+{
+   if (cf->rrate > 0 && cf->rsrc != RAND_SRC_EVP && cf->rsrc != RAND_SRC_DEFAULT)
+      return E_CryptoState;
+   if (cf->rfrom == NULL)
+      return 0;
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   {
+   unsigned int req = 0;
+   time_t interval = 0;
+   size_t max = 0;
+   OSSL_PARAM params[4];
+
+   if (cf->rsrc != RAND_SRC_EVP)
+      return E_CryptoState;
+   params[0] = OSSL_PARAM_construct_uint(OSSL_DRBG_PARAM_RESEED_REQUESTS, &req);
+   params[1] = OSSL_PARAM_construct_time_t(OSSL_DRBG_PARAM_RESEED_TIME_INTERVAL,
+                                           &interval);
+   params[2] = OSSL_PARAM_construct_size_t(OSSL_RAND_PARAM_MAX_REQUEST, &max);
+   params[3] = OSSL_PARAM_construct_end();
+   if (!EVP_RAND_CTX_get_params(cf->revp, params) ||
+       !OSSL_PARAM_modified(&params[0]) || max == 0) {
+      ERR_clear_error();
+      return E_CryptoState;             /* not a DRBG */
+      }
+   cf->rreq = (word)req;
+   cf->rint = (word)interval;
+   cf->rmax = max > 65536 ? 65536 : (word)max;
+   req = 0;
+   interval = 0;
+   params[2] = OSSL_PARAM_construct_end();
+   if (!EVP_RAND_CTX_set_params(cf->revp, params)) {
+      ERR_clear_error();
+      return E_CryptoState;
+      }
+   cf->rwhen = (word)time(NULL);
+   return cf->ronly ? 0 : rand_reseed_from(cf);
+   }
+#host #else
+   return E_CryptoState;
+#host #endif
+}
+
+/*
+ * crypto_rand_entropy -- entropy=: how much of a byte's worth of
+ *  entropy each byte from the source handle or from reseed= carries.
+ */
+int crypto_rand_entropy(struct CryptoFile *cf, char *s, word n)
+{
+   char buf[32], *end;
+   double r;
+
+   if (cf->rsrc != RAND_SRC_EVP && cf->rsrc != RAND_SRC_DEFAULT)
+      return E_CryptoState;             /* before open(): DEFAULT */
+   if (n <= 0 || n >= (word)sizeof(buf))
+      return E_CryptoSeed;
+   memcpy(buf, s, n);
+   buf[n] = '\0';
+   r = strtod(buf, &end);
+   if (end == buf || *end != '\0' || !(r > 0.0 && r <= 1.0))
+      return E_CryptoSeed;
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   cf->rrate = r;
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return 0;
+}
+
+/*
+ * crypto_rand_reseed -- reseed=: n bytes of the program's own entropy.
+ *  A DRBG needs enough of them for its full strength; the default
+ *  generator takes any amount through RAND_add().
+ */
+int crypto_rand_reseed(struct CryptoFile *cf, char *s, word n)
+{
+   double rate = rand_rate(cf);
+
+   if (cf->rsrc == RAND_SRC_DEFAULT) {
+      if (n <= 0 || n > 0x40000000)
+         return E_CryptoSeed;
+      RAND_add(s, (int)n, (double)n * rate);
+      return 0;
+      }
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   if (cf->rsrc == RAND_SRC_EVP) {
+      if (n <= 0 ||
+          (size_t)n < rand_need(cf, EVP_RAND_get_strength(cf->revp)))
+         return E_CryptoSeed;
+      return rand_reseed(cf, (unsigned char *)s, (size_t)n);
+      }
+#host #endif
+   return E_CryptoSeed;
+}
+
+/*
  * crypto_rand_fill -- n bytes from cf's source (op=rand).
  */
 int crypto_rand_fill(struct CryptoFile *cf, unsigned char *p, word n)
@@ -2634,9 +2994,13 @@ int crypto_rand_fill(struct CryptoFile *cf, unsigned char *p, word n)
          return cpu_rng(1, p, (size_t)n) == 0 ? 0 : E_CryptoRand;
       case RAND_SRC_EVP:
 #host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+         if (cf->rfrom != NULL)
+            return rand_fill_from(cf, p, n);
          /* EVP_RAND_generate splits requests above the DRBG's maximum. */
-         if (n > 0 && !EVP_RAND_generate(cf->revp, p, (size_t)n, 0, 0, NULL, 0))
+         if (n > 0 && !EVP_RAND_generate(cf->revp, p, (size_t)n, 0, 0, NULL, 0)) {
+            ERR_clear_error();
             return E_CryptoRand;
+            }
          return 0;
 #host #else
          return E_CryptoRand;
@@ -3094,7 +3458,23 @@ int crypto_close(struct CryptoFile *cf)
 
 void cryptofile_free(struct CryptoFile *cf)
 {
+   word held;
+
    if (cf == NULL) return;
+   /*
+    * A source handle stays open while a DRBG reseeds from it: the last
+    *  of the program's close() and the DRBGs' frees frees it.
+    */
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+   held = ATOMIC_ADD(cf->rhold, -1);
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   held = cf->rhold--;
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+   if (held > 0)
+      return;
+   cryptofile_free(cf->rfrom);
    if (cf->fp) { fclose(cf->fp); cf->fp = NULL; }
    if (cf->mdctx)  EVP_MD_CTX_free(cf->mdctx);
    if (cf->cctx)   EVP_CIPHER_CTX_free(cf->cctx);
@@ -3109,6 +3489,7 @@ void cryptofile_free(struct CryptoFile *cf)
    if (cf->in)     { memset(cf->in, 0, cf->incap); free(cf->in); }
 #host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
    if (cf->revp)   EVP_RAND_CTX_free(cf->revp);
+   if (cf->rpar)   EVP_RAND_CTX_free(cf->rpar);
 #host #endif
 #if defined(LoadFunc) && defined(HAVE_LIBFFI)
    rng_custom_free(cf->rcust);
@@ -3715,11 +4096,29 @@ static int cg_provider(void *h, dptr rv)
    return crypto_peek_alcstr(cf->rprov, rv);
 }
 
+static int cg_entropy(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   double r;
+   if (cf->op != CRYPTO_OP_RAND ||
+       (cf->rsrc != RAND_SRC_EVP && cf->rsrc != RAND_SRC_DEFAULT))
+      return FILEPEEK_FAIL;
+   r = rand_rate(cf);
+#ifdef DescriptorDouble
+   rv->vword.realval = r;
+#else                                   /* DescriptorDouble */
+   Protect(BlkLoc(*rv) = (union block *)alcreal(r), return FILEPEEK_ERR);
+#endif                                  /* DescriptorDouble */
+   rv->dword = D_Real;
+   return FILEPEEK_OK;
+}
+
 static const struct filepeek_field crypto_rand_tab[] = {
    {"op",        cg_op},
    {"source",    cg_source},
    {"provider",  cg_provider},
    {"state",     cg_state},
+   {"entropy",   cg_entropy},
    {NULL, NULL}
 };
 

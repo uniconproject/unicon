@@ -1,6 +1,6 @@
 srcdir ?= .
 #
-# OpenGL 3D tests, on X11 with a display or xvfb-run, as for ../graphics.
+# OpenGL 3D tests, on X11 with Xvfb or a display, as for ../graphics.
 # SDL graphics on Linux runs them the same way, through SDL's X11 video
 # driver, all but fullscreen, which needs a window manager; with no
 # display it runs gl3d on SDL's offscreen driver, whose 3D needs EGL.
@@ -59,14 +59,18 @@ endif
 endif
 endif
 
+# Each test runs on an Xvfb server of its own where Xvfb is installed, even
+# with $DISPLAY set: the tests read back what they draw, which a desktop's
+# window manager or compositor can move, cover or delay.  "make XVFB="
+# runs them on $DISPLAY all the same.
 ifneq ($(GLTESTS),)
+ifneq ($(XVFB),)
+TARGETS = $(GLTESTS)
+TEST_ENV = $(SDLENV) sh $(srcdir)/../xvfb.sh $(TIMEOUT)
+else
 ifneq ($(DISPLAY),)
 TARGETS = $(GLTESTS)
 TEST_ENV = $(SDLENV) $(TIMEOUT)
-else
-ifneq ($(shell command -v xvfb-run 2>/dev/null),)
-TARGETS = $(GLTESTS)
-TEST_ENV = $(SDLENV) xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif
 endif
@@ -82,7 +86,7 @@ endif
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
-	@echo "OpenGL tests need 3D graphics on X11 with a display or xvfb-run,"
+	@echo "OpenGL tests need 3D graphics on X11 with Xvfb or a display,"
 	@echo "or SDL graphics on a Mac's display."
 	@echo "SKIP: opengl tests"
 

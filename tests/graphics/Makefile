@@ -6,10 +6,12 @@ srcdir ?= .
 # run by hand; see README.
 #
 # SDL graphics runs them on SDL's offscreen video driver, or its dummy
-# one on macOS, so it needs no display.  X11 needs a display: $DISPLAY when it is set, or else, where
-# xvfb-run is installed, a private Xvfb server for each test.  MS Windows
-# graphics runs the tests on the desktop.  Other builds, and X11 with no
-# display at all, skip the suite.
+# one on macOS, so it needs no display.  X11 runs each test on an Xvfb
+# server of its own where Xvfb is installed, even with $DISPLAY set, since
+# a desktop's window manager can move or cover the windows whose pixels the
+# tests read back; without Xvfb, or with "make XVFB=", it uses $DISPLAY.
+# MS Windows graphics runs the tests on the desktop.  Other builds, and
+# X11 with no display at all, skip the suite.
 #
 
 include $(srcdir)/../Makedefs
@@ -61,13 +63,13 @@ NOWSTD = yes
 endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
+ifneq ($(XVFB),)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
+TEST_ENV = sh $(srcdir)/../xvfb.sh $(TIMEOUT)
+else
 ifneq ($(DISPLAY),)
 TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
 TEST_ENV = $(TIMEOUT)
-else
-ifneq ($(shell command -v xvfb-run 2>/dev/null),)
-TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
-TEST_ENV = xvfb-run -a -s "-screen 0 1280x1024x24" $(TIMEOUT)
 endif
 endif
 endif
@@ -81,7 +83,7 @@ endif
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
-	@echo "Graphics tests need SDL graphics, X11 with a display or xvfb-run,"
+	@echo "Graphics tests need SDL graphics, X11 with Xvfb or a display,"
 	@echo "or MS Windows graphics."
 	@echo "SKIP: graphics tests"
 

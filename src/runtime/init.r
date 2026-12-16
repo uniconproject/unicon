@@ -1894,6 +1894,20 @@ void fpath_add(char *dir)
    sprintf(buf, "FPATH=%s %s", (p ? p : "."), dir);
    putenv(buf);                         /* buf is part of the environment */
    }
+
+/*
+ * refpath_set - note where the Unicon that compiled this program is, a
+ *  path that ends in "/".  Its data files, such as the 3D fonts in
+ *  dat/fonts, are there: the build tree of an iconc that was run in
+ *  place, the library directory of an installed one.  The interpreter
+ *  starts from the location of iconx; a compiled program has no iconx.
+ */
+char *iconc_refpath = NULL;
+
+void refpath_set(char *dir)
+   {
+   iconc_refpath = dir;
+   }
 #endif                                  /* COMPILER */
 
 /*

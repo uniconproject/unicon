@@ -427,6 +427,7 @@ void rusage2rec(struct rusage *usg, struct descrip *dp, struct b_record **rp);
 void            segvtrap        (int sig, siginfo_t *si, void *uc);
 #if COMPILER
 void            fpath_add       (char *dir);
+void            refpath_set     (char *dir);
 #endif                                  /* COMPILER */
 void            segv_thread_init(char *altstack, int ismain);
 int             cstack_peril    (char *mark);

@@ -74,6 +74,7 @@ static void prtcall   (struct code *call, int outer);
 static void prtcode   (struct code *cd, int outer);
 static void prtpccall (int outer);
 static void rec_blk   (struct gentry *gptr, int init_glbl);
+static void refpath_string (char *sub);
 static void smpl_clsg (struct code *call, int outer);
 static void stat_nms  (struct lentry *lptr, int prt);
 static void val_loc   (struct val_loc *rslt, int outer);
@@ -288,20 +289,18 @@ void var_dcls()
     * loadfunc() libraries shipped with Unicon, such as libcfunc.so, are in
     *  its bin directory.  The interpreter adds the directory of iconx to
     *  FPATH; a compiled program adds the bin directory of the Unicon that
-    *  compiled it.
+    *  compiled it.  It is told where that Unicon is as well, to find the
+    *  data files, such as the 3D fonts, that the interpreter finds from
+    *  the location of iconx.
     */
    if (refpath != NULL && *refpath != '\0') {
-      char *s;
       fprintf(codefile, "#if UNIX\n");
-      fprintf(codefile, "   fpath_add(\"");
-      for (s = refpath; *s; s++) {
-         if (*s == '\\' || *s == '"')
-            putc('\\', codefile);
-         putc(*s, codefile);
-         }
-      if (refpath[strlen(refpath) - 1] != '/')
-         putc('/', codefile);
-      fprintf(codefile, "bin\");\n");
+      fprintf(codefile, "   fpath_add(");
+      refpath_string("bin");
+      fprintf(codefile, ");\n");
+      fprintf(codefile, "   refpath_set(");
+      refpath_string("");
+      fprintf(codefile, ");\n");
       fprintf(codefile, "#endif\t\t\t\t\t/* UNIX */\n");
       }
 
@@ -431,6 +430,26 @@ proc_blk(struct gentry *gptr, int init_glbl)
    if (init_glbl)
       fprintf(inclfile, "   }};\n");
 }
+
+/*
+ * refpath_string - output the C string for the directory sub of the
+ *  Unicon that is compiling this program, with a "/" after the path of
+ *  that Unicon.
+ */
+static void refpath_string(char *sub)
+   {
+   char *s;
+
+   putc('"', codefile);
+   for (s = refpath; *s; s++) {
+      if (*s == '\\' || *s == '"')
+         putc('\\', codefile);
+      putc(*s, codefile);
+      }
+   if (refpath[strlen(refpath) - 1] != '/')
+      putc('/', codefile);
+   fprintf(codefile, "%s\"", sub);
+   }
 
 /*
  * arg_nms - compute offsets of arguments and, if needed, output the

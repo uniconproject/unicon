@@ -59,9 +59,45 @@ procedure main()
    Attrib(c, "seed=99")
    write("refused: ", (reads(c, 2) & "read") | &errortext)
 
+   # seek(): ctr has ctr_skip, which moves by whole words either way and
+   # refuses to go before the start; cnt has none, so seek() moves
+   # forward by drawing and cannot move back
+   c := open("ctr", "e?", "provider=custom", "seed=0") |
+      stop("open: ", &errortext)
+   writes("ctr_skip:")
+   every i := 8 | -8 | 16 | -3 | 0 do {
+      seek(c, i) | stop("seek: ", &errortext)
+      writes(" ", i, "->", ord(reads(c, 8)[1]))
+      }
+   write()
+   write("before the start: ", (seek(c, -100) & "moved") | &errortext)
+   c := open("cnt", "e?", "provider=custom", "seed=0") |
+      stop("open: ", &errortext)
+   seek(c, 3)
+   writes("no skip:"); every writes(" ", ord(!reads(c, 8))); write()
+   write("no skip back: ", (seek(c, -8) & "moved") | &errortext)
+
+   # ctr_state reports ctr's whole state, so &random and r["state"]
+   # follow it and &random := saved resumes the stream
+   c := open("ctr", "e?", "provider=custom", "seed=40") |
+      stop("open: ", &errortext)
+   write("ctr state: ", c["state"])
+   &random := c
+   write("installed: ", &random, " ", &random["state"])
+   ?100; ?0
+   write("after two draws: ", &random, " ", c["state"])
+   x := &random
+   L := [?1000, ?1000]
+   &random := x
+   write("resumes: ", if L[1] = ?1000 & L[2] = ?1000 then "yes" else "no")
+   seek(c, 16)
+   write("follows seek: ", &random, " ", &random["state"])
+   write("no state: ", r["state"] | "fails")
+   &random := r
+
    every s := "nosuch" | "bad" | "badreal" | "badseed" | "nosize" |
-              "zsize" | "badbytes" | "badopen" | "badclose" |
-              "uproc" | "a b" | "9x" do
+              "zsize" | "badbytes" | "badskip" | "badopen" | "badclose" |
+              "badstate" | "uproc" | "a b" | "9x" do
       write(s, ": ", (open(s, "e?", "provider=custom") & "opened") |
             &errortext)
 end
@@ -147,6 +183,19 @@ int blk_bytes(uint64_t *s, char *buf, size_t n)
    return 0;
 }
 
+/* a word counter that seeks: n bytes move ceil(n/8) words */
+size_t ctr_size(void) { return sizeof(uint64_t); }
+void ctr_seed(uint64_t *s, uint64_t v) { *s = v; }
+uint64_t ctr_next(uint64_t *s) { return ++*s; }
+int ctr_skip(uint64_t *s, int64_t n)
+{
+   int64_t w = n < 0 ? -((-n + 7) / 8) : (n + 7) / 8;
+   if (w < 0 && (uint64_t)-w > *s) return -1;
+   *s += w;
+   return 0;
+}
+uint64_t ctr_state(uint64_t *s) { return *s; }
+
 /* engines that fail */
 size_t bad_size(void) { return 8; }
 void bad_seed(void *s, uint64_t v) { }
@@ -173,6 +222,11 @@ void badbytes_seed(void *s, uint64_t v) { }
 uint64_t badbytes_next(void *s) { return 1; }
 void badbytes_bytes(void *s, char *buf) { }
 
+size_t badskip_size(void) { return 8; }
+void badskip_seed(void *s, uint64_t v) { }
+uint64_t badskip_next(void *s) { return 1; }
+int badskip_skip(void *s, int n) { return 0; }
+
 size_t badopen_size(void) { return 8; }
 uint64_t badopen_next(void *s) { return 1; }
 int badopen_open(void *s, int flags) { return 0; }
@@ -180,4 +234,8 @@ int badopen_open(void *s, int flags) { return 0; }
 size_t badclose_size(void) { return 8; }
 uint64_t badclose_next(void *s) { return 1; }
 void badclose_close(void *s, int how) { }
+
+size_t badstate_size(void) { return 8; }
+uint64_t badstate_next(void *s) { return 1; }
+double badstate_state(void *s) { return 1.0; }
 $Cend

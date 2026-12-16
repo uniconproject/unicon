@@ -216,7 +216,28 @@ procedure main()
    write("reads(r, 0): ", if reads(t, 0) then "FAIL" else "error " || &errornumber)
    &error := 0
    write("reads(r, 16): ", *reads(t, 16))
+
+   # --- seek(r, n) moves an engine's stream n bytes, back when n < 0.
+   write("seek os forward: ", if seek(t, 100) === t then "ok" else "FAIL")
+   write("seek os back: ",
+         if seek(t, -8) then "FAIL" else &errornumber || " " || &errortext)
    close(t)
+   Attrib(r, "seed=7")
+   s := reads(r, 24)
+   write("seek splitmix64 back: ",
+         if seek(r, -24) === r & reads(r, 24) == s then "ok" else "FAIL")
+   Attrib(r, "seed=7")
+   write("seek splitmix64 forward: ",
+         if seek(r, 16) & reads(r, 8) == s[17:25] then "ok" else "FAIL")
+   write("seek by part of a word: ",
+         if seek(r, -3) & reads(r, 8) == s[17:25] & seek(r, -9) &
+            reads(r, 8) == s[9:17] then "ok" else "FAIL")
+   write("seek 0: ", if seek(r, 0) & reads(r, 8) == s[17:25] then "ok" else "FAIL")
+   &random := r
+   seek(r, -800)
+   write("&random follows seek(): ",
+         if &random = r["state"] then "ok" else "FAIL")
+   &random := &null
 
    # --- A new thread starts on its creator's engine, or on the
    #     built-in generator if its creator has none.

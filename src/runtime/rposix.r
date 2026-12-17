@@ -13,10 +13,16 @@
 
 #include "../h/opdefs.h"
 
-#define String(d, s) do {           \
-      int len = strlen(s);          \
-      StrLoc(d) = alcstr((s), len); \
-      StrLen(d) = len;              \
+/*
+ * A null pointer gives the empty string: Android leaves some passwd
+ * fields null.
+ */
+#define String(d, s) do {                            \
+      char *str_s = (s);                             \
+      if (str_s == NULL) str_s = "";                 \
+      int len = strlen(str_s);                       \
+      StrLoc(d) = alcstr(str_s, len);                \
+      StrLen(d) = len;                               \
 } while (0)
 
 /*

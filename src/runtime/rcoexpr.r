@@ -152,6 +152,9 @@ void co_init(struct b_coexpr *sblkp)
    sblkp->pf.old_pfp = NULL;
    sblkp->pf.rslt = NULL;
    sblkp->pf.succ_cont = NULL;
+#ifdef PatternType
+   sblkp->pf.pattern_cache = NULL;
+#endif                                  /* PatternType */
    sblkp->pf.t.previous = NULL;
    sblkp->pf.t.num = nl + na + nt;
    sblkp->es_actstk = NULL;

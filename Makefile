@@ -298,6 +298,11 @@ RTDIR=$(ULROT)/rt
 ULB=$(ULROT)/uni
 UIPL=$(ULROT)/ipl
 UPLUGINS=$(ULROT)/plugins/lib
+# 3D text loads its TrueType files from the library directory, which
+# install patches into iconx as its uniroot. A build with no graphics
+# has no 3D text and installs none. The Calibri files stay in the
+# source tree only: the run-time system does not use them.
+FONTDIR=$(ULROT)/dat/fonts
 INST=$(SHTOOL) install -c
 F=*.{u,icn}
 
@@ -420,6 +425,14 @@ install Install:
 	@echo "Installing $(DESTDIR)$(mandir)/man1/unicon.1 ..."
 	@$(INST) -m 644 $(TOPDIR)/doc/unicon/unicon.1 $(DESTDIR)$(mandir)/man1/
 	@$(INST) -m 644 $(TOPDIR)/README.md $(DESTDIR)$(docdir)
+	@if test -n "$(GRAPHICS)"; then \
+	  echo "Installing dat/fonts to $(DESTDIR)$(FONTDIR) ..."; \
+	  mkdir -p $(DESTDIR)$(FONTDIR); \
+	  for f in $(TOPDIR)/dat/fonts/*; do \
+	    case $$f in */calibri*) ;; \
+	    *) $(INST) -m 644 $$f $(DESTDIR)$(FONTDIR);; esac; \
+	  done; \
+	fi
 	@echo "Installing $(DESTDIR)$(docdir) ..."
 	@for r in $(INSTROOTS); do \
 	  for f in $$r/doc/unicon/*.*; do \

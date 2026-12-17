@@ -6406,6 +6406,36 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
    fi
 fi
 
+# Unicon needs C11.
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether the C compiler supports C11" >&5
+printf %s "checking whether the C compiler supports C11... " >&6; }
+if test ${ac_cv_c11+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L
+#error C11 is required
+#endif
+int main(void) { return 0; }
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ac_cv_c11=yes
+else $as_nop
+  ac_cv_c11=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_c11" >&5
+printf "%s\n" "$ac_cv_c11" >&6; }
+if test "x$ac_cv_c11" != "xyes" ; then
+   as_fn_error $? "Unicon needs a C compiler that supports C11" "$LINENO" 5
+fi
+
 # try to add -m32 or -m64
 ARCHFLAG="-m$ARCHBITS"
 {
@@ -8689,6 +8719,62 @@ then :
 
 fi
 
+
+# libunwind, where it is installed, walks and names the C stack that a
+# fault outside Unicon code prints (src/common/cstack.c), static
+# functions included.  macOS has it in libSystem; elsewhere it may be
+# -lunwind.  Without it, the compiler's unwinder and dladdr() are used.
+# MS Windows prints no C stack, so it does not link the library.
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for libunwind" >&5
+printf %s "checking for libunwind... " >&6; }
+if test ${ac_cv_libunwind+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_cv_libunwind=no
+   ac_save_LIBS=$LIBS
+   for ac_lib in "" -lunwind; do
+      test "x$unicon_os" = "xwindows" && break
+      LIBS="$ac_lib $ac_save_LIBS"
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#define UNW_LOCAL_ONLY
+#include <libunwind.h>
+int
+main (void)
+{
+unw_context_t uc;
+unw_cursor_t c;
+unw_word_t off;
+char name[64];
+unw_getcontext(&uc);
+unw_init_local(&c, &uc);
+while (unw_step(&c) > 0)
+   if (!unw_is_signal_frame(&c))
+      unw_get_proc_name(&c, name, sizeof name, &off);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_libunwind=${ac_lib:-yes}; break
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+   done
+   LIBS=$ac_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_libunwind" >&5
+printf "%s\n" "$ac_cv_libunwind" >&6; }
+if test "x$ac_cv_libunwind" != "xno" ; then
+
+printf "%s\n" "#define HAVE_LIBUNWIND 1" >>confdefs.h
+
+   if test "x$ac_cv_libunwind" != "xyes" ; then
+      LIBS="$ac_cv_libunwind $LIBS"
+   fi
+fi
 
 ac_fn_c_check_header_compile "$LINENO" "errno.h" "ac_cv_header_errno_h" "$ac_includes_default"
 if test "x$ac_cv_header_errno_h" = xyes

@@ -22,11 +22,19 @@ function{1} delete(s, x[n])
             register uword hn;
             register union block **pd;
             int res, argc;
+            struct descrip nullkey;
+            dptr keys = x;
+            int nkeys = n;
 
+            if (nkeys == 0) {           /* no key given: it defaults to &null */
+               nullkey = nulldesc;
+               keys = &nullkey;
+               nkeys = 1;
+               }
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, Set), "delete(): lock set");
-            for (argc = 0; argc < n; argc++) {
-               hn = hash(x+argc);
-               pd = memb(BlkLoc(s), x + argc, hn, &res);
+            for (argc = 0; argc < nkeys; argc++) {
+               hn = hash(keys+argc);
+               pd = memb(BlkLoc(s), keys + argc, hn, &res);
                if (res == 1) {
                   /*
                    * The element is there so delete it.
@@ -35,7 +43,7 @@ function{1} delete(s, x[n])
                   BlkD(s, Set)->size--;
                   }
                EVValD(&s, E_Sdelete);
-               EVValD(x+argc, E_Sval);
+               EVValD(keys+argc, E_Sval);
                }
             MUTEX_UNLOCKBLK(BlkD(s, Set), "delete(): unlock set");
             return s;
@@ -45,11 +53,19 @@ function{1} delete(s, x[n])
             register union block **pd;
             register uword hn;
             int res, argc;
+            struct descrip nullkey;
+            dptr keys = x;
+            int nkeys = n;
 
+            if (nkeys == 0) {           /* no key given: it defaults to &null */
+               nullkey = nulldesc;
+               keys = &nullkey;
+               nkeys = 1;
+               }
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, Table), "delete(): lock table");
-            for (argc = 0; argc < n; argc++) {
-               hn = hash(x+argc);
-               pd = memb(BlkLoc(s), x+argc, hn, &res);
+            for (argc = 0; argc < nkeys; argc++) {
+               hn = hash(keys+argc);
+               pd = memb(BlkLoc(s), keys+argc, hn, &res);
                if (res == 1) {
                   /*
                    * The element is there so delete it.
@@ -58,7 +74,7 @@ function{1} delete(s, x[n])
                   BlkD(s,Table)->size--;
                   }
                EVValD(&s, E_Tdelete);
-               EVValD(x+argc, E_Tsub);
+               EVValD(keys+argc, E_Tsub);
                }
             MUTEX_UNLOCKBLK(BlkD(s, Table), "delete(): unlock table");
             return s;
@@ -683,7 +699,7 @@ int c_inserttable(union block **pbp, int n, dptr x)
          *pd = (union block *)te;
          te->hashnum = hn;
          te->tref = x[argc];
-         if (argc+1<n)
+         if (argc + 1 < n)
             te->tval = x[argc+1];
          else /* if n is odd, a null is used as a default value */
             te->tval = nulldesc;
@@ -696,7 +712,10 @@ int c_inserttable(union block **pbp, int n, dptr x)
           */
          deallocate((union block *)te);
          te = (struct b_telem *) *pd;
-         te->tval = x[argc+1];
+         if (argc + 1 < n)
+            te->tval = x[argc+1];
+         else
+            te->tval = nulldesc;
          }
       EVValD(&s, E_Tinsert);
       EVValD(x+argc, E_Tsub);
@@ -713,7 +732,8 @@ function{1} insert(s, x[n])
 
       set: {
          abstract {
-            store[type(s).set_elem] = type(x).lst_elem
+            /* with no key, the key is &null */
+            store[type(s).set_elem] = type(x).lst_elem ++ null
             return type(s)
             }
 
@@ -721,14 +741,22 @@ function{1} insert(s, x[n])
             tended union block *bp, *bp2;
             register uword hn;
             int res, argc;
+            struct descrip nullkey;
+            dptr keys = x;
+            int nkeys = n;
             struct b_selem *se;
             register union block **pd;
 
+            if (nkeys == 0) {           /* no key given: it defaults to &null */
+               nullkey = nulldesc;
+               keys = &nullkey;
+               nkeys = 1;
+               }
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, Set), "insert(): lock set");
 
-            for(argc=0;argc<n;argc++) {
+            for(argc=0;argc<nkeys;argc++) {
                bp = BlkLoc(s);
-               hn = hash(x+argc);
+               hn = hash(keys+argc);
                /*
                 * If x is a member of set s then res will have the value 1,
                 *  and pd will have a pointer to the pointer
@@ -741,9 +769,9 @@ function{1} insert(s, x[n])
                 */
 
                /* get this now because can't tend pd */
-               Protect(se = alcselem(x+argc, hn), runerr(0));
+               Protect(se = alcselem(keys+argc, hn), runerr(0));
 
-               pd = memb(bp, x+argc, hn, &res);
+               pd = memb(bp, keys+argc, hn, &res);
                if (res == 0) {
                   /*
                    * The element is not in the set - insert it.
@@ -756,7 +784,7 @@ function{1} insert(s, x[n])
                   deallocate((union block *)se);
 
                EVValD(&s, E_Sinsert);
-               EVValD(x+argc, E_Sval);
+               EVValD(keys+argc, E_Sval);
                }
             MUTEX_UNLOCKBLK(BlkD(s, Set), "insert(): unlock set");
             return s;
@@ -835,16 +863,26 @@ function{1} insert(s, x[n])
          }
       table: {
          abstract {
-            store[type(s).tbl_key] = type(x).lst_elem
-            store[type(s).tbl_val] = type(x).lst_elem
+            /* a missing key or value is &null */
+            store[type(s).tbl_key] = type(x).lst_elem ++ null
+            store[type(s).tbl_val] = type(x).lst_elem ++ null
             return type(s)
             }
 
          body {
             tended union block *bp;
+            struct descrip nullkey;
+            dptr keys = x;
+            int nkeys = n;
+
+            if (nkeys == 0) {           /* no key given: it defaults to &null */
+               nullkey = nulldesc;
+               keys = &nullkey;
+               nkeys = 1;
+               }
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, Table), "insert(): lock table");
             bp = BlkLoc(s);
-            if (c_inserttable(&bp, n, x) == -1) runerr(0);
+            if (c_inserttable(&bp, nkeys, keys) == -1) runerr(0);
             MUTEX_UNLOCKBLK(BlkD(s, Table), "insert(): unlock table");
             return s;
             }
@@ -1612,23 +1650,31 @@ function{0,1} member(s, x[n])
             }
          inline {
             int res, argc;
+            struct descrip nullkey;
+            dptr keys = x;
+            int nkeys = n;
             register uword hn;
 
+            if (nkeys == 0) {           /* no key given: it defaults to &null */
+               nullkey = nulldesc;
+               keys = &nullkey;
+               nkeys = 1;
+               }
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, Set), "member(): lock set");
 
-            for(argc=0; argc<n; argc++) {
+            for(argc=0; argc<nkeys; argc++) {
                EVValD(&s, E_Smember);
-               EVValD(x+argc, E_Sval);
+               EVValD(keys+argc, E_Sval);
 
-               hn = hash(x+argc);
-               memb(BlkLoc(s), x+argc, hn, &res);
+               hn = hash(keys+argc);
+               memb(BlkLoc(s), keys+argc, hn, &res);
                if (res==0) {
                   MUTEX_UNLOCKBLK(BlkD(s, Set), "member(): unlock set");
                   fail;
                   }
                }
             MUTEX_UNLOCKBLK(BlkD(s, Set), "member(): unlock set");
-            return x[n-1];
+            return keys[nkeys-1];
             }
          }
       table: {
@@ -1637,23 +1683,31 @@ function{0,1} member(s, x[n])
             }
          inline {
             int res, argc;
+            struct descrip nullkey;
+            dptr keys = x;
+            int nkeys = n;
             register uword hn;
 
+            if (nkeys == 0) {           /* no key given: it defaults to &null */
+               nullkey = nulldesc;
+               keys = &nullkey;
+               nkeys = 1;
+               }
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, Table), "member(): lock table");
 
-            for(argc=0; argc<n; argc++) {
+            for(argc=0; argc<nkeys; argc++) {
                EVValD(&s, E_Tmember);
-               EVValD(x+argc, E_Tsub);
+               EVValD(keys+argc, E_Tsub);
 
-               hn = hash(x+argc);
-               memb(BlkLoc(s), x+argc, hn, &res);
+               hn = hash(keys+argc);
+               memb(BlkLoc(s), keys+argc, hn, &res);
                if (res == 0) {
                   MUTEX_UNLOCKBLK(BlkD(s, Table), "member(): unlock table");
                   fail;
                   }
                }
             MUTEX_UNLOCKBLK(BlkD(s, Table), "member(): unlock table");
-            return x[n-1];
+            return keys[nkeys-1];
             }
          }
       list: {
@@ -1664,6 +1718,8 @@ function{0,1} member(s, x[n])
             int argc, size;
             C_integer cnv_x;
 
+            if (n == 0)
+               fail;
             MUTEX_LOCKBLK_CONTROLLED(BlkD(s, List), "member(): lock list");
             size = BlkD(s,List)->size;
             for(argc=0; argc<n; argc++) {
@@ -1687,6 +1743,8 @@ function{0,1} member(s, x[n])
             }
          body {
             int argc, i;
+            if (n == 0)
+               fail;
             for(argc=0; argc<n; argc++) {
                if (!(cnv:string(x[argc], x[argc]))) fail;
                for(i=0; i<StrLen(x[argc]); i++)
@@ -2235,8 +2293,9 @@ function{1} set(x[n])
 
       default: {
          abstract {
-            return new set(type(x)) /* ?? */
-/*            return new set(store[type(x).lst_elem]) /* should be anything */
+            /* the arguments, and the elements of those that are lists */
+            return new set(store[type(x).lst_elem] ++
+               store[store[type(x).lst_elem].lst_elem])
             }
 
          body {

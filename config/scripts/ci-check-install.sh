@@ -20,6 +20,7 @@ mandir="${DESTDIR:-}$(mkvar mandir)"
 ulrot="${DESTDIR:-}$(mkvar ULROT)"
 
 missing=0
+extra=0
 need() {
   if [ ! -f "$1" ]; then
     echo "::error::make install did not install $1"
@@ -74,6 +75,23 @@ done
 # to copy them, so a missing plugin would not fail make install itself.
 mirror "$top/plugins/lib" '*.*' "$ulrot/plugins/lib"
 
+# 3D text fonts. install copies the source tree's dat/fonts into the
+# library directory, where an installed iconx looks for them, all but
+# the Calibri files, which stay in the source tree. A build with no
+# graphics installs none of them.
+fontdir="${DESTDIR:-}$(mkvar FONTDIR)"
+graphics=$(mkvar GRAPHICS)
+for f in "$(mkvar TOPDIR)"/dat/fonts/*; do
+  case $graphics,$f in
+    ,*|*/calibri*)
+      if [ -e "$fontdir/${f##*/}" ]; then
+        echo "::error::make install installed $fontdir/${f##*/}"
+        extra=$((extra + 1))
+      fi;;
+    *) if [ -f "$f" ]; then need "$fontdir/${f##*/}"; fi;;
+  esac
+done
+
 # Docs and the man page.
 need "$mandir/man1/unicon.1"
 need "$docdir/README.md"
@@ -81,6 +99,10 @@ mirror "$top/doc/unicon" '*.*' "$docdir"
 
 if [ "$missing" -gt 0 ]; then
   echo "::error::make install left out $missing file(s)."
+  exit 1
+fi
+if [ "$extra" -gt 0 ]; then
+  echo "::error::make install installed $extra file(s) it should not."
   exit 1
 fi
 echo "make install put every expected file in place."

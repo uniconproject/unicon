@@ -300,6 +300,18 @@ else
    fi
 fi
 
+# Unicon needs C11.
+AC_CACHE_CHECK([whether the C compiler supports C11], [ac_cv_c11],
+  [AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L
+#error C11 is required
+#endif
+int main(void) { return 0; }
+]])], [ac_cv_c11=yes], [ac_cv_c11=no])])
+if test "x$ac_cv_c11" != "xyes" ; then
+   AC_MSG_ERROR([Unicon needs a C compiler that supports C11])
+fi
+
 # try to add -m32 or -m64
 ARCHFLAG="-m$ARCHBITS"
 AC_CFLAG([$ARCHFLAG],[
@@ -536,6 +548,38 @@ AC_CHECK_LIB(socket, socket)
 # libnsl and libtirpc; an AddressSanitizer executable linked with those
 # libraries can spin in the sanitizer's SEGV handler. Solaris still gets -lnsl.
 AC_SEARCH_LIBS([gethostbyname], [nsl])
+
+# libunwind, where it is installed, walks and names the C stack that a
+# fault outside Unicon code prints (src/common/cstack.c), static
+# functions included.  macOS has it in libSystem; elsewhere it may be
+# -lunwind.  Without it, the compiler's unwinder and dladdr() are used.
+# MS Windows prints no C stack, so it does not link the library.
+AC_CACHE_CHECK([for libunwind], [ac_cv_libunwind],
+  [ac_cv_libunwind=no
+   ac_save_LIBS=$LIBS
+   for ac_lib in "" -lunwind; do
+      test "x$unicon_os" = "xwindows" && break
+      LIBS="$ac_lib $ac_save_LIBS"
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[#define UNW_LOCAL_ONLY
+#include <libunwind.h>]], [[unw_context_t uc;
+unw_cursor_t c;
+unw_word_t off;
+char name[64];
+unw_getcontext(&uc);
+unw_init_local(&c, &uc);
+while (unw_step(&c) > 0)
+   if (!unw_is_signal_frame(&c))
+      unw_get_proc_name(&c, name, sizeof name, &off);]])],
+        [ac_cv_libunwind=${ac_lib:-yes}; break])
+   done
+   LIBS=$ac_save_LIBS])
+if test "x$ac_cv_libunwind" != "xno" ; then
+   AC_DEFINE([HAVE_LIBUNWIND], [1],
+      [Define to 1 to print the C stack of a fault with libunwind.])
+   if test "x$ac_cv_libunwind" != "xyes" ; then
+      LIBS="$ac_cv_libunwind $LIBS"
+   fi
+fi
 
 AC_CHECK_HEADERS(errno.h netdb.h unistd.h strings.h arpa/inet.h net/errno.h \
 		 stdlib.h string.h fcntl.h memory.h sys/file.h sys/resource.h \

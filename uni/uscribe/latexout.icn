@@ -1,7 +1,7 @@
 #<p>
 # LaTeX doctree outputter: <tt>LatexOutputter</tt> renders a resolved
 # <tt>Document</tt> tree as LaTeX, plus helpers <tt>escapeLatex</tt>,
-# <tt>escapeLatexTT</tt>, <tt>escapeLatexPath</tt>,
+# <tt>escapeLatexTT</tt>, <tt>escapeLatexPath</tt>, <tt>escapeLatexUrl</tt>,
 # <tt>escapeVerbatimLine</tt>, and <tt>latexLabelId</tt>. The driver writes
 # one <tt>--name</tt>.tex (default <tt>book.tex</tt>; preamble + every
 # chapter + <tt>\\end{document}</tt>); <tt>--format=pdf</tt> then runs
@@ -29,7 +29,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                                   docClass, reportDoc, citationTable,
                                   footnoteList, logoFile, currentDoc,
                                   wroteByline, tableNcols, inShortTitle, inTitle,
-                                  fnMarks, fnDepth, fnPending)
+                                  fnMarks, fnDepth, fnPending, ownNumbers)
 
     #<p>
     # Set the open file to which LaTeX is written.
@@ -173,17 +173,19 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     end
 
     #<p>
-    # Report-mode preamble: <tt>article</tt> class and a
-    # <tt>utr.sty</tt>-like title page from <tt>reportDoc</tt> metadata.
+    # Report-mode preamble: <tt>article</tt> class and a title page
+    # built from <tt>reportDoc</tt> metadata. <tt>:organization:</tt>
+    # and <tt>:contact:</tt> are printed when the source sets them.
+    # No address is added.
     #</p>
     method writeReportPreamble()
-        local d, a, first, authors
+        local d, a, first, authors, c
         d := \reportDoc
         write(outFile, "\\documentclass[letterpaper,12pt]{article}")
         writeCommonPackages()
         write(outFile, "\\begin{document}")
         write(outFile, "\\begin{titlepage}")
-        write(outFile, "\\null\\vfil\\vskip 40pt")
+        write(outFile, "\\null\\vfil")
         write(outFile, "\\begin{center}")
         if \logoFile & *logoFile > 0 then
             write(outFile, "\\includegraphics[width=0.42\\textwidth,",
@@ -212,7 +214,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         if \d & \d.getDate() then
             write(outFile, "{\\large\\bfseries ",
                   escapeLatex(d.getDate()), "\\par}")
-        write(outFile, "\\vskip 5.5em")
+        write(outFile, "\\vskip 3em")
         if \d & \d.getAbstract() then {
             write(outFile, "{\\bfseries Abstract}\\par")
             write(outFile, "\\begin{quote}")
@@ -225,15 +227,22 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                   escapeLatex(d.getKeywords()))
             write(outFile, "\\end{quote}")
             }
-        write(outFile, "\\vskip 0.8in")
-        write(outFile, "{\\large\\bfseries")
-        write(outFile, "Unicon Project\\\\")
-        write(outFile, "\\url{http://unicon.org}\\\\")
-        write(outFile, "\\ \\")
-        write(outFile, "University of Idaho\\\\")
-        write(outFile, "Department of Computer Science\\\\")
-        write(outFile, "Moscow, ID, 83844, USA")
-        write(outFile, "}")
+        if \d & (\d.getOrganization() | \d.getContact()) then {
+            write(outFile, "\\vskip 0.5in")
+            write(outFile, "{\\large\\bfseries")
+            if \d.getOrganization() then {
+                writes(outFile, escapeLatex(d.getOrganization()))
+                if \d.getContact() then writes(outFile, "\\\\")
+                write(outFile)
+                }
+            if c := \d.getContact() then {
+                if c[1:8] == "http://" | c[1:9] == "https://" then
+                    write(outFile, "\\url{", escapeLatexUrl(c), "}")
+                else
+                    write(outFile, escapeLatex(c))
+                }
+            write(outFile, "}")
+            }
         write(outFile, "\\end{center}")
         write(outFile, "\\vfil\\null")
         write(outFile, "\\end{titlepage}")
@@ -322,7 +331,7 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[param n a Document node]>
     #</p>
     method visitDocument(n)
-        local base
+        local base, c
         chapterIndex := (\chapterIndex | 0) + 1
         base := chapterOutputName(n.getSrcName())
         if *base >= 5 & base[*base-4:0] == ".html" then
@@ -330,6 +339,16 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         chapterBase := base
         currentDoc := n
         wroteByline := &null
+        # Headings that carry their own numbers ("2.1 Modes") get none
+        # from LaTeX, nor do the headings at their level and below, so
+        # the two kinds of number do not mix. ownNumbers is the
+        # shallowest such level; the headings above it, as a chapter
+        # title over numbered steps, keep LaTeX's numbers.
+        ownNumbers := &null
+        every c := !n.getChildren() do
+            if c.nodeType() == "Section" & numberedTitle(c.getTitle()) then
+                if /ownNumbers | c.getLevel() < ownNumbers then
+                    ownNumbers := c.getLevel()
         if chapterIndex > 1 then
             write(outFile, "\\clearpage")
         every (!n.getChildren()).accept(self)
@@ -339,6 +358,10 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     #<p>
     # Emit <tt>\\chapter</tt> / <tt>\\section</tt> / … plus a
     # <tt>\\label</tt> from <tt>latexLabelId</tt>, then visit children.
+    # From the level at which a document's headings carry their own
+    # numbers, the starred form is used and the heading is added to
+    # the table of contents, the PDF bookmarks and, in a book, the
+    # running head as written.
     # <[param n a Section node]>
     #</p>
     method visitSection(n)
@@ -359,8 +382,39 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                 4: "subsubsection"
                 default: "paragraph"
                 }
-        writes(outFile, "\\", cmd)
         pieces := \n.getTitleNodes() | parseInline(n.getTitle())
+        if level >= \ownNumbers then {
+            writes(outFile, "\\", cmd, "*{")
+            inTitle := 1
+            every (!pieces).accept(self)
+            inTitle := &null
+            write(outFile, "}")
+            # The anchor follows the heading: \chapter* starts a new
+            # page, and an anchor before it would stay on the old one.
+            write(outFile, "\\phantomsection")
+            writes(outFile, "\\addcontentsline{toc}{", cmd, "}{")
+            inShortTitle := 1
+            every (!pieces).accept(self)
+            inShortTitle := &null
+            write(outFile, "}")
+            # The starred commands leave the running head at the last
+            # numbered heading; set it as \chapter and \section do.
+            if cmd == ("chapter" | "section") & not isReport() then {
+                writes(outFile, if cmd == "chapter" then "\\markboth{"
+                                else "\\markright{", "\\MakeUppercase{")
+                inShortTitle := 1
+                every (!pieces).accept(self)
+                inShortTitle := &null
+                write(outFile, if cmd == "chapter" then "}}{}" else "}}")
+                }
+            id := latexLabelId(chapterBase, anchorFor(n))
+            write(outFile, "\\label{", id, "}")
+            if level = 1 then
+                writeChapterByline()
+            every (!n.getChildren()).accept(self)
+            return
+            }
+        writes(outFile, "\\", cmd)
         if find("]_", n.getTitle()) | (!pieces).nodeType() == "Footnote" then {
             # A footnote in a title stays out of the table of contents,
             # the running head and the PDF bookmark.
@@ -885,10 +939,20 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
 
     #<p>
     # Emit a simple <tt>thebibliography</tt>-style list of cited works.
+    # Right under a heading of the source, as in a References section
+    # that holds only the list, the heading LaTeX adds is left out, so
+    # it does not appear twice. After other text of a section the list
+    # keeps LaTeX's heading: the one above it is not its own.
     # <[param n a Bibliography node]>
     #</p>
     method visitBibliography(n)
-        local key, entry, num
+        local key, entry, num, sec, p
+        if (p := \n.getParent()) & p.nodeType() == "Section" &
+           p.getChildren()[1] === n then {
+            sec := 1
+            write(outFile, "\\begingroup")
+            write(outFile, "\\def\\section#1#2{}\\def\\chapter#1#2{}%")
+            }
         write(outFile, "\\begin{thebibliography}{99}")
         if \citationTable then
             every key := !citationTable.getOrderedKeys() do {
@@ -905,6 +969,8 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
                 write(outFile)
                 }
         write(outFile, "\\end{thebibliography}")
+        if \sec then
+            write(outFile, "\\endgroup")
         return
     end
 
@@ -1101,11 +1167,30 @@ procedure escapeLatexPath(s)
 end
 
 #<p>
-# Escape text for ordinary LaTeX prose (not verbatim, not
-# <tt>\\verb</tt>). Normalizes a few Unicode punctuation marks first.
-# <[param s input string, or null treated as empty]>
-# <[returns escaped string]>
+# Escape a web address for <tt>\\url{...}</tt>. <tt>\\url</tt> reads
+# its argument with <tt>~</tt>, <tt>#</tt>, <tt>%</tt>, and <tt>_</tt>
+# as ordinary characters, so the prose escaper must not run first:
+# <tt>~</tt> would become <tt>\\textasciitilde{}</tt> and the address
+# would change. Braces and a backslash still break the argument, so
+# those are percent-encoded.
+# <[param s URL, or null treated as empty]>
+# <[returns a string safe to embed in <tt>\\url{...}</tt>]>
 #</p>
+procedure escapeLatexUrl(s)
+    local out, c
+    /s := ""
+    out := ""
+    every c := !s do
+        out ||:= case c of {
+            "{": "%7B"
+            "}": "%7D"
+            "\\": "%5C"
+            "\n" | "\r" | "\t": ""
+            default: c
+            }
+    return out
+end
+
 #<p>
 # Normalize Unicode punctuation (and a few legacy bytes) to forms
 # <tt>pdflatex</tt> can typeset. Shared by prose, <tt>\\texttt</tt>, and
@@ -1287,4 +1372,26 @@ procedure latexLabelId(chapBase, anchor)
             out ||:= "-"
         }
     return out
+end
+
+#<p>
+# Succeeds if a heading starts with its own number, as in
+# <tt>2. Directives</tt> or <tt>3.1 Object-like macros</tt>. The
+# number has a period in it: <tt>3 Ways to Build</tt> and
+# <tt>2026 Plans</tt> start with a count or a year, not a section
+# number.
+# <[param s a heading]>
+#</p>
+procedure numberedTitle(s)
+    local dots
+    dots := 0
+    string(s) ? {
+        tab(many(&digits)) | fail
+        while ="." do {
+            dots +:= 1
+            tab(many(&digits)) | break
+            }
+        if dots = 0 then fail
+        return any(' \t')
+        }
 end

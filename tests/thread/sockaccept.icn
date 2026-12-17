@@ -21,7 +21,9 @@ end
 procedure main()
    local port, t, f, i, size
 
-   port := 5361
+   # Not 5361: posix/msghttp.icn binds that port, and the suites run
+   # at the same time.
+   port := 5331
    t := thread client(port, 4)
    every i := 1 to 3 do {
       size := 16384 * (i + 1)

@@ -3128,12 +3128,26 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
     * PATH may be another one, such as an installed one with no fonts
     * beside it while a program of the build tree runs.  relfile() has
     * had this iconx's location since startup, whatever name it is given.
+    * An installed iconx has its library directory patched in, and make
+    * install puts the fonts there, so unirootfile() looks there instead.
+    * A compiled program has no iconx: it was told where the Unicon that
+    * compiled it is, the build tree or the library directory again.
     */
    {
    char rel[64 + 255];
    char *r;
    snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", curr_font->name);
-   r = relfile("iconx", rel);
+#if COMPILER
+   {
+   extern char *iconc_refpath;
+   r = NULL;
+   if (iconc_refpath != NULL &&
+       (r = malloc(strlen(iconc_refpath) + strlen(rel))) != NULL)
+      sprintf(r, "%s%s", iconc_refpath, rel + 7);   /* from "dat/fonts/" */
+   }
+#else                                   /* COMPILER */
+   r = unirootfile("iconx", rel);
+#endif                                  /* COMPILER */
    if (r != NULL && stat(r, &sb) == 0) {
       free(p);
       p = r;

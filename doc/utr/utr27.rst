@@ -3,6 +3,8 @@
 :trnumber: 27
 :date: August 2026
 :copyright: 2026, Jafar Al-Gharaibeh
+:organization: Unicon Project
+:contact: http://unicon.org
 :abstract: Unicon has long used OpenSSL for encrypted network
    sockets, but hashing, HMAC, signing, and symmetric encryption
    were not available as language primitives. This report describes

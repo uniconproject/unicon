@@ -3,6 +3,8 @@
 :trnumber: 29
 :date: July 2026
 :copyright: 2026, Jafar Al-Gharaibeh
+:organization: Unicon Project
+:contact: http://unicon.org
 :abstract: Unicon already opened TCP and UDP sockets through
    open(), but IP-level protocols such as ICMP and IGMP were not
    supported. This report describes raw sockets:

@@ -80,10 +80,14 @@ $(TESTS):
 	t1=$$(date +%s); \
 	echo $$((t1 - t0)) > $@/.suite_duration
 
-# Without a display each graphics and opengl test starts an Xvfb of its
-# own with "xvfb-run -a", which can pick a display number another one is
-# just taking. So the two suites do not run at the same time.
+# With Xvfb each graphics and opengl test has a server of its own.
+# Without it, or with "make XVFB=" (see Makedefs), the two suites draw
+# on the one $DISPLAY and read back what is there, so they do not run
+# at the same time.
+XVFB ?= $(shell command -v Xvfb 2>/dev/null)
+ifeq ($(XVFB),)
 opengl: graphics
+endif
 
 # Performance micro-benchmarks; not part of Test.  See perf/README.
 Perf:

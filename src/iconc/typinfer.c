@@ -2558,8 +2558,15 @@ static void infer_nd(nodeptr n)
          int frst_rec;
 
          if ((fp = flookup(Str0(Tree1(n)))) == NULL) {
-            nfatal(n, "invalid field", Str0(Tree1(n)));
-            return;
+            /*
+             * No record has this field: run-time error 207 (or 107 for
+             *  a non-record), which error conversion turns into failure.
+             */
+            infer_nd(Tree0(n));
+            typ_deref(Tree0(n)->type, n->symtyps->types[0], 0);
+            if (err_conv && fail_store != NULL)
+               mrg_store(succ_store, fail_store);
+            break;
             }
 
          /*
@@ -2684,7 +2691,9 @@ static void infer_nd(nodeptr n)
           *  otherwise do inference on general invocation.
           */
          if (Tree1(n)->n_type == N_Empty) {
-            Vpp(MrgTyp(n_intrtyp, arg_typs->types[num_args - 1], n->type));
+            /* with no arguments, mutual evaluation fails */
+            if (num_args > 0)
+               Vpp(MrgTyp(n_intrtyp, arg_typs->types[num_args - 1], n->type));
             }
          else {
             gen_inv(Tree1(n)->type, n);
@@ -4380,7 +4389,9 @@ int eval_cnv(int typcd,       /* type to convert to */
       Vcall(set_typ(must_cnv->bits, cset_bit));
       Vcall(set_typ(must_cnv->bits, int_bit));
 
-      Vcall(set_typ(must_succeed->bits, int_bit));
+      /* a large integer may be too big for a real */
+      if (!largeints)
+         Vcall(set_typ(must_succeed->bits, int_bit));
       Vcall(set_typ(must_succeed->bits, real_bit));
       }
    else if (typcd == TypCDbl) {
@@ -4393,7 +4404,9 @@ int eval_cnv(int typcd,       /* type to convert to */
       Vcall(set_typ(must_cnv->bits, int_bit));
       Vcall(set_typ(must_cnv->bits, real_bit));
 
-      Vcall(set_typ(must_succeed->bits, int_bit));
+      /* a large integer may be too big for a C double */
+      if (!largeints)
+         Vcall(set_typ(must_succeed->bits, int_bit));
       Vcall(set_typ(must_succeed->bits, real_bit));
       }
    else if (typcd == int_typ) {
@@ -4456,7 +4469,7 @@ int eval_cnv(int typcd,       /* type to convert to */
       lhs = Vcall(int_get(typ, i));
       rhs = Vcall(int_get(may_succeed->bits, i));
       if (lhs & rhs)
-         cond = MaybeTrue;
+         cond |= MaybeTrue;
       rhs = Vcall(int_get(must_succeed->bits, i));
       if (lhs & ~rhs)
          cond |= MaybeFalse;

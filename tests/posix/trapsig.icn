@@ -8,7 +8,7 @@
 global n, ack
 
 procedure main()
-   local N, P, pid, i, L
+   local N, P, pid, i, L, t
 
    N := 20000
    n := 0
@@ -28,11 +28,19 @@ procedure main()
       }
    close(P[1])
 
+   # The bound is time, not a count of passes: where a signal is slow to
+   # reach a busy process, as on Haiku, the passes ran out first.
+   t := &now + 300
    i := 0
-   while n < N & (i +:= 1) < 10^8 do
-      L := [i, string(i), table(i), [1, 2, 3]]
+   while n < N do {
+      L := [i +:= 1, string(i), table(i), [1, 2, 3]]
+      if i % 10000 = 0 & &now > t then break
+      }
 
-   close(ack)
+   # A signal the child sent before it saw the pipe close finds no ack.
+   P := ack
+   ack := &null
+   close(P)
    wait(pid)
    write("handled ", n, " of ", N)
 end
@@ -41,6 +49,5 @@ procedure handler(s)
    local x
    n +:= 1
    x := [s, s || "!", table(n)]
-   writes(ack, x[1][-1])
-   flush(ack)
+   writes(\ack, x[1][-1]) & flush(ack)
 end

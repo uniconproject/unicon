@@ -1,0 +1,25 @@
+#  Sections whose bounds are generators, assigned to on each result.
+
+procedure main()
+   local s, i
+
+   s := "abcde"
+   every s[(2 | 3)+:0] := "X"
+   write(s)
+   s := "abcde"
+   every s[(2 | 3)-:0] := "X"
+   write(s)
+   s := "abcde"
+   every s[(2 to 3)+:0] := "--"
+   write(s)
+   s := "abcde"
+   every s[2+:(0 | 1)] := "Y"
+   write(s)
+   s := "abcde"
+   every s[(2 | 3):4] := "X"
+   write(s)
+   s := "abcdefg"
+   every i := 1 to 3 do
+      every s[(i | i + 1)+:1] := "."
+   write(s)
+end

@@ -1,0 +1,29 @@
+#
+# collect() after co-expressions: a procedure that switched to a
+#  co-expression has returned, and co-expressions were created but
+#  never activated.
+#
+
+procedure main()
+   local L, i
+   pairs { 1 to 10, 3 to 9 by 3 }
+   every collect(&null | (0 to 3), &null | 0 | 1 | 100 | 1000)
+   write(nested())
+   collect()
+   L := []
+   every i := 1 to 200 do {
+      put(L, create i to i + 2)
+      if i % 50 = 0 then collect()
+      }
+   write(@L[1], " ", @L[200])
+end
+
+procedure pairs(e)
+   while write(@e[1], " ", @e[2])
+end
+
+procedure nested()
+   local a
+   a := create (@create |"inner") || " and outer"
+   return @a
+end

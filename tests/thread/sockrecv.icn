@@ -36,7 +36,9 @@ end
 procedure main()
    local r, a, b, t0, got, loser, port
 
-   port := 5341
+   # Not 5341: posix/sockaddr.icn binds that port, and the suites run
+   # at the same time.
+   port := 5332
    r := open("127.0.0.1:" || port, "nua") | stop("open: ", &errortext)
    a := thread { reader(r, 1) }
    b := thread { reader(r, 2) }

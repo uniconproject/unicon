@@ -363,8 +363,8 @@ operator{*} ! bang(underef x -> dx)
 
       table: {
          abstract {
-            return type(dx).tbl_val
-               }
+            return type(dx).tbl_val ++ new tvtbl(type(dx))
+            }
          inline {
             struct b_tvtbl *tp;
 
@@ -610,7 +610,7 @@ operator{0,1} ? random(underef x -> dx)
 
       table: {
          abstract {
-            return type(dx).tbl_val
+            return type(dx).tbl_val ++ new tvtbl(type(dx))
             }
           /*
            * x is a table.  Set n to a random number in the range [1,*x],
@@ -685,9 +685,9 @@ operator{0,1} ? random(underef x -> dx)
             /*
              * Walk down the hash chains to find and return the nth element.
              */
-            for (i=0; i < HSegs && (seg = Blk(bp,Table)->hdir[i]) != NULL; i++)
+            for (i=0; i < HSegs && (seg = Blk(bp,Set)->hdir[i]) != NULL; i++)
                for (j = segsize[i] - 1; j >= 0; j--)
-                  for (ep = seg->hslots[j]; ep != NULL; ep = Blk(ep,Telem)->clink)
+                  for (ep = seg->hslots[j]; ep != NULL; ep = Blk(ep,Selem)->clink)
                      if (--n <= 0) {
                         EVValD(&(ep->Selem.setmem), E_Selem);
                         return Blk(ep,Selem)->setmem;

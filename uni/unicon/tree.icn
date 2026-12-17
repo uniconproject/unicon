@@ -1036,12 +1036,18 @@ procedure iconc_prep_parse_tree(parent, child)
                      next
                      }
                   if child.label == ("link" | "lnklist") then {
-                     iconc_links[child.children[i].s] := yyfilename
+                     # iconc_filepath keeps the directory -N took off
+                     # yyfilename, so a linked file beside the source is
+                     # found when the build directory is not that directory.
+                     # The link itself is recorded under yyfilename, the
+                     # name ca_assoc() filed this source under.
+                     iconc_links[child.children[i].s] :=
+                        \iconc_filepath | yyfilename
                      ca_add_link(yyfilename, child.children[i].s)
                      }
                   else {
                      iconc_imports[iconc_import_name(child.children[i])] :=
-                        yyfilename
+                        \iconc_filepath | yyfilename
                      ca_add_import(yyfilename,
                                    iconc_import_name(child.children[i]))
                      }

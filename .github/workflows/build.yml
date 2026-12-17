@@ -349,6 +349,8 @@ jobs:
               # the graphics tests draw in Xvfb; Mesa renders 3D in software
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y xvfb libgl1-mesa-dri fonts-dejavu-core
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y build-essential make autotools-dev libc6 libgcc-s1 libgl1-mesa-dev
+              # names the functions in the C stack a fault outside Unicon prints
+              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libunwind-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libglu1-mesa-dev libxft-dev libxpm-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev
               case "${{ matrix.cfg.ootopt }}" in
@@ -723,6 +725,9 @@ jobs:
         iconc|oot|--disable-iconcurrency --enable-werror
         Concurrent iconc|oot|--enable-iconcurrency --enable-werror
       CI_REPORTS: ci-reports
+      # The commit of github.com/proebsting/icon-tests that tests/icon-tests
+      # holds the known results for.
+      ICON_TESTS_REF: 9fca7d995e5cfa13f29c7b722a66164da4e054b0
 
     steps:
     - name: Checkout
@@ -778,6 +783,28 @@ jobs:
     - name: Test Concurrent iconc
       if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
       run: sh config/scripts/ci-build.sh test "Concurrent iconc" -C tests Test-uniconc
+
+    # The conformance checks and correctness programs of icon-tests, run
+    # by the interpreter and compiled by iconc, against the known results
+    # in tests/icon-tests.
+    - name: Fetch icon-tests
+      id: icontests
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: |
+        git clone -q https://github.com/proebsting/icon-tests "$RUNNER_TEMP/icon-tests"
+        git -C "$RUNNER_TEMP/icon-tests" checkout -q "$ICON_TESTS_REF"
+
+    - name: icon-tests interpreter
+      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
+      run: >-
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir iconc)/bin"
+        -o "$CI_REPORTS/icon-tests interpreter" interp "$RUNNER_TEMP/icon-tests"
+
+    - name: icon-tests iconc
+      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
+      run: >-
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir iconc)/bin"
+        -o "$CI_REPORTS/icon-tests iconc" iconc "$RUNNER_TEMP/icon-tests"
 
     - name: Test report iconc
       if: ${{ !cancelled() }}
@@ -952,6 +979,8 @@ jobs:
       usesh: true # default shell is csh, switch to sh
       prepare: |
         pkg install -y -f autoconf gmake lang/gcc git libssh openssl rsync
+        # names the functions in the C stack a fault outside Unicon prints
+        pkg install -y -f libunwind
         # X11 graphics and 3D, and an X server with no screen for their tests
         pkg install -y -f pkgconf libX11 libXft libXpm png jpeg-turbo freetype2 mesa-libs mesa-dri libGLU ftgl
         pkg install -y -f xorg-vfbserver xkbcomp xkeyboard-config font-misc-misc font-alias dejavu

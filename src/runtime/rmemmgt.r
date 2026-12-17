@@ -639,9 +639,9 @@ void initalloc(word codesize)
    cp = BlkD(k_current, Coexpr);
 
    cp->es_tend = tend;
+   cp->es_pfp = pfp;
 
 #if !COMPILER
-   cp->es_pfp = pfp;
    cp->es_gfp = gfp;
    cp->es_efp = efp;
    cp->es_sp = sp;
@@ -2037,7 +2037,7 @@ void blkdump()
  * It returns 0 if we don't know how to return the requested information
  * on this system.
  */
-#ifdef MacOS
+#if defined(MacOS) || defined(FreeBSD)
 /*
  * sysctlvalue(name) - an integer sysctl of 4 or 8 bytes, or 0.
  */
@@ -2055,7 +2055,7 @@ static unsigned long sysctlvalue(char *name)
       }
    return (len == sizeof(v8)) ? v8 : 0;
 }
-#endif                                  /* MacOS */
+#endif                                  /* MacOS || FreeBSD */
 
 #if NT
 unsigned long long int memorysize(int available)
@@ -2070,18 +2070,7 @@ unsigned long memorysize(int available)
 #if UNIX
 
 /*
- * Method #1: call sysconf(). POSIX knows about _SC_PAGE_SIZE but
- * apparently not _SC_PHYS_PAGES or _SC_AVPHYS_PAGES.  Maybe SUN only?
- */
-#if defined(_SC_PHYS_PAGES) && defined(_SC_PAGE_SIZE)
-   if (!available) return sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGE_SIZE);
-#endif                                  /* _SC_PHYS_PAGES && _SC_PAGE_SIZE */
-#if defined(_SC_AVPHYS_PAGES) && defined(_SC_PAGE_SIZE)
-   if (available) return sysconf(_SC_AVPHYS_PAGES) * sysconf(_SC_PAGE_SIZE);
-#endif                                  /* _SC_AVPHYS_PAGES && _SC_PAGE_SIZE */
-
-/*
- * Method #2: call sysctlbyname(). MacOS and maybe BSD too.
+ * Method #1: call sysctlbyname(). MacOS.
  * Todo: write autoconf rule, change to HAVE_SYSCTLBYNAME.
  * What is available is, as Linux's MemAvailable, the free pages and
  * those the system can take back at once: file cache and purgeable.
@@ -2099,6 +2088,30 @@ unsigned long memorysize(int available)
       return pages * sysctlvalue("vm.pagesize");
       }
 #endif                                  /* MacOS */
+
+/*
+ * Method #2: call sysctlbyname(). FreeBSD, which has no /proc/meminfo.
+ * Available memory is the free pages and
+ * the inactive ones, which the system can take back at once.
+ * configure defines FreeBSD for the other BSDs too, NetBSD among them,
+ * which do not have these names, so the C compiler decides, and a value
+ * of 0 goes on to the methods below.
+ */
+#ifdef FreeBSD
+#host #if defined(__FreeBSD__) || defined(__DragonFly__)
+   {
+   unsigned long n;
+   if (!available)
+      n = sysctlvalue("hw.physmem");
+   else
+      n = (sysctlvalue("vm.stats.vm.v_free_count") +
+           sysctlvalue("vm.stats.vm.v_inactive_count")) *
+         sysctlvalue("hw.pagesize");
+   if (n > 0)
+      return n;
+   }
+#host #endif
+#endif                                  /* FreeBSD */
 
 /*
  * Method #3: read /proc/meminfo. Linux.
@@ -2121,6 +2134,27 @@ unsigned long memorysize(int available)
          }
       fclose(f);
       }
+
+/*
+ * Method #4: call sysconf(), where the system has these names (the
+ * other BSDs, Solaris, Haiku).  The names come from the system headers, so the
+ * tests must reach the C compiler.  On Linux _SC_AVPHYS_PAGES counts
+ * only free pages, which is why /proc/meminfo comes first.
+ */
+#host #if defined(_SC_PHYS_PAGES) && defined(_SC_PAGE_SIZE)
+   if (!available) {
+      long n = sysconf(_SC_PHYS_PAGES), sz = sysconf(_SC_PAGE_SIZE);
+      if (n > 0 && sz > 0)
+         return (unsigned long)n * sz;
+      }
+#host #endif
+#host #if defined(_SC_AVPHYS_PAGES) && defined(_SC_PAGE_SIZE)
+   if (available) {
+      long n = sysconf(_SC_AVPHYS_PAGES), sz = sysconf(_SC_PAGE_SIZE);
+      if (n > 0 && sz > 0)
+         return (unsigned long)n * sz;
+      }
+#host #endif
 
 #endif                                  /* UNIX */
 

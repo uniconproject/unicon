@@ -186,7 +186,7 @@
    #include <sys/time.h>
    #include <sys/times.h>
    #include <sys/types.h>
-#ifdef MacOS
+#if defined(MacOS) || defined(FreeBSD)
    #include <sys/sysctl.h>
 #endif
 #ifdef HAVE_SYS_RESOURCE_H

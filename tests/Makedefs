@@ -26,6 +26,20 @@ UCC?=../../bin/unicon -C
 UCI?=$(filter-out -C -f% -n%,$(UC))
 # Set when UC compiles tests with iconc (unicon -C); CSKIP then applies.
 UNICONC:=$(filter -C,$(UC))
+# iconc links a helper from its source, which out of tree is in the
+# suite's source directory. -L searches it after the build directory
+# and the library, so a test named like a library file does not hide
+# the library's.
+ifneq ($(UNICONC),)
+ifneq ($(srcdir),.)
+UFLAGS += -L ". $(abspath $(srcdir))"
+endif
+endif
+
+# The Xvfb server program that the graphics and opengl suites run their
+# X11 tests on: the one on the PATH, if there is one. "make XVFB=" runs
+# them on $DISPLAY instead, and "make XVFB=/path/to/Xvfb" on that server.
+XVFB ?= $(shell command -v Xvfb 2>/dev/null)
 
 ifeq ($(OS),Windows_NT)
     TOS := Windows

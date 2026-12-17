@@ -1894,6 +1894,20 @@ void fpath_add(char *dir)
    sprintf(buf, "FPATH=%s %s", (p ? p : "."), dir);
    putenv(buf);                         /* buf is part of the environment */
    }
+
+/*
+ * refpath_set - note where the Unicon that compiled this program is, a
+ *  path that ends in "/".  Its data files, such as the 3D fonts in
+ *  dat/fonts, are there: the build tree of an iconc that was run in
+ *  place, the library directory of an installed one.  The interpreter
+ *  starts from the location of iconx; a compiled program has no iconx.
+ */
+char *iconc_refpath = NULL;
+
+void refpath_set(char *dir)
+   {
+   iconc_refpath = dir;
+   }
 #endif                                  /* COMPILER */
 
 /*
@@ -1972,6 +1986,17 @@ void segvtrap()
       cstack_abort(cstack_here()->is_main ? 301 : 308);
       }
 #host #endif
+#ifdef Concurrent
+   /*
+    * A thread the run-time system did not start, such as a renderer
+    * thread of a graphics library, has no thread state, and fatalerr()
+    * needs one.  Show where the thread was in C and stop here.
+    */
+   if (TSTATE_GET() == NULL) {
+      print_cstack(si != NULL ? si->si_addr : NULL);
+      cstack_abort(302);
+      }
+#endif                                  /* Concurrent */
 #endif                                  /* UNIX */
 
    MUTEX_LOCKID_CONTROLLED(MTX_SEGVTRAP_N);
@@ -1981,6 +2006,19 @@ void segvtrap()
       exit(1);
       }
    n++;
+
+#if UNIX
+   /*
+    * With no Unicon frame, the report says only "in startup code": the
+    * fault was before main() was called or after it returned.  Show
+    * where it was in C.
+    */
+   {
+   CURTSTATE_AND_CE();
+   if (pfp == NULL)
+      print_cstack(si != NULL ? si->si_addr : NULL);
+   }
+#endif                                  /* UNIX */
 
    fatalerr(errnum, NULL);
    MUTEX_UNLOCKID(MTX_SEGVTRAP_N);

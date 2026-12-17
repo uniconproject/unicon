@@ -51,6 +51,7 @@ options=('!debug' '!lto')
 makedepends=(
   'libx11' 'libxft' 'libxpm' 'freetype2' 'mesa' 'glu' 'libpng' 'libjpeg-turbo'
   'openssl' 'libssh' 'unixodbc' 'openal' 'freealut' 'libvorbis' 'libogg'
+  'libunwind'
 )
 
 if [[ -n ${UNICON_PKG_REV:-} ]]; then
@@ -161,11 +162,14 @@ package_unicon-runtime() {
   local defs=$srcdir/unicon/Makedefs
   pkgdesc='Unicon virtual machine'
   # The graphics VM links the system libXpm. The no-graphics package does not.
-  depends=('libxpm')
+  # Both link libunwind, which prints the C stack of a fault outside
+  # Unicon code.
+  depends=('libxpm' 'libunwind')
   provides=('unicon-vm')
   conflicts=('unicon-runtime-nographics')
   move_bin "$stage" "$(makedef UNICONX "$defs")"
   move_bin "$stage" "$(makedef UNICONWX "$defs")" optional
+  move_path "$stage" usr/lib/unicon/dat
   install_license unicon-runtime
 }
 
@@ -173,6 +177,7 @@ package_unicon-runtime-nographics() {
   local stage=$srcdir/stage-ng
   local defs=$srcdir/unicon-ng/Makedefs
   pkgdesc='Unicon virtual machine, no graphics or audio'
+  depends=('libunwind')
   provides=('unicon-vm')
   conflicts=('unicon-runtime')
   move_bin "$stage" "$(makedef UNICONX "$defs")"
@@ -212,7 +217,8 @@ package_unicon-compiler() {
   local defs=$srcdir/unicon/Makedefs
   pkgdesc='Unicon compiler'
   # iconc includes <X11/xpm.h> and links -lXpm. libxpm ships both.
-  depends=('unicon-vm' 'libxpm')
+  # The programs it compiles link -lunwind as the virtual machine does.
+  depends=('unicon-vm' 'libxpm' 'libunwind')
   move_bin "$stage" "$(makedef UNICONC "$defs")"
   move_path "$stage" usr/lib/unicon/rt
   install_license unicon-compiler

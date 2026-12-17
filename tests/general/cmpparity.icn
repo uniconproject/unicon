@@ -1,0 +1,52 @@
+#  Cases where compiled programs once differed from the interpreter.
+
+record pt(x, y)
+
+procedure main()
+   local p, T, S
+
+   &error := -1
+
+   # a large integer too big for a real
+   write(10 ^ 400 + 1.0 | "error " || &errornumber)
+   write(real(10 ^ 400) | "error " || &errornumber)
+   write(2 ^ 70 + 0.5)
+   # an operand that may be an integer or a real
+   write(((if *&features > 0 then 10 ^ 400 else 1.5) * 2.0) | "error " || &errornumber)
+
+   # mutual evaluation with no arguments fails
+   write(image({}()) | "failed")
+   write(image(()({})) | "failed")
+   write(image({}(1, 2)))
+
+   # a field that no record has
+   p := pt(1, 2)
+   write(p.z | "error " || &errornumber)
+   write((p.z := 3) | "error " || &errornumber)
+   write(5 .z | "error " || &errornumber)
+   write(p.x, " ", p.y)
+
+   # i to j by 1 is the only "..." for string invocation
+   write(image(proc("...", 2)) | "none", " ", image(proc("...", 3)))
+   every writes("..."(1, 6, 2), " ")
+   write()
+
+   # assignment to !T
+   T := table(0)
+   T["a"] := 1; T["b"] := 2; T[3] := "three"
+   every !T := 9
+   every writes(!T, " ")
+   write()
+   # assignment to ?T
+   T := table(0)
+   T["a"] := 1
+   ?T := 9
+   ?T +:= 1
+   write(T["a"])
+
+   # the elements of a set made from a list
+   S := set([7, 8, 9], "ab")
+   every writes(*!S, " ")
+   write()
+   write(*?set([7]))
+end

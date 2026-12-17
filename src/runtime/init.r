@@ -1649,6 +1649,8 @@ void segv_thread_init(char *altstack, int ismain)
    stack_t ss;
    char here;
    struct cstack_info *cs;
+   char *stack_hi = NULL;               /* high end of this C stack, if known */
+
    /*
     * Only &main installs the process-wide handler.  Every thread still
     * needs its own alternate stack, which is what makes segvtrap()
@@ -1733,8 +1735,10 @@ void segv_thread_init(char *altstack, int ismain)
             cs->top = hi;
       }
 #host #endif
-      if (addr != NULL && sz > 0)
+      if (addr != NULL && sz > 0) {
          cs->lo = (char *)addr;
+         stack_hi = (char *)addr + sz;
+         }
    }
 #endif                                  /* Concurrent */
    /*
@@ -1781,7 +1785,12 @@ void segv_thread_init(char *altstack, int ismain)
       if (margin > (uword)(cs->top - cs->lo) / 4)
          margin = (uword)(cs->top - cs->lo) / 4;
       cstack_safe_lo = cs->lo + margin;
-      cstack_safe_hi = cs->top;
+      /*
+       * &here is below the frames of the calls that led here.  Where the
+       * high end of the stack is known, calls to interp() from those
+       * frames need no full check either.
+       */
+      cstack_safe_hi = (stack_hi > cs->top) ? stack_hi : cs->top;
       }
 #host #endif
 #ifdef Concurrent

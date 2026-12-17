@@ -23,7 +23,7 @@ SKIP += utf8
 endif
 endif
 
-WINSKIP=cfuncs deeprec ansiscr ansilink
+WINSKIP=cfuncs deeprec genstep ansiscr ansilink
 
 # ansiscr, ansilink: iolib takes the ANSI path when &features names MS-DOS, and
 # stops on systems that are neither UNIX nor MS-DOS.
@@ -34,6 +34,21 @@ WINSKIP=cfuncs deeprec ansiscr ansilink
 # errorkw checks that a compiled program that uses &error turns on error
 # conversion by itself, so it is compiled without -fa.
 errorkw: override UC := $(filter-out -fa,$(UC))
+
+# genstep recurses deeply on a small C stack, which only the interpreter
+# can do: a compiled program holds a C frame for every level.
+CSKIP=genstep
+
+# genstep needs the interpreter to step to-by and ! itself, which it
+# does only when built with --enable-stackless-generators.
+ifeq ($(shell grep -s 'define StacklessGenerators 1' ../../src/h/auto.h),)
+SKIP += genstep
+endif
+
+# tooverflow uses the limits of a 64-bit word.
+ifeq ($(shell getconf LONG_BIT 2>/dev/null),32)
+SKIP += tooverflow
+endif
 
 # Do the tests
 Test: DoTest

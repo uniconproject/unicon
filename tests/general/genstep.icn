@@ -1,0 +1,143 @@
+#
+# genstep.icn -- built-in generators stepped by the interpreter.
+#
+# "i to j by k" over small integers and "!x" over a list, an array, a
+# string value and a string variable are stepped inside the interpreter
+# loop: they call no C function per value and hold no C frame while
+# suspended, so recursion through them is not limited by the C stack.
+#
+# checks() tries generators that are resumed, cut short, assigned
+# through, or left suspended across a garbage collection.  It is run at
+# the top and nested in 40 suspended generators.  Then the program runs
+# itself with a 256K C stack and recurses 20000 deep through each kind,
+# which would need megabytes of C stack with a C frame per level.
+#
+
+record pair(a, b)
+
+procedure viato(n)
+   local x
+   if n = 0 then return 0
+   every x := 1 to 2 do return 1 + viato(n - 1)
+end
+
+procedure viabang(n)
+   local x
+   if n = 0 then return 0
+   every x := !"ab" do return 1 + viabang(n - 1)
+end
+
+procedure vialist(n, L)
+   local x
+   if n = 0 then return 0
+   every x := !L do return 1 + vialist(n - 1, L)
+end
+
+procedure viavar(n)
+   local x, s
+   if n = 0 then return 0
+   s := "ab"
+   every x := !s do return 1 + viavar(n - 1)
+end
+
+procedure viadown(n)
+   local x
+   if n = 0 then return 0
+   every x := 9 to 1 by -3 do return 1 + viadown(n - 1)
+end
+
+procedure deep(n)
+   write("to: ", viato(n))
+   write("to by: ", viadown(n))
+   write("!string: ", viabang(n))
+   write("!variable: ", viavar(n))
+   write("!list: ", vialist(n, [1, 2]))
+   write("!array: ", vialist(n, list(2, 0)))
+   write("co-expression: ", @create viabang(n / 4))
+end
+
+procedure words()
+   suspend "one two" ? tab(upto(' ') | 0)
+end
+
+procedure atdepth(n)
+   local x
+   if n = 0 then return checks()
+   every x := !"a" do return atdepth(n - 1)
+end
+
+procedure checks()
+   local i, s, t, L, x
+
+   # resumed to exhaustion
+   every writes(1 to 3, " ")
+   every writes(5 to 1 by -2, " ")
+   every writes(1.5 to 3.0, " ")
+   every writes(seq(7) \ 2, " ")
+   write()
+   every writes(!"abc", !2, " ")
+   every writes(find("an", "banana"), " ")
+   every writes(upto("ae", "generate"), " ")
+   every writes(bal("+", "(", ")", "(a+b)+c+d"), " ")
+   write()
+   every writes((1 to 2) || !"xy" || find("s", "miss"), " ")
+   write()
+   L := [1, 2, 3]; every !L *:= 2
+   t := table(); every t[!L] := 1
+   s := 0; every s +:= key(t) + !t
+   x := pair(1, 2); every !x +:= 10
+   write(L[1], L[2], L[3], " ", s, " ", x.a, x.b)
+
+   # cut short: break, limitation, a bounded expression, return
+   every i := 1 to 9 do if i = 3 then break
+   every s := (!"abcdef") \ 2
+   if (x := find("a", "banana")) > 2 then write(i, " ", s, " ", x)
+   write(words())
+
+   # string scanning restores &subject and &pos however it ends
+   "outer" ? {
+      move(2)
+      "in" ? move(1)
+      every "abc" ? move(1 to 3)
+      while "loop" ? (tab(3) & break)
+      "zz" ? (move(1) & &fail)
+      every s := words()
+      write(&subject, " ", &pos, " ", s)
+      }
+   "abc" ? { every writes(move(1 to 3), ":", &pos, " "); write(&pos) }
+   "a b c" ? { while writes(tab(upto(' ')), "/") do move(1); write(tab(0)) }
+
+   # collections while generators are suspended
+   every s := !"hello" || !3 do { collect(); L := list(100, s) }
+   every i := upto("lo", "hello world") do { collect(); put(L, i) }
+   "scan me" ? { tab(upto(' ')); collect(); move(1); s := tab(0) }
+   write(L[1], " ", L[-1], " ", s, " ", viato(100) + viabang(100) + viavar(100))
+
+   # the values are variables; the state survives changes to the operand
+   L := list(4, 0); every !L +:= 1; every x := !L do if *L < 6 then put(L, x + 1)
+   s := "abc"; every !s := "x"
+   t := "abcd"; every x := !t do t := "ab"
+   write(*L, " ", L[1], L[-1], " ", s, " ", x)
+   L := []; every put(L, 1 to 5); every x := !L do if x = 2 then pull(L)
+   every writes(!L, " ")
+   every writes((3 to 1) | (1 to 1) | (0 to -2 by -1) | (7 to 1 by -3), " ")
+   write()
+end
+
+procedure main(args)
+   local p, line
+
+   if args[1] == "deep" then return deep(20000)
+
+   checks()
+   atdepth(40)
+
+   # deep recursion with a small C stack
+   setenv("MSTKSIZE", "4000000")
+   setenv("COEXPSIZE", "2000000")
+   p := open("sh -c 'ulimit -s 256; " || &progname || " deep' 2>&1", "p") |
+      stop("cannot run ", &progname)
+   while line := read(p) do
+      write(line)
+   close(p)
+end

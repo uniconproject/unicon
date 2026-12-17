@@ -805,6 +805,7 @@ enable_iconc
 enable_stdc
 enable_iconcurrency
 enable_ovld
+enable_stackless_generators
 enable_udbtools
 enable_progs
 enable_verbosebuild
@@ -1502,6 +1503,9 @@ Optional Features:
   --disable-iconcurrency  No thread support in the Unicon compiler (default:
                           same as the interpreter)
   --enable-ovld           Enable operator overloading
+  --enable-stackless-generators
+                          Step to-by and ! inside the interpreter, off the C
+                          stack
   --enable-udbtools       Enable Unicon debugger tools
   --enable-progs          Enable Unicon programs
   --enable-verbosebuild   Show full CC build lines with all compiler arguments
@@ -3799,6 +3803,15 @@ then :
   enableval=$enable_ovld; ovld=yes
 else $as_nop
   ovld=no
+fi
+
+
+# Check whether --enable-stackless-generators was given.
+if test ${enable_stackless_generators+y}
+then :
+  enableval=$enable_stackless_generators; stacklessgen=$enableval
+else $as_nop
+  stacklessgen=no
 fi
 
 
@@ -11289,6 +11302,12 @@ fi
 if test "x$ovld" = "xyes"; then
 
 printf "%s\n" "#define OVLD 1" >>confdefs.h
+
+fi
+
+if test "x$stacklessgen" = "xyes"; then
+
+printf "%s\n" "#define StacklessGenerators 1" >>confdefs.h
 
 fi
 #AM_CONDITIONAL([GRAPHICS], [test x$graphics = xyes])
@@ -24726,6 +24745,12 @@ if test "x$ovld" = "xyes"  ||  test "x$ovld" = "xon" ; then
   echo " + Overloading" >> unicon-config.log
 else
   echo " ! Overloading" >> unicon-config.log
+fi
+
+if test "x$stacklessgen" = "xyes" ; then
+  echo " + Stackless generators" >> unicon-config.log
+else
+  echo " ! Stackless generators" >> unicon-config.log
 fi
 
 cat unicon-config.log

@@ -1730,9 +1730,11 @@ Deliberate Syntax Error
                   switch (Merror) {
                      case 0:
                         break;
-                     case TP_ECONNECT:
-                        set_errortext(1205);
+                     case TP_ECONNECT: {
+                        extern int Mconnerrno;
+                        set_errortext_errno(1205, Mconnerrno);
                         fail;
+                        }
                      case TP_EHOST:
                         set_errortext(1206);
                         fail;

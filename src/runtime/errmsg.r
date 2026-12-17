@@ -89,6 +89,30 @@ void set_errortext_detail(int i, char *detail)
       set_errortext(i);
 }
 
+/*
+ * set &errornumber to i, &errno to ern and &errortext to i's message, a
+ * colon and the system's text for ern; ern 0 gives the plain message.
+ */
+void set_errortext_errno(int i, int ern)
+{
+   char buf[256];
+   int n;
+   CURTSTATE();
+
+   if (ern == 0) {
+      set_errortext(i);
+      return;
+      }
+   set_syserrortext(ern);
+   n = StrLen(k_errortext);
+   if (n >= (int)sizeof(buf))
+      n = sizeof(buf) - 1;
+   memcpy(buf, StrLoc(k_errortext), n);
+   buf[n] = '\0';
+   set_errortext_detail(i, buf);
+   IntVal(amperErrno) = ern;
+}
+
 #ifdef HAVE_GETADDRINFO
 /*
  * set &errornumber and &errortext based on error values from getaddrinfo() and getnameinfo().
@@ -149,9 +173,10 @@ void set_syserrortext(int ern)
       k_errornumber = 0;
       have_errval = 0;
       }
-   if ((StrLoc(k_errortext) = alc_strerror(ern)) != NULL) {
+   if ((StrLoc(k_errortext) = alc_strerror(ern)) != NULL)
       StrLen(k_errortext) = strlen(StrLoc(k_errortext));
-      }
+   else
+      k_errortext = emptystr;           /* no room for the message */
 }
 
 #if HAVE_LIBZ

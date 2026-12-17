@@ -14,6 +14,7 @@
 #endif                                  /* HAVE_LIBPNG */
 #endif
 
+#include <errno.h>
 #include "tp.h"
 #include "util.h"
 
@@ -75,6 +76,8 @@ int smtpbegin(Tp_t* tp, Tprequest_t* req)
     if (more < 0) {
       rc = 421;                 /* connection dropped during greeting */
     }
+    else
+      errno = 0;                /* the server's refusal, no system error */
     if (rc == 421) {
       disc->closef(disc);
       TPSET(tp, BAD);
@@ -94,6 +97,7 @@ int smtpbegin(Tp_t* tp, Tprequest_t* req)
       more = smtpreadreply(disc, buf, sizeof(buf));
       rc = atoi(buf);
       if (rc != 354) {
+         errno = 0;             /* the server's refusal, no system error */
          disc->exceptf(TP_ECONNECT, "DATA", disc);
          return (-1);
          }

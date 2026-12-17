@@ -1359,6 +1359,7 @@ char * getenv_var(const char *name);
 /* defined unguarded in errmsg.r; used by socket and SSL attribute code */
 void set_errortext_with_val(int i, char* errval);
 void set_errortext_detail(int i, char *detail);
+void set_errortext_errno(int i, int ern);
 
 int   open_mode_letters_ok(char *m, word len, int status, int sftp);
 

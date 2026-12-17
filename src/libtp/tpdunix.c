@@ -126,11 +126,15 @@ int unixconnect(PURI puri, Tpdisc_t* tpdisc)
     }
   }
 
-  freeaddrinfo(res0);
+  {
+    int saved_errno = errno;
+    freeaddrinfo(res0);
+    errno = saved_errno;
+  }
   if (disc->fd < 0) {
     /*
      * failed to create a socket to any of the resloved names or connect
-     * If we get here, it's an error
+     * If we get here, it's an error; errno is the last connect()'s.
      */
     tpdisc->exceptf(TP_ECONNECT, NULL, tpdisc);
     return -1;

@@ -3,7 +3,7 @@
 record pt(x, y)
 
 procedure main()
-   local p
+   local p, T
 
    &error := -1
 
@@ -30,4 +30,17 @@ procedure main()
    write(image(proc("...", 2)) | "none", " ", image(proc("...", 3)))
    every writes("..."(1, 6, 2), " ")
    write()
+
+   # assignment to !T
+   T := table(0)
+   T["a"] := 1; T["b"] := 2; T[3] := "three"
+   every !T := 9
+   every writes(!T, " ")
+   write()
+   # assignment to ?T
+   T := table(0)
+   T["a"] := 1
+   ?T := 9
+   ?T +:= 1
+   write(T["a"])
 end

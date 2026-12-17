@@ -363,8 +363,8 @@ operator{*} ! bang(underef x -> dx)
 
       table: {
          abstract {
-            return type(dx).tbl_val
-               }
+            return type(dx).tbl_val ++ new tvtbl(type(dx))
+            }
          inline {
             struct b_tvtbl *tp;
 
@@ -610,7 +610,7 @@ operator{0,1} ? random(underef x -> dx)
 
       table: {
          abstract {
-            return type(dx).tbl_val
+            return type(dx).tbl_val ++ new tvtbl(type(dx))
             }
           /*
            * x is a table.  Set n to a random number in the range [1,*x],

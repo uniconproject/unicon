@@ -70,7 +70,7 @@ procedure tempname()
         os := &features
         tname := tempname_default
         if find("UNIX",os) then
-           dir := "/tmp/"
+           dir := (getenv("TMPDIR") | "/tmp") || "/"
         else
            if find("MS-DOS",os) then {
               dir := (getenv("TEMP") | "")      # locate temp file directory

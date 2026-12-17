@@ -48,6 +48,15 @@
 #include <ifaddrs.h>
 #include <pwd.h>
 #include <grp.h>
+
+#ifdef __ANDROID__
+/*
+ * Android's tmpfile() uses a directory that apps cannot write to;
+ * mstmpfile() (rsys.r) creates the file in $TMPDIR instead.
+ */
+#define tmpfile mstmpfile
+FILE *mstmpfile();
+#endif                                  /* __ANDROID__ */
 #endif                                  /* UNIX */
 
 

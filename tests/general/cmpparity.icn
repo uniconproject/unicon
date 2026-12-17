@@ -1,6 +1,9 @@
 #  Cases where compiled programs once differed from the interpreter.
 
+record pt(x, y)
+
 procedure main()
+   local p
 
    &error := -1
 
@@ -15,4 +18,11 @@ procedure main()
    write(image({}()) | "failed")
    write(image(()({})) | "failed")
    write(image({}(1, 2)))
+
+   # a field that no record has
+   p := pt(1, 2)
+   write(p.z | "error " || &errornumber)
+   write((p.z := 3) | "error " || &errornumber)
+   write(5 .z | "error " || &errornumber)
+   write(p.x, " ", p.y)
 end

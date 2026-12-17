@@ -2546,8 +2546,15 @@ static void infer_nd(nodeptr n)
          int frst_rec;
 
          if ((fp = flookup(Str0(Tree1(n)))) == NULL) {
-            nfatal(n, "invalid field", Str0(Tree1(n)));
-            return;
+            /*
+             * No record has this field: run-time error 207 (or 107 for
+             *  a non-record), which error conversion turns into failure.
+             */
+            infer_nd(Tree0(n));
+            typ_deref(Tree0(n)->type, n->symtyps->types[0], 0);
+            if (err_conv && fail_store != NULL)
+               mrg_store(succ_store, fail_store);
+            break;
             }
 
          /*

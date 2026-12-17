@@ -545,7 +545,7 @@ fldref_info_get(struct node * n, struct fldrefinfo * frf)
     * Count how many recs & classes have a field of this name (fuzzy)
     */
    f = flookup(fldname);
-   for (pr=f->rlist; pr; pr=pr->next) {
+   for (pr = (f ? f->rlist : NULL); pr; pr=pr->next) {
       if (is_methods_vector(pr->rec->name))
          continue;
       g = glookup(pr->rec->name);
@@ -598,7 +598,7 @@ fldref_info_get(struct node * n, struct fldrefinfo * frf)
    clsidx = 0;
    recidx = 0;
    f = flookup(Str0(Tree1(n)));
-   for (pr=f->rlist; pr; pr=pr->next) {
+   for (pr = (f ? f->rlist : NULL); pr; pr=pr->next) {
       if (is_methods_vector(pr->rec->name))
          continue;
       g = glookup(pr->rec->name);
@@ -4259,7 +4259,20 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
     * Find the list of records containing this field.
     */
    if ((fp = flookup(Str0(fld))) == NULL) {
-      nfatal(n, "invalid field", Str0(fld));
+      /*
+       * No record has this field: run-time error 207, as in the
+       *  interpreter.
+       */
+      cd = alc_ary(3);
+      cd->ElemTyp(0) = A_Str;
+      cd->Str(0) =                   "err_msg(207, &";
+      cd->ElemTyp(1) = A_ValLoc;
+      cd->ValLoc(1) =                rec_loc;
+      cd->ElemTyp(2) = A_Str;
+      cd->Str(2) =                   ");";
+      cd_add(cd);
+      if (err_conv)
+         cd_add(sig_cd(on_failure, cur_fnc));
       return rslt;
       }
    /*

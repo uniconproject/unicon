@@ -1,0 +1,74 @@
+read: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   read "line one"
+   read "two"
+   read "three"
+reads: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   reads "line one\ntwo\r\nthree\n"
+reads 3: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   reads "lin"
+   reads "e o"
+   reads "ne\n"
+   reads "two"
+   reads "\r\nt"
+   reads "hre"
+   reads "e\n"
+no length: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   read "line one"
+   read "line two"
+cut short: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   reads "only part"
+headers: GET /x HTTP/1.1
+   header User-Agent: test
+   header Connection: keep-alive
+   reply 200
+length: GET /x HTTP/1.1
+   header Connection: keep-alive
+   header User-Agent: (default)
+   reply 200
+   read "line one"
+length reads: GET /x HTTP/1.1
+   header Connection: keep-alive
+   header User-Agent: (default)
+   reply 200
+   reads "lin"
+   reads "e o"
+   reads "ne\n"
+   reads "two"
+interim: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   reads "abc"
+204: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 204
+HEAD: HEAD /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+long header: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   reads "body\n"
+not chunked: GET /x HTTP/1.1
+   header User-Agent: (default)
+   header Connection: close
+   reply 200
+   reads "5\r\nhello\r\n"

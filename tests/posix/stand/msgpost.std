@@ -1,0 +1,24 @@
+default: GET /x HTTP/1.1
+   reply 200 "ok"
+form: POST /x HTTP/1.1
+   header Content-Type: application/x-www-form-urlencoded
+   body "{\"q\":\"hi\"}"
+   reply 200 "ok"
+json: PUT /x HTTP/1.1
+   header Content-Type: application/json
+   body "{\"q\":\"hi\"}"
+   reply 200 "ok"
+method=POST: POST /x HTTP/1.1
+   header Content-Type: application/json
+   body "{\"q\":\"hi\"}"
+   reply 200 "ok"
+method=post: POST /x HTTP/1.1
+   header Content-Type: application/json
+   body "{\"q\":\"hi\"}"
+   reply 200 "ok"
+method=PUT: PUT /x HTTP/1.1
+   body "{\"q\":\"hi\"}"
+   reply 200 "ok"
+method=HEAD: HEAD /x HTTP/1.1
+   reply 200 none
+method=FETCH: 1207 invalid field in header

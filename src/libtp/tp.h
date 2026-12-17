@@ -138,7 +138,24 @@ struct _tp_s
   char*       rptr;
   size_t      rlen;
   char        rbuf[6];
+
+  /* A chunked HTTP body: TP_CHUNKED while reading it, TP_CHUNKEND at
+   * its end, bytes left in the current chunk, and whether the CRLF
+   * after that chunk is still to be read. */
+  int         chunked;
+  size_t      chunkleft;
+  int         chunkcrlf;
+
+  /* An HTTP body of known length (Content-Length, or none at all after
+   * HEAD, 204 or 304): haslen is set and bodyleft counts the bytes
+   * still to be read.  nobody is set when the request was HEAD. */
+  int         haslen;
+  size_t      bodyleft;
+  int         nobody;
 };
+
+#define TP_CHUNKED  1
+#define TP_CHUNKEND 2
 
 /* libtp functions */
 

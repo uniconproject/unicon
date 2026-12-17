@@ -22,9 +22,10 @@ enum {
   H_HOST,
   H_LOCATION,
   H_TO,
-  H_USER_AGENT
+  H_USER_AGENT,
+  H_CONNECTION
 };
-#define NUMHEADERS 5
+#define NUMHEADERS 7
 
 /* Where runerrs for Messaging start */
 #define MRUNERRMIN 1200

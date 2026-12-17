@@ -3,6 +3,8 @@
  *       Copyright 2000 by Steve Lumos.  All rights reserved.
  */
 #include <stdio.h>
+#include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../h/config.h"
@@ -135,19 +137,16 @@ int tp_quickreq(Tp_t* tp, char* req, char* resp, size_t n)
   return 1;
 }
 
-ssize_t tp_read(Tp_t* tp, void* buf, size_t n)
+/*
+ * rawread, rawreadln: read the connection itself, pushed back bytes
+ * first.
+ */
+static ssize_t rawread(Tp_t* tp, void* buf, size_t n)
 {
   Tpdisc_t* disc = tp->disc;
   size_t nleft = n;
   char* p = buf;
   ssize_t nread;
-
-  if (!TPSTATE(tp, READING)) {
-    int rc = disc->exceptf(TP_STATENOTREADING, tp, disc);
-    if (!(rc == TP_TRYAGAIN && TPSTATE(tp, READING))) {
-      return (-1);
-    }
-  }
 
   /* Deliver any pushed back bytes first */
   if (tp->rptr) {
@@ -172,18 +171,11 @@ ssize_t tp_read(Tp_t* tp, void* buf, size_t n)
   return ((n - nleft) + nread);
 }
 
-ssize_t tp_readln(Tp_t* tp, void* buf, size_t n)
+static ssize_t rawreadln(Tp_t* tp, void* buf, size_t n)
 {
   Tpdisc_t* disc = tp->disc;
   char* p = buf;
   size_t nleft = n;
-
-  if (!TPSTATE(tp, READING)) {
-    int rc = disc->exceptf(TP_STATENOTREADING, tp, disc);
-    if (!(rc == TP_TRYAGAIN && TPSTATE(tp, READING))) {
-      return (-1);
-    }
-  }
 
   if (n == 0) {
     return (-1);
@@ -222,6 +214,243 @@ ssize_t tp_readln(Tp_t* tp, void* buf, size_t n)
   }
 
   return disc->readlnf(buf, n, disc);
+}
+
+/*
+ * nextchunk: start the next chunk of a chunked body (RFC 9112 7.1).
+ * Returns 1 with tp->chunkleft set, 0 at the last chunk (its trailer
+ * is read), or -1 if the body is cut short or malformed.
+ */
+static int nextchunk(Tp_t* tp)
+{
+  char line[256];
+  char* end;
+  unsigned long size;
+  ssize_t n;
+
+  if (tp->chunkcrlf) {
+    tp->chunkcrlf = 0;
+    n = rawreadln(tp, line, sizeof(line));
+    if (n <= 0 || (strcmp(line, "\r\n") != 0 && strcmp(line, "\n") != 0)) {
+      tp->chunked = TP_CHUNKEND;
+      return -1;
+    }
+  }
+
+  n = rawreadln(tp, line, sizeof(line));
+  if (n <= 0) {
+    tp->chunked = TP_CHUNKEND;
+    return -1;
+  }
+  if (!isxdigit((unsigned char)line[0])) {
+    tp->chunked = TP_CHUNKEND;
+    return -1;
+  }
+  size = strtoul(line, &end, 16);
+  if (end == line) {
+    tp->chunked = TP_CHUNKEND;
+    return -1;
+  }
+  /* skip the rest of a long line of chunk extensions */
+  while (line[n-1] != '\n') {
+    n = rawreadln(tp, line, sizeof(line));
+    if (n <= 0) {
+      tp->chunked = TP_CHUNKEND;
+      return -1;
+    }
+  }
+
+  if (size == 0) {
+    /* trailer fields, up to an empty line */
+    do {
+      n = rawreadln(tp, line, sizeof(line));
+    } while (n > 0 && strcmp(line, "\r\n") != 0 && strcmp(line, "\n") != 0);
+    tp->chunked = TP_CHUNKEND;
+    return 0;
+  }
+
+  tp->chunkleft = size;
+  return 1;
+}
+
+static ssize_t chunkread(Tp_t* tp, char* buf, size_t n)
+{
+  size_t got = 0, want;
+  ssize_t r;
+  int rc;
+
+  while (got < n && tp->chunked == TP_CHUNKED) {
+    if (tp->chunkleft == 0) {
+      rc = nextchunk(tp);
+      if (rc < 0) {
+        return (got > 0) ? (ssize_t)got : -1;
+      }
+      if (rc == 0) {
+        break;
+      }
+    }
+    want = n - got;
+    if (want > tp->chunkleft) {
+      want = tp->chunkleft;
+    }
+    r = rawread(tp, buf + got, want);
+    if (r <= 0) {
+      tp->chunked = TP_CHUNKEND;
+      return (got > 0) ? (ssize_t)got : -1;
+    }
+    got += r;
+    tp->chunkleft -= r;
+    if (tp->chunkleft == 0) {
+      tp->chunkcrlf = 1;
+    }
+    if ((size_t)r < want) {
+      tp->chunked = TP_CHUNKEND;  /* cut short */
+      break;
+    }
+  }
+  return got;
+}
+
+static ssize_t chunkreadln(Tp_t* tp, char* buf, size_t n)
+{
+  size_t got = 0, lim;
+  ssize_t r;
+  int rc;
+
+  if (n == 0) {
+    return (-1);
+  }
+  buf[0] = '\0';
+  while (got + 1 < n && tp->chunked == TP_CHUNKED) {
+    if (tp->chunkleft == 0) {
+      rc = nextchunk(tp);
+      if (rc < 0) {
+        if (got == 0) {
+          return -1;
+        }
+        break;
+      }
+      if (rc == 0) {
+        break;
+      }
+    }
+    lim = n - got;
+    if (lim > tp->chunkleft + 1) {
+      lim = tp->chunkleft + 1;
+    }
+    r = rawreadln(tp, buf + got, lim);
+    if (r <= 0) {
+      tp->chunked = TP_CHUNKEND;
+      break;
+    }
+    if ((size_t)r == lim) {
+      r--;  /* a full buffer counts its terminating NUL */
+    }
+    got += r;
+    tp->chunkleft -= r;
+    if (tp->chunkleft == 0) {
+      tp->chunkcrlf = 1;
+    }
+    if (buf[got-1] == '\n') {
+      break;
+    }
+  }
+  buf[got] = '\0';
+  /* like readlnf, a line cut off by the buffer's size returns n */
+  if (got > 0 && got + 1 == n && buf[got-1] != '\n') {
+    return n;
+  }
+  return got;
+}
+
+/*
+ * lenread, lenreadln: read a body of known length, stopping at its
+ * end rather than waiting for the server to close the connection.
+ */
+static ssize_t lenread(Tp_t* tp, char* buf, size_t n)
+{
+  ssize_t r;
+
+  if (tp->bodyleft == 0) {
+    return 0;
+  }
+  if (n > tp->bodyleft) {
+    n = tp->bodyleft;
+  }
+  r = rawread(tp, buf, n);
+  if (r > 0) {
+    tp->bodyleft -= r;
+  }
+  return r;
+}
+
+static ssize_t lenreadln(Tp_t* tp, char* buf, size_t n)
+{
+  size_t lim, got;
+  ssize_t r;
+
+  if (n == 0) {
+    return (-1);
+  }
+  if (tp->bodyleft == 0) {
+    buf[0] = '\0';
+    return 0;
+  }
+  lim = n;
+  if (lim > tp->bodyleft + 1) {
+    lim = tp->bodyleft + 1;
+  }
+  r = rawreadln(tp, buf, lim);
+  if (r <= 0) {
+    return r;
+  }
+  got = ((size_t)r == lim) ? lim - 1 : (size_t)r;  /* NUL in a full buffer */
+  tp->bodyleft -= got;
+  /* like readlnf, a line cut off by the buffer's size returns n */
+  if (got > 0 && got + 1 == n && buf[got-1] != '\n') {
+    return n;
+  }
+  return got;
+}
+
+ssize_t tp_read(Tp_t* tp, void* buf, size_t n)
+{
+  Tpdisc_t* disc = tp->disc;
+
+  if (!TPSTATE(tp, READING)) {
+    int rc = disc->exceptf(TP_STATENOTREADING, tp, disc);
+    if (!(rc == TP_TRYAGAIN && TPSTATE(tp, READING))) {
+      return (-1);
+    }
+  }
+
+  if (tp->chunked) {
+    return chunkread(tp, buf, n);
+  }
+  if (tp->haslen) {
+    return lenread(tp, buf, n);
+  }
+  return rawread(tp, buf, n);
+}
+
+ssize_t tp_readln(Tp_t* tp, void* buf, size_t n)
+{
+  Tpdisc_t* disc = tp->disc;
+
+  if (!TPSTATE(tp, READING)) {
+    int rc = disc->exceptf(TP_STATENOTREADING, tp, disc);
+    if (!(rc == TP_TRYAGAIN && TPSTATE(tp, READING))) {
+      return (-1);
+    }
+  }
+
+  if (tp->chunked) {
+    return chunkreadln(tp, buf, n);
+  }
+  if (tp->haslen) {
+    return lenreadln(tp, buf, n);
+  }
+  return rawreadln(tp, buf, n);
 }
 
 ssize_t tp_write(Tp_t* tp, void* buf, size_t n)

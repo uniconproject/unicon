@@ -4368,7 +4368,9 @@ int eval_cnv(int typcd,       /* type to convert to */
       Vcall(set_typ(must_cnv->bits, cset_bit));
       Vcall(set_typ(must_cnv->bits, int_bit));
 
-      Vcall(set_typ(must_succeed->bits, int_bit));
+      /* a large integer may be too big for a real */
+      if (!largeints)
+         Vcall(set_typ(must_succeed->bits, int_bit));
       Vcall(set_typ(must_succeed->bits, real_bit));
       }
    else if (typcd == TypCDbl) {
@@ -4381,7 +4383,9 @@ int eval_cnv(int typcd,       /* type to convert to */
       Vcall(set_typ(must_cnv->bits, int_bit));
       Vcall(set_typ(must_cnv->bits, real_bit));
 
-      Vcall(set_typ(must_succeed->bits, int_bit));
+      /* a large integer may be too big for a C double */
+      if (!largeints)
+         Vcall(set_typ(must_succeed->bits, int_bit));
       Vcall(set_typ(must_succeed->bits, real_bit));
       }
    else if (typcd == int_typ) {
@@ -4444,7 +4448,7 @@ int eval_cnv(int typcd,       /* type to convert to */
       lhs = Vcall(int_get(typ, i));
       rhs = Vcall(int_get(may_succeed->bits, i));
       if (lhs & rhs)
-         cond = MaybeTrue;
+         cond |= MaybeTrue;
       rhs = Vcall(int_get(must_succeed->bits, i));
       if (lhs & ~rhs)
          cond |= MaybeFalse;

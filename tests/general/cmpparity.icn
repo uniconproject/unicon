@@ -1,0 +1,13 @@
+#  Cases where compiled programs once differed from the interpreter.
+
+procedure main()
+
+   &error := -1
+
+   # a large integer too big for a real
+   write(10 ^ 400 + 1.0 | "error " || &errornumber)
+   write(real(10 ^ 400) | "error " || &errornumber)
+   write(2 ^ 70 + 0.5)
+   # an operand that may be an integer or a real
+   write(((if *&features > 0 then 10 ^ 400 else 1.5) * 2.0) | "error " || &errornumber)
+end

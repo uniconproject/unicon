@@ -725,6 +725,9 @@ jobs:
         iconc|oot|--disable-iconcurrency --enable-werror
         Concurrent iconc|oot|--enable-iconcurrency --enable-werror
       CI_REPORTS: ci-reports
+      # The commit of github.com/proebsting/icon-tests that tests/icon-tests
+      # holds the known results for.
+      ICON_TESTS_REF: 9fca7d995e5cfa13f29c7b722a66164da4e054b0
 
     steps:
     - name: Checkout
@@ -780,6 +783,28 @@ jobs:
     - name: Test Concurrent iconc
       if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
       run: sh config/scripts/ci-build.sh test "Concurrent iconc" -C tests Test-uniconc
+
+    # The conformance checks and correctness programs of icon-tests, run
+    # by the interpreter and compiled by iconc, against the known results
+    # in tests/icon-tests.
+    - name: Fetch icon-tests
+      id: icontests
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: |
+        git clone -q https://github.com/proebsting/icon-tests "$RUNNER_TEMP/icon-tests"
+        git -C "$RUNNER_TEMP/icon-tests" checkout -q "$ICON_TESTS_REF"
+
+    - name: icon-tests interpreter
+      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
+      run: >-
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir iconc)/bin"
+        -o "$CI_REPORTS/icon-tests interpreter" interp "$RUNNER_TEMP/icon-tests"
+
+    - name: icon-tests iconc
+      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
+      run: >-
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir iconc)/bin"
+        -o "$CI_REPORTS/icon-tests iconc" iconc "$RUNNER_TEMP/icon-tests"
 
     - name: Test report iconc
       if: ${{ !cancelled() }}

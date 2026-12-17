@@ -343,10 +343,13 @@ typedef int EVP_RAND, EVP_RAND_CTX, OSSL_PARAM, OSSL_LIB_CTX;
 typedef int /* STACK_OF(X509) */ stack_st_X509;
 #endif                                  /* LIBSSL */
 
+#if HAVE_LIBSSL || HAVE_LIBSSH
+typedef int uint32_t;
+#endif                                  /* HAVE_LIBSSL || HAVE_LIBSSH */
+
 #if HAVE_LIBSSH
 typedef int ssh_session, ssh_channel, ssh_key, sftp_session, sftp_file, sftp_dir, ssh_event;
 typedef int sftp_attributes;
-typedef int uint32_t;
 /*
  * rtt only needs to parse member accesses on the callbacks struct;
  * the generated C sees the real definition from libssh/callbacks.h.

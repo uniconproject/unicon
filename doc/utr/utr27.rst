@@ -220,7 +220,8 @@ Defaults are ``alg=sha256`` and ``cipher=aes-256-gcm``.
 
 The mode ``e?``, or ``e`` with ``op=rand``, produces random bytes.
 The ``open()`` target names the source, and the source decides their
-strength: all but ``splitmix64`` are cryptographically secure.
+strength: all but ``splitmix64`` and ``rabbit`` are secure
+generators that the program cannot seed.
 
 .. list-table::
    :header-rows: 1
@@ -240,6 +241,9 @@ strength: all but ``splitmix64`` are cryptographically secure.
    * - ``splitmix64``
      - SplitMix64, a fast generator for repeatable sequences, not for
        secrets (64-bit builds); see UTR 32
+   * - ``rabbit``
+     - The Rabbit stream cipher (RFC 4503), repeatable from a seed and
+       as unpredictable as the seed is secret; see UTR 32
    * - ``ctr-drbg``, ``hash-drbg``, ``hmac-drbg``, ``seed-src``
      - A private OpenSSL 3 ``EVP_RAND`` instance; any name a loaded
        provider adds also works
@@ -250,7 +254,7 @@ case-insensitive. An unknown source, one this machine lacks, or a
 rejected ``cipher=`` / ``alg=`` fails ``open()`` with 1311.
 
 Unicon's own sources (``default``, ``os``, the CPU sources,
-``splitmix64``) come before OpenSSL's names, which prefer OpenSSL's
+``splitmix64``, ``rabbit``) come before OpenSSL's names, which prefer OpenSSL's
 default provider. ``provider=`` says where
 the name is looked up: ``unicon`` takes only Unicon's own sources,
 ``openssl`` only OpenSSL's ``EVP_RAND`` names, ``custom`` an engine
@@ -270,7 +274,7 @@ source ``n`` bytes forward without producing them, or back when
 with 1328. ``r["source"]`` names the
 source in use and ``r["provider"]`` where it came from. Other
 attributes are fixed by ``open()``, except ``seed=`` on
-``splitmix64`` and on engines written in C, which UTR 32 describes
+``splitmix64``, ``rabbit`` and engines written in C, which UTR 32 describes
 with ``r["state"]``, and ``entropy=`` and ``reseed=``.
 
 A DRBG takes entropy from the program in two ways. Another engine
@@ -569,6 +573,7 @@ Certificate names fail on a key-only handle.
    * - ``source``
      - ``default``, ``os``, the instruction a CPU source uses
        (``rdrand``, ``rdseed``, ``rndr``, ``rndrrs``), ``splitmix64``,
+       ``rabbit``,
        the ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``), or
        the target of a ``custom`` engine
    * - ``provider``

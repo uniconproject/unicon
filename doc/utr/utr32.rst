@@ -11,9 +11,9 @@
    This report describes how a program selects a different generator,
    an engine, for ?x. An engine is a random-byte handle opened with
    mode "e?". Its source is a secure generator of the operating
-   system, the processor or OpenSSL, the seedable generator
-   splitmix64, or a generator that the program supplies as C
-   functions in its own source. Assigning an engine to &random makes
+   system, the processor or OpenSSL, the seedable generators
+   splitmix64 and rabbit, or a generator that the program supplies
+   as C functions in its own source. Assigning an engine to &random makes
    every ?x in the current thread draw from it, assigning an integer
    or a string seeds it, and assigning &null returns to the built-in
    generator. &random remains an integer. The report defines the
@@ -89,6 +89,7 @@ Reading ``&random`` always produces an integer. A program that never
 assigns an engine to ``&random`` is unaffected by anything in this
 report.
 
+:ref:`Section 1.1 <sec-summary>` lists the changes to the language.
 Sections 2 to 7 are for every user of ``?x``: the built-in generator,
 the engines Unicon provides, and how ``&random`` selects, seeds and
 reports them. :ref:`Section 8 <sec-custom>` is for programs that
@@ -96,9 +97,119 @@ supply an engine of their own, written in C. Sections 9 and 10 cover
 threads and errors, :ref:`section 11 <sec-examples>` gives further
 examples, and sections 12 and 13 state the limitations and the tests.
 
+.. _sec-summary:
+
+1.1 Summary of Language Changes
+-------------------------------
+
+The tables below list each language-level addition and change, with
+the section that defines it. Everything else in the language is
+unchanged.
+
+.. list-table:: Keywords and operators
+   :header-rows: 1
+
+   * - Keyword or operator
+     - Change
+     - Section
+   * - ``&random := r``
+     - New: assigning an engine installs it as the generator behind
+       ``?x`` in the current thread
+     - :ref:`4 <sec-selecting>`
+   * - ``&random := s``
+     - New: a string seeds the generator in use
+     - :ref:`5.1 <sec-seedforms>`
+   * - ``&random := i``
+     - Changed: seeds the installed engine when there is one;
+       otherwise the built-in generator, as before
+     - :ref:`5 <sec-seeding>`
+   * - ``&random := &null``
+     - New: returns to the built-in generator
+     - :ref:`4 <sec-selecting>`
+   * - ``&random``
+     - Changed: with ``splitmix64`` or an engine that reports its
+       state installed, the engine's state. Always an integer
+     - :ref:`6.1 <sec-value>`
+   * - ``&random[s]``
+     - New: the read-only fields ``"engine"``, ``"source"``,
+       ``"provider"``, ``"state"``, ``"entropy"`` and ``"op"`` of the
+       installed engine
+     - :ref:`4.1 <sec-randomfields>`
+   * - ``?x``
+     - Changed: draws from the installed engine, when there is one
+     - :ref:`7 <sec-draws>`
+
+.. list-table:: Functions
+   :header-rows: 1
+
+   * - Function
+     - Change
+     - Section
+   * - ``open(s, "e?", ...)``
+     - New mode ``e?``, the short form of mode ``e`` with
+       ``op=rand``: opens an engine on source ``s``. New attributes
+       ``provider=``, ``seed=``, ``entropy=`` and ``reseed=``, and an
+       engine argument with the role ``"seed"`` or ``"reseed"``
+     - :ref:`3.1 <sec-opening>`
+   * - ``open(s, "e?", "provider=custom")``
+     - New: opens an engine whose functions the program supplies in
+       C
+     - :ref:`8 <sec-custom>`
+   * - ``read(r)``, ``reads(r, n)``
+     - New on engines: random bytes. ``n`` less than 1 is run-time
+       error 205
+     - :ref:`3.4 <sec-handle>`
+   * - ``seek(r, n)``
+     - New on engines: moves the engine ``n`` bytes forward, or back
+       for negative ``n``
+     - :ref:`6.4 <sec-seek>`
+   * - ``r[s]``
+     - New on engines: the fields ``"engine"``, ``"source"``,
+       ``"provider"``, ``"state"``, ``"entropy"`` and ``"op"``
+     - :ref:`3.4 <sec-handle>`
+   * - ``Attrib(r, ...)``
+     - New on engines: ``seed=``, ``entropy=`` and ``reseed=``.
+       Changed on every cryptographic handle: a setting produces the
+       assigned value, and a refused setting fails and sets
+       ``&errortext``
+     - :ref:`3.4 <sec-handle>`
+   * - ``close(r)``
+     - New on engines: closes the engine. If it is installed, the next
+       ``?x`` is run-time error 1316
+     - :ref:`4 <sec-selecting>`
+
+.. list-table:: Sources, providers and errors
+   :header-rows: 1
+
+   * - Item
+     - Change
+     - Section
+   * - Sources
+     - New: ``default``, ``os``, ``cpu``, ``cpuseed``, ``rdrand``,
+       ``rdseed``, ``rndr``, ``rndrrs``, ``splitmix64``, ``rabbit``,
+       and OpenSSL's generators such as ``ctr-drbg``, ``hash-drbg``,
+       ``hmac-drbg`` and ``seed-src``
+     - :ref:`3.2 <sec-sources>`
+   * - Providers
+     - New: ``unicon``, ``openssl``, the name of an OpenSSL provider,
+       and ``custom``
+     - :ref:`3.3 <sec-providers>`
+   * - Threads
+     - New: each thread has its own installed engine, and a new
+       thread starts on its creator's engine
+     - :ref:`9 <sec-threads>`
+   * - Run-time errors
+     - New: 1318 (random bytes unavailable), 1319 (random source
+       cannot be seeded) and 1328 (random source cannot move back)
+     - :ref:`10 <sec-errors>`
+
+Procedures that bind C functions with ``$C`` are now declared
+invocable, so ``proc()`` finds them by name; an engine written in C
+relies on this (:ref:`section 8 <sec-custom>`).
+
 .. _sec-terms:
 
-1.1 Terminology
+1.2 Terminology
 ---------------
 
 .. list-table::
@@ -136,12 +247,28 @@ examples, and sections 12 and 13 state the limitations and the tests.
        generator of the operating system, the processor or OpenSSL.
        The program cannot seed it, and its output cannot be repeated
        unless a DRBG takes a repeatable source in the ``"seed"`` role
-       (:ref:`section 5.4 <sec-entropy>`). An engine written in C that implements a cryptographically
-       secure algorithm, such as a stream cipher, is a seedable
-       engine: its output is as unpredictable as its seed is secret
+       (:ref:`section 5.4 <sec-entropy>`). An engine that implements
+       a cryptographically secure algorithm and accepts a seed, such
+       as ``rabbit``, is a seedable engine: its output is as
+       unpredictable as its seed is secret
    * - Seedable engine
      - An engine that accepts a seed and then produces a sequence
-       determined by it: ``splitmix64`` and engines written in C
+       determined by it: ``splitmix64``, ``rabbit`` and engines
+       written in C
+   * - PRNG, CSPRNG
+     - Pseudorandom number generator: an algorithm whose output is
+       determined by its seed. A CSPRNG is a PRNG that is
+       cryptographically secure
+   * - DRBG
+     - Deterministic random bit generator: a CSPRNG of the kind that
+       NIST SP 800-90A :cite:`NIST:SP800-90A` defines, which takes
+       its seed from an entropy source and reseeds from it. OpenSSL's
+       ``ctr-drbg``, ``hash-drbg`` and ``hmac-drbg`` are DRBGs
+       (:ref:`section 5.4 <sec-entropy>`)
+   * - TPM
+     - Trusted Platform Module: a security chip, or firmware, with a
+       hardware random number generator among its functions
+       (:ref:`section 3.3 <sec-providers>`)
    * - Word
      - An unsigned integer of the machine's word size ``w``: 64
        bits, or 32 bits on a 32-bit build
@@ -309,13 +436,17 @@ in builds with OpenSSL :cite:`OpenSSL`
      - SplitMix64 :cite:`Steele:SplitMix`; 64-bit builds only
      - no
      - yes
+   * - ``rabbit``
+     - The Rabbit stream cipher :cite:`RFC4503`
+     - algorithm
+     - yes
    * - A name with ``provider=custom``
      - C functions in the program
        (:ref:`section 8 <sec-custom>`)
      - as written
      - yes
 
-The names in the first six rows are case-insensitive.
+The names in the first seven rows are case-insensitive.
 
 ``cpu`` uses RDRAND on x86-64 and RNDR on 64-bit ARM; ``cpuseed``
 uses the instruction intended for seeding, RDSEED or RNDRRS. On a
@@ -342,14 +473,27 @@ Opened without ``seed=``, it starts from a seed supplied by the
 operating system, so two unseeded handles produce different
 sequences.
 
+``rabbit`` is the engine for repeatable sequences that must stay
+unpredictable to anyone who does not know the seed. Its output is the
+keystream of the Rabbit stream cipher :cite:`RFC4503`, under a 128-bit
+key and a 64-bit IV, byte for byte; Rabbit is part of the eSTREAM
+software portfolio. The algorithm is cryptographically secure, so the
+output is as unpredictable as the seed is secret, and the Secure
+column above reads "algorithm": a seed chosen by the program makes
+``rabbit`` a seedable engine rather than a secure one. Opened without
+``seed=``, it takes its key and IV from the operating system, and
+``open()`` fails with ``&errornumber`` 1318 when the operating system
+supplies none. It runs on 32-bit and 64-bit builds, and its keystream
+does not depend on the word size.
+
 .. _sec-providers:
 
 3.3 Providers
 -------------
 
 Without ``provider=``, a target is looked up among Unicon's own
-sources first (``default``, ``os``, the CPU sources, ``splitmix64``)
-and then among OpenSSL's ``EVP_RAND`` names, preferring OpenSSL's
+sources first (``default``, ``os``, the CPU sources, ``splitmix64``,
+``rabbit``) and then among OpenSSL's ``EVP_RAND`` names, preferring OpenSSL's
 default provider.
 ``provider=`` restricts the lookup:
 
@@ -457,7 +601,9 @@ On ``splitmix64`` and on engines written in C, the bytes of
 Each call consumes whole words, so ``reads(r, 3)`` advances the
 engine by one word and discards the rest of it. An engine written in
 C may instead produce the bytes itself
-(:ref:`section 8.5 <sec-customdraws>`).
+(:ref:`section 8.5 <sec-customdraws>`). On ``rabbit`` the bytes of
+``reads()`` are the keystream itself, and ``reads(r, 3)`` consumes
+three bytes of it.
 
 .. code-block:: unicon
 
@@ -646,7 +792,8 @@ With an engine installed, a seed is interpreted as follows.
 3. Any other string seeds the engine with its bytes. This includes a
    string of digits too long for a word, and a key such as
    ``"9f86d081884c7d65"``. A key that must be used as bytes should
-   not read as a number.
+   not read as a number. ``rabbit`` reads its hexadecimal keys before
+   this rule and rule 2 (:ref:`section 5.2 <sec-seedsplitmix>`).
 4. A value of another type is converted to an integer as for the
    built-in generator. A real is truncated. A value that does not
    convert, including a large integer, is run-time error 101.
@@ -681,8 +828,8 @@ rules 2 and 3.
 
 .. _sec-seedsplitmix:
 
-5.2 Seeding ``splitmix64``
---------------------------
+5.2 Seeding ``splitmix64`` and ``rabbit``
+-----------------------------------------
 
 An integer seed becomes the state of ``splitmix64``. Seed 0 produces
 the published SplitMix64 sequence, whose first word is
@@ -693,6 +840,44 @@ significant byte first, with the last group padded with zeros. Each
 group is mixed with SplitMix64's output function, and the length of
 the string is mixed in last, so ``"a"`` and ``"a\0"`` give different
 states. The same string always gives the same state.
+
+``rabbit`` takes a key and an IV from a seed and starts its keystream
+from the beginning:
+
+* A string of 48 hexadecimal digits is a key of 32 digits followed by
+  an IV of 16, each in memory order: the first two digits are the
+  first byte.
+* A string of 16 hexadecimal digits is a new IV under the current
+  key. It is read as hexadecimal even when it consists of decimal
+  digits only.
+* An integer, or a string that converts to one, gives its eight bytes,
+  least significant first, twice as the key and once as the IV. A
+  negative integer is taken in two's complement.
+* Any other string gives the first 24 bytes of its SHA-256 digest as
+  the key and the IV.
+
+.. code-block:: unicon
+
+   procedure main()
+      local r, s
+      r := open("rabbit", "e?") | stop(&errortext)
+      &random := r
+      &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+      s := reads(r, 8)
+      &random := "1011121314151617"         # the same IV again
+      write(if reads(r, 8) == s then "keystream restarted")
+      &random := "correct horse battery staple"
+      s := reads(r, 8)
+      &random := "correct horse battery staple"
+      write(if reads(r, 8) == s then "same passphrase, same keystream")
+   end
+
+prints:
+
+::
+
+   keystream restarted
+   same passphrase, same keystream
 
 Engines written in C receive seeds through their own functions
 (:ref:`section 8.4 <sec-customseed>`).
@@ -951,7 +1136,13 @@ How an engine moves depends on its source.
 
 * ``splitmix64`` moves by whole words in either direction, so a
   count that is not a multiple of 8 moves to the next word boundary
-  beyond it. A move of any length is one addition to the state.
+  beyond it. Every move, however long, is one addition to the
+  state.
+* ``rabbit`` moves by bytes in either direction, back as far as the
+  start of the keystream; a move further back fails with
+  ``&errornumber`` 1328. Rabbit computes its keystream in blocks of
+  16 bytes, one step of the cipher for each block passed over, and a
+  move back computes the keystream again from its start.
 * An engine written in C with ``NAME_skip`` moves itself
   (:ref:`section 8.5 <sec-customdraws>`).
 * Every other source moves forward by drawing the bytes and
@@ -1034,7 +1225,8 @@ that fits a word. On a 32-bit build a real takes 27 and 26 bits of
 two words. Large-integer ``?n`` is not exactly uniform under any
 generator.
 
-``splitmix64`` computes each word directly. The secure engines
+``splitmix64`` computes each word directly, and ``rabbit`` one block
+of 16 bytes for every two words. The secure engines
 supply each word from their byte stream with one call to the source,
 so ``?x`` on them is far slower. They are for programs that need
 unpredictable draws, not fast ones. The following times are one
@@ -1046,15 +1238,17 @@ measurement in the interpreter on x86-64 Linux.
    * - Generator in use
      - Seconds
    * - Built-in generator
-     - 0.7
+     - 0.6
    * - ``splitmix64``
-     - 0.9
+     - 0.8
+   * - ``rabbit``
+     - 1.2
    * - ``os``
-     - 5.2
+     - 5.5
    * - ``ctr-drbg``
-     - 8.9
+     - 9.1
    * - ``default``
-     - 11.7
+     - 13.9
 
 With no engine installed, engines cost ``?x`` one test per draw.
 
@@ -1546,6 +1740,13 @@ the functions of an engine written in C follow its model:
 library written as an engine. For the same seeds it produces the same
 results from ``?x`` as that library.
 
+The built-in ``rabbit`` engine produces the same keystream as
+``rngRbt`` for the same 48-digit key and IV, and for the same integer
+seed. Its ``?x`` results differ: ``rabbit`` draws words as every
+built-in source does (:ref:`section 7 <sec-draws>`), while ``rngRbt``
+scales a real for each draw and discards the bytes left in a block.
+``rabbitengine`` is the engine for reproducing ``rngRbt``'s results.
+
 PR #200's function ``rngbits(n)`` gives ``n`` bits of a generator's
 output as a list of integers, and ``rngbits(-n)`` moves the generator
 past ``n`` bits. On an engine with ``NAME_bytes`` and ``NAME_skip``,
@@ -1589,8 +1790,9 @@ built-in generator.
 
 **Shared handles.** The creator and the new thread share one handle,
 and so one state. Draws from a shared handle are safe, and their
-interleaving between threads is unspecified. On ``splitmix64`` and on
-engines written in C each draw takes its own step of the engine, so
+interleaving between threads is unspecified. On ``splitmix64``,
+``rabbit`` and engines written in C each draw takes its own step of
+the engine, so
 the threads together draw exactly the values that one thread would
 draw from the same seed, in some order:
 
@@ -1875,10 +2077,12 @@ prints:
 ----------------------------------
 
 ``r["state"]`` and the value of ``&random`` report the state of an
-engine only when that state is one integer, which is the case for
-``splitmix64`` alone. An engine written in C has no means to export
-or restore its state; a program resumes such an engine by seeding it
-again and repeating its draws. A state attribute whose value is a
+engine only when that state is one integer: ``splitmix64``, and an
+engine written in C that has ``NAME_state``. ``rabbit`` and the other
+engines written in C have no means to export or restore their state;
+a program resumes such an engine by seeding it again and repeating
+its draws, or on ``rabbit`` by seeding it again and moving through
+the keystream with ``seek()``. A state attribute whose value is a
 string, tagged with the engine's name so that one engine rejects the
 state of another, would remove this limitation and is not
 implemented.
@@ -1907,7 +2111,8 @@ implemented.
      - A build with OpenSSL and the foreign function interface
 
 ``os``, the CPU sources and ``splitmix64`` use nothing from
-OpenSSL, but are available only where the handles are.
+OpenSSL, and ``rabbit`` only its SHA-256 for a passphrase seed; all
+of them are available only where the handles are.
 
 12.3 Compiled programs
 ----------------------
@@ -1959,9 +2164,15 @@ suite verifies the following.
        DRBGs, also after ``reseed=``; ``entropy=`` reads more bytes;
        a closed source stays with its DRBG; ``reseed=`` takes enough
        bytes for a DRBG's strength and any number on ``default``; and
-       invalid sources, roles and values are refused
+       invalid sources, roles and values are refused. ``rabbit``
+       reproduces the test vectors of RFC 4503, Appendix A.2; its
+       seed forms give the keys and IVs of
+       :ref:`section 5.2 <sec-seedsplitmix>`; ``seek()`` moves it both
+       ways by bytes and refuses a move before the start of the
+       keystream
    * - ``tests/thread``
-     - Four threads draw from one shared ``splitmix64`` handle;
+     - Four threads draw from one shared ``splitmix64`` handle, and
+       from one shared ``rabbit`` handle with ``?x`` and ``reads()``;
        sorted, their draws are those of one thread from the same seed.
        Four threads open DRBGs on one shared source engine, draw from
        two shared DRBGs and reseed one of them at once

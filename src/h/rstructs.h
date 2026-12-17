@@ -254,6 +254,7 @@ struct CryptoFile {
    void *revp;                 /* op=rand: EVP_RAND_CTX for EVP sources */
    char rprov[32];             /* op=rand: provider, for r["provider"] */
    void *rcust;                /* op=rand: a custom engine's functions */
+   void *rrabbit;              /* op=rand: Rabbit's state */
    struct CryptoFile *rfrom;   /* op=rand: entropy source for reseeds */
    int ronly;                  /* op=rand: rfrom is the only entropy */
    void *rpar;                 /* op=rand: TEST-RAND parent fed by rfrom */

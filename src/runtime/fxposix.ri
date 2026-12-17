@@ -3466,7 +3466,12 @@ function{0,1} getserv(s, proto)
                if (!cnv:C_string(proto, p))
                   runerr(103, proto);
 
-            if (p && !getprotobyname(p))
+            /*
+             * tcp and udp are always valid, also where getprotobyname()
+             * has no protocol database, as on Android.
+             */
+            if (p && strcmp(p, "tcp") != 0 && strcmp(p, "udp") != 0 &&
+                !getprotobyname(p))
                runerr(1047, proto);
             if ((serv = getservbyname(name, p)) == NULL) {
 #if NT
@@ -3492,7 +3497,8 @@ function{0,1} getserv(s, proto)
                if (!cnv:C_string(proto, p))
                   runerr(103, proto);
 
-            if (p && !getprotobyname(p))
+            if (p && strcmp(p, "tcp") != 0 && strcmp(p, "udp") != 0 &&
+                !getprotobyname(p))
                runerr(1047, proto);
             real_port = htons((unsigned short)port);
             if ((serv = getservbyport((int)real_port, p)) == NULL) {

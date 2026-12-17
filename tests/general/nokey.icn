@@ -1,0 +1,36 @@
+#  member, insert and delete with the key left out (it defaults to
+#  &null), and insert on a key already in a table.
+
+procedure main()
+   local S, T, L
+
+   S := set()
+   write(image(member(S)) | "member(S) fails")
+   insert(S)
+   write(*S, " ", image(member(S)))
+   write(if /!S then "the element is &null" else "the element is not &null")
+   delete(S)
+   write(*S)
+
+   T := table()
+   write(image(member(T)) | "member(T) fails")
+   insert(T)
+   write(*T, " ", image(member(T)), " ", image(T[&null]))
+   write(if /key(T) then "the key is &null" else "the key is not &null")
+   write(if /!T then "the value is &null" else "the value is not &null")
+   delete(T)
+   write(*T)
+
+   L := [1, 2]
+   write(image(member(L)) | "member(L) fails")
+   write(image(member('abc')) | "member(c) fails")
+
+   T := table()
+   T[1] := "one"
+   insert(T, 1)
+   write(image(T[1]))
+   insert(T, 1, "uno")
+   write(image(T[1]))
+   insert(T, 2, "two", 3)
+   write(image(T[2]), " ", image(T[3]))
+end

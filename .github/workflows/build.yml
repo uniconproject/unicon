@@ -536,6 +536,86 @@ jobs:
           echo "unicon-features.log: (not present)"
         fi
       shell: alpine.sh {0}
+
+  # Termux, the usual way to run Unicon on Android: the Termux Docker
+  # image runs Android's C library and Termux packages without an
+  # Android device.
+  Android:
+    name: Android ${{ matrix.cfg.arch }} (Termux)
+    runs-on: ${{ matrix.cfg.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        -  { arch: x86_64,  os: ubuntu-24.04,     docker_opt: '' }
+        # ARM containers may need personality(), which Docker's default
+        # seccomp profile refuses.
+        -  { arch: aarch64, os: ubuntu-24.04-arm, docker_opt: '--privileged' }
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    # Termux's login sets up termux-exec, which maps /bin/sh and
+    # /usr/bin/env in scripts to Termux's own programs.  The container
+    # runs as Termux's "system" user, so the checkout must be writable
+    # by it, and what it writes must be readable by the runner.
+    - name: Start Termux
+      run: |
+        chmod -R a+rwX "$GITHUB_WORKSPACE"
+        docker run -d --name termux ${{ matrix.cfg.docker_opt }} \
+          -v "$GITHUB_WORKSPACE:/work" \
+          termux/termux-docker:${{ matrix.cfg.arch }} sleep infinity
+        echo 'termux() { docker exec -u system termux login -c "umask 022; cd /work && $*"; }' > "$RUNNER_TEMP/termux.sh"
+
+    - name: Install packages
+      run: |
+        . "$RUNNER_TEMP/termux.sh"
+        termux 'export DEBIAN_FRONTEND=noninteractive;
+          apt-get update &&
+          apt-get -y -o Dpkg::Options::=--force-confnew full-upgrade &&
+          apt-get -y install clang make diffutils git zlib openssl libandroid-glob &&
+          git config --global --add safe.directory /work'
+
+    - name: Configure
+      run: |
+        . "$RUNNER_TEMP/termux.sh"
+        termux ./configure
+
+    - name: Make
+      id: build
+      run: |
+        . "$RUNNER_TEMP/termux.sh"
+        termux 'make -j$(nproc)'
+
+    - name: Test
+      run: |
+        . "$RUNNER_TEMP/termux.sh"
+        termux make Test
+
+    - name: TestReport
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: |
+        . "$RUNNER_TEMP/termux.sh"
+        termux 'make -C tests Report 2>&1 | tee tests/test-report.txt'
+        sh config/scripts/ci-check-test-report.sh tests/test-report.txt
+
+    - name: Upload test report
+      if: ${{ always() && steps.build.outcome == 'success' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: test-report-Android-${{ matrix.cfg.arch }}
+        path: tests/test-report.txt
+        if-no-files-found: warn
+
+    - name: Summary
+      if: always()
+      run: |
+        for f in unicon-config.log unicon-features.log; do
+          if [ -f $f ]; then cat $f; else echo "$f: (not present)"; fi
+        done
+        docker rm -f termux > /dev/null 2>&1 || true
+
   # Each runner builds two configurations out of tree, one after the
   # other, from a source tree it cannot write to, and checks that neither
   # build left links or copied sources behind, changed the source tree, or
@@ -1445,6 +1525,7 @@ jobs:
       - macOS
       - Linux
       - Alpine
+      - Android
       - Features
       - FreeBSD
       - Haiku

@@ -3123,7 +3123,7 @@ function{0,1} reads(f,i)
       uword bytesread = 0;
       uword Maxread = 0;
       long tally, nbytes;
-      int status, fd, kk;
+      int status, fd, kk, plain;
       FILE *fp = NULL;
       tended struct descrip s;
 
@@ -3497,21 +3497,64 @@ function{0,1} reads(f,i)
 #endif                                  /* ReadDirectory */
 
       /*
-       * For ordinary files, reads -1 means the whole file.
-       * In all cases, Ignore the 'translation' bit
+       * For ordinary files and pipes, reads -1 means the whole file.
+       * The translation bit, the last operation and the other access
+       * bits do not matter here.
        */
-      if ((i == -1) && ((status & ~Fs_Untrans) == (Fs_Read|Fs_Buff))) {
+      plain = (status & ~(Fs_Untrans | Fs_Reading | Fs_Writing | Fs_Pipe |
+                          Fs_Write | Fs_Append | Fs_Create)) == (Fs_Read|Fs_Buff);
+      if ((i == -1) && plain) {
          if ((fd = fileno(fp)) == -1) { set_syserrortext(errno); fail; }
          if ((kk = fstat(fd, &statbuf)) == -1) { set_syserrortext(errno); fail;}
-         i = statbuf.st_size;
+         if ((statbuf.st_mode & S_IFMT) == S_IFREG && statbuf.st_size > 0)
+            i = statbuf.st_size;
+         else {
+            /*
+             * A pipe, a terminal or a file that reports no size, such
+             * as one in /proc: read up to the end of the input.
+             */
+            char *rbuf, *nbuf;
+            size_t rcap = 65536, rlen = 0, got;
+
+            if (ReadWaitClosed(f, 0))
+               runerr(212, f);
+            if ((rbuf = malloc(rcap)) == NULL)
+               runerr(0);
+            for (;;) {
+               DEC_NARTHREADS;
+               got = longread(rbuf + rlen, sizeof(char), rcap - rlen, fp);
+               INC_NARTHREADS_CONTROLLED;
+               if (got == 0)
+                  break;
+               rlen += got;
+               if (rlen == rcap) {
+                  if ((nbuf = realloc(rbuf, rcap * 2)) == NULL) {
+                     free(rbuf);
+                     runerr(0);
+                     }
+                  rbuf = nbuf;
+                  rcap *= 2;
+                  }
+               }
+            if (rlen == 0) {
+               free(rbuf);
+               fail;
+               }
+            Protect(sptr = alcstr(rbuf, rlen), { free(rbuf); runerr(0); });
+            free(rbuf);
+            return string(rlen, sptr);
+            }
          }
       /*
-       * For suspiciously large reads on normal files, cap at file size.
+       * For suspiciously large reads on regular files, cap at file size.
+       * A pipe or terminal has no size to cap at.
        */
-      else if ((i >= 65535) && ((status & ~Fs_Untrans) == (Fs_Read|Fs_Buff))) {
+      else if ((i >= 65535) && plain) {
          if ((fd = fileno(fp)) == -1) { set_syserrortext(errno); fail; }
          if ((kk = fstat(fd, &statbuf)) == -1) { set_syserrortext(errno); fail;}
-         if (i > statbuf.st_size) i = statbuf.st_size;
+         if ((statbuf.st_mode & S_IFMT) == S_IFREG && statbuf.st_size > 0 &&
+             i > statbuf.st_size)
+            i = statbuf.st_size;
          }
       /*
        * Be sure that a positive number of bytes is to be read.

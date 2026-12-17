@@ -1264,18 +1264,25 @@ end
  * nthcmp(d1,d2) - compare two descriptors on their nth fields.
  */
 word sort_field;                /* field number, set by sort function */
-static dptr nth (dptr d);
+#ifdef DescriptorDouble
+#define NthReal word                    /* not used: reals are in line */
+#else                                   /* DescriptorDouble */
+#define NthReal struct b_real
+#endif                                  /* DescriptorDouble */
+static dptr nth (dptr d, dptr tmp, NthReal *rb);
 
 int nthcmp(dptr d1, dptr d2)
    {
    int t1, t2, rv;
    dptr e1, e2;
+   struct descrip tmp1, tmp2;   /* an array's element, made in place */
+   NthReal rb1, rb2;
 
    t1 = Type(*d1);
    t2 = Type(*d2);
    if (t1 == t2 && (t1 == T_Record || t1 == T_List)) {
-      e1 = nth(d1);             /* get nth field, or NULL if none such */
-      e2 = nth(d2);
+      e1 = nth(d1, &tmp1, &rb1);  /* get nth field, or NULL if none such */
+      e2 = nth(d2, &tmp2, &rb2);
       if (e1 == NULL) {
          if (e2 != NULL)
             return -1;          /* no-nth-field is < any nth field */
@@ -1300,8 +1307,10 @@ int nthcmp(dptr d1, dptr d2)
 
 /*
  * nth(d) - return the nth field of d, if any.  (sort_field is "n".)
+ *  An array's element is made in *tmp (a real's block in *rb), so that
+ *  no allocation happens while qsort() holds the list's slots.
  */
-static dptr nth(dptr d)
+static dptr nth(dptr d, dptr tmp, NthReal *rb)
    {
    union block *bp;
    struct b_list *lp;
@@ -1325,6 +1334,27 @@ static dptr nth(dptr d)
       lp = (struct b_list *)BlkLoc(*d);
       i = cvpos ((long)sort_field, (long)lp->size);
       if (i != CvtFail && i <= lp->size) {
+#ifdef Arrays
+         if (lp->listtail == NULL) {
+            /*
+             * An array: its elements are numbers, not descriptors.
+             */
+            bp = lp->listhead;
+            if (BlkType(bp) == T_Realarray) {
+#ifdef DescriptorDouble
+               tmp->vword.realval = Blk(bp,Realarray)->a[i-1];
+#else                                   /* DescriptorDouble */
+               rb->title = T_Real;
+               rb->realval = Blk(bp,Realarray)->a[i-1];
+               BlkLoc(*tmp) = (union block *)rb;
+#endif                                  /* DescriptorDouble */
+               tmp->dword = D_Real;
+               }
+            else
+               MakeInt(Blk(bp,Intarray)->a[i-1], tmp);
+            return tmp;
+            }
+#endif                                  /* Arrays */
          /*
           * Locate the correct list-element block.
           */

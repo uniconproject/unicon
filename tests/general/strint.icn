@@ -1,0 +1,19 @@
+#
+# integer(s) reads all of s although a collection moves strings while
+# it makes the large integer.  The Makefile sets a small block region.
+#
+procedure main()
+   local i, k, L, bad
+
+   bad := 0
+   L := []
+   every i := 1 to 60000 do {
+      put(L, "1" || (100000000000000000000 + i))
+      if *L > 2000 then get(L)              # the oldest string is garbage
+      if (k := integer(L[1])) ~= 10 ^ 21 + 10 ^ 20 + i - *L + 1 then {
+         bad +:= 1
+         if bad = 1 then write(L[1], " -> ", k)
+         }
+      }
+   write(bad, " wrong integers")
+end

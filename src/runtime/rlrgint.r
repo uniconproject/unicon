@@ -178,9 +178,8 @@ static int mkdesc(struct b_bignum *x, dptr dx)
 
 static void itobig(word i, struct b_bignum *x, dptr dx)
 {
-#ifdef DebugHeap
+   /* x is often on the C stack, and the collector reads the title there */
    x->title = T_Lrgint;
-#endif                                  /* DebugHeap */
    x->lsd = WORDLEN - 1;
    x->msd = WORDLEN;
    x->sign = 0;
@@ -226,11 +225,16 @@ word bigradix(int sign,              /* '-' or not */
    DIGIT *bd;
    word len;
    int c;
+   tended struct descrip str;
 
    if (r == 0)
       return CvtFail;
    len = ceil((end_s - s) * ln(r) / ln(B));
+   /* a collection may move the string */
+   MakeStr(s, end_s - s, &str);
    Protect(b = alcbignum(len), return RunError);
+   s = StrLoc(str);
+   end_s = s + StrLen(str);
    bd = DIG(b,0);
 
    bdzero(bd, len);
@@ -1035,152 +1039,93 @@ int bigpowri(double a, dptr db, dptr drslt )
 }
 
 /*
+ *  The bit operations of iand, ior and ixor.
+ */
+
+#define BitAnd 0
+#define BitOr  1
+#define BitXor 2
+
+/*
+ *  bigbitop(op, da, db) -> dx: the bitwise op of da and db, at least
+ *  one of which is a large integer.  An integer is taken in two's
+ *  complement, with its sign bit repeated without end, so the result
+ *  has one digit more than the longer operand: -(2^64), the ixor of -1
+ *  and 2^64 - 1, needs it.  The two's complement of a negative operand
+ *  and of a negative result are formed a digit at a time, from the
+ *  least significant, so the only allocation is that of the result.
+ */
+
+static int bigbitop(int op, dptr da, dptr db, dptr dx)
+{
+   tended struct b_bignum *a, *b, *x;
+   word alen, blen, xlen, i;
+   int xsign;
+   uword ad, bd, xd, ac = 1, bc = 1, xc = 1;
+   struct descrip td;
+   char tdigits[INTBIGBLK];
+
+   if (Type(*da) == T_Lrgint)
+      a = LrgInt(da);
+   else {
+      itobig(IntVal(*da), (struct b_bignum *)tdigits, &td);
+      a = LrgInt(&td);
+      }
+   if (Type(*db) == T_Lrgint)
+      b = LrgInt(db);
+   else {
+      itobig(IntVal(*db), (struct b_bignum *)tdigits, &td);
+      b = LrgInt(&td);
+      }
+
+   switch (op) {
+      case BitAnd: xsign = a->sign & b->sign; break;
+      case BitOr:  xsign = a->sign | b->sign; break;
+      default:     xsign = a->sign ^ b->sign; break;
+      }
+
+   alen = LEN(a);
+   blen = LEN(b);
+   xlen = (alen > blen ? alen : blen) + 1;
+   Protect(x = alcbignum(xlen), return RunError);
+   x->sign = xsign;
+
+   for (i = 1; i <= xlen; i++) {
+      ad = i <= alen ? *DIG(a, alen - i) : 0;
+      if (a->sign) {
+         ad = (B - 1 - ad) + ac;
+         ac = hi(ad);
+         ad = lo(ad);
+         }
+      bd = i <= blen ? *DIG(b, blen - i) : 0;
+      if (b->sign) {
+         bd = (B - 1 - bd) + bc;
+         bc = hi(bd);
+         bd = lo(bd);
+         }
+      switch (op) {
+         case BitAnd: xd = ad & bd; break;
+         case BitOr:  xd = ad | bd; break;
+         default:     xd = ad ^ bd; break;
+         }
+      if (xsign) {
+         xd = (B - 1 - xd) + xc;
+         xc = hi(xd);
+         xd = lo(xd);
+         }
+      *DIG(x, xlen - i) = xd;
+      }
+
+   return mkdesc(x, dx);
+}
+
+/*
  *  iand(da, db) -> dx
  */
 
 int bigand(dptr da, dptr db, dptr dx)
 {
-   tended struct b_bignum *a, *b, *x, *tad, *tbd;
-   word alen, blen, xlen;
-   word i;
-   DIGIT *ad, *bd;
-   struct descrip td;
-   char tdigits[INTBIGBLK];
-
-   if (Type(*da) == T_Lrgint && Type(*db) == T_Lrgint) {
-      alen = LEN(LrgInt(da));
-      blen = LEN(LrgInt(db));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(da);
-      b = LrgInt(db);
-      Protect(x = alcbignum(xlen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] & bd[i];
-
-      if (a->sign & b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   else if (Type(*da) == T_Lrgint) {   /* iand(bignum,integer) */
-      itobig(IntVal(*db), (struct b_bignum *)tdigits, &td);
-      alen = LEN(LrgInt(da));
-      blen = LEN(LrgInt(&td));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(da);
-      b = LrgInt(&td);
-      Protect(x = alcbignum(alen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] & bd[i];
-
-      if (a->sign & b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   else if (Type(*db) == T_Lrgint) {   /* iand(integer,bignum) */
-      itobig(IntVal(*da), (struct b_bignum *)tdigits, &td);
-      alen = LEN(LrgInt(&td));
-      blen = LEN(LrgInt(db));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(&td);
-      b = LrgInt(db);
-      Protect(x = alcbignum(blen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] & bd[i];
-
-      if (a->sign & b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   /* not called for iand(integer,integer) */
-
-   return mkdesc(x, dx);
+   return bigbitop(BitAnd, da, db, dx);
 }
 
 /*
@@ -1189,296 +1134,16 @@ int bigand(dptr da, dptr db, dptr dx)
 
 int bigor(dptr da, dptr db, dptr dx)
 {
-   tended struct b_bignum *a, *b, *x, *tad, *tbd;
-   word alen, blen, xlen;
-   word i;
-   DIGIT *ad, *bd;
-   struct descrip td;
-   char tdigits[INTBIGBLK];
-
-   if (Type(*da) == T_Lrgint && Type(*db) == T_Lrgint) {
-      alen = LEN(LrgInt(da));
-      blen = LEN(LrgInt(db));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(da);
-      b = LrgInt(db);
-      Protect(x = alcbignum(xlen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] | bd[i];
-
-      if (a->sign | b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   else if (Type(*da) == T_Lrgint) {   /* ior(bignum,integer) */
-      itobig(IntVal(*db), (struct b_bignum *)tdigits, &td);
-      alen = LEN(LrgInt(da));
-      blen = LEN(LrgInt(&td));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(da);
-      b = LrgInt(&td);
-      Protect(x = alcbignum(alen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] | bd[i];
-
-      if (a->sign | b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   else if (Type(*db) == T_Lrgint) {   /* ior(integer,bignym) */
-      itobig(IntVal(*da), (struct b_bignum *)tdigits, &td);
-      alen = LEN(LrgInt(&td));
-      blen = LEN(LrgInt(db));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(&td);
-      b = LrgInt(db);
-      Protect(x = alcbignum(blen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] | bd[i];
-
-      if (a->sign | b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   /* not called for ior(integer,integer) */
-
-   return mkdesc(x, dx);
+   return bigbitop(BitOr, da, db, dx);
 }
 
 /*
- *  xor(da, db) -> dx
+ *  ixor(da, db) -> dx
  */
 
 int bigxor(dptr da, dptr db, dptr dx)
 {
-   tended struct b_bignum *a, *b, *x, *tad, *tbd;
-   word alen, blen, xlen;
-   word i;
-   DIGIT *ad, *bd;
-   struct descrip td;
-   char tdigits[INTBIGBLK];
-
-   if (Type(*da) == T_Lrgint && Type(*db) == T_Lrgint) {
-      alen = LEN(LrgInt(da));
-      blen = LEN(LrgInt(db));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(da);
-      b = LrgInt(db);
-      Protect(x = alcbignum(xlen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] ^ bd[i];
-
-      if (a->sign ^ b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   else if (Type(*da) == T_Lrgint) {   /* ixor(bignum,integer) */
-      itobig(IntVal(*db), (struct b_bignum *)tdigits, &td);
-      alen = LEN(LrgInt(da));
-      blen = LEN(LrgInt(&td));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(da);
-      b = LrgInt(&td);
-      Protect(x = alcbignum(alen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] ^ bd[i];
-
-      if (a->sign ^ b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   else if (Type(*db) == T_Lrgint) {   /* ixor(integer,bignum) */
-      itobig(IntVal(*da), (struct b_bignum *)tdigits, &td);
-      alen = LEN(LrgInt(&td));
-      blen = LEN(LrgInt(db));
-      xlen = alen > blen ? alen : blen;
-      a = LrgInt(&td);
-      b = LrgInt(db);
-      Protect(x = alcbignum(blen), return RunError);
-
-      if (alen == xlen && !a->sign)
-         ad = DIG(a,0);
-      else {
-         Protect(tad = alcbignum(xlen), return RunError);
-         ad = DIG(tad,0);
-         bdzero(ad, xlen - alen);
-         bdcopy(DIG(a,0),
-                &ad[xlen-alen], alen);
-         if (a->sign)
-            compl1(ad, ad, xlen);
-         }
-
-      if (blen == xlen && !b->sign)
-         bd = DIG(b,0);
-      else {
-         Protect(tbd = alcbignum(xlen), return RunError);
-         bd = DIG(tbd,0);
-         bdzero(bd, xlen - blen);
-         bdcopy(DIG(b,0),
-                &bd[xlen-blen], blen);
-         if (b->sign)
-            compl1(bd, bd, xlen);
-         }
-
-      for (i = 0; i < xlen; i++)
-         *DIG(x,i) =
-            ad[i] ^ bd[i];
-
-      if (a->sign ^ b->sign) {
-         x->sign = 1;
-         compl1(DIG(x,0),
-                DIG(x,0),
-                xlen);
-         }
-      }
-   /* not called for ixor(integer,integer) */
-
-   return mkdesc(x, dx);
+   return bigbitop(BitXor, da, db, dx);
 }
 
 /*

@@ -1,0 +1,38 @@
+#
+# packreal.icn - reals packed and unpacked by the library file binary.
+#
+
+link binary
+
+procedure main()
+   local x, s, t, bad
+
+   every x := 1.0 | 1.5 | -0.1 | 0.75 | 3.0e20 | 1.0 / 3 | 16777217.0 do
+      write(left(x, 20), left(hex(pack("f", x)), 10), hex(pack("d", x)))
+
+   # what fits in a single comes back as it was
+   every x := (1 | -1) * (0.5 ^ (0 to 40 by 5)) * (1.0 | 1.25 | 1.875) do
+      if x ~= !unpack("f", pack("f", x)) then write("f lost ", x)
+
+   # any real comes back from a double as it was, a single within its precision
+   &random := 1
+   bad := 0
+   every 1 to 2000 do {
+      x := (?0 - 0.5) * 10.0 ^ (?60 - 30)
+      if x ~= !unpack("d", pack("d", x)) then bad +:= 1
+      if abs(!unpack("f", pack("f", x)) / x - 1.0) > 2.0 ^ -24 then bad +:= 1
+      }
+   write(bad, " of 2000 lost")
+
+   # rounded up to a power of 2, and to more than a single can hold
+   write(hex(pack("f", 1.0 - 2.0 ^ -40)))
+   write(hex(pack("f", -1.0e39)), " ", hex(pack("d", 1.7976931348623157e308)))
+end
+
+procedure hex(s)
+   local t
+   t := ""
+   every t ||:= ("0123456789abcdef"[ishift(ord(!s), -4) + 1] ||
+      "0123456789abcdef"[iand(ord(s[*t / 2 + 1]), 15) + 1])
+   return t
+end

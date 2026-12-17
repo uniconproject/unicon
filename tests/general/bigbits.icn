@@ -1,0 +1,33 @@
+#  iand, ior and ixor on large integers, negative ones above all, as
+#  two's complement with the sign repeated without end.  A result can
+#  need one digit more than either operand: ixor(-1, 2^64 - 1) is
+#  -(2^64).
+
+procedure main()
+   local vals, a, b, bad, n
+
+   write(iand(-(2 ^ 63), -(2 ^ 63) - 1))
+   write(ixor(-1, 2 ^ 64 - 1))
+   write(ixor(-1, 2 ^ 128 - 1))
+   write(ior(-(2 ^ 64), 2 ^ 64 - 1))
+   write(iand(-(2 ^ 70), 2 ^ 71 - 1))
+   write(ixor(-(2 ^ 70), 2 ^ 70))
+
+   # Each pair of values near a power of two, of either sign, satisfies
+   # a + b = iand(a, b) + ior(a, b) and ixor(a, b) = ior(a, b) - iand(a, b).
+   vals := []
+   every put(vals, (1 | -1) * (2 ^ (0 | 1 | 31 | 32 | 33 | 63 | 64 | 65 |
+      95 | 96 | 127 | 128 | 129 | 200) + (-1 | 0 | 1)))
+   bad := n := 0
+   every a := !vals & b := !vals do {
+      n +:= 1
+      if (iand(a, b) + ior(a, b) ~= a + b) |
+         (ixor(a, b) ~= ior(a, b) - iand(a, b)) |
+         (iand(a, -1) ~= a) | (ior(a, 0) ~= a) | (ixor(a, -1) ~= -a - 1)
+      then {
+         bad +:= 1
+         if bad <= 10 then write("wrong: ", a, " ", b)
+         }
+      }
+   write(n, " pairs, ", bad, " wrong")
+end

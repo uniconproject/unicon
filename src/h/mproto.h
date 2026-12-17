@@ -65,7 +65,7 @@ void    lear_sbuf       (struct str_buf *sbuf);
 #define NewStruct(type)\
    (struct type *)alloc((unsigned int) sizeof (struct type))
 
-void print_cstack (void *addr);
+void print_cstack (void *addr, void *ctx);
 char *relfile   (char *prog, char *mod);
 char *unirootfile (char *prog, char *mod);
 char *unisrcfile (char *mod);

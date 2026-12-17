@@ -1,5 +1,5 @@
 /*
- * cstack.c - print_cstack(addr), the C stack of the calling thread.
+ * cstack.c - print_cstack(addr, ctx), the C stack of the calling thread.
  *
  * segvtrap() calls it for a fault it cannot tie to a Unicon frame: in a
  * thread a library started, such as a Mesa renderer's, or after main()
@@ -14,6 +14,12 @@
  * every program, and dladdr() gives the nearest exported symbol.  Other
  * systems, MS Windows among them, get an empty print_cstack(); MSYS2's
  * clang has libunwind but no dladdr().
+ *
+ * The header line also gives the address of the instruction that
+ * faulted, read from the signal's context.  That needs no lookup in
+ * the loaded modules, so it is printed even when the walk cannot run.
+ * When that instruction is not mapped, the compiler's unwinder would
+ * fault again, and the caller is shown in its place.
  *
  * All but the innermost frame are at a return address, the instruction
  * after a call.  When the call is the last thing in its function, as a
@@ -41,6 +47,7 @@
 
 #ifdef CStackTrace
 #include <dlfcn.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -127,10 +134,73 @@ static _Unwind_Reason_Code cstack_step(struct _Unwind_Context *ctx, void *arg)
 }
 #endif                                  /* CStackUnwind */
 
-void print_cstack(void *addr)
+/*
+ * Whether n bytes at p can be read: write() fails with EFAULT, where
+ * reading them would fault.
+ */
+static int cstack_readable(void *p, size_t n)
+{
+   int fd[2], ok;
+
+   if (pipe(fd) != 0)
+      return 1;                         /* cannot tell */
+   ok = write(fd[1], p, n) == (ssize_t)n;
+   close(fd[0]);
+   close(fd[1]);
+   return ok;
+}
+
+/*
+ * The program counter at the fault, from the context the signal handler
+ * was given, and the return address of the function it is in, or of the
+ * function it was called into if that call was its last step.  Returns 0
+ * where this file does not know the context's layout.  The return
+ * address is in the link register or, on x86, on top of the stack.  A
+ * pc of 0, from a call through a null function pointer, is a real pc.
+ */
+static int cstack_fault_regs(void *ctx, void **pc, void **ret)
+{
+   ucontext_t *uc = ctx;
+   void **sp = NULL;
+   int known = 1;
+
+   *pc = *ret = NULL;
+   if (uc == NULL)
+      return 0;
+#if defined(__linux__) && defined(__x86_64__)
+   *pc = (void *)uc->uc_mcontext.gregs[REG_RIP];
+   sp = (void **)uc->uc_mcontext.gregs[REG_RSP];
+#elif defined(__linux__) && defined(__aarch64__)
+   *pc = (void *)uc->uc_mcontext.pc;
+   *ret = (void *)uc->uc_mcontext.regs[30];
+#elif defined(__linux__) && defined(__riscv)
+   *pc = (void *)uc->uc_mcontext.__gregs[REG_PC];
+   *ret = (void *)uc->uc_mcontext.__gregs[REG_RA];
+#elif defined(__FreeBSD__) && defined(__x86_64__)
+   *pc = (void *)uc->uc_mcontext.mc_rip;
+   sp = (void **)uc->uc_mcontext.mc_rsp;
+#elif defined(__FreeBSD__) && defined(__aarch64__)
+   *pc = (void *)uc->uc_mcontext.mc_gpregs.gp_elr;
+   *ret = (void *)uc->uc_mcontext.mc_gpregs.gp_lr;
+#elif defined(__APPLE__) && defined(__x86_64__)
+   *pc = (void *)uc->uc_mcontext->__ss.__rip;
+   sp = (void **)uc->uc_mcontext->__ss.__rsp;
+#elif defined(__APPLE__) && defined(__aarch64__)
+   *pc = (void *)uc->uc_mcontext->__ss.__pc;
+   *ret = (void *)uc->uc_mcontext->__ss.__lr;
+#else
+   known = 0;
+#endif
+   if (sp != NULL && cstack_readable(sp, sizeof *sp))
+      *ret = *sp;
+   return known;
+}
+
+void print_cstack(void *addr, void *ctx)
 {
    char line[512];
-   int i;
+   void *pc, *ret;
+   int i, known;
 #ifdef CStackUnwind
    int exact = 1;
    unw_context_t uc;
@@ -141,10 +211,53 @@ void print_cstack(void *addr)
    struct cstack cs;
 #endif                                  /* CStackUnwind */
 
-   cstack_put(line, snprintf(line, sizeof line,
-      "\nC stack of the faulting thread, fault address %p:\n", addr));
+   known = cstack_fault_regs(ctx, &pc, &ret);
+   if (known)
+      cstack_put(line, snprintf(line, sizeof line,
+         "\nC stack of the faulting thread, fault address %p, pc %p:\n",
+         addr, pc));
+   else
+      cstack_put(line, snprintf(line, sizeof line,
+         "\nC stack of the faulting thread, fault address %p:\n", addr));
+
+   /*
+    * Code that is not mapped, such as a module unloaded while a thread
+    * still ran in it, has no unwind data, and the compiler's unwinder
+    * then reads the instructions at pc, which faults again and ends the
+    * process.  Show the caller that the return address gives instead.
+    * libunwind checks such reads, and walks on from this handler.
+    */
+   if (known && (pc == NULL || !cstack_readable(pc, 1))) {
+      cstack_put(line, snprintf(line, sizeof line,
+         "  #0  %p (not mapped)\n", pc));
+      if (ret != NULL)
+         cstack_frame_line(1, ret, 0, NULL, 0);
+#ifdef CStackUnwind
+      known = 0;
+      cstack_put(line, snprintf(line, sizeof line,
+         "  and from the signal handler:\n"));
+#else                                   /* CStackUnwind */
+      return;
+#endif                                  /* CStackUnwind */
+      }
 
 #ifdef CStackUnwind
+   /*
+    * Start at the fault, from the signal's context, where libunwind can
+    * (from version 1.3): some systems' signal trampolines end a walk
+    * that starts in this handler.
+    */
+#if defined(UNW_VERSION) && defined(UNW_VERSION_CODE)
+#if UNW_VERSION >= UNW_VERSION_CODE(1, 3)
+#define CStackSignalFrame
+#endif
+#endif
+#ifdef CStackSignalFrame
+   if (known && unw_init_local2(&c, (unw_context_t *)ctx,
+                                UNW_INIT_SIGNAL_FRAME) == 0)
+      ;
+   else
+#endif
    if (unw_getcontext(&uc) != 0 || unw_init_local(&c, &uc) != 0)
       return;
    for (i = 0; i < CSTACK_MAX; i++) {
@@ -169,9 +282,10 @@ void print_cstack(void *addr)
 
 #else                                   /* CStackTrace */
 
-void print_cstack(void *addr)
+void print_cstack(void *addr, void *ctx)
 {
    (void)addr;
+   (void)ctx;
 }
 
 #endif                                  /* CStackTrace */

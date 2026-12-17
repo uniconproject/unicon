@@ -2002,7 +2002,7 @@ void segvtrap()
     * needs one.  Show where the thread was in C and stop here.
     */
    if (TSTATE_GET() == NULL) {
-      print_cstack(si != NULL ? si->si_addr : NULL);
+      print_cstack(si != NULL ? si->si_addr : NULL, uc);
       cstack_abort(302);
       }
 #endif                                  /* Concurrent */
@@ -2025,7 +2025,7 @@ void segvtrap()
    {
    CURTSTATE_AND_CE();
    if (pfp == NULL)
-      print_cstack(si != NULL ? si->si_addr : NULL);
+      print_cstack(si != NULL ? si->si_addr : NULL, uc);
    }
 #endif                                  /* UNIX */
 

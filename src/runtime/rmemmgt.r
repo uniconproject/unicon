@@ -639,9 +639,9 @@ void initalloc(word codesize)
    cp = BlkD(k_current, Coexpr);
 
    cp->es_tend = tend;
+   cp->es_pfp = pfp;
 
 #if !COMPILER
-   cp->es_pfp = pfp;
    cp->es_gfp = gfp;
    cp->es_efp = efp;
    cp->es_sp = sp;

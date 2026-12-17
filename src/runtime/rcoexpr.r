@@ -921,7 +921,9 @@ void *nctramp(void *arg)
 
    init_threadstate(curtstate);
    tlschain_add(curtstate, ce);
+#host #ifdef PTHREAD_CANCEL_ENABLE
    pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
+#host #endif                            /* PTHREAD_CANCEL_ENABLE */
 
    k_level = ce->tmplevel;
    if (ce->title != T_Coexpr) {

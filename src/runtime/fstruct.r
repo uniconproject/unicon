@@ -2291,8 +2291,9 @@ function{1} set(x[n])
 
       default: {
          abstract {
-            return new set(type(x)) /* ?? */
-/*            return new set(store[type(x).lst_elem]) /* should be anything */
+            /* the arguments, and the elements of those that are lists */
+            return new set(store[type(x).lst_elem] ++
+               store[store[type(x).lst_elem].lst_elem])
             }
 
          body {

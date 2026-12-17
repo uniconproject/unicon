@@ -68,10 +68,14 @@ int glue(int, dptr);
 "loadfunc(filename,funcname) - load C function dynamically."
 
 function{0,1} loadfunc(filename,funcname)
+   declare {
+      tended char *cfile;
+      tended char *cfunc;
+      }
 
-   if !cnv:C_string(filename) then
+   if !cnv:C_string(filename, cfile) then
       runerr(103, filename)
-   if !cnv:C_string(funcname) then
+   if !cnv:C_string(funcname, cfunc) then
       runerr(103, funcname)
 
    abstract {
@@ -88,11 +92,11 @@ function{0,1} loadfunc(filename,funcname)
        * Get a library handle, reusing it over successive calls.
        */
       MUTEX_LOCKID(MTX_CURFILE_HANDLE);
-      if (!handle || !curfile || strcmp(filename, curfile) != 0) {
+      if (!handle || !curfile || strcmp(cfile, curfile) != 0) {
          if (curfile)
             free((pointer)curfile);     /* free the old file name */
-         curfile = salloc(filename);    /* save the new name */
-         handle = dlopen(filename, RTLD_LAZY);  /* get the handle */
+         curfile = salloc(cfile);    /* save the new name */
+         handle = dlopen(cfile, RTLD_LAZY);  /* get the handle */
          }
 
       /*
@@ -110,11 +114,11 @@ function{0,1} loadfunc(filename,funcname)
          if (findonpath(UNICONX, path, MaxPath)) {
             int n = strlen(path);
             /* Try the "not installed" location */
-            snprintf(path+n-strlen(UNICONX), MaxPath - n, "../plugins/lib/%s", filename );
+            snprintf(path+n-strlen(UNICONX), MaxPath - n, "../plugins/lib/%s", cfile );
             handle = dlopen(path, RTLD_LAZY);   /* get the handle */
             if (!handle) {
               /* Try the "installed" location */
-              snprintf(path+n-strlen(UNICONX), MaxPath - n, "../lib/unicon/plugins/lib/%s", filename );
+              snprintf(path+n-strlen(UNICONX), MaxPath - n, "../lib/unicon/plugins/lib/%s", cfile );
               handle = dlopen(path, RTLD_LAZY); /* get the handle */
             }
             }
@@ -139,18 +143,18 @@ function{0,1} loadfunc(filename,funcname)
             }
           }
           /* Try the "not installed" location */
-          snprintf(path+n, MaxPath - n, "..\\plugins\\lib\\%s", filename );
+          snprintf(path+n, MaxPath - n, "..\\plugins\\lib\\%s", cfile );
           handle = dlopen(path, RTLD_LAZY);
           if (!handle) { /* Try the "installed" location */
             snprintf(path+n, MaxPath - n,
-                     "..\\lib\\unicon\\plugins\\lib\\%s", filename );
+                     "..\\lib\\unicon\\plugins\\lib\\%s", cfile );
             handle = dlopen(path, RTLD_LAZY);
             if (!handle) { /* Repeat the whole process with .dll instead of .so */
-              int ext = strlen(filename);
+              int ext = strlen(cfile);
               if ((ext > 3)
-                  && (filename[--ext] == 'o')
-                  && (filename[--ext] == 's')
-                  && (filename[--ext] == '.')) {
+                  && (cfile[--ext] == 'o')
+                  && (cfile[--ext] == 's')
+                  && (cfile[--ext] == '.')) {
                 char dllname[ext+5];    /* the stem, "dll" and the NUL */
                 /*
                  * gcc is clever enough to warn
@@ -165,7 +169,7 @@ function{0,1} loadfunc(filename,funcname)
                  * Because #pragma ... doesn't suppress the warning
                  */
 _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
-                strncpy(dllname, filename, ext+1);
+                strncpy(dllname, cfile, ext+1);
 #pragma GCC diagnostic pop
                 dllname[ext+1] = 'd'; dllname[ext+2] = 'l'; dllname[ext+3] = 'l';
                 dllname[ext+4] = '\0';
@@ -234,16 +238,16 @@ _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
        * Load the function.  Diagnose both library and function errors here.
        */
       if (handle) {
-         func = (int (*)())dlsym(handle, funcname);
+         func = (int (*)())dlsym(handle, cfunc);
          if (!func) {
             /*
              * If no function, try again by prepending an underscore.
              * (for OpenBSD and similar systems.)
              */
-            funcname2 = malloc(strlen(funcname) + 2);
+            funcname2 = malloc(strlen(cfunc) + 2);
             if (funcname2) {
                *funcname2 = '_';
-               strcpy(funcname2 + 1, funcname);
+               strcpy(funcname2 + 1, cfunc);
                func = (int (*)())dlsym(handle, funcname2);
                free(funcname2);
                }
@@ -252,14 +256,14 @@ _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
       if (!handle || !func) {
 #if COMPILER && NT
          fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): dl error\n",
-            filename, funcname);
+            cfile, cfunc);
 #else                                           /* COMPILER && NT */
          if (!handle) {
            fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): cannot open file\n",
-                   filename, funcname);
+                   cfile, cfunc);
          } else {
            fprintf(stderr, "\nloadfunc(\"%s\",\"%s\"): %s\n",
-                   filename, funcname, dlerror());
+                   cfile, cfunc, dlerror());
          }
 #endif                                          /* COMPILER && NT*/
          MUTEX_UNLOCKID(MTX_CURFILE_HANDLE);
@@ -269,7 +273,7 @@ _Pragma("GCC diagnostic ignored \"-Wstringop-overflow=0\"");
       /*
        * Build and return a proc descriptor.
        */
-      if (!makefunc(&result, funcname, func))
+      if (!makefunc(&result, cfunc, func))
          runerr(305);
       return result;
       }

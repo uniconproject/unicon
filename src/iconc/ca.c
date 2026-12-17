@@ -1056,14 +1056,15 @@ read_caf_name(void)
    caf = alloc(sizeof(struct caf));
    for (p=buf_; *p && *p != ':'; p++)
       ;
-   for(q=++p; *q && *q != ' '; q++)
+   /* a tab ends the file name, which may hold spaces */
+   for(q=++p; *q && *q != '\t'; q++)
       ;
    len = q - p;
    caf->fname = alloc(sizeof(char) * (len + 1));
    strncpy(caf->fname, p, len);
    caf->fname[len] = 0;
    /* read a caf's alias */
-   while (*q == ' ')
+   while (*q == '\t')
       q++;
    len = strlen(q);
    caf->alias = alloc(sizeof(char) * (len + 1));

@@ -259,7 +259,8 @@ procedure ca_write(fname, firstperi)
    write(f, "firstperi:", firstperi, "-iconc")
    every k := key(uftbl) do {
       uf := uftbl[k]
-      write(f, "file:", uf.tmpnm, "-iconc ", k)
+      # a tab ends the file name, which may hold spaces
+      write(f, "file:", uf.tmpnm, "-iconc\t", k)
       if (/uf.pkg | (*uf.pkg = 0)) then
          s := "dflt"
       else

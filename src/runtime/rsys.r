@@ -848,6 +848,34 @@ FILE *mstmpfile()
 }
 #endif                                  /* NT */
 
+#host #ifdef __ANDROID__
+/*
+ * Android's tmpfile() uses a directory that apps cannot write to.
+ * Create the file in $TMPDIR and unlink it at once.
+ */
+FILE *mstmpfile()
+{
+   char *dir, *temp;
+   int fd;
+   FILE *f;
+
+   if ((dir = getenv("TMPDIR")) == NULL || *dir == '\0')
+      dir = "/data/local/tmp";
+   if ((temp = malloc(strlen(dir) + sizeof("/uniXXXXXX"))) == NULL)
+      return NULL;
+   sprintf(temp, "%s/uniXXXXXX", dir);
+   if ((fd = mkstemp(temp)) == -1) {
+      free(temp);
+      return NULL;
+      }
+   unlink(temp);
+   free(temp);
+   if ((f = fdopen(fd, "w+b")) == NULL)
+      close(fd);
+   return f;
+}
+#host #endif                            /* __ANDROID__ */
+
 // FIXME: This is no longer needed on Windows with recent APIs
 #ifdef DROPNTGCC
 /* libc replacement functions for win32.

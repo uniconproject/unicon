@@ -793,7 +793,7 @@ procedure unicon(argv)
          cmd := selecticont()
          if &features=="MS Windows NT" & &features=="console window" then{
             wilog := tempname("uni",".tmp",,)
-            cmd ||:= " -l "|| wilog
+            cmd ||:= " -l "|| quotes(wilog)
             }
          cmd ||:= " -c "||icontopt||" -O "|| quotes(yyfilename) ||" "
          if \dbname then
@@ -822,7 +822,7 @@ procedure unicon(argv)
          if /yydbg then
             close(yyout)
          if (rv = errors = 0) & (not (*\parsingErrors > 0)) & /parseonly then {
-             rv := mysystem(cmd || tmpname)
+             rv := mysystem(cmd || quotes(tmpname))
              if rv ~=== 0 then yynerrs +:= 1
              if &features=="MS Windows NT" & &features=="console window" then {
                 # copy icont log to our console
@@ -967,12 +967,10 @@ procedure unicon(argv)
       if \iconc_perifile_idx then {
          mw_tmpname := tempname("uni",,, 5)
          ca_write(mw_tmpname, tmpfnames[iconc_perifile_idx])
-         cmd ||:= " -A " || mw_tmpname || " "
+         cmd ||:= " -A " || quotes(mw_tmpname) || " "
          }
-      every k := 1 to *tmpfnames do {
-         cmd ||:= tmpfnames[k]
-         cmd ||:= "-iconc "
-         }
+      every k := 1 to *tmpfnames do
+         cmd ||:= quotes(tmpfnames[k] || "-iconc") || " "
 
       rv := mysystem(cmd)
 
@@ -1000,7 +998,7 @@ procedure unicon(argv)
       (not (*\parsingErrors > 0)) & (not find("-E", icontopt)) then {
       cmd := selecticont()
       if &features=="MS Windows NT" & &features=="console window" then
-         cmd ||:= " -l "|| (wilog := tempname("uni",".tmp",,))
+         cmd ||:= " -l "|| quotes(wilog := tempname("uni",".tmp",,))
       cmd ||:= " "
       if \exename then cmd ||:= exename
       cmd ||:= ilinkopt

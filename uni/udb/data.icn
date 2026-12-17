@@ -6,6 +6,7 @@
 
 link exparser
 link io
+link shquote
 $include "evdefs.icn"
 $include "defaults.icn"
 
@@ -648,7 +649,7 @@ method cmdEval(cmd)
 end
 
 method evaluate(expr)
-   local sfile, sc, level, CMonitored, vars := table(), idents, links := set(), imports := set()
+   local sfile, sc, level, CMonitored, vars := table(), idents, links := set(), imports := set(), q
 
    CMonitored := DState.coState.target.val
    level := DState.coState.target.curr_frame
@@ -700,7 +701,9 @@ method evaluate(expr)
    # system("cat "||sfileName||".icn")
    # write()
 
-   sc :=  system("unicon -s "||sfileName||" -o "||sfileName)
+   q := if &features == "MS Windows NT" then "\"" || sfileName || "\""
+        else shquote(sfileName)
+   sc :=  system("unicon -s "||q||" -o "||q)
 
    if sc = 0 then {
       coex := load(sfileName)
@@ -718,7 +721,8 @@ method evaluate(expr)
       evalResult["error"] := \resTable["error"]
    }
 
-   system("rm -f "||sfileName||".icn "||sfileName)
+   remove(sfileName||".icn")
+   remove(sfileName)
 
    return \evalResult
 

@@ -7947,7 +7947,8 @@ void run_pending_traps(void)
  * (_IO_IN_BACKUP) means ungetc() bytes are being read and the main
  * buffer may hold more; on the BSDs and macOS, _ub holds ungetc() bytes
  * while _ur keeps what is left of the buffer.  musl and Haiku have
- * __freadahead(), which counts ungetc() bytes too.
+ * __freadahead(), which counts ungetc() bytes too.  Android has it from
+ * API level 34; a weak reference uses it where the device has it.
  */
 #passthru #if defined(__GLIBC__)
 #passthru #define StdioUnread(fp) ((fp)->_IO_read_ptr < (fp)->_IO_read_end || ((fp)->_flags & 0x100))
@@ -7956,6 +7957,9 @@ void run_pending_traps(void)
 #passthru #elif defined(HAVE___FREADAHEAD)
 #passthru size_t __freadahead(FILE *);
 #passthru #define StdioUnread(fp) (__freadahead(fp) > 0)
+#passthru #elif defined(__ANDROID__)
+#passthru size_t __freadahead(FILE *) __attribute__((weak));
+#passthru #define StdioUnread(fp) (!__freadahead || __freadahead(fp) > 0)
 #passthru #else
 #passthru #define StdioUnread(fp) 1
 #passthru #endif

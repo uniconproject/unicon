@@ -49,6 +49,10 @@ struct _IO_FILE {
 };
 #endif                                  /* __HAIKU__ */
 
+#ifdef __ANDROID__
+size_t __freadahead(FILE *) __attribute__((weak));
+#endif                                  /* __ANDROID__ */
+
 int fpoll(int argc, descriptor *argv)	/*: await data from file */
    {
    FILE *f;
@@ -79,6 +83,11 @@ int fpoll(int argc, descriptor *argv)	/*: await data from file */
 #ifdef __MUSL__
       /*FIXME: this is always defined */
       /* insert your implementation here */
+#elif defined(__ANDROID__)
+   /* FILE is opaque in Android's C library; __freadahead() exists from
+    * API level 34, and a weak reference uses it where the device has it */
+   if (__freadahead && __freadahead(f) > 0)
+      RetArg(1);
 #elif __linux
    if (f->_IO_read_ptr < f->_IO_read_end)
       RetArg(1);

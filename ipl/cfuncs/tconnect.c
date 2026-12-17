@@ -89,7 +89,6 @@ int tconnect(int argc, descriptor *argv)	/*: connect to TCP socket */
           h->h_length < (int)sizeof(struct in_addr))
          Fail;
       memcpy(&sin.sin_addr, h->h_addr, sizeof(struct in_addr));
-      endhostent();
       }
 
    /* create socket and connect */

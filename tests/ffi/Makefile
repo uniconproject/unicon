@@ -31,7 +31,8 @@ endif
 # On Windows, C in $C reaches the runtime only through icall.c's table,
 # which has no IListVal or RListVal yet (cinline), and cerrors runs the
 # translator through sh; fficbthread starts a POSIX thread in C.
-WINSKIP=cinline cerrors fficbthread
+# cmkarray and ctraverse call runtime functions that the table lacks.
+WINSKIP=cinline cerrors fficbthread cmkarray ctraverse
 
 # cplusplus is C++ in $C, translated with CC set to the C++ compiler:
 # the system's c++ unless CXX is given (make's own default is g++).
@@ -48,6 +49,8 @@ ifneq ($(shell $(UC) -features | grep "^CCompiler gcc"),)
 SKIP+=cplusplus
 endif
 endif
+# cmkarray needs collections while C makes a list.
+cmkarray: TEST_ENV := BLKSIZE=60000
 cplusplus: override UC := CC="$(CXX)" $(UC)
 
 ifeq ($(shell $(UC) -features | grep -o "concurrent threads"),)

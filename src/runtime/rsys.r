@@ -512,6 +512,27 @@ void iconhost(char *hostname)
 
    }
 
+#if NT
+/*
+ * True when fd is a regular file.  where() resyncs ftell() after a
+ * read by seeking, and that seek is only valid on a disk file.
+ * On a pipe ftell() and fseek() succeed, but fseek() discards the
+ * stdio buffer.  fread() of a large count fills that buffer past the
+ * bytes it has returned, so the seek drops them and a later read is
+ * short by however much was waiting in the pipe.
+ */
+static int nt_disk_file(FILE *fd)
+{
+   HANDLE h = (HANDLE)_get_osfhandle(_fileno(fd));
+   DWORD t;
+
+   if (h == INVALID_HANDLE_VALUE || h == (HANDLE)-1)
+      return 0;
+   t = GetFileType(h) & ~FILE_TYPE_REMOTE;
+   return t == FILE_TYPE_DISK;
+}
+#endif                                  /* NT */
+
 /*
  * Read a long string in shorter parts. (Standard read may not handle
  *  long strings.)
@@ -525,9 +546,15 @@ word longread(char *s, int width,  word len, FILE *fd)
 #if NT
    /*
     * Under NT, ftell() used in Icon where() returns bad answers
-    * after a wlongread().  We work around it here by fseeking after fread.
+    * after fread().  Seeking to the spot just read puts a regular
+    * file back where where() expects it.  See nt_disk_file().
     */
-   word pos = ftell(fd);
+   word pos = 0;
+   int sync_pos = 0;
+   if (nt_disk_file(fd)) {
+      sync_pos = 1;
+      pos = ftell(fd);
+      }
 #endif                                  /* NT */
 
 #if defined(XWindows) || defined(SDLGraphics)
@@ -548,7 +575,8 @@ word longread(char *s, int width,  word len, FILE *fd)
          }
       if (n <= 0) {
 #if NT
-         fseek(fd, pos + tally, SEEK_SET);
+         if (sync_pos)
+            fseek(fd, pos + tally, SEEK_SET);
 #endif                                  /* NT */
          return tally;
          }
@@ -557,7 +585,8 @@ word longread(char *s, int width,  word len, FILE *fd)
       len -= n;
       }
 #if NT
-   fseek(fd, pos + tally, SEEK_SET);
+   if (sync_pos)
+      fseek(fd, pos + tally, SEEK_SET);
 #endif                                  /* NT */
    return tally;
    }

@@ -1,0 +1,91 @@
+#
+# msgchunk.icn -- HTTP/1.1 replies in an HTTP messaging file: the
+# request asks to close the connection after one reply, a chunked body
+# reads as one body with read() and reads(), a reply with no length
+# ends when the server closes, a Content-Length ends the body while the
+# connection stays open, interim 1xx replies are skipped, and HEAD, 204
+# and 304 replies have no body.
+#
+# One process plays both sides: the request is written when open()
+# returns, so a listener can take it before the client asks for the
+# reply.
+#
+
+global port, hold
+
+procedure main()
+   local chunked, pad, i
+   port := 5431
+   # "line one\ntwo\r\nthree\n" in chunks that split lines and a CRLF
+   chunked := "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" ||
+      chunk("line") || chunk(" one\ntwo\r", ";ext=1") || chunk("\nthre") ||
+      chunk("e\n") || "0\r\nTrailer: x\r\n\r\n"
+
+   ask("read", chunked, "read")
+   ask("reads", chunked, "reads")
+   ask("reads 3", chunked, "reads3")
+   ask("no length", "HTTP/1.1 200 OK\r\n\r\nline one\nline two\n", "read")
+   ask("cut short", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" ||
+       "10\r\nonly part", "reads")
+   ask("headers", "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", "read",
+       "User-Agent: test", "Connection: keep-alive")
+
+   # the server keeps these connections open until the client is done
+   hold := 1
+   ask("length", "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n" ||
+       "line one\nnot body", "read", "Connection: keep-alive")
+   ask("length reads", "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n" ||
+       "line one\ntwo and more", "reads3", "Connection: keep-alive")
+   ask("interim", "HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\n" ||
+       "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc", "reads")
+   ask("204", "HTTP/1.1 204 No Content\r\n\r\n", "reads")
+   ask("HEAD", "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n", "reads",
+       "method=HEAD")
+   hold := &null
+
+   # header lines past what the client keeps still frame the body
+   pad := ""
+   every i := 1 to 120 do pad ||:= "X-Pad-" || i || ": " || repl("a", 90) || "\r\n"
+   ask("long header", "HTTP/1.1 200 OK\r\n" || pad ||
+       "Transfer-Encoding: gzip, chunked\r\n\r\n" || chunk("body\n") ||
+       "0\r\n\r\n", "reads")
+   ask("not chunked", "HTTP/1.1 200 OK\r\nTransfer-Encoding: xchunked\r\n" ||
+       "\r\n5\r\nhello\r\n", "reads")
+end
+
+# chunk -- s as one chunk of a chunked body, with extensions ext
+procedure chunk(s, ext)
+   return "0123456789abcdef"[*s + 1] || (\ext | "") || "\r\n" || s || "\r\n"
+end
+
+# ask -- send a GET, show the request headers the server got, send
+# reply and show how the client reads it.
+procedure ask(what, reply, how, attrs[])
+   local l, c, f, s
+
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   f := open!(["http://127.0.0.1:" || port || "/x", "m"] ||| attrs) |
+      stop(what, ": open: ", &errortext)
+   *select(l, 5000) > 0 | stop(what, ": no connection")
+   c := l
+   write(what, ": ", trim(read(c), '\r'))
+   while s := trim(read(c), '\r') do {
+      if s == "" then break
+      if s ? ="User-Agent: Unicon Messaging/" then
+         write("   header User-Agent: (default)")
+      else if s ? (="Connection" | ="User-Agent") then
+         write("   header ", s)
+      }
+   writes(c, reply)
+   if /hold then close(c)
+
+   write("   reply ", f["Status-Code"])
+   case how of {
+      "read":   while write("   read ", image(read(f)))
+      "reads":  while write("   reads ", image(reads(f, 1000)))
+      "reads3": while write("   reads ", image(reads(f, 3)))
+      }
+   close(f)
+   if \hold then close(c)
+   port +:= 1
+end

@@ -1,0 +1,62 @@
+#
+# msgpost.icn -- the request method of an HTTP messaging file: GET by
+# default, POST for a form, PUT for any other Content-Type, and the
+# method a method= attribute names.
+#
+# One process plays both sides: the request is written when open()
+# returns, so a listener can take it before the client asks for the
+# reply.
+#
+
+global port
+
+procedure main()
+   local body
+   port := 5411
+   body := "{\"q\":\"hi\"}"
+   ask("default", &null)
+   ask("form", body, "Content-Type: application/x-www-form-urlencoded")
+   ask("json", body, "Content-Type: application/json")
+   ask("method=POST", body, "method=POST", "Content-Type: application/json")
+   ask("method=post", body, "Content-Type: application/json", "method=post")
+   ask("method=PUT", body, "method=PUT")
+   ask("method=HEAD", &null, "method=HEAD")
+   &error := 1
+   if open("http://127.0.0.1:" || port || "/x", "m", "method=FETCH") then
+      write("method=FETCH: opened")
+   else
+      write("method=FETCH: ", &errornumber, " ", &errortext)
+end
+
+# ask -- send a request with the given attributes and body, and show
+# the request line, the headers the server got and the body, then the
+# reply as the client sees it.
+procedure ask(what, body, attrs[])
+   local l, c, f, s, len, got
+
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   if \body then put(attrs, "Content-Length: " || *body)
+   f := open!(["http://127.0.0.1:" || port || "/x", "m"] ||| attrs) |
+      stop(what, ": open: ", &errortext)
+   writes(f, \body)
+   *select(l, 5000) > 0 | stop(what, ": no connection")
+   c := l
+   write(what, ": ", trim(read(c), '\r'))
+   len := 0
+   while s := trim(read(c), '\r') do {
+      if s == "" then break
+      s ? if ="Content-Length: " then len := integer(tab(0))
+      if s ? (="Content-Type" | ="method" | ="Method") then
+         write("   header ", s)
+      }
+   got := ""
+   while *got < len do got ||:= reads(c, len - *got)
+   if *got > 0 then write("   body ", image(got))
+   writes(c, "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok")
+   close(c)
+
+   write("   reply ", f["Status-Code"], " ", image(read(f)) | "none")
+   close(f)
+   port +:= 1
+end

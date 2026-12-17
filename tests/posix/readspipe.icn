@@ -1,0 +1,26 @@
+#
+# readspipe.icn -- reads() of 64K bytes or more, and reads(f, -1), from
+# &input when it is a pipe, which has no size to cap the read at.
+#
+procedure main(args)
+   local s, n, p
+   case args[1] of {
+      "child": {
+         n := 0
+         while s := reads(&input, 100000) do n +:= *s
+         write("child read ", n, " bytes")
+         return
+         }
+      "whole": {
+         s := reads(&input, -1) | ""
+         write("reads(-1) read ", *s, " bytes")
+         if reads(&input, -1) then write("reads(-1) read past the end")
+         return
+         }
+      }
+   every s := "child" | "whole" do {
+      p := open(&progname || " " || s, "pw") | stop("pipe: ", &errortext)
+      writes(p, repl("abcdefghij", 20000))
+      close(p)
+      }
+end

@@ -1,0 +1,28 @@
+#
+# A collection can reach the co-expression of a thread that has ended.
+# Its tended descriptors were on the thread's own C stack, which is gone.
+#
+procedure churn(n)
+   local i, L
+   every i := 1 to 3000 do L := list(20, i)
+   return n
+end
+
+procedure collector(n)
+   local a, i, j
+   every i := 1 to 300 do {
+      a := list(200, 0)
+      every a[j := 1 to 200] := ?1000
+      if i % 50 = 0 then collect()
+      }
+   return n
+end
+
+procedure main()
+   local T, t, i
+   T := []
+   put(T, thread churn(1 to 4))         # one thread, four results
+   every i := 5 to 6 do put(T, thread collector(i))
+   every t := !T do wait(t)
+   write("all ", *T, " threads done")
+end

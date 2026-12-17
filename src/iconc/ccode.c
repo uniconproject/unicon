@@ -1500,10 +1500,13 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
           * Allocate work area of temporary variables for sectioning.
           */
          lifetm_ary = alc_lftm(3, NULL);
+         /*
+          * x and i must outlive a generator to their right.
+          */
          lifetm_ary[0].cur_status = Tree2(n)->postn;
-         lifetm_ary[0].lifetime = n->intrnl_lftm;
+         lifetm_ary[0].lifetime = max_lftm(n->intrnl_lftm, Tree2(n)->lifetime);
          lifetm_ary[1].cur_status = Tree3(n)->postn;
-         lifetm_ary[1].lifetime = n->intrnl_lftm;
+         lifetm_ary[1].lifetime = max_lftm(n->intrnl_lftm, Tree3(n)->lifetime);
          lifetm_ary[2].cur_status = n->postn;
          lifetm_ary[2].lifetime = n->intrnl_lftm;
          tmp_indx = alc_tmp(3, lifetm_ary);

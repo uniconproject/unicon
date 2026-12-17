@@ -1,0 +1,15 @@
+# s[i:j] near the start of a long Arabic string.
+$include "common.icn"
+
+procedure main(argv)
+   local n, s, sink, t0
+   n := iters(argv, 10000000)
+   s := arabic(400)
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      sink +:= *s[10:30]
+   report_elapsed("slice", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

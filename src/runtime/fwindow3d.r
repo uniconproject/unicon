@@ -415,7 +415,7 @@ function{1} Eye(argv[argc])
               wc->eyediry, wc->eyedirz, wc->eyeupx, wc->eyeupy, wc->eyeupz);
       len = strlen(abuf);
       StrLoc(result) = alcstr(abuf, len);
-      StrLen(result) = len;
+      SetStrLen(result, len);
       return result;
       }
 end

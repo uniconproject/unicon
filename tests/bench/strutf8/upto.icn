@@ -1,0 +1,16 @@
+# upto() of the Arabic letters across a long Arabic string.
+$include "common.icn"
+
+procedure main(argv)
+   local n, s, c, sink, t0
+   n := iters(argv, 1000)
+   s := arabic(400)
+   c := letters()
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      every sink +:= upto(c, s)
+   report_elapsed("upto", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

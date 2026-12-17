@@ -370,7 +370,7 @@ int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result)
    if ((StrLoc(*result) = alcstr(NULL, msglen)) == NULL) {
       return -2;
       }
-   StrLen(*result) = 0;
+   SetStrLen(*result, 0);
 
    req.type = RETR;
    mf->resp = tp_sendreq(mf->tp, &req);
@@ -386,7 +386,7 @@ int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result)
    if (n < 0 || (msglen > 0 && n != msglen)) {
       return -1;
       }
-   StrLen(*result) = n;
+   SetStrLen(*result, n);
 
    /* The message ends at a line of a single dot.  EOF is not that line. */
    do {

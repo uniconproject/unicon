@@ -118,7 +118,7 @@ void cset_init(FILE *f, unsigned short *bv)
    for (j = 0; j < BVectSize; ++j)
       for (n = bv[j]; n != 0; n >>= 1)
          size += n & 1;
-   fprintf(f, "{T_Cset, %d,\n", size);
+   fprintf(f, "{CsetHdr(%d),\n", size);
    fprintf(f, "   cset_display(0x%x", bv[0]);
    for (j = 1; j < BVectSize; ++j)
       fprintf(f, ",0x%x", bv[j]);
@@ -178,3 +178,79 @@ int prt_i_str(FILE *f, char *s, int len)
       }
    return n_chars;
    }
+
+#ifdef UniconUnicode
+/*
+ * lit_bytes - the bytes of a string or cset literal's image, with its
+ *  escapes resolved; *lenp gets their number.
+ */
+unsigned char *lit_bytes(char *image, int len, int *lenp)
+   {
+   unsigned char *b, *p;
+   int c;
+
+   b = p = (unsigned char *)alloc((unsigned int)len + 1);
+   while (len-- > 0) {
+      c = (unsigned char)*image++;
+      if (c == '\\')
+         c = escape(&image, &len);
+      *p++ = (unsigned char)c;
+      }
+   *lenp = (int)(p - b);
+   return b;
+   }
+
+/*
+ * utf8_lit_width - length of the well-formed UTF-8 sequence at p (n
+ *  bytes left), or 1 if there is none there. This is icont's rule for
+ *  cset literals.
+ */
+int utf8_lit_width(unsigned char *p, int n)
+   {
+   unsigned char c = p[0];
+   int w, k;
+
+   if (c < 0xC2 || c > 0xF4)
+      return 1;
+   w = c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+   if (n < w)
+      return 1;
+   for (k = 1; k < w; k++)
+      if ((p[k] & 0xC0) != 0x80)
+         return 1;
+   if ((c == 0xE0 && p[1] < 0xA0) ||    /* overlong */
+       (c == 0xED && p[1] > 0x9F) ||    /* surrogate */
+       (c == 0xF0 && p[1] < 0x90) ||    /* overlong */
+       (c == 0xF4 && p[1] > 0x8F))      /* above U+10FFFF */
+      return 1;
+   return w;
+   }
+
+/*
+ * utf8_lit_count - number of characters in n bytes, counted as the
+ *  runtime counts a tagged string: a sequence with a valid lead byte
+ *  and enough continuation bytes is one character, any other byte is
+ *  one character.
+ */
+long utf8_lit_count(unsigned char *s, int n)
+   {
+   long ncps = 0;
+   int w, k;
+
+   while (n > 0) {
+      w = (s[0] & 0x80) == 0 ? 1 : (s[0] & 0xE0) == 0xC0 ? 2 :
+          (s[0] & 0xF0) == 0xE0 ? 3 : (s[0] & 0xF8) == 0xF0 ? 4 : 1;
+      if (w > n)
+         w = 1;
+      for (k = 1; k < w; k++)
+         if ((s[k] & 0xC0) != 0x80) {
+            w = 1;
+            break;
+            }
+      s += w;
+      n -= w;
+      ncps++;
+      }
+   return ncps;
+   }
+#endif                                  /* UniconUnicode */

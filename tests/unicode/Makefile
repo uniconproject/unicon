@@ -1,0 +1,43 @@
+#
+# Unicode / uniqual string tests (UniconUnicode)
+#
+
+srcdir ?= .
+
+include $(srcdir)/../Makedefs
+
+UNICODTST = size subsc subsc_loop concat convert scan section bang many match find \
+	reverse strfuncs scanfns file_i socket_i pipe_i ascii_basic ascii_ops languages \
+	malformed edges cset_lit cset_conv cset_ops cset_scan cset_cmp cset_gc cset_compl bytelits bytes \
+	poscache patterns
+
+UCFEAT := $(shell $(UC) -features 2>/dev/null)
+
+# Compiled with iconc, display() needs -fd, which the tests do not use.
+CSKIP=cset_compl
+
+# A build without --enable-unicode: skip the suite.
+ifeq ($(findstring Unicode,$(UCFEAT)),)
+TARGETS = skip
+skip:
+	@echo ""
+	@echo "Unicode is not available in this build."
+	@echo "SKIP: unicode tests"
+else
+TARGETS = $(UNICODTST)
+endif
+
+# bytelits is translated with -b, so its literals stay bytes.
+bytelits: UFLAGS += -b
+
+SKIP=
+IGNORE=
+WINSKIP=
+ifeq ($(TOS),Windows)
+# socket_i uses fork() like tests/posix/tcp; pipe_i runs cat.
+WINSKIP=socket_i pipe_i
+endif
+
+Test: DoTest
+
+include $(srcdir)/../Makefile.test

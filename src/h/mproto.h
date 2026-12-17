@@ -38,6 +38,11 @@ void    ppecho          (void);
 int     ppinit          (char *fname, char *inclpath, int m4flag);
 extern int pp_plainname;                /* ppinit: main file by name alone */
 int     prt_i_str       (FILE *f, char *s, int len);
+#ifdef UniconUnicode
+unsigned char *lit_bytes (char *image, int len, int *lenp);
+int     utf8_lit_width  (unsigned char *p, int n);
+long    utf8_lit_count  (unsigned char *s, int n);
+#endif                                  /* UniconUnicode */
 int     redirerr        (char *p);
 char    *salloc         (char *s);
 int     smatch          (char *s,char *t);

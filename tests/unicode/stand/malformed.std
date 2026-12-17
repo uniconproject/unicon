@@ -1,0 +1,38 @@
+cut at end: *s=2 bytes="\xc3\xa9\xe2"
+   !s: "\xc3\xa9" "\xe2" 
+   s[-1]="\xe2" s[2:0]="\xe2"
+   reverse="\xe2\xc3\xa9"
+   move(1): "\xc3\xa9" "\xe2" 
+   ?s ok: yes
+cut by unicode(): *s=2 bytes="\xc3\xa9\xe2"
+   !s: "\xc3\xa9" "\xe2" 
+   s[-1]="\xe2" s[2:0]="\xe2"
+   reverse="\xe2\xc3\xa9"
+   move(1): "\xc3\xa9" "\xe2" 
+   ?s ok: yes
+cut by concat: *s=2 bytes="\xc3\xa9\xe2"
+   !s: "\xc3\xa9" "\xe2" 
+   s[-1]="\xe2" s[2:0]="\xe2"
+   reverse="\xe2\xc3\xa9"
+   move(1): "\xc3\xa9" "\xe2" 
+   ?s ok: yes
+bad continuation: *s=3 bytes="\xc3\xa9\xf0A"
+   !s: "\xc3\xa9" "\xf0" "A" 
+   s[-1]="A" s[2:0]="\xf0A"
+   reverse="A\xf0\xc3\xa9"
+   move(1): "\xc3\xa9" "\xf0" "A" 
+   ?s ok: yes
+cut by assignment: *s=4 bytes="\xc3\xa9xy\xe2"
+   !s: "\xc3\xa9" "x" "y" "\xe2" 
+   s[-1]="\xe2" s[2:0]="xy\xe2"
+   reverse="\xe2yx\xc3\xa9"
+   move(1): "\xc3\xa9" "x" "y" "\xe2" 
+   ?s ok: yes
+find in cut: 2
+many in cut: 3
+match in cut: 3
+raw || tagged: *z=2 last="\xc3\xbc"
+rescanned: *z=2
+split sequence: *z=1
+find across collections: 2000
+!s across collections: same

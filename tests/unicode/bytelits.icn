@@ -1,0 +1,22 @@
+#
+# Literals translated with -b (see Makefile) stay byte strings and
+# byte csets in the Unicode build; unicode() still gives the text view.
+#
+procedure main()
+   local s, c, t
+
+   s := "سلام"
+   write(*s)                    # 8 bytes
+   write(type(s))                # still a string
+   write(*unicode(s))           # 4 letters
+   write(s[1:3])                # the first letter is two bytes
+
+   c := 'سلام'
+   write(*c)                    # 6 distinct bytes
+   write(*cset(unicode(s)))     # 4 codepoints
+   write(any(c, "م"))           # byte test: lead byte, position 2
+
+   t := s || unicode(" عليكم")  # a tagged operand tags the result
+   write(*t)                    # 4 + 6 characters
+   write(t)
+end

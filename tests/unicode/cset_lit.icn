@@ -1,0 +1,30 @@
+# Cset literals in the Unicode build: a literal holding a well-formed
+# multi-byte UTF-8 sequence is read by codepoint and tagged; any other
+# literal is a byte cset, exactly as before.
+
+procedure show(label, c)
+   write(label, ": ", *c, " ", image(c))
+   return
+end
+
+procedure main()
+   # byte csets: unchanged
+   show("ascii", 'hello')
+   show("empty", '')
+   show("latin1 escapes", '\xe9\xff')
+   show("lone lead", '\xc3')
+   show("overlong", '\xc0\xaf')
+   show("surrogate", '\xed\xa0\x80')
+   write("lcase: ", image(&lcase), " ", *&lcase)
+
+   # codepoint csets
+   show("e acute", 'é')
+   show("escaped e acute", '\xc3\xa9')
+   show("cyrillic", 'привет')
+   show("mixed", 'aé✓😀')
+   show("stray byte", 'é\xff')
+   show("dup", 'шшшш')
+   show("range", 'абвгдеёж')
+   write("same members: ", if 'éa' === cset("aé") then "yes" else "no")
+   write("escaped equal: ", if 'é' === '\xc3\xa9' then "yes" else "no")
+end

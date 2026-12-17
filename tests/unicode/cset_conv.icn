@@ -1,0 +1,44 @@
+# Converting tagged csets: *c, !c, ?c, string(c), image(c), unicode(c)
+# and cset(s) of a tagged string all go by codepoint.
+
+procedure main()
+   local c, s, x, ok
+
+   c := cset("héllo wörld ✓")
+   write("size: ", *c)
+   write("string: ", string(c), " (", *string(c), ")")
+   write("image: ", image(c))
+   writes("bang:")
+   every writes(" ", !c)
+   write()
+
+   ok := 1
+   every 1 to 200 do {
+      x := ?c
+      if *x ~= 1 | not member(c, x) then ok := &null
+      }
+   write("random: ", if \ok then "members" else "BAD")
+   write("random empty: ", (?cset(unicode("")) & "BAD") | "fails")
+
+   s := unicode("ééé")
+   write("cset of tagged: ", *cset(s), " ", image(cset(s)))
+   write("cset of stray byte: ", *cset("\xc3"), " ", image(cset("\xc3")))
+   # stray high bytes alone, like the event codes in evdefs.icn, stay
+   # bytes; next to a real character they are members by byte value
+   write("cset of event codes: ", image(cset("\243\245")), " ",
+         image(!cset("\243")))
+   write("stray beside text: ", image(cset("\xe9\xa3")), " ",
+         image(cset("é\xa3")))
+
+   x := unicode('abc')
+   write("unicode ascii: ", image(x), " ", *x)
+   x := unicode(cset("\xe9z"))
+   write("unicode latin1: ", image(x), " ", *x, " ", image(string(x)))
+   write("unicode keeps members: ",
+         if unicode('\xe9z') === '\xe9z' then "yes" else "no")
+   write("plain stays bytes: ", image(string('\xe9z')))
+
+   write("subscript: ", c[2], " ", image(c[-1]))
+   write("concat: ", "<" || cset("шé") || ">")
+   write("integer: ", integer(cset(unicode("7"))))
+end

@@ -639,10 +639,10 @@ void wputstr(wbp w, char *s, int len)
       while (StrLen(result) + len + j + 1 > 32700) {
          while((StrLen(result) > 0) && (StrLoc(result)[0] != '\n')) {
             StrLoc(result) ++;
-            StrLen(result) --;
+            SetStrLen(result, StrLen(result) - 1);
             }
          if (StrLen(result) > 0) {
-            StrLoc(result)++; StrLen(result)--;
+            StrLoc(result)++; SetStrLen(result, StrLen(result) - 1);
             }
          }
 
@@ -4091,7 +4091,7 @@ static void attr_errval(char *v, long n)
    memcpy(c, v, n);
    if ((p = alcstr(c, n)) != NULL) {
       StrLoc(t_errorvalue) = p;
-      StrLen(t_errorvalue) = n;
+      SetStrLen(t_errorvalue, n);
       t_have_val = 1;
       }
    free(c);
@@ -4172,14 +4172,13 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
                return Failed;
             }
          val[0] = '\0';
-         StrLen(d) = lenval;
+         SetStrLen(d, lenval);
          StrLoc(d) = mid;
          }
       else {
          strncpy(val, mid, lenval);
          val[lenval] = '\0';
-         StrLen(d) = strlen(val);
-         StrLoc(d) = val;
+         MakeStr(val, strlen(val), &d);
          }
 
       switch (a) {

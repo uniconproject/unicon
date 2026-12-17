@@ -635,6 +635,28 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 deliberate syntax error
 #endif
 
+#ifdef UniconUnicode
+/*
+ * uq_lit_count - a tagged string literal has no codepoint count yet;
+ *  count it once and write the count into its length word *lenp, so
+ *  every later push of the literal (Op_Astr) carries it and *s, s[i]
+ *  and the functions that read the count do not walk the string. Op_Str
+ *  calls it on the literal's first execution, before the rewrite to
+ *  Op_Astr publishes the word.
+ */
+static void uq_lit_count(word *lenp, unsigned char *s)
+   {
+   word uq_ncps;
+
+   if (CpCountMax > 0 && (*lenp & F_UniQual) && (*lenp & CpCountMask) == 0) {
+      uq_scan(s, *lenp & ByteLenMask, &uq_ncps);
+      if (uq_ncps > 0 && (uword)uq_ncps <= CpCountMax)
+         *lenp = (word)(((uword)*lenp & ~CpCountMask) |
+            (((uword)uq_ncps << CpCountShift) & CpCountMask));
+      }
+   }
+#endif                                  /* UniconUnicode */
+
 #ifdef Concurrent
 /*
  * What the threads build does rarely is kept out of interp(): the first
@@ -723,6 +745,9 @@ static void rel_to_abs(inst at, int op)
          else
 #endif                                  /* MultiProgram */
             opnd = (word)strcons + GetWord;
+#ifdef UniconUnicode
+         uq_lit_count(&ripc.opnd[-2], (unsigned char *)opnd);
+#endif                                  /* UniconUnicode */
          PutInstr(aop, opnd, 2);
          break;
 
@@ -1143,7 +1168,7 @@ int interp_x(int fsig,dptr cargp)
             if (curpstate->signal > 0) {
                struct descrip val;
                StrLoc(val) = si_i2s(signalnames, curpstate->signal);
-               StrLen(val) = strlen(StrLoc(val));
+               SetStrLen(val, strlen(StrLoc(val)));
                InterpEVValD(&val,E_Signal);
                curpstate->signal = 0;
                }
@@ -1423,6 +1448,18 @@ L_areal:
 #endif                                  /* MultiProgram */
           opnd = (word)strcons + GetWord;
 
+            /*
+             * Unicode: icont (uniquallen(), lcode.c) encodes F_UniQual
+             * into this literal's length word, so the tag needs no scan
+             * here, and an untagged (ASCII) literal costs nothing extra.
+             * A tagged literal has no codepoint count yet; uq_lit_count
+             * counts it once, on this first execution, before the
+             * rewrite to Op_Astr.
+             */
+#ifdef UniconUnicode
+            uq_lit_count(&ripc.opnd[-2], (unsigned char *)opnd);
+            *rsp = ripc.opnd[-2];
+#endif                                  /* UniconUnicode */
             PutWord(opnd);
             PushAVal(opnd);
             InterpEVValD((dptr)(rsp-1), e_literal);
@@ -3273,8 +3310,7 @@ void actparent(int event)
    struct progstate *parent = curpstate->parent;
 
    curpstate->eventcount.vword.integr++;
-   StrLen(parent->eventcode) = 1;
-   StrLoc(parent->eventcode) = (char *)&allchars[FromAscii(event)&0xFF];
+   MakeStr((char *)&allchars[FromAscii(event)&0xFF], 1, &parent->eventcode);
    mt_activate(&(parent->eventcode), NULL,
                (struct b_coexpr *)curpstate->parent->Mainhead);
    }

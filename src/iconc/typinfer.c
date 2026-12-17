@@ -2672,7 +2672,9 @@ static void infer_nd(nodeptr n)
           *  otherwise do inference on general invocation.
           */
          if (Tree1(n)->n_type == N_Empty) {
-            Vpp(MrgTyp(n_intrtyp, arg_typs->types[num_args - 1], n->type));
+            /* with no arguments, mutual evaluation fails */
+            if (num_args > 0)
+               Vpp(MrgTyp(n_intrtyp, arg_typs->types[num_args - 1], n->type));
             }
          else {
             gen_inv(Tree1(n)->type, n);

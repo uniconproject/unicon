@@ -1043,6 +1043,12 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
             /*
              * Mutual evaluation.
              */
+            if (nargs == 0) {
+               /* with no arguments, mutual evaluation fails */
+               cd_add(sig_cd(on_failure, cur_fnc));
+               rslt = &ignore;
+               break;
+               }
             for (i = 2; i <= nargs; ++i)
                gencode(n, n->n_field[i].n_ptr, &ignore);   /* arg i - 1 */
             rslt = chk_alc(rslt, n->lifetime);

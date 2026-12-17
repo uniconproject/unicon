@@ -10,4 +10,9 @@ procedure main()
    write(2 ^ 70 + 0.5)
    # an operand that may be an integer or a real
    write(((if *&features > 0 then 10 ^ 400 else 1.5) * 2.0) | "error " || &errornumber)
+
+   # mutual evaluation with no arguments fails
+   write(image({}()) | "failed")
+   write(image(()({})) | "failed")
+   write(image({}(1, 2)))
 end

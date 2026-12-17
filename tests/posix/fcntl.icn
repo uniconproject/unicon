@@ -18,8 +18,10 @@ procedure main()
    line := read(L[1]) |
       write("Read failed: ",
             # musl / some macOS paths leave &errno at 0 on this failure; match EAGAIN text.
-            # Haiku words EAGAIN differently from one release to the next.
-            if &errno = 0 | sys_errstr(&errno) == "Operation would block" then
+            # Haiku words EAGAIN differently from one release to the next,
+            # and Android words it "Try again".
+            if &errno = 0 |
+               sys_errstr(&errno) == ("Operation would block" | "Try again") then
                "Resource temporarily unavailable"
             else sys_errstr(&errno))
    close(L[2])

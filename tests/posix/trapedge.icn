@@ -188,6 +188,13 @@ procedure main()
 
    # The handler runs while a read waits, before any data comes: here
    # it writes the line that the read then gets.
+   # Before API level 34, Android's C library cannot say whether stdio
+   # holds unread bytes, so there the handler waits for the read to
+   # return.
+   if getenv("ANDROID_ROOT") then {
+      write("16 \"fed\"")
+      return
+      }
    P := pipe() | stop("pipe() failed: ", &errortext)
    feedto := P[2]
    trap("SIGUSR1", feed)

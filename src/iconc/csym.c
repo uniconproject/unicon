@@ -809,6 +809,13 @@ static void opstrinv(struct implement *ip)
       return;
 
    /*
+    * i to j is i to j by 1: like the interpreter, string invocation
+    *  has only the three-argument "...".
+    */
+   if (strcmp(ip->name, "to") == 0)
+      return;
+
+   /*
     * Keep track of the maximum number of argument symbols in any operation
     *  so type inference can allocate enough storage for the worst case of
     *  general invocation.

@@ -1701,6 +1701,16 @@ function{0,1} wait(pid, options)
 
          {
          int rv;
+#host #ifdef __ANDROID__
+         /*
+          * Android's pthread_cond_wait() blocks when the thread does not
+          * hold the mutex.
+          */
+         if (!mutex_held(condvarsmtxs[x])) {
+            irunerr(186, pid);
+            errorfail;
+            }
+#host #endif                            /* __ANDROID__ */
          DEC_NARTHREADS;
          rv = pthread_cond_wait(condvars[x], MUTEXID(condvarsmtxs[x]));
          INC_NARTHREADS_CONTROLLED;

@@ -43,6 +43,7 @@ struct tvent {
    ull gc_id;                   /* last collection that found this in use */
    unsigned int aura;
    int nv;                      /* words of bits up to the last not zero */
+   int nzw;                     /* how many of those words are not zero */
    /* unsigned int * bits; */
    vord * bits;
    struct tvent * next;

@@ -827,9 +827,18 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       return 0;
 #endif                                  /* WM_MOUSEWHEEL */
    case WM_KEYUP:
+      ws->heldkey[wp & 0xFF] = 0;
       if (ws->inputmask & KeyReleaseMask) handle_keypress(wb, msg, wp, lp, 0);
       return 0;
+   case WM_SYSKEYUP:
+      /* with Alt down; Windows gets it too, for its menus */
+      if (ws->heldkey[wp & 0xFF]) {
+         ws->heldkey[wp & 0xFF] = 0;
+         handle_keypress(wb, WM_KEYUP, wp, lp, 1);
+         }
+      break;
    case WM_KEYDOWN:
+      if (ws->inputmask & KeyReleaseMask) ws->heldkey[wp & 0xFF] = 1;
       switch (wp) { /* VK defn's from <winuser.h> */
       case VK_F1: case VK_F2: case VK_F3: case VK_F4:
       case VK_F5: case VK_F6: case VK_F7: case VK_F8:
@@ -852,6 +861,7 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       }
       break;
    case WM_SYSKEYDOWN:
+      if (ws->inputmask & KeyReleaseMask) ws->heldkey[wp & 0xFF] = 1;
       switch (wp) {
       case VK_F1: case VK_F2: case VK_F3: /* alt-F4 terminates */
       case VK_F5: case VK_F6: case VK_F7: case VK_F8:
@@ -972,6 +982,12 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
       return 0;
       }
    case WM_KILLFOCUS:
+      /* the releases of the keys that are down go to another window */
+      for (n = 0; n < 256; n++)
+         if (ws->heldkey[n]) {
+            ws->heldkey[n] = 0;
+            handle_keypress(wb, WM_KEYUP, n, 0, 0);
+            }
       if (ws->hasCaret) {
          HideCaret(ws->iconwin);
          DestroyCaret();
@@ -4544,6 +4560,7 @@ int setinputmask(wbp w, char *val)
       }
    else {
       ws->inputmask &= ~KeyReleaseMask;
+      memset(ws->heldkey, 0, sizeof(ws->heldkey));
       }
    if (strchr(val,'c')) {
       ws->inputmask |= WindowClosureMask;

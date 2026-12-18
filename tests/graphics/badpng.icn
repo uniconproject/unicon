@@ -1,0 +1,114 @@
+#
+# PNG files whose headers ask for far more pixels than the file holds.
+# Each read has to fail, and leave no file open and no memory behind.
+# The reads run in a second copy of the program, so that a crash is a line
+# of the output and libpng's messages stay out of it.
+#
+procedure main(args)
+   local part, err, n
+
+   if part := args[1] then
+      return child(part)
+
+   mkpng("local/wrap.png", wrap())
+   mkpng("local/tall.png", tall())
+   every part := "wrap" | "files" | "memory" | "image" do {
+      err := open("local/badpng.err", "w") | stop("no local directory")
+      n := system([&progname, part], &input, &output, err)
+      close(err)
+      if n ~=== 0 then write(part, ": status ", image(n))
+      }
+   every remove("local/wrap.png" | "local/tall.png" | "local/badpng.err")
+end
+
+procedure child(part)
+   local w, m
+   w := open("badpng", "g", "size=200,200", "canvas=hidden") | stop("no window")
+   case part of {
+      #
+      # 1432 x 999760 pixels take 1664 bytes more than 4 GB.
+      # The file is far too small for them.
+      #
+      "wrap": {
+         ReadImage(w, "local/wrap.png") & return write("wrap: was read")
+         write("wrap: ok")
+         }
+      #
+      # The file is large enough for its size, so that memory is allocated
+      # before the data is found missing.  Checked where /dev/fd lists the
+      # open files.
+      #
+      "files": {
+         ReadImage(w, "local/tall.png")
+         m := files()
+         every 1 to 20 do
+            ReadImage(w, "local/tall.png") & return write("files: was read")
+         if files() > \m then write("files: ", files() - m, " left open")
+         else write("files: ok")
+         }
+      #
+      # The row table and the pixels take 11 MB.  Checked where /proc tells
+      # the size of the program.
+      #
+      "memory": {
+         ReadImage(w, "local/tall.png")
+         m := rss()
+         every 1 to 40 do ReadImage(w, "local/tall.png")
+         if \m & (m := rss() - m) > 100000 then
+            write("memory: grew by ", m, " KB")
+         else write("memory: ok")
+         }
+      #
+      # The failed image must not be drawn when the window gets a canvas.
+      #
+      "image": {
+         WAttrib(w, "image=local/wrap.png") & return write("image: was read")
+         WAttrib(w, "canvas=normal")
+         write("image: ok ", WAttrib(w, "size"))
+         }
+      }
+   close(w)
+end
+
+# number of open files, or null
+procedure files()
+   local f, n
+   f := open("/dev/fd") | return
+   n := 0
+   while read(f) do n +:= 1
+   close(f)
+   return n
+end
+
+# resident size in KB, or null
+procedure rss()
+   local f, s, n
+   f := open("/proc/self/status") | return
+   while s := read(f) do
+      s ? if ="VmRSS:" then { tab(upto(&digits)); n := integer(tab(many(&digits))) }
+   close(f)
+   return n
+end
+
+procedure mkpng(name, s)
+   local f
+   f := open(name, "wu") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+# 1432 x 999760, RGB; one row of data
+procedure wrap()
+   return ("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x05\x98\0\x0f\x41\x50_
+      \x08\x02\0\0\0\x20\x10\xeb\x8c\0\0\0\x1bIDAT_
+      \x78\xda\xec\xc1\x01\x0d\0\0\0\xc2\xa0\xf7\x4f\x6d\x0e\x37\xa0\0\0_
+      \0\0\x4e\x0c\0\0\xff\xff\xe4\xbb\xa3\x67\0\0\0\0IEND\xae\x42\x60\x82")
+end
+
+# 1 x 1000000, RGB; no data, in a file that is large enough for some
+procedure tall()
+   return ("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\x0f\x42\x40_
+      \x08\x02\0\0\0\x5e\xc7\xfc\xeb\0\0\0\x07IDAT_
+      \x78\xda\0\0\0\xff\xff\x9b\x52\x68\xde\0\0\0\0IEND\xae\x42\x60\x82" ||
+      repl("\0", 8000))
+end

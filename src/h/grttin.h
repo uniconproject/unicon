@@ -444,6 +444,7 @@ typedef int va_list, siptr;
       typedef int Atom, Time, XSelectionEvent, XErrorEvent, XErrorHandler;
       typedef int XGCValues, XColor, XFontStruct, XWindowAttributes, XEvent;
       typedef int XExposeEvent, XKeyEvent, XButtonEvent, XConfigureEvent;
+      typedef int XFocusChangeEvent;
       typedef int XSizeHints, XWMHints, XClassHint, XTextProperty;
       typedef int Colormap, XVisualInfo;
       typedef int *Display, Cursor, GC, Window, Pixmap, Visual, KeySym;

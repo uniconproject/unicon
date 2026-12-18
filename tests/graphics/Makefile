@@ -16,7 +16,7 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw attrlong
+GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -64,7 +64,11 @@ endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(XVFB),)
-TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
+# keyfocus types and moves the focus with xdotool, where there is one
+ifneq ($(shell command -v xdotool 2>/dev/null),)
+KEYTESTS = keyfocus
+endif
+TARGETS = $(GFXTESTS) $(EVTESTS) $(KEYTESTS) $(THRTESTS)
 TEST_ENV = sh $(srcdir)/../xvfb.sh $(TIMEOUT)
 else
 ifneq ($(DISPLAY),)

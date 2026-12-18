@@ -599,6 +599,9 @@ typedef struct _wstate {
   unsigned int  iconw, iconh;           /* width and height of icon */
   long          wmhintflags;            /* window manager hints */
   int           fsx, fsy, fsw, fsh;     /* geometry to go back to */
+  int           heldkey[256];           /* release event of each keycode
+                                           that is down, or 0; kept while
+                                           releases are reported */
 #endif                                  /* XWindows */
 #ifdef MSWindows
   HWND          win;                    /* client window */
@@ -616,6 +619,8 @@ typedef struct _wstate {
   HWND          focusChild;
   int           nChildren;
   childcontrol *child;
+  char          heldkey[256];           /* virtual keys that are down, kept
+                                           while releases are reported */
   LONG          fsstyle;                /* style and place to go back to */
   RECT          fsrect;
 #endif                                  /* MSWindows */

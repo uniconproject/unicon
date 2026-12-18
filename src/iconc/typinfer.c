@@ -153,6 +153,7 @@ unsigned int real_bit;   /* bit for real type */
 static struct store *fld_stor;   /* record fields */
 
 static int *cur_new;      /* allocated types for current operation */
+static typeinfo_t *nmd_prcs = NULL; /* procedures a name can convert to */
 
 static struct store *succ_store = NULL; /* current success store */
 static struct store *fail_store = NULL; /* current failure store */
@@ -3701,6 +3702,121 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 }
 
 /*
+ * str_affix - find what is known at translation time about the string an
+ *  expression produces. A string literal gives the whole string. A
+ *  concatenation with a string literal operand gives the start or the
+ *  end of the string. Return 1 if the whole string is known, 2 if the
+ *  start or the end is, and 0 otherwise. A start or end that is not
+ *  known is set to "".
+ */
+static int str_affix(nodeptr n, char **pre, int *pre_len, char **suf,
+   int *suf_len)
+   {
+   struct implement *impl;
+   nodeptr lft, rgt;
+   char *s;
+   int len, i;
+
+   *pre = *suf = "";
+   *pre_len = *suf_len = 0;
+   if (n->n_type == N_Str) {
+      s = CSym0(n)->image;
+      len = CSym0(n)->length;
+      for (i = 0; i < len; ++i)
+         if (s[i] == '\\')
+            return 0;    /* an escape sequence: the image is not the string */
+      *pre = *suf = s;
+      *pre_len = *suf_len = len;
+      return 1;
+      }
+   if (n->n_type != N_InvOp || Val0(n) != 2)
+      return 0;
+   impl = Impl1(n);
+   if (impl->oper_typ != 'O' || strcmp(impl->op, "||") != 0)
+      return 0;
+   lft = n->n_field[2].n_ptr;
+   rgt = n->n_field[3].n_ptr;
+   if (str_affix(lft, pre, pre_len, &s, &len) == 0) {
+      *pre = "";
+      *pre_len = 0;
+      }
+   if (str_affix(rgt, &s, &len, suf, suf_len) == 0) {
+      *suf = "";
+      *suf_len = 0;
+      }
+   return (*pre_len > 0 || *suf_len > 0) ? 2 : 0;
+   }
+
+/*
+ * named_prcs - compute the procedure types that converting a string to
+ *  a procedure can produce at run time, where name is the expression
+ *  that produces the string. A string converts to the procedure in the
+ *  global variable of that name, to the built-in function of that name
+ *  when bltin is set, or to an operator. Return 0 with typ unchanged if
+ *  too little is known about the string to exclude any procedure.
+ */
+static int named_prcs(nodeptr name, int bltin, typeinfo_t *typ)
+   {
+   struct gentry *gp;
+   unsigned int *rng;
+   char *pre, *suf;
+   int pre_len, suf_len;
+   int whole, len;
+   int frst_prc, num_prcs;
+   int i, j, n;
+
+   whole = str_affix(name, &pre, &pre_len, &suf, &suf_len);
+   if (whole == 0)
+      return 0;
+   frst_prc = type_array[proc_typ].frst_bit;
+   num_prcs = type_array[proc_typ].num_bits;
+
+   /*
+    * A name that does not start with a letter may be an operator. All
+    *  string invocable operators are the first procedure type.
+    */
+   if (pre_len == 0 || !isalpha((unsigned char)pre[0]))
+      Vcall(set_typ(typ, frst_prc));
+
+   for (i = 0; i < GHSize; i++)
+      for (gp = ghash[i]; gp != NULL; gp = gp->blink) {
+         if (gp->flag & F_SmplInv)
+            continue;       /* there is no such variable at run time */
+         len = strlen(gp->name);
+         if (whole == 1) {
+            if (len != pre_len || strncmp(gp->name, pre, len) != 0)
+               continue;
+            }
+         else if (len < pre_len + suf_len ||
+            strncmp(gp->name, pre, pre_len) != 0 ||
+            strncmp(gp->name + len - suf_len, suf, suf_len) != 0)
+               continue;
+         /*
+          * The variable may hold any procedure assigned to it.
+          */
+         rng = tv_rng_get(succ_store->types[gp->index], frst_prc,
+            frst_prc + num_prcs - 1, &n);
+         for (j = 0; j < n; ++j)
+            Vcall(set_typ(typ, rng[j]));
+         if (bltin && (gp->flag & F_Builtin))
+            Vcall(set_typ(typ, frst_prc + gp->init_type));
+         }
+   return 1;
+   }
+
+/*
+ * is_proc_fnc - is this the implementation of the function proc()?
+ */
+static int is_proc_fnc(struct implement *impl)
+   {
+   static struct implement *proc_impl = NULL;
+
+   if (proc_impl == NULL)
+      proc_impl = db_ilkup(spec_str("proc"), bhash);
+   return impl == proc_impl;
+   }
+
+/*
  * infer_impl - perform type inference on a call to built-in operation
  *   using the implementation entry from the data base.
  */
@@ -3713,6 +3829,7 @@ infer_impl(struct implement * impl, nodeptr n, struct symtyps * symtyps, typeinf
    int flag;
    int nparms;
    typeinfo_t * typ;
+   struct type *prc_names;
 
 #ifdef TypTrc
    if (trcfile != NULL) {
@@ -3822,7 +3939,28 @@ infer_impl(struct implement * impl, nodeptr n, struct symtyps * symtyps, typeinf
    cur_rslt.bits = rslt_typ;
    cur_rslt.size = n_intrtyp;
    cur_new = n->new_types;
+   prc_names = NULL;
+   if ((n->n_type == N_Invok || n->n_type == N_InvOp) && Val0(n) >= 1 &&
+      is_proc_fnc(impl)) {
+      /*
+       * proc(s, i) with enough known about s at translation time: the
+       *  result is a procedure of that name, not any procedure. Only
+       *  proc(s, 0) looks past the global variable to the built-in
+       *  function.
+       */
+      nodeptr arity = (Val0(n) >= 2) ? n->n_field[3].n_ptr : NULL;
+      int bltin = !(arity == NULL || (arity->n_type == N_Int &&
+         CSym0(arity)->u.intgr != 0));
+
+      prc_names = get_wktyp();
+      if (named_prcs(n->n_field[2].n_ptr, bltin, prc_names->bits))
+         nmd_prcs = prc_names->bits;
+      }
    infer_il(impl->in_line); /* perform inference on operation */
+   if (prc_names != NULL) {
+      nmd_prcs = NULL;
+      free_wktyp(prc_names);
+      }
 
    if (MightFail(impl->ret_flag))
       mrg_store(succ_store, fail_store);
@@ -4272,7 +4410,10 @@ abstr_typ(struct il_code * il, struct type * typ)
          break;
 
       case IL_IcnTyp:
-         Vcall(typcd_bits((int)il->u[0].n, typ->bits));      /* type code */
+         if (nmd_prcs != NULL && il->u[0].n == proc_typ)
+            Vpp(MrgTyp(n_icntyp, nmd_prcs, typ->bits));
+         else
+            Vcall(typcd_bits((int)il->u[0].n, typ->bits));   /* type code */
          break;
       }
 }
@@ -4776,11 +4917,14 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
    if (Vcall(bitset(prc_typ->bits, str_bit)) ||
        Vcall(bitset(prc_typ->bits, cset_bit))) {
       /*
-       * Assume string invocation; add all procedure types to the thing
-       *  being invoked.
+       * Assume string invocation. A string whose name is known well
+       *  enough at translation time invokes a procedure of that name;
+       *  otherwise add all procedure types to the thing being invoked.
        */
-      for (i = 0; i < num_prcs; ++i)
-         Vcall(set_typ(prc_typ->bits, frst_prc + i));
+      if (n->n_type != N_Invok ||
+         !named_prcs(Tree1(n), 0, prc_typ->bits))
+         for (i = 0; i < num_prcs; ++i)
+            Vcall(set_typ(prc_typ->bits, frst_prc + i));
       }
 
    if (Vcall(bitset(prc_typ->bits, frst_prc))) {

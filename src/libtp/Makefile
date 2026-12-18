@@ -38,15 +38,24 @@ all: Makefile
 	  fi; \
 	done
 
-libtp.a:  CP_HEADERS $(OBJS) $(LIBURI)
+HDRS = ../../rt/include/tp.h ../../rt/include/uri/uri.h
+
+libtp.a:  $(OBJS) $(LIBURI)
 	$(RM) $@
 	$(SHTOOL) arx -C $(AR) rc $@ $(OBJS) $(LIBURI)
 	$(RANLIB) $@
 	$(CP) $@ ../../rt/lib/
 
-CP_HEADERS: tp.h uri/uri.h
-	$(CP) $(srcdir)/tp.h ../../rt/include/
-	$(CP) $(srcdir)/uri/uri.h ../../rt/include/uri/
+$(OBJS): | $(HDRS)
+
+CP_HEADERS: $(HDRS)
+
+../../rt/include/tp.h: tp.h
+	$(CP) $(srcdir)/tp.h $@
+
+../../rt/include/uri/uri.h: uri/uri.h
+	@mkdir -p ../../rt/include/uri
+	$(CP) $(srcdir)/uri/uri.h $@
 
 $(LIBURI) uri:
 	cd uri && $(MAKE)

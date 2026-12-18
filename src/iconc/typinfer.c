@@ -1129,6 +1129,7 @@ alloc_stor(int stor_sz, int n_types)
 {
    int i;
    struct store * rslt;
+   typeinfo_t * run;
 
    /*
     * If type inferencing is disabled, we don't actually make use of
@@ -1140,8 +1141,12 @@ alloc_stor(int stor_sz, int n_types)
       ((stor_sz - 1) * sizeof(unsigned int *))));
    rslt->next = NULL;
    rslt->perm = 1;
+   /*
+    * The variables of a store are next to each other; see tv_alc_run().
+    */
+   run = tv_alc_run(stor_sz);
    for (i=0; i<stor_sz; i++)
-      rslt->types[i] = (typeinfo_t *)Vcall(alloc_typ(n_types));
+      rslt->types[i] = run + i;
    return rslt;
 }
 
@@ -1917,9 +1922,7 @@ infer_prc(struct pentry * proc, nodeptr n)
    /*
     * Get updated types for global variables at the end of the call.
     */
-   store = proc->out_store;
-   for (i = 0; i < n_gbl; ++i)
-      tv_cpy(succ_store->types[i], store->types[i]);
+   tv_stores_cpy(succ_store, proc->out_store, n_gbl);
 
    /*
     * If the procedure can fail, merge variable types into the failure
@@ -1939,7 +1942,6 @@ infer_prc(struct pentry * proc, nodeptr n)
  */
 static struct store * cpy_store(struct store * src)
 {
-   int i;
    int stor_sz;
    struct store * dst;
 
@@ -1948,21 +1950,12 @@ static struct store * cpy_store(struct store * src)
    else {
       stor_sz = n_gbl + n_loc;
       dst = get_store(0);
-      for (i = 0; i < stor_sz; i++) {
-         /*
-          * This optimization, used for years, assumes that reference-based
-          * semantics will suffice for copying of vectors contained within
-          * stores. There may be situations where this can have side effects.
-          * The original code (see below) only copied the first n_icntyp bits
-          * in each vector contained within a store.
-          *
-          * Vpp(CpyTyp(n_icntyp, src->types[i], dst->types[i]));
-          *
-          * TODO: consider for this and subsequent/related calls to macro
-          * tv_cpy(), whether more and better type vector copying is needed.
-          */
-         tv_cpy(dst->types[i], src->types[i]);
-         }
+      /*
+       * The variables of the copy refer to the vectors of the source;
+       *  a vector is never changed, a variable is made to refer to
+       *  another one.
+       */
+      tv_stores_cpy(dst, src, stor_sz);
       }
    return dst;
 }
@@ -1988,8 +1981,7 @@ mrg_store(struct store *src, struct store *dst)
     *  same pass.
     */
    if (dst->perm) {
-      for (i = 0; i < n_gbl + n_loc; ++i)
-         Vpp(ChkMrgTyp(n_icntyp, src->types[i], dst->types[i]));
+      tv_stores_or_chk(dst, src, 0, n_gbl + n_loc - 1);
       return;
       }
 
@@ -2004,9 +1996,6 @@ static
 void
 set_ret(typeinfo_t * typ)
 {
-   int i;
-   int nints;
-
    /*
     * Merge the return type into the type of the procedure, dereferencing
     *  locals in the process.
@@ -2017,12 +2006,7 @@ set_ret(typeinfo_t * typ)
    /*
     * Update the types that variables may have upon exit of the procedure.
     */
-   nints = NumInts(n_icntyp) - 1;
-   for (i = 0; i < n_gbl; ++i)
-      /*
-      Vpp(MrgTyp(n_icntyp, succ_store->types[i],cur_proc->out_store->types[i]));
-      */
-      Vpp(MrgTyp2(nints, succ_store->types[i], cur_proc->out_store->types[i]));
+   tv_stores_mrg(cur_proc->out_store, succ_store, 0, n_gbl - 1);
 
 }
 
@@ -2133,7 +2117,6 @@ static
 struct store *
 get_store(int clear)
 {
-   int i;
    int store_sz;
    struct store *store;
 
@@ -2161,8 +2144,7 @@ get_store(int clear)
        *  empty type.
        */
       if (clear)
-         for (i = 0; i < store_sz; ++i)
-            Vpp(ClrTyp(n_icntyp, store->types[i]));
+         tv_store_clr(store, store_sz, n_icntyp);
       }
    return store;
 }
@@ -2882,13 +2864,7 @@ static void infer_nd(nodeptr n)
                 * Get changes to types of global variables from
                 *  resumption.
                 */
-               store = cur_proc->susp_store;
-               for (i = 0; i < n_gbl; ++i) {
-                  /* was:
-                   Vpp(CpyTyp(n_icntyp, store->types[i], succ_store->types[i]));
-                   */
-                  tv_cpy(succ_store->types[i], store->types[i]);
-                  }
+               tv_stores_cpy(succ_store, cur_proc->susp_store, n_gbl);
 
                /*
                 * Next in the do clause resumes the control clause as

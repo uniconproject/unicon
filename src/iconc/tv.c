@@ -534,6 +534,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    rttyp->bits = alloc(n_vect_bytes);
    MemSet(rttyp->bits, init, n_vect_bytes);
    rttyp->nv = infer ? 0 : n_rttyp_vords;
+   rttyp->nzw = rttyp->nv;
    rttyp->raw_hash = hash_th(rttyp->bits);
    if (verbose > 3)
       printf("tv-init: nrttyp: %d nints(nrttyp): %d\n", nrttyp, n_rttyp_vords);
@@ -558,6 +559,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       zerotyp->bits = alloc(n_vect_bytes);
       MemSet(zerotyp->bits, 0, n_vect_bytes);
       zerotyp->nv = 0;
+      zerotyp->nzw = 0;
       zerotyp->raw_hash = hash_th(zerotyp->bits);
       }
 
@@ -572,6 +574,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    anytyp->bits = alloc(n_vect_bytes);
    MemSet(anytyp->bits, ~(unsigned int)0, n_vect_bytes);
    anytyp->nv = n_rttyp_vords;
+   anytyp->nzw = n_rttyp_vords;
    anytyp->raw_hash = hash_th(anytyp->bits);
 
    /*
@@ -1168,14 +1171,21 @@ inline
 struct tvent *
 tmp_insert(void)
 {
+   int i, n;
    struct tvent * e;
 
    while (tmpent->nv > 0 && tmpent->bits[tmpent->nv - 1] == (vord)0)
       tmpent->nv--;
    aura_sync(tmpent);
    e = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (e == tmpent)
+   if (e == tmpent) {
+      n = 0;
+      for (i = 0; i < e->nv; i++)
+         if (e->bits[i] != (vord)0)
+            n++;
+      e->nzw = n;
       tmpent = alcent();
+      }
    return e;
 }
 
@@ -1373,6 +1383,15 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
     *  stores over and over; remember the last merge into each vector.
     */
    dent = dst->ent;
+   /*
+    * A store that is cleared and filled again merges each variable into
+    *  an empty vector. If the source has no bits past the words that are
+    *  merged, the result is the source itself.
+    */
+   if (dent->nv == 0 && src->ent->nv <= nvords) {
+      dst->ent = src->ent;
+      return src->ent->nzw;
+      }
    if (dent->or_src == src->ent && dent->or_nvords == nvords) {
       dst->ent = dent->or_rslt;
       return dent->or_deltas;

@@ -1384,7 +1384,7 @@ procedure InsertLocks(nd,crl)
             }
          }
       } else if type(nd) == "Class__state" then {
-         every k := !nd.foreachmethod() do {
+         every k := nd.foreachmethod() do {
             if type(k) == "Method__state" then {
                InsertLocks(k.procbody, crl)
             }

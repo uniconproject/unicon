@@ -5226,6 +5226,45 @@ each of these forms.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
+{\bf \$export "prototype" } \hfill {\bf C function for a procedure}
+
+\noindent
+\index{export}Declares a C function that calls the procedure named in
+the C prototype, and makes that procedure invocable. A program built
+with \texttt{unicon -shared} becomes a shared library with one such
+function for each \$export, together with a C header that declares
+them; C, or any language that calls C, calls the functions directly,
+and the library loads the program on the first call. Built any other
+way, the program is unaffected beyond the procedure being invocable.
+In
+
+\iconcode{
+\$export "double mean(const char *text, int n)" \\
+\$export "unsigned char wrap(int n) as wrap\_byte"
+}%iconcode
+
+\noindent
+the first line declares \texttt{mean()}, which calls the procedure
+\texttt{mean}; \texttt{as} gives the C function another name. A
+parameter of an integer type (\texttt{char}, \texttt{short},
+\texttt{int}, \texttt{long}, \texttt{long long}, signed or unsigned,
+\texttt{bool}, \texttt{size\_t}, \texttt{ssize\_t},
+\texttt{intptr\_t}, \texttt{uintptr\_t} and the exact-width types
+\texttt{int8\_t} to \texttt{uint64\_t}) becomes an integer,
+\texttt{float} and \texttt{double} a real, \texttt{char *} and
+\texttt{const char *} a string (a null pointer becomes \&null), and
+\texttt{unicon\_value}, a handle of the C interface in
+\texttt{unicon.h}, the value it holds. The result may have any of
+these types, or \texttt{void}. A string result stays valid until the
+same thread's next call of a function of the library that returns a
+string; a \texttt{unicon\_value} result is a new handle for the caller
+to release. When the procedure fails, ends in a run-time error, or
+calls \texttt{exit()} or \texttt{stop()}, the function returns 0 or a
+null pointer, and \texttt{unicon\_status()} tells which; the process
+continues. C names that begin with \texttt{unicon\_} are reserved.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
 {\bf \$undef symbol } \hfill {\bf remove symbol definition}
 
 \noindent

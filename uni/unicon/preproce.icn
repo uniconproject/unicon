@@ -31,9 +31,15 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed,
         preproc_dir, preproc_deps,
         preproc_ctext, preproc_clib, preproc_cconv, preproc_cfiles,
-        preproc_cdirs, preproc_clibs, preproc_cstructs, preproc_cstructc
+        preproc_cdirs, preproc_clibs, preproc_cstructs, preproc_cstructc,
+        preproc_exports
 
 record preproc_fmacro(params, body)
+
+# A procedure that $export makes a C function of a shared library:
+# kinds are "void", "int", "real", "string" and "value".
+record preproc_export_rec(uname, cname, rtype, rkind, ptypes, pkinds,
+                          pnames, file, line)
 
 #
 # preproc_dirname(fname): the directory part of fname, with its separator,
@@ -248,6 +254,8 @@ procedure preproc_new(fname,predefined_syms,srcname)
    preproc_cstructc := []
    # directories for #include "file" in that C: the source file's first
    preproc_cdirs := [("" ~== \preproc_dir) | "."]
+   # $export prototypes, for unicon -shared
+   preproc_exports := []
    preproc_sym_table := copy(\predefined_syms) |table()
    preproc_fun_table := table()
    preproc_if_stack := []
@@ -466,6 +474,13 @@ procedure preproc_scan_directive()
                 } else {
                     preproc_error()
                 }
+            }
+        }
+        "export": {
+            if /preproc_if_state then {
+                if sym := preproc_qword() & *sym > 0 & preproc_at_end() then
+                    return preproc_export(sym)
+                preproc_error("expected a C prototype in quotes")
             }
         }
         "C":{
@@ -1220,6 +1235,153 @@ end
 # uses the older loadfunc convention, and preproc_cconv says that the
 # C needs icall.h.
 #
+
+#
+# $export "int add(int a, int b)" makes the procedure add a C function
+# of the shared library that unicon -shared builds; "... as name" gives
+# the C function another name. The procedure is made invocable, so the
+# linker keeps it. The result is the Unicon text for the line.
+#
+procedure preproc_export(proto)
+   local rtype, rkind, uname, cname, ptypes, pkinds, pnames, t, k
+   static white, idchars, cwords
+   initial {
+      white := ' \t'
+      idchars := &letters ++ &digits ++ '_'
+      cwords := set("main", "auto", "break", "case", "char", "const",
+                    "continue", "default", "do", "double", "else", "enum",
+                    "extern", "float", "for", "goto", "if", "inline", "int",
+                    "long", "register", "restrict", "return", "short",
+                    "signed", "sizeof", "static", "struct", "switch",
+                    "typedef", "union", "unsigned", "void", "volatile",
+                    "while", "_Bool", "_Complex", "_Imaginary", "_Alignas",
+                    "_Alignof", "_Atomic", "_Generic", "_Noreturn",
+                    "_Static_assert", "_Thread_local", "bool", "true",
+                    "false")
+      }
+   ptypes := []
+   pkinds := []
+   pnames := []
+   proto ? {
+      tab(many(white))
+      (rtype := preproc_exptype() & rkind := preproc_expkind(rtype, 1)) |
+         return preproc_experror(proto, "an unknown result type")
+      tab(many(white))
+      (uname := tab(many(idchars)) & any(&letters ++ '_', uname)) |
+         return preproc_experror(proto, "no procedure name")
+      tab(many(white))
+      ="(" | return preproc_experror(proto, "no ( after " || uname)
+      tab(many(white))
+      if not (="void" & tab(many(white)) | "" & =")") & not =")" then
+         repeat {
+            tab(many(white))
+            (t := preproc_exptype() & k := preproc_expkind(t)) |
+               return preproc_experror(proto, "an unknown parameter type")
+            put(ptypes, t)
+            put(pkinds, k)
+            tab(many(white))
+            # an optional parameter name
+            put(pnames, if any(&letters ++ '_') then tab(many(idchars))
+                        else "")
+            tab(many(white))
+            if ="," then next
+            if =")" then break
+            return preproc_experror(proto, "no ) after the parameters")
+            }
+      tab(many(white))
+      if ="as" & (any(white) | pos(0)) then
+         (tab(many(white)) & cname := tab(many(idchars)) &
+          any(&letters ++ '_', cname)) |
+            return preproc_experror(proto, "no C name after \"as\"")
+      tab(many(white))
+      pos(0) | return preproc_experror(proto, "text after the prototype")
+      }
+   /cname := uname
+   # the C function may not take a name that C or the program reserves
+   if member(cwords, cname) then
+      return preproc_experror(proto, "the C name " || cname ||
+                              " is reserved in C; give another with \"as\"")
+   put(preproc_exports, preproc_export_rec(uname, cname, rtype, rkind, ptypes,
+                                           pkinds, pnames, preproc_filename,
+                                           preproc_line))
+   return "invocable " || image(uname)
+end
+
+procedure preproc_experror(proto, why)
+   preproc_error(image(proto) || ": " || why)
+   return ""
+end
+
+#
+# The type at the scanning position in an $export prototype, its words
+# separated by single spaces and a pointer written as " *".
+#
+procedure preproc_exptype()
+   local t, w, p
+   static words
+   initial words := set("const", "signed", "unsigned", "short", "long",
+                        "int", "char", "float", "double", "void", "_Bool",
+                        "bool", "size_t", "ssize_t", "int8_t", "uint8_t",
+                        "int16_t", "uint16_t", "int32_t", "uint32_t",
+                        "int64_t", "uint64_t", "intptr_t", "uintptr_t",
+                        "unicon_value")
+   t := ""
+   repeat {
+      p := &pos
+      tab(many(' \t'))
+      if ="*" then t ||:= " *"
+      else if (w := tab(many(&letters ++ &digits ++ '_'))) & member(words, w) then
+         t ||:= " " || w
+      else {
+         &pos := p
+         break
+         }
+      }
+   return "" ~== t[2:0]
+end
+
+#
+# The kind of an $export type, or failure for a type that cannot be
+# exported. void is only a result. Integer types whose values may not fit
+# in a long long are "uint".
+#
+procedure preproc_expkind(t, result)
+   local w, words, n, sgn, size, base
+   static named
+   initial {
+      named := table()
+      every named["_Bool" | "bool" | "ssize_t" | "int8_t" | "uint8_t" |
+                  "int16_t" | "uint16_t" | "int32_t" | "uint32_t" |
+                  "int64_t" | "intptr_t"] := "int"
+      every named["size_t" | "uint64_t" | "uintptr_t"] := "uint"
+      }
+   if t == "void" then return (\result, "void")
+   if t == ("char *" | "const char *") then return "string"
+   if t == "unicon_value" then return "value"
+   # const anywhere in a type that is not a pointer
+   if find("*", t) then fail
+   words := []
+   t ? repeat {
+      tab(many(' '))
+      if pos(0) then break
+      w := tab(upto(' ') | 0)
+      w == "const" | put(words, w)
+      }
+   if *words = 1 & words[1] == ("float" | "double") then return "real"
+   if *words = 1 & \named[words[1]] then return named[words[1]]
+   # the words of a C integer type, in any order
+   n := 0
+   every w := !words do
+      case w of {
+         "signed" | "unsigned": (/sgn := w) | fail
+         "short" | "char": (/size := w) | fail
+         "long": (n +:= 1) <= 2 | fail
+         "int": (/base := w) | fail
+         default: fail
+         }
+   if *words = 0 | (\size & n > 0) | (size === "char" & \base) then fail
+   return if sgn === "unsigned" & n > 0 then "uint" else "int"
+end
 
 #
 # The library name for the C in a source file: foo.icn gives foo-c.so.

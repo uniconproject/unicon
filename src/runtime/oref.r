@@ -409,13 +409,15 @@ operator{*} ! bang(underef x -> dx)
          inline {
             /*
              * x is a record.  Loop through the fields and suspend
-             * a variable pointing to each one.
+             * a variable pointing to each one.  An object's __s and
+             * __m fields are left out, as in *x and x[i].
              */
 
             EVValD(&dx, E_Rbang);
 
             j = Blk(BlkD(dx,Record)->recdesc,Proc)->nfields;
-            for (i = 0; i < j; i++) {
+            i = (Blk(BlkD(dx,Record)->recdesc,Proc)->ndynam == -3) ? 2 : 0;
+            for ( ; i < j; i++) {
                EVVal(i+1, E_Rsub);
                suspend struct_var(&BlkLoc(dx)->Record.fields[i],
                   BlkD(dx, Record));
@@ -707,6 +709,7 @@ operator{0,1} ? random(underef x -> dx)
           */
          body {
             C_integer val;
+            C_integer skip;
             double rval;
             struct b_record *rec;  /* doesn't need to be tended */
 #if ConcurrentCOMPILER
@@ -715,6 +718,8 @@ operator{0,1} ? random(underef x -> dx)
 
             rec = BlkD(dx, Record);
             val = Blk(rec->recdesc,Proc)->nfields;
+            skip = (Blk(rec->recdesc,Proc)->ndynam == -3) ? 2 : 0;   /* __s, __m */
+            val -= skip;              /* as in *x and x[i] */
             if (val <= 0)
                fail;
             /*
@@ -724,8 +729,8 @@ operator{0,1} ? random(underef x -> dx)
             rval = RandVal;
             rval *= val;
             EVValD(&dx, E_Rrand);
-            EVVal(rval + 1, E_Rsub);
-            return struct_var(&rec->fields[(word)rval], rec);
+            EVVal(rval + skip + 1, E_Rsub);
+            return struct_var(&rec->fields[(word)rval + skip], rec);
             }
          }
 

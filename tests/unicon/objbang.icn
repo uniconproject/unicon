@@ -1,0 +1,22 @@
+# !o and ?o on an object give only its declared fields, as *o and o[i] do.
+class C(a, b, c)
+   method m() ; end
+end
+record R(x, y)
+procedure main()
+   o := C(1, 2, 3)
+   every writes(image(!o), " "); write()
+   every !o := 7; write(o.a, o.b, o.c)
+   L := []; every 1 to 200 do put(L, type(?o))
+   every t := !set(L) do write(t)
+   write(*o, " ", o[1])
+   every writes(image(!R(4, 5)), " "); write()
+   every write(key(o))
+   write(image(?C()))
+   write(if ?E() then "?E() succeeded" else "?E() failed")
+   write(if !E() then "!E() succeeded" else "!E() failed")
+end
+
+class E()
+   method m() ; end
+end

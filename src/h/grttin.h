@@ -686,7 +686,7 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
    typedef int FT_Library, FT_Face, FT_GlyphSlot, FT_Bitmap, FT_Vector;
    typedef int FT_Outline_Funcs, FT_Int32;
 #ifdef MSWindows
-   typedef int HGLRC, PIXELFORMATDESCRIPTOR;
+   typedef int HGLRC, PIXELFORMATDESCRIPTOR, wglcreate_t;
 #endif
 #endif                                  /* Graphics3D */
 

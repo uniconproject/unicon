@@ -4506,6 +4506,9 @@ int create3Dcontext(wbp w)
 void makecurrent(wbp w)
    {
 #ifdef U3DCore
+   /* a redraw keeps its context current until it ends */
+   if (u3d_core && u3d_drawing(w))
+      return;
    /* attributes of open() are set before the window has a context */
    if (w->window->gl == NULL) {
       if (u3d_core)

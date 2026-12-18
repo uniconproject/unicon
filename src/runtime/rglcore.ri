@@ -2,7 +2,7 @@
  *  File: rglcore.ri
  *     OpenGL 3.3 core profile backend of the shader-based 3D renderer.
  *     It draws into whatever framebuffer is bound: a window's own on
- *     X11, a framebuffer object on SDL (usdlwin.c).
+ *     X11 and Windows, a framebuffer object on SDL (usdlwin.c).
  *
  *  The frontend (r3dfront.ri) hands over vertices and a description of
  *  the state to draw them in; everything here is about getting that to
@@ -123,50 +123,61 @@
 #define GL_STATIC_DRAW 0x88E4
 #endif                                  /* GL_STATIC_DRAW */
 
-static GLuint (*gl_CreateShader)(GLenum);
-static void (*gl_ShaderSource)(GLuint, GLsizei, const char **, const GLint *);
-static void (*gl_CompileShader)(GLuint);
-static void (*gl_GetShaderiv)(GLuint, GLenum, GLint *);
-static void (*gl_GetShaderInfoLog)(GLuint, GLsizei, GLsizei *, char *);
-static void (*gl_DeleteShader)(GLuint);
-static GLuint (*gl_CreateProgram)(void);
-static void (*gl_AttachShader)(GLuint, GLuint);
-static void (*gl_LinkProgram)(GLuint);
-static void (*gl_GetProgramiv)(GLuint, GLenum, GLint *);
-static void (*gl_GetProgramInfoLog)(GLuint, GLsizei, GLsizei *, char *);
-static void (*gl_DeleteProgram)(GLuint);
-static void (*gl_UseProgram)(GLuint);
-static GLint (*gl_GetUniformLocation)(GLuint, const char *);
-static void (*gl_Uniform1i)(GLint, GLint);
-static void (*gl_Uniform1f)(GLint, GLfloat);
-static void (*gl_Uniform1iv)(GLint, GLsizei, const GLint *);
-static void (*gl_Uniform2fv)(GLint, GLsizei, const GLfloat *);
-static void (*gl_Uniform3fv)(GLint, GLsizei, const GLfloat *);
-static void (*gl_Uniform4fv)(GLint, GLsizei, const GLfloat *);
-static void (*gl_UniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *);
-static void (*gl_UniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
-static void (*gl_GenVertexArrays)(GLsizei, GLuint *);
-static void (*gl_BindVertexArray)(GLuint);
-static void (*gl_GenBuffers)(GLsizei, GLuint *);
-static void (*gl_BindBuffer)(GLenum, GLuint);
-static void (*gl_BufferData)(GLenum, ptrdiff_t, const void *, GLenum);
-static void (*gl_BufferSubData)(GLenum, ptrdiff_t, ptrdiff_t, const void *);
-static void *(*gl_MapBufferRange)(GLenum, ptrdiff_t, ptrdiff_t, GLbitfield);
-static GLboolean (*gl_UnmapBuffer)(GLenum);
-static void (*gl_DeleteBuffers)(GLsizei, const GLuint *);
-static void (*gl_EnableVertexAttribArray)(GLuint);
-static void (*gl_DisableVertexAttribArray)(GLuint);
-static void (*gl_VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean,
-                                      GLsizei, const void *);
-static void (*gl_GenerateMipmap)(GLenum);
-static void (*gl_VertexAttribDivisor)(GLuint, GLuint);
-static void (*gl_DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
-static void (*gl_ActiveTexture)(GLenum);
-static void (*gl_GenFramebuffers)(GLsizei, GLuint *);
-static void (*gl_DeleteFramebuffers)(GLsizei, const GLuint *);
-static void (*gl_BindFramebuffer)(GLenum, GLuint);
-static void (*gl_FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
-static GLenum (*gl_CheckFramebufferStatus)(GLenum);
+/*
+ * OpenGL functions use the calling convention of the system's OpenGL
+ * library, which on 32-bit Windows is not the C one.  rtt cannot parse
+ * the word for it, so these declarations go to the C compiler as they
+ * are.
+ */
+#ifdef MSWindows
+#passthru #define U3DB_API APIENTRY
+#else                                   /* MSWindows */
+#passthru #define U3DB_API
+#endif                                  /* MSWindows */
+
+#passthru static GLuint (U3DB_API *gl_CreateShader)(GLenum);
+#passthru static void (U3DB_API *gl_ShaderSource)(GLuint, GLsizei, const char **, const GLint *);
+#passthru static void (U3DB_API *gl_CompileShader)(GLuint);
+#passthru static void (U3DB_API *gl_GetShaderiv)(GLuint, GLenum, GLint *);
+#passthru static void (U3DB_API *gl_GetShaderInfoLog)(GLuint, GLsizei, GLsizei *, char *);
+#passthru static void (U3DB_API *gl_DeleteShader)(GLuint);
+#passthru static GLuint (U3DB_API *gl_CreateProgram)(void);
+#passthru static void (U3DB_API *gl_AttachShader)(GLuint, GLuint);
+#passthru static void (U3DB_API *gl_LinkProgram)(GLuint);
+#passthru static void (U3DB_API *gl_GetProgramiv)(GLuint, GLenum, GLint *);
+#passthru static void (U3DB_API *gl_GetProgramInfoLog)(GLuint, GLsizei, GLsizei *, char *);
+#passthru static void (U3DB_API *gl_DeleteProgram)(GLuint);
+#passthru static void (U3DB_API *gl_UseProgram)(GLuint);
+#passthru static GLint (U3DB_API *gl_GetUniformLocation)(GLuint, const char *);
+#passthru static void (U3DB_API *gl_Uniform1i)(GLint, GLint);
+#passthru static void (U3DB_API *gl_Uniform1f)(GLint, GLfloat);
+#passthru static void (U3DB_API *gl_Uniform1iv)(GLint, GLsizei, const GLint *);
+#passthru static void (U3DB_API *gl_Uniform2fv)(GLint, GLsizei, const GLfloat *);
+#passthru static void (U3DB_API *gl_Uniform3fv)(GLint, GLsizei, const GLfloat *);
+#passthru static void (U3DB_API *gl_Uniform4fv)(GLint, GLsizei, const GLfloat *);
+#passthru static void (U3DB_API *gl_UniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *);
+#passthru static void (U3DB_API *gl_UniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
+#passthru static void (U3DB_API *gl_GenVertexArrays)(GLsizei, GLuint *);
+#passthru static void (U3DB_API *gl_BindVertexArray)(GLuint);
+#passthru static void (U3DB_API *gl_GenBuffers)(GLsizei, GLuint *);
+#passthru static void (U3DB_API *gl_BindBuffer)(GLenum, GLuint);
+#passthru static void (U3DB_API *gl_BufferData)(GLenum, ptrdiff_t, const void *, GLenum);
+#passthru static void (U3DB_API *gl_BufferSubData)(GLenum, ptrdiff_t, ptrdiff_t, const void *);
+#passthru static void *(U3DB_API *gl_MapBufferRange)(GLenum, ptrdiff_t, ptrdiff_t, GLbitfield);
+#passthru static GLboolean (U3DB_API *gl_UnmapBuffer)(GLenum);
+#passthru static void (U3DB_API *gl_DeleteBuffers)(GLsizei, const GLuint *);
+#passthru static void (U3DB_API *gl_EnableVertexAttribArray)(GLuint);
+#passthru static void (U3DB_API *gl_DisableVertexAttribArray)(GLuint);
+#passthru static void (U3DB_API *gl_VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
+#passthru static void (U3DB_API *gl_GenerateMipmap)(GLenum);
+#passthru static void (U3DB_API *gl_VertexAttribDivisor)(GLuint, GLuint);
+#passthru static void (U3DB_API *gl_DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
+#passthru static void (U3DB_API *gl_ActiveTexture)(GLenum);
+#passthru static void (U3DB_API *gl_GenFramebuffers)(GLsizei, GLuint *);
+#passthru static void (U3DB_API *gl_DeleteFramebuffers)(GLsizei, const GLuint *);
+#passthru static void (U3DB_API *gl_BindFramebuffer)(GLenum, GLuint);
+#passthru static void (U3DB_API *gl_FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
+#passthru static GLenum (U3DB_API *gl_CheckFramebufferStatus)(GLenum);
 
 typedef void (*u3db_proc)(void);
 
@@ -729,10 +740,32 @@ static char *u3db_sfragmentshader[] = {
    "}\n",
    };
 
+#ifdef MSWindows
+/*
+ * wglproc(name) - the OpenGL function name.  wglGetProcAddress() finds
+ * only those newer than OpenGL 1.1, with an OpenGL context current, and
+ * may answer a small number instead of NULL when it has none; the others
+ * are exported by the system's OpenGL library.
+ */
+static u3db_proc wglproc(char *name)
+{
+   void *p = (void *)wglGetProcAddress(name);
+   HMODULE m;
+
+   if (p == NULL || p == (void *)1 || p == (void *)2 || p == (void *)3 ||
+       p == (void *)-1) {
+      m = GetModuleHandleA("opengl32.dll");
+      p = (m != NULL) ? (void *)GetProcAddress(m, name) : NULL;
+      }
+   return (u3db_proc)p;
+}
+#endif                                  /* MSWindows */
+
 /*
  * u3db_init() - look up the OpenGL functions; 0 if any is missing.  SDL
  * shares one kind of context among all 3D windows and has to make it
- * first; if it is no core profile, there is no point in looking.
+ * first; if it is no core profile, there is no point in looking.  On
+ * Windows a context is current when it is called (wglcoreinit()).
  */
 int u3db_init(void)
 {
@@ -745,6 +778,8 @@ int u3db_init(void)
    for (i = 0; u3db_procs[i].name != NULL; i++) {
 #ifdef SDLGraphics
       *u3db_procs[i].proc = (u3db_proc)usdl_gl_proc(u3db_procs[i].name);
+#elif defined(MSWindows)
+      *u3db_procs[i].proc = wglproc(u3db_procs[i].name);
 #else                                   /* SDLGraphics */
       *u3db_procs[i].proc = (u3db_proc)
          glXGetProcAddressARB((const GLubyte *)u3db_procs[i].name);

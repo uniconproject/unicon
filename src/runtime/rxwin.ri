@@ -5608,9 +5608,7 @@ GLXContext newglxcontext(wdp wd)
       /* core windows are open: the renderer cannot change now */
       if (coremade)
          return NULL;
-      fprintf(stderr, "UNICON3D=core: cannot create an OpenGL 3.3 core "
-              "profile context; using the fixed-function renderer\n");
-      u3d_core = 0;
+      u3d_fallback("cannot create an OpenGL 3.3 core profile context");
       }
 #endif                                  /* U3DCore */
    return glXCreateContext(wd->display, wd->vis, None, GL_TRUE);
@@ -5971,6 +5969,11 @@ void makecurrent(wbp w)
 {
    wsp ws = w->window;
 #if HAVE_LIBGL
+#ifdef U3DCore
+   /* a redraw keeps its context current until it ends */
+   if (u3d_core && u3d_drawing(w))
+      return;
+#endif                                  /* U3DCore */
    glXMakeCurrent(ws->display->display, ws->win, w->context->ctx);
 #ifdef U3DCore
    if (u3d_core) {

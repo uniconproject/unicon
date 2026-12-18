@@ -20,12 +20,12 @@
 #  particles and whole-frame effects.  Everything is on the display
 #  list; each frame only changes fields of its records and redraws.
 #
-#  Run it with the shader-based renderer:
+#  Run it with the shader-based renderer, the default:
 #
-#	UNICON3D=core ./gltour
+#	./gltour
 #
-#  The fixed-function renderer runs it too, but draws only the
-#  scene, the fog and the captions.  The window's title shows the
+#  The fixed-function renderer (UNICON3D=fixed) runs it too, but draws
+#  only the scene, the fog and the captions.  The window's title shows the
 #  frame rate.  It ends by itself after 60 seconds, holding the last
 #  frame for two; q or Escape quits sooner.  At the end it writes the
 #  average frame rate, for the whole tour and for each stage.
@@ -34,7 +34,7 @@
 #  time, however long each frame takes, and writes each frame to
 #  dir/0001.png, dir/0002.png and so on, for making a video:
 #
-#	UNICON3D=core ./gltour -o frames
+#	./gltour -o frames
 #	ffmpeg -framerate 30 -i frames/%04d.png -pix_fmt yuv420p gltour.mp4
 #
 ############################################################################
@@ -265,7 +265,7 @@ procedure captions()
    put(caption, DrawString(W, 0, 0, 0, ""))
    Fg(W, "diffuse light yellow")
    put(caption, DrawString(W, 0, 0, 0, ""))
-   say("Unicon 3D, drawn with shaders", "UNICON3D=core gltour")
+   say("Unicon 3D, drawn with shaders", "gltour")
 end
 
 procedure say(title, code)

@@ -1,6 +1,6 @@
 #
 # Built-in looks (Shading) and fog (Fog), checked by the pixels on a row
-# through a lit sphere.  The shader-based renderer (UNICON3D=core) draws
+# through a lit sphere.  The shader-based renderer (the default) draws
 # each look its own way; the fixed-function renderer draws them all as
 # the default look.  Both draw fog.  Changing a field of the record that
 # Shading() or Fog() returns changes the next redraw.
@@ -8,7 +8,7 @@
 procedure main()
    local w, canvas, core, base, row, s, f
 
-   core := getenv("UNICON3D") == "core"
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("looks", "gl", "size=160,120", "bg=black", canvas) |

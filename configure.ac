@@ -1178,22 +1178,8 @@ if ! test "x$graphics" = "xno"; then
           AC_MSG_ERROR([static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)])
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
         sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
-        ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
-        # libfreetype.a calls these from objects a one-symbol probe never
-        # loads. Name any that pkg-config left out. Pull every FreeType
-        # object into the link so configure fails here, not at iconx.
-        for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2
-        do
-          case " $ft_static_libs " in
-          *" $ft_extra "*) ;;
-          *) ft_static_libs="$ft_static_libs $ft_extra" ;;
-          esac
-        done
-        ft_static_libs=`echo " $ft_static_libs " | sed \
-          -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
-          -e 's/^ *//' -e 's/ *$//'`
+        STATIC_FREETYPE()
         ft_cpp=$CPPFLAGS
         ft_libs=$LIBS
         LIBS=`echo " $LIBS " | sed \
@@ -1308,6 +1294,10 @@ if ! test "x$graphics" = "xno"; then
 
     if test "x$sdlgraphics" != "xyes" ; then
       CHECK_FREETYPE()
+      # 3D text on MS Windows draws with FreeType. Link all of it here too.
+      if test "x$cv_libfreetype" = "xyes" -a "ms$unicon_os" = "mswindows" ; then
+        LINK_FREETYPE_WINDOWS()
+      fi
     fi
     # iconc must pass -I.../freetype2 so gcc finds ft2build.h from rt.h
     if test "x$cv_libfreetype" = "xyes" ; then

@@ -1,13 +1,13 @@
 #
 # Skies (Skybox), checked by the pixels at the top and bottom of the
 # window and behind a sphere.  Only the shader-based renderer
-# (UNICON3D=core) draws a sky; the fixed-function renderer leaves the
+# (the default) draws a sky; the fixed-function renderer leaves the
 # background as it is.
 #
 procedure main()
    local w, canvas, core, s, t, row, col, file, g
 
-   core := getenv("UNICON3D") == "core"
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("skybox", "gl", "size=160,120", "bg=black", canvas) |

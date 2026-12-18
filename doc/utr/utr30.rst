@@ -13,9 +13,9 @@
    out 3D text with FreeType, and does picking on the CPU. A
    small backend turns that into vertex buffers, textures and
    a few shader programs. OpenGL 3.3 is the floor; macOS gets 4.1.
-   Existing programs run unchanged. The environment
-   variable UNICON3D=core selects the new renderer while it is
-   proven; the fixed-function renderer is then to be removed.
+   Existing programs run unchanged. The new renderer is the
+   default; the environment variable UNICON3D=fixed selects the
+   fixed-function one, which is to be removed.
    The report also covers the fovangle attribute, which now sets
    the view angle, the new fullscreen attribute, and new
    functions for what only shaders draw: Shading(), which picks
@@ -95,8 +95,9 @@ Two window attributes change:
 - ``fullscreen``, new, is ``on`` or ``off`` and makes a 2D or 3D
   window fill the screen (:ref:`section 10 <sec-fullscreen>`).
 
-The environment variable ``UNICON3D=core`` selects the
-shader-based renderer (:ref:`section 4 <sec-use>`). In the
+The shader-based renderer is the default, and the environment
+variable ``UNICON3D=fixed`` selects the fixed-function one
+(:ref:`section 4 <sec-use>`). In the
 ``graphics3d`` package of ``uni/3d``,
 ``SkinnedModelObject3D(name, "native")`` draws a skinned model
 with ``DrawModel()`` (:ref:`section 7.13 <sec-models>`). There
@@ -209,24 +210,27 @@ every platform (:ref:`section 13 <sec-future>`).
 4. Using the shader-based renderer
 ==================================
 
-Set the environment variable ``UNICON3D`` to ``core`` before the
-program opens its first 3D window:
+The shader-based renderer is the default wherever the build has
+it and the driver offers an OpenGL 3.3 core profile. The
+environment variable ``UNICON3D``, read when the program opens
+its first 3D window, chooses otherwise:
 
 .. code-block:: sh
 
-   UNICON3D=core ./myprogram
+   UNICON3D=fixed ./myprogram     # the fixed-function renderer
+   UNICON3D=core ./myprogram      # the shader-based one, or why not
 
-Any other value, or no value, selects the fixed-function
-renderer. ``WAttrib(w, "glversion")`` reports the OpenGL context
+Any other value, or none, leaves the default. ``WAttrib(w, "glversion")`` reports the OpenGL context
 the window actually got, and ``glvendor`` and ``glrenderer``
 report the driver. With Mesa on Linux, for example, a core
 context reports a version string that contains ``(Core
 Profile)``, and a fixed-function window reports ``(Compatibility
 Profile)``.
 
-**Fallback.** If the shader-based renderer was asked for and
-cannot be had, the program says so on standard error and goes on
-with the fixed-function renderer. There are three messages:
+**Fallback.** Where the shader-based renderer cannot be had, the
+program goes on with the fixed-function renderer. With
+``UNICON3D=core`` it also says why on standard error, in one of
+three messages:
 
 ::
 
@@ -235,18 +239,18 @@ with the fixed-function renderer. There are three messages:
    UNICON3D=core: cannot create an OpenGL 3.3 core profile context; using the fixed-function renderer
 
 The first comes from a build without the shader-based renderer.
-Such builds used to ignore the variable silently. The second
+The second
 comes when the OpenGL functions the backend needs cannot be
 found, or (on SDL) when no core profile context can be made. The
-third comes when X11 refuses to create a core profile context.
+third comes when GLX or WGL refuses to create a core profile
+context.
 Each message is printed once.
 
 **Which builds have it.** ``src/h/config.h`` defines ``U3DCore``
 when the build has 3D graphics, links with OpenGL, and uses
-either X11 or SDL for graphics. Native Microsoft Windows builds
-do not have it yet. 3D text in the shader-based renderer needs
-FreeType :cite:`FreeType`, which the Xft and SDL text paths
-already use. It does not need FTGL.
+X11, SDL or native Windows graphics. 3D text in the shader-based
+renderer needs FreeType :cite:`FreeType`, which the Xft and SDL
+text paths already use. It does not need FTGL.
 
 .. _sec-example:
 
@@ -286,8 +290,8 @@ runs unchanged on both renderers.
       close(w)
    end
 
-Run it as ``./shapes`` for the fixed-function renderer and as
-``UNICON3D=core ./shapes`` for the shader-based one. The first
+Run it as ``./shapes`` for the shader-based renderer and as
+``UNICON3D=fixed ./shapes`` for the fixed-function one. The first
 line of output tells which context the window got. Setting
 ``fovangle`` redraws the window, so the keys need no
 ``Refresh()``.
@@ -300,7 +304,7 @@ For the newer features, ``uni/gprogs/gltour.icn`` flies a camera
 through a small scene and adds a look, fog, a sky, shadows,
 particles and effects one at a time, each with a caption naming
 the call that adds it. Build it in ``uni/gprogs`` and run it there
-as ``UNICON3D=core ./gltour``; the window's title shows the frame
+as ``./gltour``; the window's title shows the frame
 rate, and at the end it writes the averages that
 :ref:`section 12.3 <sec-fps>` lists.
 
@@ -777,7 +781,7 @@ The program below draws a sphere in each look, and behind them a
 row of cubes that fade into fog. Like the other examples in
 section 7, it writes what it draws to the image file that its
 first argument names, if it has one, and otherwise waits for a
-key; run it with ``UNICON3D=core``.
+key.
 
 .. literalinclude:: utr30/looks.icn
    :language: unicon
@@ -1360,9 +1364,9 @@ It asks for the newest core profile there is, from 4.6 down to
 3.3, since some drivers, NVIDIA's among them, give exactly the
 version asked for. A failure is reported as an X error, which is
 caught. If no core context has been made yet,
-the program then prints the third message of
-:ref:`section 4 <sec-use>` and uses the fixed-function
-renderer. Once one has, the renderer cannot change, and a window
+the program uses the fixed-function renderer, and prints the
+third message of :ref:`section 4 <sec-use>` if ``UNICON3D=core``
+asked for the shader-based one. Once one has, the renderer cannot change, and a window
 that cannot have a core context fails to open.
 
 Texture names come from the display's table and are made with
@@ -1398,8 +1402,8 @@ from 4.6 down to 3.3, forward compatible on macOS, and every
 window context with the same version. The context attributes are set again
 before every context is made, because SDL's own 2D renderers
 change them. If no core profile root context can be made, a
-compatibility one is made instead, and the second message of
-:ref:`section 4 <sec-use>` is printed. A root context that no
+compatibility one is made instead, and with ``UNICON3D=core``
+the second message of :ref:`section 4 <sec-use>` is printed. A root context that no
 window has used yet is replaced if it is of the wrong kind.
 
 Because SDL contexts share buffers, textures and programs, these
@@ -1421,6 +1425,27 @@ The shader source declares ``#version 330 core``
 platform. On Apple silicon
 ``WAttrib(w, "glversion")`` then reports a version that begins
 ``4.1 Metal``.
+
+.. _sec-windows:
+
+8.4 Windows
+-----------
+
+Native Windows builds choose the renderer before the first 3D
+window opens. WGL finds ``wglCreateContextAttribsARB``, and the
+OpenGL functions newer than 1.1, only while a context is
+current, so a hidden window is given a context of the old kind
+for as long as they are looked up, and is then destroyed. The
+context of each 3D window is made with
+``wglCreateContextAttribsARB``, for the newest core profile
+there is, from 4.6 down to 3.3, and shares its objects with one
+context that is never current, as on X11. If no core context can
+be made, the program uses the fixed-function renderer, and
+prints the third message of :ref:`section 4 <sec-use>` if
+``UNICON3D=core`` asked for the shader-based one; once one has
+been made, a window that cannot have one fails to open. On
+32-bit Windows, OpenGL functions use the ``stdcall`` calling
+convention, and the backend's pointers to them are declared so.
 
 .. _sec-view:
 
@@ -1550,8 +1575,8 @@ SDL's X11 video driver, all but ``fullscreen``, which needs a
 window manager, and then once more with ``UNICON_GLDIRECT=0``;
 with no display they run only ``gl3d``, on SDL's offscreen
 driver. SDL builds on macOS run them on the Mac's display, all
-but ``fullscreen``. These passes use the fixed-function
-renderer whatever ``UNICON3D`` says. Every way, the tests then
+but ``fullscreen``. These passes set ``UNICON3D=fixed``, for
+the fixed-function renderer. Every way, the tests then
 run once more with ``UNICON3D=core``. If a
 first run of ``gl3d`` with ``UNICON3D=core`` says that it fell
 back to the fixed-function renderer, the second pass is skipped
@@ -1583,7 +1608,7 @@ drawing by the pixels it reads back. Thirteen tests are new:
   that a character beyond Latin-1 draws. It draws pixmap text
   at more sizes than glyph images are kept for, and the first
   size again. The pixels are checked
-  with ``UNICON3D=core``; with FTGL the text is only drawn.
+  with the shader-based renderer; with FTGL the text is only drawn.
 - ``fov`` measures the height of a cube on the screen. It
   checks the default view, ``fovangle=53.130102`` against the
   default in a square window, 90 degrees, a wide window with
@@ -1594,28 +1619,28 @@ drawing by the pixels it reads back. Thirteen tests are new:
   the old size is back. It also opens a window with
   ``fullscreen=on``.
 - ``looks`` reads the row of pixels across a lit sphere. With
-  ``UNICON3D=core`` it checks that ``flat`` draws one color,
+  the shader-based renderer it checks that ``flat`` draws one color,
   that ``toon`` draws a few, and that ``rim`` lights the edge;
   with the fixed-function renderer, that every look draws the
   default. With both it checks fog, changes to the fields of
   the two records, turning fog off, and the values that are
   refused.
 - ``particles`` sets the ``clock`` field of its records and
-  reads the pixels around an emitter. With ``UNICON3D=core`` it
+  reads the pixels around an emitter. With the shader-based renderer it
   checks that smoke is gray and goes away once its particles
   have lived, that a flame is yellow to red and points where
   told, that a burst is fired once, that snow and rain fall,
   and that a sphere in front hides particles behind it; with
   the fixed-function renderer, that none are drawn.
 - ``effects`` reads the pixels across a red sphere. With
-  ``UNICON3D=core`` it checks that blur softens the edge, that
+  the shader-based renderer it checks that blur softens the edge, that
   an outline darkens it, that ``grade`` 0 turns red gray and a
   later ``Effect(W)`` takes that away, that a vignette darkens
   the corners, that bloom spreads light around a white sphere on
   black, and the values that are refused; with the
   fixed-function renderer, that the frame is drawn as it is.
 - ``skybox`` reads a column of pixels down the window. With
-  ``UNICON3D=core`` it checks that a gradient goes from its top
+  the shader-based renderer it checks that a gradient goes from its top
   color to a paler horizon, that ``bottom`` colors the lower
   half, that a sphere in front hides the sky, that a sky put
   after the sphere in the list still stays behind it, and that a
@@ -1624,7 +1649,7 @@ drawing by the pixels it reads back. Thirteen tests are new:
   both it checks the values that are refused.
 - ``shadows`` looks down on a red sphere above a white floor
   and finds the darkest gray in the window. With
-  ``UNICON3D=core`` it checks that the sphere's shadow darkens
+  the shader-based renderer it checks that the sphere's shadow darkens
   the floor, that a smaller ``amount`` darkens it less, that
   ``size`` and ``light`` 0 still cast it, and that light1,
   which is off, ``amount`` 0 and taking the record away cast
@@ -1658,7 +1683,7 @@ drawing by the pixels it reads back. Thirteen tests are new:
   coordinates changed through ``WindowContents()`` show at the
   next ``Refresh()`` and stay, and that changed normals do too.
 - ``lines`` draws lines with ``linewidth`` 1, 2, 5 and 11 and
-  counts the pixels across them. With ``UNICON3D=core`` it
+  counts the pixels across them. With the shader-based renderer it
   checks that each is exactly as wide as asked, that a line is
   as long as its ends are apart, that a line is as wide far away
   as nearby, and that a strip, a line through the near plane and
@@ -1674,7 +1699,7 @@ drawing by the pixels it reads back. Thirteen tests are new:
 
 - **Linux, Mesa, X11 and SDL.** The suite runs with both
   renderers.
-- **macOS on Apple silicon, SDL build.** With ``UNICON3D=core``
+- **macOS on Apple silicon, SDL build.** With the shader-based renderer
   the 3D windows get a context that reports ``4.1 Metal``, and
   an existing 3D game runs on the shader-based renderer. This
   check was by hand; the OpenGL suite runs on a Mac's display
@@ -1682,9 +1707,10 @@ drawing by the pixels it reads back. Thirteen tests are new:
 - **Linux, NVIDIA, X11 and SDL.** ``gltour`` runs on both
   renderers in both builds; :ref:`section 12.3 <sec-fps>` has its
   frame rates.
-- **Windows.** Untested. Native Windows builds do not have the
-  shader-based renderer; the ``fullscreen`` code for Windows has
-  not been run.
+- **Windows.** Not yet run. Native Windows builds make core
+  contexts through WGL (:ref:`section 8.4 <sec-windows>`), but
+  neither renderer, nor the ``fullscreen`` code for Windows, has
+  been run on Windows for this work.
 
 .. _sec-fps:
 
@@ -1751,15 +1777,10 @@ in the table.
 
 The work ahead, in roughly the order it is planned.
 
-**Windows.** Each window system keeps its native API as the
-default: GLX on X11 and WGL on Windows, with SDL where there is
-no native one, as on macOS. Native Windows builds therefore
-need a core context created through
-``wglCreateContextAttribsARB`` from a temporary legacy context.
-Until then they have only the fixed-function renderer.
-
-**Retiring the fixed-function renderer.** Once every platform
-has a core context, the new renderer becomes the only one, and
+**Retiring the fixed-function renderer.** Every window system
+now has core contexts: GLX on X11, WGL on Windows, and SDL where
+there is no native one, as on macOS. Once they have been proven
+on each, the new renderer becomes the only one, and
 ``ropengl.ri`` shrinks to the code that the window systems
 share. The build then no longer needs GLU, FTGL, or the C++ file
 that calls FTGL. The Direct3D placeholder ``rd3d.ri``, a set of

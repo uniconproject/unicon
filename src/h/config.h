@@ -1030,15 +1030,16 @@ Deliberate Syntax Error
 
 /*
  * The shader-based renderer for 3D windows (OpenGL 3.3 core profile).
- * It is chosen at run time with the environment variable UNICON3D=core;
- * the fixed-function renderer is the default.  CORE3D(stmt) runs stmt
+ * It is the default; the environment variable UNICON3D=fixed chooses the
+ * fixed-function renderer instead.  CORE3D(stmt) runs stmt
  * instead of the statement that follows it when the shader-based renderer
  * is in use; LEGACY3D guards a statement that only the fixed-function
  * renderer needs.  CURRENT3D(w) makes w's context current for a 3D
- * function that draws.  X11 and SDL builds have the shader-based renderer.
+ * function that draws.  X11, SDL and Windows builds have the shader-based
+ * renderer.
  */
 #if defined(Graphics3D) && HAVE_LIBGL && \
-    (defined(XWindows) || defined(SDLGraphics))
+    (defined(XWindows) || defined(SDLGraphics) || defined(MSWindows))
 #define U3DCore 1
 #define CORE3D(stmt) if (u3d_core) { stmt; } else
 #define LEGACY3D if (!u3d_core)

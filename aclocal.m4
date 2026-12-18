@@ -263,6 +263,55 @@ fi
 ])
 
 
+dnl STATIC_FREETYPE: set ft_static_cflags and ft_static_libs to what a
+dnl static link with FreeType needs, from pkg-config where it knows
+dnl freetype2.
+AC_DEFUN([STATIC_FREETYPE],
+[
+ft_static_cflags=$FREETYPE_CFLAGS
+ft_static_libs=-lfreetype
+if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists freetype2 ; then
+  ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
+  ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
+fi
+# libfreetype.a calls these from objects a one-symbol probe never
+# loads. Name any that pkg-config left out. Pull every FreeType
+# object into the link so configure fails here, not at iconx.
+for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2 -lpng -lz
+do
+  case " $ft_static_libs " in
+  *" $ft_extra "*) ;;
+  *) ft_static_libs="$ft_static_libs $ft_extra" ;;
+  esac
+done
+ft_static_libs=`echo " $ft_static_libs " | sed \
+  -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
+  -e 's/^ *//' -e 's/ *$//'`
+])
+
+dnl LINK_FREETYPE_WINDOWS: replace the -lfreetype that CHECK_FREETYPE
+dnl added with all that a static link needs, or, with
+dnl --with-graphics-libs=shared, with the import library of the DLL.
+AC_DEFUN([LINK_FREETYPE_WINDOWS],
+[
+ft_libs=`echo " $LIBS " | sed -e 's/ -lfreetype / /g' -e 's/^ *//' -e 's/ *$//'`
+if test "x$graphics_libs" = "xshared" ; then
+  LIBS="-l:libfreetype.dll.a $ft_libs"
+else
+  STATIC_FREETYPE()
+  # Graphite, reached through FreeType's HarfBuzz, is C++.
+  LIBS="$ft_static_libs $ft_libs -lstdc++"
+fi
+AC_MSG_CHECKING([that all of FreeType links])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#include <ft2build.h>
+#include FT_FREETYPE_H
+]], [[return FT_Open_Face(0, 0, 0, 0);]])],
+  [AC_MSG_RESULT([yes])],
+  [AC_MSG_RESULT([no])
+   AC_MSG_ERROR([FreeType does not link; pass --with-graphics-libs=shared to use its DLL, or --without-freetype])])
+])
+
 dnl CHECK_CXX_RUNTIME: set CXX_RUNTIME_LIBS to the libraries that code
 dnl built by $CXX needs when the C compiler does the final link.  Ask the
 dnl C++ compiler which standard library it uses: libc++ (clang on macOS

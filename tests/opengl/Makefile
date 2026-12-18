@@ -6,8 +6,8 @@ srcdir ?= .
 # display it runs gl3d on SDL's offscreen driver, whose 3D needs EGL.
 # SDL graphics on macOS runs them on the Mac's display, all but fullscreen.
 # Haiku has neither X11 nor EGL, so its SDL builds skip the suite too.
-# Every way, the tests then run again with UNICON3D=core, the
-# shader-based renderer.
+# The tests run with UNICON3D=fixed, the fixed-function renderer, and
+# then again with UNICON3D=core, the shader-based renderer and default.
 #
 # The tests open 3D windows, subwindows and 2D windows next to them and
 # must run cleanly on any 3D build; gl3d checks 3D drawing by its pixels.
@@ -42,7 +42,7 @@ ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
 ifeq ($(filter Darwin Windows Haiku,$(TOS)),)
 TARGETS = gl3d
-TEST_ENV = UNICON3D= SDL_VIDEODRIVER=offscreen $(TIMEOUT)
+TEST_ENV = UNICON3D=fixed SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 GLTESTS = $(filter-out fullscreen,$(GL3DTESTS))
 SDLENV = SDL_VIDEODRIVER=x11
 endif
@@ -56,7 +56,7 @@ ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
 ifeq ($(shell launchctl managername 2>/dev/null),Aqua)
 TARGETS = $(filter-out fullscreen,$(GL3DTESTS))
-TEST_ENV = UNICON3D= $(TIMEOUT)
+TEST_ENV = UNICON3D=fixed $(TIMEOUT)
 endif
 endif
 endif
@@ -78,11 +78,11 @@ endif
 ifneq ($(GLTESTS),)
 ifneq ($(XVFB),)
 TARGETS = $(GLTESTS)
-TEST_ENV = UNICON3D= $(SDLENV) sh $(srcdir)/../xvfb.sh $(TIMEOUT)
+TEST_ENV = UNICON3D=fixed $(SDLENV) sh $(srcdir)/../xvfb.sh $(TIMEOUT)
 else
 ifneq ($(DISPLAY),)
 TARGETS = $(GLTESTS)
-TEST_ENV = UNICON3D= $(SDLENV) $(TIMEOUT)
+TEST_ENV = UNICON3D=fixed $(SDLENV) $(TIMEOUT)
 endif
 endif
 endif
@@ -137,9 +137,9 @@ readback: $(GLTESTS)
 	@$(MAKE) -s --no-print-directory \
 	   TEST_ENV='UNICON_GLDIRECT=0 $(TEST_ENV)' $(GLTESTS)
 
-# The other passes run with UNICON3D set empty, the fixed-function
+# The other passes run with UNICON3D=fixed, the fixed-function
 # renderer, whatever the environment says; this one with UNICON3D=core.
-CORE_ENV = $(patsubst UNICON3D=,UNICON3D=core,$(TEST_ENV))
+CORE_ENV = $(patsubst UNICON3D=fixed,UNICON3D=core,$(TEST_ENV))
 
 # The same tests with UNICON3D=core, unless there is no OpenGL 3.3 core
 # profile to be had, in which case the renderer says so and falls back.

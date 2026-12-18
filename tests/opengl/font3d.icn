@@ -1,6 +1,6 @@
 #
 # 3D text in each style a font can name, and UTF-8 strings.  The
-# shader-based renderer (UNICON3D=core) draws them all with FreeType, and
+# shader-based renderer (the default) draws them all with FreeType, and
 # there the pixels are checked; the fixed-function renderer needs FTGL
 # and its styles differ, so with it the text is only drawn.
 #
@@ -9,7 +9,7 @@ global core
 procedure main()
    local w, canvas, style, n, k
 
-   core := (getenv("UNICON3D") == "core") | &null
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("font3d", "gl", "size=320,240", "bg=black", canvas) |

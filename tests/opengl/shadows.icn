@@ -1,13 +1,13 @@
 #
 # Shadows (Shadows), checked by the darkest gray on a white floor under a
 # red sphere, seen from above.  Only the shader-based renderer
-# (UNICON3D=core) draws shadows; the fixed-function renderer draws the
+# (the default) draws shadows; the fixed-function renderer draws the
 # floor as if there were none.
 #
 procedure main()
    local w, canvas, core, s, lit, full, half
 
-   core := getenv("UNICON3D") == "core"
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("shadows", "gl", "size=160,120", "bg=black", canvas) |

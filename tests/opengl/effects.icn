@@ -1,13 +1,13 @@
 #
 # Effects (Effect), checked by the pixels of a red sphere in the middle
-# of the window.  Only the shader-based renderer (UNICON3D=core) draws
+# of the window.  Only the shader-based renderer (the default) draws
 # effects; the fixed-function renderer keeps the records but draws the
 # frame as it is.
 #
 procedure main()
    local w, canvas, core, e, row, base
 
-   core := getenv("UNICON3D") == "core"
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("effects", "gl", "size=160,120", "bg=white", canvas) |

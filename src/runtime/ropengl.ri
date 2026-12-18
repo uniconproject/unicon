@@ -134,6 +134,9 @@ FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
     if (setglXVisual(wd) == 0)
        return NULL;
 #endif                                  /* XWindows */
+#if defined(MSWindows) && HAVE_LIBGL
+   wglcoreinit();                       /* chooses the renderer */
+#endif                                  /* MSWindows && HAVE_LIBGL */
 
    f = wopen(name, lp, attr, n, err_index, 1);
 
@@ -4426,10 +4429,7 @@ int setselectionmode(wbp w, char* s)
 #endif                                  /* SDLGraphics */
 
 #ifdef MSWindows
-#define MKCURRENT3D(w3d){ \
-   HDC stddc = CreateWinDC(w3d); \
-   wglMakeCurrent(stddc, w3d->context->ctx); \
-   ReleaseDC(w3d->window->iconwin, stddc);}
+#define MKCURRENT3D(w3d) makecurrent(w3d);
 #endif                                  /* MSWindows */
 
 #define TEXUPDATE(win, wc, texhand, tex, wd, ht) \
@@ -5022,12 +5022,8 @@ int copyareaToTex3D(wbp w3d, GLubyte *tex, int x, int y,
    readshownpixels(x, y, width, height, GL_RGBA, tex2);
 #endif                                  /* SDLGraphics */
 #ifdef MSWindows
-   {
-   HDC stddc = CreateWinDC(w3d);
-   wglMakeCurrent(stddc, w3d->context->ctx);
+   makecurrent(w3d);
    readshownpixels(x, y, width, height, GL_RGBA, tex2);
-   ReleaseDC(w3d->window->iconwin, stddc);
-   }
 #endif                                  /* MSWindows */
    twd3 = txw * 3;
 
@@ -5123,19 +5119,13 @@ int texwindow3D(wbp w1, wbp w2)
    i = texture(width, height, (GLubyte *)tex, w1->context->texmode);
 #endif                                  /* SDLGraphics */
 #ifdef MSWindows
-   {
-   HDC stddc = CreateWinDC(w2);
-   wglMakeCurrent(stddc, wc->ctx);
+   makecurrent(w2);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
    readshownpixels(0, 0, width, height, GL_RGB, tex);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
-   ReleaseDC(ws->iconwin, stddc);
-   stddc = CreateWinDC(w1);
-   wglMakeCurrent(stddc, w1c->ctx);
+   makecurrent(w1);
    bindtexname(w1c->display->stex[w1c->curtexture].texName);
    i = texture(width, height, (GLubyte *)tex, w1c->texmode);
-   ReleaseDC(w1->window->iconwin, stddc);
-   }
 #endif                                  /* MSWindows */
     if (i == Succeeded) {
       /* no need to re-check, the check was made earlier in the code */
@@ -5230,9 +5220,12 @@ int create3Dcontext(wbp w)
    wcp wc = w->context;
    wdp wd = w->window->display;
 #ifdef MSWindows
-   HDC hdc = CreateWinDC(w);
-   wc->ctx = wglCreateContext (hdc);
-   wglMakeCurrent (hdc, wc->ctx);
+   HDC hdc = GetDC(w->window->iconwin);
+   wc->ctx = newwglcontext(hdc);
+   ReleaseDC(w->window->iconwin, hdc);
+   if (wc->ctx == NULL)
+      return Failed;
+   makecurrent(w);
 #else
    wc->ctx = newglxcontext(wd);
    if (wc->ctx == NULL)

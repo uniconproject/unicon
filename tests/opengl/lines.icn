@@ -1,13 +1,13 @@
 #
 # Lines of the linewidth attribute.  The shader-based renderer
-# (UNICON3D=core) draws a line as wide as asked, whatever the OpenGL
+# (the default) draws a line as wide as asked, whatever the OpenGL
 # context allows; the fixed-function renderer draws it as wide as
 # OpenGL's lines can be.
 #
 procedure main()
    local w, canvas, core, wd, n
 
-   core := getenv("UNICON3D") == "core"
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("lines", "gl", "size=200,200", "bg=black", "fg=white", canvas) |

@@ -399,8 +399,11 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
    if (wc->is_3D) {
       hdc = GetDC(ws->iconwin);
       SetDCPixelFormat(hdc);
-      create3Dcontext(w);
       ReleaseDC(ws->iconwin, hdc);
+      if (create3Dcontext(w) == Failed) {
+         *err_idx = -1;
+         return 0;
+         }
       }
 #endif                                  /* Graphics3D */
 
@@ -515,16 +518,16 @@ int handle_config(wbp w, UINT msg, WPARAM wp, LPARAM lp)
    ws->height = newh;
 #ifdef Graphics3D
    if(ws->is_3D) {
-      HDC tmpdc = GetDC(ws->iconwin);
 #if HAVE_LIBGL
-      wglMakeCurrent(tmpdc, w->context->ctx);
+      makecurrent(w);
+      CORE3D(u3d_resize(w, neww, newh)) {
       glViewport(0, 0, (GLsizei)neww, (GLsizei) newh);
       glMatrixMode(GL_PROJECTION);
       glLoadIdentity();
       gl_view_frustum(w, neww, newh);
       glMatrixMode(GL_MODELVIEW);
+      }
 #endif                                  /* HAVE_LIBGL */
-      ReleaseDC(ws->iconwin, tmpdc);
       }
 #endif                                  /* Graphics3D */
    if (! resizePixmap(w, ws->width, ws->height)) return 0;
@@ -4314,12 +4317,14 @@ int status;
    if (ws->is_3D) {
       makecurrent(w);
 #if HAVE_LIBGL
+      CORE3D(u3d_resize(w, wid, ht)) {
       glViewport(0, 0, (GLsizei)wid, (GLsizei)ht);
       glMatrixMode(GL_PROJECTION);
       glLoadIdentity();
       gl_view_frustum(w, wid, ht);
       glMatrixMode(GL_MODELVIEW);
       glLoadIdentity();
+      }
 #endif                                  /* HAVE_LIBGL */
       redraw3D(w);
       }
@@ -4491,6 +4496,152 @@ void SetDCPixelFormat(HDC h)
    iFormat = ChoosePixelFormat( h, &pfd );
    SetPixelFormat( h, iFormat, &pfd );
 }
+
+#if HAVE_LIBGL
+/*
+ * wglcurrent(w, hdc) - make the OpenGL context of w current, drawing
+ * into hdc.  The shader-based renderer then uses the state it keeps for
+ * that context.
+ */
+static void wglcurrent(wbp w, HDC hdc)
+{
+#ifdef U3DCore
+   /* a redraw keeps its context current until it ends */
+   if (u3d_core && u3d_drawing(w))
+      return;
+#endif                                  /* U3DCore */
+   wglMakeCurrent(hdc, w->context->ctx);
+#ifdef U3DCore
+   if (u3d_core) {
+      /* attributes of open() are set before the window has a context */
+      if (w->context->ctx == NULL)
+         u3d_nocurrent();
+      else if (wglGetCurrentContext() == w->context->ctx)
+         u3d_makecurrent(w);
+      }
+#endif                                  /* U3DCore */
+}
+
+#ifdef U3DCore
+#ifndef WGL_CONTEXT_MAJOR_VERSION_ARB
+#define WGL_CONTEXT_MAJOR_VERSION_ARB 0x2091
+#endif                                  /* WGL_CONTEXT_MAJOR_VERSION_ARB */
+#ifndef WGL_CONTEXT_MINOR_VERSION_ARB
+#define WGL_CONTEXT_MINOR_VERSION_ARB 0x2092
+#endif                                  /* WGL_CONTEXT_MINOR_VERSION_ARB */
+#ifndef WGL_CONTEXT_PROFILE_MASK_ARB
+#define WGL_CONTEXT_PROFILE_MASK_ARB 0x9126
+#endif                                  /* WGL_CONTEXT_PROFILE_MASK_ARB */
+#ifndef WGL_CONTEXT_CORE_PROFILE_BIT_ARB
+#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
+#endif                                  /* WGL_CONTEXT_CORE_PROFILE_BIT_ARB */
+
+/* the core profile versions to ask for (config.h) */
+static int wglversions[][2] = { U3D_COREVERSIONS };
+
+static wglcreate_t wglcreate;          /* wglCreateContextAttribsARB */
+static HGLRC wglshare;                  /* core contexts share with it */
+static int wglversion;                  /* its version, from wglversions[] */
+#endif                                  /* U3DCore */
+
+/*
+ * wglcoreinit() - choose the renderer before the first 3D window opens.
+ * WGL finds wglCreateContextAttribsARB, and the OpenGL functions newer
+ * than 1.1, only while a context is current, so a hidden window gets a
+ * context of the old kind for as long as they are looked up.
+ */
+void wglcoreinit(void)
+{
+#ifdef U3DCore
+   static int done;
+   HWND hwnd;
+   HDC hdc;
+   HGLRC tmp = NULL;
+#ifdef Concurrent
+   static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+   pthread_mutex_lock(&mtx);            /* two threads' first windows */
+#endif                                  /* Concurrent */
+   if (!done) {
+      done = 1;
+      hwnd = CreateWindow("STATIC", "", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
+                          GetModuleHandle(NULL), NULL);
+      hdc = (hwnd != NULL) ? GetDC(hwnd) : NULL;
+      if (hdc != NULL) {
+         SetDCPixelFormat(hdc);
+         tmp = wglCreateContext(hdc);
+         }
+      if (tmp != NULL && wglMakeCurrent(hdc, tmp)) {
+         wglcreate = (wglcreate_t)
+            wglGetProcAddress("wglCreateContextAttribsARB");
+         if (u3d_wanted() && wglcreate == NULL)
+            u3d_fallback("cannot create an OpenGL 3.3 core profile context");
+         wglMakeCurrent(NULL, NULL);
+         }
+      else
+         u3d_fallback("no OpenGL 3.3 core profile is available");
+      if (tmp != NULL)
+         wglDeleteContext(tmp);
+      if (hdc != NULL)
+         ReleaseDC(hwnd, hdc);
+      if (hwnd != NULL)
+         DestroyWindow(hwnd);
+      }
+#ifdef Concurrent
+   pthread_mutex_unlock(&mtx);
+#endif                                  /* Concurrent */
+#endif                                  /* U3DCore */
+}
+
+/*
+ * newwglcontext(hdc) - a new OpenGL context for a 3D window whose device
+ * context is hdc.  The shader-based renderer gets the newest core
+ * profile the driver has, from 4.6 down to 3.3.  Window contexts share
+ * their objects with one context that is never current, as on X11, so
+ * that texture names made in any of them can be bound in all.  If no
+ * core context can be had, the program goes on with the fixed-function
+ * renderer; once one has been made, a window that cannot have one fails
+ * to open.
+ */
+HGLRC newwglcontext(HDC hdc)
+{
+#ifdef U3DCore
+   wglcoreinit();                       /* in case no 3D window chose */
+   if (u3d_core) {
+      int attribs[] = {
+         WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
+         WGL_CONTEXT_MINOR_VERSION_ARB, 3,
+         WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+         0};
+      int i, n = sizeof(wglversions) / sizeof(wglversions[0]);
+      static int coremade;
+      HGLRC ctx = NULL;
+
+      /* the newest version there is; windows share with it */
+      for (i = 0; wglshare == NULL && i < n; i++) {
+         attribs[1] = wglversions[i][0];
+         attribs[3] = wglversions[i][1];
+         wglshare = wglcreate(hdc, NULL, attribs);
+         if (wglshare != NULL)
+            wglversion = i;
+         }
+      if (wglshare != NULL) {
+         attribs[1] = wglversions[wglversion][0];
+         attribs[3] = wglversions[wglversion][1];
+         ctx = wglcreate(hdc, wglshare, attribs);
+         }
+      if (ctx != NULL) {
+         coremade = 1;
+         return ctx;
+         }
+      /* core windows are open: the renderer cannot change now */
+      if (coremade)
+         return NULL;
+      u3d_fallback("cannot create an OpenGL 3.3 core profile context");
+      }
+#endif                                  /* U3DCore */
+   return wglCreateContext(hdc);
+}
+#endif                                  /* HAVE_LIBGL */
 #endif                                  /* Graphics3D */
 
 /*
@@ -4520,7 +4671,7 @@ HDC CreateWinDC(wbp w)
 /*   wc->ctx = wglCreateContext (hdc); */
    if (w->context->is_3D) {
 #if HAVE_LIBGL
-      wglMakeCurrent (hdc, wc->ctx);
+      wglcurrent(w, hdc);
 #endif                                  /* HAVE_LIBGL */
       }
 #endif                                  /* Graphics3D */
@@ -5239,11 +5390,11 @@ char my_wmap(wbp w)
    if (wc->is_3D) {
       hdc = GetDC(ws->iconwin);
       SetDCPixelFormat(hdc);
-#if HAVE_LIBGL
-      wc->ctx = wglCreateContext (hdc);
-      wglMakeCurrent (hdc, wc->ctx);
-#endif                                  /* HAVE_LIBGL */
       ReleaseDC(ws->iconwin, hdc);
+#if HAVE_LIBGL
+      if (create3Dcontext(w) == Failed)
+         return 0;
+#endif                                  /* HAVE_LIBGL */
       }
 #endif                                  /* Graphics3D */
 
@@ -5334,7 +5485,7 @@ void makecurrent(wbp w)
 {
    HDC stddc = GetDC(w->window->iconwin);
 #if HAVE_LIBGL
-   wglMakeCurrent(stddc, w->context->ctx);
+   wglcurrent(w, stddc);
 #endif                                  /* HAVE_LIBGL */
    ReleaseDC(w->window->iconwin, stddc);
 }

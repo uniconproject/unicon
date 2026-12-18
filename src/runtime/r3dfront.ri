@@ -296,9 +296,10 @@ static void u3d_freeemitters(struct u3d_state *st, unsigned long before);
 #endif                                  /* M_PI */
 
 /*
- * u3d_wanted() - has the program's user asked for the shader-based
- * renderer?  One program uses one renderer, chosen when its first 3D
- * window opens.
+ * u3d_wanted() - is the shader-based renderer to be used?  It is, unless
+ * UNICON3D=fixed asks for the fixed-function one or there is no OpenGL
+ * 3.3 core profile to be had.  One program uses one renderer, chosen
+ * when its first 3D window opens.
  */
 int u3d_wanted()
 {
@@ -311,18 +312,31 @@ int u3d_wanted()
    if (!asked) {
       asked = 1;
       s = getenv("UNICON3D");
-      if (s != NULL && !strcmp(s, "core")) {
+      if (s == NULL || strcmp(s, "fixed")) {
          if (u3db_init())
             u3d_core = 1;
          else
-            fprintf(stderr, "UNICON3D=core: no OpenGL 3.3 core profile is "
-                    "available; using the fixed-function renderer\n");
+            u3d_fallback("no OpenGL 3.3 core profile is available");
          }
       }
 #ifdef Concurrent
    pthread_mutex_unlock(&mtx);
 #endif                                  /* Concurrent */
    return u3d_core;
+}
+
+/*
+ * u3d_fallback(why) - go on with the fixed-function renderer, and say why
+ * if UNICON3D=core asked for the shader-based one.
+ */
+void u3d_fallback(char *why)
+{
+   char *s = getenv("UNICON3D");
+
+   u3d_core = 0;
+   if (s != NULL && !strcmp(s, "core"))
+      fprintf(stderr, "UNICON3D=core: %s; using the fixed-function "
+              "renderer\n", why);
 }
 
 /*
@@ -3558,6 +3572,18 @@ static void u3d_shadowpass(wbp w)
    st->shadowpass = 0;
    u3db_shadowend(st->backend);
    st->shadowready = 1;
+}
+
+/*
+ * u3d_drawing(w) - whether w's display list is being redrawn, so that its
+ * OpenGL context is already current.
+ */
+int u3d_drawing(wbp w)
+{
+   struct u3d_state *st = u3d_cur;
+
+   return st != NULL && st->redrawing && st->w != NULL &&
+          st->w->window == w->window;
 }
 
 /*

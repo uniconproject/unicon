@@ -13591,22 +13591,28 @@ fi
           as_fn_error $? "static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)" "$LINENO" 5
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
         sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
-        ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
-        # libfreetype.a calls these from objects a one-symbol probe never
-        # loads. Name any that pkg-config left out. Pull every FreeType
-        # object into the link so configure fails here, not at iconx.
-        for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2
-        do
-          case " $ft_static_libs " in
-          *" $ft_extra "*) ;;
-          *) ft_static_libs="$ft_static_libs $ft_extra" ;;
-          esac
-        done
-        ft_static_libs=`echo " $ft_static_libs " | sed \
-          -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
-          -e 's/^ *//' -e 's/ *$//'`
+
+ft_static_cflags=$FREETYPE_CFLAGS
+ft_static_libs=-lfreetype
+if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists freetype2 ; then
+  ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
+  ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
+fi
+# libfreetype.a calls these from objects a one-symbol probe never
+# loads. Name any that pkg-config left out. Pull every FreeType
+# object into the link so configure fails here, not at iconx.
+for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2 -lpng -lz
+do
+  case " $ft_static_libs " in
+  *" $ft_extra "*) ;;
+  *) ft_static_libs="$ft_static_libs $ft_extra" ;;
+  esac
+done
+ft_static_libs=`echo " $ft_static_libs " | sed \
+  -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
+  -e 's/^ *//' -e 's/ *$//'`
+
         ft_cpp=$CPPFLAGS
         ft_libs=$LIBS
         LIBS=`echo " $LIBS " | sed \
@@ -15141,6 +15147,66 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
    fi
 fi
 
+      # 3D text on MS Windows draws with FreeType. Link all of it here too.
+      if test "x$cv_libfreetype" = "xyes" -a "ms$unicon_os" = "mswindows" ; then
+
+ft_libs=`echo " $LIBS " | sed -e 's/ -lfreetype / /g' -e 's/^ *//' -e 's/ *$//'`
+if test "x$graphics_libs" = "xshared" ; then
+  LIBS="-l:libfreetype.dll.a $ft_libs"
+else
+
+ft_static_cflags=$FREETYPE_CFLAGS
+ft_static_libs=-lfreetype
+if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists freetype2 ; then
+  ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
+  ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
+fi
+# libfreetype.a calls these from objects a one-symbol probe never
+# loads. Name any that pkg-config left out. Pull every FreeType
+# object into the link so configure fails here, not at iconx.
+for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2 -lpng -lz
+do
+  case " $ft_static_libs " in
+  *" $ft_extra "*) ;;
+  *) ft_static_libs="$ft_static_libs $ft_extra" ;;
+  esac
+done
+ft_static_libs=`echo " $ft_static_libs " | sed \
+  -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
+  -e 's/^ *//' -e 's/ *$//'`
+
+  # Graphite, reached through FreeType's HarfBuzz, is C++.
+  LIBS="$ft_static_libs $ft_libs -lstdc++"
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking that all of FreeType links" >&5
+printf %s "checking that all of FreeType links... " >&6; }
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
+
+int
+main (void)
+{
+return FT_Open_Face(0, 0, 0, 0);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+   as_fn_error $? "FreeType does not link; pass --with-graphics-libs=shared to use its DLL, or --without-freetype" "$LINENO" 5
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+
+      fi
     fi
     # iconc must pass -I.../freetype2 so gcc finds ft2build.h from rt.h
     if test "x$cv_libfreetype" = "xyes" ; then

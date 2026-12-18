@@ -2,13 +2,13 @@
 # Particles (DrawParticles), checked by the pixels around an emitter.
 # Each record's clock field sets its time, so what is drawn does not
 # depend on how fast the test runs.  Only the shader-based renderer
-# (UNICON3D=core) draws particles; the fixed-function renderer draws
+# (the default) draws particles; the fixed-function renderer draws
 # none and leaves a burst unfired.
 #
 procedure main()
    local w, canvas, core, p, s, f, row, k
 
-   core := getenv("UNICON3D") == "core"
+   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("particles", "gl", "size=160,120", "bg=black", canvas) |

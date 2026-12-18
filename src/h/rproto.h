@@ -976,7 +976,9 @@ int checkOpenConsole( FILE *w, char *s );
       #ifdef U3DCore
          /* the shader-based renderer, r3dfront.ri */
          int u3d_wanted(void);
+         void u3d_fallback(char *why);
          void u3d_makecurrent(wbp w);
+         int u3d_drawing(wbp w);
          void u3d_nocurrent(void);
          void u3d_ensure(wbp w);
          void u3d_free(wbp w);
@@ -1040,6 +1042,10 @@ int checkOpenConsole( FILE *w, char *s );
       LRESULT_CALLBACK WndProc  (HWND, UINT, WPARAM, LPARAM);
       HDC CreateWinDC           (wbp);
       HDC CreatePixDC           (wbp, HDC);
+      #if defined(Graphics3D) && HAVE_LIBGL
+      HGLRC newwglcontext       (HDC hdc);
+      void wglcoreinit          (void);
+      #endif                    /* Graphics3D && HAVE_LIBGL */
       HBITMAP loadimage (wbp wb, char *filename, unsigned int *width,
                         unsigned int *height, int atorigin, int *status);
       void wfreersc();

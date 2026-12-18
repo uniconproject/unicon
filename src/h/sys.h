@@ -93,6 +93,8 @@
       #endif                                    /* PosixFns */
       #include <mmsystem.h>
       #include <process.h>
+      /* wglCreateContextAttribsARB, which rtt cannot declare */
+      typedef HGLRC (WINAPI *wglcreate_t)(HDC, HGLRC, const int *);
    #else                                        /* MSWindows */
       #if NT
       #ifndef PATH_MAX

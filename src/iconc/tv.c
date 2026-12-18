@@ -129,6 +129,7 @@ static inline void bit_range(int, int *, int *);
 static inline unsigned int hash_bh(ull);
 static inline ull hash_th(vord *);
 static inline int ints_or(struct tv *, struct tv *, int);
+static int ints_or_new(struct tv *, struct tv *, int);
 static void grow(void);
 static void hash_size(int);
 static inline struct tvent * insert(struct tvent *, unsigned int);
@@ -234,6 +235,53 @@ tv_alc(int nbits)
    tv_nalcs++;
    rslt = alctv();
    rslt->ent = rttyp;
+   return rslt;
+}
+
+/*
+ * tv_alc_run - allocate n vectors next to each other, in order. The
+ *  variables of a store are allocated this way: tv_stores_or() and
+ *  the like then go over a store without following a pointer for each
+ *  variable.
+ */
+extern
+struct tv *
+tv_alc_run(int n)
+{
+   int i;
+   struct tv * rslt;
+   struct tvpool * pool;
+
+   if (n > n_tvs_per_pool) {
+      fprintf(stderr, "Internal compiler error: tv-alc-run: %d > %d.\n",
+         n, n_tvs_per_pool);
+      exit(-23);
+      }
+   tv_nalcs += n;
+   if (n > tv_idx + 1) {
+      /*
+       * The rest of this pool is too small. It is left unused, but
+       *  collect() looks at every vector of a full pool.
+       */
+      for (i = tv_idx; i >= 0; i--)
+         tv_pool->tvs[i].ent = rttyp;
+      pool = alloc(sizeof(struct tvpool) +
+         sizeof(struct tv) * (n_tvs_per_pool - 1));
+      pool->prev = tv_pool;
+      tv_pool = pool;
+      tv_idx = n_tvs_per_pool - 1;
+      }
+   tv_idx -= n;
+   rslt = &tv_pool->tvs[tv_idx + 1];
+   for (i = 0; i < n; i++)
+      rslt[i].ent = rttyp;
+   if (tv_idx < 0) {
+      tv_idx = n_tvs_per_pool - 1;
+      pool = alloc(sizeof(struct tvpool) +
+         sizeof(struct tv) * (n_tvs_per_pool - 1));
+      pool->prev = tv_pool;
+      tv_pool = pool;
+      }
    return rslt;
 }
 
@@ -375,8 +423,11 @@ tv_bits_clr(struct tv * tv, int nbits)
       tv->ent = ent->clr_rslt;
       return;
       }
-   if (MemEqu(tv->ent->bits, rttyp->bits, nvords * sizeof(vord)))
+   if (MemEqu(tv->ent->bits, rttyp->bits, nvords * sizeof(vord))) {
+      ent->clr_rslt = ent;
+      ent->clr_nvords = nvords;
       return;
+      }
    tmp_copy(tv->ent);
    if (nvords > tmpent->nv)
       nvords = tmpent->nv;
@@ -965,15 +1016,143 @@ exit_point:
    printf("end tv-stats\n");
 }
 
+/*
+ * The routines below work on the variables of stores. alloc_stor()
+ *  allocates those with tv_alc_run(), so variable i of a store is
+ *  types[0] + i.
+ */
+
+/*
+ * tv_stores_cpy - make the first n variables of one store refer to the
+ *  vectors of another.
+ */
+extern
+void
+tv_stores_cpy(struct store * dst, struct store * src, int n)
+{
+   if (n > 0)
+      MemCpy(dst->types[0], src->types[0], n * sizeof(struct tv));
+}
+
 extern
 void
 tv_stores_or(struct store * dst, struct store * src, int bgn, int end)
 {
-   while (bgn <= end) {
-      if ((dst->types[bgn]->ent != src->types[bgn]->ent) &&
-         (!IsZeroVect(src->types[bgn])))
-         ints_or(dst->types[bgn], src->types[bgn], n_icntyp_vords);
-      bgn++;
+   struct tv * d;
+   struct tv * s;
+   struct tv * last;
+   struct tvent * sent;
+   struct tvent * rt;
+   struct tvent * zero;
+
+   if (bgn > end)
+      return;
+   rt = rttyp;
+   zero = zerotyp;
+   d = dst->types[0] + bgn;
+   s = src->types[0] + bgn;
+   last = src->types[0] + end;
+   for (; s <= last; d++, s++) {
+      sent = s->ent;
+      if (d->ent != sent && sent != rt && sent != zero)
+         ints_or(d, s, n_icntyp_vords);
+      }
+}
+
+/*
+ * tv_stores_mrg - merge the variables bgn through end of one store into
+ *  another as tv_bits_or() does: an empty variable takes the vector of
+ *  the source.
+ */
+extern
+void
+tv_stores_mrg(struct store * dst, struct store * src, int bgn, int end)
+{
+   struct tv * d;
+   struct tv * s;
+   struct tv * last;
+   struct tvent * sent;
+   struct tvent * rt;
+   struct tvent * zero;
+
+   if (bgn > end)
+      return;
+   rt = rttyp;
+   zero = zerotyp;
+   d = dst->types[0] + bgn;
+   s = src->types[0] + bgn;
+   last = src->types[0] + end;
+   for (; s <= last; d++, s++) {
+      sent = s->ent;
+      if (d->ent == sent || sent == rt || sent == zero)
+         continue;
+      if (d->ent == rt || d->ent == zero)
+         d->ent = sent;
+      else
+         ints_or(d, s, n_icntyp_vords);
+      }
+}
+
+/*
+ * tv_stores_or_chk - merge the variables bgn through end of one store
+ *  into another, counting the changes.
+ */
+extern
+void
+tv_stores_or_chk(struct store * dst, struct store * src, int bgn, int end)
+{
+   struct tv * d;
+   struct tv * s;
+   struct tv * last;
+   struct tvent * sent;
+   struct tvent * rt;
+   struct tvent * zero;
+   long deltas;
+   extern long changed;
+
+   if (bgn > end)
+      return;
+   rt = rttyp;
+   zero = zerotyp;
+   deltas = 0;
+   d = dst->types[0] + bgn;
+   s = src->types[0] + bgn;
+   last = src->types[0] + end;
+   for (; s <= last; d++, s++) {
+      sent = s->ent;
+      if (d->ent != sent && sent != rt && sent != zero)
+         deltas += ints_or(d, s, n_icntyp_vords);
+      }
+   changed += deltas;
+}
+
+/*
+ * tv_store_clr - clear the first nbits bits of the first n variables of
+ *  a store.
+ */
+extern
+void
+tv_store_clr(struct store * store, int n, int nbits)
+{
+   int nvords;
+   struct tv * t;
+   struct tv * end;
+   struct tvent * ent;
+   struct tvent * rt;
+
+   if (n <= 0)
+      return;
+   nvords = NumVords(nbits);
+   rt = rttyp;
+   t = store->types[0];
+   for (end = t + n; t < end; t++) {
+      ent = t->ent;
+      if (ent == rt)
+         continue;
+      if (ent->clr_rslt != 0 && ent->clr_nvords == nvords)
+         t->ent = ent->clr_rslt;
+      else
+         tv_bits_clr(t, nbits);
       }
 }
 
@@ -1468,10 +1647,45 @@ insert(struct tvent * ent, unsigned int bkt)
    return ent;
 }
 
+/*
+ * ints_or - merge the first nvords words of src into dst and return the
+ *  number of words that changed. The answers that need no new vector
+ *  are found here, in line; ints_or_new() does the rest.
+ */
 static
 inline
 int
 ints_or(struct tv * dst, struct tv * src, int nvords)
+{
+   struct tvent *dent;
+   struct tvent *sent;
+
+   dent = dst->ent;
+   sent = src->ent;
+   /*
+    * A store that is cleared and filled again merges each variable into
+    *  an empty vector. If the source has no bits past the words that are
+    *  merged, the result is the source itself.
+    */
+   if (dent->nv == 0 && sent->nv <= nvords) {
+      dst->ent = sent;
+      return sent->nzw;
+      }
+   /*
+    * A vector in the table never changes, so merging the same two
+    *  vectors again gives the same result. Inference merges the same
+    *  stores over and over; remember the last merge into each vector.
+    */
+   if (dent->or_src == sent && dent->or_nvords == nvords) {
+      dst->ent = dent->or_rslt;
+      return dent->or_deltas;
+      }
+   return ints_or_new(dst, src, nvords);
+}
+
+static
+int
+ints_or_new(struct tv * dst, struct tv * src, int nvords)
 {
    int i;
    vord v;
@@ -1480,25 +1694,7 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
    int deltas;
 
    GcCheck();
-   /*
-    * A vector in the table never changes, so merging the same two
-    *  vectors again gives the same result. Inference merges the same
-    *  stores over and over; remember the last merge into each vector.
-    */
    dent = dst->ent;
-   /*
-    * A store that is cleared and filled again merges each variable into
-    *  an empty vector. If the source has no bits past the words that are
-    *  merged, the result is the source itself.
-    */
-   if (dent->nv == 0 && src->ent->nv <= nvords) {
-      dst->ent = src->ent;
-      return src->ent->nzw;
-      }
-   if (dent->or_src == src->ent && dent->or_nvords == nvords) {
-      dst->ent = dent->or_rslt;
-      return dent->or_deltas;
-      }
    dent->or_src = src->ent;
    dent->or_nvords = nvords;
    dent->or_rslt = dent;

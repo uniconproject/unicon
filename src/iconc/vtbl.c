@@ -15,12 +15,30 @@ struct vtbl {
    struct vtbl * next;
    };
 
-static struct vtbl * vtbls = NULL;
+/*
+ * The vtbls are kept in a hash table on their names. A program has one
+ *  for each class, and one is looked up for every field reference.
+ */
+#define VtblHSize 1024
+static struct vtbl * vtbl_hash[VtblHSize];
+
+/*
+ * name_hash - go on hashing a name with its next n characters.
+ */
+static
+unsigned int
+name_hash(unsigned int h, char * s, int n)
+{
+   while (n-- > 0)
+      h = h * 31 + (unsigned char)*s++;
+   return h;
+}
 
 extern
 int
 vtbl_add(char * name)
 {
+   unsigned int h;
    struct vtbl * vtbl;
    struct gentry * gentry;
 
@@ -28,8 +46,9 @@ vtbl_add(char * name)
       return -1;
    vtbl = alloc(sizeof(struct vtbl));
    vtbl->g = gentry;
-   vtbl->next = vtbls;
-   vtbls = vtbl;
+   h = name_hash(0, gentry->name, (int)strlen(gentry->name)) % VtblHSize;
+   vtbl->next = vtbl_hash[h];
+   vtbl_hash[h] = vtbl;
    return 0;
 }
 
@@ -38,34 +57,35 @@ struct vtbl *
 vtbl_get(struct gentry * gentry)
 {
    char * p;
-   char * buf;
+   char * name;
+   int len;
+   unsigned int h;
    struct vtbl * vtbl;
-   if (strstr(gentry->name, "__oprec")) {
-      for (vtbl=vtbls; vtbl; vtbl=vtbl->next) {
-         if (strcmp(gentry->name, vtbl->g->name) == 0)
+
+   name = gentry->name;
+   if (strstr(name, "__oprec")) {
+      h = name_hash(0, name, (int)strlen(name)) % VtblHSize;
+      for (vtbl = vtbl_hash[h]; vtbl; vtbl = vtbl->next) {
+         if (strcmp(name, vtbl->g->name) == 0)
             break;
          }
       return vtbl;
       }
 
-   buf = NULL;
-
-   if ((p = strstr(gentry->name, "__methods")) ||
-      (p = strstr(gentry->name, "__state"))) {
-      buf = alloc(strlen(gentry->name) + sizeof("__oprec"));
-      strncpy(buf, gentry->name, p - gentry->name);
-      buf[p - gentry->name] = 0;
-      strcat(buf, "__oprec");
-      }
-
-   if (buf == NULL)
+   /*
+    * The vtbl of a class is named for the class: the part of this name
+    *  before "__methods" or "__state", followed by "__oprec".
+    */
+   if ((p = strstr(name, "__methods")) == NULL &&
+      (p = strstr(name, "__state")) == NULL)
       return NULL;
-
-   for (vtbl=vtbls; vtbl; vtbl=vtbl->next) {
-      if (strcmp(buf, vtbl->g->name) == 0)
+   len = p - name;
+   h = name_hash(name_hash(0, name, len), "__oprec", 7) % VtblHSize;
+   for (vtbl = vtbl_hash[h]; vtbl; vtbl = vtbl->next) {
+      if (strncmp(vtbl->g->name, name, len) == 0 &&
+         strcmp(vtbl->g->name + len, "__oprec") == 0)
          break;
       }
-   free(buf);
    return vtbl;
 }
 

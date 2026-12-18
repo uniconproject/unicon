@@ -1433,6 +1433,8 @@ function{0,1} oprec(r)
 #endif                                  /* COMPILER */
          s = StrLoc(Blk(br->recdesc,Proc)->recname);
          recnm_end = strstr(s, ClsInstSuffix);
+         if (recnm_end == NULL)
+            fail;                       /* not a class instance */
          len = recnm_end - s;
          }
       else {

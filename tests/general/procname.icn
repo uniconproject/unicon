@@ -1,0 +1,130 @@
+#
+# proc() and string invocation of a name that is known, or partly
+# known, when the program is translated.  The compiler narrows what
+# such a name can reach; the result has to be the procedure the
+# interpreter finds at run time, also after the global variable of
+# that name has been assigned another procedure.
+#
+invocable all
+
+record point(x, y)
+
+procedure foo(a)
+   return "foo(" || a || ")"
+end
+
+procedure bar(a)
+   return 3
+end
+
+procedure act_1()
+   return [1, 2]
+end
+
+procedure act_2()
+   return table(0)
+end
+
+procedure act_3()
+   return "three"
+end
+
+# Hides the built-in list(); proc("list", 0) still finds the built-in.
+procedure list(a, b)
+   return 7
+end
+
+procedure show(x)
+   return case type(x) of {
+      "list":    "list of " || *x
+      "table":   "table"
+      "string":  "string " || x
+      "integer": "integer " || x
+      default:   type(x)
+      }
+end
+
+procedure main()
+   local p, i, r, s, w, q
+
+   # whole name known
+   p := proc("foo")
+   write(p("a"))
+   p := proc("bar", 1)
+   write(p("a") + 1)
+   p := proc("point")
+   r := p(1, 2)
+   write(r.x + r.y)
+
+   # operators and built-in functions
+   p := proc("*", 1)
+   write(p("abcd"))
+   p := proc("+", 2)
+   write(p(3, 4))
+   p := proc("write", 0)
+   p("builtin write")
+   p := proc("reverse")
+   write(p("abc"))
+
+   # start of the name known
+   every i := 1 to 3 do {
+      p := proc("act_" || i)
+      write(show(p()))
+      }
+   # end of the name known
+   every s := "f" | "b" do
+      if p := proc(s || "ar") then write(show(p(1)))
+      else write(s, "ar: no procedure")
+   # start and end known
+   every i := 1 to 3 do
+      write(show(proc("a" || "ct" || "_" || i)()))
+
+   # string invocation
+   write("foo"("b"))
+   write(("f" || "oo")("c"))
+   write("+"(1, 2))
+   write("-"(5))
+   every i := 1 to 3 do
+      write(show(("act_" || i)()))
+   write(show("point"(5, 6)))
+
+   # no such procedure
+   if p := proc("nosuch") then write("found nosuch") else write("no nosuch")
+   if p := proc("act_" || 7) then write("found act_7") else write("no act_7")
+
+   # proc() of a procedure is that procedure
+   p := proc(bar)
+   write(image(p), " ", p(0) + 1)
+   p := proc(proc("act_1"))
+   write(show(p()))
+
+   # the variable now holds another procedure
+   foo := bar
+   p := proc("foo")
+   write(p("a") + 10)
+   write("foo"("b") + 20)
+   act_1 := act_3
+   every i := 1 to 3 do
+      write(show(proc("act_" || i)()))
+   every i := 1 to 3 do
+      write(show(("act_" || i)()))
+
+   # proc(s, 0) is the built-in function whatever the variable holds
+   write := foo
+   p := proc("write", 0)
+   p("still the builtin")
+   p := proc("write", 1)
+   p("builtin write", " again? ", show(p("x")))
+   proc("write", 0)(show(p("x")))
+
+   # a variable that no longer holds a procedure
+   bar := 5
+   p := proc("bar") | proc("write", 0)
+   p("bar is not a procedure")
+
+   # a built-in function hidden by a declaration
+   w := proc("write", 0)
+   q := proc("list", 0)
+   w(image(q), " ", type(q(2, 0)))
+   w(type(list(2, 0)), " ", type("list"(2, 0)))
+end

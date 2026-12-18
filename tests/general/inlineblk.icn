@@ -1,0 +1,17 @@
+#
+# Built-in functions whose inline code declares the thread state,
+#  called from a procedure that declares it too.
+#
+procedure pid(s)
+   local n
+   n := getpid()
+   if n > 0 then write(s, " pid ok")
+   n := getppid() | 1          # getppid() fails on Windows
+   if n > 0 then write(s, " ppid ok")
+   return s
+end
+
+procedure main()
+   write(pid("a"))
+   every write(pid("b" | "c"))
+end

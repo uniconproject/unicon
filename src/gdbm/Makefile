@@ -74,7 +74,7 @@ HDRS = autoconf.h gdbm.h gdbmconst.h gdbmdefs.h gettext.h proto.h \
 
 all: libgdbm.a
 
-libgdbm.a: CP_HEADERS $(OBJS)
+libgdbm.a: $(OBJS) | CP_HEADERS
 	$(RM) $@
 	$(AR) q $@ $(OBJS)
 	$(RANLIB) $@

@@ -18,7 +18,7 @@ endif
 # share object files rebuilt with different -DNTConsole flags. Those variants
 # must stay sequential; unrelated work (iyacc, Iconc RTL, etc.) can still -j.
 
-all: Common Icont iyacc Iconx $(WICONXTARGET) $(WICONTTARGET) $(ICONCTARGET)
+all: Common Icont iyacc Iconx $(WICONXTARGET) $(WICONTTARGET) $(ICONCTARGET) $(LIBUNICON)
 
 Common: libs
 	$(MAKE) -C common
@@ -83,6 +83,11 @@ wunicont: $(WICONTTARGET)
 endif
 endif
 
+# libunicon (configure --enable-libunicon): its own copy of the run-time
+# system, so it needs only what iconx's objects need.
+libunicon: Common
+	$(MAKE) -C libunicon
+
 # force Iconx to always build first (shared runtime tree with compiler RTL).
 Iconc: Common Iconx
 	$(MAKE) Iconc-only
@@ -107,7 +112,7 @@ FreshIconc:
 	$(MAKE) -C iconc
 	$(MAKE) -C common doincl
 
-.PHONY: Common Icont Iconx Iconc Iconc-only Clean Pure tp gdbm gdbm-headers iyacc libs \
+.PHONY: Common Icont Iconx Iconc Iconc-only Clean Pure tp gdbm gdbm-headers iyacc libs libunicon \
 	Wiconx wiconx wuniconx Wicont wicont wunicont
 
 clean Clean:
@@ -124,6 +129,7 @@ clean Clean:
 	cd libtp/uri;	$(RM) *.o *.a
 	make -C libtp/tests Pure
 	cd gdbm;        $(RM) *.o *.a
+	$(MAKE) -C libunicon clean
 	$(RM) ../rt/lib/libXpm.a
 
 

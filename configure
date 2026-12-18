@@ -660,6 +660,8 @@ PLUGIN_LDFLAGS
 GL_LDFLAGS
 GL_CFLAGS
 JV_LDFLAGS
+LIBUNICON_CFLAGS
+LIBUNICON
 PLUGINS
 RSWITCH_REL
 STRIP
@@ -802,6 +804,7 @@ enable_ffi
 enable_audio
 enable_voip
 enable_plugins
+enable_libunicon
 enable_iconc
 enable_stdc
 enable_iconcurrency
@@ -1502,6 +1505,9 @@ Optional Features:
   --disable-audio         No audio support
   --disable-voip          No VOIP support
   --disable-plugins       No loadfunc or plugins support
+  --enable-libunicon      Also build libunicon, the run-time system as a
+                          shared library that C programs and other languages
+                          call (iconx is unaffected)
   --disable-iconc         Don't build Unicon Compiler (Iconc/Uniconc)
   --disable-stdc          Disable the default std C compiler option
   --disable-iconcurrency  No thread support in the Unicon compiler (default:
@@ -3782,6 +3788,14 @@ then :
   enableval=$enable_plugins; plugins=$enableval
 else $as_nop
   plugins=on
+fi
+
+# Check whether --enable-libunicon was given.
+if test ${enable_libunicon+y}
+then :
+  enableval=$enable_libunicon; libunicon=$enableval
+else $as_nop
+  libunicon=no
 fi
 
 
@@ -17902,6 +17916,28 @@ printf "%s\n" "#define NoLoadFunc 1" >>confdefs.h
   PLUGINS=
 fi
 
+
+# libunicon: a separately compiled, position-independent copy of the
+# interpreter's run-time system, linked as a shared library.  Host
+# threads become threads of the program, so it needs concurrency.
+LIBUNICON=
+LIBUNICON_CFLAGS=
+if test "x$libunicon" = "xyes" || test "x$libunicon" = "xon"; then
+  if test "x$concurrency" = "xno"; then
+    as_fn_error $? "--enable-libunicon requires concurrency" "$LINENO" 5
+  fi
+  case $unicon_host in
+     *linux*|*bsd*)
+       LIBUNICON=libunicon
+       LIBUNICON_CFLAGS="-fPIC -ftls-model=initial-exec"
+       ;;
+     *)
+       as_fn_error $? "--enable-libunicon is not available on $unicon_host" "$LINENO" 5
+       ;;
+  esac
+fi
+
+
 #AC_CHECK_FUNC(dlopen,
 #	[AC_DEFINE([HAVE_DLOPEN], [1], [dlopen for shared object via c functions])])
 
@@ -25528,6 +25564,12 @@ if test "x$plugins" = "xyes" || test "x$plugins"  = "xon" ; then
   fi
 else
   echo " ! Plugins" >> unicon-config.log
+fi
+
+if test "x$LIBUNICON" != "x"; then
+  echo " + libunicon" >> unicon-config.log
+else
+  echo " ! libunicon" >> unicon-config.log
 fi
 
 if test "x$iconc"  = "xyes" || test "x$iconc" = "xon" ; then

@@ -18,13 +18,13 @@ $include "graphics3dh.icn"
 #    given in the Unicon book.
 #
 procedure deepcopy(A,cache)
-    local k
+    local i, k
 
     /cache := table()       # used to handle multi-referenced objects
     if \cache[A] then return cache[A]
 
     case type(A) of {
-        "table"|"list"|"record": {
+        "table"|"list": {
             cache[A] := copy(A)
             every cache[A][k := key(A)] := deepcopy(A[k], cache)
             }
@@ -32,8 +32,19 @@ procedure deepcopy(A,cache)
             cache[A] := set()
             every insert(cache[A], deepcopy(!A, cache))
             }
-        default:
-            return A
+        default: {
+            # a record or an object; the methods of a class are shared
+            if match("record " | "object ", image(A)) &
+               not find("__methods", type(A)) then {
+                cache[A] := copy(A)
+                every i := 1 to *A do
+                    cache[A][i] := deepcopy(A[i], cache)
+                # the methods of the copy are to work on the copy
+                cache[A]["__s"] := cache[A]
+                }
+            else
+                return A
+            }
         }
 
     return .cache[A]
@@ -161,9 +172,9 @@ procedure matrixRotate(angle, axis)
             ]
          }
    "y" :{
-      c := [ sint, 0, cost, 0,
+      c := [ cost, 0,-sint, 0,
                 0, 1,    0, 0,
-             cost, 0,-sint, 0,
+             sint, 0, cost, 0,
                 0, 0,    0, 1
             ]
          }

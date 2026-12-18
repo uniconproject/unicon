@@ -180,7 +180,8 @@ method BlockID(id)
       DEBUGW("Error, no block read !")
       return "Error"
       }
-   if member(X_TemplateID, id ) then{
+   # template names are matched without regard to case (TextureFileName)
+   if id := \X_TemplateID[map(id)] then{
       skip_whitespace()   # eats the whitespace after the block label.
       return id
       }
@@ -727,13 +728,16 @@ method MapMeshToBones(currentBone)
 end
 
 initially()
+   local id
    blockTable := table()
    tempBoneTable := &null
-   X_TemplateID := set( "template" , "FrameTransformMatrix", "Frame",
-          "XSkinMeshHeader", "MeshTextureCoords", "MeshMaterialList",
-          "MeshNormals","Mesh", "Material", "SkinWeights", "TextureFilename",
-          "AnimationSet", "AnimationKey", "Animation", "Header"
-          )
+   X_TemplateID := table()
+   every id := "template" | "FrameTransformMatrix" | "Frame" |
+          "XSkinMeshHeader" | "MeshTextureCoords" | "MeshMaterialList" |
+          "MeshNormals" | "Mesh" | "Material" | "SkinWeights" |
+          "TextureFilename" | "AnimationSet" | "AnimationKey" | "Animation" |
+          "Header" do
+      X_TemplateID[map(id)] := id
 end
 
 ###################################################################################
@@ -783,11 +787,15 @@ procedure parseFace()
    return face
 end
 
+#
+# .x texture coordinates count v from the top of the image; Texcoord()
+# counts it from the bottom.
+#
 procedure parseTextureCoords()
    local uv
    uv := TextureVector2()
    ( uv.u := parse_real(), semicolon() &
-     uv.v := parse_real(), semicolon()
+     uv.v := 1.0 - parse_real(), semicolon()
    ) | stop("bad texture coordinate " )
    return uv
 end

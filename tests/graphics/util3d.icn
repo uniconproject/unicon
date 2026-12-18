@@ -1,0 +1,18 @@
+#
+# Vectors, rotations and deep copies of the 3D library.
+#
+import graphics3d
+
+procedure main()
+   local v, d, L, p
+   v := Vector3(1, 2, 3)
+   d := deepcopy(v)
+   d.add([1, 1, 1])
+   write("original: ", v.x, " ", v.y, " ", v.z)
+   write("copy: ", d.x, " ", d.y, " ", d.z)
+   L := [[1, 2], table(0), 3]
+   L[2]["a"] := L[1]
+   p := deepcopy(L)
+   put(p[1], 9)
+   write("lists: ", *L[1], " ", *p[1], " ", if p[2]["a"] === p[1] then "shared" else "apart")
+end

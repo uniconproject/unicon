@@ -26,7 +26,7 @@ class Vector4:Vector3 (
         w       # not used yet, or maybe rarely
         )
    initially(xx, yy, zz, ww)
-      self.Vector3.initally(xx, yy, zz)
+      self.Vector3.initially(xx, yy, zz)
       if /ww then w:=1.0
       else w:=ww
 end
@@ -96,9 +96,9 @@ class Vector3 (
    end
 
    method div(s)
-        x *:= s
-        y *:= s
-        z *:= s
+        x /:= real(s)
+        y /:= real(s)
+        z /:= real(s)
    end
 
    method negate()
@@ -138,7 +138,7 @@ class Vector3 (
    end
 
    method GTOE(v)
-      return x>=v[1] & y>=[2] & z>=v[3]
+      return x>=v[1] & y>=v[2] & z>=v[3]
    end
 
    method get()

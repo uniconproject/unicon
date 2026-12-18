@@ -1,0 +1,10 @@
+$define __debug__
+$define assert
+
+# Under &error a failed assert with a list label is converted to failure.
+
+procedure main()
+   &error := 1
+   assert(1 = 2, []) | write("converted: ", &errornumber)
+   write("after")
+end

@@ -1,0 +1,14 @@
+# Neither __debug__ nor __test__: assert expands to (), the empty
+# expression, so it still works as a then or else branch and never
+# takes the next line as its branch.
+$define assert
+
+procedure main()
+   local x
+   x := 1
+   if x = 1 then assert(x = 2) else write("wrong branch")
+   if x = 2 then write("wrong branch") else assert(not (x = 1), "ignored")
+   if x = 1 then write("then branch") else assert(x = 2)
+   write("next line")
+   write("release ok")
+end

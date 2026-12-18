@@ -1,0 +1,40 @@
+# Function-like macro arguments are substituted in parentheses, so an
+# argument keeps its meaning whatever operators surround it in the body.
+$define DOUBLE(x) x * 2
+$define NEG(x) -x
+$define FIRST(s) s[1]
+$define SET1(v) v := 1
+$define CALL(f) f(3)
+$define APPLY(op, a, b) a op b
+$define SHOW(x) write(image(x))
+$define SEQ(e) every e
+$define BLOCK(body) { body }
+
+procedure main()
+   local L, y
+   write(DOUBLE(1 + 2))
+   write(NEG(2 - 5))
+   write(FIRST("ab" || "cd"))
+   L := [0, 0]
+   SET1(L[2])
+   write(L[2])
+   SET1(y)
+   write(y)
+   write(CALL(abs))
+   write(CALL(proc("abs")))
+   write(APPLY(||, "x", "y"))
+   write(APPLY(+, 1, 2 * 3))
+   SHOW(1e-3)
+   SHOW(.5)
+   SHOW(16r1F)
+   SHOW(&digits)
+   SHOW( "a\"b" )
+   SHOW((1, 2))
+   SEQ(writes(1 to 3)); write()
+   write(APPLY(&, 1, 2))
+   BLOCK(writes("a"); write("b"))
+   BLOCK(writes("c")
+         write("d"))
+   BLOCK(write(DOUBLE(1 +
+                      2)))
+end

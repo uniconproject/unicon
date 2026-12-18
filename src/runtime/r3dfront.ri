@@ -31,6 +31,10 @@
 #define U3D_MVDEPTH     32              /* modelview stack depth */
 #define U3D_PRDEPTH      2              /* projection stack depth */
 #define U3D_MAXMESHES  256              /* cached shapes */
+#define U3D_MAXBATCHES 256              /* cached batches of polygons */
+#define U3D_BATCHMIN    64              /* vertices of the smallest one */
+#define U3D_BATCHAGE   600              /* redraws one is kept unused */
+#define U3D_MAXSOURCES 1024             /* arrays known to hold a batch */
 #define U3D_NAMEDEPTH   64              /* nested names when picking */
 #define U3D_MAXPUFFS  4096              /* particles of one emitter */
 #define U3D_SHADOWSIZE 2048             /* side of the shadow map */
@@ -47,6 +51,7 @@
 #define U3D_MCYLINDER 3
 #define U3D_MDISK     4
 #define U3D_MTORUS    5
+#define U3D_MBATCH    6               /* a batch of polygons */
 
 struct u3d_vertex {
    float p[3];                          /* position */
@@ -78,6 +83,37 @@ struct u3d_mesh {
                                            that holds it */
    unsigned long used;                  /* for replacing the oldest */
    unsigned int handle;                 /* the backend's */
+   };
+
+/*
+ * A batch of polygons that was drawn before: the triangles made of it,
+ * kept by the backend, and what tells that it is drawn again unchanged.
+ */
+struct u3d_batch {
+   uword key[3];                        /* hashes of its numbers */
+   int num;                             /* how many numbers */
+   int flags;                           /* how they are read */
+   struct u3d_mesh mesh;                /* handle is 0 until drawn twice */
+   float box[6];                        /* least and greatest x, y and z */
+   unsigned long seen;                  /* the redraw that last drew it */
+   double *copy;                        /* its numbers when it was kept */
+   unsigned long gen;                   /* tells it from earlier ones */
+   };
+
+/*
+ * Arrays, of numbers, normals and texture coordinates, that were drawn as
+ * a kept batch.  Several of them can hold the same numbers, and so the
+ * same batch.
+ */
+struct u3d_source {
+   double *src[3];                      /* the arrays */
+   int num;                             /* how many numbers */
+   int flags;                           /* how they are read */
+   struct u3d_batch *bt;                /* NULL for an unused one */
+   unsigned long gen;                   /* bt->gen when it was found */
+   unsigned long checked;               /* the redraw that compared them */
+   word colls;                          /* collections there had been then */
+   unsigned long used;                  /* when it was last found */
    };
 
 /*
@@ -152,6 +188,9 @@ struct u3d_state {
    int lightserial;
    unsigned int texname;                /* texture in use, or 0 */
    struct u3d_mesh mesh[U3D_MAXMESHES];
+   struct u3d_batch batch[U3D_MAXBATCHES];
+   struct u3d_source source[U3D_MAXSOURCES];
+   unsigned long batchgen;              /* the last batch's gen */
    unsigned long clock;
    struct u3d_vertex *v;                /* vertices being assembled */
    int nv, maxv;
@@ -167,6 +206,7 @@ struct u3d_state {
    int picksize, pickused, nhits;
    struct u3d_emitter *emitters;        /* of DrawParticles() */
    unsigned long walk;                  /* count of redraws */
+   unsigned long frame;                 /* count of frames drawn */
    int walking;                         /* in the middle of one */
    struct u3d_effectparams effect[U3D_MAXEFFECTS];      /* of Effect() */
    int neffects;
@@ -176,6 +216,7 @@ struct u3d_state {
    int shadowtried;                     /* a map was tried in this redraw */
    int shadowready;                     /* and made */
    int shadowpass;                      /* walking for the shadow map */
+   int redrawing;                       /* in u3d_redraw() */
    int shadowlight;                     /* the light that casts them */
    double lightproj[16];                /* eye to the light's clip space */
    float shadowmat[16];                 /* eye to shadow map coordinates */
@@ -519,6 +560,10 @@ void u3d_drop(struct u3d_state **slot)
    u3d_freeemitters(st, ~0UL);
    for (i = 0; i < U3D_MAXMESHES; i++)
       u3db_freemesh(&st->mesh[i]);
+   for (i = 0; i < U3D_MAXBATCHES; i++) {
+      u3db_freemesh(&st->batch[i].mesh);
+      free(st->batch[i].copy);
+      }
    u3db_freecontext(st->backend);
    free(st->v);
    free(st);
@@ -1497,11 +1542,260 @@ static void u3d_facenormals(struct u3d_vertex *v, int n)
 }
 
 /*
+ * Batches of polygons kept by the backend.  The numbers of a large batch
+ * are hashed when it is drawn.  One whose hashes were also seen in an
+ * earlier redraw has its triangles sent to the backend to keep, along
+ * with a copy of its numbers, normals and texture coordinates.  From then
+ * on it is drawn from there: when it is read again from arrays it was
+ * drawn from, their numbers are compared with the copy, once a redraw,
+ * and otherwise they are hashed again.
+ */
+#define U3D_HASH0 ((((uword)0x9E3779B9UL) << (WordBits / 2)) | 0x7F4A7C15UL)
+#define U3D_HASH1 ((((uword)0xC2B2AE3DUL) << (WordBits / 2)) | 0x27D4EB4FUL)
+#define U3D_HASH2 ((((uword)0x165667B1UL) << (WordBits / 2)) | 0x9E3779F9UL)
+
+/*
+ * u3d_hash() - mix n numbers into the three hashes of key.
+ */
+static void u3d_hash(uword *key, double *a, long n)
+{
+   uword w, h0 = key[0], h1 = key[1], h2 = key[2];
+   unsigned char *p = (unsigned char *)a;
+   long i, words = n * (long)(sizeof(double) / sizeof(uword));
+
+   for (i = 0; i < words; i++, p += sizeof(uword)) {
+      memcpy(&w, p, sizeof(uword));
+      h0 = (h0 ^ w) * U3D_HASH0;
+      h0 ^= h0 >> (WordBits / 2 - 3);
+      h1 = (h1 + w) * U3D_HASH1;
+      h1 ^= h1 >> (WordBits / 2 + 1);
+      h2 = ((h2 << 7) | (h2 >> (WordBits - 7))) + (w ^ U3D_HASH1);
+      h2 *= U3D_HASH2;
+      }
+   key[0] = h0; key[1] = h1; key[2] = h2;
+}
+
+/*
+ * u3d_batchbefore(a, b, frame) - whether batch a is to give way before b.
+ * One that the last redraw did not draw goes first, the one unused for the
+ * longest before others.  Of those in use it is the last one drawn, so that
+ * a scene of more batches than there is room for keeps most of them.
+ */
+static int u3d_batchbefore(struct u3d_batch *a, struct u3d_batch *b,
+                           unsigned long frame)
+{
+   int olda = a->seen + 1 < frame, oldb = b->seen + 1 < frame;
+
+   if (olda != oldb)
+      return olda;
+   return olda ? a->mesh.used < b->mesh.used : a->mesh.used > b->mesh.used;
+}
+
+/*
+ * u3d_getbatch() - the batch with these hashes, which is made if it was
+ * not drawn before, in the place of another one if there is no room.
+ * *again is set if it was last drawn in an earlier redraw.  Batches that
+ * many redraws have not drawn are freed.
+ */
+static struct u3d_batch *u3d_getbatch(uword *key, int num, int flags,
+                                      int *again)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_batch *bt, *old = NULL;
+   int i;
+
+   *again = 0;
+   for (i = 0; i < U3D_MAXBATCHES; i++) {
+      bt = &st->batch[i];
+      if (bt->mesh.kind == 0) {
+         if (old == NULL || old->mesh.kind != 0)
+            old = bt;
+         continue;
+         }
+      if (bt->key[0] == key[0] && bt->key[1] == key[1] &&
+          bt->key[2] == key[2] && bt->num == num && bt->flags == flags) {
+         *again = (bt->seen != st->frame);
+         bt->seen = st->frame;
+         bt->mesh.used = ++st->clock;
+         return bt;
+         }
+      if (st->frame - bt->seen > U3D_BATCHAGE) {
+         u3db_freemesh(&bt->mesh);
+         bt->mesh.kind = 0;
+         free(bt->copy);
+         bt->copy = NULL;
+         old = bt;
+         }
+      else if (old == NULL || (old->mesh.kind != 0 &&
+                               u3d_batchbefore(bt, old, st->frame)))
+         old = bt;
+      }
+
+   bt = old;
+   u3db_freemesh(&bt->mesh);
+   free(bt->copy);
+   memset(bt, 0, sizeof(struct u3d_batch));
+   bt->mesh.kind = U3D_MBATCH;
+   bt->key[0] = key[0]; bt->key[1] = key[1]; bt->key[2] = key[2];
+   bt->num = num;
+   bt->flags = flags;
+   bt->gen = ++st->batchgen;
+   bt->seen = st->frame;
+   bt->mesh.used = ++st->clock;
+   return bt;
+}
+
+/*
+ * u3d_findsource() - the place in u3d_cur->source for the arrays src
+ * read as num numbers in the way flags says: the one that has them, or
+ * else, if add is set, one to put them in.
+ */
+static struct u3d_source *u3d_findsource(double **src, int num,
+                                         int flags, int add)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_source *s, *old = NULL;
+   uword h = (uword)src[0];
+   int i;
+
+   h = (h >> 4) ^ (h >> 14) ^ (uword)num;
+   for (i = 0; i < 8; i++) {
+      s = &st->source[(h + i) % U3D_MAXSOURCES];
+      if (s->bt != NULL && s->src[0] == src[0] && s->src[1] == src[1] &&
+          s->src[2] == src[2] && s->num == num && s->flags == flags)
+         return s;
+      if (old == NULL || (old->bt != NULL &&
+                          (s->bt == NULL || s->used < old->used)))
+         old = s;
+      }
+   if (!add)
+      return NULL;
+   old->src[0] = src[0]; old->src[1] = src[1]; old->src[2] = src[2];
+   old->num = num;
+   old->flags = flags;
+   old->checked = 0;
+   return old;
+}
+
+/*
+ * u3d_samebatch() - the kept batch last drawn from the arrays src, if
+ * their nv, nn and nt numbers are still the ones it was kept with.
+ * Within a redraw they are compared once, since no program runs until it
+ * ends, and again after a garbage collection, which can move another
+ * array to where one of them was.
+ */
+static struct u3d_batch *u3d_samebatch(double **src, long nv, long nn,
+                                       long nt, int flags)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_source *s;
+   struct u3d_batch *bt;
+
+   s = u3d_findsource(src, (int)nv, flags, 0);
+   if (s == NULL)
+      return NULL;
+   bt = s->bt;
+   if (bt->gen != s->gen || bt->copy == NULL || bt->mesh.handle == 0) {
+      s->bt = NULL;
+      return NULL;
+      }
+   if (!st->redrawing || s->checked != st->frame ||
+       s->colls != coll_tot) {
+      if (memcmp(bt->copy, src[0], nv * sizeof(double)) != 0 ||
+          (nn > 0 &&
+           memcmp(bt->copy + nv, src[1], nn * sizeof(double)) != 0) ||
+          (nt > 0 &&
+           memcmp(bt->copy + nv + nn, src[2], nt * sizeof(double)) != 0))
+         return NULL;
+      s->checked = st->redrawing ? st->frame : 0;
+      s->colls = coll_tot;
+      }
+   s->used = ++st->clock;
+   bt->seen = st->frame;
+   bt->mesh.used = st->clock;
+   return bt;
+}
+
+/*
+ * u3d_addsource() - note that the arrays src hold the numbers of bt.
+ */
+static void u3d_addsource(struct u3d_batch *bt, double **src)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_source *s;
+
+   if (bt->copy == NULL)
+      return;
+   s = u3d_findsource(src, bt->num, bt->flags, 1);
+   s->bt = bt;
+   s->gen = bt->gen;
+   s->checked = st->redrawing ? st->frame : 0;
+   s->colls = coll_tot;
+   s->used = ++st->clock;
+}
+
+/*
+ * u3d_copybatch() - keep a copy of the numbers a batch was read from.
+ */
+static void u3d_copybatch(struct u3d_batch *bt, double **src, long nv,
+                          long nn, long nt)
+{
+   free(bt->copy);
+   bt->copy = malloc((nv + nn + nt) * sizeof(double));
+   if (bt->copy == NULL)
+      return;
+   memcpy(bt->copy, src[0], nv * sizeof(double));
+   if (nn > 0)
+      memcpy(bt->copy + nv, src[1], nn * sizeof(double));
+   if (nt > 0)
+      memcpy(bt->copy + nv + nn, src[2], nt * sizeof(double));
+   u3d_addsource(bt, src);
+}
+
+/*
+ * u3d_keepbatch() - have the backend keep the n vertices v of a batch.
+ */
+static void u3d_keepbatch(struct u3d_batch *bt, struct u3d_vertex *v, int n)
+{
+   int i, k;
+
+   for (k = 0; k < 3; k++)
+      bt->box[k] = bt->box[3 + k] = v[0].p[k];
+   for (i = 1; i < n; i++)
+      for (k = 0; k < 3; k++) {
+         if (v[i].p[k] < bt->box[k]) bt->box[k] = v[i].p[k];
+         if (v[i].p[k] > bt->box[3 + k]) bt->box[3 + k] = v[i].p[k];
+         }
+   bt->mesh.nverts = n;
+   u3db_mesh(u3d_cur->backend, &bt->mesh, v, n);
+}
+
+/*
+ * u3d_drawbatch() - draw a batch that the backend keeps.
+ */
+static void u3d_drawbatch(struct u3d_batch *bt, int textured)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_vertex corner[8];
+   struct u3d_draw d;
+   int i, k;
+
+   if (u3d_noshadow())
+      return;
+   for (i = 0; i < 8; i++)
+      for (k = 0; k < 3; k++)
+         corner[i].p[k] = bt->box[(i >> k & 1) ? 3 + k : k];
+   u3d_bound(st->mv[st->mvtop], corner, 8, 0.0);
+   u3d_setdraw(&d, st->mv[st->mvtop], textured);
+   u3db_drawmesh(st->backend, &bt->mesh, &d);
+}
+
+/*
  * u3d_drawpoly() - draw points, lines or polygons.  v has num numbers,
  * dim of them per vertex; type says how the vertices connect.  Quads,
- * quad strips and polygons become triangles.  The vertices are read and
- * sent to the backend on every call, since the program may have changed
- * them.
+ * quad strips and polygons become triangles.  The numbers are read on
+ * every call, since the program may have changed them; a large batch of
+ * polygons that has not changed is drawn from what the backend keeps.
  */
 int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
 {
@@ -1509,8 +1803,11 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
    wcp wc = w->context;
    struct u3d_vertex *p, *q;
    struct u3d_draw d;
-   double *tex = NULL, *nrm = NULL;
-   int i, k, n, nt, prim, expand;
+   struct u3d_batch *bt = NULL;
+   uword key[3];
+   double *tex = NULL, *nrm = NULL, *src[3] = {NULL, NULL, NULL};
+   long nn = 0, ntex = 0;
+   int i, k, n, nt, prim, expand, flags, again = 0;
 
    if (st == NULL)
       return Failed;
@@ -1530,6 +1827,38 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
       if (wc->normals == NULL || num > wc->numnormals)
          return Failed;
       nrm = wc->normals->a;
+      }
+
+   if (!st->pick && n >= U3D_BATCHMIN &&
+       (type == U3D_TRIANGLES || type == U3D_TRIANGLE_STRIP ||
+        type == U3D_TRIANGLE_FAN || type == U3D_POLYGON ||
+        type == U3D_QUADS || type == U3D_QUAD_STRIP)) {
+      flags = type | (dim << 8) | ((nrm != NULL) << 12) |
+              ((tex != NULL) << 13) |
+              ((dim == 3 && wc->normode == 1) << 14);
+      src[0] = v; src[1] = nrm; src[2] = tex;
+      if (nrm != NULL)
+         nn = 3L * n;
+      if (tex != NULL)
+         ntex = 2L * n;
+      bt = u3d_samebatch(src, (long)n * dim, nn, ntex, flags);
+      if (bt != NULL) {
+         u3d_drawbatch(bt, wc->texmode);
+         return Succeeded;
+         }
+      key[0] = key[1] = key[2] = n;
+      u3d_hash(key, v, (long)n * dim);
+      if (nrm != NULL)
+         u3d_hash(key, nrm, nn);
+      if (tex != NULL)
+         u3d_hash(key, tex, ntex);
+      bt = u3d_getbatch(key, n * dim, flags, &again);
+      if (bt->mesh.handle != 0) {
+         /* other arrays with the same numbers */
+         u3d_addsource(bt, src);
+         u3d_drawbatch(bt, wc->texmode);
+         return Succeeded;
+         }
       }
 
    st->nv = 0;
@@ -1622,6 +1951,15 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
    if (dim == 3 && wc->normode == 1 && prim == U3D_TRIANGLES)
       u3d_facenormals(p, n / 3);
 
+   /* a batch drawn again unchanged is kept from now on */
+   if (again) {
+      u3d_keepbatch(bt, p, n);
+      if (bt->mesh.handle != 0) {
+         u3d_copybatch(bt, src, (long)bt->num, nn, ntex);
+         u3d_drawbatch(bt, wc->texmode);
+         return Succeeded;
+         }
+      }
    if (u3d_noshadow())
       return Succeeded;
    u3d_bound(st->mv[st->mvtop], p, n, 0.0);
@@ -2999,6 +3337,8 @@ int u3d_redraw(wbp w)
 
    if (st == NULL)
       return Failed;
+   st->frame++;
+   st->redrawing = 1;
    u3db_clear();
 
    /* the default viewing volume */
@@ -3030,6 +3370,7 @@ int u3d_redraw(wbp w)
          rv = u3d_walk(w);
          }
       }
+   st->redrawing = 0;
    if (st->neffects > 0) {
       u3db_effects(st->backend, st->effect, st->neffects, proj);
       st->neffects = 0;

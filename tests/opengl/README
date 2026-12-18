@@ -6,7 +6,7 @@ then once more with UNICON_GLDIRECT=0, which reads every frame back as
 before 3D windows drew straight to the screen.  Builds without 3D
 graphics skip them.
 
-The tests (gl3d to xmodel, in the order the Makefile lists them)
+The tests (gl3d to state, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
 cleanly on any 3D build; gl3d checks 3D drawing by the pixels it reads
 back, and font3d does the same for 3D text when the shader-based
@@ -27,7 +27,13 @@ shadows checks the shadow of a sphere on a floor seen from above by its
 darkest gray, and the fields of Shadows(); the fixed-function renderer
 draws no shadows.  xmodel loads a small .x model with the uni/3d
 graphics3d package, poses it through an animation set and checks that
-each of its quads is drawn in its own material.
+each of its quads is drawn in its own material.  batch draws a floor of
+800 triangles under a sphere and checks that it is drawn the same when
+the shader-based renderer keeps it on the GPU, and that changed
+coordinates and normals show on the next redraw.  state checks what one
+draw must not leave for the next: a texture after a shape that has
+none, the alpha of an r,g,b,a color in 24-bit mode, and attributes given
+to open() in two windows.
 snap() (glsnap.icn) keeps a picture of a window in local/ to look at by
 hand.
 

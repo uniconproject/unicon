@@ -1,0 +1,77 @@
+#
+# State that one draw must not leave for the next: a textured polygon
+# drawn after a shape that has no texture, the alpha of an r,g,b,a color
+# in 24-bit mode, and attributes given to open() in two windows.
+#
+procedure main()
+   local w, w2, canvas, alone, after, hex
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("state", "gl", "size=160,120", "bg=black", "fg=red", "pos=0,0",
+             canvas) | stop("no 3D window: ", &errortext)
+
+   # the color given to open() is the one drawn with
+   square(w)
+   result("open fg", create redder(center(w)))
+   w2 := open("state 2", "gl", "size=160,120", "bg=black", "fg=green",
+              "pos=200,0", canvas) | stop("no 3D window: ", &errortext)
+   square(w2)
+   FillPolygon(w, -1, -1, -3.9, 1, -1, -3.9, 1, 1, -3.9, -1, 1, -3.9)
+   result("second window fg", create not redder(center(w2)))
+   result("first window fg", create redder(center(w)))
+   close(w2)
+
+   # a texture drawn alone, and after a sphere that has none
+   EraseArea(w)
+   Fg(w, "white")
+   WAttrib(w, "texmode=on")
+   Texture(w, "4,c1,1222222222222221")
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   square(w)
+   alone := center(w)
+   EraseArea(w)
+   WAttrib(w, "texmode=on")
+   Texture(w, "4,c1,1222222222222221")
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   DrawSphere(w, -3, 0, -8, 0.5)
+   square(w)
+   after := center(w)
+   result("texture after a shape", create alone == after)
+   WAttrib(w, "texmode=off")
+
+   # alpha is on the scale of the other three numbers
+   EraseArea(w)
+   Fg(w, "#ff000080")
+   square(w)
+   hex := center(w)
+   EraseArea(w)
+   WAttrib(w, "rgbmode=24")
+   Fg(w, "255,0,0,128")
+   square(w)
+   result("24-bit alpha", create center(w) == hex)
+   write(if Fg(w, "255,0,0,256") then "alpha 256 drawn" else
+         "alpha 256 fails")
+end
+
+procedure square(w)
+   FillPolygon(w, -1, -1, -4, 1, -1, -4, 1, 1, -4, -1, 1, -4)
+end
+
+procedure center(w)
+   Refresh(w)
+   return Pixel(w, 80, 60, 1, 1)
+end
+
+procedure redder(s)
+   local r, g
+   s ? {
+      r := integer(tab(many(&digits))); =","
+      g := integer(tab(many(&digits)))
+      }
+   return r > 2 * g + 10000
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end

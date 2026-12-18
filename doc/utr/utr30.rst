@@ -117,14 +117,16 @@ window keeps a Unicon list of records and lists, returned by
 their fields, then call ``Refresh()``. The renderer cannot see
 such changes, because Unicon records and lists have no write
 barrier. So it reads every entry on every redraw, as the
-fixed-function renderer does, and keeps nothing between two
-redraws that a program could change behind its back.
+fixed-function renderer does, and uses nothing kept from an
+earlier redraw that a program could have changed since.
 
 **Cache only what depends on parameters alone.** A mesh is kept
 only if it is fully determined by the numbers it was built
 from, and it is looked up by those numbers each time. A sphere
 of a given number of slices and rings is the same mesh whatever
 its center or radius.
+A large batch of polygons is kept the same way, looked up by
+its coordinates.
 
 **The frontend makes no graphics calls.** Matrix arithmetic,
 lighting state, tessellation, polygon triangulation, glyph
@@ -370,12 +372,32 @@ frame gets a new tessellation every frame, as it would without
 a cache; one that does not change it gets a cache hit.
 
 Points, lines and polygons (``DrawPoint()``, ``DrawLine()``,
-``DrawPolygon()``, ``FillPolygon()`` and the rest) are never
-cached. Their coordinates are read from the program's arrays on
-every redraw, converted to floats, and appended to the stream
-buffer. A program that rewrites the vertices of a mesh in place
-each frame, or swaps in another array, sees the change at the
-next ``Refresh()``.
+``DrawPolygon()``, ``FillPolygon()`` and the rest) are read from
+the program's arrays on every redraw. Points, lines and small
+batches of polygons are converted to floats and appended to the
+stream buffer each time.
+
+A batch of polygons of 64 vertices or more, such as the
+triangles of a terrain or of a model, is kept on the GPU once it
+has been drawn unchanged in two redraws. Its key is three
+word-sized hashes of its coordinates, of the normals and texture
+coordinates it is drawn with, and of how they are read (the
+``meshmode``, the ``dim`` and the ``normode``). A kept batch
+also keeps a copy of those numbers. When a redraw reads a batch
+from arrays it was drawn from before, the arrays are compared
+with the copy, once per redraw however many passes draw them,
+and again if a garbage collection has moved them since; other
+arrays are hashed. A batch whose numbers match is drawn
+from its vertex buffer, with no vertex converted, triangulated
+or sent. One that does not match is streamed, so a program that
+rewrites the vertices of a mesh in place each frame, or swaps in
+another array, sees the change at the next ``Refresh()``, and
+pays for nothing but the comparison and the hashing. Several
+arrays with the same numbers, such as copies of one model, share
+a batch. Up to 256 batches are kept.
+The one unused longest is replaced first, and a batch that 600
+redraws have not drawn is freed. Picking reads the arrays
+themselves.
 
 Nothing on the GPU refers to Unicon heap memory. The walker
 copies what it needs as it goes.
@@ -1280,7 +1302,7 @@ with a message.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Nine tests are new:
+drawing by the pixels it reads back. Eleven tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1352,6 +1374,16 @@ drawing by the pixels it reads back. Nine tests are new:
   none; with the fixed-function renderer, that the floor is
   never darkened. With both it checks the values that are
   refused.
+- ``batch`` draws a floor of 800 triangles under a sphere that
+  casts a shadow on it, and reads a grid of pixels. It checks
+  that the floor is drawn the same after several redraws, when
+  the shader-based renderer draws it from the GPU, that
+  coordinates changed through ``WindowContents()`` show at the
+  next ``Refresh()`` and stay, and that changed normals do too.
+- ``state`` checks what one draw must not leave for the next: a
+  textured polygon after a sphere that has no texture, the alpha
+  of an ``r,g,b,a`` color with ``rgbmode=24``, and colors given
+  to ``open()`` in two windows.
 
 12.2 What has been checked where
 --------------------------------
@@ -1466,11 +1498,6 @@ contexts are already the newest version the driver has, so the
 OpenGL backend can turn on what that version offers, such as tessellation (4.0), compute
 shaders and debug output (4.3), rather than being duplicated
 per version.
-
-**Meshes kept on the GPU.** Polygons are streamed on every
-redraw. If measurements on large static scenes show this to be
-too slow, vertex buffers can be kept per display-list entry and
-checked against the entry on each redraw.
 
 **Offscreen rendering.** Framebuffer objects give render-to-
 texture, saving a 3D window as an image, and running the tests

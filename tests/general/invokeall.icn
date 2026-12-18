@@ -1,0 +1,85 @@
+#
+# Under "invocable all" every function is called through its global
+# variable.  The structures such calls create are distinct: each has
+# its own elements, and a function variable that has been assigned
+# another function creates what that function creates.
+#
+invocable all
+
+record pair(a, b)
+
+procedure fill(t, k, v)
+   t[k] := v
+   return t
+end
+
+procedure total(L)
+   local s, x
+   s := 0
+   every x := !L do s +:= x
+   return s
+end
+
+procedure join(L)
+   local s, x
+   s := ""
+   every x := !L do s ||:= x
+   return s
+end
+
+procedure main()
+   local t1, t2, t3, l1, l2, l3, s1, s2, f, g, x, k
+
+   t1 := table()
+   t2 := table()
+   t3 := table(0)
+   fill(t1, "a", 1)
+   fill(t2, 1, "one")
+   t3["n"] +:= 5
+   write(t1["a"] + 1)
+   write(t2[1] || "!")
+   write(t3["n"] + t3["missing"])
+   write(image(t1["b"]), " ", image(t2[2]))
+
+   l1 := list(3, 1)
+   l2 := list(2, "s")
+   l3 := list()
+   put(l3, pair(1, "x"))
+   put(l3, pair(2, "y"))
+   write(total(l1))
+   write(join(l2))
+   every x := !l3 do write(x.a + 1, " ", x.b || "?")
+   l1 := sort(t1)
+   every x := !l1 do write(x[1], " ", x[2] + 1)
+   l2 := copy(l2)
+   put(l2, "t")
+   write(join(l2))
+
+   s1 := set()
+   s2 := set([1, 2, 3])
+   insert(s1, "p")
+   insert(s1, "q")
+   every write(!sort(s1) || "!")
+   write(total(sort(s2)))
+   every k := key(t2) do write(k + 1)
+
+   # functions held in local variables
+   f := table
+   g := list
+   x := f(7)
+   x["k"] +:= 1
+   write(x["k"])
+   x := g(2, "e")
+   write(join(x))
+
+   # a function variable assigned another function
+   table := list
+   x := table(3, 2)
+   write(type(x), " ", total(x))
+   list := set
+   x := list(["u", "v"])
+   write(type(x), " ", join(sort(x)))
+   set := pair
+   x := set(1, 2)
+   write(type(x), " ", x.a + x.b)
+end

@@ -33,5 +33,12 @@ superpkg.u: $(DATA)/superpkg.icn
 
 pkgsuper pkgimport2: | superpkg.u
 
+# linkmain.icn only links the file that holds main.
+linkmainlib.u: $(DATA)/linkmainlib.icn
+	@$(UCI) -s -u -c $^
+
+linkmain: | linkmainlib.u
+linkmain: export LPATH = $(abspath $(DATA))
+
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn

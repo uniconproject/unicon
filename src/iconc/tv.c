@@ -88,11 +88,24 @@ static struct bitmemo * bit_memo = 0;
  * Allocation pools. tv_init() starts new ones, since the size of a
  *  vector depends on the type system it is given.
  */
-static struct tv * tv_pool = 0;
+struct tvpool {
+   struct tvpool * prev;      /* the pool that was filled before this one */
+   struct tv tvs[1];          /* really n_tvs_per_pool of them */
+   };
+static struct tvpool * tv_pool = 0;
 static struct tvent * ent_pool = 0;
 static char * bits_pool = 0;
 static int tv_idx, ent_idx, bits_idx;
 static int any_alcd = 0;      /* tv_alc_set() has been called */
+static struct tvent * free_ents = 0;   /* vectors freed by collect() */
+static ull gc_id = 0;         /* the current collection */
+static long gc_limit = 0;     /* collect when the table holds this many */
+#define GcMinBytes (128L << 20)
+/*
+ * GcCheck is used where an operation that can add a vector to the table
+ *  begins, before it has looked at any vector.
+ */
+#define GcCheck() do { if (n_tvtbl_ents >= gc_limit) collect(); } while (0)
 
 #if NT && !defined(NTGCC)
 /* keyword inline does not work on MSVC */
@@ -102,6 +115,7 @@ static int any_alcd = 0;      /* tv_alc_set() has been called */
 static inline vord * alcbits(void);
 static inline struct tvent * alcent(void);
 static inline struct tv * alctv(void);
+static void collect(void);
 static inline void aura_clr(struct tvent *, int);
 static inline int aura_cmp(struct tvent *, struct tvent *);
 static inline int aura_is_empty(struct tvent *);
@@ -159,6 +173,7 @@ tv_bit_clr(struct tv * tv, int bit)
    unsigned int k;
    unsigned int idx;
 
+   GcCheck();
    idx = DivVordBits(bit);
    msk = (vord)1;
    msk <<= ModVordBits(bit);
@@ -182,7 +197,6 @@ tv_bit_clr(struct tv * tv, int bit)
    tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (tv->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
    bm->rslt = tv->ent;
 }
@@ -218,6 +232,7 @@ tv_bit_set(struct tv * tv, int bit)
    unsigned int k;
    unsigned int idx;
 
+   GcCheck();
    if (IsOnesVect(tv))
       return;
    idx = DivVordBits(bit);
@@ -243,7 +258,6 @@ tv_bit_set(struct tv * tv, int bit)
    tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (tv->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
    bm->rslt = tv->ent;
 }
@@ -263,6 +277,7 @@ tv_bits_clr(struct tv * tv, int nbits)
    int nvords;
    struct tvent * ent;
 
+   GcCheck();
    nvords = NumVords(nbits);
    if (nvords >= n_rttyp_vords) {
       tv->ent = rttyp;
@@ -292,7 +307,6 @@ tv_bits_clr(struct tv * tv, int nbits)
    tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (tv->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
    ent->clr_rslt = tv->ent;
    ent->clr_nvords = nvords;
@@ -305,6 +319,7 @@ tv_bits_cpy(struct tv * dst, struct tv * src, int nbits)
    int i;
    int nvords;
 
+   GcCheck();
    if (dst->ent == src->ent)
       return;
    nvords = NumVords(nbits);
@@ -327,7 +342,6 @@ tv_bits_cpy(struct tv * dst, struct tv * src, int nbits)
    dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (dst->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
 }
 
@@ -373,6 +387,7 @@ tv_deref_prep(struct tv * dst, struct tv * src)
    vord v;
    int deltas;
 
+   GcCheck();
    if (dst->ent == src->ent)
       return 0;
    /*
@@ -418,7 +433,6 @@ tv_deref_prep(struct tv * dst, struct tv * src)
    dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (dst->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
    return deltas;
 }
@@ -512,6 +526,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    rttyp->scn_id = 0;
    rttyp->or_src = 0;
    rttyp->clr_rslt = 0;
+   rttyp->gc_id = 0;
    rttyp->bits = alloc(n_vect_bytes);
    MemSet(rttyp->bits, init, n_vect_bytes);
    rttyp->raw_hash = hash_th(rttyp->bits);
@@ -534,6 +549,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       zerotyp->scn_id = 0;
       zerotyp->or_src = 0;
       zerotyp->clr_rslt = 0;
+      zerotyp->gc_id = 0;
       zerotyp->bits = alloc(n_vect_bytes);
       MemSet(zerotyp->bits, 0, n_vect_bytes);
       zerotyp->raw_hash = hash_th(zerotyp->bits);
@@ -546,6 +562,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    anytyp->scn_id = 0;
    anytyp->or_src = 0;
    anytyp->clr_rslt = 0;
+   anytyp->gc_id = 0;
    anytyp->bits = alloc(n_vect_bytes);
    MemSet(anytyp->bits, ~(unsigned int)0, n_vect_bytes);
    anytyp->raw_hash = hash_th(anytyp->bits);
@@ -560,6 +577,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tmpent->scn_id = 0;
    tmpent->or_src = 0;
    tmpent->clr_rslt = 0;
+   tmpent->gc_id = 0;
    tmpent->bits = alloc(n_vect_bytes);
    tmpent->raw_hash = 0ULL;
 
@@ -578,7 +596,11 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
     * Start the allocation pools.
     */
    tv_idx = n_tvs_per_pool - 1;
-   tv_pool = alloc(sizeof(struct tv) * n_tvs_per_pool);
+   tv_pool = alloc(sizeof(struct tvpool) +
+      sizeof(struct tv) * (n_tvs_per_pool - 1));
+   tv_pool->prev = 0;
+   free_ents = 0;
+   gc_limit = GcMinBytes / n_vect_bytes;
    ent_idx = n_ents_per_pool - 1;
    ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
    bits_idx = n_vects_per_pool - 1;
@@ -612,6 +634,7 @@ tv_ints_and(struct tv * dst, struct tv * src, int nints)
    int i;
    int nvords;
 
+   GcCheck();
    nvords = NumIntsToNumVords(nints);
    MemCpy(tmpent->bits, dst->ent->bits, n_vect_bytes);
    AuraCpy(tmpent, dst->ent);
@@ -629,7 +652,6 @@ tv_ints_and(struct tv * dst, struct tv * src, int nints)
    dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if(dst->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
 }
 
@@ -858,6 +880,7 @@ tv_type_bits_set(struct tv * tv, int typcd)
    extern vord val_mask;
    extern unsigned int n_icntyp;
 
+   GcCheck();
    if (typcd == TypEmpty)
       return;
    if (typcd == TypAny) {
@@ -885,7 +908,6 @@ tv_type_bits_set(struct tv * tv, int typcd)
       tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
       if (tv->ent == tmpent) {
          tmpent = alcent();
-         tmpent->bits = alcbits();
          }
       return;
       }
@@ -920,37 +942,8 @@ tv_type_bits_set(struct tv * tv, int typcd)
    tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (tv->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
 }
-
-#if 0
-static
-inline
-vord *
-alcbits_old_n_crufty(void)
-{
-   vord * rslt;
-   static int idx = -31;
-   static vord * pool = 0;
-
-   if (idx == -31) {
-      /*
-       * this is an init call, not an alc.
-       */
-      idx = n_rttyp_vords * (n_vects_per_pool/*n_bitspool_size*/ - 1);
-      pool = alloc(n_vect_bytes * n_vects_per_pool/*n_bitspool_size*/);
-      return 0;
-      }
-   rslt = &pool[idx];
-   idx -= n_vect_bytes;
-   if (idx < 0) {
-      idx = n_rttyp_vords * (n_vects_per_pool/*n_bitspool_size*/ - 1);
-      pool = alloc(n_vect_bytes * n_vects_per_pool/*n_bitspool_size*/);
-      }
-   return rslt;
-}
-#endif  /* Not used */
 
 static
 inline
@@ -967,6 +960,10 @@ alcbits(void)
    return rslt;
 }
 
+/*
+ * alcent - get a vector to work in: one that collect() freed, or else a
+ *  new one from the pools. Its bits are not initialized.
+ */
 static
 inline
 struct tvent *
@@ -974,10 +971,18 @@ alcent(void)
 {
    struct tvent * rslt;
 
-   rslt = &ent_pool[ent_idx];
-   if (--ent_idx < 0) {
-      ent_idx = n_ents_per_pool - 1;
-      ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
+   if (free_ents != 0) {
+      rslt = free_ents;
+      free_ents = rslt->next;
+      }
+   else {
+      rslt = &ent_pool[ent_idx];
+      if (--ent_idx < 0) {
+         ent_idx = n_ents_per_pool - 1;
+         ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
+         }
+      rslt->bits = alcbits();
+      rslt->gc_id = 0;
       }
    rslt->aura = 0;
    rslt->mrg_id = 0;
@@ -993,13 +998,99 @@ struct tv *
 alctv(void)
 {
    struct tv * rslt;
+   struct tvpool * pool;
 
-   rslt = &tv_pool[tv_idx];
+   rslt = &tv_pool->tvs[tv_idx];
    if (--tv_idx < 0) {
       tv_idx = n_tvs_per_pool - 1;
-      tv_pool = alloc(sizeof(struct tv) * n_tvs_per_pool);
+      pool = alloc(sizeof(struct tvpool) +
+         sizeof(struct tv) * (n_tvs_per_pool - 1));
+      pool->prev = tv_pool;
+      tv_pool = pool;
       }
    return rslt;
+}
+
+/*
+ * live - true if a vector was found in use by the current collection.
+ */
+#define live(e) ((e)->gc_id == gc_id)
+
+/*
+ * memo_sweep - forget what a vector that stays remembers about vectors
+ *  that are freed.
+ */
+static
+inline
+void
+memo_sweep(struct tvent * e)
+{
+   if (e->or_src != 0 && !(live(e->or_src) && live(e->or_rslt)))
+      e->or_src = 0;
+   if (e->clr_rslt != 0 && !live(e->clr_rslt))
+      e->clr_rslt = 0;
+}
+
+/*
+ * collect - free the vectors in the table that nothing refers to. A
+ *  variable whose type grows leaves every vector it held on the way in
+ *  the table; in a large program these come to several hundred for each
+ *  one in use. Every reference to a vector from outside this file is a
+ *  struct tv from the tv pools, so the vectors in use are found by
+ *  walking the pools.
+ */
+static
+void
+collect(void)
+{
+   int i, n;
+   struct tvpool * pool;
+   struct tvent * e;
+   struct tvent ** link;
+   long want;
+
+   ++gc_id;
+   n = tv_idx + 1;
+   for (pool = tv_pool; pool != 0; pool = pool->prev) {
+      for (i = n; i < n_tvs_per_pool; i++)
+         pool->tvs[i].ent->gc_id = gc_id;
+      n = 0;
+      }
+   rttyp->gc_id = gc_id;
+   zerotyp->gc_id = gc_id;
+   anytyp->gc_id = gc_id;
+
+   for (i = 0; i < n_tvtbl_bkts; i++) {
+      link = &tvtbl[i];
+      while ((e = *link) != 0) {
+         if (live(e)) {
+            memo_sweep(e);
+            link = &e->next;
+            }
+         else {
+            *link = e->next;
+            e->next = free_ents;
+            free_ents = e;
+            n_tvtbl_ents--;
+            }
+         }
+      }
+   /*
+    * These three vectors are not in the table.
+    */
+   memo_sweep(rttyp);
+   memo_sweep(zerotyp);
+   memo_sweep(anytyp);
+   MemSet(bit_memo, 0, BitMemoSize * sizeof(struct bitmemo));
+
+   /*
+    * Collect again when the table has grown by as much as is in use
+    *  now, but not before it has grown by GcMinBytes of vectors.
+    */
+   want = GcMinBytes / n_vect_bytes;
+   if (want < n_tvtbl_ents)
+      want = n_tvtbl_ents;
+   gc_limit = n_tvtbl_ents + want;
 }
 
 static
@@ -1257,6 +1348,7 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
    struct tvent *dent;
    int deltas;
 
+   GcCheck();
    /*
     * A vector in the table never changes, so merging the same two
     *  vectors again gives the same result. Inference merges the same
@@ -1314,7 +1406,6 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
    dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
    if (dst->ent == tmpent) {
       tmpent = alcent();
-      tmpent->bits = alcbits();
       }
    dent->or_rslt = dst->ent;
    dent->or_deltas = deltas;

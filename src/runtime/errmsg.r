@@ -236,25 +236,52 @@ void err_msg(int n, dptr v)
    char *lfile = NULL;
    FILE *logfptr = NULL;
    int valtext = 0;
+#ifdef UniconLibrary
+   int stopped = 0;                     /* the threads were suspended */
+   /*
+    * fatalerr() in a library call: the error is not converted, and
+    * &error, which other threads may be changing, is not read.
+    */
+   int noconv = embed_noconv();
+#endif                                  /* UniconLibrary */
 
 #ifdef Messaging
    int saveerrno = errno;
 #endif                                  /* Messaging */
    CURTSTATE_AND_CE();
 
+#ifndef UniconLibrary
+   /*
+    * The library returns errors to the caller; no loaded program's
+    * parent waits on this, and host threads would race on it.
+    */
    if (rt_status == RTSTATUS_NORMAL)
       rt_status = RTSTATUS_RUNERROR;
+#endif                                  /* UniconLibrary */
 
 #ifdef Concurrent
    /*
     * Force all of the threads to stop before proceeding with the runtime
-    * error, unless it is converted to failure: nothing resumes them then.
+    * error, unless it is converted to failure, or goes back to a host
+    * that called the library without a report: the program goes on.
     */
 #if !ConcurrentCOMPILER
    if (is:null(curpstate->eventmask))
 #endif                                  /* ConcurrentCOMPILER */
-      if (IntVal(kywd_err) == 0 || !err_conv)
+      if ((
+#ifdef UniconLibrary
+           noconv ||
+#endif                                  /* UniconLibrary */
+           IntVal(kywd_err) == 0 || !err_conv)
+#ifdef UniconLibrary
+          && !embed_quiet()
+#endif                                  /* UniconLibrary */
+         ) {
          SUSPEND_THREADS();
+#ifdef UniconLibrary
+         stopped = 1;
+#endif                                  /* UniconLibrary */
+         }
 #endif                                  /* Concurrent */
 
    /*
@@ -304,7 +331,14 @@ void err_msg(int n, dptr v)
    EVVal((word)k_errornumber,E_Error);
 
    if (pfp != NULL) {
-      if (IntVal(kywd_err) == 0 || !err_conv) {
+      if (
+#ifdef UniconLibrary
+          noconv ||
+#endif                                  /* UniconLibrary */
+          IntVal(kywd_err) == 0 || !err_conv) {
+#ifdef UniconLibrary
+         embed_error(logfptr, stopped); /* may return to the host */
+#endif                                  /* UniconLibrary */
          fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
 #if COMPILER
          if (line_info)
@@ -321,6 +355,21 @@ void err_msg(int n, dptr v)
          return;
          }
       }
+#ifdef UniconLibrary
+   /*
+    * A host's call of a built-in or an operator, with no procedure
+    * frame: &error converts the error to failure there too.
+    */
+   else if (!noconv && IntVal(kywd_err) != 0 && err_conv &&
+            embed_in_call()) {
+      IntVal(kywd_err)--;
+      if (logfptr != NULL)
+         fclose(logfptr);
+      return;
+      }
+   else if (embed_error(logfptr, stopped))  /* a host's call, not startup */
+      fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
+#endif                                  /* UniconLibrary */
    else
       fprintf(stderr, "\nRun-time error %d in startup code\n", n);
    fprintf(stderr, "%.*s\n", (int)StrLen(k_errortext), StrLoc(k_errortext));
@@ -338,10 +387,15 @@ void err_msg(int n, dptr v)
       }
 #endif                                  /* Messaging */
 
-   if (!debug_info)
+   if (!debug_info) {
+      if (logfptr != NULL)
+         fclose(logfptr);
       c_exit(EXIT_FAILURE);
+      }
 
    if (pfp == NULL) {           /* skip if start-up problem */
+      if (logfptr != NULL)
+         fclose(logfptr);
       if (dodump)
          abort();
       c_exit(EXIT_FAILURE);

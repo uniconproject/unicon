@@ -1262,6 +1262,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
    #define NEXT_RECID(ctr) ((ctr)++)
 #endif
 
+/*
+ * Why a thread is counted out of the run-time system (threadstate Rtout):
+ *  RtoutLeave after icall.h's LeaveRuntime(), RtoutCall during a call
+ *  through a C prototype, RtoutHost while a host program that embeds the
+ *  run-time system runs on the thread between its calls.
+ */
+#define RtoutLeave 1
+#define RtoutCall 2
+#define RtoutHost 3
+
 #ifdef Concurrent
 
    #define CE_INBOX_SIZE        1024

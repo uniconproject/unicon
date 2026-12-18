@@ -33,6 +33,9 @@ static void markprogram (struct progstate *pstate);
 #ifdef Concurrent
 static void markthreads();
 #endif                                  /* Concurrent */
+#ifdef UniconLibrary
+static void markhandle(dptr dp);
+#endif                                  /* UniconLibrary */
 #if COMPILER
 static void sweep_pfps(struct p_frame *fp);
 #else
@@ -676,6 +679,13 @@ void initalloc(word codesize)
    markblock(&k_main);
    markblock(&k_current);
 
+#ifdef UniconLibrary
+   /*
+    * Values a host program holds through the library's handles.
+    */
+   embed_each_value(markhandle);
+#endif                                  /* UniconLibrary */
+
 
    /*
     * Mark &subject and the cached s2 and s3 strings for map.
@@ -951,6 +961,16 @@ static void markthreads()
 }
 #endif                                  /* Concurrent */
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */
+
+#ifdef UniconLibrary
+/*
+ * markhandle - mark a value a host program holds.
+ */
+static void markhandle(dptr dp)
+   {
+   PostDescrip(*dp);
+   }
+#endif                                  /* UniconLibrary */
 
 #ifdef MultiProgram
 /*

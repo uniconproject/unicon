@@ -471,6 +471,33 @@ void            syserr          (char *s);
 #endif /* __clang__ || __GNUC__ */
 struct b_coexpr *topact         (struct b_coexpr *ce);
 void            xmfree          (void);
+void            init_main_frame (void);
+#ifdef UniconLibrary
+/*
+ * The run-time system built as libunicon, called by a host program
+ *  (src/libunicon).
+ */
+extern int      embed_signals;
+extern int      embed_fatal;
+extern int      embed_past_header;
+int             embed_error     (FILE *log, int stopped);
+int             embed_in_call   (void);
+int             embed_fatalerr  (void);
+int             embed_noconv    (void);
+void            embed_trap      (int sig, int on);
+void            *embed_callmem  (size_t n);
+void            embed_callfree  (void *p);
+int             init_mark       (void);
+void            init_abandon    (struct threadstate *owner, int mark);
+void            trap_abandon    (int sig);
+int             embed_quiet     (void);
+int             embed_startup_error(char *s1, char *s2);
+void            embed_exit      (int status);
+void            embed_each_value(void (*f)(dptr));
+#endif                                  /* UniconLibrary */
+#ifdef NativeObjects
+void            init_class_methods(void);
+#endif                                  /* NativeObjects */
 #ifdef MultiProgram
    void resolve                 (struct progstate *pstate);
    struct progstate *findicode  (word *opnd);

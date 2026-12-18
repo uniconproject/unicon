@@ -7593,10 +7593,16 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    CURTSTATE_AND_CE();
 
    /*
-    * Each argument takes one instruction of at most two words.
+    * Each argument takes one instruction of at most two words.  In the
+    * library, a call that an error ends at its boundary frees the
+    * memory (embed_callmem()).
     */
    if (nargs > 40 &&
+#ifdef UniconLibrary
+       (callproc = embed_callmem((nargs + 10) * 3 * sizeof(word))) == NULL)
+#else                                   /* UniconLibrary */
        (callproc = malloc((nargs + 10) * 3 * sizeof(word))) == NULL)
+#endif                                  /* UniconLibrary */
       fatalerr(305, NULL);
 
    saved_sp = sp;
@@ -7655,7 +7661,11 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    lastop = saved_lastop;
 
    if (callproc != callbuf)
+#ifdef UniconLibrary
+      embed_callfree(callproc);
+#else                                   /* UniconLibrary */
       free(callproc);
+#endif                                  /* UniconLibrary */
    return ret;
 }
 
@@ -7929,8 +7939,15 @@ void run_pending_traps(void)
       MUTEX_UNLOCKID(MTX_HANDLERS);
 
       /* trap(sig, &null) since the signal arrived drops it. */
-      if (!is:null(proc))
+      if (!is:null(proc)) {
+#ifdef UniconLibrary
+         embed_trap(sig, 1);
+#endif                                  /* UniconLibrary */
          call_trap(proc, sig);
+#ifdef UniconLibrary
+         embed_trap(sig, 0);
+#endif                                  /* UniconLibrary */
+         }
 
       MUTEX_LOCKID(MTX_HANDLERS);
       running[sig] = 0;
@@ -7949,6 +7966,38 @@ void run_pending_traps(void)
 #endif                                  /* MultiProgram */
       }
 }
+
+#ifdef UniconLibrary
+/*
+ * trap_abandon - the trap() handler of sig, which run_pending_traps()
+ *  started in this thread, was ended by an error or exit() that went
+ *  back to a library call's boundary.  Let the signal's handler run
+ *  again, at the next boundary if the signal came meanwhile.
+ */
+void trap_abandon(int sig)
+{
+   int again;
+#ifdef MultiProgram
+   struct progstate *ps = curpstate;
+   AtomicInt *pending = ps->Trap_pending;
+   int *running = ps->Trap_running;
+#else                                   /* MultiProgram */
+   AtomicInt *pending = trap_pending;
+   int *running = trap_running;
+#endif                                  /* MultiProgram */
+
+   MUTEX_LOCKID(MTX_HANDLERS);
+   running[sig] = 0;
+   again = ATOMIC_LOAD(pending[sig]);
+   MUTEX_UNLOCKID(MTX_HANDLERS);
+   if (again)
+#ifdef MultiProgram
+      ATOMIC_OR(ps->attention, ATTN_TRAP);
+#else                                   /* MultiProgram */
+      ATOMIC_OR(traps_attention, 1);
+#endif                                  /* MultiProgram */
+}
+#endif                                  /* UniconLibrary */
 
 #if UNIX
 /*

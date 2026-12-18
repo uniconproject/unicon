@@ -175,6 +175,16 @@ struct u3d_emitter {
    struct u3d_draw d;
    };
 
+/*
+ * A model whose vertices the backend keeps, with the bones and weights
+ * of each, for as long as the OpenGL context lasts.
+ */
+struct u3d_model {
+   struct u3d_model *next;
+   struct m3d_model *m;
+   unsigned int vertices, indices;      /* the backend's */
+   };
+
 struct u3d_font;                        /* a font for 3D text */
 
 struct u3d_state {
@@ -205,6 +215,7 @@ struct u3d_state {
    unsigned int *pickbuf;               /* where hits are recorded */
    int picksize, pickused, nhits;
    struct u3d_emitter *emitters;        /* of DrawParticles() */
+   struct u3d_model *models;            /* of DrawModel() */
    unsigned long walk;                  /* count of redraws */
    unsigned long frame;                 /* count of frames drawn */
    int walking;                         /* in the middle of one */
@@ -254,6 +265,11 @@ void u3db_shadowend(void *b);
 unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
                                unsigned char *a);
 void u3db_bindtexture(unsigned int name);
+void u3db_model(void *b, struct u3d_model *gm);
+void u3db_freemodel(struct u3d_model *gm);
+void u3db_skin(void *b, float *skin, int n);
+void u3db_drawmodel(void *b, struct u3d_model *gm, int first, int count,
+                    struct u3d_draw *d);
 
 int u3d_core;                           /* shader-based renderer in use */
 
@@ -558,6 +574,12 @@ void u3d_drop(struct u3d_state **slot)
       u3d_cur = NULL;
    u3d_freefonts(st);
    u3d_freeemitters(st, ~0UL);
+   while (st->models != NULL) {
+      struct u3d_model *gm = st->models;
+      st->models = gm->next;
+      u3db_freemodel(gm);
+      free(gm);
+      }
    for (i = 0; i < U3D_MAXMESHES; i++)
       u3db_freemesh(&st->mesh[i]);
    for (i = 0; i < U3D_MAXBATCHES; i++) {
@@ -3338,6 +3360,93 @@ int u3d_particles(long id, struct u3d_emitparams *e)
    else
       u3d_drawemitter(st, em);
    return 1;
+}
+
+/*
+ * Models.  The backend keeps a model's vertices and applies the bone
+ * matrices of a pose to them as it draws, so a model that moves costs
+ * no more to draw than one that stands still.
+ */
+
+/*
+ * u3d_model(m, x, y, z, skin, box, mat, tex) - draw a model at x, y, z
+ * in the pose of the bone matrices skin, which fits in the box, or see
+ * whether it is hit when picking.  mat and tex hold the material and the
+ * texture, or 0, of each of the model's materials.
+ */
+void u3d_model(struct m3d_model *m, double x, double y, double z,
+               float *skin, float *box, struct u3d_material *mat,
+               unsigned int *tex)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_model *gm;
+   struct u3d_vertex corner[8], tri[192];
+   struct u3d_draw dr;
+   struct m3d_group *g;
+   double mv[16];
+   float *out;
+   int i, k, n;
+
+   if (st == NULL || m->nindex == 0)
+      return;
+   memcpy(mv, st->mv[st->mvtop], sizeof(mv));
+   u3d_mtranslate(mv, x, y, z);
+
+   if (st->pick) {
+      out = malloc((m->nverts + 1) * 6 * sizeof(float));
+      if (out == NULL)
+         return;
+      m3d_skin(m, skin, out);
+      for (i = n = 0; i < m->nindex; i++) {
+         memcpy(tri[n++].p, out + 6 * m->index[i], sizeof(tri[0].p));
+         if (n == ElemCount(tri) || i == m->nindex - 1) {
+            u3d_pickprims(tri, n, U3D_TRIANGLES, mv);
+            n = 0;
+            }
+         }
+      free(out);
+      return;
+      }
+   if (u3d_noshadow())
+      return;
+
+   for (gm = st->models; gm != NULL && gm->m != m; gm = gm->next)
+      ;
+   if (gm == NULL) {
+      gm = calloc(1, sizeof(struct u3d_model));
+      if (gm == NULL)
+         return;
+      gm->m = m;
+      u3db_model(st->backend, gm);
+      gm->next = st->models;
+      st->models = gm;
+      }
+
+   for (i = 0; i < 8; i++)
+      for (k = 0; k < 3; k++)
+         corner[i].p[k] = box[((i >> k) & 1) ? 3 + k : k];
+   u3d_bound(mv, corner, 8, 0.0);
+
+   u3db_skin(st->backend, skin, m->nbones);
+   for (i = 0; i < m->ngroups; i++) {
+      g = &m->group[i];
+      if (g->material < 0)              /* in the material in use */
+         u3d_setdraw(&dr, mv, st->w->context->texmode);
+      else {
+         u3d_setdraw(&dr, mv, 0);
+         dr.mat = &mat[g->material];
+         if (tex[g->material] != 0) {
+            dr.tex = tex[g->material];
+            switch (st->w->context->texmode) {
+               case U3D_REPLACE: dr.texenv = U3D_TEXREPLACE;  break;
+               case U3D_BLEND:   dr.texenv = U3D_TEXBLEND;    break;
+               default:          dr.texenv = U3D_TEXMODULATE; break;
+               }
+            }
+         }
+      u3db_drawmodel(st->backend, gm, g->first, g->count, &dr);
+      }
+   u3db_skin(st->backend, NULL, 0);
 }
 
 /*

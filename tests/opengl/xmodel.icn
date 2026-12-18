@@ -4,7 +4,8 @@
 # wholly in its own material (red, green, textured, cyan).  The materials
 # glow (emissive) so that their colors do not depend on the lights.  The
 # model is loaded from another directory by a relative path, and its
-# texture is found beside it.
+# texture is found beside it.  It is then drawn once more in rendering
+# mode "native", by DrawModel().
 #
 import graphics3d
 
@@ -50,6 +51,26 @@ procedure main()
    pose(m, 0)
    Refresh(w)
    check(w, "posed away", 80, 0, [0, 0, 0])
+
+   # the same in rendering mode "native", where DrawModel() draws the
+   # model and calc_animation() sets the frame of its record
+   EraseArea(w)
+   m := SkinnedModelObject3D("quads", "native")
+   m.load(f) | stop("cannot load ", f)
+   m.pick_animation("Drop")
+   m.render()
+   write("native: ", type(m.native), " ", image(m.rendering_mode))
+   m.animationc.set_timer(4800)
+   m.calc_animation()
+   Refresh(w)
+   check(w, "native red", 0, 0, [255, 0, 0])
+   check(w, "native green", 80, 0, [0, 255, 0])
+   check(w, "native textured", 0, 80, [255, 128, 0])
+   check(w, "native cyan", 80, 80, [0, 255, 255])
+   m.animationc.set_timer(0)
+   m.calc_animation()
+   Refresh(w)
+   check(w, "native posed away", 80, 0, [0, 0, 0])
    close(w)
    remove(f)
    remove(d || "/xmodel.gif")

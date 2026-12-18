@@ -44,6 +44,7 @@ struct descrip gl_particles = {D_Null};
 struct descrip gl_effect = {D_Null};
 struct descrip gl_skybox = {D_Null};
 struct descrip gl_shadows = {D_Null};
+struct descrip gl_model = {D_Null};
 
 char * gl_torus_fields[] = {"radius1","radius2"};
 char * gl_cube_fields[] = {"length"};
@@ -65,6 +66,8 @@ char * gl_particles_fields[] = {"kind", "rate", "burst", "life", "size",
 char * gl_effect_fields[] = {"kind", "amount", "color"};
 char * gl_skybox_fields[] = {"top", "horizon", "bottom", "texture"};
 char * gl_shadows_fields[] = {"amount", "size", "light"};
+char * gl_model_fields[] = {"model", "animation", "frame", "speed", "loop",
+   "clock", "fade", "animations", "bones", "instance"};
 
 
 /*
@@ -72,11 +75,12 @@ char * gl_shadows_fields[] = {"amount", "size", "light"};
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 40 },           /* number of entries */
+   { 0,                 41 },           /* number of entries */
    { "DrawCube",        REDRAW_CUBE | 4 },
    { "DrawCylinder",    REDRAW_CYLINDER | 6},
    { "DrawDisk",        REDRAW_DISK | 7 },
    { "DrawLine",        REDRAW_LINE },
+   { "DrawModel",       REDRAW_MODEL | 3 },
    { "DrawParticles",   REDRAW_PARTICLES | 3 },
    { "DrawPoint",       REDRAW_POINT },
    { "DrawPolygon",     REDRAW_POLYGON },
@@ -236,6 +240,8 @@ dptr rec_structor3d(char *name)
       return rec_structnamed(&gl_skybox, "gl_skybox", 6, gl_skybox_fields);
    else if (!strcmp(name, "gl_shadows"))
       return rec_structnamed(&gl_shadows, "gl_shadows", 5, gl_shadows_fields);
+   else if (!strcmp(name, "gl_model"))
+      return rec_structinate(&gl_model, "gl_model", 15, gl_model_fields);
 #endif                                  /* Graphics3D */
 
    return 0;

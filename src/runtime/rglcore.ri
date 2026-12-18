@@ -113,6 +113,16 @@
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #endif                                  /* GL_TEXTURE_MAX_LEVEL */
 
+#ifndef GL_RGBA32F
+#define GL_RGBA32F 0x8814
+#endif                                  /* GL_RGBA32F */
+#ifndef GL_ELEMENT_ARRAY_BUFFER
+#define GL_ELEMENT_ARRAY_BUFFER 0x8893
+#endif                                  /* GL_ELEMENT_ARRAY_BUFFER */
+#ifndef GL_STATIC_DRAW
+#define GL_STATIC_DRAW 0x88E4
+#endif                                  /* GL_STATIC_DRAW */
+
 static GLuint (*gl_CreateShader)(GLenum);
 static void (*gl_ShaderSource)(GLuint, GLsizei, const char **, const GLint *);
 static void (*gl_CompileShader)(GLuint);
@@ -226,6 +236,9 @@ struct u3db_context {
    GLint look, lookamount, lookcolor;
    GLint fog, fogcolor, fogrange;
    GLint shadow, shadowmat, shadowamount;
+   GLint skin;                          /* bones move the vertices */
+   GLuint bonetex;                      /* their matrices, or 0 */
+   int bonerows;                        /* it has room for */
    int lightserial;                     /* lights the program has */
    GLuint pprogram;                     /* for particles, or 0 */
    GLint pmv, pproj, ptime, pkind, plife, psize, pspeed, pspread;
@@ -262,18 +275,40 @@ static char *u3db_vertexshader[] = {
    "layout(location = 0) in vec3 a_position;\n",
    "layout(location = 1) in vec3 a_normal;\n",
    "layout(location = 2) in vec2 a_texcoord;\n",
+   "layout(location = 3) in vec4 a_bones;\n",
+   "layout(location = 4) in vec4 a_weights;\n",
    "uniform mat4 u_modelview;\n",
    "uniform mat4 u_projection;\n",
    "uniform mat3 u_normalmatrix;\n",
    "uniform int u_spheremap;\n",
+   "uniform int u_skin;\n",
+   "uniform sampler2D u_bonetex;\n",   /* a bone matrix in each row */
    "out vec3 v_normal;\n",
    "out vec2 v_texcoord;\n",
    "out vec3 v_eye;\n",
+   "mat4 bone(float i)\n",
+   "{\n",
+   "   int r = int(i + 0.5);\n",
+   "   return mat4(texelFetch(u_bonetex, ivec2(0, r), 0),\n",
+   "               texelFetch(u_bonetex, ivec2(1, r), 0),\n",
+   "               texelFetch(u_bonetex, ivec2(2, r), 0),\n",
+   "               texelFetch(u_bonetex, ivec2(3, r), 0));\n",
+   "}\n",
    "void main()\n",
    "{\n",
-   "   vec4 eye = u_modelview * vec4(a_position, 1.0);\n",
+   "   vec4 pos = vec4(a_position, 1.0);\n",
+   "   vec3 normal = a_normal;\n",
+   "   if (u_skin != 0) {\n",
+   "      mat4 m = a_weights.x * bone(a_bones.x) +\n",
+   "               a_weights.y * bone(a_bones.y) +\n",
+   "               a_weights.z * bone(a_bones.z) +\n",
+   "               a_weights.w * bone(a_bones.w);\n",
+   "      pos = vec4((m * pos).xyz, 1.0);\n",
+   "      normal = mat3(m) * normal;\n",
+   "      }\n",
+   "   vec4 eye = u_modelview * pos;\n",
    "   v_eye = eye.xyz;\n",
-   "   v_normal = u_normalmatrix * a_normal;\n",
+   "   v_normal = u_normalmatrix * normal;\n",
    "   v_texcoord = a_texcoord;\n",
    "   if (u_spheremap != 0) {\n",
    "      vec3 r = reflect(normalize(eye.xyz), normalize(v_normal));\n",
@@ -756,6 +791,9 @@ static void u3db_vertices(GLuint vbo)
                           (void *)(6 * sizeof(float)));
 }
 
+/* a complete texture for a sampler that this draw does not use */
+static unsigned int u3db_blank(struct u3db_context *b);
+
 /* of the current context, which each thread has its own of (u3d_cur) */
 #ifdef Concurrent
 #host #ifndef __HAIKU__
@@ -786,6 +824,10 @@ void u3db_makecurrent(void *bp)
       gl_EnableVertexAttribArray(0);
       gl_EnableVertexAttribArray(1);
       gl_EnableVertexAttribArray(2);
+      /* the sampler of bone matrices is complete even with no bones */
+      gl_ActiveTexture(GL_TEXTURE0 + 3);
+      glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+      gl_ActiveTexture(GL_TEXTURE0);
       }
    gl_UseProgram(b->program);
 
@@ -827,9 +869,6 @@ static GLuint u3db_program(char **vsrc, int nv, char **fsrc, int nf)
       }
    return p;
 }
-
-/* a complete texture for a sampler that this draw does not use */
-static unsigned int u3db_blank(struct u3db_context *b);
 
 /*
  * u3db_newcontext() - set up the current OpenGL context for drawing.
@@ -873,6 +912,7 @@ void *u3db_newcontext(void)
    b->shadow = gl_GetUniformLocation(p, "u_shadow");
    b->shadowmat = gl_GetUniformLocation(p, "u_shadowmat");
    b->shadowamount = gl_GetUniformLocation(p, "u_shadowamount");
+   b->skin = gl_GetUniformLocation(p, "u_skin");
 
    /* without it, particles are not drawn, and nothing else changes */
    pp = u3db_program(u3db_pvertexshader, ElemCount(u3db_pvertexshader),
@@ -931,6 +971,7 @@ void *u3db_newcontext(void)
    gl_UseProgram(p);
    gl_Uniform1i(b->tex, 0);
    gl_Uniform1i(gl_GetUniformLocation(p, "u_shadowmap"), 1);
+   gl_Uniform1i(gl_GetUniformLocation(p, "u_bonetex"), 3);
    glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
 
    gl_GenBuffers(1, &b->vbo);
@@ -978,6 +1019,8 @@ void u3db_freecontext(void *bp)
          }
       if (b->shadowtex != 0)
          glDeleteTextures(1, &b->shadowtex);
+      if (b->bonetex != 0)
+         glDeleteTextures(1, &b->bonetex);
       gl_DeleteBuffers(1, &b->vbo);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
@@ -1683,6 +1726,103 @@ void u3db_bindtexture(unsigned int name)
    if (name == 0)
       name = u3db_blank(u3db_cur);
    glBindTexture(GL_TEXTURE_2D, name);
+}
+
+/*
+ * u3db_model() - keep the vertices and triangles of a model.
+ */
+void u3db_model(void *bp, struct u3d_model *gm)
+{
+   struct m3d_model *m = gm->m;
+
+   gl_GenBuffers(1, &gm->vertices);
+   gl_BindBuffer(GL_ARRAY_BUFFER, gm->vertices);
+   gl_BufferData(GL_ARRAY_BUFFER,
+                 (ptrdiff_t)m->nverts * sizeof(struct m3d_vertex), m->v,
+                 GL_STATIC_DRAW);
+   gl_GenBuffers(1, &gm->indices);
+   gl_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, gm->indices);
+   gl_BufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 (ptrdiff_t)m->nindex * sizeof(unsigned int), m->index,
+                 GL_STATIC_DRAW);
+}
+
+void u3db_freemodel(struct u3d_model *gm)
+{
+   if (u3db_shared()) {
+      if (gm->vertices != 0)
+         gl_DeleteBuffers(1, &gm->vertices);
+      if (gm->indices != 0)
+         gl_DeleteBuffers(1, &gm->indices);
+      }
+   gm->vertices = gm->indices = 0;
+}
+
+/*
+ * u3db_skin() - the draws that follow move their vertices by the n bone
+ * matrices of skin, or with skin NULL by none.  The matrices are the
+ * rows of a texture, four texels each, which the vertex shader reads.
+ */
+void u3db_skin(void *bp, float *skin, int n)
+{
+   struct u3db_context *b = bp;
+
+   if (skin == NULL || n < 1) {
+      gl_Uniform1i(b->skin, 0);
+      gl_DisableVertexAttribArray(3);
+      gl_DisableVertexAttribArray(4);
+      return;
+      }
+   gl_ActiveTexture(GL_TEXTURE0 + 3);
+   if (b->bonetex == 0) {
+      glGenTextures(1, &b->bonetex);
+      glBindTexture(GL_TEXTURE_2D, b->bonetex);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      b->bonerows = 0;
+      }
+   else
+      glBindTexture(GL_TEXTURE_2D, b->bonetex);
+   if (n > b->bonerows) {
+      int rows = (b->bonerows > 0) ? b->bonerows : 64;
+      while (rows < n)
+         rows *= 2;
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, rows, 0, GL_RGBA,
+                   GL_FLOAT, NULL);
+      b->bonerows = rows;
+      }
+   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, n, GL_RGBA, GL_FLOAT, skin);
+   gl_ActiveTexture(GL_TEXTURE0);
+   gl_Uniform1i(b->skin, 1);
+   gl_EnableVertexAttribArray(3);
+   gl_EnableVertexAttribArray(4);
+}
+
+/*
+ * u3db_drawmodel() - draw count indices of a model's triangles, from
+ * the one at first.
+ */
+void u3db_drawmodel(void *bp, struct u3d_model *gm, int first, int count,
+                    struct u3d_draw *d)
+{
+   GLsizei stride = sizeof(struct m3d_vertex);
+
+   u3db_state((struct u3db_context *)bp, d);
+   gl_BindBuffer(GL_ARRAY_BUFFER, gm->vertices);
+   gl_VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void *)0);
+   gl_VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
+                          (void *)(3 * sizeof(float)));
+   gl_VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                          (void *)(6 * sizeof(float)));
+   gl_VertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride,
+                          (void *)(8 * sizeof(float)));
+   gl_VertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride,
+                          (void *)(12 * sizeof(float)));
+   gl_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, gm->indices);
+   glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT,
+                  (void *)(first * sizeof(unsigned int)));
 }
 
 #endif                                  /* U3DCore */

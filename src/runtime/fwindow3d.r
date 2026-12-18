@@ -5,7 +5,7 @@
  *  Eye, Rotate, Translate, Scale, PopMatrix, PushMatrix, PushTranslate,
  *  PushRotate, PushScale, IdentityMatrix, MatrixMode, Texture, Texcoord,
  *  Normals, MultMatrix, Refresh, WindowContents, WSection, Shading, Fog,
- *  DrawParticles
+ *  DrawModel, DrawParticles
  *
  * DrawString and the other functions that draw on 2D and 3D windows
  * alike are in fwindow.r.
@@ -1384,6 +1384,134 @@ function{1} Fog(argv[argc])
 end
 
 /*
+ * DrawModel(w, x, y, z, model, animation) - draw a model at x, y, z in
+ * the pose of one of its animations.  The model is the name of a DirectX
+ * .x text file, which is read once however many times it is drawn.  The
+ * record's animations field is a table of the names of the model's
+ * animations and their lengths, in keys, and its bones field a table of
+ * the names of the bones of its skeleton.  A null animation draws the
+ * model in the pose it was made in.  The record's other fields (frame,
+ * speed, loop, clock and fade) start out null: the animation plays by
+ * itself as long as the window is redrawn, and starts again at its end.
+ * Fails if the file cannot be read or it has no such animation.
+ */
+"DrawModel(w, x, y, z, model, animation) - draw an animated model"
+
+function{0,1} DrawModel(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      wcp wc;
+      int warg = 0, i, k, n, nfields, draw_code;
+      double d;
+      char *name;
+      tended char *s, *key;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      tended struct descrip anims, bones;
+      tended union block *bp;
+      tended struct b_telem *te;
+      union block **pd;
+      uword hn;
+      int res;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      wc = w->context;
+      if (wc->dim == 2) runerr(150);
+      if (argc - warg < 4) runerr(146);
+      for (i = 0; i < 3; i++)
+         if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
+      if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
+      if (warg + 4 < argc && !is:null(argv[warg + 4]) &&
+          !is:string(argv[warg + 4]))
+         runerr(103, argv[warg + 4]);
+
+      /*
+       * The table of the animations and their lengths, then the one of
+       * the bones, whose values are null.
+       */
+      for (k = 0; k < 2; k++) {
+         n = k ? modelbone(s, -1, NULL) : modelanimation(s, -1, NULL, NULL);
+         if (n < 0)
+            fail;
+         bp = hmake(T_Table, (word)0, (word)n);
+         if (bp == NULL) runerr(0);
+         bp->Table.defvalue = nulldesc;
+         if (k) {
+            bones.dword = D_Table;
+            BlkLoc(bones) = bp;
+            }
+         else {
+            anims.dword = D_Table;
+            BlkLoc(anims) = bp;
+            }
+         for (i = 0; i < n; i++) {
+            /* s may have moved */
+            if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
+            name = NULL;
+            if (k)
+               (void) modelbone(s, i, &name);
+            else
+               (void) modelanimation(s, i, &name, &d);
+            if (name == NULL)
+               continue;
+            Protect(te = alctelem(), runerr(0));
+            te->tval = nulldesc;
+            te->tref = emptystr;
+            Protect(key = alcstr(name, strlen(name)), runerr(0));
+            StrLoc(te->tref) = key;
+            SetStrLen(te->tref, strlen(name));
+            if (!k) {
+               MakeRealAlc(d, &f);
+               te->tval = f;
+               }
+            hn = hash(&te->tref);
+            pd = memb(bp, &te->tref, hn, &res);
+            if (res == 0) {
+               Blk(bp, Table)->size++;
+               te->clink = *pd;
+               *pd = (union block *)te;
+               te->hashnum = hn;
+               if (TooCrowded(bp))
+                  hgrow(bp);
+               }
+            }
+         }
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_model")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("DrawModel", 9, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "DrawModel");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 5; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+      for (i = 7; i < nfields; i++)
+         rp->fields[i] = nulldesc;
+      rp->fields[12] = anims;
+      rp->fields[13] = bones;
+
+      /* a bad field fails here rather than at every redraw */
+      makecurrent(w);
+      if (drawmodel(w, rp) != Succeeded)
+         fail;
+      c_put(&(w->window->funclist), &f);
+      if (wc->buffermode)
+         swapbuffers(w, 0);
+      return f;
+      }
+end
+
+/*
  * DrawParticles(w, x, y, z, kind) - draw an emitter of particles at x, y,
  * z: "smoke" (the default), "flame", "spark", "dust", "steam", "rain" or
  * "snow".  The shader-based renderer moves and fades the particles by
@@ -1626,6 +1754,7 @@ MissingFuncV(WindowContents)
 MissingFuncV(WSection)
 MissingFuncV(Shading)
 MissingFuncV(Fog)
+MissingFuncV(DrawModel)
 MissingFuncV(DrawParticles)
 MissingFuncV(Effect)
 MissingFuncV(Skybox)

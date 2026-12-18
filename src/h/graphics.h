@@ -69,6 +69,7 @@
 #define REDRAW_EFFECT           0x260
 #define REDRAW_SKYBOX           0x270
 #define REDRAW_SHADOWS          0x280
+#define REDRAW_MODEL            0x290
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0

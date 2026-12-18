@@ -27,7 +27,17 @@ shadows checks the shadow of a sphere on a floor seen from above by its
 darkest gray, and the fields of Shadows(); the fixed-function renderer
 draws no shadows.  xmodel loads a small .x model with the uni/3d
 graphics3d package, poses it through an animation set and checks that
-each of its quads is drawn in its own material.  batch draws a floor of
+each of its quads is drawn in its own material, and then the same in
+the package's rendering mode "native", which draws with DrawModel().
+model draws a small
+.x model with DrawModel(), compares a coarse grid of mean colors of
+several poses of its two animations with model.ref, and checks against
+those that the animations play by the clock, at the speed asked, start
+again or stay at their end, and start at their beginning when a record
+changes animation, that the bones field turns and moves single bones
+and the bones below them, and that the fade field blends from one
+animation to the next; record the reference again with MODEL_RECORD=1
+./model.  batch draws a floor of
 800 triangles under a sphere and checks that it is drawn the same when
 the shader-based renderer keeps it on the GPU, and that changed
 coordinates and normals show on the next redraw.  state checks what one

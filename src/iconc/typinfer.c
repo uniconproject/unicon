@@ -3682,9 +3682,11 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
        */
       if (Vcall(scn_seen(ttv_stor->types[rng[i] - frst_bit])))
          continue;
-      for (j=0; j<num_tbl; j++) {
-         if (!Vcall(bitset(ttv_stor->types[rng[i] - frst_bit], frst_tbl + j)))
-            continue;
+      for (j = tv_next_bit(ttv_stor->types[rng[i] - frst_bit], frst_tbl,
+              frst_tbl + num_tbl); j >= 0;
+           j = tv_next_bit(ttv_stor->types[rng[i] - frst_bit],
+              frst_tbl + j + 1, frst_tbl + num_tbl)) {
+         j -= frst_tbl;
          DerefMrg(tblel_stor->types[j], dst, chk);
          DerefMrg(tbldf_stor->types[j], dst, chk);
          }
@@ -4391,9 +4393,11 @@ abstr_typ(struct il_code * il, struct type * typ)
                frst_bit = compnt_array[i].frst_bit;
                num_bits = compnt_array[i].num_bits;
                store = compnt_array[i].store;
-               for (j = 0; j < num_bits; ++j) {
-                  if (Vcall(bitset(typ1->bits, frst_bit + j)))
-                     Vpp(MrgTyp(size, store->types[j], typ->bits));
+               for (j = tv_next_bit(typ1->bits, frst_bit, frst_bit + num_bits);
+                    j >= 0; j = tv_next_bit(typ1->bits, frst_bit + j + 1,
+                    frst_bit + num_bits)) {
+                  j -= frst_bit;
+                  Vpp(MrgTyp(size, store->types[j], typ->bits));
                   }
                }
             }
@@ -4432,9 +4436,7 @@ abstr_typ(struct il_code * il, struct type * typ)
             frst_cmpnt = compnt_array[i].frst_bit;
             if (!typecompnt[i].var && typ->size < n_rttyp)
                break;   /* bad abstract type computation */
-            for (i = 0; i < num_bits; ++i)
-               if (Vcall(bitset(typ1->bits, frst_bit + i)))
-                  Vcall(set_typ(typ->bits, frst_cmpnt + i));
+            tv_rng_or(typ->bits, frst_cmpnt, typ1->bits, frst_bit, num_bits);
             free_wktyp(typ1);
             }
          break;
@@ -4917,12 +4919,7 @@ type_case(struct il_code * il, int (*fnc)(struct il_code *), struct case_anlz * 
     * If there are types that have not been handled, indicate this by
     *  returning the index of the default clause.
     */
-   use_dflt = 0;
-   for (i = 0; i < n_intrtyp; ++i)
-      if (Vcall(bitset(typ, i))) {
-         use_dflt = 1;
-         break;
-         }
+   use_dflt = Vcall(any_bit(typ, 0, n_intrtyp));
    free_wktyp(wktyp);
    if (use_dflt)
       return indx;
@@ -5045,31 +5042,38 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
     * Check for procedure, built-in, and record constructor types
     *  and perform type inference on invocations of them.
     */
-   for (i = 1; i < num_prcs && !GiveUp(); ++i)
-      if (Vcall(bitset(prc_typ->bits, frst_prc + i))) {
-         if (++tgt_cnt > FanLimit * inv_cnt && Flooded(num_prcs)) {
-            gave_up = 2;
-            break;
-            }
-         succ_store = cpy_store(s_store);
-         gptr = proc_map[i];
-         switch (gptr->flag & (F_Proc | F_Builtin | F_Record)) {
-            case F_Proc:
-               infer_prc(gptr->val.proc, n);
-               ret_flag |= gptr->val.proc->ret_flag;
-               break;
-            case F_Builtin:
-               infer_impl(gptr->val.builtin, n, n->symtyps, n->type);
-               ret_flag |= gptr->val.builtin->ret_flag;
-               break;
-            case F_Record:
-               infer_con(gptr->val.rec, n);
-               ret_flag |= DoesRet | (err_conv ? DoesFail : 0);
-               break;
-            }
-         mrg_store(succ_store, store);
-         free_store(succ_store);
+   for (i = 1; i < num_prcs && !GiveUp(); ++i) {
+      /*
+       * Go on to the next value that may be invoked; they are few
+       *  among all the procedures of a large program.
+       */
+      i = tv_next_bit(prc_typ->bits, frst_prc + i, frst_prc + num_prcs);
+      if (i < 0)
+         break;
+      i -= frst_prc;
+      if (++tgt_cnt > FanLimit * inv_cnt && Flooded(num_prcs)) {
+         gave_up = 2;
+         break;
          }
+      succ_store = cpy_store(s_store);
+      gptr = proc_map[i];
+      switch (gptr->flag & (F_Proc | F_Builtin | F_Record)) {
+         case F_Proc:
+            infer_prc(gptr->val.proc, n);
+            ret_flag |= gptr->val.proc->ret_flag;
+            break;
+         case F_Builtin:
+            infer_impl(gptr->val.builtin, n, n->symtyps, n->type);
+            ret_flag |= gptr->val.builtin->ret_flag;
+            break;
+         case F_Record:
+            infer_con(gptr->val.rec, n);
+            ret_flag |= DoesRet | (err_conv ? DoesFail : 0);
+            break;
+         }
+      mrg_store(succ_store, store);
+      free_store(succ_store);
+      }
 
    /*
     * Invoking a co-expression activates it, transmitting a list of
@@ -5404,31 +5408,31 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
       if (icontypes[i].deref != DrfNone) {
          frst_bit = type_array[i].frst_bit;
          num_bits = type_array[i].num_bits;
-         for (j = 0; j < num_bits; ++j) {
-            if (Vcall(bitset(typ, frst_bit + j))) {
-               if (i == stv_typ) {
+         for (j = tv_next_bit(typ, frst_bit, frst_bit + num_bits); j >= 0;
+              j = tv_next_bit(typ, frst_bit + j + 1, frst_bit + num_bits)) {
+            j -= frst_bit;
+            if (i == stv_typ) {
+               /*
+                * We have found substring trapped variable j, see whether it
+                *  references locals or globals.
+                */
+               if (do_typinfer && !in_stv) {
                   /*
-                   * We have found substring trapped variable j, see whether it
-                   *  references locals or globals.
+                   * A substring trapped variable may hold another one,
+                   *  even itself; look one level deep and assume any
+                   *  kind of variable beyond that.
                    */
-                  if (do_typinfer && !in_stv) {
-                     /*
-                      * A substring trapped variable may hold another one,
-                      *  even itself; look one level deep and assume any
-                      *  kind of variable beyond that.
-                      */
-                     in_stv = 1;
-                     stv_stor = compnt_array[str_var].store;
-                     subtypes |= varsubtyp(stv_stor->types[j], NULL);
-                     in_stv = 0;
-                     }
-                  else
-                     subtypes |= HasLcl | HasPrm | HasGlb;
+                  in_stv = 1;
+                  stv_stor = compnt_array[str_var].store;
+                  subtypes |= varsubtyp(stv_stor->types[j], NULL);
+                  in_stv = 0;
                   }
                else
-                  subtypes |= HasGlb;
-               ++n_types;
+                  subtypes |= HasLcl | HasPrm | HasGlb;
                }
+            else
+               subtypes |= HasGlb;
+            ++n_types;
             }
          }
       }
@@ -5482,26 +5486,26 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
    /*
     * global variables, including statics
     */
-   for (i = 0; i < n_gbl; ++i) {
-      if (Vcall(bitset(typ, frst_gbl + i))) {
-         subtypes |= HasGlb;
-         var_indx = i;
-         ++n_types;
-         }
+   for (i = tv_next_bit(typ, frst_gbl, frst_gbl + n_gbl); i >= 0;
+        i = tv_next_bit(typ, frst_gbl + i + 1, frst_gbl + n_gbl)) {
+      i -= frst_gbl;
+      subtypes |= HasGlb;
+      var_indx = i;
+      ++n_types;
       }
 
    /*
     * local variables
     */
-   for (i = 0; i < n_loc; ++i) {
-      if (Vcall(bitset(typ, frst_loc + i))) {
-         if (i < Abs(cur_proc->nargs))
-            subtypes |= HasPrm;
-         else
-            subtypes |= HasLcl;
-         var_indx = n_gbl + i;
-         ++n_types;
-         }
+   for (i = tv_next_bit(typ, frst_loc, frst_loc + n_loc); i >= 0;
+        i = tv_next_bit(typ, frst_loc + i + 1, frst_loc + n_loc)) {
+      i -= frst_loc;
+      if (i < Abs(cur_proc->nargs))
+         subtypes |= HasPrm;
+      else
+         subtypes |= HasLcl;
+      var_indx = n_gbl + i;
+      ++n_types;
       }
 
    if (single != NULL) {

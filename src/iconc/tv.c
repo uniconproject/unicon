@@ -167,6 +167,64 @@ tv_any_bit(struct tv * tv, int frst, int n)
    return (bits[last] & msk) != 0;
 }
 
+/*
+ * low_bit - the number of the lowest bit that is set in a word that is
+ *  not zero.
+ */
+static
+inline
+int
+low_bit(vord v)
+{
+#if defined(__GNUC__) && VordBits == 32
+   return __builtin_ctz(v);
+#elif VordBits == 32
+   static const unsigned char pos[32] = {
+      0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+      31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9
+      };
+
+   return pos[(vord)((v & (~v + 1)) * 0x077CB531U) >> 27];
+#else                                   /* VordBits == 32 */
+   int n;
+
+   for (n = 0; (v & 1) == 0; n++)
+      v >>= 1;
+   return n;
+#endif                                  /* VordBits == 32 */
+}
+
+/*
+ * tv_next_bit - the number of the first bit that is set among those
+ *  from frst up to but not including end, or -1 if there is none.
+ */
+extern
+int
+tv_next_bit(struct tv * tv, int frst, int end)
+{
+   int i, last, bit;
+   vord v;
+   vord * bits;
+
+   if (frst >= end)
+      return -1;
+   bits = tv->ent->bits;
+   i = DivVordBits(frst);
+   last = DivVordBits(end - 1);
+   if (last >= tv->ent->nv)
+      last = tv->ent->nv - 1;
+   if (i > last)
+      return -1;
+   v = bits[i] & (~(vord)0 << ModVordBits(frst));
+   while (v == 0) {
+      if (++i > last)
+         return -1;
+      v = bits[i];
+      }
+   bit = i * VordBits + low_bit(v);
+   return bit < end ? bit : -1;
+}
+
 extern
 struct tv *
 tv_alc(int nbits)
@@ -448,17 +506,33 @@ tv_has_type(struct tv * tv, int typcd, int clr)
    vord msk;
    int i, found;
    int frstbit, lastbit;
+   unsigned int k;
+   unsigned int idx;
 
-   found = 0;
    bit_range(typcd, &frstbit, &lastbit);
-   for (i=frstbit; i<lastbit; i++) {
-      msk = (vord)1;
-      msk <<= ModVordBits(i);
-      if (tv->ent->bits[DivVordBits(i)] & msk) {
-         found = 1;
-         if (clr)
-            tv_bit_clr(tv, i);
+   found = tv_any_bit(tv, frstbit, lastbit - frstbit);
+   if (found && clr) {
+      /*
+       * Clear the bits of the type a word at a time, and look the
+       *  result up once.
+       */
+      GcCheck();
+      tmp_copy(tv->ent);
+      i = frstbit;
+      while (i < lastbit) {
+         idx = DivVordBits(i);
+         if (idx >= tmpent->nv)
+            break;
+         msk = ~(vord)0 << ModVordBits(i);
+         i = (idx + 1) * VordBits;
+         if (i > lastbit)
+            msk &= ~(vord)0 >> (i - lastbit);
+         k = idx ? idx : 1;
+         tmpent->raw_hash -= (ull)(k * tmpent->bits[idx]);
+         tmpent->bits[idx] &= ~msk;
+         tmpent->raw_hash += (ull)(k * tmpent->bits[idx]);
          }
+      tv->ent = tmp_insert();
       }
    return found;
 }
@@ -729,30 +803,18 @@ extern
 int
 tv_other_type(struct tv * tv, int typcd)
 {
-   int i;
-   vord msk;
    int frstbit, lastbit;
    extern unsigned int n_intrtyp;
 
    bit_range(typcd, &frstbit, &lastbit);
-   for (i=0; i<frstbit; i++) {
-      msk = (vord)1;
-      msk <<= ModVordBits(i);
-      if (tv->ent->bits[DivVordBits(i)] & msk)
-         return 1;
-      }
+   if (tv_any_bit(tv, 0, frstbit))
+      return 1;
    /*
     * the types.c other_type() only considers
     * the first n_intrtyp bits in this comparison,
     * so that's what we do here...
     */
-   for (i=lastbit; i<n_intrtyp; i++) {
-      msk = (vord)1;
-      msk <<= ModVordBits(i);
-      if (tv->ent->bits[DivVordBits(i)] & msk)
-         return 1;
-      }
-   return 0;
+   return tv_any_bit(tv, lastbit, (int)n_intrtyp - lastbit);
 }
 
 /*
@@ -767,51 +829,92 @@ unsigned int *
 tv_rng_get(struct tv * tv, int bgn, int end, int * numset)
 {
    int n;
-   vord tgt, msk;
-   int bidx;
+   vord tgt;
+   int bidx, last, bit;
 
    *numset = 0;
    if (end < bgn) {
       /*printf("tv-rng-get: range [%d .. %d] is invalid\n", bgn, end);*/
       return 0;
       }
+   /*
+    * Look at a word at a time, and only at the words up to the last one
+    *  in use; a range is mostly empty words.
+    */
    n = 0;
    bidx = DivVordBits(bgn);
-   tgt = tv->ent->bits[bidx++];
-   msk = 1;
-   msk <<= ModVordBits(bgn);
-   while (bgn <= end) {
-      while (msk) {
-         if (tgt & msk)
-            rng_buf[n++] = bgn;
-         if (n >= n_rttyp_bits) {
-            printf("tv-rng-get: max (%d) exceeded\n", n_rttyp_bits);
-            exit(-1);
-            }
-         if (bgn++ >= end)
+   last = DivVordBits(end);
+   if (last >= tv->ent->nv)
+      last = tv->ent->nv - 1;
+   if (bidx <= last) {
+      tgt = tv->ent->bits[bidx] & (~(vord)0 << ModVordBits(bgn));
+      for (;;) {
+         if (bidx == DivVordBits(end))
+            tgt &= ~(vord)0 >> (VordBits - 1 - ModVordBits(end));
+         for (bit = bidx * VordBits; tgt != 0; tgt &= tgt - 1)
+            rng_buf[n++] = bit + low_bit(tgt);
+         if (++bidx > last)
             break;
-         /*
-          * removed vord dependency
-          *
-         if (msk == VordHighBitMask)
-            break;
-          */
-         if (msk == (vord)0)
-            break;
-         msk <<= 1;
+         tgt = tv->ent->bits[bidx];
          }
-      tgt = tv->ent->bits[bidx++];
-      while (tgt == 0) {
-         bgn += (sizeof(vord) << 3);
-         if (bgn > end)
-            goto done;
-         tgt = tv->ent->bits[bidx++];
-         }
-      msk = 1;
       }
-done:
    *numset = n;
    return rng_buf;
+}
+
+/*
+ * tv_rng_or - for each of the n bits starting at sfrst that is set in
+ *  src, set the bit as far from dfrst in dst. This turns the types of
+ *  structures into the types of their components, which are numbered
+ *  alike. The result is looked up once, not for every bit.
+ */
+extern
+void
+tv_rng_or(struct tv * dst, int dfrst, struct tv * src, int sfrst, int n)
+{
+   int idx, last, bit, end, started;
+   vord w, msk;
+   vord * sbits;
+   unsigned int k;
+   unsigned int didx;
+
+   GcCheck();
+   if (n <= 0 || IsOnesVect(dst))
+      return;
+   end = sfrst + n;
+   sbits = src->ent->bits;
+   idx = DivVordBits(sfrst);
+   last = DivVordBits(end - 1);
+   if (last >= src->ent->nv)
+      last = src->ent->nv - 1;
+   started = 0;
+   for (; idx <= last; idx++) {
+      w = sbits[idx];
+      if (idx == DivVordBits(sfrst))
+         w &= ~(vord)0 << ModVordBits(sfrst);
+      if (idx == DivVordBits(end - 1))
+         w &= ~(vord)0 >> (VordBits - 1 - ModVordBits(end - 1));
+      for (; w != 0; w &= w - 1) {
+         bit = dfrst + (idx * VordBits + low_bit(w) - sfrst);
+         didx = DivVordBits(bit);
+         msk = (vord)1 << ModVordBits(bit);
+         if (!started) {
+            if (dst->ent->bits[didx] & msk)
+               continue;
+            tmp_copy(dst->ent);
+            started = 1;
+            }
+         if (tmpent->bits[didx] & msk)
+            continue;
+         k = didx ? didx : 1;
+         tmpent->raw_hash -= (ull)(k * tmpent->bits[didx]);
+         tmpent->bits[didx] |= msk;
+         tmpent->raw_hash += (ull)(k * tmpent->bits[didx]);
+         TmpUsed(didx + 1);
+         }
+      }
+   if (started)
+      dst->ent = tmp_insert();
 }
 
 extern

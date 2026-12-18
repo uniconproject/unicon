@@ -1486,6 +1486,42 @@ function{1} __view(o, m)
       return record(rp);
       }
 end
+
+"__methods(x) - the methods record of object x, for x.__m and x$m()"
+function{1} __methods(x)
+   if !is:record(x) then
+      runerr(107, x)
+   abstract {
+      return variable
+      }
+   body {
+      struct b_record *br = BlkD(x, Record);
+      char *s = StrLoc(Blk(br->recdesc,Proc)->recname);
+      char *e;
+      word i, len, n_glbls;
+
+      /*
+       * A view of an object as its superclass (see __view()) has the
+       *  superclass's methods record in its field __m.
+       */
+      if (br->recdesc == (union block *)stubrec)
+         return struct_var(&br->fields[1], br);
+      if ((e = strstr(s, ClsInstSuffix)) == NULL)
+         runerr(207, x);
+      len = e - s;
+      n_glbls = egnames - gnames;
+      for (i = 0; i < n_glbls; i++) {
+         char *p = StrLoc(gnames[i]);
+         if (StrLen(gnames[i]) == len + 7 && strncmp(s, p, len) == 0 &&
+               strncmp(p + len, "__oprec", 7) == 0) {
+            result.dword = D_Var;
+            VarLoc(result) = (dptr)&globals[i];
+            return result;
+            }
+         }
+      runerr(207, x);
+      }
+end
 #endif                                  /* COMPILER */
 
 "list(i, x) - create a list of size i, with initial value x."

@@ -1,0 +1,69 @@
+#
+# Lines of the linewidth attribute.  The shader-based renderer
+# (UNICON3D=core) draws a line as wide as asked, whatever the OpenGL
+# context allows; the fixed-function renderer draws it as wide as
+# OpenGL's lines can be.
+#
+procedure main()
+   local w, canvas, core, wd, n
+
+   core := getenv("UNICON3D") == "core"
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("lines", "gl", "size=200,200", "bg=black", "fg=white", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   # an upright line and a level one, counted along a row and a column
+   every wd := 1 | 2 | 5 | 11 do {
+      EraseArea(w)
+      WAttrib(w, "linewidth=" || wd)
+      DrawLine(w, 0, -1, -4, 0, 1, -4)
+      DrawLine(w, -1, 0.5, -4, 1, 0.5, -4)
+      Refresh(w)
+      n := lit(w, 0, 100, 200, 1)
+      result("width " || wd || " upright",
+             create if \core then n = wd else 1 <= n <= wd)
+      n := lit(w, 60, 0, 1, 200)
+      result("width " || wd || " level",
+             create if \core then n = wd else 1 <= n <= wd)
+      }
+
+   # the ends of a line are where its vertices are
+   result("length", create (n := lit(w, 100, 0, 1, 200)) &
+                           (if \core then n = 100 else 90 <= n <= 110))
+
+   # a strip, a line that leaves through the near plane, and one of no
+   # length
+   EraseArea(w)
+   WAttrib(w, "linewidth=7")
+   DrawLine(w, -1, -1, -4, 1, -1, -4, 1, 1, -4)
+   DrawLine(w, -0.5, 0, -6, -0.5, 0, 6)
+   DrawLine(w, 0.3, 0.3, -4, 0.3, 0.3, -4)
+   Refresh(w)
+   n := lit(w, 0, 0, 200, 200)
+   result("strip", create if \core then 1800 <= n <= 2600 else n > 200)
+
+   # a line as wide in the distance as nearby
+   EraseArea(w)
+   WAttrib(w, "linewidth=7")
+   DrawLine(w, 0, -1, -4, 0, -1, -16)
+   Refresh(w)
+   result("far end", create if \core then lit(w, 0, 120, 200, 1) =
+                            lit(w, 0, 145, 200, 1) = 7
+                         else lit(w, 0, 145, 200, 1) >= 1)
+   WAttrib(w, "linewidth=1")
+   write("linewidth: ", WAttrib(w, "linewidth"))
+end
+
+# the number of pixels in a region that are not the dark background
+procedure lit(w, x, y, wd, ht)
+   local n, p
+   n := 0
+   every p := Pixel(w, x, y, wd, ht) do
+      p ? if tab(many(&digits)) > 25000 then n +:= 1
+   return n
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end

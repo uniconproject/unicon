@@ -29,7 +29,7 @@ endif
 # the tests in the order they run
 GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
    text3d font3d reopen dyntex texclone mix2d3d overlay fullscreen fov frames looks \
-   particles effects skybox shadows xmodel batch state
+   particles effects skybox shadows xmodel batch state lines
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)

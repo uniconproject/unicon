@@ -1542,6 +1542,124 @@ static void u3d_facenormals(struct u3d_vertex *v, int n)
 }
 
 /*
+ * u3d_drawlines() - draw the n vertices p, which are in st->v, as lines
+ * of kind prim.  Lines wider than a pixel are drawn as rectangles that
+ * face the screen: each segment is clipped to the near plane, and its
+ * ends are moved apart in eye coordinates by what is half the line's
+ * width in pixels at their depth.  The rectangles are lit, fogged and
+ * shadowed as the line is.  Shadows are cast by the lines themselves.
+ */
+static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_vertex *q;
+   struct u3d_draw d;
+   wsp ws = st->w->window;
+   double *mv = st->mv[st->mvtop], *pr = st->pr[st->prtop];
+   double width = LINEWIDTH(st->w), ident[16], det;
+   long base = p - st->v;
+   int i, j, k, count, step;
+
+   u3d_setdraw(&d, mv, textured);
+   switch (prim) {
+      case U3D_LINES:      count = n / 2; step = 2; break;
+      case U3D_LINE_STRIP: count = n - 1; step = 1; break;
+      default:             count = (n > 1) ? n : 0; step = 1; break;
+      }
+   /* how clip coordinates x and y follow those of the eye */
+   det = pr[0] * pr[5] - pr[4] * pr[1];
+   if (width <= 1.0 || st->shadowpass || count < 1 || det == 0.0 ||
+       ws->width < 1 || ws->height < 1 || !u3d_room(count * 6)) {
+      u3d_bound(mv, p, n, 0.0);
+      u3db_draw(st->backend, p, n, prim, &d);
+      return;
+      }
+
+   p = st->v + base;
+   q = st->v + st->nv;
+   for (i = 0; i < count; i++) {
+      struct u3d_vertex *end[2];
+      double e[2][3], nr[2][3], t[2][2], c[2][4], s[2][2], dir[2], len;
+      end[0] = p + i * step;
+      end[1] = p + (i * step + 1) % n;
+      for (j = 0; j < 2; j++) {
+         float *v = end[j]->p, *vn = end[j]->n;
+         for (k = 0; k < 3; k++) {
+            e[j][k] = mv[k] * v[0] + mv[4 + k] * v[1] + mv[8 + k] * v[2] +
+                      mv[12 + k];
+            nr[j][k] = d.nm[k] * vn[0] + d.nm[3 + k] * vn[1] +
+                       d.nm[6 + k] * vn[2];
+            }
+         t[j][0] = end[j]->t[0];
+         t[j][1] = end[j]->t[1];
+         }
+      for (j = 0; j < 2; j++)
+         for (k = 0; k < 4; k++)
+            c[j][k] = pr[k] * e[j][0] + pr[4 + k] * e[j][1] +
+                      pr[8 + k] * e[j][2] + pr[12 + k];
+      /* an end nearer than the near plane is moved onto it */
+      for (j = 0; j < 2; j++) {
+         double in = c[j][2] + c[j][3], out = c[1 - j][2] + c[1 - j][3], f;
+         if (in >= 0.0 || out <= 0.0)
+            continue;
+         f = in / (in - out);
+         for (k = 0; k < 3; k++) {
+            e[j][k] += f * (e[1 - j][k] - e[j][k]);
+            nr[j][k] += f * (nr[1 - j][k] - nr[j][k]);
+            }
+         for (k = 0; k < 2; k++)
+            t[j][k] += f * (t[1 - j][k] - t[j][k]);
+         for (k = 0; k < 4; k++)
+            c[j][k] += f * (c[1 - j][k] - c[j][k]);
+         }
+      if (c[0][3] <= 0.0 || c[1][3] <= 0.0)
+         continue;                      /* all of it is behind the eye */
+
+      /* its direction in the window, and half its width across that */
+      for (j = 0; j < 2; j++) {
+         s[j][0] = c[j][0] / c[j][3] * ws->width / 2.0;
+         s[j][1] = c[j][1] / c[j][3] * ws->height / 2.0;
+         }
+      dir[0] = s[1][0] - s[0][0];
+      dir[1] = s[1][1] - s[0][1];
+      len = sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+      if (len > 0.0) {
+         dir[0] /= len;
+         dir[1] /= len;
+         }
+      else {
+         dir[0] = 1.0;
+         dir[1] = 0.0;
+         }
+      for (j = 0; j < 2; j++) {
+         /* half the width in clip coordinates, then in the eye's */
+         double cx = -dir[1] * width / ws->width * c[j][3],
+                cy = dir[0] * width / ws->height * c[j][3];
+         double ox = (pr[5] * cx - pr[4] * cy) / det,
+                oy = (pr[0] * cy - pr[1] * cx) / det;
+         u3d_setv(q + 2 * j, e[j][0] - ox, e[j][1] - oy, e[j][2],
+                  nr[j][0], nr[j][1], nr[j][2], t[j][0], t[j][1]);
+         u3d_setv(q + 2 * j + 1, e[j][0] + ox, e[j][1] + oy, e[j][2],
+                  nr[j][0], nr[j][1], nr[j][2], t[j][0], t[j][1]);
+         }
+      /* two triangles: q[0], q[1] and q[3], then q[0], q[3] and q[2] */
+      q[4] = q[3];
+      q[5] = q[2];
+      q[2] = q[4];
+      q[3] = q[0];
+      q += 6;
+      }
+   n = q - (st->v + st->nv);
+   if (n == 0)
+      return;
+   q = st->v + st->nv;
+   u3d_identity(ident);
+   u3d_bound(ident, q, n, 0.0);
+   u3d_setdraw(&d, ident, textured);
+   u3db_draw(st->backend, q, n, U3D_TRIANGLES, &d);
+}
+
+/*
  * Batches of polygons kept by the backend.  The numbers of a large batch
  * are hashed when it is drawn.  One whose hashes were also seen in an
  * earlier redraw has its triangles sent to the backend to keep, along
@@ -1962,6 +2080,10 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
       }
    if (u3d_noshadow())
       return Succeeded;
+   if (prim == U3D_LINES || prim == U3D_LINE_STRIP || prim == U3D_LINE_LOOP) {
+      u3d_drawlines(p, n, prim, wc->texmode);
+      return Succeeded;
+      }
    u3d_bound(st->mv[st->mvtop], p, n, 0.0);
    u3d_setdraw(&d, st->mv[st->mvtop], wc->texmode);
    u3db_draw(st->backend, p, n, prim, &d);
@@ -2755,10 +2877,13 @@ static int u3d_drawoutlines(struct u3d_font *f, struct u3d_run *run, int n,
       }
    if (u3d_noshadow())
       return Succeeded;
+   if (style == U3D_FOUTLINE) {
+      u3d_drawlines(st->v, st->nv, U3D_LINES, 0);
+      return Succeeded;
+      }
    u3d_bound(st->mv[st->mvtop], st->v, st->nv, 0.0);
    u3d_setdraw(&d, st->mv[st->mvtop], 0);
-   u3db_draw(st->backend, st->v, st->nv,
-             style == U3D_FOUTLINE ? U3D_LINES : U3D_TRIANGLES, &d);
+   u3db_draw(st->backend, st->v, st->nv, U3D_TRIANGLES, &d);
    return Succeeded;
 }
 

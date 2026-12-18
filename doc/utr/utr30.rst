@@ -541,12 +541,33 @@ otherwise the normal is (0, 0, 1).
 
 Lines and points are drawn with ``GL_LINES``,
 ``GL_LINE_STRIP``, ``GL_LINE_LOOP`` and ``GL_POINTS`` and are
-lit like everything else, as they were before. The
-``linewidth`` attribute still goes to ``glLineWidth()``. The
-frontend does not yet widen lines itself, and a forward
-compatible context, which is what macOS gives, has no lines
-wider than one pixel. On macOS the SDL build therefore asks for
-width 1 there.
+lit like everything else, as they were before.
+
+A core profile need not draw lines wider than one pixel, and a
+forward compatible context, which is what macOS gives, draws
+none. So the frontend widens lines itself. With a ``linewidth``
+above 1, each segment becomes a rectangle of two triangles that
+faces the screen. The segment is clipped to the near plane, and
+at each end the two corners are placed half the width apart
+from the line, across its direction in the window, at the depth
+of that end. A line is therefore as many pixels wide in the
+distance as nearby, as OpenGL's wide lines are. The rectangles
+carry the normals and texture coordinates of the segment's
+ends and are lit, fogged and shadowed like any polygon. Line
+strips and loops are widened segment by segment, with square
+ends and no joins. The lines of the ``outline`` text style are
+widened the same way. In the shadow map, and for picking, a
+line stays one pixel wide.
+
+The program below draws lines one, three and seven pixels wide,
+and a line strip five pixels wide that goes into the distance.
+
+.. literalinclude:: utr30/lines.icn
+   :language: unicon
+
+.. figure:: utr30/lines.png
+
+   Wide lines. The strip keeps its width as it goes away.
 
 7.6 3D text
 -----------
@@ -1253,8 +1274,10 @@ programs.
 - **Textures.** Images that are not powers of two keep their
   full size, and minified textures are filtered through
   mipmaps instead of taking the nearest texel.
-- **Wide lines** are not wider than one pixel where the
-  context does not allow it (:ref:`section 7.5 <sec-lines>`).
+- **Wide lines** are rectangles with square ends, as wide as
+  ``linewidth`` says on every platform, where OpenGL's own were
+  limited to the widths its driver offered
+  (:ref:`section 7.5 <sec-lines>`).
 - **3D text** is drawn by FreeType, not FTGL, with its own
   glyph rasterization and triangulation. It is available
   whenever the build has FreeType, even without FTGL.
@@ -1302,7 +1325,7 @@ with a message.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Eleven tests are new:
+drawing by the pixels it reads back. Twelve tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1380,6 +1403,13 @@ drawing by the pixels it reads back. Eleven tests are new:
   the shader-based renderer draws it from the GPU, that
   coordinates changed through ``WindowContents()`` show at the
   next ``Refresh()`` and stay, and that changed normals do too.
+- ``lines`` draws lines with ``linewidth`` 1, 2, 5 and 11 and
+  counts the pixels across them. With ``UNICON3D=core`` it
+  checks that each is exactly as wide as asked, that a line is
+  as long as its ends are apart, that a line is as wide far away
+  as nearby, and that a strip, a line through the near plane and
+  a line of no length are drawn; with the fixed-function
+  renderer, that the lines are drawn and no wider than asked.
 - ``state`` checks what one draw must not leave for the next: a
   textured polygon after a sphere that has no texture, the alpha
   of an ``r,g,b,a`` color with ``rgbmode=24``, and colors given
@@ -1503,10 +1533,7 @@ per version.
 texture, saving a 3D window as an image, and running the tests
 without a display.
 
-**Wide lines and extruded text.** Lines wider than one pixel
-should be expanded into screen-space quads in the frontend, so
-that they work in every core context. Extruded text needs a
-depth.
+**Extruded text.** Extruded text needs a depth.
 
 **Image comparison.** ``frames`` compares coarse grids. Keeping
 a difference image for each scene that strays would make the

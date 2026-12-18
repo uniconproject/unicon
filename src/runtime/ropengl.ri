@@ -1715,7 +1715,8 @@ int traversefunctionlist(wbp w)
 
             if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
                setlinewidth(w, num);
-               glLineWidth(num);
+               /* the shader-based renderer widens lines itself */
+               LEGACY3D glLineWidth(num);
             break;
          case REDRAW_PICK:
             /* WAttrib("pick=...") */
@@ -2171,7 +2172,7 @@ int setlinewidth3D(wbp w, LONG linewid)
    if (linewid < 0) return RunError;
    makecurrent(w);
    setlinewidth(w, linewid);
-   glLineWidth(linewid);
+   LEGACY3D glLineWidth(linewid);
 
    /* create a list */
    if (create3Dlisthdr(&f, "linewidth", 4)!=Succeeded)

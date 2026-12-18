@@ -40,6 +40,7 @@ struct tvent {
    ull raw_hash;
    ull mrg_id;                  /* last series of merges this was merged in */
    ull scn_id;                  /* last series of merges this was scanned in */
+   ull gc_id;                   /* last collection that found this in use */
    unsigned int aura;
    /* unsigned int * bits; */
    vord * bits;

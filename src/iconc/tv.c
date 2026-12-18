@@ -84,6 +84,24 @@ struct bitmemo {
 static struct bitmemo * bit_memo = 0;
 
 /*
+ * A vector remembers the last vector that was merged into it, but the
+ *  variables that refer to one vector are merged with many others.
+ *  or_memo remembers recent merges for all vectors together.
+ */
+struct ormemo {
+   struct tvent * dst;
+   struct tvent * src;
+   struct tvent * rslt;
+   int nvords;
+   int deltas;
+   };
+#define OrMemoSize (1 << 16)
+#define OrMemo(d,s) \
+   (&or_memo[((((uword)(d) >> 4) * 0x9e3779b1U) ^ ((uword)(s) >> 4)) & \
+      (OrMemoSize - 1)])
+static struct ormemo * or_memo = 0;
+
+/*
  * Allocation pools. tv_init() starts new ones, since the size of a
  *  vector depends on the type system it is given.
  */
@@ -744,6 +762,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    bits_pool = alloc(n_vect_bytes * n_vects_per_pool);
    any_alcd = 0;
    bit_memo = alloc(BitMemoSize * sizeof(struct bitmemo));
+   or_memo = alloc(OrMemoSize * sizeof(struct ormemo));
 }
 
 extern
@@ -1361,6 +1380,7 @@ collect(void)
    memo_sweep(zerotyp);
    memo_sweep(anytyp);
    MemSet(bit_memo, 0, BitMemoSize * sizeof(struct bitmemo));
+   MemSet(or_memo, 0, OrMemoSize * sizeof(struct ormemo));
 
    /*
     * Collect again when the table has grown by as much as is in use
@@ -1692,9 +1712,24 @@ ints_or_new(struct tv * dst, struct tv * src, int nvords)
    vord *sbits, *dbits;
    struct tvent *dent;
    int deltas;
+   struct ormemo *om;
 
    GcCheck();
    dent = dst->ent;
+   om = OrMemo(dent, src->ent);
+   if (om->dst == dent && om->src == src->ent && om->nvords == nvords) {
+      dent->or_src = src->ent;
+      dent->or_nvords = nvords;
+      dent->or_rslt = om->rslt;
+      dent->or_deltas = om->deltas;
+      dst->ent = om->rslt;
+      return om->deltas;
+      }
+   om->dst = dent;
+   om->src = src->ent;
+   om->nvords = nvords;
+   om->rslt = dent;
+   om->deltas = 0;
    dent->or_src = src->ent;
    dent->or_nvords = nvords;
    dent->or_rslt = dent;
@@ -1740,6 +1775,8 @@ ints_or_new(struct tv * dst, struct tv * src, int nvords)
    dst->ent = tmp_insert();
    dent->or_rslt = dst->ent;
    dent->or_deltas = deltas;
+   om->rslt = dst->ent;
+   om->deltas = deltas;
    return deltas;
 }
 

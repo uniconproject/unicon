@@ -136,6 +136,37 @@ static inline int next_pwr_2(int);
 static inline void printull(ull);
 static inline void printvord(vord);
 
+/*
+ * tv_any_bit - true if any of the n bits starting at frst is set.
+ */
+extern
+int
+tv_any_bit(struct tv * tv, int frst, int n)
+{
+   int i, last;
+   vord msk;
+   vord * bits;
+
+   if (n <= 0)
+      return 0;
+   bits = tv->ent->bits;
+   i = DivVordBits(frst);
+   last = DivVordBits(frst + n - 1);
+   if (last >= tv->ent->nv)
+      last = tv->ent->nv - 1;
+   if (i > last)
+      return 0;
+   msk = ~(vord)0 << ModVordBits(frst);
+   for (; i < last; i++) {
+      if (bits[i] & msk)
+         return 1;
+      msk = ~(vord)0;
+      }
+   if (DivVordBits(frst + n - 1) == last)
+      msk &= ~(vord)0 >> (VordBits - 1 - ModVordBits(frst + n - 1));
+   return (bits[last] & msk) != 0;
+}
+
 extern
 struct tv *
 tv_alc(int nbits)
@@ -1440,4 +1471,3 @@ printvord(vord v)
    printf("%x", v);
 #endif
 }
-

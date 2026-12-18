@@ -3616,13 +3616,10 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
     */
    num_bits = type_array[stv_typ].num_bits;
    frst_bit = type_array[stv_typ].frst_bit;
-   for (i = 0; i < num_bits; ++i) {
-      if (Vcall(bitset(src, frst_bit + i))) {
-         if (!Vcall(bitset(dst, str_bit))) {
-            if (chk) ++changed;
-            Vcall(set_typ(dst, str_bit));
-            }
-         }
+   if (Vcall(any_bit(src, frst_bit, num_bits)) &&
+      !Vcall(bitset(dst, str_bit))) {
+      if (chk) ++changed;
+      Vcall(set_typ(dst, str_bit));
       }
    /*
     * table element trapped variables
@@ -5494,12 +5491,7 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
  */
 static int any_bit(typeinfo_t *typ, int frst, int n)
 {
-   int i;
-
-   for (i = 0; i < n; ++i)
-      if (Vcall(bitset(typ, frst + i)))
-         return 1;
-   return 0;
+   return Vcall(any_bit(typ, frst, n));
 }
 
 /*

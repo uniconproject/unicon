@@ -62,6 +62,7 @@ extern ull tv_mrg_id;
 
 extern struct tv * tv_alc(int);
 extern struct tv * tv_alc_set(int);
+extern int tv_any_bit(struct tv *, int, int);
 extern void tv_bit_clr(struct tv *, int);
 #ifndef tv_bit_get
 extern int tv_bit_get(struct tv *, int);

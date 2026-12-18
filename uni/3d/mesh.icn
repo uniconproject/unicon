@@ -78,12 +78,18 @@ class Mesh : BasicObject3D (
       return s
    end
 
+   # the material index of face i; faces without one use the first
+   method face_material(i)
+      return lst_face[i].get_material_id() | 1
+   end
+
    method normal_render ()
-      local face, L, Ltex, Lnorm, currentMaterial, cm , oldMaterial:=-1, faceMaterial,  uv,
-            meshmod, i:=1, j,  LL, normod, render_item
+      local face, L, Ltex, Lnorm, currentMaterial, cm , oldMaterial:=-1, uv,
+            meshmod, texmod, i:=1, j,  LL, normod, render_item
 
       #normod :=  WAttrib("normode");
       meshmod :=  WAttrib("meshmode")
+      texmod := WAttrib("texmode")
       WAttrib("meshmode=triangles")
 
       /lst_vertex_final:=lst_vertex
@@ -101,9 +107,9 @@ class Mesh : BasicObject3D (
       i:=1
       while i <= *lst_face do{
          L := [];  Ltex := [];  Lnorm := []
-         currentMaterial := faceMaterial := ( lst_face[i].get_material_id() | 1 )
+         currentMaterial := face_material(i)
 
-         while i<= *lst_face & currentMaterial= faceMaterial do{
+         while i<= *lst_face & currentMaterial = face_material(i) do{
             face := lst_face[i]
             every put(L,
                lst_vertex_final[ !face.lst_vertex_index ]["x" | "y" | "z"])
@@ -111,7 +117,6 @@ class Mesh : BasicObject3D (
                lst_texturecoords[ !face.lst_vertex_index ]["u" | "v"])
             /lst_normal | every
                  put(Lnorm, lst_normal[ !face.lst_normal_index ]["x"|"y"|"z"])
-            faceMaterial := face.get_material_id()
             i +:= 1
             }
 
@@ -122,7 +127,7 @@ class Mesh : BasicObject3D (
          if *lst_material > 0 & oldMaterial~=currentMaterial then{
             cm := lst_material[currentMaterial]
             oldMaterial := currentMaterial
-            if not (cm.apply()) then
+            if not (cm.apply(texmod)) then
                WAttrib("texmode")=="off" | WAttrib("texmode=off")
             }
 
@@ -153,7 +158,7 @@ $endif
    #  update the mesh directly in the display list. No new render items is added to the list
    #
    method update_render(curious)
-      local i, face, L, currentMaterial, oldMaterial, faceMaterial,  uv,
+      local i, face, L, currentMaterial, oldMaterial, uv,
             index, display_item, k, v, n
 
       oldMaterial := -1
@@ -161,10 +166,7 @@ $endif
       i:=1
       while i <= *lst_face do{
 
-         if faceMaterial := lst_face[i].get_material_id() then
-            currentMaterial := faceMaterial
-         else
-            currentMaterial := faceMaterial := 1
+         currentMaterial := face_material(i)
 
          index +:= 1
 
@@ -184,7 +186,7 @@ $endif
           }
 
          n:=render_list_face_count[index]
-         while k <n  & i<= *lst_face & currentMaterial= faceMaterial do{
+         while k <n  & i<= *lst_face & currentMaterial = face_material(i) do{
             face := lst_face[i]
             v := lst_vertex_final[face.lst_vertex_index[1]]
             L[k]:= v.x
@@ -199,10 +201,6 @@ $endif
             L[k+7]:= v.y
             L[k+8]:= v.z
             k+:=9
-
-            if not(faceMaterial := face.get_material_id()) then
-               faceMaterial := currentMaterial
-
             i +:= 1
             }
 

@@ -40,7 +40,10 @@ class Material(
      return \textureFileName
   end
 
-  method apply()
+  # Set the current material.  A textured material turns texturing on
+  # (texmod, if given and not "off", else "on"); an untextured one turns
+  # it off.
+  method apply(texmod)
      local diff, spec, emis, shin, rec, f, t
      diff := "diffuse " || string( diffuse[1] * 65535 ) || "," ||
                            string( diffuse[2] * 65535 ) || "," ||
@@ -59,15 +62,18 @@ class Material(
      # DEBUGW( shin )
 
 
-     f:=Fg( diff || ";" || emis || ";" || spec || ";" ||shin )
+     # a .x material has no ambient color of its own: use the diffuse one
+     f:=Fg( diff || ";" || "ambient" || diff[8:0] || ";" || emis || ";" || spec || ";" ||shin )
      #Fg( diffuse );  Fg( emissive ); Fg( specular ); Fg( shininess )
 
      if has_texture_filename() then{
-        if WAttrib("texmode")=="off" then WAttrib("texmode=on")
+        if WAttrib("texmode")=="off" then
+           WAttrib("texmode=" || (("off" ~== \texmod) | "on"))
         t:=Texture(get_texture_filename())
         DEBUGW( "Texture :", get_texture_filename() )
         return \t
         }
+     WAttrib("texmode")=="off" | WAttrib("texmode=off")
      return \f
 
   end

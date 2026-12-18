@@ -42,6 +42,7 @@ struct tvent {
    ull scn_id;                  /* last series of merges this was scanned in */
    ull gc_id;                   /* last collection that found this in use */
    unsigned int aura;
+   int nv;                      /* words of bits up to the last not zero */
    /* unsigned int * bits; */
    vord * bits;
    struct tvent * next;

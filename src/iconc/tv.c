@@ -8,7 +8,6 @@
 #include "cproto.h"
 #include "tv.h"
 
-#define AuraCpy(dst,src) ((dst)->aura = (src)->aura)
 #define AuraSet(ent,n) ((ent)->aura = (n))
 #define IsOnesVect(t) ((t)->ent == anytyp)
 #define IsZeroVect(t) ((t)->ent == rttyp || (t)->ent == zerotyp)
@@ -97,6 +96,11 @@ static struct tvent * ent_pool = 0;
 static char * bits_pool = 0;
 static int tv_idx, ent_idx, bits_idx;
 static int any_alcd = 0;      /* tv_alc_set() has been called */
+/*
+ * TmpUsed is used by an operation that may set bits in the first n words
+ *  of the work area.
+ */
+#define TmpUsed(n) do { if (tmpent->nv < (n)) tmpent->nv = (n); } while (0)
 static struct tvent * free_ents = 0;   /* vectors freed by collect() */
 static ull gc_id = 0;         /* the current collection */
 static long gc_limit = 0;     /* collect when the table holds this many */
@@ -116,10 +120,11 @@ static inline vord * alcbits(void);
 static inline struct tvent * alcent(void);
 static inline struct tv * alctv(void);
 static void collect(void);
-static inline void aura_clr(struct tvent *, int);
 static inline int aura_cmp(struct tvent *, struct tvent *);
 static inline int aura_is_empty(struct tvent *);
 static inline void aura_sync(struct tvent *);
+static inline void tmp_copy(struct tvent *);
+static inline struct tvent * tmp_insert(void);
 static inline void bit_range(int, int *, int *);
 static inline unsigned int hash_bh(ull);
 static inline ull hash_th(vord *);
@@ -186,18 +191,12 @@ tv_bit_clr(struct tv * tv, int bit)
       }
    bm->ent = tv->ent;
    bm->bit = bit;
-   MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
-   AuraCpy(tmpent, tv->ent);
+   tmp_copy(tv->ent);
    k = idx ? idx : 1;
-   tmpent->raw_hash = tv->ent->raw_hash;
    tmpent->raw_hash -= (ull)(k * tmpent->bits[idx]);
    tmpent->bits[idx] &= ~msk;
    tmpent->raw_hash += (ull)(k * tmpent->bits[idx]);
-   aura_sync(tmpent);
-   tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (tv->ent == tmpent) {
-      tmpent = alcent();
-      }
+   tv->ent = tmp_insert();
    bm->rslt = tv->ent;
 }
 
@@ -247,18 +246,13 @@ tv_bit_set(struct tv * tv, int bit)
       }
    bm->ent = tv->ent;
    bm->bit = bit;
-   MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
-   AuraCpy(tmpent, tv->ent);
+   tmp_copy(tv->ent);
    k = idx ? idx : 1;
-   tmpent->raw_hash = tv->ent->raw_hash;
    tmpent->raw_hash -= (ull)(k * tmpent->bits[idx]);
    tmpent->bits[idx] |= msk;
    tmpent->raw_hash += (ull)(k * tmpent->bits[idx]);
-   aura_sync(tmpent);
-   tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (tv->ent == tmpent) {
-      tmpent = alcent();
-      }
+   TmpUsed(idx + 1);
+   tv->ent = tmp_insert();
    bm->rslt = tv->ent;
 }
 
@@ -294,22 +288,16 @@ tv_bits_clr(struct tv * tv, int nbits)
       }
    if (MemEqu(tv->ent->bits, rttyp->bits, nvords * sizeof(vord)))
       return;
-   MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
-   tmpent->raw_hash = tv->ent->raw_hash - (ull)tmpent->bits[0];
-   i = nvords - 1;
-   while (i) {
+   tmp_copy(tv->ent);
+   if (nvords > tmpent->nv)
+      nvords = tmpent->nv;
+   tmpent->raw_hash -= (ull)tmpent->bits[0];
+   for (i = 1; i < nvords; i++)
       tmpent->raw_hash -= (ull)(i * tmpent->bits[i]);
-      i--;
-      }
    MemSet(tmpent->bits, 0, nvords * sizeof(vord));
-   AuraCpy(tmpent, tv->ent);
-   aura_clr(tmpent, nvords);
-   tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (tv->ent == tmpent) {
-      tmpent = alcent();
-      }
+   tv->ent = tmp_insert();
    ent->clr_rslt = tv->ent;
-   ent->clr_nvords = nvords;
+   ent->clr_nvords = NumVords(nbits);
 }
 
 extern
@@ -323,26 +311,16 @@ tv_bits_cpy(struct tv * dst, struct tv * src, int nbits)
    if (dst->ent == src->ent)
       return;
    nvords = NumVords(nbits);
-   tmpent->raw_hash = dst->ent->raw_hash;
-   tmpent->raw_hash -= (ull)dst->ent->bits[0];
+   tmp_copy(dst->ent);
+   tmpent->raw_hash -= (ull)tmpent->bits[0];
    for (i=1; i<nvords; i++)
-      tmpent->raw_hash -= (ull)(dst->ent->bits[i] * i);
-   MemCpy(tmpent->bits + nvords, dst->ent->bits + nvords,
-      n_vect_bytes - nvords * sizeof(vord));
+      tmpent->raw_hash -= (ull)(tmpent->bits[i] * i);
    MemCpy(tmpent->bits, src->ent->bits, nvords * sizeof(vord));
+   TmpUsed(nvords);
    tmpent->raw_hash += (ull)tmpent->bits[0];
    for (i=1; i<nvords; i++)
       tmpent->raw_hash += (ull)(tmpent->bits[i] * i);
-   aura_sync(tmpent);
-   /*
-    * We no longer invoke hash_th here...
-    *
-   tmpent->raw_hash = hash_th(tmpent->bits);
-    */
-   dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (dst->ent == tmpent) {
-      tmpent = alcent();
-      }
+   dst->ent = tmp_insert();
 }
 
 extern
@@ -398,9 +376,8 @@ tv_deref_prep(struct tv * dst, struct tv * src)
       return 0;
 
    deltas = 0;
-   MemCpy(tmpent->bits, dst->ent->bits, n_vect_bytes);
-   AuraCpy(tmpent, dst->ent);
-   tmpent->raw_hash = dst->ent->raw_hash;
+   tmp_copy(dst->ent);
+   TmpUsed(n_icntyp_vords);
 
    v = tmpent->bits[0];
    tmpent->bits[0] |= src->ent->bits[0];
@@ -429,11 +406,7 @@ tv_deref_prep(struct tv * dst, struct tv * src)
       }
    if (deltas == 0)
       return deltas;
-   aura_sync(tmpent);
-   dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (dst->ent == tmpent) {
-      tmpent = alcent();
-      }
+   dst->ent = tmp_insert();
    return deltas;
 }
 
@@ -529,6 +502,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    rttyp->gc_id = 0;
    rttyp->bits = alloc(n_vect_bytes);
    MemSet(rttyp->bits, init, n_vect_bytes);
+   rttyp->nv = infer ? 0 : n_rttyp_vords;
    rttyp->raw_hash = hash_th(rttyp->bits);
    if (verbose > 3)
       printf("tv-init: nrttyp: %d nints(nrttyp): %d\n", nrttyp, n_rttyp_vords);
@@ -552,6 +526,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       zerotyp->gc_id = 0;
       zerotyp->bits = alloc(n_vect_bytes);
       MemSet(zerotyp->bits, 0, n_vect_bytes);
+      zerotyp->nv = 0;
       zerotyp->raw_hash = hash_th(zerotyp->bits);
       }
 
@@ -565,6 +540,7 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    anytyp->gc_id = 0;
    anytyp->bits = alloc(n_vect_bytes);
    MemSet(anytyp->bits, ~(unsigned int)0, n_vect_bytes);
+   anytyp->nv = n_rttyp_vords;
    anytyp->raw_hash = hash_th(anytyp->bits);
 
    /*
@@ -579,6 +555,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    tmpent->clr_rslt = 0;
    tmpent->gc_id = 0;
    tmpent->bits = alloc(n_vect_bytes);
+   MemSet(tmpent->bits, 0, n_vect_bytes);
+   tmpent->nv = 0;
    tmpent->raw_hash = 0ULL;
 
    /*
@@ -636,9 +614,7 @@ tv_ints_and(struct tv * dst, struct tv * src, int nints)
 
    GcCheck();
    nvords = NumIntsToNumVords(nints);
-   MemCpy(tmpent->bits, dst->ent->bits, n_vect_bytes);
-   AuraCpy(tmpent, dst->ent);
-   tmpent->raw_hash = dst->ent->raw_hash;
+   tmp_copy(dst->ent);
 
    tmpent->raw_hash -= (ull)tmpent->bits[0];
    tmpent->bits[0] &= src->ent->bits[0];
@@ -648,11 +624,7 @@ tv_ints_and(struct tv * dst, struct tv * src, int nints)
       tmpent->bits[i] &= src->ent->bits[i];
       tmpent->raw_hash += (ull)(i * tmpent->bits[i]);
       }
-   aura_sync(tmpent);
-   dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if(dst->ent == tmpent) {
-      tmpent = alcent();
-      }
+   dst->ent = tmp_insert();
 }
 
 extern
@@ -885,9 +857,8 @@ tv_type_bits_set(struct tv * tv, int typcd)
       return;
    if (typcd == TypAny) {
       /* copy type bits into tmpent */
-      MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
-      AuraCpy(tmpent, tv->ent);
-      tmpent->raw_hash = tv->ent->raw_hash;
+      tmp_copy(tv->ent);
+      TmpUsed(NumVords(n_icntyp) > 1 ? NumVords(n_icntyp) : 2);
 
       /* the 0th int in the vect is treated specially */
       tmpent->raw_hash -= (ull)tmpent->bits[0];
@@ -903,12 +874,7 @@ tv_type_bits_set(struct tv * tv, int typcd)
       tmpent->raw_hash -= (ull)(i * tmpent->bits[i]);
       tmpent->bits[i] |= val_mask;
       tmpent->raw_hash += (ull)(i * tmpent->bits[i]);
-      aura_sync(tmpent);
-
-      tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-      if (tv->ent == tmpent) {
-         tmpent = alcent();
-         }
+      tv->ent = tmp_insert();
       return;
       }
    /*
@@ -924,9 +890,8 @@ tv_type_bits_set(struct tv * tv, int typcd)
          break;
    if (i >= lastbit)
       return;
-   MemCpy(tmpent->bits, tv->ent->bits, n_vect_bytes);
-   AuraCpy(tmpent, tv->ent);
-   tmpent->raw_hash = tv->ent->raw_hash;
+   tmp_copy(tv->ent);
+   TmpUsed(DivVordBits(lastbit - 1) + 1);
    while (i < lastbit) {
       idx = DivVordBits(i);
       msk = ~(vord)0 << ModVordBits(i);
@@ -938,11 +903,7 @@ tv_type_bits_set(struct tv * tv, int typcd)
       tmpent->bits[idx] |= msk;
       tmpent->raw_hash += (ull)(k * tmpent->bits[idx]);
       }
-   aura_sync(tmpent);
-   tv->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (tv->ent == tmpent) {
-      tmpent = alcent();
-      }
+   tv->ent = tmp_insert();
 }
 
 static
@@ -982,6 +943,8 @@ alcent(void)
          ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
          }
       rslt->bits = alcbits();
+      MemSet(rslt->bits, 0, n_vect_bytes);
+      rslt->nv = 0;
       rslt->gc_id = 0;
       }
    rslt->aura = 0;
@@ -1095,24 +1058,6 @@ collect(void)
 
 static
 inline
-void
-aura_clr(struct tvent * tvent, int nbits)
-{
-   int n;
-
-   n = NumVords(nbits) - 1;
-   while (n < n_rttyp_vords) {
-      if (tvent->bits[n]) {
-         tvent->aura = n;
-         return;
-         }
-      n++;
-      }
-   tvent->aura = 0;
-}
-
-static
-inline
 int
 aura_cmp(struct tvent * e1, struct tvent * e2)
 {
@@ -1153,13 +1098,54 @@ aura_sync(struct tvent * tvent)
 {
    int i;
 
-   for (i=0; i<n_rttyp_vords; i++) {
+   for (i=0; i<tvent->nv; i++) {
       if (tvent->bits[i]) {
          tvent->aura = i;
          return;
          }
       }
    tvent->aura = 0;
+}
+
+/*
+ * tmp_copy - make the work area a copy of a vector. The words of the
+ *  work area past its nv are zero already.
+ */
+static
+inline
+void
+tmp_copy(struct tvent * src)
+{
+   int n;
+
+   n = src->nv;
+   MemCpy(tmpent->bits, src->bits, n * sizeof(vord));
+   if (tmpent->nv > n)
+      MemSet(tmpent->bits + n, 0, (tmpent->nv - n) * sizeof(vord));
+   tmpent->nv = n;
+   tmpent->raw_hash = src->raw_hash;
+}
+
+/*
+ * tmp_insert - look the work area up in the table, adding it if it is a
+ *  new vector, and return the vector in the table. An operation that
+ *  may have set bits past the nv of the work area has raised nv with
+ *  TmpUsed(); here nv is brought down to the last word that is not zero.
+ */
+static
+inline
+struct tvent *
+tmp_insert(void)
+{
+   struct tvent * e;
+
+   while (tmpent->nv > 0 && tmpent->bits[tmpent->nv - 1] == (vord)0)
+      tmpent->nv--;
+   aura_sync(tmpent);
+   e = insert(tmpent, hash_bh(tmpent->raw_hash));
+   if (e == tmpent)
+      tmpent = alcent();
+   return e;
 }
 
 static
@@ -1315,8 +1301,8 @@ insert(struct tvent * ent, unsigned int bkt)
       n_tvtbl_ents++;
       return ent;
       }
-   if (cmp == 0 && ent->raw_hash == e->raw_hash &&
-       MemEqu(ent->bits, e->bits, n_vect_bytes))
+   if (cmp == 0 && ent->raw_hash == e->raw_hash && ent->nv == e->nv &&
+       MemEqu(ent->bits, e->bits, ent->nv * sizeof(vord)))
       return e;
    while (e->next) {
       cmp = aura_cmp(ent, e->next);
@@ -1327,7 +1313,8 @@ insert(struct tvent * ent, unsigned int bkt)
          return ent;
          }
       if (cmp == 0 && ent->raw_hash == e->next->raw_hash &&
-          MemEqu(ent->bits, e->next->bits, n_vect_bytes))
+          ent->nv == e->next->nv &&
+          MemEqu(ent->bits, e->next->bits, ent->nv * sizeof(vord)))
          return e->next;
       e = e->next;
       }
@@ -1370,15 +1357,16 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
     */
    sbits = src->ent->bits;
    dbits = dst->ent->bits;
+   if (nvords > src->ent->nv)
+      nvords = src->ent->nv;
    for (i = 0; i < nvords; i++)
       if (sbits[i] & ~dbits[i])
          break;
    if (i == nvords)
       return 0;
    deltas = 0;
-   MemCpy(tmpent->bits, dst->ent->bits, n_vect_bytes);
-   AuraCpy(tmpent, dst->ent);
-   tmpent->raw_hash = dst->ent->raw_hash;
+   tmp_copy(dst->ent);
+   TmpUsed(nvords);
 
    if (src->ent->bits[0]) {
       v = tmpent->bits[0];
@@ -1400,13 +1388,7 @@ ints_or(struct tv * dst, struct tv * src, int nvords)
          tmpent->raw_hash += (ull)(i * tmpent->bits[i]);
          }
       }
-   if (deltas == 0)
-      return deltas;
-   aura_sync(tmpent);
-   dst->ent = insert(tmpent, hash_bh(tmpent->raw_hash));
-   if (dst->ent == tmpent) {
-      tmpent = alcent();
-      }
+   dst->ent = tmp_insert();
    dent->or_rslt = dst->ent;
    dent->or_deltas = deltas;
    return deltas;

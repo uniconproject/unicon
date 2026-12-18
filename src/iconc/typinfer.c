@@ -2190,10 +2190,34 @@ dupexpr(struct node * n)
 {
    struct node * rslt;
 
+   /*
+    * A receiver that the translator saved in a variable, as in
+    *  (__1 := e).m(__1), passes that variable as self: copying the
+    *  assignment would evaluate e again and share its subtree.
+    */
+   if (n->n_type == N_SmplAsgn)
+      return dupnode(Tree2(n));
    rslt = dupnode(n);
    if (n->n_type == N_Field)
       rslt->n_field[0].n_ptr = dupexpr(Tree0(n));
    return rslt;
+}
+
+/*
+ * is_methods_call - is r a call of the built-in function __methods()?
+ */
+static int is_methods_call(struct node *r)
+{
+   struct lentry *l;
+
+   if (r->n_type == N_InvOp)
+      return Impl1(r)->oper_typ == 'F' &&
+         strcmp(Impl1(r)->name, "__methods") == 0;
+   if (r->n_type != N_Invok || Tree1(r)->n_type != N_Id)
+      return 0;
+   l = LSym0(Tree1(r));
+   return strcmp(l->name, "__methods") == 0 && (l->flag & F_Global) &&
+      l->val.global != NULL && (l->val.global->flag & F_Builtin);
 }
 
 static
@@ -2207,6 +2231,16 @@ fldref_maybe_method(struct node * n, int * numrecs)
    struct gentry * g;
    struct vtbl * vtbl;
    extern struct vtbl * vtbl_get(struct gentry *);
+
+   /*
+    * __methods(x) is the methods record of x, never an object; the
+    *  translator passes self itself in __methods(x).m(x, args).
+    */
+   if (is_methods_call(Tree0(n))) {
+      if (numrecs)
+         *numrecs = 0;
+      return 0;
+      }
 
    nrec = ncls = nmth = 0;
    fldname = Str0(Tree1(n));

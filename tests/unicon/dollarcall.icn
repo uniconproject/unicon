@@ -1,0 +1,43 @@
+#
+# x$m(args) calls method m of x with x as self and args as its
+# arguments, also when a field of x hides m; a receiver that is an
+# expression is evaluated once.
+#
+class A(v)
+   method m(x)
+      return "m " || v || " " || image(x)
+   end
+end
+
+class B(a)
+   method n()
+      return self.a$m("from B")
+   end
+end
+
+class H(name)
+   method name()
+      return "H.name() " || image(self.name)
+   end
+end
+
+procedure f(n)
+   write("f called")
+   return A(n)
+end
+
+procedure main()
+   local o
+   o := A(1)
+   write(o$m())
+   write(o$m(3))
+   write(o.m(3))
+   write(f(2)$m())
+   write(f(3)$m(4))
+   write([A(5)][1]$m("s" || 6))
+   write(B(A(7)).n())
+   write(image(o.__m.m))
+   write(o.__m.m(o, 8))
+   write(H("hf")$name())
+   write(H("hf").__m.name(H("hg")))
+end

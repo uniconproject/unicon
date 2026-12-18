@@ -896,6 +896,17 @@ static void find_new(struct node *n)
       case N_Invok:
          nargs = Val0(n);                  /* number of arguments */
          find_new(Tree1(n));               /* thing being invoked */
+         /*
+          * A general invocation of a global variable that names a
+          *  built-in function most likely calls that function. Give
+          *  the structures it creates types of their own. Any other
+          *  operation invoked from this node shares those types.
+          */
+         if (Tree1(n)->n_type == N_Id && (LSym0(Tree1(n))->flag & F_Global)) {
+            struct gentry *gp = LSym0(Tree1(n))->val.global;
+            if (gp->flag & F_Builtin)
+               abstr_new(n, gp->val.builtin->in_line);
+            }
          for (i = 1; i <= nargs; ++i)
             find_new(n->n_field[i+1].n_ptr); /* arg i */
          break;

@@ -117,8 +117,10 @@ local sep, prefix
          pathstr ||:=
             prefix || "/ipl/procs"  || sep ||
             prefix || "/ipl/gprocs" || sep ||
+            prefix || "/ipl/mprocs" || sep ||
             prefix || "/ipl/gprogs" || sep ||
-            prefix || "/ipl/cfuncs" || sep
+            prefix || "/ipl/cfuncs" || sep ||
+            prefix || "/uni/unicon" || sep
 
       # Out of tree, the sources and include files are in the source tree.
       if prefix := usrcprefix() then {
@@ -128,8 +130,8 @@ local sep, prefix
                        "ipl/mincl") || sep
          if \iconc then
             every pathstr ||:=
-               prefix || ("ipl/procs" | "ipl/gprocs" | "ipl/gprogs" |
-                          "ipl/cfuncs") || sep
+               prefix || ("ipl/procs" | "ipl/gprocs" | "ipl/mprocs" |
+                          "ipl/gprogs" | "ipl/cfuncs" | "uni/unicon") || sep
          }
 
       pathstr := (semicolonpath("LPATH") | ".") || sep || pathstr

@@ -1,0 +1,118 @@
+#
+# The Unicon program that the host programs of this suite load.
+#
+invocable all
+
+procedure add(a, b)
+   return a + b
+end
+
+procedure greet(name)
+   return "Hello, " || name || "!"
+end
+
+procedure mean(L)
+   local s := 0
+   every s +:= !L
+   return s / real(*L)
+end
+
+procedure squares(n)
+   local L := []
+   every put(L, (1 to n)^2)
+   return L
+end
+
+procedure lookup(T, k)
+   return T[k]
+end
+
+procedure bad(x)
+   return x + 1
+end
+
+procedure quit(n)
+   exit(n)
+end
+
+procedure halt(s)
+   stop(s)
+end
+
+procedure nothing()
+   fail
+end
+
+procedure churn(n)
+   local i, L
+   every i := 1 to n do L := list(1000, i)
+   return *L
+end
+
+# The sum of 1..n computed by four Unicon threads.
+procedure psum(n)
+   local L, R, T
+   L := []; R := mutex([])
+   every 1 to 4 do put(L, thread worker(n, R))
+   every wait(!L)
+   T := 0
+   every T +:= !R
+   return T
+end
+
+procedure worker(n, R)
+   local s := 0, i
+   every i := 1 to n do {
+      list(100, i)
+      s +:= i
+      }
+   put(R, s)
+end
+
+global counter
+
+procedure count()
+   /counter := 0
+   return counter +:= 1
+end
+
+# a C function that calls the run-time system by name
+procedure shout(s)
+   static f
+   initial f := loadfunc("./libconv.so", "shout")
+   return f(s)
+end
+
+procedure oops(x)
+   return x + "z"
+end
+
+# The outcome of a call that C makes back into the program.
+procedure viac(name, x)
+   static f
+   initial f := loadfunc("./libnested.so", "nested")
+   return f(name, x)
+end
+
+# A run-time error in the middle of string scanning.
+procedure scanbad(s)
+   s ? {
+      move(2)
+      return 1 + "z"
+      }
+end
+
+procedure scanstate()
+   return image(&subject) || " " || &pos
+end
+
+procedure push(L)
+   return put(L, *L)
+end
+
+procedure tidy(n)
+   local i, L
+   every i := 1 to n do L := list(200, i)
+   collect()
+   return
+end

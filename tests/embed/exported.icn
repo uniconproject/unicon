@@ -1,0 +1,83 @@
+#
+# A Unicon program that unicon -shared makes into libexported.so, whose
+# C functions host_shared.c calls.
+#
+$export "long add(long a, long b)"
+$export "double mean(double x, double y, float z)"
+$export "char *greet(const char *text)"
+$export "void hello(void)"
+$export "unsigned char wrap(int n) as wrap_byte"
+$export "bool even(int64_t n)"
+$export "int bad(int x)"
+$export "int quit(int status)"
+$export "char *nothing()"
+$export "unicon_value squares(int n)"
+$export "size_t size(unicon_value v)"
+$export "char *shout(const char *s)"
+$export "unsigned long long same64(unsigned long long x)"
+$export "long long huge(void)"
+$export "long unsigned int twice(unsigned short int x)"
+
+procedure add(a, b)
+   return a + b
+end
+
+procedure mean(x, y, z)
+   return (x + y + z) / 3.0
+end
+
+procedure greet(who)
+   return "Hello, " || (\who | "nobody") || "!"
+end
+
+procedure hello()
+   write("hello from Unicon")
+end
+
+procedure wrap(n)
+   return n % 256
+end
+
+procedure even(n)
+   return if n % 2 = 0 then 1 else 0
+end
+
+procedure bad(x)
+   return x + "z"
+end
+
+procedure quit(status)
+   exit(status)
+end
+
+procedure nothing()
+end
+
+procedure squares(n)
+   local L := []
+   every put(L, (1 to n)^2)
+   return L
+end
+
+procedure size(v)
+   return *v
+end
+
+# a C function that calls the run-time system by name
+procedure shout(s)
+   static f
+   initial f := loadfunc("./libconv.so", "shout")
+   return f(s)
+end
+
+procedure same64(x)
+   return x
+end
+
+procedure huge()
+   return 2^70
+end
+
+procedure twice(x)
+   return 2 * x
+end

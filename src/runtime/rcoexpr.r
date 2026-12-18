@@ -233,22 +233,18 @@ int co_chng(struct b_coexpr *ncp,
     */
    if (first == 0) {
       unsigned long spin;
-      size_t dflt = 0, want;
-      pthread_attr_t attr;
+      size_t want;
       /*
-       * The thread's stack is the co-expression's C stack.  A thread
-       * gets 256K of it by default on Haiku and 512K on macOS, less than
-       * a co-expression has with a native switch, so give it the
-       * co-expression stack size (COEXPSIZE) where that is more.  The
-       * size is rounded up to 64K, a multiple of any page size: macOS
-       * refuses one that is not, and the thread would get the default.
+       * The thread's stack is the co-expression's C stack.  Ask for the
+       * co-expression size (COEXPSIZE), rounded up to 64K, a multiple of
+       * any page size.  THREAD_CREATE raises that to PTHREAD_STACK_MIN
+       * when the platform requires more.  Leaving the size unset used the
+       * pthread default, 8MB on Linux, and a finished thread keeps that
+       * mapping until it is joined.  A few hundred of those do not fit in
+       * a 32-bit address space.
        */
       want = ((size_t)stksize + 0xFFFF) & ~(size_t)0xFFFF;
-      if (pthread_attr_init(&attr) == 0) {
-         pthread_attr_getstacksize(&attr, &dflt);
-         pthread_attr_destroy(&attr);
-         }
-      CREATE_CE_THREAD(ncp, (want > dflt ? want : 0), "co_chng()");
+      CREATE_CE_THREAD(ncp, want, "co_chng()");
       for (spin = 0; ncp->tstate == NULL; spin++) {
          if (spin > 60000000UL)
             syserr("co_chng: ncp->tstate not set (thread init failed?)");
@@ -1838,6 +1834,7 @@ void handle_thread_error(int val, int func, char* msg)
 #endif
             break;
          }
+      break;
 
    case FUNC_COND_INIT:
          fprintf(stderr, "cond init error-%s\n ", msg);

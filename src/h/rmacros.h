@@ -1686,14 +1686,52 @@
 #define FUNC_SEM_INIT           14
 
 #ifdef PthreadCoswitch
+/*
+ * A requested stack smaller than the platform minimum is raised to it.
+ * pthread_attr_setstacksize otherwise fails and the thread keeps the
+ * default (8MB on Linux).  A thousand of those do not fit in a 32-bit
+ * address space, and on aarch64 64KB is below PTHREAD_STACK_MIN (128KB),
+ * so spawn(..., 64K) was silently the 8MB default and pthread_create
+ * returned EAGAIN.  Windows has neither sysconf nor PTHREAD_STACK_MIN.
+ */
+#ifdef PTHREAD_STACK_MIN
+#define THREAD_STACK_MIN ((size_t)PTHREAD_STACK_MIN)
+#else                                   /* PTHREAD_STACK_MIN */
+#define THREAD_STACK_MIN ((size_t)0)
+#endif                                  /* PTHREAD_STACK_MIN */
+#if defined(HAVE_SYSCONF) && defined(_SC_PAGESIZE)
+#define THREAD_PAGE_SIZE() sysconf(_SC_PAGESIZE)
+#else                                   /* HAVE_SYSCONF && _SC_PAGESIZE */
+#define THREAD_PAGE_SIZE() 4096
+#endif                                  /* HAVE_SYSCONF && _SC_PAGESIZE */
+#define THREAD_STACK_SIZE(req, out) do {                                \
+    long _pg = THREAD_PAGE_SIZE();                                      \
+    size_t _min = THREAD_STACK_MIN;                                     \
+    (out) = (size_t)(req);                                              \
+    if (_pg > 0 && (size_t)_pg > _min)                                  \
+       _min = (size_t)_pg;                                              \
+    if ((out) < _min)                                                   \
+       (out) = _min;                                                    \
+    if (_pg > 1)                                                        \
+       (out) = ((out) + (size_t)_pg - 1) & ~((size_t)_pg - 1);          \
+  } while (0)
+
 #define THREAD_CREATE(cp, t_stksize, msg)                               \
   do {                                                                  \
     int retval;                                                         \
     if (t_stksize){                                                     \
       pthread_attr_t attr;                                              \
+      size_t _sz;                                                       \
+      THREAD_STACK_SIZE(t_stksize, _sz);                                \
       pthread_attr_init(&attr);                                         \
-      pthread_attr_setstacksize(&attr, t_stksize);                      \
-      retval = pthread_create(&cp->thread, &attr, nctramp, cp);         \
+      if (pthread_attr_setstacksize(&attr, _sz) != 0) {                 \
+         pthread_attr_destroy(&attr);                                   \
+         retval = pthread_create(&cp->thread, NULL, nctramp, cp);       \
+         }                                                              \
+      else {                                                            \
+         retval = pthread_create(&cp->thread, &attr, nctramp, cp);      \
+         pthread_attr_destroy(&attr);                                   \
+         }                                                              \
     }                                                                   \
     else                                                                \
       retval = pthread_create(&cp->thread, NULL, nctramp, cp);          \

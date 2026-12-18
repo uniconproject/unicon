@@ -306,6 +306,8 @@ void proccode(struct pentry *proc)
    struct code *procstart;
 #endif                                  /* OptimizeLit */
 
+   c_newpart();
+
    /*
     * Initialize arrays used for allocating temporary variables.
     */

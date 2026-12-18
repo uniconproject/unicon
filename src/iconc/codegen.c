@@ -119,7 +119,7 @@ void var_dcls()
             continue;
          if (pass == 1 && n_disp < 0)
             n_disp = n_glob;
-         flag = gptr->flag & ~(F_Global | F_StrInv | F_Object);
+         flag = gptr->flag & ~(F_Global | F_StrInv | F_Object | F_DrctInv);
          if (strcmp(gptr->name, "main") == 0 && (gptr->flag & F_Proc)) {
             /*
              * Remember main procedure.

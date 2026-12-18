@@ -7576,8 +7576,15 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    dptr dp, ret = NULL;
    dptr saved_xargp;
    word saved_xnargs, saved_lastop;
-   word callproc[100];
+   word callbuf[100], *callproc = callbuf;
    CURTSTATE_AND_CE();
+
+   /*
+    * Each argument takes one instruction of at most two words.
+    */
+   if (nargs > 40 &&
+       (callproc = malloc((nargs + 10) * 3 * sizeof(word))) == NULL)
+      fatalerr(305, NULL);
 
    saved_sp = sp;
    /* the caller's operation and arguments, for a traceback */
@@ -7634,6 +7641,8 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    xnargs = saved_xnargs;
    lastop = saved_lastop;
 
+   if (callproc != callbuf)
+      free(callproc);
    return ret;
 }
 

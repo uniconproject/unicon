@@ -1,0 +1,34 @@
+#
+# Unicon threads that call the C functions of libexported.so at the
+# same time.  Each call runs on the library's run-time system, which
+# takes the calling threads in turn.
+#
+$C
+   ./libexported.so { long add(long, long),
+                      char *greet(const char *),
+                      int bad(int),
+                      int unicon_status(void) }
+$Cend
+
+global results
+
+procedure main()
+   local T, i
+   results := list(4)
+   T := []
+   every i := 1 to 4 do
+      put(T, thread worker(i))
+   every wait(!T)
+   every i := 1 to 4 do
+      write("thread ", i, ": ", results[i])
+end
+
+procedure worker(i)
+   local sum := 0, s, st
+   every sum := add(sum, 1 to 2000)
+   s := greet("thread " || i)
+   # a failed call sets the status of the calling thread only
+   if i = 2 then { bad(i); st := unicon_status() }
+   else { add(i, i); st := unicon_status() }
+   results[i] := sum || ", " || s || ", status " || st
+end

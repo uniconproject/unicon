@@ -1,0 +1,257 @@
+#
+# The Unicon program that the host programs of this suite load.
+#
+invocable all
+
+procedure add(a, b)
+   return a + b
+end
+
+procedure greet(name)
+   return "Hello, " || name || "!"
+end
+
+procedure mean(L)
+   local s := 0
+   every s +:= !L
+   return s / real(*L)
+end
+
+procedure squares(n)
+   local L := []
+   every put(L, (1 to n)^2)
+   return L
+end
+
+procedure lookup(T, k)
+   return T[k]
+end
+
+procedure bad(x)
+   return x + 1
+end
+
+procedure quit(n)
+   exit(n)
+end
+
+procedure halt(s)
+   stop(s)
+end
+
+procedure nothing()
+   fail
+end
+
+procedure churn(n)
+   local i, L
+   every i := 1 to n do L := list(1000, i)
+   return *L
+end
+
+# The sum of 1..n computed by four Unicon threads.
+procedure psum(n)
+   local L, R, T
+   L := []; R := mutex([])
+   every 1 to 4 do put(L, thread worker(n, R))
+   every wait(!L)
+   T := 0
+   every T +:= !R
+   return T
+end
+
+procedure worker(n, R)
+   local s := 0, i
+   every i := 1 to n do {
+      list(100, i)
+      s +:= i
+      }
+   put(R, s)
+end
+
+global counter
+
+procedure count()
+   /counter := 0
+   return counter +:= 1
+end
+
+# a C function that calls the run-time system by name
+procedure shout(s)
+   static f
+   initial f := loadfunc("./libconv.so", "shout")
+   return f(s)
+end
+
+procedure oops(x)
+   return x + "z"
+end
+
+# The outcome of a call that C makes back into the program.
+procedure viac(name, x)
+   static f
+   initial f := loadfunc("./libnested.so", "nested")
+   return f(name, x)
+end
+
+# A run-time error in the middle of string scanning.
+procedure scanbad(s)
+   s ? {
+      move(2)
+      return 1 + "z"
+      }
+end
+
+procedure scanstate()
+   return image(&subject) || " " || &pos
+end
+
+procedure push(L)
+   return put(L, *L)
+end
+
+procedure seterr(n)
+   &error := n
+   return
+end
+
+procedure tidy(n)
+   local i, L
+   every i := 1 to n do L := list(200, i)
+   collect()
+   return
+end
+
+procedure geterr()
+   return &error
+end
+
+procedure deep(n)
+   return deep(n + 1)
+end
+
+# A co-expression made and activated in one call.
+procedure coadd()
+   local c
+   c := create 1 to 3
+   return @c + @c
+end
+
+# The list [1, 2, 3], made in C by mkIlist().
+procedure ilist()
+   static f
+   initial f := loadfunc("./libnested.so", "ilist")
+   return f()
+end
+
+# The sum of any number of arguments, and an error among them.
+procedure sumargs(a[])
+   local s := 0
+   every s +:= !a
+   return s
+end
+
+procedure badargs(a[])
+   return a[1] + "z"
+end
+
+# A trap() handler whose first run ends in an error.
+global trapcount
+
+procedure trapset()
+   trapcount := 0
+   trap("SIGUSR1", traperr)
+   return
+end
+
+procedure traperr(s)
+   trapcount +:= 1
+   if trapcount = 1 then runerr(500, s)
+end
+
+# Sends the signal and returns the number of times the handler has run.
+procedure trapwork()
+   local n := trapcount
+   kill(getpid(), "SIGUSR1")
+   every 1 to 500 do {
+      if trapcount > n then break
+      delay(10)
+      }
+   return trapcount
+end
+
+# initial clauses that an error and exit() end.
+global initcount
+
+procedure initbad()
+   static t
+   initial {
+      initcount := 1
+      t := [] + 1
+      }
+   return initcount +:= 1
+end
+
+procedure initquit()
+   static t
+   initial {
+      exit(7)
+      t := 1
+      }
+   return image(t)
+end
+
+# Fills the string region but for a few bytes, or empties it.
+global filler
+
+procedure fillstrings()
+   local total, used, i
+   collect()
+   i := 0
+   every total := &regions do if (i +:= 1) = 2 then break
+   i := 0
+   every used := &storage do if (i +:= 1) = 2 then break
+   filler := repl("x", total - used - 8)
+   return
+end
+
+procedure emptystrings()
+   filler := &null
+   return
+end
+
+# text outside ASCII
+global words
+
+procedure cafe()
+   return "café →"
+end
+
+procedure letters()
+   return 'é→a'
+end
+
+procedure samecafe(s)
+   return s == "café →"
+end
+
+procedure spell(L)
+   local s := ""
+   every s ||:= !L || "."
+   return s
+end
+
+procedure wordtable()
+   words := table()
+   words["é"] := 1
+   words["→"] := 2
+   return words
+end
+
+procedure scanfail(s)
+   return s ? { tab(upto('→')); [] + 1 }
+end
+
+procedure rest(s)
+   return s ? { tab(upto('→')); tab(0) }
+end

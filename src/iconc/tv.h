@@ -83,8 +83,10 @@ extern void tv_ints_and(struct tv *, struct tv *, int);
 extern void tv_ints_or(struct tv *, struct tv *, int);
 extern int tv_ints_or_chk(struct tv *, struct tv *, int);
 extern int tv_is_empty(struct tv *);
+extern int tv_next_bit(struct tv *, int, int);
 extern int tv_other_type(struct tv *, int);
 extern unsigned int * tv_rng_get(struct tv *, int, int, int *);
+extern void tv_rng_or(struct tv *, int, struct tv *, int, int);
 extern void tv_stores_or(struct store *, struct store *, int, int);
 extern void tv_type_bits_set(struct tv *, int);
 

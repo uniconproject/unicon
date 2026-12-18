@@ -22,9 +22,11 @@
 #   make NAME           build it
 #   run NAME cmd...     run a command in its build directory
 #   test NAME [args]    run "make Test" (or make args) in it
-#   report NAME [tgt]   write "make -C tests Report" (or tgt) to
-#                       $CI_REPORTS/NAME/test-report.txt and check it;
-#                       a build that did not build gets a report saying so
+#   report NAME [tgt [title]]
+#                       write "make -C tests Report" (or tgt) to
+#                       $CI_REPORTS/NAME (or title)/test-report.txt and
+#                       check it; a build that did not build gets a
+#                       report saying so
 #   oot-check NAME      check an out-of-tree build for links and copied
 #                       sources, and its source tree for changes
 #   install-check NAME  install it into a staging directory and check it
@@ -152,8 +154,9 @@ test)
 
 report)
    target=${1:-Report}
-   mkdir -p "$reports/$name"
-   out="$reports/$name/test-report.txt"
+   title=${2:-$name}
+   mkdir -p "$reports/$title"
+   out="$reports/$title/test-report.txt"
    if [ ! -f "$work/$s.built" ]; then
       if [ -f "$work/$s.configured" ]; then step=make; else step=configure; fi
       {

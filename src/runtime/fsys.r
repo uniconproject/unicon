@@ -1154,14 +1154,14 @@ Deliberate Syntax Error
 
             case 'z':
             case 'Z':
-
-#if HAVE_LIBZ
+               /*
+                * 'z' is a known letter even when zlib is not linked, so a
+                * combination that is illegal anyway ("nz", "erz") is 209.
+                * A mode that would actually compress fails later with 1045
+                * when this build has no zlib.
+                */
                status |= Fs_Compress;
                continue;
-#else                                   /* HAVE_LIBZ */
-               set_errortext(1045);
-               fail;
-#endif                                  /* HAVE_LIBZ */
 
             default:
                runerr(209, spec);
@@ -1176,6 +1176,13 @@ Deliberate Syntax Error
 #endif                                  /* HAVE_LIBSSH */
                                 ))
          runerr(209, spec);
+
+#if !HAVE_LIBZ
+      if (status & Fs_Compress) {
+         set_errortext(1045);
+         fail;
+         }
+#endif                                  /* !HAVE_LIBZ */
 
 #if HAVE_LIBSSL
       /*

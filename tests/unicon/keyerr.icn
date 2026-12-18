@@ -1,0 +1,15 @@
+#
+# iconc must compile a call that ends in a possible run-time error
+# inside a nested every; the goto past the error once crashed it.
+#
+global m, a, b, f
+procedure main(args)
+   f := insert
+   a := table(); a["A"] := 1
+   b := if *args > 0 then 5 else table()
+   m := set()
+   every 1 to 2 do {
+      every insert(m, key(a | b))
+      }
+   every write(image(!sort(m)))
+end

@@ -1,0 +1,147 @@
+#
+# C structs as records: a struct line in $C names the fields that Unicon
+# sees, and the layout comes from the C compiler.  A struct passed by
+# value, or by pointer, is a record; a pointer argument is copied back.
+#
+procedure main()
+   local p, m, it, h, c, r
+
+   # by value, as an argument and as a result
+   write(norm(point(3, 4)))
+   m := mid(point(0, 0), point(4, 2))
+   write(type(m), " ", m.x, " ", m.y)
+
+   # by pointer: C changes the record
+   p := point(1.5, -2)
+   scale(p, 2)
+   write(p.x, " ", p.y)
+
+   # &null is all zeros by value and NULL by pointer
+   write(norm(&null))
+   write(isnull(&null), " ", isnull(p))
+
+   # a pointer result is a new record; NULL fails
+   write(origin(0).y)
+   origin(1) | write("NULL fails")
+
+   # strings, char arrays, small integers, _Bool, a pointer and a float
+   h := handle()
+   it := item_t(41, "bolt", "unicon", 1, &null, &null, 0.25)
+   write(touch(it, h))
+   every write(image(it.id | it.name | it.tag | it.flags | it.ok | it.f))
+   write(image(it.h) ? tab(upto('(')), " ", same(it.h, h))
+   c := it.h
+   touch(it, h)
+   write(if it.h === c then "same external" else "new external")
+   # a const pointer is not copied back
+   it.id := 5
+   write(peek(it), " ", it.id)
+
+   # unlisted fields are 0, and C's changes to them are not seen
+   write(hidden(conf(1, 2)))
+
+   # a layout without a record in the program gets a record of its own
+   r := loadfunc(if &features == "MS Windows NT" then "ffistruct-c.dll"
+                 else "ffistruct-c.so", "mid",
+                 "struct point mid(struct point, struct point); " ||
+                 "struct point as pt = 16 " || point_align() ||
+                 " {double x 0 8, double y 8 8}")
+   m := r()
+   m.x := 2
+   m := r(m, m)
+   write(type(m), " ", m.x, " ", m.y)
+
+   # a record of that name without every C field is not used
+   r := loadfunc(if &features == "MS Windows NT" then "ffistruct-c.dll"
+                 else "ffistruct-c.so", "mid",
+                 "struct point mid(struct point, struct point); " ||
+                 "struct point as half = 16 " || point_align() ||
+                 " {double x 0 8, double y 8 8}")
+   m := r()
+   write(type(m), " ", m.x, " ", m.y, " ", image(half(1)))
+
+   # a new record from C starts with its fields &null
+   it := getitem()
+   write(it.id, " ", it.name, " ", same(it.h, h))
+
+   # errors
+   &error := 4
+   touch(point(), h)
+   write(&errornumber, " ", type(&errorvalue))
+   touch(item_t("x"), h)
+   write(&errornumber, " ", image(&errorvalue))
+   touch(item_t(1, repl("x", 12)), h)
+   write(&errornumber, " ", image(&errorvalue))
+   whole(conf())
+   write(&errornumber, " ", &errortext ? tab(find(" (in")))
+end
+
+$C
+#include <math.h>
+#include <string.h>
+
+struct point { double x, y; };
+struct point (x, y)
+
+struct item {
+   int id;
+   char name[12];
+   const char *tag;
+   unsigned char flags;
+   _Bool ok;
+   void *h;
+   float f;
+   };
+struct item (id, name, tag, flags, ok, h, f) as item_t
+
+struct conf { int a; double secret; int b; };
+struct conf (a, b);
+
+double norm(struct point p) { return sqrt(p.x * p.x + p.y * p.y); }
+
+struct point mid(struct point a, struct point b)
+{
+   struct point m = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+   return m;
+}
+
+void scale(struct point *p, double k) { p->x *= k; p->y *= k; }
+/* 8 on most systems, 4 on 32-bit x86 */
+int point_align(void) { return _Alignof(struct point); }
+int isnull(struct point *p) { return p == NULL; }
+
+struct point *origin(int none)
+{
+   static struct point o = {0, -0.5};
+   return none ? NULL : &o;
+}
+
+static int thing;
+void *handle(void) { return &thing; }
+int same(void *a, void *b) { return a == b; }
+
+int touch(struct item *it, void *h)
+{
+   it->id++;
+   strcat(it->name, "+");
+   it->tag = "C";
+   it->flags |= 0x80;
+   it->ok = !it->ok;
+   it->h = h;
+   it->f *= 2;
+   return it->id;
+}
+
+int peek(const struct item *it) { ((struct item *)it)->id = 99; return 5; }
+
+int hidden(struct conf *c) { int s = c->secret == 0; c->secret = 1; return s + c->a + c->b; }
+int whole(struct conf c) { return c.a; }
+
+struct item *getitem(void)
+{
+   static struct item it = {7, "nut", "C", 0, 1, &thing, 0.5};
+   return &it;
+}
+$Cend
+
+record half(y)

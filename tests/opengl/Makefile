@@ -59,6 +59,15 @@ endif
 endif
 endif
 
+# FreeBSD skips the suite for now: its runs fault in Mesa's GL threads,
+# for a reason not yet known.
+ifeq ($(TOS),FreeBSD)
+GLTESTS =
+TARGETS =
+SDLENV =
+SKIPWHY = OpenGL tests are skipped on FreeBSD for now.
+endif
+
 # Each test runs on an Xvfb server of its own where Xvfb is installed, even
 # with $DISPLAY set: the tests read back what they draw, which a desktop's
 # window manager or compositor can move, cover or delay.  "make XVFB="
@@ -86,8 +95,12 @@ endif
 ifeq ($(TARGETS),)
 skip:
 	@echo ""
+ifneq ($(SKIPWHY),)
+	@echo "$(SKIPWHY)"
+else
 	@echo "OpenGL tests need 3D graphics on X11 with Xvfb or a display,"
 	@echo "or SDL graphics on a Mac's display."
+endif
 	@echo "SKIP: opengl tests"
 
 TARGETS = skip

@@ -1,0 +1,39 @@
+#
+# A procedure that C calls back from a thread of its own is an error.
+#
+$C
+"pthread" {}
+#include <pthread.h>
+
+struct job { int (*f)(int); int r; };
+
+static void *run(void *p)
+{
+   struct job *j = p;
+   j->r = j->f(1);
+   return NULL;
+}
+
+int from_thread(int (*f)(int))
+{
+   pthread_t t;
+   struct job j;
+   j.f = f;
+   j.r = -1;
+   if (pthread_create(&t, NULL, run, &j) != 0)
+      return -2;
+   pthread_join(t, NULL);
+   return j.r;
+}
+$Cend
+
+procedure main()
+   &error := 1
+   write(from_thread(one))
+   write("error ", &errornumber, ": ", &errortext)
+end
+
+procedure one(x)
+   write("never")
+   return x
+end

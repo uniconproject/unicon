@@ -157,7 +157,10 @@
             if (Offset(x) > 0 &&
                 (BlkLoc(x)->Realarray.title == T_Realarray ||
                  BlkLoc(x)->Intarray.title == T_Intarray)) {
-               if (ArrayAsgn(&x, (const dptr)&y) == Failed)
+               int r = ArrayAsgn(&x, (const dptr)&y);
+               if (r == RunError)
+                  runerr(0);
+               if (r == Failed)
                   fail;
                }
             else
@@ -416,6 +419,8 @@ end
  * array_asgn - perform an assignment to an element of an array of reals
  *  or integers. If the value cannot be stored in the array, the array is
  *  converted to a list and the value is assigned to the list's element.
+ *  An array with a C element type is never converted: a value that does
+ *  not fit is an error.
  */
 int array_asgn(dptr dest, const dptr src)
    {
@@ -432,6 +437,19 @@ int array_asgn(dptr dest, const dptr src)
     * may count this thread out, so reload the list after it.
     */
    /* don't know actual title, don't use checking BlkD macro */
+   if (ArrKind(BlkLoc(*dest)) != 0) {
+      int status;
+
+      xlist = (struct b_list *)BlkLoc(*dest)->Intarray.listp;
+      MUTEX_LOCKBLK_CONTROLLED(xlist, "asgn: lock list");
+      xlist = (struct b_list *)BlkLoc(*dest)->Intarray.listp;
+      status = arr_set(BlkLoc(*dest), Offset(*dest) - ArrFirst(BlkLoc(*dest)),
+                       src);
+      MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
+      if (status)
+         ReturnErrVal(status, *src, RunError);
+      return Succeeded;
+      }
    if (BlkLoc(*dest)->Realarray.title == T_Realarray) {
       double yy;
 
@@ -475,7 +493,7 @@ int array_asgn(dptr dest, const dptr src)
       dlist.dword = D_List;
       if (arraytolist(&dlist)!=Succeeded) {
          MUTEX_UNLOCKBLK(xlist, "asgn: unlock list");
-         return Failed;
+         return RunError;
          }
       xlist = (struct b_list *)dlist.vword.bptr;
       *(dptr)(&xlist->listhead->Lelem.lslots[i]) = *src;

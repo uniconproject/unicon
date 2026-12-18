@@ -142,6 +142,10 @@ body {
          size = BlkD(dtmp,List)->size;
          if (size==0) fail;
 #ifdef Arrays
+         if (BlkD(dtmp,List)->listtail == NULL &&
+             ArrKind(BlkD(dtmp,List)->listhead) != 0 &&
+             arr_native(&dtmp) == RunError)
+            runerr(0);
          if (BlkD(dtmp,List)->listtail == NULL) {
             bp = BlkD(dtmp,List)->listhead;
             if (bp->Intarray.title == T_Intarray) {
@@ -207,6 +211,10 @@ body {
          size = BlkD(dtmp,List)->size;
          if (size==0) fail;
 #ifdef Arrays
+         if (BlkD(dtmp,List)->listtail == NULL &&
+             ArrKind(BlkD(dtmp,List)->listhead) != 0 &&
+             arr_native(&dtmp) == RunError)
+            runerr(0);
          if (BlkD(dtmp,List)->listtail == NULL) {
             bp = BlkD(dtmp,List)->listhead;
             if (bp->Intarray.title == T_Intarray) {

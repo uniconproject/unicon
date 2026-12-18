@@ -586,6 +586,10 @@ function{1} repl(s,n)
          register struct b_list *bp1;
          register struct b_lelem *lp1;
          word i, size1, size2;
+#ifdef Arrays
+         if (arr_native(&s) == RunError)
+            runerr(0);
+#endif                                  /* Arrays */
          size1 = BlkD(s,List)->size;
          /* the product must not overflow: the copy below trusts it */
          if (size1 > 0 && n > (MaxLong / (word)sizeof(struct descrip)) / size1)

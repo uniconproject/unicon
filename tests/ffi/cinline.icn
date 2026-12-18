@@ -1,0 +1,135 @@
+#
+# C functions written in the Unicon source, inside $C ... $Cend.
+# Each non-static C function becomes a procedure.
+#
+procedure main()
+   local a
+   write("hypot3 ", hypot3(1, 2, 2))
+   write("vowels ", count_vowels("inline functions in unicon"))
+   a := array(4, 0.0)
+   fill(a, *a)
+   every writes(" ", !a); write()
+   write("first_word ", first_word("hello there"))
+   write("first_word none ", if first_word("") then "yes" else "fails")
+   write("nargs ", nargs(1, "two", 3.0))
+   write("sumargs ", sumargs(1, 2, 3, 4))
+   write("sumargs error ", (&error := 1, sumargs(1, "x")) | ("error " || &errornumber))
+   &error := 0
+   write("from both blocks ", twice(21))
+   write("slow ", slow_add(2, 3))
+   write("header beside the source ", half_dozen())
+   write("in both branches of #if ", branch_id())
+   write("parameters on several lines ", mul_add(2, 3, 4))
+   # IListVal and RListVal take lists, arrays and typed arrays
+   write("isum ", isum([1, 2, 3]), " ", isum(array(3, 2)), " ",
+         isum(array(3, 300, "int16_t")), " ", isum(array(3, 250, "uint8_t")))
+   write("rsum ", rsum([1.5, 2.5]), " ", rsum(array(2, 0.25)), " ",
+         rsum(array(2, 1.5, "float")), " ", rsum(array(2, 7, "uint64_t")))
+   &error := 3
+   write("isum of double ", isum(array(2, 1.5, "double")) | ("error " || &errornumber))
+   write("isum of big int64 ", isum(array(2, 2^40, "int64_t")) | ("error " || &errornumber))
+   write("isum of big uint32 ", isum(array(2, 3000000000, "uint32_t")) | ("error " || &errornumber))
+   &error := 0
+end
+
+$C
+#include <math.h>
+#include <string.h>
+
+static double sq(double x) { return x * x; }
+
+/* parameters and arguments that run over several lines */
+static int addup(int a, int b, int c) { return a + b + c; }
+int mul_add(
+   int a, int b,
+   int c
+)
+{
+   return a * addup(1,
+      b, c);
+}
+
+/* one function in each branch is bound once */
+#if 1
+int branch_id(void) { return 1; }
+#else
+int branch_id(void) { return 2; }
+#endif
+
+double hypot3(double x, double y, double z)
+{
+   return sqrt(sq(x) + sq(y) + sq(z));   /* a comment with } in it */
+}
+
+int count_vowels(const char *s)
+{
+   int n = 0;
+   for (; *s; s++)
+      if (strchr("aeiou", *s)) n++;
+   return n;
+}
+
+void fill(double v[], int n)
+{
+   int i;
+   for (i = 0; i < n; i++) v[i] = i * 0.5;
+}
+
+static char buf[64];
+const char *first_word(const char *s)
+{
+   size_t n = strcspn(s, " ");
+   if (n == 0 || n >= sizeof buf) return NULL;
+   memcpy(buf, s, n);
+   buf[n] = '\0';
+   return buf;
+}
+
+/* The loadfunc convention, for C that works on Unicon values. */
+int nargs(int argc, descriptor argv[])
+{
+   RetInteger(argc);
+}
+
+int sumargs(int argc, descriptor *argv)
+{
+   long s = 0;
+   int i;
+   for (i = 1; i <= argc; i++) {
+      ArgInteger(i);
+      s += IntegerVal(argv[i]);
+      }
+   RetInteger(s);
+}
+$Cend
+
+$C
+#include "chelper.h"
+
+int twice(int n) { return 2 * n; }
+
+int half_dozen(int argc, descriptor argv[]) { RetInteger(HALF_DOZEN); }
+
+int isum(int argc, descriptor argv[])
+{
+   int a[8], i, n, s = 0;
+   ArgList(1);
+   if ((n = ListLen(argv[1])) > 8) Fail;
+   IListVal(argv[1], a);
+   for (i = 0; i < n; i++) s += a[i];
+   RetInteger(s);
+}
+
+int rsum(int argc, descriptor argv[])
+{
+   double a[8], s = 0;
+   int i, n;
+   ArgList(1);
+   if ((n = ListLen(argv[1])) > 8) Fail;
+   RListVal(argv[1], a);
+   for (i = 0; i < n; i++) s += a[i];
+   RetReal(s);
+}
+
+int slow_add(int a, int b) { return a + b; }
+$Cend

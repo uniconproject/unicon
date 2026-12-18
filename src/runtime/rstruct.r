@@ -33,6 +33,15 @@ void cpslots(dptr dp1, dptr slotptr, word i, word j)
    lp1 = BlkD(*dp1, List);
    size = j - i;
 
+#ifdef Arrays
+   /*
+    * Making the elements of an array with a C element type into values
+    *  can allocate, so callers do it first (arr_native()).
+    */
+   if (lp1->listtail == NULL && ArrKind(lp1->listhead) != 0)
+      syserr("cpslots: array with a C element type");
+#endif                                  /* Arrays */
+
    switch (lp1->listhead->Lelem.title) {
    case T_Lelem: {
 
@@ -139,6 +148,20 @@ int f(dptr dp1, dptr dp2, word i, word j)
    {
    word size, nslots;
    tended struct b_list *lp2;
+#ifdef Arrays
+   tended struct descrip d;
+
+   /*
+    * The elements of an array with a C element type become values first.
+    */
+   if (BlkD(*dp1, List)->listtail == NULL &&
+       ArrKind(BlkD(*dp1, List)->listhead) != 0) {
+      d = *dp1;
+      if (arr_native(&d) == RunError)
+         return RunError;
+      dp1 = &d;
+      }
+#endif                                  /* Arrays */
 
    /*
     * Calculate the size of the sublist.
@@ -1310,7 +1333,8 @@ word *getIArrDataPtr(struct b_list * L)
 {
    struct b_intarray *ap;
    if (L->listtail != NULL) return NULL;
-   if (BlkType(L->listhead) != T_Intarray) return NULL;
+   if (BlkType(L->listhead) != T_Intarray || ArrKind(L->listhead))
+      return NULL;
    ap = (struct b_intarray *) L->listhead;
    return ap->a;
 }
@@ -1319,9 +1343,40 @@ double *getRArrDataPtr( struct b_list * L)
 {
    struct b_realarray *ap;
    if (L->listtail != NULL) return NULL;
-   if (BlkType(L->listhead) != T_Realarray) return NULL;
+   if (BlkType(L->listhead) != T_Realarray || ArrKind(L->listhead))
+      return NULL;
    ap = (struct b_realarray *) L->listhead;
    return ap->a;
+}
+
+/*
+ * cptypedarray -- for IListVal and RListVal in icall.h: copy the elements
+ *  of an array with a C element type into buf, as C ints or (isreal)
+ *  doubles.  Returns -1 for any other list, which the caller copies as
+ *  before, 0 when done, or 101 for an element that does not fit an int.
+ */
+int cptypedarray(dptr dp, void *buf, int isreal)
+{
+   struct b_list *lp = BlkD(*dp, List);
+   struct uffi_type t;
+   union uffi_value v;
+   word i;
+
+   if (lp->listtail != NULL || ArrKind(lp->listhead) == 0)
+      return -1;
+   arr_type(lp->listhead, &t);
+   for (i = 0; i < lp->size; i++) {
+      ffi_getelem(&t, (char *)ArrData(lp->listhead), i, &v);
+      if (isreal)
+         ((double *)buf)[i] = t.isreal ? v.r :
+            t.isunsigned ? (double)v.u : (double)v.i;
+      else if (t.isreal ||
+               (t.isunsigned ? v.u > INT_MAX : (v.i < INT_MIN || v.i > INT_MAX)))
+         return 101;
+      else
+         ((int *)buf)[i] = t.isunsigned ? (int)v.u : (int)v.i;
+      }
+   return 0;
 }
 
 /*
@@ -1330,8 +1385,9 @@ double *getRArrDataPtr( struct b_list * L)
 
 int arraytolist(struct descrip *arr)
 {
-   int ndims, lsize, i;
-   register struct b_lelem *lelemp;
+   word ndims, lsize, n, i, j, base;
+   int isreal;
+   tended union block *ap, *lep, *ap2, *dims;
    tended struct b_list *lparr;
 
    if (is:list(*arr)) {
@@ -1339,158 +1395,93 @@ int arraytolist(struct descrip *arr)
       if (lparr->listtail!=NULL) return Succeeded;
       }
    else
-      return RunError;
+      ReturnErrVal(108, *arr, RunError);
 
-   if (BlkType(lparr->listhead) == T_Realarray) {
+   /*
+    * A C call may be using the elements of an array outside the block
+    * region, so it stays one, and an array with a C element type keeps
+    * its layout.
+    */
+   if (offheap_held((char *)lparr->listhead) || ArrKind(lparr->listhead))
+      ReturnErrVal(220, *arr, RunError);
 
-      struct b_realarray *ap = (struct b_realarray *) lparr->listhead;
-
-      ndims = (ap->dims ?
-               ((ap->dims->Intarray.blksize - sizeof(struct b_intarray) +
-                 sizeof(word)) / sizeof(word))
-               : 1);
-
-      lsize = (ndims>1 ? ap->dims->Intarray.a[0] :
-               (ap->blksize - sizeof(struct b_realarray) + sizeof(double)) /
-               sizeof(double));
-
-      Protect(lelemp = alclstb(lsize, (word)0, (word)0) , return RunError );
-      lelemp->listprev = lelemp->listnext = (union block *) lparr;
-      lparr->listhead = lparr->listtail = (union block *)lelemp;
-
-      if (ndims==1) {
-         for (i=0; i<lsize; i++) {
-#ifdef DescriptorDouble
-            lelemp->lslots[i].vword.realval = (double)ap->a[i];
-#else                                   /* DescriptorDouble */
-            {
-            struct b_real *xp;
-            xp = alcreal((double)ap->a[i]);
-            lelemp->lslots[i].vword.bptr = (union block *) xp;
-            }
-#endif                                  /* DescriptorDouble */
-            lelemp->lslots[i].dword = D_Real;
-            lelemp->nused++;
-            }
-         } /* if (ndims==1) */
-      else if (ndims==2) {
-         struct b_realarray *ap2;
-         int n=ap->dims->Intarray.a[1];
-         int base=0, j;
-
-         for (i=0; i<lsize; i++){
-            ap2 = alcrealarray(n);
-
-            ap2->dims=NULL;
-            for(j=0; j<n; j++) /* copy elements over to the new sub-array */
-               ap2->a[j]=ap->a[base++];
-
-            lelemp->lslots[i].vword.bptr = (union block *) ap2;
-            lelemp->lslots[i].dword = D_Realarray;
-            lelemp->nused++;
-         }
-
-         } /* (ndims==2) */
-     else { /* (ndims > 2) */
-         struct b_realarray *ap2;
-         int n=ap->dims->Intarray.a[1];
-         int base=0, j;
-
-         for(i=2; i<ndims; i++)
-            n *= ap->dims->Intarray.a[i];
-
-         for (i=0; i<lsize; i++){
-            struct b_intarray *dims = NULL;
-
-            ap2 = alcrealarray(n);
-            dims = alcintarray(ndims-1);        /* dimension is less by 1 */
-            ap2->dims = (union block *)dims;
-            for(j=1; j<ndims; j++)              /* copy the dimensions */
-               dims->a[j-1]=ap->dims->Intarray.a[j]; /* to the new array */
-
-            for(j=0; j<n; j++) /* copy elemets over to the new sub-array */
-               ap2->a[j]=ap->a[base++];
-
-            lelemp->lslots[i].vword.bptr = (union block *) ap2;
-            lelemp->lslots[i].dword = D_Realarray;
-            lelemp->nused++;
-         }
-
-         } /* (ndims>2) */
-
-      } /* Realrray */
-
-   else if (BlkType(lparr->listhead)==T_Intarray) {
-
-      struct b_intarray *ap = (struct b_intarray *) lparr->listhead;
-
-      ndims = (ap->dims?
-      ((ap->dims->Intarray.blksize - sizeof(struct b_intarray) +sizeof(word)) /
-       sizeof(word))
-      : 1);
-
-      lsize = (ndims>1? ap->dims->Intarray.a[0]:
-       (ap->blksize - sizeof(struct b_intarray) + sizeof(word))/sizeof(word));
-
-      Protect(lelemp = alclstb(lsize, (word)0, (word)0) , return RunError );
-      lelemp->listprev = lelemp->listnext = (union block *) lparr;
-      lparr->listhead = lparr->listtail = (union block *)lelemp;
-
-      if (ndims==1){
-         for (i=0; i<lsize; i++){
-            MakeInt(ap->a[i],&(lelemp->lslots[i]));
-            lelemp->nused++;
-            }
-         } /* if (ndims==1) */
-      else if (ndims==2){
-         struct b_intarray *ap2;
-         int n=ap->dims->Intarray.a[1];
-         int base=0, j;
-
-         for (i=0; i<lsize; i++){
-            ap2 = alcintarray(n);
-
-            ap2->dims=NULL;
-            for(j=0; j<n; j++) /* copy elemets over to the new sub-array */
-               ap2->a[j]=ap->a[base++];
-
-            lelemp->lslots[i].vword.bptr = (union block *) ap2;
-            lelemp->lslots[i].dword = D_Intarray;
-            lelemp->nused++;
-         }
-
-         } /* (ndims==2) */
-     else { /* (ndims > 2) */
-         struct b_intarray *ap2;
-         int n=ap->dims->Intarray.a[1];
-         int base=0, j;
-
-         for(i=2; i<ndims; i++)
-            n*=ap->dims->Intarray.a[i];
-
-         for (i=0; i<lsize; i++){
-            struct b_intarray *dims = NULL;
-
-            ap2 = alcintarray(n);
-            dims = alcintarray(ndims-1);        /* dimension is less by 1 */
-            ap2->dims = (union block *)dims;
-            for(j=1; j<ndims; j++)              /* copy the dimensions */
-               dims->a[j-1]=ap->dims->Intarray.a[j]; /* to the new array */
-
-            for(j=0; j<n; j++) /* copy elements over to the new sub-array */
-               ap2->a[j]=ap->a[base++];
-
-            lelemp->lslots[i].vword.bptr = (union block *) ap2;
-            lelemp->lslots[i].dword = D_Intarray;
-            lelemp->nused++;
-         }
-
-         } /* (ndims>2) */
-
-      } /* IntArray*/
+   /*
+    * The array, the new list block and the sub-arrays are tended: each
+    * allocation can collect, which moves blocks in the block region and
+    * frees an array outside it that nothing refers to.
+    */
+   ap = lparr->listhead;
+   if (BlkType(ap) == T_Realarray)
+      isreal = 1;
+   else if (BlkType(ap) == T_Intarray)
+      isreal = 0;
    else
       return RunError;
 
+   dims = ap->Intarray.dims;
+   ndims = (dims ? (dims->Intarray.blksize - sizeof(struct b_intarray) +
+                    sizeof(word)) / sizeof(word) : 1);
+   lsize = (ndims > 1 ? dims->Intarray.a[0] : lparr->size);
+
+   lep = (union block *)alclstb(lsize, (word)0, (word)0);
+   if (lep == NULL)
+      ReturnErrNum(307, RunError);
+   lep->Lelem.listprev = lep->Lelem.listnext = (union block *) lparr;
+
+   if (ndims == 1) {
+      for (i = 0; i < lsize; i++) {
+         if (isreal) {
+#ifdef DescriptorDouble
+            lep->Lelem.lslots[i].vword.realval = ap->Realarray.a[i];
+#else                                   /* DescriptorDouble */
+            struct b_real *xp;
+            if ((xp = alcreal(ap->Realarray.a[i])) == NULL)
+               ReturnErrNum(307, RunError);
+            lep->Lelem.lslots[i].vword.bptr = (union block *) xp;
+#endif                                  /* DescriptorDouble */
+            lep->Lelem.lslots[i].dword = D_Real;
+            }
+         else
+            MakeInt(ap->Intarray.a[i], &(lep->Lelem.lslots[i]));
+         lep->Lelem.nused++;
+         }
+      }
+   else {
+      /*
+       * Each element of the list is an array of the remaining dimensions.
+       */
+      n = dims->Intarray.a[1];
+      for (i = 2; i < ndims; i++)
+         n *= dims->Intarray.a[i];
+      base = 0;
+      for (i = 0; i < lsize; i++) {
+         ap2 = (isreal ? (union block *)alcrealarray(n) :
+                         (union block *)alcintarray(n));
+         if (ap2 == NULL)
+            ReturnErrNum(307, RunError);
+         if (ndims > 2) {
+            union block *d2 = (union block *)alcintarray(ndims - 1);
+            if (d2 == NULL)
+               ReturnErrNum(307, RunError);
+            dims = ap->Intarray.dims;
+            for (j = 1; j < ndims; j++)
+               d2->Intarray.a[j-1] = dims->Intarray.a[j];
+            ap2->Intarray.dims = d2;
+            }
+         if (isreal)
+            for (j = 0; j < n; j++)
+               ap2->Realarray.a[j] = ap->Realarray.a[base++];
+         else
+            for (j = 0; j < n; j++)
+               ap2->Intarray.a[j] = ap->Intarray.a[base++];
+         lep->Lelem.lslots[i].vword.bptr = ap2;
+         lep->Lelem.lslots[i].dword = (isreal ? D_Realarray : D_Intarray);
+         lep->Lelem.nused++;
+         }
+      }
+
+   lparr->listhead = lparr->listtail = lep;
+   lparr->size = lsize;
    return Succeeded;
 }
 
@@ -1541,27 +1532,52 @@ int c_traverse(struct b_list *hp, struct descrip * res, int position)
    return 1;
 }
 
-int cplist2realarray(dptr dp, dptr dp2, word i, word j,  word skipcopyelements)
+/*
+ * cplist2realarray(dp,dp2,i,j,how) - copy the elements i through j-1 of
+ *  the list *dp, or of the descriptors at dp, into a new array of reals
+ *  *dp2.  how is 0, or the sum of CpNoElements (leave the elements
+ *  unset) and CpOffHeap (put the array outside the block region).
+ */
+int cplist2realarray(dptr dp, dptr dp2, word i, word j, word how)
 {
-   word size;
+   word size, bsize;
    tended struct b_realarray *ap2;
 
    /*
    * Calculate the size of the sublist.
    */
    size =j - i ;
-   if (!reserve(Blocks, (word)(sizeof(struct b_list) + (word)sizeof(struct b_realarray)
-      + size * (word)sizeof(double))))  return RunError;
+   bsize = (word)sizeof(struct b_realarray) + size * (word)sizeof(double);
+   if (how & CpOffHeap)
+      bsize = offheapreserve(bsize);
+   if (!reserve(Blocks, (word)sizeof(struct b_list) + bsize))
+      return RunError;
 
-   Protect(ap2 = (struct b_realarray *) alcrealarray(size), return RunError);
+   Protect(ap2 = (struct b_realarray *) alcarray(T_Realarray, 0, size,
+                                                 (how & CpOffHeap) != 0),
+           return RunError);
 
-   if (!skipcopyelements){
+   if (!(how & CpNoElements)){
       word k;
       /* copy elements i throgh j to the new array ap2*/
       if (is:list(*dp)){
         tended struct b_list *lp;
         lp = (struct b_list *) BlkD(*dp, List);
-        if (BlkType(lp->listhead) == T_Realarray){
+        if (lp->listtail == NULL && ArrKind(lp->listhead) != 0) {
+          /*
+           * Convert the C values straight to doubles: making Unicon
+           * values could allocate (a large integer) and move ap2.
+           */
+          struct uffi_type t;
+          union uffi_value v;
+          arr_type(lp->listhead, &t);
+          for (k=0; k<size; k++,i++) {
+            ffi_getelem(&t, ArrData(lp->listhead), i, &v);
+            ap2->a[k] = t.isreal ? v.r :
+               (t.isunsigned ? (double)v.u : (double)v.i);
+            }
+          }
+        else if (BlkType(lp->listhead) == T_Realarray){
           double *a, *a2;
           a = &(((struct b_realarray *) lp->listhead )->a[i]);
           a2 = ap2->a;
@@ -1675,6 +1691,8 @@ int f(dptr dp1, dptr dp2, word i, word j)
    /*
     * Calculate the size of the sublist.
     */
+   if (ArrKind(BlkD(*dp1, List)->listhead) != 0)
+      return arr_section(dp1, dp2, i, j);
    size =j - i;
    if (!reserve(Blocks, (word)(sizeof(struct b_list) +
                                (word)sizeof(struct b_realarray) +
@@ -1739,6 +1757,8 @@ int f(dptr dp1, dptr dp2, word i, word j)
    /*
    * Calculate the size of the sublist.
    */
+   if (ArrKind(BlkD(*dp1, List)->listhead) != 0)
+      return arr_section(dp1, dp2, i, j);
    size =j - i;
    if (!reserve(Blocks, (word)(sizeof(struct b_list) +
                                (word) sizeof(struct b_intarray) +
@@ -1914,4 +1934,311 @@ struct descrip listtoarray(dptr l)
    return ans;
 }
 
+#endif                                  /* Arrays */
+
+/*
+ * C values, for arrays with a C element type and for loadfunc() calls
+ *  through a C prototype (fload.r).
+ */
+
+/*
+ * ffi_int -- convert *dp to an integer of type t in *v.  Returns 0 or
+ *  error 101 (not an integer, or out of range for t).
+ */
+int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v)
+   {
+   tended struct descrip i, s;
+   int bits = t->isbool ? 1 : t->size * 8;
+   int neg;
+
+   if (!cnv_int(dp, &i))
+      return 101;
+   if (i.dword == D_Integer) {
+      neg = IntVal(i) < 0;
+      v->i = IntVal(i);
+      }
+#ifdef LargeInts
+   else {
+      /*
+       * A large integer: go through its decimal string.
+       */
+      char buf[32], *end;
+      if (!cnv_str(&i, &s) || StrLen(s) >= (word)sizeof(buf))
+         return 101;
+      memcpy(buf, StrLoc(s), StrLen(s));
+      buf[StrLen(s)] = '\0';
+      neg = buf[0] == '-';
+      errno = 0;
+      if (neg)
+         v->i = strtoll(buf, &end, 10);
+      else
+         v->u = strtoull(buf, &end, 10);
+      if (errno || *end)
+         return 101;
+      if (!neg && !t->isunsigned && v->u > (unsigned long long)LLONG_MAX)
+         return 101;
+      }
+#else                                   /* LargeInts */
+   else
+      return 101;
+#endif                                  /* LargeInts */
+
+   if (t->isunsigned) {
+      if (neg || (bits < 64 && v->u >> bits))
+         return 101;
+      }
+   else if (bits < 64 && (v->i < -((long long)1 << (bits - 1)) ||
+                          v->i >= ((long long)1 << (bits - 1))))
+      return 101;
+   return 0;
+   }
+
+/*
+ * ffi_mkint -- make an integer descriptor from a C integer of type t.
+ *  Returns 0, or an error number if a large integer is needed and
+ *  cannot be made.
+ */
+int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp)
+   {
+   if (t->isunsigned ? v->u <= (unsigned long long)MaxLong :
+       (v->i <= (long long)MaxLong && v->i >= -(long long)MaxLong - 1)) {
+      MakeInt((word)v->i, dp);
+      return 0;
+      }
+#ifdef LargeInts
+   {
+   char buf[32];
+   struct descrip s;
+   if (t->isunsigned)
+      snprintf(buf, sizeof(buf), "%llu", v->u);
+   else
+      snprintf(buf, sizeof(buf), "%lld", v->i);
+   StrLoc(s) = buf;
+   StrLen(s) = strlen(buf);
+   if (!cnv_int(&s, dp))
+      return 307;
+   return 0;
+   }
+#else                                   /* LargeInts */
+   return 203;
+#endif                                  /* LargeInts */
+   }
+
+/*
+ * ffi_mkreal -- make a real descriptor.  Returns 0 or 307.
+ */
+int ffi_mkreal(double r, dptr dp)
+   {
+#ifdef DescriptorDouble
+   dp->dword = D_Real;
+   dp->vword.realval = r;
+#else                                   /* DescriptorDouble */
+   struct b_real *bp;
+   bp = alcreal(r);
+   if (!bp)
+      return 307;
+   dp->dword = D_Real;
+   BlkLoc(*dp) = (union block *)bp;
+#endif                                  /* DescriptorDouble */
+   return 0;
+   }
+
+/*
+ * ffi_realfits -- can a C real of type t hold r?  A finite double too
+ *  big for a float does not fit (it would become an infinity).
+ */
+int ffi_realfits(struct uffi_type *t, double r)
+   {
+   return t->size != sizeof(float) || isinf(r) || isnan(r) ||
+          !isinf((float)r);
+   }
+
+/*
+ * ffi_putelem -- store *v as element i of an array of type t at buf.
+ */
+void ffi_putelem(struct uffi_type *t, char *buf, word i, union uffi_value *v)
+   {
+   if (t->isreal) {
+      if (t->size == sizeof(float))
+         ((float *)buf)[i] = (float)v->r;
+      else
+         ((double *)buf)[i] = v->r;
+      return;
+      }
+   switch (t->size) {
+      case 1: ((unsigned char *)buf)[i] = (unsigned char)v->u; break;
+      case 2: ((unsigned short *)buf)[i] = (unsigned short)v->u; break;
+      case 4: ((unsigned int *)buf)[i] = (unsigned int)v->u; break;
+      default: ((unsigned long long *)buf)[i] = v->u; break;
+      }
+   }
+
+/*
+ * ffi_elem -- store element i of an array of type t at buf from *dp.
+ *  Returns 0, or 101 or 102 for an element of the wrong type.
+ */
+int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp)
+   {
+   union uffi_value v;
+   int status;
+
+   if (t->isreal) {
+      if (!cnv_c_dbl(dp, &v.r) || !ffi_realfits(t, v.r))
+         return 102;
+      }
+   else if ((status = ffi_int(t, dp, &v)) != 0)
+      return status;
+   ffi_putelem(t, buf, i, &v);
+   return 0;
+   }
+
+/*
+ * ffi_getelem -- element i of an array of type t at buf.
+ */
+void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v)
+   {
+   if (t->isreal) {
+      v->r = t->size == sizeof(float) ? ((float *)buf)[i] : ((double *)buf)[i];
+      return;
+      }
+   switch (t->size) {
+      case 1:
+         if (t->isunsigned) v->u = ((unsigned char *)buf)[i];
+         else v->i = ((signed char *)buf)[i];
+         break;
+      case 2:
+         if (t->isunsigned) v->u = ((unsigned short *)buf)[i];
+         else v->i = ((short *)buf)[i];
+         break;
+      case 4:
+         if (t->isunsigned) v->u = ((unsigned int *)buf)[i];
+         else v->i = ((int *)buf)[i];
+         break;
+      default:
+         if (t->isunsigned) v->u = ((unsigned long long *)buf)[i];
+         else v->i = ((long long *)buf)[i];
+      }
+   }
+
+#ifdef Arrays
+/*
+ * Arrays with a C element type: array(n, x, "int16_t") and the like.
+ *  ArrKind() of the array block gives the type (see rmacros.h).
+ */
+
+/*
+ * arr_type -- the C element type of array block bp.
+ */
+void arr_type(union block *bp, struct uffi_type *t)
+   {
+   word k = ArrKind(bp);
+
+   memset(t, 0, sizeof(*t));
+   if (k == 0) {
+      t->isreal = BlkType(bp) == T_Realarray;
+      t->size = t->isreal ? sizeof(double) : sizeof(word);
+      }
+   else {
+      t->size = ArrElSize(k);
+      t->isunsigned = (k & ArrUnsigned) != 0;
+      t->isreal = (k & ArrReal) != 0;
+      t->isbool = (k & ArrBool) != 0;
+      }
+   t->kind = t->isreal ? UF_REAL : UF_INT;
+   }
+
+/*
+ * arr_get -- element i (from 0) of array block bp as a value in *dp.
+ *  Returns 0, or an error number if a value cannot be made.  Making
+ *  one may allocate, which may move bp.
+ */
+int arr_get(union block *bp, word i, dptr dp)
+   {
+   struct uffi_type t;
+   union uffi_value v;
+
+   arr_type(bp, &t);
+   ffi_getelem(&t, ArrData(bp), i, &v);
+   if (t.isreal)
+      return ffi_mkreal(v.r, dp);
+   return ffi_mkint(&t, &v, dp);
+   }
+
+/*
+ * arr_set -- store *dp as element i (from 0) of array block bp.
+ *  Returns 0, or 101 (102 for a real element type) for a value that is
+ *  not a number of the element type or does not fit in it.
+ */
+int arr_set(union block *bp, word i, dptr dp)
+   {
+   tended union block *b = bp;
+   tended struct descrip d;
+   struct uffi_type t;
+   union uffi_value v;
+   int status;
+
+   arr_type(b, &t);
+   if (t.isreal) {
+      if (!cnv_c_dbl(dp, &v.r) || !ffi_realfits(&t, v.r))
+         return 102;
+      }
+   else if (!cnv_eint(dp, &d))
+      return 101;
+   else if ((status = ffi_int(&t, &d, &v)) != 0)
+      return status;
+   ffi_putelem(&t, ArrData(b), i, &v);
+   return 0;
+   }
+
+/*
+ * arr_section -- copy dp1[i:j], an array with a C element type, into a
+ *  new array of the same type in dp2.
+ */
+int arr_section(dptr dp1, dptr dp2, word i, word j)
+   {
+   tended union block *ap2;
+   union block *ap;
+   word size = j - i, t, kind;
+
+   ap = BlkD(*dp1, List)->listhead;
+   t = BlkType(ap);
+   kind = ArrKind(ap);
+   if (!reserve(Blocks, (word)sizeof(struct b_list) +
+                offheapreserve((word)arraybytes(t, kind, size))))
+      return RunError;
+   Protect(ap2 = alcarray(t, kind, size, 1), return RunError);
+   ap = BlkD(*dp1, List)->listhead;
+   memcpy(ArrData(ap2), ArrData(ap) + (i - 1) * ArrElSize(kind),
+          size * ArrElSize(kind));
+   dp2->vword.bptr = (union block *)alclisthdr(size, ap2);
+   dp2->dword = D_List;
+   return Succeeded;
+   }
+
+/*
+ * arr_native -- if *dp is an array with a C element type, replace it
+ *  with a new list of its values.  Code that walks the elements of a
+ *  list, or of an array of words or doubles, can then use it.
+ */
+int arr_native(dptr dp)
+   {
+   tended struct descrip a, x;
+   tended struct b_list *lp;
+   word n, k;
+
+   if (!is:list(*dp) || BlkD(*dp, List)->listtail != NULL ||
+       ArrKind(BlkD(*dp, List)->listhead) == 0)
+      return Succeeded;
+   a = *dp;
+   n = BlkD(a, List)->size;
+   Protect(lp = alclist(n, n > 0 ? n : MinListSlots), return RunError);
+   for (k = 0; k < n; k++) {
+      if (arr_get(BlkD(a, List)->listhead, k, &x))
+         ReturnErrNum(307, RunError);
+      lp->listhead->Lelem.lslots[k] = x;
+      }
+   dp->dword = D_List;
+   BlkLoc(*dp) = (union block *)lp;
+   return Succeeded;
+   }
 #endif                                  /* Arrays */

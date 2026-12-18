@@ -261,14 +261,16 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
    SSL_set_tlsext_host_name(ssl, host);
 
    /* Attempt to connect and perform the handshake */
-   if (BIO_do_connect(bio) <= 0 || BIO_do_handshake(bio) <= 0) {
-      int e = TP_ECONNECT;
+   errno = 0;
+   if (BIO_do_connect(bio) <= 0 || (errno = 0, BIO_do_handshake(bio) <= 0)) {
+      int e = TP_ECONNECT, saved_errno = errno;
       if ((ssldisc->verify != 0) && (SSL_get_verify_result(ssl) != X509_V_OK))
          e = TP_EVERIFY;
       BIO_free_all(bio);
       SSL_CTX_free(ctx);
       ssldisc->ctx = NULL;
       ssldisc->ssl = NULL;
+      errno = saved_errno;              /* the connect's, 0 after a handshake */
       (void)tpdisc->exceptf(e, NULL, tpdisc);
       return NULL;
       }

@@ -1,0 +1,36 @@
+"int"                          error 205 "( expected (in int)"
+"int add_int"                  error 205 "( expected (in int add_int)"
+"int add_int("                 error 205 "type expected (in int add_int()"
+"int add_int(int,)"            error 205 "type expected: ) (in int add_int(int,))"
+"foo add_int(int)"             error 205 "unknown type: foo (in foo add_int(int))"
+"int add_int(int, double[3)"   error 205 "] expected (in int add_int(int, double[3))"
+"double[] add_int(int)"        error 205 "a function cannot return an array (in double[] add_int(int))"
+"int add_int(void, int)"       error 205 "void parameter (in int add_int(void, int))"
+"int add_int(int, int, int, in error 205 "too many parameters (in int add_int(int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int))"
+"int add_int(...)"             error 205 "a parameter must come before ... (in int add_int(...))"
+"struct counter counter_new(in error 205 "a struct passed by value needs its layout: struct counter (in struct counter counter_new(int))"
+"int add_int(union u)"         error 205 "a union is passed by pointer: union u (in int add_int(union u))"
+"int add_int(struct p *); stru error 205 "field does not fit: x (in int add_int(struct p *); struct p = 8 4 {int x 0 8})"
+"int add_int(struct p *); stru error 205 "field type not supported: x (in int add_int(struct p *); struct p = 8 4 {int x[] 0 4})"
+"int add_int(struct p *); stru error 205 "invalid size or alignment: struct p (in int add_int(struct p *); struct p = 8 3 {int x 0 4})"
+"int add_int(struct p *); stru error 205 "unexpected text after }: x (in int add_int(struct p *); struct p = 8 4 {int x 0 4} x)"
+"int add_int(struct p *); stru error 205 "layout given twice: struct p (in int add_int(struct p *); struct p = 8 4 {}; struct p = 8 4 {})"
+"int add_int(int (*g)(int, ... error 205 "a function that C calls back cannot take ... (in int add_int(int (*g)(int, ...)))"
+"int (*add_int(void))(int)"    error 205 "a function cannot return a pointer to a function (in int (*add_int(void))(int))"
+"int add_int(int *(*g)(void))" error 205 "a function that C calls back cannot return an array (in int add_int(int *(*g)(void)))"
+"int add_int(int (*g)(int (*h) error 205 "a function that C calls back cannot take a function (in int add_int(int (*g)(int (*h)(int))))"
+"unsigned double half(double)" error 205 "invalid floating type (in unsigned double half(double))"
+"int add_int(int, int) x"      error 205 "unexpected text after ): x (in int add_int(int, int) x)"
+""                             error 205 "type expected (in )"
+42                             error 205 "type expected: 42 (in 42)"
+string arg error 101
+real arg 2
+list arg error 101
+too big error 101
+too big uchar error 101
+negative unsigned error 101
+missing arg error 101
+double arg error 102
+string expected error 103
+lib not a string error 103
+proto not a string error 103

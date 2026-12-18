@@ -1,0 +1,69 @@
+#
+# Arrays whose elements C keeps a pointer to: an array made by array()
+# lives outside the block region from the start, so its elements stay
+# put through collections.
+#
+link ffilib
+
+procedure main()
+   local keepd, getd, setd, keepi, geti, seti, keepw, getw, setw, a, b, L, i
+
+   keepd := bind("void keep_doubles(double *v)")
+   getd := bind("double kept_double(int i)")
+   setd := bind("void kept_set_double(int i, double x)")
+   keepi := bind("void keep_i64(int64_t *v)")
+   geti := bind("long long kept_i64(int i)")
+   seti := bind("void kept_set_i64(int i, long long x)")
+   keepw := bind("void keep_words(intptr_t *v)")
+   getw := bind("long long kept_word(int i)")
+   setw := bind("void kept_set_word(int i, long long x)")
+
+   # a big realarray
+   a := array(100000, 1.5)
+   keepd(a)
+   churn()
+   setd(99999, 7.25)
+   write("big realarray ", a[100000], " ", getd(0))
+   a[1] := 2.5
+   churn()
+   write("big realarray C sees ", getd(0))
+
+   # a big intarray: its elements are as wide as a pointer
+   b := array(50000, 3)
+   keepw(b)
+   churn()
+   setw(0, 11)
+   write("big intarray ", b[1], " ", getw(49999))
+
+   # small arrays with a C element type
+   a := array(10, 0.5, "double")
+   keepd(a)
+   churn()
+   setd(9, 4.0)
+   write("small double array ", a[10], " ", getd(0))
+   b := array(5, 2, "int64_t")
+   keepi(b)
+   churn()
+   seti(4, 9)
+   every writes(" ", !b); write()
+   b[1] := 6
+   churn()
+   write("small int64_t array C sees ", geti(0))
+
+   # a small array from array() without a C element type
+   a := array(10, 0.25)
+   keepd(a)
+   churn()
+   setd(9, 8.5)
+   write("small realarray ", a[10], " ", getd(0))
+end
+
+# Allocate and collect, so that blocks in the block region move.
+procedure churn()
+   local L
+   every 1 to 3 do {
+      L := []
+      every 1 to 2000 do put(L, list(10, 0))
+      collect()
+      }
+end

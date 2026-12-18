@@ -1,0 +1,62 @@
+#
+# Several threads are in callbacks at once, each with its own results.
+#
+$C
+#include <stdlib.h>
+
+long apply_sum(long (*f)(long), long x, int n)
+{
+   long s = 0;
+   int i;
+   for (i = 0; i < n; i++)
+      s += f(x + i);
+   return s;
+}
+
+int sorted(int a[], int n, int (*cmp)(const int *, const int *))
+{
+   int i;
+   qsort(a, n, sizeof(int), (int (*)(const void *, const void *))cmp);
+   for (i = 1; i < n; i++)
+      if (a[i - 1] > a[i])
+         return 0;
+   return 1;
+}
+$Cend
+
+global results
+
+procedure main()
+   local T, n
+   results := mutex(table())
+   every results[1 to 4] := "not run"
+   T := []
+   every n := 1 to 4 do
+      put(T, thread worker(n))
+   every wait(!T)
+   every n := 1 to 4 do
+      write(n, ": ", results[n])
+end
+
+procedure worker(n)
+   local i, s, want, A, bad
+   bad := 0
+   every i := 1 to 200 do {
+      s := apply_sum(inc, n * 1000, 20)
+      # inc(x) is x + 1, so the sum is 20 * (x + 1) + 190
+      want := 20 * (n * 1000 + 1) + 190
+      if s ~= want then bad +:= 1
+      A := array(50, 0, "int")
+      every A[1 to 50] := ?1000
+      if sorted(A, *A, cmp) = 0 then bad +:= 1
+      }
+   results[n] := if bad = 0 then "ok" else bad || " wrong"
+end
+
+procedure inc(x)
+   return x + 1 + 0 * *repl("x", x % 7)
+end
+
+procedure cmp(a, b)
+   return a - b
+end

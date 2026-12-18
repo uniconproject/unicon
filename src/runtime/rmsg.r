@@ -16,6 +16,7 @@ static Tpexcept_f tpexcept;
 jmp_buf Mexceptbuf;
 int Mexceptjmp;
 int Merror;
+int Mconnerrno;                         /* errno of a failed connect, or 0 */
 
 /* Size of header array */
 #define HDRSIZE 8192
@@ -59,6 +60,11 @@ int Mexcept(int e, void* obj, Tpdisc_t* disc)
 
    if (e == TP_ESERVER)
       set_errortext_detail(1212, (char *)obj);
+#if !NT
+   /* Windows sockets report through WSAGetLastError(), not errno. */
+   if (e == TP_ECONNECT)
+      Mconnerrno = errno;
+#endif                                  /* !NT */
 
    if (disc == NULL) {
       Merror = e;
@@ -106,6 +112,7 @@ struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq,
    disc->exceptf = Mexcept;
 
    Merror = 0;
+   Mconnerrno = 0;
    Mexceptjmp = 1;
    if ((exception = setjmp(Mexceptbuf)) != 0) {
       Merror = exception;

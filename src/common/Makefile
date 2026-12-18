@@ -12,7 +12,7 @@ OBJS=   long.$(O) getopt.$(O) time.$(O) filepart.$(O) identify.$(O) strtbl.$(O) 
 	mlocal.$(O) literals.$(O) rswitch.$(O) alloc.$(O) corefont.$(O) \
 	save.$(O) redirerr.$(O) xwindow.$(O) dlrgint.$(O) ipp.$(O) drawstring3d.$(O) \
 	ssl_dtls.$(O) entropy.$(O) xftsupp.$(O) ucanvas.$(O) usdlwin.$(O) \
-	uwinfont.$(O) cstack.$(O)
+	uwinfont.$(O) cstack.$(O) uffi.$(O)
 
 PROGS= libucommon.a doincl$(EXE) patchstr$(EXE) libuconsole.a $(LIBWUCONSOLE)
 

@@ -51,7 +51,7 @@ options=('!debug' '!lto')
 makedepends=(
   'libx11' 'libxft' 'libxpm' 'freetype2' 'mesa' 'glu' 'libpng' 'libjpeg-turbo'
   'openssl' 'libssh' 'unixodbc' 'openal' 'freealut' 'libvorbis' 'libogg'
-  'libunwind'
+  'libunwind' 'libffi'
 )
 
 if [[ -n ${UNICON_PKG_REV:-} ]]; then
@@ -208,6 +208,7 @@ package_unicon-translator() {
   move_bin "$stage" "$(makedef UNICONWT "$defs")" optional
   move_path "$stage" usr/bin/unicon
   move_path "$stage" usr/lib/unicon/uni/parser
+  move_path "$stage" usr/lib/unicon/uni/icall
   move_path "$stage" usr/share/man/man1/unicon.1
   install_license unicon-translator
 }
@@ -216,9 +217,10 @@ package_unicon-compiler() {
   local stage=$srcdir/stage-gfx
   local defs=$srcdir/unicon/Makedefs
   pkgdesc='Unicon compiler'
-  # iconc includes <X11/xpm.h> and links -lXpm. libxpm ships both.
-  # The programs it compiles link -lunwind as the virtual machine does.
-  depends=('unicon-vm' 'libxpm' 'libunwind')
+  # iconc includes <X11/xpm.h> and links -lXpm and -lffi. libxpm and
+  # libffi ship headers and libraries both. The programs it compiles
+  # link -lunwind as the virtual machine does.
+  depends=('unicon-vm' 'libxpm' 'libffi' 'libunwind')
   move_bin "$stage" "$(makedef UNICONC "$defs")"
   move_path "$stage" usr/lib/unicon/rt
   install_license unicon-compiler

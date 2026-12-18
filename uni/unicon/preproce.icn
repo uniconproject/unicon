@@ -17,9 +17,8 @@
 # It was obtained from the Jcon distribution, with minimal edits.
 #
 # The translator and the parser both use this file. A program that links
-# it declares the globals parsingErrors, comp and fset, the record
-# ParseError and, to accept $C blocks, the procedure CIncludesParser;
-# uni/parser/parserglobals.icn does so for the parser.
+# it declares the globals parsingErrors, comp and fset and the record
+# ParseError; uni/parser/parserglobals.icn does so for the parser.
 
 #
 # a_Global declarations of variables in the preprocessor "object"
@@ -30,7 +29,9 @@ global preproc_sym_table,preproc_if_stack,preproc_file_stack,preproc_if_state,
         preproc_include_set,preproc_print_filename,preproc_command,
         preproc_err_count, preproc_dollar_or_pound, preproc_fun_table,
         preproc_fmacro_parse_error, preproc_open_max, preproc_open_failed,
-        preproc_dir, preproc_deps
+        preproc_dir, preproc_deps,
+        preproc_ctext, preproc_clib, preproc_cconv, preproc_cfiles,
+        preproc_cdirs, preproc_clibs, preproc_cstructs, preproc_cstructc
 
 record preproc_fmacro(params, body)
 
@@ -104,6 +105,7 @@ procedure predefs()
             "XPM images":"_XPM"
             "SQL via ODBC":"_SQL"
             "secure sockets layer encryption":"_SSL"
+            "foreign function interface":"_FFI"
             "Audio":"_AUDIO"
             "Voice Over IP":"_VOIP"
             "operator overloading":"_OVLD"
@@ -164,7 +166,7 @@ procedure preprocessor(fname,predefined_syms,srcname)
     }
     preproc_line +:= 1
     suspend preproc_sync_lines()
-    if type(fname) ~== "list" then
+    if type(preproc_file) == "file" then
       close(preproc_file)
     preproc_done()
 end
@@ -233,6 +235,19 @@ procedure preproc_new(fname,predefined_syms,srcname)
       preproc_filename := \srcname | fname
       preproc_dir := preproc_dirname(fname)
       }
+   # C source from $C blocks, for the caller to compile into preproc_clib.
+   preproc_ctext := []
+   preproc_clib := preproc_clibname(preproc_filename)
+   preproc_cconv := &null
+   preproc_cfiles := set()
+   # bare library names, such as "z", that the C is linked against
+   preproc_clibs := set()
+   # struct lines: the C tag of each struct gives its record's name, and
+   # preproc_cstructc holds the C that reports their layouts
+   preproc_cstructs := table()
+   preproc_cstructc := []
+   # directories for #include "file" in that C: the source file's first
+   preproc_cdirs := [("" ~== \preproc_dir) | "."]
    preproc_sym_table := copy(\predefined_syms) |table()
    preproc_fun_table := table()
    preproc_if_stack := []
@@ -265,7 +280,7 @@ end
 #
 procedure preproc_scan_directive()
    local sym,value,new_file,new_filename,new_line,path_list,old
-   local cincludes, line, Cend, stub
+   local cincludes, line, Cend, cline
    preproc_space()
    preproc_command := preproc_word()
    if \preproc_if_state then {
@@ -374,6 +389,9 @@ procedure preproc_scan_directive()
                 path_list := lpaths_get()
                 if sym := preproc_qword() & *sym > 0 &
                         preproc_at_end() then {
+                    # a .c or .h file is C, not Unicon source
+                    if map(sym[-2:0]) == (".c" | ".h") then
+                        return preproc_cinclude(sym)
                     if member(preproc_include_set,sym) then {
                         preproc_error("circular reference to " || image(sym))
                     } else {
@@ -452,17 +470,20 @@ procedure preproc_scan_directive()
         }
         "C":{
            if /preproc_if_state then {
-               cincludes := ""
+               preproc_at_end() | preproc_error()
+               cline := preproc_line
+               cincludes := []
                while line := preproc_read() do {
-                   if match("$Cend", line) then {Cend := "yes"; break}
-                   cincludes ||:= line
+                   if match("$Cend", trim(line, ' \t', 1)) then {
+                       Cend := "yes"; break
+                       }
+                   put(cincludes, line)
                }
                if /Cend then {
                    preproc_error("unfinished C code block")
+                   fail
                }
-               stub := CIncludesParser(cincludes)
-               # write("------ stub ------"); write(stub); write(repl("-",19))
-               return stub
+               return preproc_cblock(cincludes, cline)
            }
        }
     default: {
@@ -621,7 +642,11 @@ procedure preproc_read()
        preproc_line := pop(preproc_file_stack) &
        preproc_include_name := pop(preproc_file_stack) &
        preproc_filename := pop(preproc_file_stack) &
-       preproc_file := pop(preproc_file_stack)) | fail
+       preproc_file := pop(preproc_file_stack)) | {
+         # the input is done; later reads fail too
+         preproc_file := []
+         fail
+         }
       }
    preproc_line +:= 1
    return result
@@ -1173,4 +1198,936 @@ procedure preproc_istring_radix(r,max)
       n := n * r + i
   }
   return char(n)
+end
+
+#
+# $C ... $Cend blocks.
+#
+# A block holds library declarations and C source, in any order:
+#
+#    ./mylib.so { int add(int, int), double scale(double *v, int n) as sc }
+#
+#    int twice(int n) { return 2 * n; }
+#
+# Each declared function becomes a procedure that binds itself through
+# loadfunc(file, name, prototype) on its first call. Each non-static C
+# function defined in the block becomes one the same way; its C source
+# goes on preproc_ctext, and the translator compiles all of a file's C
+# into the library preproc_clib, which the program finds in its own
+# directory. A declaration may name a .o or .c file instead of a library,
+# as the original $C did; preproc_cfiles collects those for the same
+# library. A function declared as int f(int argc, descriptor argv[])
+# uses the older loadfunc convention, and preproc_cconv says that the
+# C needs icall.h.
+#
+
+#
+# The library name for the C in a source file: foo.icn gives foo-c.so.
+#
+procedure preproc_clibname(fname)
+   local base
+   base := fname
+   while base ?:= (tab(upto('/\\')) & move(1) & tab(0))
+   base ?:= tab(find(".icn") | 0)
+   return base || "-c" || (if &features == "MS Windows NT" then ".dll" else ".so")
+end
+
+#
+# Turn the lines of a $C block, which started on line cline, into
+# procedure declarations. The result is the text the block stands for.
+#
+procedure preproc_cblock(lines, cline, inc)
+   local text, c, stub, depth, start, header, bol, p, q, file, body, f,
+         item, chunk, externc, k, cxx
+   static stop_chars, white, fchars
+   initial {
+      stop_chars := '/"\'#{};\n'
+      white := ' \t\r\n\f\v'
+      fchars := &letters ++ &digits ++ '._-/+~\\:'
+      }
+
+   # struct lines become records, each on a line of its own
+   stub := ""
+   if /inc then every k := 1 to *lines do
+      stub ||:= preproc_cstruct(lines, k, cline + k)
+   text := ""
+   every text ||:= !lines || "\n"
+   c := ""
+   depth := externc := 0
+   # C++ code: only functions with C linkage are bound
+   if find("extern \"C\"", text) then cxx := 1
+   start := bol := 1
+   header := ""
+   text ? while not pos(0) do {
+      if depth = 0 & \start then {
+         # skip space, comments and directives between declarations
+         repeat {
+            if p := tab(many(white)) then {
+               c ||:= p
+               if find("\n", p) then bol := 1
+               }
+            else if ="/*" then {
+               c ||:= "/*" || (tab(find("*/") + 2) | tab(0))
+               bol := &null
+               }
+            else if ="//" then
+               c ||:= "//" || tab(find("\n") | 0)
+            else if \bol & ="#" then
+               c ||:= "#" || preproc_cdirective()
+            else break
+            }
+         if pos(0) then break
+         p := &pos
+         if file := preproc_cfile(fchars) & tab(many(white)) | "" & ="{" then {
+            q := &pos
+            if body := tab(find("}")) & ="}" then {
+               preproc_cbare(file)
+               # old $C blocks put commas between declarations
+               ((tab(many(' \t')) | "") & =",")
+               # keep the line count of the C text
+               every find("\n", text[p:&pos]) do c ||:= "\n"
+               every item := preproc_csplit(body) do
+                  stub ||:= preproc_cdecl(file, item,
+                                          cline + 1 + preproc_clines(text[1:q]))
+               bol := &null
+               next
+               }
+            preproc_cerror("missing } after " || image(file),
+                           cline + 1 + preproc_clines(text[1:p]))
+            break
+            }
+         &pos := p
+         start := &null
+         header := ""
+         }
+      if not any(stop_chars) & chunk := tab(upto(stop_chars) | 0) then {
+         c ||:= chunk
+         if depth = 0 then header ||:= chunk
+         if upto(~white, chunk) then bol := &null
+         next
+         }
+      if pos(0) then break
+      if ="/*" then {
+         c ||:= "/*" || (tab(find("*/") + 2) | tab(0))
+         header ||:= " "
+         }
+      else if ="//" then {
+         c ||:= "//" || tab(find("\n") | 0)
+         header ||:= " "
+         }
+      else if any('"\'') then {
+         c ||:= (chunk := preproc_cliteral())
+         if depth = 0 then header ||:= chunk
+         bol := &null
+         }
+      else if \bol & ="#" then
+         c ||:= "#" || preproc_cdirective()
+      else case f := move(1) of {
+         "\n": { c ||:= f; bol := 1; if depth = 0 then header ||:= " " }
+         "{": {
+            # a C++ guard's extern "C" { holds declarations, not a body
+            if depth = 0 & preproc_csqueeze(header) == "extern \"C\"" then {
+               c ||:= f; externc +:= 1; start := 1; bol := &null
+               next
+               }
+            if depth = 0 & inc ~=== "h" &
+                  (/cxx | externc > 0 |
+                   match("extern \"C\"",
+                         preproc_csqueeze(preproc_cnoattr(header)))) then
+               stub ||:= preproc_cfunc(header,
+                                      cline + 1 + preproc_clines(text[1:&pos]))
+            c ||:= f; depth +:= 1; bol := &null
+            }
+         "}": {
+            c ||:= f; bol := &null
+            if depth = 0 & externc > 0 then externc -:= 1
+            if (depth -:= 1) <= 0 then { depth := 0; start := 1 }
+            }
+         ";": {
+            c ||:= f; bol := &null
+            if depth = 0 then {
+               # a header's prototypes, but not one that returns a
+               # pointer to a function
+               if inc === "h" & not (header ? (tab(upto('('))\1 & move(1) &
+                                               (tab(many(white)) | "") & ="*")) then
+                  stub ||:= preproc_cfunc(header,
+                                         cline + 1 + preproc_clines(text[1:&pos]))
+               start := 1
+               }
+            }
+         default: {
+            c ||:= f; bol := &null
+            if depth = 0 then header ||:= f
+            }
+         }
+      }
+
+   if inc === "h" then return stub
+   if upto(~white, c) then
+      put(preproc_ctext, "#line " || (cline + 1) || " " ||
+          preproc_cstring(preproc_filename) || "\n" || c)
+
+   if \inc then return stub
+   # Place the procedures at the $C line, then resume at the $Cend line.
+   preproc_print_filename := preproc_filename
+   preproc_print_line := preproc_line
+   return "#line " || (cline - 1) || " \"" || preproc_filename || "\"\n" ||
+          stub || "#line " || preproc_line || " \"" || preproc_filename || "\""
+end
+
+#
+# A struct line, such as
+#
+#    struct tm (tm_year, tm_mon, tm_mday) as date
+#
+# makes a record, here date(tm_year, tm_mon, tm_mday), that stands for the
+# C struct in the functions that take or return it, and blanks lines[k]
+# for the C compiler. A C function in the library, __uffi_struct_date,
+# reports where the fields are and what types they have, and a procedure
+# of the same name turns that into the layout that loadfunc prototypes
+# carry after a ";". The result is the Unicon text for the line.
+#
+procedure preproc_cstruct(lines, k, line)
+   local tag, rec, fields, f, names, imgs, seen, cfun, t, i, body
+   static white, idchars
+   initial {
+      white := ' \t\r\f\v'
+      idchars := &letters ++ &digits ++ '_'
+      }
+   fields := []
+   lines[k] ? {
+      tab(many(white))
+      (="struct" & tab(many(white)) & tag := tab(many(idchars)) &
+         any(&letters ++ '_', tag) & (tab(many(white)) | "") & ="(") | fail
+      repeat {
+         tab(many(white))
+         (put(fields, f := tab(many(idchars))) & any(&letters ++ '_', f)) | fail
+         tab(many(white))
+         if ="," then next
+         =")" | fail
+         break
+         }
+      tab(many(white))
+      if ="as" & tab(many(white)) then
+         (rec := tab(many(idchars)) & any(&letters ++ '_', rec)) | fail
+      tab(many(white))
+      =";"
+      tab(many(white))
+      pos(0) | fail
+      }
+   /rec := tag
+   lines[k] := ""
+   if \preproc_cstructs[tag] then {
+      preproc_cerror("a second struct line for struct " || tag, line)
+      return ""
+      }
+   preproc_cresword(rec, line, "; name it with \"as name\"", "the record") |
+      return ""
+   seen := set()
+   every f := !fields do {
+      preproc_cresword(f, line, "", "the field") | return ""
+      if member(seen, f) then {
+         preproc_cerror("struct " || tag || " lists " || f || " twice", line)
+         return ""
+         }
+      insert(seen, f)
+      }
+   cfun := "__uffi_struct_" || rec
+   preproc_cstructs[tag] := cfun
+
+   # the C: sizeof, alignment, then each field's offset, type and size
+   t := "#line " || line || " " || preproc_cstring(preproc_filename) ||
+      "\n#ifndef __UFFI_T\n#include <stddef.h>\n" ||
+      "#define __UFFI_T(T, f) _Generic(&((T *)0)->f, _Bool *: 1, " ||
+      "char *: 2, signed char *: 3, unsigned char *: 4, short *: 5, " ||
+      "unsigned short *: 6, int *: 7, unsigned int *: 8, long *: 9, " ||
+      "unsigned long *: 10, long long *: 11, unsigned long long *: 12, " ||
+      "float *: 13, double *: 14, char **: 15, const char **: 15, " ||
+      "void **: 16, const void **: 16, " ||
+      "char (*)[sizeof(((T *)0)->f)]: 17, default: 0)\n#endif\n" ||
+      "long " || cfun || "(int i)\n{\n   switch (i) {\n" ||
+      "   case 0: return (long)sizeof(struct " || tag || ");\n" ||
+      "   case 1: return (long)_Alignof(struct " || tag || ");\n"
+   every i := 1 to *fields do
+      t ||:= "   case " || (3 * i - 1) || ": return (long)offsetof(struct " ||
+         tag || ", " || fields[i] || ");\n" ||
+         "   case " || (3 * i) || ": return __UFFI_T(struct " || tag || ", " ||
+         fields[i] || ");\n" ||
+         "   case " || (3 * i + 1) || ": return (long)sizeof(((struct " ||
+         tag || " *)0)->" || fields[i] || ");\n"
+   put(preproc_cstructc, t || "   }\n   return -1;\n}\n")
+
+   names := imgs := ""
+   every f := !fields do {
+      names ||:= ", " || f
+      imgs ||:= ", " || image(f)
+      }
+   #
+   # The layout is worked out once, in an initial clause, so threads that
+   # load functions at once wait for it; a failed load is tried again on
+   # a later call, not twice in one.
+   #
+   body := "if f := loadfunc(" || image(preproc_clib) || ", " ||
+      image(cfun) || ", " || image("long " || cfun || "(int)") || ") then { " ||
+      "t := [\"void\", \"_Bool\", \"char\", \"signed char\", " ||
+      "\"unsigned char\", \"short\", \"unsigned short\", \"int\", " ||
+      "\"unsigned\", \"long\", \"unsigned long\", \"long long\", " ||
+      "\"unsigned long long\", \"float\", \"double\", \"char *\", " ||
+      "\"void *\"]; n := [" || imgs[3:0] || "]; " ||
+      "c := " || image("struct " || tag || (if rec ~== tag then " as " || rec else "")) ||
+      " || \" = \" || f(0) || \" \" || f(1) || \" {\"; " ||
+      "every i := 1 to *n do c ||:= (if i > 1 then \", \" else \" \") || " ||
+      "(if f(3 * i) = 17 then \"char \" || n[i] || \"[]\" else " ||
+      "t[f(3 * i) + 1] || \" \" || n[i]) || \" \" || f(3 * i - 1) || " ||
+      "\" \" || f(3 * i + 1); s := c || \" }\" }"
+   return "record " || rec || "(" || names[3:0] || ")\n" ||
+      "procedure " || cfun || "(); static s; local f, t, n, i, c, __t; " ||
+      "initial { __t := 1; " || body || " }; " ||
+      "if /__t & /s then { " || body || " }; return \\s; end\n"
+end
+
+#
+# $include "file.c" or "file.h": a .c file is read as if it were the C of
+# a $C block, so each non-static function in it becomes a procedure. A .h
+# file defines its constants (see preproc_cconsts), and when the .c file
+# of the same name is beside it, gives a procedure for each prototype in
+# it and builds the .c file into the library. The file is looked for
+# beside the source file, then where $include looks, and a header also
+# where the C compiler looks for headers.
+#
+procedure preproc_cinclude(name)
+   local path, f, lines, ext, cfile, save, stub, line, nconsts, sys
+   ext := map(name[-2:0])
+   every path := (if any('/\\', name) | name[2] == ":" then name
+                  else (\preproc_dir | "") || name) |
+                 name | (!lpaths_get() || "/" || name) do
+      if f := preproc_open(path) then break
+   if /f & ext == ".h" & not any('/\\', name) then
+      every path := preproc_cincdirs() || "/" || name do
+         if f := preproc_open(path) then {
+            sys := 1
+            break
+            }
+   if /f then {
+      preproc_error("cannot open " || image(name))
+      return ""
+      }
+   lines := []
+   while put(lines, read(f))
+   close(f)
+   if /sys then put(\preproc_deps, path)
+   if ext == ".h" & preproc_regular(path[1:-2] || ".c") then
+      put(\preproc_deps, path[1:-2] || ".c")
+   path := preproc_cabs(path)
+   save := preproc_filename
+   preproc_filename := path
+   stub := ""
+   if ext == ".h" then {
+      nconsts := preproc_cconsts(lines)
+      cfile := path[1:-2] || ".c"
+      if preproc_regular(cfile) then {
+         stub := preproc_cblock(lines, 0, "h")
+         insert(preproc_cfiles, cfile)
+         if stub == "" & nconsts = 0 then {
+            preproc_filename := save
+            preproc_error("no function prototypes or constants in " ||
+                          image(name))
+            return ""
+            }
+         }
+      else if nconsts = 0 then {
+         preproc_filename := save
+         preproc_error("no constants in " || image(name) || " and no " ||
+                       image(cfile[*preproc_dirname(cfile)+1:0]) ||
+                       " beside it")
+         return ""
+         }
+      }
+   else {
+      stub := preproc_cblock(lines, 0, "c")
+      put(preproc_cdirs, ("" ~== preproc_dirname(path)) | ".")
+      }
+   preproc_filename := save
+   preproc_print_filename := preproc_filename
+   preproc_print_line := preproc_line
+   line := preproc_line
+   return "#line " || (line - 1) || " \"" || preproc_filename || "\"\n" ||
+          stub || "#line " || line || " \"" || preproc_filename || "\""
+end
+
+# Directories where the C compiler looks for headers.
+procedure preproc_cincdirs()
+   local sep, v, d
+   sep := if &features == "MS Windows NT" then ';' else ':'
+   every v := getenv("CPATH" | "C_INCLUDE_PATH") do
+      every d := preproc_pathsplit(v, sep) do
+         if *d > 0 then suspend d
+   suspend getenv("HOMEBREW_PREFIX") || "/include"
+   suspend "/usr/local/include" | "/usr/include" | "/opt/homebrew/include" |
+      "/opt/local/include"
+end
+
+# The parts of s between the characters in sep.
+procedure preproc_pathsplit(s, sep)
+   local parts
+   parts := []
+   s ? {
+      while put(parts, tab(upto(sep))) do move(1)
+      put(parts, tab(0))
+      }
+   suspend !parts
+end
+
+#
+# Define the constants of a C header for the rest of the source file:
+# each #define whose value is one literal or an earlier constant, and
+# each enum member whose value is a literal, an earlier constant or one
+# more than the member before it. Anything inside #if, #ifdef or
+# #ifndef is left out, except the header's include guard. A name the
+# program has already defined keeps its own value. Gives the number of
+# constants found.
+#
+procedure preproc_cconsts(lines)
+   local text, known, top, frames, f, word, name, value, n, guard, line, item
+   text := preproc_cnocomments(lines)
+   known := table()
+   top := ""
+   frames := []
+   guard := &null
+   text ? while line := tab(upto('\n') | 0) do {
+      line ? {
+         tab(many(' \t'))
+         if ="#" then {
+            tab(many(' \t'))
+            word := tab(many(&letters)) | ""
+            tab(many(' \t'))
+            if not (word == ("ifndef" | "define")) then guard := 0
+            case word of {
+               "if" | "ifdef" | "elif" | "else" : {
+                  if word == ("if" | "ifdef") then push(frames, "if")
+                  else if frames[1] === "guard" then frames[1] := "if"
+                  }
+               "ifndef": push(frames,
+                              (/guard & *frames = 0 & ["ifndef",
+                                 tab(many(&letters ++ &digits ++ '_'))]) |
+                              "if")
+               "endif": pop(frames)
+               "undef": {
+                  if preproc_cdepth(frames) = 0 &
+                        name := tab(many(&letters ++ &digits ++ '_')) &
+                        member(known, name) then {
+                     # the program's own $define stays
+                     if preproc_sym_table[name] === known[name] then
+                        delete(preproc_sym_table, name)
+                     delete(known, name)
+                     }
+                  }
+               "define": {
+                  if name := tab(many(&letters ++ &digits ++ '_')) then {
+                     if type(f := frames[1]) == "list" & *frames = 1 &
+                           f[2] == name then {
+                        frames[1] := "guard"
+                        guard := 1
+                        }
+                     else {
+                        guard := 0
+                        if preproc_cdepth(frames) = 0 & not any('(') then
+                           preproc_cconst(known, name,
+                                          preproc_cvalue(tab(0), known))
+                        }
+                     }
+                  }
+               }
+            }
+         else if preproc_cdepth(frames) = 0 then top ||:= tab(0) || "\n"
+         }
+      move(1) | break
+      }
+   top ? while tab(find("enum")) do {
+      if &pos > 1 & any(&letters ++ &digits ++ '_', &subject[&pos-1]) then {
+         move(4); next
+         }
+      move(4)
+      any(&letters ++ &digits ++ '_') & next
+      tab(many(' \t\n'))
+      tab(many(&letters ++ &digits ++ '_'))
+      tab(many(' \t\n'))
+      ="{" | next
+      n := 0
+      (tab(find("}")) | break) ? while item := tab(upto(',') | 0) do {
+         item := trim(item, ' \t\n', 0)
+         if *item > 0 then {
+            if item ? (name := tab(many(&letters ++ &digits ++ '_')) &
+                       tab(many(' \t\n')) | "" & pos(0)) then {
+               if \n then {
+                  preproc_cconst(known, name, string(n))
+                  n +:= 1
+                  }
+               }
+            else if item ? (name := tab(many(&letters ++ &digits ++ '_')) &
+                            tab(many(' \t\n')) | "" & ="=" &
+                            value := preproc_cvalue(tab(0), known) &
+                            n := preproc_cnum(value)) then {
+               preproc_cconst(known, name, value)
+               n +:= 1
+               }
+            else n := &null
+            }
+         move(1) | break
+         }
+      }
+   return *known
+end
+
+# Number of #if frames that count, the include guard aside.
+procedure preproc_cdepth(frames)
+   local n, f
+   n := 0
+   every f := !frames do if f ~=== "guard" then n +:= 1
+   return n
+end
+
+# Note a header constant and define it unless the program has.
+procedure preproc_cconst(known, name, value)
+   if preproc_creserved(name) then return
+   # a later definition replaces the header's earlier one, but not the
+   # program's own $define
+   if not preproc_defined(name) |
+         (member(known, name) & preproc_sym_table[name] === known[name]) then
+      preproc_sym_table[name] := value
+   known[name] := value
+end
+
+# The integer that a constant's Unicon text stands for.
+procedure preproc_cnum(value)
+   return integer(value ? (="(" & tab(-1)) | value)
+end
+
+#
+# The Unicon text for a C constant value: one integer, real, string or
+# character literal, maybe signed or in parentheses, or a constant from
+# known. Fails for anything else.
+#
+procedure preproc_cvalue(v, known)
+   local sign, d, r
+   v := trim(v, ' \t\r', 0)
+   while v[1] == "(" & v[-1] == ")" do v := trim(v[2:-1], ' \t', 0)
+   if *v = 0 then fail
+   if v[1] == "\"" then
+      return v ? (preproc_cliteral() == v & preproc_cstrlit(v))
+   if v[1] == "'" then
+      return v ? (preproc_cliteral() == v & string(preproc_cchar(v)))
+   if \known[v] then return known[v]
+   sign := ""
+   if any('-+', v) then {
+      if v[1] == "-" then sign := "-"
+      v := trim(v[2:0], ' \t', 1)
+      }
+   if not any(&digits ++ '.', v) then fail
+   v ? {
+      if =("0x" | "0X") & d := tab(many(&digits ++ 'abcdefABCDEF')) &
+            tab(many('uUlL')) | "" & pos(0) then
+         r := integer("16r" || d)
+      else if =("0b" | "0B") & d := tab(many('01')) &
+            tab(many('uUlL')) | "" & pos(0) then
+         r := integer("2r" || d)
+      else if d := tab(many(&digits)) & tab(many('uUlL')) | "" & pos(0) then
+         r := integer(if d[1] == "0" & *d > 1 then "8r" || d else d)
+      else if d := tab(many(&digits ++ '.eE+-')) & upto('.eE', d) &
+            tab(any('fFlL')) | "" & pos(0) then
+         r := real(if d[1] == "." then "0" || d else d)
+      }
+   r := string(\r) | fail
+   return if sign == "-" then "(-" || r || ")" else r
+end
+
+# A C string literal as a Unicon string literal.
+procedure preproc_cstrlit(v)
+   local r
+   r := ""
+   v ? {
+      while r ||:= tab(find("\\")) do {
+         move(1)
+         r ||:= case move(1) of {
+            "a": "\\007"
+            "?": "?"
+            default: "\\" || &subject[&pos-1]
+            }
+         }
+      r ||:= tab(0)
+      }
+   return r
+end
+
+# The value of a C character literal of one character or one simple
+# escape.
+procedure preproc_cchar(v)
+   v ? {
+      ="'"
+      if ="\\" then
+         return case move(1) of {
+            "n": 10; "t": 9; "r": 13; "0": 0; "a": 7; "b": 8; "f": 12
+            "v": 11; "\\": 92; "'": 39; "\"": 34
+            }
+      return 1(ord(move(1)), ="'", pos(0))
+      }
+end
+
+# The lines of a C file as one string, comments removed and continued
+# lines joined.
+procedure preproc_cnocomments(lines)
+   local s, r
+   s := ""
+   every s ||:= !lines || "\n"
+   r := ""
+   s ? {
+      while r ||:= tab(upto('/"\'\\')) do {
+         if ="/*" then {
+            tab(find("*/") + 2 | 0)
+            r ||:= " "
+            }
+         else if ="//" then tab(upto('\n') | 0)
+         else if ="\\\n" then r ||:= " "
+         else if any('"\'') then r ||:= preproc_cliteral()
+         else r ||:= move(1)
+         }
+      r ||:= tab(0)
+      }
+   return r
+end
+
+# path as an absolute file name, for the C compiler that runs elsewhere.
+procedure preproc_cabs(path)
+   if any('/\\', path) | path[2] == ":" then return path
+   return (chdir() || "/" || path) | path
+end
+
+# Number of newlines in s.
+procedure preproc_clines(s)
+   local n
+   n := 0
+   s ? while tab(find("\n")) & move(1) do n +:= 1
+   return n
+end
+
+# A C string with s in it, for a #line directive.
+procedure preproc_cstring(s)
+   local r
+   r := "\""
+   s ? {
+      while r ||:= tab(upto('\\"')) do r ||:= "\\" || move(1)
+      r ||:= tab(0)
+      }
+   return r || "\""
+end
+
+#
+# Report an error in a $C block at the given line.
+#
+procedure preproc_cerror(msg, line)
+   local save
+   save := preproc_line
+   preproc_line := line
+   preproc_error(msg)
+   preproc_line := save
+end
+
+# The rest of a preprocessor line in C, after the #.
+procedure preproc_cdirective()
+   local s
+   s := ""
+   repeat {
+      s ||:= tab(find("\n") | 0)
+      if s[-1] == "\\" & ="\n" then s ||:= "\n"
+      else return s
+      }
+end
+
+# A C string or character literal.
+procedure preproc_cliteral()
+   local q, s
+   q := move(1)
+   s := q
+   repeat {
+      s ||:= tab(upto(q ++ '\\\n') | 0)
+      if pos(0) | any('\n') then return s
+      if s ||:= ="\\" then s ||:= move(1) | ""
+      else return s || move(1)
+      }
+end
+
+# A library file name before {, as a word with a . or / in it, or quoted.
+procedure preproc_cfile(fchars)
+   local f
+   if ="\"" then {
+      f := tab(upto('"\n')) & ="\"" & *f > 0 & return f
+      fail
+      }
+   f := tab(many(fchars)) & upto('./', f) & return f
+end
+
+# Note a bare library name, one with no directory and no suffix such as
+# "z" or "glib-2.0", so that the C in the file is linked against it.
+procedure preproc_cbare(file)
+   local m, sfx
+   upto('/\\:', file) & fail
+   m := map(file)
+   find(".so.", m) & fail
+   every sfx := ".so" | ".dylib" | ".dll" | ".o" | ".c" | ".obj" | ".a" do
+      if m[-*sfx:0] == sfx then fail
+   file == ("c" | "m") & fail
+   insert(preproc_clibs, file)
+end
+
+# The comma-separated entries of a declaration, outside parentheses.
+procedure preproc_csplit(body)
+   local depth, item, c
+   depth := 0
+   item := ""
+   body ? {
+      # comments may sit between entries
+      while c := move(1) do {
+         if c == "/" & ="*" then { tab(find("*/") + 2 | 0); item ||:= " "; next }
+         if c == "/" & ="/" then { tab(find("\n") | 0); next }
+         case c of {
+            "(": depth +:= 1
+            ")": depth -:= 1
+            ",": if depth = 0 then {
+                    suspend item
+                    item := ""
+                    next
+                    }
+            }
+         item ||:= c
+         }
+      }
+   suspend item
+end
+
+# Squeeze runs of white space to one space and trim the ends.
+procedure preproc_csqueeze(s)
+   local r
+   static white
+   initial white := ' \t\r\n\f\v'
+   r := ""
+   s ? {
+      tab(many(white))
+      while r ||:= tab(upto(white)) do {
+         tab(many(white))
+         if not pos(0) then r ||:= " "
+         }
+      r ||:= tab(0)
+      }
+   return r
+end
+
+# The name of the function in a prototype: the identifier before the (.
+# A function that returns a pointer to a function has none we can bind.
+procedure preproc_cname(proto)
+   local pre, name
+   static idchars
+   initial idchars := &letters ++ &digits ++ '_'
+   pre := trim(proto[1:upto('(', proto)]) | fail
+   proto[*pre + 1:0] ? (tab(many(' \t')) | "", ="(", tab(many(' \t')) | "",
+                        not any('*')) | fail
+   pre ? {
+      while tab(upto(idchars)) do name := tab(many(idchars))
+      pos(0) | fail
+      }
+   any(&letters ++ '_', \name) | fail
+   return name
+end
+
+# A prototype without its __attribute__((...)) and __declspec(...) parts.
+procedure preproc_cnoattr(s)
+   local r, depth, c
+   r := ""
+   s ? {
+      while r ||:= tab(find("__attribute__" | "__declspec")) do {
+         tab(many(&letters ++ '_'))
+         tab(many(' \t'))
+         if any('(') then {
+            depth := 0
+            while c := move(1) do {
+               if c == "(" then depth +:= 1
+               else if c == ")" & (depth -:= 1) = 0 then break
+               }
+            }
+         }
+      r ||:= tab(0)
+      }
+   return preproc_csqueeze(r)
+end
+
+# Fail, with an error, if a C function's name (or what names) is a Unicon
+# reserved word.
+procedure preproc_cresword(cname, line, hint, what)
+   if preproc_creserved(cname) then {
+      /what := "the C function"
+      preproc_cerror(what || " " || cname ||
+                     " has the name of a Unicon reserved word" || hint, line)
+      fail
+      }
+   return
+end
+
+# Succeed if name is a Unicon reserved word.
+procedure preproc_creserved(name)
+   static reserved
+   initial reserved := set("abstract", "break", "by", "case", "class",
+      "create", "critical", "default", "do", "else", "end", "every", "fail",
+      "global", "if", "import", "initial", "initially", "invocable", "link",
+      "local", "method", "next", "not", "of", "package", "procedure",
+      "record", "repeat", "return", "static", "suspend", "then", "thread",
+      "to", "until", "while")
+   return member(reserved, name)
+end
+
+# The procedure for one declared library function.
+procedure preproc_cdecl(file, item, line)
+   local proto, rest, uname, cname, k
+   item := preproc_cnoattr(item)
+   if *item = 0 then return ""
+   # An object or C file is built into the C library of this source file.
+   # A relative name is beside the source file, or else in the current
+   # directory, where an out-of-tree build makes its object files.
+   if map(file) ? (tab(-2 | -4) & (=".o" | =".c" | =".obj") & pos(0)) then {
+      if not (any('/\\', file) | file[2] == ":") then
+         file := (stat(\preproc_dir || file) & preproc_dir || file) | file
+      insert(preproc_cfiles, file)
+      file := preproc_clib
+      }
+   every k := upto(')', item)
+   if /k then {
+      preproc_cerror("expected a C prototype: " || item, line)
+      return ""
+      }
+   proto := item[1:k+1]
+   rest := preproc_csqueeze(item[k+1:0])
+   cname := preproc_cname(proto) | {
+      preproc_cerror("expected a C prototype: " || item, line)
+      return ""
+      }
+   uname := cname
+   if *rest > 0 then
+      rest ? {
+         if ="as " & uname := tab(many(&letters ++ &digits ++ '_')) &
+            any(&letters ++ '_', uname) & pos(0) then &null
+         else {
+            preproc_cerror("expected \"as name\" after " || proto, line)
+            return ""
+            }
+         }
+   preproc_cresword(uname, line, "; give it another with \"as name\"") |
+      return ""
+   return preproc_cproc(uname, file, cname, proto)
+end
+
+#
+# The procedure for a C function defined in the block, if the header
+# before its { is one that should be bound.
+#
+procedure preproc_cfunc(header, line)
+   local h, name, params, words, w, key, p
+   static defined
+   initial defined := table()
+   h := preproc_cnoattr(header)
+   # C++ linkage on the definition itself: extern "C" int f(...)
+   h ? if (tab(many(' \t\r\n\f\v')) | "") & ="extern" &
+           (tab(many(' \t\r\n\f\v')) | "") & ="\"C\"" then
+      h := tab(0)
+   h[-1] == ")" | return ""
+   name := preproc_cname(h) | return ""
+   words := h[1:upto('(', h)]
+   if upto('=', words) then return ""
+   every w := preproc_cwords(words) do
+      if w == ("static" | "typedef") then return ""
+   # a static function is not bound, so its name can be anything
+   preproc_cresword(name, line, "; make it static and call it from another") |
+      return ""
+   # the definition's own storage words are not part of the prototype
+   h := preproc_cdrop(h, ["extern", "inline", "__inline", "__inline__"])
+   # the same function in each branch of #if ... #else is bound once
+   key := preproc_clib || "\0" || name
+   if p := \defined[key] then {
+      if p == preproc_csqueeze(h) then return ""
+      preproc_cerror("the C function " || name ||
+                     " is declared twice with different parameters", line)
+      return ""
+      }
+   defined[key] := preproc_csqueeze(h)
+   params := ""
+   every w := !h[upto('(', h) + 1:-1] do
+      if w ~== " " then params ||:= w
+   if (params == "UARGS") | preproc_cconvention(params) then {
+      preproc_cconv := 1
+      return preproc_cproc(name, preproc_clib, name)
+      }
+   return preproc_cproc(name, preproc_clib, name, h)
+end
+
+#
+# Whether params, with its blanks removed, are the loadfunc convention's
+# (int argc, descriptor argv[]), (int argc, descriptor *argv) or
+# (int argc, dptr argv).
+#
+procedure preproc_cconvention(params)
+   static idchars
+   initial idchars := &letters ++ &digits ++ '_'
+   params ? {
+      ="int" & tab(many(idchars)) & ="," | fail
+      if ="dptr" then return tab(many(idchars)) & pos(0)
+      (="descriptor" | ="structdescrip") | fail
+      if ="*" then return tab(many(idchars)) & pos(0)
+      return tab(many(idchars)) & ="[]" & pos(0)
+      }
+end
+
+# The identifiers in s.
+procedure preproc_cwords(s)
+   local w
+   static idchars
+   initial idchars := &letters ++ &digits ++ '_'
+   s ? while tab(upto(idchars)) do {
+      w := tab(many(idchars))
+      suspend w
+      }
+end
+
+# Remove the words in list L from a prototype's leading words.
+procedure preproc_cdrop(h, L)
+   local w, k, pre, rest
+   k := upto('(', h)
+   pre := " " || h[1:k] || " "
+   rest := h[k:0]
+   every w := !L do
+      while pre ?:= (tab(find(" " || w || " ")) || " " || (move(*w + 2) & tab(0)))
+   return preproc_csqueeze(pre) || rest
+end
+
+# One procedure that binds a C function through loadfunc on its first call.
+# Under error conversion a failed loadfunc fails the call, and the next
+# call tries again, so each call reports the error.
+procedure preproc_cproc(uname, file, cname, proto)
+   local p, w, prev, seen, load
+   # a prototype that names a struct with a struct line carries its layout
+   if p := image(\proto) then {
+      seen := set()
+      every w := preproc_cwords(proto) do {
+         if prev === "struct" & not member(seen, w) &
+            p ||:= " || \"; \" || " || \preproc_cstructs[w] || "()" then
+            insert(seen, w)
+         prev := w
+         }
+      }
+   #
+   # Load the function once, in an initial clause, so threads that make
+   # the first call at once wait for one load; a failed load is tried
+   # again on a later call, not twice in one.
+   #
+   load := "loadfunc(" || image(file) || ", " || image(cname) ||
+      ((", " || \p) | "") || ")"
+   return "procedure " || uname || "(__a[]); static __f; local __t; " ||
+      "initial { __t := 1; __f := " || load || " }; " ||
+      "if /__t then /__f := " || load || "; return (\\__f | fail) ! __a; end\n"
 end

@@ -1,0 +1,41 @@
+$C
+#include <ctype.h>
+#include <stdint.h>
+#include <string.h>
+
+"m" { double cbrt(double), double hypot(double x, double y) as dist }
+
+static int vowel(int c) { return strchr("aeiou", tolower(c)) != NULL; }
+
+/* a C function: bound by its own header */
+int vowels(const char *s)
+{
+   int n = 0;
+   for (; *s; s++) n += vowel(*s);
+   return n;
+}
+
+/* an array parameter: C writes into the Unicon array */
+void squares(int32_t v[], int n)
+{
+   int i;
+   for (i = 0; i < n; i++) v[i] = i * i;
+}
+
+/* the loadfunc convention: C that works on Unicon values */
+int count(int argc, descriptor argv[])
+{
+   RetInteger(argc);
+}
+$Cend
+
+procedure main()
+   local a
+   write(cbrt(27.0), " ", dist(3, 4))
+   write(vowels("Unicon calls C"))
+   a := array(6, 0, "int32_t")
+   squares(a, *a)
+   every writes(" ", !a)
+   write()
+   write(count(1, "two", 3.0))
+end

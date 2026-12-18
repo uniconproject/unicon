@@ -407,11 +407,14 @@ logarithms, 2.7182818...
 
 \noindent
 \texttt{\&errno} is the platform-specific error code for the previous
-failed system call, if there was one. The two error keywords stay in
+failed system call, if there was one. After a call through a C
+prototype (see \texttt{loadfunc()}), it is the value that the C
+function left in \texttt{errno}, or 0. The two error keywords stay in
 step with \texttt{\&errortext}: a run-time error, or a function that
 fails with its own message, sets \texttt{\&errno} to 0, and after a
-failed system call \texttt{\&errornumber} and \texttt{\&errorvalue}
-fail.
+failed system call, or a C call that leaves a nonzero
+\texttt{errno}, \texttt{\&errortext} is the system's message and
+\texttt{\&errornumber} and \texttt{\&errorvalue} fail.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -1900,6 +1903,34 @@ argument number \texttt{i} within co-expression \texttt{C}.
 
 \bigskip
 \hrule\vspace{0.1cm}
+\index{array}
+\noindent
+{\bf array(i, x, s:\&null) : list } \hfill {\bf create array}
+
+\noindent
+\index{array()}\texttt{array(i,x)} creates a list of \texttt{i}
+copies of the integer or real \texttt{x}, stored as one block of words
+or of doubles. It works like a list until a value of another type is
+stored in it or it changes size, when it turns into an ordinary list.
+\texttt{array(i,x,s)} gives the elements the C type named by the
+string \texttt{s}, such as \texttt{"uint8\_t"}, \texttt{"int16\_t"},
+\texttt{"unsigned short"}, \texttt{"float"} or \texttt{"double"}: each
+element takes that type's size, reads as an integer or real, and a
+value that is not a number of that type or does not fit in it is
+run-time error 101 (102 for \texttt{float} and \texttt{double}). Such an
+array never turns into a list: \texttt{put()}, \texttt{push()} and the
+other functions that change its size are error 220. Its sections and
+copies keep its type; \texttt{|||}, \texttt{repl()}, \texttt{sort()} and
+the like give ordinary lists. A type that is not a C number type is
+error 205. Arrays go to C functions bound by \texttt{loadfunc()} in
+place when their element type matches the parameter's. Every array
+that \texttt{array()} makes is kept outside the block region from the
+start and never moves, so C code may keep a pointer to its elements;
+arrays made by \texttt{list(n, 0)} and other ways stay in the block
+region and are copied when C gets them.
+
+\bigskip
+\hrule\vspace{0.1cm}
 \index{asin}
 \noindent
 {\bf asin(real) : real } \hfill {\bf arc sine}
@@ -2706,14 +2737,92 @@ region sizes.
 \bigskip\hrule\vspace{0.1cm}
 \index{loadfunc}
 \noindent
-{\bf loadfunc(s, s) : procedure } \hfill {\bf load C function}
+{\bf loadfunc(s, s, s:\&null) : procedure } \hfill {\bf load C function}
 
 \noindent
 \index{load!C function}\texttt{loadfunc(filename,funcname)} dynamically
 loads a compiled C function from the object library file given by
 \texttt{filename}. \texttt{funcname} must be a specially written
 interface function that handles Icon data representations and calling
-conventions.
+conventions. While it runs, other threads cannot collect garbage, unless
+it brackets a stretch that uses no Unicon value, such as a long wait,
+with the \texttt{icall.h} macros \texttt{LeaveRuntime()} and
+\texttt{EnterRuntime()}. A \texttt{filename} with no directory is also looked for
+in the directory of the running program. A bare name, with no
+directory and no suffix, names a system library: \texttt{"m"} finds
+\texttt{libm.so} or else the newest \texttt{libm.so.}\textit{N} in
+the library directories, \texttt{libm.dylib} or the newest
+\texttt{libm.}\textit{N}\texttt{.dylib} on macOS (Homebrew's and
+MacPorts' directories included), or \texttt{m.dll},
+\texttt{libm.dll} or the newest \texttt{libm-}\textit{N}\texttt{.dll}
+or \texttt{m}\textit{N}\texttt{.dll} along the \texttt{PATH} on
+Windows, where \texttt{"z"} is also \texttt{zlib1.dll} and
+\texttt{"c"} and \texttt{"m"} are the C runtime. On Haiku
+\texttt{"c"}, \texttt{"m"} and \texttt{"pthread"} find
+\texttt{libroot.so}. A bare name may have dots, as in
+\texttt{"glib-2.0"}.
+
+\index{foreign function interface}\texttt{loadfunc(filename,funcname,prototype)}
+loads any C function, given its C \texttt{prototype}, such as
+\texttt{"double hypot(double, double)"}, and returns a procedure that
+converts its arguments to C, calls the function through libffi and
+converts the result back. Parameter names and the function's own name
+in the prototype are optional. Integer types of any width convert to
+and from integers (error 101 out of range; \texttt{\_Bool} takes 0 and
+1); \texttt{float} and \texttt{double} to and from reals (error 102 for
+a value too big for a \texttt{float}); \texttt{char *} to and from strings
+(a NULL result fails); a pointer to a numeric type, or an array of one,
+takes a list or an array, which is passed in place where the element type
+matches and copied in and back otherwise (\texttt{const} skips the
+copy back); any other pointer is an external value tagged with its
+type, and \&null passes NULL (a NULL result fails). Missing arguments
+are \&null and extra ones are ignored. A prototype that cannot be used
+is error 205, and \&errortext says why. After each call, \&errno is
+what the function left in C's \texttt{errno}, or 0 if it left none. Other threads
+run and collect garbage during the call; arrays outside the block
+region (see \texttt{array()}) are passed in place and cannot become
+lists until the call returns, and other arrays get a copy. A prototype
+may end with \texttt{...}, as in \texttt{"int printf(const char *,
+...)"}; each argument after the parameters gets its C type from its
+value: an integer is an \texttt{int} if it fits and a \texttt{long
+long} otherwise, a real a \texttt{double}, a string a \texttt{char *},
+and \&null or an external value a pointer (anything else is error
+123). A list \texttt{[type, value]} passes the value as the C type it
+names instead, as in \texttt{["long", 5]}, \texttt{["float", 0.5]},
+\texttt{["struct tm *", p]} or \texttt{["int *", A]}, with C's own
+promotions: a \texttt{float} goes as a \texttt{double}, and an integer
+narrower than \texttt{int} as an \texttt{int}. The type may be a number
+type, \texttt{char *}, a pointer, or a pointer to numbers, which takes
+an array or a list as such a parameter does; any other is error 205.
+A structure, or a pointer to one, is a record when the prototype
+is followed by the structure's layout, as in \texttt{"double norm(struct
+point); struct point = 16 8 \{double x 0 8, double y 8 8\}"}: its size
+and alignment, then each field's type, name, offset and size. A \$C
+block writes the layout from the C header (see \$C). The argument is a
+record named for the structure, or for the name after \texttt{as} in
+\texttt{struct point as pt = ...} (error 107 otherwise); fields are
+matched by name, \&null fields and fields the layout leaves out are 0,
+and a pointer argument is copied back after the call unless it is
+\texttt{const}. A structure result, or a pointer result (a NULL result
+fails), is a new record of the program's record type of that name, or
+one made for it. A structure passed by value must list every field. A
+parameter that is a pointer to a function, as in \texttt{"void
+qsort(int[], size\_t, size\_t, int (*cmp)(const int *, const int
+*))"}, takes a procedure (or \&null, or an external value; error 106
+otherwise), which C may call until the call returns, on the calling
+thread only: C's arguments convert as results do, a pointer to a
+number is that number, a structure pointer is a record whose fields are
+written back, and the procedure's result converts as an argument; a
+procedure that fails where C wants a result, or that C calls from
+another thread, is error 205 when the call returns. A prototype cannot
+take a pointer to a pointer filled in by C; a little C in a \$C block
+can wrap such a function. A \texttt{char *} result is copied up to its first NUL
+byte and the pointer is forgotten. A function whose result the caller
+must free is declared to return \texttt{void *}; a C function
+\texttt{char *cstr(void *p) \{ return p; \}} in a \$C block reads its
+text, and the library's \texttt{free()} releases it. This form is
+available when \texttt{\&features} includes
+\texttt{"foreign function interface"}.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{localnames}
@@ -5014,6 +5123,21 @@ replaced by the \textit{text} within the current file. Note that
 \index{include}The named file is inserted into the compilation in place
 of the \$include line.
 
+A file whose name ends in \texttt{.c} or \texttt{.h} is C, not Unicon
+source. A \texttt{.c} file is read as if it were the C of a \$C
+block: each function in it that is not \texttt{static} becomes a
+procedure. A \texttt{.h} file defines its constants: each
+\texttt{\#define} whose value is one literal or an earlier constant,
+and each \texttt{enum} member, as if by \$define, unless the program
+has already defined the name. Anything under \texttt{\#if},
+\texttt{\#ifdef} or \texttt{\#ifndef}, other than the header's include
+guard, is left out, and so are expressions, casts and macros with
+arguments. When the \texttt{.c} file of the same name is beside the
+header, each function prototype in the header also becomes a procedure
+and the \texttt{.c} file is built into the library. A C file is looked
+for beside the source file, then where \$include looks, and a header
+also where the C compiler looks for headers.
+
 \bigskip\hrule\vspace{0.1cm}
 \noindent
 {\bf \$ifdef symbol } \hfill {\bf conditional compilation}
@@ -5048,6 +5172,57 @@ supplied text as a message.
 The subsequent lines of code are treated by the compiler as commencing
 from line \textit{number} in the file \textit{filename} or the current
 file if no filename is given.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
+{\bf \$C } \hfill {\bf C functions}
+\linebreak
+{\textbf \$Cend } \hfill {\bf end of C functions}
+
+\noindent
+\index{C functions}The lines up to \$Cend declare C functions to call
+from Unicon, through the three-argument form of \texttt{loadfunc()}.
+Each one becomes a procedure that loads its function on its first
+call. A line such as
+
+\iconcode{
+./mylib.so \{ int add(int, int), double scale(double *v, int n) as sc \}
+}%iconcode
+
+\noindent
+declares functions in a shared library; \texttt{as} gives the
+procedure another name. A bare library name is quoted, as in
+\texttt{"m" \{ double cbrt(double) \}}. The rest of the block is C source: each
+function in it that is not \texttt{static} becomes a procedure too. A
+function written as \texttt{int f(int argc, descriptor argv[])} gets
+the Unicon values themselves, as for the two-argument
+\texttt{loadfunc()}, and its C sees \texttt{icall.h}. A declaration may
+also name a \texttt{.c} or \texttt{.o} file. The translator compiles a
+source file's C, with the C compiler named by the environment variable
+\texttt{CC} or else the one that built Unicon, into a library named
+after the source file (\texttt{prog.icn} gives \texttt{prog-c.so}, or
+\texttt{prog-c.dll} on Windows) in the directory of the program.
+An \texttt{\#include "file"} in the C finds files beside the source
+file. The C is linked against each library that the file's \$C blocks
+name by a bare name, so \texttt{"z" \{\}} with no declarations lets
+the C call zlib; that library's development files (its header and the
+unversioned \texttt{libz.so}) must be installed. A C function named
+after a Unicon reserved word, such as \texttt{next}, needs \texttt{as}
+or must be \texttt{static}. A line of its own such as
+
+\iconcode{
+struct tm (tm\_year, tm\_mon, tm\_mday) as date
+}%iconcode
+
+\noindent
+declares the record \texttt{date(tm\_year, tm\_mon, tm\_mday)} for
+\texttt{struct tm}, without \texttt{as} a record named \texttt{tm}; the
+C compiler reports where the fields are, so every function in the
+source file after the line that takes or returns the structure, or a
+pointer to it, takes and returns such records (see
+\texttt{loadfunc()}). The structure must be defined in the block or a
+header it includes. The examples in \texttt{uni/cint} show
+each of these forms.
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
@@ -5102,6 +5277,7 @@ platforms. These symbols include:
 \_DYNAMIC\_LOADING\ \ \ \ dynamic loading\\
 \_EVENT\_MONITOR\ \ \ \ event monitoring\\
 \_EXTERNAL\_FUNCTIONS\ \ external functions\\
+\_FFI\ \ \ \ \ \ \ \ \ \ \ \ foreign function interface\\
 \_KEYBOARD\_FUNCTIONS\ \ \index{keyboard}keyboard functions\\
 \_LARGE\_INTEGERS\ \ \ \ large integers\\
 \_MULTITASKING\ \ \ \ \ \ multiple programs\\
@@ -5258,6 +5434,7 @@ length\\
 216 \ \ \ \ \ \ \ external function not found\\
 217 \ \ \ \ \ \ \ unsafe inter-program variable assignment\\
 218 \ \ \ \ \ \ \ invalid file name\\
+220 \ \ \ \ \ \ \ array in use by C or typed array cannot become a list\\
 301 \ \ \ \ \ \ \ evaluation stack overflow\\
 302 \ \ \ \ \ \ \ memory violation\\
 303 \ \ \ \ \ \ \ inadequate space for evaluation stack\\

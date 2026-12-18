@@ -168,6 +168,11 @@ operator{1} ||| lconcat(x, y)
       register struct b_lelem *lp1;
       word size1, size2, size3;
 
+#ifdef Arrays
+      if (arr_native(&x) == RunError || arr_native(&y) == RunError)
+         runerr(0);
+#endif                                  /* Arrays */
+
       /*
        * Get the size of both lists.
        */

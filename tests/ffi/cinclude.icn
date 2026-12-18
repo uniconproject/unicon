@@ -1,0 +1,33 @@
+#
+# $include of a .c file reads it as the C of a $C block; a .h file
+# defines its constants and binds its prototypes when the .c file of
+# the same name is beside it, which is then built too.
+#
+$define CCONST_MINE 2
+$include "ccode.c"
+$include "cpart.h"
+$include "cconst.h"
+
+procedure main()
+   write("from ccode.c ", tripled(14), " ", hypot2(3, 4))
+   write("its own include ", half_dozen2())
+   write("loadfunc convention ", nvals(1, 2, 3))
+   write("slow ", slow_twice(21))
+   write("static stays C ", image(helper))
+   write("from cpart.h ", part_add(40, 2), " ", part_scale(1.5))
+   write("not in cpart.h ", image(part_hidden))
+   write("pointer in cpart.h ", image(part_hook))
+   write("returns a function pointer ", image(part_hookfn))
+   write("cpart.h defines ", PART_LIMIT, " ", PART_MASK, " ", image(PART_NAME),
+         " ", PART_RATE, " ", PART_TOP)
+   write("cpart.h enum ", PART_OFF, " ", PART_ON, " ", PART_AUTO, " ",
+         PART_NEXT)
+   write("left out ", image(PART_SUM), " ", image(PART_SQUARE),
+         " ", image(PART_EXTRA_LIMIT), " ", image(CPART_H))
+   write("cconst.h ", CCONST_OCTAL, " ", CCONST_BITS, " ", CCONST_BIG, " ",
+         CCONST_TAB, " ", CCONST_LETTER)
+   write("the program's own ", CCONST_MINE, " ", image(CCONST_EMPTY))
+   write("redefined and removed ", CCONST_LATER, " ", image(CCONST_GONE))
+   write("cconst.h enum ", CCONST_A, " ", CCONST_B, " ", image(CCONST_C),
+         " ", image(CCONST_D))
+end

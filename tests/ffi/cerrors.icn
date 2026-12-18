@@ -1,0 +1,86 @@
+#
+# Errors the translator gives for C in $C blocks and in .c and .h files.
+#
+procedure main()
+   translate("unfinished", "$C\nint f(int x) { return x; }\n_
+             procedure main()\nend\n")
+   translate("reserved", "$C\n\"m\" {\n   double next(double)\n}\n$Cend\n_
+             procedure main()\nend\n")
+   translate("renamed", "$C\n\"m\" {\n   double next(double) as nxt\n}\n_
+             $Cend\nprocedure main()\nend\n")
+   translate("defined", "$C\nint end(void) { return 0; }\n$Cend\n_
+             procedure main()\nend\n")
+   translate("static", "$C\nstatic int end(void) { return 0; }\n_
+             int wrap(void) { return end(); }\n$Cend\nprocedure main()\nend\n")
+   translate("struct field", "$C\nstruct s { int next; };\n_
+             struct s (next)\n$Cend\nprocedure main()\nend\n")
+   translate("struct record", "$C\nstruct end { int a; };\n_
+             struct end (a)\n$Cend\nprocedure main()\nend\n")
+   translate("struct twice", "$C\nstruct s { int a; };\n_
+             struct s (a, a)\n$Cend\nprocedure main()\nend\n")
+   translate("struct again", "$C\nstruct s { int a, b; };\n_
+             struct s (a)\nstruct s (b) as t\n$Cend\nprocedure main()\nend\n")
+   put_file("cerrnone.h", "/* nothing to bind */\n#define NOTHING(x) x\n")
+   put_file("cerrnone.c", "int nothing;\n")
+   translate("empty header", "$include \"cerrnone.h\"\nprocedure main()\nend\n")
+   remove("cerrnone.c")
+   translate("header alone", "$include \"cerrnone.h\"\nprocedure main()\nend\n")
+   remove("cerrnone.h")
+   translate("missing header", "$include \"cerrnone.h\"\nprocedure main()\nend\n")
+   traceback()
+end
+
+# A traceback shows loadfunc's arguments as the program gave them.
+procedure traceback()
+   local f, line
+   put_file("cerrtmp.icn", "procedure main()\n_
+            loadfunc(\"c\", \"nosuch\", \"int nosuch()\")\nend\n")
+   f := open(translator() || " -s cerrtmp.icn -x 2>&1; echo", "p") |
+      stop("cannot run the translator")
+   while line := read(f) do
+      if line ? (tab(many(' ')), ="loadfunc(") then write("traceback:", line)
+   close(f)
+   every remove("cerrtmp" || ("" | ".exe" | ".icn" | ".u"))
+end
+
+# Translate src with -c and show what the translator says.
+procedure translate(name, src)
+   local f, line, n
+   put_file("cerrtmp.icn", src)
+   writes(name, ":")
+   n := 0
+   # open fails on a command that writes nothing, so echo a line too
+   f := open(translator() || " -s -c cerrtmp.icn 2>&1; echo", "p") |
+      stop("cannot run the translator")
+   while line := read(f) do
+      if find("$C" | "$include", line) then {
+         writes(" ", line); n +:= 1
+         }
+   close(f)
+   write(if n = 0 then " ok" else "")
+   every remove("cerrtmp" || (".icn" | ".u" | "-c.so" | "-c.dll"))
+end
+
+# The unicon under test: $UNICON or $UC, the build's own, or the one
+# that &features names, as when the tests run against an installed
+# Unicon.
+procedure translator()
+   local u, path
+   if u := (getenv("UNICON" | "UC") ? tab(upto(' ') | 0)) & *u > 0 then {
+      # a name with no directory is found along the PATH by the shell
+      if stat(u) | not upto('/\\', u) then return u
+      }
+   if stat(u := "../../bin/unicon") then return u
+   if path := (&features ? (="Binaries at " & tab(0))) & *path > 0 then {
+      if path[-1] ~== "/" then path ||:= "/"
+      if stat(u := path || "unicon") then return u
+      }
+   return "unicon"
+end
+
+procedure put_file(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end

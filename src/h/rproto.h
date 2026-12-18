@@ -101,7 +101,7 @@ int             anycmpBase      (dptr dp1,dptr dp2,int sortType);
 int             arraytolist     (struct descrip *arr);
 int             array_asgn      (dptr dest, const dptr src);
 int             cplist2realarray(dptr dp, dptr dp2, word i, word j,
-                                 word skipcopyelements);
+                                 word how);
 #endif                                  /* Arrays */
 int             bfunc           (void);
 struct b_proc   *bi_strprc      (dptr s, C_integer arity);
@@ -1017,6 +1017,8 @@ struct b_tvsubs *alcsubs        (word len,word pos,dptr var);
 #endif                                  /* MultiProgram */
 int     bfunc           (void);
 dptr    calliconproc    (struct descrip proc, dptr args, int nargs);
+dptr    calliconproc_into (struct descrip proc, dptr args, int nargs,
+                          dptr result);
 long    ckadd           (long i, long j);
 long    ckmul           (long i, long j);
 long    cksub           (long i, long j);
@@ -1285,13 +1287,55 @@ void    qalloc                  (struct ISQLFile *f, long n); /* query space all
 void heaperr(char *msg, union block *p, int t);
 #endif                                  /* DebugHeap */
 
+/*
+ * Declared in uffi.h, which files that only see these prototypes, such
+ * as the console library's, do not include.
+ */
+struct uffi_type;
+struct uffi_sig;
+union uffi_value;
+
+int ffi_int(struct uffi_type *t, dptr dp, union uffi_value *v);
+int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp);
+int ffi_mkreal(double r, dptr dp);
+int ffi_realfits(struct uffi_type *t, double r);
+int ffi_elem(struct uffi_type *t, char *buf, word i, dptr dp);
+void ffi_putelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
+void ffi_getelem(struct uffi_type *t, char *buf, word i, union uffi_value *v);
+
 #ifdef LoadFunc
 int makefunc    (dptr d, char *name, int (*func)());
+void *loadfunc_lib(char *filename);
+void *loadfunc_find(char *filename, char *funcname, int callinit);
+void icall_leave_runtime(void);
+void icall_enter_runtime(void);
+#ifdef HAVE_LIBFFI
+int ffi_dispatch(struct uffi_sig *sig, int argc, dptr argv);
+int ffi_inplace(struct uffi_type *t, dptr dp);
+int ffi_inplaceblk(struct uffi_type *t, union block *hp);
+int ffi_copyin(struct uffi_type *t, dptr dp, char **bufp);
+int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf);
+int ffi_ptrarg(struct uffi_type *t, dptr dp, union uffi_value *v);
+int ffi_vararg(dptr dp, struct uffi_type *t, int *named);
+#endif                                  /* HAVE_LIBFFI */
 #endif                                  /* LoadFunc */
 
 #ifdef Arrays
+union block *alcarray(word t, word kind, uword n, int offheap);
+uword arraybytes(word t, word kind, uword n);
 struct b_intarray *alcintarray(uword n);
 struct b_realarray *alcrealarray(uword n);
+word offheapreserve(word nbytes);
+int offheap_has(char *blk);
+int offheap_held(char *blk);
+int offheap_hold(char *blk, int delta);
+void offheap_sweep(void);
+void arr_type(union block *bp, struct uffi_type *t);
+int cptypedarray(dptr dp, void *buf, int isreal);
+int arr_get(union block *bp, word i, dptr dp);
+int arr_set(union block *bp, word i, dptr dp);
+int arr_section(dptr dp1, dptr dp2, word i, word j);
+int arr_native(dptr dp);
 #endif                                  /* Arrays */
 
 #ifdef PthreadCoswitch
@@ -1359,6 +1403,7 @@ char * getenv_var(const char *name);
 /* defined unguarded in errmsg.r; used by socket and SSL attribute code */
 void set_errortext_with_val(int i, char* errval);
 void set_errortext_detail(int i, char *detail);
+void set_errortext_errno(int i, int ern);
 
 int   open_mode_letters_ok(char *m, word len, int status, int sftp);
 

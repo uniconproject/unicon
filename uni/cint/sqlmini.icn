@@ -1,0 +1,52 @@
+#
+# sqlmini.icn -- SQLite through C prototypes alone: no C is compiled.
+# Pointers that SQLite hands back are typed external values (sqlite3 *,
+# sqlite3_stmt *).  sqlite3_open() and sqlite3_prepare_v2() return their
+# handle through a pointer argument, so two lines of C would be the tidy
+# way to wrap them; here an array of one intptr_t receives the address.
+#
+$C
+"sqlite3" {
+   char *sqlite3_libversion(void),
+   int sqlite3_open(const char *file, intptr_t db[]),
+   int sqlite3_close(intptr_t db),
+   char *sqlite3_errmsg(intptr_t db),
+   int sqlite3_exec(intptr_t db, const char *sql, void *cb, void *arg, void *err),
+   int sqlite3_prepare_v2(intptr_t db, const char *sql, int n, intptr_t stmt[], void *tail),
+   int sqlite3_bind_text(intptr_t stmt, int i, const char *s, int n, intptr_t destructor),
+   int sqlite3_step(intptr_t stmt),
+   int sqlite3_column_count(intptr_t stmt),
+   char *sqlite3_column_text(intptr_t stmt, int col),
+   int sqlite3_finalize(intptr_t stmt)
+}
+$Cend
+
+$define SQLITE_ROW 100
+$define SQLITE_TRANSIENT -1
+
+procedure main()
+   local h, db, st, i, row
+   write("SQLite ", sqlite3_libversion())
+   h := array(1, 0, "intptr_t")
+   sqlite3_open(":memory:", h) = 0 | stop("cannot open database")
+   db := h[1]
+   run(db, "create table lang(name text, year integer)")
+   run(db, "insert into lang values ('Icon', 1977), ('Unicon', 1999), ('C', 1972)")
+
+   sqlite3_prepare_v2(db, "select name, year from lang where year > ? order by year",
+                      -1, h, &null) = 0 | stop(sqlite3_errmsg(db))
+   st := h[1]
+   sqlite3_bind_text(st, 1, "1975", -1, SQLITE_TRANSIENT)
+   while sqlite3_step(st) = SQLITE_ROW do {
+      row := ""
+      every i := 0 to sqlite3_column_count(st) - 1 do
+         row ||:= left(sqlite3_column_text(st, i) | "NULL", 10)
+      write(row)
+      }
+   sqlite3_finalize(st)
+   sqlite3_close(db)
+end
+
+procedure run(db, sql)
+   sqlite3_exec(db, sql, &null, &null, &null) = 0 | stop(sqlite3_errmsg(db))
+end

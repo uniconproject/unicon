@@ -182,7 +182,7 @@ FncDefV(writes)
  * Dynamic loading.
  */
 #ifdef LoadFunc
-   FncDef(loadfunc,2)
+   FncDef(loadfunc,3)
 #endif                                  /* LoadFunc */
 
 /*

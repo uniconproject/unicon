@@ -179,6 +179,22 @@ alcbignum_macro(alcbignum,0)
 
 #endif                                  /* LargeInts */
 
+/*
+ * alcextrnl - allocate an external block with n words of data.  The
+ *  data words hold no descriptors and no block pointers.
+ */
+struct b_external *alcextrnl(int n)
+   {
+   register struct b_external *blk;
+   register uword size;
+   CURTSTATE();
+
+   size = sizeof(struct b_external) + (n - 1) * sizeof(word);
+   AlcBlk(blk, b_external, T_External, size);
+   blk->blksize = size;
+   return blk;
+   }
+
 #ifdef Concurrent
 /*
  * Make *q a message queue: an empty list with room for size values and its
@@ -1718,34 +1734,271 @@ struct region *newregion(word nbytes, word stdsize)
  * The block size is a uword: an int wrapped past 2GB, and AlcBlk then
  * moved the free pointer backwards over live blocks.
  */
-struct b_intarray *alcintarray(uword n)
+/*
+ * Arrays made by array(), and every array with a C element type, live
+ *  outside the block region, in memory from malloc, so they never move
+ *  and C code can hold on to their elements.  Arrays made any other way,
+ *  as by list(n, 0), live in the block region.  The registry below lists
+ *  every block outside it: the collector marks one in place like a block
+ *  of a region it is not collecting (markblock1, markptr1), then
+ *  offheap_sweep() frees the ones left unmarked.  A C call holds the
+ *  arrays it uses in place, which keeps them arrays for that call.
+ */
+#define OffHeapEmpty ((char *)0)
+#define OffHeapGone  ((char *)1)
+
+struct offheap_slot {
+   char *blk;
+   int held;                            /* by C calls under way */
+   };
+
+/*
+ * What a block costs beyond its own bytes: malloc's header and its share
+ *  of the registry, which is kept at most half full.
+ */
+#define OffHeapOverhead (2 * sizeof(word) + 4 * sizeof(struct offheap_slot))
+
+static struct offheap_slot *offheap_tab;
+static uword offheap_cap, offheap_used, offheap_live;
+static char *offheap_lo, *offheap_hi;
+static uword offheap_since_gc;          /* bytes allocated since the last GC */
+
+static uword offheap_hash(char *blk)
 {
-   uword bsize = sizeof(struct b_intarray) + (n ? n - 1 : 0) * sizeof(word);
-   register struct b_intarray *blk;
+   uword h = (uword)blk >> 4;
+   return h ^ (h >> 9) ^ (h >> 19);
+}
+
+static struct offheap_slot *offheap_find(char *blk)
+{
+   uword i, mask;
+
+   if (offheap_tab == NULL || blk < offheap_lo || blk > offheap_hi)
+      return NULL;
+   mask = offheap_cap - 1;
+   for (i = offheap_hash(blk) & mask; offheap_tab[i].blk != OffHeapEmpty;
+        i = (i + 1) & mask)
+      if (offheap_tab[i].blk == blk)
+         return &offheap_tab[i];
+   return NULL;
+}
+
+static int offheap_put(char *blk)
+{
+   uword i, mask;
+
+   if (2 * (offheap_used + 1) > offheap_cap) {
+      struct offheap_slot *old = offheap_tab;
+      uword oldcap = offheap_cap, j;
+      uword cap = 64;
+      while (cap < 4 * (offheap_live + 1))
+         cap *= 2;
+      offheap_tab = calloc(cap, sizeof(struct offheap_slot));
+      if (offheap_tab == NULL) {
+         offheap_tab = old;
+         return 0;
+         }
+      offheap_cap = cap;
+      offheap_used = 0;
+      mask = cap - 1;
+      for (j = 0; j < oldcap; j++)
+         if (old[j].blk > OffHeapGone) {
+            for (i = offheap_hash(old[j].blk) & mask;
+                 offheap_tab[i].blk != OffHeapEmpty; i = (i + 1) & mask)
+               ;
+            offheap_tab[i] = old[j];
+            offheap_used++;
+            }
+      free(old);
+      }
+   mask = offheap_cap - 1;
+   for (i = offheap_hash(blk) & mask; offheap_tab[i].blk > OffHeapGone;
+        i = (i + 1) & mask)
+      ;
+   if (offheap_tab[i].blk == OffHeapEmpty)
+      offheap_used++;
+   offheap_tab[i].blk = blk;
+   offheap_tab[i].held = 0;
+   offheap_live++;
+   if (offheap_lo == NULL || blk < offheap_lo)
+      offheap_lo = blk;
+   if (blk > offheap_hi)
+      offheap_hi = blk;
+   return 1;
+}
+
+/*
+ * offheap_alloc - allocate an array block of nbytes outside the block
+ *  region and record it in the registry.
+ */
+static char *offheap_alloc(uword nbytes)
+{
+   char *blk;
+
+   if ((blk = malloc(nbytes)) == NULL)
+      return NULL;
+   MUTEX_LOCKID(MTX_OFFHEAP);
+   if (!offheap_put(blk)) {
+      MUTEX_UNLOCKID(MTX_OFFHEAP);
+      free(blk);
+      return NULL;
+      }
+   offheap_since_gc += nbytes + OffHeapOverhead;
+   MUTEX_UNLOCKID(MTX_OFFHEAP);
+   return blk;
+}
+
+/*
+ * offheap_has - is blk an array block outside the block region?  Called
+ *  by the collector, with every other thread stopped.
+ */
+int offheap_has(char *blk)
+{
+   return offheap_find(blk) != NULL;
+}
+
+/*
+ * offheap_held - is blk an array block that a C call is using?
+ */
+int offheap_held(char *blk)
+{
+   struct offheap_slot *slot;
+   int r;
+
+   MUTEX_LOCKID(MTX_OFFHEAP);
+   slot = offheap_find(blk);
+   r = (slot != NULL && slot->held > 0);
+   MUTEX_UNLOCKID(MTX_OFFHEAP);
+   return r;
+}
+
+/*
+ * offheap_hold - add delta to the count of C calls using blk.
+ *  Returns 0 if blk is not an array block outside the block region.
+ */
+int offheap_hold(char *blk, int delta)
+{
+   struct offheap_slot *slot;
+
+   MUTEX_LOCKID(MTX_OFFHEAP);
+   slot = offheap_find(blk);
+   if (slot != NULL)
+      slot->held += delta;
+   MUTEX_UNLOCKID(MTX_OFFHEAP);
+   return slot != NULL;
+}
+
+/*
+ * offheap_sweep - after marking, free each array block outside the block
+ *  region that was not marked and unmark the rest.
+ */
+void offheap_sweep(void)
+{
+   uword i;
+
+   offheap_since_gc = 0;
+   if (offheap_tab == NULL)
+      return;
+   offheap_lo = offheap_hi = NULL;
+   for (i = 0; i < offheap_cap; i++) {
+      char *blk = offheap_tab[i].blk;
+      if (blk <= OffHeapGone)
+         continue;
+      /* a C call may hold one that nothing else refers to */
+      if ((BlkType(blk) & F_Mark) || offheap_tab[i].held > 0) {
+         BlkType(blk) &= ~F_Mark;
+         if (offheap_lo == NULL || blk < offheap_lo)
+            offheap_lo = blk;
+         if (blk > offheap_hi)
+            offheap_hi = blk;
+         }
+      else {
+         free(blk);
+         offheap_tab[i].blk = OffHeapGone;
+         offheap_live--;
+         }
+      }
+}
+
+/*
+ * offheapreserve - make room for an array block of nbytes outside the
+ *  block region and return 0, the bytes to reserve in the region.
+ *  Called where the caller reserves, since a collection can happen here:
+ *  once the arrays allocated outside the region since the last
+ *  collection outgrow the region, collect so the dead ones are freed.
+ */
+word offheapreserve(word nbytes)
+{
+   uword since;
+   CURTSTATE();
+
+   MUTEX_LOCKID(MTX_OFFHEAP);
+   since = offheap_since_gc;
+   MUTEX_UNLOCKID(MTX_OFFHEAP);
+   if (since + nbytes > (uword)curblock->size)
+      DO_COLLECT(Blocks);
+   return 0;
+}
+
+/*
+ * arraybytes - the size of an array block with title t (T_Intarray or
+ *  T_Realarray) and element kind kind (see ArrKind) for n elements.
+ */
+uword arraybytes(word t, word kind, uword n)
+{
+   uword es, hdr;
+
+   if (t == T_Intarray) {
+      hdr = offsetof(struct b_intarray, a);
+      es = kind ? ArrElSize(kind) : sizeof(word);
+      }
+   else {
+      hdr = offsetof(struct b_realarray, a);
+      es = kind ? ArrElSize(kind) : sizeof(double);
+      }
+   if (n > (MaxLong - hdr) / es)
+      return MaxLong;
+   return (hdr + (n ? n : 1) * es + sizeof(word) - 1) & ~(sizeof(word) - 1);
+}
+
+/*
+ * alcarray - allocate an array block with title t and element kind kind
+ *  for n elements, outside the block region if offheap or if it has a C
+ *  element type.
+ */
+union block *alcarray(word t, word kind, uword n, int offheap)
+{
+   uword bsize = arraybytes(t, kind, n);
+   register union block *blk;
    CURTSTATE();
 
    if (n > MaxDescCount)
       ReturnErrNum(307, NULL);
-   AlcBlk(blk, b_intarray, T_Intarray, bsize);
-   blk->blksize = bsize;
-   blk->dims = NULL;
-   blk->listp = NULL;
+   if (offheap || kind != 0) {
+      if ((blk = (union block *)offheap_alloc(bsize)) == NULL)
+         ReturnErrNum(307, NULL);
+      blk->Intarray.title = t;
+      }
+   else {
+      struct b_intarray *ip;
+      AlcBlk(ip, b_intarray, t, bsize);
+      blk = (union block *)ip;
+      }
+   blk->Intarray.blksize = bsize;
+   blk->Intarray.dims = NULL;
+   blk->Intarray.listp = NULL;
+   blk->Intarray.elkind = kind;
    return blk;
+}
+
+struct b_intarray *alcintarray(uword n)
+{
+   return (struct b_intarray *)alcarray(T_Intarray, 0, n, 0);
 }
 
 struct b_realarray *alcrealarray(uword n)
 {
-   uword bsize = sizeof(struct b_realarray) + (n ? n - 1 : 0) * sizeof(double);
-   register struct b_realarray *blk;
-   CURTSTATE();
-
-   if (n > MaxDescCount)
-      ReturnErrNum(307, NULL);
-   AlcBlk(blk, b_realarray, T_Realarray, bsize);
-   blk->blksize = bsize;
-   blk->dims = NULL;
-   blk->listp = NULL;
-   return blk;
+   return (struct b_realarray *)alcarray(T_Realarray, 0, n, 0);
 }
 
 #endif                                  /* Arrays */

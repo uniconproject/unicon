@@ -59,15 +59,25 @@ char *alc_strerror(int n)
 #ifdef HAVE_STRERROR_R
    s = alcstr(NULL, size);
    if (s != NULL) {
+      /*
+       * errno may still hold ERANGE from the failed call, so clear it
+       * before each try; the XSI version may also return the error.
+       */
+      errno = 0;
 #ifdef STRERROR_R_CHAR_P
       while ((s=strerror_r(n, s, size)) != NULL && errno == ERANGE) {
 #else
-      while ((rv=strerror_r(n, s, size)) != 0 && errno == ERANGE) {
+      while ((rv=strerror_r(n, s, size)) != 0 &&
+             (rv == ERANGE || errno == ERANGE)) {
 #endif
          size *= 2;
          if ((s = alcstr(NULL, size)) == NULL) break;
+         rv = 0;
+         errno = 0;
          }
       if (rv != 0) {
+         if (rv != -1)                  /* XSI returns the error itself */
+            errno = rv;
          k_errornumber = errno; /* EINVAL, don't call recursively to get text */
          StrLoc(k_errortext) = "invalid error number";
          StrLen(k_errortext) = strlen(StrLoc(k_errortext));

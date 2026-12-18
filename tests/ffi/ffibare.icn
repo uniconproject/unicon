@@ -1,0 +1,25 @@
+#
+# Bare library names: "m" is the system's math library and "c" its C
+# library, whatever their file names are on this platform.
+#
+link ffilib
+
+procedure main()
+   local r
+   write("cos(0) ", loadfunc("m", "cos", "double cos(double)")(0))
+   write("strlen ", loadfunc("c", "strlen", "size_t strlen(const char *)")("unicon"))
+   write("sqrt(2) ", sqrt2())
+   # loadfunc says on &errout that it cannot open the library
+   flush(&output)
+   r := try(loadfunc, "no_such_ffi_lib", "f", "int f(void)")
+   flush(&errout)
+   write("missing ", r)
+end
+
+$C
+   "m" { double sqrt(double) as sqrt_c }
+$Cend
+
+procedure sqrt2()
+   return sqrt_c(2.0) = sqrt(2.0)
+end

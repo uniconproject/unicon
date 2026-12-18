@@ -1,0 +1,46 @@
+#
+# Errors: bad prototypes and wrong argument types.
+#
+link ffilib
+
+procedure main()
+   local add, f, r
+
+   every f := !["int", "int add_int", "int add_int(", "int add_int(int,)",
+                "foo add_int(int)", "int add_int(int, double[3)",
+                "double[] add_int(int)", "int add_int(void, int)",
+                "int add_int(int, int, int, int, int, int, int, int, int, _
+                             int, int, int, int, int, int, int, int, int, _
+                             int, int, int, int, int, int, int, int, int, _
+                             int, int, int, int, int, int, int, int, int)",
+                "int add_int(...)", "struct counter counter_new(int)",
+                "int add_int(union u)",
+                "int add_int(struct p *); struct p = 8 4 {int x 0 8}",
+                "int add_int(struct p *); struct p = 8 4 {int x[] 0 4}",
+                "int add_int(struct p *); struct p = 8 3 {int x 0 4}",
+                "int add_int(struct p *); struct p = 8 4 {int x 0 4} x",
+                "int add_int(struct p *); struct p = 8 4 {}; struct p = 8 4 {}",
+                "int add_int(int (*g)(int, ...))", "int (*add_int(void))(int)",
+                "int add_int(int *(*g)(void))",
+                "int add_int(int (*g)(int (*h)(int)))",
+                "unsigned double half(double)", "int add_int(int, int) x",
+                "", 42] do {
+      # a bad prototype's offending value says what is wrong
+      r := try(loadfunc, ffilib(), "add_int", f)
+      if r == "error 205" then r ||:= " " || image(&errorvalue)
+      write(left(image(f), 30), " ", r)
+      }
+
+   add := bind("int add_int(int, int)")
+   write("string arg ", try(add, "x", 1))
+   write("real arg ", try(add, 1.5, 1))
+   write("list arg ", try(add, [], 1))
+   write("too big ", try(add, 2^40, 1))
+   write("too big uchar ", try(bind("unsigned char inc_uchar(unsigned char)"), 256))
+   write("negative unsigned ", try(bind("unsigned int inc_uint(unsigned int)"), -1))
+   write("missing arg ", try(add, 1))
+   write("double arg ", try(bind("double add_double(double, double)"), "x", 1))
+   write("string expected ", try(bind("size_t str_len(const char *)"), []))
+   write("lib not a string ", try(loadfunc, [], "add_int", "int add_int(int, int)"))
+   write("proto not a string ", try(loadfunc, ffilib(), "add_int", []))
+end

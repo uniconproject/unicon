@@ -1,0 +1,78 @@
+#
+# Arrays made by array() live outside the block region and are freed
+# by the collector like other blocks; list(n, 0) makes its arrays in
+# the block region.  An array with a C element type cannot turn into a
+# list.
+#
+procedure main()
+   local a, b, c, L, i, n
+
+   a := array(20000, 0.5)
+   every i := 1 to *a do a[i] := i
+   write("realarray ", *a, " ", a[1], " ", a[20000], " ", type(a))
+   b := copy(a)
+   b[1] := -1
+   write("copy ", a[1], " ", b[1])
+   c := a[19998:0]
+   write("slice ", *c, " ", c[1], " ", c[2])
+   L := list(10000, 7)
+   write("list(n, 7) ", *L, " ", L[10000])
+   n := 0
+   every n +:= !L
+   write("sum ", n)
+
+   # a plain array still becomes a list
+   put(a, "x")
+   write("put ", *a, " ", a[20001], " ", a[20000])
+   a := array(10000, 0)
+   a[2] := "y"
+   write("store ", a[2], " ", a[3])
+
+   # a typed array does not
+   a := array(10, 0, "int64_t")
+   b := array(20000, 0.0, "double")
+   every write(try(put, a, 1) | try(push, b, 1) | try(pull, a) | try(get, b) |
+               try(pop, a) | try(insert, b, 1, 1) | try(delete, a, 1))
+   write(try(store, a, 3, "z"))
+   write(try(store, b, 3, 2.5), " ", b[3])
+   write("unchanged ", *a, " ", *b, " ", type(a[1]), " ", type(b[1]))
+
+   # memory is given back: 400 arrays of 4 MB each
+   every 1 to 400 do {
+      a := array(500000, 1.0)
+      a[1] := 2.0
+      }
+   collect()
+   write("memory ", if small() then "ok" else "not freed")
+end
+
+procedure store(L, i, x)
+   return L[i] := x
+end
+
+# Run p ! args with error conversion on.
+procedure try(p, args[])
+   local x
+   &error := 1
+   if x := p ! args then {
+      &error := 0
+      return image(x)
+      }
+   if &error = 0 then
+      return "error " || &errornumber
+   &error := 0
+   return "failed"
+end
+
+# Whether the process uses under 1 GB, where Linux says how much.
+procedure small()
+   local f, s, kb
+   f := open("/proc/self/status") | return
+   while s := read(f) do
+      s ? if ="VmRSS:" then {
+         tab(many(' \t'))
+         kb := integer(tab(many(&digits)))
+         }
+   close(f)
+   return (/kb | kb < 1000000) & &null
+end

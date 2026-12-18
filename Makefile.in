@@ -316,7 +316,7 @@ ALLbins=$(RTbins) unicon$(EXE) $(ADDONbins) $(UTILbins)
 SIGNbins=$(RTbins) $(UTILbins)
 
 Tdirs=$(DESTDIR)$(ULB) $(DESTDIR)$(UIPL) $(DESTDIR)$(UPLUGINS)
-Udirs=lib 3d gui unidoc unidep xml parser ulsp uscribe
+Udirs=lib 3d gui unidoc unidep xml parser ulsp uscribe icall
 IPLdirs=lib incl gincl mincl procs
 RTdirs=lib include include/uri
 

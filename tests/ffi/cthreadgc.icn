@@ -1,0 +1,76 @@
+#
+# A function in the loadfunc convention steps out of the run-time
+# system with LeaveRuntime() while it waits, so other threads collect
+# meanwhile.  After EnterRuntime() it reads its argument again: the
+# collection may have moved it.  An extra EnterRuntime() does nothing,
+# and a function that fails between the two is counted back in.
+#
+procedure main()
+   local t, s, t0, i
+   every i := 1 to 2000 do s := repl("garbage", 50) || i
+   s := "a string " || "the collection moves"
+   t := thread write("wait_out ", wait_out(s))
+   until entered() = 1 do delay(1)
+   t0 := ms()
+   every 1 to 3 do collect()
+   write("collect() waited ", if ms() - t0 < 100 then "under" else "over",
+         " 100 ms")
+   release()
+   wait(t)
+   enter_twice()
+   collect()
+   write("collect() after an extra EnterRuntime()")
+   leave_fail() | write("leave_fail failed")
+   t := thread collect()
+   wait(t)
+   collect()
+   write("collect() after a failure between the two")
+end
+
+procedure ms()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+$C
+#include <unistd.h>
+
+static volatile int in_c, go;
+
+int entered(void) { return in_c; }
+void release(void) { go = 1; }
+
+/* Wait for release(), for 2 seconds at most, outside the run-time system. */
+int wait_out(int argc, descriptor argv[])
+{
+   long n;
+   int i;
+   ArgString(1);
+   n = StringLen(argv[1]);      /* what C needs, in C variables */
+   LeaveRuntime();
+   in_c = 1;
+   for (i = 0; !go && i < 2000; i++)
+      usleep(1000);
+   EnterRuntime();
+   if (StringLen(argv[1]) != n)
+      Fail;
+   RetArg(1);                   /* argv[1] is where the string is now */
+}
+
+int enter_twice(int argc, descriptor argv[])
+{
+   EnterRuntime();              /* not out: does nothing */
+   LeaveRuntime();
+   LeaveRuntime();              /* already out: does nothing */
+   EnterRuntime();
+   EnterRuntime();
+   Return;
+}
+
+int leave_fail(int argc, descriptor argv[])
+{
+   LeaveRuntime();
+   Fail;                        /* counted back in as it returns */
+}
+$Cend

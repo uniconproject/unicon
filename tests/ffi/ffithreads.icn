@@ -1,0 +1,34 @@
+#
+# Several threads call the same bound functions at once, with
+# strings, lists and real results allocating as they go.
+#
+link ffilib
+
+global results
+
+procedure main()
+   local add, len, sum, T, n
+
+   # the keys are in place before the threads start: they only update
+   results := mutex(table())
+   every results[1 to 4] := 0
+   add := bind("double add_double(double, double)")
+   len := bind("size_t str_len(const char *)")
+   sum := bind("double sum_doubles(const double v[], int)")
+   T := []
+   every n := 1 to 4 do
+      put(T, thread worker(n, add, len, sum))
+   every wait(!T)
+   every n := 1 to 4 do
+      write(n, ": ", results[n])
+end
+
+procedure worker(n, add, len, sum)
+   local i, total, L
+   total := 0
+   every i := 1 to 2000 do {
+      L := [i, n, 0.5]
+      total +:= add(i, n) + len(repl("x", n)) + sum(L, *L)
+      }
+   results[n] := total
+end

@@ -827,6 +827,16 @@ void coclean(struct b_coexpr *cp) {
      * counted out, a collection may sweep it and join this thread.  The
      * semaphore stays open until then: signal() may still post to it.
      */
+    /*
+     * The tended chain (and, in compiled code, the procedure frames) live
+     * on this thread's C stack, which goes away with the thread.  Drop
+     * them so that a collection that reaches the co-expression later
+     * does not follow them.
+     */
+    cp->es_tend = NULL;
+#if COMPILER
+    cp->es_pfp = NULL;
+#endif                                  /* COMPILER */
     cp->alive = -1;
     DEC_NARTHREADS;
     pthread_exit(NULL);

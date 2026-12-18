@@ -97,7 +97,34 @@
 #       ArgError(i,n)           return argv[i] as offending value for error n
 #
 ############################################################################
+#
+#   These macros let other threads run, and collect garbage, while the
+#   C function does something long that needs no Unicon value, such as
+#   waiting for a device or a reply:
+#
+#       LeaveRuntime()          step out of the run-time system
+#       EnterRuntime()          step back in
+#
+#   Between the two, use no descriptor, string or block, and call no
+#   macro or function from this file: a collection may move or free
+#   them meanwhile.  Copy the bytes that are needed into C memory
+#   first: a pointer from StringAddr() or StringVal() points into the
+#   string region, which a collection moves.  After EnterRuntime(),
+#   argv[] holds the arguments where they are now, so read them again
+#   from argv rather than through pointers kept from before.
+#
+#   A second LeaveRuntime() does nothing, and a function that returns
+#   without EnterRuntime(), through Fail or Error() for example, is
+#   counted back in as it returns.  In a function bound through a C
+#   prototype the two do nothing.  Only a run-time system that has
+#   them provides them: a library that uses them does not work with an
+#   older one.
+#
+############################################################################
  */
+
+#ifndef ICALL_H
+#define ICALL_H
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +132,11 @@
 #include <unistd.h>
 #include <limits.h>
 #include <stdint.h>
+
+/* C linkage for the runtime functions when the code is C++ */
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /*
  * If uintptr_t is provided by the implementation it is the best choice
@@ -241,6 +273,8 @@ realblock *alcreal(double v);
 fileblock *alcfile(FILE *fp, int stat, descriptor *name);
 double getdbl(descriptor *d);
 void cpslots(descriptor *, descriptor *, word, word);
+void icall_leave_runtime(void);
+void icall_enter_runtime(void);
 
 extern descriptor nulldesc;             /* null descriptor */
 
@@ -287,6 +321,8 @@ do { argv->dword = n; argv->vword.sptr = alcstr(s,n); return 0; } while (0)
 #define Error(n) return n
 #define ArgError(i,n) return (argv[0] = argv[i], n)
 
+#define LeaveRuntime() icall_leave_runtime()
+#define EnterRuntime() icall_enter_runtime()
 
 typedef struct rtentrypts
  {
@@ -301,6 +337,8 @@ typedef struct rtentrypts
    struct b_real * (*Alcreal) (double);
    double (*Getdbl) (dptr);
    int (*Cnvcstr)(dptr,dptr);
+   void (*Leaveruntime)(void);
+   void (*Enterruntime)(void);
 } rtentryvector;
 
 extern rtentryvector rtfuncs;
@@ -315,6 +353,8 @@ extern rtentryvector rtfuncs;
 #define alcstr (rtfuncs.Alcstr)
 #define alcreal (rtfuncs.Alcreal)
 #define getdbl (rtfuncs.Getdbl)
+#define icall_leave_runtime (rtfuncs.Leaveruntime)
+#define icall_enter_runtime (rtfuncs.Enterruntime)
 
 #define RTEX __declspec(dllexport)
 #define RTIM __declspec( dllimport )
@@ -481,21 +521,27 @@ do { int n; char *v; \
 */
 #define IListVal(d,a) \
 do {if (sizeof(a[0]) != sizeof(int))  FailCode(101); \
-    register int n = ListLen(d); \
-    register int i; \
-    struct descrip slot[n];       \
-    cpslots(&(d),&slot[0],1,n+1); \
-    for(i=0; i<n; i++) a[i] = IntegerVal(slot[i]); \
+    int n = ListLen(d); \
+    int i = cptypedarray(&(d), (void *)&a[0], 0); \
+    if (i > 0) FailCode(i); \
+    if (i < 0) { \
+       struct descrip slot[n]; \
+       cpslots(&(d),&slot[0],1,n+1); \
+       for(i=0; i<n; i++) a[i] = IntegerVal(slot[i]); \
+       } \
    } while(0);
 
 /* Given an Icon list descrip "d", fill the C array of doubles "a". */
 #define RListVal(d,a) \
 do {if (sizeof(a[0]) != sizeof(double))  FailCode(102); \
-    register int n = ListLen(d); \
-    register int i; \
-    struct descrip slot[n]; \
-    cpslots(&(d),&slot[0],1,n+1); \
-    for (i=0; i<n; i++) a[i] = RealVal(slot[i]); \
+    int n = ListLen(d); \
+    int i = cptypedarray(&(d), (void *)&a[0], 1); \
+    if (i > 0) FailCode(i); \
+    if (i < 0) { \
+       struct descrip slot[n]; \
+       cpslots(&(d),&slot[0],1,n+1); \
+       for (i=0; i<n; i++) a[i] = RealVal(slot[i]); \
+       } \
    } while(0);
 
 /* Given a descriptor, return the address of the external data */
@@ -553,6 +599,9 @@ listblock * mkRlist(double x[], int n);
 
 listblock * mkIArray(int x[], int n);
 listblock * mkRArray(double x[], int n);
+
+/* For IListVal and RListVal: an array with a C element type. */
+int cptypedarray(dptr d, void *buf, int isreal);
 
 word   *getIArrDataPtr( listblock * L);
 double *getRArrDataPtr( listblock * L);
@@ -616,3 +665,9 @@ double *getRArrDataPtr( listblock * L);
  */
 #define RetExternal(E) \
   return (argv[0].dword = D_External, argv[0].vword.bptr = (union block *)E, 0)
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif                                  /* ICALL_H */

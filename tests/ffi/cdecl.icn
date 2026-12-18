@@ -1,0 +1,39 @@
+#
+# $C library declarations: each function in the block becomes a
+# procedure that binds itself through loadfunc on its first call.
+# A declaration that names a .c or .o file builds it into the
+# program's own C library.
+#
+procedure main()
+   local a
+   write("add_int ", add_int(40, 2))
+   write("plus ", plus(1, 2))
+   write("sum_doubles ", sum_doubles([1.1, 2.2, 3.3], 3))
+   a := array(3, 1.0)
+   scale_doubles(a, *a, 4.0)
+   every writes(" ", !a); write()
+   write("greeting ", greeting())
+   write("no_string ", if no_string() then "yes" else "fails")
+$ifdef _FFI
+   write("_FFI is defined")
+$endif
+   # under error conversion every call reports the bad prototype
+   &error := -1
+   every 1 to 2 do
+      bad_proto(1) | write("bad_proto error ", &errornumber)
+   &error := 0
+   write("image ", image(add_int))
+   write("triple ", triple(5))
+   write("slow ", slow_sum([1.0, 2.0], 2))
+end
+
+$C
+   ./ffitest.so { int add_int(int, int),
+                  double sum_doubles(const double v[], int n),
+                  void scale_doubles(double *, int, double) }
+   "./ffitest.so" {const char *greeting(void), const char *no_string()}
+   ./ffitest.so {int add_int(int, int) as plus}
+   ./ffitest.so {int add_int(int, long double) as bad_proto}
+   cfile.c {int triple(int)}
+   ./ffitest.so {double slow_sum(const double v[], int n)}
+$Cend

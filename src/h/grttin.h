@@ -288,6 +288,7 @@ typedef int gzFile;
 #if UNIX
 typedef int glob_t;
 typedef int wordexp_t;
+typedef int Dl_info;
 #endif                                  /* UNIX */
 
 #ifdef Messaging
@@ -304,6 +305,7 @@ typedef int jmp_buf;
 
 #if NT
 typedef int HMODULE, WSADATA, WORD, HANDLE, MEMORYSTATUS, DWORD;
+typedef int WIN32_FIND_DATAA;
 typedef int STARTUPINFO, PROCESS_INFORMATION, SECURITY_ATTRIBUTES;
 typedef int LPSOCKADDR;
 #if 1

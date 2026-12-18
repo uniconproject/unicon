@@ -1,0 +1,105 @@
+#
+# Functions with "..." in their prototype: each argument after the
+# parameters gets its C type from its value, or from a [type, value]
+# list.
+#
+procedure main()
+   write(fmt("no arguments after the format"))
+   write(fmt("%d %d", 3, -4))
+   write(fmt("int %d, long long %lld", 2147483647, 2147483648))
+   write(fmt("%d %lld", -2147483648, -2147483649))
+   write(fmt("%lld", 2 ^ 40))
+   write(fmt("%.2f %g", 2.5, 1e100))
+   write(fmt("%s and %s", "text", 42 || ""))
+   write(fmt("%d of %s", 1, "1"))
+   write("sum ", isum(4, 10, 20, 30, 40))
+   write("sum ", isum(0))
+   write("mixed ", mixed("idsp", 7, 0.5, "abc", &null))
+   # [type, value] gives an argument its C type
+   write(fmt("%lld %ld %hhd", ["long long", 5], ["long", -6], ["char", 7]))
+   write(fmt("%f %u %s", ["double", 1], ["unsigned", 4294967295], ["char *", 8]))
+   write(fmt("%.2f", ["float", 0.25]))
+   # a resumed call passes each [type, value] again as given
+   every writes(" ", fmt("%.1f %d", ["double", 1], 1 to 3)); write()
+   write(fmt("%d %d %d", ["_Bool", 1], ["unsigned char", 200], ["short", -300]))
+   write("mixed ", mixed("pi", ["struct thing *", &null], ["short", 9]))
+   A := array(1, 0, "int")
+   B := array(1, 0.0, "double")
+   write("scan ", scan("12 3.5", "%d %lf", ["int *", A], ["double *", B]),
+         " ", A[1], " ", B[1])
+   L := [0]
+   scan("44", "%d", ["int *", L])
+   write("scan into a list ", L[1])
+   &error := 8
+   fmt("%d", [1]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", type(&errorvalue))
+   fmt("%lld", 2 ^ 70) |
+      write("error ", &errornumber, ": ", &errortext, ": ", &errorvalue)
+   fmt("%d", ["unsigned", -1]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", &errorvalue)
+   fmt("%d", ["unsigned char", -1]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", &errorvalue)
+   fmt("%d", ["short", 70000]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", &errorvalue)
+   fmt("%d", ["intt", 1]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", &errorvalue)
+   fmt("%d", ["struct s", 1]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", &errorvalue)
+   fmt("%d", ["int", 1, 2]) |
+      write("error ", &errornumber, ": ", &errortext, ": ", type(&errorvalue))
+end
+
+$C
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+char *fmt(const char *f, ...)
+{
+   static char buf[256];
+   va_list ap;
+   va_start(ap, f);
+   vsnprintf(buf, sizeof(buf), f, ap);
+   va_end(ap);
+   return buf;
+}
+
+int scan(const char *s, const char *f, ...)
+{
+   va_list ap;
+   int n;
+   va_start(ap, f);
+   n = vsscanf(s, f, ap);
+   va_end(ap);
+   return n;
+}
+
+int isum(int n, ...)
+{
+   int s = 0;
+   va_list ap;
+   va_start(ap, n);
+   while (n-- > 0)
+      s += va_arg(ap, int);
+   va_end(ap);
+   return s;
+}
+
+/* types: i int, d double, s string, p pointer */
+char *mixed(const char *types, ...)
+{
+   static char buf[256];
+   va_list ap;
+   int n = 0;
+   va_start(ap, types);
+   for (; *types; types++)
+      switch (*types) {
+         case 'i': n += snprintf(buf + n, sizeof(buf) - n, "%d ", va_arg(ap, int)); break;
+         case 'd': n += snprintf(buf + n, sizeof(buf) - n, "%g ", va_arg(ap, double)); break;
+         case 's': n += snprintf(buf + n, sizeof(buf) - n, "%s ", va_arg(ap, char *)); break;
+         case 'p': n += snprintf(buf + n, sizeof(buf) - n, "%s ", va_arg(ap, void *) ? "pointer" : "NULL"); break;
+         }
+   va_end(ap);
+   return buf;
+}
+$Cend

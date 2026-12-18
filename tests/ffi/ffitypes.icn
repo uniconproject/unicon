@@ -1,0 +1,62 @@
+#
+# Integer, real, string and void arguments and results through
+# loadfunc(lib, name, prototype).
+#
+link ffilib
+
+procedure main()
+   local f, s, bump, count
+   write("add_int ", bind("int add_int(int, int)")(40, 2))
+   write("add_int string args ", bind("int add_int(int a, int b)")("40", "2"))
+   write("add_long ", bind("long add_long(long, long)")(-7, 3))
+   f := bind("long long add_llong(long long, long long)")
+   write("add_llong ", f(4000000000, 4000000000))
+   write("neg_schar ", bind("signed char neg_schar(signed char)")(100))
+   write("inc_uchar ", bind("unsigned char inc_uchar(unsigned char)")(254))
+   write("neg_short ", bind("short neg_short(short)")(-32767))
+   write("inc_ushort ", bind("unsigned short inc_ushort(unsigned short)")(65534))
+   write("inc_uint ", bind("unsigned int inc_uint(unsigned int)")(4294967294))
+   write("inc_uint unsigned ", bind("unsigned inc_uint(unsigned)")(7))
+   write("max_u64 ", bind("uint64_t max_u64(void)")())
+   write("min_i64 ", bind("int64_t min_i64(void)")())
+   write("half_size ", bind("size_t half_size(size_t)")(4294967294))
+   write("mul_i32 ", bind("int32_t mul_i32(int32_t, int32_t)")(-6, 7))
+   write("next_char ", bind("char next_char(char)")(64))
+   write("is_odd ", bind("_Bool is_odd(int)")(3), " ",
+         bind("bool is_odd(int)")(4))
+   write("_Bool result of 2 ", bind("_Bool byte_two(void)")())
+
+   write("add_double ", bind("double add_double(double, double)")(1.5, 2.25))
+   write("add_double ints ", bind("double add_double(double, double)")(1, "2"))
+   write("half_float ", bind("float half_float(float)")(3.0))
+   write("mixed ", bind("double mixed(int, double, long, float)")(1, 2.5, 3, 0.25))
+   f := bind("double ten_args(double, int, double, int, double, _
+              int, double, int, double, int)")
+   write("ten_args ", f(0.5, 1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5, 1))
+
+   write("str_len ", bind("size_t str_len(const char *s)")("hello"))
+   write("str_len utf-8 ", bind("size_t str_len(const char *)")("مرحبا"))
+   write("str_len int ", bind("size_t str_len(const char *)")(12345))
+   write("greeting ", image(bind("const char *greeting(void)")()))
+   write("no_string ", try(bind("const char *no_string()")))
+   write("is_null &null ", bind("int is_null(const char *)")(&null))
+   write("is_null \"\" ", bind("int is_null(const char *)")(""))
+   f := bind("const char *pick(int, const char *, const char *)")
+   write("pick ", f(1, "left", "right"))
+   s := bind("char *shout(const char *)")("quiet")
+   write("shout ", s)
+   bind("char *shout(const char *)")("again")
+   write("shout copied ", s)
+
+   bump := bind("void bump(void)")
+   count := bind("int count(void)")
+   write("bump ", image(bump()))
+   bump(); bump()
+   write("count ", count())
+
+   write("extra args ", bind("int add_int(int, int)")(1, 2, 3))
+   f := bind("int add_int(int, int)")
+   writes("generator args")
+   every writes(" ", f(1 to 3, 10))
+   write()
+end

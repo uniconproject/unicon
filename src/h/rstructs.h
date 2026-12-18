@@ -358,6 +358,10 @@ struct b_intarray {
    word blksize;                /* size of block */
    union block *listp;          /* pointer to the list block */
    union block *dims;           /* dimension sizes, NULL for 1D */
+   word elkind;                 /* C element type, 0 for word (ArrKind*) */
+#if WordBits == 32
+   word pad;                    /* keeps a[] 8-byte aligned for C */
+#endif                                  /* WordBits == 32 */
    word a[1];                   /* true array size == size, above */
    };
 
@@ -366,6 +370,10 @@ struct b_realarray {
    word blksize;                /* size of block */
    union block *listp;          /* pointer to the list block */
    union block *dims;           /* dimension sizes, NULL for 1D */
+   word elkind;                 /* C element type, 0 for double (ArrKind*) */
+#if WordBits == 32
+   word pad;                    /* keeps a[] 8-byte aligned for C */
+#endif                                  /* WordBits == 32 */
    double a[1];                 /* true array size == size, above */
    };
 
@@ -692,6 +700,10 @@ struct threadstate {
    pthread_t tid;
    int Pollctr;
 
+   /* used in fload.r: why the thread is counted out of the run-time
+    * system, if it is: RtoutLeave or RtoutCall */
+   int Rtout;
+
    /* used in fmath.r, log() */
    double Lastbase;
    double Divisor;
@@ -702,8 +714,6 @@ struct threadstate {
    char Maptab[256];
 
    /* used in rposix.r */
-   word *Callproc;
-   word Callproc_Ibuf[100];
 
 #ifdef PosixFns
    char Savedbuf[BUFSIZ];

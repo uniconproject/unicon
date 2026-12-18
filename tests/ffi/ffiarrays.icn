@@ -1,0 +1,54 @@
+#
+# Array arguments: realarray and intarray in place, lists copied in
+# and (unless const) copied back.
+#
+link ffilib
+
+procedure main()
+   local a, L, sum, scale, q, r
+
+   sum := bind("double sum_doubles(const double v[], int n)")
+   scale := bind("void scale_doubles(double *v, int n, double k)")
+
+   a := array(5, 1.5)
+   write("sum realarray ", sum(a, *a))
+   scale(a, *a, 2.0)
+   every writes(" ", !a); write()
+
+   L := [1.5, 2, "3.5"]
+   write("sum list ", sum(L, *L))
+   every writes(" ", image(!L)); write()
+   scale(L, *L, 10.0)
+   every writes(" ", image(!L)); write()
+   write("sum empty ", sum([], 0))
+
+   a := array(4, 3)
+   write("sum_i64 intarray ", bind("long long sum_i64(const int64_t v[], int)")(a, *a))
+   bind("void square_i64(int64_t v[], int)")(a, *a)
+   every writes(" ", !a); write()
+   L := [1, 2, 3]
+   bind("void square_i64(int64_t v[], int)")(L, *L)
+   every writes(" ", !L); write()
+
+   L := [4, 5, 6]
+   bind("void square_ints(int v[], int)")(L, *L)
+   every writes(" ", !L); write()
+   a := array(3, 7)
+   bind("void square_ints(int *, int)")(a, *a)
+   every writes(" ", !a); write()
+   a := array(3, 2)
+   scale(a, *a, 3.0)
+   every writes(" ", !a); write()
+   write("scale intarray by 0.25 ", try(scale, a, *a, 0.25))
+
+   write("sum_floats ", bind("double sum_floats(const float v[], int)")([0.5, 0.25], 2))
+   write("sum_floats realarray ",
+         bind("double sum_floats(const float *, int)")(array(4, 0.5), 4))
+
+   q := [0]; r := [0]
+   bind("void divmod(int, int, int *, int *)")(17, 5, q, r)
+   write("divmod ", q[1], " ", r[1])
+
+   write("bad element ", try(sum, [1.0, "x"], 2))
+   write("bad array ", try(sum, "abc", 3))
+end

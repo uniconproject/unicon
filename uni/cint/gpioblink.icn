@@ -1,0 +1,149 @@
+#
+# gpioblink.icn -- libgpiod v2 through declarations alone: blink an LED
+# and report the presses of a button, on a Raspberry Pi or any Linux
+# board with GPIO character devices.  Nothing is compiled.  The
+# library's objects are typed external values, and its enums are ints,
+# whose values are repeated below with $define.
+#
+#   gpioblink [chip [led [button [seconds]]]]
+#
+# The defaults are /dev/gpiochip0, line 17 for the LED (pin 11 of a
+# Raspberry Pi's header), line 27 for a button to ground (pin 13), and
+# 10 seconds.  On a Raspberry Pi 5 the header's lines are on another
+# chip; gpiodetect names it.  The program needs libgpiod 2.0 or newer
+# (libgpiod.so.3); "gpiod" finds the newest libgpiod.so.N.
+#
+$C
+"gpiod" {
+   const char *gpiod_api_version(void),
+   struct gpiod_chip *gpiod_chip_open(const char *path),
+   void gpiod_chip_close(struct gpiod_chip *chip),
+   struct gpiod_chip_info *gpiod_chip_get_info(struct gpiod_chip *chip),
+   const char *gpiod_chip_info_get_name(struct gpiod_chip_info *info),
+   const char *gpiod_chip_info_get_label(struct gpiod_chip_info *info),
+   size_t gpiod_chip_info_get_num_lines(struct gpiod_chip_info *info),
+   void gpiod_chip_info_free(struct gpiod_chip_info *info),
+
+   struct gpiod_line_settings *gpiod_line_settings_new(void),
+   void gpiod_line_settings_free(struct gpiod_line_settings *s),
+   int gpiod_line_settings_set_direction(struct gpiod_line_settings *s,
+                                         enum gpiod_line_direction d),
+   int gpiod_line_settings_set_edge_detection(struct gpiod_line_settings *s,
+                                              enum gpiod_line_edge e),
+   int gpiod_line_settings_set_bias(struct gpiod_line_settings *s,
+                                    enum gpiod_line_bias b),
+   void gpiod_line_settings_set_debounce_period_us(
+      struct gpiod_line_settings *s, unsigned long us),
+
+   struct gpiod_line_config *gpiod_line_config_new(void),
+   void gpiod_line_config_free(struct gpiod_line_config *c),
+   int gpiod_line_config_add_line_settings(struct gpiod_line_config *c,
+      const unsigned int offsets[], size_t n, struct gpiod_line_settings *s),
+   struct gpiod_request_config *gpiod_request_config_new(void),
+   void gpiod_request_config_set_consumer(struct gpiod_request_config *c,
+                                          const char *consumer),
+   void gpiod_request_config_free(struct gpiod_request_config *c),
+
+   struct gpiod_line_request *gpiod_chip_request_lines(
+      struct gpiod_chip *chip, struct gpiod_request_config *rc,
+      struct gpiod_line_config *lc),
+   void gpiod_line_request_release(struct gpiod_line_request *r),
+   int gpiod_line_request_set_value(struct gpiod_line_request *r,
+                                    unsigned int offset,
+                                    enum gpiod_line_value v),
+   int gpiod_line_request_wait_edge_events(
+      struct gpiod_line_request *r, int64_t timeout_ns),
+   int gpiod_line_request_read_edge_events(struct gpiod_line_request *r,
+      struct gpiod_edge_event_buffer *b, size_t max),
+
+   struct gpiod_edge_event_buffer *gpiod_edge_event_buffer_new(size_t n),
+   void gpiod_edge_event_buffer_free(struct gpiod_edge_event_buffer *b),
+   struct gpiod_edge_event *gpiod_edge_event_buffer_get_event(
+      struct gpiod_edge_event_buffer *b, unsigned long i),
+   enum gpiod_edge_event_type gpiod_edge_event_get_event_type(
+      struct gpiod_edge_event *e),
+   unsigned int gpiod_edge_event_get_line_offset(struct gpiod_edge_event *e),
+   uint64_t gpiod_edge_event_get_timestamp_ns(struct gpiod_edge_event *e)
+}
+"c" { char *strerror(int) }
+$Cend
+
+# from gpiod.h
+$define GPIOD_LINE_DIRECTION_INPUT 2
+$define GPIOD_LINE_DIRECTION_OUTPUT 3
+$define GPIOD_LINE_EDGE_BOTH 4
+$define GPIOD_LINE_BIAS_PULL_UP 4
+$define GPIOD_EDGE_EVENT_RISING_EDGE 1
+
+procedure main(args)
+   local chipname, led, button, secs, chip, info, req, buf, on, n, i, e, t, t0
+   chipname := args[1] | "/dev/gpiochip0"
+   led := integer(args[2]) | 17
+   button := integer(args[3]) | 27
+   secs := integer(args[4]) | 10
+
+   write("libgpiod ", gpiod_api_version())
+   chip := gpiod_chip_open(chipname) | stop(chipname, ": ", strerror(&errno))
+   info := gpiod_chip_get_info(chip)
+   write(gpiod_chip_info_get_name(info), " [",
+         gpiod_chip_info_get_label(info), "], ",
+         gpiod_chip_info_get_num_lines(info), " lines")
+   gpiod_chip_info_free(info)
+
+   req := request(chip, led, button)
+   buf := gpiod_edge_event_buffer_new(16)
+   write("blinking line ", led, " for ", secs, " s; press the button on line ",
+         button)
+
+   # Half a second per blink.  The wait for the button is the delay;
+   # other threads would run during it.
+   on := 0
+   every 1 to secs * 4 do {
+      gpiod_line_request_set_value(req, led, on := 1 - on)
+      if gpiod_line_request_wait_edge_events(req, 250000000) > 0 then {
+         n := gpiod_line_request_read_edge_events(req, buf, 16)
+         every i := 0 to n - 1 do {
+            e := gpiod_edge_event_buffer_get_event(buf, i)
+            t := gpiod_edge_event_get_timestamp_ns(e) / 1000000
+            /t0 := t
+            write(right(t - t0, 6), " ms  line ",
+                  gpiod_edge_event_get_line_offset(e), " ",
+                  if gpiod_edge_event_get_event_type(e) =
+                     GPIOD_EDGE_EVENT_RISING_EDGE then "released"
+                  else "pressed")
+            }
+         }
+      }
+
+   gpiod_line_request_set_value(req, led, 0)
+   gpiod_line_request_release(req)
+   gpiod_edge_event_buffer_free(buf)
+   gpiod_chip_close(chip)
+end
+
+# Request the LED's line as an output and the button's as an input with
+# a pull-up, debounced, that reports both edges.
+procedure request(chip, led, button)
+   local out, inp, lc, rc, req, err
+   out := gpiod_line_settings_new()
+   gpiod_line_settings_set_direction(out, GPIOD_LINE_DIRECTION_OUTPUT)
+   inp := gpiod_line_settings_new()
+   gpiod_line_settings_set_direction(inp, GPIOD_LINE_DIRECTION_INPUT)
+   gpiod_line_settings_set_edge_detection(inp, GPIOD_LINE_EDGE_BOTH)
+   gpiod_line_settings_set_bias(inp, GPIOD_LINE_BIAS_PULL_UP)
+   gpiod_line_settings_set_debounce_period_us(inp, 10000)
+
+   lc := gpiod_line_config_new()
+   gpiod_line_config_add_line_settings(lc, [led], 1, out)
+   gpiod_line_config_add_line_settings(lc, [button], 1, inp)
+   rc := gpiod_request_config_new()
+   gpiod_request_config_set_consumer(rc, "gpioblink")
+
+   # NULL fails; keep errno before the frees set it again
+   req := gpiod_chip_request_lines(chip, rc, lc) | (err := &errno, &null)
+   every gpiod_line_settings_free(out | inp)
+   gpiod_line_config_free(lc)
+   gpiod_request_config_free(rc)
+   return \req | stop("cannot request lines ", led, " and ", button, ": ",
+                      strerror(err))
+end

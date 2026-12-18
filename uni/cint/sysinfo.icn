@@ -1,0 +1,27 @@
+#
+# sysinfo.icn -- a few C library calls with no C written or compiled:
+# numbers in and out, a string result, an array filled in place and a
+# byte buffer.  "c" is the C library (libc.so.N, libc.dylib).
+#
+procedure main()
+   local getpid, gethostname, getloadavg, strerror, sysconf, load, buf, name, i
+   getpid := loadfunc("c", "getpid", "int getpid(void)")
+   gethostname := loadfunc("c", "gethostname", "int gethostname(char name[], size_t len)")
+   getloadavg := loadfunc("c", "getloadavg", "int getloadavg(double avg[], int n)")
+   strerror := loadfunc("c", "strerror", "char *strerror(int errnum)")
+
+   write("pid       ", getpid())
+
+   buf := array(256, 0, "char")           # C writes the name into it
+   gethostname(buf, *buf) = 0 | stop("gethostname failed")
+   name := ""
+   every i := 1 to *buf do name ||:= char(0 ~= buf[i]) | break
+   write("host      ", name)
+
+   load := array(3, 0.0)                  # an array of doubles goes in place
+   if getloadavg(load, 3) = 3 then
+      write("load      ", load[1], " ", load[2], " ", load[3])
+
+   every i := 1 to 3 do
+      write("errno ", i, "   ", strerror(i))
+end

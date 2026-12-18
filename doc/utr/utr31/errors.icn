@@ -1,0 +1,18 @@
+procedure main()
+   local abs
+   every bad("int printf(...)" |
+             "struct tm localtime(const time_t *t)" |
+             "long double sqrtl(long double)" |
+             "int abs(int")
+   abs := loadfunc("c", "abs", "int abs(int)")
+   &error := 1
+   abs(2 ^ 40) | write("error ", &errornumber, ": ", &errortext, ": ",
+                       image(&errorvalue))
+end
+
+# Try a prototype and show why loadfunc() does not take it.
+procedure bad(proto)
+   &error := 1
+   loadfunc("c", "abs", proto) |
+      write("error ", &errornumber, ": ", &errorvalue)
+end

@@ -1,0 +1,81 @@
+#
+# The examples in uni/cint, cut down to output that is the same everywhere:
+# C keeping a pointer to an array with a C element type across calls and
+# collections, and a C function filling rows on several threads.
+#
+$C
+#include <math.h>
+static double *ring;
+static int size, at;
+
+void ring_attach(double buf[], int n) { ring = buf; size = n; at = 0; }
+
+void ring_feed(int n)
+{
+   static long tick;
+   for (; n > 0; n--, tick++) {
+      ring[at] = sin(tick * 0.05) + tick * 0.001;
+      at = (at + 1) % size;
+      }
+}
+
+void mandel_row(unsigned char row[], int w, double x0, double dx,
+                double y, int maxit)
+{
+   int i, n;
+   for (i = 0; i < w; i++) {
+      double cr = x0 + i * dx, zr = 0, zi = 0, t;
+      for (n = 0; n < maxit && zr * zr + zi * zi < 4.0; n++) {
+         t = zr * zr - zi * zi + cr;
+         zi = 2 * zr * zi + y;
+         zr = t;
+         }
+      row[i] = n * 9 / maxit;
+      }
+}
+$Cend
+
+global rows
+
+procedure main()
+   local buf, i, sum, L, k, w, h, n
+   buf := array(64, 0.0, "double")
+   ring_attach(buf, *buf)
+   every i := 1 to 3 do {
+      ring_feed(200)
+      every 1 to 2000 do list(50)
+      collect()
+      sum := 0.0
+      every sum +:= !buf
+      write("round ", i, ": mean ", fixed(sum / *buf))
+      }
+
+   w := 41; h := 21
+   rows := list(h)
+   L := []
+   if &features == "concurrent threads" then {
+      every k := 0 to 3 do put(L, thread band(k, 4, w, h))
+      every wait(!L)
+      }
+   else band(0, 1, w, h)
+   n := 0
+   every n +:= (*!rows = w, 1)
+   write("rows filled ", n, " of ", h)
+   # the middle row: x from -2.2 to 0.92; c = -1 and c = 0 are inside
+   write("c = -1 level ", rows[11][1 + integer(1.2 / (3.2 / w) + 0.5)],
+         ", c = 0 level ", rows[11][1 + integer(2.2 / (3.2 / w) + 0.5)],
+         ", c = -2.2 level ", rows[11][1])
+end
+
+procedure band(k, n, w, h)
+   local y, row
+   every y := k to h - 1 by n do {
+      row := array(w, 0, "unsigned char")
+      mandel_row(row, w, -2.2, 3.2 / w, -1.2 + 2.4 * y / (h - 1), 60)
+      rows[y + 1] := row
+      }
+end
+
+procedure fixed(r)
+   return integer(r * 1000 + (if r < 0 then -0.5 else 0.5)) / 1000.0
+end

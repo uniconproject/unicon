@@ -1,0 +1,31 @@
+#
+# Helpers for the ffi tests: where the test library is, and bind(),
+# which binds a test library function by its C prototype.
+#
+
+procedure ffilib()
+   return "./ffitest.so"
+end
+
+# The function name is the last word before the "(" of the prototype.
+procedure bind(proto)
+   local name
+   proto ? tab(upto('(')) ? while tab(upto(&letters ++ '_')) do
+      name := tab(many(&letters ++ &digits ++ '_'))
+   return loadfunc(ffilib(), name, proto)
+end
+
+# Run p ! args with error conversion on: the image of the result,
+# "error N" for a run-time error, or "failed".
+procedure try(p, args[])
+   local x
+   &error := 1
+   if x := p ! args then {
+      &error := 0
+      return image(x)
+      }
+   if &error = 0 then
+      return "error " || &errornumber
+   &error := 0
+   return "failed"
+end

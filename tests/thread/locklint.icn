@@ -93,6 +93,9 @@ end
 procedure allow_list()
    local t
    t := table()
+   # C calls back during a call: the thread counts in for the procedure
+   # and counts out again to return to C, which counts it in.
+   t["leaves fload.r ffi_callback -"] := "call back from C"
    return t
 end
 

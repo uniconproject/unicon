@@ -191,6 +191,10 @@
    Feature(1, "_SSH", "secure shell")
 #endif                  /* HAVE_LIBSSH */
 
+#ifdef HAVE_LIBFFI
+   Feature(1, "_FFI", "foreign function interface")
+#endif                  /* HAVE_LIBFFI */
+
 #ifdef HAVE_VOICE
    Feature(1, "_VOIP", "Voice Over IP")
 #endif                  /* HAVE_VOICE */

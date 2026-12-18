@@ -36,6 +36,7 @@ global parsingErrors, returnErrorsFlag, dbg, fset
 global fin,flog,flogname,fLine,alpha,alphadot,white,nonwhite,nonalpha
 global classes,comp,xec,strict,links,imports,loud,ct,reserved,optimize
 global icontopt,ilinkopt,tempenv,tmpcount, exename,widollog,tmpname,silent
+global exeout   # the -o argument
 global yydbg, yyout, linkline, translateducode, imported, imported_classes
 global warnings
 global plainnames   # -N: record source names without their directories
@@ -321,6 +322,7 @@ procedure iconc_yyparse(fname, tmplist)
          }
       istop()     # force error exit (abruptly)
       }
+   cblock_compile()
    yylex_reinit()
    if /yydbg then {
       tmpname := tempname("uni",,,5)
@@ -582,6 +584,12 @@ procedure unicon(argv)
           "f" : fset ++:= tab(0)
           "n" : ="ofs" & fset --:= "s" # -nofs, remove s
           }
+   # -o may come after the files; the C in $C goes beside the program
+   exeout := &null
+   every i := 1 to *argv - 1 do {
+      if argv[i] == "-x" then break
+      if argv[i] == "-o" then exeout := argv[i+1]
+      }
    if \iconc then iconc_cmdline_classes(argv)
    ofilename := output_option(argv)
 
@@ -670,6 +678,7 @@ procedure unicon(argv)
                   if (i=1) | (argv[i-1] ~=== "-o") then {
                      exename := " -o " || quotes(argv[i+1]) || " "
                      ofilename := argv[i+1]
+                     exeout := argv[i+1]
                      argv[i+1] := "-o"
                      }
                   }
@@ -779,6 +788,7 @@ procedure unicon(argv)
             reinitialize()
             next
             }
+         cblock_compile()
          yylex_reinit()
          cmd := selecticont()
          if &features=="MS Windows NT" & &features=="console window" then{
@@ -1038,6 +1048,120 @@ procedure unicon(argv)
 
    return 0
 end
+
+#
+# Compile the C in the $C blocks of the file just preprocessed into the
+# library that its procedures load, preproc_clib, which goes in the
+# directory of the program. CC names the C compiler; the default is the
+# one that built Unicon.
+#
+procedure cblock_compile()
+   local cc, cfile, f, out, cmd, k, icalldir, rv, uname, d, runtime
+   if *\preproc_ctext + *\preproc_cfiles + *\preproc_cstructc = 0 then return
+   # -y and -E only translate
+   if (\parseonly & /iconc) | find("-E", icontopt) then return
+
+   out := preproc_clib
+   every k := upto('/\\', \exeout)
+   if \k then out := exeout[1:k+1] || out
+
+   cfile := tempname("uni", ".c",, 5)
+   f := open(cfile, "w") | istop("can't open temporary file ", cfile)
+   if \preproc_cconv then write(f, "#include \"icall.h\"")
+   every write(f, !preproc_ctext)
+   # what the struct lines need, after any C that defines the structs
+   every write(f, !\preproc_cstructc)
+   close(f)
+
+   # the feature line is the compiler and its version, after "MinGW" on
+   # Windows
+   cc := getenv("CC") |
+         (&features ? (="CCompiler " & (="MinGW " | "") & tab(upto(' ') | 0))) |
+         "cc"
+   cmd := cc || " -shared -O2"
+   if &features == "MS Windows NT" then {
+      # icall.c's init() is marked for export, which would leave every
+      # other function out of the DLL's exports
+      cmd ||:= " -Wl,--export-all-symbols"
+      cmd ||:= " -o " || quotes(out) || " " || quotes(cfile)
+      every cmd ||:= " " || quotes(!sort(preproc_cfiles))
+      # the libraries that the file's $C blocks name, such as "z"
+      every cmd ||:= " -l" || quotes(!sort(preproc_clibs))
+      }
+   else {
+      cmd ||:= " -fPIC"
+      if f := open("uname -s", "p") then {
+         uname := read(f)
+         close(f)
+         }
+      # iconx provides the runtime functions that icall.h names, which
+      # the C in $C, or a .c or .o file that it names, may use
+      if \preproc_cconv | *preproc_cfiles > 0 then runtime := 1
+      if \uname == "Darwin" then {
+         if \runtime then cmd ||:= " -undefined dynamic_lookup"
+         # Homebrew's and MacPorts' headers and libraries
+         every d := (getenv("HOMEBREW_PREFIX") | "/opt/homebrew" |
+                     "/usr/local" | "/opt/local") do
+            if stat(d || "/lib") then
+               cmd ||:= " -I" || quotes(d || "/include") || " -L" ||
+                        quotes(d || "/lib")
+         }
+      # Linux and BSD: name an undefined function now, not when it is
+      # called, unless iconx provides it
+      # (not OpenBSD, whose shared objects are not linked with libc)
+      else if /runtime & \uname == ("Linux" | "FreeBSD" | "NetBSD" |
+                                  "DragonFly") then
+         cmd ||:= " -Wl,-z,defs"
+      # Haiku: Unicon is built with positive errno values, so the C sees
+      # the same numbers as &errno (and links the mapper, as below)
+      if \uname == "Haiku" then
+         cmd ||:= " -DB_USE_POSITIVE_POSIX_ERRORS"
+      cmd ||:= " -o " || quotes(out) || " " || quotes(cfile)
+      every cmd ||:= " " || quotes(!sort(preproc_cfiles))
+      # the libraries that the file's $C blocks name, such as "z"
+      every cmd ||:= " -l" || quotes(!sort(preproc_clibs))
+      cmd ||:= " -lm"
+      if \uname == "Haiku" then
+         cmd ||:= " -lposix_error_mapper"
+      }
+   # #include "file" in the C finds files beside the source file
+   every cmd ||:= " -I" || quotes(!preproc_cdirs)
+   if icalldir := cblock_icalldir() then {
+      cmd ||:= " -I" || quotes(icalldir)
+      # Windows DLLs reach the runtime through icall.c's init()
+      if \preproc_cconv & &features == "MS Windows NT" then
+         cmd ||:= " " || quotes(icalldir || PATHCHAR || "icall.c")
+      }
+   else if \preproc_cconv then
+      istop(preproc_filename, ": cannot find icall.h for the C in $C")
+
+   rv := mysystem(cmd)
+   /keeptmp & remove(cfile)
+   if rv ~=== 0 then
+      istop(yyfilename, ": the C in $C did not compile")
+end
+
+#
+# The directory that has icall.h: uni/icall in the source tree (the
+# source root of an out-of-tree build first) or under the installed
+# library directory.
+#
+procedure cblock_icalldir()
+   local d, p, L
+   L := []
+   put(L, (&features ? (="Sources at " & tab(0))) || PATHCHAR || "uni")
+   put(L, (&features ? (="Binaries at " & tab(0))) || PATHCHAR || ".." ||
+       PATHCHAR || "uni")
+   put(L, (&features ? (="Libraries at " & tab(0))) || PATHCHAR || "uni")
+   # IPATH holds uni/lib
+   (getenv("IPATH") | "") ? while tab(upto(~' ')) do
+      put(L, tab(many(~' ')) || PATHCHAR || "..")
+   every d := !L do {
+      p := d || PATHCHAR || "icall"
+      if stat(p || PATHCHAR || "icall.h") then return p
+      }
+end
+
 #
 # error/warning/message handling
 #

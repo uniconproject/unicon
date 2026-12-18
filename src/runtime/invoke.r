@@ -155,6 +155,33 @@ static int do_apply(dptr callee, dptr self, dptr strct, dptr rslt,
          indx = 1;
          if (self)
             tnd_args->d[indx++] = *self;
+#ifdef Arrays
+         ep = BlkD(dstrct, List)->listhead;
+         if (BlkD(dstrct, List)->listtail == NULL && ep &&
+             (BlkType(ep) == T_Intarray || BlkType(ep) == T_Realarray)) {
+            /*
+             * An array: make each element's value, which may allocate,
+             *  so tend the arguments first.
+             */
+            word n = BlkD(dstrct, List)->size;
+            for (i = indx; i < nargs; i++)
+               tnd_args->d[i] = nulldesc;
+            tnd_args->num = nargs;
+            tnd_args->previous = tend;
+            tend = tnd_args;
+            for (i = 0; i < n; i++)
+               if ((signal = arr_get(BlkD(dstrct, List)->listhead, i,
+                                     &tnd_args->d[indx++])) != 0) {
+                  tend = tnd_args->previous;
+                  free(tnd_args);
+                  RunErr(signal, &dstrct);
+                  }
+            signal = invoke(indx, tnd_args->d, rslt, succ_cont);
+            tend = tnd_args->previous;
+            free(tnd_args);
+            return signal;
+            }
+#endif                                  /* Arrays */
          for (ep = BlkD(dstrct, List)->listhead;
               BlkType(ep) == T_Lelem;
               ep = Blk(ep,Lelem)->listnext) {

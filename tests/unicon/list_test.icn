@@ -366,18 +366,19 @@ procedure measure_allocation()
    t.verify {"Trivial test", a2 >= a1 }
    a3 := blockbytes()
 
-   # Measure characteristics of real arrays
-   A:= array(1, 1.0)
+   # Measure characteristics of real arrays, made by list() since
+   # array() puts its arrays outside the block region
+   A:= list(1, 1.0)
    a4 := blockbytes()
-   A1 := array(11,1.0)
+   A1 := list(11,1.0)
    a5 := blockbytes()
    perR := ((a5 - a4) - (a4 - a3))/10
    R_ArrayOverhead := a4 - a3 - perR
 
    # Measure characteristics of integer arrays
-   A := array(1, 0)
+   A := list(1, 0)
    a6 := blockbytes()
-   A1 := array(11, 0)
+   A1 := list(11, 0)
    a7 := blockbytes()
    perI := ((a7 - a6) - (a6 -a5))/10
    I_ArrayOverhead := (a6 - a5) - perI

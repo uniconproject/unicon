@@ -1,0 +1,36 @@
+#
+# &errno after a call through a C prototype: the errno that the
+# function left, or 0 when it left none; a nonzero value also sets
+# &errortext.
+#
+procedure main()
+   local e, t, n
+   write("set_errno ", set_errno(5), " &errno ", &errno)
+   write("a negative errno is a value: ",
+         if set_errno(-5) = -1 then "yes" else "no")
+   write("twice ", twice(4), " &errno ", &errno)
+   write("to_long ", to_long("12"), " &errno ", &errno)
+   # the next call sets &errno again, so keep it first
+   to_long("99999999999999999999")
+   e := &errno
+   t := &errortext
+   n := &errornumber | "fails"
+   write("to_long overflow &errno is ", if e = erange() then "ERANGE" else e)
+   write("&errortext is its message: ",
+         if t == sys_errstr(e) then "yes" else "no")
+   write("&errornumber ", if n === "fails" then "fails" else "is set")
+   null_errno(7) | write("null_errno failed, &errno ", &errno)
+   &errno := 3
+   write("twice ", twice(5), " &errno ", &errno)
+end
+
+$C
+#include <errno.h>
+#include <stdlib.h>
+
+int set_errno(int e) { errno = e; return -1; }
+int twice(int n) { return 2 * n; }
+long to_long(const char *s) { return strtol(s, NULL, 10); }
+int erange(void) { return ERANGE; }
+char *null_errno(int e) { errno = e; return NULL; }
+$Cend

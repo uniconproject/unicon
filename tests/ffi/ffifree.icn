@@ -1,0 +1,61 @@
+#
+# Memory that C allocates for the caller to free: the function is
+# declared to return void *, so the pointer is kept; a one-line C
+# helper reads the text, and free() gives the memory back.
+#
+procedure main()
+   local p
+   p := copy_text("hello")
+   write(image(p) ? tab(upto('(')))
+   write(cstr(p))
+   release(p)
+   write("freed")
+   # a NULL result fails, so there is nothing to free
+   copy_text() | write("NULL fails")
+   # wrappers that free the memory and return a Unicon string
+   write(upper_text("hello"))
+   write(upper_text2("world"))
+   upper_text() | write("NULL fails")
+   upper_text2(&null) | write("NULL fails in C too")
+end
+
+# a procedure does the work: copy the text, free the memory
+procedure upper_text(s)
+   local p, t
+   p := copy_upper(s) | fail
+   t := cstr(p)
+   release(p)
+   return t
+end
+
+$C
+#include <stdlib.h>
+#include <string.h>
+
+void *copy_text(const char *s) { return s ? strdup(s) : NULL; }
+char *cstr(void *p) { return p; }
+void release(void *p) { free(p); }
+
+void *copy_upper(const char *s)
+{
+   char *p, *q;
+   if (s == NULL || (p = strdup(s)) == NULL) return NULL;
+   for (q = p; *q; q++) if (*q >= 'a' && *q <= 'z') *q -= 'a' - 'A';
+   return p;
+}
+
+/* or C does it, in the loadfunc convention */
+int upper_text2(int argc, descriptor argv[])
+{
+   char *p, *t;
+   word n;
+   if (argc < 1 || IconType(argv[1]) == 'n') Fail;
+   ArgString(1);
+   if ((p = copy_upper(StringVal(argv[1]))) == NULL) Fail;
+   n = strlen(p);
+   t = alcstr(p, n);
+   free(p);
+   if (t == NULL) Error(306);
+   RetAlcString(t, n);
+}
+$Cend

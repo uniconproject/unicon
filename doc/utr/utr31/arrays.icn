@@ -1,0 +1,21 @@
+procedure main()
+   local getloadavg, frexp, qsort_r, memset, load, e, L, bytes
+   getloadavg := loadfunc("c", "getloadavg", "int getloadavg(double avg[], int n)")
+   frexp := loadfunc("m", "frexp", "double frexp(double x, int *exp)")
+   memset := loadfunc("c", "memset", "void *memset(uint8_t *s, int c, size_t n)")
+
+   # an array of doubles goes to C in place
+   load := array(3, 0.0)
+   if getloadavg(load, 3) = 3 then
+      write("load averages: ", *load, " reals")
+
+   # a list is copied in, and copied back after the call
+   e := [0]
+   write(frexp(48.0, e), " * 2^", e[1])
+
+   # an array with a C element type, filled by C in place
+   bytes := array(8, 0, "uint8_t")
+   memset(bytes, 255, 4)
+   every writes(" ", !bytes)
+   write()
+end

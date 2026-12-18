@@ -786,6 +786,13 @@ void initalloc(word codesize)
       }
    }
 
+#ifdef Arrays
+   /*
+    * Free the array blocks outside the regions that were not marked.
+    */
+   offheap_sweep();
+#endif                                  /* Arrays */
+
 #ifndef Concurrent
 #if E_Lrgint || E_Real || E_Cset || E_File || E_Record || E_Tvsubs || E_External || E_List || E_Lelem || E_Table || E_Telem || E_Tvtbl || E_Set || E_Selem || E_Slots || E_Coexpr || E_Refresh || E_String
    if (!noMTevents) {
@@ -1219,10 +1226,15 @@ static void markblock1(dptr dp)
             if (InRange(rp->base,block,rp->free)) break;
 
       /*
-       * If this block is not in a block region, its something else
-       *  like a procedure block.
+       * If this block is not in a block region, it is an array block
+       *  outside the regions, which is marked in place like a block of
+       *  another region, or something else like a procedure block.
        */
-      if (rp == NULL)
+      if (rp == NULL
+#ifdef Arrays
+          && !offheap_has(block)
+#endif                                  /* Arrays */
+          )
          return;
 
       /*
@@ -1384,10 +1396,15 @@ static void markptr1(union block **ptr)
             if (InRange(rp->base,block,rp->free)) break;
 
       /*
-       * If this block is not in a block region, its something else
-       *  like a procedure block.
+       * If this block is not in a block region, it is an array block
+       *  outside the regions, which is marked in place like a block of
+       *  another region, or something else like a procedure block.
        */
-      if (rp == NULL)
+      if (rp == NULL
+#ifdef Arrays
+          && !offheap_has(block)
+#endif                                  /* Arrays */
+          )
          return;
 
       /*
@@ -2680,7 +2697,7 @@ static void vrfy_Intarray(struct b_intarray *b)
         vrfyCrash("Intarray at %p: hdr (%p) bad head ptr (%p)",
                   b, b->listp, hdr->listhead);
         }
-        blksize = sizeof(struct b_intarray) + (hdr->size - 1)*sizeof(b->a[0]);
+        blksize = arraybytes(T_Intarray, b->elkind, hdr->size);
         if (b->blksize != blksize) {
           vrfyCrash("Intarray at %p: wrong size (%ld) should be %ld",
                     b, b->blksize, blksize);
@@ -2708,7 +2725,7 @@ static void vrfy_Realarray(struct b_realarray *b)
           vrfyCrash("Realarray at %p: hdr (%p) bad head ptr (%p)",
                     b, b->listp, hdr->listhead);
         }
-        blksize = sizeof(struct b_realarray) + (hdr->size - 1)*sizeof(b->a[0]);
+        blksize = arraybytes(T_Realarray, b->elkind, hdr->size);
         if (b->blksize != blksize) {
           vrfyCrash("Realarray at %p: wrong size (%ld) should be %ld",
                     b, b->blksize, blksize);

@@ -1,0 +1,77 @@
+#
+# A call through a prototype lets the other threads run and collect
+# while it is under way.  An array made by array() goes to C in place, and stays an
+# array until the call returns; one made by list() gets a copy, copied
+# back after.
+#
+link ffilib
+
+global results
+
+procedure main()
+   local waitsum, entered, release, slow, negb, a, b, c, t, L, r
+
+   waitsum := bind("double wait_sum(double *v, int n, double k)")
+   entered := bind("int is_entered(void)")
+   release := bind("void release(void)")
+   slow := bind("double slow_sum(const double v[], int n)")
+
+   # an array from array(): C works on it while this thread collects
+   a := array(100000, 1.0)
+   t := thread write("big sum ", waitsum(a, *a, 2.0))
+   until entered() = 1 do delay(1)
+   churn()
+   write("put while C has it: ", try(put, a, 1))
+   release()
+   wait(t)
+   write("big after ", a[1], " ", a[100000], " ", type(a), " ", *a)
+   put(a, 1)
+   write("put after ", *a)
+
+   # an array from list(): copied in, then back into wherever it is now
+   b := list(10, 3.0)
+   t := thread write("small sum ", waitsum(b, *b, 10.0))
+   until entered() = 1 do delay(1)
+   churn()
+   release()
+   wait(t)
+   every writes(" ", !b); write()
+
+   # arrays with a C element type: passed in place
+   negb := bind("void negate_i16(int16_t *v, int n)")
+   c := array(5, 4, "int16_t")
+   negb(c, *c)
+   a := array(40000, -3, "int16_t")
+   negb(a, *a)
+   write("typed ", c[1], " ", c[5], " ", a[1], " ", a[40000])
+
+   # threads that allocate while others are in C calls
+   # the keys are in place before the threads start: they only update
+   results := mutex(table())
+   every results[1 to 4] := 0
+   L := []
+   every r := 1 to 4 do put(L, thread worker(r, slow))
+   every wait(!L)
+   every r := 1 to 4 do write("worker ", r, " ", results[r])
+end
+
+procedure worker(n, slow)
+   local i, s, a
+   s := 0
+   every i := 1 to 200 do {
+      a := array(if i % 2 = 0 then 20000 else 20, 0.5)
+      s +:= slow(a, *a)
+      every 1 to 50 do list(20)
+      }
+   results[n] := s
+end
+
+# Allocate and collect, so that blocks in the block region move.
+procedure churn()
+   local L
+   every 1 to 3 do {
+      L := []
+      every 1 to 2000 do put(L, list(10, 0))
+      collect()
+      }
+end

@@ -265,11 +265,77 @@ static int link_has(char *line, char *flag)
    return 0;
    }
 
+#if UNIX
+#include <sys/wait.h>
+
 /*
- * ccomp - perform C compilation and linking.
+ * ccomp_parts - compile each C file to an object file, as many at a
+ *  time as there are processors. flags is the compiler command and its
+ *  options. Returns 0 if all of them compile.
  */
-int ccomp(char *srcname, char *exename)
+static int ccomp_parts(char *flags, char **srcnames, int nsrc)
    {
+   char objname[MaxFileName];
+   char *cmd;
+   int cmdlen;
+   long njobs;
+   int next = 0, running = 0, failed = 0;
+   int status;
+   pid_t pid;
+
+   njobs = sysconf(_SC_NPROCESSORS_ONLN);
+   if (njobs < 1)
+      njobs = 1;
+
+   cmdlen = 256;
+   cmd = alloc(cmdlen);
+   while (next < nsrc || running > 0) {
+      if (!failed && next < nsrc && running < njobs) {
+         cmd[0] = '\0';
+         cmd = growcat(cmd, &cmdlen, 5, flags, " -c ", srcnames[next], " -o ",
+            makename(objname, NULL, srcnames[next], ObjSuffix));
+         if (verbose > 2)
+            fprintf(stdout, "%s\n", cmd);
+         fflush(stdout);
+         fflush(stderr);
+         pid = fork();
+         if (pid == 0) {
+            execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+            _exit(127);
+            }
+         if (pid < 0) {
+            failed = 1;
+            continue;
+            }
+         running++;
+         next++;
+         continue;
+         }
+      if (running == 0)
+         break;
+      if (waitpid(-1, &status, 0) < 0) {
+         if (errno == EINTR)
+            continue;
+         failed = 1;
+         break;
+         }
+      running--;
+      if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+         failed = 1;
+      }
+   free(cmd);
+   return failed;
+   }
+#endif                                  /* UNIX */
+
+/*
+ * ccomp - perform C compilation and linking. When there is more than
+ *  one C file, each is compiled on its own and the object files are
+ *  linked.
+ */
+int ccomp(char **srcnames, int nsrc, char *exename)
+   {
+   char *srcname = srcnames[0];
    struct lib *l;
    int  rv, buflen;
    char *buf;
@@ -384,6 +450,20 @@ Deliberate Syntax Error
 #endif                                  /* ICONC_XPM_FLAGS */
 #endif                                  /* Graphics */
 
+#if UNIX
+   if (nsrc > 1) {
+      char objname[MaxFileName];
+      int i;
+
+      if (ccomp_parts(buf, srcnames, nsrc) != 0)
+         return EXIT_FAILURE;
+      buf = growcat(buf, &buflen, 4, " ", ExeFlag, " ", exename);
+      for (i = 0; i < nsrc; i++)
+         buf = growcat(buf, &buflen, 2, " ",
+            makename(objname, NULL, srcnames[i], ObjSuffix));
+      }
+   else
+#endif                                  /* UNIX */
    buf = growcat(buf, &buflen, 6, " ", ExeFlag, " ", exename, " ", srcname);
 
 #if 0

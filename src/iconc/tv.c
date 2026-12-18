@@ -17,6 +17,7 @@
 #define MemEqu(p,q,n) (memcmp((p),(q),(n))==0)
 #define MemSet memset
 #define MaxTvBkts (1 << 24)             /* stop growing the table here */
+#define BitsPoolBytes (16 << 20)          /* bytes of bit vectors in a pool */
 #if (IntBits == VordBits)
 #define NumIntsToNumVords(n) (n)
 #else
@@ -465,13 +466,6 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
          hash_mask, hash_upper, hash_shifts, hash_upper_shr);
    n_tvs_per_pool = n_tvtbl_bkts;
    n_ents_per_pool = n_tvtbl_bkts << 1;
-   n_vects_per_pool = n_ents_per_pool;
-   n_auras_per_pool = n_vects_per_pool;
-
-   if (verbose > 3)
-      fprintf(stdout, "n-tvs-per-pool: %d n-ents-per-pool: %d n-vects-per-pool:"
-         " %d n-auras-per-pool: %d\n", n_tvs_per_pool, n_ents_per_pool,
-         n_vects_per_pool, n_auras_per_pool);
 
    n_rttyp_bits = nrttyp;
    n_rttyp_vords = NumVords(nrttyp);
@@ -480,6 +474,23 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
    n_intrtyp_bits = nintrtyp;
    n_intrtyp_vords = NumVords(nintrtyp);
    n_vect_bytes = n_rttyp_vords * sizeof(vord);
+
+   /*
+    * The bit vectors of a pool take n_vect_bytes each, and n_vect_bytes
+    *  grows with the program, as does the number of buckets. Keep one
+    *  pool of bit vectors to at most BitsPoolBytes.
+    */
+   n_vects_per_pool = n_ents_per_pool;
+   if (n_vects_per_pool > BitsPoolBytes / n_vect_bytes)
+      n_vects_per_pool = BitsPoolBytes / n_vect_bytes;
+   if (n_vects_per_pool < 1)
+      n_vects_per_pool = 1;
+   n_auras_per_pool = n_vects_per_pool;
+
+   if (verbose > 3)
+      fprintf(stdout, "n-tvs-per-pool: %d n-ents-per-pool: %d n-vects-per-pool:"
+         " %d n-auras-per-pool: %d\n", n_tvs_per_pool, n_ents_per_pool,
+         n_vects_per_pool, n_auras_per_pool);
    init = infer ? (unsigned int)0 : ~(unsigned int)0;
 
    if (verbose > 3)
@@ -948,7 +959,7 @@ alcbits(void)
 {
    vord * rslt;
 
-   rslt = (vord *)&bits_pool[bits_idx * n_vect_bytes];
+   rslt = (vord *)&bits_pool[(size_t)bits_idx * n_vect_bytes];
    if (--bits_idx < 0) {
       bits_idx = n_vects_per_pool - 1;
       bits_pool = alloc(n_vect_bytes * n_vects_per_pool);

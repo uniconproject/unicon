@@ -87,7 +87,7 @@ global list_of_invocables
 # these are unreachable procedures.
 # A method call L[1].L[2](...) is written as one, so that iconc sees the
 # method invoked; the pattern matcher calls it only at run time.
-procedure writes_faux_for_uneval(L, brackets, method)
+procedure writes_faux_for_uneval(L, brackets, ismethod)
    local first
    /brackets := "{}"
    if iconc ~=== 1 then fail
@@ -99,7 +99,7 @@ procedure writes_faux_for_uneval(L, brackets, method)
          }
       else {
          if i = 1 then {
-            if \method & type(L[2]) == "string" then {
+            if \ismethod & type(L[2]) == "string" then {
                writes(yyout, temp, ".", L[2], "(")
                first := 3
                }

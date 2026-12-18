@@ -733,7 +733,7 @@ function{1} insert(s, x[n])
       set: {
          abstract {
             /* with no key, the key is &null */
-            store[type(s).set_elem] = type(x).lst_elem ++ null
+            store[type(s).set_elem] = type(x) ++ null
             return type(s)
             }
 
@@ -793,7 +793,7 @@ function{1} insert(s, x[n])
 
       list: {
          abstract {
-            store[type(s).lst_elem] = type(x).lst_elem
+            store[type(s).lst_elem] = type(x)
             return type(s)
             }
          body {
@@ -864,8 +864,8 @@ function{1} insert(s, x[n])
       table: {
          abstract {
             /* a missing key or value is &null */
-            store[type(s).tbl_key] = type(x).lst_elem ++ null
-            store[type(s).tbl_val] = type(x).lst_elem ++ null
+            store[type(s).tbl_key] = type(x) ++ null
+            store[type(s).tbl_val] = type(x) ++ null
             return type(s)
             }
 
@@ -1646,7 +1646,8 @@ function{0,1} member(s, x[n])
        }
       set: {
          abstract {
-            return type(x) ** store[type(s).set_elem]
+            /* with no key, the key is &null */
+            return (type(x) ++ null) ** store[type(s).set_elem]
             }
          inline {
             int res, argc;
@@ -1679,7 +1680,8 @@ function{0,1} member(s, x[n])
          }
       table: {
          abstract {
-            return type(x) ** store[type(s).tbl_key]
+            /* with no key, the key is &null */
+            return (type(x) ++ null) ** store[type(s).tbl_key]
             }
          inline {
             int res, argc;
@@ -1712,7 +1714,7 @@ function{0,1} member(s, x[n])
          }
       list: {
          abstract {
-            return store[type(x).lst_elem]
+            return type(x)
             }
          inline {
             int argc, size;
@@ -2294,8 +2296,7 @@ function{1} set(x[n])
       default: {
          abstract {
             /* the arguments, and the elements of those that are lists */
-            return new set(store[type(x).lst_elem] ++
-               store[store[type(x).lst_elem].lst_elem])
+            return new set(type(x) ++ store[type(x).lst_elem])
             }
 
          body {

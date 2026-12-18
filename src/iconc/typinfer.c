@@ -186,11 +186,33 @@ int iteration; /* iteration number for type inferencing */
  *  changes inference gives up and the program is compiled as with -nt.
  *  The largest programs in the test suites that do finish make under
  *  10 million changes.
+ *
+ * A large program is stopped long before that. What makes its passes
+ *  slow is the invocation of a value that may be a string: it is taken
+ *  as a call of every procedure, function and record constructor, and
+ *  each of those costs a copy and a merge of a store. If every
+ *  invocation in a pass turned into one, the pass would handle
+ *     invocations * invocable values * variables in a store
+ *  variable types twice. That is 0.25 billion for the largest program
+ *  in the test suites that finishes in such a state and over 3 billion
+ *  for the smallest one that does not, so a program below FloodLimit
+ *  is left to the limit on changes. Above it, inference gives up as
+ *  soon as the invocations of a pass have tried more than FanLimit
+ *  values each on average. Without calls by string a pass tries
+ *  between 1 and 4 values for each invocation; in a large program where
+ *  every type ends up reaching every variable the first pass already
+ *  tries more than 20.
  */
 #define ChgLimit 12000000L
+#define FloodLimit 1000000000L
+#define FanLimit 16
 static long tot_changed;  /* changes in the earlier iterations */
+static long inv_cnt;      /* general invocations in this iteration */
+static long tgt_cnt;      /* values those invocations tried to call */
 static int gave_up;       /* inference was abandoned */
 #define GiveUp() (gave_up || (gave_up = (tot_changed + changed > ChgLimit)))
+#define Flooded(nprcs) (tgt_cnt > FanLimit * inv_cnt && \
+   inv_cnt * (nprcs) * (n_gbl + n_loc) > FloodLimit)
 
 #ifdef TypTrc
 static FILE *trcfile = NULL;    /* output file pointer for tracing */
@@ -716,6 +738,8 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
 
    while (changed > 0L && !gave_up) {
       changed = 0L;
+      inv_cnt = 0L;
+      tgt_cnt = 0L;
       ++iteration;
 
 #ifdef TypTrc
@@ -4863,6 +4887,7 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
     */
    prc_typ = get_wktyp();
    typ_deref(typ, prc_typ->bits, 0);
+   ++inv_cnt;
 
    s_store = succ_store;
    store = get_store(1);
@@ -4948,6 +4973,10 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
     */
    for (i = 1; i < num_prcs && !GiveUp(); ++i)
       if (Vcall(bitset(prc_typ->bits, frst_prc + i))) {
+         if (++tgt_cnt > FanLimit * inv_cnt && Flooded(num_prcs)) {
+            gave_up = 1;
+            break;
+            }
          succ_store = cpy_store(s_store);
          gptr = proc_map[i];
          switch (gptr->flag & (F_Proc | F_Builtin | F_Record)) {

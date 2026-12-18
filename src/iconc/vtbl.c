@@ -34,6 +34,12 @@ name_hash(unsigned int h, char * s, int n)
    return h;
 }
 
+/*
+ * Set once adjust_class_recs() has dropped the methods from instance
+ *  records.
+ */
+int vtbl_recs_adjusted = 0;
+
 extern
 int
 vtbl_add(char * name)
@@ -103,6 +109,7 @@ vtbl_method_lkup(struct vtbl * vtbl, char * method)
    char * p;
    struct fentry * f;
    struct par_rec * rp;
+   struct par_rec * meth, * state;
 
    if (vtbl == NULL)
       return -1;
@@ -110,13 +117,28 @@ vtbl_method_lkup(struct vtbl * vtbl, char * method)
       return -1;
    if ((f = flookup(method)) == NULL)
       return -1;
+   meth = state = NULL;
    for (rp=f->rlist; rp; rp=rp->next) {
-      if ((strncmp(rp->rec->name, vtbl->g->name, p - vtbl->g->name) == 0) &&
-          (strcmp(rp->rec->name + (p - vtbl->g->name), "__methods") == 0)) {
-         return rp->offset;
-         }
+      if (strncmp(rp->rec->name, vtbl->g->name, p - vtbl->g->name) != 0)
+         continue;
+      if (strcmp(rp->rec->name + (p - vtbl->g->name), "__methods") == 0)
+         meth = rp;
+      else if (strcmp(rp->rec->name + (p - vtbl->g->name), "__state") == 0)
+         state = rp;
       }
-   return -1;
+   if (meth == NULL)
+      return -1;
+
+   /*
+    * A field of the same name hides the method; the method's own slot
+    *  in the instance record has another name.  The instance record
+    *  holds its fields first, then the methods, until
+    *  adjust_class_recs() drops the methods.
+    */
+   if (state != NULL && state->offset < state->rec->nfields -
+         (vtbl_recs_adjusted ? 0 : meth->rec->nfields))
+      return -1;
+   return meth->offset;
 }
 
 extern

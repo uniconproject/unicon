@@ -1,0 +1,38 @@
+#
+# A class may have a field and a method with the same name, directly or
+# through a superclass. The field hides the method in o.name, and the
+# method stays reachable through the class's methods record.
+#
+class B(name)
+   method name()
+      return "B.name()"
+   end
+   method hello()
+      return "hello " || image(name)
+   end
+end
+
+class C : B(x, f)
+   method f(ev)
+      return "C.f " || image(ev)
+   end
+   method g()
+      return "C.g " || image(f) || " " || image(name)
+   end
+initially
+   f := 2
+   name := "cname"
+end
+
+procedure main()
+   local c
+   c := C()
+   write(c.f)
+   write(c.name)
+   write(c.hello())
+   write(c.g())
+   write(image(c.f(1)) | "c.f(1) failed")
+   write(c.f(1, 2, 3) | "c.f(1, 2, 3) failed")
+   c.f := "new"
+   write(c.g())
+end

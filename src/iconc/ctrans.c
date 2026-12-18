@@ -9,6 +9,7 @@
 #include "ctoken.h"
 #include "ccode.h"
 #include "cproto.h"
+#include "vtbl.h"
 #include "ca.h"
 #include "auto.h"
 
@@ -84,6 +85,7 @@ adjust_class_recs(struct rentry * recs)
          break;
          }
       }
+   vtbl_recs_adjusted = 1;
 }
 
 

@@ -1176,7 +1176,7 @@
    #define G_Psusp              3
    #define G_Fsusp              4
    #define G_Osusp              5
-#ifdef StacklessGenerators
+#ifdef InlineGenerators
    /*
     * Built-in generators that the interpreter steps itself; see Step_Toby
     *  in interp.r.  Their state is in their arguments on the stack.
@@ -1186,7 +1186,7 @@
    #define G_Istr               9       /* !s, s a value */
    #define G_Isubs              10      /* !s, s a variable */
    #define G_Iarray             11      /* !L, L an array */
-#endif                                  /* StacklessGenerators */
+#endif                                  /* InlineGenerators */
 
    /*
     * Evaluation stack overflow margin

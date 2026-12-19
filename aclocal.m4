@@ -481,9 +481,10 @@ if test "x$with_ssl" != "xno"; then
     fi
   fi
   # MinGW --static builds need Windows system libs that OpenSSL references.
+  # OpenSSL 3 and later get random bytes from BCryptGenRandom, in bcrypt.
   ssl_extralibs=
   if test "x$unicon_os" = "xwindows"; then
-    ssl_extralibs="-lcrypt32 -lws2_32 -lgdi32 -ladvapi32 -luser32"
+    ssl_extralibs="-lbcrypt -lcrypt32 -lws2_32 -lgdi32 -ladvapi32 -luser32"
   fi
   do_lib_check([crypto], [${ssl_HOME}], [openssl/bio.h], [BIO_read], [HAVE_LIBCRYPTO], [C], [${ssl_extralibs}])
   do_lib_check([ssl], [${ssl_HOME}], [openssl/ssl.h], [SSL_library_init], [HAVE_LIBSSL], [C], [-lcrypto ${ssl_extralibs}])
@@ -508,10 +509,12 @@ if test "x$with_libssh" != "xno"; then
       libssh_HOME=/opt/homebrew
     fi
   fi
-  # libssh depends on OpenSSL; MinGW --static also needs Windows system libs.
+  # libssh depends on OpenSSL and zlib; MinGW --static also needs Windows
+  # system libs, including bcrypt for OpenSSL's random bytes and iphlpapi
+  # for if_nametoindex.
   ssh_extralibs=
   if test "x$unicon_os" = "xwindows"; then
-    ssh_extralibs="-lssl -lcrypto -lcrypt32 -lws2_32 -lgdi32"
+    ssh_extralibs="-lssl -lcrypto -lbcrypt -lz -liphlpapi -lcrypt32 -lws2_32 -lgdi32"
   fi
   do_lib_check([ssh], [${libssh_HOME}], [libssh/libssh.h], [ssh_new], [HAVE_LIBSSH], [C], [${ssh_extralibs}])
 fi

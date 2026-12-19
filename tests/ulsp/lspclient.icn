@@ -44,8 +44,11 @@ procedure lsp_workdir()
    script := "local/" || name || ".ws.sh"
    f := open(script, "w") | stop("cannot write ", script)
    # the copy is made writable, since the source tree may not be
+   # chmod skips symbolic links: MSYS chmod fails on a link it cannot
+   # change, and src/ may hold one left by the diagnostics test.
    write(f, "chmod -R u+w ", ws, " 2>/dev/null; rm -rf ", ws, " && mkdir -p ", ws,
-         "/local && cp -R ", src, " ", ws, "/src && chmod -R u+w ", ws)
+         "/local && cp -R ", src, " ", ws, "/src && find ", ws,
+         " \\( -type f -o -type d \\) -exec chmod u+w {} +")
    close(f)
    system("sh " || script) = 0 | stop("cannot make ", ws)
    chdir(ws) | stop("cannot change to ", ws)

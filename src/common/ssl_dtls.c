@@ -10,6 +10,14 @@
 
 #include "../h/gsupport.h"
 
+#ifdef NT
+/*
+ * Most bytes taken from a socket before it is closed.  A peer that keeps
+ * sending cannot hold the close off; the rest is reset with the connection.
+ */
+#define DRAIN_LIMIT (64 * 1024)
+#endif                                  /* NT */
+
 #if HAVE_LIBSSL
 #if UNIX
 #include <sys/types.h>
@@ -294,6 +302,61 @@ int ossl_shutdown(SSL *ssl)
 {
    int rc;
    OSSL_CALL(ssl, rc = SSL_shutdown(ssl));
+#ifdef NT
+   /*
+    * Windows resets a TCP connection that is closed while unread data
+    * is still in the receive buffer, and the peer then loses data it
+    * has not read yet.  A TLS peer often leaves session tickets unread,
+    * so take whatever is already there before the socket is closed.
+    * The socket is non-blocking for this, and nothing more is waited for.
+    */
+   {
+   int fd = SSL_get_fd(ssl);
+   char buf[512];
+   int n, i;
+   long total = 0;
+   unsigned long avail;
+   if (fd >= 0 && ossl_set_nonblock(fd, 1)) {
+      /*
+       * Session tickets can arrive after the first read, so keep
+       * taking records while the socket still has bytes.
+       */
+      for (i = 0; i < 8; i++) {
+         while (total < DRAIN_LIMIT) {
+            OSSL_CALL(ssl, n = SSL_read(ssl, buf, sizeof buf));
+            if (n <= 0)
+               break;
+            total += n;
+            }
+         avail = 0;
+         if (total >= DRAIN_LIMIT ||
+             ioctlsocket(fd, FIONREAD, &avail) != 0 || avail == 0)
+            break;
+         Sleep(1);
+         }
+      /*
+       * shutdown() can make the peer answer at once, so drain again
+       * before closesocket(), which resets the connection if anything
+       * is still unread.
+       */
+      shutdown(fd, SD_SEND);
+      for (i = 0; i < 8; i++) {
+         while (total < DRAIN_LIMIT) {
+            OSSL_CALL(ssl, n = SSL_read(ssl, buf, sizeof buf));
+            if (n <= 0)
+               break;
+            total += n;
+            }
+         avail = 0;
+         if (total >= DRAIN_LIMIT ||
+             ioctlsocket(fd, FIONREAD, &avail) != 0 || avail == 0)
+            break;
+         Sleep(1);
+         }
+      ossl_set_nonblock(fd, 0);
+      }
+   }
+#endif                                  /* NT */
    return rc;
 }
 
@@ -843,3 +906,36 @@ int ssl_load_ca_store(SSL_CTX *ctx, const char *uri)
 #endif
 
 #endif /* HAVE_LIBSSL */
+
+#ifdef NT
+#include <winsock2.h>
+/*
+ * Discard bytes already received, without waiting for more.  Windows
+ * resets a connection closed with unread data, and the peer then loses
+ * data it has not read yet.
+ */
+void sock_discard_unread(int fd)
+{
+   unsigned long mode = 1, avail;
+   char buf[512];
+   int i, n;
+   long total = 0;
+
+   if (ioctlsocket(fd, FIONBIO, &mode) != 0)
+      return;
+   for (i = 0; i < 8; i++) {
+      while (total < DRAIN_LIMIT && (n = recv(fd, buf, sizeof buf, 0)) > 0)
+         total += n;
+      avail = 0;
+      if (total >= DRAIN_LIMIT ||
+          ioctlsocket(fd, FIONREAD, &avail) != 0 || avail == 0)
+         break;
+      Sleep(1);
+      }
+   /*
+    * With no unread data, closesocket() closes gracefully and sends what
+    * is already written.  No linger time is set: closesocket() would
+    * fail on this non-blocking socket and leave the connection open.
+    */
+}
+#endif                                  /* NT */

@@ -366,6 +366,17 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
      return NULL;
    }
 
+#host #if OPENSSL_VERSION_NUMBER >= 0x10101000L
+   /*
+    * A server context lives for one open(), so a TLS 1.3 session ticket
+    * can never resume a session.  Tickets are sent after the handshake,
+    * and a client that has already closed resets the connection when
+    * they arrive, failing the server's handshake.  Send none.
+    */
+   if (type == TLS_SERVER)
+     SSL_CTX_set_num_tickets(ctx, 0);
+#host #endif
+
    /*
     * cipher suites list for TLS 1.3 is differet hence we have ciphers and ciphers1.3.
     * Let us make the default "High" security for TLS1.2 and earlier.

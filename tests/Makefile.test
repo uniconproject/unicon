@@ -123,6 +123,9 @@ endif
 
 # Compile and test, generate a short diff file if there are differences
 # Optional per-target env (e.g. gc2: TEST_ENV := BLKSIZE=... in a suite Makefile).
+# UC_ENV is the same for the compile: ICONC_TEST letters (see iconc_test()
+# in src/iconc/cmain.c) make iconc take paths that only large programs
+# reach, and the output must still match.
 # Strip CR from captured output so $(STAND)/*.std can stay LF-only on Windows (see coexpr).
 # Use local/$@.nr (not diff -) — MSYS diff.exe rejects stdin `-` on Windows.
 # A suite sets NOWSTD when its results on MS Windows are the .std ones
@@ -132,7 +135,7 @@ endif
 # when a link fails, so check for the executable, not the exit status.
 %: %.icn local %.std
 	-@$E -n "[Testing $@]... "
-	@rm -f $@$(EXE); $(UC) $(UFLAGS) $<; [ -f $@$(EXE) ] || \
+	@rm -f $@$(EXE); $(UC_ENV) $(UC) $(UFLAGS) $<; [ -f $@$(EXE) ] || \
 	{ echo "FAIL (does not compile)"; echo "$@: does not compile" > $@.diff; }
 	@[ -f $@$(EXE) ] || exit 0; \
 	if [ -f $(DATA)/$@.dat ] ; then \

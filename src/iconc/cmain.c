@@ -50,6 +50,7 @@ extern char *optarg;            /* argument associated with option */
  *  their own.
  */
 #define PartSize 500000L
+static long part_size = PartSize;
 
 static char **cparts;           /* names of the C files */
 static int ncparts = 0;
@@ -127,6 +128,22 @@ static void c_rmparts(void)
    }
 
 /*
+ * iconc_test - true if the letter c is in the environment variable
+ *  ICONC_TEST, which the test suite sets to make paths of iconc run
+ *  that only large programs reach: s splits the C into small parts, g
+ *  collects type vectors often, f gives type inference up at the first
+ *  invocation of a procedure value.  The output must not change.
+ */
+int iconc_test(int c)
+   {
+   static char *s = NULL;
+
+   if (s == NULL && (s = getenv("ICONC_TEST")) == NULL)
+      s = "";
+   return strchr(s, c) != NULL;
+   }
+
+/*
  * c_addpart - add a file to the list of C files to compile.
  */
 static void c_addpart(char *name)
@@ -151,7 +168,7 @@ void c_newpart()
    char sfx[20];
    char *name;
 
-   if (!c_split || ftell(codefile) < PartSize)
+   if (!c_split || ftell(codefile) < part_size)
       return;
    fclose(codefile);
    sprintf(sfx, "_%d", ncparts);
@@ -676,6 +693,8 @@ Deliberate Syntax Error
     */
 #if UNIX
    c_split = !no_c_comp && !just_type_trace && c_mkpartdir(cfile, hfile);
+   if (iconc_test('s'))
+      part_size = 2000;
 #endif                                  /* UNIX */
    if (c_split)
       c_addpart(cfile);

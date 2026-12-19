@@ -211,6 +211,7 @@ static long inv_cnt;      /* general invocations in this iteration */
 static long tgt_cnt;      /* values those invocations tried to call */
 static int gave_up;       /* inference was abandoned: 1 for too many
                           * changes, 2 for a flooded program */
+static int test_flood;    /* ICONC_TEST=f: flooded at the first call */
 #define GiveUp() (gave_up || (gave_up = (tot_changed + changed > ChgLimit)))
 #define Flooded(nprcs) (tgt_cnt > FanLimit * inv_cnt && \
    (double)inv_cnt * (nprcs) * (n_gbl + n_loc) > (double)FloodLimit)
@@ -776,6 +777,7 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
    iteration = 0;
    tot_changed = 0L;
    gave_up = 0;
+   test_flood = iconc_test('f');
    if (verbose > 1)
       fprintf(stderr, "type inferencing: ");
 
@@ -5061,7 +5063,8 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
       if (i < 0)
          break;
       i -= frst_prc;
-      if (++tgt_cnt > FanLimit * inv_cnt && Flooded(num_prcs)) {
+      ++tgt_cnt;
+      if (test_flood || (tgt_cnt > FanLimit * inv_cnt && Flooded(num_prcs))) {
          gave_up = 2;
          break;
          }

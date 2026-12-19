@@ -122,6 +122,7 @@ static int any_alcd = 0;      /* tv_alc_set() has been called */
 static struct tvent * free_ents = 0;   /* vectors freed by collect() */
 static ull gc_id = 0;         /* the current collection */
 static long gc_limit = 0;     /* collect when the table holds this many */
+static long gc_min = 0;       /* vectors added before collecting again */
 #define GcMinBytes (128L << 20)
 /*
  * GcCheck is used where an operation that can add a vector to the table
@@ -755,7 +756,8 @@ tv_init(int infer, int nicntyp, int nintrtyp, int nrttyp)
       sizeof(struct tv) * (n_tvs_per_pool - 1));
    tv_pool->prev = 0;
    free_ents = 0;
-   gc_limit = GcMinBytes / n_vect_bytes;
+   gc_min = iconc_test('g') ? 40 : GcMinBytes / n_vect_bytes;
+   gc_limit = gc_min;
    ent_idx = n_ents_per_pool - 1;
    ent_pool = alloc(sizeof(struct tvent) * n_ents_per_pool);
    bits_idx = n_vects_per_pool - 1;
@@ -1384,10 +1386,11 @@ collect(void)
 
    /*
     * Collect again when the table has grown by as much as is in use
-    *  now, but not before it has grown by GcMinBytes of vectors.
+    *  now, but not before it has grown by GcMinBytes of vectors.  Under
+    *  ICONC_TEST=g, collect after every gc_min new vectors.
     */
-   want = GcMinBytes / n_vect_bytes;
-   if (want < n_tvtbl_ents)
+   want = gc_min;
+   if (want < n_tvtbl_ents && !iconc_test('g'))
       want = n_tvtbl_ents;
    gc_limit = n_tvtbl_ents + want;
 }

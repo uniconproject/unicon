@@ -36,6 +36,7 @@ struct node      *case_nd    (nodeptr loc_model, nodeptr expr, nodeptr cases);
 int               ccomp      (char **srcnames, int nsrc, char *exename,
                                  char *objdir);
 void              c_newpart  (void);
+int               iconc_test (int c);
 void              data_def   (char *fmt, ...);
 void              data_end   (void);
 void           cd_add     (struct code *cd);

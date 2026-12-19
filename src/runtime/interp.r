@@ -665,32 +665,49 @@ deliberate syntax error
  */
 static void cstack_check(char *mark)
 {
+   struct b_coexpr *cecs;
+   int onblock;
    CURTSTATE();
 
+   /*
+    * A co-expression that is neither &main nor a thread runs, with a
+    *  native switch, on the C stack in its own block.  The block can lie
+    *  just below this thread's system stack, whose check would then take
+    *  it for that stack running out.
+    */
+   cecs = BlkD(k_current,Coexpr);
 #ifdef MultiProgram
-   if ((struct b_coexpr *)BlkLoc(k_current) != rootpstate.Mainhead) {
+   onblock = cecs != rootpstate.Mainhead && !IS_TS_THREAD(cecs->status);
 #else                                   /* MultiProgram */
-   if (BlkLoc(k_current) != BlkLoc(k_main)) {
+   onblock = BlkLoc(k_current) != BlkLoc(k_main) &&
+             !IS_TS_THREAD(cecs->status);
 #endif                                  /* MultiProgram */
-      struct b_coexpr *cecs = BlkD(k_current,Coexpr);
+   if (onblock) {
       char *lo = (char *)cecs->es_stack, *hi = (char *)cecs->es_stackend;
       if (lo < hi && mark > lo &&
-          mark < hi + Min(CStackPeril, (hi - lo) / 4))
+          mark < hi + Min(CStackPeril, (hi - lo) / 4)) {
+         print_cstack(NULL, NULL);
          fatalerr(308, NULL);
+         }
       }
 
 #if UNIX
+#if defined(PthreadCoswitch) && !defined(NativeCoswitch)
+   onblock = 0;                 /* every co-expression has a system stack */
+#endif                                  /* PthreadCoswitch && !NativeCoswitch */
    /*
     * &main and threads run on a system stack that has a guard page.
     * Stop while fatalerr() still has room; segvtrap() is the backstop
     * when this check does not see the stack.
     */
-   {
-   int cerr;
+   if (!onblock) {
+      int cerr;
 
-   if ((cerr = cstack_peril(mark)) != 0)
-      fatalerr(cerr, NULL);
-   }
+      if ((cerr = cstack_peril(mark)) != 0) {
+         print_cstack(NULL, NULL);
+         fatalerr(cerr, NULL);
+         }
+      }
 #endif                                  /* UNIX */
 }
 

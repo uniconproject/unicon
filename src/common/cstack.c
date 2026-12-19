@@ -4,7 +4,9 @@
  * segvtrap() calls it for a fault it cannot tie to a Unicon frame: in a
  * thread a library started, such as a Mesa renderer's, or after main()
  * has returned, while exit handlers run.  Run-time error 302 "in startup
- * code" says nothing more about where that was.
+ * code" says nothing more about where that was.  interp() calls it
+ * when its stack check stops a program with run-time error 301 or 308,
+ * to show what used up the stack.
  *
  * Each line names the module and the offset in it, which addr2line
  * turns into a source line, and the function.  With libunwind, which
@@ -216,6 +218,9 @@ void print_cstack(void *addr, void *ctx)
       cstack_put(line, snprintf(line, sizeof line,
          "\nC stack of the faulting thread, fault address %p, pc %p:\n",
          addr, pc));
+   else if (addr == NULL)
+      cstack_put(line, snprintf(line, sizeof line,
+         "\nC stack of the thread:\n"));
    else
       cstack_put(line, snprintf(line, sizeof line,
          "\nC stack of the faulting thread, fault address %p:\n", addr));

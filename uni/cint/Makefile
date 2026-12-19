@@ -12,6 +12,9 @@
 #   gpioblink libgpiod v2: blink an LED and report button presses
 #             (needs a GPIO board, so "make run" leaves it out; run
 #             it as ./gpioblink [chip [led [button [seconds]]]])
+#   mtengine      a Mersenne Twister random engine in C (open with
+#                 provider=custom, then ?x through &random)
+#   rabbitengine  the Rabbit stream cipher as a random engine
 #
 #   test1, test3, test4   the examples of the original $C, which bind
 #                         C object files (test3 and test4 read a number
@@ -21,10 +24,15 @@ srcdir ?= .
 UNICON=../../bin/unicon
 FFI=$(shell $(UNICON) -features | grep -o "foreign function interface")
 THREADS=$(shell $(UNICON) -features | grep -o "concurrent threads")
+SSL=$(shell $(UNICON) -features | grep -o "secure sockets layer")
 
 DEMOS=sysinfo zcrc sqlmini zpack ringstat gpioblink test1 test3 test4
 ifneq ($(THREADS),)
 DEMOS+=mandel
+endif
+# random engines live with the OpenSSL support
+ifneq ($(SSL),)
+DEMOS+=mtengine rabbitengine
 endif
 
 ifeq ($(FFI),)
@@ -40,6 +48,7 @@ run: all
 	./zpack $(srcdir)/zpack.icn
 	./ringstat
 	if [ -f mandel ]; then ./mandel; fi
+	if [ -f mtengine ]; then ./mtengine; ./rabbitengine; fi
 	./test1
 	printf '5\nlevel\n' | ./test3
 	printf '5\nlevel\n' | ./test4
@@ -56,4 +65,4 @@ test3 test4: fact.o checkpalin.o vsum.o
 
 clean:
 	rm -f sysinfo zcrc sqlmini zpack ringstat mandel gpioblink test1 test3 \
-	      test4 *.o *-c.so *-c.dll *.u
+	      test4 mtengine rabbitengine *.o *-c.so *-c.dll *.u

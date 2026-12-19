@@ -18,6 +18,9 @@ static void markdeferred        (void);
 static void sweep               (struct b_coexpr *ce);
 static void reclaim             (void);
 static void cofree              (void);
+#ifdef Concurrent
+void tlschain_reap(void);
+#endif                                  /* Concurrent */
 static void scollect            (word extra);
 static int  qlcmp               (dptr  *q1,dptr  *q2);
 static void adjust              (char *source, char *dest);
@@ -75,7 +78,7 @@ word coll_tot = 0;              /* total collections */
 word alcnum = 0;                /* co-expressions allocated since g.c. */
 word alcmax = AlcMax;           /* co-expressions allowed before a g.c. */
 #ifdef Concurrent
-unsigned long coexp_avail = 0;  /* available memory, read since last g.c. */
+unsigned long long coexp_avail = 0;  /* available memory, read since last g.c. */
 #endif                          /* Concurrent */
 
 dptr *quallist;                 /* string qualifier list */
@@ -672,11 +675,26 @@ void initalloc(word codesize)
 
    /*
     * Mark &subject and the cached s2 and s3 strings for map.
+    * &errortext and &errorvalue can hold strings that collect()
+    * must keep, as markthread() does when keywords live in a
+    * thread state.
     */
 #ifndef MultiProgram
 #if !ConcurrentCOMPILER
    postqual(&k_subject);
    postqual(&kywd_prog);
+   if (!is:null(rng_engine)) {
+      PostDescrip(rng_engine);
+      }
+   if (!is:null(k_errortext)) {
+      PostDescrip(k_errortext);
+      }
+   if (!is:null(k_errorvalue)) {
+      PostDescrip(k_errorvalue);
+      }
+   if (!is:null(t_errorvalue)) {
+      PostDescrip(t_errorvalue);
+      }
 #endif                                  /* ConcurrentCOMPILER */
 #endif                                  /* MultiProgram */
 
@@ -763,6 +781,9 @@ void initalloc(word codesize)
 #endif                                  /* NT */
 
    reclaim();
+#ifdef Concurrent
+   tlschain_reap();
+#endif                                  /* Concurrent */
 
    /*
     * Turn off all the marks in all the block regions everywhere
@@ -833,6 +854,9 @@ static void markthread(struct threadstate *tcp)
    if(!is:null(tcp->Kywd_ran)) {
       PostDescrip(tcp->Kywd_ran);
       }
+   if(!is:null(tcp->Rng_engine)) {
+      PostDescrip(tcp->Rng_engine);
+      }
    if(!is:null(tcp->K_current)) {
       PostDescrip(tcp->K_current);
       }
@@ -852,6 +876,39 @@ static void markthread(struct threadstate *tcp)
    /* ??? */
 }
 
+#if defined(PthreadCoswitch) && !defined(NativeCoswitch)
+/*
+ * markcotls - mark the keywords that co_chng() copies into the thread
+ *  state of a co-expression that is not a thread, so that a collection
+ *  keeps them.  Only those: the rest of such a state is not kept up to
+ *  date.
+ */
+static void markcotls(struct threadstate *tcp)
+{
+   if(!is:null(tcp->ksub)) {
+      PostDescrip(tcp->ksub);
+      }
+   if(!is:null(tcp->Kywd_pos)) {
+      PostDescrip(tcp->Kywd_pos);
+      }
+   if(!is:null(tcp->Kywd_ran)) {
+      PostDescrip(tcp->Kywd_ran);
+      }
+   if(!is:null(tcp->Rng_engine)) {
+      PostDescrip(tcp->Rng_engine);
+      }
+   if(!is:null(tcp->K_errortext)) {
+      PostDescrip(tcp->K_errortext);
+      }
+   if(!is:null(tcp->K_errorvalue)) {
+      PostDescrip(tcp->K_errorvalue);
+      }
+   if(!is:null(tcp->T_errorvalue)) {
+      PostDescrip(tcp->T_errorvalue);
+      }
+}
+#endif                                  /* PthreadCoswitch && !NativeCoswitch */
+
 #ifdef Concurrent
 /*
  * Mark all the threads, because hey, they are live even if we don't
@@ -862,9 +919,25 @@ static void markthreads()
    struct threadstate *t;
    markthread(&roottstate);
    for (t = roottstate.next; t != NULL; t = t->next)
+#ifdef NativeCoswitch
+      /*
+       * Only threads are on the chain.  t->c is the co-expression the
+       *  thread runs now, which need not be the thread itself.
+       */
+      markthread(t);
+#else                                   /* NativeCoswitch */
       if (t->c && (IS_TS_THREAD(t->c->status))){
          markthread(t);
          }
+#ifdef PthreadCoswitch
+      /*
+       * A co-expression's own state.  A loaded program's is marked by
+       *  markprogram(); marking a descriptor twice would move it twice.
+       */
+      else if (!(t->c && t->c->isProghead))
+         markcotls(t);
+#endif                                  /* PthreadCoswitch */
+#endif                                  /* NativeCoswitch */
 }
 #endif                                  /* Concurrent */
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */
@@ -881,7 +954,15 @@ static void markprogram(struct progstate *pstate)
     * This replaces some of the former programstate marking below
     */
 #ifdef Concurrent
-   markthreads();
+   /*
+    * The thread chain starts at the root program, so walk it only once.
+    * Under pthread co-switching a loaded program's own thread state is
+    * on the chain too; markthreads() leaves it to this function.
+    */
+   if (pstate == &rootpstate)
+      markthreads();
+   else
+      markthread(pstate->tstate);
 #else                                   /* Concurrent */
    markthread(pstate->tstate);
 #endif                                  /* Concurrent */
@@ -1205,6 +1286,7 @@ static void markblock1(dptr dp)
          markblock(&(cp->outbox));
        if (!is:null(cp->cequeue))
          markblock(&(cp->cequeue));
+       PostDescrip(cp->rngeng);           /* null until a new thread takes it */
        if (cp->handdata!=NULL)
             markblock((cp->handdata));
 
@@ -1725,7 +1807,7 @@ static void cofree()
     */
    alcmax = AlcMax;
    if (live > AlcMax / 2) {
-      unsigned long avail = memorysize(1);
+      unsigned long long avail = memorysize(1);
       word cap = (avail && stksize > 0) ? avail / 4 / stksize : 4 * AlcMax;
       alcmax = 2 * live;
       if (alcmax > cap)
@@ -2052,7 +2134,8 @@ void blkdump()
  * memorysize() was originally done for physical memory only (available==0).
  * If available==1 it reports current memory available, instead.
  * It returns 0 if we don't know how to return the requested information
- * on this system.
+ * on this system.  A 32-bit build reports at most 1 GB available, a
+ * quarter of its address space, whatever the machine has available.
  */
 #if defined(MacOS) || defined(FreeBSD)
 /*
@@ -2074,15 +2157,11 @@ static unsigned long sysctlvalue(char *name)
 }
 #endif                                  /* MacOS || FreeBSD */
 
-#if NT
-unsigned long long int memorysize(int available)
-#else                                   /* NT */
-unsigned long memorysize(int available)
-#endif                                  /* NT */
+static unsigned long long memoryquery(int available)
 {
    FILE *f;
    char buf[80], *p, *fieldname;
-   unsigned long i;
+   unsigned long long i;
 
 #if UNIX
 
@@ -2102,7 +2181,7 @@ unsigned long memorysize(int available)
       unsigned long pages = sysctlvalue("vm.page_free_count") +
          sysctlvalue("vm.page_pageable_external_count") +
          sysctlvalue("vm.page_purgeable_count");
-      return pages * sysctlvalue("vm.pagesize");
+      return (unsigned long long)pages * sysctlvalue("vm.pagesize");
       }
 #endif                                  /* MacOS */
 
@@ -2117,11 +2196,11 @@ unsigned long memorysize(int available)
 #ifdef FreeBSD
 #host #if defined(__FreeBSD__) || defined(__DragonFly__)
    {
-   unsigned long n;
+   unsigned long long n;
    if (!available)
       n = sysctlvalue("hw.physmem");
    else
-      n = (sysctlvalue("vm.stats.vm.v_free_count") +
+      n = (unsigned long long)(sysctlvalue("vm.stats.vm.v_free_count") +
            sysctlvalue("vm.stats.vm.v_inactive_count")) *
          sysctlvalue("hw.pagesize");
    if (n > 0)
@@ -2140,7 +2219,7 @@ unsigned long memorysize(int available)
          if (!strncmp(fieldname, buf, strlen(fieldname))) {
             p = buf+strlen(fieldname);
             while (isspace(*p)) p++;
-            i = atol(p);
+            i = strtoull(p, NULL, 10);
             while (isdigit(*p)) p++;
             while (isspace(*p)) p++;
             if (!strncmp(p, "kB",2)) i *= 1024;
@@ -2162,14 +2241,14 @@ unsigned long memorysize(int available)
    if (!available) {
       long n = sysconf(_SC_PHYS_PAGES), sz = sysconf(_SC_PAGE_SIZE);
       if (n > 0 && sz > 0)
-         return (unsigned long)n * sz;
+         return (unsigned long long)n * sz;
       }
 #host #endif
 #host #if defined(_SC_AVPHYS_PAGES) && defined(_SC_PAGE_SIZE)
    if (available) {
       long n = sysconf(_SC_AVPHYS_PAGES), sz = sysconf(_SC_PAGE_SIZE);
       if (n > 0 && sz > 0)
-         return (unsigned long)n * sz;
+         return (unsigned long long)n * sz;
       }
 #host #endif
 
@@ -2191,11 +2270,18 @@ unsigned long memorysize(int available)
 
 
 
-#if NT
-unsigned long long int physicalmemorysize()
-#else                                   /* NT */
-unsigned long physicalmemorysize()
-#endif                                  /* NT */
+unsigned long long memorysize(int available)
+{
+   unsigned long long n = memoryquery(available);
+#if WordBits == 32
+   unsigned long long most = (unsigned long long)1 << 30;
+   if (available && n > most)
+      n = most;
+#endif                                  /* WordBits == 32 */
+   return n;
+}
+
+unsigned long long physicalmemorysize()
 {
 return memorysize(0);
 }

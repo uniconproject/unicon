@@ -1,0 +1,68 @@
+#
+# Threads share a custom random engine: a new thread inherits its
+# creator's engine, and draws from several threads take each value once.
+#
+procedure main()
+   local r, ref, got, T, L, i, same
+   r := open("mt", "e?", "provider=custom", "seed=42") |
+      stop("open: ", &errortext)
+   &random := r
+   got := mutex([])
+   T := []
+   every 1 to 3 do put(T, thread draw(got, 500))
+   draw(got, 500)
+   every wait(!T)
+
+   ref := open("mt", "e?", "provider=custom", "seed=42") |
+      stop("open: ", &errortext)
+   &random := ref
+   L := []
+   every 1 to 2000 do put(L, ?0)
+   L := sort(L)
+   got := sort(got)
+   same := 1
+   every i := 1 to *L do
+      if L[i] ~= got[i] then same := &null
+   write(*got, " draws, ", if \same then "each value once" else "values differ")
+end
+
+procedure draw(L, n)
+   every 1 to n do put(L, ?0)
+end
+
+$C
+#include <stdint.h>
+#include <stddef.h>
+
+#define NN 312
+#define MM 156
+
+size_t mt_size(void) { return (NN + 1) * sizeof(uint64_t); }
+
+void mt_seed(uint64_t *s, uint64_t v)
+{
+   int i;
+   s[0] = v;
+   for (i = 1; i < NN; i++)
+      s[i] = 6364136223846793005UL * (s[i-1] ^ (s[i-1] >> 62)) + i;
+   s[NN] = NN;
+}
+
+uint64_t mt_next(uint64_t *s)
+{
+   uint64_t x;
+   int i;
+   if (s[NN] >= NN) {
+      for (i = 0; i < NN; i++) {
+         x = (s[i] & 0xFFFFFFFF80000000UL) | (s[(i+1) % NN] & 0x7FFFFFFFUL);
+         s[i] = s[(i+MM) % NN] ^ (x >> 1) ^ ((x & 1) ? 0xB5026F5AA96619E9UL : 0);
+      }
+      s[NN] = 0;
+   }
+   x = s[s[NN]++];
+   x ^= (x >> 29) & 0x5555555555555555UL;
+   x ^= (x << 17) & 0x71D67FFFEDA60000UL;
+   x ^= (x << 37) & 0xFFF7EEE000000000UL;
+   return x ^ (x >> 43);
+}
+$Cend

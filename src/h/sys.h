@@ -490,6 +490,11 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 #include <openssl/rand.h>
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+#include <openssl/core_names.h>                /* op=rand EVP_RAND sources */
+#include <openssl/params.h>
+#include <openssl/provider.h>                 /* provider= loads on use */
+#endif
 
 #ifndef VMS
 #define VMS 0

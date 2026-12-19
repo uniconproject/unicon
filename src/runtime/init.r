@@ -707,6 +707,8 @@ void init_threadstate( struct threadstate *ts)
 
    ts->Kywd_ran = zerodesc;
    IntVal(ts->Kywd_ran) = unicon_getrandom();
+   ts->Rng_engine = nulldesc;          /* rng_inherit() may install one */
+   ts->Rng_lcg = 0;
    ts->K_errornumber = 0;
    ts->K_level = 0;
    ts->T_errornumber = 0;
@@ -887,7 +889,7 @@ MUTEX_UNLOCKID(MTX_PUBLICBLKHEAP);
     *  touching pages it never needed.
     * Set the default interpreter stack size to (2%/4) of available memory.
     */
-   { unsigned long l, twopercent, region;
+   { unsigned long long l, twopercent, region;
      if ((l = memorysize(1))) {
         twopercent = l * 2 / 100;
         region = twopercent < MaxDefaultRegion ? twopercent : MaxDefaultRegion;
@@ -2324,9 +2326,9 @@ static word unicon_getrandom(void)
 
    /*
     * Prefer the operating system's entropy source.  The generator keeps
-    * only 31 bits (see RandVal), and a wider seed overflows the signed
-    * multiply RandA * k_random on a 64-bit word.  The mask also keeps
-    * &random non-negative, as it has always been.
+    * only 31 bits (see rng_step() in rmisc.r), so a wider seed adds
+    * nothing.  The mask also keeps &random non-negative, as it has
+    * always been.
     */
    if (os_entropy(&krandom, sizeof(krandom)) == 0)
       return (word)((uword)krandom & 0x7FFFFFFFL);

@@ -1,0 +1,76 @@
+source: splitmix64
+first word (little-endian hex): e220a8397b1dcdaf
+&random follows reads(): -7046029254386353131
+built-in: 79
+built-in resumes: ok
+resume: ok
+"123" is 123: ok
+hex-string seed: 229190
+bytes seed repeats: ok
+too large for a word, as bytes: 284039
+open with seed=0: 0
+Attrib produces: 2026
+Attrib seed=2026: 2026
+&random follows Attrib: ok
+Attrib seed repeats: ok
+r["state"] is &random: ok
+Attrib and &random agree on bytes: ok
+ranges: ok
+?3 balanced: ok
+seed os: error 1319
+seed os, on the handle: ok
+seed os with string: error 1319
+seed os, error text: random source cannot be seeded
+os state: fails
+Attrib seed= on os: fails 1319
+other attribute on op=rand: fails 1316
+provider after open: fails 1316
+splitmix64 provider: unicon
+open os seed=: fails 1319
+os draws: ok
+parked through replace: ok
+&random := &input: error 1316
+&random := hash handle: error 1316
+draw after close: error 1316
+seed after close: error 1316 on the handle
+op change refused: error 1316
+material to op=rand refused: error 1316
+<- install undone: ok
+<- seed undone: ok
+<-> undone: ok
+<-> undone, reversed: ok
+&random <-> &random undone: ok
+<-> on unseedable stops whole: error 1319 ok
+:=: on unseedable stops whole: error 1319 ok
+engine survives collect: ok
+co-expression draw: ok
+os ranges: ok
+seed os: error 1319
+reads(r, 0): error 205
+reads(r, 16): 16
+seek os forward: ok
+seek os back: 1328 random source cannot move back
+seek splitmix64 back: ok
+seek splitmix64 forward: ok
+seek by part of a word: ok
+seek 0: ok
+&random follows seek(): ok
+new thread inherits engine: ok
+new thread's &random is the state: ok
+new thread without engine uses built-in: ok
+r["engine"] is r: ok
+built-in &random["engine"]: fails
+built-in &random["state"]: fails
+&random[1] is a digit: 2
+&random["engine"] is r: ok
+&random["Source"]: splitmix64
+&random["state"]: 7
+&random["state"] follows draws: ok
+&random["nosuch"]: error 1302
+&random["engine"] := 1: error 111
+&random["state"] of os: fails
+closed engine stays installed: ok
+closed engine's field: error 1316
+&random["engine"] after &null: fails
+closed handle's field: error 174
+engine in a co-expression: ok

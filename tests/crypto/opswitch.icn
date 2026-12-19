@@ -12,8 +12,9 @@ procedure main()
    write(cipher, "switch me")
    # Finalize encrypt; handle returns to the idle window.
    ciphertext := read(cipher)
-   # Flip the same handle to decrypt (only legal between operations).
-   Attrib(cipher, "op=decrypt")
+   # Flip the same handle to decrypt (only legal between operations);
+   # Attrib() produces the value it set.
+   write("Attrib produces: ", Attrib(cipher, "op=decrypt") | "nothing")
    # Decrypting that ciphertext yields the original plaintext.
    write(cipher, ciphertext)
    plaintext := read(cipher)

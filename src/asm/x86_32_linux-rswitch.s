@@ -52,8 +52,9 @@ coswitch:                       # %ebp, %ebx, %esi, %edi must be saved.
 
 .L2:                            # new context, first==0 # yes backwards.
         movl $0,%ebp            # ebp:=0
-        pushl $0                # 2 0's
-        pushl $0                # on stack
+        subl $8,%esp            # keep the 16-byte alignment the i386 ABI
+        pushl $0                # wants at a call: 8 bytes of padding and
+        pushl $0                # new_context's two 0 arguments
         call new_context        # new_context(0,0)
         pushl $.LC0             # should not return, push errmsg
         call syserr             # syserr(errmsg) # does not return.

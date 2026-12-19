@@ -14,6 +14,7 @@ static continuation coexpr_fnc;
 void tlschain_add(struct threadstate *tstate, struct b_coexpr *cp);
 void tlschain_unlink(struct threadstate *tstate);
 void tlschain_remove(struct threadstate *tstate);
+void tlschain_reap(void);
 static void release_thread_tstate(struct b_coexpr *cp);
 
 #define TRANSFER_KLEVEL(ncp, ccp) do {                                  \
@@ -537,13 +538,21 @@ int co_chng(struct b_coexpr *ncp,
        * switch unless that combination is tightened elsewhere.
        * Kywd_err (&error) and Kywd_trc (&trace) live in progstate.  Mirror the rest
        * of the keyword/scanner TLS that native coswitch shares through one tstate.
+       * Only within a program: native coswitch gives each program its own
+       * tstate (see ENTERPSTATE above), so &subject etc. stay apart.
        */
-      if (ccp->tstate && ncp->tstate && ccp->tstate != ncp->tstate) {
+      if (ccp->tstate && ncp->tstate && ccp->tstate != ncp->tstate
+#ifdef MultiProgram
+          && ccp->program == ncp->program
+#endif                                  /* MultiProgram */
+          ) {
          struct threadstate *const from = ccp->tstate;
          struct threadstate *const to = ncp->tstate;
          to->ksub = from->ksub;
          to->Kywd_pos = from->Kywd_pos;
          to->Kywd_ran = from->Kywd_ran;
+         to->Rng_engine = from->Rng_engine;
+         to->Rng_lcg = from->Rng_lcg;
          to->K_errornumber = from->K_errornumber;
          to->K_errortext = from->K_errortext;
          to->K_errorvalue = from->K_errorvalue;
@@ -921,6 +930,7 @@ void *nctramp(void *arg)
 
    init_threadstate(curtstate);
    tlschain_add(curtstate, ce);
+   rng_inherit(curtstate, ce);          /* the creator's engine, if any */
    pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
 
    k_level = ce->tmplevel;
@@ -1571,6 +1581,8 @@ void init_end(struct init_clause *c)
 }
 #endif                                  /* ConcurrentCOMPILER */
 
+static struct threadstate *tstate_dead;   /* removed, not yet freed */
+
 void tlschain_remove(struct threadstate *tstate)
 {
    if (!tstate || !tstate->prev) return;
@@ -1578,7 +1590,26 @@ void tlschain_remove(struct threadstate *tstate)
    tlschain_unlink(tstate);
    if (tstate->c && tstate->c->isProghead) return;
 
-   free(tstate);
+   /*
+    * Only the collector removes a tstate, and the descriptors it marked
+    *  in this tstate are still adjusted after the sweep, so free it once
+    *  the collection is over (tlschain_reap()).
+    */
+   tstate->next = tstate_dead;
+   tstate_dead = tstate;
+}
+
+/*
+ * Free the thread states that tlschain_remove() took off the chain.
+ */
+void tlschain_reap(void)
+{
+   struct threadstate *t;
+
+   while ((t = tstate_dead) != NULL) {
+      tstate_dead = t->next;
+      free(t);
+      }
 }
 
 /*

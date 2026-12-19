@@ -1,0 +1,42 @@
+#
+# Reference output from PR 200's rngRbt (Rabbit) generator, for checking
+# that a Rabbit engine reproduces it exactly.  Each line is one step.
+#
+procedure main()
+   local s
+   loadrng("rngRbt") | stop("cannot load rngRbt")
+   every s := "000102030405060708090a0b0c0d0e0f1011121314151617" |
+              "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822c" |
+              "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" |
+              42 | 0 | -1 do
+      run(s)
+end
+
+procedure run(seed)
+   local i, out, L
+   write("== seed ", image(seed))
+   &random := seed
+   writes("?100:"); every 1 to 20 do writes(" ", ?100); write()
+   writes("?7776:"); every 1 to 8 do writes(" ", ?7776); write()
+   writes("?2:"); every 1 to 16 do writes(" ", ?2); write()
+   writes("?0:"); every 1 to 5 do writes(" ", ?0); write()
+   writes("?string:"); every 1 to 16 do writes(" ", ?"ABCDEFGHIJKLMNOPQRSTUVWXYZ"); write()
+   writes("?list:"); L := ["alpha","bravo","charlie","delta","echo","foxtrot"]
+   every 1 to 8 do writes(" ", ?L); write()
+   writes("?cset:"); every 1 to 8 do writes(" ", ?'+-.'); write()
+   writes("bits64:"); every writes(" ", !rngbits(64)); write()
+   writes("bits128:"); every writes(" ", !rngbits(128)); write()
+   writes("bits256:"); every writes(" ", !rngbits(256)); write()
+   writes("bits0:"); every writes(" ", !rngbits(0)); write()
+   writes("mix:")
+   writes(" ", ?100); writes(" b=", rngbits(64)[1]); writes(" ", ?100, " ", ?100)
+   rngbits(-64) & writes(" adv")
+   writes(" ", ?100); writes(" r=", ?0); writes(" b=", rngbits(64)[1]); write()
+   writes("?2^40:"); every 1 to 3 do writes(" ", ?(2^40)); write()
+   # ?(2^70) is left out: on PR 200 it corrupts memory with rngRbt loaded,
+   # and the next &random := crashes (run-time error 302).
+   # reseeding repeats exactly
+   &random := seed
+   out := ""; every 1 to 20 do out ||:= " " || ?100
+   write("reseed ?100:", out)
+end

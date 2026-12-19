@@ -34,3 +34,8 @@ unigram.suffix.u: unigram.suffix.icn
 
 
 include $(srcdir)/deps.out
+
+# parser.icn links these. showtree and showdb then link parser, and a
+# parallel make can start that link while unilex.u2 is still being written.
+parser.u: parserglobals.u unigram.u unilex.u
+$(PROGS): $(UFILES)

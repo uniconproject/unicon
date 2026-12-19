@@ -71,15 +71,26 @@
           */
          body {
             C_integer i;
-
-            if (!cnv:C_integer(y, i))
-               runerr(101, y);
-            IntVal(*VarLoc(x)) = i;
+            /*
+             * &random also selects and seeds the engine behind ?x
+             *  (rng_kywd_asgn() in rmisc.r); an integer for the built-in
+             *  generator is stored as before.
+             */
+            int rc = rng_kywd_asgn(&x, y);
+            if (rc == RngAsgnErr)
+               errorfail;
+            if (rc > 0)
+               runerr(rc, y);
+            if (rc == RngAsgnInt) {
+               if (!cnv:C_integer(y, i))
+                  runerr(101, y);
+               IntVal(*VarLoc(x)) = i;
 
 #ifdef Graphics
-            if (xyrowcol(&x) == -1)
-               runerr(140,kywd_xwin[XKey_Window]);
+               if (xyrowcol(&x) == -1)
+                  runerr(140,kywd_xwin[XKey_Window]);
 #endif                                  /* Graphics */
+               }
             }
         }
       kywdpos: {
@@ -208,6 +219,12 @@ end
 
 operator{0,1+} <- rasgn(underef x -> saved_x, y)
 
+   declare {
+      tended struct descrip rng_eng;
+      word rng_lcg_saved, rng_k_saved;
+      int rng_kw;
+      }
+
    if !is:variable(x) then
       runerr(111, x)
 
@@ -215,10 +232,23 @@ operator{0,1+} <- rasgn(underef x -> saved_x, y)
       return type(x)
       }
 
+   inline {
+      /*
+       * &random may install an engine; assigning the old integer back
+       *  would seed that engine instead (rng_undo() in rmisc.r).
+       */
+      rng_kw = x.dword == D_Kywdint &&
+               rng_save(&x, &rng_eng, &rng_lcg_saved, &rng_k_saved);
+      }
+
    GeneralAsgn(x, y)
 
    inline {
       suspend x;
+      if (rng_kw) {
+         rng_undo(&rng_eng, rng_lcg_saved, rng_k_saved);
+         fail;
+         }
       }
 
    GeneralAsgn(x, saved_x)
@@ -238,6 +268,9 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
       tended union block *bp_x, *bp_y;
       word adj1 = 0;
       word adj2 = 0;
+      tended struct descrip rng_eng, rng_spare;
+      word rng_lcg_saved, rng_k_saved;
+      int rng_kx, rng_ky;
       }
 
    if !is:variable(x) then
@@ -269,6 +302,20 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
                adj2 = bp_y->Tvsubs.sslen - bp_x->Tvsubs.sslen;
             }
          }
+
+   inline {
+      /*
+       * &random: see rasgn above.  At most one save is needed.  y := x
+       *  comes second, so if that would raise 1319 on &random, raise it
+       *  now, before x is changed.
+       */
+      rng_kx = x.dword == D_Kywdint &&
+               rng_save(&x, &rng_eng, &rng_lcg_saved, &rng_k_saved);
+      rng_ky = !rng_kx && y.dword == D_Kywdint &&
+               rng_save(&y, &rng_eng, &rng_lcg_saved, &rng_k_saved);
+      if (rng_ky && rng_refuses(&y, dx))
+         errorfail;
+      }
 
    /*
     * Do x := y
@@ -306,6 +353,16 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
 
    inline {
       suspend x;
+      /*
+       * &random is put back by rng_undo(); its assignment below is
+       *  aimed at a spare descriptor so that it changes nothing.
+       */
+      if (rng_kx || rng_ky) {
+         rng_undo(&rng_eng, rng_lcg_saved, rng_k_saved);
+         rng_spare = nulldesc;
+         if (rng_kx) { x.dword = D_Var; VarLoc(x) = &rng_spare; }
+         else        { y.dword = D_Var; VarLoc(y) = &rng_spare; }
+         }
       }
    /*
     * If resumed, the assignments are undone.  Note that the string position
@@ -374,6 +431,15 @@ operator{0,1} :=: swap(underef x -> dx, underef y -> dy)
                adj2 = bp_y->Tvsubs.sslen - bp_x->Tvsubs.sslen;
             }
          }
+
+   inline {
+      /*
+       * y := x comes second; if y is &random and that would raise 1319,
+       *  raise it now, before x is changed (rng_refuses() in rmisc.r).
+       */
+      if (y.dword == D_Kywdint && rng_refuses(&y, dx))
+         errorfail;
+      }
 
    /*
     * Do x := y

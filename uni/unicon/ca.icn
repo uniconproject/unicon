@@ -4,7 +4,7 @@ global ufmain # ufile containing main proc
 global ca_curfile # the source file being parsed
 global plainnames # -N, in unicon.icn
 
-record ufile(tmpnm, imps, lnks, procs, classes, pkg)
+record ufile(tmpnm, imps, lnks, procs, classes, pkg, invs)
 record ubndl(typ, name, entry, classes, syms)
 record ucls(name, fullname, entry, supers)
 
@@ -134,12 +134,31 @@ procedure ca_add_proc(fname, id)
       }
 end
 
+#
+# ca_add_invocable(fname, id) - a name in an invocable declaration: its
+# procedure stays in the program, as a call would keep it.
+#
+procedure ca_add_invocable(fname, id)
+   local uf
+
+   if /iconc then
+      fail
+   if id[1] == "\"" then
+      id := id[2:-1]
+   if id == "all" | id[1] == ("0" | "1" | "2" | "3" | "4" | "5" | "6" |
+                               "7" | "8" | "9") then
+      fail
+   uf := ca_ufile(fname, "invocable")
+   /uf.invs := []
+   put(uf.invs, id)
+end
+
 procedure ca_assoc(fname, tmpfname)
    local uf
 
    if /iconc then
       fail
-# record ufile(tmpnm, imps, lnks, procs, classes, pkg)
+# record ufile(tmpnm, imps, lnks, procs, classes, pkg, invs)
    uf := ufile(tmpfname, [], [], [], [], "dflt")
    uftbl[fname] := uf
    ca_curfile := fname
@@ -271,6 +290,7 @@ procedure ca_write(fname, firstperi)
          write(f, "lnk:", uf.lnks[i])
       every i := 1 to *uf.procs do
          write(f, "prc:", uf.procs[i])
+      every write(f, "inv:", !\uf.invs)
       every i := 1 to *uf.classes do {
          cls := uf.classes[i]
          write(f, "Class:", cls.name)

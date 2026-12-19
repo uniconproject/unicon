@@ -1067,7 +1067,9 @@ static void answer_call(void)
    if (r_i >= IntVal(ap[3]))
       fail;
    IntVal(ap[2]) = r_i + 1;
-   if (BlkType(r_ep) == T_Intarray)
+   if (ArrKind(r_ep) != 0)              /* C element type: index past header */
+      ap[0].dword = D_Var + ArrFirst(r_ep) + r_i;
+   else if (BlkType(r_ep) == T_Intarray)
       ap[0].dword = D_Var + ((word *)&r_ep->Intarray.a[r_i] - (word *)r_ep);
    else
       ap[0].dword = D_Var + ((word *)&r_ep->Realarray.a[r_i] - (word *)r_ep);

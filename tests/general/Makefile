@@ -40,8 +40,8 @@ errorkw: override UC := $(filter-out -fa,$(UC))
 CSKIP=genstep
 
 # genstep needs the interpreter to step to-by and ! itself, which it
-# does only when built with --enable-stackless-generators.
-ifeq ($(shell grep -s 'define StacklessGenerators 1' ../../src/h/auto.h),)
+# does only when built without --disable-inline-generators.
+ifeq ($(shell grep -s 'define InlineGenerators 1' ../../src/h/auto.h),)
 SKIP += genstep
 endif
 

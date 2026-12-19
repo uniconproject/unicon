@@ -294,6 +294,52 @@ int ossl_shutdown(SSL *ssl)
 {
    int rc;
    OSSL_CALL(ssl, rc = SSL_shutdown(ssl));
+#ifdef NT
+   /*
+    * Windows resets a TCP connection that is closed while unread data
+    * is still in the receive buffer, and the peer then loses data it
+    * has not read yet.  A TLS peer often leaves session tickets unread,
+    * so take whatever is already there before the socket is closed.
+    * The socket is non-blocking for this, and nothing more is waited for.
+    */
+   {
+   int fd = SSL_get_fd(ssl);
+   char buf[512];
+   int n, i;
+   unsigned long avail;
+   if (fd >= 0 && ossl_set_nonblock(fd, 1)) {
+      /*
+       * Session tickets can arrive after the first read, so keep
+       * taking records while the socket still has bytes.
+       */
+      for (i = 0; i < 8; i++) {
+         do {
+            OSSL_CALL(ssl, n = SSL_read(ssl, buf, sizeof buf));
+            } while (n > 0);
+         avail = 0;
+         if (ioctlsocket(fd, FIONREAD, &avail) != 0 || avail == 0)
+            break;
+         Sleep(1);
+         }
+      /*
+       * shutdown() can make the peer answer at once, so drain again
+       * before closesocket(), which resets the connection if anything
+       * is still unread.
+       */
+      shutdown(fd, SD_SEND);
+      for (i = 0; i < 8; i++) {
+         do {
+            OSSL_CALL(ssl, n = SSL_read(ssl, buf, sizeof buf));
+            } while (n > 0);
+         avail = 0;
+         if (ioctlsocket(fd, FIONREAD, &avail) != 0 || avail == 0)
+            break;
+         Sleep(1);
+         }
+      ossl_set_nonblock(fd, 0);
+      }
+   }
+#endif                                  /* NT */
    return rc;
 }
 
@@ -843,3 +889,43 @@ int ssl_load_ca_store(SSL_CTX *ctx, const char *uri)
 #endif
 
 #endif /* HAVE_LIBSSL */
+
+#ifdef NT
+#include <winsock2.h>
+/*
+ * Discard bytes already received, without waiting for more.  Windows
+ * resets a connection closed with unread data, and the peer then loses
+ * data it has not read yet.
+ */
+void sock_discard_unread(int fd)
+{
+   unsigned long mode = 1, avail;
+   char buf[512];
+   int i;
+
+   if (ioctlsocket(fd, FIONBIO, &mode) != 0)
+      return;
+   for (i = 0; i < 8; i++) {
+      while (recv(fd, buf, sizeof buf, 0) > 0)
+         ;
+      avail = 0;
+      if (ioctlsocket(fd, FIONREAD, &avail) != 0 || avail == 0)
+         break;
+      Sleep(1);
+      }
+   /*
+    * Wait for data already written to be acknowledged, so closesocket()
+    * does not reset the connection and drop it.  The socket is made
+    * blocking again first: closesocket() on a non-blocking socket with
+    * a linger time fails with WSAEWOULDBLOCK and leaves the socket open.
+    */
+   mode = 0;
+   ioctlsocket(fd, FIONBIO, &mode);
+   {
+   struct linger lg;
+   lg.l_onoff = 1;
+   lg.l_linger = 2;
+   setsockopt(fd, SOL_SOCKET, SO_LINGER, (char *)&lg, sizeof lg);
+   }
+}
+#endif                                  /* NT */

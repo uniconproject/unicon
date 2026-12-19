@@ -1462,6 +1462,10 @@ char *tls_peek_field(struct b_file *fl, int i);
 int   tls_peek_key_nth(struct b_file *fl, int i, dptr key);
 #endif                                  /* HAVE_LIBSSL */
 
+#ifdef NT
+void sock_discard_unread(int fd);
+#endif                                  /* NT */
+
 #if HAVE_LIBSSH
 void set_ssh_errortext(ssh_session sess, int err);
 struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n, int do_verify,

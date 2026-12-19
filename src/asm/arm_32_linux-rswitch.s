@@ -65,3 +65,6 @@ coswitch:
         # we should never get here, if we do call syserr(...)
         ldr     r0, =.ERR
         bl      syserr@PLT
+
+        # The stack is not executable.
+        .section    .note.GNU-stack,"",%progbits

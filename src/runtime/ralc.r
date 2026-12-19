@@ -9,9 +9,24 @@
 #ifdef Concurrent
 static struct region *findgap(struct region *curr_private, word nbytes, int region);
 #define INIT_SHARED(blk) blk->shared = 0
+/*
+ * Queue fields are read by <@ and @> on every list, not only message
+ * queues.  AlcBlk does not zero them.  A leftover full or cvfull makes
+ * CV_SIGNAL_FULLBLK signal a condition variable that was never created
+ * (run-time error 302).  max is the largest word so an ordinary list is
+ * not already "full" (size >= max); alcce_q() sets a real limit later.
+ */
+#define INIT_LIST_SYNC(blk) do { \
+   (blk)->max = MaxLong; \
+   (blk)->full = 0; \
+   (blk)->empty = 0; \
+   (blk)->cvfull = 0; \
+   (blk)->cvempty = 0; \
+} while (0)
 #else                                   /* Concurrent */
 static struct region *findgap   (struct region *curr, word nbytes);
 #define INIT_SHARED(blk)
+#define INIT_LIST_SYNC(blk)
 #endif                                  /* Concurrent */
 
 extern word alcnum;
@@ -797,6 +812,7 @@ struct b_list *alclisthdr(uword size, union block *bptr)
    blk->listhead = bptr;
    blk->listtail = NULL;
    INIT_SHARED(blk);
+   INIT_LIST_SYNC(blk);
 #ifdef Arrays
    ( (struct b_realarray *) bptr)->listp = (union block *)blk;
 #endif                                  /* Arrays */
@@ -846,6 +862,7 @@ struct b_list *f(uword size, uword nslots)
    SERIAL_UNLOCK(MTX_LIST_SER);
    blk->size = size;
    INIT_SHARED(blk);
+   INIT_LIST_SYNC(blk);
 
    blk->listhead = blk->listtail = (union block *)lblk;
 
@@ -901,6 +918,7 @@ struct b_list *f(uword size, uword nslots)
    blk->size = size;
    blk->listhead = blk->listtail = (union block *)lblk;
    INIT_SHARED(blk);
+   INIT_LIST_SYNC(blk);
    lblk->blksize = i;
    lblk->nslots = nslots;
    lblk->first = 0;

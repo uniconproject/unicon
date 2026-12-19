@@ -3967,6 +3967,32 @@ int copyareaToTex2D(wbp w2d, GLubyte *tex, int x, int y,
 }
 
 /*
+ * Read the pixels a 3D window is showing.  These contexts are double
+ * buffered, and glReadPixels reads the back buffer by default.  On
+ * Windows that buffer is left cleared to the background after
+ * SwapBuffers, so a texture taken from the window came out as that flat
+ * color: read the front buffer there, then put the read buffer back.
+ * Elsewhere the back buffer still holds the picture, and Mesa's software
+ * renderer returns black for the front buffer of a window.
+ */
+static void readshownpixels(int x, int y, int width, int height,
+                            GLenum format, GLubyte *buf)
+{
+#ifdef MSWindows
+   GLint old = GL_BACK;
+
+   glGetIntegerv(GL_READ_BUFFER, &old);
+   glFinish();
+   glReadBuffer(GL_FRONT);
+#endif                                  /* MSWindows */
+   glReadPixels((GLint)x, (GLint)y, (GLint)width, (GLint)height,
+                format, GL_UNSIGNED_BYTE, buf);
+#ifdef MSWindows
+   glReadBuffer((GLenum)old);
+#endif                                  /* MSWindows */
+}
+
+/*
  * Copy from a 3D window to a texture. As written here, it comes out
  * in four-byte RGBA format, and we copy just the RGB part over.
  */
@@ -3982,20 +4008,17 @@ int copyareaToTex3D(wbp w3d, GLubyte *tex, int x, int y,
    /* change the current context to w2's context */
 #ifdef XWindows
    glXMakeCurrent(w3d->window->display->display, w3d->window->win, w3d->context->ctx);
-   glReadPixels( (GLint) x, (GLint)y, (GLint) width, (GLint) height,
-                  GL_RGBA, GL_UNSIGNED_BYTE, tex2);
+   readshownpixels(x, y, width, height, GL_RGBA, tex2);
 #endif                                  /* XWindows */
 #ifdef SDLGraphics
    makecurrent(w3d);
-   glReadPixels( (GLint) x, (GLint)y, (GLint) width, (GLint) height,
-                  GL_RGBA, GL_UNSIGNED_BYTE, tex2);
+   readshownpixels(x, y, width, height, GL_RGBA, tex2);
 #endif                                  /* SDLGraphics */
 #ifdef MSWindows
    {
    HDC stddc = CreateWinDC(w3d);
    wglMakeCurrent(stddc, w3d->context->ctx);
-   glReadPixels( (GLint) x, (GLint)y, (GLint) width, (GLint) height,
-                  GL_RGBA, GL_UNSIGNED_BYTE, tex2);
+   readshownpixels(x, y, width, height, GL_RGBA, tex2);
    ReleaseDC(w3d->window->iconwin, stddc);
    }
 #endif                                  /* MSWindows */
@@ -4077,7 +4100,7 @@ int texwindow3D(wbp w1, wbp w2)
 #ifdef XWindows
    glXMakeCurrent(ws->display->display, ws->win, wc->ctx);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-   glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, tex);
+   readshownpixels(0, 0, width, height, GL_RGB, tex);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    glXMakeCurrent(w1->window->display->display, w1->window->win, w1c->ctx);
    glBindTexture(GL_TEXTURE_2D, w1c->display->stex[w1c->curtexture].texName);
@@ -4086,7 +4109,7 @@ int texwindow3D(wbp w1, wbp w2)
 #ifdef SDLGraphics
    makecurrent(w2);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-   glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, tex);
+   readshownpixels(0, 0, width, height, GL_RGB, tex);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    makecurrent(w1);
    glBindTexture(GL_TEXTURE_2D, w1c->display->stex[w1c->curtexture].texName);
@@ -4097,7 +4120,7 @@ int texwindow3D(wbp w1, wbp w2)
    HDC stddc = CreateWinDC(w2);
    wglMakeCurrent(stddc, wc->ctx);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-   glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, tex);
+   readshownpixels(0, 0, width, height, GL_RGB, tex);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    ReleaseDC(ws->iconwin, stddc);
    stddc = CreateWinDC(w1);

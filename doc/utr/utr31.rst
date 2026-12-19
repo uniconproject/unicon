@@ -53,6 +53,7 @@ The language reference in *Programming with Unicon*
 :cite:`Jeffery:PwU` documents ``loadfunc()``, ``array()``,
 ``$C``, ``$include`` and run-time error 220. This report adds the
 rationale, the full semantics and worked examples.
+:ref:`Section 1.1 <sec-summary>` lists the changes to the language.
 :ref:`Section 2.1 <sec-oldnew>` compares the interface with the
 earlier mechanisms and states when a C compiler is required.
 The test suite is in ``tests/ffi`` and the example programs are
@@ -61,6 +62,81 @@ in ``uni/cint``.
 All examples were run on Ubuntu 24.04 (x86_64, gcc 13.3). Their
 output is reproduced verbatim unless the text notes that it is
 abridged.
+
+.. _sec-summary:
+
+1.1 Summary of language changes
+-------------------------------
+
+The interface adds the following to the Unicon language. Each
+entry refers to the section that specifies it.
+
+.. list-table:: New and changed functions
+   :header-rows: 1
+
+   * - Function
+     - Description
+   * - ``loadfunc(lib, name, prototype)``
+     - New optional third argument: the C prototype of function ``name`` in shared library ``lib``. Returns a procedure that calls the function through libffi and converts its arguments and result (:ref:`section 4 <sec-use>`). ``lib`` may be a path or a bare library name such as ``"m"`` or ``"c"`` (:ref:`section 4.6 <sec-libs>`). The two-argument form is unchanged.
+   * - ``array(n, x, ctype)``
+     - New optional third argument: a C numeric type, such as ``"uint8_t"`` or ``"float"``, for every element (:ref:`section 5.2 <sec-typed>`). Every array created by ``array()``, with or without a type, is allocated outside the block region and keeps its address for its whole lifetime (:ref:`section 5.1 <sec-arrays>`).
+
+.. list-table:: New and changed keywords, symbols and features
+   :header-rows: 1
+
+   * - Name
+     - Description
+   * - ``&errno``
+     - Also set after every call through a prototype, to the value of C's ``errno``; a nonzero value also sets ``&errortext`` (:ref:`section 4.8 <sec-errno>`).
+   * - ``&features``
+     - Generates ``"foreign function interface"`` in a build that includes libffi.
+   * - ``_FFI``
+     - Predefined preprocessor symbol in a build that includes libffi (:ref:`section 4.7 <sec-ffibuild>`).
+
+.. list-table:: New and changed syntax
+   :header-rows: 1
+
+   * - Form
+     - Description
+   * - ``$C`` ... ``$Cend``
+     - A block at the level of declarations, accepted by the standard translator for the interpreter and ``iconc`` (:ref:`section 7 <sec-cblocks>`). It may contain the three forms that follow.
+   * - ``library { prototype, prototype as name }``
+     - Declares functions in a shared library; each becomes a procedure named after the function or after ``as`` (:ref:`section 7.1 <sec-declare>`).
+   * - C function definitions
+     - Compiled by the translator into ``prog-c.so`` and bound through their prototypes, or through the loadfunc convention when written as ``int f(int argc, descriptor argv[])`` (:ref:`sections 7.2 and 7.3 <sec-csource>`).
+   * - ``struct tag (field, ...) as name``
+     - Declares a record for a C struct, with the layout taken from the C headers (:ref:`section 7.5 <sec-structlines>`).
+   * - ``$include "file.c"``, ``$include "file.h"``
+     - Binds the functions of a C file or the prototypes of a header; a header's ``#define`` and ``enum`` constants become ``$define`` symbols (:ref:`section 7.4 <sec-cfiles>`).
+
+.. list-table:: Prototype notation
+   :header-rows: 1
+
+   * - Form
+     - Description
+   * - C parameter and result types
+     - Integers of every width, ``_Bool``, ``float``, ``double``, strings, typed pointers and numeric arrays, each converted and range-checked (:ref:`sections 4.2 to 4.4 <sec-protos>`).
+   * - ``...``
+     - Variable arguments, each typed by its value (:ref:`section 4.10 <sec-varargs>`).
+   * - ``[ctype, value]``
+     - After ``...``, passes ``value`` as the named C type (:ref:`section 4.10 <sec-varargs>`).
+   * - ``struct name`` parameters and results
+     - Passed as records (:ref:`section 4.11 <sec-structs>`).
+   * - pointer-to-function parameters
+     - Accept a Unicon procedure, which C may call during the call (:ref:`section 4.12 <sec-callbacks>`).
+
+.. list-table:: New run-time errors and C macros
+   :header-rows: 1
+
+   * - Name
+     - Description
+   * - error 220
+     - An array in use by a C call, or an array with a C element type, cannot become a list (:ref:`section 5.2 <sec-typed>`).
+   * - error 205
+     - Raised for a prototype that cannot be used, with ``&errortext`` naming the problem (:ref:`section 4.5 <sec-errors>`).
+   * - ``LeaveRuntime()``, ``EnterRuntime()``
+     - Macros in ``icall.h`` with which a loadfunc-convention function lets other threads collect during a long wait (:ref:`section 6 <sec-threads>`).
+
 
 .. _sec-motivation:
 
@@ -464,6 +540,8 @@ The pointed-to memory is managed by C. Unicon does not release it
 when the external value is collected; the program calls the
 library's own release function, as the example does with
 ``fclose()``.
+
+.. _sec-errors:
 
 4.5 Errors
 ----------
@@ -1318,6 +1396,8 @@ at the first call. The ``initial`` clause ensures that threads
 calling the function concurrently for the first time wait for a
 single load. Under error conversion the call fails, and each
 subsequent call retries the load and reports the error again.
+
+.. _sec-csource:
 
 7.2 C functions in the source
 -----------------------------

@@ -85,7 +85,7 @@ static void
 unlock_flock (GDBM_FILE dbf)
 {
 #if HAVE_FLOCK
-  flock (dbf->desc, LOCK_UN);
+  (void) flock (dbf->desc, LOCK_UN);
 #endif
 }
 
@@ -129,7 +129,7 @@ static void
 unlock_lockf (GDBM_FILE dbf)
 {
 #if HAVE_LOCKF
-  lockf (dbf->desc, F_ULOCK, (off_t)0L);
+  (void) lockf (dbf->desc, F_ULOCK, (off_t)0L);
 #endif
 }
 
@@ -179,7 +179,7 @@ unlock_fcntl (GDBM_FILE dbf)
   fl.l_type = F_UNLCK;
   fl.l_whence = SEEK_SET;
   fl.l_start = fl.l_len = (off_t)0L;
-  fcntl (dbf->desc, F_SETLK, &fl);
+  (void) fcntl (dbf->desc, F_SETLK, &fl);
 #endif
 }
 

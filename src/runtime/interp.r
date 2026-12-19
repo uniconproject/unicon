@@ -992,10 +992,10 @@ static void answer_call(void)
       gfp = (struct gf_marker *)resgfp;
 #enddef                                 /* Resusp_Frame */
 
-#ifdef StacklessGenerators
+#ifdef InlineGenerators
 /*
  * Built-in generators stepped by the interpreter, with
- *  StacklessGenerators (configure --enable-stackless-generators).
+ *  InlineGenerators (on unless configure --disable-inline-generators).
  *
  * The commonest built-in generators are not called as C functions that
  *  suspend by calling interp().  The uninstrumented interpreter keeps
@@ -1111,7 +1111,7 @@ static void answer_call(void)
    ap[0].dword = D_Tvsubs;
    }
 #enddef                                 /* Step_Subs */
-#endif                                  /* StacklessGenerators */
+#endif                                  /* InlineGenerators */
 
 /*#define ExInterp_ipc  ipc = ripc;
 #define EntInterp_ipc   ripc = ripc;
@@ -1745,7 +1745,7 @@ L_astatic:
 
          case Op_Bang:          /* !e */
             PushNull;
-#ifdef StacklessGenerators
+#ifdef InlineGenerators
 #if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
@@ -1801,7 +1801,7 @@ L_astatic:
                }
             }
 #endif                                  /* !e_ocall */
-#endif                                  /* StacklessGenerators */
+#endif                                  /* InlineGenerators */
             Setup_Op(2, e_ocall, e_ofail, e_oret, e_orem);
             HandleOVLD(1);
             Call_Gen;
@@ -1972,7 +1972,7 @@ L_astatic:
                                 /* Generative ternary operators */
 
          case Op_Toby:          /* e1 to e2 by e3 */
-#ifdef StacklessGenerators
+#ifdef InlineGenerators
 #if !e_ocall
 #ifdef MultiProgram
             if (curpstate->eventmask.dword == D_Null)
@@ -1999,7 +1999,7 @@ L_astatic:
                }
             }
 #endif                                  /* !e_ocall */
-#endif                                  /* StacklessGenerators */
+#endif                                  /* InlineGenerators */
             Setup_Op(3, e_ocall, e_ofail, e_oret, e_orem);
             HandleOVLD(3);
             DerefArg(1);
@@ -2839,7 +2839,7 @@ efail_noev:
 #endif                                  /* StackCheck */
                      return A_Resume;
 
-#ifdef StacklessGenerators
+#ifdef InlineGenerators
                   case G_Itoby: {
                      dptr ap = (dptr)(rsp - 1) - 3;
                      Step_Toby(ap, 0, goto efail_noev);
@@ -2876,7 +2876,7 @@ efail_noev:
                      Resusp_Frame(resgfp, ap);
                      break;
                      }
-#endif                                  /* StacklessGenerators */
+#endif                                  /* InlineGenerators */
 
                   case G_Esusp:
                      InterpEVVal((word)0, e_eresum);

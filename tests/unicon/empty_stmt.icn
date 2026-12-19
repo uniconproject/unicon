@@ -1,0 +1,89 @@
+# An empty expression () followed by another statement compiles to no
+# code, so a release assert there costs nothing. These check that
+# dropping it changes no result, and that the translator's ucode for
+# a procedure with such () statements is the same as without them.
+
+link io
+
+procedure f()
+   ()
+   return "f"
+end
+
+procedure g()
+   ();
+   ()
+   fail
+end
+
+procedure main()
+   local x
+   write("a")
+   ()
+   write("b")
+   every write({ (); 1 to 3 })
+   x := { 1; () }
+   write(image(x))
+   x := { (); 2 }
+   write(image(x))
+   write(f())
+   write(image(g()) | "g failed")
+   if 1 = 1 then () else write("wrong branch")
+   every 1 to 2 do ()
+   write(same_ucode())
+   write("done")
+end
+
+procedure unicon_for_tests()
+   local u, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   u := getenv("UNICON" | "UC")
+   if \u & exists(u) then return u
+   u := "../../bin/unicon" || exe
+   if exists(u) then return u
+   if path := (&features ? (="Binaries at " & tab(0))) then {
+      if *path > 0 then {
+         if not (path[-1] == "/" | path[-1] == "\\") then path ||:= "/"
+         u := path || "unicon" || exe
+         if exists(u) then return u
+         }
+      }
+   return "unicon" || exe
+end
+
+# Compile two procedures that differ only in () statements and compare
+# their instructions, leaving out source positions.
+procedure same_ucode()
+   local f, uc, code, name, line, op
+   if not stat("local") then mkdir("local") | stop("cannot mkdir local")
+   f := open("local/emptyuc.icn", "w") | stop("cannot write local/emptyuc.icn")
+   write(f, "procedure a(x)\n_
+             \   (); x := 1; ()\n_
+             \   (); write(x); (); ()\n_
+             \   return x\n_
+             end\n_
+             procedure b(x)\n_
+             \   x := 1\n_
+             \   write(x)\n_
+             \   return x\n_
+             end")
+   close(f)
+   uc := unicon_for_tests()
+   remove("local/emptyuc.u")
+   system(uc || " -s -c -o local/emptyuc.u local/emptyuc.icn")
+   f := open("local/emptyuc.u") | return "ucode: not compiled"
+   code := table("")
+   while line := read(f) do line ? {
+      if ="proc " then name := tab(0)
+      else if \name then {
+         op := (tab(many(' \t')) | &null, tab(upto(' \t') | 0))
+         if not (op == ("filen" | "line" | "colm" | "synt")) then
+            code[name] ||:= line || "\n"
+         }
+      }
+   close(f)
+   remove("local/emptyuc.icn")
+   remove("local/emptyuc.u")
+   if *code["a"] > 0 & code["a"] == code["b"] then return "ucode: same"
+   return "ucode: differs"
+end

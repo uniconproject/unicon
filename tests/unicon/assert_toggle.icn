@@ -1,0 +1,37 @@
+$define __test__
+
+# The built-in is __assert. A bare $define assert, or $define assert
+# __assert, makes assert the built-in, and $undef assert makes it an
+# ordinary name again. A procedure assert heading is left alone.
+
+$define assert
+procedure bare()
+   assert(1 = 2, "bare define")
+end
+
+$undef assert
+procedure own()
+   assert(1 = 2, "not called") | write("own assert: condition failed")
+   assert(1, "own assert")
+end
+
+$define assert __assert
+procedure named()
+   assert(1 = 2, "defined as __assert")
+end
+
+procedure direct()
+   __assert(1 = 2, "called as __assert")
+end
+
+procedure main()
+   bare()
+   own()
+   named()
+   direct()
+   write("done")
+end
+
+procedure assert(c, msg)
+   write("procedure assert: ", msg)
+end

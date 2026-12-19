@@ -14,8 +14,12 @@ TARGETS=$(filter-out $(MANUAL_ONLY),$(patsubst %.icn,%,$(notdir $(wildcard $(src
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 
 ifneq ($(CON),concurrent threads)
-SKIP += FxPtTest list_test
+SKIP += FxPtTest list_test assert_threads
 endif
+
+# fork() is not available on Windows; assert_threads runs itself through
+# a shell pipe.
+WINSKIP += assert_fork assert_threads
 
 Test: DoTest
 
@@ -35,3 +39,7 @@ pkgsuper pkgimport2: | superpkg.u
 
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn
+
+# Built-in assert and its modes set on the command line.
+assert_cmdline_test: UFLAGS += -Dassert= -D__test__
+assert_cmdline_errconv: UFLAGS += -Dassert -D__debug__

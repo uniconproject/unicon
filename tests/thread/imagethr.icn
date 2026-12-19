@@ -1,0 +1,27 @@
+#
+# Threads that form images of different strings at the same time each
+# get the image of their own string, escapes included.
+#
+global results
+
+procedure work(c)
+   local s, want
+   s := repl(c, 999) || "\t"
+   want := "\"" || repl(c, 999) || "\\t\""
+   every 1 to 3000 do
+      if image(s) ~== want then
+         return put(results, c || ": bad image")
+   put(results, c || ": ok")
+end
+
+procedure main()
+   local T, c
+   if not (&features == "concurrent threads") then
+      stop("This program requires concurrent threads.")
+   results := mutex([])
+   T := []
+   every c := "w" | "x" | "y" | "z" do
+      put(T, thread work(c))
+   every wait(!T)
+   every write(!sort(results))
+end

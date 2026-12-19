@@ -369,6 +369,7 @@ struct errtab errtab[] = {
    216, "external function not found",
    217, "unsafe inter-program variable assignment",
    218, "invalid file name",
+   219, "assertion failed",
 #ifdef Arrays
    220, "array in use by C or typed array cannot become a list",
 #endif                                  /* Arrays */

@@ -12,7 +12,9 @@
 /*
  * Prototypes.
  */
-static void     listimage       (FILE *f,struct b_list *lp, int noimage);
+static void     listimage       (FILE *f,struct b_list *lp, int noimage,
+                                 int brief);
+static void     outimage_to     (FILE *f, dptr dp, int noimage, int brief);
 static void     printimage      (FILE *f,int c,int q);
 static char *   csname          (dptr dp);
 static int construct_funcimage(union block *pe, int aicode, int bpcode, dptr result, int index);
@@ -532,10 +534,28 @@ uword hash(dptr dp)
 
 /*
  * outimage - print image of *dp on file f.  If noimage is nonzero,
- *  fields of records will not be imaged.
+ *  fields of records will not be imaged.  Written to stderr, as in an
+ *  error traceback, records are shown without their fields.
  */
-
  void outimage(FILE *f, dptr dp, int noimage)
+   {
+   outimage_to(f, dp, noimage, f == stderr);
+   }
+
+/*
+ * outimage_brief - outimage as on stderr, for a traceback written to
+ *  another file and shown on stderr later.
+ */
+ void outimage_brief(FILE *f, dptr dp, int noimage)
+   {
+   outimage_to(f, dp, noimage, 1);
+   }
+
+/*
+ * outimage_to - outimage; if brief is nonzero, records are shown without
+ *  their fields.
+ */
+ static void outimage_to(FILE *f, dptr dp, int noimage, int brief)
    {
    register word i, j;
    register char *s;
@@ -712,7 +732,7 @@ uword hash(dptr dp)
          /*
           * listimage does the work for lists.
           */
-         listimage(f, BlkD(*dp, List), noimage);
+         listimage(f, BlkD(*dp, List), noimage, brief);
          }
 
       table: {
@@ -743,11 +763,21 @@ uword hash(dptr dp)
          s = StrLoc(bp->Record.recdesc->Proc.recname);
          j = Blk(Blk(bp,Record)->recdesc,Proc)->nfields;
 
+#if COMPILER
+         /*
+          * The compiler marks no object; its instance record is named
+          *  for the class and "__state", and has no __s or __m field.
+          */
+         if (i > 7 && strncmp(s + i - 7, "__state", 7) == 0) {
+            char *__stateloc;
+            is_obj = 1;
+#else                                   /* COMPILER */
          if((j>0) && (bp == (Blk(bp,Record)->fields[0]).vword.bptr) &&
             !strcmp(StrLoc(Blk(Blk(bp,Record)->recdesc,Proc)->lnames[0]),
                     "__s")) {
             char *__stateloc;
-            is_obj = 1;
+            is_obj = 2;
+#endif                                  /* COMPILER */
             if ((__stateloc = strstr(s, "__state")) != NULL) {
                while (s != __stateloc) {
                   printimage(f, *s++, '\0'); i--; }
@@ -763,19 +793,20 @@ uword hash(dptr dp)
             }
          fprintf(f, "_%ld", (long)Blk(bp,Record)->id);
 
-         if (f != stderr) {
+         if (!brief) {
             if (j <= 0)
                fprintf(f, "()");
             else if (noimage > 0)
                fprintf(f, "(%ld)", (long)j);
             else {
                putc('(', f);
-               if (is_obj) i = 2; else
-                  i = 0;
+               /* skip an interpreted object's __s and __m fields */
+               i = is_obj == 2 ? 2 : 0;
                /* if we have any fields at all... */
                if (i < j) {
                   for (;;) {
-                     outimage(f, &Blk(bp,Record)->fields[i], noimage + 1);
+                     outimage_to(f, &Blk(bp,Record)->fields[i], noimage + 1,
+                                 brief);
                      if (++i >= j)
                         break;
                      putc(',', f);
@@ -811,7 +842,7 @@ uword hash(dptr dp)
             }
          else {
             dp = (dptr)((word *)dp + Offset(Blk(bp,Tvsubs)->ssvar));
-            outimage(f, dp, noimage);
+            outimage_to(f, dp, noimage, brief);
             }
 
          if (bp->Tvsubs.sslen == 1)
@@ -840,7 +871,7 @@ uword hash(dptr dp)
             StrLen(q) = bp->Tvsubs.sslen;
             StrLoc(q) = StrLoc(*dp) + bp->Tvsubs.sspos - 1;
             fprintf(f, " = ");
-            outimage(f, &q, noimage);
+            outimage_to(f, &q, noimage, brief);
             }
         }
 
@@ -857,7 +888,7 @@ uword hash(dptr dp)
 #endif                                  /* Dbm */
             tdp.dword = D_Table;
          BlkLoc(tdp) = Blk(bp,Tvtbl)->clink;
-         outimage(f, &tdp, noimage);
+         outimage_to(f, &tdp, noimage, brief);
 
 #if EBCDIC != 1
          putc('[', f);
@@ -866,7 +897,7 @@ uword hash(dptr dp)
          putc('<', f);
 #endif                                  /* EBCDIC != 1 */
 
-         outimage(f, &(bp->Tvtbl.tref), noimage);
+         outimage_to(f, &(bp->Tvtbl.tref), noimage, brief);
 
 #if EBCDIC != 1
          putc(']', f);
@@ -891,7 +922,7 @@ uword hash(dptr dp)
             fprintf(f, "&dump = ");
          else if (VarLoc(*dp) == &kywd_err)
             fprintf(f, "&error = ");
-         outimage(f, VarLoc(*dp), noimage);
+         outimage_to(f, VarLoc(*dp), noimage, brief);
          }
 
       kywdevent: {
@@ -903,25 +934,25 @@ uword hash(dptr dp)
          else if (VarLoc(*dp) == &curpstate->eventval)
             fprintf(f, "&eventval = ");
 #endif                                  /* MultiProgram */
-         outimage(f, VarLoc(*dp), noimage);
+         outimage_to(f, VarLoc(*dp), noimage, brief);
          }
 
       kywdstr: {
-         outimage(f, VarLoc(*dp), noimage);
+         outimage_to(f, VarLoc(*dp), noimage, brief);
          }
 
       kywdpos: {
          fprintf(f, "&pos = ");
-         outimage(f, VarLoc(*dp), noimage);
+         outimage_to(f, VarLoc(*dp), noimage, brief);
          }
 
       kywdsubj: {
          fprintf(f, "&subject = ");
-         outimage(f, VarLoc(*dp), noimage);
+         outimage_to(f, VarLoc(*dp), noimage, brief);
          }
       kywdwin: {
          fprintf(f, "&window = ");
-         outimage(f, VarLoc(*dp), noimage);
+         outimage_to(f, VarLoc(*dp), noimage, brief);
          }
 
       default: {
@@ -944,7 +975,7 @@ uword hash(dptr dp)
                }
             else {
                dp = (dptr)((word *)VarLoc(*dp) + Offset(*dp));
-               outimage(f, dp, noimage);
+               outimage_to(f, dp, noimage, brief);
                }
             putc(')', f);
             }
@@ -1045,7 +1076,8 @@ static void printimage(FILE *f, int c, int q)
  * listimage - print an image of a list.
  */
 
- static void listimage(FILE *f, struct b_list *lp, int noimage)
+ static void listimage(FILE *f, struct b_list *lp, int noimage,
+                       int brief)
    {
    register word i, j;
    word size, count;
@@ -1086,7 +1118,7 @@ static void printimage(FILE *f, int c, int q)
                j = bp->first + i - 1;
                if (j >= bp->nslots)
                   j -= bp->nslots;
-               outimage(f, &bp->lslots[j], noimage+1);
+               outimage_to(f, &bp->lslots[j], noimage+1, brief);
                if (count >= size)
                   break;
                putc(',', f);
@@ -1138,7 +1170,7 @@ static void printimage(FILE *f, int c, int q)
 #else                                   /* DescriptorDouble */
             rblk->realval = ap->a[i];
 #endif                                  /* DescriptorDouble */
-            outimage(f, &d , noimage+1);
+            outimage_to(f, &d , noimage+1, brief);
             if (i < size-1)
                putc(',', f);
             }
@@ -1673,7 +1705,7 @@ char *findfile_p(word *ipc_in, struct progstate *prog)
 
 int doimage(int c, int q)
    {
-   static char cbuf[5];
+   char cbuf[5];                        /* not static: threads share statics */
 
    if (printable(c)) {
 

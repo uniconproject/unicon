@@ -1,0 +1,26 @@
+# __test__ and __debug__ are separate symbols: defining one does not
+# define the other.  With both defined, assert works in test mode.
+
+$define __test__
+$ifdef __debug__
+$error __test__ defined __debug__
+$endif
+$undef __test__
+
+$define __debug__
+$ifdef __test__
+$error __debug__ defined __test__
+$endif
+
+$define __test__
+$define assert
+
+procedure check()
+   assert(1 = 2, "both defined: test mode")
+   write("not reached")
+end
+
+procedure main()
+   check()
+   write("done")
+end

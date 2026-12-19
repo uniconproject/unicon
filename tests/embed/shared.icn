@@ -1,0 +1,51 @@
+#
+# Runs host_shared, which calls the C functions of libexported.so, and
+# shows what the translator says about $export prototypes it rejects.
+#
+procedure main()
+   system("./host_shared")
+   every translate("$export \"" || ("int" | "struct s f(int)" | "int f(int *)" |
+                                    "int f(void x)" | "void *f(int)" |
+                                    "int f(int) as" | "int f(int) x") || "\"")
+   translate("$export int f(int)")
+   translate("$export \"int f(int)\"\n$export \"int g(int) as f\"\n_
+              procedure f(x)\nend\nprocedure g(x)\nend")
+   translate("$export \"int nope(int)\"")
+   translate("$export \"int f(int) as unicon_f\"\nprocedure f(x)\nend")
+   translate("procedure main()\nend")
+   translate("$export \"int main(int)\"\nprocedure main(x)\nend")
+   translate("$export \"int f(int) assume\"\nprocedure f(x)\nend")
+   translate("$export \"long unsigned f(signed short int)\"\n_
+              $export \"unsigned long long int g(long int signed)\"\n_
+              procedure f(x)\nend\nprocedure g(x)\nend")
+   # the header takes the library's name without lib and .so
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend", "my.lib.so.2")
+end
+
+# Build a library from src with -shared and show what the translator says.
+procedure translate(src, out)
+   local f, line, said, cmd
+   f := open("shtmp.icn", "w") | stop("cannot write shtmp.icn")
+   write(f, src)
+   close(f)
+   writes(image(src[1:find("\n", src) | 0]), ":")
+   # open fails on a command that writes nothing, so echo a line too
+   cmd := getenv("EMBED_UC") || " -s -shared"
+   if \out then cmd ||:= " -o " || out
+   f := open(cmd || " shtmp.icn 2>&1; echo", "p") |
+      stop("cannot run the translator")
+   while line := read(f) do
+      if *line > 0 then {
+         writes(" ", line)
+         said := 1
+         }
+   close(f)
+   # a rejected program leaves no library or header
+   if \said then
+      every writes(" (left ", stat(line := "shtmp.h" | "libshtmp.so") & line, ")")
+   if \out then
+      every writes(" ", stat(line := ("my.lib.h" | out)) & line)
+   write()
+   every remove("shtmp" || (".icn" | ".u" | ".h") | "libshtmp.so" |
+                "my.lib.h" | \out)
+end

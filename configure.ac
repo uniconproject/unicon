@@ -187,6 +187,9 @@ AC_ARG_ENABLE([voip],
 AC_ARG_ENABLE([plugins],
 	[AS_HELP_STRING([--disable-plugins], [No loadfunc or plugins support])],
 			[plugins=$enableval], [plugins=on])
+AC_ARG_ENABLE([libunicon],
+	[AS_HELP_STRING([--enable-libunicon], [Also build libunicon, the run-time system as a shared library that C programs and other languages call (iconx is unaffected)])],
+			[libunicon=$enableval], [libunicon=no])
 
 AC_ARG_ENABLE([iconc],
 	[AS_HELP_STRING([--disable-iconc], [Don't build Unicon Compiler (Iconc/Uniconc)])],
@@ -1421,6 +1424,28 @@ else
   PLUGINS=
 fi
 AC_SUBST([PLUGINS])
+
+# libunicon: a separately compiled, position-independent copy of the
+# interpreter's run-time system, linked as a shared library.  Host
+# threads become threads of the program, so it needs concurrency.
+LIBUNICON=
+LIBUNICON_CFLAGS=
+if test "x$libunicon" = "xyes" || test "x$libunicon" = "xon"; then
+  if test "x$concurrency" = "xno"; then
+    AC_MSG_ERROR([--enable-libunicon requires concurrency])
+  fi
+  case $unicon_host in
+     *linux*|*bsd*)
+       LIBUNICON=libunicon
+       LIBUNICON_CFLAGS="-fPIC -ftls-model=initial-exec"
+       ;;
+     *)
+       AC_MSG_ERROR([--enable-libunicon is not available on $unicon_host])
+       ;;
+  esac
+fi
+AC_SUBST([LIBUNICON])
+AC_SUBST([LIBUNICON_CFLAGS])
 #AC_CHECK_FUNC(dlopen,
 #	[AC_DEFINE([HAVE_DLOPEN], [1], [dlopen for shared object via c functions])])
 
@@ -1916,6 +1941,12 @@ if test "x$plugins" = "xyes" || test "x$plugins"  = "xon" ; then
   fi
 else
   echo " ! Plugins" >> unicon-config.log
+fi
+
+if test "x$LIBUNICON" != "x"; then
+  echo " + libunicon" >> unicon-config.log
+else
+  echo " ! libunicon" >> unicon-config.log
 fi
 
 if test "x$iconc"  = "xyes" || test "x$iconc" = "xon" ; then

@@ -1,0 +1,10 @@
+#
+# Runs python.py, which loads libunicon with ctypes.  In a sanitizer
+# build, PYPRELOAD names the sanitizer's run-time library.
+#
+procedure main()
+   local pre := ""
+   pre := "LD_PRELOAD=" || ("" ~== getenv("PYPRELOAD")) || " "
+   exit(system(pre || "python3 " || (getenv("TEST_SRCDIR") | ".") ||
+      "/python.py " || getenv("LIBUNICON")))
+end

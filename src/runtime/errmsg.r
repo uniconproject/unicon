@@ -243,8 +243,14 @@ void err_msg(int n, dptr v)
 #endif                                  /* Messaging */
    CURTSTATE_AND_CE();
 
+#ifndef UniconLibrary
+   /*
+    * The library returns errors to the caller; no loaded program's
+    * parent waits on this, and host threads would race on it.
+    */
    if (rt_status == RTSTATUS_NORMAL)
       rt_status = RTSTATUS_RUNERROR;
+#endif                                  /* UniconLibrary */
 
 #ifdef Concurrent
    /*
@@ -306,6 +312,9 @@ void err_msg(int n, dptr v)
 
    if (pfp != NULL) {
       if (IntVal(kywd_err) == 0 || !err_conv) {
+#ifdef UniconLibrary
+         embed_error(logfptr);          /* may return to the host */
+#endif                                  /* UniconLibrary */
          fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
 #if COMPILER
          if (line_info)
@@ -322,6 +331,10 @@ void err_msg(int n, dptr v)
          return;
          }
       }
+#ifdef UniconLibrary
+   else if (embed_error(logfptr))       /* a host's call, not startup */
+      fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
+#endif                                  /* UniconLibrary */
    else
       fprintf(stderr, "\nRun-time error %d in startup code\n", n);
    fprintf(stderr, "%.*s\n", (int)StrLen(k_errortext), StrLoc(k_errortext));

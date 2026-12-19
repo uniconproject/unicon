@@ -1,0 +1,38 @@
+#
+# A Unicon program that calls the C functions of libexported.so, a
+# library that unicon -shared built from another Unicon program.  The
+# two programs run on separate run-time systems in one process.
+#
+$C
+   ./libexported.so { long add(long, long),
+                      double mean(double, double, float),
+                      char *greet(const char *),
+                      void hello(void),
+                      unsigned char wrap_byte(int),
+                      _Bool even(int64_t),
+                      int bad(int),
+                      char *shout(const char *),
+                      int unicon_status(void),
+                      const char *unicon_errortext(void) }
+$Cend
+
+procedure main()
+   local wrap
+   write("add: ", add(40, 2))
+   write("mean: ", mean(1, 2, 4.5))
+   write("greet: ", greet("Unicon"))
+   write("greet(&null): ", greet())
+   hello()
+   write("wrap_byte: ", wrap_byte(258))
+   write("even: ", even(10), " ", even(7))
+   write("bad: ", bad(1), ", status ", unicon_status(), ", ",
+         unicon_errortext())
+   write("add after the error: ", add(1, 2), ", status ", unicon_status())
+   # C that calls a run-time system by name cannot tell the two apart
+   write("shout: ", image(shout("x")) | "failed", ", status ",
+         unicon_status())
+   wrap := loadfunc("./libexported.so", "wrap_byte", "int wrap_byte(int)")
+   write("loadfunc: ", wrap(511))
+   # this program's own run-time errors are its own
+   write("own error: ", (&error := 1, "x" + 1) | ("error " || &errornumber))
+end

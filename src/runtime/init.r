@@ -28,6 +28,16 @@ static void install_cstack_signals(void);
  */
 static char main_segv_altstack[SegvAltStackSize];
 #endif                                  /* UNIX */
+
+/*
+ * A host program that embeds the run-time system as a library keeps its
+ * own signal handlers and process limits unless it asks for Unicon's.
+ */
+#ifdef UniconLibrary
+#define ProcessWide embed_signals
+#else                                   /* UniconLibrary */
+#define ProcessWide 1
+#endif                                  /* UniconLibrary */
 FILE            *pathOpen       (char *fname, char *mode);
 
 /*
@@ -578,11 +588,16 @@ deliberate syntax errror
    else
       v = NULL;
    if (v == NULL || (*v && strcmp(v, "Z"))) {
+#ifdef UniconLibrary
+      if (!embed_quiet())
+#endif                                  /* UniconLibrary */
+      {
       fprintf(stderr,"icode version mismatch in %s\n", name);
       /* the version need not be terminated within config */
       fprintf(stderr,"\ticode version: %.*s\n", (int)sizeof(hdr->config),
               (char *)hdr->config);
       fprintf(stderr,"\texpected version: %s\n",IVersion);
+      }
       close(fdname);
       if (versioncheck_only) exit(-1);
       error(name, "cannot run");
@@ -933,7 +948,7 @@ Deliberate Syntax Error
     * Raise the soft limit for the main C stack and let the kernel grow
     * it on demand.  Linux stops at MainCStackFloor; see MainCStackWanted.
     */
-   {
+   if (ProcessWide) {
       struct rlimit rl;
       unsigned long want = MainCStackWanted;
       /*
@@ -972,7 +987,8 @@ Deliberate Syntax Error
     */
    segv_thread_init(main_segv_altstack, 1);
    }
-   signal(SIGFPE, SigFncCast fpetrap);
+   if (ProcessWide)
+      signal(SIGFPE, SigFncCast fpetrap);
 #elif VMS
    signal(SIGSEGV, SigFncCast segvtrap);
    signal(SIGFPE, SigFncCast fpetrap);
@@ -1008,6 +1024,9 @@ Deliberate Syntax Error
    if (fname == NULL) {
       error(name, "cannot open interpreter file");
       }
+#ifdef UniconLibrary
+   embed_past_header = 1;               /* a failure now is not undone */
+#endif                                  /* UniconLibrary */
 
    MakeInt(hdr.trace, &(kywd_trc));
 
@@ -1287,7 +1306,9 @@ Deliberate Syntax Error
 #endif                                  /* PORT */
 
 #if UNIX || VMS
-   if (noerrbuf)
+   if (!ProcessWide)
+      ;                                 /* the host's stderr stands */
+   else if (noerrbuf)
       setbuf(stderr, NULL);
    else {
       char *buf;
@@ -1435,14 +1456,16 @@ Deliberate Syntax Error
 #endif                                  /* MVS || VM */
 
 #if UNIX || VMS
-      signal(SIGSEGV, SIG_DFL);
+      if (ProcessWide)
+         signal(SIGSEGV, SIG_DFL);
 #host #if defined(__APPLE__) || defined(__FreeBSD__)
       /*
        * The guard page is SIGBUS on macOS and on FreeBSD, and that
        * handler was installed before ICONCORE was read.  Restore the
        * default for it too, or a stack overflow still skips the core.
        */
-      signal(SIGBUS, SIG_DFL);
+      if (ProcessWide)
+         signal(SIGBUS, SIG_DFL);
 #host #endif
 #endif                                  /* UNIX || VMS */
 
@@ -1657,7 +1680,7 @@ void segv_thread_init(char *altstack, int ismain)
     * needs its own alternate stack, which is what makes segvtrap()
     * runnable when this thread's C stack is exhausted.
     */
-   if (ismain)
+   if (ismain && ProcessWide)
       install_cstack_signals();
 #host #ifdef __HAIKU__
 #ifdef Concurrent
@@ -1755,9 +1778,10 @@ void segv_thread_init(char *altstack, int ismain)
     * out: qemu-user maps its whole guest stack at startup and ignores
     * setrlimit(RLIMIT_STACK).  A worker thread's size is not
     * RLIMIT_STACK, so its recorded base is left alone.  An unlimited
-    * main stack has no base worth trusting.
+    * main stack has no base worth trusting.  An embedding host may load
+    * the program from any of its threads, so there the mapping stands.
     */
-   if (ismain) {
+   if (ismain && ProcessWide) {
       struct rlimit rl;
       char *mapped = cs->lo;
       char *rlim_lo = NULL;
@@ -1794,6 +1818,8 @@ void segv_thread_init(char *altstack, int ismain)
       cstack_safe_hi = (stack_hi > cs->top) ? stack_hi : cs->top;
       }
 #host #endif
+   if (!ProcessWide)
+      return;                           /* the host's signal stacks stand */
 #ifdef Concurrent
    if (ismain)
       pthread_key_create(&segv_altstack_key, segv_altstack_free);
@@ -2044,6 +2070,11 @@ int is_startup_error;
 void error(char *s1, char *s2)
    {
 
+#ifdef UniconLibrary
+   if (embed_startup_error(s1, s2))
+      ;                                 /* recorded for the host */
+   else
+#endif                                  /* UniconLibrary */
    if (!s1)
       fprintf(stderr, "error in startup code\n%s\n", s2);
    else
@@ -2093,6 +2124,9 @@ void syserr(char *s)
    fflush(stderr);
    if (dodump)
       abort();
+#ifdef UniconLibrary
+   embed_fatal = 1;                     /* the state is not to be trusted */
+#endif                                  /* UniconLibrary */
    c_exit(EXIT_FAILURE);
    }
 
@@ -2115,6 +2149,10 @@ void c_exit(int i)
 #endif                                  /* ConsoleWindow */
 
    CURTSTATE_AND_CE();
+
+#ifdef UniconLibrary
+   embed_exit(i);                       /* returns outside an embedded call */
+#endif                                  /* UniconLibrary */
 
 #if E_Exit
    if (curpstate != NULL)

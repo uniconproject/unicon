@@ -964,6 +964,142 @@ jobs:
   # SDL's offscreen video driver, which needs no X server, and its opengl
   # suite through SDL's X11 driver on the same Xvfb.  Mesa renders 3D in
   # software.
+  # libunicon, the run-time system as a shared library: the whole suite
+  # with the library built, the ffi and embedding tests compiled by
+  # concurrent iconc, and the embedding tests under the thread sanitizer.
+  Libunicon:
+    runs-on: ubuntu-latest
+    name: libunicon
+    timeout-minutes: 60
+    env:
+      CI_CONFIGS: |
+        libunicon|oot|--enable-libunicon --enable-iconcurrency --enable-werror --enable-ffi
+        libunicon TSan|oot|--enable-libunicon --enable-tsan --enable-debug --enable-ffi
+      CI_REPORTS: ci-reports
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    # The runner user cannot write this root-owned directory, so tar exits 2 on restore.
+    - name: Prepare apt cache directory
+      run: |
+        sudo mkdir -p /var/cache/apt/archives
+        sudo chmod a+rwx /var/cache/apt/archives
+    - name: Cache apt packages
+      uses: actions/cache@v5
+      with:
+        path: /var/cache/apt/archives/*.deb
+        key: apt-features-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian/control') }}
+        restore-keys: apt-features-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -q -y
+        sudo apt-get install -q -y devscripts equivs
+        # mk-build-deps leaves its package files in the current directory,
+        # and the out-of-tree check requires the source tree to stay clean
+        (cd "$RUNNER_TEMP" && sudo mk-build-deps --install --remove "$GITHUB_WORKSPACE/debian/control")
+        # the graphics tests draw in Xvfb; Mesa renders 3D in software;
+        # the embedding tests load libunicon from Python
+        sudo apt-get install -q -y xvfb libgl1-mesa-dri python3
+
+    # TSan in GCC 13 cannot place its shadow memory when the kernel uses 32
+    # bits of mmap randomization, as recent Ubuntu kernels do.
+    - name: Sanitizer memory layout
+      run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+    - name: Set up the builds
+      run: sh config/scripts/ci-build.sh setup
+
+    - name: Configure libunicon
+      id: conf1
+      run: sh config/scripts/ci-build.sh configure "libunicon"
+
+    - name: Build libunicon
+      id: build1
+      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "libunicon"
+
+    - name: Configure libunicon TSan
+      id: conf2
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh configure "libunicon TSan"
+
+    - name: Build libunicon TSan
+      id: build2
+      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "libunicon TSan"
+
+    - name: Check the out-of-tree build of libunicon
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh oot-check "libunicon"
+
+    - name: Test libunicon
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "libunicon"
+
+    - name: Test report libunicon
+      if: ${{ !cancelled() }}
+      run: sh config/scripts/ci-build.sh report "libunicon"
+
+    # The tests themselves compiled by iconc (unicon -C -fa); the programs
+    # that the hosts load stay icode.
+    - name: Test libunicon with concurrent iconc
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: |
+        set -o pipefail
+        d=$(sh config/scripts/ci-build.sh dir "libunicon")
+        for t in ffi embed; do
+          make -C "$d/tests/$t" Clean >/dev/null 2>&1
+          make -s -C "$d/tests/$t" Test UC="$d/bin/unicon -C -fa"
+        done 2>&1 | tee "$RUNNER_TEMP/iconc-results.txt"
+        if grep -q FAIL "$RUNNER_TEMP/iconc-results.txt"; then
+          cat "$d"/tests/ffi/*.diff "$d"/tests/embed/*.diff 2>/dev/null
+          exit 1
+        fi
+
+    - name: Test libunicon TSan
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: |
+        set -o pipefail
+        d=$(sh config/scripts/ci-build.sh dir "libunicon TSan")
+        mkdir -p "$RUNNER_TEMP/tsan"
+        TSAN_OPTIONS="log_path=$RUNNER_TEMP/tsan/embed suppressions=$GITHUB_WORKSPACE/tests/thread/tsan.supp report_thread_leaks=0" \
+          make -s -C "$d/tests/embed" Test 2>&1 | tee "$RUNNER_TEMP/tsan-results.txt"
+        status=0
+        if grep -q FAIL "$RUNNER_TEMP/tsan-results.txt"; then
+          cat "$d"/tests/embed/*.diff 2>/dev/null
+          status=1
+        fi
+        for log in "$RUNNER_TEMP"/tsan/*; do
+          [ -f "$log" ] || continue
+          echo "=== $log"
+          cat "$log"
+          status=1
+        done
+        exit $status
+
+    - name: Install libunicon
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh install-check "libunicon"
+
+    - name: Upload test report
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: test-report-Libunicon
+        path: ci-reports/
+        if-no-files-found: warn
+
+    - name: Logs libunicon
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "libunicon"
+
+    - name: Logs libunicon TSan
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "libunicon TSan"
+
   FreeBSD:
    runs-on: ubuntu-latest
    name: FreeBSD, X11 and SDL
@@ -1451,6 +1587,7 @@ jobs:
       - DebianPkg
       - Compiler
       - Threads
+      - Libunicon
     runs-on: ubuntu-latest
     steps:
       - name: Download all test-report artifacts

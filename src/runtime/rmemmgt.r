@@ -675,6 +675,9 @@ void initalloc(word codesize)
 
    /*
     * Mark &subject and the cached s2 and s3 strings for map.
+    * &errortext and &errorvalue can hold strings that collect()
+    * must keep, as markthread() does when keywords live in a
+    * thread state.
     */
 #ifndef MultiProgram
 #if !ConcurrentCOMPILER
@@ -682,6 +685,15 @@ void initalloc(word codesize)
    postqual(&kywd_prog);
    if (!is:null(rng_engine)) {
       PostDescrip(rng_engine);
+      }
+   if (!is:null(k_errortext)) {
+      PostDescrip(k_errortext);
+      }
+   if (!is:null(k_errorvalue)) {
+      PostDescrip(k_errorvalue);
+      }
+   if (!is:null(t_errorvalue)) {
+      PostDescrip(t_errorvalue);
       }
 #endif                                  /* ConcurrentCOMPILER */
 #endif                                  /* MultiProgram */

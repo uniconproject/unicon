@@ -1155,6 +1155,10 @@ int sattrib                     (int s, char *str, long len, dptr answer,
                                  char *abuf);
 int sock_peek                   (int fd, char *name, dptr rv);
 int attrib_sock_fd              (dptr f, int *status);
+#ifdef UniconUnicode
+int attrib_yesno                (char *v, word vlen);
+int attrib_unicode              (dptr f, int on);
+#endif                                  /* UniconUnicode */
 char *sock_peek_field           (int fd, int i);
 int sock_peek_key_nth           (int fd, int i, dptr key);
 

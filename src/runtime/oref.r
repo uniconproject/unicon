@@ -334,7 +334,7 @@ operator{*} ! bang(underef x -> dx)
                   }
                 }
                 while (slen > 0);
-                UqMaybeTagRead(result, status);   /* "i": as read() */
+                UqMaybeTagRead(result, BlkD(dx,File)->status);  /* "i": as read() */
                 suspend result;
               }
             }
@@ -470,7 +470,7 @@ operator{*} ! bang(underef x -> dx)
                      StrLoc(result) = sptr;
                   SetStrLen(result, StrLen(result) + (rlen));
                   } while (slen < 0);
-               UqMaybeTagRead(result, status);    /* "i": as read() */
+               UqMaybeTagRead(result, BlkD(dx,File)->status);  /* "i": as read() */
                suspend result;
                }
             }

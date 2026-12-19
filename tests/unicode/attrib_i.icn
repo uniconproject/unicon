@@ -1,0 +1,74 @@
+# Attrib(f, "unicode=yes") and "unicode=no" on an open file, &input
+# included: later reads are tagged as with open() "i", or stop being.
+
+procedure try(f, a[])
+   local r
+   &error := 1
+   r := ""
+   every r ||:= Attrib!([f] ||| a) || " "
+   if &error = 0 then
+      write("error ", &errornumber, " ", image(&errorvalue))
+   else
+      write("Attrib: ", r)
+   &error := 0
+end
+
+procedure main()
+   local f, s
+
+   # &input is redirected from attrib_i.dat
+   try(&input, "unicode=yes")
+   s := read()
+   write(*s, " ", s[4])             # 4 é
+   try(&input, "unicode=no")
+   s := read()
+   write(*s)                        # 6 bytes
+
+   f := open("attrib.dat", "wu") | stop("couldn't create test file")
+   writes(f, "café\nnaïve\n")
+   close(f)
+
+   f := open("attrib.dat") | stop("couldn't open test file")
+   write(*read(f))                  # 5 bytes
+   try(f, "unicode=yes")
+   s := read(f)
+   write(*s, " ", s[3])             # 5 ï
+   seek(f, 1)
+   try(f, "unicode=no", "binary=yes")
+   write(*read(f))                  # 5 bytes
+   try(f, "unicode=on")             # error 205
+   try(f, "unicode")                # error 1309: no query
+   close(f)
+   try(f, "unicode=yes")            # error 174: closed
+
+   # a change during !f applies to the lines that follow it
+   f := open("attrib.dat") | stop("couldn't open test file")
+   every s := !f do {
+      writes(*s, " ")               # 5 bytes, then 5 codepoints
+      Attrib(f, "unicode=yes")
+      }
+   write()
+   close(f)
+
+   # a cryptographic handle has no tagged reads
+   if &features == "secure sockets layer encryption" then {
+      f := open("sha256", "eh") | stop("couldn't open a digest")
+      try(f, "unicode=yes")         # error 174
+      close(f)
+      }
+   else
+      write("error 174 file(sha256)")
+
+   if &features == "libz file compression" then {
+      f := open("attrib.dat", "rz") | stop("couldn't open compressed")
+      try(f, "unicode=yes")
+      write(*read(f))               # 4 codepoints
+      close(f)
+      }
+   else {
+      write("Attrib: yes ")
+      write(4)
+      }
+
+   remove("attrib.dat")
+end

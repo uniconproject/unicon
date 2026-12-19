@@ -14,14 +14,27 @@ procedure main()
       delay(300)
       s := ready(f, 6)           # "naïve": 6 bytes, 5 codepoints
       write(*s, " ", s[3])       # 5 ï
+      &error := 1
+      Attrib(f, "unicode=no", "nosuch=1")
+      write("error ", &errornumber)    # 1310: unicode=no is not applied
+      read(f)                    # the end of the third line
+      s := read(f)
+      write(*s)                  # still 5 codepoints
+      write(Attrib(f, "unicode=no"))   # no: later reads are bytes
+      s := read(f)
+      write(*s)                  # "zoë": 4 bytes
       close(f)
       exit(0)
       }
 
-   # child: connect and send raw UTF-8 bytes, silently
-   delay(500)
-   c := open(sockname, "n") | stop("couldn't connect")
-   writes(c, "café\nnaïve\nnaïve")
+   # child: connect once the parent listens, and send raw UTF-8 bytes,
+   # silently
+   every 1 to 100 do {
+      if c := open(sockname, "n") then break
+      delay(100)
+      }
+   \c | stop("couldn't connect")
+   writes(c, "café\nnaïve\nnaïve\nnaïve\nzoë")
    close(c)
    exit(0)
 end

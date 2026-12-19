@@ -122,6 +122,7 @@ struct opentry optable[] = {
    "value",     Op_Value,
    "var",       Op_Var,
    "version",   Op_Version,
+   "vfield",    Op_Vfield,
    };
 
 int NOPCODES = sizeof(optable) / sizeof(struct opentry);

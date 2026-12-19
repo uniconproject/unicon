@@ -897,6 +897,7 @@ extern struct b_proc *opblks[];
          break;
 
       case Op_Field:
+      case Op_Vfield:
          putc('{', f);
          outimage(f, ++xargp, 0);
          fprintf(f, " . ");

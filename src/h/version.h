@@ -53,7 +53,12 @@
     * and icode is compatible with the run-time system.
     */
 
-   #define UVersion "U12.1.00"
+   /*
+    * Ucode U12.1.01 adds the vfield instruction.  The linker also takes
+    * U12.1.00 ucode, which has none.
+    */
+   #define UVersion "U12.1.01"
+   #define UPrevVersion "U12.1.00"
 
        #ifdef FieldTableCompression
 
@@ -94,11 +99,13 @@
        #endif                           /* FieldTableCompression */
 
        /*
-        * Icode version 31 pads a word operand after its opcode, where
-        * version 30 padded before the opcode.  The interpreter runs both.
+        * Icode version 32 adds Op_Vfield.  Version 31 pads a word operand
+        * after its opcode, where version 30 padded before the opcode.  The
+        * interpreter runs all three.
         */
-       #define IVersion "I12.U.31" IVerSizes
-       #define IPrevVersion "I12.U.30" IVerSizes
+       #define IVersion "I12.U.32" IVerSizes
+       #define IPrevVersion "I12.U.31" IVerSizes
+       #define IPrevVersion2 "I12.U.30" IVerSizes
 
 #endif                                  /* COMPILER */
 

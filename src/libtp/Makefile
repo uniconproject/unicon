@@ -44,6 +44,9 @@ libtp.a:  CP_HEADERS $(OBJS) $(LIBURI)
 	$(RANLIB) $@
 	$(CP) $@ ../../rt/lib/
 
+# The objects include tp.h and uri/uri.h through ../../rt/include.
+$(OBJS): | CP_HEADERS
+
 CP_HEADERS: tp.h uri/uri.h
 	$(CP) $(srcdir)/tp.h ../../rt/include/
 	$(CP) $(srcdir)/uri/uri.h ../../rt/include/uri/

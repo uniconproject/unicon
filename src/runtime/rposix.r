@@ -13,10 +13,16 @@
 
 #include "../h/opdefs.h"
 
-#define String(d, s) do {           \
-      int len = strlen(s);          \
-      StrLoc(d) = alcstr((s), len); \
-      StrLen(d) = len;              \
+/*
+ * A null pointer gives the empty string: Android leaves some passwd
+ * fields null.
+ */
+#define String(d, s) do {                            \
+      char *str_s = (s);                             \
+      if (str_s == NULL) str_s = "";                 \
+      int len = strlen(str_s);                       \
+      StrLoc(d) = alcstr(str_s, len);                \
+      StrLen(d) = len;                               \
 } while (0)
 
 /*
@@ -7941,7 +7947,8 @@ void run_pending_traps(void)
  * (_IO_IN_BACKUP) means ungetc() bytes are being read and the main
  * buffer may hold more; on the BSDs and macOS, _ub holds ungetc() bytes
  * while _ur keeps what is left of the buffer.  musl and Haiku have
- * __freadahead(), which counts ungetc() bytes too.
+ * __freadahead(), which counts ungetc() bytes too.  Android has it from
+ * API level 34; a weak reference uses it where the device has it.
  */
 #passthru #if defined(__GLIBC__)
 #passthru #define StdioUnread(fp) ((fp)->_IO_read_ptr < (fp)->_IO_read_end || ((fp)->_flags & 0x100))
@@ -7950,6 +7957,9 @@ void run_pending_traps(void)
 #passthru #elif defined(HAVE___FREADAHEAD)
 #passthru size_t __freadahead(FILE *);
 #passthru #define StdioUnread(fp) (__freadahead(fp) > 0)
+#passthru #elif defined(__ANDROID__)
+#passthru size_t __freadahead(FILE *) __attribute__((weak));
+#passthru #define StdioUnread(fp) (!__freadahead || __freadahead(fp) > 0)
 #passthru #else
 #passthru #define StdioUnread(fp) 1
 #passthru #endif

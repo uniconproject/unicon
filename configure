@@ -3496,7 +3496,7 @@ case $host_os in *\ *) host_os=`echo "$host_os" | sed 's/ /-/g'`;; esac
 #AC_CANONICAL_TARGET
 
 case $host_cpu in
-    *armv7* | *armv6* | *aarch32*)
+    *armv7* | *armv6* | *armv8l* | *aarch32*)
         unicon_cpu="arm_32"
         ARCHBITS="32"
 
@@ -9562,7 +9562,7 @@ case $unicon_host in
       LDDYN="$LDDYN $ARCHFLAG "
       CFDYN="$CFDYN $ARCHFLAG "
       RLINK="-rdynamic -Wl,-E "
-      RLIBS="-ldl -lcrypt "
+      RLIBS="-ldl "
         ;;
      *solaris*)
 	;;
@@ -10326,12 +10326,6 @@ ac_fn_c_check_func "$LINENO" "gethostname" "ac_cv_func_gethostname"
 if test "x$ac_cv_func_gethostname" = xyes
 then :
   printf "%s\n" "#define HAVE_GETHOSTNAME 1" >>confdefs.h
-
-fi
-ac_fn_c_check_func "$LINENO" "getdomainname" "ac_cv_func_getdomainname"
-if test "x$ac_cv_func_getdomainname" = xyes
-then :
-  printf "%s\n" "#define HAVE_GETDOMAINNAME 1" >>confdefs.h
 
 fi
 ac_fn_c_check_func "$LINENO" "getuid" "ac_cv_func_getuid"
@@ -11275,6 +11269,279 @@ then :
   test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
 
 printf "%s\n" "#define HAVE_CRYPT 1" >>confdefs.h
+
+fi
+
+
+# Android's C library declares glob() only from API level 28; Termux
+# provides it in libandroid-glob.
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing glob" >&5
+printf %s "checking for library containing glob... " >&6; }
+if test ${ac_cv_search_glob+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char glob ();
+int
+main (void)
+{
+return glob ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' android-glob
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_glob=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_glob+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_glob+y}
+then :
+
+else $as_nop
+  ac_cv_search_glob=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_glob" >&5
+printf "%s\n" "$ac_cv_search_glob" >&6; }
+ac_res=$ac_cv_search_glob
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+
+else $as_nop
+  case $host_os in
+     *android*) as_fn_error $? "glob() not found: install libandroid-glob" "$LINENO" 5 ;;
+   esac
+fi
+
+# Android's headers declare some functions only from a later API level
+# than the one the build targets, while its C library may still export
+# them, so these must be declared by their header as well as link.
+
+
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for getpwent in <pwd.h>" >&5
+printf %s "checking for getpwent in <pwd.h>... " >&6; }
+if test ${uni_cv_func_getpwent+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <pwd.h>
+int
+main (void)
+{
+(void) getpwent;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  uni_cv_func_getpwent=yes
+else $as_nop
+  uni_cv_func_getpwent=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $uni_cv_func_getpwent" >&5
+printf "%s\n" "$uni_cv_func_getpwent" >&6; }
+ if test "x$uni_cv_func_getpwent" = xyes
+then :
+  printf "%s\n" "#define HAVE_GETPWENT 1" >>confdefs.h
+
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for setpwent in <pwd.h>" >&5
+printf %s "checking for setpwent in <pwd.h>... " >&6; }
+if test ${uni_cv_func_setpwent+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <pwd.h>
+int
+main (void)
+{
+(void) setpwent;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  uni_cv_func_setpwent=yes
+else $as_nop
+  uni_cv_func_setpwent=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $uni_cv_func_setpwent" >&5
+printf "%s\n" "$uni_cv_func_setpwent" >&6; }
+ if test "x$uni_cv_func_setpwent" = xyes
+then :
+  printf "%s\n" "#define HAVE_SETPWENT 1" >>confdefs.h
+
+fi
+
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for getgrent in <grp.h>" >&5
+printf %s "checking for getgrent in <grp.h>... " >&6; }
+if test ${uni_cv_func_getgrent+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <grp.h>
+int
+main (void)
+{
+(void) getgrent;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  uni_cv_func_getgrent=yes
+else $as_nop
+  uni_cv_func_getgrent=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $uni_cv_func_getgrent" >&5
+printf "%s\n" "$uni_cv_func_getgrent" >&6; }
+ if test "x$uni_cv_func_getgrent" = xyes
+then :
+  printf "%s\n" "#define HAVE_GETGRENT 1" >>confdefs.h
+
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for setgrent in <grp.h>" >&5
+printf %s "checking for setgrent in <grp.h>... " >&6; }
+if test ${uni_cv_func_setgrent+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <grp.h>
+int
+main (void)
+{
+(void) setgrent;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  uni_cv_func_setgrent=yes
+else $as_nop
+  uni_cv_func_setgrent=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $uni_cv_func_setgrent" >&5
+printf "%s\n" "$uni_cv_func_setgrent" >&6; }
+ if test "x$uni_cv_func_setgrent" = xyes
+then :
+  printf "%s\n" "#define HAVE_SETGRENT 1" >>confdefs.h
+
+fi
+
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for sethostent in <netdb.h>" >&5
+printf %s "checking for sethostent in <netdb.h>... " >&6; }
+if test ${uni_cv_func_sethostent+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <netdb.h>
+int
+main (void)
+{
+(void) sethostent;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  uni_cv_func_sethostent=yes
+else $as_nop
+  uni_cv_func_sethostent=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $uni_cv_func_sethostent" >&5
+printf "%s\n" "$uni_cv_func_sethostent" >&6; }
+ if test "x$uni_cv_func_sethostent" = xyes
+then :
+  printf "%s\n" "#define HAVE_SETHOSTENT 1" >>confdefs.h
+
+fi
+
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for getdomainname in <unistd.h>" >&5
+printf %s "checking for getdomainname in <unistd.h>... " >&6; }
+if test ${uni_cv_func_getdomainname+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <unistd.h>
+int
+main (void)
+{
+(void) getdomainname;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  uni_cv_func_getdomainname=yes
+else $as_nop
+  uni_cv_func_getdomainname=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $uni_cv_func_getdomainname" >&5
+printf "%s\n" "$uni_cv_func_getdomainname" >&6; }
+ if test "x$uni_cv_func_getdomainname" = xyes
+then :
+  printf "%s\n" "#define HAVE_GETDOMAINNAME 1" >>confdefs.h
 
 fi
 
@@ -17476,6 +17743,11 @@ fi
 # Co-expression switch: path relative to TOPDIR (see Makedefs.in RSWITCH_SRC).  We do not copy
 # into src/common/rswitch.[csS]; leftover files from older configure runs are removed by
 # distclean/Pure in the top Makefile.
+# Android executables are position-independent, and the 32-bit native
+# switches load absolute addresses.
+case $host_os-$ARCHBITS in
+    *android*-32) native_coswitch=no ;;
+esac
 if test "x$native_coswitch" = "xno"; then
     echo "Native coswitch disabled, build will use pthreadcoswitch.c"
 

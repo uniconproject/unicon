@@ -12,9 +12,9 @@
 
 #include "defs.h"
 
-#if NT
+#if NT || defined(__ANDROID__)
 #define tmpfile mstmpfile
-#endif                                  /* NT */
+#endif                                  /* NT || __ANDROID__ */
 
 char dflag;
 char lflag;
@@ -501,6 +501,34 @@ FILE *mstmpfile()
    return f;
 }
 #endif                                  /* NT */
+
+#ifdef __ANDROID__
+/*
+ * mstmpfile() - Android's tmpfile() uses a directory that apps cannot
+ * write to.  Create the file in $TMPDIR and unlink it at once.
+ */
+FILE *mstmpfile()
+{
+   char *dir, *temp;
+   int fd;
+   FILE *f;
+
+   if ((dir = getenv("TMPDIR")) == NULL || *dir == '\0')
+      dir = "/data/local/tmp";
+   if ((temp = malloc(strlen(dir) + sizeof("/uniXXXXXX"))) == NULL)
+      return NULL;
+   sprintf(temp, "%s/uniXXXXXX", dir);
+   if ((fd = mkstemp(temp)) == -1) {
+      free(temp);
+      return NULL;
+      }
+   unlink(temp);
+   free(temp);
+   if ((f = fdopen(fd, "w+b")) == NULL)
+      close(fd);
+   return f;
+}
+#endif                                  /* __ANDROID__ */
 
 void open_files(void)
 {

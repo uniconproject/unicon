@@ -76,7 +76,7 @@ procedure tempfile(template)
   static dir
 
   initial {
-    if "UNIX" == &features then dir := "/tmp/"
+    if "UNIX" == &features then dir := (getenv("TMPDIR") | "/tmp") || "/"
     else dir := ""
   }
   every temp_name := dir || template || right(1 to 999,3,"0") do {

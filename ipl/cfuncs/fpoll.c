@@ -79,6 +79,8 @@ int fpoll(int argc, descriptor *argv)	/*: await data from file */
 #ifdef __MUSL__
       /*FIXME: this is always defined */
       /* insert your implementation here */
+#elif defined(__ANDROID__)
+   /* FILE is opaque in Android's C library */
 #elif __linux
    if (f->_IO_read_ptr < f->_IO_read_end)
       RetArg(1);

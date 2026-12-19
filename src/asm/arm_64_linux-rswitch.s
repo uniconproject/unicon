@@ -22,9 +22,11 @@ coswitch:
         #
         # args : r0-r7
         # r8 indirect location, c++?
-        # Must save   : r30, r31, r18
+        # Must save   : r30, r31
+        # x18 is the platform register (Android's shadow call stack
+        # pointer): it is neither saved nor loaded.
         # Don't touch : r?
-        # Good measure: r18-28
+        # Good measure: r19-28
         # Scratch     : r9-r15
         # Others      : ?
         #
@@ -37,7 +39,6 @@ coswitch:
         # frame pointer
         str     x29, [x0, #16]
 
-        str     x18, [x0, #24]
         str     x19, [x0, #32]
         str     x20, [x0, #40]
         str     x21, [x0, #48]
@@ -59,7 +60,6 @@ coswitch:
         # frame pointer
         ldr     x29, [x1, #16]
 
-        ldr     x18, [x1, #24]
         ldr     x19, [x1, #32]
         ldr     x20, [x1, #40]
         ldr     x21, [x1, #48]
@@ -87,5 +87,6 @@ coswitch:
         mov     x1, #0
         bl      new_context
         # we should never get here, if we do call syserr(...)
-        ldr     x0, =.ERR
+        adrp    x0, .ERR
+        add     x0, x0, :lo12:.ERR
         bl      syserr

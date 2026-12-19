@@ -7681,22 +7681,22 @@ dptr calliconproc_into(struct descrip proc, dptr args, int nargs,
  * its own signal while it runs; a signal that arrives meanwhile runs it
  * again after it returns.
  *
- * The compiler (iconc) has no instruction loop to poll, so it still calls
- * the handler from signal_dispatcher(), as do the fault signals, whose
- * handler cannot be put off: returning to the faulting instruction would
- * only raise the fault again.  A concurrent build without C11 atomics
- * does too: the marks would be plain ints written here and read by other
+ * Code compiled by iconc has no instruction loop; it looks at the mark
+ * in Poll(), which it runs before each line of source and at the top of
+ * each loop.  The fault signals still call the handler from
+ * signal_dispatcher(), because their handler cannot be put off:
+ * returning to the faulting instruction would only raise the fault
+ * again.  A concurrent build without C11 atomics calls it there too:
+ * the marks would be plain ints written here and read by other
  * threads, and a signal could be lost.
  */
 
 #ifndef MultiProgram
 /* Systems don't have more than, oh, about 50 signals, eh? */
 static struct descrip handlers[41];
-#if !COMPILER
 static AtomicInt trap_pending[41];      /* set by signal_dispatcher() */
 static int trap_running[41];            /* handler running, MTX_HANDLERS */
 AtomicInt traps_attention;              /* polled by the interpreter */
-#endif                                  /* !COMPILER */
 
 void init_sighandlers()
 {
@@ -7772,11 +7772,12 @@ static void call_trap(struct descrip proc, int sig)
 {
    char *p;
    struct descrip val;
+   tended struct descrip result;
 
    p = si_i2s(signalnames, sig);
    StrLen(val) = strlen(p);
    StrLoc(val) = p;
-   (void) calliconproc(proc, &val, 1);
+   (void) calliconproc_into(proc, &val, 1, &result);
 }
 
 void signal_dispatcher(int sig)
@@ -7829,7 +7830,6 @@ void signal_dispatcher(int sig)
 #endif                                  /* MultiProgram */
       }
 
-#if !COMPILER
    switch (sig) {
 #ifdef SIGILL
    case SIGILL:
@@ -7864,7 +7864,6 @@ void signal_dispatcher(int sig)
       return;
 #endif                                  /* Concurrent && !HAVE_C11_ATOMICS */
       }
-#endif                                  /* !COMPILER */
 
    call_trap(proc, sig);
 
@@ -7873,14 +7872,13 @@ void signal_dispatcher(int sig)
    errno = saved_errno;
 }
 
-#if !COMPILER
 /*
  * Run the Unicon handlers of the signals signal_dispatcher() left
  * pending.  Called by the interpreter loop at an instruction boundary,
- * by whichever of the program's threads gets there first.  The
- * attention bit is cleared before the pending marks are read, so a
- * signal that arrives after a mark is read sets the bit again and is
- * seen at the next boundary.
+ * or by Poll() in compiled code, by whichever of the program's threads
+ * gets there first.  The attention bit is cleared before the pending
+ * marks are read, so a signal that arrives after a mark is read sets
+ * the bit again and is seen at the next boundary.
  */
 void run_pending_traps(void)
 {
@@ -7942,9 +7940,8 @@ void run_pending_traps(void)
 #endif                                  /* MultiProgram */
       }
 }
-#endif                                  /* !COMPILER */
 
-#if !COMPILER && UNIX
+#if UNIX
 /*
  * Does stdio hold bytes of fp that a read would take without a system
  * call?  Where the C library is not known, say yes, so the read goes
@@ -8127,7 +8124,7 @@ int write_wait(dptr f)
 {
    return trap_fd_wait(f, 1, POLLOUT, NULL);
 }
-#endif                                  /* !COMPILER && UNIX */
+#endif                                  /* UNIX */
 
 /*
  * Unbuffered low-level reads - perform exactly one read(2) except if

@@ -64,10 +64,6 @@ IGNORE=
 #
 WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge sockreuse
 
-# iconc still runs a trapped signal's handler inside the OS signal
-# handler: compiled code has no instruction loop where it could wait.
-CSKIP=trapsig
-
 BSDSKIP=pty_uni uxsocket
 
 # default is to run all tests, using icont

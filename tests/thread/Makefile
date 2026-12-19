@@ -46,10 +46,6 @@ tdeepgc: TEST_ENV := BLKSIZE=67108864 STRSIZE=1048576
 # trapthr uses fork() and SIGUSR1.
 WINSKIP=tdeeprec trapthr
 
-# iconc still runs a trapped signal's handler inside the OS signal
-# handler: compiled code has no instruction loop where it could wait.
-CSKIP=trapthr
-
 # Do the tests
 Test: DoTest
 

@@ -939,17 +939,17 @@
  * RunWaitingTraps() runs one that is waiting, where a wait for a time
  * limit got EINTR.
  */
-#if !COMPILER && UNIX
+#if UNIX
 #define ReadWaitClosed(f, raw) (read_wait(&(f), raw, NULL) < 0)
 #define ReadWaitClosedFor(f, limit) (read_wait(&(f), 0, &(limit)) < 0)
 #define WriteWaitClosed(f) (write_wait(&(f)) < 0)
 #define RunWaitingTraps() run_waiting_traps()
-#else                                   /* !COMPILER && UNIX */
+#else                                   /* UNIX */
 #define ReadWaitClosed(f, raw) 0
 #define ReadWaitClosedFor(f, limit) 0
 #define WriteWaitClosed(f) 0
 #define RunWaitingTraps()
-#endif                                  /* !COMPILER && UNIX */
+#endif                                  /* UNIX */
 
 /*
  * Serial numbers.  Every list, set, table, record, pattern and
@@ -1134,6 +1134,19 @@
 #endif                                  /* COMPILER */
 
 #if COMPILER
+/*
+ * Compiled code runs Poll() before each line of source and at the top
+ * of each loop.  PollTraps() runs the trap() handlers of signals that
+ * have arrived (run_pending_traps() in rposix.r).
+ */
+#ifdef PosixFns
+#define PollTraps() do { \
+   if (ATOMIC_LOAD_ACQUIRE(traps_attention)) run_pending_traps(); \
+   } while (0)
+#else                                   /* PosixFns */
+#define PollTraps() do { } while (0)
+#endif                                  /* PosixFns */
+
 #if ConcurrentCOMPILER
 /*
  * ConcurrentCOMPILER claims to avoid threads hanging by periodically
@@ -1143,12 +1156,14 @@
  */
 #ifdef Graphics
 #define Poll() do{ \
+  PollTraps(); \
   if (!pollctr--) pollctr = pollevent(); \
   if (ATOMIC_LOAD(thread_call)){ \
     thread_control(TC_ANSWERCALL);}\
 }while (0)
    #else                                /* Graphics */
 #define Poll() do{ \
+  PollTraps(); \
   if (ATOMIC_LOAD(thread_call)){ \
   thread_control(TC_ANSWERCALL);\
   }\
@@ -1156,9 +1171,10 @@
 #endif                                   /* Graphics */
 #else                                    /* ConcurrentCOMPILER */
    #ifdef Graphics
-      #define Poll() if (!pollctr--) pollctr = pollevent()
+      #define Poll() do { PollTraps(); \
+         if (!pollctr--) pollctr = pollevent(); } while (0)
    #else                                /* Graphics */
-      #define Poll()
+      #define Poll() do { PollTraps(); } while (0)
    #endif                               /* Graphics */
 #endif                                  /* ConcurrentCOMPILER */
 

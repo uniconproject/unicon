@@ -1552,7 +1552,7 @@
 
 #ifdef Concurrent
 #if !ConcurrentCOMPILER
-      #define ENTERPSTATE(p) if (((p)!=NULL)) { curpstate = (p); }
+      #define ENTERPSTATE(p) if ((p) != NULL && curpstate != (p)) { curpstate = (p); }
 #endif                                  /* ConcurrentCOMPILER */
 #else                                   /* Concurrent */
       #define ENTERPSTATE(p) if (((p)!=NULL)) { curpstate = (p); curtstate=p->tstate;}

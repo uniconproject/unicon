@@ -910,17 +910,25 @@ static void markthreads()
    struct threadstate *t;
    markthread(&roottstate);
    for (t = roottstate.next; t != NULL; t = t->next)
+#ifdef NativeCoswitch
+      /*
+       * Only threads are on the chain.  t->c is the co-expression the
+       *  thread runs now, which need not be the thread itself.
+       */
+      markthread(t);
+#else                                   /* NativeCoswitch */
       if (t->c && (IS_TS_THREAD(t->c->status))){
          markthread(t);
          }
-#if defined(PthreadCoswitch) && !defined(NativeCoswitch)
+#ifdef PthreadCoswitch
       /*
        * A co-expression's own state.  A loaded program's is marked by
        *  markprogram(); marking a descriptor twice would move it twice.
        */
       else if (!(t->c && t->c->isProghead))
          markcotls(t);
-#endif                                  /* PthreadCoswitch && !NativeCoswitch */
+#endif                                  /* PthreadCoswitch */
+#endif                                  /* NativeCoswitch */
 }
 #endif                                  /* Concurrent */
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */

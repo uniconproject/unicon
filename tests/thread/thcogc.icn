@@ -1,0 +1,36 @@
+#
+# thcogc.icn -- a thread's keywords survive a collection that runs
+# while the thread is inside a co-expression
+#
+# The thread sets &subject and &errorvalue to strings in the heap,
+# then activates a co-expression that allocates and collects.  Both
+# keywords must keep their values afterwards.
+#
+
+procedure main()
+   local t
+   t := thread keywords()
+   write(<<@t)
+   wait(t)
+end
+
+procedure keywords()
+   local s
+   &subject := repl("subject", 3) || 7
+   &error := 1
+   runerr(500, repl("value", 2) || 7)
+   @create churn()
+   collect()
+   s := &subject || " " || image(&errorvalue)
+   s @>
+end
+
+procedure churn()
+   local L
+   every 1 to 3 do {
+      L := []
+      every put(L, repl("x", 30) || (1 to 20000))
+      collect()
+      }
+   return
+end

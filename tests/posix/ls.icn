@@ -13,8 +13,10 @@ procedure main()
       close(open(n, "w")) | stop("cannot write ", n)
       chmod(n, 8r644)
       }
-   # Windows has no symlink(); d is then the file that a git checkout
-   # makes of a symbolic link
+   # A d left by an earlier run, or by a copy of the tree that followed
+   # the link, is replaced.  Windows has no symlink(); d is then the
+   # file that a git checkout makes of a symbolic link
+   remove("d")
    symlink("a", "d") | (find("NT", &features) & writes(f := open("d", "w"), "a") &
       close(f))
 

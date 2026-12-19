@@ -209,6 +209,7 @@ distclean:
 		-cd thread &&	$(MAKE) distclean
 		-cd coexpr &&	$(MAKE) distclean
 		-cd crypto &&	$(MAKE) distclean
+		-cd ffi &&	$(MAKE) distclean
 		-cd ulsp &&	$(MAKE) distclean
 		-rm -f posix/x.icn
 		-rm -f posix/1

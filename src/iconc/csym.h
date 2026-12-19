@@ -223,6 +223,7 @@ extern struct implement *spec_op[NumSpecOp];
 #define F_Field      0040000  /* identifier refers to a record field */
 #define F_SmplInv    0100000  /* identifier only used in simple invocation */
 #define F_Object     0200000  /* record represents a Unicon class instance */
+#define F_DrctInv    0400000  /* function variable is only invoked, never assigned */
 
 /*
  * Symbol table region pointers.

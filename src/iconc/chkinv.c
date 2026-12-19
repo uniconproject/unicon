@@ -51,6 +51,14 @@ void chkinv()
             !(gp->flag & F_StrInv))
                gp->flag |= F_SmplInv;
          /*
+          * A variable kept for string invocation still holds its
+          *  built-in function as long as it is used nowhere but as
+          *  the immediate operand of invocations. Those invocations
+          *  can go directly to the function.
+          */
+         if (gp->flag & F_Builtin)
+            gp->flag |= F_DrctInv;
+         /*
           * However, only optimize normal cases for main.
           */
          if (strcmp(gp->name, "main") == 0 && (gp->flag & F_Proc) &&
@@ -164,7 +172,7 @@ static void chksmpl(struct node *n, int smpl_invk)
              */
             var = LSym0(n);
             if (var->flag & F_Global)
-               var->val.global->flag &= ~F_SmplInv;
+               var->val.global->flag &= ~(F_SmplInv | F_DrctInv);
             }
          break;
 
@@ -389,6 +397,14 @@ static int spcl_inv(struct node *n,
                      return seq_exec(exec_flg, DoesFThru |
                         (err_conv ? DoesFail : 0));
                   }
+               }
+            else if ((gvar->flag & F_DrctInv) && (gvar->flag & F_Builtin)) {
+               n->n_type = N_InvOp;
+               Impl1(n) = gvar->val.builtin;
+               if (asgn != NULL && Impl1(n)->use_rslt)
+                  Val0(asgn) = AsgnCopy;
+               return seq_exec(exec_flg, chg_ret(
+                  gvar->val.builtin->ret_flag));
                }
             }
          if (asgn != NULL)

@@ -306,6 +306,8 @@ void proccode(struct pentry *proc)
    struct code *procstart;
 #endif                                  /* OptimizeLit */
 
+   c_newpart();
+
    /*
     * Initialize arrays used for allocating temporary variables.
     */
@@ -4188,7 +4190,12 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
 
    if (n == apply_fld)
       p = apply_nd;      /* the callee of x.m ! L, maybe inside a & */
-   if (p && NodeIsFldInvok(p)) {
+   /*
+    * Only the callee of an invocation may be a method; a field that
+    *  is an argument, as in f(x.m), is an ordinary field reference.
+    */
+   if (p && NodeIsFldInvok(p) &&
+         (n == apply_fld || (p->n_type == N_Invok && Tree1(p) == n))) {
       if ((tmploc = invok(p, n, rslt)) != NULL)
          return tmploc;
       }

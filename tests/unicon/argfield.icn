@@ -1,0 +1,21 @@
+#
+# A field that is an argument, as in f(x.m), is passed as is, also
+# when x may be an object with a method m.
+#
+class A(v)
+   method m(x)
+      return "m " || v || " " || image(x)
+   end
+end
+
+record R(m)
+
+procedure main()
+   local r, L
+   L := [oprec(A(1)), R("rm")]
+   every r := !L do {
+      write(image(r.m))
+      write(*[r.m])
+      }
+   write(image(oprec(R(2))) | "oprec(R(2)) failed")
+end

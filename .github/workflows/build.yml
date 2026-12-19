@@ -720,7 +720,7 @@ jobs:
   Compiler:
     runs-on: ubuntu-latest
     name: iconc and Concurrent iconc
-    timeout-minutes: 90
+    timeout-minutes: 130
     env:
       # Compiler threads follow interpreter threads unless turned off.
       # Both builds must say which compiler they are testing.
@@ -816,6 +816,42 @@ jobs:
     - name: Test report Concurrent iconc
       if: ${{ !cancelled() }}
       run: sh config/scripts/ci-build.sh report "Concurrent iconc" Report-uniconc
+
+    # Unicon's own programs (the translator, udb, ulsp, ui, ivib, ...)
+    # built by iconc replace the interpreted ones in bin, and the suite
+    # runs again with them.  These steps come after the reports above,
+    # because the suite writes its results in the same places.
+    - name: Build programs with iconc
+      id: progs1
+      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      run: >-
+        sh config/scripts/ci-build.sh run "iconc"
+        sh "$GITHUB_WORKSPACE/config/scripts/ci-iconc-programs.sh" .
+
+    - name: Build programs with Concurrent iconc
+      id: progs2
+      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
+      run: >-
+        sh config/scripts/ci-build.sh run "Concurrent iconc"
+        sh "$GITHUB_WORKSPACE/config/scripts/ci-iconc-programs.sh" .
+
+    - name: Test programs built with iconc
+      if: ${{ !cancelled() && steps.progs1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "iconc" -C tests Test
+
+    - name: Test programs built with Concurrent iconc
+      if: ${{ !cancelled() && steps.progs2.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "Concurrent iconc" -C tests Test
+
+    - name: Test report programs built with iconc
+      if: ${{ !cancelled() && steps.progs1.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh report "iconc" Report "iconc programs"
+
+    - name: Test report programs built with Concurrent iconc
+      if: ${{ !cancelled() && steps.progs2.outcome == 'success' }}
+      run: >-
+        sh config/scripts/ci-build.sh report "Concurrent iconc" Report
+        "Concurrent iconc programs"
 
     - name: Upload test report
       if: always()

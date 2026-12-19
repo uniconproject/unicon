@@ -184,14 +184,26 @@ procedure iconc_linkref_resolve(srcfname, ref)
 
    if not (comps[1] == "") then {
       #
-      # This linkref has a path-spec.
+      # This linkref has a path-spec.  Replace the suffix of the file
+      # name, not of a directory such as "..".
       #
-      comps := suffix(ref)
-      comps[2] := ".icn"
-      if f := open(comps[1] || comps[2]) then {
+      fil := comps[1] || sep || suffix(comps[2])[1] || ".icn"
+      if f := open(fil) then {
          close(f)
-         put(rslt, (comps[1] || comps[2]))
+         put(rslt, fil)
          return rslt
+         }
+      #
+      # A relative path-spec may also be relative to the linking file,
+      # as when the program is compiled from another directory.
+      #
+      if not (fil ? (any('/\\') | (tab(any(&letters)) & =":"))) then {
+         path := tail(srcfname)[1]
+         if *path > 0 & (f := open(path || sep || fil)) then {
+            close(f)
+            put(rslt, path || sep || fil)
+            return rslt
+            }
          }
       #
       # Couldn't find the ref specified.
@@ -295,13 +307,19 @@ end
 #
 # iconc_srcfile(dir, name): the source file name from the class
 # database in dir.  The database may sit in a build directory while
-# the sources stay in the source tree, so look along the link path
-# when the file is not beside the database.
+# the sources stay in the source tree, so look in the matching source
+# directory and then along the link path when the file is not beside
+# the database.
 #
 procedure iconc_srcfile(dir, name)
-   local f, d
+   local f, d, s, b
    f := dir || PATHCHAR || name
    if close(open(f)) then return f
+   # out of tree, a build directory maps to the same directory of the
+   # source tree
+   if (s := usrcprefix()) & (b := ulibprefix()) & dir[1:*b+1] == b then
+      if close(open(d := s || dir[*b+1:0] || PATHCHAR || name)) then
+         return d
    every d := !lpaths_get() do
       if close(open(d || PATHCHAR || name)) then
          return d || PATHCHAR || name

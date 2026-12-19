@@ -368,7 +368,18 @@ static int gen_il(struct il_code *il)
                    break;
                 }
             }
+         /*
+          * The body may declare C variables, such as curtstate in
+          *  CURTSTATE(), that the enclosing function also declares, so
+          *  give it a block of its own.
+          */
+         cd = NewCode(0);
+         cd->cd_id = C_LBrack;
+         cd_add(cd);
          gen_ilc(il->u[i].c_cd);    /* body of block */
+         cd = NewCode(0);
+         cd->cd_id = C_RBrack;
+         cd_add(cd);
          /*
           * See if execution can fall through this code.
           */

@@ -783,12 +783,16 @@ void chkstrinv()
     */
    if (op_tbl_sz == 0) {
       fprintf(inclfile, "#define OpTblSz 1\n");
+      data_def("int op_tbl_sz");
       fprintf(inclfile, "int op_tbl_sz = 0;\n");
+      data_end();
       fprintf(codefile, ";\n");
       }
    else {
       fprintf(inclfile, "#define OpTblSz %d\n", op_tbl_sz);
+      data_def("int op_tbl_sz");
       fprintf(inclfile, "int op_tbl_sz = OpTblSz;\n");
+      data_end();
       fprintf(codefile, "\n   };\n");
       }
    }

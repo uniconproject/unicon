@@ -254,8 +254,15 @@ static void clps_brch(struct code *branch)
    int save_id;
 
    cd = branch->Lbl->next;
-   while (cd->cd_id == C_Label)
+   while (cd != NULL && cd->cd_id == C_Label)
       cd = cd->next;
+
+   /*
+    * A label can end a function when the code before it does not
+    *  return, as after a run-time error; there is no branch to follow.
+    */
+   if (cd == NULL)
+      return;
 
    /*
     * Avoid infinite recursion on empty infinite loops.

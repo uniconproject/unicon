@@ -26,8 +26,14 @@ unicon:
 lib: unicon
 	$(MAKE) -C lib
 
-xml gui 3d udb parser util uscribe uflex: lib
+xml gui 3d parser util uscribe uflex: lib
 	$(MAKE) -C $@
+
+# udb links ../unicon/unilex. While parser is compiling its own unilex,
+# IPATH finds parser/unilex.u1 first, and the linker can read a
+# half-written parser/unilex.u2.
+udb: lib parser
+	$(MAKE) -C udb
 
 progs: xml
 	$(MAKE) -C progs
@@ -47,8 +53,12 @@ udbtools: udb
 uniprogs: progs
 
 # ide builds ui here and ivib in ide/ivib; neither uses the other.
-ui ivib: gui
-	$(MAKE) -C ide $@
+# ui links unilex, and hits the same parser/unilex.u2 race as udb.
+ui: gui parser
+	$(MAKE) -C ide ui
+
+ivib: gui
+	$(MAKE) -C ide ivib
 
 graphics: ui ivib 3d
 

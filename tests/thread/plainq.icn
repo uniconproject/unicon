@@ -1,0 +1,29 @@
+#
+# The queue operators on plain lists: a list that was never made a
+# queue has no limit and no waiting threads, wherever its block is
+# allocated.  The first lists here fill the block region with values
+# that the later ones are allocated over.
+#
+procedure main()
+   local L, x, a
+
+   every 1 to 5 do {
+      x := list(2000, -1)
+      collect()
+      }
+   x := &null
+   every 1 to 3 do {
+      L := [1, 2, 3]
+      writes(4 @> L, " ", <@ L, " ")
+      }
+   write()
+
+   # a limit makes the list a queue
+   L := [1, 2, 3]
+   3 <@ L
+   write(if 4 @> L then "sent" else "full", " ", <@ L, " ", 4 @> L, " ", *L)
+
+   # an array becomes a list when a value is received from it
+   a := array(3, 7)
+   write(<@ a, " ", *a)
+end

@@ -1,0 +1,45 @@
+#
+# evgen_tp.icn -- the program that evgen.icn loads and monitors:
+#   "i to j by k" and "!x" over lists, arrays and strings, under loop
+#   bodies that change what is being generated.
+#
+
+procedure main()
+   local L, A, s, x, i, c, R
+
+   every i := 1 to 3 do write("to ", i)
+   every i := 5 to 1 by -2 do write("by ", i)
+   every write("real ", 1 to 2 by 0.5)
+   write("first ", (i := 1 to 10) > 3 & i)
+   write("limit ", (1 to 100) \ 2)
+
+   L := [1, 2]
+   every x := !L do if x = 2 then put(L, 3)
+   every !L := 0
+   every x := !L do { pop(L); collect() }
+
+   A := array(2, 5)
+   every (!A) +:= 1
+   write("array ", A[1] + A[2])
+
+   s := "ab"
+   every c := !s do s := "xyz"
+   every !s := "*"
+   write("string ", s)
+   every write("value ", !("c" || "d"))
+
+   every i := 1 to 2 & c := !"pq" do write("nested ", i, c)
+   every i := 1 to 5 do if i = 2 then break
+   every x := gen(2) do write("gen ", x)
+
+   c := create !"uv"
+   while write("co ", @c)
+   R := [: !pair(7, 8) :]
+   write("target: done")
+end
+
+record pair(a, b)
+
+procedure gen(n)
+   suspend 1 to n
+end

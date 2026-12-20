@@ -3443,9 +3443,15 @@ function{0,1} spawn(x, blocksize, stringsize, stacksize, soft)
 
          if (cp->alive == 0) {
             /*
-             * Activate thread x for the first time.
+             * Activate thread x for the first time.  No explicit stack
+             * uses the co-expression size, not the pthread default:
+             * that default is 8MB on Linux and stays mapped until the
+             * thread is joined.
              */
-            CREATE_CE_THREAD(cp, _stks_, "spawn()");
+            size_t thread_stack = (size_t)_stks_;
+            if (!thread_stack)
+               thread_stack = ((size_t)stksize + 0xFFFF) & ~(size_t)0xFFFF;
+            CREATE_CE_THREAD(cp, thread_stack, "spawn()");
             }
 
          /*

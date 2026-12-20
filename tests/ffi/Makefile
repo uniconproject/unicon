@@ -67,3 +67,13 @@ ffitest.so: $(srcdir)/ffitest.c
 
 ffilib.u: $(srcdir)/ffilib.icn
 	@$(UCI) -c -s $(srcdir)/ffilib.icn
+
+# The C libraries are built for this machine: clean removes them too,
+# so that a tree copied from, or shared with, another architecture does
+# not leave a library here that cannot be loaded.
+clean Clean distclean: cleanlibs
+
+cleanlibs:
+	-@rm -f ffitest.so *-c.so
+
+.PHONY: cleanlibs

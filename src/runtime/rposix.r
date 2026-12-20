@@ -37,6 +37,12 @@ void sock_close(int fd)
    int hold = errno;
    sock_release_fd_meta(fd);
 #if NT
+   /*
+    * Windows resets the connection if the socket is closed with unread
+    * data, and the peer then loses data it has not read.  Discard what
+    * is already here; nothing more is waited for.
+    */
+   sock_discard_unread(fd);
    closesocket(fd);
 #else                                   /* NT */
    close(fd);

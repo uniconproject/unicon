@@ -1,15 +1,11 @@
 #
-# 3D text in each style a font can name, and UTF-8 strings.  The
-# shader-based renderer (the default) draws them all with FreeType, and
-# there the pixels are checked; the fixed-function renderer needs FTGL
-# and its styles differ, so with it the text is only drawn.
+# 3D text in each style a font can name, and UTF-8 strings, checked by
+# their pixels.
 #
-global core
 
 procedure main()
    local w, canvas, style, n, k
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("font3d", "gl", "size=320,240", "bg=black", canvas) |
@@ -95,7 +91,7 @@ end
 
 # report a count of pixels that is out of range, where text is checked
 procedure expect(what, n, low, high)
-   if \core & not (low <= n <= high) then
+   if not (low <= n <= high) then
       write(what, ": ", n, " is not in ", low, "..", high)
 end
 

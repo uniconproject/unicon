@@ -364,8 +364,8 @@ struct Info _X11_2DGraphics[1];
 int _3DGraphics_Score = 1;
 struct Info _3DGraphics[1];
 
-int _3DFonts_Score = 3;
-struct Info _3DFonts[3];
+int _3DFonts_Score = 2;
+struct Info _3DFonts[2];
 
 int _Audio_Score = 4;
 struct Info _Audio[4];
@@ -413,36 +413,28 @@ void InitInfo(void)
    strcpy(_3DGraphics[0].tag,       "opengl");
    strcpy(_3DGraphics[0].defined,   "#define HAVE_LIBGL 1");
    strcpy(_3DGraphics[0].undefined, "#undef HAVE_LIBGL");
-   strcpy(_3DGraphics[0].lib1,      "-lGL"); /* this one and the other */
-   strcpy(_3DGraphics[0].lib2,      "-lGLU");/* this one and the other */
+   strcpy(_3DGraphics[0].lib1,      "-lGL"); /* this one and no other */
+   _3DGraphics[0].lib2[0]= '\0';
    _3DGraphics[0].lib3[0]= '\0';
 
    /*
     * Initialize the 3D Fonts configurations
     */
    _3DFonts[0].enabled = 0;
-   strcpy(_3DFonts[0].tag,       "FTGL");
-   strcpy(_3DFonts[0].defined,   "#define HAVE_LIBFTGL 1");
-   strcpy(_3DFonts[0].undefined, "#undef HAVE_LIBFTGL");
-   strcpy(_3DFonts[0].lib1,      "-lftgl"); /* this one and no other */
+   strcpy(_3DFonts[0].tag,       "Freetype");
+   strcpy(_3DFonts[0].defined,   "#define HAVE_LIBFREETYPE 1");
+   strcpy(_3DFonts[0].undefined, "#undef HAVE_LIBFREETYPE");
+   strcpy(_3DFonts[0].lib1,      "-lfreetype"); /* this one and no other */
    _3DFonts[0].lib2[0] = '\0';
    _3DFonts[0].lib3[0] = '\0';
 
    _3DFonts[1].enabled = 0;
-   strcpy(_3DFonts[1].tag,       "Freetype");
-   strcpy(_3DFonts[1].defined,   "#define HAVE_LIBFREETYPE 1");
-   strcpy(_3DFonts[1].undefined, "#undef HAVE_LIBFREETYPE");
-   strcpy(_3DFonts[1].lib1,      "-lfreetype"); /* this one and no other */
+   strcpy(_3DFonts[1].tag,       "Xft");
+   strcpy(_3DFonts[1].defined,   "#define HAVE_LIBXFT 1");
+   strcpy(_3DFonts[1].undefined, "#undef HAVE_LIBXFT");
+   strcpy(_3DFonts[1].lib1,      "-lxft"); /* this one and no other */
    _3DFonts[1].lib2[0] = '\0';
    _3DFonts[1].lib3[0] = '\0';
-
-   _3DFonts[2].enabled = 0;
-   strcpy(_3DFonts[2].tag,       "Xft");
-   strcpy(_3DFonts[2].defined,   "#define HAVE_LIBXFT 1");
-   strcpy(_3DFonts[2].undefined, "#undef HAVE_LIBXFT");
-   strcpy(_3DFonts[2].lib1,      "-lxft"); /* this one and no other */
-   _3DFonts[2].lib2[0] = '\0';
-   _3DFonts[2].lib3[0] = '\0';
 
    /*
     * Initialize the Audio configurations
@@ -617,14 +609,9 @@ void disableFeatures(FILE *fout, struct Info List[], int max, int type)
       }
    else if ( type == _3D_Fonts_ ){
       for(i=0; i < _AC_LIBS_MAX; ++i)
-         if (!strcmp(List[0].lib1,_AC_LIBS[i]))
+         if (!strcmp(List[0].lib1,_AC_LIBS[i]) ||
+             !strcmp(List[1].lib1,_AC_LIBS[i]))
             _AC_LIBS[i][0] = '\0';
-         else
-            if (!strcmp(List[1].lib1,_AC_LIBS[i]))
-               _AC_LIBS[i][0] = '\0';
-            else
-               if (!strcmp(List[2].lib1,_AC_LIBS[i]))
-                  _AC_LIBS[i][0] = '\0';
       }
    else if ( type == _AUDIO_ ){
       for(i=0; i < _AC_LIBS_MAX; ++i)

@@ -10,7 +10,7 @@
  * clang complains that "implicit declaration of function 'lookup_texture_byname' is invalid in C99",
  * so throw it a bone.
  */
-int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* defined in rd3d.ri and ropengl.ri */
+int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* in ropengl.ri */
 
 /*
  * For each 3D graphics operation, there is a descriptor that
@@ -425,7 +425,7 @@ int pushmatrix_rd(wbp w, dptr f)
    makecurrent(w);
 
    /* push a copy of the top matrix, if possible */
-   if (pushmatrix() == 0)
+   if (u3d_pushmatrix() != Succeeded)
       return 151;
 
    /*
@@ -724,12 +724,7 @@ int setfov(wbp w, char* s)
 
    makecurrent(w);
 #if HAVE_LIBGL
-   CORE3D(u3d_resize(w, ws->width, ws->height)) {
-      glMatrixMode(GL_PROJECTION);
-      glLoadIdentity();
-      gl_view_frustum(w, ws->width, ws->height);
-      glMatrixMode(GL_MODELVIEW);
-      }
+   u3d_resize(w, ws->width, ws->height);
 #endif                                  /* HAVE_LIBGL */
    /* with buffer=on, the next Refresh() shows the new view */
    if (w->context->buffermode == IMMEDIATE3D)
@@ -825,7 +820,6 @@ int settexmode(wbp w, char* s)
    tended struct descrip f;
    tended struct descrip mode;
    wcp wc = w->context;
-   int oldtexmode = wc->texmode;
 
    makecurrent(w);
     /* create a list */
@@ -851,10 +845,6 @@ int settexmode(wbp w, char* s)
    /* not a valid texture mode so generate an error */
    else
       return RunError;
-
-   if (((oldtexmode == 0) && (wc->texmode != 0)) ||
-       ((oldtexmode != 0) && (wc->texmode == 0)))
-      apply_texmodechange(w);
 
    MakeInt(wc->texmode, &mode);
    c_put(&f, &mode);

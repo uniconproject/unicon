@@ -1,13 +1,10 @@
 #
-# Lines of the linewidth attribute.  The shader-based renderer
-# (the default) draws a line as wide as asked, whatever the OpenGL
-# context allows; the fixed-function renderer draws it as wide as
-# OpenGL's lines can be.
+# Lines of the linewidth attribute.  A line is drawn as wide as asked,
+# whatever the OpenGL context allows.
 #
 procedure main()
-   local w, canvas, core, wd, n
+   local w, canvas, wd, n
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("lines", "gl", "size=200,200", "bg=black", "fg=white", canvas) |
@@ -22,15 +19,15 @@ procedure main()
       Refresh(w)
       n := lit(w, 0, 100, 200, 1)
       result("width " || wd || " upright",
-             create if \core then n = wd else 1 <= n <= wd)
+             create n = wd)
       n := lit(w, 60, 0, 1, 200)
       result("width " || wd || " level",
-             create if \core then n = wd else 1 <= n <= wd)
+             create n = wd)
       }
 
    # the ends of a line are where its vertices are
    result("length", create (n := lit(w, 100, 0, 1, 200)) &
-                           (if \core then n = 100 else 90 <= n <= 110))
+                           n = 100)
 
    # a strip, a line that leaves through the near plane, and one of no
    # length
@@ -41,16 +38,15 @@ procedure main()
    DrawLine(w, 0.3, 0.3, -4, 0.3, 0.3, -4)
    Refresh(w)
    n := lit(w, 0, 0, 200, 200)
-   result("strip", create if \core then 1800 <= n <= 2600 else n > 200)
+   result("strip", create 1800 <= n <= 2600)
 
    # a line as wide in the distance as nearby
    EraseArea(w)
    WAttrib(w, "linewidth=7")
    DrawLine(w, 0, -1, -4, 0, -1, -16)
    Refresh(w)
-   result("far end", create if \core then lit(w, 0, 120, 200, 1) =
-                            lit(w, 0, 145, 200, 1) = 7
-                         else lit(w, 0, 145, 200, 1) >= 1)
+   result("far end", create lit(w, 0, 120, 200, 1) =
+                            lit(w, 0, 145, 200, 1) = 7)
    WAttrib(w, "linewidth=1")
    write("linewidth: ", WAttrib(w, "linewidth"))
 end

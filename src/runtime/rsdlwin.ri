@@ -1437,7 +1437,6 @@ int wmap(wbp w)
 
 #if defined(Graphics3D) && HAVE_LIBGL
    if (ws->is_3D && ws->gl == NULL && create3Dcontext(w) == Failed) {
-      set_errortext(144);
       return Failed;
       }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
@@ -4423,11 +4422,9 @@ int free_window(wsp ws)
          ws->iconpix = NULL;
          }
 #if defined(Graphics3D) && HAVE_LIBGL
-#ifdef U3DCore
       /* not closed, as when its last binding is uncoupled */
       if (ws->u3d != NULL && ws->gl && usdl_gl_current(ws->gl))
          u3d_drop(&ws->u3d);
-#endif                                  /* U3DCore */
       if (ws->gl) {
          usdl_gl_close(ws->gl);
          ws->gl = NULL;
@@ -4480,20 +4477,19 @@ void free_context(wcp wc)
 int create3Dcontext(wbp w)
    {
    wsp ws = w->window;
-#ifdef U3DCore
-   /*
-    * The first 3D window chooses the renderer, and the kind of context;
-    * one this thread may not open does not choose.
-    */
-   if (ws->gl == NULL && usdl_gl_ready())
-      (void) u3d_wanted();
-#endif                                  /* U3DCore */
+   /* the first 3D window looks up the renderer's OpenGL functions */
+   if (ws->gl == NULL && usdl_gl_ready() && !u3d_init()) {
+      set_errortext_detail(144, "no OpenGL 3.3 core profile");
+      return Failed;
+      }
    if (ws->gl == NULL && (ws->gl = usdl_gl_open()) == NULL) {
       fprintf(stderr, "cannot open a 3D window: %s\n", usdl_error());
+      set_errortext(144);
       return Failed;
       }
    if (!usdl_gl_size(ws->gl, ws->width, ws->height)) {
       fprintf(stderr, "cannot open a 3D window: %s\n", usdl_error());
+      set_errortext(144);
       return Failed;
       }
    makecurrent(w);
@@ -4505,20 +4501,14 @@ int create3Dcontext(wbp w)
 
 void makecurrent(wbp w)
    {
-#ifdef U3DCore
    /* a redraw keeps its context current until it ends */
-   if (u3d_core && u3d_drawing(w))
+   if (u3d_drawing(w))
       return;
    /* attributes of open() are set before the window has a context */
-   if (w->window->gl == NULL) {
-      if (u3d_core)
-         u3d_nocurrent();
-      }
-   else if (usdl_gl_current(w->window->gl) && u3d_core)
+   if (w->window->gl == NULL)
+      u3d_nocurrent();
+   else if (usdl_gl_current(w->window->gl))
       u3d_makecurrent(w);
-#else                                   /* U3DCore */
-   usdl_gl_current(w->window->gl);
-#endif                                  /* U3DCore */
    }
 
 /*
@@ -4561,17 +4551,8 @@ static void sdl_gl_resize(wbp w)
       return;
    if (usdl_gl_size(ws->gl, ws->width, ws->height) != 2)
       return;                           /* the same size */
-#ifdef U3DCore
-   if (u3d_core)
-      makecurrent(w);
-#endif                                  /* U3DCore */
-   CORE3D(u3d_resize(w, ws->width, ws->height)) {
-      glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
-      glMatrixMode(GL_PROJECTION);
-      glLoadIdentity();
-      gl_view_frustum(w, ws->width, ws->height);
-      glMatrixMode(GL_MODELVIEW);
-      }
+   makecurrent(w);
+   u3d_resize(w, ws->width, ws->height);
    redraw3D(w);
    }
 #endif                                  /* Graphics3D && HAVE_LIBGL */

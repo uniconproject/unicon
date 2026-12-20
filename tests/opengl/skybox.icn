@@ -1,13 +1,10 @@
 #
 # Skies (Skybox), checked by the pixels at the top and bottom of the
-# window and behind a sphere.  Only the shader-based renderer
-# (the default) draws a sky; the fixed-function renderer leaves the
-# background as it is.
+# window and behind a sphere.
 #
 procedure main()
-   local w, canvas, core, s, t, row, col, file, g
+   local w, canvas, s, t, row, col, file, g
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("skybox", "gl", "size=160,120", "bg=black", canvas) |
@@ -20,16 +17,15 @@ procedure main()
 
    # blue overhead, paler at the horizon, as pale below
    col := readcol(w, 2)
-   result("gradient", create if \core then
-             blue(col[1]) & pale(col[60], col[1]) & pale(col[120], col[1])
-          else black(col[1]) & black(col[120]))
+   result("gradient", create blue(col[1]) & pale(col[60], col[1]) &
+          pale(col[120], col[1]))
 
    # the bottom color, and a sphere drawn after the sky hides it
    s.bottom := "dark green"
    Fg(w, "diffuse red")
    DrawSphere(w, 0, 0, 0, 1)
    col := readcol(w, 80)
-   result("bottom", create if \core then green(col[120]) else black(col[120]))
+   result("bottom", create green(col[120]))
    result("hidden", create red(col[60]))
 
    # a sky drawn after the sphere does not cover it
@@ -39,7 +35,7 @@ procedure main()
    Skybox(w, "blue")
    col := readcol(w, 80)
    result("behind", create red(col[60]) &
-          (if \core then blue(col[1]) else black(col[1])))
+          blue(col[1]))
 
    # a panorama, red above and blue below, from an image file
    file := "skybox-pano.gif"
@@ -53,9 +49,31 @@ procedure main()
    t := Skybox(w, file)
    col := readcol(w, 2)
    result("panorama", create integer(t.texture) & /t.top &
-          (if \core then red(col[1]) & blue(col[120])
-           else black(col[1])))
+          red(col[1]) & blue(col[120]))
+
+   # the record of a Texture() goes in the texture field too; anything
+   # else there is a run-time error at the next redraw
+   EraseArea(w)
+   t := Skybox(w, Texture(w, file))
+   col := readcol(w, 2)
+   result("Texture()", create type(t.texture) == "gl_texture" &
+          red(col[1]) & blue(col[120]))
+   t.texture := "sky"
+   &error := 1
+   Refresh(w)
+   write("bad texture: ", &errornumber, " ", image(&errorvalue))
+   t.texture := -1
+   &error := 1
+   Refresh(w)
+   write("no such texture: ", &errornumber, " ", image(&errorvalue))
+   EraseArea(w)
    remove(file)
+
+   # and so is a color that is not valid
+   s := Skybox(w, "blue")
+   every bad(w, s, "top", &null | [] | "nocolor")
+   every bad(w, s, "horizon" | "bottom", "nocolor")
+   EraseArea(w)
 
    write(if Skybox(w, "no-such-sky.gif") then "missing image drawn"
          else "missing image fails")
@@ -82,10 +100,6 @@ procedure result(what, c)
    write(what, ": ", if @c then "ok" else "wrong")
 end
 
-procedure black(p)
-   if p[1] + p[2] + p[3] < 30 then return
-end
-
 procedure blue(p)
    if p[3] > 150 & p[1] < 80 & p[2] < 80 then return
 end
@@ -101,4 +115,34 @@ end
 
 procedure red(p)
    if p[1] > 100 & p[2] < 60 & p[3] < 60 then return
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
 end

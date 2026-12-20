@@ -1,54 +1,45 @@
 OpenGL 3D tests.  make Test runs them on X11, each on a private Xvfb
 server where Xvfb is installed, even with $DISPLAY set, and on $DISPLAY
-otherwise; Mesa's software renderer is enough.  SDL builds on Linux run them the same way through SDL's X11
-video driver, all but fullscreen, which needs a window manager, and
-then once more with UNICON_GLDIRECT=0, which reads every frame back as
-before 3D windows drew straight to the screen.  Builds without 3D
-graphics skip them.
+otherwise; Mesa's software renderer is enough.  SDL builds on Linux run
+them the same way through SDL's X11 video driver, all but fullscreen,
+which needs a window manager, and then once more with UNICON_GLDIRECT=0,
+which reads every frame back instead of drawing it straight to the
+screen.  Builds without 3D graphics skip them.
 
 The tests (gl3d to lines, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
 cleanly on any 3D build; gl3d checks 3D drawing by the pixels it reads
-back, and font3d does the same for 3D text when the shader-based
-renderer draws it (the default).  frames draws thirteen scenes, each
-in a new window, and compares a coarse grid of mean colors with
-frames.ref; after an intended change in what a scene draws, record the
-reference again with FRAMES_RECORD=1 ./frames.  looks checks the
+back, and font3d does the same for 3D text.  frames draws thirteen
+scenes, each in a new window, and compares a coarse grid of mean colors
+with frames.ref; after an intended change in what a scene draws, record
+the reference again with FRAMES_RECORD=1 ./frames.  looks checks the
 built-in looks of Shading() and the fog of Fog() by the pixels across a
-sphere; the fixed-function renderer draws every look as the default.
-particles checks smoke, flame, sparks, snow and rain from
+sphere.  particles checks smoke, flame, sparks, snow and rain from
 DrawParticles() by the pixels around an emitter, at times its records
-set; the fixed-function renderer draws no particles.  effects checks
-each kind of Effect() by the pixels of a sphere; the fixed-function
-renderer draws the frame without them.  skybox checks the gradient and
-panorama skies of Skybox() by a column of pixels, and that the sky stays
-behind what the scene draws; the fixed-function renderer draws no sky.
-shadows checks the shadow of a sphere on a floor seen from above by its
-darkest gray, and the fields of Shadows(); the fixed-function renderer
-draws no shadows.  xmodel loads a small .x model with the uni/3d
-graphics3d package, poses it through an animation set and checks that
-each of its quads is drawn in its own material, and then the same in
-the package's rendering mode "native", which draws with DrawModel().
-model draws a small
-.x model with DrawModel(), compares a coarse grid of mean colors of
-several poses of its two animations with model.ref, and checks against
-those that the animations play by the clock, at the speed asked, start
-again or stay at their end, and start at their beginning when a record
-changes animation, that the bones field turns and moves single bones
-and the bones below them, and that the fade field blends from one
-animation to the next; record the reference again with MODEL_RECORD=1
-./model.  batch draws a floor of
-800 triangles under a sphere and checks that it is drawn the same when
-the shader-based renderer keeps it on the GPU, and that changed
-coordinates and normals show on the next redraw.  state checks what one
-draw must not leave for the next: a texture after a shape that has
-none, the alpha of an r,g,b,a color in 24-bit mode, and attributes given
-to open() in two windows.
-lines counts the pixels across lines of several values of linewidth;
-the shader-based renderer draws each exactly as wide as asked.
-snap() (glsnap.icn) keeps a picture of a window in local/ to look at by
-hand.
+set.  effects checks each kind of Effect() by the pixels of a sphere.
+skybox checks the gradient and panorama skies of Skybox() by a column of
+pixels, and that the sky stays behind what the scene draws.  shadows
+checks the shadow of a sphere on a floor seen from above by its darkest
+gray, and the fields of Shadows().  xmodel loads a small .x model with
+the uni/3d graphics3d package, poses it through an animation set and
+checks that each of its quads is drawn in its own material, and then the
+same in the package's rendering mode "native", which draws with
+DrawModel().  model draws a small .x model with DrawModel(), compares a
+coarse grid of mean colors of several poses of its two animations with
+model.ref, and checks against those that the animations play by the
+clock, at the speed asked, start again or stay at their end, and start
+at their beginning when a record changes animation, that the bones field
+turns and moves single bones and the bones below them, and that the fade
+field blends from one animation to the next; record the reference again
+with MODEL_RECORD=1 ./model.  batch draws a floor of 800 triangles under
+a sphere and checks that it is drawn the same when the renderer keeps it
+on the GPU, and that changed coordinates and normals show on the next
+redraw.  state checks what one draw must not leave for the next: a
+texture after a shape that has none, the alpha of an r,g,b,a color in
+24-bit mode, and attributes given to open() in two windows.  lines
+counts the pixels across lines of several values of linewidth; each is
+drawn exactly as wide as asked.  snap() (glsnap.icn) keeps a picture of a
+window in local/ to look at by hand.
 
-The tests run first with UNICON3D=fixed, the fixed-function renderer,
-and then again with UNICON3D=core, the shader-based renderer and default,
-unless there is no OpenGL 3.3 core profile to be had.
+3D windows need an OpenGL 3.3 core profile, which Mesa's software
+renderer provides.

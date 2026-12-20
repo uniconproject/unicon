@@ -1,0 +1,38 @@
+# Textures from an image string, a 2D window and texture coordinates.
+procedure main(args)
+   local w, p, checker
+   w := open("textures", "gl", "size=480,270", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 1.8, 6, 0, 0, 0)
+   WAttrib(w, "light0=on, diffuse white; position 1,2,2")
+
+   # a checkered floor, its image repeated six times each way
+   checker := "8,g2," || repl("11110000", 4) || repl("00001111", 4)
+   WAttrib(w, "texmode=modulate")
+   Fg(w, "diffuse light gray")
+   Texture(w, checker)
+   Texcoord(w, 0,0, 6,0, 6,6, 0,6)
+   FillPolygon(w, -6,-1,4, 6,-1,4, 6,-1,-8, -6,-1,-8)
+
+   # a picture drawn with the 2D functions, on a cube and a torus
+   p := open("label", "g", "size=128,128", "canvas=hidden",
+             "bg=dark blue", "fg=gold") | stop("no 2D window")
+   FillCircle(p, 64, 52, 34)
+   Fg(p, "white")
+   Font(p, "sans,bold,22")
+   DrawString(p, 64 - TextWidth(p, "Unicon") / 2, 112, "Unicon")
+   WAttrib(w, "texcoord=auto", "texmode=on")
+   Texture(w, p)
+   DrawCube(w, -2, 0, 0, 1.4)
+   DrawTorus(w, 2.2, 0, 0, 0.3, 0.7)
+
+   # stripes that take the color of the lit material
+   WAttrib(w, "texmode=modulate")
+   Fg(w, "diffuse orange; specular white; shininess 30")
+   Texture(w, "16,g2," || repl("1100", 4))
+   DrawSphere(w, 0.1, -0.1, 0.3, 0.9)
+   Refresh(w)
+   close(p)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

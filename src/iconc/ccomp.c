@@ -534,12 +534,12 @@ Deliberate Syntax Error
 #ifdef Graphics3D
 #if defined(MacOS) && defined(SDLGraphics)
    /*
-    * macOS SDL 3D uses the OpenGL framework. -lGL and -lGLU are the
-    * XQuartz libraries, which this build does not have.
+    * macOS SDL 3D uses the OpenGL framework. -lGL is the XQuartz
+    * library, which this build does not have.
     */
    buf = growcat(buf, &buflen, 1, " -framework OpenGL");
 #else                                   /* MacOS && SDLGraphics */
-   buf = growcat(buf, &buflen, 1, " -lGL -lGLU");
+   buf = growcat(buf, &buflen, 1, " -lGL");
 #endif                                  /* MacOS && SDLGraphics */
 #endif                                  /* Graphics3D */
 #endif                                  /* Graphics */
@@ -563,15 +563,6 @@ Deliberate Syntax Error
 #endif                                  /* HAVE_LIBPTHREAD */
 
    buf = growcat(buf, &buflen, 2, " ", LinkLibs);
-
-#if defined(MacOS) || defined(HAVE_LIBFTGL)
-   /*
-    * FTGL is C++. Apple's linker treats -lstdc++ as -lc++, which
-    * configure already recorded, and warns if that library is named twice.
-    */
-   if (!link_has(buf, "-lstdc++") && !link_has(buf, "-lc++"))
-      buf = growcat(buf, &buflen, 1, " -lstdc++");
-#endif                                  /* MacOS || HAVE_LIBFTGL */
 
 #if HAVE_LIBSSL
    if (!link_has(buf, "-lssl"))

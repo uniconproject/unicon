@@ -98,7 +98,7 @@ int  usdl_set_clipboard(char *s, int len);
 
 /* OpenGL contexts for 3D windows, rendering into framebuffer objects */
 typedef void (*usdl_glproc)(void);
-int  usdl_gl_setup(int core);
+int  usdl_gl_setup(void);
 int  usdl_gl_ready(void);
 usdl_glproc usdl_gl_proc(const char *name);
 struct usdlgl *usdl_gl_open(void);

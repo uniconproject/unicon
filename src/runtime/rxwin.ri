@@ -1786,7 +1786,7 @@ int wmap(wbp w)
 #ifdef Graphics3D
    if (wc->is_3D) {
       if (create3Dcontext(w) == Failed) {
-         set_errortext(144);
+         set_errortext_detail(144, "no OpenGL 3.3 core profile");
          return Failed;
          }
       }
@@ -1979,16 +1979,7 @@ int do_config(wbp w, int status)
 #ifdef Graphics3D
         if (ws->is_3D) {
             makecurrent(w);
-#if HAVE_LIBGL
-            CORE3D(u3d_resize(w, wid, ht)) {
-            glViewport(0, 0, (GLsizei) wid, (GLsizei) ht);
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-            gl_view_frustum(w, wid, ht);
-            glMatrixMode(GL_MODELVIEW);
-/*            glLoadIdentity(); */
-            }
-#endif                                  /* HAVE_LIBGL */
+            u3d_resize(w, wid, ht);
         }
 #endif                                  /* Graphics3D */
 
@@ -3433,19 +3424,8 @@ static int handle_config(wbp w, XConfigureEvent *event)
 
 #ifdef Graphics3D
    if (ws->is_3D) {
-#if HAVE_LIBGL
-#ifdef U3DCore
-      if (u3d_core)
-         makecurrent(w);
-#endif                                  /* U3DCore */
-      CORE3D(u3d_resize(w, event->width, event->height)) {
-      glViewport(0, 0, (GLsizei)event->width, (GLsizei) event->height);
-      glMatrixMode(GL_PROJECTION);
-      glLoadIdentity();
-      gl_view_frustum(w, event->width, event->height);
-      glMatrixMode(GL_MODELVIEW);
-      }
-#endif                                  /* HAVE_LIBGL */
+      makecurrent(w);
+      u3d_resize(w, event->width, event->height);
       }
 #endif                                  /* Graphics3D */
 
@@ -5514,8 +5494,6 @@ int children_close(wbp w)
    }
 
 #ifdef Graphics3D
-#if HAVE_LIBGL
-#ifdef U3DCore
 static int glxctxerror;
 static int glxctxerrorhandler(Display *display, XErrorEvent *event)
 {
@@ -5538,118 +5516,98 @@ static int glxversions[][2] = { U3D_COREVERSIONS };
 #ifndef GLX_CONTEXT_CORE_PROFILE_BIT_ARB
 #define GLX_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
 #endif                                  /* GLX_CONTEXT_CORE_PROFILE_BIT_ARB */
-#endif                                  /* U3DCore */
 
 /*
- * newglxcontext(wd) - a new OpenGL context for a 3D window.  The
- * shader-based renderer needs a core profile context, at least 3.3; it
- * gets the newest version the driver has, since some drivers give
- * exactly the version asked for.  If there is none to be had, the
- * program goes on with the fixed-function renderer.
+ * newglxcontext(wd) - a new OpenGL context for a 3D window: a core
+ * profile context, at least 3.3, of the newest version the driver has,
+ * since some drivers give exactly the version asked for.  It is NULL if
+ * there is none to be had.
  * Core contexts on a display share their objects: the display's texture
  * names come from one context's glGenTextures, and a core profile binds
  * only names made in its own share group.  Window contexts are destroyed
  * when their windows close, so they share with a context of the display
- * that is never current and lasts as long as the display does.  Once a
- * core context has been made, a window that cannot have one fails to
- * open instead.
+ * that is never current and lasts as long as the display does.
  */
 GLXContext newglxcontext(wdp wd)
 {
-#ifdef U3DCore
-   if (u3d_core) {
-      int attribs[] = {
-         GLX_CONTEXT_MAJOR_VERSION_ARB, 3,
-         GLX_CONTEXT_MINOR_VERSION_ARB, 3,
-         GLX_CONTEXT_PROFILE_MASK_ARB, GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
-         None};
-      int i, n = sizeof(glxversions) / sizeof(glxversions[0]);
-      GLXContext (*create)(Display *, GLXFBConfig, GLXContext, int,
-                           const int *);
-      static int coremade;
-      GLXContext ctx = NULL;
-      XErrorHandler old;
+   int attribs[] = {
+      GLX_CONTEXT_MAJOR_VERSION_ARB, 3,
+      GLX_CONTEXT_MINOR_VERSION_ARB, 3,
+      GLX_CONTEXT_PROFILE_MASK_ARB, GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
+      None};
+   int i, n = sizeof(glxversions) / sizeof(glxversions[0]);
+   GLXContext (*create)(Display *, GLXFBConfig, GLXContext, int,
+                        const int *);
+   GLXContext ctx = NULL;
+   XErrorHandler old;
 
-      create = (GLXContext (*)(Display *, GLXFBConfig, GLXContext, int,
-                               const int *))
-         glXGetProcAddressARB((const GLubyte *)"glXCreateContextAttribsARB");
-      if (create != NULL && wd->hasfbc) {
-         /* failure is reported as an X error */
-         XSync(wd->display, False);
-         glxctxerror = 0;
-         old = XSetErrorHandler((XErrorHandler) glxctxerrorhandler);
-         /* the newest version there is; windows share with it */
-         for (i = 0; wd->share == NULL && i < n; i++) {
-            attribs[1] = glxversions[i][0];
-            attribs[3] = glxversions[i][1];
-            glxctxerror = 0;
-            wd->share = create(wd->display, wd->fbc, None, True, attribs);
-            XSync(wd->display, False);
-            if (glxctxerror)
-               wd->share = NULL;
-            if (wd->share != NULL)
-               wd->coreversion = i;
-            }
-         glxctxerror = 0;
-         if (wd->share != NULL) {
-            attribs[1] = glxversions[wd->coreversion][0];
-            attribs[3] = glxversions[wd->coreversion][1];
-            ctx = create(wd->display, wd->fbc, wd->share, True, attribs);
-            }
-         XSync(wd->display, False);
-         (void) XSetErrorHandler(old);
-         if (glxctxerror)
-            ctx = NULL;
-         }
-      if (ctx != NULL) {
-         coremade = 1;
-         return ctx;
-         }
-      /* core windows are open: the renderer cannot change now */
-      if (coremade)
-         return NULL;
-      u3d_fallback("cannot create an OpenGL 3.3 core profile context");
+   if (!u3d_init() || !wd->hasfbc)
+      return NULL;
+   create = (GLXContext (*)(Display *, GLXFBConfig, GLXContext, int,
+                            const int *))
+      glXGetProcAddressARB((const GLubyte *)"glXCreateContextAttribsARB");
+   if (create == NULL)
+      return NULL;
+   /* failure is reported as an X error */
+   XSync(wd->display, False);
+   glxctxerror = 0;
+   old = XSetErrorHandler((XErrorHandler) glxctxerrorhandler);
+   /* the newest version there is; windows share with it */
+   for (i = 0; wd->share == NULL && i < n; i++) {
+      attribs[1] = glxversions[i][0];
+      attribs[3] = glxversions[i][1];
+      glxctxerror = 0;
+      wd->share = create(wd->display, wd->fbc, None, True, attribs);
+      XSync(wd->display, False);
+      if (glxctxerror)
+         wd->share = NULL;
+      if (wd->share != NULL)
+         wd->coreversion = i;
       }
-#endif                                  /* U3DCore */
-   return glXCreateContext(wd->display, wd->vis, None, GL_TRUE);
+   glxctxerror = 0;
+   if (wd->share != NULL) {
+      attribs[1] = glxversions[wd->coreversion][0];
+      attribs[3] = glxversions[wd->coreversion][1];
+      ctx = create(wd->display, wd->fbc, wd->share, True, attribs);
+      }
+   XSync(wd->display, False);
+   (void) XSetErrorHandler(old);
+   if (glxctxerror)
+      ctx = NULL;
+   return ctx;
 }
-#endif                                  /* HAVE_LIBGL */
 #endif                                  /* Graphics3D */
 
 int setglXVisual(wdp wd){
 #ifdef Graphics3D
-#if HAVE_LIBGL
-   int query;
+   int query, i, n = 0, id;
    int visualparms[] = {GLX_RGBA, GLX_DOUBLEBUFFER, GLX_DEPTH_SIZE, 16, None};
+   GLXFBConfig *fbc;
    if (!glXQueryExtension(wd->display, &query, &query)) {
       return 0;
       }
+   if (wd->vis != NULL)                 /* chosen for an earlier 3D window */
+      return 1;
    wd->vis = glXChooseVisual(wd->display, wd->screen, visualparms);
    if (wd->vis == NULL) {
       return 0;
       }
-#ifdef U3DCore
-   if (u3d_wanted()) {
-      /*
-       * A core profile context is created from a framebuffer
-       * configuration: find the one of the visual just chosen.
-       */
-      int i, n = 0, id;
-      GLXFBConfig *fbc = glXGetFBConfigs(wd->display, wd->screen, &n);
-      wd->hasfbc = 0;
-      for (i = 0; fbc != NULL && i < n; i++)
-         if (glXGetFBConfigAttrib(wd->display, fbc[i], GLX_VISUAL_ID,
-                                  &id) == 0 && id == wd->vis->visualid) {
-            wd->fbc = fbc[i];
-            wd->hasfbc = 1;
-            break;
-            }
-      if (fbc != NULL)
-         XFree(fbc);
-      }
-#endif                                  /* U3DCore */
-  return 1;
-#endif                                  /* HAVE_LIBGL */
+   /*
+    * A core profile context is created from a framebuffer
+    * configuration: find the one of the visual just chosen.
+    */
+   fbc = glXGetFBConfigs(wd->display, wd->screen, &n);
+   wd->hasfbc = 0;
+   for (i = 0; fbc != NULL && i < n; i++)
+      if (glXGetFBConfigAttrib(wd->display, fbc[i], GLX_VISUAL_ID,
+                               &id) == 0 && id == wd->vis->visualid) {
+         wd->fbc = fbc[i];
+         wd->hasfbc = 1;
+         break;
+         }
+   if (fbc != NULL)
+      XFree(fbc);
+   return 1;
 #else                                    /* Graphics3D */
       /* printf("3D subwindow requested on VM built without 3D facilities\n"); */
       return 0;
@@ -5810,13 +5768,11 @@ char my_wmap(wbp w)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-#if HAVE_LIBGL
       wc->ctx = newglxcontext(wd);
       if (wc->ctx == NULL)
          return 0;
       if (w->window->win)
          makecurrent(w);
-#endif                                  /* HAVE_LIBGL */
       }
 #endif                                  /* Graphics3D */
 
@@ -5968,23 +5924,15 @@ char my_wmap(wbp w)
 void makecurrent(wbp w)
 {
    wsp ws = w->window;
-#if HAVE_LIBGL
-#ifdef U3DCore
    /* a redraw keeps its context current until it ends */
-   if (u3d_core && u3d_drawing(w))
+   if (u3d_drawing(w))
       return;
-#endif                                  /* U3DCore */
    glXMakeCurrent(ws->display->display, ws->win, w->context->ctx);
-#ifdef U3DCore
-   if (u3d_core) {
-      /* attributes of open() are set before the window has a context */
-      if (w->context->ctx == NULL)
-         u3d_nocurrent();
-      else if (glXGetCurrentContext() == w->context->ctx)
-         u3d_makecurrent(w);
-      }
-#endif                                  /* U3DCore */
-#endif                                  /* HAVE_LIBGL */
+   /* attributes of open() are set before the window has a context */
+   if (w->context->ctx == NULL)
+      u3d_nocurrent();
+   else if (glXGetCurrentContext() == w->context->ctx)
+      u3d_makecurrent(w);
 }
 #endif                                  /* Graphics3D */
 

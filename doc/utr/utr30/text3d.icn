@@ -1,0 +1,19 @@
+# The 3D text styles, one to a row.
+procedure main(args)
+   local w, i, style, color, y
+   w := open("text3d", "gl", "size=480,270", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse white; position 0.3,0.5,1")
+   style := ["polygon", "outline", "texture", "pixmap", "bitmap"]
+   color := ["light blue", "yellow", "white", "orange", "lime"]
+   y := 4.0
+   every i := 1 to *style do {
+      Fg(w, "diffuse " || color[i])
+      Font(w, "sans," || (if i > 3 then 24 else 2) || "," || style[i])
+      DrawString(w, -11.0 / 64, y / 64, -24.0 / 64, style[i] || " Unicon 3D")
+      y -:= 2.6
+      }
+   Refresh(w)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

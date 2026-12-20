@@ -867,7 +867,6 @@ int checkOpenConsole( FILE *w, char *s );
 
    #ifdef Graphics3D
       int init_3dcanvas(wbp  w);
-      void apply_texmodechange(wbp w);
       int setlook(wbp w, dptr look, dptr amount, dptr color);
       int setfog(wbp w, dptr color, dptr fnear, dptr ffar);
       void resetlooks(wbp w);
@@ -881,13 +880,6 @@ int checkOpenConsole( FILE *w, char *s );
       int applyshadows(wbp w, struct b_record *rp);
       int add_3dfont(char *fname, int fsize, char ftype);
       int c_traverse(struct b_list *hp, struct descrip * res, int position);
-      int cpp_drawstring3d(double x, double y, double z, char *s, char *f,
-                           int t, int size, void *tfont);
-      void cube(double length, double x, double y, double z, int gen);
-      void cylinder(double radius1, double radius2, double height,
-                double x,  double y, double z, int slices, int rings, int gen);
-      void disk(double radius1, double radius2, double angle1, double angle2,
-                double x, double y, double z, int slices, int rings, int gen);
       int drawpoly(wbp w, double* v, int num, int type, int dim);
       int drawstrng3d(wbp w, double x, double y, double z, char *s);
       int fileimage(wbp w, char* filename);
@@ -906,13 +898,9 @@ int checkOpenConsole( FILE *w, char *s );
       int copy_3dcontext(wcp wc, wcp rv);
       void makecurrent(wbp w);
       int make_enough_texture_space(wdp wc);
-      void normals_follow_matrix(void);
-      int popmatrix();
-      int pushmatrix();
       int pushmatrix_rd(wbp w, dptr f);
       int redraw3D(wbp w);
       void gl_view_extent(wbp w, int width, int height, double *r, double *t);
-      void gl_view_frustum(wbp w, int width, int height);
       int release_3d_resources(wbp w);
 #if defined(XWindows) && HAVE_LIBGL
       void free_3d_context(wcp wc);
@@ -939,8 +927,6 @@ int checkOpenConsole( FILE *w, char *s );
       int settexmode(wbp w, char* s);
       int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
                      int is_init);
-      void sphere(double radius, double x, double y, double z,
-                  int slices, int rings, int gen);
       wfp srch_3dfont(char *fname, int fsize, char ftype);
       void mkfont3d(char *s);
       int TexDrawLine(wbp w, int texhandle, int x1, int y1, int x2, int y2);
@@ -955,8 +941,6 @@ int checkOpenConsole( FILE *w, char *s );
                      int x, int y, int width, int height, int xt, int yt);
       int texwindow2D(wbp w, wbp w2d);
       int texwindow3D(wbp w1, wbp w2);
-      void torus(double radius1, double radius2, double x,double y, double z,
-                 int slices, int rings, int gen);
       int translate(wbp w, dptr argv, int i, dptr f);
       int traversefunctionlist(wbp w);
       int create3Dlisthdr(dptr dp, char *strname, word size);
@@ -970,58 +954,54 @@ int checkOpenConsole( FILE *w, char *s );
       void swapbuffers(wbp w, int flush);
       void erasetocolor(int r,int g,int b);
       void bindtexture(wbp w, int texturehandle);
-      void applyAutomaticTextureCoords(int enable);
       void applymatrix(wbp w, double a[]);
       int create_display_list(wbp w, int size);
-      #ifdef U3DCore
-         /* the shader-based renderer, r3dfront.ri */
-         int u3d_wanted(void);
-         void u3d_fallback(char *why);
-         void u3d_makecurrent(wbp w);
-         int u3d_drawing(wbp w);
-         void u3d_nocurrent(void);
-         void u3d_ensure(wbp w);
-         void u3d_free(wbp w);
-         void u3d_drop(struct u3d_state **slot);
-         int u3d_initcanvas(wbp w);
-         void u3d_resize(wbp w, int width, int height);
-         int u3d_redraw(wbp w);
-         int u3d_pick(wbp w, unsigned int *buf, int size);
-         void u3d_pushname(unsigned int name);
-         void u3d_popname(void);
-         void u3d_matrixmode(int projection);
-         void u3d_loadidentity(void);
-         void u3d_translate(double x, double y, double z);
-         void u3d_rotate(double angle, double x, double y, double z);
-         void u3d_scale(double x, double y, double z);
-         void u3d_multmatrix(double *a);
-         int u3d_pushmatrix(void);
-         int u3d_popmatrix(void);
-         void u3d_material(int what, float *color);
-         void u3d_shininess(double shine);
-         void u3d_getmaterial(float *amb, float *diff, float *spec,
-                              float *emis, float *shine);
-         void u3d_lighton(int n, int on);
-         void u3d_light(int n, int what, float *v);
-         void u3d_getlight(int n, float *pos, float *amb, float *diff,
-                           float *spec);
-         void u3d_bindtexture(unsigned int name);
-         void u3d_sphere(double radius, double x, double y, double z,
-                         int slices, int rings, int gen);
-         void u3d_cube(double length, double x, double y, double z, int gen);
-         void u3d_cylinder(double radius1, double radius2, double height,
-                           double x, double y, double z,
-                           int slices, int rings, int gen);
-         void u3d_disk(double radius1, double radius2, double angle1,
-                       double angle2, double x, double y, double z,
-                       int slices, int rings, int gen);
-         void u3d_torus(double radius1, double radius2,
+      /* the shader-based renderer, r3dfront.ri */
+      int u3d_init(void);
+      void u3d_makecurrent(wbp w);
+      int u3d_drawing(wbp w);
+      void u3d_nocurrent(void);
+      void u3d_ensure(wbp w);
+      void u3d_free(wbp w);
+      void u3d_drop(struct u3d_state **slot);
+      int u3d_initcanvas(wbp w);
+      void u3d_resize(wbp w, int width, int height);
+      int u3d_redraw(wbp w);
+      int u3d_pick(wbp w, unsigned int *buf, int size);
+      void u3d_pushname(unsigned int name);
+      void u3d_popname(void);
+      void u3d_matrixmode(int projection);
+      void u3d_loadidentity(void);
+      void u3d_translate(double x, double y, double z);
+      void u3d_rotate(double angle, double x, double y, double z);
+      void u3d_scale(double x, double y, double z);
+      void u3d_multmatrix(double *a);
+      int u3d_pushmatrix(void);
+      int u3d_popmatrix(void);
+      void u3d_material(int what, float *color);
+      void u3d_shininess(double shine);
+      void u3d_getmaterial(float *amb, float *diff, float *spec,
+                           float *emis, float *shine);
+      void u3d_lighton(int n, int on);
+      void u3d_light(int n, int what, float *v);
+      void u3d_getlight(int n, float *pos, float *amb, float *diff,
+                        float *spec);
+      void u3d_bindtexture(unsigned int name);
+      void u3d_sphere(double radius, double x, double y, double z,
+                      int slices, int rings, int gen);
+      void u3d_cube(double length, double x, double y, double z, int gen);
+      void u3d_cylinder(double radius1, double radius2, double height,
                         double x, double y, double z,
                         int slices, int rings, int gen);
-         int u3d_drawpoly(wbp w, double *v, int num, int type, int dim);
-         int u3d_drawstring(double x, double y, double z, char *s,
-                            char *fontfile, int size, int style);
-      #endif                               /* U3DCore */
+      void u3d_disk(double radius1, double radius2, double angle1,
+                    double angle2, double x, double y, double z,
+                    int slices, int rings, int gen);
+      void u3d_torus(double radius1, double radius2,
+                     double x, double y, double z,
+                     int slices, int rings, int gen);
+      int u3d_drawpoly(wbp w, double *v, int num, int type, int dim);
+      int u3d_drawstring(double x, double y, double z, char *s,
+                         char *fontfile, int size, int style);
    #endif                                  /* Graphics3D */
 
    #ifdef MSWindows

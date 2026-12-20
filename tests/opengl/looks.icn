@@ -1,14 +1,12 @@
 #
 # Built-in looks (Shading) and fog (Fog), checked by the pixels on a row
-# through a lit sphere.  The shader-based renderer (the default) draws
-# each look its own way; the fixed-function renderer draws them all as
-# the default look.  Both draw fog.  Changing a field of the record that
-# Shading() or Fog() returns changes the next redraw.
+# through a lit sphere.  Changing a field of the record that Shading()
+# or Fog() returns changes the next redraw, and a field that is not
+# valid is a run-time error then.
 #
 procedure main()
-   local w, canvas, core, base, row, s, f
+   local w, canvas, base, row, s, f
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("looks", "gl", "size=160,120", "bg=black", canvas) |
@@ -19,18 +17,17 @@ procedure main()
    EraseArea(w)
    s := Shading(w, "flat")
    row := sphere(w)
-   result("flat", create if \core then *lit(row) = 1 else same(row, base))
+   result("flat", create *lit(row) = 1)
 
    EraseArea(w)
    s := Shading(w, "toon", 3)
    row := sphere(w)
-   result("toon", create if \core then 2 <= *lit(row) <= 6
-                         else same(row, base))
+   result("toon", create 2 <= *lit(row) <= 6)
 
    EraseArea(w)
    s := Shading(w, "rim", 2, "blue")
    row := sphere(w)
-   result("rim", create if \core then rim(row, base) else same(row, base))
+   result("rim", create rim(row, base))
 
    # the record drives the redraw
    s.amount := 0
@@ -38,8 +35,7 @@ procedure main()
    result("rim amount 0", create same(readrow(w), base))
    s.look := "flat"
    Refresh(w)
-   result("look field", create if \core then *lit(readrow(w)) = 1
-                         else same(readrow(w), base))
+   result("look field", create *lit(readrow(w)) = 1)
 
    # fog blends the sphere toward the fog color; far away fog does not
    EraseArea(w)
@@ -54,6 +50,27 @@ procedure main()
    Fog(w, "blue", 1, 4)
    Fog(w)
    result("fog off", create same(sphere(w), base))
+
+   # every walk of the list starts with no fog, also with shadows, whose
+   # maps are made by a walk of the list before the frame's
+   EraseArea(w)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, -3, 1)
+   Fog(w, "blue", 1, 4)
+   Shadows(w)
+   result("fog after shadows", create not bluer(readrow(w), base))
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   s := Shading(w, "toon")
+   f := Fog(w, "gray")
+   every bad(w, s, "look", [] | "glossy")
+   every bad(w, s, "amount", "x" | 1)
+   every bad(w, s, "color", [] | "nocolor")
+   every bad(w, f, "color", "nocolor")
+   every bad(w, f, "near", "x")
+   every bad(w, f, "far", 0)
+   EraseArea(w)
 
    write(if Shading(w, "glossy") then "unknown look drawn" else
          "unknown look fails")
@@ -129,4 +146,34 @@ end
 procedure bluer(row, base)
    if row[80][3] > base[80][3] + 15 & row[80][1] < base[80][1] - 50 then
       return
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
 end

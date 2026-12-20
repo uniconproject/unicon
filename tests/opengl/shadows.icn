@@ -1,13 +1,10 @@
 #
 # Shadows (Shadows), checked by the darkest gray on a white floor under a
-# red sphere, seen from above.  Only the shader-based renderer
-# (the default) draws shadows; the fixed-function renderer draws the
-# floor as if there were none.
+# red sphere, seen from above.
 #
 procedure main()
-   local w, canvas, core, s, lit, full, half
+   local w, canvas, s, lit, full, half
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("shadows", "gl", "size=160,120", "bg=black", canvas) |
@@ -24,24 +21,22 @@ procedure main()
    write("fields: ", image(s.amount), " ", image(s.size), " ",
          image(s.light))
    full := darkest(w)
-   result("shadow", create if \core then full < lit / 2 else full = lit)
+   result("shadow", create full < lit / 2)
 
    # half the light taken away is lighter than most of it
    s.amount := 0.3
    half := darkest(w)
-   result("amount", create if \core then full < half < lit else half = lit)
+   result("amount", create full < half < lit)
 
    # within a size around where the eye looks, and none from a light off
    s.amount := &null
    s.size := 4
-   result("size", create (if \core then darkest(w) < lit / 2
-                          else darkest(w) = lit))
+   result("size", create darkest(w) < lit / 2)
    s.size := &null
    s.light := 1
    result("light off", create darkest(w) = lit)
    s.light := 0
-   result("light 0", create (if \core then darkest(w) < lit / 2
-                             else darkest(w) = lit))
+   result("light 0", create darkest(w) < lit / 2)
 
    # amount 0 turns them off, and so does taking the record away
    s.amount := 0
@@ -56,8 +51,7 @@ procedure main()
 
    # a Shadows() after what it shadows works as well as one before
    Shadows(w)
-   result("after", create if \core then darkest(w) < lit / 2
-                          else darkest(w) = lit)
+   result("after", create darkest(w) < lit / 2)
 
    write(if Shadows(w, -1 | 2) then "bad amount drawn"
          else "bad amount fails")

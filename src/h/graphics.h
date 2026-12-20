@@ -307,7 +307,6 @@ typedef struct _wfont {
   struct _wfont *previous, *next;
   char          type;
   int           size;
-  void          *fonts;
 #ifdef XWindows
   char        * name;                   /* name for WAttrib and fontsearch */
   int           ascent;                 /* font dimensions */
@@ -443,12 +442,10 @@ typedef struct _wdisplay {
 #endif                                  /* HAVE_LIBXFT */
 #ifdef Graphics3D
   XVisualInfo   *vis;
-#ifdef U3DCore
   GLXFBConfig   fbc;                    /* framebuffer config of vis */
   int           hasfbc;                 /* fbc is set */
   GLXContext    share;                  /* core contexts share with it */
   int           coreversion;            /* its version, from glxversions[] */
-#endif                                  /* U3DCore */
 #endif                                  /* Graphics3D */
   Cursor        cursors[NUMCURSORSYMS];
   int           numColors;            /* allocated color info */
@@ -577,9 +574,7 @@ typedef struct _wcontext {
   int           fog;                    /* fog is on, from Fog() */
   float         fogcolor[3];
   double        fogstart, fogend;       /* distances where fog starts, ends */
-#ifdef U3DCore
   struct u3d_state *u3d;                /* shader-based renderer state */
-#endif                                  /* U3DCore */
 #endif                                  /* Graphics3D */
 } wcontext, *wcp;
 
@@ -725,10 +720,10 @@ typedef struct _wstate {
   int            is_3D;        /* flag for 3D windows */
   int            canvas3d;     /* init_3dcanvas() has set it up */
   struct descrip funclist;    /* descriptor to hold list of 3d functions */
-#if defined(U3DCore) && defined(SDLGraphics)
+#ifdef SDLGraphics
   struct u3d_state *u3d;       /* shader-based renderer state, of its one
                                   OpenGL context and every binding to it */
-#endif                                  /* U3DCore && SDLGraphics */
+#endif                                  /* SDLGraphics */
 #endif                                  /* Graphics3D */
   int            no;          /* new field added for child windows */
 } wstate, *wsp;

@@ -21,8 +21,6 @@
 #define U3D_EMISSION  3
 #define U3D_POSITION  4
 
-#ifdef U3DCore
-
 #define U3D_MAXLIGHTS    8
 #define U3D_MAXGRID    512              /* slices or rings of one shape */
 #define U3D_CLAMPGRID(slices, rings) do { \
@@ -271,8 +269,6 @@ void u3db_skin(void *b, float *skin, int n);
 void u3db_drawmodel(void *b, struct u3d_model *gm, int first, int count,
                     struct u3d_draw *d);
 
-int u3d_core;                           /* shader-based renderer in use */
-
 /*
  * The state of the OpenGL context that is current.  A context is current
  * in one thread at a time, and each thread has its own current context,
@@ -296,47 +292,24 @@ static void u3d_freeemitters(struct u3d_state *st, unsigned long before);
 #endif                                  /* M_PI */
 
 /*
- * u3d_wanted() - is the shader-based renderer to be used?  It is, unless
- * UNICON3D=fixed asks for the fixed-function one or there is no OpenGL
- * 3.3 core profile to be had.  One program uses one renderer, chosen
- * when its first 3D window opens.
+ * u3d_init() - load the OpenGL 3.3 core profile functions the renderer
+ * uses, once per program.  It fails if there are none to be had.
  */
-int u3d_wanted()
+int u3d_init()
 {
-   static int asked;
-   char *s;
+   static int asked, ok;
 #ifdef Concurrent
    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
    pthread_mutex_lock(&mtx);            /* two threads' first windows */
 #endif                                  /* Concurrent */
    if (!asked) {
       asked = 1;
-      s = getenv("UNICON3D");
-      if (s == NULL || strcmp(s, "fixed")) {
-         if (u3db_init())
-            u3d_core = 1;
-         else
-            u3d_fallback("no OpenGL 3.3 core profile is available");
-         }
+      ok = u3db_init();
       }
 #ifdef Concurrent
    pthread_mutex_unlock(&mtx);
 #endif                                  /* Concurrent */
-   return u3d_core;
-}
-
-/*
- * u3d_fallback(why) - go on with the fixed-function renderer, and say why
- * if UNICON3D=core asked for the shader-based one.
- */
-void u3d_fallback(char *why)
-{
-   char *s = getenv("UNICON3D");
-
-   u3d_core = 0;
-   if (s != NULL && !strcmp(s, "core"))
-      fprintf(stderr, "UNICON3D=core: %s; using the fixed-function "
-              "renderer\n", why);
+   return ok;
 }
 
 /*
@@ -415,7 +388,7 @@ static void u3d_frustum(double *m, double l, double r, double b, double t,
    u3d_mult(m, p);
 }
 
-/* the same volume as gl_view_frustum() */
+/* the view volume, from gl_view_extent() */
 static void u3d_view_frustum(double *m, wbp w, int width, int height)
 {
    double r, t;
@@ -2147,9 +2120,8 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
 #define U3D_FONTPAD      2              /* empty pixels around a glyph */
 #define U3D_FONTSIZES    8              /* sizes of glyph images kept */
 /*
- * The depth of extruded text, in ems.  FTGL's is 0 unless it is told
- * otherwise, which made extruded text as flat as the polygon style; it
- * is as flat here until a depth is given.
+ * The depth of extruded text, in ems.  Extruded text is as flat as the
+ * polygon style until a depth is given.
  */
 #define U3D_EXTRUDE    0.0
 
@@ -3523,6 +3495,11 @@ static int u3d_walk(wbp w)
    u3d_lookat(m, eye, at, up);
    u3d_defaultmaterial();
    wc->autogen = 1;
+   /* and from the defaults of what the list changes, whichever walk ran
+      before it */
+   setlinewidth(w, 1);
+   wc->dim = 3;
+   resetlooks(w);
 
    /* emitters that the last redraw passed by are forgotten */
    if (!st->pick && !st->shadowpass) {
@@ -3684,5 +3661,3 @@ int u3d_pick(wbp w, unsigned int *buf, int size)
       return -1;
    return st->nhits;
 }
-
-#endif                                  /* U3DCore */

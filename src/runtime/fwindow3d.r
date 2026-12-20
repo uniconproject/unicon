@@ -55,7 +55,7 @@ function{1} DrawTorus(argv[argc])
          if (!cnv:C_double(argv[i+3], r1)) runerr(102, argv[i+3]);
          if (!cnv:C_double(argv[i+4], r2)) runerr(102, argv[i+4]);
          if (bfmode)
-            torus(r1, r2, x, y, z,
+            u3d_torus(r1, r2, x, y, z,
                     wc->slices, wc->rings,
                    (wc->texmode?wc->autogen:0));
          /* create a record of the graphical object */
@@ -123,7 +123,7 @@ function{1} DrawCube(argv[argc])
          if (!cnv:C_double(argv[i+2], z)) runerr(102, argv[i+2]);
          if (!cnv:C_double(argv[i+3], l)) runerr(102, argv[i+3]);
          if (bfmode)
-            cube(l, x, y, z, (w->context->texmode?w->context->autogen:0));
+            u3d_cube(l, x, y, z, (w->context->texmode?w->context->autogen:0));
 
          /*
           * create a record of the graphical object and its parameters
@@ -191,7 +191,7 @@ function{1} DrawSphere(argv[argc])
          if (!cnv:C_double(argv[i+2], z))  runerr(102, argv[i+2]);
          if (!cnv:C_double(argv[i+3], r))  runerr(102, argv[i+3]);
          if (bfmode)
-            sphere(r, x, y, z, wc->slices, wc->rings, (wc->texmode?wc->autogen:0));
+            u3d_sphere(r, x, y, z, wc->slices, wc->rings, (wc->texmode?wc->autogen:0));
 
          /* create a record of the graphical object */
          Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
@@ -262,7 +262,7 @@ function{1} DrawCylinder(argv[argc])
          if (!cnv:C_double(argv[i+4], r1)) runerr(102, argv[i+4]);
          if (!cnv:C_double(argv[i+5], r2)) runerr(102, argv[i+5]);
          if (bfmode)
-            cylinder(r1, r2, h, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
+            u3d_cylinder(r1, r2, h, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
          /* create a record of the graphical object */
          Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
          f.dword = D_Record;
@@ -360,7 +360,7 @@ function{1} DrawDisk(argv[argc])
             rp->fields[8] = argv[i+6];
             }
          if (bfmode)
-            disk(r1, r2, a1, a2, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
+            u3d_disk(r1, r2, a1, a2, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
          c_put(&(w->window->funclist), &f);
         }
       if (bfmode)
@@ -540,7 +540,7 @@ function{1} PopMatrix(argv[argc])
       for (i=0; i<npops; i++) {
 
          /* pop matrix from the matrix stack, if possible */
-         if (popmatrix() == Failed)
+         if (u3d_popmatrix() == Failed)
             runerr(151);
 
          /*
@@ -588,7 +588,7 @@ function{1} PushMatrix(argv[argc])
 
       makecurrent(w);
       /* push a copy of the top matrix, if possible */
-      if (pushmatrix() == Failed)
+      if (u3d_pushmatrix() == Failed)
          runerr(151);
 
       /*
@@ -1002,7 +1002,6 @@ function{1} Texcoord(argv[argc])
             if (!strcmp(tmp, "auto")) {
                wc->autogen = 1;
                wc->numtexcoords = 0;
-               applyAutomaticTextureCoords(1);
                mode = onedesc;
                c_put(&f, &mode);
                c_put(&(w->window->funclist), &f);
@@ -1012,7 +1011,6 @@ function{1} Texcoord(argv[argc])
             }
          }
 
-      applyAutomaticTextureCoords(0);
       mode = zerodesc;
       c_put(&f, &mode);
       wc->autogen = 0;
@@ -1132,9 +1130,7 @@ function{1} MultMatrix(argv[argc])
       c_put(&f, &d);
       c_put(&(w->window->funclist), &f);
 #if HAVE_LIBGL
-      CORE3D(u3d_multmatrix(ap->a))
-      glMultMatrixd((GLdouble *)ap->a);
-      normals_follow_matrix();
+      u3d_multmatrix(ap->a);
 #endif                                  /* HAVE_LIBGL */
       return f;
       }
@@ -1154,7 +1150,8 @@ function{1} Refresh(argv[argc])
       int warg = 0;
       OptWindow(w);
       EnsureWindow3D(w);
-      redraw3D(w);
+      if (redraw3D(w) == RunError)
+         runerr(0);
       ReturnWindow;
 
    }
@@ -1297,7 +1294,8 @@ end
  * look: "default", "flat" (no lighting), "toon" (lighting in amount
  * bands, 3 if omitted) or "rim" (a glow at the edges of the given color,
  * white if omitted, and strength, 1 if omitted).  The record's fields
- * may be changed, and take effect when the window is next redrawn.
+ * may be changed, and take effect when the window is next redrawn; one
+ * that is not valid then is a run-time error.
  */
 "Shading(w, look, amount, color) - draw what follows with a built-in look"
 
@@ -1342,7 +1340,8 @@ end
  * Fog(w, color, near, far) - draw what follows in fog: things fade into
  * color from distance near to distance far from the eye (0 and 100 if
  * omitted).  Fog(w) turns fog off.  The record's fields may be changed,
- * and take effect when the window is next redrawn.
+ * and take effect when the window is next redrawn; one that is not valid
+ * then is a run-time error.
  */
 "Fog(w, color, near, far) - draw what follows in fog"
 
@@ -1514,11 +1513,12 @@ end
 /*
  * DrawParticles(w, x, y, z, kind) - draw an emitter of particles at x, y,
  * z: "smoke" (the default), "flame", "spark", "dust", "steam", "rain" or
- * "snow".  The shader-based renderer moves and fades the particles by
+ * "snow".  The renderer moves and fades the particles by
  * their age, so they animate as long as the window is redrawn.  The
  * record's other fields (rate, burst, life, size, speed, spread, area,
  * dx, dy, dz, color and clock) start out null, which gives the kind's
- * defaults, and may be changed at any time.
+ * defaults, and may be changed at any time.  A field that is not valid
+ * is a run-time error at the next redraw.
  */
 "DrawParticles(w, x, y, z, kind) - draw an emitter of particles"
 
@@ -1576,8 +1576,8 @@ end
  * "outline" (its thickness in pixels, in color), "blur" (its radius in
  * pixels), "grade" (the saturation, tinted by color) or "vignette" (its
  * strength, towards color).  Null fields give the kind's defaults; with
- * no kind the effects before it in the display list are taken away.
- * Only the shader-based renderer draws effects.
+ * no kind the effects before it in the display list are taken away.  A
+ * field that is not valid is a run-time error at the next redraw.
  */
 "Effect(w, kind, amount, color) - add a pass over the whole frame"
 
@@ -1616,7 +1616,7 @@ function{1} Effect(argv[argc])
       c_put(&(w->window->funclist), &f);
       /* the whole frame changes, so it is drawn again */
       if (w->context->buffermode) {
-         CORE3D(redraw3D(w));
+         redraw3D(w);
          }
       return f;
       }
@@ -1629,8 +1629,9 @@ end
  * Skybox(w, s) with s the name of an image file, or the record of a
  * Texture(), draws that image all around instead, as a panorama: its
  * width goes once around and its height from straight down to straight
- * up.  The texture field of the record holds the texture.  Only the
- * shader-based renderer draws a sky.
+ * up.  The texture field of the record holds the Texture() record, or
+ * the handle of the texture made from the file.  Another value there, or a
+ * color field that is not valid, is a run-time error at the next redraw.
  */
 "Skybox(w, top, horizon, bottom) - draw a sky behind the scene"
 
@@ -1668,8 +1669,10 @@ function{1} Skybox(argv[argc])
 
       /* a bad field fails here rather than at every redraw */
       makecurrent(w);
-      if (setskybox(w, rp) != Succeeded)
-         fail;
+      switch (setskybox(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
       c_put(&(w->window->funclist), &f);
       if (wc->buffermode)
          swapbuffers(w, 0);
@@ -1682,8 +1685,7 @@ end
  * light is blocked, amount of its light is taken away (default 0.7; 0
  * turns shadows off).  A null size casts shadows from all that is drawn;
  * a size casts them within that distance of the point the eye looks at.
- * A null light is the first light that is on.  Only the shader-based
- * renderer draws shadows.
+ * A null light is the first light that is on.
  */
 "Shadows(w, amount, size, light) - cast shadows from a light"
 
@@ -1722,7 +1724,7 @@ function{1} Shadows(argv[argc])
       c_put(&(w->window->funclist), &f);
       /* the whole frame changes, so it is drawn again */
       if (w->context->buffermode) {
-         CORE3D(redraw3D(w));
+         redraw3D(w);
          }
       return f;
       }

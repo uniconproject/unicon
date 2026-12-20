@@ -347,20 +347,6 @@ if test "x$CXX_RUNTIME_LIBS" = "x" ; then
 fi
 ])
 
-AC_DEFUN([CHECK_FTGL],
-[
-do_arg_with([ftgl])
-if test "x$with_ftgl" != "xno"; then
-   do_lib_check([ftgl], [${ftgl_HOME}], [FTGL/FTGLExtrdFont.h], [_ZN6FTFaceD2Ev], [HAVE_LIBFTGL], [C++])
-   if test "x$cv_libftgl" = "xyes" ; then
-      # iconx is linked by the C compiler, so name the C++ runtime that
-      # drawstring3d and FTGL need.
-      CHECK_CXX_RUNTIME()
-      LIBS="$LIBS $CXX_RUNTIME_LIBS"
-   fi
-fi
-])
-
 #---------------------------------------
 # Checking for libogg for audio support
 #---------------------------------------
@@ -610,9 +596,8 @@ if test "x$with_opengl" != "xno"; then
   
   AC_LANG_PUSH([C])
 
-  AC_CHECK_HEADERS([GL/gl.h GL/glu.h], [], [cv_opengl_h=no])
-  AC_CHECK_LIB(GL, glAccum, [cv_libGL=yes], [cv_libGL=no])
-  AC_CHECK_LIB(GLU, gluBeginCurve, [cv_libGLU=yes], [cv_libGLU=no], [-lGL])
+  AC_CHECK_HEADERS([GL/gl.h], [], [cv_opengl_h=no])
+  AC_CHECK_LIB(GL, glClear, [cv_libGL=yes], [cv_libGL=no])
 
   if test "x$cv_libX11" = "xyes" ; then
      AC_CHECK_HEADER(GL/glx.h, [cv_glx_h=yes], [cv_glx_h=no])
@@ -620,7 +605,7 @@ if test "x$with_opengl" != "xno"; then
     cv_glx_h="yes"
   fi
 
-  if test "x$cv_libGL" = "xyes" -a "x$cv_libGLU" = "xyes" -a "x$cv_opengl_h" != "xno" -a "x$cv_glx_h" = "xyes" ; then
+  if test "x$cv_libGL" = "xyes" -a "x$cv_opengl_h" != "xno" -a "x$cv_glx_h" = "xyes" ; then
 
        if test  "x$opengl_HOME" != "x" ; then
 	        GL_CFLAGS=" -I${opengl_HOME}/include"
@@ -630,8 +615,7 @@ if test "x$with_opengl" != "xno"; then
 	        GL_LDFLAGS=
        fi
   		AC_CHECK_LIB(m, cos)
-  		AC_CHECK_LIB(GL, glAccum)
-  		AC_CHECK_LIB(GLU, gluBeginCurve)
+  		AC_CHECK_LIB(GL, glClear)
 		cv_opengl=yes
   else
 	        GL_CFLAGS=

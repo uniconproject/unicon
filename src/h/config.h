@@ -998,17 +998,8 @@ Deliberate Syntax Error
 #define HAVE_LIBODBC 0
 #endif                                  /* HAVE_LIBODBC */
 
-#ifndef HAVE_FTGL
-#define HAVE_FTGL 0
-#endif                                  /* HAVE_FTGL */
-
 #if HAVE_LIBGL
 #define Graphics3D 1
-#else                                   /* HAVE_LIBGL */
-#if HAVE_FTGL
-#undef HAVE_FTGL
-#define HAVE_FTGL 0
-#endif                                  /* HAVE_FTGL */
 #endif                                  /* HAVE_LIBGL */
 
 #ifndef Arrays
@@ -1027,28 +1018,6 @@ Deliberate Syntax Error
  */
 #define U3D_COREVERSIONS \
    {4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3}
-
-/*
- * The shader-based renderer for 3D windows (OpenGL 3.3 core profile).
- * It is the default; the environment variable UNICON3D=fixed chooses the
- * fixed-function renderer instead.  CORE3D(stmt) runs stmt
- * instead of the statement that follows it when the shader-based renderer
- * is in use; LEGACY3D guards a statement that only the fixed-function
- * renderer needs.  CURRENT3D(w) makes w's context current for a 3D
- * function that draws.  X11, SDL and Windows builds have the shader-based
- * renderer.
- */
-#if defined(Graphics3D) && HAVE_LIBGL && \
-    (defined(XWindows) || defined(SDLGraphics) || defined(MSWindows))
-#define U3DCore 1
-#define CORE3D(stmt) if (u3d_core) { stmt; } else
-#define LEGACY3D if (!u3d_core)
-#define CURRENT3D(w) if (u3d_core) u3d_ensure(w)
-#else                                   /* Graphics3D && HAVE_LIBGL ... */
-#define CORE3D(stmt)
-#define LEGACY3D
-#define CURRENT3D(w)
-#endif                                  /* Graphics3D && HAVE_LIBGL ... */
 
 #if HAVE_LIBIODBC || HAVE_LIBODBC
 #define ISQL 1

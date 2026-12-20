@@ -10,7 +10,7 @@ HDRS= $(AUTO_H) ../h/define.h ../h/config.h ../h/cstructs.h ../h/mproto.h \
 
 OBJS=   long.$(O) getopt.$(O) time.$(O) filepart.$(O) identify.$(O) strtbl.$(O) rtdb.$(O)\
 	mlocal.$(O) literals.$(O) rswitch.$(O) alloc.$(O) corefont.$(O) \
-	save.$(O) redirerr.$(O) xwindow.$(O) dlrgint.$(O) ipp.$(O) drawstring3d.$(O) \
+	save.$(O) redirerr.$(O) xwindow.$(O) dlrgint.$(O) ipp.$(O) \
 	ssl_dtls.$(O) entropy.$(O) xftsupp.$(O) ucanvas.$(O) usdlwin.$(O) \
 	uwinfont.$(O) cstack.$(O) uffi.$(O)
 
@@ -103,19 +103,6 @@ literals.$(O): ../h/esctab.h
 rtdb.$(O): ../h/version.h icontype.h
 
 xftsupp.$(O): ../h/corefont.h
-
-#FIX: we are using $(O) everywhere but the string below is hardcoded to .o
-drawstring3d.$(O): drawstring3d.cc
-	$(SLNT)set -- $(CXX); \
-	if command -v "$$1" >/dev/null 2>&1; then \
-		echo "Got C++, building drawstring3d.o"; \
-		$(CXX) -c $(CPPFLAGS) $(CXXFLAGS) -o drawstring3d.o $<; \
-	else \
-		echo "No C++, too bad"; \
-		echo "extern void syserr(char*); int cpp_drawstring3d(double x, double y, double z, char *s, char *f, int t, int size, void **tfont) { syserr(\"no C++; it is required for 3d fonts\"); return -1; } " > drawstring3d.c ; \
-		$(CC) -c $(CPPFLAGS) $(CFLAGS) drawstring3d.c; \
-		rm drawstring3d.c ; \
-	fi
 
 dlrgint.$(O): $(AUTO_H) ../h/rproto.h ../h/rexterns.h ../h/rmacros.h ../h/rstructs.h
 

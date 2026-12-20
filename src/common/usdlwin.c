@@ -256,8 +256,7 @@ static SDL_Window *glwin;               /* hidden; 3D contexts need a window */
                          glsaved); \
    } while (0)
 static int gldirect;                    /* OpenGL windows can be made */
-static int glcore;                      /* the contexts have a core profile */
-static void glattributes(int core);
+static void glattributes(void);
 static int gl_window_l(struct usdlwin *uw);
 static void gl_present_l(struct usdlwin *uw, struct ucanvas *c);
 static void gl_forget_l(struct usdlwin *uw);
@@ -404,7 +403,7 @@ static struct usdlwin *open_l(char *title, int x, int y, int w, int h,
     * copied into its canvas.
     */
    if ((flags & USDL_OPENGL) && gldirect) {
-      glattributes(glcore);
+      glattributes();
       uw->win = SDL_CreateWindow(title ? title : "", w, h,
                                  wf | SDL_WINDOW_OPENGL);
       if (uw->win && !gl_window_l(uw)) {
@@ -1346,7 +1345,6 @@ static SDL_GLContext glshow;            /* shows canvases; shares too */
 static GLuint glshowfbo;                /* glshow's framebuffer */
 static SDL_GLContext glread;            /* reads frames, on glwin only */
 static GLuint glreadfbo;                /* glread's framebuffer */
-static int glcount;                     /* contexts of 3D windows */
 
 /*
  * The core profile versions to ask for (config.h).  The root context
@@ -1388,30 +1386,23 @@ static SDL_FunctionPointer glproc(const char *core)
 }
 
 /*
- * The attributes of the contexts made from here on: a core profile for
- * the shader-based renderer (macOS has it only as 4.1, forward
- * compatible), or else the fixed-function pipeline of a compatibility
- * (macOS: legacy) context.  They are set before every context is made,
- * since SDL's own renderers change them.
+ * The attributes of the contexts made from here on: a core profile
+ * (macOS has it only as 4.1, forward compatible).  They are set before
+ * every context is made, since SDL's own renderers change them.
  */
-static void glattributes(int core)
+static void glattributes(void)
 {
    SDL_GL_ResetAttributes();
-   if (core) {
-      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
-                          SDL_GL_CONTEXT_PROFILE_CORE);
-      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,
-                          glversions[glversion][0]);
-      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,
-                          glversions[glversion][1]);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+                       SDL_GL_CONTEXT_PROFILE_CORE);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,
+                       glversions[glversion][0]);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,
+                       glversions[glversion][1]);
 #ifdef __APPLE__
-      SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,
-                          SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,
+                       SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
 #endif                                  /* __APPLE__ */
-      }
-   else
-      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
-                          SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
 }
 
 /* drop the root context, the direct-mode contexts and the hidden window */
@@ -1437,14 +1428,13 @@ static void glshutdown(void)
    glroot = NULL;
    if (glwin) SDL_DestroyWindow(glwin);
    glwin = NULL;
-   glcore = 0;
 }
 
 /*
- * Make the hidden window and the root context, a core profile one if
- * that is asked for and there is one to be had.
+ * Make the hidden window and the root context, a core profile one of the
+ * newest version there is.
  */
-static int glsetup(int core)
+static int glsetup(void)
 {
    char *e;
 
@@ -1455,29 +1445,24 @@ static int glsetup(int core)
                "3D windows can only be opened by the main thread");
       return 0;
       }
-   glattributes(core);
+   glversion = 0;
+   glattributes();
    glwin = SDL_CreateWindow("Unicon 3D", 16, 16,
                             SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
    if (glwin == NULL) {
       snprintf(errbuf, sizeof(errbuf), "OpenGL: %s", SDL_GetError());
       return 0;
       }
-   glversion = 0;
    glroot = SDL_GL_CreateContext(glwin);
    /* no such version: try the next older one */
-   while (core && glroot == NULL && glversion + 1 < NGLVERSIONS) {
+   while (glroot == NULL && glversion + 1 < NGLVERSIONS) {
       glversion++;
-      glattributes(core);
-      glroot = SDL_GL_CreateContext(glwin);
-      }
-   if (glroot != NULL)
-      glcore = core;
-   else if (core) {
-      glattributes(0);
+      glattributes();
       glroot = SDL_GL_CreateContext(glwin);
       }
    if (glroot == NULL) {
-      snprintf(errbuf, sizeof(errbuf), "OpenGL: %s", SDL_GetError());
+      snprintf(errbuf, sizeof(errbuf), "no OpenGL 3.3 core profile: %s",
+               SDL_GetError());
       glshutdown();
       return 0;
       }
@@ -1519,11 +1504,11 @@ static int glsetup(int core)
    if (gl_BlitFramebuffer && gl_FramebufferTexture2D &&
        !(e && *e == '0')) {
       SDL_GL_MakeCurrent(glwin, glroot);
-      glattributes(glcore);
+      glattributes();
       SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
       glshow = SDL_GL_CreateContext(glwin);
       SDL_GL_MakeCurrent(glwin, glroot);
-      glattributes(glcore);
+      glattributes();
       SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
       glread = SDL_GL_CreateContext(glwin);
       SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
@@ -1563,20 +1548,15 @@ static int glsetup(int core)
 }
 
 /*
- * The renderer of 3D windows is chosen before the first of them opens:
- * with core nonzero, their contexts are to have a core profile.  Returns
- * 2 if they do, 1 if they are compatibility contexts, 0 if there is no
- * OpenGL.  A root context that no window uses yet is replaced if it is
- * not of the kind asked for.
+ * Make the root context, if there is none yet, and a context current.
+ * Returns 0 if there is no OpenGL core profile to be had.
  */
-static int gl_setup_l(int core)
+static int gl_setup_l(void)
 {
-   if (glwin && glcount == 0 && !offmain() && (core != 0) != glcore)
-      glshutdown();
-   if (!glsetup(core)) return 0;
+   if (!glsetup()) return 0;
    if (SDL_GL_GetCurrentContext() == NULL)
       SDL_GL_MakeCurrent(glwin, glroot);
-   return glcore ? 2 : 1;
+   return 1;
 }
 
 /*
@@ -1775,7 +1755,7 @@ static struct usdlgl *gl_open_l(void)
 {
    struct usdlgl *g;
 
-   if (!glsetup(0)) return NULL;
+   if (!glsetup()) return NULL;
    if (offmain()) {                     /* glsetup() refuses only once */
       snprintf(errbuf, sizeof(errbuf),
                "3D windows can only be opened by the main thread");
@@ -1786,7 +1766,7 @@ static struct usdlgl *gl_open_l(void)
       return NULL;
       }
    SDL_GL_MakeCurrent(glwin, glroot);
-   glattributes(glcore);
+   glattributes();
    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
    g->ctx = SDL_GL_CreateContext(glwin);
    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
@@ -1800,7 +1780,6 @@ static struct usdlgl *gl_open_l(void)
    gl_GenRenderbuffers(1, &g->color);
    gl_GenRenderbuffers(1, &g->depth);
    gl_BindFramebuffer(GL_FRAMEBUFFER, g->fbo);
-   glcount++;
    return g;
 }
 
@@ -1975,7 +1954,7 @@ void usdl_gl_linewidth(double w)
    w *= uc_get_scale();
 #ifdef __APPLE__
    /* a forward compatible context has no lines wider than 1 */
-   if (glcore && w > 1.0) w = 1.0;
+   if (w > 1.0) w = 1.0;
 #endif                                  /* __APPLE__ */
    glLineWidth((GLfloat)w);
 }
@@ -2033,16 +2012,15 @@ static void gl_close_l(struct usdlgl *g)
       }
    SDL_GL_MakeCurrent(glwin, glroot);
    SDL_GL_DestroyContext(g->ctx);
-   glcount--;
    free(g->buf);
    free(g);
 }
 
-int usdl_gl_setup(int core)
+int usdl_gl_setup(void)
 {
    int r;
    LOCK();
-   r = gl_setup_l(core);
+   r = gl_setup_l();
    UNLOCK();
    return r;
 }

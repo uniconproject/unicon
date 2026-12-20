@@ -669,8 +669,6 @@ DASHG
 DASHS
 SLNT
 CMNT
-COMMONDRAWSTRING
-DRAWSTRING
 XL
 GRAPHICS
 XLIBS
@@ -839,7 +837,6 @@ with_Xft
 with_jpeg
 with_png
 with_opengl
-with_ftgl
 with_xpm
 with_ogg
 with_SDL
@@ -1569,7 +1566,6 @@ Optional Packages:
   --with-jpeg[=DIR]       Use jpeg package (DIR: custom library path)
   --with-png[=DIR]        Use png package (DIR: custom library path)
   --with-opengl[=DIR]     Use opengl package (DIR: custom library path)
-  --with-ftgl[=DIR]       Use ftgl package (DIR: custom library path)
   --with-xpm[=DIR]        Use xpm package (DIR: custom library path)
   --with-ogg[=DIR]        Use ogg package (DIR: custom library path)
   --with-SDL[=DIR]        Use SDL package (DIR: custom library path)
@@ -2335,39 +2331,6 @@ printf "%s\n" "$ac_res" >&6; }
   eval $as_lineno_stack; ${as_lineno_stack:+:} unset as_lineno
 
 } # ac_fn_c_check_member
-
-# ac_fn_cxx_check_header_compile LINENO HEADER VAR INCLUDES
-# ---------------------------------------------------------
-# Tests whether HEADER exists and can be compiled using the include files in
-# INCLUDES, setting the cache variable VAR accordingly.
-ac_fn_cxx_check_header_compile ()
-{
-  as_lineno=${as_lineno-"$1"} as_lineno_stack=as_lineno_stack=$as_lineno_stack
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $2" >&5
-printf %s "checking for $2... " >&6; }
-if eval test \${$3+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-$4
-#include <$2>
-_ACEOF
-if ac_fn_cxx_try_compile "$LINENO"
-then :
-  eval "$3=yes"
-else $as_nop
-  eval "$3=no"
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
-fi
-eval ac_res=\$$3
-	       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_res" >&5
-printf "%s\n" "$ac_res" >&6; }
-  eval $as_lineno_stack; ${as_lineno_stack:+:} unset as_lineno
-
-} # ac_fn_cxx_check_header_compile
 
 # ac_fn_cxx_try_link LINENO
 # -------------------------
@@ -9619,7 +9582,7 @@ case $unicon_host in
        LIBS="$LIBS -lgdi32 -lws2_32 -liphlpapi -lcrypt32 -lbcrypt"
 
        WSTKLDFLAG="-Xlinker --stack -Xlinker 8192000"
-       WGLIBS="-lopengl32 -lglu32 -lkernel32 -luser32 -lgdi32 -lcomdlg32 -lwinmm"
+       WGLIBS="-lopengl32 -lkernel32 -luser32 -lgdi32 -lcomdlg32 -lwinmm"
        WSUBSYS="-Wl,--subsystem,console"
        NTCONDEP="NTCON"
        LIBWUCONSOLE="libwuconsole.a"
@@ -16407,23 +16370,17 @@ fi
        # assume we have opengl on windows
        if test "ms$unicon_os" = "mswindows" ; then
           cv_libGL=yes
-	  cv_libGLU=yes
 	  cv_opengl=yes
 	  printf "%s\n" "#define HAVE_LIBGL 1" >>confdefs.h
 
-	  printf "%s\n" "#define HAVE_LIBGLU 1" >>confdefs.h
-
        elif test "x$sdlgraphics" = "xyes" -a "x$unicon_os" = "xmacos" ; then
           # SDL graphics on macOS: 3D through the OpenGL framework
-                 for ac_header in OpenGL/gl.h OpenGL/glu.h
+                 for ac_header in OpenGL/gl.h
 do :
-  as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
-ac_fn_c_check_header_compile "$LINENO" "$ac_header" "$as_ac_Header" "$ac_includes_default"
-if eval test \"x\$"$as_ac_Header"\" = x"yes"
+  ac_fn_c_check_header_compile "$LINENO" "OpenGL/gl.h" "ac_cv_header_OpenGL_gl_h" "$ac_includes_default"
+if test "x$ac_cv_header_OpenGL_gl_h" = xyes
 then :
-  cat >>confdefs.h <<_ACEOF
-#define `printf "%s\n" "HAVE_$ac_header" | $as_tr_cpp` 1
-_ACEOF
+  printf "%s\n" "#define HAVE_OPENGL_GL_H 1" >>confdefs.h
  cv_opengl=yes
 else $as_nop
   cv_opengl=no; break
@@ -16432,10 +16389,7 @@ fi
 done
           if test "x$cv_opengl" = "xyes" ; then
              cv_libGL=yes
-             cv_libGLU=yes
              printf "%s\n" "#define HAVE_LIBGL 1" >>confdefs.h
-
-             printf "%s\n" "#define HAVE_LIBGLU 1" >>confdefs.h
 
              LIBS="$LIBS -framework OpenGL"
              # Apple deprecated OpenGL; it still works
@@ -16560,24 +16514,21 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
-         for ac_header in GL/gl.h GL/glu.h
+         for ac_header in GL/gl.h
 do :
-  as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
-ac_fn_c_check_header_compile "$LINENO" "$ac_header" "$as_ac_Header" "$ac_includes_default"
-if eval test \"x\$"$as_ac_Header"\" = x"yes"
+  ac_fn_c_check_header_compile "$LINENO" "GL/gl.h" "ac_cv_header_GL_gl_h" "$ac_includes_default"
+if test "x$ac_cv_header_GL_gl_h" = xyes
 then :
-  cat >>confdefs.h <<_ACEOF
-#define `printf "%s\n" "HAVE_$ac_header" | $as_tr_cpp` 1
-_ACEOF
+  printf "%s\n" "#define HAVE_GL_GL_H 1" >>confdefs.h
 
 else $as_nop
   cv_opengl_h=no
 fi
 
 done
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for glAccum in -lGL" >&5
-printf %s "checking for glAccum in -lGL... " >&6; }
-if test ${ac_cv_lib_GL_glAccum+y}
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for glClear in -lGL" >&5
+printf %s "checking for glClear in -lGL... " >&6; }
+if test ${ac_cv_lib_GL_glClear+y}
 then :
   printf %s "(cached) " >&6
 else $as_nop
@@ -16589,74 +16540,32 @@ cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* Override any GCC internal prototype to avoid an error.
    Use char because int might match the return type of a GCC
    builtin and then its argument prototype would still apply.  */
-char glAccum ();
+char glClear ();
 int
 main (void)
 {
-return glAccum ();
+return glClear ();
   ;
   return 0;
 }
 _ACEOF
 if ac_fn_c_try_link "$LINENO"
 then :
-  ac_cv_lib_GL_glAccum=yes
+  ac_cv_lib_GL_glClear=yes
 else $as_nop
-  ac_cv_lib_GL_glAccum=no
+  ac_cv_lib_GL_glClear=no
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam \
     conftest$ac_exeext conftest.$ac_ext
 LIBS=$ac_check_lib_save_LIBS
 fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_GL_glAccum" >&5
-printf "%s\n" "$ac_cv_lib_GL_glAccum" >&6; }
-if test "x$ac_cv_lib_GL_glAccum" = xyes
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_GL_glClear" >&5
+printf "%s\n" "$ac_cv_lib_GL_glClear" >&6; }
+if test "x$ac_cv_lib_GL_glClear" = xyes
 then :
   cv_libGL=yes
 else $as_nop
   cv_libGL=no
-fi
-
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for gluBeginCurve in -lGLU" >&5
-printf %s "checking for gluBeginCurve in -lGLU... " >&6; }
-if test ${ac_cv_lib_GLU_gluBeginCurve+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_check_lib_save_LIBS=$LIBS
-LIBS="-lGLU -lGL $LIBS"
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.  */
-char gluBeginCurve ();
-int
-main (void)
-{
-return gluBeginCurve ();
-  ;
-  return 0;
-}
-_ACEOF
-if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_lib_GLU_gluBeginCurve=yes
-else $as_nop
-  ac_cv_lib_GLU_gluBeginCurve=no
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext conftest.$ac_ext
-LIBS=$ac_check_lib_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_GLU_gluBeginCurve" >&5
-printf "%s\n" "$ac_cv_lib_GLU_gluBeginCurve" >&6; }
-if test "x$ac_cv_lib_GLU_gluBeginCurve" = xyes
-then :
-  cv_libGLU=yes
-else $as_nop
-  cv_libGLU=no
 fi
 
 
@@ -16673,7 +16582,7 @@ fi
     cv_glx_h="yes"
   fi
 
-  if test "x$cv_libGL" = "xyes" -a "x$cv_libGLU" = "xyes" -a "x$cv_opengl_h" != "xno" -a "x$cv_glx_h" = "xyes" ; then
+  if test "x$cv_libGL" = "xyes" -a "x$cv_opengl_h" != "xno" -a "x$cv_glx_h" = "xyes" ; then
 
        if test  "x$opengl_HOME" != "x" ; then
 	        GL_CFLAGS=" -I${opengl_HOME}/include"
@@ -16725,9 +16634,9 @@ then :
 
 fi
 
-  		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for glAccum in -lGL" >&5
-printf %s "checking for glAccum in -lGL... " >&6; }
-if test ${ac_cv_lib_GL_glAccum+y}
+  		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for glClear in -lGL" >&5
+printf %s "checking for glClear in -lGL... " >&6; }
+if test ${ac_cv_lib_GL_glClear+y}
 then :
   printf %s "(cached) " >&6
 else $as_nop
@@ -16739,75 +16648,32 @@ cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* Override any GCC internal prototype to avoid an error.
    Use char because int might match the return type of a GCC
    builtin and then its argument prototype would still apply.  */
-char glAccum ();
+char glClear ();
 int
 main (void)
 {
-return glAccum ();
+return glClear ();
   ;
   return 0;
 }
 _ACEOF
 if ac_fn_c_try_link "$LINENO"
 then :
-  ac_cv_lib_GL_glAccum=yes
+  ac_cv_lib_GL_glClear=yes
 else $as_nop
-  ac_cv_lib_GL_glAccum=no
+  ac_cv_lib_GL_glClear=no
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam \
     conftest$ac_exeext conftest.$ac_ext
 LIBS=$ac_check_lib_save_LIBS
 fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_GL_glAccum" >&5
-printf "%s\n" "$ac_cv_lib_GL_glAccum" >&6; }
-if test "x$ac_cv_lib_GL_glAccum" = xyes
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_GL_glClear" >&5
+printf "%s\n" "$ac_cv_lib_GL_glClear" >&6; }
+if test "x$ac_cv_lib_GL_glClear" = xyes
 then :
   printf "%s\n" "#define HAVE_LIBGL 1" >>confdefs.h
 
   LIBS="-lGL $LIBS"
-
-fi
-
-  		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for gluBeginCurve in -lGLU" >&5
-printf %s "checking for gluBeginCurve in -lGLU... " >&6; }
-if test ${ac_cv_lib_GLU_gluBeginCurve+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_check_lib_save_LIBS=$LIBS
-LIBS="-lGLU  $LIBS"
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.  */
-char gluBeginCurve ();
-int
-main (void)
-{
-return gluBeginCurve ();
-  ;
-  return 0;
-}
-_ACEOF
-if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_lib_GLU_gluBeginCurve=yes
-else $as_nop
-  ac_cv_lib_GLU_gluBeginCurve=no
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext conftest.$ac_ext
-LIBS=$ac_check_lib_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_GLU_gluBeginCurve" >&5
-printf "%s\n" "$ac_cv_lib_GLU_gluBeginCurve" >&6; }
-if test "x$ac_cv_lib_GLU_gluBeginCurve" = xyes
-then :
-  printf "%s\n" "#define HAVE_LIBGLU 1" >>confdefs.h
-
-  LIBS="-lGLU $LIBS"
 
 fi
 
@@ -16837,439 +16703,6 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 fi
 
-       fi
-       # A C++ compiler must be present and usable
-       if test "x$GXX" = "xyes"; then
-
-
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if ftgl is wanted" >&5
-printf %s "checking if ftgl is wanted... " >&6; }
-
-# Check whether --with-ftgl was given.
-if test ${with_ftgl+y}
-then :
-  withval=$with_ftgl; if test x$withval != xno ; then
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf "%s\n" "yes" >&6; }
-      if test x$withval != xyes ; then
-         ftgl_HOME="$withval"
-      fi
-    else
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf "%s\n" "no" >&6; }
-    fi
-else $as_nop
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf "%s\n" "yes" >&6; }
-fi
-
-
-
-if test "x$with_ftgl" != "xno"; then
-
-if test  x${ftgl_HOME} != "x"
-then
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ftgl_HOME}/include
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ftgl_HOME}/lib
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	cv_libthislib_h=yes
-	       for ac_header in FTGL/FTGLExtrdFont.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "FTGL/FTGLExtrdFont.h" "ac_cv_header_FTGL_FTGLExtrdFont_h" "$ac_includes_default"
-if test "x$ac_cv_header_FTGL_FTGLExtrdFont_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_FTGL_FTGLEXTRDFONT_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h = xno ;  then
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ftgl_HOME}
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ftgl_HOME}
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	   # dash rejects == in test and skips this branch, so a header that
-	   # lives directly under DIR is never tried. Also drop the cached
-	   # miss for ${ftgl_HOME}/include; the check below must compile with -I${ftgl_HOME}.
-	   for ac_header in FTGL/FTGLExtrdFont.h
-	   do
-	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
-	     as_fn_unset $as_ac_Header
-	   done
-	fi
-else
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-fi
-        ac_ext=cpp
-ac_cpp='$CXXCPP $CPPFLAGS'
-ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
-
-	# If we have multiple headers, any missing one will set this to no
-	cv_libthislib_h=yes
-               for ac_header in FTGL/FTGLExtrdFont.h
-do :
-  ac_fn_cxx_check_header_compile "$LINENO" "FTGL/FTGLExtrdFont.h" "ac_cv_header_FTGL_FTGLExtrdFont_h" "$ac_includes_default"
-if test "x$ac_cv_header_FTGL_FTGLExtrdFont_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_FTGL_FTGLEXTRDFONT_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h != xno ;  then
-	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing _ZN6FTFaceD2Ev" >&5
-printf %s "checking for library containing _ZN6FTFaceD2Ev... " >&6; }
-if test ${ac_cv_search__ZN6FTFaceD2Ev+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_func_search_save_LIBS=$LIBS
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-namespace conftest {
-  extern "C" int _ZN6FTFaceD2Ev ();
-}
-int
-main (void)
-{
-return conftest::_ZN6FTFaceD2Ev ();
-  ;
-  return 0;
-}
-_ACEOF
-for ac_lib in '' ftgl
-do
-  if test -z "$ac_lib"; then
-    ac_res="none required"
-  else
-    ac_res=-l$ac_lib
-    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
-  fi
-  if ac_fn_cxx_try_link "$LINENO"
-then :
-  ac_cv_search__ZN6FTFaceD2Ev=$ac_res
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext
-  if test ${ac_cv_search__ZN6FTFaceD2Ev+y}
-then :
-  break
-fi
-done
-if test ${ac_cv_search__ZN6FTFaceD2Ev+y}
-then :
-
-else $as_nop
-  ac_cv_search__ZN6FTFaceD2Ev=no
-fi
-rm conftest.$ac_ext
-LIBS=$ac_func_search_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search__ZN6FTFaceD2Ev" >&5
-printf "%s\n" "$ac_cv_search__ZN6FTFaceD2Ev" >&6; }
-ac_res=$ac_cv_search__ZN6FTFaceD2Ev
-if test "$ac_res" != no
-then :
-  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
-  cv_libftgl=yes
-	      if test -n HAVE_LIBFTGL ; then
-
-printf "%s\n" "#define HAVE_LIBFTGL 1" >>confdefs.h
-
-	      fi
-
-else $as_nop
-  cv_libftgl=no
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ftgl in (${ftgl_HOME})" >&5
-printf %s "checking for lib ftgl in (${ftgl_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-fi
-
-        else
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ftgl in (${ftgl_HOME})" >&5
-printf %s "checking for lib ftgl in (${ftgl_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-	fi
-	ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-
-   if test "x$cv_libftgl" = "xyes" ; then
-      # iconx is linked by the C compiler, so name the C++ runtime that
-      # drawstring3d and FTGL need.
-
-if test "x$CXX_RUNTIME_LIBS" = "x" ; then
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking which C++ standard library $CXX uses" >&5
-printf %s "checking which C++ standard library $CXX uses... " >&6; }
-   ac_ext=cpp
-ac_cpp='$CXXCPP $CPPFLAGS'
-ac_compile='$CXX -c $CXXFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
-
-   cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-#include <cstddef>
-#ifndef _LIBCPP_VERSION
-#error not libc++
-#endif
-
-int
-main (void)
-{
-
-  ;
-  return 0;
-}
-_ACEOF
-if ac_fn_cxx_try_compile "$LINENO"
-then :
-  cxx_runtime=libc++
-else $as_nop
-  cxx_runtime=libstdc++
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
-   ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $cxx_runtime" >&5
-printf "%s\n" "$cxx_runtime" >&6; }
-   if test "x$cxx_runtime" = "xlibc++" ; then
-      CXX_RUNTIME_LIBS="-lc++"
-      cxxrt_save_LIBS=$LIBS
-      LIBS="$LIBS -lc++"
-      ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing __gxx_personality_v0" >&5
-printf %s "checking for library containing __gxx_personality_v0... " >&6; }
-if test ${ac_cv_search___gxx_personality_v0+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_func_search_save_LIBS=$LIBS
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.  */
-char __gxx_personality_v0 ();
-int
-main (void)
-{
-return __gxx_personality_v0 ();
-  ;
-  return 0;
-}
-_ACEOF
-for ac_lib in '' c++abi cxxrt
-do
-  if test -z "$ac_lib"; then
-    ac_res="none required"
-  else
-    ac_res=-l$ac_lib
-    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
-  fi
-  if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_search___gxx_personality_v0=$ac_res
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext
-  if test ${ac_cv_search___gxx_personality_v0+y}
-then :
-  break
-fi
-done
-if test ${ac_cv_search___gxx_personality_v0+y}
-then :
-
-else $as_nop
-  ac_cv_search___gxx_personality_v0=no
-fi
-rm conftest.$ac_ext
-LIBS=$ac_func_search_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search___gxx_personality_v0" >&5
-printf "%s\n" "$ac_cv_search___gxx_personality_v0" >&6; }
-ac_res=$ac_cv_search___gxx_personality_v0
-if test "$ac_res" != no
-then :
-  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
-
-fi
-
-      ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-      LIBS=$cxxrt_save_LIBS
-      case "$ac_cv_search___gxx_personality_v0" in
-        -l*) CXX_RUNTIME_LIBS="$CXX_RUNTIME_LIBS $ac_cv_search___gxx_personality_v0" ;;
-      esac
-   else
-      CXX_RUNTIME_LIBS="-lstdc++"
-   fi
-fi
-
-      LIBS="$LIBS $CXX_RUNTIME_LIBS"
-   fi
-fi
-
-       else
-         echo "FTGL: missing or untrusted C++; CXX is $CXX and GXX is $GXX"
        fi
     else
 
@@ -17783,11 +17216,6 @@ fi
        XL="\$(XLIBS)"
     fi
 
-    if test "$cv_libftgl" = "yes"; then
-        DRAWSTRING=drawstring3d.o
-    	COMMONDRAWSTRING=../common/drawstring3d.o
-   fi
-
 #    Any system specific graphics related config can go here
     case $unicon_host in
      *linux*)
@@ -17822,8 +17250,6 @@ printf "%s\n" "#define NoGraphics 1" >>confdefs.h
 printf "%s\n" "#define NoGraphics3D 1" >>confdefs.h
 
 fi
-
-
 
 
 
@@ -25338,25 +24764,12 @@ if test "x$graphics3d" = "xyes" || test "x$graphics3d" = "xon" ; then
 
   if test "x$cv_libGL"   = "xyes" ; then
     gdtmp="$gdtmp+OpenGL "
-    ong3d=1
   else
     if test "x$graphics3d" = "xyes" ; then
         as_fn_error $? "\"3D graphics requires libGL-dev\"" "$LINENO" 5
     fi
     gdtmp="$gdtmp-OpenGL "
   fi
-
-  if test "x$cv_libGLU"  = "xyes" ; then
-    gdtmp="$gdtmp +GLU "
-    if test $ong3d = 1 ; then ong3d=2 ; fi
-  else
-    if test "x$graphics3d" = "xyes" ; then
-        as_fn_error $? "\"3D graphics requires libGLU-dev\"" "$LINENO" 5
-    fi
-    gdtmp="$gdtmp -GLU "
-  fi
-
-  if test "x$cv_libftgl"   = "xyes" ; then gdtmp="$gdtmp +FTGL "   ; else gdtmp="$gdtmp -FTGL " ; fi
 
   if test "x$cv_opengl" = "xyes" ; then
     gdtmp=" + Graphics3D         : $gdtmp"
@@ -25595,7 +25008,7 @@ CFLAGS   :$CFLAGS
 CPPFLAGS :$CPPFLAGS
 LDFLAGS  :$LDFLAGS
 LIBS     : $LIBS
-CXX      :  $CXX  (Required only with FTGL and VOIP)
+CXX      :  $CXX  (Required only with VOIP)
 CXXFLAGS : $CXXFLAGS
 CFDYN    : $CFDYN
 LDDYN    : $LDDYN

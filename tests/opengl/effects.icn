@@ -1,13 +1,11 @@
 #
 # Effects (Effect), checked by the pixels of a red sphere in the middle
-# of the window.  Only the shader-based renderer (the default) draws
-# effects; the fixed-function renderer keeps the records but draws the
-# frame as it is.
+# of the window.  A field that is not valid is a run-time error at the
+# next redraw.
 #
 procedure main()
-   local w, canvas, core, e, row, base
+   local w, canvas, e, row, base
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("effects", "gl", "size=160,120", "bg=white", canvas) |
@@ -25,21 +23,19 @@ procedure main()
    scene(w, "white")
    Effect(w, "blur", 4)
    row := readrow(w, 60)
-   result("blur", create if \core then blends(row) > blends(base)
-                         else blends(row) = blends(base))
+   result("blur", create blends(row) > blends(base))
 
    # an outline puts dark pixels where the sphere meets the background
    scene(w, "white")
    Effect(w, "outline", 2)
    row := readrow(w, 60)
-   result("outline", create if \core then dark(row) > dark(base)
-                            else dark(row) = dark(base))
+   result("outline", create dark(row) > dark(base))
 
    # with no saturation, red is gray; a later Effect(w) takes it away
    scene(w, "white")
    Effect(w, "grade", 0)
    row := readrow(w, 60)
-   result("grade", create if \core then gray(row[80]) else red(row[80]))
+   result("grade", create gray(row[80]))
    Effect(w)
    row := readrow(w, 60)
    result("taken away", create red(row[80]))
@@ -48,16 +44,22 @@ procedure main()
    scene(w, "white")
    Effect(w, "vignette", 1)
    row := readrow(w, 2)
-   result("vignette", create if \core then sum(row[2]) < sum(row[80]) - 30
-                             else white(row[2]))
+   result("vignette", create sum(row[2]) < sum(row[80]) - 30)
 
    # bloom spreads a glow around a bright sphere on black
    scene(w, "black", "diffuse white; emission white")
    base := readrow(w, 60)
    Effect(w, "bloom")
    row := readrow(w, 60)
-   result("bloom", create if \core then lit(row) > lit(base)
-                          else lit(row) = lit(base))
+   result("bloom", create lit(row) > lit(base))
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   e := Effect(w, "grade")
+   every bad(w, e, "kind", [] | "sepia")
+   every bad(w, e, "amount", "x" | -1)
+   every bad(w, e, "color", "nocolor")
+   EraseArea(w)
 
    write(if Effect(w, "sepia") then "unknown kind drawn"
          else "unknown kind fails")
@@ -134,4 +136,34 @@ procedure lit(row)
    every p := !row do
       if p[1] + p[2] + p[3] > 30 then n +:= 1
    return n
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
 end

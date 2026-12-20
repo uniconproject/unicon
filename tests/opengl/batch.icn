@@ -1,14 +1,13 @@
 #
-# Large batches of polygons, which the shader-based renderer
-# (the default) keeps on the GPU from their second redraw for as long
-# as their numbers stay the same.  A batch is drawn the same however
-# often it is redrawn, casts the same shadow, and shows a change of a
-# coordinate, a normal or a texture coordinate on the next redraw.
+# Large batches of polygons, which the renderer keeps on the GPU from
+# their second redraw for as long as their numbers stay the same.  A
+# batch is drawn the same however often it is redrawn, casts the same
+# shadow, and shows a change of a coordinate, a normal or a texture
+# coordinate on the next redraw.
 #
 procedure main()
-   local w, canvas, core, L, N, T, i, j, first, r, moved
+   local w, canvas, L, N, T, i, j, first, r, moved
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("batch", "gl", "size=160,120", "bg=black", canvas) |

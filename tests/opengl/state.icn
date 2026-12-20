@@ -1,10 +1,12 @@
 #
 # State that one draw must not leave for the next: a textured polygon
 # drawn after a shape that has no texture, the alpha of an r,g,b,a color
-# in 24-bit mode, and attributes given to open() in two windows.
+# in 24-bit mode, and attributes given to open() in two windows.  A
+# field of a display-list record that is not valid is a run-time error
+# at the next redraw.
 #
 procedure main()
-   local w, w2, canvas, alone, after, hex
+   local w, w2, canvas, alone, after, hex, file, g, r
 
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
@@ -52,6 +54,22 @@ procedure main()
    result("24-bit alpha", create center(w) == hex)
    write(if Fg(w, "255,0,0,256") then "alpha 256 drawn" else
          "alpha 256 fails")
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   file := "state-tex.gif"
+   g := open("tex", "g", "size=8,8", "bg=red", "canvas=hidden") |
+      stop("no 2D window: ", &errortext)
+   WriteImage(g, file) | stop("cannot write ", file)
+   close(g)
+   EraseArea(w)
+   r := DrawSphere(w, 0, 0, -4, 1)
+   every bad(w, r, "x" | "radius", "x")
+   r := MatrixMode(w, "modelview")
+   every bad(w, r, "mode", [] | "sideways")
+   r := Texture(w, file)
+   every bad(w, r, "texture_handle", "x" | -1)
+   EraseArea(w)
+   remove(file)
 end
 
 procedure square(w)
@@ -74,4 +92,34 @@ end
 
 procedure result(what, c)
    write(what, ": ", if @c then "ok" else "wrong")
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
 end

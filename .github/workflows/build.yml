@@ -169,20 +169,19 @@ jobs:
         # each new version from source, and with it whatever that needs:
         # OpenSSL 4 took 7 minutes and CMake did not finish in 20.  The Intel
         # job therefore keeps to what the runner image has (OpenSSL 3,
-        # FreeType, libpng, jpeg-turbo, CMake), adds FTGL, whose package is
-        # pre-built, and builds SDL3 itself.  It goes without libssh and
-        # without coreutils' timeout.
+        # FreeType, libpng, jpeg-turbo, CMake) and builds SDL3 itself.  It
+        # goes without libssh and without coreutils' timeout.
         -  { os: macos-15-intel, name: 'macOS intel', opt: '--enable-werror CC=clang CXX=clang++',
-             brew: '--ignore-dependencies ftgl libffi', ssl: 'openssl@3', sdl: '3.4.22' }
+             brew: '--ignore-dependencies libffi', ssl: 'openssl@3', sdl: '3.4.22' }
         -  { os: macos-latest, name: 'macOS arm', opt: '--enable-werror CC=clang CXX=clang++',
-             brew: 'openssl libssh sdl3 freetype ftgl jpeg-turbo libpng coreutils libffi', ssl: 'openssl' }
+             brew: 'openssl libssh sdl3 freetype jpeg-turbo libpng coreutils libffi', ssl: 'openssl' }
     steps:
     - name: Checkout
       uses: actions/checkout@v6
 
     # SDL3 makes configure choose the SDL graphics backend (the default on macOS).
-    # FTGL draws 3D text, which the OpenGL tests check; coreutils has the
-    # timeout (as gtimeout) that keeps a hung graphics test from holding up the rest.
+    # coreutils has the timeout (as gtimeout) that keeps a hung graphics test
+    # from holding up the rest.
     # Homebrew is kept from upgrading what the runner image already has.
     - name: Install dependencies
       timeout-minutes: 20
@@ -355,7 +354,7 @@ jobs:
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y build-essential make autotools-dev libc6 libgcc-s1 libgl1-mesa-dev
               # names the functions in the C stack a fault outside Unicon prints
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libunwind-dev
-              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libglu1-mesa-dev libxft-dev libxpm-dev
+              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libxft-dev libxpm-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev libffi-dev
               case "${{ matrix.cfg.ootopt }}" in
                  *enable-sdl-graphics*)
@@ -365,19 +364,19 @@ jobs:
               ;;
            oracle*)
               dnf -y update
-              dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
+              dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
               dnf -y install openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            rocky*)
               dnf -y update
-              dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
+              dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
               dnf -y install openssl-devel libssh-devel freetype-devel libXft-devel libXpm-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            fedora*)
               dnf -y update
-              dnf -y install gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel mesa-libGLU-devel
+              dnf -y install gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
               dnf -y install openal-soft-devel freealut-devel libogg-devel libvorbis-devel openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
@@ -1315,7 +1314,7 @@ jobs:
         # names the functions in the C stack a fault outside Unicon prints
         pkg install -y -f libunwind
         # X11 graphics and 3D, and an X server with no screen for their tests
-        pkg install -y -f pkgconf libX11 libXft libXpm png jpeg-turbo freetype2 mesa-libs mesa-dri libGLU ftgl
+        pkg install -y -f pkgconf libX11 libXft libXpm png jpeg-turbo freetype2 mesa-libs mesa-dri
         pkg install -y -f xorg-vfbserver xkbcomp xkeyboard-config font-misc-misc font-alias dejavu
         # SDL graphics
         pkg install -y -f sdl3

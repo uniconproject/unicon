@@ -1,14 +1,12 @@
 #
 # Particles (DrawParticles), checked by the pixels around an emitter.
 # Each record's clock field sets its time, so what is drawn does not
-# depend on how fast the test runs.  Only the shader-based renderer
-# (the default) draws particles; the fixed-function renderer draws
-# none and leaves a burst unfired.
+# depend on how fast the test runs.  A field that is not valid is a
+# run-time error at the next redraw.
 #
 procedure main()
-   local w, canvas, core, p, s, f, row, k
+   local w, canvas, p, s, f, row, k
 
-   core := if getenv("UNICON3D") == "fixed" then &null else "core"
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("particles", "gl", "size=160,120", "bg=black", canvas) |
@@ -22,7 +20,7 @@ procedure main()
    Refresh(w)
    p.clock := 1
    row := readrow(w, 80)
-   result("smoke", create if \core then gray(lit(row)) else *lit(row) = 0)
+   result("smoke", create gray(lit(row)))
 
    # it is gone once its puffs have lived out their lives
    p.rate := 0
@@ -37,7 +35,7 @@ procedure main()
    f.clock := 0.5
    f.dx := 1; f.dy := 0
    row := readcol(w, 92)
-   result("flame", create if \core then hot(lit(row)) else *lit(row) = 0)
+   result("flame", create hot(lit(row)))
 
    # a burst of sparks is fired once; the field is set back to 0
    EraseArea(w)
@@ -46,10 +44,10 @@ procedure main()
    s.burst := 200
    s.clock := 0
    Refresh(w)
-   result("burst used", create if \core then s.burst = 0 else s.burst = 200)
+   result("burst used", create s.burst = 0)
    s.clock := 0.3
    row := readrow(w, 60)
-   result("sparks", create if \core then *lit(row) > 0 else *lit(row) = 0)
+   result("sparks", create *lit(row) > 0)
 
    # a moving emitter leaves a trail; one that was stopped, with rate 0,
    # and is put somewhere else starts there
@@ -89,8 +87,22 @@ procedure main()
       Refresh(w)
       p.clock := 3
       row := readcol(w, 80)
-      result(k, create if \core then falls(lit(row), k) else *lit(row) = 0)
+      result(k, create falls(lit(row), k))
       }
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   p := DrawParticles(w, 0, 0, -4)
+   p.clock := 0
+   every bad(w, p, "x", "x")
+   every bad(w, p, "kind", [] | "plasma")
+   every bad(w, p, "rate" | "burst" | "size" | "speed" | "area", "x" | -1)
+   every bad(w, p, "life", 0)
+   every bad(w, p, "spread", 181)
+   every bad(w, p, "dy", "x")
+   every bad(w, p, "color", "nocolor")
+   every bad(w, p, "clock", -1)
+   EraseArea(w)
 
    write(if DrawParticles(w, 0, 0, 0, "plasma") then "unknown kind drawn"
          else "unknown kind fails")
@@ -162,4 +174,34 @@ end
 
 procedure red(p)
    if p[1] > 100 & p[2] < 40 & p[3] < 40 then return
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
 end

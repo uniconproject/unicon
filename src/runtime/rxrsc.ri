@@ -1540,10 +1540,12 @@ void free_display(wdp wd)
    if (last) {
       if (wd->cmap != DefaultColormap(wd->display, wd->screen))
          XFreeColormap(wd->display, wd->cmap);
-#ifdef U3DCore
+#ifdef Graphics3D
       if (wd->share != NULL)
          glXDestroyContext(wd->display, wd->share);
-#endif                                  /* U3DCore */
+      if (wd->vis != NULL)
+         XFree(wd->vis);
+#endif                                  /* Graphics3D */
       XCloseDisplay(wd->display);
       while (wd->oldcolors) {
          struct oldcolors *oc = wd->oldcolors;

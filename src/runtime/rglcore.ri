@@ -7,11 +7,8 @@
  *  The frontend (r3dfront.ri) hands over vertices and a description of
  *  the state to draw them in; everything here is about getting that to
  *  OpenGL: vertex buffers, textures, and the one shader program that
- *  computes the lighting and texturing the fixed-function pipeline used
- *  to provide.
+ *  computes the lighting and texturing.
  */
-
-#ifdef U3DCore
 
 /*
  * In the SDL build glViewport() is a macro that turns Unicon pixels into
@@ -762,17 +759,15 @@ static u3db_proc wglproc(char *name)
 #endif                                  /* MSWindows */
 
 /*
- * u3db_init() - look up the OpenGL functions; 0 if any is missing.  SDL
- * shares one kind of context among all 3D windows and has to make it
- * first; if it is no core profile, there is no point in looking.  On
+ * u3db_init() - look up the OpenGL functions; 0 if any is missing.  On
+ * SDL they are looked up in the root context, which is made first; on
  * Windows a context is current when it is called (wglcoreinit()).
  */
 int u3db_init(void)
 {
    int i;
 #ifdef SDLGraphics
-   /* they are looked up in a context of the kind that will use them */
-   if (usdl_gl_setup(1) != 2)
+   if (!usdl_gl_setup())
       return 0;
 #endif                                  /* SDLGraphics */
    for (i = 0; u3db_procs[i].name != NULL; i++) {
@@ -784,12 +779,8 @@ int u3db_init(void)
       *u3db_procs[i].proc = (u3db_proc)
          glXGetProcAddressARB((const GLubyte *)u3db_procs[i].name);
 #endif                                  /* SDLGraphics */
-      if (*u3db_procs[i].proc == NULL) {
-#ifdef SDLGraphics
-         (void) usdl_gl_setup(0);
-#endif                                  /* SDLGraphics */
+      if (*u3db_procs[i].proc == NULL)
          return 0;
-         }
       }
    return 1;
 }
@@ -1020,14 +1011,14 @@ void *u3db_newcontext(void)
  * OpenGL objects outlive the context they were made in when other
  * contexts share them, so they are deleted one by one, which takes a
  * current context of the same share group.  On SDL all 3D windows share
- * one kind of context; on X11 every core context shares with one that
+ * with one root context; on X11 every context shares with one that
  * lasts as long as the display (newglxcontext()), and the window's own
  * context is made current before its objects are deleted.
  */
 static int u3db_shared(void)
 {
 #ifdef SDLGraphics
-   return usdl_gl_setup(1) == 2;
+   return usdl_gl_setup();
 #else                                   /* SDLGraphics */
    return 1;
 #endif                                  /* SDLGraphics */
@@ -1859,5 +1850,3 @@ void u3db_drawmodel(void *bp, struct u3d_model *gm, int first, int count,
    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT,
                   (void *)(first * sizeof(unsigned int)));
 }
-
-#endif                                  /* U3DCore */

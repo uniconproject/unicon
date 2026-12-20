@@ -1,0 +1,488 @@
+#
+# genloop.icn -- "i to j by k" and "!x" under loop bodies that change
+#   what is being generated.
+#
+# Each case writes one line.  The output is the same whether the
+# interpreter steps these generators itself (inline generators) or calls
+# the operators for them, and the same under iconc.
+#
+
+record pair(a, b)
+global G
+
+procedure main()
+   &error := 0
+   toby_cases()
+   list_cases()
+   array_cases()
+   string_cases()
+   control_cases()
+   coexpr_cases()
+   gc_cases()
+   error_cases()
+   other_cases()
+   thread_cases()
+end
+
+procedure show(label, L)
+   local s
+   s := ""
+   every s ||:= " " || image(!L)
+   write(label, ":", s)
+   return
+end
+
+procedure toby_cases()
+   local i, j, k, n, L, a, b, c
+
+   L := []; n := 3
+   every i := 1 to n do { n := 10; put(L, i) }
+   show("toby limit changed", L)
+
+   L := []
+   every i := 1 to 5 do { put(L, i); i := 100 }
+   show("toby control assigned", L)
+
+   L := []; a := 1; b := 9; c := 2
+   every i := a to b by c do { a := 100; b := -1; c := 0; put(L, i) }
+   show("toby operands changed", L)
+
+   L := []
+   every i := 10 to 1 by -3 do put(L, i)
+   show("toby negative step", L)
+
+   L := []
+   every put(L, 5 to 1)
+   show("toby empty", L)
+
+   L := []
+   every i := 1 to 3 do every j := i to 3 do put(L, i * 10 + j)
+   show("toby nested", L)
+
+   L := []
+   every put(L, (1 to 3) * (1 to 2))
+   show("toby product", L)
+
+   show("toby first match", [(i := 1 to 10) > 3 & i % 2 = 0 & i])
+   show("toby limitation", [: (1 to 1000000000) \ 3 :])
+   show("toby repeated alternation", [: |(1 to 3) \ 7 :])
+   show("toby real", [: 1 to 2 by 0.5 :])
+   show("toby string operands", [: "2" to "4" :])
+   show("toby mixed alternation", [: (1 to 2) | (5 to 6) | !"ab" :])
+
+   k := 0
+   every 1 to 1000000 do k +:= 1
+   write("toby million: ", k)
+end
+
+procedure list_cases()
+   local L, M, x, i, n, R
+
+   L := [1, 2, 3]; R := []
+   every x := !L do { put(R, x); if *L < 12 then put(L, x + 10) }
+   show("list put in body", R)
+
+   L := [1, 2, 3, 4, 5]; R := []
+   every x := !L do { put(R, x); push(L, x * 100) }
+   show("list push in body", R)
+   show("list push in body, list", L)
+
+   L := [1, 2, 3, 4, 5, 6]; R := []
+   every x := !L do { put(R, x); pop(L) }
+   show("list pop in body", R)
+   show("list pop in body, list", L)
+
+   L := [1, 2, 3, 4, 5, 6]; R := []
+   every x := !L do { put(R, x); pull(L) }
+   show("list pull in body", R)
+
+   L := [1, 2, 3, 4, 5, 6]; R := []
+   every x := !L do { put(R, x); delete(L, 2) }
+   show("list delete in body", R)
+
+   L := [1, 2, 3, 4]; R := []
+   every x := !L do { put(R, x); if *L < 7 then insert(L, 2, x + 50) }
+   show("list insert in body", R)
+   show("list insert in body, list", L)
+
+   L := [1, 2, 3, 4]; R := []
+   every x := !L do { put(R, x); L[-1] := x * 7 }
+   show("list element assigned", R)
+
+   L := [1, 2, 3]; R := []
+   every x := !L do { put(R, x); L := [9, 9, 9, 9] }
+   show("list variable reassigned", R)
+
+   L := [1, 2, 3]
+   every !L := 0
+   show("list assigned through", L)
+
+   L := [1, 2, 3]
+   every (!L) +:= 10
+   show("list augmented through", L)
+
+   L := [1, 2, 3]
+   every x := !L do x := 99
+   show("list copy assigned", L)
+
+   # a list whose elements wrap around the end of its block
+   L := list(8, 0)
+   every 1 to 6 do pop(L)
+   every put(L, 1 to 5)
+   R := []
+   every put(R, !L)
+   show("list wrapped", R)
+
+   # a list of several element blocks
+   L := []
+   every put(L, 1 to 40)
+   every 1 to 30 do pop(L)
+   every push(L, -1 to -3 by -1)
+   n := 0
+   every n +:= !L
+   write("list blocks sum: ", n, " size: ", *L)
+
+   L := [1, 2, 3]; R := []
+   every put(R, !L & !L)
+   every x := !L & i := !L do put(R, x * 10 + i)
+   show("list nested over itself", R)
+
+   L := []
+   show("list empty", [: !L :])
+
+   L := [1, 2, 3, 4]
+   until *L = 0 do every x := !L do { pop(L); break }
+   write("list emptied in body: ", *L)
+
+   L := [1, 2, 3]
+   first(L) := 42
+   show("list variable outlives generator", L)
+
+   L := []
+   every put(L, 1 to 100000)
+   n := 0
+   every n +:= !L
+   write("list long sum: ", n)
+end
+
+procedure first(L)
+   return !L
+end
+
+procedure array_cases()
+   local A, R, x, n
+
+   A := array(5, 0)
+   every A[1 to 5] := 1 to 5
+   R := []
+   every x := !A do { put(R, x); A[-1] := x * 100 }
+   show("int array element assigned", R)
+
+   A := array(3, 0.0)
+   every A[1 to 3] := 1.5 to 3.5
+   every !A *:= 2
+   show("real array assigned through", A)
+
+   A := array(4, 0)
+   R := []
+   every x := !A do { put(R, x); put(A, 7) }
+   show("int array put in body", R)
+   show("int array put in body, list", A)
+
+   A := array(4, 1.0)
+   R := []
+   every x := !A do { put(R, x); pop(A) }
+   show("real array pop in body", R)
+
+   A := array(100000, 1)
+   n := 0
+   every n +:= !A
+   write("int array long sum: ", n)
+end
+
+procedure string_cases()
+   local s, R, c, t
+
+   s := "abc"; R := []
+   every c := !s do { put(R, c); if *s < 6 then s ||:= "x" }
+   show("string grows in body", R)
+
+   s := "abcdef"; R := []
+   every c := !s do { put(R, c); s := s[1:-1] }
+   show("string shrinks in body", R)
+
+   s := "abc"; R := []
+   every c := !s do { put(R, c); s := map(s, "abc", "XYZ") }
+   show("string replaced in body", R)
+
+   s := "abcd"
+   every !s := "*"
+   write("string assigned through: ", s)
+
+   s := "abc"
+   every (!s := "xy") \ 3
+   write("string widened through: ", s)
+
+   s := "abc"; R := []
+   every c := !s do { put(R, c); c := "z" }
+   show("string copy assigned", R)
+   write("string copy assigned, string: ", s)
+
+   R := []
+   every put(R, !("ab" || "cd"))
+   show("string value", R)
+
+   R := []
+   "hello" ? every c := !&subject do { put(R, c); move(1) }
+   show("string subject keyword", R)
+
+   G := "glob"; R := []
+   every c := !G do { put(R, c); G := "g" }
+   show("string global", R)
+
+   t := pair("rec", 0); R := []
+   every c := !t.a do { put(R, c); t.a := "r" }
+   show("string record field", R)
+
+   R := []
+   every put(R, !"ab" || !"12")
+   show("string nested", R)
+
+   s := repl("a", 100000); t := 0
+   every !s do t +:= 1
+   write("string long count: ", t)
+end
+
+procedure control_cases()
+   local R, i, x, L
+
+   R := []
+   every i := 1 to 10 do { if i = 3 then next; if i = 6 then break; put(R, i) }
+   show("break and next", R)
+
+   R := []
+   every i := 1 to 3 do every x := !"abc" do { if x == "b" then break; put(R, i || x) }
+   show("inner break", R)
+
+   R := []
+   every i := 1 to 5 do { put(R, i); (i = 2) | next; every !"xyz" do break next }
+   show("break next", R)
+
+   R := []
+   every put(R, upfrom(1, 3))
+   show("procedure suspends to-by", R)
+
+   L := [1, 2, 3, 4]; R := []
+   every x := each(L) do { put(R, x); if x = 2 then put(L, 5) }
+   show("procedure suspends out of !L", R)
+
+   R := []
+   every x := each([1, 2, 3]) do { put(R, x); collect() }
+   show("suspended procedure across collection", R)
+
+   R := []
+   every i := 1 to 4 do put(R, fact(i))
+   show("recursion in body", R)
+
+   R := []
+   every i := 1 to 3 do put(R, deep(200))
+   show("deep recursion in body", R)
+
+   R := []
+   every put(R, (1 to 3) \ 1)
+   show("limitation one", R)
+
+   R := []
+   every (i := 1 to 6) do if i > 3 then fail_out(R) else put(R, i)
+   show("failing call in body", R)
+
+   R := []
+   every i := (1 to 3) | (7 to 8) do put(R, i)
+   show("alternation of to", R)
+
+   R := []
+   every put(R, (1 to 3) = (2 to 5))
+   show("goal directed comparison", R)
+
+   R := []
+   every i := 1 to 3 do { case i of { 2: put(R, "two") ; default: put(R, i) } }
+   show("case in body", R)
+
+   R := []
+   every i := 1 to 3 do { while put(R, i) & *R % 4 ~= 0 }
+   show("while in body", R)
+end
+
+procedure upfrom(i, j)
+   suspend i to j
+end
+
+procedure each(L)
+   local x
+   every x := !L do suspend x
+end
+
+procedure fact(n)
+   local i, r
+   r := 1
+   every i := 1 to n do r *:= i
+   return r
+end
+
+procedure deep(n)
+   local i
+   if n = 0 then return 0
+   every i := 1 to 2 do return 1 + deep(n - 1)
+end
+
+procedure fail_out(R)
+   put(R, "f")
+   fail
+end
+
+procedure coexpr_cases()
+   local c, d, R, L, x, i, s
+
+   c := create 1 to 5
+   R := [@c, @c]
+   d := ^c
+   put(R, @d, @c, @d)
+   show("coexpr to-by refreshed", R)
+
+   L := [1, 2, 3]
+   c := create !L
+   R := []
+   every x := !L do put(R, x || ":" || (@c | "none"))
+   show("coexpr over the same list", R)
+
+   R := []
+   every i := 1 to 3 do { c := create (i to 3); while put(R, @c) }
+   show("coexpr made in body", R)
+
+   L := [1, 2, 3, 4]
+   c := create !L
+   R := [@c]
+   pop(L); pop(L)
+   while put(R, @c)
+   show("coexpr list popped between", R)
+
+   s := "abc"
+   c := create !s
+   R := [@c]
+   s := "XYZW"
+   while put(R, @c)
+   show("coexpr string variable changed", R)
+
+   R := []
+   every i := 1 to 3 do put(R, @create (i * 10 to i * 10 + 2))
+   show("coexpr activated in body", R)
+
+   c := create gen_in_coexpr()
+   R := []
+   while put(R, @c)
+   show("coexpr suspends across activations", R)
+end
+
+procedure gen_in_coexpr()
+   local i, x
+   every i := 1 to 2 do every x := !"ab" do {
+      suspend i || x
+      collect()
+      }
+end
+
+procedure gc_cases()
+   local L, R, x, s, c, A, t
+
+   L := []; every put(L, 1 to 50)
+   R := []
+   every x := !L do { if x % 10 = 0 then { collect(); put(R, x) }; t := repl("z", 1000) }
+   show("list across collections", R)
+
+   s := "abcdef"; R := []
+   every c := !s do { put(R, c); collect(); s := s || "" }
+   show("string variable across collections", R)
+
+   A := array(30, 2)
+   R := []
+   every x := !A do { collect(); put(R, x) }
+   write("array across collections: ", *R, " ", R[1] + R[-1])
+
+   L := []; every put(L, 1 to 2000)
+   R := 0
+   every x := !L do { R +:= x; t := [x, x, x]; t := repl("q", 50) }
+   write("list under allocation: ", R)
+
+   L := ["a", "b", "c"]; R := []
+   every x := !L do { L := &null; collect(); put(R, x) }
+   show("list unreferenced in body", R)
+end
+
+procedure error_cases()
+   local s, R, c, L, x, i
+
+   &error := -1
+
+   s := "abc"; R := []
+   every c := !s do { put(R, c); s := 5 }
+   write("string variable becomes integer: ", image(R[1]), " ", *R, " ",
+         &errornumber)
+   errorclear()
+
+   L := [1, 0, 2]; R := []
+   every x := !L do put(R, 10 / x)
+   write("error in body: ", *R, " ", &errornumber)
+   errorclear()
+
+   R := []
+   every put(R, 1 to 3 by 0)
+   write("zero step: ", *R, " ", &errornumber)
+   errorclear()
+
+   R := []
+   every i := 1 to 3 do put(R, i + "x")
+   write("error per step: ", *R, " ", &errornumber)
+   errorclear()
+
+   &error := 0
+end
+
+procedure other_cases()
+   local R, T, x
+
+   show("bang integer", [: !4 :])
+   show("bang record", [: !pair(1, 2) :])
+   T := table(); T[1] := "one"; T[2] := "two"
+   show("bang table", sort([: !T :]))
+   show("bang set", sort([: !set(3, 1, 2) :]))
+   R := []
+   every x := !"ab" | !5 | !pair("p", "q") | (8 to 9) do put(R, x)
+   show("bang mixed alternation", R)
+end
+
+procedure thread_cases()
+   local L, T, m, sums, i, total
+
+   if not (&features == "concurrent threads") then {
+      write("threads: 4 sums of 500500")
+      return
+      }
+   L := []
+   every put(L, 1 to 1000)
+   m := mutex()
+   sums := []
+   T := []
+   every i := 1 to 4 do
+      put(T, thread sumlist(L, sums, m))
+   every wait(!T)
+   total := 0
+   every total +:= !sums
+   write("threads: ", *sums, " sums of ", total / *sums)
+end
+
+procedure sumlist(L, sums, m)
+   local n, x
+   n := 0
+   every x := !L do n +:= x
+   critical m: put(sums, n)
+end

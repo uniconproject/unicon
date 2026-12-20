@@ -1,0 +1,697 @@
+#
+# unicode.icn: character sets and helpers for Unicode text.
+#
+# The package needs a Unicon built with --enable-unicode; in any other
+# build every use of it stops the program with a message.  A string
+# given to the package is read as text: it is taken through unicode(),
+# so UTF-8 that came from a file or a socket untagged counts in
+# characters too, and the results are tagged strings.  A byte that is
+# not part of a character counts as one character, as it does in
+# scanning.  The package provides
+#
+#   - an object for each supported language, with its character sets
+#     as fields under the same names in every language (letters,
+#     digits, marks, punct), plus the names a reader of that language
+#     expects (harakat, niqqud, matras, ...):
+#
+#        ar := unicode::language("ar")
+#        write(ar.strip("مَرْحَبًا", ar.harakat))
+#
+#   - character sets across all scripts, from the Unicode Character
+#     Database: letters(), digits(), marks(), punct(), spaces(),
+#     symbols(), math(), currency(), and emoji() by emoji group;
+#
+#   - number(s), which reads decimal digits of any script;
+#
+#   - grapheme(), a scanning function that takes one user-perceived
+#     character, and graphemes(s) and glen(s), built on it.
+#
+
+package unicode
+
+$include "ucd.icn"
+
+#
+# The language objects.  Each language is created once, on first use.
+#
+global unicode_languages
+
+#
+# Language(code, name) is the base of every language: the character
+# sets, and the operations that use them.
+#
+class Language(code, name, letters, digits, marks, punct, ucase, lcase,
+               umap, lmap, joiners, wordc)
+
+   # Read s, which holds only this language's digits, as an integer.
+   method number(s)
+      s := ucd_text(s)
+      if s ? (tab(many(digits)) & pos(0)) then
+         return unicode::number(s)
+   end
+
+   # Drop the characters of c from s; c defaults to the marks.
+   method strip(s, c)
+      return unicode::strip(s, \c | marks)
+   end
+
+   # s with its lower case letters in upper case, one for one.
+   method upper(s)
+      return map(ucd_text(s), lmap, umap)
+   end
+
+   # s with its upper case letters in lower case, one for one.
+   method lower(s)
+      return map(ucd_text(s), umap, lmap)
+   end
+
+   #
+   # Generate the words of s: runs of letters, the marks on them, and
+   # the joiners between them.  A word starts at a letter.
+   #
+   method words(s)
+      local w
+      /wordc := letters ++ marks ++ joiners
+      ucd_text(s) ? while tab(upto(letters)) do {
+         w := tab(many(wordc))
+         suspend w
+         }
+   end
+
+   #
+   # Pair each capital in u with the small letter at the same place in
+   # l, for upper() and lower(), and make ucase and lcase from them.
+   # A class adds to lcase the small letters that have no capital in
+   # one character.
+   #
+   method cased(u, l)
+      umap := u
+      lmap := l
+      ucase := cset(u)
+      lcase := cset(l)
+   end
+
+initially(c, n)
+   ucd_build()
+   code := c
+   name := n
+   letters := ''
+   digits := &digits
+   marks := ''
+   punct := ascii_punct()
+   joiners := ''
+   cased("", "")
+end
+
+#
+# English, and the other languages written in Latin letters.
+#
+class English : Language()
+initially(c, n)
+   self.Language.initially(\c | "en", \n | "English")
+   letters := &letters
+   cased(string(&ucase), string(&lcase))
+end
+
+class Spanish : English()
+initially
+   self.English.initially("es", "Spanish")
+   letters ++:= 'áéíóúüñÁÉÍÓÚÜÑ'
+   cased(umap || "ÁÉÍÓÚÜÑ", lmap || "áéíóúüñ")
+   punct ++:= '¿¡«»'
+end
+
+class French : English()
+initially
+   self.English.initially("fr", "French")
+   letters ++:= 'àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ'
+   cased(umap || "ÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ", lmap || "àâæçéèêëîïôœùûüÿ")
+   punct ++:= '«»’'
+end
+
+#
+# German.  ß has no capital in one character in common use, so it is a
+# lower case letter that upper() leaves as it is.
+#
+class German : English()
+initially
+   self.English.initially("de", "German")
+   letters ++:= 'äöüßÄÖÜ'
+   cased(umap || "ÄÖÜ", lmap || "äöü")
+   lcase ++:= 'ß'
+   punct ++:= '„“‚‘«»'
+end
+
+#
+# Turkish has a dotted and a dotless i in both cases: i and İ, ı and I.
+#
+class Turkish : English()
+initially
+   self.English.initially("tr", "Turkish")
+   letters ++:= 'çğıöşüÇĞİÖŞÜ'
+   cased("ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZ",
+         "abcçdefgğhıijklmnoöpqrsştuüvwxyz")
+end
+
+#
+# Arabic script.  harakat are the marks from fathatan to sukun: the
+# tanwin, the short vowels, shadda and sukun; marks are all the Arabic
+# combining marks.  A word can hold a zero width non-joiner or joiner,
+# and tatweel, which stretches it.
+#
+class Arabic : Language(harakat)
+initially(c, n)
+   self.Language.initially(\c | "ar", \n | "Arabic")
+   letters := ucset(16r621, 16r63A, 16r641, 16r64A, 16r671, 16r671)
+   digits := ucset(16r660, 16r669)
+   harakat := ucset(16r64B, 16r652)
+   marks := ucset(16r610, 16r61A, 16r64B, 16r65F, 16r670, 16r670,
+                  16r6D6, 16r6DC, 16r6DF, 16r6E4, 16r6E7, 16r6E8,
+                  16r6EA, 16r6ED)
+   punct := ascii_punct() ++ ucset(16rAB, 16rAB, 16rBB, 16rBB,
+                                   16r609, 16r60A, 16r60C, 16r60D,
+                                   16r61B, 16r61B, 16r61E, 16r61F,
+                                   16r66A, 16r66D, 16r6D4, 16r6D4)
+   joiners := ucset(16r640, 16r640, 16r200C, 16r200D)
+end
+
+#
+# Farsi adds pe, che, zhe, kaf, gaf, yeh and heh with yeh above to the
+# Arabic letters, and writes its own digits.
+#
+class Farsi : Arabic()
+initially(c, n)
+   self.Arabic.initially(\c | "fa", \n | "Farsi")
+   letters ++:= ucset(16r67E, 16r67E, 16r686, 16r686, 16r698, 16r698,
+                      16r6A9, 16r6A9, 16r6AF, 16r6AF, 16r6C0, 16r6C0,
+                      16r6CC, 16r6CC)
+   digits := ucset(16r6F0, 16r6F9)
+end
+
+#
+# Urdu adds tteh, ddal, rreh, noon ghunna, heh doachashmee, heh goal,
+# teh marbuta goal and yeh barree to the Farsi letters, with heh goal
+# and yeh barree also in their one-character forms with hamza above,
+# and writes the same digits.
+#
+class Urdu : Farsi()
+initially
+   self.Farsi.initially("ur", "Urdu")
+   letters ++:= ucset(16r679, 16r679, 16r688, 16r688, 16r691, 16r691,
+                      16r6BA, 16r6BA, 16r6BE, 16r6BE, 16r6C1, 16r6C3,
+                      16r6D2, 16r6D3)
+end
+
+#
+# Hebrew.  niqqud are the vowel points; marks also hold the cantillation
+# marks; finals are the final letter forms.
+#
+class Hebrew : Language(niqqud, finals)
+initially
+   self.Language.initially("he", "Hebrew")
+   letters := ucset(16r5D0, 16r5EA)
+   finals := ucset(16r5DA, 16r5DA, 16r5DD, 16r5DD, 16r5DF, 16r5DF,
+                   16r5E3, 16r5E3, 16r5E5, 16r5E5)
+   niqqud := ucset(16r5B0, 16r5BC, 16r5C1, 16r5C2, 16r5C7, 16r5C7)
+   marks := ucset(16r591, 16r5BD, 16r5BF, 16r5BF, 16r5C1, 16r5C2,
+                  16r5C4, 16r5C5, 16r5C7, 16r5C7)
+   punct ++:= ucset(16r5BE, 16r5BE, 16r5C0, 16r5C0, 16r5C3, 16r5C3,
+                    16r5C6, 16r5C6, 16r5F3, 16r5F4)
+end
+
+#
+# Hindi, in Devanagari.  matras are the dependent vowel signs; marks
+# also hold the virama, nukta, candrabindu, anusvara and visarga.  A
+# word can hold a zero width joiner or non-joiner, which choose the
+# form of a conjunct.
+#
+class Hindi : Language(matras)
+initially
+   self.Language.initially("hi", "Hindi")
+   letters := ucset(16r904, 16r939, 16r93D, 16r93D, 16r950, 16r950,
+                    16r958, 16r961, 16r971, 16r97F)
+   matras := ucset(16r93E, 16r94C)
+   marks := ucset(16r900, 16r903, 16r93A, 16r93C, 16r93E, 16r94F,
+                  16r951, 16r957, 16r962, 16r963)
+   digits := ucset(16r966, 16r96F)
+   punct ++:= ucset(16r964, 16r965, 16r970, 16r970)
+   joiners := ucset(16r200C, 16r200D)
+end
+
+#
+# Bengali.  matras are the dependent vowel signs.
+#
+class Bengali : Language(matras)
+initially
+   self.Language.initially("bn", "Bengali")
+   letters := ucset(16r985, 16r98C, 16r98F, 16r990, 16r993, 16r9A8,
+                    16r9AA, 16r9B0, 16r9B2, 16r9B2, 16r9B6, 16r9B9,
+                    16r9BD, 16r9BD, 16r9CE, 16r9CE, 16r9DC, 16r9DD,
+                    16r9DF, 16r9E1, 16r9F0, 16r9F1)
+   matras := ucset(16r9BE, 16r9C4, 16r9C7, 16r9C8, 16r9CB, 16r9CC)
+   marks := ucset(16r981, 16r983, 16r9BC, 16r9BC, 16r9BE, 16r9C4,
+                  16r9C7, 16r9C8, 16r9CB, 16r9CD, 16r9D7, 16r9D7,
+                  16r9E2, 16r9E3, 16r9FE, 16r9FE)
+   digits := ucset(16r9E6, 16r9EF)
+   punct ++:= ucset(16r964, 16r965)
+   joiners := ucset(16r200C, 16r200D)
+end
+
+#
+# Tamil.  matras are the dependent vowel signs; marks also hold the
+# pulli, which takes the vowel off a consonant.
+#
+class Tamil : Language(matras)
+initially
+   self.Language.initially("ta", "Tamil")
+   letters := ucset(16rB83, 16rB83, 16rB85, 16rB8A, 16rB8E, 16rB90,
+                    16rB92, 16rB95, 16rB99, 16rB9A, 16rB9C, 16rB9C,
+                    16rB9E, 16rB9F, 16rBA3, 16rBA4, 16rBA8, 16rBAA,
+                    16rBAE, 16rBB9, 16rBD0, 16rBD0)
+   matras := ucset(16rBBE, 16rBC2, 16rBC6, 16rBC8, 16rBCA, 16rBCC)
+   marks := ucset(16rB82, 16rB82, 16rBBE, 16rBC2, 16rBC6, 16rBC8,
+                  16rBCA, 16rBCD, 16rBD7, 16rBD7)
+   digits := ucset(16rBE6, 16rBEF)
+   joiners := ucset(16r200C, 16r200D)
+end
+
+#
+# Thai writes no spaces between words, so words() gives the runs of
+# text between spaces and punctuation, not single words.
+#
+class Thai : Language()
+initially
+   self.Language.initially("th", "Thai")
+   letters := ucset(16rE01, 16rE30, 16rE32, 16rE33, 16rE40, 16rE46)
+   marks := ucset(16rE31, 16rE31, 16rE34, 16rE3A, 16rE47, 16rE4E)
+   digits := ucset(16rE50, 16rE59)
+   punct ++:= ucset(16rE4F, 16rE4F, 16rE5A, 16rE5B)
+end
+
+#
+# Greek.  tonos are the vowels with the accent.  ΐ and ΰ have no
+# capital in one character, so they are lower case letters that upper()
+# leaves as they are.
+#
+class Greek : Language(tonos)
+initially
+   self.Language.initially("el", "Greek")
+   letters := ucset(16r386, 16r386, 16r388, 16r38A, 16r38C, 16r38C,
+                    16r38E, 16r3A1, 16r3A3, 16r3CE)
+   tonos := ucset(16r386, 16r386, 16r388, 16r38A, 16r38C, 16r38C,
+                  16r38E, 16r390, 16r3AC, 16r3B0, 16r3CC, 16r3CE)
+   marks := ucset(16r300, 16r36F)
+   punct ++:= ucset(16r37E, 16r37E, 16r387, 16r387, 16rAB, 16rAB,
+                    16rBB, 16rBB)
+   cased("ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΣΤΥΦΧΨΩΆΈΉΊΌΎΏΪΫ",
+         "αβγδεζηθικλμνξοπρςστυφχψωάέήίόύώϊϋ")
+   lcase ++:= 'ΐΰ'
+end
+
+#
+# Russian, in Cyrillic.
+#
+class Russian : Language(vowels)
+initially
+   self.Language.initially("ru", "Russian")
+   letters := ucset(16r401, 16r401, 16r410, 16r44F, 16r451, 16r451)
+   vowels := 'аеёиоуыэюяАЕЁИОУЫЭЮЯ'
+   marks := ucset(16r300, 16r36F)
+   punct ++:= ucset(16rAB, 16rAB, 16rBB, 16rBB, 16r2014, 16r2014,
+                    16r2026, 16r2026)
+   cased("АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ",
+         "абвгдеёжзийклмнопрстуфхцчшщъыьэюя")
+end
+
+#
+# Ukrainian, in Cyrillic: it has ґ, є, і and ї, and no ё, ъ, ы or э.
+#
+class Ukrainian : Language(vowels)
+initially
+   self.Language.initially("uk", "Ukrainian")
+   cased("АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ",
+         "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя")
+   letters := ucase ++ lcase
+   vowels := 'аеєиіїоуюяАЕЄИІЇОУЮЯ'
+   marks := ucset(16r300, 16r36F)
+   punct ++:= ucset(16rAB, 16rAB, 16rBB, 16rBB, 16r2014, 16r2014,
+                    16r2019, 16r2019, 16r2026, 16r2026)
+end
+
+#
+# Chinese, Japanese and Korean text share the CJK punctuation and the
+# full-width digits.  han are the CJK ideographs, with the iteration
+# mark, the closing mark and the ideographic zero, which are written
+# in words among them.
+#
+class CJK : Language(han)
+initially(c, n)
+   self.Language.initially(c, n)
+   han := ucset(16r3005, 16r3007, 16r3400, 16r4DBF, 16r4E00, 16r9FFF,
+                16rF900, 16rFAFF)
+   digits ++:= ucset(16rFF10, 16rFF19)
+   punct ++:= ucd_punct() ** ucset(16r3000, 16r303F, 16rFF01, 16rFF0F,
+                                   16rFF1A, 16rFF20, 16rFF3B, 16rFF40,
+                                   16rFF5B, 16rFF65)
+end
+
+class Chinese : CJK()
+initially
+   self.CJK.initially("zh", "Chinese")
+   letters := han
+end
+
+class Japanese : CJK(hiragana, katakana, kanji)
+initially
+   self.CJK.initially("ja", "Japanese")
+   hiragana := ucset(16r3041, 16r3096, 16r309D, 16r309F)
+   katakana := ucset(16r30A1, 16r30FA, 16r30FC, 16r30FF)
+   kanji := han
+   letters := hiragana ++ katakana ++ kanji
+   marks := ucset(16r3099, 16r309A)
+end
+
+#
+# Korean.  syllables are the precomposed Hangul syllables; jamo the
+# letters they are made of.
+#
+class Korean : CJK(syllables, jamo)
+initially
+   self.CJK.initially("ko", "Korean")
+   syllables := ucset(16rAC00, 16rD7A3)
+   jamo := ucset(16r1100, 16r11FF, 16r3131, 16r318E)
+   letters := syllables ++ jamo
+end
+
+#
+# The language for an ISO 639-1 code: en es fr de tr ar fa ur he hi bn
+# ta el ru uk zh ja ko th.  Fails for any other code.  The table of
+# languages is locked from the lookup to the store, so every caller
+# of one code gets the same object.
+#
+procedure language(code)
+   local L
+$ifdef _CONCURRENT
+   initial unicode_languages := mutex(table())
+   critical unicode_languages:
+      L := language_object(code)
+$else
+   initial unicode_languages := table()
+   L := language_object(code)
+$endif
+   return \L
+end
+
+# The object for code in the table of languages, made on first use.
+procedure language_object(code)
+   ucd_build()
+   return \unicode_languages[code] | (unicode_languages[code] :=
+      case code of {
+         "en": English()
+         "es": Spanish()
+         "fr": French()
+         "de": German()
+         "tr": Turkish()
+         "ar": Arabic()
+         "fa": Farsi()
+         "ur": Urdu()
+         "he": Hebrew()
+         "hi": Hindi()
+         "bn": Bengali()
+         "ta": Tamil()
+         "el": Greek()
+         "ru": Russian()
+         "uk": Ukrainian()
+         "zh": Chinese()
+         "ja": Japanese()
+         "ko": Korean()
+         "th": Thai()
+         default: fail
+         })
+end
+
+# Generate the codes language() accepts.
+procedure languages()
+   ucd_build()
+   suspend "en" | "es" | "fr" | "de" | "tr" | "ar" | "fa" | "ur" | "he" |
+      "hi" | "bn" | "ta" | "el" | "ru" | "uk" | "zh" | "ja" | "ko" | "th"
+end
+
+#
+# Character sets across all scripts, by Unicode general category.
+#
+procedure letters(); return ucd_letters(); end   # L*
+procedure digits();  return ucd_digits();  end   # Nd
+procedure marks();   return ucd_marks();   end   # Mn, Mc, Me
+procedure punct();   return ucd_punct();   end   # P*
+procedure spaces();  return ucd_spaces();  end   # Zs
+procedure symbols(); return ucd_symbols(); end   # S*
+procedure math();    return ucd_math();    end   # Sm
+procedure currency(); return ucd_currency(); end # Sc
+
+#
+# emoji(group) is the emoji of one Unicode emoji group that are one
+# character, alone or with the emoji presentation selector U+FE0F:
+# smileys, people, animals, food, travel, activities, objects, symbols,
+# flags, or component (skin tones and hair).  emoji() is every group
+# but component.  Fails for any other group.
+#
+procedure emoji(group)
+   local c, g
+   static T
+$ifdef _CONCURRENT
+   initial T := mutex(table())
+$else
+   initial T := table()
+$endif
+   ucd_build()
+   /group := "all"
+   if /T[group] then
+      T[group] := if group == "all" then {
+            c := ''
+            every g := emoji_groups() do
+               if g ~== "component" then c ++:= emoji(g)
+            c
+            }
+         else ucd_cset(ucd_emoji_ranges(group)) | fail
+   return T[group]
+end
+
+# Generate the emoji groups, in the order of the Unicode emoji data.
+procedure emoji_groups()
+   ucd_build()
+   suspend "smileys" | "people" | "component" | "animals" | "food" |
+      "travel" | "activities" | "objects" | "symbols" | "flags"
+end
+
+#
+# ucset(lo, hi, ...) is the cset of the codepoints lo to hi, for each
+# pair of arguments.
+#
+procedure ucset(a[])
+   return ucd_cset(a)
+end
+
+procedure ucd_cset(L)
+   local c, s, i, j
+   ucd_build()
+   c := ''
+   every i := 1 to *L - 1 by 2 do {
+      s := ""
+      every j := L[i] to L[i + 1] do
+         s ||:= uchar(j)
+      c ++:= cset(s)
+      }
+   return c
+end
+
+#
+# Every entry point of the package comes through here before it does
+# anything else, so a build without Unicode strings stops in one place.
+#
+procedure ucd_build()
+   initial &features == "Unicode" |
+      stop("unicode package: this Unicon is built without --enable-unicode")
+end
+
+# The text view of s, which the procedures and methods work on.
+procedure ucd_text(s)
+   ucd_build()
+   return unicode(s)
+end
+
+procedure ascii_punct()
+   return '!"#%&\'()*,-./:;?@[\\]_{}'
+end
+
+#
+# number(s) reads s, the decimal digits of one script, as an integer.
+# It fails when s is empty, holds anything else, or mixes scripts.  An
+# integer is read as its digits.
+#
+procedure number(s)
+   local n, zero, z, c
+   s := ucd_text(s)
+   if *s = 0 then fail
+   n := 0
+   every c := !s do {
+      # a digit is a whole character, so uord() can take it
+      any(ucd_digits(), c) | fail
+      z := digit_zero(uord(c)) | fail
+      /zero := z
+      if z ~= zero then fail
+      n := 10 * n + uord(c) - z
+      }
+   return n
+end
+
+# The zero of the run of decimal digits that holds codepoint cp.
+procedure digit_zero(cp)
+   local Z, lo, hi, mid
+   Z := ucd_zeros()
+   lo := 1
+   hi := *Z
+   while lo <= hi do {
+      mid := (lo + hi) / 2
+      if Z[mid] > cp then hi := mid - 1
+      else if Z[mid] + 9 < cp then lo := mid + 1
+      else return Z[mid]
+      }
+end
+
+#
+# strip(s, c) is s without the characters of c.
+#
+procedure strip(s, c)
+   local r
+   r := ""
+   ucd_text(s) ? {
+      while r ||:= tab(upto(c)) do
+         tab(many(c))
+      r ||:= tab(0)
+      }
+   return r
+end
+
+#
+# grapheme() takes one user-perceived character from &subject at &pos:
+# a base character and the marks that follow it, an emoji sequence
+# joined by zero width joiners or spelled with tag characters, a Hangul
+# syllable written as jamo, a pair of regional indicators (a flag), a
+# Devanagari or Bengali conjunct, or CR LF.  A control character is a
+# cluster alone.
+# It is a scanning function like move(1), and restores &pos when
+# resumed.  This follows the rules of Unicode Standard Annex #29 for
+# extended grapheme clusters, without its prepend rule; the emoji that
+# a zero width joiner joins are the one-character emoji of emoji().
+# The subject is scanned as it is: in an untagged one each byte of a
+# character outside ASCII is a cluster.
+#
+procedure grapheme()
+   ucd_build()
+   suspend tab(grapheme_end(&subject, &pos))
+end
+
+# Generate the grapheme clusters of s.
+procedure graphemes(s)
+   local g
+   ucd_text(s) ? while g := grapheme() do
+      suspend g
+end
+
+# The number of grapheme clusters in s.
+procedure glen(s)
+   local n
+   n := 0
+   ucd_text(s) ? while grapheme() do
+      n +:= 1
+   return n
+end
+
+#
+# The position after the grapheme cluster of s that starts at i.  The
+# characters are classified with csets, which take a byte that is not
+# part of a character as one character that is in none of them.
+#
+procedure grapheme_end(s, i)
+   static control, extend, zwj, zwnj, pict, ri, virama, consonant,
+      hangul, hl, hv, ht, lnext, vnext, tnext
+   local c, x, e, pic, con, vir, joined
+   initial {
+      control := cset(&cset[1:33] || &cset[128:161])
+      zwnj := uchar(16r200C)
+      zwj := uchar(16r200D)
+      # the marks, ZWNJ, the skin tones, Thai and Lao AM, the emoji tags
+      extend := ucd_marks() ++ ucset(16r200C, 16r200C, 16r1F3FB, 16r1F3FF,
+                                     16rE33, 16rE33, 16rEB3, 16rEB3,
+                                     16rE0020, 16rE007F)
+      pict := emoji() ++ emoji("component") -- ucset(16r1F3FB, 16r1F3FF)
+      ri := ucset(16r1F1E6, 16r1F1FF)
+      # the viramas and consonants of Devanagari and Bengali
+      virama := ucset(16r94D, 16r94D, 16r9CD, 16r9CD)
+      consonant := ucset(16r915, 16r939, 16r958, 16r95F,
+                         16r995, 16r9B9, 16r9DC, 16r9DF)
+      #
+      # Hangul: hl are the leading consonants, hv the vowels and the
+      # syllables that end in one, ht the trailing consonants and the
+      # syllables that end in one; lnext, vnext and tnext are what can
+      # follow each of them in one syllable.
+      #
+      hl := ucset(16r1100, 16r115F, 16rA960, 16rA97C)
+      x := ""
+      every x ||:= uchar(16rAC00 to 16rD7A3 by 28)
+      hv := ucset(16r1160, 16r11A7, 16rD7B0, 16rD7C6) ++ cset(x)
+      ht := ucset(16r11A8, 16r11FF, 16rD7CB, 16rD7FB, 16rAC00, 16rD7A3) --
+         cset(x)
+      hangul := hl ++ hv ++ ht
+      tnext := ucset(16r11A8, 16r11FF, 16rD7CB, 16rD7FB)
+      lnext := hangul -- tnext
+      vnext := ucset(16r1160, 16r11FF, 16rD7B0, 16rD7C6, 16rD7CB, 16rD7FB)
+      }
+   s ? {
+      &pos := i
+      c := move(1) | fail
+      if c == "\r" then
+         ="\n"
+      else if not any(control, c) then {
+         if any(hangul, c) then {
+            while c := tab(if any(hl, c) then any(lnext)
+                           else if any(hv, c) then any(vnext)
+                           else any(tnext))
+            }
+         else if any(ri, c) then
+            tab(any(ri))
+         #
+         # What follows the base: marks; a zero width joiner, which
+         # joins the next emoji to an emoji and the marks on it; and
+         # the next consonant of a conjunct, after a virama that no
+         # ZWNJ parts from its consonant.
+         #
+         pic := any(pict, c)
+         con := any(consonant, c)
+         repeat {
+            if x := tab(any(extend)) then {
+               joined := &null
+               if any(virama, x) then
+                  vir := con
+               else if x == zwnj then
+                  con := vir := &null
+               }
+            else if =zwj then {
+               joined := pic
+               pic := &null
+               }
+            else if \joined & tab(any(pict)) then {
+               pic := 1
+               joined := con := vir := &null
+               }
+            else if \vir & tab(any(consonant)) then
+               vir := joined := pic := &null
+            else
+               break
+            }
+         }
+      e := &pos
+      }
+   return \e
+end

@@ -1,0 +1,32 @@
+#
+# The unicode package in a Unicon built without --enable-unicode: every
+# entry point stops the program with the same message.  Each one is
+# called in a run of its own, since the first call ends the program.
+#
+import unicode
+
+procedure main(a)
+   local i
+   if i := integer(a[1]) then {
+      writes(&errout, i, ": ")
+      case i of {
+         1: language("es")
+         2: language("xx")
+         3: languages()
+         4: German()
+         5: letters()
+         6: ucset(65, 90)
+         7: emoji()
+         8: emoji("none")
+         9: emoji_groups()
+         10: number("123")
+         11: strip("abc", 'b')
+         12: glen("abc")
+         13: graphemes("abc")
+         14: "abc" ? grapheme()
+         }
+      write(&errout, "no message")
+      }
+   else every i := 1 to 14 do
+      system(&progname || " " || i)
+end

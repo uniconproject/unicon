@@ -2,7 +2,7 @@ BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-.PHONY: all clean deps
+.PHONY: all clean deps ucd
 
 UFILES=gui.u file_dlg.u db.u \
  address.u base64handler.u basicclasscoding.u class.u classcoding.u \
@@ -21,7 +21,7 @@ UFILES=gui.u file_dlg.u db.u \
  notification.u md5.u crypto.u httprequest.u httpresponse.u exception.u \
  thread.u matrix_util.u struct.u db_util.u database.u addressdb.u \
  union.u pdb_util.u propertydb.u property.u utf8.u unittest.u jsonrpc.u logger.u \
- yaml.u
+ yaml.u unicode.u
 
 # COPYINS are library files copied in from other directories for
 # organizational purposes. Inspired by ipl/lib.  They have to be
@@ -39,6 +39,26 @@ yaml.u: yaml.icn json.u
 
 utf8.u: utf8.icn classobject.u
 	$(UNICON) $(UFLAGS) -c $<
+
+unicode.u: unicode.icn ucd.icn
+	$(UNICON) $(UFLAGS) -c $<
+
+# ucd.icn holds the character classes of the unicode package, from the
+# Unicode Character Database.  "make ucd" writes it again from
+# UnicodeData.txt and emoji-test.txt, and replaces it only when mkucd
+# succeeds.
+UCDFILE ?= $(srcdir)/../../doc/utr/utf8/UnicodeData.txt
+UCDVERSION ?= 13.0
+EMOJIFILE ?= $(srcdir)/../../doc/utr/utf8/emoji-test.txt
+EMOJIVERSION ?= 18.0
+
+ucd: mkucd
+	./mkucd $(UCDFILE) $(UCDVERSION) $(EMOJIFILE) $(EMOJIVERSION) > ucd.new || \
+		{ $(RM) ucd.new; false; }
+	mv ucd.new $(srcdir)/ucd.icn
+
+mkucd: mkucd.icn
+	$(UNICON) -s -o mkucd $<
 
 classobject.u: classobject.icn errorsystem.u
 	$(UNICON) $(UFLAGS) -c $<
@@ -58,7 +78,7 @@ deps:
 deps.out: ;
 
 clean:
-	$(RM) *.u uniclass.dir uniclass.pag uniclass.db
+	$(RM) *.u uniclass.dir uniclass.pag uniclass.db mkucd
 
 tar:
 	tar zcvf guifiles.tgz gui.icn makefile *.icn

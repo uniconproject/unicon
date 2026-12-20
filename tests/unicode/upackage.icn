@@ -1,0 +1,221 @@
+#
+# The unicode package: language objects, number(), strip() and
+# grapheme scanning.
+#
+import unicode
+
+procedure main()
+   local code, L, s, w, n, g
+
+   every code := languages() do {
+      L := language(code)
+      write(L.code, " ", L.name, " ", type(L.letters), " ",
+            if L === language(code) then "same" else "new")
+      }
+   write(image(language("xx")) | "language xx fails")
+
+   # Arabic and Farsi
+   write(language("ar").strip("مَرْحَبًا", language("ar").harakat))
+   write(language("ar").strip("مَرْحَبًا"))
+   write(language("ar").number("١٤٠٣") + 1)
+   write(language("fa").number("۱۴۰۳"))
+   write(language("ar").number("۱۴۰۳") | "Farsi digits are not Arabic digits")
+   "پدر و پسر چای خوردند" ?
+      while tab(upto(language("fa").letters -- language("ar").letters)) do
+         writes(move(1))
+   write()
+
+   # Hebrew
+   every write(language("he").words("בית־הספר שלום"))
+   write(language("he").strip("שָׁלוֹם", language("he").niqqud))
+
+   # Hindi, Greek, Russian
+   every write(language("hi").words("नमस्ते। आप कैसे हैं?"))
+   write(language("hi").number("२०२६"))
+   every writes(language("el").words("Καλημέρα κόσμε"), " ")
+   write()
+   n := 0
+   "Привет, мир" ? every upto(language("ru").vowels) do n +:= 1
+   write(n)
+
+   # Chinese, Japanese, Korean
+   every write(language("zh").words("你好，世界！"))
+   "日本語を勉強します" ? while not pos(0) do
+      write(tab(many(language("ja").kanji)), " kanji") |
+         write(tab(many(language("ja").hiragana)), " hiragana")
+   write(language("ko").number("２０２６"), " ", *language("ko").syllables)
+
+   # Case, one for one
+   every code := languages() do {
+      L := language(code)
+      if *L.umap ~= *L.lmap then write(code, ": case strings differ")
+      if type(L.ucase | L.lcase) ~== "cset" then write(code, ": not csets")
+      }
+   write(*language("en").ucase, " ", *language("el").lcase, " ",
+         *language("ar").ucase, " ", language("ru").upper("ёлка"))
+   write(language("tr").upper("istanbul ılık"), " ",
+         language("tr").lower("İSTANBUL ILIK"))
+   write(language("en").upper("istanbul"))
+   write(language("el").upper("καλημέρα κόσμος"), " ",
+         language("el").lower("ΚΟΣΜΟΣ"))
+   write(language("ru").upper("привет"), " ", language("uk").upper("їжак ґанок"))
+   write(language("es").upper("año niño"), " ", language("fr").upper("être çà"),
+         " ", language("de").upper("Straße über"))
+   write(language("ar").upper("مرحبا"))
+
+   # Urdu, Ukrainian, Bengali, Tamil, Thai
+   "ٹھیک ہے" ? while tab(upto(language("ur").letters -- language("fa").letters)) do
+      writes(move(1))
+   write()
+   write(language("ur").number("۲۰۲۶"))
+   n := 0
+   "Слава Україні" ? every upto(language("uk").vowels) do n +:= 1
+   write(n)
+   every write(language("bn").words("আমি বাংলায় গান গাই"))
+   write(language("bn").number("২০২৬"), " ", glen("ক্ষ"), " ", glen("আমি"))
+   every write(language("ta").words("வணக்கம் உலகம்"))
+   write(language("ta").number("௨௦௨௬"))
+   every write(language("th").words("สวัสดีครับ ประเทศไทย"))
+   write(language("th").number("๒๕๖๙"), " ", glen("ทำ"), " ", glen("สวัสดี"))
+
+   # Symbols
+   s := "I ❤ Unicon 😀 ≥ 5 € and 2 + 2 = 4 ©"
+   s ? while tab(upto(emoji())) do writes(move(1), " ")
+   write()
+   "🍕 and 🐱 and 😂 and 🚀" ?
+      while tab(upto(emoji("smileys") ++ emoji("animals"))) do
+         writes(move(1), " ")
+   write()
+   every g := emoji_groups() do
+      writes(g, "=", *emoji(g), " ")
+   write()
+   write(*emoji(), " ", image(emoji("none")) | "emoji none fails", " ",
+         *(emoji() ** emoji("component")))
+   s ? while tab(upto(math())) do writes(move(1), " ")
+   write()
+   s ? while tab(upto(currency())) do writes(move(1), " ")
+   write()
+   n := 0
+   s ? every upto(symbols()) do n +:= 1
+   write(n)
+
+   # Across scripts
+   write(number("2026"), " ", number("٢٠٢٦"), " ", number("２０２６"))
+   write(number("1٢") | "mixed digits fail")
+   write(number("") | "empty fails")
+   write(strip("a1b2c3", digits()))
+   write(*(letters() ** 'aé'), " ", *(marks() ** language("ar").harakat))
+   write(*ucset(16r41, 16r5A, 16r61, 16r7A))
+
+   # Graphemes
+   s := "مَرْحَبًا"
+   s ? while writes(grapheme(), "|")
+   write(" ", *s, " ", glen(s))
+   every writes(graphemes("नमस्ते"), "|")
+   write()
+   write(glen("e" || uchar(16r301)), " ", glen("\r\nx"), " ",
+         glen("👨‍👩‍👧"), " ", glen("🇯🇴🇺🇸"), " ", glen("👍🏽"))
+   write(glen(uchar(16r1100) || uchar(16r1161) || uchar(16r11A8)), " ",
+         glen("한국어"))
+   # grapheme() is reversible
+   "e" || uchar(16r301) || "x" ? {
+      (grapheme() & ="z") | write(&pos)
+      }
+
+   # A zero width joiner joins two emoji and nothing else
+   write(glen("x" || uchar(16r200D) || "a"), " ",
+         glen("ه" || uchar(16r200D) || " x"), " ",
+         glen("👨" || uchar(16r200D) || uchar(16r200D) || "👩"), " ",
+         glen("👩‍❤️‍👨"), " ", glen("\n" || uchar(16r301)))
+   # virama and ZWJ make a conjunct, virama and ZWNJ do not
+   write(glen("क्" || uchar(16r200D) || "ष"), " ",
+         glen("क्" || uchar(16r200C) || "ष"))
+   # the flag of England: a black flag, five tag letters and a cancel tag
+   s := uchar(16r1F3F4)
+   every s ||:= uchar(16rE0000 + ord(!"gbeng"))
+   s ||:= uchar(16rE007F)
+   write(*s, " ", glen(s), " ", glen(s || "🇯🇴"))
+
+   # Malformed UTF-8: each bad byte is one cluster
+   write(glen(unicode("a\xff\xfeb")), " ", glen("a\xc3"), " ",
+         glen("e\xcc"), " ", image(bytes(graphemes(unicode("\xe2\x82")))))
+   write(number(unicode("1\xff")) | "a bad byte is not a digit")
+   write(language("ar").number(unicode("١\xff")) | "nor an Arabic digit")
+   write(number(2026) + language("en").number(1), " ",
+         number(12.5) | "a real is not digits", " ",
+         number("-5") | "nor is a sign")
+
+   # Untagged UTF-8 is read as text, and the results are tagged
+   s := bytes("مَرْحَبًا يا عالم")
+   n := 0
+   every w := language("ar").words(s) do n +:= *w
+   write(*s, " ", n, " ", *language("ar").strip(s), " ", glen(s), " ",
+         language("ar").number(bytes("١٤٠٣")), " ", number(bytes("٢٠٢٦")))
+   write(language("tr").upper(bytes("ılık")), " ",
+         *language("tr").lower(bytes("İIŞ")), " ",
+         strip(bytes("café olé"), 'é'), " ", *strip(bytes("añb"), 'b'))
+   every writes(*graphemes(bytes("é" || uchar(16r301) || "x")), " ")
+   write()
+
+   # Every letter of a cased language has a case
+   every code := languages() do {
+      L := language(code)
+      if *L.ucase > 0 & *(L.letters -- L.ucase -- L.lcase) > 0 then
+         write(code, ": letters without case")
+      if *(L.punct -- punct()) > 0 then
+         write(code, ": punct that is not punctuation")
+      }
+   write(any(language("de").lcase, "ß"), " ", *language("de").lcase, " ",
+         *(language("el").lcase ** 'ΐΰ'), " ",
+         any(language("de").ucase, "ß") | "ß is not upper case")
+   L := German()
+   write(*L.ucase, " ", *L.lcase, " ", L.upper("über"), " ",
+         *Greek().lcase, " ", *Arabic().lcase)
+
+   # Joiners and tatweel inside a word
+   every writes("[", language("fa").words("می‌خواهم کتاب‌ها"), "]")
+   every writes("[", language("ar").words("مـــرحبا بكم"), "]")
+   every writes("[", language("hi").words("क्‍ष क्‌ष"), "]")
+   write()
+   write(*language("fa").strip("کتاب‌ها مـــن", language("fa").joiners), " ",
+         *language("en").joiners)
+   every writes("[", language("ur").words("ۂ ۓ کیجئے"), "]")
+   every writes("[", language("fa").words("خانۀ من"), "]")
+   write(" ", *(language("ur").letters -- language("fa").letters), " ",
+         *(language("fa").letters -- language("ar").letters))
+
+   # CJK: iteration mark and zero in words, only punctuation in punct
+   every writes("[", language("ja").words("人々、時々。〇〆"), "]")
+   write(" ", any(language("zh").punct, "、" | "！" | "」"), " ",
+         any(language("zh").punct, "　" | "＄" | "＋" | "々" | "〇" | "～") |
+            "not punct")
+   write(*(language("ko").punct ** language("ko").letters))
+
+   # Arabic script punctuation
+   n := 0
+   "«سلام»؞ ؍ ؉ ؊" ? every upto(language("fa").punct) do n +:= 1
+   write(n, " ", *(language("ar").punct -- language("en").punct))
+
+   same()
+end
+
+#
+# Threads that ask for one language at the same time get one object.
+#
+procedure same()
+   local code, T, L, t, n
+   n := 0
+$ifdef _CONCURRENT
+   every code := languages() do {
+      T := []
+      every 1 to 6 do put(T, thread language(code))
+      L := []
+      every t := !T do {
+         wait(t)
+         put(L, @t)
+         }
+      if L[1] ~=== !L then n +:= 1
+      }
+$endif
+   write(n, " languages made twice")
+end

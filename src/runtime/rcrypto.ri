@@ -670,6 +670,9 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
 #define E_CryptoVerify   1315
 #define E_CryptoState    1316
 #define E_CryptoLoad     1317
+#define E_CryptoRand     1318
+#define E_CryptoSeed     1319
+#define E_CryptoBack     1328
 
 #define CRYPTO_DEF_MD     "sha256"
 #define CRYPTO_DEF_CIPHER "aes-256-gcm"
@@ -1077,6 +1080,21 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
     */
    char val[128];
 
+   /*
+    * seed= on an op=rand handle, at any time after open() (UTR 32).
+    *  Its other attributes (cipher=, alg=) are set only by open().
+    */
+   if (cf->op == CRYPTO_OP_RAND && strcasecmp(name, "seed") == 0) {
+      if (crypto_rand_seed_str(cf, rawval, vlen) != 0)
+         return E_CryptoSeed;
+      crypto_rand_follow(cf);
+      return 0;
+      }
+   if (cf->op == CRYPTO_OP_RAND && strcasecmp(name, "entropy") == 0)
+      return crypto_rand_entropy(cf, rawval, vlen);
+   if (cf->op == CRYPTO_OP_RAND && strcasecmp(name, "reseed") == 0)
+      return crypto_rand_reseed(cf, rawval, vlen);
+
    if (cf->initialized) return E_CryptoState;
    if (vlen < (word)sizeof(val)) {
       memcpy(val, rawval, vlen);
@@ -1086,12 +1104,22 @@ int crypto_setattr(struct CryptoFile *cf, char *name, char *rawval, word vlen)
       val[0] = '\0';                   /* too long to name anything */
 
    if (strcasecmp(name, "op") == 0) {
+      /*
+       * An op=rand handle's source is fixed when it is opened by name
+       *  (fsys.r sets op=rand there and calls crypto_rand_open()), so
+       *  no handle may become one later, and one may not become
+       *  anything else.
+       */
+      if (cf->op == CRYPTO_OP_RAND)
+         return E_CryptoState;
       if      (strcmp(val, "hash")    == 0) cf->op = CRYPTO_OP_HASH;
       else if (strcmp(val, "hmac")    == 0) cf->op = CRYPTO_OP_HMAC;
       else if (strcmp(val, "sign")    == 0) cf->op = CRYPTO_OP_SIGN;
       else if (strcmp(val, "verify")  == 0) cf->op = CRYPTO_OP_VERIFY;
       else if (strcmp(val, "encrypt") == 0) cf->op = CRYPTO_OP_ENCRYPT;
       else if (strcmp(val, "decrypt") == 0) cf->op = CRYPTO_OP_DECRYPT;
+      else if (strcmp(val, "rand") == 0)
+         return E_CryptoState;          /* op=rand only by name */
       else return E_CryptoAttr;
       return 0;
       }
@@ -1434,11 +1462,1965 @@ static void out_deliver(struct CryptoFile *cf, word maxlen,
       }
 }
 
+/*
+ * op=rand sources (cf->rsrc).  The open() target names one:
+ *   "default"          OpenSSL's shared DRBG (RAND_bytes)
+ *   "os"               the OS CSPRNG directly (os_entropy)
+ *   "cpu"/"cpuseed"    this CPU's instructions, raw: "rdrand"/"rdseed"
+ *                      on x86-64, "rndr"/"rndrrs" on AArch64, also
+ *                      accepted by those names (cpu_rng_name())
+ *   "splitmix64"       SplitMix64, seedable
+ *   "rabbit"           the Rabbit stream cipher, seedable
+ *   anything else      an OpenSSL 3 EVP_RAND (ctr-drbg, hash-drbg, ...)
+ */
+#define RAND_SRC_DEFAULT 0
+#define RAND_SRC_OS      1
+#define RAND_SRC_CPU     2              /* RDRAND, RNDR */
+#define RAND_SRC_CPUSEED 3              /* RDSEED, RNDRRS */
+#define RAND_SRC_EVP     4
+#define RAND_SRC_SPLITMIX 5             /* splitmix64: seedable, 64-bit state */
+#define RAND_SRC_CUSTOM  6              /* provider=custom: the program's C */
+#define RAND_SRC_RABBIT  7              /* rabbit: Rabbit, RFC 4503 */
+
+/*
+ * crypto_rand_evp -- instantiate EVP_RAND name into cf->revp.  cipher=
+ *  and alg=, already applied to cf, configure the DRBGs that use them;
+ *  the defaults are AES-256-CTR and SHA256.  Before OpenSSL 3 there is
+ *  no EVP_RAND, so every such name is unknown.  prov, if not NULL,
+ *  names the OpenSSL provider to fetch it from, loading it into
+ *  rand_libctx if OpenSSL's configuration has not activated it.
+ */
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+static OSSL_LIB_CTX *rand_libctx;      /* providers loaded by provider= */
+static int rand_parent(struct CryptoFile *cf, unsigned int bits);
+#host #endif
+
+static int crypto_rand_evp(struct CryptoFile *cf, char *name, char *prov)
+{
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   char propq[sizeof(cf->rprov) + 16];
+   EVP_RAND *rand;
+   EVP_RAND_CTX *ctx;
+   OSSL_PARAM params[4], *p = params;
+   char *cipher = cf->cipher ? (char *)EVP_CIPHER_name(cf->cipher) : NULL;
+   char *digest = cf->md ? (char *)EVP_MD_name(cf->md) : NULL;
+
+   char lprov[sizeof(cf->rprov)];
+   int i;
+
+   /*
+    * With no provider named, prefer OpenSSL's default provider (a
+    *  FIPS-only setup still resolves), so a provider loaded for another
+    *  handle never takes over.
+    */
+   if (prov != NULL) {                  /* provider names are lower case */
+      for (i = 0; prov[i] && i < (int)sizeof(lprov) - 1; i++)
+         lprov[i] = tolower((unsigned char)prov[i]);
+      lprov[i] = '\0';
+      prov = lprov;
+      snprintf(propq, sizeof(propq), "provider=%s", prov);
+      }
+   else
+      strcpy(propq, "?provider=default");
+   rand = EVP_RAND_fetch(NULL, name, propq);
+   if (rand == NULL && prov != NULL) {
+      /*
+       * A provider that openssl.cnf does not activate is loaded on first
+       *  use into rand_libctx, a library context of its own, so that its
+       *  digests and ciphers never serve the rest of the program.  It
+       *  stays loaded; the default provider stays available there.  The
+       *  lock makes a thread that lost the race see the provider another
+       *  thread has just loaded.  prov holds only letters, digits and
+       *  "-_.", so it is a module name in OpenSSL's module directory,
+       *  never a path.
+       */
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      if (rand_libctx == NULL)
+         rand_libctx = OSSL_LIB_CTX_new();
+      if (rand_libctx != NULL) {
+         rand = EVP_RAND_fetch(rand_libctx, name, propq);
+         if (rand == NULL &&
+             OSSL_PROVIDER_try_load(rand_libctx, prov, 1) != NULL)
+            rand = EVP_RAND_fetch(rand_libctx, name, propq);
+         }
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   if (rand == NULL) {
+      ERR_clear_error();
+      return E_CryptoAlg;
+      }
+   if (prov != NULL) {
+      /* OpenSSL ignores a query it cannot parse: check what was fetched. */
+      const char *got = OSSL_PROVIDER_get0_name(EVP_RAND_get0_provider(rand));
+      if (got == NULL || strcasecmp(got, prov) != 0 ||
+          strlen(got) >= sizeof(cf->rprov)) {
+         EVP_RAND_free(rand);
+         return E_CryptoAlg;
+         }
+      strcpy(cf->rprov, got);
+      }
+   {
+   /* cipher= and alg= go only to a generator that has that parameter. */
+   const OSSL_PARAM *set = EVP_RAND_settable_ctx_params(rand);
+   if ((cipher != NULL &&
+        OSSL_PARAM_locate_const(set, OSSL_DRBG_PARAM_CIPHER) == NULL) ||
+       (digest != NULL &&
+        OSSL_PARAM_locate_const(set, OSSL_DRBG_PARAM_DIGEST) == NULL)) {
+      EVP_RAND_free(rand);
+      return E_CryptoState;
+      }
+   }
+   /*
+    * No parent: the OS seeds the DRBG.  With a "seed" source the DRBG's
+    *  parent hands it the source's bytes, which are then its only
+    *  entropy; no DRBG here is stronger than 256 bits.
+    */
+   if (cf->rfrom != NULL &&
+       OSSL_PARAM_locate_const(EVP_RAND_settable_ctx_params(rand),
+                               OSSL_DRBG_PARAM_RESEED_REQUESTS) == NULL) {
+      EVP_RAND_free(rand);
+      return E_CryptoState;             /* only a DRBG takes a source */
+      }
+   if (cf->rfrom != NULL && cf->ronly) {
+      int rc = rand_parent(cf, 256);
+      if (rc != 0) {
+         EVP_RAND_free(rand);
+         return rc;
+         }
+      }
+   ctx = EVP_RAND_CTX_new(rand, cf->rpar);
+   EVP_RAND_free(rand);
+   if (ctx == NULL) {
+      ERR_clear_error();
+      return E_CryptoLoad;
+      }
+
+   if (cipher == NULL && strcasecmp(name, "ctr-drbg") == 0)
+      cipher = "AES-256-CTR";
+   if (digest == NULL && (strcasecmp(name, "hash-drbg") == 0 ||
+                          strcasecmp(name, "hmac-drbg") == 0))
+      digest = "SHA256";
+   if (cipher != NULL)
+      *p++ = OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_CIPHER, cipher, 0);
+   if (digest != NULL)
+      *p++ = OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_DIGEST, digest, 0);
+   if (strcasecmp(name, "hmac-drbg") == 0)
+      *p++ = OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_MAC, "HMAC", 0);
+   *p = OSSL_PARAM_construct_end();
+
+   /* A handle may be shared between threads. */
+   if (!EVP_RAND_enable_locking(ctx) ||
+       !EVP_RAND_instantiate(ctx, 0, 0, NULL, 0, params)) {
+      EVP_RAND_CTX_free(ctx);
+      ERR_clear_error();
+      return E_CryptoAlg;
+      }
+   {
+   unsigned char probe;   /* some providers' RANDs never generate */
+   if (!EVP_RAND_generate(ctx, &probe, 1, 0, 0, NULL, 0)) {
+      EVP_RAND_CTX_free(ctx);
+      ERR_clear_error();
+      return E_CryptoAlg;
+      }
+   }
+   cf->revp = ctx;
+   return 0;
+#host #else
+   return E_CryptoAlg;
+#host #endif
+}
+
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+/*
+ * A custom engine: the program's C functions NAME_next, NAME_seed and
+ *  so on, called directly.  The state is a block of NAME_size() bytes
+ *  that only the engine reads.  Every call holds MTX_RNG_ENGINE, so a
+ *  handle shared between threads stays consistent.
+ */
+struct rng_custom {
+   char name[64];                       /* the target, for r["source"] */
+   void *state;
+   unsigned long long size;
+   void *next, *next32, *real;          /* draws */
+   void *bytes;                         /* reads() in one call */
+   void *skip;                          /* seek() */
+   void *seed, *seedbytes;              /* seeding */
+   void *open, *close;                  /* NAME_open, NAME_close */
+   void *getstate;                      /* NAME_state */
+   int statewide, stateunsigned;        /* its result's size and sign */
+   int opened;                          /* NAME_close is owed */
+   int seedwide;                        /* seed's integer is 64 bits */
+   int seedret, bytesret;               /* they return int, 0 to accept */
+   int bytesargs;                       /* seedbytes takes a length */
+   int bytesnarrow, seednarrow;         /* their size_t is 32 bits */
+   int drawret;                         /* bytes returns int, 0 when done */
+   int skipret;                         /* skip returns int, 0 when moved */
+   int seeded;
+#if WordBits == 32
+   int hashi;                           /* next's high half is waiting */
+   unsigned int hi;
+#endif                                  /* WordBits == 32 */
+   };
+
+/*
+ * rng_custom_isstate -- can t take the engine's state?
+ */
+static int rng_custom_isstate(struct uffi_type *t)
+{
+   return t->kind == UF_POINTER || t->kind == UF_ARRAY;
+}
+
+/*
+ * rng_custom_find -- the C prototype bound to the global procedure
+ *  NAME_suffix, NULL if there is no such global, or a pointer to rng_none
+ *  if the global is not a C function.  A $C procedure binds its function
+ *  on its first call; called with itself as its argument, it returns the
+ *  function.  *rc is set to -1 when that call fails, with &errortext
+ *  set by loadfunc().
+ */
+static struct uffi_sig rng_none;
+
+/*
+ * rng_custom_lname -- is local i of bp named s?  A $C procedure has
+ *  the parameter __a, the local __t and the static __f.
+ */
+static int rng_custom_lname(struct b_proc *bp, int i, char *s)
+{
+   return StrLen(bp->lnames[i]) == (word)strlen(s) &&
+      strncmp(StrLoc(bp->lnames[i]), s, strlen(s)) == 0;
+}
+
+static struct uffi_sig *rng_custom_find(char *name, char *suffix, int *rc)
+{
+   tended struct descrip p, r;
+   struct descrip d;
+   struct b_proc *bp;
+   char buf[96];
+   C_integer i;
+
+   snprintf(buf, sizeof(buf), "%s_%s", name, suffix);
+   StrLoc(d) = buf;
+   StrLen(d) = strlen(buf);
+   for (i = 0; i < n_globals; ++i)
+      if (eq(&d, &gnames[i]))
+         break;
+   if (i >= n_globals)
+      return NULL;
+   if (!is:proc(globals[i]))
+      return &rng_none;
+   p = globals[i];
+   bp = BlkD(p, Proc);
+   if (bp->nparam == -1 && bp->ndynam == 1 && bp->nstatic == 1 &&
+       rng_custom_lname(bp, 0, "__a") && rng_custom_lname(bp, 1, "__t") &&
+       rng_custom_lname(bp, 2, "__f")) {
+      if (calliconproc_into(p, &p, 1, &r) == NULL) {
+         *rc = -1;
+         return NULL;
+         }
+      deref(&r, &r);
+      if (!is:proc(r))
+         return &rng_none;
+      bp = BlkD(r, Proc);
+      }
+   if (bp->ndynam != -1 || bp->lnames[0].dword != 1)
+      return &rng_none;
+   return (struct uffi_sig *)bp->lnames[0].vword.sptr;
+}
+
+/*
+ * rng_custom_bad -- report that NAME_suffix is missing (sig NULL) or is
+ *  not the C function "ret NAME_suffix(params)".
+ */
+static int rng_custom_bad(char *name, char *suffix, struct uffi_sig *sig,
+                          char *ret, char *params)
+{
+   char buf[256];
+
+   if (sig == NULL)
+      snprintf(buf, sizeof(buf), "no C function %s_%s", name, suffix);
+   else
+      snprintf(buf, sizeof(buf), "%s_%s is not %s %s_%s(%s)", name, suffix,
+               ret, name, suffix, params);
+   set_errortext_detail(E_CryptoAlg, buf);
+   return -1;
+}
+
+static int rng_custom_seedint(struct rng_custom *c, unsigned long long v)
+{
+   if (c->seedwide) {
+      if (c->seedret)
+         return ((int (*)(void *, unsigned long long))c->seed)(c->state, v);
+      ((void (*)(void *, unsigned long long))c->seed)(c->state, v);
+      }
+   else {
+      if (c->seedret)
+         return ((int (*)(void *, unsigned int))c->seed)(c->state,
+                                                         (unsigned int)v);
+      ((void (*)(void *, unsigned int))c->seed)(c->state, (unsigned int)v);
+      }
+   return 0;
+}
+
+static int rng_custom_seedstr(struct rng_custom *c, char *s, word n)
+{
+   if (c->bytesargs == 3 && c->seednarrow) {
+      if (c->bytesret)
+         return ((int (*)(void *, char *, unsigned int))c->seedbytes)
+            (c->state, s, (unsigned int)n);
+      ((void (*)(void *, char *, unsigned int))c->seedbytes)
+         (c->state, s, (unsigned int)n);
+      }
+   else if (c->bytesargs == 3) {
+      if (c->bytesret)
+         return ((int (*)(void *, char *, unsigned long long))c->seedbytes)
+            (c->state, s, (unsigned long long)n);
+      ((void (*)(void *, char *, unsigned long long))c->seedbytes)
+         (c->state, s, (unsigned long long)n);
+      }
+   else {
+      if (c->bytesret)
+         return ((int (*)(void *, char *))c->seedbytes)(c->state, s);
+      ((void (*)(void *, char *))c->seedbytes)(c->state, s);
+      }
+   return 0;
+}
+
+/*
+ * rng_custom_fold -- a 64-bit seed from n bytes, for an engine that
+ *  takes only integers.  Eight bytes at a time, little-endian, through
+ *  the splitmix64 output function; the length goes in last.
+ */
+static unsigned long long rng_custom_mix(unsigned long long z)
+{
+   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+   z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+   return z ^ (z >> 31);
+}
+
+static unsigned long long rng_custom_fold(char *s, word n)
+{
+   unsigned long long st = 0, ch;
+   word i, k;
+
+   for (i = 0; i < n; i += 8) {
+      ch = 0;
+      for (k = 0; k < 8 && i + k < n; k++)
+         ch |= (unsigned long long)(unsigned char)s[i + k] << (8 * k);
+      st = rng_custom_mix((st + 0x9E3779B97F4A7C15UL) ^ ch);
+      }
+   return rng_custom_mix((st + 0x9E3779B97F4A7C15UL) ^ (unsigned long long)n);
+}
+
+/*
+ * rng_custom_seed_int, rng_custom_seed_bytes -- seed c; the caller holds
+ *  MTX_RNG_ENGINE.  0, or -1 if the engine refused or takes no seed.
+ *  An engine with only NAME_seedbytes gets an integer as its decimal
+ *  digits, as seed="42" would give it; one with only NAME_seed gets
+ *  bytes folded to 64 bits.
+ */
+static int rng_custom_seed_int(struct rng_custom *c, word v)
+{
+   char buf[32];
+
+   if (c->seed != NULL) {
+      if (rng_custom_seedint(c, (unsigned long long)(long long)v) != 0)
+         return -1;
+      }
+   else if (c->seedbytes != NULL) {
+      snprintf(buf, sizeof(buf), "%lld", (long long)v);
+      if (rng_custom_seedstr(c, buf, strlen(buf)) != 0)
+         return -1;
+      }
+   else
+      return -1;
+   c->seeded = 1;
+#if WordBits == 32
+   c->hashi = 0;                        /* the next word is the new seed's */
+#endif                                  /* WordBits == 32 */
+   return 0;
+}
+
+static int rng_custom_seed_bytes(struct rng_custom *c, char *s, word n)
+{
+   char *z;
+   int rc;
+
+   if (c->seedbytes != NULL) {
+      if (c->bytesargs == 2) {        /* a C string: no NUL inside */
+         if (memchr(s, '\0', n) != NULL || (z = malloc(n + 1)) == NULL)
+            return -1;
+         memcpy(z, s, n);
+         z[n] = '\0';
+         rc = rng_custom_seedstr(c, z, n);
+         free(z);
+         }
+      else
+         rc = rng_custom_seedstr(c, s, n);
+      if (rc != 0)
+         return -1;
+      }
+   else if (c->seed != NULL) {
+      if (rng_custom_seedint(c, rng_custom_fold(s, n)) != 0)
+         return -1;
+      }
+   else
+      return -1;
+   c->seeded = 1;
+#if WordBits == 32
+   c->hashi = 0;                        /* the next word is the new seed's */
+#endif                                  /* WordBits == 32 */
+   return 0;
+}
+
+/*
+ * rng_custom_ready -- seed c from the OS before its first draw if the
+ *  program gave no seed.  An engine without a seed function takes none.
+ *  The caller holds MTX_RNG_ENGINE.
+ */
+static int rng_custom_ready(struct rng_custom *c)
+{
+   unsigned char b[32];
+
+   if (c->seeded)
+      return 0;
+   if (c->seed == NULL && c->seedbytes == NULL) {
+      c->seeded = 1;                    /* an engine that takes no seed */
+      return 0;
+      }
+   if (os_entropy(b, sizeof(b)) != 0)
+      return E_CryptoRand;
+   if (c->seed != NULL) {
+      unsigned long long v;
+      memcpy(&v, b, sizeof(v));
+      if (rng_custom_seedint(c, v) != 0)
+         return E_CryptoSeed;
+      }
+   else if (c->bytesargs == 3) {
+      if (rng_custom_seedstr(c, (char *)b, sizeof(b)) != 0)
+         return E_CryptoSeed;
+      }
+   else {                               /* a C string: hex digits */
+      char hex[2 * sizeof(b) + 1];
+      int i;
+      for (i = 0; i < (int)sizeof(b); i++)
+         snprintf(hex + 2 * i, 3, "%02x", b[i]);
+      if (rng_custom_seedstr(c, hex, 2 * sizeof(b)) != 0)
+         return E_CryptoSeed;
+      }
+   c->seeded = 1;
+#if WordBits == 32
+   c->hashi = 0;                        /* the next word is the new seed's */
+#endif                                  /* WordBits == 32 */
+   return 0;
+}
+
+/*
+ * rng_custom_take -- c's next word; the caller holds MTX_RNG_ENGINE.
+ */
+static uword rng_custom_take(struct rng_custom *c)
+{
+   unsigned long long w;
+
+#if WordBits == 32
+   /*
+    * A 64-bit result gives two words, low half first, so the engine's
+    *  bytes are the same as on a 64-bit build.
+    */
+   if (c->next != NULL && c->hashi) {
+      w = c->hi;
+      c->hashi = 0;
+      }
+   else if (c->next != NULL) {
+      w = ((unsigned long long (*)(void *))c->next)(c->state);
+      c->hi = (unsigned int)(w >> 32);
+      c->hashi = 1;
+      }
+#else                                   /* WordBits == 32 */
+   if (c->next != NULL)
+      w = ((unsigned long long (*)(void *))c->next)(c->state);
+#endif                                  /* WordBits == 32 */
+   else {
+      w = ((unsigned int (*)(void *))c->next32)(c->state);
+#if WordBits == 64
+      w |= (unsigned long long)((unsigned int (*)(void *))c->next32)(c->state)
+         << 32;
+#endif                                  /* WordBits == 64 */
+      }
+   return (uword)w;
+}
+
+/*
+ * rng_custom_words -- c's next n words, drawn together so that another
+ *  thread's draws do not come between them.
+ */
+static int rng_custom_words(struct rng_custom *c, uword *wp, int n)
+{
+   int rc;
+
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if ((rc = rng_custom_ready(c)) == 0)
+      while (n-- > 0)
+         *wp++ = rng_custom_take(c);
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return rc;
+}
+
+/*
+ * rng_custom_bytes -- n bytes from c's NAME_bytes, in one call.  A word
+ *  half waiting on a 32-bit build is dropped, as a 64-bit build has none.
+ */
+static int rng_custom_bytes(struct rng_custom *c, unsigned char *p, word n)
+{
+   int rc;
+
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if ((rc = rng_custom_ready(c)) == 0) {
+#if WordBits == 32
+      c->hashi = 0;
+#endif                                  /* WordBits == 32 */
+      if (c->bytesnarrow && c->drawret)
+         rc = ((int (*)(void *, unsigned char *, unsigned int))c->bytes)
+            (c->state, p, (unsigned int)n) == 0 ? 0 : E_CryptoRand;
+      else if (c->bytesnarrow)
+         ((void (*)(void *, unsigned char *, unsigned int))c->bytes)
+            (c->state, p, (unsigned int)n);
+      else if (c->drawret)
+         rc = ((int (*)(void *, unsigned char *, unsigned long long))c->bytes)
+            (c->state, p, (unsigned long long)n) == 0 ? 0 : E_CryptoRand;
+      else
+         ((void (*)(void *, unsigned char *, unsigned long long))c->bytes)
+            (c->state, p, (unsigned long long)n);
+      }
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return rc;
+}
+
+/*
+ * rng_custom_skip -- move c's stream n bytes with its NAME_skip.  A
+ *  refusal is E_CryptoBack for a move back, E_CryptoRand forward.
+ */
+static int rng_custom_skip(struct rng_custom *c, word n)
+{
+   int rc;
+
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if ((rc = rng_custom_ready(c)) == 0) {
+#if WordBits == 32
+      c->hashi = 0;
+#endif                                  /* WordBits == 32 */
+      if (c->skipret) {
+         if (((int (*)(void *, long long))c->skip)(c->state, (long long)n) != 0)
+            rc = n < 0 ? E_CryptoBack : E_CryptoRand;
+         }
+      else
+         ((void (*)(void *, long long))c->skip)(c->state, (long long)n);
+      }
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return rc;
+}
+
+/*
+ * rng_custom_state -- 1 and c's state, from its NAME_state, in *vp, or
+ *  0 if the engine has not been seeded and cannot be, or the value does
+ *  not fit a word.  A 64-bit value reads as a signed word, as
+ *  splitmix64's state does.
+ */
+static int rng_custom_state(struct rng_custom *c, word *vp)
+{
+   long long v = 0;
+   int ok;
+
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if ((ok = rng_custom_ready(c) == 0)) {
+      if (c->statewide)
+         v = (long long)((unsigned long long (*)(void *))c->getstate)
+            (c->state);
+      else if (c->stateunsigned)
+         v = ((unsigned int (*)(void *))c->getstate)(c->state);
+      else
+         v = ((int (*)(void *))c->getstate)(c->state);
+      }
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+#if WordBits == 32
+   if (v < MinLong || v > MaxLong)
+      ok = 0;
+#endif                                  /* WordBits == 32 */
+   if (ok)
+      *vp = (word)v;
+   return ok;
+}
+
+/*
+ * rng_custom_open -- find the engine NAME's functions in the program.
+ *  "pkg::NAME" looks in package pkg.  0, or -1 with &errortext set.
+ */
+static int rng_custom_open(struct CryptoFile *cf, char *target)
+{
+   struct rng_custom *c;
+   struct uffi_sig *sig;
+   char name[64], *p, *q;
+   int rc = 0;
+
+   if (strlen(target) >= sizeof(name)) {
+      set_errortext(E_CryptoAlg);
+      return -1;
+      }
+   for (p = target, q = name; *p; p++) {        /* "pkg::name": pkg__name */
+      if (p[0] == ':' && p[1] == ':' && p > target && p[2] != '\0') {
+         *q++ = '_'; *q++ = '_'; p++;
+         }
+      else if (isalnum((unsigned char)*p) || *p == '_')
+         *q++ = *p;
+      else {
+         set_errortext(E_CryptoAlg);
+         return -1;
+         }
+      }
+   *q = '\0';
+   if (isdigit((unsigned char)name[0])) {
+      set_errortext(E_CryptoAlg);
+      return -1;
+      }
+
+   c = calloc(1, sizeof(*c));
+   if (c == NULL) {
+      set_errortext(E_CryptoLoad);
+      return -1;
+      }
+   cf->rcust = c;                       /* freed with cf */
+   strcpy(c->name, target);
+
+#define RNG_FIND(var, suffix) \
+   sig = rng_custom_find(name, suffix, &rc); \
+   if (rc != 0) return -1; \
+   var = sig
+
+   {
+   struct uffi_sig *nx, *n32, *rl, *sz, *sd, *sb, *by, *sk, *op, *cl, *gs;
+
+   RNG_FIND(nx, "next");
+   RNG_FIND(n32, "next32");
+   RNG_FIND(rl, "real");
+   RNG_FIND(sz, "size");
+   RNG_FIND(sd, "seed");
+   RNG_FIND(sb, "seedbytes");
+   RNG_FIND(by, "bytes");
+   RNG_FIND(sk, "skip");
+   RNG_FIND(op, "open");
+   RNG_FIND(cl, "close");
+   RNG_FIND(gs, "state");
+
+   if (nx == NULL && n32 == NULL)
+      return rng_custom_bad(name, "next", NULL, NULL, NULL);
+   if (nx != NULL) {
+      if (nx->ret.kind != UF_INT || nx->ret.size != 8 || nx->nargs != 1 ||
+          nx->variadic || !rng_custom_isstate(&nx->args[0]))
+         return rng_custom_bad(name, "next", nx, "uint64_t", "void *");
+      c->next = nx->fn;
+      }
+   else {
+      if (n32->ret.kind != UF_INT || n32->ret.size != 4 || n32->nargs != 1 ||
+          n32->variadic || !rng_custom_isstate(&n32->args[0]))
+         return rng_custom_bad(name, "next32", n32, "uint32_t", "void *");
+      c->next32 = n32->fn;
+      }
+   if (rl != NULL) {
+      if (rl->ret.kind != UF_REAL || rl->ret.size != 8 || rl->nargs != 1 ||
+          rl->variadic || !rng_custom_isstate(&rl->args[0]))
+         return rng_custom_bad(name, "real", rl, "double", "void *");
+      c->real = rl->fn;
+      }
+   if (by != NULL) {
+      if ((by->ret.kind != UF_VOID &&
+           (by->ret.kind != UF_INT || by->ret.size != 4)) ||
+          by->nargs != 3 || by->variadic ||
+          !rng_custom_isstate(&by->args[0]) ||
+          (by->args[1].kind != UF_STRING && !rng_custom_isstate(&by->args[1])) ||
+          by->args[2].kind != UF_INT ||
+          (by->args[2].size != 8 && by->args[2].size != 4))
+         return rng_custom_bad(name, "bytes", by, "void",
+                               "void *, char *, size_t");
+      c->bytes = by->fn;
+      c->bytesnarrow = by->args[2].size == 4;
+      c->drawret = by->ret.kind == UF_INT;
+      }
+   if (sk != NULL) {
+      if ((sk->ret.kind != UF_VOID &&
+           (sk->ret.kind != UF_INT || sk->ret.size != 4)) ||
+          sk->nargs != 2 || sk->variadic ||
+          !rng_custom_isstate(&sk->args[0]) ||
+          sk->args[1].kind != UF_INT || sk->args[1].size != 8)
+         return rng_custom_bad(name, "skip", sk, "int", "void *, int64_t");
+      c->skip = sk->fn;
+      c->skipret = sk->ret.kind == UF_INT;
+      }
+   if (sz == NULL || sz->ret.kind != UF_INT ||
+       (sz->ret.size != 4 && sz->ret.size != 8) || sz->nargs != 0 ||
+       sz->variadic)
+      return rng_custom_bad(name, "size", sz, "size_t", "void");
+   if (op != NULL) {
+      if (op->ret.kind != UF_INT || op->ret.size != 4 || op->nargs != 1 ||
+          op->variadic || !rng_custom_isstate(&op->args[0]))
+         return rng_custom_bad(name, "open", op, "int", "void *");
+      c->open = op->fn;
+      }
+   if (cl != NULL) {
+      if ((cl->ret.kind != UF_VOID &&
+           (cl->ret.kind != UF_INT || cl->ret.size != 4)) ||
+          cl->nargs != 1 || cl->variadic || !rng_custom_isstate(&cl->args[0]))
+         return rng_custom_bad(name, "close", cl, "void", "void *");
+      c->close = cl->fn;
+      }
+   if (gs != NULL) {
+      if (gs->ret.kind != UF_INT || (gs->ret.size != 8 && gs->ret.size != 4) ||
+          gs->nargs != 1 || gs->variadic || !rng_custom_isstate(&gs->args[0]))
+         return rng_custom_bad(name, "state", gs, "int64_t", "void *");
+      c->getstate = gs->fn;
+      c->statewide = gs->ret.size == 8;
+      c->stateunsigned = gs->ret.isunsigned;
+      }
+   if (sd != NULL) {
+      if ((sd->ret.kind != UF_VOID &&
+           (sd->ret.kind != UF_INT || sd->ret.size != 4)) ||
+          sd->nargs != 2 || sd->variadic ||
+          !rng_custom_isstate(&sd->args[0]) || sd->args[1].kind != UF_INT ||
+          (sd->args[1].size != 8 && sd->args[1].size != 4))
+         return rng_custom_bad(name, "seed", sd, "void", "void *, uint64_t");
+      c->seed = sd->fn;
+      c->seedwide = sd->args[1].size == 8;
+      c->seedret = sd->ret.kind == UF_INT;
+      }
+   if (sb != NULL) {
+      if ((sb->ret.kind != UF_VOID &&
+           (sb->ret.kind != UF_INT || sb->ret.size != 4)) ||
+          (sb->nargs != 2 && sb->nargs != 3) || sb->variadic ||
+          !rng_custom_isstate(&sb->args[0]) ||
+          (sb->args[1].kind != UF_STRING && !rng_custom_isstate(&sb->args[1])) ||
+          (sb->nargs == 3 && (sb->args[2].kind != UF_INT ||
+                              (sb->args[2].size != 8 &&
+                               sb->args[2].size != 4))))
+         return rng_custom_bad(name, "seedbytes", sb, "void",
+                               "void *, const char *, size_t");
+      c->seedbytes = sb->fn;
+      c->bytesargs = sb->nargs;
+      c->seednarrow = sb->nargs == 3 && sb->args[2].size == 4;
+      c->bytesret = sb->ret.kind == UF_INT;
+      }
+
+   if (sz->ret.size == 8)
+      c->size = ((unsigned long long (*)(void))sz->fn)();
+   else
+      c->size = ((unsigned int (*)(void))sz->fn)();
+   }
+#undef RNG_FIND
+
+   if (c->size == 0 || c->size > ((unsigned long long)1 << 30)) {
+      char buf[128];
+      snprintf(buf, sizeof(buf), "%s_size() gave %llu bytes", name, c->size);
+      set_errortext_detail(E_CryptoAlg, buf);
+      return -1;
+      }
+   if ((c->state = calloc(1, (size_t)c->size)) == NULL) {
+      set_errortext(E_CryptoLoad);
+      return -1;
+      }
+   if (c->open != NULL) {
+      /*
+       * A result other than 0 fails open(): with &errno when the
+       *  function left errno set, as a failed system call does.
+       */
+      int r, e;
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      errno = 0;
+      r = ((int (*)(void *))c->open)(c->state);
+      e = errno;
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      if (r != 0) {
+         char buf[128];
+         if (e != 0) {
+            set_syserrortext(e);
+            return -1;
+            }
+         snprintf(buf, sizeof(buf), "%s_open() gave %d", name, r);
+         set_errortext_detail(E_CryptoRand, buf);
+         return -1;
+         }
+      }
+   c->opened = 1;
+   return 0;
+}
+
+static void rng_custom_free(struct rng_custom *c)
+{
+   if (c == NULL)
+      return;
+   if (c->opened && c->close != NULL) {
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      ((void (*)(void *))c->close)(c->state);
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   if (c->state != NULL) {
+      OPENSSL_cleanse(c->state, (size_t)c->size);
+      free(c->state);
+      }
+   free(c);
+}
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+
+/*
+ * Engines.  Any op=rand handle can drive ?x once it is assigned to
+ *  &random (see rng_assign() in rmisc.r).  The runtime reaches it only
+ *  through the functions below.
+ */
+
+#if WordBits == 64
+#define SPLITMIX_GAMMA 0x9E3779B97F4A7C15UL
+
+/*
+ * splitmix_mix -- SplitMix64's output function (Steele, Lea & Flood,
+ *  OOPSLA 2014).
+ */
+static uword splitmix_mix(uword z)
+{
+   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+   z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+   return z ^ (z >> 31);
+}
+#endif                                  /* WordBits == 64 */
+
+/*
+ * Rabbit, the stream cipher of RFC 4503, as the seedable source
+ *  "rabbit".  The keystream is the engine's output, byte for byte in
+ *  the order of the RFC.  master is the state after key setup, start
+ *  the state after IV setup, where the keystream begins, and work the
+ *  state that produced block; pos is the keystream offset of the next
+ *  byte, so block holds bytes 16 * (pos / 16) on when pos % 16 != 0.
+ *  MTX_RNG_ENGINE guards all of it.
+ */
+struct rabbit_ctx {
+   uint32_t x[8], c[8], carry;
+   };
+
+struct rng_rabbit {
+   struct rabbit_ctx master, start, work;
+   unsigned char block[16];
+   unsigned long long pos;
+   };
+
+#define RotL32(v, n) ((uint32_t)((v) << (n) | (v) >> (32 - (n))))
+
+static uint32_t rabbit_g(uint32_t x)
+{
+   uint32_t a = x & 0xFFFF, b = x >> 16;
+   uint32_t h = ((((a * a) >> 17) + a * b) >> 15) + b * b;
+   return h ^ (uint32_t)(x * x);
+}
+
+static void rabbit_next(struct rabbit_ctx *p)
+{
+   static const uint32_t A[8] = {0x4D34D34D, 0xD34D34D3, 0x34D34D34,
+      0x4D34D34D, 0xD34D34D3, 0x34D34D34, 0x4D34D34D, 0xD34D34D3};
+   uint32_t g[8], old;
+   int i;
+
+   for (i = 0; i < 8; i++) {
+      old = p->c[i];
+      p->c[i] = old + A[i] + p->carry;
+      p->carry = p->c[i] < old;         /* A[i] + carry cannot wrap */
+      }
+   for (i = 0; i < 8; i++)
+      g[i] = rabbit_g(p->x[i] + p->c[i]);
+   p->x[0] = g[0] + RotL32(g[7], 16) + RotL32(g[6], 16);
+   p->x[1] = g[1] + RotL32(g[0], 8) + g[7];
+   p->x[2] = g[2] + RotL32(g[1], 16) + RotL32(g[0], 16);
+   p->x[3] = g[3] + RotL32(g[2], 8) + g[1];
+   p->x[4] = g[4] + RotL32(g[3], 16) + RotL32(g[2], 16);
+   p->x[5] = g[5] + RotL32(g[4], 8) + g[3];
+   p->x[6] = g[6] + RotL32(g[5], 16) + RotL32(g[4], 16);
+   p->x[7] = g[7] + RotL32(g[6], 8) + g[5];
+}
+
+static uint32_t rabbit_le32(unsigned char *b)
+{
+   return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 |
+          (uint32_t)b[3] << 24;
+}
+
+/*
+ * rabbit_block -- step work and store the next 16 keystream bytes.
+ */
+static void rabbit_block(struct rabbit_ctx *p, unsigned char *out)
+{
+   uint32_t s[4];
+   int i;
+
+   rabbit_next(p);
+   s[0] = p->x[0] ^ p->x[5] >> 16 ^ p->x[3] << 16;
+   s[1] = p->x[2] ^ p->x[7] >> 16 ^ p->x[5] << 16;
+   s[2] = p->x[4] ^ p->x[1] >> 16 ^ p->x[7] << 16;
+   s[3] = p->x[6] ^ p->x[3] >> 16 ^ p->x[1] << 16;
+   for (i = 0; i < 16; i++)
+      out[i] = (unsigned char)(s[i / 4] >> 8 * (i % 4));
+}
+
+static void rabbit_key(struct rng_rabbit *r, unsigned char *key)
+{
+   uint32_t k0 = rabbit_le32(key), k1 = rabbit_le32(key + 4),
+            k2 = rabbit_le32(key + 8), k3 = rabbit_le32(key + 12);
+   struct rabbit_ctx *m = &r->master;
+   int i;
+
+   m->x[0] = k0; m->x[2] = k1; m->x[4] = k2; m->x[6] = k3;
+   m->x[1] = k3 << 16 | k2 >> 16; m->x[3] = k0 << 16 | k3 >> 16;
+   m->x[5] = k1 << 16 | k0 >> 16; m->x[7] = k2 << 16 | k1 >> 16;
+   m->c[0] = RotL32(k2, 16); m->c[2] = RotL32(k3, 16);
+   m->c[4] = RotL32(k0, 16); m->c[6] = RotL32(k1, 16);
+   m->c[1] = (k0 & 0xFFFF0000) | (k1 & 0xFFFF);
+   m->c[3] = (k1 & 0xFFFF0000) | (k2 & 0xFFFF);
+   m->c[5] = (k2 & 0xFFFF0000) | (k3 & 0xFFFF);
+   m->c[7] = (k3 & 0xFFFF0000) | (k0 & 0xFFFF);
+   m->carry = 0;
+   for (i = 0; i < 4; i++)
+      rabbit_next(m);
+   for (i = 0; i < 8; i++)
+      m->c[i] ^= m->x[(i + 4) & 7];
+}
+
+/*
+ * rabbit_iv -- start the keystream over under the current key.
+ */
+static void rabbit_iv(struct rng_rabbit *r, unsigned char *iv)
+{
+   uint32_t i0 = rabbit_le32(iv), i2 = rabbit_le32(iv + 4);
+   uint32_t v[4];
+   int i;
+
+   v[0] = i0;
+   v[1] = i0 >> 16 | (i2 & 0xFFFF0000);
+   v[2] = i2;
+   v[3] = i2 << 16 | (i0 & 0xFFFF);
+   r->start = r->master;
+   for (i = 0; i < 8; i++)
+      r->start.c[i] ^= v[i & 3];
+   for (i = 0; i < 4; i++)
+      rabbit_next(&r->start);
+   r->work = r->start;
+   r->pos = 0;
+}
+
+/*
+ * rabbit_seek -- move the keystream to offset t.  Moving back starts
+ *  again from the IV.
+ */
+static void rabbit_seek(struct rng_rabbit *r, unsigned long long t)
+{
+   unsigned long long have = r->pos / 16 + (r->pos % 16 != 0);
+   unsigned long long need = t / 16 + (t % 16 != 0);
+
+   if (need < have) {
+      r->work = r->start;
+      have = 0;
+      }
+   if (need > have) {
+      for (; have + 1 < need; have++)
+         rabbit_next(&r->work);
+      rabbit_block(&r->work, r->block);
+      }
+   r->pos = t;
+}
+
+static void rabbit_fill(struct rng_rabbit *r, unsigned char *p, word n)
+{
+   int k;
+
+   while (n > 0) {
+      k = (int)(r->pos % 16);
+      if (k == 0)
+         rabbit_block(&r->work, r->block);
+      for (; k < 16 && n > 0; k++, n--, r->pos++)
+         *p++ = r->block[k];
+      }
+}
+
+static int rabbit_hex(int h)
+{
+   if (h >= '0' && h <= '9') return h - '0';
+   if (h >= 'a' && h <= 'f') return h - 'a' + 10;
+   if (h >= 'A' && h <= 'F') return h - 'A' + 10;
+   return -1;
+}
+
+/*
+ * rabbit_seed_hex -- a string of 48 hex digits is a key and an IV, one
+ *  of 16 digits a new IV under the current key.  0 if s was one of
+ *  them, -1 if not.
+ */
+static int rabbit_seed_hex(struct rng_rabbit *r, char *s, word n)
+{
+   unsigned char b[24];
+   word i;
+   int hi, lo;
+
+   if (n != 48 && n != 16)
+      return -1;
+   for (i = 0; i < n / 2; i++) {
+      if ((hi = rabbit_hex((unsigned char)s[2 * i])) < 0 ||
+          (lo = rabbit_hex((unsigned char)s[2 * i + 1])) < 0)
+         return -1;
+      b[i] = (unsigned char)(hi << 4 | lo);
+      }
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if (n == 48) {
+      rabbit_key(r, b);
+      rabbit_iv(r, b + 16);
+      }
+   else
+      rabbit_iv(r, b);
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   OPENSSL_cleanse(b, sizeof(b));
+   return 0;
+}
+
+/*
+ * rabbit_seed_key -- key and IV from 24 bytes.
+ */
+static void rabbit_seed_key(struct rng_rabbit *r, unsigned char *b)
+{
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   rabbit_key(r, b);
+   rabbit_iv(r, b + 16);
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+}
+
+/*
+ * rabbit_seed_int -- an integer's eight bytes, little-endian, twice for
+ *  the key and once for the IV.
+ */
+static void rabbit_seed_int(struct rng_rabbit *r, word v)
+{
+   unsigned char b[24];
+   long long w = (long long)v;
+   int i;
+
+   for (i = 0; i < 24; i++)
+      b[i] = (unsigned char)((unsigned long long)w >> 8 * (i % 8));
+   rabbit_seed_key(r, b);
+}
+
+/*
+ * rabbit_seed_bytes -- key and IV from the first 24 bytes of the
+ *  string's SHA-256 digest.
+ */
+static int rabbit_seed_bytes(struct rng_rabbit *r, char *s, word n)
+{
+   unsigned char md[EVP_MAX_MD_SIZE];
+   unsigned int len = 0;
+
+   if (n < 0 || !EVP_Digest(s, (size_t)n, md, &len, EVP_sha256(), NULL) ||
+       len < 24) {
+      ERR_clear_error();
+      return -1;
+      }
+   rabbit_seed_key(r, md);
+   OPENSSL_cleanse(md, sizeof(md));
+   return 0;
+}
+
+/*
+ * rabbit_open -- a new Rabbit state, keyed from the operating system.
+ */
+static int rabbit_open(struct CryptoFile *cf)
+{
+   struct rng_rabbit *r;
+   unsigned char b[24];
+
+   if (os_entropy(b, sizeof(b)) != 0)
+      return E_CryptoRand;
+   if ((r = calloc(1, sizeof(*r))) == NULL)
+      return E_CryptoRand;
+   rabbit_key(r, b);
+   rabbit_iv(r, b + 16);
+   OPENSSL_cleanse(b, sizeof(b));
+   cf->rrabbit = r;
+   return 0;
+}
+
+/*
+ * crypto_rand_engine -- the CryptoFile behind f if f is an open op=rand
+ *  handle, else E_CryptoState.
+ */
+int crypto_rand_engine(dptr f, struct CryptoFile **cfp)
+{
+   struct b_file *fp;
+
+   if (!is:file(*f))
+      return E_CryptoState;
+   fp = BlkD(*f, File);
+   if (!(fp->status & Fs_Crypto) || fp->fd.cf == NULL ||
+       fp->fd.cf->op != CRYPTO_OP_RAND)
+      return E_CryptoState;
+   *cfp = fp->fd.cf;
+   return 0;
+}
+
+/*
+ * rmix_load, rmix_store -- the splitmix64 state of a handle that other
+ *  threads may share.  Without C11 atomics a word store is not promised
+ *  to be atomic, so the same mutex as crypto_rand_word() guards it.
+ */
+static word rmix_load(struct CryptoFile *cf)
+{
+   word v;
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   v = ATOMIC_LOAD(cf->rmix);
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+   return v;
+}
+
+static void rmix_store(struct CryptoFile *cf, word v)
+{
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   ATOMIC_STORE(cf->rmix, v);
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+}
+
+/*
+ * crypto_rand_word -- the engine's next word.
+ */
+int crypto_rand_word(struct CryptoFile *cf, uword *wp)
+{
+#if WordBits == 64
+   if (cf->rsrc == RAND_SRC_SPLITMIX) {
+      uword z;
+      /*
+       * The step is one addition, so a handle shared between threads
+       *  stays consistent: each draw takes its own state.
+       */
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+      z = (uword)ATOMIC_ADD(cf->rmix, (word)SPLITMIX_GAMMA) + SPLITMIX_GAMMA;
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+      SERIAL_LOCK(MTX_RNG_ENGINE);
+      z = (uword)cf->rmix + SPLITMIX_GAMMA;
+      cf->rmix = (word)z;
+      SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+      *wp = splitmix_mix(z);
+      return 0;
+      }
+#endif                                  /* WordBits == 64 */
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM)
+      return rng_custom_words(cf->rcust, wp, 1);
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   return crypto_rand_fill(cf, (unsigned char *)wp, sizeof(*wp));
+}
+
+/*
+ * crypto_rand_words -- the engine's next n words, which other threads'
+ *  draws do not split.
+ */
+int crypto_rand_words(struct CryptoFile *cf, uword *wp, int n)
+{
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM)
+      return rng_custom_words(cf->rcust, wp, n);
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   if (n == 1)
+      return crypto_rand_word(cf, wp);
+   return crypto_rand_fill(cf, (unsigned char *)wp, n * (word)sizeof(*wp));
+}
+
+/*
+ * crypto_rand_real -- the engine's own real in [0,1) in *dp: 0, -1 if
+ *  the engine makes reals from words, or an error number.
+ */
+int crypto_rand_real(struct CryptoFile *cf, double *dp)
+{
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   struct rng_custom *c = cf->rcust;
+   double r;
+   int rc;
+
+   if (cf->rsrc != RAND_SRC_CUSTOM || c->real == NULL)
+      return -1;
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   if ((rc = rng_custom_ready(c)) != 0) {
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      return rc;
+      }
+   r = ((double (*)(void *))c->real)(c->state);
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   if (!(r >= 0.0 && r < 1.0))
+      return E_CryptoRand;
+   *dp = r;
+   return 0;
+#else                                   /* LoadFunc && HAVE_LIBFFI */
+   return -1;
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+}
+
+/*
+ * crypto_rand_state -- 1 and the state in *vp if the engine's whole
+ *  state is one integer, else 0.
+ */
+int crypto_rand_state(struct CryptoFile *cf, word *vp)
+{
+   if (cf->rsrc == RAND_SRC_SPLITMIX) {
+      *vp = rmix_load(cf);
+      return 1;
+      }
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM &&
+       ((struct rng_custom *)cf->rcust)->getstate != NULL)
+      return rng_custom_state(cf->rcust, vp);
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   return 0;
+}
+
+/*
+ * crypto_rand_seed_int, crypto_rand_seed_bytes -- seed the engine.
+ *  0 on success, -1 if the engine cannot be seeded.
+ */
+int crypto_rand_seedable(struct CryptoFile *cf)
+{
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM)
+      return ((struct rng_custom *)cf->rcust)->seed != NULL ||
+             ((struct rng_custom *)cf->rcust)->seedbytes != NULL;
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   return cf->rsrc == RAND_SRC_SPLITMIX || cf->rsrc == RAND_SRC_RABBIT;
+}
+
+int crypto_rand_seed_int(struct CryptoFile *cf, word v)
+{
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM) {
+      int rc;
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      rc = rng_custom_seed_int(cf->rcust, v);
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      return rc;
+      }
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   if (cf->rsrc == RAND_SRC_RABBIT) {
+      rabbit_seed_int(cf->rrabbit, v);
+      return 0;
+      }
+   if (cf->rsrc != RAND_SRC_SPLITMIX)
+      return -1;
+   rmix_store(cf, v);
+   return 0;
+}
+
+int crypto_rand_seed_bytes(struct CryptoFile *cf, char *s, word n)
+{
+#if WordBits == 64
+   uword st = 0, c;
+   word i, k;
+#endif                                  /* WordBits == 64 */
+
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM) {
+      int rc;
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      rc = rng_custom_seed_bytes(cf->rcust, s, n);
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      return rc;
+      }
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   if (cf->rsrc == RAND_SRC_RABBIT)
+      return rabbit_seed_bytes(cf->rrabbit, s, n);
+#if WordBits == 64
+
+   if (cf->rsrc != RAND_SRC_SPLITMIX)
+      return -1;
+   /*
+    * Fold the bytes in, eight at a time, little-endian, the last chunk
+    *  zero-padded; the length goes in last so "a" and "a\0" differ.
+    */
+   for (i = 0; i < n; i += 8) {
+      c = 0;
+      for (k = 0; k < 8 && i + k < n; k++)
+         c |= (uword)(unsigned char)s[i + k] << (8 * k);
+      st = splitmix_mix((st + SPLITMIX_GAMMA) ^ c);
+      }
+   st = splitmix_mix((st + SPLITMIX_GAMMA) ^ (uword)n);
+   rmix_store(cf, (word)st);
+   return 0;
+#else                                   /* WordBits == 64 */
+   return -1;
+#endif                                  /* WordBits == 64 */
+}
+
+/*
+ * crypto_rand_seed_str -- seed the engine with a string: the integer it
+ *  converts to, as for the built-in generator, or else its bytes, so a
+ *  key (or a number too large for a word) reaches the engine intact.
+ *  0 on success, -1 if the engine cannot be seeded.
+ */
+int crypto_rand_seed_str(struct CryptoFile *cf, char *s, word n)
+{
+   tended struct descrip d;
+   C_integer i;
+
+   MakeStr(s, n, &d);
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   /* An engine that takes only bytes gets the string as it is. */
+   if (cf->rsrc == RAND_SRC_CUSTOM &&
+       ((struct rng_custom *)cf->rcust)->seed == NULL)
+      return crypto_rand_seed_bytes(cf, s, n);
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   /* Rabbit's hex forms come before integers: 16 digits can be both. */
+   if (cf->rsrc == RAND_SRC_RABBIT && rabbit_seed_hex(cf->rrabbit, s, n) == 0)
+      return 0;
+   if (cnv_c_int(&d, &i))
+      return crypto_rand_seed_int(cf, (word)i);
+   /* A large integer may have been allocated: s can have moved. */
+   return crypto_rand_seed_bytes(cf, StrLoc(d), StrLen(d));
+}
+
+/*
+ * crypto_rand_follow -- if cf is the current thread's engine, make
+ *  &random its state again.
+ */
+void crypto_rand_follow(struct CryptoFile *cf)
+{
+   word st;
+   CURTSTATE();
+
+   if (is:file(rng_engine) && BlkD(rng_engine, File)->fd.cf == cf &&
+       crypto_rand_state(cf, &st))
+      k_random = st;
+}
+
+/*
+ * crypto_rand_open -- bind op=rand to the source named by the target.
+ *  prov is the provider= value, or NULL.  "unicon" takes only Unicon's
+ *  own sources and "openssl" only OpenSSL's EVP_RAND names; any other
+ *  value names the OpenSSL provider to fetch from.  With no provider,
+ *  Unicon's sources come first.
+ */
+int crypto_rand_open(struct CryptoFile *cf, char *name, char *prov)
+{
+   char *p;
+
+   if (name == NULL || *name == '\0')
+      return E_CryptoAlg;
+   if (cf->iv != NULL || cf->sig != NULL || cf->pkey != NULL ||
+       cf->symkey != NULL)
+      return E_CryptoState;             /* no engine takes iv=, sig= or key= */
+   if (prov != NULL && strcasecmp(prov, "custom") == 0) {
+      if (cf->cipher != NULL || cf->md != NULL)
+         return E_CryptoState;          /* only a DRBG takes them */
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+      strcpy(cf->rprov, "custom");
+      cf->rsrc = RAND_SRC_CUSTOM;
+      return rng_custom_open(cf, name);
+#else                                   /* LoadFunc && HAVE_LIBFFI */
+      return E_CryptoAlg;
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+      }
+   if (prov != NULL && strcasecmp(prov, "unicon") != 0) {
+      if (!isalpha((unsigned char)*prov) || strlen(prov) >= sizeof(cf->rprov))
+         return E_CryptoAlg;
+      for (p = prov; *p; p++)           /* a name, not a property query */
+         if (!isalnum((unsigned char)*p) && !strchr("-_.", *p))
+            return E_CryptoAlg;
+      cf->rsrc = RAND_SRC_EVP;
+      if (strcasecmp(prov, "openssl") == 0) {
+         strcpy(cf->rprov, "openssl");
+         return crypto_rand_evp(cf, name, NULL);
+         }
+      strcpy(cf->rprov, prov);
+      return crypto_rand_evp(cf, name, prov);
+      }
+   strcpy(cf->rprov, "unicon");
+   if (strcasecmp(name, "default") == 0)
+      cf->rsrc = RAND_SRC_DEFAULT;
+   else if (strcasecmp(name, "os") == 0)
+      cf->rsrc = RAND_SRC_OS;
+   else if (strcasecmp(name, "cpu") == 0 ||
+            (cpu_rng_name(0) && strcasecmp(name, cpu_rng_name(0)) == 0))
+      cf->rsrc = RAND_SRC_CPU;
+   else if (strcasecmp(name, "cpuseed") == 0 ||
+            (cpu_rng_name(1) && strcasecmp(name, cpu_rng_name(1)) == 0))
+      cf->rsrc = RAND_SRC_CPUSEED;
+   else if (strcasecmp(name, "rabbit") == 0) {
+      if (cf->cipher != NULL || cf->md != NULL)
+         return E_CryptoState;
+      cf->rsrc = RAND_SRC_RABBIT;
+      return rabbit_open(cf);
+      }
+   else if (strcasecmp(name, "splitmix64") == 0) {
+#if WordBits == 64
+      word w;
+      if (cf->cipher != NULL || cf->md != NULL)
+         return E_CryptoState;
+      cf->rsrc = RAND_SRC_SPLITMIX;
+      if (os_entropy(&w, sizeof(w)) != 0)   /* no OS entropy: the clock */
+         w = (word)(((uword)time(NULL) << 20) ^ (uword)millisec());
+      ATOMIC_STORE(cf->rmix, w);
+      return 0;
+#else                                   /* WordBits == 64 */
+      return E_CryptoAlg;               /* its state is one 64-bit word */
+#endif                                  /* WordBits == 64 */
+      }
+   else if (prov != NULL)              /* provider=unicon */
+      return E_CryptoAlg;
+   else {
+      strcpy(cf->rprov, "openssl");
+      cf->rsrc = RAND_SRC_EVP;
+      return crypto_rand_evp(cf, name, NULL);
+      }
+   if ((cf->rsrc == RAND_SRC_CPU || cf->rsrc == RAND_SRC_CPUSEED) &&
+       !cpu_rng_available(cf->rsrc == RAND_SRC_CPUSEED))
+      return E_CryptoAlg;
+   if (cf->cipher != NULL || cf->md != NULL)
+      return E_CryptoState;             /* only a DRBG takes cipher= or alg= */
+   return 0;
+}
+
+/*
+ * rand_rate -- entropy= of cf, 1 when unset.  Threads sharing cf may
+ *  set it while others read it.
+ */
+static double rand_rate(struct CryptoFile *cf)
+{
+   double r;
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   r = cf->rrate;
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return r > 0 ? r : 1.0;
+}
+
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+/*
+ * rand_need -- the bytes that carry bits of entropy when each byte
+ *  carries entropy= of a byte's worth.
+ */
+static size_t rand_need(struct CryptoFile *cf, unsigned int bits)
+{
+   double need = (bits / 8.0) / rand_rate(cf);
+   size_t n;
+   if (need > 1048577.0)                /* more than rand_read_from takes */
+      return 1048577;
+   n = (size_t)need;
+   if ((double)n < need)
+      n++;
+   return n;
+}
+
+/*
+ * rand_read_from -- n bytes from cf's source into a new buffer.
+ */
+static int rand_read_from(struct CryptoFile *cf, size_t n, unsigned char **bp)
+{
+   int rc;
+   if (n > 1048576)                     /* entropy= too small to use */
+      return E_CryptoSeed;
+   if ((*bp = malloc(n)) == NULL)
+      return E_CryptoRand;
+   if ((rc = crypto_rand_fill(cf->rfrom, *bp, (word)n)) != 0) {
+      free(*bp);
+      *bp = NULL;
+      }
+   return rc;
+}
+
+static void rand_drop(unsigned char *b, size_t n)
+{
+   OPENSSL_cleanse(b, n);
+   free(b);
+}
+
+/*
+ * rand_feed -- give a "seed" source's bytes to the TEST-RAND parent that
+ *  is a DRBG's only entropy: ent always, nonce when not NULL.
+ */
+static int rand_feed(void *par, unsigned char *ent, size_t n,
+                     unsigned char *nonce, size_t nn)
+{
+   OSSL_PARAM params[3], *q = params;
+   *q++ = OSSL_PARAM_construct_octet_string(OSSL_RAND_PARAM_TEST_ENTROPY,
+                                            ent, n);
+   if (nonce != NULL)
+      *q++ = OSSL_PARAM_construct_octet_string(OSSL_RAND_PARAM_TEST_NONCE,
+                                               nonce, nn);
+   *q = OSSL_PARAM_construct_end();
+   if (!EVP_RAND_CTX_set_params(par, params)) {
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   return 0;
+}
+
+/*
+ * rand_parent -- a TEST-RAND parent for a DRBG whose only entropy is
+ *  cf's "seed" source, fed with enough for bits of strength and a nonce.
+ *  The DRBG reads the parent only when it is instantiated or reseeded.
+ */
+static int rand_parent(struct CryptoFile *cf, unsigned int bits)
+{
+   EVP_RAND *tr;
+   EVP_RAND_CTX *par;
+   unsigned int strength = 1024;
+   OSSL_PARAM params[2];
+   unsigned char *ent, *nonce;
+   size_t n = rand_need(cf, bits), nn = rand_need(cf, bits / 2);
+   int rc;
+
+   tr = EVP_RAND_fetch(NULL, "TEST-RAND", "?provider=default");
+   if (tr == NULL) {
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   par = EVP_RAND_CTX_new(tr, NULL);
+   EVP_RAND_free(tr);
+   params[0] = OSSL_PARAM_construct_uint(OSSL_RAND_PARAM_STRENGTH, &strength);
+   params[1] = OSSL_PARAM_construct_end();
+   if (par == NULL || !EVP_RAND_instantiate(par, 0, 0, NULL, 0, params)) {
+      EVP_RAND_CTX_free(par);
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   if ((rc = rand_read_from(cf, n, &ent)) != 0) {
+      EVP_RAND_CTX_free(par);
+      return rc;
+      }
+   if ((rc = rand_read_from(cf, nn, &nonce)) != 0) {
+      rand_drop(ent, n);
+      EVP_RAND_CTX_free(par);
+      return rc;
+      }
+   rc = rand_feed(par, ent, n, nonce, nn);
+   rand_drop(ent, n);
+   rand_drop(nonce, nn);
+   if (rc != 0) {
+      EVP_RAND_CTX_free(par);
+      return rc;
+      }
+   cf->rpar = par;
+   return 0;
+}
+
+/*
+ * rand_reseed -- reseed cf's DRBG with n bytes of entropy, or from its
+ *  parent alone when ent is NULL.  Without a "seed" source OpenSSL
+ *  mixes in fresh bytes from the operating system as well.  A parent's
+ *  bytes change only under the lock, so a reseed reads the bytes it
+ *  was given.
+ */
+static int rand_reseed(struct CryptoFile *cf, unsigned char *ent, size_t n)
+{
+   int ok;
+   if (cf->rpar != NULL) {
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      }
+   ok = EVP_RAND_reseed(cf->revp, 0, ent, ent ? n : 0, NULL, 0);
+   if (cf->rpar != NULL) {
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   if (!ok) {
+      ERR_clear_error();
+      return E_CryptoSeed;
+      }
+   return 0;
+}
+
+/*
+ * rand_reseed_from -- reseed cf's DRBG from its source handle.  The
+ *  source is read outside the lock, since it may be an engine that
+ *  takes the lock itself.
+ */
+static int rand_reseed_from(struct CryptoFile *cf)
+{
+   size_t n = rand_need(cf, EVP_RAND_get_strength(cf->revp));
+   unsigned char *ent;
+   int rc, ok;
+
+   if ((rc = rand_read_from(cf, n, &ent)) != 0)
+      return rc;
+   if (cf->ronly) {
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      if ((rc = rand_feed(cf->rpar, ent, n, NULL, 0)) == 0) {
+         ok = EVP_RAND_reseed(cf->revp, 0, NULL, 0, NULL, 0);
+         if (!ok) {
+            ERR_clear_error();
+            rc = E_CryptoSeed;
+            }
+         }
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      }
+   else
+      rc = rand_reseed(cf, ent, n);
+   rand_drop(ent, n);
+   return rc;
+}
+
+/*
+ * rand_fill_from -- n bytes from a DRBG that reseeds from a source.
+ *  It draws in OpenSSL's largest requests and reseeds on OpenSSL's
+ *  schedule, which crypto_rand_start() turned off in the DRBG itself.
+ */
+static int rand_fill_from(struct CryptoFile *cf, unsigned char *p, word n)
+{
+   word k;
+   int due, rc;
+
+   while (n > 0) {
+      k = n > cf->rmax ? cf->rmax : n;
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      due = (cf->rreq > 0 && cf->rgen >= cf->rreq) ||
+            (cf->rint > 0 && (word)time(NULL) - cf->rwhen >= cf->rint);
+      if (!due)
+         cf->rgen++;
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      /*
+       * The schedule restarts only after a reseed succeeds: while the
+       *  source fails, every request fails.
+       */
+      if (due) {
+         if ((rc = rand_reseed_from(cf)) != 0)
+            return rc;
+         MUTEX_LOCKID(MTX_RNG_ENGINE);
+         cf->rgen = 1;
+         cf->rwhen = (word)time(NULL);
+         MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+         }
+      if (!EVP_RAND_generate(cf->revp, p, (size_t)k, 0, 0, NULL, 0)) {
+         ERR_clear_error();
+         return E_CryptoRand;
+         }
+      p += k;
+      n -= k;
+      }
+   return 0;
+}
+#host #endif
+
+/*
+ * crypto_rand_hold -- make src the entropy source of cf, before cf's
+ *  source is opened; only says that src is the only entropy.  src
+ *  stays open for cf until cf closes.
+ */
+int crypto_rand_hold(struct CryptoFile *cf, struct CryptoFile *src, int only)
+{
+   if (cf->rfrom != NULL || src == NULL || src->op != CRYPTO_OP_RAND)
+      return E_CryptoState;
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+   (void)ATOMIC_ADD(src->rhold, 1);
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   src->rhold++;
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+   cf->rfrom = src;
+   cf->ronly = only;
+   return 0;
+}
+
+/*
+ * crypto_rand_start -- once cf's source is open, check that a source
+ *  handle and entropy= suit it, take over the DRBG's reseed schedule,
+ *  and reseed from a "reseed" source at once.
+ */
+int crypto_rand_start(struct CryptoFile *cf)
+{
+   if (cf->rrate > 0 && cf->rsrc != RAND_SRC_EVP && cf->rsrc != RAND_SRC_DEFAULT)
+      return E_CryptoState;
+   if (cf->rfrom == NULL)
+      return 0;
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   {
+   unsigned int req = 0;
+   time_t interval = 0;
+   size_t max = 0;
+   OSSL_PARAM params[4];
+
+   if (cf->rsrc != RAND_SRC_EVP)
+      return E_CryptoState;
+   params[0] = OSSL_PARAM_construct_uint(OSSL_DRBG_PARAM_RESEED_REQUESTS, &req);
+   params[1] = OSSL_PARAM_construct_time_t(OSSL_DRBG_PARAM_RESEED_TIME_INTERVAL,
+                                           &interval);
+   params[2] = OSSL_PARAM_construct_size_t(OSSL_RAND_PARAM_MAX_REQUEST, &max);
+   params[3] = OSSL_PARAM_construct_end();
+   if (!EVP_RAND_CTX_get_params(cf->revp, params) ||
+       !OSSL_PARAM_modified(&params[0]) || max == 0) {
+      ERR_clear_error();
+      return E_CryptoState;             /* not a DRBG */
+      }
+   cf->rreq = (word)req;
+   cf->rint = (word)interval;
+   cf->rmax = max > 65536 ? 65536 : (word)max;
+   req = 0;
+   interval = 0;
+   params[2] = OSSL_PARAM_construct_end();
+   if (!EVP_RAND_CTX_set_params(cf->revp, params)) {
+      ERR_clear_error();
+      return E_CryptoState;
+      }
+   cf->rwhen = (word)time(NULL);
+   return cf->ronly ? 0 : rand_reseed_from(cf);
+   }
+#host #else
+   return E_CryptoState;
+#host #endif
+}
+
+/*
+ * crypto_rand_entropy -- entropy=: how much of a byte's worth of
+ *  entropy each byte from the source handle or from reseed= carries.
+ */
+int crypto_rand_entropy(struct CryptoFile *cf, char *s, word n)
+{
+   char buf[32], *end;
+   double r;
+
+   if (cf->rsrc != RAND_SRC_EVP && cf->rsrc != RAND_SRC_DEFAULT)
+      return E_CryptoState;             /* before open(): DEFAULT */
+   if (n <= 0 || n >= (word)sizeof(buf))
+      return E_CryptoSeed;
+   memcpy(buf, s, n);
+   buf[n] = '\0';
+   r = strtod(buf, &end);
+   if (end == buf || *end != '\0' || !(r > 0.0 && r <= 1.0))
+      return E_CryptoSeed;
+   MUTEX_LOCKID(MTX_RNG_ENGINE);
+   cf->rrate = r;
+   MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+   return 0;
+}
+
+/*
+ * crypto_rand_reseed -- reseed=: n bytes of the program's own entropy.
+ *  A DRBG needs enough of them for its full strength; the default
+ *  generator takes any amount through RAND_add().
+ */
+int crypto_rand_reseed(struct CryptoFile *cf, char *s, word n)
+{
+   double rate = rand_rate(cf);
+
+   if (cf->rsrc == RAND_SRC_DEFAULT) {
+      if (n <= 0 || n > 0x40000000)
+         return E_CryptoSeed;
+      RAND_add(s, (int)n, (double)n * rate);
+      return 0;
+      }
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   if (cf->rsrc == RAND_SRC_EVP) {
+      if (n <= 0 ||
+          (size_t)n < rand_need(cf, EVP_RAND_get_strength(cf->revp)))
+         return E_CryptoSeed;
+      return rand_reseed(cf, (unsigned char *)s, (size_t)n);
+      }
+#host #endif
+   return E_CryptoSeed;
+}
+
+/*
+ * crypto_rand_fill -- n bytes from cf's source (op=rand).
+ */
+int crypto_rand_fill(struct CryptoFile *cf, unsigned char *p, word n)
+{
+   int chunk;
+
+   switch (cf->rsrc) {
+#if WordBits == 64
+      case RAND_SRC_SPLITMIX: {
+         uword w;
+         int k;
+         while (n > 0) {
+            crypto_rand_word(cf, &w);
+            for (k = 0; k < 8 && n > 0; k++, n--) {
+               *p++ = (unsigned char)(w & 0xFF);    /* little-endian */
+               w >>= 8;
+               }
+            }
+         crypto_rand_follow(cf);
+         return 0;
+         }
+#endif                                  /* WordBits == 64 */
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+      case RAND_SRC_CUSTOM: {
+         struct rng_custom *c = cf->rcust;
+         uword w;
+         int k, rc = 0;
+         if (c->bytes != NULL)
+            rc = rng_custom_bytes(c, p, n);
+         else
+            while (n > 0) {
+               if ((rc = rng_custom_words(c, &w, 1)) != 0)
+                  break;
+               for (k = 0; k < (int)sizeof(w) && n > 0; k++, n--) {
+                  *p++ = (unsigned char)(w & 0xFF);    /* little-endian */
+                  w >>= 8;
+                  }
+               }
+         if (rc == 0 && c->getstate != NULL)
+            crypto_rand_follow(cf);
+         return rc;
+         }
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+      case RAND_SRC_RABBIT:
+         MUTEX_LOCKID(MTX_RNG_ENGINE);
+         rabbit_fill(cf->rrabbit, p, n);
+         MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+         return 0;
+      case RAND_SRC_OS:
+         return os_entropy(p, (size_t)n) == 0 ? 0 : E_CryptoRand;
+      case RAND_SRC_CPU:
+         return cpu_rng(0, p, (size_t)n) == 0 ? 0 : E_CryptoRand;
+      case RAND_SRC_CPUSEED:
+         return cpu_rng(1, p, (size_t)n) == 0 ? 0 : E_CryptoRand;
+      case RAND_SRC_EVP:
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+         if (cf->rfrom != NULL)
+            return rand_fill_from(cf, p, n);
+         /* EVP_RAND_generate splits requests above the DRBG's maximum. */
+         if (n > 0 && !EVP_RAND_generate(cf->revp, p, (size_t)n, 0, 0, NULL, 0)) {
+            ERR_clear_error();
+            return E_CryptoRand;
+            }
+         return 0;
+#host #else
+         return E_CryptoRand;
+#host #endif
+      }
+
+   while (n > 0) {
+      chunk = (n > 0x40000000) ? 0x40000000 : (int)n;
+      if (RAND_bytes(p, chunk) != 1) {
+         ERR_clear_error();
+         return E_CryptoRand;
+         }
+      p += chunk;
+      n -= chunk;
+      }
+   return 0;
+}
+
+/*
+ * crypto_rand_skip -- move cf's stream n bytes forward, or -n back
+ *  (seek).  splitmix64 moves by whole words either way and an engine
+ *  written in C with NAME_skip moves itself; any other source moves
+ *  forward by drawing the bytes and dropping them, and cannot move back.
+ */
+int crypto_rand_skip(struct CryptoFile *cf, word n)
+{
+   unsigned char *buf;
+   word k, size;
+   int rc = 0;
+
+   if (n == 0)
+      return 0;
+#if WordBits == 64
+   if (cf->rsrc == RAND_SRC_SPLITMIX) {
+      uword m = n < 0 ? (uword)0 - (uword)n : (uword)n, d;
+      d = (m / 8 + (m % 8 != 0)) * SPLITMIX_GAMMA;
+      if (n < 0)
+         d = (uword)0 - d;
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+      (void)ATOMIC_ADD(cf->rmix, (word)d);
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+      SERIAL_LOCK(MTX_RNG_ENGINE);
+      cf->rmix = (word)((uword)cf->rmix + d);
+      SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+      crypto_rand_follow(cf);
+      return 0;
+      }
+#endif                                  /* WordBits == 64 */
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   if (cf->rsrc == RAND_SRC_CUSTOM &&
+       ((struct rng_custom *)cf->rcust)->skip != NULL) {
+      if ((rc = rng_custom_skip(cf->rcust, n)) == 0 &&
+          ((struct rng_custom *)cf->rcust)->getstate != NULL)
+         crypto_rand_follow(cf);
+      return rc;
+      }
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   if (cf->rsrc == RAND_SRC_RABBIT) {
+      /*
+       * A long move steps through the keystream a megabyte at a time,
+       *  letting other engines draw in between.  The move counts bytes
+       *  from where it is, so a draw from this engine by another thread
+       *  in between moves it on further, as it would before or after.
+       */
+      struct rng_rabbit *r = cf->rrabbit;
+      unsigned long long left, step = (unsigned long long)1 << 20;
+      MUTEX_LOCKID(MTX_RNG_ENGINE);
+      if (n < 0 && (unsigned long long)0 - (unsigned long long)n > r->pos)
+         rc = E_CryptoBack;             /* before the start of the keystream */
+      else {
+         left = r->pos + (unsigned long long)n;
+         if (n < 0)
+            rabbit_seek(r, 0);          /* back: again from the IV */
+         else
+            left = (unsigned long long)n;
+         while (left > step) {
+            rabbit_seek(r, r->pos + step);
+            left -= step;
+            MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+#ifdef Concurrent
+            sched_yield();
+#endif                                  /* Concurrent */
+            MUTEX_LOCKID(MTX_RNG_ENGINE);
+            }
+         rabbit_seek(r, r->pos + left);
+         }
+      MUTEX_UNLOCKID(MTX_RNG_ENGINE);
+      return rc;
+      }
+   if (n < 0)
+      return E_CryptoBack;
+   /*
+    * A DRBG's output depends on the sizes of its requests.  Draw in
+    *  pieces of 65536 bytes, the largest request of every DRBG here, so
+    *  that the engine ends where one reads(r, n) leaves it.
+    */
+   size = n > 65536 ? 65536 : n;
+   if ((buf = malloc((size_t)size)) == NULL)
+      return E_CryptoRand;
+   while (n > 0) {
+      k = n > size ? size : n;
+      if ((rc = crypto_rand_fill(cf, buf, k)) != 0)
+         break;
+      n -= k;
+      }
+   OPENSSL_cleanse(buf, (size_t)size);
+   free(buf);
+   return rc;
+}
+
+/*
+ * crypto_rand_name -- the source in use, for r["source"].
+ */
+static char *crypto_rand_name(struct CryptoFile *cf)
+{
+   switch (cf->rsrc) {
+      case RAND_SRC_DEFAULT: return "default";
+      case RAND_SRC_OS:      return "os";
+      case RAND_SRC_CPU:     return cpu_rng_name(0);
+      case RAND_SRC_CPUSEED: return cpu_rng_name(1);
+      case RAND_SRC_SPLITMIX: return "splitmix64";
+      case RAND_SRC_RABBIT:  return "rabbit";
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+      case RAND_SRC_CUSTOM:  return ((struct rng_custom *)cf->rcust)->name;
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+      }
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   if (cf->revp != NULL)
+      return (char *)EVP_RAND_get0_name(EVP_RAND_CTX_get0_rand(cf->revp));
+#host #endif
+   return "unknown";
+}
+
 int crypto_write(struct CryptoFile *cf, char *buf, word len)
 {
    int rc;
 
-   if (cf->op == CRYPTO_OP_MATERIAL) return E_CryptoState;
+   if (cf->op == CRYPTO_OP_MATERIAL || cf->op == CRYPTO_OP_RAND)
+      return E_CryptoState;
    if (cf->xform) {
       if (cf->op != CRYPTO_OP_ENCRYPT) return E_CryptoState;
       if (cf->sealed) return E_CryptoState;
@@ -1528,6 +3510,12 @@ int crypto_read(struct CryptoFile *cf, char **bufp, word *lenp)
    int rc = 0;
 
    if (cf->op == CRYPTO_OP_MATERIAL) return E_CryptoState;
+
+   /*
+    * op=rand: read() fills its result string directly (fsys.r), so a
+    *  handle shared between threads never goes through cf->out.
+    */
+   if (cf->op == CRYPTO_OP_RAND) return E_CryptoState;
 
    if (cf->xform) {
       if (cf->op == CRYPTO_OP_HASH) {
@@ -1783,7 +3771,23 @@ int crypto_close(struct CryptoFile *cf)
 
 void cryptofile_free(struct CryptoFile *cf)
 {
+   word held;
+
    if (cf == NULL) return;
+   /*
+    * A source handle stays open while a DRBG reseeds from it: the last
+    *  of the program's close() and the DRBGs' frees frees it.
+    */
+#if defined(Concurrent) && defined(HAVE_C11_ATOMICS)
+   held = ATOMIC_ADD(cf->rhold, -1);
+#else                                   /* Concurrent && HAVE_C11_ATOMICS */
+   SERIAL_LOCK(MTX_RNG_ENGINE);
+   held = cf->rhold--;
+   SERIAL_UNLOCK(MTX_RNG_ENGINE);
+#endif                                  /* Concurrent && HAVE_C11_ATOMICS */
+   if (held > 0)
+      return;
+   cryptofile_free(cf->rfrom);
    if (cf->fp) { fclose(cf->fp); cf->fp = NULL; }
    if (cf->mdctx)  EVP_MD_CTX_free(cf->mdctx);
    if (cf->cctx)   EVP_CIPHER_CTX_free(cf->cctx);
@@ -1796,6 +3800,17 @@ void cryptofile_free(struct CryptoFile *cf)
    if (cf->sig)    free(cf->sig);
    if (cf->out)    { memset(cf->out, 0, cf->outcap); free(cf->out); }
    if (cf->in)     { memset(cf->in, 0, cf->incap); free(cf->in); }
+#host #if OPENSSL_VERSION_NUMBER >= 0x30000000L
+   if (cf->revp)   EVP_RAND_CTX_free(cf->revp);
+   if (cf->rpar)   EVP_RAND_CTX_free(cf->rpar);
+#host #endif
+#if defined(LoadFunc) && defined(HAVE_LIBFFI)
+   rng_custom_free(cf->rcust);
+#endif                                  /* LoadFunc && HAVE_LIBFFI */
+   if (cf->rrabbit) {
+      OPENSSL_cleanse(cf->rrabbit, sizeof(struct rng_rabbit));
+      free(cf->rrabbit);
+      }
    free(cf);
 }
 
@@ -2038,6 +4053,7 @@ static char *crypto_op_name(struct CryptoFile *cf)
       case CRYPTO_OP_VERIFY:  return "verify";
       case CRYPTO_OP_ENCRYPT: return "encrypt";
       case CRYPTO_OP_DECRYPT: return "decrypt";
+      case CRYPTO_OP_RAND:    return "rand";
       default:                return crypto_rolename(cf);
       }
 }
@@ -2371,6 +4387,58 @@ static const struct filepeek_field crypto_cipher_tab[] = {
    {NULL, NULL}
 };
 
+static int cg_source(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   if (cf->op != CRYPTO_OP_RAND)
+      return FILEPEEK_FAIL;
+   return crypto_peek_alcstr(crypto_rand_name(cf), rv);
+}
+
+static int cg_state(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   word st;
+   if (cf->op != CRYPTO_OP_RAND || !crypto_rand_state(cf, &st))
+      return FILEPEEK_FAIL;
+   MakeInt(st, rv);
+   return FILEPEEK_OK;
+}
+
+static int cg_provider(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   if (cf->op != CRYPTO_OP_RAND || cf->rprov[0] == '\0')
+      return FILEPEEK_FAIL;
+   return crypto_peek_alcstr(cf->rprov, rv);
+}
+
+static int cg_entropy(void *h, dptr rv)
+{
+   struct CryptoFile *cf = h;
+   double r;
+   if (cf->op != CRYPTO_OP_RAND ||
+       (cf->rsrc != RAND_SRC_EVP && cf->rsrc != RAND_SRC_DEFAULT))
+      return FILEPEEK_FAIL;
+   r = rand_rate(cf);
+#ifdef DescriptorDouble
+   rv->vword.realval = r;
+#else                                   /* DescriptorDouble */
+   Protect(BlkLoc(*rv) = (union block *)alcreal(r), return FILEPEEK_ERR);
+#endif                                  /* DescriptorDouble */
+   rv->dword = D_Real;
+   return FILEPEEK_OK;
+}
+
+static const struct filepeek_field crypto_rand_tab[] = {
+   {"op",        cg_op},
+   {"source",    cg_source},
+   {"provider",  cg_provider},
+   {"state",     cg_state},
+   {"entropy",   cg_entropy},
+   {NULL, NULL}
+};
+
 static const struct filepeek_field *crypto_fields(struct CryptoFile *cf)
 {
    switch (cf->op) {
@@ -2379,6 +4447,7 @@ static const struct filepeek_field *crypto_fields(struct CryptoFile *cf)
       case CRYPTO_OP_HMAC:
       case CRYPTO_OP_SIGN:     return crypto_mac_tab;
       case CRYPTO_OP_VERIFY:   return crypto_verify_tab;
+      case CRYPTO_OP_RAND:     return crypto_rand_tab;
       default:                 return crypto_cipher_tab;
       }
 }

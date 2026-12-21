@@ -223,6 +223,7 @@ procedure Progend(x1)
    package_level_syms := set()
    package_level_class_syms := set()
    set_package_level_syms(x1)
+   mangle_package_invocables(x1)
    scopecheck_superclass_decs(x1)
 
    outline := 1

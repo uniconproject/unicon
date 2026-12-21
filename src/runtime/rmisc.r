@@ -3284,3 +3284,450 @@ int strncasecmp(char *s1, char *s2, int n)
 }
 #endif                                  /* NTGCC */
 #endif                                  /* MSDOS */
+
+/*
+ * Random numbers for ?x, including large-integer ?x.
+ *
+ * Every random operation draws through rng_real() and rng_index().
+ * With no engine installed they use the built-in linear congruential
+ * generator, whose state is &random.  &random := r installs an op=rand
+ * handle r as the current thread's engine (rng_assign() below); see
+ * UTR 32.  Both return 0 or a run-time error number.
+ */
+
+/*
+ * rng_step - advance the built-in linear congruential generator and
+ *  return its new state.  The arithmetic is unsigned so that a wide
+ *  value assigned to &random cannot overflow; the low 31 bits, and so
+ *  every sequence, are the same as with the signed form.
+ */
+static word rng_step(void)
+{
+   CURTSTATE();
+
+   k_random = (word)(((uword)RandA * (uword)k_random + (uword)RandC)
+                     & 0x7FFFFFFFUL);
+   return k_random;
+}
+
+#if HAVE_LIBSSL
+/*
+ * rng_engine_words - the installed engine's next n words, drawn
+ *  together.  An engine whose whole state is one integer keeps &random
+ *  equal to that state.
+ */
+static int rng_engine_words(uword *wp, int n)
+{
+   struct CryptoFile *cf;
+   word st;
+   int rc;
+   CURTSTATE();
+
+   if ((rc = crypto_rand_engine(&rng_engine, &cf)) != 0)
+      return rc;
+   if ((rc = crypto_rand_words(cf, wp, n)) != 0)
+      return rc;
+   if (crypto_rand_state(cf, &st))
+      k_random = st;
+   return 0;
+}
+
+/*
+ * rng_engine_real - the installed engine's own real in [0,1): 0, -1 if
+ *  it makes reals from words, or an error number.
+ */
+static int rng_engine_real(double *dp)
+{
+   struct CryptoFile *cf;
+   word st;
+   int rc;
+   CURTSTATE();
+
+   if ((rc = crypto_rand_engine(&rng_engine, &cf)) != 0)
+      return rc;
+   if ((rc = crypto_rand_real(cf, dp)) != 0)
+      return rc;
+   if (crypto_rand_state(cf, &st))
+      k_random = st;
+   return 0;
+}
+#endif                                  /* HAVE_LIBSSL */
+
+/*
+ * rng_real - a real in [0,1).
+ */
+int rng_real(double *dp)
+{
+   CURTSTATE();
+
+   if (is:null(rng_engine)) {
+      *dp = RanScale * rng_step();
+      return 0;
+      }
+#if HAVE_LIBSSL
+   {
+   int rc;
+
+   if ((rc = rng_engine_real(dp)) >= 0)  /* the engine's own reals */
+      return rc;
+#if WordBits == 64
+   {
+   uword w;
+   if ((rc = rng_engine_words(&w, 1)) != 0)
+      return rc;
+   *dp = (double)(w >> 11) * (1.0 / 9007199254740992.0);    /* 53 bits */
+   }
+#else                                   /* WordBits == 64 */
+   {
+   uword w[2];                          /* 27 + 26 bits from two words */
+   if ((rc = rng_engine_words(w, 2)) != 0)
+      return rc;
+   *dp = ((double)(w[0] >> 5) * 67108864.0 + (double)(w[1] >> 6)) *
+         (1.0 / 9007199254740992.0);
+   }
+#endif                                  /* WordBits == 64 */
+   return 0;
+   }
+#else                                   /* HAVE_LIBSSL */
+   return 1316;
+#endif                                  /* HAVE_LIBSSL */
+}
+
+/*
+ * rng_index - an integer in [0,n), n > 0.  The built-in generator
+ *  scales a real, so existing seeded programs replay unchanged, and so
+ *  does an engine with its own reals.  Any other engine rejects the
+ *  lowest 2^w mod n words, so every value is equally likely for any n.
+ */
+int rng_index(word n, word *ip)
+{
+   CURTSTATE();
+
+   if (is:null(rng_engine)) {
+      double rval = RanScale * rng_step();
+      rval *= n;
+      *ip = (word)rval;
+      return 0;
+      }
+#if HAVE_LIBSSL
+   {
+   uword un = (uword)n, w, threshold;
+   double r;
+   int rc;
+
+   /*
+    * An engine with its own reals scales one, as the built-in
+    *  generator does.
+    */
+   if ((rc = rng_engine_real(&r)) >= 0) {
+      if (rc != 0)
+         return rc;
+      *ip = (word)(r * n);
+      if (*ip >= n)
+         *ip = n - 1;
+      return 0;
+      }
+
+   /*
+    * Reject the lowest (2^WordBits mod n) words so w mod n is uniform. The
+    *  threshold is below n, so it is computed only for such a word.
+    */
+   do {
+      if ((rc = rng_engine_words(&w, 1)) != 0)
+         return rc;
+      } while (w < un && w < (threshold = (0 - un) % un));
+   *ip = (word)(w % un);
+   return 0;
+   }
+#else                                   /* HAVE_LIBSSL */
+   return 1316;
+#endif                                  /* HAVE_LIBSSL */
+}
+
+/*
+ * rng_assign - assignment of y to the current thread's &random.
+ *  Returns RngAsgnInt when y is to be stored as the built-in generator's
+ *  state (the historical behavior), RngAsgnDone when it was handled
+ *  here, or a run-time error number: 1319 if the engine cannot be
+ *  seeded.
+ *
+ *    &null      uninstall the engine; the built-in generator resumes
+ *    a handle   install it as the engine
+ *    otherwise  seed the engine if one is installed: a string as its
+ *               bytes, anything else as an integer
+ */
+int rng_assign(struct descrip y)
+{
+   CURTSTATE();
+
+   if (is:null(y)) {
+      if (!is:null(rng_engine)) {
+         k_random = rng_lcg;
+         rng_engine = nulldesc;
+         }
+      return RngAsgnDone;
+      }
+
+   if (is:file(y)) {
+#if HAVE_LIBSSL
+      struct CryptoFile *cf;
+      word st;
+      int rc;
+
+      if ((rc = crypto_rand_engine(&y, &cf)) != 0)
+         return rc;
+      if (is:null(rng_engine))
+         rng_lcg = k_random;            /* park the built-in generator */
+      rng_engine = y;
+      k_random = crypto_rand_state(cf, &st) ? st : rng_lcg;
+      return RngAsgnDone;
+#else                                   /* HAVE_LIBSSL */
+      return 101;                       /* no op=rand handles: not an integer */
+#endif                                  /* HAVE_LIBSSL */
+      }
+
+   if (is:null(rng_engine))
+      return RngAsgnInt;
+
+#if HAVE_LIBSSL
+   {
+   struct CryptoFile *cf;
+   C_integer i = 0;
+   word st;
+   int rc;
+
+   if ((rc = crypto_rand_engine(&rng_engine, &cf)) != 0)
+      return rc;
+   if (is:string(y))
+      rc = crypto_rand_seed_str(cf, StrLoc(y), StrLen(y));
+   else {
+      if (!cnv_c_int(&y, &i))
+         return 101;
+      rc = crypto_rand_seed_int(cf, i);
+      }
+   if (rc != 0)
+      return 1319;                      /* the engine cannot be seeded */
+   if (crypto_rand_state(cf, &st))      /* only seedable engines get here */
+      k_random = st;
+   return RngAsgnDone;
+   }
+#else                                   /* HAVE_LIBSSL */
+   return RngAsgnInt;
+#endif                                  /* HAVE_LIBSSL */
+}
+
+#ifdef Concurrent
+/*
+ * rng_handoff, rng_inherit - a new thread starts on its creator's
+ *  engine.  spawn() calls rng_handoff() in the creator, before the
+ *  thread exists, to leave the engine in the thread's block; the new
+ *  thread calls rng_inherit() once its state is set up.  The thread's
+ *  own fresh seed is parked for the built-in generator.  A closed
+ *  engine is installed all the same, so the thread's first draw
+ *  reports it.
+ */
+void rng_handoff(struct b_coexpr *cp)
+{
+   CURTSTATE();
+
+   cp->rngeng = rng_engine;
+}
+
+void rng_inherit(struct threadstate *ts, struct b_coexpr *cp)
+{
+   if (is:null(cp->rngeng))
+      return;
+   ts->Rng_lcg = IntVal(ts->Kywd_ran);
+   ts->Rng_engine = cp->rngeng;
+#if HAVE_LIBSSL
+   {
+   struct CryptoFile *cf;
+   word st;
+
+   if (crypto_rand_engine(&cp->rngeng, &cf) == 0 &&
+       crypto_rand_state(cf, &st))
+      IntVal(ts->Kywd_ran) = st;
+   }
+#endif                                  /* HAVE_LIBSSL */
+   cp->rngeng = nulldesc;
+}
+#endif                                  /* Concurrent */
+
+/*
+ * rng_kywd_asgn - the &random part of assigning y to the integer
+ *  keyword *x.  Returns RngAsgnInt if *x is not &random or y is to be
+ *  stored as the built-in generator's state, otherwise as rng_assign(),
+ *  except that an error caused by the installed engine (closed, or
+ *  cannot be seeded) is reported here, naming the engine, and
+ *  RngAsgnErr returned.  Out of line, so that
+ *  assignment itself needs no thread state.
+ */
+int rng_kywd_asgn(dptr x, struct descrip y)
+{
+   int rc;
+   CURTSTATE();
+
+   if (VarLoc(*x) != &kywd_ran)
+      return RngAsgnInt;
+   rc = rng_assign(y);
+   if ((rc == 1316 && y.dword != D_File) || rc == 1319) {
+      err_msg(rc, &rng_engine);
+      return RngAsgnErr;
+      }
+   return rc;
+}
+
+/*
+ * rng_save, rng_undo - let x <- y and x <-> y on &random put back
+ *  exactly what they changed: which engine is installed, the parked
+ *  built-in state and &random.  rng_save() returns 1 and saves them if
+ *  *x is &random, else 0.  rng_undo() restores them.  An engine that is
+ *  installed both before and after gets its old state back, as the
+ *  built-in generator does, even if other threads drew from it in
+ *  between; one that was replaced is left as it is.
+ */
+int rng_save(dptr x, dptr eng, word *lcg, word *kr)
+{
+   CURTSTATE();
+
+   if (x->dword != D_Kywdint || VarLoc(*x) != &kywd_ran)
+      return 0;
+   *eng = rng_engine;
+   *lcg = rng_lcg;
+   *kr = k_random;
+#if HAVE_LIBSSL
+   {
+   /*
+    * Another thread may have drawn from a shared engine since this
+    *  thread last did, so take the state from the engine itself.
+    */
+   struct CryptoFile *cf;
+   word st;
+
+   if (!is:null(rng_engine) && crypto_rand_engine(&rng_engine, &cf) == 0 &&
+       crypto_rand_state(cf, &st))
+      *kr = st;
+   }
+#endif                                  /* HAVE_LIBSSL */
+   return 1;
+}
+
+void rng_undo(dptr eng, word lcg, word kr)
+{
+   CURTSTATE();
+
+#if HAVE_LIBSSL
+   {
+   struct CryptoFile *cf;
+   word st;
+
+   if (!is:null(*eng) && crypto_rand_engine(eng, &cf) == 0) {
+      if (!crypto_rand_state(cf, &st))
+         ;                              /* no integer state to restore */
+      else if (!is:null(rng_engine) && BlkLoc(rng_engine) == BlkLoc(*eng))
+         crypto_rand_seed_int(cf, kr);
+      else
+         kr = st;
+      }
+   }
+#endif                                  /* HAVE_LIBSSL */
+   rng_engine = *eng;
+   rng_lcg = lcg;
+   k_random = kr;
+}
+
+/*
+ * rng_swap_kywd - for x :=: y and x <-> y, which assign y := x second:
+ *  if *y is &random, assign *dx to it now, before x changes, so that an
+ *  error leaves both operands as they were.  Returns 0 if *y is not
+ *  &random, 1 once the assignment is made, and -1 after reporting an
+ *  error.
+ */
+int rng_swap_kywd(dptr y, dptr dx)
+{
+   C_integer i;
+   int rc;
+   CURTSTATE();
+
+   if (y->dword != D_Kywdint || VarLoc(*y) != &kywd_ran)
+      return 0;
+   rc = rng_kywd_asgn(y, *dx);
+   if (rc == RngAsgnErr)
+      return -1;
+   if (rc > 0) {
+      err_msg(rc, dx);
+      return -1;
+      }
+   if (rc == RngAsgnInt) {
+      if (!cnv_c_int(dx, &i)) {
+         err_msg(101, dx);
+         return -1;
+         }
+      IntVal(*VarLoc(*y)) = i;
+      }
+   return 1;
+}
+
+/*
+ * rng_peek - x[y] where *x may be &random.  &random["engine"] is the
+ *  installed engine, and any other name gives the same field of that
+ *  engine, as engine[y] does.  Every name fails while the built-in
+ *  generator is in use.  Returns RngPeekNot if *x is not &random or y
+ *  is not a string, else 0 with the value in *rv, -1 to fail, or an
+ *  error number with the offending value in *rv.
+ */
+int rng_peek(dptr x, dptr y, dptr rv)
+{
+   tended struct descrip name;
+   char buf[64];
+
+   if (x->dword != D_Kywdint || VarLoc(*x) != &kywd_ran)
+      return RngPeekNot;
+   if (!cnv:string(*y, name))
+      return RngPeekNot;
+   if (is:null(rng_engine))
+      return -1;
+   if (StrLen(name) == 6 && strncasecmp(StrLoc(name), "engine", 6) == 0) {
+      *rv = rng_engine;
+      return 0;
+      }
+#if HAVE_LIBSSL
+   {
+   tended struct descrip eng;
+   struct CryptoFile *cf;
+   int rc, closed;
+#ifdef Concurrent
+   word mtx;
+#endif                                  /* Concurrent */
+
+   eng = rng_engine;
+   if (StrLen(name) >= sizeof(buf) ||
+       memchr(StrLoc(name), '\0', StrLen(name)) != NULL) {
+      *rv = *y;
+      return 1302;
+      }
+   memcpy(buf, StrLoc(name), StrLen(name));
+   buf[StrLen(name)] = '\0';
+#ifdef Concurrent
+   mtx = BlkD(eng, File)->mutexid;
+   MUTEX_LOCKID_CONTROLLED(mtx);
+#endif                                  /* Concurrent */
+   closed = crypto_rand_engine(&eng, &cf) != 0;
+   rc = closed ? FILEPEEK_FAIL : crypto_peek(cf, buf, rv);
+#ifdef Concurrent
+   MUTEX_UNLOCKID(mtx);
+#endif                                  /* Concurrent */
+   if (closed) {
+      *rv = eng;
+      return 1316;
+      }
+   if (rc == FILEPEEK_ERR) {
+      *rv = *y;
+      return 1302;
+      }
+   return rc == FILEPEEK_OK ? 0 : -1;
+   }
+#else                                   /* HAVE_LIBSSL */
+   return -1;
+#endif                                  /* HAVE_LIBSSL */
+}

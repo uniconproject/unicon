@@ -468,8 +468,6 @@ operator{*} ! bang(underef x -> dx)
 end
 
 
-#define RandVal (RanScale*(k_random=(RandA*k_random+RandC)&0x7FFFFFFFL))
-
 "?x - produce a randomly selected element of x."
 
 operator{0,1} ? random(underef x -> dx)
@@ -486,10 +484,8 @@ operator{0,1} ? random(underef x -> dx)
          }
       body {
          C_integer val;
-         double rval;
-#if ConcurrentCOMPILER
-            CURTSTATE();
-#endif                                  /* ConcurrentCOMPILER */
+         word ri;
+         int rc;
 
          /*
           * A string from a variable is being banged. Produce a one
@@ -497,9 +493,9 @@ operator{0,1} ? random(underef x -> dx)
           */
          if ((val = StrLen(dx)) <= 0)
             fail;
-         rval = RandVal;        /* This form is used to get around */
-         rval *= val;           /* a bug in a certain C compiler */
-         return tvsubs(&x, (word)rval + 1, (word)1);
+         if ((rc = rng_index(val, &ri)) != 0)
+            runerr(rc);
+         return tvsubs(&x, ri + 1, (word)1);
          }
       }
    else type_case dx of {
@@ -514,16 +510,14 @@ operator{0,1} ? random(underef x -> dx)
             }
          body {
             C_integer val;
-            double rval;
-#if ConcurrentCOMPILER
-            CURTSTATE();
-#endif                                  /* ConcurrentCOMPILER */
+            word ri;
+            int rc;
 
             if ((val = StrLen(dx)) <= 0)
                fail;
-            rval = RandVal;
-            rval *= val;
-            return string(1, StrLoc(dx)+(word)rval);
+            if ((rc = rng_index(val, &ri)) != 0)
+               runerr(rc);
+            return string(1, StrLoc(dx) + ri);
             }
          }
 
@@ -540,17 +534,15 @@ operator{0,1} ? random(underef x -> dx)
             }
          body {
             C_integer val;
-            double rval;
             char ch;
-#if ConcurrentCOMPILER
-            CURTSTATE();
-#endif                                  /* ConcurrentCOMPILER */
+            word ri;
+            int rc;
 
             if ((val = StrLen(dx)) <= 0)
                fail;
-            rval = RandVal;
-            rval *= val;
-            ch = *(StrLoc(dx) + (word)rval);
+            if ((rc = rng_index(val, &ri)) != 0)
+               runerr(rc);
+            ch = *(StrLoc(dx) + ri);
             return string(1, (char *)&allchars[FromAscii(ch) & 0xFF]);
             }
          }
@@ -565,7 +557,6 @@ operator{0,1} ? random(underef x -> dx)
           */
          body {
             C_integer val;
-            double rval;
             register C_integer i, j;
             union block *bp;     /* doesn't need to be tended */
 #if ConcurrentCOMPILER
@@ -581,9 +572,15 @@ operator{0,1} ? random(underef x -> dx)
                MUTEX_UNLOCKBLK(BlkD(dx,List), "?x: unlock list");
                fail;
                }
-            rval = RandVal;
-            rval *= val;
-            i = (word)rval + 1;
+            {
+            word ri;
+            int rc;
+            if ((rc = rng_index(val, &ri)) != 0) {
+               MUTEX_UNLOCKBLK(BlkD(dx,List), "?x: unlock list");
+               runerr(rc);
+               }
+            i = ri + 1;
+            }
 
             EVValD(&dx, E_Lrand);
             EVVal(i, E_Lsub);
@@ -638,7 +635,6 @@ operator{0,1} ? random(underef x -> dx)
            */
          body {
             C_integer val;
-            double rval;
             register C_integer i, j, n;
             union block *ep, *bp;   /* doesn't need to be tended */
             struct b_slots *seg;
@@ -651,9 +647,13 @@ operator{0,1} ? random(underef x -> dx)
             val = Blk(bp,Table)->size;
             if (val <= 0)
                fail;
-            rval = RandVal;
-            rval *= val;
-            n = (word)rval + 1;
+            {
+            word ri;
+            int rc;
+            if ((rc = rng_index(val, &ri)) != 0)
+               runerr(rc);
+            n = ri + 1;
+            }
 
             EVValD(&dx, E_Trand);
             EVVal(n, E_Tsub);
@@ -685,7 +685,6 @@ operator{0,1} ? random(underef x -> dx)
           */
          body {
             C_integer val;
-            double rval;
             register C_integer i, j, n;
             union block *bp, *ep;  /* doesn't need to be tended */
             struct b_slots *seg;
@@ -697,9 +696,13 @@ operator{0,1} ? random(underef x -> dx)
             val = Blk(bp,Set)->size;
             if (val <= 0)
                fail;
-            rval = RandVal;
-            rval *= val;
-            n = (word)rval + 1;
+            {
+            word ri;
+            int rc;
+            if ((rc = rng_index(val, &ri)) != 0)
+               runerr(rc);
+            n = ri + 1;
+            }
 
             EVValD(&dx, E_Srand);
             /*
@@ -726,12 +729,8 @@ operator{0,1} ? random(underef x -> dx)
           *  record has no fields.
           */
          body {
-            C_integer val;
-            double rval;
+            C_integer val, i;
             struct b_record *rec;  /* doesn't need to be tended */
-#if ConcurrentCOMPILER
-            CURTSTATE();
-#endif                                  /* ConcurrentCOMPILER */
 
             rec = BlkD(dx, Record);
             val = Blk(rec->recdesc,Proc)->nfields;
@@ -741,11 +740,16 @@ operator{0,1} ? random(underef x -> dx)
              * Locate the selected element and return a variable
              * that points to it
              */
-            rval = RandVal;
-            rval *= val;
+            {
+            word ri;
+            int rc;
+            if ((rc = rng_index(val, &ri)) != 0)
+               runerr(rc);
+            i = ri;
+            }
             EVValD(&dx, E_Rrand);
-            EVVal(rval + 1, E_Rsub);
-            return struct_var(&rec->fields[(word)rval], rec);
+            EVVal(i + 1, E_Rsub);
+            return struct_var(&rec->fields[i], rec);
             }
          }
 
@@ -763,21 +767,16 @@ operator{0,1} ? random(underef x -> dx)
             return integer ++ real
             }
          body {
-            double rval;
-
 #ifdef LargeInts
             C_integer v;
             if (Type(dx) == T_Lrgint) {
-               if (bigrand(&dx, &result) == RunError)  /* alcbignum failed */
+               if (bigrand(&dx, &result) == RunError)  /* no memory, or the generator failed */
                   runerr(0);
                return result;
                }
 
             v = IntVal(dx);
 #endif                                  /* LargeInts */
-#if ConcurrentCOMPILER
-            CURTSTATE();
-#endif                                  /* ConcurrentCOMPILER */
 
             /*
              * x is an integer, be sure that it's non-negative.
@@ -791,13 +790,18 @@ operator{0,1} ? random(underef x -> dx)
              *  range [1,val].
              */
             if (v == 0) {
-               rval = RandVal;
-               return C_double rval;
+               double r;
+               int rc;
+               if ((rc = rng_real(&r)) != 0)
+                  runerr(rc);
+               return C_double r;
                }
             else {
-               rval = RandVal;
-               rval *= v;
-               return C_integer (long)rval + 1;
+               word ri;
+               int rc;
+               if ((rc = rng_index(v, &ri)) != 0)
+                  runerr(rc);
+               return C_integer ri + 1;
                }
             }
          }
@@ -1093,6 +1097,17 @@ operator{0,1} [] subsc(underef x -> dx,y)
                      MUTEX_UNLOCKID(peek_mtx);
 #endif                                  /* Concurrent */
                      runerr(174, dx);
+                     }
+                  /*
+                   * r["engine"] on an engine is r itself, as
+                   *  &random["engine"] is the installed engine.
+                   */
+                  if (cf->op == CRYPTO_OP_RAND &&
+                      strcasecmp(c_y, "engine") == 0) {
+#ifdef Concurrent
+                     MUTEX_UNLOCKID(peek_mtx);
+#endif                                  /* Concurrent */
+                     return dx;
                      }
                   peek_rc = crypto_peek(cf, c_y, &result);
 #ifdef Concurrent
@@ -1390,10 +1405,41 @@ operator{0,1} [] subsc(underef x -> dx,y)
 
       default: {
          /*
-          * dx must either be a string or be convertible to one. Decide
-          *  whether a substring trapped variable can be created.
+          * An integer keyword: &random[s] reads the installed engine
+          *  (rng_peek() in rmisc.r); any keyword with an integer index
+          *  is subscripted as the string of its value.
           */
-         if is:variable(x) && is:string(dx) then {
+         if is:kywdint(x) then {
+            abstract {
+               return any_value
+               }
+            body {
+               C_integer ci;
+               word i;
+               int rc;
+
+               if (!cnv:C_integer(y, ci)) {
+                  if (cnv:integer(y, result))
+                     fail;
+                  rc = rng_peek(&x, &y, &result);
+                  if (rc == 0)
+                     return result;
+                  if (rc == -1)
+                     fail;
+                  if (rc != RngPeekNot)
+                     runerr(rc, result);
+                  runerr(101, y);
+                  }
+               if (!cnv:string(dx, result))
+                  runerr(114, dx);
+               i = cvpos(ci, StrLen(result));
+               if (i == CvtFail || i > StrLen(result))
+                  fail;
+               return string(1, (char *)&allchars[
+                  FromAscii(*(StrLoc(result)+i-1)) & 0xFF]);
+               }
+            }
+         else if is:variable(x) && is:string(dx) then {
             abstract {
                return new tvsubs(type(x))
                }

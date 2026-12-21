@@ -1,7 +1,7 @@
 # GDBM Makefile for Unicon.
 #
-# The .c and .h files here (other than autoconf.h, udbm.c, and
-# w32compat.*) are unmodified copies of upstream GNU dbm sources:
+# The .c and .h files here (other than autoconf.h, udbm.c, lock.c,
+# and w32compat.*) are unmodified copies of upstream GNU dbm sources:
 # the core library from
 # gdbm-X.Y/src and the NDBM compatibility layer from gdbm-X.Y/compat,
 # which is the interface the Unicon runtime uses (see src/h/sys.h).

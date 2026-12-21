@@ -726,6 +726,43 @@ procedure set_package_level_syms(node)
 end
 
 #
+# Mangle the names in invocable declarations that name this file's own
+# package-level symbols, so a package's procedures stay linked.
+#
+procedure mangle_package_invocables(node)
+   local t
+   if /thePackage | type(node) ~== "treenode" then
+      return
+   case node.label of {
+      "decls" | "invoclist" :
+         every mangle_package_invocables(!node.children)
+      "invocable" :
+         mangle_package_invocables(node.children[2])
+      "invocop3" :
+         mangle_package_invocables(node.children[1])
+      }
+   if node.label == "invocable" & type(t := node.children[2]) == "token" then
+      mangle_invocop(t)
+   if node.label == "invoclist" & type(t := node.children[3]) == "token" then
+      mangle_invocop(t)
+   if node.label == "invoclist" & type(t := node.children[1]) == "token" then
+      mangle_invocop(t)
+   if node.label == "invocop3" & type(t := node.children[1]) == "token" then
+      mangle_invocop(t)
+end
+
+procedure mangle_invocop(t)
+   local s
+   if t.s[1] == "\"" then {
+      s := t.s[2:-1]
+      if member(package_level_syms, s) then
+         t.s := image(package_mangled_symbol(s))
+      }
+   else if member(package_level_syms, t.s) then
+      t.s := package_mangled_symbol(t.s)
+end
+
+#
 # Helper function to add the symbol to the set, and mangle it.
 #
 procedure ident_into_package_level_syms(node)
@@ -1053,6 +1090,12 @@ procedure iconc_prep_parse_tree(parent, child)
                      }
                   child.children[i].s := ""
                   }
+               }
+            if child.label == ("invocable" | "invoclist" | "invocop3") then {
+               every i := 1 to *child.children do
+                  if type(child.children[i]) == "token" &
+                     child.children[i].s ~== ("invocable" | "," | ":") then
+                     ca_add_invocable(yyfilename, child.children[i].s)
                }
             if child.label == "package" then {
                #

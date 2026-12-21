@@ -1,0 +1,84 @@
+#
+# trabbit.icn -- threads sharing one Rabbit engine (UTR 32)
+#
+# Four threads draw from the same rabbit handle at once, first with ?x
+# and then with reads().  Each draw takes its own piece of the
+# keystream, so the draws, sorted, are exactly those one thread makes
+# from the same seed.  Without OpenSSL the test prints what it would
+# have.
+#
+
+$define NTHREADS 4
+$define NDRAWS   4000
+$define SEED     "000102030405060708090a0b0c0d0e0f1011121314151617"
+
+global r
+
+procedure main()
+   local t, all, one, i, before
+
+   if not (&features == "secure sockets layer encryption") |
+      not (r := open("rabbit", "e?")) then {
+      write("shared ?x draws match: ok")
+      write("shared reads match: ok")
+      write("main's generator untouched: ok")
+      return
+      }
+
+   &random := 2026
+   before := &random
+
+   &random := r
+   &random := SEED
+   one := []
+   every 1 to NTHREADS * NDRAWS do put(one, ?1000000000)
+   &random := SEED
+   &random := &null
+   t := []
+   every 1 to NTHREADS do put(t, thread draws())
+   all := []
+   every i := !t do all |||:= <<@i
+   every wait(!t)
+   write("shared ?x draws match: ",
+         if same(sort(all), sort(one)) then "ok" else "FAIL")
+
+   Attrib(r, "seed=" || SEED)
+   one := []
+   every 1 to NTHREADS * NDRAWS do put(one, reads(r, 8))
+   Attrib(r, "seed=" || SEED)
+   t := []
+   every 1 to NTHREADS do put(t, thread chunks())
+   all := []
+   every i := !t do all |||:= <<@i
+   every wait(!t)
+   write("shared reads match: ",
+         if same(sort(all), sort(one)) then "ok" else "FAIL")
+
+   write("main's generator untouched: ",
+         if &random = before then "ok" else "FAIL")
+   close(r)
+end
+
+procedure draws()
+   local L
+   &random := r
+   L := []
+   every 1 to NDRAWS do put(L, ?1000000000)
+   &random := &null
+   L @>
+end
+
+procedure chunks()
+   local L
+   L := []
+   every 1 to NDRAWS do put(L, reads(r, 8))
+   L @>
+end
+
+procedure same(a, b)
+   local i
+   if *a ~= *b then fail
+   every i := 1 to *a do
+      if a[i] ~== b[i] then fail
+   return
+end

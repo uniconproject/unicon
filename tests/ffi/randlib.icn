@@ -1,0 +1,13 @@
+#
+# A random engine in a package, for randpkg: open("rng::ctr", ...).
+#
+package rng
+
+$C
+#include <stdint.h>
+#include <stddef.h>
+
+size_t ctr_size(void) { return sizeof(uint64_t); }
+void ctr_seed(uint64_t *s, uint64_t v) { *s = v; }
+uint64_t ctr_next(uint64_t *s) { return ++*s; }
+$Cend

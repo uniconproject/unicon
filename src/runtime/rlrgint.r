@@ -97,10 +97,6 @@
 #define ceil(x)      ((word)((x) + 1.01))
 #define ln(n)        (log((double)n))
 
-/* copied from oref.c */
-
-#define RandVal (RanScale*(k_random=(RandA*(long)k_random+RandC)&0x7fffffffL))
-
 /*
  * Prototypes.
  */
@@ -1595,7 +1591,6 @@ int bigrand(dptr da, dptr dx)
    word alen = LEN(LrgInt(da));
    DIGIT *d;
    word i;
-   double rval;
 
    Protect(x = alcbignum(alen), return RunError);
    Protect(td = alcbignum(alen + 1), return RunError);
@@ -1603,8 +1598,11 @@ int bigrand(dptr da, dptr dx)
    a = LrgInt(da);
 
    for (i = alen; i >= 0; i--) {
-      rval = RandVal;
-      d[i] = rval * B;
+      double r;
+      int rc;
+      if ((rc = rng_real(&r)) != 0)
+         ReturnErrNum(rc, RunError);
+      d[i] = r * B;
       }
 
    Protect(tu = alcbignum(alen + 2), return RunError);

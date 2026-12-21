@@ -103,7 +103,9 @@ plaintext of an encrypted empty string, reads as ``""``.
 **``Attrib()`` reconfigures only in the idle window** -- before
 the first ``write()``, or after a ``read()`` and before the next
 ``write()``. Changing ``op=``, ``alg=``, ``cipher=``, or
-``iv=`` mid-operation fails. Handles are accepted by ``open()``.
+``iv=`` mid-operation fails. When every setting is applied,
+``Attrib()`` produces each assigned value, as it does for sockets.
+Handles are accepted by ``open()``.
 
 .. _sec-modes:
 
@@ -133,6 +135,9 @@ that also carry ``Fs_Encrypt``.
    * - ``eh``
      - Hash; no ``op=`` needed
      - Digest name, e.g. ``sha256``
+   * - ``e?``
+     - Random bytes; no ``op=`` needed
+     - Source name, e.g. ``default``
    * - ``re``
      - Read a file, transformed (hash or decrypt)
      - Data-file path
@@ -147,8 +152,8 @@ that also carry ``Fs_Encrypt``.
      - ``host:port``
 
 ``e`` / ``er`` are the **data-pipe** shape: write payload in,
-read the result out. ``eh`` is separate because its target is an
-algorithm name, not material. ``re`` / ``we`` are the
+read the result out. ``eh`` and ``e?`` are separate because their
+target is an algorithm or source name, not material. ``re`` / ``we`` are the
 **file-transform** shape: the target is the data file, so key
 material arrives via ``key=`` or a handle attribute.
 
@@ -166,8 +171,8 @@ Mode ``-`` skips peer verification on TLS (``ne-``) and SSH
 
 ``op=`` names the operation when the mode does not already imply
 one. Loading material (``e`` / ``er`` with a file or raw target
-and no ``op=``), hashing in memory (``eh``), and TLS / DTLS
-sockets take no ``op=``.
+and no ``op=``), hashing in memory (``eh``), random bytes (``e?``),
+and TLS / DTLS sockets take no ``op=``.
 
 .. list-table::
    :header-rows: 1
@@ -200,6 +205,11 @@ sockets take no ``op=``.
      - Symmetric decrypt
      - ``e`` / ``er``, or ``re``
      - ``cipher=``; ``key=`` or a handle for ``re``
+   * - ``rand``
+     - Secure random bytes
+     - ``e?``, or ``e`` with ``op=rand``
+     - Target names the source; ``provider=``; ``cipher=`` / ``alg=``
+       for DRBGs
 
 HMAC is the construction of RFC 2104 :cite:`RFC2104` over the
 digest named by ``alg=``. Algorithm and cipher names are
@@ -207,6 +217,102 @@ OpenSSL's own (``sha256``, ``aes-256-gcm``) and are passed
 through rather than mapped to a Unicon-defined set.
 
 Defaults are ``alg=sha256`` and ``cipher=aes-256-gcm``.
+
+The mode ``e?``, or ``e`` with ``op=rand``, produces random bytes.
+The ``open()`` target names the source, and the source decides their
+strength: all but ``splitmix64`` and ``rabbit`` are secure
+generators that the program cannot seed.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Target
+     - Source
+   * - ``default``
+     - OpenSSL's shared DRBG (``RAND_bytes``), seeded by the OS
+   * - ``os``
+     - The operating system's CSPRNG directly (``getentropy``,
+       ``arc4random_buf``, ``/dev/urandom`` or ``RtlGenRandom``)
+   * - ``cpu`` / ``cpuseed``
+     - The processor's random number instruction: RDRAND / RDSEED on
+       x86-64, RNDR / RNDRRS on 64-bit ARM
+   * - ``rdrand``, ``rdseed``, ``rndr``, ``rndrrs``
+     - The named instruction, on its own architecture only
+   * - ``splitmix64``
+     - SplitMix64, a fast generator for repeatable sequences, not for
+       secrets (64-bit builds); see UTR 32
+   * - ``rabbit``
+     - The Rabbit stream cipher (RFC 4503), repeatable from a seed and
+       as unpredictable as the seed is secret; see UTR 32
+   * - ``ctr-drbg``, ``hash-drbg``, ``hmac-drbg``, ``seed-src``
+     - A private OpenSSL 3 ``EVP_RAND`` instance; any name a loaded
+       provider adds also works
+
+``ctr-drbg`` takes ``cipher=`` (default ``aes-256-ctr``); ``hash-drbg``
+and ``hmac-drbg`` take ``alg=`` (default ``sha256``). Names are
+case-insensitive. An unknown source, one this machine lacks, or a
+rejected ``cipher=`` / ``alg=`` fails ``open()`` with 1311.
+
+Unicon's own sources (``default``, ``os``, the CPU sources,
+``splitmix64``, ``rabbit``) come before OpenSSL's names, which prefer OpenSSL's
+default provider. ``provider=`` says where
+the name is looked up: ``unicon`` takes only Unicon's own sources,
+``openssl`` only OpenSSL's ``EVP_RAND`` names, ``custom`` an engine
+written in C in the program (functions ``NAME_next``, ``NAME_size``,
+``NAME_seed`` and so on; see UTR 32), and any other value names the
+OpenSSL provider to fetch from, such as ``fips`` or ``tpm2``. A
+provider that OpenSSL's configuration does not activate is loaded on
+first use, for random engines only, and stays loaded. An unknown provider, or a name the
+provider does not supply, fails ``open()`` with 1311.
+
+``reads(r, n)`` produces exactly ``n`` bytes and ``read(r)`` produces
+32, enough for an ``aes-256-gcm`` key. The stream has no end, so a
+count ``n <= 0`` is run-time error 205, and ``write()`` fails. If the source cannot
+produce bytes the read fails with 1318. ``seek(r, n)`` moves the
+source ``n`` bytes forward without producing them, or back when
+``n < 0`` on a source that can step back; elsewhere a move back fails
+with 1328. ``r["source"]`` names the
+source in use and ``r["provider"]`` where it came from. Other
+attributes are fixed by ``open()``, except ``seed=`` on
+``splitmix64``, ``rabbit`` and engines written in C, which UTR 32 describes
+with ``r["state"]``, and ``entropy=`` and ``reseed=``.
+
+A DRBG takes entropy from the program in two ways. Another engine
+passed to ``open()`` is its source, read when the DRBG is opened and
+each time it reseeds; the word ``"reseed"`` (the default) adds the
+source's bytes to the operating system's entropy, and ``"seed"`` makes
+the source its only entropy. ``reseed=`` supplies entropy bytes
+directly. ``entropy=``, a real in ``(0,1]`` (default 1), states how
+much of a byte's worth of entropy each such byte carries; the DRBG
+takes enough for its full strength, and ``reseed=`` with fewer bytes
+fails with 1319. On ``default``, ``reseed=`` adds any number of
+bytes to OpenSSL's shared DRBG with that credit. UTR 32 describes
+both.
+
+.. code-block:: unicon
+
+   s := open("cpuseed", "e?")
+   d := open("ctr-drbg", "e?", s, "reseed", "entropy=0.5")
+   Attrib(d, "reseed=" || reads(s, 64))
+
+.. code-block:: unicon
+
+   r := open("default", "e?") | stop(&errortext)
+   ky := open(reads(r, 32), "er")          # a fresh 256-bit key
+   c := open(ky, "e", "op=encrypt")
+
+   d := open("ctr-drbg", "e?", "cipher=aes-128-ctr")
+   f := open("ctr-drbg", "e?", "provider=fips")
+
+Use ``default`` unless there is a reason not to. The CPU sources
+give the instruction's output with no further processing by Unicon,
+for programs that specifically want them.
+
+This is the source to use for keys, nonces, salts and tokens.
+``&random`` and ``?x`` are for simulation and games; their state
+can be read and assigned, so they must never produce secrets unless
+a secure source is installed as their engine (UTR 32). The engine is
+per thread: a new thread starts on its creator's engine.
 
 .. _sec-attrs:
 
@@ -454,6 +560,29 @@ Certificate names fail on a key-only handle.
      - IV that was set or generated (bytes)
    * - ``bytecount``
      - Bytes processed (integer)
+
+**Random** (``op=rand``).
+
+.. list-table::
+   :header-rows: 1
+
+   * - Name
+     - Value
+   * - ``op``
+     - ``rand``
+   * - ``source``
+     - ``default``, ``os``, the instruction a CPU source uses
+       (``rdrand``, ``rdseed``, ``rndr``, ``rndrrs``), ``splitmix64``,
+       ``rabbit``,
+       the ``EVP_RAND`` name as OpenSSL reports it (``CTR-DRBG``), or
+       the target of a ``custom`` engine
+   * - ``provider``
+     - ``unicon``, ``openssl``, ``custom``, or the name of the
+       OpenSSL provider named by ``provider=``
+   * - ``state``
+     - ``splitmix64`` only: its state, an integer (UTR 32)
+   * - ``entropy``
+     - A DRBG or ``default``: its ``entropy=``, a real
 
 **TLS socket** (after handshake). These are not ``open()``
 attributes.
@@ -1065,6 +1194,18 @@ Error numbers, defined in ``src/runtime/data.r``:
    * - 1317
      - cryptographic material could not be loaded
      - Unreadable path, parse failure, allocation
+   * - 1318
+     - random bytes unavailable
+     - The ``op=rand`` source could not produce bytes
+   * - 1319
+     - random source cannot be seeded
+     - ``seed=`` on an ``op=rand`` source that cannot be seeded;
+       ``entropy=`` outside ``(0,1]``; ``reseed=`` with too few bytes
+       or on a source that takes none
+   * - 1328
+     - random source cannot move back
+     - ``seek(r, n)`` with ``n < 0`` on an ``op=rand`` source that
+       cannot move back
 
 .. _sec-build:
 

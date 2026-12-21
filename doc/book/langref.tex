@@ -650,6 +650,19 @@ assigned a different sequence for each execution but may be explicitly
 set for reproducible results. Each thread has its own instance of
 \texttt{\&random}; \ConcurrencyIssue setting it in one thread does
 not affect the random sequence produced by another thread.
+
+Assigning a random-number handle \texttt{r},
+as in \texttt{r := open("splitmix64", "e?"); \&random := r},
+makes \texttt{?x} draw from that \emph{engine} in the current thread
+(a new thread starts on its creator's engine);
+assigning an integer or string then seeds it, and assigning
+\texttt{\&null} returns to the built-in generator, which resumes
+where it left off. \texttt{\&random} is always an integer;
+\texttt{\&random["engine"]} produces the installed engine and fails
+when none is installed. A program
+can supply an engine in C: \texttt{open("NAME", "e?", "provider=custom")}
+uses the functions \texttt{NAME\_next}, \texttt{NAME\_size} and
+\texttt{NAME\_seed} from its \$C blocks. See UTR 32.
 \bigskip\hrule\vspace{0.1cm}
 \noindent
 {\bf \&regions : integer* } \hfill {\bf region sizes}
@@ -1982,7 +1995,9 @@ session fields such as \texttt{fingerprint}) is peeked with
 \texttt{c["\textit{name}"]}; \texttt{Attrib()} has no SSH setters.
 For a cryptographic handle, assignments such as \texttt{op=}, \texttt{alg=},
 \texttt{cipher=}, \texttt{iv=}, and \texttt{sig=} are allowed only in
-the idle window between operations. Status including \texttt{type}
+the idle window between operations. As for sockets, \texttt{Attrib()} produces
+each value it assigned, and fails with \texttt{\&errortext} set if one
+is refused. Status including \texttt{type}
 (material role), \texttt{op} (operation), certificate identity, and a
 non-destructive hash \texttt{hash} peek uses \texttt{h["\textit{name}"]}.
 For a co-expression or list, integer attribute codes from
@@ -3442,7 +3457,7 @@ what arrived; \texttt{ready()} returns at once with whatever input is
 available. If
 \texttt{i} is -1, \texttt{reads()} reads and produces the entire file
 as a string. Care should be exercised when using this feature to read
-very large files.
+very large files. On a random engine, \texttt{i} must be positive.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{ready}
@@ -3596,7 +3611,10 @@ equivalent of \texttt{r} radians, expressed in degrees.
 seeks a position within the current set of selected rows. The position
 is selected numerically if \texttt{i} is convertible to an integer;
 otherwise \texttt{i} must be convertible to a string and the position
-is selected associatively by the primary key.
+is selected associatively by the primary key. If \texttt{f} is a
+random engine (\texttt{open()} mode \texttt{"e?"}), \texttt{seek(f,i)}
+moves it \texttt{i} bytes forward, or \texttt{-i} bytes back where the
+engine can step back, and produces \texttt{f}.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{select}
@@ -5182,8 +5200,8 @@ file if no filename is given.
 \noindent
 \index{C functions}The lines up to \$Cend declare C functions to call
 from Unicon, through the three-argument form of \texttt{loadfunc()}.
-Each one becomes a procedure that loads its function on its first
-call. A line such as
+Each one becomes an invocable procedure that loads its function on its
+first call, so \texttt{proc()} finds it by name. A line such as
 
 \iconcode{
 ./mylib.so \{ int add(int, int), double scale(double *v, int n) as sc \}

@@ -200,6 +200,8 @@ struct SSHfile {
 #define CRYPTO_OP_VERIFY    4
 #define CRYPTO_OP_ENCRYPT   5
 #define CRYPTO_OP_DECRYPT   6
+#define CRYPTO_OP_RAND      7
+#define CRYPTO_RAND_READ    32  /* bytes produced by read() on op=rand */
 
 struct CryptoFile {
    int op;                     /* CRYPTO_OP_* */
@@ -247,6 +249,19 @@ struct CryptoFile {
    int verified;               /* 0 unknown, 1 pass, -1 fail */
    unsigned char used_iv[16];  /* IV actually used by encrypt/decrypt */
    int used_ivlen;
+   int rsrc;                   /* op=rand: source (RAND_SRC_*) */
+   AtomicWord rmix;            /* op=rand: splitmix64 state */
+   void *revp;                 /* op=rand: EVP_RAND_CTX for EVP sources */
+   char rprov[32];             /* op=rand: provider, for r["provider"] */
+   void *rcust;                /* op=rand: a custom engine's functions */
+   void *rrabbit;              /* op=rand: Rabbit's state */
+   struct CryptoFile *rfrom;   /* op=rand: entropy source for reseeds */
+   int ronly;                  /* op=rand: rfrom is the only entropy */
+   void *rpar;                 /* op=rand: TEST-RAND parent fed by rfrom */
+   AtomicWord rhold;           /* op=rand: engines that reseed from this */
+   double rrate;               /* op=rand: entropy= per byte, 0 means 1 */
+   word rgen, rreq, rmax;      /* op=rand: generates since reseed, limits */
+   word rwhen, rint;           /* op=rand: last reseed time, interval */
 };
 #endif                                  /* HAVE_LIBSSL */
 
@@ -747,6 +762,8 @@ struct threadstate {
    struct descrip Kywd_pos;         /* TLS */
    struct descrip ksub;             /* TLS */
    struct descrip Kywd_ran;        /*  TLS  */
+   struct descrip Rng_engine;      /*  TLS: engine behind ?x, or &null */
+   word Rng_lcg;                   /*  TLS: built-in generator's parked state */
 #ifdef PatternType
    int  K_patindex;                /* TLS */
 #endif                                 /* PatternType */
@@ -1110,6 +1127,7 @@ struct b_coexpr {               /* co-expression stack block */
    struct descrip *handdata;     /*   result just handed  to the current ce */
    struct descrip cequeue;       /*   CEs waiting to receive results   */
    struct descrip inbox, outbox; /*   pending send/receive queues */
+   struct descrip rngeng;        /*   creator's &random engine, until a new thread takes it */
    word ini_blksize, ini_ssize;  /*   initial blksize and string size to want */
 
 #ifdef SoftThreads

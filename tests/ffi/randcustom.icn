@@ -1,0 +1,241 @@
+#
+# Random engines written in C: open(name, "e?", "provider=custom")
+# finds the C functions name_next, name_size, name_seed and so on.
+#
+procedure main()
+   local r, r2, L, s, x, c, b, i
+   r := open("mt", "e?", "provider=custom", "seed=5489") |
+      stop("open: ", &errortext)
+   write("source: ", r["source"], " provider: ", r["provider"])
+
+   # The first MT19937-64 output for seed 5489 is 0xC96D191CF6F6AEA6,
+   # read here as 8 bytes, least significant first.
+   s := reads(r, 8)
+   x := ""
+   every i := 8 to 1 by -1 do x ||:= "0123456789ABCDEF"[ord(s[i]) / 16 + 1] ||
+                                     "0123456789ABCDEF"[ord(s[i]) % 16 + 1]
+   write("first word: ", x)
+
+   &random := r
+   Attrib(r, "seed=5489")
+   writes("?100:"); every 1 to 8 do writes(" ", ?100); write()
+   &random := 5489
+   write("?0: ", ?0)
+   L := ["alpha", "bravo", "charlie", "delta"]
+   write("?L: ", ?L, " ?s: ", ?"abcdef", " ?c: ", ?'xyz')
+   write("?2^40: ", ?(2^40))
+
+   # a string seed goes through mt_seed as a 64-bit fold
+   &random := "a string seed"
+   x := ?1000000
+   &random := "a string seed"
+   write("string seed repeats: ", if x = ?1000000 then "yes" else "no")
+
+   # an unseeded handle seeds itself from the system on its first draw
+   r2 := open("mt", "e?", "provider=custom") | stop("open: ", &errortext)
+   write("unseeded: ", *reads(r2, 16))
+   close(r2)
+
+   # cnt has only cnt_next32: a word is two calls, the first one low
+   c := open("cnt", "e?", "provider=custom", "seed=0") |
+      stop("open: ", &errortext)
+   writes("next32 bytes:"); every writes(" ", ord(!reads(c, 16))); write()
+
+   # bs has only bs_seedbytes: an integer seed arrives as its digits
+   b := open("bs", "e?", "provider=custom") | stop("open: ", &errortext)
+   &random := b
+   &random := 12345
+   x := ?1000000
+   &random := "12345"
+   write("integer seed as digits: ", if x = ?1000000 then "yes" else "no")
+   &random := r
+
+   # blk has blk_bytes: each reads() is one call with the whole count
+   c := open("blk", "e?", "provider=custom", "seed=0") |
+      stop("open: ", &errortext)
+   writes("bytes calls:")
+   every i := 5 | 3 | 1 do writes(" ", image(reads(c, i)))
+   write()
+   Attrib(c, "seed=99")
+   write("refused: ", (reads(c, 2) & "read") | &errortext)
+
+   # seek(): ctr has ctr_skip, which moves by whole words either way and
+   # refuses to go before the start; cnt has none, so seek() moves
+   # forward by drawing and cannot move back
+   c := open("ctr", "e?", "provider=custom", "seed=0") |
+      stop("open: ", &errortext)
+   writes("ctr_skip:")
+   every i := 8 | -8 | 16 | -3 | 0 do {
+      seek(c, i) | stop("seek: ", &errortext)
+      writes(" ", i, "->", ord(reads(c, 8)[1]))
+      }
+   write()
+   write("before the start: ", (seek(c, -100) & "moved") | &errortext)
+   c := open("cnt", "e?", "provider=custom", "seed=0") |
+      stop("open: ", &errortext)
+   seek(c, 3)
+   writes("no skip:"); every writes(" ", ord(!reads(c, 8))); write()
+   write("no skip back: ", (seek(c, -8) & "moved") | &errortext)
+
+   # ctr_state reports ctr's whole state, so &random and r["state"]
+   # follow it and &random := saved resumes the stream
+   c := open("ctr", "e?", "provider=custom", "seed=40") |
+      stop("open: ", &errortext)
+   write("ctr state: ", c["state"])
+   &random := c
+   write("installed: ", &random, " ", &random["state"])
+   ?100; ?0
+   write("after two draws: ", &random, " ", c["state"])
+   x := &random
+   L := [?1000, ?1000]
+   &random := x
+   write("resumes: ", if L[1] = ?1000 & L[2] = ?1000 then "yes" else "no")
+   seek(c, 16)
+   write("follows seek: ", &random, " ", &random["state"])
+   write("no state: ", r["state"] | "fails")
+   &random := r
+
+   every s := "nosuch" | "bad" | "badreal" | "badseed" | "nosize" |
+              "zsize" | "badbytes" | "badskip" | "badopen" | "badclose" |
+              "badstate" | "uproc" | "a b" | "9x" do
+      write(s, ": ", (open(s, "e?", "provider=custom") & "opened") |
+            &errortext)
+end
+
+# Unicon procedures are not engine functions
+invocable "uproc_next"
+procedure uproc_next(s)
+   return 4
+end
+procedure uproc_size()
+   return 8
+end
+procedure uproc_seed(s, v)
+end
+
+$C
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+
+#define NN 312
+#define MM 156
+
+/* MT19937-64 (Matsumoto and Nishimura) */
+size_t mt_size(void) { return (NN + 1) * sizeof(uint64_t); }
+
+void mt_seed(uint64_t *s, uint64_t v)
+{
+   int i;
+   s[0] = v;
+   for (i = 1; i < NN; i++)
+      s[i] = 6364136223846793005UL * (s[i-1] ^ (s[i-1] >> 62)) + i;
+   s[NN] = NN;
+}
+
+uint64_t mt_next(uint64_t *s)
+{
+   uint64_t x;
+   int i;
+   if (s[NN] >= NN) {
+      for (i = 0; i < NN; i++) {
+         x = (s[i] & 0xFFFFFFFF80000000UL) | (s[(i+1) % NN] & 0x7FFFFFFFUL);
+         s[i] = s[(i+MM) % NN] ^ (x >> 1) ^ ((x & 1) ? 0xB5026F5AA96619E9UL : 0);
+      }
+      s[NN] = 0;
+   }
+   x = s[s[NN]++];
+   x ^= (x >> 29) & 0x5555555555555555UL;
+   x ^= (x << 17) & 0x71D67FFFEDA60000UL;
+   x ^= (x << 37) & 0xFFF7EEE000000000UL;
+   return x ^ (x >> 43);
+}
+
+/* a counter that gives 32 bits at a time */
+size_t cnt_size(void) { return sizeof(uint32_t); }
+void cnt_seed(uint32_t *s, uint32_t v) { *s = v; }
+uint32_t cnt_next32(uint32_t *s) { return ++*s; }
+
+/* seeded only from bytes: FNV-1a of the seed, then a counter */
+size_t bs_size(void) { return 2 * sizeof(uint64_t); }
+void bs_seedbytes(uint64_t *s, const char *p)
+{
+   s[0] = 14695981039346656037UL;
+   while (*p) { s[0] ^= (unsigned char)*p++; s[0] *= 1099511628211UL; }
+   s[1] = 0;
+}
+uint64_t bs_next(uint64_t *s)
+{
+   uint64_t z = s[0] + ++s[1] * 0x9E3779B97F4A7C15UL;
+   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+   z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+   return z ^ (z >> 31);
+}
+
+/* bytes in one call: every byte is the call's number; seed 99 refuses */
+size_t blk_size(void) { return 2 * sizeof(uint64_t); }
+void blk_seed(uint64_t *s, uint64_t v) { s[0] = 0; s[1] = v; }
+uint64_t blk_next(uint64_t *s) { return ++s[0]; }
+int blk_bytes(uint64_t *s, char *buf, size_t n)
+{
+   if (s[1] == 99) return -1;
+   memset(buf, (int)++s[0], n);
+   return 0;
+}
+
+/* a word counter that seeks: n bytes move ceil(n/8) words */
+size_t ctr_size(void) { return sizeof(uint64_t); }
+void ctr_seed(uint64_t *s, uint64_t v) { *s = v; }
+uint64_t ctr_next(uint64_t *s) { return ++*s; }
+int ctr_skip(uint64_t *s, int64_t n)
+{
+   int64_t w = n < 0 ? -((-n + 7) / 8) : (n + 7) / 8;
+   if (w < 0 && (uint64_t)-w > *s) return -1;
+   *s += w;
+   return 0;
+}
+uint64_t ctr_state(uint64_t *s) { return *s; }
+
+/* engines that fail */
+size_t bad_size(void) { return 8; }
+void bad_seed(void *s, uint64_t v) { }
+int bad_next(void *s) { return 1; }
+
+size_t badreal_size(void) { return 8; }
+void badreal_seed(void *s, uint64_t v) { }
+uint64_t badreal_next(void *s) { return 1; }
+float badreal_real(void *s) { return 0.5; }
+
+size_t badseed_size(void) { return 8; }
+void badseed_seed(void *s, double v) { }
+uint64_t badseed_next(void *s) { return 1; }
+
+uint64_t nosize_next(void *s) { return 1; }
+void nosize_seed(void *s, uint64_t v) { }
+
+size_t zsize_size(void) { return 0; }
+void zsize_seed(void *s, uint64_t v) { }
+uint64_t zsize_next(void *s) { return 1; }
+
+size_t badbytes_size(void) { return 8; }
+void badbytes_seed(void *s, uint64_t v) { }
+uint64_t badbytes_next(void *s) { return 1; }
+void badbytes_bytes(void *s, char *buf) { }
+
+size_t badskip_size(void) { return 8; }
+void badskip_seed(void *s, uint64_t v) { }
+uint64_t badskip_next(void *s) { return 1; }
+int badskip_skip(void *s, int n) { return 0; }
+
+size_t badopen_size(void) { return 8; }
+uint64_t badopen_next(void *s) { return 1; }
+int badopen_open(void *s, int flags) { return 0; }
+
+size_t badclose_size(void) { return 8; }
+uint64_t badclose_next(void *s) { return 1; }
+void badclose_close(void *s, int how) { }
+
+size_t badstate_size(void) { return 8; }
+uint64_t badstate_next(void *s) { return 1; }
+double badstate_state(void *s) { return 1.0; }
+$Cend

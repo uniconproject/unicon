@@ -1,0 +1,359 @@
+#
+# Engines behind ?x (UTR 32): "e?" handles assigned to &random.
+#
+
+procedure main()
+   local r, s, saved, a, b, i, c, counts, lcg1, lcg2, x, t, ok
+
+   # --- SplitMix64 known answer: seed 0 gives 0xE220A8397B1DCDAF first.
+   r := open("splitmix64", "e?") | stop("splitmix64: ", &errortext)
+   write("source: ", r["source"])
+   &random := r
+   &random := 0
+   s := reads(r, 8)
+   write("first word (little-endian hex): ", hex(s))
+   write("&random follows reads(): ", &random)
+
+   # --- The built-in generator is parked while an engine is installed.
+   &random := &null
+   &random := 5
+   lcg1 := ?100
+   lcg2 := ?100
+   &random := 5
+   write("built-in: ", ?100)
+   &random := r
+   every 1 to 10 do ?100
+   &random := &null
+   write("built-in resumes: ", if ?100 = lcg2 then "ok" else "FAIL")
+
+   # --- Save and resume an engine whose state is one integer.
+   &random := r
+   &random := 2026
+   saved := &random
+   a := [?1000, ?0, ?"abcdef", ?[1, 2, 3], ?(2^70)]
+   &random := saved
+   b := [?1000, ?0, ?"abcdef", ?[1, 2, 3], ?(2^70)]
+   write("resume: ", if a[1] = b[1] & a[2] = b[2] & a[3] == b[3] &
+         a[4] = b[4] & a[5] = b[5] then "ok" else "FAIL")
+
+   # --- A string seed is the integer it converts to, else its bytes.
+   &random := "123"
+   a := ?1000000
+   &random := 123
+   write("\"123\" is 123: ", if a = ?1000000 then "ok" else "FAIL")
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   a := ?1000000
+   write("hex-string seed: ", a)
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   write("bytes seed repeats: ", if a = ?1000000 then "ok" else "FAIL")
+   &random := "123456789012345678901234567890"
+   write("too large for a word, as bytes: ", ?1000000)
+
+   # --- seed= and r["state"] work on the handle, installed or not.
+   s := open("splitmix64", "e?", "seed=0") |
+      stop("open seed=0: ", &errortext)
+   write("open with seed=0: ", s["state"])
+   write("Attrib produces: ", Attrib(s, "seed=2026") | "nothing")
+   write("Attrib seed=2026: ", s["state"])
+   &random := s
+   a := ?1000000
+   Attrib(s, "seed=2026")
+   write("&random follows Attrib: ", if &random = 2026 then "ok" else "FAIL")
+   write("Attrib seed repeats: ", if a = ?1000000 then "ok" else "FAIL")
+   write("r[\"state\"] is &random: ", if s["state"] = &random then "ok"
+         else "FAIL")
+   Attrib(s, "seed=key")
+   a := ?1000000
+   &random := "key"
+   write("Attrib and &random agree on bytes: ",
+         if a = ?1000000 then "ok" else "FAIL")
+   &random := &null
+   close(s)
+
+   # --- Ranges and balance.
+   &random := 7
+   ok := 1
+   every 1 to 1000 do {
+      x := ?0
+      if not (0 <= x < 1) then ok := &null
+      }
+   every 1 to 1000 do if not (1 <= ?(2^62) <= 2^62) then ok := &null
+   write("ranges: ", if \ok then "ok" else "FAIL")
+   counts := [0, 0, 0]
+   every 1 to 30000 do counts[?3] +:= 1
+   writes("?3 balanced: ")
+   if (9500 > !counts) | (10500 < !counts) then
+      write("FAIL ", counts[1], " ", counts[2], " ", counts[3])
+   else
+      write("ok")
+
+   # --- Secure engines cannot be seeded; assigning a seed is error 1319.
+   c := open("os", "e?") | stop("os: ", &errortext)
+   &random := c
+   &error := 1
+   write("seed os: ", if &random := 42 then "FAIL" else "error " || &errornumber)
+   write("seed os, on the handle: ", if &errorvalue === c then "ok" else "FAIL")
+   &error := 1
+   write("seed os with string: ",
+         if &random := "x" then "FAIL" else "error " || &errornumber)
+   write("seed os, error text: ", &errortext)
+   &error := 0
+   write("os state: ", c["state"] | "fails")
+   &error := 1
+   reads(c, -1)                         # sets &errornumber to 205
+   &error := 0
+   write("Attrib seed= on os: ", if Attrib(c, "seed=1") then "FAIL"
+         else "fails " || &errornumber)
+   write("other attribute on op=rand: ",
+         if Attrib(c, "cipher=aes-128-ctr") then "FAIL"
+         else "fails " || &errornumber)
+   write("provider after open: ",
+         if Attrib(c, "provider=openssl") then "FAIL"
+         else "fails " || &errornumber)
+   write("splitmix64 provider: ",
+         open("splitmix64", "e?", "provider=unicon")["provider"] | &errortext)
+   write("open os seed=: ", if open("os", "e?", "seed=1") then
+         "FAIL" else "fails " || &errornumber)
+   write("os draws: ", if 1 <= ?6 <= 6 then "ok" else "FAIL")
+
+   # --- Replacing one engine with another keeps the built-in parked.
+   &random := &null
+   &random := 5
+   ?100
+   &random := r
+   &random := c
+   &random := &null
+   write("parked through replace: ", if ?100 = lcg2 then "ok" else "FAIL")
+
+   # --- Errors.
+   &error := 1
+   (&random := &input) | write("&random := &input: error ", &errornumber)
+   &error := 1
+   t := open("sha256", "eh") | stop("open eh: ", &errortext)
+   (&random := t) | write("&random := hash handle: error ", &errornumber)
+   close(t)
+   t := open("splitmix64", "e?")
+   &random := t
+   close(t)
+   &error := 1
+   ?10 | write("draw after close: error ", &errornumber)
+   &error := 1
+   (&random := 3) | write("seed after close: error ", &errornumber, " ",
+                          if &errorvalue === t then "on the handle" else "FAIL")
+   &error := 1
+   Attrib(r, "op=hash") | write("op change refused: error ", &errornumber)
+   t := open(test_srcdir() || "data/aes.key", "e") | stop("data/aes.key: ", &errortext)
+   &error := 1
+   Attrib(t, "op=rand") | write("material to op=rand refused: error ",
+                                 &errornumber)
+   close(t)
+   &error := 0
+   &random := &null
+
+   # --- Resumed <- and <-> put the generator back as it was.
+   &random := 7; a := ?1000
+   &random := 7
+   (&random <- r) & ?10 & &fail
+   write("<- install undone: ", if ?1000 = a then "ok" else "FAIL")
+   &random := r; &random := 11; a := ?1000
+   &random := 11
+   (&random <- 99) & ?10 & &fail
+   write("<- seed undone: ", if &random = 11 & ?1000 = a then "ok" else "FAIL")
+   &random := &null
+   &random := 7; a := ?1000
+   &random := 7; x := r
+   (&random <-> x) & ?10 & &fail
+   write("<-> undone: ", if x === r & ?1000 = a then "ok" else "FAIL")
+   &random := 7
+   (x <-> &random) & ?10 & &fail
+   write("<-> undone, reversed: ", if x === r & ?1000 = a then "ok" else "FAIL")
+
+   &random := 7; a := ?1000
+   &random := 7
+   (&random <-> &random) & ?10 & &fail
+   write("&random <-> &random undone: ", if ?1000 = a then "ok" else "FAIL")
+   t := open("os", "e?"); x := 5
+   &random := t
+   &error := 1
+   (x <-> &random) | write("<-> on unseedable stops whole: error ",
+                            &errornumber, if x = 5 then " ok" else " FAIL")
+   &error := 1
+   (x :=: &random) | write(":=: on unseedable stops whole: error ",
+                            &errornumber, if x = 5 then " ok" else " FAIL")
+   &error := 0
+   &random := &null; close(t)
+
+   # --- An engine held only by &random survives a collection.
+   &random := open("splitmix64", "e?") |
+      stop("splitmix64: ", &errortext)
+   &random := 99
+   a := ?1000000
+   &random := 99
+   every 1 to 3 do collect()
+   t := []
+   every 1 to 20000 do put(t, repl("x", 10))
+   collect()
+   write("engine survives collect: ", if ?1000000 = a then "ok" else "FAIL")
+
+   # --- A co-expression draws from its creator's engine.
+   &random := 99
+   x := create ?1000000
+   write("co-expression draw: ", if @x = a then "ok" else "FAIL")
+   &random := &null
+
+   # --- A byte engine drives ?x.
+   t := open("os", "e?") | stop("os: ", &errortext)
+   &random := t
+   ok := 1
+   every 1 to 1000 do if not (1 <= ?6 <= 6) then ok := &null
+   every 1 to 1000 do if not (0 <= ?0 < 1) then ok := &null
+   write("os ranges: ", if \ok then "ok" else "FAIL")
+   &error := 1
+   write("seed os: ", if &random := 1 then "FAIL" else "error " || &errornumber)
+   &error := 0
+   &random := &null
+   &error := 1
+   write("reads(r, 0): ", if reads(t, 0) then "FAIL" else "error " || &errornumber)
+   &error := 0
+   write("reads(r, 16): ", *reads(t, 16))
+
+   # --- seek(r, n) moves an engine's stream n bytes, back when n < 0.
+   write("seek os forward: ", if seek(t, 100) === t then "ok" else "FAIL")
+   write("seek os back: ",
+         if seek(t, -8) then "FAIL" else &errornumber || " " || &errortext)
+   close(t)
+   Attrib(r, "seed=7")
+   s := reads(r, 24)
+   write("seek splitmix64 back: ",
+         if seek(r, -24) === r & reads(r, 24) == s then "ok" else "FAIL")
+   Attrib(r, "seed=7")
+   write("seek splitmix64 forward: ",
+         if seek(r, 16) & reads(r, 8) == s[17:25] then "ok" else "FAIL")
+   write("seek by part of a word: ",
+         if seek(r, -3) & reads(r, 8) == s[17:25] & seek(r, -9) &
+            reads(r, 8) == s[9:17] then "ok" else "FAIL")
+   write("seek 0: ", if seek(r, 0) & reads(r, 8) == s[17:25] then "ok" else "FAIL")
+   &random := r
+   seek(r, -800)
+   write("&random follows seek(): ",
+         if &random = r["state"] then "ok" else "FAIL")
+   &random := &null
+
+   # --- A new thread starts on its creator's engine, or on the
+   #     built-in generator if its creator has none.
+   if &features == "concurrent threads" then {
+      &random := r
+      &random := 5
+      a := ?1000000
+      &random := 5
+      t := thread { ?1000000 @> }
+      write("new thread inherits engine: ", if <<@t = a then "ok" else "FAIL")
+      wait(t)
+      &random := 5
+      t := thread { &random @> }
+      write("new thread's &random is the state: ",
+            if <<@t = r["state"] then "ok" else "FAIL")
+      wait(t)
+      &random := &null
+      t := thread { &random := 5; ?100; ?100 @> }
+      write("new thread without engine uses built-in: ",
+            if <<@t = lcg2 then "ok" else "FAIL")
+      wait(t)
+      }
+   else {
+      write("new thread inherits engine: ok")
+      write("new thread's &random is the state: ok")
+      write("new thread without engine uses built-in: ok")
+      }
+
+   # --- &random[name] reads the installed engine; r["engine"] is r.
+   write("r[\"engine\"] is r: ", if r["engine"] === r then "ok" else "FAIL")
+   write("built-in &random[\"engine\"]: ",
+         if &random["engine"] then "FAIL" else "fails")
+   write("built-in &random[\"state\"]: ",
+         if &random["state"] then "FAIL" else "fails")
+   &random := 2026
+   write("&random[1] is a digit: ", &random[1])
+   &random := r
+   &random := 7
+   write("&random[\"engine\"] is r: ",
+         if &random["engine"] === r then "ok" else "FAIL")
+   write("&random[\"Source\"]: ", &random["Source"])
+   write("&random[\"state\"]: ", &random["state"])
+   ?100
+   write("&random[\"state\"] follows draws: ",
+         if &random["state"] = r["state"] = &random then "ok" else "FAIL")
+   &error := 1
+   write("&random[\"nosuch\"]: ",
+         if &random["nosuch"] then "FAIL" else "error " || &errornumber)
+   &error := 1
+   write("&random[\"engine\"] := 1: ",
+         if &random["engine"] := 1 then "FAIL" else "error " || &errornumber)
+   &error := 0
+   x := open("os", "e?") | stop("os: ", &errortext)
+   &random := x
+   write("&random[\"state\"] of os: ",
+         if &random["state"] then "FAIL" else "fails")
+   close(x)
+   write("closed engine stays installed: ",
+         if &random["engine"] === x then "ok" else "FAIL")
+   &error := 1
+   write("closed engine's field: ",
+         if &random["source"] then "FAIL" else "error " || &errornumber)
+   &error := 0
+   &random := &null
+   write("&random[\"engine\"] after &null: ",
+         if &random["engine"] then "FAIL" else "fails")
+   &error := 1
+   write("closed handle's field: ",
+         if x["source"] then "FAIL" else "error " || &errornumber)
+   &error := 0
+
+   # --- An engine installed in a co-expression survives collections.
+   write("engine in a co-expression: ", @create coengine())
+
+   close(r); close(c)
+end
+
+procedure coengine()
+   local L, i, a
+   &random := open("splitmix64", "e?", "seed=7") | fail
+   a := ?1000
+   L := []
+   every i := 1 to 200000 do put(L, string(i) || "abc")
+   L := &null
+   collect(); collect()
+   L := []
+   every i := 1 to 100000 do put(L, [i, i, i])
+   collect()
+   &random := 7
+   if ?1000 = a & &random["source"] == "splitmix64" then {
+      close(&random["engine"])
+      return "ok"
+      }
+   return "FAIL"
+end
+
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end
+
+procedure hex(s)
+   local h
+   h := ""
+   every h := right(exbase10(ord(!s), 16), 2, "0") || h
+   return h
+end
+
+procedure exbase10(i, base)
+   local s, d
+   static digits
+   initial digits := "0123456789abcdef"
+   s := ""
+   repeat {
+      d := i % base
+      s := digits[d + 1] || s
+      i /:= base
+      if i = 0 then return s
+      }
+end

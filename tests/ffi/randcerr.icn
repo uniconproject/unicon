@@ -1,0 +1,82 @@
+#
+# Run-time errors from a random engine written in C: a real outside
+# [0,1), a seed the engine refuses, and a DRBG's source that fails.
+#
+procedure main()
+   local d, i, first, after, a, b, x
+   &random := open("realout", "e?", "provider=custom", "seed=1") |
+      stop("open: ", &errortext)
+   &error := 1
+   ?10
+   write("realout: ", &errornumber, " ", &errortext)
+   &random := open("refuse", "e?", "provider=custom") |
+      stop("open: ", &errortext)
+   &error := 1
+   &random := 7
+   write("refuse: ", &errornumber, " ", &errortext)
+   &random := 8
+   a := ?100
+   &random := 8
+   write("accepted: ", if ?100 = a then "repeats" else "FAIL")
+
+   # A refused seed in a swap leaves both operands as they were.
+   x := 7
+   &random := 8
+   b := &random
+   &error := 1
+   (x :=: &random) | write(":=: refused: ", &errornumber, ", x = ", x,
+                            ", &random ", if &random = b then "kept" else "FAIL")
+   &error := 1
+   (x <-> &random) | write("<-> refused: ", &errornumber, ", x = ", x,
+                            ", &random ", if &random = b then "kept" else "FAIL")
+   x := 9
+   (x :=: &random) & write(":=: accepted: x = ",
+                           if x = b then "old &random" else "FAIL")
+
+   # Once its source fails, a DRBG fails every read until a reseed
+   #  from the source succeeds.  The DRBGs need OpenSSL 3.
+   if d := open("ctr-drbg", "e?", open("flaky", "e?", "provider=custom"),
+                "reseed") then {
+      every i := 1 to 600 do
+         if not reads(d, 1) then {
+            /first := i
+            }
+         else if \first then after := i
+      write("flaky source: ",
+            if /first then "never failed"
+            else if \after then "read " || after || " after a failure"
+            else "fails from then on")
+      }
+   else if &errortext == "unknown cryptographic algorithm or cipher" then
+      write("flaky source: fails from then on")
+   else
+      write("flaky source: ", &errortext)
+end
+
+$C
+#include <stdint.h>
+#include <stddef.h>
+
+size_t realout_size(void) { return 8; }
+void realout_seed(void *s, uint64_t v) { }
+uint64_t realout_next(void *s) { return 1; }
+double realout_real(void *s) { return 1.5; }
+
+size_t refuse_size(void) { return 8; }
+int refuse_seed(uint64_t *s, uint64_t v) { *s = v; return v == 7 ? -1 : 0; }
+uint64_t refuse_next(uint64_t *s) { return *s += 0x9E3779B97F4A7C15UL; }
+
+static int flaky_calls;
+size_t flaky_size(void) { return 8; }
+void flaky_seed(uint64_t *s, uint64_t v) { *s = v; }
+uint64_t flaky_next(uint64_t *s) { return ++*s; }
+int flaky_bytes(uint64_t *s, unsigned char *b, size_t n)
+{
+   size_t i;
+   if (++flaky_calls > 1)
+      return 1;
+   for (i = 0; i < n; i++)
+      b[i] = (unsigned char)i;
+   return 0;
+}
+$Cend

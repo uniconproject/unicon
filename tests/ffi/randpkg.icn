@@ -1,0 +1,14 @@
+#
+# A random engine in a package is named pkg::name; its C functions are
+# the package's procedures.
+#
+import rng
+
+procedure main()
+   local r
+   r := open("rng::ctr", "e?", "provider=custom", "seed=10") |
+      stop("open: ", &errortext)
+   write(r["source"], ": ", ord(reads(r, 8)[1]), " ", ord(reads(r, 8)[1]))
+   write("ctr: ", (open("ctr", "e?", "provider=custom") & "opened") |
+         &errortext)
+end

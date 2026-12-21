@@ -3536,6 +3536,7 @@ function{0,1} spawn(x, blocksize, stringsize, stacksize, soft)
             size_t thread_stack = (size_t)_stks_;
             if (!thread_stack)
                thread_stack = ((size_t)stksize + 0xFFFF) & ~(size_t)0xFFFF;
+            rng_handoff(cp);            /* the thread starts on our engine */
             CREATE_CE_THREAD(cp, thread_stack, "spawn()");
             }
 
@@ -3735,10 +3736,38 @@ function{*} Attrib(argv[argc])
                continue;
                }
 
+            /*
+             * An op=rand handle's attributes other than seed=, entropy=
+             *  and reseed= are fixed at open().
+             */
+            if (cryptof->op == CRYPTO_OP_RAND && strcasecmp(nbuf, "seed") != 0 &&
+                strcasecmp(nbuf, "entropy") != 0 &&
+                strcasecmp(nbuf, "reseed") != 0) {
+               set_errortext(1316);
+               fail;
+               }
             if ((rc = crypto_setattr(cryptof, nbuf, v, vlen)) != 0) {
                set_errortext(rc);
                fail;
                }
+            }
+
+         /*
+          * Every setting was applied; produce each assigned value, as
+          * Attrib() does for sockets, files and windows.
+          */
+         for (i = 1; i < argc; i++) {
+            tended struct descrip sbuf, ans;
+            word eq;
+
+            if (is:null(argv[i]) || !cnv:string(argv[i], sbuf))
+               continue;
+            for (eq = 0; eq < StrLen(sbuf); eq++)
+               if (StrLoc(sbuf)[eq] == '=') break;
+            if (eq >= StrLen(sbuf))
+               continue;
+            MakeStr(StrLoc(sbuf) + eq + 1, StrLen(sbuf) - eq - 1, &ans);
+            suspend ans;
             }
          fail;
          }

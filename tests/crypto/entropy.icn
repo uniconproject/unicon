@@ -1,0 +1,148 @@
+#
+# entropy.icn -- entropy for random engines (UTR 32): a source handle
+#  in the "seed" or "reseed" role, entropy=, and reseed= bytes.
+#
+# The DRBGs need OpenSSL 3 and the repeatable sources need splitmix64;
+#  without them the test prints what it would have.  A DRBG that fails
+#  to open for any other reason is a failure.
+#
+
+procedure main()
+   local s, d, d2, a, x, name, have, i
+
+   if open("ctr-drbg", "e?") then
+      have := open("splitmix64", "e?")
+   else if &errortext ~== "unknown cryptographic algorithm or cipher" then
+      write("ctr-drbg: FAIL (", &errortext, ")")
+
+   # A "reseed" source adds to the operating system's entropy.
+   s := open("os", "e?")
+   check("reseed source", have, create
+         (d := open("ctr-drbg", "e?", s, "reseed", "entropy=0.5") &
+          *reads(d, 100) = 100 & d["entropy"] = 0.5))
+   check("reseed is the default role", have, create
+         *reads(open("ctr-drbg", "e?", s), 16) = 16)
+   check("reseed source stays unrepeatable", have, create
+         reads(open("ctr-drbg", "e?", mix(7)), 32) ~==
+         reads(open("ctr-drbg", "e?", mix(7)), 32))
+
+   # A "seed" source is the only entropy: the same source, the same stream.
+   every name := "ctr-drbg" | "hash-drbg" | "hmac-drbg" do
+      check(name || " seeded repeats", have, create {
+            x := reads(open(name, "e?", mix(7), "seed"), 64)
+            x == reads(open(name, "e?", mix(7), "seed"), 64) &
+            x ~== reads(open(name, "e?", mix(8), "seed"), 64)
+            })
+   check("entropy= reads more from a seed source", have, create
+         reads(open("ctr-drbg", "e?", mix(7), "seed"), 32) ~==
+         reads(open("ctr-drbg", "e?", mix(7), "seed", "entropy=0.5"), 32))
+   check("reseed= keeps a seeded stream repeatable", have, create {
+         d := open("ctr-drbg", "e?", mix(3), "seed")
+         d2 := open("ctr-drbg", "e?", mix(3), "seed")
+         reads(d, 100); reads(d2, 100)
+         Attrib(d, "reseed=" || repl("k", 32))
+         Attrib(d2, "reseed=" || repl("k", 32))
+         reads(d, 32) == reads(d2, 32)
+         })
+   check("source moves on each seeding", have, create {
+         a := mix(5)
+         x := a["state"]
+         open("ctr-drbg", "e?", a, "seed")
+         x ~= a["state"]
+         })
+   check("seeded streams agree across reseeds", have, create {
+         d := open("ctr-drbg", "e?", mix(4), "seed")
+         d2 := open("ctr-drbg", "e?", mix(4), "seed")
+         i := 0
+         every 1 to 600 do
+            reads(d, 1) == reads(d2, 1) & (i +:= 1)
+         i = 600
+         })
+   check("seek matches one reads", have, create {
+         d := open("ctr-drbg", "e?", mix(6), "seed")
+         d2 := open("ctr-drbg", "e?", mix(6), "seed")
+         seek(d, 100000)
+         reads(d2, 100000)
+         reads(d, 16) == reads(d2, 16)
+         })
+   check("entropy= before op=rand", have, create
+         open("ctr-drbg", "e", "entropy=0.5", "op=rand", s)["entropy"] = 0.5)
+   check("a closed source stays with its engine", have, create {
+         a := mix(9)
+         d := open("ctr-drbg", "e?", a, "seed")
+         close(a)
+         *reads(d, 100000) = 100000
+         })
+
+   # reseed=: the program's own bytes, enough for the DRBG's strength.
+   d := open("ctr-drbg", "e?")
+   check("reseed= 32 bytes", have, create
+         Attrib(d, "reseed=" || repl("x", 32)) == repl("x", 32))
+   refuse("reseed= 16 bytes", have, 1319, create
+         Attrib(d, "reseed=" || repl("x", 16)))
+   refuse("entropy=0.5 needs 64 bytes", have, 1319, create
+         Attrib(d, "entropy=0.5", "reseed=" || repl("x", 32)))
+   check("entropy=0.5 and 64 bytes", have, create
+         Attrib(d, "entropy=0.5", "reseed=" || repl("x", 64)))
+   d := open("default", "e?")
+   check("default takes any reseed=", 1, create Attrib(d, "entropy=0.25", "reseed=abc") &
+         d["entropy"] = 0.25)
+
+   # Refused.
+   refuse("entropy= on os", 1, 1316, create open("os", "e?", "entropy=0.5"))
+   refuse("source handle for os", 1, 1316, create open("os", "e?", s))
+   refuse("reseed= on os", 1, 1319, create Attrib(s, "reseed=" || repl("x", 32)))
+   refuse("seed without a source", 1, 1316, create open("ctr-drbg", "e?", "seed"))
+   refuse("entropy=0", have, 1319, create
+          open("ctr-drbg", "e?", s, "entropy=0"))
+   refuse("entropy=2", have, 1319, create
+          open("ctr-drbg", "e?", s, "entropy=2"))
+   refuse("entropy=1e-300 reseed", have, 1319, create
+          open("ctr-drbg", "e?", s, "entropy=1e-300"))
+   refuse("entropy=1e-300 seed", have, 1319, create
+          open("ctr-drbg", "e?", s, "seed", "entropy=1e-300"))
+   refuse("source for seed-src", have, 1316, create
+          open("seed-src", "e?", s))
+   refuse("seed source for seed-src", have, 1316, create
+          open("seed-src", "e?", s, "seed"))
+   refuse("both roles", have, 1316, create
+          open("ctr-drbg", "e?", s, "seed", "reseed"))
+   refuse("two sources", have, 1316, create
+          open("ctr-drbg", "e?", s, s))
+   refuse("a key as source", have, 1316, create
+          open("ctr-drbg", "e?", open(repl("k", 32), "er")))
+end
+
+procedure mix(n)
+   return open("splitmix64", "e?", "seed=" || n)
+end
+
+#
+# check -- name: ok when c succeeds, or when the engines are missing.
+#
+procedure check(name, have, c)
+   write(name, ": ", if \have & not @c then "FAIL" else "ok")
+   return
+end
+
+#
+# refuse -- name: ok when c fails with error n.
+#
+procedure refuse(name, have, n, c)
+   write(name, ": ",
+         if /have then "ok"
+         else if @c then "FAIL (succeeded)"
+         else if &errortext == errortext(n) then "ok"
+         else "FAIL (" || &errortext || ")")
+   return
+end
+
+procedure errortext(n)
+   static t
+   initial t := table()
+   /t[n] := case n of {
+      1316: "invalid cryptographic operation state"
+      1319: "random source cannot be seeded"
+      }
+   return t[n]
+end

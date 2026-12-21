@@ -1,0 +1,122 @@
+#
+# rabbit.icn -- the built-in Rabbit engine (RFC 4503, UTR 32).
+#
+
+procedure main()
+   local r, q, s, t, iv, a, b, i
+
+   r := open("rabbit", "e?") | stop("rabbit: ", &errortext)
+   write("source: ", r["source"], ", provider: ", r["provider"])
+
+   # --- RFC 4503 Appendix A.2: a zero key and three IVs.  The RFC
+   #  writes keys, IVs and keystream blocks most significant byte
+   #  first; a seed and reads() take them in memory order, least
+   #  significant byte first.
+   every iv := "0000000000000000" | "597E26C175F573C3" |
+               "2717F4D21A56EBA6" do {
+      Attrib(r, "seed=" || repl("0", 32) || iv) | stop("seed: ", &errortext)
+      s := reads(r, 48)
+      write("iv ", iv)
+      every i := 0 to 2 do
+         write("  S[", i, "] = ", rfc(s[i * 16 + 1 +: 16]))
+      }
+
+   # --- ?x draws from the keystream; the same seed repeats them.
+   &random := r
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   a := draws()
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   write("reseed: ", if draws() == a then "same" else "FAIL")
+
+   # --- 16 hex digits are a new IV under the current key, read as hex
+   #  even when they are all decimal digits.
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   s := reads(r, 32)
+   &random := "1011121314151617"
+   write("new IV restarts: ", if reads(r, 32) == s then "ok" else "FAIL")
+   &random := "000102030405060708090a0b0c0d0e0f0000000000000000"
+   s := reads(r, 32)
+   &random := "0000000000000000"
+   write("decimal digits are hex: ",
+         if reads(r, 32) == s then "ok" else "FAIL")
+
+   # --- An integer seed: its eight bytes, twice as the key, once as
+   #  the IV.
+   &random := 42
+   a := draws()
+   &random := "2a000000000000002a000000000000002a00000000000000"
+   write("integer seed: ", if draws() == a then "ok" else "FAIL")
+   &random := "42"
+   write("integer string: ", if draws() == a then "ok" else "FAIL")
+   &random := -1
+   b := draws()
+   &random := repl("f", 48)
+   write("negative integer: ", if draws() == b then "ok" else "FAIL")
+
+   # --- Any other string: key and IV from its SHA-256 digest.
+   &random := "correct horse battery staple"
+   a := draws()
+   &random := "correct horse battery staple"
+   b := draws()
+   &random := "correct horse battery stapler"
+   write("passphrase: ", if a == b & draws() ~== a then "ok" else "FAIL")
+
+   # --- seek() moves either way, by bytes.
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   s := reads(r, 100)
+   &random := "000102030405060708090a0b0c0d0e0f1011121314151617"
+   seek(r, 37)
+   write("forward: ", if reads(r, 20) == s[38+:20] then "ok" else "FAIL")
+   seek(r, -50)
+   write("back: ", if reads(r, 63) == s[8+:63] then "ok" else "FAIL")
+   seek(r, 0)
+   write("back to the start: ",
+         if seek(r, -70) & reads(r, 100) == s then "ok" else "FAIL")
+   write("before the start: ",
+         if seek(r, -101) then "FAIL" else &errornumber)
+
+   # A long move takes several steps.
+   seek(r, 3000000 - 100)
+   t := reads(r, 8)
+   seek(r, -3000008)
+   write("long move back: ", if reads(r, 100) == s then "ok" else "FAIL")
+   reads(r, 3000000 - 100)
+   write("long move forward: ", if reads(r, 8) == t then "ok" else "FAIL")
+   write("cipher= refused: ",
+         if open("rabbit", "e?", "cipher=aes-128-ctr") then "FAIL"
+         else &errornumber)
+
+   # --- seed= in open(); unseeded handles differ.
+   q := open("rabbit", "e?", "seed=42") | stop("seed=: ", &errortext)
+   &random := 42
+   write("seed= in open(): ", if reads(q, 64) == reads(r, 64) then "ok"
+         else "FAIL")
+   close(q)
+   q := open("rabbit", "e?")
+   t := open("rabbit", "e?")
+   write("unseeded differ: ", if reads(q, 32) ~== reads(t, 32) then "ok"
+         else "FAIL")
+   close(q); close(t)
+
+   &random := &null
+   close(r)
+end
+
+procedure draws()
+   local s
+   s := ""
+   every 1 to 10 do s ||:= " " || ?100
+   s ||:= " " || ?0 || " " || ?(2^70)
+   return s
+end
+
+procedure rfc(s)
+   local h
+   h := ""
+   every h := " " || hex(ord(!s)) || h
+   return h[2:0]
+end
+
+procedure hex(n)
+   return "0123456789ABCDEF"[n / 16 + 1] || "0123456789ABCDEF"[n % 16 + 1]
+end

@@ -993,6 +993,7 @@ int checkOpenConsole( FILE *w, char *s );
                         float *spec, float *shape);
       void u3d_bindtexture(unsigned int name);
       int u3d_colors(wbp w, double *c, int n);
+      int u3d_picking(void);
       void u3d_sphere(double radius, double x, double y, double z,
                       int slices, int rings, int gen);
       void u3d_cube(double length, double x, double y, double z, int gen);

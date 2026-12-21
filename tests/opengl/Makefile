@@ -30,6 +30,13 @@ GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
    particles effects skybox shadows xmodel model batch state lines \
    seethru lights shadowlights colors
 
+# pickmodel clicks in its window with xdotool, on X11, where there is one
+ifneq ($(TOS),Darwin)
+ifneq ($(shell command -v xdotool 2>/dev/null),)
+GL3DTESTS += pickmodel
+endif
+endif
+
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(findstring ;3D graphics;,$(UCFEAT)),)
 GLTESTS = $(GL3DTESTS)

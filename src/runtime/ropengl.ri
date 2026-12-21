@@ -2281,7 +2281,9 @@ static int modelbones(dptr dp, struct m3d_model *m, double *local)
  * file gives, from the clock field or the real clock, and starts again
  * at its end unless loop is 0.  When the animation is changed, the pose
  * moves to the new one over fade seconds.  The bones field then moves
- * single frames of the skeleton.  Fails if a field is not valid.
+ * single frames of the skeleton.  Picking finds the model in the pose it
+ * was last drawn in, and moves no animation on.  Returns RunError, with
+ * the error noted, if a field is not valid or memory runs out.
  */
 int drawmodel(wbp w, struct b_record *rp)
 {
@@ -2334,9 +2336,12 @@ int drawmodel(wbp w, struct b_record *rp)
       }
    local = malloc((m->nframes + 1) * 16 * sizeof(double));
    if (local == NULL)
-      return Failed;
-   m3d_advance(IntVal(r->fields[14]), m, anim, frame, speed, loop != 0,
-               clock, fade, local);
+      ReturnErrNum(305, RunError);
+   if (u3d_picking())
+      m3d_shown(IntVal(r->fields[14]), m, anim, frame, local);
+   else
+      m3d_advance(IntVal(r->fields[14]), m, anim, frame, speed, loop != 0,
+                  clock, fade, local);
    if (!modelbones(&r->fields[13], m, local)) {
       free(local);
       return RunError;
@@ -2353,6 +2358,11 @@ int drawmodel(wbp w, struct b_record *rp)
       ReturnErrNum(305, RunError);
       }
    free(local);
+   if (u3d_picking()) {                 /* only the triangles count */
+      u3d_model(m, pos[0], pos[1], pos[2], skin, box, NULL, NULL);
+      free(skin);
+      return Succeeded;
+      }
    mat = malloc((m->nmats + 1) * (sizeof(struct u3d_material) +
                                   sizeof(unsigned int)));
    if (mat == NULL) {

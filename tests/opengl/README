@@ -6,7 +6,7 @@ which needs a window manager, and then once more with UNICON_GLDIRECT=0,
 which reads every frame back instead of drawing it straight to the
 screen.  Builds without 3D graphics skip them.
 
-The tests (gl3d to colors, in the order the Makefile lists them)
+The tests (gl3d to pickmodel, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
 cleanly on any 3D build; gl3d checks 3D drawing by the pixels it reads
 back, and font3d does the same for 3D text.  frames draws thirteen
@@ -47,7 +47,10 @@ what a light attribute reads back as.  shadowlights checks
 shadows from a list of lights and from a spot by the pixels shadows
 darken on either side of a sphere.  colors checks the colors of
 Colors() by the pixels near the corners of a triangle, and on lines,
-points and a large batch.  snap() (glsnap.icn) keeps a picture of a
+points and a large batch.  pickmodel clicks in its window with
+xdotool, and runs only where xdotool is installed; it checks that
+picking finds a DrawModel() model in the pose it was last drawn in.
+snap() (glsnap.icn) keeps a picture of a
 window in local/ to look at by hand.
 
 3D windows need an OpenGL 3.3 core profile, which Mesa's software

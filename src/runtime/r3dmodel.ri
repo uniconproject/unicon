@@ -1648,6 +1648,29 @@ static void m3d_advance(long id, struct m3d_model *m, int anim, double frame,
 }
 
 /*
+ * m3d_shown(id, m, anim, frame, local) - the place of each frame of
+ * instance id of the model as it was last drawn, which is what picking
+ * finds.  An instance not drawn yet is at the frame of its animation,
+ * or at its start.  Nothing about the instance changes.
+ */
+static void m3d_shown(long id, struct m3d_model *m, int anim, double frame,
+                      double *local)
+{
+   struct m3d_instance *in;
+
+   M3D_LOCK();
+   for (in = m3d_instances; in != NULL && in->id != id; in = in->next)
+      ;
+   if (in != NULL && in->m == m && in->shown != NULL) {
+      memcpy(local, in->shown, m->nframes * 16 * sizeof(double));
+      M3D_UNLOCK();
+      return;
+      }
+   M3D_UNLOCK();
+   m3d_locals(m, anim, (frame >= 0.0) ? frame : 0.0, local);
+}
+
+/*
  * m3d_rotation(r, angle, x, y, z) - the matrix that turns by an angle
  * in degrees about the axis x, y, z, as Rotate() does.
  */

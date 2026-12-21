@@ -3883,7 +3883,8 @@ int u3d_particles(long id, struct u3d_emitparams *e)
  * u3d_model(m, x, y, z, skin, box, mat, tex) - draw a model at x, y, z
  * in the pose of the bone matrices skin, which fits in the box, or see
  * whether it is hit when picking.  mat and tex hold the material and the
- * texture, or 0, of each of the model's materials.
+ * texture, or 0, of each of the model's materials; picking needs neither,
+ * and they may be NULL then.
  */
 void u3d_model(struct m3d_model *m, double x, double y, double z,
                float *skin, float *box, struct u3d_material *mat,
@@ -4194,6 +4195,14 @@ int u3d_redraw(wbp w)
       st->neffects = 0;
       }
    return rv;
+}
+
+/*
+ * u3d_picking() - whether the display list is being walked for picking.
+ */
+int u3d_picking(void)
+{
+   return u3d_cur != NULL && u3d_cur->pick;
 }
 
 /*

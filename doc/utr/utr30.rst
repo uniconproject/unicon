@@ -796,6 +796,14 @@ is picked too: the outline, polygon, extrude and texture styles
 by their triangles, and the pixmap and bitmap styles by the
 rectangles they cover on the screen.
 
+A model of ``DrawModel()`` is picked by its triangles in the pose
+it was last drawn in, which is the one on the screen, posed on
+the CPU with the same bone matrices the draw gave the GPU,
+``bones`` included. Picking does not move an animation on: a
+model whose clock has moved since its last redraw is still
+picked where it is shown. A model not drawn yet is picked in the
+pose of its ``frame``, or at the start of its animation.
+
 .. _sec-looks:
 
 7.8 Looks and fog
@@ -1454,7 +1462,8 @@ of a small floating-point texture, and the default vertex shader
 blends them by the weights of every vertex, so an animated model
 costs no more to draw than a still one and takes part in the
 shadow pass with the same shader. Picking, which is done on the
-CPU, applies the same matrices in C. What a record plays, where it
+CPU, applies the matrices of the pose last drawn in C
+(:ref:`section 7.7 <sec-picking>`). What a record plays, where it
 is, and the pose it had when it was last drawn, from which a fade
 starts, are kept with the model's data and not on the display
 list.
@@ -1788,7 +1797,7 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Seventeen tests are new:
+drawing by the pixels it reads back. Eighteen tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1861,6 +1870,14 @@ drawing by the pixels it reads back. Seventeen tests are new:
   that lines and points take them, that a large batch with
   colors is drawn the same at every redraw, that a polygon with
   too few colors is not drawn, and what is refused.
+- ``pickmodel`` draws a model of two bones and a sphere, each in
+  a section, turns on picking, and clicks in the window with
+  ``xdotool``. It checks that a click finds the model's upper
+  and lower halves at rest, the sphere, and nothing beside
+  them, that the upper half is found where the bent pose puts
+  it and not where it was, and that a click after the model's
+  clock has moved on finds the pose last drawn. It runs where
+  ``xdotool`` is installed, which the Linux CI jobs install.
 - ``model`` writes a small ``.x`` model, an arm of two bones
   with two animations, and draws it with ``DrawModel()``. It
   compares a grid of mean colors of several poses, set by

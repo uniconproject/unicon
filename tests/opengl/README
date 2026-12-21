@@ -6,7 +6,7 @@ which needs a window manager, and then once more with UNICON_GLDIRECT=0,
 which reads every frame back instead of drawing it straight to the
 screen.  Builds without 3D graphics skip them.
 
-The tests (gl3d to seethru, in the order the Makefile lists them)
+The tests (gl3d to lights, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
 cleanly on any 3D build; gl3d checks 3D drawing by the pixels it reads
 back, and font3d does the same for 3D text.  frames draws thirteen
@@ -41,7 +41,9 @@ counts the pixels across lines of several values of linewidth; each is
 drawn exactly as wide as asked.  seethru checks that see-through draws, by
 a color's alpha or by the alpha of a PNG file (halfclear.png) or of an
 image string's transparent pixels, show what is behind them wherever
-they come in the display list, the nearer over the farther.  snap() (glsnap.icn) keeps a picture of a
+they come in the display list, the nearer over the farther.  lights checks
+point lights, spots, cutoff and attenuation by the light on a wall, and
+what a light attribute reads back as.  snap() (glsnap.icn) keeps a picture of a
 window in local/ to look at by hand.
 
 3D windows need an OpenGL 3.3 core profile, which Mesa's software

@@ -883,7 +883,7 @@ int checkOpenConsole( FILE *w, char *s );
       int drawpoly(wbp w, double* v, int num, int type, int dim);
       int drawstrng3d(wbp w, double x, double y, double z, char *s);
       int fileimage(wbp w, char* filename);
-      int getlight(wbp w, int light, char* buf);
+      int getlight(wbp w, int light, char* buf, int size);
       int getmaterials(wbp w, char* buf);
       void gldisplaypal(wbp w, struct palentry *e);
       void getmeshmode(wbp w, char *answer);
@@ -989,7 +989,7 @@ int checkOpenConsole( FILE *w, char *s );
       void u3d_lighton(int n, int on);
       void u3d_light(int n, int what, float *v);
       void u3d_getlight(int n, float *pos, float *amb, float *diff,
-                        float *spec);
+                        float *spec, float *shape);
       void u3d_bindtexture(unsigned int name);
       void u3d_sphere(double radius, double x, double y, double z,
                       int slices, int rings, int gen);

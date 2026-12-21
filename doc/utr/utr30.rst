@@ -79,7 +79,15 @@ record changes the next redraw.
   looping and fades, and move single bones
   (:ref:`section 7.13 <sec-models>`).
 
-Two window attributes change:
+Three window attributes change:
+
+- ``light0`` to ``light7`` take four more words: ``point x,y,z``
+  makes a light a point light at that position, ``spot
+  dx,dy,dz`` makes a point light a spot aimed that way,
+  ``cutoff`` gives a spot's half angle in degrees, and
+  ``attenuation c,l,q`` says how a point light weakens with
+  distance. Reading a light back gives them when they are set
+  (:ref:`section 7.2 <sec-lighting>`).
 
 - ``fovangle`` sets the vertical angle of view in degrees; 0
   restores the default view (:ref:`section 9 <sec-view>`).
@@ -436,8 +444,8 @@ as before.
 7.2 Lighting and materials
 --------------------------
 
-The default shader computes the OpenGL 1.x lighting equation for
-directional lights, with the defaults Unicon has always used:
+The default shader computes the OpenGL 1.x lighting equation,
+with the defaults Unicon has always used:
 an infinite viewer, one-sided lighting, front material
 only, and a global ambient light of 0.2. For a unit normal
 ``n``, a material with ambient, diffuse, specular and emission
@@ -464,13 +472,86 @@ the per-vertex (Gouraud) shading of the fixed-function
 pipeline, this gives smoother highlights on shapes with few
 slices and rings.
 
-Lights keep the semantics programs rely on. All lights are
-directional, as before. A light's direction is transformed by
-the live modelview matrix at the time ``WAttrib()`` sets it,
-which does not include the ``Eye()`` transform, and it stays
-there. Light 0 is white and on by default; the other seven are
-black and off. ``WAttrib(w, "light0")`` and the material
-attributes read their values back from the frontend.
+Lights keep the semantics programs rely on. A light's direction
+is transformed by the live modelview matrix at the time
+``WAttrib()`` sets it, which does not include the ``Eye()``
+transform, and it stays there. Light 0 is white and on by
+default; the other seven are black and off. ``WAttrib(w,
+"light0")`` and the material attributes read their values back
+from the frontend.
+
+A light is directional unless it is made a point light. The
+words of a light attribute, separated by semicolons after an
+optional ``on`` or ``off``, are:
+
+=========================  ==========================================
+word                       what it sets
+=========================  ==========================================
+``ambient`` *color*        the light's ambient color
+``diffuse`` *color*        its diffuse color
+``specular`` *color*       its specular color
+``position x,y,z``         a directional light, from that direction
+``point x,y,z``            a point light, at that position
+``spot dx,dy,dz``          a point light shines only around that
+                           direction; ``0,0,0`` makes it shine all
+                           around again
+``cutoff`` *degrees*       the angle between a spot's direction and
+                           the edge of its light, more than 0 and up
+                           to 90; 30 by default
+``attenuation c,l,q``      how a point light weakens with distance;
+                           none is negative and they are not all 0;
+                           ``1,0,0``, no weakening, by default
+=========================  ==========================================
+
+A point and a spot's direction are transformed by the live
+modelview matrix as a direction is, the point with the matrix's
+translation, and are then in the scene: each redraw places them as
+seen from the eye, so they stay where they are when ``Eye()`` moves,
+as the shapes do. A directional light stays as seen from the eye.
+``position`` makes a light directional again and
+leaves its spot, cutoff and attenuation for when it is a point
+light once more. A word that is none of these, or a number that
+is missing or out of range, makes the assignment fail; the words
+before it have taken effect.
+
+For a point light at ``P``, a fragment at ``V`` at distance
+``d`` from it gets its light from the direction ``Li = (P - V) / d``,
+and the three terms of that light in the equation above are
+multiplied by
+
+::
+
+   f = 1 / (c + l d + q d^2)
+
+as in OpenGL 1.x. For a spot with direction ``Ds`` and cutoff
+``a``, ``f`` is also multiplied by the smooth step of
+``-Li.Ds`` from ``cos a`` to ``cos 0.9a``: the light is whole
+within nine tenths of the cutoff and fades out over the last
+tenth, where OpenGL 1.x with a spot exponent of 0 cuts it off at
+the edge.
+
+::
+
+   WAttrib(W, "light1=on, diffuse white; point 0,3,-6")
+   WAttrib(W, "light2=on, diffuse yellow; point 2,4,-8; spot 0,-1,0; " ||
+              "cutoff 25; attenuation 1,0.1,0")
+
+Reading a point light back gives ``point`` in place of
+``position``, ``spot`` and ``cutoff`` when it has a spot, and
+``attenuation`` when that is not ``1,0,0``, all before the
+colors.
+
+The program below lights four shiny spheres on a floor with a dim
+directional light, an orange point light at the left that weakens
+with distance, and a light blue spot above the right.
+
+.. literalinclude:: utr30/lights.icn
+   :language: unicon
+
+.. figure:: utr30/lights.png
+
+   A point light, left, and a spot, right, under a dim directional
+   light.
 
 Colors given by ``Fg()`` and the material attributes go through
 the window's gamma correction exactly as before.
@@ -1606,7 +1687,7 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Fourteen tests are new:
+drawing by the pixels it reads back. Fifteen tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1706,6 +1787,13 @@ drawing by the pixels it reads back. Fourteen tests are new:
   the transparent pixel of an image string show what is behind,
   that an opaque texture hides it, and that a see-through sphere
   still casts a shadow.
+- ``lights`` lights a white wall in front of the eye and reads
+  its brightness in the middle and near the edge. It checks that
+  a directional light lights it evenly, that a point light
+  lights the middle most, that attenuation dims it, that a spot
+  lights only around its direction, more narrowly with a smaller
+  cutoff, that ``spot 0,0,0`` and ``position`` undo it, what the
+  light reads back as, and the words and values that are refused.
 
 12.2 What has been checked where
 --------------------------------

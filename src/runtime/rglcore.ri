@@ -239,7 +239,7 @@ struct u3db_context {
    GLuint program;
    GLint mv, proj, nm, spheremap;       /* uniform locations */
    GLint mat, shininess;
-   GLint lon, lpos, lamb, ldiff, lspec;
+   GLint lon, lpos, lamb, ldiff, lspec, lspot, latten;
    GLint texenv, text, tex;
    GLint look, lookamount, lookcolor;
    GLint fog, fogcolor, fogrange;
@@ -336,7 +336,9 @@ static char *u3db_fragmentshader[] = {
    "uniform vec4 u_material[4];\n",     /* ambient diffuse specular emission */
    "uniform float u_shininess;\n",
    "uniform int u_lighton[8];\n",
-   "uniform vec3 u_lightpos[8];\n",
+   "uniform vec4 u_lightpos[8];\n",    /* w is 0 for a direction */
+   "uniform vec4 u_lightspot[8];\n",   /* direction, cos of the cutoff */
+   "uniform vec4 u_lightatten[8];\n",  /* c, l, q, cos where it fades */
    "uniform vec4 u_lightambient[8];\n",
    "uniform vec4 u_lightdiffuse[8];\n",
    "uniform vec4 u_lightspecular[8];\n",
@@ -380,7 +382,21 @@ static char *u3db_fragmentshader[] = {
    "      c = u_material[3].rgb + 0.2 * u_material[0].rgb;\n",
    "      for (int i = 0; i < 8; i++) {\n",
    "         if (u_lighton[i] == 0) continue;\n",
-   "         vec3 l = normalize(u_lightpos[i]);\n",
+   "         vec3 l;\n",
+   "         float f = 1.0;\n",              /* how much of it gets here */
+   "         if (u_lightpos[i].w == 0.0)\n",
+   "            l = normalize(u_lightpos[i].xyz);\n",
+   "         else {\n",                       /* a point light, or a spot */
+   "            vec3 v = u_lightpos[i].xyz - v_eye;\n",
+   "            float dist = length(v);\n",
+   "            vec4 a = u_lightatten[i];\n",
+   "            l = dist > 0.0 ? v / dist : vec3(0.0, 0.0, 1.0);\n",
+   "            f = 1.0 / max(a.x + (a.y + a.z * dist) * dist, 1e-6);\n",
+   "            if (u_lightspot[i].w > -1.5)\n",
+   "               f *= smoothstep(u_lightspot[i].w, a.w,\n",
+   "                               dot(-l, u_lightspot[i].xyz));\n",
+   "            if (f <= 0.0) continue;\n",
+   "            }\n",
    "         float nl = max(dot(n, l), 0.0);\n",
    "         float d = nl;\n",
    "         if (u_look == 2)\n",           /* toon: in bands, none dark */
@@ -388,14 +404,14 @@ static char *u3db_fragmentshader[] = {
    "                    1.0);\n",
    "         float sh = u_shadow == i + 1 ? lit(nl) : 1.0;\n",
    "         d *= sh;\n",
-   "         c += u_lightambient[i].rgb * u_material[0].rgb +\n",
-   "              d * u_lightdiffuse[i].rgb * u_material[1].rgb;\n",
+   "         c += f * (u_lightambient[i].rgb * u_material[0].rgb +\n",
+   "                   d * u_lightdiffuse[i].rgb * u_material[1].rgb);\n",
    "         if (nl > 0.0) {\n",
    "            float nh = max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))),\n",
    "                           0.0);\n",
    "            float s = u_shininess > 0.0 ? pow(nh, u_shininess) : 1.0;\n",
    "            if (u_look == 2) s = step(0.5, s);\n",
-   "            c += sh * s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
+   "            c += f * sh * s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
    "            }\n",
    "         }\n",
    "      if (u_look == 3) {\n",            /* rim: glow at the edges */
@@ -927,6 +943,8 @@ void *u3db_newcontext(void)
    b->shininess = gl_GetUniformLocation(p, "u_shininess");
    b->lon = gl_GetUniformLocation(p, "u_lighton");
    b->lpos = gl_GetUniformLocation(p, "u_lightpos");
+   b->lspot = gl_GetUniformLocation(p, "u_lightspot");
+   b->latten = gl_GetUniformLocation(p, "u_lightatten");
    b->lamb = gl_GetUniformLocation(p, "u_lightambient");
    b->ldiff = gl_GetUniformLocation(p, "u_lightdiffuse");
    b->lspec = gl_GetUniformLocation(p, "u_lightspecular");
@@ -1140,16 +1158,36 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
 
    if (b->lightserial != d->lightserial) {
       GLint on[U3D_MAXLIGHTS];
-      GLfloat pos[U3D_MAXLIGHTS][3], color[3][U3D_MAXLIGHTS][4];
+      GLfloat pos[U3D_MAXLIGHTS][4], color[3][U3D_MAXLIGHTS][4];
+      GLfloat spot[U3D_MAXLIGHTS][4], atten[U3D_MAXLIGHTS][4];
+      double len, a;
       int i, k;
       for (i = 0; i < U3D_MAXLIGHTS; i++) {
-         on[i] = d->light[i].on;
-         memcpy(pos[i], d->light[i].pos, 3 * sizeof(GLfloat));
+         struct u3d_light *l = &d->light[i];
+         on[i] = l->on;
+         memcpy(pos[i], l->pos, 4 * sizeof(GLfloat));
          for (k = 0; k < 3; k++)
-            memcpy(color[k][i], d->light[i].color[k], 4 * sizeof(GLfloat));
+            memcpy(color[k][i], l->color[k], 4 * sizeof(GLfloat));
+         /*
+          * A spot's light fades out between 0.9 of its cutoff and the
+          * cutoff; w below -1 says it is no spot.
+          */
+         len = sqrt(l->spot[0] * l->spot[0] + l->spot[1] * l->spot[1] +
+                    l->spot[2] * l->spot[2]);
+         a = l->cutoff * Pi / 180.0;
+         for (k = 0; k < 3; k++) {
+            spot[i][k] = (len > 0.0) ? l->spot[k] / len : 0.0;
+            atten[i][k] = l->atten[k];
+            }
+         spot[i][3] = (len > 0.0) ? cos(a) : -2.0;
+         atten[i][3] = cos(0.9 * a);
+         if (atten[i][3] <= spot[i][3])
+            atten[i][3] = spot[i][3] + 1e-6;
          }
       gl_Uniform1iv(b->lon, U3D_MAXLIGHTS, on);
-      gl_Uniform3fv(b->lpos, U3D_MAXLIGHTS, pos[0]);
+      gl_Uniform4fv(b->lpos, U3D_MAXLIGHTS, pos[0]);
+      gl_Uniform4fv(b->lspot, U3D_MAXLIGHTS, spot[0]);
+      gl_Uniform4fv(b->latten, U3D_MAXLIGHTS, atten[0]);
       gl_Uniform4fv(b->lamb, U3D_MAXLIGHTS, color[U3D_AMBIENT][0]);
       gl_Uniform4fv(b->ldiff, U3D_MAXLIGHTS, color[U3D_DIFFUSE][0]);
       gl_Uniform4fv(b->lspec, U3D_MAXLIGHTS, color[U3D_SPECULAR][0]);

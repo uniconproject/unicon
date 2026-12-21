@@ -1312,18 +1312,33 @@ int determinematerial(wbp w, char *temp, C_integer r, C_integer g, C_integer b, 
 
 /* routines to return an attribute vale */
 
-/* returns the current value of the specified light */
-int getlight(wbp w, int light, char* buf)
+/*
+ * returns the current value of the specified light, in a buffer of size
+ * bytes.  A point light gives "point" in place of "position", and its
+ * spot and attenuation when they are set.
+ */
+int getlight(wbp w, int light, char* buf, int size)
 {
    GLfloat pos[4] = {0}, amb[4] = {0}, diff[4] = {0}, spec[4] = {0};
+   GLfloat shape[7] = {0, 0, 0, 30, 1, 0, 0};
+   int n;
 
    makecurrent(w);                      /* w's lights, not another's */
-   u3d_getlight(light, pos, amb, diff, spec);
+   u3d_getlight(light, pos, amb, diff, spec, shape);
    linearcolor(w, amb);
    linearcolor(w, diff);
    linearcolor(w, spec);
 
-   sprintf(buf, "position %.2f,%.2f,%.2f; ambient %.2f,%.2f,%.2f; diffuse %.2f,%.2f,%.2f; specular %.2f,%.2f,%.2f",  pos[0], pos[1], pos[2], amb[0], amb[1], amb[2],  diff[0], diff[1], diff[2], spec[0], spec[1], spec[2]);
+   n = snprintf(buf, size, "%s %.2f,%.2f,%.2f",
+                (pos[3] != 0.0) ? "point" : "position", pos[0], pos[1], pos[2]);
+   if (n < size && (shape[0] != 0.0 || shape[1] != 0.0 || shape[2] != 0.0))
+      n += snprintf(buf + n, size - n, "; spot %.2f,%.2f,%.2f; cutoff %.2f",
+                    shape[0], shape[1], shape[2], shape[3]);
+   if (n < size && (shape[4] != 1.0 || shape[5] != 0.0 || shape[6] != 0.0))
+      n += snprintf(buf + n, size - n, "; attenuation %g,%g,%g",
+                    shape[4], shape[5], shape[6]);
+   if (n < size)
+      snprintf(buf + n, size - n, "; ambient %.2f,%.2f,%.2f; diffuse %.2f,%.2f,%.2f; specular %.2f,%.2f,%.2f", amb[0], amb[1], amb[2],  diff[0], diff[1], diff[2], spec[0], spec[1], spec[2]);
    return Succeeded;
 }
 
@@ -1544,12 +1559,44 @@ int setmaterials(wbp w, char* s)
 
 
 /*
- * set the lighting properties (position, ambient,
- * diffuse, specular, and "on" or "off")of a light
+ * lightnumbers(str, n, v) - read n numbers separated by commas from *str
+ * into v, and the semicolon after them if there is one, moving *str past
+ * them.  Fails if they are not there or are not finite.
+ */
+static int lightnumbers(char **str, int n, GLfloat *v)
+{
+   char *s = *str, *e;
+   int i;
+
+   for (i = 0; i < n; i++) {
+      while (isspace(*s)) s++;
+      v[i] = strtod(s, &e);
+      if (e == s || v[i] - v[i] != 0.0)
+         return 0;
+      s = e;
+      while (isspace(*s)) s++;
+      if (i < n - 1) {
+         if (*s != ',')
+            return 0;
+         s++;
+         }
+      }
+   if (*s != ';' && *s != '\0')
+      return 0;
+   if (*s != '\0')
+      s++;
+   *str = s;
+   return 1;
+}
+
+/*
+ * set the lighting properties (position, point, spot, cutoff,
+ * attenuation, ambient, diffuse, specular, and "on" or "off") of a light
  */
 int setlight(wbp w, char* s, int light)
 {
    char* s2 = s;
+   char *word;
    char s3[MaxCvtLen];
    int i, j;
    GLfloat color[4];
@@ -1575,6 +1622,7 @@ int setlight(wbp w, char* s, int light)
       }
    while(*s2 != '\0'){
       while(isspace(*s2)) s2++;
+      word = s2;
 
       /* set the ambient lighting values */
       if (!strncmp(s2, "ambient", 7)) {
@@ -1675,6 +1723,49 @@ int setlight(wbp w, char* s, int light)
          if (*s2 != '\0') s2++;
          u3d_light(light - GL_LIGHT0, U3D_POSITION, color);
          }
+
+      /* make it a point light, at a position */
+      while (isspace(*s2)) s2++;
+      if (!strncmp(s2, "point", 5)) {
+         s2 = s2 + 5;
+         if (!lightnumbers(&s2, 3, color))
+            return Failed;
+         u3d_light(light - GL_LIGHT0, U3D_POINT, color);
+         }
+
+      /* make a point light a spot that points this way; 0,0,0 does not */
+      while (isspace(*s2)) s2++;
+      if (!strncmp(s2, "spot", 4)) {
+         s2 = s2 + 4;
+         if (!lightnumbers(&s2, 3, color))
+            return Failed;
+         u3d_light(light - GL_LIGHT0, U3D_SPOT, color);
+         }
+
+      /* the angle between a spot's direction and the edge of its light */
+      while (isspace(*s2)) s2++;
+      if (!strncmp(s2, "cutoff", 6)) {
+         s2 = s2 + 6;
+         if (!lightnumbers(&s2, 1, color) || !(color[0] > 0.0) ||
+             color[0] > 90.0)
+            return Failed;
+         u3d_light(light - GL_LIGHT0, U3D_CUTOFF, color);
+         }
+
+      /* how a point light weakens with distance */
+      while (isspace(*s2)) s2++;
+      if (!strncmp(s2, "attenuation", 11)) {
+         s2 = s2 + 11;
+         if (!lightnumbers(&s2, 3, color) || color[0] < 0.0 ||
+             color[1] < 0.0 || color[2] < 0.0 ||
+             !(color[0] + color[1] + color[2] > 0.0))
+            return Failed;
+         u3d_light(light - GL_LIGHT0, U3D_ATTENUATION, color);
+         }
+
+      /* a word that is none of these */
+      if (s2 == word && *s2 != '\0')
+         return Failed;
       }
 
       /* the lighting on the scene has changed, we must redraw the window */

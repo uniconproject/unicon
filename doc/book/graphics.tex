@@ -1280,6 +1280,17 @@ properties. A lighting property is of the form
  \ \ \ [diffuse{\textbar}ambient{\textbar}specular] \textit{color name}}
 
 \noindent
+A light is directional, shining from its \texttt{position}, unless it
+is made a point light. The lighting property \texttt{from x,y,z} makes
+a light come from that direction of the scene wherever the eye looks.
+\texttt{point x,y,z} makes it a point light at that position in the
+scene, and \texttt{spot dx,dy,dz} makes a point light a spot aimed in
+that direction, with \texttt{cutoff} giving the angle in degrees
+between the spot's direction and the edge of its light (30 by default).
+\texttt{attenuation c,l,q} says how a point light weakens with distance
+\textit{d}: by the factor 1/(c + l\textit{d} + q\textit{d}\textsuperscript{2}).
+
+\noindent
 A new lighting value can be specified without turning the light on or off.
 The following call turns \texttt{light1} on and gives it diffuse
 yellow and ambient gold lighting properties. 

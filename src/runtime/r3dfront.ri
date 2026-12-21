@@ -20,6 +20,10 @@
 #define U3D_SPECULAR  2
 #define U3D_EMISSION  3
 #define U3D_POSITION  4
+#define U3D_POINT     5                 /* light properties */
+#define U3D_SPOT      6
+#define U3D_CUTOFF    7
+#define U3D_ATTENUATION 8
 
 #define U3D_MAXLIGHTS    8
 #define U3D_MAXGRID    512              /* slices or rings of one shape */
@@ -64,8 +68,15 @@ struct u3d_material {
 
 struct u3d_light {
    int on;
-   float pos[4];                        /* eye coordinates; w is always 0 */
+   float pos[4];                        /* eye coordinates; w is 0 for a
+                                           direction, 1 for a point */
    float color[3][4];                   /* ambient, diffuse, specular */
+   float spot[3];                       /* where a spot points, or 0 */
+   float cutoff;                        /* half the spot's angle */
+   float atten[3];                      /* constant, linear, quadratic */
+   float at[4];                         /* a point light's position and */
+   float dir[3];                        /* its spot's direction, in the
+                                           scene: w is 0 for a direction */
    };
 
 /*
@@ -569,6 +580,8 @@ void u3d_makecurrent(wbp w)
       /* as OpenGL: light 0 is white, the others are black */
       for (i = 0; i < U3D_MAXLIGHTS; i++) {
          st->light[i].pos[2] = 1.0;
+         st->light[i].cutoff = 30.0;
+         st->light[i].atten[0] = 1.0;
          st->light[i].color[U3D_AMBIENT][3] = 1.0;
          st->light[i].color[U3D_DIFFUSE][3] = 1.0;
          st->light[i].color[U3D_SPECULAR][3] = 1.0;
@@ -783,8 +796,13 @@ void u3d_lighton(int n, int on)
 }
 
 /*
- * A light's position is a direction.  As in OpenGL it is transformed by
- * the modelview matrix in effect when it is set, and stays there.
+ * A light's position is a direction (U3D_POSITION) or a point
+ * (U3D_POINT), and a spot's is a direction.  All are transformed by the
+ * modelview matrix in effect when they are set.  A direction is then in
+ * eye coordinates, as in OpenGL, and stays there.  A point and a spot's
+ * direction are in the scene: each redraw places them as seen from the
+ * eye (u3d_placelights()).  A spot is a point light that shines only
+ * within cutoff degrees of its direction.
  */
 void u3d_light(int n, int what, float *v)
 {
@@ -795,27 +813,79 @@ void u3d_light(int n, int what, float *v)
    if (u3d_cur == NULL || n < 0 || n >= U3D_MAXLIGHTS)
       return;
    l = &u3d_cur->light[n];
-   if (what == U3D_POSITION) {
-      m = u3d_cur->mv[u3d_cur->mvtop];
-      for (i = 0; i < 3; i++)
-         l->pos[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2];
-      l->pos[3] = 0.0;
+   m = u3d_cur->mv[u3d_cur->mvtop];
+   switch (what) {
+      case U3D_POSITION:
+         for (i = 0; i < 3; i++)
+            l->pos[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2];
+         l->pos[3] = 0.0;
+         l->at[3] = 0.0;
+         break;
+      case U3D_POINT:
+         for (i = 0; i < 3; i++)
+            l->at[i] = l->pos[i] = m[i] * v[0] + m[4 + i] * v[1] +
+                                   m[8 + i] * v[2] + m[12 + i];
+         l->at[3] = l->pos[3] = 1.0;
+         break;
+      case U3D_SPOT:
+         for (i = 0; i < 3; i++)
+            l->dir[i] = l->spot[i] = m[i] * v[0] + m[4 + i] * v[1] +
+                                     m[8 + i] * v[2];
+         break;
+      case U3D_CUTOFF:
+         l->cutoff = v[0];
+         break;
+      case U3D_ATTENUATION:
+         memcpy(l->atten, v, 3 * sizeof(float));
+         break;
+      default:
+         memcpy(l->color[what], v, 4 * sizeof(float));
+         break;
       }
-   else
-      memcpy(l->color[what], v, 4 * sizeof(float));
    u3d_cur->lightserial++;
 }
 
-void u3d_getlight(int n, float *pos, float *amb, float *diff, float *spec)
+/*
+ * u3d_placelights(view) - place the point lights and spots of the scene
+ * as seen from the eye, whose view matrix is view.
+ */
+static void u3d_placelights(double *view)
+{
+   struct u3d_light *l;
+   int n, i;
+
+   for (n = 0; n < U3D_MAXLIGHTS; n++) {
+      l = &u3d_cur->light[n];
+      if (l->pos[3] == 0.0)
+         continue;
+      for (i = 0; i < 3; i++) {
+         l->pos[i] = view[i] * l->at[0] + view[4 + i] * l->at[1] +
+                     view[8 + i] * l->at[2] + view[12 + i];
+         l->spot[i] = view[i] * l->dir[0] + view[4 + i] * l->dir[1] +
+                      view[8 + i] * l->dir[2];
+         }
+      u3d_cur->lightserial++;
+      }
+}
+
+/*
+ * u3d_getlight() - the properties of light n.  shape gets the spot's
+ * direction, its cutoff and the three factors of attenuation.
+ */
+void u3d_getlight(int n, float *pos, float *amb, float *diff, float *spec,
+                  float *shape)
 {
    struct u3d_light *l;
    if (u3d_cur == NULL || n < 0 || n >= U3D_MAXLIGHTS)
       return;
    l = &u3d_cur->light[n];
-   memcpy(pos, l->pos, 4 * sizeof(float));
+   memcpy(pos, (l->pos[3] != 0.0) ? l->at : l->pos, 4 * sizeof(float));
    memcpy(amb, l->color[U3D_AMBIENT], 4 * sizeof(float));
    memcpy(diff, l->color[U3D_DIFFUSE], 4 * sizeof(float));
    memcpy(spec, l->color[U3D_SPECULAR], 4 * sizeof(float));
+   memcpy(shape, l->dir, 3 * sizeof(float));
+   shape[3] = l->cutoff;
+   memcpy(shape + 4, l->atten, 3 * sizeof(float));
 }
 
 /*
@@ -981,8 +1051,8 @@ static int u3d_lightview(wbp w)
    if (n < 0)
       for (i = 0; i < U3D_MAXLIGHTS && n < 0; i++)
          if (st->light[i].on) n = i;
-   if (n < 0 || !st->light[n].on)
-      return 0;
+   if (n < 0 || !st->light[n].on || st->light[n].pos[3] != 0.0)
+      return 0;                         /* point lights cast none */
    for (i = 0; i < 3; i++)
       l[i] = st->light[n].pos[i];
    if (l[0] == 0.0 && l[1] == 0.0 && l[2] == 0.0)
@@ -3751,13 +3821,28 @@ void u3d_skybox(struct u3d_skyparams *sky)
 }
 
 /*
+ * u3d_eyeview(w, m) - the view from w's eye, into m.
+ */
+static void u3d_eyeview(wbp w, double *m)
+{
+   wcp wc = w->context;
+   double eye[3], at[3], up[3];
+
+   u3d_identity(m);
+   eye[0] = wc->eyeposx; eye[1] = wc->eyeposy; eye[2] = wc->eyeposz;
+   at[0] = wc->eyedirx;  at[1] = wc->eyediry;  at[2] = wc->eyedirz;
+   up[0] = wc->eyeupx;   up[1] = wc->eyeupy;   up[2] = wc->eyeupz;
+   u3d_lookat(m, eye, at, up);
+}
+
+/*
  * u3d_walk(w) - go through the whole display list.
  */
 static int u3d_walk(wbp w)
 {
    struct u3d_state *st = u3d_cur;
    wcp wc = w->context;
-   double saved[16], eye[3], at[3], up[3], *m;
+   double saved[16], *m;
    int savedtop, rv = Succeeded;
 
    /*
@@ -3768,11 +3853,8 @@ static int u3d_walk(wbp w)
    savedtop = st->mvtop;
    m = st->mv[st->mvtop];
    memcpy(saved, m, sizeof(saved));
-   u3d_identity(m);
-   eye[0] = wc->eyeposx; eye[1] = wc->eyeposy; eye[2] = wc->eyeposz;
-   at[0] = wc->eyedirx;  at[1] = wc->eyediry;  at[2] = wc->eyedirz;
-   up[0] = wc->eyeupx;   up[1] = wc->eyeupy;   up[2] = wc->eyeupz;
-   u3d_lookat(m, eye, at, up);
+   u3d_eyeview(w, m);
+   u3d_placelights(m);
    u3d_defaultmaterial();
    wc->autogen = 1;
    /* and from the defaults of what the list changes, whichever walk ran
@@ -3821,9 +3903,12 @@ static int u3d_walk(wbp w)
 static void u3d_shadowpass(wbp w)
 {
    struct u3d_state *st = u3d_cur;
+   double view[16];
 
    st->shadowtried = 1;
    st->shadowready = 0;
+   u3d_eyeview(w, view);
+   u3d_placelights(view);               /* as the walk will place them */
    if (!u3d_lightview(w) || !u3db_shadowbegin(st->backend, U3D_SHADOWSIZE))
       return;
    st->shadowpass = 1;

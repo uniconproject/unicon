@@ -4784,35 +4784,35 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
         break;
       case A_LIGHT:
       case A_LIGHT0:
-         getlight(w, 0, abuf);
+         getlight(w, 0, abuf, abuflen);
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_LIGHT1:
-        getlight(w, 1, abuf);
+        getlight(w, 1, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT2:
-        getlight(w, 2, abuf);
+        getlight(w, 2, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT3:
-        getlight(w, 3, abuf);
+        getlight(w, 3, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT4:
-        getlight(w, 4, abuf);
+        getlight(w, 4, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT5:
-        getlight(w, 5, abuf);
+        getlight(w, 5, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT6:
-        getlight(w, 6, abuf);
+        getlight(w, 6, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT7:
-        getlight(w, 7, abuf);
+        getlight(w, 7, abuf, abuflen);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_MESHMODE:

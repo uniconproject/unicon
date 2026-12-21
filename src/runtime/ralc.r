@@ -387,6 +387,9 @@ struct b_coexpr *alccoexp()
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;
+#ifdef Graphics3D
+   ep->glbaton[0] = NULL;
+#endif                                  /* Graphics3D */
 #ifdef Concurrent
    /*
     * The block comes from malloc(), maybe memory of a collected one.
@@ -545,6 +548,9 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
    ep->tmplevel = 0;
    ep->have_thread = 0;
    ep->alive = 0;
+#ifdef Graphics3D
+   ep->glbaton[0] = NULL;
+#endif                                  /* Graphics3D */
 #ifdef Concurrent
 #ifdef MultiProgram
    if(icodesize>0){

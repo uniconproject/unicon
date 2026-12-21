@@ -2056,6 +2056,32 @@ int usdl_gl_current(struct usdlgl *g)
    return r;
 }
 
+/*
+ * Another thread goes on running Unicon code: release the context that
+ * is current here, leaving it and its window in baton[0] and baton[1]
+ * for usdl_gl_resume() in that thread.  0 if none is current.
+ */
+int usdl_gl_release(void **baton)
+{
+   baton[0] = SDL_GL_GetCurrentContext();
+   if (baton[0] == NULL)
+      return 0;
+   baton[1] = SDL_GL_GetCurrentWindow();
+   LOCK();
+   SDL_GL_MakeCurrent(NULL, NULL);
+   UNLOCK();
+   return 1;
+}
+
+int usdl_gl_resume(void **baton)
+{
+   int r;
+   LOCK();
+   r = SDL_GL_MakeCurrent((SDL_Window *)baton[1], (SDL_GLContext)baton[0]);
+   UNLOCK();
+   return r;
+}
+
 int usdl_gl_size(struct usdlgl *g, int w, int h)
 {
    int r;

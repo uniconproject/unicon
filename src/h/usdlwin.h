@@ -103,6 +103,8 @@ int  usdl_gl_ready(void);
 usdl_glproc usdl_gl_proc(const char *name);
 struct usdlgl *usdl_gl_open(void);
 int  usdl_gl_current(struct usdlgl *g);
+int  usdl_gl_release(void **baton);
+int  usdl_gl_resume(void **baton);
 int  usdl_gl_size(struct usdlgl *g, int w, int h);
 int  usdl_gl_show(struct usdlgl *g, struct ucanvas *c, int x, int y);
 int  usdl_gl_attach(struct usdlgl *g, struct usdlwin *win);

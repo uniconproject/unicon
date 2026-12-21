@@ -4512,6 +4512,30 @@ void makecurrent(wbp w)
    }
 
 /*
+ * u3d_handoff(baton) - this thread stops running Unicon code, and the
+ * thread of another co-expression goes on, as with pthread co-switching.
+ * A context is current in one thread at a time: release the one that is
+ * current here, and leave it in baton for u3d_takeover() in the thread
+ * that goes on, so that it stays current for the Unicon program.
+ */
+void u3d_handoff(void **baton)
+   {
+   if (!usdl_gl_release(baton))
+      return;
+   baton[3] = u3d_current();
+   u3d_nocurrent();
+   }
+
+void u3d_takeover(void **baton)
+   {
+   if (baton[0] == NULL)
+      return;
+   if (usdl_gl_resume(baton))
+      u3d_resume(baton[3]);
+   baton[0] = NULL;
+   }
+
+/*
  * The frame is done: show it, straight in the window if it can be, else
  * by way of the canvas.  A window with subwindows shows its canvas, with
  * the subwindows drawn over it.

@@ -5934,6 +5934,36 @@ void makecurrent(wbp w)
    else if (glXGetCurrentContext() == w->context->ctx)
       u3d_makecurrent(w);
 }
+
+/*
+ * u3d_handoff(baton) - this thread stops running Unicon code, and the
+ * thread of another co-expression goes on, as with pthread co-switching.
+ * A context is current in one thread at a time: release the one that is
+ * current here, and leave it in baton for u3d_takeover() in the thread
+ * that goes on, so that it stays current for the Unicon program.
+ */
+void u3d_handoff(void **baton)
+{
+   void *ctx = glXGetCurrentContext();
+
+   baton[0] = ctx;
+   if (ctx == NULL)
+      return;
+   baton[1] = glXGetCurrentDisplay();
+   baton[2] = (void *)glXGetCurrentDrawable();
+   baton[3] = u3d_current();
+   glXMakeCurrent(baton[1], None, NULL);
+   u3d_nocurrent();
+}
+
+void u3d_takeover(void **baton)
+{
+   if (baton[0] == NULL)
+      return;
+   if (glXMakeCurrent(baton[1], (unsigned long)baton[2], baton[0]))
+      u3d_resume(baton[3]);
+   baton[0] = NULL;
+}
 #endif                                  /* Graphics3D */
 
 #passthru #undef drawlines

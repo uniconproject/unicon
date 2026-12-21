@@ -669,12 +669,18 @@ static int pco_inited = 0;              /* has first-time initialization been do
 
 int pthreadcoswitch(struct b_coexpr *old, struct b_coexpr *new, word ostat, word nstat)
 {
+#ifdef Graphics3D
+   u3d_handoff(new->glbaton);           /* its OpenGL context goes along */
+#endif                                  /* Graphics3D */
    sem_post(new->semp);                 /* unblock the new thread */
    SEM_WAIT(old->semp);                 /* block this thread */
 
    if (old->alive<1) {
       pthread_exit(NULL);               /* if unblocked because unwanted */
       }
+#ifdef Graphics3D
+   u3d_takeover(old->glbaton);
+#endif                                  /* Graphics3D */
 
    //SYNC_GLOBAL_CURTSTATE();
 
@@ -965,6 +971,9 @@ void *nctramp(void *arg)
 
 #endif                                  /* Concurrent */
    SEM_WAIT(ce->semp);                  /* wait for signal */
+#ifdef Graphics3D
+   u3d_takeover(ce->glbaton);
+#endif                                  /* Graphics3D */
    new_context(0, 0);                   /* call new_context; will not return */
    syserr("new_context returned to nctramp");
    return NULL;

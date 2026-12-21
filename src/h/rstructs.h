@@ -1227,6 +1227,9 @@ struct b_coexpr {               /* co-expression stack block */
 
    int tmplevel;
    int have_thread;
+#ifdef Graphics3D
+   void *glbaton[4];    /* an OpenGL context handed to this thread */
+#endif                                  /* Graphics3D */
 #ifdef Concurrent
    struct threadstate *tstate;
    int isProghead;

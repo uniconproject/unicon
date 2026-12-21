@@ -897,6 +897,8 @@ int checkOpenConsole( FILE *w, char *s );
 #endif
       int copy_3dcontext(wcp wc, wcp rv);
       void makecurrent(wbp w);
+      void u3d_handoff(void **baton);
+      void u3d_takeover(void **baton);
       int make_enough_texture_space(wdp wc);
       int pushmatrix_rd(wbp w, dptr f);
       int redraw3D(wbp w);
@@ -961,6 +963,8 @@ int checkOpenConsole( FILE *w, char *s );
       void u3d_makecurrent(wbp w);
       int u3d_drawing(wbp w);
       void u3d_nocurrent(void);
+      void *u3d_current(void);
+      void u3d_resume(void *st);
       void u3d_ensure(wbp w);
       void u3d_free(wbp w);
       void u3d_drop(struct u3d_state **slot);

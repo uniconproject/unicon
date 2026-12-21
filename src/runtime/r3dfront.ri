@@ -465,6 +465,23 @@ void u3d_nocurrent(void)
 }
 
 /*
+ * u3d_current(), u3d_resume(st) - the 3D state of the context that is
+ * current in this thread, and that state taken over by another thread
+ * that has made the same context current.
+ */
+void *u3d_current(void)
+{
+   return u3d_cur;
+}
+
+void u3d_resume(void *st)
+{
+   u3d_cur = st;
+   if (u3d_cur != NULL)
+      u3db_makecurrent(u3d_cur->backend);
+}
+
+/*
  * u3d_slot(w) - where the state of w's OpenGL context is kept.  On X11
  * each graphics context has its own OpenGL context; on SDL a window has
  * one, shared by all its bindings, as are its lights and matrices.

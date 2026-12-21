@@ -31,7 +31,13 @@ clock, at the speed asked, start again or stay at their end, and start
 at their beginning when a record changes animation, that the bones field
 turns and moves single bones and the bones below them, and that the fade
 field blends from one animation to the next; record the reference again
-with MODEL_RECORD=1 ./model.  batch draws a floor of 800 triangles under
+with MODEL_RECORD=1 ./model.  gltf writes the same model as a .x file
+and as glTF files (a .glb file, a .gltf file with its buffer and image
+in files beside it, and a .gltf file with both in data: URIs), checks
+that each glTF file draws the same pictures as the .x file in poses of
+its animations, by the clock and with a bone turned, checks see-through
+and masked materials, and that files that are not valid fail.  batch
+draws a floor of 800 triangles under
 a sphere and checks that it is drawn the same when the renderer keeps it
 on the GPU, and that changed coordinates and normals show on the next
 redraw.  state checks what one draw must not leave for the next: a

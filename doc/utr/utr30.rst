@@ -17,9 +17,10 @@
    functions for what only shaders draw: Shading(), which picks
    one of a few built-in looks, Fog(), DrawParticles(), Effect(),
    Skybox() and Shadows(), DrawModel(), which draws animated
-   models, and Colors(), which colors vertices.
+   models from DirectX .x and glTF 2.0 files, and Colors(), which
+   colors vertices.
 :keywords: Unicon, 3D graphics, OpenGL, core profile, shaders, GLSL,
-   FreeType, picking, SDL, macOS, technical report.
+   FreeType, picking, glTF, SDL, macOS, technical report.
 :docclass: report
 
 .. _sec-intro:
@@ -78,9 +79,10 @@ there, as ``Normals()`` does.
   shadows cast by a light, or by up to four when ``light`` is a
   list of light numbers (:ref:`section 7.12 <sec-shadows>`).
 - ``DrawModel(W, x, y, z, model, animation)``, record
-  ``gl_model``: an animated model from a DirectX ``.x`` file,
-  whose fields select the animation and its frame, speed,
-  looping and fades, and move single bones
+  ``gl_model``: an animated model from a DirectX ``.x`` text
+  file or a glTF 2.0 file (``.gltf`` or ``.glb``), whose fields
+  select the animation and its frame, speed, looping and fades,
+  and move single bones
   (:ref:`section 7.13 <sec-models>`).
 - ``Colors(W, c1, c2, ...)`` or ``Colors(W, L)``: colors of
   their own for the vertices of the polygons, lines and points
@@ -113,7 +115,8 @@ A 3D window needs an OpenGL 3.3 core profile; where there is
 none, ``open()`` fails (:ref:`section 4 <sec-use>`). In the
 ``graphics3d`` package of ``uni/3d``,
 ``SkinnedModelObject3D(name, "native")`` draws a skinned model
-with ``DrawModel()`` (:ref:`section 7.13 <sec-models>`). There
+with ``DrawModel()``, from a ``.x`` file or a glTF file
+(:ref:`section 7.13 <sec-models>`). There
 are no new keywords and no new syntax.
 
 .. _sec-motivation:
@@ -1320,11 +1323,15 @@ plays and where it is:
 
    DrawModel(W, x, y, z, model, animation)   # record gl_model
 
-``model`` is the name of a DirectX ``.x`` text file. The file is
+``model`` is the name of a DirectX ``.x`` text file or of a glTF
+2.0 file, which is told by its name: a ``.gltf`` file is JSON,
+with its buffers and images in files beside it or in ``data:``
+URIs, and a ``.glb`` file holds the JSON, a binary buffer and
+its images in one. The file is
 read the first time it is named and kept for the life of the
 program, so drawing a model many times, in one window or in
 several, reads it once. ``animation`` is the name of
-one of the file's animation sets; null draws the model in the
+one of the file's animations; null draws the model in the
 pose it was made in. The record has the fields ``x``, ``y``,
 ``z``, ``model`` and ``animation`` from the call, and:
 
@@ -1350,7 +1357,8 @@ With a null ``frame`` the animation plays by itself as long as
 the window is redrawn: every redraw moves it on by the time since
 the last one, times ``speed``, times the keys per second that the
 file gives (``AnimTicksPerSecond``; 4800, the format's default,
-if it gives none). At its end it starts again, or stays there if
+if it gives none). The times of a glTF file, in seconds, are
+4800 keys a second. At its end it starts again, or stays there if
 ``loop`` is 0. A record that is given another ``animation``
 starts that one at its beginning. Time is real time unless
 ``clock`` is a number, as for particles
@@ -1411,17 +1419,74 @@ file gives, then beside the model, then in the current
 directory; a part without a material is drawn in the material
 and texture in effect. With ``texmode=on`` or
 ``texmode=blend`` a material's texture is applied that way;
-otherwise it is multiplied by the lit material. A file without
+otherwise it is multiplied by the lit material. A material whose
+diffuse alpha is less than 1 is see-through
+(:ref:`section 7.14 <sec-seethrough>`). A ``.x`` file without
 normals gets smooth ones. Models are lit, fogged, picked, given
 looks and effects, and cast and receive shadows like everything
 else in the scene.
 
+From a glTF file, the nodes of its scene become the frames of
+the skeleton, under their names; a node without a name is
+``Node`` followed by its index, and of nodes that share a name
+the first keeps it and the others get ``_2``, ``_3`` and so on.
+The joints of each skin are bones, whose offsets are the skin's
+inverse bind matrices. A mesh moves with its node, or with the
+joints of its node's skin, each vertex with the four joints
+that weigh most in ``JOINTS_0`` and ``WEIGHTS_0`` and, if
+present, ``JOINTS_1`` and ``WEIGHTS_1``. Coordinates and
+matrices are taken as the file has them, in the same space as
+those of a ``.x`` file. Attributes may have any component type,
+normalized or not, and may be sparse; indices may have 8, 16 or
+32 bits. Triangles, strips and fans are drawn; points and lines
+are not. A primitive without normals gets flat ones, the normal
+of each triangle, as glTF asks.
+
+Each glTF animation is an animation of the record, under its
+name, or ``Anim`` followed by its index if it has none. Its
+channels move nodes by translation, rotation and scale; a node
+keeps the translation, rotation or scale it has at rest where no
+channel gives one. Keys are blended along a line, rotations
+along the shorter arc, or with ``STEP`` held until the next key.
+A ``CUBICSPLINE`` channel is blended as a ``LINEAR`` one through
+the values of its keys; its tangents are not used.
+
+A glTF material is drawn with the base color factor and base
+color texture of ``pbrMetallicRoughness`` and with its emissive
+factor, as colors of the 8-bit values that glTF's linear ones
+show as, with a dim highlight (specular 0.05, shininess 10). Its
+other textures are not drawn. An ``OPAQUE`` material has no
+alpha. A ``BLEND`` material is see-through by the alpha of its
+factor and of its texture. A ``MASK`` material shows where the
+texture's alpha times the factor's is at least ``alphaCutoff``
+and nothing elsewhere. Images are PNG or JPEG data: files beside
+the model, ``data:`` URIs, or views of a buffer. A primitive
+without a material is light gray. Morph targets, cameras, lights
+and extensions are not read, and a file whose
+``extensionsRequired`` names an extension other than
+``KHR_mesh_quantization`` or one of the ``KHR_materials_``
+extensions is not read at all.
+
 ``DrawModel()`` fails if the file cannot be read as a ``.x``
-text file or the model has no animation of that name. ``frame``,
+text file, or, for a name that ends in ``.gltf`` or ``.glb``,
+as a glTF 2.0 file, or if the model has no animation of that
+name. A position that is not a number is run-time error 102, and
+a model or animation that is not a string error 103. Every index,
+offset, count and length in a glTF file is
+checked against what it refers to, and a file that is not valid
+fails. ``frame``,
 ``speed``, ``clock`` and ``fade`` are not negative. A ``frame``
 past the end of an animation that loops counts from its beginning
 again. The keys of ``bones`` are names of the model's bones, and
-their values null or lists of 4 or 16 numbers.
+their values null or lists of 4 or 16 numbers. A field that does
+not hold such a value at a redraw is a run-time error at the
+next ``Refresh()``. The error is 205 for a model that cannot be
+read, an animation, bone name or list the model does not take,
+or a negative number; 102 for a coordinate or a field that is not
+a number, 101 for a ``loop`` that is not an integer, 103 for a
+``model``, ``animation`` or bone name that is not a string, 124
+for ``bones`` that is not a table, and 108 for a value in it
+that is not a list.
 
 The program below draws one model seven times, each record with
 its own animation. One plays at half speed, one falls once and
@@ -1450,7 +1515,13 @@ own transformation where the animation has none, are interpolated
 at the time asked, multiplied down the skeleton, and combined
 with the bone's offset matrix. Keys may be matrices or separate
 rotations, scalings and translations; rotations are interpolated
-as quaternions. During a fade the matrix a bone has in its
+as quaternions. A glTF file is read into the same model, and its
+keys are kept as glTF gives them: a rotation, a scaling and a
+translation, each blended on its own and then put together as
+glTF puts a node's transformation together. Its images are kept
+as their bytes and decoded, through a private temporary file that
+is removed at once, the first time a display needs the texture.
+During a fade the matrix a bone has in its
 parent is taken apart into a position, a rotation and a scaling,
 each is blended with the part of the pose the fade started from,
 and the matrix is put together again. The matrices of ``bones``
@@ -1475,7 +1546,9 @@ the other modes, and ``calc_animation()`` then sets the
 animation and frame of the record instead of moving every vertex
 in Unicon. The record is the object's ``native`` field once
 the object is rendered, and a program sets its ``fade`` and
-``bones`` there. Twelve characters of 54,000 vertices and 506 bones
+``bones`` there. A glTF file, which only ``DrawModel()`` reads,
+is loaded in this mode alone; ``load()`` then takes the
+object's animation sets from the record's ``animations``. Twelve characters of 54,000 vertices and 506 bones
 together take about 100 milliseconds a frame to pose in Unicon
 and 5 to 8 to pose and draw this way, with Mesa's software
 renderer on one core.
@@ -1797,7 +1870,7 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Eighteen tests are new:
+drawing by the pixels it reads back. Nineteen tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1897,6 +1970,22 @@ drawing by the pixels it reads back. Eighteen tests are new:
   changes at once. ``xmodel`` draws its
   model once more in the ``"native"`` mode of the ``graphics3d``
   package.
+- ``gltf`` writes the arm of ``model`` as a ``.x`` file and as
+  three glTF files: a ``.glb`` file, a ``.gltf`` file with its
+  buffer and image in files beside it, and one with both in
+  ``data:`` URIs. Its glTF animations turn the upper bone with
+  a rotation channel, move the arm with a translation channel,
+  and move it in one step with a ``STEP`` channel. It checks
+  that each glTF file draws the same grids of mean colors as
+  the ``.x`` file in poses of each animation, by the clock and
+  with a bone turned through ``bones``, that the colors of a
+  material and of a texture are drawn, that a ``BLEND``
+  material is see-through and a ``MASK`` one hidden below its
+  cutoff, that the ``graphics3d`` package draws the ``.glb``
+  file in its ``"native"`` mode, and that a short ``.glb``
+  file, an index past the end of a list, JSON that is cut off,
+  a missing buffer file, a required extension that is not read
+  and a list of required extensions that holds a number fail.
 - ``batch`` draws a floor of 800 triangles under a sphere that
   casts a shadow on it, and reads a grid of pixels. It checks
   that the floor is drawn the same after several redraws, when
@@ -2042,9 +2131,10 @@ each.
 plays one animation at a time and blends only from one to the
 next. Playing two animations together, such as a wave of the arm
 over a walk, and attaching one model to a bone of another fit the
-same record as further fields. Other file formats, such as glTF,
-need only a loader
-that fills the same model data.
+same record as further fields. Other file formats need only a
+loader that fills the same model data. glTF morph targets would
+need vertices of their own for each target, blended on the GPU
+by weights that the record would set.
 
 **User shaders.** Shader code of a program's own should come
 only if built-in effects fall short. GLSL in Unicon strings

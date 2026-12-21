@@ -38,8 +38,24 @@ class SkinnedModelObject3D:ModelObject3D(
          setup()
          return
          }
+      if rendering_mode == "native" &
+         (map(fname[-5:0]) == ".gltf" | map(fname[-4:0]) == ".glb") then
+         return load_native(fname)
+   end
 
-
+   #
+   # A glTF file is read only by DrawModel(), in rendering mode "native";
+   # the animations of its record become the animation sets.
+   #
+   method load_native(fname)
+      local r, k
+      r := DrawModel(0, 0, 0, fname) | fail
+      pull(WindowContents())
+      every k := key(r.animations) do
+         addAnimationSet(AnimationSet(k, , r.animations[k]))
+      model_file_name := fname
+      format := ".gltf"
+      return
    end
    method setup()
       local n

@@ -1410,14 +1410,16 @@ end
 /*
  * DrawModel(w, x, y, z, model, animation) - draw a model at x, y, z in
  * the pose of one of its animations.  The model is the name of a DirectX
- * .x text file, which is read once however many times it is drawn.  The
- * record's animations field is a table of the names of the model's
- * animations and their lengths, in keys, and its bones field a table of
- * the names of the bones of its skeleton.  A null animation draws the
- * model in the pose it was made in.  The record's other fields (frame,
- * speed, loop, clock and fade) start out null: the animation plays by
- * itself as long as the window is redrawn, and starts again at its end.
- * Fails if the file cannot be read or it has no such animation.
+ * .x text file or a glTF file (.gltf or .glb), which is read once however
+ * many times it is drawn.  The record's animations field is a table of
+ * the names of the model's animations and their lengths, in keys, and its
+ * bones field a table of the names of the bones of its skeleton.  A null
+ * animation draws the model in the pose it was made in.  The record's
+ * other fields (frame, speed, loop, clock and fade) start out null: the
+ * animation plays by itself as long as the window is redrawn, and starts
+ * again at its end.
+ * Fails if the file cannot be read or it has no such animation.  A field
+ * that is not valid is a run-time error at the next redraw.
  */
 "DrawModel(w, x, y, z, model, animation) - draw an animated model"
 

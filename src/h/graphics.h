@@ -404,7 +404,8 @@ typedef struct _wtexture {
 
   struct _wtexture *previous, *next;
 
-   int          textype;        /* 1 = file, 2 = window (descrip), 3 = string*/
+   int          textype;        /* 1 = file, 2 = window (descrip), 3 = string,
+                                   4 = image of a glTF model */
    struct descrip d;
    struct {                     /* if type = 1, we store file attributes */
       int           size;

@@ -52,6 +52,7 @@ int main(int argc, char *argv[])
 #ifdef Graphics3D
 #include "rwin3d.ri"
 #include "r3dmodel.ri"
+#include "r3dgltf.ri"
 #include "r3dfront.ri"
 #include "rglcore.ri"
 #include "ropengl.ri"

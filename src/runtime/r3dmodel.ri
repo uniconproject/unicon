@@ -2,12 +2,12 @@
  *  File: r3dmodel.ri
  *     Animated models for 3D windows.
  *
- *  A model is read from a DirectX .x text file into one array of
- *  vertices, each with the bones that move it and their weights,
- *  triangles grouped by material, the frames of the skeleton, and the
- *  keys of every animation set.  Posing a model gives one matrix for each
- *  bone; the renderer applies them to the vertices it keeps on the GPU,
- *  and picking applies them here.
+ *  A model is read from a DirectX .x text file, or from a glTF file
+ *  (r3dgltf.ri), into one array of vertices, each with the bones that
+ *  move it and their weights, triangles grouped by material, the frames
+ *  of the skeleton, and the keys of every animation set.  Posing a model
+ *  gives one matrix for each bone; the renderer applies them to the
+ *  vertices it keeps on the GPU, and picking applies them here.
  *
  *  Matrices are kept as the 16 numbers of the file, which multiply row
  *  vectors.  Read by column, the same numbers are the OpenGL matrix that
@@ -60,13 +60,19 @@ struct m3d_bone {
 struct m3d_keys {
    int n;
    int width;                           /* numbers of one key */
+   int step;                            /* each key holds until the next */
    double *t;                           /* their times, increasing */
    double *v;
    };
 
+/*
+ * The keys of a glTF track are rotations x, y, z, w, scalings and
+ * translations: a vertex is scaled, then turned, then moved.
+ */
 struct m3d_track {                      /* the keys of one frame */
    char *name;                          /* of the frame, until it is found */
    int frame;
+   int gltf;                            /* its keys are glTF's */
    struct m3d_keys keys[4];             /* M3D_ROTATION, ... */
    };
 
@@ -82,8 +88,23 @@ struct m3d_material {
    float diffuse[4], specular[3], emissive[3];
    float power;
    char *texture;                       /* its image file, or NULL */
+   int image;                           /* or of a glTF file, its image */
+   int alpha;                           /* how that image's alpha is read */
    void *texdisplay;                    /* the display texhandle is of */
    int texhandle;                       /* or -1: it cannot be read */
+   };
+
+/*
+ * How the alpha of a glTF image is read: kept, dropped, or, for a number
+ * from 1 to 256, made 255 where it is at least that number and 0
+ * elsewhere.
+ */
+#define M3D_KEEPALPHA -1
+#define M3D_NOALPHA    0
+
+struct m3d_image {                      /* an image a glTF file holds */
+   unsigned char *data;                 /* the bytes of its file */
+   size_t size;
    };
 
 struct m3d_group {                      /* triangles of one material */
@@ -103,6 +124,8 @@ struct m3d_model {
    struct m3d_anim *anim;
    int nmats, maxmats;
    struct m3d_material *mat;
+   int nimages;
+   struct m3d_image *image;             /* of a glTF file */
    int ngroups;
    struct m3d_group *group;
    int nverts, maxverts;
@@ -160,6 +183,10 @@ struct m3d_parse {
    int toprigid;
    int depth;                           /* frames we are in */
    };
+
+/* in r3dgltf.ri */
+static int m3d_isgltf(char *file);
+static struct m3d_model *m3d_gltf(char *file);
 
 static void m3d_identity(double *m)
 {
@@ -524,6 +551,7 @@ static int m3d_material(struct m3d_parse *p, char *name)
    mt += at;
    memset(mt, 0, sizeof(*mt));
    mt->texhandle = -1;
+   mt->image = -1;
    if (name[0] != '\0' && (mt->name = m3d_strdup(name)) == NULL)
       p->failed = 1;
    m3d_floats(p, mt->diffuse, 4);
@@ -739,6 +767,26 @@ static int m3d_rigid(struct m3d_parse *p, int frame)
    return p->rigid[frame];
 }
 
+/* take in vertex v in the boxes of the bones that move it */
+static void m3d_boxvertex(struct m3d_model *m, struct m3d_vertex *v)
+{
+   struct m3d_bone *bn;
+   int k, f;
+
+   for (k = 0; k < M3D_WEIGHTS; k++) {
+      if (v->weight[k] <= 0.0)
+         continue;
+      bn = &m->bone[(int)v->bone[k]];
+      for (f = 0; f < 3; f++) {
+         if (!bn->used || v->p[f] < bn->box[f])
+            bn->box[f] = v->p[f];
+         if (!bn->used || v->p[f] > bn->box[3 + f])
+            bn->box[3 + f] = v->p[f];
+         }
+      bn->used = 1;
+      }
+}
+
 /*
  * m3d_addmesh(p, me) - add a mesh that has been read to the model: its
  * vertices, one for each normal a position is drawn with, and its
@@ -748,7 +796,6 @@ static void m3d_addmesh(struct m3d_parse *p, struct m3d_mesh *me)
 {
    struct m3d_model *m = p->m;
    struct m3d_vertex *v;
-   struct m3d_bone *bn;
    float *nrm, sum, *q, a[3], b[3], c[3];
    int *head, *link = NULL, *vnorm = NULL, maxlink = 0, *tn, *t;
    int i, k, j, pi, ni, at, base = m->nverts, n = 0, rigid = -1, local, f;
@@ -857,18 +904,7 @@ static void m3d_addmesh(struct m3d_parse *p, struct m3d_mesh *me)
             memcpy(v->bone, me->vbone + M3D_WEIGHTS * pi, sizeof(v->bone));
             memcpy(v->weight, me->vweight + M3D_WEIGHTS * pi,
                    sizeof(v->weight));
-            for (k = 0; k < M3D_WEIGHTS; k++) {
-               if (v->weight[k] <= 0.0)
-                  continue;
-               bn = &m->bone[(int)v->bone[k]];
-               for (f = 0; f < 3; f++) {
-                  if (!bn->used || v->p[f] < bn->box[f])
-                     bn->box[f] = v->p[f];
-                  if (!bn->used || v->p[f] > bn->box[3 + f])
-                     bn->box[3 + f] = v->p[f];
-                  }
-               bn->used = 1;
-               }
+            m3d_boxvertex(m, v);
             }
          t[j] = base + at;
          }
@@ -1111,6 +1147,9 @@ static void m3d_free(struct m3d_model *m)
       free(m->mat[i].name);
       free(m->mat[i].texture);
       }
+   for (i = 0; i < m->nimages; i++)
+      free(m->image[i].data);
+   free(m->image);
    free(m->frame);
    free(m->bone);
    free(m->anim);
@@ -1139,7 +1178,8 @@ static void m3d_finish(struct m3d_parse *p)
    for (i = 0; i < m->nanims; i++) {
       struct m3d_anim *an = &m->anim[i];
       for (k = n = 0; k < an->ntracks; k++) {
-         an->track[k].frame = m3d_findframe(m, an->track[k].name);
+         if (an->track[k].name != NULL)
+            an->track[k].frame = m3d_findframe(m, an->track[k].name);
          if (an->track[k].frame < 0)
             m3d_freetrack(&an->track[k]);
          else
@@ -1280,7 +1320,8 @@ static struct m3d_model *m3d_get(char *file)
    for (m = m3d_models; m != NULL; m = m->next)
       if (!strcmp(m->file, file))
          break;
-   if (m == NULL && (m = m3d_load(file)) != NULL) {
+   if (m == NULL &&
+       (m = m3d_isgltf(file) ? m3d_gltf(file) : m3d_load(file)) != NULL) {
       m->next = m3d_models;
       m3d_models = m;
       }
@@ -1323,14 +1364,89 @@ static double m3d_between(struct m3d_keys *ks, double key, int *a, int *b)
       }
    *a = lo;
    *b = hi;
+   if (ks->step)
+      return 0.0;
    return (key - ks->t[lo]) / (ks->t[hi] - ks->t[lo]);
+}
+
+/*
+ * m3d_trs(m, t, q, s) - the matrix that scales by s, turns by the
+ * quaternion q (x, y, z, w) and moves by t, as glTF makes a node's.
+ */
+static void m3d_trs(double *m, double *t, double *q, double *s)
+{
+   double x = q[0], y = q[1], z = q[2], w = q[3];
+
+   m[0] = (1.0 - 2.0 * (y * y + z * z)) * s[0];
+   m[1] = 2.0 * (x * y + z * w) * s[0];
+   m[2] = 2.0 * (x * z - y * w) * s[0];
+   m[4] = 2.0 * (x * y - z * w) * s[1];
+   m[5] = (1.0 - 2.0 * (x * x + z * z)) * s[1];
+   m[6] = 2.0 * (y * z + x * w) * s[1];
+   m[8] = 2.0 * (x * z + y * w) * s[2];
+   m[9] = 2.0 * (y * z - x * w) * s[2];
+   m[10] = (1.0 - 2.0 * (x * x + y * y)) * s[2];
+   m[3] = m[7] = m[11] = 0.0;
+   m[12] = t[0];
+   m[13] = t[1];
+   m[14] = t[2];
+   m[15] = 1.0;
+}
+
+/*
+ * m3d_gltfpose(tr, key, local) - the place of a frame in its parent from
+ * the keys of a glTF track: translations and scalings are blended along
+ * a line, and rotations along the shorter arc, unless the keys step.
+ */
+static void m3d_gltfpose(struct m3d_track *tr, double key, double *local)
+{
+   struct m3d_keys *ks;
+   double part[3][4] = {{0.0, 0.0, 0.0, 1.0}, {1.0, 1.0, 1.0, 0.0},
+                        {0.0, 0.0, 0.0, 0.0}};
+   double f, *qa, *qb, d, sign, th, sa, sb, len;
+   int a, b, i, kind;
+
+   for (kind = M3D_ROTATION; kind <= M3D_POSITION; kind++) {
+      ks = &tr->keys[kind];
+      if (ks->n == 0)
+         continue;
+      f = m3d_between(ks, key, &a, &b);
+      qa = ks->v + ks->width * a;
+      qb = ks->v + ks->width * b;
+      if (kind != M3D_ROTATION) {
+         for (i = 0; i < 3; i++)
+            part[kind][i] = qa[i] + f * (qb[i] - qa[i]);
+         continue;
+         }
+      d = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3];
+      sign = (d < 0.0) ? -1.0 : 1.0;
+      d *= sign;
+      if (d > 0.9995) {
+         sa = 1.0 - f;
+         sb = f;
+         }
+      else {
+         th = acos(d);
+         sa = sin((1.0 - f) * th) / sin(th);
+         sb = sin(f * th) / sin(th);
+         }
+      for (i = 0, len = 0.0; i < 4; i++) {
+         part[kind][i] = sa * qa[i] + sign * sb * qb[i];
+         len += part[kind][i] * part[kind][i];
+         }
+      len = sqrt(len);
+      for (i = 0; i < 4; i++)
+         part[kind][i] = (len > 0.0) ? part[kind][i] / len : (i == 3);
+      }
+   m3d_trs(local, part[M3D_POSITION], part[M3D_ROTATION], part[M3D_SCALE]);
 }
 
 /*
  * m3d_trackpose(tr, key, local) - a frame's place in its parent at a
  * time of an animation.  Matrix keys are blended number by number.
  * Otherwise it is made of the rotation, a quaternion blended along the
- * arc between two keys, then the scaling, then the position.
+ * arc between two keys, then the scaling, then the position.  The keys
+ * of a glTF track are blended as glTF has it (m3d_gltfpose).
  */
 static void m3d_trackpose(struct m3d_track *tr, double key, double *local)
 {
@@ -1338,6 +1454,10 @@ static void m3d_trackpose(struct m3d_track *tr, double key, double *local)
    double f, r[16], s[16], q[4], *qa, *qb, cosom, omega, sinom, sa, sb, v[3];
    int a, b, i, kind;
 
+   if (tr->gltf) {
+      m3d_gltfpose(tr, key, local);
+      return;
+      }
    ks = &tr->keys[M3D_MATRIX];
    if (ks->n > 0) {
       f = m3d_between(ks, key, &a, &b);

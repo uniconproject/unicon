@@ -2130,11 +2130,70 @@ int drawparticles(wbp w, struct b_record *rp)
 }
 
 /*
- * modeltexture(w, mm) - the texture handle of a model's material in the
- * display of w, or -1 if it has no image that can be read.  The image is
- * read the first time it is asked for.
+ * modelimage(w, m, mm) - make the texture of the glTF image of a model's
+ * material in the display of w and make it current, or find the one
+ * made before under the same name.  Returns Failed if the image cannot
+ * be read.
  */
-static int modeltexture(wbp w, struct m3d_material *mm)
+static int modelimage(wbp w, struct m3d_model *m, struct m3d_material *mm)
+{
+   wcp wc = w->context;
+   wdp wd = wc->display;
+   wtp wt;
+   struct imgdata im;
+   int i, saved = wc->curtexture, len = strlen(mm->texture);
+   char *name;
+
+   makecurrent(w);
+   for (i = 0; i < wd->ntextures; i++) {
+      wt = &wd->stex[i];
+      if (wt->textype == 4 && StrLen(wt->d) == len &&
+          !strncmp(StrLoc(wt->d), mm->texture, len)) {
+         wc->curtexture = i;
+         return Succeeded;
+         }
+      }
+   if (!m3d_image(m, mm, &im))
+      return Failed;
+   if ((name = strdup(mm->texture)) == NULL ||
+       make_enough_texture_space(wd) == Failed) {
+      free(name);
+      free(im.data);
+      free(im.paltbl);
+      return Failed;
+      }
+   wc->curtexture = wd->ntextures;
+   wt = &wd->stex[wc->curtexture];
+   wt->textype = 4;
+   StrLoc(wt->d) = name;
+   SetStrLen(wt->d, len);
+   wt->w = w;
+   bindtexname(wt->texName);
+   if (im.paltbl)
+      i = textureimg(w, im.width, im.height, im.paltbl, im.data,
+                     (word)im.width * (word)im.height);
+   else
+      i = texture_24img(w, im);
+   free(im.data);
+   free(im.paltbl);
+   if (i != Succeeded) {
+      wt->textype = 0;
+      StrLoc(wt->d) = NULL;
+      SetStrLen(wt->d, 0);
+      free(name);
+      wc->curtexture = saved;
+      return Failed;
+      }
+   wd->ntextures++;
+   return Succeeded;
+}
+
+/*
+ * modeltexture(w, m, mm) - the texture handle of a material of model m
+ * in the display of w, or -1 if it has no image that can be read.  The
+ * image is read the first time it is asked for.
+ */
+static int modeltexture(wbp w, struct m3d_model *m, struct m3d_material *mm)
 {
    wcp wc = w->context;
    wdp wd = wc->display;
@@ -2145,7 +2204,8 @@ static int modeltexture(wbp w, struct m3d_material *mm)
    if (mm->texdisplay != (void *)wd) {
       saved = wc->curtexture;
       n = wd->ntextures;
-      if (lookup_texture_byname(w, mm->texture, strlen(mm->texture), 1, -1)
+      if ((mm->image >= 0 ? modelimage(w, m, mm) :
+           lookup_texture_byname(w, mm->texture, strlen(mm->texture), 1, -1))
           == Failed)
          mm->texhandle = -1;
       else
@@ -2170,7 +2230,10 @@ static void modelmaterial(wbp w, struct m3d_material *mm,
                           GLfloat color[4][4], GLfloat *shininess)
 {
    glcolor(w, (long)(65535 * mm->diffuse[0]), (long)(65535 * mm->diffuse[1]),
-           (long)(65535 * mm->diffuse[2]), 65535, color[U3D_DIFFUSE]);
+           (long)(65535 * mm->diffuse[2]),
+           (long)(65535 * ((mm->diffuse[3] < 0.0) ? 0.0 :
+                           (mm->diffuse[3] > 1.0) ? 1.0 : mm->diffuse[3])),
+           color[U3D_DIFFUSE]);
    memcpy(color[U3D_AMBIENT], color[U3D_DIFFUSE], 4 * sizeof(GLfloat));
    glcolor(w, (long)(65535 * mm->specular[0]),
            (long)(65535 * mm->specular[1]),
@@ -2372,7 +2435,7 @@ int drawmodel(wbp w, struct b_record *rp)
    tex = (unsigned int *)(mat + m->nmats + 1);
    for (i = 0; i < m->nmats; i++) {
       modelmaterial(w, &m->mat[i], mat[i].color, &mat[i].shininess);
-      h = modeltexture(w, &m->mat[i]);
+      h = modeltexture(w, m, &m->mat[i]);
       tex[i] = (h >= 0) ? w->context->display->stex[h].texName : 0;
       }
    u3d_model(m, pos[0], pos[1], pos[2], skin, box, mat, tex);

@@ -16,7 +16,7 @@ XOBJS=	xcnv.$(O)     xdata.$(O)    xdef.$(O)     xerrmsg.$(O)  xextcall.$(O) xfc
 GRAPHICSHDRS = ../h/graphics.h ../h/xwin.h ../h/sdlwin.h ../h/ucanvas.h ../h/usdlwin.h \
 	../h/corefont.h
 GRAPHICSRI = rxwin.ri rmswin.ri rsdlwin.ri rwin3d.ri ropengl.ri \
-	r3dfront.ri rglcore.ri r3dmodel.ri
+	r3dfront.ri rglcore.ri r3dmodel.ri r3dgltf.ri
 
 xdata.$(O): data.r $(HDRS) ../h/kdefs.h ../h/fdefs.h ../h/odefs.h
 xfsys.$(O): fsys.r $(HDRS) $(GRAPHICSHDRS)

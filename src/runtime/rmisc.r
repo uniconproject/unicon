@@ -794,11 +794,21 @@ uword hash(dptr dp)
          s = StrLoc(bp->Record.recdesc->Proc.recname);
          j = Blk(Blk(bp,Record)->recdesc,Proc)->nfields;
 
+#if COMPILER
+         /*
+          * The compiler marks no object; its instance record is named
+          *  for the class and "__state", and has no __s or __m field.
+          */
+         if (i > 7 && strncmp(s + i - 7, "__state", 7) == 0) {
+            char *__stateloc;
+            is_obj = 1;
+#else                                   /* COMPILER */
          if((j>0) && (bp == (Blk(bp,Record)->fields[0]).vword.bptr) &&
             !strcmp(StrLoc(Blk(Blk(bp,Record)->recdesc,Proc)->lnames[0]),
                     "__s")) {
             char *__stateloc;
-            is_obj = 1;
+            is_obj = 2;
+#endif                                  /* COMPILER */
             if ((__stateloc = strstr(s, "__state")) != NULL) {
                while (s != __stateloc) {
                   printimage(f, *s++, '\0'); i--; }
@@ -821,8 +831,8 @@ uword hash(dptr dp)
                fprintf(f, "(%ld)", (long)j);
             else {
                putc('(', f);
-               if (is_obj) i = 2; else
-                  i = 0;
+               /* skip an interpreted object's __s and __m fields */
+               i = is_obj == 2 ? 2 : 0;
                /* if we have any fields at all... */
                if (i < j) {
                   for (;;) {

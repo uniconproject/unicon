@@ -1,0 +1,27 @@
+#
+# display() shows an object by its class and serial number, with the
+# fields of the class only.
+#
+record point(x, y)
+
+class Shape(name, sides)
+initially(n, s)
+   name := n
+   sides := s
+end
+
+procedure main()
+   local shape, pt, f, line
+
+   shape := Shape("square", 4)
+   pt := point(1, 2)
+   f := open("objdisplay.tmp", "w") | stop("cannot write")
+   display(1, f)
+   close(f)
+   f := open("objdisplay.tmp") | stop("cannot read")
+   while line := read(f) do
+      line ? if tab(many(' ')) & =("shape" | "pt") then
+         write(trim(line, , 0))
+   close(f)
+   remove("objdisplay.tmp")
+end

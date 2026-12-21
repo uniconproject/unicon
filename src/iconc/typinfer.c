@@ -612,11 +612,15 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
    /*
     * The run-time system fills in the records of posix.icn (stat(),
     *  receive() and the like); the program never stores into them.
-    *  Their fields may hold any value.
+    *  Their fields may hold any value.  So may the fields of the
+    *  __dummyrecord that unicon declares with every field name the
+    *  program uses: they stand for records made at run time, such as
+    *  those of the 3D graphics functions and of constructor().
     */
    if (do_typinfer)
       for (rec = rec_lst; rec != NULL; rec = rec->next)
-         if (strncmp(rec->name, "posix_", 6) == 0)
+         if (strncmp(rec->name, "posix_", 6) == 0 ||
+             strncmp(rec->name, "__dummyrecord", 13) == 0)
             for (i = 0; i < rec->nfields; ++i)
                Vpp(MrgTyp(n_icntyp, any_typ,
                           fld_stor->types[rec->frst_fld + i]));

@@ -344,7 +344,7 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
    }
 #endif                                  /* Concurrent */
 
-   const SSL_METHOD *method;
+   const SSL_METHOD *method = NULL;
 
    switch (type) {
 
@@ -908,7 +908,7 @@ struct CryptoFile *crypto_open_material(dptr target, int israw, dptr attr,
          }
       else {
          unsigned char *buf = NULL;
-         int n, cap = 0, total = 0, got;
+         int cap = 0, total = 0, got;
          (void)BIO_reset(bio);
          for (;;) {
             if (total + 8192 > cap) {

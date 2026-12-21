@@ -3089,22 +3089,22 @@ static int sockg_proto(void *h, dptr rv)
 {
    int fd = sock_peek_fd(h);
    struct sock_meta *m;
-   int proto;
-   unsigned int len;
 
    m = sock_meta_get(fd, 0);
    if (m != NULL && m->proto >= 0) {
       MakeInt(m->proto, rv);
       return FILEPEEK_OK;
       }
-#ifdef SO_PROTOCOL
-   proto = 0;
-   len = sizeof(proto);
+#host #ifdef SO_PROTOCOL
+   {
+   int proto = 0;
+   unsigned int len = sizeof(proto);
    if (getsockopt(fd, SOL_SOCKET, SO_PROTOCOL, (char *)&proto, &len) == 0) {
       MakeInt(proto, rv);
       return FILEPEEK_OK;
       }
-#endif                                  /* SO_PROTOCOL */
+   }
+#host #endif
    return FILEPEEK_FAIL;
 }
 
@@ -3299,7 +3299,7 @@ int sock_wait_readable(int s, int timeout)
  */
 static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
 {
-   int rc, saveflags;
+   int rc, saveflags = 0;
 
    if (timeout > 0) {
 #if UNIX
@@ -7381,10 +7381,12 @@ dptr make_host_from_addrinfo(char *name, struct addrinfo *res0,  dptr result)
    result->dword = D_Record;
    result->vword.bptr = (union block *)rp;
 
-   if (res0->ai_canonname)
+   if (res0->ai_canonname) {
       String(rp->fields[0], res0->ai_canonname);
-   else
+      }
+   else {
       String(rp->fields[0], name);
+      }
 
    String(rp->fields[1], name);
 

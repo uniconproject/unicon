@@ -651,7 +651,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
    struct code *cd1;
    struct code *fail_sav;
    struct code *lbl1;
-   struct code *lbl2;
+   struct code *lbl2 = NULL;
    struct code *cursor_sav;
    struct c_fnc *fnc_sav;
    struct c_fnc *fnc;
@@ -2491,7 +2491,7 @@ static struct val_loc *gen_scan(nodeptr n, struct val_loc *rslt)
    struct node *subj;
    struct node *body;
    struct scan_info *scanp;
-   struct val_loc *asgn_var;
+   struct val_loc *asgn_var = NULL;
    struct val_loc *new_subj;
    struct val_loc *scan_rslt;
    struct tmplftm *lifetm_ary;
@@ -2502,7 +2502,7 @@ static struct val_loc *gen_scan(nodeptr n, struct val_loc *rslt)
    struct code *lbl;
    struct implement *impl;
    int subj_deref;
-   int body_deref;
+   int body_deref = 0;
    int op_tok;
    int tmp_indx;
 
@@ -5436,11 +5436,11 @@ inv_op(struct node * p, struct node * n, struct val_loc *rslt)
    struct val_loc *r;
    struct val_loc **varg_rslt;
    struct op_symentry *symtab;
-   struct lentry **single;
+   struct lentry **single = NULL;
    struct tmplftm *lifetm_ary;
    nodeptr rslt_lftm;
    char *sbuf;
-   int *maybe_var;
+   int *maybe_var = NULL;
    int may_mod;
    int nsyms;
    int nargs;
@@ -6039,18 +6039,18 @@ inv_prc(nodeptr n, struct val_loc *rslt)
    struct val_loc *r;
    struct val_loc *arg1rslt;
    struct val_loc *var_part;
-   int *must_deref;
-   struct lentry **single;
-   struct val_loc **arg_rslt;
+   int *must_deref = NULL;
+   struct lentry **single = NULL;
+   struct val_loc **arg_rslt = NULL;
    struct code *cd;
    struct tmplftm *lifetm_ary;
    char *sbuf;
    int nargs;
    int nparms;
    int i, j;
-   int arg_loc;
-   int var_sz;
-   int var_loc;
+   int arg_loc = 0;
+   int var_sz = 0;
+   int var_loc = 0;
 
    /*
     * This procedure is implemented without argument list adjustment or

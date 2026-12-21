@@ -228,7 +228,7 @@ ca_init(char * fname, int argc,
    int len;
    void * f;
    char * p;
-   char * peri1st;
+   char * peri1st = NULL;
 
    if ((f = fopen(fname, "r")) == NULL) {
       perror(fname);

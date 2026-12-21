@@ -28,7 +28,7 @@ int readglob(struct lfile *lf)
    register word id;
    register int n, op;
    int k;
-   int implicit;
+   int implicit = 0;
    char *name;
    struct gentry *gp;
 
@@ -355,8 +355,8 @@ void scanrefs()
  */
 static void scanfile(char *filename)
    {
-   int i, k, f, op, nrefs, flags;
-   word id, procid;
+   int i, k, f, op, nrefs = 0, flags;
+   word id, procid = 0;
    char *name;
    struct gentry *gp = NULL, **rp;
 

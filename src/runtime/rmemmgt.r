@@ -731,7 +731,9 @@ void initalloc(word codesize)
     */
    {
      wsp ws;
+#ifdef Graphics3D
      wcp wc;
+#endif                            /* Graphics3D */
 
      for (ws = wstates; ws ; ws = ws->next) {
          if (is:file(ws->filep))

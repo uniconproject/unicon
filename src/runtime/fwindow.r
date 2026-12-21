@@ -154,7 +154,7 @@ function{1} Clone(argv[argc])
       int child_window=0;
 #ifdef Graphics3D
       int is_texture=0;
-      int texhandle;
+      int texhandle = 0;
 #endif                                  /* Graphics3D */
       tended struct descrip f;
       tended struct b_record *rp;
@@ -969,9 +969,9 @@ function{1} DrawLine(argv[argc])
       int i, j, n, warg = 0;
       XPoint points[MAXXOBJS];
       int dx, dy;
+#ifdef Graphics3D
       C_integer x1, x2, y1, y2;
       int base=0;
-#ifdef Graphics3D
       int is_texture = 0;
       int texhandle;
 #endif                                  /* Graphics3D */
@@ -1075,9 +1075,9 @@ function{1} DrawPoint(argv[argc])
       int i, j, n, warg = 0;
       XPoint points[MAXXOBJS];
       int dx, dy;
+#ifdef Graphics3D
       C_integer x,y;
       int base=0;
-#ifdef Graphics3D
       int is_texture=0;
       int texhandle;
 #endif                                  /* Graphics3D */
@@ -1258,11 +1258,12 @@ function{1} DrawRectangle(argv[argc])
       }
    body {
       wbp w;
-      int i, j, r, n, warg = 0;
+      int i, j, r, warg = 0;
       XRectangle recs[MAXXOBJS];
       C_integer x, y, width, height;
-      int base=0;
 #ifdef Graphics3D
+      int n;
+      int base=0;
       int is_texture=0;
       int texhandle;
 #endif                                  /* Graphics3D */
@@ -1320,9 +1321,9 @@ function{1} DrawSegment(argv[argc])
       wbp w;
       int i, j, n, warg = 0, dx, dy;
       XSegment segs[MAXXOBJS];
+#ifdef Graphics3D
       C_integer x1, x2, y1, y2;
       int base=0;
-#ifdef Graphics3D
       int is_texture=0;
       int texhandle;
 #endif                                  /* Graphics3D */
@@ -1418,17 +1419,17 @@ function{1} DrawString(argv[argc])
       }
    body {
       wbp w;
-      int i, j, n, len, warg = 0, nf;
+      int i, n, len, warg = 0;
       tended char *s;
-      double x, y, z;
       tended struct descrip f;
       tended struct b_record *rp;
-      dptr constr = NULL;
-      int draw_code;
 
       OptWindow(w);
 #ifdef Graphics3D
       if (w->context->is_3D) {
+         int j, nf, draw_code;
+         double x, y, z;
+         dptr constr = NULL;
 
          if (argc - warg < 3) fail;
 
@@ -1499,11 +1500,12 @@ function{1} EraseArea(argv[argc])
       }
    body {
       wbp w;
-      wcp wc=NULL;
-      int warg = 0, i, r, n;
+      int warg = 0, i, r;
       C_integer x, y, width, height;
-      int base=0;
 #ifdef Graphics3D
+      wcp wc=NULL;
+      int n;
+      int base=0;
       int is_texture=0;
       int texhandle;
 #endif                                  /* Graphics3D */
@@ -1791,7 +1793,7 @@ function{1} FillPolygon(argv[argc])
       }
    body {
       wbp w;
-      int i, n, warg = 0, num;
+      int i, n, warg = 0;
       XPoint *points;
       int dx, dy;
       OptWindow(w);
@@ -1801,6 +1803,7 @@ function{1} FillPolygon(argv[argc])
          tended struct descrip f;
          tended struct descrip d;
          tended struct b_realarray *ap;
+         int num;
 
          /* create a list to store function information */
          if (create3Dlisthdr(&f, "FillPolygon", 4)!=Succeeded)
@@ -1872,11 +1875,12 @@ function{1} FillRectangle(argv[argc])
       }
    body {
       wbp w;
-      int i, j, r, n, warg = 0;
+      int i, j, r, warg = 0;
       XRectangle recs[MAXXOBJS];
       C_integer x, y, width, height;
-      int base=0;
 #ifdef Graphics3D
+      int n;
+      int base=0;
       int is_texture=0;
       int texhandle;
 #endif                                  /* Graphics3D */
@@ -1933,13 +1937,11 @@ function{0,1} Font(argv[argc])
       }
    body {
       tended char *tmp;
-      int len, nfields, draw_code;
+      int len;
       wbp w;
       int warg = 0;
       char buf[MaxCvtLen];
-      struct descrip f;
       tended struct b_record *rp;
-      dptr constr = NULL;
 
       OptWindow(w);
 
@@ -1952,6 +1954,9 @@ function{0,1} Font(argv[argc])
       len = strlen(buf);
 #ifdef Graphics3D
       if (w->context->is_3D) {
+         int nfields, draw_code;
+         struct descrip f;
+         dptr constr = NULL;
          if (!constr)
             if (!(constr = rec_structor3d("gl_font3d")))
               syserr("failed to create opengl record constructor");
@@ -2491,7 +2496,7 @@ function{0,1} ReadImage(argv[argc])
       struct imgdata imd;
 #ifdef Graphics3D
       int is_texture=0;
-      int texhandle;
+      int texhandle = 0;
 #endif                                  /* Graphics3D */
       OptTexWindow(w);
 

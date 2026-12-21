@@ -1076,6 +1076,7 @@ operator{0,1} <<@ rcvbk(x,y)
             return d;
 
          default :{
+#ifdef Concurrent
             struct timespec   ts;
             struct timeval    tp;
             gettimeofday(&tp, NULL);
@@ -1095,6 +1096,7 @@ operator{0,1} <<@ rcvbk(x,y)
                ts.tv_sec  = tp.tv_sec +  x / 1000 + 1;
                ts.tv_nsec = (tp.tv_usec-1000000) * 1000;
                }
+#endif                                  /* Concurrent */
 
             MUTEX_LOCKBLK_CONTROLLED(hp, "receive(): list mutex");
 #ifdef Arrays

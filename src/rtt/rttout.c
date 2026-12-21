@@ -48,7 +48,7 @@ static void ret_1_arg     (struct token *t, struct node *args,
 static int  rt_walk       (struct node *n, int indent, int brace);
 static void spcl_start    (struct sym_entry *op_params);
 static int  tdef_or_extr  (struct node *n);
-static void tend_ary      (int n);
+static void tend_ary      (int n, int zero);
 static void tend_init     (void);
 static void tnd_var       (struct sym_entry *sym, char *strct_ptr, char *access, int indent);
 static void tok_line      (struct token *t, int indent);
@@ -1320,6 +1320,7 @@ int c_walk(struct node *n, int indent, int brace)
                       * There are tended variables that must be removed from
                       *  the tended list.
                       */
+                     ForceNl();
                      if (!brace)
                         prt_str("{", indent);
                      if (does_call(n1)) {
@@ -2038,7 +2039,7 @@ static int typ_case(struct node *var, struct node *slct_lst, struct node *dflt,
    int first;
    int fnd_slctrs;
    int maybe_str = 1;
-   int dflt_lbl;
+   int dflt_lbl = 0;
    int typcd;
    int fall_thru;
    char *s;
@@ -2051,6 +2052,7 @@ static int typ_case(struct node *var, struct node *slct_lst, struct node *dflt,
    strt_prms = new_prmloc();
    sv_prmloc(strt_prms);
    end_prms = new_prmloc();
+   ForceNl();
 
    /*
     * First look for cases that must be checked with "if" statements.
@@ -2811,9 +2813,9 @@ void spcl_dcls(struct sym_entry *op_params) /* operation parameters or NULL */
     */
    varargs = (op_params != NULL && op_params->id_type & VarPrm);
    if (varargs)
-      tend_ary(ntend + VArgAlwnc - 1);
+      tend_ary(ntend + VArgAlwnc - 1, 1);
    else
-      tend_ary(ntend);
+      tend_ary(ntend, 0);
 
    if (varargs) {
       /*
@@ -2982,9 +2984,11 @@ static void spcl_start(struct sym_entry *op_params)
    }
 
 /*
- * tend_ary - write struct containing array of tended descriptors.
+ * tend_ary - write struct containing array of tended descriptors.  With
+ *  zero, the struct starts zeroed: the slots past the actual arguments
+ *  of a variable-argument operation are then never left unset.
  */
-static void tend_ary(int n)
+static void tend_ary(int n, int zero)
    {
    if (n == 0)
       return;
@@ -3002,7 +3006,7 @@ static void tend_ary(int n)
    prt_str("struct descrip d[", 2 * IndentInc);
    fprintf(out_file, "%d];", n);
    ForceNl();
-   prt_str("} r_tend;\n", 2 * IndentInc);
+   prt_str(zero ? "} r_tend = {0};\n" : "} r_tend;\n", 2 * IndentInc);
    ++line;
    ForceNl();
    }
@@ -3541,7 +3545,7 @@ static void interp_def(struct node *n)
    struct node *n1;
    int nparms;
    int has_underef;
-   char letter;
+   char letter = 0;
    char *name;
    char *s;
 
@@ -3673,7 +3677,7 @@ static void interp_def(struct node *n)
     */
    tendstrct = "r_tend";
    spcl_start(params);
-   tend_ary(ntend);
+   tend_ary(ntend, 0);
    if (has_underef && params != NULL && params->id_type == (VarPrm | DrfPrm))
       prt_str("int r_n;\n", IndentInc);
    tend_init();

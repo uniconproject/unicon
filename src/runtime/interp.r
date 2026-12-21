@@ -1627,7 +1627,9 @@ Deliberate Syntax Error
 
          case Op_Acset:         /* cset, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_acset:
+#endif                                  /*Concurrent*/
             PushVal(D_Cset);
             PushAVal(GetWord);
             InterpEVValD((dptr)(rsp-1), e_literal);
@@ -1666,7 +1668,9 @@ L_acset:
 
          case Op_Areal:         /* real, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_areal:
+#endif                                  /*Concurrent*/
             PushVal(D_Real);
 #ifdef DescriptorDouble
             PushVal(GetWord);
@@ -1718,7 +1722,9 @@ L_areal:
 
          case Op_Astr:          /* string, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_astr:
+#endif                                  /*Concurrent*/
             PushVal(GetWord);
             PushAVal(GetWord);
             InterpEVValD((dptr)(rsp-1), e_literal);
@@ -1761,7 +1767,9 @@ L_astr:
 
          case Op_Aglobal:       /* global, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_aglobal:
+#endif                                  /*Concurrent*/
             PushVal(D_Var);
             PushAVal(GetWord);
             break;
@@ -1801,7 +1809,9 @@ L_aglobal:
 
          case Op_Astatic:       /* static, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_astatic:
+#endif                                  /*Concurrent*/
             PushVal(D_Var);
             PushAVal(GetWord);
             break;
@@ -2397,10 +2407,14 @@ invokej:
 
          case Op_Amark:         /* mark with absolute fipc */
             AbsOperandFence();
+#ifdef Concurrent
 L_amark:
+#endif                                  /*Concurrent*/
             newefp = (struct ef_marker *)(rsp + 1);
             newefp->ef_failure.opnd = (word *)GetWord;
+#ifndef Concurrent
 mark:
+#endif                                  /*Concurrent*/
             newefp->ef_gfp = gfp;
             newefp->ef_efp = efp;
             newefp->ef_ilevel = ilevel;
@@ -3113,7 +3127,9 @@ EntInterp_sp;
 
          case Op_Agoto:         /* goto absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_agoto:
+#endif                                  /*Concurrent*/
             InterpPoll();
             opnd = GetWord;
             ripc.opnd = (word *)opnd;

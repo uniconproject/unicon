@@ -139,7 +139,7 @@ static struct il_code *il_walk(struct node *n)
    struct token *t;
    struct node *n1;
    struct node *n2;
-   struct il_code *il;
+   struct il_code *il = NULL;
    struct il_code *il1;
    struct sym_entry *sym = NULL;
    struct init_tend *tnd;
@@ -725,7 +725,7 @@ static struct il_code *il_var(struct node *n)
 static struct il_code *abstrcomp(struct node *n, int indx_stor, int chng_stor, int escapes)
    {
    struct token *t;
-   struct il_code *il;
+   struct il_code *il = NULL;
    int typcd;
    int cmpntcd;
 

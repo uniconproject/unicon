@@ -299,9 +299,9 @@ static int
 _set_gdbm_meta_info (GDBM_FILE dbf, char *param, int meta_mask)
 {
   unsigned long n;
-  uid_t owner_uid;
-  uid_t owner_gid;
-  mode_t mode;
+  uid_t owner_uid = 0;
+  uid_t owner_gid = 0;
+  mode_t mode = 0;
   int meta_flags = 0;
   const char *p;
   char *end;

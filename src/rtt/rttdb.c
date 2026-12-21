@@ -1057,7 +1057,7 @@ static int op_cmp(const void *p1, const void *p2)
  */
 static void prt_dpnd(FILE *db)
    {
-   struct srcfile **sort_ary;
+   struct srcfile **sort_ary = NULL;
    struct srcfile *sfile;
    unsigned hashval;
    int line_left;

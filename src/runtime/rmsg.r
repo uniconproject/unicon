@@ -572,8 +572,12 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
              getdomainname(buf, sizeof(buf)-1) >= 0) {
             buf[sizeof(buf)-1] = '\0';
             if (buf[0] != '\0' && strcmp(buf, "(none)") != 0) {
-               strncat(smtpserver, ".", sizeof(smtpserver)-strlen(smtpserver)-1);
-               strncat(smtpserver, buf, sizeof(smtpserver)-strlen(smtpserver)-1);
+               /* add the domain only if the whole name fits */
+               size_t used = strlen(smtpserver), dlen = strlen(buf);
+               if (used + 1 + dlen < sizeof(smtpserver)) {
+                  smtpserver[used] = '.';
+                  memcpy(smtpserver + used + 1, buf, dlen + 1);
+                  }
                }
             }
 #endif                                  /* HAVE_GETDOMAINNAME */

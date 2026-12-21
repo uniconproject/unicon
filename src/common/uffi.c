@@ -1101,12 +1101,24 @@ int uffi_call(struct uffi_sig *sig, int nargs, struct uffi_type *types,
                result->i = (ffi_sarg)rv.sa;
             /* narrow again: the callee may leave the high bits unset */
             switch (t->size) {
-               case 1: if (t->isunsigned) result->u = (uint8_t)result->u;
-                       else result->i = (int8_t)result->i; break;
-               case 2: if (t->isunsigned) result->u = (uint16_t)result->u;
-                       else result->i = (int16_t)result->i; break;
-               case 4: if (t->isunsigned) result->u = (uint32_t)result->u;
-                       else result->i = (int32_t)result->i; break;
+               case 1:
+                  if (t->isunsigned)
+                     result->u = (uint8_t)result->u;
+                  else
+                     result->i = (int8_t)result->i;
+                  break;
+               case 2:
+                  if (t->isunsigned)
+                     result->u = (uint16_t)result->u;
+                  else
+                     result->i = (int16_t)result->i;
+                  break;
+               case 4:
+                  if (t->isunsigned)
+                     result->u = (uint32_t)result->u;
+                  else
+                     result->i = (int32_t)result->i;
+                  break;
                }
             }
          else if (t->isunsigned)
@@ -1144,14 +1156,29 @@ static void fromc(struct uffi_type *t, void *p, union uffi_value *v)
          break;
       case UF_INT:
          switch (t->size) {
-            case 1: if (t->isunsigned) v->u = *(uint8_t *)p;
-                    else v->i = *(int8_t *)p; break;
-            case 2: if (t->isunsigned) v->u = *(uint16_t *)p;
-                    else v->i = *(int16_t *)p; break;
-            case 4: if (t->isunsigned) v->u = *(uint32_t *)p;
-                    else v->i = *(int32_t *)p; break;
-            default: if (t->isunsigned) v->u = *(uint64_t *)p;
-                     else v->i = *(int64_t *)p;
+            case 1:
+               if (t->isunsigned)
+                  v->u = *(uint8_t *)p;
+               else
+                  v->i = *(int8_t *)p;
+               break;
+            case 2:
+               if (t->isunsigned)
+                  v->u = *(uint16_t *)p;
+               else
+                  v->i = *(int16_t *)p;
+               break;
+            case 4:
+               if (t->isunsigned)
+                  v->u = *(uint32_t *)p;
+               else
+                  v->i = *(int32_t *)p;
+               break;
+            default:
+               if (t->isunsigned)
+                  v->u = *(uint64_t *)p;
+               else
+                  v->i = *(int64_t *)p;
             }
          if (t->isbool)
             v->u = (v->u & 0xff) != 0;

@@ -1177,8 +1177,9 @@ function {1} Arbno(ARBPAT)
       union block *bp;
       tended struct b_pattern * P;
       tended struct b_pelem * X;
-      if (is:string(ARBPAT) || is:cset(ARBPAT)) pattype = 1;
-      else if (is:pattern(ARBPAT)) pattype = 2;
+      /* Anything but a pattern converts to a string or cset pattern. */
+      if (is:pattern(ARBPAT)) pattype = 2;
+      else pattype = 1;
 
       if (!cnv_pattern(&ARBPAT, &ARBPAT)) runerr(127, ARBPAT);
 

@@ -121,7 +121,7 @@ void include(struct token *trigger, char *fname, int system)
    {
    struct str_buf *sbuf;
    char *s;
-   char *path;
+   char *path = NULL;
    char *end_prfx;
    struct src *sp;
    struct char_src *cs;

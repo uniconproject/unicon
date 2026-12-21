@@ -44,6 +44,140 @@ extern int optind;              /* index into parent argv vector */
 extern int optopt;              /* character checked for validity */
 extern char *optarg;            /* argument associated with option */
 
+/*
+ * When the C is split, procedures go to parts of about PartSize bytes,
+ *  which are compiled in parallel; data definitions go to a file of
+ *  their own.
+ */
+#define PartSize 500000L
+static long part_size = PartSize;
+
+static char **cparts;           /* names of the C files */
+static int ncparts = 0;
+static int maxcparts = 0;
+static char *partdir;           /* directory of the other C files */
+static char *partinc;           /* the header, as those files name it */
+static char *objdir;            /* partdir and a slash, for object files */
+
+/*
+ * c_partname - make the name of a split C file: the name of the
+ *  first C file with sfx added before its extension, in the directory
+ *  of the split files.
+ */
+static char *c_partname(char *cfile, char *sfx)
+   {
+   char buf[MaxFileName];
+   char *s;
+
+   makename(buf, "", cfile, "");
+   s = alloc((unsigned int)(strlen(partdir) + strlen(buf) + strlen(sfx) +
+      strlen(CSuffix) + 2));
+   sprintf(s, "%s/%s%s%s", partdir, buf, sfx, CSuffix);
+   return s;
+   }
+
+#if UNIX
+/*
+ * c_mkpartdir - make a directory of its own, beside the first C file,
+ *  for the other C files of a split program and the object files of all
+ *  of them, so that they cannot overwrite a file of the user's or of
+ *  another program compiled there at the same time.  Returns 0 if it
+ *  cannot be made.
+ */
+static int c_mkpartdir(char *cfile, char *hfile)
+   {
+   char buf[MaxFileName];
+   char *s;
+
+   makename(buf, NULL, cfile, "");
+   s = alloc((unsigned int)(strlen(buf) + 14));
+   sprintf(s, "%s.iconc-XXXXXX", buf);
+   if (mkdtemp(s) == NULL) {
+      free(s);
+      return 0;
+      }
+   partdir = s;
+   objdir = alloc((unsigned int)(strlen(s) + 2));
+   sprintf(objdir, "%s/", s);
+   makename(buf, "", hfile, NULL);
+   partinc = alloc((unsigned int)(strlen(buf) + 4));
+   sprintf(partinc, "../%s", buf);
+   return 1;
+   }
+#endif                                  /* UNIX */
+
+/*
+ * c_rmparts - remove the split C files after the first, the object
+ *  files of all of them and their directory.
+ */
+static void c_rmparts(void)
+   {
+   char buf[MaxFileName];
+   int i;
+
+   if (partdir == NULL)
+      return;
+   for (i = 0; i < ncparts; i++) {
+      if (i > 0)
+         rmfile(cparts[i]);
+      rmfile(makename(buf, objdir, cparts[i], ObjSuffix));
+      }
+#if UNIX
+   rmdir(partdir);
+#endif                                  /* UNIX */
+   }
+
+/*
+ * iconc_test - true if the letter c is in the environment variable
+ *  ICONC_TEST, which the test suite sets to make paths of iconc run
+ *  that only large programs reach: s splits the C into small parts, g
+ *  collects type vectors often, f gives type inference up at the first
+ *  invocation of a procedure value.  The output must not change.
+ */
+int iconc_test(int c)
+   {
+   static char *s = NULL;
+
+   if (s == NULL && (s = getenv("ICONC_TEST")) == NULL)
+      s = "";
+   return strchr(s, c) != NULL;
+   }
+
+/*
+ * c_addpart - add a file to the list of C files to compile.
+ */
+static void c_addpart(char *name)
+   {
+   if (ncparts == maxcparts) {
+      maxcparts = maxcparts ? 2 * maxcparts : 16;
+      cparts = (char **)realloc(cparts, maxcparts * sizeof(char *));
+      if (cparts == NULL) {
+         fprintf(stderr, "out of memory for C file names\n");
+         exit(EXIT_FAILURE);
+         }
+      }
+   cparts[ncparts++] = name;
+   }
+
+/*
+ * c_newpart - when the C is split and the current C file is full, start
+ *  the next one.  Called where a procedure or record constructor starts.
+ */
+void c_newpart()
+   {
+   char sfx[20];
+   char *name;
+
+   if (!c_split || ftell(codefile) < part_size)
+      return;
+   fclose(codefile);
+   sprintf(sfx, "_%d", ncparts);
+   name = c_partname(cparts[0], sfx);
+   c_addpart(name);
+   codefile = open_out(name);
+   fprintf(codefile, "#include \"%s\"\n", partinc);
+   }
+
 
 static
 int
@@ -119,6 +253,7 @@ int main(int argc, char **argv)
    int no_c_comp = 0;                   /* suppress C compile and link? */
    char *cfile = NULL;                  /* name of C file - primary */
    char *hfile = NULL;                  /* name of C file - include */
+   char *dfile = NULL;                  /* name of C file - data, when split */
    char *ofile = NULL;                  /* name of executable result */
    char *efile = NULL;                  /* stderr file */
    int keeptmp = 0;                     /* Do not remove cfile and hfile */
@@ -552,6 +687,22 @@ Deliberate Syntax Error
    cfile = salloc(makename(buf,TargetDir,ofile,CSuffix));
    hfile = salloc(makename(buf,TargetDir,ofile,HSuffix));
 
+   /*
+    * Unless only the C is wanted, write it as several files for the C
+    *  compiler to compile in parallel.
+    */
+#if UNIX
+   c_split = !no_c_comp && !just_type_trace && c_mkpartdir(cfile, hfile);
+   if (iconc_test('s'))
+      part_size = 2000;
+#endif                                  /* UNIX */
+   if (c_split)
+      c_addpart(cfile);
+   else {
+      cparts = &cfile;
+      ncparts = 1;
+      }
+
    codefile = open_out(cfile);
    emit_cmdline(codefile, argc, argv);
    fprintf(codefile, "#include \"%s\"\n", hfile);
@@ -570,6 +721,25 @@ Deliberate Syntax Error
    strcat(incl_path, incl_file);
    fprintf(inclfile,"#include \"%s\"\n", incl_path);
 
+   if (c_split) {
+      /*
+       * Functions are local to the program, and each data definition
+       *  is in the data file and declared for the others.
+       */
+      c_link = "IcLocal";
+      fprintf(inclfile, "#if defined(__GNUC__) && !defined(_WIN32) && "
+         "!defined(__CYGWIN__)\n");
+      fprintf(inclfile, "#define IcLocal __attribute__((visibility(\"hidden\")))\n");
+      fprintf(inclfile, "#else\n#define IcLocal\n#endif\n");
+      fprintf(inclfile, "#ifdef IcData\n#define IcExtern(d) extern int IcNoData\n");
+      fprintf(inclfile, "#else\n#define IcExtern(d) extern d\n#endif\n");
+      dfile = c_partname(cfile, "_d");
+      datafile = open_out(dfile);
+      fprintf(datafile, "#define IcData 1\n");
+      fprintf(datafile, "#include \"%s\"\n", partinc);
+      c_addpart(dfile);
+      }
+
    /*
     * Translate .icn files to make C file.
     */
@@ -579,7 +749,10 @@ Deliberate Syntax Error
    errors = trans(argv[0]);
 
    if ((errors > 0) || just_type_trace) {       /* exit if errors seen */
-      rmfile(cfile);
+      if (c_split)
+         fclose(datafile);
+      rmfile(cparts[0]);
+      c_rmparts();
       rmfile(hfile);
       if (errors > 0)
          exit(EXIT_FAILURE);
@@ -597,6 +770,8 @@ Deliberate Syntax Error
 
    fclose(codefile);
    fclose(inclfile);
+   if (c_split)
+      fclose(datafile);
    /*
     * Compile and link C file.
     */
@@ -607,10 +782,12 @@ Deliberate Syntax Error
    if (verbose > 0)
       report("Compiling and linking C code");
 
-   ret_code = ccomp(cfile, ofile);
+   ret_code = ccomp(cparts, ncparts, ofile, objdir);
    if (ret_code == EXIT_FAILURE) {
       fprintf(stderr, "*** C compile and link failed ***\n");
       rmfile(ofile);
+      if (0 == keeptmp)
+         c_rmparts();
       }
    else {
       /*
@@ -620,9 +797,12 @@ Deliberate Syntax Error
       if (verbose > 0)
          fprintf(stderr,"Succeeded\n");
       if (0 == keeptmp) {
-        rmfile(cfile);
         rmfile(hfile);
-        rmfile(makename(buf,TargetDir,cfile,ObjSuffix));
+        rmfile(cparts[0]);
+#if !UNIX
+        rmfile(makename(buf,TargetDir,cparts[0],ObjSuffix));
+#endif                                  /* !UNIX */
+        c_rmparts();
       }
    }
 #ifdef IconcLogAllocations

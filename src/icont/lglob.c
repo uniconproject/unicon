@@ -36,7 +36,7 @@ int readglob(struct lfile *lf)
       quitf("ucode file %s has no version identification",inname);
    id = getid();                /* get version number of ucode */
    newline();
-   if (strcmp(&lsspace[id],UVersion)) {
+   if (strcmp(&lsspace[id],UVersion) && strcmp(&lsspace[id],UPrevVersion)) {
       if (!silent) {
          fprintf(stderr,"version mismatch in ucode file %s\n",inname);
          fprintf(stderr,"\tucode version: %s\n",&lsspace[id]);

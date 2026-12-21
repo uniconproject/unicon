@@ -222,6 +222,11 @@ string of the form \fIp1\0p2 ...\0 pn\fR where the \fIpi\fR name directories.
 .TP
 \fHICONCORE\fR
 If set, a core dump is produced for error termination.
+.TP
+\fHICONC_JOBS\fR (the number of processors)
+The number of C files that \fHiconc\fR compiles at a time.  On UNIX
+systems, \fHiconc\fR writes the C of a large program as several files
+and compiles them in parallel.
 .TP 4
 \fHICONX\fR
 The location of \fHiconx\fR, the executor for icode files, is
@@ -248,6 +253,9 @@ declarations for \fHiconc\fR.
 \fH$include\fR looks for a file in the current directory first, then
 in the directory of the file that holds the \fH$include\fR, then in
 \fHLPATH\fR.
+For \fHiconc\fR, a link declaration with a relative directory, such as
+\fHlink "../lib/util"\fR, names a file in the current directory first,
+then in the directory of the file that holds the link.
 \fHLPATH\fR is otherwise similar to \fHIPATH\fR.
 .TP
 \fHMSTKSIZE\fR (50000)

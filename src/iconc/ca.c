@@ -424,6 +424,11 @@ ca_resolve(void)
       }
    posix_recs_init();
    gui_app_init();
+   /*
+    * main may live in a linked file; bring it in so that its
+    *  invocations are known.
+    */
+   caf_parse(main_caf, "main");
    /* printf("ca-resolve: _resolving...\n"); */
    resolve_invks(main_caf, main_prc);
    resolve_invocables();

@@ -8,7 +8,7 @@ record recdecl(name, flds, xform)
 #
 procedure cfy(ifname, ofname)
    local fi, fo, nvars, ctor, stem
-   local i, s, m, n, r1, r2, numargs, prev
+   local i, s, m, n, r1, r2, numargs, prev, vars, used, h
 
    dbg := 1
    fi := open(ifname, "r") | {
@@ -68,8 +68,26 @@ procedure cfy(ifname, ofname)
       r1.xform := stem || "__state"
       pop(r1.flds) # discard __s
       nvars := *r1.flds
-      every i := 1 to *r2.flds do
-         put(r1.flds, pop(r2.flds))
+      #
+      # A method whose name is also a field keeps its slot under another
+      # name: the field hides it, as it does in the interpreter, and the
+      # method is still in the methods record. The new name is one that
+      # no field or method of the class has.
+      #
+      vars := set()
+      every insert(vars, r1.flds[1 to nvars])
+      used := set()
+      every insert(used, !r1.flds | !r2.flds)
+      while m := pop(r2.flds) do {
+         if member(vars, m) then {
+            h := "__h_" || m
+            n := 0
+            while member(used, h) do
+               h := "__h" || (n +:= 1) || "_" || m
+            insert(used, m := h)
+            }
+         put(r1.flds, m)
+         }
       #
       # emit the xxx_methods rec-decl so that the
       # xxxinitialize method can use it to init xxx_oprec.

@@ -1199,14 +1199,12 @@ int sock_write                  (int f, char *s, int n);
 struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
 void trap_dispatch              (int sig);
-#if !COMPILER
 void run_pending_traps          (void);
-#endif                                  /* !COMPILER */
-#if !COMPILER && UNIX
+#if UNIX
 int read_wait                   (dptr f, int raw, long *limit);
 int write_wait                  (dptr f);
 void run_waiting_traps          (void);
-#endif                                  /* !COMPILER && UNIX */
+#endif                                  /* UNIX */
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);

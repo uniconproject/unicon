@@ -119,7 +119,7 @@ void var_dcls()
             continue;
          if (pass == 1 && n_disp < 0)
             n_disp = n_glob;
-         flag = gptr->flag & ~(F_Global | F_StrInv | F_Object);
+         flag = gptr->flag & ~(F_Global | F_StrInv | F_Object | F_DrctInv);
          if (strcmp(gptr->name, "main") == 0 && (gptr->flag & F_Proc)) {
             /*
              * Remember main procedure.
@@ -368,21 +368,29 @@ void var_dcls()
    fprintf(inclfile, "\n");
    if (n_glob == 0) {
       fprintf(inclfile, "#define NGlobals 1\n");
+      data_def("int n_globals");
       fprintf(inclfile, "int n_globals = 0;\n");
       }
    else {
       fprintf(inclfile, "#define NGlobals %d\n", n_glob);
+      data_def("int n_globals");
       fprintf(inclfile, "int n_globals = NGlobals;\n");
       }
+   data_end();
    /*
     * display() shows the globals before the ones it leaves out.
     */
    if (n_disp < 0)
       n_disp = n_glob;
+   data_def("int n_dispglobals");
    fprintf(inclfile, "int n_dispglobals = %d;\n", n_disp);
+   data_end();
    ++n_stat;
    fprintf(inclfile, "\n");
+   data_def("int n_statics");
    fprintf(inclfile, "int n_statics = %d;\n", n_stat);
+   data_end();
+   data_def("struct descrip statics[%d]", MinOne(n_stat));
    fprintf(inclfile, "struct descrip statics[%d]", MinOne(n_stat));
    if (n_stat > 0)  {
       fprintf(inclfile, " = {\n");
@@ -392,6 +400,40 @@ void var_dcls()
       }
    else
       fprintf(inclfile, ";\n");
+   data_end();
+   }
+
+/*
+ * data_def - start the definition of a C variable. When the C is split
+ *  into several files, the header declares the variable, and what is
+ *  written to inclfile goes to the data file until data_end().
+ */
+static FILE *hdrfile = NULL;
+
+void data_def(char *fmt, ...)
+   {
+   va_list ap;
+
+   if (!c_split)
+      return;
+   fprintf(inclfile, "IcExtern(");
+   va_start(ap, fmt);
+   vfprintf(inclfile, fmt, ap);
+   va_end(ap);
+   fprintf(inclfile, ");\n");
+   hdrfile = inclfile;
+   inclfile = datafile;
+   }
+
+/*
+ * data_end - end a definition started by data_def().
+ */
+void data_end()
+   {
+   if (c_split && hdrfile != NULL) {
+      inclfile = hdrfile;
+      hdrfile = NULL;
+      }
    }
 
 /*
@@ -417,9 +459,10 @@ proc_blk(struct gentry *gptr, int init_glbl)
       fprintf(codefile, "(union block *)&BP%s_%s},\n", p->prefix, name);
       nquals = 1 + Abs(p->nargs) + p->ndynam + p->nstatic;
       fprintf(inclfile, "\n");
-      fprintf(inclfile, "static int P%s_%s (int r_nargs, dptr r_args,",
-         p->prefix, name);
+      fprintf(inclfile, "%s int P%s_%s (int r_nargs, dptr r_args,",
+         c_link, p->prefix, name);
       fprintf(inclfile, "dptr r_rslt, continuation r_s_cont);\n");
+      data_def("B_IProc(%d) BP%s_%s", nquals, p->prefix, name);
       initpblk(inclfile, 'P', p->prefix, name, nquals, p->nargs, p->ndynam,
          p->nstatic, n_stat + 1);
       fprintf(inclfile, "\n   {%d, \"%s\"},\n", (int)strlen(name), name);
@@ -427,8 +470,10 @@ proc_blk(struct gentry *gptr, int init_glbl)
    arg_nms(p->args, init_glbl);
    p->tnd_loc = dyn_nms(p->dynams, init_glbl);
    stat_nms(p->statics, init_glbl);
-   if (init_glbl)
+   if (init_glbl) {
       fprintf(inclfile, "   }};\n");
+      data_end();
+      }
 }
 
 /*
@@ -559,8 +604,10 @@ static void bi_proc(char *name, struct implement *ip)
       nargs = -nargs;
    fprintf(inclfile, "\n");
    implproto(ip);
+   data_def("B_IProc(1) BF%s_%s", prefix, name);
    initpblk(inclfile, 'F', prefix, name, 1, nargs, -1, 0, 0);
    fprintf(inclfile, "{%d, \"%s\"}}};\n", (int)strlen(name), name);
+   data_end();
    }
 
 /*
@@ -590,8 +637,8 @@ static void rec_blk(struct gentry *gptr, int init_glbl)
     *   are used and we need a continuation parameter.
     */
    fprintf(inclfile,
-      "static int R%s_%s (int r_nargs, dptr r_args, dptr r_rslt",
-      r->prefix, name);
+      "%s int R%s_%s (int r_nargs, dptr r_args, dptr r_rslt",
+      c_link, r->prefix, name);
    if (init_glbl)
       fprintf(inclfile, ", continuation r_s_cont");
    fprintf(inclfile, ");\n");
@@ -599,11 +646,13 @@ static void rec_blk(struct gentry *gptr, int init_glbl)
    /*
     * Procedure block, including record name and field names.
     */
+   data_def("B_IProc(%d) BR%s_%s", nfields + 1, r->prefix, name);
    initpblk(inclfile, 'R', r->prefix, name, nfields + 1, nfields, -2,
       r->rec_num, 1);
    fprintf(inclfile, "\n   {%d, \"%s\"},\n", (int)strlen(name), name);
    fldnames(r->fields);
    fprintf(inclfile, "   }};\n");
+   data_end();
    }
 
 
@@ -650,19 +699,24 @@ void const_blks()
             case F_CsetLit:
                nxt_pre(cptr->prefix, pre, PrfxSz);
                cptr->prefix[PrfxSz] = '\0';
+               data_def("struct b_cset BDC%s", cptr->prefix);
                fprintf(inclfile, "struct b_cset BDC%s = ", cptr->prefix);
                cset_init(inclfile, cptr->u.cset);
+               data_end();
                break;
             case F_RealLit:
                nxt_pre(cptr->prefix, pre, PrfxSz);
                cptr->prefix[PrfxSz] = '\0';
 #ifdef DescriptorDouble
+               data_def("double BDR%s", cptr->prefix);
                fprintf(inclfile, "double BDR%s = %s;\n",
                    cptr->prefix, cptr->image);
 #else                                   /* DescriptorDouble */
+               data_def("struct b_real BDR%s", cptr->prefix);
                fprintf(inclfile, "struct b_real BDR%s = {T_Real, %s};\n",
                    cptr->prefix, cptr->image);
 #endif                                  /* DescriptorDouble */
+               data_end();
                break;
             }
          }
@@ -683,6 +737,7 @@ void recconstr(struct rentry *r)
    if (r == NULL)
       return;
    recconstr(r->next);
+   c_newpart();
 
    name = r->name;
    nfields = r->nfields;
@@ -693,8 +748,8 @@ void recconstr(struct rentry *r)
    optim = glookup(name)->flag & F_SmplInv;
 
    fprintf(codefile, "\n");
-   fprintf(codefile, "static int R%s_%s(r_nargs, r_args, r_rslt", r->prefix,
-      name);
+   fprintf(codefile, "%s int R%s_%s(r_nargs, r_args, r_rslt", c_link,
+      r->prefix, name);
    if (!optim)
       fprintf(codefile, ", r_s_cont");  /* continuation is passed */
    fprintf(codefile, ")\n");
@@ -757,7 +812,8 @@ outerfnc(struct c_fnc *fnc, int reachable)
     * The state of the initial clause, which its continuations use too.
     */
    if (Type(Tree1(cur_proc->tree)) != N_Empty)
-      fprintf(inclfile, "static struct init_clause IC%s;\n", prefix);
+      fprintf(c_split ? codefile : inclfile,
+         "static struct init_clause IC%s;\n", prefix);
 
    fprintf(codefile, "\n");
    if (optim) {
@@ -767,8 +823,8 @@ outerfnc(struct c_fnc *fnc, int reachable)
        *  prototype.
        */
       sep = "";
-      fprintf(inclfile, "static int P%s_%s (", prefix, name);
-      fprintf(codefile, "static int P%s_%s(", prefix, name);
+      fprintf(inclfile, "%s int P%s_%s (", c_link, prefix, name);
+      fprintf(codefile, "%s int P%s_%s(", c_link, prefix, name);
       if (nparms != 0) {
          fprintf(inclfile, "dptr r_args");
          fprintf(codefile, "r_args");
@@ -801,8 +857,8 @@ outerfnc(struct c_fnc *fnc, int reachable)
        *  already been produced.
        */
       fprintf(codefile,
-         "static int P%s_%s(r_nargs, r_args, r_rslt, r_s_cont)\n", prefix,
-         name);
+         "%s int P%s_%s(r_nargs, r_args, r_rslt, r_s_cont)\n", c_link,
+         prefix, name);
       fprintf(codefile, "int r_nargs;\n");
       fprintf(codefile, "dptr r_args;\n");
       fprintf(codefile, "dptr r_rslt;\n");
@@ -990,11 +1046,11 @@ void prt_fnc(struct c_fnc *fnc)
          sig = ChkBound(sig);
          if (!(sig->LabFlg & FncPrtd)) {
             ChkSeqNum(sig);
-            fprintf(inclfile, "static int sig_%d (void);\n",
-               sig->SeqNum);
+            fprintf(inclfile, "%s int sig_%d (void);\n",
+               c_link, sig->SeqNum);
 
             fprintf(codefile, "\n");
-            fprintf(codefile, "static int sig_%d()\n", sig->SeqNum);
+            fprintf(codefile, "%s int sig_%d()\n", c_link, sig->SeqNum);
             fprintf(codefile, "   {\n");
             fprintf(codefile, "   return %d; /* %s */\n", sig->SeqNum,
                sig->Desc);
@@ -1008,10 +1064,10 @@ void prt_fnc(struct c_fnc *fnc)
       prefix = fnc->prefix;
       name = cur_proc->name;
 
-      fprintf(inclfile, "static int P%s_%s (void);\n", prefix, name);
+      fprintf(inclfile, "%s int P%s_%s (void);\n", c_link, prefix, name);
 
       fprintf(codefile, "\n");
-      fprintf(codefile, "static int P%s_%s()\n", prefix, name);
+      fprintf(codefile, "%s int P%s_%s()\n", c_link, prefix, name);
       fprintf(codefile, "   {\n");
       if (fnc->flag & CF_Coexpr)
          fprintf(codefile, "#ifdef CoExpr\n");
@@ -2055,9 +2111,9 @@ gen_disam(void * hfile, void * cfile)
       return;
    first_time = 0;
    fprintf(hfile, "\n");
-   fprintf(hfile, "static int is_obj(struct descrip d);\n");
+   fprintf(hfile, "%s int is_obj(struct descrip d);\n", c_link);
    fprintf(cfile, "\n");
-   fprintf(cfile, "static\nint\nis_obj(d)\n   struct descrip d;\n");
+   fprintf(cfile, "%s\nint\nis_obj(d)\n   struct descrip d;\n", c_link);
    fprintf(cfile, "{\n");
    fprintf(cfile, "   int len;\n\n");
    fprintf(cfile, "   if (d.dword != D_Record)\n");
@@ -2078,9 +2134,9 @@ gen_disam(void * hfile, void * cfile)
     *  A receiver that is a view of an object as its superclass (see
     *  __view()) is replaced by the object, which is self.
     */
-   fprintf(hfile, "static int is_self(dptr dp);\n");
+   fprintf(hfile, "%s int is_self(dptr dp);\n", c_link);
    fprintf(cfile, "\n");
-   fprintf(cfile, "static\nint\nis_self(dp)\n   dptr dp;\n");
+   fprintf(cfile, "%s\nint\nis_self(dp)\n   dptr dp;\n", c_link);
    fprintf(cfile, "{\n");
    fprintf(cfile, "   struct descrip v;\n\n");
    fprintf(cfile, "   deref(dp, &v);\n");
@@ -2090,9 +2146,11 @@ gen_disam(void * hfile, void * cfile)
     * vtbl_of - the vector table (<class>__oprec) of a class instance,
     *  found by name as oprec() does.
     */
-   fprintf(hfile, "static struct b_record *vtbl_of(struct descrip d);\n");
+   fprintf(hfile, "%s struct b_record *vtbl_of(struct descrip d);\n",
+      c_link);
    fprintf(cfile, "\n");
-   fprintf(cfile, "static\nstruct b_record *\nvtbl_of(d)\n   struct descrip d;\n");
+   fprintf(cfile, "%s\nstruct b_record *\nvtbl_of(d)\n   struct descrip d;\n",
+      c_link);
    fprintf(cfile, "{\n");
    fprintf(cfile, "   char *s;\n");
    fprintf(cfile, "   word len, i, n;\n");

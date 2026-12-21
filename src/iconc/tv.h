@@ -40,7 +40,10 @@ struct tvent {
    ull raw_hash;
    ull mrg_id;                  /* last series of merges this was merged in */
    ull scn_id;                  /* last series of merges this was scanned in */
+   ull gc_id;                   /* last collection that found this in use */
    unsigned int aura;
+   int nv;                      /* words of bits up to the last not zero */
+   int nzw;                     /* how many of those words are not zero */
    /* unsigned int * bits; */
    vord * bits;
    struct tvent * next;
@@ -59,7 +62,9 @@ struct tv {
 extern ull tv_mrg_id;
 
 extern struct tv * tv_alc(int);
+extern struct tv * tv_alc_run(int);
 extern struct tv * tv_alc_set(int);
+extern int tv_any_bit(struct tv *, int, int);
 extern void tv_bit_clr(struct tv *, int);
 #ifndef tv_bit_get
 extern int tv_bit_get(struct tv *, int);
@@ -79,9 +84,15 @@ extern void tv_ints_and(struct tv *, struct tv *, int);
 extern void tv_ints_or(struct tv *, struct tv *, int);
 extern int tv_ints_or_chk(struct tv *, struct tv *, int);
 extern int tv_is_empty(struct tv *);
+extern int tv_next_bit(struct tv *, int, int);
 extern int tv_other_type(struct tv *, int);
 extern unsigned int * tv_rng_get(struct tv *, int, int, int *);
+extern void tv_rng_or(struct tv *, int, struct tv *, int, int);
+extern void tv_store_clr(struct store *, int, int);
+extern void tv_stores_cpy(struct store *, struct store *, int);
+extern void tv_stores_mrg(struct store *, struct store *, int, int);
 extern void tv_stores_or(struct store *, struct store *, int, int);
+extern void tv_stores_or_chk(struct store *, struct store *, int, int);
 extern void tv_type_bits_set(struct tv *, int);
 
 #endif /* TV_H */

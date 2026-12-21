@@ -158,3 +158,9 @@
 #define Op_Synt         114             /* syntax code used by the linker */
 #define Op_Uid          115             /* Universal Identifier for .u files */
 /* Op_EInit is 116 for now. */
+
+/*
+ * e1.e2 where the value is not invoked: a method of an object is the
+ *  value, with no object planted for a call (Op_Field).
+ */
+#define Op_Vfield       121

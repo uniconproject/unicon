@@ -29,6 +29,16 @@ static void     unopb           (int op);
 extern int nocode;
 
 /*
+ * The expression that the invocation being translated calls, set only
+ *  while that expression is translated.  A field reference there may
+ *  name a method, and Op_Field plants the object for the call; a field
+ *  reference anywhere else is Op_Vfield, which gives a method itself as
+ *  the value.  It is cleared once used, as the tree nodes it could point
+ *  to are freed and their memory reused.
+ */
+static nodeptr callee;
+
+/*
  * Code generator parameters.
  */
 
@@ -276,10 +286,12 @@ static int traverse(register nodeptr t)
          break;
 
       case N_Field:                     /* field reference */
+         i = (t == callee);
+         callee = NULL;
          emit("pnull");
          traverse(Tree0(t));
          setloc(t,NULL);
-         emits("field", Str0(Tree1(t)));
+         emits(i ? "field" : "vfield", Str0(Tree1(t)));
          free(Tree1(t));
          break;
 
@@ -322,14 +334,18 @@ static int traverse(register nodeptr t)
          break;
 
       case N_Apply:                     /* application */
+         callee = Tree0(t);
          traverse(Tree0(t));
+         callee = NULL;
          traverse(Tree1(t));
          emitn("invoke", -1);
          break;
 
       case N_Invok:                     /* invocation */
          if (TType(Tree0(t)) != N_Empty) {
+            callee = Tree0(t);
             traverse(Tree0(t));
+            callee = NULL;
              }
          else {
             emit("pushn1");             /* default to -1(e1,...,en) */

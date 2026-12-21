@@ -2683,10 +2683,10 @@ end
 procedure FieldRef(lhs, dot, rhs)
    #
    # iconc keeps no __m field in an instance; x.__m is the methods
-   # record that oprec(x) finds.
+   # record that __methods(x) finds.
    #
    if \iconc & (type(rhs) == "token") & (rhs.s == "__m") then
-      return node("Paren", "(", node("invoke", "oprec", "(", lhs, ")"), ")")
+      return node("Paren", "(", node("invoke", "__methods", "(", lhs, ")"), ")")
    if /iconc | (type(lhs) ~== "treenode") then
       return Field(lhs, dot, rhs)
 
@@ -2724,9 +2724,10 @@ procedure InvocationNode(args[])
    }
    if *args = 6 then {
        return node("Paren",lparen,node("invoke",
-                    # iconc uses no __m business
+                    # under iconc, __methods(x) is the methods record
                    (if /iconc then Field(Field(n1, ".", "__m"), "." , args[3])
-                              else Field(n1, ".", args[3])),
+                    else Field(node("Paren", "(", node("invoke", "__methods", "(",
+                                    n1, ")"), ")"), ".", args[3])),
 
              args[4], node("exprlist",
              if n1 === args[1] then args[1] else "__"||tmpcount,
@@ -3093,7 +3094,7 @@ procedure InsertLocks(nd,crl)
             }
          }
       } else if type(nd) == "Class__state" then {
-         every k := !nd.foreachmethod() do {
+         every k := nd.foreachmethod() do {
             if type(k) == "Method__state" then {
                InsertLocks(k.procbody, crl)
             }

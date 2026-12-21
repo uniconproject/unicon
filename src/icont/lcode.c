@@ -200,6 +200,7 @@ void gencode()
             break;
 
          case Op_Field:
+         case Op_Vfield:
             id = getid();
             newline();
             fp = flocate(id);

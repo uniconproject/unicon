@@ -265,14 +265,117 @@ static int link_has(char *line, char *flag)
    return 0;
    }
 
+#if defined(Graphics) && defined(ICONC_XPM_FLAGS)
 /*
- * ccomp - perform C compilation and linking.
+ * add_flags - append the words of flags to *cbuf, except -L options,
+ *  which go to *lbuf.  The C files may be compiled apart from the link,
+ *  and a compile that is given a link option fails under Clang -Werror.
  */
-int ccomp(char *srcname, char *exename)
+static void add_flags(char **cbuf, int *clen, char **lbuf, int *llen,
+                      char *flags)
    {
+   char word[MaxFileName];
+   char *p, *q;
+   int n;
+
+   for (p = flags; *p != '\0'; p = q) {
+      while (*p == ' ' || *p == '\t')
+         p++;
+      for (q = p; *q != '\0' && *q != ' ' && *q != '\t'; q++)
+         ;
+      n = q - p;
+      if (n == 0)
+         break;
+      if (n >= MaxFileName)
+         n = MaxFileName - 1;
+      strncpy(word, p, n);
+      word[n] = '\0';
+      if (strncmp(word, "-L", 2) == 0)
+         *lbuf = growcat(*lbuf, llen, 2, " ", word);
+      else
+         *cbuf = growcat(*cbuf, clen, 2, " ", word);
+      }
+   }
+#endif                                  /* Graphics && ICONC_XPM_FLAGS */
+
+#if UNIX
+#include <sys/wait.h>
+
+/*
+ * ccomp_parts - compile each C file to an object file in objdir, as many
+ *  at a time as there are processors, or as ICONC_JOBS says. flags is
+ *  the compiler command and its options. Returns 0 if all of them
+ *  compile.
+ */
+static int ccomp_parts(char *flags, char **srcnames, int nsrc, char *objdir)
+   {
+   char objname[MaxFileName];
+   char *cmd, *s;
+   int cmdlen;
+   long njobs;
+   int next = 0, running = 0, failed = 0;
+   int status;
+   pid_t pid;
+
+   if ((s = getenv("ICONC_JOBS")) != NULL && *s != '\0')
+      njobs = atol(s);
+   else
+      njobs = sysconf(_SC_NPROCESSORS_ONLN);
+   if (njobs < 1)
+      njobs = 1;
+
+   cmdlen = 256;
+   cmd = alloc(cmdlen);
+   while (next < nsrc || running > 0) {
+      if (!failed && next < nsrc && running < njobs) {
+         cmd[0] = '\0';
+         cmd = growcat(cmd, &cmdlen, 5, flags, " -c ", srcnames[next], " -o ",
+            makename(objname, objdir, srcnames[next], ObjSuffix));
+         if (verbose > 2)
+            fprintf(stdout, "%s\n", cmd);
+         fflush(stdout);
+         fflush(stderr);
+         pid = fork();
+         if (pid == 0) {
+            execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+            _exit(127);
+            }
+         if (pid < 0) {
+            failed = 1;
+            continue;
+            }
+         running++;
+         next++;
+         continue;
+         }
+      if (running == 0)
+         break;
+      if (waitpid(-1, &status, 0) < 0) {
+         if (errno == EINTR)
+            continue;
+         failed = 1;
+         break;
+         }
+      running--;
+      if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+         failed = 1;
+      }
+   free(cmd);
+   return failed;
+   }
+#endif                                  /* UNIX */
+
+/*
+ * ccomp - perform C compilation and linking. When there is more than
+ *  one C file, each is compiled on its own to an object file in objdir,
+ *  and the object files are linked.
+ */
+int ccomp(char **srcnames, int nsrc, char *exename, char *objdir)
+   {
+   char *srcname = srcnames[0];
    struct lib *l;
-   int  rv, buflen;
-   char *buf;
+   int  rv, buflen, lbuflen;
+   char *buf, *lbuf;
    char *s;
    /* dlrgint disabled for now */
 #if 0
@@ -302,6 +405,9 @@ int ccomp(char *srcname, char *exename)
    buflen = 256;
    buf = alloc(buflen);
    buf[0] = '\0';
+   lbuflen = 256;
+   lbuf = alloc(lbuflen);           /* library search paths, for the link */
+   lbuf[0] = '\0';
 
 /*
  * The following code is operating-system dependent [@tccomp.03].
@@ -360,10 +466,10 @@ Deliberate Syntax Error
 
 #if NTGCC
    buf = growcat(buf, &buflen, 3, " -I", refpath, "\\rt\\include");
-   buf = growcat(buf, &buflen, 3, " -L", refpath, "\\rt\\lib" );
+   lbuf = growcat(lbuf, &lbuflen, 3, " -L", refpath, "\\rt\\lib");
 #else                                   /* NTGCC */
    buf = growcat(buf, &buflen, 3, " -I", refpath, "/rt/include");
-   buf = growcat(buf, &buflen, 3, " -L", refpath, "/rt/lib" );
+   lbuf = growcat(lbuf, &lbuflen, 3, " -L", refpath, "/rt/lib");
 #endif                                  /* NTGCC */
 
 #ifdef Graphics
@@ -373,18 +479,35 @@ Deliberate Syntax Error
     * and link flags configure found, and /usr/X11 is not on this Mac.
     */
    buf = growcat(buf, &buflen, 1,
-         " -I/usr/X11/include  -I/usr/X11 -I/usr/X11/include/freetype2 -L/usr/X11/lib");
+         " -I/usr/X11/include  -I/usr/X11 -I/usr/X11/include/freetype2");
+   lbuf = growcat(lbuf, &lbuflen, 1, " -L/usr/X11/lib");
 #elif !defined(MacOS)
 #ifdef ICONC_FREETYPE_CPPFLAGS
    buf = growcat(buf, &buflen, 2, " ", ICONC_FREETYPE_CPPFLAGS);
 #endif                                  /* ICONC_FREETYPE_CPPFLAGS */
 #endif                                  /* MacOS && !SDLGraphics */
 #ifdef ICONC_XPM_FLAGS
-   buf = growcat(buf, &buflen, 2, " ", ICONC_XPM_FLAGS);
+   add_flags(&buf, &buflen, &lbuf, &lbuflen, ICONC_XPM_FLAGS);
 #endif                                  /* ICONC_XPM_FLAGS */
 #endif                                  /* Graphics */
 
+#if UNIX
+   if (nsrc > 1) {
+      char objname[MaxFileName];
+      int i;
+
+      if (ccomp_parts(buf, srcnames, nsrc, objdir) != 0)
+         return EXIT_FAILURE;
+      buf = growcat(buf, &buflen, 4, " ", ExeFlag, " ", exename);
+      for (i = 0; i < nsrc; i++)
+         buf = growcat(buf, &buflen, 2, " ",
+            makename(objname, objdir, srcnames[i], ObjSuffix));
+      }
+   else
+#endif                                  /* UNIX */
    buf = growcat(buf, &buflen, 6, " ", ExeFlag, " ", exename, " ", srcname);
+   buf = growcat(buf, &buflen, 1, lbuf);
+   free(lbuf);
 
 #if 0
    if (!largeints) {

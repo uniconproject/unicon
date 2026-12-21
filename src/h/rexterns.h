@@ -161,9 +161,9 @@ extern struct b_real realzero;          /* real zero block */
 #ifndef MultiProgram
    extern struct region *curstring;
    extern struct region *curblock;
-#if defined(PosixFns) && !COMPILER
+#ifdef PosixFns
    extern AtomicInt traps_attention;    /* a trapped signal is pending */
-#endif                                  /* PosixFns && !COMPILER */
+#endif                                  /* PosixFns */
 #if !ConcurrentCOMPILER
    extern dptr glbl_argp;               /* argument pointer */
    extern struct descrip value_tmp;     /* list argument to Op_Apply */

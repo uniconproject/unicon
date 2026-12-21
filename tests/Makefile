@@ -22,6 +22,8 @@ default: Test
 #  CPU core that "unicon -features" reports. "make -j N Test" runs N at
 #  a time instead, and "make Test TEST_JOBS=1" one after another.  The
 #  tests of one suite always run one at a time (see Makefile.test).
+#  While suites run side by side, iconc compiles the C of a test one
+#  file at a time (ICONC_JOBS=1) unless ICONC_JOBS is set.
 #
 #  Each suite writes to its .suite_log.  The logs are shown in suite
 #  order, line by line as they grow, so the output reads as it does when
@@ -47,6 +49,7 @@ Test all: Hdr
 	   [ -n "$$j" ] || j=`$(UC) -features 2>/dev/null | tr -d '\r' | sed -n 's/^CPU cores \([0-9][0-9]*\).*/\1/p'`; \
 	   j=-j$${j:-1};; \
 	esac; \
+	case "$$j" in -j1) ;; *) [ -n "$${ICONC_JOBS+set}" ] || { ICONC_JOBS=1; export ICONC_JOBS; };; esac; \
 	$(MAKE) $$j SUITE_GOAL=$(SUITE_GOAL) $(LONGEST) $(TESTS) & \
 	suites=$$!; \
 	for dir in $(TESTS); do \

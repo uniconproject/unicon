@@ -95,6 +95,7 @@ static char *oper_name          (struct implement *impl);
 static void restr_env   (struct val_loc *sub_sav, struct val_loc *pos_sav);
 static void save_env    (struct val_loc *sub_sav, struct val_loc *pos_sav);
 static void setloc              (nodeptr        n);
+static void add_poll            (void);
 static struct val_loc *tmp_loc  (int n);
 static struct val_loc *var_ref  (struct lentry *sym);
 static struct val_loc *vararg_sz(int n);
@@ -305,6 +306,8 @@ void proccode(struct pentry *proc)
 #ifdef OptimizeLit
    struct code *procstart;
 #endif                                  /* OptimizeLit */
+
+   c_newpart();
 
    /*
     * Initialize arrays used for allocating temporary variables.
@@ -1264,12 +1267,14 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                li.next_lbl = alc_lbl("next", 0);
                bound(Tree2(n), &ignore, 1);         /* do clause */
                cd_add(li.next_lbl);
+               add_poll();
                cd_add(sig_cd(on_failure, cur_fnc)); /* resume control clause */
                break;
 
             case REPEAT:
                li.next_lbl = alc_lbl("repeat", 0);
                cd_add(li.next_lbl);
+               add_poll();
                bound(Tree1(n), &ignore, 1);
                cd_add(mk_goto(li.next_lbl));
                break;
@@ -1328,12 +1333,14 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                li.next_lbl = alc_lbl("next", 0);
                bound(Tree2(n), &ignore, 1);       /* do clause */
                cd_add(li.next_lbl);
+               add_poll();
                cd_add(sig_cd(on_failure, cur_fnc));
                break;
 
             case WHILE:
                li.next_lbl = alc_lbl("while", 0);
                cd_add(li.next_lbl);
+               add_poll();
                /*
                 * The control clause and do clause are both bounded expressions,
                 *   but only the do clause establishes a new failure label.
@@ -1347,6 +1354,7 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                fail_sav = on_failure;
                li.next_lbl = alc_lbl("until", 0);
                cd_add(li.next_lbl);
+               add_poll();
 
                /*
                 * If the control clause fails, execution continues in
@@ -4188,7 +4196,12 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
 
    if (n == apply_fld)
       p = apply_nd;      /* the callee of x.m ! L, maybe inside a & */
-   if (p && NodeIsFldInvok(p)) {
+   /*
+    * Only the callee of an invocation may be a method; a field that
+    *  is an argument, as in f(x.m), is an ordinary field reference.
+    */
+   if (p && NodeIsFldInvok(p) &&
+         (n == apply_fld || (p->n_type == N_Invok && Tree1(p) == n))) {
       if ((tmploc = invok(p, n, rslt)) != NULL)
          return tmploc;
       }
@@ -5074,6 +5087,21 @@ static void remove_poll(void)  {
    lastpoll->cd_id = C_Null;
 }
 #endif                                  /* OptimizePoll */
+
+/*
+ * add_poll produces a call of Poll(), which also runs the handlers of
+ *  trapped signals.  Each pass of a loop makes one, even when the loop
+ *  is on one line of source and setloc() makes none.
+ */
+static void add_poll(void)
+   {
+   struct code *cd;
+
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) = "Poll();";
+   cd_add(cd);
+   }
 
 /*
  * setloc produces code to set the file name and line number to the

@@ -275,7 +275,7 @@ function{0,1} proc(x,i)
 
    if is:proc(x) then {
       abstract {
-         return proc
+         return type(x) ** proc
          }
       inline {
 

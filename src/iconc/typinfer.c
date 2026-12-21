@@ -153,6 +153,7 @@ unsigned int real_bit;   /* bit for real type */
 static struct store *fld_stor;   /* record fields */
 
 static int *cur_new;      /* allocated types for current operation */
+static typeinfo_t *nmd_prcs = NULL; /* procedures a name can convert to */
 
 static struct store *succ_store = NULL; /* current success store */
 static struct store *fail_store = NULL; /* current failure store */
@@ -185,11 +186,35 @@ int iteration; /* iteration number for type inferencing */
  *  changes inference gives up and the program is compiled as with -nt.
  *  The largest programs in the test suites that do finish make under
  *  10 million changes.
+ *
+ * A large program is stopped long before that. What makes its passes
+ *  slow is the invocation of a value that may be a string: it is taken
+ *  as a call of every procedure, function and record constructor, and
+ *  each of those costs a copy and a merge of a store. If every
+ *  invocation in a pass turned into one, the pass would handle
+ *     invocations * invocable values * variables in a store
+ *  variable types twice. That is 0.25 billion for the largest program
+ *  in the test suites that finishes in such a state and over 3 billion
+ *  for the smallest one that does not, so a program below FloodLimit
+ *  is left to the limit on changes. Above it, inference gives up as
+ *  soon as the invocations of a pass have tried more than FanLimit
+ *  values each on average. Without calls by string a pass tries
+ *  between 1 and 4 values for each invocation; in a large program where
+ *  every type ends up reaching every variable the first pass already
+ *  tries more than 20.
  */
 #define ChgLimit 12000000L
+#define FloodLimit 1000000000L
+#define FanLimit 16
 static long tot_changed;  /* changes in the earlier iterations */
-static int gave_up;       /* inference was abandoned */
+static long inv_cnt;      /* general invocations in this iteration */
+static long tgt_cnt;      /* values those invocations tried to call */
+static int gave_up;       /* inference was abandoned: 1 for too many
+                          * changes, 2 for a flooded program */
+static int test_flood;    /* ICONC_TEST=f: flooded at the first call */
 #define GiveUp() (gave_up || (gave_up = (tot_changed + changed > ChgLimit)))
+#define Flooded(nprcs) (tgt_cnt > FanLimit * inv_cnt && \
+   (double)inv_cnt * (nprcs) * (n_gbl + n_loc) > (double)FloodLimit)
 
 #ifdef TypTrc
 static FILE *trcfile = NULL;    /* output file pointer for tracing */
@@ -752,11 +777,14 @@ Vcall(vects_init(do_typinfer, n_icntyp, n_intrtyp, n_rttyp));
    iteration = 0;
    tot_changed = 0L;
    gave_up = 0;
+   test_flood = iconc_test('f');
    if (verbose > 1)
       fprintf(stderr, "type inferencing: ");
 
    while (changed > 0L && !gave_up) {
       changed = 0L;
+      inv_cnt = 0L;
+      tgt_cnt = 0L;
       ++iteration;
 
 #ifdef TypTrc
@@ -824,8 +852,9 @@ printf("hash-mask: %x hash-upper: %x hash-upper-shr: %d hash-shifts: %d\n",
        *  sized for the type system that is being replaced.
        */
       if (verbose > 1)
-         fprintf(stderr,
-            "too many type changes: type inference is off\n");
+         fprintf(stderr, "%s: type inference is off\n", gave_up == 2 ?
+            "too many types reach too many variables" :
+            "too many type changes");
       do_typinfer = 0;
       store_pool = NULL;
       type_pool = NULL;
@@ -943,6 +972,17 @@ static void find_new(struct node *n)
       case N_Invok:
          nargs = Val0(n);                  /* number of arguments */
          find_new(Tree1(n));               /* thing being invoked */
+         /*
+          * A general invocation of a global variable that names a
+          *  built-in function most likely calls that function. Give
+          *  the structures it creates types of their own. Any other
+          *  operation invoked from this node shares those types.
+          */
+         if (Tree1(n)->n_type == N_Id && (LSym0(Tree1(n))->flag & F_Global)) {
+            struct gentry *gp = LSym0(Tree1(n))->val.global;
+            if (gp->flag & F_Builtin)
+               abstr_new(n, gp->val.builtin->in_line);
+            }
          for (i = 1; i <= nargs; ++i)
             find_new(n->n_field[i+1].n_ptr); /* arg i */
          break;
@@ -1140,6 +1180,7 @@ alloc_stor(int stor_sz, int n_types)
 {
    int i;
    struct store * rslt;
+   typeinfo_t * run;
 
    /*
     * If type inferencing is disabled, we don't actually make use of
@@ -1151,8 +1192,12 @@ alloc_stor(int stor_sz, int n_types)
       ((stor_sz - 1) * sizeof(unsigned int *))));
    rslt->next = NULL;
    rslt->perm = 1;
+   /*
+    * The variables of a store are next to each other; see tv_alc_run().
+    */
+   run = tv_alc_run(stor_sz);
    for (i=0; i<stor_sz; i++)
-      rslt->types[i] = (typeinfo_t *)Vcall(alloc_typ(n_types));
+      rslt->types[i] = run + i;
    return rslt;
 }
 
@@ -1928,9 +1973,7 @@ infer_prc(struct pentry * proc, nodeptr n)
    /*
     * Get updated types for global variables at the end of the call.
     */
-   store = proc->out_store;
-   for (i = 0; i < n_gbl; ++i)
-      tv_cpy(succ_store->types[i], store->types[i]);
+   tv_stores_cpy(succ_store, proc->out_store, n_gbl);
 
    /*
     * If the procedure can fail, merge variable types into the failure
@@ -1950,7 +1993,6 @@ infer_prc(struct pentry * proc, nodeptr n)
  */
 static struct store * cpy_store(struct store * src)
 {
-   int i;
    int stor_sz;
    struct store * dst;
 
@@ -1959,21 +2001,12 @@ static struct store * cpy_store(struct store * src)
    else {
       stor_sz = n_gbl + n_loc;
       dst = get_store(0);
-      for (i = 0; i < stor_sz; i++) {
-         /*
-          * This optimization, used for years, assumes that reference-based
-          * semantics will suffice for copying of vectors contained within
-          * stores. There may be situations where this can have side effects.
-          * The original code (see below) only copied the first n_icntyp bits
-          * in each vector contained within a store.
-          *
-          * Vpp(CpyTyp(n_icntyp, src->types[i], dst->types[i]));
-          *
-          * TODO: consider for this and subsequent/related calls to macro
-          * tv_cpy(), whether more and better type vector copying is needed.
-          */
-         tv_cpy(dst->types[i], src->types[i]);
-         }
+      /*
+       * The variables of the copy refer to the vectors of the source;
+       *  a vector is never changed, a variable is made to refer to
+       *  another one.
+       */
+      tv_stores_cpy(dst, src, stor_sz);
       }
    return dst;
 }
@@ -1999,8 +2032,7 @@ mrg_store(struct store *src, struct store *dst)
     *  same pass.
     */
    if (dst->perm) {
-      for (i = 0; i < n_gbl + n_loc; ++i)
-         Vpp(ChkMrgTyp(n_icntyp, src->types[i], dst->types[i]));
+      tv_stores_or_chk(dst, src, 0, n_gbl + n_loc - 1);
       return;
       }
 
@@ -2015,9 +2047,6 @@ static
 void
 set_ret(typeinfo_t * typ)
 {
-   int i;
-   int nints;
-
    /*
     * Merge the return type into the type of the procedure, dereferencing
     *  locals in the process.
@@ -2028,12 +2057,7 @@ set_ret(typeinfo_t * typ)
    /*
     * Update the types that variables may have upon exit of the procedure.
     */
-   nints = NumInts(n_icntyp) - 1;
-   for (i = 0; i < n_gbl; ++i)
-      /*
-      Vpp(MrgTyp(n_icntyp, succ_store->types[i],cur_proc->out_store->types[i]));
-      */
-      Vpp(MrgTyp2(nints, succ_store->types[i], cur_proc->out_store->types[i]));
+   tv_stores_mrg(cur_proc->out_store, succ_store, 0, n_gbl - 1);
 
 }
 
@@ -2144,7 +2168,6 @@ static
 struct store *
 get_store(int clear)
 {
-   int i;
    int store_sz;
    struct store *store;
 
@@ -2172,8 +2195,7 @@ get_store(int clear)
        *  empty type.
        */
       if (clear)
-         for (i = 0; i < store_sz; ++i)
-            Vpp(ClrTyp(n_icntyp, store->types[i]));
+         tv_store_clr(store, store_sz, n_icntyp);
       }
    return store;
 }
@@ -2219,10 +2241,34 @@ dupexpr(struct node * n)
 {
    struct node * rslt;
 
+   /*
+    * A receiver that the translator saved in a variable, as in
+    *  (__1 := e).m(__1), passes that variable as self: copying the
+    *  assignment would evaluate e again and share its subtree.
+    */
+   if (n->n_type == N_SmplAsgn)
+      return dupnode(Tree2(n));
    rslt = dupnode(n);
    if (n->n_type == N_Field)
       rslt->n_field[0].n_ptr = dupexpr(Tree0(n));
    return rslt;
+}
+
+/*
+ * is_methods_call - is r a call of the built-in function __methods()?
+ */
+static int is_methods_call(struct node *r)
+{
+   struct lentry *l;
+
+   if (r->n_type == N_InvOp)
+      return Impl1(r)->oper_typ == 'F' &&
+         strcmp(Impl1(r)->name, "__methods") == 0;
+   if (r->n_type != N_Invok || Tree1(r)->n_type != N_Id)
+      return 0;
+   l = LSym0(Tree1(r));
+   return strcmp(l->name, "__methods") == 0 && (l->flag & F_Global) &&
+      l->val.global != NULL && (l->val.global->flag & F_Builtin);
 }
 
 static
@@ -2236,6 +2282,16 @@ fldref_maybe_method(struct node * n, int * numrecs)
    struct gentry * g;
    struct vtbl * vtbl;
    extern struct vtbl * vtbl_get(struct gentry *);
+
+   /*
+    * __methods(x) is the methods record of x, never an object; the
+    *  translator passes self itself in __methods(x).m(x, args).
+    */
+   if (is_methods_call(Tree0(n))) {
+      if (numrecs)
+         *numrecs = 0;
+      return 0;
+      }
 
    nrec = ncls = nmth = 0;
    fldname = Str0(Tree1(n));
@@ -2893,13 +2949,7 @@ static void infer_nd(nodeptr n)
                 * Get changes to types of global variables from
                 *  resumption.
                 */
-               store = cur_proc->susp_store;
-               for (i = 0; i < n_gbl; ++i) {
-                  /* was:
-                   Vpp(CpyTyp(n_icntyp, store->types[i], succ_store->types[i]));
-                   */
-                  tv_cpy(succ_store->types[i], store->types[i]);
-                  }
+               tv_stores_cpy(succ_store, cur_proc->susp_store, n_gbl);
 
                /*
                 * Next in the do clause resumes the control clause as
@@ -3604,13 +3654,10 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
     */
    num_bits = type_array[stv_typ].num_bits;
    frst_bit = type_array[stv_typ].frst_bit;
-   for (i = 0; i < num_bits; ++i) {
-      if (Vcall(bitset(src, frst_bit + i))) {
-         if (!Vcall(bitset(dst, str_bit))) {
-            if (chk) ++changed;
-            Vcall(set_typ(dst, str_bit));
-            }
-         }
+   if (Vcall(any_bit(src, frst_bit, num_bits)) &&
+      !Vcall(bitset(dst, str_bit))) {
+      if (chk) ++changed;
+      Vcall(set_typ(dst, str_bit));
       }
    /*
     * table element trapped variables
@@ -3647,9 +3694,11 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
        */
       if (Vcall(scn_seen(ttv_stor->types[rng[i] - frst_bit])))
          continue;
-      for (j=0; j<num_tbl; j++) {
-         if (!Vcall(bitset(ttv_stor->types[rng[i] - frst_bit], frst_tbl + j)))
-            continue;
+      for (j = tv_next_bit(ttv_stor->types[rng[i] - frst_bit], frst_tbl,
+              frst_tbl + num_tbl); j >= 0;
+           j = tv_next_bit(ttv_stor->types[rng[i] - frst_bit],
+              frst_tbl + j + 1, frst_tbl + num_tbl)) {
+         j -= frst_tbl;
          DerefMrg(tblel_stor->types[j], dst, chk);
          DerefMrg(tbldf_stor->types[j], dst, chk);
          }
@@ -3737,6 +3786,146 @@ typ_deref(typeinfo_t * src, typeinfo_t * dst, int chk)
 }
 
 /*
+ * str_affix - find what is known at translation time about the string an
+ *  expression produces. A string literal gives the whole string. A
+ *  concatenation with a string literal operand gives the start or the
+ *  end of the string. Return 1 if the whole string is known, 2 if the
+ *  start or the end is, and 0 otherwise. A start or end that is not
+ *  known is set to "".
+ */
+static int str_affix(nodeptr n, char **pre, int *pre_len, char **suf,
+   int *suf_len)
+   {
+   struct implement *impl;
+   nodeptr lft, rgt;
+   char *s;
+   int len, i;
+
+   *pre = *suf = "";
+   *pre_len = *suf_len = 0;
+   if (n->n_type == N_Str) {
+      s = CSym0(n)->image;
+      len = CSym0(n)->length;
+      for (i = 0; i < len; ++i)
+         if (s[i] == '\\')
+            return 0;    /* an escape sequence: the image is not the string */
+      *pre = *suf = s;
+      *pre_len = *suf_len = len;
+      return 1;
+      }
+   if (n->n_type != N_InvOp || Val0(n) != 2)
+      return 0;
+   impl = Impl1(n);
+   if (impl->oper_typ != 'O' || strcmp(impl->op, "||") != 0)
+      return 0;
+   lft = n->n_field[2].n_ptr;
+   rgt = n->n_field[3].n_ptr;
+   if (str_affix(lft, pre, pre_len, &s, &len) == 0) {
+      *pre = "";
+      *pre_len = 0;
+      }
+   if (str_affix(rgt, &s, &len, suf, suf_len) == 0) {
+      *suf = "";
+      *suf_len = 0;
+      }
+   return (*pre_len > 0 || *suf_len > 0) ? 2 : 0;
+   }
+
+/*
+ * name_fits - does nm fit a string whose whole value (whole == 1) or
+ *  whose prefix and suffix (whole == 2) are known?
+ */
+static int name_fits(char *nm, int whole, char *pre, int pre_len,
+   char *suf, int suf_len)
+   {
+   int len = strlen(nm);
+
+   if (whole == 1)
+      return len == pre_len && strncmp(nm, pre, len) == 0;
+   return len >= pre_len + suf_len && strncmp(nm, pre, pre_len) == 0 &&
+      strncmp(nm + len - suf_len, suf, suf_len) == 0;
+   }
+
+/*
+ * named_prcs - compute the procedure types that converting a string to
+ *  a procedure can produce at run time, where name is the expression
+ *  that produces the string. A string converts to the procedure in the
+ *  global variable of that name, to the built-in function of that name
+ *  when bltin is set, or to an operator. Return 0 with typ unchanged if
+ *  too little is known about the string to exclude any procedure.
+ */
+static int named_prcs(nodeptr name, int bltin, typeinfo_t *typ)
+   {
+   struct gentry *gp;
+   struct implement *ip;
+   unsigned int *rng;
+   char *pre, *suf;
+   int pre_len, suf_len;
+   int whole;
+   int frst_prc, num_prcs;
+   int i, j, n;
+
+   whole = str_affix(name, &pre, &pre_len, &suf, &suf_len);
+   if (whole == 0)
+      return 0;
+   frst_prc = type_array[proc_typ].frst_bit;
+   num_prcs = type_array[proc_typ].num_bits;
+
+   /*
+    * proc(s, 0) finds a built-in function even when a declaration hides
+    *  its name, and such a function has no procedure type of its own.
+    *  Do not narrow when the string may name one.
+    */
+   if (bltin)
+      for (i = 0; i < IHSize; ++i)
+         for (ip = bhash[i]; ip != NULL; ip = ip->blink) {
+            if (!name_fits(ip->name, whole, pre, pre_len, suf, suf_len))
+               continue;
+            gp = glookup(ip->name);
+            if (gp == NULL || !(gp->flag & F_Builtin) ||
+                  (gp->flag & F_SmplInv))
+               return 0;
+            }
+
+   /*
+    * A name that does not start with a letter may be an operator. All
+    *  string invocable operators are the first procedure type.
+    */
+   if (pre_len == 0 || !isalpha((unsigned char)pre[0]))
+      Vcall(set_typ(typ, frst_prc));
+
+   for (i = 0; i < GHSize; i++)
+      for (gp = ghash[i]; gp != NULL; gp = gp->blink) {
+         if (gp->flag & F_SmplInv)
+            continue;       /* there is no such variable at run time */
+         if (!name_fits(gp->name, whole, pre, pre_len, suf, suf_len))
+            continue;
+         /*
+          * The variable may hold any procedure assigned to it.
+          */
+         rng = tv_rng_get(succ_store->types[gp->index], frst_prc,
+            frst_prc + num_prcs - 1, &n);
+         for (j = 0; j < n; ++j)
+            Vcall(set_typ(typ, rng[j]));
+         if (bltin && (gp->flag & F_Builtin))
+            Vcall(set_typ(typ, frst_prc + gp->init_type));
+         }
+   return 1;
+   }
+
+/*
+ * is_proc_fnc - is this the implementation of the function proc()?
+ */
+static int is_proc_fnc(struct implement *impl)
+   {
+   static struct implement *proc_impl = NULL;
+
+   if (proc_impl == NULL)
+      proc_impl = db_ilkup(spec_str("proc"), bhash);
+   return impl == proc_impl;
+   }
+
+/*
  * infer_impl - perform type inference on a call to built-in operation
  *   using the implementation entry from the data base.
  */
@@ -3749,6 +3938,7 @@ infer_impl(struct implement * impl, nodeptr n, struct symtyps * symtyps, typeinf
    int flag;
    int nparms;
    typeinfo_t * typ;
+   struct type *prc_names;
 
 #ifdef TypTrc
    if (trcfile != NULL) {
@@ -3858,7 +4048,28 @@ infer_impl(struct implement * impl, nodeptr n, struct symtyps * symtyps, typeinf
    cur_rslt.bits = rslt_typ;
    cur_rslt.size = n_intrtyp;
    cur_new = n->new_types;
+   prc_names = NULL;
+   if ((n->n_type == N_Invok || n->n_type == N_InvOp) && Val0(n) >= 1 &&
+      is_proc_fnc(impl)) {
+      /*
+       * proc(s, i) with enough known about s at translation time: the
+       *  result is a procedure of that name, not any procedure. Only
+       *  proc(s, 0) looks past the global variable to the built-in
+       *  function.
+       */
+      nodeptr arity = (Val0(n) >= 2) ? n->n_field[3].n_ptr : NULL;
+      int bltin = !(arity == NULL || (arity->n_type == N_Int &&
+         CSym0(arity)->u.intgr != 0));
+
+      prc_names = get_wktyp();
+      if (named_prcs(n->n_field[2].n_ptr, bltin, prc_names->bits))
+         nmd_prcs = prc_names->bits;
+      }
    infer_il(impl->in_line); /* perform inference on operation */
+   if (prc_names != NULL) {
+      nmd_prcs = NULL;
+      free_wktyp(prc_names);
+      }
 
    if (MightFail(impl->ret_flag))
       mrg_store(succ_store, fail_store);
@@ -4194,9 +4405,11 @@ abstr_typ(struct il_code * il, struct type * typ)
                frst_bit = compnt_array[i].frst_bit;
                num_bits = compnt_array[i].num_bits;
                store = compnt_array[i].store;
-               for (j = 0; j < num_bits; ++j) {
-                  if (Vcall(bitset(typ1->bits, frst_bit + j)))
-                     Vpp(MrgTyp(size, store->types[j], typ->bits));
+               for (j = tv_next_bit(typ1->bits, frst_bit, frst_bit + num_bits);
+                    j >= 0; j = tv_next_bit(typ1->bits, frst_bit + j + 1,
+                    frst_bit + num_bits)) {
+                  j -= frst_bit;
+                  Vpp(MrgTyp(size, store->types[j], typ->bits));
                   }
                }
             }
@@ -4235,9 +4448,7 @@ abstr_typ(struct il_code * il, struct type * typ)
             frst_cmpnt = compnt_array[i].frst_bit;
             if (!typecompnt[i].var && typ->size < n_rttyp)
                break;   /* bad abstract type computation */
-            for (i = 0; i < num_bits; ++i)
-               if (Vcall(bitset(typ1->bits, frst_bit + i)))
-                  Vcall(set_typ(typ->bits, frst_cmpnt + i));
+            tv_rng_or(typ->bits, frst_cmpnt, typ1->bits, frst_bit, num_bits);
             free_wktyp(typ1);
             }
          break;
@@ -4308,7 +4519,10 @@ abstr_typ(struct il_code * il, struct type * typ)
          break;
 
       case IL_IcnTyp:
-         Vcall(typcd_bits((int)il->u[0].n, typ->bits));      /* type code */
+         if (nmd_prcs != NULL && il->u[0].n == proc_typ)
+            Vpp(MrgTyp(n_icntyp, nmd_prcs, typ->bits));
+         else
+            Vcall(typcd_bits((int)il->u[0].n, typ->bits));   /* type code */
          break;
       }
 }
@@ -4717,12 +4931,7 @@ type_case(struct il_code * il, int (*fnc)(struct il_code *), struct case_anlz * 
     * If there are types that have not been handled, indicate this by
     *  returning the index of the default clause.
     */
-   use_dflt = 0;
-   for (i = 0; i < n_intrtyp; ++i)
-      if (Vcall(bitset(typ, i))) {
-         use_dflt = 1;
-         break;
-         }
+   use_dflt = Vcall(any_bit(typ, 0, n_intrtyp));
    free_wktyp(wktyp);
    if (use_dflt)
       return indx;
@@ -4761,6 +4970,7 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
     */
    prc_typ = get_wktyp();
    typ_deref(typ, prc_typ->bits, 0);
+   ++inv_cnt;
 
    s_store = succ_store;
    store = get_store(1);
@@ -4812,11 +5022,14 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
    if (Vcall(bitset(prc_typ->bits, str_bit)) ||
        Vcall(bitset(prc_typ->bits, cset_bit))) {
       /*
-       * Assume string invocation; add all procedure types to the thing
-       *  being invoked.
+       * Assume string invocation. A string whose name is known well
+       *  enough at translation time invokes a procedure of that name;
+       *  otherwise add all procedure types to the thing being invoked.
        */
-      for (i = 0; i < num_prcs; ++i)
-         Vcall(set_typ(prc_typ->bits, frst_prc + i));
+      if (n->n_type != N_Invok ||
+         !named_prcs(Tree1(n), 0, prc_typ->bits))
+         for (i = 0; i < num_prcs; ++i)
+            Vcall(set_typ(prc_typ->bits, frst_prc + i));
       }
 
    if (Vcall(bitset(prc_typ->bits, frst_prc))) {
@@ -4841,27 +5054,39 @@ static void gen_inv(typeinfo_t *typ, nodeptr n)
     * Check for procedure, built-in, and record constructor types
     *  and perform type inference on invocations of them.
     */
-   for (i = 1; i < num_prcs && !GiveUp(); ++i)
-      if (Vcall(bitset(prc_typ->bits, frst_prc + i))) {
-         succ_store = cpy_store(s_store);
-         gptr = proc_map[i];
-         switch (gptr->flag & (F_Proc | F_Builtin | F_Record)) {
-            case F_Proc:
-               infer_prc(gptr->val.proc, n);
-               ret_flag |= gptr->val.proc->ret_flag;
-               break;
-            case F_Builtin:
-               infer_impl(gptr->val.builtin, n, n->symtyps, n->type);
-               ret_flag |= gptr->val.builtin->ret_flag;
-               break;
-            case F_Record:
-               infer_con(gptr->val.rec, n);
-               ret_flag |= DoesRet | (err_conv ? DoesFail : 0);
-               break;
-            }
-         mrg_store(succ_store, store);
-         free_store(succ_store);
+   for (i = 1; i < num_prcs && !GiveUp(); ++i) {
+      /*
+       * Go on to the next value that may be invoked; they are few
+       *  among all the procedures of a large program.
+       */
+      i = tv_next_bit(prc_typ->bits, frst_prc + i, frst_prc + num_prcs);
+      if (i < 0)
+         break;
+      i -= frst_prc;
+      ++tgt_cnt;
+      if (test_flood || (tgt_cnt > FanLimit * inv_cnt && Flooded(num_prcs))) {
+         gave_up = 2;
+         break;
          }
+      succ_store = cpy_store(s_store);
+      gptr = proc_map[i];
+      switch (gptr->flag & (F_Proc | F_Builtin | F_Record)) {
+         case F_Proc:
+            infer_prc(gptr->val.proc, n);
+            ret_flag |= gptr->val.proc->ret_flag;
+            break;
+         case F_Builtin:
+            infer_impl(gptr->val.builtin, n, n->symtyps, n->type);
+            ret_flag |= gptr->val.builtin->ret_flag;
+            break;
+         case F_Record:
+            infer_con(gptr->val.rec, n);
+            ret_flag |= DoesRet | (err_conv ? DoesFail : 0);
+            break;
+         }
+      mrg_store(succ_store, store);
+      free_store(succ_store);
+      }
 
    /*
     * Invoking a co-expression activates it, transmitting a list of
@@ -5196,31 +5421,31 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
       if (icontypes[i].deref != DrfNone) {
          frst_bit = type_array[i].frst_bit;
          num_bits = type_array[i].num_bits;
-         for (j = 0; j < num_bits; ++j) {
-            if (Vcall(bitset(typ, frst_bit + j))) {
-               if (i == stv_typ) {
+         for (j = tv_next_bit(typ, frst_bit, frst_bit + num_bits); j >= 0;
+              j = tv_next_bit(typ, frst_bit + j + 1, frst_bit + num_bits)) {
+            j -= frst_bit;
+            if (i == stv_typ) {
+               /*
+                * We have found substring trapped variable j, see whether it
+                *  references locals or globals.
+                */
+               if (do_typinfer && !in_stv) {
                   /*
-                   * We have found substring trapped variable j, see whether it
-                   *  references locals or globals.
+                   * A substring trapped variable may hold another one,
+                   *  even itself; look one level deep and assume any
+                   *  kind of variable beyond that.
                    */
-                  if (do_typinfer && !in_stv) {
-                     /*
-                      * A substring trapped variable may hold another one,
-                      *  even itself; look one level deep and assume any
-                      *  kind of variable beyond that.
-                      */
-                     in_stv = 1;
-                     stv_stor = compnt_array[str_var].store;
-                     subtypes |= varsubtyp(stv_stor->types[j], NULL);
-                     in_stv = 0;
-                     }
-                  else
-                     subtypes |= HasLcl | HasPrm | HasGlb;
+                  in_stv = 1;
+                  stv_stor = compnt_array[str_var].store;
+                  subtypes |= varsubtyp(stv_stor->types[j], NULL);
+                  in_stv = 0;
                   }
                else
-                  subtypes |= HasGlb;
-               ++n_types;
+                  subtypes |= HasLcl | HasPrm | HasGlb;
                }
+            else
+               subtypes |= HasGlb;
+            ++n_types;
             }
          }
       }
@@ -5274,26 +5499,26 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
    /*
     * global variables, including statics
     */
-   for (i = 0; i < n_gbl; ++i) {
-      if (Vcall(bitset(typ, frst_gbl + i))) {
-         subtypes |= HasGlb;
-         var_indx = i;
-         ++n_types;
-         }
+   for (i = tv_next_bit(typ, frst_gbl, frst_gbl + n_gbl); i >= 0;
+        i = tv_next_bit(typ, frst_gbl + i + 1, frst_gbl + n_gbl)) {
+      i -= frst_gbl;
+      subtypes |= HasGlb;
+      var_indx = i;
+      ++n_types;
       }
 
    /*
     * local variables
     */
-   for (i = 0; i < n_loc; ++i) {
-      if (Vcall(bitset(typ, frst_loc + i))) {
-         if (i < Abs(cur_proc->nargs))
-            subtypes |= HasPrm;
-         else
-            subtypes |= HasLcl;
-         var_indx = n_gbl + i;
-         ++n_types;
-         }
+   for (i = tv_next_bit(typ, frst_loc, frst_loc + n_loc); i >= 0;
+        i = tv_next_bit(typ, frst_loc + i + 1, frst_loc + n_loc)) {
+      i -= frst_loc;
+      if (i < Abs(cur_proc->nargs))
+         subtypes |= HasPrm;
+      else
+         subtypes |= HasLcl;
+      var_indx = n_gbl + i;
+      ++n_types;
       }
 
    if (single != NULL) {
@@ -5314,12 +5539,7 @@ int varsubtyp(typeinfo_t *typ, struct lentry **single)
  */
 static int any_bit(typeinfo_t *typ, int frst, int n)
 {
-   int i;
-
-   for (i = 0; i < n; ++i)
-      if (Vcall(bitset(typ, frst + i)))
-         return 1;
-   return 0;
+   return Vcall(any_bit(typ, frst, n));
 }
 
 /*

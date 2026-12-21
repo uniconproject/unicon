@@ -795,18 +795,24 @@ jobs:
       if: ${{ always() && matrix.cfg.b2 }}
       run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.b2 }}"
 
-  # Both compilers on one runner, built out of tree and tested one after
-  # the other.
+  # Each compiler gets a runner of its own, built out of tree.
   Compiler:
-    runs-on: ubuntu-latest
-    name: iconc and Concurrent iconc
+    runs-on: ${{ matrix.cfg.os }}
+    name: ${{ matrix.cfg.name }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+        # Compiler threads follow interpreter threads unless turned off.
+        # These two jobs must say which compiler they are testing.
+        -  { os: ubuntu-latest, name: 'iconc',            opt: '--disable-iconcurrency --enable-werror --enable-ffi',
+             programs: 'iconc programs', icontests: true }
+        -  { os: ubuntu-latest, name: 'Concurrent iconc', opt: '--enable-iconcurrency --enable-werror --enable-ffi',
+             programs: 'Concurrent iconc programs', icontests: false }
     env:
-      # Compiler threads follow interpreter threads unless turned off.
-      # Both builds must say which compiler they are testing.
       CI_CONFIGS: |
-        iconc|oot|--disable-iconcurrency --enable-werror --enable-ffi
-        Concurrent iconc|oot|--enable-iconcurrency --enable-werror --enable-ffi
+        ${{ matrix.cfg.name }}|oot|${{ matrix.cfg.opt }}
       CI_REPORTS: ci-reports
       # The commit of github.com/proebsting/icon-tests that tests/icon-tests
       # holds the known results for.
@@ -832,47 +838,34 @@ jobs:
       run: |
         sudo apt-get update -q -y
         sudo apt-get install -q -y devscripts equivs
-        sudo mk-build-deps --install debian/control
+        # mk-build-deps leaves its package files in the current directory
+        (cd "$RUNNER_TEMP" && sudo mk-build-deps --install --remove "$GITHUB_WORKSPACE/debian/control")
         # the graphics tests draw in Xvfb; Mesa renders 3D in software
         sudo apt-get install -q -y xvfb libgl1-mesa-dri
 
     - name: Set up the builds
       run: sh config/scripts/ci-build.sh setup
 
-    - name: Configure iconc
-      id: conf1
-      run: sh config/scripts/ci-build.sh configure "iconc"
+    - name: Configure
+      id: conf
+      run: sh config/scripts/ci-build.sh configure "${{ matrix.cfg.name }}"
 
-    - name: Build iconc
-      id: build1
-      if: ${{ !cancelled() && steps.conf1.outcome == 'success' }}
-      run: sh config/scripts/ci-build.sh make "iconc"
-
-    - name: Configure Concurrent iconc
-      id: conf2
-      if: ${{ !cancelled() }}
-      run: sh config/scripts/ci-build.sh configure "Concurrent iconc"
-
-    - name: Build Concurrent iconc
-      id: build2
-      if: ${{ !cancelled() && steps.conf2.outcome == 'success' }}
-      run: sh config/scripts/ci-build.sh make "Concurrent iconc"
+    - name: Build
+      id: build
+      if: ${{ !cancelled() && steps.conf.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "${{ matrix.cfg.name }}"
 
     # Every test is compiled by iconc (unicon -C -fa) instead of the interpreter.
-    - name: Test iconc
-      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
-      run: sh config/scripts/ci-build.sh test "iconc" -C tests Test-uniconc
-
-    - name: Test Concurrent iconc
-      if: ${{ !cancelled() && steps.build2.outcome == 'success' }}
-      run: sh config/scripts/ci-build.sh test "Concurrent iconc" -C tests Test-uniconc
+    - name: Test
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.name }}" -C tests Test-uniconc
 
     # The conformance checks and correctness programs of icon-tests, run
     # by the interpreter and compiled by iconc, against the known results
-    # in tests/icon-tests.
+    # in tests/icon-tests.  The iconc job runs them once.
     - name: Fetch icon-tests
       id: icontests
-      if: ${{ !cancelled() && steps.build1.outcome == 'success' }}
+      if: ${{ !cancelled() && matrix.cfg.icontests && steps.build.outcome == 'success' }}
       run: |
         git clone -q https://github.com/proebsting/icon-tests "$RUNNER_TEMP/icon-tests"
         git -C "$RUNNER_TEMP/icon-tests" checkout -q "$ICON_TESTS_REF"
@@ -880,38 +873,51 @@ jobs:
     - name: icon-tests interpreter
       if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
       run: >-
-        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir iconc)/bin"
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir "${{ matrix.cfg.name }}")/bin"
         -o "$CI_REPORTS/icon-tests interpreter" interp "$RUNNER_TEMP/icon-tests"
 
     - name: icon-tests iconc
       if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
       run: >-
-        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir iconc)/bin"
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir "${{ matrix.cfg.name }}")/bin"
         -o "$CI_REPORTS/icon-tests iconc" iconc "$RUNNER_TEMP/icon-tests"
 
-    - name: Test report iconc
+    - name: Test report
       if: ${{ !cancelled() }}
-      run: sh config/scripts/ci-build.sh report "iconc" Report-uniconc
+      run: sh config/scripts/ci-build.sh report "${{ matrix.cfg.name }}" Report-uniconc
 
-    - name: Test report Concurrent iconc
-      if: ${{ !cancelled() }}
-      run: sh config/scripts/ci-build.sh report "Concurrent iconc" Report-uniconc
+    # Unicon's own programs (the translator, udb, ulsp, ui, ivib, ...)
+    # built by iconc replace the interpreted ones in bin, and the suite
+    # runs again with them.  These steps come after the reports above,
+    # because the suite writes its results in the same places.
+    - name: Build programs with iconc
+      id: progs
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: >-
+        sh config/scripts/ci-build.sh run "${{ matrix.cfg.name }}"
+        sh "$GITHUB_WORKSPACE/config/scripts/ci-iconc-programs.sh" .
+
+    - name: Test programs built with iconc
+      if: ${{ !cancelled() && steps.progs.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.name }}" -C tests Test
+
+    - name: Test report programs built with iconc
+      if: ${{ !cancelled() && steps.progs.outcome == 'success' }}
+      run: >-
+        sh config/scripts/ci-build.sh report "${{ matrix.cfg.name }}" Report
+        "${{ matrix.cfg.programs }}"
 
     - name: Upload test report
       if: always()
       uses: actions/upload-artifact@v6
       with:
-        name: test-report-Compiler
+        name: test-report-Compiler-${{ matrix.cfg.name }}
         path: ci-reports/
         if-no-files-found: warn
 
-    - name: Logs iconc
+    - name: Logs
       if: ${{ always() }}
-      run: sh config/scripts/ci-build.sh logs "iconc"
-
-    - name: Logs Concurrent iconc
-      if: ${{ always() }}
-      run: sh config/scripts/ci-build.sh logs "Concurrent iconc"
+      run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.name }}"
 
 
   Threads:
@@ -948,7 +954,8 @@ jobs:
       run: |
         sudo apt-get update -q -y
         sudo apt-get install -q -y devscripts equivs
-        sudo mk-build-deps --install debian/control
+        # mk-build-deps leaves its package files in the current directory
+        (cd "$RUNNER_TEMP" && sudo mk-build-deps --install --remove "$GITHUB_WORKSPACE/debian/control")
 
     - name: Sanitizer memory layout
       if: contains(matrix.cfg.opt, 'tsan')
@@ -1448,7 +1455,8 @@ jobs:
       run: |
         sudo apt-get update -q -y
         sudo apt-get install -q -y build-essential fakeroot devscripts equivs dh-autoreconf
-        sudo mk-build-deps --install debian/control
+        # mk-build-deps leaves its package files in the current directory
+        (cd "$RUNNER_TEMP" && sudo mk-build-deps --install --remove "$GITHUB_WORKSPACE/debian/control")
         # the graphics tests draw in Xvfb; Mesa renders 3D in software
         sudo apt-get install -q -y xvfb libgl1-mesa-dri
 

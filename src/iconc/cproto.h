@@ -33,7 +33,12 @@ void           callo_add  (char *oper_nm, int ret_flag,
                                struct c_fnc *cont, int need_cont,
                                struct code *arglist, struct code *on_ret);
 struct node      *case_nd    (nodeptr loc_model, nodeptr expr, nodeptr cases);
-int               ccomp      (char *srcname, char *exename);
+int               ccomp      (char **srcnames, int nsrc, char *exename,
+                                 char *objdir);
+void              c_newpart  (void);
+int               iconc_test (int c);
+void              data_def   (char *fmt, ...);
+void              data_end   (void);
 void           cd_add     (struct code *cd);
 struct val_loc   *chk_alc    (struct val_loc *rslt, nodeptr lifetime);
 void           chkinv     (void);

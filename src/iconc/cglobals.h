@@ -44,3 +44,6 @@ Global int opt_hc_opts Init(1); /* mdw: use optimizations with host gcc? */
  */
 Global FILE *codefile   Init(0);        /* C code output - primary file */
 Global FILE *inclfile   Init(0);        /* C code output - include file */
+Global FILE *datafile   Init(0);        /* C data definitions, when split */
+Global int c_split      Init(0);        /* write the C as several files */
+Global char *c_link     Init("static"); /* linkage of generated functions */

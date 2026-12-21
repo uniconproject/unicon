@@ -33,5 +33,20 @@ superpkg.u: $(DATA)/superpkg.icn
 
 pkgsuper pkgimport2: | superpkg.u
 
+# linkmain.icn only links the file that holds main.
+linkmainlib.u: $(DATA)/linkmainlib.icn
+	@$(UCI) -s -u -c $^
+
+linkmain: | linkmainlib.u
+linkmain: export LPATH = $(abspath $(DATA))
+
+# linkrel links data/linkrelsub by a relative directory.  The interpreter
+# finds its ucode from the current directory, which out of tree is not
+# the source directory.
+data/linkrelsub.u: $(DATA)/linkrelsub.icn
+	@mkdir -p data && $(UCI) -s -u -c -o data/linkrelsub $^
+
+linkrel: | data/linkrelsub.u
+
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn

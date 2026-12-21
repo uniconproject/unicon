@@ -565,7 +565,8 @@ deliberate syntax errror
    /*
     * Make sure the version number of the icode matches the interpreter version.
     * The string must equal IVersion or IVersion || "Z".  Icode of the
-    * previous version (IPrevVersion) is also accepted; see version.h.
+    * previous versions (IPrevVersion, IPrevVersion2) is also accepted;
+    * see version.h.
     * One of those versions has to match.  An empty string or a bare "Z"
     * does not.
     */
@@ -575,6 +576,8 @@ deliberate syntax errror
       v += strlen(IVersion);
    else if (strncmp(v, IPrevVersion, strlen(IPrevVersion)) == 0)
       v += strlen(IPrevVersion);
+   else if (strncmp(v, IPrevVersion2, strlen(IPrevVersion2)) == 0)
+      v += strlen(IPrevVersion2);
    else
       v = NULL;
    if (v == NULL || (*v && strcmp(v, "Z"))) {

@@ -1,0 +1,59 @@
+#
+# A method of an object, as in a.n, is a value when it is not invoked:
+# the method itself, which takes the object as its first argument.
+# Invoked, as in a.n(args) and a.n ! L, it is a call on the object.
+#
+class A(x)
+   method n(y)
+      return "n of " || x || " " || image(y)
+   end
+   method own()
+      return self.n
+   end
+end
+
+class B : A()
+end
+
+record R(m)
+
+procedure f(a, b)
+   return image(a) || " / " || image(b)
+end
+
+procedure two(y)
+   return "two " || image(y)
+end
+
+procedure main()
+   local a, b, p, L, r
+   a := A(5)
+   b := B(6)
+   r := R(two)
+
+   write(a.n(1))
+   write(a.n ! [2])
+   write(b.n(3))
+
+   p := a.n
+   write(image(p))
+   write(p(a, 4))
+   write(image(b.n))
+   write(image(a.own()))
+   write(a.own()(b, 5))
+
+   write(*[a.n])
+   write(f(a.n, 7))
+   L := [a.n, b.n]
+   write(image(L[1]), " ", image(L[2]))
+   write(image(\a.n))
+   every p := a.n | b.n do
+      write(p(a, 8))
+
+   write(image(a.x))
+   a.x := 9
+   write(a.n(10))
+   write(r.m(11))
+   p := r.m
+   write(p(12))
+end

@@ -2992,6 +2992,24 @@ EntInterp_sp;
 
             goto C_rtn_term;
 
+         case Op_Vfield:        /* e1.e2 not invoked */
+            PushVal(D_Integer);
+            PushVal(GetWord);
+            Setup_Arg(2);
+
+ExInterp_sp;
+            signal = Ofield(2,rargp);
+            /*
+             * For a method, Ofield() planted the object above it for a
+             *  call.  The value is the method alone: the result goes in
+             *  rargp[0], and the object above it is popped with the rest.
+             */
+            if (field_argp != rargp)
+               rargp[0].dword &= ~F_Method;
+EntInterp_sp;
+
+            goto C_rtn_term;
+
          case Op_Goto:          /* goto */
 
 #ifdef Concurrent

@@ -61,6 +61,14 @@ Test: DoTest
 
 include $(srcdir)/../Makefile.test
 
+# Under iconc, these take paths of iconc that only large programs reach
+# (ICONC_TEST in src/iconc/cmain.c): C split into small parts, frequent
+# collection of type vectors, and type inference given up.
+concord: UC_ENV := ICONC_TEST=s
+btrees: UC_ENV := ICONC_TEST=g
+augment: UC_ENV := ICONC_TEST=sg
+collate: UC_ENV := ICONC_TEST=f
+
 # Default BLKSIZE follows host RAM (src/runtime/init.r); pin it so &collections match stand/gc2.std.
 GC2_BLKSIZE ?= 1000000
 gc2: TEST_ENV := BLKSIZE=$(GC2_BLKSIZE)

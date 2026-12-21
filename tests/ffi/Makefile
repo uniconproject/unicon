@@ -18,8 +18,14 @@ ifeq ($(FFI),foreign function interface)
 TARGETS=$(filter-out ffilib,$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn))))
 
 # ffilibc names glibc's libraries, libc.so.6 and libm.so.6, so it runs
-# on Linux only.
+# on Linux only.  Android reports Linux to uname -s, but its C library
+# is Bionic and those files are not there.  ffibare already calls the
+# C and math libraries by the portable names "c" and "m".
 ifneq ($(TOS),Linux)
+SKIP+=ffilibc
+else ifeq ($(shell uname -o 2>/dev/null),Android)
+SKIP+=ffilibc
+else ifneq ($(ANDROID_ROOT),)
 SKIP+=ffilibc
 endif
 # On Windows, C in $C reaches the runtime only through icall.c's table,

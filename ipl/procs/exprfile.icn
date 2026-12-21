@@ -42,15 +42,15 @@
 #
 ############################################################################
 #
-#  Requires:  system(), pipes, /tmp
+#  Requires:  system(), pipes
 #
 ############################################################################
 #
-#  Links:  io
+#  Links:  io, shquote
 #
 ############################################################################
 
-link io
+link io, shquote
 
 global expr_error
 
@@ -63,7 +63,7 @@ procedure exprfile(exp, links[])	#: pipe for Icon expression
    remove(\name)			# remove former executable
    close(\input)			# and close last pipe
 
-   output := tempfile("expr", ".icn", "/tmp")
+   output := tempfile("expr", ".icn")
 
    image(output) ? {
       ="file("
@@ -78,7 +78,7 @@ procedure exprfile(exp, links[])	#: pipe for Icon expression
 
    close(output)
 
-   if system("icont -o " || name || " -s " || name ||
+   if system("icont -o " || shquote(name) || " -s " || shquote(name) ||
       " >/dev/null 2>/dev/null") ~= 0 then {
           expr_error := 1
           remove(name || ".icn")
@@ -89,7 +89,7 @@ procedure exprfile(exp, links[])	#: pipe for Icon expression
 
    #  Return a pipe for the executable.  Error messages are discarded.
 
-   return input := open(name || " 2>/dev/null", "p")
+   return input := open(shquote(name) || " 2>/dev/null", "p")
    
 end
 

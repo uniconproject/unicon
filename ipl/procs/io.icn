@@ -846,7 +846,8 @@ procedure tempname(			#: get temporary file name
    /prefix := ""
    /suffix := ""
    exists(\path) | 
-       (path :=  getenv("TEMP") | (if exists("/tmp") then "/tmp") | ".")
+       (path := getenv("TEMP" | "TMPDIR") |
+                (if exists("/tmp") then "/tmp") | ".")
 
    if find("MS-DOS"|"MS Windows NT", &features) then
       prefix := path || "\\" || prefix

@@ -43,11 +43,11 @@
 #
 ############################################################################
 #
-#  Links:  iolib, options, io
+#  Links:  iolib, options, io, shquote
 #
 ############################################################################
 
-link iolib, options, io
+link iolib, options, io, shquote
 
 global Host, Editor, Spool, Status, Mail_cmd
 
@@ -199,7 +199,7 @@ procedure pipeto(cmd, art)
   every write(p, !Spool[art])
   if \real_pipes then return close(p) 
   else {
-    cmd ||:= " < " || tfn
+    cmd ||:= " < " || shquote(tfn)
     status := system(cmd)
     remove(tfn)
     return status
@@ -275,7 +275,7 @@ procedure send(what, where)
     else if "MS-DOS" == &features then console := "CON"
     else stop("Please configure `console' in mr.icn.")
   }
-  edstr := (getenv("EDITOR") | Editor) || " " || what || " < " || console
+  edstr := (getenv("EDITOR") | Editor) || " " || shquote(what) || " < " || console
   system(edstr)
   upto('nN', query( "Send to " || where || " y/n? ")) & {
     if upto('yY', query("Save your draft y/n? ")) then 
@@ -292,7 +292,7 @@ procedure send(what, where)
     if find(".", Host) then where ||:= "@" || Host
     else where := Host || "!" || where
   }
-  mailstr := Mail_cmd || " " || where || " < " || what
+  mailstr := Mail_cmd || " " || where || " < " || shquote(what)
   done := system(mailstr)
   remove(what)
   return done

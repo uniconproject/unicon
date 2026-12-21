@@ -12,7 +12,7 @@
 import gui
 $include "guih.icn"
 
-link io, font_dlg
+link io, font_dlg, shquote
 
 global gotoln, projectCreated, projectOpened
 
@@ -488,9 +488,9 @@ $ifdef _UNIX
 
       if find("netscape"|"firefox", \browser) then {
          if f := open("cat " ||
-                      (if \fout then foutname else "") ||
+                      (if \fout then shquote(foutname) else "") ||
                       " "||
-                      (if \fout2 then foutname2 else ""),"p") then {
+                      (if \fout2 then shquote(foutname2) else ""),"p") then {
             line := ""
             while line ||:= read(f)
             map(line) ? {

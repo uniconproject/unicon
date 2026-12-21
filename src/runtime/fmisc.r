@@ -3173,6 +3173,73 @@ function{1} mutex(x, y)
      }
 end
 
+/*
+ * Android's C library blocks in pthread_cond_wait() when the calling thread
+ * does not hold the mutex, where other C libraries return an error.  There
+ * each thread keeps the ids of the mutexes it took with lock() and
+ * trylock(), one entry per acquisition, so that wait() can report the
+ * misuse as error 186.  Elsewhere these functions do nothing.
+ */
+#host #ifdef __ANDROID__
+#define HeldSmall 16
+static __thread word held_small[HeldSmall];
+static __thread word *held_mtx;
+static __thread int nheld_mtx, maxheld_mtx;
+#host #endif                            /* __ANDROID__ */
+
+void mutex_taken(word mtx)
+{
+#host #ifdef __ANDROID__
+   if (!is_concurrent)
+      return;
+   if (held_mtx == NULL) {
+      held_mtx = held_small;
+      maxheld_mtx = HeldSmall;
+      }
+   if (nheld_mtx == maxheld_mtx) {
+      word *p = malloc(2 * maxheld_mtx * sizeof(word));
+      if (p == NULL)
+         syserr("lock(): out of memory");
+      memcpy(p, held_mtx, nheld_mtx * sizeof(word));
+      if (held_mtx != held_small)
+         free(held_mtx);
+      held_mtx = p;
+      maxheld_mtx *= 2;
+      }
+   held_mtx[nheld_mtx++] = mtx;
+#host #endif                            /* __ANDROID__ */
+}
+
+void mutex_released(word mtx)
+{
+#host #ifdef __ANDROID__
+   int i;
+   for (i = nheld_mtx - 1; i >= 0; i--)
+      if (held_mtx[i] == mtx) {
+         held_mtx[i] = held_mtx[--nheld_mtx];
+         break;
+         }
+   if (nheld_mtx == 0 && held_mtx != NULL && held_mtx != held_small) {
+      free(held_mtx);
+      held_mtx = held_small;
+      maxheld_mtx = HeldSmall;
+      }
+#host #endif                            /* __ANDROID__ */
+}
+
+int mutex_held(word mtx)
+{
+#host #ifdef __ANDROID__
+   int i;
+   for (i = 0; i < nheld_mtx; i++)
+      if (held_mtx[i] == mtx)
+         return 1;
+   return 0;
+#host #else                             /* __ANDROID__ */
+   return 1;
+#host #endif                            /* __ANDROID__ */
+}
+
 "lock(x) - lock mutex x"
 
 function{1} lock(x)
@@ -3188,6 +3255,7 @@ function{1} lock(x)
        */
 
       MUTEX_LOCKID_CONTROLLED(x1);
+      mutex_taken(x1);
       return C_integer x;
       }
    }
@@ -3199,7 +3267,10 @@ function{1} lock(x)
          inline {
             struct b_mask *bp = BlkMask(x);
             if (bp->shared){
-               MUTEX_LOCKBLK_CONTROLLED_NOCHK(bp, "lock(struct)");
+               /* a collection may move the block while this thread waits */
+               word mtx = bp->mutexid;
+               MUTEX_LOCKID_CONTROLLED(mtx);
+               mutex_taken(mtx);
                return x;
                }
             runerr(180, x);
@@ -3214,6 +3285,7 @@ function{1} lock(x)
              */
             TURN_ON_CONCURRENT();
             MUTEX_LOCKID_CONTROLLED(BlkD(x, File)->mutexid);
+            mutex_taken(BlkD(x, File)->mutexid);
             return x;
             }
          }
@@ -3232,7 +3304,10 @@ function{0,1} trylock(x)
          word x1;
          GETMUTEXID(x, x1);
          MUTEX_TRYLOCKID(x1, rv);
-         if (rv == 0) return C_integer x;
+         if (rv == 0) {
+            mutex_taken(x1);
+            return C_integer x;
+            }
          fail;
          }
       }
@@ -3246,7 +3321,10 @@ function{0,1} trylock(x)
             if (bp->shared){
                int rv = 0;
                MUTEX_TRYLOCKBLK(bp, rv, "trylock(structure) function");
-               if (rv == 0) return x;
+               if (rv == 0) {
+                  mutex_taken(bp->mutexid);
+                  return x;
+                  }
                fail;
                }
             runerr(180, x);
@@ -3257,7 +3335,10 @@ function{0,1} trylock(x)
             int rv;
             TURN_ON_CONCURRENT();       /* see lock() */
             MUTEX_TRYLOCKID(BlkD(x, File)->mutexid, rv);
-            if (rv == 0) return x;
+            if (rv == 0) {
+               mutex_taken(BlkD(x, File)->mutexid);
+               return x;
+               }
             fail;
             }
          }
@@ -3273,9 +3354,13 @@ end
  */
 int unlock_mutexid(word mtx)
 {
+   int rv;
    if (!is_concurrent)
       return 0;
-   return pthread_mutex_unlock(MUTEXID(mtx));
+   rv = pthread_mutex_unlock(MUTEXID(mtx));
+   if (rv == 0)
+      mutex_released(mtx);
+   return rv;
 }
 
 #begdef UnlockOrFail(mtx, errexpr)

@@ -1701,6 +1701,16 @@ function{0,1} wait(pid, options)
 
          {
          int rv;
+#host #ifdef __ANDROID__
+         /*
+          * Android's pthread_cond_wait() blocks when the thread does not
+          * hold the mutex.
+          */
+         if (!mutex_held(condvarsmtxs[x])) {
+            irunerr(186, pid);
+            errorfail;
+            }
+#host #endif                            /* __ANDROID__ */
          DEC_NARTHREADS;
          rv = pthread_cond_wait(condvars[x], MUTEXID(condvarsmtxs[x]));
          INC_NARTHREADS_CONTROLLED;
@@ -3227,16 +3237,16 @@ function{0,1} getpw(u)
       }
       null: {
          body {
-#if NT
+#if NT || !defined(HAVE_GETPWENT)
             fail;
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_GETPWENT */
             if ((pw = getpwent()) == NULL)
                fail;
 
             if (make_pwd(pw, &result) == 0)
                syserr("failed to create posix record constructor");
             return result;
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_GETPWENT */
          }
       }
       default: {
@@ -3300,9 +3310,9 @@ function{0,1} getgr(g)
       }
    null: {
          body {
-#if NT
+#if NT || !defined(HAVE_GETGRENT)
             fail;
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_GETGRENT */
 #ifdef HAVE_GETGRENT_R
             /* success with no entry means there is none */
             if (getgrent_r( &grbuf, buf, 4096, &gr) != 0 || gr == NULL)
@@ -3321,7 +3331,7 @@ function{0,1} getgr(g)
             if (make_group(gr, &result) == 0)
                syserr("failed to create posix record constructor");
             return result;
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_GETGRENT */
          }
       }
    default: {
@@ -3466,7 +3476,12 @@ function{0,1} getserv(s, proto)
                if (!cnv:C_string(proto, p))
                   runerr(103, proto);
 
-            if (p && !getprotobyname(p))
+            /*
+             * tcp and udp are always valid, also where getprotobyname()
+             * has no protocol database, as on Android.
+             */
+            if (p && strcmp(p, "tcp") != 0 && strcmp(p, "udp") != 0 &&
+                !getprotobyname(p))
                runerr(1047, proto);
             if ((serv = getservbyname(name, p)) == NULL) {
 #if NT
@@ -3492,7 +3507,8 @@ function{0,1} getserv(s, proto)
                if (!cnv:C_string(proto, p))
                   runerr(103, proto);
 
-            if (p && !getprotobyname(p))
+            if (p && strcmp(p, "tcp") != 0 && strcmp(p, "udp") != 0 &&
+                !getprotobyname(p))
                runerr(1047, proto);
             real_port = htons((unsigned short)port);
             if ((serv = getservbyport((int)real_port, p)) == NULL) {
@@ -3532,63 +3548,63 @@ end
 
 "setpwent() - reset the password file."
 
-#if NT
+#if NT || !defined(HAVE_SETPWENT)
 function{0} setpwent()
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_SETPWENT */
 function{0,1} setpwent()
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_SETPWENT */
    abstract {
       return null
       }
    body {
-#if NT
+#if NT || !defined(HAVE_SETPWENT)
       fail;
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_SETPWENT */
       setpwent();
       return nulldesc;
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_SETPWENT */
    }
 end
 
 "setgrent() - reset the group file."
 
-#if NT
+#if NT || !defined(HAVE_SETGRENT)
 function{0} setgrent()
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_SETGRENT */
 function{0,1} setgrent()
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_SETGRENT */
    abstract {
       return null
       }
    body {
-#if NT
+#if NT || !defined(HAVE_SETGRENT)
       fail;
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_SETGRENT */
       setgrent();
       return nulldesc;
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_SETGRENT */
    }
 end
 
 "sethostent() - reset host processing."
 
-#if NT
+#if NT || !defined(HAVE_SETHOSTENT)
 function{0} sethostent(so)
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_SETHOSTENT */
 function{0,1} sethostent(so)
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_SETHOSTENT */
    if !def:C_integer(so, 1) then
       runerr(101, so)
    abstract {
       return null
       }
    body {
-#if NT
+#if NT || !defined(HAVE_SETHOSTENT)
       fail;
-#else                                   /* NT */
+#else                                   /* NT || !HAVE_SETHOSTENT */
       sethostent(so);
       return nulldesc;
-#endif                                  /* NT */
+#endif                                  /* NT || !HAVE_SETHOSTENT */
       }
 end
 

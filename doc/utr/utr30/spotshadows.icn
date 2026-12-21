@@ -1,0 +1,20 @@
+# Shadows from the sun and from a spot above the scene.
+procedure main(args)
+   local w
+   w := open("spotshadows", "gl", "size=480,270", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 3, 7, 0, 0.3, 0)
+   WAttrib(w, "light0=on, diffuse dark gray; position -1,1.5,1")
+   WAttrib(w, "light1=on, diffuse white; ambient black; point 1,4,0; " ||
+              "spot -0.3,-1,0; cutoff 35; attenuation 1,0.05,0")
+   Skybox(w, "dark slate blue")
+   Shadows(w, , , [0, 1])
+   Fg(w, "diffuse light gray")
+   FillPolygon(w, -6, -1, 5, 6, -1, 5, 6, -1, -6, -6, -1, -6)
+   Fg(w, "diffuse red"); DrawSphere(w, -1.2, 0, 0, 0.8)
+   Fg(w, "diffuse light blue"); DrawCube(w, 1.4, -0.4, 0.5, 1.2)
+   Fg(w, "diffuse yellow"); DrawTorus(w, 0, 0.6, -1.5, 0.2, 0.7)
+   Refresh(w)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

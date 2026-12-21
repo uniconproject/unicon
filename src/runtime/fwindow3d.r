@@ -1681,13 +1681,16 @@ function{1} Skybox(argv[argc])
 end
 
 /*
- * Shadows(w, amount, size, light) - cast shadows from a light.  Where the
+ * Shadows(w, amount, size, light) - cast shadows from lights.  Where a
  * light is blocked, amount of its light is taken away (default 0.7; 0
  * turns shadows off).  A null size casts shadows from all that is drawn;
  * a size casts them within that distance of the point the eye looks at.
- * A null light is the first light that is on.
+ * light is a light number or a list of up to four; a null light is the
+ * first light that is on and casts shadows, a directional light or a
+ * spot.  A field that is not valid is a run-time error at the next
+ * redraw.
  */
-"Shadows(w, amount, size, light) - cast shadows from a light"
+"Shadows(w, amount, size, light) - cast shadows from lights"
 
 function{1} Shadows(argv[argc])
    abstract{ return record }

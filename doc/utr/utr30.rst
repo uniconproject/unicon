@@ -72,7 +72,8 @@ record changes the next redraw.
   image file or texture, behind the scene
   (:ref:`section 7.11 <sec-skybox>`).
 - ``Shadows(W, amount, size, light)``, record ``gl_shadows``:
-  shadows cast by one light (:ref:`section 7.12 <sec-shadows>`).
+  shadows cast by a light, or by up to four when ``light`` is a
+  list of light numbers (:ref:`section 7.12 <sec-shadows>`).
 - ``DrawModel(W, x, y, z, model, animation)``, record
   ``gl_model``: an animated model from a DirectX ``.x`` file,
   whose fields select the animation and its frame, speed,
@@ -1191,11 +1192,11 @@ they cast shadows. ``Shadows()`` turns them on:
 
    Shadows(W, amount, size, light)   # record gl_shadows
 
-Where something lies between a point and the light, ``amount``
-of that light's diffuse and specular light is taken away there;
-its ambient light, and the other lights, stay. The record has the
-fields ``amount``, ``size`` and ``light``, and null fields take
-the defaults:
+Where something lies between a point and a light that casts
+shadows, ``amount`` of that light's diffuse and specular light is
+taken away there; its ambient light, and the other lights, stay.
+The record has the fields ``amount``, ``size`` and ``light``, and
+null fields take the defaults:
 
 ==========  ===========  ========================================
 field       default      what it is
@@ -1204,8 +1205,14 @@ field       default      what it is
                          ambient light left
 ``size``    (all)        shadows are cast within this distance
                          of the point the eye looks at
-``light``   (first on)   the light, 0 to 7, that casts them
+``light``   (first on)   the light, 0 to 7, that casts them, or a
+                         list of up to four of them
 ==========  ===========  ========================================
+
+Directional lights and spots cast shadows; point lights that are
+not spots cast none. With a null ``light``, the first light that
+is on and casts shadows does. A light of the list that is off, or
+is a point light, casts none, and one given twice counts once.
 
 Shadows apply to the whole scene, wherever the record is in the
 list, and the last ``Shadows()`` in the list counts. Everything
@@ -1223,8 +1230,16 @@ shadows off. Picking ignores them.
    s.amount := 0                     # night falls
 
 ``Shadows()`` fails on an ``amount`` that is not from 0 to 1, a
-``size`` that is not positive, or a light that is not from 0 to
-7.
+``size`` that is not positive, a light that is not from 0 to 7,
+or a list that is empty or has more than four lights, and on a
+value of another type for any of these. A field
+that holds such a value at a redraw is a run-time error at the
+next ``Refresh()``: 205, or 102 for an ``amount`` or ``size``
+that is not a number and 101 for a light that is not an integer.
+
+::
+
+   Shadows(W, , , [0, 2])            # from light0 and light2
 
 The program below lights a small scene from the upper left,
 under a sky, and turns shadows on. With ``turn`` as its second
@@ -1238,20 +1253,39 @@ shadows paler by changing a field of the record.
 
    The scene, left, and turned with the amount at 0.4, right.
 
-Lights in Unicon are directional, so the shadows are those of
-the sun: the backend makes a shadow map, a 2048 by 2048 depth
-texture, from an orthographic view along the light. Before the
-frame is drawn, the display list is walked once more, as seen
-from the light, drawing only depths into the map; the frame then
-looks up, at every pixel, whether the map holds something nearer
-the light, over the 3 by 3 texels around it for softer edges. The
-light's view is a box around everything the last redraw drew,
-with a little room for what moves, or around the point the eye
-looks at if ``size`` is given. A large scene, such as a wide
+The program below casts shadows from a dim directional light and
+from a white spot above the scene.
+
+.. literalinclude:: utr30/spotshadows.icn
+   :language: unicon
+
+.. figure:: utr30/spotshadows.png
+
+   Shadows from a spot, in its pool of light, and from a directional
+   light.
+
+For each light that casts shadows, the backend makes a shadow
+map, a 2048 by 2048 depth texture. A directional light's
+shadows are those of the sun, so its map is made from an
+orthographic view along the light; a spot's map is made in
+perspective from where the spot is, along its direction, a
+little wider than its cone. Before the frame is drawn, the
+display list is walked once more for each map, as seen from its
+light, drawing only depths into the map; the frame then looks
+up, at every pixel and for each of those lights, whether the map
+holds something nearer the light, over the 3 by 3 texels around
+it for softer edges. The lights' views take in a box around
+everything the last redraw drew, kept in scene coordinates so
+that moving the eye does not change it, with a little room for
+what moves, or around the point the eye looks at if ``size`` is
+given; a spot's takes in the part of that box in front of it.
+Each light that casts shadows adds a walk of the display list
+to every redraw. A large scene, such as a wide
 ground, spreads the map thin, so a ``size`` near the action gives
-sharper shadows. The first redraw that finds a ``Shadows()``, or
-one whose fields changed, is drawn twice, the second time with
-a map made for what the first found.
+sharper shadows. A redraw is drawn twice when it is the first to
+find a ``Shadows()``, when the fields changed, or when it draws
+outside what the maps took in; the second time, with maps made
+for what the first found.
 
 .. _sec-models:
 
@@ -1687,7 +1721,7 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Fifteen tests are new:
+drawing by the pixels it reads back. Sixteen tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1744,6 +1778,14 @@ drawing by the pixels it reads back. Fifteen tests are new:
   darkens it less, that ``size`` and ``light`` 0 still cast it,
   that light1, which is off, ``amount`` 0 and taking the record
   away cast none, and the values that are refused.
+- ``shadowlights`` puts a red sphere in front of a white wall,
+  lit by two lights from either side, and counts the pixels
+  across the window that shadows darken on each side of the
+  sphere. It checks that the first light, one light, and a list
+  of two each darken the side they should, that a light given
+  twice counts once, that a light that is off casts none, that a
+  spot casts a shadow and is the first that can by default, that
+  a point light casts none, and the lists that are refused.
 - ``model`` writes a small ``.x`` model, an arm of two bones
   with two animations, and draws it with ``DrawModel()``. It
   compares a grid of mean colors of several poses, set by
@@ -1899,10 +1941,10 @@ and give a wider glow. Particles
 collisions with the ground; at very large counts,
 moving them in a compute shader (OpenGL 4.3) would take the
 bookkeeping off the CPU. Shadows
-(:ref:`section 7.12 <sec-shadows>`) come from one light with one
-map; cascades of maps would keep them sharp from near to far,
-and positional lights, if Unicon gains them, would need maps of
-their own.
+(:ref:`section 7.12 <sec-shadows>`) come from up to four lights
+with one map each; cascades of maps would keep them sharp from
+near to far, and point lights would need a cube of six maps
+each.
 
 **Models.** ``DrawModel()`` (:ref:`section 7.13 <sec-models>`)
 plays one animation at a time and blends only from one to the

@@ -2365,29 +2365,54 @@ int applyeffect(wbp w, struct b_record *rp)
 
 /*
  * applyshadows(w, rp) - cast shadows as a Shadows() record says, from
- * here on in the redraw.  Null fields take the defaults.  Fails if a
- * field is not valid.
+ * here on in the redraw.  Null fields take the defaults.  The light is a
+ * light number or a list of up to U3D_MAXSHADOWS of them; one given
+ * twice counts once.  Returns RunError, with the error noted, if a field
+ * is not valid.
  */
 int applyshadows(wbp w, struct b_record *rp)
 {
    tended struct b_record *r = rp;
-   tended struct descrip d;
+   tended struct descrip d, e;
    struct u3d_shadowparams sh;
    C_integer n;
+   word i, size = 1;
+   int k;
 
+   memset(&sh, 0, sizeof(sh));
    sh.amount = 0.7;
-   sh.size = 0.0;
-   sh.light = -1;
-   if (pfield(&r->fields[2], &sh.amount, 0.0) == Failed || sh.amount > 1.0)
-      return Failed;
+   if (pfield(&r->fields[2], &sh.amount, 0.0) != Succeeded)
+      return RunError;
+   if (sh.amount > 1.0)
+      ReturnErrVal(205, r->fields[2], RunError);
    d = r->fields[3];
-   if (!is:null(d) && (!cnv:C_double(d, sh.size) || sh.size <= 0.0))
-      return Failed;
+   if (!is:null(d)) {
+      if (!cnv:C_double(d, sh.size))
+         ReturnErrVal(102, d, RunError);
+      if (sh.size <= 0.0)
+         ReturnErrVal(205, d, RunError);
+      }
    d = r->fields[4];
    if (!is:null(d)) {
-      if (!cnv:C_integer(d, n) || n < 0 || n > 7)
-         return Failed;
-      sh.light = n;
+      if (is:list(d)) {
+         size = BlkD(d, List)->size;
+         if (size < 1 || size > U3D_MAXSHADOWS)
+            ReturnErrVal(205, d, RunError);
+         }
+      for (i = 0; i < size; i++) {
+         if (is:list(d))
+            c_traverse(BlkD(d, List), &e, (int)i);
+         else
+            e = d;
+         if (!cnv:C_integer(e, n))
+            ReturnErrVal(101, e, RunError);
+         if (n < 0 || n > 7)
+            ReturnErrVal(205, e, RunError);
+         for (k = 0; k < sh.nlights && sh.light[k] != n; k++)
+            ;
+         if (k == sh.nlights)
+            sh.light[sh.nlights++] = n;
+         }
       }
    u3d_shadows(&sh);
    return Succeeded;

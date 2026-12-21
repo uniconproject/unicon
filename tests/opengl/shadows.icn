@@ -1,6 +1,7 @@
 #
 # Shadows (Shadows), checked by the darkest gray on a white floor under a
-# red sphere, seen from above.
+# red sphere, seen from above.  A field that is not valid is a run-time
+# error at the next redraw.
 #
 procedure main()
    local w, canvas, s, lit, full, half
@@ -53,6 +54,23 @@ procedure main()
    Shadows(w)
    result("after", create darkest(w) < lit / 2)
 
+   # and before what it shadows, when the frame is drawn only once
+   EraseArea(w)
+   Shadows(w)
+   Fg(w, "diffuse white")
+   FillPolygon(w, -5, 0, 5, 5, 0, 5, 5, 0, -5, -5, 0, -5)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 1.5, 0, 0.5)
+   result("before", create darkest(w) < lit / 2)
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   s := Shadows(w)
+   every bad(w, s, "amount", "x" | -1 | 2)
+   every bad(w, s, "size", "x" | 0)
+   every bad(w, s, "light", "x" | 8)
+   EraseArea(w)
+
    write(if Shadows(w, -1 | 2) then "bad amount drawn"
          else "bad amount fails")
    write(if Shadows(w, , 0) then "size 0 drawn" else "size 0 fails")
@@ -76,4 +94,34 @@ end
 
 procedure result(what, c)
    write(what, ": ", if @c then "ok" else "wrong")
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
 end

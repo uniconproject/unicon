@@ -124,11 +124,14 @@ struct u3d_skyparams {
    };
 
 /* the fields of a Shadows() record, with defaults filled in */
+#define U3D_MAXSHADOWS  4               /* lights that cast them at once */
 struct u3d_shadowparams {
    double amount;                       /* of the light taken away; 0: off */
    double size;                         /* radius around where the eye
                                            looks, or 0: all that is drawn */
-   int light;                           /* the light, or -1: the first on */
+   int nlights;                         /* how many lights, or 0: the first
+                                           on that casts shadows */
+   int light[U3D_MAXSHADOWS];           /* the lights, in order */
    };
 
 /* aliases for better comprehension */

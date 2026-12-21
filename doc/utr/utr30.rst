@@ -86,6 +86,12 @@ Two window attributes change:
 - ``fullscreen``, new, is ``on`` or ``off`` and makes a 2D or 3D
   window fill the screen (:ref:`section 10 <sec-fullscreen>`).
 
+Textures keep the alpha of PNG files and the transparent pixels
+of image strings and GIF files, and draws that are see-through,
+by the alpha of their color or of their texture, are drawn after
+all others, the farthest first
+(:ref:`section 7.14 <sec-seethrough>`).
+
 A 3D window needs an OpenGL 3.3 core profile; where there is
 none, ``open()`` fails (:ref:`section 4 <sec-use>`). In the
 ``graphics3d`` package of ``uni/3d``,
@@ -472,12 +478,20 @@ the window's gamma correction exactly as before.
 7.3 Textures
 ------------
 
-``Texture()`` uploads the image as an RGB texture at its own
+``Texture()`` uploads the image as an RGBA texture at its own
 size, also when its sides are not powers of two, which earlier
 releases scaled down to the next smaller power of two. Textures
 repeat, are
 magnified with the nearest texel as before, and are minified
 through mipmaps that are built when the image is uploaded.
+
+A texture has the alpha of its image. A PNG file gives the alpha
+of its alpha channel or its ``tRNS`` chunk. The transparent
+pixels of an image string, and the transparent color of a GIF
+file, have the window's background color and alpha 0. Other
+image files, and the contents of windows, are opaque. Drawing on
+a texture with the 2D functions changes its colors and leaves
+its alpha as it was.
 
 The ``texmode`` attribute chooses how the texture combines with
 the lit color ``c`` from :ref:`section 7.2 <sec-lighting>`:
@@ -490,11 +504,14 @@ the lit color ``c`` from :ref:`section 7.2 <sec-lighting>`:
    * - ``off``
      - ``c``
    * - ``on``
-     - the texture color, with the alpha of ``c``
+     - the texture color
    * - ``modulate``
      - ``c`` times the texture color
    * - ``blend``
      - ``c`` times (1 minus the texture color)
+
+With a texture, the alpha is that of ``c`` times that of the
+texture.
 
 ``blend`` matches ``GL_BLEND`` of OpenGL 1.x with the texture
 environment color left at black, as earlier releases left it.
@@ -1329,6 +1346,53 @@ together take about 100 milliseconds a frame to pose in Unicon
 and 5 to 8 to pose and draw this way, with Mesa's software
 renderer on one core.
 
+.. _sec-seethrough:
+
+7.14 See-through draws
+----------------------
+
+A draw is see-through when the diffuse color of its material has
+an alpha less than 1, or when it is textured and its texture has
+a pixel whose alpha is less than 1. Such a draw blends with what
+is behind it, so what is behind must be drawn first, whatever
+order the display list gives.
+
+In a redraw, see-through draws are held back until everything
+else in the display list has been drawn, and are then drawn
+from the farthest to the nearest, by the eye depth of the middle
+of the box around what each draws. Draws at the same depth keep
+the order of the list. They do not write the depth buffer, so
+that one never hides another, while the depths of the opaque
+draws still hide them. Particles come after them, and effects
+after both. A see-through draw is one primitive: a shape, the
+polygons or lines of one call, or the triangles of one material
+of a model. Its own triangles are drawn in their own order, so a
+closed see-through shape may show its far side over its near
+side in places. 3D text is drawn where it comes in the list.
+
+::
+
+   Fg(W, "diffuse 0,0,65535,32768")        # half see-through blue
+   DrawSphere(W, 0, 0, -4, 1)              # drawn after the cube
+   Fg(W, "diffuse red")
+   DrawCube(W, 0, 0, -8, 2)
+
+See-through draws are drawn where they come in the list when the
+display list is walked for picking or for a shadow map, so they
+are picked and cast shadows as opaque ones do. A draw outside a
+redraw, in a window with ``buffer=off``, is drawn at once.
+
+In the program below, two see-through spheres stand in front
+of a red cube, and a fence is a texture whose gaps are
+transparent pixels of an image string.
+
+.. literalinclude:: utr30/seethru.icn
+   :language: unicon
+
+.. figure:: utr30/seethru.png
+
+   See-through spheres and a fence with transparent gaps.
+
 .. _sec-contexts:
 
 8. Contexts per window system
@@ -1501,7 +1565,13 @@ matter to programs.
   its own plane.
 - **Textures.** Images that are not powers of two keep their
   full size, and minified textures are filtered through
-  mipmaps instead of taking the nearest texel.
+  mipmaps instead of taking the nearest texel. The alpha of a
+  PNG file, and the transparent pixels of an image string or a
+  GIF file, make a texture see-through where earlier releases
+  drew them opaque, in the background color.
+- **See-through draws** come after all others, the farthest
+  first (:ref:`section 7.14 <sec-seethrough>`); earlier releases
+  drew them in the order of the display list.
 - **Wide lines** are rectangles with square ends, as wide as
   ``linewidth`` says on every platform, where OpenGL's own were
   limited to the widths its driver offered
@@ -1536,7 +1606,7 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Thirteen tests are new:
+drawing by the pixels it reads back. Fourteen tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1628,6 +1698,14 @@ drawing by the pixels it reads back. Thirteen tests are new:
   textured polygon after a sphere that has no texture, the alpha
   of an ``r,g,b,a`` color with ``rgbmode=24``, and colors given
   to ``open()`` in two windows.
+- ``seethru`` draws see-through squares in front of opaque ones
+  and reads the pixels between them. It checks that a
+  see-through square shows an opaque one behind it that comes
+  later in the list, that of two see-through squares the nearer
+  is over the farther, that the clear half of a PNG texture and
+  the transparent pixel of an image string show what is behind,
+  that an opaque texture hides it, and that a see-through sphere
+  still casts a shadow.
 
 12.2 What has been checked where
 --------------------------------

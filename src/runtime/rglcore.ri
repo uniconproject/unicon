@@ -410,12 +410,13 @@ static char *u3db_fragmentshader[] = {
    "      a *= texture(u_texture, v_texcoord).r;\n",
    "      if (a < 0.02) discard;\n",
    "      }\n",
-   "   else if (u_texenv == 1)\n",
-   "      c = texture(u_texture, v_texcoord).rgb;\n",
-   "   else if (u_texenv == 2)\n",
-   "      c *= texture(u_texture, v_texcoord).rgb;\n",
-   "   else if (u_texenv == 3)\n",
-   "      c *= 1.0 - texture(u_texture, v_texcoord).rgb;\n",
+   "   else if (u_texenv != 0) {\n",     /* the texture's alpha counts */
+   "      vec4 t = texture(u_texture, v_texcoord);\n",
+   "      if (u_texenv == 1) c = t.rgb;\n",
+   "      else if (u_texenv == 2) c *= t.rgb;\n",
+   "      else c *= 1.0 - t.rgb;\n",
+   "      a *= t.a;\n",
+   "      }\n",
    "   if (u_fog != 0) {\n",               /* linear in the eye's depth */
    "      float f = (u_fogrange.y - abs(v_eye.z)) /\n",
    "                (u_fogrange.y - u_fogrange.x);\n",
@@ -820,6 +821,9 @@ static void u3db_vertices(GLuint vbo)
 /* a complete texture for a sampler that this draw does not use */
 static unsigned int u3db_blank(struct u3db_context *b);
 
+/* whether a texture has pixels that are not opaque */
+static void u3db_markseethru(unsigned int name, int on);
+
 /* of the current context, which each thread has its own of (u3d_cur) */
 #ifdef Concurrent
 #host #ifndef __HAIKU__
@@ -1065,6 +1069,7 @@ void u3db_freemesh(struct u3d_mesh *m)
 
 void u3db_freetexture(unsigned int name)
 {
+   u3db_markseethru(name, 0);
    if (name != 0 && u3db_shared())
       glDeleteTextures(1, &name);
 }
@@ -1089,6 +1094,12 @@ void u3db_viewport(int width, int height)
 void u3db_clear(void)
 {
    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+/* whether draws from now on write the depth buffer */
+void u3db_depthwrite(int on)
+{
+   glDepthMask(on ? GL_TRUE : GL_FALSE);
 }
 
 /*
@@ -1658,17 +1669,85 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
 }
 
 /*
+ * Textures that have pixels with some transparency, by OpenGL name, in a
+ * small table that grows as needed.  Draws with them are see-through.
+ */
+static unsigned int *u3db_seethru;
+static int u3db_nseethru, u3db_maxseethru;
+#ifdef Concurrent
+static pthread_mutex_t u3db_seethrumtx = PTHREAD_MUTEX_INITIALIZER;
+#endif                                  /* Concurrent */
+
+static void u3db_markseethru(unsigned int name, int on)
+{
+   int i;
+
+   if (name == 0)
+      return;
+#ifdef Concurrent
+   pthread_mutex_lock(&u3db_seethrumtx);
+#endif                                  /* Concurrent */
+   for (i = 0; i < u3db_nseethru && u3db_seethru[i] != name; i++)
+      ;
+   if (!on && i < u3db_nseethru)
+      u3db_seethru[i] = u3db_seethru[--u3db_nseethru];
+   else if (on && i == u3db_nseethru) {
+      if (u3db_nseethru == u3db_maxseethru) {
+         int max = u3db_maxseethru ? 2 * u3db_maxseethru : 16;
+         unsigned int *p = realloc(u3db_seethru, max * sizeof(unsigned int));
+         if (p != NULL) {
+            u3db_seethru = p;
+            u3db_maxseethru = max;
+            }
+         }
+      if (u3db_nseethru < u3db_maxseethru)
+         u3db_seethru[u3db_nseethru++] = name;
+      }
+#ifdef Concurrent
+   pthread_mutex_unlock(&u3db_seethrumtx);
+#endif                                  /* Concurrent */
+}
+
+/*
+ * u3db_seethrough(name) - whether texture name has pixels that are not
+ * opaque.
+ */
+int u3db_seethrough(unsigned int name)
+{
+   int i, rv = 0;
+
+   if (name == 0)
+      return 0;
+#ifdef Concurrent
+   pthread_mutex_lock(&u3db_seethrumtx);
+#endif                                  /* Concurrent */
+   for (i = 0; i < u3db_nseethru; i++)
+      if (u3db_seethru[i] == name) {
+         rv = 1;
+         break;
+         }
+#ifdef Concurrent
+   pthread_mutex_unlock(&u3db_seethrumtx);
+#endif                                  /* Concurrent */
+   return rv;
+}
+
+/*
  * u3db_teximage() - set (or, if update is nonzero, replace) the image of
- * the texture that is bound, from packed RGB bytes.  Any size will do.
+ * the texture that is bound, from packed RGB bytes and, unless alpha is
+ * NULL, one byte of alpha for each pixel.  Any size will do.
  *
  * Stored as RGBA.  The macOS OpenGL driver will not hand a 3-channel
  * texture to a float sampler: it logs that the texture on unit 0 is
  * unloadable and draws black in its place.
  */
-void u3db_teximage(int width, int height, unsigned char *rgb, int update)
+void u3db_teximage(int width, int height, unsigned char *rgb,
+                   unsigned char *alpha, int update)
 {
    unsigned char *rgba;
    size_t i, n;
+   GLint name = 0;
+   int seethru = 0;
 
    if (width < 1 || height < 1)
       return;
@@ -1680,8 +1759,12 @@ void u3db_teximage(int width, int height, unsigned char *rgb, int update)
       rgba[i * 4] = rgb[i * 3];
       rgba[i * 4 + 1] = rgb[i * 3 + 1];
       rgba[i * 4 + 2] = rgb[i * 3 + 2];
-      rgba[i * 4 + 3] = 255;
+      rgba[i * 4 + 3] = (alpha != NULL) ? alpha[i] : 255;
+      if (rgba[i * 4 + 3] != 255)
+         seethru = 1;
       }
+   glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
+   u3db_markseethru((unsigned int)name, seethru);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
    if (update)
       glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA,
@@ -1735,6 +1818,7 @@ unsigned int u3db_glyphtexture(unsigned int name, int width, int height,
       glGenTextures(1, &name);
    glBindTexture(GL_TEXTURE_2D, name);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+   u3db_markseethru(name, 0);
    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED,
                 GL_UNSIGNED_BYTE, a);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);

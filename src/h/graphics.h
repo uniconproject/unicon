@@ -357,6 +357,7 @@ struct palentry {                       /* entry for one palette member */
  */
 #define UCOLOR_RGB   1
 #define UCOLOR_BGR   2
+#define UCOLOR_RGBA  3                  /* RGB, and alpha if the file has it */
 
 struct imgdata {                        /* image loaded from a file */
    int width, height;                   /* image dimensions */
@@ -408,6 +409,8 @@ typedef struct _wtexture {
 
 #if HAVE_LIBGL
    GLubyte *tex;
+   int alpha;                           /* tex has an alpha byte for each
+                                           pixel after its RGB ones */
    GLuint texName;                      /* GL texture name*/
 #endif
 

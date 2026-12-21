@@ -2,11 +2,12 @@
  *  File: ropengl.ri
  *     3D facilities OpenGL support routines
  */
-int alcinstalltex(int k, wdp wd, GLubyte *tex, int width, int height);
+int alcinstalltex(int k, wdp wd, GLubyte *tex, int width, int height,
+                 int alpha);
 int bltex(wbp w, int width, int height, int ch, char *s, word len);
 int determinematerial(wbp, char *, C_integer, C_integer, C_integer, C_integer);
 int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex);
-int texture(int width, int height, GLubyte *tex, int texmode);
+int texture(int width, int height, GLubyte *tex, int alpha, int texmode);
 int texture_24img(wbp w, struct imgdata im);
 int textureimg(wbp w, int width, int height,
                 struct palentry *e, unsigned char *s, word len);
@@ -307,9 +308,11 @@ int init_texnames(wcp wc)
 }
 
 /*
- * Emergent piece of redundant code for installing a texture, growing if needed
+ * Emergent piece of redundant code for installing a texture, growing if needed.
+ * If alpha is set, tex has an alpha byte for each pixel after the RGB ones.
  */
-int alcinstalltex(int k, wdp wd, GLubyte *tex, int width, int height)
+int alcinstalltex(int k, wdp wd, GLubyte *tex, int width, int height,
+                 int alpha)
 {
    if (k >= wd->maxstex) {
       if (make_enough_texture_space(wd)==Failed) return Failed;
@@ -317,6 +320,7 @@ int alcinstalltex(int k, wdp wd, GLubyte *tex, int width, int height)
    wd->stex[k].tex = tex;
    wd->stex[k].width = width;
    wd->stex[k].height = height;
+   wd->stex[k].alpha = alpha;
    return Succeeded;
 }
 
@@ -2615,9 +2619,10 @@ int fileimage(wbp w, char* filename)
     * Read the image top row first, as for a 2D window; textureimg() and
     * texture_24img() store it bottom row first, the way OpenGL wants it.
     * Images with a color table (GIF, BMP with 8 or fewer bits per pixel)
-    * have one byte per pixel; all others have three.
+    * have one byte per pixel; PNG images with alpha have four, and all
+    * others have three.
     */
-   im.format = UCOLOR_RGB;
+   im.format = UCOLOR_RGBA;
    im.is_bottom_up = 0;
    if (readImage(filename, 0, &im) != Succeeded)
       return Failed;
@@ -2635,7 +2640,8 @@ int fileimage(wbp w, char* filename)
 
 /*
  * converts the icon representation of an image into
- * a format accepted by opengl
+ * a format accepted by opengl.  Transparent pixels have the background
+ * color and alpha 0.
  */
 int textureimg(wbp w, int width, int height,
                struct palentry *e, unsigned char *s, word len)
@@ -2643,9 +2649,11 @@ int textureimg(wbp w, int width, int height,
    wcp wc = w->context;
    int c, v, i;
    unsigned int ix = 0, iy = height -1;
-   GLubyte *tex = (GLubyte *)malloc(height * width * 4 + 1);
+   GLubyte *tex = (GLubyte *)malloc((size_t)height * width * 4 + 1);
+   GLubyte *alpha;
    if (tex == NULL)
       return Failed;
+   alpha = tex + (size_t)height * width * 3;
 
    makecurrent(w);
 
@@ -2662,6 +2670,7 @@ int textureimg(wbp w, int width, int height,
            tex[(iy*width+ix)*3+0] = e[c].clr.red/256;
            tex[(iy*width+ix)*3+1] = e[c].clr.green/256;
            tex[(iy*width+ix)*3+2] = e[c].clr.blue/256;
+           alpha[iy*width+ix] = 255;
         }
       if (v || e[c].transpt) {          /* advance if valid or transparent */
            if (e[c].transpt) { /* if transparent use background color */
@@ -2669,6 +2678,7 @@ int textureimg(wbp w, int width, int height,
             tex[(iy*width+ix)*3+1] = (GLint)GREEN(w->context->bg);
 
            tex[(iy*width+ix)*3+2] = (GLint)BLUE(w->context->bg);
+            alpha[iy*width+ix] = 0;
          }
          if (++ix >= width) {
             ix = 0;
@@ -2682,17 +2692,19 @@ int textureimg(wbp w, int width, int height,
             tex[(iy*width+ix)*3+0] = (GLint)RED(w->context->bg);
             tex[(iy*width+ix)*3+1] = (GLint)GREEN(w->context->bg);
             tex[(iy*width+ix)*3+2] = (GLint)BLUE(w->context->bg);
+            alpha[iy*width+ix] = 255;
             ix++;
            }
          }
 
    /* set the texture */
-   i = texture(width, height, (GLubyte *)tex, w->context->texmode);
+   i = texture(width, height, (GLubyte *)tex, 1, w->context->texmode);
 
    if (i == Succeeded) {
       /* no need to re-check, the check was made earlier in the code */
       /*if (make_enough_texture_space(wc->display)==Failed) return Failed;*/
-      return alcinstalltex(wc->curtexture, wc->display, tex, width, height);
+      return alcinstalltex(wc->curtexture, wc->display, tex, width, height,
+                           1);
       }
    else {
       free(tex);
@@ -2700,15 +2712,21 @@ int textureimg(wbp w, int width, int height,
       }
 }
 
-/* convert a bi-level image into an opengl texture */
+/*
+ * convert a bi-level image into an opengl texture.  With ch TCH1 the
+ * pixels of 0 bits are transparent: they have the background color and
+ * alpha 0.
+ */
 int bltex(wbp w, int width, int height, int ch, char *s, word len)
 {
    wcp wc = w->context;
    unsigned int m, msk1, c, ix, iy;
    int r, b, g, i, l;
-   GLubyte *tex = (GLubyte *)malloc(height * width * 3);
+   GLubyte *tex = (GLubyte *)malloc((size_t)height * width * 4);
+   GLubyte *alpha;
    if (tex == NULL)
       return Failed;
+   alpha = tex + (size_t)height * width * 3;
 
    makecurrent(w);
 
@@ -2735,8 +2753,9 @@ int bltex(wbp w, int width, int height, int ch, char *s, word len)
                tex[l] = r;      /* [ix][iy][0] */
                tex[l+1] = g;    /* [ix][iy][1] */
                tex[l+2] = b;    /* [ix][iy][2] */
+               alpha[iy*width+ix] = 255;
             }
-            else if (ch != TCH1) {
+            else {
                r = (GLint)RED(w->context->bg);
                g = (GLint)GREEN(w->context->bg);
                b = (GLint)BLUE(w->context->bg);
@@ -2744,6 +2763,7 @@ int bltex(wbp w, int width, int height, int ch, char *s, word len)
                tex[l] = r;      /* [iy][ix][0] */
                tex[l+1] = g;    /* [iy][ix][1] */
                tex[l+2] = b;    /* [iy][ix][2] */
+               alpha[iy*width+ix] = (ch == TCH1) ? 0 : 255;
             }
             m >>= 1;
           }
@@ -2765,14 +2785,16 @@ int bltex(wbp w, int width, int height, int ch, char *s, word len)
          tex[l] = r;    /* [iy][ix][0] */
          tex[l+1] = g;  /* [iy][ix][1] */
          tex[l+2] = b;  /* [iy][ix][2] */
+         alpha[iy*width+ix] = 255;
          ix++;
        }
 
-   i = texture(width, height, (GLubyte *)tex, w->context->texmode);
+   i = texture(width, height, (GLubyte *)tex, 1, w->context->texmode);
    if (i == Succeeded)  {
       /* no need to re-check, the check was made earlier in the code */
       /*if (make_enough_texture_space(wc->display)==Failed) return Failed;*/
-      return alcinstalltex(wc->curtexture, wc->display, tex, width, height);
+      return alcinstalltex(wc->curtexture, wc->display, tex, width, height,
+                           1);
       }
    else {
      free(tex);
@@ -2781,19 +2803,22 @@ int bltex(wbp w, int width, int height, int ch, char *s, word len)
 }
 
 /*
- * texture(width, height, tex, texmode) - give the bound texture the
- * packed RGB image tex.  texture1() replaces the image of a texture that
- * already has one of the same size.
+ * texture(width, height, tex, alpha, texmode) - give the bound texture the
+ * packed RGB image tex, followed by an alpha byte for each pixel if alpha
+ * is set.  texture1() replaces the image of a texture that already has
+ * one of the same size.
  */
-int texture(int width, int height, GLubyte *tex, int texmode)
+int texture(int width, int height, GLubyte *tex, int alpha, int texmode)
 {
-   u3db_teximage(width, height, tex, 0);
+   u3db_teximage(width, height, tex,
+                 alpha ? tex + (size_t)width * height * 3 : NULL, 0);
    return Succeeded;
 }
 
-int texture1(int width, int height, GLubyte *tex, int texmode)
+int texture1(int width, int height, GLubyte *tex, int alpha, int texmode)
 {
-   u3db_teximage(width, height, tex, 1);
+   u3db_teximage(width, height, tex,
+                 alpha ? tex + (size_t)width * height * 3 : NULL, 1);
    return Succeeded;
 }
 
@@ -3004,35 +3029,54 @@ int lookup_texture_byname(wbp w, char *name, int len, int ttype, int curtex)
       }
 }
 
+/*
+ * texture_24img(w, im) - make a texture of an image of three bytes a
+ * pixel, or four if im.format is UCOLOR_RGBA.
+ */
 int texture_24img(wbp w, struct imgdata im)
 {
    wcp wc = w->context;
-   int width=im.width, height=im.height;
+   int width=im.width, height=im.height, rgba = (im.format == UCOLOR_RGBA);
    word l;
    int i, j;
    unsigned char *t;
-   GLubyte *tex = (GLubyte *)malloc(height * width * 3);
+   GLubyte *tex = (GLubyte *)malloc((size_t)height * width *
+                                    (rgba ? 4 : 3));
    if (tex == NULL)
       return Failed;
    makecurrent(w);
 
    /*
     * The image data is top row first; OpenGL wants the bottom row first.
+    * Alpha goes after all the colors.
     */
    t = im.data;
    l = (word)width * 3;
    for (j = height - 1; j >= 0; j--) {
-      memcpy(tex + j * l, t, l);
-      t += l;
+      if (rgba) {
+         GLubyte *p = tex + j * l;
+         GLubyte *a = tex + (word)height * l + (word)j * width;
+         for (i = 0; i < width; i++, t += 4) {
+            *p++ = t[0];
+            *p++ = t[1];
+            *p++ = t[2];
+            *a++ = t[3];
+            }
+         }
+      else {
+         memcpy(tex + j * l, t, l);
+         t += l;
+         }
       }
 
    /* set the texture */
-   i = texture(width, height, (GLubyte *)tex, w->context->texmode);
+   i = texture(width, height, (GLubyte *)tex, rgba, w->context->texmode);
 
    if (i == Succeeded) {
       /* no need to re-check, the check was made earlier in the code */
       /*if (make_enough_texture_space(wc->display)==Failed) return Failed;*/
-      return alcinstalltex(wc->curtexture, wc->display, tex, width, height);
+      return alcinstalltex(wc->curtexture, wc->display, tex, width, height,
+                           rgba);
       }
    else {
       free(tex);
@@ -3383,7 +3427,7 @@ int setselectionmode(wbp w, char* s)
          wc->curtexture = texhand; \
          MKCURRENT3D(wc->display->stex[texhand].w); \
          bindtexname(wc->display->stex[texhand].texName); \
-         texture1(wd, ht, tex, \
+         texture1(wd, ht, tex, wc->display->stex[texhand].alpha, \
             wc->display->stex[texhand].w->context->texmode); }
 
 
@@ -3833,11 +3877,21 @@ int copyareaTexToTex(wbp w, int texhandle, int dest_texhandle,
            }
         }
 
+   /* a destination with alpha gets the source's, or opaque pixels */
+   if (wd->stex[dest_texhandle].alpha)
+      for (j = 0; j < height; j++) {
+         GLubyte *da = dest + (word)txw * txh * 3 + (txh-yt-j-1) * txw + xt;
+         GLubyte *sa = src + (word)srcwd * srcht * 3 + (srcht-y-j-1) * srcwd + x;
+         for (i = 0; i < width; i++)
+            da[i] = wd->stex[texhandle].alpha ? sa[i] : 255;
+         }
+
    MKCURRENT3D(w);
    bindtexname(wd->stex[dest_texhandle].texName);
    texture(wd->stex[dest_texhandle].width,
            wd->stex[dest_texhandle].height,
            wd->stex[dest_texhandle].tex,
+           wd->stex[dest_texhandle].alpha,
            w->context->texmode
            );
    return Succeeded;
@@ -4009,11 +4063,12 @@ int texwindow2D(wbp w, wbp w2d)
    MKCURRENT3D(w);
    bindtexname(wc->display->stex[wc->curtexture].texName);
 
-   r = texture(ws->width, ws->height, (GLubyte*)tex, w->context->texmode);
+   r = texture(ws->width, ws->height, (GLubyte*)tex, 0, w->context->texmode);
    if (r == Succeeded)  {
       /* no need to re-check, the check was made earlier in the code */
       /*if (make_enough_texture_space(wc->display)==Failed) return Failed;*/
-      r = alcinstalltex(wc->curtexture,wc->display,tex,ws->width,ws->height);
+      r = alcinstalltex(wc->curtexture, wc->display, tex, ws->width,
+                        ws->height, 0);
       if (r == Succeeded) wc->display->stex[wc->curtexture].w = w;
       return r;
       }
@@ -4048,7 +4103,7 @@ int texwindow3D(wbp w1, wbp w2)
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    makecurrent(w1);
    bindtexname(w1c->display->stex[w1c->curtexture].texName);
-    i = texture(width, height, (GLubyte *)tex, w1->context->texmode);
+    i = texture(width, height, (GLubyte *)tex, 0, w1->context->texmode);
 #endif                                  /* XWindows */
 #ifdef SDLGraphics
    makecurrent(w2);
@@ -4057,7 +4112,7 @@ int texwindow3D(wbp w1, wbp w2)
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    makecurrent(w1);
    bindtexname(w1c->display->stex[w1c->curtexture].texName);
-   i = texture(width, height, (GLubyte *)tex, w1->context->texmode);
+   i = texture(width, height, (GLubyte *)tex, 0, w1->context->texmode);
 #endif                                  /* SDLGraphics */
 #ifdef MSWindows
    makecurrent(w2);
@@ -4066,12 +4121,13 @@ int texwindow3D(wbp w1, wbp w2)
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    makecurrent(w1);
    bindtexname(w1c->display->stex[w1c->curtexture].texName);
-   i = texture(width, height, (GLubyte *)tex, w1c->texmode);
+   i = texture(width, height, (GLubyte *)tex, 0, w1c->texmode);
 #endif                                  /* MSWindows */
     if (i == Succeeded) {
       /* no need to re-check, the check was made earlier in the code */
       /*if (make_enough_texture_space(wc->display)==Failed) return Failed;*/
-      i = alcinstalltex(w1c->curtexture, w1c->display, tex, width, height);
+      i = alcinstalltex(w1c->curtexture, w1c->display, tex, width, height,
+                        0);
       if (i == Succeeded) w1c->display->stex[w1c->curtexture].w = w1;
       return i;
       }

@@ -2346,6 +2346,7 @@ static int pngread(char *filename, int p, struct imgdata *imd)
 {
    unsigned char header[8];
    int  bit_depth, color_type;
+   int keepalpha = 0;
    double  gamma;
    png_uint_32  i, rowbytes, mywidth, myheight;
    png_bytepp volatile row_pointers = NULL;   /* freed after a longjmp */
@@ -2425,6 +2426,17 @@ static int pngread(char *filename, int p, struct imgdata *imd)
    png_get_IHDR(png_ptr, info_ptr, &mywidth, &myheight, &bit_depth,
                 &color_type, NULL, NULL, NULL);
 
+   /*
+    * UCOLOR_RGBA asks for four bytes a pixel when the file has alpha, in
+    * a channel of its own or a tRNS chunk; otherwise it becomes UCOLOR_RGB.
+    */
+   if (imd->format == UCOLOR_RGBA) {
+      keepalpha = (color_type & PNG_COLOR_MASK_ALPHA) ||
+                  png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS);
+      if (!keepalpha)
+         imd->format = UCOLOR_RGB;
+      }
+
    imd->width  = (int) mywidth;
    imd->height = (int) myheight;
 
@@ -2447,12 +2459,14 @@ static int pngread(char *filename, int p, struct imgdata *imd)
          if (bit_depth < 8)
             png_set_expand_gray_1_2_4_to_8(png_ptr);
          png_set_gray_to_rgb(png_ptr);
-         png_set_strip_alpha(png_ptr);
+         if (!keepalpha)
+            png_set_strip_alpha(png_ptr);
          break;
       case PNG_COLOR_TYPE_RGB:
          break;
       case PNG_COLOR_TYPE_RGB_ALPHA:
-         png_set_strip_alpha(png_ptr);
+         if (!keepalpha)
+            png_set_strip_alpha(png_ptr);
          break;
       }
 
@@ -2468,14 +2482,14 @@ static int pngread(char *filename, int p, struct imgdata *imd)
          png_set_bgr(png_ptr);
 
    if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)){
-      /* adds a full alpha channel if there is transparency information
-       * in a tRNS chunk.  for now just strip alpha off.
-       */
-      /*png_set_tRNS_to_alpha(png_ptr);*/
-      png_set_strip_alpha(png_ptr);
+      /* a tRNS chunk becomes an alpha channel, which is kept or stripped */
+      if (keepalpha)
+         png_set_tRNS_to_alpha(png_ptr);
+      else
+         png_set_strip_alpha(png_ptr);
       }
 
-   if (png_get_bKGD(png_ptr, info_ptr, &image_background))
+   if (!keepalpha && png_get_bKGD(png_ptr, info_ptr, &image_background))
         png_set_background(png_ptr, image_background,
                 PNG_BACKGROUND_GAMMA_FILE, 1, 1.0);
    /*else
@@ -3202,12 +3216,16 @@ int image_type(char *fname)
  */
 
 int readImage(char *filename, int p, struct imgdata *imd){
-   int itype, r = Failed;
+   int itype, r = Failed, want = imd->format;
+
+   /* only PNG files are read with alpha; the others are read as RGB */
+#define RGBONLY() (imd->format = (want == UCOLOR_RGBA) ? UCOLOR_RGB : want)
    itype = image_type(filename);
 
    switch (itype){
      case IMAGE_JPEG:
 #if HAVE_LIBJPEG
+        RGBONLY();
         r = readJPEG(filename, p, imd);
 #endif                                  /* HAVE_LIBJPEG */
         break;
@@ -3217,9 +3235,11 @@ int readImage(char *filename, int p, struct imgdata *imd){
 #endif                                  /* HAVE_LIBPNG */
         break;
      case IMAGE_GIF:
+        RGBONLY();
         r = readGIF(filename, p, imd);
         break;
      case IMAGE_BMP:
+        RGBONLY();
         r = readBMP(filename, p, imd);
         break;
      }
@@ -3232,20 +3252,24 @@ int readImage(char *filename, int p, struct imgdata *imd){
   * try brute-force...
   */
 #if HAVE_LIBJPEG
+   RGBONLY();
    if (itype != IMAGE_JPEG && readJPEG(filename, p, imd) == Succeeded)
      return Succeeded;
 #endif                                  /* HAVE_LIBPNG */
 
 #if HAVE_LIBPNG
+   imd->format = want;
    if (itype != IMAGE_PNG && readPNG(filename, p, imd) == Succeeded)
      return Succeeded;
 #endif                                  /* HAVE_LIBPNG */
 
+   RGBONLY();
    if (itype != IMAGE_GIF && readGIF(filename, p, imd) == Succeeded)
      return Succeeded;
 
    if (itype != IMAGE_BMP && readBMP(filename, p, imd) == Succeeded)
      return Succeeded;
+#undef RGBONLY
 
    return Failed;
 }

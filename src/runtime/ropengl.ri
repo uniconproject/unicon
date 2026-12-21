@@ -1122,6 +1122,25 @@ int traversefunctionlist(wbp w)
                   wc->normals = ap;
                   }
             break;
+         case REDRAW_COLORS:      /* Colors() */
+            if (used1 <= 1) {
+               bp1 = (struct b_lelem *) bp1->listnext;
+               used1 = bp1->nused;
+               k1 = bp1->first;
+               }
+            else {
+               if (k1++ >= bp1->nslots) k1 = 0;
+               used1--;
+               }
+            if (used1 > 0) {
+               struct b_realarray *ap;
+               d = bp1->lslots[k1];
+               ap = (struct b_realarray *) BlkD(d, List)->listhead;
+               if (ap->title != T_Realarray)
+                  goto free_v_and_fail;
+               u3d_colors(w, ap->a, (int)(BlkD(d, List)->size / 4));
+               }
+            break;
          case REDRAW_MULTMATRIX:      /* MultMatrix() */
                /* check if we have a list of size 16 */
                   if (used1 <= 1){
@@ -1361,6 +1380,81 @@ int getmaterials(wbp w, char* buf)
 }
 
 /* routines to set attribute values */
+
+/*
+ * setcolors(w, args, nargs, f) - give the vertices of the polygons, lines
+ * and points that w draws from now on the colors of a Colors() call: nargs
+ * strings, or a list of them in args[0]; none turns the colors off.  *f
+ * becomes the display list entry that does the same in a redraw.  Fails
+ * on a string that is not a color; anything else is an error.
+ */
+int setcolors(wbp w, dptr args, int nargs, dptr f)
+{
+   tended struct descrip d, e;
+   tended struct b_lelem *bp = NULL;
+   tended char *s;
+   struct b_realarray *ap;
+   double *c;
+   long r, g, b, a;
+   GLfloat color[4];
+   word i, n, used = 0;
+   int k, bad = 0;
+
+   n = (nargs > 0 && is:list(args[0])) ? BlkD(args[0], List)->size : nargs;
+   if ((c = malloc(4 * n * sizeof(double) + 1)) == NULL)
+      return Failed;
+   /* the blocks of a list are walked once; an array has none */
+   if (n > 0 && is:list(args[0]) &&
+       BlkType(BlkD(args[0], List)->listhead) == T_Lelem)
+      bp = (struct b_lelem *) BlkD(args[0], List)->listhead;
+   for (i = 0; i < n; i++) {
+      if (bp != NULL) {
+         word slot;
+         while (used >= bp->nused) {
+            bp = (struct b_lelem *) bp->listnext;
+            used = 0;
+            }
+         if ((slot = bp->first + used++) >= bp->nslots)
+            slot -= bp->nslots;
+         e = bp->lslots[slot];
+         }
+      else if (is:list(args[0]))
+         c_traverse(BlkD(args[0], List), &e, (int)i);
+      else
+         e = args[i];
+      if (!cnv:string(e, e)) {
+         free(c);
+         ReturnErrVal(103, e, RunError);
+         }
+      if (bad || !cnv:C_string(e, s) ||
+          parsecolor(w, s, &r, &g, &b, &a) == Failed) {
+         bad = 1;
+         continue;
+         }
+      glcolor(w, r, g, b, a, color);
+      for (k = 0; k < 4; k++)
+         c[4 * i + k] = color[k];
+      }
+   if (bad) {
+      free(c);
+      return Failed;
+      }
+
+   /* the entry: its name and code, then the numbers, four a color */
+   if (create3Dlisthdr(f, "Colors", 4) != Succeeded ||
+       cplist2realarray(f, &d, 0, 4 * n, CpNoElements) != Succeeded) {
+      free(c);
+      return RunError;
+      }
+   ap = (struct b_realarray *) BlkD(d, List)->listhead;
+   memcpy(ap->a, c, 4 * n * sizeof(double));
+   c_put(f, &d);
+
+   makecurrent(w);
+   u3d_colors(w, c, (int)n);
+   free(c);
+   return Succeeded;
+}
 
 /* set the linewidth */
 int setlinewidth3D(wbp w, LONG linewid)

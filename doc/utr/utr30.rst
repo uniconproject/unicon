@@ -16,8 +16,8 @@
    the view angle, the new fullscreen attribute, and new
    functions for what only shaders draw: Shading(), which picks
    one of a few built-in looks, Fog(), DrawParticles(), Effect(),
-   Skybox() and Shadows(), and DrawModel(), which draws animated
-   models.
+   Skybox() and Shadows(), DrawModel(), which draws animated
+   models, and Colors(), which colors vertices.
 :keywords: Unicon, 3D graphics, OpenGL, core profile, shaders, GLSL,
    FreeType, picking, SDL, macOS, technical report.
 :docclass: report
@@ -49,10 +49,13 @@ connects them to the 3D functions. The tests are in
 --------------------------
 
 Programs written for earlier releases run unchanged. The
-language gains seven functions,
-each of which puts a record on the display list and returns it,
-as the other 3D drawing functions do; changing a field of the
-record changes the next redraw.
+language gains eight functions. Seven of them put a record on
+the display list and return it, as the other 3D drawing
+functions do; changing a field of the record changes the next
+redraw, and a field that is not valid then is a run-time error
+at the next ``Refresh()``, as for any display-list record
+(:ref:`section 3 <sec-principles>`). ``Colors()`` puts a list
+there, as ``Normals()`` does.
 
 - ``Shading(W, look, amount, color)``, record ``gl_shading``:
   draws what follows in a built-in look, ``default``, ``flat``,
@@ -79,6 +82,11 @@ record changes the next redraw.
   whose fields select the animation and its frame, speed,
   looping and fades, and move single bones
   (:ref:`section 7.13 <sec-models>`).
+- ``Colors(W, c1, c2, ...)`` or ``Colors(W, L)``: colors of
+  their own for the vertices of the polygons, lines and points
+  drawn from then on, in place of the diffuse color;
+  ``Colors(W)`` turns them off
+  (:ref:`section 7.15 <sec-colors>`).
 
 Three window attributes change:
 
@@ -401,8 +409,8 @@ stream buffer each time.
 A batch of polygons of 64 vertices or more, such as the
 triangles of a terrain or of a model, is kept on the GPU once it
 has been drawn unchanged in two redraws. Its key is three
-word-sized hashes of its coordinates, of the normals and texture
-coordinates it is drawn with, and of how they are read (the
+word-sized hashes of its coordinates, of the normals, texture
+coordinates and colors it is drawn with, and of how they are read (the
 ``meshmode``, the ``dim`` and the ``normode``). A kept batch
 also keeps a copy of those numbers. When a redraw reads a batch
 from arrays it was drawn from before, the arrays are compared
@@ -415,7 +423,9 @@ rewrites the vertices of a mesh in place each frame, or swaps in
 another array, sees the change at the next ``Refresh()``, and
 pays for nothing but the comparison and the hashing. Several
 arrays with the same numbers, such as copies of one model, share
-a batch. Up to 256 batches are kept.
+a batch. A see-through batch
+(:ref:`section 7.14 <sec-seethrough>`) is streamed and not kept.
+Up to 256 batches are kept.
 The one unused longest is replaced first, and a batch that 600
 redraws have not drawn is freed. Picking reads the arrays
 themselves.
@@ -1508,6 +1518,63 @@ transparent pixels of an image string.
 
    See-through spheres and a fence with transparent gaps.
 
+.. _sec-colors:
+
+7.15 Colors of vertices
+-----------------------
+
+A surface whose color changes across it, such as a terrain colored
+by height or a mesh painted from data, needs a color at each
+vertex. ``Colors()`` gives them:
+
+::
+
+   Colors(W, c1, c2, ...)            # or Colors(W, L)
+
+Each argument, or each element of the list ``L``, is a Unicon
+color string, alpha included. As with ``Normals()``, the colors
+go to the vertices of every ``FillPolygon()``, ``DrawPolygon()``,
+``DrawLine()``, ``DrawSegment()`` and ``DrawPoint()`` that
+follows, the first color to the first vertex, until the next
+``Colors()``; shapes such as ``DrawSphere()`` do not use them.
+``Colors(W)``, with no colors, or an empty list turns them off.
+Like ``Normals()``, ``Colors()`` puts a list on the display list,
+which holds the name, its code and a real array of four numbers,
+from 0 to 1, for each color; a redraw gives the colors to the
+draws that follow them in the list.
+
+A vertex's color takes the place of the material's diffuse
+color, alpha included, and is interpolated across the triangles
+and lines it is part of. Lighting, the looks of ``Shading()``,
+fog, textures and shadows apply as with the diffuse color; with
+the ``flat`` look the colors are shown as they are. A color whose
+alpha is less than 1 makes the draw see-through
+(:ref:`section 7.14 <sec-seethrough>`). A draw with fewer colors
+than vertices is not drawn, as one with fewer normals than
+``Normals()`` asks for is not.
+
+::
+
+   Colors(W, "red", "green", "blue")
+   FillPolygon(W, -1, -1, -4,  1, -1, -4,  0, 1, -4)
+   Colors(W)                         # back to the diffuse color
+
+``Colors()`` is a run-time error 103 with an argument or element
+that is not a string, and fails on a string that is not a color. A large batch of
+polygons with colors is kept on the GPU like any other
+(:ref:`section 6.4 <sec-cache>`).
+
+The program below colors a terrain by height. Its triangles are
+drawn by one ``FillPolygon()`` with ``meshmode=triangles``, after
+one ``Colors()`` with a color for each vertex.
+
+.. literalinclude:: utr30/colors.icn
+   :language: unicon
+
+.. figure:: utr30/colors.png
+
+   A terrain colored by height, and lit.
+
 .. _sec-contexts:
 
 8. Contexts per window system
@@ -1721,7 +1788,7 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Sixteen tests are new:
+drawing by the pixels it reads back. Seventeen tests are new:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -1786,6 +1853,14 @@ drawing by the pixels it reads back. Sixteen tests are new:
   twice counts once, that a light that is off casts none, that a
   spot casts a shadow and is the first that can by default, that
   a point light casts none, and the lists that are refused.
+- ``colors`` draws a triangle with a red, a green and a blue
+  corner and reads the pixels near the corners. It checks that
+  each corner has its color and the middle a mix, that redraws
+  draw the same, that the colors stay for later draws until
+  ``Colors(W)`` turns them off, that they are lit, that alpha makes the triangle see-through,
+  that lines and points take them, that a large batch with
+  colors is drawn the same at every redraw, that a polygon with
+  too few colors is not drawn, and what is refused.
 - ``model`` writes a small ``.x`` model, an arm of two bones
   with two animations, and draws it with ``DrawModel()``. It
   compares a grid of mean colors of several poses, set by

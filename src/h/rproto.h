@@ -917,6 +917,7 @@ int checkOpenConsole( FILE *w, char *s );
       int seteyeup(wbp w, char *s);
       int setfov(wbp w, char* s);
       int setlight(wbp w, char* s, int light);
+      int setcolors(wbp w, dptr args, int nargs, dptr f);
       int setlinewidth3D(wbp w, LONG linewid);
       int setmaterials(wbp w, char* s);
       int setmatrixmode(char *s);
@@ -991,6 +992,7 @@ int checkOpenConsole( FILE *w, char *s );
       void u3d_getlight(int n, float *pos, float *amb, float *diff,
                         float *spec, float *shape);
       void u3d_bindtexture(unsigned int name);
+      int u3d_colors(wbp w, double *c, int n);
       void u3d_sphere(double radius, double x, double y, double z,
                       int slices, int rings, int gen);
       void u3d_cube(double length, double x, double y, double z, int gen);

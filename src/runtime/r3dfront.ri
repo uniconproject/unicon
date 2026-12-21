@@ -55,10 +55,13 @@
 #define U3D_MTORUS    5
 #define U3D_MBATCH    6               /* a batch of polygons */
 
+#define U3D_BCOLORS   (1 << 15)       /* a batch with vertex colors */
+
 struct u3d_vertex {
    float p[3];                          /* position */
    float n[3];                          /* normal */
    float t[2];                          /* texture coordinates */
+   unsigned short c[4];                 /* color, if the draw has them */
    };
 
 struct u3d_material {
@@ -102,21 +105,24 @@ struct u3d_mesh {
 struct u3d_batch {
    uword key[3];                        /* hashes of its numbers */
    int num;                             /* how many numbers */
-   int flags;                           /* how they are read */
+   int flags;                           /* how they are read; U3D_BCOLORS:
+                                           its vertices have colors */
    struct u3d_mesh mesh;                /* handle is 0 until drawn twice */
    float box[6];                        /* least and greatest x, y and z */
    unsigned long seen;                  /* the redraw that last drew it */
    double *copy;                        /* its numbers when it was kept */
+   int clear;                           /* some of its colors have alpha */
    unsigned long gen;                   /* tells it from earlier ones */
    };
 
 /*
- * Arrays, of numbers, normals and texture coordinates, that were drawn as
- * a kept batch.  Several of them can hold the same numbers, and so the
- * same batch.
+ * Arrays, of numbers, normals, texture coordinates and colors, that were
+ * drawn as a kept batch.  Several of them can hold the same numbers, and
+ * so the same batch.
  */
+#define U3D_NSRC 4
 struct u3d_source {
-   double *src[3];                      /* the arrays */
+   double *src[U3D_NSRC];               /* the arrays */
    int num;                             /* how many numbers */
    int flags;                           /* how they are read */
    struct u3d_batch *bt;                /* NULL for an unused one */
@@ -139,6 +145,8 @@ struct u3d_draw {
    int texenv;                          /* U3D_TEXOFF, ... */
    unsigned int tex;                    /* the texture it draws with, or 0 */
    int spheremap;                       /* texture coordinates from normals */
+   int vcolors;                         /* vertices have colors: 1, or 2 if
+                                           some are not opaque */
    int text;                            /* texture is glyph coverage: 1 if
                                            lit, 2 if in the plain color */
    int look;                            /* U3D_LOOK... */
@@ -240,6 +248,9 @@ struct u3d_state {
    unsigned long clock;
    struct u3d_vertex *v;                /* vertices being assembled */
    int nv, maxv;
+   double *colors;                      /* of Colors(), for later draws */
+   int ncolors, maxcolors;
+   void *colorswc;                      /* the context they were given in */
    void *ftlib;                         /* FreeType library of the fonts */
    struct u3d_font **font;              /* fonts for 3D text */
    int nfonts, maxfonts;
@@ -647,6 +658,7 @@ void u3d_drop(struct u3d_state **slot)
       }
    u3db_freecontext(st->backend);
    free(st->v);
+   free(st->colors);
    free(st->later);
    free(st->lv);
    free(st->lskin);
@@ -907,6 +919,32 @@ void u3d_bindtexture(unsigned int name)
 }
 
 /*
+ * u3d_colors(w, c, n) - the vertices of the polygons, lines and points
+ * drawn from now on with w's context have the n colors c, four numbers
+ * each from 0 to 1, in place of the material's diffuse color; n 0 turns
+ * them off.  A walk of the display list starts with none.
+ */
+int u3d_colors(wbp w, double *c, int n)
+{
+   struct u3d_state *st = u3d_cur;
+
+   if (st == NULL)
+      return Failed;
+   st->colorswc = w->context;
+   if (n > st->maxcolors) {
+      double *p = realloc(st->colors, 4 * n * sizeof(double));
+      if (p == NULL)
+         return Failed;
+      st->colors = p;
+      st->maxcolors = n;
+      }
+   if (n > 0)
+      memcpy(st->colors, c, 4 * n * sizeof(double));
+   st->ncolors = n;
+   return Succeeded;
+}
+
+/*
  * u3d_setdraw() - describe a draw call that uses modelview matrix mv.
  */
 static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
@@ -955,6 +993,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
          d->tex = st->texname;
       }
    d->spheremap = 0;
+   d->vcolors = 0;
    d->text = 0;
 
    wc = st->w->context;
@@ -1220,6 +1259,7 @@ static void u3d_setv(struct u3d_vertex *v, double x, double y, double z,
    v->p[0] = x;  v->p[1] = y;  v->p[2] = z;
    v->n[0] = nx; v->n[1] = ny; v->n[2] = nz;
    v->t[0] = s;  v->t[1] = t;
+   v->c[0] = v->c[1] = v->c[2] = v->c[3] = 65535;
 }
 
 /*
@@ -1483,7 +1523,8 @@ static struct u3d_mesh *u3d_getmesh(int kind, int slices, int rings,
 static int u3d_seethrough(struct u3d_draw *d)
 {
    return u3d_cur->walking && d->text == 0 &&
-      (d->mat->color[U3D_DIFFUSE][3] < 1.0 ||
+      (d->vcolors == 2 ||
+       (d->vcolors == 0 && d->mat->color[U3D_DIFFUSE][3] < 1.0) ||
        (d->texenv != U3D_TEXOFF && u3db_seethrough(d->tex)));
 }
 
@@ -1982,7 +2023,8 @@ static void u3d_facenormals(struct u3d_vertex *v, int n)
  * width in pixels at their depth.  The rectangles are lit, fogged and
  * shadowed as the line is.  Shadows are cast by the lines themselves.
  */
-static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
+static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
+                          int vcolors)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_vertex *q;
@@ -1994,6 +2036,7 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
    int i, j, k, count, step;
 
    u3d_setdraw(&d, mv, textured);
+   d.vcolors = vcolors;
    switch (prim) {
       case U3D_LINES:      count = n / 2; step = 2; break;
       case U3D_LINE_STRIP: count = n - 1; step = 1; break;
@@ -2014,6 +2057,7 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
    for (i = 0; i < count; i++) {
       struct u3d_vertex *end[2];
       double e[2][3], nr[2][3], t[2][2], c[2][4], s[2][2], dir[2], len;
+      double col[2][4];
       end[0] = p + i * step;
       end[1] = p + (i * step + 1) % n;
       for (j = 0; j < 2; j++) {
@@ -2026,6 +2070,8 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
             }
          t[j][0] = end[j]->t[0];
          t[j][1] = end[j]->t[1];
+         for (k = 0; k < 4; k++)
+            col[j][k] = end[j]->c[k];
          }
       for (j = 0; j < 2; j++)
          for (k = 0; k < 4; k++)
@@ -2043,6 +2089,8 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
             }
          for (k = 0; k < 2; k++)
             t[j][k] += f * (t[1 - j][k] - t[j][k]);
+         for (k = 0; k < 4; k++)
+            col[j][k] += f * (col[1 - j][k] - col[j][k]);
          for (k = 0; k < 4; k++)
             c[j][k] += f * (c[1 - j][k] - c[j][k]);
          }
@@ -2075,6 +2123,9 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
                   nr[j][0], nr[j][1], nr[j][2], t[j][0], t[j][1]);
          u3d_setv(q + 2 * j + 1, e[j][0] + ox, e[j][1] + oy, e[j][2],
                   nr[j][0], nr[j][1], nr[j][2], t[j][0], t[j][1]);
+         for (k = 0; k < 4; k++)
+            q[2 * j].c[k] = q[2 * j + 1].c[k] =
+               (unsigned short)(col[j][k] + 0.5);
          }
       /* two triangles: q[0], q[1] and q[3], then q[0], q[3] and q[2] */
       q[4] = q[3];
@@ -2090,6 +2141,7 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
    u3d_identity(ident);
    u3d_bound(ident, q, n, 0.0);
    u3d_setdraw(&d, ident, textured);
+   d.vcolors = vcolors;
    if (!u3d_later(&d, q, n, U3D_TRIANGLES))
       u3db_draw(st->backend, q, n, U3D_TRIANGLES, &d);
 }
@@ -2098,8 +2150,8 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured)
  * Batches of polygons kept by the backend.  The numbers of a large batch
  * are hashed when it is drawn.  One whose hashes were also seen in an
  * earlier redraw has its triangles sent to the backend to keep, along
- * with a copy of its numbers, normals and texture coordinates.  From then
- * on it is drawn from there: when it is read again from arrays it was
+ * with a copy of its numbers, normals, texture coordinates and colors.  From
+ * then on it is drawn from there: when it is read again from arrays it was
  * drawn from, their numbers are compared with the copy, once a redraw,
  * and otherwise they are hashed again.
  */
@@ -2214,8 +2266,8 @@ static struct u3d_source *u3d_findsource(double **src, int num,
    h = (h >> 4) ^ (h >> 14) ^ (uword)num;
    for (i = 0; i < 8; i++) {
       s = &st->source[(h + i) % U3D_MAXSOURCES];
-      if (s->bt != NULL && s->src[0] == src[0] && s->src[1] == src[1] &&
-          s->src[2] == src[2] && s->num == num && s->flags == flags)
+      if (s->bt != NULL && !memcmp(s->src, src, sizeof(s->src)) &&
+          s->num == num && s->flags == flags)
          return s;
       if (old == NULL || (old->bt != NULL &&
                           (s->bt == NULL || s->used < old->used)))
@@ -2223,7 +2275,7 @@ static struct u3d_source *u3d_findsource(double **src, int num,
       }
    if (!add)
       return NULL;
-   old->src[0] = src[0]; old->src[1] = src[1]; old->src[2] = src[2];
+   memcpy(old->src, src, sizeof(old->src));
    old->num = num;
    old->flags = flags;
    old->checked = 0;
@@ -2232,19 +2284,20 @@ static struct u3d_source *u3d_findsource(double **src, int num,
 
 /*
  * u3d_samebatch() - the kept batch last drawn from the arrays src, if
- * their nv, nn and nt numbers are still the ones it was kept with.
+ * their numbers, len[i] of array i, are still the ones it was kept with.
  * Within a redraw they are compared once, since no program runs until it
  * ends, and again after a garbage collection, which can move another
  * array to where one of them was.
  */
-static struct u3d_batch *u3d_samebatch(double **src, long nv, long nn,
-                                       long nt, int flags)
+static struct u3d_batch *u3d_samebatch(double **src, long *len, int flags)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_source *s;
    struct u3d_batch *bt;
+   double *copy;
+   int i;
 
-   s = u3d_findsource(src, (int)nv, flags, 0);
+   s = u3d_findsource(src, (int)len[0], flags, 0);
    if (s == NULL)
       return NULL;
    bt = s->bt;
@@ -2254,12 +2307,11 @@ static struct u3d_batch *u3d_samebatch(double **src, long nv, long nn,
       }
    if (!st->redrawing || s->checked != st->frame ||
        s->colls != coll_tot) {
-      if (memcmp(bt->copy, src[0], nv * sizeof(double)) != 0 ||
-          (nn > 0 &&
-           memcmp(bt->copy + nv, src[1], nn * sizeof(double)) != 0) ||
-          (nt > 0 &&
-           memcmp(bt->copy + nv + nn, src[2], nt * sizeof(double)) != 0))
-         return NULL;
+      copy = bt->copy;
+      for (i = 0; i < U3D_NSRC; copy += len[i++])
+         if (len[i] > 0 &&
+             memcmp(copy, src[i], len[i] * sizeof(double)) != 0)
+            return NULL;
       s->checked = st->redrawing ? st->frame : 0;
       s->colls = coll_tot;
       }
@@ -2290,18 +2342,21 @@ static void u3d_addsource(struct u3d_batch *bt, double **src)
 /*
  * u3d_copybatch() - keep a copy of the numbers a batch was read from.
  */
-static void u3d_copybatch(struct u3d_batch *bt, double **src, long nv,
-                          long nn, long nt)
+static void u3d_copybatch(struct u3d_batch *bt, double **src, long *len)
 {
+   double *copy;
+   long n = 0;
+   int i;
+
+   for (i = 0; i < U3D_NSRC; i++)
+      n += len[i];
    free(bt->copy);
-   bt->copy = malloc((nv + nn + nt) * sizeof(double));
-   if (bt->copy == NULL)
+   bt->copy = copy = malloc(n * sizeof(double));
+   if (copy == NULL)
       return;
-   memcpy(bt->copy, src[0], nv * sizeof(double));
-   if (nn > 0)
-      memcpy(bt->copy + nv, src[1], nn * sizeof(double));
-   if (nt > 0)
-      memcpy(bt->copy + nv + nn, src[2], nt * sizeof(double));
+   for (i = 0; i < U3D_NSRC; copy += len[i++])
+      if (len[i] > 0)
+         memcpy(copy, src[i], len[i] * sizeof(double));
    u3d_addsource(bt, src);
 }
 
@@ -2340,6 +2395,7 @@ static void u3d_drawbatch(struct u3d_batch *bt, int textured)
          corner[i].p[k] = bt->box[(i >> k & 1) ? 3 + k : k];
    u3d_bound(st->mv[st->mvtop], corner, 8, 0.0);
    u3d_setdraw(&d, st->mv[st->mvtop], textured);
+   d.vcolors = (bt->flags & U3D_BCOLORS) != 0;
    u3db_drawmesh(st->backend, &bt->mesh, &d);
 }
 
@@ -2358,17 +2414,30 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
    struct u3d_draw d;
    struct u3d_batch *bt = NULL;
    uword key[3];
-   double *tex = NULL, *nrm = NULL, *src[3] = {NULL, NULL, NULL};
-   long nn = 0, ntex = 0;
+   double *tex = NULL, *nrm = NULL, *col = NULL;
+   double *src[U3D_NSRC];               /* v, nrm, tex and col */
+   long len[U3D_NSRC];                  /* how many numbers of each */
    int i, k, n, nt, prim, expand, flags, again = 0, seethru = 0;
+   int vcolors = 0;
 
    if (st == NULL)
       return Failed;
+
+   /* the colors of Colors(), until it is given again */
+   if (st->ncolors > 0 && st->colorswc == (void *)wc) {
+      col = st->colors;
+      k = st->ncolors;
+      }
    if (dim < 2 || dim > 4)
       return Succeeded;
    n = num / dim;
    if (n < 1)
       return Succeeded;
+   if (col != NULL) {
+      if (n > k)                        /* one for each vertex */
+         return Failed;
+      vcolors = 1;
+      }
 
    if (wc->texmode && !wc->autogen) {
       /* there must be a pair of texture coordinates for each vertex */
@@ -2382,34 +2451,50 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
       nrm = wc->normals->a;
       }
 
+   /* what is as it was when it was kept needs no other look at it */
+   flags = type | (dim << 8) | ((nrm != NULL) << 12) |
+           ((tex != NULL) << 13) |
+           ((dim == 3 && wc->normode == 1) << 14) |
+           ((col != NULL) ? U3D_BCOLORS : 0);
+   src[0] = v; src[1] = nrm; src[2] = tex; src[3] = col;
+   len[0] = (long)n * dim;
+   len[1] = (nrm != NULL) ? 3L * n : 0;
+   len[2] = (tex != NULL) ? 2L * n : 0;
+   len[3] = (col != NULL) ? 4L * n : 0;
+   if (!st->pick && n >= U3D_BATCHMIN)
+      bt = u3d_samebatch(src, len, flags);
+   if (bt != NULL) {
+      if (bt->clear)
+         vcolors = 2;
+      }
+   else if (col != NULL)
+      for (i = 0; i < n; i++)
+         if (col[4 * i + 3] < 1.0) {
+            vcolors = 2;
+            break;
+            }
+
    if (st->walking) {                   /* drawn later, not kept */
       u3d_setdraw(&d, st->mv[st->mvtop], wc->texmode);
+      d.vcolors = vcolors;
       seethru = u3d_seethrough(&d);
+      }
+   if (seethru)
+      bt = NULL;
+   if (bt != NULL) {
+      u3d_drawbatch(bt, wc->texmode);
+      return Succeeded;
       }
    if (!st->pick && !seethru && n >= U3D_BATCHMIN &&
        (type == U3D_TRIANGLES || type == U3D_TRIANGLE_STRIP ||
         type == U3D_TRIANGLE_FAN || type == U3D_POLYGON ||
         type == U3D_QUADS || type == U3D_QUAD_STRIP)) {
-      flags = type | (dim << 8) | ((nrm != NULL) << 12) |
-              ((tex != NULL) << 13) |
-              ((dim == 3 && wc->normode == 1) << 14);
-      src[0] = v; src[1] = nrm; src[2] = tex;
-      if (nrm != NULL)
-         nn = 3L * n;
-      if (tex != NULL)
-         ntex = 2L * n;
-      bt = u3d_samebatch(src, (long)n * dim, nn, ntex, flags);
-      if (bt != NULL) {
-         u3d_drawbatch(bt, wc->texmode);
-         return Succeeded;
-         }
       key[0] = key[1] = key[2] = n;
-      u3d_hash(key, v, (long)n * dim);
-      if (nrm != NULL)
-         u3d_hash(key, nrm, nn);
-      if (tex != NULL)
-         u3d_hash(key, tex, ntex);
+      for (i = 0; i < U3D_NSRC; i++)
+         if (len[i] > 0)
+            u3d_hash(key, src[i], len[i]);
       bt = u3d_getbatch(key, n * dim, flags, &again);
+      bt->clear = (vcolors == 2);
       if (bt->mesh.handle != 0) {
          /* other arrays with the same numbers */
          u3d_addsource(bt, src);
@@ -2443,6 +2528,14 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
          /* automatic texture coordinates: the vertex's own x and y */
          p->t[0] = p->p[0]; p->t[1] = p->p[1];
          }
+      if (col != NULL)
+         for (k = 0; k < 4; k++) {
+            double c = col[4 * i + k];
+            p->c[k] = (c <= 0.0) ? 0 : (c >= 1.0) ? 65535 :
+                      (unsigned short)(c * 65535.0 + 0.5);
+            }
+      else
+         p->c[0] = p->c[1] = p->c[2] = p->c[3] = 65535;
       }
    st->nv = n;
 
@@ -2512,7 +2605,7 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
    if (again) {
       u3d_keepbatch(bt, p, n);
       if (bt->mesh.handle != 0) {
-         u3d_copybatch(bt, src, (long)bt->num, nn, ntex);
+         u3d_copybatch(bt, src, len);
          u3d_drawbatch(bt, wc->texmode);
          return Succeeded;
          }
@@ -2520,11 +2613,12 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
    if (u3d_noshadow())
       return Succeeded;
    if (prim == U3D_LINES || prim == U3D_LINE_STRIP || prim == U3D_LINE_LOOP) {
-      u3d_drawlines(p, n, prim, wc->texmode);
+      u3d_drawlines(p, n, prim, wc->texmode, vcolors);
       return Succeeded;
       }
    u3d_bound(st->mv[st->mvtop], p, n, 0.0);
    u3d_setdraw(&d, st->mv[st->mvtop], wc->texmode);
+   d.vcolors = vcolors;
    if (!u3d_later(&d, p, n, prim))
       u3db_draw(st->backend, p, n, prim, &d);
    return Succeeded;
@@ -3317,7 +3411,7 @@ static int u3d_drawoutlines(struct u3d_font *f, struct u3d_run *run, int n,
    if (u3d_noshadow())
       return Succeeded;
    if (style == U3D_FOUTLINE) {
-      u3d_drawlines(st->v, st->nv, U3D_LINES, 0);
+      u3d_drawlines(st->v, st->nv, U3D_LINES, 0, 0);
       return Succeeded;
       }
    u3d_bound(st->mv[st->mvtop], st->v, st->nv, 0.0);
@@ -3942,6 +4036,7 @@ static int u3d_walk(wbp w)
       memcpy(st->eyeview, m, sizeof(st->eyeview));
    u3d_defaultmaterial();
    wc->autogen = 1;
+   st->ncolors = 0;
    /* and from the defaults of what the list changes, whichever walk ran
       before it */
    setlinewidth(w, 1);

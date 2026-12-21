@@ -238,7 +238,7 @@ static struct {
 struct u3db_context {
    GLuint program;
    GLint mv, proj, nm, spheremap;       /* uniform locations */
-   GLint mat, shininess;
+   GLint mat, shininess, vcolors;
    GLint lon, lpos, lamb, ldiff, lspec, lspot, latten;
    GLint texenv, text, tex;
    GLint look, lookamount, lookcolor;
@@ -288,6 +288,7 @@ static char *u3db_vertexshader[] = {
    "layout(location = 2) in vec2 a_texcoord;\n",
    "layout(location = 3) in vec4 a_bones;\n",
    "layout(location = 4) in vec4 a_weights;\n",
+   "layout(location = 5) in vec4 a_color;\n",
    "uniform mat4 u_modelview;\n",
    "uniform mat4 u_projection;\n",
    "uniform mat3 u_normalmatrix;\n",
@@ -297,6 +298,7 @@ static char *u3db_vertexshader[] = {
    "out vec3 v_normal;\n",
    "out vec2 v_texcoord;\n",
    "out vec3 v_eye;\n",
+   "out vec4 v_color;\n",
    "mat4 bone(float i)\n",
    "{\n",
    "   int r = int(i + 0.5);\n",
@@ -321,6 +323,7 @@ static char *u3db_vertexshader[] = {
    "   v_eye = eye.xyz;\n",
    "   v_normal = u_normalmatrix * normal;\n",
    "   v_texcoord = a_texcoord;\n",
+   "   v_color = a_color;\n",
    "   if (u_spheremap != 0) {\n",
    "      vec3 r = reflect(normalize(eye.xyz), normalize(v_normal));\n",
    "      float m = 2.0 * sqrt(r.x * r.x + r.y * r.y +\n",
@@ -336,7 +339,9 @@ static char *u3db_fragmentshader[] = {
    "in vec3 v_normal;\n",
    "in vec2 v_texcoord;\n",
    "in vec3 v_eye;\n",
+   "in vec4 v_color;\n",
    "uniform vec4 u_material[4];\n",     /* ambient diffuse specular emission */
+   "uniform int u_vcolors;\n",          /* v_color is the diffuse color */
    "uniform float u_shininess;\n",
    "uniform int u_lighton[8];\n",
    "uniform vec4 u_lightpos[8];\n",    /* w is 0 for a direction */
@@ -397,9 +402,10 @@ static char *u3db_fragmentshader[] = {
    "{\n",
    "   float len = length(v_normal);\n",
    "   vec3 n = len > 0.0 ? v_normal / len : vec3(0.0, 0.0, 1.0);\n",
+   "   vec4 diffuse = u_vcolors != 0 ? v_color : u_material[1];\n",
    "   vec3 c;\n",
    "   if (u_look == 1)\n",                 /* flat: the diffuse color */
-   "      c = u_material[1].rgb;\n",
+   "      c = diffuse.rgb;\n",
    "   else {\n",
    "      c = u_material[3].rgb + 0.2 * u_material[0].rgb;\n",
    "      for (int i = 0; i < 8; i++) {\n",
@@ -427,7 +433,7 @@ static char *u3db_fragmentshader[] = {
    "         float sh = shadowed(i, nl);\n",
    "         d *= sh;\n",
    "         c += f * (u_lightambient[i].rgb * u_material[0].rgb +\n",
-   "                   d * u_lightdiffuse[i].rgb * u_material[1].rgb);\n",
+   "                   d * u_lightdiffuse[i].rgb * diffuse.rgb);\n",
    "         if (nl > 0.0) {\n",
    "            float nh = max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))),\n",
    "                           0.0);\n",
@@ -442,7 +448,7 @@ static char *u3db_fragmentshader[] = {
    "         }\n",
    "      }\n",
    "   c = clamp(c, 0.0, 1.0);\n",
-   "   float a = u_material[1].a;\n",
+   "   float a = diffuse.a;\n",
    "   if (u_text != 0) {\n",
    "      if (u_text == 2) c = u_material[1].rgb;\n",
    "      a *= texture(u_texture, v_texcoord).r;\n",
@@ -843,8 +849,11 @@ static GLuint u3db_shader(GLenum type, char **src, int nlines)
    return sh;
 }
 
-/* draw from buffer vbo, which holds struct u3d_vertex */
-static void u3db_vertices(GLuint vbo)
+/*
+ * draw from buffer vbo, which holds struct u3d_vertex, with the colors of
+ * the vertices if vcolors is set.
+ */
+static void u3db_vertices(GLuint vbo, int vcolors)
 {
    GLsizei stride = sizeof(struct u3d_vertex);
 
@@ -854,6 +863,11 @@ static void u3db_vertices(GLuint vbo)
                           (void *)(3 * sizeof(float)));
    gl_VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
                           (void *)(6 * sizeof(float)));
+   if (vcolors) {
+      gl_VertexAttribPointer(5, 4, GL_UNSIGNED_SHORT, GL_TRUE, stride,
+                             (void *)(8 * sizeof(float)));
+      gl_EnableVertexAttribArray(5);
+      }
 }
 
 /* a complete texture for a sampler that this draw does not use */
@@ -971,6 +985,7 @@ void *u3db_newcontext(void)
    b->spheremap = gl_GetUniformLocation(p, "u_spheremap");
    b->mat = gl_GetUniformLocation(p, "u_material");
    b->shininess = gl_GetUniformLocation(p, "u_shininess");
+   b->vcolors = gl_GetUniformLocation(p, "u_vcolors");
    b->lon = gl_GetUniformLocation(p, "u_lighton");
    b->lpos = gl_GetUniformLocation(p, "u_lightpos");
    b->lspot = gl_GetUniformLocation(p, "u_lightspot");
@@ -1170,6 +1185,7 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
    gl_UniformMatrix3fv(b->nm, 1, GL_FALSE, d->nm);
    gl_Uniform4fv(b->mat, 4, d->mat->color[0]);
    gl_Uniform1f(b->shininess, d->mat->shininess);
+   gl_Uniform1i(b->vcolors, d->vcolors);
    gl_Uniform1i(b->texenv, d->texenv);
    gl_Uniform1i(b->spheremap, d->spheremap);
    gl_Uniform1i(b->text, d->text);
@@ -1251,8 +1267,10 @@ void u3db_mesh(void *bp, struct u3d_mesh *m, struct u3d_vertex *v, int n)
 void u3db_drawmesh(void *bp, struct u3d_mesh *m, struct u3d_draw *d)
 {
    u3db_state((struct u3db_context *)bp, d);
-   u3db_vertices(m->handle);
+   u3db_vertices(m->handle, d->vcolors);
    glDrawArrays(GL_TRIANGLES, 0, m->nverts);
+   if (d->vcolors)
+      gl_DisableVertexAttribArray(5);
 }
 
 /*
@@ -1295,10 +1313,12 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
    if (n < 1)
       return;
    u3db_state(b, d);
-   u3db_vertices(b->vbo);
+   u3db_vertices(b->vbo, d->vcolors);
    glDrawArrays(prim, (GLint)(u3db_stream(b, v, bytes) /
                               sizeof(struct u3d_vertex)), n);
    b->pos += bytes;
+   if (d->vcolors)
+      gl_DisableVertexAttribArray(5);
 }
 
 /*

@@ -1084,6 +1084,31 @@ function{1} Normals(argv[argc])
 end
 
 /*
+ * Colors (w, c1, c2, ...) or Colors (w, L)
+ */
+
+"Colors(w, c1, c2, ...) - color the vertices of the polygons, lines and points drawn from now on, or give the colors in a list; Colors(w) turns them off"
+
+function{1} Colors(argv[argc])
+   abstract { return list }
+   body {
+      wbp w;
+      int warg = 0;
+      tended struct descrip f;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      /* each color is a string; none turns the colors off */
+      switch (setcolors(w, argv + warg, argc - warg, &f)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      c_put(&(w->window->funclist), &f);
+      return f;
+      }
+end
+
+/*
  * MultMatrix (w, L)
  */
 
@@ -1749,6 +1774,7 @@ MissingFuncV(IdentityMatrix)
 MissingFuncV(MatrixMode)
 MissingFuncV(MultMatrix)
 MissingFuncV(Normals)
+MissingFuncV(Colors)
 MissingFuncV(Scale)
 MissingFuncV(Rotate)
 MissingFuncV(Translate)

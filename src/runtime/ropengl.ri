@@ -241,6 +241,7 @@ void free_3d_context(wsp ws)
       glXMakeCurrent(dpy, None, NULL);
    glXDestroyContext(dpy, ws->ctx);
    ws->ctx = NULL;
+   freepbuffer(ws);
 }
 #endif                                  /* XWindows */
 
@@ -504,7 +505,7 @@ int redraw3D(wbp w)
       }
    if ((rv = u3d_redraw(w)) != Succeeded)
       return rv;
-   glXSwapBuffers(w->window->display->display, w->window->win);
+   swapbuffers(w, 0);
    return Succeeded;
 }
 
@@ -5312,6 +5313,10 @@ int identitymatrix()
 void swapbuffers(wbp w, int flush)
 {
    if (flush) glFlush();
+#ifdef XWindows
+   if (w->window->win == (Window) NULL) /* it is hidden */
+      return;
+#endif                                  /* XWindows */
    glXSwapBuffers(w->window->display->display, w->window->win);
 }
 

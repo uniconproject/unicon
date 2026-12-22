@@ -100,7 +100,8 @@ there, as ``Normals()`` does.
   draws a copy of what a ``WSection()`` holds at another place
   (:ref:`section 7.17 <sec-sections>`).
 
-``IdentityMatrix(W)``, which always failed, works.
+``DrawString()`` on a 3D window returns its display-list record, as the
+other 3D drawing functions do.
 
 These window attributes are new or change:
 
@@ -167,9 +168,8 @@ for 3D text. All of these belong to OpenGL 2.1 :cite:`GL21`
 and earlier. OpenGL 3.x deprecated them, and the core profile
 of OpenGL 3.3 :cite:`GL33` does not have them at all.
 
-The goal of this work is to move Unicon 3D graphics to modern
-OpenGL, where everything is drawn by shaders. That has three
-parts.
+Unicon draws 3D graphics with modern OpenGL instead, where
+everything is drawn by shaders. That has three parts.
 
 **A newer OpenGL.** The renderer is written against the core
 profile of OpenGL 3.3. It is the oldest version that has
@@ -182,8 +182,8 @@ context up to 4.1 :cite:`GL41`, so the same renderer also gives
 macOS modern OpenGL.
 
 **Shaders.** Once every primitive is drawn by a shader, the
-shader can do more than the fixed-function pipeline could. The
-first step is a few built-in looks and fog, set from Unicon with
+shader can do more than the fixed-function pipeline could. There
+are built-in looks and fog, set from Unicon with
 ``Shading()`` and ``Fog()`` (:ref:`section 7.8 <sec-looks>`),
 with no shader code in the program, particles for smoke,
 fire and sparks (:ref:`section 7.9 <sec-particles>`), and
@@ -326,7 +326,7 @@ particles and effects one at a time, each with a caption naming
 the call that adds it. Build it in ``uni/gprogs`` and run it there
 as ``./gltour``; the window's title shows the frame
 rate, and at the end it writes the averages that
-:ref:`section 12.3 <sec-fps>` lists.
+:ref:`section 12.2 <sec-fps>` lists.
 
 .. _sec-arch:
 
@@ -688,8 +688,8 @@ texture made in one 3D window can be used in another (see
 7.4 Shapes, polygons and mesh modes
 -----------------------------------
 
-The tessellators for spheres, cylinders, disks and tori are
-written from scratch. They use the standard parameterizations
+The tessellators for spheres, cylinders, disks and tori are the
+renderer's own. They use the standard parameterizations
 and give ``slices`` and ``rings`` the same meaning as GLU, but
 not GLU's exact vertices. The cube is 36 vertices with face
 normals.
@@ -771,8 +771,8 @@ styles:
    * - ``outline``
      - The lines of the glyph outline, in the scene.
    * - ``extrude``
-     - The polygon with a back face and sides. The depth is 0
-       for now, so it draws as the polygon style.
+     - The polygon with a back face and sides. The depth is 0,
+       so it draws as the polygon style.
    * - ``texture``
      - One rectangle per character in the scene, textured with
        the glyph's coverage and lit.
@@ -804,7 +804,7 @@ kerning applied. The string's position is multiplied by 64
 before layout, as in earlier releases, so programs place text
 with the same numbers as before.
 
-``DrawString()`` on a 3D window now returns its display-list
+``DrawString()`` on a 3D window returns its display-list
 record, as the other 3D drawing functions do.
 
 The program below draws a string in each style.
@@ -2153,12 +2153,18 @@ windows close, and the share group survives them, so a closing
 window first deletes its own buffers, meshes and glyph textures,
 with its context current. The mesh caches are kept per window.
 
+A window opened with ``canvas=hidden`` has no X window to draw on.
+Its frames go to a GLX pixel buffer of the window's size, which
+``Pixel()``, ``CopyArea()`` and ``WriteImage()`` read, so a program
+can make pictures of 3D scenes without showing anything. When the window is
+shown, it keeps its context and what it has drawn.
+
 .. _sec-sdl:
 
 8.2 SDL
 -------
 
-SDL builds :cite:`SDL3` already drew 3D windows differently.
+SDL builds :cite:`SDL3` draw 3D windows differently.
 There is one hidden window with a root context that is never
 deleted. Each 3D window has its own context, which shares
 objects with the root context and renders into a framebuffer
@@ -2169,7 +2175,7 @@ the canvas, so ``Pixel()``, ``WriteImage()`` and ``CopyArea()``
 see what was drawn. Subwindows, and every window with
 ``UNICON_GLDIRECT=0``, read each frame back.
 
-The renderer keeps that design. The root context is made with
+The root context is made with
 the newest core profile there is, from 4.6 down to 3.3, forward
 compatible on macOS, and every window context with the same
 version. The context attributes are set again before every
@@ -2222,8 +2228,6 @@ the view spans ``x`` from -0.125 to 0.125, whatever the shape of
 the window, and its height follows the window's aspect ratio.
 That is a horizontal angle of about 53.13 degrees.
 
-The ``fovangle`` attribute was stored but never used, and
-setting it on a 3D window was a run-time error. It now works.
 ``WAttrib(w, "fovangle=60")`` sets the
 *vertical* angle of view in degrees, as ``gluPerspective()``
 does: the half height at the near plane becomes
@@ -2338,8 +2342,8 @@ limits, the default view, and the contents of ``&pick``.
 
 .. _sec-testing:
 
-12. Testing and status
-======================
+12. Testing and frame rates
+===========================
 
 12.1 The test suite
 -------------------
@@ -2355,7 +2359,8 @@ but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
-drawing by the pixels it reads back. Twenty-five tests are new:
+drawing by the pixels it reads back. These tests cover the
+renderer:
 
 - ``frames`` draws thirteen scenes, each in a new window:
   shapes, sphere detail, materials, lights, transforms,
@@ -2523,25 +2528,16 @@ drawing by the pixels it reads back. Twenty-five tests are new:
   :ref:`section 7.16 <sec-shaders>`, settings of every type,
   what light, shadows, fog, textures, copies and other effects
   do with a shader, and the error and the line of each mistake.
-
-12.2 What has been checked where
---------------------------------
-
-- **Linux, Mesa, X11 and SDL.** The suite runs.
-- **macOS on Apple silicon, SDL build.** The 3D windows get a
-  context that reports ``4.1 Metal``, and an existing 3D game
-  runs. This check was by hand; the OpenGL suite runs on a
-  Mac's display too, but has not been run there for this work.
-- **Linux, NVIDIA, X11 and SDL.** ``gltour`` runs in both
-  builds; :ref:`section 12.3 <sec-fps>` has its frame rates.
-- **Windows.** Not yet run. Native Windows builds make core
-  contexts through WGL (:ref:`section 8.4 <sec-windows>`), but
-  neither they nor the ``fullscreen`` code for Windows have
-  been run on Windows for this work.
+- ``hidden`` draws in hidden windows, reads their pixels, writes
+  them into a file, changes the size of one, and shows it.
+- ``edges`` draws corner cases: a matrix left pushed, lights given
+  to ``open()`` and to ``Clone()``, long lists of coordinates,
+  records that ``Texture()`` and a redraw refuse, and models with
+  empty meshes, opposite rotations or numbers that are not finite.
 
 .. _sec-fps:
 
-12.3 Frame rates
+12.2 Frame rates
 ----------------
 
 ``gltour`` (:ref:`section 5 <sec-example>`) writes the frame rate
@@ -2668,8 +2664,8 @@ later sit on this backend instead of keeping its own OpenGL
 code.
 
 **Open questions.** Appending to the display list from one
-thread while another redraws the window is not protected, as it
-was not before.
+thread while another redraws the window is not protected, and on X11
+a 3D window can be drawn in only by the thread that opened it.
 
 References
 ==========

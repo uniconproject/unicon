@@ -833,6 +833,8 @@ typedef struct _wstate {
 #if HAVE_LIBGL
 #ifdef XWindows
   GLXContext    ctx;                    /* context for "gl" windows */
+  GLXPbuffer    pbuf;                   /* what a hidden one draws on */
+  int           pbufw, pbufh;           /* and its size */
 #endif                                  /* XWindows */
 #ifdef MSWindows
   HGLRC         ctx;

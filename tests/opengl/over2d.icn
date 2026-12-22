@@ -28,10 +28,7 @@ procedure main()
       stop("no window")
    CopyArea(w, h, 0, 0, 160, 120, 0, 0)
    check(h, "copied rectangle", 10, 10, "blue")
-   # On X11 the frame is on the screen and CopyArea() copies the 2D
-   # canvas, so the cube is not copied there.
-   check(h, "copied cube", 52, 60,
-         if &features == "X Windows" then "black" else "red")
+   check(h, "copied cube", 52, 60, "red")
    f := "local/overlay.gif"
    WriteImage(w, f) | write("WriteImage failed")
    i := open("read", "g", "image=" || f, "canvas=hidden") |

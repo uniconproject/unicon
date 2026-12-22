@@ -681,7 +681,7 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
    typedef int GLdouble, GLint, GLfloat, GLsizei, Status, GLboolean, GLenum;
    typedef int XWindowChanges, XStandardColormap, XMappingEvent;
    typedef int GLXContext, GLubyte, GLuint;
-   typedef int GLXFBConfig, GLXWindow;
+   typedef int GLXFBConfig, GLXWindow, GLXPbuffer, GLXDrawable;
    typedef int GLchar, GLsizeiptr, GLintptr, GLbitfield, ptrdiff_t;
    typedef int FT_Library, FT_Face, FT_GlyphSlot, FT_Bitmap, FT_Vector;
    typedef int FT_Outline_Funcs, FT_Int32;

@@ -52,6 +52,15 @@ void              makeIcon         (wbp w, int x, int y);
 int                  wmap             (wbp w);
 Pixmap               loadimage        (wbp w, char *filename, unsigned int *height, unsigned int *width, int atorigin, int *status);
 void unsetclip (wbp w);
+#ifdef Graphics3D
+static void       shownpixels      (wbp w);
+static void       shownarea        (wbp w, int x, int y,
+                                             int width, int height);
+static int        copyshown        (wbp w, int x, int y,
+                                    int width, int height);
+static int        readable3d       (wbp w, int x, int y,
+                                             int width, int height);
+#endif                                  /* Graphics3D */
 
 
 /*
@@ -1785,7 +1794,9 @@ int wmap(wbp w)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-      if (create3Dcontext(w) == Failed) {
+      if (ws->ctx != NULL)              /* it was hidden */
+         makecurrent(w);
+      else if (create3Dcontext(w) == Failed) {
          set_errortext_detail(144, "no OpenGL 3.3 core profile");
          return Failed;
          }
@@ -1976,18 +1987,18 @@ int do_config(wbp w, int status)
          if (moveResizeWindow(w, posx, posy, wid, ht) == Failed)
             return Failed;
          }
-#ifdef Graphics3D
-        if (ws->is_3D) {
-            makecurrent(w);
-            u3d_resize(w, wid, ht);
-        }
-#endif                                  /* Graphics3D */
 
       /* XSync is not enough because the window manager gets involved here. */
       XFlush(wd->display);                            /* force out request */
       XGetWMName(wd->display, ws->win, &textprop);    /* force WM round trip */
       XSync(wd->display, False);                      /* NOW sync */
       }
+#ifdef Graphics3D
+   if (ws->is_3D && ws->ctx != NULL) {
+      makecurrent(w);
+      u3d_resize(w, wid, ht);
+      }
+#endif                                  /* Graphics3D */
    return Succeeded;
    }
 
@@ -3756,6 +3767,10 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
        * Copying is between windows on one display, perhaps the same window.
        */
       src = ws1->pix;
+#ifdef Graphics3D
+      if (ws1->is_3D && src != stdpix)
+         shownarea(w, x, y, width, height);
+#endif                                  /* Graphics3D */
       if (src != stdpix) {
          /* copying between different windows; handle color bookkeeping */
          if (!x2 && !y2 &&
@@ -4577,11 +4592,17 @@ static XImage *getximage(wbp w, int x, int y, int width, int height, int init)
    if (x + width > ws->width)  { width = ws->width - x; }
    if (y + height > ws->height) { height = ws->height - y; }
    if (width > 0 && height > 0) {
-      XGetSubImage(stddpy, (
+      Pixmap from = stdpix;
 #ifdef Graphics3D
-         ws->is_3D?ws->win:
-#endif
-         stdpix), x, y, width, height, AllPlanes, ZPixmap, im, tx, ty);
+      if (ws->is_3D) {
+         if (readable3d(w, x, y, width, height))
+            from = ws->win;
+         else
+            shownpixels(w);
+         }
+#endif                                  /* Graphics3D */
+      XGetSubImage(stddpy, from, x, y, width, height, AllPlanes, ZPixmap,
+                   im, tx, ty);
       }
    return im;
    }
@@ -4628,27 +4649,10 @@ int getpixel_init(wbp w, struct imgmem *imem)
       return Succeeded;
       }
 #ifdef Graphics3D
-   /*
-    * A 3D window is drawn by OpenGL, on the screen; its pixmap holds
-    * nothing.  The server gives back a window's pixels only while the
-    * window is mapped, and only those that are inside it and on the
-    * screen; asking for others is an X error.  A window that cannot be
-    * read that way is read from its pixmap, as a 2D window is.
-    */
-   if (ws->is_3D && ws->win) {
-      XWindowAttributes wa;
-      Window child;
-      int rx, ry;
-      if (XGetWindowAttributes(wd->display, ws->win, &wa) &&
-          wa.map_state == IsViewable &&
-          imem->x + imem->width <= wa.width &&
-          imem->y + imem->height <= wa.height &&
-          XTranslateCoordinates(wd->display, ws->win, wa.root,
-                                imem->x, imem->y, &rx, &ry, &child) &&
-          rx >= 0 && ry >= 0 &&
-          rx + imem->width <= WidthOfScreen(wa.screen) &&
-          ry + imem->height <= HeightOfScreen(wa.screen))
-         from_win = 1;
+   if (ws->is_3D) {
+      from_win = readable3d(w, imem->x, imem->y, imem->width, imem->height);
+      if (!from_win)
+         shownpixels(w);
       }
 #endif                                  /* Graphics3D */
    imem->im = XGetImage(wd->display, from_win ? ws->win : ws->pix,
@@ -5768,11 +5772,11 @@ char my_wmap(wbp w)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-      w->window->ctx = newglxcontext(wd);
+      if (w->window->ctx == NULL)       /* else it was hidden */
+         w->window->ctx = newglxcontext(wd);
       if (w->window->ctx == NULL)
          return 0;
-      if (w->window->win)
-         makecurrent(w);
+      makecurrent(w);
       }
 #endif                                  /* Graphics3D */
 
@@ -5921,13 +5925,216 @@ char my_wmap(wbp w)
 }
 
 #ifdef Graphics3D
+/*
+ * freepbuffer(ws) - free what a hidden window draws on.
+ */
+void freepbuffer(wsp ws)
+{
+   if (ws->pbuf != None) {
+      glXDestroyPbuffer(ws->display->display, ws->pbuf);
+      ws->pbuf = None;
+      }
+}
+
+/*
+ * gldrawable(ws) - what OpenGL draws on for a window: the X window, or a
+ * pixel buffer of its size for a window that is hidden and has none.
+ */
+static GLXDrawable gldrawable(wsp ws)
+{
+   int attribs[] = {GLX_PBUFFER_WIDTH, 0, GLX_PBUFFER_HEIGHT, 0,
+                    GLX_PRESERVED_CONTENTS, True, None};
+   wdp wd = ws->display;
+   XErrorHandler old;
+
+   if (ws->win != (Window) NULL) {
+      if (ws->pbuf != None && glXGetCurrentDrawable() == ws->pbuf)
+         glXMakeCurrent(wd->display, None, NULL);
+      freepbuffer(ws);
+      return ws->win;
+      }
+   if (ws->pbuf != None && ws->pbufw == ws->width && ws->pbufh == ws->height)
+      return ws->pbuf;
+   if (!wd->hasfbc || ws->ctx == NULL)
+      return None;
+   if (ws->pbuf != None && glXGetCurrentDrawable() == ws->pbuf)
+      glXMakeCurrent(wd->display, None, NULL);
+   freepbuffer(ws);
+   attribs[1] = ws->pbufw = ws->width;
+   attribs[3] = ws->pbufh = ws->height;
+   /* a configuration that has none is an X error */
+   XSync(wd->display, False);
+   glxctxerror = 0;
+   old = XSetErrorHandler((XErrorHandler) glxctxerrorhandler);
+   ws->pbuf = glXCreatePbuffer(wd->display, wd->fbc, attribs);
+   XSync(wd->display, False);
+   (void) XSetErrorHandler(old);
+   if (glxctxerror)
+      ws->pbuf = None;
+   return ws->pbuf;
+}
+
+/*
+ * copied(dpy, e, arg) - for XCheckIfEvent(): whether e answers the copy
+ * to the drawable of arg, or a later one.
+ */
+static int copied(Display *dpy, XEvent *e, char *arg)
+{
+   XEvent *sent = (XEvent *)arg;
+
+   return (e->type == GraphicsExpose || e->type == NoExpose) &&
+          e->xany.window == sent->xany.window &&
+          e->xany.serial >= sent->xany.serial;
+}
+
+/*
+ * copyshown(w, x, y, width, height) - copy a part of a 3D window that is
+ * on the screen to its pixmap, and tell whether all of it was there.  The
+ * server leaves out what other windows cover, and says so in an event.
+ */
+static int copyshown(wbp w, int x, int y, int width, int height)
+{
+   wsp ws = w->window;
+   Display *dpy = ws->display->display;
+   XGCValues v;
+   XEvent e, sent;
+   GC gc;
+   int whole = 0;
+
+   v.graphics_exposures = True;
+   v.subwindow_mode = IncludeInferiors;
+   gc = XCreateGC(dpy, ws->pix, GCGraphicsExposures | GCSubwindowMode, &v);
+   sent.xany.window = ws->pix;
+   sent.xany.serial = NextRequest(dpy);
+   XCopyArea(dpy, ws->win, ws->pix, gc, x, y, width, height, x, y);
+   XSync(dpy, False);
+   while (XCheckIfEvent(dpy, &e, copied, (char *)&sent))
+      if (e.type == NoExpose)
+         whole = 1;
+   XFreeGC(dpy, gc);
+   return whole;
+}
+
+/*
+ * readable3d(w, x, y, width, height) - whether the pixels of a 3D window
+ * can be read from the screen.  A 3D window is drawn by OpenGL, on the
+ * screen; its pixmap holds nothing.  The server gives back a window's
+ * pixels only while the window is mapped, and only those that are inside
+ * it and on the screen; asking for others is an X error.  Those that
+ * another window covers come back black.
+ */
+static int readable3d(wbp w, int x, int y, int width, int height)
+{
+   wsp ws = w->window;
+   Display *dpy = ws->display->display;
+   XWindowAttributes wa;
+   Window child;
+   int rx, ry;
+
+   return ws->win != (Window) NULL &&
+          XGetWindowAttributes(dpy, ws->win, &wa) &&
+          wa.map_state == IsViewable &&
+          x + width <= wa.width && y + height <= wa.height &&
+          XTranslateCoordinates(dpy, ws->win, wa.root, x, y, &rx, &ry,
+                                &child) &&
+          rx >= 0 && ry >= 0 &&
+          rx + width <= WidthOfScreen(wa.screen) &&
+          ry + height <= HeightOfScreen(wa.screen) &&
+          (wa.depth != DefaultDepth(dpy, ws->display->screen) ||
+           copyshown(w, x, y, width, height));
+}
+
+/*
+ * shownpixels(w) - put what a 3D window shows in its pixmap, from which
+ * the pixels of one that is hidden, covered or off the screen are read.
+ */
+static void shownpixels(wbp w)
+{
+   wsp ws = w->window;
+   wdp wd = ws->display;
+   int x, y, width = ws->width, height = ws->height;
+   Visual *v = DefaultVisual(wd->display, wd->screen);
+   unsigned long c;
+   unsigned char *buf, *p;
+   XWindowAttributes wa;
+   XImage *im;
+   GC gc;
+
+   makecurrent(w);
+   if (u3d_current() == NULL || glXGetCurrentDrawable() == None ||
+       v->class != TrueColor ||
+       (buf = malloc((size_t)width * height * 4)) == NULL)
+      return;
+   glPixelStorei(GL_PACK_ALIGNMENT, 1);
+   glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+   im = XCreateImage(wd->display, v, DefaultDepth(wd->display, wd->screen),
+                     ZPixmap, 0, NULL, width, height, 32, 0);
+   if (im != NULL &&
+       (im->data = malloc((size_t)im->bytes_per_line * height)) != NULL) {
+      TRUECOLOR_DECLARE_AND_INIT_RGB_VARS(v->red_mask, v->green_mask,
+                                          v->blue_mask);
+      for (y = 0; y < height; y++) {
+         p = buf + (size_t)(height - 1 - y) * width * 4;
+         for (x = 0; x < width; x++, p += 4) {
+            c = (p[0] >> (8 - rbits)) << rshift;
+            c |= (p[1] >> (8 - gbits)) << gshift;
+            c |= (p[2] >> (8 - bbits)) << bshift;
+            XPutPixel(im, x, y, c);
+            }
+         }
+      gc = XCreateGC(wd->display, ws->pix, 0, NULL);
+      XPutImage(wd->display, ws->pix, gc, im, 0, 0, 0, 0, width, height);
+      XFreeGC(wd->display, gc);
+      }
+   if (im != NULL)
+      XDestroyImage(im);
+   free(buf);
+
+   /* the parts on the screen have what was drawn there in 2D too */
+   if (ws->win != (Window) NULL &&
+       XGetWindowAttributes(wd->display, ws->win, &wa) &&
+       wa.map_state == IsViewable &&
+       wa.depth == DefaultDepth(wd->display, wd->screen))
+      (void) copyshown(w, 0, 0, width, height);
+}
+
+/*
+ * shownarea(w, x, y, width, height) - put a part of what a 3D window shows
+ * in its pixmap, to be copied from there.
+ */
+static void shownarea(wbp w, int x, int y, int width, int height)
+{
+   wsp ws = w->window;
+   Display *dpy = ws->display->display;
+   XImage *im = NULL;
+   GC gc;
+
+   if (x < 0) { width += x; x = 0; }
+   if (y < 0) { height += y; y = 0; }
+   if (x + width > ws->width) width = ws->width - x;
+   if (y + height > ws->height) height = ws->height - y;
+   if (width <= 0 || height <= 0)
+      return;
+   if (readable3d(w, x, y, width, height))
+      im = XGetImage(dpy, ws->win, x, y, width, height, AllPlanes, ZPixmap);
+   if (im != NULL && im->depth == DefaultDepth(dpy, ws->display->screen)) {
+      gc = XCreateGC(dpy, ws->pix, 0, NULL);
+      XPutImage(dpy, ws->pix, gc, im, 0, 0, x, y, width, height);
+      XFreeGC(dpy, gc);
+      }
+   else
+      shownpixels(w);
+   if (im != NULL)
+      XDestroyImage(im);
+}
+
 void makecurrent(wbp w)
 {
    wsp ws = w->window;
    /* a redraw keeps its context current until it ends */
    if (u3d_drawing(w))
       return;
-   glXMakeCurrent(ws->display->display, ws->win, w->window->ctx);
+   glXMakeCurrent(ws->display->display, gldrawable(ws), w->window->ctx);
    /* attributes of open() are set before the window has a context */
    if (w->window->ctx == NULL)
       u3d_nocurrent();

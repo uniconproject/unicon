@@ -863,6 +863,7 @@ int checkOpenConsole( FILE *w, char *s );
    int setglXVisual(wdp wd);
    #if defined(Graphics3D) && HAVE_LIBGL && defined(XWindows)
       GLXContext newglxcontext(wdp wd);
+      void freepbuffer(wsp ws);
    #endif                               /* Graphics3D && HAVE_LIBGL */
 
    #ifdef Graphics3D

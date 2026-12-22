@@ -1,0 +1,31 @@
+#
+# Several threads that end the program at the same time: one of them
+# exits, and the others stop.
+#
+procedure main(args)
+   local L, i, n, r
+
+   if r := integer(args[1]) then {
+      L := []
+      every i := 1 to 8 do
+         put(L, thread leave(r, i))
+      every wait(!L)
+      stop("still running")
+      }
+   n := 0
+   every 1 to 20 do
+      if system(&progname || " 3") = 3 then
+         n +:= 1
+   write(n, " of 20 runs ended with status 3")
+   n := 0
+   every 1 to 20 do
+      if system(&progname || " 0") = 0 then
+         n +:= 1
+   write(n, " of 20 runs ended with status 0")
+end
+
+procedure leave(r, i)
+   if i = 1 then
+      delay(1)
+   exit(r)
+end

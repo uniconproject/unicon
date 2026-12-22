@@ -73,6 +73,10 @@ btrees: UC_ENV := ICONC_TEST=g
 augment: UC_ENV := ICONC_TEST=sg
 collate: UC_ENV := ICONC_TEST=f
 
+# Under iconc, kwswap is compiled without -fa, which changes the code of
+# an exchange that is compiled in line; kwrasgn is compiled with it.
+kwswap: override UC := $(filter-out -fa,$(UC))
+
 # Default BLKSIZE follows host RAM (src/runtime/init.r); pin it so &collections match stand/gc2.std.
 GC2_BLKSIZE ?= 1000000
 gc2: TEST_ENV := BLKSIZE=$(GC2_BLKSIZE)

@@ -1,0 +1,55 @@
+#
+# Exchanging &random with a variable, as a statement of its own, for
+# its result and resumed, the same under iconc, which compiles the
+# exchange in line, as under the interpreter.  An exchange with &pos
+# that fails leaves both keywords as they were.
+#
+procedure main()
+   local x, y, i
+   &random := 11; x := 22
+   x :=: &random
+   write("1 ", x, " ", &random)
+   &random := 11; x := 22
+   y := (x :=: &random)
+   write("2 ", y, " ", x, " ", &random)
+   &random := 11; x := 22
+   y := (&random :=: x)
+   write("3 ", y, " ", x, " ", &random)
+   &random := 11; x := 22
+   x <-> &random
+   write("4 ", x, " ", &random)
+   &random := 11; x := 22
+   y := (x <-> &random)
+   write("5 ", y, " ", x, " ", &random)
+   &random := 11; x := 22
+   y := (&random <-> x)
+   write("6 ", y, " ", x, " ", &random)
+   &random := 11; x := 22
+   (x <-> &random) & &fail
+   write("7 ", x, " ", &random)
+   &random := 11; x := 22
+   every x <-> &random do write("8 ", x, " ", &random)
+   write("9 ", x, " ", &random)
+   &random := 11; x := 22; i := 0
+   while (i +:= 1) < 3 do x <-> &random
+   write("10 ", x, " ", &random)
+   &random := 11; x := 22; y := 5
+   y +:= (x <-> &random)
+   write("11 ", y, " ", x, " ", &random)
+   "abc" ? {
+      &random := 11
+      (&pos :=: &random) | write("12 fails")
+      write("13 ", &pos, " ", &random)
+      (&pos <-> &random) | write("14 fails")
+      write("15 ", &pos, " ", &random)
+      &random := 3
+      &pos :=: &random
+      write("16 ", &pos, " ", &random)
+      &random := 2
+      y := (&pos <-> &random)
+      write("17 ", y, " ", &pos, " ", &random)
+      &random := -9
+      (&pos :=: &random) | write("18 fails")
+      write("19 ", &pos, " ", &random)
+      }
+end

@@ -37,6 +37,7 @@
 #define RngAsgnDone  (-2)       /* handled: engine installed, removed or seeded */
 #define RngAsgnErr   (-3)       /* error already reported (err_msg) */
 #define RngPeekNot   (-2)       /* rng_peek(): not &random[s] */
+#define RngSwapFail  (-2)       /* rng_swap_kywd(): x := y would fail */
 
 #define Pi 3.14159265358979323846264338327950288419716939937511
 

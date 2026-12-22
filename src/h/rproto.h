@@ -1072,7 +1072,7 @@ int     rng_assign      (struct descrip y);
 int     rng_kywd_asgn   (dptr x, struct descrip y);
 int     rng_save        (dptr x, dptr eng, word *lcg, word *kr);
 void    rng_undo        (dptr eng, word lcg, word kr);
-int     rng_swap_kywd   (dptr y, dptr dx);
+int     rng_swap_kywd   (dptr x, struct descrip dy, dptr y, dptr dx);
 int     rng_peek        (dptr x, dptr y, dptr rv);
 #ifdef Concurrent
 void    rng_handoff     (struct b_coexpr *cp);

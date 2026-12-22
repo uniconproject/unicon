@@ -3062,6 +3062,20 @@ int modelanimation(char *file, int i, char **name, double *length)
 }
 
 /*
+ * modelrate(file, rate) - how many keys of its animations the model of a
+ * file plays in a second.
+ */
+int modelrate(char *file, double *rate)
+{
+   struct m3d_model *m = m3d_get(file);
+
+   if (m == NULL)
+      return Failed;
+   *rate = m->ticks;
+   return Succeeded;
+}
+
+/*
  * modelbone(file, i, name) - the number of frames of the skeleton of
  * the model of a file, or -1 if it cannot be read.  If the model has a
  * frame i, name gets its name, or NULL if it has none.

@@ -876,6 +876,7 @@ int checkOpenConsole( FILE *w, char *s );
       int drawmodel(wbp w, struct b_record *rp);
       int modelanimation(char *file, int i, char **name, double *length);
       int modelbone(char *file, int i, char **name);
+      int modelrate(char *file, double *rate);
       int applyeffect(wbp w, struct b_record *rp);
       int drawskybox(wbp w, struct b_record *rp);
       int setskybox(wbp w, struct b_record *rp);

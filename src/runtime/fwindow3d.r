@@ -1447,7 +1447,7 @@ function{0,1} DrawModel(argv[argc])
       tended char *s, *key;
       tended struct b_record *rp;
       tended struct descrip f;
-      tended struct descrip anims, bones;
+      tended struct descrip anims, bones, rate;
       tended union block *bp;
       tended struct b_telem *te;
       union block **pd;
@@ -1519,6 +1519,11 @@ function{0,1} DrawModel(argv[argc])
             }
          }
 
+      if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
+      if (modelrate(s, &d) != Succeeded)
+         fail;
+      MakeRealAlc(d, &rate);
+
       if (!constr)
          if (!(constr = rec_structor3d("gl_model")))
             syserr("failed to create opengl record constructor");
@@ -1538,6 +1543,7 @@ function{0,1} DrawModel(argv[argc])
          rp->fields[i] = nulldesc;
       rp->fields[12] = anims;
       rp->fields[13] = bones;
+      rp->fields[15] = rate;
 
       /* a bad field fails here rather than at every redraw */
       makecurrent(w);

@@ -1310,6 +1310,5 @@ struct ptstruct {
 #endif                                  /* WIN32 */
 
    char slave_filename[256];/* pty slave filename associated with master pty */
-   char slave_command[256]; /* name of executable associated with slave */
 };
 #endif                                  /* PseudoPty */

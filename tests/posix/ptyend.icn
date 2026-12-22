@@ -2,8 +2,10 @@
 # ptyend.icn: a command opened with mode "prw" is found on the PATH and
 # gets this program's environment, and reading it ends once it has.  A
 # bare name not on the PATH still runs from the current directory.
-# ready() gives all of the output that is waiting.  A closed pty can't
-# be read.
+# A command line may be long.  ready() gives all of the output that is
+# waiting.  The pty is the command's controlling terminal, so ^C
+# interrupts it.  Writing more than it takes fails.  A closed pty can't be
+# read.
 #
 procedure main()
    local p, n, l, f
@@ -41,6 +43,21 @@ procedure main()
    close(p)
    remove("ptyend-cmd")
 
+   # The command's terminal is /dev/tty to it, and ^C interrupts it
+   f := open("ptyend-cmd", "w") | stop("can't write ptyend-cmd")
+   write(f, "#!/bin/sh\ntrap 'echo interrupted; exit' INT\n",
+      "(echo on the terminal >/dev/tty) 2>/dev/null || echo no terminal\n",
+      "read x\necho \"read $x\"")
+   close(f)
+   chmod("ptyend-cmd", 8r755) | stop("can't chmod ptyend-cmd")
+   p := open("./ptyend-cmd", "prw") | stop("can't open ptyend-cmd")
+   write("/dev/tty: ", image(read(p)) | "fails")
+   writes(p, "\^c\n")
+   l := all(p)
+   write("^C: ", if find("interrupted", l) then "interrupts" else image(l))
+   close(p)
+   remove("ptyend-cmd")
+
    # ready() gives all that is waiting, and fails once there is no more
    p := open("printf ready-gets-it-all", "prw") | stop("can't open printf")
    l := ""
@@ -53,6 +70,28 @@ procedure main()
    write("then: ", image(ready(p)) | "fails")
    close(p)
 
+   # A command line of any length, and words of any length in it
+   l := repl("a", 5000)
+   p := open("printf " || l, "prw") | stop("can't open printf")
+   write("long word: ", if all(p) == l then "all of it" else "not all")
+   close(p)
+   l := repl("b ", 2000)
+   p := open("echo " || l, "prw") | stop("can't open echo")
+   write("many words: ",
+      if all(p) ? (*tab(many('b \r\n')) >= *l & pos(0)) then
+         "all of them" else "not all")
+   close(p)
+
+   # Writing fails if the terminal can't take all of it, as when the
+   # command does not read
+   p := open("sleep 20", "prw") | stop("can't open sleep")
+   write("short writes: ", if write(p, "a line") & writes(p, "", "b\n") then
+      "succeed" else "fail " || &errortext)
+   write("long write: ", if writes(p, repl(repl("x", 79) || "\n", 30000)) then
+      "succeeds" else if find(" of 2400000 bytes written", &errortext) then
+      "fails" else "fails " || &errortext)
+   close(p)
+
    p := open("no-such-command-ptyend", "prw") | stop("can't open")
    write("missing command: ", image(read(p)) | "fails")
    close(p)
@@ -62,4 +101,12 @@ procedure main()
    close(p)
    &error := 1
    write("read after close: ", image(read(p)) | ("error " || &errornumber))
+end
+
+# the rest of what a command writes
+procedure all(p)
+   local s
+   s := ""
+   while s ||:= reads(p, 1000)
+   return s
 end

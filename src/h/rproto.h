@@ -401,7 +401,7 @@ int ptgetstr(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
              struct timeval *timeout);
 int ptlongread(char *buffer, const int nelem, struct ptstruct *ptStruct);
 int ptputstr(struct ptstruct *ptStruct, char *buffer, int bufsize);
-int ptputc(char c, struct ptstruct *ptStruct);
+int pt_write(struct ptstruct *ptStruct, char *buffer, word n);
 int ptflush(struct ptstruct *ptStruct);
 #ifdef MSWindows
 struct b_list *findactivepty(struct b_list *lps);
@@ -1284,6 +1284,9 @@ int win_console_set_raw         (int fd, int raw);
 #if UNIX
 int unix_tty_set_raw            (int fd, int raw);
 #endif                                  /* UNIX */
+#if NT || UNIX
+void tty_restore                (void);
+#endif                                  /* NT || UNIX */
 #endif                                  /* PosixFns */
 
 #if COMPILER

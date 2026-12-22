@@ -4867,7 +4867,14 @@ end
 
 #ifdef PseudoPty
                      if (status & Fs_Pty) {
-                        ptputc('\n', f.pt);
+                        if (pt_write(f.pt, "\n", 1) < 0) {
+                           MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+                           syserr("pty write failed in stop()");
+#else
+                           fail;        /* &errortext already set */
+#endif
+                           }
                         }
                      else
 #endif                                  /* PseudoPty */
@@ -5132,7 +5139,17 @@ function {1} name(x[nargs])
 
 #ifdef PseudoPty
                      if (status & Fs_Pty) {
-                        ptputc('\n', f.pt);
+                        if (pt_write(f.pt, "\n", 1) < 0) {
+#ifdef Concurrent
+                           if (fblk)
+                           MUTEX_UNLOCKID(fblk->mutexid);
+#endif                                  /* Concurrent */
+#if terminate
+                           syserr("pty write failed in stop()");
+#else
+                           fail;        /* &errortext already set */
+#endif
+                           }
                         }
                      else
 #endif                                  /* PseudoPty */
@@ -5326,8 +5343,16 @@ function {1} name(x[nargs])
 #endif                                  /* Graphics */
 
 #ifdef PseudoPty
-                  if (status & Fs_Pty)
-                     ptputstr(f.pt, StrLoc(t), StrLen(t));
+                  if (status & Fs_Pty) {
+                     if (pt_write(f.pt, StrLoc(t), StrLen(t)) < 0) {
+                        MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+                        syserr("pty write failed in stop()");
+#else
+                        fail;        /* &errortext already set */
+#endif
+                        }
+                     }
                   else
 #endif
 

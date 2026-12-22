@@ -911,7 +911,9 @@ On Windows, ``select(&input)`` and ``Attrib(f, "tty=raw")`` /
 ``"tty=sane"`` were added so an interactive client can mux the
 console with the channel on both Unix and Windows console
 ``iconx``. Those tty attributes are general (they apply to
-``&input``), not SSH-specific.
+``&input``), not SSH-specific. The terminal's mode from before
+``"tty=raw"`` is restored when the program exits, also after a
+run-time error.
 
 .. _sec-helper:
 

@@ -2204,6 +2204,10 @@ void c_exit(int i)
            thread_control(TC_KILLALLTHREADS);
 #endif                                  /* Concurrent */
 
+#if (NT || UNIX) && defined(PosixFns)
+   tty_restore();
+#endif                                  /* (NT || UNIX) && PosixFns */
+
 #if UNIX && defined(HAVE_WORKING_VFORK)
    clear_all_filepids();
 #endif

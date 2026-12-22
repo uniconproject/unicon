@@ -196,6 +196,7 @@
    #include <sys/file.h>
 #endif                                  /* HAVE_FILE_H */
    #include <termios.h>
+   #include <sys/ioctl.h>
    #include <poll.h>
    #ifdef SysSelectH
       #include <sys/select.h>
@@ -204,7 +205,6 @@
    #include <fcntl.h>
 #endif                                  /* PseudoPty || Audio */
 #ifdef Audio
-   #include <sys/ioctl.h>
    #ifdef HAVE_LINUX_SOUNDCARD_H
       #include <linux/soundcard.h>
    #endif                               /* HAVE_LINUX_SOUNDCARD_H */

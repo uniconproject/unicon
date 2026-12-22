@@ -1,0 +1,17 @@
+#
+# crypt() returns the hash and nothing after it, whatever the string
+# region held before.
+#
+procedure main()
+   local s, i
+   s := repl("x", 1000)
+   every i := 1 to 2000 do {
+      s := reverse(s)
+      if not (crypt("secret", "ab") == "abNANd1rDfiNc") then {
+         write("crypt: ", image(crypt("secret", "ab")) | &errortext)
+         break
+         }
+      if i % 200 = 0 then { s := repl(char(64 + i % 26), 1000 + i); collect() }
+      }
+   write("done")
+end

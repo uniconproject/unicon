@@ -1809,7 +1809,6 @@ Deliberate Syntax Error
 #ifdef Messaging
             if (status & Fs_Messaging) {
                C_integer timeout = 0, timeout_set = 0;
-               extern int Merror;
                if (do_verify != 0)
                   status |= Fs_Verify;
                if (status & ~(Fs_Messaging|Fs_Read|Fs_Write|Fs_Untrans|Fs_Verify
@@ -1895,7 +1894,6 @@ Deliberate Syntax Error
                      case 0:
                         break;
                      case TP_ECONNECT: {
-                        extern int Mconnerrno;
                         set_errortext_errno(1205, Mconnerrno);
                         fail;
                         }
@@ -3400,12 +3398,10 @@ function{0,1} reads(f,i)
                else
                   Maxread = MaxReadStr;
                }
-            DEC_NARTHREADS;
+            Merror = 0;                 /* maybe left by another file */
             slen = tp_read(mf->tp, sbuf, Maxread);
-            INC_NARTHREADS_CONTROLLED;
 
             if (slen <= 0) {
-               extern int Merror;
                if (Merror >= 1200) {
                   runerr(Merror, f);
                   }
@@ -4558,7 +4554,10 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             close(IntVal(d_stderr));
          if (!i_mode) {
             int status;
+            /* counted out: other threads may collect garbage meanwhile */
+            DEC_NARTHREADS;
             waitpid(pid, &status, 0);
+            INC_NARTHREADS_CONTROLLED;
             if (WIFEXITED(status))
                return C_integer WEXITSTATUS(status);
             else
@@ -4884,7 +4883,6 @@ end
 #ifdef Messaging
       if (status & Fs_Messaging) {
          struct MFile *mf = f.mf;
-         extern int Merror;
          if (!MFIN(mf, WRITING)){
             MUTEX_UNLOCKID(fblk->mutexid);
             runerr(213);
@@ -5158,7 +5156,6 @@ function {1} name(x[nargs])
 #ifdef Messaging
                         if (status & Fs_Messaging) {
                            struct MFile *mf = f.mf;
-                           extern int Merror;
                            if (!MFIN(mf, WRITING)) {
 #ifdef Concurrent
                               if (fblk)
@@ -5350,7 +5347,6 @@ function {1} name(x[nargs])
 #ifdef Messaging
                      if (status & Fs_Messaging) {
                         struct MFile *mf = f.mf;
-                        extern int Merror;
                         Merror = 0;
                         tp_write(mf->tp, StrLoc(t), StrLen(t));
                         if (Merror > 1200) {

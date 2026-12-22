@@ -1,0 +1,32 @@
+#
+# Threads that call crypt() at once each get their own hash.
+#
+$define THREADS 4
+
+global hashes                   # salt -> the right hash
+
+procedure hasher(salt)
+   local n, want
+   want := hashes[salt]
+   n := 0
+   every 1 to 4000 do
+      if crypt("secret", salt) == want then n +:= 1
+   n @>> &main
+end
+
+procedure main()
+   local L, n
+   hashes := table()
+   every n := 1 to THREADS do
+      hashes[n || "x"] := crypt("secret", n || "x") | stop("no crypt() here")
+   L := []
+   every put(L, start(!sort(hashes)))
+   every wait(!L)
+   n := 0
+   while n +:= <@
+   write(n, " of ", THREADS * 4000, " hashes right")
+end
+
+procedure start(pair)
+   return thread hasher(pair[1])
+end

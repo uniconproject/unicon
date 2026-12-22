@@ -1726,7 +1726,7 @@ char *findfile_p(word *ipc_in, struct progstate *prog)
 
 int doimage(int c, int q)
    {
-   static char cbuf[5];
+   char cbuf[5];                        /* not static: threads share statics */
 
    if (printable(c)) {
 

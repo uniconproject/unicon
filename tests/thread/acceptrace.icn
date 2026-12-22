@@ -1,0 +1,46 @@
+#
+# Threads that open one port at once with "na" share one listener: every
+# open accepts a client and none fails with "Address already in use".
+#
+$define THREADS 6
+
+procedure acceptor(port)
+   local f
+   (f := open("127.0.0.1:" || port, "na")) | return &errortext
+   writes(f, "ok\n")
+   close(f)
+   return "accepted"
+end
+
+procedure client(port)
+   local f, s
+   every 1 to 200 do {
+      if f := open("127.0.0.1:" || port, "n") then break
+      delay(20)
+      }
+   s := read(\f) | "no reply"
+   close(\f)
+   return s
+end
+
+procedure main()
+   local round, port, L, t, good, bad
+
+   good := 0
+   bad := table(0)
+   every round := 1 to 20 do {
+      port := 5440 + round
+      L := []
+      every 1 to THREADS do put(L, thread report(port))
+      every 1 to THREADS do client(port)
+      every t := !L do wait(t)
+      while t := <@ do
+         if t == "accepted" then good +:= 1 else bad[t] +:= 1
+      }
+   write(good, " of ", 20 * THREADS, " opens accepted a client")
+   every t := !sort(bad) do write("FAIL ", t[1], ": ", t[2])
+end
+
+procedure report(port)
+   (acceptor(port)) @>> &main
+end

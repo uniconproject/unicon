@@ -11,12 +11,93 @@
 *      (c) Copyright 2000 by Steve Lumos. All rights reserved.         *
 \**********************************************************************/
 #ifdef Messaging
+#if !defined(Concurrent) && !defined(MultiProgram)
+/*
+ * A build without threads or program states has no thread state; this one
+ * holds the state of a messaging call.
+ */
+static struct threadstate msgtstate;
+struct threadstate *curtstate = &msgtstate;
+#endif                                  /* !Concurrent && !MultiProgram */
 
-static Tpexcept_f tpexcept;
-jmp_buf Mexceptbuf;
-int Mexceptjmp;
-int Merror;
-int Mconnerrno;                         /* errno of a failed connect, or 0 */
+/*
+ * libtp reports an error by a call of Mexcept(), which may leave the
+ * library with longjmp().  Threads use messaging files at once, so the
+ * state of the call is in the thread's state.
+ */
+int *Merror_here(void)
+{
+   CURTSTATE();
+   return &curtstate->M_error;
+}
+
+int *Mconnerrno_here(void)
+{
+   CURTSTATE();
+   return &curtstate->M_connerrno;
+}
+
+/*
+ * A collection waits for every thread that is counted in, so a thread is
+ * counted out while libtp connects or waits for the server's bytes.  It
+ * is counted in again before libtp calls Mexcept() or
+ * set_gaierrortext(), which use the heap and may not return to libtp.
+ */
+static void Mwait_begin(void)
+{
+   CURTSTATE();
+   curtstate->M_waiting = 1;
+   DEC_NARTHREADS;
+}
+
+void Mwait_end(void)
+{
+   CURTSTATE();
+   if (curtstate->M_waiting) {
+      curtstate->M_waiting = 0;
+      INC_NARTHREADS_CONTROLLED;
+      }
+}
+
+/* The discipline whose functions disc started with. */
+static Tpdisc_t *Mbase(Tpdisc_t *disc)
+{
+#ifdef HAVE_LIBSSL
+   if (disc->writef == TpdSSL->writef)
+      return TpdSSL;
+#endif                                  /* HAVE_LIBSSL */
+   return TpdUnix;
+}
+
+static int Mconnect(URI *puri, Tpdisc_t *disc)
+{
+   int rc;
+
+   Mwait_begin();
+   rc = Mbase(disc)->connectf(puri, disc);
+   Mwait_end();
+   return rc;
+}
+
+static ssize_t Mread(void *buf, size_t n, Tpdisc_t *disc)
+{
+   ssize_t rc;
+
+   Mwait_begin();
+   rc = Mbase(disc)->readf(buf, n, disc);
+   Mwait_end();
+   return rc;
+}
+
+static ssize_t Mreadln(void *buf, size_t n, Tpdisc_t *disc)
+{
+   ssize_t rc;
+
+   Mwait_begin();
+   rc = Mbase(disc)->readlnf(buf, n, disc);
+   Mwait_end();
+   return rc;
+}
 
 /* Size of header array */
 #define HDRSIZE 8192
@@ -46,12 +127,27 @@ stringint headers[];
 
 extern char *_tpastrcpy(char *s, Tpdisc_t *disc);
 extern void _tpssl_setparam(Tpdisc_t *disc, int val);
+extern int unixexcept(int type, void *obj, Tpdisc_t *disc);
 
 /* Use the same function for handling real libtp exceptions and also
  * internal exceptions.  In the latter case, disc == NULL. */
 int Mexcept(int e, void* obj, Tpdisc_t* disc)
 {
-   int rc;
+   int rc, waiting;
+#if NT
+   int err = WSAGetLastError();
+#else                                   /* NT */
+   int err = errno;
+#endif                                  /* NT */
+   CURTSTATE();
+
+   waiting = curtstate->M_waiting;
+   Mwait_end();
+#if NT
+   WSASetLastError(err);
+#else                                   /* NT */
+   errno = err;
+#endif                                  /* NT */
 
 #ifdef MDEBUG
    fprintf(stderr, "Mexcept: %d\n", e); fflush(stderr);
@@ -71,12 +167,15 @@ int Mexcept(int e, void* obj, Tpdisc_t* disc)
       rc = (-1);
       }
    else {
-      rc = tpexcept(e, obj, disc);
+      rc = unixexcept(e, obj, disc);
       }
 
-   if (Mexceptjmp > 0 && (rc == TP_RETURNERROR || disc == NULL)) {
-      longjmp(Mexceptbuf, e);
+   if (curtstate->M_exceptbuf != NULL &&
+       (rc == TP_RETURNERROR || disc == NULL)) {
+      longjmp(*(jmp_buf *)curtstate->M_exceptbuf, e);
       }
+   if (waiting)
+      Mwait_begin();
    return rc;
 }
 
@@ -89,6 +188,8 @@ struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq,
    Tprequest_t req;
    struct MFile* mfile;
    int exception;
+   jmp_buf exceptbuf;
+   CURTSTATE();
 
 #if (UNIX || NT)
 #ifdef HAVE_LIBSSL
@@ -108,15 +209,17 @@ struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq,
    if (!StartupWinSocket()) return NULL;
 #endif                                  /*NT*/
 
-   tpexcept = disc->exceptf;
    disc->exceptf = Mexcept;
+   disc->connectf = Mconnect;
+   disc->readf = Mread;
+   disc->readlnf = Mreadln;
 
    Merror = 0;
    Mconnerrno = 0;
-   Mexceptjmp = 1;
-   if ((exception = setjmp(Mexceptbuf)) != 0) {
+   curtstate->M_exceptbuf = &exceptbuf;
+   if ((exception = setjmp(exceptbuf)) != 0) {
       Merror = exception;
-      Mexceptjmp = 0;
+      curtstate->M_exceptbuf = NULL;
       return NULL;
       }
 
@@ -134,7 +237,7 @@ struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq,
       meth = TpmPOP;
       }
    else {
-      Mexceptjmp = 0;
+      curtstate->M_exceptbuf = NULL;
       return NULL;
       }
 
@@ -166,7 +269,7 @@ struct MFile* Mopen(URI* puri, dptr attr, int nattr, int shortreq,
       MFENTER(mfile, READING);
       }
 
-   Mexceptjmp = 0;
+   curtstate->M_exceptbuf = NULL;
    return mfile;
 }
 
@@ -374,10 +477,10 @@ int Mpop_delete(struct MFile* mf, unsigned int msgnum)
 int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result)
 {
    Tprequest_t req = { LIST, NULL, NULL };
-   char buf[100];
+   char buf[100], arg[24];
    long int msglen;
    long int n;
-   char *p;
+   char *p, *body;
 
    /* the argument is sent to the server: digits only */
    if (msgarg == NULL || *msgarg == '\0') {
@@ -388,8 +491,13 @@ int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result)
          return 0;
          }
       }
+   if (p - msgarg >= (int)sizeof(arg)) {
+      return 0;
+      }
 
-   req.args = msgarg;
+   /* a collection during a request may move msgarg */
+   strcpy(arg, msgarg);
+   req.args = arg;
    if (mf->resp != NULL) {
       tp_freeresp(mf->tp, mf->resp);
       mf->resp = NULL;
@@ -406,29 +514,30 @@ int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result)
    tp_freeresp(mf->tp, mf->resp);
    mf->resp = NULL;
 
-   if (reserve(Strings, msglen) == NULL) {
-      return -2;
-      }
-   if ((StrLoc(*result) = alcstr(NULL, msglen)) == NULL) {
-      return -2;
-      }
-   SetStrLen(*result, 0);
-
    req.type = RETR;
    mf->resp = tp_sendreq(mf->tp, &req);
    if (mf->resp == NULL || mf->resp->sc != 200) {
       return -1;
       }
 
-   n = (msglen > 0) ? tp_read(mf->tp, StrLoc(*result), (size_t)msglen) : 0;
+   if ((body = malloc(msglen > 0 ? msglen : 1)) == NULL) {
+      return -2;
+      }
+   n = (msglen > 0) ? tp_read(mf->tp, body, (size_t)msglen) : 0;
    /*
     * A short count is EOF, not a complete body.  get() deletes the
     * message when this returns success, so a partial message must fail.
     */
    if (n < 0 || (msglen > 0 && n != msglen)) {
+      free(body);
       return -1;
       }
-   SetStrLen(*result, n);
+   p = alcstr(body, n);
+   free(body);
+   if (p == NULL) {
+      return -2;
+      }
+   MakeStr(p, n, result);
 
    /* The message ends at a line of a single dot.  EOF is not that line. */
    do {
@@ -779,23 +888,25 @@ void Msmtp(struct MFile* mf, dptr attr, int nattr)
 void Mstartreading(struct MFile* mf)
 {
    int exception;
+   jmp_buf exceptbuf;
+   CURTSTATE();
 
    if (MFIN(mf, READING)) {
       return;
       }
 
    Merror = 0;
-   Mexceptjmp = 1;
-   if ((exception = setjmp(Mexceptbuf)) != 0) {
+   curtstate->M_exceptbuf = &exceptbuf;
+   if ((exception = setjmp(exceptbuf)) != 0) {
       Merror = exception;
-      Mexceptjmp = 0;
+      curtstate->M_exceptbuf = NULL;
       return;
       }
 
    mf->resp = tp_end(mf->tp);
    MFLEAVE(mf, WRITING);
    MFENTER(mf, READING);
-   Mexceptjmp = 0;
+   curtstate->M_exceptbuf = NULL;
    return;
 }
 

@@ -444,7 +444,7 @@ int tp_fileno(Tp_t *t)
       return -1;
 #ifdef HAVE_LIBSSL
    /* an SSL discipline is not a Tpunixdisc_t: it has no fd member */
-   if (t->disc->connectf != unixconnect)
+   if (t->disc->writef != unixwrite)
       return _tpssl_fileno(t->disc);
 #endif                                  /* HAVE_LIBSSL */
    return ((Tpunixdisc_t *)t->disc)->fd;

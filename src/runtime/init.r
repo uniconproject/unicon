@@ -742,6 +742,10 @@ void init_threadstate( struct threadstate *ts)
    ts->Have_errval = 0;
    ts->T_have_val = 0;
    ts->K_errortext = emptystr;
+#ifdef Messaging
+   ts->M_exceptbuf = NULL;
+   ts->M_error = ts->M_connerrno = ts->M_waiting = 0;
+#endif                                  /* Messaging */
    ts->K_errorvalue = nulldesc;
    ts->T_errorvalue = nulldesc;
 #ifdef PosixFns

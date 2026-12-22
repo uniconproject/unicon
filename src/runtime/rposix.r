@@ -3785,66 +3785,21 @@ ip_version(const char *src) {
 
 
 /*
- * Although this function is named "listen", it opens all incoming sockets,
- * including UDP sockets and non-blocking "listener" sockets on which a
- * later select() may turn up an accept.
+ * sock_new_listener() - make the socket that sock_listen() listens on:
+ * bind it, apply the attributes and, for TCP, listen.  parallel means
+ * that an earlier listener on the same address stays open beside it.
+ * Returns the socket, or 0 with the reason in errno or &errortext.
  */
-int sock_listen(char *addr, int sock_type, int keep_listener, int af_fam,
-                dptr attr, int nattr)
+static int sock_new_listener(char *addr, int sock_type, int af_fam,
+                             int parallel, dptr attr, int nattr)
 {
-  int fd, s, len, ipproto = 0, stype, sproto, rc;
-   struct addrinfo *res0, *res;
-   struct sockaddr *sa;
-   unsigned int fromlen;
-   struct sockaddr_storage from;
-   int created = 0, uncached = 0, parallel = 0, retried = 0;
-   int accept_attrs = 0;
-   int has_attrs = sock_open_has_attrs(attr, nattr);
-   int is_dgram_or_raw = (sock_type == SOCK_T_DGRAM ||
-                          sock_type == SOCK_T_RAW);
-   char key[BUFSIZ + 32];
-
-   /*
-    * The listener cache is keyed by the address, the socket type and the
-    * family asked for: a UDP open of a port must not get the TCP listener
-    * on it, nor an IPv6 open the IPv4 one.
-    */
-   snprintf(key, sizeof(key), "%s|%d|%d", addr, sock_type, af_fam);
-
-again:
-   created = 0;
-   uncached = 0;
-
-   /*
-    * Cache hit with no socket attributes: pure File alias of the
-    * shared listener (owner refcount).  Cache hit with attributes:
-    * release the pin and create an independent socket so join/leave/
-    * ttl/iface/etc. cannot retune earlier aliases (reuseaddr lets the
-    * second bind succeed).  sock_get pins until claim/release below.
-    * After a failed claim (entry closing under us), retried!=0 forces
-    * a fresh create rather than failing open().
-    */
-   /*
-    * A TCP accept ("na") on a cached listener accepts on it and applies
-    * the attributes to the new connection instead: a second listening
-    * socket would only take a share of the connections, or fail to bind
-    * beside a listener without reuseport.
-    */
-   s = sock_get(key);
-   accept_attrs = (s >= 0 && has_attrs && !retried &&
-                   !is_dgram_or_raw && !keep_listener);
-   if (s >= 0 && (has_attrs || retried) && !accept_attrs) {
-      sock_release(s);
-      parallel = 1;
-      s = -1;
-      }
-
-   if (s < 0) {
+     int s, rc, len, ipproto = 0, stype, sproto;
+     struct addrinfo *res0, *res;
+     struct sockaddr *sa;
      char *p, *mcsrc, fname[BUFSIZ], group[INET6_ADDRSTRLEN];
      char srcbuf[INET6_ADDRSTRLEN];
      int on, is_mc = 0, bind_err = 0, joins = sock_open_joins(attr, nattr);
      int only6 = 0;
-     created = 1;
 
      /*
       * If the first argument is just a name, it's a unix domain socket.
@@ -4078,52 +4033,118 @@ again:
          sa = (struct sockaddr*) &saddr_un;
 #endif                                  /* UNIX */
          if (bind(s, sa, len) < 0) {
+           sock_close(s);
            return 0;
          }
       }
-      /*
-       * Cache only after listen() succeeds (below).  Putting a bound
-       * but non-listening socket in the map left later opens stuck on
-       * a failed listener.
-       */
-   }
-   /*
-    * Cached listeners are already pinned by sock_get.  Newly created
-    * sockets are not in the map yet, so close cannot race listen.
-    */
-   if (!is_dgram_or_raw) {
-     if (listen(s, SOMAXCONN) < 0) {
-       /*
-        * Not yet in sock_map when created==1, so a failed listen cannot
-        * leave a stale cached descriptor.
-        */
+
+     if (sock_type == SOCK_T_STREAM && listen(s, SOMAXCONN) < 0) {
 #if NT
-       if (errno == 0) {
-          int wsa = WSAGetLastError();
-          if (wsa != 0)
-             errno = wsa;
-          }
+        if (errno == 0) {
+           int wsa = WSAGetLastError();
+           if (wsa != 0)
+              errno = wsa;
+           }
 #endif                                  /* NT */
-       if (created)
-          sock_close(s);
-       else
-          sock_release(s);
-       return 0;
-       }
-     }
+        sock_close(s);
+        return 0;
+        }
+     return s;
+}
+
+/*
+ * Although this function is named "listen", it opens all incoming sockets,
+ * including UDP sockets and non-blocking "listener" sockets on which a
+ * later select() may turn up an accept.
+ */
+int sock_listen(char *addr, int sock_type, int keep_listener, int af_fam,
+                dptr attr, int nattr)
+{
+   int fd, s;
+   unsigned int fromlen;
+   struct sockaddr_storage from;
+   int created = 0, uncached = 0, parallel = 0, retried = 0;
+   int accept_attrs = 0;
+   int has_attrs = sock_open_has_attrs(attr, nattr);
+   int is_dgram_or_raw = (sock_type == SOCK_T_DGRAM ||
+                          sock_type == SOCK_T_RAW);
+   char name[BUFSIZ], key[BUFSIZ + 32];
+
+   /* a collection while this thread waits below may move addr's string */
+   SAFE_strncpy(name, addr, sizeof(name));
+
+   /*
+    * The listener cache is keyed by the address, the socket type and the
+    * family asked for: a UDP open of a port must not get the TCP listener
+    * on it, nor an IPv6 open the IPv4 one.
+    */
+   snprintf(key, sizeof(key), "%s|%d|%d", name, sock_type, af_fam);
+
+again:
+   created = 0;
+   uncached = 0;
+
+   /*
+    * Cache hit with no socket attributes: pure File alias of the
+    * shared listener (owner refcount).  Cache hit with attributes:
+    * release the pin and create an independent socket so join/leave/
+    * ttl/iface/etc. cannot retune earlier aliases (reuseaddr lets the
+    * second bind succeed).  sock_get pins until claim/release below.
+    * After a failed claim (entry closing under us), retried!=0 forces
+    * a fresh create rather than failing open().
+    */
+   /*
+    * A TCP accept ("na") on a cached listener accepts on it and applies
+    * the attributes to the new connection instead: a second listening
+    * socket would only take a share of the connections, or fail to bind
+    * beside a listener without reuseport.
+    */
+   s = sock_get(key);
+   accept_attrs = (s >= 0 && has_attrs && !retried &&
+                   !is_dgram_or_raw && !keep_listener);
+   if (s >= 0 && (has_attrs || retried) && !accept_attrs) {
+      sock_release(s);
+      parallel = 1;
+      s = -1;
+      }
+
+   if (s < 0) {
+      /*
+       * Of several threads that open one address at once, one makes the
+       * listener and the others wait for it and share it.
+       */
+      if (!parallel) {
+         MUTEX_LOCKID_CONTROLLED(MTX_SOCK_OPEN);
+         if ((s = sock_get(key)) >= 0) {
+            MUTEX_UNLOCKID(MTX_SOCK_OPEN);
+            sock_release(s);
+            goto again;
+            }
+         }
+      s = sock_new_listener(name, sock_type, af_fam, parallel, attr, nattr);
+      if (s <= 0) {
+         if (!parallel)
+            MUTEX_UNLOCKID(MTX_SOCK_OPEN);
+         return 0;
+         }
+      created = 1;
+      }
 
    if (created) {
       int put;
       /*
-       * Another thread may have registered the same address first
-       * (SO_REUSEADDR).  For a plain open (no attrs), drop our socket
-       * and use the cached listener.  When this open requested socket
-       * attributes (parallel), keep our configured socket uncached so
-       * those attrs stay independent of the cached aliases.
+       * Cached only now that it listens.  A retry can still find that
+       * another thread registered the address first.  For a plain open
+       * (no attrs), drop our socket and use the cached listener.  When
+       * this open requested socket attributes (parallel), keep our
+       * configured socket uncached so those attrs stay independent of
+       * the cached aliases.
        * Cache full (-1): keep this listener uncached rather than
        * closing a valid socket.
        */
       put = sock_put(key, s);
+      if (!parallel)
+         MUTEX_UNLOCKID(MTX_SOCK_OPEN);
       if (put == 0) {
          if (parallel || has_attrs)
             uncached = 1;

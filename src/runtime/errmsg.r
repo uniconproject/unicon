@@ -122,6 +122,9 @@ void set_gaierrortext(int i)
    int buflen;
    char buf[512];
    CURTSTATE();
+#ifdef Messaging
+   Mwait_end();                         /* libtp calls this too */
+#endif                                  /* Messaging */
    k_errornumber = i;
    IntVal(amperErrno) = 0;
    snprintf(buf, 511, "%s", gai_strerror(i));

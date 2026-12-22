@@ -58,14 +58,20 @@ IGNORE=
 #               not implemented on NT, where the attribute fails.
 #   sockreads   Uses filepair().
 #   iconxbeside Tests the Unix shell header of icode files only.
+#   crypt       There is no crypt() on NT.
 #   trapsig     fork() and SIGUSR1.
 #   trapedge    fork(), kill() and SIGUSR1/SIGURG.
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse
+WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse crypt
 
 BSDSKIP=pty_uni uxsocket
+
+# There is no crypt() on Android, where uname -s says Linux.
+ifneq ($(filter Android,$(shell uname -o 2>/dev/null))$(ANDROID_ROOT),)
+SKIP += crypt
+endif
 
 # default is to run all tests, using icont
 Test:  DoTest

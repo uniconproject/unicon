@@ -273,7 +273,7 @@ typedef int clock_t, time_t, fd_set;
 #endif                                  /* ReadDirectory */
 
 #ifdef Messaging
-typedef int size_t;
+typedef int size_t, ssize_t;
 typedef long time_t;
 #endif                                  /* Messaging */
 

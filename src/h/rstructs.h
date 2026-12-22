@@ -819,6 +819,16 @@ struct threadstate {
    struct descrip AmperErrno;  /* TLS */
 #endif                                  /* PosixFns */
 
+#ifdef Messaging
+   /*
+    * The messaging call that the thread makes now; see Mexcept().
+    */
+   void *M_exceptbuf;           /* jmp_buf that an exception goes to */
+   int M_error;                 /* what stopped the call, or 0 */
+   int M_connerrno;             /* errno of a failed connect, or 0 */
+   int M_waiting;               /* non-zero while libtp may block */
+#endif                                  /* Messaging */
+
   word Line_num,   /* line number for current execution point */
     Column, Lastline, Lastcol; /*TLS*/
 

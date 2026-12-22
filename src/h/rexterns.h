@@ -407,6 +407,14 @@ extern struct descrip posix_lock, posix_timeval, posix_stat, posix_message,
 
 #ifdef Messaging
 extern int M_open_timeout;
+/*
+ * Each thread has its own result of a messaging call.
+ */
+extern int *Merror_here(void);
+extern int *Mconnerrno_here(void);
+extern void Mwait_end(void);
+#define Merror          (*Merror_here())
+#define Mconnerrno      (*Mconnerrno_here())
 #endif                                  /* Messaging */
 
 /* patchable globals */

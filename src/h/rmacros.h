@@ -2184,12 +2184,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
 
    #define MTX_OFFHEAP          43
 
+   #define MTX_SOCK_OPEN        44   /* one thread makes a listener */
+
+   #define MTX_CRYPT            45   /* crypt()'s static buffer */
+
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          44
+   #define MTX_INITIAL          46
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   45
+   #define NUM_STATIC_MUTEXES   47
 
    /* used by wait4GC function*/
 

@@ -1,4 +1,4 @@
-# makefile for the packages graphics3d and game
+# makefile for the packages graphics3d, game and gui3d
 
 BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
@@ -20,9 +20,11 @@ SRC= modelobject3d.icn basicanimationobject3d.icn basicobject3d.icn \
 	skinnedmodelobject3d.icn camera.icn terrain.icn xparse.icn s3dparse.icn \
 	movingobject3d.icn meshbuilder.icn
 
+GUI= menu3d.u
+
 GAME= gameloop.u objectpool.u obstacles.u actor.u story.u world.u
 
-all: $(UFILES) $(GAME)
+all: $(UFILES) $(GUI) $(GAME)
 
 # game imports graphics3d, whose classes have to be known first
 $(GAME): | $(UFILES)
@@ -49,7 +51,7 @@ zip:
 	 zip lib3d.zip Makefile *.icn
 
 clean:
-	$(RM) $(UFILES) $(GAME) uniclass.dir uniclass.pag uniclass.db
+	$(RM) $(UFILES) $(GUI) $(GAME) uniclass.dir uniclass.pag uniclass.db
 
 
 

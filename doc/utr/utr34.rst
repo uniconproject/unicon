@@ -7,17 +7,17 @@
 :contact: http://unicon.org
 :abstract: The package graphics3d provides classes for scenes of
    objects, models and cameras on top of the 3D functions of
-   Unicon, and the package game provides what moves them. This
-   report describes the parts of both that games and other moving
-   scenes are made of: a game loop with the state of
+   Unicon, the package game provides what moves them, and the package
+   gui3d provides menus over them. This report describes the parts that
+   games and other moving scenes are made of: a game loop with the state of
    the keys, objects that move and pools of them, a camera that
    follows an object and relates points of the scene to pixels, a
    landscape with a shape and colors of its own that tells how high
    it is, meshes built from many shapes, obstacles, characters
-   that walk about by themselves, stories told by scripts, and whole
-   scenes read from files.
+   that walk about by themselves, stories told by scripts, whole
+   scenes read from files, and see-through menus.
 :keywords: Unicon, 3D graphics, games, game loop, camera, terrain,
-   animation, package graphics3d, package game, technical report.
+   animation, package graphics3d, package game, package gui3d, menus, technical report.
 :docclass: report
 
 .. _sec-intro:
@@ -29,7 +29,7 @@ The 3D functions of Unicon draw shapes, models, light, shadows and
 effects :cite:`AlGharaibeh:UTR30`. A game needs more than drawing:
 time that passes at the same pace on every machine, keys that are
 held down, things that move, a view that follows them, and ground to
-stand on. Two packages provide these as classes:
+stand on. Three packages provide these as classes:
 
 - ``graphics3d`` has what a scene is made of: objects, models, meshes,
   a landscape and a camera.
@@ -37,8 +37,10 @@ stand on. Two packages provide these as classes:
   keys, pools, obstacles, characters, stories told by scripts, and whole
   scenes read from files. It uses ``graphics3d`` for the characters and
   the scenes only. The rest of it serves 2D games as well.
+- ``gui3d`` has what the user of a scene chooses with: menus over a 3D
+  window. It uses neither of the others.
 
-Both are written in Unicon and use only public functions, and each of
+All are written in Unicon and use only public functions, and each of
 their parts can be used without the others. The game below has a ship
 that turns while the left arrow key is held down:
 
@@ -75,9 +77,9 @@ that turns while the left arrow key is held down:
 1.1 Summary of Changes
 ----------------------
 
-The language and its built-in functions are unchanged. The package
-``game`` is new. It and ``graphics3d`` have these new classes and
-procedures:
+The language and its built-in functions are unchanged. The packages
+``game`` and ``gui3d`` are new. They and ``graphics3d`` have these new
+classes and procedures:
 
 .. list-table:: New classes
    :header-rows: 1
@@ -125,6 +127,10 @@ procedures:
      - A ``Story`` with a whole scene, which can be read from a file; a
        place in it is a record ``Spot``
      - :ref:`10 <sec-world>`
+   * - ``Menu(w)``
+     - ``gui3d``
+     - A see-through menu over a 3D window, for the keys and the mouse
+     - :ref:`11 <sec-menu>`
 
 .. list-table:: New methods of existing classes of graphics3d
    :header-rows: 1
@@ -165,11 +171,11 @@ procedures:
      - How far to turn from one heading to another
      - :ref:`8 <sec-actor>`
 
-:ref:`Section 11 <sec-diffs>` lists what is different in the classes and
+:ref:`Section 12 <sec-diffs>` lists what is different in the classes and
 procedures that ``graphics3d`` had.
 
 Most sections end with a program and a picture of it, and
-:ref:`section 12 <sec-example>` has a complete small game. The programs
+:ref:`section 13 <sec-example>` has a complete small game. The programs
 are in ``doc/utr/utr34``. Started with the name of a file, each writes
 its picture there.
 
@@ -1470,9 +1476,186 @@ lets evening fall and lights the lamps.
 
    The guard asks, and the story waits for a key.
 
+.. _sec-menu:
+
+11. Menus
+=========
+
+``Menu(w)``, in the package ``gui3d``, is a menu in the overlay of the 3D
+window ``w``, or of ``&window``. The scene goes on behind it and shows
+through it, blurred. The program adds the rows once, in the order in
+which they show, and asks the menu about each event:
+
+::
+
+   menu := Menu(w)
+   menu.heading("Show")
+   menu.toggle("Clouds", "c", 1)
+   menu.choice("Detail", "d", ["low", "medium", "high"], "medium")
+   menu.action("Quit", "q")
+   ...
+   case menu.event(e) of {
+      "Clouds": clouds(menu.value("Clouds"))
+      "Detail": detail(menu.value("Detail"))
+      "Quit":   exit()
+      }
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``heading(title)``
+     - Adds a title over the rows that follow
+   * - ``note(title, text)``
+     - Adds small text, in as many lines as it needs. Without ``text``
+       it is the title.
+   * - ``toggle(title, key, value)``
+     - Adds something that is on or off. It is on when ``value`` is not
+       null.
+   * - ``choice(title, key, values, value)``
+     - Adds a choice from the list ``values``. It starts with
+       ``value``, or with the first of them. Without a list, the program
+       sets each value.
+   * - ``action(title, key)``
+     - Adds something to do. Choosing it hides the menu.
+   * - ``disable(title, why)``
+     - Shows a row dimmed, with the reason ``why`` at the right. It cannot
+       be chosen until ``enable(title)``.
+   * - ``clear()``
+     - Takes all the rows away, so that others can be added
+   * - ``value(title)``
+     - Returns 1 or null for a toggle, the value of a choice, or the text
+       of a note
+   * - ``set(title, v)``
+     - Gives a row another value. It fails when there is no such row or
+       ``v`` is not in the list that the choice has.
+   * - ``show()``, ``show(x, y)``
+     - Opens the menu at a side of the window, or at a point of it, such
+       as ``show(&x, &y)`` for the menu of a right click. A menu always
+       opens inside the window.
+   * - ``hide()``
+     - Closes it
+   * - ``fits()``
+     - Succeeds if the open menu shows all of its rows, and fails if it
+       scrolls
+   * - ``event(e)``
+     - Gives it an event of the window. Returns the title of the row that
+       the event chose, or an empty string when the event did something
+       else to the menu. Fails when the event is not for the menu.
+   * - ``update()``
+     - Called once a frame, slides the menu in and out, marks the row
+       under the mouse, follows the size of the window and hides the menu
+       after ``away`` seconds
+   * - ``draw()``
+     - Puts the menu on the display list again after ``EraseArea()``
+
+A row is known by its title, so no two rows of a menu have the same one.
+The key of a row does the same as choosing it, also while the menu is
+closed. It is optional, and named as in ``Keys`` (:ref:`section 2.1
+<sec-keys>`): ``"c"``, ``"f11"``, ``"home"``. With the field ``numbered``,
+the keys 1 to 9 choose the rows as well, but only while the menu is open.
+
+In an open menu, the up and down arrows go from row to row, the left and
+right arrows step through a choice, Enter and the space bar choose the
+row, and Escape closes the menu. With the mouse, a click chooses a row,
+and on the left half of a choice it steps back. The wheel steps through
+the choice under it. When there are more rows than the window has room
+for, the wheel or a drag scrolls them. A click outside closes the menu,
+and ``event()`` fails for it, so that the scene gets the click.
+
+Some choices have no fixed list, such as a speed that stops at both ends.
+The program adds such a choice without ``values`` and gives it each new
+value. The field ``way`` is -1 when the last event stepped a choice back,
+and otherwise 1:
+
+::
+
+   menu.choice("Speed", "s")
+   menu.set("Speed", speed)
+   ...
+   if menu.event(e) == "Speed" then {
+      speed +:= menu.way
+      speed >:= 10
+      speed <:= 1
+      menu.set("Speed", speed)
+      }
+
+These fields say how a menu looks and behaves. A program sets them before
+it opens the menu:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Field
+     - Default
+     - What it is
+   * - ``font``, ``size``
+     - ``"sans"``, 13
+     - The family and the size of the text. The rows are as high, and the
+       menu as wide, as the text needs.
+   * - ``side``
+     - ``"left"``
+     - Where ``show()`` opens it: ``"left"``, ``"right"`` or
+       ``"center"``
+   * - ``above``, ``below``
+     - 0
+     - The pixels that ``show()`` leaves free at the top and at the bottom
+       of the window, for a title line or a bar of keys
+   * - ``apart``
+     - null
+     - The pixels from one row to the next. The rows move closer when the
+       window is low, but no closer than the text needs, as with null.
+   * - ``away``
+     - null
+     - The seconds after which a menu that nobody uses hides. Null leaves
+       it open.
+   * - ``glass``
+     - 1
+     - The scene behind it is blurred. Null gives a plain dark pane, which
+       costs less to draw.
+   * - ``numbered``
+     - null
+     - The first nine rows that can be chosen have the numbers 1 to 9, and
+       those keys choose them
+   * - ``on``, ``off``
+     - ``"on"``, ``"off"``
+     - The words for the state of a toggle
+   * - ``fg``, ``accent``, ``dim``
+     - white and two blues
+     - The colors of the rows, of the headings, and of notes and keys
+   * - ``layer``
+     - 10
+     - The layer of the overlay that it is in
+
+One menu can serve many things. The program fills it for the thing that
+was clicked and opens it there:
+
+::
+
+   menu.clear()
+   menu.numbered := 1
+   menu.heading("Kettle")
+   menu.action("Fill it")
+   menu.action("Drink")
+   if water = 0 then menu.disable("Drink", "it is empty")
+   menu.show(&x, &y)
+
+The program below has one menu at the side of the window and another that
+the right mouse button opens where it is pressed.
+
+.. literalinclude:: utr34/menus.icn
+   :language: unicon
+
+.. figure:: utr34/menus.png
+   :alt: A ring and a cube on a green field, with a see-through menu over
+         the ring and a small one over the cube
+
+   Both menus open.
+
 .. _sec-diffs:
 
-11. Differences in Existing Classes
+12. Differences in Existing Classes
 ===================================
 
 - ``BasicObject3D.heading()`` returns the degrees that the object is
@@ -1495,7 +1678,7 @@ lets evening fall and lights the lamps.
 
 .. _sec-example:
 
-12. A Small Game
+13. A Small Game
 ================
 
 The game below rolls a ball over hills and picks up golden ones. It
@@ -1510,10 +1693,10 @@ uses a ``GameLoop``, a ``Terrain`` shaped by ``noise()``, a wood in one
 
    The first frame of the game.
 
-13. Tests
+14. Tests
 =========
 
-Four programs of the OpenGL test suite cover the packages. The first
+Five programs of the OpenGL test suite cover the packages. The first
 needs no window: it checks vectors, noise, the state of the keys, the
 height and the normals of the land under a location and a scaling,
 obstacles, the geometry of the camera, the orientation of every
@@ -1525,6 +1708,8 @@ time, what they wait for and are told, who speaks when, questions,
 notes, and a look of its own. The fourth reads scenes from files, right
 and wrong ones, with models, lamps and words of the program, changes
 the light and the air, and goes from one scene to the next in a script.
+The fifth uses menus with keys, clicks and the wheel, and checks where
+they open, what they return and when they hide.
 
 References
 ==========

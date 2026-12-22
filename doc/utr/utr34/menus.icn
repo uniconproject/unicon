@@ -1,0 +1,88 @@
+# Menus over a scene: Escape opens the one at the side, and the right mouse
+# button the one of the shape under it.  With an argument, an image of the
+# window is written there.
+import graphics3d, game, gui3d
+
+class Shapes : GameLoop(options, shape, ball, box, turned)
+   method update(dt)
+      if \options.value("Turning") then turned +:= 40 * dt
+      ball.angle := box.angle := turned
+   end
+
+   method draw()
+      options.update()
+      shape.update()
+      Refresh(window)
+   end
+
+   method event(e)
+      if choose(options.event(e) | shape.event(e)) then return
+      if e === "\e" then options.show()
+      if e === &rpress then shape.show(&x, &y)
+   end
+
+   # what a row that was chosen does; "" is a menu that needs nothing more
+   method choose(row)
+      case row of {
+         "Fog": if \options.value("Fog") then Fog(window, "#8fa8c8", 5, 14)
+                else Fog(window)
+         "Light": WAttrib(window, "light0=on, diffuse " ||
+                          options.value("Light"))
+         "Full screen": fullscreen()
+         "Quit": quit()
+         "Start again": turned := 0
+         }
+      return
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   turned := 20
+   Eye(0, 2.2, 8, 0, 0.6, 0)
+   Skybox("#3060a8", "#c8d8e8", "#405038")
+   WAttrib("light0=on, ambient #101820; diffuse #b0a898; from 3.0,5.0,4.0",
+           "slices=48", "rings=48")
+   Shadows(0.6)
+   Fg("diffuse #182810; ambient #182810")
+   FillPolygon(-30, 0, 9, 30, 0, 9, 30, 0, -30, -30, 0, -30)
+   ball := thing("diffuse #902808; ambient #902808", -1.7)
+   DrawTorus(0, 0.9, 0, 0.25, 0.65)
+   PopMatrix()
+   box := thing("diffuse #0c3070; ambient #0c3070", 1.7)
+   DrawCube(0, 0.7, 0, 1.4)
+   PopMatrix()
+
+   options := Menu(window)
+   options.heading("Scene")
+   options.toggle("Turning", "t", 1)
+   options.toggle("Fog", "f")
+   options.choice("Light", "l", ["white", "gold", "light blue"])
+   options.note("tip", "Right button: the menu of a shape")
+   options.heading("Program")
+   options.action("Full screen", "f11")
+   options.action("Quit", "q")
+
+   shape := Menu(window)
+   shape.heading("Shape")
+   shape.action("Start again")
+end
+
+# begins a thing that turns at x; its rotation is returned
+procedure thing(color, x)
+   PushMatrix()
+   Translate(x, 0, 0)
+   Fg(color)
+   return Rotate(0, 0, 1, 0)
+end
+
+procedure main(args)
+    local s
+   &window := open("Menus", "gl", "size=760,420") | stop("no 3D window")
+   s := Shapes()
+   if *args = 0 then return s.run()
+   s.options.show()
+   s.shape.show(560, 250)
+   s.update(0)
+   Refresh()
+   WriteImage(args[1])
+end

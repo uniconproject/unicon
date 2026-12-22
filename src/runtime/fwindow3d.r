@@ -731,9 +731,9 @@ function{1} IdentityMatrix(argv[argc])
       Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
       f.dword = D_Record;
       f.vword.bptr = (union block *)rp;
-      MakeStr("LoadIdentity", 12, &(rp->fields[0]));
+      MakeStr("Identity", 8, &(rp->fields[0]));
 
-      draw_code = si_s2i(redraw3Dnames, "LoadIdentity");
+      draw_code = si_s2i(redraw3Dnames, "Identity");
       if (draw_code == -1)
         fail;
       MakeInt(draw_code, &(rp->fields[1]));

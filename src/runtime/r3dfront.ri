@@ -252,6 +252,7 @@ struct u3d_state {
    double ov[U3D_MVDEPTH][16];          /* the overlay's matrices */
    int ovtop;
    double overproj[16];                 /* from the window's pixels */
+   double startmv[16], startov[16];     /* what IdentityMatrix() goes to */
    struct u3d_light light[U3D_MAXLIGHTS];
    int lightserial;
    struct u3d_mesh mesh[U3D_MAXMESHES];
@@ -603,6 +604,8 @@ void u3d_makecurrent(wbp w)
       u3d_identity(st->mv[0]);
       u3d_identity(st->pr[0]);
       u3d_identity(st->ov[0]);
+      u3d_identity(st->startmv);
+      u3d_identity(st->startov);
       /* as OpenGL: light 0 is white, the others are black */
       for (i = 0; i < U3D_MAXLIGHTS; i++) {
          st->light[i].pos[2] = 1.0;
@@ -724,10 +727,22 @@ void u3d_matrixmode(int projection)
       u3d_cur->projmode = projection;
 }
 
+/*
+ * u3d_loadidentity() - undo what was done to the current matrix since the
+ * redraw began.
+ */
 void u3d_loadidentity()
 {
-   if (u3d_cur != NULL)
+   struct u3d_state *st = u3d_cur;
+
+   if (st == NULL)
+      return;
+   if (U3D_OVER(st))
+      memcpy(u3d_top(), st->startov, sizeof(st->startov));
+   else if (st->projmode)
       u3d_identity(u3d_top());
+   else
+      memcpy(u3d_top(), st->startmv, sizeof(st->startmv));
 }
 
 void u3d_translate(double x, double y, double z)
@@ -4574,6 +4589,7 @@ static int u3d_walk(wbp w)
    m = st->mv[st->mvtop];
    memcpy(saved, m, sizeof(saved));
    u3d_eyeview(w, m);
+   memcpy(st->startmv, m, sizeof(st->startmv));
    u3d_placelights(m);
    if (!st->pick && !st->shadowpass)
       memcpy(st->eyeview, m, sizeof(st->eyeview));
@@ -4607,6 +4623,7 @@ static int u3d_walk(wbp w)
 
    st->mvtop = savedtop;
    memcpy(st->mv[savedtop], saved, sizeof(saved));
+   u3d_identity(st->startmv);
    st->ovtop = savedover;
    memcpy(st->ov[savedover], savedov, sizeof(savedov));
    wc->a3d = ws->live3d;

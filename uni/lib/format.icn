@@ -214,6 +214,7 @@ procedure format_escape(subject)
       printable := ::cset(&ascii[33:128]) -- '\\'
 
    s := ::string(subject) | fail
+   s := ::proc("bytes", 0)(s)
 
    res := ""
    s ? {

@@ -1,0 +1,53 @@
+#
+# x.m ! L passes x as self when the callee is written as the field
+# reference x.m, also for the result of a call, g().m ! L.  Any other
+# expression is called with the list alone, even one that ends in a
+# field reference, such as (e & x.m) ! L: the method then takes the
+# first element of the list as self.
+#
+class A(v, f)
+   method m(a, b)
+      return "m " || image(a) || " " || image(b)
+   end
+   method who(a)
+      return "who " || image(self) || " " || image(a)
+   end
+   method gen(a, b)
+      suspend "gen " || (image(a) | image(b))
+   end
+end
+
+procedure p(a, b)
+   return "p " || image(a) || " " || image(b)
+end
+
+procedure mk()
+   return A(1, p)
+end
+
+procedure main()
+   local x, t, L
+
+   L := [1, 2]
+   x := A(1, p)
+
+   # a field reference: x is self
+   write(x.m ! L)
+   write((x.m) ! L)
+   write(mk().m ! L)
+   every write(mk().gen ! L)
+
+   # any other expression: the list alone
+   write((1 & x.m) ! L)
+   write((x & x.m) ! L)
+   write(((t := mk()) & t.m) ! L)
+   write((&null & 2 & x.m) ! L)
+   write((1 & x.who) ! L)
+   every write((1 & x.gen) ! (L | [3, 4]))
+   every write((x.m | (1 & x.m)) ! L)
+
+   # a field that holds a procedure gets the list alone either way
+   write(x.f ! L)
+   write((1 & x.f) ! L)
+   write(mk().f ! L)
+end

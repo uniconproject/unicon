@@ -172,10 +172,38 @@ static void putglob(char *id, int id_type, int n_args)
 /*
  * putlit makes a constant symbol table entry and returns the table "index"
  *  of the constant.  alclit does the work if there is a collision.
+ *
+ * Unicode: a string literal (idtype == F_StrLit) is scanned once, here,
+ * at translate time; id/len are its final, decoded bytes, and nothing
+ * later in the translator or linker changes them. The mark set here
+ * (F_UniQualLit) travels through the .u1 file in the literal's octal
+ * flags (constout, and getoct() for Op_Con), and the linker writes the
+ * tag into the literal's length word, so the runtime never scans a
+ * literal to decide whether it is text. See link.h and tsym.h for the
+ * definitions.
+ *
+ * A cset literal with a non-ASCII byte is marked the same way; the
+ * linker (lcode.c) reads it as codepoints only if the mark is there and
+ * the bytes hold well-formed multi-byte UTF-8.
+ *
+ * With -b (bytelits) no literal is tagged: every string literal stays a
+ * byte string and every cset literal a byte cset, as in a build without
+ * Unicode.
  */
 int putlit(char *id, int idtype, int len)
    {
    register struct tcentry *ptr;
+
+   if ((idtype == F_StrLit || idtype == F_CsetLit) && !bytelits) {
+#ifdef UniconUnicode
+      register int uq_i;
+      for (uq_i = 0; uq_i < len; uq_i++)
+         if (((unsigned char *)id)[uq_i] >= 0x80) {
+            idtype |= F_UniQualLit;
+            break;
+            }
+#endif                                  /* UniconUnicode */
+      }
 
    if ((ptr = clookup(id,idtype)) == NULL) {   /* add to head of hash chain */
       ptr = chash[chasher(id)];

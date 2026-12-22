@@ -1,0 +1,105 @@
+#
+# Pattern functions on a tagged subject count and test characters.
+#
+
+procedure show(x)
+   return image(x) || "/" || *x
+end
+
+procedure main()
+   local s, n, x, y, c, b
+
+   s := "aéb€c𝄞d"
+   write("subject: ", *s, " characters")
+
+   s ? write("Len(2): ", show(=Len(2)), " ", &pos)
+   s ? write("Len(3) Pos(4): ", show(=(Len(3) || Pos(4))), " ", &pos)
+   s ? write("Len(8): ", (=Len(8) & "match") | "fails")
+   s ? write("Len(7) Pos(8): ", show(=(Len(7) || Pos(8))), " ", &pos)
+   s ? write("Any Any: ", show(=(Any('aé') || Any('é'))), " ", &pos)
+   s ? write("Span: ", show(=Span('aéb')), " ", &pos)
+   s ? write("Nspan: ", show(=Nspan('x')), " ", &pos)
+   s ? write("Break: ", show(=Break('€')), " ", &pos)
+   s ? write("Breakx: ", show(=Breakx('c')), " ", &pos)
+   s ? write("NotAny: ", show(=NotAny('b')), " ", &pos)
+   s ? write("Tab(5): ", show(=Tab(5)), " ", &pos)
+   s ? write("Len(1) Rtab(2): ", show(=(Len(1) || Rtab(2))), " ", &pos)
+   s ? write("Tab(6) Rpos(2): ", show(=(Tab(6) || Rpos(2))), " ", &pos)
+   s ? write("Len(1) Rem: ", show(=(Len(1) || Rem())), " ", &pos)
+   s ? write("Arb Any: ", show(=(Arb() || Any('𝄞'))), " ", &pos)
+   s ? { move(2); write("from 3, Len(2): ", show(=Len(2)), " ", &pos) }
+   write("Bal: ", show("(é)x(€€)" ? =Bal()))
+
+   # cursor and assignments
+   s ? { =(Len(2) || .>n || Len(1) -> x)
+         write(".> and ->: ", n, " ", show(x)) }
+   s ? { =(Len(3) => y)
+         write("=>: ", show(y)) }
+
+   # unevaluated arguments
+   n := 3
+   c := 'é€'
+   s ? write("Len(n): ", show(=Len(n)), " ", &pos)
+   s ? write("Any(`c`): ", show(=(Len(1) || Any(`c`))), " ", &pos)
+   s ? write("Tab(`n`): ", show(=Tab(`n`)), " ", &pos)
+   s ? write("call: ", show(=(Len(2) || `atpos()` || Len(1))), " ", &pos)
+   s ? write("call moves &pos: ", show(=(Len(2) || `topos(5)` || Len(1))),
+             " ", &pos)
+
+   # ?? generates the matches, tagged
+   every x := (s ?? (Any('é€𝄞') || Len(1))) do
+      write("??: ", show(x))
+
+   # assigning to a match leaves the cursor after the new text
+   s := "aéb"
+   n := 0
+   every (s ?? Len(1)) := "ωω" do n +:= 1
+   write("assign wider: ", show(s), " ", n)
+   s := "éab"
+   n := 0
+   every (s ?? Any('éz')) := "z" do n +:= 1
+   write("assign narrower: ", show(s), " ", n)
+
+   # the last match tried starts at the last character
+   every s := "ab" | "éb" | "bé" do {
+      n := 0
+      every s ?? Rpos(0) do n +:= 1
+      write("Rpos(0) in ", image(s), ": ", n)
+      }
+
+   # Tab() and Rtab() fail when the target is left of the cursor
+   s := "aéb€c𝄞d"
+   s ? { move(4); write("Tab(3) from 5: ", show(=Tab(3)) | "fails", " ", &pos) }
+   s ? { move(4); write("Rtab(4) from 5: ", show(=Rtab(4)) | "fails", " ", &pos) }
+   s ? { move(4); write("Tab(5) from 5: ", show(=Tab(5)) | "fails", " ", &pos) }
+
+   # a stray byte is one character
+   s := "é" || char(255) || "b"
+   s ? write("stray byte: ", show(=Len(2)), " ", &pos)
+
+   # the byte view of the same text counts bytes
+   b := bytes("aéb")
+   b ? write("bytes: ", show(=Len(2)), " ", &pos)
+   "abcdef" ? write("ASCII: ", show(=(Len(2) || Span('cd'))), " ", &pos)
+
+   # a string in a pattern does not end inside a character
+   s := "éa"
+   write("half a character: ", show(s ?? "\xc3") | "fails")
+   write("half and Any: ", show(s ?? ("\xc3" || Any(&cset))) | "fails")
+   s ? write("half and Len: ", show(=("\xc3" || Len(1))) | "fails", " ", &pos)
+
+   # after an empty match, the next one starts a character later
+   x := ""
+   every x ||:= show("éa€" ?? Arb()) || " "
+   write("empty matches: ", x)
+end
+
+procedure atpos()
+   write("&pos during the match: ", &pos)
+   return
+end
+
+procedure topos(i)
+   &pos := i
+   return
+end

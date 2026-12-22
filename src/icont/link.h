@@ -100,6 +100,28 @@ struct rentry {                 /* field table record list entry */
 #define F_RealLit        04000  /* literal is a real */
 #define F_StrLit        010000  /* literal is a string */
 #define F_CsetLit       020000  /* literal is a cset */
+#define F_UniQualLit    040000  /* Unicode: string or cset literal contains
+                                    non-ASCII bytes; set at translate time
+                                    (tsym.c putlit), carried in the .u1 file's
+                                    literal flags, and turned into F_UniQual
+                                    in the Op_Str length word (lcode.c) */
+
+/*
+ * Unicode: the runtime's F_UniQual bit (src/h/cpuconf.h), bit 62 of a
+ * 64-bit qualifier's dword and bit 30 of a 32-bit one. cpuconf.h is not
+ * included by the translator, so the value is repeated here and must
+ * change with it. It is defined under the same condition as the
+ * runtime's (UniconUnicode, from config.h): a runtime built without the
+ * feature does not mask lengths, so a tag bit would become part of a
+ * literal's length.
+ */
+#if defined(UniconUnicode)
+   #if WordBits == 64
+      #define ICONT_F_UniQual  0x4000000000000000ULL
+   #else                                /* WordBits == 64 */
+      #define ICONT_F_UniQual  0x40000000UL       /* bit 30 */
+   #endif                               /* WordBits == 64 */
+#endif                                  /* UniconUnicode */
 
 /*
  * Symbol table region pointers.

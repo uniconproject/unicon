@@ -798,3 +798,40 @@ nodeptr invk_main(struct pentry *main_proc)
       max_prm = 1;
    return t;
    }
+
+/*
+ * apply_field - the field reference x.m of the callee of an apply node,
+ *  x.m ! L, or NULL if the callee is not one. The translator writes
+ *  g().m ! L as ((__N := g()) & __N.m) ! L, with a variable of its own,
+ *  which stands for the field reference g().m. Any other conjunction
+ *  is an ordinary expression, whose value is called without a self.
+ *  The assignment is a simple assignment only once chkinv() has run,
+ *  which it does not with debugging features enabled.
+ */
+nodeptr apply_field(nodeptr n)
+   {
+   register nodeptr fld;
+   nodeptr asgn;
+   char *s;
+
+   fld = Tree0(n);
+   if (fld->n_type == N_InvOp && Val0(fld) == 2 && Impl1(fld)->op != NULL &&
+         strcmp(Impl1(fld)->op, "&") == 0) {
+      asgn = Tree2(fld);
+      fld = Tree3(fld);
+      if (asgn->n_type == N_InvOp ? (Impl1(asgn)->op == NULL ||
+            strcmp(Impl1(asgn)->op, ":=") != 0) : asgn->n_type != N_SmplAsgn)
+         return NULL;
+      if (Tree2(asgn)->n_type != N_Id || fld->n_type != N_Field ||
+            Tree0(fld)->n_type != N_Id ||
+            LSym0(Tree0(fld)) != LSym0(Tree2(asgn)))
+         return NULL;
+      s = LSym0(Tree2(asgn))->name;
+      if (s[0] != '_' || s[1] != '_' || !isdigit((unsigned char)s[2]))
+         return NULL;
+      for (s += 3; *s != '\0'; ++s)
+         if (!isdigit((unsigned char)*s))
+            return NULL;
+      }
+   return (fld->n_type == N_Field) ? fld : NULL;
+   }

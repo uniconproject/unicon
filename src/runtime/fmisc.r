@@ -112,6 +112,75 @@ function{1} char(i)
 end
 
 
+#ifdef UniconUnicode
+"uchar(i) - produce a UTF-8 encoded string for Unicode codepoint i. The"
+" Unicode-aware alternative to char(), which stays byte-oriented (0-255)"
+" for compatibility with existing programs."
+
+function{1} uchar(i)
+
+   if !cnv:C_integer(i) then
+      runerr(101,i)
+   abstract {
+      return string
+      }
+   body {
+      unsigned char uq_buf[4];
+      int uq_w;
+
+      if (i < 0 || i > 0x10FFFF) {
+         irunerr(205, i);
+         errorfail;
+         }
+      /* surrogate codepoints (D800-DFFF) are not valid standalone
+         Unicode scalar values -- reserved for UTF-16 encoding, never
+         appear in well-formed UTF-8 */
+      if (i >= 0xD800 && i <= 0xDFFF) {
+         irunerr(205, i);
+         errorfail;
+         }
+
+      if (i <= 0x7F) {
+         uq_buf[0] = (unsigned char)i;
+         uq_w = 1;
+         }
+      else if (i <= 0x7FF) {
+         uq_buf[0] = 0xC0 | (i >> 6);
+         uq_buf[1] = 0x80 | (i & 0x3F);
+         uq_w = 2;
+         }
+      else if (i <= 0xFFFF) {
+         uq_buf[0] = 0xE0 | (i >> 12);
+         uq_buf[1] = 0x80 | ((i >> 6) & 0x3F);
+         uq_buf[2] = 0x80 | (i & 0x3F);
+         uq_w = 3;
+         }
+      else {
+         uq_buf[0] = 0xF0 | (i >> 18);
+         uq_buf[1] = 0x80 | ((i >> 12) & 0x3F);
+         uq_buf[2] = 0x80 | ((i >> 6) & 0x3F);
+         uq_buf[3] = 0x80 | (i & 0x3F);
+         uq_w = 4;
+         }
+
+      {
+      tended struct descrip uq_result;
+      char *uq_sptr;
+      Protect(uq_sptr = alcstr((char *)uq_buf, uq_w), runerr(0));
+      MakeStr(uq_sptr, uq_w, &uq_result);
+      if (uq_w > 1) {
+         /* genuinely multi-byte by construction -- tag it, and the
+            codepoint count is trivially 1, no scan needed */
+         SetUniQual(uq_result);
+         SetCpCount(uq_result, 1);
+         }
+      return uq_result;
+      }
+      }
+end
+#endif                                  /* UniconUnicode */
+
+
 "collect(i1,i2) - call garbage collector to ensure i2 bytes in region i1."
 " no longer works."
 
@@ -641,6 +710,63 @@ function{1} ord(s)
       return C_integer ToAscii(*StrLoc(s) & 0xFF);
       }
 end
+
+
+#ifdef UniconUnicode
+"uord(s) - produce the Unicode codepoint of the single UTF-8 character"
+" in s. The Unicode-aware alternative to ord(), which stays byte-oriented"
+" for compatibility with existing programs. Malformed UTF-8 is an error,"
+" where scanning treats each such byte as one character."
+
+function{1} uord(s)
+   if !cnv:tmp_string(s) then
+      runerr(103, s)
+   abstract {
+      return integer
+      }
+   body {
+      unsigned char *uq_bytes;
+      word uq_blen, uq_w, uq_cp, uq_k;
+      unsigned char uq_b0;
+
+      uq_blen = StrLen(s);
+      if (uq_blen == 0 || uq_blen > 4)
+         runerr(205, s);
+
+      uq_bytes = (unsigned char *)StrLoc(s);
+      uq_b0 = uq_bytes[0];
+
+      if ((uq_b0 & 0x80) == 0)      { uq_w = 1; uq_cp = uq_b0; }
+      else if ((uq_b0 & 0xE0) == 0xC0) { uq_w = 2; uq_cp = uq_b0 & 0x1F; }
+      else if ((uq_b0 & 0xF0) == 0xE0) { uq_w = 3; uq_cp = uq_b0 & 0x0F; }
+      else if ((uq_b0 & 0xF8) == 0xF0) { uq_w = 4; uq_cp = uq_b0 & 0x07; }
+      else
+         runerr(205, s);   /* not a valid UTF-8 lead byte */
+
+      if (uq_blen != uq_w)
+         runerr(205, s);   /* s must be exactly one codepoint's worth,
+                               no more, no less -- strict per design */
+
+      for (uq_k = 1; uq_k < uq_w; uq_k++) {
+         if ((uq_bytes[uq_k] & 0xC0) != 0x80)
+            runerr(205, s);   /* malformed continuation byte */
+         uq_cp = (uq_cp << 6) | (uq_bytes[uq_k] & 0x3F);
+         }
+
+      /* reject overlong encodings and surrogate codepoints -- not
+         well-formed UTF-8 even though the byte pattern superficially
+         parses */
+      if ((uq_w == 2 && uq_cp < 0x80) ||
+          (uq_w == 3 && uq_cp < 0x800) ||
+          (uq_w == 4 && uq_cp < 0x10000) ||
+          (uq_cp >= 0xD800 && uq_cp <= 0xDFFF) ||
+          uq_cp > 0x10FFFF)
+         runerr(205, s);
+
+      return C_integer uq_cp;
+      }
+end
+#endif                                  /* UniconUnicode */
 
 
 "name(v) - return the name of a variable."
@@ -2429,6 +2555,7 @@ static stringint siKeywords[] = {
          struct progstate *savedp = curpstate;
          struct descrip s;
          word * ipc_opnd;
+         char *fname;
          if (is:proc(ce)) {
             struct b_proc *proc = BlkD(ce,Proc);
             StrLoc(s) = findfile_p((word *)proc->entryp.icode, p);
@@ -2436,7 +2563,7 @@ static stringint siKeywords[] = {
                fail;
                }
             else {
-               StrLen(s) = strlen(StrLoc(s));
+               SetStrLen(s, strlen(StrLoc(s)));
                return s;
                }
             }
@@ -2444,13 +2571,13 @@ static stringint siKeywords[] = {
          if (i > 0){
             ipc_opnd = findoldipc(BlkD(d,Coexpr),i);
             ENTERPSTATE(p);
-            StrLoc(s) = findfile(ipc_opnd);
-            StrLen(s) = strlen(StrLoc(s));
+            fname = findfile(ipc_opnd);
+            MakeStr(fname, strlen(fname), &s);
             }
          else{
             ENTERPSTATE(p);
-            StrLoc(s) = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
-            StrLen(s) = strlen(StrLoc(s));
+            fname = findfile(BlkD(d,Coexpr)->es_ipc.opnd);
+            MakeStr(fname, strlen(fname), &s);
             }
          ENTERPSTATE(savedp);
          if (!strcmp(StrLoc(s),"?")) fail;
@@ -3635,6 +3762,67 @@ word set_queue_limit(dptr lp, word n)
 #endif                                  /* Concurrent */
 
 #ifdef PosixFns
+#ifdef UniconUnicode
+/*
+ * Attrib(f, "unicode=yes") and "unicode=no": tag what later reads of
+ * the open file f return, as open() mode "i" does, or stop tagging.
+ * The kinds of file that refuse "i" refuse it here too.  Returns 0,
+ * or the error number for f.
+ */
+#define IsUnicodeAttr(p, n) ((n) == 7 && strncmp((p), "unicode", 7) == 0)
+
+int attrib_yesno(char *v, word vlen)
+{
+   if (vlen == 3 && strncmp(v, "yes", 3) == 0)
+      return 1;
+   if (vlen == 2 && strncmp(v, "no", 2) == 0)
+      return 0;
+   return -1;
+}
+
+int attrib_unicode(dptr f, int on)
+{
+   word status = BlkD(*f, File)->status;
+   FILE *fp = BlkD(*f, File)->fd.fp;
+   int std_stream = (fp == stdin || fp == stdout || fp == stderr);
+
+   if (status == 0)
+      return 174;
+   if (status & (Fs_Window3D
+#ifdef Dbm
+                 | Fs_Dbm
+#endif                                  /* Dbm */
+#ifdef ISQL
+                 | Fs_ODBC
+#endif                                  /* ISQL */
+#ifdef HAVE_VOICE
+                 | Fs_Voice
+#endif                                  /* HAVE_VOICE */
+#ifdef PseudoPty
+                 | Fs_Pty
+#endif                                  /* PseudoPty */
+                ))
+      return 174;
+   if ((status & Fs_Window) && !std_stream)
+      return 174;
+   /*
+    * The file block may move while the thread waits for the lock, so
+    * read it again under the lock.
+    */
+#ifdef Concurrent
+   MUTEX_LOCKID_CONTROLLED(BlkD(*f, File)->mutexid);
+#endif                                  /* Concurrent */
+   if (on)
+      BlkD(*f, File)->status |= Fs_Unicode;
+   else
+      BlkD(*f, File)->status &= ~Fs_Unicode;
+#ifdef Concurrent
+   MUTEX_UNLOCKID(BlkD(*f, File)->mutexid);
+#endif                                  /* Concurrent */
+   return 0;
+}
+#endif                                  /* UniconUnicode */
+
 /*
  * The descriptor of socket file *f for an Attrib() query, read again
  * under the file's lock, since another thread or the program between
@@ -3668,6 +3856,7 @@ function{*} Attrib(argv[argc])
        * Attrib() dispatches on the type of its first argument:
        *   - file + "tty=…": local tty/console raw/sane mode
        *   - file + "binary=…": untranslated (binary) or text mode
+       *   - file + "unicode=…": tagged reads as with open() "i", or not
        *   - socket file: WAttrib-style "name" / "name=value" strings
        *   - co-expression / list / integer codes: thread/channel attrs
        */
@@ -3722,6 +3911,12 @@ function{*} Attrib(argv[argc])
             nbuf[eq] = '\0';
             v = StrLoc(sbuf) + eq + 1;
             vlen = StrLen(sbuf) - eq - 1;
+
+#ifdef UniconUnicode
+            /* a handle is not a text file: it has no tagged reads */
+            if (IsUnicodeAttr(nbuf, eq))
+               runerr(174, argv[0]);
+#endif                                  /* UniconUnicode */
 
             if (cryptof->op == CRYPTO_OP_MATERIAL &&
                 (strcmp(nbuf, "key") == 0 || strcmp(nbuf, "cert") == 0)) {
@@ -3799,6 +3994,11 @@ function{*} Attrib(argv[argc])
             if (eq == NULL)
                continue;
             nlen = StrLen(sbuf) - (eq - p) - 1;
+#ifdef UniconUnicode
+            /* SSH files do not take open() mode "i" */
+            if (IsUnicodeAttr(p, eq - p))
+               runerr(174, argv[0]);
+#endif                                  /* UniconUnicode */
             if (eq - p != 4 ||
                 (strncasecmp(p, "cols", 4) != 0 &&
                  strncasecmp(p, "rows", 4) != 0) ||
@@ -3910,6 +4110,9 @@ function{*} Attrib(argv[argc])
        * Attrib(f, "binary=yes") / Attrib(f, "binary=no"), the same as
        * opening it with or without "u"; this is how a program gets
        * &input and &output untranslated, as the runtime opens them.
+       * With Unicode, Attrib(f, "unicode=yes") / "unicode=no" turns
+       * tagged reads on or off, the same as opening f with or without
+       * "i"; a socket takes it below.
        * A file that is not a socket or a handle has no other attribute;
        * any other is error 1309 with the attribute, here or in the loop.
        */
@@ -3936,10 +4139,59 @@ function{*} Attrib(argv[argc])
                if (*eq == '=') break;
             nlen = (eq < end) ? (eq - p) : StrLen(sbuf);
             if ((nlen == 3 && strncmp(p, "tty", 3) == 0) ||
+#ifdef UniconUnicode
+                IsUnicodeAttr(p, nlen) ||
+#endif                                  /* UniconUnicode */
                 (nlen == 6 && strncmp(p, "binary", 6) == 0)) {
+#ifdef UniconUnicode
+               int needfd;
+#endif                                  /* UniconUnicode */
                status = BlkD(argv[0], File)->status;
                if (!(status & Fs_Read) && !(status & Fs_Write))
                   runerr(174, argv[0]);
+#ifdef UniconUnicode
+               /*
+                * unicode= changes only the file's status, so a file
+                * with no descriptor (a compressed file, a messaging
+                * connection) takes it when it is the only attribute.
+                */
+               needfd = 0;
+               for (i = 1; i < argc && !needfd; i++) {
+                  if (is:null(argv[i]))
+                     continue;
+                  if (!cnv:tmp_string(argv[i], sbuf))
+                     needfd = 1;
+                  else {
+                     p = StrLoc(sbuf);
+                     end = p + StrLen(sbuf);
+                     for (eq = p; eq < end; eq++)
+                        if (*eq == '=') break;
+                     if (!IsUnicodeAttr(p, eq - p) || eq >= end)
+                        needfd = 1;
+                     }
+                  }
+               if (!needfd) {
+                  for (i = 1; i < argc; i++) {
+                     int on;
+                     if (is:null(argv[i]))
+                        continue;
+                     cnv:tmp_string(argv[i], sbuf);
+                     p = StrLoc(sbuf);
+                     end = p + StrLen(sbuf);
+                     for (eq = p; eq < end; eq++)
+                        if (*eq == '=') break;
+                     if ((on = attrib_yesno(eq + 1, end - (eq + 1))) < 0)
+                        runerr(205, argv[i]);
+                     MakeStr(eq + 1, end - (eq + 1), &ans);
+                     Protect(StrLoc(ans) = alcstr(StrLoc(ans), StrLen(ans)),
+                             runerr(0));
+                     if (attrib_unicode(&argv[0], on) != 0)
+                        runerr(174, argv[0]);
+                     suspend ans;
+                     }
+                  fail;
+                  }
+#endif                                  /* UniconUnicode */
                /*
                 * A console's &input, &output or &errout is a FILE even when
                 * it is tagged Fs_Window.  For the kinds of file below fd
@@ -3997,6 +4249,20 @@ function{*} Attrib(argv[argc])
                   if (eq >= end)
                      runerr(1309, argv[i]); /* query not supported */
 
+#ifdef UniconUnicode
+                  if (IsUnicodeAttr(p, nlen)) {
+                     int on = attrib_yesno(eq + 1, end - (eq + 1));
+                     if (on < 0)
+                        runerr(205, argv[i]);
+                     MakeStr(eq + 1, end - (eq + 1), &ans);
+                     Protect(StrLoc(ans) = alcstr(StrLoc(ans), StrLen(ans)),
+                             runerr(0));
+                     if (attrib_unicode(&argv[0], on) != 0)
+                        runerr(174, argv[0]);
+                     suspend ans;
+                     continue;
+                     }
+#endif                                  /* UniconUnicode */
                   if (nlen == 6 && strncmp(p, "binary", 6) == 0) {
                      long vlen = end - (eq + 1);
                      int bin;
@@ -4094,6 +4360,9 @@ function{*} Attrib(argv[argc])
          word i, j, nset;
          int s, status;
          char *p, *end, *eq;
+#ifdef UniconUnicode
+         int uq_on;
+#endif                                  /* UniconUnicode */
 
          if (argc < 2)
             runerr(130, nulldesc);
@@ -4117,6 +4386,9 @@ function{*} Attrib(argv[argc])
                continue;
                }
             nset = 0;
+#ifdef UniconUnicode
+            uq_on = -1;
+#endif                                  /* UniconUnicode */
             for (j = i; j < argc && !is:file(argv[j]); j++) {
                if (is:null(argv[j]))
                   runerr(109, argv[j]);
@@ -4127,6 +4399,15 @@ function{*} Attrib(argv[argc])
                for (eq = p; eq < end; eq++)
                   if (*eq == '=') break;
                if (eq < end) {
+#ifdef UniconUnicode
+                  /* unicode= is applied after the socket's other attributes */
+                  if (IsUnicodeAttr(p, eq - p)) {
+                     uq_on = attrib_yesno(eq + 1, end - (eq + 1));
+                     if (uq_on < 0)
+                        runerr(205, argv[j]);
+                     continue;
+                     }
+#endif                                  /* UniconUnicode */
                   if (nset >= 64)
                      runerr(1310, argv[j]);
                   setix[nset++] = j;
@@ -4154,7 +4435,7 @@ function{*} Attrib(argv[argc])
                   memcpy(cp, StrLoc(sbuf), StrLen(sbuf));
                   cp[StrLen(sbuf)] = '\0';
                   StrLoc(setv[k]) = cp;
-                  StrLen(setv[k]) = StrLen(sbuf);
+                  SetStrLen(setv[k], StrLen(sbuf));
                   cp += StrLen(sbuf) + 1;
                   }
 #ifdef Concurrent
@@ -4174,6 +4455,10 @@ function{*} Attrib(argv[argc])
                   fail;
                   }
                }
+#ifdef UniconUnicode
+            if (uq_on >= 0 && attrib_unicode(&curf, uq_on) != 0)
+               runerr(174, curf);
+#endif                                  /* UniconUnicode */
             i = j;
             }
 
@@ -4246,6 +4531,16 @@ function{*} Attrib(argv[argc])
                continue;
                }
 
+#ifdef UniconUnicode
+            /* unicode= was applied in pass 1; produce its value */
+            if (IsUnicodeAttr(p, eq - p)) {
+               MakeStr(eq + 1, end - (eq + 1), &ans);
+               Protect(StrLoc(ans) = alcstr(StrLoc(ans), StrLen(ans)),
+                       runerr(0));
+               suspend ans;
+               continue;
+               }
+#endif                                  /* UniconUnicode */
             {
             long nlen = (eq < end) ? (eq - p) : StrLen(sbuf);
             int arc;

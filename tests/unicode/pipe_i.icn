@@ -1,0 +1,36 @@
+# open() "i" mode on a pipe and a compressed file; "i" refused for dbm.
+
+procedure main()
+   f := open("uio.dat", "wu") | stop("couldn't create test file")
+   writes(f, "café\nnaïve")
+   close(f)
+
+   # a pipe reads tagged lines with "i"
+   f := open("cat uio.dat", "pi") | stop("couldn't open pipe")
+   every s := !f do write(*s, " ", s[-1])
+   close(f)
+
+   if &features == "libz file compression" then {
+      f := open("uio.gz", "wz") | stop("couldn't create compressed file")
+      writes(f, "café\nnaïve")
+      close(f)
+      # the last line, without a newline, is tagged too
+      f := open("uio.gz", "rzi") | stop("couldn't open compressed file")
+      every s := !f do write(*s, " ", s[-1])
+      close(f)
+      remove("uio.gz")
+      }
+   else
+      write("4 é\n5 e")
+
+   if &features == "DBM" then {
+      &error := 1
+      if open("uio.db", "di") then write("dbm took i")
+      else write("dbm refuses i: ", &errornumber)
+      remove("uio.db")
+      }
+   else
+      write("dbm refuses i: 209")
+
+   remove("uio.dat")
+end

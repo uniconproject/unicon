@@ -1559,6 +1559,8 @@ procedure regexp(n)
                                       "\"||pattern_alternate(\"" ||
                                       n.children[1].s[-1] || "\",\"\"))"
                               }
+                           else return "pattern_alternate(\"" ||
+                                       n.children[1].s || "\",\"\")"
                            }
                         STRINGLIT: {
                            # build a tree node with lexical information from
@@ -1670,6 +1672,12 @@ end
 procedure csetrange(char1,char2)
    local rv
    rv := ''
+$ifdef _UNICODE
+   if *bytes(char1 | char2) > 1 then {
+      every rv ++:= uchar(uord(char1) to uord(char2))
+      return rv
+      }
+$endif
    every i := ord(char1) to ord(char2) do {
       rv ++:= char(i)
       }

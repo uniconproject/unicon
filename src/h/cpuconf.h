@@ -43,7 +43,11 @@
       #define MaxLong  ((word)0x7fffffffffffffff) /* largest long integer */
    #endif
 
-   #define MaxStrLen 037777777777777777777L     /* maximum string length */
+   #ifdef UniconUnicode
+      #define MaxStrLen ((word)ByteLenMask)  /* the byte length bits */
+   #else                                /* UniconUnicode */
+      #define MaxStrLen 037777777777777777777L  /* maximum string length */
+   #endif                               /* UniconUnicode */
 
    #ifndef MaxNegInt
       #define MaxNegInt "-9223372036854775808"
@@ -66,6 +70,61 @@
    #endif                               /* F_Typecode */
 
 #endif                                  /* WordBits == 64 */
+
+/*
+ * F_UniQual -- UTF-8-tagged string qualifier (same bit as F_Var; that
+ * flag only applies when F_Nqual is set). Defined as the real bit when
+ * UniconUnicode is on. Call sites that walk UTF-8 or set the tag are
+ * wrapped in #ifdef UniconUnicode; IsUniQual is 0 when the feature is
+ * off so a missed wrap still compiles.
+ *
+ * Qualifier dword layout with the feature on, 64-bit words:
+ *   bits 0 to UqLenBits-1    byte length (ByteLenMask)
+ *   bits UqLenBits to 61     cached codepoint count (CpCountMask);
+ *                            0 = not cached
+ *   bit 62                   F_UniQual
+ * UqLenBits is 32 by default: strings up to 4 GiB and counts up to
+ * 2^30-1. A larger UqLenBits allows longer strings and leaves fewer
+ * bits for the count; at 62 there is no count field, and every count
+ * is walked. Byte length has no fallback, so it gets the bits it is
+ * given; a count that does not fit is not stored and is walked.
+ *
+ * 32-bit words: bits 0-29 byte length (MaxStrLen stays 2^27-1), bit 30
+ * F_UniQual, and no count field.
+ *
+ * CpCountMax is capacity, CpCountSentinel means uncached -- do not
+ * conflate them.
+ */
+#ifdef UniconUnicode
+   #if WordBits == 64
+      #ifndef UqLenBits
+         #define UqLenBits 32
+      #endif                            /* UqLenBits */
+      #if UqLenBits < 32 || UqLenBits > 62
+         #error "UqLenBits must be from 32 to 62"
+      #endif                            /* UqLenBits */
+      #define F_UniQual     ((uword)1 << 62)
+      #define ByteLenMask   (((uword)1 << UqLenBits) - 1)
+      #if UqLenBits < 62
+         #define CpCountShift UqLenBits
+         #define CpCountMax   (((uword)1 << (62 - UqLenBits)) - 1)
+         #define CpCountMask  (CpCountMax << CpCountShift)
+      #endif                            /* UqLenBits < 62 */
+   #else                                /* WordBits == 64 */
+      #define F_UniQual     ((uword)1 << 30)
+      #define ByteLenMask   (((uword)1 << 30) - 1)
+   #endif                               /* WordBits == 64 */
+#else                                   /* UniconUnicode */
+   #define F_UniQual 0
+   #define ByteLenMask   (~F_UniQual)
+#endif                                  /* UniconUnicode */
+
+#ifndef CpCountMask                     /* no count field */
+   #define CpCountMask   0
+   #define CpCountShift  0
+   #define CpCountMax    0
+#endif                                  /* CpCountMask */
+#define CpCountSentinel 0               /* uncached (tagged => >=1 cp) */
 
 /*
  * 32-bit words.
@@ -138,6 +197,17 @@
    #define Cset32(b,c) (((unsigned long)(unsigned int)(*CsetPtr((b)+16,c))<<16) | \
       ((unsigned long)(unsigned int)(*CsetPtr(b,c))))  /* 32 bits of cset */
 #endif                                  /* IntBits == 16 */
+
+/*
+ * Header words of a static cset block, ahead of cset_display(). With
+ * UniconUnicode the block has a variable size (it can carry codepoint
+ * ranges), so the header also holds the block size.
+ */
+#ifdef UniconUnicode
+   #define CsetHdr(n)   T_Cset, sizeof(struct b_cset), (n)
+#else                                   /* UniconUnicode */
+   #define CsetHdr(n)   T_Cset, (n)
+#endif                                  /* UniconUnicode */
 
 #ifndef LogHuge
    #define LogHuge 309                  /* maximum base-10 exp+1 of real */

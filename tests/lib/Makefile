@@ -8,10 +8,10 @@ include $(srcdir)/../Makedefs
 
 TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 SKIP=
-# httpclient runs its server in a thread.
+# httpclient and httppost run their server in a thread.
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 ifeq ($(findstring concurrent threads,$(UCFEAT)),)
-SKIP += httpclient
+SKIP += httpclient httppost
 endif
 IGNORE=
 

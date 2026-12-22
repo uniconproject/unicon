@@ -1,0 +1,104 @@
+#
+# x.m(args) and x.m ! L where x is an instance of a class with a method
+# m, an instance of a class with a field m, or a record with a field m.
+# Only a method gets x as self; the value of a field is called with the
+# arguments alone.
+#
+record R(m, tag)
+
+class A(tag)
+   method m(a, b)
+      return "A.m " || tag || " " || image(a) || " " || image(b)
+   end
+   method gen(a, b)
+      suspend "A.gen " || tag || " " || (image(a) | image(b))
+   end
+end
+
+# m and gen are fields here
+class B(m, gen, tag)
+end
+
+# a subclass inherits the fields
+class C : B()
+end
+
+# a subclass inherits the method
+class D : A()
+end
+
+# a field of a subclass hides the method
+class E : A(m)
+end
+
+procedure two(a, b)
+   if integer(a) then
+      return "two " || a + 1 || " " || image(b)
+   return "two " || image(a) || " " || image(b)
+end
+
+procedure each(a, b)
+   suspend "each " || (image(a) | image(b))
+end
+
+procedure show(x)
+   local L
+
+   L := [1, 2]
+   write(x.tag, ": ", x.m(1, 2))
+   write(x.tag, ": ", x.m ! L)
+   write(x.tag, ": ", x.m())
+   write(x.tag, ": ", x.m(x))
+   write(x.tag, ": ", x.m(x.tag, x))
+   every write(x.tag, ": ", x.m(1 to 2, 3 | 4))
+   every write(x.tag, ": ", x.m ! ([5, 6] | [7]))
+   x.m(1, 2)
+   x.m ! L
+end
+
+procedure main()
+   local x, y
+
+   every show(A("a") | B(two, each, "b") | R(two, "r") | C(two, each, "c") |
+              D("d"))
+
+   # a field that hides a method, and the method that it hides
+   every x := E(two, "e") | D("d") | A("a") do {
+      write(x.tag, ": ", x.m(1, 2))
+      write(x.tag, ": ", x.m ! [1, 2])
+      }
+   every x := E(two, "e") | D("d") do {
+      write(x.tag, ": ", x.A.m(1, 2))
+      write(x.tag, ": ", x.A.m ! [1, 2])
+      }
+
+   # a generator
+   every x := A("a") | B(two, each, "b") | C(two, each, "c") do {
+      every write(x.tag, ": ", x.gen(1, 2))
+      every write(x.tag, ": ", x.gen ! [3, 4])
+      }
+
+   # only classes, of which one has the method
+   every x := B(two, each, "b") | A("a") do
+      write(x.tag, ": ", x.m("p", "q"))
+   every x := D("d") | C(two, each, "c") do
+      write(x.tag, ": ", x.m ! ["p", "q"])
+
+   # a field is assigned and called
+   every x := B(two, each, "b") | A("a") | R(two, "r") do {
+      if x.tag ~== "a" then
+         x.m := each
+      every write(x.tag, ": ", x.m(8, 9))
+      }
+
+   # a field that holds an integer selects an argument
+   every x := B(2, 1, "b") | A("a") | R(1, "r") do
+      write(x.tag, ": ", x.m("first", "second"))
+
+   # the receiver is the result of a call or a field
+   y := R(B(two, each, "b"), "y")
+   every x := y | R(A("a"), "y") do {
+      write(x.m.tag, ": ", x.m.m(1, 2))
+      write(x.m.tag, ": ", x.m.m ! [1, 2])
+      }
+end

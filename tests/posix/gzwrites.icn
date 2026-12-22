@@ -1,0 +1,22 @@
+#
+# gzwrites.icn: write() and writes() to a compressed file put out every
+# byte of the string, a substring that is not followed by a NUL and a
+# string that holds one
+#
+procedure main()
+   local f, s
+   if not (&features == "libz file compression") then {
+      write("\"ab|cd\\x00ef|gh\\n\"")
+      return
+      }
+   s := "abcdefgh"
+   f := open("gzwrites.gz", "wz") | stop("cannot write gzwrites.gz")
+   writes(f, s[1:3], "|")
+   writes(f, "cd\x00ef", "|")
+   write(f, s[7:0])
+   close(f)
+   f := open("gzwrites.gz", "rz") | stop("cannot read gzwrites.gz")
+   write(image(reads(f, 100)))
+   close(f)
+   remove("gzwrites.gz")
+end

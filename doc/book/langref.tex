@@ -2004,6 +2004,13 @@ For a co-expression or list, integer attribute codes from
 \texttt{threadh.icn} query thread inbox/outbox sizes and query or set
 their limits and channel limits (see Chapter~8; requires Concurrent).
 Sizes are read-only; several limits may be set in one call.
+For a file, pipe, socket or messaging connection that is already open,
+\texttt{"unicode=yes"} and \texttt{"unicode=no"} turn the tagging of
+later reads as Unicode text on or off, as \texttt{open()} mode
+\texttt{"i"} does; the standard files are switched this way. For any
+other kind of file, or a closed one, \texttt{unicode=} is run-time
+error 174. The attribute is available when \texttt{\&features}
+includes \texttt{"Unicode"} (see UTR 25).
 
 \bigskip
 \hrule\vspace{0.1cm}
@@ -2016,6 +2023,23 @@ Sizes are read-only; several limits may be set in one call.
 \texttt{bal(c1,c2,c3,s,i1,i2)} generates the integer positions in
 \texttt{s} at which a member of \texttt{c1} in \texttt{s[i1:i2]} is
 balanced with respect to characters in \texttt{c2} and \texttt{c3}.
+
+\bigskip
+\hrule\vspace{0.1cm}
+\index{bytes}
+\noindent
+{\bf bytes(x) : string {\textbar} cset } \hfill {\bf byte view}
+
+\noindent
+\index{Unicode!byte view}\texttt{bytes(s)} produces the byte view of
+\texttt{s}: the same bytes without the Unicode tag, so that \texttt{*}
+and subscripting count bytes. \texttt{s} is converted as
+\texttt{string()} converts it and is not changed. \texttt{bytes(c)}
+produces the byte view of cset \texttt{c}, and is run-time error 205
+if \texttt{c} has a member above 255. \texttt{bytes()} exists in every
+build; where \texttt{\&features} does not include \texttt{"Unicode"}
+it produces its argument converted to a string, or the cset.
+See also \texttt{unicode()}.
 
 \bigskip
 \hrule\vspace{0.1cm}
@@ -2048,7 +2072,9 @@ between the current thread and thread {\textit TH}.
 
 \noindent
 \index{character}\texttt{char(i)} produces a string consisting of the
-character encoded by integer \texttt{i}.
+character encoded by integer \texttt{i}, from 0 to 255. The result is
+a single byte in every build; \texttt{uchar(i)} produces the character
+of a Unicode codepoint.
 
 \bigskip
 \hrule\vspace{0.1cm}
@@ -3069,6 +3095,8 @@ file-transform crypto handle. With UDP
 (\texttt{"nue"}~/~\texttt{"naue"}), encrypt means DTLS.\\
  \ \ \ \ \texttt{"h"\ \ \ \ } open an SSH client
 session (requires \texttt{libssh}; see Chapter~6)\\
+ \ \ \ \ \texttt{"i"\ \ \ \ }tag what is read
+as Unicode text (requires the Unicode feature; see UTR 25)\\
  \ \ \ \ \texttt{"m"\ \ \ \ }connect to a
 messaging server (HTTP, HTTPS, SMTP, POP, ...)\\
  \ \ \ \ \texttt{"o"\ \ \ \ }open an
@@ -3082,6 +3110,14 @@ with newlines translated\\
  \ \ \ \ \texttt{"u"\ \ \ \ }use a binary
 untranslated mode\\
  \ \ \ \ \texttt{"w"\ \ \ \ }write
+
+Mode \texttt{"i"} combines with the modes of files, compressed files,
+directories, pipes, sockets and messaging connections. A string read
+from such a file is tagged as Unicode text when it holds a multi-byte
+UTF-8 character, so that \texttt{*} and subscripting count characters;
+output is not affected. With a pseudo-terminal, a DBM database, an
+SSH session or a cryptographic handle \texttt{"i"} is run-time error
+209.
 
 Directories may only be opened for reading, and produce the names of all
 files, one per line. Pipes may be opened for reading or writing, but
@@ -3330,7 +3366,9 @@ facilities.
 
 \noindent
 \index{ordinal value}\texttt{ord(s)} produces the integer ordinal
-(value) of \texttt{s}, which must be of size 1.
+(value) of \texttt{s}, which must be of size 1. \texttt{s} must be a
+single byte in every build; \texttt{uord(s)} produces the codepoint of
+a Unicode character.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{paramnames}
@@ -3960,6 +3998,36 @@ will lock it again.
 of \texttt{x}.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{uchar}
+\noindent
+{\bf uchar(i) : string } \hfill {\bf encode Unicode character}
+
+\noindent
+\index{Unicode!character}\texttt{uchar(i)} produces the one-character
+string of Unicode codepoint \texttt{i}, encoded as UTF-8. \texttt{i}
+is from 0 to 16r10FFFF and not a surrogate (16rD800 to 16rDFFF); any
+other value is run-time error 205. The result is tagged as Unicode
+text when \texttt{i} is above 127. \texttt{uchar()} is available when
+\texttt{\&features} includes \texttt{"Unicode"} (see UTR 25).
+
+\bigskip\hrule\vspace{0.1cm}
+\index{unicode}
+\noindent
+{\bf unicode(x) : string {\textbar} cset } \hfill {\bf text view}
+
+\noindent
+\index{Unicode!text view}\texttt{unicode(s)} produces the text view
+of \texttt{s}: the same bytes, tagged as Unicode text when they hold a
+multi-byte UTF-8 character, so that \texttt{*}, subscripting, string
+scanning and the string functions count characters (codepoints).
+\texttt{s} is converted as \texttt{string()} converts it and is not
+changed; an ASCII string is produced as it is. \texttt{unicode(c)}
+produces the text view of cset \texttt{c}, whose members are
+codepoints and whose complement extends to 16r10FFFF.
+\texttt{bytes()} is the inverse. \texttt{unicode()} is available when
+\texttt{\&features} includes \texttt{"Unicode"} (see UTR 25).
+
+\bigskip\hrule\vspace{0.1cm}
 \index{unlock}
 \noindent
 {\bf unlock(x) : x } \hfill {\bf unlock mutex}
@@ -3968,6 +4036,18 @@ of \texttt{x}.
 \index{lock}\texttt{unlock(x)} unlocks the mutex \texttt{x} or the mutex
 associated with thread-safe object \texttt{x}. Unlocking a mutex that the
 current thread does not hold is run-time error 186.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{uord}
+\noindent
+{\bf uord(s) : integer } \hfill {\bf Unicode codepoint}
+
+\noindent
+\index{Unicode!codepoint}\texttt{uord(s)} produces the codepoint of
+\texttt{s}, which must be exactly one well-formed UTF-8 character,
+tagged or not; any other string is run-time error 205.
+\texttt{uord(uchar(i))} is \texttt{i}. \texttt{uord()} is available
+when \texttt{\&features} includes \texttt{"Unicode"} (see UTR 25).
 
 \bigskip\hrule\vspace{0.1cm}
 \index{upto}
@@ -5309,7 +5389,8 @@ platforms. These symbols include:
 \_WIN32\ \ \ \ \ \ \ \ \ \ \ Win32\\
 \_PRESENTATION\_MGR\ \ \ \ Presentation Manager\\
 \_DOS\_FUNCTIONS\ \ \ \ \ \ MS-DOS extensions\\
-\_DEVMODE\ \ \ \ \ \ \ \ developer mode
+\_DEVMODE\ \ \ \ \ \ \ \ developer mode\\
+\_UNICODE\ \ \ \ \ \ \ \ Unicode
 
 \section{Execution Errors}
 

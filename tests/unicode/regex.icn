@@ -1,0 +1,42 @@
+# Regular expression literals with characters outside ASCII.  Each such
+# character is one item: a repetition applies to it alone, and a range in
+# brackets covers codepoints.
+procedure show(s, p)
+   local n
+   n := 0
+   every writes(" [", s ?? p, "]") do if (n +:= 1) = 4 then break
+   write()
+end
+
+procedure main()
+   local s, t
+   s := "قال: سلام يا عالم 2026"
+   show(s, <سلام>)
+   show(s, <(س|ع)(ل|ا)>)
+   show("aé éé e", <aé>)
+   show("naïve", <aï?v>)
+   show("nave", <aï?v>)
+   show("naïïïve", <aï*v>)
+   show("naïïïve", <aï+v>)
+   show("héhé", <(hé)+>)
+   show("éa", <.>)
+   show("ab", <xa?b>)
+   show("xb", <xa?b>)
+
+   # brackets: single characters, ranges, and the complement
+   show("x لا", <[لا]>)
+   show("abc سلام", <[ا-ي]+>)
+   show("abc سلام", <[cا-ي]+>)
+   show("٤٢ 42", <[٠-٩]+>)
+   show("éè", <[^é]>)
+   show("€5", <[€¥][0-9]>)
+   show("àéz", <[à-é]>)
+   show("ÿĀ", <[ÿ-Ā]{2}>)
+   show("a😀b", <[😀-😎]>)
+
+   # beside quoted strings and variables
+   t := "ال"
+   show("العالم", <"ال"[ا-ي]>)
+   write(image("éa" ? tab(any('é'))))
+   write(image(<é[à-é]>))
+end

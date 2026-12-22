@@ -193,13 +193,13 @@ int cnv_c_str(dptr s, dptr d)
     */
    if ((StrLoc(*d) + StrLen(*d) == strfree) && (strfree != strend)) {
       Protect(alcstr("\0", 1), fatalerr(0,NULL));
-      ++StrLen(*d);
+      SetStrLen(*d, StrLen(*d)+1);
       }
    else {
       register word slen = StrLen(*d);
       register char *sptr, *dp;
       Protect(dp = alcstr(NULL,slen+1), fatalerr(0,NULL));
-      StrLen(*d) = StrLen(*d)+1;
+      SetStrLen(*d, StrLen(*d)+1);
       sptr = StrLoc(*d);
       StrLoc(*d) = dp;
       while (slen-- > 0)
@@ -233,6 +233,15 @@ int f(dptr s, dptr d)
     * convert to a string and then add its contents to the cset
     */
    if (tmp_str(sbuf, s, &str)) {
+#ifdef UniconUnicode
+      if (IsUniQual(str)) {
+         /* a tagged string gives a tagged cset of its codepoints */
+         if (!cs_from_str(&str, NULL, d))
+            fatalerr(0,NULL);
+         EVValD(d, e_sconv);
+         return 1;
+         }
+#endif                                  /* UniconUnicode */
       Protect(BlkLoc(*d) = (union block *)alccset(), fatalerr(0,NULL));
       d->dword = D_Cset;
       s1 = StrLoc(str);
@@ -538,6 +547,15 @@ int f(dptr s, dptr d)
          rtos(res, d, sbuf);
          }
       cset: {
+#ifdef UniconUnicode
+         if (BlkD(*s,Cset)->tag & Cs_Uni) {
+            /* already in the string region */
+            if (!cs_tostr(s, NULL, d))
+               fatalerr(0,NULL);
+            EVValD(d, e_sconv);
+            return 1;
+            }
+#endif                                  /* UniconUnicode */
          cstos(BlkD(*s,Cset)->bits, d, sbuf);
          }
       default: {
@@ -584,8 +602,24 @@ int f(struct b_cset *cbuf, dptr s, dptr d)
       return 1;
       }
    if (tmp_str(sbuf, s, &tmpstr)) {
+#ifdef UniconUnicode
+      if (IsUniQual(tmpstr)) {
+         /* in cbuf unless it needs more than one range */
+         if (!cs_from_str(&tmpstr, cbuf, d))
+            fatalerr(0,NULL);
+         EVValD(d, e_sconv);
+         return 1;
+         }
+#endif                                  /* UniconUnicode */
       for (l = 0; l < CsetSize; l++)
           cbuf->bits[l] = 0;
+#ifdef UniconUnicode
+      cbuf->title = T_Cset;
+      cbuf->blksize = sizeof(struct b_cset);
+      cbuf->size = -1;
+      cbuf->tag = 0;
+      cbuf->nranges = 0;
+#endif                                  /* UniconUnicode */
       d->dword = D_Cset;
       BlkLoc(*d) = (union block *)cbuf;
       s1 = StrLoc(tmpstr);
@@ -681,8 +715,23 @@ void f(dptr s, dptr d)
           * Make a descriptor for the substring by getting the
           *  length and pointing into the string.
           */
-         StrLen(*d) = Blk(bp,Tvsubs)->sslen;
-         StrLoc(*d) = StrLoc(v) + Blk(bp,Tvsubs)->sspos - 1;
+         MakeStr(StrLoc(v) + Blk(bp,Tvsubs)->sspos - 1, Blk(bp,Tvsubs)->sslen, d);
+         /*
+          * Unicode: a substring of a named variable is a trapped
+          * variable, and this is where it becomes a value, so this is
+          * where its tag is set. sspos and sslen are byte offsets; the
+          * extracted range is scanned, as subs_asgn and sect do.
+          */
+#ifdef UniconUnicode
+         if (IsUniQual(v)) {
+            word uq_ncps;
+            if (uq_scan((unsigned char *)StrLoc(*d), StrLen(*d), &uq_ncps)) {
+               SetUniQual(*d);
+               if ((uword)uq_ncps <= CpCountMax)
+                  SetCpCount(*d, uq_ncps);
+               }
+            }
+#endif                                  /* UniconUnicode */
         }
 
       tvtbl: {
@@ -707,7 +756,7 @@ void f(dptr s, dptr d)
                else {
                   StrLoc(*d) = alcstr(content.dptr, content.dsize);
                   Protect(StrLoc(*d),fatalerr(103, s));
-                  StrLen(*d) = content.dsize;
+                  SetStrLen(*d, content.dsize);
                   }
                return;
                }
@@ -861,8 +910,20 @@ static int tmp_str(char *sbuf, dptr s, dptr d)
          GetReal(s, res);
          rtos(res, d, sbuf);
          }
-      cset:
+      cset: {
+#ifdef UniconUnicode
+         /*
+          * A tagged cset goes in sbuf if it fits; a longer one goes in
+          *  the string region, which can move the block, so *s is tended.
+          */
+         if (BlkD(*s,Cset)->tag & Cs_Uni) {
+            if (!cs_tostr(s, sbuf, d))
+               fatalerr(0,NULL);
+            }
+         else
+#endif                                  /* UniconUnicode */
          cstos(BlkD(*s,Cset)->bits, d, sbuf);
+         }
       default:
          return 0;
       }
@@ -877,8 +938,7 @@ int
 dp_pnmcmp (struct pstrnm *pne, struct descrip *dp)
 {
    struct descrip d;
-   StrLen(d) = strlen(pne->pstrep);
-   StrLoc(d) = pne->pstrep;
+   MakeStr(pne->pstrep, strlen(pne->pstrep), &d);
    return lexcmp(&d,dp);
 }
 
@@ -983,8 +1043,7 @@ static void itos(C_integer num, dptr dp, char *s)
         }
       }
 
-   StrLen(*dp) = s + MaxCvtLen - 1 - p;
-   StrLoc(*dp) = p;
+   MakeStr(p, s + MaxCvtLen - 1 - p, dp);
    }
 
 
@@ -1423,8 +1482,7 @@ void rtos(double n, dptr dp, char *s)
          strcat(s, ".0");               /* if no decimal point or exp. */
    if (s[strlen(s) - 1] == '.')         /* if decimal point is at end ... */
       strcat(s, "0");
-   StrLen(*dp) = strlen(s);
-   StrLoc(*dp) = s;
+   MakeStr(s, strlen(s), dp);
    }
 
 /*
@@ -1447,8 +1505,7 @@ static void cstos(unsigned int *cs, dptr dp, char *s)
       }
    *p = '\0';
 
-   StrLen(*dp) = p - s;
-   StrLoc(*dp) = s;
+   MakeStr(s, p - s, dp);
    }
 
 /*

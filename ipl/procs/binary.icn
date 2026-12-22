@@ -154,7 +154,7 @@ procedure pack(template,values[])	#: pack values into a string
 	#
 	# Handle string.
 	#
-	v := string(get(values)) | break
+	v := proc("bytes", 0)(string(get(values))) | break
 	if n == "*" then n := *v
 	result ||:= (case c of {
 	   !"aA": if integer(n) then left(v,n,if c == "A" then " "
@@ -202,7 +202,7 @@ procedure unpack(template,binaryString)	#: unpack values from string
    local result,t,n,c,v
    initial if /unpack_short then pack_big_endian()
    result := []
-   binaryString ? {
+   proc("bytes", 0)(binaryString) ? {
       every t := pack_parse_template(template) do {
      n := t.count
      c := t.conversion
@@ -473,7 +473,7 @@ end
 # "u"
 #
 procedure pack_uuencoded_string(v)
-   return UUEncodeString(v)
+   return UUEncodeString(proc("bytes", 0)(v))
 end
 
 #

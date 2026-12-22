@@ -1010,10 +1010,10 @@ dynrecord(dptr s, dptr fields, int n)
       return NULL;
       }
    strncpy(StrLoc(bp->recname), StrLoc(*s), StrLen(*s));
-   StrLen(bp->recname) = StrLen(*s);
+   SetStrLen(bp->recname, StrLen(*s));
    StrLoc(bp->recname)[StrLen(*s)] = '\0';
    for (i=0;i<n;i++) {
-      StrLen(bp->lnames[i]) = StrLen(fields[i]);
+      SetStrLen(bp->lnames[i], StrLen(fields[i]));
       StrLoc(bp->lnames[i]) = malloc(StrLen(fields[i])+1);
       if (StrLoc(bp->lnames[i]) == NULL) {
          MUTEX_UNLOCKID(MTX_DR_TBL);
@@ -1108,12 +1108,11 @@ struct b_proc *dynrecord(dptr s, dptr fields, int n)
          MUTEX_UNLOCKID(MTX_DR_TBL);
          return NULL;
          }
-      StrLen(bp->recname) = StrLen(*s);
+      SetStrLen(bp->recname, StrLen(*s));
       for(i=0;i<StrLen(*s); i++) StrLoc(bp->recname)[i]=StrLoc(*s)[i];
       StrLoc(bp->recname)[StrLen(*s)] = '\0';
       for(i=0;i<n;i++) {
-         StrLen(bp->lnames[i]) = StrLen(fields[i]);
-         StrLoc(bp->lnames[i]) = malloc(StrLen(fields[i])+1);
+         MakeStr(malloc(StrLen(fields[i])+1), StrLen(fields[i]), &bp->lnames[i]);
          if (StrLoc(bp->lnames[i]) == NULL) {
             MUTEX_UNLOCKID(MTX_DR_TBL);
             return NULL;
@@ -1149,8 +1148,7 @@ int invaluemask(struct progstate *p, int evcode, struct descrip *val)
     */
    unsigned char ec = (unsigned char)evcode;
    struct descrip d;
-   StrLoc(d) = (char *)&ec;
-   StrLen(d) = 1;
+   MakeStr((char *)&ec, 1, &d);
 
    if (! is:table(p->valuemask)) return RunError;
    hn = hash(&d);
@@ -2014,7 +2012,7 @@ int ffi_mkint(struct uffi_type *t, union uffi_value *v, dptr dp)
    else
       snprintf(buf, sizeof(buf), "%lld", v->i);
    StrLoc(s) = buf;
-   StrLen(s) = strlen(buf);
+   SetStrLen(s, strlen(buf));
    if (!cnv_int(&s, dp))
       return 307;
    return 0;

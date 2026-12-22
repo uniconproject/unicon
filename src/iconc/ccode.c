@@ -1075,17 +1075,25 @@ gencode(struct node * p, struct node * n, struct val_loc * rslt)
                 *  holds what is_obj() said once the arguments have been
                 *  evaluated, above all in a continuation.  A view of an
                 *  object as its superclass passes the object as self.
+                *  A field of a class instance is not a method of it.
                 */
-               cd = alc_ary(3);
+               cd = alc_ary(5);
                cd->ElemTyp(0) = A_Str;
                if (cur_fnc == fnc_lst)
-                  cd->Str(0) = "if (!is_self(&r_f.t.d[";
+                  cd->Str(0) = "if (!is_method(&r_f.t.d[";
                else
-                  cd->Str(0) = "if (!is_self(&(*r_pfp).t.d[";
+                  cd->Str(0) = "if (!is_method(&(*r_pfp).t.d[";
                cd->ElemTyp(1) = A_Intgr;
-               cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
+               cd->Intgr(1) = frst_arg->u.tmp + cur_proc->tnd_loc;
                cd->ElemTyp(2) = A_Str;
-               cd->Str(2) = "])) { /* adj invok args for rec-inst */";
+               if (cur_fnc == fnc_lst)
+                  cd->Str(2) = "], &r_f.t.d[";
+               else
+                  cd->Str(2) = "], &(*r_pfp).t.d[";
+               cd->ElemTyp(3) = A_Intgr;
+               cd->Intgr(3) = frst_arg->u.tmp + cur_proc->tnd_loc + 1;
+               cd->ElemTyp(4) = A_Str;
+               cd->Str(4) = "])) { /* adj invok args for rec-inst */";
                cd_add(cd);
                /*
                 * A record field gets one argument fewer: the procedure
@@ -2397,22 +2405,15 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
    struct code *on_ret;
    struct c_fnc *fnc;
    struct tmplftm tmplftm;
-   struct node *fld;
    struct node *sav_apply_nd = apply_nd;
    struct node *sav_apply_fld = apply_fld;
    struct val_loc *sav_apply_rec_loc = apply_rec_loc;
 
    /*
-    * x.m ! L passes x as self when x.m is a method.  The translator
-    *  writes g().m ! L as ((__1 := g()) & __1.m) ! L, so look for the
-    *  field reference at the end of a conjunction.
+    * x.m ! L passes x as self when x.m is a method.
     */
-   fld = Tree0(n);
-   while (fld->n_type == N_InvOp && Val0(fld) == 2 && Impl1(fld)->op != NULL &&
-         strcmp(Impl1(fld)->op, "&") == 0)
-      fld = Tree3(fld);
    apply_nd = n;
-   apply_fld = (fld->n_type == N_Field) ? fld : NULL;
+   apply_fld = apply_field(n);
    apply_rec_loc = NULL;
 
    /*
@@ -2421,12 +2422,13 @@ static struct val_loc *gen_apply(struct node *n, struct val_loc *rslt)
 /* mdw: callee = gencode(n, Tree0(n), NULL); */
    /*
     * The callee gets a temporary of its own that lasts until apply() is
-    *  called.  The result location cannot hold it: the list is computed
-    *  next, and its temporaries may reuse the result location, which is
-    *  not in use until apply() produces a result.
+    *  called, and beyond that if the list can be resumed, as apply() is
+    *  then called again.  The result location cannot hold it: the list
+    *  is computed next, and its temporaries may reuse the result location,
+    *  which is not in use until apply() produces a result.
     */
    tmplftm.cur_status = InUse;
-   tmplftm.lifetime = n;
+   tmplftm.lifetime = Tree0(n)->lifetime;
    callee = gencode(n, Tree0(n), tmp_loc(alc_tmp(1, &tmplftm)));
    self = apply_rec_loc;
    apply_nd = sav_apply_nd;
@@ -3595,7 +3597,7 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
 
    fld = Tree1(n);
    rec = Tree0(n);
-   if (ncls <= 0 || nrec <= 0)
+   if (ncls <= 0)
       return NULL;
    /*
     * Generate code to compute the record's val_loc and dereference it.
@@ -3925,17 +3927,31 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
       }
 
    /*
-    * A class that type inference did not see, such as one whose instance
-    *  reached here through string invocation: look the method up in the
+    * A class that has no method of that name, or one that type inference
+    *  did not see, such as one whose instance reached here through string
+    *  invocation: a field of the instance comes first, as it hides a
+    *  method of the same name; otherwise look the method up in the
     *  class's vector table at run time.
     */
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
    cd->Str(0) =                  "   default:";
    cd_add(cd);
+   cd = alc_ary(3);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "      if ((fld_idx = fldlookup(r_rp, \"";
+   cd->ElemTyp(1) = A_Str;
+   cd->Str(1) =                  Str0(fld);
+   cd->ElemTyp(2) = A_Str;
+   cd->Str(2) =                  "\")) >= 0)";
+   cd_add(cd);
+   cd = alc_ary(1);
+   cd->ElemTyp(0) = A_Str;
+   cd->Str(0) =                  "         r_dp = &r_rp->fields[fld_idx];";
+   cd_add(cd);
    cd = alc_ary(5);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =                  "      if ((r_rp = vtbl_of(";
+   cd->Str(0) =                  "      else if ((r_rp = vtbl_of(";
    cd->ElemTyp(1) = A_ValLoc;
    cd->ValLoc(1) =               recloc;
    cd->ElemTyp(2) = A_Str;
@@ -4037,6 +4053,21 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
    return rslt;
 }
 
+/*
+ * cls_data_fld - is fld a field of the instances of one of the classes,
+ *  and not one of its methods?
+ */
+static int cls_data_fld(struct gentry **clss, int ncls, char *fld)
+{
+   int i;
+
+   for (i = 0; i < ncls; i++)
+      if (rec_fld_index(clss[i]->val.rec, fld) >= 0 &&
+            vtbl_method_lkup(vtbl_get(clss[i]), fld) < 0)
+         return 1;
+   return 0;
+}
+
 static
 struct val_loc *
 invok_fuzzy(struct node * p, struct node * n, struct fldrefinfo * frf, struct val_loc * rslt)
@@ -4064,12 +4095,13 @@ invok_fuzzy(struct node * p, struct node * n, struct fldrefinfo * frf, struct va
        */
       return NULL;
       }
-   if (hint->nrec <= 0) {
+   if (hint->nrec <= 0 && !cls_data_fld(hint->cls, hint->ncls,
+         Str0(Tree1(n)))) {
       /* invoke one or more methods */
       return invok_methods(n, hint->cls, hint->ncls, rslt);
       }
-   else { /* nrec > 0 && ncls > 0 */
-      /* invoke rec flds or methods */
+   else {
+      /* invoke rec flds, flds of class instances or methods */
       if (unicon_mode != UM_Ambig && verbose > 3) {
          printf("Detected ambiguous code at line: %d col: %d file: %s"
             "\nunicon-mode is now UM_Ambig\n", n->n_line, n->n_col, n->n_file);
@@ -4099,8 +4131,8 @@ invok(struct node * p, struct node * n, struct val_loc * rslt)
 
 /*
  * apply_keep_rec - copy the receiver of x.m ! L to a temporary that
- *  lasts until apply_self() is called; the receiver's own location
- *  may hold the callee next.
+ *  lasts as long as the callee's; the receiver's own location may hold
+ *  the callee next.
  */
 static struct val_loc *apply_keep_rec(struct val_loc *rec_loc)
 {
@@ -4108,7 +4140,7 @@ static struct val_loc *apply_keep_rec(struct val_loc *rec_loc)
    struct val_loc *self;
 
    tmplftm.cur_status = InUse;
-   tmplftm.lifetime = apply_nd;
+   tmplftm.lifetime = Tree0(apply_nd)->lifetime;
    self = tmp_loc(alc_tmp(1, &tmplftm));
    deref_cd(rec_loc, self);
    return self;

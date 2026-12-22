@@ -112,6 +112,9 @@ class XmlParser : Parser : Error(doc,
    # [1] document ::= prolog element Misc*
    #
    method parse(s)
+      # The parser's character classes are bytes, so parse the bytes
+      # of a tagged string.
+      s := ::proc("bytes", 0)(s)
       doc := XmlDocument()
 
       dtd_insert_shown_error := &null

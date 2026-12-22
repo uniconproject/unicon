@@ -87,7 +87,7 @@ procedure unpack(val,width)
     tmp  := ""
     sign := 1
 
-    every number := ord(!val) do
+    every number := ord(!proc("bytes", 0)(val)) do
 	tmp ||:= right(map(radcon(number,10,16),&lcase,&ucase),2,"0")
 
     if tmp[-1] == ("B" | "D") then {
@@ -116,7 +116,7 @@ procedure unpack2(val)
     local unpacked, int
 
     unpacked := ""
-    val ? {
+    proc("bytes", 0)(val) ? {
 	while int := ord(move(1)) do {
 	    unpacked ||:= string(iand(2r11110000,int) / 16)
 	    if pos(0) then {

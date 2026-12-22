@@ -40,7 +40,7 @@ procedure FormOpen(url, fields)
     web := open(url, "m",
                 "Content-Type: multipart/form-data; " ||
                                "boundry=" || boundry[3:0],
-                "Content-Length: " || *formdata)
+                "Content-Length: " || *proc("bytes", 0)(formdata))
     writes(web, formdata)
     return web
 end
@@ -66,7 +66,7 @@ procedure UploadFile(filename, url)
     server := open(url, "m",
                    "Content-Type: " || typ,
                    "Content-Transfer-Encoding: " || enc,
-                   "Content-Length: " || *s) | fail
+                   "Content-Length: " || *proc("bytes", 0)(s)) | fail
     writes(server, s)
     return server
 end

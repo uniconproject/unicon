@@ -16,7 +16,8 @@ operator{1} || cater(x, y)
          return pattern;
          }
       body {
-         struct b_pattern *lp, *rp;
+         tended struct b_pattern *lp, *rp;
+         tended struct b_pelem *lpe, *rpe;
          struct b_pelem *pe;
          union block *bp;
 
@@ -26,7 +27,9 @@ operator{1} || cater(x, y)
          rp = (struct b_pattern *)BlkLoc(y);
 
          /* perform concatenation in patterns */
-         pe = (struct b_pelem *)Concat(Copy((struct b_pelem *)lp->pe), Copy((struct b_pelem *)rp->pe), rp->stck_size);
+         lpe = Copy((struct b_pelem *)lp->pe);
+         rpe = Copy((struct b_pelem *)rp->pe);
+         pe = (struct b_pelem *)Concat(lpe, rpe, rp->stck_size);
          bp = (union block *)pattern_make_pelem(lp->stck_size + rp->stck_size,pe);
          return pattern(bp);
          }
@@ -36,7 +39,8 @@ operator{1} || cater(x, y)
          return pattern;
          }
       body {
-         struct b_pattern *lp, *rp;
+         tended struct b_pattern *lp, *rp;
+         tended struct b_pelem *lpe, *rpe;
          struct b_pelem *pe;
          union block *bp;
 
@@ -46,8 +50,9 @@ operator{1} || cater(x, y)
          rp = (struct b_pattern *)BlkLoc(y);
 
          /* perform concatenation in patterns */
-         pe = (struct b_pelem *)Concat(Copy((struct b_pelem *)lp->pe),
-                                 Copy((struct b_pelem *)rp->pe), rp->stck_size);
+         lpe = Copy((struct b_pelem *)lp->pe);
+         rpe = Copy((struct b_pelem *)rp->pe);
+         pe = (struct b_pelem *)Concat(lpe, rpe, rp->stck_size);
          bp = (union block *)pattern_make_pelem(lp->stck_size+rp->stck_size,pe);
          return pattern(bp);
          }
@@ -67,13 +72,21 @@ operator{1} || cater(x, y)
    body {
       CURTSTATE();
 
+#ifdef UniconUnicode
+      /* the byte length must fit its bits in the descriptor */
+      if ((uword)StrLen(x) + StrLen(y) > MaxStrLen)
+         runerr(306);
+#endif                                  /* UniconUnicode */
+
       /*
        *  Optimization 1:  The strings to be concatenated are already
        *   adjacent in memory; no allocation is required.
        */
       if (StrLoc(x) + StrLen(x) == StrLoc(y)) {
-         StrLoc(result) = StrLoc(x);
-         StrLen(result) = StrLen(x) + StrLen(y);
+         MakeStr(StrLoc(x), StrLen(x) + StrLen(y), &result);
+#ifdef UniconUnicode
+         uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
          return result;
          }
       else if ((StrLoc(x) + StrLen(x) == strfree) &&
@@ -90,9 +103,17 @@ operator{1} || cater(x, y)
           */
          Protect(alcstr(StrLoc(y),StrLen(y)), runerr(0));
          /*
-          *  Set the length of the result and return.
+          *  Set the length of the result and return. result already
+          *  carried x's tag via the whole-descriptor copy above, but
+          *  SetStrLen's full-dword overwrite (by design -- see
+          *  rmacros.h) clears it along with everything else, so it
+          *  has to be re-set here just like the other two paths, not
+          *  assumed to have survived the copy.
           */
-         StrLen(result) = StrLen(x) + StrLen(y);
+         SetStrLen(result, StrLen(x) + StrLen(y));
+#ifdef UniconUnicode
+         uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
          return result;
          }
 
@@ -107,7 +128,10 @@ operator{1} || cater(x, y)
          memcpy(strcatfree, StrLoc(y), StrLen(y));
          strcatfree += StrLen(y);
          result = x;
-         StrLen(result) = StrLen(x) + StrLen(y);
+         SetStrLen(result, StrLen(x) + StrLen(y));
+#ifdef UniconUnicode
+         uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
          return result;
          }
 
@@ -137,7 +161,10 @@ operator{1} || cater(x, y)
       /*
        *  Set the length of the result and return.
        */
-      StrLen(result) = StrLen(x) + StrLen(y);
+      SetStrLen(result, StrLen(x) + StrLen(y));
+#ifdef UniconUnicode
+      uq_concat_propagate(&x, &y, &result);  /* no-op if both untagged */
+#endif                                  /* UniconUnicode */
       return result;
       }
 

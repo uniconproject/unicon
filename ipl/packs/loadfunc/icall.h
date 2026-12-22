@@ -37,7 +37,7 @@
  *			(copied if necessary to add \0 for termination)
  *
  *	StringAddr(d)	address of possibly unterminated string
- *	StringLen(d)	length of string
+ *	StringLen(d)	length of string, in bytes
  *
  *  These macros check the type of an argument, converting if necessary,
  *  and returning an error code if the argument is wrong:
@@ -128,10 +128,29 @@ extern descriptor nulldesc;		/* null descriptor */
 #define FileStat(d) (((fileblock *)((d).vword))->stat)
 
 #define StringAddr(d) ((char *)(d).vword)
-#define StringLen(d) ((d).dword)
+
+/*
+ * A Unicon built with Unicode strings tags a string that holds text:
+ * its dword then has a flag and a character count above the byte
+ * length.  No other string has the flag bit set, so one test serves
+ * every build.  UqLenBits is the number of length bits of a 64-bit
+ * build, 32 unless Unicon was configured with another value.
+ */
+#if WordSize <= 32
+#define StrTagged   0x40000000
+#define StrLenMask  0x3FFFFFFF
+#else
+#ifndef UqLenBits
+#define UqLenBits 32
+#endif
+#define StrTagged   0x4000000000000000
+#define StrLenMask  ((word)((1UL << UqLenBits) - 1))
+#endif
+#define StringLen(d) \
+(((d).dword & StrTagged) ? ((d).dword & StrLenMask) : (d).dword)
 
 #define StringVal(d) \
-(*(char*)((d).vword+(d).dword) ? cnv_c_str(&(d),&(d)) : 0, (char*)((d).vword))
+(*(char*)((d).vword+StringLen(d)) ? cnv_c_str(&(d),&(d)) : 0, (char*)((d).vword))
 
 
 #define ArgInteger(i) do { if (argc < (i)) Error(101); \

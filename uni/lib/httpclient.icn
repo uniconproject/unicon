@@ -610,7 +610,8 @@ class HttpClient : NetClient(request,
          write_line() | fail
       } else {
          request.set_header("content-type", request.content_type)
-         request.set_header("content-length", *request.post_data)
+         request.set_header("content-length",
+                            *::proc("bytes", 0)(request.post_data))
          request.set_header("authorization", create_authorization_header())
          write_request_headers() | fail
          write_line() | fail

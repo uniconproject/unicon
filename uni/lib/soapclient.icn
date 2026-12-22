@@ -170,7 +170,7 @@ class SoapClient : Object (uri, proxy, port, debugFile)
       s ||:= "POST "||getTarget()||" HTTP/1.1\n"
       s ||:= "Host: "||getHost()||"\n"
       s ||:= "Content-Type: text/xml; charset=\"utf-8\"\n"
-      s ||:= "Content-Length: "||*msg||"\n"
+      s ||:= "Content-Length: "||*::proc("bytes", 0)(msg)||"\n"
       s ||:= "SOAPAction: \""||proxy||"\"\n"
       s ||:= "\n"
       s ||:= msg

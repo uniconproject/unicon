@@ -14,4 +14,13 @@ procedure main()
       s ?? Tab(3) -> out || Rtab(1) -> out
       if s ? =p then write("y: ", y)
       }
+
+   # Tab() and Rtab() fail when the target is left of the cursor
+   "abcd" ? { move(3); write(image(=Tab(2)) | "fails", " ", &pos) }
+   "abcd" ? { move(3); write(image(=Rtab(3)) | "fails", " ", &pos) }
+   "abcd" ? { move(3); write(image(=Tab(4)) | "fails", " ", &pos) }
+   write(image("abcd" ?? Len(3) || Tab(2)) | "fails")
+   n := 0
+   write(image("abcd" ?? Len(3) || Tab(`n`)) | "fails")
+   every write(image("aaax" ?? Rtab(2)))
 end

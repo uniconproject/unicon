@@ -1,0 +1,16 @@
+# a || b of two Arabic strings.
+$include "common.icn"
+
+procedure main(argv)
+   local n, a, b, sink, t0
+   n := iters(argv, 20000000)
+   a := arabic(2)
+   b := "جميلة"
+   sink := 0
+   t0 := stamp()
+   every 1 to n do
+      sink +:= *(a || b)
+   report_elapsed("concat", n, t0)
+   if sink <= 0 then
+      stop("checksum failed")
+end

@@ -78,6 +78,10 @@ static void refpath_string (char *sub);
 static void smpl_clsg (struct code *call, int outer);
 static void stat_nms  (struct lentry *lptr, int prt);
 static void val_loc   (struct val_loc *rslt, int outer);
+#ifdef UniconUnicode
+static int  uni_cset_blk (struct centry *cptr);
+static int  uni_str_lit  (struct centry *lit, long *ncpsp);
+#endif                                  /* UniconUnicode */
 
 static int n_stat = -1;         /* number of static variables */
 
@@ -684,6 +688,124 @@ void implproto(struct implement *ip)
    ip->iconc_flgs |= ProtoPrint;
    }
 
+#ifdef UniconUnicode
+/*
+ * uni_str_lit - does a string literal hold a non-ASCII byte? If so,
+ *  *ncpsp gets its character count.
+ */
+static int uni_str_lit(struct centry *lit, long *ncpsp)
+   {
+   unsigned char *b;
+   int i, n, tagged = 0;
+
+   b = lit_bytes(lit->image, lit->length, &n);
+   for (i = 0; i < n; i++)
+      if (b[i] >= 0x80) {
+         tagged = 1;
+         break;
+         }
+   if (tagged)
+      *ncpsp = utf8_lit_count(b, n);
+   free(b);
+   return tagged;
+   }
+
+static int cpcmp(const void *a, const void *b)
+   {
+   unsigned int x = *(const unsigned int *)a, y = *(const unsigned int *)b;
+   return (x > y) - (x < y);
+   }
+
+/*
+ * uni_cset_blk - a cset literal holding a well-formed multi-byte UTF-8
+ *  sequence is read as codepoints, stray bytes by their byte value, as
+ *  icont reads it: write its tagged block, with codepoints 0-255 in the
+ *  bitmap and the rest as ranges, and return 1. Return 0 for any other
+ *  literal, which is a byte cset.
+ */
+static int uni_cset_blk(struct centry *cptr)
+   {
+   unsigned char *b, *u;
+   unsigned int *cps, bits[256 / 32], cp;
+   int i, j, n, w, multi = 0;
+   long ncps = 0, nr = 0, size = 0;
+
+   b = lit_bytes(cptr->image, cptr->length, &n);
+   for (i = 0; i < n; i++)
+      if (b[i] >= 0xC2 && utf8_lit_width(b + i, n - i) > 1) {
+         multi = 1;
+         break;
+         }
+   if (!multi) {
+      free(b);
+      return 0;
+      }
+
+   for (i = 0; i < 256 / 32; i++)
+      bits[i] = 0;
+   cps = (unsigned int *)alloc((unsigned int)(n * sizeof(unsigned int) + 1));
+   for (u = b, i = n; i > 0; u += w, i -= w) {
+      w = utf8_lit_width(u, i);
+      if (w > 1) {
+         cp = u[0] & (0x7F >> w);
+         for (j = 1; j < w; j++)
+            cp = (cp << 6) | (u[j] & 0x3F);
+         }
+      else
+         cp = u[0];
+      if (cp < 256)
+         bits[cp / 32] |= (unsigned int)1 << (cp % 32);
+      else
+         cps[ncps++] = cp;
+      }
+   qsort(cps, ncps, sizeof(unsigned int), cpcmp);
+
+   for (i = 0; i < 256; i++)
+      if (bits[i / 32] & ((unsigned int)1 << (i % 32)))
+         size++;
+   for (i = 0; i < ncps; i++)
+      if (i == 0 || cps[i] != cps[i - 1]) {
+         size++;
+         if (i == 0 || cps[i] > cps[i - 1] + 1)
+            nr++;
+         }
+
+   /*
+    * The block has the layout of struct b_cset with room for nr ranges.
+    */
+   /*
+    * No commas in the type: data_def() passes it to the IcExtern macro.
+    */
+#define UniCsetType "struct {word title; word blksize; word size; " \
+   "unsigned int bits[CsetSize]; unsigned int tag; unsigned int nranges; " \
+   "struct b_csrange range[%ld];} BDC%s"
+   data_def(UniCsetType, nr > 1 ? nr : 1, cptr->prefix);
+   fprintf(inclfile, UniCsetType, nr > 1 ? nr : 1, cptr->prefix);
+   fprintf(inclfile, " = {T_Cset, sizeof(BDC%s), %ld,\n",
+      cptr->prefix, size);
+   fprintf(inclfile, "   {");
+   for (i = 0; i < 256 / 32; i++)
+      fprintf(inclfile, "%s0x%xU", i ? "," : "", bits[i]);
+   fprintf(inclfile, "},\n   Cs_Uni, %ld, {", nr);
+   for (i = 0; i < ncps; i++) {
+      if (i == 0 || cps[i] > cps[i - 1] + 1)
+         fprintf(inclfile, "%s{%uU,", i ? "}," : "", cps[i]);
+      if (i == ncps - 1 || cps[i + 1] > cps[i] + 1)
+         fprintf(inclfile, "%uU", cps[i]);
+      }
+   if (ncps > 0)
+      fprintf(inclfile, "}");
+   else
+      fprintf(inclfile, "{0,0}");
+   fprintf(inclfile, "}};\n");
+   data_end();
+#undef UniCsetType
+   free(cps);
+   free(b);
+   return 1;
+   }
+#endif                                  /* UniconUnicode */
+
 /*
  * const_blks - output blocks for cset and real constants.
  */
@@ -699,6 +821,10 @@ void const_blks()
             case F_CsetLit:
                nxt_pre(cptr->prefix, pre, PrfxSz);
                cptr->prefix[PrfxSz] = '\0';
+#ifdef UniconUnicode
+               if (!bytelits && uni_cset_blk(cptr))
+                  break;
+#endif                                  /* UniconUnicode */
                data_def("struct b_cset BDC%s", cptr->prefix);
                fprintf(inclfile, "struct b_cset BDC%s = ", cptr->prefix);
                cset_init(inclfile, cptr->u.cset);
@@ -1143,6 +1269,9 @@ static void prtcode(struct code *cd, int outer)
    struct centry *lit;
    struct code *sig;
    int n;
+#ifdef UniconUnicode
+   long ncps;
+#endif                                  /* UniconUnicode */
 
    for ( ; cd != NULL; cd = cd->next) {
       switch (cd->cd_id) {
@@ -1281,7 +1410,21 @@ static void prtcode(struct code *cd, int outer)
                      }
                   fprintf(codefile, "   ");
                   val_loc(cd->Rslt, outer);
-                  fprintf(codefile, ".dword = %d;\n", n);
+                  fprintf(codefile, ".dword = %d", n);
+#ifdef UniconUnicode
+                  if (!bytelits && n > 0 && uni_str_lit(lit, &ncps)) {
+                     /*
+                      * A literal with a non-ASCII byte is tagged, with its
+                      *  character count, as icont tags it.
+                      */
+                     fprintf(codefile, " | F_UniQual;\n");
+                     fprintf(codefile, "   SetCpCount(");
+                     val_loc(cd->Rslt, outer);
+                     fprintf(codefile, ", %ld);\n", ncps);
+                     }
+                  else
+#endif                                  /* UniconUnicode */
+                     fprintf(codefile, ";\n");
                   break;
                }
             break;
@@ -2141,6 +2284,27 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "   struct descrip v;\n\n");
    fprintf(cfile, "   deref(dp, &v);\n");
    fprintf(cfile, "   return is_obj(v) || view_self(dp);\n");
+   fprintf(cfile, "}\n");
+   /*
+    * is_method - is the callee of x.m(args) a method of the receiver x,
+    *  which is then self?  The callee is a variable: the field of a
+    *  class's methods record, or the field m of x itself, which is
+    *  called without self.
+    */
+   fprintf(hfile, "%s int is_method(dptr callee, dptr dp);\n", c_link);
+   fprintf(cfile, "\n");
+   fprintf(cfile, "%s\nint\nis_method(callee, dp)\n   dptr callee, dp;\n",
+      c_link);
+   fprintf(cfile, "{\n");
+   fprintf(cfile, "   struct descrip r;\n\n");
+   fprintf(cfile, "   if (Var(*callee) && !(callee->dword & F_Typecode) &&\n");
+   fprintf(cfile, "       Offset(*callee) != 0) {\n");
+   fprintf(cfile, "      r.dword = D_Record;\n");
+   fprintf(cfile, "      BlkLoc(r) = (union block *)VarLoc(*callee);\n");
+   fprintf(cfile, "      if (is_obj(r))\n");
+   fprintf(cfile, "         return 0;\n");
+   fprintf(cfile, "      }\n");
+   fprintf(cfile, "   return is_self(dp);\n");
    fprintf(cfile, "}\n");
    /*
     * vtbl_of - the vector table (<class>__oprec) of a class instance,

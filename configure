@@ -807,6 +807,7 @@ enable_stdc
 enable_iconcurrency
 enable_ovld
 enable_inline_generators
+enable_unicode
 enable_udbtools
 enable_progs
 enable_verbosebuild
@@ -1508,6 +1509,7 @@ Optional Features:
   --enable-ovld           Enable operator overloading
   --disable-inline-generators
                           Run to-by and ! as C functions on the C stack
+  --enable-unicode        Native Unicode string support
   --enable-udbtools       Enable Unicon debugger tools
   --enable-progs          Enable Unicon programs
   --enable-verbosebuild   Show full CC build lines with all compiler arguments
@@ -3817,13 +3819,20 @@ else $as_nop
   ovld=no
 fi
 
-
 # Check whether --enable-inline-generators was given.
 if test ${enable_inline_generators+y}
 then :
   enableval=$enable_inline_generators; inlinegen=$enableval
 else $as_nop
   inlinegen=yes
+fi
+
+# Check whether --enable-unicode was given.
+if test ${enable_unicode+y}
+then :
+  enableval=$enable_unicode; unicode=$enableval
+else $as_nop
+  unicode=no
 fi
 
 
@@ -11592,6 +11601,11 @@ fi
 if test "x$inlinegen" = "xyes"; then
 
 printf "%s\n" "#define InlineGenerators 1" >>confdefs.h
+fi
+
+if test "x$unicode" = "xyes" || test "x$unicode" = "xon" ; then
+
+printf "%s\n" "#define UniconUnicode 1" >>confdefs.h
 
 fi
 #AM_CONDITIONAL([GRAPHICS], [test x$graphics = xyes])
@@ -25542,6 +25556,12 @@ if test "x$inlinegen" = "xyes" ; then
   echo " + Inline generators" >> unicon-config.log
 else
   echo " ! Inline generators" >> unicon-config.log
+fi
+
+if test "x$unicode" = "xyes" || test "x$unicode" = "xon" ; then
+  echo " + Unicode" >> unicon-config.log
+else
+  echo " ! Unicode" >> unicon-config.log
 fi
 
 cat unicon-config.log

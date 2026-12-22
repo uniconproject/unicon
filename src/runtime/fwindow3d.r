@@ -968,7 +968,9 @@ end
 "Texcoord(argv[]){1} - set texture coordinate to those defined by the string s or the list L "
 
 function{1} Texcoord(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
    body {
       wbp w;
       wcp wc;
@@ -1041,7 +1043,9 @@ end
 "Normal(argv[]){1} - set texture coordinate to those defined by the string s or the list L "
 
 function{1} Normals(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
    body {
       wbp w;
       wcp wc;
@@ -1091,7 +1095,9 @@ end
 "Colors(w, c1, c2, ...) - color the vertices of the polygons, lines and points drawn from now on, or give the colors in a list; Colors(w) turns them off"
 
 function{1} Colors(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
    body {
       wbp w;
       int warg = 0;
@@ -1116,7 +1122,9 @@ end
 "MultMatrix(argv[]){1} - multiply transformation matrix by the list L "
 
 function{1} MultMatrix(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
    body {
       wbp w;
       int warg = 0, num;
@@ -1191,7 +1199,7 @@ end
 "WindowContents(argv[]){1} - returns an Icon list of lists, which contains all objects drawn on window"
 
 function{1} WindowContents(argv[argc])
-   abstract{ return list }
+   abstract{ return new list(any_value) }
    body {
       wbp w;
       int warg = 0;

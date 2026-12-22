@@ -729,7 +729,7 @@ end
 
 function{1} DrawCurve(argv[argc])
    abstract {
-      return file ++ record ++ list
+      return file ++ record ++ new list(string ++ integer ++ new list(real))
       }
    body {
       wbp w;
@@ -992,7 +992,7 @@ end
 
 function{1} DrawLine(argv[argc])
    abstract {
-      return file
+      return file ++ new list(string ++ integer ++ new list(real))
       }
    body {
       wbp w;
@@ -1093,7 +1093,7 @@ end
 
 function{1} DrawPoint(argv[argc])
    abstract {
-      return file
+      return file ++ new list(string ++ integer ++ new list(real))
       }
    body {
       wbp w;
@@ -1186,7 +1186,7 @@ end
 
 function{1} DrawPolygon(argv[argc])
    abstract {
-      return file
+      return file ++ new list(string ++ integer ++ new list(real))
       }
    body {
       wbp w;
@@ -1341,7 +1341,7 @@ end
 
 function{1} DrawSegment(argv[argc])
    abstract {
-      return file
+      return file ++ new list(string ++ integer ++ new list(real))
       }
    body {
       wbp w;
@@ -1847,7 +1847,7 @@ end
 
 function{1} FillPolygon(argv[argc])
    abstract {
-      return file
+      return file ++ new list(string ++ integer ++ new list(real))
       }
    body {
       wbp w;

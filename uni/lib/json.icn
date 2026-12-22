@@ -49,10 +49,16 @@ class ErrorHandler(filename,
    end
 
    #
-   # Writes error (s) to file descriptor specified by errout.
+   # Writes error (s) to file descriptor specified by errout, or puts it
+   # into errout if that is a list.
    #
    method write_err(s)
-      write(errout,tag||" "||s)
+      put_err(tag || " " || s)
+   end
+
+   method put_err(s)
+      if type(errout) == "list" then put(errout, s)
+      else write(errout, s)
    end
 
    #
@@ -60,7 +66,7 @@ class ErrorHandler(filename,
    #
    method get_err()
        if \error then {
-          write(errout, error)
+          put_err(error)
           }
    end
 initially(errout,strict)
@@ -110,7 +116,7 @@ $endif
 # <[param s - JSON-encoded string or JSON filename]>
 # <[param strict - Flag for specifing strict JSON syntax (non-null)]>
 # <[param mode - Specifies explicit string, "s", or file, "f", handling]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 #</p>
 procedure jtou(s,strict,mode,error)
    local j, u, jerror, ok
@@ -157,7 +163,7 @@ end
 # unicon entity.</i>
 # <[param s - JSON-encoded string]>
 # <[param strict - Flag for specifing strict JSON syntax (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 # <[return unicon entity encoded in JSON string]>
 #</p>
 procedure jtous(s,strict,error)
@@ -172,7 +178,7 @@ end
 # Simple interface to convert a JSON file into a unicon entity.
 # <[param s - JSON filename]>
 # <[param strict - Flag for specifing strict JSON syntax (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 # <[return unicon entity encoded in JSON string]>
 #</p>
 procedure jtouf(s,strict,error)
@@ -206,7 +212,7 @@ end
 # the original Unicon structure.
 # <[param x - a Unicon structure]>
 # <[param strict - Flag for specifing strict JSON syntax (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 # <[return a string; a JSON encoding of the structure including Unicon meta data>
 #</p>
 procedure utoj(x,strict,error)
@@ -225,7 +231,7 @@ end
 #
 # <[param x - a Unicon structure]>
 # <[param strict - Flag for specifing strict JSON syntax (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 # <[return a string in JSON format>
 #</p>
 

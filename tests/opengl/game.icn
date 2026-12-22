@@ -281,7 +281,7 @@ procedure outward(name, m, x, y, z, area)
 end
 
 procedure meshes()
-   local m
+   local m, n, v, t
    m := MeshBuilder("red")
    outward("box", m.box(1, 2, 3, 2.0, 1.0, 3.0), 1, 2, 3)
    m.clear()
@@ -294,7 +294,17 @@ procedure meshes()
    outward("ball", m.ball(1, 2, 3, 1.0, , , 48), 1, 2, 3)
    m.clear()
    outward("egg", m.ball(1, 2, 3, 1.0, 2.0), 1, 2, 3)
+   m.clear()
+   outward("box and roof", m.box(1, 2, 3, 2.0, 1.0, 3.0).roof(1, 2.5, 3, 2.0, 1.0, 3.0),
+           1, 2, 3)
+   n := MeshBuilder().add(m, 5, 1, -2, 30, 2)
+   v := Vector3(5 + 2 * (cos(&pi / 6) * 1 + sin(&pi / 6) * 3), 1 + 2 * 2,
+                -2 + 2 * (cos(&pi / 6) * 3 - sin(&pi / 6) * 1))
+   outward("a copy, turned", n, v.x, v.y, v.z)
    m.color("blue")
    m.triangle(0, 0, 0, 1, 0, 0, 0, 1, 0)
    show("colors", m.mesh_tints[1], m.mesh_tints[-1], *m.mesh_tints * 3 = *m.mesh_verts & "ok")
+   t := table()
+   t["blue"] := "green"
+   show("other colors", m.add(m, 0, 0, 0, 0, 1, t).mesh_tints[-1], *m.mesh_tints)
 end

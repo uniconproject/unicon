@@ -174,6 +174,45 @@ class MeshBuilder(
    end
 
    #
+   # roof(x, y, z, dx, dy, dz) - a roof of two slopes that stands on x, y, z,
+   # dx long, dy high and dz wide, and the gables below it.
+   #
+   method roof(x, y, z, dx, dy, dz)
+      local x0, x1, z0, z1, t
+      x0 := x - dx / 2.0; x1 := x + dx / 2.0
+      z0 := z - dz / 2.0; z1 := z + dz / 2.0
+      t := y + dy
+      quad(x0, y, z1,  x1, y, z1,  x1, t, z,  x0, t, z)
+      quad(x1, y, z0,  x0, y, z0,  x0, t, z,  x1, t, z)
+      triangle(x1, y, z1,  x1, y, z0,  x1, t, z)
+      triangle(x0, y, z0,  x0, y, z1,  x0, t, z)
+      return self
+   end
+
+   #
+   # add(m, x, y, z, turn, size, colors) - a copy of all that is in the
+   # MeshBuilder m, turned by turn degrees around the y axis, size times as
+   # large, and moved by x, y, z.  colors is a table of other colors for
+   # those of m; the ones that it does not have stay.
+   #
+   method add(m, x, y, z, turn, size, colors)
+      local i, c, s, v, n
+      c := cos(dtor(\turn | 0))
+      s := sin(dtor(\turn | 0))
+      /size := 1
+      v := m.mesh_verts
+      n := m.mesh_norms
+      every i := 1 to *v by 3 do {
+         put(mesh_verts, x + size * (c * v[i] + s * v[i + 2]), y + size * v[i + 1],
+             z + size * (c * v[i + 2] - s * v[i]))
+         put(mesh_norms, c * n[i] + s * n[i + 2], n[i + 1], c * n[i + 2] - s * n[i])
+         }
+      every i := 1 to *m.mesh_tints do
+         put(mesh_tints, \(\colors)[m.mesh_tints[i]] | m.mesh_tints[i])
+      return self
+   end
+
+   #
    # vertex(x, y, z, nx, ny, nz) - a corner of a triangle, with its normal.
    # Every three make one.
    #

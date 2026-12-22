@@ -20,12 +20,14 @@ SRC= modelobject3d.icn basicanimationobject3d.icn basicobject3d.icn \
 	skinnedmodelobject3d.icn camera.icn terrain.icn xparse.icn s3dparse.icn \
 	movingobject3d.icn meshbuilder.icn
 
-GAME= gameloop.u objectpool.u obstacles.u actor.u
+GAME= gameloop.u objectpool.u obstacles.u actor.u story.u world.u
 
 all: $(UFILES) $(GAME)
 
 # game imports graphics3d, whose classes have to be known first
 $(GAME): | $(UFILES)
+
+world.u: world.icn story.u
 
 skinnedmodelobject3d.u: skinnedmodelobject3d.icn modelobject3d.u skeleton.u
 

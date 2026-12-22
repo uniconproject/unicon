@@ -51,7 +51,7 @@ record _yst(jerror, anchors, lstart, kplain, tagredef, anchorlog)
 # <[param s - YAML-encoded string, or YAML filename if mode is "f"]>
 # <[param strict - Flag for strict YAML (non-null)]>
 # <[param mode - "s" for a string (the default) or "f" for a file]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 #</p>
 procedure ytou(s, strict, mode, error)
    local jerror, y
@@ -74,7 +74,7 @@ end
 # Convert a YAML string to Unicon values, one per document.
 # <[param s - YAML-encoded string]>
 # <[param strict - Flag for strict YAML (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 #</p>
 procedure ytous(s, strict, error)
    suspend ytou(s, strict, "s", error)
@@ -84,7 +84,7 @@ end
 # Convert a YAML file to Unicon values, one per document.
 # <[param s - YAML filename]>
 # <[param strict - Flag for strict YAML (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 #</p>
 procedure ytouf(s, strict, error)
    suspend ytou(s, strict, "f", error)
@@ -95,7 +95,7 @@ end
 # Unicon metadata that ytou() uses to reconstruct the original value.
 # <[param x - a Unicon value]>
 # <[param strict - Flag for strict YAML (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 # <[return a string; a YAML document]>
 #</p>
 procedure utoy(x, strict, error)
@@ -111,7 +111,7 @@ end
 # without Unicon metadata.
 # <[param x - a Unicon value]>
 # <[param strict - Flag for strict YAML (non-null)]>
-# <[param error - file for error messages (defaults to <tt>&errout</tt>)]>
+# <[param error - file or list for error messages (defaults to <tt>&errout</tt>)]>
 # <[return a string; a YAML document]>
 #</p>
 procedure toyaml(x, strict, error)

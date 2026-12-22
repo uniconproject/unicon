@@ -1,0 +1,126 @@
+# briefing.icn - a story without a land: a ship is told what comes, is
+# asked a question, and a script sends rocks in three waves.  Left and
+# right move the ship, 1 and 2 answer, enter goes on, p pauses and q ends
+# it.
+#
+#    briefing [out.png [secs]]   draw the frame after 9 or secs seconds
+#                                into a file, or play
+#
+import graphics3d, game
+
+# what happens on the way, told from top to bottom
+class Voyage : Story(rocks)
+
+   method mission()
+      local n
+      note("Sector 7")
+      say("Control", "Three waves of rocks are coming your way.")
+      if ask("Control", "Are you ready?", "Ready", "One moment") = 2 then {
+         say("Control", "Take your time.")
+         pause(3)
+         }
+      every n := 1 to 3 do {
+         note("Wave " || n || " of 3")
+         wave(4 * n)
+         say("Control", "Hold your course.", 4)
+         until rocks.count() = 0 do pause()
+         }
+      note()
+      say("Control", "Well flown.  Come home.")
+   end
+
+   # n rocks from far ahead, one after the other
+   method wave(n)
+      local r
+      every 1 to n do {
+         r := rocks.take() | break
+         r.set_locationxyz(?0 * 14 - 7, ?0 * 3, 60.0)
+         r.set_velocityxyz(0, 0, -9 - 5 * ?0)
+         r.set_spinxyz(180 * ?0, 180 * ?0, 0)
+         r.life := 8
+         pause(0.3)
+         }
+   end
+
+initially(w)
+   self.Story.initially(w)
+   rocks := ObjectPool(rock, 12)
+   script(create mission())
+end
+
+# rock number i
+procedure rock(i)
+   local o, s
+   static shape
+   initial {
+      shape := WSection("rock")
+      MeshBuilder("#a89c8c").ball(0, 0, 0, 1.0, 0.7, 0.8, 7).draw()
+      WSection()
+      shape.skip := 1                   # only the copies are seen
+      }
+   o := MovingObject3D("rock" || i, shape)
+   s := 1.0 + 0.4 * (i % 4)
+   o.scalexyz.setxyz(s, s, s)
+   return o
+end
+
+class Flight : GameLoop(story, ship)
+
+   method update(dt)
+      if keys.down("left") then ship.loc.x +:= 8 * dt
+      if keys.down("right") then ship.loc.x -:= 8 * dt
+      ship.step(dt)
+      story.rocks.step(dt)
+      story.step(dt)
+   end
+
+   method event(e)
+      case e of {
+         "p": paused := if /paused then 1 else &null
+         "q": quit()
+         }
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   ship := MovingObject3D("ship")
+   ship.set_render_func(hull)
+   ship.set_locationxyz(0.0, 0.0, 0.0)
+   ship.render()
+   story := Voyage()
+   story.keys := keys
+end
+
+# the ship, facing along the z axis
+procedure hull()
+   MeshBuilder("#d8dde6").
+      triangle(0, 0.3, 1.6, -0.5, 0, -0.9, 0.5, 0, -0.9).
+      triangle(0, 0.3, 1.6, 0, 0.6, -0.9, -0.5, 0, -0.9).
+      triangle(0, 0.3, 1.6, 0.5, 0, -0.9, 0, 0.6, -0.9).
+      color("#c8452e").
+      triangle(0.2, 0.1, 0.5, 1.5, 0, -1.0, 0.3, 0.1, -0.8).
+      triangle(-0.2, 0.1, 0.5, -0.3, 0.1, -0.8, -1.5, 0, -1.0).draw()
+end
+
+procedure main(argv)
+   local game, secs, i
+   &window := open("Briefing", "gl", "size=640,360", "fovangle=50",
+                   "gamma=1.0", "resize=on") |
+      stop("no 3D window: ", &errortext)
+   WAttrib("light0=on, ambient #707888; diffuse #d8d4cc; from 0.5,0.8,-0.6")
+   Skybox("#0c1430", "#5070b0", "#0c1430")
+   Eye(0, 3.0, -7, 0, -1.2, 6, 0, 1, 0)
+   game := Flight()
+   if *argv > 0 then {
+      secs := numeric(argv[2]) | 9
+      every i := 1 to 30 * secs do {
+         # the first answer, once the question is asked
+         if i = 150 then game.keys.event("1")
+         game.update(1 / 30.0)
+         game.keys.clear_pressed()
+         }
+      Refresh()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end

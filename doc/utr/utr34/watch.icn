@@ -1,0 +1,143 @@
+# watch.icn - a scene from a file and the stories that play in it: a guard
+# stops you at the gate and sends you to the mill, while evening falls.
+# The arrow keys walk, with shift you run, 1 and 2 answer, enter goes on,
+# and q ends it.
+#
+#    watch [out.png [secs]]   draw the frame after 18 or secs seconds into
+#                             a file, or play
+#
+import graphics3d, game
+
+# the valley in watch.yaml, with what happens there
+class Valley : World(you)
+
+   method story()
+      local guard, miller
+      guard := named("guard")
+      miller := named("miller")
+      say(, "Good day.  The gate is to the north.")
+      watch(guard)
+      guard.halt()
+      guard.play("Wave")
+      if ask("Guard", about(guard)["says"], "A friend", "Nobody") = 2 then {
+         say("Guard", "Nobody walks very loudly.")
+         walk(guard, you, 5.0)
+         }
+      say("Guard", "The mill is dark, and the miller does not answer." ||
+          "  Will you look?  It is past the gate, on the hill.")
+      guard.follow(you, 3)
+      until inside(you, "mill") do pause()
+      say("Miller", about(miller)["says"])
+      particles("flame", 27, 32, 0.2).size := 0.6
+      say(, "You light the fire.")
+      miller.play("Dance")
+      say("Miller", "Now everybody can see the way home.")
+      guard.halt()
+   end
+
+   # the guard goes from the gate to the square and back, until he meets you
+   method watch(guard)
+      local p
+      repeat {
+         every p := at("gate" | "square") do {
+            guard.go_to(p[1], p[2])
+            until guard.arrived() do {
+               if inside(you, guard, 4) then return
+               pause()
+               }
+            }
+         pause(2)
+         }
+   end
+
+   # the name of each place that you come to
+   method places()
+      local s, last
+      repeat {
+         every s := !spots do
+            if inside(you, s) & s ~=== last then {
+               note(about(s)["label"], 4)
+               last := s
+               }
+         pause(0.5)
+         }
+   end
+
+   # after half a minute the sun goes down for a minute, and the lamps at
+   # the gate are lit
+   method evening()
+      local u
+      pause(30)
+      every u := 0.0 to 1.0 by 0.01 do {
+         sun(0.5 + 0.4 * u, 0.8 - 0.65 * u, -0.6,
+             mixcolor("#fff0d0", "#ff9860", u), mixcolor("#a8b0b8", "#687088", u))
+         sky(mixcolor("#3f78b8", "#1c2a50", u), mixcolor("#dce8f0", "#e8a070", u),
+             mixcolor("#7a8478", "#3a3c44", u))
+         fog(mixcolor("#dce8f0", "#b08878", u), 90 - 30 * u, 220 - 60 * u)
+         pause(0.6)
+         }
+      WAttrib("light1=on", "light2=on")
+      say(, "The lamps are lit at the gate.")
+   end
+
+initially
+   self.World.initially()
+   include("watch.yaml") | stop(problem)
+   you := named("you")
+   # the two lamps of the scene wait for the evening
+   WAttrib("light1=off", "light2=off")
+   script(create story())
+   script(create places())
+   script(create evening())
+end
+
+class Watch : GameLoop(world, you, cam)
+
+   method update(dt)
+      local v
+      if keys.down("left") then you.rotate(0, 130 * dt, 0)
+      if keys.down("right") then you.rotate(0, -130 * dt, 0)
+      if keys.down("up") then {
+         v := dtor(you.heading())
+         you.go_to(you.loc.x + 2 * sin(v), you.loc.z + 2 * cos(v),
+                   if keys.down("shift") then 6.0 else 2.6)
+         }
+      else if keys.pressed("down") then you.halt()
+      world.step(dt)
+      cam.follow(you, dt, 1.6)
+   end
+
+   method event(e)
+      if e === "q" then quit()
+   end
+
+   method drag(dx, dy, e)
+      cam.orbit(-dx * 0.3, dy * 0.3)
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   world := Valley()
+   world.keys := keys
+   you := world.you
+   world.named("sails").set_spinxyz(0, 0, 40)
+   cam := Camera()
+   cam.ground := world.ground()
+   cam.distance := 11.0
+   cam.orbit(-25, 10)
+end
+
+procedure main(argv)
+   local game, secs
+   &window := open("The Watch", "gl", "size=960,540", "fovangle=50",
+                   "gamma=1.0", "resize=on") |
+      stop("no 3D window: ", &errortext)
+   game := Watch()
+   if *argv > 0 then {
+      secs := numeric(argv[2]) | 18
+      every 1 to 30 * secs do game.world.step(1 / 30.0)
+      game.frame()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end

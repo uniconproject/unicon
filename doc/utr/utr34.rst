@@ -13,8 +13,9 @@
    the keys, objects that move and pools of them, a camera that
    follows an object and relates points of the scene to pixels, a
    landscape with a shape and colors of its own that tells how high
-   it is, meshes built from many shapes, obstacles, and characters
-   that walk about by themselves.
+   it is, meshes built from many shapes, obstacles, characters
+   that walk about by themselves, stories told by scripts, and whole
+   scenes read from files.
 :keywords: Unicon, 3D graphics, games, game loop, camera, terrain,
    animation, package graphics3d, package game, technical report.
 :docclass: report
@@ -33,8 +34,9 @@ stand on. Two packages provide these as classes:
 - ``graphics3d`` has what a scene is made of: objects, models, meshes,
   a landscape and a camera.
 - ``game`` has what makes a scene a game: a game loop, the state of the
-  keys, pools, obstacles and characters. It uses ``graphics3d`` for the
-  characters only. The rest of it serves 2D games as well.
+  keys, pools, obstacles, characters, stories told by scripts, and whole
+  scenes read from files. It uses ``graphics3d`` for the characters and
+  the scenes only. The rest of it serves 2D games as well.
 
 Both are written in Unicon and use only public functions, and each of
 their parts can be used without the others. The game below has a ship
@@ -113,6 +115,16 @@ procedures:
      - ``game``
      - An animated character that finds its own way
      - :ref:`8 <sec-actor>`
+   * - ``Story(w)``
+     - ``game``
+     - Scripts that tell what happens, what they wait for, and the
+       words that they show
+     - :ref:`9 <sec-story>`
+   * - ``World(w)``
+     - ``game``
+     - A ``Story`` with a whole scene, which can be read from a file; a
+       place in it is a record ``Spot``
+     - :ref:`10 <sec-world>`
 
 .. list-table:: New methods of existing classes of graphics3d
    :header-rows: 1
@@ -153,11 +165,11 @@ procedures:
      - How far to turn from one heading to another
      - :ref:`8 <sec-actor>`
 
-:ref:`Section 9 <sec-diffs>` lists what is different in the classes and
+:ref:`Section 11 <sec-diffs>` lists what is different in the classes and
 procedures that ``graphics3d`` had.
 
 Most sections end with a program and a picture of it, and
-:ref:`section 10 <sec-example>` has a complete small game. The programs
+:ref:`section 12 <sec-example>` has a complete small game. The programs
 are in ``doc/utr/utr34``. Started with the name of a file, each writes
 its picture there.
 
@@ -591,6 +603,13 @@ A forest drawn tree by tree has thousands of display list entries.
        radii it is a cylinder. It has ``n`` sides, 12 if omitted.
    * - ``ball(x, y, z, rx, ry, rz, n)``
      - Adds a ball around the point, or an ellipsoid.
+   * - ``roof(x, y, z, dx, dy, dz)``
+     - Adds a roof with two slopes that stands on the point, ``dx`` long,
+       ``dy`` high and ``dz`` wide.
+   * - ``add(m, x, y, z, turn, size, colors)``
+     - Adds a copy of all that is in the ``MeshBuilder`` ``m``, turned by
+       ``turn`` degrees around the y axis and ``size`` times as large.
+       ``colors`` is a table of other colors for those of ``m``.
    * - ``quad(...)``, ``triangle(...)``
      - Adds a flat piece with four or three corners, given
        counterclockwise as seen from its front.
@@ -785,10 +804,675 @@ the player does, and returns the degrees that are left:
 ``angle_between(a, b)`` returns the turn from heading ``a`` to ``b``,
 from -180 to 180 degrees, whichever way is shorter.
 
+.. _sec-story:
+
+9. Stories
+==========
+
+``Story(w)`` holds the scripts of a game and the words that they put on
+the screen. It needs no land and no ``graphics3d``, so a game in space or
+a 2D game uses it alone. ``World`` (:ref:`section 10 <sec-world>`) is a
+``Story`` with a scene.
+
+::
+
+   story := Story()
+   story.keys := keys           # of the game loop
+   story.script(create briefing(story))
+   ...
+   story.step(dt)               # in update(dt)
+
+A class made from ``Story`` holds the scripts of a game as methods, which
+call the methods of this section without a prefix:
+
+::
+
+   class Voyage : Story(fleet)
+      method mission()
+         say("Control", "Three ships ahead.")
+         until fleet.count() = 0 do pause()
+         say("Control", "Well done.")
+      end
+   initially(w)
+      self.Story.initially(w)
+      script(create mission())
+   end
+
+.. _sec-scripts:
+
+9.1 Scripts
+-----------
+
+A script is a co-expression that plays along with everything else. It
+is written from top to bottom, as a story is told, and lets time go by
+where it calls one of the methods that wait. Any number of scripts can
+play at once.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``script(c)``
+     - Plays the co-expression ``c`` from the next step on, and returns
+       it. The script ends when its expression fails or has a result.
+   * - ``step(dt)``
+     - Lets ``dt`` seconds go by: each script goes on, in the order
+       they were started, until it waits again.
+   * - ``pause(secs)``
+     - In a script: waits for ``secs`` seconds, or for one step if
+       ``secs`` is omitted.
+   * - ``cancel(c)``
+     - Ends the script ``c`` and takes what it says from the screen.
+       Without ``c`` it ends all scripts but the one that calls.
+   * - ``playing(c)``
+     - Succeeds, and returns ``c``, while the script has not ended and
+       was not cancelled.
+
+The field ``time`` is the sum of the seconds that ``step()`` was given.
+Scripts go on only in ``step()``, so they stand still, with their words
+on the screen, while the game is paused. A menu that is shown during the
+pause is a second ``Story``, which the game steps itself.
+
+``pause()``, ``wait_for()`` and ``ask()`` can only be called in a script.
+Anywhere else they are run-time error 205. A run-time error in a script
+ends the program like any other, with the traceback of the script.
+
+.. _sec-waiting:
+
+9.2 What Scripts Wait For
+-------------------------
+
+With ``pause()`` in a loop a script waits for anything that can be
+tested:
+
+::
+
+   until fleet.count() = 0 do pause()
+
+What happens in an instant, such as a click, a hit or a door that opens,
+is told to the scripts:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``notify(what, value)``
+     - From any part of the program: tells the scripts that ``what``
+       happened. ``what`` is any value, such as a string or an object of
+       the game. ``value`` goes along with it.
+   * - ``wait_for(what, secs)``
+     - In a script: waits until ``what`` is told, and returns its
+       value. What was told since the step before is returned at once.
+       With ``secs``, it fails if that takes longer.
+
+::
+
+   # the game, when the player clicks on a character
+   story.notify("talk", character)
+
+   # a script
+   until wait_for("talk") === guard
+   say("Guard", "The mill is past the gate.")
+
+Every script that waits for something hears of it in the step after it
+was told, whichever part of the program told it and in whatever order
+the scripts play. What is told twice before a step is heard once, with
+the last value. A script that waits for one thing after the other
+hears both when they are told together:
+
+::
+
+   wait_for("door")
+   wait_for("key")
+
+A script is given each thing once. In a loop, as in the example above,
+``wait_for()`` therefore waits for the next time that the thing is
+told.
+
+.. _sec-words:
+
+9.3 Words on the Screen
+-----------------------
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``say(who, text, secs)``
+     - Shows what ``who`` says at the bottom of the window, for ``secs``
+       seconds or as long as the text takes to read. ``who`` can be
+       omitted.
+   * - ``ask(who, text, answer1, ...)``
+     - Shows a question and up to nine answers, waits for one of the
+       keys ``1``, ``2`` and so on, and returns its number. Without
+       answers it waits for the key in ``skip`` and returns 0.
+   * - ``note(text, secs)``
+     - Shows a line at the top of the window and returns at once. The
+       line stays for ``secs`` seconds, or until the next one.
+       ``note()`` takes it away.
+
+``say()`` in a script returns when the line has been read. The key in
+the field ``skip``, ``"enter"`` by default, ends it early. Called from
+any other part of the program, ``say()`` returns at once with a script
+that says the line, so lines that the game says one after the other are
+shown in that order:
+
+::
+
+   every story.say("Control", "Hold on." | "Help is on the way.")
+
+Scripts that speak at the same time take turns in the order they asked.
+``ask()`` and the key in ``skip`` need the state of the keys: the field
+``keys`` is set to that of the game loop. A note is for what does not
+stop the game, such as the name of a place or what the player is to do
+next.
+
+In a 3D window the words are drawn in its overlay, and stay in their
+place when the window changes its size. In a 2D window they are drawn
+over what is there, white in a black box, and the background of the
+window is drawn where they are taken away. A program that draws its 2D
+window again in every frame calls ``redraw()`` after that. A game with
+a look of its own makes a class from ``Story`` and replaces the first
+two of these methods. Scripts, turns and keys work as before.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``show_text(text, who, answers)``
+     - Shows the text of ``say()`` or ``ask()``, with the list of
+       answers if there is one, or takes it away if ``text`` is null.
+   * - ``show_note(text)``
+     - Shows the line of ``note()``, or takes it away if ``text`` is
+       null.
+   * - ``redraw()``
+     - Makes the words again that are shown now. A program that erases
+       the window with ``EraseArea()``, or draws over the words in a 2D
+       window, calls it.
+
+.. _sec-briefing:
+
+9.4 A Story without a Land
+--------------------------
+
+The next program has no land. One script tells the pilot what comes,
+asks a question, and sends three waves of rocks from a pool
+(:ref:`section 3.1 <sec-pool>`). It waits for each wave to pass with
+``pause()`` in a loop.
+
+.. literalinclude:: utr34/briefing.icn
+   :language: unicon
+
+.. figure:: utr34/briefing.png
+   :alt: A ship, rocks ahead of it, a line at the top and one at the bottom
+
+   The first wave: a note at the top, and a line that is said.
+
+.. _sec-world:
+
+10. Scenes
+==========
+
+``World(w)`` puts the parts described so far together into a scene:
+land with hills, paths and water, light and air, things that stand
+on the ground, and characters that walk around them. The scene can be
+read from a file. A ``World`` is a ``Story``, so scripts play in it and
+all of :ref:`section 9 <sec-story>` holds for it. ``w`` becomes the
+``&window``. A scene belongs to the ``&window``: a program with more
+windows leaves ``&window`` the one of its ``World`` while the scene is
+built and played. The scene is drawn with colors of its own, and the
+foreground that the program sets with ``Fg()`` stays as it is.
+
+::
+
+   world := World()
+   world.include("camp.yaml") | stop(world.problem)
+   ...
+   world.step(dt)               # in update(dt)
+
+.. _sec-scenefile:
+
+10.1 Scene Files
+----------------
+
+A scene file is a YAML file. Each word at its top level adds one kind of
+thing:
+
+.. code-block:: yaml
+
+   include: shapes.yaml
+   sky: {top: "#3f78b8", horizon: "#d4e4ee", bottom: "#8a8f80"}
+   sun: {from: [0.6, 0.7, -0.4], ambient: "#8c98ac"}
+   land: {size: 100, high: 14, hills: 22}
+   spots:
+     camp: {at: [0, 0], r: 6, label: The Camp}
+     lake: {at: [30, 12], r: 4}
+   paths:
+     - {color: "#a08a62", width: 2, spots: [camp, lake]}
+   shapes:
+     tree:
+       - color: "#5b4030"
+       - cone: {at: [0, 0, 0], height: 1.6, bottom: 0.22, top: 0.16, sides: 6}
+       - color: "#1f4a24..#4c7a31"    # another green for each tree
+       - cone: {at: [0, 1.2, 0], height: 2.4, bottom: 1.3}
+   place:
+     - {shape: hut, at: [2, 3], turn: 40}
+   scatter:
+     - {shape: tree, n: 160, small: 0.7, large: 1.3, clear: 4}
+   actors:
+     guard: {file: robot.x, at: [4, 5], says: Halt!, patrol: [camp, lake]}
+
+A color that begins with ``#`` is written in quotes, because YAML takes
+what follows a blank and a ``#`` as a comment. Numbers that belong
+together, such as the x and z of a place, are in brackets.
+
+A word that a scene has once, such as ``land``, is followed by its
+values. ``spots``, ``shapes`` and ``actors`` have the name of each spot,
+shape and actor before its values. The others are lists, with a ``-``
+before each entry.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Word and values
+     - What it adds
+   * - ``include``
+     - What another scene file, or each file in a list, says. Its name is
+       relative to the directory of the file that includes it, or to the
+       current one, or has all of its path.
+   * - ``seed``
+     - Another land, and other places for what is scattered, for each
+       whole number. It is 0 by default.
+   * - ``sky: {top, horizon, bottom}``
+     - The colors of the sky. The name of a picture for ``top``, with
+       nothing else, puts that around the scene.
+   * - ``sun: {from: [x, y, z], color, ambient}``
+     - A light that shines from the direction x, y, z.
+   * - ``fog: {color, near, far}``
+     - Fog on all of the scene.
+   * - ``shadows: {amount, size}``
+     - Shadows, as ``Shadows()`` draws them.
+   * - ``effects: - {kind, amount, color}``
+     - Effects on the whole picture, as of ``Effect()``.
+   * - ``land: {size, high, hills, low, top, steep}``
+     - A square land around 0, 0, ``size`` units long, with hills up to
+       ``high`` units high and about ``hills`` units apart. The other
+       values are its colors in the valleys, on the hills and where it
+       is steep.
+   * - ``water: {y, color}``
+     - Water that is ``y`` high, all over the land. A scene has one
+       water.
+   * - ``spots: name: {at: [x, z], r}``
+     - A place with a name. The land is level within ``r`` units of it,
+       and nothing is scattered there.
+   * - ``paths: - {color, width, spots: [name1, name2, ...]}``
+     - A path from one spot to the next, 2 units wide by default.
+   * - ``shapes: name:``
+     - A shape: the list of its parts, or the file of a model
+       (:ref:`section 10.2 <sec-shapes>`).
+   * - ``lights: - {at: [x, z], up, color, reach}``
+     - A lamp ``up`` units above the ground, 2.5 by default, which is
+       half as bright ``reach`` units away, 8 by default. A scene has up
+       to seven.
+   * - ``place: - {shape, at: [x, z], turn, scale, name, tag, up}``
+     - A copy of a shape on the ground at x, z, turned by ``turn``
+       degrees, ``scale`` times as large, and ``up`` units above the
+       ground. ``name`` is a name for this copy.
+   * - ``scatter: - {shape, n, small, large, clear, around, reach}``
+     - ``n`` copies of a shape at random places, each ``small`` to
+       ``large`` times as large. They keep off spots, paths, water, each
+       other and all else that stands there, and ``clear`` units from
+       the edge of the land. With ``around``, the name of a spot or a
+       thing, they are within ``reach`` units of it, 10 by default.
+   * - ``actors: name: {file, at: [x, z], turn, scale, tag}``
+     - A character (:ref:`section 8 <sec-actor>`) that stands on the
+       land and goes around what is on it.
+   * - ``particles: - {kind, at: [x, z], up}``
+     - Smoke, a flame or the like, as ``DrawParticles()`` draws it.
+
+The first value of a word can stand alone, as in ``seed: 7``,
+``land: 100`` or ``sky: evening.jpg``. The names of pictures and models
+are relative to the directory of the scene file, or to the current one.
+
+The words of a file can be in any order. The land is made with all spots
+and paths of the file, and what is scattered keeps off everything that
+the file places.
+
+Each of these is also a method of ``World``: ``seed()``, ``sky()``,
+``sun()``, ``fog()``, ``shadows()``, ``effect()``, ``land()``,
+``water()``, ``spot()``, ``path()``, ``shape()``, ``light()``,
+``place()``, ``scatter()``, ``actor()`` and ``particles()``. A program
+can add to a scene that it has read, or build one without a file. The
+parameters are the values in the order of the table, after the name if
+there is one, and with x, y and z on their own:
+
+::
+
+   spot("camp", 0, 0, 6)
+   path("#a08a62", 2, "camp", "lake")
+   place("hut", 2, 3, 40)
+
+``include()`` fails if a file cannot be read or something in it makes no
+sense. The field ``problem`` then says where and why, with the line if
+the file is not YAML, and with the word and the name or the number of
+the entry otherwise:
+
+::
+
+   camp.yaml:12: Expected terminating } for YAML flow mapping
+   camp.yaml:14: a color is written in quotes, as "#3f78b8"
+   camp.yaml: place 2: no shape "tre"
+   camp.yaml: scatter 1: has no "clera"
+   camp.yaml: actors: guard: no file "robott.x"
+
+A value that is given twice, a name with nothing after it, and a second
+``land`` in a file that is included are such mistakes as well. So are a
+land or hills of no size and a light of no reach. What comes before the
+mistake may have been carried out. A method that cannot do what it is
+told also fails and sets ``problem``. The land is made when the first
+thing is put on it. After that ``seed()``, ``land()``, ``path()``, and
+``spot()`` with a radius fail when a program calls them. A model file
+that exists but holds no model ends the program in ``actor``, as in
+``Actor``.
+
+A scene looks the same every time it is read. It has random numbers of
+its own, which depend only on ``seed`` and not on ``&random``.
+
+.. _sec-shapes:
+
+10.2 Shapes and Models
+----------------------
+
+A shape is made once and copied by ``place`` and ``scatter``. One kind
+is a list of parts, each of which is a call of the ``MeshBuilder`` that
+``shape()`` returns (:ref:`section 6 <sec-mesh>`):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Part
+     - What it adds
+   * - ``color: c``
+     - The color of what follows it. A color written as ``c1..c2`` is a
+       different one between the two for each copy, so that no two trees
+       of a wood are alike.
+   * - ``box: {at: [x, y, z], size: [dx, dy, dz]}``
+     - A box with its middle at x, y, z. One number for ``size`` makes a
+       cube.
+   * - ``cone: {at: [x, y, z], height, bottom, top, sides}``
+     - A cone that stands on x, y, z, with the radius ``bottom`` below
+       and ``top`` above, 0 by default.
+   * - ``ball: {at: [x, y, z], r, sides}``
+     - A ball with its middle at x, y, z. Three numbers for ``r`` are its
+       radius along x, y and z.
+   * - ``roof: {at: [x, y, z], size: [dx, dy, dz]}``
+     - A roof of two slopes that stands on x, y, z.
+
+The other kind is a model file of any format that ``DrawModel()``
+reads:
+
+.. code-block:: yaml
+
+   shapes:
+     barrel: {file: barrel.gltf, solid: 0.4}
+   place:
+     - {shape: barrel, at: [3, 4]}
+   scatter:
+     - {shape: barrel, n: 12, around: camp, reach: 9}
+
+``solid`` is the radius of the obstacle that a copy is for the
+characters, at a scale of 1. Without it, a built shape is in the way as
+far as it reaches below a height of 1, so that one walks under a roof
+or the crown of a tree, and a model is not in the way. ``solid=0`` makes
+a built shape free to walk through, whose parts are then given as
+``parts``:
+
+.. code-block:: yaml
+
+   shapes:
+     grass:
+       solid: 0
+       parts:
+         - color: "#4c7a31"
+         - cone: {at: [0, 0, 0], height: 0.4, bottom: 0.1, sides: 3}
+
+All copies of built shapes that have no name become one mesh, so a wood
+of thousands of trees is drawn as one entry of the display list. A model
+is drawn once into a section, and each copy shows that section.
+
+.. _sec-things:
+
+10.3 The Things in a Scene
+--------------------------
+
+A copy with a name or a tag is a ``MovingObject3D``, and characters are
+``Actor`` objects. These things can be found again:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - What it does
+   * - ``named(name)``
+     - Returns the thing with the name.
+   * - ``tagged(tag)``
+     - Generates the things with the tag.
+   * - ``near(x, z, r, tag)``
+     - Generates the things within ``r`` units of the point, or only
+       those with the tag.
+   * - ``at(where)``
+     - Returns a list of the x and z of a place: the name of a spot or
+       a thing, a ``Spot``, a thing, or a list of x and z.
+   * - ``inside(o, where, r)``
+     - Returns the thing ``o`` if it is within ``r`` units of a place,
+       given as for ``at()``. ``r`` is the radius of a spot by default,
+       and 1 for other places.
+   * - ``about(x)``
+     - Returns the table of what is known about a thing or a spot,
+       given itself or by its name.
+   * - ``add(name, o, tag)``
+     - Takes an object of the program into the scene and returns it.
+   * - ``discard(o)``
+     - Takes a thing, given itself or by its name, out of the scene.
+   * - ``ground()``
+     - Returns the land, a ``Terrain``.
+   * - ``draw_still()``
+     - Draws the copies without a name that were added since the last
+       time. ``include()`` and ``step()`` call it.
+   * - ``step(dt)``
+     - Moves all things on by ``dt`` seconds, and then goes on with the
+       scripts.
+   * - ``walk(who, where, fast)``
+     - In a script: sends a character, given itself or by its name, to
+       a place, given as for ``at()``, at the speed ``fast`` or at its
+       walk, and waits until it stands. Fails if it did not get there,
+       or if the character is taken out of the scene on its way. As
+       with ``go_to()``, what the character did before, such as to
+       wander or to patrol, is over.
+
+The fields ``things``, ``spots`` and ``shapes`` are tables by name. A
+spot is a record ``Spot(name, x, z, r)``.
+
+In a file, a value of a spot, an actor or an entry of ``place`` that is
+not in the table above is a property. ``about()`` returns the
+properties, and a program adds what it wants to keep with a thing:
+
+.. code-block:: yaml
+
+   spots:
+     mill: {at: [30, 34], r: 6, label: The Old Mill}
+   place:
+     - {shape: chest, at: [4, 2], holds: [gold, a key]}
+   actors:
+     guard: {file: robot.x, at: [0, 20], says: Halt!}
+
+::
+
+   say(guard.label, about(guard)["says"])
+   note(about("mill")["label"])
+   about(chest)["opened"] := time
+
+A copy with properties and no name is a thing whose name is that of its
+shape and a number, as in ``chest 1``.
+
+Three properties tell an actor what to do, as the methods of ``Actor``
+do: ``wander: r`` within ``r`` units of where it stands,
+``patrol: [spot1, spot2, ...]`` from place to place, each the name of a
+spot or a thing or an x and z in brackets, and ``follow: name`` behind
+another thing. They take effect when all of the file is there.
+
+``add()`` is for objects of the program's own classes. Once they are
+drawn with ``render()``, the scene moves and finds them like all others:
+
+::
+
+   guard := Guard("guard", "guard.glb", player)    # a class made from Actor
+   guard.ground := ground()
+   guard.obstacles := obstacles
+   guard.render()
+   add("guard", guard, "people")
+
+Whatever stands on the ground is an obstacle for the characters. That of
+a thing with a name moves along with it, so a gate that slides aside
+opens the way. A thing that is hidden with ``hide()`` is not in the way
+from the next step on, until ``show()`` brings it back.
+
+The field ``cells`` is the number of squares along each side of the
+land, 160 by default. A program can change it before the land is made.
+
+.. _sec-ownwords:
+
+10.4 Words of a Program
+-----------------------
+
+A word that ``World`` does not have is passed to
+``other_word(word, value)``, with the value as Unicon's YAML library
+gives it: a string, a number, a list or a table. For a list the method
+is called with each entry. A class made from ``World`` replaces this
+method to give scene files words of its own. A word that it does not
+know goes on to the method of ``World``, which fails with ``no word of a
+scene``.
+
+::
+
+   class Valley : World(music)
+      method other_word(word, value)
+         case word of {
+            "chests": return chest(value["wood"], value["at"], value["holds"])
+            "music":  return music := value
+            }
+         return self.World.other_word(word, value)
+      end
+      ...
+   end
+
+.. code-block:: yaml
+
+   music: evening.ogg
+   chests:
+     - {wood: oak, at: [4, 2], holds: gold}
+
+These words are carried out after ``place`` and ``actors``, when the
+land and the shapes of the file are there. If the method fails, so does
+``include()``, with what the method put into ``problem``.
+
+.. _sec-air:
+
+10.5 Light and Air that Change
+------------------------------
+
+``sky()``, ``sun()``, ``fog()``, ``shadows()``, ``effect()`` and
+``water()`` change what there is when they are called again, at any
+time. ``fog()`` without values takes the fog away. ``sun()`` and
+``water()`` keep a color that is not given again, so ``water(y)`` lets
+the water rise and ``sun(x, y, z)`` moves the sun. A script that calls
+them with values between two states lets evening fall or a storm come
+up:
+
+::
+
+   method evening()
+      local u
+      every u := 0.0 to 1.0 by 0.01 do {
+         sun(0.5, 0.8 - 0.6 * u, -0.6, mixcolor("#fff0d0", "#ff9860", u))
+         fog(mixcolor("#dce8f0", "#b08878", u), 90, 220 - 60 * u)
+         pause(0.5)
+         }
+   end
+
+``light()`` returns the number of the lamp, from 1 to 7, in the order of
+the calls or of the entries in a file. It is the number of a light of the
+window, so ``WAttrib("light1=off")`` puts the first lamp out and
+``"light1=on"`` lights it again.
+
+.. _sec-next:
+
+10.6 From Scene to Scene
+------------------------
+
+``clear()`` empties the window and forgets the scene: the land, the
+shapes, the spots, the things, the lamps, the fog and the sky. Scripts,
+the time, the keys and the words on the screen stay. One script can
+therefore lead through all scenes of a game:
+
+::
+
+   method game()
+      local f
+      every f := "meadow.yaml" | "mill.yaml" do {
+         cancel()                    # the scripts of the scene before
+         clear()
+         include(f) | stop(problem)
+         you := named("you")
+         note(about("start")["label"], 4)
+         until inside(you, "way out") do pause()
+         }
+      say(, "The end.")
+   end
+
+Another ``World()`` after ``EraseArea()`` begins a new scene as well. It
+has no scripts, and the lamps that were lit before stay on.
+
+A script cannot be saved to a file. A game that saves keeps what has
+happened in variables of its own, writes those, and starts the script of
+the chapter that they name when it is loaded.
+
+.. _sec-watch:
+
+10.7 A Valley
+-------------
+
+The next example has a valley with a village and a mill. The scene
+file:
+
+.. literalinclude:: utr34/watch.yaml
+   :language: yaml
+
+It includes the shapes:
+
+.. literalinclude:: utr34/shapes.yaml
+   :language: yaml
+
+The program has three scripts. One tells the story of the guard at the
+gate, one shows the name of each place that the player comes to, and one
+lets evening fall and lights the lamps.
+
+.. literalinclude:: utr34/watch.icn
+   :language: unicon
+
+.. figure:: utr34/watch.png
+   :alt: Robots among houses and trees, and a question with two answers
+
+   The guard asks, and the story waits for a key.
+
 .. _sec-diffs:
 
-9. Differences in Existing Classes
-==================================
+11. Differences in Existing Classes
+===================================
 
 - ``BasicObject3D.heading()`` returns the degrees that the object is
   turned around the y axis.
@@ -810,7 +1494,7 @@ from -180 to 180 degrees, whichever way is shorter.
 
 .. _sec-example:
 
-10. A Small Game
+12. A Small Game
 ================
 
 The game below rolls a ball over hills and picks up golden ones. It
@@ -825,17 +1509,21 @@ uses a ``GameLoop``, a ``Terrain`` shaped by ``noise()``, a wood in one
 
    The first frame of the game.
 
-11. Tests
+13. Tests
 =========
 
-Two programs of the OpenGL test suite cover the packages. The first
+Four programs of the OpenGL test suite cover the packages. The first
 needs no window: it checks vectors, noise, the state of the keys, the
 height and the normals of the land under a location and a scaling,
 obstacles, the geometry of the camera, the orientation of every
 triangle of a mesh, and the motion of objects and characters. The
 second runs a game loop with events, and checks land, meshes, moving
 objects, a pool and an animated character by the pixels where the
-camera says they are.
+camera says they are. The third plays scripts: their order and their
+time, what they wait for and are told, who speaks when, questions,
+notes, and a look of its own. The fourth reads scenes from files, right
+and wrong ones, with models, lamps and words of the program, changes
+the light and the air, and goes from one scene to the next in a script.
 
 References
 ==========

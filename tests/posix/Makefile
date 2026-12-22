@@ -56,13 +56,14 @@ IGNORE=
 #   sockline    fork() for the writer, and fcntl() for non-blocking mode.
 #   pktinfo     pktinfo=yes (destination address/TTL on receive) needs recvmsg();
 #               not implemented on NT, where the attribute fails.
+#   sockreads   Uses filepair().
 #   iconxbeside Tests the Unix shell header of icode files only.
 #   trapsig     fork() and SIGUSR1.
 #   trapedge    fork(), kill() and SIGUSR1/SIGURG.
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline iconxbeside trapsig trapedge sockreuse
+WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse
 
 BSDSKIP=pty_uni uxsocket
 

@@ -3547,15 +3547,20 @@ function{0,1} reads(f,i)
                return s;
                }
 #endif                                  /* HAVE_LIBSSH */
+            /* reads(f, -1) reads until the peer closes the connection */
+            if (i < -1) {
+               irunerr(205, i);
+               errorfail;
+               }
 #if HAVE_LIBSSH && defined(Concurrent)
             if (status & Fs_SSH)
                MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
 #endif                                  /* HAVE_LIBSSH && Concurrent */
             StrLen(s) = 0;
-            Maxread = (i <= MaxReadStr)? i : MaxReadStr;
+            Maxread = (i >= 0 && i <= MaxReadStr) ? i : MaxReadStr;
             do {
                if (bytesread > 0) {
-                  if (i - bytesread <= MaxReadStr)
+                  if (i >= 0 && i - bytesread <= MaxReadStr)
                      Maxread = i - bytesread;
                   else
                      Maxread = MaxReadStr;
@@ -3652,6 +3657,10 @@ function{0,1} reads(f,i)
       if ((BlkD(f,File)->status & Fs_Directory) != 0) {
          char *sptr;
          struct dirent *de;
+         if (i < 0) {
+            irunerr(205, i);
+            errorfail;
+            }
 #if HAVE_LIBSSH
          if (BlkD(f,File)->status & Fs_SSH) {
             char dbuf[MaxReadStr];

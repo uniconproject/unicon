@@ -142,8 +142,11 @@ operator{*} ! bang(underef x -> dx)
                }
          body {
             FILE *fd;
-            /* one more than the longest piece read: gzgets() adds a NUL */
-            char sbuf[MaxCvtLen+1];
+            /*
+             * A socket is read in pieces of MaxReadStr, other files in
+             * smaller ones of MaxCvtLen, to which gzgets() adds a NUL.
+             */
+            char sbuf[MaxReadStr+1];
             register char *sptr;
             register C_integer slen, rlen;
             word status;

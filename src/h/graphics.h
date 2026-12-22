@@ -81,7 +81,8 @@
 #define REDRAW_ARC              0x320
 #define REDRAW_FILLARC          0x330
 #define REDRAW_CURVE            0x340
-#define REDRAW_COLORS           0x2A0
+#define REDRAW_SECTION          0x350
+#define REDRAW_COLORS           0x360
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0
@@ -528,6 +529,14 @@ struct u3d_material {
   double        fogstart, fogend;       /* distances where fog starts, ends */
 
 struct u3d_attrs { U3D_ATTRS };
+
+/* what drawing a copy of a section leaves as it was */
+struct u3d_copy {
+   double mv[16], pr[16], ov[16], startmv[16], startov[16];
+   double *under;                       /* the matrices under the tops */
+   int mvtop, prtop, ovtop, mvbase, prbase, ovbase, projmode, nnames;
+   uword copy;
+   };
 
 /* coordinates per vertex of what DrawLine() and such draw */
 #define DIM3D(w) ((w)->context->overlay ? 2 : (w)->context->dim)

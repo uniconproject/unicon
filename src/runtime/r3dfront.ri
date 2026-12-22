@@ -176,6 +176,7 @@ struct u3d_puff {
  */
 struct u3d_emitter {
    struct u3d_emitter *next;
+   uword copy;                          /* of the section it is in, or 0 */
    long id;                             /* the record's emitter field */
    unsigned long seen;                  /* walk in which it was drawn */
    double epoch;                        /* real time of its first draw */
@@ -243,16 +244,29 @@ struct u3d_overhit {
    };
 #define U3D_MAXHITS 256
 
+/*
+ * Where a section begins in the display list.
+ */
+struct u3d_place {
+   word id;                             /* of its Mark record */
+   long at;
+   };
+
 struct u3d_state {
    wbp w;                               /* window being drawn */
    double mv[U3D_MVDEPTH][16];
    double pr[U3D_PRDEPTH][16];
    int mvtop, prtop;
    int projmode;                        /* matrix mode is "projection" */
+   int mvbase, prbase, ovbase;          /* what a pop leaves alone */
+   double startmv[16], startov[16];     /* what IdentityMatrix() goes to */
+   struct u3d_place *place;             /* where the sections of the display */
+   int nplaces, maxplaces;              /*   list begin, by their id */
+   int placed;                          /* they are of this walk */
+   uword copy;                          /* the DrawSection() being drawn, or 0 */
    double ov[U3D_MVDEPTH][16];          /* the overlay's matrices */
    int ovtop;
    double overproj[16];                 /* from the window's pixels */
-   double startmv[16], startov[16];     /* what IdentityMatrix() goes to */
    struct u3d_light light[U3D_MAXLIGHTS];
    int lightserial;
    struct u3d_mesh mesh[U3D_MAXMESHES];
@@ -679,6 +693,7 @@ void u3d_drop(struct u3d_state **slot)
    u3db_freecontext(st->backend);
    free(st->v);
    free(st->later);
+   free(st->place);
    free(st->lv);
    free(st->lskin);
    free(st);
@@ -729,7 +744,7 @@ void u3d_matrixmode(int projection)
 
 /*
  * u3d_loadidentity() - undo what was done to the current matrix since the
- * redraw began.
+ * redraw began, or since the copy of a section that is being drawn did.
  */
 void u3d_loadidentity()
 {
@@ -801,17 +816,17 @@ int u3d_popmatrix()
    if (st == NULL)
       return Failed;
    if (U3D_OVER(st)) {
-      if (st->ovtop < 1)
+      if (st->ovtop <= st->ovbase)
          return Failed;
       st->ovtop--;
       }
    else if (st->projmode) {
-      if (st->prtop < 1)
+      if (st->prtop <= st->prbase)
          return Failed;
       st->prtop--;
       }
    else {
-      if (st->mvtop < 1)
+      if (st->mvtop <= st->mvbase)
          return Failed;
       st->mvtop--;
       }
@@ -4338,13 +4353,14 @@ int u3d_particles(long id, struct u3d_emitparams *e)
    if (st == NULL || st->pick || st->shadowpass)
       return 0;
    for (em = st->emitters; em != NULL; em = em->next)
-      if (em->id == id)
+      if (em->id == id && em->copy == st->copy)
          break;
    if (em == NULL) {
       em = calloc(1, sizeof(struct u3d_emitter));
       if (em == NULL)
          return 0;
       em->id = id;
+      em->copy = st->copy;
       em->epoch = u3d_seconds();
       em->last = -1.0;
       memcpy(em->lastpos, e->pos, sizeof(em->lastpos));
@@ -4568,6 +4584,135 @@ static void u3d_eyeview(wbp w, double *m)
    u3d_lookat(m, eye, at, up);
 }
 
+static int u3d_byid(const void *a, const void *b)
+{
+   const struct u3d_place *x = a, *y = b;
+   return (x->id < y->id) ? -1 : x->id > y->id;
+}
+
+/*
+ * u3d_findsection(w, mark) - where in w's display list the section that the
+ * record mark begins is, or -1.  The places are found once in a walk.
+ */
+long u3d_findsection(wbp w, struct b_record *mark)
+{
+   struct u3d_state *st = u3d_cur;
+   struct b_list *hp = BlkD(w->window->funclist, List);
+   struct b_lelem *bp = (struct b_lelem *)hp->listhead;
+   struct u3d_place *p;
+   long at = 0;
+   int lo, hi;
+   word j;
+
+   if (!st->placed) {
+      st->nplaces = 0;
+      for (; BlkType(bp) == T_Lelem; bp = (struct b_lelem *)bp->listnext)
+         for (j = 0; j < bp->nused; j++, at++) {
+            dptr d = &bp->lslots[(bp->first + j) % bp->nslots];
+            if (!is:record(*d) || !is:integer(BlkD(*d, Record)->fields[1]) ||
+                IntVal(BlkD(*d, Record)->fields[1]) != REDRAW_MARK)
+               continue;
+            if (st->nplaces == st->maxplaces) {
+               int max = st->maxplaces ? 2 * st->maxplaces : 64;
+               p = realloc(st->place, max * sizeof(struct u3d_place));
+               if (p == NULL)
+                  return -1;
+               st->place = p;
+               st->maxplaces = max;
+               }
+            st->place[st->nplaces].id = BlkD(*d, Record)->id;
+            st->place[st->nplaces++].at = at;
+            }
+      qsort(st->place, st->nplaces, sizeof(struct u3d_place), u3d_byid);
+      st->placed = 1;
+      }
+   for (lo = 0, hi = st->nplaces - 1; lo <= hi; ) {
+      int mid = (lo + hi) / 2;
+      p = &st->place[mid];
+      if (p->id == mark->id)
+         return p->at;
+      if (p->id < mark->id)
+         lo = mid + 1;
+      else
+         hi = mid - 1;
+      }
+   return -1;
+}
+
+/*
+ * u3d_begincopy(save, x, y, z, id) - what is drawn from now on is a copy of
+ * a section, moved by x, y, z, for the DrawSection() record id.  Its
+ * matrices are its own, and so are its particles: the top matrices become
+ * the only ones of their stacks, so the copy has the whole depth of them
+ * wherever it is drawn.  Returns 0 if there is no memory for the matrices
+ * under them.
+ */
+int u3d_begincopy(struct u3d_copy *save, double x, double y, double z,
+                  word id)
+{
+   struct u3d_state *st = u3d_cur;
+   size_t mvsize = st->mvtop * sizeof(st->mv[0]);
+   size_t ovsize = st->ovtop * sizeof(st->ov[0]);
+
+   save->under = NULL;
+   if (mvsize + ovsize > 0) {
+      if ((save->under = malloc(mvsize + ovsize)) == NULL)
+         return 0;
+      memcpy(save->under, st->mv, mvsize);
+      memcpy((char *)save->under + mvsize, st->ov, ovsize);
+      }
+   save->mvtop = st->mvtop; save->prtop = st->prtop; save->ovtop = st->ovtop;
+   save->mvbase = st->mvbase; save->prbase = st->prbase;
+   save->ovbase = st->ovbase;
+   save->projmode = st->projmode;
+   save->nnames = st->nnames;
+   save->copy = st->copy;
+   memcpy(save->mv, st->mv[st->mvtop], sizeof(save->mv));
+   memcpy(save->pr, st->pr[st->prtop], sizeof(save->pr));
+   memcpy(save->ov, st->ov[st->ovtop], sizeof(save->ov));
+   memcpy(st->mv[0], save->mv, sizeof(save->mv));
+   memcpy(st->ov[0], save->ov, sizeof(save->ov));
+   st->mvtop = st->ovtop = 0;
+   st->mvbase = st->ovbase = 0;
+   st->prbase = st->prtop;
+   st->projmode = 0;
+   st->copy = st->copy * 1000003 + (uword)id + 1;
+   memcpy(save->startmv, st->startmv, sizeof(save->startmv));
+   memcpy(save->startov, st->startov, sizeof(save->startov));
+   u3d_mtranslate(u3d_top(), x, y, U3D_OVER(st) ? 0.0 : z);
+   memcpy(st->startmv, st->mv[st->mvtop], sizeof(st->startmv));
+   memcpy(st->startov, st->ov[st->ovtop], sizeof(st->startov));
+   return 1;
+}
+
+/*
+ * u3d_endcopy(save) - go back to what there was before the copy.
+ */
+void u3d_endcopy(struct u3d_copy *save)
+{
+   struct u3d_state *st = u3d_cur;
+
+   while (st->pick && st->nnames > save->nnames)
+      u3d_popname();
+   st->mvtop = save->mvtop; st->prtop = save->prtop; st->ovtop = save->ovtop;
+   st->mvbase = save->mvbase; st->prbase = save->prbase;
+   st->ovbase = save->ovbase;
+   st->projmode = save->projmode;
+   st->copy = save->copy;
+   memcpy(st->startmv, save->startmv, sizeof(save->startmv));
+   memcpy(st->startov, save->startov, sizeof(save->startov));
+   if (save->under != NULL) {
+      size_t mvsize = st->mvtop * sizeof(st->mv[0]);
+      memcpy(st->mv, save->under, mvsize);
+      memcpy(st->ov, (char *)save->under + mvsize,
+             st->ovtop * sizeof(st->ov[0]));
+      free(save->under);
+      }
+   memcpy(st->mv[st->mvtop], save->mv, sizeof(save->mv));
+   memcpy(st->pr[st->prtop], save->pr, sizeof(save->pr));
+   memcpy(st->ov[st->ovtop], save->ov, sizeof(save->ov));
+}
+
 /*
  * u3d_walk(w) - go through the whole display list.
  */
@@ -4596,6 +4741,8 @@ static int u3d_walk(wbp w)
    savedover = st->ovtop;
    memcpy(savedov, st->ov[savedover], sizeof(savedov));
    u3d_identity(st->ov[savedover]);
+   st->placed = 0;
+   st->copy = 0;
    ws->live3d = wc->a3d;
    wc->a3d = ws->start3d;
 

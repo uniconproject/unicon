@@ -5,7 +5,7 @@
 # its own.  The clicks are made with xdotool.
 #
 procedure main()
-   local w, h, d, f, r
+   local w, h, d, f, r, rock, i
 
    d := "pickmodel.d"
    mkdir(d) | stat(d) | stop("cannot make ", d)
@@ -69,6 +69,22 @@ procedure main()
    write("overlay, beside the arm: ", click(w, 20, 100))
    write("a line over another: ", click(w, 65, 110))
    write("a frame: ", click(w, 5, 15), "/", click(w, 15, 15))
+
+   # copies of a section have its name after that of the section around them
+   EraseArea(w)
+   rock := WSection(w, "rock")
+   DrawSphere(w, 0, 0, -4, 0.3)
+   WSection(w)
+   every i := -1 | 1 do {
+      WSection(w, "copy" || i)
+      DrawSection(w, 1.2 * i, 0, 0, rock)
+      WSection(w)
+      }
+   Refresh(w)
+   write("copies: ", click(w, 32, 60), " ", click(w, 80, 60), " ",
+         click(w, 128, 60))
+   every remove(d || ("/arm.x"))
+   rmdir(d)
 end
 
 # the names of the sections hit by a click at x, y

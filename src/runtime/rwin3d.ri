@@ -39,6 +39,7 @@ struct descrip gl_drawstring3d = {D_Null};
 struct descrip gl_mark = {D_Null};
 struct descrip gl_endmark = {D_Null};
 struct descrip gl_attribs = {D_Null};
+struct descrip gl_section = {D_Null};
 struct descrip gl_text = {D_Null};
 struct descrip gl_rectangle = {D_Null};
 struct descrip gl_circle = {D_Null};
@@ -65,6 +66,7 @@ char * gl_font_fields[] = {"font_ptr"};
 char * gl_drawstring3d_fields[] = {"str"};
 char * gl_mark_fields[] = {"section_name","skip","count","int_code", "depth"};
 char * gl_endmark_fields[] = {"depth"};
+char * gl_section_fields[] = {"section", "skip"};
 char * gl_text_fields[] = {"x", "y", "str"};
 char * gl_rectangle_fields[] = {"x", "y", "width", "height"};
 char * gl_circle_fields[] = {"x", "y", "radius", "start", "extent"};
@@ -87,7 +89,7 @@ char * gl_model_fields[] = {"model", "animation", "frame", "speed", "loop",
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 53 },           /* number of entries */
+   { 0,                 54 },           /* number of entries */
    { "Attribs",         REDRAW_ATTRIBS },
    { "Colors",          REDRAW_COLORS },
    { "DrawArc",         REDRAW_ARC | 6 },
@@ -102,6 +104,7 @@ stringint redraw3Dnames[] = {
    { "DrawPoint",       REDRAW_POINT },
    { "DrawPolygon",     REDRAW_POLYGON },
    { "DrawRectangle",   REDRAW_RECTANGLE | 4 },
+   { "DrawSection",     REDRAW_SECTION | 3 },
    { "DrawSegment",     REDRAW_SEGMENT },
    { "DrawSphere",      REDRAW_SPHERE | 4 },
    { "DrawString",      REDRAW_OVERSTRING | 2 },
@@ -251,6 +254,8 @@ dptr rec_structor3d(char *name)
       return rec_structinate(&gl_endmark, "gl_endmark", 3, gl_mark_fields);
    else if (!strcmp(name, "gl_mark"))
         return rec_structnamed(&gl_mark, "gl_mark", 7, gl_mark_fields);
+   else if (!strcmp(name, "gl_section"))
+      return rec_structinate(&gl_section, "gl_section", 7, gl_section_fields);
    else if (!strcmp(name, "gl_text"))
       return rec_structnamed(&gl_text, "gl_text", 5, gl_text_fields);
    else if (!strcmp(name, "gl_rectangle"))
@@ -470,7 +475,6 @@ int section_length(wbp w)
 {
    wsp ws = w->window;
    int i, tmp, flag=0;
-   C_integer v;
    tended struct descrip flist, save_flist, fname;
    tended struct b_list *funclist;
    tended struct b_list *hp;
@@ -510,8 +514,9 @@ int section_length(wbp w)
             return Failed;
             }
          if ((tmp & ~0xf)==REDRAW_MARK) {
-             if (!cnv:C_integer(rp->fields[4], v)) return Failed;
-             if (v==0) {
+             /* the last section that is still open; one that is closed
+                has its count, which is 0 if it is empty */
+             if (is:null(rp->fields[4])) {
                 save_flist = flist;
                 flag = 1;
                 break;

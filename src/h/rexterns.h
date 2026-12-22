@@ -388,7 +388,7 @@ extern stringint attribs[], drawops[];
    extern struct descrip gl_identity;
    extern struct descrip gl_matrixmode;
    extern struct descrip gl_texture;
-   extern struct descrip gl_attribs;
+   extern struct descrip gl_attribs, gl_section;
    extern struct descrip gl_text, gl_rectangle, gl_circle, gl_arc, gl_curve;
    extern struct descrip gl_shading;
    extern struct descrip gl_fog;

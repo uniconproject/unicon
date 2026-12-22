@@ -929,6 +929,11 @@ int checkOpenConsole( FILE *w, char *s );
       int setselectionmode(wbp w, char* s);
       int setlayer(wbp w, C_integer n);
       int setoverlay(wbp w, char *s);
+      int checksection(wbp w, dptr sec);
+      long u3d_findsection(wbp w, struct b_record *mark);
+      int u3d_begincopy(struct u3d_copy *save, double x, double y, double z,
+                        word id);
+      void u3d_endcopy(struct u3d_copy *save);
       int overshape(wbp w, dptr argv, int argc, char *name, dptr f);
       int drawovershape(wbp w, int shape, double *v);
       int drawovercurve(wbp w, struct b_list *hp);

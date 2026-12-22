@@ -1281,7 +1281,7 @@ function{1} WSection(argv[argc])
 
       rp->fields[2] = argv[warg];   /* section_name */
       rp->fields[3] = zerodesc;     /* skip */
-      rp->fields[4] = zerodesc;     /* count */
+      rp->fields[4] = nulldesc;     /* count, once the section is closed */
 
       MakeInt(section_depth, &(rp->fields[6]));
       section_depth++;
@@ -1540,6 +1540,55 @@ function{0,1} DrawModel(argv[argc])
 end
 
 /*
+ * DrawSection(w, x, y, z, sec) - draw a copy of the section sec, what
+ * WSection(w, name) returned, moved by x, y, z.  It is drawn with the
+ * attributes in effect here, but for those that the section itself sets,
+ * and follows the section when that changes.  Setting skip to 1 in the
+ * section's record hides only the section, and in the record returned
+ * here only the copy.
+ */
+"DrawSection(w, x, y, z, sec) - draw a copy of a section, moved by x, y, z"
+
+function{1} DrawSection(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i;
+      double d;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      if (argc - warg != 4) runerr(146);
+      for (i = 0; i < 3; i++) {
+         if (is:null(argv[warg + i]))
+            argv[warg + i] = zerodesc;
+         if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
+         }
+      if (checksection(w, &argv[warg + 3]) != Succeeded)
+         runerr(0);
+
+      if (!constr && !(constr = rec_structor3d("gl_section")))
+         syserr("failed to create opengl record constructor");
+      Protect(rp = alcrecd(BlkD(*constr, Proc)->nfields, BlkLoc(*constr)),
+              runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("DrawSection", 11, &(rp->fields[0]));
+      MakeInt(si_s2i(redraw3Dnames, "DrawSection"), &(rp->fields[1]));
+      for (i = 0; i < 4; i++)
+         rp->fields[2 + i] = argv[warg + i];
+      rp->fields[6] = zerodesc;         /* skip */
+      dlist_put(w, &f);
+      if (w->window->buffermode == IMMEDIATE3D)
+         redraw3D(w);
+      return f;
+      }
+end
+
+/*
  * DrawParticles(w, x, y, z, kind) - draw an emitter of particles at x, y,
  * z: "smoke" (the default), "flame", "spark", "dust", "steam", "rain" or
  * "snow".  The renderer moves and fades the particles by
@@ -1791,6 +1840,7 @@ MissingFuncV(Shading)
 MissingFuncV(Fog)
 MissingFuncV(DrawModel)
 MissingFuncV(DrawParticles)
+MissingFuncV(DrawSection)
 MissingFuncV(Effect)
 MissingFuncV(Skybox)
 MissingFuncV(Shadows)

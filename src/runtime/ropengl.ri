@@ -574,6 +574,8 @@ int c_realarray(struct b_list *hp, int m, int n, double *a)
 #define SetErrVal(n, val) \
    do { t_errornumber = (n); t_errorvalue = (val); t_have_val = 1; } while (0)
 
+static int walkfunctionlist(wbp w, long from, long n, int depth);
+
 /*
  * attribarray(d, n, ap) - the array of n numbers in list d of an Attribs
  * record.
@@ -612,11 +614,85 @@ static int setattribs(wbp w, struct b_record *rp)
 }
 
 /*
- * Traverse the list of functions and redraw the scene.  A field of a
- * record that is not valid is a run-time error: RunError is returned
- * with the error noted.
+ * checksection(w, sec) - whether sec is a section that DrawSection() can
+ * draw: what WSection() returned, and closed.  Returns RunError, with the
+ * error noted, if not.
+ */
+int checksection(wbp w, dptr sec)
+{
+   CURTSTATE();
+
+   if (!is:record(*sec) || is:null(gl_mark) ||
+       BlkD(*sec, Record)->recdesc != BlkLoc(gl_mark))
+      ReturnErrVal(107, *sec, RunError);
+   if (!is:integer(BlkD(*sec, Record)->fields[4]))
+      ReturnErrVal(156, *sec, RunError);
+   return Succeeded;
+}
+
+/*
+ * drawsection(w, rp, depth) - draw a copy of a section, as a DrawSection()
+ * record says, with the attributes in effect here.  What the section sets
+ * ends with it.
+ */
+static int drawsection(wbp w, struct b_record *rp, int depth)
+{
+   tended struct b_record *r = rp;
+   tended struct b_realarray *normals, *texcoords, *colors;
+   struct u3d_attrs saved;
+   struct u3d_copy copy;
+   wcp wc = w->context;
+   double x[3];
+   long at;
+   int i, rv;
+
+   if (is:integer(r->fields[6]) && IntVal(r->fields[6]) == 1)
+      return Succeeded;
+   if (checksection(w, &r->fields[5]) != Succeeded)
+      return RunError;
+   if (depth >= 32)
+      ReturnErrVal(157, r->fields[5], RunError);
+   if ((at = u3d_findsection(w, BlkD(r->fields[5], Record))) < 0)
+      ReturnErrVal(156, r->fields[5], RunError);
+   for (i = 0; i < 3; i++)
+      if (!cnv:C_double(r->fields[2 + i], x[i]))
+         ReturnErrVal(102, r->fields[2 + i], RunError);
+
+   /* a collection may move the arrays */
+   normals = wc->normals;
+   texcoords = wc->texcoords;
+   colors = wc->colors;
+   saved = wc->a3d;
+   if (!u3d_begincopy(&copy, x[0], x[1], x[2], r->id))
+      ReturnErrNum(305, RunError);
+   rv = walkfunctionlist(w, at,
+                         IntVal(BlkD(r->fields[5], Record)->fields[4]) + 1,
+                         depth + 1);
+   wc->a3d = saved;
+   wc->normals = normals;
+   wc->texcoords = texcoords;
+   wc->colors = colors;
+   u3d_endcopy(&copy);
+   u3d_bindtexture(wc->texname);
+   return rv;
+}
+
+/*
+ * traversefunctionlist(w) - go through the display list and redraw the
+ * scene.
  */
 int traversefunctionlist(wbp w)
+{
+   return walkfunctionlist(w, 0, BlkD(w->window->funclist, List)->size, 0);
+}
+
+/*
+ * walkfunctionlist(w, from, n, depth) - go through the n entries of the
+ * display list from number from on, counted from 0.  With depth not 0 they
+ * are a copy of a section, in as many others.  A field of a record that is
+ * not valid is a run-time error: RunError is returned with the error noted.
+ */
+static int walkfunctionlist(wbp w, long from, long n, int depth)
 {
    wcp wc = w->context;
    wsp ws = w->window;
@@ -636,7 +712,9 @@ int traversefunctionlist(wbp w)
    int elements;
 
    hp = (struct b_list *) ws->funclist.vword.bptr;
-   elements = hp->size;
+   elements = n;
+   if (from + elements > hp->size)
+      elements = hp->size - from;
 
    if (elements <= 0) return Succeeded;
    bp = (struct b_lelem *) hp->listhead;
@@ -646,8 +724,12 @@ int traversefunctionlist(wbp w)
         hp->listhead = (union block *) bp;
         bp->listprev = (union block *) hp;
    }
-   k = bp->first;
-   used =bp->nused;
+   while (from >= bp->nused) {
+      from -= bp->nused;
+      bp = (struct b_lelem *) bp->listnext;
+      }
+   k = (bp->first + from) % bp->nslots;
+   used = bp->nused - from;
 
    /*
     * The ith element of the list is a list with information
@@ -835,6 +917,12 @@ int traversefunctionlist(wbp w)
             if (drawovercurve(w, BlkD(rp->fields[2], List)) == RunError)
                goto free_v_and_error;
             break;
+         case REDRAW_SECTION:
+            if ((num = drawsection(w, rp, depth)) == Failed)
+               goto free_v_and_fail;
+            if (num == RunError)
+               goto free_v_and_error;
+            break;
          case REDRAW_ATTRIBS:
             if (setattribs(w, rp) != Succeeded)
                goto free_v_and_error;
@@ -858,20 +946,21 @@ int traversefunctionlist(wbp w)
                goto free_v_and_error;
             break;
          case REDRAW_EFFECT:
-            if (applyeffect(w, rp) != Succeeded)
+            if (depth == 0 && applyeffect(w, rp) != Succeeded)
                goto free_v_and_error;
             break;
          case REDRAW_SKYBOX:
-            if (drawskybox(w, rp) != Succeeded)
+            if (depth == 0 && drawskybox(w, rp) != Succeeded)
                goto free_v_and_error;
             break;
          case REDRAW_SHADOWS:
-            if (applyshadows(w, rp) != Succeeded)
+            if (depth == 0 && applyshadows(w, rp) != Succeeded)
                goto free_v_and_error;
             break;
          case REDRAW_MARK: {
             struct descrip d = BlkLoc(flist)->Record.fields[3];
-            if (is:integer(d) && IntVal(d)==1) {
+            /* drawn as a copy, it is whatever skip says */
+            if (is:integer(d) && IntVal(d)==1 && (depth == 0 || i > 0)) {
                count = IntVal(BlkLoc(flist)->Record.fields[4]);
                }
             else count=0;

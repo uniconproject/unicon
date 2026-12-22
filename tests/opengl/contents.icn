@@ -9,4 +9,39 @@ procedure main()
    Refresh(w)
    write(*WindowContents(w))
    snap(w,"contents")
+   close(w)
+   sections("off")
+   sections("on")
+end
+
+#
+# How many entries a section has, when one of the sections in it is empty.
+# With pick=on the end of a section is an entry too.
+#
+procedure sections(pick)
+   local w, outer, empty, inner
+   w := open("sections","gl","size=160,120","bg=black","buffer=on") |
+      stop("open: ",&errortext)
+   WAttrib(w,"pick=" || pick)
+   Fg(w,"red")
+   outer := WSection(w,"outer")
+   write("open: ", image(outer.count))
+   empty := WSection(w,"empty")
+   WSection(w)
+   inner := WSection(w,"inner")
+   DrawSphere(w,0,0,-3,0.5)
+   WSection(w)
+   WSection(w)
+   write("pick ", pick, ": empty ", empty.count, " inner ", inner.count,
+         " outer ", outer.count)
+   Refresh(w)
+   write("shown: ", middle(w))
+   outer.skip := 1
+   Refresh(w)
+   write("skipped: ", middle(w))
+   close(w)
+end
+
+procedure middle(w)
+   return if Pixel(w,80,60,1,1) == "0,0,0" then "nothing" else "the sphere"
 end

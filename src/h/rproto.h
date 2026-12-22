@@ -1566,6 +1566,8 @@ int ssh_getstrg(char *buf, int maxi, struct SSHfile *sshf);
 int ssh_pump(struct SSHfile *sshf, int block, int want);
 int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want);
 int ssh_chan_read(struct SSHfile *sshf, char *buf, int n, int block);
+uword ssh_sftp_tell(struct SSHfile *sshf);
+int ssh_sftp_seek(struct SSHfile *sshf, uword pos);
 int ssh_file_pending(struct b_file *fp);
 void ssh_drain_stderr(struct SSHfile *sshf, dptr d);
 int  ssh_peek(struct SSHfile *sshf, char *name, dptr rv);

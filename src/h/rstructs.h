@@ -200,6 +200,8 @@ struct SSHfile {
                                  * holds this SSHfile until its own close */
    word bytesread;              /* stdout/SFTP bytes delivered to Unicon */
    word byteswritten;           /* bytes sent on the channel/SFTP file */
+   char *rbuf;                  /* SFTP file: data read ahead, or NULL */
+   int rpos, rlen;              /* next byte in rbuf, and bytes held there */
    int pty_cols, pty_rows;      /* this channel's PTY size; 0 without one */
    int shell;                   /* channel runs a login shell, not cmd= */
    };

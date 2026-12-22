@@ -339,6 +339,32 @@ procedure live_test()
    sftp_seek_test(addr, remote)
 end
 
+# The runtime reads an SFTP file ahead in blocks.  where(), seek() and
+# writes() must still go by what the program has read, also across blocks.
+procedure sftp_ahead_test(addr, path)
+   local c, lines, i, n
+   lines := []
+   n := 1
+   every i := 1 to 6000 do {
+      put(lines, "line " || i || repl(".", i % 23))
+      n +:= *lines[i] + 1
+      }
+   c := open ! ssh_opts(addr, "hsb", "path=" || path, "w") | fail
+   every writes(c, !lines, "\n")
+   close(c)
+   c := open ! ssh_opts(addr, "hsb", "path=" || path) | fail
+   every i := 1 to *lines do
+      read(c) == lines[i] | fail
+   where(c) = n & not read(c) & seek(c, 32760) | fail
+   *(i := reads(c, 20)) = 20 & where(c) = 32780 & seek(c, 32770) | fail
+   reads(c, 10) == i[11:0] & where(c) = 32780 | fail
+   writes(c, "NEW") & where(c) = 32783 & seek(c, 32770) | fail
+   reads(c, 13) == i[11:0] || "NEW" | fail
+   seek(c, 1) & *reads(c, -1) = n - 1 & c["bytesread"] >= 2 * (n - 1) | fail
+   close(c)
+   return
+end
+
 # close() of a command channel produces the command's exit status.
 procedure close_status_test(addr)
    local c, t, n, L
@@ -440,6 +466,8 @@ procedure sftp_seek_test(addr, remote)
          }
       }
    write("live sftp overwrite: ", ok)
+   write("live sftp read ahead: ",
+      if sftp_ahead_test(addr, path) then "pass" else "fail")
    if c := open ! ssh_opts(addr, "h", "channel=no") then {
       remove(c, path)
       close(c)

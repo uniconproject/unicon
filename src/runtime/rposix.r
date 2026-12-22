@@ -5261,6 +5261,9 @@ static void ssh_clear_file_state(struct SSHfile *sshf)
       free(sshf->cbs);
       sshf->cbs = NULL;
       }
+   free(sshf->rbuf);
+   sshf->rbuf = NULL;
+   sshf->rpos = sshf->rlen = 0;
 }
 
 /*
@@ -5414,6 +5417,60 @@ int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want)
       }
 }
 
+#define SSH_SFTP_MAX 32768      /* bytes per sftp_read() or sftp_write() */
+
+/*
+ * ssh_sftp_read() - read n bytes from an SFTP file, fewer only at its
+ * end.  Each request to the server is a round trip, so data is read
+ * ahead: a line read asks for one byte at a time.  Returns as
+ * ssh_chan_read() does.
+ */
+static int ssh_sftp_read(struct SSHfile *sshf, char *buf, int n)
+{
+   int copied = 0, take, rc;
+
+   if (sshf->rbuf == NULL &&
+       (sshf->rbuf = malloc(SSH_SFTP_MAX)) == NULL)
+      return -1;
+   while (copied < n) {
+      if (sshf->rpos == sshf->rlen) {
+         sshf->rpos = sshf->rlen = 0;
+         rc = sftp_read(sshf->sfile, sshf->rbuf, SSH_SFTP_MAX);
+         if (rc < 0 && copied == 0)
+            return -1;                  /* caller sets &errortext after INC */
+         if (rc <= 0)
+            break;
+         sshf->rlen = rc;
+         }
+      take = sshf->rlen - sshf->rpos;
+      if (take > n - copied)
+         take = n - copied;
+      memcpy(buf + copied, sshf->rbuf + sshf->rpos, take);
+      sshf->rpos += take;
+      copied += take;
+      }
+   sshf->bytesread += copied;
+   return copied;
+}
+
+/*
+ * ssh_sftp_tell() - the offset of the next byte the program reads or
+ * writes, which is before the server's when data was read ahead.
+ */
+uword ssh_sftp_tell(struct SSHfile *sshf)
+{
+   return (uword)sftp_tell64(sshf->sfile) - (sshf->rlen - sshf->rpos);
+}
+
+/*
+ * ssh_sftp_seek() - move to an offset, dropping data read ahead.
+ */
+int ssh_sftp_seek(struct SSHfile *sshf, uword pos)
+{
+   sshf->rpos = sshf->rlen = 0;
+   return sftp_seek64(sshf->sfile, pos);
+}
+
 /*
  * ssh_chan_read() - read up to n stdout bytes out of the queue,
  * pumping the wire as needed.  Returns the byte count, 0 at EOF,
@@ -5433,15 +5490,10 @@ int ssh_chan_read(struct SSHfile *sshf, char *buf, int n, int block)
 
    if (sshf->sfile != NULL) {
       /*
-       * SFTP regular file: raw sftp_read.  Caller is responsible for
-       * DEC_NARTHREADS around this (same as other blocking SSH I/O).
+       * SFTP regular file.  Caller is responsible for DEC_NARTHREADS
+       * around this (same as other blocking SSH I/O).
        */
-      rc = sftp_read(sshf->sfile, buf, n);
-      if (rc < 0)
-         return -1;                     /* caller sets &errortext after INC */
-      if (rc > 0)
-         sshf->bytesread += rc;
-      return rc;                        /* 0 == EOF */
+      return ssh_sftp_read(sshf, buf, n);       /* 0 == EOF */
       }
 
    if (sshf->q_stdout == 0) {
@@ -6385,6 +6437,17 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n,
       int strict = 1;                   /* StrictHostKeyChecking yes */
       ssh_options_set(sess, SSH_OPTIONS_STRICTHOSTKEYCHECK, &strict);
       }
+#passthru #if LIBSSH_VERSION_INT >= SSH_VERSION_INT(0, 8, 0)
+   {
+   /*
+    * An SFTP request is sent in more than one piece and waits for its
+    * answer.  Nagle's algorithm would hold the last piece back until
+    * the server's delayed acknowledgment, 40 ms or more each time.
+    */
+   int nodelay = 1;
+   ssh_options_set(sess, SSH_OPTIONS_NODELAY, &nodelay);
+   }
+#passthru #endif
 
    sshf = malloc(sizeof(struct SSHfile));
    if (sshf == NULL) {
@@ -6602,8 +6665,6 @@ void ssh_close_file(struct SSHfile *sshf)
    ssh_free_file_state(sshf);
 }
 
-#define SSH_SFTP_WRITE_MAX 32768   /* bytes per sftp_write() */
-
 /*
  * ssh_file_write() - write all n bytes to an SSH channel or SFTP file.
  * Retries short writes.  Returns n on success, or -1 with &errortext set.
@@ -6620,6 +6681,11 @@ int ssh_file_write(struct SSHfile *sshf, char *s, word n)
    if (n == 0)
       return 0;
    if (sshf->sfile != NULL) {
+      if (sshf->rpos < sshf->rlen &&
+          ssh_sftp_seek(sshf, ssh_sftp_tell(sshf)) < 0) {
+         set_ssh_errortext(sshf->sess, 1335);
+         return -1;
+         }
       DEC_NARTHREADS;
       while (total < n) {
          /*
@@ -6628,8 +6694,8 @@ int ssh_file_write(struct SSHfile *sshf, char *s, word n)
           * large write itself.  32 KB is the size every server takes.
           */
          chunk = n - total;
-         if (chunk > SSH_SFTP_WRITE_MAX)
-            chunk = SSH_SFTP_WRITE_MAX;
+         if (chunk > SSH_SFTP_MAX)
+            chunk = SSH_SFTP_MAX;
          rc = sftp_write(sshf->sfile, s + total, (size_t)chunk);
          if (rc < 0) {
             INC_NARTHREADS_CONTROLLED;

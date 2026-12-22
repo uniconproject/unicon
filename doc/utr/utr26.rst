@@ -1018,6 +1018,13 @@ the same string (``"hsw"``) or as a trailing mode-only token.
 ``sftp_write()`` / ``sftp_close()``. ``seek()`` and ``where()``
 move and report the position in a remote file.
 
+Every SFTP request is a round trip to the server, so a file is read
+32 KB ahead: reading it by lines or in small pieces costs no more
+requests than reading it whole. ``seek()``, ``where()`` and writing go
+by what the program has read. The session's socket is opened with
+``TCP_NODELAY``, so that a request does not wait for the
+acknowledgment of the packet before it.
+
 Given a host instead of a session, ``"hs"`` opens the session and
 the file in one call, taking the session attributes along with
 ``path=``; closing the file closes that session too:
@@ -1181,7 +1188,8 @@ early and then opening another on the same session is checked too;
 the use-after-free that once followed shows only under valgrind or
 a sanitizer, so there the test is a smoke test. A 1 MB SFTP
 ``writes()`` checks that large writes are split into packets the
-server accepts. ``verifyPeer=accept-new`` is checked on a scratch
+server accepts. Line reads, ``reads()``, ``seek()``, ``where()``
+and ``writes()`` are mixed on one file to check the read-ahead. ``verifyPeer=accept-new`` is checked on a scratch
 ``known_hosts`` file: the first contact adds the key, a later
 strict open trusts it, a changed key fails without touching the
 file, and a file whose last line has no newline still gets the new

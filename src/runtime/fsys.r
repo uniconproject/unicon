@@ -3478,7 +3478,7 @@ function{0,1} reads(f,i)
          if ((status & Fs_SSH) && BlkD(f,File)->fd.sshf != NULL &&
              BlkD(f,File)->fd.sshf->sfile != NULL) {
             /*
-             * SFTP regular file: raw byte transfer via sftp_read.
+             * SFTP regular file: raw byte transfer, read ahead.
              * Like sockets/messaging, reads(f,-1) loops until EOF.
              */
             int got;
@@ -4166,7 +4166,7 @@ function{0,1} seek(f,o)
                   }
                }
             if (err == 0) {
-               if (sftp_seek64(sf->sfile, spos) < 0)
+               if (ssh_sftp_seek(sf, spos) < 0)
                   err = 1335;
                else
                   sf->nl_pending = 0;
@@ -4778,7 +4778,7 @@ function{0,1} where(f)
          sf = BlkD(f,File)->fd.sshf;
          /* a line read took the newline it has not delivered yet */
          if (sf != NULL && sf->sfile != NULL && !sf->closed)
-            pos = (C_integer)sftp_tell64(sf->sfile) + 1 - sf->nl_pending;
+            pos = (C_integer)ssh_sftp_tell(sf) + 1 - sf->nl_pending;
 #ifdef Concurrent
          MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */

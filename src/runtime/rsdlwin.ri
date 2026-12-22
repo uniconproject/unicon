@@ -708,10 +708,10 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
 #if defined(Graphics3D) && HAVE_LIBGL
       if (ev->type == USDL_EV_BDOWN && wb->context->is_3D &&
-          wb->context->app_use_selection3D) {
-         wb->context->selectionrendermode = 1;
+          wb->window->app_use_selection3D) {
+         wb->window->selectionrendermode = 1;
          redraw3D(wb);
-         wb->context->selectionrendermode = 0;
+         wb->window->selectionrendermode = 0;
          }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
       break;
@@ -1273,7 +1273,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    wc->is_3D = ws->is_3D = is_3d;
    if (is_3d) {
       /* the defaults come first: the attributes below change them */
-      if (init_3dcontext(wc) == Failed) {
+      if (init_3dcontext(w) == Failed) {
          *err_index = -2;
          return NULL;
          }
@@ -2459,7 +2459,7 @@ int setfont(wbp w, char **s)
 
 #if defined(Graphics3D) && HAVE_LIBGL
    if (wc->is_3D) {
-      mkfont3d(*s);
+      mkfont3d(w, *s);
       return Succeeded;
       }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
@@ -4352,7 +4352,7 @@ wcp clone_context(wbp w)
    uc_gc_init(&rv->gc);
 #ifdef Graphics3D
    rv->is_3D = wc->is_3D;
-   copy_3dcontext(wc, rv);
+   rv->a3d = wc->a3d;
 #endif                                  /* Graphics3D */
 
    usdl_lock();

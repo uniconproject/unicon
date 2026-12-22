@@ -38,7 +38,7 @@ int canvas_serial, context_serial;
 
 /* Used by the FreeType (3D) fonts subsystem. */
 wfont gfont;
-wfont *start_font, *end_font, *curr_font;
+wfont *start_font, *end_font;
 
 #ifdef MSWindows
 extern wclrp scp;
@@ -4345,8 +4345,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          AttemptAttr(setselectionmode(w, val));
          break;
       case A_BUFFERMODE: {
-        if (!strcmp(val,"on")) wc->buffermode=BUFFERED3D;
-        else wc->buffermode = IMMEDIATE3D;
+        if (!strcmp(val,"on")) w->window->buffermode=BUFFERED3D;
+        else w->window->buffermode = IMMEDIATE3D;
         break;
         }
 #endif                                  /* Graphics3D */
@@ -4761,25 +4761,25 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          MakeInt(wc->dim, answer);
          break;
       case A_FOV:
-         sprintf(abuf, "%g", wc->fov);
+         sprintf(abuf, "%g", w->window->fov);
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_EYE:
          sprintf(abuf,"%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
-                 wc->eyeposx, wc->eyeposy, wc->eyeposz, wc->eyedirx,
-                 wc->eyediry, wc->eyedirz, wc->eyeupx, wc->eyeupy, wc->eyeupz);
+                 w->window->eyeposx, w->window->eyeposy, w->window->eyeposz, w->window->eyedirx,
+                 w->window->eyediry, w->window->eyedirz, w->window->eyeupx, w->window->eyeupy, w->window->eyeupz);
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_EYEPOS:
-          sprintf(abuf,"%.2f,%.2f,%.2f", wc->eyeposx, wc->eyeposy, wc->eyeposz);
+          sprintf(abuf,"%.2f,%.2f,%.2f", w->window->eyeposx, w->window->eyeposy, w->window->eyeposz);
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_EYEUP:
-         sprintf(abuf, "%.2f,%.2f,%.2f", wc->eyeupx, wc->eyeupy, wc->eyeupz);
+         sprintf(abuf, "%.2f,%.2f,%.2f", w->window->eyeupx, w->window->eyeupy, w->window->eyeupz);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_EYEDIR:
-        sprintf(abuf, "%.2f,%.2f,%.2f", wc->eyedirx, wc->eyediry, wc->eyedirz);
+        sprintf(abuf, "%.2f,%.2f,%.2f", w->window->eyedirx, w->window->eyediry, w->window->eyedirz);
         MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_LIGHT:
@@ -4866,7 +4866,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_PICK: {
-         sprintf(abuf,"%s",((w->context->selectionenabled==1)?"on":"off"));
+         sprintf(abuf,"%s",((w->window->selectionenabled==1)?"on":"off"));
          MakeStr(abuf, strlen(abuf), answer);
          break;
          }
@@ -4898,7 +4898,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          break;
          }
       case A_BUFFERMODE: {
-         sprintf(abuf,"%s",((w->context->buffermode==BUFFERED3D)?"on":"off"));
+         sprintf(abuf,"%s",((w->window->buffermode==BUFFERED3D)?"on":"off"));
          MakeStr(abuf, strlen(abuf), answer);
          break;
          }
@@ -5794,7 +5794,7 @@ char child_window_generic(wbp w, wbp wp, int child_window)
 #ifdef Graphics3D
    ws->is_3D = wc->is_3D = is_3d;
    if (is_3d){
-      if (init_3dcontext(wc) == Failed)
+      if (init_3dcontext(w) == Failed)
                return 0;
       }
    if (child_window >= CHILD_WINTEXTURE ){
@@ -5807,7 +5807,7 @@ char child_window_generic(wbp w, wbp wp, int child_window)
       ws->x = 0;
       ws->type = TEXTURE_WSTATE;
       wc->is_3D = 0;
-      wc->buffermode = 1;
+      w->window->buffermode = 1;
       }
    else
 #endif                                  /* Graphics3D */

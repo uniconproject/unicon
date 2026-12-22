@@ -891,11 +891,13 @@ int checkOpenConsole( FILE *w, char *s );
       void gettexmode(wbp w, char *abuf, dptr answer);
       int gettexture(wbp w, dptr dp);
       int imagestr(wbp w, char* str);
-      int init_3dcontext(wcp wc);
+      int init_3dcontext(wbp w);
+      void dlist_put(wbp w, dptr f);
+      void dlist_section(wbp w, dptr f);
+      void reset_3dattrs(wbp w);
 #ifdef HAVE_LIBGL
       int init_texnames(wcp wc);
 #endif
-      int copy_3dcontext(wcp wc, wcp rv);
       void makecurrent(wbp w);
       void u3d_handoff(void **baton);
       void u3d_takeover(void **baton);
@@ -904,8 +906,8 @@ int checkOpenConsole( FILE *w, char *s );
       int redraw3D(wbp w);
       void gl_view_extent(wbp w, int width, int height, double *r, double *t);
       int release_3d_resources(wbp w);
-#if defined(XWindows) && HAVE_LIBGL
-      void free_3d_context(wcp wc);
+#if (defined(XWindows) || defined(MSWindows)) && HAVE_LIBGL
+      void free_3d_context(wsp ws);
 #endif
       int rotate(wbp w, dptr argv, int i, dptr f);
       int scale(wbp w, dptr argv, int i, dptr f);
@@ -931,7 +933,7 @@ int checkOpenConsole( FILE *w, char *s );
       int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
                      int is_init);
       wfp srch_3dfont(char *fname, int fsize, char ftype);
-      void mkfont3d(char *s);
+      void mkfont3d(wbp w, char *s);
       int TexDrawLine(wbp w, int texhandle, int x1, int y1, int x2, int y2);
       int TexDrawRect(wbp w, int texhandle, int x, int y, int width, int height);
       int TexFillRect(wbp w, int texhandle, int x, int y, int width, int height,
@@ -968,6 +970,7 @@ int checkOpenConsole( FILE *w, char *s );
       void u3d_resume(void *st);
       void u3d_ensure(wbp w);
       void u3d_free(wbp w);
+      void u3d_unbind(wbp w);
       void u3d_drop(struct u3d_state **slot);
       int u3d_initcanvas(wbp w);
       void u3d_resize(wbp w, int width, int height);
@@ -983,16 +986,16 @@ int checkOpenConsole( FILE *w, char *s );
       void u3d_multmatrix(double *a);
       int u3d_pushmatrix(void);
       int u3d_popmatrix(void);
-      void u3d_material(int what, float *color);
-      void u3d_shininess(double shine);
-      void u3d_getmaterial(float *amb, float *diff, float *spec,
+      void u3d_defaultmaterial(struct u3d_material *m);
+      void u3d_material(wbp w, int what, float *color);
+      void u3d_shininess(wbp w, double shine);
+      void u3d_getmaterial(wbp w, float *amb, float *diff, float *spec,
                            float *emis, float *shine);
       void u3d_lighton(int n, int on);
       void u3d_light(int n, int what, float *v);
       void u3d_getlight(int n, float *pos, float *amb, float *diff,
                         float *spec, float *shape);
       void u3d_bindtexture(unsigned int name);
-      int u3d_colors(wbp w, double *c, int n);
       int u3d_picking(void);
       void u3d_sphere(double radius, double x, double y, double z,
                       int slices, int rings, int gen);
@@ -1022,7 +1025,7 @@ int checkOpenConsole( FILE *w, char *s );
       char *nativeselectdialog  (wbp w,struct b_list *,char *s);
       char *nativefiledialog    (wbp w, char *s1, char *s2, char *s3,
                                  char *s4, int i, int j, int k);
-      HFONT mkfont              (char *s, char is_3D);
+      HFONT mkfont              (char *s);
       int sysTextWidth          (wbp w, char *s, int n);
       int sysFontHeight         (wbp w);
       void UpdateCursorPos      (wsp ws, wcp wc);

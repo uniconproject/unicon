@@ -4,18 +4,17 @@
 #
 
 procedure main()
-   local w, canvas, style, n, k
+   local w, v, canvas, style, n, k
 
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    w := open("font3d", "gl", "size=320,240", "bg=black", canvas) |
       stop("no 3D window: ", &errortext)
-   Fg(w, "yellow")
 
    # An H four units high, 20 units away, is 64 pixels high.  The shapes
    # are filled where the H is and nowhere else; an outline is hollow.
    every style := "polygon" | "texture" | "extrude" | "outline" do {
-      EraseArea(w)
+      erase(w)
       Font(w, "sans,4," || style)
       DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
       n := lit(w, 136, 94, 60, 54)
@@ -34,13 +33,13 @@ procedure main()
    # bitmap and pixmap text is as many pixels high as the font's size
    # and faces the screen, however the scene is turned
    every style := "pixmap" | "bitmap" do {
-      EraseArea(w)
+      erase(w)
       Font(w, "sans,64," || style)
       DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
       n := lit(w, 136, 94, 60, 54)
       expect(style, n, 450, 800)
       expect(style || " counter", lit(w, 152, 100, 14, 12), 0, 0)
-      EraseArea(w)
+      erase(w)
       PushMatrix(w)
       Translate(w, -1.5, -1.5, -20.0)
       Rotate(w, 90, 0, 0, 1)
@@ -52,18 +51,18 @@ procedure main()
 
    # UTF-8: four characters of two bytes each take the room of four,
    # and bytes that are not UTF-8 are Latin-1 characters
-   EraseArea(w)
+   erase(w)
    Font(w, "sans,2,polygon")
    DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9")
    n := lit(w, 16, 80, 90, 50)
    expect("utf-8", n, 400, 1200)
    expect("utf-8 width", lit(w, 106, 80, 200, 50), 0, 0)
-   EraseArea(w)
+   erase(w)
    DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xe9\xe9\xe9\xe9")
    expect("latin-1", lit(w, 16, 80, 90, 50), n, n)
 
    # a character beyond Latin-1: an em dash is a bar and nothing else
-   EraseArea(w)
+   erase(w)
    Font(w, "sans,4,polygon")
    DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "\xe2\x80\x94")
    expect("em dash", lit(w, 136, 120, 70, 20), 150, 600)
@@ -71,22 +70,43 @@ procedure main()
 
    # glyph images are kept for a few sizes: a size drawn again after many
    # others is drawn as before
-   EraseArea(w)
+   erase(w)
    Font(w, "sans,20,pixmap")
    DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
    n := lit(w, 136, 94, 60, 54)
    every k := 21 to 40 do {
-      EraseArea(w)
+      erase(w)
       Font(w, "sans," || k || ",pixmap")
       DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
       expect("size " || k, lit(w, 136, 94, 60, 54), n, 800)
       }
-   EraseArea(w)
+   erase(w)
    Font(w, "sans,20,pixmap")
    DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
    expect("size 20 again", lit(w, 136, 94, 60, 54), n, n)
 
+   # each window has its own font, and asking for it leaves the display list
+   # as it is
+   erase(w)
+   Font(w, "sans,4,polygon")
+   v := open("font3d 2", "gl", "size=320,240", "bg=black", "pos=400,0",
+             canvas) | stop("no second 3D window: ", &errortext)
+   Font(v, "sans,1,polygon")
+   k := *WindowContents(w)
+   Font(w)
+   if *WindowContents(w) ~= k then write("Font(w) changed the display list")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+   expect("own font", lit(w, 136, 94, 60, 54), 450, 800)
+   Refresh(w)
+   expect("own font redrawn", lit(w, 136, 94, 60, 54), 450, 800)
+
    write("3D text drawn")
+end
+
+# start again; EraseArea() goes back to the default color
+procedure erase(w)
+   EraseArea(w)
+   Fg(w, "yellow")
 end
 
 # report a count of pixels that is out of range, where text is checked

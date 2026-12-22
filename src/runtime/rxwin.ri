@@ -870,10 +870,10 @@ int handle_misc(wdp wd, wbp w)
             (void)ATOMIC_ADD(wd->presscount, 1);
             handle_mouse(wb, (XButtonEvent *)&event);
 #ifdef Graphics3D
-            if (wb->context->is_3D && wb->context->app_use_selection3D){
-               wb->context->selectionrendermode = 1;
+            if (wb->context->is_3D && wb->window->app_use_selection3D){
+               wb->window->selectionrendermode = 1;
                redraw3D(wb);
-               wb->context->selectionrendermode = 0;
+               wb->window->selectionrendermode = 0;
                }
 #endif                                  /* Graphics3D */
             break;
@@ -1417,7 +1417,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    wc->is_3D = ws->is_3D = is_3d;
    if (is_3d) {
       /* the defaults come first: the attributes below change them */
-      if (init_3dcontext(wc) == Failed) {
+      if (init_3dcontext(w) == Failed) {
          *err_index = -2;
          return NULL;
          }
@@ -3229,7 +3229,7 @@ int setfont(wbp w, char **s)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-      mkfont3d(*s);
+      mkfont3d(w, *s);
       return Succeeded;
       }
 #endif                                  /* Graphics3D */
@@ -5768,8 +5768,8 @@ char my_wmap(wbp w)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-      wc->ctx = newglxcontext(wd);
-      if (wc->ctx == NULL)
+      w->window->ctx = newglxcontext(wd);
+      if (w->window->ctx == NULL)
          return 0;
       if (w->window->win)
          makecurrent(w);
@@ -5927,11 +5927,11 @@ void makecurrent(wbp w)
    /* a redraw keeps its context current until it ends */
    if (u3d_drawing(w))
       return;
-   glXMakeCurrent(ws->display->display, ws->win, w->context->ctx);
+   glXMakeCurrent(ws->display->display, ws->win, w->window->ctx);
    /* attributes of open() are set before the window has a context */
-   if (w->context->ctx == NULL)
+   if (w->window->ctx == NULL)
       u3d_nocurrent();
-   else if (glXGetCurrentContext() == w->context->ctx)
+   else if (glXGetCurrentContext() == w->window->ctx)
       u3d_makecurrent(w);
 }
 

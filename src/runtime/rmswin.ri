@@ -271,7 +271,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
    ws->is_3D = wc->is_3D = is_3d;
    if (is_3d) {
       /* the defaults come first: the attributes below change them */
-      if (init_3dcontext(wc) == Failed) {
+      if (init_3dcontext(w) == Failed) {
          *err_idx = -2;
          return NULL;
          }
@@ -731,10 +731,8 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 #ifdef Graphics3D
       if (wb->window->is_3D) {
          HDC hdc = CreateWinDC(wb);
-         /* render scene */
+         /* render scene, and show it */
          redraw3D(wb);
-         /* swap buffers */
-         SwapBuffers(hdc);
          /* validate rect */
          ValidateRect(hwnd, NULL);
          ReleaseDC(hwnd, hdc);
@@ -774,10 +772,10 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
       handle_mouse(wb,msg,wp,lp);
 #ifdef Graphics3D
-      if (wb->context->is_3D && wb->context->app_use_selection3D){
-          wb->context->selectionrendermode = 1;
+      if (wb->context->is_3D && wb->window->app_use_selection3D){
+          wb->window->selectionrendermode = 1;
           redraw3D(wb);
-          wb->context->selectionrendermode = 0;
+          wb->window->selectionrendermode = 0;
           }
 #endif                                  /* Graphics3D */
       return 0;
@@ -1076,8 +1074,8 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if(ws->is_3D) {
 #if HAVE_LIBGL
                wglMakeCurrent(0, NULL);
-               wglDeleteContext(wb->context->ctx);
-               wb->context->ctx = NULL;
+               wglDeleteContext(wb->window->ctx);
+               wb->window->ctx = NULL;
 #endif                                  /* HAVE_LIBGL */
                }
 #endif                                  /* Graphics3D */
@@ -1646,10 +1644,10 @@ HFONT findfont(char *family, int size, int flags, int ansi)
                 spacing, family);
 }
 
-HFONT mkfont(char *s, char is_3D)
+HFONT mkfont(char *s)
 {
    int flags, size, t;
-   char family[MAXFONTWORD+1], fn[256];
+   char family[MAXFONTWORD+1];
    char *stdfam = NULL;
    HFONT hf = 0;
 
@@ -1679,54 +1677,6 @@ HFONT mkfont(char *s, char is_3D)
          flags |= FONTFLAG_PROPORTIONAL + FONTFLAG_SERIF;
          }
       else stdfam = NULL;
-      if (is_3D) {
-        if (stdfam) {
-           if (strcmp(stdfam, "Lucida Sans")==0) {
-              strcpy(fn, "lsans");
-              if (flags & FONTFLAG_BOLD) strcat(fn,"d");
-              if (flags & FONTFLAG_ITALIC) strcat(fn,"i");
-           }
-           else if (strcmp(stdfam, "Arial")==0) {
-              strcpy(fn,"arial");
-              if (flags & FONTFLAG_NORMAL) strcat(fn,"N");
-              if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_ITALIC)))
-                strcat(fn, "b");
-              else if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_NORMAL)))
-                strcat(fn,"b");
-              else if (flags & FONTFLAG_BOLD) strcat(fn, "bd");
-              if (flags & FONTFLAG_ITALIC) strcat(fn, "i");
-              }
-           else if (strcmp(stdfam, "Times New Roman")==0) {
-              strcpy(fn,"times");
-              if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_ITALIC)))
-                strcat(fn, "b");
-              else if (flags & FONTFLAG_BOLD) strcat(fn, "bd");
-              if (flags & FONTFLAG_ITALIC) strcat(fn, "i");
-              }
-           else if (strcmp(stdfam, "Courier New")==0) {
-              strcpy(fn,"cour");
-              if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_ITALIC)))
-                strcat(fn, "b");
-              else if (flags & FONTFLAG_BOLD) strcat(fn, "bd");
-              if (flags & FONTFLAG_ITALIC) strcat(fn, "i");
-              }
-           strcat(fn, ".ttf");
-           }
-        else {
-           strcpy(fn,family);
-           if (flags & (FONTFLAG_BOLD+FONTFLAG_ITALIC)) strcat(fn, "BI");
-           else if (flags & FONTFLAG_BOLD) strcat(fn, "BD");
-           else if (flags & FONTFLAG_ITALIC) strcat(fn, "I");
-           strcat(fn, ".ttf");
-           }
-#if 0
-        curr_font = srch_3dfont(fn, size, tp);
-        if (!curr_font) {
-          add_3dfont(fn, size, tp);
-          curr_font = end_font;
-          }
-#endif
-      }
       if (stdfam) {
          /*
           * Standard name: first try preferred family, then generalize.
@@ -1763,7 +1713,12 @@ char **s;
    TEXTMETRIC   metrics;
    HDC tmpdc;
 
-   hf = mkfont(*s, 0);
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (wc->is_3D)
+      mkfont3d(w, *s);                  /* and the 2D one goes along */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
+
+   hf = mkfont(*s);
    if (hf != NULL) {
       if (wc->font->font)
          DeleteObject(wc->font->font);
@@ -3903,38 +3858,7 @@ wbp w;
 
 #ifdef Graphics3D
    wc->is_3D = wc2->is_3D;
-   if(wc->is_3D) {
-      HDC hdc;
-      wc->eyeupx = wc2->eyeupx;
-      wc->eyeupy = wc2->eyeupy;
-      wc->eyeupz = wc2->eyeupz;
-      wc->dim = wc2->dim;
-      wc->eyeposx = wc2->eyeposx;
-      wc->eyeposy = wc2->eyeposy;
-      wc->eyeposz = wc2->eyeposz;
-      wc->eyedirx = wc2->eyedirx;
-      wc->eyediry = wc2->eyediry;
-      wc->eyedirz = wc2->eyedirz;
-      wc->autogen = wc2->autogen;
-      wc->texmode = wc2->texmode;
-
-      /* unfinished: ensure that we increment refcount on display struct */
-      wc->numtexcoords = wc2->numtexcoords;
-      wc->texcoords = wc2->texcoords;
-
-#if HAVE_LIBGL
-#if 0
-      hdc = GetDC(ws->iconwin);
-      SetDCPixelFormat(hdc);
-      wc->ctx = wglCreateContext(hdc);
-      wglMakeCurrent(hdc, wc->ctx);
-      /* additional code to set values in new context */
-      ReleaseDC(ws->iconwin, hdc);
-#else
-      wc->ctx = wc2->ctx;
-#endif
-#endif                                  /* HAVE_LIBGL */
-      }
+   wc->a3d = wc2->a3d;
 #endif                                  /* Graphics3D */
 
    GRFX_LINK(wc, wcntxts);
@@ -3975,6 +3899,10 @@ wsp ws;
    int i;
    ws->refcount--;
    if(ws->refcount == 0) {
+#ifdef Graphics3D
+      if (ws->is_3D)
+         free_3d_context(ws);
+#endif                                  /* Graphics3D */
       if (ws->win) /* && IsWindowVisible(ws->win))*/
          DestroyWindow(ws->win);
 /*      ws->win = 0;*/
@@ -4495,11 +4423,11 @@ static void wglcurrent(wbp w, HDC hdc)
    /* a redraw keeps its context current until it ends */
    if (u3d_drawing(w))
       return;
-   wglMakeCurrent(hdc, w->context->ctx);
+   wglMakeCurrent(hdc, w->window->ctx);
    /* attributes of open() are set before the window has a context */
-   if (w->context->ctx == NULL)
+   if (w->window->ctx == NULL)
       u3d_nocurrent();
-   else if (wglGetCurrentContext() == w->context->ctx)
+   else if (wglGetCurrentContext() == w->window->ctx)
       u3d_makecurrent(w);
 }
 
@@ -4628,7 +4556,7 @@ HDC CreateWinDC(wbp w)
       }
 
 #ifdef Graphics3D
-/*   wc->ctx = wglCreateContext (hdc); */
+/*   w->window->ctx = wglCreateContext (hdc); */
    if (w->context->is_3D) {
 #if HAVE_LIBGL
       wglcurrent(w, hdc);
@@ -4956,7 +4884,7 @@ int setchildfont(childcontrol *cc, char *fontname)
 {
    HFONT hf;
    RECT rect;
-   if (hf = mkfont(fontname, 0)) {
+   if (hf = mkfont(fontname)) {
       SendMessage(cc->win, WM_SETFONT, (WPARAM)hf, 0);
       if (cc->font) DeleteObject(cc->font);
       cc->font = hf;

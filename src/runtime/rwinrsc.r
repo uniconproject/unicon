@@ -95,6 +95,10 @@ void free_binding(wbp w)
    last = (--w->refcount == 0);
    winrsc_unlock();
    if (last) {
+#if defined(Graphics3D) && HAVE_LIBGL
+      if (w->window)
+         u3d_unbind(w);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
       if (w->window) free_window(w->window);
       if (w->context) free_context(w->context);
       winrsc_lock();

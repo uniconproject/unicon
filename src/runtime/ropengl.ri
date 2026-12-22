@@ -11,7 +11,6 @@ int texture(int width, int height, GLubyte *tex, int alpha, int texmode);
 int texture_24img(wbp w, struct imgdata im);
 int textureimg(wbp w, int width, int height,
                 struct palentry *e, unsigned char *s, word len);
-int init_3dcontext(wcp wc);
 
 /*
  * 3D text is drawn from TrueType fonts read with FreeType.
@@ -53,7 +52,7 @@ static void glcolor(wbp w, long r, long g, long b, long a, GLfloat color[4])
  */
 void gl_view_extent(wbp w, int width, int height, double *r, double *t)
 {
-   double fov = w->context->fov;
+   double fov = w->window->fov;
    if (width < 1) width = 1;
    if (height < 1) height = 1;
    if (fov > 0.0 && fov < 180.0) {
@@ -207,41 +206,68 @@ int release_3d_resources(wbp w)
    free(wd->stex);
    wd->stex = NULL;
 #endif
-   i = wc->selectionnamecount;
+   i = w->window->selectionnamecount;
    while (i){
-      free(wc->selectionnamelist[--i]);
+      free(w->window->selectionnamelist[--i]);
    }
-   free(wc->selectionnamelist);
+   free(w->window->selectionnamelist);
+   w->window->selectionnamelist = NULL;
    u3d_free(w);
-#ifdef XWindows
-   if (glXGetCurrentContext() == wc->ctx)
-      glXMakeCurrent(w->window->display->display, None, NULL);
-   glXDestroyContext(w->window->display->display, wc->ctx);
-   wc->ctx = NULL;
-#endif                                    /* XWindows */
+#if defined(XWindows) || defined(MSWindows)
+   free_3d_context(w->window);
+#endif                                    /* XWindows || MSWindows */
    return 0;
 }
 
 #ifdef XWindows
 /*
- * free_3d_context(wc) - free the OpenGL context of a graphics context
- * that goes away while its window stays open, as a Clone() does when it
- * is uncoupled.
+ * free_3d_context(ws) - free the OpenGL context of a window, which is being
+ * closed, or whose last binding was uncoupled.
  */
-void free_3d_context(wcp wc)
+void free_3d_context(wsp ws)
 {
-   Display *dpy = wc->display->display;
+   Display *dpy;
+
+   /* a window whose display could not be opened has no ws->display */
+   if (ws->ctx == NULL)
+      return;
+   dpy = ws->display->display;
    /* a core context can be made current without a window */
-   if (wc->u3d != NULL && glXMakeContextCurrent(dpy, None, None, wc->ctx)) {
+   if (ws->u3d != NULL && glXMakeContextCurrent(dpy, None, None, ws->ctx)) {
       u3d_cur = NULL;
-      u3d_drop(&wc->u3d);
+      u3d_drop(&ws->u3d);
       }
-   if (glXGetCurrentContext() == wc->ctx)
+   if (glXGetCurrentContext() == ws->ctx)
       glXMakeCurrent(dpy, None, NULL);
-   glXDestroyContext(dpy, wc->ctx);
-   wc->ctx = NULL;
+   glXDestroyContext(dpy, ws->ctx);
+   ws->ctx = NULL;
 }
 #endif                                  /* XWindows */
+
+#ifdef MSWindows
+void free_3d_context(wsp ws)
+{
+#if HAVE_LIBGL
+   HDC hdc;
+
+   if (ws->ctx == NULL)
+      return;
+   if (ws->u3d != NULL && (hdc = GetDC(ws->iconwin)) != NULL) {
+      if (wglMakeCurrent(hdc, ws->ctx)) {
+         u3d_cur = NULL;
+         u3d_drop(&ws->u3d);
+         }
+      ReleaseDC(ws->iconwin, hdc);
+      }
+   if (wglGetCurrentContext() == ws->ctx) {
+      wglMakeCurrent(NULL, NULL);
+      u3d_nocurrent();
+      }
+   wglDeleteContext(ws->ctx);
+   ws->ctx = NULL;
+#endif                                  /* HAVE_LIBGL */
+}
+#endif                                  /* MSWindows */
 
 /*
  * check if we have enough textures names (and records)
@@ -413,8 +439,8 @@ static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
             savedhits++;
             while (numnam--) {
                int i = *bufp2++;
-               if ((0 <= i) && (i < wc->selectionnamecount))
-                  memsize += strlen(wc->selectionnamelist[i])+1;
+               if ((0 <= i) && (i < w->window->selectionnamecount))
+                  memsize += strlen(w->window->selectionnamelist[i])+1;
                }
 
             Protect(tmpname = alcstr(NULL, memsize), return RunError);
@@ -427,8 +453,8 @@ static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
                 * Name being unsigned, it will never be negative,
                 * but it may be out of range.
                 */
-               if (name < wc->selectionnamecount) {
-                  strcat(tmpname, wc->selectionnamelist[name]);
+               if (name < w->window->selectionnamecount) {
+                  strcat(tmpname, w->window->selectionnamelist[name]);
                   if (numnames)strcat(tmpname, "-");
                   }
                } /* while */
@@ -466,7 +492,7 @@ int redraw3D(wbp w)
       return Succeeded;
    makecurrent(w);
 
-   if (wc->selectionrendermode) {
+   if (w->window->selectionrendermode) {
       GLuint selectionbuf[PICKBUFSIZE];
       int selectionhits = u3d_pick(w, selectionbuf, PICKBUFSIZE);
 
@@ -547,6 +573,43 @@ int c_realarray(struct b_list *hp, int m, int n, double *a)
  */
 #define SetErrVal(n, val) \
    do { t_errornumber = (n); t_errorvalue = (val); t_have_val = 1; } while (0)
+
+/*
+ * attribarray(d, n, ap) - the array of n numbers in list d of an Attribs
+ * record.
+ */
+static int attribarray(dptr d, int n, struct b_realarray **ap)
+{
+   CURTSTATE();
+   if (n <= 0)
+      return Succeeded;
+   if (!is:list(*d) || BlkD(*d, List)->size < n ||
+       BlkD(*d, List)->listhead->Realarray.title != T_Realarray)
+      ReturnErrVal(305, *d, RunError);
+   *ap = (struct b_realarray *) BlkD(*d, List)->listhead;
+   return Succeeded;
+}
+
+/*
+ * setattribs(w, rp) - draw with the attributes that an Attribs record has,
+ * those of another binding of the window (see dlist_put()).
+ */
+static int setattribs(wbp w, struct b_record *rp)
+{
+   struct u3d_attrs a;
+   CURTSTATE();
+
+   if (!is:string(rp->fields[2]) || StrLen(rp->fields[2]) != sizeof(a))
+      ReturnErrVal(103, rp->fields[2], RunError);
+   memcpy(&a, StrLoc(rp->fields[2]), sizeof(a));
+   if (attribarray(&rp->fields[3], a.numnormals, &a.normals) != Succeeded ||
+       attribarray(&rp->fields[4], a.numtexcoords, &a.texcoords) != Succeeded ||
+       attribarray(&rp->fields[5], a.numcolors * 4, &a.colors) != Succeeded)
+      return RunError;
+   w->context->a3d = a;
+   u3d_bindtexture(a.texname);
+   return Succeeded;
+}
 
 /*
  * Traverse the list of functions and redraw the scene.  A field of a
@@ -712,7 +775,7 @@ int traversefunctionlist(wbp w)
             break;
          case REDRAW_FONT3D:
 #if HAVE_FONT3D
-            curr_font = (wfont *) IntVal(rp->fields[2]);
+            wc->font3d = (wfp) IntVal(rp->fields[2]);
 #endif                                  /* HAVE_FONT3D */
             break;
          case REDRAW_DRAWSTRING3D:
@@ -730,6 +793,10 @@ int traversefunctionlist(wbp w)
           * routines, which return RunError for a field that is not
           * valid.
           */
+         case REDRAW_ATTRIBS:
+            if (setattribs(w, rp) != Succeeded)
+               goto free_v_and_error;
+            break;
          case REDRAW_SHADING:
             if (setlook(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
                 != Succeeded)
@@ -767,14 +834,14 @@ int traversefunctionlist(wbp w)
                }
             else count=0;
 
-           if (!count && wc->selectionenabled && wc->selectionrendermode ){
+           if (!count && w->window->selectionenabled && w->window->selectionrendermode ){
               GLuint int_code = IntVal(BlkLoc(flist)->Record.fields[5]);
               u3d_pushname(int_code);
               }
             }
             break;
          case REDRAW_ENDMARK:
-            if (wc->selectionenabled && wc->selectionrendermode) {
+            if (w->window->selectionenabled && w->window->selectionrendermode) {
                u3d_popname();
                }
             break;
@@ -950,7 +1017,7 @@ int traversefunctionlist(wbp w)
             var1 = bp1->lslots[k1];
 
             if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
-               setlinewidth(w, num);
+            wc->linewidth3d = num;
             break;
          case REDRAW_PICK:
             /* WAttrib("pick=...") */
@@ -967,7 +1034,7 @@ int traversefunctionlist(wbp w)
 
             if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
 
-            wc->selectionenabled = num;
+            w->window->selectionenabled = num;
             break;
          case REDRAW_TEXMODE:
             /* WAttrib("texmode=...") */
@@ -1138,7 +1205,8 @@ int traversefunctionlist(wbp w)
                ap = (struct b_realarray *) BlkD(d, List)->listhead;
                if (ap->title != T_Realarray)
                   goto free_v_and_fail;
-               u3d_colors(w, ap->a, (int)(BlkD(d, List)->size / 4));
+               wc->numcolors = BlkD(d, List)->size / 4;
+               wc->colors = ap;
                }
             break;
          case REDRAW_MULTMATRIX:      /* MultMatrix() */
@@ -1315,15 +1383,15 @@ int determinematerial(wbp w, char *temp, C_integer r, C_integer g, C_integer b, 
 
   /* set the material property */
    if (!strcmp(temp, "ambient"))
-      u3d_material(U3D_AMBIENT, color);
+      u3d_material(w, U3D_AMBIENT, color);
    else if (!strcmp(temp, "diffuse"))
-      u3d_material(U3D_DIFFUSE, color);
+      u3d_material(w, U3D_DIFFUSE, color);
    else if (!strcmp(temp, "specular"))
-      u3d_material(U3D_SPECULAR, color);
+      u3d_material(w, U3D_SPECULAR, color);
    else if (!strcmp(temp, "emission"))
-      u3d_material(U3D_EMISSION, color);
+      u3d_material(w, U3D_EMISSION, color);
    else if(!strcmp(temp, "shininess")) {
-      u3d_shininess(r);
+      u3d_shininess(w, r);
       }
 
    return Succeeded;
@@ -1367,9 +1435,7 @@ int getmaterials(wbp w, char* buf)
    GLfloat amb[4] = {0}, diff[4] = {0}, spec[4] = {0}, emis[4] = {0};
    GLfloat shine = 0;
 
-   /* query opengl for w's current values */
-   makecurrent(w);
-   u3d_getmaterial(amb, diff, spec, emis, &shine);
+   u3d_getmaterial(w, amb, diff, spec, emis, &shine);
    linearcolor(w, emis);
    linearcolor(w, amb);
    linearcolor(w, diff);
@@ -1450,8 +1516,9 @@ int setcolors(wbp w, dptr args, int nargs, dptr f)
    memcpy(ap->a, c, 4 * n * sizeof(double));
    c_put(f, &d);
 
-   makecurrent(w);
-   u3d_colors(w, c, (int)n);
+   ap = (struct b_realarray *) BlkD(d, List)->listhead;
+   w->context->numcolors = n;
+   w->context->colors = ap;
    free(c);
    return Succeeded;
 }
@@ -1465,6 +1532,7 @@ int setlinewidth3D(wbp w, LONG linewid)
    if (linewid < 0) return RunError;
    makecurrent(w);
    setlinewidth(w, linewid);
+   w->context->linewidth3d = linewid;
 
    /* create a list */
    if (create3Dlisthdr(&f, "linewidth", 4)!=Succeeded)
@@ -1472,7 +1540,7 @@ int setlinewidth3D(wbp w, LONG linewid)
 
    MakeInt(linewid, &width);
    c_put(&f, &width);
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
 
    return Succeeded;
 }
@@ -1527,7 +1595,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the property */
-         u3d_material(U3D_AMBIENT, color);
+         u3d_material(w, U3D_AMBIENT, color);
          MakeStr("ambient", 7, &material);
          c_put(&f, &material);
            }
@@ -1550,7 +1618,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the property */
-         u3d_material(U3D_DIFFUSE, color);
+         u3d_material(w, U3D_DIFFUSE, color);
          MakeStr("diffuse", 7, &material);
          c_put(&f, &material);
          }
@@ -1573,7 +1641,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the property */
-         u3d_material(U3D_SPECULAR, color);
+         u3d_material(w, U3D_SPECULAR, color);
          MakeStr("specular", 8, &material);
          c_put(&f, &material);
          }
@@ -1590,7 +1658,7 @@ int setmaterials(wbp w, char* s)
 
          /* set the shininess */
          shine = atof(sbuf2);
-         u3d_shininess(shine);
+         u3d_shininess(w, shine);
          MakeStr("shininess", 9, &material);
          c_put(&f, &material);
          rd = shine;
@@ -1615,7 +1683,7 @@ int setmaterials(wbp w, char* s)
          glcolor(w, rd, gr, bl, al, color);
 
          /* set the emission color */
-         u3d_material(U3D_EMISSION, color);
+         u3d_material(w, U3D_EMISSION, color);
          MakeStr("emission", 8, &material);
          c_put(&f, &material);
          }
@@ -1627,7 +1695,7 @@ int setmaterials(wbp w, char* s)
             return Failed;
          i = strlen(s);
          glcolor(w, rd, gr, bl, al, color);
-         u3d_material(U3D_DIFFUSE, color);
+         u3d_material(w, U3D_DIFFUSE, color);
          MakeStr("diffuse", 7, &material);
          c_put(&f, &material);
          }
@@ -1641,7 +1709,7 @@ int setmaterials(wbp w, char* s)
       c_put(&f, &b);
       MakeInt(al, &a);
       c_put(&f, &a);
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
 
       /* fail if string is not in the correct format */
       if(s[i] != '\0' && s[i] != ';') return Failed;
@@ -1863,7 +1931,7 @@ int setlight(wbp w, char* s, int light)
       }
 
       /* the lighting on the scene has changed, we must redraw the window */
-      if (w->context->buffermode == IMMEDIATE3D)
+      if (w->window->buffermode == IMMEDIATE3D)
          redraw3D(w);
       return Succeeded;
 }
@@ -2718,7 +2786,7 @@ int settexcoords(wbp w, char* s)
       w->context->autogen = 1;
       mode = onedesc;
       c_put(&f, &mode);
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return Succeeded;
       }
 
@@ -2778,7 +2846,7 @@ int settexcoords(wbp w, char* s)
          return RunError;
       /* save the number of texture coordinates */
       w->context->numtexcoords = j;
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
      }
    /* return an error for any other value */
    else return RunError;
@@ -3146,7 +3214,7 @@ int translate(wbp w, dptr argv, int i, dptr f)
 
    for (j = i; j < i+3; j++)
       rp->fields[2 + j - i] = argv[j];
-   c_put(&(w->window->funclist), f);
+   dlist_put(w, f);
    return 0;
 }
 
@@ -3190,7 +3258,7 @@ int rotate(wbp w, dptr argv, int i, dptr f)
    rp->fields[2] = argv[i+1];
    rp->fields[3] = argv[i+2];
    rp->fields[4] = argv[i+3];
-   c_put(&(w->window->funclist), f);
+   dlist_put(w, f);
    return 0;
 }
 
@@ -3232,7 +3300,7 @@ int scale(wbp w, dptr argv, int i, dptr f)
 
    for (j = i; j < i+3; j++)
       rp->fields[2 + j - i] = argv[j];
-   c_put(&(w->window->funclist), f);
+   dlist_put(w, f);
    return 0;
 }
 
@@ -3368,11 +3436,11 @@ int texture_24img(wbp w, struct imgdata im)
 }
 
 /*
- * font3dfile() - the full name of the current 3D font's file, to be freed
- * by the caller.  The fonts are in dat/fonts of the Unicon installation.
+ * font3dfile(f) - the full name of the file of 3D font f, to be freed by
+ * the caller.  The fonts are in dat/fonts of the Unicon installation.
  */
 #if HAVE_FONT3D
-static char *font3dfile()
+static char *font3dfile(wfp f)
 {
    char *p, *q;
 #ifdef WIN32
@@ -3383,10 +3451,6 @@ static char *font3dfile()
    static char *full_name = NULL;
    struct stat sb;
 
-   if (!curr_font) {
-      add_3dfont("nimbu26.ttf", 5, 5);
-      curr_font = end_font;
-      }
    if (full_name==NULL) {
       full_name = (char *) malloc(sizeof(char)*255);
       findonpath("unicon", full_name, 255);
@@ -3396,11 +3460,11 @@ static char *font3dfile()
       *q = '\0';
       }
    p = (char *) malloc(strlen(full_name) + strlen(path) +
-                       strlen(curr_font->name) + 1);
+                       strlen(f->name) + 1);
    if (!p) return NULL;
    strcpy(p, full_name);
    strcat(p,path);
-   strcat(p,curr_font->name);
+   strcat(p,f->name);
 
 #if UNIX
    /*
@@ -3416,7 +3480,7 @@ static char *font3dfile()
    {
    char rel[64 + 255];
    char *r;
-   snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", curr_font->name);
+   snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", f->name);
 #if COMPILER
    {
    extern char *iconc_refpath;
@@ -3462,13 +3526,22 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
 #if HAVE_FONT3D
    int rv;
    char *p;
+   wfp f = w->context->font3d;
 
-   if ((p = font3dfile()) == NULL)
+   if (f == NULL) {
+      f = srch_3dfont("nimbu26.ttf", 5, 5);
+      if (f == NULL) {
+         if (!add_3dfont("nimbu26.ttf", 5, 5))
+            return Failed;
+         f = end_font;
+         }
+      w->context->font3d = f;
+      }
+   if ((p = font3dfile(f)) == NULL)
       return Failed;
    makecurrent(w);
    /* text is laid out in units of 1/64 */
-   rv = u3d_drawstring(x*64, y*64, z*64, s, p, curr_font->size,
-                       curr_font->type);
+   rv = u3d_drawstring(x*64, y*64, z*64, s, p, f->size, f->type);
    free(p);
    return rv;
 #else                                   /* HAVE_FONT3D */
@@ -3515,11 +3588,16 @@ srch_3dfont(char *fname, int fsize, char ftype)
 }
 
 /*
- * Select the 3D font for Unicon font spec s: the TrueType files
- * in dat/fonts stand in for the standard families.
+ * mkfont3d(w, s) - draw w's 3D text in the font of Unicon font spec s from
+ * now on.  The TrueType files in dat/fonts stand in for the standard
+ * families.
  */
-void mkfont3d(char *s)
+void mkfont3d(wbp w, char *s)
 {
+   static dptr constr = NULL;
+   tended struct descrip f;
+   tended struct b_record *rp;
+   wfp fp;
    int flags, size, tp;
    char family[MAXFONTWORD+1], fn[80];
    char *stdfam = NULL;
@@ -3590,12 +3668,26 @@ void mkfont3d(char *s)
            else if (flags & FONTFLAG_ITALIC) strcat(fn, "I");
            strcat(fn, ".TTF");
            }
-        curr_font = srch_3dfont(fn, size, tp);
-        if (!curr_font) {
-          add_3dfont(fn, size, tp);
-          curr_font = end_font;
-          }
+        fp = srch_3dfont(fn, size, tp);
+        if (fp == NULL) {
+           if (!add_3dfont(fn, size, tp))
+              return;
+           fp = end_font;
+           }
       }
+      w->context->font3d = fp;
+
+      /* text in a redraw is drawn in it too */
+      if (!constr && !(constr = rec_structor3d("gl_font3d")))
+         syserr("failed to create opengl record constructor");
+      Protect(rp = alcrecd(BlkD(*constr, Proc)->nfields, BlkLoc(*constr)),
+              return);
+      f.dword = D_Record;
+      f.vword.bptr = (union block *) rp;
+      MakeStr("Font3d", 6, &(rp->fields[0]));
+      MakeInt(si_s2i(redraw3Dnames, "Font3d"), &rp->fields[1]);
+      MakeInt((word)fp, &rp->fields[2]);
+      dlist_put(w, &f);
     }
 }
 
@@ -3644,7 +3736,7 @@ int setmeshmode(wbp w, char* s)
    else return Failed;
 
    MakeInt(t, &(rp->fields[2]));
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
 
    w->context->meshmode = t;
    return Succeeded;
@@ -3662,18 +3754,18 @@ int setselectionmode(wbp w, char* s)
      return RunError;
 
    if (!strcmp("on", s))
-           wc->selectionenabled = 1;
+           w->window->selectionenabled = 1;
    else if (!strcmp("off", s))
-           wc->selectionenabled = 0;
+           w->window->selectionenabled = 0;
    else
            return RunError;
 
-   wc->app_use_selection3D = 1;
+   w->window->app_use_selection3D = 1;
 
-   MakeInt(wc->selectionenabled, &mode);
+   MakeInt(w->window->selectionenabled, &mode);
    c_put(&f, &mode);
 
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
    return Succeeded;
 }
 
@@ -3706,7 +3798,7 @@ int setselectionmode(wbp w, char* s)
 #endif                                  /* MSWindows */
 
 #define TEXUPDATE(win, wc, texhand, tex, wd, ht) \
-      if (wc->buffermode) { \
+      if (win->window->buffermode) { \
          wc->curtexture = texhand; \
          MKCURRENT3D(wc->display->stex[texhand].w); \
          bindtexname(wc->display->stex[texhand].texName); \
@@ -4500,14 +4592,14 @@ int create3Dcontext(wbp w)
    wdp wd = w->window->display;
 #ifdef MSWindows
    HDC hdc = GetDC(w->window->iconwin);
-   wc->ctx = newwglcontext(hdc);
+   w->window->ctx = newwglcontext(hdc);
    ReleaseDC(w->window->iconwin, hdc);
-   if (wc->ctx == NULL)
+   if (w->window->ctx == NULL)
       return Failed;
    makecurrent(w);
 #else
-   wc->ctx = newglxcontext(wd);
-   if (wc->ctx == NULL)
+   w->window->ctx = newglxcontext(wd);
+   if (w->window->ctx == NULL)
       return Failed;
    makecurrent(w);
 #endif

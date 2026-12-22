@@ -1,0 +1,84 @@
+#
+# The attributes of a 3D window: a redraw starts from those that the
+# display list began with, whatever was set later, and leaves those of the
+# window as they are.  EraseArea() goes back to the default color, dim,
+# line width, look, colors and texture coordinates, and keeps the others.
+#
+
+procedure main()
+   local w, canvas, i, p, a
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("attribs", "gl", "size=160,120", "bg=black", "buffer=on",
+             "slices=20", canvas) | stop("no 3D window: ", &errortext)
+
+   # a mesh mode set later leaves the polygons before it filled
+   square(w, -1.0)
+   Refresh(w)
+   write("filled: ", at(w, 40, 60))
+   WAttrib(w, "meshmode=lines")
+   square(w, 1.0)
+   every i := 1 to 2 do {
+      Refresh(w)
+      write("redraw ", i, ": filled: ", at(w, 40, 60), " lines: ",
+            at(w, 120, 60))
+      }
+
+   # and Colors(), Fg() and dim=
+   EraseArea(w)
+   WAttrib(w, "meshmode=polygon")
+   square(w, -1.0)
+   Fg(w, "red")
+   square(w, 1.0)
+   Colors(w, "blue", "blue", "blue", "blue")
+   WAttrib(w, "dim=2")
+   every i := 1 to 2 do {
+      Refresh(w)
+      write("redraw ", i, ": before: ", at(w, 40, 60), " after: ",
+            at(w, 120, 60))
+      }
+
+   # what a redraw sets is not what the window has
+   write("dim=", WAttrib(w, "dim"), " meshmode=", WAttrib(w, "meshmode"),
+         " slices=", WAttrib(w, "slices"))
+
+   # rebuilding the list starts from the defaults, in each frame and redraw
+   WAttrib(w, "linewidth=4", "rings=7", "texmode=modulate")
+   Shading(w, "flat")
+   a := WAttrib(w, "fg")
+   every i := 1 to 2 do {
+      EraseArea(w)
+      if a == WAttrib(w, "fg") then write("fg is kept")
+      write("dim=", WAttrib(w, "dim"), " linewidth=", WAttrib(w, "linewidth"),
+            " slices=", WAttrib(w, "slices"), " rings=", WAttrib(w, "rings"),
+            " texmode=", WAttrib(w, "texmode"))
+      square(w, -1.0)
+      Fg(w, "red")
+      square(w, 1.0)
+      WAttrib(w, "dim=2", "linewidth=5")
+      Refresh(w)
+      write("frame ", i, ": ", at(w, 40, 60), " ", at(w, 120, 60))
+      Refresh(w)
+      write("again ", i, ": ", at(w, 40, 60), " ", at(w, 120, 60))
+      }
+   close(w)
+end
+
+# a square around x, 3 away
+procedure square(w, x)
+   DrawPolygon(w, x - 0.5, -0.5, -3, x + 0.5, -0.5, -3,
+               x + 0.5, 0.5, -3, x - 0.5, 0.5, -3)
+end
+
+# the color of a pixel: what stands out in it
+procedure at(w, x, y)
+   local p, r, g, b
+   p := Pixel(w, x, y, 1, 1)
+   p ? { r := tab(many(&digits)); move(1); g := tab(many(&digits))
+         move(1); b := tab(many(&digits)) }
+   if r + g + b < 6000 then return "black"
+   if r > 2 * g & r > 2 * b then return "red"
+   if b > 2 * r & b > 2 * g then return "blue"
+   return "gray"
+end

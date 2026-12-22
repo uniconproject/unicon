@@ -37,7 +37,7 @@ function{1} DrawTorus(argv[argc])
       CheckArgMultiple(5);
 
       wc = w->context;
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
       /* tori are not allowed in a 2-dim space */
       if (wc->dim == 2)
          runerr(150);
@@ -72,7 +72,7 @@ function{1} DrawTorus(argv[argc])
 
          for(j = i; j < i + 5; j++)
             rp->fields[2 + j-i] = argv[j];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
 
         /* Since we are using double buffers, swap */
@@ -102,7 +102,7 @@ function{1} DrawCube(argv[argc])
       OptWindow(w);
       EnsureWindow3D(w);
       CheckArgMultiple(4);
-      bfmode = w->context->buffermode;
+      bfmode = w->window->buffermode;
 
       /* Cubes are not 2-dim objects */
       if (w->context->dim == 2)
@@ -140,7 +140,7 @@ function{1} DrawCube(argv[argc])
 
          for(j = i; j < i + 4; j++)
             rp->fields[2 + j - i] = argv[j];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
 
       if (bfmode)
@@ -182,7 +182,7 @@ function{1} DrawSphere(argv[argc])
             syserr("failed to create opengl record constructor");
       nfields = (int) BlkD(*constr, Proc)->nfields;
 
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
       for(i = warg; i < argc; i += 4) {
 
          /* convert parameters and draw a sphere */
@@ -209,7 +209,7 @@ function{1} DrawSphere(argv[argc])
          rp->fields[3] = argv[i+1];
          rp->fields[4] = argv[i+2];
          rp->fields[5] = argv[i+3];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
 
       if (bfmode)
@@ -250,7 +250,7 @@ function{1} DrawCylinder(argv[argc])
             syserr("failed to create opengl record constructor");
       nfields = (int) BlkD(*constr,Proc)->nfields;
 
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
 
       for(i = warg; i < argc; i += 6) {
 
@@ -278,7 +278,7 @@ function{1} DrawCylinder(argv[argc])
            /* put parameters in the list */
          for(j = i; j < i + 6; j++)
             rp->fields[2 + j - i] = argv[j];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
       if (bfmode)
          swapbuffers(w, 0);
@@ -314,7 +314,7 @@ function{1} DrawDisk(argv[argc])
             syserr("failed to create opengl record constructor");
       nfields = (int) BlkD(*constr, Proc)->nfields;
 
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
 
       for (i = warg; i < argc; i += 7) {
          if (argc-warg <= i+3)
@@ -361,7 +361,7 @@ function{1} DrawDisk(argv[argc])
             }
          if (bfmode)
             u3d_disk(r1, r2, a1, a2, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
         }
       if (bfmode)
          swapbuffers(w, 0);
@@ -395,25 +395,25 @@ function{1} Eye(argv[argc])
             if (!cnv:C_double(argv[warg+i], x))
                runerr(102, argv[warg+i]);
          switch (i) {
-         case 0: wc->eyeposx = x; break;
-         case 1: wc->eyeposy = x; break;
-         case 2: wc->eyeposz = x; break;
-         case 3: wc->eyedirx = x; break;
-         case 4: wc->eyediry = x; break;
-         case 5: wc->eyedirz = x; break;
-         case 6: wc->eyeupx = x; break;
-         case 7: wc->eyeupy = x; break;
-         case 8: wc->eyeupz = x; break;
+         case 0: w->window->eyeposx = x; break;
+         case 1: w->window->eyeposy = x; break;
+         case 2: w->window->eyeposz = x; break;
+         case 3: w->window->eyedirx = x; break;
+         case 4: w->window->eyediry = x; break;
+         case 5: w->window->eyedirz = x; break;
+         case 6: w->window->eyeupx = x; break;
+         case 7: w->window->eyeupy = x; break;
+         case 8: w->window->eyeupz = x; break;
             }
          i++;
          }
 
       /* with buffer=on, the next Refresh() shows the new view */
-      if (warg < argc && wc->buffermode == IMMEDIATE3D) redraw3D(w);
+      if (warg < argc && w->window->buffermode == IMMEDIATE3D) redraw3D(w);
 
       sprintf(abuf,"%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
-              wc->eyeposx, wc->eyeposy, wc->eyeposz, wc->eyedirx,
-              wc->eyediry, wc->eyedirz, wc->eyeupx, wc->eyeupy, wc->eyeupz);
+              w->window->eyeposx, w->window->eyeposy, w->window->eyeposz, w->window->eyedirx,
+              w->window->eyediry, w->window->eyedirz, w->window->eyeupx, w->window->eyeupy, w->window->eyeupz);
       len = strlen(abuf);
       StrLoc(result) = alcstr(abuf, len);
       SetStrLen(result, len);
@@ -556,7 +556,7 @@ function{1} PopMatrix(argv[argc])
              fail;
          MakeInt(draw_code, &(rp->fields[1]));
 
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
       return f;
       }
@@ -604,7 +604,7 @@ function{1} PushMatrix(argv[argc])
         fail;
       MakeInt(draw_code, &(rp->fields[1]));
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -737,7 +737,7 @@ function{1} IdentityMatrix(argv[argc])
         fail;
       MakeInt(draw_code, &(rp->fields[1]));
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
 
       /* load identity matrix */
       identitymatrix();
@@ -793,7 +793,7 @@ function{1} MatrixMode(argv[argc])
 
       /* put parameter in the list */
       rp->fields[2] = argv[warg];
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -904,7 +904,7 @@ function{1} Texture(argv[argc])
          texhandle = IntVal(BlkLoc(argv[warg])->Record.fields[2]);
          rp->fields[2] = BlkLoc(argv[warg])->Record.fields[2];
          bindtexture(w, texhandle);
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          return f;
          }
 
@@ -937,7 +937,7 @@ function{1} Texture(argv[argc])
             if (wc->curtexture == wc->display->ntextures)
                wc->display->ntextures++;
             MakeInt(wc->curtexture, &(rp->fields[2]));
-            c_put(&(w->window->funclist), &f);
+            dlist_put(w, &f);
             return f;
             }
          else {
@@ -1004,7 +1004,7 @@ function{1} Texcoord(argv[argc])
                wc->numtexcoords = 0;
                mode = onedesc;
                c_put(&f, &mode);
-               c_put(&(w->window->funclist), &f);
+               dlist_put(w, &f);
                return f;
                }
             else fail;
@@ -1028,7 +1028,7 @@ function{1} Texcoord(argv[argc])
       if (num % 2  != 0) {
          runerr(154);
          }
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -1078,7 +1078,7 @@ function{1} Normals(argv[argc])
       wc->numnormals = num;
       c_put(&f, &d);
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -1103,7 +1103,7 @@ function{1} Colors(argv[argc])
          case Failed:   fail;
          case RunError: runerr(0);
          }
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -1153,7 +1153,7 @@ function{1} MultMatrix(argv[argc])
       ap = (struct b_realarray *) BlkD(d, List)->listhead;
 #endif                                  /* Arrays */
       c_put(&f, &d);
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
 #if HAVE_LIBGL
       u3d_multmatrix(ap->a);
 #endif                                  /* HAVE_LIBGL */
@@ -1226,8 +1226,9 @@ function{1} WSection(argv[argc])
       if (argc-warg==0) {       /* section ends */
          if (!section_length(w))
             syserr("failed to find the section length");
+         dlist_section(w, NULL);
          section_depth--;
-         if (!(wc->selectionenabled))
+         if (!(w->window->selectionenabled))
             return C_integer 1;   /* selection is off. no record need to be added */
 
          /*  selection is enabled. add a record to mark the end of the section  */
@@ -1284,17 +1285,17 @@ function{1} WSection(argv[argc])
       MakeInt(section_depth, &(rp->fields[6]));
       section_depth++;
 
-      if (wc->selectionenabled) {
+      if (w->window->selectionenabled) {
          /*  integer code for opengl selection */
-         MakeInt(wc->selectionnamecount, &(rp->fields[5]));
+         MakeInt(w->window->selectionnamecount, &(rp->fields[5]));
 
-         if (wc->selectionnamecount >= wc->selectionnamelistsize) {
+         if (w->window->selectionnamecount >= w->window->selectionnamelistsize) {
             SUSPEND_THREADS();
-            if (wc->selectionnamecount >= wc->selectionnamelistsize) {
-               wc->selectionnamelistsize *=2;
-               wc->selectionnamelist=realloc(wc->selectionnamelist,
-                        wc->selectionnamelistsize*sizeof(char*));
-               if (wc->selectionnamelist == NULL) fail;
+            if (w->window->selectionnamecount >= w->window->selectionnamelistsize) {
+               w->window->selectionnamelistsize *=2;
+               w->window->selectionnamelist=realloc(w->window->selectionnamelist,
+                        w->window->selectionnamelistsize*sizeof(char*));
+               if (w->window->selectionnamelist == NULL) fail;
                }
             RESUME_THREADS();
             }
@@ -1302,13 +1303,13 @@ function{1} WSection(argv[argc])
          if (!cnv:C_string(argv[warg], tmp))
             runerr(103, argv[warg]);
 
-         wc->selectionnamelist[wc->selectionnamecount] = strdup(tmp);
-         wc->selectionnamecount++;
+         w->window->selectionnamelist[w->window->selectionnamecount] = strdup(tmp);
+         w->window->selectionnamecount++;
          }
       else
         rp->fields[5]=zerodesc;
 
-      c_put(&(w->window->funclist), &f);
+      dlist_section(w, &f);
       return f;
   }
 end
@@ -1356,7 +1357,7 @@ function{1} Shading(argv[argc])
       if (setlook(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
           != Succeeded)
          fail;
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -1402,7 +1403,7 @@ function{1} Fog(argv[argc])
       if (setfog(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
           != Succeeded)
          fail;
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -1530,8 +1531,8 @@ function{0,1} DrawModel(argv[argc])
       makecurrent(w);
       if (drawmodel(w, rp) != Succeeded)
          fail;
-      c_put(&(w->window->funclist), &f);
-      if (wc->buffermode)
+      dlist_put(w, &f);
+      if (w->window->buffermode)
          swapbuffers(w, 0);
       return f;
       }
@@ -1590,8 +1591,8 @@ function{1} DrawParticles(argv[argc])
       makecurrent(w);
       if (drawparticles(w, rp) != Succeeded)
          fail;
-      c_put(&(w->window->funclist), &f);
-      if (wc->buffermode)
+      dlist_put(w, &f);
+      if (w->window->buffermode)
          swapbuffers(w, 0);
       return f;
       }
@@ -1640,9 +1641,9 @@ function{1} Effect(argv[argc])
       makecurrent(w);
       if (applyeffect(w, rp) != Succeeded)
          fail;
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       /* the whole frame changes, so it is drawn again */
-      if (w->context->buffermode) {
+      if (w->window->buffermode) {
          redraw3D(w);
          }
       return f;
@@ -1700,8 +1701,8 @@ function{1} Skybox(argv[argc])
          case Failed:   fail;
          case RunError: runerr(0);
          }
-      c_put(&(w->window->funclist), &f);
-      if (wc->buffermode)
+      dlist_put(w, &f);
+      if (w->window->buffermode)
          swapbuffers(w, 0);
       return f;
       }
@@ -1751,9 +1752,9 @@ function{1} Shadows(argv[argc])
       makecurrent(w);
       if (applyshadows(w, rp) != Succeeded)
          fail;
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       /* the whole frame changes, so it is drawn again */
-      if (w->context->buffermode) {
+      if (w->window->buffermode) {
          redraw3D(w);
          }
       return f;

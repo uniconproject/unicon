@@ -64,11 +64,6 @@ struct u3d_vertex {
    unsigned short c[4];                 /* color, if the draw has them */
    };
 
-struct u3d_material {
-   float color[4][4];                   /* ambient, diffuse, specular, emission */
-   float shininess;
-   };
-
 struct u3d_light {
    int on;
    float pos[4];                        /* eye coordinates; w is 0 for a
@@ -237,10 +232,8 @@ struct u3d_state {
    double pr[U3D_PRDEPTH][16];
    int mvtop, prtop;
    int projmode;                        /* matrix mode is "projection" */
-   struct u3d_material mat;
    struct u3d_light light[U3D_MAXLIGHTS];
    int lightserial;
-   unsigned int texname;                /* texture in use, or 0 */
    struct u3d_mesh mesh[U3D_MAXMESHES];
    struct u3d_batch batch[U3D_MAXBATCHES];
    struct u3d_source source[U3D_MAXSOURCES];
@@ -248,9 +241,6 @@ struct u3d_state {
    unsigned long clock;
    struct u3d_vertex *v;                /* vertices being assembled */
    int nv, maxv;
-   double *colors;                      /* of Colors(), for later draws */
-   int ncolors, maxcolors;
-   void *colorswc;                      /* the context they were given in */
    void *ftlib;                         /* FreeType library of the fonts */
    struct u3d_font **font;              /* fonts for 3D text */
    int nfonts, maxfonts;
@@ -510,13 +500,13 @@ static void u3d_projection(wbp w)
       u3d_view_frustum(m, w, ws->width, ws->height);
 }
 
-static void u3d_defaultmaterial()
+void u3d_defaultmaterial(struct u3d_material *m)
 {
    static float deflt[4][4] = {
       {0.2, 0.2, 0.2, 1.0}, {0.8, 0.8, 0.8, 1.0},
       {0.0, 0.0, 0.0, 1.0}, {0.0, 0.0, 0.0, 1.0}};
-   memcpy(u3d_cur->mat.color, deflt, sizeof(deflt));
-   u3d_cur->mat.shininess = 50.0;
+   memcpy(m->color, deflt, sizeof(deflt));
+   m->shininess = 50.0;
 }
 
 /*
@@ -546,27 +536,17 @@ void u3d_resume(void *st)
 }
 
 /*
- * u3d_slot(w) - where the state of w's OpenGL context is kept.  On X11
- * each graphics context has its own OpenGL context; on SDL a window has
- * one, shared by all its bindings, as are its lights and matrices.
- */
-static struct u3d_state **u3d_slot(wbp w)
-{
-#ifdef SDLGraphics
-   return &w->window->u3d;
-#else                                   /* SDLGraphics */
-   return &w->context->u3d;
-#endif                                  /* SDLGraphics */
-}
-
-/*
- * u3d_ensure(w) - make w's OpenGL context current if another's is, so
- * that a 3D function draws in w.
+ * u3d_ensure(w) - make the OpenGL context of w's window current if
+ * another's is, so that a 3D function draws in it.  A window has one,
+ * with one set of lights and matrices, for all its bindings; what is
+ * drawn has the attributes of the binding it is drawn through.
  */
 void u3d_ensure(wbp w)
 {
-   if (u3d_cur == NULL || u3d_cur != *u3d_slot(w))
+   if (u3d_cur == NULL || u3d_cur != w->window->u3d)
       makecurrent(w);
+   else if (!u3d_cur->redrawing)
+      u3d_cur->w = w;
 }
 
 /*
@@ -575,7 +555,7 @@ void u3d_ensure(wbp w)
  */
 void u3d_makecurrent(wbp w)
 {
-   struct u3d_state **slot = u3d_slot(w);
+   struct u3d_state **slot = &w->window->u3d;
    struct u3d_state *st = *slot;
    int i;
 
@@ -594,7 +574,6 @@ void u3d_makecurrent(wbp w)
       u3d_cur = *slot = st;
       u3d_identity(st->mv[0]);
       u3d_identity(st->pr[0]);
-      u3d_defaultmaterial();
       /* as OpenGL: light 0 is white, the others are black */
       for (i = 0; i < U3D_MAXLIGHTS; i++) {
          st->light[i].pos[2] = 1.0;
@@ -621,7 +600,7 @@ void u3d_makecurrent(wbp w)
  */
 void u3d_free(wbp w)
 {
-   struct u3d_state **slot = u3d_slot(w);
+   struct u3d_state **slot = &w->window->u3d;
 
    if (*slot == NULL)
       return;
@@ -629,6 +608,15 @@ void u3d_free(wbp w)
    makecurrent(w);
    if (u3d_cur == *slot)                /* its context is current */
       u3d_drop(slot);
+}
+
+/*
+ * u3d_unbind(w) - w goes away; its window may stay, with other bindings.
+ */
+void u3d_unbind(wbp w)
+{
+   if (w->window->u3d != NULL && w->window->u3d->w == w)
+      w->window->u3d->w = NULL;
 }
 
 /*
@@ -658,7 +646,6 @@ void u3d_drop(struct u3d_state **slot)
       }
    u3db_freecontext(st->backend);
    free(st->v);
-   free(st->colors);
    free(st->later);
    free(st->lv);
    free(st->lskin);
@@ -780,25 +767,20 @@ int u3d_popmatrix()
  * Materials and lights.
  */
 
-void u3d_material(int what, float *color)
+void u3d_material(wbp w, int what, float *color)
 {
-   if (u3d_cur != NULL)
-      memcpy(u3d_cur->mat.color[what], color, 4 * sizeof(float));
+   memcpy(w->context->mat.color[what], color, 4 * sizeof(float));
 }
 
-void u3d_shininess(double shine)
+void u3d_shininess(wbp w, double shine)
 {
-   if (u3d_cur != NULL)
-      u3d_cur->mat.shininess = shine;
+   w->context->mat.shininess = shine;
 }
 
-void u3d_getmaterial(float *amb, float *diff, float *spec, float *emis,
+void u3d_getmaterial(wbp w, float *amb, float *diff, float *spec, float *emis,
                      float *shine)
 {
-   struct u3d_material *m;
-   if (u3d_cur == NULL)
-      return;
-   m = &u3d_cur->mat;
+   struct u3d_material *m = &w->context->mat;
    memcpy(amb, m->color[U3D_AMBIENT], 4 * sizeof(float));
    memcpy(diff, m->color[U3D_DIFFUSE], 4 * sizeof(float));
    memcpy(spec, m->color[U3D_SPECULAR], 4 * sizeof(float));
@@ -914,34 +896,8 @@ void u3d_getlight(int n, float *pos, float *amb, float *diff, float *spec,
 void u3d_bindtexture(unsigned int name)
 {
    if (u3d_cur != NULL)
-      u3d_cur->texname = name;
+      u3d_cur->w->context->texname = name;
    u3db_bindtexture(name);
-}
-
-/*
- * u3d_colors(w, c, n) - the vertices of the polygons, lines and points
- * drawn from now on with w's context have the n colors c, four numbers
- * each from 0 to 1, in place of the material's diffuse color; n 0 turns
- * them off.  A walk of the display list starts with none.
- */
-int u3d_colors(wbp w, double *c, int n)
-{
-   struct u3d_state *st = u3d_cur;
-
-   if (st == NULL)
-      return Failed;
-   st->colorswc = w->context;
-   if (n > st->maxcolors) {
-      double *p = realloc(st->colors, 4 * n * sizeof(double));
-      if (p == NULL)
-         return Failed;
-      st->colors = p;
-      st->maxcolors = n;
-      }
-   if (n > 0)
-      memcpy(st->colors, c, 4 * n * sizeof(double));
-   st->ncolors = n;
-   return Succeeded;
 }
 
 /*
@@ -952,7 +908,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    struct u3d_state *st = u3d_cur;
    double *pr = st->pr[st->prtop];
    double c[9], det;
-   wcp wc;
+   wcp wc = st->w->context;
    int i;
 
    for (i = 0; i < 16; i++) {
@@ -978,25 +934,24 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    for (i = 0; i < 9; i++)
       d->nm[i] = (det < 0) ? -c[i] : c[i];
 
-   d->mat = &st->mat;
+   d->mat = &wc->mat;
    d->light = st->light;
    d->lightserial = st->lightserial;
    d->texenv = U3D_TEXOFF;
    d->tex = 0;
-   if (textured && st->texname != 0) {
-      switch (st->w->context->texmode) {
+   if (textured && wc->texname != 0) {
+      switch (wc->texmode) {
          case U3D_REPLACE:  d->texenv = U3D_TEXREPLACE;  break;
          case U3D_MODULATE: d->texenv = U3D_TEXMODULATE; break;
          case U3D_BLEND:    d->texenv = U3D_TEXBLEND;    break;
          }
       if (d->texenv != U3D_TEXOFF)
-         d->tex = st->texname;
+         d->tex = wc->texname;
       }
    d->spheremap = 0;
    d->vcolors = 0;
    d->text = 0;
 
-   wc = st->w->context;
    d->look = wc->look;
    d->lookamount = wc->lookamount;
    memcpy(d->lookcolor, wc->lookcolor, sizeof(d->lookcolor));
@@ -1125,8 +1080,8 @@ static int u3d_lightview(wbp w)
             lights[nl++] = i;
 
    if (sh->size > 0.0) {                /* around where the eye looks */
-      double dx = wc->eyedirx - wc->eyeposx, dy = wc->eyediry - wc->eyeposy,
-             dz = wc->eyedirz - wc->eyeposz;
+      double dx = w->window->eyedirx - w->window->eyeposx, dy = w->window->eyediry - w->window->eyeposy,
+             dz = w->window->eyedirz - w->window->eyeposz;
       c[0] = c[1] = 0.0;
       c[2] = -sqrt(dx * dx + dy * dy + dz * dz);
       r = sh->size;
@@ -2031,7 +1986,7 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
    struct u3d_draw d;
    wsp ws = st->w->window;
    double *mv = st->mv[st->mvtop], *pr = st->pr[st->prtop];
-   double width = LINEWIDTH(st->w), ident[16], det;
+   double width = st->w->context->linewidth3d, ident[16], det;
    long base = p - st->v;
    int i, j, k, count, step;
 
@@ -2424,9 +2379,9 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
       return Failed;
 
    /* the colors of Colors(), until it is given again */
-   if (st->ncolors > 0 && st->colorswc == (void *)wc) {
-      col = st->colors;
-      k = st->ncolors;
+   if (wc->numcolors > 0) {
+      col = wc->colors->a;
+      k = wc->numcolors;
       }
    if (dim < 2 || dim > 4)
       return Succeeded;
@@ -3671,7 +3626,7 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
          u3d_bound(st->mv[st->mvtop], st->v, st->nv, 0.0);
       u3db_draw(st->backend, st->v, st->nv, U3D_TRIANGLES, &d);
       }
-   u3db_bindtexture(st->texname);
+   u3db_bindtexture(st->w->context->texname);
    return Succeeded;
 }
 
@@ -4007,9 +3962,9 @@ static void u3d_eyeview(wbp w, double *m)
    double eye[3], at[3], up[3];
 
    u3d_identity(m);
-   eye[0] = wc->eyeposx; eye[1] = wc->eyeposy; eye[2] = wc->eyeposz;
-   at[0] = wc->eyedirx;  at[1] = wc->eyediry;  at[2] = wc->eyedirz;
-   up[0] = wc->eyeupx;   up[1] = wc->eyeupy;   up[2] = wc->eyeupz;
+   eye[0] = w->window->eyeposx; eye[1] = w->window->eyeposy; eye[2] = w->window->eyeposz;
+   at[0] = w->window->eyedirx;  at[1] = w->window->eyediry;  at[2] = w->window->eyedirz;
+   up[0] = w->window->eyeupx;   up[1] = w->window->eyeupy;   up[2] = w->window->eyeupz;
    u3d_lookat(m, eye, at, up);
 }
 
@@ -4020,12 +3975,14 @@ static int u3d_walk(wbp w)
 {
    struct u3d_state *st = u3d_cur;
    wcp wc = w->context;
+   wsp ws = w->window;
    double saved[16], *m;
    int savedtop, rv = Succeeded;
 
    /*
-    * The list is drawn as seen from the eye, starting from default
-    * materials.  The live modelview matrix is put back afterwards.
+    * The list is drawn as seen from the eye, starting from the attributes
+    * it began with.  The live modelview matrix, and the attributes of the
+    * binding, are put back afterwards.
     */
    st->projmode = 0;
    savedtop = st->mvtop;
@@ -4035,14 +3992,8 @@ static int u3d_walk(wbp w)
    u3d_placelights(m);
    if (!st->pick && !st->shadowpass)
       memcpy(st->eyeview, m, sizeof(st->eyeview));
-   u3d_defaultmaterial();
-   wc->autogen = 1;
-   st->ncolors = 0;
-   /* and from the defaults of what the list changes, whichever walk ran
-      before it */
-   setlinewidth(w, 1);
-   wc->dim = 3;
-   resetlooks(w);
+   ws->live3d = wc->a3d;
+   wc->a3d = ws->start3d;
 
    /* emitters that the last redraw passed by are forgotten */
    if (!st->pick && !st->shadowpass) {
@@ -4055,7 +4006,7 @@ static int u3d_walk(wbp w)
       st->nlater = st->nlv = st->nlskin = 0;
       }
 
-   if (w->window->funclist.vword.bptr != NULL)
+   if (ws->funclist.vword.bptr != NULL)
       rv = traversefunctionlist(w);
 
    if (!st->pick && !st->shadowpass) {
@@ -4074,6 +4025,8 @@ static int u3d_walk(wbp w)
 
    st->mvtop = savedtop;
    memcpy(st->mv[savedtop], saved, sizeof(saved));
+   wc->a3d = ws->live3d;
+   memset(&ws->live3d, 0, sizeof(ws->live3d));
    return rv;
 }
 

@@ -28,7 +28,7 @@ endif
 GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
    text3d font3d reopen dyntex texclone mix2d3d overlay fullscreen fov frames looks \
    particles effects skybox shadows xmodel model gltf batch state lines \
-   seethru lights shadowlights colors
+   seethru lights shadowlights colors attribs clones
 
 # pickmodel clicks in its window with xdotool, on X11, where there is one
 ifneq ($(TOS),Darwin)

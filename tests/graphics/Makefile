@@ -64,6 +64,7 @@ NOWSTD = yes
 endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
+GFXTESTS += nodisplay
 ifneq ($(XVFB),)
 # keyfocus types and moves the focus with xdotool, where there is one
 ifneq ($(shell command -v xdotool 2>/dev/null),)

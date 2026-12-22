@@ -1023,10 +1023,10 @@ function{1} DrawLine(argv[argc])
            runerr(305, argv[warg]);
          c_put(&f, &d);
 
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
 
          /* buffer=on leaves the drawing to Refresh() */
-         if (w->context->buffermode == IMMEDIATE3D)
+         if (w->window->buffermode == IMMEDIATE3D)
             redraw3D(w);
          return f;
          }
@@ -1118,10 +1118,10 @@ function{1} DrawPoint(argv[argc])
            runerr(305, argv[warg]);
          c_put(&f, &d);
 
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
 
          /* buffer=on leaves the drawing to Refresh() */
-         if (w->context->buffermode == IMMEDIATE3D)
+         if (w->window->buffermode == IMMEDIATE3D)
             redraw3D(w);
          return f;
          }
@@ -1188,10 +1188,10 @@ function{1} DrawPolygon(argv[argc])
            runerr(305, argv[warg]);
          c_put(&f, &d);
 
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
 
          /* buffer=on leaves the drawing to Refresh() */
-         if (w->context->buffermode == IMMEDIATE3D)
+         if (w->window->buffermode == IMMEDIATE3D)
             redraw3D(w);
          return f;
          }
@@ -1353,10 +1353,10 @@ function{1} DrawSegment(argv[argc])
            runerr(305, argv[warg]);
          c_put(&f, &d);
 
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
 
          /* buffer=on leaves the drawing to Refresh() */
-         if (w->context->buffermode == IMMEDIATE3D)
+         if (w->window->buffermode == IMMEDIATE3D)
             redraw3D(w);
          return f;
          }
@@ -1449,7 +1449,7 @@ function{1} DrawString(argv[argc])
          for(j = warg; j < warg + 3; j++)
             rp->fields[2 + j - warg] = argv[j];
          MakeStr(s, strlen(s), &(rp->fields[5]));
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
 
          return f;
          }
@@ -1515,14 +1515,17 @@ function{1} EraseArea(argv[argc])
       if (wc->is_3D) {
          if(create_display_list(w, 40000) == Failed)
             runerr(0);
+         /* what is drawn next, now and in each redraw, starts from here */
+         reset_3dattrs(w);
+         w->window->start3d = wc->a3d;
 
 #if HAVE_LIBGL
          /* need to free selectionnamelist entries here */
-         wc->selectionnamecount=0;
+         w->window->selectionnamecount=0;
 #endif                                  /* HAVE_LIBGL */
          makecurrent(w);
          erasetocolor(RED(wc->bg), GREEN(wc->bg), BLUE(wc->bg));
-         if (w->context->buffermode == IMMEDIATE3D)
+         if (w->window->buffermode == IMMEDIATE3D)
             swapbuffers(w, 0);
          ReturnWindow;
          }
@@ -1813,10 +1816,10 @@ function{1} FillPolygon(argv[argc])
          c_put(&f, &d);
 
          /* draw polygons */
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
 
          /*CheckArgMultiple(w->context->dim);*/
-         if (w->context->buffermode) {
+         if (w->window->buffermode) {
             drawpoly(w, ap->a, num, U3D_POLYGON, w->context->dim);
             swapbuffers(w, 1);
             }
@@ -1927,7 +1930,6 @@ function{0,1} Font(argv[argc])
       wbp w;
       int warg = 0;
       char buf[MaxCvtLen];
-      tended struct b_record *rp;
 
       OptWindow(w);
 
@@ -1938,31 +1940,6 @@ function{0,1} Font(argv[argc])
          }
       getfntnam(w, buf, sizeof buf);
       len = strlen(buf);
-#ifdef Graphics3D
-      if (w->context->is_3D) {
-         int nfields, draw_code;
-         struct descrip f;
-         dptr constr = NULL;
-         if (!constr)
-            if (!(constr = rec_structor3d("gl_font3d")))
-              syserr("failed to create opengl record constructor");
-         nfields = (int) ((struct b_proc *)BlkLoc(*constr))->nfields;
-
-         Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
-         f.dword = D_Record;
-         f.vword.bptr = (union block *) rp;
-
-         MakeStr("Font3d", 10, &(rp->fields[0]));
-
-         draw_code = si_s2i(redraw3Dnames, "Font3d");
-         if (draw_code == -1)
-             fail;
-
-         MakeInt(draw_code, &rp->fields[1]);
-         MakeInt(curr_font, &rp->fields[2]);
-         c_put(&(w->window->funclist), &f);
-        }
-#endif                                  /* Graphics3D */
       Protect(tmp = alcstr(buf, len), runerr(0));
       return string(len,tmp);
       }

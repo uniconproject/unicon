@@ -388,6 +388,7 @@ extern stringint attribs[], drawops[];
    extern struct descrip gl_identity;
    extern struct descrip gl_matrixmode;
    extern struct descrip gl_texture;
+   extern struct descrip gl_attribs;
    extern struct descrip gl_shading;
    extern struct descrip gl_fog;
    extern struct descrip gl_particles;
@@ -401,7 +402,7 @@ extern stringint attribs[], drawops[];
    #endif                               /* MultiProgram */
 
 extern wfont gfont;
-extern wfont *start_font, *end_font, *curr_font;
+extern wfont *start_font, *end_font;
 
 #endif                                  /* Graphics3D */
 

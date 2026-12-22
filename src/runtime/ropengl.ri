@@ -4157,11 +4157,11 @@ int texture_24img(wbp w, struct imgdata im)
 }
 
 /*
- * findfont3d(f) - find the file of 3D font f.  Returns its full name.  The
- * fonts are in dat/fonts of the Unicon installation.
+ * findfont3d(name) - find the file of a 3D font in dat/fonts of the Unicon
+ * installation.  Returns its full name, or NULL.
  */
 #if HAVE_FONT3D
-static char *findfont3d(wfp f)
+static char *findfont3d(char *name)
 {
    char *p, *q;
 #ifdef WIN32
@@ -4181,11 +4181,11 @@ static char *findfont3d(wfp f)
       *q = '\0';
       }
    p = (char *) malloc(strlen(full_name) + strlen(path) +
-                       strlen(f->name) + 1);
+                       strlen(name) + 1);
    if (!p) return NULL;
    strcpy(p, full_name);
    strcat(p,path);
-   strcat(p,f->name);
+   strcat(p,name);
 
 #if UNIX
    /*
@@ -4201,7 +4201,7 @@ static char *findfont3d(wfp f)
    {
    char rel[64 + 255];
    char *r;
-   snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", f->name);
+   snprintf(rel, sizeof(rel), "/../../dat/fonts/%s", name);
 #if COMPILER
    {
    extern char *iconc_refpath;
@@ -4233,8 +4233,6 @@ static char *findfont3d(wfp f)
 #endif                                  /* UNIX */
 
    if (stat(p, &sb) == -1) {
-      fprintf(stderr, "can't stat font file %s\n", p);
-      fflush(stderr);
       free(p);
       return NULL;
       }
@@ -4243,12 +4241,20 @@ static char *findfont3d(wfp f)
 
 /*
  * font3dfile(f) - the full name of the file of 3D font f, which is kept
- * with it.
+ * with it.  Without Unicon's own fonts, the system's sans is drawn with.
  */
 static char *font3dfile(wfp f)
 {
-   if (f->file == NULL)
-      f->file = findfont3d(f);
+   char path[1024];
+
+   if (f->file == NULL && (f->file = findfont3d(f->name)) == NULL) {
+      if (uc_font_file("sans", 0, 0, f->size, path, sizeof(path), &f->face))
+         f->file = strdup(path);
+      else {
+         fprintf(stderr, "can't find font file %s\n", f->name);
+         fflush(stderr);
+         }
+      }
    return f->file;
 }
 #endif                                  /* HAVE_FONT3D */
@@ -4287,7 +4293,7 @@ int overtext(wbp w, char *s, double *width, double *ascent, double *descent)
    if (f == NULL || (p = font3dfile(f)) == NULL)
       return Failed;
    u3d_ensure(w);
-   return u3d_textextent(s, p, f->size, f->type, width, ascent, descent);
+   return u3d_textextent(s, p, f->face, f->size, f->type, width, ascent, descent);
 #else                                   /* HAVE_FONT3D */
    return Failed;
 #endif                                  /* HAVE_FONT3D */
@@ -4465,7 +4471,7 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
       y *= 64;
       z *= 64;
       }
-   return u3d_drawstring(x, y, z, s, p, f->size, f->type);
+   return u3d_drawstring(x, y, z, s, p, f->face, f->size, f->type);
 #else                                   /* HAVE_FONT3D */
    return Failed;
 #endif                                  /* HAVE_FONT3D */
@@ -4474,23 +4480,25 @@ int drawstrng3d(wbp w, double x, double y, double z, char *s)
 int add_3dfont(char *fname, int fsize, char ftype)
 {
 #if HAVE_FONT3D
-  if (end_font) {
-     end_font->next = (struct _wfont *) malloc(sizeof(struct _wfont));
-     end_font = end_font->next;
-     if (!end_font) return 0;
-     }
-  else {
-     end_font = (struct _wfont *) malloc(sizeof(struct _wfont));
-     if (!end_font) return 0;
-     start_font = end_font;
-     }
-   end_font->file = NULL;
-   end_font->name = (char *) strdup(fname);
-   if (!end_font->name)
-        return 0;
-   end_font->size = fsize;
-   end_font->type = ftype;
-   end_font->next = 0;
+   wfp f = malloc(sizeof(struct _wfont));
+
+   if (f == NULL)
+      return 0;
+   f->file = NULL;
+   f->face = 0;
+   f->name = strdup(fname);
+   if (f->name == NULL) {
+      free(f);
+      return 0;
+      }
+   f->size = fsize;
+   f->type = ftype;
+   f->next = NULL;
+   if (end_font != NULL)
+      end_font->next = f;
+   else
+      start_font = f;
+   end_font = f;
 #endif                                  /* HAVE_FONT3D */
    return 1;
 }
@@ -4513,19 +4521,37 @@ srch_3dfont(char *fname, int fsize, char ftype)
 /*
  * mkfont3d(w, s) - draw w's 3D text in the font of Unicon font spec s from
  * now on.  The TrueType files in dat/fonts stand in for the standard
- * families.
+ * families.  Others are looked for there too, and then among the fonts of
+ * the system, as the ones of 2D text are; the family can also be the name
+ * of a font file.  Returns Failed if there is no such file.  Without
+ * FreeType there is no 3D text, and a legal spec has no effect.
  */
-void mkfont3d(wbp w, char *s)
+int mkfont3d(wbp w, char *s)
 {
    static dptr constr = NULL;
    tended struct descrip f;
    tended struct b_record *rp;
    wfp fp;
-   int flags, size, tp;
-   char family[MAXFONTWORD+1], fn[80];
+   int flags, size, tp, ok, n, face = 0;
+   char family[MAXFONTWORD+1], fn[1024], name[256], rest[256], *q;
    char *stdfam = NULL;
 
-   if (parsefont(s, family, &flags, &size, &tp)) {
+   /* the name of a file is taken as written, whatever its length */
+   for (q = s; isspace(*q); q++)
+      ;
+   for (n = 0; *q && *q != ',' && n < (int)sizeof(name) - 1; q++)
+      name[n++] = *q;
+   while (n > 0 && isspace(name[n - 1])) n--;
+   name[n] = '\0';
+   if (strchr(name, '/') || strchr(name, '.')) {
+      snprintf(rest, sizeof(rest), "file%s", q);
+      ok = parsefont(rest, family, &flags, &size, &tp);
+      }
+   else {
+      ok = parsefont(s, family, &flags, &size, &tp);
+      name[0] = '\0';
+      }
+   if (ok) {
       if (size < 0)
          size = DEFAULTFONTSIZE;       /* as for 2D text */
       /*
@@ -4587,18 +4613,48 @@ void mkfont3d(wbp w, char *s)
            strcat(fn, ".ttf");
            }
         else {
-           strcpy(fn,family);
+           if (name[0] == '\0')
+              strcpy(name, family);
+           snprintf(fn, sizeof(fn) - 8, "%s", name);
            if (flags & (FONTFLAG_BOLD+FONTFLAG_ITALIC)) strcat(fn, "BI");
            else if (flags & FONTFLAG_BOLD) strcat(fn, "BD");
            else if (flags & FONTFLAG_ITALIC) strcat(fn, "I");
            strcat(fn, ".TTF");
+#if HAVE_FONT3D
+           if ((q = findfont3d(fn)) != NULL)
+              free(q);
+           else if (!uc_font_file(name, (flags & FONTFLAG_BOLD) != 0,
+                       (flags & (FONTFLAG_ITALIC + FONTFLAG_OBLIQUE)) != 0,
+                       size, fn, sizeof(fn), &face))
+              return Failed;
+#endif                                  /* HAVE_FONT3D */
            }
+#if HAVE_FONT3D
         fp = srch_3dfont(fn, size, tp);
+        while (fp != NULL && fp->face != face) {        /* another of them */
+           for (fp = fp->next; fp != NULL; fp = fp->next)
+              if (!strcmp(fp->name, fn) && fp->size == size && fp->type == tp)
+                 break;
+           }
         if (fp == NULL) {
            if (!add_3dfont(fn, size, tp))
-              return;
+              return Failed;
            fp = end_font;
+           fp->face = face;
+           /* the program may be elsewhere when the text is drawn */
+           if (strchr(fn, '/') || strchr(fn, '\\')) {
+#if NT
+              fp->file = _fullpath(NULL, fn, 0);
+#else                                   /* NT */
+              fp->file = realpath(fn, NULL);
+#endif                                  /* NT */
+              if (fp->file == NULL)
+                 fp->file = strdup(fn);
+              }
            }
+#else                                   /* HAVE_FONT3D */
+        fp = NULL;
+#endif                                  /* HAVE_FONT3D */
       }
       w->context->font3d = fp;
 
@@ -4606,7 +4662,7 @@ void mkfont3d(wbp w, char *s)
       if (!constr && !(constr = rec_structor3d("gl_font3d")))
          syserr("failed to create opengl record constructor");
       Protect(rp = alcrecd(BlkD(*constr, Proc)->nfields, BlkLoc(*constr)),
-              return);
+              return Failed);
       f.dword = D_Record;
       f.vword.bptr = (union block *) rp;
       MakeStr("Font3d", 6, &(rp->fields[0]));
@@ -4614,6 +4670,7 @@ void mkfont3d(wbp w, char *s)
       MakeInt((word)fp, &rp->fields[2]);
       dlist_put(w, &f);
     }
+   return Succeeded;
 }
 
 int setmeshmode(wbp w, char* s)

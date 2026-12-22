@@ -8,6 +8,8 @@
  * rectangle.  Text uses FreeType; faces are found with fontconfig where
  * available and in the platform font directories otherwise.
  *
+ * The 3D fonts are found here too, in builds with any graphics backend.
+ *
  * Plain C, compiled outside rtt, with no dependency on SDL: the canvas is
  * usable (and testable) without a window system.
  *
@@ -22,7 +24,11 @@
 #include "../h/define.h"
 #include "../h/config.h"
 
-#ifdef SDLGraphics
+#if HAVE_LIBGL && HAVE_LIBFREETYPE
+#define FONT3D 1
+#endif
+
+#if defined(SDLGraphics) || defined(FONT3D)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +49,7 @@
 #endif                                  /* HAVE_LIBFONTCONFIG */
 
 #include "../h/ucanvas.h"
+#include "../h/utext.h"
 #include "../h/corefont.h"
 #ifdef _WIN32
 #include "../h/uwinfont.h"
@@ -52,6 +59,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+#ifdef SDLGraphics
 #define RGBMASK 0x00FFFFFFu
 
 /*
@@ -1246,12 +1254,26 @@ static void copy_area_l(struct ucanvas *src, int sx, int sy, int w, int h,
    mark(dst, x0, y0, x1 - 1, y1 - 1);
 }
 
+#else                                   /* SDLGraphics */
+/* only the files of fonts are looked for here, from any thread */
+#ifdef Concurrent
+#include <pthread.h>
+static pthread_mutex_t filelock = PTHREAD_MUTEX_INITIALIZER;
+#define UCLOCK()   pthread_mutex_lock(&filelock)
+#define UCUNLOCK() pthread_mutex_unlock(&filelock)
+#else                                   /* Concurrent */
+#define UCLOCK()
+#define UCUNLOCK()
+#endif                                  /* Concurrent */
+#endif                                  /* SDLGraphics */
+
 /*
  * ------------------------------------------------------------------
  * Fonts
  * ------------------------------------------------------------------
  */
 
+#ifdef SDLGraphics
 /*
  * Glyphs are rendered at the font's device resolution (scale device
  * pixels per logical pixel); w, h, left and top are device pixels.  The
@@ -1285,9 +1307,11 @@ struct ucfont {
    struct ucglyph glyphs[256];
    };
 
+static struct ucfont *fonts;
+#endif                                  /* SDLGraphics */
+
 static FT_Library ftlib;
 static int ftlib_ready;
-static struct ucfont *fonts;
 static char font_err[1100];
 
 char *uc_font_error(void)
@@ -1940,6 +1964,140 @@ static int resolve_font(char *family, int flags, int size, char *path,
    return best;
 }
 
+#ifdef FONT3D
+/*
+ * uc_font_file() - find the file that a font of a family would come from.
+ * Returns 0 if there is none.
+ */
+int uc_font_file(char *family, int bold, int italic, int size, char *path,
+                 int len, int *fidx)
+{
+   int flags = (bold ? UC_FONT_BOLD : 0) | (italic ? UC_FONT_ITALIC : 0);
+   int load, ok;
+
+   UCLOCK();
+   ok = ft_init() &&
+        resolve_font(family, flags, size, path, len, fidx, &load) >= 0;
+   UCUNLOCK();
+   return ok;
+}
+
+/* whether a face of a file is scalable and has character c */
+static int has_char(char *path, int fidx, unsigned int c, long *nfaces)
+{
+   FT_Face face;
+   int has;
+
+   if (FT_New_Face(ftlib, path, fidx, &face) != 0)
+      return 0;
+   if (nfaces)
+      *nfaces = face->num_faces;
+   has = FT_IS_SCALABLE(face) && FT_Get_Char_Index(face, c) != 0;
+   FT_Done_Face(face);
+   return has;
+}
+
+/* the same for the faces of a file, setting *fidx to the first that does */
+static int file_has_char(char *path, unsigned int c, int *fidx)
+{
+   long n = 1;
+   int i;
+
+   for (i = 0; i < n && i < 64; i++)
+      if (has_char(path, i, c, &n)) {
+         *fidx = i;
+         return 1;
+         }
+   return 0;
+}
+
+static int find_char(unsigned int c, int bold, char *path, int len,
+                     int *fidx)
+{
+   /* faces that have many scripts, or the one that a system draws with */
+   static char *wide[] = {
+      "DejaVuSans", "Arial", "arial", "tahoma", "segoeui", "GeezaPro",
+      "Arial Unicode", "NotoSansArabic", "NotoNaskhArabic",
+      "NotoSansHebrew", "FreeSans", "FreeSerif", NULL };
+   char dir[512], cand[1024];
+   int d, i, idx, flags = bold ? UC_FONT_BOLD : 0;
+   DIR *dp;
+   struct dirent *de;
+
+#ifdef HAVE_LIBFONTCONFIG
+   if (fc_init()) {
+      FcPattern *pat = FcPatternCreate(), *match = NULL;
+      FcCharSet *cs = FcCharSetCreate();
+      FcResult res;
+      FcChar8 *file;
+      int found = 0;
+
+      if (pat != NULL && cs != NULL && FcCharSetAddChar(cs, c)) {
+         FcPatternAddCharSet(pat, FC_CHARSET, cs);
+         FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
+         FcPatternAddString(pat, FC_FAMILY, (FcChar8 *)"sans");
+         if (bold)
+            FcPatternAddInteger(pat, FC_WEIGHT, FC_WEIGHT_BOLD);
+         FcConfigSubstitute(NULL, pat, FcMatchPattern);
+         FcDefaultSubstitute(pat);
+         match = FcFontMatch(NULL, pat, &res);
+         if (match != NULL &&
+             FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch) {
+            *fidx = 0;
+            FcPatternGetInteger(match, FC_INDEX, 0, fidx);
+            *fidx &= 0xffff;            /* not an instance of a variable one */
+            snprintf(path, len, "%s", (char *)file);
+            found = has_char(path, *fidx, c, NULL);
+            }
+         }
+      if (match) FcPatternDestroy(match);
+      if (cs) FcCharSetDestroy(cs);
+      if (pat) FcPatternDestroy(pat);
+      if (found) return 1;
+      }
+#endif                                  /* HAVE_LIBFONTCONFIG */
+   for (i = 0; wide[i]; i++)
+      if (find_file(wide[i], flags, path, len, fidx) >= 0 &&
+          has_char(path, *fidx, c, NULL))
+         return 1;
+   for (d = 0; font_dirs[d]; d++) {
+      expand_home(font_dirs[d], dir, sizeof(dir));
+      if (dir[0] == '\0' || (dp = opendir(dir)) == NULL) continue;
+      while ((de = readdir(dp)) != NULL) {
+         size_t nl = strlen(de->d_name);
+         if (nl < 5 || (!strieq(de->d_name + nl - 4, ".ttf") &&
+                        !strieq(de->d_name + nl - 4, ".ttc") &&
+                        !strieq(de->d_name + nl - 4, ".otf")))
+            continue;
+         snprintf(cand, sizeof(cand), "%s/%s", dir, de->d_name);
+         if (file_has_char(cand, c, &idx)) {
+            closedir(dp);
+            snprintf(path, len, "%s", cand);
+            *fidx = idx;
+            return 1;
+            }
+         }
+      closedir(dp);
+      }
+   return 0;
+}
+
+/*
+ * uc_font_with() - find the file of a font that has character c.  Returns
+ * 0 if there is none.
+ */
+int uc_font_with(unsigned int c, int bold, char *path, int len, int *fidx)
+{
+   int ok;
+
+   UCLOCK();
+   ok = ft_init() && find_char(c, bold, path, len, fidx);
+   UCUNLOCK();
+   return ok;
+}
+#endif                                  /* FONT3D */
+
+#ifdef SDLGraphics
 /* glyph loading without fontconfig's render settings: light hinting */
 #define UC_LOAD_DEFAULT (FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT)
 
@@ -2697,9 +2855,11 @@ void uc_draw_text(struct ucanvas *c, struct ucgc *gc, struct ucfont *f,
    UCUNLOCK();
 }
 
-#else                                   /* SDLGraphics */
+#endif                                  /* SDLGraphics */
+
+#else                                   /* SDLGraphics || FONT3D */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
   static char x;
 #pragma GCC diagnostic pop
-#endif                                  /* SDLGraphics */
+#endif                                  /* SDLGraphics || FONT3D */

@@ -12,7 +12,7 @@ OBJS=   long.$(O) getopt.$(O) time.$(O) filepart.$(O) identify.$(O) strtbl.$(O) 
 	mlocal.$(O) literals.$(O) rswitch.$(O) alloc.$(O) corefont.$(O) \
 	save.$(O) redirerr.$(O) xwindow.$(O) dlrgint.$(O) ipp.$(O) \
 	ssl_dtls.$(O) entropy.$(O) xftsupp.$(O) ucanvas.$(O) usdlwin.$(O) \
-	uwinfont.$(O) cstack.$(O) uffi.$(O) uaudio.$(O)
+	uwinfont.$(O) cstack.$(O) uffi.$(O) uaudio.$(O) utext.$(O)
 
 PROGS= libucommon.a doincl$(EXE) patchstr$(EXE) libuconsole.a $(LIBWUCONSOLE)
 
@@ -90,13 +90,15 @@ corefont.$(O): ../h/corefont.h coretab.h
 
 identify.$(O): ../h/version.h
 
-ucanvas.$(O): ../h/ucanvas.h ../h/corefont.h ../h/uwinfont.h
+ucanvas.$(O): ../h/ucanvas.h ../h/utext.h ../h/corefont.h ../h/uwinfont.h
 
 uwinfont.$(O): ../h/uwinfont.h
 
 usdlwin.$(O): ../h/ucanvas.h ../h/usdlwin.h
 
 uaudio.$(O): ../h/uaudio.h
+
+utext.$(O): ../h/utext.h
 
 ipp.$(O): ../h/feature.h
 

@@ -833,6 +833,7 @@ with_xlib
 with_SDL3
 with_freetype
 with_fontconfig
+with_harfbuzz
 with_Xft
 with_jpeg
 with_png
@@ -1562,6 +1563,7 @@ Optional Packages:
   --with-SDL3[=DIR]       Use SDL3 package (DIR: custom library path)
   --with-freetype[=DIR]   Use freetype package (DIR: custom library path)
   --with-fontconfig[=DIR] Use fontconfig package (DIR: custom library path)
+  --with-harfbuzz[=DIR]   Use harfbuzz package (DIR: custom library path)
   --with-Xft[=DIR]        Use Xft package (DIR: custom library path)
   --with-jpeg[=DIR]       Use jpeg package (DIR: custom library path)
   --with-png[=DIR]        Use png package (DIR: custom library path)
@@ -15171,6 +15173,99 @@ rm -f core conftest.err conftest.$ac_objext conftest.beam \
 
       fi
     fi
+    if test "x$graphics3d" != "xno" ; then
+
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if harfbuzz is wanted" >&5
+printf %s "checking if harfbuzz is wanted... " >&6; }
+
+# Check whether --with-harfbuzz was given.
+if test ${with_harfbuzz+y}
+then :
+  withval=$with_harfbuzz; if test x$withval != xno ; then
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+      if test x$withval != xyes ; then
+         harfbuzz_HOME="$withval"
+      fi
+    else
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+    fi
+else $as_nop
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+fi
+
+
+
+if test "x$with_harfbuzz" != "xno" -a "x$cv_libfreetype" = "xyes"; then
+  hb_save_CPPFLAGS=$CPPFLAGS
+  hb_save_LIBS=$LIBS
+
+if test "x$harfbuzz_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/harfbuzz/hb.h" ; then
+      harfbuzz_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/harfbuzz/hb.h" ; then
+      harfbuzz_HOME=/usr/local
+    fi
+  fi
+fi
+
+  if test "x$harfbuzz_HOME" != "x" ; then
+    hb_cflags="-I$harfbuzz_HOME/include/harfbuzz"
+    hb_libs="-L$harfbuzz_HOME/lib -lharfbuzz"
+  elif test -n "$PKG_CONFIG" && $PKG_CONFIG --exists harfbuzz ; then
+    hb_cflags=`$PKG_CONFIG --cflags harfbuzz`
+    hb_libs=`$PKG_CONFIG --libs harfbuzz`
+  else
+    hb_cflags="-I/usr/include/harfbuzz -I/usr/local/include/harfbuzz"
+    hb_libs="-lharfbuzz"
+  fi
+  if test "ms$unicon_os" = "mswindows" ; then
+    if test "x$graphics_libs" = "xshared" ; then
+      hb_libs="-l:libharfbuzz.dll.a"
+    else
+      case " $LIBS " in
+      *" -lharfbuzz "*) hb_libs="" ;;
+      esac
+    fi
+  fi
+  CPPFLAGS="$CPPFLAGS $hb_cflags"
+  LIBS="$hb_libs $LIBS"
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for HarfBuzz" >&5
+printf %s "checking for HarfBuzz... " >&6; }
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <hb.h>
+int
+main (void)
+{
+return hb_blob_create_from_file("") == 0;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  cv_libharfbuzz=yes
+     { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+printf "%s\n" "#define HAVE_LIBHARFBUZZ 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+     CPPFLAGS=$hb_save_CPPFLAGS
+     LIBS=$hb_save_LIBS
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+fi
+
+    fi
     # iconc must pass -I.../freetype2 so gcc finds ft2build.h from rt.h
     if test "x$cv_libfreetype" = "xyes" ; then
 
@@ -15707,6 +15802,8 @@ ac_res=$ac_cv_search_FcPatternCreate
 if test "$ac_res" != no
 then :
   test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+
+printf "%s\n" "#define HAVE_LIBFONTCONFIG 1" >>confdefs.h
 
 else $as_nop
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: libfontconfig not found; Xft may fail to link" >&5
@@ -24764,6 +24861,8 @@ if test "x$graphics3d" = "xyes" || test "x$graphics3d" = "xon" ; then
 
   if test "x$cv_libGL"   = "xyes" ; then
     gdtmp="$gdtmp+OpenGL "
+    if test "x$cv_libharfbuzz" = "xyes" ; then
+      gdtmp="$gdtmp+HarfBuzz " ; else gdtmp="$gdtmp-HarfBuzz " ; fi
   else
     if test "x$graphics3d" = "xyes" ; then
         as_fn_error $? "\"3D graphics requires libGL-dev\"" "$LINENO" 5

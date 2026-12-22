@@ -2458,10 +2458,8 @@ int setfont(wbp w, char **s)
    wsp ws = w->window;
 
 #if defined(Graphics3D) && HAVE_LIBGL
-   if (wc->is_3D) {
-      mkfont3d(w, *s);
-      return Succeeded;
-      }
+   if (wc->is_3D)
+      return mkfont3d(w, *s);
 #endif                                  /* Graphics3D && HAVE_LIBGL */
 
    Protect(tmp = sdl_mkfont(*s), return Failed);

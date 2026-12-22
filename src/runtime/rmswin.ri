@@ -1714,8 +1714,8 @@ char **s;
    HDC tmpdc;
 
 #if defined(Graphics3D) && HAVE_LIBGL
-   if (wc->is_3D)
-      mkfont3d(w, *s);                  /* and the 2D one goes along */
+   if (wc->is_3D && mkfont3d(w, *s) == Failed)
+      return Failed;                    /* or the 2D one goes along */
 #endif                                  /* Graphics3D && HAVE_LIBGL */
 
    hf = mkfont(*s);
@@ -1742,6 +1742,10 @@ char **s;
       wc->leading = wc->font->height = metrics.tmHeight;
       return Succeeded;
       }
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (wc->is_3D)                       /* a font only for 3D text */
+      return Succeeded;
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    return Failed;
    }
 

@@ -14,6 +14,8 @@
  *  are cached depend only on the parameters they were built from.
  */
 
+#include "../h/utext.h"
+
 /* material and light properties */
 #define U3D_AMBIENT   0
 #define U3D_DIFFUSE   1
@@ -288,6 +290,8 @@ struct u3d_state {
    void *ftlib;                         /* FreeType library of the fonts */
    struct u3d_font **font;              /* fonts for 3D text */
    int nfonts, maxfonts;
+   unsigned int *nochar;                /* characters that no font has */
+   int nnochar;
    int pick;                            /* picking, not drawing */
    unsigned int name[U3D_NAMEDEPTH];    /* names of the open sections */
    int nnames;
@@ -3866,24 +3870,31 @@ struct u3d_raster {                     /* a font's glyphs at one size */
 
 struct u3d_outline {                    /* a glyph's shape, in font units */
    float advance;
-   int npoints, ncontours, ntris;
+   int npoints, ntris, nedges;
    float *pt;                           /* x and y of each point */
-   int *end;                            /* each contour's last point, + 1 */
    int *tri;                            /* three points for each triangle */
+   int *edge;                           /* two for each edge, what is filled */
+                                        /*  is on its left */
    };
 
 struct u3d_font {
    char *name;                          /* font file */
+   int index;                           /* of the face in it */
+   int spare;                           /* for letters that others lack */
    FT_Face face;
+   void *shaper;                        /* see utext_openfont(), or NULL */
    struct u3d_outline **outline;        /* by glyph index */
    struct u3d_raster *raster;
    int nrasters;
    unsigned long clock;                 /* counts the uses of rasters */
    };
 
-struct u3d_run {                        /* a character of a string */
-   unsigned int index;                  /* of its glyph */
+struct u3d_run {                        /* a glyph of a string */
+   struct u3d_font *font;
+   unsigned int index;
    int kern;                            /* before it, in font units */
+   int shaped;                          /* these tell where it goes: */
+   int advance, dx, dy;                 /* in font units too */
    };
 
 /*
@@ -3913,8 +3924,8 @@ static void u3d_freefonts(struct u3d_state *st)
       for (j = 0; j < n; j++)
          if (f->outline[j] != NULL) {
             free(f->outline[j]->pt);
-            free(f->outline[j]->end);
             free(f->outline[j]->tri);
+            free(f->outline[j]->edge);
             free(f->outline[j]);
             }
       for (k = 0; k < f->nrasters; k++)
@@ -3922,18 +3933,24 @@ static void u3d_freefonts(struct u3d_state *st)
       free(f->raster);
       free(f->outline);
       free(f->name);
+#if HAVE_LIBHARFBUZZ
+      utext_closefont(f->shaper);
+#endif                                  /* HAVE_LIBHARFBUZZ */
       FT_Done_Face(f->face);
       free(f);
       }
    free(st->font);
    st->font = NULL;
    st->nfonts = st->maxfonts = 0;
+   free(st->nochar);
+   st->nochar = NULL;
+   st->nnochar = 0;
    if (st->ftlib != NULL)
       FT_Done_FreeType((FT_Library)st->ftlib);
    st->ftlib = NULL;
 }
 
-static struct u3d_font *u3d_getfont(char *name)
+static struct u3d_font *u3d_getfont(char *name, int index)
 {
    struct u3d_state *st = u3d_cur;
    FT_Library lib = st->ftlib;
@@ -3941,7 +3958,7 @@ static struct u3d_font *u3d_getfont(char *name)
    int i;
 
    for (i = 0; i < st->nfonts; i++)
-      if (!strcmp(st->font[i]->name, name))
+      if (st->font[i]->index == index && !strcmp(st->font[i]->name, name))
          return st->font[i];
    if (st->nfonts >= st->maxfonts) {
       int max = st->maxfonts ? 2 * st->maxfonts : 16;
@@ -3959,12 +3976,13 @@ static struct u3d_font *u3d_getfont(char *name)
       }
    if ((f = calloc(1, sizeof(struct u3d_font))) == NULL)
       return NULL;
-   if (FT_New_Face(lib, name, 0, &f->face)) {
+   if (FT_New_Face(lib, name, index, &f->face)) {
       free(f);
       return NULL;
       }
    FT_Select_Charmap(f->face, FT_ENCODING_UNICODE);
    f->name = strdup(name);
+   f->index = index;
    f->outline = calloc(f->face->num_glyphs + 1, sizeof(struct u3d_outline *));
    if (f->name == NULL || f->outline == NULL) {
       free(f->name);
@@ -3973,6 +3991,9 @@ static struct u3d_font *u3d_getfont(char *name)
       free(f);
       return NULL;
       }
+#if HAVE_LIBHARFBUZZ
+   f->shaper = utext_openfont(name, index);
+#endif                                  /* HAVE_LIBHARFBUZZ */
    st->font[st->nfonts++] = f;
    return f;
 }
@@ -4002,31 +4023,203 @@ static unsigned int u3d_utf8(unsigned char **str)
 }
 
 /*
- * u3d_layout() - the glyphs of string s in font f, to be freed by the
- * caller; *np is their number.
+ * u3d_fontwith() - the font for character c of a text in font f: f if it
+ * has it, or another that does, or f when none is found.
+ */
+static struct u3d_font *u3d_fontwith(struct u3d_font *f, unsigned int c)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_font *g;
+   unsigned int *more;
+   char path[1024];
+   int i, index;
+
+   if (c < ' ' || FT_Get_Char_Index(f->face, c) != 0)
+      return f;
+   for (i = 0; i < st->nfonts; i++)
+      if (st->font[i]->spare &&
+          FT_Get_Char_Index(st->font[i]->face, c) != 0)
+         return st->font[i];
+   for (i = 0; i < st->nnochar; i++)
+      if (st->nochar[i] == c)
+         return f;
+   if (uc_font_with(c, (f->face->style_flags & FT_STYLE_FLAG_BOLD) != 0,
+                    path, sizeof(path), &index) &&
+       (g = u3d_getfont(path, index)) != NULL &&
+       FT_Get_Char_Index(g->face, c) != 0) {
+      g->spare = 1;
+      return g;
+      }
+   more = realloc(st->nochar, (st->nnochar + 1) * sizeof(*more));
+   if (more != NULL) {
+      st->nochar = more;
+      more[st->nnochar++] = c;
+      }
+   return f;
+}
+
+struct u3d_line {                       /* a string being laid out */
+   unsigned int *c;                     /* its characters */
+   struct u3d_font **font;              /* the font of each */
+   int nc;
+   struct u3d_run *run;                 /* its glyphs, from left to right */
+   int n, max;
+   };
+
+static struct u3d_run *u3d_addglyph(struct u3d_line *l, struct u3d_font *f,
+                                    unsigned int index)
+{
+   struct u3d_run *r;
+
+   if (l->n >= l->max) {
+      int max = l->max ? 2 * l->max : l->nc + 1;
+      if ((r = realloc(l->run, max * sizeof(*r))) == NULL)
+         return NULL;
+      l->run = r;
+      l->max = max;
+      }
+   r = &l->run[l->n++];
+   memset(r, 0, sizeof(*r));
+   r->font = f;
+   r->index = index < f->face->num_glyphs ? index : 0;
+   return r;
+}
+
+/*
+ * u3d_layplain() - lay out the n characters from the one numbered at, one
+ * glyph for each.
+ */
+static int u3d_layplain(struct u3d_line *l, int at, int n)
+{
+   struct u3d_run *r;
+   FT_Vector k;
+   int i, first = l->n;
+
+   for (i = at; i < at + n; i++) {
+      struct u3d_font *f = l->font[i];
+#if HAVE_LIBHARFBUZZ
+      if (utext_hidden(l->c[i]))
+         continue;
+#endif                                  /* HAVE_LIBHARFBUZZ */
+      r = u3d_addglyph(l, f, FT_Get_Char_Index(f->face, l->c[i]));
+      if (r == NULL)
+         return Failed;
+      if (l->n - 1 > first && r[-1].font == f &&
+          !FT_Get_Kerning(f->face, r[-1].index, r->index,
+                          FT_KERNING_UNSCALED, &k))
+         r->kern = k.x;
+      }
+   return Succeeded;
+}
+
+#if HAVE_LIBHARFBUZZ
+/*
+ * u3d_layshaped() - lay out a piece whose glyphs HarfBuzz chooses.  Parts
+ * of it that are in different fonts follow each other in its direction.
+ */
+static int u3d_layshaped(struct u3d_line *l, struct utext_piece *p)
+{
+   struct utext_piece part = *p;
+   struct utext_glyph *g;
+   struct u3d_font *f;
+   struct u3d_run *r;
+   int back = p->level % 2, i, n, from = p->at, to = p->at + p->n;
+
+   while (from < to) {
+      if (back) {
+         f = l->font[to - 1];
+         for (part.at = to - 1;
+              part.at > from && l->font[part.at - 1] == f; part.at--)
+            ;
+         part.n = to - part.at;
+         to = part.at;
+         }
+      else {
+         f = l->font[from];
+         part.at = from;
+         while (from < to && l->font[from] == f)
+            from++;
+         part.n = from - part.at;
+         }
+      if (f->shaper == NULL) {
+         if (u3d_layplain(l, part.at, part.n) == Failed)
+            return Failed;
+         continue;
+         }
+      if ((n = utext_shape(f->shaper, l->c, l->nc, &part, &g)) < 0)
+         return Failed;
+      for (i = 0; i < n; i++) {
+         if ((r = u3d_addglyph(l, f, g[i].index)) == NULL) {
+            free(g);
+            return Failed;
+            }
+         r->shaped = 1;
+         r->advance = g[i].advance;
+         r->dx = g[i].dx;
+         r->dy = g[i].dy;
+         }
+      free(g);
+      }
+   return Succeeded;
+}
+#endif                                  /* HAVE_LIBHARFBUZZ */
+
+/*
+ * u3d_layout() - the glyphs of string s in font f, and in others for the
+ * characters that f lacks, to be freed by the caller; *np is their number.
  */
 static struct u3d_run *u3d_layout(struct u3d_font *f, char *s, int *np)
 {
    unsigned char *p = (unsigned char *)s;
-   struct u3d_run *run;
-   FT_Vector k;
-   int n = 0;
+   struct u3d_line l;
+   int rv = Succeeded;
+#if HAVE_LIBHARFBUZZ
+   struct utext_piece *piece = NULL;
+   int i, n;
+#endif                                  /* HAVE_LIBHARFBUZZ */
 
-   if ((run = malloc((strlen(s) + 1) * sizeof(struct u3d_run))) == NULL)
+   memset(&l, 0, sizeof(l));
+   *np = 0;
+   l.c = malloc((strlen(s) + 1) * sizeof(*l.c));
+   l.font = malloc((strlen(s) + 1) * sizeof(*l.font));
+   if (l.c == NULL || l.font == NULL || u3d_addglyph(&l, f, 0) == NULL) {
+      free(l.c);
+      free(l.font);
       return NULL;
-   while (*p) {
-      run[n].index = FT_Get_Char_Index(f->face, u3d_utf8(&p));
-      if (run[n].index >= f->face->num_glyphs)
-         run[n].index = 0;
-      run[n].kern = 0;
-      if (n > 0 && !FT_Get_Kerning(f->face, run[n - 1].index, run[n].index,
-                                   FT_KERNING_UNSCALED, &k))
-         run[n].kern = k.x;
-      n++;
       }
-   *np = n;
-   return run;
+   l.n = 0;
+   while (*p) {
+      l.c[l.nc] = u3d_utf8(&p);
+#if HAVE_LIBHARFBUZZ
+      /* a mark is drawn with its letter */
+      if (l.nc > 0 && utext_joins(l.c[l.nc]))
+         l.font[l.nc] = l.font[l.nc - 1];
+      else
+#endif                                  /* HAVE_LIBHARFBUZZ */
+      l.font[l.nc] = u3d_fontwith(f, l.c[l.nc]);
+      l.nc++;
+      }
+#if HAVE_LIBHARFBUZZ
+   n = utext_order(l.c, l.nc, &piece);
+   for (i = 0; i < n && rv == Succeeded; i++)
+      rv = piece[i].shaped ? u3d_layshaped(&l, &piece[i]) :
+           u3d_layplain(&l, piece[i].at, piece[i].n);
+   free(piece);
+   if (n == 0)
+#endif                                  /* HAVE_LIBHARFBUZZ */
+   rv = u3d_layplain(&l, 0, l.nc);
+   free(l.c);
+   free(l.font);
+   if (rv != Succeeded) {
+      free(l.run);
+      return NULL;
+      }
+   *np = l.n;
+   return l.run;
 }
+
+/* how many units of the font its size is */
+#define U3D_EM(f) ((f)->face->units_per_EM > 0 ? (f)->face->units_per_EM : 1000)
 
 /*
  * Glyph outlines.  The points of an outline's curves are collected in a
@@ -4251,12 +4444,13 @@ static int u3d_bridge(double *p, int *ring, int n, int m, int *hole, int nh)
 /*
  * u3d_triangulate() - set the triangles of an outline given its np points
  * and nc contours, and turn its contours so that what is filled is on
- * their left.  Returns 0 if out of memory.
+ * their left.  Returns 0 if out of memory, and -1 if the triangles don't
+ * cover the same area as the contours.
  */
 static int u3d_triangulate(struct u3d_outline *o, double *p, int np,
                            int *end, int nc)
 {
-   double *area;
+   double *area, all = 0, filled = 0;
    int *kind, *parent, *ring, *work, *hole;
    int c, j, i, n, nh, rv = 0;
 
@@ -4360,7 +4554,12 @@ static int u3d_triangulate(struct u3d_outline *o, double *p, int np,
       o->ntris += u3d_earclip(p, ring, n, o->tri + 3 * o->ntris, work,
                               work + np + 2 * nc);
       }
-   rv = 1;
+   for (c = 0; c < nc; c++)
+      all += kind[c] * fabs(area[c]);
+   for (i = 0; i < 3 * o->ntris; i += 3)
+      filled += fabs(U3D_CROSS(p + 2 * o->tri[i], p + 2 * o->tri[i + 1],
+                               p + 2 * o->tri[i + 2])) / 2;
+   rv = fabs(filled - all) <= 1e-6 * all ? 1 : -1;
 done:
    free(area);
    free(kind);
@@ -4368,6 +4567,286 @@ done:
    free(ring);
    free(work);
    return rv;
+}
+
+/*
+ * An outline whose contours cross themselves or each other, as those of
+ * many fonts with a variable weight do, is cut into bands at the height of
+ * each point and crossing instead.  So is one whose ears don't come out
+ * right.  No two sides cross within a band, so a count of the sides from
+ * left to right tells what is filled: whatever the outline winds around.
+ */
+
+#define U3D_NEAR 1e-6                   /* the same place, in font units */
+
+struct u3d_side {                       /* of a contour, upward */
+   double x0, y0, x1, y1;
+   int up;                              /* 1, or -1 if it went down */
+   double x;                            /* in the middle of a band */
+   };
+
+struct u3d_level {                       /* between two bands */
+   double y;
+   int first, n;                        /* its points, from left to right */
+   };
+
+static int u3d_bynumber(const void *a, const void *b)
+{
+   double x = *(const double *)a, y = *(const double *)b;
+   return (x > y) - (x < y);
+}
+
+static int u3d_byx(const void *a, const void *b)
+{
+   double x = (*(struct u3d_side *const *)a)->x;
+   double y = (*(struct u3d_side *const *)b)->x;
+   return (x > y) - (x < y);
+}
+
+/*
+ * u3d_overlaps() - do sides of the contours meet other than one after the
+ * other?  An outline of very many points is taken not to.
+ */
+static int u3d_overlaps(double *p, int *end, int nc)
+{
+   int c, e, i, j, n = end[nc - 1];
+
+   if (n > 4000)
+      return 0;
+   for (c = 0; c < nc; c++) {
+      int first = c ? end[c - 1] : 0;
+      for (i = first; i < end[c]; i++) {
+         double *a = p + 2 * i, *b = p + 2 * (i + 1 < end[c] ? i + 1 : first);
+         for (e = c; e < nc; e++) {
+            int efirst = e ? end[e - 1] : 0;
+            for (j = (e == c) ? i + 1 : efirst; j < end[e]; j++) {
+               double *q = p + 2 * j;
+               double *r = p + 2 * (j + 1 < end[e] ? j + 1 : efirst);
+               if (b == q || r == a)
+                  continue;
+               if (U3D_SAME(a, q) || U3D_SAME(b, r) || U3D_SAME(a, r) ||
+                   U3D_SAME(b, q) || u3d_meet(a, b, q, r))
+                  return 1;
+               }
+            }
+         }
+      }
+   return 0;
+}
+
+static double u3d_sidex(struct u3d_side *s, double y)
+{
+   if (y <= s->y0)
+      return s->x0;
+   if (y >= s->y1)
+      return s->x1;
+   return s->x0 + (s->x1 - s->x0) * (y - s->y0) / (s->y1 - s->y0);
+}
+
+/* the point of line l that is nearest to x */
+static int u3d_levelat(struct u3d_level *l, double *p, double x)
+{
+   int lo = l->first, hi = l->first + l->n - 1;
+   while (lo < hi) {
+      int m = (lo + hi) / 2;
+      if (p[2 * m] < x)
+         lo = m + 1;
+      else
+         hi = m;
+      }
+   if (lo > l->first && x - p[2 * lo - 2] < p[2 * lo] - x)
+      lo--;
+   return lo;
+}
+
+/*
+ * u3d_addedge() - add an edge of what is filled, which is on its left.
+ */
+static int u3d_addedge(struct u3d_outline *o, int *max, int from, int to)
+{
+   if (o->nedges >= *max) {
+      int *t = realloc(o->edge, 2 * (2 * *max + 64) * sizeof(int));
+      if (t == NULL)
+         return 0;
+      *max = 2 * *max + 64;
+      o->edge = t;
+      }
+   o->edge[2 * o->nedges] = from;
+   o->edge[2 * o->nedges++ + 1] = to;
+   return 1;
+}
+
+/*
+ * u3d_strip() - fill between points a to b of a line and c to d of the line
+ * above it.  Points in between belong to the bands beyond these lines, and
+ * the triangles use them so that no gap can show along a line.
+ */
+static int u3d_strip(struct u3d_outline *o, int *max, double *q,
+                     int a, int b, int c, int d)
+{
+   int need = o->ntris + b - a + d - c;
+
+   if (need > *max) {
+      int *t = realloc(o->tri, 3 * (2 * need) * sizeof(int));
+      if (t == NULL)
+         return 0;
+      *max = 2 * need;
+      o->tri = t;
+      }
+   while (a < b || c < d) {
+      int *t = o->tri + 3 * o->ntris++;
+      t[0] = a;
+      if (a < b && (c == d || q[2 * a + 2] <= q[2 * c + 2])) {
+         t[1] = ++a;
+         t[2] = c;
+         }
+      else {
+         t[2] = c;
+         t[1] = ++c;
+         }
+      }
+   return 1;
+}
+
+/*
+ * u3d_bands() - set the points, triangles and edges of an outline whose
+ * contours overlap, given its points and contours.  Returns the points, or
+ * NULL if out of memory.
+ */
+static double *u3d_bands(struct u3d_outline *o, double *p, int *end, int nc)
+{
+   struct u3d_side *s, **in;
+   struct u3d_level *line = NULL;
+   double *y, *x, *q = NULL, *points = NULL;
+   char *fill = NULL;                   /* right of a point: 1 above, 2 below */
+   int n = end[nc - 1], ns = 0, ny = 0, maxy = 8 * n + 64, nl = 0, nq = 0;
+   int maxq = 0, maxt = 0, maxe = 0, c, i, j, k;
+
+   s = malloc(n * sizeof(struct u3d_side));
+   in = malloc(n * sizeof(struct u3d_side *));
+   x = malloc(n * sizeof(double));
+   y = malloc(maxy * sizeof(double));
+   if (s == NULL || in == NULL || x == NULL || y == NULL)
+      goto done;
+   for (c = 0; c < nc; c++) {
+      int first = c ? end[c - 1] : 0;
+      for (i = first, j = end[c] - 1; i < end[c]; j = i++) {
+         double *a = p + 2 * j, *b = p + 2 * i;
+         y[ny++] = b[1];
+         if (fabs(a[1] - b[1]) < U3D_NEAR)
+            continue;
+         s[ns].up = (a[1] < b[1]) ? 1 : -1;
+         if (a[1] > b[1]) {
+            double *t = a;
+            a = b;
+            b = t;
+            }
+         s[ns].x0 = a[0];
+         s[ns].y0 = a[1];
+         s[ns].x1 = b[0];
+         s[ns++].y1 = b[1];
+         }
+      }
+   for (i = 0; i < ns; i++)
+      for (j = 0; j < i && ny < maxy; j++) {
+         double lo = Max(s[i].y0, s[j].y0), hi = Min(s[i].y1, s[j].y1), d, e;
+         if (hi - lo < U3D_NEAR)
+            continue;
+         d = u3d_sidex(&s[i], lo) - u3d_sidex(&s[j], lo);
+         e = u3d_sidex(&s[i], hi) - u3d_sidex(&s[j], hi);
+         if (d * e < 0)
+            y[ny++] = lo + (hi - lo) * d / (d - e);
+         }
+   qsort(y, ny, sizeof(double), u3d_bynumber);
+
+   /* the points of a line are where sides pass it or end on it */
+   if ((line = malloc(ny * sizeof(struct u3d_level))) == NULL)
+      goto done;
+   for (i = 0; i < ny; i++) {
+      struct u3d_level *l = &line[nl];
+      if (nl > 0 && y[i] - l[-1].y < U3D_NEAR)
+         continue;
+      if (nq + ns > maxq) {
+         double *t = realloc(q, 2 * (2 * (nq + ns)) * sizeof(double));
+         if (t == NULL)
+            goto done;
+         maxq = 2 * (nq + ns);
+         q = t;
+         }
+      l->y = y[i];
+      l->first = nq;
+      for (j = k = 0; j < ns; j++)
+         if (s[j].y0 <= l->y + U3D_NEAR && s[j].y1 >= l->y - U3D_NEAR)
+            x[k++] = u3d_sidex(&s[j], l->y);
+      qsort(x, k, sizeof(double), u3d_bynumber);
+      for (j = 0; j < k; j++)
+         if (j == 0 || x[j] - q[2 * nq - 2] >= U3D_NEAR) {
+            q[2 * nq] = x[j];
+            q[2 * nq++ + 1] = l->y;
+            }
+      l->n = nq - l->first;
+      if (l->n > 0)
+         nl++;
+      }
+
+   if ((fill = calloc(nq + 1, 1)) == NULL)
+      goto done;
+   for (i = 0; i + 1 < nl; i++) {
+      struct u3d_level *l = &line[i];
+      double mid = (l->y + l[1].y) / 2;
+      int wind = 0, a = 0, b = -1, e = 0, f = -1;
+      for (j = k = 0; j < ns; j++)
+         if (s[j].y0 < mid && s[j].y1 > mid) {
+            s[j].x = u3d_sidex(&s[j], mid);
+            in[k++] = &s[j];
+            }
+      qsort(in, k, sizeof(struct u3d_side *), u3d_byx);
+      for (j = 0; j <= k; j++) {
+         int was = wind, at = 0, above = 0;
+         if (j < k) {
+            wind += in[j]->up;
+            if ((was == 0) == (wind == 0))
+               continue;
+            at = u3d_levelat(l, q, u3d_sidex(in[j], l->y));
+            above = u3d_levelat(l + 1, q, u3d_sidex(in[j], l[1].y));
+            if (was != 0) {             /* the end of a filled part */
+               b = at;
+               f = above;
+               continue;
+               }
+            if (at == b && above == f)
+               continue;                /* it goes on */
+            }
+         if (b >= 0) {
+            if (!u3d_strip(o, &maxt, q, a, b, e, f) ||
+                !u3d_addedge(o, &maxe, e, a) || !u3d_addedge(o, &maxe, b, f))
+               goto done;
+            for (; a < b; a++)
+               fill[a] |= 1;
+            for (; e < f; e++)
+               fill[e] |= 2;
+            b = -1;
+            }
+         a = at;
+         e = above;
+         }
+      }
+   for (i = 0; i < nq; i++)             /* the level edges */
+      if (fill[i] == 1 || fill[i] == 2)
+         if (!u3d_addedge(o, &maxe, i + (fill[i] == 2), i + (fill[i] == 1)))
+            goto done;
+   o->npoints = nq;
+   points = q;
+   q = NULL;
+done:
+   free(s);
+   free(in);
+   free(x);
+   free(y);
+   free(q);
+   free(line);
+   free(fill);
+   return points;
 }
 
 /*
@@ -4381,7 +4860,7 @@ static struct u3d_outline *u3d_getoutline(struct u3d_font *f,
    struct u3d_outline *o = f->outline[index];
    struct u3d_path pa;
    FT_GlyphSlot slot;
-   int i;
+   int c, i, j, made;
 
    if (o != NULL)
       return o;
@@ -4403,41 +4882,62 @@ static struct u3d_outline *u3d_getoutline(struct u3d_font *f,
    if (pa.nc > 0)
       pa.n = pa.end[pa.nc - 1];
 
-   o->pt = malloc((2 * pa.n + 1) * sizeof(float));
-   o->end = malloc((pa.nc + 1) * sizeof(int));
-   if (o->pt == NULL || o->end == NULL ||
-       !u3d_triangulate(o, pa.p, pa.n, pa.end, pa.nc)) {
-      free(o->pt);
-      free(o->end);
+   made = -1;
+   if (pa.nc == 0 || !u3d_overlaps(pa.p, pa.end, pa.nc))
+      made = u3d_triangulate(o, pa.p, pa.n, pa.end, pa.nc);
+   if (made < 0) {
+      double *p;
       free(o->tri);
-      free(o);
+      o->tri = NULL;
+      o->ntris = 0;
+      p = u3d_bands(o, pa.p, pa.end, pa.nc);
       free(pa.p);
-      free(pa.end);
-      return NULL;
+      if ((pa.p = p) == NULL)
+         goto nomem;
       }
-   for (i = 0; i < 2 * pa.n; i++)
+   else {
+      if (made == 0 ||
+          (o->edge = malloc((2 * pa.n + 1) * sizeof(int))) == NULL)
+         goto nomem;
+      for (c = 0; c < pa.nc; c++) {
+         int first = c ? pa.end[c - 1] : 0;
+         for (i = first, j = pa.end[c] - 1; i < pa.end[c]; j = i++) {
+            o->edge[2 * o->nedges] = j;
+            o->edge[2 * o->nedges++ + 1] = i;
+            }
+         }
+      o->npoints = pa.n;
+      }
+   if ((o->pt = malloc((2 * o->npoints + 1) * sizeof(float))) == NULL)
+      goto nomem;
+   for (i = 0; i < 2 * o->npoints; i++)
       o->pt[i] = pa.p[i];
-   for (i = 0; i < pa.nc; i++)
-      o->end[i] = pa.end[i];
-   o->npoints = pa.n;
-   o->ncontours = pa.nc;
    free(pa.p);
    free(pa.end);
    return f->outline[index] = o;
+
+nomem:
+   free(o->tri);
+   free(o->edge);
+   free(o);
+   free(pa.p);
+   free(pa.end);
+   return NULL;
 }
 
 /*
  * u3d_drawoutlines() - draw a string in style outline, polygon or extrude.
  */
 static int u3d_drawoutlines(struct u3d_font *f, struct u3d_run *run, int n,
-                            double x, double y, double z, int size, int style)
+                            double x, double y, double z, int size, int style,
+                            double *pen)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_outline *o;
    struct u3d_vertex *v;
    struct u3d_draw d;
-   double em = f->face->units_per_EM > 0 ? f->face->units_per_EM : 1000;
-   double scale = size / em, depth = U3D_EXTRUDE * size;
+   double scale = (double)size / U3D_EM(f), depth = U3D_EXTRUDE * size;
+   double start = x, gx, gy;
    int i, j, k, c, nv = 0;
 
    if (style == U3D_FEXTRUDE && depth <= 0)
@@ -4446,23 +4946,24 @@ static int u3d_drawoutlines(struct u3d_font *f, struct u3d_run *run, int n,
       if ((o = u3d_getoutline(f, run[i].index)) == NULL)
          return Failed;
       switch (style) {
-         case U3D_FOUTLINE: nv += 2 * o->npoints; break;
+         case U3D_FOUTLINE: nv += 2 * o->nedges; break;
          case U3D_FPOLYGON: nv += 3 * o->ntris; break;
-         default:           nv += 6 * o->ntris + 6 * o->npoints; break;
+         default:           nv += 6 * (o->ntris + o->nedges); break;
          }
       }
    st->nv = 0;
-   if (nv == 0)
-      return Succeeded;
-   if (!u3d_room(nv))
+   if (nv > 0 && !u3d_room(nv))
       return Failed;
    v = st->v;
+   x += *pen;
 
-#define U3D_GX(k) (x + o->pt[2 * (k)] * scale)
-#define U3D_GY(k) (y + o->pt[2 * (k) + 1] * scale)
+#define U3D_GX(k) (gx + o->pt[2 * (k)] * scale)
+#define U3D_GY(k) (gy + o->pt[2 * (k) + 1] * scale)
    for (i = 0; i < n; i++) {
       o = f->outline[run[i].index];
       x += run[i].kern * scale;
+      gx = x + run[i].dx * scale;
+      gy = y + run[i].dy * scale;
       if (style != U3D_FOUTLINE) {
          for (j = 0; j < 3 * o->ntris; j++) {
             k = o->tri[j];
@@ -4476,38 +4977,42 @@ static int u3d_drawoutlines(struct u3d_font *f, struct u3d_run *run, int n,
                }
          }
       if (style != U3D_FPOLYGON)
-         for (c = 0; c < o->ncontours; c++) {
-            int first = c ? o->end[c - 1] : 0, last = o->end[c];
-            for (j = first, k = last - 1; j < last; k = j++) {
-               double x0 = U3D_GX(k), y0 = U3D_GY(k);
-               double x1 = U3D_GX(j), y1 = U3D_GY(j);
-               double nx, ny, len;
-               if (style == U3D_FOUTLINE) {
-                  u3d_setv(v++, x0, y0, z, 0.0, 0.0, 1.0, 0.0, 0.0);
-                  u3d_setv(v++, x1, y1, z, 0.0, 0.0, 1.0, 0.0, 0.0);
-                  continue;
-                  }
-               /* a side, facing away from what is filled */
-               nx = y1 - y0;
-               ny = x0 - x1;
-               if ((len = hypot(nx, ny)) > 0) {
-                  nx /= len;
-                  ny /= len;
-                  }
-               u3d_setv(v, x0, y0, z, nx, ny, 0.0, 0.0, 0.0);
-               u3d_setv(v + 1, x0, y0, z - depth, nx, ny, 0.0, 0.0, 0.0);
-               u3d_setv(v + 2, x1, y1, z - depth, nx, ny, 0.0, 0.0, 0.0);
-               v[3] = v[0];
-               v[4] = v[2];
-               u3d_setv(v + 5, x1, y1, z, nx, ny, 0.0, 0.0, 0.0);
-               v += 6;
+         for (c = 0; c < o->nedges; c++) {
+            double x0, y0, x1, y1, nx, ny, len;
+            k = o->edge[2 * c];
+            x0 = U3D_GX(k);
+            y0 = U3D_GY(k);
+            k = o->edge[2 * c + 1];
+            x1 = U3D_GX(k);
+            y1 = U3D_GY(k);
+            if (style == U3D_FOUTLINE) {
+               u3d_setv(v++, x0, y0, z, 0.0, 0.0, 1.0, 0.0, 0.0);
+               u3d_setv(v++, x1, y1, z, 0.0, 0.0, 1.0, 0.0, 0.0);
+               continue;
                }
+            /* a side, facing away from what is filled */
+            nx = y1 - y0;
+            ny = x0 - x1;
+            if ((len = hypot(nx, ny)) > 0) {
+               nx /= len;
+               ny /= len;
+               }
+            u3d_setv(v, x0, y0, z, nx, ny, 0.0, 0.0, 0.0);
+            u3d_setv(v + 1, x0, y0, z - depth, nx, ny, 0.0, 0.0, 0.0);
+            u3d_setv(v + 2, x1, y1, z - depth, nx, ny, 0.0, 0.0, 0.0);
+            v[3] = v[0];
+            v[4] = v[2];
+            u3d_setv(v + 5, x1, y1, z, nx, ny, 0.0, 0.0, 0.0);
+            v += 6;
             }
-      x += o->advance * scale;
+      x += (run[i].shaped ? run[i].advance : o->advance) * scale;
       }
 #undef U3D_GX
 #undef U3D_GY
+   *pen = x - start;
    st->nv = v - st->v;
+   if (st->nv == 0)
+      return Succeeded;
 
    if (st->pick) {
       u3d_pickprims(st->v, st->nv,
@@ -4675,18 +5180,36 @@ static struct u3d_glyph *u3d_getglyph(struct u3d_font *f,
 }
 
 /*
+ * u3d_textwidth() - how wide n glyphs of raster r are.  One pixel of the
+ * raster is scale wide, and one unit of the font is kern; in whole pixels
+ * if the glyphs are drawn on those.
+ */
+static double u3d_textwidth(struct u3d_raster *r, struct u3d_run *run, int n,
+                            double kern, double scale, int whole)
+{
+   double w = 0;
+   int i;
+
+   for (i = 0; i < n; i++)
+      w += run[i].shaped ? run[i].advance * kern :
+           r->glyph[run[i].index]->advance * scale +
+           (whole ? floor(run[i].kern * kern + 0.5) : run[i].kern * kern);
+   return w;
+}
+
+/*
  * u3d_drawglyphs() - draw a string in style texture, bitmap or pixmap.
  */
 static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
-                          double x, double y, double z, int size, int style)
+                          double x, double y, double z, int size, int style,
+                          double *start)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_raster *r;
    struct u3d_glyph *g;
    struct u3d_vertex *v;
    struct u3d_draw d;
-   double em = f->face->units_per_EM > 0 ? f->face->units_per_EM : 1000;
-   double ident[16], scale, kern = size / em, pen;
+   double ident[16], scale, kern = (double)size / U3D_EM(f), pen, dx, dy;
    int i, pg, flat = (style != U3D_FTEXTURE);
 
    /* text that faces the window casts no shadow */
@@ -4746,13 +5269,22 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
 
    for (pg = 0; pg < r->npages; pg++) {
       v = st->v;
-      pen = x;
+      pen = *start;
       for (i = 0; i < n; i++) {
          g = r->glyph[run[i].index];
          pen += flat ? floor(run[i].kern * kern + 0.5) : run[i].kern * kern;
          if (g->width > 0 && g->page == pg) {
-            double x0 = pen + g->left * scale, x1 = x0 + g->width * scale;
-            double y1 = y + g->top * scale, y0 = y1 - g->height * scale;
+            double x0, x1, y0, y1;
+            dx = pen + run[i].dx * kern;
+            dy = run[i].dy * kern;
+            if (flat) {
+               dx = floor(dx + 0.5);
+               dy = floor(dy + 0.5);
+               }
+            x0 = x + dx + g->left * scale;
+            x1 = x0 + g->width * scale;
+            y1 = y + dy + g->top * scale;
+            y0 = y1 - g->height * scale;
             u3d_setv(v, x0, y0, z, 0.0, 0.0, 1.0, g->u0, g->v1);
             u3d_setv(v + 1, x1, y0, z, 0.0, 0.0, 1.0, g->u1, g->v1);
             u3d_setv(v + 2, x1, y1, z, 0.0, 0.0, 1.0, g->u1, g->v0);
@@ -4761,7 +5293,7 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
             u3d_setv(v + 5, x0, y1, z, 0.0, 0.0, 1.0, g->u0, g->v0);
             v += 6;
             }
-         pen += g->advance * scale;
+         pen += run[i].shaped ? run[i].advance * kern : g->advance * scale;
          }
       st->nv = v - st->v;
       if (st->nv == 0)
@@ -4783,6 +5315,7 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
          u3d_bound(st->mv[st->mvtop], st->v, st->nv, 0.0);
       u3db_draw(st->backend, st->v, st->nv, U3D_TRIANGLES, &d);
       }
+   *start += u3d_textwidth(r, run, n, kern, scale, flat);
    u3db_bindtexture(st->w->context->texname);
    return Succeeded;
 }
@@ -4792,15 +5325,15 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
  * origin at x, y, with glyph images of size pixels.
  */
 static int u3d_overtext(struct u3d_font *f, struct u3d_run *run, int n,
-                        double x, double y, int size, int style)
+                        double x, double y, int size, int style,
+                        double *start)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_raster *r;
    struct u3d_glyph *g;
    struct u3d_vertex *v;
    struct u3d_draw d;
-   double em = f->face->units_per_EM > 0 ? f->face->units_per_EM : 1000;
-   double kern = size / em, pen, at[4][2];
+   double kern = (double)size / U3D_EM(f), pen, at[4][2];
    static int corner[6] = {0, 1, 2, 0, 2, 3};
    int i, k, pg;
 
@@ -4819,13 +5352,14 @@ static int u3d_overtext(struct u3d_font *f, struct u3d_run *run, int n,
    d.text = 2;
    for (pg = 0; pg < r->npages; pg++) {
       v = st->v;
-      pen = x;
+      pen = *start;
       for (i = 0; i < n; i++) {
          g = r->glyph[run[i].index];
          pen += floor(run[i].kern * kern + 0.5);
          if (g->width > 0 && g->page == pg) {
-            double x0 = pen + g->left, x1 = x0 + g->width;
-            double y0 = y - g->top, y1 = y0 + g->height;
+            double x0 = x + floor(pen + run[i].dx * kern + 0.5) + g->left;
+            double y0 = y - floor(run[i].dy * kern + 0.5) - g->top;
+            double x1 = x0 + g->width, y1 = y0 + g->height;
             u3d_overplace(x0, y0, at[0]);
             u3d_overplace(x1, y0, at[1]);
             u3d_overplace(x1, y1, at[2]);
@@ -4839,7 +5373,7 @@ static int u3d_overtext(struct u3d_font *f, struct u3d_run *run, int n,
                         (c < 2) ? g->v0 : g->v1);
                }
             }
-         pen += g->advance;
+         pen += run[i].shaped ? run[i].advance * kern : g->advance;
          }
       st->nv = v - st->v;
       if (st->nv == 0)
@@ -4854,37 +5388,45 @@ static int u3d_overtext(struct u3d_font *f, struct u3d_run *run, int n,
          }
       u3d_overdraw(st->v, st->nv, &d);
       }
+   *start += u3d_textwidth(r, run, n, kern, 1.0, 1);
    if (!st->pick)
       u3db_bindtexture(st->w->context->texname);
    return Succeeded;
 }
 
 /*
- * u3d_textextent() - the width of string s, and how far font file fontfile
- * reaches above and below its line, all in pixels, as the overlay draws
- * them.
+ * u3d_textextent() - the width of string s, and how far font face index
+ * of file fontfile reaches above and below its line, all in pixels, as
+ * the overlay draws them.
  */
-int u3d_textextent(char *s, char *fontfile, int size, int style,
+int u3d_textextent(char *s, char *fontfile, int index, int size, int style,
                    double *width, double *ascent, double *descent)
 {
    struct u3d_font *f;
    struct u3d_raster *r;
    struct u3d_glyph *g;
    struct u3d_run *run;
-   double em, kern;
+   double kern;
    int i, n;
 
-   if (u3d_cur == NULL || (f = u3d_getfont(fontfile)) == NULL)
+   if (u3d_cur == NULL || (f = u3d_getfont(fontfile, index)) == NULL ||
+       (run = u3d_layout(f, s, &n)) == NULL)
       return Failed;
-   r = u3d_getraster(f, size, (style == U3D_FBITMAP) ? style : U3D_FPIXMAP);
-   if (r == NULL || (run = u3d_layout(f, s, &n)) == NULL)
-      return Failed;
-   em = f->face->units_per_EM > 0 ? f->face->units_per_EM : 1000;
-   kern = size / em;
    *width = 0.0;
-   for (i = 0; i < n; i++)
-      if ((g = u3d_getglyph(f, r, run[i].index)) != NULL)
+   for (i = 0; i < n; i++) {
+      kern = (double)size / U3D_EM(run[i].font);
+      if (run[i].shaped) {
+         *width += run[i].advance * kern;
+         continue;
+         }
+      r = u3d_getraster(run[i].font, size,
+                        (style == U3D_FBITMAP) ? style : U3D_FPIXMAP);
+      if (r != NULL &&
+          (g = u3d_getglyph(run[i].font, r, run[i].index)) != NULL)
          *width += floor(run[i].kern * kern + 0.5) + g->advance;
+      }
+   *width = floor(*width + 0.5);
+   kern = (double)size / U3D_EM(f);
    *ascent = ceil(f->face->ascender * kern);
    *descent = ceil(-f->face->descender * kern);
    free(run);
@@ -4892,34 +5434,34 @@ int u3d_textextent(char *s, char *fontfile, int size, int style,
 }
 
 /*
- * u3d_drawstring() - draw UTF-8 string s in the font file given, size
- * units high (pixels, for the bitmap and pixmap styles).  The text starts
- * at (x, y, z) and runs along the x axis, facing z.
+ * u3d_drawstring() - draw UTF-8 string s in face index of the font file
+ * given, size units high (pixels, for the bitmap and pixmap styles).  The
+ * text starts at (x, y, z) and runs along the x axis, facing z.
  */
 int u3d_drawstring(double x, double y, double z, char *s, char *fontfile,
-                   int size, int style)
+                   int index, int size, int style)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_font *f;
    struct u3d_run *run;
-   int n, rv;
+   double pen = 0.0;
+   int i, j, n, rv = Succeeded;
 
-   if (st == NULL || (f = u3d_getfont(fontfile)) == NULL)
+   if (st == NULL || (f = u3d_getfont(fontfile, index)) == NULL)
       return Failed;
    if ((run = u3d_layout(f, s, &n)) == NULL)
       return Failed;
-   if (U3D_OVER(st)) {
-      rv = u3d_overtext(f, run, n, x, y, size, style);
-      free(run);
-      return rv;
-      }
-   switch (style) {
-      case U3D_FTEXTURE: case U3D_FBITMAP: case U3D_FPIXMAP:
-         rv = u3d_drawglyphs(f, run, n, x, y, z, size, style);
-         break;
-      default:
-         rv = u3d_drawoutlines(f, run, n, x, y, z, size, style);
-         break;
+   for (i = 0; i < n && rv == Succeeded; i = j) {       /* font by font */
+      f = run[i].font;
+      for (j = i + 1; j < n && run[j].font == f; j++)
+         ;
+      if (U3D_OVER(st))
+         rv = u3d_overtext(f, run + i, j - i, x, y, size, style, &pen);
+      else if (style == U3D_FTEXTURE || style == U3D_FBITMAP ||
+               style == U3D_FPIXMAP)
+         rv = u3d_drawglyphs(f, run + i, j - i, x, y, z, size, style, &pen);
+      else
+         rv = u3d_drawoutlines(f, run + i, j - i, x, y, z, size, style, &pen);
       }
    free(run);
    return rv;
@@ -4930,12 +5472,12 @@ static void u3d_freefonts(struct u3d_state *st)
 }
 
 int u3d_drawstring(double x, double y, double z, char *s, char *fontfile,
-                   int size, int style)
+                   int index, int size, int style)
 {
    return Failed;
 }
 
-int u3d_textextent(char *s, char *fontfile, int size, int style,
+int u3d_textextent(char *s, char *fontfile, int index, int size, int style,
                    double *width, double *ascent, double *descent)
 {
    return Failed;

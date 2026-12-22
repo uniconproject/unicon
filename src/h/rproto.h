@@ -948,7 +948,8 @@ int checkOpenConsole( FILE *w, char *s );
                    double *descent);
       int u3d_overpoly(wbp w, double *a, int n, int type, int box);
       double u3d_overscale(void);
-      int u3d_textextent(char *s, char *fontfile, int size, int style,
+      int u3d_textextent(char *s, char *fontfile, int index, int size,
+                         int style,
                          double *width, double *ascent, double *descent);
       void showdraw3d(wbp w);
       int setslices(wbp w, char *s);
@@ -957,7 +958,7 @@ int checkOpenConsole( FILE *w, char *s );
       int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
                      int is_init);
       wfp srch_3dfont(char *fname, int fsize, char ftype);
-      void mkfont3d(wbp w, char *s);
+      int mkfont3d(wbp w, char *s);
       int TexDrawLine(wbp w, int texhandle, int x1, int y1, int x2, int y2);
       int TexDrawRect(wbp w, int texhandle, int x, int y, int width, int height);
       int TexFillRect(wbp w, int texhandle, int x, int y, int width, int height,
@@ -1035,7 +1036,7 @@ int checkOpenConsole( FILE *w, char *s );
                      int slices, int rings, int gen);
       int u3d_drawpoly(wbp w, double *v, int num, int type, int dim);
       int u3d_drawstring(double x, double y, double z, char *s,
-                         char *fontfile, int size, int style);
+                         char *fontfile, int index, int size, int style);
    #endif                                  /* Graphics3D */
 
    #ifdef MSWindows

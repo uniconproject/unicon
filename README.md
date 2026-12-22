@@ -161,12 +161,12 @@ Debian/Ubuntu:
 ```
 apt install libgl1-mesa-dev libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev
             libxft-dev libxpm-dev libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev
-	    libfreetype6-dev
+	    libfreetype6-dev libharfbuzz-dev
 ```
 Fedora/Centos (Depending on your Centos version, you may need to replace dnf with yum):
 ```
 dnf install libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
-            freetype-devel openal-soft-devel freealut-devel libogg-devel libvorbis-devel
+            freetype-devel harfbuzz-devel openal-soft-devel freealut-devel libogg-devel libvorbis-devel
 	    openssl-devel libssh-devel unixODBC-devel libXft-devel libXpm-devel
 ```
 

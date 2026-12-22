@@ -263,6 +263,49 @@ fi
 ])
 
 
+dnl CHECK_HARFBUZZ: the library that joins and places the letters of 3D
+dnl text, where FreeType draws it.  A static link on MS Windows has it
+dnl already, for FreeType.
+AC_DEFUN([CHECK_HARFBUZZ],
+[
+do_arg_with([harfbuzz])
+if test "x$with_harfbuzz" != "xno" -a "x$cv_libfreetype" = "xyes"; then
+  hb_save_CPPFLAGS=$CPPFLAGS
+  hb_save_LIBS=$LIBS
+  brew_home([harfbuzz], [include/harfbuzz/hb.h])
+  if test "x$harfbuzz_HOME" != "x" ; then
+    hb_cflags="-I$harfbuzz_HOME/include/harfbuzz"
+    hb_libs="-L$harfbuzz_HOME/lib -lharfbuzz"
+  elif test -n "$PKG_CONFIG" && $PKG_CONFIG --exists harfbuzz ; then
+    hb_cflags=`$PKG_CONFIG --cflags harfbuzz`
+    hb_libs=`$PKG_CONFIG --libs harfbuzz`
+  else
+    hb_cflags="-I/usr/include/harfbuzz -I/usr/local/include/harfbuzz"
+    hb_libs="-lharfbuzz"
+  fi
+  if test "ms$unicon_os" = "mswindows" ; then
+    if test "x$graphics_libs" = "xshared" ; then
+      hb_libs="-l:libharfbuzz.dll.a"
+    else
+      case " $LIBS " in
+      *" -lharfbuzz "*) hb_libs="" ;;
+      esac
+    fi
+  fi
+  CPPFLAGS="$CPPFLAGS $hb_cflags"
+  LIBS="$hb_libs $LIBS"
+  AC_MSG_CHECKING([for HarfBuzz])
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <hb.h>]],
+    [[return hb_blob_create_from_file("") == 0;]])],
+    [cv_libharfbuzz=yes
+     AC_MSG_RESULT([yes])
+     AC_DEFINE([HAVE_LIBHARFBUZZ], [1], [Define to 1 if you have lib harfbuzz])],
+    [AC_MSG_RESULT([no])
+     CPPFLAGS=$hb_save_CPPFLAGS
+     LIBS=$hb_save_LIBS])
+fi
+])
+
 dnl STATIC_FREETYPE: set ft_static_cflags and ft_static_libs to what a
 dnl static link with FreeType needs, from pkg-config where it knows
 dnl freetype2.
@@ -843,7 +886,8 @@ if test "x$with_Xft" != "xno"; then
   # Xft fontconfig patterns (FcPattern*) need libfontconfig at link time.
   #
   if test "x$cv_libXft" = "xyes"; then
-    AC_SEARCH_LIBS([FcPatternCreate], [fontconfig], [],
+    AC_SEARCH_LIBS([FcPatternCreate], [fontconfig],
+      [AC_DEFINE([HAVE_LIBFONTCONFIG], [1], [Define to 1 if you have lib fontconfig])],
       [AC_MSG_WARN([libfontconfig not found; Xft may fail to link])])
   fi
 fi

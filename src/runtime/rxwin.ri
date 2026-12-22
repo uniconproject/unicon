@@ -3239,10 +3239,8 @@ int setfont(wbp w, char **s)
    wsp ws = w->window;
 
 #ifdef Graphics3D
-   if (wc->is_3D) {
-      mkfont3d(w, *s);
-      return Succeeded;
-      }
+   if (wc->is_3D)
+      return mkfont3d(w, *s);
 #endif                                  /* Graphics3D */
 
    /* could free up previously allocated font here */

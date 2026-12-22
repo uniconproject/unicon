@@ -405,6 +405,7 @@ typedef struct _wfont {
   char          type;
   int           size;
   char        * file;                   /* of a 3D font, once it was found */
+  int           face;                   /* and which face of the file */
 #ifdef XWindows
   char        * name;                   /* name for WAttrib and fontsearch */
   int           ascent;                 /* font dimensions */

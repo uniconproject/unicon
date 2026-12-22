@@ -1299,6 +1299,9 @@ if ! test "x$graphics" = "xno"; then
         LINK_FREETYPE_WINDOWS()
       fi
     fi
+    if test "x$graphics3d" != "xno" ; then
+      CHECK_HARFBUZZ()
+    fi
     # iconc must pass -I.../freetype2 so gcc finds ft2build.h from rt.h
     if test "x$cv_libfreetype" = "xyes" ; then
       AC_DEFINE_UNQUOTED([ICONC_FREETYPE_CPPFLAGS], ["$FREETYPE_CFLAGS"],
@@ -1657,6 +1660,8 @@ if test "x$graphics3d" = "xyes" || test "x$graphics3d" = "xon" ; then
 
   if test "x$cv_libGL"   = "xyes" ; then
     gdtmp="$gdtmp+OpenGL "
+    if test "x$cv_libharfbuzz" = "xyes" ; then
+      gdtmp="$gdtmp+HarfBuzz " ; else gdtmp="$gdtmp-HarfBuzz " ; fi
   else
     if test "x$graphics3d" = "xyes" ; then
         AC_MSG_ERROR("3D graphics requires libGL-dev")

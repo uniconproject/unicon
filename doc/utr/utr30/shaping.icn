@@ -1,0 +1,16 @@
+# Lines in several scripts, drawn in one font.
+procedure main(args)
+   local w, hud, s, y
+   w := open("shaping", "gl", "size=480,250", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   hud := Clone(w, "overlay=on", "font=sans,24", "fg=white")
+   y := 40
+   every s := "السلام عليكم" | "مَرْحَبًا بِكُم في Unicon" |
+         "النتيجة: 12 من 20" | "שלום Unicon" | "नमस्ते Unicon" do {
+      DrawString(hud, 20, y, s)
+      y +:= 44
+      }
+   Refresh(w)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

@@ -101,7 +101,10 @@ there, as ``Normals()`` does.
   (:ref:`section 7.17 <sec-sections>`).
 
 ``DrawString()`` on a 3D window returns its display-list record, as the
-other 3D drawing functions do.
+other 3D drawing functions do. It joins the letters of scripts such
+as Arabic, and draws them from right to left. ``Font()`` takes the
+families of the system's fonts and the names of font files there, and
+fails when a file does not exist (:ref:`section 7.6 <sec-text>`).
 
 The sound functions have one form in every build
 (:ref:`section 7.20 <sec-sound>`):
@@ -286,7 +289,7 @@ to a remote X display, as with ``ssh -X``, usually offers no core
 profile.
 
 3D text needs FreeType :cite:`FreeType`, which the Xft and SDL
-text paths already use.
+text paths already use. In a build without it 3D text draws nothing.
 
 .. _sec-example:
 
@@ -768,6 +771,8 @@ and a line strip five pixels wide that goes into the distance.
 
    Wide lines. The strip keeps its width as it goes away.
 
+.. _sec-text:
+
 7.6 3D text
 -----------
 
@@ -811,11 +816,57 @@ images of the eight sizes and styles drawn most recently.
 
 Strings are UTF-8. A byte that does not start a well-formed
 UTF-8 sequence is taken as a Latin-1 character, so existing
-Latin-1 strings still draw. Text is not shaped: there is one
-glyph per character, from left to right, with the font's
-kerning applied. The string's position is multiplied by 64
-before layout, as in earlier releases, so programs place text
-with the same numbers as before.
+Latin-1 strings still draw. The string's position is multiplied
+by 64 before layout.
+
+The font can be one of Unicon's four portable families, which
+are drawn from the TrueType fonts that Unicon ships, any other
+family that the system has, or the name of a TrueType or
+OpenType file:
+
+::
+
+   Font(W, "sans,24")
+   Font(W, "DejaVu Sans,24,bold,texture")
+   Font(W, "fonts/Amiri-Regular.ttf,24")
+
+``Font()`` fails when there is no such file. A family is found as
+it is for 2D text. A character that the font
+lacks is drawn from a font of the system that has it, at the same
+size, so a string in several scripts needs no change of font.
+
+Letters of Arabic, Hebrew, Devanagari and other scripts that
+join, change or stack are chosen and placed by HarfBuzz
+:cite:`HarfBuzz`, in builds that have the library. These builds
+also order each line by the Unicode Bidirectional Algorithm
+:cite:`UAX9`. The string holds its characters in reading order,
+and the first letter in it tells the direction of the line. An
+Arabic line runs from right to left, and the numbers and the
+Latin words in it from left to right. The marks U+200E and
+U+200F, which draw nothing, set the direction where the first
+letter does not. The characters that embed, override or isolate
+a direction have no effect.
+
+The position is always that of the left end of the line.
+``TextWidth()`` gives the width of the text as drawn, in the
+overlay, and so where to start a line that ends at the right:
+
+::
+
+   s := "مرحبا بكم في Unicon"
+   DrawString(hud, WAttrib(hud, "width") - 20 - TextWidth(hud, s), 40, s)
+
+Without HarfBuzz there is one glyph per character, from left to
+right. Letters of Latin, Greek, Cyrillic and East Asian scripts
+are drawn that way in every build, with the font's kerning.
+``&features`` has ``"shaped 3D text"`` in builds with HarfBuzz.
+
+.. literalinclude:: utr30/shaping.icn
+   :language: unicon
+
+.. figure:: utr30/shaping.png
+
+   Lines in several scripts, drawn in one font.
 
 ``DrawString()`` on a 3D window returns its display-list
 record, as the other 3D drawing functions do.
@@ -2480,6 +2531,8 @@ renderer:
   that a character beyond Latin-1 draws. It draws pixmap text
   at more sizes than glyph images are kept for, and the first
   size again.
+- ``shaping`` measures and draws lines that run from right to left
+  and letters that join, and opens a font by the name of its file.
 - ``fov`` measures the height of a cube on the screen. It
   checks the default view, ``fovangle=53.130102`` against the
   default in a square window, 90 degrees, a wide window with

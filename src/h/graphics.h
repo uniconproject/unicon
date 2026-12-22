@@ -865,6 +865,7 @@ typedef struct _wstate {
   double        eyedirx, eyediry, eyedirz; /* eye direction vector */
   double        eyeposx, eyeposy, eyeposz; /* eye position */
   double        fov;                    /* field of view angle */
+  double        resolution;             /* of the 3D scene, 0 for full */
 #endif                                  /* Graphics3D */
   int            no;          /* new field added for child windows */
 } wstate, *wsp;
@@ -993,7 +994,8 @@ struct wbind_list {
 #define A_FULLSCREEN    90
 #define A_LAYER         91
 #define A_OVERLAY       92
+#define A_RESOLUTION    93
 
-#define NUMATTRIBS      92
+#define NUMATTRIBS      93
 
 #define XICONSLEEP      20 /* milliseconds */

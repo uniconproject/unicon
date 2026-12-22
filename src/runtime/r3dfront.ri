@@ -370,6 +370,8 @@ void u3db_depthtest(int on);
 void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
 void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
+int u3db_partbegin(void *b, double part);
+void u3db_partend(void *b);
 int u3db_newshader(void *b, struct u3d_shader *sh, char *err, int size);
 void u3db_freeshader(void *b, struct u3d_shader *sh);
 void u3db_skybox(void *b, struct u3d_draw *d, struct u3d_skyparams *sky);
@@ -6085,7 +6087,7 @@ int u3d_redraw(wbp w)
 {
    struct u3d_state *st = u3d_cur;
    double proj[16], livepr[U3D_PRDEPTH][16];
-   int rv;
+   int rv, inpart = 0;
 
    if (st == NULL)
       return Failed;
@@ -6093,6 +6095,9 @@ int u3d_redraw(wbp w)
    memcpy(livepr, st->pr, sizeof(livepr));
    st->redrawing = 1;
    st->now = u3d_seconds() - st->epoch;
+   /* at once, more is drawn over a redraw, which needs its depths */
+   if (w->window->buffermode != IMMEDIATE3D)
+      inpart = u3db_partbegin(st->backend, w->window->resolution);
    u3db_clear();
 
    /* the default viewing volume */
@@ -6141,6 +6146,8 @@ int u3d_redraw(wbp w)
       u3db_effects(st->backend, st->effect, st->neffects, proj);
       st->neffects = 0;
       }
+   if (inpart)
+      u3db_partend(st->backend);
    u3d_drawlater(1);
    st->nlater = st->nlv = st->nlskin = 0;
    return rv;

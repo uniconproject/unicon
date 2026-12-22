@@ -177,6 +177,7 @@
 #passthru static void (U3DB_API *gl_BindFramebuffer)(GLenum, GLuint);
 #passthru static void (U3DB_API *gl_FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
 #passthru static GLenum (U3DB_API *gl_CheckFramebufferStatus)(GLenum);
+#passthru static void (U3DB_API *gl_BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 #passthru static void (U3DB_API *gl_GenSamplers)(GLsizei, GLuint *);
 #passthru static void (U3DB_API *gl_DeleteSamplers)(GLsizei, const GLuint *);
 #passthru static void (U3DB_API *gl_BindSampler)(GLuint, GLuint);
@@ -233,6 +234,7 @@ static struct {
    {"glBindFramebuffer",         (u3db_proc *)&gl_BindFramebuffer},
    {"glFramebufferTexture2D",    (u3db_proc *)&gl_FramebufferTexture2D},
    {"glCheckFramebufferStatus",  (u3db_proc *)&gl_CheckFramebufferStatus},
+   {"glBlitFramebuffer",         (u3db_proc *)&gl_BlitFramebuffer},
    {"glGenSamplers",             (u3db_proc *)&gl_GenSamplers},
    {"glDeleteSamplers",          (u3db_proc *)&gl_DeleteSamplers},
    {"glBindSampler",             (u3db_proc *)&gl_BindSampler},
@@ -280,6 +282,10 @@ struct u3db_context {
    GLuint smooth;                       /* how own shaders see textures */
    GLuint etex[4], edepth;              /* the frame, and passes over it */
    GLuint gtex[2];                      /* the glow of bloom, smaller */
+   GLuint pfbo, ptex, pdepth;           /* a frame of fewer pixels, or 0 */
+   int pwidth, pheight;                 /* its size */
+   int inpart;                          /* it is drawn into now */
+   GLint pdraw, pread, pview[4];        /* and the window's own */
    int ewidth, eheight;                 /* of those textures */
    GLuint efbo;                         /* draws into them, or 0 */
    GLuint sprogram;                     /* for a sky, or 0 */
@@ -1308,6 +1314,11 @@ void u3db_freecontext(void *bp)
          glDeleteTextures(1, &b->edepth);
          glDeleteTextures(2, b->gtex);
          }
+      if (b->pfbo != 0) {
+         gl_DeleteFramebuffers(1, &b->pfbo);
+         glDeleteTextures(1, &b->ptex);
+         glDeleteTextures(1, &b->pdepth);
+         }
       gl_DeleteSamplers(1, &b->smooth);
       if (b->shadowfbo != 0)
          gl_DeleteFramebuffers(1, &b->shadowfbo);
@@ -2286,6 +2297,93 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
    for (i = 0; i < 3; i++)
       gl_EnableVertexAttribArray(i);
    u3db_useprogram(b, &b->main);
+}
+
+/*
+ * u3db_partbegin() - draw what comes into a frame with fewer pixels than the
+ * window's, until u3db_partend().  part is how much of the width and height
+ * it has, or if it is above 1 the pixels of the shorter side.  Returns 0 if
+ * that is no smaller or cannot be done: the window's own is drawn into.
+ */
+int u3db_partbegin(void *bp, double part)
+{
+   struct u3db_context *b = bp;
+   GLint tex = 0;
+   int w, h, i;
+
+   if (part <= 0.0 || part == 1.0)
+      return 0;
+   glGetIntegerv(GL_VIEWPORT, b->pview);
+   if (part > 1.0) {
+      w = (b->pview[2] < b->pview[3]) ? b->pview[2] : b->pview[3];
+      if (part >= w)
+         return 0;
+      part /= w;
+      }
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &b->pdraw);
+   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &b->pread);
+   w = (int)(b->pview[2] * part + 0.5);
+   h = (int)(b->pview[3] * part + 0.5);
+   if (w < 1) w = 1;
+   if (h < 1) h = 1;
+   if (b->pfbo == 0) {
+      gl_GenFramebuffers(1, &b->pfbo);
+      glGenTextures(1, &b->ptex);
+      glGenTextures(1, &b->pdepth);
+      }
+   gl_BindFramebuffer(GL_FRAMEBUFFER, b->pfbo);
+   if (b->pwidth != w || b->pheight != h) {
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+      for (i = 0; i < 2; i++) {
+         glBindTexture(GL_TEXTURE_2D, i ? b->pdepth : b->ptex);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+         }
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0,
+                   GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+      glBindTexture(GL_TEXTURE_2D, b->ptex);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
+                   GL_UNSIGNED_BYTE, NULL);
+      glBindTexture(GL_TEXTURE_2D, tex != 0 ? (GLuint)tex : u3db_blank(b));
+      gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                              GL_TEXTURE_2D, b->ptex, 0);
+      gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                              GL_TEXTURE_2D, b->pdepth, 0);
+      b->pwidth = w;
+      b->pheight = h;
+      }
+   if (gl_CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->pdraw);
+      gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->pread);
+      return 0;
+      }
+   U3DB_VIEWPORT(0, 0, w, h);
+   b->inpart = 1;
+   return 1;
+}
+
+/*
+ * u3db_partend() - enlarge the frame begun by u3db_partbegin() into the
+ * window's, which is drawn into again.  Its depths stay behind: what is
+ * drawn now is in front.
+ */
+void u3db_partend(void *bp)
+{
+   struct u3db_context *b = bp;
+   GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+
+   b->inpart = 0;
+   if (scissor) glDisable(GL_SCISSOR_TEST);
+   gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->pdraw);
+   gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->pfbo);
+   U3DB_VIEWPORT(b->pview[0], b->pview[1], b->pview[2], b->pview[3]);
+   glClear(GL_DEPTH_BUFFER_BIT);
+   gl_BlitFramebuffer(0, 0, b->pwidth, b->pheight, b->pview[0], b->pview[1],
+                      b->pview[0] + b->pview[2], b->pview[1] + b->pview[3],
+                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
+   gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->pread);
+   if (scissor) glEnable(GL_SCISSOR_TEST);
 }
 
 /*

@@ -921,6 +921,7 @@ int checkOpenConsole( FILE *w, char *s );
       int seteyepos(wbp w, char *s);
       int seteyeup(wbp w, char *s);
       int setfov(wbp w, char* s);
+      int setresolution(wbp w, char* s);
       int setlight(wbp w, char* s, int light);
       int setcolors(wbp w, dptr args, int nargs, dptr f);
       int setlinewidth3D(wbp w, LONG linewid);

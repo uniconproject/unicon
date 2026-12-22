@@ -139,6 +139,9 @@ These window attributes are new or change:
   in a lower layer (:ref:`section 7.18 <sec-overlay>`).
 - ``fovangle`` sets the vertical angle of view in degrees; 0
   restores the default view (:ref:`section 9 <sec-view>`).
+- ``resolution``, new, sets with how many pixels the scene of a 3D
+  window with ``buffer=on`` is drawn, before it is enlarged to the
+  window's size (:ref:`section 9 <sec-view>`).
 - ``fullscreen``, new, is ``on`` or ``off`` and makes a 2D or 3D
   window fill the screen (:ref:`section 10 <sec-fullscreen>`).
 
@@ -2399,6 +2402,28 @@ angle, the height always spans the same view, so a wider window
 shows more at the sides. In a square window,
 ``fovangle=53.130102`` gives the default view, since
 ``tan(53.13/2)`` is 0.5.
+
+``resolution`` draws the scene with fewer pixels than the window has
+and enlarges it, which is faster where each pixel takes long to
+color: in a large window, on a phone, and with shadows, effects or
+shaders of the program's own. A value above 1 is how many pixels the
+shorter side gets, and one up to 1 is a part of the width and height.
+
+.. code-block:: unicon
+
+   WAttrib(w, "resolution=720")     # 1280 by 720 in a 16:9 window
+   WAttrib(w, "resolution=0.5")     # a quarter of the pixels
+   WAttrib(w, "resolution=1")       # every pixel, the default
+
+A window whose shorter side has no more pixels than the value asks
+for draws every pixel. The overlay, with its text and menus, always
+has all of the window's pixels. ``linewidth`` stays in pixels of the
+window, but a line is at least one of the scene's pixels wide. The
+attribute may also be given in ``open()``, and
+``WAttrib(w, "resolution")`` reports it. It takes effect at the next
+``Refresh()`` of a window with ``buffer=on``; with ``buffer=off``
+every pixel is drawn. A value that is 0 or less, or that is not a
+number, makes the assignment fail.
 
 .. _sec-fullscreen:
 

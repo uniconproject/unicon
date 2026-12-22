@@ -760,6 +760,24 @@ int setfov(wbp w, char* s)
    return Succeeded;
 }
 
+/*
+ * set the resolution attribute: with how many pixels a 3D scene is drawn,
+ * before it is enlarged to the window's size.  Up to 1 it is a part of the
+ * width and height, and above 1 the pixels of the shorter side.
+ */
+int setresolution(wbp w, char* s)
+{
+   char *end;
+   double res = strtod(s, &end);
+
+   while (*end == ' ')
+      end++;
+   if (end == s || *end != '\0' || !(res > 0.0 && res <= 1e6))
+      return Failed;
+   w->window->resolution = res;         /* the next Refresh() follows it */
+   return Succeeded;
+}
+
 
 /* set the normal mode, on, off or auto */
 int setnormode(wbp w, char* s)

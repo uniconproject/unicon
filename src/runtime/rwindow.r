@@ -4341,6 +4341,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_FOV:
         AttemptAttr(setfov(w, val));
         break;
+      case A_RESOLUTION:
+        if (!w->context->is_3D || setresolution(w, val) != Succeeded)
+           return Failed;
+        break;
       case A_OVERLAY:
         if (!w->context->is_3D) return Failed;
         AttemptAttr(setoverlay(w, val));
@@ -4774,6 +4778,11 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          break;
       case A_FOV:
          sprintf(abuf, "%g", w->window->fov);
+         MakeStr(abuf, strlen(abuf), answer);
+         break;
+      case A_RESOLUTION:
+         sprintf(abuf, "%g", w->window->resolution > 0.0 ?
+                 w->window->resolution : 1.0);
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_EYE:
@@ -5634,6 +5643,7 @@ stringint attribs[] = {
    {"posx",             A_POSX},
    {"posy",             A_POSY},
    {"resize",           A_RESIZE},
+   {"resolution",       A_RESOLUTION},
    {"reverse",          A_REVERSE},
    {"rgbmode",          A_RGBMODE},
    {"rings",            A_RINGS},

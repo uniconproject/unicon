@@ -66,7 +66,7 @@ class World : Story(
    scene_clone,      # the clone of window that the scene is drawn with
    shape_models,     # the names of the shapes that are models
    shape_solids,     # the radius that was given for a shape, by name
-   shape_feet, shape_ranges,     # what was found out about a shape
+   shape_feet, shape_ranges, shape_heights,  # what was found out about one
    scene_count,      # of the names that were made up
    scene_specs,      # the values that each word of a file takes
    air_fog, air_sky, air_shadows, air_effects,   # the records of these
@@ -845,7 +845,7 @@ class World : Story(
       m := shapes[name]
       v := m.mesh_verts
       # how far the shape reaches at each height that it has a corner at
-      k := name || "," || *v
+      k := image(m) || *v               # a shape can be made anew, or grow
       if /(t := shape_feet[k]) then {
          t := table(0.0)
          every i := 1 to *v by 3 do
@@ -861,7 +861,23 @@ class World : Story(
    method scene_block(name, x, z, scale, up)
       local r
       r := scene_foot(name, scale, up)
-      if r > 0 then return obstacles.add(x, z, r, shapes[name])
+      if r > 0 then
+         return obstacles.add(x, z, r, shapes[name], scene_top(name, x, z,
+                                                               scale, up))
+   end
+
+   # how high in the scene a copy of a shape reaches; null for a model
+   method scene_top(name, x, z, scale, up)
+      local v, k, i, h
+      if member(shape_models, name) then return
+      v := shapes[name].mesh_verts
+      k := image(shapes[name]) || *v
+      if /(h := shape_heights[k]) then {
+         h := 0.0
+         every i := 2 to *v by 3 do h <:= v[i]
+         shape_heights[k] := h
+         }
+      return terrain.height_at(x, z) + up + h * scale
    end
 
    # the clone of the window that the scene is drawn with, so that the
@@ -964,8 +980,8 @@ class World : Story(
 
    #
    # named(name) - the thing with that name; tagged(tag) generates those with
-   # a tag; near(x, z, r, tag) generates those within r units of x, z, all or
-   # the ones with a tag.
+   # a tag; near(x, z, r, tag) generates those within r units of x, z, 1 if
+   # omitted, all or the ones with a tag.
    #
    method named(name)
       return \things[name] | scene_fail("no thing \"" || name || "\"")
@@ -979,6 +995,7 @@ class World : Story(
 
    method near(x, z, r, tag)
       local o
+      /r := 1
       every o := if \tag then tagged(tag) else !scene_order do
          if (o.loc.x - x) ^ 2 + (o.loc.z - z) ^ 2 <= r * r then suspend o
    end
@@ -1065,6 +1082,8 @@ class World : Story(
    #
    method clear()
       every WAttrib("light" || !scene_lights || "=off")
+      # as in a new window
+      WAttrib("light0=on, diffuse white; ambient black; position 0,0,1")
       EraseArea()
       scene_new()
       redraw()
@@ -1085,6 +1104,7 @@ class World : Story(
       scene_facts := table()
       shape_solids := table()
       shape_feet := table()
+      shape_heights := table()
       shape_ranges := table()
       air_effects := table()
       shape_models := set()
@@ -1109,18 +1129,25 @@ class World : Story(
       local o, b
       every (!scene_order).step(dt)
       # what is in the way moves with its thing, and is not in the way while
-      # that is hidden; its x is null then
+      # that is hidden; its x is null then, and its top is from the ground
       every o := key(scene_blocks) do {
          b := scene_blocks[o]
          if o.is_hidden() then {
             if \b.x then {
                obstacles.discard(b)
+               (\b.top) -:= terrain.height_at(b.x, b.z)
                b.x := &null
                }
             }
          else if /b.x | b.x ~= o.loc.x | b.z ~= o.loc.z then {
-            if \b.x then obstacles.discard(b)
-            scene_blocks[o] := obstacles.add(o.loc.x, o.loc.z, b.r, b.what)
+            if \b.x then {
+               obstacles.discard(b)
+               (\b.top) -:= terrain.height_at(b.x, b.z)
+               }
+            (\b.top) +:= terrain.height_at(o.loc.x, o.loc.z)
+            b.x := o.loc.x
+            b.z := o.loc.z
+            obstacles.keep(b)
             }
          }
       self.Story.step(dt)
@@ -1145,6 +1172,10 @@ class World : Story(
       who.go_to(p[1], p[2], fast)
       until who.arrived() do {
          pause()
+         if \who.life <= 0 then
+            return scene_fail(who.label || " is gone")
+         if who.actor_task ~=== "go" then
+            return scene_fail(who.label || " was sent elsewhere")
          # nobody moves one that was discarded or cleared away
          if \mine & not (who === !scene_order) then
             return scene_fail(who.label || " is gone")

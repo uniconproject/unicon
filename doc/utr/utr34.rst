@@ -141,6 +141,9 @@ classes and procedures:
    * - ``Camera``: ``follow()``, ``orbit()``, ``zoom()``
      - Look at an object from behind it, from around it, from closer
      - :ref:`4 <sec-camera>`
+   * - ``Camera``: ``heading()``
+     - The way it looks, for an actor that the player drives
+     - :ref:`4 <sec-camera>`
    * - ``Camera``: ``to_screen()``, ``ray()``, ``ground_at()``
      - Relate points of the scene to pixels and back
      - :ref:`4.1 <sec-screen>`
@@ -184,6 +187,14 @@ in degrees. An object that is turned by 0 degrees around the y axis
 faces along the z axis, and one turned by ``h`` degrees faces along
 ``sin(h)``, 0, ``cos(h)``. Times are in seconds.
 
+A subclass shares the fields of its superclass by name. The fields and
+methods that the new classes keep for themselves therefore begin with
+``actor_``, ``camera_``, ``grid_``, ``keys_``, ``loop_``, ``menu_``,
+``mesh_``, ``pool_`` or ``terrain_``, and those of ``Story`` and
+``World`` with ``script_``, ``told_``, ``text_``, ``note_``,
+``scene_``, ``shape_``, ``land_`` or ``air_``. The other names are for
+programs to use.
+
 .. _sec-loop:
 
 2. The Game Loop
@@ -191,8 +202,9 @@ faces along the z axis, and one turned by ``h`` degrees faces along
 
 ``GameLoop(w)`` draws the scene in the window ``w``, or in
 ``&window``, again and again. It makes ``w`` the ``&window``, draws with
-``buffer=on``, and adds the releases of keys and the closing of the
-window, ``k`` and ``c``, to the ``inputmask``. A program makes a class of
+``buffer=on``, and adds the releases of keys, the closing of the
+window and the changes of the keyboard focus, ``k``, ``c`` and ``f``, to
+the ``inputmask``. A program makes a class of
 its own from it, which gives the methods it needs, and calls ``run()``:
 
 .. list-table::
@@ -208,6 +220,9 @@ its own from it, which gives the methods it needs, and calls ``run()``:
    * - ``drag(dx, dy, e)``
      - When the mouse moves with a button held down, with the number
        of pixels it moved.
+   * - ``focus(here)``
+     - When the window gets the keyboard, with ``here`` 1, or loses it
+       to another window, with ``here`` null. A game can pause then.
    * - ``draw()``
      - To show the frame. Without one of the program's own it calls
        ``Refresh()``, or ``WSync()`` for a 2D window.
@@ -270,7 +285,8 @@ Both return the first of the keys they are given for which it is so,
 and fail if there is none. A key that repeats while it is held is
 pressed once.
 
-A key is named by its character, in lower case, or by one of the
+A key is named by its character, in lower case for the letters a to
+z, or by one of the
 names ``up``, ``down``, ``left``, ``right``, ``home``, ``end``,
 ``pageup``, ``pagedown``, ``insert``, ``delete``, ``f1`` to ``f12``,
 ``space``, ``enter``, ``escape``, ``tab``, ``backspace``, ``shift``,
@@ -280,10 +296,17 @@ come up.
 A program without a ``GameLoop`` can create a ``Keys()`` itself. It
 passes every event to ``event(e)`` and calls ``clear_pressed()`` at
 the end of each frame. Its field ``released`` is the set of the keys that
-came up since then, and ``clear()`` lets go of all keys. The window needs
+came up since then, and ``clear()`` lets go of all keys. ``press(k)``
+and ``release(k)`` act as if the key ``k`` went down or came up, for a
+test or a demonstration that plays by itself. The window needs
 the letter ``k`` in its
 ``inputmask`` attribute to report keys that come up; a ``GameLoop``
 sets it.
+
+``way(cam)`` returns the heading that the arrow keys, or ``w``, ``a``,
+``s`` and ``d``, ask for as the player sees it through the camera
+``cam``, and fails while none is down. It is made for ``drive()`` of an
+``Actor`` (:ref:`section 8 <sec-actor>`).
 
 The program below flies a ship. ``update()`` asks for the keys that are
 held down, ``event()`` handles those that count once, and ``drag()``
@@ -367,7 +390,8 @@ when it needs it and gives it back, so the display list stays as it is:
      - What it does
    * - ``take()``
      - Returns an object that was not in use, and shows it. It has the
-       place and the velocity that it had when it was last in use.
+       place, the velocity and what was left of its ``life`` when it was
+       last in use.
    * - ``give(o)``
      - Hides the object and keeps it for the next ``take()``.
    * - ``step(dt)``
@@ -424,13 +448,29 @@ These fields say from where:
    * - ``ground``
      - null
      - A ``Terrain`` that the eye stays above.
+   * - ``obstacles``
+     - null
+     - The ``Obstacles`` that the eye stays in front of
+       (:ref:`section 7 <sec-obstacles>`).
+   * - ``free``
+     - null
+     - If it is not null, the camera does not turn with the object, and
+       ``yaw`` is the heading that it looks along.
+   * - ``return_after``
+     - null
+     - A free camera turns back behind an object that moves when
+       ``orbit()`` was not called for this many seconds.
    * - ``window``
      - null
      - The window; ``&window`` if null.
 
 ``orbit(h, v)`` adds to ``yaw`` and ``pitch``, which stays between -5
 and 85, and ``zoom(f)`` multiplies the distance. The method ``drag()``
-of a ``GameLoop`` is the place to call ``orbit()``. After ``follow()``,
+of a ``GameLoop`` is the place to call ``orbit()``. With ``obstacles``,
+the eye comes nearer to the object at once when something is between
+the two, so that the player never looks at the back of a wall, and goes
+back slowly when the way is free. ``heading()`` returns the heading that
+the camera looks along. After ``follow()``,
 ``rotate()``, ``slide()`` and ``move()`` go on from where the camera is.
 
 The next program looks at one car through four cameras. It draws in a
@@ -647,7 +687,8 @@ the ``MeshBuilder`` it is given.
 7. Obstacles
 ============
 
-``Obstacles(cell)`` holds circles on the ground: trees, rocks, walls.
+``Obstacles(cell)`` holds circles and boxes on the ground: trees, rocks,
+houses, walls.
 They are kept by where they are, so a question about one place looks
 only at what is near it. ``cell`` is the size of the squares they are
 kept in, 8 if omitted; about twice the radius of most obstacles suits
@@ -658,18 +699,30 @@ it.
 
    * - Method
      - What it does
-   * - ``add(x, z, r, what)``
+   * - ``add(x, z, r, what, top)``
      - Adds an obstacle of radius ``r`` and returns it. ``what`` is any
-       value, for the program to know it by.
+       value, for the program to know it by, and ``top`` is how high it
+       reaches; without it nothing sees over it.
+   * - ``add_box(x, z, w, d, turn, what, top)``
+     - Adds one with sides, ``w`` by ``d`` units with its middle at
+       ``x``, ``z``, turned by ``turn`` degrees around the y axis.
    * - ``discard(o)``
-     - Takes away what ``add()`` returned.
+     - Takes away what ``add()`` or ``add_box()`` returned.
+   * - ``keep(o)``
+     - Puts back what ``discard()`` took away.
    * - ``near(x, z, r)``
      - Generates the obstacles that a circle of radius ``r`` touches,
-       with the fields ``x``, ``z``, ``r`` and ``what``.
+       with the fields ``x``, ``z``, ``r``, ``what`` and ``top``, and
+       for a box ``w`` and ``d``.
    * - ``slide(x, z, r)``
      - Returns where a circle that moves to the point ends up, as a
        list of x and z: there, or beside what is in the way. An object
        moved with it slides along obstacles.
+   * - ``sight(x1, y1, z1, x2, y2, z2, thick)``
+     - Returns how much of the way from the first point to the second is
+       free, from 0.0 to 1.0. An obstacle that has a ``top`` is not in
+       the way above it. With ``thick``, only obstacles of at least that
+       radius count.
 
 Two objects that move are compared with ``is_colliding()``, which
 every ``BasicObject3D`` has.
@@ -712,10 +765,13 @@ and is shown standing, walking or running by how fast it is.
    * - ``patrol(points)``
      - Walks from one point of a list to the next, over and over. A
        point is a list of x and z.
+   * - ``drive(h, speed)``
+     - Goes along the heading ``h``, in degrees, as the player steers
+       it, and stands without one. Called in every frame.
    * - ``play(name, seconds)``
      - Plays one of the model's animations once, standing, and then
-       goes on with what it did. Fails if the model has no such
-       animation.
+       goes on with what it did. One that plays already goes on. Fails if
+       the model has no such animation.
    * - ``halt()``
      - Stands where it is.
    * - ``arrived()``
@@ -747,11 +803,27 @@ and is shown standing, walking or running by how fast it is.
    * - ``radius``
      - 0.4
      - How close it comes to an obstacle.
+   * - ``accel``, ``decel``
+     - null
+     - How much speed it gains and loses in a second, in units per
+       second. If null, it is at its full speed at once.
+   * - ``max_slope``
+     - null
+     - The steepest ground that it goes up or down, in degrees.
+   * - ``strides``
+     - null
+     - A table of the speeds, in units per second, that the animations
+       for ``"walk"`` and ``"run"`` are made for.
+   * - ``contact``
+     - 0
+     - The part of a stride, from 0 to 1, at which a foot comes down.
+       The other one follows half a stride later.
    * - ``moves``
      - a table
      - The animations for ``"idle"``, ``"walk"`` and ``"run"``. The
        default for each is the one with the shortest name that holds
-       the word, in upper or lower case.
+       the word, in upper or lower case. A character without one for
+       ``"idle"`` stands still in the pose that it stops in.
    * - ``model``
      - set by ``render()``
      - The record of ``DrawModel()``, for its other fields.
@@ -778,6 +850,35 @@ each was given.
    :alt: Five robots and three crates, one robot waving
 
    The robot in front waves at the two that pass.
+
+The hero of a game goes where the player steers it. ``drive()`` takes
+the heading from ``way()`` of the keys, which turns up, down, left and
+right into headings as the camera sees them:
+
+::
+
+   method update(dt)
+      hero.drive(keys.way(camera) | &null,
+                 if keys.down("shift") then hero.run_speed else &null)
+      hero.step(dt)
+      camera.follow(hero, dt, 1.5)
+   end
+
+``way()`` fails while no key is down, and the hero then stands.
+
+An animation of a walk is made for one speed, and at any other the feet
+slide over the ground. With ``strides``, the walk and the run play at
+the pace that keeps the feet in place, and between their two speeds the
+character is shown between a walk and a run. ``footfall()`` is called
+each time a foot comes down; a class made from ``Actor`` replaces it to
+play the sound of a step or raise dust:
+
+::
+
+   hero.strides := table("walk", 1.4, "run", 4.5)
+   hero.accel := 8
+   hero.decel := 12
+   hero.max_slope := 40
 
 A goal inside an obstacle is moved to its edge, and one that the
 character gets no nearer to for two seconds is given up. There is no
@@ -806,6 +907,11 @@ the player does, and returns the degrees that are left:
       self.Actor.initially(name, file)
       player := p
    end
+
+``goalx`` and ``goalz`` are where the character goes, and ``goalspeed``
+how fast. ``speed`` is its speed now, ``playing`` the animation that
+``play()`` shows, or the null value, and ``playtime`` the seconds of it
+that are left.
 
 ``angle_between(a, b)`` returns the turn from heading ``a`` to ``b``,
 from -180 to 180 degrees, whichever way is shorter.
@@ -1268,8 +1374,8 @@ A copy with a name or a tag is a ``MovingObject3D``, and characters are
    * - ``tagged(tag)``
      - Generates the things with the tag.
    * - ``near(x, z, r, tag)``
-     - Generates the things within ``r`` units of the point, or only
-       those with the tag.
+     - Generates the things within ``r`` units of the point, 1 if
+       omitted, or only those with the tag.
    * - ``at(where)``
      - Returns a list of the x and z of a place: the name of a spot or
        a thing, a ``Spot``, a thing, or a list of x and z.
@@ -1283,7 +1389,9 @@ A copy with a name or a tag is a ``MovingObject3D``, and characters are
    * - ``add(name, o, tag)``
      - Takes an object of the program into the scene and returns it.
    * - ``discard(o)``
-     - Takes a thing, given itself or by its name, out of the scene.
+     - Takes a thing, given itself or by its name, out of the scene. Its
+       drawing stays with the window, hidden, so things that come and go
+       all the time, such as shots, belong in an ``ObjectPool``.
    * - ``ground()``
      - Returns the land, a ``Terrain``.
    * - ``draw_still()``
@@ -1342,7 +1450,9 @@ drawn with ``render()``, the scene moves and finds them like all others:
    guard.render()
    add("guard", guard, "people")
 
-Whatever stands on the ground is an obstacle for the characters. That of
+Whatever stands on the ground is an obstacle for the characters, as high
+as its shape, and the field ``obstacles`` holds them for the camera. A
+model is taken to be higher than any camera. That of
 a thing with a name moves along with it, so a gate that slides aside
 opens the way. A thing that is hidden with ``hide()`` is not in the way
 from the next step on, until ``show()`` brings it back.
@@ -1423,8 +1533,11 @@ window, so ``WAttrib("light1=off")`` puts the first lamp out and
 
 ``clear()`` empties the window and forgets the scene: the land, the
 shapes, the spots, the things, the lamps, the fog and the sky. Scripts,
-the time, the keys and the words on the screen stay. One script can
-therefore lead through all scenes of a game:
+the time, the keys and the words on the screen stay. A program whose
+camera has the land and the obstacles of the scene in its fields
+``ground`` and ``obstacles`` sets them again, to ``ground()`` and
+``obstacles`` of the new one. One script can therefore lead through all
+scenes of a game:
 
 ::
 
@@ -1696,7 +1809,7 @@ uses a ``GameLoop``, a ``Terrain`` shaped by ``noise()``, a wood in one
 14. Tests
 =========
 
-Five programs of the OpenGL test suite cover the packages. The first
+Six programs of the OpenGL test suite cover the packages. The first
 needs no window: it checks vectors, noise, the state of the keys, the
 height and the normals of the land under a location and a scaling,
 obstacles, the geometry of the camera, the orientation of every
@@ -1709,7 +1822,9 @@ notes, and a look of its own. The fourth reads scenes from files, right
 and wrong ones, with models, lamps and words of the program, changes
 the light and the air, and goes from one scene to the next in a script.
 The fifth uses menus with keys, clicks and the wheel, and checks where
-they open, what they return and when they hide.
+they open, what they return and when they hide. The sixth steers an
+actor around boxes and up slopes, with strides and footfalls, and checks
+where a camera stands among obstacles.
 
 References
 ==========

@@ -439,7 +439,7 @@ procedure lands()
 end
 
 procedure things()
-   local w, a, b, c, o, t
+   local w, a, b, c, o, t, x
    write("Things:")
    w := Farm()
    w.cells := 4
@@ -503,6 +503,24 @@ procedure things()
    w.discard(a)
    write("   boxes: ", count{w.tagged("boxes")}, ", all: ", count{w.near(0, 0, 50)},
          ", known about a: ", *w.scene_facts)
+   EraseArea()
+   # one that moves while it is hidden is as high above the land as before
+   w := World()
+   w.land(60, 10, 20)
+   w.shape("post").box(0, 1, 0, 1, 2, 1)
+   o := w.place("post", 0, 0, , , "post")
+   writes("   above the land:")
+   every x := 0 | 12 | -9 do {
+      o.hide()
+      w.step(0.1)
+      o.set_locationxyz(x, 0, 5)
+      w.step(0.1)
+      o.show()
+      w.step(0.1)
+      b := w.scene_blocks[o]
+      writes(" ", integer(100 * (b.top - w.terrain.height_at(b.x, b.z)) + 0.5))
+      }
+   write()
    EraseArea()
    # properties, what the characters do, and words of the program in a file
    w := Farm()

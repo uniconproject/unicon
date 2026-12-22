@@ -29,7 +29,7 @@ GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
    text3d font3d shaping reopen dyntex texclone mix2d3d over2d fullscreen fov frames looks \
    particles effects skybox shadows xmodel model gltf batch state lines \
    seethru lights shadowlights colors attribs clones layers overlay sections \
-   shaders hidden edges fewer place parts mixing wrong game gamescene story world menu
+   shaders hidden edges fewer place parts mixing hero wrong game gamescene story world menu
 
 # pickmodel clicks in its window with xdotool, on X11, where there is one
 ifneq ($(TOS),Darwin)

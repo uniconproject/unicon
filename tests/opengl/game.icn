@@ -92,7 +92,7 @@ procedure colors_and_noise()
 end
 
 procedure thekeys()
-   local k
+   local k, l, r
    k := Keys()
    k.event("a")
    k.event("A")
@@ -117,10 +117,36 @@ procedure thekeys()
    show("on Windows", k.down("f1") | "no", k.down(";") | "no")
    k.event(-128 - 112)
    show("F1 let go", k.down("f1") | "no")
+   # characters outside ASCII come as Latin-1 or UTF-8, and up as a number
+   every l := [char(233), "\xc3\xa9", 233] | ["\xd8\xb3", "\xd8\xb3", 1587] |
+              ["\xef\xbc\xa1", "\xef\xbc\xa1", 65313] |
+              ["\xf0\x9f\x98\x80", "\xf0\x9f\x98\x80", 128512] do {
+      k.event(l[1])
+      r := if k.down(l[2]) then "held" else "no"
+      k.event(-128 - l[3])
+      show("letter " || l[3], r, if k.down(l[2]) then "held" else "let go")
+      }
+   # Shift and 1 on Windows: a code, then the character; it repeats as 1
+   every k.event(49 | "!")
+   show("shifted", k.down("!") | "no")
+   every k.event(49 | "1")
+   show("repeats", k.down("!") | "no", k.down("1") | "no")
+   k.event(-128 - 49)
+   show("let go", k.down("!") | "no", k.down("1") | "no")
+   every k.event(49 | "!" | -128 - 49)
+   show("let go", k.down("!") | "no", k.down("1") | "no")
    k.event("\d")
    show("delete", if k.down("delete") then "held" else "no")
    every k.event(-128 - ord("\d") | 46)
    show("on Windows", if k.down("delete") then "held" else "no")
+   # elsewhere a key comes up with its character, which is no code
+   k := Keys()
+   every k.event("1" | "a" | 16rFE20 | 16rFF97)
+   show("other names", k.down("tab") | "no", k.down("up") | "no")
+   k.clear()
+   k.press("1")
+   k.event(-128 - ord("a"))
+   show("a let go", k.down("1") | "no")
 end
 
 procedure hill(x, z)

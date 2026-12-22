@@ -1,0 +1,291 @@
+#
+# What a game with a hero needs of package game: an Actor that is driven,
+# gathers speed, walks and runs at the pace of its feet and keeps off steep
+# ground; Obstacles with sides and tops; and a Camera that stays on this side
+# of walls.  Time goes by in steps of 1/20 of a second, so that the numbers
+# are the same everywhere.
+#
+import graphics3d, game
+
+$define DT 0.05
+
+class Hero : Actor(steps)
+   method footfall()
+      steps +:= 1
+   end
+initially(n, f)
+   self.Actor.initially(n, f)
+   steps := 0
+end
+
+# flat, but for a ramp of 45 degrees from x = 10 on
+class Ramp()
+   method height_at(x, z)
+      return if x > 10 then x - 10.0 else 0.0
+   end
+end
+
+procedure main()
+   local w, h, o, b, c, k, i, a, x, f
+
+   #
+   # Obstacles: a pole, and a house of 4 by 2 units turned by 90 degrees, so
+   # that it is 2 wide along x and 4 along z.
+   #
+   o := Obstacles(4)
+   o.add(10, 0, 1, "pole", 2)
+   b := o.add_box(0, 0, 4, 2, 90, "house", 3)
+   show("at the pole", o.slide(9.2, 0, 0.5))
+   show("at the long side", o.slide(1.2, 1, 0.5))
+   show("at the short side", o.slide(0.2, 2.1, 0.5))
+   show("at a corner", o.slide(1.2, 2.2, 0.5))
+   show("inside", o.slide(0.7, 0, 0.5))
+   show("beside it", o.slide(1.6, 0, 0.5))
+   writes("near:")
+   every x := o.near(1.2 | 1.6 | 9.5 | 3, 0, 0.5) do writes(" ", x.what)
+   write()
+   show("through the house", [o.sight(-5, 1, 0, 5, 1, 0)])
+   show("over it", [o.sight(-5, 4, 0, 5, 4, 0)])
+   show("down on it", [o.sight(-5, 9, 0, 5, -5, 0)])
+   show("past it", [o.sight(-5, 1, 2.1, 5, 1, 2.1)])
+   show("to the pole", [o.sight(0, 1, 5, 20, 1, -5)])
+   show("only what is thick", [o.sight(5, 1, 0, 15, 1, 0, 1.5)])
+   show("from inside", [o.sight(0, 1, 0, 5, 1, 0)])
+   o.discard(b)
+   show("gone", [o.sight(-5, 1, 0, 5, 1, 0)])
+
+   mkdir("hero.d")
+   f := "hero.d/legs.x"
+   writemodel(f)
+   w := open("hero", "gl", "size=200,200", "bg=black", "buffer=on",
+             if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden") | stop("no 3D window: ", &errortext)
+   &window := w
+
+   #
+   # An actor that is driven.  Its walk is made for 1 unit a second and takes
+   # 1 second, its run for 4 and takes 0.5.
+   #
+   h := Hero("hero", f)
+   h.walk_speed := 1.0
+   h.run_speed := 4.0
+   h.accel := 4.0
+   h.decel := 8.0
+   h.strides := table("walk", 1.0, "run", 4.0)
+   h.render()
+   see(h, "stands")
+   h.drive(0)
+   go(h, 0.1)
+   see(h, "sets off")
+   go(h, 0.4)
+   see(h, "walks")
+   h.steps := 0
+   go(h, 4)
+   write("steps in 4 seconds: ", h.steps)
+   h.drive(0, 2.5)
+   go(h, 1)
+   see(h, "between a walk and a run")
+   h.drive(0, 4)
+   go(h, 1)
+   see(h, "runs")
+   h.steps := 0
+   go(h, 2)
+   write("steps in 2 seconds: ", h.steps)
+   h.drive(90, 1)
+   go(h, 1)
+   see(h, "turned")
+   write("heading ", tenth(h.heading()))
+   h.drive()
+   go(h, 0.05)
+   see(h, "stops")
+   go(h, 0.5)
+   see(h, "stands again")
+   write("arrived: ", if h.arrived() then "yes" else "no")
+   h.play("Walk") | stop("does not play")
+   go(h, 0.5)
+   see(h, "plays")
+   go(h, 0.6)
+
+   # to a goal, where it stops in time
+   h.set_locationxyz(0, 0, 0)
+   h.go_to(0, 5, 4)
+   go(h, 4)
+   write("at the goal: ", if abs(h.loc.z - 5) < 0.1 & h.arrived() then "ok"
+                          else h.loc.z)
+
+   # against a wall, along it, and up a slope that is too steep
+   o.add_box(0, 10, 10, 1, 0, "wall")
+   h.obstacles := o
+   h.set_locationxyz(0, 0, 8)
+   h.drive(0, 1)
+   go(h, 3)
+   show("at the wall", [h.loc.x, h.loc.z])
+   h.drive(45, 1)
+   go(h, 2)
+   show("along the wall", [h.loc.x, h.loc.z])
+   h.ground := Ramp()
+   h.max_slope := 40
+   h.set_locationxyz(9, 0, -5)
+   h.drive(90, 1)
+   go(h, 3)
+   show("at the slope", [h.loc.x, h.loc.y, h.loc.z])
+   h.drive(45, 1)
+   go(h, 2)
+   show("along the slope", [h.loc.x, h.loc.y, h.loc.z])
+   h.max_slope := 50
+   h.drive(90, 1)
+   go(h, 2)
+   show("up a slope", [h.loc.x, h.loc.y, h.loc.z])
+   h.halt()
+
+   #
+   # The camera
+   #
+   h.ground := h.max_slope := &null
+   h.set_locationxyz(0, 0, 0)
+   h.set_orientationxyz(0, 0, 0)
+   o := Obstacles(4)
+   o.add_box(0, -3, 20, 0.2, 0, "wall", 10)
+   c := Camera()
+   c.distance := 5.0
+   c.pitch := 0.0
+   c.follow(h)
+   eye(c, "behind")
+   c.obstacles := o
+   c.camera_following := &null
+   c.follow(h)
+   eye(c, "before a wall")
+   h.set_locationxyz(0, 0, 4)
+   follow(c, h, DT)
+   eye(c, "it comes back slowly")
+   follow(c, h, 3)
+   eye(c, "all the way")
+   h.set_locationxyz(0, 0, -1)
+   follow(c, h, DT)
+   write("never behind it: ", if c.position.z > -2.9 then "ok" else c.position.z)
+   c.obstacles := &null
+   c.free := 1
+   c.camera_following := &null
+   c.follow(h)
+   h.set_locationxyz(0, 0, 0)
+   h.set_orientationxyz(0, 90, 0)
+   follow(c, h, 2)
+   eye(c, "free")
+   c.orbit(90)
+   follow(c, h, DT)
+   write("looks along ", tenth(c.heading()))
+   k := Keys()
+   every i := ["w"] | ["w", "a"] | ["d"] | ["s", "left"] | ["w", "s"] do {
+      every k.press(!i)
+      every writes(!i, " ")
+      write("is ", tenth(k.way(c)) | "nowhere")
+      every k.release(!i)
+      }
+   c.return_after := 1
+   h.obstacles := &null
+   h.drive(180, 1)
+   every 1 to 120 do {
+      h.step(DT)
+      c.follow(h, DT)
+      }
+   write("behind it again: ", tenth(c.heading()))
+
+   # free and what is in the way can change while it follows
+   h.halt()
+   c := Camera()
+   c.pitch := 0.0
+   h.set_orientationxyz(0, 90, 0)
+   c.follow(h)
+   follow(c, h, 1)
+   write("follows along ", tenth(c.heading()))
+   c.free := 1
+   h.set_orientationxyz(0, 0, 0)
+   follow(c, h, 1)
+   write("free, along ", tenth(c.heading()))
+   c.free := &null
+   c.obstacles := Obstacles()
+   follow(c, h, 3)
+   write("not free, along ", tenth(c.heading()))
+
+   # an animation in the middle of a walk to a goal, and a slope and a wall
+   # at once
+   h.set_locationxyz(0, 0, 0)
+   h.go_to(0, 20)
+   go(h, 1)
+   h.play("Walk")
+   go(h, 0.5)
+   h.play("Walk")                       # goes on, and not from its beginning
+   go(h, 0.7)
+   write("goes on: ", if /h.playing & h.speed > 0 then "ok" else h.speed)
+   h.obstacles := o := Obstacles(4)
+   o.add_box(10, 1, 20, 1, 0, "wall")
+   h.ground := Ramp()
+   h.max_slope := 30
+   h.set_locationxyz(9, 0, 0)
+   h.drive(45, 1.5)
+   go(h, 4)
+   show("in the corner", [h.loc.x, h.loc.z])
+   delete(h.moves, "idle")
+   h.halt()
+   go(h, 0.1)
+   see(h, "holds still")
+   close(w)
+   remove(f)
+   remove("hero.d")
+end
+
+# secs seconds go by for h
+procedure go(h, secs)
+   every 1 to secs / DT + 0.5 do h.step(DT)
+end
+
+procedure follow(c, h, secs)
+   every 1 to secs / DT + 0.5 do c.follow(h, DT)
+end
+
+procedure see(h, what)
+   write(what, ": speed ", tenth(h.speed), ", ", image(h.model.animation), " ",
+         image(h.model.animation2), " ", tenth(\h.model.mix) | "&null",
+         ", pace ", tenth(\h.model.speed) | "&null")
+end
+
+procedure eye(c, what)
+   show(what, [c.position.x, c.position.y, c.position.z])
+end
+
+procedure show(what, l)
+   writes(what, ":")
+   every writes(" ", tenth(!l))
+   write()
+end
+
+procedure tenth(x)
+   x := integer(x * 10 + (if x < 0 then -0.5 else 0.5)) / 10.0
+   return if x = 0 then 0.0 else x
+end
+
+procedure writemodel(name)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   write(f, """xof 0303txt 0032
+AnimTicksPerSecond { 10; }
+Frame Leg {
+  FrameTransformMatrix { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1;; }
+  Mesh {
+    4;
+    -0.1;0;0;, 0.1;0;0;, 0.1;1;0;, -0.1;1;0;;
+    2; 3;0,1,2;, 3;0,2,3;;
+  }
+}
+AnimationSet Idle { """, keys(10, 5), """ }
+AnimationSet Walk { """, keys(10, 30), """ }
+AnimationSet Run { """, keys(5, 60), " }")
+   close(f)
+end
+
+procedure keys(ticks, angle)
+   local a
+   a := dtor(angle / 2.0)
+   return "Animation { {Leg} AnimationKey { 0; 2; 0; 4; 1,0,0,0;;, " || ticks ||
+      "; 4; " || cos(a) || "," || sin(a) || ",0,0;;; } }\n"
+end

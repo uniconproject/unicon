@@ -102,7 +102,7 @@ literals.$(O): ../h/esctab.h
 
 rtdb.$(O): ../h/version.h icontype.h
 
-xftsupp.$(O): ../h/corefont.h
+xftsupp.$(O): $(AUTO_H) ../h/corefont.h ../h/graphics.h ../h/xwin.h
 
 dlrgint.$(O): $(AUTO_H) ../h/rproto.h ../h/rexterns.h ../h/rmacros.h ../h/rstructs.h
 

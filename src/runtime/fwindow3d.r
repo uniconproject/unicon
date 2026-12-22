@@ -39,7 +39,7 @@ function{1} DrawTorus(argv[argc])
       wc = w->context;
       bfmode = w->window->buffermode;
       /* tori are not allowed in a 2-dim space */
-      if (wc->dim == 2)
+      if (wc->dim == 2 || wc->overlay)
          runerr(150);
 
       if (!constr && !(constr = rec_structor3d("gl_torus")))
@@ -77,7 +77,7 @@ function{1} DrawTorus(argv[argc])
 
         /* Since we are using double buffers, swap */
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
    }
 end
@@ -105,7 +105,7 @@ function{1} DrawCube(argv[argc])
       bfmode = w->window->buffermode;
 
       /* Cubes are not 2-dim objects */
-      if (w->context->dim == 2)
+      if (w->context->dim == 2 || w->context->overlay)
          runerr(150);
 
       if (!constr)
@@ -144,7 +144,7 @@ function{1} DrawCube(argv[argc])
          }
 
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -175,7 +175,7 @@ function{1} DrawSphere(argv[argc])
       wc = w->context;
 
       /* sphere cannot be drawn in a 2-dim scene */
-      if (wc->dim == 2) runerr(150);
+      if (wc->dim == 2 || wc->overlay) runerr(150);
 
       if (!constr)
          if (!(constr = rec_structor3d("gl_sphere")))
@@ -213,7 +213,7 @@ function{1} DrawSphere(argv[argc])
          }
 
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -243,7 +243,7 @@ function{1} DrawCylinder(argv[argc])
       CheckArgMultiple(6);
 
       /* cylinders cannot be used in a 2-dim scene */
-      if (wc->dim == 2) runerr(150);
+      if (wc->dim == 2 || wc->overlay) runerr(150);
 
       if (!constr)
          if (!(constr = rec_structor3d("gl_cylinder")))
@@ -281,7 +281,7 @@ function{1} DrawCylinder(argv[argc])
          dlist_put(w, &f);
          }
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
    }
 end
@@ -308,6 +308,7 @@ function{1} DrawDisk(argv[argc])
 
       OptWindow(w);
       EnsureWindow3D(w);
+      if (w->context->overlay) runerr(150);
       wc = w->context;
       if (!constr)
          if (!(constr = rec_structor3d("gl_disk")))
@@ -364,7 +365,7 @@ function{1} DrawDisk(argv[argc])
          dlist_put(w, &f);
         }
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -1446,7 +1447,7 @@ function{0,1} DrawModel(argv[argc])
       OptWindow(w);
       EnsureWindow3D(w);
       wc = w->context;
-      if (wc->dim == 2) runerr(150);
+      if (wc->dim == 2 || wc->overlay) runerr(150);
       if (argc - warg < 4) runerr(146);
       for (i = 0; i < 3; i++)
          if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
@@ -1533,7 +1534,7 @@ function{0,1} DrawModel(argv[argc])
          fail;
       dlist_put(w, &f);
       if (w->window->buffermode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -1564,7 +1565,7 @@ function{1} DrawParticles(argv[argc])
       OptWindow(w);
       EnsureWindow3D(w);
       wc = w->context;
-      if (wc->dim == 2) runerr(150);
+      if (wc->dim == 2 || wc->overlay) runerr(150);
       if (argc - warg < 3) runerr(146);
       for (i = 0; i < 3; i++)
          if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
@@ -1593,7 +1594,7 @@ function{1} DrawParticles(argv[argc])
          fail;
       dlist_put(w, &f);
       if (w->window->buffermode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -1703,7 +1704,7 @@ function{1} Skybox(argv[argc])
          }
       dlist_put(w, &f);
       if (w->window->buffermode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end

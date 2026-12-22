@@ -1,77 +1,206 @@
 #
-# 2D drawing and pixel reads on a 3D window that is shown on the
-# screen: Pixel(), CopyArea() and WriteImage() see the last frame, 2D
-# drawing goes on top of it, and the next frame replaces that drawing.
+# The overlay: shapes, text and pictures drawn over the scene in the
+# window's pixels, which a redraw draws again.
 #
-link glsnap
 
 procedure main()
-   local w, h, f, i
+   local w, h, t, canvas, r, s, i, n, sec
 
-   w := open("overlay", "gl", "size=160,120", "bg=black") |
-      stop("no 3D window: ", &errortext)
-   Fg(w, "red");   DrawCube(w, -0.6, 0, -3, 0.5)
-   Fg(w, "green"); DrawSphere(w, 0.6, 0, -3, 0.3)
-   check(w, "background", 5, 5, "black")
-   check(w, "red cube", 52, 60, "red")
-   check(w, "green sphere", 112, 60, "green")
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("overlay", "gl", "size=200,160", "bg=black", "buffer=on",
+             canvas) | stop("no 3D window: ", &errortext)
+   write("overlay=", WAttrib(w, "overlay"))
+   h := Clone(w, "overlay=on", "fg=white") | stop("no clone")
+   write("overlay=", WAttrib(w, "overlay"), " ", WAttrib(h, "overlay"))
 
-   # 2D drawing goes on top of the frame
-   WAttrib(w, "dim=2")
-   Fg(w, "blue"); FillRectangle(w, 0, 0, 30, 30)
-   WAttrib(w, "dim=3")
-   check(w, "2D rectangle", 10, 10, "blue")
-   check(w, "cube under 2D", 52, 60, "red")
+   # whole pixels, counted from the upper left corner, as in a 2D window
+   FillRectangle(h, 10, 20, 30, 40)
+   shown("FillRectangle", w)
+   DrawRectangle(h, 10, 20, 30, 40)
+   shown("DrawRectangle", w)
+   DrawPoint(h, 7, 9)
+   shown("DrawPoint", w)
+   DrawLine(h, 10, 5, 60, 5)
+   shown("DrawLine across", w)
+   DrawSegment(h, 5, 10, 5, 50)
+   shown("DrawSegment down", w)
+   WAttrib(h, "linewidth=3")
+   DrawLine(h, 10, 5, 60, 5)
+   shown("linewidth=3", w)
+   WAttrib(h, "linewidth=1")
+   FillPolygon(h, 10, 10, 40, 10, 40, 50, 25, 20, 10, 50)
+   shown("FillPolygon", w)
+   DrawPolygon(h, 10, 10, 40, 10, 40, 50, 10, 50)
+   shown("DrawPolygon", w)
+   FillCircle(h, 100, 80, 40)
+   shown("FillCircle", w, 60, 40, 140, 120, 5027)
+   DrawCircle(h, 100, 80, 40)
+   shown("DrawCircle", w, 60, 40, 140, 120, 250)
+   FillArc(h, 60, 40, 80, 80, 0, &pi / 2)
+   shown("FillArc", w, 100, 80, 140, 120, 1290)
+   DrawArc(h, 60, 40, 80, 80, 0, &pi / 2)
+   shown("DrawArc", w, 100, 80, 140, 120, 63)
+   DrawCurve(h, 10, 80, 50, 40, 90, 80, 130, 40)
+   shown("DrawCurve", w, 10, 40, 130, 80, 173)
 
-   # a copy and a written image show the frame and the rectangle
-   h := open("copy", "g", "size=160,120", "bg=white", "canvas=hidden") |
-      stop("no window")
-   CopyArea(w, h, 0, 0, 160, 120, 0, 0)
-   check(h, "copied rectangle", 10, 10, "blue")
-   # On X11 the frame is on the screen and CopyArea() copies the 2D
-   # canvas, so the cube is not copied there.
-   check(h, "copied cube", 52, 60,
-         if &features == "X Windows" then "black" else "red")
-   f := "local/overlay.gif"
-   WriteImage(w, f) | write("WriteImage failed")
-   i := open("read", "g", "image=" || f, "canvas=hidden") |
-      stop("no image")
-   check(i, "written rectangle", 10, 10, "blue")
-   check(i, "written sphere", 112, 60, "green")
-   close(i); close(h)
+   # what is returned can be changed
+   r := FillRectangle(h, 10, 20, 30, 40)
+   r.x := 50
+   r.width := -10
+   shown("moved", w)
+   r := FillCircle(h, 100, 80, 40)
+   r.radius := 10
+   shown("a smaller circle", w, 90, 70, 110, 90, 314)
+   r := DrawArc(h, 5)
+   write("defaults: ", r.x, " ", r.y, " ", r.width, " ", r.height, " ",
+         r.start, " ", left(r.extent, 5))
+   EraseArea(w)
 
-   # the next frame replaces the 2D drawing
+   # the overlay has matrices of its own
+   PushMatrix(h)
+   Translate(h, 100, 50, 0)
+   Scale(h, 2, 3, 1)
+   FillRectangle(h, 0, 0, 10, 10)
+   PopMatrix(h)
+   Translate(w, 0, 0, -50)
+   shown("scaled", w)
+
+   # over everything in the scene, by layer, and after the effects
+   EraseArea(w)
+   Fg(w, "diffuse red; ambient red; emission red")
+   Effect(w, "vignette", 1.0)
+   Fg(h, "green")
+   FillRectangle(h, 0, 0, 100, 100)
+   Fg(h, "blue")
+   WAttrib(h, "layer=-1")
+   FillRectangle(h, 50, 50, 100, 100)
+   WAttrib(h, "layer=0")
+   DrawPolygon(w, -9, -9, -1, 9, -9, -1, 9, 9, -1, -9, 9, -1)
    Refresh(w)
-   check(w, "after refresh", 10, 10, "black")
-   check(w, "cube after refresh", 52, 60, "red")
+   write("over the effects: ", Pixel(w, 1, 1, 1, 1))
+   write("over the scene: ", color(w, 1, 1), " ", color(w, 75, 75), " ",
+         color(w, 125, 125), " ", color(w, 180, 80))
+   Effect(w)
 
-   # a later frame is what is read
-   Fg(w, "yellow"); DrawSphere(w, 0, 0.6, -3, 0.2)
-   check(w, "new sphere", 80, 32, "yellow")
-   snap(w, "overlay")
-end
+   # dim, light and fog do not matter there
+   EraseArea(w)
+   Fog(w, "red", 0, 1)
+   WAttrib(w, "light0=off")
+   Fg(h, "green")
+   WAttrib(h, "dim=3")
+   FillPolygon(h, 0, 0, 200, 0, 200, 160, 0, 160)
+   Refresh(w)
+   write("no light, in fog: ", color(w, 100, 80))
+   Fog(w)
 
-# is the pixel at x,y of w (nearly) color c?  Lit surfaces are shaded,
-# so only the hue is compared.
-procedure check(w, what, x, y, c)
-   local p, q
-   p := rgb(Pixel(w, x, y, 1, 1))
-   q := rgb(ColorValue(c))
-   write(what, ": ", if near(p, q) then "ok" else Pixel(w, x, y, 1, 1))
-end
+   # a picture is upright, each pixel of it a pixel of the window
+   t := open("picture", "g", "size=16,16", "bg=blue", "canvas=hidden") |
+      stop("no 2D window")
+   Fg(t, "red")
+   FillRectangle(t, 0, 0, 16, 8)
+   EraseArea(w)
+   Fg(h, "white")
+   Texture(h, t)
+   WAttrib(h, "texmode=replace")
+   FillRectangle(h, 20, 20, 16, 16)
+   WAttrib(h, "texmode=off")
+   shown("picture", w)
+   Refresh(w)
+   EraseArea(w)
 
-procedure rgb(s)
-   local l
-   l := []
-   s ? while put(l, tab(many(&digits)) / 257) do move(1)
-   return l
-end
-procedure near(p, q)
-   local i
-   every i := 1 to 3 do {
-      # a channel that is off must be dark; one that is on must be lit
-      if q[i] = 0 & p[i] > 60 then fail
-      if q[i] = 255 & p[i] < 100 then fail
+   # text, from the line it stands on
+   Fg(h, "white")
+   Font(h, "sans,20")
+   n := TextWidth(h, "HHH")
+   write("text is ", if 35 <= n <= 60 then "as wide as expected" else n)
+   write("fheight is ascent and descent: ",
+         if WAttrib(h, "fheight") = WAttrib(h, "ascent") + WAttrib(h, "descent")
+         then "yes" else "no")
+   DrawString(h, 50, 80, "HHH")
+   Refresh(w)
+   box(w) ? {
+      s := tab(many(&digits)); move(1); i := tab(many(&digits)); move(1)
+      write("text starts at x: ", if 50 <= s <= 53 then "ok" else s)
+      write("text is above y: ", if 60 <= i <= 70 then "ok" else i)
+      s := tab(many(&digits)); move(1); i := tab(many(&digits))
+      write("text ends at x: ", if 50 + n - 4 <= s <= 50 + n then "ok" else s)
+      write("text stands on y: ", if i = 79 then "ok" else i)
       }
-   return
+   EraseArea(w)
+
+   # with buffer=off, drawing shows at once
+   WAttrib(w, "buffer=off")
+   Fg(h, "green")
+   FillRectangle(h, 0, 0, 200, 160)
+   Fg(w, "red")
+   DrawSphere(w, 0, 0, -2, 1)
+   write("buffer=off: ", color(w, 100, 80))
+   WAttrib(w, "buffer=on")
+
+   # 3D shapes do not go there
+   &error := 100
+   every s := "sphere" | "string" | "odd" | "number" | "circle" do {
+      errorclear()
+      case s of {
+         "sphere": DrawSphere(h, 0, 0, 0, 1)
+         "string": DrawString(h, 1, 2)
+         "odd":    DrawLine(h, 1, 2, 3)
+         "number": DrawRectangle(h, "x")
+         "circle": DrawCircle(h, 1, 2)
+         }
+      write(s, ": error ", &errornumber)
+      }
+end
+
+# after a redraw, the box around the pixels that are lit, and how many there
+# are; then start again.  For a shape with a curve, whose edge need not be
+# the same everywhere, only whether they are about those given.
+procedure shown(what, w, x0, y0, x1, y1, n)
+   local b, d, v
+   Refresh(w)
+   b := box(w)
+   if \n then {
+      b ? every d := x0 | y0 | x1 | y1 | n do {
+         tab(upto(&digits))
+         v := tab(many(&digits))
+         if abs(v - d) > (if d === n then n / 20 else 1) then
+            return write(what, ": ", b, ", not about ", d)
+         }
+      b := "ok"
+      }
+   write(what, ": ", b)
+   EraseArea(w)
+end
+
+procedure box(w)
+   local x, y, n, x0, y0, x1, y1, p
+   x := y := n := 0
+   every p := Pixel(w) do {
+      if p ~== "0,0,0" then {
+         n +:= 1
+         x0 := (/x0 | x < x0, x)
+         x1 := (/x1 | x > x1, x)
+         /y0 := y
+         y1 := y
+         }
+      if (x +:= 1) = WAttrib(w, "width") then { x := 0; y +:= 1 }
+      }
+   return \x0 || "," || y0 || " " || x1 || "," || y1 || " " || n
+   return "nothing"
+end
+
+# the color of a pixel: what stands out in it
+procedure color(w, x, y)
+   local r, g, b
+   Pixel(w, x, y, 1, 1) ? {
+      r := tab(many(&digits)); move(1)
+      g := tab(many(&digits)); move(1)
+      b := tab(many(&digits))
+      }
+   if r + g + b < 6000 then return "black"
+   if r > 2 * g & r > 2 * b then return "red"
+   if g > 2 * r & g > 2 * b then return "green"
+   if b > 2 * r & b > 2 * g then return "blue"
+   return "gray"
 end

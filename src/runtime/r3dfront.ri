@@ -156,6 +156,7 @@ struct u3d_draw {
    int *shadowlight;                    /* the light of each */
    float (*shadowmat)[16];              /* eye to map coordinates */
    float shadowamount;                  /* of the light taken away */
+   int over;                            /* of the overlay */
    };
 
 /*
@@ -209,9 +210,12 @@ struct u3d_model {
 #define U3D_LVERTICES 0
 #define U3D_LMESH     1
 #define U3D_LMODEL    2
+#define U3D_LPARTICLES 3
 
 struct u3d_later {
    int kind;                            /* U3D_LVERTICES, ... */
+   int over;                            /* of the overlay */
+   int layer;                           /* from layer= */
    int seq;                             /* in the order they came */
    double z;                            /* eye depth of its middle */
    struct u3d_draw d;
@@ -224,9 +228,20 @@ struct u3d_later {
    int gfirst, gcount;
    long skin;                           /* its bones' matrices in lskin */
    int nbones;
+   struct u3d_emitter *em;              /* particles: whose */
    };
 
 struct u3d_font;                        /* a font for 3D text */
+
+/*
+ * What a pick hit in the overlay: its layer, and its place in the order of
+ * drawing, or 0 if nothing.
+ */
+struct u3d_overhit {
+   int layer;
+   int seq;
+   };
+#define U3D_MAXHITS 256
 
 struct u3d_state {
    wbp w;                               /* window being drawn */
@@ -234,6 +249,9 @@ struct u3d_state {
    double pr[U3D_PRDEPTH][16];
    int mvtop, prtop;
    int projmode;                        /* matrix mode is "projection" */
+   double ov[U3D_MVDEPTH][16];          /* the overlay's matrices */
+   int ovtop;
+   double overproj[16];                 /* from the window's pixels */
    struct u3d_light light[U3D_MAXLIGHTS];
    int lightserial;
    struct u3d_mesh mesh[U3D_MAXMESHES];
@@ -253,6 +271,9 @@ struct u3d_state {
    double hitmin, hitmax;               /* its depth, from 0 to 1 */
    unsigned int *pickbuf;               /* where hits are recorded */
    int picksize, pickused, nhits;
+   int overseq;                         /* draws of the overlay seen */
+   struct u3d_overhit overhit;          /* what was hit in the overlay, */
+   struct u3d_overhit hitover[U3D_MAXHITS];     /* and for each hit so far */
    struct u3d_emitter *emitters;        /* of DrawParticles() */
    struct u3d_model *models;            /* of DrawModel() */
    unsigned long walk;                  /* count of redraws */
@@ -310,6 +331,7 @@ void u3db_teximage(int width, int height, unsigned char *rgb,
                    unsigned char *alpha, int update);
 int u3db_seethrough(unsigned int name);
 void u3db_depthwrite(int on);
+void u3db_depthtest(int on);
 void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
 void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
@@ -486,8 +508,12 @@ static void u3d_lookat(double *m, double *eye, double *at, double *up)
 }
 
 /* the matrix that Translate() and friends change */
+#define U3D_OVER(st) ((st)->w->context->overlay)
+
 static double *u3d_top()
 {
+   if (U3D_OVER(u3d_cur))
+      return u3d_cur->ov[u3d_cur->ovtop];
    if (u3d_cur->projmode)
       return u3d_cur->pr[u3d_cur->prtop];
    return u3d_cur->mv[u3d_cur->mvtop];
@@ -576,6 +602,7 @@ void u3d_makecurrent(wbp w)
       u3d_cur = *slot = st;
       u3d_identity(st->mv[0]);
       u3d_identity(st->pr[0]);
+      u3d_identity(st->ov[0]);
       /* as OpenGL: light 0 is white, the others are black */
       for (i = 0; i < U3D_MAXLIGHTS; i++) {
          st->light[i].pos[2] = 1.0;
@@ -732,7 +759,13 @@ int u3d_pushmatrix()
    struct u3d_state *st = u3d_cur;
    if (st == NULL)
       return Failed;
-   if (st->projmode) {
+   if (U3D_OVER(st)) {
+      if (st->ovtop >= U3D_MVDEPTH - 1)
+         return Failed;
+      memcpy(st->ov[st->ovtop + 1], st->ov[st->ovtop], 16 * sizeof(double));
+      st->ovtop++;
+      }
+   else if (st->projmode) {
       if (st->prtop >= U3D_PRDEPTH - 1)
          return Failed;
       memcpy(st->pr[st->prtop + 1], st->pr[st->prtop], 16 * sizeof(double));
@@ -752,7 +785,12 @@ int u3d_popmatrix()
    struct u3d_state *st = u3d_cur;
    if (st == NULL)
       return Failed;
-   if (st->projmode) {
+   if (U3D_OVER(st)) {
+      if (st->ovtop < 1)
+         return Failed;
+      st->ovtop--;
+      }
+   else if (st->projmode) {
       if (st->prtop < 1)
          return Failed;
       st->prtop--;
@@ -982,6 +1020,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
       d->shadowmat = st->shadowmat;
       d->shadowamount = st->shadowmap.amount;
       }
+   d->over = 0;
 }
 
 /*
@@ -1480,7 +1519,8 @@ static struct u3d_mesh *u3d_getmesh(int kind, int slices, int rings,
  * See-through draws.  A draw whose material's diffuse alpha is less than
  * 1, or whose texture has pixels that are not opaque, shows what is
  * behind it, so it must come after that.  In a redraw such draws are held
- * back until everything else is drawn, then drawn farthest first, by the
+ * back until everything else is drawn, then drawn by layer, the lowest
+ * first, and in a layer farthest first, by the
  * depth of the middle of what each draws, without writing the depth
  * buffer, so that none hides another.  The shadow pass and picking draw
  * them where they are, like any other.
@@ -1492,6 +1532,8 @@ static struct u3d_mesh *u3d_getmesh(int kind, int slices, int rings,
  */
 static int u3d_seethrough(struct u3d_draw *d)
 {
+   if (d->over)
+      return u3d_cur->walking;
    return u3d_cur->walking && d->text == 0 &&
       (d->vcolors == 2 ||
        (d->vcolors == 0 && d->mat->color[U3D_DIFFUSE][3] < 1.0) ||
@@ -1511,7 +1553,8 @@ static double u3d_eyez(double *mv, float *box)
 
 /*
  * u3d_hold(d, mv, box) - a new held draw like d, which draws what box
- * holds as placed by mv, or NULL if there is no room for one.
+ * holds as placed by mv, or NULL if there is no room for one.  A NULL box
+ * is for one that is drawn after the others of its layer.
  */
 static struct u3d_later *u3d_hold(struct u3d_draw *d, double *mv, float *box)
 {
@@ -1528,7 +1571,9 @@ static struct u3d_later *u3d_hold(struct u3d_draw *d, double *mv, float *box)
       }
    l = &st->later[st->nlater];
    l->seq = st->nlater++;
-   l->z = u3d_eyez(mv, box);
+   l->over = d->over;
+   l->layer = st->w->context->layer;
+   l->z = (box != NULL) ? u3d_eyez(mv, box) : HUGE_VAL;
    l->d = *d;
    l->mat = *d->mat;
    return l;
@@ -1641,15 +1686,22 @@ static int u3d_latermodel(struct u3d_draw *d, struct u3d_model *gm,
 static int u3d_farther(const void *a, const void *b)
 {
    const struct u3d_later *x = a, *y = b;
-   if (x->z != y->z)
+   if (x->over != y->over)
+      return x->over - y->over;
+   if (x->layer != y->layer)
+      return (x->layer < y->layer) ? -1 : 1;
+   if (x->z != y->z && !x->over)
       return (x->z < y->z) ? -1 : 1;
    return x->seq - y->seq;
 }
 
+static void u3d_drawemitter(struct u3d_state *st, struct u3d_emitter *em);
+
 /*
- * u3d_drawlater() - draw the see-through draws held back in this walk.
+ * u3d_drawlater(over) - draw the see-through draws held back in this walk,
+ * or with over set, those of the overlay.
  */
-static void u3d_drawlater()
+static void u3d_drawlater(int over)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_later *l;
@@ -1658,10 +1710,15 @@ static void u3d_drawlater()
 
    if (st->nlater == 0)
       return;
-   qsort(st->later, st->nlater, sizeof(struct u3d_later), u3d_farther);
+   if (!over)
+      qsort(st->later, st->nlater, sizeof(struct u3d_later), u3d_farther);
    u3db_depthwrite(0);
+   if (over)
+      u3db_depthtest(0);
    for (i = 0; i < st->nlater; i++) {
       l = &st->later[i];
+      if (l->over != over)
+         continue;
       l->d.mat = &l->mat;
       switch (l->kind) {
          case U3D_LVERTICES:
@@ -1679,12 +1736,16 @@ static void u3d_drawlater()
             u3db_drawmodel(st->backend, l->gm, l->gfirst, l->gcount, &l->d);
             u3db_skin(st->backend, NULL, 0);
             break;
+         case U3D_LPARTICLES:
+            l->em->queued = 0;
+            u3d_drawemitter(st, l->em);
+            u3db_depthwrite(0);
+            break;
          }
       }
+   if (over)
+      u3db_depthtest(1);
    u3db_depthwrite(1);
-   st->nlater = 0;
-   st->nlv = 0;
-   st->nlskin = 0;
 }
 
 /*
@@ -1709,6 +1770,9 @@ static void u3d_pickflush()
 
    if (!st->hit)
       return;
+   if (st->nhits < U3D_MAXHITS)
+      st->hitover[st->nhits] = st->overhit;
+   st->overhit.seq = 0;
    if (st->pickused + 3 + st->nnames <= st->picksize) {
       p = st->pickbuf + st->pickused;
       *p++ = st->nnames;
@@ -2369,6 +2433,459 @@ static void u3d_drawbatch(struct u3d_batch *bt, int textured)
    u3db_drawmesh(st->backend, &bt->mesh, &d);
 }
 
+#define U3D_CROSS(a, b, c) \
+   (((b)[0] - (a)[0]) * ((c)[1] - (a)[1]) - \
+    ((b)[1] - (a)[1]) * ((c)[0] - (a)[0]))
+#define U3D_SAME(a, b) ((a)[0] == (b)[0] && (a)[1] == (b)[1])
+
+static double u3d_area(double *p, int n)
+{
+   double a = 0;
+   int i, j;
+   for (i = 0, j = n - 1; i < n; j = i++)
+      a += p[2 * j] * p[2 * i + 1] - p[2 * i] * p[2 * j + 1];
+   return a / 2;
+}
+
+/*
+ * u3d_earclip() - add the triangles of the ring of n points to tri, and
+ * return their number.  nxt and prv have room for n integers each.
+ */
+static int u3d_earclip(double *p, int *ring, int n, int *tri, int *nxt,
+                       int *prv)
+{
+   int i, k, a, c, nt = 0, left = n, misses = 0;
+
+   for (i = 0; i < n; i++) {
+      nxt[i] = (i + 1) % n;
+      prv[i] = (i + n - 1) % n;
+      }
+   i = 0;
+   while (left >= 3) {
+      double *pa, *pi, *pc, cr;
+      int ear;
+
+      a = prv[i];
+      c = nxt[i];
+      pa = p + 2 * ring[a];
+      pi = p + 2 * ring[i];
+      pc = p + 2 * ring[c];
+      cr = U3D_CROSS(pa, pi, pc);
+      ear = (cr > 0);
+      /* a corner pointing inwards that is in the triangle spoils it */
+      for (k = nxt[c]; ear && k != a; k = nxt[k]) {
+         double *pk = p + 2 * ring[k];
+         if (U3D_SAME(pk, pa) || U3D_SAME(pk, pi) || U3D_SAME(pk, pc))
+            continue;
+         if (U3D_CROSS(p + 2 * ring[prv[k]], pk, p + 2 * ring[nxt[k]]) > 0)
+            continue;
+         if (U3D_CROSS(pa, pi, pk) >= 0 && U3D_CROSS(pi, pc, pk) >= 0 &&
+             U3D_CROSS(pc, pa, pk) >= 0)
+            ear = 0;
+         }
+      /*
+       * Cut an ear, drop a point that is on a line between its neighbors,
+       * and if neither is found in a whole turn (the outline is not as
+       * simple as assumed) drop a point all the same.
+       */
+      if (ear || cr == 0 || misses > left) {
+         if (cr > 0) {
+            tri[3 * nt] = ring[a];
+            tri[3 * nt + 1] = ring[i];
+            tri[3 * nt + 2] = ring[c];
+            nt++;
+            }
+         nxt[a] = c;
+         prv[c] = a;
+         left--;
+         misses = 0;
+         i = a;
+         }
+      else {
+         misses++;
+         i = c;
+         }
+      }
+   return nt;
+}
+
+/*
+ * The overlay: what is drawn over the scene, in the window's pixels, while
+ * the overlay attribute is on.  Its draws are held back like those that
+ * are see-through, and drawn after the effects of the frame, by layer and
+ * then in the order they came, in plain colors, with no light, fog or
+ * depth.  The vertices are placed here, by a stack of matrices of their
+ * own, so a held draw has only the projection of the window's pixels.
+ *
+ * Pixel x is from x to x + 1 there.  What is given is the middle of the
+ * pixel, just short of it so that the edge of a filled shape never falls
+ * on a middle, which would leave the row of pixels there to chance.
+ */
+#define U3D_OVERSHIFT (0.5 - 1.0 / 256.0)
+#define U3D_MITER 0.3                   /* sharper corners are not mitered */
+
+/*
+ * u3d_overprojection(w) - the projection of the overlay: the origin is the
+ * upper left pixel.  A pick sees the 3 by 3 pixels around the pointer.
+ */
+static void u3d_overprojection(wbp w)
+{
+   struct u3d_state *st = u3d_cur;
+   wsp ws = w->window;
+   double *m = st->overproj, wd = Max(ws->width, 1), ht = Max(ws->height, 1);
+
+   u3d_identity(m);
+   if (st->pick) {
+      u3d_mtranslate(m, (wd - 2.0 * ws->pointerx) / 3.0,
+                     (2.0 * ws->pointery - ht) / 3.0, 0.0);
+      u3d_mscale(m, wd / 3.0, ht / 3.0, 1.0);
+      }
+   u3d_mtranslate(m, -1.0, 1.0, 0.0);
+   u3d_mscale(m, 2.0 / wd, -2.0 / ht, 0.0);
+   u3d_mtranslate(m, U3D_OVERSHIFT, U3D_OVERSHIFT, 0.0);
+}
+
+/*
+ * u3d_overscale() - the most that the overlay's matrix makes longer.
+ */
+double u3d_overscale()
+{
+   double *m;
+
+   if (u3d_cur == NULL)
+      return 1.0;
+   m = u3d_cur->ov[u3d_cur->ovtop];
+   return Max(hypot(m[0], m[1]), hypot(m[4], m[5]));
+}
+
+/*
+ * u3d_overplace(x, y, p) - where the overlay's matrix puts x, y.
+ */
+static void u3d_overplace(double x, double y, double *p)
+{
+   double *m = u3d_cur->ov[u3d_cur->ovtop];
+   double h = m[3] * x + m[7] * y + m[15];
+
+   p[0] = m[0] * x + m[4] * y + m[12];
+   p[1] = m[1] * x + m[5] * y + m[13];
+   if (h != 0.0 && h != 1.0) {
+      p[0] /= h;
+      p[1] /= h;
+      }
+}
+
+/*
+ * u3d_overdraw(v, n, d) - draw n vertices v as triangles of the overlay, or
+ * see whether they are hit.
+ */
+static void u3d_overdraw(struct u3d_vertex *v, int n, struct u3d_draw *d)
+{
+   struct u3d_state *st = u3d_cur;
+   double c[3][4], *m = st->overproj;
+   int i, j, k, hit = st->hit;
+
+   if (!st->pick) {
+      if (st->walking)
+         u3d_later(d, v, n, U3D_TRIANGLES);
+      return;
+      }
+   st->hit = 0;
+   for (i = 0; i + 2 < n; i += 3) {
+      for (k = 0; k < 3; k++)
+         for (j = 0; j < 4; j++)
+            c[k][j] = m[j] * v[i + k].p[0] + m[4 + j] * v[i + k].p[1] +
+                      m[12 + j];
+      u3d_pickclip(c, 3);
+      }
+   if (st->hit) {
+      int layer = st->w->context->layer;
+      st->overseq++;
+      if (st->overhit.seq == 0 || layer >= st->overhit.layer) {
+         st->overhit.layer = layer;
+         st->overhit.seq = st->overseq;
+         }
+      }
+   st->hit |= hit;
+}
+
+/*
+ * u3d_oversetdraw(d, textured) - describe a draw of the overlay.
+ */
+static void u3d_oversetdraw(struct u3d_draw *d, int textured)
+{
+   double ident[16];
+   int i;
+
+   u3d_identity(ident);
+   u3d_setdraw(d, ident, textured);
+   for (i = 0; i < 16; i++)
+      d->proj[i] = u3d_cur->overproj[i];
+   d->look = U3D_LOOKFLAT;
+   d->fog = 0;
+   d->nshadows = 0;
+   d->over = 1;
+}
+
+/*
+ * u3d_overhits() - give the hits in the overlay the nearest depths, the
+ * one drawn last the nearest, and those in the scene none nearer.
+ */
+static void u3d_overhits(void)
+{
+   struct u3d_state *st = u3d_cur;
+   unsigned int *p = st->pickbuf;
+   int i, j, before;
+
+   for (i = 0; i < st->nhits; i++, p += 3 + p[0]) {
+      struct u3d_overhit *h = &st->hitover[i];
+      if (h->seq == 0) {
+         if (p[1] < 2 * U3D_MAXHITS)
+            p[1] = 2 * U3D_MAXHITS;
+         if (p[2] < p[1])
+            p[2] = p[1];
+         continue;
+         }
+      before = 0;
+      for (j = 0; j < st->nhits; j++) {
+         struct u3d_overhit *o = &st->hitover[j];
+         if (o->seq != 0 && (o->layer > h->layer ||
+                             (o->layer == h->layer && o->seq > h->seq)))
+            before++;
+         }
+      p[1] = p[2] = 2 + before;         /* pickresult() marks with 1 */
+      }
+}
+
+/*
+ * u3d_overline(q, p, n, prim, width) - make rectangles of the n points p of
+ * lines of kind prim, in window coordinates, and return where they end.
+ * p[i].t is the direction of the line that leaves point i.  Lines that
+ * meet share a mitered corner, so that see-through ones do not overlap.
+ * Other ends go half the width past the point, as those of 2D lines do.
+ */
+static struct u3d_vertex *u3d_overline(struct u3d_vertex *q,
+                                       struct u3d_vertex *p, int n, int prim,
+                                       double width)
+{
+   double half = width / 2.0;
+   int i, j, count = (prim == U3D_LINE_LOOP) ? n : n - 1;
+
+   for (i = 0; i < count; i++) {
+      struct u3d_vertex *end[2], side[2][2];
+      float *d = p[i].t;
+      end[0] = p + i;
+      end[1] = p + (i + 1) % n;
+      for (j = 0; j < 2; j++) {
+         /* the line before the first end, or after the second */
+         int k = j ? i + 1 : i - 1;
+         double ox = -d[1] * half, oy = d[0] * half, along = half;
+         if (prim == U3D_LINE_LOOP)
+            k = (k + n) % n;
+         if (k >= 0 && k < count) {
+            float *e = p[k].t;
+            double mx = -d[1] - e[1], my = d[0] + e[0];
+            double len = sqrt(mx * mx + my * my), dot;
+            if (len > 0.0) {
+               mx /= len;
+               my /= len;
+               dot = mx * -d[1] + my * d[0];
+               if (dot >= U3D_MITER) {
+                  ox = mx * half / dot;
+                  oy = my * half / dot;
+                  along = 0.0;
+                  }
+               }
+            }
+         if (j == 0)
+            along = -along;
+         side[j][0] = side[j][1] = *end[j];
+         side[j][0].p[0] += along * d[0] + ox;
+         side[j][0].p[1] += along * d[1] + oy;
+         side[j][1].p[0] += along * d[0] - ox;
+         side[j][1].p[1] += along * d[1] - oy;
+         }
+      q[0] = side[0][0]; q[1] = side[0][1]; q[2] = side[1][1];
+      q[3] = side[0][0]; q[4] = side[1][1]; q[5] = side[1][0];
+      q += 6;
+      }
+   return q;
+}
+
+/*
+ * u3d_overlines(n, prim, d) - draw the n vertices in st->v, which are in
+ * window coordinates, as lines of kind prim.
+ */
+static void u3d_overlines(int n, int prim, struct u3d_draw *d)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_vertex *p, *q, *start;
+   double width = st->w->context->linewidth3d;
+   int i, k, first, last, step = (prim == U3D_LINES) ? 2 : n;
+
+   if (width < 1.0)
+      width = 1.0;
+   st->nv = n;
+   if (!u3d_room(6 * n))
+      return;
+   p = st->v;
+   start = q = st->v + n;
+   for (first = 0; first < n; first = last) {
+      int kind = (prim == U3D_LINE_LOOP) ? U3D_LINE_LOOP : U3D_LINE_STRIP;
+      last = first + step;
+      if (last > n)
+         break;
+      /* points that are where the one before is have no direction */
+      for (i = k = first; i < last; i++) {
+         struct u3d_vertex *next = p + ((i + 1 < last) ? i + 1 : first);
+         double dx = next->p[0] - p[i].p[0], dy = next->p[1] - p[i].p[1];
+         double len = sqrt(dx * dx + dy * dy);
+         if (len < 1e-4 && (i + 1 < last || kind == U3D_LINE_LOOP))
+            continue;
+         p[k] = p[i];
+         p[k].t[0] = (len < 1e-4) ? 1.0 : dx / len;
+         p[k].t[1] = (len < 1e-4) ? 0.0 : dy / len;
+         k++;
+         }
+      if (k == first) {                 /* all in one place */
+         p[k].t[0] = 1.0;
+         p[k].t[1] = 0.0;
+         k++;
+         }
+      if (k - first == 1) {             /* a square there */
+         struct u3d_vertex dot[2];
+         dot[0] = dot[1] = p[first];
+         q = u3d_overline(q, dot, 2, U3D_LINE_STRIP, width);
+         }
+      else
+         q = u3d_overline(q, p + first, k - first,
+                          (k - first == 2) ? U3D_LINE_STRIP : kind, width);
+      }
+   u3d_overdraw(start, q - start, d);
+}
+
+/*
+ * u3d_overpoly(w, a, n, type, box) - draw the n points a, pairs of x and y,
+ * in the overlay: as points, as lines, or for U3D_POLYGON filled.  A
+ * texture is spread over the points' box, right way up, unless Texcoord()
+ * gives it a place at each point.  box is 1 for a rectangle, and 2 for a
+ * shape whose points are not known to the program, so neither those nor
+ * the colors of Colors() are used.
+ */
+int u3d_overpoly(wbp w, double *a, int n, int type, int box)
+{
+   struct u3d_state *st = u3d_cur;
+   wcp wc = w->context;
+   struct u3d_vertex *p, *q;
+   struct u3d_draw d;
+   double *col = NULL, *tex = NULL, *place, at[2], min[2], max[2], area = 0.0;
+   int i, j, k, nt, *ring, *tri;
+
+   if (st == NULL)
+      return Failed;
+   if (st->shadowpass || n < 1)
+      return Succeeded;
+   if (wc->numcolors > 0 && box < 2) {
+      if (n <= wc->numcolors)           /* one for each vertex */
+         col = wc->colors->a;
+      else if (!box)
+         return Failed;
+      }
+   if (type == U3D_POLYGON && wc->texmode && !wc->autogen && box < 2) {
+      if (wc->texcoords == NULL || n > wc->numtexcoords / 2)
+         return Failed;
+      tex = wc->texcoords->a;
+      }
+   st->nv = 0;
+   if (!u3d_room(n))
+      return Failed;
+
+   for (k = 0; k < 2; k++)
+      min[k] = max[k] = a[k];
+   for (i = 1; i < n; i++)
+      for (k = 0; k < 2; k++) {
+         if (a[2 * i + k] < min[k]) min[k] = a[2 * i + k];
+         if (a[2 * i + k] > max[k]) max[k] = a[2 * i + k];
+         }
+   p = st->v;
+   for (i = 0; i < n; i++, p++) {
+      double tx = 0.0, ty = 0.0;
+      if (tex != NULL) {
+         tx = tex[2 * i];
+         ty = tex[2 * i + 1];
+         }
+      else {
+         if (max[0] > min[0]) tx = (a[2 * i] - min[0]) / (max[0] - min[0]);
+         if (max[1] > min[1]) ty = (max[1] - a[2 * i + 1]) / (max[1] - min[1]);
+         }
+      u3d_overplace(a[2 * i], a[2 * i + 1], at);
+      u3d_setv(p, at[0], at[1], 0.0, 0.0, 0.0, 1.0, tx, ty);
+      for (k = 0; k < 4; k++) {
+         double c = (col != NULL) ? col[4 * i + k] : 1.0;
+         p->c[k] = (c <= 0.0) ? 0 : (c >= 1.0) ? 65535 :
+                   (unsigned short)(c * 65535.0 + 0.5);
+         }
+      }
+   u3d_oversetdraw(&d, type == U3D_POLYGON && wc->texmode);
+   d.vcolors = (col != NULL) ? 2 : 0;
+
+   switch (type) {
+      case U3D_LINES: case U3D_LINE_STRIP: case U3D_LINE_LOOP:
+         u3d_overlines(n, type, &d);
+         return Succeeded;
+      case U3D_POINTS:                  /* a pixel each */
+         st->nv = n;
+         if (!u3d_room(6 * n))
+            return Failed;
+         p = st->v;
+         q = st->v + n;
+         for (i = 0; i < n; i++, p++, q += 6)
+            for (k = 0; k < 6; k++) {
+               q[k] = *p;
+               q[k].p[0] += (k == 0 || k == 3 || k == 5) ? -0.5 : 0.5;
+               q[k].p[1] += (k == 0 || k == 1 || k == 3) ? -0.5 : 0.5;
+               }
+         u3d_overdraw(st->v + n, 6 * n, &d);
+         return Succeeded;
+      default:
+         break;
+      }
+
+   /* cut the polygon, which need not be convex, into triangles */
+   if (n < 3)
+      return Succeeded;
+   st->nv = n;
+   if (!u3d_room(3 * n))
+      return Failed;
+   place = malloc(2 * n * sizeof(double));
+   ring = malloc(6 * n * sizeof(int));
+   if (place == NULL || ring == NULL) {
+      free(place);
+      free(ring);
+      return Failed;
+      }
+   tri = ring + 3 * n;
+   p = st->v;
+   for (i = 0; i < n; i++)
+      for (k = 0; k < 2; k++)
+         place[2 * i + k] = p[i].p[k];
+   area = u3d_area(place, n);
+   for (i = j = 0; i < n; i++) {
+      k = (area < 0.0) ? n - 1 - i : i;
+      if (j == 0 || !U3D_SAME(place + 2 * k, place + 2 * ring[j - 1]))
+         ring[j++] = k;
+      }
+   while (j > 1 && U3D_SAME(place + 2 * ring[0], place + 2 * ring[j - 1]))
+      j--;
+   nt = (j < 3) ? 0 : u3d_earclip(place, ring, j, tri, ring + n, ring + 2 * n);
+   q = p + n;
+   for (i = 0; i < 3 * nt; i++)
+      q[i] = p[tri[i]];
+   free(place);
+   free(ring);
+   u3d_overdraw(q, 3 * nt, &d);
+   return Succeeded;
+}
+
 /*
  * u3d_drawpoly() - draw points, lines or polygons.  v has num numbers,
  * dim of them per vertex; type says how the vertices connect.  Quads,
@@ -2392,6 +2909,8 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
 
    if (st == NULL)
       return Failed;
+   if (U3D_OVER(st))
+      return u3d_overpoly(w, v, num / 2, type, 0);
 
    /* the colors of Colors(), until it is given again */
    if (wc->numcolors > 0) {
@@ -2649,6 +3168,7 @@ struct u3d_raster {                     /* a font's glyphs at one size */
    int npages;
    int x, y, rowheight;                 /* free space of the last page */
    unsigned long used;                  /* when it was last drawn with */
+   unsigned long walk;                  /* and in which redraw */
    };
 
 struct u3d_outline {                    /* a glyph's shape, in font units */
@@ -2955,20 +3475,6 @@ static int u3d_cubicto(const FT_Vector *c1, const FT_Vector *c2,
  * and ears are cut off the ring until nothing is left.
  */
 
-#define U3D_CROSS(a, b, c) \
-   (((b)[0] - (a)[0]) * ((c)[1] - (a)[1]) - \
-    ((b)[1] - (a)[1]) * ((c)[0] - (a)[0]))
-#define U3D_SAME(a, b) ((a)[0] == (b)[0] && (a)[1] == (b)[1])
-
-static double u3d_area(double *p, int n)
-{
-   double a = 0;
-   int i, j;
-   for (i = 0, j = n - 1; i < n; j = i++)
-      a += p[2 * j] * p[2 * i + 1] - p[2 * i] * p[2 * j + 1];
-   return a / 2;
-}
-
 /* is point q inside the contour of n points at p? */
 static int u3d_inside(double *q, double *p, int n)
 {
@@ -3047,68 +3553,6 @@ static int u3d_bridge(double *p, int *ring, int n, int m, int *hole, int nh)
       at = i;
       }
    return best >= 0 ? at : any;
-}
-
-/*
- * u3d_earclip() - add the triangles of the ring of n points to tri, and
- * return their number.  nxt and prv have room for n integers each.
- */
-static int u3d_earclip(double *p, int *ring, int n, int *tri, int *nxt,
-                       int *prv)
-{
-   int i, k, a, c, nt = 0, left = n, misses = 0;
-
-   for (i = 0; i < n; i++) {
-      nxt[i] = (i + 1) % n;
-      prv[i] = (i + n - 1) % n;
-      }
-   i = 0;
-   while (left >= 3) {
-      double *pa, *pi, *pc, cr;
-      int ear;
-
-      a = prv[i];
-      c = nxt[i];
-      pa = p + 2 * ring[a];
-      pi = p + 2 * ring[i];
-      pc = p + 2 * ring[c];
-      cr = U3D_CROSS(pa, pi, pc);
-      ear = (cr > 0);
-      /* a corner pointing inwards that is in the triangle spoils it */
-      for (k = nxt[c]; ear && k != a; k = nxt[k]) {
-         double *pk = p + 2 * ring[k];
-         if (U3D_SAME(pk, pa) || U3D_SAME(pk, pi) || U3D_SAME(pk, pc))
-            continue;
-         if (U3D_CROSS(p + 2 * ring[prv[k]], pk, p + 2 * ring[nxt[k]]) > 0)
-            continue;
-         if (U3D_CROSS(pa, pi, pk) >= 0 && U3D_CROSS(pi, pc, pk) >= 0 &&
-             U3D_CROSS(pc, pa, pk) >= 0)
-            ear = 0;
-         }
-      /*
-       * Cut an ear, drop a point that is on a line between its neighbors,
-       * and if neither is found in a whole turn (the outline is not as
-       * simple as assumed) drop a point all the same.
-       */
-      if (ear || cr == 0 || misses > left) {
-         if (cr > 0) {
-            tri[3 * nt] = ring[a];
-            tri[3 * nt + 1] = ring[i];
-            tri[3 * nt + 2] = ring[c];
-            nt++;
-            }
-         nxt[a] = c;
-         prv[c] = a;
-         left--;
-         misses = 0;
-         i = a;
-         }
-      else {
-         misses++;
-         i = c;
-         }
-      }
-   return nt;
 }
 
 /*
@@ -3404,21 +3848,24 @@ static struct u3d_raster *u3d_getraster(struct u3d_font *f, int pixels,
 {
    struct u3d_raster *r;
    struct u3d_glyph **g;
-   int i, old = 0;
+   int i, full, old = 0;
 
    for (i = 0; i < f->nrasters; i++) {
       r = &f->raster[i];
       if (r->pixels == pixels && r->style == style) {
          r->used = ++f->clock;
+         r->walk = u3d_cur->walk;
          return r;
          }
       if (r->used < f->raster[old].used)
          old = i;
       }
+   /* the overlay draws with those of this redraw when it ends */
+   full = f->nrasters >= U3D_FONTSIZES && f->raster[old].walk != u3d_cur->walk;
    g = calloc(f->face->num_glyphs + 1, sizeof(struct u3d_glyph *));
    if (g == NULL)
       return NULL;
-   if (f->nrasters < U3D_FONTSIZES) {
+   if (!full) {
       r = realloc(f->raster, (f->nrasters + 1) * sizeof(struct u3d_raster));
       if (r == NULL) {
          free(g);
@@ -3436,6 +3883,7 @@ static struct u3d_raster *u3d_getraster(struct u3d_font *f, int pixels,
    r->pixels = pixels;
    r->style = style;
    r->used = ++f->clock;
+   r->walk = u3d_cur->walk;
    return r;
 }
 
@@ -3646,6 +4094,110 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
 }
 
 /*
+ * u3d_overtext() - draw a string in the overlay, its first character's
+ * origin at x, y, with glyph images of size pixels.
+ */
+static int u3d_overtext(struct u3d_font *f, struct u3d_run *run, int n,
+                        double x, double y, int size, int style)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_raster *r;
+   struct u3d_glyph *g;
+   struct u3d_vertex *v;
+   struct u3d_draw d;
+   double em = f->face->units_per_EM > 0 ? f->face->units_per_EM : 1000;
+   double kern = size / em, pen, at[4][2];
+   static int corner[6] = {0, 1, 2, 0, 2, 3};
+   int i, k, pg;
+
+   if (st->shadowpass)
+      return Succeeded;
+   r = u3d_getraster(f, size, (style == U3D_FBITMAP) ? style : U3D_FPIXMAP);
+   if (r == NULL)
+      return Failed;
+   for (i = 0; i < n; i++)
+      if (u3d_getglyph(f, r, run[i].index) == NULL)
+         return Failed;
+   st->nv = 0;
+   if (!u3d_room(n * 6))
+      return Failed;
+   u3d_oversetdraw(&d, 0);
+   d.text = 2;
+   for (pg = 0; pg < r->npages; pg++) {
+      v = st->v;
+      pen = x;
+      for (i = 0; i < n; i++) {
+         g = r->glyph[run[i].index];
+         pen += floor(run[i].kern * kern + 0.5);
+         if (g->width > 0 && g->page == pg) {
+            double x0 = pen + g->left, x1 = x0 + g->width;
+            double y0 = y - g->top, y1 = y0 + g->height;
+            u3d_overplace(x0, y0, at[0]);
+            u3d_overplace(x1, y0, at[1]);
+            u3d_overplace(x1, y1, at[2]);
+            u3d_overplace(x0, y1, at[3]);
+            /* the edges of a glyph are those of pixels */
+            for (k = 0; k < 6; k++, v++) {
+               int c = corner[k];
+               u3d_setv(v, at[c][0] - U3D_OVERSHIFT, at[c][1] - U3D_OVERSHIFT,
+                        0.0, 0.0, 0.0, 1.0,
+                        (c == 0 || c == 3) ? g->u0 : g->u1,
+                        (c < 2) ? g->v0 : g->v1);
+               }
+            }
+         pen += g->advance;
+         }
+      st->nv = v - st->v;
+      if (st->nv == 0)
+         continue;
+      if (!st->pick) {
+         if (r->page[pg].dirty || r->page[pg].tex == 0) {
+            r->page[pg].tex = u3db_glyphtexture(r->page[pg].tex, U3D_FONTSIDE,
+                                                U3D_FONTSIDE, r->page[pg].a);
+            r->page[pg].dirty = 0;
+            }
+         d.tex = r->page[pg].tex;
+         }
+      u3d_overdraw(st->v, st->nv, &d);
+      }
+   if (!st->pick)
+      u3db_bindtexture(st->w->context->texname);
+   return Succeeded;
+}
+
+/*
+ * u3d_textextent() - the width of string s, and how far font file fontfile
+ * reaches above and below its line, all in pixels, as the overlay draws
+ * them.
+ */
+int u3d_textextent(char *s, char *fontfile, int size, int style,
+                   double *width, double *ascent, double *descent)
+{
+   struct u3d_font *f;
+   struct u3d_raster *r;
+   struct u3d_glyph *g;
+   struct u3d_run *run;
+   double em, kern;
+   int i, n;
+
+   if (u3d_cur == NULL || (f = u3d_getfont(fontfile)) == NULL)
+      return Failed;
+   r = u3d_getraster(f, size, (style == U3D_FBITMAP) ? style : U3D_FPIXMAP);
+   if (r == NULL || (run = u3d_layout(f, s, &n)) == NULL)
+      return Failed;
+   em = f->face->units_per_EM > 0 ? f->face->units_per_EM : 1000;
+   kern = size / em;
+   *width = 0.0;
+   for (i = 0; i < n; i++)
+      if ((g = u3d_getglyph(f, r, run[i].index)) != NULL)
+         *width += floor(run[i].kern * kern + 0.5) + g->advance;
+   *ascent = ceil(f->face->ascender * kern);
+   *descent = ceil(-f->face->descender * kern);
+   free(run);
+   return Succeeded;
+}
+
+/*
  * u3d_drawstring() - draw UTF-8 string s in the font file given, size
  * units high (pixels, for the bitmap and pixmap styles).  The text starts
  * at (x, y, z) and runs along the x axis, facing z.
@@ -3662,6 +4214,11 @@ int u3d_drawstring(double x, double y, double z, char *s, char *fontfile,
       return Failed;
    if ((run = u3d_layout(f, s, &n)) == NULL)
       return Failed;
+   if (U3D_OVER(st)) {
+      rv = u3d_overtext(f, run, n, x, y, size, style);
+      free(run);
+      return rv;
+      }
    switch (style) {
       case U3D_FTEXTURE: case U3D_FBITMAP: case U3D_FPIXMAP:
          rv = u3d_drawglyphs(f, run, n, x, y, z, size, style);
@@ -3680,6 +4237,12 @@ static void u3d_freefonts(struct u3d_state *st)
 
 int u3d_drawstring(double x, double y, double z, char *s, char *fontfile,
                    int size, int style)
+{
+   return Failed;
+}
+
+int u3d_textextent(char *s, char *fontfile, int size, int style,
+                   double *width, double *ascent, double *descent)
 {
    return Failed;
 }
@@ -3745,8 +4308,9 @@ static void u3d_drawemitter(struct u3d_state *st, struct u3d_emitter *em)
 
 /*
  * u3d_particles(id, e) - draw the particles of emitter id, whose record
- * has the fields e.  In the middle of a redraw they are drawn when it
- * ends, after everything solid, since they do not hide what is behind.
+ * has the fields e.  In the middle of a redraw they are held back, to be
+ * drawn after everything solid, since they do not hide what is behind,
+ * and after the other see-through draws of their layer.
  * Returns 0 if nothing was done, as when picking.
  */
 int u3d_particles(long id, struct u3d_emitparams *e)
@@ -3836,8 +4400,14 @@ int u3d_particles(long id, struct u3d_emitparams *e)
    em->now = now;
    em->e = *e;
    u3d_setdraw(&em->d, st->mv[st->mvtop], 0);
-   if (st->walking)
-      em->queued = 1;
+   if (st->walking) {
+      struct u3d_later *l;
+      if (!em->queued && (l = u3d_hold(&em->d, NULL, NULL)) != NULL) {
+         l->kind = U3D_LPARTICLES;
+         l->em = em;
+         em->queued = 1;
+         }
+      }
    else
       u3d_drawemitter(st, em);
    return 1;
@@ -3991,8 +4561,8 @@ static int u3d_walk(wbp w)
    struct u3d_state *st = u3d_cur;
    wcp wc = w->context;
    wsp ws = w->window;
-   double saved[16], *m;
-   int savedtop, rv = Succeeded;
+   double saved[16], savedov[16], *m;
+   int savedtop, savedover, rv = Succeeded;
 
    /*
     * The list is drawn as seen from the eye, starting from the attributes
@@ -4007,6 +4577,9 @@ static int u3d_walk(wbp w)
    u3d_placelights(m);
    if (!st->pick && !st->shadowpass)
       memcpy(st->eyeview, m, sizeof(st->eyeview));
+   savedover = st->ovtop;
+   memcpy(savedov, st->ov[savedover], sizeof(savedov));
+   u3d_identity(st->ov[savedover]);
    ws->live3d = wc->a3d;
    wc->a3d = ws->start3d;
 
@@ -4025,21 +4598,17 @@ static int u3d_walk(wbp w)
       rv = traversefunctionlist(w);
 
    if (!st->pick && !st->shadowpass) {
-      struct u3d_emitter *em;
-      u3d_drawlater();
+      u3d_drawlater(0);
       st->walking = 0;
       st->lastvalid = st->bvalid;
       memcpy(st->lastmin, st->bmin, sizeof(st->lastmin));
       memcpy(st->lastmax, st->bmax, sizeof(st->lastmax));
-      for (em = st->emitters; em != NULL; em = em->next)
-         if (em->queued) {
-            em->queued = 0;
-            u3d_drawemitter(st, em);
-            }
       }
 
    st->mvtop = savedtop;
    memcpy(st->mv[savedtop], saved, sizeof(saved));
+   st->ovtop = savedover;
+   memcpy(st->ov[savedover], savedov, sizeof(savedov));
    wc->a3d = ws->live3d;
    memset(&ws->live3d, 0, sizeof(ws->live3d));
    return rv;
@@ -4128,6 +4697,7 @@ int u3d_redraw(wbp w)
    u3d_projection(w);
    memcpy(proj, st->pr[st->prtop], sizeof(proj));
    memcpy(st->baseproj, proj, sizeof(proj));
+   u3d_overprojection(w);
 
    /*
     * Shadows are cast as the last redraw's Shadows() said.  If this walk
@@ -4162,6 +4732,8 @@ int u3d_redraw(wbp w)
       u3db_effects(st->backend, st->effect, st->neffects, proj);
       st->neffects = 0;
       }
+   u3d_drawlater(1);
+   st->nlater = st->nlv = st->nlskin = 0;
    return rv;
 }
 
@@ -4209,11 +4781,15 @@ int u3d_pick(wbp w, unsigned int *buf, int size)
    st->picksize = size;
    st->pickused = 0;
    st->nhits = 0;
+   st->overhit.seq = st->overseq = 0;
+   u3d_overprojection(w);
 
    rv = u3d_walk(w);
    u3d_pickflush();
    st->pick = 0;
    u3d_projection(w);
+   if (st->nhits <= U3D_MAXHITS && st->pickused <= size)
+      u3d_overhits();
 
    if (rv != Succeeded || st->pickused > size)
       return -1;

@@ -631,7 +631,7 @@ int traversefunctionlist(wbp w)
    tended char *s;
    tended struct b_list *hp;
    tended struct b_lelem *bp, *bp1;
-   int used, used1, count=0;
+   int used, used1, count=0, wrong;
    word k,k1;
    int elements;
 
@@ -700,6 +700,28 @@ int traversefunctionlist(wbp w)
                SetErrVal(102, var1);
                goto free_v_and_error;
                }
+            }
+
+         /* shapes of the scene in the overlay, or the other way round */
+         switch (tmp & ~0xf) {
+         case REDRAW_TORUS: case REDRAW_CUBE: case REDRAW_SPHERE:
+         case REDRAW_CYLINDER: case REDRAW_DISK: case REDRAW_DRAWSTRING3D:
+         case REDRAW_PARTICLES: case REDRAW_MODEL:
+            wrong = wc->overlay;
+            break;
+         case REDRAW_OVERSTRING: case REDRAW_CURVE:
+         case REDRAW_RECTANGLE: case REDRAW_FILLRECTANGLE:
+         case REDRAW_CIRCLE: case REDRAW_FILLCIRCLE:
+         case REDRAW_ARC: case REDRAW_FILLARC:
+            wrong = !wc->overlay;
+            break;
+         default:
+            wrong = 0;
+            break;
+         }
+         if (wrong) {
+            SetErrVal(150, fname);
+            goto free_v_and_error;
             }
 
          switch(tmp & ~0xf) {
@@ -793,6 +815,26 @@ int traversefunctionlist(wbp w)
           * routines, which return RunError for a field that is not
           * valid.
           */
+         case REDRAW_OVERSTRING:
+            if (!cnv:C_string(rp->fields[4], s)) {
+               SetErrVal(103, rp->fields[4]);
+               goto free_v_and_error;
+               }
+            drawstrng3d(w, v[0], v[1], 0.0, s);
+            break;
+         case REDRAW_RECTANGLE: case REDRAW_FILLRECTANGLE:
+         case REDRAW_CIRCLE: case REDRAW_FILLCIRCLE:
+         case REDRAW_ARC: case REDRAW_FILLARC:
+            drawovershape(w, tmp & ~0xf, v);
+            break;
+         case REDRAW_CURVE:
+            if (!is:list(rp->fields[2])) {
+               SetErrVal(108, rp->fields[2]);
+               goto free_v_and_error;
+               }
+            if (drawovercurve(w, BlkD(rp->fields[2], List)) == RunError)
+               goto free_v_and_error;
+            break;
          case REDRAW_ATTRIBS:
             if (setattribs(w, rp) != Succeeded)
                goto free_v_and_error;
@@ -1018,6 +1060,36 @@ int traversefunctionlist(wbp w)
 
             if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
             wc->linewidth3d = num;
+            break;
+         case REDRAW_LAYER:
+            /* WAttrib("layer=...") */
+            if (used1 <= 1) {
+               bp1 = (struct b_lelem *) bp1->listnext;
+               used1 = bp1->nused;
+               k1 = bp1->first;
+               }
+            else {
+               if (k1++ >= bp1->nslots) k1 = 0;
+               used1--;
+               }
+            var1 = bp1->lslots[k1];
+            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            wc->layer = num;
+            break;
+         case REDRAW_OVERLAY:
+            /* WAttrib("overlay=...") */
+            if (used1 <= 1) {
+               bp1 = (struct b_lelem *) bp1->listnext;
+               used1 = bp1->nused;
+               k1 = bp1->first;
+               }
+            else {
+               if (k1++ >= bp1->nslots) k1 = 0;
+               used1--;
+               }
+            var1 = bp1->lslots[k1];
+            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            wc->overlay = (num != 0);
             break;
          case REDRAW_PICK:
             /* WAttrib("pick=...") */
@@ -1255,7 +1327,8 @@ int traversefunctionlist(wbp w)
                    return Failed;
                  }
                  /* call drawpoly with meshmode to get something polygonish */
-                 drawpoly(w, ap->a, BlkD(d, List)->size , w->context->meshmode, wc->dim);
+                 drawpoly(w, ap->a, BlkD(d, List)->size,
+                          wc->overlay ? U3D_LINE_LOOP : wc->meshmode, wc->dim);
                } /*used1>0 */
             break;
          case REDRAW_FILLPOLYGON:      /* FillPolygon() */
@@ -1278,7 +1351,8 @@ int traversefunctionlist(wbp w)
                    return Failed;
                  }
                  /* call drawpoly with meshmode to get something polygonish */
-                 drawpoly(w, ap->a, BlkD(d, List)->size , w->context->meshmode, wc->dim);
+                 drawpoly(w, ap->a, BlkD(d, List)->size,
+                          wc->overlay ? U3D_POLYGON : wc->meshmode, wc->dim);
                } /*used1>0 */
             break;
          case REDRAW_SEGMENT:      /* DrawSegment() */
@@ -3448,11 +3522,11 @@ int texture_24img(wbp w, struct imgdata im)
 }
 
 /*
- * font3dfile(f) - the full name of the file of 3D font f, to be freed by
- * the caller.  The fonts are in dat/fonts of the Unicon installation.
+ * findfont3d(f) - find the file of 3D font f.  Returns its full name.  The
+ * fonts are in dat/fonts of the Unicon installation.
  */
 #if HAVE_FONT3D
-static char *font3dfile(wfp f)
+static char *findfont3d(wfp f)
 {
    char *p, *q;
 #ifdef WIN32
@@ -3531,31 +3605,232 @@ static char *font3dfile(wfp f)
       }
    return p;
 }
+
+/*
+ * font3dfile(f) - the full name of the file of 3D font f, which is kept
+ * with it.
+ */
+static char *font3dfile(wfp f)
+{
+   if (f->file == NULL)
+      f->file = findfont3d(f);
+   return f->file;
+}
 #endif                                  /* HAVE_FONT3D */
+
+/*
+ * textfont3d(w) - the font that w's text is drawn in.  Without a Font()
+ * that is a typewriter one, five units high in the scene, and as high as
+ * the window's 2D font in the overlay.
+ */
+#if HAVE_FONT3D
+static wfp textfont3d(wbp w)
+{
+   wfp f = w->context->font3d;
+   int size;
+
+   if (f != NULL)
+      return f;
+   size = w->context->overlay ? FHEIGHT(w) : 5;
+   f = srch_3dfont("nimbu26.ttf", size, 5);
+   if (f == NULL)
+      f = add_3dfont("nimbu26.ttf", size, 5) ? end_font : NULL;
+   return f;
+}
+#endif                                  /* HAVE_FONT3D */
+
+/*
+ * overtext(w, s, width, ascent, descent) - the size in pixels that string s
+ * has in the overlay.
+ */
+int overtext(wbp w, char *s, double *width, double *ascent, double *descent)
+{
+#if HAVE_FONT3D
+   wfp f = textfont3d(w);
+   char *p;
+
+   if (f == NULL || (p = font3dfile(f)) == NULL)
+      return Failed;
+   u3d_ensure(w);
+   return u3d_textextent(s, p, f->size, f->type, width, ascent, descent);
+#else                                   /* HAVE_FONT3D */
+   return Failed;
+#endif                                  /* HAVE_FONT3D */
+}
+
+/*
+ * drawovershape(w, shape, v) - draw a shape, REDRAW_RECTANGLE or such, in
+ * the overlay; v are the numbers of its record.  Angles go clockwise from the right, as in
+ * a 2D window.
+ */
+int drawovershape(wbp w, int shape, double *v)
+{
+   double x = v[0], y = v[1], wd = v[2], ht = v[3], start = 0.0;
+   double extent = 2 * Pi, corner[8], *a, t;
+   int i, n = 0, steps, rv, whole, fill;
+
+   fill = (shape == REDRAW_FILLRECTANGLE || shape == REDRAW_FILLCIRCLE ||
+           shape == REDRAW_FILLARC);
+   if (shape == REDRAW_CIRCLE || shape == REDRAW_FILLCIRCLE) {
+      x = v[0] - v[2];
+      y = v[1] - v[2];
+      wd = ht = 2 * v[2];
+      start = v[3];
+      if (v[2] < 0.0)
+         start += Pi;
+      extent = v[4];
+      }
+   else if (shape == REDRAW_ARC || shape == REDRAW_FILLARC) {
+      start = v[4];
+      extent = v[5];
+      }
+   if (wd < 0.0) {
+      x += wd;
+      wd = -wd;
+      }
+   if (ht < 0.0) {
+      y += ht;
+      ht = -ht;
+      }
+
+   if (shape == REDRAW_RECTANGLE || shape == REDRAW_FILLRECTANGLE) {
+      corner[0] = corner[6] = x;
+      corner[2] = corner[4] = x + wd;
+      corner[1] = corner[3] = y;
+      corner[5] = corner[7] = y + ht;
+      return u3d_overpoly(w, corner, 4, fill ? U3D_POLYGON : U3D_LINE_LOOP, 1);
+      }
+
+   whole = fabs(extent) >= 2 * Pi - 1e-6;
+   if (whole)
+      extent = 2 * Pi;
+   /* as many lines as keep within a tenth of a pixel of the curve */
+   steps = (int)(fabs(extent) / (2 * Pi) *
+                 (8.0 + 7.1 * sqrt(u3d_overscale() * Max(wd, ht) / 2.0))) + 1;
+   if (steps > 720)
+      steps = 720;
+   if ((a = malloc((steps + 2) * 2 * sizeof(double))) == NULL)
+      return Failed;
+   x += wd / 2.0;
+   y += ht / 2.0;
+   if (fill && !whole) {                /* a slice */
+      a[0] = x;
+      a[1] = y;
+      n = 1;
+      }
+   for (i = 0; i < steps + !whole; i++, n++) {
+      t = start + extent * i / steps;
+      a[2 * n] = x + wd / 2.0 * cos(t);
+      a[2 * n + 1] = y + ht / 2.0 * sin(t);
+      }
+   rv = u3d_overpoly(w, a, n, fill ? U3D_POLYGON :
+                     whole ? U3D_LINE_LOOP : U3D_LINE_STRIP, 2);
+   free(a);
+   return rv;
+}
+
+/*
+ * drawovercurve(w, hp) - draw a smooth curve through the points in list hp
+ * in the overlay, the one that genCurve() makes.
+ */
+int drawovercurve(wbp w, struct b_list *hp)
+{
+   double *p, *a = NULL, *q, t;
+   int i, j, k, n = hp->size / 2, m = 0, max, closed, steps, rv;
+   CURTSTATE();
+
+   if (n < 2)
+      return Succeeded;
+   /* a point more before and after them */
+   if ((p = malloc((n + 2) * 2 * sizeof(double))) == NULL)
+      return Failed;
+   if (hp->listhead->Realarray.title == T_Realarray)
+      memcpy(p + 2, ((struct b_realarray *)hp->listhead)->a,
+             n * 2 * sizeof(double));
+   else if (!c_realarray(hp, 1, 2 * n, p + 2)) {
+      free(p);
+      ReturnErrNum(102, RunError);
+      }
+   closed = (p[2] == p[2 * n] && p[3] == p[2 * n + 1]);
+   for (k = 0; k < 2; k++) {
+      p[k] = closed ? p[2 * (n - 1) + k] : p[2 + k];
+      p[2 * (n + 1) + k] = closed ? p[4 + k] : p[2 * n + k];
+      }
+   max = 0;
+   for (i = 1; i < n; i++)
+      max += 4 + (int)Min(400.0, u3d_overscale() / 4.0 *
+                          hypot(p[2 * i + 2] - p[2 * i],
+                                p[2 * i + 3] - p[2 * i + 1]));
+   if ((a = malloc((max + 1) * 2 * sizeof(double))) == NULL) {
+      free(p);
+      return Failed;
+      }
+   for (i = 1; i < n; i++) {
+      q = p + 2 * i;
+      steps = 4 + (int)Min(400.0, u3d_overscale() / 4.0 *
+                           hypot(q[2] - q[0], q[3] - q[1]));
+      for (j = 0; j < steps; j++, m++) {
+         t = (double)j / steps;
+         for (k = 0; k < 2; k++)
+            a[2 * m + k] = 0.5 *
+               (((-q[k - 2] + 3 * q[k] - 3 * q[k + 2] + q[k + 4]) * t +
+                 2 * q[k - 2] - 5 * q[k] + 4 * q[k + 2] - q[k + 4]) * t +
+                q[k + 2] - q[k - 2]) * t + q[k];
+         }
+      }
+   if (!closed) {
+      a[2 * m] = p[2 * n];
+      a[2 * m + 1] = p[2 * n + 1];
+      m++;
+      }
+   rv = u3d_overpoly(w, a, m, closed ? U3D_LINE_LOOP : U3D_LINE_STRIP, 2);
+   free(p);
+   free(a);
+   return rv;
+}
+
+/*
+ * overcurve(w, argv, argc, f) - put the curve through the points argv on
+ * the display list, as record f.
+ */
+int overcurve(wbp w, dptr argv, int argc, dptr f)
+{
+   static dptr constr = NULL;
+   tended struct b_record *rp;
+   tended struct descrip d;
+
+   if (argc < 1 || argc % 2 != 0)
+      ReturnErrNum(146, RunError);
+   if (cplist2realarray(argv, &d, 0, argc, 0) != Succeeded)
+      ReturnErrVal(102, argv[0], RunError);
+   if (!constr && !(constr = rec_structor3d("gl_curve")))
+      syserr("failed to create opengl record constructor");
+   Protect(rp = alcrecd(BlkD(*constr, Proc)->nfields, BlkLoc(*constr)),
+           return RunError);
+   f->dword = D_Record;
+   BlkLoc(*f) = (union block *)rp;
+   MakeStr("DrawCurve", 9, &rp->fields[0]);
+   MakeInt(REDRAW_CURVE, &rp->fields[1]);
+   rp->fields[2] = d;
+   dlist_put(w, f);
+   return Succeeded;
+}
 
 int drawstrng3d(wbp w, double x, double y, double z, char *s)
 {
 #if HAVE_FONT3D
-   int rv;
    char *p;
-   wfp f = w->context->font3d;
+   wfp f = textfont3d(w);
 
-   if (f == NULL) {
-      f = srch_3dfont("nimbu26.ttf", 5, 5);
-      if (f == NULL) {
-         if (!add_3dfont("nimbu26.ttf", 5, 5))
-            return Failed;
-         f = end_font;
-         }
-      w->context->font3d = f;
-      }
-   if ((p = font3dfile(f)) == NULL)
+   if (f == NULL || (p = font3dfile(f)) == NULL)
       return Failed;
    makecurrent(w);
-   /* text is laid out in units of 1/64 */
-   rv = u3d_drawstring(x*64, y*64, z*64, s, p, f->size, f->type);
-   free(p);
-   return rv;
+   if (!w->context->overlay) {          /* laid out in units of 1/64 */
+      x *= 64;
+      y *= 64;
+      z *= 64;
+      }
+   return u3d_drawstring(x, y, z, s, p, f->size, f->type);
 #else                                   /* HAVE_FONT3D */
    return Failed;
 #endif                                  /* HAVE_FONT3D */
@@ -3574,6 +3849,7 @@ int add_3dfont(char *fname, int fsize, char ftype)
      if (!end_font) return 0;
      start_font = end_font;
      }
+   end_font->file = NULL;
    end_font->name = (char *) strdup(fname);
    if (!end_font->name)
         return 0;

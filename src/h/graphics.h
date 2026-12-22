@@ -71,6 +71,16 @@
 #define REDRAW_SHADOWS          0x280
 #define REDRAW_MODEL            0x290
 #define REDRAW_ATTRIBS          0x2a0
+#define REDRAW_LAYER            0x2b0
+#define REDRAW_OVERLAY          0x2c0
+#define REDRAW_OVERSTRING       0x2d0
+#define REDRAW_RECTANGLE        0x2e0
+#define REDRAW_FILLRECTANGLE    0x2f0
+#define REDRAW_CIRCLE           0x300
+#define REDRAW_FILLCIRCLE       0x310
+#define REDRAW_ARC              0x320
+#define REDRAW_FILLARC          0x330
+#define REDRAW_CURVE            0x340
 #define REDRAW_COLORS           0x2A0
 
 /* the built-in looks of Shading() */
@@ -312,6 +322,7 @@ typedef struct _wfont {
   struct _wfont *previous, *next;
   char          type;
   int           size;
+  char        * file;                   /* of a 3D font, once it was found */
 #ifdef XWindows
   char        * name;                   /* name for WAttrib and fontsearch */
   int           ascent;                 /* font dimensions */
@@ -507,6 +518,8 @@ struct u3d_material {
   struct u3d_material mat;              /* from Fg() */ \
   int           linewidth3d;            /* line width of 3D lines */ \
   struct _wfont *font3d;                /* from Font(), or NULL */ \
+  int           layer;                  /* draws in a higher one are closer */ \
+  int           overlay;                /* draw over the scene, in pixels */ \
   int           look;                   /* U3D_LOOK..., from Shading() */ \
   double        lookamount;             /* toon bands or rim glow strength */ \
   float         lookcolor[3];           /* rim glow color */ \
@@ -515,6 +528,9 @@ struct u3d_material {
   double        fogstart, fogend;       /* distances where fog starts, ends */
 
 struct u3d_attrs { U3D_ATTRS };
+
+/* coordinates per vertex of what DrawLine() and such draw */
+#define DIM3D(w) ((w)->context->overlay ? 2 : (w)->context->dim)
 #endif                                  /* Graphics3D */
 
 /*
@@ -738,6 +754,7 @@ typedef struct _wstate {
   int           listserial;             /* the context whose attributes the
                                            end of the list has, or 0 */
   int           listshared;             /* more than one has added to it */
+  int           listordered;            /* it is not drawn in its order */
 
   /* what is the same for all bindings of a 3D window */
   int           buffermode;             /* 3D buffering flag */
@@ -877,7 +894,9 @@ struct wbind_list {
 #define A_GLRENDERER    88
 #define A_AA            89
 #define A_FULLSCREEN    90
+#define A_LAYER         91
+#define A_OVERLAY       92
 
-#define NUMATTRIBS      90
+#define NUMATTRIBS      92
 
 #define XICONSLEEP      20 /* milliseconds */

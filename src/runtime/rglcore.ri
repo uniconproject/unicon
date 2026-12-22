@@ -1175,6 +1175,15 @@ void u3db_depthwrite(int on)
    glDepthMask(on ? GL_TRUE : GL_FALSE);
 }
 
+/* whether draws from now on are hidden by what is nearer */
+void u3db_depthtest(int on)
+{
+   if (on)
+      glEnable(GL_DEPTH_TEST);
+   else
+      glDisable(GL_DEPTH_TEST);
+}
+
 /*
  * u3db_state() - give the shader program the state of a draw call.
  */

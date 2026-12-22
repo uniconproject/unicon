@@ -5,7 +5,7 @@
 # its own.  The clicks are made with xdotool.
 #
 procedure main()
-   local w, d, f, r
+   local w, h, d, f, r
 
    d := "pickmodel.d"
    mkdir(d) | stat(d) | stop("cannot make ", d)
@@ -48,17 +48,39 @@ procedure main()
    write("drawn at rest: ", click(w, 80, 35))
    Refresh(w)
    write("drawn bent: ", click(w, 80, 35), "/", click(w, 100, 57))
+
+   # what is in the overlay is hit before what is behind it, by layer
+   h := Clone(w, "overlay=on", "fg=white")
+   WSection(h, "low")
+   FillRectangle(h, 0, 80, 100, 40)
+   WSection(h)
+   WAttrib(h, "layer=1")
+   WSection(h, "high")
+   DrawString(h, 70, 90, "HH")
+   FillCircle(h, 80, 100, 8)
+   WSection(h)
+   WAttrib(h, "layer=0")
+   WSection(h, "last")
+   DrawRectangle(h, 5, 5, 20, 20)
+   DrawLine(h, 60, 110, 100, 110)
+   WSection(h)
+   Refresh(w)
+   write("overlay: ", click(w, 80, 100))
+   write("overlay, beside the arm: ", click(w, 20, 100))
+   write("a line over another: ", click(w, 65, 110))
+   write("a frame: ", click(w, 5, 15), "/", click(w, 15, 15))
 end
 
 # the names of the sections hit by a click at x, y
 procedure click(w, x, y)
-   local s
+   local s, p
    system("xdotool search --sync --onlyvisible --name '^pickmodel$' " ||
           "mousemove --window %1 " || x || " " || y || " click 1") = 0 |
       stop("xdotool cannot click")
    until Event(w) === &lpress
    s := ""
-   every s ||:= (if *s > 0 then " " else "") || &pick
+   every p := &pick do
+      s ||:= (if *s > 0 then " " else "") || p
    return if *s > 0 then s else "none"
 end
 

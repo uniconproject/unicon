@@ -927,6 +927,19 @@ int checkOpenConsole( FILE *w, char *s );
       int setnormode(wbp w, char* s);
       int setrings(wbp w, char *s);
       int setselectionmode(wbp w, char* s);
+      int setlayer(wbp w, C_integer n);
+      int setoverlay(wbp w, char *s);
+      int overshape(wbp w, dptr argv, int argc, char *name, dptr f);
+      int drawovershape(wbp w, int shape, double *v);
+      int drawovercurve(wbp w, struct b_list *hp);
+      int overcurve(wbp w, dptr argv, int argc, dptr f);
+      int overtext(wbp w, char *s, double *width, double *ascent,
+                   double *descent);
+      int u3d_overpoly(wbp w, double *a, int n, int type, int box);
+      double u3d_overscale(void);
+      int u3d_textextent(char *s, char *fontfile, int size, int style,
+                         double *width, double *ascent, double *descent);
+      void showdraw3d(wbp w);
       int setslices(wbp w, char *s);
       int settexcoords(wbp w, char* s);
       int settexmode(wbp w, char* s);

@@ -4341,6 +4341,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_FOV:
         AttemptAttr(setfov(w, val));
         break;
+      case A_OVERLAY:
+        if (!w->context->is_3D || setoverlay(w, val) != Succeeded)
+           return Failed;
+        break;
       case A_PICK:
          AttemptAttr(setselectionmode(w, val));
          break;
@@ -4553,6 +4557,14 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          AttemptAttr(setlinestyle(w, val));
          break;
          }
+#ifdef Graphics3D
+      case A_LAYER: {
+         if (!w->context->is_3D || !cnv:C_integer(d, tmp) ||
+             setlayer(w, tmp) != Succeeded)
+            return Failed;
+         break;
+         }
+#endif                                  /* Graphics3D */
       case A_LINEWIDTH: {
          if (!cnv:C_integer(d, tmp))
             return Failed;
@@ -4856,6 +4868,15 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_RINGS:
         MakeInt(wc->rings, answer);
         break;
+      case A_OVERLAY:
+        if (!wc->is_3D) return Failed;
+        strcpy(abuf, wc->overlay ? "on" : "off");
+        MakeStr(abuf, strlen(abuf), answer);
+        break;
+      case A_LAYER:
+        if (!wc->is_3D) return Failed;
+        MakeInt(wc->layer, answer);
+        break;
       case A_RGBMODE:
          switch (wc->rgbmode) {
             case 0: strcpy(abuf, "auto"); break;
@@ -4915,17 +4936,27 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_ASCENT:
-         MakeInt(ASCENT(w), answer);
-         break;
       case A_DESCENT:
-         MakeInt(DESCENT(w), answer);
-         break;
       case A_FHEIGHT:
-         MakeInt(FHEIGHT(w), answer);
-         break;
       case A_FWIDTH:
-         MakeInt(FWIDTH(w), answer);
+      case A_LEADING: {
+         int n;
+#ifdef Graphics3D
+         if (wc->is_3D && wc->overlay) {
+            double width, ascent, descent;
+            if (overtext(w, "M", &width, &ascent, &descent) != Succeeded)
+               return Failed;
+            n = (a == A_ASCENT) ? ascent : (a == A_DESCENT) ? descent :
+                (a == A_FWIDTH) ? ceil(width) : ascent + descent;
+            }
+         else
+#endif                                  /* Graphics3D */
+         n = (a == A_ASCENT) ? ASCENT(w) : (a == A_DESCENT) ? DESCENT(w) :
+             (a == A_FWIDTH) ? FWIDTH(w) : (a == A_LEADING) ? LEADING(w) :
+             FHEIGHT(w);
+         MakeInt(n, answer);
          break;
+         }
       case A_INPUTMASK: {
          char *s = abuf;
          int mask = w->window->inputmask;
@@ -5065,7 +5096,6 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_Y:  MakeInt(ws->y - wc->dy, answer); break;
       case A_DX: MakeInt(wc->dx, answer); break;
       case A_DY: MakeInt(wc->dy, answer); break;
-      case A_LEADING: MakeInt(LEADING(w), answer); break;
       case A_POINTERX: {
          XPoint xp;
          query_pointer(w, &xp);
@@ -5574,6 +5604,7 @@ stringint attribs[] = {
    {"image",            A_IMAGE},
    {"inputmask",        A_INPUTMASK},
    {"label",            A_LABEL},
+   {"layer",            A_LAYER},
    {"leading",          A_LEADING},
    {"light",            A_LIGHT},
    {"light0",           A_LIGHT0},
@@ -5589,6 +5620,7 @@ stringint attribs[] = {
    {"linewidth",        A_LINEWIDTH},
    {"meshmode",         A_MESHMODE},
    {"normode",          A_NORMODE},
+   {"overlay",          A_OVERLAY},
    {"pattern",          A_PATTERN},
    {"pick",             A_PICK},
    {"pointer",          A_POINTER},

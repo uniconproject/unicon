@@ -1,0 +1,92 @@
+#
+# The layer attribute: which see-through things are in front, whatever
+# their distance, and where particles come among them.
+#
+
+procedure main()
+   local w, canvas, s, p
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("layers", "gl", "size=160,120", "bg=black", "buffer=on", canvas) |
+      stop("no 3D window: ", &errortext)
+   write("layer is ", WAttrib(w, "layer"))
+
+   # both see-through; the near one is drawn last, and covers more
+   two(w, 0, 0)
+   write("no layers: ", at(w))
+   two(w, 1, 0)
+   write("far one in layer 1: ", at(w))
+   two(w, 0, -1)
+   write("near one in layer -1: ", at(w))
+   two(w, 5, 7)
+   write("layers 5 and 7: ", at(w))
+
+   # it is kept by EraseArea(), and each clone has its own
+   WAttrib(w, "layer=3")
+   EraseArea(w)
+   write("after EraseArea(): ", WAttrib(w, "layer"))
+   write("a clone: ", WAttrib(Clone(w, "layer=-2"), "layer"), " ",
+         WAttrib(w, "layer"))
+
+   # the whole range of a 32-bit integer, and nothing else
+   every s := "2147483647" | "-2147483648" | "2147483648" | "x" | "" do
+      write("layer=", s, if WAttrib(w, "layer=" || s) then " taken"
+                         else " refused")
+
+   # particles come after the other things of their layer, and before what
+   # is in a higher one
+   every s := 0 | -1 do {
+      EraseArea(w)
+      WAttrib(w, "layer=" || s)
+      p := DrawParticles(w, 0, -1, -4)
+      p.color := "blue"
+      p.rate := 2000
+      p.size := 2
+      p.clock := 0
+      WAttrib(w, "layer=0")
+      glass(w, "red", -5)
+      Refresh(w)
+      p.clock := 1
+      write("smoke in layer ", s, ": ", at(w))
+      }
+   close(w)
+
+   # with buffer=off as well
+   w := open("layers off", "gl", "size=160,120", "bg=black", "buffer=off",
+             canvas) | stop("no 3D window: ", &errortext)
+   WAttrib(w, "layer=1")
+   glass(w, "red", -5)
+   WAttrib(w, "layer=0")
+   glass(w, "blue", -4)
+   write("buffer=off: ", color(w))
+end
+
+# red glass behind blue, in layers r and b
+procedure two(w, r, b)
+   EraseArea(w)
+   WAttrib(w, "layer=" || r)
+   glass(w, "red", -5)
+   WAttrib(w, "layer=" || b)
+   glass(w, "blue", -4)
+end
+
+procedure glass(w, c, z)
+   Fg(w, "diffuse translucent " || c || "; ambient black; emission " || c)
+   FillPolygon(w, -9, -9, z, 9, -9, z, 9, 9, z, -9, 9, z)
+end
+
+procedure at(w)
+   Refresh(w)
+   return color(w)
+end
+
+# which of red and blue there is more of in the middle
+procedure color(w)
+   local r, b
+   Pixel(w, 80, 60, 1, 1) ? {
+      r := tab(many(&digits)); move(1); tab(many(&digits)); move(1)
+      b := tab(many(&digits))
+      }
+   return if r > b then "red" else if b > r then "blue" else "even"
+end

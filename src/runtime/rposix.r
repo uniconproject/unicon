@@ -8150,7 +8150,7 @@ static int trap_fd_wait(dptr f, int raw, int events, long *limit)
 
    for (;;) {
       /* A handler run below may have closed f, then removed itself. */
-      status = BlkD(*f,File)->status;
+      status = LOAD_FLAGS(BlkD(*f,File)->status);
       if (!(status & ((in ? Fs_Read : Fs_Write) | Fs_Socket)))
          return -1;                     /* closed */
       if (!ATOMIC_LOAD(traps_set))

@@ -1,0 +1,61 @@
+#
+# gzbytes.icn - zero bytes in a file opened with "z".
+#
+# Every byte written to a compressed file comes back, a zero byte too,
+# from reads(), read() and the element generator.  A build without
+# compression says what the others say.
+#
+
+procedure main()
+   local f, s, name, all
+
+   name := "gzbytes.gz"
+   all := "abc\0de\n\0x\0\n\nlast\0"
+   if &features == "libz file compression" & f := open(name, "wz") then {
+      writes(f, "abc\0de")
+      write(f)
+      write(f, "\0x\0")
+      write(f, "", "")
+      writes(f, "last", "\0")
+      close(f)
+      f := open(name, "rz") | stop("cannot read ", name)
+      s := reads(f, 100)
+      close(f)
+      write("reads: ", image(s))
+      f := open(name, "rz") | stop("cannot read ", name)
+      while write("read: ", image(read(f)))
+      close(f)
+      f := open(name, "rz") | stop("cannot read ", name)
+      every write("element: ", image(!f))
+      close(f)
+      remove(name)
+      longlast(name)
+      }
+   else {
+      write("reads: ", image(all))
+      every write(("read: " | "element: "), image("abc\0de" | "\0x\0" | "" | "last\0"))
+      write("long last lines: right")
+      }
+end
+
+#
+# Last lines without a newline, some as long as a buffer of the run-time
+# system: read() and the element generator give them all.
+#
+procedure longlast(name)
+   local f, n, bad
+   bad := 0
+   every n := (255 to 259) | (513 to 515) | (65534 to 65537) do {
+      f := open(name, "wz") | stop("cannot write ", name)
+      writes(f, "a\n", repl("x", n))
+      close(f)
+      f := open(name, "rz") | stop("cannot read ", name)
+      if not (read(f) == "a" & *read(f) = n & not read(f)) then bad +:= 1
+      close(f)
+      f := open(name, "rz") | stop("cannot read ", name)
+      if not ([: !f :][2] == repl("x", n)) then bad +:= 1
+      close(f)
+      }
+   remove(name)
+   write("long last lines: ", if bad = 0 then "right" else bad || " wrong")
+end

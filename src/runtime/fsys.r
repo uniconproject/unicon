@@ -2900,7 +2900,7 @@ function{0,1} read(f)
        * Get a pointer to the file and be sure that it is open for reading.
        */
       fp = BlkD(f,File)->fd.fp;
-      status = BlkLoc(f)->File.status;
+      status = LOAD_FLAGS(BlkLoc(f)->File.status);
       if ((status & Fs_Read) == 0) {
          if (status & Fs_Pipe) fail;
          runerr(212, f);
@@ -3087,9 +3087,9 @@ function{0,1} read(f)
             set_syserrortext(errno);
             fail;
             }
-         BlkLoc(f)->File.status &= ~Fs_Writing;
+         UNSET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Writing);
          }
-      BlkLoc(f)->File.status |= Fs_Reading;
+      SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Reading);
 
 #ifdef ConsoleWindow
       /*
@@ -3169,38 +3169,12 @@ function{0,1} read(f)
          * Read a line from a compressed file
          */
         if (status & Fs_Compress) {
-
-            /*
-             * At the end of the file, return what has been read of a
-             * last line that filled the buffer exactly, if anything.
-             */
-            if (gzeof((gzFile)fp)) {
-               if (StrLen(s) > 0) { UqMaybeTagRead(s, status); return s; }
-               fail;
+            switch (gz_getline(&f, &s)) {
+               case 0:  fail;
+               case -1: runerr(0);
                }
-            DEC_NARTHREADS;
-            if (gzgets((gzFile)fp,sbuf,MaxReadStr+1) == Z_NULL) {
-               INC_NARTHREADS_CONTROLLED;
-               /*
-                * gzeof() is only true once a read has run into the end
-                * of the file, so after a file's last newline this is
-                * where its end is found.  That is not an error.
-                */
-               if (gzeof((gzFile)fp)) {
-                  if (StrLen(s) > 0) { UqMaybeTagRead(s, status); return s; }
-                  fail;
-                  }
-               runerr(214);
-               }
-            INC_NARTHREADS_CONTROLLED;
-            slen = strlen(sbuf);
-
-            if (slen==MaxReadStr && sbuf[slen-1]!='\n') slen = -2;
-            else if (slen > 0 && sbuf[slen-1] == '\n') {
-               sbuf[slen-1] = '\0';
-               slen--;
-               }
-
+            UqMaybeTagRead(s, status);
+            return s;
             }
 
         else
@@ -3324,7 +3298,7 @@ function{0,1} reads(f,i)
       /*
        * Get a pointer to the file and be sure that it is open for reading.
        */
-      status = BlkD(f,File)->status;
+      status = LOAD_FLAGS(BlkD(f,File)->status);
       if ((status & Fs_Read) == 0)
          runerr(212, f);
 
@@ -3667,16 +3641,16 @@ function{0,1} reads(f,i)
         if (!(status & Fs_Unbuf) &&
             strcmp(StrLoc(BlkD(f,File)->fname), "pipe") != 0) {
             status |= Fs_Buff;
-            BlkLoc(f)->File.status = status;
+            SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Buff);
         }
 #endif                                  /* PosixFns */
 
       fp = BlkD(f,File)->fd.fp;
       if (status & Fs_Writing) {
          fseek(fp, 0L, SEEK_CUR);
-         BlkLoc(f)->File.status &= ~Fs_Writing;
+         UNSET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Writing);
          }
-      BlkLoc(f)->File.status |= Fs_Reading;
+      SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Reading);
 
 #ifdef ConsoleWindow
       /*
@@ -3695,7 +3669,7 @@ function{0,1} reads(f,i)
       /*
        *  If reading a directory, return up to i bytes of next entry.
        */
-      if ((BlkD(f,File)->status & Fs_Directory) != 0) {
+      if ((status & Fs_Directory) != 0) {
          char *sptr;
          struct dirent *de;
          if (i < 0) {
@@ -3843,36 +3817,53 @@ function{0,1} reads(f,i)
       if (ReadWaitClosed(f, 0))
          runerr(212, f);
 
-      /*
-       * For now, assume we can read the full number of bytes.
-       */
-      Protect(StrLoc(s) = alcstr(NULL, i), runerr(0));
-      SetStrLen(s, 0);
-
 #if HAVE_LIBZ
       /*
-       * Read characters from a compressed file
+       * Read characters from a compressed file.  This thread stays counted
+       * in, as the bytes go straight into the string region.
        */
       if (status & Fs_Compress) {
-         if (gzeof((gzFile)fp)) {
-            fail;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         slen = 0;
+         StrLoc(s) = alcstr(NULL, i);
+         if (StrLoc(s) != NULL && !gzeof((gzFile)fp)) {
+            int ern;
+            slen = gzread((gzFile) fp, StrLoc(s), i);
+            /*
+             * An unexpected end can show while there is data left to
+             * return, and zlib 1.3.2 forgets it at the next call.
+             */
+            gzerror((gzFile)fp, &ern);
+            if (ern == Z_BUF_ERROR)
+               SET_FLAG_ATOMIC(BlkD(f,File)->status, Fs_CutOff);
             }
-         DEC_NARTHREADS;
-         slen = gzread((gzFile) fp, StrLoc(s), i);
-         INC_NARTHREADS_CONTROLLED;
-         if (slen == 0) {
-            if (gzeof((gzFile)fp)) fail;
-            /* an underlying read error, but gzread() returned 0? */
-            set_gzerrortext((gzFile) fp);
-            fail;
+         if (StrLoc(s) != NULL && slen <= 0) {
+            if (gzeof((gzFile)fp))
+               set_gzeoferrortext((gzFile)fp,
+                              LOAD_FLAGS(BlkD(f,File)->status) & Fs_CutOff);
+            else
+               set_gzerrortext((gzFile)fp);
             }
-         else if (slen < 0)
-            runerr(214);
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (StrLoc(s) == NULL)
+            runerr(0);
+         if (slen <= 0)
+            fail;
          SetStrLen(s, slen);
          UqMaybeTagRead(s, status);
          return s;
          }
 #endif                                  /* HAVE_LIBZ */
+
+      /*
+       * For now, assume we can read the full number of bytes.
+       */
+      Protect(StrLoc(s) = alcstr(NULL, i), runerr(0));
+      SetStrLen(s, 0);
 
 #ifdef Graphics
       pollctr >>= 1;

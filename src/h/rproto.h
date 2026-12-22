@@ -98,6 +98,8 @@ void             set_errortext  (int i);
 void             set_syserrortext(int ern);
 #if HAVE_LIBZ
 void             set_gzerrortext(gzFile f);
+void             set_gzeoferrortext(gzFile f, word cutoff);
+int              gz_getline(dptr fdp, dptr d);
 #endif                                  /* HAVE_LIBZ */
 
 struct b_cons   *alccons        (union block *);

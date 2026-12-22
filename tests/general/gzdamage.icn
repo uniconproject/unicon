@@ -1,0 +1,59 @@
+#
+# gzdamage.icn - reading a damaged file opened with "z".
+#
+# As with other file errors, reading fails and &errortext says why, for
+# read(), reads() and the element generator.  A file whose compressed
+# data was cut off is damaged too; one read to its end is not.  A build
+# without compression says what the others say.
+#
+
+procedure main()
+   local name, f, s, how
+
+   name := "gzdamage.gz"
+   if not (&features == "libz file compression") then {
+      every how := "whole" | "changed" | "cut off" do
+         every write(how, ", ", image(read | reads | element), ": ",
+            case how of {
+               "whole":   "ends"
+               "changed": "a data check fails"
+               "cut off": "an unexpected end"
+               })
+      return
+      }
+   f := open(name, "wz") | stop("cannot write ", name)
+   every write(f, "line ", 1 to 3000)
+   close(f)
+   f := open(name, "ru") | stop("cannot read ", name)
+   s := reads(f, 1000000)
+   close(f)
+
+   every how := "whole" | "changed" | "cut off" do {
+      f := open(name, "wu") | stop("cannot write ", name)
+      writes(f, case how of {
+         "whole":   s
+         "changed": s[1:-8] || map(s[-8], &cset, &cset[129:0] || &cset[1:129]) ||
+                    s[-7:0]             # in the check of the data
+         "cut off": s[1:*s / 2]
+         })
+      close(f)
+      every try(how, name, read | reads | element)
+      }
+   remove(name)
+end
+
+procedure element(f)
+   every !f
+end
+
+procedure try(how, name, p)
+   local f, text
+   f := open(name, "rz") | stop("cannot read ", name)
+   &errno := 0
+   while p(f, 100)
+   text := &errortext
+   write(how, ", ", image(p), ": ", if &errno = 0 then "ends" else
+      if find("data check", text) then "a data check fails" else
+      if find("unexpected end", text) then "an unexpected end" else text)
+   close(f)
+end

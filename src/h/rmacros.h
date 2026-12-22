@@ -108,6 +108,7 @@
 
 /* defined without zlib too: open() reads a "z" mode letter before it fails */
    #define Fs_Compress  010000000       /* reading/writing compressed file */
+   #define Fs_CutOff    04000000000     /* its data ends too soon */
 
 #ifdef HAVE_VOICE
    #define Fs_Voice     020000000               /* voice/audio connection */

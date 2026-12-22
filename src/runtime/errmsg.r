@@ -199,6 +199,99 @@ void set_gzerrortext(gzFile f)
       SetStrLen(k_errortext, slen);
       }
 }
+
+/*
+ * As set_gzerrortext(), if f is at an end where its data was cut off,
+ * which cutoff says when an earlier read saw it.
+ */
+void set_gzeoferrortext(gzFile f, word cutoff)
+{
+   int ern;
+   if (gzeof(f)) {
+      gzerror(f, &ern);
+      if (ern < 0)
+         set_gzerrortext(f);
+      else if (cutoff) {
+         CURTSTATE();
+         IntVal(amperErrno) = 214;
+         k_errornumber = 0;
+         have_errval = 0;
+         StrLoc(k_errortext) = "unexpected end of file";
+         SetStrLen(k_errortext, strlen(StrLoc(k_errortext)));
+         }
+      }
+}
+
+/*
+ * gz_getline() - read a line of the compressed file *fdp into *d, without
+ * its newline.  Returns 1, or 0 at the end of the file or for an error,
+ * with &errortext set if there is one, or -1 if there is no room for the
+ * line.  The file is locked for the whole line, so that threads that read
+ * it get whole lines.
+ */
+int gz_getline(dptr fdp, dptr d)
+{
+   gzFile f = (gzFile)BlkD(*fdp, File)->fd.fp;
+   char local[MaxReadStr], *buf = local, *p;
+   long n = 0, size = sizeof(local), start, end;
+   int rc = 1;
+#ifdef Concurrent
+   word mtx = BlkD(*fdp, File)->mutexid;
+
+   MUTEX_LOCKID_CONTROLLED(mtx);
+#endif                                  /* Concurrent */
+   DEC_NARTHREADS;
+   while (!gzeof(f)) {
+      start = (long)gztell(f);
+      if (gzgets(f, buf + n, (int)(size - n)) == Z_NULL)
+         break;
+      /*
+       * The length is what the position moved by: a line may hold zero
+       * bytes, which strlen() would stop at.
+       */
+      end = (long)gztell(f);
+      n += (start >= 0 && end >= start) ? end - start : (long)strlen(buf + n);
+      if (n == 0 || buf[n - 1] == '\n' || n < size - 1)
+         break;
+      if (size > MaxInt / 2 ||
+          (p = (buf == local) ? malloc(size * 2) : realloc(buf, size * 2)) == NULL) {
+         rc = -1;
+         break;
+         }
+      if (buf == local)
+         memcpy(p, buf, n);
+      buf = p;
+      size *= 2;
+      }
+   INC_NARTHREADS_CONTROLLED;
+   if (n == 0) {
+      /*
+       * gzeof() is only true once a read has run into the end of the
+       * file, so after a file's last newline this is where its end is
+       * found.  That is not an error.
+       */
+      rc = 0;
+      if (gzeof(f))
+         set_gzeoferrortext(f,
+                            LOAD_FLAGS(BlkD(*fdp, File)->status) & Fs_CutOff);
+      else
+         set_gzerrortext(f);
+      }
+#ifdef Concurrent
+   MUTEX_UNLOCKID(mtx);
+#endif                                  /* Concurrent */
+   if (rc == 1) {
+      if (buf[n - 1] == '\n')
+         n--;
+      if ((p = alcstr(buf, n)) == NULL)
+         rc = -1;
+      else
+         MakeStr(p, n, d);
+      }
+   if (buf != local)
+      free(buf);
+   return rc;
+}
 #endif                                  /* HAVE_LIBZ */
 
 #if COMPILER

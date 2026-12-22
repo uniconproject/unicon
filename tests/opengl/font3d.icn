@@ -100,6 +100,17 @@ procedure main()
    Refresh(w)
    expect("own font redrawn", lit(w, 136, 94, 60, 54), 450, 800)
 
+   # with no size named, it is the one of 2D text
+   k := &null
+   every style := "sans,14,pixmap" | "sans,pixmap" do {
+      erase(w)
+      Font(w, style)
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      n := lit(w, 0, 0, 320, 240)
+      /k := n
+      expect(style, n, if k < 20 then 20 else k, k)
+      }
+
    write("3D text drawn")
 end
 

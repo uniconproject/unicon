@@ -288,6 +288,18 @@ function{1} Clone(argv[argc])
       if (child_window)
                my_wmap(w2);
 
+#ifdef Graphics3D
+      /* lights belong to the OpenGL context, which there is only now */
+      if (child_window == CHILD_WIN3D)
+         for (n = warg; n < argc; n++)
+            if (is:string(argv[n]) && StrLen(argv[n]) > 5 &&
+                strncmp(StrLoc(argv[n]), "light", 5) == 0) {
+               sbuf2 = nulldesc;
+               (void) wattrib(w2, StrLoc(argv[n]), StrLen(argv[n]), &sbuf2,
+                              answer, sizeof answer);
+               }
+#endif                                  /* Graphics3D */
+
       Protect(BlkLoc(result) =
               (union block *)alcfile((FILE *)w2, Fs_Window|Fs_Read|Fs_Write
 #ifdef Graphics3D

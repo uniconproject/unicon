@@ -2325,11 +2325,11 @@ matter to programs.
   ``normode``, ``Normals()``, the font, ``overlay`` and ``layer``.
 - **A redraw starts from the attributes that the display list
   began with**, not from those that the last redraw ended with.
-- **DrawString()**, **DrawLine()**, **DrawPoint()**,
-  **DrawPolygon()** and **DrawSegment()** with ``buffer=on`` leave
-  it to ``Refresh()`` to show the frame, as the other drawing
-  functions do; earlier releases showed it at each of these
-  calls. ``DrawString()`` with 3 arguments and no string is
+- **EraseArea()**, **DrawString()**, **DrawLine()**,
+  **DrawPoint()**, **DrawPolygon()** and **DrawSegment()** with
+  ``buffer=on`` leave it to ``Refresh()`` to show the frame, as the
+  other drawing functions do; earlier releases showed it at each of
+  these calls. ``DrawString()`` with 3 arguments and no string is
   run-time error 103.
 - **IdentityMatrix()** undoes the changes to the current matrix
   since the redraw, or the copy of the section, began.

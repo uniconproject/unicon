@@ -1393,6 +1393,9 @@ static SDL_FunctionPointer glproc(const char *core)
 static void glattributes(void)
 {
    SDL_GL_ResetAttributes();
+   /* SDL 3.4.2 asks for an sRGB framebuffer unless told not to, and
+      finds no visual where the X server has none */
+   SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
                        SDL_GL_CONTEXT_PROFILE_CORE);
    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,

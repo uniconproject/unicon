@@ -891,7 +891,7 @@ int checkOpenConsole( FILE *w, char *s );
       int getmaterials(wbp w, char* buf);
       void gldisplaypal(wbp w, struct palentry *e);
       void getmeshmode(wbp w, char *answer);
-      int gettexcoords(wbp w, char *buf);
+      char *gettexcoords(wbp w);
       void gettexmode(wbp w, char *abuf, dptr answer);
       int gettexture(wbp w, dptr dp);
       int imagestr(wbp w, char* str);

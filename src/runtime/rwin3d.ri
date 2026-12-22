@@ -347,21 +347,36 @@ void getatexcoord(double d, char *b)
    else sprintf(b,"%.3f",d);
 }
 
-/* get the user specified texture coordinates */
-int gettexcoords(wbp w, char *buf)
+/*
+ * get the user specified texture coordinates, in a string of its own that
+ * the caller frees, or NULL if there is no memory for it
+ */
+char *gettexcoords(wbp w)
 {
-   char *s = buf;
-   int i;
    wcp wc = w->context;
-   getatexcoord(wc->texcoords->a[0], s);
+   size_t size = 64, used = 0;
+   char *s = malloc(size), *t, one[400];        /* any real as %.3f */
+   int i;
 
-   s += strlen(s);
-   for (i = 1; i < wc->numtexcoords; i++) {
-      *s++ = ',';
-      getatexcoord(wc->texcoords->a[i], s);
-      s += strlen(s);
-     }
-   return Succeeded;
+   if (s == NULL)
+      return NULL;
+   s[0] = '\0';
+   for (i = 0; wc->texcoords != NULL && i < wc->numtexcoords; i++) {
+      getatexcoord(wc->texcoords->a[i], one);
+      if (used + strlen(one) + 2 > size) {
+         size = 2 * size + strlen(one);
+         if ((t = realloc(s, size)) == NULL) {
+            free(s);
+            return NULL;
+            }
+         s = t;
+         }
+      if (i > 0)
+         s[used++] = ',';
+      strcpy(s + used, one);
+      used += strlen(one);
+      }
+   return s;
 }
 
 int gettexture(wbp w, dptr dp)
@@ -500,11 +515,11 @@ int section_length(wbp w)
       used--;
       if (k<0) k=bp->nslots-1;
 
-      if (used<=0) {
+      if (used<=0 && i + 1 < elements) {
          bp = (struct b_lelem *) bp->listprev;
          used = bp->nused;
          k = bp->first + used-1;
-         if (k>=bp->nslots) k=k-bp->nslots-1;
+         if (k>=bp->nslots) k = k - bp->nslots;
       }
       if (is:record(flist)) {
          rp = BlkD(flist, Record);
@@ -1035,6 +1050,8 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
    int nfields, draw_code;
    tended struct descrip d;
    tended struct b_record *rp;
+   tended char *name = str;             /* the collector may move it */
+   struct b_file *fb;
    static dptr constr;
    int wt_index;
    int ttype;
@@ -1060,17 +1077,17 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
         return Failed;
       MakeInt(draw_code, &(rp->fields[1]));
 
-     Protect(BlkLoc(rp->fields[3]) =
-            (union block *)alcfile((FILE *)w, Fs_Window|Fs_Read|Fs_Write
+     Protect(fb = alcfile((FILE *)w, Fs_Window|Fs_Read|Fs_Write
                       | (w->context->is_3D?Fs_Window3D:0)
                       , &emptystr), return Failed);
 
+     BlkLoc(rp->fields[3]) = (union block *)fb;
      rp->fields[3].dword = D_File;
      }
    else
       rp = BlkD(*f, Record);
 
-   s=str;
+   s = name;
    while(isspace(*s)) s++;
    while(isdigit(*s)) s++;
    while(isspace(*s)) s++;
@@ -1080,7 +1097,7 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
       ttype = 1;
       }
 
-   wt_index = lookup_texture_byname(w, str, len, ttype, curtex);
+   wt_index = lookup_texture_byname(w, name, len, ttype, curtex);
    if (wt_index == Failed) return Failed;
 
    /*

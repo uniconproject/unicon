@@ -104,6 +104,9 @@ FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
 {
    FILE *f;
    wbp  w;
+   struct descrip answer;
+   char abuf[MaxCvtLen];
+   int i;
 
 #ifdef XWindows
    /*
@@ -142,6 +145,13 @@ FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
 
    /* initialize opengl state*/
    if (init_3dcanvas(w) == Failed) return NULL;
+
+   /* lights belong to the OpenGL context, which there is only now */
+   for (i = 0; i < n; i++)
+      if (is:string(attr[i]) && StrLen(attr[i]) > 5 &&
+          strncmp(StrLoc(attr[i]), "light", 5) == 0)
+         (void) wattrib(w, StrLoc(attr[i]), StrLen(attr[i]), &answer, abuf,
+                        sizeof(abuf));
 
    return f;
 }
@@ -278,6 +288,7 @@ void free_3d_context(wsp ws)
 int make_enough_texture_space(wdp wd)
 {
    GLuint *texName;
+   struct _wtexture *stex;
    int i, newmax;
    if (wd->ntextures >= wd->maxstex) {
       SUSPEND_THREADS();
@@ -298,12 +309,13 @@ int make_enough_texture_space(wdp wd)
          /*
           * Expand the texture storage and copy the new OpenGL names into place
           */
-         wd->stex = realloc(wd->stex, sizeof(struct _wtexture) * newmax);
-         if (wd->stex == NULL) {
+         stex = realloc(wd->stex, sizeof(struct _wtexture) * newmax);
+         if (stex == NULL) {
            RESUME_THREADS();
            free(texName);
            return Failed;
            }
+         wd->stex = stex;
          for (i=wd->maxstex; i<newmax; i++)
             wd->stex[i].texName = texName[i-wd->maxstex];
 
@@ -560,7 +572,7 @@ int c_realarray(struct b_list *hp, int m, int n, double *a)
          i = bp->first;
          }
       else {
-         if (i++ >= bp->nslots) i = 0;
+         if (++i >= bp->nslots) i = 0;
          used--;
          }
       }
@@ -1757,7 +1769,7 @@ int setlinewidth3D(wbp w, LONG linewid)
  * (ambient, diffuse, specular, emission, and shininess),
  * parse the string and set material properties.
  */
-int setmaterials(wbp w, char* s)
+int setmaterials(wbp w, char* str)
 {
    int k, j, i = 0;
    long rd, gr, bl, al;
@@ -1765,6 +1777,7 @@ int setmaterials(wbp w, char* s)
    GLfloat color[4];
    char sbuf1[MaxCvtLen];
    char sbuf2[MaxCvtLen];
+   tended char *s = str;                /* the collector may move it */
    tended struct descrip f;
    struct descrip material, r, b, g, a;
 
@@ -1782,6 +1795,7 @@ int setmaterials(wbp w, char* s)
       */
       while(isspace(s[i])) i++;
       while(s[i] && isalpha(s[i])) {
+         if (k >= MaxCvtLen - 1) return Failed;
          sbuf1[k] = s[i];
          i++; k++;
          }
@@ -1792,6 +1806,7 @@ int setmaterials(wbp w, char* s)
          while(isspace(s[i])) i++;
          if(s[i] == '\0') return Failed;
          while(s[i] != '\0' && s[i] != ';') {
+            if (j >= MaxCvtLen - 1) return Failed;
             sbuf2[j] = s[i];
             i++; j++;
             }
@@ -1812,6 +1827,7 @@ int setmaterials(wbp w, char* s)
          while(isspace(s[i])) i++;
          if(s[i] == '\0') return Failed;
          while(s[i] != '\0' && s[i] != ';') {
+            if (j >= MaxCvtLen - 1) return Failed;
             sbuf2[j] = s[i];
             i++; j++;
             }
@@ -1835,6 +1851,7 @@ int setmaterials(wbp w, char* s)
          while(isspace(s[i])) i++;
          if(s[i] == '\0') return Failed;
          while(s[i] != '\0' && s[i] != ';') {
+            if (j >= MaxCvtLen - 1) return Failed;
             sbuf2[j] = s[i];
             i++; j++;
             }
@@ -1858,6 +1875,7 @@ int setmaterials(wbp w, char* s)
          while(isspace(s[i])) i++;
          if(s[i] == '\0') return Failed;
          while(s[i] != '\0' && s[i] != ';') {
+            if (j >= MaxCvtLen - 1) return Failed;
             sbuf2[j] = s[i];
             i++; j++;
             }
@@ -1877,6 +1895,7 @@ int setmaterials(wbp w, char* s)
          while(isspace(s[i])) i++;
          if(s[i] == '\0') return Failed;
          while(s[i] != '\0' && s[i] != ';') {
+            if (j >= MaxCvtLen - 1) return Failed;
             sbuf2[j] = s[i];
             i++; j++;
             }
@@ -3901,7 +3920,8 @@ int lookup_texture_byname(wbp w, char *name, int len, int ttype, int curtex)
       /*
        * need a new texture name, make room for it if necessary
        */
-      if (!make_enough_texture_space(wc->display)) return Failed ;
+      if (make_enough_texture_space(wc->display) != Succeeded)
+         return Failed;
       wc->curtexture = wc->display->ntextures;
       }
    else /* replace the curtex */
@@ -4357,6 +4377,8 @@ void mkfont3d(wbp w, char *s)
    char *stdfam = NULL;
 
    if (parsefont(s, family, &flags, &size, &tp)) {
+      if (size < 0)
+         size = DEFAULTFONTSIZE;       /* as for 2D text */
       /*
        * This is a legal Unicon font spec.
        * Check first for special "standard" family names.

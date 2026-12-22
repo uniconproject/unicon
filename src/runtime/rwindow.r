@@ -4858,8 +4858,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          if (wc->autogen)
             MakeStr(abuf, 4, answer);
          else {
-            gettexcoords(w, abuf);
-            MakeStr(strdup(abuf), strlen(abuf), answer);
+            char *s = gettexcoords(w);
+            if (s == NULL)
+               return Failed;
+            MakeStr(s, strlen(s), answer);
             }
          break;
       case A_SLICES:

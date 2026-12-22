@@ -57,13 +57,35 @@ procedure main()
    Eye(w, 2, 0, 0, 2, 0, -5)
    result("point stays in the scene", create at(w, 40, 60) > at(w, 120, 60))
    Eye(w, 0, 0, 0, 0, 0, -1)
+
+   # a light from the left stays on the left of the scene, where position
+   # stays on the left of the eye
+   EraseArea(w)
+   Fg(w, "diffuse white; ambient black")
+   DrawSphere(w, 0, 0, -5, 1)
+   every s := "position" | "from" do {
+      WAttrib(w, "light0=" || s || " -1,0,0")
+      Eye(w, 0, 0, 0, 0, 0, -1)
+      result(s || ", from the front", create at(w, 65, 60) > at(w, 95, 60))
+      Eye(w, 0, 0, -10, 0, 0, -5)
+      result(s || ", from behind", create
+         if s == "from" then at(w, 65, 60) < at(w, 95, 60)
+         else at(w, 65, 60) > at(w, 95, 60))
+      }
+   result("from read", create WAttrib(w, "light0") ? ="from -1.00,0.00,0.00; amb")
+   PushMatrix(w)
+   Rotate(w, 180, 0, 1, 0)
+   WAttrib(w, "light0=from -1,0,0")
+   PopMatrix(w)
+   result("from, turned", create at(w, 65, 60) > at(w, 95, 60))
+   Eye(w, 0, 0, 0, 0, 0, -1)
    WAttrib(w, "light0=position 0,0,1")
 
    # what is refused
    every s := "cutoff 0" | "cutoff 91" | "cutoff x" | "attenuation -1,0,0" |
               "attenuation 0,0,0" | "attenuation 1,0" | "point 1,2" |
               "point 1,2,3,4" | "spot x,0,0" | "point nan,0,0" |
-              "attenuation inf,0,0" | "beam 1" do
+              "attenuation inf,0,0" | "beam 1" | "from 0,0,0" | "from 1,2" do
       write(image(s), if WAttrib(w, "light0=" || s) then " taken"
                       else " refused")
 end

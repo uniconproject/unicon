@@ -1401,8 +1401,9 @@ int determinematerial(wbp w, char *temp, C_integer r, C_integer g, C_integer b, 
 
 /*
  * returns the current value of the specified light, in a buffer of size
- * bytes.  A point light gives "point" in place of "position", and its
- * spot and attenuation when they are set.
+ * bytes.  A point light gives "point" in place of "position", a light with
+ * a direction in the scene "from", and the spot and attenuation come when
+ * they are set.
  */
 int getlight(wbp w, int light, char* buf, int size)
 {
@@ -1417,7 +1418,8 @@ int getlight(wbp w, int light, char* buf, int size)
    linearcolor(w, spec);
 
    n = snprintf(buf, size, "%s %.2f,%.2f,%.2f",
-                (pos[3] != 0.0) ? "point" : "position", pos[0], pos[1], pos[2]);
+                (pos[3] < 0.0) ? "from" : (pos[3] > 0.0) ? "point" : "position",
+                pos[0], pos[1], pos[2]);
    if (n < size && (shape[0] != 0.0 || shape[1] != 0.0 || shape[2] != 0.0))
       n += snprintf(buf + n, size - n, "; spot %.2f,%.2f,%.2f; cutoff %.2f",
                     shape[0], shape[1], shape[2], shape[3]);
@@ -1752,7 +1754,7 @@ static int lightnumbers(char **str, int n, GLfloat *v)
 }
 
 /*
- * set the lighting properties (position, point, spot, cutoff,
+ * set the lighting properties (position, from, point, spot, cutoff,
  * attenuation, ambient, diffuse, specular, and "on" or "off") of a light
  */
 int setlight(wbp w, char* s, int light)
@@ -1893,6 +1895,16 @@ int setlight(wbp w, char* s, int light)
          if (!lightnumbers(&s2, 3, color))
             return Failed;
          u3d_light(light - GL_LIGHT0, U3D_POINT, color);
+         }
+
+      /* make it a light from far away, in this direction of the scene */
+      while (isspace(*s2)) s2++;
+      if (!strncmp(s2, "from", 4)) {
+         s2 = s2 + 4;
+         if (!lightnumbers(&s2, 3, color) ||
+             (color[0] == 0.0 && color[1] == 0.0 && color[2] == 0.0))
+            return Failed;
+         u3d_light(light - GL_LIGHT0, U3D_FROM, color);
          }
 
       /* make a point light a spot that points this way; 0,0,0 does not */

@@ -24,6 +24,7 @@
 #define U3D_SPOT      6
 #define U3D_CUTOFF    7
 #define U3D_ATTENUATION 8
+#define U3D_FROM      9
 
 #define U3D_MAXLIGHTS    8
 #define U3D_MAXGRID    512              /* slices or rings of one shape */
@@ -75,6 +76,7 @@ struct u3d_light {
    float at[4];                         /* a point light's position and */
    float dir[3];                        /* its spot's direction, in the
                                            scene: w is 0 for a direction */
+   int from;                            /* a direction, at, in the scene */
    };
 
 /*
@@ -797,13 +799,13 @@ void u3d_lighton(int n, int on)
 }
 
 /*
- * A light's position is a direction (U3D_POSITION) or a point
+ * A light's position is a direction (U3D_POSITION or U3D_FROM) or a point
  * (U3D_POINT), and a spot's is a direction.  All are transformed by the
- * modelview matrix in effect when they are set.  A direction is then in
- * eye coordinates, as in OpenGL, and stays there.  A point and a spot's
- * direction are in the scene: each redraw places them as seen from the
- * eye (u3d_placelights()).  A spot is a point light that shines only
- * within cutoff degrees of its direction.
+ * modelview matrix in effect when they are set.  U3D_POSITION is then in
+ * eye coordinates, as in OpenGL, and stays there.  The others are in the
+ * scene: each redraw places them as seen from the eye (u3d_placelights()).
+ * A spot is a point light that shines only within cutoff degrees of its
+ * direction.
  */
 void u3d_light(int n, int what, float *v)
 {
@@ -821,12 +823,21 @@ void u3d_light(int n, int what, float *v)
             l->pos[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2];
          l->pos[3] = 0.0;
          l->at[3] = 0.0;
+         l->from = 0;
+         break;
+      case U3D_FROM:
+         for (i = 0; i < 3; i++)
+            l->at[i] = l->pos[i] = m[i] * v[0] + m[4 + i] * v[1] +
+                                   m[8 + i] * v[2];
+         l->at[3] = l->pos[3] = 0.0;
+         l->from = 1;
          break;
       case U3D_POINT:
          for (i = 0; i < 3; i++)
             l->at[i] = l->pos[i] = m[i] * v[0] + m[4 + i] * v[1] +
                                    m[8 + i] * v[2] + m[12 + i];
          l->at[3] = l->pos[3] = 1.0;
+         l->from = 0;
          break;
       case U3D_SPOT:
          for (i = 0; i < 3; i++)
@@ -847,8 +858,8 @@ void u3d_light(int n, int what, float *v)
 }
 
 /*
- * u3d_placelights(view) - place the point lights and spots of the scene
- * as seen from the eye, whose view matrix is view.
+ * u3d_placelights(view) - place the lights that are in the scene as seen
+ * from the eye, whose view matrix is view.
  */
 static void u3d_placelights(double *view)
 {
@@ -857,11 +868,11 @@ static void u3d_placelights(double *view)
 
    for (n = 0; n < U3D_MAXLIGHTS; n++) {
       l = &u3d_cur->light[n];
-      if (l->pos[3] == 0.0)
+      if (l->pos[3] == 0.0 && !l->from)
          continue;
       for (i = 0; i < 3; i++) {
          l->pos[i] = view[i] * l->at[0] + view[4 + i] * l->at[1] +
-                     view[8 + i] * l->at[2] + view[12 + i];
+                     view[8 + i] * l->at[2] + view[12 + i] * l->at[3];
          l->spot[i] = view[i] * l->dir[0] + view[4 + i] * l->dir[1] +
                       view[8 + i] * l->dir[2];
          }
@@ -870,7 +881,8 @@ static void u3d_placelights(double *view)
 }
 
 /*
- * u3d_getlight() - the properties of light n.  shape gets the spot's
+ * u3d_getlight() - the properties of light n.  pos[3] is 1 for a point, 0
+ * for a direction and -1 for one in the scene (U3D_FROM).  shape gets the spot's
  * direction, its cutoff and the three factors of attenuation.
  */
 void u3d_getlight(int n, float *pos, float *amb, float *diff, float *spec,
@@ -880,7 +892,10 @@ void u3d_getlight(int n, float *pos, float *amb, float *diff, float *spec,
    if (u3d_cur == NULL || n < 0 || n >= U3D_MAXLIGHTS)
       return;
    l = &u3d_cur->light[n];
-   memcpy(pos, (l->pos[3] != 0.0) ? l->at : l->pos, 4 * sizeof(float));
+   memcpy(pos, (l->pos[3] != 0.0 || l->from) ? l->at : l->pos,
+          4 * sizeof(float));
+   if (l->from)
+      pos[3] = -1.0;
    memcpy(amb, l->color[U3D_AMBIENT], 4 * sizeof(float));
    memcpy(diff, l->color[U3D_DIFFUSE], 4 * sizeof(float));
    memcpy(spec, l->color[U3D_SPECULAR], 4 * sizeof(float));

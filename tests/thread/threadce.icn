@@ -1,0 +1,53 @@
+#
+# threadce.icn -- a co-expression created and activated in a thread runs
+#  on the C stack in its own block.  That block may be placed just below
+#  the stack of the thread that activates it, for example once an earlier
+#  thread has exited.  The thread's stack check must not mistake it for
+#  that stack running out (run-time error 308).  Real unbounded recursion
+#  in such a co-expression must still end in run-time error 301 or 308.
+#
+
+procedure bang(x)
+   return x || "!"
+end
+
+procedure handle(x)
+   local e
+   e := create bang(x)
+   @e @>>
+end
+
+procedure viagen(n)
+   local x
+   if n = 0 then return 0
+   every x := !"a" do return 1 + viagen(n-1)
+end
+
+procedure report()
+   local p, line, r
+   p := open(&progname || " overflow 2>&1", "p") |
+      stop("cannot run ", &progname)
+   while line := read(p) do
+      if /r & find("Run-time error" | "no overflow", line) then r := line
+   close(p)
+   if \r == ("Run-time error 301" | "Run-time error 308") then
+      return "Run-time error 301 or 308"
+   return \r | "no run-time error reported"
+end
+
+procedure main(args)
+   local i, T, sep
+   if args[1] == "overflow" then {
+      wait(thread @create viagen(-1))
+      return write("no overflow")
+      }
+   every i := 1 to 8 do {
+      T := thread handle(i)
+      writes(\sep | "", <<@T)
+      sep := " "
+      delay(20)
+      }
+   write()
+   setenv("COEXPSIZE", "2000000")
+   write("overflow: ", report())
+end

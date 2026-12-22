@@ -1628,7 +1628,7 @@ function{0,1} wait(pid, options)
      abstract { return coexpr }
      body {
         struct b_coexpr *cp;
-        if (IS_TS_THREAD(BlkLoc(pid)->Coexpr.status)) {
+        if (IS_TS_THREAD(LOAD_FLAGS(BlkLoc(pid)->Coexpr.status))) {
            word mtx;
            /*
             * Claim the join: a thread can be joined only once, so of

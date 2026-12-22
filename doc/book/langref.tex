@@ -4235,6 +4235,18 @@ string \texttt{s} is not a valid name or recognized decimal or hex
 encoding of a color.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{Colors}
+\noindent
+{\bf Colors(w, s, ...) : list? } \hfill {\bf set colors of vertices}
+
+\noindent
+\texttt{Colors(w, s1, ..., sn)} gives a color of its own to each vertex of the
+polygons, lines and points drawn from then on in 3D window \texttt{w}, in place
+of the diffuse color. The colors, given as for \texttt{Fg()}, can also be one
+list. A shape with more vertices than there are colors is not drawn.
+\texttt{Colors(w)} turns them off. The display list element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{CopyArea}
 \noindent
 {\bf CopyArea(w1, w2,x:0,y:0,width:0,height:0,x2:0,y2:0) : window } \hfill {\bf copy area}
@@ -4355,6 +4367,35 @@ The display list element is returned.
 lines on the display list for refresh purposes.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{DrawModel}
+\noindent
+{\bf DrawModel(w, x, y, z, s1, s2) : record? } \hfill {\bf draw animated model}
+
+\noindent
+\texttt{DrawModel(w, x, y, z, s1, s2)} draws the model in file \texttt{s1}, a
+DirectX \texttt{.x} text file or a glTF 2.0 file (\texttt{.gltf} or
+\texttt{.glb}), at the point (\texttt{x, y, z}) on 3D window \texttt{w}, in its
+animation \texttt{s2}. The record that is returned has the names and lengths of
+the animations in its field \texttt{animations} and the names of the bones in
+\texttt{bones}. Other fields select the animation and set its frame, speed and
+looping. \texttt{DrawModel()} fails if the file cannot be read or has no such
+animation.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{DrawParticles}
+\noindent
+{\bf DrawParticles(w, x, y, z, s) : record? } \hfill {\bf draw particles}
+
+\noindent
+\texttt{DrawParticles(w, x, y, z, s)} puts a source of particles at the point
+(\texttt{x, y, z}) on 3D window \texttt{w}. The kind \texttt{s} is
+\texttt{"smoke"}, \texttt{"flame"}, \texttt{"spark"}, \texttt{"dust"},
+\texttt{"steam"}, \texttt{"rain"} or \texttt{"snow"}. The fields of the record
+that is returned set the rate, the life, the size, the speed, the direction and
+the color of the particles; those that are null have the values of the kind.
+The particles move whenever the window is redrawn.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{DrawPoint}
 \noindent
 {\bf DrawPoint(w, x1, y1, ...) : window [list] } \hfill {\bf draw point}
@@ -4386,6 +4427,18 @@ purposes.
 Arguments \texttt{width} and \texttt{height} define the perceived size
 of the rectangle; the actual rectangle drawn is \texttt{width+1} pixels
 wide and \texttt{height+1} pixels high.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{DrawSection}
+\noindent
+{\bf DrawSection(w, x, y, z, R) : record } \hfill {\bf draw a copy of a section}
+
+\noindent
+\texttt{DrawSection(w, x, y, z, R)} draws a copy of section \texttt{R}, a record
+that \texttt{WSection()} returned, moved by (\texttt{x, y, z}) on 3D window
+\texttt{w}. The copy follows the section when that changes. Setting the field
+\texttt{skip} of the section to 1 hides the section itself and leaves its
+copies. The display list element is returned.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{DrawSegment}
@@ -4452,6 +4505,20 @@ the region cleared extends from \texttt{x} to the right side of the
 window. If \texttt{height} is 0, the region erased extends from
 \texttt{y} to the bottom of the window. In 3D, \texttt{EraseArea(W)}
 clears the contents of the entire window.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Effect}
+\noindent
+{\bf Effect(w, s, r, color, T) : record? } \hfill {\bf add an effect to the frame}
+
+\noindent
+\texttt{Effect(w, s, r, color, T)} adds a pass over the whole frame of 3D window
+\texttt{w} after the scene is drawn. The kind \texttt{s} is \texttt{"bloom"},
+\texttt{"outline"}, \texttt{"blur"}, \texttt{"grade"} or
+\texttt{"vignette"}, and \texttt{r} is its strength. The kind can also be the
+source of an OpenGL shader, whose settings are in table \texttt{T}. Several
+effects are applied in order; \texttt{Effect(w)} takes them away. The display
+list element is returned.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Event}
@@ -4529,6 +4596,17 @@ refresh purposes.
 
 \noindent
 \texttt{FillRectangle(w,x,y,width,height,...)} draws filled rectangles.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Fog}
+\noindent
+{\bf Fog(w, color, r1, r2) : record? } \hfill {\bf fade into the distance}
+
+\noindent
+\texttt{Fog(w, color, r1, r2)} fades what is drawn from then on in 3D window
+\texttt{w} into \texttt{color}, from distance \texttt{r1}, where it begins, to
+\texttt{r2}, where nothing else is seen. \texttt{Fog(w)} turns fog off. The
+display list element is returned.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Font}
@@ -4840,6 +4918,42 @@ on 3D window \texttt{w} by angle \texttt{a} degrees, in the direction
 \texttt{Scale(w, x, y, z,{\dots})} scales subsequent objects drawn on 3D
 window \texttt{w} according to the given coordinates. The display list
 element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Shading}
+\noindent
+{\bf Shading(w, s, r, color, T) : record? } \hfill {\bf set the look of surfaces}
+
+\noindent
+\texttt{Shading(w, s, r, color, T)} draws what follows in 3D window \texttt{w}
+with the look \texttt{s}: \texttt{"default"}, \texttt{"flat"},
+\texttt{"toon"} or \texttt{"rim"}, whose strength is \texttt{r}. The look can also
+be the source of an OpenGL shader, whose settings are in table \texttt{T}. A
+shader that does not compile is run-time error 205, with the message of the
+compiler in \texttt{\&errortext}. The display list element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Shadows}
+\noindent
+{\bf Shadows(w, r1:0.7, r2, i) : record? } \hfill {\bf cast shadows}
+
+\noindent
+\texttt{Shadows(w, r1, r2, i)} lets light \texttt{i} of 3D window \texttt{w}, by
+default the first that can, cast shadows as dark as \texttt{r1} says, from 0 to
+1. With \texttt{r2} only what is within that distance of the point where the
+eye looks casts them. \texttt{i} can be a list of up to four lights. The display list element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Skybox}
+\noindent
+{\bf Skybox(w, s1, s2, s3) : record? } \hfill {\bf draw a sky}
+
+\noindent
+\texttt{Skybox(w, s1, s2, s3)} draws a sky behind all else in 3D window
+\texttt{w}, with color \texttt{s1} overhead, \texttt{s2} at the horizon and
+\texttt{s3} below. With one argument that is the name of an image file or a
+record of \texttt{Texture()}, the picture is drawn all around the scene. The
+display list element is returned.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Texcoord}

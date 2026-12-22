@@ -43,7 +43,6 @@
 ############################################################################
 
 global W, eye, at                       # the window and the camera
-global sunlight                         # the color of the sun
 global caption                          # the four caption strings
 
 $define FPS     30.0
@@ -67,7 +66,7 @@ procedure main(args)
    write("OpenGL ", WAttrib(W, "glversion"))
 
    # The records the tour changes.  Fog starts out too far to see.
-   sunlight := "white"
+   WAttrib(W, "light0=on, ambient dark gray; diffuse white; from -0.5,1,0.6")
    look := Shading(W)
    fog := Fog(W, "dark slate gray", 1000, 2000)
    scene()
@@ -131,15 +130,13 @@ procedure main(args)
                outline := Effect(W, "outline", 1.5)
                say("Effects over the whole frame: outlines",
                    "Effect(W, \"outline\")")
-               # the outlines are shadow enough for the captions
-               caption[1].str := caption[3].str := ""
                }
             7: {
                # dusk: a darker sky and sun, so the fire glows
                sky.top := "midnight blue"; sky.horizon := "dark slate blue"
                sky.bottom := "black"
                fog.color := "dark slate blue"
-               sunlight := "gray"
+               WAttrib(W, "light0=diffuse gray")
                outline.kind := "bloom"; outline.amount := &null
                vignette := Effect(W, "vignette", 0.45)
                snow := DrawParticles(W, 0, 14, -2, "snow")
@@ -248,23 +245,27 @@ procedure scene()
 end
 
 #
-# The captions: two lines, each drawn in black and then in white
-# just in front of it, so they read over any background.  camera()
-# moves them with the eye, so they stay in the lower left corner.
+# The captions: two lines in the lower left corner of the overlay, each
+# drawn in black and then in white over it, so that they read over any
+# background.
 #
 procedure captions()
+   local w, color
    caption := []
-   Font(W, "sans,26,pixmap")
-   Fg(W, "diffuse black")
-   put(caption, DrawString(W, 0, 0, 0, ""))
-   Fg(W, "diffuse white")
-   put(caption, DrawString(W, 0, 0, 0, ""))
-   Font(W, "mono,18,pixmap")
-   Fg(W, "diffuse black")
-   put(caption, DrawString(W, 0, 0, 0, ""))
-   Fg(W, "diffuse light yellow")
-   put(caption, DrawString(W, 0, 0, 0, ""))
+   w := Clone(W, "overlay=on", "font=sans,26")
+   every Fg(w, color := "black" | "white") do
+      put(caption, note(w, 40, HEIGHT - 76, color))
+   Font(w, "mono,18")
+   every Fg(w, color := "black" | "light yellow") do
+      put(caption, note(w, 40, HEIGHT - 40, color))
    say("Unicon 3D, drawn with shaders", "gltour")
+end
+
+# an empty string at x, y, or if it is the black one, 2 pixels off
+procedure note(w, x, y, color)
+   local d
+   d := if color == "black" then 2 else 0
+   return DrawString(w, x + d, y + d, "")
 end
 
 procedure say(title, code)
@@ -278,7 +279,7 @@ end
 #
 procedure camera(t)
    static keys
-   local i, k, a, b, u, f, s, up, d, h, x, y, p, sun
+   local i, k, a, b, u
    initial keys := [
       [0,   0, 7, 26,      0, 1, 0],
       [6,   7, 4, 12,      0, 1, -1],
@@ -305,33 +306,6 @@ procedure camera(t)
    every k := 5 to 7 do put(at, a[k] + u * (b[k] - a[k]))
    Eye(W, eye[1], eye[2], eye[3], at[1], at[2], at[3], 0, 1, 0)
 
-   # The light's position is a direction in eye coordinates, so the
-   # sun is turned with the camera to stay where it is in the world.
-   f := unit([at[1] - eye[1], at[2] - eye[2], at[3] - eye[3]])
-   s := unit(cross(f, [0, 1, 0]))
-   up := cross(s, f)
-   sun := [-0.5, 1, 0.6]
-   WAttrib(W, "light0=on, ambient dark gray; diffuse " || sunlight ||
-           "; position " || dot(s, sun) || "," || dot(up, sun) || "," ||
-           -dot(f, sun))
-
-   # captions half a unit in front of the eye, in the lower left
-   d := 0.5
-   h := d * tan(dtor(FOV / 2))
-   x := -0.92 * h * WIDTH / HEIGHT
-   every i := 1 to 4 do {
-      y := h * (if i <= 2 then -0.72 else -0.86)
-      p := [eye[1] + d * f[1] + x * s[1] + y * up[1],
-            eye[2] + d * f[2] + x * s[2] + y * up[2],
-            eye[3] + d * f[3] + x * s[3] + y * up[3]]
-      if i % 2 = 1 then {               # the black one, 2 pixels down
-         every k := 1 to 3 do            # and right, and a bit behind
-            p[k] +:= 0.002 * f[k] + 2 * (2 * h / HEIGHT) * (s[k] - up[k])
-         }
-      caption[i].x := p[1] / 64
-      caption[i].y := p[2] / 64
-      caption[i].z := p[3] / 64
-      }
 end
 
 #
@@ -342,19 +316,4 @@ procedure now()
    local t
    t := gettimeofday()
    return t.sec * 1000.0 + t.usec / 1000.0
-end
-
-procedure dot(a, b)
-   return a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
-end
-
-procedure cross(a, b)
-   return [a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3],
-           a[1] * b[2] - a[2] * b[1]]
-end
-
-procedure unit(a)
-   local n
-   n := sqrt(dot(a, a))
-   return [a[1] / n, a[2] / n, a[3] / n]
 end

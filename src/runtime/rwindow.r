@@ -4329,6 +4329,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_TEXMODE:
          AttemptAttr(settexmode(w, val));
          break;
+      case A_TEXFILTER:
+         if (!w->context->is_3D) return Failed;
+         AttemptAttr(settexfilter(w, val));
+         break;
       case A_NORMODE:
          AttemptAttr(setnormode(w, val));
          break;
@@ -4847,6 +4851,11 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
         break;
       case A_TEXMODE:
         gettexmode( w, abuf, answer );
+        break;
+      case A_TEXFILTER:
+        if (!wc->is_3D) return Failed;
+        strcpy(abuf, wc->texlinear ? "linear" : "nearest");
+        MakeStr(abuf, strlen(abuf), answer);
         break;
       case A_NORMODE:
          if (!wc->normode){
@@ -5653,6 +5662,7 @@ stringint attribs[] = {
    {"size",             A_SIZE},
    {"slices",           A_SLICES},
    {"texcoord",         A_TEXCOORD},
+   {"texfilter",        A_TEXFILTER},
    {"texmode",          A_TEXMODE},
    {"texture",          A_TEXTURE},
    {"titlebar",         A_TITLEBAR},

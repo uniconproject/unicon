@@ -33,6 +33,18 @@ procedure main(args)
    figs[7].loop := 0                    # falls once and stays down
    figs[6].bones["Head"] := [35, 0, 0, 1]       # the idler looks aside
 
+   # a ball in the hand of the first one, and a hat for the dancer
+   Fg(w, "diffuse yellow; ambient yellow")
+   PushMatrix(w)
+   MultMatrix(w, figs[1], "Palm1_R")
+   DrawSphere(w, 0, 0.6, 0, 0.35)
+   PopMatrix(w)
+   Fg(w, "diffuse red; ambient red")
+   PushMatrix(w)
+   MultMatrix(w, figs[3], "Head")
+   DrawCylinder(w, 0, 1.3, 0, 1.2, 0.7, 0)
+   PopMatrix(w)
+
    if \args[2] then {
       every i := 1 to *figs do
          figs[i].frame := poses[i][2] * figs[i].animations[poses[i][1]]

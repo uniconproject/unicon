@@ -711,6 +711,13 @@ function{} funcname(x,y)
 end
 #enddef
 
+#begdef MissingFunc5(funcname)
+"an unavailable function"
+function{} funcname(v,w,x,y,z)
+   runerr(121)
+end
+#enddef
+
 #begdef MissingFuncV(funcname)
 "an unavailable function"
 function{0} funcname(argv[warg])

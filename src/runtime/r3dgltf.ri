@@ -24,6 +24,9 @@
 #define M3D_GMAXFILE  (1L << 30)        /* longest file read */
 #define M3D_GMAXCOUNT (1 << 24)         /* most elements of an accessor */
 #define M3D_GMAXNUMS  (1 << 25)         /* most numbers of an accessor */
+#define M3D_GMAXREAD  268435456.0       /*    and read from all of them, */
+#define M3D_GMAXAGAIN 4294967296.0      /*    those read before aside */
+#define M3D_GMAXZEROS (1 << 20)         /* most that no buffer holds */
 #define M3D_GMAXNODES (1 << 16)         /* most nodes */
 #define M3D_GMAXVERTS (1 << 24)         /* most vertices of a model */
 #define M3D_GMAXTRIS  (1 << 26)         /* most triangles of a model */
@@ -358,9 +361,11 @@ struct m3d_glist {
 struct m3d_gltf {
    struct m3d_json *v;
    int failed;
+   double numbers, again;               /* read from accessors so far */
+   char *wasread;                       /* those that were */
    char *file;
    struct m3d_glist buffers, views, accessors, nodes, meshes, skins,
-      materials, textures, images, animations, scenes;
+      materials, textures, images, samplers, animations, scenes;
    unsigned char **buf;                 /* the bytes of each buffer */
    double *buflen;
    char *bufmine;                       /* whether the bytes are its own */
@@ -742,7 +747,7 @@ static double *m3d_accessor(struct m3d_gltf *g, int i, int nc, int *count)
    double *out, len, off, x;
    char *type;
    int a, ctype, csize, norm, n, k, c, stride = 0, sparse, sn, iv, vv,
-      itype, isize;
+      itype, isize, buffered;
 
    if (g->failed || i < 0 || i >= g->accessors.n) {
       g->failed = 1;
@@ -757,15 +762,20 @@ static double *m3d_accessor(struct m3d_gltf *g, int i, int nc, int *count)
    csize = m3d_csize(ctype);
    if (g->failed || csize == 0 || type == NULL ||
        (double)n * nc > M3D_GMAXNUMS ||
+       (g->wasread[i] ? (g->again += (double)n * nc) > M3D_GMAXAGAIN :
+                        (g->numbers += (double)n * nc) > M3D_GMAXREAD) ||
        strcmp(type, (nc == 16) ? "MAT4" : (nc <= 4) ? types[nc] : "")) {
       g->failed = 1;
       return NULL;
       }
-   if ((out = calloc((size_t)n * nc + 1, sizeof(double))) == NULL) {
+   g->wasread[i] = 1;
+   buffered = (m3d_jget(g->v, a, "bufferView") >= 0);
+   if ((!buffered && (double)n * nc > M3D_GMAXZEROS) ||
+       (out = calloc((size_t)n * nc + 1, sizeof(double))) == NULL) {
       g->failed = 1;
       return NULL;
       }
-   if (m3d_jget(g->v, a, "bufferView") >= 0) {
+   if (buffered) {
       data = m3d_view(g, m3d_gint(g, a, "bufferView", 0, 2147483647, 0),
                       &len, &stride);
       off = m3d_gint(g, a, "byteOffset", 0, 2147483647, 0);
@@ -895,6 +905,31 @@ static float m3d_srgb(double c)
    return (float)pow(c, 1.0 / 2.2);
 }
 
+/*
+ * m3d_gpicture(g, m, tex, pic, imgat) - pic is the image that the texture
+ * object tex of a material names, with alpha read as pic->alpha says.
+ */
+static void m3d_gpicture(struct m3d_gltf *g, struct m3d_model *m, int tex,
+                         struct m3d_picture *pic, int *imgat)
+{
+   int ti, si, src;
+
+   if (tex < 0 || (ti = m3d_gref(g, tex, "index", &g->textures, 1)) < 0)
+      return;
+   src = m3d_gint(g, ti, "source", 0, g->images.n - 1, -1);
+   si = m3d_gref(g, ti, "sampler", &g->samplers, 0);
+   pic->nearest = (si >= 0 &&
+                   m3d_gint(g, si, "magFilter", 0, 65535, 9729) == 9728);
+   if (src < 0 || g->failed ||
+       (pic->image = m3d_gimage(g, m, src, imgat)) < 0)
+      return;
+   /* the name its texture is known by in a display */
+   if ((pic->name = malloc(strlen(g->file) + 40)) == NULL)
+      g->failed = 1;
+   else
+      sprintf(pic->name, "%s#%d/%d", g->file, src, pic->alpha);
+}
+
 /* a new material, the default one if mo is negative; returns its index */
 static int m3d_gmaterial(struct m3d_gltf *g, struct m3d_parse *p, int mo,
                          int *uvset, int *imgat)
@@ -903,7 +938,7 @@ static int m3d_gmaterial(struct m3d_gltf *g, struct m3d_parse *p, int mo,
    struct m3d_material *mt;
    double col[4] = {1.0, 1.0, 1.0, 1.0}, em[3] = {0.0, 0.0, 0.0}, cut, t;
    char *name, *mode;
-   int at, k, pbr, tex, ti, src = -1;
+   int at, k, pbr, tex, bumps, glow, src = -1;
 
    mt = m3d_grow(m->mat, &m->maxmats, m->nmats + 1, sizeof(*mt));
    if (mt == NULL) {
@@ -913,9 +948,8 @@ static int m3d_gmaterial(struct m3d_gltf *g, struct m3d_parse *p, int mo,
    m->mat = mt;
    at = m->nmats++;
    mt += at;
-   memset(mt, 0, sizeof(*mt));
-   mt->texhandle = -1;
-   mt->image = -1;
+   m3d_newmaterial(mt);
+   mt->gltf = 1;
    mt->power = 10.0;
    for (k = 0; k < 3; k++)
       mt->specular[k] = 0.05;
@@ -936,11 +970,22 @@ static int m3d_gmaterial(struct m3d_gltf *g, struct m3d_parse *p, int mo,
       mt->diffuse[k] = m3d_srgb(col[k]);
       mt->emissive[k] = m3d_srgb(em[k]);
       }
-   if ((tex = m3d_gobj(g, pbr, "baseColorTexture")) >= 0 &&
-       (ti = m3d_gref(g, tex, "index", &g->textures, 1)) >= 0) {
+   if ((tex = m3d_gobj(g, pbr, "baseColorTexture")) >= 0) {
       *uvset = m3d_gint(g, tex, "texCoord", 0, 7, 0);
-      src = m3d_gint(g, ti, "source", 0, g->images.n - 1, -1);
+      if ((k = m3d_gref(g, tex, "index", &g->textures, 1)) >= 0)
+         src = m3d_gint(g, k, "source", 0, g->images.n - 1, -1);
       }
+
+   /* a vertex has one pair of texture coordinates, which all textures use */
+   bumps = m3d_gobj(g, mo, "normalTexture");
+   glow = m3d_gobj(g, mo, "emissiveTexture");
+   if (tex < 0)
+      *uvset = m3d_gint(g, (bumps >= 0) ? bumps : glow, "texCoord", 0, 7, 0);
+   if (bumps >= 0 && m3d_gint(g, bumps, "texCoord", 0, 7, 0) != *uvset)
+      bumps = -1;
+   if (glow >= 0 && m3d_gint(g, glow, "texCoord", 0, 7, 0) != *uvset)
+      glow = -1;
+   mt->bumps = (float)m3d_gnum(g, bumps, "scale", 1.0);
 
    /*
     * Alpha: an opaque material has none; a mask shows what has at least
@@ -948,26 +993,20 @@ static int m3d_gmaterial(struct m3d_gltf *g, struct m3d_parse *p, int mo,
     */
    mode = m3d_gstr(g, mo, "alphaMode");
    mt->diffuse[3] = 1.0;
-   mt->alpha = M3D_NOALPHA;
    if (mode != NULL && !strcmp(mode, "BLEND")) {
       mt->diffuse[3] = (col[3] < 0.0) ? 0.0 : (col[3] > 1.0) ? 1.0 : col[3];
-      mt->alpha = M3D_KEEPALPHA;
+      mt->pic[M3D_COLOR].alpha = M3D_KEEPALPHA;
       }
    else if (mode != NULL && !strcmp(mode, "MASK")) {
       cut = m3d_gnum(g, mo, "alphaCutoff", 0.5);
       t = (col[3] > 0.0) ? ceil(cut * 255.0 / col[3] - 1e-9) : 256.0;
-      mt->alpha = (t < 0.0) ? 0 : (t > 256.0) ? 256 : (int)t;
+      mt->pic[M3D_COLOR].alpha = (t < 0.0) ? 0 : (t > 256.0) ? 256 : (int)t;
       if (src < 0 && col[3] < cut)
          mt->diffuse[3] = 0.0;
       }
-   if (src >= 0 && !g->failed &&
-       (mt->image = m3d_gimage(g, m, src, imgat)) >= 0) {
-      /* the name its texture is known by in a display */
-      if ((mt->texture = malloc(strlen(g->file) + 40)) == NULL)
-         g->failed = 1;
-      else
-         sprintf(mt->texture, "%s#%d/%d", g->file, src, mt->alpha);
-      }
+   m3d_gpicture(g, m, tex, &mt->pic[M3D_COLOR], imgat);
+   m3d_gpicture(g, m, bumps, &mt->pic[M3D_BUMPS], imgat);
+   m3d_gpicture(g, m, glow, &mt->pic[M3D_GLOW], imgat);
    return at;
 }
 
@@ -1255,6 +1294,25 @@ static double *m3d_gattr(struct m3d_gltf *g, int attr, char *name, int nc,
 }
 
 /*
+ * m3d_gcolors(g, attr, nv, nc) - the colors of a primitive's vertices, *nc
+ * numbers each, or NULL.
+ */
+static double *m3d_gcolors(struct m3d_gltf *g, int attr, int nv, int *nc)
+{
+   char *type;
+   int i;
+
+   if (m3d_jget(g->v, attr, "COLOR_0") < 0)
+      return NULL;
+   i = m3d_gref(g, attr, "COLOR_0", &g->accessors, 1);
+   if (i < 0)
+      return NULL;
+   type = m3d_gstr(g, i, "type");
+   *nc = (type != NULL && !strcmp(type, "VEC4")) ? 4 : 3;
+   return m3d_gattr(g, attr, "COLOR_0", *nc, nv);
+}
+
+/*
  * m3d_gprim(g, p, o, frame, skin, base, njoints, matat, uvset, imgat) -
  * add primitive o of a mesh on a frame to the model, skinned by a skin
  * whose first bone is base or by none if skin is negative.  matat holds
@@ -1266,12 +1324,12 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
 {
    struct m3d_model *m = p->m;
    struct m3d_vertex *v, *vx;
-   double *pos = NULL, *nrm = NULL, *uv = NULL, *J[2] = {NULL, NULL},
+   double *pos = NULL, *nrm = NULL, *uv = NULL, *col, *J[2] = {NULL, NULL},
       *W[2] = {NULL, NULL}, *idx = NULL, *j8 = NULL, *w8 = NULL, a[3], b[3],
       c[3], len;
    char name[16];
    int mode, attr, nv = 0, ni = 0, nt, mat, gm, sets = 0, k, i, corner, at, s,
-      rigid, *tri = NULL, *t;
+      rigid, nc = 3, blend, *tri = NULL, *t, *from = NULL, *to = NULL;
 
    mode = m3d_gint(g, o, "mode", 0, 6, 4);
    if (mode < 4 || g->failed)           /* points and lines are not drawn */
@@ -1296,6 +1354,10 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
    nrm = m3d_gattr(g, attr, "NORMAL", 3, nv);
    sprintf(name, "TEXCOORD_%d", (gm < 0) ? 0 : uvset[gm]);
    uv = m3d_gattr(g, attr, name, 2, nv);
+   col = m3d_gcolors(g, attr, nv, &nc);
+   if (col != NULL)
+      m->colored = 1;
+   blend = (m->mat[mat].pic[M3D_COLOR].alpha == M3D_KEEPALPHA);
    if (skin >= 0) {
       for (s = 0; s < 2; s++) {
          sprintf(name, "JOINTS_%d", s);
@@ -1339,12 +1401,30 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
       }
 
    /*
-    * The vertices: one for each of the primitive's, or with no normals
-    * given, one for each corner, with the normal of its triangle.
+    * The vertices: one for each that the triangles use, since primitives can
+    * share an accessor, or with no normals given, one for each corner, with
+    * the normal of its triangle.
     */
    at = m->nverts;
    corner = (nrm == NULL);
-   k = corner ? 3 * nt : nv;
+   if (corner)
+      k = 3 * nt;
+   else {
+      k = 0;
+      from = malloc((size_t)nv * sizeof(int));
+      to = calloc((size_t)nv, sizeof(int));
+      if (from == NULL || to == NULL)
+         g->failed = 1;
+      if (!g->failed) {
+         for (i = 0; i < 3 * nt; i++)
+            to[tri[i]] = 1;
+         for (i = 0; i < nv; i++)
+            if (to[i]) {
+               to[i] = k;
+               from[k++] = i;
+               }
+         }
+      }
    if (g->failed || p->failed || at + (double)k > M3D_GMAXVERTS ||
        p->ntris + (double)nt > M3D_GMAXTRIS)
       g->failed = 1;
@@ -1360,7 +1440,7 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
          g->failed = 1;
       }
    for (i = 0; i < k && !g->failed && !p->failed; i++) {
-      int src = corner ? tri[i] : i;
+      int src = corner ? tri[i] : from[i];
       vx = m->v + at + i;
       memset(vx, 0, sizeof(*vx));
       for (s = 0; s < 3; s++)
@@ -1388,6 +1468,18 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
          /* glTF counts v from the top of the image */
          vx->t[0] = (float)uv[2 * src];
          vx->t[1] = (float)(1.0 - uv[2 * src + 1]);
+         }
+      for (s = 0; s < 4; s++) {
+         double x = 1.0;
+         if (col != NULL && s < 3)
+            x = m3d_srgb(col[nc * src + s]);
+         else if (col != NULL && nc == 4 && blend) {
+            x = col[nc * src + 3];
+            if (x < 1.0)
+               m->mat[mat].clear = 1;
+            }
+         vx->c[s] = (unsigned char)
+            ((x > 0.0) ? ((x < 1.0) ? 255.0 * x + 0.5 : 255.0) : 0.0);
          }
       if (sets > 0) {
          for (s = 0; s < 4 * sets; s++) {
@@ -1417,7 +1509,7 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
          for (i = 0; i < nt; i++) {
             t = p->tris + 4 * p->ntris++;
             for (s = 0; s < 3; s++)
-               t[s] = at + (corner ? 3 * i + s : tri[3 * i + s]);
+               t[s] = at + (corner ? 3 * i + s : to[tri[3 * i + s]]);
             t[3] = mat;
             }
          }
@@ -1425,12 +1517,15 @@ static void m3d_gprim(struct m3d_gltf *g, struct m3d_parse *p, int o,
    free(pos);
    free(nrm);
    free(uv);
+   free(col);
    for (s = 0; s < 2; s++) {
       free(J[s]);
       free(W[s]);
       }
    free(idx);
    free(tri);
+   free(from);
+   free(to);
    free(j8);
    free(w8);
 }
@@ -1685,9 +1780,11 @@ static struct m3d_model *m3d_gltf(char *file)
    m3d_glist(&g, 0, "materials", &g.materials, M3D_JOBJ);
    m3d_glist(&g, 0, "textures", &g.textures, M3D_JOBJ);
    m3d_glist(&g, 0, "images", &g.images, M3D_JOBJ);
+   m3d_glist(&g, 0, "samplers", &g.samplers, M3D_JOBJ);
    m3d_glist(&g, 0, "animations", &g.animations, M3D_JOBJ);
    m3d_glist(&g, 0, "scenes", &g.scenes, M3D_JOBJ);
-   if (g.nodes.n > M3D_GMAXNODES)
+   if (g.nodes.n > M3D_GMAXNODES ||
+       (g.wasread = calloc(g.accessors.n + 1, 1)) == NULL)
       g.failed = 1;
    if (!g.failed)
       m3d_buffers(&g, bin, binlen);
@@ -1758,12 +1855,14 @@ static struct m3d_model *m3d_gltf(char *file)
    free(g.buffers.at);
    free(g.views.at);
    free(g.accessors.at);
+   free(g.wasread);
    free(g.nodes.at);
    free(g.meshes.at);
    free(g.skins.at);
    free(g.materials.at);
    free(g.textures.at);
    free(g.images.at);
+   free(g.samplers.at);
    free(g.animations.at);
    free(g.scenes.at);
    free(g.v);
@@ -1786,12 +1885,12 @@ static struct m3d_model *m3d_gltf(char *file)
 }
 
 /*
- * m3d_image(m, mm, im) - read the glTF image of a material into im, as
+ * m3d_image(m, mm, im) - read the glTF image of a picture into im, as
  * readImage() reads an image file: through a file of its own that is
  * removed at once.  Its alpha is kept, dropped or made a mask, as the
  * material has it.  Returns 0 if it cannot be read.
  */
-static int m3d_image(struct m3d_model *m, struct m3d_material *mm,
+static int m3d_image(struct m3d_model *m, struct m3d_picture *mm,
                      struct imgdata *im)
 {
    struct m3d_image *img;

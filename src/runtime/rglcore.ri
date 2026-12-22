@@ -167,6 +167,7 @@
 #passthru static void (U3DB_API *gl_DeleteBuffers)(GLsizei, const GLuint *);
 #passthru static void (U3DB_API *gl_EnableVertexAttribArray)(GLuint);
 #passthru static void (U3DB_API *gl_DisableVertexAttribArray)(GLuint);
+#passthru static void (U3DB_API *gl_VertexAttrib4f)(GLuint, GLfloat, GLfloat, GLfloat, GLfloat);
 #passthru static void (U3DB_API *gl_VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
 #passthru static void (U3DB_API *gl_GenerateMipmap)(GLenum);
 #passthru static void (U3DB_API *gl_VertexAttribDivisor)(GLuint, GLuint);
@@ -224,6 +225,7 @@ static struct {
    {"glDeleteBuffers",           (u3db_proc *)&gl_DeleteBuffers},
    {"glEnableVertexAttribArray", (u3db_proc *)&gl_EnableVertexAttribArray},
    {"glDisableVertexAttribArray",(u3db_proc *)&gl_DisableVertexAttribArray},
+   {"glVertexAttrib4f",          (u3db_proc *)&gl_VertexAttrib4f},
    {"glVertexAttribPointer",     (u3db_proc *)&gl_VertexAttribPointer},
    {"glGenerateMipmap",          (u3db_proc *)&gl_GenerateMipmap},
    {"glVertexAttribDivisor",     (u3db_proc *)&gl_VertexAttribDivisor},
@@ -259,6 +261,8 @@ struct u3db_program {                   /* that lights and colors a draw */
    GLint fog, fogcolor, fogrange;
    GLint shadows, shadowlight, shadowmat, shadowamount;
    GLint skin;                          /* bones move the vertices */
+   GLint tint, glow, extra, bumpscale;  /* of struct u3d_tint */
+   int tinted;                          /* they are set for one */
    GLint scene, own, back, time;        /* for a shader of the program's */
    GLint amount, color;
    GLint rect, size;                    /* and for one of an effect */
@@ -280,6 +284,7 @@ struct u3db_context {
    GLuint eprogram;                     /* for effects, or 0 */
    GLint emode, eamount, ecolor, estep, eproj, ehasdepth, erect;
    GLuint smooth;                       /* how own shaders see textures */
+   int smoothed;                        /* and unit 0 does now */
    GLuint etex[4], edepth;              /* the frame, and passes over it */
    GLuint gtex[2];                      /* the glow of bloom, smaller */
    GLuint pfbo, ptex, pdepth;           /* a frame of fewer pixels, or 0 */
@@ -305,6 +310,16 @@ struct u3db_context {
 
 /* the texture units of the shadow maps */
 static GLint u3db_mapunit[U3D_MAXSHADOWS] = {1, 4, 5, 6};
+
+/* and those of the normal map and the glow of a part of a model */
+#define U3DB_BUMPUNIT 2
+#define U3DB_GLOWUNIT 7
+
+/* what u_extra holds */
+#define U3DB_VCOLORS 1
+#define U3DB_BUMPS   2
+#define U3DB_GLOWTEX 4
+#define U3DB_TINT    8
 
 /* the first texture unit of the textures of a program's shader */
 #define U3DB_OWNUNIT 8
@@ -355,10 +370,12 @@ static char *u3db_vertexshader[] = {
    "mat4 u_bone(float i)\n",
    "{\n",
    "   int r = int(i + 0.5);\n",
-   "   return mat4(texelFetch(u_bonetex, ivec2(0, r), 0),\n",
-   "               texelFetch(u_bonetex, ivec2(1, r), 0),\n",
-   "               texelFetch(u_bonetex, ivec2(2, r), 0),\n",
-   "               texelFetch(u_bonetex, ivec2(3, r), 0));\n",
+   "   int c = 4 * (r / 1024);\n",
+   "   r = r % 1024;\n",
+   "   return mat4(texelFetch(u_bonetex, ivec2(c, r), 0),\n",
+   "               texelFetch(u_bonetex, ivec2(c + 1, r), 0),\n",
+   "               texelFetch(u_bonetex, ivec2(c + 2, r), 0),\n",
+   "               texelFetch(u_bonetex, ivec2(c + 3, r), 0));\n",
    "}\n",
    "void main()\n",
    "{\n",
@@ -432,6 +449,12 @@ static char *u3db_fragmentshader[] = {
    "uniform int u_texenv;\n",
    "uniform int u_text;\n",
    "uniform sampler2D u_texture;\n",
+   "uniform vec3 u_tint;\n",            /* the lit color is multiplied by */
+   "uniform vec3 u_glow;\n",            /* and then this is added */
+   "uniform int u_extra;\n",            /* U3DB_VCOLORS, ... */
+   "uniform float u_bumpscale;\n",
+   "uniform sampler2D u_bumps;\n",
+   "uniform sampler2D u_glowmap;\n",
    "uniform int u_look;\n",             /* default flat toon rim */
    "uniform float u_lookamount;\n",
    "uniform vec3 u_lookcolor;\n",
@@ -493,18 +516,46 @@ static char *u3db_fragmentshader[] = {
    "                   u_shadowmat[3], nl);\n",
    "   return 1.0;\n",
    "}\n",
+   /*
+    * The normal n turned as a normal map says.  Its x and y go the way that
+    * the texture coordinates grow in on the surface, which is found from
+    * how they change from one pixel to the next.
+    */
+   "vec3 u_bumped(vec3 n)\n",
+   "{\n",
+   "   vec3 px = dFdx(v_eye), py = dFdy(v_eye);\n",
+   "   vec2 tx = dFdx(v_texcoord), ty = dFdy(v_texcoord);\n",
+   "   vec3 qx = cross(py, n), qy = cross(n, px);\n",
+   "   vec3 s = qx * tx.x + qy * ty.x, t = qx * tx.y + qy * ty.y;\n",
+   "   float len = max(dot(s, s), dot(t, t));\n",
+   "   if (len <= 0.0) return n;\n",
+   "   len = inversesqrt(len) * (dot(cross(px, py), n) < 0.0 ? -1.0 : 1.0);\n",
+   "   vec3 b = texture(u_bumps, v_texcoord).xyz * 2.0 - 1.0;\n",
+   "   b.xy *= u_bumpscale;\n",
+   "   b = s * (len * b.x) + t * (len * b.y) + n * b.z;\n",
+   "   return dot(b, b) > 0.0 ? normalize(b) : n;\n",
+   "}\n",
    "void main()\n",
    "{\n",
    "   float len = length(v_normal);\n",
    "   vec3 n = len > 0.0 ? v_normal / len : vec3(0.0, 0.0, 1.0);\n",
+   "   if ((u_extra & 2) != 0) n = u_bumped(n);\n",
    "   vec4 diffuse = u_vcolors != 0 ? v_color : u_material[1];\n",
+   "   vec3 shade = u_material[0].rgb;\n",
+   "   if (u_vcolors != 0) shade *= v_color.rgb;\n",
+   "   vec3 tint = u_tint;\n",
+   "   if ((u_extra & 1) != 0) {\n",
+   "      tint *= v_color.rgb;\n",
+   "      diffuse.a *= v_color.a;\n",
+   "      }\n",
    "   vec3 c;\n",
    "   vec3 amb = vec3(0.2);\n",
+   "   vec3 shine = vec3(0.0);\n",
    "   int away = -1;\n",                   /* the first light from far away */
    "   if (u_look == 1)\n",                 /* flat: the diffuse color */
    "      c = diffuse.rgb;\n",
    "   else {\n",
-   "      c = u_material[3].rgb + 0.2 * u_material[0].rgb;\n",
+   "      c = u_material[3].rgb + 0.2 * shade;\n",
    "      for (int i = 0; i < 8; i++) {\n",
    "         if (u_lighton[i] == 0) continue;\n",
    "         vec3 l;\n",
@@ -532,14 +583,15 @@ static char *u3db_fragmentshader[] = {
    "         float sh = u_shadowed(i, nl);\n",
    "         d *= sh;\n",
    "         amb += f * u_lightambient[i].rgb;\n",
-   "         c += f * (u_lightambient[i].rgb * u_material[0].rgb +\n",
+   "         c += f * (u_lightambient[i].rgb * shade +\n",
    "                   d * u_lightdiffuse[i].rgb * diffuse.rgb);\n",
    "         if (nl > 0.0) {\n",
    "            float nh = max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))),\n",
    "                           0.0);\n",
    "            float s = u_shininess > 0.0 ? pow(nh, u_shininess) : 1.0;\n",
    "            if (u_look == 2) s = step(0.5, s);\n",
-   "            c += f * sh * s * u_lightspecular[i].rgb * u_material[2].rgb;\n",
+   "            shine += f * sh * s * u_lightspecular[i].rgb *\n",
+   "                     u_material[2].rgb;\n",
    "            }\n",
    "         }\n",
    "      if (u_look == 3) {\n",            /* rim: glow at the edges */
@@ -547,9 +599,14 @@ static char *u3db_fragmentshader[] = {
    "         c += u_lookamount * r * r * u_lookcolor;\n",
    "         }\n",
    "      }\n",
-   "   c = clamp(c, 0.0, 1.0);\n",
+   /* the shine of a glTF material is not of its color */
+   "   if ((u_extra & 8) == 0) {\n",
+   "      c += shine;\n",
+   "      shine = vec3(0.0);\n",
+   "      }\n",
+   "   c = clamp(c, 0.0, 1.0) * tint;\n",
    "   float a = diffuse.a;\n",
-   "   vec3 unlit = diffuse.rgb;\n",
+   "   vec3 unlit = diffuse.rgb * tint;\n",
    "   float cover = 1.0;\n",          /* of a glyph */
    "   if (u_text != 0) {\n",
    "      if (u_text == 2) c = u_material[1].rgb;\n",
@@ -563,6 +620,9 @@ static char *u3db_fragmentshader[] = {
    "      unlit = u_texenv == 1 ? by : unlit * by;\n",
    "      a *= t.a;\n",
    "      }\n",
+   "   vec3 glow = u_glow;\n",
+   "   if ((u_extra & 4) != 0) glow *= texture(u_glowmap, v_texcoord).rgb;\n",
+   "   c = min(c + shine + glow, 1.0);\n",
    "#ifdef U_SURFACE\n",
    "   point = v_point;\n",
    "   scene = v_scene;\n",
@@ -1015,6 +1075,17 @@ static void u3db_vertices(GLuint vbo, int vcolors)
       }
 }
 
+/*
+ * u3db_noarray(i, x) - vertices have no attribute i of their own from here
+ * on; it is x, x, x, x.  What it is after a draw that took it from an array
+ * is not defined, and a shader may read it even where it does not use it.
+ */
+static void u3db_noarray(int i, float x)
+{
+   gl_DisableVertexAttribArray(i);
+   gl_VertexAttrib4f(i, x, x, x, x);
+}
+
 /* a complete texture for a sampler that this draw does not use */
 static unsigned int u3db_blank(struct u3db_context *b);
 
@@ -1050,6 +1121,18 @@ static void u3db_smooth(struct u3db_context *b)
 }
 
 /*
+ * u3db_seetexture(b, smooth) - texture unit 0 is to be seen through b's
+ * sampler, or as the texture there says.
+ */
+static void u3db_seetexture(struct u3db_context *b, int smooth)
+{
+   if (b->smoothed != smooth) {
+      gl_BindSampler(0, smooth ? b->smooth : 0);
+      b->smoothed = smooth;
+      }
+}
+
+/*
  * u3db_makecurrent() - the OpenGL context that is current is going to
  * draw with b.  A core profile draws nothing without a vertex array
  * object.
@@ -1069,11 +1152,18 @@ void u3db_makecurrent(void *bp)
       gl_EnableVertexAttribArray(0);
       gl_EnableVertexAttribArray(1);
       gl_EnableVertexAttribArray(2);
+      u3db_noarray(3, 0.0);
+      u3db_noarray(4, 0.0);
+      u3db_noarray(5, 1.0);
       /*
        * The samplers of bone matrices and of shadow maps are complete
        * even with no bones or shadows.
        */
       gl_ActiveTexture(GL_TEXTURE0 + 3);
+      glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+      gl_ActiveTexture(GL_TEXTURE0 + U3DB_BUMPUNIT);
+      glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
+      gl_ActiveTexture(GL_TEXTURE0 + U3DB_GLOWUNIT);
       glBindTexture(GL_TEXTURE_2D, u3db_blank(b));
       for (i = 0; i < U3D_MAXSHADOWS; i++) {
          gl_ActiveTexture(GL_TEXTURE0 + u3db_mapunit[i]);
@@ -1170,7 +1260,14 @@ static void u3db_locate(struct u3db_program *u)
    u->shadowmat = gl_GetUniformLocation(p, "u_shadowmat");
    u->shadowamount = gl_GetUniformLocation(p, "u_shadowamount");
    u->skin = gl_GetUniformLocation(p, "u_skin");
+   u->tint = gl_GetUniformLocation(p, "u_tint");
+   u->glow = gl_GetUniformLocation(p, "u_glow");
+   u->extra = gl_GetUniformLocation(p, "u_extra");
+   u->bumpscale = gl_GetUniformLocation(p, "u_bumpscale");
+   u->tinted = 1;                       /* until the first draw without */
    gl_UseProgram(p);
+   gl_Uniform1i(gl_GetUniformLocation(p, "u_bumps"), U3DB_BUMPUNIT);
+   gl_Uniform1i(gl_GetUniformLocation(p, "u_glowmap"), U3DB_GLOWUNIT);
    gl_Uniform1i(gl_GetUniformLocation(p, "u_texture"), 0);
    for (i = 0; i < U3D_MAXSHADOWS; i++) {
       sprintf(name, "u_shadowmap%d", i);
@@ -1604,7 +1701,7 @@ void u3db_freeshader(void *bp, struct u3d_shader *sh)
    if (u == NULL)
       return;
    if (b->cur == u)
-      b->cur = &b->main;
+      u3db_useprogram(b, &b->main);
    b->textures = NULL;
    if (u3db_shared())
       gl_DeleteProgram(u->program);
@@ -1664,8 +1761,26 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
    float back[16];
    int i;
 
+   static float white[3] = {1.0, 1.0, 1.0}, none[3];
+
    if (u != b->cur)
       u3db_useprogram(b, u);
+   if (d->tint.on) {
+      gl_Uniform3fv(u->tint, 1, d->tint.color);
+      gl_Uniform3fv(u->glow, 1, d->tint.glow);
+      gl_Uniform1i(u->extra, U3DB_TINT |
+                   (d->tint.vertices ? U3DB_VCOLORS : 0) |
+                   (d->tint.bumps ? U3DB_BUMPS : 0) |
+                   (d->tint.glowtex ? U3DB_GLOWTEX : 0));
+      gl_Uniform1f(u->bumpscale, d->tint.bumpscale);
+      u->tinted = 1;
+      }
+   else if (u->tinted) {
+      gl_Uniform3fv(u->tint, 1, white);
+      gl_Uniform3fv(u->glow, 1, none);
+      gl_Uniform1i(u->extra, 0);
+      u->tinted = 0;
+      }
    gl_UniformMatrix4fv(u->mv, 1, GL_FALSE, d->mv);
    gl_UniformMatrix4fv(u->proj, 1, GL_FALSE, d->proj);
    gl_UniformMatrix3fv(u->nm, 1, GL_FALSE, d->nm);
@@ -1682,6 +1797,7 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
     * of the shadow maps always hold a map or a blank texture.
     */
    glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
+   u3db_seetexture(b, d->tex != 0 && d->smooth && !d->text);
    gl_Uniform1i(u->skin, b->skinned);
    if (d->use != NULL) {
       gl_UniformMatrix4fv(u->scene, 1, GL_FALSE, d->scene);
@@ -1770,7 +1886,7 @@ void u3db_drawmesh(void *bp, struct u3d_mesh *m, struct u3d_draw *d)
    u3db_vertices(m->handle, d->vcolors);
    glDrawArrays(GL_TRIANGLES, 0, m->nverts);
    if (d->vcolors)
-      gl_DisableVertexAttribArray(5);
+      u3db_noarray(5, 1.0);
 }
 
 /*
@@ -1778,11 +1894,14 @@ void u3db_drawmesh(void *bp, struct u3d_mesh *m, struct u3d_draw *d)
  * bound, and return where they start.  Each copy goes past the ones
  * before it, and the buffer starts afresh when it is full, so a copy
  * never writes where a draw that is still under way reads: the buffer is
- * mapped without waiting for those draws.
+ * mapped without waiting for those draws.  On macOS, whose OpenGL runs on
+ * Metal, it is copied by glBufferSubData().
  */
 static long u3db_stream(struct u3db_context *b, void *v, long bytes)
 {
+#ifndef MacOS
    void *at;
+#endif                                  /* MacOS */
    long pos;
 
    if (bytes > b->size || b->pos + bytes > b->size) {
@@ -1792,10 +1911,12 @@ static long u3db_stream(struct u3db_context *b, void *v, long bytes)
       b->pos = 0;
       }
    pos = b->pos;
+#ifndef MacOS
    at = gl_MapBufferRange(GL_ARRAY_BUFFER, pos, bytes, GL_MAP_WRITE_BIT |
                           GL_MAP_INVALIDATE_RANGE_BIT |
                           GL_MAP_UNSYNCHRONIZED_BIT);
    if (at == NULL || (memcpy(at, v, bytes), !gl_UnmapBuffer(GL_ARRAY_BUFFER)))
+#endif                                  /* MacOS */
       gl_BufferSubData(GL_ARRAY_BUFFER, pos, bytes, v);
    return pos;
 }
@@ -1818,7 +1939,7 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
                               sizeof(struct u3d_vertex)), n);
    b->pos += bytes;
    if (d->vcolors)
-      gl_DisableVertexAttribArray(5);
+      u3db_noarray(5, 1.0);
 }
 
 /*
@@ -1988,6 +2109,7 @@ void u3db_skybox(void *bp, struct u3d_draw *d, struct u3d_skyparams *sky)
       rot[6 + i] = d->mv[8 + i];
       }
 
+   u3db_seetexture(b, 0);
    gl_UseProgram(b->sprogram);
    gl_Uniform4fv(b->sfrustum, 1, frustum);
    gl_UniformMatrix3fv(b->srotation, 1, GL_FALSE, rot);
@@ -2187,7 +2309,7 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
    GLuint fbo;
    GLfloat pr[3];
    int i, w, h, cur, out, a, c, last, hasdepth = 0;
-   double r;
+   double r, pixel;
 
    if (b->eprogram == 0 || n < 1)
       return;
@@ -2209,6 +2331,7 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
       ;
 
    /* the frame, and its depth if an outline needs it */
+   u3db_seetexture(b, 0);
    u3db_etextures(b, w, h);
    glReadBuffer(frame == 0 ? GL_BACK : GL_COLOR_ATTACHMENT0);
    gl_ActiveTexture(GL_TEXTURE0);
@@ -2243,6 +2366,8 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
    glBindTexture(GL_TEXTURE_2D, hasdepth ? b->edepth : u3db_blank(b));
    gl_ActiveTexture(GL_TEXTURE0);
 
+   /* the amounts are in pixels of the window: how many here for each */
+   pixel = b->inpart ? (double)w / b->pview[2] : 1.0;
    cur = 0;
    for (i = 0; i < n; i++) {
       last = (i == n - 1);
@@ -2262,7 +2387,7 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
                     0.0, 0.0);
          break;
       case U3D_BLUR:                    /* across, then up and down */
-         r = fx[i].amount;
+         r = fx[i].amount * pixel;
          u3db_epass(b, fbo, frame, vp, 2, cur, -1, a, 0.0, NULL, r / w, 0.0);
          out = last ? -1 : cur;
          u3db_epass(b, fbo, frame, vp, 2, a, -1, out, 0.0, NULL, 0.0, r / h);
@@ -2273,7 +2398,7 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
          break;
       default:
          out = last ? -1 : a;
-         r = fx[i].amount;
+         r = fx[i].amount * pixel;
          u3db_epass(b, fbo, frame, vp,
                     (fx[i].kind == U3D_OUTLINE) ? 4 :
                     (fx[i].kind == U3D_GRADE) ? 5 : 6,
@@ -2589,16 +2714,19 @@ void u3db_freemodel(struct u3d_model *gm)
 /*
  * u3db_skin() - the draws that follow move their vertices by the n bone
  * matrices of skin, or with skin NULL by none.  The matrices are the
- * rows of a texture, four texels each, which the vertex shader reads.
+ * rows of a texture, four texels each, which the vertex shader reads; after
+ * U3DB_BONES of them the next ones stand beside these.
  */
+#define U3DB_BONES 1024
 void u3db_skin(void *bp, float *skin, int n)
 {
    struct u3db_context *b = bp;
+   int i;
 
    if (skin == NULL || n < 1) {
       b->skinned = 0;
-      gl_DisableVertexAttribArray(3);
-      gl_DisableVertexAttribArray(4);
+      u3db_noarray(3, 0.0);
+      u3db_noarray(4, 0.0);
       return;
       }
    gl_ActiveTexture(GL_TEXTURE0 + 3);
@@ -2617,15 +2745,32 @@ void u3db_skin(void *bp, float *skin, int n)
       int rows = (b->bonerows > 0) ? b->bonerows : 64;
       while (rows < n)
          rows *= 2;
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, rows, 0, GL_RGBA,
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F,
+                   (rows <= U3DB_BONES) ? 4 : 4 * (rows / U3DB_BONES),
+                   (rows <= U3DB_BONES) ? rows : U3DB_BONES, 0, GL_RGBA,
                    GL_FLOAT, NULL);
       b->bonerows = rows;
       }
-   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, n, GL_RGBA, GL_FLOAT, skin);
+   for (i = 0; i < n; i += U3DB_BONES)
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 4 * (i / U3DB_BONES), 0, 4,
+                      (n - i < U3DB_BONES) ? n - i : U3DB_BONES, GL_RGBA,
+                      GL_FLOAT, skin + 16 * i);
    gl_ActiveTexture(GL_TEXTURE0);
    b->skinned = 1;
    gl_EnableVertexAttribArray(3);
    gl_EnableVertexAttribArray(4);
+}
+
+/*
+ * u3db_modelunit() - texture unit i is to hold the texture tex of a part of
+ * a model, seen smooth, or with 0 the blank one again.
+ */
+static void u3db_modelunit(struct u3db_context *b, int i, unsigned int tex)
+{
+   gl_ActiveTexture(GL_TEXTURE0 + i);
+   glBindTexture(GL_TEXTURE_2D, tex != 0 ? tex : u3db_blank(b));
+   gl_BindSampler(i, tex != 0 ? b->smooth : 0);
+   gl_ActiveTexture(GL_TEXTURE0);
 }
 
 /*
@@ -2648,7 +2793,26 @@ void u3db_drawmodel(void *bp, struct u3d_model *gm, int first, int count,
                           (void *)(8 * sizeof(float)));
    gl_VertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride,
                           (void *)(12 * sizeof(float)));
+   if (d->tint.on) {
+      if (d->tint.vertices) {
+         gl_VertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                                (void *)(16 * sizeof(float)));
+         gl_EnableVertexAttribArray(5);
+         }
+      if (d->tint.bumps)
+         u3db_modelunit(bp, U3DB_BUMPUNIT, d->tint.bumps);
+      if (d->tint.glowtex)
+         u3db_modelunit(bp, U3DB_GLOWUNIT, d->tint.glowtex);
+      }
    gl_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, gm->indices);
    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT,
                   (void *)(first * sizeof(unsigned int)));
+   if (d->tint.on) {
+      if (d->tint.vertices)
+         u3db_noarray(5, 1.0);
+      if (d->tint.bumps)
+         u3db_modelunit(bp, U3DB_BUMPUNIT, 0);
+      if (d->tint.glowtex)
+         u3db_modelunit(bp, U3DB_GLOWUNIT, 0);
+      }
 }

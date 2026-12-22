@@ -1,0 +1,227 @@
+#
+# The parts of a model: the names of its materials, which a program can
+# color, hide or give another texture, and what a glTF file says of their
+# looks: colors of vertices, a normal map, a glow and how light a plain
+# color is.  Then the attribute texfilter, which says what a texture looks
+# like from near.
+#
+# The glTF model is five squares in a row, each in the middle of 40 pixels
+# of the window, with a material each: Plain is half gray, Painted has red
+# vertices, Bumpy leans to the right, Rough leans up, and Lamp is black but
+# for the left half of its glow.
+#
+$define W 200
+$define H 40
+
+global w, d, ext
+
+procedure main()
+   local m, x, f, k, s
+
+   d := "parts.d"
+   mkdir(d) | stat(d) | stop("cannot make ", d)
+   ext := if find("PNG images", &features) then ".png" else ".gif"
+   picture("right", 190, 128)
+   picture("up", 128, 190)
+   picture("glow")
+   picture("board")
+   f := d || "/five.gltf"
+   writegltf(f)
+   writex(x := d || "/two.x")
+
+   w := open("parts", "gl", "size=" || W || "," || H, "bg=black", "buffer=on",
+             "fovangle=14.250033", "light0=on, diffuse white; from 0,0,1",
+             if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden") | stop("no 3D window: ", &errortext)
+   m := DrawModel(w, 0, 0, -4, f) | stop("no model")
+   writes("parts:")
+   every k := !sort(m.parts) do writes(" ", k[1], " ", image(k[2]))
+   write()
+
+   look("as made")
+   every s := "1,0,0" | "-1,0,0" | "0,1,0" | "0,-1,0" do {
+      WAttrib(w, "light0=on, diffuse white; from " || s)
+      look("light from " || s)
+      }
+   WAttrib(w, "light0=on, diffuse white; from 0,0,1")
+
+   m.parts["Plain"] := "blue"
+   m.parts["Painted"] := "hidden"
+   m.parts["Bumpy"] := Texture(w, d || "/board" || ext)
+   look("changed")
+   m.parts := &null
+   look("no changes")
+
+   # a .x model, whose materials have no names
+   m.x := 100
+   m := DrawModel(w, 0, 0, -4, x) | stop("no .x model")
+   writes("parts of the .x model:")
+   every k := !sort(m.parts) do writes(" ", image(k[1]), " ", image(k[2]))
+   write()
+   look("the .x model")
+   m.parts["2"] := "blue"
+   look("changed")
+   m.parts["Coat"] := "hidden"
+   m.parts["1"] := &null
+   look("and hidden")
+
+   wrong("no such part", m, table("Hat", "blue"))
+   wrong("no such color", m, table("Coat", "no color"))
+   wrong("a number", m, table("Coat", 1))
+   wrong("no name", m, table(2, "blue"))
+   wrong("not a table", m, "blue")
+
+   # a texture of four squares, larger than the window
+   every k := "" | "texfilter=linear" | "texfilter=nearest" do {
+      EraseArea(w)
+      if *k > 0 then WAttrib(w, k)
+      WAttrib(w, "texmode=on")
+      Texture(w, d || "/board" || ext)
+      FillPolygon(w, -2.5, -0.9, -4, 2.5, -0.9, -4, 2.5, 0.6, -4, -2.5, 0.6, -4)
+      write("texfilter: ", WAttrib(w, "texfilter"), ", ", few(), " colors")
+      }
+   &error := 1
+   write("a wrong one: ", if WAttrib(w, "texfilter=soft") then "taken" else
+         if &error = 0 then &errornumber else "fails")
+   &error := 0
+   close(w)
+   every remove(d || "/" || ("right" | "up" | "glow" | "board") || ext)
+   every remove(d || "/" || ("five.gltf" | "five.bin" | "two.x"))
+   remove(d)
+end
+
+# the color in the middle of each square, in eighths of full light, and
+# for the last one of its two halves
+procedure look(what)
+   local i, x
+   Refresh(w)
+   writes(left(what || ":", 20))
+   every x := 20 | 60 | 100 | 140 | 170 | 190 do {
+      writes(" ")
+      Pixel(w, x, 20, 1, 1) ? every i := 1 to 3 do {
+         writes((integer(tab(many(&digits))) + 4096) / 8192)
+         move(1)
+         }
+      }
+   write()
+end
+
+# are there few colors in the row across the middle, or many?
+procedure few()
+   local s, p
+   Refresh(w)
+   s := set()
+   every p := Pixel(w, 0, 20, W, 1) do insert(s, p)
+   return if *s = 2 then "two" else if *s > 4 then "many" else *s
+end
+
+# a parts field that is not valid is an error at the next redraw
+procedure wrong(what, m, t)
+   local x
+   m.parts := t
+   &error := 1
+   x := if Refresh(w) then "a result" else if &error = 0 then
+      &errornumber || " " || image(&errorvalue) else "failed"
+   &error := 0
+   if x ? find("table_") then x := x[1:4]
+   write(what, ": ", x)
+   m.parts := &null
+end
+
+# an image: all of the color r,g,218, or halves, or four squares
+procedure picture(name, r, g)
+   local v
+   v := open(name, "g", "size=8,8", "bg=black", "gamma=1.0", "canvas=hidden") |
+      stop("no window: ", &errortext)
+   case name of {
+      "glow":  { Fg(v, "white"); FillRectangle(v, 0, 0, 4, 8) }
+      "board": { Fg(v, "red"); FillRectangle(v, 0, 0, 8, 8)
+                 Fg(v, "white"); FillRectangle(v, 0, 0, 4, 4, 4, 4, 4, 4) }
+      default: { Fg(v, 257 * r || "," || 257 * g || "," || 257 * 218)
+                 FillRectangle(v, 0, 0, 8, 8) }
+      }
+   WriteImage(v, d || "/" || name || ext) | stop("cannot write ", name)
+   close(v)
+end
+
+# x as a little-endian IEEE single, for the numbers used here
+procedure f32(x)
+   local s, e, m
+   if x = 0 then return "\0\0\0\0"
+   s := if x < 0 then 128 else 0
+   x := abs(real(x))
+   e := 127
+   while x >= 2.0 do { x /:= 2.0; e +:= 1 }
+   while x < 1.0 do { x *:= 2.0; e -:= 1 }
+   m := integer((x - 1.0) * 8388608 + 0.5)
+   return char(m % 256) || char(m / 256 % 256) ||
+      char(e % 2 * 128 + m / 65536) || char(s + e / 2)
+end
+
+procedure writegltf(name)
+   local b, f, i, x
+
+   # positions, texture coordinates, colors
+   b := ""
+   every i := 0 to 4 do {
+      x := i - 2.5
+      every b ||:= f32(x | -0.5 | 0 | x + 1 | -0.5 | 0 | x + 1 | 0.5 | 0 |
+                       x | 0.5 | 0)
+      }
+   every b ||:= f32(0 | 1 | 1 | 1 | 1 | 0 | 0 | 0)
+   every 1 to 4 do every b ||:= f32(1 | 0 | 0)
+   f := open(d || "/five.bin", "wu") | stop("cannot write five.bin")
+   writes(f, b)
+   close(f)
+
+   f := open(name, "w") | stop("cannot write ", name)
+   write(f, """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"name":"Row","mesh":0}],
+"buffers":[{"uri":"five.bin","byteLength":""", *b, "}],\n\"bufferViews\":[")
+   every i := 0 to 4 do
+      write(f, """{"buffer":0,"byteLength":48,"byteOffset":""", 48 * i, "},")
+   write(f, """{"buffer":0,"byteLength":32,"byteOffset":240},
+{"buffer":0,"byteLength":48,"byteOffset":272}],
+"accessors":[""")
+   every i := 0 to 4 do
+      write(f, "{\"bufferView\":", i, ""","componentType":5126,"count":4,
+"type":"VEC3","min":[""", i - 2.5, ",-0.5,0],\"max\":[", i - 1.5, ",0.5,0]},")
+   write(f, """{"bufferView":5,"componentType":5126,"count":4,"type":"VEC2"},
+{"bufferView":6,"componentType":5126,"count":4,"type":"VEC3"}],
+"images":[{"uri":"right""", ext, "\"},{\"uri\":\"up", ext, "\"},{\"uri\":\"glow", ext, """"}],
+"textures":[{"source":0},{"source":1},{"source":2}],
+"materials":[
+{"name":"Plain","pbrMetallicRoughness":{"baseColorFactor":[0.2158605,0.2158605,0.2158605,1]}},
+{"name":"Painted"},
+{"name":"Bumpy","normalTexture":{"index":0}},
+{"name":"Rough","normalTexture":{"index":1}},
+{"name":"Lamp","emissiveFactor":[1,1,1],"emissiveTexture":{"index":2},
+ "pbrMetallicRoughness":{"baseColorFactor":[0,0,0,1]}}],
+"meshes":[{"primitives":[""")
+   every i := 0 to 4 do
+      write(f, "{\"mode\":6,\"material\":", i, ",\"attributes\":{\"POSITION\":",
+            i, ",\"TEXCOORD_0\":5", if i = 1 then ",\"COLOR_0\":6" else "",
+            "}}", if i < 4 then "," else "]}]}")
+   close(f)
+end
+
+# three squares, of which the first two have materials without a name
+procedure writex(name)
+   local f, i, x
+   f := open(name, "w") | stop("cannot write ", name)
+   write(f, """xof 0303txt 0032
+Mesh {
+  12;""")
+   every i := 0 to 2 do {
+      x := i - 2.5
+      write(f, "  ", x, ";-0.5;0;, ", x + 1, ";-0.5;0;, ", x + 1, ";0.5;0;, ",
+            x, ";0.5;0;", if i < 2 then "," else ";")
+      }
+   write(f, """  6; 3;0,1,2;, 3;0,2,3;, 3;4,5,6;, 3;4,6,7;, 3;8,9,10;, 3;8,10,11;;
+  MeshMaterialList { 3; 6; 0, 0, 1, 1, 2, 2;
+    Material { 1;0;0;1;; 1; 0;0;0;; 0;0;0;; }
+    Material { 0;1;0;1;; 1; 0;0;0;; 0;0;0;; }
+    Material Coat { 1;1;0;1;; 1; 0;0;0;; 0;0;0;; } }
+}""")
+   close(f)
+end

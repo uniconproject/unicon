@@ -53,13 +53,13 @@ connects them to the 3D functions. The tests are in
 --------------------------
 
 Programs written for earlier releases run unchanged. The
-language gains nine functions. Eight of them put a record on
+language gains ten functions. Eight of them put a record on
 the display list and return it, as the other 3D drawing
 functions do; changing a field of the record changes the next
 redraw, and a field that is not valid then is a run-time error
 at the next ``Refresh()``, as for any display-list record
 (:ref:`section 3 <sec-principles>`). ``Colors()`` puts a list
-there, as ``Normals()`` does.
+there, as ``Normals()`` does, and ``BonePlace()`` draws nothing.
 
 - ``Shading(W, look, amount, color, params)``, record
   ``gl_shading``: draws what follows in a built-in look,
@@ -89,7 +89,15 @@ there, as ``Normals()`` does.
   ``gl_model``: an animated model from a DirectX ``.x`` text
   file or a glTF 2.0 file (``.gltf`` or ``.glb``), whose fields
   select the animation and its frame, speed, looping and fades,
-  and move single bones
+  mix a second animation in, move single bones, recolor, texture
+  or hide single parts, and say how large the model is
+  (:ref:`section 7.13 <sec-models>`).
+- ``MultMatrix(W, model, bone)``, new with these arguments, goes to
+  the place of a bone of a ``DrawModel()`` record, so that a figure
+  carries what is drawn next (:ref:`section 7.13 <sec-models>`).
+- ``BonePlace(model, bone, x, y, z)`` returns a list of three
+  reals: where a bone of a ``DrawModel()`` record, or the point
+  ``x``, ``y``, ``z`` beside it, is in the scene
   (:ref:`section 7.13 <sec-models>`).
 - ``Colors(W, c1, c2, ...)`` or ``Colors(W, L)``: colors of
   their own for the vertices of the polygons, lines and points
@@ -142,6 +150,10 @@ These window attributes are new or change:
 - ``resolution``, new, sets with how many pixels the scene of a 3D
   window with ``buffer=on`` is drawn, before it is enlarged to the
   window's size (:ref:`section 9 <sec-view>`).
+- ``texfilter``, new, is ``nearest``, the default, or ``linear``,
+  and says whether a texture that is drawn larger than its image
+  shows its texels as squares or blends them
+  (:ref:`section 7.3 <sec-textures>`).
 - ``fullscreen``, new, is ``on`` or ``off`` and makes a 2D or 3D
   window fill the screen (:ref:`section 10 <sec-fullscreen>`).
 
@@ -636,15 +648,31 @@ place of the others. Shadows follow it
 Colors given by ``Fg()`` and the material attributes go through
 the window's gamma correction.
 
+.. _sec-textures:
+
 7.3 Textures
 ------------
 
 ``Texture()`` uploads the image as an RGBA texture at its own
 size, also when its sides are not powers of two, which earlier
 releases scaled down to the next smaller power of two. Textures
-repeat, are
-magnified with the nearest texel as before, and are minified
-through mipmaps that are built when the image is uploaded.
+repeat, and are minified through mipmaps that are built when the
+image is uploaded.
+
+A texture seen from so near that a texel covers several pixels is
+drawn as the ``texfilter`` attribute says. ``nearest``, the
+default, gives each pixel the nearest texel, so that the texels show
+as squares, as in earlier releases; it suits small images drawn by
+hand. ``linear`` blends the four texels around each pixel and suits
+photographs, faces and ground. Like ``texmode``, the attribute holds
+for what is drawn after it:
+
+::
+
+   WAttrib(W, "texfilter=linear")
+   Texture(W, "stone.jpg")
+   FillPolygon(W, ...)               # smooth from near
+   WAttrib(W, "texfilter=nearest")
 
 A texture has the alpha of its image. A PNG file gives the alpha
 of its alpha channel or its ``tRNS`` chunk. The transparent
@@ -1472,6 +1500,18 @@ field           default      what it is
                              second
 ``bones``                    a table of the names of the model's
                              bones; a value moves that bone
+``parts``                    a table of the names of the model's
+                             materials; a value changes how what
+                             is made of it looks
+``animation2``  (none)       a second animation, played with the
+                             first
+``mix``         1            how much of the second one, from 0
+                             to 1
+``above``       (all)        the bone from which on the second one
+                             plays
+``bounds``                   a list of six numbers: the least
+                             ``x``, ``y`` and ``z`` of the model
+                             and the greatest
 ==============  ===========  ======================================
 
 The field ``instance`` is the renderer's own. A ``copy()`` of the record
@@ -1535,6 +1575,92 @@ animation plays:
    guard.bones["Spine"] := [-10, 1, 0, 0]    # and lean
    guard.bones["Head"] := &null        # as the animation has it
 
+``MultMatrix(W, model, bone)`` goes to the place of a bone, where
+``model`` is the record and ``bone`` the name of one of its bones.
+What is drawn next has its origin at the bone's joint and turns with
+it, but keeps its own size. Every redraw finds the bone in the pose
+that the model has then, so the program makes the call only once,
+after ``DrawModel()``, and what it draws there goes along with every
+animation. A name that the model does not have is run-time error 205,
+at the call or at the next redraw:
+
+::
+
+   guard := DrawModel(W, x, 0, z, "guard.x", "Walk")
+   PushMatrix(W)
+   MultMatrix(W, guard, "RightHand")
+   DrawModel(W, 0, 0, 0, "lantern.x")
+   PopMatrix(W)
+
+``BonePlace(model, bone, x, y, z)`` tells the program itself where a
+bone is: it returns a list of three reals, the place in the scene of
+the point ``x``, ``y``, ``z`` measured from the bone as after
+``MultMatrix(W, model, bone)``. Without them it is the joint. The
+place is in the coordinates that ``Eye()`` uses, after all the
+transformations the model was drawn under, and is the one of the last
+redraw; ``BonePlace()`` fails if the model has not been drawn. It
+serves to find where a fist hits, or to start sparks at the tip of a
+sword:
+
+::
+
+   tip := BonePlace(guard, "RightHand", 0, 0.9, 0)
+   DrawParticles(W, tip[1], tip[2], tip[3], "spark")
+
+``animation2`` names a second animation that plays with the first.
+Without ``above``, the two are blended, and ``mix`` says how much of
+the second there is: 0 is only the first and 1 only the second. The
+two keep step. Each is always at the same part of its length, which
+passes in a time between those that the two take, so that the feet of a
+walk and a run meet the ground together, and ``mix`` can follow the
+pace of the figure. Animations that are to be mixed this way begin with
+the same foot.
+
+With ``above``, the name of a bone, the second animation moves only
+that bone and those that hang from it, and plays by itself: it begins
+when ``animation2`` is assigned, and ends or begins again as ``loop``
+says. A figure waves while it walks this way:
+
+::
+
+   guard.animation := "Walk"
+   guard.animation2 := "Run"
+   guard.mix := 0.4                    # a slow run
+
+   guard.animation2 := "Wave"
+   guard.mix := &null                  # all of the wave
+   guard.above := "Spine"              # with arms and head
+
+A ``fade`` holds for a change of ``animation2`` too. ``bones`` is
+applied after both animations.
+
+``parts`` holds a key for each material of the model, with null
+values. A material without a name is ``"1"`` if it is the first in the
+file, ``"2"`` if it is the second, and so on. A value changes how
+everything made of that material is drawn, in this record only, and
+null draws it as the file says again. ``"hidden"`` leaves the part out:
+it is not drawn, casts no shadow and is not picked. Any other string
+is a color that takes the place of the material's own, alpha
+included. The material's texture is multiplied by it, so a texture in
+grays takes any color. A record that ``Texture()`` returned takes the
+place of the material's texture:
+
+::
+
+   every write(key(guard.parts))       # Coat, Helmet, Skin, ...
+   guard.parts["Coat"] := "dark red"
+   guard.parts["Helmet"] := "hidden"
+   guard.parts["Skin"] := Texture(W, "face.png")
+
+``bounds`` holds the size of the model in the pose it was made in, in
+its own units and from its own origin. A model that is to be two units
+high is drawn after a ``Scale()`` by two over its height:
+
+::
+
+   b := guard.bounds
+   high := 2.0 / (b[5] - b[2])
+
 A model is placed like any other shape: at ``x``, ``y``, ``z``
 under the transformations in effect, so ``Rotate()`` turns it and
 ``Scale()`` sizes it. It is drawn in the materials of its file,
@@ -1578,8 +1704,18 @@ the values of its keys; its tangents are not used.
 A glTF material is drawn with the base color factor and base
 color texture of ``pbrMetallicRoughness`` and with its emissive
 factor, as colors of the 8-bit values that glTF's linear ones
-show as, with a dim highlight (specular 0.05, shininess 10). Its
-other textures are not drawn. An ``OPAQUE`` material has no
+show as, with a dim highlight (specular 0.05, shininess 10). The
+emissive texture is multiplied by the emissive factor. The normal
+texture tilts the surface for the lights at every pixel, by its
+``scale``; tangents in the file are not used, since the directions of
+the texture on the surface are found from the texture coordinates. The
+colors of vertices in ``COLOR_0`` are multiplied by the base color.
+The metallic, roughness and occlusion textures are not used. The
+textures of a material share one set of texture coordinates, that of
+the base color texture, and one that asks for another set is left out.
+A texture whose sampler has the ``magFilter`` ``NEAREST`` shows its
+texels as squares from near, and any other blends them, whatever
+``texfilter`` is. An ``OPAQUE`` material has no
 alpha. A ``BLEND`` material is see-through by the alpha of its
 factor and of its texture. A ``MASK`` material shows where the
 texture's alpha times the factor's is at least ``alphaCutoff``
@@ -1602,15 +1738,18 @@ fails. ``frame``,
 ``speed``, ``clock`` and ``fade`` are not negative. A ``frame``
 past the end of an animation that loops counts from its beginning
 again. The keys of ``bones`` are names of the model's bones, and
-their values null or lists of 4 or 16 numbers. A field that does
+their values null or lists of 4 or 16 numbers. Those of ``parts`` are
+names of its materials, and their values null, a color, ``"hidden"``
+or a ``Texture()`` record. ``mix`` is from 0 to 1. A field that does
 not hold such a value at a redraw is a run-time error at the
 next ``Refresh()``. The error is 205 for a model that cannot be
-read, an animation, bone name or list the model does not take,
+read, an animation, bone or material name, list or color the model
+does not take, a ``mix`` above 1,
 or a negative number; 102 for a coordinate or a field that is not
 a number, 101 for a ``loop`` that is not an integer, 103 for a
-``model``, ``animation`` or bone name that is not a string, 124
-for ``bones`` that is not a table, and 108 for a value in it
-that is not a list.
+name that is not a string, 124
+for ``bones`` or ``parts`` that is not a table, and 108 for a value in
+``bones`` that is not a list.
 
 The program below draws one model seven times, each record with
 its own animation. One plays at half speed, one falls once and
@@ -1628,8 +1767,20 @@ file.
 
 .. figure:: utr30/models.png
 
-   Wave, ThumbsUp, Dance, Punch, Jump, Idle with the head turned,
-   and Death.
+   Wave with a ball in the hand, ThumbsUp, Dance with a hat, Punch,
+   Jump, Idle with the head turned, and Death.
+
+The next program changes the ``parts`` of the same model and mixes
+its animations. A game can people a street with one file this way.
+
+.. literalinclude:: utr30/parts.icn
+   :language: unicon
+
+.. figure:: utr30/parts.png
+
+   As the file has it, two in other colors, one without its gray part
+   and half way between a walk and a run, and one that waves above a
+   walk.
 
 The loader keeps a model as one array of vertices, each with up
 to four bones and their weights, triangles grouped by material,
@@ -1753,7 +1904,9 @@ draws that follow them in the list.
 
 A vertex's color takes the place of the material's diffuse
 color, alpha included, and is interpolated across the triangles
-and lines it is part of. Lighting, the looks of ``Shading()``,
+and lines it is part of. The material's ambient color is multiplied
+by it, so that a surface keeps its colors in the shade. Lighting, the
+looks of ``Shading()``,
 fog, textures and shadows apply as with the diffuse color; with
 the ``flat`` look the colors are shown as they are. A color whose
 alpha is less than 1 makes the draw see-through
@@ -2129,6 +2282,10 @@ the binding, which is set and measured there as in a 2D window:
 ``fwidth`` are in pixels. Sections in the overlay can be picked,
 before those of the scene. The shapes of the scene, such as
 ``DrawSphere()``, are run-time error 150 there.
+
+The scene and the overlay are one display list. What changes in the
+overlay is changed in the records of its draws, and ``EraseArea()``,
+through any binding, empties both.
 
 ``overlay`` belongs to the binding, as ``fg`` does, so a clone for
 the overlay leaves the rest of the program as it is
@@ -2640,6 +2797,13 @@ renderer:
   changes at once. ``xmodel`` draws its
   model once more in the ``"native"`` mode of the ``graphics3d``
   package.
+- ``place``, ``parts`` and ``mixing`` check what a program does with
+  a model while it is drawn: cubes drawn at the place of a bone, the
+  size in ``bounds``, parts that are recolored, hidden or given
+  another texture, two animations mixed in step or above a bone, and
+  the places that ``BonePlace()`` returns under transformations.
+  ``parts`` also draws the colors of vertices, the normal and emissive
+  textures of a glTF file, and a texture with each ``texfilter``.
 - ``gltf`` writes the arm of ``model`` as a ``.x`` file and as
   three glTF files: a ``.glb`` file, a ``.gltf`` file with its
   buffer and image in files beside it, and one with both in
@@ -2808,14 +2972,13 @@ with one map each; cascades of maps would keep them sharp from
 near to far, and point lights would need a cube of six maps
 each.
 
-**Models.** ``DrawModel()`` (:ref:`section 7.13 <sec-models>`)
-plays one animation at a time and blends only from one to the
-next. Playing two animations together, such as a wave of the arm
-over a walk, and attaching one model to a bone of another fit the
-same record as further fields. Other file formats need only a
-loader that fills the same model data. glTF morph targets would
-need vertices of their own for each target, blended on the GPU
-by weights that the record would set.
+**Models.** The vertices and triangles that ``DrawModel()``
+(:ref:`section 7.13 <sec-models>`) reads could be given to the program
+as lists, for it to change and to draw. Other file formats, such as
+``.obj``, need only a loader that fills the same model data, and
+animations could come from another file than the mesh. glTF morph
+targets would need vertices of their own for each target, blended on
+the GPU by weights that the record would set.
 
 **Shaders.** The functions that a shader can hold
 (:ref:`section 7.16 <sec-shaders>`) are looked up by name, so

@@ -1114,14 +1114,16 @@ function{0,1} Colors(argv[argc])
 end
 
 /*
- * MultMatrix (w, L)
+ * MultMatrix(w, L) - multiply the matrix by the 16 numbers of L.
+ * MultMatrix(w, model, bone) - go to the place of a bone of a DrawModel()
+ * record, which every redraw finds in the pose that the model has then.
  */
 
 "MultMatrix(argv[]){1} - multiply transformation matrix by the list L "
 
 function{1} MultMatrix(argv[argc])
    abstract {
-      return new list(string ++ integer ++ new list(real))
+      return new list(string ++ integer ++ new list(real) ++ any_value)
       }
    body {
       wbp w;
@@ -1140,6 +1142,20 @@ function{1} MultMatrix(argv[argc])
       /* create a list */
       if (create3Dlisthdr(&f, "MultMatrix", 4)!=Succeeded)
         fail;
+
+      if (is:record(argv[warg])) {      /* the place of a model's bone */
+         double place[16];
+         if (argc - warg != 2) runerr(146);
+         if (modelplace(&argv[warg], &argv[warg + 1], place) != Succeeded)
+            runerr(0);
+         c_put(&f, &argv[warg]);
+         c_put(&f, &argv[warg + 1]);
+         dlist_put(w, &f);
+#if HAVE_LIBGL
+         u3d_multmatrix(place);
+#endif                                  /* HAVE_LIBGL */
+         return f;
+         }
 
       /* check if the argument is a list */
       if (is:list(argv[warg]))
@@ -1428,10 +1444,12 @@ end
  * the pose of one of its animations.  The model is the name of a DirectX
  * .x text file or a glTF file (.gltf or .glb), which is read once however
  * many times it is drawn.  The record's animations field is a table of
- * the names of the model's animations and their lengths, in keys, and its
- * bones field a table of the names of the bones of its skeleton.  A null
+ * the names of the model's animations and their lengths, in keys, its
+ * bones field a table of the names of the bones of its skeleton, and its
+ * parts field one of the names of its materials.  A null
  * animation draws the model in the pose it was made in.  The record's
- * other fields (frame, speed, loop, clock and fade) start out null: the
+ * other fields (frame, speed, loop, clock, fade, animation2, mix and
+ * above) start out null: the
  * animation plays by itself as long as the window is redrawn, and starts
  * again at its end.
  * Fails if the file cannot be read or it has no such animation.  A field
@@ -1445,12 +1463,12 @@ function{0,1} DrawModel(argv[argc])
       wbp w;
       wcp wc;
       int warg = 0, i, k, n, nfields, draw_code;
-      double d;
+      double d, lim[6];
       char *name;
       tended char *s, *key;
       tended struct b_record *rp;
       tended struct descrip f;
-      tended struct descrip anims, bones, rate;
+      tended struct descrip anims, bones, parts, rate, bounds;
       tended union block *bp;
       tended struct b_telem *te;
       union block **pd;
@@ -1471,17 +1489,22 @@ function{0,1} DrawModel(argv[argc])
          runerr(103, argv[warg + 4]);
 
       /*
-       * The table of the animations and their lengths, then the one of
-       * the bones, whose values are null.
+       * The table of the animations and their lengths, then those of
+       * the bones and the parts, whose values are null.
        */
-      for (k = 0; k < 2; k++) {
-         n = k ? modelbone(s, -1, NULL) : modelanimation(s, -1, NULL, NULL);
+      for (k = 0; k < 3; k++) {
+         n = (k == 0) ? modelanimation(s, -1, NULL, NULL) :
+             (k == 1) ? modelbone(s, -1, NULL) : modelmat(s, -1, NULL);
          if (n < 0)
             fail;
          bp = hmake(T_Table, (word)0, (word)n);
          if (bp == NULL) runerr(0);
          bp->Table.defvalue = nulldesc;
-         if (k) {
+         if (k == 2) {
+            parts.dword = D_Table;
+            BlkLoc(parts) = bp;
+            }
+         else if (k == 1) {
             bones.dword = D_Table;
             BlkLoc(bones) = bp;
             }
@@ -1493,7 +1516,9 @@ function{0,1} DrawModel(argv[argc])
             /* s may have moved */
             if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
             name = NULL;
-            if (k)
+            if (k == 2)
+               (void) modelmat(s, i, &name);
+            else if (k == 1)
                (void) modelbone(s, i, &name);
             else
                (void) modelanimation(s, i, &name, &d);
@@ -1523,9 +1548,16 @@ function{0,1} DrawModel(argv[argc])
          }
 
       if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
-      if (modelrate(s, &d) != Succeeded)
+      if (modelrate(s, &d) != Succeeded || modelbounds(s, lim) != Succeeded)
          fail;
       MakeRealAlc(d, &rate);
+
+      Protect(BlkLoc(bounds) = (union block *)alclist(0, 6), runerr(0));
+      bounds.dword = D_List;
+      for (i = 0; i < 6; i++) {
+         MakeRealAlc(lim[i], &f);
+         c_put(&bounds, &f);
+         }
 
       if (!constr)
          if (!(constr = rec_structor3d("gl_model")))
@@ -1547,6 +1579,8 @@ function{0,1} DrawModel(argv[argc])
       rp->fields[12] = anims;
       rp->fields[13] = bones;
       rp->fields[15] = rate;
+      rp->fields[16] = bounds;
+      rp->fields[17] = parts;
 
       /* a bad field fails here rather than at every redraw */
       makecurrent(w);
@@ -1556,6 +1590,40 @@ function{0,1} DrawModel(argv[argc])
       if (w->window->buffermode)
          showdraw3d(w);
       return f;
+      }
+end
+
+/*
+ * BonePlace(model, bone, x, y, z) - where the point x, y, z of a bone of a
+ * DrawModel() record is in the scene, as a list of three reals: what is
+ * drawn there after MultMatrix(w, model, bone).  They are 0 by default,
+ * which is the place of the bone.  It is that of the last redraw, and
+ * fails if the model has not been drawn for a while.
+ */
+"BonePlace(model, bone, x, y, z) - the place of a model's bone in the scene"
+
+function{0,1} BonePlace(model, bone, x, y, z)
+   if !def:C_double(x, 0.0) then runerr(102, x)
+   if !def:C_double(y, 0.0) then runerr(102, y)
+   if !def:C_double(z, 0.0) then runerr(102, z)
+   abstract{ return new list(real) }
+   body {
+      tended struct descrip L, f;
+      double p[3];
+      int i;
+
+      p[0] = x; p[1] = y; p[2] = z;
+      switch (bonepoint(&model, &bone, p)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      Protect(BlkLoc(L) = (union block *)alclist(0, 3), runerr(0));
+      L.dword = D_List;
+      for (i = 0; i < 3; i++) {
+         MakeRealAlc(p[i], &f);
+         c_put(&L, &f);
+         }
+      return L;
       }
 end
 
@@ -1857,6 +1925,7 @@ MissingFuncV(PushTranslate)
 MissingFuncV(PopMatrix)
 MissingFuncV(IdentityMatrix)
 MissingFuncV(MatrixMode)
+MissingFunc5(BonePlace)
 MissingFuncV(MultMatrix)
 MissingFuncV(Normals)
 MissingFuncV(Colors)

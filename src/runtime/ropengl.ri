@@ -814,7 +814,7 @@ static int entryfields(int c)
    case REDRAW_ATTRIBS:
       return 8;
    case REDRAW_MODEL:
-      return 16;
+      return 21;
    case REDRAW_PARTICLES:
       return 19;
    default:
@@ -1387,6 +1387,21 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
 
             wc->texmode = num;
             break;
+         case REDRAW_TEXFILTER:
+            /* WAttrib("texfilter=...") */
+            if (used1 <= 1) {
+               bp1 = (struct b_lelem *) bp1->listnext;
+               used1 = bp1->nused;
+               k1 = bp1->first;
+               }
+            else {
+               if (++k1 >= bp1->nslots) k1 = 0;
+               used1--;
+               }
+            var1 = bp1->lslots[k1];
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
+            wc->texlinear = (num != 0);
+            break;
          case REDRAW_SLICES:
             /* WAttrib("slices=...") */
             if (used1<=1) {
@@ -1552,6 +1567,25 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   if (used1>0) {
                       struct b_realarray *ap;
                       d = bp1->lslots[k1];
+                      if (is:record(d)) {       /* a model, and a bone */
+                         struct descrip bone;
+                         double place[16];
+                         bone = nulldesc;
+                         if (used1 <= 1) {
+                            bp1 = (struct b_lelem *) bp1->listnext;
+                            if (BlkType(bp1) == T_Lelem)
+                               bone = bp1->lslots[bp1->first];
+                            }
+                         else
+                            bone = bp1->lslots[(k1 + 1 >= bp1->nslots) ? 0 :
+                                               k1 + 1];
+                         if (modelplace(&d, &bone, place) != Succeeded)
+                            goto free_v_and_error;
+#if HAVE_LIBGL
+                         u3d_multmatrix(place);
+#endif                                  /* HAVE_LIBGL */
+                         break;
+                         }
                       if (entryarray(&d, &ap) != Succeeded)
                          goto free_v_and_error;
 #if HAVE_LIBGL
@@ -2890,31 +2924,31 @@ int drawparticles(wbp w, struct b_record *rp)
 
 /*
  * modelimage(w, m, mm) - make the texture of the glTF image of a model's
- * material in the display of w and make it current, or find the one
+ * picture in the display of w and make it current, or find the one
  * made before under the same name.  Returns Failed if the image cannot
  * be read.
  */
-static int modelimage(wbp w, struct m3d_model *m, struct m3d_material *mm)
+static int modelimage(wbp w, struct m3d_model *m, struct m3d_picture *mm)
 {
    wcp wc = w->context;
    wdp wd = wc->display;
    wtp wt;
    struct imgdata im;
-   int i, saved = wc->curtexture, len = strlen(mm->texture);
+   int i, saved = wc->curtexture, len = strlen(mm->name);
    char *name;
 
    makecurrent(w);
    for (i = 0; i < wd->ntextures; i++) {
       wt = &wd->stex[i];
       if (wt->textype == 4 && StrLen(wt->d) == len &&
-          !strncmp(StrLoc(wt->d), mm->texture, len)) {
+          !strncmp(StrLoc(wt->d), mm->name, len)) {
          wc->curtexture = i;
          return Succeeded;
          }
       }
    if (!m3d_image(m, mm, &im))
       return Failed;
-   if ((name = strdup(mm->texture)) == NULL ||
+   if ((name = strdup(mm->name)) == NULL ||
        make_enough_texture_space(wd) == Failed) {
       free(name);
       free(im.data);
@@ -2948,37 +2982,37 @@ static int modelimage(wbp w, struct m3d_model *m, struct m3d_material *mm)
 }
 
 /*
- * modeltexture(w, m, mm) - the texture handle of a material of model m
+ * modeltexture(w, m, mm) - the texture handle of a picture of model m
  * in the display of w, or -1 if it has no image that can be read.  The
  * image is read the first time it is asked for.
  */
-static int modeltexture(wbp w, struct m3d_model *m, struct m3d_material *mm)
+static int modeltexture(wbp w, struct m3d_model *m, struct m3d_picture *mm)
 {
    wcp wc = w->context;
    wdp wd = wc->display;
    int saved, n;
 
-   if (mm->texture == NULL)
+   if (mm->name == NULL)
       return -1;
-   if (mm->texdisplay != (void *)wd) {
+   if (mm->display != (void *)wd) {
       saved = wc->curtexture;
       n = wd->ntextures;
       if ((mm->image >= 0 ? modelimage(w, m, mm) :
-           lookup_texture_byname(w, mm->texture, strlen(mm->texture), 1, -1))
+           lookup_texture_byname(w, mm->name, strlen(mm->name), 1, -1))
           == Failed)
-         mm->texhandle = -1;
+         mm->handle = -1;
       else
-         mm->texhandle = wc->curtexture;
-      mm->texdisplay = (void *)wd;
+         mm->handle = wc->curtexture;
+      mm->display = (void *)wd;
       wc->curtexture = saved;
       if (saved >= 0 && saved < n)
          bindtexture(w, saved);
       else                              /* -1: there was none */
          bindtexname(0);
       }
-   if (mm->texhandle < 0 || mm->texhandle >= wd->ntextures)
+   if (mm->handle < 0 || mm->handle >= wd->ntextures)
       return -1;
-   return mm->texhandle;
+   return mm->handle;
 }
 
 /*
@@ -3002,6 +3036,118 @@ static void modelmaterial(wbp w, struct m3d_material *mm,
            (long)(65535 * mm->emissive[2]), 65535, color[U3D_EMISSION]);
    *shininess = (mm->power < 0.0) ? 0.0 : (mm->power > 128.0) ? 128.0 :
       mm->power;
+}
+
+/*
+ * modelpart(w, m, i, pt) - how material i of model m is drawn.  Of a glTF
+ * file the light on a white surface is multiplied by the color of the
+ * material, as it is by that of a texture, and what glows comes on top.
+ */
+static void modelpart(wbp w, struct m3d_model *m, int i, struct u3d_part *pt)
+{
+   struct m3d_material *mm = &m->mat[i];
+   struct u3d_tint *t = &pt->tint;
+   wtp stex;
+   int k, h[M3D_NPICS];
+
+   memset(pt, 0, sizeof(*pt));
+   modelmaterial(w, mm, pt->mat.color, &pt->mat.shininess);
+   for (k = 0; k < M3D_NPICS; k++)
+      h[k] = modeltexture(w, m, &mm->pic[k]);
+   stex = w->context->display->stex;
+   if (h[M3D_COLOR] >= 0)
+      pt->tex = stex[h[M3D_COLOR]].texName;
+   pt->nearest = mm->pic[M3D_COLOR].nearest;
+   if (!mm->gltf)
+      return;
+   t->on = 1;
+   for (k = 0; k < 3; k++) {
+      t->color[k] = mm->diffuse[k];     /* as they are shown, like the */
+      t->glow[k] = mm->emissive[k];     /*    pixels of an image file */
+      pt->mat.color[U3D_DIFFUSE][k] = pt->mat.color[U3D_AMBIENT][k] = 1.0;
+      pt->mat.color[U3D_SPECULAR][k] = mm->specular[k];
+      pt->mat.color[U3D_EMISSION][k] = 0.0;
+      }
+   t->vertices = m->colored;
+   t->clear = mm->clear;
+   if (h[M3D_GLOW] >= 0)
+      t->glowtex = stex[h[M3D_GLOW]].texName;
+   if (h[M3D_BUMPS] >= 0) {
+      t->bumps = stex[h[M3D_BUMPS]].texName;
+      t->bumpscale = mm->bumps;
+      }
+}
+
+/*
+ * modelparts(w, dp, m, part) - change how the materials of a model are
+ * drawn as the parts field of its record says: null, or a table whose keys
+ * are their names.  A value that is not null is "hidden", a color, which
+ * takes the place of the material's own, or a Texture() record, which takes
+ * that of its texture.  Returns RunError, with the error noted, if the
+ * field is anything else or names a material that the model does not have.
+ */
+static int modelparts(wbp w, dptr dp, struct m3d_model *m,
+                      struct u3d_part *part)
+{
+   tended struct descrip t = *dp, d, key;
+   tended union block *ep;
+   struct hgstate state;
+   float c[4];
+   int i, k, found;
+
+   if (is:null(t))
+      return Succeeded;
+   if (!is:table(t))
+      ReturnErrVal(124, t, RunError);
+   for (ep = hgfirst(BlkLoc(t), &state); ep != 0;
+        ep = hgnext(BlkLoc(t), &state, ep)) {
+      d = Blk(ep, Telem)->tval;
+      key = Blk(ep, Telem)->tref;
+      if (is:null(d))
+         continue;
+      if (!is:string(key))
+         ReturnErrVal(103, key, RunError);
+      if (istexture(&d)) {
+         if (!is:integer(BlkD(d, Record)->fields[2]))
+            ReturnErrVal(205, d, RunError);
+         k = IntVal(BlkD(d, Record)->fields[2]);
+         if (k < 0 || k >= w->context->display->ntextures)
+            ReturnErrVal(205, d, RunError);
+         }
+      else if (!is:string(d))
+         ReturnErrVal(103, d, RunError);
+      else if (StrLen(d) == 6 && !strncmp(StrLoc(d), "hidden", 6))
+         k = -1;
+      else {
+         k = -2;
+         if (getcolor4(w, &d, c, 4) != Succeeded)
+            return RunError;
+         }
+      for (i = found = 0; i < m->nmats; i++) {
+         struct u3d_part *pt = &part[i];
+         if (m->mat[i].name == NULL ||
+             strlen(m->mat[i].name) != (size_t)StrLen(key) ||
+             strncmp(m->mat[i].name, StrLoc(key), (size_t)StrLen(key)))
+            continue;
+         found = 1;
+         if (k == -1)
+            pt->hidden = 1;
+         else if (k >= 0)
+            pt->tex = w->context->display->stex[k].texName;
+         else {
+            if (pt->tint.on)
+               memcpy(pt->tint.color, c, sizeof(pt->tint.color));
+            else {
+               memcpy(pt->mat.color[U3D_DIFFUSE], c, 3 * sizeof(float));
+               memcpy(pt->mat.color[U3D_AMBIENT], c, 3 * sizeof(float));
+               }
+            pt->mat.color[U3D_DIFFUSE][3] = c[3];
+            }
+         }
+      if (!found)
+         ReturnErrVal(205, key, RunError);
+      }
+   return Succeeded;
 }
 
 /*
@@ -3095,6 +3241,36 @@ static int modelbones(dptr dp, struct m3d_model *m, double *local)
    return 1;
 }
 
+/* the animation of a model that d names, or -1 for null */
+static int modelanim(dptr dp, struct m3d_model *m, int *anim)
+{
+   tended struct descrip d = *dp;
+   tended char *s;
+
+   *anim = -1;
+   if (is:null(d))
+      return Succeeded;
+   if (!cnv:C_string(d, s))
+      ReturnErrVal(103, d, RunError);
+   for (*anim = 0; *anim < m->nanims; ++*anim)
+      if (!strcmp(s, m->anim[*anim].name))
+         return Succeeded;
+   ReturnErrVal(205, *dp, RunError);
+}
+
+/* the frame of a model with the name in string d, or -1 */
+static int modelframe(struct m3d_model *m, dptr d)
+{
+   int i;
+
+   for (i = 0; i < m->nframes; i++)
+      if (m->frame[i].name != NULL &&
+          strlen(m->frame[i].name) == (size_t)StrLen(*d) &&
+          !strncmp(m->frame[i].name, StrLoc(*d), (size_t)StrLen(*d)))
+         return i;
+   return -1;
+}
+
 /*
  * drawmodel(w, rp) - draw the model of a DrawModel() record in the pose
  * its animation has now.  A null animation is the pose the model was
@@ -3102,7 +3278,9 @@ static int modelbones(dptr dp, struct m3d_model *m, double *local)
  * is; with a null frame it plays by itself, at speed times the pace the
  * file gives, from the clock field or the real clock, and starts again
  * at its end unless loop is 0.  When the animation is changed, the pose
- * moves to the new one over fade seconds.  The bones field then moves
+ * moves to the new one over fade seconds.  The part mix of animation2, all
+ * of it if that is null, goes into the pose, of the bone above and those
+ * it carries, or of all.  The bones field then moves
  * single frames of the skeleton.  Picking finds the model in the pose it
  * was last drawn in, and moves no animation on.  Returns RunError, with
  * the error noted, if a field is not valid or memory runs out.
@@ -3115,12 +3293,11 @@ int drawmodel(wbp w, struct b_record *rp)
    tended char *s;
    struct m3d_model *m;
    double pos[3], frame = -1.0, speed = 1.0, clock = -1.0, fade = 0.0;
-   double *local;
+   double *local, mix = 1.0, scene[16];
    float *skin, box[6];
-   struct u3d_material *mat;
-   unsigned int *tex;
+   struct u3d_part *part;
    C_integer loop = 1;
-   int i, h, anim = -1;
+   int i, anim = -1, anim2 = -1, above = -1;
 
    for (i = 0; i < 3; i++)
       if (!cnv:C_double(r->fields[2 + i], pos[i]))
@@ -3130,16 +3307,20 @@ int drawmodel(wbp w, struct b_record *rp)
       ReturnErrVal(103, d, RunError);
    if ((m = m3d_get(s)) == NULL)        /* a file that cannot be read */
       ReturnErrVal(205, d, RunError);
-   d = r->fields[6];
+   if (modelanim(&r->fields[6], m, &anim) != Succeeded ||
+       modelanim(&r->fields[18], m, &anim2) != Succeeded)
+      return RunError;
+   d = r->fields[20];
    if (!is:null(d)) {
-      if (!cnv:C_string(d, s))
+      if (!cnv:string(d, d))
          ReturnErrVal(103, d, RunError);
-      for (anim = 0; anim < m->nanims; anim++)
-         if (!strcmp(s, m->anim[anim].name))
-            break;
-      if (anim == m->nanims)
+      if ((above = modelframe(m, &d)) < 0)
          ReturnErrVal(205, d, RunError);
       }
+   if (pfield(&r->fields[19], &mix, 0.0) != Succeeded)
+      return RunError;
+   if (mix > 1.0)
+      ReturnErrVal(205, r->fields[19], RunError);
    if (pfield(&r->fields[7], &frame, 0.0) != Succeeded ||
        pfield(&r->fields[8], &speed, 0.0) != Succeeded ||
        pfield(&r->fields[10], &clock, 0.0) != Succeeded ||
@@ -3163,7 +3344,9 @@ int drawmodel(wbp w, struct b_record *rp)
       m3d_shown(IntVal(r->fields[14]), m, anim, frame, local);
    else
       m3d_advance(IntVal(r->fields[14]), m, anim, frame, speed, loop != 0,
-                  clock, fade, local);
+                  clock, fade, anim2, mix, above, local);
+   if (u3d_inscene(scene))
+      m3d_setscene(IntVal(r->fields[14]), scene);
    if (!modelbones(&r->fields[13], m, local)) {
       free(local);
       return RunError;
@@ -3180,27 +3363,129 @@ int drawmodel(wbp w, struct b_record *rp)
       ReturnErrNum(305, RunError);
       }
    free(local);
-   if (u3d_picking()) {                 /* only the triangles count */
-      u3d_model(m, pos[0], pos[1], pos[2], skin, box, NULL, NULL);
-      free(skin);
-      return Succeeded;
-      }
-   mat = malloc((m->nmats + 1) * (sizeof(struct u3d_material) +
-                                  sizeof(unsigned int)));
-   if (mat == NULL) {
+   part = malloc((m->nmats + 1) * sizeof(struct u3d_part));
+   if (part == NULL) {
       free(skin);
       ReturnErrNum(305, RunError);
       }
-   tex = (unsigned int *)(mat + m->nmats + 1);
-   for (i = 0; i < m->nmats; i++) {
-      modelmaterial(w, &m->mat[i], mat[i].color, &mat[i].shininess);
-      h = modeltexture(w, m, &m->mat[i]);
-      tex[i] = (h >= 0) ? w->context->display->stex[h].texName : 0;
+   for (i = 0; i < m->nmats; i++)
+      modelpart(w, m, i, &part[i]);
+   if (modelparts(w, &r->fields[17], m, part) != Succeeded) {
+      free(part);
+      free(skin);
+      return RunError;
       }
-   u3d_model(m, pos[0], pos[1], pos[2], skin, box, mat, tex);
-   free(mat);
+   u3d_model(m, pos[0], pos[1], pos[2], skin, box, part);
+   free(part);
    free(skin);
    return Succeeded;
+}
+
+/*
+ * modelplace(model, name, place) - place gets the matrix that takes what is
+ * drawn to the place of a bone of a DrawModel() record, in the pose that it
+ * was last drawn in: in a redraw, the pose of this one if the model comes
+ * first.  It turns as the bone does, but keeps its own size, as the frames
+ * of many files scale what is in them.  Returns RunError, with the error noted, if model is no such
+ * record or has no such bone.
+ */
+int modelplace(dptr model, dptr name, double *place)
+{
+   tended struct b_record *r;
+   tended struct descrip d, n = *name;
+   tended char *s;
+   struct m3d_model *m;
+   double pos[3], frame = 0.0, *local;
+   int i, at, anim = -1;
+
+   if (!is:record(*model) || is:null(gl_model) ||
+       BlkD(*model, Record)->recdesc != BlkLoc(gl_model))
+      ReturnErrVal(107, *model, RunError);
+   r = BlkD(*model, Record);
+   if (!cnv:string(n, n))
+      ReturnErrVal(103, *name, RunError);
+   for (i = 0; i < 3; i++)
+      if (!cnv:C_double(r->fields[2 + i], pos[i]))
+         ReturnErrVal(102, r->fields[2 + i], RunError);
+   d = r->fields[5];
+   if (!cnv:C_string(d, s))
+      ReturnErrVal(103, d, RunError);
+   if ((m = m3d_get(s)) == NULL)
+      ReturnErrVal(205, d, RunError);
+   d = r->fields[6];
+   if (!is:null(d)) {                   /* for one that is not drawn yet */
+      if (!cnv:C_string(d, s))
+         ReturnErrVal(103, d, RunError);
+      for (i = 0; i < m->nanims; i++)
+         if (!strcmp(s, m->anim[i].name))
+            anim = i;
+      }
+   if (pfield(&r->fields[7], &frame, 0.0) != Succeeded)
+      return RunError;
+   if ((at = modelframe(m, &n)) < 0)
+      ReturnErrVal(205, n, RunError);
+
+   local = malloc((m->nframes + 1) * 16 * sizeof(double));
+   if (local == NULL)
+      ReturnErrNum(305, RunError);
+   m3d_shown(is:integer(r->fields[14]) ? IntVal(r->fields[14]) : 0, m, anim,
+             frame, local);
+   if (!modelbones(&r->fields[13], m, local)) {
+      free(local);
+      return RunError;
+      }
+   m3d_place(m, local, at, place);
+   free(local);
+   for (i = 0; i < 3; i++) {
+      double *axis = place + 4 * i;
+      double len = sqrt(axis[0] * axis[0] + axis[1] * axis[1] +
+                        axis[2] * axis[2]);
+      if (len > 0.0) {
+         axis[0] /= len;
+         axis[1] /= len;
+         axis[2] /= len;
+         }
+      place[12 + i] += pos[i];
+      }
+   return Succeeded;
+}
+
+/*
+ * bonepoint(model, name, p) - p, a point as MultMatrix() with the model and
+ * the bone would have it, gets its place in the scene, where the model was
+ * last drawn.  Returns RunError as modelplace() does, and Failed if it was
+ * not drawn for a while.
+ */
+int bonepoint(dptr model, dptr name, double *p)
+{
+   double place[16], scene[16], a[3];
+   struct b_record *r;
+   int i, k;
+
+   if (modelplace(model, name, place) != Succeeded)
+      return RunError;
+   r = BlkD(*model, Record);
+   if (!is:integer(r->fields[14]) ||
+       !m3d_getscene(IntVal(r->fields[14]), scene))
+      return Failed;
+   for (k = 0; k < 2; k++) {
+      double *m = k ? scene : place;
+      for (i = 0; i < 3; i++)
+         a[i] = m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i];
+      memcpy(p, a, sizeof(a));
+      }
+   return Succeeded;
+}
+
+/*
+ * modelbounds(file, b) - b gets the least x, y and z of the model of a
+ * file in the pose it was made in, and the greatest.
+ */
+int modelbounds(char *file, double *b)
+{
+   struct m3d_model *m = m3d_get(file);
+
+   return (m != NULL && m3d_bounds(m, b)) ? Succeeded : Failed;
 }
 
 /*
@@ -3249,6 +3534,21 @@ int modelbone(char *file, int i, char **name)
    if (i >= 0 && i < m->nframes)
       *name = m->frame[i].name;
    return m->nframes;
+}
+
+/*
+ * modelmat(file, i, name) - the same for the materials, of those that some
+ * triangles have.
+ */
+int modelmat(char *file, int i, char **name)
+{
+   struct m3d_model *m = m3d_get(file);
+
+   if (m == NULL)
+      return -1;
+   if (i >= 0 && i < m->ngroups && m->group[i].material >= 0)
+      *name = m->mat[m->group[i].material].name;
+   return m->ngroups;
 }
 
 /*

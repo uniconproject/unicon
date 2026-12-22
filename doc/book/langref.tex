@@ -4220,6 +4220,18 @@ background color by name, rgb, or mutable color value. \texttt{Bg()}
 fails if the background cannot be set to the requested color.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{BonePlace}
+\noindent
+{\bf BonePlace(model, s, x, y, z) : list? } \hfill {\bf place of a model's bone}
+
+\noindent
+\texttt{BonePlace(model, s, x, y, z)} returns a list of three reals, where in
+the scene the bone named \texttt{s} is of a model that \texttt{DrawModel()}
+returned, as it was last drawn. With \texttt{x, y, z}, which are 0 by default,
+it is the place of that point beside the bone. \texttt{BonePlace()} fails if
+the model has not been drawn.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{Clip}
 \noindent
 {\bf Clip(w,x:0,y:0,width:0,height:0) : window } \hfill {\bf clip to rectangle}
@@ -4414,8 +4426,11 @@ DirectX \texttt{.x} text file or a glTF 2.0 file (\texttt{.gltf} or
 \texttt{.glb}), at the point (\texttt{x, y, z}) on 3D window \texttt{w}, in its
 animation \texttt{s2}. The record that is returned has the names and lengths of
 the animations in its field \texttt{animations} and the names of the bones in
-\texttt{bones}. Other fields select the animation and set its frame, speed and
-looping. \texttt{DrawModel()} fails if the file cannot be read or has no such
+\texttt{bones}. The field \texttt{parts} is a table of the names of its
+materials; a color, a \texttt{Texture()} record or \texttt{"hidden"} assigned
+to one of them changes how that part is drawn. Other fields select the
+animation, set its frame, speed and looping, and mix a second one in.
+\texttt{DrawModel()} fails if the file cannot be read or has no such
 animation.
 
 \bigskip\hrule\vspace{0.1cm}
@@ -4749,9 +4764,14 @@ this procedure fails. The display list element is returned.
 {\bf MultMatrix(w, L) : record } \hfill {\bf multiply transformation matrix}
 
 \noindent
+{\bf MultMatrix(w, model, s) : list } \hfill {\bf go to a model's bone}
+
+\noindent
 \texttt{MultMatrix(w, L)} multiplies the current transformation matrix
 used in 3D window w by the 4x4 matrix represented as a list of 16
-values L.
+values L. \texttt{MultMatrix(w, model, s)} goes to the place of the bone
+named \texttt{s} of a model that \texttt{DrawModel()} returned; what is
+drawn next moves with the bone.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{NewColor}

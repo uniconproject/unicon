@@ -134,6 +134,17 @@ struct u3d_source {
 /*
  * Everything the backend needs to know for one draw call.
  */
+struct u3d_tint {                       /* what is done to a lit color */
+   int on;                              /* anything */
+   float color[3];                      /* it is multiplied by this, */
+   int vertices;                        /*    and the colors of the vertices, */
+   int clear;                           /*    some of which are not opaque, */
+   float glow[3];                       /* and then this is added, */
+   unsigned int glowtex;                /*    or that much of a texture */
+   unsigned int bumps;                  /* a normal map, or 0 */
+   float bumpscale;
+   };
+
 struct u3d_draw {
    float mv[16];                        /* modelview matrix */
    float proj[16];                      /* projection matrix */
@@ -143,6 +154,7 @@ struct u3d_draw {
    int lightserial;                     /* changes when a light does */
    int texenv;                          /* U3D_TEXOFF, ... */
    unsigned int tex;                    /* the texture it draws with, or 0 */
+   int smooth;                          /* its pixels go over into each other */
    int spheremap;                       /* texture coordinates from normals */
    int vcolors;                         /* vertices have colors: 1, or 2 if
                                            some are not opaque */
@@ -163,6 +175,18 @@ struct u3d_draw {
    float (*shadowmat)[16];              /* eye to map coordinates */
    float shadowamount;                  /* of the light taken away */
    int over;                            /* of the overlay */
+   struct u3d_tint tint;                /* of a part of a glTF model */
+   };
+
+/*
+ * How a material of a model is drawn.
+ */
+struct u3d_part {
+   int hidden;
+   struct u3d_material mat;
+   unsigned int tex;                    /* its texture, or 0 */
+   int nearest;                         /* which shows its pixels */
+   struct u3d_tint tint;
    };
 
 /*
@@ -1671,6 +1695,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    d->lightserial = st->lightserial;
    d->texenv = U3D_TEXOFF;
    d->tex = 0;
+   d->smooth = wc->texlinear;
    if (textured && wc->texname != 0) {
       switch (wc->texmode) {
          case U3D_REPLACE:  d->texenv = U3D_TEXREPLACE;  break;
@@ -1683,6 +1708,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    d->spheremap = 0;
    d->vcolors = 0;
    d->text = 0;
+   d->tint.on = 0;
 
    d->look = wc->look;
    d->use = NULL;
@@ -2226,6 +2252,7 @@ static int u3d_seethrough(struct u3d_draw *d)
    return u3d_cur->walking && d->text == 0 &&
       (d->vcolors == 2 ||
        (d->vcolors == 0 && d->mat->color[U3D_DIFFUSE][3] < 1.0) ||
+       (d->tint.on && d->tint.clear) ||
        (d->texenv != U3D_TEXOFF && u3db_seethrough(d->tex)));
 }
 
@@ -5659,24 +5686,58 @@ int u3d_particles(long id, struct u3d_emitparams *e)
  */
 
 /*
- * u3d_model(m, x, y, z, skin, box, mat, tex) - draw a model at x, y, z
+ * u3d_eyescene(m) - from what the matrix m places as seen from the eye to
+ * where it is in the scene.  The eye's view turns and moves.
+ */
+static void u3d_eyescene(struct u3d_state *st, double *m)
+{
+   double *v = st->eyeview, r[16];
+   int i, k, j;
+
+   for (i = 0; i < 4; i++) {
+      for (k = 0; k < 3; k++)
+         for (r[4 * i + k] = 0.0, j = 0; j < 3; j++)
+            r[4 * i + k] += v[4 * k + j] *
+               (m[4 * i + j] - m[4 * i + 3] * v[12 + j]);
+      r[4 * i + 3] = m[4 * i + 3];
+      }
+   memcpy(m, r, sizeof(r));
+}
+
+/*
+ * u3d_inscene(m) - m gets the matrix that takes what is drawn now to where
+ * it is in the scene.  Returns 0 in a walk that does not show it.
+ */
+int u3d_inscene(double *m)
+{
+   struct u3d_state *st = u3d_cur;
+
+   if (st == NULL || st->pick || st->shadowpass)
+      return 0;
+   memcpy(m, st->mv[st->mvtop], 16 * sizeof(double));
+   if (st->walking)                     /* or it is drawn once, for now */
+      u3d_eyescene(st, m);
+   return 1;
+}
+
+/*
+ * u3d_model(m, x, y, z, skin, box, part) - draw a model at x, y, z
  * in the pose of the bone matrices skin, which fits in the box, or see
- * whether it is hit when picking.  mat and tex hold the material and the
- * texture, or 0, of each of the model's materials; picking needs neither,
- * and they may be NULL then.
+ * whether it is hit when picking.  part says how each of the model's
+ * materials is drawn.
  */
 void u3d_model(struct m3d_model *m, double x, double y, double z,
-               float *skin, float *box, struct u3d_material *mat,
-               unsigned int *tex)
+               float *skin, float *box, struct u3d_part *part)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_model *gm;
    struct u3d_vertex corner[8], tri[192];
    struct u3d_draw dr;
    struct m3d_group *g;
+   struct u3d_part *pt;
    double mv[16];
    float *out;
-   int i, k, n;
+   int i, j, k, n;
 
    if (st == NULL || m->nindex == 0)
       return;
@@ -5688,11 +5749,17 @@ void u3d_model(struct m3d_model *m, double x, double y, double z,
       if (out == NULL)
          return;
       m3d_skin(m, skin, out);
-      for (i = n = 0; i < m->nindex; i++) {
-         memcpy(tri[n++].p, out + 6 * m->index[i], sizeof(tri[0].p));
-         if (n == ElemCount(tri) || i == m->nindex - 1) {
-            u3d_pickprims(tri, n, U3D_TRIANGLES, mv);
-            n = 0;
+      for (j = 0; j < m->ngroups; j++) {
+         g = &m->group[j];
+         if (g->material >= 0 && part[g->material].hidden)
+            continue;
+         for (i = n = 0; i < g->count; i++) {
+            memcpy(tri[n++].p, out + 6 * m->index[g->first + i],
+                   sizeof(tri[0].p));
+            if (n == ElemCount(tri) || i == g->count - 1) {
+               u3d_pickprims(tri, n, U3D_TRIANGLES, mv);
+               n = 0;
+               }
             }
          }
       free(out);
@@ -5724,10 +5791,16 @@ void u3d_model(struct m3d_model *m, double x, double y, double z,
       if (g->material < 0)              /* in the material in use */
          u3d_setdraw(&dr, mv, st->w->context->texmode);
       else {
+         pt = &part[g->material];
+         if (pt->hidden)
+            continue;
          u3d_setdraw(&dr, mv, 0);
-         dr.mat = &mat[g->material];
-         if (tex[g->material] != 0) {
-            dr.tex = tex[g->material];
+         dr.mat = &pt->mat;
+         dr.tint = pt->tint;
+         if (m->mat[g->material].gltf)
+            dr.smooth = !pt->nearest;
+         if (pt->tex != 0) {
+            dr.tex = pt->tex;
             switch (st->w->context->texmode) {
                case U3D_REPLACE: dr.texenv = U3D_TEXREPLACE;  break;
                case U3D_BLEND:   dr.texenv = U3D_TEXBLEND;    break;

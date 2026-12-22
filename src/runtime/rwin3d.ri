@@ -82,7 +82,8 @@ char * gl_effect_fields[] = {"kind", "amount", "color", "params"};
 char * gl_skybox_fields[] = {"top", "horizon", "bottom", "texture"};
 char * gl_shadows_fields[] = {"amount", "size", "light"};
 char * gl_model_fields[] = {"model", "animation", "frame", "speed", "loop",
-   "clock", "fade", "animations", "bones", "instance", "rate"};
+   "clock", "fade", "animations", "bones", "instance", "rate", "bounds",
+   "parts", "animation2", "mix", "above"};
 
 
 /*
@@ -90,7 +91,7 @@ char * gl_model_fields[] = {"model", "animation", "frame", "speed", "loop",
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 54 },           /* number of entries */
+   { 0,                 55 },           /* number of entries */
    { "Attribs",         REDRAW_ATTRIBS },
    { "Colors",          REDRAW_COLORS },
    { "DrawArc",         REDRAW_ARC | 6 },
@@ -144,6 +145,7 @@ stringint redraw3Dnames[] = {
    { "overlay",         REDRAW_OVERLAY },
    { "rings",           REDRAW_RINGS },
    { "slices",          REDRAW_SLICES },
+   { "texfilter",       REDRAW_TEXFILTER },
    { "texmode",         REDRAW_TEXMODE },
    };
 
@@ -284,7 +286,7 @@ dptr rec_structor3d(char *name)
    else if (!strcmp(name, "gl_shadows"))
       return rec_structnamed(&gl_shadows, "gl_shadows", 5, gl_shadows_fields);
    else if (!strcmp(name, "gl_model"))
-      return rec_structinate(&gl_model, "gl_model", 16, gl_model_fields);
+      return rec_structinate(&gl_model, "gl_model", 21, gl_model_fields);
 #endif                                  /* Graphics3D */
 
    return 0;
@@ -427,9 +429,9 @@ int init_3dcontext(wbp w)
 /*
  * reset_3dattrs(w) - what a display list starts with, whatever came before
  * it: the material, and the attributes that say how one thing is drawn.
- * The others (slices, rings, texmode, meshmode, normode, Normals(), the
- * texture, the font, the layer and the overlay) are often set once, and
- * stay as they are.
+ * The others (slices, rings, texmode, texfilter, meshmode, normode,
+ * Normals(), the texture, the font, the layer and the overlay) are often
+ * set once, and stay as they are.
  */
 void reset_3dattrs(wbp w)
 {
@@ -1035,6 +1037,28 @@ int settexmode(wbp w, char* s)
 
    MakeInt(wc->texmode, &mode);
    c_put(&f, &mode);
+   dlist_put(w, &f);
+   return Succeeded;
+}
+
+/*
+ * settexfilter(w, s) - what a texture looks like from so near that its
+ * pixels are larger than those of the window: squares (nearest), or colors
+ * that go over into one another (linear).
+ */
+int settexfilter(wbp w, char* s)
+{
+   tended struct descrip f;
+   struct descrip val;
+   int linear = !strcmp(s, "linear");
+
+   if (!linear && strcmp(s, "nearest"))
+      return RunError;
+   if (create3Dlisthdr(&f, "texfilter", 4) != Succeeded)
+      return RunError;
+   MakeInt(linear, &val);
+   c_put(&f, &val);
+   w->context->texlinear = linear;
    dlist_put(w, &f);
    return Succeeded;
 }

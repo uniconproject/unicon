@@ -1,0 +1,170 @@
+#
+# Two animations of a model at once, and the place of a bone in the scene
+# (BonePlace).  An arm of two bones, each 1 long, has a hand at its end.
+# Walk turns the upper bone by 40 degrees in 1 second and Run by 80 in 2,
+# and Lift turns the lower one by 90 and the upper one by -90 in 1.
+#
+global w, m, t
+
+procedure main()
+   local f
+
+   mkdir("mixing.d")
+   f := "mixing.d/arm.x"
+   writemodel(f)
+   w := open("mixing", "gl", "size=200,200", "bg=black", "buffer=on",
+             if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden") | stop("no 3D window: ", &errortext)
+   m := DrawModel(w, 0, 0, 0, f, "Walk") | stop("no model")
+   write("a new one: ", image(m.animation2), " ", image(m.mix), " ",
+         image(m.above))
+
+   # in step: each is at the same part of its length
+   m.frame := 5
+   hand("walk")
+   m.animation2 := "Run"
+   m.mix := 0
+   hand("none of the run")
+   m.mix := 0.5
+   hand("half of it")
+   m.mix := &null
+   hand("all of it")
+
+   # and it takes a time between the two: 1.5 seconds for a mix of a half,
+   # so that 0.3 of a second is 0.2 of the way
+   m.frame := &null
+   m.mix := 0.5
+   m.clock := t := 0
+   hand("started")
+   after(0.3, "mixed")
+   m.mix := 0
+   after(0.3, "then walk")
+   m.mix := 1
+   after(0.4, "then run")
+   m.speed := 2
+   after(0.1, "twice as fast")
+   m.speed := &null
+
+   # above a bone, the second one plays by itself
+   m.animation := m.animation2 := &null
+   hand("at rest")
+   m.animation := "Walk"
+   m.animation2 := "Lift"
+   m.mix := &null
+   m.above := "Lower"
+   m.clock := t := 0
+   hand("a lift")
+   after(1 / 3.0, "a third of it")
+   m.above := "Upper"
+   hand("of the upper bone")
+   m.above := "Hand"
+   hand("of the hand alone")
+
+   # the second one comes in over the fade
+   m.above := &null
+   m.animation := m.animation2 := &null
+   m.clock := t := 0
+   hand("at rest")
+   m.fade := 0.5
+   m.animation2 := "Lift"
+   hand("a lift begins")
+   after(0.25, "half faded in")
+   after(0.25, "wholly")
+   m.fade := &null
+   m.animation2 := &null
+
+   # where the model is
+   m.x := 3
+   hand("moved")
+   m.x := 0
+   EraseArea(w)
+   Translate(w, 0, 0, -5)
+   Rotate(w, 90, 0, 0, 1)
+   Scale(w, 2, 2, 2)
+   m := DrawModel(w, 1, 0, 0, f)
+   hand("turned")
+   Eye(w, 3, 4, 5, 0, 0, 0, 0, 1, 0)
+   hand("from elsewhere")
+   point("beside the hand", "Hand", 0.5)
+   point("above it", "Hand", 0, 0.5)
+   point("the root", "Lower")
+
+   wrong("no such bone", create BonePlace(m, "Foot"))
+   wrong("no bone", create BonePlace(m))
+   wrong("not a model", create BonePlace(w, "Hand"))
+   wrong("not a number", create BonePlace(m, "Hand", "x"))
+   m.animation2 := "Hop"
+   wrong("no such animation", create Refresh(w))
+   m.animation2 := "Run"
+   m.mix := 1.5
+   wrong("too much", create Refresh(w))
+   m.mix := -1
+   wrong("too little", create Refresh(w))
+   m.mix := &null
+   m.above := "Foot"
+   wrong("above nothing", create Refresh(w))
+   close(w)
+   remove(f)
+   remove("mixing.d")
+end
+
+procedure after(secs, what)
+   m.clock := t +:= secs
+   hand(what)
+end
+
+procedure hand(what)
+   Refresh(w)
+   point(what, "Hand")
+end
+
+procedure point(what, args[])
+   local x
+   writes(what, ":")
+   every x := !(BonePlace ! push(args, m)) do
+      writes(" ", integer(x * 100 + (if x < 0 then -0.5 else 0.5)) / 100.0)
+   write()
+end
+
+procedure wrong(what, c)
+   local x
+   &error := 1
+   x := if @c then "a result" else if &error = 0 then &errornumber || " " || left(image(&errorvalue), 6) else "failed"
+   &error := 0
+   write(what, ": ", trim(x))
+end
+
+procedure writemodel(name)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   write(f, """xof 0303txt 0032
+AnimTicksPerSecond { 10; }
+Frame Lower {
+  FrameTransformMatrix { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1;; }
+  Mesh {
+    4;
+    -0.1;0;0;, 0.1;0;0;, 0.1;1;0;, -0.1;1;0;;
+    2; 3;0,1,2;, 3;0,2,3;;
+  }
+  Frame Upper {
+    FrameTransformMatrix { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,1,0,1;; }
+    Frame Hand {
+      FrameTransformMatrix { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,1,0,1;; }
+    }
+  }
+}
+AnimationSet Walk { """, turn("Upper", 10, 40), """ }
+AnimationSet Run { """, turn("Upper", 20, 80), """ }
+AnimationSet Lift { """, turn("Lower", 10, 90, 0), turn("Upper", 10, -90), " }")
+   close(f)
+end
+
+# the keys that turn a bone from 0 to an angle in so many ticks
+procedure turn(bone, ticks, angle, y)
+   local a
+   a := dtor(angle / 2.0)
+   return "Animation { {" || bone || "} AnimationKey { 0; 2; 0; 4; 1,0,0,0;;, " ||
+      ticks || "; 4; " || cos(a) || ",0,0," || (-sin(a)) || ";;; } " ||
+      "AnimationKey { 2; 2; 0; 3; 0," || (\y | 1) || ",0;;, " || ticks ||
+      "; 3; 0," || (\y | 1) || ",0;;; } }\n"
+end

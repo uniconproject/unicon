@@ -18,7 +18,7 @@
 #define M3D_WEIGHTS  4                  /* bones that move one vertex */
 #define M3D_TICKS    4800.0             /* keys a second, by default */
 #define M3D_MAXWORD  256                /* longest name read */
-#define M3D_MAXDEPTH 1000               /* frames in frames */
+#define M3D_MAXDEPTH 250                /* frames in frames */
 #define M3D_MAXFILE  (1L << 30)         /* longest file read */
 #define M3D_MAXTRIS  (1 << 26)          /* most triangles of a model */
 #define M3D_IDLE     60.0               /* seconds an instance lasts undrawn */
@@ -35,6 +35,7 @@ struct m3d_vertex {
    float t[2];                          /* texture coordinates */
    float bone[M3D_WEIGHTS];             /* indices of its bones */
    float weight[M3D_WEIGHTS];           /* which add up to 1 */
+   unsigned char c[4];                  /* its color, if the model has any */
    };
 
 struct m3d_frame {                      /* a Frame: a joint of the skeleton */
@@ -83,15 +84,29 @@ struct m3d_anim {                       /* an AnimationSet */
    struct m3d_track *track;
    };
 
-struct m3d_material {
-   char *name;                          /* if it was named, for references */
-   float diffuse[4], specular[3], emissive[3];
-   float power;
-   char *texture;                       /* its image file, or NULL */
+struct m3d_picture {                    /* a texture of a material */
+   char *name;                          /* its image file, or NULL */
    int image;                           /* or of a glTF file, its image */
    int alpha;                           /* how that image's alpha is read */
-   void *texdisplay;                    /* the display texhandle is of */
-   int texhandle;                       /* or -1: it cannot be read */
+   int nearest;                         /* the file wants its pixels seen */
+   void *display;                       /* the display handle is of */
+   int handle;                          /* or -1: it cannot be read */
+   };
+
+/* the textures of a material: its color, its normal map, what it glows with */
+#define M3D_COLOR 0
+#define M3D_BUMPS 1
+#define M3D_GLOW  2
+#define M3D_NPICS 3
+
+struct m3d_material {
+   char *name;                          /* its number, if it has none */
+   float diffuse[4], specular[3], emissive[3];
+   float power;
+   int gltf;                            /* it is colored after it is lit */
+   int clear;                           /* some of its vertices are not opaque */
+   float bumps;                         /* how strong its normal map is */
+   struct m3d_picture pic[M3D_NPICS];
    };
 
 /*
@@ -129,9 +144,12 @@ struct m3d_model {
    int ngroups;
    struct m3d_group *group;
    int nverts, maxverts;
+   int colored;                         /* the vertices have colors */
    struct m3d_vertex *v;
    int nindex;
    unsigned int *index;
+   int bounded;                         /* bounds is known */
+   double bounds[6];                    /* its size, as it was made */
    };
 
 /*
@@ -142,14 +160,18 @@ struct m3d_instance {
    struct m3d_instance *next;
    long id;                             /* the record's instance field */
    struct m3d_model *m;
-   int anim;                            /* the animation it plays */
-   double pos;                          /* where it is in it, in keys */
+   int anim, anim2;                     /* the animations it plays */
+   double pos, pos2;                    /* where it is in them, in keys */
+   int placed;                          /* scene is known */
+   double scene[16];                    /* from the model to the scene */
    double *shown;                       /* its frames as last drawn, or NULL */
    double *from;                        /* the pose it fades from, or NULL */
    int fading;                          /* it is on its way from that pose */
    double faded;                        /* for this long, in seconds */
    double last;                         /* its clock when last drawn */
    double seen;                         /* real time it was last drawn */
+   long turn;                           /* and how many were drawn before */
+   int timed;                           /* its clock is the program's */
    };
 
 /* a mesh while it is read */
@@ -301,10 +323,10 @@ static double m3d_num(struct m3d_parse *p)
       while (*s >= '0' && *s <= '9' && e < 1000)
          e = e * 10 + (*s++ - '0');
       v *= pow(10.0, eneg ? -e : e);
-      if (v - v != 0.0) {               /* infinite, or not a number */
-         p->failed = 1;
-         return 0.0;
-         }
+      }
+   if (!(v <= 3.4e38)) {                /* too large for a float */
+      p->failed = 1;
+      return 0.0;
       }
    p->s = s;
    return neg ? -v : v;
@@ -392,6 +414,11 @@ static void m3d_close(struct m3d_parse *p)
          case '}':
             depth--;
             break;
+         case '#':
+         case '/':                      /* a comment to the end of the line */
+            if (*s == '#' || s[1] == '/')
+               while (s[1] != '\0' && s[1] != '\n') s++;
+            break;
          case '"':
             for (s++; *s != '\0' && *s != '"'; s++)
                ;
@@ -460,15 +487,6 @@ static int m3d_next(struct m3d_parse *p, char *tok, char *name, int top)
  * The parts of a model.
  */
 
-static int m3d_findframe(struct m3d_model *m, char *name)
-{
-   int i;
-   for (i = 0; i < m->nframes; i++)
-      if (m->frame[i].name != NULL && !strcmp(m->frame[i].name, name))
-         return i;
-   return -1;
-}
-
 /* a new bone; returns its index, or -1 */
 static int m3d_newbone(struct m3d_parse *p, char *name, int frame)
 {
@@ -533,6 +551,15 @@ static char *m3d_texturefile(char *model, char *name)
    return NULL;
 }
 
+static void m3d_newmaterial(struct m3d_material *mt)
+{
+   int k;
+
+   memset(mt, 0, sizeof(*mt));
+   for (k = 0; k < M3D_NPICS; k++)
+      mt->pic[k].image = mt->pic[k].handle = -1;
+}
+
 /* a Material block; returns its index, or -1 */
 static int m3d_material(struct m3d_parse *p, char *name)
 {
@@ -549,9 +576,7 @@ static int m3d_material(struct m3d_parse *p, char *name)
    m->mat = mt;
    at = m->nmats++;
    mt += at;
-   memset(mt, 0, sizeof(*mt));
-   mt->texhandle = -1;
-   mt->image = -1;
+   m3d_newmaterial(mt);
    if (name[0] != '\0' && (mt->name = m3d_strdup(name)) == NULL)
       p->failed = 1;
    m3d_floats(p, mt->diffuse, 4);
@@ -562,8 +587,8 @@ static int m3d_material(struct m3d_parse *p, char *name)
       if (k == 1 && !strcmp(tok, "texturefilename")) {
          m3d_string(p, nm);
          if (!p->failed) {
-            free(m->mat[at].texture);
-            m->mat[at].texture = m3d_texturefile(m->file, nm);
+            free(m->mat[at].pic[M3D_COLOR].name);
+            m->mat[at].pic[M3D_COLOR].name = m3d_texturefile(m->file, nm);
             }
          }
       if (k == 1)
@@ -698,11 +723,8 @@ static void m3d_materials(struct m3d_parse *p, struct m3d_mesh *me)
          for (i = 0; i < m->nmats; i++)
             if (m->mat[i].name != NULL && !strcmp(m->mat[i].name, nm))
                at = i;
-         if (at < 0)
-            continue;
-         }
+         }                              /* or none; the next has its number */
       else if (!strcmp(tok, "material")) {
-         nm[0] = '\0';
          at = m3d_material(p, nm);
          }
       else {
@@ -1145,7 +1167,8 @@ static void m3d_free(struct m3d_model *m)
       }
    for (i = 0; i < m->nmats; i++) {
       free(m->mat[i].name);
-      free(m->mat[i].texture);
+      for (k = 0; k < M3D_NPICS; k++)
+         free(m->mat[i].pic[k].name);
       }
    for (i = 0; i < m->nimages; i++)
       free(m->image[i].data);
@@ -1161,6 +1184,35 @@ static void m3d_free(struct m3d_model *m)
    free(m);
 }
 
+/* a frame by its name */
+struct m3d_named {
+   char *name;
+   int frame;
+   };
+
+static int m3d_namedcmp(const void *a, const void *b)
+{
+   const struct m3d_named *x = a, *y = b;
+   int c = strcmp(x->name, y->name);
+
+   return c ? c : x->frame - y->frame;
+}
+
+/* the first frame with a name, among n sorted ones, or -1 */
+static int m3d_findframe(struct m3d_named *nm, int n, char *name)
+{
+   int low = 0, high = n, mid;
+
+   while (low < high) {
+      mid = low + (high - low) / 2;
+      if (strcmp(nm[mid].name, name) < 0)
+         low = mid + 1;
+      else
+         high = mid;
+      }
+   return (low < n && !strcmp(nm[low].name, name)) ? nm[low].frame : -1;
+}
+
 /*
  * m3d_finish(p) - the whole file has been read: find the frames that
  * bones and animations name, and put the triangles in the order of
@@ -1170,16 +1222,36 @@ static void m3d_finish(struct m3d_parse *p)
 {
    struct m3d_model *m = p->m;
    struct m3d_group *g;
-   int i, k, n, *count, mat;
+   struct m3d_named *nm;
+   char num[20];
+   int i, k, n, names = 0, *count, mat;
 
+   if ((nm = malloc((m->nframes + 1) * sizeof(*nm))) == NULL) {
+      p->failed = 1;
+      return;
+      }
+   for (i = 0; i < m->nframes; i++)
+      if (m->frame[i].name != NULL) {
+         nm[names].name = m->frame[i].name;
+         nm[names++].frame = i;
+         }
+   qsort(nm, names, sizeof(*nm), m3d_namedcmp);
+
+   for (i = 0; i < m->nmats; i++)       /* a program knows it by its name */
+      if (m->mat[i].name == NULL) {
+         sprintf(num, "%d", i + 1);
+         if ((m->mat[i].name = m3d_strdup(num)) == NULL)
+            p->failed = 1;
+         }
    for (i = 0; i < m->nbones; i++)
       if (m->bone[i].name != NULL)
-         m->bone[i].frame = m3d_findframe(m, m->bone[i].name);
+         m->bone[i].frame = m3d_findframe(nm, names, m->bone[i].name);
    for (i = 0; i < m->nanims; i++) {
       struct m3d_anim *an = &m->anim[i];
       for (k = n = 0; k < an->ntracks; k++) {
          if (an->track[k].name != NULL)
-            an->track[k].frame = m3d_findframe(m, an->track[k].name);
+            an->track[k].frame = m3d_findframe(nm, names,
+                                               an->track[k].name);
          if (an->track[k].frame < 0)
             m3d_freetrack(&an->track[k]);
          else
@@ -1187,6 +1259,8 @@ static void m3d_finish(struct m3d_parse *p)
          }
       an->ntracks = n;
       }
+
+   free(nm);
 
    count = calloc(m->nmats + 2, sizeof(int));
    m->group = calloc(m->nmats + 1, sizeof(struct m3d_group));
@@ -1299,6 +1373,7 @@ static struct m3d_model *m3d_load(char *file)
  */
 static struct m3d_model *m3d_models;
 static struct m3d_instance *m3d_instances;
+static long m3d_ninstances, m3d_turns;  /* how many, and drawn so far */
 #ifdef Concurrent
 static pthread_mutex_t m3d_mtx = PTHREAD_MUTEX_INITIALIZER;
 #define M3D_LOCK() pthread_mutex_lock(&m3d_mtx)
@@ -1466,6 +1541,9 @@ static void m3d_trackpose(struct m3d_track *tr, double key, double *local)
                     f * (ks->v[16 * b + i] - ks->v[16 * a + i]);
       return;
       }
+   if (tr->keys[M3D_ROTATION].n + tr->keys[M3D_SCALE].n +
+       tr->keys[M3D_POSITION].n == 0)
+      return;                           /* it says nothing of the frame */
    m3d_identity(local);
    ks = &tr->keys[M3D_ROTATION];
    if (ks->n > 0) {
@@ -1656,7 +1734,62 @@ static void m3d_blend(double *a, double *b, double f, double *r)
 }
 
 /*
- * m3d_advance(id, m, anim, frame, speed, loop, clock, fade, local) -
+ * m3d_mix(m, anim, key, mix, above, local) - move the frames that an
+ * animation moves the part mix of the way from where local has them to
+ * where they are at a key of it: all of them, or if above is a frame,
+ * that one and those it carries.
+ */
+static void m3d_mix(struct m3d_model *m, int anim, double key, double mix,
+                    int above, double *local)
+{
+   struct m3d_anim *an = &m->anim[anim];
+   struct m3d_track *tr;
+   double a[16], b[16];
+   int i, k;
+
+   if (mix <= 0.0)
+      return;
+   for (i = 0; i < an->ntracks; i++) {
+      tr = &an->track[i];
+      for (k = tr->frame; above >= 0 && k >= 0 && k != above;
+           k = m->frame[k].parent)
+         ;
+      if (above >= 0 && k < 0)
+         continue;
+      memcpy(a, m->frame[tr->frame].local, sizeof(a));
+      m3d_trackpose(tr, key, a);
+      if (mix < 1.0) {
+         m3d_blend(local + 16 * tr->frame, a, mix, b);
+         memcpy(a, b, sizeof(a));
+         }
+      memcpy(local + 16 * tr->frame, a, sizeof(a));
+      }
+}
+
+/*
+ * m3d_within(pos, length, loop, given) - where an animation is that has
+ * gone on to pos: past its end it starts again if loop is set, and stays
+ * there otherwise.
+ */
+static double m3d_within(double pos, double length, int loop, int given)
+{
+   if (length <= 0.0)
+      return 0.0;
+   if (loop) {
+      /* a frame that is the length is the end, not the start again */
+      if (pos > length || (pos == length && !given)) {
+         pos = fmod(pos, length);
+         if (pos == 0.0 && given)
+            pos = length;
+         }
+      return (pos < 0.0) ? pos + length : pos;
+      }
+   return (pos < 0.0) ? 0.0 : (pos > length) ? length : pos;
+}
+
+/*
+ * m3d_advance(id, m, anim, frame, speed, loop, clock, fade, anim2, mix,
+ * above, local) -
  * the place of each frame of instance id of the model in its parent
  * now, 16 numbers each.  A frame that is not negative is where its
  * animation is, in keys; otherwise it has moved on by the time since
@@ -1666,24 +1799,35 @@ static void m3d_blend(double *a, double *b, double f, double *r)
  * if loop is set, and stays there otherwise.  When the animation
  * changes and fade is more than 0, the pose moves from the one last
  * drawn to the new animation's over that many seconds of the clock.
- * Instances that have not been drawn for a while are forgotten.
+ * With anim2 another animation is mixed in (m3d_mix()).  Above a frame it
+ * plays by itself.  Otherwise the two are ways of moving on, such as a
+ * walk and a run, and keep step: each is at the same part of its length,
+ * which passes in a time between those the two take.
+ * Instances that have not been drawn for a while are forgotten, but not
+ * those whose window was not redrawn: the others were not drawn either.
  */
 static void m3d_advance(long id, struct m3d_model *m, int anim, double frame,
                         double speed, int loop, double clock, double fade,
-                        double *local)
+                        int anim2, double mix, int above, double *local)
 {
    struct m3d_instance *in, **ip;
-   double now = m3d_seconds(), length, t, b[16], *a;
+   double now = m3d_seconds(), length, length2, t, dt, pace = 1.0, b[16], *a;
    size_t size = (m->nframes + 1) * 16 * sizeof(double);
-   int i;
+   int i, fresh, step;
 
    length = (anim >= 0) ? m->anim[anim].length : 0.0;
+   length2 = (anim2 >= 0) ? m->anim[anim2].length : 0.0;
+   step = (above < 0 && length > 0.0 && length2 > 0.0);
+   if (step)
+      pace = length / (length + mix * (length2 - length));
    t = (clock >= 0.0) ? clock : now;
    M3D_LOCK();
    for (ip = &m3d_instances; (in = *ip) != NULL; ) {
       if (in->id == id)
          break;
-      if (now - in->seen > M3D_IDLE) {
+      if (now - in->seen > M3D_IDLE &&
+          m3d_turns - in->turn > 2 * m3d_ninstances) {
+         m3d_ninstances--;
          *ip = in->next;
          free(in->shown);
          free(in->from);
@@ -1697,21 +1841,25 @@ static void m3d_advance(long id, struct m3d_model *m, int anim, double frame,
       in->m = NULL;
       in->next = m3d_instances;
       m3d_instances = in;
+      m3d_ninstances++;
       }
    if (in == NULL) {
       M3D_UNLOCK();
       m3d_locals(m, anim, (frame >= 0.0) ? frame : 0.0, local);
       return;
       }
-   if (in->m != m) {                    /* another skeleton */
+   fresh = (in->m != m);
+   if (fresh) {                         /* another skeleton */
       free(in->shown);
       free(in->from);
       in->shown = in->from = NULL;
-      in->fading = 0;
+      in->fading = in->placed = 0;
       }
-   if (in->m != m || in->anim != anim) {
+   dt = (!fresh && t > in->last && in->timed == (clock >= 0.0)) ?
+      t - in->last : 0.0;
+   if (fresh || in->anim != anim || in->anim2 != anim2) {
       in->fading = 0;
-      if (in->m == m && fade > 0.0 && in->shown != NULL) {
+      if (!fresh && fade > 0.0 && in->shown != NULL) {
          if (in->from == NULL)
             in->from = malloc(size);
          if (in->from != NULL) {
@@ -1720,36 +1868,33 @@ static void m3d_advance(long id, struct m3d_model *m, int anim, double frame,
             in->faded = 0.0;
             }
          }
-      in->m = m;
-      in->anim = anim;
+      }
+   else
+      in->faded += dt;
+   if (fresh || in->anim != anim)
       in->pos = 0.0;
-      }
-   else if (t > in->last) {
-      in->pos += (t - in->last) * speed * m->ticks;
-      in->faded += t - in->last;
-      }
+   else
+      in->pos += dt * speed * m->ticks * pace;
+   if (fresh || in->anim2 != anim2)
+      in->pos2 = 0.0;
+   else
+      in->pos2 += dt * speed * m->ticks;
+   in->m = m;
+   in->anim = anim;
+   in->anim2 = anim2;
    if (frame >= 0.0)
       in->pos = frame;
-   if (length <= 0.0)
-      in->pos = 0.0;
-   else if (loop) {
-      /* a frame that is the length is the end, not the start again */
-      if (in->pos > length || (in->pos == length && frame < 0.0)) {
-         in->pos = fmod(in->pos, length);
-         if (in->pos == 0.0 && frame >= 0.0)
-            in->pos = length;
-         }
-      if (in->pos < 0.0)
-         in->pos += length;
-      }
-   else if (in->pos < 0.0)
-      in->pos = 0.0;
-   else if (in->pos > length)
-      in->pos = length;
+   in->pos = m3d_within(in->pos, length, loop, frame >= 0.0);
+   in->pos2 = step ? in->pos / length * length2 :
+      m3d_within(in->pos2, length2, loop, 0);
    in->last = t;
+   in->timed = (clock >= 0.0);
    in->seen = now;
+   in->turn = ++m3d_turns;
 
    m3d_locals(m, anim, in->pos, local);
+   if (anim2 >= 0)
+      m3d_mix(m, anim2, in->pos2, mix, above, local);
    if (in->fading && (fade <= 0.0 || in->faded >= fade))
       in->fading = 0;
    if (in->fading)
@@ -1788,6 +1933,39 @@ static void m3d_shown(long id, struct m3d_model *m, int anim, double frame,
       }
    M3D_UNLOCK();
    m3d_locals(m, anim, (frame >= 0.0) ? frame : 0.0, local);
+}
+
+/*
+ * m3d_setscene(id, scene) - instance id is drawn where the matrix scene
+ * takes it.
+ */
+static void m3d_setscene(long id, double *scene)
+{
+   struct m3d_instance *in;
+
+   M3D_LOCK();
+   for (in = m3d_instances; in != NULL && in->id != id; in = in->next)
+      ;
+   if (in != NULL) {
+      memcpy(in->scene, scene, sizeof(in->scene));
+      in->placed = 1;
+      }
+   M3D_UNLOCK();
+}
+
+/* what it is; 0 if the instance has not been drawn or is forgotten */
+static int m3d_getscene(long id, double *scene)
+{
+   struct m3d_instance *in;
+   int found;
+
+   M3D_LOCK();
+   for (in = m3d_instances; in != NULL && in->id != id; in = in->next)
+      ;
+   if ((found = (in != NULL && in->placed)))
+      memcpy(scene, in->scene, sizeof(in->scene));
+   M3D_UNLOCK();
+   return found;
 }
 
 /*
@@ -1892,6 +2070,21 @@ static int m3d_pose(struct m3d_model *m, double *local, float *skin,
 }
 
 /*
+ * m3d_place(m, local, i, all) - all gets the place in the model of its
+ * frame i, when its frames have the places in their parents local gives.
+ */
+static void m3d_place(struct m3d_model *m, double *local, int i, double *all)
+{
+   double r[16];
+
+   memcpy(all, local + 16 * i, 16 * sizeof(double));
+   while ((i = m->frame[i].parent) >= 0) {
+      m3d_mul(r, all, local + 16 * i);
+      memcpy(all, r, sizeof(r));
+      }
+}
+
+/*
  * m3d_skin(m, skin, out) - where the bone matrices of a pose put the
  * vertices of a model: out gets a position and a normal, 6 numbers, for
  * each vertex.  The normals are not of length 1.
@@ -1918,4 +2111,51 @@ static void m3d_skin(struct m3d_model *m, float *skin, float *out)
             out[3 + j] += w * (s[j] * x + s[4 + j] * y + s[8 + j] * z);
          }
       }
+}
+
+/*
+ * m3d_bounds(m, b) - the least x, y and z of the model in the pose it was
+ * made in, and the greatest.  A model without triangles has none.  Returns
+ * 0 if memory runs out.
+ */
+static int m3d_bounds(struct m3d_model *m, double *b)
+{
+   double *local = NULL, lim[6];
+   float *skin = NULL, *out = NULL, *p, box[6];
+   int i, j, known, done = 0;
+
+   M3D_LOCK();
+   if ((known = m->bounded))
+      memcpy(b, m->bounds, sizeof(lim));
+   M3D_UNLOCK();
+   if (known)
+      return 1;
+   local = malloc((m->nframes + 1) * 16 * sizeof(double));
+   skin = malloc((m->nbones + 1) * 16 * sizeof(float));
+   out = malloc((m->nverts + 1) * 6 * sizeof(float));
+   if (local != NULL && skin != NULL && out != NULL) {
+      m3d_locals(m, -1, 0.0, local);
+      if (m3d_pose(m, local, skin, box)) {
+         m3d_skin(m, skin, out);
+         for (j = 0; j < 6; j++)
+            lim[j] = 0.0;
+         for (i = 0; i < m->nindex; i++) {
+            p = out + 6 * m->index[i];
+            for (j = 0; j < 3; j++) {
+               if (i == 0 || p[j] < lim[j]) lim[j] = p[j];
+               if (i == 0 || p[j] > lim[3 + j]) lim[3 + j] = p[j];
+               }
+            }
+         M3D_LOCK();
+         memcpy(m->bounds, lim, sizeof(lim));
+         m->bounded = 1;
+         M3D_UNLOCK();
+         memcpy(b, lim, sizeof(lim));
+         done = 1;
+         }
+      }
+   free(local);
+   free(skin);
+   free(out);
+   return done;
 }

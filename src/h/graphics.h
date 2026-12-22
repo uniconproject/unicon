@@ -83,6 +83,7 @@
 #define REDRAW_CURVE            0x340
 #define REDRAW_SECTION          0x350
 #define REDRAW_COLORS           0x360
+#define REDRAW_TEXFILTER        0x370
 
 /* the built-in looks of Shading() */
 #define U3D_LOOKDEFAULT 0
@@ -592,6 +593,7 @@ struct u3d_material {
   struct b_realarray  *normals;         /* vertex normals data */ \
   int           autogen;                /* generate texture coordinates */ \
   int           texmode;                /* textures on or off */ \
+  int           texlinear;              /* and smooth when they are near */ \
   int           numtexcoords;           /* # of texture coordinates used */ \
   struct b_realarray  *texcoords;       /* texture coordinates */ \
   int           numcolors;              /* # of vertex colors used */ \
@@ -995,7 +997,8 @@ struct wbind_list {
 #define A_LAYER         91
 #define A_OVERLAY       92
 #define A_RESOLUTION    93
+#define A_TEXFILTER     94
 
-#define NUMATTRIBS      93
+#define NUMATTRIBS      94
 
 #define XICONSLEEP      20 /* milliseconds */

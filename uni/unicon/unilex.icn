@@ -160,6 +160,9 @@ initial {
    punc_table["`"] := do_backquote
    every punc_table[!&digits] := do_digits
    every punc_table["_" | !&letters] := do_letters
+$ifdef _UNICODE
+   every punc_table[char(16r80 to 16rff)] := do_nonascii
+$endif
    }
 
    # after a string that went on to another line, the column is where it
@@ -213,6 +216,27 @@ procedure do_letters()
    tokflags +:= x[1]
    return x[2]
 end
+
+$ifdef _UNICODE
+#
+# do_nonascii() - a character outside ASCII, read as its UTF-8 bytes.  Only
+# a regular expression literal may hold one outside quotes, and there each
+# is an identifier token of its own, a one-character tagged string.
+#
+procedure do_nonascii()
+   static continuation
+   initial every (continuation := '') ++:= char(16r80 to 16rbf)
+   if next_gt_is_ender === 1 & /bytelits then {
+      yytext ||:= tab(many(continuation))
+      if *yytext > 1 & *unicode(yytext) = 1 then {
+         yytext := unicode(yytext)
+         tokflags +:= Beginner+Ender
+         return IDENT
+         }
+      }
+   return uni_error()
+end
+$endif
 
 procedure do_digits()
   local c, expstr, dsz, numdie

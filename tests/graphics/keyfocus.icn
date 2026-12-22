@@ -38,6 +38,24 @@ procedure main()
    focus("keyfocusb")
    xdo("keyup a")
    write("no releases, focus lost: ", events(a, 0))
+
+   # inputmask=f asks for the change itself, which comes after the releases
+   focus("keyfocusa")
+   WAttrib(a, "inputmask=kf")
+   write("inputmask: ", WAttrib(a, "inputmask"))
+   xdo("keydown a")
+   write("down: ", events(a, 1))
+   focus("keyfocusb")
+   write("focus lost: ", events(a, 2))
+   xdo("keyup a")
+   focus("keyfocusa")
+   write("focus back: ", events(a, 1))
+
+   # a time limit holds though events come that the program does not get
+   WAttrib(a, "inputmask=k")
+   focus("keyfocusb")
+   system("(sleep 0.2; xdotool search --name '^keyfocusa$' windowfocus %1) &")
+   write("in half a second: ", events(a, 1, 500))
 end
 
 procedure focus(name)
@@ -52,11 +70,11 @@ end
 # the next n events of w, and any that come in the next tenth of a second;
 # a key that is held down repeats, as a release and a press, which are left
 # out: a machine so slow that they keep coming waits for 40 of them at most
-procedure events(w, n)
+procedure events(w, n, most)
    local L, s, repeats
    L := []
    repeats := 0
-   while put(L, name(Event(w, if *L < n then 3000 else 100))) do
+   while put(L, name(Event(w, if *L < n then \most | 3000 else 100))) do
       if *L > 1 & L[-2] == "-" || L[-1] then {
          every 1 to 2 do pull(L)
          if (repeats +:= 1) >= 40 then break

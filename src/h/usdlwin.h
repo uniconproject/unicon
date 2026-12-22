@@ -42,6 +42,7 @@ struct usdlgl;
 #define USDL_EV_CLOSE    9      /* close requested by the user */
 #define USDL_EV_EXPOSE   10
 #define USDL_EV_STATE    11     /* minimized, maximized, restored, ... */
+#define USDL_EV_FOCUS    12     /* key: it has the keyboard focus, or not */
 
 /* modifier bits */
 #define USDL_MOD_SHIFT   1

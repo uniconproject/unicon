@@ -741,6 +741,7 @@ int checkOpenConsole( FILE *w, char *s );
    void wflush          (wbp w);
 #endif
    int  wgetq           (wbp w, dptr res, int t);
+   void charkey         (int c, dptr d);
    FILE *wopen          (char *nm, struct b_list *hp, dptr attr, int n, int *e, int is_3d);
 #ifdef Graphics3D
    FILE *wopengl        (char *nm, struct b_list *hp, dptr attr, int n,int *e);
@@ -782,6 +783,7 @@ int checkOpenConsole( FILE *w, char *s );
       int       seticonimage            (wbp w, dptr dp);
       void      makeIcon                (wbp w, int x, int y);
       int       translate_key_event     (XKeyEvent *k1, char *s, KeySym *k2);
+      int       keysym_char     (KeySym k);
       int       handle_misc             (wdp display, wbp w);
       int       wait_destroyed          (wsp ws);
       wdp       alc_display             (char *s);

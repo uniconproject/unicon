@@ -631,6 +631,17 @@ void handle_keypress(wbp wb, UINT msg, WPARAM wp, LPARAM lp, int meta)
    qevent(ws, &d, x, y, t, flags);
    }
 
+/*
+ * The window lost the keyboard focus or got it back.
+ */
+static void focus_event(wsp ws, int e)
+   {
+   struct descrip d;
+
+   MakeInt(e, &d);
+   qevent(ws, &d, ws->pointerx, ws->pointery, GetMessageTime(), 0);
+   }
+
 void handle_mouse(wbp wb, UINT msg, WPARAM wp, LPARAM lp)
    {
    wsp ws = wb->window;
@@ -984,6 +995,7 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ws->heldkey[n] = 0;
             handle_keypress(wb, WM_KEYUP, n, 0, 0);
             }
+      if (ws->inputmask & WindowFocusMask) focus_event(ws, FOCUSLOST);
       if (ws->hasCaret) {
          HideCaret(ws->iconwin);
          DestroyCaret();
@@ -991,6 +1003,7 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
          }
       break;
    case WM_SETFOCUS:
+      if (ws->inputmask & WindowFocusMask) focus_event(ws, FOCUSBACK);
       if (ws->focusChild)
          SetFocus(ws->focusChild);
       else if (ISCURSORON(wb)) {
@@ -4610,6 +4623,12 @@ int setinputmask(wbp w, char *val)
       }
    else {
       ws->inputmask &= ~WindowClosureMask;
+      }
+   if (strchr(val,'f')) {
+      ws->inputmask |= WindowFocusMask;
+      }
+   else {
+      ws->inputmask &= ~WindowFocusMask;
       }
    if (strchr(val,'t')) {
       if (!(ws->inputmask | TouchInputMask)) {

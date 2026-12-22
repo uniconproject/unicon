@@ -700,6 +700,11 @@ int handle_misc(wdp wd, wbp w)
          XNextEvent(wd->display, &event);
          XUnlockDisplay(wd->display);
          }
+      if (event.type == MappingNotify) {        /* another keyboard layout */
+         XRefreshKeyboardMapping(&event.xmapping);
+         if (w != NULL) return 1;
+         continue;
+         }
       evwin = event.xexpose.window;  /* go ahead, criticize all you like */
 
 /* could avoid doing this search every event by handling 1 window at a time */
@@ -1109,12 +1114,23 @@ int pollevent()
    return 400;
    }
 
+/* milliseconds of a clock that nobody sets */
+static double x_ticks(void)
+   {
+   struct timespec ts;
+
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
+   }
+
 /*
- * get a single item from w's pending queue
+ * get a single item from w's pending queue; wait at most t milliseconds
+ * if t > 0.  Returns 1, or -1 if the window died, -2 if time ran out.
  */
 int wgetq(wbp w, dptr res, int t)
    {
    int posted = 0;
+   double left, deadline = (t > 0) ? x_ticks() + t : 0.0;
 
    while (1) {
       wdp wd = w->window->display; /* leave inside loop; ws->pix can change! */
@@ -1127,12 +1143,21 @@ int wgetq(wbp w, dptr res, int t)
          }
       postcursor(w);            /* post every time in case resize erased it */
       posted = 1;
-      /* If we need a timeout, we select right here so we know an event will
-         be available when XNextEvent is called by handle_misc */
-      if (t > 0 && iselect(XConnectionNumber(wd->display), t) == 0)
-            /* timer expired */
-            return -2;
-      if (handle_misc(wd, w) == -1) {
+      /*
+       * With a time limit, wait here for the display and then take only the
+       * events there are: handle_misc() of a window waits for one that the
+       * program gets, however many others come before it.
+       */
+      if (t > 0 && !XPending(wd->display)) {
+         left = deadline - x_ticks();
+         if (left <= 0.0 ||
+             iselect(XConnectionNumber(wd->display), (int)left + 1) == 0) {
+            if (posted)
+               scrubcursor(w);
+            return -2;                  /* timer expired */
+            }
+         }
+      if (handle_misc(wd, (t > 0) ? NULL : w) == -1) {
          if (posted)
             scrubcursor(w);
          return -1;
@@ -2398,6 +2423,12 @@ int setinputmask(wbp w, char *val)
    else {
       ws->inputmask &= ~WindowClosureMask;
       }
+   if (strchr(val,'f')) {
+      ws->inputmask |= WindowFocusMask;
+      }
+   else {
+      ws->inputmask &= ~WindowFocusMask;
+      }
 
    if (ws->win)
       XSelectInput(ws->display->display, ws->win, XMasks(ws->inputmask));
@@ -3475,7 +3506,20 @@ static void handle_keypress(wbp w, XKeyEvent *event)
       return;
       }
 
-   switch (i=translate_key_event(event, s, &k)) {
+   i = translate_key_event(event, s, &k);
+   if (i >= 0 && (j = keysym_char(k)) != 0) {   /* a letter of another script */
+      if (up) {
+         MakeInt(-j - 128, &d);
+         }
+      else {
+         if (ws->inputmask & KeyReleaseMask) ws->heldkey[kc] = -j - 128;
+         charkey(j, &d);
+         }
+      qevent(ws, &d, event->x, event->y,
+             (uword)event->time, event->state);
+      return;
+      }
+   switch (i) {
    case -1:
       return;
    case 0:
@@ -3507,7 +3551,8 @@ static void handle_keypress(wbp w, XKeyEvent *event)
 /*
  * The window lost the keyboard focus or got it back.  The releases of the
  * keys that are down go to another window, or went there in the meantime,
- * so report them here.  Returns the number of events queued.
+ * so report them here, and then the change itself if the program asks for
+ * that.  Returns the number of events queued.
  */
 static int handle_focus(wbp w, XFocusChangeEvent *event)
    {
@@ -3516,24 +3561,30 @@ static int handle_focus(wbp w, XFocusChangeEvent *event)
    struct descrip d;
    int kc, n = 0;
 
-   if (!(ws->inputmask & KeyReleaseMask) || event->detail == NotifyPointer)
-      return 0;
-   memset(down, 0, sizeof(down));
+   if (event->detail == NotifyPointer) return 0;
    /*
     * A grab, such as a window manager's, takes the keys but gives the
     * focus back: ask then which ones are still down.
     */
-   if (event->type == FocusIn)
-      XQueryKeymap(ws->display->display, down);
-   else if (event->mode == NotifyGrab)
-      return 0;
-   for (kc = 0; kc < 256; kc++)
-      if (ws->heldkey[kc] != 0 && !(down[kc >> 3] & (1 << (kc & 7)))) {
-         MakeInt(ws->heldkey[kc], &d);
-         ws->heldkey[kc] = 0;
-         qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
-         n++;
-         }
+   if ((ws->inputmask & KeyReleaseMask) &&
+       !(event->type == FocusOut && event->mode == NotifyGrab)) {
+      memset(down, 0, sizeof(down));
+      if (event->type == FocusIn)
+         XQueryKeymap(ws->display->display, down);
+      for (kc = 0; kc < 256; kc++)
+         if (ws->heldkey[kc] != 0 && !(down[kc >> 3] & (1 << (kc & 7)))) {
+            MakeInt(ws->heldkey[kc], &d);
+            ws->heldkey[kc] = 0;
+            qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
+            n++;
+            }
+      }
+   if ((ws->inputmask & WindowFocusMask) && event->detail != NotifyInferior &&
+       event->mode != NotifyGrab && event->mode != NotifyUngrab) {
+      MakeInt((event->type == FocusIn) ? FOCUSBACK : FOCUSLOST, &d);
+      qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
+      n++;
+      }
    return n;
    }
 

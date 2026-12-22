@@ -110,7 +110,7 @@ xftsupp.$(O): $(AUTO_H) ../h/corefont.h ../h/graphics.h ../h/xwin.h
 
 dlrgint.$(O): $(AUTO_H) ../h/rproto.h ../h/rexterns.h ../h/rmacros.h ../h/rstructs.h
 
-xwindow.$(O): $(AUTO_H) ../h/graphics.h ../h/xwin.h
+xwindow.$(O): $(AUTO_H) ../h/graphics.h ../h/xwin.h ../h/xkeysyms.h
 
 rswitch.$(O): $(RSWITCH_SRC)
 	$(CMNT)@echo "   [COMMON] rswitch ($<)"

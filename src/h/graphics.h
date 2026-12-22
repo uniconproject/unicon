@@ -763,6 +763,7 @@ typedef struct _wstate {
   int           eQfront, eQback;
   char          *cursorname;
   struct descrip filep, listp;          /* icon values for this window */
+  struct descrip keyrest;               /* bytes of a key that a read left */
   struct wbind_list *children;
   struct _wbinding *parent;
   wdp                display;

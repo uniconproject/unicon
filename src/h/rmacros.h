@@ -840,7 +840,9 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define MOUSEMOVED      (-12)
 #define SCROLLUP        (-13)
 #define SCROLLDOWN      (-14)
-#define LASTEVENTCODE   SCROLLDOWN
+#define FOCUSLOST       (-15)
+#define FOCUSBACK       (-16)
+#define LASTEVENTCODE   FOCUSBACK
 
 /*
  * Type codes (descriptors and blocks).

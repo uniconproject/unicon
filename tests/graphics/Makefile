@@ -69,6 +69,10 @@ ifneq ($(XVFB),)
 # keyfocus types and moves the focus with xdotool, where there is one
 ifneq ($(shell command -v xdotool 2>/dev/null),)
 KEYTESTS = keyfocus
+# keylayout changes the keyboard layout too
+ifneq ($(shell command -v setxkbmap 2>/dev/null),)
+KEYTESTS += keylayout
+endif
 endif
 TARGETS = $(GFXTESTS) $(EVTESTS) $(KEYTESTS) $(THRTESTS)
 TEST_ENV = sh $(srcdir)/../xvfb.sh $(TIMEOUT)

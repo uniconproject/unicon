@@ -753,6 +753,8 @@ void initalloc(word codesize)
             markblock(&(ws->filep));
          if (is:list(ws->listp))
             markblock(&(ws->listp));
+         if (StrLen(ws->keyrest) > 0)
+            postqual(&(ws->keyrest));
 #ifdef Graphics3D
          if (is:list(ws->funclist))
             markblock(&(ws->funclist));

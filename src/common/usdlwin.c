@@ -976,6 +976,14 @@ static void base_event(struct usdl_event *ev, int type, struct usdlwin *uw,
 static int alt_text;
 
 /*
+ * A key comes up as the character that it typed, whatever the modifiers
+ * are by then.  typed[] has one more than the character of each key that is
+ * down, or 0, and typing is the key that the next text input event is from.
+ */
+static int typed[SDL_SCANCODE_COUNT];
+static SDL_Scancode typing;
+
+/*
  * The character Alt chooses for key k, as held, when it chooses one
  * rather than acting as Meta, or 0.  On Windows that is AltGr (right Alt, which
  * Windows sends with a Ctrl); on macOS either Option key.  Elsewhere
@@ -1006,6 +1014,24 @@ static SDL_Keycode alt_types(SDL_KeyboardEvent *k)
 #endif
 }
 
+/*
+ * Queue ev, the character ev->key that the key sc types.  A key that repeats
+ * may type another one than before, which comes up then.
+ */
+static void push_typed(struct usdl_event *ev, SDL_Scancode sc)
+{
+   if (sc > SDL_SCANCODE_UNKNOWN && sc < SDL_SCANCODE_COUNT) {
+      if (typed[sc] != 0 && typed[sc] != ev->key + 1) {
+         struct usdl_event up = *ev;
+         up.type = USDL_EV_KEYUP;
+         up.key = typed[sc] - 1;
+         push_event(&up);
+         }
+      typed[sc] = ev->key + 1;
+      }
+   push_event(ev);
+}
+
 static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
 {
    struct usdl_event ev;
@@ -1016,10 +1042,21 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
    if (is_modifier(k->key)) return;
    if (down)
       alt_text = 0;
+   typing = down ? k->scancode : SDL_SCANCODE_UNKNOWN;
    base_event(&ev, down ? USDL_EV_KEYDOWN : USDL_EV_KEYUP, uw, k->timestamp);
    ev.mods = mods;
    SDL_GetMouseState(&fx, &fy);
    ev.x = (int)fx; ev.y = (int)fy;
+
+   if (!down && k->scancode < SDL_SCANCODE_COUNT && typed[k->scancode] != 0) {
+      ev.key = typed[k->scancode] - 1;
+      typed[k->scancode] = 0;
+      if (alt_types(k) != 0)            /* Alt chose the character */
+         ev.mods &= ~(USDL_MOD_CTRL | USDL_MOD_META);
+      ev.ischar = 1;
+      push_event(&ev);
+      return;
+      }
 
    sym = keysym_of(k->key, mods & USDL_MOD_SHIFT, k->mod & SDL_KMOD_NUM);
    if (sym) {
@@ -1042,8 +1079,8 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
          alt_text = 1;                  /* the text input event has it */
          return;
          }
-      if (shifted > 0xFF || (shifted >= 0x7F && shifted < 0xA0))
-         return;                        /* nothing Unicon can report */
+      if (shifted > 0x10FFFF || (shifted >= 0x7F && shifted < 0xA0))
+         return;                        /* no character */
       ev.key = (int)shifted;
       ev.mods = mods & ~(USDL_MOD_CTRL | USDL_MOD_META);
       ev.ischar = 1;
@@ -1055,18 +1092,20 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
       /*
        * With key_event true SDL drops every modifier, so Shift would be
        * lost on Ctrl and Meta keys and on key releases; look the key up
-       * with the modifiers that choose the character.  On a non-Latin
-       * layout that gives a character Unicon cannot report, so then use
-       * the Latin key SDL reports for the layout, as before.
+       * with the modifiers that choose the character.  With Ctrl or Meta
+       * on a non-Latin layout, use the Latin key SDL reports for the layout,
+       * so that Ctrl-C is that on every keyboard.
        */
       shifted = SDL_GetKeyFromScancode(k->scancode, k->mod &
                    (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE), false);
       if (!(shifted >= 0x20 && shifted < 0x7F) &&
-          !(shifted >= 0xA0 && shifted <= 0xFF))
+          !(shifted >= 0xA0 &&
+            shifted <= ((mods & (USDL_MOD_CTRL | USDL_MOD_META)) ?
+                        0xFF : 0x10FFFF)))
          shifted = SDL_GetKeyFromScancode(k->scancode, k->mod, true);
       if (shifted >= 0x20 && shifted < 0x7F)
          ch = (int)shifted;
-      else if (shifted >= 0xA0 && shifted <= 0xFF)
+      else if (shifted >= 0xA0 && shifted <= 0x10FFFF)
          ch = (int)shifted;
       else
          return;                        /* nothing Unicon can report */
@@ -1080,7 +1119,10 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
       }
    ev.key = ch;
    ev.ischar = 1;
-   push_event(&ev);
+   if (down)
+      push_typed(&ev, k->scancode);
+   else
+      push_event(&ev);
 }
 
 static void text_event(SDL_TextInputEvent *t, struct usdlwin *uw)
@@ -1105,21 +1147,18 @@ static void text_event(SDL_TextInputEvent *t, struct usdlwin *uw)
    SDL_GetMouseState(&fx, &fy);
    ev.x = (int)fx; ev.y = (int)fy;
    while (*s) {
-      int cp;
-      if (*s < 0x80) { cp = *s++; }
-      else if ((*s & 0xE0) == 0xC0 && s[1]) {
-         cp = ((s[0] & 0x1F) << 6) | (s[1] & 0x3F);
-         s += 2;
+      int cp = *s++;                    /* SDL's text is UTF-8 */
+      if (cp >= 0xC0) {
+         cp &= (cp < 0xE0) ? 0x1F : (cp < 0xF0) ? 0x0F : 0x07;
+         while ((*s & 0xC0) == 0x80)
+            cp = (cp << 6) | (*s++ & 0x3F);
          }
-      else {                            /* outside Latin-1: dropped */
-         s++;
-         while ((*s & 0xC0) == 0x80) s++;
-         continue;
-         }
-      if (cp >= 256) continue;
       ev.key = cp;
-      push_event(&ev);
+      if (*s != '\0')                   /* more than one, of no one key */
+         typing = SDL_SCANCODE_UNKNOWN;
+      push_typed(&ev, typing);
       }
+   typing = SDL_SCANCODE_UNKNOWN;
 }
 
 /*
@@ -1234,6 +1273,13 @@ static void translate(SDL_Event *e)
       if ((uw = lookup(e->window.windowID)) == NULL) return;
       uw->redraw = 1;
       base_event(&ev, USDL_EV_STATE, uw, e->window.timestamp);
+      push_event(&ev);
+      return;
+   case SDL_EVENT_WINDOW_FOCUS_GAINED:
+   case SDL_EVENT_WINDOW_FOCUS_LOST:
+      if ((uw = lookup(e->window.windowID)) == NULL) return;
+      base_event(&ev, USDL_EV_FOCUS, uw, e->window.timestamp);
+      ev.key = (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
       push_event(&ev);
       return;
    case SDL_EVENT_WINDOW_MOUSE_ENTER:

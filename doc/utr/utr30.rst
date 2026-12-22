@@ -154,6 +154,9 @@ These window attributes are new or change:
   and says whether a texture that is drawn larger than its image
   shows its texels as squares or blends them
   (:ref:`section 7.3 <sec-textures>`).
+- ``inputmask`` takes one more letter: with ``f`` in it,
+  ``Event()`` returns -15 when the window loses the keyboard focus
+  and -16 when it gets it.
 - ``fullscreen``, new, is ``on`` or ``off`` and makes a 2D or 3D
   window fill the screen (:ref:`section 10 <sec-fullscreen>`).
 
@@ -170,7 +173,10 @@ window sets back the color and the other attributes that say how
 one thing is drawn, at once
 (:ref:`section 11 <sec-diffs>`). When a window loses the
 keyboard focus, the keys that are down in it are reported as
-released.
+released. A key that types a letter of any script, such as Arabic
+or Greek, is a string of that letter, in UTF-8, with X11 and SDL
+graphics; its release is minus the sum of 128 and the number of the
+character.
 
 Three run-time errors concern the new functions: 156, "section is
 open, or not one of this window", 157, "sections drawn in each

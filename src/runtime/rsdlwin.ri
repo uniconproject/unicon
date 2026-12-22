@@ -673,13 +673,10 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       ws->pointerx = ev->x;
       ws->pointery = ev->y;
       if (ev->ischar) {
-         int c = ev->key & 0xFF;
          if (ev->type == USDL_EV_KEYUP)
-            MakeInt(-c - 128, &d);
-         else {
-            SetStrLen(d, 1);
-            StrLoc(d) = (char *)&allchars[FromAscii(c) & 0xFF];
-            }
+            MakeInt(-ev->key - 128, &d);
+         else
+            charkey(ev->key, &d);
          }
       else {
          if (ev->type == USDL_EV_KEYUP)
@@ -758,6 +755,13 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
          case USDL_STATE_MAXIMIZED: ws->iconic = MaximizedState; break;
          case USDL_STATE_HIDDEN:    ws->iconic = HiddenState;    break;
          default:                   ws->iconic = NormalState;    break;
+         }
+      break;
+
+   case USDL_EV_FOCUS:
+      if (ws->inputmask & WindowFocusMask) {
+         MakeInt(ev->key ? FOCUSBACK : FOCUSLOST, &d);
+         qevent(ws, &d, ws->pointerx, ws->pointery, (uword)ev->time, 0);
          }
       break;
 
@@ -1783,6 +1787,10 @@ int setinputmask(wbp w, char *val)
       ws->inputmask |= WindowClosureMask;
    else
       ws->inputmask &= ~WindowClosureMask;
+   if (strchr(val,'f'))
+      ws->inputmask |= WindowFocusMask;
+   else
+      ws->inputmask &= ~WindowFocusMask;
    return Succeeded;
    }
 

@@ -223,6 +223,65 @@ int wgetchne(wbp w, dptr res)
    }
 
 /*
+ * charkey(c, d) - d gets what Event() returns for a key that types the
+ * character c: a string of one byte if it is in Latin-1, and of its UTF-8
+ * bytes if not.  The strings last as long as the program.
+ */
+void charkey(int c, dptr d)
+   {
+   static char *pages[0x1100];
+#ifdef Concurrent
+   static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+#endif                                  /* Concurrent */
+   char *s;
+   int n;
+
+   if (c < 256 || c > 0x10FFFF) {
+      StrLoc(*d) = (char *)&allchars[FromAscii(c) & 0xFF];
+      SetStrLen(*d, 1);
+      return;
+      }
+#ifdef Concurrent
+   pthread_mutex_lock(&mtx);
+#endif                                  /* Concurrent */
+   if (pages[c >> 8] == NULL)           /* 256 characters, of up to 4 bytes */
+      pages[c >> 8] = calloc(256, 4);
+   s = pages[c >> 8];
+   if (s != NULL) {
+      s += 4 * (c & 0xFF);
+      if (c < 0x800) {
+         s[0] = 0xC0 | (c >> 6);
+         s[1] = 0x80 | (c & 0x3F);
+         }
+      else if (c < 0x10000) {
+         s[0] = 0xE0 | (c >> 12);
+         s[1] = 0x80 | ((c >> 6) & 0x3F);
+         s[2] = 0x80 | (c & 0x3F);
+         }
+      else {
+         s[0] = 0xF0 | (c >> 18);
+         s[1] = 0x80 | ((c >> 12) & 0x3F);
+         s[2] = 0x80 | ((c >> 6) & 0x3F);
+         s[3] = 0x80 | (c & 0x3F);
+         }
+      }
+#ifdef Concurrent
+   pthread_mutex_unlock(&mtx);
+#endif                                  /* Concurrent */
+   if (s == NULL) {                     /* no memory: its number */
+      MakeInt(c, d);
+      return;
+      }
+   n = (c < 0x800) ? 2 : (c < 0x10000) ? 3 : 4;
+   StrLoc(*d) = s;
+   SetStrLen(*d, n);
+#ifdef UniconUnicode
+   SetUniQual(*d);
+   SetCpCount(*d, 1);
+#endif                                  /* UniconUnicode */
+   }
+
+/*
  * get event from window (drop mouse events), with echo
  *
  * returns 1 for success, -1 if window died, -2 for malformed queue, -3 for EOF
@@ -294,6 +353,45 @@ wsp getactivewindow()
    }
 
 /*
+ * addkey(w, s, l, max, key) - add the string that a key typed to the l bytes
+ * before s, as far as there is room for max, and return how many there are
+ * then.  The window keeps the bytes that do not fit, and oldkey(w, s, max)
+ * gives them to the next read.  delkey(s, l) does so after a backspace.
+ */
+static long addkey(wbp w, char *s, long l, long max, dptr key)
+   {
+   long len = (long)StrLen(*key);       /* more than 1 for UTF-8 */
+   long n = (len > max - l) ? max - l : len;
+
+   memcpy(s, StrLoc(*key), n);
+   if (len > n)
+      MakeStr(StrLoc(*key) + n, len - n, &w->window->keyrest);
+   return l + n;
+   }
+
+static long oldkey(wbp w, char *s, long max)
+   {
+   struct descrip rest;
+
+   rest = w->window->keyrest;
+   if (StrLen(rest) == 0) return 0;
+   MakeStr("", 0, &w->window->keyrest);
+   return addkey(w, s, 0, max, &rest);
+   }
+
+static long delkey(char *s, long l)
+   {
+   int n = 1, c;                        /* bytes of the last character */
+
+   if (l == 0) return 0;
+   while (n < 4 && n < l && (s[-n] & 0xC0) == 0x80) n++;
+   c = s[-n] & 0xFF;
+   if (c < 0xC0 || n != ((c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4))
+      n = 1;                            /* not UTF-8 */
+   return l - n;
+   }
+
+/*
  * wlongread(s,elsize,nelem,f) -- read string from window for reads(w)
  *
  * returns length(>=0) for success, -1 if window died, -2 for malformed queue
@@ -304,8 +402,10 @@ int wlongread(char *s, int elsize, int nelem, FILE *f)
    int c;
    tended char *ts = s;
    struct descrip foo;
-   long l = 0, bytes = elsize * nelem;
+   long n, l = 0, bytes = elsize * nelem;
 
+   l = oldkey((wbp)f, ts, bytes);
+   ts += l;
    while (l < bytes) {
      c = wgetche((wbp)f, &foo);
      if (c == -3 && l > 0)
@@ -316,10 +416,14 @@ int wlongread(char *s, int elsize, int nelem, FILE *f)
      switch(c) {
        case '\177':
        case '\010':
-         if (l > 0) { ts--; l--; }
+         n = delkey(ts, l);
+         ts += n - l;                   /* s itself may have moved */
+         l = n;
          break;
        default:
-         *ts++ = c; l++;
+         n = addkey((wbp)f, ts, l, bytes, &foo);
+         ts += n - l;
+         l = n;
          break;
        }
      }
@@ -336,9 +440,11 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
    {
    int c;
    tended char *ts = s;
-   long l = 0;
+   long n, l = 0;
    struct descrip foo;
 
+   l = oldkey((wbp)f, ts, maxlen);
+   ts += l;
    while (l < maxlen) {
       c = wgetche((wbp)f,&foo);
       if (c == -3 && l > 0)
@@ -349,13 +455,17 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
       switch(c) {
         case '\177':
         case '\010':
-          if (l > 0) { ts--; l--; }
+          n = delkey(ts, l);
+          ts += n - l;                  /* s itself may have moved */
+          l = n;
           break;
         case '\r':
         case '\n':
           return l;
         default:
-          *ts++ = c; l++;
+          n = addkey((wbp)f, ts, l, maxlen, &foo);
+          ts += n - l;
+          l = n;
           break;
         }
       }
@@ -4986,6 +5096,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             *s++ = 'k';
          if (mask & WindowClosureMask)
             *s++ = 'c';
+         if (mask & WindowFocusMask)
+            *s++ = 'f';
          *s = 0;
          MakeStr(abuf, strlen(abuf), answer);
          break;

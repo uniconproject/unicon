@@ -1,0 +1,36 @@
+#
+# Keys on other keyboard layouts: a letter of any script comes from Event()
+# as a string, also after the layout changes while the program runs.
+# setxkbmap changes it, and xdotool presses the same three keys each time.
+#
+
+procedure main()
+   local w, layout
+
+   w := open("keylayout", "g", "size=80,60", "inputmask=k",
+             "canvas=normal") | stop("no window: ", &errortext)
+   run("xdotool search --sync --onlyvisible --name '^keylayout$' " ||
+       "windowfocus --sync %1")
+   every layout := "us" | "ara" | "ru" | "gr" | "fr" do {
+      run("setxkbmap " || layout)
+      run("xdotool key 38 39 11")
+      writes(layout, ":")
+      every 1 to 6 do writes(" ", name(Event(w, 3000)) | "missing")
+      write()
+      }
+
+   # a line that read() gets holds the bytes of the letters
+   WAttrib(w, "inputmask=")
+   run("setxkbmap ara")
+   run("xdotool key 38 39 40 BackSpace Return")
+   write("read: ", read(w))
+end
+
+procedure run(s)
+   system(s || " >/dev/null") = 0 | stop("failed: ", s)
+end
+
+procedure name(e)
+   # é is one byte, in Latin-1
+   return if type(e) == "string" then (e == "\xe9" & "\\xe9") | e else string(e)
+end

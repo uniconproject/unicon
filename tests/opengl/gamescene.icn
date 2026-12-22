@@ -1,0 +1,329 @@
+#
+# gamescene.icn - the parts of the packages graphics3d and game, in a window:
+# a game loop, a painted land, things that move, a pool of them, a mesh of
+# many shapes, the camera and a character.  The loop runs a 2D window, too.
+#
+import graphics3d, game
+
+link glsnap, enqueue
+
+$define W 320
+$define H 240
+
+global cam
+
+class Game : GameLoop(ball, updates, events, sum, drags)
+   method update(dt)
+      updates +:= 1
+      sum +:= dt
+      if keys.down("right") then ball.move(1, 0, 0)
+      if keys.pressed("p") then ball.move(0, 1, 0)
+      if updates = 5 then quit()
+   end
+   method event(e)
+      put(events, image(e))
+   end
+   method drag(dx, dy, e)
+      put(drags, dx || "," || dy)
+   end
+initially(w, b)
+   self.GameLoop.initially(w)
+   ball := b
+   updates := 0
+   sum := 0.0
+   events := []
+   drags := []
+end
+
+class Flat : GameLoop(steps, drawn)
+   method update(dt)
+      Fg("red")
+      FillRectangle(10 + 30 * steps, 10, 10, 10)
+      steps +:= 1
+   end
+   method draw()
+      self.GameLoop.draw()
+      if (drawn +:= 1) = 2 then quit()
+   end
+initially(w)
+   self.GameLoop.initially(w)
+   steps := drawn := 0
+end
+
+procedure main()
+   local canvas, w, d, g, ball, pool, a, b, m, land, r, actor, t, s, o
+
+   d := "gamescene.d"
+   mkdir(d) | stat(d) | stop("cannot make ", d)
+   writemodel(d || "/walker.x")
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("game", "gl", "size=" || W || "," || H, "bg=black", "buffer=on",
+             "gamma=1.0", canvas) | stop("no 3D window: ", &errortext)
+   &window := w
+   WAttrib("light0=on, ambient black; diffuse white; specular black; from 0,1,0")
+
+   # a land seen from above, green and white by its height
+   cam := Camera()
+   land := Terrain("land")
+   land.rows := 9; land.cols := 9
+   land.length := 16.0; land.width := 16.0
+   land.shape(steps)
+   land.paint(tone)
+   land.set_locationxyz(-8.0, -1.0, -8.0)
+   land.render()
+   Eye(0, 20, 0.001, 0, 0, 0, 0, 0, -1)
+   cam.position.setxyz(0.0, 20.0, 0.0)
+   cam.target.setxyz(0.0, 0.0, 0.0)
+   cam.upVector.setxyz(0.0, 0.0, -1.0)
+   look("the land on the left", -4, land.height_at(-4, 0), 0)
+   look("and on the right", 4, land.height_at(4, 0), 0)
+   land.hide()
+
+   # again, lit as a smooth surface, with a picture on it, and from a picture:
+   # black on its left half and white on the other
+   land.smooth()
+   land.render()
+   look("smooth", -4, land.height_at(-4, 0), 0)
+   land.hide()
+   t := open("tex", "g", "size=16,16", "bg=black", "canvas=hidden")
+   Fg(t, "white")
+   FillRectangle(t, 8, 0, 8, 16)
+   land.paint()
+   land.height := 3.0
+   land.shape(t)
+   write("from a picture: ", land.height_at(-4, 0), " ", land.height_at(4, 0))
+   Fg(t, "yellow")
+   FillRectangle(t, 0, 0, 16, 16)
+   WriteImage(t, d || "/land.gif")
+   close(t)
+   land.shape(d || "/land.gif") | stop("cannot read land.gif")
+   write("from its file: ", number(land.height_at(0, 0)))
+   land.texture_file := d || "/land.gif"
+   land.render()
+   look("textured", 4, land.height_at(4, 0), 0)
+   land.hide()
+
+   # many shapes in one mesh
+   m := MeshBuilder()
+   m.color("red").box(-3, 0, 0, 2)
+   m.color("blue").ball(0, 0, 0, 1.0)
+   m.color("yellow").cone(3, -1, 0, 2.0, 1.0)
+   r := m.draw()
+   look("box", -3, 1, 0)
+   look("ball", 0, 1, 0)
+   look("cone", 3, 1, 0)
+   look("between them", 1.5, 0, 0)
+   write("meshmode ", WAttrib("meshmode"), ", normode ", WAttrib("normode"))
+   EraseArea()
+
+   # copies of one shape that move
+   Fg("white")
+   ball := MovingObject3D("ball", section("round", "red"))
+   ball.set_velocityxyz(4.0, 0.0, 0.0)
+   ball.render()
+   look("a ball", 0, 0, 0)
+   ball.step(1.0)
+   look("gone from here", 0, 0, 0)
+   look("to there", 4, 0, 0)
+
+   pool := ObjectPool(shot, 3)
+   a := pool.take()
+   a.life := 1.0
+   a.set_locationxyz(-4.0, 0.0, 0.0)
+   b := pool.take()
+   b.set_locationxyz(-4.0, 0.0, 6.0)
+   write("in use: ", pool.count())
+   look("a shot", -4, 0, 0)
+   every (pool.collisions(b)).set_velocityxyz(0.0, 0.0, -1.0)
+   pool.step(2.0)
+   write("in use: ", pool.count())
+   look("its life is over", -4, 0, 0)
+   look("the other one flew on", -4, 0, 4)
+   every 1 to 2 do pool.take()
+   write("a fourth: ", if pool.take() then "there is one" else "none")
+   every pool.give(pool.active())
+
+   # the loop, with events as the window would put them
+   ball.set_locationxyz(0.0, 0.0, 0.0)
+   g := Game(w, ball)
+   put(Pending(w), "p", 0, 0, &lpress, 20, 30, &ldrag, 25, 28)
+   g.run()
+   write("updates: ", g.updates, ", time ",
+         if 0 <= g.sum <= 0.5 & g.sum = g.time then "ok" else g.sum)
+   write("events: ", *g.events, " ", g.events[1])
+   write("dragged ", g.drags[1], " in ", *g.drags)
+   write("ball at ", ball.loc.x, " ", ball.loc.y)
+   g.paused := 1
+   g.frame()
+   write("paused: ", g.updates, " updates")
+   ball.hide()
+
+   # a character
+   actor := Actor("walker", d || "/walker.x")
+   actor.render()
+   look("the character", 0, 0, 0)
+   doing(actor)
+   actor.go_to(4, 0)
+   actor.step(1.0)
+   doing(actor)
+   actor.go_to(4, 0, 5.0)
+   actor.step(0.1)
+   doing(actor)
+   while not actor.arrived() do actor.step(0.1)
+   doing(actor)
+   write("waves: ", if actor.play("Wave") then actor.playtime else "no")
+   doing(actor)
+   actor.step(1.0)
+   doing(actor)
+   actor.step(1.5)
+   actor.step(0.1)
+   doing(actor)
+   write("jumps: ", if actor.play("Jump") then "yes" else "no")
+
+   # on past the corners of a patrol, and around what is in the way
+   actor.set_locationxyz(0.0, 0.0, 0.0)
+   actor.patrol([[2, 0], [4, 0], [4, 2]])
+   actor.set_orientationxyz(0, 90, 0)
+   actor.step(0.1)
+   s := set()
+   every 1 to 25 do { actor.step(0.1); insert(s, actor.model.animation) }
+   write("on patrol: ", *s, " ", !s, ", past ", actor.goalx - 2)
+   actor.halt()
+   actor.obstacles := Obstacles()
+   o := actor.obstacles.add(0, 0, 1.0)
+   walk(actor, -3, 0, 3, 0)
+   walk(actor, -3, 0, 0, 0)
+   every actor.obstacles.add(-1.5 | 1.5, -1.5 to 1.5 by 0.5, 0.5)
+   actor.obstacles.add(0, -1.5 | 1.5, 1.2)
+   actor.obstacles.discard(o)
+   walk(actor, -5, 0, 0, 0)
+   actor.obstacles := &null
+
+   # the camera is behind one whose model faces the other way
+   actor.facing := 180
+   actor.set_locationxyz(0.0, 0.0, 0.0)
+   actor.set_orientationxyz(0, 270, 0)
+   cam.distance := 10.0; cam.pitch := 0.0
+   cam.follow(actor)
+   write("heading ", actor.heading(), ", eye at ", number(cam.position.x))
+   write("turned to z: ", number(actor.turn_to(0, 5, 0.25)), " left, then ",
+         number(actor.turn_to(0, 5, 0.25)))
+   snap(w, "gamescene")
+   close(w)
+
+   # the loop in a 2D window
+   w := open("flat", "g", "size=100,60", "bg=black", "gamma=1.0", canvas) |
+      stop("no 2D window")
+   &window := w
+   Flat(w).run()
+   write("2D: ", color_of(15, 15), " ", color_of(45, 15), " ", color_of(75, 15))
+
+   # the user closes the window: no more steps, but it can still be used
+   o := Flat(w)
+   Enqueue(w, -11)
+   o.run()
+   write("closed: ", o.steps, " steps, ", WAttrib("width"), " wide")
+
+   # the rate: a very short first frame, then ten frames a second
+   o := Flat(w)
+   every o.loop_count_frame(0.0 | 0.0001 | 0.1001 | 0.2001 | 0.3001)
+   write("fps at first: ", number(o.fps))
+   every o.loop_count_frame(0.4001 to 1.0 by 0.1)
+   write("then: ", number(o.fps))
+   close(w)
+   every remove(d || ("/walker.x" | "/land.gif"))
+   rmdir(d)
+end
+
+# with 2 decimals
+procedure number(x)
+   return integer(x * 100 + (if x < 0 then -0.5 else 0.5)) / 100.0
+end
+
+procedure steps(x, z)
+   return if x < 8 then 0.0 else 2.0
+end
+
+procedure tone(x, y, z, slope)
+   return if y < 1 then "green" else "white"
+end
+
+procedure section(name, color)
+   local s
+   s := WSection(name)
+   Fg(color)
+   DrawSphere(0, 0, 0, 1)
+   WSection()
+   s.skip := 1
+   return s
+end
+
+procedure shot(i)
+   static s
+   initial s := section("shot", "yellow")
+   return MovingObject3D("shot" || i, s)
+end
+
+# walk from one place to another: where it ends, and how near it got to 0, 0
+procedure walk(a, x1, z1, x2, z2)
+   local n, near
+   a.set_locationxyz(real(x1), 0.0, real(z1))
+   a.go_to(x2, z2)
+   n := 0
+   near := 100.0
+   while not a.arrived() & (n +:= 1) < 500 do {
+      a.step(0.05)
+      near >:= sqrt(a.loc.x ^ 2 + a.loc.z ^ 2)
+      }
+   write("walked to ", number(a.loc.x), " ", number(a.loc.z), ", never nearer than ",
+         number(near), if n < 500 then "" else ", and still goes")
+end
+
+procedure doing(a)
+   write("  ", a.model.animation, " at ", integer(a.loc.x + 0.5))
+end
+
+# the color of the window where the point x, y, z of the scene is
+procedure look(what, x, y, z)
+   local p, c
+   Refresh()
+   p := cam.to_screen(x, y, z) | stop("not in view: ", what)
+   c := color_of(integer(p[1]), integer(p[2]))
+   write(what, ": ", c)
+end
+
+procedure color_of(x, y)
+   local l, v
+   l := []
+   Pixel(x, y, 1, 1) ? while tab(upto(&digits)) do {
+      v := tab(many(&digits))
+      put(l, if v > 10000 then 1 else 0)
+      }
+   return case l[1] || l[2] || l[3] of {
+      "000": "black"; "100": "red"; "010": "green"; "001": "blue"
+      "110": "yellow"; "111": "white"; default: l[1] || l[2] || l[3]
+      }
+end
+
+# a flat square that does nothing in four ways, 2 seconds each
+procedure writemodel(f)
+   local out, name
+   out := open(f, "w") | stop("cannot write ", f)
+   write(out, "xof 0303txt 0032")
+   write(out, "AnimTicksPerSecond {\n 10;\n}")
+   write(out, "Frame Body {\n FrameTransformMatrix {\n  ",
+         "1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1;;\n }\n}")
+   write(out, "Mesh Top {\n 4;\n -1;0;1;,1;0;1;,1;0;-1;,-1;0;-1;;\n",
+         " 2;\n 3;0,1,2;,3;0,2,3;;")
+   write(out, " MeshMaterialList {\n  1;\n  2;\n  0,0;")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;0;0;;\n  }\n }")
+   write(out, " SkinWeights {\n  \"Body\";\n  4;\n  0,1,2,3;\n  1,1,1,1;\n  ",
+         "1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1;;\n }\n}")
+   every name := "Idle" | "LongSlowWalk" | "Run" | "SlowWalk" | "Wave" do
+      write(out, "AnimationSet ", name, " {\n Animation {\n  {Body}\n",
+            "  AnimationKey {\n   2;\n   2;\n   0;3;0,0,0;;,\n",
+            "   20;3;0,0,0;;;\n  }\n }\n}")
+   close(out)
+end

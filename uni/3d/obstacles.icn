@@ -1,0 +1,103 @@
+# obstacles.icn - round obstacles on the ground, found by where they are
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+record Obstacle(x, z, r, what)
+
+#
+# Obstacles(cell): circles on the ground, such as trees and walls, kept in
+# squares cell units wide so that those near a point are found at once.
+# cell is best about twice the radius of most obstacles; it is 8 if omitted.
+#
+class Obstacles(
+   cell,
+   grid_squares,     # table of lists of Obstacle()s, by the square they are in
+   grid_largest      # radius there is
+   )
+
+   #
+   # add(x, z, r, what) - an obstacle of radius r at x, z.  what is anything
+   # the program wants to know it by.  Returns it, for discard().
+   #
+   method add(x, z, r, what)
+      local o, k
+      o := Obstacle(x, z, r, what)
+      k := square(x, z)
+      /grid_squares[k] := []
+      put(grid_squares[k], o)
+      grid_largest <:= r
+      return o
+   end
+
+   #
+   # discard(o) - take the obstacle o away, and return it.  Fails if it is
+   # not there.
+   #
+   method discard(o)
+      local l, i, k
+      k := square(o.x, o.z)
+      l := \grid_squares[k] | fail
+      if l[i := 1 to *l] === o then {
+         if *l = 1 then delete(grid_squares, k)
+         else grid_squares[k] := l[1:i] ||| l[i + 1:0]
+         return o
+         }
+   end
+
+   #
+   # near(x, z, r) - generate the obstacles that a circle of radius r at x, z
+   # touches; 0 if omitted.
+   #
+   method near(x, z, r)
+      local i, j, o, reach
+      /r := 0
+      reach := r + grid_largest
+      every i := column(x - reach) to column(x + reach) do
+         every j := column(z - reach) to column(z + reach) do
+            every o := !\grid_squares[i || "," || j] do
+               if (o.x - x) ^ 2 + (o.z - z) ^ 2 < (o.r + r) ^ 2 then suspend o
+   end
+
+   #
+   # slide(x, z, r) - where a circle of radius r that wants to be at x, z can
+   # be: there, or moved out of what it would touch.  Returns [x, z].
+   #
+   method slide(x, z, r)
+      local o, d, dx, dz, hit
+      /r := 0
+      # out of one it may be in another, as in a corner
+      every 1 to 4 do {
+         hit := &null
+         every o := near(x, z, r) do {
+            dx := x - o.x
+            dz := z - o.z
+            d := sqrt(dx * dx + dz * dz)
+            if d >= o.r + r then next
+            if d = 0 then { dx := 1.0; d := 1.0 }
+            x := o.x + dx * (o.r + r) * 1.0001 / d
+            z := o.z + dz * (o.r + r) * 1.0001 / d
+            hit := 1
+            }
+         if /hit then break
+         }
+      return [x, z]
+   end
+
+   method column(x)
+      # integer() rounds towards 0
+      return if x < 0 then -1 - integer(-x / cell) else integer(x / cell)
+   end
+
+   method square(x, z)
+      return column(x) || "," || column(z)
+   end
+
+   initially(size)
+      cell := real(\size | 8)
+      if cell <= 0 then runerr(205, size)
+      grid_squares := table()
+      grid_largest := 0
+end

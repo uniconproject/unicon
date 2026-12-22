@@ -1,0 +1,85 @@
+# fountain.icn - a fountain of crates, balls and cones that are used again
+# and again.  q ends it.
+#
+#    fountain [out.png]  draw one frame into a file, or run
+#
+import graphics3d, game
+
+class Fountain : GameLoop(pool, cam, text, due)
+
+   method update(dt)
+      local o
+      # sixty a second come out, each to fly for two and a half seconds
+      due +:= 60 * dt
+      while due >= 1 do {
+         due -:= 1
+         o := pool.take() | break
+         o.life := 2.5
+         o.set_locationxyz(0.0, 0.4, 0.0)
+         o.set_velocityxyz(3 * ?0 - 1.5, 9 + 2 * ?0, 3 * ?0 - 1.5)
+         o.set_spinxyz(400 * ?0 - 200, 400 * ?0 - 200, 0)
+         }
+      # what falls on the floor bounces
+      every o := pool.active() do
+         if o.loc.y < 0.2 & o.velocity.y < 0 then o.velocity.y *:= -0.5
+         else o.velocity.y -:= 9.8 * dt
+      pool.step(dt)
+      text.str := pool.count() || " of 150 in use"
+   end
+
+   method event(e)
+      if e === "q" then quit()
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   pool := ObjectPool(thing, 150)
+   due := 0
+   text := DrawString(Clone(window, "overlay=on", "fg=white", "font=sans,18"),
+                      12, 26, "")
+end
+
+# object number i, a copy of one of six shapes
+procedure thing(i)
+   local s, m, c
+   static shapes
+   initial {
+      shapes := []
+      every c := "#d9483b" | "#e8a33d" | "#4f9d5a" | "#3f7fbf" | "#8a5fb0" |
+                 "#e0e0dc" do {
+         put(shapes, s := WSection("shape" || *shapes))
+         m := MeshBuilder(c)
+         case *shapes % 3 of {
+            0: m.cone(0, -0.2, 0, 0.45, 0.2)
+            1: m.box(0, 0, 0, 0.3)
+            2: m.ball(0, 0, 0, 0.2)
+            }
+         m.draw()
+         WSection()
+         s.skip := 1                    # only the copies are seen
+         }
+      }
+   return MovingObject3D("thing" || i, shapes[i % *shapes + 1])
+end
+
+procedure main(argv)
+   local game
+   &window := open("Fountain", "gl", "size=640,360", "fovangle=45",
+                   "gamma=1.0", "resize=on") |
+      stop("no 3D window: ", &errortext)
+   WAttrib("light0=on, ambient #606468; diffuse #f0ead8; from 0.5,1.0,0.6")
+   Skybox("#46618a", "#b8c8d8", "#707880")
+   Shadows(0.5, 16)
+   Eye(0, 5.0, 14, 0, 2.6, 0)
+   Fg("#8d9298")
+   DrawPolygon(-30, 0, 30, 30, 0, 30, 30, 0, -30, -30, 0, -30)
+   MeshBuilder("#5a5f66").cone(0, 0, 0, 0.5, 0.7, 0.45, 24).draw()
+
+   game := Fountain()
+   if *argv > 0 then {
+      every 1 to 90 do game.update(1 / 30.0)
+      Refresh()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end

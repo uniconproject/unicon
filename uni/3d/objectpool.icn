@@ -1,0 +1,85 @@
+# objectpool.icn - objects that are used again and again
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+#
+# ObjectPool(maker, n): n objects, made and rendered at the start and shown
+# only while they are in use, such as shots or sparks.  maker(i) returns
+# object number i.
+#
+class ObjectPool(
+   pool_free,        # list of the objects that are not in use
+   pool_used         # and set of those that are
+   )
+
+   #
+   # take() - an object that was not in use, now shown.  Fails if there is
+   # none.
+   #
+   method take()
+      local o
+      o := pop(pool_free) | fail
+      insert(pool_used, o)
+      o.show()
+      return o
+   end
+
+   #
+   # give(o) - o is no longer in use.
+   #
+   method give(o)
+      if member(pool_used, o) then {
+         delete(pool_used, o)
+         push(pool_free, o)
+         o.hide()
+         return
+         }
+   end
+
+   #
+   # active() - generate the objects in use.  They may be given back
+   # meanwhile.
+   #
+   method active()
+      local o
+      every o := !sort(pool_used) do
+         if member(pool_used, o) then suspend o
+   end
+
+   #
+   # step(dt) - move all objects in use on, and take back those whose life
+   # has run out.
+   #
+   method step(dt)
+      local o
+      every o := active() do
+         o.step(dt) | give(o)
+   end
+
+   #
+   # collisions(other) - generate the objects in use that touch other.
+   #
+   method collisions(other)
+      local o
+      every o := active() do
+         if o.is_colliding(other) then suspend o
+   end
+
+   method count()
+      return *pool_used
+   end
+
+   initially(maker, n)
+      local i, o
+      pool_free := []
+      pool_used := set()
+      every i := 1 to \n do {
+         o := maker(i) | break
+         o.render()
+         o.hide()
+         put(pool_free, o)
+         }
+end

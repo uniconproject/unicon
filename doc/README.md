@@ -72,6 +72,7 @@ Standard Markdown tables use equal column widths, so a narrow “#” column sti
 - **UTR #28** — [RST](utr/utr28.rst), [HTML](utr/html/utr28.html) — *Multicast and Socket Attributes in Unicon* (``open()`` attrs, ASM/SSM, ``Attrib()``)
 - **UTR #29** — [RST](utr/utr29.rst), [HTML](utr/html/utr29.html) — *Raw Sockets and Packet Layouts in Unicon* (mode ``nr``, PacketSpec, ICMP, IGMP)
 - **UTR #30** — [RST](utr/utr30.rst), [HTML](utr/html/utr30.html) — *A Shader-Based Renderer for Unicon 3D Graphics* (OpenGL 3.3 core profile, ``fovangle``, ``fullscreen``)
+- **UTR #34** — [RST](utr/utr34.rst), [HTML](utr/html/utr34.html) — *Building Games with the 3D Graphics Package* (game loop, camera, terrain, characters)
 
 ### Unicode reference data (for UTF-8 / UTR work)
 

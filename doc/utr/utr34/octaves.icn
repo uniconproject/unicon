@@ -1,0 +1,36 @@
+# octaves.icn - noise() with one, two, four and six octaves, in gray and as
+# a map colored with mixcolor().
+#
+#    octaves [out.png]   also write the picture into a file
+#
+import graphics3d
+
+procedure main(argv)
+   local w, i, n, x, y, h
+   w := open("Octaves", "g", "size=640,340", "bg=white", "gamma=1.0",
+             "font=sans,14") |
+      stop("no window")
+   i := 0
+   every n := 1 | 2 | 3 | 6 do {
+      DrawString(w, i * 160 + 8, 14, "octaves: " || n)
+      every x := 0 to 155 do every y := 0 to 155 do {
+         h := noise(x / 40.0, y / 40.0, n)
+         Fg(w, mixcolor("black", "white", h))
+         DrawPoint(w, i * 160 + 2 + x, 20 + y)
+         Fg(w, map_color(h))
+         DrawPoint(w, i * 160 + 2 + x, 180 + y)
+         }
+      Fg(w, "black")
+      i +:= 1
+      }
+   if *argv > 0 then
+      WriteImage(w, argv[1]) | stop("cannot write ", argv[1])
+   else Event(w)
+end
+
+# water below 0.45, then from green to brown to white
+procedure map_color(h)
+   return if h < 0.45 then mixcolor("#12305c", "#5fa8d0", h / 0.45)
+          else if h < 0.65 then mixcolor("#5f9440", "#8a6f45", (h - 0.45) / 0.2)
+          else mixcolor("#8a6f45", "white", (h - 0.65) / 0.2)
+end

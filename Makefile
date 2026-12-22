@@ -415,6 +415,9 @@ install Install:
 	    done; \
 	  done; \
 	done
+	@echo "Installing uni/3d/models to $(DESTDIR)$(ULB)/3d/models ..."
+	@mkdir -p $(DESTDIR)$(ULB)/3d/models
+	@$(INST) -m 644 $(TOPDIR)/uni/3d/models/*.* $(DESTDIR)$(ULB)/3d/models
 	@echo "Installing uni/uscribe/themes to $(DESTDIR)$(ULB)/uscribe/themes ..."
 	@mkdir -p $(DESTDIR)$(ULB)/uscribe/themes/_shared
 	@$(INST) -m 644 $(TOPDIR)/uni/uscribe/themes/_shared/*.* $(DESTDIR)$(ULB)/uscribe/themes/_shared

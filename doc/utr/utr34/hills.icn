@@ -1,0 +1,151 @@
+#
+# hills.icn - a small game: roll a ball over the hills and pick up the
+# golden ones.  The arrow keys or w, a, s and d drive it, dragging the mouse
+# looks around, p pauses and q ends it.
+#
+#    hills [out.png]     draw one frame into a file, or play
+#
+import graphics3d, game
+
+global land, trees
+
+class Hills : GameLoop(ball, gold, cam, score, hud)
+
+   # move everything on by dt seconds
+   method update(dt)
+      local h, v, p, g
+      if keys.down("left", "a") then ball.rotate(0, 120 * dt, 0)
+      if keys.down("right", "d") then ball.rotate(0, -120 * dt, 0)
+      v := if keys.down("up", "w") then 12.0
+           else if keys.down("down", "s") then -6.0 else 0.0
+      h := dtor(ball.orientation_angles.y)
+      p := trees.slide(ball.loc.x + v * sin(h) * dt,
+                       ball.loc.z + v * cos(h) * dt, 0.7)
+      ball.set_locationxyz(p[1], land.height_at(p[1], p[2]) + 0.7, p[2])
+      every g := gold.collisions(ball) do {
+         score +:= 1
+         place(g)
+         }
+      gold.step(dt)
+      cam.follow(ball, dt)
+      hud.str := "gold: " || score
+   end
+
+   method event(e)
+      case e of {
+         "q" | "\e": quit()
+         "p": paused := if /paused then 1 else &null
+         }
+   end
+
+   method drag(dx, dy, e)
+      cam.orbit(-dx * 0.3, dy * 0.3)
+   end
+
+   # put a golden ball somewhere on the land
+   method place(g)
+      local x, z
+      x := 25 + 50 * ?0
+      z := 25 + 50 * ?0
+      g.set_locationxyz(x, land.height_at(x, z) + 0.6, z)
+      return
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   score := 0
+   ball := MovingObject3D("ball", ball_shape())
+   ball.set_locationxyz(50.0, land.height_at(50, 50) + 0.7, 50.0)
+   ball.radius := 0.8
+   ball.render()
+   gold := ObjectPool(golden, 40)
+   while place(gold.take())
+   cam := Camera()
+   cam.ground := land
+   cam.distance := 9.0
+   hud := DrawString(Clone(window, "overlay=on", "fg=white", "font=sans,20"),
+                     12, 28, "gold: 0")
+end
+
+procedure main(argv)
+   local w, game
+   w := &window := open("Hills", "gl", "size=960,540", "fovangle=50",
+                        "resize=on", "gamma=1.0") |
+      stop("no 3D window")
+   WAttrib("light0=on, ambient #707c88; diffuse #f0e4c8; from 0.6,0.7,-0.4")
+   Skybox("#3f78b8", "#d4e4ee", "#8a8f80")
+   Shadows(0.5, 60)
+   &random := 7
+
+   land := Terrain("land")
+   land.rows := land.cols := 129
+   land.length := land.width := 100.0
+   land.shape(hill)
+   land.paint(tone)
+   land.smooth()
+   land.render()
+   plant(160)
+
+   game := Hills(w)
+   if *argv > 0 then {
+      game.update(0.0)
+      Refresh()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end
+
+procedure hill(x, z)
+   return 14 * noise(x / 22.0, z / 22.0, 4)
+end
+
+# rock where it is steep, else grass that is paler higher up
+procedure tone(x, y, z, slope)
+   if slope > 0.22 then return "#85796a"
+   return mixcolor("#3d6b2c", "#a9b765", y / 14.0)
+end
+
+# n trees, all in one mesh, and where they stand
+procedure plant(n)
+   local m, x, y, z, s
+   m := MeshBuilder()
+   trees := Obstacles()
+   every 1 to n do {
+      # none where the ball starts
+      until sqrt(((x := 100 * ?0) - 50) ^ 2 + ((z := 100 * ?0) - 50) ^ 2) > 12
+      y := land.height_at(x, z) - 0.2
+      s := 0.7 + 0.6 * ?0
+      m.color("#5b4030").cone(x, y, z, 1.6 * s, 0.22 * s, 0.16 * s, 6)
+      m.color(mixcolor("#1f4a24", "#4c7a31", ?0))
+      m.cone(x, y + 1.2 * s, z, 2.4 * s, 1.3 * s, , 9)
+      m.cone(x, y + 2.4 * s, z, 2.0 * s, 0.9 * s, , 9)
+      trees.add(x, z, 0.4 * s)
+      }
+   m.draw()
+end
+
+# a section that is drawn only where DrawSection() puts copies of it
+procedure ball_shape()
+   local s
+   s := WSection("ball shape")
+   MeshBuilder("#c43a2f").ball(0, 0, 0, 0.7, , , 24).color("white").
+      box(0, 0.5, 0.45, 0.25, 0.3, 0.3).draw()
+   WSection()
+   s.skip := 1
+   return s
+end
+
+procedure golden(i)
+   local g
+   static s
+   initial {
+      s := WSection("gold")
+      MeshBuilder("#ffc21a").ball(0, 0, 0, 0.5, , , 16).draw()
+      WSection()
+      s.skip := 1
+      }
+   g := MovingObject3D("gold" || i, s)
+   g.radius := 0.6
+   g.set_spinxyz(0.0, 90.0, 0.0)
+   return g
+end

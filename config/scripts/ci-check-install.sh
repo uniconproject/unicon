@@ -61,6 +61,9 @@ for d in $(mkvar Udirs); do
   mirror "$top/uni/$d" '*.*' "$ulrot/uni/$d"
 done
 
+# The models that uni/3d comes with, a directory below one of Udirs.
+mirror "$(mkvar TOPDIR)/uni/3d/models" '*.*' "$ulrot/uni/3d/models"
+
 # uscribe themes. install copies these itself; Udirs only reaches
 # uni/uscribe/*.* . The names are the themes that target lists.
 themes="$ulrot/uni/uscribe/themes"

@@ -1,0 +1,351 @@
+# gameloop.icn - the loop of a game or of any scene that moves, and the
+# keys that are held down
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+$include "keysyms.icn"
+
+#
+# Keys(): which keys are down.  A GameLoop has one, kept up to date; a
+# program with a loop of its own passes each event to event(e).
+#
+# A key is named by its character, in lower case, or by one of these names:
+# up down left right home end pageup pagedown insert delete f1 to f12
+# space enter escape tab backspace shift control meta.
+#
+class Keys(
+   held,             # the names of the keys that are down
+   fresh,            # those that went down since the last clear_pressed()
+   released,         # those that came up since then
+   keys_codes             # the codes of those that went down as numbers
+   )
+
+   #
+   # down(k1, k2, ...) - the first of the keys that is down.
+   #
+   method down(names[])
+      local k
+      every k := canonical(!names) do
+         if member(held, k) then return k
+   end
+
+   #
+   # pressed(k1, k2, ...) - the first of the keys that went down since the
+   # last frame.  A key that repeats while it is down counts once.
+   #
+   method pressed(names[])
+      local k
+      every k := canonical(!names) do
+         if member(fresh, k) then return k
+   end
+
+   #
+   # event(e) - note an event of the window: the character or the code of a
+   # key that went down, or the negative code of one that came up.
+   #
+   method event(e)
+      local k
+      if \&window then {
+         modifier("shift", if &shift then 1 else 0)
+         modifier("control", if &control then 1 else 0)
+         modifier("meta", if &meta then 1 else 0)
+         }
+      if type(e) == "string" then
+         press(canonical(e))
+      else if type(e) == "integer" then {
+         if e > 0 then {
+            insert(keys_codes, e)
+            press(key_name(e))
+            }
+         else if e < -128 then {
+            k := released_name(-e - 128)
+            if member(held, k) then {
+               delete(held, k)
+               insert(released, k)
+               }
+            }
+         }
+   end
+
+   #
+   # released_name(n) - the name of the key that came up with code n.  A
+   # character comes up with its own code, or on Windows with that of its
+   # key, and any other key with the code that it went down with.
+   #
+   method released_name(n)
+      local k
+      if k := key_name(member(keys_codes, n) & n) then {
+         delete(keys_codes, n)
+         return k
+         }
+      if n >= 256 then return key_name(n)
+      k := canonical(char(n))
+      if not member(held, k) then
+         k := canonical(case n of {
+            186: ";"
+            187: "="
+            188: ","
+            189: "-"
+            190: "."
+            191: "/"
+            192: "`"
+            219: "["
+            220: "\\"
+            221: "]"
+            222: "'"
+            })
+      return k
+   end
+
+   method press(k)
+      if not member(held, k) then {
+         insert(held, k)
+         # X11 repeats a key by letting it go and pressing it again
+         if member(released, k) then delete(released, k)
+         else insert(fresh, k)
+         }
+   end
+
+   method modifier(k, on)
+      if on = 0 then delete(held, k)
+      else if not member(held, k) then {
+         insert(held, k)
+         insert(fresh, k)
+         }
+   end
+
+   #
+   # clear_pressed() - a new frame begins.
+   #
+   method clear_pressed()
+      fresh := set()
+      released := set()
+   end
+
+   #
+   # clear() - all keys are up.
+   #
+   method clear()
+      held := set()
+      keys_codes := set()
+      clear_pressed()
+   end
+
+   method canonical(k)
+      if type(k) == "integer" then return key_name(k)
+      return case k of {
+         "space": " "
+         "enter" | "return" | "\n": "\r"
+         "escape": "\e"
+         "tab": "\t"
+         "backspace": "\b"
+         "delete": "\d"
+         default: map(k)
+         }
+   end
+
+   #
+   # key_name(n) - the name of the key with code n.  Those below 256 are
+   # what native graphics on Windows uses.
+   #
+   method key_name(n)
+      return case n of {
+         Key_Up | 38: "up"
+         Key_Down | 40: "down"
+         Key_Left | 37: "left"
+         Key_Right | 39: "right"
+         Key_Home | 36: "home"
+         Key_End | 35: "end"
+         Key_PgUp | 33: "pageup"
+         Key_PgDn | 34: "pagedown"
+         Key_Insert | 45: "insert"
+         46: "\d"
+         default:
+            if Key_F1 <= n <= Key_F12 then "f" || (n - Key_F1 + 1)
+            else if 112 <= n <= 123 then "f" || (n - 111)
+            else if n < 256 then canonical(char(n))
+            else string(n)
+         }
+   end
+
+   initially
+      clear()
+end
+
+#
+# GameLoop(w): draws the scene in w, or in &window, again and again.  A
+# program makes a class of its own from it, with the methods update(dt) and
+# event(e), and calls run().
+#
+#    class Game : GameLoop(ship)
+#       method update(dt)              # dt: seconds since the last frame
+#          if keys.down("left", "a") then ship.rotate(0, 90 * dt, 0)
+#          ship.step(dt)
+#       end
+#       method event(e)                # e: what Event() returned
+#          if e === "q" then quit()
+#       end
+#    initially(w)
+#       self.GameLoop.initially(w)
+#       ...
+#    end
+#
+class GameLoop(
+   window,           # the window it draws in
+   keys,             # Keys() of that window
+   paused,           # if it is not null, update() is not called
+   time,             # seconds that update() was given so far
+   fps,              # frames per second, over the last half second
+   maxfps,           # no more frames a second than this, if it is not null
+   maxdt,            # no longer step than this, in seconds, after a delay
+   loop_going,       # it runs
+   loop_last,        # when the last frame began
+   loop_frames, loop_since,  # frames counted for fps, and from when
+   loop_first,       # it is the first half second
+   mousex, mousey    # where the mouse was at its last event
+   )
+
+   #
+   # The methods that a program gives: update(dt) moves the scene on by dt
+   # seconds; event(e) gets every event, after the keys have; drag(dx, dy,
+   # e) gets how many pixels the mouse moved with a button down, and the
+   # event; draw() shows the frame.
+   #
+   method update(dt)
+   end
+
+   method event(e)
+   end
+
+   method drag(dx, dy, e)
+   end
+
+   method draw()
+      if WAttrib(window, "dim") = 0 then WSync(window)     # a 2D window
+      else Refresh(window)
+   end
+
+   #
+   # run() - go on until quit() is called or the user closes the window,
+   # which then stays there until the program ends or calls close().
+   #
+   method run()
+      loop_going := 1
+      loop_last := now()
+      loop_since := &null
+      while frame()
+   end
+
+   #
+   # quit() - end run().  From event(), the frame that has begun is not
+   # drawn any more.
+   #
+   method quit()
+      loop_going := &null
+   end
+
+   #
+   # frame() - handle the events there are, move on by the time since the
+   # last frame, and draw.  Fails when the loop is to end.  For a program
+   # that keeps the loop itself.
+   #
+   method frame()
+      local t, dt, e
+      if /loop_going then fail                      # quit() was called
+      t := now()
+      dt := t - (\loop_last | t)
+      if \maxfps & dt < 1.0 / maxfps then {
+         delay(integer(1000 * (1.0 / maxfps - dt)))
+         t := now()
+         dt := t - (\loop_last | t)
+         }
+      loop_last := t
+      loop_count_frame(t)
+
+      while *Pending(window) > 0 do {
+         e := Event(window)
+         keys.event(e)
+         loop_mouse(e)
+         if e === -11 then quit()              # the window is closed
+         self.event(e)
+         }
+      if /loop_going then fail
+      if /paused then {
+         dt := if dt > maxdt then maxdt else if dt < 0 then 0.0 else dt
+         time +:= dt
+         update(dt)
+         }
+      keys.clear_pressed()
+      if \loop_going then {
+         draw()
+         return
+         }
+   end
+
+   #
+   # count_frame(t) - count the frame that begins at time t.  The first half
+   # second has the rate so far, and each one after it a rate of its own.
+   #
+   method loop_count_frame(t)
+      if /loop_since | t < loop_since then { # the first, or a clock set back
+         loop_since := t
+         loop_frames := 0
+         return
+         }
+      loop_frames +:= 1
+      if t - loop_since >= 0.5 then {
+         fps := loop_frames / (t - loop_since)
+         loop_since := t
+         loop_frames := 0
+         loop_first := &null
+         }
+      else if \loop_first & t > loop_since then
+         fps := loop_frames / (t - loop_since)
+   end
+
+   method loop_mouse(e)
+      if type(e) == "integer" & -9 <= e < 0 then {
+         if e = (&ldrag | &mdrag | &rdrag) then
+            drag(&x - mousex, &y - mousey, e)
+         mousex := &x
+         mousey := &y
+         }
+   end
+
+   #
+   # fullscreen(on) - fill the screen, or with on "off" go back; without on,
+   # change from one to the other.
+   #
+   method fullscreen(on)
+      /on := if WAttrib(window, "fullscreen") == "on" then "off" else "on"
+      return WAttrib(window, "fullscreen=" || on)
+   end
+
+   #
+   # now() - real time, in seconds.  &time is that of the processor.
+   #
+   method now()
+      local t
+      t := gettimeofday()
+      return t.sec + t.usec / 1000000.0
+   end
+
+   initially(w)
+      window := \w | &window
+      &window := window
+      WAttrib(window, "buffer=on")
+      # key releases, and a window that the user cannot take away while
+      # it is drawn on
+      WAttrib(window, "inputmask=" ||
+              (WAttrib(window, "inputmask") ++ 'kc'))
+      keys := Keys()
+      loop_going := 1
+      time := 0.0
+      fps := &null
+      loop_first := 1
+      maxdt := 0.1
+      mousex := mousey := 0
+end

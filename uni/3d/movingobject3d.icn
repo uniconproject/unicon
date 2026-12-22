@@ -1,0 +1,71 @@
+# movingobject3d.icn - things that move by themselves
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package graphics3d
+
+$include "graphics3dh.icn"
+
+#
+# MovingObject3D(name, shape): an object with a velocity and a spin.  What it
+# looks like is given as for a BasicObject3D, or by shape: a section made
+# with WSection(), which many objects can share.
+#
+class MovingObject3D : BasicObject3D(
+   velocity,         # Vector3, units per second
+   spin,             # Vector3, degrees per second around x, y and z
+   life,             # seconds it has left, or null for no end
+   shape             # a section that it draws, or null
+   )
+
+   #
+   # step(dt) - move on by dt seconds.  When its life runs out it is hidden,
+   # and step() fails.
+   #
+   method step(dt)
+      if \life then {
+         life -:= dt
+         if life <= 0 then {
+            life := 0
+            if \visible_section then hide()
+            fail
+            }
+         }
+      loc.addxyz(velocity.x * dt, velocity.y * dt, velocity.z * dt)
+      orientation_angles.addxyz(spin.x * dt, spin.y * dt, spin.z * dt)
+      refreshLoc()
+      refreshRot()
+      return
+   end
+
+   method render_details()
+      if \shape then DrawSection(0, 0, 0, shape)
+      else self.BasicObject3D.render_details()
+   end
+
+   method set_velocityxyz(x, y, z)
+      velocity.setxyz(x, y, z)
+      return
+   end
+
+   method set_spinxyz(x, y, z)
+      spin.setxyz(x, y, z)
+      return
+   end
+
+   #
+   # show() - be seen again, for as long as life says from now on, or for
+   # good if it was over.
+   #
+   method show()
+      if \life <= 0 then life := &null
+      return self.BasicObject3D.show()
+   end
+
+   initially(myname, sect)
+      self.BasicObject3D.initially(myname)
+      /shape := sect
+      /velocity := Vector3(0.0, 0.0, 0.0)
+      /spin := Vector3(0.0, 0.0, 0.0)
+end

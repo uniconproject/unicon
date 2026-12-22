@@ -24,6 +24,9 @@
 #ifdef Audio
    #include "../h/audio.h"
 #endif                                  /* Audio */
+#ifdef UAudio
+   #include "../h/uaudio.h"
+#endif                                  /* UAudio */
 
 #ifdef PosixFns
 #include "../h/posix.h"

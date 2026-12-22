@@ -179,9 +179,9 @@
    Feature(1, "_SQL", "SQL via ODBC")
 #endif                  /* ISQL */
 
-#ifdef Audio
+#ifdef UAudio
    Feature(1, "_AUDIO", "Audio")
-#endif                  /* Audio */
+#endif                  /* UAudio */
 
 #ifdef HAVE_LIBSSL
    Feature(1, "_SSL", "secure sockets layer encryption")

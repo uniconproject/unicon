@@ -441,10 +441,6 @@ extern struct b_pelem EOP;
 extern struct  b_cons *LstTmpFiles;
 #endif                                  /* NT */
 
-#ifdef Audio
-extern int isPlaying;
-#endif                                  /* Audio */
-
 #ifdef VerifyHeap
 extern long vrfy;
 extern long vrfyOpCtrl;

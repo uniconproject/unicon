@@ -450,6 +450,14 @@
 #define SDLAudio 1
 #endif
 
+/* OpenAL plays the sounds where SDL3 cannot (src/common/uaudio.c). */
+#if defined(Audio) && defined(HAVE_LIBOPENAL)
+#define OpenALAudio 1
+#endif
+#if defined(SDLAudio) || defined(OpenALAudio)
+#define UAudio 1
+#endif
+
 #if !defined(NoGraphics)
    #if HAVE_LIBX11
    #define Graphics 1

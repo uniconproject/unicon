@@ -87,6 +87,8 @@ arrwrap: TEST_ENV := BLKSIZE=60000 STRSIZE=30000
 strint: TEST_ENV := BLKSIZE=200000
 # No audio device: SDL and OpenAL find no driver.
 audionodev: TEST_ENV := SDL_AUDIO_DRIVER=none ALSOFT_DRIVERS=none
+# A device that plays nothing, so that sounds start wherever there is audio.
+audiostart audioplay: TEST_ENV := SDL_AUDIO_DRIVER=dummy ALSOFT_CONF=$(srcdir)/alsoft.conf
 
 
 Icont Test-icont:

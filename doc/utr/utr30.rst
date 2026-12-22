@@ -103,6 +103,19 @@ there, as ``Normals()`` does.
 ``DrawString()`` on a 3D window returns its display-list record, as the
 other 3D drawing functions do.
 
+The sound functions have one form in every build
+(:ref:`section 7.20 <sec-sound>`):
+
+- ``PlayAudio(W, x, attributes...)`` plays a sound file, or a list
+  of samples, and returns the number of the sound. ``W``, a 3D
+  window, can be left out. The attributes are ``loop``,
+  ``volume``, ``pitch``, ``rate``, and ``at`` and ``reach``, which
+  place the sound in the scene.
+- ``VAttrib(n, attributes...)`` sets or gets the attributes of the
+  sound ``n`` while it plays, and fails once it has ended.
+- ``StopAudio(n)`` stops the sound ``n``; ``StopAudio()`` stops all
+  that loop.
+
 These window attributes are new or change:
 
 - ``light0`` to ``light7`` take five more words: ``from x,y,z``
@@ -2127,6 +2140,93 @@ drew it. A program that draws through one binding has no such
 records. Look and fog are taken from the records of
 ``Shading()`` and ``Fog()``, so a change to one of these holds for
 all that the binding drew with it.
+
+.. _sec-sound:
+
+7.20 Sound in the scene
+-----------------------
+
+``PlayAudio()`` starts a sound and returns its number, with which
+``VAttrib()`` changes the sound while it plays and ``StopAudio()``
+ends it. A sound with a place is heard from the eye of the window,
+louder as the eye comes near and on the side where it is:
+
+::
+
+   fire := PlayAudio(W, "fire.wav", "loop=on", "at=12,0,-30")
+   shot := PlayAudio("shot.wav", "volume=0.6")
+   ...
+   VAttrib(fire, "at=" || x || "," || y || "," || z)
+   if VAttrib(shot) then write("it is still playing")
+   StopAudio(fire)
+
+.. list-table::
+   :header-rows: 1
+
+   * - Attribute
+     - Default
+     - What it is
+   * - ``loop``
+     - ``off``
+     - ``on`` plays the sound over and over. Any number of
+       sounds can loop. Set to ``off``, the sound plays to its
+       end.
+   * - ``volume``
+     - 1
+     - From 0 to 1.
+   * - ``pitch``
+     - 1
+     - How many times as fast it plays, from 0.01 to 100; 2 is
+       an octave higher.
+   * - ``at``
+     - ``off``
+     - ``x,y,z``, the place of the sound in the coordinates of
+       the scene, or ``off`` for none.
+   * - ``reach``
+     - 8
+     - How far from its place it is half as loud.
+   * - ``rate``
+     - 44100
+     - Samples a second of a list; for ``PlayAudio()`` alone.
+
+A placed sound at distance *d* has the volume *v* / (1 + (*d* /
+*reach*)\ :sup:`2`), as a lamp whose attenuation is ``1,0,q``. It
+is heard as one channel, and its side is that of the eye's right
+and left. A redraw moves the ear to where the eye is, so what is
+heard goes with what is shown. The window is ``W``, or the
+subject window ``&window`` if ``W`` is left out; with neither,
+the ear is at 0,0,0 and looks towards negative z.
+
+The sound comes from a WAV file (8 to 32 bits a sample, reals,
+A-law, mu-law, and the ADPCM of IMA and of Microsoft), from an
+Ogg Vorbis file where the library for it is
+present, or from a list or array of numbers from -1 to 1:
+
+::
+
+   beep := list(4410)
+   every i := 1 to *beep do beep[i] := 0.3 * sin(i * 0.0627)
+   PlayAudio(beep)                   # 440 Hz for a tenth of a second
+
+A MIDI file plays where the system has a sequencer, macOS and
+Windows, one at a time and always looping, with no place and no
+pitch; its volume can be set on Windows.
+
+``VAttrib(n, "volume")``, with a name and no value, returns the
+value, and ``VAttrib(n)`` returns ``n``; both fail when the sound
+has ended. The number of a sound is not given to another one, so
+``StopAudio(n)`` never stops a sound that began later.
+
+32 sounds can play together. One more takes the place of the
+oldest that does not loop, and ``PlayAudio()`` fails if all of
+them do. It also fails for a file that is not there or is no
+sound, for a number out of range, and where there is no audio
+device or Unicon was built without audio. A value of the wrong
+type is error 103, or 102 in a list of samples, and an unknown
+attribute or word error 205.
+
+All sounds are mixed by the runtime and given to SDL 3 or
+OpenAL as one stream, so that they are the same with both.
 
 .. _sec-contexts:
 

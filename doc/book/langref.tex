@@ -3401,6 +3401,21 @@ file objects. The first is for reading, the second is for writing. See
 also function \texttt{filepair()}.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{PlayAudio}
+\noindent
+{\bf PlayAudio([w,] x, s, ...) : integer? } \hfill {\bf play sound}
+
+\noindent
+\texttt{PlayAudio(x, s, ...)} plays a sound and returns its number. \texttt{x}
+is the name of a WAV, Ogg Vorbis or MIDI file, or a list of samples from -1 to 1.
+The attributes are \texttt{loop=on} to play it over and over,
+\texttt{volume=} from 0 to 1, \texttt{pitch=} for how many times as fast
+it plays, \texttt{at=x,y,z} for its place in the scene of 3D window \texttt{w},
+\texttt{reach=} for the distance at which it is half as loud, 8 by default, and
+\texttt{rate=} for the samples a second of a list, 44100 by default. The function
+fails if there is no such sound or no audio device.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{pop}
 \noindent
 {\bf pop(L {\textbar} Message) : any? } \hfill {\bf pop from stack}\WarningNotThreadSafe
@@ -3872,6 +3887,16 @@ arguments are written to that file instead of \texttt{\&errout}. The
 program exit status indicates that an error has occurred.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{StopAudio}
+\noindent
+{\bf StopAudio(i) : integer? } \hfill {\bf stop sound}
+
+\noindent
+\texttt{StopAudio(i)} stops sound \texttt{i}, a number that \texttt{PlayAudio()}
+returned, and fails if it has ended. \texttt{StopAudio()} stops all sounds that
+loop.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{string}
 \noindent
 {\bf string(x) : string? } \hfill {\bf convert to string}
@@ -4084,6 +4109,18 @@ its value. The name \texttt{s} is searched for within co-expression
 \texttt{c}, starting with local variables \texttt{i} levels above the
 current procedure frame, and then among the global variables in the
 program that created \texttt{c}.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{VAttrib}
+\noindent
+{\bf VAttrib(i, s, ...) : any? } \hfill {\bf attributes of a sound}
+
+\noindent
+\texttt{VAttrib(i, s, ...)} sets attributes of sound \texttt{i}, a number that
+\texttt{PlayAudio()} returned, or returns the value of the last one that is given
+by name alone: \texttt{loop}, \texttt{volume}, \texttt{pitch}, \texttt{at} or
+\texttt{reach}. It fails if the sound has ended, so \texttt{VAttrib(i)} tells
+whether it is playing.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{wait}

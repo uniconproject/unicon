@@ -1,0 +1,53 @@
+#
+# audiostart.icn - PlayAudio and StopAudio called again at once.
+#
+# The Makefile gives the audio libraries a device that plays nothing.
+# Sounds that start together must not wait for each other: a call
+# does not wait a second for the one before, played or failed.
+# However often sounds are stopped, as many as before can play together.
+#
+
+procedure main()
+   local i, f, t, l, n
+
+   f := testdir() || "../special/alert.wav"
+   &error := -1
+   t := now()
+   l := []
+   every i := 1 to 4 do
+      put(l, PlayAudio(f))    # which fails in a build with no audio
+   t := now() - t
+   write(if t < 2000 then "four calls did not wait"
+         else "four calls took " || t || " ms")
+
+   every StopAudio(!l)
+   n := together(f)
+   every i := 1 to 200 do {
+      StopAudio(PlayAudio(f))
+      delay(i % 25)
+      }
+   t := together(f)
+   write(if t = n then "stopping loses no source"
+         else n || " sounds together, then " || t)
+end
+
+# how many sounds play together, that none of them makes room for another
+procedure together(f)
+   local l
+   l := []
+   delay(200)
+   while *l < 40 & put(l, PlayAudio(f, "loop=on"))
+   every StopAudio(!l)
+   return *l
+end
+
+procedure now()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure testdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

@@ -8,11 +8,16 @@
 procedure main()
    local i, f
 
-   f := "../special/alert.wav"
+   f := testdir() || "../special/alert.wav"
    &error := -1
    every i := 1 to 5 do {
-      PlayAudio(f)            # a build with no audio gets error 121
+      PlayAudio(f)            # fails in a build with no audio
       write("call ", i, " returned")
       }
    write("done")
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure testdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
 end

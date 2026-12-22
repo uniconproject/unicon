@@ -4,19 +4,9 @@
 
 #undef exit             /* may be defined under ConsoleWindow */
 
-#if defined(Audio) || defined(SDLAudio)
-#if defined(SDLAudio) && !defined(Audio)
 FncDefV(PlayAudio)
 FncDefV(StopAudio)
-#else                                   /* SDLAudio && !Audio */
-FncDef(PlayAudio,1)
-FncDef(StopAudio,1)
-#endif                                  /* SDLAudio && !Audio */
-#endif                                  /* Audio || SDLAudio */
-
-#if defined(Audio) || defined(HAVE_VOICE) || defined(SDLAudio)
 FncDefV(VAttrib)
-#endif
 
 FncDef(abs,1)
 FncDef(acos,1)

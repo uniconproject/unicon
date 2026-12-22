@@ -489,6 +489,35 @@ static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
  * Functions that implement redrawing of windows.
  */
 
+#ifdef UAudio
+/*
+ * audioeye() - sounds in the scene of 3D window w are heard from its eye.
+ */
+void audioeye(wbp w)
+{
+   wsp ws = w->window;
+   double eye[3], ahead[3], right[3], len;
+
+   eye[0] = ws->eyeposx;
+   eye[1] = ws->eyeposy;
+   eye[2] = ws->eyeposz;
+   ahead[0] = ws->eyedirx - eye[0];
+   ahead[1] = ws->eyediry - eye[1];
+   ahead[2] = ws->eyedirz - eye[2];
+   right[0] = ahead[1] * ws->eyeupz - ahead[2] * ws->eyeupy;
+   right[1] = ahead[2] * ws->eyeupx - ahead[0] * ws->eyeupz;
+   right[2] = ahead[0] * ws->eyeupy - ahead[1] * ws->eyeupx;
+   len = sqrt(right[0] * right[0] + right[1] * right[1] +
+              right[2] * right[2]);
+   if (len > 0.0) {
+      right[0] /= len;
+      right[1] /= len;
+      right[2] /= len;
+      }
+   uaudio_listen(ws->serial, eye, right);
+}
+#endif                                  /* UAudio */
+
 /*
  * redraws a opengl window by traversing the specifed list
  */
@@ -514,6 +543,9 @@ int redraw3D(wbp w)
       }
    if ((rv = u3d_redraw(w)) != Succeeded)
       return rv;
+#ifdef UAudio
+   audioeye(w);
+#endif                                  /* UAudio */
    swapbuffers(w, 0);
    return Succeeded;
 }

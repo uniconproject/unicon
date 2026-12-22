@@ -1121,14 +1121,17 @@ int mswinsystem(char *s);
 #endif                                  /* MSWindows || SDLWindows */
 
 #ifdef Audio
-int StartAudioThread(char filename[]);
-void StopAudioThread(int index);
 int AudioMixer(char * cmd);
-void audio_exit();
-struct AudioFile * StartMP3Thread(char filename[]);
-struct AudioFile * StartWAVThread(char filename[]);
-struct AudioFile * StartOggVorbisThread(char filename[]);
 #endif                                  /* Audio */
+#ifdef UAudio
+struct uaudio_sound;
+int audioattr(dptr d, struct uaudio_sound *a, int *which);
+int audiosamples(dptr dp, float **pcm, word *n);
+int soundattrib(C_integer n, int argc, dptr argv, dptr result);
+#ifdef Graphics3D
+void audioeye(wbp w);
+#endif                                  /* Graphics3D */
+#endif                                  /* UAudio */
 
 /*
  * Prototypes for the run-time system.

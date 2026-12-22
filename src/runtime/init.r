@@ -2215,10 +2215,9 @@ void c_exit(int i)
    clear_all_filepids();
 #endif
 
-#if defined(Audio) && defined(HAVE_LIBOPENAL)
-   if (isPlaying != -1)
-      audio_exit();
-#endif                                  /* Audio && HAVE_LIBOPENAL */
+#ifdef UAudio
+   uaudio_exit();
+#endif                                  /* UAudio */
 
 #ifdef TallyOpt
    {

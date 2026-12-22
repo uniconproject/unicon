@@ -8734,6 +8734,33 @@ void dup_fds(dptr d_stdin, dptr d_stdout, dptr d_stderr)
       }
 }
 
+#if NT
+/*
+ * The Windows handle of d, a file or an integer file descriptor as for
+ * dup_fds(), for a child process to have as its standard input, output
+ * or error, or -1 if there is none.
+ */
+word win_std_handle(dptr d)
+{
+   int fd;
+   word h;
+
+   if (is:file(*d)) {
+      fd = get_fd(*d, 0);
+      if (fd >= 0 && (BlkD(*d,File)->status & Fs_Socket))
+         return (word)fd;
+      }
+   else if (is:integer(*d))
+      fd = IntVal(*d);
+   else
+      return -1;
+   if (fd < 0)
+      return -1;
+   h = (word)_get_osfhandle(fd);
+   return h < 0 ? -1 : h;               /* -2: no handle behind fd */
+}
+#endif                                  /* NT */
+
 
 #ifdef Graphics
 /*

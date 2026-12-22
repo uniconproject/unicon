@@ -1277,6 +1277,7 @@ void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);
 #if NT
 int win_crt_selectable          (unsigned int status);
 int win_crt_pending             (struct b_file *fp);
+word win_std_handle             (dptr d);
 struct b_list *findactivecrt    (struct b_list *lcs);
 int win_console_set_raw         (int fd, int raw);
 #endif                                  /* NT */

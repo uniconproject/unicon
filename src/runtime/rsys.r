@@ -1765,7 +1765,8 @@ void detectRedirection()
  * Called for both input processing (e.g. in WinMain()) and in output
  * (e.g. in mswinsystem()).  Behavior differs in that output does not
  * remove double quotes from quoted arguments, otherwise receiving process
- * (if a win32 process) would lose quotedness.
+ * (if a win32 process) would lose quotedness.  Input takes \" and "" in
+ * a quoted argument for a quote, as the startup code of C programs does.
  *
  * NT quote and FINDFIRST wildcard expansion match unicon_win32_* in mlocal.c
  * (unicon_win32_cmdline_to_argv); this routine adds Graphics-related < > redirection.
@@ -1824,13 +1825,34 @@ int CmdParamToArgv(char *s, char ***avp, int dequote)
 #endif                                  /* Graphics */
          case '"': {
             char *t3, c = '\0';
-            if (dequote) t3 = ++t2;                     /* skip " */
-            else t3 = t2++;
-
-            while (*t2 && (*t2 != '"')) t2++;
-            if (*t2 && !dequote) t2++;
-            if ((c = *t2)) {
-               *t2++ = '\0';
+            if (dequote) {
+               char *p;
+               t3 = p = ++t2;                   /* skip " */
+               while (*t2) {
+                  int n = 0;                    /* backslashes */
+                  while (t2[n] == '\\') n++;
+                  if (t2[n] != '"') {
+                     while (n-- > 0) *p++ = *t2++;
+                     if (*t2) *p++ = *t2++;
+                     continue;
+                     }
+                  t2 += n;
+                  for ( ; n > 1; n -= 2) *p++ = '\\';
+                  if (n == 0 && t2[1] != '"') {
+                     t2++;                      /* the closing quote */
+                     break;
+                     }
+                  *p++ = '"';
+                  t2 += n == 0 ? 2 : 1;
+                  }
+               *p = '\0';
+               }
+            else {
+               t3 = t2++;
+               while (*t2 && (*t2 != '"')) t2++;
+               if (*t2) t2++;
+               if ((c = *t2))
+                  *t2++ = '\0';
                }
             *avp = realloc(*avp, (rv + 2) * sizeof (char *));
             (*avp)[rv++] = salloc(t3);

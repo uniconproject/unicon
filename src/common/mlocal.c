@@ -605,6 +605,301 @@ void get_arch(char *arch){
   sprintf(arch, "Arch %s_%d", s, WordBits);
 }
 
+#if NT
+/*
+ * Append arg to the command line p as the startup code of a C program
+ * reads it back: in double quotes if it is empty or has white space, a
+ * quote, a wildcard or a redirection, which that of a Unicon program looks
+ * for, in it.  Backslashes count as pairs only before a quote.  Returns
+ * the end of the line.
+ */
+static char *win32_quote(char *p, const char *arg)
+{
+   size_t n = 0;                        /* backslashes just copied */
+
+   if (*arg != '\0' && strpbrk(arg, " \t\n\v\"*?<>") == NULL) {
+      strcpy(p, arg);
+      return p + strlen(p);
+      }
+   *p++ = '"';
+   for ( ; *arg != '\0'; arg++) {
+      if (*arg == '\\')
+         n++;
+      else {
+         if (*arg == '"')
+            for (n++; n > 0; n--)
+               *p++ = '\\';
+         n = 0;
+         }
+      *p++ = *arg;
+      }
+   for ( ; n > 0; n--)
+      *p++ = '\\';
+   *p++ = '"';
+   *p = '\0';
+   return p;
+}
+
+/*
+ * Append arg to the command line p for a batch file.  cmd.exe reads that
+ * line first, so anything but plain characters goes in double quotes, a
+ * quote in it is doubled, and an empty expansion after a % keeps it from
+ * naming a variable.  Returns the end of the line.
+ */
+static char *win32_quote_batch(char *p, const char *arg)
+{
+   size_t n = 0;                        /* backslashes just copied */
+
+   if (*arg != '\0' && arg[strlen(arg) - 1] != '\\' &&
+       arg[strspn(arg, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                       "0123456789#$+-./:@\\_")] == '\0') {
+      strcpy(p, arg);
+      return p + strlen(p);
+      }
+   *p++ = '"';
+   for ( ; *arg != '\0'; arg++) {
+      if (*arg == '\\')
+         n++;
+      else {
+         if (*arg == '"') {
+            for ( ; n > 0; n--)
+               *p++ = '\\';
+            *p++ = '"';
+            }
+         else if (*arg == '%') {
+            strcpy(p, "%%cd:~,");
+            p += strlen(p);
+            }
+         n = 0;
+         }
+      *p++ = *arg;
+      }
+   for ( ; n > 0; n--)
+      *p++ = '\\';
+   *p++ = '"';
+   *p = '\0';
+   return p;
+}
+
+/*
+ * Is path the name of a batch file?
+ */
+static int win32_is_batch(const char *path)
+{
+   size_t n = strlen(path);
+
+   while (n > 0 && (path[n - 1] == '.' || path[n - 1] == ' '))
+      n--;
+   return n > 4 && (_strnicmp(path + n - 4, ".bat", 4) == 0 ||
+                    _strnicmp(path + n - 4, ".cmd", 4) == 0);
+}
+
+/*
+ * Put the path of cmd.exe in buf, which has n bytes.
+ */
+static void win32_find_shell(char *buf, DWORD n)
+{
+   DWORD len = GetEnvironmentVariableA("COMSPEC", buf, n);
+
+   if (len == 0 || len >= n)
+      strcpy(buf, "cmd.exe");
+}
+
+/*
+ * Put the path of the program called name in buf, which has n bytes.  As
+ * cmd.exe does, look for a name without a directory in the current one
+ * and then on the PATH, and try the usual extensions.
+ */
+static int win32_find_program(const char *name, char *buf, DWORD n)
+{
+   static const char *ext[] = { "", ".exe", ".com", ".bat", ".cmd" };
+   const char *base = name, *s;
+   char path[MAX_PATH];
+   DWORD len, attr;
+   int i;
+
+   for (s = name; *s != '\0'; s++)
+      if (*s == '/' || *s == '\\' || *s == ':')
+         base = s + 1;
+   if (strlen(name) + 5 > sizeof(path))
+      return 0;
+   for (i = strchr(base, '.') ? 0 : 1; i < (int)(sizeof(ext) / sizeof(ext[0])); i++) {
+      strcpy(path, name);
+      strcat(path, ext[i]);
+      if (base != name)
+         len = GetFullPathNameA(path, n, buf, NULL);
+      else if ((len = SearchPathA(".", path, NULL, n, buf, NULL)) == 0)
+         len = SearchPathA(NULL, path, NULL, n, buf, NULL);
+      if (len == 0 || len >= n)
+         continue;
+      attr = GetFileAttributesA(buf);
+      if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY))
+         return 1;
+      }
+   return 0;
+}
+
+/*
+ * unicon_win32_spawn() - start the program argv[0] with the arguments in
+ * argv, or if argv is NULL give the command line cmdline to cmd.exe.
+ * h[0] to h[2] are the handles of its standard input, output and error;
+ * a handle of -1 leaves it this process's.  It inherits no other handle.
+ * Sets *result to its exit status if wait is not 0, and else to its
+ * process id.  Returns 0, or -1 with errno set if the program cannot be
+ * started.
+ */
+int unicon_win32_spawn(char **argv, char *cmdline, word *h, int wait, int *result)
+{
+   static const DWORD std[3] =
+      { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
+   char prog[MAX_PATH], shell[MAX_PATH], *line, *p;
+   HANDLE self = GetCurrentProcess(), src, dup[3] = { NULL, NULL, NULL };
+   HANDLE list[3];                      /* the handles to inherit */
+   STARTUPINFOEXA si;
+   PROCESS_INFORMATION pi;
+   DWORD status;
+   SIZE_T size;
+   size_t len;
+   int i, ok, batch = 0, n = 0;
+
+   if (argv != NULL) {
+      if (argv[0] == NULL) {
+         errno = EINVAL;
+         return -1;
+         }
+      if (!win32_find_program(argv[0], prog, sizeof(prog))) {
+         errno = ENOENT;
+         return -1;
+         }
+      batch = win32_is_batch(prog);
+      len = sizeof(shell) + 8 * sizeof(prog) + 40;
+      for (i = 1; argv[i] != NULL; i++) {
+         /* cmd.exe drops the rest of a command after a line end */
+         if (batch && strpbrk(argv[i], "\r\n") != NULL) {
+            errno = EINVAL;
+            return -1;
+            }
+         len += 8 * strlen(argv[i]) + 3;
+         }
+      }
+   else
+      len = sizeof(shell) + strlen(cmdline) + 16;
+   win32_find_shell(shell, sizeof(shell));
+   if ((line = malloc(len)) == NULL) {
+      errno = ENOMEM;
+      return -1;
+      }
+   if (batch) {
+      /*
+       * Only cmd.exe runs a batch file: without its AutoRun commands, with
+       * the expansion that win32_quote_batch() needs, and with ! as it is.
+       */
+      p = win32_quote(line, shell);
+      strcpy(p, " /D /E:ON /V:OFF /S /C \"");
+      p = win32_quote_batch(p + strlen(p), prog);
+      for (i = 1; argv[i] != NULL; i++) {
+         *p++ = ' ';
+         p = win32_quote_batch(p, argv[i]);
+         }
+      strcpy(p, "\"");
+      }
+   else if (argv != NULL) {
+      p = win32_quote(line, prog);
+      for (i = 1; argv[i] != NULL; i++) {
+         *p++ = ' ';
+         p = win32_quote(p, argv[i]);
+         }
+      }
+   else {
+      p = win32_quote(line, shell);
+      sprintf(p, " /S /C \"%s\"", cmdline);
+      /*
+       * cmd.exe finds no program by a name with / in it.  Change the /
+       * only where the first word names a program, not in dir/w.
+       */
+      p += strlen(" /S /C \"");
+      len = *p == '"' ? strcspn(++p, "\"") : strcspn(p, " \t<>|&\"");
+      if (len < sizeof(prog) && memchr(p, '/', len) != NULL) {
+         char name[MAX_PATH];
+         memcpy(name, p, len);
+         name[len] = '\0';
+         if (win32_find_program(name, prog, sizeof(prog)))
+            for ( ; len > 0; len--, p++)
+               if (*p == '/')
+                  *p = '\\';
+         }
+      }
+
+   /*
+    * Other threads may be starting programs too, so the child gets copies
+    * of its own three handles and a list that keeps it from inheriting
+    * theirs.  Windows 7 takes no console handle, which ends in binary 11,
+    * in the list, and gives it to the child without one.
+    */
+   ZeroMemory(&si, sizeof(si));
+   si.StartupInfo.cb = sizeof(si);
+   for (i = 0; i < 3; i++) {
+      src = h[i] != -1 ? (HANDLE)h[i] : GetStdHandle(std[i]);
+      if (src == NULL || src == INVALID_HANDLE_VALUE ||
+          !DuplicateHandle(self, src, self, &dup[i], 0, TRUE,
+                           DUPLICATE_SAME_ACCESS))
+         dup[i] = NULL;
+      else if (((ULONG_PTR)dup[i] & 3) != 3)
+         list[n++] = dup[i];
+      if (h[i] != -1 || dup[i] != NULL)
+         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+      }
+   si.StartupInfo.hStdInput = dup[0];
+   si.StartupInfo.hStdOutput = dup[1];
+   si.StartupInfo.hStdError = dup[2];
+
+   ok = 1;
+   if (n > 0) {
+      InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+      si.lpAttributeList = malloc(size);
+      if (si.lpAttributeList == NULL ||
+          !InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size)) {
+         free(si.lpAttributeList);
+         si.lpAttributeList = NULL;
+         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+         ok = 0;
+         }
+      else
+         ok = UpdateProcThreadAttribute(si.lpAttributeList, 0,
+                 PROC_THREAD_ATTRIBUTE_HANDLE_LIST, list, n * sizeof(HANDLE),
+                 NULL, NULL);
+      }
+   ok = ok && CreateProcessA(NULL, line, NULL, NULL, n > 0,
+                 EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &si.StartupInfo, &pi);
+   status = ok ? 0 : GetLastError();
+   for (i = 0; i < 3; i++)
+      if (dup[i] != NULL)
+         CloseHandle(dup[i]);
+   if (si.lpAttributeList != NULL) {
+      DeleteProcThreadAttributeList(si.lpAttributeList);
+      free(si.lpAttributeList);
+      }
+   free(line);
+   if (!ok) {
+      errno = status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND ? ENOENT :
+              status == ERROR_BAD_EXE_FORMAT ? ENOEXEC :
+              status == ERROR_FILENAME_EXCED_RANGE ? E2BIG :
+              status == ERROR_NOT_ENOUGH_MEMORY ? ENOMEM : EACCES;
+      return -1;
+      }
+   CloseHandle(pi.hThread);
+   if (wait) {
+      WaitForSingleObject(pi.hProcess, INFINITE);
+      GetExitCodeProcess(pi.hProcess, &status);
+      *result = (int)status;
+      }
+   else
+      *result = (int)pi.dwProcessId;
+   CloseHandle(pi.hProcess);
+   return 0;
+}
+#endif                                  /* NT */
+
 /*
  * unicon_win32_cmdline_to_argv / unicon_win32_argv_free --
  * NT command line to argv (whitespace, quotes, FINDFIRST globs).

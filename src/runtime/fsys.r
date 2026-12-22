@@ -4570,95 +4570,90 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             }
       }
 #else                                   /* NT */
-     /*
-      * We might want to use CreateProcess and pass the file handles
-      * for stdin/stdout/stderr to the child process.  Another candidate
-      * is _execvp().
-      */
-      if (i_mode) {
-         _flushall();
-         if (is:string(argv)) {
-            int argc;
-            char **garbage;
-            argc = CmdParamToArgv(cmdline, &garbage, 0);
-            if (is_internal(garbage[0])) {
-               int jj;
-               argc += 2;
-               garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
-               garbage[argc] = NULL;
-               for(jj = argc-1; jj >= 2; jj--)
-                  garbage[jj] = garbage[jj-2];
-               garbage[0] = "cmd";
-               garbage[1] = "/C";
+      /* not _flushall(), which discards buffered input */
+      fflush(NULL);
+      if (!is_argv_str || !is:null(d_stdin) || !is:null(d_stdout) ||
+          !is:null(d_stderr)) {
+         int rv, result;
+         word h[3];
+
+         h[0] = win_std_handle(&d_stdin);
+         h[1] = win_std_handle(&d_stdout);
+         h[2] = win_std_handle(&d_stderr);
+         rv = unicon_win32_spawn(margv, is_argv_str ? cmdline : NULL, h,
+                                 !i_mode, &result);
+         i = errno;
+         if (margv) free(margv);
+         if (is:integer(d_stdin) && IntVal(d_stdin) > -1)
+            close(IntVal(d_stdin));
+         if (is:integer(d_stdout) && IntVal(d_stdout) > -1)
+            close(IntVal(d_stdout));
+         if (is:integer(d_stderr) && IntVal(d_stderr) > -1 &&
+             (!is:integer(d_stdout) || IntVal(d_stdout) != IntVal(d_stderr)))
+            close(IntVal(d_stderr));
+         if (rv == -1) {
+            if (i_mode) {
+               set_syserrortext(i);
+               fail;
                }
-            i = (C_integer)_spawnvp(_P_NOWAITO, garbage[0], (const char* const*) garbage);
-            free(garbage);
+            /* the status UNIX has when the exec fails */
+            result = 127;
             }
-         else {
-            i = (C_integer)_spawnvp(_P_NOWAITO, margv[0], (const char* const*) margv);
-            free(margv);
+         return C_integer result;
+         }
+      if (i_mode) {
+         int argc;
+         char **garbage;
+         C_integer h;
+         argc = CmdParamToArgv(cmdline, &garbage, 0);
+         if (is_internal(garbage[0])) {
+            int jj;
+            argc += 2;
+            garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
+            garbage[argc] = NULL;
+            for(jj = argc-1; jj >= 2; jj--)
+               garbage[jj] = garbage[jj-2];
+            garbage[0] = "cmd";
+            garbage[1] = "/C";
             }
-         if (i != 0) {
+         h = (C_integer)_spawnvp(_P_NOWAITO, garbage[0], (const char* const*) garbage);
+         free(garbage);
+         if (h == -1) {
             set_syserrortext(errno);
             fail;
             }
+         /* h is a handle: return the process id, as for a list */
+         i = (int)GetProcessId((HANDLE)h);
+         CloseHandle((HANDLE)h);
+         return C_integer i;
          }
       else {
-            /* Sigh... old "system". Collect all args into a string. */
-            if (is_argv_str) {
-               int argc;
-               char **garbage, *g2;
-extern char *ArgvToCmdline(char **);
-               argc = CmdParamToArgv(cmdline, &garbage, 0);
-               if (is_internal(garbage[0])) {
-                  int jj;
-                  argc += 2;
-                  garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
-                  garbage[argc] = NULL;
-                  for(jj = argc-1; jj >= 2; jj--)
-                     garbage[jj] = garbage[jj-2];
-                  garbage[0] = "cmd";
-                  garbage[1] = "/C";
-                  }
-               g2 = ArgvToCmdline(garbage);
+         /* Sigh... old "system". Collect all args into a string. */
+         int argc;
+         char **garbage, *g2;
+         extern char *ArgvToCmdline(char **);
+         argc = CmdParamToArgv(cmdline, &garbage, 0);
+         if (is_internal(garbage[0])) {
+            int jj;
+            argc += 2;
+            garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
+            garbage[argc] = NULL;
+            for(jj = argc-1; jj >= 2; jj--)
+               garbage[jj] = garbage[jj-2];
+            garbage[0] = "cmd";
+            garbage[1] = "/C";
+            }
+         g2 = ArgvToCmdline(garbage);
 
 #if defined(MSWindows) || defined(SDLWindows)
-               i = (C_integer)mswinsystem(g2);
+         i = (C_integer)mswinsystem(g2);
 #else                                   /* MSWindows || SDLWindows */
-               i = (C_integer)system(g2);
+         i = (C_integer)system(g2);
 #endif                                  /* MSWindows */
-               free(garbage);
-               free(g2);
-               return C_integer i;
-               }
-            else {
-               int i, total = 0, n;
-               tended char *s;
-               i = 0;
-               while (margv[i]) {
-                  total += strlen(margv[i]) + 1;
-                  i++;
-                  }
-               n = i;
-               /* We use Icon's allocator, it's the only safe way. */
-               Protect(s = alcstr(0, total), runerr(0));
-               p = s;
-               for (i = 0; i < n; i++) {
-                  strcpy(p, margv[i]);
-                  p += strlen(margv[i]);
-                  *p++ = ' ';
-                  }
-               --p;
-               *p = '\0';
-#if defined(MSWindows) || defined(SDLWindows)
-               i = (C_integer)mswinsystem(s);
-#else                                   /* MSWindows || SDLWindows */
-               i = (C_integer)system(s);
-#endif                                  /* MSWindows */
-               free(margv);
-               return C_integer i;
-               }
-            }
+         free(garbage);
+         free(g2);
+         return C_integer i;
+         }
 #endif                                  /* NT */
 
       /*NOTREACHED*/

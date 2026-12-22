@@ -867,8 +867,10 @@ int checkOpenConsole( FILE *w, char *s );
 
    #ifdef Graphics3D
       int init_3dcanvas(wbp  w);
-      int setlook(wbp w, dptr look, dptr amount, dptr color);
-      int setfog(wbp w, dptr color, dptr fnear, dptr ffar);
+      int setlook(wbp w, struct b_record *rp);
+      int setfog(wbp w, struct b_record *rp);
+      int isshader(dptr d);
+      int fillsettings(struct b_record *rp, int effect);
       void resetlooks(wbp w);
       int drawparticles(wbp w, struct b_record *rp);
       int drawmodel(wbp w, struct b_record *rp);
@@ -934,6 +936,7 @@ int checkOpenConsole( FILE *w, char *s );
       int u3d_begincopy(struct u3d_copy *save, double x, double y, double z,
                         word id);
       void u3d_endcopy(struct u3d_copy *save);
+      int u3d_incopy(void);
       int overshape(wbp w, dptr argv, int argc, char *name, dptr f);
       int drawovershape(wbp w, int shape, double *v);
       int drawovercurve(wbp w, struct b_list *hp);

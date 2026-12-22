@@ -1317,17 +1317,25 @@ end
 
 
 /*
- * Shading(w, look, amount, color) - draw what follows with a built-in
- * look: "default", "flat" (no lighting), "toon" (lighting in amount
- * bands, 3 if omitted) or "rim" (a glow at the edges of the given color,
- * white if omitted, and strength, 1 if omitted).  The record's fields
- * may be changed, and take effect when the window is next redrawn; one
- * that is not valid then is a run-time error.
+ * Shading(w, look, amount, color, params) - draw what follows with a look:
+ * "default", "flat" (no lighting), "toon" (lighting in amount bands, 3 if
+ * omitted) or "rim" (a glow at the edges of the given color, white if
+ * omitted, and strength, 1 if omitted).  Or look is the source, in GLSL, of
+ * a shader with vec3 shape(vec3 p), which moves the vertices, vec4
+ * surface(vec4 color), which colors what is lit, or both.  Then params is a
+ * table with the values of the uniforms it declares, by name; the record's
+ * has them all.  The record's fields may be changed, and take effect when
+ * the window is next redrawn; one that is not valid then is a run-time
+ * error, as a shader that does not compile always is.
  */
-"Shading(w, look, amount, color) - draw what follows with a built-in look"
+"Shading(w, look, amount, color, params) - draw what follows with a look or a shader"
 
 function{1} Shading(argv[argc])
-   abstract{ return record }
+   abstract{
+      store[type(argv).tbl_key] = string
+      store[type(argv).tbl_val] = real ++ integer ++ list ++ null
+      return record
+      }
    body {
       wbp w;
       int warg = 0, i, nfields, draw_code;
@@ -1351,13 +1359,17 @@ function{1} Shading(argv[argc])
       if (draw_code == -1)
          fail;
       MakeInt(draw_code, &(rp->fields[1]));
-      for (i = 0; i < 3; i++)
+      for (i = 0; i < 4; i++)
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
       makecurrent(w);
-      if (setlook(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
-          != Succeeded)
+      if (setlook(w, rp) != Succeeded) {
+         if (isshader(&rp->fields[2]) || !is:null(rp->fields[5]))
+            runerr(0);
          fail;
+         }
+      if (fillsettings(rp, 0) != Succeeded)
+         runerr(0);
       dlist_put(w, &f);
       return f;
       }
@@ -1401,8 +1413,7 @@ function{1} Fog(argv[argc])
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
       makecurrent(w);
-      if (setfog(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
-          != Succeeded)
+      if (setfog(w, rp) != Succeeded)
          fail;
       dlist_put(w, &f);
       return f;
@@ -1649,18 +1660,24 @@ function{1} DrawParticles(argv[argc])
 end
 
 /*
- * Effect(w, kind, amount, color) - add a pass over the whole frame,
+ * Effect(w, kind, amount, color, params) - add a pass over the whole frame,
  * made after everything else is drawn: "bloom" (amount is its strength),
  * "outline" (its thickness in pixels, in color), "blur" (its radius in
  * pixels), "grade" (the saturation, tinted by color) or "vignette" (its
- * strength, towards color).  Null fields give the kind's defaults; with
+ * strength, towards color).  Or kind is the source of a shader with vec4
+ * screen(vec4 color, vec2 at), which gives the new color of each point, and
+ * params is as for Shading().  Null fields give the kind's defaults; with
  * no kind the effects before it in the display list are taken away.  A
  * field that is not valid is a run-time error at the next redraw.
  */
-"Effect(w, kind, amount, color) - add a pass over the whole frame"
+"Effect(w, kind, amount, color, params) - add a pass over the whole frame"
 
 function{1} Effect(argv[argc])
-   abstract{ return record }
+   abstract{
+      store[type(argv).tbl_key] = string
+      store[type(argv).tbl_val] = real ++ integer ++ list ++ null
+      return record
+      }
    body {
       wbp w;
       int warg = 0, i, nfields, draw_code;
@@ -1684,13 +1701,18 @@ function{1} Effect(argv[argc])
       if (draw_code == -1)
          fail;
       MakeInt(draw_code, &(rp->fields[1]));
-      for (i = 0; i < 3; i++)
+      for (i = 0; i < 4; i++)
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
       /* a bad field fails here rather than at every redraw */
       makecurrent(w);
-      if (applyeffect(w, rp) != Succeeded)
+      if (applyeffect(w, rp) != Succeeded) {
+         if (isshader(&rp->fields[2]) || !is:null(rp->fields[5]))
+            runerr(0);
          fail;
+         }
+      if (fillsettings(rp, 1) != Succeeded)
+         runerr(0);
       dlist_put(w, &f);
       /* the whole frame changes, so it is drawn again */
       if (w->window->buffermode) {

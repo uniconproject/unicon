@@ -89,6 +89,7 @@
 #define U3D_LOOKFLAT    1
 #define U3D_LOOKTOON    2
 #define U3D_LOOKRIM     3
+#define U3D_LOOKSHADER  4               /* a shader of the program's own */
 
 /* the kinds of DrawParticles() */
 #define U3D_SMOKE       0
@@ -121,13 +122,93 @@ struct u3d_emitparams {
 #define U3D_BLUR        2
 #define U3D_GRADE       3
 #define U3D_VIGNETTE    4
+#define U3D_SHADER      5               /* a shader of the program's own */
 #define U3D_MAXEFFECTS  16
+
+/*
+ * A setting of a shader that the program wrote: a uniform it declares.
+ */
+#define U3D_SOTHER      0               /* of a type that cannot be set */
+#define U3D_SFLOAT      1
+#define U3D_SVEC2       2
+#define U3D_SVEC3       3
+#define U3D_SVEC4       4
+#define U3D_SINT        5
+#define U3D_SBOOL       6
+#define U3D_STEXTURE    7
+#define U3D_MAXSTEXTURES 8
+
+struct u3d_value {
+   float f[4];
+   int i;                               /* or a texture's OpenGL name */
+   };
+
+struct u3d_setting {
+   char *name;
+   int type;                            /* U3D_SFLOAT, ... */
+   int unit;                            /* a texture: which one, from 0 */
+   int loc;                             /* the backend's, or -1 */
+   struct u3d_value first;               /* what the shader starts it with */
+   };
+
+/*
+ * A shader that the program wrote, for Shading() or for Effect().
+ */
+#define U3D_HASTIME     1               /* it declares these itself */
+#define U3D_HASAMOUNT   2
+#define U3D_HASCOLOR    4
+
+/*
+ * A function of a shader other than the ones the renderer calls, and the
+ * stages that need it: it is left out of the other one, where what it
+ * uses may not exist.
+ */
+struct u3d_func {
+   long at[2];                          /* where it begins and ends */
+   long name;                           /* where its name is */
+   int namelen;
+   int stages;                          /* 1 for shape(), 2 for surface() */
+   };
+
+struct u3d_shader {
+   struct u3d_shader *next;
+   int effect;                          /* for Effect() */
+   char *source;
+   long len;
+   int declares;                        /* U3D_HASTIME, ... */
+   int hides;                           /* bits for the names in u3d_given */
+   long shape[2], surface[2];           /* where these functions begin and
+                                           end; an end of 0 is for none */
+   struct u3d_func *func;
+   int nfunc, maxfunc;
+   struct u3d_setting *set;
+   int nset, maxset;
+   unsigned long seen;                  /* the redraw that last used it */
+   void *program;                       /* the backend's */
+   };
+
+/*
+ * What a Shading() or Effect() record draws with: its shader, and the
+ * values of the settings at the last redraw.
+ */
+struct u3d_use {
+   struct u3d_use *next;
+   word id;                             /* the record's */
+   int effect;
+   struct u3d_shader *shader;
+   struct u3d_value *value;             /* one for each setting */
+   int maxvalue;
+   float time;
+   unsigned long serial;                /* changes when they are read again */
+   unsigned long seen;                  /* the redraw that last used it */
+   };
 
 /* the fields of an Effect() record, with defaults filled in */
 struct u3d_effectparams {
    int kind;                            /* U3D_BLOOM, ... */
    double amount;
    float color[3];
+   struct u3d_use *use;                 /* of U3D_SHADER */
    };
 
 /* the fields of a Skybox() record: colors, or a texture */
@@ -524,9 +605,11 @@ struct u3d_material {
   int           look;                   /* U3D_LOOK..., from Shading() */ \
   double        lookamount;             /* toon bands or rim glow strength */ \
   float         lookcolor[3];           /* rim glow color */ \
+  struct b_record *shading;             /* the record, or NULL */ \
   int           fog;                    /* fog is on, from Fog() */ \
   float         fogcolor[3]; \
-  double        fogstart, fogend;       /* distances where fog starts, ends */
+  double        fogstart, fogend;       /* distances where fog starts, ends */ \
+  struct b_record *fogrec;              /* from Fog(), or NULL */
 
 struct u3d_attrs { U3D_ATTRS };
 

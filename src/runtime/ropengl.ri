@@ -593,23 +593,45 @@ static int attribarray(dptr d, int n, struct b_realarray **ap)
 }
 
 /*
+ * isfont3d(p) - whether p, from a record that a program may have changed,
+ * is one of the 3D fonts, or none.
+ */
+static int isfont3d(void *p)
+{
+   wfp f;
+
+   for (f = start_font; p != NULL && f != NULL && (void *)f != p; f = f->next)
+      ;
+   return p == NULL || f != NULL;
+}
+
+/*
  * setattribs(w, rp) - draw with the attributes that an Attribs record has,
  * those of another binding of the window (see dlist_put()).
  */
 static int setattribs(wbp w, struct b_record *rp)
 {
+   tended struct b_record *r = rp;
    struct u3d_attrs a;
-   CURTSTATE();
 
-   if (!is:string(rp->fields[2]) || StrLen(rp->fields[2]) != sizeof(a))
-      ReturnErrVal(103, rp->fields[2], RunError);
-   memcpy(&a, StrLoc(rp->fields[2]), sizeof(a));
-   if (attribarray(&rp->fields[3], a.numnormals, &a.normals) != Succeeded ||
-       attribarray(&rp->fields[4], a.numtexcoords, &a.texcoords) != Succeeded ||
-       attribarray(&rp->fields[5], a.numcolors * 4, &a.colors) != Succeeded)
+   if (!is:string(r->fields[2]) || StrLen(r->fields[2]) != sizeof(a))
+      ReturnErrVal(103, r->fields[2], RunError);
+   memcpy(&a, StrLoc(r->fields[2]), sizeof(a));
+   if (!isfont3d(a.font3d))
+      ReturnErrVal(205, r->fields[2], RunError);
+   if (attribarray(&r->fields[3], a.numnormals, &a.normals) != Succeeded ||
+       attribarray(&r->fields[4], a.numtexcoords, &a.texcoords) != Succeeded ||
+       attribarray(&r->fields[5], a.numcolors * 4, &a.colors) != Succeeded)
       return RunError;
    w->context->a3d = a;
    u3d_bindtexture(a.texname);
+   /* these are whatever their records say now */
+   if (is:record(r->fields[6]) &&
+       setlook(w, BlkD(r->fields[6], Record)) != Succeeded)
+      return RunError;
+   if (is:record(r->fields[7]) &&
+       setfog(w, BlkD(r->fields[7], Record)) != Succeeded)
+      return RunError;
    return Succeeded;
 }
 
@@ -639,6 +661,7 @@ static int drawsection(wbp w, struct b_record *rp, int depth)
 {
    tended struct b_record *r = rp;
    tended struct b_realarray *normals, *texcoords, *colors;
+   tended struct b_record *shading, *fogrec;
    struct u3d_attrs saved;
    struct u3d_copy copy;
    wcp wc = w->context;
@@ -658,10 +681,12 @@ static int drawsection(wbp w, struct b_record *rp, int depth)
       if (!cnv:C_double(r->fields[2 + i], x[i]))
          ReturnErrVal(102, r->fields[2 + i], RunError);
 
-   /* a collection may move the arrays */
+   /* a collection may move the blocks */
    normals = wc->normals;
    texcoords = wc->texcoords;
    colors = wc->colors;
+   shading = wc->shading;
+   fogrec = wc->fogrec;
    saved = wc->a3d;
    if (!u3d_begincopy(&copy, x[0], x[1], x[2], r->id))
       ReturnErrNum(305, RunError);
@@ -672,6 +697,8 @@ static int drawsection(wbp w, struct b_record *rp, int depth)
    wc->normals = normals;
    wc->texcoords = texcoords;
    wc->colors = colors;
+   wc->shading = shading;
+   wc->fogrec = fogrec;
    u3d_endcopy(&copy);
    u3d_bindtexture(wc->texname);
    return rv;
@@ -844,10 +871,21 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
             u3d_scale(v[0], v[1], v[2]);
             break;
          case REDRAW_POPMATRIX:
-            if (u3d_popmatrix() != Succeeded) goto free_v_and_fail;
+            /*
+             * There is nothing to pop where the matrix was pushed before
+             * EraseArea() emptied the list.  A copy of a section has only
+             * the matrices that it pushed.
+             */
+            if (u3d_popmatrix() != Succeeded && u3d_incopy()) {
+               SetErrVal(151, fname);
+               goto free_v_and_error;
+               }
             break;
          case REDRAW_PUSHMATRIX:
-            if (u3d_pushmatrix() != Succeeded) goto free_v_and_fail;
+            if (u3d_pushmatrix() != Succeeded) {
+               SetErrVal(151, fname);
+               goto free_v_and_error;
+               }
             break;
          case REDRAW_IDENTITY:
             identitymatrix();
@@ -879,6 +917,11 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
             break;
          case REDRAW_FONT3D:
 #if HAVE_FONT3D
+            if (!is:integer(rp->fields[2]) ||
+                !isfont3d((void *)IntVal(rp->fields[2]))) {
+               SetErrVal(205, rp->fields[2]);
+               goto free_v_and_error;
+               }
             wc->font3d = (wfp) IntVal(rp->fields[2]);
 #endif                                  /* HAVE_FONT3D */
             break;
@@ -928,13 +971,11 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                goto free_v_and_error;
             break;
          case REDRAW_SHADING:
-            if (setlook(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
-                != Succeeded)
+            if (setlook(w, rp) != Succeeded)
                goto free_v_and_error;
             break;
          case REDRAW_FOG:
-            if (setfog(w, &rp->fields[2], &rp->fields[3], &rp->fields[4])
-                != Succeeded)
+            if (setfog(w, rp) != Succeeded)
                goto free_v_and_error;
             break;
          case REDRAW_PARTICLES:
@@ -2128,112 +2169,427 @@ int setmatrixmode(char *s)
 }
 
 /*
- * getcolor3d(w, d, c) - the color named by d, as three floats in c.
- * Returns RunError, with the error noted, if d is not a string (103) or
- * not a color (205).
+ * getcolor4(w, d, c, n) - the color named by d, as the first n of red,
+ * green, blue and opacity in c.  Returns RunError, with the error noted,
+ * if d is not a string (103) or not a color (205).
  */
-static int getcolor3d(wbp w, dptr d, float *c)
+static int getcolor4(wbp w, dptr d, float *c, int n)
 {
    tended char *s;
    long r, g, b, a;
    GLfloat gc[4];
+   int i;
 
    if (!cnv:C_string(*d, s))
       ReturnErrVal(103, *d, RunError);
    if (parsecolor(w, s, &r, &g, &b, &a) == Failed)
       ReturnErrVal(205, *d, RunError);
    glcolor(w, r, g, b, a, gc);
-   c[0] = gc[0];
-   c[1] = gc[1];
-   c[2] = gc[2];
+   for (i = 0; i < n; i++)
+      c[i] = gc[i];
+   return Succeeded;
+}
+
+/* the same without the opacity */
+static int getcolor3d(wbp w, dptr d, float *c)
+{
+   return getcolor4(w, d, c, 3);
+}
+
+/*
+ * istexture(d) - whether d is a record that Texture() made.
+ */
+static int istexture(dptr d)
+{
+   return is:record(*d) && !is:null(gl_texture) &&
+          BlkD(*d, Record)->recdesc == BlkLoc(gl_texture);
+}
+
+/*
+ * texturearg(w, d, name) - name gets the OpenGL name of the texture that d
+ * says: the record of a Texture(), or a texture handle.  Returns RunError,
+ * with the error noted, if it is neither.
+ */
+static int texturearg(wbp w, dptr d, unsigned int *name)
+{
+   tended struct descrip t;
+   wdp wd = w->context->display;
+   C_integer h;
+
+   t = *d;
+   if (is:record(t)) {
+      if (!istexture(&t) ||
+          !cnv:C_integer(BlkD(t, Record)->fields[2], h))
+         ReturnErrVal(101, t, RunError);
+      }
+   else if (!cnv:C_integer(t, h))
+      ReturnErrVal(101, t, RunError);
+   if (h < 0 || h >= wd->ntextures)
+      ReturnErrVal(205, t, RunError);
+   *name = wd->stex[h].texName;
    return Succeeded;
 }
 
 /*
- * setlook(w, look, amount, color) - draw what follows with one of the
- * built-in looks, from the fields of a Shading() record.  Null fields
- * take their defaults.  Returns RunError, with the error noted, if a
- * field is not valid.
+ * Shaders that the program wrote.  The look of a Shading() record, or the
+ * kind of an Effect() record, is then the source of the shader, and the
+ * params field a table with the values of its settings, by their names.
  */
-int setlook(wbp w, dptr look, dptr amount, dptr color)
+
+/*
+ * isshader(d) - whether a look or a kind of effect is the source of a
+ * shader, rather than a name.
+ */
+int isshader(dptr d)
+{
+   return is:string(*d) && StrLen(*d) > 0 &&
+          memchr(StrLoc(*d), '{', StrLen(*d)) != NULL;
+}
+
+/*
+ * shadererror(msg) - note error 205 with msg as its text.
+ */
+static int shadererror(char *msg)
+{
+   tended struct descrip d;
+
+   SetStrLen(d, strlen(msg));
+   Protect(StrLoc(d) = alcstr(msg, StrLen(d)), return RunError);
+   ReturnErrVal(-205, d, RunError);
+}
+
+/*
+ * getparam(t, name, d) - d gets the value of name in table t.  Returns 0
+ * if it is not there, or null.
+ */
+static int getparam(dptr t, char *name, dptr d)
+{
+   struct b_table *tp;
+   union block *ep;
+   struct hgstate state;
+
+   if (!is:table(*t))
+      return 0;
+   tp = BlkD(*t, Table);
+   for (ep = hgfirst((union block *)tp, &state); ep != NULL;
+        ep = hgnext((union block *)tp, &state, ep))
+      if (is:string(ep->Telem.tref) &&
+          StrLen(ep->Telem.tref) == strlen(name) &&
+          !memcmp(StrLoc(ep->Telem.tref), name, strlen(name))) {
+         *d = ep->Telem.tval;
+         return !is:null(*d);
+         }
+   return 0;
+}
+
+/*
+ * checkparams(t, sh) - whether the shader has a setting for every name in
+ * table t.  Returns RunError, with the error noted, if not.  Without sh
+ * there are none.
+ */
+static int checkparams(dptr t, struct u3d_shader *sh)
+{
+   union block *ep;
+   struct hgstate state;
+   struct descrip k;
+   char msg[128];
+   int i;
+   CURTSTATE();
+
+   if (is:null(*t))
+      return Succeeded;
+   if (!is:table(*t))
+      ReturnErrVal(124, *t, RunError);
+   for (ep = hgfirst(BlkLoc(*t), &state); ep != NULL;
+        ep = hgnext(BlkLoc(*t), &state, ep)) {
+      k = ep->Telem.tref;
+      if (!is:string(k))
+         ReturnErrVal(103, k, RunError);
+      if (sh != NULL) {
+         if (StrLen(k) == 4 && !memcmp(StrLoc(k), "time", 4))
+            continue;
+         for (i = 0; i < sh->nset; i++)
+            if (StrLen(k) == strlen(sh->set[i].name) &&
+                !memcmp(StrLoc(k), sh->set[i].name, StrLen(k)))
+               break;
+         if (i < sh->nset && sh->set[i].type != U3D_SOTHER)
+            continue;
+         if (i < sh->nset) {
+            snprintf(msg, sizeof(msg),
+                     "the setting \"%.60s\" has a type that cannot be set",
+                     sh->set[i].name);
+            return shadererror(msg);
+            }
+         }
+      i = StrLen(k) < 60 ? StrLen(k) : 60;
+      snprintf(msg, sizeof(msg), "the shader has no setting \"%.*s\"%s", i,
+               StrLoc(k), (sh == NULL) ? ": it is built in" :
+               (sh->nset == 0) ? ": it declares none" : "");
+      return shadererror(msg);
+      }
+   return Succeeded;
+}
+
+/*
+ * settingvalue(w, s, val, v) - v gets value val for setting s of a shader.
+ * Returns RunError, with the error noted, if it is not one for its type.
+ */
+static int settingvalue(wbp w, struct u3d_setting *s, dptr val,
+                        struct u3d_value *v)
+{
+   tended struct descrip d, e;
+   unsigned int name;
+   C_integer n;
+   double x;
+   int i, size;
+
+   d = *val;
+   switch (s->type) {
+      case U3D_SFLOAT:
+         if (!cnv:C_double(d, x))
+            ReturnErrVal(102, d, RunError);
+         v->f[0] = x;
+         break;
+      case U3D_SINT: case U3D_SBOOL:
+         if (!cnv:C_integer(d, n) || n < -2147483647 - 1 || n > 2147483647 ||
+             (s->type == U3D_SBOOL && n != 0 && n != 1))
+            ReturnErrVal(101, d, RunError);
+         v->i = n;
+         break;
+      case U3D_STEXTURE:
+         if (texturearg(w, &d, &name) != Succeeded)
+            return RunError;
+         v->i = name;
+         break;
+      case U3D_SVEC2: case U3D_SVEC3: case U3D_SVEC4:
+         size = s->type - U3D_SFLOAT + 1;
+         if (size > 2 && is:string(d))
+            return getcolor4(w, &d, v->f, size);
+         if (!is:list(d))
+            ReturnErrVal(108, d, RunError);
+         if (BlkD(d, List)->size != size)
+            ReturnErrVal(205, d, RunError);
+         for (i = 0; i < size; i++) {
+            c_traverse(BlkD(d, List), &e, i);
+            if (!cnv:C_double(e, x))
+               ReturnErrVal(102, e, RunError);
+            v->f[i] = x;
+            }
+         break;
+      }
+   return Succeeded;
+}
+
+/*
+ * useshader(w, rp, effect, up) - *up gets the shader of a Shading() or an
+ * Effect() record with the values of its settings.  Returns RunError, with
+ * the error noted, if the shader does not compile or a value is not valid.
+ */
+static int useshader(wbp w, struct b_record *rp, int effect,
+                     struct u3d_use **up)
+{
+   tended struct descrip source, params, d;
+   struct u3d_shader *sh;
+   struct u3d_use *use;
+   word id = rp->id;
+   double t;
+   char err[512];
+   int i;
+
+   source = rp->fields[2];
+   params = rp->fields[5];
+   sh = u3d_getshader(effect, StrLoc(source), StrLen(source), err,
+                      sizeof(err));
+   if (sh == NULL)
+      return shadererror(err);
+   if (checkparams(&params, sh) != Succeeded)
+      return RunError;
+   if ((use = u3d_newuse(effect, id, sh)) == NULL)
+      ReturnErrNum(305, RunError);
+   for (i = 0; i < sh->nset; i++) {
+      use->value[i] = sh->set[i].first;
+      if (getparam(&params, sh->set[i].name, &d) &&
+          settingvalue(w, &sh->set[i], &d, &use->value[i]) != Succeeded)
+         return RunError;
+      }
+   if (getparam(&params, "time", &d)) {
+      if (!cnv:C_double(d, t))
+         ReturnErrVal(102, d, RunError);
+      use->time = t;
+      }
+   *up = use;
+   return Succeeded;
+}
+
+/* 0.4 for the float nearest to it, not 0.4000000059604645 */
+static double shortreal(float x)
+{
+   char s[32];
+
+   snprintf(s, sizeof(s), "%.7g", x);
+   return strtod(s, NULL);
+}
+
+/*
+ * fillsettings(rp, effect) - the params field of a new Shading() or
+ * Effect() record gets every setting that its shader declares and that it
+ * does not have, with the value the shader gives it.
+ */
+int fillsettings(struct b_record *rp, int effect)
+{
+   tended struct b_record *r = rp;
+   tended union block *tp;
+   tended struct descrip key, val, params, d;
+   struct descrip kv[2];
+   struct u3d_use *use = u3d_finduse(effect, rp->id);
+   struct u3d_setting *s;
+   int i, k;
+
+   if (use == NULL)
+      return Succeeded;
+   params = r->fields[5];
+   if (is:null(params)) {
+      if ((tp = hmake(T_Table, (word)0, (word)use->shader->nset)) == NULL)
+         return RunError;
+      tp->Table.defvalue = nulldesc;
+      params.dword = D_Table;
+      BlkLoc(params) = tp;
+      r->fields[5] = params;
+      }
+   for (i = 0; i < use->shader->nset; i++) {
+      s = &use->shader->set[i];
+      if (s->type == U3D_SOTHER || getparam(&params, s->name, &d))
+         continue;
+      SetStrLen(key, strlen(s->name));
+      Protect(StrLoc(key) = alcstr(s->name, StrLen(key)), return RunError);
+      val = nulldesc;
+      if (s->loc >= 0)                  /* else it is not used */
+      switch (s->type) {
+         case U3D_SFLOAT:
+            MakeRealAlc(shortreal(s->first.f[0]), &val);
+            break;
+         case U3D_SINT: case U3D_SBOOL:
+            MakeInt(s->first.i, &val);
+            break;
+         case U3D_SVEC2: case U3D_SVEC3: case U3D_SVEC4:
+            Protect(BlkLoc(d) = (union block *)alclist(0, 4), return RunError);
+            d.dword = D_List;
+            val = d;
+            for (k = 0; k <= s->type - U3D_SFLOAT; k++) {
+               MakeRealAlc(shortreal(s->first.f[k]), &d);
+               c_put(&val, &d);
+               }
+            break;
+         }
+      /* with room for the element, nothing moves until it is in */
+      if (!reserve(Blocks, (word)sizeof(struct b_telem)))
+         return RunError;
+      kv[0] = key;
+      kv[1] = val;
+      tp = BlkLoc(params);
+      if (c_inserttable(&tp, 2, kv) == -1)
+         return RunError;
+      }
+   return Succeeded;
+}
+
+/*
+ * setlook(w, rp) - draw what follows with the look of a Shading() record:
+ * one of the built-in looks, or a shader.  Null fields take their
+ * defaults.  Returns RunError, with the error noted, if a field is not
+ * valid.
+ */
+int setlook(wbp w, struct b_record *rp)
 {
    wcp wc = w->context;
-   tended struct descrip lk, am, co;
+   tended struct b_record *r = rp;
+   tended struct descrip d;
    tended char *s;
+   struct u3d_use *use;
    float c[3] = {1.0, 1.0, 1.0};
    double a;
    int l;
 
-   /* copied before anything is allocated, which may move the record */
-   lk = *look;
-   am = *amount;
-   co = *color;
+   d = r->fields[2];
+   if (isshader(&d)) {
+      if (useshader(w, r, 0, &use) != Succeeded)
+         return RunError;
+      l = U3D_LOOKSHADER;
+      }
+   else {
+      if (is:null(d))
+         l = U3D_LOOKDEFAULT;
+      else if (!cnv:C_string(d, s))
+         ReturnErrVal(103, d, RunError);
+      else if (!strcmp(s, "default"))
+         l = U3D_LOOKDEFAULT;
+      else if (!strcmp(s, "flat"))
+         l = U3D_LOOKFLAT;
+      else if (!strcmp(s, "toon"))
+         l = U3D_LOOKTOON;
+      else if (!strcmp(s, "rim"))
+         l = U3D_LOOKRIM;
+      else
+         ReturnErrVal(205, d, RunError);
+      /* a null look may keep the settings of a shader for when it is back */
+      if (!is:null(r->fields[2]) &&
+          checkparams(&r->fields[5], NULL) != Succeeded)
+         return RunError;
+      }
 
-   if (is:null(lk))
-      l = U3D_LOOKDEFAULT;
-   else if (!cnv:C_string(lk, s))
-      ReturnErrVal(103, lk, RunError);
-   else if (!strcmp(s, "default"))
-      l = U3D_LOOKDEFAULT;
-   else if (!strcmp(s, "flat"))
-      l = U3D_LOOKFLAT;
-   else if (!strcmp(s, "toon"))
-      l = U3D_LOOKTOON;
-   else if (!strcmp(s, "rim"))
-      l = U3D_LOOKRIM;
-   else
-      ReturnErrVal(205, lk, RunError);
-
-   if (is:null(am))
+   d = r->fields[3];
+   if (is:null(d))
       a = (l == U3D_LOOKTOON) ? 3.0 : 1.0;
-   else if (!cnv:C_double(am, a))
-      ReturnErrVal(102, am, RunError);
-   if ((l == U3D_LOOKTOON && a < 2.0) || a < 0.0)
-      ReturnErrVal(205, am, RunError);  /* toon needs two bands or more */
+   else if (!cnv:C_double(d, a))
+      ReturnErrVal(102, d, RunError);
+   if ((l == U3D_LOOKTOON && a < 2.0) || (l != U3D_LOOKSHADER && a < 0.0))
+      ReturnErrVal(205, d, RunError);   /* toon needs two bands or more */
 
-   if (!is:null(co) && getcolor3d(w, &co, c) != Succeeded)
+   d = r->fields[4];
+   if (!is:null(d) && getcolor3d(w, &d, c) != Succeeded)
       return RunError;
 
    wc->look = l;
    wc->lookamount = a;
    memcpy(wc->lookcolor, c, sizeof(c));
+   wc->shading = r;
    return Succeeded;
 }
 
 /*
- * setfog(w, color, fnear, ffar) - draw what follows in fog of the given
- * color, from the fields of a Fog() record: things fade into it from
- * distance fnear to distance ffar from the eye.  A null color turns fog
- * off.  Returns RunError, with the error noted, if a field is not valid.
+ * setfog(w, rp) - draw what follows in fog, as a Fog() record says: things
+ * fade into its color from distance near to distance far from the eye.  A
+ * null color turns fog off.  Returns RunError, with the error noted, if a
+ * field is not valid.
  */
-int setfog(wbp w, dptr color, dptr fnear, dptr ffar)
+int setfog(wbp w, struct b_record *rp)
 {
    wcp wc = w->context;
-   tended struct descrip co, st, en;
+   tended struct b_record *r = rp;
+   tended struct descrip d;
    float c[3];
    double s = 0.0, e = 100.0;
 
-   co = *color;
-   st = *fnear;
-   en = *ffar;
-
-   if (is:null(co))
+   d = r->fields[2];
+   if (is:null(d))
       wc->fog = 0;
    else {
-      if (getcolor3d(w, &co, c) != Succeeded)
+      if (getcolor3d(w, &d, c) != Succeeded)
          return RunError;
-      if (!is:null(st) && !cnv:C_double(st, s))
-         ReturnErrVal(102, st, RunError);
-      if (!is:null(en) && !cnv:C_double(en, e))
-         ReturnErrVal(102, en, RunError);
+      d = r->fields[3];
+      if (!is:null(d) && !cnv:C_double(d, s))
+         ReturnErrVal(102, d, RunError);
+      d = r->fields[4];
+      if (!is:null(d) && !cnv:C_double(d, e))
+         ReturnErrVal(102, d, RunError);
       if (e <= s)                       /* far must be beyond near */
-         ReturnErrVal(205, en, RunError);
+         ReturnErrVal(205, d, RunError);
       wc->fog = 1;
       memcpy(wc->fogcolor, c, sizeof(c));
       wc->fogstart = s;
       wc->fogend = e;
       }
-
+   wc->fogrec = r;
    return Succeeded;
 }
 
@@ -2754,6 +3110,23 @@ int applyeffect(wbp w, struct b_record *rp)
       u3d_effect(NULL);
       return Succeeded;
       }
+   memset(&fx, 0, sizeof(fx));
+   if (isshader(&d)) {
+      if (useshader(w, r, 1, &fx.use) != Succeeded)
+         return RunError;
+      fx.kind = U3D_SHADER;
+      fx.amount = 1.0;
+      fx.color[0] = fx.color[1] = fx.color[2] = 1.0;
+      if (!is:null(r->fields[3]) && !cnv:C_double(r->fields[3], fx.amount))
+         ReturnErrVal(102, r->fields[3], RunError);
+      d = r->fields[4];
+      if (!is:null(d) && getcolor3d(w, &d, fx.color) != Succeeded)
+         return RunError;
+      u3d_effect(&fx);
+      return Succeeded;
+      }
+   if (checkparams(&r->fields[5], NULL) != Succeeded)
+      return RunError;
    if (!cnv:C_string(d, s))
       ReturnErrVal(103, d, RunError);
    for (k = 0; k < ElemCount(u3d_effects); k++)
@@ -2840,26 +3213,14 @@ int drawskybox(wbp w, struct b_record *rp)
 {
    tended struct b_record *r = rp;
    tended struct descrip d;
-   tended char *s;
    struct u3d_skyparams sky;
-   wdp wd = w->context->display;
-   C_integer h;
    int i;
 
    memset(&sky, 0, sizeof(sky));
    d = r->fields[5];
    if (!is:null(d)) {
-      if (is:record(d)) {
-         if (!cnv:C_string(BlkD(d, Record)->fields[0], s) ||
-             strcmp(s, "Texture") != 0)
-            ReturnErrVal(101, r->fields[5], RunError);
-         d = BlkD(d, Record)->fields[2];
-         }
-      if (!cnv:C_integer(d, h))
-         ReturnErrVal(101, r->fields[5], RunError);
-      if (h < 0 || h >= wd->ntextures)
-         ReturnErrVal(205, r->fields[5], RunError);
-      sky.texture = wd->stex[h].texName;
+      if (texturearg(w, &d, &sky.texture) != Succeeded)
+         return RunError;
       }
    else {
       d = r->fields[2];
@@ -2899,7 +3260,7 @@ int setskybox(wbp w, struct b_record *rp)
 
    d = r->fields[2];
    if (is:record(d)) {
-      if (!cnv:C_string(BlkD(d, Record)->fields[0], s) || strcmp(s, "Texture"))
+      if (!istexture(&d))
          return Failed;
       r->fields[5] = d;
       r->fields[2] = nulldesc;
@@ -2932,6 +3293,7 @@ void resetlooks(wbp w)
 {
    w->context->look = U3D_LOOKDEFAULT;
    w->context->fog = 0;
+   w->context->shading = w->context->fogrec = NULL;
 }
 
 /* set texture coordinates */

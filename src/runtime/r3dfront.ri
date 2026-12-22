@@ -147,6 +147,10 @@ struct u3d_draw {
    int text;                            /* texture is glyph coverage: 1 if
                                            lit, 2 if in the plain color */
    int look;                            /* U3D_LOOK... */
+   struct u3d_use *use;                 /* a shader of the program, or NULL */
+   float *scene;                        /* from the eye's view to the scene */
+   float own[16];                       /* from the vertices to where they are
+                                           in the thing that is drawn */
    float lookamount;                    /* toon bands or rim glow */
    float lookcolor[3];                  /* rim glow color */
    int fog;                             /* fog is on */
@@ -252,10 +256,15 @@ struct u3d_place {
    long at;
    };
 
+#define U3D_USESLOTS    64
+#define U3D_KEEPSHADERS 32
+
 struct u3d_state {
    wbp w;                               /* window being drawn */
    double mv[U3D_MVDEPTH][16];
    double pr[U3D_PRDEPTH][16];
+   double endpr[U3D_PRDEPTH][16];       /* those that a walk ended with */
+   int endprtop;
    int mvtop, prtop;
    int projmode;                        /* matrix mode is "projection" */
    int mvbase, prbase, ovbase;          /* what a pop leaves alone */
@@ -296,6 +305,13 @@ struct u3d_state {
    int walking;                         /* in the middle of one */
    struct u3d_effectparams effect[U3D_MAXEFFECTS];      /* of Effect() */
    int neffects;
+   struct u3d_shader *shaders;          /* that the program wrote */
+   int nshaders;
+   struct u3d_use *use[U3D_USESLOTS];   /* what records draw with them */
+   unsigned long useserial;
+   double epoch;                        /* when the window was opened */
+   float now;                           /* seconds since then, in a redraw */
+   float scene[16];                     /* from the eye's view to the scene */
    struct u3d_shadowparams shadow;      /* of the last Shadows() walked */
    int shadowseen;                      /* one was, in this walk */
    struct u3d_shadowparams shadowmap;   /* what the shadow map was made for */
@@ -350,6 +366,8 @@ void u3db_depthtest(int on);
 void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
 void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
+int u3db_newshader(void *b, struct u3d_shader *sh, char *err, int size);
+void u3db_freeshader(void *b, struct u3d_shader *sh);
 void u3db_skybox(void *b, struct u3d_draw *d, struct u3d_skyparams *sky);
 int u3db_shadowbegin(void *b, int map, int size);
 void u3db_shadowend(void *b, int map);
@@ -379,6 +397,8 @@ static struct u3d_state *u3d_cur;
 
 static void u3d_freefonts(struct u3d_state *st);
 static void u3d_freeemitters(struct u3d_state *st, unsigned long before);
+static void u3d_freeuses(struct u3d_state *st, unsigned long before);
+static double u3d_seconds(void);
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846264338327950288419716939937511
@@ -620,6 +640,9 @@ void u3d_makecurrent(wbp w)
       u3d_identity(st->ov[0]);
       u3d_identity(st->startmv);
       u3d_identity(st->startov);
+      for (i = 0; i < 16; i++)
+         st->scene[i] = (i % 5 == 0);
+      st->epoch = u3d_seconds();
       /* as OpenGL: light 0 is white, the others are black */
       for (i = 0; i < U3D_MAXLIGHTS; i++) {
          st->light[i].pos[2] = 1.0;
@@ -678,6 +701,7 @@ void u3d_drop(struct u3d_state **slot)
       u3d_cur = NULL;
    u3d_freefonts(st);
    u3d_freeemitters(st, ~0UL);
+   u3d_freeuses(st, ~0UL);
    while (st->models != NULL) {
       struct u3d_model *gm = st->models;
       st->models = gm->next;
@@ -984,6 +1008,625 @@ void u3d_bindtexture(unsigned int name)
 }
 
 /*
+ * Shaders that the program wrote, for Shading() and Effect().  The source
+ * holds any of the functions that the renderer calls, and whatever else
+ * they need.  It is read here only as far as it takes to find those
+ * functions and the uniforms, its settings; the backend compiles it.
+ * Shaders are kept by their source, and the values of the settings by the
+ * record they come from.
+ */
+
+/* the functions, and how each is declared */
+static struct {
+   char *name;
+   int effect;
+   char *type, *arg[2];
+   char *decl;
+   } u3d_shaderfuncs[] = {
+   { "shape",   0, "vec3", {"vec3", NULL},   "vec3 shape(vec3 p)" },
+   { "surface", 0, "vec4", {"vec4", NULL},   "vec4 surface(vec4 color)" },
+   { "screen",  1, "vec4", {"vec4", "vec2"}, "vec4 screen(vec4 color, vec2 at)" },
+   };
+
+static struct {
+   char *name;
+   int type;
+   } u3d_settypes[] = {
+   { "float", U3D_SFLOAT }, { "vec2", U3D_SVEC2 }, { "vec3", U3D_SVEC3 },
+   { "vec4", U3D_SVEC4 }, { "int", U3D_SINT }, { "bool", U3D_SBOOL },
+   { "sampler2D", U3D_STEXTURE },
+   };
+
+/*
+ * What a shader is given by name.  A shader that declares something of its
+ * own with one of these names hides it, as a variable of a function does.
+ */
+static char *u3d_given[] = {
+   "time", "amount", "color", "point", "scene", "normal", "scenenormal",
+   "view", "albedo", "sun", "suncolor", "ambient", "fogcolor", "depth",
+   "texcoord", "size", "frame",
+   };
+
+/* the word or character that was read last from the source of a shader */
+struct u3d_token {
+   char *start;                         /* of the source */
+   char *next;                          /* what is read next */
+   char *t;
+   int n;                               /* characters in a word, or 0 */
+   int c;                               /* the first character */
+   };
+
+/*
+ * u3d_next(k) - read on past blanks, comments and preprocessor lines.
+ * Returns 0 at the end of the source.
+ */
+static int u3d_next(struct u3d_token *k)
+{
+   char *s = k->next;
+
+   for (;;) {
+      if (isspace((unsigned char)*s))
+         s++;
+      else if (*s == '#' || (s[0] == '/' && s[1] == '/')) {
+         while (*s != '\0' && *s != '\n') {
+            if (*s == '\\' && s[1] == '\r' && s[2] == '\n')
+               s += 2;
+            else if (*s == '\\' && s[1] != '\0')
+               s++;
+            s++;
+            }
+         }
+      else if (s[0] == '/' && s[1] == '*') {
+         s += 2;
+         while (*s != '\0' && !(s[0] == '*' && s[1] == '/'))
+            s++;
+         if (*s != '\0')
+            s += 2;
+         }
+      else
+         break;
+      }
+   k->t = s;
+   k->c = (unsigned char)*s;
+   k->n = 0;
+   if (*s == '\0') {
+      k->next = s;
+      return 0;
+      }
+   if (isalnum((unsigned char)*s) || *s == '_') {
+      while (isalnum((unsigned char)*s) || *s == '_')
+         s++;
+      k->n = s - k->t;
+      }
+   else
+      s++;
+   k->next = s;
+   return 1;
+}
+
+static int u3d_isword(struct u3d_token *k, char *what)
+{
+   return k->n > 0 && k->n == strlen(what) && !strncmp(k->t, what, k->n);
+}
+
+/* a word that says how something is passed or kept, not what it is */
+static int u3d_isqualifier(struct u3d_token *k)
+{
+   return u3d_isword(k, "in") || u3d_isword(k, "const") ||
+          u3d_isword(k, "highp") || u3d_isword(k, "mediump") ||
+          u3d_isword(k, "lowp");
+}
+
+/* skip to what closes the bracket just read; 0 if nothing does */
+static int u3d_skip(struct u3d_token *k)
+{
+   int depth = 1;
+
+   while (depth > 0) {
+      if (!u3d_next(k))
+         return 0;
+      if (k->c == '(' || k->c == '[' || k->c == '{')
+         depth++;
+      else if (k->c == ')' || k->c == ']' || k->c == '}')
+         depth--;
+      }
+   return 1;
+}
+
+/* where the token is, for an error */
+static int u3d_lineof(struct u3d_token *k)
+{
+   char *s;
+   int n = 1;
+
+   for (s = k->start; s < k->t; s++)
+      if (*s == '\n')
+         n++;
+   return n;
+}
+
+/*
+ * u3d_uniforms(sh, k, err, size) - note the uniforms of a declaration, up
+ * to its semicolon.  Returns 0 with the error in err if it cannot be.
+ */
+static int u3d_uniforms(struct u3d_shader *sh, struct u3d_token *k,
+                        char *err, int size)
+{
+   struct u3d_setting *s;
+   struct u3d_token at;
+   int i, type = U3D_SOTHER, thistype, units = 0;
+
+   for (i = 0; i < sh->nset; i++)
+      if (sh->set[i].type == U3D_STEXTURE)
+         units++;
+   do
+      if (!u3d_next(k))
+         return 1;                      /* the compiler will tell */
+      while (u3d_isqualifier(k));
+   for (i = 0; i < ElemCount(u3d_settypes); i++)
+      if (u3d_isword(k, u3d_settypes[i].name))
+         type = u3d_settypes[i].type;
+
+   while (u3d_next(k) && k->n > 0) {
+      at = *k;
+      thistype = type;
+      while (u3d_next(k) && k->c != ',' && k->c != ';') {
+         if (k->c == '[')
+            thistype = U3D_SOTHER;
+         if (k->c == '(' || k->c == '[' || k->c == '{')
+            if (!u3d_skip(k))
+               return 1;
+         }
+
+      if (u3d_isword(&at, "time") || u3d_isword(&at, "amount") ||
+          u3d_isword(&at, "color")) {
+         i = u3d_isword(&at, "color");
+         if (thistype != (i ? U3D_SVEC3 : U3D_SFLOAT)) {
+            snprintf(err, size, "line %d: %.*s is a %s", u3d_lineof(&at),
+                     at.n, at.t, i ? "vec3" : "float");
+            return 0;
+            }
+         sh->declares |= i ? U3D_HASCOLOR :
+            u3d_isword(&at, "time") ? U3D_HASTIME : U3D_HASAMOUNT;
+         }
+      else {
+         if (thistype == U3D_STEXTURE && units == U3D_MAXSTEXTURES) {
+            snprintf(err, size, "line %d: more than %d textures",
+                     u3d_lineof(&at), U3D_MAXSTEXTURES);
+            return 0;
+            }
+         if (sh->nset == sh->maxset) {
+            i = sh->maxset ? 2 * sh->maxset : 8;
+            s = realloc(sh->set, i * sizeof(struct u3d_setting));
+            if (s == NULL)
+               goto nomemory;
+            sh->set = s;
+            sh->maxset = i;
+            }
+         s = &sh->set[sh->nset];
+         memset(s, 0, sizeof(struct u3d_setting));
+         if ((s->name = malloc(at.n + 1)) == NULL)
+            goto nomemory;
+         memcpy(s->name, at.t, at.n);
+         s->name[at.n] = '\0';
+         s->type = thistype;
+         s->loc = -1;
+         if (thistype == U3D_STEXTURE)
+            s->unit = units++;
+         sh->nset++;
+         }
+      if (k->c != ',')
+         break;
+      }
+   return 1;
+
+nomemory:
+   snprintf(err, size, "out of memory");
+   return 0;
+}
+
+/*
+ * u3d_needs(sh, from, to, stage) - note that a stage needs the functions
+ * named between two places of the source, and those that these name.
+ */
+static void u3d_needs(struct u3d_shader *sh, long from, long to, int stage)
+{
+   struct u3d_func *f;
+   char *s = sh->source + from, *end = sh->source + to, *w;
+   int i;
+
+   while (s < end) {
+      if (!isalnum((unsigned char)*s) && *s != '_') {
+         if (s[0] == '/' && s[1] == '/') {      /* comments name nothing */
+            while (s < end && *s != '\n')
+               s++;
+            }
+         else if (s[0] == '/' && s[1] == '*') {
+            for (s += 2; s < end && !(s[0] == '*' && s[1] == '/'); s++)
+               ;
+            s += 2;
+            }
+         else
+            s++;
+         continue;
+         }
+      w = s;
+      while (s < end && (isalnum((unsigned char)*s) || *s == '_'))
+         s++;
+      for (i = 0; i < sh->nfunc; i++) {
+         f = &sh->func[i];
+         if (!(f->stages & stage) && f->namelen == s - w &&
+             !strncmp(sh->source + f->name, w, s - w)) {
+            f->stages |= stage;
+            u3d_needs(sh, f->at[0], f->at[1], stage);
+            }
+         }
+      }
+}
+
+/*
+ * u3d_stages(sh) - find which of shape() and surface() needs each of the
+ * other functions.  One that is named outside the functions, as in a
+ * macro, is needed by both, and one that nothing names by surface().
+ */
+static void u3d_stages(struct u3d_shader *sh)
+{
+   long at = 0, to, *e;
+   int i;
+
+   while (at < sh->len) {
+      /* the function that begins next, and what is before it */
+      to = sh->len;
+      e = NULL;
+      for (i = 0; i < sh->nfunc + 2; i++) {
+         long *x = (i < sh->nfunc) ? sh->func[i].at :
+                   (i == sh->nfunc) ? sh->shape : sh->surface;
+         if (x[1] > x[0] && x[0] >= at && x[0] < to) {
+            to = x[0];
+            e = x;
+            }
+         }
+      u3d_needs(sh, at, to, 1);
+      u3d_needs(sh, at, to, 2);
+      at = (e != NULL) ? e[1] : to;
+      }
+   u3d_needs(sh, sh->shape[0], sh->shape[1], 1);
+   u3d_needs(sh, sh->surface[0], sh->surface[1], 2);
+   for (i = 0; i < sh->nfunc; i++)
+      if (sh->func[i].stages == 0) {
+         sh->func[i].stages = 2;
+         u3d_needs(sh, sh->func[i].at[0], sh->func[i].at[1], 2);
+         }
+}
+
+/*
+ * u3d_hides(sh) - find which of the names it is given a shader declares
+ * itself, outside of its functions.
+ */
+static void u3d_hides(struct u3d_shader *sh)
+{
+   struct u3d_token k;
+   int i, value = 0;
+
+   sh->hides = 0;
+   k.start = k.next = sh->source;
+   while (u3d_next(&k)) {
+      if (k.c == ',' || k.c == ';')
+         value = 0;
+      else if (k.c == '=')
+         value = 1;
+      else if (k.c == '(' || k.c == '[' || k.c == '{') {
+         if (!u3d_skip(&k))
+            return;
+         }
+      else if (k.n > 0 && !value)
+         for (i = 0; i < ElemCount(u3d_given); i++)
+            if (u3d_isword(&k, u3d_given[i]))
+               sh->hides |= 1 << i;
+      }
+}
+
+/*
+ * u3d_scanshader(sh, err, size) - find the functions and the uniforms of a
+ * shader.  Returns 0, with the error in err, if it has none of the
+ * functions, or one that is declared otherwise than it is called.
+ */
+static int u3d_scanshader(struct u3d_shader *sh, char *err, int size)
+{
+   struct u3d_token k, type, name, first;
+   struct u3d_func *fn;
+   int f, n, ok, found = 0, fresh = 1;
+
+   k.start = k.next = sh->source;
+   memset(&type, 0, sizeof(type));
+   memset(&name, 0, sizeof(name));
+   memset(&first, 0, sizeof(first));
+   u3d_hides(sh);
+   while (u3d_next(&k)) {
+      if (fresh) {                      /* a declaration begins here */
+         first = k;
+         fresh = 0;
+         }
+      if (u3d_isword(&k, "uniform")) {
+         if (!u3d_uniforms(sh, &k, err, size))
+            return 0;
+         name.n = 0;
+         fresh = 1;
+         continue;
+         }
+      if (k.n > 0) {
+         type = name;
+         name = k;
+         continue;
+         }
+      if (k.c == '(' && name.n > 0 && type.n > 0) {
+         for (f = 0; f < ElemCount(u3d_shaderfuncs); f++)
+            if (u3d_shaderfuncs[f].effect == sh->effect &&
+                u3d_isword(&name, u3d_shaderfuncs[f].name))
+               break;
+         if (f < ElemCount(u3d_shaderfuncs)) {
+            /* the types of the arguments are first in each */
+            ok = u3d_isword(&type, u3d_shaderfuncs[f].type);
+            n = 0;
+            while (u3d_next(&k) && k.c != ')') {
+               if (u3d_isqualifier(&k))
+                  continue;
+               if (n > 1 || u3d_shaderfuncs[f].arg[n] == NULL ||
+                   !u3d_isword(&k, u3d_shaderfuncs[f].arg[n]))
+                  ok = 0;
+               n++;
+               while (k.next[0] != '\0' && u3d_next(&k) && k.c != ',' &&
+                      k.c != ')')
+                  ;
+               if (k.c != ',')
+                  break;
+               }
+            if (n < 2 && u3d_shaderfuncs[f].arg[n] != NULL)
+               ok = 0;
+            if (!ok) {
+               snprintf(err, size, "line %d: %s() is to be %s",
+                        u3d_lineof(&name), u3d_shaderfuncs[f].name,
+                        u3d_shaderfuncs[f].decl);
+               return 0;
+               }
+            if (!u3d_next(&k))
+               break;
+            if (k.c == '{') {
+               long *at = (f == 0) ? sh->shape : sh->surface;
+               found = 1;
+               at[0] = type.t - sh->source;
+               (void) u3d_skip(&k);
+               at[1] = k.next - sh->source;
+               }
+            name.n = 0;
+            fresh = 1;
+            continue;
+            }
+
+         /* another function, if its body comes next */
+         if (!sh->effect) {
+            struct u3d_token called = name;
+            name.n = 0;
+            if (!u3d_skip(&k) || !u3d_next(&k))
+               break;
+            if (k.c != '{') {
+               k.next = k.t;            /* to be read again */
+               continue;
+               }
+            if (sh->nfunc == sh->maxfunc) {
+               n = sh->maxfunc ? 2 * sh->maxfunc : 8;
+               fn = realloc(sh->func, n * sizeof(struct u3d_func));
+               if (fn == NULL) {
+                  snprintf(err, size, "out of memory");
+                  return 0;
+                  }
+               sh->func = fn;
+               sh->maxfunc = n;
+               }
+            fn = &sh->func[sh->nfunc++];
+            fn->at[0] = first.t - sh->source;
+            fn->name = called.t - sh->source;
+            fn->namelen = called.n;
+            fn->stages = 0;
+            (void) u3d_skip(&k);
+            fn->at[1] = k.next - sh->source;
+            fresh = 1;
+            continue;
+            }
+         }
+      name.n = 0;
+      if (k.c == ';')
+         fresh = 1;
+      if (k.c == '(' || k.c == '[' || k.c == '{') {
+         f = k.c;
+         if (!u3d_skip(&k))
+            break;
+         if (f == '{')
+            fresh = 1;
+         }
+      }
+   if (found && !sh->effect)
+      u3d_stages(sh);
+   if (!found)
+      snprintf(err, size, "a shader for %s has %s", sh->effect ? "Effect()" :
+               "Shading()", sh->effect ? u3d_shaderfuncs[2].decl :
+               "vec3 shape(vec3 p), vec4 surface(vec4 color), or both");
+   return found;
+}
+
+static void u3d_freeshader(struct u3d_state *st, struct u3d_shader *sh)
+{
+   int i;
+
+   u3db_freeshader(st->backend, sh);
+   for (i = 0; i < sh->nset; i++)
+      free(sh->set[i].name);
+   free(sh->set);
+   free(sh->func);
+   free(sh->source);
+   free(sh);
+}
+
+/*
+ * u3d_getshader(effect, src, len, err, size) - the shader with the source
+ * of len characters at src, for Effect() or for Shading().  It is compiled
+ * when it is new.  Returns NULL, with the error in err, if it cannot be.
+ */
+struct u3d_shader *u3d_getshader(int effect, char *src, long len, char *err,
+                                 int size)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_shader *sh;
+
+   err[0] = '\0';
+   if (st == NULL) {
+      snprintf(err, size, "no OpenGL context");
+      return NULL;
+      }
+   for (sh = st->shaders; sh != NULL; sh = sh->next)
+      if (sh->effect == effect && sh->len == len &&
+          !memcmp(sh->source, src, len)) {
+         sh->seen = st->walk;
+         return sh;
+         }
+
+   sh = calloc(1, sizeof(struct u3d_shader));
+   if (sh == NULL || (sh->source = malloc(len + 1)) == NULL) {
+      free(sh);
+      snprintf(err, size, "out of memory");
+      return NULL;
+      }
+   memcpy(sh->source, src, len);
+   sh->source[len] = '\0';
+   sh->len = len;
+   sh->effect = effect;
+   if (strlen(sh->source) != len)
+      snprintf(err, size, "a shader cannot hold \"\\0\"");
+   if (err[0] != '\0' || !u3d_scanshader(sh, err, size) ||
+       !u3db_newshader(st->backend, sh, err, size)) {
+      u3d_freeshader(st, sh);
+      return NULL;
+      }
+   sh->seen = st->walk;
+   sh->next = st->shaders;
+   st->shaders = sh;
+   st->nshaders++;
+   return sh;
+}
+
+/*
+ * u3d_finduse(effect, id) - the shader and values of the Effect() or
+ * Shading() record numbered id, or NULL.
+ */
+struct u3d_use *u3d_finduse(int effect, word id)
+{
+   struct u3d_use *use;
+
+   if (u3d_cur == NULL)
+      return NULL;
+   for (use = u3d_cur->use[id % U3D_USESLOTS]; use != NULL; use = use->next)
+      if (use->id == id && use->effect == effect)
+         return use;
+   return NULL;
+}
+
+/*
+ * u3d_newuse(effect, id, sh) - the record draws with shader sh from here
+ * on.  The caller sets the values.  Returns NULL if there is no memory.
+ */
+struct u3d_use *u3d_newuse(int effect, word id, struct u3d_shader *sh)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_use *use = u3d_finduse(effect, id), **slot;
+   struct u3d_value *v;
+
+   if (use == NULL) {
+      if ((use = calloc(1, sizeof(struct u3d_use))) == NULL)
+         return NULL;
+      use->id = id;
+      use->effect = effect;
+      slot = &st->use[id % U3D_USESLOTS];
+      use->next = *slot;
+      *slot = use;
+      }
+   if (sh->nset > use->maxvalue) {
+      v = realloc(use->value, sh->nset * sizeof(struct u3d_value));
+      if (v == NULL) {
+         use->shader = NULL;
+         return NULL;
+         }
+      use->value = v;
+      use->maxvalue = sh->nset;
+      }
+   use->shader = sh;
+   use->time = st->now;
+   use->serial = ++st->useserial;
+   use->seen = st->walk;
+   return use;
+}
+
+/*
+ * u3d_freeuses(st, before) - forget the records last drawn with before the
+ * given walk, and when there are many shaders, those not used since then.
+ */
+static void u3d_freeuses(struct u3d_state *st, unsigned long before)
+{
+   struct u3d_use **up, *use;
+   struct u3d_shader **slot, *sh;
+   int i;
+
+   if (st->shaders == NULL)
+      return;
+   for (i = 0; i < U3D_USESLOTS; i++)
+      for (up = &st->use[i]; (use = *up) != NULL; )
+         if (use->seen < before) {
+            *up = use->next;
+            free(use->value);
+            free(use);
+            }
+         else
+            up = &use->next;
+   if (st->nshaders <= U3D_KEEPSHADERS && before != ~0UL)
+      return;
+   for (slot = &st->shaders; (sh = *slot) != NULL; )
+      if (sh->seen < before) {
+         *slot = sh->next;
+         u3d_freeshader(st, sh);
+         st->nshaders--;
+         }
+      else
+         slot = &sh->next;
+}
+
+/*
+ * u3d_inverse(to, m) - to gets the inverse of m, which turns, scales and
+ * moves; the zero matrix if it has none.
+ */
+static void u3d_inverse(float *to, double *m)
+{
+   double c[9], det;
+   int i, j;
+
+   for (i = 0; i < 3; i++)              /* the cofactors, transposed */
+      for (j = 0; j < 3; j++) {
+         int a = 4 * ((i + 1) % 3), b = 4 * ((i + 2) % 3);
+         int k = (j + 1) % 3, l = (j + 2) % 3;
+         c[3 * j + i] = m[a + k] * m[b + l] - m[a + l] * m[b + k];
+         }
+   det = m[0] * c[0] + m[1] * c[3] + m[2] * c[6];
+   for (i = 0; i < 16; i++)
+      to[i] = 0.0;
+   if (det == 0.0)
+      return;
+   for (i = 0; i < 3; i++) {
+      for (j = 0; j < 3; j++)
+         to[4 * i + j] = c[3 * i + j] / det;
+      to[12 + i] = -(c[i] * m[12] + c[3 + i] * m[13] + c[6 + i] * m[14]) / det;
+      }
+   to[15] = 1.0;
+}
+
+/*
  * u3d_setdraw() - describe a draw call that uses modelview matrix mv.
  */
 static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
@@ -1036,6 +1679,17 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    d->text = 0;
 
    d->look = wc->look;
+   d->use = NULL;
+   d->scene = st->scene;
+   for (i = 0; i < 16; i++)
+      d->own[i] = (i % 5 == 0);
+   if (wc->look == U3D_LOOKSHADER) {    /* on top of the default look */
+      d->look = U3D_LOOKDEFAULT;
+      if (wc->shading != NULL)
+         d->use = u3d_finduse(0, wc->shading->id);
+      if (d->use != NULL && d->use->shader == NULL)
+         d->use = NULL;
+      }
    d->lookamount = wc->lookamount;
    memcpy(d->lookcolor, wc->lookcolor, sizeof(d->lookcolor));
    d->fog = wc->fog;
@@ -1943,16 +2597,22 @@ static void u3d_pickpixels(struct u3d_vertex *v, int n, double z)
 }
 
 /*
- * u3d_shape() - draw a built-in shape with modelview matrix mv, or see
- * whether it is hit when picking.
+ * u3d_shape() - draw a built-in shape at x, y and z, or see whether it is
+ * hit when picking.  Matrix own turns and sizes its mesh.
  */
 static void u3d_shape(int kind, int slices, int rings, double a, double b,
-                      double c, double d, double *mv, int gen, int spheremap)
+                      double c, double d, double x, double y, double z,
+                      double *own, int gen, int spheremap)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_mesh *m;
    struct u3d_draw dr;
+   double mv[16];
+   int i;
 
+   memcpy(mv, st->mv[st->mvtop], sizeof(mv));
+   u3d_mtranslate(mv, x, y, z);
+   u3d_mult(mv, own);
    if (st->pick) {
       if (u3d_tessellate(kind, slices, rings, a, b, c, d))
          u3d_pickprims(st->v, st->nv, U3D_TRIANGLES, mv);
@@ -1964,6 +2624,8 @@ static void u3d_shape(int kind, int slices, int rings, double a, double b,
    u3d_bound(mv, NULL, 0, m->radius);
    u3d_setdraw(&dr, mv, gen);
    dr.spheremap = spheremap;
+   for (i = 0; i < 16; i++)
+      dr.own[i] = own[i];
    if (!u3d_latermesh(&dr, m, mv))
       u3db_drawmesh(st->backend, m, &dr);
 }
@@ -1976,55 +2638,52 @@ static void u3d_shape(int kind, int slices, int rings, double a, double b,
 void u3d_sphere(double radius, double x, double y, double z,
                 int slices, int rings, int gen)
 {
-   double mv[16];
+   double own[16];
 
    if (u3d_cur == NULL || slices < 2 || rings < 1)
       return;
-   memcpy(mv, u3d_cur->mv[u3d_cur->mvtop], sizeof(mv));
-   u3d_mtranslate(mv, x, y, z);
-   u3d_mscale(mv, radius, radius, radius);
+   u3d_identity(own);
+   u3d_mscale(own, radius, radius, radius);
    /* one sphere of radius 1 serves all radii */
-   u3d_shape(U3D_MSPHERE, slices, rings, 0, 0, 0, 0, mv, gen, 0);
+   u3d_shape(U3D_MSPHERE, slices, rings, 0, 0, 0, 0, x, y, z, own, gen, 0);
 }
 
 void u3d_cube(double length, double x, double y, double z, int gen)
 {
-   double mv[16];
+   double own[16];
 
    if (u3d_cur == NULL)
       return;
-   memcpy(mv, u3d_cur->mv[u3d_cur->mvtop], sizeof(mv));
-   u3d_mtranslate(mv, x, y, z);
-   u3d_mscale(mv, length, length, length);
-   u3d_shape(U3D_MCUBE, 0, 0, 0, 0, 0, 0, mv, gen, 0);
+   u3d_identity(own);
+   u3d_mscale(own, length, length, length);
+   u3d_shape(U3D_MCUBE, 0, 0, 0, 0, 0, 0, x, y, z, own, gen, 0);
 }
 
 void u3d_cylinder(double radius1, double radius2, double height,
                   double x, double y, double z, int slices, int rings, int gen)
 {
-   double mv[16], s;
+   double own[16], s;
 
    if (u3d_cur == NULL || slices < 2 || rings < 1)
       return;
-   memcpy(mv, u3d_cur->mv[u3d_cur->mvtop], sizeof(mv));
-   u3d_mtranslate(mv, x, y, z);
-   u3d_mrotate(mv, 270.0, 1.0, 0.0, 0.0);       /* the axis points up */
+   u3d_identity(own);
+   u3d_mrotate(own, 270.0, 1.0, 0.0, 0.0);      /* the axis points up */
    s = fabs(radius1) > fabs(radius2) ? fabs(radius1) : fabs(radius2);
    if (s > 0.0 && height > 0.0) {
       /* one mesh serves all cylinders of the same proportions */
-      u3d_mscale(mv, s, s, height);
-      u3d_shape(U3D_MCYLINDER, slices, rings, radius1 / s, radius2 / s, 1.0,
-                0, mv, gen, 0);
+      u3d_mscale(own, s, s, height);
+      radius1 /= s;
+      radius2 /= s;
+      height = 1.0;
       }
-   else
-      u3d_shape(U3D_MCYLINDER, slices, rings, radius1, radius2, height, 0,
-                mv, gen, 0);
+   u3d_shape(U3D_MCYLINDER, slices, rings, radius1, radius2, height, 0, x, y,
+             z, own, gen, 0);
 }
 
 void u3d_disk(double radius1, double radius2, double angle1, double angle2,
               double x, double y, double z, int slices, int rings, int gen)
 {
-   double mv[16];
+   double own[16];
 
    if (u3d_cur == NULL || slices < 2 || rings < 1)
       return;
@@ -2032,23 +2691,22 @@ void u3d_disk(double radius1, double radius2, double angle1, double angle2,
       angle1 = 0.0;
       angle2 = 360.0;
       }
-   memcpy(mv, u3d_cur->mv[u3d_cur->mvtop], sizeof(mv));
-   u3d_mtranslate(mv, x, y, z);
-   u3d_shape(U3D_MDISK, slices, rings, radius1, radius2, angle1, angle2,
-             mv, gen, 0);
+   u3d_identity(own);
+   u3d_shape(U3D_MDISK, slices, rings, radius1, radius2, angle1, angle2, x, y,
+             z, own, gen, 0);
 }
 
 void u3d_torus(double radius1, double radius2, double x, double y, double z,
                int slices, int rings, int gen)
 {
-   double mv[16];
+   double own[16];
 
    if (u3d_cur == NULL || slices < 2 || rings < 2)
       return;
-   memcpy(mv, u3d_cur->mv[u3d_cur->mvtop], sizeof(mv));
-   u3d_mtranslate(mv, x, y, z);
-   u3d_mrotate(mv, 130.0, 1.0, 0.0, 0.0);       /* tilted, to look nicer */
-   u3d_shape(U3D_MTORUS, slices, rings, radius1, radius2, 0, 0, mv, gen, gen);
+   u3d_identity(own);
+   u3d_mrotate(own, 130.0, 1.0, 0.0, 0.0);      /* tilted, to look nicer */
+   u3d_shape(U3D_MTORUS, slices, rings, radius1, radius2, 0, 0, x, y, z, own,
+             gen, gen);
 }
 
 /*
@@ -2206,6 +2864,8 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
    u3d_bound(ident, q, n, 0.0);
    u3d_setdraw(&d, ident, textured);
    d.vcolors = vcolors;
+   if (d.use != NULL)                   /* a shader has the line's own */
+      u3d_inverse(d.own, mv);
    if (!u3d_later(&d, q, n, U3D_TRIANGLES))
       u3db_draw(st->backend, q, n, U3D_TRIANGLES, &d);
 }
@@ -2651,6 +3311,7 @@ static void u3d_oversetdraw(struct u3d_draw *d, int textured)
    for (i = 0; i < 16; i++)
       d->proj[i] = u3d_cur->overproj[i];
    d->look = U3D_LOOKFLAT;
+   d->use = NULL;
    d->fog = 0;
    d->nshadows = 0;
    d->over = 1;
@@ -2964,6 +3625,9 @@ int u3d_drawpoly(wbp w, double *v, int num, int type, int dim)
          return Failed;
       tex = wc->texcoords->a;
       }
+   else if (wc->look == U3D_LOOKSHADER && !wc->autogen &&
+            wc->texcoords != NULL && n <= wc->numtexcoords / 2)
+      tex = wc->texcoords->a;           /* a shader reads them itself */
    if (dim == 3 && wc->normode == 2) {
       if (wc->normals == NULL || num > wc->numnormals)
          return Failed;
@@ -4073,6 +4737,7 @@ static int u3d_drawglyphs(struct u3d_font *f, struct u3d_run *run, int n,
       d.proj[12] = d.proj[13] = -1;
       d.text = 2;
       d.nshadows = 0;
+      d.use = NULL;
       }
    else {
       scale = (double)size / U3D_FONTPIXELS;
@@ -4686,6 +5351,14 @@ int u3d_begincopy(struct u3d_copy *save, double x, double y, double z,
 }
 
 /*
+ * u3d_incopy() - whether a copy of a section is being drawn.
+ */
+int u3d_incopy(void)
+{
+   return u3d_cur != NULL && u3d_cur->copy != 0;
+}
+
+/*
  * u3d_endcopy(save) - go back to what there was before the copy.
  */
 void u3d_endcopy(struct u3d_copy *save)
@@ -4713,6 +5386,12 @@ void u3d_endcopy(struct u3d_copy *save)
    memcpy(st->ov[st->ovtop], save->ov, sizeof(save->ov));
 }
 
+/* the live matrix stacks, while the display list is walked */
+struct u3d_stacks {
+   double mv[U3D_MVDEPTH][16], pr[U3D_PRDEPTH][16], ov[U3D_MVDEPTH][16];
+   int mvtop, prtop, ovtop, mvbase, prbase, ovbase, projmode;
+   };
+
 /*
  * u3d_walk(w) - go through the whole display list.
  */
@@ -4721,26 +5400,35 @@ static int u3d_walk(wbp w)
    struct u3d_state *st = u3d_cur;
    wcp wc = w->context;
    wsp ws = w->window;
-   double saved[16], savedov[16], *m;
-   int savedtop, savedover, rv = Succeeded;
+   struct u3d_stacks live;
+   double *m;
+   int rv = Succeeded;
 
    /*
     * The list is drawn as seen from the eye, starting from the attributes
-    * it began with.  The live modelview matrix, and the attributes of the
+    * it began with and from empty matrix stacks, with the projection that
+    * the caller has set.  The live matrices, and the attributes of the
     * binding, are put back afterwards.
     */
+   memcpy(live.mv, st->mv, sizeof(live.mv));
+   memcpy(live.pr, st->pr, sizeof(live.pr));
+   memcpy(live.ov, st->ov, sizeof(live.ov));
+   live.mvtop = st->mvtop; live.prtop = st->prtop; live.ovtop = st->ovtop;
+   live.mvbase = st->mvbase; live.prbase = st->prbase;
+   live.ovbase = st->ovbase;
+   live.projmode = st->projmode;
+   memmove(st->pr[0], st->pr[st->prtop], sizeof(st->pr[0]));
+   st->mvtop = st->prtop = st->ovtop = 0;
+   st->mvbase = st->prbase = st->ovbase = 0;
    st->projmode = 0;
-   savedtop = st->mvtop;
-   m = st->mv[st->mvtop];
-   memcpy(saved, m, sizeof(saved));
+   m = st->mv[0];
    u3d_eyeview(w, m);
    memcpy(st->startmv, m, sizeof(st->startmv));
    u3d_placelights(m);
    if (!st->pick && !st->shadowpass)
       memcpy(st->eyeview, m, sizeof(st->eyeview));
-   savedover = st->ovtop;
-   memcpy(savedov, st->ov[savedover], sizeof(savedov));
-   u3d_identity(st->ov[savedover]);
+   u3d_inverse(st->scene, m);
+   u3d_identity(st->ov[0]);
    st->placed = 0;
    st->copy = 0;
    ws->live3d = wc->a3d;
@@ -4750,6 +5438,7 @@ static int u3d_walk(wbp w)
    if (!st->pick && !st->shadowpass) {
       st->walk++;
       u3d_freeemitters(st, st->walk - 1);
+      u3d_freeuses(st, st->walk - 1);
       st->walking = 1;
       st->neffects = 0;
       st->shadowseen = 0;
@@ -4768,11 +5457,16 @@ static int u3d_walk(wbp w)
       memcpy(st->lastmax, st->bmax, sizeof(st->lastmax));
       }
 
-   st->mvtop = savedtop;
-   memcpy(st->mv[savedtop], saved, sizeof(saved));
+   memcpy(st->endpr, st->pr, sizeof(st->endpr));
+   st->endprtop = st->prtop;
+   memcpy(st->mv, live.mv, sizeof(live.mv));
+   memcpy(st->pr, live.pr, sizeof(live.pr));
+   memcpy(st->ov, live.ov, sizeof(live.ov));
+   st->mvtop = live.mvtop; st->prtop = live.prtop; st->ovtop = live.ovtop;
+   st->mvbase = live.mvbase; st->prbase = live.prbase;
+   st->ovbase = live.ovbase;
+   st->projmode = live.projmode;
    u3d_identity(st->startmv);
-   st->ovtop = savedover;
-   memcpy(st->ov[savedover], savedov, sizeof(savedov));
    wc->a3d = ws->live3d;
    memset(&ws->live3d, 0, sizeof(ws->live3d));
    return rv;
@@ -4848,13 +5542,15 @@ int u3d_drawing(wbp w)
 int u3d_redraw(wbp w)
 {
    struct u3d_state *st = u3d_cur;
-   double proj[16];
+   double proj[16], livepr[U3D_PRDEPTH][16];
    int rv;
 
    if (st == NULL)
       return Failed;
    st->frame++;
+   memcpy(livepr, st->pr, sizeof(livepr));
    st->redrawing = 1;
+   st->now = u3d_seconds() - st->epoch;
    u3db_clear();
 
    /* the default viewing volume */
@@ -4892,6 +5588,13 @@ int u3d_redraw(wbp w)
          }
       }
    st->redrawing = 0;
+
+   /*
+    * The live projection is the one the list ends with, for the size that
+    * the window has now, unless the list began in the middle of a push.
+    */
+   memcpy(st->pr, st->endprtop == st->prtop ? st->endpr : livepr,
+          sizeof(st->pr));
    if (st->neffects > 0) {
       u3db_effects(st->backend, st->effect, st->neffects, proj);
       st->neffects = 0;
@@ -4919,11 +5622,12 @@ int u3d_pick(wbp w, unsigned int *buf, int size)
 {
    struct u3d_state *st = u3d_cur;
    wsp ws = w->window;
-   double *m;
+   double *m, livepr[U3D_PRDEPTH][16];
    int rv;
 
    if (st == NULL || ws->width <= 0 || ws->height <= 0)
       return -1;
+   memcpy(livepr, st->pr, sizeof(livepr));
 
    /*
     * The viewing volume is the part of the default one that is seen in
@@ -4951,7 +5655,7 @@ int u3d_pick(wbp w, unsigned int *buf, int size)
    rv = u3d_walk(w);
    u3d_pickflush();
    st->pick = 0;
-   u3d_projection(w);
+   memcpy(st->pr, livepr, sizeof(livepr));
    if (st->nhits <= U3D_MAXHITS && st->pickused <= size)
       u3d_overhits();
 

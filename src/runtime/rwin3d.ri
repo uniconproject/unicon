@@ -72,12 +72,13 @@ char * gl_rectangle_fields[] = {"x", "y", "width", "height"};
 char * gl_circle_fields[] = {"x", "y", "radius", "start", "extent"};
 char * gl_arc_fields[] = {"x", "y", "width", "height", "start", "extent"};
 char * gl_curve_fields[] = {"points"};
-char * gl_attribs_fields[] = {"attribs", "normals", "texcoords", "colors"};
-char * gl_shading_fields[] = {"look", "amount", "color"};
+char * gl_attribs_fields[] = {"attribs", "normals", "texcoords", "colors",
+   "shading", "fog"};
+char * gl_shading_fields[] = {"look", "amount", "color", "params"};
 char * gl_fog_fields[] = {"color", "near", "far"};
 char * gl_particles_fields[] = {"kind", "rate", "burst", "life", "size",
    "speed", "spread", "area", "dx", "dy", "dz", "color", "clock", "emitter"};
-char * gl_effect_fields[] = {"kind", "amount", "color"};
+char * gl_effect_fields[] = {"kind", "amount", "color", "params"};
 char * gl_skybox_fields[] = {"top", "horizon", "bottom", "texture"};
 char * gl_shadows_fields[] = {"amount", "size", "light"};
 char * gl_model_fields[] = {"model", "animation", "frame", "speed", "loop",
@@ -268,16 +269,16 @@ dptr rec_structor3d(char *name)
    else if (!strcmp(name, "gl_curve"))
       return rec_structnamed(&gl_curve, "gl_curve", 3, gl_curve_fields);
    else if (!strcmp(name, "gl_attribs"))
-      return rec_structnamed(&gl_attribs, "gl_attribs", 6, gl_attribs_fields);
+      return rec_structnamed(&gl_attribs, "gl_attribs", 8, gl_attribs_fields);
    else if (!strcmp(name, "gl_shading"))
-      return rec_structnamed(&gl_shading, "gl_shading", 5, gl_shading_fields);
+      return rec_structnamed(&gl_shading, "gl_shading", 6, gl_shading_fields);
    else if (!strcmp(name, "gl_fog"))
       return rec_structnamed(&gl_fog, "gl_fog", 5, gl_fog_fields);
    else if (!strcmp(name, "gl_particles"))
       return rec_structinate(&gl_particles, "gl_particles", 19,
                              gl_particles_fields);
    else if (!strcmp(name, "gl_effect"))
-      return rec_structnamed(&gl_effect, "gl_effect", 5, gl_effect_fields);
+      return rec_structnamed(&gl_effect, "gl_effect", 6, gl_effect_fields);
    else if (!strcmp(name, "gl_skybox"))
       return rec_structnamed(&gl_skybox, "gl_skybox", 6, gl_skybox_fields);
    else if (!strcmp(name, "gl_shadows"))
@@ -1111,19 +1112,28 @@ int create_display_list(wbp w, int size)
 }
 
 /*
- * array_list(ap, n, d) - make d the list of the n numbers in *ap, if there
- * are any.
+ * array_list(ap, n) - see to it that the n numbers in *ap, if there are
+ * any, have a list.  The collector may move *ap.  Returns 0 if there is no
+ * room for it.
  */
-static void array_list(struct b_realarray **ap, int n, dptr d)
+static int array_list(struct b_realarray **ap, int n)
 {
-   if (n <= 0)
-      return;
-   if ((*ap)->listp == NULL ||
-       Blk((*ap)->listp, List)->listhead != (union block *)*ap)
-      Protect((*ap)->listp = (union block *)alclisthdr(n, (union block *)*ap),
-              return);
-   d->vword.bptr = (*ap)->listp;
-   d->dword = D_List;
+   if (n > 0 &&
+       ((*ap)->listp == NULL ||
+        Blk((*ap)->listp, List)->listhead != (union block *)*ap))
+      Protect(alclisthdr(n, (union block *)*ap), return 0);
+   return 1;
+}
+
+/*
+ * put_array(d, ap, n) - make d the list of the n numbers in ap.
+ */
+static void put_array(dptr d, struct b_realarray *ap, int n)
+{
+   if (n > 0) {
+      d->vword.bptr = ap->listp;
+      d->dword = D_List;
+      }
 }
 
 /*
@@ -1136,6 +1146,7 @@ static void dlist_attribs(wbp w)
    struct u3d_attrs a = w->context->a3d;
    tended struct descrip f;
    tended struct b_record *rp;
+   char *s;
    int i;
 
    if (!constr && !(constr = rec_structor3d("gl_attribs")))
@@ -1146,8 +1157,16 @@ static void dlist_attribs(wbp w)
    MakeStr("Attribs", 7, &rp->fields[0]);
    MakeInt(REDRAW_ATTRIBS, &rp->fields[1]);
 
-   for (i = 2; i < 6; i++)
+   for (i = 2; i < 8; i++)
       rp->fields[i] = nulldesc;
+   if (w->context->shading != NULL) {
+      rp->fields[6].dword = D_Record;
+      rp->fields[6].vword.bptr = (union block *)w->context->shading;
+      }
+   if (w->context->fogrec != NULL) {
+      rp->fields[7].dword = D_Record;
+      rp->fields[7].vword.bptr = (union block *)w->context->fogrec;
+      }
 
    if (a.layer != 0 || a.overlay)
       w->window->listordered = 1;
@@ -1157,11 +1176,17 @@ static void dlist_attribs(wbp w)
    if (a.texcoords == NULL) a.numtexcoords = 0;
    if (a.colors == NULL) a.numcolors = 0;
    a.normals = a.texcoords = a.colors = NULL;
-   Protect(StrLoc(rp->fields[2]) = alcstr((char *)&a, sizeof(a)), return);
+   a.shading = a.fogrec = NULL;
+   Protect(s = alcstr((char *)&a, sizeof(a)), return);
+   StrLoc(rp->fields[2]) = s;
    SetStrLen(rp->fields[2], sizeof(a));
-   array_list(&w->context->normals, a.numnormals, &rp->fields[3]);
-   array_list(&w->context->texcoords, a.numtexcoords, &rp->fields[4]);
-   array_list(&w->context->colors, a.numcolors * 4, &rp->fields[5]);
+   if (!array_list(&w->context->normals, a.numnormals) ||
+       !array_list(&w->context->texcoords, a.numtexcoords) ||
+       !array_list(&w->context->colors, a.numcolors * 4))
+      return;
+   put_array(&rp->fields[3], w->context->normals, a.numnormals);
+   put_array(&rp->fields[4], w->context->texcoords, a.numtexcoords);
+   put_array(&rp->fields[5], w->context->colors, a.numcolors * 4);
    c_put(&(w->window->funclist), &f);
 }
 

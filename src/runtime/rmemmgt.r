@@ -1421,13 +1421,15 @@ int is_in_a_block_region(char *block)
 
 #if defined(Graphics) && defined(Graphics3D)
 /*
- * mark3dattrs - mark the arrays that a set of 3D attributes refers to.
+ * mark3dattrs - mark the blocks that a set of 3D attributes refers to.
  */
 static void mark3dattrs(struct u3d_attrs *a)
 {
    if (a->normals) markptr((union block **)&a->normals);
    if (a->texcoords) markptr((union block **)&a->texcoords);
    if (a->colors) markptr((union block **)&a->colors);
+   if (a->shading) markptr((union block **)&a->shading);
+   if (a->fogrec) markptr((union block **)&a->fogrec);
 }
 #endif                                  /* Graphics && Graphics3D */
 

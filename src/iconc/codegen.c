@@ -2143,6 +2143,27 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "   return is_obj(v) || view_self(dp);\n");
    fprintf(cfile, "}\n");
    /*
+    * is_method - is the callee of x.m(args) a method of the receiver x,
+    *  which is then self?  The callee is a variable: the field of a
+    *  class's methods record, or the field m of x itself, which is
+    *  called without self.
+    */
+   fprintf(hfile, "%s int is_method(dptr callee, dptr dp);\n", c_link);
+   fprintf(cfile, "\n");
+   fprintf(cfile, "%s\nint\nis_method(callee, dp)\n   dptr callee, dp;\n",
+      c_link);
+   fprintf(cfile, "{\n");
+   fprintf(cfile, "   struct descrip r;\n\n");
+   fprintf(cfile, "   if (Var(*callee) && !(callee->dword & F_Typecode) &&\n");
+   fprintf(cfile, "       Offset(*callee) != 0) {\n");
+   fprintf(cfile, "      r.dword = D_Record;\n");
+   fprintf(cfile, "      BlkLoc(r) = (union block *)VarLoc(*callee);\n");
+   fprintf(cfile, "      if (is_obj(r))\n");
+   fprintf(cfile, "         return 0;\n");
+   fprintf(cfile, "      }\n");
+   fprintf(cfile, "   return is_self(dp);\n");
+   fprintf(cfile, "}\n");
+   /*
     * vtbl_of - the vector table (<class>__oprec) of a class instance,
     *  found by name as oprec() does.
     */

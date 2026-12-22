@@ -2316,6 +2316,51 @@ fldref_maybe_method(struct node * n, int * numrecs)
    return nmth;
 }
 
+/*
+ * fldref_only_method - does every record x may be, in the field
+ *  reference x.m, have a method m?
+ */
+static int fldref_only_method(struct node *n)
+{
+   int i, frst_bit, nrec;
+
+   nrec = 0;
+   frst_bit = type_array[rec_typ].frst_bit;
+   for (i = frst_bit; i < frst_bit + type_array[rec_typ].num_bits; i++)
+      if (Vcall(bitset(n->symtyps->types[0], i)))
+         nrec++;
+   return fldref_maybe_method(n, NULL) == nrec;
+}
+
+/*
+ * fldref_maybe_data - may x.m be an ordinary field and not a method:
+ *  may x be a record with a field m, or an instance of a class whose
+ *  m is a field of its instances?
+ */
+static int fldref_maybe_data(struct node *n)
+{
+   int frst_bit;
+   char *fldname;
+   struct fentry *fp;
+   struct par_rec *rp;
+   struct gentry *g;
+   extern struct vtbl *vtbl_get(struct gentry *);
+
+   fldname = Str0(Tree1(n));
+   if ((fp = flookup(fldname)) == NULL)
+      return 0;
+   frst_bit = type_array[rec_typ].frst_bit;
+   for (rp = fp->rlist; rp != NULL; rp = rp->next) {
+      if (!Vcall(bitset(n->symtyps->types[0], frst_bit + rp->rec->rec_num)))
+         continue;
+      g = glookup(rp->rec->name);
+      if (!(g && (g->flag & F_Object)) ||
+            vtbl_method_lkup(vtbl_get(g), fldname) < 0)
+         return 1;
+      }
+   return 0;
+}
+
 static
 void
 methodinvok_add_implicit_self(struct node * n)
@@ -2396,6 +2441,8 @@ static void infer_nd(nodeptr n)
    struct argtyps *sav_argtyp;
    int sav_nargs;
    struct type *wktyp;
+   struct type **shft_typs;
+   int maybe_fld;
    int i;
 
 /*   infer_nd_in(n); debug only */
@@ -2456,6 +2503,8 @@ static void infer_nd(nodeptr n)
          int frst_lst;
          int num_lst;
          struct store *lstel_stor;
+         struct type *self_typ = NULL;
+         nodeptr fld;
 
          infer_nd(Tree0(n));          /* thing being invoked */
          infer_nd(Tree1(n));          /* list */
@@ -2483,8 +2532,23 @@ static void infer_nd(nodeptr n)
          arg_typs = get_argtyp();
          for (i = 0; i < max_prm; ++i)
             arg_typs->types[i] = wktyp->bits;
+
+         /*
+          * If x.m is a method, x.m ! L passes x as self ahead of the
+          *  arguments in L. When x may also be something whose m is an
+          *  ordinary field, the first argument may be either.
+          */
+         if ((fld = apply_field(n)) != NULL && fldref_maybe_method(fld, NULL)) {
+            self_typ = get_wktyp();
+            Vpp(MrgTyp(n_icntyp, fld->symtyps->types[0], self_typ->bits));
+            if (!fldref_only_method(fld))
+               Vpp(MrgTyp(n_icntyp, wktyp->bits, self_typ->bits));
+            arg_typs->types[0] = self_typ->bits;
+            }
          gen_inv(Tree0(n)->type, n);   /* inference on general invocation */
 
+         if (self_typ != NULL)
+            free_wktyp(self_typ);
          free_wktyp(wktyp);
          free_wktyp(lst_types);
          free_argtyp(arg_typs);
@@ -2760,9 +2824,11 @@ static void infer_nd(nodeptr n)
           * General invocation.
           */
          infer_nd(Tree1(n));          /* thing being invoked */
+         maybe_fld = 0;
          if (Tree1(n)->n_type == N_Field && fldref_maybe_method(Tree1(n), &i)) {
             methodinvok_add_implicit_self(n);
-            if (i > 0) {
+            maybe_fld = fldref_maybe_data(Tree1(n));
+            if (i > 0 || maybe_fld) {
                /*
                 * We have found an invocation that may be either that of a
                 * method or a record-field at run-time; set the UM_Ambig flag.
@@ -2790,6 +2856,30 @@ static void infer_nd(nodeptr n)
             }
 
          /*
+          * x.m(args) passes x as self ahead of the arguments. When x
+          *  may also be something whose m is an ordinary field, the
+          *  value of that field is called without self: an argument
+          *  may then be the one that follows it, and the last one may
+          *  be missing.
+          */
+         shft_typs = NULL;
+         if (maybe_fld) {
+            shft_typs = (struct type **)alloc((unsigned int)(num_args *
+               sizeof(struct type *)));
+            for (i = 0; i < num_args; ++i) {
+               shft_typs[i] = get_wktyp();
+               Vpp(MrgTyp(n_intrtyp, arg_typs->types[i], shft_typs[i]->bits));
+               if (i + 1 < num_args)
+                  Vpp(MrgTyp(n_intrtyp, arg_typs->types[i + 1],
+                     shft_typs[i]->bits));
+               else
+                  Vcall(set_typ(shft_typs[i]->bits, null_bit));
+               }
+            for (i = 0; i < num_args; ++i)
+               arg_typs->types[i] = shft_typs[i]->bits;
+            }
+
+         /*
           * If this is mutual evaluation, get the type of the last argument,
           *  otherwise do inference on general invocation.
           */
@@ -2802,6 +2892,11 @@ static void infer_nd(nodeptr n)
             gen_inv(Tree1(n)->type, n);
             }
 
+         if (shft_typs != NULL) {
+            for (i = 0; i < num_args; ++i)
+               free_wktyp(shft_typs[i]);
+            free((char *)shft_typs);
+            }
          free_argtyp(arg_typs);
          arg_typs = sav_argtyp;
          num_args = sav_nargs;

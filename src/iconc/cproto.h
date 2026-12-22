@@ -24,6 +24,7 @@ void           arth_anlz  (struct il_code *var1, struct il_code *var2,
                                int *maybe_int, int *maybe_dbl, int *chk1,
                                struct code **conv1p, int *chk2,
                                struct code **conv2p);
+struct node      *apply_field (struct node *n);
 struct node      *aug_nd     (nodeptr op, nodeptr arg1, nodeptr arg2);
 struct node      *binary_nd  (nodeptr op, nodeptr arg1, nodeptr arg2);
 void         bitrange    (int typcd, int *frst_bit, int *last_bit);
@@ -117,6 +118,7 @@ struct centry    *putlit     (char *image,int littype,int len);
 struct lentry    *putloc     (char *id,int id_type);
 void              quit       (char *msg);
 void              quitf      (char *msg,char *arg);
+int               rec_fld_index (struct rentry *rec, char *fldname);
 void           recconstr  (struct rentry *r);
 void           resolve    (struct pentry *proc);
 unsigned int      round2     (unsigned int n);

@@ -1,0 +1,125 @@
+#
+# x.m ! L is a call of x's method m with x as self, so a method that m
+# calls on self runs too, compiled by iconc as in the interpreter.  A
+# constructor whose initially section takes a variable number of
+# arguments makes the same call.
+#
+record R(m, x)
+record Q(any)
+
+class A(x, y)
+   method store(s)
+      x := s
+      return self
+   end
+   method any(a[])
+      store(a[1])
+      return x
+   end
+   method first(p, a[])
+      y := p
+      store(a[1])
+      return y || ":" || x
+   end
+   method pair(p, q)
+      store(p || q)
+      return self
+   end
+   method each(a[])
+      suspend shout(!a)
+   end
+   method shout(s)
+      return map(s, &lcase, &ucase)
+   end
+end
+
+class B : A(kid)
+   method wrap(s)
+      x := "<" || s || ">"
+      return x
+   end
+   method own(a[])
+      return wrap(a[1])
+   end
+   method super(L)
+      return self.A.any ! L
+   end
+end
+
+# Only the initially sections of these classes call their methods.
+class C(x)
+   method parse(s)
+      return x := s
+   end
+initially(a[])
+   if *a = 1 then
+      parse(a[1]) | fail
+end
+
+class D(x, n)
+   method dparse(s)
+      return x := s
+   end
+initially(p, a[])
+   n := p
+   dparse(a[1]) | fail
+end
+
+class E : D(z)
+   method eparse(s)
+      return z := s
+   end
+initially(a[])
+   eparse(a[1])
+   self.D.initially ! a
+end
+
+# A field m that is not a method.
+class F(m, x)
+end
+
+procedure two(a, b)
+   return image(a) || " " || image(b)
+end
+
+procedure mk(k)
+   return A(k)
+end
+
+procedure main()
+   local b, e, r
+
+   # a method, on a variable, a call's result and an object's field
+   b := B()
+   b.kid := A()
+   write(b.own ! ["one"])
+   write(b.any ! ["two"])
+   write(mk().first ! ["p", "q"])
+   write((mk().pair ! ["r", "s"]).x)
+   write((b.kid.pair ! ["t", "u"]).x)
+   every writes(" ", b.each ! ["v", "w", "x"])
+   write()
+
+   # the list is resumed, and x is self again
+   every write(b.any ! (["m"] | ["n"] | ["o"]), " ", b.x)
+   every write(image(b.kid.first ! (["a", "b"] | ["c", "d"])), " ", b.kid.y)
+
+   # a method of the superclass
+   write(b.A.any ! ["three"])
+   write(b.super(["four"]))
+
+   # constructors
+   write(C("five").x)
+   write(image(C().x))
+   write(D("n", "six").x)
+   e := E("n", "seven")
+   write(e.n, " ", e.x, " ", e.z)
+
+   # a field that holds a procedure gets the list alone
+   every r := R(two, 8) | F(two, 9) do
+      write(r.m ! [r.x, 10])
+
+   # x.any is a field of a record or a method
+   every r := Q(two) | b do
+      write(r.any ! ["y", 11])
+end

@@ -1,0 +1,58 @@
+#
+# p ! L calls p again when L is resumed, so p has to be kept for as long
+# as L can be resumed, while what follows the call does its own work.
+#
+record R(m, n)
+
+procedure add(a, b)
+   return a + b
+end
+
+procedure both(a, b)
+   suspend a | b
+end
+
+procedure none(a, b)
+   fail
+end
+
+procedure show(a, b, c)
+   return image(a) || " " || image(b) || " " || image(c)
+end
+
+procedure main()
+   local r, L, x
+
+   r := R(add, both)
+   L := [[1, 2], [3, 4], [5, 6]]
+
+   # a procedure, with a list that is resumed
+   every write(add ! ([7, 8] | [9, 10]))
+   every write(show(1, add ! ([7, 8] | [9, 10] | [11, 12]), "z"))
+   every write(add ! !L)
+
+   # the result is not used
+   every add ! ([7, 8] | [9, 10])
+   every none ! !L
+   write("unused")
+
+   # a generator, with a list that is resumed
+   every write(both ! (["a", "b"] | ["c", "d"]))
+   every write(show(both ! !L, both ! (["e", "f"] | ["g", "h"]), 0))
+
+   # a procedure that fails resumes the list at once
+   write(image(none ! ([7, 8] | [9, 10])))
+   every x := (none | add | both) ! ([1, 2] | [3, 4]) do
+      write(show(x, x + 1, x + 2))
+
+   # a field that holds the procedure
+   every write(r.m ! ([7, 8] | [9, 10]))
+   every write(show(r.n ! !L, r.m ! ([1, 1] | [2, 2]), r.m ! [3, 3]))
+   every write((r.m | r.n) ! !L)
+
+   # one argument list inside another
+   every write(add ! [add ! ([1, 2] | [3, 4]), add ! ([10, 20] | [30, 40])])
+
+   # a record as the argument list
+   every write(add ! (R(1, 2) | R(3, 4)))
+end

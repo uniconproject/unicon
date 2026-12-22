@@ -896,16 +896,17 @@ at ``far`` (default 100), linearly in between, measured along
 the view direction from the eye. ``Fog(W)``, with no color,
 turns fog off for what follows.
 
-Both functions fail on a look they do not know, a color they
-cannot parse, an ``amount`` below 0 (below 2 for ``toon``), or a
-``far`` that is not beyond ``near``. They fail as well on a
-value of another type, except that a ``params`` that is not a
-table is run-time error 124. Colors go through the
-window's gamma correction, as ``Fg()`` does. A field of the
-record that holds such a value at a redraw is a run-time error at
-the next ``Refresh()``: 205, or 103 for a ``look`` or ``color``
-that is not a string and 102 for an ``amount``, ``near`` or
-``far`` that is not a number.
+Wrong values are treated as those of a window attribute are.
+Both functions fail on a color they cannot parse, an ``amount``
+below 0 (below 2 for ``toon``), or a ``far`` that is not beyond
+``near``. A look that is not known is run-time error 205, a
+``look`` or ``color`` that is not a string error 103, an
+``amount``, ``near`` or ``far`` that is not a number error 102,
+and a ``params`` that is not a table error 124. Colors go through
+the window's gamma correction, as ``Fg()`` does. A field of the
+record that holds any such value at a redraw is a run-time error
+at the next ``Refresh()``: 205 for those that make the call fail,
+and the error of the call for the others.
 
 Changing a field of the returned record changes the next redraw,
 as it does for the other display-list records. There is no
@@ -1016,15 +1017,14 @@ ones already out live out their lives.
    boom := DrawParticles(W, x, y, z, "spark")
    boom.rate := 0; boom.burst := 300
 
-``DrawParticles()`` fails on an unknown kind, a color it cannot
-parse, a negative ``rate``, ``burst``, ``size``, ``speed`` or ``area``, a
-``life`` that is not positive, a ``spread`` outside 0 to 180, or
-a negative ``clock``, and on a value of another type for any
-of these. A position that is not a number is run-time error 102.
-A field that holds such a value at a
-redraw is a run-time error at the next ``Refresh()``: 205, or 103
-for a ``kind`` or ``color`` that is not a string and 102 for any
-other field that is not a number. Fog applies to particles: smoke
+An unknown kind is run-time error 205, a kind that is not a
+string error 103, and a position that is not a number error 102.
+A field that holds such a value at a redraw is the same error at
+the next ``Refresh()``. So is a ``color`` that is not a string,
+103, or not a color, 205, any other field that is not a number,
+102, and, all 205, a negative ``rate``, ``burst``, ``size``,
+``speed``, ``area`` or ``clock``, a ``life`` that is not positive
+and a ``spread`` outside 0 to 180. Fog applies to particles: smoke
 fades into the fog color, and fire fades out.
 
 The first program below is the rocket of the fragment above, made
@@ -1105,13 +1105,13 @@ redraw. Picking ignores effects.
    v := Effect(W, "vignette")
    v.color := "dark red"; v.amount := 1     # taking damage
 
-``Effect()`` fails on an unknown kind, a negative ``amount`` or
-a color it cannot parse, and on a value of another type for any
-of these; a ``params`` that is not a table is run-time error
-124. A field that holds such a value at a
-redraw is a run-time error at the next ``Refresh()``: 205, or 103
-for a ``kind`` or ``color`` that is not a string and 102 for an
-``amount`` that is not a number.
+``Effect()`` fails on a negative ``amount`` or a color it cannot
+parse. An unknown kind is run-time error 205, a ``kind`` or
+``color`` that is not a string error 103, an ``amount`` that is
+not a number error 102, and a ``params`` that is not a table error
+124. A field that holds any such value at a redraw is a run-time
+error at the next ``Refresh()``: 205 for a negative ``amount`` or
+an unknown color, and the error of the call for the others.
 
 The program below draws a small scene with the effect that its
 second argument names over it, bloom by default. Bloom picks up
@@ -1226,12 +1226,13 @@ list: it covers only the pixels that nothing else has drawn.
 Moving the eye does not move it; turning the view turns it.
 Fog does not reach it, and picking ignores it. If the list holds
 more than one sky, the last one shows. ``Skybox()`` fails on an
-image it cannot read or a color it cannot parse, and on a value
-that is not a string. ``Skybox(W)`` with neither is run-time
-error 103. A color field
-that holds such a value at a redraw, or a null ``top`` with no
-``texture``, is a run-time error at the next ``Refresh()``: 205,
-or 103 for a value that is not a string.
+image it cannot read or a color it cannot parse. A value that is
+neither a string nor the record of ``Texture()``, and
+``Skybox(W)`` with no value at all, are run-time error 103. A
+color field that holds such a value at a redraw, or a null ``top``
+with no ``texture``, is a run-time error at the next
+``Refresh()``: 205 for a string that is not a color, and 103 for
+the others.
 
 The program below puts a gradient sky behind a small scene, or
 the panorama in the image file that its second argument names.
@@ -1304,11 +1305,12 @@ shadows off. Picking ignores them.
 
 ``Shadows()`` fails on an ``amount`` that is not from 0 to 1, a
 ``size`` that is not positive, a light that is not from 0 to 7,
-or a list that is empty or has more than four lights, and on a
-value of another type for any of these. A field
-that holds such a value at a redraw is a run-time error at the
-next ``Refresh()``: 205, or 102 for an ``amount`` or ``size``
-that is not a number and 101 for a light that is not an integer.
+or a list that is empty or has more than four lights. An
+``amount`` or ``size`` that is not a number is run-time error 102,
+and a light that is not an integer error 101. A field that holds
+any such value at a redraw is a run-time error at the next
+``Refresh()``: 205 for those that make the call fail, and the
+error of the call for the others.
 
 ::
 

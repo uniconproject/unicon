@@ -4,7 +4,7 @@
 #
 
 procedure main()
-   local w, a, b, canvas, i, r, s, x
+   local w, v, a, b, c, canvas, i, r, s, x
 
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
@@ -86,6 +86,20 @@ procedure main()
    square(b, 0.0)
    shown("the last one", b)
    close(b)
+
+   # a window that is drawn on with the context of another one
+   w := open("clones 2", "gl", "size=200,120", "bg=black", "buffer=on",
+             canvas) | stop("no 3D window: ", &errortext)
+   v := open("clones 3", "gl", "size=200,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   b := Couple(w, v)
+   every c := "red" | "blue" do {
+      Fg(v, "diffuse " || c || "; ambient " || c)
+      square(b, if c == "red" then -1.5 else 1.5)
+      }
+   shown("coupled", w)
+   close(w)
+   close(v)
    write("done")
 end
 

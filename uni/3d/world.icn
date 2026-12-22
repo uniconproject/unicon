@@ -470,7 +470,8 @@ class World : Story(
    # sun(x, y, z, color, ambient) shining from x, y, z,
    # fog(color, near, far), shadows(amount, size) and
    # effect(kind, amount, color).  Each can be called again at any time, and
-   # changes what there is: so a script lets evening fall.  fog() is no fog.
+   # changes what there is: so a script lets evening fall.  fog() is no fog,
+   # and effect() takes the effects away.
    #
    method sky(top, horizon, bottom)
       local t
@@ -512,6 +513,14 @@ class World : Story(
 
    method effect(kind, amount, color)
       local e
+      if /kind then {
+         air_effects := table()
+         return Effect()
+         }
+      # the source of a shader has a "{"
+      if not (kind == ("bloom" | "outline" | "blur" | "grade" | "vignette") |
+              find("{", kind)) then
+         return scene_fail("no effect \"" || kind || "\"")
       if e := \air_effects[kind] then {
          e.amount := amount
          e.color := color
@@ -917,6 +926,9 @@ class World : Story(
    # the ground at x, z.  Returns the record of DrawParticles().
    #
    method particles(kind, x, z, up)
+      if not (/kind | kind == ("smoke" | "flame" | "spark" | "dust" |
+                               "steam" | "rain" | "snow")) then
+         return scene_fail("no particles \"" || kind || "\"")
       return DrawParticles(x, ground().height_at(x, z) + (\up | 0), z, kind)
    end
 

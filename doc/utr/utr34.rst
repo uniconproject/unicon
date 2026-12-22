@@ -1387,7 +1387,8 @@ land and the shapes of the file are there. If the method fails, so does
 
 ``sky()``, ``sun()``, ``fog()``, ``shadows()``, ``effect()`` and
 ``water()`` change what there is when they are called again, at any
-time. ``fog()`` without values takes the fog away. ``sun()`` and
+time. ``fog()`` without values takes the fog away, and ``effect()`` all
+of the effects. ``sun()`` and
 ``water()`` keep a color that is not given again, so ``water(y)`` lets
 the water rise and ``sun(x, y, z)`` moves the sun. A script that calls
 them with values between two states lets evening fall or a storm come

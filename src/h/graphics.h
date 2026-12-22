@@ -685,6 +685,7 @@ typedef struct _wcontext {
      struct u3d_attrs a3d;              /* all of them at once */
      struct { U3D_ATTRS };              /* or by name: wc->dim */
      };
+  struct _wstate *listwindow;           /* whose list it was put on last */
 #endif                                  /* Graphics3D */
 } wcontext, *wcp;
 
@@ -835,6 +836,7 @@ typedef struct _wstate {
   GLXContext    ctx;                    /* context for "gl" windows */
   GLXPbuffer    pbuf;                   /* what a hidden one draws on */
   int           pbufw, pbufh;           /* and its size */
+  int           readw, readh;           /* the size when last read back */
 #endif                                  /* XWindows */
 #ifdef MSWindows
   HGLRC         ctx;
@@ -847,7 +849,7 @@ typedef struct _wstate {
   struct u3d_attrs live3d;              /* a binding's own, during a walk */
   int           listserial;             /* the context whose attributes the
                                            end of the list has, or 0 */
-  int           listshared;             /* more than one has added to it */
+  word          listattribs;            /* its last Attribs record, by place */
   int           listordered;            /* it is not drawn in its order */
 
   /* what is the same for all bindings of a 3D window */

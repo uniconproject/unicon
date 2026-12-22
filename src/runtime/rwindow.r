@@ -4342,8 +4342,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
         AttemptAttr(setfov(w, val));
         break;
       case A_OVERLAY:
-        if (!w->context->is_3D || setoverlay(w, val) != Succeeded)
-           return Failed;
+        if (!w->context->is_3D) return Failed;
+        AttemptAttr(setoverlay(w, val));
         break;
       case A_PICK:
          AttemptAttr(setselectionmode(w, val));

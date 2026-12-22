@@ -2775,6 +2775,8 @@ function{*} WAttrib(argv[argc])
 #ifdef Graphics3D
       int is_texture = 0;
       int texhandle = 0;
+      int rv, held;
+      wbp relit = NULL;         /* its lights changed, redraw it once */
 #endif                                  /* Graphics3D */
       OptTexWindow(w);
 
@@ -2850,8 +2852,36 @@ function{*} WAttrib(argv[argc])
                       */
 
 
+#ifdef Graphics3D
+                     /*
+                      * A light redraws a window that is not buffered.
+                      * Several lights in one call redraw it once, after
+                      * the last of them.
+                      */
+                     held = 0;
+                     if (w->context->is_3D &&
+                         w->window->buffermode == IMMEDIATE3D &&
+                         StrLen(sbuf) > 5 &&
+                         !strncmp(StrLoc(sbuf), "light", 5)) {
+                        if (relit && relit->window != w->window) {
+                           redraw3D(relit);
+                           relit = NULL;
+                           }
+                        held = 1;
+                        w->window->buffermode = BUFFERED3D;
+                        }
+                     rv = wattrib(w, StrLoc(sbuf), StrLen(sbuf),
+                                  &sbuf2, answer, sizeof answer);
+                     if (held) {
+                        w->window->buffermode = IMMEDIATE3D;
+                        if (rv == Succeeded) relit = w;
+                        }
+                     if (rv == RunError && relit) redraw3D(relit);
+                     switch (rv) {
+#else                                   /* Graphics3D */
                      switch (wattrib(w, StrLoc(sbuf), StrLen(sbuf),
                                      &sbuf2, answer, sizeof answer)) {
+#endif                                  /* Graphics3D */
                      case Failed:
                         /*
                          * Mark the attribute so we don't produce a result
@@ -2951,6 +2981,12 @@ function{*} WAttrib(argv[argc])
                   }
                }
             }
+#ifdef Graphics3D
+         if (relit) {
+            redraw3D(relit);
+            relit = NULL;
+            }
+#endif                                  /* Graphics3D */
          }
       fail;
       }

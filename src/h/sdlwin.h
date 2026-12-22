@@ -144,6 +144,11 @@ struct sdlcolor {
    unsigned short r, g, b, used;
    };
 
+#define STDLOCALS_RENDER(w) \
+   wsp ws = (w)->window; \
+   struct ucanvas *stdpix = sdl_pix(ws); \
+   struct ucgc *stdgc = sdl_gc(w);
+
 #define STDLOCALS(w) \
    wcp wc = (w)->context; \
    wsp ws = (w)->window; \

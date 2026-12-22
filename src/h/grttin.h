@@ -534,13 +534,13 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
    #begdef OptTexWindow(w)
 #ifdef Graphics3D
       if (argc>warg && is:record(argv[warg])) {
+        /* the window and the texture handle of a Texture() record */
+        switch (texbinding(&argv[warg], &(w), &texhandle)) {
+        case RunError: runerr(140, argv[warg]);
+        case Failed: fail;
+           }
         /* set a boolean flag, use a texture */
         is_texture=TEXTURE_RECORD;
-        /* Get the Window from Texture record */
-        w = BlkD(BlkD(argv[warg],Record)->fields[3],File)->fd.wb;
-        /* Pull out the texture handler */
-        texhandle = IntVal(BlkD(argv[warg],Record)->fields[2]);
-        /* get the context from the window binding */
         warg++;
       }
       else

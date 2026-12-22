@@ -2485,7 +2485,7 @@ int setfont(wbp w, char **s)
 void drawarcs(wbp w, XArc *arcs, int narcs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < narcs; i++)
       uc_draw_arc(stdpix, stdgc, arcs[i].x, arcs[i].y, arcs[i].width,
                   arcs[i].height, arcs[i].angle1, arcs[i].angle2);
@@ -2494,7 +2494,7 @@ void drawarcs(wbp w, XArc *arcs, int narcs)
 void fillarcs(wbp w, XArc *arcs, int narcs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < narcs; i++)
       uc_fill_arc(stdpix, stdgc, arcs[i].x, arcs[i].y, arcs[i].width,
                   arcs[i].height, arcs[i].angle1, arcs[i].angle2);
@@ -2502,26 +2502,26 @@ void fillarcs(wbp w, XArc *arcs, int narcs)
 
 void drawlines(wbp w, XPoint *points, int npoints)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_draw_lines(stdpix, stdgc, (struct ucpoint *)points, npoints);
    }
 
 void drawpoints(wbp w, XPoint *points, int npoints)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_draw_points(stdpix, stdgc, (struct ucpoint *)points, npoints);
    }
 
 void drawsegments(wbp w, XSegment *segs, int nsegs)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_draw_segments(stdpix, stdgc, (struct ucpoint *)segs, nsegs);
    }
 
 void drawrectangles(wbp w, XRectangle *recs, int nrecs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < nrecs; i++)
       uc_draw_rect(stdpix, stdgc, recs[i].x, recs[i].y, recs[i].width,
                    recs[i].height);
@@ -2530,7 +2530,7 @@ void drawrectangles(wbp w, XRectangle *recs, int nrecs)
 void fillrectangles(wbp w, XRectangle *recs, int nrecs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < nrecs; i++)
       uc_fill_rect(stdpix, stdgc, recs[i].x, recs[i].y, recs[i].width,
                    recs[i].height);
@@ -2538,7 +2538,7 @@ void fillrectangles(wbp w, XRectangle *recs, int nrecs)
 
 void fillpolygon(wbp w, XPoint *pts, int npts)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_fill_polygon(stdpix, stdgc, (struct ucpoint *)pts, npts);
    }
 

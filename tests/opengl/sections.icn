@@ -83,6 +83,38 @@ procedure main()
    DrawSection(w, -1, 0, 0, a)
    shown("clones", w)
 
+   # and after they took turns to draw, a section inside another included
+   EraseArea(w)
+   DrawPoint(h, 0, 0, 5)
+   Fg(w, "red")
+   DrawPoint(w, 0, 0, 5)
+   DrawPoint(h, 0, 0, 5)
+   a := WSection(w, "a")
+      b := WSection(w, "b")
+         square(w)
+      WSection(w)
+      Translate(w, 0, 1, 0)
+      square(w)
+      Translate(w, 0, -1, 0)
+   WSection(w)
+   DrawSection(h, 1, 0, 0, a)
+   Fg(w, "blue")
+   DrawSection(w, -1, 0, 0, a)
+   shown("clones that take turns", w)
+
+   # one that is not drawn leaves the color of each as it was
+   EraseArea(w)
+   Fg(w, "blue")
+   a := WSection(w, "a")
+      square(h)
+   WSection(w)
+   a.skip := 1
+   Translate(w, 1, 0, 0)
+   square(w)
+   Translate(w, -2, 0, 0)
+   square(h)
+   shown("clones, with a section skipped", w)
+
    # in the overlay
    EraseArea(w)
    WAttrib(h, "overlay=on")

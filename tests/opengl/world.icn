@@ -99,8 +99,8 @@ procedure mistakes()
       "paths: [{color: red, spots: [here]}]" | "paths: {color: red}" |
       "paths: [{color: red, spots: [here, there]}]" | "paths: [red]" |
       "spots: {a: {at: [0, 0]}}\npaths: [{color: red, spots: [a, b]}]" |
-      "fog: reddish" | "effects: [bloom, {amount: 1}]" |
-      "effects: bloom" |
+      "fog: reddish" | "effects: [sepia]" | "effects: [bloom, {amount: 1}]" |
+      "effects: bloom" | "shadows: 2" | "particles: [{kind: fog, at: [0, 0]}]" |
       "spots: [a]" | "spots: {a: }" | "spots: {a: {at: 3}}" |
       "spots: {a: {at: [0, 0], r: }}" | "shapes: [box]" |
       "shapes: {a: [{color: red..blu}]}" | "shapes: {a: [{ball: {at: [0, 0, 0]}}]}" |
@@ -345,6 +345,12 @@ procedure air()
    look("the land without its colors", 0, 0, 0)
    w.effect("grade", 1)
    look("and with them", 0, 0, 0)
+   w.effect("grade", 0)
+   w.effect()
+   look("no effects", 0, 0, 0)
+   w.effect("grade", 0)
+   look("one after that", 0, 0, 0)
+   w.effect()
    # a lamp over dark ground
    w.sun(0, 1, 0, "black", "black")
    n := red_at(0, 0, 0)

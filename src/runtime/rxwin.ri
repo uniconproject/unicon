@@ -6061,6 +6061,13 @@ static void shownpixels(wbp w)
    GC gc;
 
    makecurrent(w);
+   /* the buffer that is read has nothing in it when it has a new size */
+   if (ws->readw != width || ws->readh != height) {
+      if (ws->readw != 0 && ws->canvas3d)
+         (void) u3d_redraw(w);
+      ws->readw = width;
+      ws->readh = height;
+      }
    if (u3d_current() == NULL || glXGetCurrentDrawable() == None ||
        v->class != TrueColor ||
        (buf = malloc((size_t)width * height * 4)) == NULL)

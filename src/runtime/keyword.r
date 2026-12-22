@@ -725,7 +725,7 @@ keyword{0,*} pick
       }
    inline {
       int i, elements;
-      struct b_list *namelist;
+      tended struct b_list *namelist;
       struct descrip name;
 #if !ConcurrentCOMPILER
       CURTSTATVAR();

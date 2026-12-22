@@ -490,9 +490,8 @@ int pushmatrix_rd(wbp w, dptr f)
 int section_length(wbp w)
 {
    wsp ws = w->window;
-   int i, tmp, flag=0;
-   tended struct descrip flist, save_flist, fname;
-   tended struct b_list *funclist;
+   int i, flag=0;
+   tended struct descrip flist, save_flist;
    tended struct b_list *hp;
    tended struct b_lelem *bp;
    tended struct b_record *rp;
@@ -523,13 +522,7 @@ int section_length(wbp w)
       }
       if (is:record(flist)) {
          rp = BlkD(flist, Record);
-         fname = rp->fields[0];
-         tmp=si_s2i(redraw3Dnames, StrLoc(fname));
-
-         if (tmp == -1) {
-            return Failed;
-            }
-         if ((tmp & ~0xf)==REDRAW_MARK) {
+         if (!is:null(gl_mark) && rp->recdesc == BlkLoc(gl_mark)) {
              /* the last section that is still open; one that is closed
                 has its count, which is 0 if it is empty */
              if (is:null(rp->fields[4])) {
@@ -547,7 +540,7 @@ int section_length(wbp w)
    if (flag) {  /* count */
       MakeInt(i, &(((struct b_record *) BlkLoc(save_flist))->fields[4]));
       }
-   return Succeeded;
+   return i;
 }
 
 /*
@@ -582,7 +575,6 @@ int setdim(wbp w, char* s)
 /* this set the eyeup, eyedir, and the eyepos attributes */
 int seteye(wbp w, char *s)
 {
-   wcp wc = w->context;
 
    if (sscanf(s, " %lf , %lf , %lf , %lf , %lf , %lf , %lf , %lf , %lf ",
               &(w->window->eyeposx), &(w->window->eyeposy), &(w->window->eyeposz),
@@ -600,7 +592,6 @@ int seteye(wbp w, char *s)
 int seteyedir(wbp w, char *s)
 {
    char *s2 = s;
-   wcp wc = w->context;
 
    while (isspace(*s2)) s2++;
    /* find the x-coordinate of eyedir */
@@ -646,7 +637,6 @@ int seteyedir(wbp w, char *s)
 int seteyepos(wbp w, char *s)
 {
    char *s2 =s;
-   wcp wc = w->context;
 
    /* parse string */
    while (isspace(*s2)) s2++;
@@ -696,7 +686,6 @@ int seteyepos(wbp w, char *s)
 int seteyeup(wbp w, char *s)
 {
    char *s2 = s;
-   wcp wc = w->context;
 
    while (isspace(*s2)) s2++;
 
@@ -1122,7 +1111,8 @@ int create_display_list(wbp w, int size)
 
    w->window->funclist.dword = D_List;
    w->window->listserial = w->context->serial;
-   w->window->listshared = 0;
+   w->context->listwindow = w->window;
+   w->window->listattribs = 0;
    w->window->listordered = (w->context->layer != 0 || w->context->overlay);
 
    return Succeeded;
@@ -1205,6 +1195,7 @@ static void dlist_attribs(wbp w)
    put_array(&rp->fields[4], w->context->texcoords, a.numtexcoords);
    put_array(&rp->fields[5], w->context->colors, a.numcolors * 4);
    c_put(&(w->window->funclist), &f);
+   w->window->listattribs = BlkD(w->window->funclist, List)->size;
 }
 
 /*
@@ -1217,29 +1208,27 @@ void dlist_put(wbp w, dptr f)
 {
    wsp ws = w->window;
 
-   if (ws->listserial != w->context->serial) {
-      if (ws->listserial != 0)
-         ws->listshared = 1;
+   /* a context may have changed since, on the list of another window */
+   if (ws->listserial != w->context->serial || w->context->listwindow != ws) {
       dlist_attribs(w);
       ws->listserial = w->context->serial;
+      w->context->listwindow = ws;
       }
    c_put(&(ws->funclist), f);
 }
 
 /*
- * dlist_section(w, f) - a section begins with f, or ends, if f is NULL.  It
- * can be skipped, so in a window that several bindings draw on, the
- * attributes are put on the list again after it, and in it.
+ * dlist_section(w, n) - the section of the last n entries is closed.  It can
+ * be skipped, so if the attributes of a binding are in it, those of the
+ * binding that goes on are put on the list again after it.  They are not
+ * otherwise: a copy of a section around this one has the attributes in
+ * effect where it is drawn.
  */
-void dlist_section(wbp w, dptr f)
+void dlist_section(wbp w, word n)
 {
    wsp ws = w->window;
 
-   if (ws->listserial != w->context->serial)
-      ws->listshared = 1;
-   if (ws->listshared)
+   if (ws->listattribs > BlkD(ws->funclist, List)->size - n)
       ws->listserial = 0;
-   if (f != NULL)
-      c_put(&(ws->funclist), f);
 }
 #endif                                  /* Graphics3D */

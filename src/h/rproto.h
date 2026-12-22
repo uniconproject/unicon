@@ -870,7 +870,6 @@ int checkOpenConsole( FILE *w, char *s );
       int init_3dcanvas(wbp  w);
       int setlook(wbp w, struct b_record *rp);
       int setfog(wbp w, struct b_record *rp);
-      int isshader(dptr d);
       int fillsettings(struct b_record *rp, int effect);
       void resetlooks(wbp w);
       int drawparticles(wbp w, struct b_record *rp);
@@ -897,7 +896,7 @@ int checkOpenConsole( FILE *w, char *s );
       int imagestr(wbp w, char* str);
       int init_3dcontext(wbp w);
       void dlist_put(wbp w, dptr f);
-      void dlist_section(wbp w, dptr f);
+      void dlist_section(wbp w, word n);
       void reset_3dattrs(wbp w);
 #ifdef HAVE_LIBGL
       int init_texnames(wcp wc);
@@ -933,6 +932,8 @@ int checkOpenConsole( FILE *w, char *s );
       int setselectionmode(wbp w, char* s);
       int setlayer(wbp w, C_integer n);
       int setoverlay(wbp w, char *s);
+      int istexture(dptr d);
+      int texbinding(dptr d, wbp *wp, int *hp);
       int checksection(wbp w, dptr sec);
       long u3d_findsection(wbp w, struct b_record *mark);
       int u3d_begincopy(struct u3d_copy *save, double x, double y, double z,

@@ -16,7 +16,9 @@ the reference again with FRAMES_RECORD=1 ./frames.  looks checks the
 built-in looks of Shading() and the fog of Fog() by the pixels across a
 sphere.  particles checks smoke, flame, sparks, snow and rain from
 DrawParticles() by the pixels around an emitter, at times its records
-set.  effects checks each kind of Effect() by the pixels of a sphere.
+set.  wrong checks what wrong values do in the calls of Shading(), Fog(),
+Effect(), Shadows(), Skybox() and DrawParticles(): a run-time error or
+failure, and nothing left to draw.  effects checks each kind of Effect() by the pixels of a sphere.
 skybox checks the gradient and panorama skies of Skybox() by a column of
 pixels, and that the sky stays behind what the scene draws.  shadows
 checks the shadow of a sphere on a floor seen from above by its darkest
@@ -63,8 +65,9 @@ a 3D window. sections draws copies of sections with DrawSection().
 shaders draws with shaders of its own, in Shading() and Effect().
 hidden draws in 3D windows that are hidden, reads them, and shows one.
 edges draws corner cases: a matrix left pushed, lights given to open()
-and to Clone(), long lists of coordinates, and models with empty meshes,
-opposite rotations or numbers that are not finite.
+and to Clone(), long lists of coordinates, records that Texture() and a
+redraw refuse, a picture that Texture() gets again, and models with
+empty meshes, opposite rotations or numbers that are not finite.
 game checks what needs no window in the packages graphics3d and game:
 vectors, noise, keys, the height of the ground, obstacles, the geometry
 of the camera, meshes, and how things and characters move. gamescene

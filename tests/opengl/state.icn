@@ -70,6 +70,24 @@ procedure main()
    every bad(w, r, "texture_handle", "x" | -1)
    EraseArea(w)
    remove(file)
+
+   # so is an entry whose array of numbers is none any more: another
+   # value, or a plain list, which put() and pull() make of an array
+   every r := FillPolygon(w, 0, 0, -4, 1, 0, -4, 1, 1, -4) |
+              DrawPolygon(w, 0, 0, -4, 1, 0, -4, 1, 1, -4) |
+              DrawLine(w, 0, 0, -4, 1, 0, -4) |
+              DrawSegment(w, 0, 0, -4, 1, 0, -4) |
+              DrawPoint(w, 0, 0, -4) |
+              MultMatrix(w, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) |
+              WindowContents(w)[(Normals(w, 0, 0, 1, 0, 0, 1, 0, 0, 1), -1)] |
+              WindowContents(w)[(Texcoord(w, 0, 0, 1, 0, 1, 1), -1)] |
+              WindowContents(w)[(Colors(w, "red", "green", "blue"), -1)] do {
+      every bad(w, r, *r, 5 | [0.5, 0.5])
+      r := copy(r[-1])
+      pull(r)
+      bad(w, WindowContents(w)[-1], *WindowContents(w)[-1], r)
+      EraseArea(w)
+      }
 end
 
 procedure square(w)

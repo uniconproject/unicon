@@ -204,7 +204,6 @@ int init_3dcanvas(wbp  w)
 int release_3d_resources(wbp w)
 {
    int i;
-   wcp wc = w->context;
 #if 0
    wdp wd = w->window->display;
 
@@ -393,7 +392,6 @@ int compare_GLuint (const void * xx, const void * yy)
  */
 static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
 {
-   wcp wc = w->context;
    wsp ws = w->window;
    GLuint *bufp;
    unsigned int j;
@@ -496,7 +494,6 @@ static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
  */
 int redraw3D(wbp w)
 {
-   wcp wc = w->context;
    wsp ws = w->window;
    int rv;
 
@@ -588,6 +585,27 @@ int c_realarray(struct b_list *hp, int m, int n, double *a)
    do { t_errornumber = (n); t_errorvalue = (val); t_have_val = 1; } while (0)
 
 static int walkfunctionlist(wbp w, long from, long n, int depth);
+static int entryfields(int c);
+
+/*
+ * attribrecord(d, c) - whether d, the shading or the fog of an Attribs
+ * record, is null or still a display list record with redraw code c.
+ */
+static int attribrecord(dptr d, int c)
+{
+   CURTSTATE();
+   struct b_record *rp;
+
+   if (is:null(*d))
+      return Succeeded;
+   if (is:record(*d)) {
+      rp = BlkD(*d, Record);
+      if (rp->recdesc->Proc.nfields >= entryfields(c) &&
+          is:integer(rp->fields[1]) && (IntVal(rp->fields[1]) & ~0xf) == c)
+         return Succeeded;
+      }
+   ReturnErrVal(205, *d, RunError);
+}
 
 /*
  * attribarray(d, n, ap) - the array of n numbers in list d of an Attribs
@@ -596,10 +614,28 @@ static int walkfunctionlist(wbp w, long from, long n, int depth);
 static int attribarray(dptr d, int n, struct b_realarray **ap)
 {
    CURTSTATE();
-   if (n <= 0)
+   if (n == 0) {
+      *ap = NULL;
       return Succeeded;
+      }
    if (!is:list(*d) || BlkD(*d, List)->size < n ||
        BlkD(*d, List)->listhead->Realarray.title != T_Realarray)
+      ReturnErrVal(305, *d, RunError);
+   *ap = (struct b_realarray *) BlkD(*d, List)->listhead;
+   return Succeeded;
+}
+
+/*
+ * entryarray(d, ap) - the array of numbers in d, the list of coordinates
+ * of a display-list entry.  A program may have put anything in its place,
+ * or made the array a plain list by changing its size.
+ */
+static int entryarray(dptr d, struct b_realarray **ap)
+{
+   CURTSTATE();
+   if (!is:list(*d))
+      ReturnErrVal(108, *d, RunError);
+   if (BlkD(*d, List)->listhead->Realarray.title != T_Realarray)
       ReturnErrVal(305, *d, RunError);
    *ap = (struct b_realarray *) BlkD(*d, List)->listhead;
    return Succeeded;
@@ -630,12 +666,21 @@ static int setattribs(wbp w, struct b_record *rp)
    if (!is:string(r->fields[2]) || StrLen(r->fields[2]) != sizeof(a))
       ReturnErrVal(103, r->fields[2], RunError);
    memcpy(&a, StrLoc(r->fields[2]), sizeof(a));
-   if (!isfont3d(a.font3d))
+   if (!isfont3d(a.font3d) || a.numnormals < 0 || a.numtexcoords < 0 ||
+       a.numcolors < 0 || a.numcolors > 0x7fffffff / 4)
       ReturnErrVal(205, r->fields[2], RunError);
    if (attribarray(&r->fields[3], a.numnormals, &a.normals) != Succeeded ||
        attribarray(&r->fields[4], a.numtexcoords, &a.texcoords) != Succeeded ||
-       attribarray(&r->fields[5], a.numcolors * 4, &a.colors) != Succeeded)
+       attribarray(&r->fields[5], a.numcolors * 4, &a.colors) != Succeeded ||
+       attribrecord(&r->fields[6], REDRAW_SHADING) != Succeeded ||
+       attribrecord(&r->fields[7], REDRAW_FOG) != Succeeded)
       return RunError;
+   /* the records in the fields say these */
+   a.shading = a.fogrec = NULL;
+   a.look = U3D_LOOKDEFAULT;
+   a.fog = 0;
+   if (a.dim < 1 || a.dim > 4 || a.slices < 1 || a.rings < 1)
+      ReturnErrVal(205, r->fields[2], RunError);
    w->context->a3d = a;
    u3d_bindtexture(a.texname);
    /* these are whatever their records say now */
@@ -718,6 +763,43 @@ static int drawsection(wbp w, struct b_record *rp, int depth)
 }
 
 /*
+ * entryfields(c) - the least number of fields of a display list record
+ * with redraw code c: those that the walk of the list reads.
+ */
+static int entryfields(int c)
+{
+   switch (c & ~0xf) {
+   case REDRAW_MATRIXMODE: case REDRAW_MESHMODE: case REDRAW_TEXTURE:
+   case REDRAW_FONT3D: case REDRAW_CURVE:
+      return 3;
+   case REDRAW_FOG: case REDRAW_SHADOWS: case REDRAW_OVERSTRING:
+      return 5;
+   case REDRAW_DRAWSTRING3D: case REDRAW_SHADING: case REDRAW_EFFECT:
+   case REDRAW_SKYBOX:
+      return 6;
+   case REDRAW_MARK: case REDRAW_SECTION:
+      return 7;
+   case REDRAW_ATTRIBS:
+      return 8;
+   case REDRAW_MODEL:
+      return 16;
+   case REDRAW_PARTICLES:
+      return 19;
+   default:
+      return 2;
+      }
+}
+
+/*
+ * listfields(c) - the same for an entry that is a list.  Texcoord() has
+ * one more where it does not say that OpenGL makes the coordinates.
+ */
+static int listfields(int c)
+{
+   return ((c & ~0xf) == REDRAW_FG) ? 7 : 3;
+}
+
+/*
  * traversefunctionlist(w) - go through the display list and redraw the
  * scene.
  */
@@ -747,7 +829,7 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
    tended char *s;
    tended struct b_list *hp;
    tended struct b_lelem *bp, *bp1;
-   int used, used1, count=0, wrong;
+   int used, used1, count=0, wrong, nf;
    word k,k1;
    int elements;
 
@@ -810,11 +892,17 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
 
       if (is:record(flist)) {
          rp = BlkD(flist, Record);
+         nf = rp->recdesc->Proc.nfields;
+         if (nf < 2 || !is:integer(rp->fields[1])) {
+            SetErrVal(205, flist);
+            goto free_v_and_error;
+            }
          fname = rp->fields[0];
 
          tmp = IntVal(rp->fields[1]);
-         if (tmp == -1) {
-            return Failed; /* probably should runerr on this */
+         if (nf < entryfields(tmp) || nf < 2 + (tmp & 15)) {
+            SetErrVal(205, flist);
+            goto free_v_and_error;
             }
          for (j=0; j < (tmp&15); j++) {
             var1 = rp->fields[j+2];
@@ -1012,15 +1100,19 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                goto free_v_and_error;
             break;
          case REDRAW_MARK: {
-            struct descrip d = BlkLoc(flist)->Record.fields[3];
+            struct descrip d = rp->fields[3];
+            if ((!is:null(rp->fields[4]) && !is:integer(rp->fields[4])) ||
+                !is:integer(rp->fields[5]))
+               goto bad_entry;
             /* drawn as a copy, it is whatever skip says */
-            if (is:integer(d) && IntVal(d)==1 && (depth == 0 || i > 0)) {
-               count = IntVal(BlkLoc(flist)->Record.fields[4]);
-               }
-            else count=0;
+            if (is:integer(d) && IntVal(d) == 1 && (depth == 0 || i > 0) &&
+                is:integer(rp->fields[4]))
+               count = IntVal(rp->fields[4]);
+            else
+               count = 0;
 
            if (!count && w->window->selectionenabled && w->window->selectionrendermode ){
-              GLuint int_code = IntVal(BlkLoc(flist)->Record.fields[5]);
+              GLuint int_code = IntVal(rp->fields[5]);
               u3d_pushname(int_code);
               }
             }
@@ -1038,9 +1130,8 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
             w->context->meshmode = num;
             break;
          default:
-            fprintf(stderr,"invalid displaylist entry '%s'\n",
-                    (is:string(fname) ? StrLoc(fname) : "(corrupted)"));
-            goto free_v_and_fail;
+            SetErrVal(205, flist);
+            goto free_v_and_error;
             }
          continue;
          }
@@ -1056,7 +1147,7 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
          k1 = bp1->first;
          fname = bp1->lslots[k1];
 
-         if (k1++>=bp1->nslots) k1=0;
+         if (++k1 >= bp1->nslots) k1 = 0;
          used1 = bp1->nused-1;
          if (used1<=0) {
             bp1 = (struct b_lelem *) bp1->listnext;
@@ -1064,10 +1155,11 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
             funclist->listhead = (union block *) bp1;
             bp1->listprev = (union block *) funclist;
          }
-         if (! is:integer(bp1->lslots[k1])) { /* should check for large int! */
-            return RunError;
-            }
+         if (!is:integer(bp1->lslots[k1]))
+            goto bad_entry;
          tmp = IntVal(bp1->lslots[k1]);
+         if (funclist->size < listfields(tmp))
+            goto bad_entry;
 
 /* OK, at this point, k1 has been preset to refer to the int code */
 
@@ -1078,8 +1170,10 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
              */
             size_t n = funclist->size;
             double *newv = realloc((v == v2) ? NULL : v, n * sizeof (double));
-            if (newv == NULL)
-               return RunError;
+            if (newv == NULL) {
+               SetErrVal(305, flist);
+               goto free_v_and_error;
+               }
             if (v == v2) {
                size_t zi;
                for (zi = 0; zi < n; zi++)
@@ -1098,13 +1192,13 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
 
             d = bp1->lslots[k1];
             if (!cnv:C_string(d, temp))
-               return Failed;
+               goto bad_entry;
 
             if (used1<=1) {
                bp1=(struct b_lelem *) bp1->listnext;
@@ -1112,13 +1206,13 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
 
             d = bp1->lslots[k1];
             if (!cnv:C_integer(d, r))
-               return Failed;
+               goto bad_entry;
 
             if (used1<=1) {
                bp1=(struct b_lelem *) bp1->listnext;
@@ -1126,13 +1220,13 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
 
             d = bp1->lslots[k1];
             if (!cnv:C_integer(d, g))
-               return Failed;
+               goto bad_entry;
 
             if (used1<=1) {
                bp1=(struct b_lelem *) bp1->listnext;
@@ -1140,13 +1234,13 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
 
             d = bp1->lslots[k1];
             if (!cnv:C_integer(d, b))
-               return Failed;
+               goto bad_entry;
 
             if (used1<=1) {
                bp1=(struct b_lelem *) bp1->listnext;
@@ -1154,22 +1248,15 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-                if (k1++>=bp1->nslots) k1=0;
+                if (++k1 >= bp1->nslots) k1 = 0;
                 used1--;
                 }
 
             d = bp1->lslots[k1];
             if (!cnv:C_integer(d, a))
-               return Failed;
+               goto bad_entry;
 
-            if(!determinematerial(w, temp, r, g, b, a)) {
-                /*
-                        if(!determinematerial(funclist)) {
-                */
-               free_v_and_fail:
-               if (v != v2) free(v);
-                  return Failed;
-               }
+            (void) determinematerial(w, temp, r, g, b, a);
             break;
          case REDRAW_DIM:
             /* WAttrib("dim=...") */
@@ -1179,13 +1266,13 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
             }
             var1 = bp1->lslots[k1];
 
-            if ((!cnv:C_integer(var1, dim))||(dim<1)||(dim>3))
-               goto free_v_and_fail;
+            if ((!cnv:C_integer(var1, dim))||(dim<1)||(dim>4))
+               goto bad_entry;
             wc->dim = dim;
             break;
          case REDRAW_LINEWIDTH:
@@ -1196,12 +1283,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
             wc->linewidth3d = num;
             break;
          case REDRAW_LAYER:
@@ -1212,11 +1299,11 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++ >= bp1->nslots) k1 = 0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             var1 = bp1->lslots[k1];
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
             wc->layer = num;
             break;
          case REDRAW_OVERLAY:
@@ -1227,11 +1314,11 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++ >= bp1->nslots) k1 = 0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             var1 = bp1->lslots[k1];
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
             wc->overlay = (num != 0);
             break;
          case REDRAW_PICK:
@@ -1242,12 +1329,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
 
             w->window->selectionenabled = num;
             break;
@@ -1259,12 +1346,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
 
             wc->texmode = num;
             break;
@@ -1276,12 +1363,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
             }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
             }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
 
             /* make sure slice is more than 0, otherwise just ignore */
             if (num>0)
@@ -1295,12 +1382,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
             }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
             }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
 
             /* make sure rings is more than 0, otherwise just ignore */
             if (num>0)
@@ -1314,12 +1401,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
             }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
             }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
 
             /* normals is off */
             if (num==0)
@@ -1341,12 +1428,12 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++>=bp1->nslots) k1=0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             var1 = bp1->lslots[k1];
 
-            if (!cnv:C_integer(var1, num)) goto free_v_and_fail;
+            if (!cnv:C_integer(var1, num)) goto bad_entry;
 
             if (num) {
                wc->autogen = 1;
@@ -1355,6 +1442,8 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
             /* there is a list of texture coordinates to use */
             else {
                struct b_realarray *ap;
+               if (funclist->size < 4)
+                  goto bad_entry;
                wc->autogen = 0;
 
                   if (used1 <= 1){
@@ -1363,18 +1452,14 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                      k1 = bp1->first;
                      }
                   else {
-                     if (k1++ >= bp1->nslots) k1 = 0;
+                     if (++k1 >= bp1->nslots) k1 = 0;
                      used1--;
                      }
 
                   if (used1>0) {
                      d = bp1->lslots[k1];
-                     ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                     if (ap->title != T_Realarray) {
-                        fprintf(stderr,"traversefunctionlist/Texcoord: "
-                                "real array expected\n");
-                        return Failed;
-                        }
+                     if (entryarray(&d, &ap) != Succeeded)
+                        goto free_v_and_error;
                      wc->numtexcoords = BlkD(d, List)->size;
                      wc->texcoords = ap;
                      }
@@ -1388,18 +1473,15 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   k1 = bp1->first;
                   }
                else {
-                  if (k1++ >= bp1->nslots) k1 = 0;
+                  if (++k1 >= bp1->nslots) k1 = 0;
                   used1--;
                   }
 
                if (used1>0) {
                   struct b_realarray *ap;
                   d = bp1->lslots[k1];
-                  ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                  if (ap->title!=T_Realarray){
-                     printf("REDRAW_NORMALS: NOT a real Array!!..\n");
-                     return Failed;
-                     }
+                  if (entryarray(&d, &ap) != Succeeded)
+                     goto free_v_and_error;
                   wc->numnormals = BlkD(d, List)->size;
                   wc->normals = ap;
                   }
@@ -1411,15 +1493,14 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                k1 = bp1->first;
                }
             else {
-               if (k1++ >= bp1->nslots) k1 = 0;
+               if (++k1 >= bp1->nslots) k1 = 0;
                used1--;
                }
             if (used1 > 0) {
                struct b_realarray *ap;
                d = bp1->lslots[k1];
-               ap = (struct b_realarray *) BlkD(d, List)->listhead;
-               if (ap->title != T_Realarray)
-                  goto free_v_and_fail;
+               if (entryarray(&d, &ap) != Succeeded)
+                  goto free_v_and_error;
                wc->numcolors = BlkD(d, List)->size / 4;
                wc->colors = ap;
                }
@@ -1432,19 +1513,20 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                      k1 = bp1->first;
                      }
                   else {
-                     if (k1++ >= bp1->nslots) k1 = 0;
+                     if (++k1 >= bp1->nslots) k1 = 0;
                      used1--;
                      }
 
                   if (used1>0) {
                       struct b_realarray *ap;
                       d = bp1->lslots[k1];
-                      ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                      if (ap->title!=T_Realarray){
-                        printf("REDRAW_MULTMATRIX: NOT a real Array!!..\n");
-                        return Failed;
-                      }
+                      if (entryarray(&d, &ap) != Succeeded)
+                         goto free_v_and_error;
 #if HAVE_LIBGL
+                      if (BlkD(d, List)->size != 16) {
+                         SetErrVal(205, d);
+                         goto free_v_and_error;
+                         }
                       u3d_multmatrix(ap->a);
 #endif                                  /* HAVE_LIBGL */
                      } /*used1>0 */
@@ -1457,18 +1539,15 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   k1 = bp1->first;
                   }
                else {
-                  if (k1++>=bp1->nslots) k1=0;
+                  if (++k1 >= bp1->nslots) k1 = 0;
                   used1--;
                   }
 
                if (used1>0) {
                  struct b_realarray *ap;
                  d = bp1->lslots[k1];
-                 ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                 if (ap->title!=T_Realarray){
-                   printf("REDRAW_POLYGON: NOT a real Array!!..\n");
-                   return Failed;
-                 }
+                 if (entryarray(&d, &ap) != Succeeded)
+                    goto free_v_and_error;
                  /* call drawpoly with meshmode to get something polygonish */
                  drawpoly(w, ap->a, BlkD(d, List)->size,
                           wc->overlay ? U3D_LINE_LOOP : wc->meshmode, wc->dim);
@@ -1481,18 +1560,15 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   k1 = bp1->first;
                   }
                else {
-                  if (k1++>=bp1->nslots) k1=0;
+                  if (++k1 >= bp1->nslots) k1 = 0;
                   used1--;
                   }
 
                if (used1>0) {
                  struct b_realarray *ap;
                  d = bp1->lslots[k1];
-                 ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                 if (ap->title!=T_Realarray){
-                   printf("REDRAW_FILLPOLYGON: NOT a real Array!!..\n");
-                   return Failed;
-                 }
+                 if (entryarray(&d, &ap) != Succeeded)
+                    goto free_v_and_error;
                  /* call drawpoly with meshmode to get something polygonish */
                  drawpoly(w, ap->a, BlkD(d, List)->size,
                           wc->overlay ? U3D_POLYGON : wc->meshmode, wc->dim);
@@ -1505,18 +1581,15 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   k1 = bp1->first;
                   }
                else {
-                  if (k1++>=bp1->nslots) k1=0;
+                  if (++k1 >= bp1->nslots) k1 = 0;
                   used1--;
                }
 
                if (used1>0) {
                  struct b_realarray *ap;
                  d = bp1->lslots[k1];
-                 ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                 if (ap->title!=T_Realarray){
-                   printf("REDRAW_SEGMENT: NOT a real Array!!..\n");
-                   return Failed;
-                 }
+                 if (entryarray(&d, &ap) != Succeeded)
+                    goto free_v_and_error;
                  /* call drawpoly with GL_LINES to get segments */
                  drawpoly(w, ap->a, BlkD(d, List)->size , GL_LINES, wc->dim);
                } /*used1>0 */
@@ -1528,18 +1601,15 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   k1 = bp1->first;
                   }
                else {
-                  if (k1++>=bp1->nslots) k1=0;
+                  if (++k1 >= bp1->nslots) k1 = 0;
                   used1--;
                   }
 
                if (used1>0) {
                  struct b_realarray *ap;
                  d = bp1->lslots[k1];
-                 ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                 if (ap->title!=T_Realarray){
-                   printf("REDRAW_LINE: NOT a real Array!!..\n");
-                   return Failed;
-                 }
+                 if (entryarray(&d, &ap) != Succeeded)
+                    goto free_v_and_error;
                  /* call drawpoly with GL_LINE_STRIP to get lines */
                  drawpoly(w, ap->a, BlkD(d, List)->size , GL_LINE_STRIP, wc->dim);
                } /*used1>0 */
@@ -1551,38 +1621,38 @@ static int walkfunctionlist(wbp w, long from, long n, int depth)
                   k1 = bp1->first;
                   }
                else {
-                  if (k1++>=bp1->nslots) k1=0;
+                  if (++k1 >= bp1->nslots) k1 = 0;
                   used1--;
                   }
                if (used1>0) {
                  struct b_realarray *ap;
                  d = bp1->lslots[k1];
-                 ap = (struct b_realarray *) BlkD(d, List)->listhead;
-                 if (ap->title!=T_Realarray){
-                   printf("REDRAW_POINT: NOT a real Array!!..\n");
-                   return Failed;
-                 }
+                 if (entryarray(&d, &ap) != Succeeded)
+                    goto free_v_and_error;
                  /* call drawpoly with GL_POINTS to get points */
                  drawpoly(w, ap->a, BlkD(d, List)->size , GL_POINTS, wc->dim);
                } /*used1>0 */
             break;
          default:
-            fprintf(stderr,"invalid displaylist entry '%s'\n",
-               (is:string(fname) ? StrLoc(fname) : "(corrupted)"));
-               goto free_v_and_fail;
+            goto bad_entry;
          } /* switch tmp */
          } /* else if is:list  */
-      else {
-         return Failed;
-         }
+      else
+         goto bad_entry;
       }
 
    if (v!=v2) free(v);
    return Succeeded;
 
+bad_entry:                              /* a program changed it */
+   SetErrVal(205, flist);
 free_v_and_error:
    if (v != v2) free(v);
    return RunError;
+
+free_v_and_fail:
+   if (v != v2) free(v);
+   return Failed;
 }
 
 /*
@@ -2203,7 +2273,7 @@ static int getcolor4(wbp w, dptr d, float *c, int n)
    if (!cnv:C_string(*d, s))
       ReturnErrVal(103, *d, RunError);
    if (parsecolor(w, s, &r, &g, &b, &a) == Failed)
-      ReturnErrVal(205, *d, RunError);
+      ReturnErrVal(205, *d, Failed);
    glcolor(w, r, g, b, a, gc);
    for (i = 0; i < n; i++)
       c[i] = gc[i];
@@ -2219,10 +2289,47 @@ static int getcolor3d(wbp w, dptr d, float *c)
 /*
  * istexture(d) - whether d is a record that Texture() made.
  */
-static int istexture(dptr d)
+int istexture(dptr d)
 {
    return is:record(*d) && !is:null(gl_texture) &&
           BlkD(*d, Record)->recdesc == BlkLoc(gl_texture);
+}
+
+/*
+ * texbinding(d, wp, hp) - the window binding and the texture handle of the
+ * Texture() record d, for drawing on the texture.  Returns RunError if d
+ * is no such record, and Failed if its binding or its window is gone or
+ * the handle names no texture.
+ */
+int texbinding(dptr d, wbp *wp, int *hp)
+{
+   struct b_record *rp;
+   struct b_file *fp;
+   wbp w, wb;
+   C_integer h;
+
+   if (!istexture(d))
+      return RunError;
+   rp = BlkD(*d, Record);
+   if (!is:file(rp->fields[3]) || !is:integer(rp->fields[2]))
+      return RunError;
+   fp = BlkD(rp->fields[3], File);
+   if ((fp->status & Fs_Window) == 0)
+      return RunError;
+   if ((fp->status & (Fs_Read|Fs_Write)) == 0)
+      return Failed;
+   w = fp->fd.wb;
+   /* a record of Texture(w, s) has a file of its own for w's binding */
+   for (wb = wbndngs; wb != NULL && wb != w; wb = wb->next)
+      ;
+   if (wb == NULL || ISCLOSED(w) || !w->context->is_3D)
+      return Failed;
+   h = IntVal(rp->fields[2]);
+   if (h < 0 || h >= w->context->display->ntextures)
+      return Failed;
+   *wp = w;
+   *hp = (int)h;
+   return Succeeded;
 }
 
 /*
@@ -2260,7 +2367,7 @@ static int texturearg(wbp w, dptr d, unsigned int *name)
  * isshader(d) - whether a look or a kind of effect is the source of a
  * shader, rather than a name.
  */
-int isshader(dptr d)
+static int isshader(dptr d)
 {
    return is:string(*d) && StrLen(*d) > 0 &&
           memchr(StrLoc(*d), '{', StrLen(*d)) != NULL;
@@ -2516,8 +2623,9 @@ int fillsettings(struct b_record *rp, int effect)
 /*
  * setlook(w, rp) - draw what follows with the look of a Shading() record:
  * one of the built-in looks, or a shader.  Null fields take their
- * defaults.  Returns RunError, with the error noted, if a field is not
- * valid.
+ * defaults.  Returns Failed if there is no such color or a number is out
+ * of range, and RunError if a field is not valid in another way; both with
+ * the error noted, which is raised if it happens at a redraw.
  */
 int setlook(wbp w, struct b_record *rp)
 {
@@ -2528,7 +2636,7 @@ int setlook(wbp w, struct b_record *rp)
    struct u3d_use *use;
    float c[3] = {1.0, 1.0, 1.0};
    double a;
-   int l;
+   int l, rc;
 
    d = r->fields[2];
    if (isshader(&d)) {
@@ -2563,11 +2671,11 @@ int setlook(wbp w, struct b_record *rp)
    else if (!cnv:C_double(d, a))
       ReturnErrVal(102, d, RunError);
    if ((l == U3D_LOOKTOON && a < 2.0) || (l != U3D_LOOKSHADER && a < 0.0))
-      ReturnErrVal(205, d, RunError);   /* toon needs two bands or more */
+      ReturnErrVal(205, d, Failed);     /* toon needs two bands or more */
 
    d = r->fields[4];
-   if (!is:null(d) && getcolor3d(w, &d, c) != Succeeded)
-      return RunError;
+   if (!is:null(d) && (rc = getcolor3d(w, &d, c)) != Succeeded)
+      return rc;
 
    wc->look = l;
    wc->lookamount = a;
@@ -2579,8 +2687,7 @@ int setlook(wbp w, struct b_record *rp)
 /*
  * setfog(w, rp) - draw what follows in fog, as a Fog() record says: things
  * fade into its color from distance near to distance far from the eye.  A
- * null color turns fog off.  Returns RunError, with the error noted, if a
- * field is not valid.
+ * null color turns fog off.  Returns Failed or RunError as setlook() does.
  */
 int setfog(wbp w, struct b_record *rp)
 {
@@ -2589,13 +2696,14 @@ int setfog(wbp w, struct b_record *rp)
    tended struct descrip d;
    float c[3];
    double s = 0.0, e = 100.0;
+   int rc;
 
    d = r->fields[2];
    if (is:null(d))
       wc->fog = 0;
    else {
-      if (getcolor3d(w, &d, c) != Succeeded)
-         return RunError;
+      if ((rc = getcolor3d(w, &d, c)) != Succeeded)
+         return rc;
       d = r->fields[3];
       if (!is:null(d) && !cnv:C_double(d, s))
          ReturnErrVal(102, d, RunError);
@@ -2603,7 +2711,7 @@ int setfog(wbp w, struct b_record *rp)
       if (!is:null(d) && !cnv:C_double(d, e))
          ReturnErrVal(102, d, RunError);
       if (e <= s)                       /* far must be beyond near */
-         ReturnErrVal(205, d, RunError);
+         ReturnErrVal(205, d, Failed);
       wc->fog = 1;
       memcpy(wc->fogcolor, c, sizeof(c));
       wc->fogstart = s;
@@ -2634,7 +2742,7 @@ static struct {
 /*
  * pfield(d, x, lo) - a field that is null, or a number that is at least
  * lo, which goes in x.  Returns RunError, with the error noted, for
- * anything else: 102 if it is not a number and 205 if it is less than lo.
+ * what is not a number, 102, and Failed for one less than lo, 205.
  */
 static int pfield(dptr d, double *x, double lo)
 {
@@ -2645,7 +2753,7 @@ static int pfield(dptr d, double *x, double lo)
    if (!cnv:C_double(*d, *x))
       ReturnErrVal(102, *d, RunError);
    if (*x < lo)
-      ReturnErrVal(205, *d, RunError);
+      ReturnErrVal(205, *d, Failed);
    return Succeeded;
 }
 
@@ -3129,7 +3237,7 @@ static struct {
 /*
  * applyeffect(w, rp) - add the effect of an Effect() record to the frame
  * being drawn.  A null kind takes away the effects before it.  Returns
- * RunError, with the error noted, if a field is not valid.
+ * Failed or RunError as setlook() does.
  */
 int applyeffect(wbp w, struct b_record *rp)
 {
@@ -3137,7 +3245,7 @@ int applyeffect(wbp w, struct b_record *rp)
    tended struct descrip d;
    tended char *s;
    struct u3d_effectparams fx;
-   int k;
+   int k, rc;
 
    d = r->fields[2];
    if (is:null(d)) {
@@ -3154,8 +3262,8 @@ int applyeffect(wbp w, struct b_record *rp)
       if (!is:null(r->fields[3]) && !cnv:C_double(r->fields[3], fx.amount))
          ReturnErrVal(102, r->fields[3], RunError);
       d = r->fields[4];
-      if (!is:null(d) && getcolor3d(w, &d, fx.color) != Succeeded)
-         return RunError;
+      if (!is:null(d) && (rc = getcolor3d(w, &d, fx.color)) != Succeeded)
+         return rc;
       u3d_effect(&fx);
       return Succeeded;
       }
@@ -3171,11 +3279,11 @@ int applyeffect(wbp w, struct b_record *rp)
    fx.kind = k;
    fx.amount = u3d_effects[k].amount;
    memcpy(fx.color, u3d_effects[k].color, sizeof(fx.color));
-   if (pfield(&r->fields[3], &fx.amount, 0.0) != Succeeded)
-      return RunError;
+   if ((rc = pfield(&r->fields[3], &fx.amount, 0.0)) != Succeeded)
+      return rc;
    d = r->fields[4];
-   if (!is:null(d) && getcolor3d(w, &d, fx.color) != Succeeded)
-      return RunError;
+   if (!is:null(d) && (rc = getcolor3d(w, &d, fx.color)) != Succeeded)
+      return rc;
    u3d_effect(&fx);
    return Succeeded;
 }
@@ -3184,8 +3292,7 @@ int applyeffect(wbp w, struct b_record *rp)
  * applyshadows(w, rp) - cast shadows as a Shadows() record says, from
  * here on in the redraw.  Null fields take the defaults.  The light is a
  * light number or a list of up to U3D_MAXSHADOWS of them; one given
- * twice counts once.  Returns RunError, with the error noted, if a field
- * is not valid.
+ * twice counts once.  Returns Failed or RunError as setlook() does.
  */
 int applyshadows(wbp w, struct b_record *rp)
 {
@@ -3194,27 +3301,27 @@ int applyshadows(wbp w, struct b_record *rp)
    struct u3d_shadowparams sh;
    C_integer n;
    word i, size = 1;
-   int k;
+   int k, rc;
 
    memset(&sh, 0, sizeof(sh));
    sh.amount = 0.7;
-   if (pfield(&r->fields[2], &sh.amount, 0.0) != Succeeded)
-      return RunError;
+   if ((rc = pfield(&r->fields[2], &sh.amount, 0.0)) != Succeeded)
+      return rc;
    if (sh.amount > 1.0)
-      ReturnErrVal(205, r->fields[2], RunError);
+      ReturnErrVal(205, r->fields[2], Failed);
    d = r->fields[3];
    if (!is:null(d)) {
       if (!cnv:C_double(d, sh.size))
          ReturnErrVal(102, d, RunError);
       if (sh.size <= 0.0)
-         ReturnErrVal(205, d, RunError);
+         ReturnErrVal(205, d, Failed);
       }
    d = r->fields[4];
    if (!is:null(d)) {
       if (is:list(d)) {
          size = BlkD(d, List)->size;
          if (size < 1 || size > U3D_MAXSHADOWS)
-            ReturnErrVal(205, d, RunError);
+            ReturnErrVal(205, d, Failed);
          }
       for (i = 0; i < size; i++) {
          if (is:list(d))
@@ -3224,7 +3331,7 @@ int applyshadows(wbp w, struct b_record *rp)
          if (!cnv:C_integer(e, n))
             ReturnErrVal(101, e, RunError);
          if (n < 0 || n > 7)
-            ReturnErrVal(205, e, RunError);
+            ReturnErrVal(205, e, Failed);
          for (k = 0; k < sh.nlights && sh.light[k] != n; k++)
             ;
          if (k == sh.nlights)
@@ -3240,15 +3347,14 @@ int applyshadows(wbp w, struct b_record *rp)
  * drawn: a panorama texture if the texture field holds the record of a
  * Texture() or a texture handle, or else colors from top through horizon
  * to bottom.  A null horizon is the top color paled, and a null bottom
- * the horizon.  Returns RunError, with the error noted, if a field is
- * not valid.
+ * the horizon.  Returns Failed or RunError as setlook() does.
  */
 int drawskybox(wbp w, struct b_record *rp)
 {
    tended struct b_record *r = rp;
    tended struct descrip d;
    struct u3d_skyparams sky;
-   int i;
+   int i, rc;
 
    memset(&sky, 0, sizeof(sky));
    d = r->fields[5];
@@ -3258,17 +3364,17 @@ int drawskybox(wbp w, struct b_record *rp)
       }
    else {
       d = r->fields[2];
-      if (getcolor3d(w, &d, sky.top) != Succeeded)
-         return RunError;
+      if ((rc = getcolor3d(w, &d, sky.top)) != Succeeded)
+         return rc;
       for (i = 0; i < 3; i++)
          sky.horizon[i] = sky.top[i] + 0.6 * (1.0 - sky.top[i]);
       d = r->fields[3];
-      if (!is:null(d) && getcolor3d(w, &d, sky.horizon) != Succeeded)
-         return RunError;
+      if (!is:null(d) && (rc = getcolor3d(w, &d, sky.horizon)) != Succeeded)
+         return rc;
       memcpy(sky.bottom, sky.horizon, sizeof(sky.bottom));
       d = r->fields[4];
-      if (!is:null(d) && getcolor3d(w, &d, sky.bottom) != Succeeded)
-         return RunError;
+      if (!is:null(d) && (rc = getcolor3d(w, &d, sky.bottom)) != Succeeded)
+         return rc;
       }
    u3d_skybox(&sky);
    return Succeeded;
@@ -3279,9 +3385,8 @@ int drawskybox(wbp w, struct b_record *rp)
  * record of a Texture(), or not a color but the name of an image file,
  * that is the panorama; the record, or the handle of the texture made
  * from the file, goes into the texture field and top becomes null.  Then
- * the sky is drawn.  Fails if the image cannot be read or a color is not
- * valid.  A texture field that is not valid is a run-time error: RunError
- * is returned with the error noted.
+ * the sky is drawn.  Returns Failed if the image cannot be read or there
+ * is no such color, and RunError as drawskybox() does.
  */
 int setskybox(wbp w, struct b_record *rp)
 {
@@ -3295,13 +3400,13 @@ int setskybox(wbp w, struct b_record *rp)
    d = r->fields[2];
    if (is:record(d)) {
       if (!istexture(&d))
-         return Failed;
+         ReturnErrVal(103, d, RunError);
       r->fields[5] = d;
       r->fields[2] = nulldesc;
       }
    else if (!is:null(d) && getcolor3d(w, &d, c) != Succeeded) {
       if (!cnv:C_string(d, s))
-         return Failed;
+         ReturnErrVal(103, d, RunError);
       saved = wc->curtexture;
       n = wc->display->ntextures;
       if (lookup_texture_byname(w, s, strlen(s), 1, -1) == Failed)
@@ -3314,9 +3419,7 @@ int setskybox(wbp w, struct b_record *rp)
       else                              /* -1: there was none */
          bindtexname(0);
       }
-   if (drawskybox(w, r) != Succeeded)
-      return is:null(r->fields[5]) ? Failed : RunError;
-   return Succeeded;
+   return drawskybox(w, r);
 }
 
 /*
@@ -3561,6 +3664,18 @@ int fileimage(wbp w, char* filename)
 
 
 /*
+ * teximage(width, height, bytes) - room for an image with that many bytes a
+ * pixel, or NULL if there is none.  Pixels are counted with an int.
+ */
+static GLubyte *teximage(int width, int height, int bytes)
+{
+   if (width <= 0 || height <= 0 ||
+       (double)width * height * bytes > 0x7fffffff)
+      return NULL;
+   return (GLubyte *)malloc((size_t)width * height * bytes);
+}
+
+/*
  * converts the icon representation of an image into
  * a format accepted by opengl.  Transparent pixels have the background
  * color and alpha 0.
@@ -3571,7 +3686,7 @@ int textureimg(wbp w, int width, int height,
    wcp wc = w->context;
    int c, v, i;
    unsigned int ix = 0, iy = height -1;
-   GLubyte *tex = (GLubyte *)malloc((size_t)height * width * 4 + 1);
+   GLubyte *tex = teximage(width, height, 4);
    GLubyte *alpha;
    if (tex == NULL)
       return Failed;
@@ -3644,7 +3759,7 @@ int bltex(wbp w, int width, int height, int ch, char *s, word len)
    wcp wc = w->context;
    unsigned int m, msk1, c, ix, iy;
    int r, b, g, i, l;
-   GLubyte *tex = (GLubyte *)malloc((size_t)height * width * 4);
+   GLubyte *tex = teximage(width, height, 4);
    GLubyte *alpha;
    if (tex == NULL)
       return Failed;
@@ -3903,6 +4018,7 @@ int lookup_texture_byname(wbp w, char *name, int len, int ttype, int curtex)
          case 1: /* file */
             if ((StrLen(wt->d) == len) && strncmp(StrLoc(wt->d),name,len)==0) {
                wc->curtexture = i;
+               bindtexname(wt->texName);
                return i;
                }
             break;
@@ -3943,7 +4059,9 @@ int lookup_texture_byname(wbp w, char *name, int len, int ttype, int curtex)
       }
 
    if (i == Succeeded){
-      wd->ntextures++;
+      /* one that was replaced keeps its place */
+      if (wc->curtexture == wd->ntextures)
+         wd->ntextures++;
       return Succeeded;
       }
    else{
@@ -3963,8 +4081,7 @@ int texture_24img(wbp w, struct imgdata im)
    word l;
    int i, j;
    unsigned char *t;
-   GLubyte *tex = (GLubyte *)malloc((size_t)height * width *
-                                    (rgba ? 4 : 3));
+   GLubyte *tex = teximage(width, height, rgba ? 4 : 3);
    if (tex == NULL)
       return Failed;
    makecurrent(w);
@@ -4522,7 +4639,6 @@ int setselectionmode(wbp w, char* s)
 {
    tended struct descrip f;
    tended struct descrip mode;
-   wcp wc = w->context;
 
    makecurrent(w);
    /* create a list to store function information */
@@ -4573,13 +4689,38 @@ int setselectionmode(wbp w, char* s)
 #define MKCURRENT3D(w3d) makecurrent(w3d);
 #endif                                  /* MSWindows */
 
+/*
+ * texowner(wd, texhand) - a binding of a 3D window whose OpenGL context
+ * takes the new image of texture texhand of display wd: the binding the
+ * texture was made through while it is there and its window is open, or
+ * else another 3D window of the display.  NULL if there is none.
+ */
+static wbp texowner(wdp wd, int texhand)
+{
+   wbp owner = wd->stex[texhand].w, wb, other = NULL;
+
+   for (wb = wbndngs; wb != NULL; wb = wb->next) {
+      if (wb->window == NULL || wb->context == NULL ||
+          wb->context->display != wd || ISCLOSED(wb) ||
+          wb->window->u3d == NULL)
+         continue;
+      if (wb == owner)
+         return wb;
+      if (other == NULL)
+         other = wb;
+      }
+   return other;
+}
+
 #define TEXUPDATE(win, wc, texhand, tex, wd, ht) \
       if (win->window->buffermode) { \
+         wbp owner = texowner(wc->display, texhand); \
          wc->curtexture = texhand; \
-         MKCURRENT3D(wc->display->stex[texhand].w); \
-         bindtexname(wc->display->stex[texhand].texName); \
-         texture1(wd, ht, tex, wc->display->stex[texhand].alpha, \
-            wc->display->stex[texhand].w->context->texmode); }
+         if (owner != NULL) { \
+            MKCURRENT3D(owner); \
+            bindtexname(wc->display->stex[texhand].texName); \
+            texture1(wd, ht, tex, wc->display->stex[texhand].alpha, \
+               owner->context->texmode); } }
 
 
 int TexDrawLine(wbp w, int texhandle, int x1, int y1, int x2, int y2)
@@ -5233,7 +5374,7 @@ int texwindow2D(wbp w, wbp w2d)
 int texwindow3D(wbp w1, wbp w2)
 {
    wsp ws = w2->window;
-   wcp wc = w2->context, w1c = w1->context;
+   wcp w1c = w1->context;
    int width = ws->width;
    int height = ws->height;
    int i;
@@ -5348,7 +5489,7 @@ void swapbuffers(wbp w, int flush)
  */
 void erasetocolor(int r,int g,int b)
 {
-   glClearColor(r/(GLfloat)256, g/(GLfloat)256, b/(GLfloat)256, 0.0);
+   glClearColor(r/(GLfloat)255, g/(GLfloat)255, b/(GLfloat)255, 0.0);
    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
@@ -5368,7 +5509,6 @@ void bindtexture(wbp w, int texturehandle)
 #ifndef SDLGraphics                     /* SDL: in rsdlwin.ri */
 int create3Dcontext(wbp w)
 {
-   wcp wc = w->context;
    wdp wd = w->window->display;
 #ifdef MSWindows
    HDC hdc = GetDC(w->window->iconwin);

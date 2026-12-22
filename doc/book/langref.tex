@@ -4394,6 +4394,7 @@ animation.
 that is returned set the rate, the life, the size, the speed, the direction and
 the color of the particles; those that are null have the values of the kind.
 The particles move whenever the window is redrawn.
+An unknown kind or a value of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{DrawPoint}
@@ -4519,6 +4520,8 @@ clears the contents of the entire window.
 source of an OpenGL shader, whose settings are in table \texttt{T}. Several
 effects are applied in order; \texttt{Effect(w)} takes them away. The display
 list element is returned.
+An unknown color or a negative strength makes the call fail; an unknown kind
+or a value of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Event}
@@ -4607,6 +4610,8 @@ refresh purposes.
 \texttt{w} into \texttt{color}, from distance \texttt{r1}, where it begins, to
 \texttt{r2}, where nothing else is seen. \texttt{Fog(w)} turns fog off. The
 display list element is returned.
+An unknown color, or an \texttt{r2} that is not beyond \texttt{r1}, makes the
+call fail; a value of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Font}
@@ -4931,6 +4936,8 @@ with the look \texttt{s}: \texttt{"default"}, \texttt{"flat"},
 be the source of an OpenGL shader, whose settings are in table \texttt{T}. A
 shader that does not compile is run-time error 205, with the message of the
 compiler in \texttt{\&errortext}. The display list element is returned.
+An unknown color or a strength out of range makes the call fail; an unknown
+look or a value of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Shadows}
@@ -4942,6 +4949,8 @@ compiler in \texttt{\&errortext}. The display list element is returned.
 default the first that can, cast shadows as dark as \texttt{r1} says, from 0 to
 1. With \texttt{r2} only what is within that distance of the point where the
 eye looks casts them. \texttt{i} can be a list of up to four lights. The display list element is returned.
+A number out of range makes the call fail; a value of the wrong type is a
+run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Skybox}
@@ -4954,6 +4963,8 @@ eye looks casts them. \texttt{i} can be a list of up to four lights. The display
 \texttt{s3} below. With one argument that is the name of an image file or a
 record of \texttt{Texture()}, the picture is drawn all around the scene. The
 display list element is returned.
+An unknown color or an image that cannot be read makes the call fail; a value
+of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Texcoord}

@@ -382,14 +382,12 @@ function{1} Eye(argv[argc])
     abstract{ return record }
     body {
       wbp w;
-      wcp wc;
       int warg = 0, i=0, len;
       double x;
       char abuf[128];
 
       OptWindow(w);
       EnsureWindow3D(w);
-      wc = w->context;
 
       while (warg+i < argc && i < 9) {
          if (!is:null(argv[warg+i]))
@@ -867,17 +865,19 @@ function{1} Texture(argv[argc])
        */
       if (argc - warg > 1) {
          if (is:record(argv[warg+1])) {
-            if (!cnv:C_string(BlkD(argv[warg],Record)->fields[0], tmp))
-               runerr(103, argv[warg]);
-            if (strcmp(tmp, "Texture")) runerr(103, argv[warg]);
+            if (!istexture(&argv[warg+1]) ||
+                !is:integer(BlkD(argv[warg+1],Record)->fields[2]))
+               runerr(103, argv[warg+1]);
             /* Pull out the texture handle */
-            theTexture = IntVal(BlkLoc(argv[warg])->Record.fields[2]);
+            theTexture = IntVal(BlkLoc(argv[warg+1])->Record.fields[2]);
+            if ((theTexture<0) || (theTexture>=wc->display->ntextures)) fail;
             }
-         else if (!cnv:C_integer(argv[warg + 1], theTexture)) {
-            runerr(101, argv[warg+1]);
+         else {
+            if (!cnv:C_integer(argv[warg + 1], theTexture))
+               runerr(101, argv[warg+1]);
+            if ((theTexture<0) || (theTexture>=wc->display->ntextures)) fail;
+            theTexture++; /* should be check, probably no need for ++ */
             }
-         if ((theTexture<0) || (theTexture>=wc->display->ntextures)) fail;
-         theTexture++; /* should be check, probably no need for ++ */
 
          wc->curtexture = theTexture;
          }
@@ -892,17 +892,17 @@ function{1} Texture(argv[argc])
       else if (is:record(argv[warg])) {
          C_integer texhandle;
 
-         if (!cnv:C_string(BlkD(argv[warg],Record)->fields[0], tmp))
+         if (!istexture(&argv[warg]) ||
+             !is:integer(BlkD(argv[warg],Record)->fields[2]) ||
+             !is:file(BlkD(argv[warg],Record)->fields[3]))
             runerr(103, argv[warg]);
 
-         if (strcmp(tmp, "Texture")) runerr(103, argv[warg]);
-
-         w2 = BlkD(BlkLoc(argv[warg])->Record.fields[3],File)->fd.wb;
          rp->fields[3] = BlkLoc(argv[warg])->Record.fields[3];
-         wc = w2->context;
 
          /* Pull out the texture handle */
          texhandle = IntVal(BlkLoc(argv[warg])->Record.fields[2]);
+         if (texhandle < 0 || texhandle >= wc->display->ntextures)
+            fail;
          rp->fields[2] = BlkLoc(argv[warg])->Record.fields[2];
          bindtexture(w, texhandle);
          dlist_put(w, &f);
@@ -1014,6 +1014,8 @@ function{1} Texcoord(argv[argc])
             }
          }
 
+      if (num % 2 != 0)                 /* two for each vertex */
+         runerr(154);
       mode = zerodesc;
       c_put(&f, &mode);
       wc->autogen = 0;
@@ -1027,10 +1029,6 @@ function{1} Texcoord(argv[argc])
       wc->numtexcoords = num;
       c_put(&f, &d);
 
-      /* there must be an even number of arguments */
-      if (num % 2  != 0) {
-         runerr(154);
-         }
       dlist_put(w, &f);
       return f;
       }
@@ -1094,7 +1092,7 @@ end
 
 "Colors(w, c1, c2, ...) - color the vertices of the polygons, lines and points drawn from now on, or give the colors in a list; Colors(w) turns them off"
 
-function{1} Colors(argv[argc])
+function{0,1} Colors(argv[argc])
    abstract {
       return new list(string ++ integer ++ new list(real))
       }
@@ -1216,7 +1214,6 @@ function{1} WSection(argv[argc])
   abstract{ return file ++ integer}
   body {
       wbp w;
-      wcp wc;
       int warg = 0, nfields, draw_code;
       tended struct descrip f;
       tended struct b_record *rp;
@@ -1230,12 +1227,9 @@ function{1} WSection(argv[argc])
 
       OptWindow(w);
       EnsureWindow3D(w);
-      wc = w->context;
 
       if (argc-warg==0) {       /* section ends */
-         if (!section_length(w))
-            syserr("failed to find the section length");
-         dlist_section(w, NULL);
+         dlist_section(w, section_length(w));
          section_depth--;
          if (!(w->window->selectionenabled))
             return C_integer 1;   /* selection is off. no record need to be added */
@@ -1318,7 +1312,7 @@ function{1} WSection(argv[argc])
       else
         rp->fields[5]=zerodesc;
 
-      dlist_section(w, &f);
+      dlist_put(w, &f);
       return f;
   }
 end
@@ -1338,7 +1332,7 @@ end
  */
 "Shading(w, look, amount, color, params) - draw what follows with a look or a shader"
 
-function{1} Shading(argv[argc])
+function{0,1} Shading(argv[argc])
    abstract{
       store[type(argv).tbl_key] = string
       store[type(argv).tbl_val] = real ++ integer ++ list ++ null
@@ -1371,10 +1365,9 @@ function{1} Shading(argv[argc])
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
       makecurrent(w);
-      if (setlook(w, rp) != Succeeded) {
-         if (isshader(&rp->fields[2]) || !is:null(rp->fields[5]))
-            runerr(0);
-         fail;
+      switch (setlook(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
          }
       if (fillsettings(rp, 0) != Succeeded)
          runerr(0);
@@ -1392,7 +1385,7 @@ end
  */
 "Fog(w, color, near, far) - draw what follows in fog"
 
-function{1} Fog(argv[argc])
+function{0,1} Fog(argv[argc])
    abstract{ return record }
    body {
       wbp w;
@@ -1421,8 +1414,10 @@ function{1} Fog(argv[argc])
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
       makecurrent(w);
-      if (setfog(w, rp) != Succeeded)
-         fail;
+      switch (setfog(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
       dlist_put(w, &f);
       return f;
       }
@@ -1625,7 +1620,7 @@ end
  */
 "DrawParticles(w, x, y, z, kind) - draw an emitter of particles"
 
-function{1} DrawParticles(argv[argc])
+function{0,1} DrawParticles(argv[argc])
    abstract{ return record }
    body {
       wbp w;
@@ -1662,10 +1657,12 @@ function{1} DrawParticles(argv[argc])
       for (i = 6; i < nfields; i++)
          rp->fields[i] = nulldesc;
 
-      /* a bad field fails here rather than at every redraw */
+      /* a bad field is found here rather than at every redraw */
       makecurrent(w);
-      if (drawparticles(w, rp) != Succeeded)
-         fail;
+      switch (drawparticles(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
       dlist_put(w, &f);
       if (w->window->buffermode)
          showdraw3d(w);
@@ -1686,7 +1683,7 @@ end
  */
 "Effect(w, kind, amount, color, params) - add a pass over the whole frame"
 
-function{1} Effect(argv[argc])
+function{0,1} Effect(argv[argc])
    abstract{
       store[type(argv).tbl_key] = string
       store[type(argv).tbl_val] = real ++ integer ++ list ++ null
@@ -1718,12 +1715,11 @@ function{1} Effect(argv[argc])
       for (i = 0; i < 4; i++)
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
-      /* a bad field fails here rather than at every redraw */
+      /* a bad field is found here rather than at every redraw */
       makecurrent(w);
-      if (applyeffect(w, rp) != Succeeded) {
-         if (isshader(&rp->fields[2]) || !is:null(rp->fields[5]))
-            runerr(0);
-         fail;
+      switch (applyeffect(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
          }
       if (fillsettings(rp, 1) != Succeeded)
          runerr(0);
@@ -1749,11 +1745,10 @@ end
  */
 "Skybox(w, top, horizon, bottom) - draw a sky behind the scene"
 
-function{1} Skybox(argv[argc])
+function{0,1} Skybox(argv[argc])
    abstract{ return record }
    body {
       wbp w;
-      wcp wc;
       int warg = 0, i, nfields, draw_code;
       tended struct b_record *rp;
       tended struct descrip f;
@@ -1761,7 +1756,6 @@ function{1} Skybox(argv[argc])
 
       OptWindow(w);
       EnsureWindow3D(w);
-      wc = w->context;
       if (argc - warg < 1) runerr(103);
 
       if (!constr)
@@ -1781,7 +1775,7 @@ function{1} Skybox(argv[argc])
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
       rp->fields[5] = nulldesc;
 
-      /* a bad field fails here rather than at every redraw */
+      /* a bad field is found here rather than at every redraw */
       makecurrent(w);
       switch (setskybox(w, rp)) {
          case Failed:   fail;
@@ -1806,7 +1800,7 @@ end
  */
 "Shadows(w, amount, size, light) - cast shadows from lights"
 
-function{1} Shadows(argv[argc])
+function{0,1} Shadows(argv[argc])
    abstract{ return record }
    body {
       wbp w;
@@ -1834,10 +1828,12 @@ function{1} Shadows(argv[argc])
       for (i = 0; i < 3; i++)
          rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
 
-      /* a bad field fails here rather than at every redraw */
+      /* a bad field is found here rather than at every redraw */
       makecurrent(w);
-      if (applyshadows(w, rp) != Succeeded)
-         fail;
+      switch (applyshadows(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
       dlist_put(w, &f);
       /* the whole frame changes, so it is drawn again */
       if (w->window->buffermode) {

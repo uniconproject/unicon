@@ -1,15 +1,19 @@
 #
 # Corner cases of the 3D functions, checked by the pixels they draw: a
 # matrix left pushed, deep matrix stacks, a light given to open() or to
-# Clone(), long lists of texture coordinates, lists of small numbers, .x
-# models with an empty mesh, opposite rotation keys, frames without end or
-# numbers that are not finite, and a model loaded while the heap is
-# collected.
+# Clone(), long lists of texture coordinates, records given to Texture(),
+# a picture given to it again, a texture whose binding is gone, a display
+# list record that is too short, or has such a record in it, lists of small numbers, .x models with an
+# empty mesh, opposite rotation keys, frames without end or numbers that
+# are not finite, and a model loaded while the heap is collected.
 #
 global files
+record other(name, code)
+record single(name)
+record empty()
 
 procedure main()
-   local w, w2, canvas, a, b, i, r, s, l, f
+   local w, w2, canvas, a, b, i, r, s, l, f, x
 
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
@@ -64,6 +68,115 @@ procedure main()
    every find(",", s) do i +:= 1
    write("texture coordinates: ", i + 1)
    WAttrib(w, "texcoord=auto")
+
+   # Texture() replaces the texture of a record of its own, and takes no
+   # other record
+   r := Texture(w, "1,c1,7")
+   Texture(w, "1,c1,3")
+   s := Texture(w, "1,c1,2", r)
+   result("texture replaced", create s.texture_handle = r.texture_handle)
+   # which makes no new one
+   every 1 to 100 do s := Texture(w, "1,c1,2", r)
+   result("no texture more", create
+          Texture(w, "1,c1,4").texture_handle = r.texture_handle + 2)
+   result("not a texture", create (&error := 2) &
+          not Texture(w, other("Texture")) & &errornumber = 103 &
+          not Texture(w, "1,c1,2", other("Texture")) & &errornumber = 103)
+   &error := 0
+
+   # a picture that is read already is current again after Texture(), also
+   # in a section of a window that has a clone
+   f := (getenv("TEST_SRCDIR") || "/" | "") || "unicon.gif"
+   every l := [f] | [f, "1,c1,3", f] do {
+      w2 := open("again", "gl", "size=160,120", "bg=black", "buffer=on",
+                 canvas) | stop("no 3D window: ", &errortext)
+      WAttrib(w2, "texmode=on")
+      Clone(w2, "overlay=on")
+      every Texture(w2, !l) do DrawCube(w2, 0, 0, -50, 1)
+      WSection(w2, "part")
+      square(w2)
+      WSection(w2)
+      a := b
+      b := at(w2, 80, 60)
+      close(w2)
+      }
+   result("the same picture again", create
+          a[1] = b[1] & a[2] = b[2] & a[3] = b[3])
+
+   # a texture is drawn on through the binding it was made with
+   r := Texture(w, "2,c1,7777")
+   result("drawn on a texture", create FillRectangle(r, 0, 0, 1, 1))
+   w2 := Clone(w)
+   r := Texture(w2, "2,c1,3333")
+   Uncouple(w2)
+   result("texture of a binding that is gone",
+          create not FillRectangle(r, 0, 0, 1, 1))
+
+   # a display list record with fewer fields than its code needs
+   EraseArea(w)
+   r := DrawTorus(w, 0, 0, -4, 1, 0.2)
+   EraseArea(w)
+   put(WindowContents(w), other("DrawTorus", r.code))
+   result("short record", create (&error := 1) & not Refresh(w) &
+          &errornumber = 205)
+   # lists that lost their last element, a code that says there are more
+   # numbers, and a name that is none
+   every s := "red" | "slices" | "normals" | "matrix" | "line" | "torus" do {
+      EraseArea(w)
+      case s of {
+         "red": Fg(w, s)
+         "slices": WAttrib(w, "slices=20")
+         "normals": Normals(w, 0, 0, 1, 0, 0, 1)
+         "matrix": MultMatrix(w, 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1)
+         "line": DrawLine(w, 0, 0, -4, 1, 1, -4)
+         "torus": DrawTorus(w, 0, 0, -4, 1, 0.2)
+         }
+      r := WindowContents(w)[1]
+      if s == "torus" then r.code +:= 5
+      else pull(r)
+      result("changed entry, " || s, create (&error := 1) &
+             not Refresh(w) & &errornumber = 205)
+      &error := 0
+      }
+   EraseArea(w)
+   r := DrawTorus(w, 0, 0, -4, 1, 0.2)
+   r.name := 7
+   result("section over a name that is none", create WSection(w))
+
+   # records with no code after a copy of a section, which is looked up first
+   every x := single("Mark") | empty() do {
+      EraseArea(w)
+      r := WSection(w, "part")
+      DrawCube(w, 0, 0, -4, 1)
+      WSection(w)
+      DrawSection(w, 1, 0, 0, r)
+      put(WindowContents(w), x)
+      result("after a copy, " || type(x), create (&error := 1) &
+             not Refresh(w) & &errornumber = 205)
+      &error := 0
+      }
+
+   # the same for those in the record of a binding's attributes
+   every s := "shading" | "fogrec" | "attribs" do {
+      EraseArea(w)
+      Shading(w, "toon")
+      Fog(w, "red")
+      DrawCube(w, 0, 0, -4, 1)
+      w2 := Clone(w)
+      DrawCube(w2, 1, 0, -4, 1)
+      every r := !WindowContents(w) do
+         if type(r) == "gl_attribs" then
+            case s of {
+               "shading": r[7] := other("Shading", r[7].code)
+               "fogrec": r[8] := other("Fog", r[8].code)
+               "attribs": r[3] := repl("\xff", *r[3])
+               }
+      result("changed attributes, " || s, create (&error := 1) &
+             not Refresh(w) & &errornumber = 205)
+      &error := 0
+      Uncouple(w2)
+      }
+   EraseArea(w)
    close(w)
 
    w := open("edges 2", "gl", "size=160,120", "bg=black", "buffer=on",

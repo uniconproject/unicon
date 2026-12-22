@@ -4,7 +4,7 @@
 # the eye, and the light attribute read back.
 #
 procedure main()
-   local w, canvas, dark, mid, edge, flat, s
+   local w, canvas, dark, mid, edge, flat, s, one, six, lamps, t
 
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
@@ -81,6 +81,27 @@ procedure main()
    Eye(w, 0, 0, 0, 0, 0, -1)
    WAttrib(w, "light0=position 0,0,1")
 
+   # several lights in one call redraw a window that is not buffered once:
+   # they take about as long as one light, not once as long for each
+   every 1 to 1500 do DrawSphere(w, ?40 - 20, ?10 - 5, -10 - ?40, 0.5)
+   one := six := 1000000
+   lamps := [w]
+   every put(lamps, "light" || (1 to 6) || "=on, diffuse red; point 0,0,-3")
+   every s := 1 to 40 do {
+      t := now()
+      WAttrib(w, "light1=on, diffuse red; point 0,0,-3")
+      one >:= now() - t
+      t := now()
+      WAttrib ! lamps
+      six >:= now() - t
+      # a machine that is busy with other work needs more tries
+      if s >= 5 & six < 3 * one then break
+      }
+   result("six lights, one redraw", create six < 3 * one)
+   result("six lights set", create find("diffuse 1.00", WAttrib(w, "light1")) &
+                                   find("diffuse 1.00", WAttrib(w, "light6")))
+   every WAttrib(w, "light" || (1 to 6) || "=off")
+
    # what is refused
    every s := "cutoff 0" | "cutoff 91" | "cutoff x" | "attenuation -1,0,0" |
               "attenuation 0,0,0" | "attenuation 1,0" | "point 1,2" |
@@ -96,6 +117,13 @@ procedure at(w, x, y)
    Refresh(w)
    s := Pixel(w, x, y, 1, 1)
    return integer(s ? tab(upto(',')))
+end
+
+# the time of day in microseconds
+procedure now()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000000 + t.usec
 end
 
 procedure result(what, c)

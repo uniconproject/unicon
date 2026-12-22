@@ -1806,7 +1806,6 @@ static void u3d_eyeview(wbp w, double *m);
 static int u3d_lightview(wbp w)
 {
    struct u3d_state *st = u3d_cur;
-   wcp wc = w->context;
    struct u3d_shadowparams *sh = &st->shadowmap;
    double l[3], c[3], e[3], up[3], o[16], b[16], r, f, *lp;
    int i, k, n, nl = sh->nlights, lights[U3D_MAXSHADOWS];
@@ -5239,7 +5238,6 @@ void u3d_skybox(struct u3d_skyparams *sky)
  */
 static void u3d_eyeview(wbp w, double *m)
 {
-   wcp wc = w->context;
    double eye[3], at[3], up[3];
 
    u3d_identity(m);
@@ -5257,7 +5255,8 @@ static int u3d_byid(const void *a, const void *b)
 
 /*
  * u3d_findsection(w, mark) - where in w's display list the section that the
- * record mark begins is, or -1.  The places are found once in a walk.
+ * record mark, one of gl_mark, begins is, or -1.  The places are found once
+ * in a walk.
  */
 long u3d_findsection(wbp w, struct b_record *mark)
 {
@@ -5274,8 +5273,9 @@ long u3d_findsection(wbp w, struct b_record *mark)
       for (; BlkType(bp) == T_Lelem; bp = (struct b_lelem *)bp->listnext)
          for (j = 0; j < bp->nused; j++, at++) {
             dptr d = &bp->lslots[(bp->first + j) % bp->nslots];
-            if (!is:record(*d) || !is:integer(BlkD(*d, Record)->fields[1]) ||
-                IntVal(BlkD(*d, Record)->fields[1]) != REDRAW_MARK)
+            /* a record of another type may have no fields to look at */
+            if (!is:record(*d) ||
+                BlkD(*d, Record)->recdesc != BlkLoc(gl_mark))
                continue;
             if (st->nplaces == st->maxplaces) {
                int max = st->maxplaces ? 2 * st->maxplaces : 64;

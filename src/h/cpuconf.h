@@ -5,15 +5,12 @@
  */
 
 #ifndef CStateSize
-   #if Windows
-      /*
-       * The x86-64 coswitch also saves xmm6-xmm15, which the Windows
-       *  calling convention preserves across calls.
-       */
-      #define CStateSize 30             /* size of C state for co-expressions */
-   #else                                /* Windows */
-      #define CStateSize 15             /* size of C state for co-expressions */
-   #endif                               /* Windows */
+   /*
+    * The largest users are the x86-64 Windows coswitch, which also saves
+    *  xmm6-xmm15, and the RISC-V one, which also saves fs0-fs11; the
+    *  ARM64 ones save d8-d15.
+    */
+   #define CStateSize 30                /* size of C state for co-expressions */
 #endif                                  /* CStateSize */
 
 /*

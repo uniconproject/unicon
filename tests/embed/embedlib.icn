@@ -255,3 +255,12 @@ end
 procedure rest(s)
    return s ? { tab(upto('→')); tab(0) }
 end
+
+# a co-expression activates the thread that runs it
+procedure backto(n)
+   local C, me, x
+   me := &current
+   C := create { n @ me; 1 }
+   x := @C
+   return x + @C
+end

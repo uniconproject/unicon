@@ -20,6 +20,7 @@ static void *work(void *arg)
    unicon_value churn = unicon_proc(prog, "churn");
    unicon_value add = unicon_proc(prog, "add");
    unicon_value err = unicon_proc(prog, "bad");
+   unicon_value backto = unicon_proc(prog, "backto");
 
    for (i = 0; i < ROUNDS; i++) {
       char buf[64], want[80];
@@ -50,10 +51,16 @@ static void *work(void *arg)
              unicon_errornumber() != 102)
             bad++;
          unicon_release(a[0]);
+
+         a[0] = unicon_int(i);
+         if (unicon_call(backto, a, 1, &r) != UNICON_OK ||
+             !unicon_getint(r, &n) || n != i + 1)
+            bad++;
+         unicon_release(r); unicon_release(a[0]);
          }
       }
    unicon_release(greet); unicon_release(churn);
-   unicon_release(add); unicon_release(err);
+   unicon_release(add); unicon_release(err); unicon_release(backto);
    return (void *)bad;
 }
 

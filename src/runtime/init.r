@@ -691,6 +691,7 @@ void init_threadstate( struct threadstate *ts)
 #ifdef Concurrent
    ts->tid = pthread_self();
    ts->Pollctr=0;
+   ts->Threadblk=NULL;
    ts->Rtout=0;
 #ifdef SerialBatches
    {

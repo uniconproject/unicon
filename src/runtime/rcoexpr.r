@@ -17,6 +17,13 @@ void tlschain_remove(struct threadstate *tstate);
 void tlschain_reap(void);
 static void release_thread_tstate(struct b_coexpr *cp);
 
+/*
+ * A thread returns or fails to the thread that made it, which may be
+ *  running a co-expression of its own at the time.
+ */
+#define THREAD_RETURNS(ccp, typ)                                        \
+   (IS_TS_THREAD((ccp)->status) && ((typ) == A_Coret || (typ) == A_Cofail))
+
 #define TRANSFER_KLEVEL(ncp, ccp) do {                                  \
     if (IS_TS_SYNC(ncp->status) && ncp->program == ccp->program) {      \
        if (ncp->tstate)                                                 \
@@ -26,6 +33,7 @@ static void release_thread_tstate(struct b_coexpr *cp);
         }                                                               \
 } while (0)
 #else                                   /* Concurrent  */
+#define THREAD_RETURNS(ccp, typ) 0
 #define TRANSFER_KLEVEL(ncp, ccp)
 #endif                                  /* Concurrent  */
 
@@ -276,7 +284,8 @@ int co_chng(struct b_coexpr *ncp,
             curpstate->parent->eventsource.dword = D_Coexpr;
             BlkLoc(curpstate->parent->eventsource) = (union block *)ncp;
             }
-         TRANSFER_KLEVEL(ncp, ccp);
+         if (!THREAD_RETURNS(ccp, swtch_typ))
+            TRANSFER_KLEVEL(ncp, ccp);
          break;
       case A_Cofail:
          EVValX(ncp,E_Cofail);
@@ -284,7 +293,8 @@ int co_chng(struct b_coexpr *ncp,
             curpstate->parent->eventsource.dword = D_Coexpr;
             BlkLoc(curpstate->parent->eventsource) = (union block *)ncp;
             }
-         TRANSFER_KLEVEL(ncp, ccp);
+         if (!THREAD_RETURNS(ccp, swtch_typ))
+            TRANSFER_KLEVEL(ncp, ccp);
          break;
       }
 #endif                                  /* MultiProgram */
@@ -326,7 +336,9 @@ int co_chng(struct b_coexpr *ncp,
 #endif                                  /* COMPILER */
 
 #ifdef Concurrent
-      if (IS_TS_ASYNC(ccp->status) && IS_TS_ASYNC(ncp->status)){
+      if (THREAD_RETURNS(ccp, swtch_typ) ||
+          (IS_TS_ASYNC(ccp->status) && IS_TS_ASYNC(ncp->status)) ||
+          YIELDS_TO_MAIN(ccp, ncp, swtch_typ)) {
       /*
        * The CE thread is genereating a new value, it should go into the outbox.
        * ccp is the "k_current" CE. k_current is used to avoid invalid ccp
@@ -358,6 +370,9 @@ int co_chng(struct b_coexpr *ncp,
              coclean(ccp);
          #endif                         /* CoClean */
             }
+         /* the thread goes on, and the value is the result of its x @ C */
+         if (rsltloc != NULL && rsltloc != valloc)
+            *rsltloc = *valloc;
          return A_Continue;
       }
       else
@@ -507,6 +522,12 @@ int co_chng(struct b_coexpr *ncp,
 #endif                                  /* MultiProgram */
 
    ncp->coexp_act = swtch_typ;
+
+#if defined(Concurrent) && defined(PthreadCoswitch)
+   /* the co-expression runs for this thread, also in a state of its own */
+   if (ccp->tstate && ncp->tstate && ccp->tstate != ncp->tstate)
+      ncp->tstate->Threadblk = ccp->tstate->Threadblk;
+#endif                                  /* Concurrent && PthreadCoswitch */
 
    /*
     *  Transfer the Async status
@@ -974,6 +995,11 @@ void *nctramp(void *arg)
 #ifdef Graphics3D
    u3d_takeover(ce->glbaton);
 #endif                                  /* Graphics3D */
+#ifdef Concurrent
+   /* a co-expression with its own OS thread gets this from co_chng() */
+   if (IS_TS_THREAD(ce->status))
+      curtstate->Threadblk = ce;
+#endif                                  /* Concurrent */
    new_context(0, 0);                   /* call new_context; will not return */
    syserr("new_context returned to nctramp");
    return NULL;

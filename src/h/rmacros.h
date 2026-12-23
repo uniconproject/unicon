@@ -175,6 +175,13 @@
 #define IS_TS_ASYNC(X)    CHECK_FLAG(X, Ts_Async)
 #define IS_TS_SYNC(X) (!IS_TS_ASYNC(X))
 #define IS_TS_SOFTTHREAD(X) CHECK_FLAG(X, Ts_SoftThread)
+/*
+ * A thread activates &main: &main runs in a thread of its own, also while
+ * it runs one of its co-expressions.
+ */
+#define YIELDS_TO_MAIN(ccp, ncp, typ)                                   \
+   ((typ) == A_Coact && IS_TS_MAIN(LOAD_FLAGS((ncp)->status)) &&        \
+    IS_TS_THREAD((ccp)->status) && IS_TS_ASYNC((ccp)->status))
 
 /*#ifdef Graphics*/
    #define XKey_Window 0

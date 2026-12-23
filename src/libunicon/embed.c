@@ -351,7 +351,8 @@ static struct threadstate *embed_attach(struct embed_thread *et)
    INC_NARTHREADS_CONTROLLED;
    ts = calloc(1, sizeof(struct threadstate));
    ce = calloc(1, sizeof(struct b_coexpr) + (msize)mstksize);
-   if (ts == NULL || ce == NULL) {
+   if (ts == NULL || ce == NULL ||
+       (ce->es_actstk = calloc(1, sizeof(struct astkblk))) == NULL) {
       free(ts);
       free(ce);
       DEC_NARTHREADS;
@@ -361,6 +362,7 @@ static struct threadstate *embed_attach(struct embed_thread *et)
    TSTATE_SET(ts);
    init_threadstate(ts);
    ts->c = ce;
+   ts->Threadblk = ce;                  /* its co-expressions can activate it */
 #ifdef MultiProgram
    ts->pstate = curpstate;
 #endif                                  /* MultiProgram */
@@ -374,7 +376,6 @@ static struct threadstate *embed_attach(struct embed_thread *et)
    ce_noqueues(ce);
    ce->program = curpstate;
    ce->es_tend = NULL;
-   ce->es_actstk = NULL;
    ce->thread = pthread_self();
    ce->alive = 1;
    ce->have_thread = 1;

@@ -2034,11 +2034,14 @@ void segvtrap()
    /*
     * With no Unicon frame, the report says only "in startup code": the
     * fault was before main() was called or after it returned.  Show
-    * where it was in C.
+    * where it was in C.  On Haiku, show it for every fault: a thread
+    * may be stopped there by a signal anywhere in the run-time system.
     */
    {
    CURTSTATE_AND_CE();
+#host #ifndef __HAIKU__
    if (pfp == NULL)
+#host #endif
       print_cstack(si != NULL ? si->si_addr : NULL, uc);
    }
 #endif                                  /* UNIX */

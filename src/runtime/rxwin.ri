@@ -5749,6 +5749,10 @@ char my_wmap(wbp w)
    int child_window=CHILD_WIN2D;
 #endif                                  /* Graphics3D */
 
+   /* the size of a window that is opened without one */
+   if (ws->width == 0) ws->width = FWIDTH(w) * 80;
+   if (ws->height == 0) ws->height = FHEIGHT(w) * 12;
+
 #ifdef Graphics3D
    if (ws->is_3D) {
        child_window = CHILD_WIN3D;

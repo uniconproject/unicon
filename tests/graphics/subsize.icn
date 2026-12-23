@@ -1,0 +1,18 @@
+#
+# A subwindow that is given no size has the size of a window that is
+# opened without one: 80 columns and 12 lines.
+#
+procedure main()
+   local w, c, a
+   w := open("subsize", "g", "size=300,200") | stop("no window")
+   every a := ["g"] | ["g", "pos=10,20"] | ["g", "size=60,40"] do {
+      c := Clone!([w] ||| a) | stop("no subwindow: ", &errortext)
+      FillRectangle(c, 0, 0, 5, 5)
+      WSync(c)
+      if WAttrib(c, "size") == "60,40" then write("size=60,40")
+      else write(WAttrib(c, "columns"), " columns, ", WAttrib(c, "lines"),
+                 " lines")
+      close(c)
+      }
+   close(w)
+end

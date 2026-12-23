@@ -19,7 +19,9 @@ static char *   csname          (dptr dp);
 struct cs_iter { struct b_cset *b; unsigned int c; word r; int inv; };
 static int      cs_next         (struct cs_iter *it, unsigned int *cp);
 #endif                                  /* UniconUnicode */
+#ifdef PatternType
 static int construct_funcimage(union block *pe, int aicode, int bpcode, dptr result, int index);
+#endif                                  /* PatternType */
 static word     file_fname_nulen(char *s, word len);
 #ifdef PosixFns
 static int      file_image_sockfd(struct b_file *fl);
@@ -1606,7 +1608,9 @@ int findipc(int line)
  word* findoldipc(struct b_coexpr *ce, int level)
 {
    struct pf_marker *fp;
+#ifdef MultiProgram
    int i;
+#endif                                  /* MultiProgram */
    CURTSTATE_AND_CE();
 
 #ifdef MultiProgram
@@ -3785,7 +3789,6 @@ int rng_swap_kywd(dptr x, struct descrip dy, dptr y, dptr dx)
 int rng_peek(dptr x, dptr y, dptr rv)
 {
    tended struct descrip name;
-   char buf[64];
 
    if (x->dword != D_Kywdint || VarLoc(*x) != &kywd_ran)
       return RngPeekNot;
@@ -3801,6 +3804,7 @@ int rng_peek(dptr x, dptr y, dptr rv)
    {
    tended struct descrip eng;
    struct CryptoFile *cf;
+   char buf[64];
    int rc, closed;
 #ifdef Concurrent
    word mtx;

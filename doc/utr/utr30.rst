@@ -121,11 +121,14 @@ The sound functions have one form in every build
   of samples, and returns the number of the sound. ``W``, a 3D
   window, can be left out. The attributes are ``loop``,
   ``volume``, ``pitch``, ``rate``, and ``at`` and ``reach``, which
-  place the sound in the scene.
+  place the sound in the scene. When it fails, ``&errortext`` says
+  why.
 - ``VAttrib(n, attributes...)`` sets or gets the attributes of the
   sound ``n`` while it plays, and fails once it has ended.
 - ``StopAudio(n)`` stops the sound ``n``; ``StopAudio()`` stops all
   that loop.
+- ``&features`` has ``"Opus audio"``, and the preprocessor symbol
+  ``_OPUS`` is defined, where ``PlayAudio()`` plays Opus files.
 
 These window attributes are new or change:
 
@@ -2418,14 +2421,39 @@ the ear is at 0,0,0 and looks towards negative z.
 
 The sound comes from a WAV file (8 to 32 bits a sample, reals,
 A-law, mu-law, and the ADPCM of IMA and of Microsoft), from an
-Ogg Vorbis file where the library for it is
-present, or from a list or array of numbers from -1 to 1:
+Opus or Ogg Vorbis file, or from a list or array of numbers from
+-1 to 1:
 
 ::
 
    beep := list(4410)
    every i := 1 to *beep do beep[i] := 0.3 * sin(i * 0.0627)
    PlayAudio(beep)                   # 440 Hz for a tenth of a second
+
+Opus :cite:`RFC6716` is a free format that keeps speech and music
+in small files: speech at 24,000 bits a second takes a sixteenth of
+the size of a WAV file with 24,000 samples of 16 bits a second. A
+file in the usual form for it :cite:`RFC7845`, with the name
+``.opus`` or ``.ogg``, is decoded while it plays, and loops without
+a gap. Programs such as ``opusenc`` and ``ffmpeg`` make them:
+
+::
+
+   opusenc --bitrate 24 speech.wav speech.opus
+
+Opus files need libopus when Unicon is built, and Ogg Vorbis files
+need libogg and libvorbis. ``$ifdef _OPUS`` tells whether the Unicon that
+translates a program plays Opus files. At run time ``PlayAudio()`` fails
+without Opus, and ``&errortext`` gives the reason:
+
+::
+
+   if not PlayAudio("speech.opus") then
+      write(&errout, &errortext)
+
+::
+
+   cannot play sound: Unicon was built without Opus
 
 A MIDI file plays where the system has a sequencer, macOS and
 Windows, one at a time and always looping, with no place and no
@@ -2440,7 +2468,8 @@ has ended. The number of a sound is not given to another one, so
 oldest that does not loop, and ``PlayAudio()`` fails if all of
 them do. It also fails for a file that is not there or is no
 sound, for a number out of range, and where there is no audio
-device or Unicon was built without audio. A value of the wrong
+device or Unicon was built without audio. ``&errornumber`` is then
+1054, and ``&errortext`` gives the reason. A value of the wrong
 type is error 103, or 102 in a list of samples, and an unknown
 attribute or word error 205.
 

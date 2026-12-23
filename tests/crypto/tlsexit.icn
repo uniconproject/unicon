@@ -1,0 +1,42 @@
+#
+# A program may end while other threads are still inside OpenSSL.  Its
+# exit must not take OpenSSL away from them: each child ends with four
+# threads in the middle of TLS handshakes, and prints one line.
+#
+link tlsutil
+
+procedure main(args)
+   local f, i, bad, line, port
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+   if *args > 0 then {
+      write("child")
+      every port := tls_port() | tls_port() do
+         thread handshakes(port)
+      delay(100 + ?20)
+      exit(0)
+      }
+   bad := 0
+   every i := 1 to 20 do {
+      f := open("./tlsexit child 2>&1", "p") | stop("cannot run the child")
+      while line := read(f) do
+         if line ~== "child" then {
+            bad +:= 1
+            write(line)
+            }
+      if close(f) ~= 0 then bad +:= 1
+      }
+   write("bad: ", bad)
+end
+
+# Accept and open connections to one port for as long as the program runs.
+procedure handshakes(port)
+   local skey, scert, ca, s
+   skey := "key=" || test_srcdir() || "data/unicon-server.key"
+   scert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
+   thread every |1 do close(open(port, "nae", skey, scert, ca))
+   every |1 do if s := open(port, "ne", 1000, ca) then close(s)
+end

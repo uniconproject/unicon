@@ -878,11 +878,6 @@ UNICON_API int unicon_init(const unicon_options *opts)
          rt_status = RTSTATUS_NORMAL;
          init_threads();
          global_curtstate = &roottstate;
-#if HAVE_LIBSSL
-#ifdef OPENSSL_INIT_NO_ATEXIT
-         OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, NULL);
-#endif
-#endif                                  /* HAVE_LIBSSL */
          set_lib_state(LibReady);
          }
       }

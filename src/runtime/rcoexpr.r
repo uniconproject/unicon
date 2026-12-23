@@ -1038,6 +1038,20 @@ void init_threads()
 {
    int i;
 
+#if HAVE_LIBSSL
+   /*
+    * Keep OpenSSL from tearing itself down in an atexit() handler.  A
+    * program may end while another thread is still in a TLS handshake
+    * (a server finishing SSL_accept() after its client has gone), and
+    * that thread then takes a lock OPENSSL_cleanup() has already freed:
+    * a SIGSEGV after the program's output is done.  This must be the
+    * first OpenSSL call; the process exits anyway.
+    */
+#host #ifdef OPENSSL_INIT_NO_ATEXIT
+   OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, NULL);
+#host #endif
+#endif                                  /* HAVE_LIBSSL */
+
    pthread_mutexattr_init(&rmtx_attr);
    pthread_mutexattr_settype(&rmtx_attr,PTHREAD_MUTEX_RECURSIVE);
 #if !ConcurrentCOMPILER

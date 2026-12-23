@@ -3751,7 +3751,8 @@ function{0, 1} syswrite(f, s)
       return integer
       }
    body {
-      int status, fd, rc;
+      int status, fd;
+      word rc;
       tended struct descrip desc;
       status = BlkD(f,File)->status;
 
@@ -3790,9 +3791,7 @@ function{0, 1} syswrite(f, s)
          }
       else
 #endif                                  /* NT */
-      do {
-         rc = write(fd, StrLoc(s), StrLen(s));
-         } while (rc < 0 && errno == EINTR);   /* a signal came first */
+      rc = fd_write(fd, StrLoc(s), StrLen(s));
       if (rc < 0) {
          set_syserrortext(errno);
          fail;

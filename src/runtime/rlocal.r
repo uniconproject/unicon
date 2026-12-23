@@ -165,42 +165,34 @@ FILE *popen (const char *command, const char *mode)
 
 int pclose(FILE *fd)
 {
-   struct filepid *temp, *temp2, *tail = NULL;
+   struct filepid *temp, **link;
    int pid;
         int waitstat;
         if (fclose(fd) != 0) {
                 return EOF;
         }
+        /*
+         * Take the entry out before the wait, which has no limit: another
+         * thread needs the list to open or close a pipe of its own.
+         */
         MUTEX_LOCKID(MTX_ROOT_FILEPIDS);
-        temp = root_of_all_filepids;
-        while (temp) {
+        for (link = &root_of_all_filepids; (temp = *link) != NULL;
+             link = &temp->next)
            if (temp->f == fd) {
-              pid = temp->pid;
-              if (temp->status == Fs_BPipe)
-                 kill(pid, SIGPIPE);
-              else
-                 kill(pid, EOF);
-              if (pid==waitpid(pid, &waitstat, 0 )){ /* we are good */
-                 if ((temp2 = temp->next)) {
-                    *temp = *(temp->next);
-                    free(temp2);
-                    }
-                 else if (temp == root_of_all_filepids) {
-                    free(temp);
-                    root_of_all_filepids = NULL;
-                    }
-                 else if (tail && tail->next==temp) {
-                    tail->next = temp->next;
-                    free(temp);
-                    }
-                 MUTEX_UNLOCKID(MTX_ROOT_FILEPIDS);
-                 return waitstat;
-                 }
+              *link = temp->next;
+              break;
               }
-           tail = temp;
-           temp = temp->next;
-           }
         MUTEX_UNLOCKID(MTX_ROOT_FILEPIDS);
+        if (temp != NULL) {
+           pid = temp->pid;
+           if (temp->status == Fs_BPipe)
+              kill(pid, SIGPIPE);
+           else
+              kill(pid, EOF);
+           free(temp);
+           if (pid == waitpid(pid, &waitstat, 0))
+              return waitstat;
+           }
         wait(&waitstat );
         return waitstat;
 }

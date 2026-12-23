@@ -286,10 +286,14 @@ function{0,1} close(f)
        * should we consider treating Fs_BPipe in the same way?!
        */
       if ((BlkD(f,File)->status & Fs_Pipe) /*|| (BlkD(f,File)->status & Fs_BPipe)*/) {
-         int rv;
+         int rv, err;
          BlkLoc(f)->File.status = 0;
-         if ((rv = pclose(fp)) == -1) {
-            set_syserrortext(errno);
+         DEC_NARTHREADS;                /* it waits for the command */
+         rv = pclose(fp);
+         err = errno;
+         INC_NARTHREADS_CONTROLLED;
+         if (rv == -1) {
+            set_syserrortext(err);
             fail;
             }
          return C_integer((rv >> 8) & 0377);
@@ -4840,6 +4844,15 @@ end
       }
 #enddef                                 /* DefaultFile */
 
+/*
+ * A pipe is flushed with the thread counted out, see file_flush().
+ */
+#ifdef PosixFns
+#define FlushFile(fp, status) file_flush(fp, status)
+#else                                   /* PosixFns */
+#define FlushFile(fp, status) fflush(fp)
+#endif                                  /* PosixFns */
+
 #begdef Finish(retvalue, nl, terminate)
 #if nl
    /*
@@ -4885,7 +4898,7 @@ end
             MUTEX_UNLOCKID(fblk->mutexid);
             runerr(213);
             }
-         if (tp_write(mf->tp, "\n", 1) < 0) {
+         if (Mwrite(mf, "\n", 1) < 0) {
          MUTEX_UNLOCKID(fblk->mutexid);
 #if terminate
             syserr("tp_write failed in stop()");
@@ -4919,7 +4932,7 @@ end
       if (status & Fs_Socket) {
 #if HAVE_LIBSSL
          if (status & Fs_Encrypt) {
-            int rc = ossl_write(f.ssl, "\n", 1);
+            int rc = ssl_write(f.ssl, "\n", 1);
             if (rc <= 0) {
                MUTEX_UNLOCKID(fblk->mutexid);
 #if terminate
@@ -4942,6 +4955,9 @@ end
 #endif
           }
          }
+      else
+      if (status & Fs_Pipe)
+         pipe_write(f.fp, "\n", 1);     /* ferror() tells of an error */
       else
 #endif                                  /* PosixFns */
          putc('\n', f.fp);
@@ -4990,14 +5006,14 @@ end
             MUTEX_UNLOCKID(fblk->mutexid);
             runerr(214);
             }
-         fflush(f.fp);
+         FlushFile(f.fp, status);
       }
 #else                                   /* HAVE_LIBZ */
          if (ferror(f.fp)){
             MUTEX_UNLOCKID(fblk->mutexid);
             runerr(214);
             }
-         fflush(f.fp);
+         FlushFile(f.fp, status);
 
 #endif                                  /* HAVE_LIBZ */
 
@@ -5171,7 +5187,7 @@ function {1} name(x[nargs])
 #endif                                  /* Concurrent */
                               runerr(213);
                               }
-                           if (tp_write(mf->tp, "\n", 1) < 0) {
+                           if (Mwrite(mf, "\n", 1) < 0) {
 #ifdef Concurrent
                               if (fblk)
                               MUTEX_UNLOCKID(fblk->mutexid);
@@ -5219,7 +5235,7 @@ function {1} name(x[nargs])
 #if HAVE_LIBSSL
                            int rc;
                            if ((status & Fs_Encrypt) &&
-                               (rc = ossl_write(f.ssl, "\n", 1)) <= 0) {
+                               (rc = ssl_write(f.ssl, "\n", 1)) <= 0) {
 #ifdef Concurrent
                               if (fblk)
                               MUTEX_UNLOCKID(fblk->mutexid);
@@ -5249,6 +5265,9 @@ function {1} name(x[nargs])
                              }
                         }
                         else {
+                        if (status & Fs_Pipe)
+                           pipe_write(f.fp, "\n", 1);
+                        else
 #endif                                  /* PosixFns */
                         putc('\n', f.fp);
                         if (ferror(f.fp)){
@@ -5258,7 +5277,7 @@ function {1} name(x[nargs])
 #endif                                  /* Concurrent */
                            runerr(214);
                            }
-                        fflush(f.fp);
+                        FlushFile(f.fp, status);
 #ifdef PosixFns
                         }
 #endif                                  /* PosixFns */
@@ -5364,7 +5383,7 @@ function {1} name(x[nargs])
                      if (status & Fs_Messaging) {
                         struct MFile *mf = f.mf;
                         Merror = 0;
-                        tp_write(mf->tp, StrLoc(t), StrLen(t));
+                        Mwrite(mf, StrLoc(t), StrLen(t));
                         if (Merror > 1200) {
                            MUTEX_UNLOCKID(fblk->mutexid);
                            runerr(Merror);
@@ -5406,7 +5425,7 @@ function {1} name(x[nargs])
 #if HAVE_LIBSSL
                         if(status & Fs_Encrypt) {
                           int rc = StrLen(t) == 0 ? 1 :
-                             ossl_write(f.ssl, StrLoc(t), StrLen(t));
+                             ssl_write(f.ssl, StrLoc(t), StrLen(t));
                           if (rc <= 0) {
                            MUTEX_UNLOCKID(fblk->mutexid);
 #if terminate
@@ -5431,7 +5450,14 @@ function {1} name(x[nargs])
 #if HAVE_LIBSSL
                         }
 #endif                                  /* HAVE_LIBSSL */
-                     } else {
+                     }
+                     else if (status & Fs_Pipe) {
+                        if (pipe_write(f.fp, StrLoc(t), StrLen(t)) < 0) {
+                           MUTEX_UNLOCKID(fblk->mutexid);
+                           runerr(214, x[n]);
+                           }
+                        }
+                     else {
 #endif                                  /* PosixFns */
                      if (putstr(f.fp, &t) == Failed)
                         {
@@ -5706,7 +5732,7 @@ function{1} flush(f)
        * file there is nothing here to flush.
        */
       if (file_is_stdio(BlkD(f,File)))
-         fflush(fp);
+         FlushFile(fp, status);
 
       /*
        * Return the flushed file.

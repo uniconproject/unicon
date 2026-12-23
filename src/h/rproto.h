@@ -1255,6 +1255,7 @@ int Mclose(struct MFile* mf);
 int Mpop_delete(struct MFile* mf, unsigned int msgnum);
 int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result);
 void Mstartreading(struct MFile* mf);
+ssize_t Mwrite(struct MFile *mf, char *s, word n);
 #endif                                  /* Messaging */
 
 #ifdef PosixFns
@@ -1358,7 +1359,15 @@ int sock_recv                   (int f, struct b_record **rp, int nb,
                                  word mtx);
 int sock_wait_readable          (int s, int timeout);
 long long sock_now_ms           (void);
-int sock_write                  (int f, char *s, int n);
+word sock_write                 (int f, char *s, word n);
+#define WriteCopySize 1024      /* longer strings are copied to the C heap */
+#define MaxSend 0x40000000      /* the most that one send() is given */
+char *write_copy                (char *buf, char *s, word n);
+char *write_hold                (char *buf, char *s, word n);
+void write_release              (char *buf, char *p);
+int pipe_write                  (FILE *fp, char *s, word n);
+int file_flush                  (FILE *fp, word status);
+word fd_write                   (int fd, char *s, word n);
 struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
 void trap_dispatch              (int sig);
@@ -1609,6 +1618,7 @@ int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_peek(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);
+int ssl_write(SSL *ssl, char *s, word n);
 void tls_set_servername(SSL *ssl, char *fname);
 int tls_set_verify_host(SSL *ssl, char *fname);
 
@@ -1664,7 +1674,7 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n, int do_veri
                                    int ssh_cmd, int ssh_sftp);
 struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n);
 void ssh_close_file(struct SSHfile *sshf);
-int ssh_file_write(struct SSHfile *sshf, char *s, word n);
+word ssh_file_write(struct SSHfile *sshf, char *s, word n);
 int ssh_getstrg(char *buf, int maxi, struct SSHfile *sshf);
 int ssh_pump(struct SSHfile *sshf, int block, int want);
 int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want);

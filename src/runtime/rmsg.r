@@ -59,6 +59,24 @@ void Mwait_end(void)
       }
 }
 
+/*
+ * Mwrite() - tp_write() of a string in the heap.
+ */
+ssize_t Mwrite(struct MFile *mf, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   ssize_t rc;
+
+   if ((p = write_copy(buf, s, n)) == NULL)
+      return tp_write(mf->tp, s, n);
+   Mwait_begin();
+   rc = tp_write(mf->tp, p, n);
+   Mwait_end();
+   if (p != buf)
+      free(p);
+   return rc;
+}
+
 /* The discipline whose functions disc started with. */
 static Tpdisc_t *Mbase(Tpdisc_t *disc)
 {

@@ -1,0 +1,141 @@
+#
+# A thread that writes to a peer that does not read waits, but does not
+# hold up a collection that another thread asks for, and the collection
+# does not change the bytes that go out.
+#
+
+global port, out, gate, bytes
+
+procedure main()
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+   port := 5401
+   out := "blockwrite.out"
+   gate := "blockwrite.gate"
+
+   try("write to a socket", tosocket, fromsocket)
+   try("syswrite to a socket", tosys, fromsocket)
+   try("write to a messaging file", tomsg, fromsocket)
+   if &features == "UNIX" then
+      try("write to a pipe", topipe, frompipe)
+end
+
+# T writes while nobody reads; then the bytes are read and compared
+procedure try(what, writer, reader)
+   local l, T, s
+   port +:= 1
+   l := listen()
+   moving()
+   T := thread writer()
+   delay(500)
+   collect()
+   churn()
+   write(what, ": collected")
+   s := reader(l)
+   wait(T)
+   write(what, ": ", if s == bytes then "same bytes" else "other bytes")
+   close(\l)
+end
+
+procedure listen()
+   # "nl4": a listener on ":port" alone takes only IPv6 on some systems
+   return open(":" || port, "nl4") | stop("listener: ", &errortext)
+end
+
+# move the strings that are in use, and write over where they were
+procedure churn()
+   local L, i
+   every 1 to 3 do {
+      L := []
+      every i := 1 to 200 do put(L, repl("z", 50000 + i))
+      L := &null
+      collect()
+      }
+end
+
+# more than the buffers of a connection hold
+procedure data()
+   local i, t
+   t := ""
+   every i := 1 to 50000 do t ||:= right(i, 9, "0") || "\n"
+   return repl(t, 24)
+end
+
+# the bytes to write, in this thread's heap, with garbage before them
+procedure moving()
+   local g
+   bytes := &null
+   collect(2, 20000000)
+   g := repl("g", 3000000)
+   bytes := data()
+end
+
+procedure connect(mode, attrs[])
+   return open!(["127.0.0.1:" || port, mode] ||| attrs) |
+      stop("connect: ", &errortext)
+end
+
+procedure tosocket()
+   local f
+   f := connect("n")
+   writes(f, bytes) | write("write failed: ", &errortext)
+   close(f)
+end
+
+procedure tosys()
+   local f, n
+   f := connect("n")
+   n := syswrite(f, bytes) | write("syswrite failed: ", &errortext)
+   if n ~= *bytes then write("syswrite wrote ", n)
+   close(f)
+end
+
+procedure tomsg()
+   local f
+   f := open("http://127.0.0.1:" || port || "/x", "m", "method=POST",
+             "Content-Length: 12000000") | stop("messaging: ", &errortext)
+   writes(f, bytes)
+   # closing waits for the reply
+   close(f)
+end
+
+procedure fromsocket(l)
+   local c, s, n, request
+   *select(l, 5000) > 0 | stop("no connection")
+   c := l
+   n := 12000000
+   s := reads(c, 1)
+   if request := (s == "P") then {      # a request comes first
+      while *trim(read(c), '\r') > 0
+      s := ""
+      }
+   while *s < n do s ||:= reads(c, n - *s) | break
+   if \request then
+      writes(c, "HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n")
+   return s
+end
+
+procedure topipe()
+   local p
+   remove(gate)
+   p := open("sh -c 'while [ ! -f " || gate || " ]; do sleep 0.1; done; cat >" ||
+             out || "'", "pw") | stop("pipe: ", &errortext)
+   writes(p, bytes)
+   close(p)
+   write("write to a pipe: closed")
+end
+
+# the command reads once there is a gate
+procedure frompipe()
+   local f, s
+   close(open(gate, "w"))
+   every 1 to 200 do {
+      delay(50)
+      if (\stat(out)).size >= 12000000 then break
+      }
+   f := open(out) | stop(out, ": ", &errortext)
+   s := reads(f, 13000000)
+   close(f)
+   every remove(gate | out)
+   return s
+end

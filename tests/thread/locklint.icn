@@ -12,14 +12,14 @@
 #     the same mutex plainly blocks while still counted in, and the
 #     collector waits for it forever.
 #
-#  2. A count-out window (DEC_NARTHREADS ... INC_NARTHREADS_CONTROLLED)
-#     does not count out again, does not call a function that counts out
-#     itself, and is not left by return, fail, or a run-time error (or a
-#     goto to a label that does not count back in) before the thread
-#     counts back in.  Either way the running count goes wrong and a
-#     collection can start while a thread is still running.  Nor does the
-#     window touch a heap block (BlkD, BlkLoc, ...): a collection may be
-#     moving it.
+#  2. A count-out window (DEC_NARTHREADS ... INC_NARTHREADS_CONTROLLED, or
+#     write_hold() ... write_release()) does not count out again, does not
+#     call a function that counts out itself, and is not left by return,
+#     fail, or a run-time error (or a goto to a label that does not count
+#     back in) before the thread counts back in.  Either way the running
+#     count goes wrong and a collection can start while a thread is still
+#     running.  Nor does the window touch a heap block (BlkD, BlkLoc,
+#     ...): a collection may be moving it.
 #
 #  3. A pointer to a heap block that is not tended is not used after the
 #     thread may have been counted out (a count-out window, a CONTROLLED
@@ -96,6 +96,9 @@ procedure allow_list()
    # C calls back during a call: the thread counts in for the procedure
    # and counts out again to return to C, which counts it in.
    t["leaves fload.r ffi_callback -"] := "call back from C"
+   # write_hold() is itself the start of a window, which write_release()
+   # ends: the functions that call them are checked like the others.
+   t["leaves rposix.r write_hold -"] := "starts a window for its caller"
    return t
 end
 
@@ -197,7 +200,7 @@ procedure check_countout_windows(files, code, fn)
          every j := i + 1 to *code[f] do {
             s := code[f][j]
             if fn[f][j] ~== fn[f][i] then break
-            if find("INC_NARTHREADS", s) | has_word(s, "pthread_exit") then
+            if counts_in(s) | has_word(s, "pthread_exit") then
                break
             if counts_out(s) then
                report("nested", f, fn[f][i], "-",
@@ -239,7 +242,7 @@ procedure goto_counts_in(s, code, fn, j)
       if code[k] ? ((tab(many(' \t')) | &null) & =lab &
                     (tab(many(' \t')) | &null) & =":") then {
          every m := k to k + 2 do
-            if find("INC_NARTHREADS", \code[m]) then return
+            if counts_in(\code[m]) then return
          fail
          }
       }
@@ -251,7 +254,13 @@ end
 
 procedure counts_out(s)
    return has_word(s, "DEC_NARTHREADS" | "DEC_NARTHREADS_ALWAYS" |
-                      "DEC_NARTHREADS_BASIC")
+                      "DEC_NARTHREADS_BASIC") |
+          (not header_name(s) & has_word(s, "write_hold"))
+end
+
+procedure counts_in(s)
+   return find("INC_NARTHREADS", s) |
+          (not header_name(s) & has_word(s, "write_release"))
 end
 
 procedure leaves(s)

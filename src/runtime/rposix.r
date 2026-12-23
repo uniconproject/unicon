@@ -4785,9 +4785,148 @@ peek_again:
    return 1;
 }
 
-int sock_write(int f, char *msg, int n)
+/*
+ * A write to a peer that does not read can wait forever.  A collection
+ *  waits for every thread that is counted in, so such a write runs counted
+ *  out, and from a copy of the bytes, which a collection may move.
+ *
+ * write_copy() - copy n bytes at s to buf, which has WriteCopySize bytes,
+ *  or to memory of their own.  Returns NULL when no other thread can ask
+ *  for a collection, or without memory: then s is written counted in.
+ */
+char *write_copy(char *buf, char *s, word n)
 {
-   int rv, s_type;
+#ifdef Concurrent
+   char *p = buf;
+
+   if (!is_concurrent)
+      return NULL;
+   if (n > WriteCopySize && (p = malloc((msize)n)) == NULL)
+      return NULL;
+   memcpy(p, s, n);
+   return p;
+#else                                   /* Concurrent */
+   return NULL;
+#endif                                  /* Concurrent */
+}
+
+/*
+ * write_hold() - write_copy(), and count the thread out if there is a copy.
+ */
+char *write_hold(char *buf, char *s, word n)
+{
+   char *p = write_copy(buf, s, n);
+
+   if (p != NULL)
+      DEC_NARTHREADS;
+   return p;
+}
+
+/*
+ * write_release() - end what write_hold() began, if it gave a copy p.
+ *  The error of the write is kept.
+ */
+void write_release(char *buf, char *p)
+{
+   int err = errno;
+#if NT
+   int wsa = WSAGetLastError();
+#endif                                  /* NT */
+
+   if (p == NULL)
+      return;
+   INC_NARTHREADS_CONTROLLED;
+   if (p != buf)
+      free(p);
+#if NT
+   WSASetLastError(wsa);
+#endif                                  /* NT */
+   errno = err;
+}
+
+#if HAVE_LIBSSL
+/*
+ * ssl_write() - ossl_write() of a string in the heap.  OpenSSL takes an
+ *  int for the size, so a longer string goes in pieces.
+ */
+int ssl_write(SSL *ssl, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   int rc;
+
+   if ((p = write_hold(buf, s, n)) != NULL)
+      s = p;
+   do {
+      rc = ossl_write(ssl, s, n > MaxSend ? MaxSend : (int)n);
+      if (rc > 0) {
+         s += rc;
+         n -= rc;
+         }
+      } while (rc > 0 && n > 0);
+   write_release(buf, p);
+   return rc;
+}
+#endif                                  /* HAVE_LIBSSL */
+
+/*
+ * pipe_write() - longwrite() of a string in the heap to the command
+ *  of a pipe.
+ */
+int pipe_write(FILE *fp, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   int rc;
+
+   if (n == 0)
+      return 0;
+   p = write_hold(buf, s, n);
+   rc = longwrite(p ? p : s, n, fp) < 0 ? -1 : 0;
+   write_release(buf, p);
+   return rc;
+}
+
+/*
+ * file_flush() - fflush(), which waits for the command of a pipe.
+ */
+int file_flush(FILE *fp, word status)
+{
+   int rc, err;
+
+   if (!(status & Fs_Pipe))
+      return fflush(fp);
+   DEC_NARTHREADS;
+   rc = fflush(fp);
+   err = errno;
+   INC_NARTHREADS_CONTROLLED;
+   errno = err;
+   return rc;
+}
+
+/*
+ * fd_write() - write() of a string in the heap.
+ */
+word fd_write(int fd, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   word rc;
+
+   p = write_hold(buf, s, n);
+   do {
+      rc = write(fd, p ? p : s, n);
+      } while (rc < 0 && errno == EINTR);       /* a signal came first */
+   write_release(buf, p);
+   return rc;
+}
+
+/*
+ * sock_write() - send n bytes, in pieces of at most MaxSend: Windows takes
+ *  an int for the size, and macOS refuses more than INT_MAX bytes.
+ */
+word sock_write(int f, char *msg, word n)
+{
+   word rv;
+   int s_type;
+   char buf[WriteCopySize], *p = NULL;
    unsigned int len;
    SOCKET fd = ((SOCKET)f); /* used to wrap f inside an fdup, but no more */
 
@@ -4804,14 +4943,37 @@ int sock_write(int f, char *msg, int n)
          errno = EDESTADDRREQ;
          return -1;
          }
+      if (n > MaxSend) {
+#if NT
+         WSASetLastError(WSAEMSGSIZE);
+#endif                                  /* NT */
+         errno = EMSGSIZE;
+         return -1;
+         }
+#if defined(Concurrent) && !NT
+#host #ifndef __APPLE__                 /* see below */
+      if (is_concurrent) {
+         /* only a full socket needs the copy */
+         do {
+            rv = sendto(fd, msg, (int)n, MSG_DONTWAIT,
+                        saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+            } while (rv < 0 && errno == EINTR);
+         if (rv >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+            return rv;
+         }
+#host #endif
+#endif                                  /* Concurrent && !NT */
+      if ((p = write_hold(buf, msg, n)) != NULL)
+         msg = p;
       do {
-         rv = sendto(fd, msg, n, 0,
+         rv = sendto(fd, msg, (int)n, 0,
                      saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
 #if NT
          } while (0);
 #else                                   /* NT */
          } while (rv < 0 && errno == EINTR);
 #endif                                  /* NT */
+      write_release(buf, p);
    }
    else {
       /*
@@ -4819,20 +4981,51 @@ int sock_write(int f, char *msg, int n)
        * it sent so far, or -1 with EINTR if it sent nothing: send the
        * rest.  A non-blocking socket that is full returns what went.
        */
-      int sent = 0;
+      word sent = 0, held = 0;          /* held: sent before the copy */
+      int piece;
+#if defined(Concurrent) && !NT
+      /*
+       * macOS heeds MSG_DONTWAIT only in reads: a send() with it waits,
+       * so there every write is held.
+       */
+#host #ifndef __APPLE__
+      if (is_concurrent && n > 0) {
+         /* only what a full socket does not take needs the copy */
+         while (sent < n) {
+            piece = n - sent > MaxSend ? MaxSend : (int)(n - sent);
+            rv = send(fd, msg + sent, piece, MSG_DONTWAIT);
+            if (rv >= 0)
+               sent += rv;
+            else if (errno == EAGAIN || errno == EWOULDBLOCK)
+               break;
+            else if (errno != EINTR)
+               return -1;
+            }
+         if (sent == n)
+            return sent;
+         }
+#host #endif
+#endif                                  /* Concurrent && !NT */
+      if ((p = write_hold(buf, msg + sent, n - sent)) != NULL) {
+         msg = p;
+         held = sent;
+         }
       do {
-         rv = send(fd, msg + sent, n - sent, 0);
+         piece = n - sent > MaxSend ? MaxSend : (int)(n - sent);
+         rv = send(fd, msg + (sent - held), piece, 0);
          if (rv < 0) {
 #if !NT
             if (errno == EINTR)
                continue;
             if (sent > 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-               return sent;
+               break;
 #endif                                  /* !NT */
-            return -1;
+            sent = -1;
+            break;
             }
          sent += rv;
          } while (sent < n);
+      write_release(buf, p);
       rv = sent;
    }
    return rv;
@@ -6690,9 +6883,10 @@ void ssh_close_file(struct SSHfile *sshf)
  * ssh_file_write() - write all n bytes to an SSH channel or SFTP file.
  * Retries short writes.  Returns n on success, or -1 with &errortext set.
  */
-int ssh_file_write(struct SSHfile *sshf, char *s, word n)
+word ssh_file_write(struct SSHfile *sshf, char *s, word n)
 {
    word total = 0, chunk;
+   char buf[WriteCopySize], *p;
    int rc;
 
    if (sshf == NULL || sshf->closed) {
@@ -6707,7 +6901,8 @@ int ssh_file_write(struct SSHfile *sshf, char *s, word n)
          set_ssh_errortext(sshf->sess, 1335);
          return -1;
          }
-      DEC_NARTHREADS;
+      if ((p = write_hold(buf, s, n)) != NULL)
+         s = p;
       while (total < n) {
          /*
           * Servers drop SFTP packets past their own limit (256 KB for
@@ -6719,43 +6914,47 @@ int ssh_file_write(struct SSHfile *sshf, char *s, word n)
             chunk = SSH_SFTP_MAX;
          rc = sftp_write(sshf->sfile, s + total, (size_t)chunk);
          if (rc < 0) {
-            INC_NARTHREADS_CONTROLLED;
+            write_release(buf, p);
             set_ssh_errortext(sshf->sess, 1335);
             return -1;
             }
          if (rc == 0) {
-            INC_NARTHREADS_CONTROLLED;
+            write_release(buf, p);
             set_ssh_errortext(sshf->sess, 1335);
             return -1;
             }
          total += rc;
          }
-      INC_NARTHREADS_CONTROLLED;
+      write_release(buf, p);
       sshf->byteswritten += n;
-      return (int)n;
+      return n;
       }
    if (sshf->chan == NULL) {
       set_errortext(1334);
       return -1;
       }
-   DEC_NARTHREADS;
+   if ((p = write_hold(buf, s, n)) != NULL)
+      s = p;
    while (total < n) {
-      rc = ssh_channel_write(sshf->chan, s + total, (uint32_t)(n - total));
+      chunk = n - total;
+      if (chunk > MaxSend)
+         chunk = MaxSend;
+      rc = ssh_channel_write(sshf->chan, s + total, (uint32_t)chunk);
       if (rc == SSH_ERROR) {
-         INC_NARTHREADS_CONTROLLED;
+         write_release(buf, p);
          set_ssh_errortext(sshf->sess, 1334);
          return -1;
          }
       if (rc == 0) {
-         INC_NARTHREADS_CONTROLLED;
+         write_release(buf, p);
          set_ssh_errortext(sshf->sess, 1334);
          return -1;
          }
       total += rc;
       }
-   INC_NARTHREADS_CONTROLLED;
+   write_release(buf, p);
    sshf->byteswritten += n;
-   return (int)n;
+   return n;
 }
 
 /*

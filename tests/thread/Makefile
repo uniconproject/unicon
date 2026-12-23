@@ -55,7 +55,7 @@ endif
 # Do the tests
 Test: DoTest
 
-# sysgc runs a command for a UNIX shell.
-WINSKIP+=sysgc
+# sysgc and closepipe run a command for a UNIX shell.
+WINSKIP+=sysgc closepipe
 
 include $(srcdir)/../Makefile.test

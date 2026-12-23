@@ -260,9 +260,20 @@ BIO* connect_encrypted(char* host, unsigned short port, char* store_path,
     */
    SSL_set_tlsext_host_name(ssl, host);
 
-   /* Attempt to connect and perform the handshake */
-   errno = 0;
-   if (BIO_do_connect(bio) <= 0 || (errno = 0, BIO_do_handshake(bio) <= 0)) {
+   /*
+    * Attempt to connect and perform the handshake.  Go on when a signal
+    * breaks into either.
+    */
+   do {
+      errno = 0;
+      r = BIO_do_connect(bio);
+      } while (r <= 0 && errno == EINTR && BIO_should_retry(bio));
+   if (r > 0)
+      do {
+         errno = 0;
+         r = BIO_do_handshake(bio);
+         } while (r <= 0 && errno == EINTR && BIO_should_retry(bio));
+   if (r <= 0) {
       int e = TP_ECONNECT, saved_errno = errno;
       if ((ssldisc->verify != 0) && (SSL_get_verify_result(ssl) != X509_V_OK))
          e = TP_EVERIFY;

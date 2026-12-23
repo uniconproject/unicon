@@ -1006,6 +1006,53 @@ struct addrinfo **saddrs;
 static int saddrs_n;
 
 /*
+ * connect() on a blocking socket.  When a signal breaks into it, the
+ * connection is still being made and a second connect() would fail:
+ * wait for the end of the first.  Most systems restart connect() after
+ * a handler set with SA_RESTART; Haiku returns EINTR.  Messaging files
+ * use this too.  The caller counts itself out.
+ */
+int sock_connect_blocking(int s, struct sockaddr *sa, int len)
+{
+   int rc = connect(s, sa, len);
+
+#if !NT
+   if (rc < 0 && errno == EINTR) {
+      struct sockaddr_storage peer;
+      struct pollfd pfd;
+      unsigned int n;
+      int err;
+
+      for (;;) {
+         pfd.fd = s;
+         pfd.events = POLLOUT;
+         pfd.revents = 0;
+         if (poll(&pfd, 1, -1) < 0) {
+            if (errno == EINTR)
+               continue;
+            return -1;
+            }
+         n = sizeof(err);
+         if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &n) < 0)
+            return -1;
+         if (err != 0) {
+            errno = err;
+            return -1;
+            }
+         /* Only a peer proves the connection; see sock_connect_sa(). */
+         n = sizeof(peer);
+         if (getpeername(s, (struct sockaddr *)&peer, &n) == 0)
+            return 0;
+         if (errno != ENOTCONN)
+            return -1;
+         usleep(1000);
+         }
+      }
+#endif                                  /* !NT */
+   return rc;
+}
+
+/*
  * UDP open() stores the destination in saddrs[] and does not connect(2).
  * DTLS needs a connected datagram socket; connect using that saved peer.
  */
@@ -3331,7 +3378,10 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
    {
    int connect_errno;
    DEC_NARTHREADS;
-   rc = connect(s, sa, len);
+   if (timeout > 0)
+      rc = connect(s, sa, len);
+   else
+      rc = sock_connect_blocking(s, sa, len);
    connect_errno = errno;
    INC_NARTHREADS_CONTROLLED;
    errno = connect_errno;
@@ -3347,7 +3397,7 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
       }
       errno = connect_err;
 
-      if (rc < 0 && errno == EINPROGRESS) {
+      if (rc < 0 && (errno == EINPROGRESS || errno == EINTR)) {
          /* The connect is in progress, so select() must be used to wait. */
          fd_set ws, es;
          struct timeval tv;

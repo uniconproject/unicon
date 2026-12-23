@@ -1358,6 +1358,7 @@ int sock_send                   (char* addr, char* msg, int msglen, int af_fam);
 int sock_recv                   (int f, struct b_record **rp, int nb,
                                  word mtx);
 int sock_wait_readable          (int s, int timeout);
+int sock_connect_blocking       (int s, struct sockaddr *sa, int len);
 long long sock_now_ms           (void);
 word sock_write                 (int f, char *s, word n);
 #define WriteCopySize 1024      /* longer strings are copied to the C heap */

@@ -60,6 +60,7 @@
 #endif
 
 void set_gaierrortext(int rc);
+int sock_connect_blocking(int s, struct sockaddr *sa, int len);
 
 int unixconnect(PURI puri, Tpdisc_t* tpdisc)
 {
@@ -114,7 +115,8 @@ int unixconnect(PURI puri, Tpdisc_t* tpdisc)
       continue;
     }
 
-    if (connect(disc->fd,res->ai_addr, res->ai_addrlen) == 0) {
+    if (sock_connect_blocking(disc->fd, res->ai_addr,
+                              (int)res->ai_addrlen) == 0) {
       break;
     }
 

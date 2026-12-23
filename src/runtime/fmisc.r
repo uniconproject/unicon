@@ -3574,6 +3574,7 @@ function{0,1} spawn(x, blocksize, stringsize, stacksize, soft)
             runerr(183, x);
             }
 #endif                                   /* ConcurrentCOMPILER */
+         before_threads();
          TURN_ON_CONCURRENT();
 #if ConcurrentCOMPILER || defined(SoftThreads)
          CURTSTATE();

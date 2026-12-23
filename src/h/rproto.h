@@ -1538,6 +1538,7 @@ word serial_batch(void *ctr, int isatomic);
 int narthreads_inc_fast(void);
 #endif                                  /* HAVE_C11_ATOMICS */
 void clean_threads();
+void before_threads(void);
 void init_threads();
 int msg_receive( dptr dccp, dptr dncp, dptr msg, int timeout);
 int msg_send( dptr dccp, dptr dncp, dptr msg, int timeout);

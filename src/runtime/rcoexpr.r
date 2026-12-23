@@ -1158,6 +1158,26 @@ void clean_threads()
 }
 
 /*
+ * before_threads() - what has to be done before the first thread starts.
+ *
+ * Haiku's C library loads a library of its own when a program first uses
+ * a time function, as OpenSSL does to check a certificate.  exit() in
+ * R1 beta 6 does not wait for a thread that is loading a library, and
+ * runs the end of the half loaded one: error 302.  Load it now.
+ */
+void before_threads(void)
+{
+#host #ifdef __HAIKU__
+   static int done = 0;
+
+   if (!done) {
+      done = 1;                 /* the first call has no other thread */
+      tzset();
+      }
+#host #endif
+}
+
+/*
  * halt_thread() - stop the calling thread while another ends the program.
  * It counts out and sleeps until the process exits.
  */

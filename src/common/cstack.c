@@ -51,6 +51,7 @@
 #ifdef CStackTrace
 #include <dlfcn.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -160,14 +161,16 @@ static int cstack_readable(void *p, size_t n)
  * where this file does not know the context's layout.  The return
  * address is in the link register or, on x86, on top of the stack.  A
  * pc of 0, from a call through a null function pointer, is a real pc.
+ * *fp is the frame pointer where cstack_walk() is to follow it.
  */
-static int cstack_fault_regs(void *ctx, void **pc, void **ret)
+static int cstack_fault_regs(void *ctx, void **pc, void **ret, void ***fp)
 {
    ucontext_t *uc = ctx;
    void **sp = NULL;
    int known = 1;
 
    *pc = *ret = NULL;
+   *fp = NULL;
    if (uc == NULL)
       return 0;
 #if defined(__linux__) && defined(__x86_64__)
@@ -194,6 +197,7 @@ static int cstack_fault_regs(void *ctx, void **pc, void **ret)
 #elif defined(__HAIKU__) && defined(__x86_64__)
    *pc = (void *)uc->uc_mcontext.rip;
    sp = (void **)uc->uc_mcontext.rsp;
+   *fp = (void **)uc->uc_mcontext.rbp;
 #else
    known = 0;
 #endif
@@ -202,10 +206,34 @@ static int cstack_fault_regs(void *ctx, void **pc, void **ret)
    return known;
 }
 
+/*
+ * Print pc and its callers by the chain of frame pointers.  Haiku's
+ * unwinder cannot walk past a signal handler.  The run-time system and
+ * Haiku's own libraries keep frame pointers; a function that does not
+ * is left out or ends the walk.
+ */
+static void cstack_walk(void *pc, void **fp)
+{
+   void **next;
+   int i;
+
+   cstack_frame_line(0, pc, 1, NULL, 0);
+   for (i = 1; i < CSTACK_MAX; i++) {
+      if (((uintptr_t)fp & (sizeof *fp - 1)) != 0 ||
+          !cstack_readable(fp, 2 * sizeof *fp) || fp[1] == NULL)
+         break;
+      cstack_frame_line(i, fp[1], 0, NULL, 0);
+      next = (void **)fp[0];
+      if (next <= fp)
+         break;
+      fp = next;
+      }
+}
+
 void print_cstack(void *addr, void *ctx)
 {
    char line[512];
-   void *pc, *ret;
+   void *pc, *ret, **fp;
    int i, known;
 #ifdef CStackUnwind
    int exact = 1;
@@ -217,10 +245,10 @@ void print_cstack(void *addr, void *ctx)
    struct cstack cs;
 #endif                                  /* CStackUnwind */
 
-   known = cstack_fault_regs(ctx, &pc, &ret);
+   known = cstack_fault_regs(ctx, &pc, &ret, &fp);
    if (known)
       cstack_put(line, snprintf(line, sizeof line,
-         "\nC stack of the faulting thread, fault address %p, pc %p:\n",
+         "\nC stack of the faulting thread, fault address %p,\npc %p:\n",
          addr, pc));
    else if (addr == NULL)
       cstack_put(line, snprintf(line, sizeof line,
@@ -248,6 +276,11 @@ void print_cstack(void *addr, void *ctx)
 #else                                   /* CStackUnwind */
       return;
 #endif                                  /* CStackUnwind */
+      }
+
+   if (fp != NULL) {
+      cstack_walk(pc, fp);
+      return;
       }
 
 #ifdef CStackUnwind

@@ -3470,7 +3470,7 @@ invok_methods(struct node * n, struct gentry ** gents, int ncls, struct val_loc 
     */
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =              "dptr r_dp; int fld_idx;";
+   cd->Str(0) =              "dptr r_dp = NULL; int fld_idx;";
    cd_add(cd);
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
@@ -3723,7 +3723,7 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
     */
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =              "dptr r_dp; int fld_idx;";
+   cd->Str(0) =              "dptr r_dp = NULL; int fld_idx;";
    cd_add(cd);
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
@@ -3870,7 +3870,7 @@ invok_methods_and_flds(struct node * p, struct node * n, struct gentry ** clss,
     */
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
-   cd->Str(0) =              "dptr r_dp; int fld_idx;";
+   cd->Str(0) =              "dptr r_dp = NULL; int fld_idx;";
    cd_add(cd);
    cd = alc_ary(1);
    cd->ElemTyp(0) = A_Str;
@@ -4385,7 +4385,7 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
        */
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;
-      cd->Str(0) =              "dptr r_dp;";
+      cd->Str(0) =              "dptr r_dp = NULL;";
       cd_add(cd);
       vtbl_fld_cd(vidx, ofst);
       cd = alc_ary(2);
@@ -4438,7 +4438,7 @@ field_ref(struct node *p, struct node *n, struct val_loc *rslt)
 
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;
-      cd->Str(0) =              "dptr r_dp; int fld_idx=-1;";
+      cd->Str(0) =              "dptr r_dp = NULL; int fld_idx=-1;";
       cd_add(cd);
       cd = alc_ary(1);
       cd->ElemTyp(0) = A_Str;

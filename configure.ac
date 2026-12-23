@@ -577,6 +577,7 @@ ICONCCFLAGS=
 AC_CFLAG([-Werror -Wno-parentheses-equality], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-parentheses-equality"])
 AC_CFLAG([-Werror -Wno-deprecated-non-prototype], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-deprecated-non-prototype"])
 AC_CFLAG([-Werror -Wno-unused-value], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-unused-value"])
+AC_CFLAG([-Werror -Wno-unused-variable], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-unused-variable"])
 AC_CFLAG([-Werror -Wno-return-type], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-return-type"])
 
 #if test x"${enable_werror}" = x"yes" ; then

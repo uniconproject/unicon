@@ -1,0 +1,93 @@
+#
+# The variables that the translator adds, __1, __2 and so on, are local
+# to the procedure or method that holds the expression.  A global of the
+# same name must not change, and a program may declare them itself.
+#
+procedure initializer()             # reads the global, declares only n
+   local n := __1
+   return n || " " || *[: 1 to 3 :]
+end
+
+class Num(n)
+   method get(d)
+      return n + (\d | 0)
+   end
+   method both(L)                   # x$m() and a list comprehension
+      return L[1]$get(10) + *[: !L :]
+   end
+   method three()                   # in the initial clause
+      static k
+      initial k := [: 1 to 3 :]
+      return *k
+   end
+initially(x)
+   n := *[: 1 to x :]
+end
+
+record box(o)
+
+procedure index(L)
+   return L[1]$get()
+end
+
+procedure field(b)
+   return b.o$get(1)
+end
+
+procedure call(x)
+   local y
+   y := x
+   return same(y)$get(2)
+end
+
+procedure same(x)
+   return x
+end
+
+procedure gen(L)                    # each co-expression has its own
+   local c, d
+   c := create (!L)$get()
+   d := create (!L)$get()
+   return [@c, @d, @c, @d]
+end
+
+procedure nested(L)
+   return [: [: (!L)$get() :] :]
+end
+
+procedure declared(L, __1, __2)     # as the translator names them
+   local n, __3
+   static __4
+   n := *[: !L :] + *[: 1 to 2 :] + *[: 1 to 3 :] + *[: 1 to 4 :]
+   return n || " " || L[1]$get()
+end
+
+procedure later(L)                  # the globals, named after a temporary
+   local n
+   n := *[: !L :]
+   return n || " " || __1 || " " || L[1]$get() || " " || __2
+end
+
+global __1, __2, __3, __4, __5, __6, __7, __8, __9
+
+procedure main()
+   local a, b, p
+
+   every (__1 | __2 | __3 | __4 | __5 | __6 | __7 | __8 | __9) := "global"
+   a := Num(5)
+   b := Num(6)
+   write(index([a]), " ", field(box(a)), " ", call(a))
+   write(declared([a, b]))
+   write(a.both([b, a]), " ", a.three())
+   every writes(!gen([a, b]), " ")
+   write()
+   every writes(!!nested([a, b]), " ")
+   write()
+   every p := (__1 | __2 | __3 | __4 | __5 | __6 | __7 | __8 | __9) do
+      if p ~=== "global" then write("a global was set to ", image(p))
+   write(later([a, b]))
+   write(initializer())
+   every p := (__1 | __2 | __3) do
+      if p ~=== "global" then write("a global was set to ", image(p))
+   write("done")
+end

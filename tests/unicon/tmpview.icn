@@ -1,0 +1,33 @@
+#
+# With unicon -C, o.A for a superclass A takes temporary variables of its
+# own when the whole file has been read.  They are not the ones that a
+# list comprehension around it has.
+#
+class Base(v)
+   method get()
+      return v
+   end
+end
+
+class Derived : Base()
+   method get()
+      return "derived"
+   end
+end
+
+procedure calls(L)
+   return [: (!L).Base.get() :]
+end
+
+procedure views(L)
+   return [: (!L).Base :]
+end
+
+procedure main()
+   local L
+
+   L := [Derived(1), Derived(2)]
+   every writes(!calls(L), " ")
+   write()
+   write(*views(L))
+end

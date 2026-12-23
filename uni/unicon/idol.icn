@@ -761,6 +761,7 @@ class Method : declaration (Class, locals, initl, procbody, abstract_flag, first
     yyprint(")\n")
     if /abstract_flag then {
        yyprint(locals)
+       print_temps(fields, locals, initl, procbody)
        if exists_statlists(locals) then {
           yyprint("\ninitial {")
           if initl ~=== &null then { # append into existing initial

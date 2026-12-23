@@ -410,10 +410,6 @@ typedef int SQLUINTEGER, SQLRETURN, RETCODE, SQLLEN, SQLULEN;
 #endif                          /* HAVE_LIBOPENAL */
 #endif                          /* Audio */
 
-#if HAVE_OGG
-typedef int OggVorbis_File, vorbis_info;
-#endif                                  /* HAVE_OGG */
-
 #ifdef HAVE_VOICE
    typedef int VSESSION, PVSESSION;
 #endif                          /* HAVE_VOICE */

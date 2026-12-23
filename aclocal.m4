@@ -433,7 +433,6 @@ AC_DEFUN([CHECK_OPENAL],
 do_arg_with([openal])
 if test "x$with_openal" != "xno"; then
   do_lib_check([openal], [${openal_HOME}], [AL/al.h], [alGetSourceiv], [HAVE_LIBOPENAL], [C])
-  do_lib_check([alut],   [${openal_HOME}], [AL/alut.h], [alutGetMajorVersion], [HAVE_LIBALUT], [C])
 fi
 ])
 

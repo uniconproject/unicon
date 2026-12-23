@@ -95,7 +95,7 @@ void var_dcls()
    {
    register int i;
    register struct gentry *gptr;
-   struct gentry *gbl_main;
+   struct gentry *gbl_main = NULL;
    struct pentry *prc_main;
    int n_glob = 0;
    int n_disp = -1;

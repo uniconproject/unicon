@@ -277,7 +277,7 @@ void putconst(int n, int flags, int len, word pc, union xval *valp)
 void putfield(word fname, struct gentry *gp, int fnum)
    {
    register struct fentry *fp;
-   register struct rentry *rp, *rp2;
+   register struct rentry *rp, *rp2 = NULL;
    word hash;
 
    fp = flocate(fname);

@@ -42,7 +42,8 @@
 #define UNW_LOCAL_ONLY
 #include <libunwind.h>
 #elif defined(__GNUC__) && \
-   (defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__))
+   (defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) || \
+    defined(__HAIKU__))
 #define CStackTrace 1
 #include <unwind.h>
 #endif
@@ -190,6 +191,9 @@ static int cstack_fault_regs(void *ctx, void **pc, void **ret)
 #elif defined(__APPLE__) && defined(__aarch64__)
    *pc = (void *)uc->uc_mcontext->__ss.__pc;
    *ret = (void *)uc->uc_mcontext->__ss.__lr;
+#elif defined(__HAIKU__) && defined(__x86_64__)
+   *pc = (void *)uc->uc_mcontext.rip;
+   sp = (void **)uc->uc_mcontext.rsp;
 #else
    known = 0;
 #endif

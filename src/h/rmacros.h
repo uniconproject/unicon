@@ -37,6 +37,7 @@
 #define RngAsgnDone  (-2)       /* handled: engine installed, removed or seeded */
 #define RngAsgnErr   (-3)       /* error already reported (err_msg) */
 #define RngPeekNot   (-2)       /* rng_peek(): not &random[s] */
+#define RngSwapFail  (-2)       /* rng_swap_kywd(): x := y would fail */
 
 #define Pi 3.14159265358979323846264338327950288419716939937511
 
@@ -1261,6 +1262,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
    #define NEXT_RECID(ctr) ((ctr)++)
 #endif
 
+/*
+ * Why a thread is counted out of the run-time system (threadstate Rtout):
+ *  RtoutLeave after icall.h's LeaveRuntime(), RtoutCall during a call
+ *  through a C prototype, RtoutHost while a host program that embeds the
+ *  run-time system runs on the thread between its calls.
+ */
+#define RtoutLeave 1
+#define RtoutCall 2
+#define RtoutHost 3
+
 #ifdef Concurrent
 
    #define CE_INBOX_SIZE        1024
@@ -1330,13 +1341,24 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define SYNC_GLOBAL_CURTSTATE()  do if (!is_concurrent) global_curtstate = \
       TSTATE_GET(); while (0)
 
-#define TLS_CURTSTATE_ONLY()  struct threadstate *curtstate = TSTATE_GET();
+/*
+ * Many functions use curtstate and curtstate_ce only in some builds,
+ * so the compiler is told that they may go unused.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+#define MayBeUnused __attribute__((unused))
+#else                                   /* __GNUC__ || __clang__ */
+#define MayBeUnused
+#endif                                  /* __GNUC__ || __clang__ */
+
+#define TLS_CURTSTATE_ONLY()  struct threadstate *curtstate MayBeUnused = \
+    TSTATE_GET();
 
 
-#define GET_CURTSTATE()  struct threadstate *curtstate = \
+#define GET_CURTSTATE()  struct threadstate *curtstate MayBeUnused = \
     global_curtstate? global_curtstate: TSTATE_GET();
 
-#define CURTSTATE_CE() struct b_coexpr *curtstate_ce = curtstate->c;
+#define CURTSTATE_CE() struct b_coexpr *curtstate_ce MayBeUnused = curtstate->c;
 
 #ifdef NativeCoswitch
 #define SYNC_CURTSTATE_CE() if (curtstate->c != curtstate_ce) curtstate_ce = curtstate->c;
@@ -2343,7 +2365,7 @@ static inline word uq_char_key(const unsigned char *p, int w)
 
 #define DEC_NARTHREADS_ALWAYS                           \
       do {                                              \
-        int __rv;                                       \
+        int __rv MayBeUnused;                           \
         DEC_NARTHREADS_BASIC;                           \
       } while (0)
 
@@ -2351,7 +2373,7 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define DEC_NARTHREADS                                  \
       do {                                              \
         if (is_concurrent) {                            \
-          int __rv;                                     \
+          int __rv MayBeUnused;                         \
           DEC_NARTHREADS_BASIC;                         \
         }                                               \
         else                                            \

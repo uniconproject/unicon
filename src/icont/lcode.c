@@ -84,7 +84,7 @@ word pc = 0;            /* simulated program counter */
 void gencode()
    {
    register int op, k, lab;
-   int j, nargs, flags, implicit;
+   int j, nargs = 0, flags, implicit = 0;
    char *name, *synt;
    word id, procname = -1;
    struct centry *cp;

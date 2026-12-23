@@ -1,0 +1,143 @@
+#
+# A Unicon program that unicon -shared makes into libexported.so, whose
+# C functions host_shared.c calls.
+#
+$export "long add(long a, long b)"
+$export "double mean(double x, double y, float z)"
+$export "char *greet(const char *text)"
+$export "void hello(void)"
+$export "unsigned char wrap(int n) as wrap_byte"
+$export "bool even(int64_t n)"
+$export "int bad(int x)"
+$export "int quit(int status)"
+$export "char *nothing()"
+$export "unicon_value squares(int n)"
+$export "size_t size(unicon_value v)"
+$export "char *shout(const char *s)"
+$export "unsigned long long same64(unsigned long long x)"
+$export "long long huge(void)"
+$export "unsigned long long hugeu(void)"
+$export "long unsigned int twice(unsigned short int x)"
+
+procedure add(a, b)
+   return a + b
+end
+
+procedure mean(x, y, z)
+   return (x + y + z) / 3.0
+end
+
+procedure greet(who)
+   return "Hello, " || (\who | "nobody") || "!"
+end
+
+procedure hello()
+   write("hello from Unicon")
+end
+
+procedure wrap(n)
+   return n % 256
+end
+
+procedure even(n)
+   return if n % 2 = 0 then 1 else 0
+end
+
+procedure bad(x)
+   return x + "z"
+end
+
+procedure quit(status)
+   exit(status)
+end
+
+procedure nothing()
+end
+
+procedure squares(n)
+   local L := []
+   every put(L, (1 to n)^2)
+   return L
+end
+
+procedure size(v)
+   return *v
+end
+
+# a C function that calls the run-time system by name
+procedure shout(s)
+   static f
+   initial f := loadfunc("./libconv.so", "shout")
+   return f(s)
+end
+
+procedure same64(x)
+   return x
+end
+
+procedure huge()
+   return 2^70
+end
+
+procedure hugeu()
+   return 2^70
+end
+
+procedure twice(x)
+   return 2 * x
+end
+
+$export "unsigned long long hexu(void)"
+$export "unsigned long long realu(void)"
+
+# values that convert to integers beyond long long; the conversion does
+# not use the program's integer()
+procedure hexu()
+   return integer("ffffffffffffffff")
+end
+
+procedure integer(s)
+   return "16r" || s
+end
+
+procedure realu()
+   return 2.0^63
+end
+
+$export "char *accent(char *s)"
+
+procedure accent(s)
+   return s || "é →"
+end
+
+$export "long noted(const char *s)"
+$export "void fill(void)"
+$export "char *filled(void)"
+$export "void empty(void)"
+
+global notes, filler
+
+# how many times it was called
+procedure noted(s)
+   initial notes := 0
+   return notes +:= 1
+end
+
+# fills the string region but for a few bytes
+procedure fill()
+   local total, used, i
+   collect()
+   i := 0
+   every total := &regions do if (i +:= 1) = 2 then break
+   i := 0
+   every used := &storage do if (i +:= 1) = 2 then break
+   filler := repl("x", total - used - 8)
+end
+
+procedure filled()
+   return filler
+end
+
+procedure empty()
+   filler := &null
+end

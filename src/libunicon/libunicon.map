@@ -1,0 +1,32 @@
+/*
+ * Symbols libunicon exports: the C interface in unicon.h, what the C
+ * code that unicon -shared writes calls besides, and the run-time entry
+ * points that C functions loaded by the program call (icall.h, the
+ * IPL's C functions).  Everything else stays inside the library.  The
+ * library is linked with -Bsymbolic, so its own calls reach its own
+ * run-time system even when another copy, such as iconx's, defines the
+ * same names in the same process.
+ */
+{
+  global:
+    unicon_call; unicon_close; unicon_copy;
+    unicon_errornumber; unicon_errortext; unicon_errorvalue;
+    unicon_exitstatus; unicon_getint; unicon_getreal; unicon_getstring;
+    unicon_global; unicon_image; unicon_index; unicon_init; unicon_int;
+    unicon_isnull; unicon_list; unicon_load; unicon_load_memory;
+    unicon_null; unicon_proc; unicon_real; unicon_release; unicon_size;
+    unicon_status; unicon_string; unicon_stringn; unicon_subscript;
+    unicon_type;
+    unicon_shared_getuint; unicon_shared_text; unicon_shared_uint;
+    alcfile; alcstr;
+    /* alcreal exists only where a real is not held in a descriptor; a
+       pattern names it without an error where it does not */
+    alcreal*;
+    cnv_c_str; cnv_int; cnv_real; cnv_str;
+    cpslots; cptypedarray; getdbl; nulldesc;
+    getIArrDataPtr; getRArrDataPtr; mkIArray; mkIlist; mkRArray; mkRlist;
+    icall_enter_runtime; icall_leave_runtime;
+    palnum; rgbkey;
+  local:
+    *;
+};

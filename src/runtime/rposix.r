@@ -3089,22 +3089,22 @@ static int sockg_proto(void *h, dptr rv)
 {
    int fd = sock_peek_fd(h);
    struct sock_meta *m;
-   int proto;
-   unsigned int len;
 
    m = sock_meta_get(fd, 0);
    if (m != NULL && m->proto >= 0) {
       MakeInt(m->proto, rv);
       return FILEPEEK_OK;
       }
-#ifdef SO_PROTOCOL
-   proto = 0;
-   len = sizeof(proto);
+#host #ifdef SO_PROTOCOL
+   {
+   int proto = 0;
+   unsigned int len = sizeof(proto);
    if (getsockopt(fd, SOL_SOCKET, SO_PROTOCOL, (char *)&proto, &len) == 0) {
       MakeInt(proto, rv);
       return FILEPEEK_OK;
       }
-#endif                                  /* SO_PROTOCOL */
+   }
+#host #endif
    return FILEPEEK_FAIL;
 }
 
@@ -3299,7 +3299,7 @@ int sock_wait_readable(int s, int timeout)
  */
 static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
 {
-   int rc, saveflags;
+   int rc, saveflags = 0;
 
    if (timeout > 0) {
 #if UNIX
@@ -7381,10 +7381,12 @@ dptr make_host_from_addrinfo(char *name, struct addrinfo *res0,  dptr result)
    result->dword = D_Record;
    result->vword.bptr = (union block *)rp;
 
-   if (res0->ai_canonname)
+   if (res0->ai_canonname) {
       String(rp->fields[0], res0->ai_canonname);
-   else
+      }
+   else {
       String(rp->fields[0], name);
+      }
 
    String(rp->fields[1], name);
 
@@ -7587,8 +7589,21 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    dptr dp, ret = NULL;
    dptr saved_xargp;
    word saved_xnargs, saved_lastop;
-   word callproc[100];
+   word callbuf[100], *callproc = callbuf;
    CURTSTATE_AND_CE();
+
+   /*
+    * Each argument takes one instruction of at most two words.  In the
+    * library, a call that an error ends at its boundary frees the
+    * memory (embed_callmem()).
+    */
+   if (nargs > 40 &&
+#ifdef UniconLibrary
+       (callproc = embed_callmem((nargs + 10) * 3 * sizeof(word))) == NULL)
+#else                                   /* UniconLibrary */
+       (callproc = malloc((nargs + 10) * 3 * sizeof(word))) == NULL)
+#endif                                  /* UniconLibrary */
+      fatalerr(305, NULL);
 
    saved_sp = sp;
    /* the caller's operation and arguments, for a traceback */
@@ -7645,6 +7660,12 @@ dptr calliconproc(struct descrip proc, dptr args, int nargs)
    xnargs = saved_xnargs;
    lastop = saved_lastop;
 
+   if (callproc != callbuf)
+#ifdef UniconLibrary
+      embed_callfree(callproc);
+#else                                   /* UniconLibrary */
+      free(callproc);
+#endif                                  /* UniconLibrary */
    return ret;
 }
 
@@ -7727,7 +7748,7 @@ struct descrip register_sig(int sig, struct descrip handler)
    struct descrip old;
 
 #ifdef MultiProgram
-   curpstate->signal = 0;
+   ATOMIC_STORE(curpstate->signal, 0);
    ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
 #endif                                  /* MultiProgram */
    MUTEX_LOCKID(MTX_HANDLERS);
@@ -7788,7 +7809,7 @@ void signal_dispatcher(int sig)
 
    proc = handlers[sig];
 #ifdef MultiProgram
-   curpstate->signal = 0;
+   ATOMIC_STORE(curpstate->signal, 0);
    ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
 #endif                                  /* MultiProgram */
 
@@ -7805,7 +7826,7 @@ void signal_dispatcher(int sig)
           * report the signal back to its parent.  The signal number is
           * stored first; the bit publishes it to the interpreter loop.
           */
-         curpstate->signal = sig;
+         ATOMIC_STORE(curpstate->signal, sig);
          ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
          errno = saved_errno;
          return;
@@ -7918,8 +7939,15 @@ void run_pending_traps(void)
       MUTEX_UNLOCKID(MTX_HANDLERS);
 
       /* trap(sig, &null) since the signal arrived drops it. */
-      if (!is:null(proc))
+      if (!is:null(proc)) {
+#ifdef UniconLibrary
+         embed_trap(sig, 1);
+#endif                                  /* UniconLibrary */
          call_trap(proc, sig);
+#ifdef UniconLibrary
+         embed_trap(sig, 0);
+#endif                                  /* UniconLibrary */
+         }
 
       MUTEX_LOCKID(MTX_HANDLERS);
       running[sig] = 0;
@@ -7938,6 +7966,38 @@ void run_pending_traps(void)
 #endif                                  /* MultiProgram */
       }
 }
+
+#ifdef UniconLibrary
+/*
+ * trap_abandon - the trap() handler of sig, which run_pending_traps()
+ *  started in this thread, was ended by an error or exit() that went
+ *  back to a library call's boundary.  Let the signal's handler run
+ *  again, at the next boundary if the signal came meanwhile.
+ */
+void trap_abandon(int sig)
+{
+   int again;
+#ifdef MultiProgram
+   struct progstate *ps = curpstate;
+   AtomicInt *pending = ps->Trap_pending;
+   int *running = ps->Trap_running;
+#else                                   /* MultiProgram */
+   AtomicInt *pending = trap_pending;
+   int *running = trap_running;
+#endif                                  /* MultiProgram */
+
+   MUTEX_LOCKID(MTX_HANDLERS);
+   running[sig] = 0;
+   again = ATOMIC_LOAD(pending[sig]);
+   MUTEX_UNLOCKID(MTX_HANDLERS);
+   if (again)
+#ifdef MultiProgram
+      ATOMIC_OR(ps->attention, ATTN_TRAP);
+#else                                   /* MultiProgram */
+      ATOMIC_OR(traps_attention, 1);
+#endif                                  /* MultiProgram */
+}
+#endif                                  /* UniconLibrary */
 
 #if UNIX
 /*

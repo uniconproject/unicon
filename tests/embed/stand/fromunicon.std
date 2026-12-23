@@ -1,0 +1,28 @@
+add: 42
+mean: 2.5
+greet: Hello, Unicon!
+greet(&null): Hello, nobody!
+hello from Unicon
+wrap_byte: 2
+even: 1 0
+
+Run-time error 102
+File exported.icn; Line 47
+numeric expected
+offending value: "z"
+Traceback:
+   bad(1)
+   {1 + "z"} from line 47 in exported.icn
+bad: 0, status 2, numeric expected
+add after the error: 3, status 0
+
+Run-time error 205
+File exported.icn; Line 70
+a C function without a prototype would call another run-time system in this process
+offending value: "a C function wit..."
+Traceback:
+   shout("x")
+   loadfunc("./libconv.so","shout",&null) from line 70 in exported.icn
+shout: failed, status 2
+loadfunc: 255
+own error: error 102

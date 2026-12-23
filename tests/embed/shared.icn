@@ -1,0 +1,124 @@
+#
+# Runs host_shared, which calls the C functions of libexported.so, and
+# shows what the translator says about $export prototypes it rejects.
+#
+# a directory for a library
+$define ADIR "مكتبة"
+
+procedure main()
+   system("./host_shared")
+   every translate("$export \"" || ("int" | "struct s f(int)" | "int f(int *)" |
+                                    "int f(void x)" | "void *f(int)" |
+                                    "int f(int) as" | "int f(int) x") || "\"")
+   translate("$export int f(int)")
+   translate("$export \"int f(int)\"\n$export \"int g(int) as f\"\n_
+              procedure f(x)\nend\nprocedure g(x)\nend")
+   translate("$export \"int nope(int)\"")
+   translate("$export \"int f(int) as unicon_f\"\nprocedure f(x)\nend")
+   translate("procedure main()\nend")
+   translate("$export \"int main(int)\"\nprocedure main(x)\nend")
+   translate("$export \"int f(int) assume\"\nprocedure f(x)\nend")
+   translate("$export \"long unsigned f(signed short int)\"\n_
+              $export \"unsigned long long int g(long int signed)\"\n_
+              procedure f(x)\nend\nprocedure g(x)\nend")
+   # the header takes the library's name without lib and .so
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend", "my.lib.so.2")
+   translate("$export \"int f(int default)\"\nprocedure f(x)\nend")
+   translate("$export \"int f(int x, int x)\"\nprocedure f(x, y)\nend")
+   # a procedure of a package, exported by the name without the prefix
+   translate("package pk\n$export \"int f(int)\"\nprocedure f(x)\nend",, 1)
+   # a C name that the C library or libunicon defines
+   translate("$export \"int rename(int x)\"\nprocedure rename(x)\nend")
+   translate("$export \"int f(int)\"\n$export \"void g(int) as free\"\n_
+              procedure f(x)\nend\nprocedure g(x)\nend")
+   # a header that is not the translator's stays as it is
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend",,, "/* mine */")
+   # a build that fails leaves an earlier library and header, and a
+   # file of the user's beside them, as they are
+   translate("$export \"int f(int)\"\n$export \"int nope(int)\"\n_
+              procedure f(x)\nend",,, "/* built with unicon -shared. */", 1)
+   # a directory whose name is not ASCII
+   mkdir(ADIR)
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend",
+             ADIR || "/libshtmp.so")
+   rmdir(ADIR)
+   # the source file named without .icn
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend",, 1,,, "shtmp")
+   # a library name that begins with a digit, and one that is empty
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend", "lib3d.so")
+   translate("$export \"int f(int)\"\nprocedure f(x)\nend", "lib.so")
+   # a package declaration that is skipped, and one after an $export
+   translate("$ifdef NOPE\npackage zz\n$endif\n$export \"int f(int)\"\n_
+              procedure f(x)\nend",, 1)
+   translate("$export \"int f(int)\"\npackage pk\nprocedure f(x)\nend")
+   # names that C++ reserves
+   translate("$export \"int f(int class)\"\nprocedure f(x)\nend")
+   translate("$export \"int f(int) as new\"\nprocedure f(x)\nend")
+   translate("$export \"char const *f(char const *s)\"\nprocedure f(s)\nend",, 1)
+   # what the header declares: a parameter without a name stays so, and
+   # _Bool, which C++ does not have, is bool
+   translate("$export \"int f(int, int a1, const char *)\"\n_
+              procedure f(x, y, z)\nend",, "header")
+   translate("$export \"_Bool f(const _Bool, _Bool b)\"\n_
+              procedure f(x, y)\nend",, "header")
+end
+
+# Build a library from src with -shared and show what the translator says;
+# with built, also what it built, and if built is "header", the header's
+# declaration of f; hdr, if given, is a header already there;
+# with old, a library and a file beside the header are there too; arg
+# names the source file on the command line.
+procedure translate(src, out, built, hdr, old, arg)
+   local f, line, said, cmd
+   /arg := "shtmp.icn"
+   putfile("shtmp.h", \hdr)
+   if \old then
+      every putfile("libshtmp.so" | "shtmp.h.tmp", "mine")
+   putfile("shtmp.icn", src)
+   writes(image(src[1:find("\n", src) | 0]), ":")
+   # open fails on a command that writes nothing, so echo a line too
+   cmd := getenv("EMBED_UC") || " -s -shared"
+   if \out then cmd ||:= " -o " || out
+   f := open(cmd || " " || arg || " 2>&1; echo", "p") |
+      stop("cannot run the translator")
+   while line := read(f) do
+      if *line > 0 then {
+         writes(" ", line)
+         said := 1
+         }
+   close(f)
+   # a rejected program leaves no library or header
+   if \said then
+      every writes(" (left ", stat(line := "shtmp.h" | "libshtmp.so") & line, ")")
+   if \old then
+      every line := "libshtmp.so" | "shtmp.h.tmp" do
+         if not (f := open(line) & read(f) == "mine" & close(f)) then
+            writes(" (", line, " changed)")
+   if \out then
+      every writes(" ", stat(line := ("my.lib.h" | "3d.h" | ADIR || "/shtmp.h" |
+                                      out)) & line)
+   if \built then
+      every writes(" ", stat(line := ("shtmp.h" | "libshtmp.so")) & line)
+   if \built === "header" & f := open("shtmp.h") then {
+      while line := read(f) do
+         if find(" f(", line) then writes(" ", line)
+      close(f)
+      }
+   # nor a temporary file beside them
+   f := open(".") | stop("cannot read the directory")
+   while line := read(f) do
+      if line ? (="uni" & tab(many(&digits)) & =(".h" | ".so") & pos(0)) then
+         writes(" (left a temporary file)")
+   close(f)
+   write()
+   every remove("shtmp" || (".icn" | ".u" | ".h" | ".h.tmp") | "libshtmp.so" |
+                "my.lib.h" | "3d.h" | ".h" | "a.h" | "liba.so" |
+                ADIR || "/shtmp.h" | \out)
+end
+
+procedure putfile(name, text)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   write(f, text)
+   close(f)
+end

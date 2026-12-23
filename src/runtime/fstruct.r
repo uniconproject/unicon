@@ -1857,7 +1857,7 @@ function{0,1} pull(x,n)
 
    body {
       register word i, j;
-      register struct b_list *hp;
+      register struct b_list *hp = NULL;
       register struct b_lelem *bp;
 
       if (n <= 0)

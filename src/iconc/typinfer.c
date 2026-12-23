@@ -1223,7 +1223,7 @@ static int findloops(struct node *n, int resume, typeinfo_t *rslt_type)
    static struct loop *cur_loop = NULL;
    struct node *cases;
    struct node *clause;
-   int can_fail;
+   int can_fail = 0;
    int nargs, i;
 
    n->store = NULL;
@@ -2428,7 +2428,7 @@ static void infer_nd(nodeptr n)
    struct node *clause;
    struct store *s_store;
    struct store *f_store;
-   struct store *store;
+   struct store *store = NULL;
    struct loop {
       struct store *succ_store;
       struct store *fail_store;
@@ -2440,7 +2440,7 @@ static void infer_nd(nodeptr n)
    static struct loop *cur_loop;
    struct argtyps *sav_argtyp;
    int sav_nargs;
-   struct type *wktyp;
+   struct type *wktyp = NULL;
    struct type **shft_typs;
    int maybe_fld;
    int i;

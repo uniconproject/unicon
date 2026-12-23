@@ -972,7 +972,7 @@ static void unopa(int op, nodeptr t)
  */
 static void unopb(int op)
    {
-   register char *name;
+   register char *name = NULL;
 
    switch (op) {
 

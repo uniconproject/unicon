@@ -1,0 +1,33 @@
+#
+# A Unicon program that C, Python and Go call through libwords.so.
+#
+$export "long count(const char *text)"
+$export "char *longest(const char *text)"
+$export "double mean_length(const char *text)"
+
+procedure count(text)
+   local n := 0
+   text ? while tab(upto(&letters)) do {
+      tab(many(&letters))
+      n +:= 1
+      }
+   return n
+end
+
+procedure longest(text)
+   local w, best := ""
+   text ? while tab(upto(&letters)) do {
+      w := tab(many(&letters))
+      if *w > *best then best := w
+      }
+   return best
+end
+
+procedure mean_length(text)
+   local n := 0, total := 0
+   text ? while tab(upto(&letters)) do {
+      total +:= *tab(many(&letters))
+      n +:= 1
+      }
+   return real(total) / (0 < n)
+end

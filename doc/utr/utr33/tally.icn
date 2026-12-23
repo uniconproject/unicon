@@ -1,0 +1,11 @@
+#
+# A Unicon program that a C host loads with unicon_load().
+#
+invocable "tally"
+
+# The words of L with their counts, most frequent first.
+procedure tally(L)
+   local T := table(0)
+   every T[!L] +:= 1
+   return reverse(sortf(sort(T), 2))
+end

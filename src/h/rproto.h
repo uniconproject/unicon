@@ -471,6 +471,33 @@ void            syserr          (char *s);
 #endif /* __clang__ || __GNUC__ */
 struct b_coexpr *topact         (struct b_coexpr *ce);
 void            xmfree          (void);
+void            init_main_frame (void);
+#ifdef UniconLibrary
+/*
+ * The run-time system built as libunicon, called by a host program
+ *  (src/libunicon).
+ */
+extern int      embed_signals;
+extern int      embed_fatal;
+extern int      embed_past_header;
+int             embed_error     (FILE *log, int stopped);
+int             embed_in_call   (void);
+int             embed_fatalerr  (void);
+int             embed_noconv    (void);
+void            embed_trap      (int sig, int on);
+void            *embed_callmem  (size_t n);
+void            embed_callfree  (void *p);
+int             init_mark       (void);
+void            init_abandon    (struct threadstate *owner, int mark);
+void            trap_abandon    (int sig);
+int             embed_quiet     (void);
+int             embed_startup_error(char *s1, char *s2);
+void            embed_exit      (int status);
+void            embed_each_value(void (*f)(dptr));
+#endif                                  /* UniconLibrary */
+#ifdef NativeObjects
+void            init_class_methods(void);
+#endif                                  /* NativeObjects */
 #ifdef MultiProgram
    void resolve                 (struct progstate *pstate);
    struct progstate *findicode  (word *opnd);
@@ -1072,7 +1099,7 @@ int     rng_assign      (struct descrip y);
 int     rng_kywd_asgn   (dptr x, struct descrip y);
 int     rng_save        (dptr x, dptr eng, word *lcg, word *kr);
 void    rng_undo        (dptr eng, word lcg, word kr);
-int     rng_swap_kywd   (dptr y, dptr dx);
+int     rng_swap_kywd   (dptr x, struct descrip dy, dptr y, dptr dx);
 int     rng_peek        (dptr x, dptr y, dptr rv);
 #ifdef Concurrent
 void    rng_handoff     (struct b_coexpr *cp);

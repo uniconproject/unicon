@@ -195,7 +195,7 @@ void remove_conflicts(void)
 {
     register int i;
     register int symbol;
-    register action *p, *pref;
+    register action *p, *pref = NULL;
 
     SRtotal = 0;
     RRtotal = 0;

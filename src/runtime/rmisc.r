@@ -3730,11 +3730,13 @@ void rng_undo(dptr eng, word lcg, word kr)
 /*
  * rng_swap_kywd - for x :=: y and x <-> y, which assign y := x second:
  *  if *y is &random, assign *dx to it now, before x changes, so that an
- *  error leaves both operands as they were.  Returns 0 if *y is not
- *  &random, 1 once the assignment is made, and -1 after reporting an
- *  error.
+ *  error leaves both operands as they were.  x := y, the first
+ *  assignment, fails when *x is &pos and dy is not a position in
+ *  &subject; then nothing is assigned.  Returns 0 if *y is not &random,
+ *  1 once the assignment is made, RngSwapFail if x := y would fail, and
+ *  -1 after reporting an error.
  */
-int rng_swap_kywd(dptr y, dptr dx)
+int rng_swap_kywd(dptr x, struct descrip dy, dptr y, dptr dx)
 {
    C_integer i;
    int rc;
@@ -3742,6 +3744,19 @@ int rng_swap_kywd(dptr y, dptr dx)
 
    if (y->dword != D_Kywdint || VarLoc(*y) != &kywd_ran)
       return 0;
+   if (x->dword == D_Kywdpos) {
+      if (!cnv_c_int(&dy, &i)) {
+         err_msg(101, &dy);
+         return -1;
+         }
+      /* &subject is the descriptor after &pos, as in assignment */
+#if defined(MultiProgram) || ConcurrentCOMPILER
+      if (cvpos((long)i, UqPosLen(*(VarLoc(*x)+1))) == CvtFail)
+#else                                   /* MultiProgram || ConcurrentCOMPILER */
+      if (cvpos((long)i, UqPosLen(k_subject)) == CvtFail)
+#endif                                  /* MultiProgram || ConcurrentCOMPILER */
+         return RngSwapFail;
+      }
    rc = rng_kywd_asgn(y, *dx);
    if (rc == RngAsgnErr)
       return -1;

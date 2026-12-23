@@ -2124,7 +2124,7 @@ Deliberate Syntax Error
 #ifdef PosixFns
       {
 #if HAVE_LIBSSL
-        SSL *ssl;
+        SSL *ssl = NULL;
         SSL_CTX *ctx = NULL;
 #endif                                  /* HAVE_LIBSSL */
 #if HAVE_LIBSSH

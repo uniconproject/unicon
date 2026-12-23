@@ -1076,6 +1076,7 @@ operator{0,1} <<@ rcvbk(x,y)
             return d;
 
          default :{
+#ifdef Concurrent
             struct timespec   ts;
             struct timeval    tp;
             gettimeofday(&tp, NULL);
@@ -1095,6 +1096,7 @@ operator{0,1} <<@ rcvbk(x,y)
                ts.tv_sec  = tp.tv_sec +  x / 1000 + 1;
                ts.tv_nsec = (tp.tv_usec-1000000) * 1000;
                }
+#endif                                  /* Concurrent */
 
             MUTEX_LOCKBLK_CONTROLLED(hp, "receive(): list mutex");
 #ifdef Arrays
@@ -1105,8 +1107,20 @@ operator{0,1} <<@ rcvbk(x,y)
 #endif                                  /* Arrays */
             if (hp->size==0){
 #ifdef Concurrent
+               /*
+                * As in receive(): a wakeup with nothing queued waits
+                * again until the deadline, unless the producer is gone.
+                */
                hp->empty++;
-               CV_TIMEDWAIT_EMPTYBLK(hp, ts);
+               while (hp->size==0 && (!peer || peer->alive>=0)) {
+                  gettimeofday(&tp, NULL);
+                  if (tp.tv_sec > ts.tv_sec ||
+                      (tp.tv_sec == ts.tv_sec &&
+                       tp.tv_usec >= ts.tv_nsec / 1000))
+                     break;
+                  CV_SIGNAL_FULLBLK(hp);
+                  CV_TIMEDWAIT_EMPTYBLK(hp, ts);
+                  }
                hp->empty--;
 #endif                                  /* Concurrent */
                if (hp->size==0){

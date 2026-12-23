@@ -59,6 +59,7 @@ operator{*} ! bang(underef x -> dx)
 #ifdef UniconUnicode
          uq_prev = nulldesc;
          uq_i = -1;
+         uq_n = uq_next = 0;
 #endif                                  /* UniconUnicode */
          for (i = 1; ; i++) {
 #ifdef UniconUnicode

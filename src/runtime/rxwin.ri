@@ -860,7 +860,7 @@ int handle_misc(wdp wd, wbp w)
             handle_keypress(wb, (XKeyEvent *)&event);
             break;
          case ButtonPress:
-            ATOMIC_ADD(wd->presscount, 1);
+            (void)ATOMIC_ADD(wd->presscount, 1);
             handle_mouse(wb, (XButtonEvent *)&event);
 #ifdef Graphics3D
             if (wb->context->is_3D && wb->context->app_use_selection3D){
@@ -1628,7 +1628,7 @@ int wmap(wbp w)
    unsigned long gcmask =
       GCFont | GCForeground | GCBackground | GCFillStyle | GCCapStyle;
    struct imgdata *imd;
-   int i, r;
+   int r;
    int new_pixmap = 0, fullscreen;
    XWMHints wmhints;
    XSizeHints size_hints;
@@ -1669,14 +1669,13 @@ int wmap(wbp w)
     */
    if (ws->iconic != HiddenState) {
 
-      XSetWindowAttributes attr;
-      attr.background_pixmap = None;
-      attr.background_pixel = DCOLORS(wd)[wc->bg].c;
-      attr.border_pixel = DCOLORS(wd)[wc->fg].c;
-      attr.event_mask = StructureNotifyMask | ExposureMask;
-
 #ifdef Graphics3D
       if (ws->is_3D) {
+         XSetWindowAttributes attr;
+         attr.background_pixmap = None;
+         attr.background_pixel = DCOLORS(wd)[wc->bg].c;
+         attr.border_pixel = DCOLORS(wd)[wc->fg].c;
+         attr.event_mask = StructureNotifyMask | ExposureMask;
          attr.colormap =
             XCreateColormap(wd->display,
                             RootWindow(wd->display, wd->vis->screen),
@@ -3651,7 +3650,7 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
       unsigned long c = 0;
       int i, j;
       char name[sizeof cp->name];
-      long r, g, b;
+      long r = 0, g = 0, b = 0;
       Display *d1 = wd1->display;
       XColor clr;
       XImage *xim;
@@ -5135,7 +5134,10 @@ Pixmap loadimage(wbp w, char *filename,
                  unsigned int *height, unsigned int *width, int atorigin, int *status)
    {
    Pixmap p1, p2 = (Pixmap) NULL;
-   int xhot, yhot, i, j;
+   int xhot, yhot;
+#ifdef HAVE_LIBXPM
+   int i, j;
+#endif                                  /* HAVE_LIBXPM */
    XGCValues gcv;
    unsigned long gcmask = GCFont | GCForeground | GCBackground;
    int isxbm;
@@ -5490,7 +5492,7 @@ char my_wmap(wbp w)
    unsigned long gcmask =
       GCFont | GCForeground | GCBackground | GCFillStyle | GCCapStyle;
    struct imgdata *imd=NULL;
-   int i, r;
+   int r;
    int new_pixmap = 0;
    XWMHints wmhints;
    XSizeHints size_hints;
@@ -5498,7 +5500,9 @@ char my_wmap(wbp w)
    wcp wc = w->context;
    wdp wd = w->window->display;
    wbp wp;
+#ifdef Graphics3D
    int child_window=CHILD_WIN2D;
+#endif                                  /* Graphics3D */
 
 #ifdef Graphics3D
    if (ws->is_3D) {
@@ -5539,15 +5543,15 @@ char my_wmap(wbp w)
     */
    if (ws->iconic != HiddenState && wp->window->iconic != HiddenState) {
 
-      XSetWindowAttributes attr;
       Window win;
-      attr.background_pixmap = None;
-      attr.background_pixel = DCOLORS(wd)[wc->bg].c;
-      attr.border_pixel = DCOLORS(wd)[wc->fg].c;
-        attr.event_mask = StructureNotifyMask | ExposureMask;
 
 #ifdef Graphics3D
       if (ws->is_3D) {
+         XSetWindowAttributes attr;
+         attr.background_pixmap = None;
+         attr.background_pixel = DCOLORS(wd)[wc->bg].c;
+         attr.border_pixel = DCOLORS(wd)[wc->fg].c;
+         attr.event_mask = StructureNotifyMask | ExposureMask;
          attr.colormap =
             XCreateColormap(wd->display,
                             wp->window->win?wp->window->win:wp->window->pix,

@@ -1777,7 +1777,7 @@ void pack_grammar(void)
 void print_grammar(void)
 {
     register int i, j, k;
-    int spacing;
+    int spacing = 0;
     register FILE *f = verbose_file;
 
     if (!vflag) return;

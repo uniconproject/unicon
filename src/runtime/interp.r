@@ -121,10 +121,16 @@ struct init_site {
    word *after;                         /* just past the init's operand */
    struct threadstate *owner;           /* thread running the body */
    struct pf_marker *frame;             /* its procedure frame */
+#ifdef UniconLibrary
+   int serial;                          /* init_serial when it started */
+#endif                                  /* UniconLibrary */
    struct init_site *next;
    };
 static struct init_site *init_sites;    /* protected by MTX_INITIAL */
 static AtomicInt init_running;          /* how many; read without the lock */
+#ifdef UniconLibrary
+static AtomicInt init_serial;           /* clauses started; see init_mark() */
+#endif                                  /* UniconLibrary */
 static pthread_cond_t init_done_cv = PTHREAD_COND_INITIALIZER;
 
 /*
@@ -888,6 +894,9 @@ static word *init_enter(inst at, struct threadstate *curtstate,
    site->after = after;
    site->owner = curtstate;
    site->frame = frame;
+#ifdef UniconLibrary
+   site->serial = ++init_serial;
+#endif                                  /* UniconLibrary */
    site->next = init_sites;
    init_sites = site;
    init_running++;
@@ -904,6 +913,49 @@ static void init_leave(struct threadstate *owner, struct pf_marker *frame)
    init_finish(owner, frame);
    MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
 }
+
+#ifdef UniconLibrary
+/*
+ * init_mark - a mark for init_abandon(): the clauses that the calling
+ *  thread starts from now on are later than it.
+ */
+int init_mark(void)
+{
+   return ATOMIC_LOAD(init_serial);
+}
+
+/*
+ * init_abandon - an error or exit() took the thread owner back to the
+ *  boundary of a library call, which took mark when it began.  The
+ *  clauses the thread started since then and did not finish are owned
+ *  by procedure frames that are gone, or that belong to a co-expression
+ *  the call left where it stopped.  Finish them as a return out of the
+ *  body does: the clause is done, and the threads waiting for it go on.
+ *  A clause the thread started before mark is owned by a frame below
+ *  the boundary, which is still running it.
+ */
+void init_abandon(struct threadstate *owner, int mark)
+{
+   struct init_site **isp, *site;
+
+   if (!ATOMIC_LOAD(init_running))
+      return;
+   MUTEX_LOCKID_CONTROLLED_ALWAYS(MTX_INITIAL);
+   isp = &init_sites;
+   while ((site = *isp) != NULL) {
+      if (site->owner == owner && site->serial - mark > 0) {
+         init_rewrite(site->after);
+         *isp = site->next;
+         free(site);
+         init_running--;
+         pthread_cond_broadcast(&init_done_cv);
+         }
+      else
+         isp = &site->next;
+      }
+   MUTEX_UNLOCKID_ALWAYS(MTX_INITIAL);
+}
+#endif                                  /* UniconLibrary */
 
 /*
  * Another thread wants a collection (or the like): wait it out.
@@ -1415,16 +1467,17 @@ int interp_x(int fsig,dptr cargp)
           * Report E_Signal to the parent, with the signal name.
           */
          if (pending & ATTN_SIGNAL) {
-            if (curpstate->signal > 0) {
+            int sig = ATOMIC_LOAD(curpstate->signal);
+            if (sig > 0) {
                struct descrip val;
-               StrLoc(val) = si_i2s(signalnames, curpstate->signal);
+               StrLoc(val) = si_i2s(signalnames, sig);
                SetStrLen(val, strlen(StrLoc(val)));
                InterpEVValD(&val,E_Signal);
-               curpstate->signal = 0;
+               ATOMIC_STORE(curpstate->signal, 0);
                }
             ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
             /* A signal that landed after the clear still has to be seen. */
-            if (curpstate->signal > 0)
+            if (ATOMIC_LOAD(curpstate->signal) > 0)
                ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
             }
 #if e_line || e_loc
@@ -1627,7 +1680,9 @@ Deliberate Syntax Error
 
          case Op_Acset:         /* cset, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_acset:
+#endif                                  /*Concurrent*/
             PushVal(D_Cset);
             PushAVal(GetWord);
             InterpEVValD((dptr)(rsp-1), e_literal);
@@ -1666,7 +1721,9 @@ L_acset:
 
          case Op_Areal:         /* real, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_areal:
+#endif                                  /*Concurrent*/
             PushVal(D_Real);
 #ifdef DescriptorDouble
             PushVal(GetWord);
@@ -1718,7 +1775,9 @@ L_areal:
 
          case Op_Astr:          /* string, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_astr:
+#endif                                  /*Concurrent*/
             PushVal(GetWord);
             PushAVal(GetWord);
             InterpEVValD((dptr)(rsp-1), e_literal);
@@ -1761,7 +1820,9 @@ L_astr:
 
          case Op_Aglobal:       /* global, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_aglobal:
+#endif                                  /*Concurrent*/
             PushVal(D_Var);
             PushAVal(GetWord);
             break;
@@ -1801,7 +1862,9 @@ L_aglobal:
 
          case Op_Astatic:       /* static, absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_astatic:
+#endif                                  /*Concurrent*/
             PushVal(D_Var);
             PushAVal(GetWord);
             break;
@@ -2397,10 +2460,14 @@ invokej:
 
          case Op_Amark:         /* mark with absolute fipc */
             AbsOperandFence();
+#ifdef Concurrent
 L_amark:
+#endif                                  /*Concurrent*/
             newefp = (struct ef_marker *)(rsp + 1);
             newefp->ef_failure.opnd = (word *)GetWord;
+#ifndef Concurrent
 mark:
+#endif                                  /*Concurrent*/
             newefp->ef_gfp = gfp;
             newefp->ef_efp = efp;
             newefp->ef_ilevel = ilevel;
@@ -3113,7 +3180,9 @@ EntInterp_sp;
 
          case Op_Agoto:         /* goto absolute address */
             AbsOperandFence();
+#ifdef Concurrent
 L_agoto:
+#endif                                  /*Concurrent*/
             InterpPoll();
             opnd = GetWord;
             ripc.opnd = (word *)opnd;

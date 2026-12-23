@@ -1267,7 +1267,7 @@ static void gen_ilc(struct il_c *ilc)
    struct code *cd1;
    struct code *lbl1;
    struct code *fail_sav;
-   struct code **lbls;
+   struct code **lbls = NULL;
    int max_lbl;
    int i;
 
@@ -1425,7 +1425,7 @@ static void gen_ilc(struct il_c *ilc)
 static struct il_c *line_ilc(struct il_c *ilc)
    {
    struct il_c *ilc1;
-   struct il_c *last;
+   struct il_c *last = NULL;
    struct code *cd;
    int n;
    int i;

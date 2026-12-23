@@ -88,8 +88,11 @@ char *evquesub(wbp w, int i)
  */
 int wgetevent(wbp w, dptr res, int t)
    {
-   struct descrip xdesc, ydesc, pickdesc;
+   struct descrip xdesc, ydesc;
+#ifdef Graphics3D
+   struct descrip pickdesc;
    struct b_list *hp;
+#endif                                  /* Graphics3D */
    uword i;
    int retval;
    int waited = 0;
@@ -822,7 +825,7 @@ static int texturephrase(char *buf, long *r, long *g, long *b, long *a);
 
 int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
    {
-   int len, mul, texture;
+   int len, mul;
    char *fmt, c;
    double dr, dg, db, da = 1.0;
 
@@ -843,7 +846,9 @@ int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
 
    /* try interpreting as three comma-separated numbers */
    if (sscanf(buf, "%lf,%lf,%lf%c", &dr, &dg, &db, &c) == 3) {
+#ifdef Graphics3D
 RGBnums:
+#endif                                  /* Graphics3D */
       *r = dr;
       *g = dg;
       *b = db;
@@ -872,7 +877,9 @@ RGBnums:
       case 2:                   /* no-op, 48 bit color is internal default */
          break;
       case 3:
+#ifdef Graphics3D
 normalized:
+#endif                                  /* Graphics3D */
          *r = dr * 65535;
          *g = dg * 65535;
          *b = db * 65535;
@@ -914,7 +921,7 @@ normalized:
       }
 
 #ifdef Graphics3D
-   if ((texture = texturephrase(buf, r, g, b, a))) {
+   if (texturephrase(buf, r, g, b, a)) {
       return Failed; /* not handling textures yet */
       }
    else
@@ -5681,9 +5688,9 @@ char child_window_generic(wbp w, wbp wp, int child_window)
    wcp wc;
    struct wbind_list *curr;
    wdp wd = wp->window->display;
-   int is_3d;
-
-   is_3d = (child_window==CHILD_WIN3D)? 1 : 0;
+#ifdef Graphics3D
+   int is_3d = (child_window==CHILD_WIN3D)? 1 : 0;
+#endif                                  /* Graphics3D */
 
    /*
     * allocate a window state, and a context

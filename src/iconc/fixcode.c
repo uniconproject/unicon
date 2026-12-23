@@ -17,6 +17,7 @@
 static struct code    *ck_unneed (struct code *cd, struct code *lbl);
 static void         clps_brch (struct code *branch);
 static void         dec_refs  (struct code *cd);
+static int          has_effect(struct code *cd, int *last);
 static void         rm_unrch  (struct code *cd);
 
 /*
@@ -350,19 +351,89 @@ static void dec_refs(struct code *cd)
    }
 
 /*
+ * has_effect - may evaluating the C expression in the code array cd
+ *   call a function or assign?  A '(' after a name, a ')' or a ']' is
+ *   taken as a call, so a macro counts as one.  *last is the last
+ *   character seen that is not white space; a value location counts as
+ *   a name.
+ */
+static int has_effect(struct code *cd, int *last)
+   {
+   char *s;
+   int i;
+
+   for (i = 0; cd->ElemTyp(i) != A_End; ++i)
+      switch (cd->ElemTyp(i)) {
+         case A_Str:
+            for (s = cd->Str(i); s != NULL && *s != '\0'; ++s) {
+               if (isspace((unsigned char)*s))
+                  continue;
+               switch (*s) {
+                  case '(':
+                     if (isalnum(*last) || *last == '_' || *last == ')' ||
+                         *last == ']')
+                        return 1;
+                     break;
+                  case '=':
+                     if (s[1] == '=')
+                        ++s;            /* == */
+                     else if (*last != '!' && *last != '<' && *last != '>')
+                        return 1;
+                     break;
+                  case '+':
+                  case '-':
+                     if (s[1] == *s)
+                        return 1;       /* ++ or -- */
+                     break;
+                  }
+               *last = (unsigned char)*s;
+               }
+            break;
+         case A_Ary:
+            if (has_effect(cd->Array(i), last))
+               return 1;
+            break;
+         default:
+            *last = '_';
+            break;
+         }
+   return 0;
+   }
+
+/*
  * ck_unneed - if there is nothing between a goto and its label, except
- *   perhaps other labels or '}', it is useless, so remove it.
+ *   perhaps other labels or '}', it is useless, so remove it.  When the
+ *   goto is the then-part of an if, a condition that may call a
+ *   function or assign is still evaluated.
  */
 static struct code *ck_unneed(struct code *cd, struct code *lbl)
    {
    struct code *cd1;
+   struct code *eval;
+   int last = 0;
 
    cd1 = cd->next;
    while (cd1 != NULL && (cd1->cd_id == C_Label || cd1->cd_id == C_RBrack)) {
       if (cd1 == lbl) {
-         cd = cd->prev;
-         cd->next = cd->next->next;
-         cd->next->prev = cd;
+         if (cd->cd_id == C_If && has_effect(cd->Cond, &last)) {
+            eval = alc_ary(3);
+            eval->ElemTyp(0) = A_Str;
+            eval->Str(0) = "(void)(";
+            eval->ElemTyp(1) = A_Ary;
+            eval->Array(1) = cd->Cond;
+            eval->ElemTyp(2) = A_Str;
+            eval->Str(2) = ");";
+            eval->prev = cd->prev;
+            eval->next = cd->next;
+            cd->prev->next = eval;
+            cd->next->prev = eval;
+            cd = eval;
+            }
+         else {
+            cd = cd->prev;
+            cd->next = cd->next->next;
+            cd->next->prev = cd;
+            }
          --lbl->RefCnt;
          break;
          }
@@ -370,4 +441,3 @@ static struct code *ck_unneed(struct code *cd, struct code *lbl)
       }
    return cd;
    }
-

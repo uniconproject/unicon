@@ -42,6 +42,8 @@ global warnings
 global plainnames   # -N: record source names without their directories
 global ofilename    # the -o name
 global depsonly, deplist   # -MM: list dependencies, and what was found
+global shared, shared_exports   # -shared, and the $export prototypes
+global shared_source   # the first source file, which names the library
 global iconc_tmpfnames  # translated files that unicon -C hands to iconc
 
 #
@@ -491,6 +493,7 @@ procedure unicon_help()
    "   -o ofile    : generate executable named ofile",
    "   -O          : optimize (under construction)",
    "   -s          : work silently",
+   "   -shared     : build a shared library with C functions for $export",
    "   -t          : turn on tracing",
    "   -u          : warn of undeclared variables",
    "   -v i        : set diagnostic verbosity level to i",
@@ -589,7 +592,7 @@ procedure unicon(argv)
    local tmpfnames, tmpopt, skip, parseonly,
       EmptyNode, N_Empty, i, thepath, tmp_s, ucodefile,
       cmd, wilog, flog2, locallinks, localimports, k,
-      files, n, local_name, v, mw_tmpname, rv, pe, srcpath
+      files, n, local_name, v, mw_tmpname, rv, pe, srcpath, shared_icode
 
    fset:='s'  # doing -fs by default now
    plainnames := ofilename := dbname := depsonly := &null
@@ -617,6 +620,16 @@ procedure unicon(argv)
    initialize()
    if *argv = 0 then {
       unicon_usage()
+      }
+   shared := shared_source := &null
+   shared_exports := []
+   every i := 1 to *argv do {
+      if argv[i] == "-x" then break
+      if argv[i] == "-shared" then {
+         if \iconc | comp = -1 | (argv[i+1 to *argv] == "-x") then
+            istop("-shared cannot be combined with -c, -C or -x")
+         shared := 1
+         }
       }
 
    EmptyNode := leaf(N_Empty)
@@ -705,6 +718,7 @@ procedure unicon(argv)
                "-O": optimize := 1
                # -b goes to icont, or to iconc for a compiled program
                "-b": bytelits := "-b "
+               "-shared": shared := 1
                # -I and -L: add argv[i+1] to LPATH or IPATH, respectively
                "-I"|"-L": {
                   if argv[i] == "-I" then thepath := "LPATH" else thepath := "IPATH"
@@ -792,6 +806,7 @@ procedure unicon(argv)
          # With -N, the file is read from its path, and from here on it
          # goes by its name alone: in ucode, &file and messages.
          srcpath := yyfilename
+         /shared_source := srcpath
          if \plainnames then
             yyfilename := plainname(yyfilename)
          yyin := ""
@@ -809,6 +824,14 @@ procedure unicon(argv)
             deps_scan(srcpath, ucodefile)
             reinitialize()
             next
+            }
+         # each one names its procedure with its package's prefix, which
+         # preproc_export() adds after a package declaration
+         every put(shared_exports, !\preproc_exports)
+         if \shared & *\preproc_ctext + *\preproc_cfiles > 0 then {
+            # the ucode of the sources before this one
+            /keeptmp & every remove(translateducode[1 to *translateducode - 1])
+            istop(yyfilename, ": -shared does not take C in $C")
             }
          cblock_compile()
          yylex_reinit()
@@ -1023,6 +1046,9 @@ procedure unicon(argv)
       if &features=="MS Windows NT" & &features=="console window" then
          cmd ||:= " -l "|| quotes(wilog := tempname("uni",".tmp",,))
       cmd ||:= " "
+      # -shared: the icode goes into the library, by way of a temporary file
+      if \shared then
+         exename := " -o " || quotes(shared_icode := tempname("uni",,, 5)) || " "
       if \exename then cmd ||:= exename
       cmd ||:= ilinkopt
       cmd ||:= linkline
@@ -1034,6 +1060,12 @@ procedure unicon(argv)
       if rv === 0 then {
          # if no errors, and we linked them from source, remove the .u
          /keeptmp & every remove(!\translateducode)
+         }
+      if \shared then {
+         if rv === 0 then
+            rv := shared_build(shared_icode, keeptmp)
+         /keeptmp & remove(shared_icode)
+         if rv ~=== 0 then errors +:= 1
          }
       if &features=="MS Windows NT" & &features=="console window" then {
          # copy icont log to our console
@@ -1160,6 +1192,442 @@ procedure cblock_compile()
    /keeptmp & remove(cfile)
    if rv ~=== 0 then
       istop(yyfilename, ": the C in $C did not compile")
+end
+
+#
+# unicon -shared: build a shared library that holds the program's icode
+# and a C function for each $export prototype, and the C header that
+# declares them. foo.icn gives libfoo.so and foo.h; -o names the
+# library, and the header goes beside it. The library calls the program
+# through libunicon, and loads it on the first call of one of its
+# functions.
+#
+procedure shared_build(icode, keeptmp)
+   local lib, hdr, dir, name, guard, f, cfile, cc, cmd, rt, rv, x, seen, i,
+      s, c, n, chk, p, cflags, k, htmp, ltmp, ld
+   if &features == "MS Windows NT" |
+      not (rt := shared_rtdir()) then {
+      write(&errout, "unicon: -shared needs libunicon ",
+            "(configure --enable-libunicon)")
+      return 1
+      }
+   if *shared_exports = 0 then {
+      write(&errout, "unicon: -shared: no $export in the program")
+      return 1
+      }
+   seen := table()
+   every x := !shared_exports do {
+      if \seen[x.cname] then {
+         write(&errout, "File ", x.file, "; Line ", x.line,
+               ": $export: a second C function named ", x.cname)
+         return 1
+         }
+      seen[x.cname] := x
+      if match("unicon_", x.cname) then {
+         write(&errout, "File ", x.file, "; Line ", x.line,
+               ": $export: the C name ", x.cname, " begins with unicon_")
+         return 1
+         }
+      }
+
+   lib := \exeout | "lib" || plainname(basename(shared_source, ".icn")) || ".so"
+   dir := preproc_dirname(lib)
+   name := lib[*dir+1:0]
+   name ?:= (="lib" & tab(0))
+   # libfoo.so and libfoo.so.1 give foo
+   if name[-3:0] == ".so" then name := name[1:-3]
+   else {
+      every k := find(".so.", name)
+      name := name[1:\k]
+      }
+   if *name = 0 then {
+      write(&errout, "unicon: -shared: ", lib,
+            " gives the header no name; name the library lib<name>.so")
+      return 1
+      }
+   hdr := dir || name || ".h"
+   # the header's guard: the name as an identifier, with a character
+   # that an identifier cannot have written as its code
+   guard := ""
+   every c := !name do
+      guard ||:= if any(&letters ++ &digits ++ '_', c) then
+                    map(c, &lcase, &ucase)
+                 else if any('-.', c) then "_"
+                 else "_" || "0123456789ABCDEF"[ord(c) / 16 + 1] ||
+                      "0123456789ABCDEF"[ord(c) % 16 + 1]
+   guard := (if any(&letters, guard) then "" else "LIB") || guard || "_H"
+
+   # a header that unicon -shared did not write is the program's own
+   if f := open(hdr) then {
+      s := ""
+      every 1 to 4 do s ||:= " " || (read(f) | break)
+      close(f)
+      if not find("with unicon -shared.", s) then {
+         write(&errout, "unicon: -shared: ", hdr,
+               " exists and was not written by unicon -shared")
+         return 1
+         }
+      }
+   cc := getenv("CC") |
+         (&features ? (="CCompiler " & tab(upto(' ') | 0))) | "cc"
+   # what a program that links libunicon needs, such as a sanitizer
+   cflags := ""
+   if f := open(rt || "/lib/libunicon.flags") then {
+      cflags := " " || trim(read(f))
+      close(f)
+      }
+   ld := " -L" || quotes(rt || "/lib") || " -lunicon -lpthread -Wl,-rpath," ||
+      quotes(rt || "/lib")
+   if rv := shared_taken(cc || cflags || " -I" || quotes(rt || "/include"),
+                         ld, keeptmp) then
+      return rv
+
+   # The library and its header are built under temporary names beside
+   # their own, and take those only when the library is complete, so
+   # that a build that fails leaves an earlier library as it is.
+   (htmp := tempname("uni", ".h", "" ~== dir | ".", 5) &
+    ltmp := tempname("uni", ".so", "" ~== dir | ".", 5) &
+    f := open(htmp, "w")) | {
+      write(&errout, "unicon: cannot write ", hdr)
+      return 1
+      }
+   write(f, "/*\n * ", name, ".h -- the C functions of ", lib[*dir+1:0],
+         ", a Unicon program built\n * with unicon -shared.  ",
+         "unicon_status() and the other functions in\n * unicon.h ",
+         "tell how a call ended.\n */")
+   write(f, "#ifndef ", guard, "\n#define ", guard, "\n")
+   write(f, "#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n",
+         "#include <sys/types.h>\n#include \"unicon.h\"\n")
+   write(f, "#ifdef __cplusplus\nextern \"C\" {\n#endif\n")
+   every write(f, shared_cproto(!shared_exports), ";")
+   write(f, "\n#ifdef __cplusplus\n}\n#endif\n\n#endif")
+   close(f)
+
+   cfile := tempname("uni", ".c",, 5)
+   f := open(cfile, "w") | {
+      write(&errout, "unicon: cannot write ", cfile)
+      remove(htmp)
+      return 1
+      }
+   write(f, "#include <pthread.h>\n#include <stddef.h>\n#include <stdint.h>\n",
+         "#include <stdbool.h>\n#include <stdio.h>\n",
+         "#include <sys/types.h>\n#include \"unicon.h\"\n")
+   write(f, "#define EXPORT __attribute__((visibility(\"default\")))\n")
+   # the icode, as bytes
+   c := open(icode, "ru") | {
+      write(&errout, "unicon: cannot read ", icode)
+      close(f)
+      remove(cfile)
+      remove(htmp)
+      return 1
+      }
+   write(f, "static const unsigned char unicon_shared_icode[] = {")
+   n := 0
+   while s := reads(c, 16) do {
+      x := ""
+      every i := 1 to *s do x ||:= ord(s[i]) || ","
+      write(f, x)
+      n +:= *s
+      }
+   close(c)
+   if n = 0 then write(f, "0")
+   write(f, "};\n")
+   write(f, "static const char *unicon_shared_names[] = {")
+   every write(f, "   ", image((!shared_exports).uname), ",")
+   write(f, "   };")
+   write(f, "static unicon_value unicon_shared_procs[", *shared_exports, "];\n",
+         "/* the program, set once its procedures are found */\n",
+         "static unicon_program unicon_shared_prog;\n",
+         "/* unsigned parameters and results, made and read by libunicon */\n",
+         "unicon_value unicon_shared_uint(unsigned long long u);\n",
+         "unsigned long long unicon_shared_getuint(unicon_value v);\n",
+         "/* the text of v, kept for the thread until its next one */\n",
+         "const char *unicon_shared_text(unicon_value v);\n",
+         "static pthread_mutex_t unicon_shared_mutex = ",
+         "PTHREAD_MUTEX_INITIALIZER;\n")
+   # A load that fails is tried again by the next call, so each caller
+   # sees the failure in unicon_status() and unicon_errortext().  So is
+   # finding the procedures, which fails only when there is no memory:
+   # the check below has found every name.
+   write(f, "static int unicon_shared_load(void)\n{\n",
+         "   static unicon_program p;\n",
+         "   int i, missing = 0;\n",
+         "   if (__atomic_load_n(&unicon_shared_prog, __ATOMIC_ACQUIRE) != NULL)\n",
+         "      return 1;\n",
+         "   pthread_mutex_lock(&unicon_shared_mutex);\n",
+         "   if (unicon_shared_prog == NULL &&\n",
+         "       (p != NULL || (p = unicon_load_memory(unicon_shared_icode,\n",
+         "          sizeof unicon_shared_icode)) != NULL)) {\n",
+         "      for (i = 0; i < ", *shared_exports, "; i++)\n",
+         "         if (unicon_shared_procs[i] == NULL &&\n",
+         "             (unicon_shared_procs[i] =\n",
+         "                unicon_proc(p, unicon_shared_names[i])) == NULL)\n",
+         "            missing++;\n",
+         "#ifdef UNICON_SHARED_CHECK\n",
+         "      missing = 0;\n",
+         "#endif\n",
+         "      if (missing == 0)\n",
+         "         __atomic_store_n(&unicon_shared_prog, p, __ATOMIC_RELEASE);\n",
+         "      }\n",
+         "   i = unicon_shared_prog != NULL;\n",
+         "   pthread_mutex_unlock(&unicon_shared_mutex);\n",
+         "   return i;\n}\n")
+   write(f, "static void unicon_shared_drop(unicon_value *a, int n)\n{\n",
+         "   int k;\n",
+         "   for (k = 0; k < n; k++)\n",
+         "      unicon_release(a[k]);\n}\n",
+         "static int unicon_shared_call(int i, unicon_value *a, int n,\n",
+         "   unicon_value *r)\n{\n",
+         "   int st = unicon_call(unicon_shared_procs[i], a, n, r);\n",
+         "   unicon_shared_drop(a, n);\n",
+         "   return st;\n}\n")
+   every i := 1 to *shared_exports do
+      write(f, shared_cfunc(shared_exports[i], i - 1))
+   # a program that reports each exported name with no procedure;
+   # it ends its output with "done", so a check that stops early is seen
+   write(f, "#ifdef UNICON_SHARED_CHECK\n",
+         "int main(void)\n{\n",
+         "   int i, bad = 0;\n",
+         "   if (!unicon_shared_load()) {\n",
+         "      printf(\"- %s\\n\", unicon_errortext());\n",
+         "      printf(\"done\\n\");\n",
+         "      return 1;\n",
+         "      }\n",
+         "   for (i = 0; i < ", *shared_exports, "; i++)\n",
+         "      if (unicon_shared_procs[i] == NULL) {\n",
+         "         printf(\"%d\\n\", i);\n",
+         "         bad = 1;\n",
+         "         }\n",
+         "   printf(\"done\\n\");\n",
+         "   return bad;\n}\n#endif")
+   close(f)
+
+   # the header compiles on its own, as the library's callers include it
+   rv := mysystem(cc || cflags || " -fsyntax-only -I" ||
+                  quotes(rt || "/include") || " -x c " || quotes(htmp))
+   if rv ~=== 0 then {
+      write(&errout, "unicon: -shared: the header ", hdr, " does not compile")
+      /keeptmp & remove(cfile)
+      remove(htmp)
+      return rv
+      }
+
+   cmd := cc || cflags || " -shared -fPIC -O2 -fvisibility=hidden -I" ||
+      quotes(rt || "/include") || " -o " || quotes(ltmp) || " " ||
+      quotes(cfile) || ld
+   rv := mysystem(cmd)
+   if rv ~=== 0 then {
+      write(&errout, "unicon: -shared: the library did not build")
+      /keeptmp & remove(cfile)
+      every remove(ltmp | htmp)
+      return rv
+      }
+
+   # every exported name must name a procedure of the program
+   chk := tempname("uni",,, 5)
+   cmd := cc || cflags || " -DUNICON_SHARED_CHECK -I" ||
+      quotes(rt || "/include") || " -o " || quotes(chk) || " " ||
+      quotes(cfile) || ld
+   rv := mysystem(cmd)
+   /keeptmp & remove(cfile)
+   if rv ~=== 0 then {
+      write(&errout, "unicon: -shared: the library did not build")
+      every remove(ltmp | htmp)
+      return rv
+      }
+   if p := open(quotes(chk), "p") then {
+      while (s := read(p)) ~== "done" do {
+         if x := shared_exports[integer(s) + 1] then
+            write(&errout, "File ", x.file, "; Line ", x.line,
+                  ": $export: no procedure named ", x.uname)
+         else
+            write(&errout, "unicon: -shared: ", s[3:0] | s)
+         rv := 1
+         }
+      # no "done": the check did not finish
+      if s ~=== "done" then {
+         write(&errout, "unicon: -shared: the check of ", lib, " failed")
+         rv := 1
+         }
+      close(p)
+      }
+   else {
+      write(&errout, "unicon: -shared: cannot run ", chk)
+      rv := 1
+      }
+   /keeptmp & remove(chk)
+   if rv === 0 then
+      every x := [ltmp, lib] | [htmp, hdr] do
+         if not rename(x[1], x[2]) then {
+            write(&errout, "unicon: -shared: cannot write ", x[2])
+            rv := 1
+            break
+            }
+   if rv ~=== 0 then
+      every remove(ltmp | htmp)
+   return rv
+end
+
+#
+# Reports each exported C name that the C library, libunicon or another
+# library that libunicon links already has: the library's function
+# would take the place of that one in every program that loads the
+# library. A program linked as the library is, without the exported
+# functions, looks the names up. Fails if no name is taken; otherwise
+# the result is the exit status for unicon.
+#
+procedure shared_taken(cc, ld, keeptmp)
+   local cfile, chk, f, cmd, rv, p, s, x
+   cfile := tempname("uni", ".c",, 5)
+   chk := tempname("uni",,, 5)
+   f := open(cfile, "w") | {
+      write(&errout, "unicon: cannot write ", cfile)
+      return 1
+      }
+   # the call keeps libunicon in a program linked with --as-needed
+   write(f, "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\n",
+         "#include \"unicon.h\"\n",
+         "int main(int argc, char **argv)\n{\n",
+         "   int i;\n",
+         "   if (argc < 1)\n",
+         "      return unicon_status();\n",
+         "   for (i = 1; i < argc; i++)\n",
+         "      if (dlsym(RTLD_DEFAULT, argv[i]) != NULL)\n",
+         "         printf(\"%s\\n\", argv[i]);\n",
+         "   printf(\"done\\n\");\n",
+         "   return 0;\n}")
+   close(f)
+   cmd := cc || " -o " || quotes(chk) || " " || quotes(cfile) || ld
+   # an older C library of Linux has dlsym() in libdl
+   if f := open("uname -s", "p") then {
+      if read(f) == "Linux" then cmd ||:= " -ldl"
+      close(f)
+      }
+   rv := mysystem(cmd)
+   /keeptmp & remove(cfile)
+   if rv ~=== 0 then {
+      write(&errout, "unicon: -shared: cannot check the C names")
+      return rv
+      }
+   rv := &null
+   cmd := quotes(chk)
+   every cmd ||:= " " || (!shared_exports).cname
+   if p := open(cmd, "p") then {
+      while (s := read(p)) ~== "done" do {
+         if (x := !shared_exports).cname == s then
+            write(&errout, "File ", x.file, "; Line ", x.line,
+                  ": $export: the C name ", s, " is defined by the C ",
+                  "library or libunicon; give another with \"as\"")
+         else
+            write(&errout, "unicon: -shared: ", s)
+         rv := 1
+         }
+      # no "done": the check did not finish
+      if s ~=== "done" then {
+         write(&errout, "unicon: -shared: cannot check the C names")
+         rv := 1
+         }
+      close(p)
+      }
+   else {
+      write(&errout, "unicon: -shared: cannot run ", chk)
+      rv := 1
+      }
+   /keeptmp & remove(chk)
+   return \rv
+end
+
+#
+# The directory, rt in the build tree or the installed library
+# directory, whose lib has libunicon and whose include has unicon.h.
+#
+procedure shared_rtdir()
+   local d
+   every d := (&features ? (="Binaries at " & tab(0))) || "../rt" |
+              (&features ? (="Libraries at " & tab(0))) || "/rt" do
+      if stat(d || "/lib/libunicon.so") & stat(d || "/include/unicon.h") then
+         return d
+end
+
+# The C prototype of an $export, without the ;: with the prototype's
+# parameter names, if any, for the header, or with the names the
+# definition uses (u_p1, u_p2...) when def is non-null; fname, if given,
+# replaces the C name.
+procedure shared_cproto(x, def, fname)
+   local s, i
+   s := shared_ctype(x.rtype, 1) || (\fname | x.cname) || "("
+   if *x.ptypes = 0 then s ||:= "void"
+   every i := 1 to *x.ptypes do
+      s ||:= (if i > 1 then ", " else "") ||
+         trim(shared_ctype(x.ptypes[i]) ||
+              (if \def then "u_p" || i else x.pnames[i]))
+   return s || ")"
+end
+
+# A type as C and C++ write it before a name; a string result is const.
+procedure shared_ctype(t, result)
+   if \result & t == "char *" then t := "const char *"
+   t ?:= tab(find("_Bool")) || (move(5) & "bool") || tab(0)
+   if t[-1] == "*" then return t
+   return t || " "
+end
+
+# The C function for an $export, which calls the k-th procedure.
+procedure shared_cfunc(x, k)
+   local s, i, n, p, none
+   n := *x.ptypes
+   none := case x.rkind of {
+      "void": ""
+      "int" | "uint" | "real": " 0"
+      "string" | "value": " NULL"
+      }
+   # The function is written under a name of its own and takes the
+   # exported name only in the library's symbols, so that the name may
+   # be one that a C header of the library's source also declares.
+   s := "EXPORT " || shared_cproto(x, 1, "unicon_shared_f" || k) ||
+      " __asm__(" || image(x.cname) || ");\n" ||
+      shared_cproto(x, 1, "unicon_shared_f" || k) || "\n{\n" ||
+      "   unicon_value u_args[" || (0 < n | 1) || "] = { NULL }, u_r = NULL;\n"
+   if x.rkind == "int" then s ||:= "   long long u_v = 0;\n"
+   else if x.rkind == "real" then s ||:= "   double u_v = 0;\n"
+   # values are made once the program is loaded
+   s ||:= "   if (!unicon_shared_load())\n      return" || none || ";\n"
+   # An argument that cannot be made is NULL, which the call would take
+   # for &null.  Only a NULL char * is meant to be that.
+   every i := 1 to n do {
+      p := "u_p" || i
+      s ||:= (if i = 1 then "   if (" else " ||\n       ") ||
+         (if x.pkinds[i] == "string" then "(" || p || " != NULL && "
+          else "") ||
+         "(u_args[" || (i - 1) || "] = " ||
+         (case x.pkinds[i] of {
+            "int": "unicon_int((long long)" || p || ")"
+            "uint": "unicon_shared_uint((unsigned long long)" || p || ")"
+            "real": "unicon_real((double)" || p || ")"
+            "string": "unicon_string(" || p || ")"
+            "value": "unicon_copy(" || p || ")"
+            }) || ") == NULL" ||
+         (if x.pkinds[i] == "string" then ")" else "")
+      }
+   if n > 0 then
+      s ||:= ") {\n      unicon_shared_drop(u_args, " || n || ");\n" ||
+         "      return" || none || ";\n      }\n"
+   s ||:= "   if (unicon_shared_call(" || k || ", u_args, " || n || ", " ||
+      (if x.rkind == "void" then "NULL" else "&u_r") || ") != UNICON_OK)\n" ||
+      "      return" || none || ";\n"
+   s ||:= case x.rkind of {
+      "void": ""
+      "int": "   unicon_getint(u_r, &u_v);\n   unicon_release(u_r);\n" ||
+             "   return (" || x.rtype || ")u_v;\n"
+      "uint": "   {\n   unsigned long long u_u = unicon_shared_getuint(u_r);\n" ||
+              "   unicon_release(u_r);\n" ||
+              "   return (" || x.rtype || ")u_u;\n   }\n"
+      "real": "   unicon_getreal(u_r, &u_v);\n   unicon_release(u_r);\n" ||
+              "   return (" || x.rtype || ")u_v;\n"
+      "string": "   return unicon_shared_text(u_r);\n"
+      "value": "   return u_r;\n"
+      }
+   return s || "}\n"
 end
 
 #

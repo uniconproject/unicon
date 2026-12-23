@@ -23,14 +23,12 @@
 #endif                                  /* RTLD_LAZY */
 
 /*
- * Why the thread is counted out of the run-time system while C runs:
- *  RtoutLeave after icall.h's LeaveRuntime(), RtoutCall for a call through
- *  a prototype.  LeaveRuntime() and EnterRuntime() do nothing in a call
- *  through a prototype, a second LeaveRuntime() does nothing, and a
- *  function that returns without EnterRuntime() is counted back in.
+ * Why the thread is counted out of the run-time system while C runs
+ *  (RtoutLeave, RtoutCall; see rmacros.h).  LeaveRuntime() and
+ *  EnterRuntime() do nothing in a call through a prototype, a second
+ *  LeaveRuntime() does nothing, and a function that returns without
+ *  EnterRuntime() is counted back in.
  */
-#define RtoutLeave 1
-#define RtoutCall 2
 
 #ifdef Concurrent
 static int rtout_get(void)
@@ -694,6 +692,41 @@ void *loadfunc_find(char *filename, char *funcname, int callinit)
    return (void *)func;
    }
 
+#ifdef UniconLibrary
+/*
+ * A C function loaded without a prototype calls the run-time system
+ * by name (icall.h), and the dynamic linker binds those names to the
+ * first definitions in the process's global scope.  When the host
+ * loaded libunicon privately, as Python's ctypes does, its names are
+ * made global here.  The result says whether the names reach this
+ * run-time system: they do not when another one, such as iconx's, is
+ * in the process.
+ */
+static int icall_names_ours(void)
+   {
+   static int ours = -1;
+   void *fn = (void *)icall_leave_runtime;
+   void *global;
+
+   /*
+    * The program's own handle searches the global scope.  (RTLD_DEFAULT
+    * would search libunicon first, which is linked -Bsymbolic.)
+    */
+   MUTEX_LOCKID(MTX_CURFILE_HANDLE);
+   if (ours < 0 && (global = dlopen(NULL, RTLD_LAZY)) != NULL) {
+#host #ifdef RTLD_NOLOAD
+      Dl_info info;
+      if (dlsym(global, "icall_leave_runtime") == NULL &&
+          dladdr(fn, &info) && info.dli_fname)
+         dlopen(info.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_GLOBAL);
+#host #endif
+      ours = (dlsym(global, "icall_leave_runtime") == fn);
+      }
+   MUTEX_UNLOCKID(MTX_CURFILE_HANDLE);
+   return ours;
+   }
+#endif                                  /* UniconLibrary */
+
 "loadfunc(filename,funcname,proto) - load C function dynamically; with a C prototype, call it through libffi."
 
 function{0,1} loadfunc(filename,funcname,proto)
@@ -715,10 +748,23 @@ function{0,1} loadfunc(filename,funcname,proto)
       body
          {
          int (*func)();
+#ifdef UniconLibrary
+         /* before the library is opened, which may need the names */
+         int ours = icall_names_ours();
+#endif                                  /* UniconLibrary */
 
          func = (int (*)())loadfunc_find(cfile, cfunc, 1);
          if (!func)
             runerr(216);
+#ifdef UniconLibrary
+         if (!ours) {
+            struct descrip msg;
+            StrLoc(msg) = "a C function without a prototype would call "
+                          "another run-time system in this process";
+            SetStrLen(msg, strlen(StrLoc(msg)));
+            runerr(-205, msg);
+            }
+#endif                                  /* UniconLibrary */
          /*
           * Build and return a proc descriptor.
           */

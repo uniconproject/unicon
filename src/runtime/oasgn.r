@@ -268,7 +268,7 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
       tended union block *bp_x, *bp_y;
       word adj1 = 0;
       word adj2 = 0;
-      tended struct descrip rng_eng, rng_spare;
+      tended struct descrip rng_eng;
       word rng_lcg_saved, rng_k_saved;
       int rng_kx, rng_ky;
       }
@@ -307,18 +307,21 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
       /*
        * &random: see rasgn above.  At most one save is needed.  y := x
        *  comes second, so if y is &random it is assigned now and the
-       *  later assignment goes to a spare descriptor: an error then
-       *  leaves both operands as they were.
+       *  later assignment goes to the result location, which is set
+       *  after it: an error then leaves both operands as they were, and
+       *  so does x := y failing, which is found before &random changes.
        */
       rng_kx = x.dword == D_Kywdint &&
                rng_save(&x, &rng_eng, &rng_lcg_saved, &rng_k_saved);
       rng_ky = !rng_kx && y.dword == D_Kywdint &&
                rng_save(&y, &rng_eng, &rng_lcg_saved, &rng_k_saved);
       if (rng_ky) {
-         if (rng_swap_kywd(&y, &dx) < 0)
+         int rc = rng_swap_kywd(&x, dy, &y, &dx);
+         if (rc == RngSwapFail)
+            fail;
+         if (rc < 0)
             errorfail;
-         rng_spare = nulldesc;
-         y.dword = D_Var; VarLoc(y) = &rng_spare;
+         y.dword = D_Var; VarLoc(y) = &result;
          }
       }
 
@@ -360,13 +363,12 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
       suspend x;
       /*
        * &random is put back by rng_undo(); its assignment below is
-       *  aimed at a spare descriptor so that it changes nothing.
+       *  aimed at the result location so that it changes nothing.
        */
       if (rng_kx || rng_ky) {
          rng_undo(&rng_eng, rng_lcg_saved, rng_k_saved);
-         rng_spare = nulldesc;
-         if (rng_kx) { x.dword = D_Var; VarLoc(x) = &rng_spare; }
-         else        { y.dword = D_Var; VarLoc(y) = &rng_spare; }
+         if (rng_kx) { x.dword = D_Var; VarLoc(x) = &result; }
+         else        { y.dword = D_Var; VarLoc(y) = &result; }
          }
       }
    /*
@@ -402,7 +404,6 @@ operator{0,1} :=: swap(underef x -> dx, underef y -> dy)
       tended union block *bp_x, *bp_y;
       word adj1 = 0;
       word adj2 = 0;
-      tended struct descrip rng_spare;
       }
 
    /*
@@ -441,16 +442,18 @@ operator{0,1} :=: swap(underef x -> dx, underef y -> dy)
    inline {
       /*
        * y := x comes second.  If y is &random, it is assigned now and
-       *  the later assignment goes to a spare descriptor, so that an
-       *  error leaves both operands as they were.
+       *  the later assignment goes to the result location, which is set
+       *  after it, so that an error leaves both operands as they were.
+       *  So does x := y failing, which is found before &random changes.
        */
       if (y.dword == D_Kywdint) {
-         int rc = rng_swap_kywd(&y, &dx);
+         int rc = rng_swap_kywd(&x, dy, &y, &dx);
+         if (rc == RngSwapFail)
+            fail;
          if (rc < 0)
             errorfail;
          if (rc > 0) {
-            rng_spare = nulldesc;
-            y.dword = D_Var; VarLoc(y) = &rng_spare;
+            y.dword = D_Var; VarLoc(y) = &result;
             }
          }
       }

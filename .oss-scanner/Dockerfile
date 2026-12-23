@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libssl-dev libssh-dev zlib1g-dev \
       libx11-dev libxft-dev libxpm-dev libfreetype6-dev libjpeg-dev libpng-dev \
       libgl1-mesa-dev \
-      libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev \
+      libopenal-dev libogg-dev libvorbis-dev libopus-dev unixodbc-dev \
       xvfb xauth openssl \
     && rm -rf /var/lib/apt/lists/*
 

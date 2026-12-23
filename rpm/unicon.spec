@@ -41,11 +41,14 @@ BuildRequires: libopenssl-3-devel, libssh-devel, unixODBC-devel
 BuildRequires: openssl-devel, libssh-devel, unixODBC-devel
 %endif
 BuildRequires: libffi-devel
-# OpenAL, freealut, ogg, and vorbis are not in RHEL/Rocky. Runtime dependencies
-# for libraries that were actually linked come from the automatic soname
-# generator, so a Rocky build does not require OpenAL. openSUSE has them.
-%if 0%{?fedora} || 0%{?suse_version}
-BuildRequires: openal-soft-devel, freealut-devel, libogg-devel, libvorbis-devel
+# Sound. RHEL and Rocky have some of the devel packages in CRB, and the
+# libraries in AppStream. Runtime dependencies for libraries that were
+# actually linked come from the automatic soname generator.
+BuildRequires: openal-soft-devel, libogg-devel, libvorbis-devel
+%if 0%{?suse_version}
+BuildRequires: libopus-devel
+%else
+BuildRequires: opus-devel
 %endif
 
 

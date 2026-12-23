@@ -50,8 +50,8 @@ license=('GPL-2.0-or-later')
 options=('!debug' '!lto')
 makedepends=(
   'libx11' 'libxft' 'libxpm' 'freetype2' 'mesa' 'libpng' 'libjpeg-turbo'
-  'openssl' 'libssh' 'unixodbc' 'openal' 'freealut' 'libvorbis' 'libogg'
-  'libunwind' 'libffi'
+  'openssl' 'libssh' 'unixodbc' 'openal' 'libvorbis' 'libogg'
+  'opus' 'libunwind' 'libffi'
 )
 
 if [[ -n ${UNICON_PKG_REV:-} ]]; then
@@ -161,10 +161,11 @@ package_unicon-runtime() {
   local stage=$srcdir/stage-gfx
   local defs=$srcdir/unicon/Makedefs
   pkgdesc='Unicon virtual machine'
-  # The graphics VM links the system libXpm. The no-graphics package does not.
+  # The graphics VM links the system libXpm and plays sounds through
+  # OpenAL. The no-graphics package does neither.
   # Both link libunwind, which prints the C stack of a fault outside
   # Unicon code.
-  depends=('libxpm' 'libunwind')
+  depends=('libxpm' 'libunwind' 'openal' 'libvorbis' 'opus')
   provides=('unicon-vm')
   conflicts=('unicon-runtime-nographics')
   move_bin "$stage" "$(makedef UNICONX "$defs")"

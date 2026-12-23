@@ -80,6 +80,7 @@ jobs:
           mingw-w64-ucrt-x86_64-libffi
           mingw-w64-ucrt-x86_64-pkgconf
           mingw-w64-ucrt-x86_64-sdl3
+          mingw-w64-ucrt-x86_64-opus
           mingw-w64-ucrt-x86_64-freetype
           mingw-w64-ucrt-x86_64-harfbuzz
           mingw-w64-ucrt-x86_64-graphite2
@@ -172,9 +173,9 @@ jobs:
         # FreeType, libpng, jpeg-turbo, CMake) and builds SDL3 itself.  It
         # goes without libssh and without coreutils' timeout.
         -  { os: macos-15-intel, name: 'macOS intel', opt: '--enable-werror CC=clang CXX=clang++',
-             brew: '--ignore-dependencies libffi', ssl: 'openssl@3', sdl: '3.4.22' }
+             brew: '--ignore-dependencies libffi opus', ssl: 'openssl@3', sdl: '3.4.22' }
         -  { os: macos-latest, name: 'macOS arm', opt: '--enable-werror CC=clang CXX=clang++',
-             brew: 'openssl libssh sdl3 freetype jpeg-turbo libpng coreutils libffi', ssl: 'openssl' }
+             brew: 'openssl libssh sdl3 freetype jpeg-turbo libpng coreutils libffi opus', ssl: 'openssl' }
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -356,7 +357,7 @@ jobs:
               # names the functions in the C stack a fault outside Unicon prints
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libunwind-dev
               DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev libxft-dev libxpm-dev
-              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev libfreetype6-dev libffi-dev
+              DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libopenal-dev libogg-dev libvorbis-dev libopus-dev unixodbc-dev libfreetype6-dev libffi-dev
               case "${{ matrix.cfg.ootopt }}" in
                  *enable-sdl-graphics*)
                     DEBIAN_FRONTEND="noninteractive" apt-get install -q -y libsdl3-dev pkg-config libegl1
@@ -368,22 +369,24 @@ jobs:
               dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
               dnf -y install openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel harfbuzz-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
+              dnf -y --enablerepo=ol8_codeready_builder install openal-soft-devel libogg-devel libvorbis-devel opus-devel
               ;;
            rocky*)
               dnf -y update
               dnf -y install git gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
               dnf -y install openssl-devel libssh-devel freetype-devel libXft-devel libXpm-devel harfbuzz-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
+              dnf -y --enablerepo=crb install openal-soft-devel libogg-devel libvorbis-devel opus-devel
               ;;
            fedora*)
               dnf -y update
               dnf -y install gcc make diffutils libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
-              dnf -y install openal-soft-devel freealut-devel libogg-devel libvorbis-devel openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel harfbuzz-devel libffi-devel
+              dnf -y install openal-soft-devel libogg-devel libvorbis-devel opus-devel openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel harfbuzz-devel libffi-devel
               dnf -y install xorg-x11-server-Xvfb mesa-dri-drivers dejavu-sans-fonts dejavu-sans-mono-fonts
               ;;
            alpine*)
               apk update
-              apk add build-base diffutils libssh-dev openssl-dev libffi-dev
+              apk add build-base diffutils libssh-dev openssl-dev libffi-dev openal-soft-dev opus-dev
               ;;
             esac
 
@@ -487,6 +490,8 @@ jobs:
           openssl-dev
           libssh-dev
           libffi-dev
+          openal-soft-dev
+          opus-dev
 
     - name: Checkout
       uses: actions/checkout@v6
@@ -578,7 +583,7 @@ jobs:
         termux 'export DEBIAN_FRONTEND=noninteractive;
           apt-get update &&
           apt-get -y -o Dpkg::Options::=--force-confnew full-upgrade &&
-          apt-get -y install clang make diffutils git zlib openssl libandroid-glob &&
+          apt-get -y install clang make diffutils git zlib openssl libandroid-glob openal-soft libopus &&
           git config --global --add safe.directory /work'
 
     - name: Configure
@@ -1319,8 +1324,8 @@ jobs:
         # X11 graphics and 3D, and an X server with no screen for their tests
         pkg install -y -f pkgconf libX11 libXft libXpm png jpeg-turbo freetype2 mesa-libs mesa-dri
         pkg install -y -f xorg-vfbserver xkbcomp xkeyboard-config font-misc-misc font-alias dejavu
-        # SDL graphics
-        pkg install -y -f sdl3
+        # SDL graphics, and sound
+        pkg install -y -f sdl3 opus
 
    # A prefix outside /usr/local, so the Install steps check a user-chosen prefix.
    - name: Set up the builds
@@ -1559,7 +1564,8 @@ jobs:
       prepare: |
         pkgman refresh
         pkgman install -y cmd:gcc cmd:make cmd:autoconf cmd:git cmd:diff \
-          devel:libz devel:libssl devel:libcrypto devel:libssh devel:libffi
+          devel:libz devel:libssl devel:libcrypto devel:libssh devel:libffi \
+          devel:libopenal devel:libopus
 
    # Haiku does not receive GITHUB_* over ssh. The action injects them only
    # for its prepare/run scripts, rewriting the runner path to

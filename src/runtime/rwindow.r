@@ -826,6 +826,9 @@ static int texturephrase(char *buf, long *r, long *g, long *b, long *a);
 int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
    {
    int len, mul;
+#ifdef Graphics3D
+   int alpha = 0;                       /* set when the text gives one */
+#endif                                  /* Graphics3D */
    char *fmt, c;
    double dr, dg, db, da = 1.0;
 
@@ -840,6 +843,7 @@ int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
    /* try interpreting as four comma-separated numbers */
    if (sscanf(buf, "%lf,%lf,%lf,%lf%c", &dr, &dg, &db, &da, &c) == 4) {
       *a = da;
+      alpha = 1;
       goto RGBnums;
       }
 #endif                                  /* Graphics3D */
@@ -866,13 +870,17 @@ RGBnums:
 #ifdef Graphics3D
                                 /* unless you are in 3D using normalized */
          if (w->context->is_3D && dr>=0 && dr<=1.0 &&
-             dg>=0 && dg<=1.0 && db>=0 && db<=1.0)
+             dg>=0 && dg<=1.0 && db>=0 && db<=1.0 && da>=0 && da<=1.0)
             goto normalized;
 #endif                                  /* Graphics3D */
       case 1:                   /* convert app 24-bit color to 48-bits */
          *r *= 257;
          *g *= 257;
          *b *= 257;
+#ifdef Graphics3D
+         if (alpha && w->context->is_3D)        /* on the same scale */
+            *a *= 257;
+#endif                                  /* Graphics3D */
          break;
       case 2:                   /* no-op, 48 bit color is internal default */
          break;
@@ -887,7 +895,8 @@ normalized:
          }
 
 
-      if (*r>=0 && *r<=65535 && *g>=0 && *g<=65535 && *b>=0 && *b<=65535)
+      if (*r>=0 && *r<=65535 && *g>=0 && *g<=65535 && *b>=0 && *b<=65535 &&
+          *a>=0 && *a<=65535)
          return Succeeded;
       else
          return Failed;
@@ -2172,9 +2181,9 @@ static int jpegread(char *filename, int p, struct imgdata *imd)
    struct my_error_mgr jerr;
    JSAMPARRAY buffer;
    unsigned char *row_ptr;
-   int row_stride, row_stride_shift;
+   long row_stride, row_stride_shift;
    int i, orient;
-   static FILE *jpg_f = NULL;                   /* input file */
+   FILE *jpg_f;                         /* input file */
 
       if ((jpg_f = fopen(filename, "rb")) == NULL)
          return Failed;
@@ -2243,8 +2252,12 @@ static int jpegread(char *filename, int p, struct imgdata *imd)
          }
       }
 
-      imd->data = calloc(row_stride*cinfo.output_height,
-                         sizeof(unsigned char));
+      imd->data = calloc(cinfo.output_height, row_stride);
+      if (imd->data == NULL) {
+         jpeg_destroy_decompress(&cinfo);
+         fclose(jpg_f);
+         return Failed;
+         }
    /*
     * Make a one-row-high sample array that will go away when done with image
     */
@@ -2313,6 +2326,9 @@ int readJPEG(char *filename, int p, struct imgdata *imd)
    if (r == Failed){
       if (imd->paltbl) free(imd->paltbl);
       if (imd->data) free(imd->data);
+      imd->paltbl = NULL;
+      imd->data = NULL;
+      imd->width = imd->height = 0;     /* wmap() draws an image with a width */
       return Failed;
       }
 
@@ -2332,12 +2348,14 @@ static int pngread(char *filename, int p, struct imgdata *imd)
    int  bit_depth, color_type;
    double  gamma;
    png_uint_32  i, rowbytes, mywidth, myheight;
-   png_bytepp row_pointers = NULL;
+   png_bytepp volatile row_pointers = NULL;   /* freed after a longjmp */
    png_color_16p image_background;
    /*png_color_16 my_background;*/
    png_structp png_ptr = NULL;
    png_infop info_ptr = NULL;
    png_infop end_info = NULL;
+   double rawsize;
+   long pos, size;
 
    FILE * png_f = NULL;
 
@@ -2379,6 +2397,7 @@ static int pngread(char *filename, int p, struct imgdata *imd)
 
    if (setjmp(png_jmpbuf(png_ptr))) {
       png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
+      free(row_pointers);
       if (png_f) { fclose(png_f); png_f = NULL; }
       return Failed;
       }
@@ -2386,6 +2405,22 @@ static int pngread(char *filename, int p, struct imgdata *imd)
    png_init_io(png_ptr, png_f);
    png_set_sig_bytes(png_ptr, 8);
    png_read_info(png_ptr, info_ptr);
+
+   /*
+    * Compressed data grows to at most 1032 times its size.  Refuse an image
+    * that the file cannot hold before memory is spent on it.
+    */
+   rawsize = (double)png_get_rowbytes(png_ptr, info_ptr) *
+             png_get_image_height(png_ptr, info_ptr);
+   if ((pos = ftell(png_f)) >= 0 && fseek(png_f, 0L, SEEK_END) == 0) {
+      size = ftell(png_f);
+      if (fseek(png_f, pos, SEEK_SET) != 0 ||
+          (size > 0 && rawsize > 1032.0 * size)) {
+         png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
+         fclose(png_f);
+         return Failed;
+         }
+      }
 
    png_get_IHDR(png_ptr, info_ptr, &mywidth, &myheight, &bit_depth,
                 &color_type, NULL, NULL, NULL);
@@ -2465,23 +2500,26 @@ static int pngread(char *filename, int p, struct imgdata *imd)
 
    rowbytes = png_get_rowbytes(png_ptr, info_ptr);
 
-   if ((imd->data = (unsigned char *)malloc(rowbytes*imd->height)) == NULL) {
+   /* calloc() refuses a size that does not fit in a size_t */
+   if ((imd->data = (unsigned char *)calloc(imd->height, rowbytes)) == NULL) {
       png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
+      fclose(png_f);
       return Failed;
       }
 
    if ((row_pointers=(png_bytepp)malloc(imd->height*sizeof(png_bytep))) == NULL){
       png_destroy_read_struct(&png_ptr, &info_ptr, &end_info);
+      fclose(png_f);
       return Failed;
       }
 
    /* set the individual row_pointers to point at the correct offsets */
    if (imd->is_bottom_up)
       for (i = 0;  i < imd->height;  ++i)
-         row_pointers[imd->height-1-i] = imd->data + i*rowbytes;
+         row_pointers[imd->height-1-i] = imd->data + (size_t)i*rowbytes;
    else
       for (i = 0;  i < imd->height;  ++i)
-         row_pointers[i] = imd->data + i*rowbytes;
+         row_pointers[i] = imd->data + (size_t)i*rowbytes;
 
    /* now we can go ahead and just read the whole image */
    png_read_image(png_ptr, row_pointers);
@@ -2522,6 +2560,9 @@ int readPNG(char *filename, int p, struct imgdata *imd)
    if (r == Failed){
       if (imd->paltbl) free(imd->paltbl);
       if (imd->data) free(imd->data);
+      imd->paltbl = NULL;
+      imd->data = NULL;
+      imd->width = imd->height = 0;     /* wmap() draws an image with a width */
       return Failed;
       }
 

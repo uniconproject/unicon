@@ -1809,7 +1809,6 @@ Deliberate Syntax Error
 #ifdef Messaging
             if (status & Fs_Messaging) {
                C_integer timeout = 0, timeout_set = 0;
-               extern int Merror;
                if (do_verify != 0)
                   status |= Fs_Verify;
                if (status & ~(Fs_Messaging|Fs_Read|Fs_Write|Fs_Untrans|Fs_Verify
@@ -1895,7 +1894,6 @@ Deliberate Syntax Error
                      case 0:
                         break;
                      case TP_ECONNECT: {
-                        extern int Mconnerrno;
                         set_errortext_errno(1205, Mconnerrno);
                         fail;
                         }
@@ -2902,7 +2900,7 @@ function{0,1} read(f)
        * Get a pointer to the file and be sure that it is open for reading.
        */
       fp = BlkD(f,File)->fd.fp;
-      status = BlkLoc(f)->File.status;
+      status = LOAD_FLAGS(BlkLoc(f)->File.status);
       if ((status & Fs_Read) == 0) {
          if (status & Fs_Pipe) fail;
          runerr(212, f);
@@ -3089,9 +3087,9 @@ function{0,1} read(f)
             set_syserrortext(errno);
             fail;
             }
-         BlkLoc(f)->File.status &= ~Fs_Writing;
+         UNSET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Writing);
          }
-      BlkLoc(f)->File.status |= Fs_Reading;
+      SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Reading);
 
 #ifdef ConsoleWindow
       /*
@@ -3171,38 +3169,12 @@ function{0,1} read(f)
          * Read a line from a compressed file
          */
         if (status & Fs_Compress) {
-
-            /*
-             * At the end of the file, return what has been read of a
-             * last line that filled the buffer exactly, if anything.
-             */
-            if (gzeof((gzFile)fp)) {
-               if (StrLen(s) > 0) { UqMaybeTagRead(s, status); return s; }
-               fail;
+            switch (gz_getline(&f, &s)) {
+               case 0:  fail;
+               case -1: runerr(0);
                }
-            DEC_NARTHREADS;
-            if (gzgets((gzFile)fp,sbuf,MaxReadStr+1) == Z_NULL) {
-               INC_NARTHREADS_CONTROLLED;
-               /*
-                * gzeof() is only true once a read has run into the end
-                * of the file, so after a file's last newline this is
-                * where its end is found.  That is not an error.
-                */
-               if (gzeof((gzFile)fp)) {
-                  if (StrLen(s) > 0) { UqMaybeTagRead(s, status); return s; }
-                  fail;
-                  }
-               runerr(214);
-               }
-            INC_NARTHREADS_CONTROLLED;
-            slen = strlen(sbuf);
-
-            if (slen==MaxReadStr && sbuf[slen-1]!='\n') slen = -2;
-            else if (slen > 0 && sbuf[slen-1] == '\n') {
-               sbuf[slen-1] = '\0';
-               slen--;
-               }
-
+            UqMaybeTagRead(s, status);
+            return s;
             }
 
         else
@@ -3326,7 +3298,7 @@ function{0,1} reads(f,i)
       /*
        * Get a pointer to the file and be sure that it is open for reading.
        */
-      status = BlkD(f,File)->status;
+      status = LOAD_FLAGS(BlkD(f,File)->status);
       if ((status & Fs_Read) == 0)
          runerr(212, f);
 
@@ -3400,12 +3372,10 @@ function{0,1} reads(f,i)
                else
                   Maxread = MaxReadStr;
                }
-            DEC_NARTHREADS;
+            Merror = 0;                 /* maybe left by another file */
             slen = tp_read(mf->tp, sbuf, Maxread);
-            INC_NARTHREADS_CONTROLLED;
 
             if (slen <= 0) {
-               extern int Merror;
                if (Merror >= 1200) {
                   runerr(Merror, f);
                   }
@@ -3478,7 +3448,7 @@ function{0,1} reads(f,i)
          if ((status & Fs_SSH) && BlkD(f,File)->fd.sshf != NULL &&
              BlkD(f,File)->fd.sshf->sfile != NULL) {
             /*
-             * SFTP regular file: raw byte transfer via sftp_read.
+             * SFTP regular file: raw byte transfer, read ahead.
              * Like sockets/messaging, reads(f,-1) loops until EOF.
              */
             int got;
@@ -3671,16 +3641,16 @@ function{0,1} reads(f,i)
         if (!(status & Fs_Unbuf) &&
             strcmp(StrLoc(BlkD(f,File)->fname), "pipe") != 0) {
             status |= Fs_Buff;
-            BlkLoc(f)->File.status = status;
+            SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Buff);
         }
 #endif                                  /* PosixFns */
 
       fp = BlkD(f,File)->fd.fp;
       if (status & Fs_Writing) {
          fseek(fp, 0L, SEEK_CUR);
-         BlkLoc(f)->File.status &= ~Fs_Writing;
+         UNSET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Writing);
          }
-      BlkLoc(f)->File.status |= Fs_Reading;
+      SET_FLAG_ATOMIC(BlkLoc(f)->File.status, Fs_Reading);
 
 #ifdef ConsoleWindow
       /*
@@ -3699,7 +3669,7 @@ function{0,1} reads(f,i)
       /*
        *  If reading a directory, return up to i bytes of next entry.
        */
-      if ((BlkD(f,File)->status & Fs_Directory) != 0) {
+      if ((status & Fs_Directory) != 0) {
          char *sptr;
          struct dirent *de;
          if (i < 0) {
@@ -3847,36 +3817,53 @@ function{0,1} reads(f,i)
       if (ReadWaitClosed(f, 0))
          runerr(212, f);
 
-      /*
-       * For now, assume we can read the full number of bytes.
-       */
-      Protect(StrLoc(s) = alcstr(NULL, i), runerr(0));
-      SetStrLen(s, 0);
-
 #if HAVE_LIBZ
       /*
-       * Read characters from a compressed file
+       * Read characters from a compressed file.  This thread stays counted
+       * in, as the bytes go straight into the string region.
        */
       if (status & Fs_Compress) {
-         if (gzeof((gzFile)fp)) {
-            fail;
+#ifdef Concurrent
+         MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         slen = 0;
+         StrLoc(s) = alcstr(NULL, i);
+         if (StrLoc(s) != NULL && !gzeof((gzFile)fp)) {
+            int ern;
+            slen = gzread((gzFile) fp, StrLoc(s), i);
+            /*
+             * An unexpected end can show while there is data left to
+             * return, and zlib 1.3.2 forgets it at the next call.
+             */
+            gzerror((gzFile)fp, &ern);
+            if (ern == Z_BUF_ERROR)
+               SET_FLAG_ATOMIC(BlkD(f,File)->status, Fs_CutOff);
             }
-         DEC_NARTHREADS;
-         slen = gzread((gzFile) fp, StrLoc(s), i);
-         INC_NARTHREADS_CONTROLLED;
-         if (slen == 0) {
-            if (gzeof((gzFile)fp)) fail;
-            /* an underlying read error, but gzread() returned 0? */
-            set_gzerrortext((gzFile) fp);
-            fail;
+         if (StrLoc(s) != NULL && slen <= 0) {
+            if (gzeof((gzFile)fp))
+               set_gzeoferrortext((gzFile)fp,
+                              LOAD_FLAGS(BlkD(f,File)->status) & Fs_CutOff);
+            else
+               set_gzerrortext((gzFile)fp);
             }
-         else if (slen < 0)
-            runerr(214);
+#ifdef Concurrent
+         MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
+#endif                                  /* Concurrent */
+         if (StrLoc(s) == NULL)
+            runerr(0);
+         if (slen <= 0)
+            fail;
          SetStrLen(s, slen);
          UqMaybeTagRead(s, status);
          return s;
          }
 #endif                                  /* HAVE_LIBZ */
+
+      /*
+       * For now, assume we can read the full number of bytes.
+       */
+      Protect(StrLoc(s) = alcstr(NULL, i), runerr(0));
+      SetStrLen(s, 0);
 
 #ifdef Graphics
       pollctr >>= 1;
@@ -4166,7 +4153,7 @@ function{0,1} seek(f,o)
                   }
                }
             if (err == 0) {
-               if (sftp_seek64(sf->sfile, spos) < 0)
+               if (ssh_sftp_seek(sf, spos) < 0)
                   err = 1335;
                else
                   sf->nl_pending = 0;
@@ -4558,7 +4545,10 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             close(IntVal(d_stderr));
          if (!i_mode) {
             int status;
+            /* counted out: other threads may collect garbage meanwhile */
+            DEC_NARTHREADS;
             waitpid(pid, &status, 0);
+            INC_NARTHREADS_CONTROLLED;
             if (WIFEXITED(status))
                return C_integer WEXITSTATUS(status);
             else
@@ -4570,95 +4560,90 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             }
       }
 #else                                   /* NT */
-     /*
-      * We might want to use CreateProcess and pass the file handles
-      * for stdin/stdout/stderr to the child process.  Another candidate
-      * is _execvp().
-      */
-      if (i_mode) {
-         _flushall();
-         if (is:string(argv)) {
-            int argc;
-            char **garbage;
-            argc = CmdParamToArgv(cmdline, &garbage, 0);
-            if (is_internal(garbage[0])) {
-               int jj;
-               argc += 2;
-               garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
-               garbage[argc] = NULL;
-               for(jj = argc-1; jj >= 2; jj--)
-                  garbage[jj] = garbage[jj-2];
-               garbage[0] = "cmd";
-               garbage[1] = "/C";
+      /* not _flushall(), which discards buffered input */
+      fflush(NULL);
+      if (!is_argv_str || !is:null(d_stdin) || !is:null(d_stdout) ||
+          !is:null(d_stderr)) {
+         int rv, result;
+         word h[3];
+
+         h[0] = win_std_handle(&d_stdin);
+         h[1] = win_std_handle(&d_stdout);
+         h[2] = win_std_handle(&d_stderr);
+         rv = unicon_win32_spawn(margv, is_argv_str ? cmdline : NULL, h,
+                                 !i_mode, &result);
+         i = errno;
+         if (margv) free(margv);
+         if (is:integer(d_stdin) && IntVal(d_stdin) > -1)
+            close(IntVal(d_stdin));
+         if (is:integer(d_stdout) && IntVal(d_stdout) > -1)
+            close(IntVal(d_stdout));
+         if (is:integer(d_stderr) && IntVal(d_stderr) > -1 &&
+             (!is:integer(d_stdout) || IntVal(d_stdout) != IntVal(d_stderr)))
+            close(IntVal(d_stderr));
+         if (rv == -1) {
+            if (i_mode) {
+               set_syserrortext(i);
+               fail;
                }
-            i = (C_integer)_spawnvp(_P_NOWAITO, garbage[0], (const char* const*) garbage);
-            free(garbage);
+            /* the status UNIX has when the exec fails */
+            result = 127;
             }
-         else {
-            i = (C_integer)_spawnvp(_P_NOWAITO, margv[0], (const char* const*) margv);
-            free(margv);
+         return C_integer result;
+         }
+      if (i_mode) {
+         int argc;
+         char **garbage;
+         C_integer h;
+         argc = CmdParamToArgv(cmdline, &garbage, 0);
+         if (is_internal(garbage[0])) {
+            int jj;
+            argc += 2;
+            garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
+            garbage[argc] = NULL;
+            for(jj = argc-1; jj >= 2; jj--)
+               garbage[jj] = garbage[jj-2];
+            garbage[0] = "cmd";
+            garbage[1] = "/C";
             }
-         if (i != 0) {
+         h = (C_integer)_spawnvp(_P_NOWAITO, garbage[0], (const char* const*) garbage);
+         free(garbage);
+         if (h == -1) {
             set_syserrortext(errno);
             fail;
             }
+         /* h is a handle: return the process id, as for a list */
+         i = (int)GetProcessId((HANDLE)h);
+         CloseHandle((HANDLE)h);
+         return C_integer i;
          }
       else {
-            /* Sigh... old "system". Collect all args into a string. */
-            if (is_argv_str) {
-               int argc;
-               char **garbage, *g2;
-extern char *ArgvToCmdline(char **);
-               argc = CmdParamToArgv(cmdline, &garbage, 0);
-               if (is_internal(garbage[0])) {
-                  int jj;
-                  argc += 2;
-                  garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
-                  garbage[argc] = NULL;
-                  for(jj = argc-1; jj >= 2; jj--)
-                     garbage[jj] = garbage[jj-2];
-                  garbage[0] = "cmd";
-                  garbage[1] = "/C";
-                  }
-               g2 = ArgvToCmdline(garbage);
+         /* Sigh... old "system". Collect all args into a string. */
+         int argc;
+         char **garbage, *g2;
+         extern char *ArgvToCmdline(char **);
+         argc = CmdParamToArgv(cmdline, &garbage, 0);
+         if (is_internal(garbage[0])) {
+            int jj;
+            argc += 2;
+            garbage = realloc(garbage, (sizeof (char *)) * (argc+1));
+            garbage[argc] = NULL;
+            for(jj = argc-1; jj >= 2; jj--)
+               garbage[jj] = garbage[jj-2];
+            garbage[0] = "cmd";
+            garbage[1] = "/C";
+            }
+         g2 = ArgvToCmdline(garbage);
 
 #if defined(MSWindows) || defined(SDLWindows)
-               i = (C_integer)mswinsystem(g2);
+         i = (C_integer)mswinsystem(g2);
 #else                                   /* MSWindows || SDLWindows */
-               i = (C_integer)system(g2);
+         i = (C_integer)system(g2);
 #endif                                  /* MSWindows */
-               free(garbage);
-               free(g2);
-               return C_integer i;
-               }
-            else {
-               int i, total = 0, n;
-               tended char *s;
-               i = 0;
-               while (margv[i]) {
-                  total += strlen(margv[i]) + 1;
-                  i++;
-                  }
-               n = i;
-               /* We use Icon's allocator, it's the only safe way. */
-               Protect(s = alcstr(0, total), runerr(0));
-               p = s;
-               for (i = 0; i < n; i++) {
-                  strcpy(p, margv[i]);
-                  p += strlen(margv[i]);
-                  *p++ = ' ';
-                  }
-               --p;
-               *p = '\0';
-#if defined(MSWindows) || defined(SDLWindows)
-               i = (C_integer)mswinsystem(s);
-#else                                   /* MSWindows || SDLWindows */
-               i = (C_integer)system(s);
-#endif                                  /* MSWindows */
-               free(margv);
-               return C_integer i;
-               }
-            }
+         free(garbage);
+         free(g2);
+         return C_integer i;
+         }
 #endif                                  /* NT */
 
       /*NOTREACHED*/
@@ -4778,7 +4763,7 @@ function{0,1} where(f)
          sf = BlkD(f,File)->fd.sshf;
          /* a line read took the newline it has not delivered yet */
          if (sf != NULL && sf->sfile != NULL && !sf->closed)
-            pos = (C_integer)sftp_tell64(sf->sfile) + 1 - sf->nl_pending;
+            pos = (C_integer)ssh_sftp_tell(sf) + 1 - sf->nl_pending;
 #ifdef Concurrent
          MUTEX_UNLOCKID(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
@@ -4873,7 +4858,14 @@ end
 
 #ifdef PseudoPty
                      if (status & Fs_Pty) {
-                        ptputc('\n', f.pt);
+                        if (pt_write(f.pt, "\n", 1) < 0) {
+                           MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+                           syserr("pty write failed in stop()");
+#else
+                           fail;        /* &errortext already set */
+#endif
+                           }
                         }
                      else
 #endif                                  /* PseudoPty */
@@ -4889,7 +4881,6 @@ end
 #ifdef Messaging
       if (status & Fs_Messaging) {
          struct MFile *mf = f.mf;
-         extern int Merror;
          if (!MFIN(mf, WRITING)){
             MUTEX_UNLOCKID(fblk->mutexid);
             runerr(213);
@@ -5139,7 +5130,17 @@ function {1} name(x[nargs])
 
 #ifdef PseudoPty
                      if (status & Fs_Pty) {
-                        ptputc('\n', f.pt);
+                        if (pt_write(f.pt, "\n", 1) < 0) {
+#ifdef Concurrent
+                           if (fblk)
+                           MUTEX_UNLOCKID(fblk->mutexid);
+#endif                                  /* Concurrent */
+#if terminate
+                           syserr("pty write failed in stop()");
+#else
+                           fail;        /* &errortext already set */
+#endif
+                           }
                         }
                      else
 #endif                                  /* PseudoPty */
@@ -5163,7 +5164,6 @@ function {1} name(x[nargs])
 #ifdef Messaging
                         if (status & Fs_Messaging) {
                            struct MFile *mf = f.mf;
-                           extern int Merror;
                            if (!MFIN(mf, WRITING)) {
 #ifdef Concurrent
                               if (fblk)
@@ -5334,8 +5334,16 @@ function {1} name(x[nargs])
 #endif                                  /* Graphics */
 
 #ifdef PseudoPty
-                  if (status & Fs_Pty)
-                     ptputstr(f.pt, StrLoc(t), StrLen(t));
+                  if (status & Fs_Pty) {
+                     if (pt_write(f.pt, StrLoc(t), StrLen(t)) < 0) {
+                        MUTEX_UNLOCKID(fblk->mutexid);
+#if terminate
+                        syserr("pty write failed in stop()");
+#else
+                        fail;        /* &errortext already set */
+#endif
+                        }
+                     }
                   else
 #endif
 
@@ -5355,7 +5363,6 @@ function {1} name(x[nargs])
 #ifdef Messaging
                      if (status & Fs_Messaging) {
                         struct MFile *mf = f.mf;
-                        extern int Merror;
                         Merror = 0;
                         tp_write(mf->tp, StrLoc(t), StrLen(t));
                         if (Merror > 1200) {

@@ -1,0 +1,36 @@
+#
+# array(L) copies the elements of a list in order, also when the list's
+# element blocks wrap around or there are several, and when an element
+# converts through a large integer while the block region is collected.
+#
+procedure main()
+   local L, i, n
+
+   every n := 2 to 10 do {
+      L := [: string(1 to n) :]
+      every 1 to n / 2 do put(L, get(L))        # wrap the only block
+      show(L)
+      }
+   L := []
+   every i := 1 to 1000 do put(L, i)
+   every i := 1 to 990 do { put(L, 1000 + i); get(L) }
+   every i := 1 to 5 do push(L, pull(L))
+   write("several blocks: ", check(L), " wrong of ", *L)
+   L := []
+   every i := 1 to 2000 do { put(L, i); put(L, "118059162071741130" || (1000 + i)) }
+   write("large integers: ", check(L), " wrong of ", *L)
+end
+
+procedure show(L)
+   writes(*L, ":")
+   every writes(" ", !array(L))
+   write()
+end
+
+procedure check(L)
+   local A, i, bad
+   A := array(L)
+   bad := 0
+   every i := 1 to *L do if A[i] ~= real(L[i]) then bad +:= 1
+   return bad
+end

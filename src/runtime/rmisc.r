@@ -19,7 +19,9 @@ static char *   csname          (dptr dp);
 struct cs_iter { struct b_cset *b; unsigned int c; word r; int inv; };
 static int      cs_next         (struct cs_iter *it, unsigned int *cp);
 #endif                                  /* UniconUnicode */
+#ifdef PatternType
 static int construct_funcimage(union block *pe, int aicode, int bpcode, dptr result, int index);
+#endif                                  /* PatternType */
 static word     file_fname_nulen(char *s, word len);
 #ifdef PosixFns
 static int      file_image_sockfd(struct b_file *fl);
@@ -792,11 +794,21 @@ uword hash(dptr dp)
          s = StrLoc(bp->Record.recdesc->Proc.recname);
          j = Blk(Blk(bp,Record)->recdesc,Proc)->nfields;
 
+#if COMPILER
+         /*
+          * The compiler marks no object; its instance record is named
+          *  for the class and "__state", and has no __s or __m field.
+          */
+         if (i > 7 && strncmp(s + i - 7, "__state", 7) == 0) {
+            char *__stateloc;
+            is_obj = 1;
+#else                                   /* COMPILER */
          if((j>0) && (bp == (Blk(bp,Record)->fields[0]).vword.bptr) &&
             !strcmp(StrLoc(Blk(Blk(bp,Record)->recdesc,Proc)->lnames[0]),
                     "__s")) {
             char *__stateloc;
-            is_obj = 1;
+            is_obj = 2;
+#endif                                  /* COMPILER */
             if ((__stateloc = strstr(s, "__state")) != NULL) {
                while (s != __stateloc) {
                   printimage(f, *s++, '\0'); i--; }
@@ -819,8 +831,8 @@ uword hash(dptr dp)
                fprintf(f, "(%ld)", (long)j);
             else {
                putc('(', f);
-               if (is_obj) i = 2; else
-                  i = 0;
+               /* skip an interpreted object's __s and __m fields */
+               i = is_obj == 2 ? 2 : 0;
                /* if we have any fields at all... */
                if (i < j) {
                   for (;;) {
@@ -1606,7 +1618,9 @@ int findipc(int line)
  word* findoldipc(struct b_coexpr *ce, int level)
 {
    struct pf_marker *fp;
+#ifdef MultiProgram
    int i;
+#endif                                  /* MultiProgram */
    CURTSTATE_AND_CE();
 
 #ifdef MultiProgram
@@ -1722,7 +1736,7 @@ char *findfile_p(word *ipc_in, struct progstate *prog)
 
 int doimage(int c, int q)
    {
-   static char cbuf[5];
+   char cbuf[5];                        /* not static: threads share statics */
 
    if (printable(c)) {
 
@@ -3785,7 +3799,6 @@ int rng_swap_kywd(dptr x, struct descrip dy, dptr y, dptr dx)
 int rng_peek(dptr x, dptr y, dptr rv)
 {
    tended struct descrip name;
-   char buf[64];
 
    if (x->dword != D_Kywdint || VarLoc(*x) != &kywd_ran)
       return RngPeekNot;
@@ -3801,6 +3814,7 @@ int rng_peek(dptr x, dptr y, dptr rv)
    {
    tended struct descrip eng;
    struct CryptoFile *cf;
+   char buf[64];
    int rc, closed;
 #ifdef Concurrent
    word mtx;

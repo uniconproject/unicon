@@ -1496,8 +1496,14 @@ int c_traverse(struct b_list *hp, struct descrip * res, int position)
    /*
     * Fail if the list is not big enough.
     */
-   if (hp->size < position)
+   if (hp->size <= position)
       return 0;
+
+#ifdef Arrays
+   if (hp->listhead->Realarray.title == T_Realarray ||
+       hp->listhead->Intarray.title == T_Intarray)
+      return arr_get(hp->listhead, position, res) == 0;
+#endif                                  /* Arrays */
 
    /*
     * Point bp at the first list block.  If the first block has no
@@ -1522,7 +1528,7 @@ int c_traverse(struct b_list *hp, struct descrip * res, int position)
          i = bp->first;
          }
       else {
-         if (i++ >= bp->nslots) i = 0;
+         if (++i >= bp->nslots) i = 0;
          used--;
          }
       }
@@ -1557,6 +1563,7 @@ int cplist2realarray(dptr dp, dptr dp2, word i, word j, word how)
 
    if (!(how & CpNoElements)){
       word k;
+      double d;       /* ap2 may move while a value is converted */
       /* copy elements i throgh j to the new array ap2*/
       if (is:list(*dp)){
         tended struct b_list *lp;
@@ -1590,21 +1597,59 @@ int cplist2realarray(dptr dp, dptr dp2, word i, word j, word how)
           for (k=0; k<size; k++)
              a2[k]=(double) a[k];
           }
-        else{ /* regular list */
+        else if (size > 0) {
+          /*
+           * A regular list: walk its blocks once, from element i.  A
+           * value that is not a number may convert through a large integer,
+           * which allocates and may move the blocks; its place is then
+           * found again.
+           */
+          struct b_lelem *bp;
           tended struct descrip val;
-          for (k=0; k<size; k++,i++){
-            c_traverse(lp, &val, i); /* This is not very efficient */
-            if (!cnv:C_double(val, ap2->a[k]))
+          word slot, left, skip = i;
+          int moved = 1;
+          for (k=0; k<size; k++){
+            if (moved) {
+              skip = i + k;
+              bp = (struct b_lelem *) lp->listhead;
+              while (bp->nused <= skip) {
+                skip -= bp->nused;
+                bp = (struct b_lelem *) bp->listnext;
+                }
+              slot = bp->first + skip;
+              if (slot >= bp->nslots)
+                slot -= bp->nslots;
+              left = bp->nused - skip;
+              moved = 0;
+              }
+            while (left == 0) {
+              bp = (struct b_lelem *) bp->listnext;
+              slot = bp->first;
+              left = bp->nused;
+              }
+            if (!is:real(bp->lslots[slot]) && !is:integer(bp->lslots[slot])) {
+              val = bp->lslots[slot];
+              if (!cnv:C_double(val, d))
+                return RunError;
+              ap2->a[k] = d;
+              moved = 1;
+              }
+            else if (!cnv:C_double(bp->lslots[slot], ap2->a[k]))
               return RunError;
+            if (++slot >= bp->nslots)
+              slot = 0;
+            left--;
             }
           }
         }
       else{ /*( *dp is not a list, it is a ptr to an array of descriptors)*/
         dp = &dp[i];
         for (k=0; k<size; k++){
-          if (!cnv:C_double(*dp++, ap2->a[k]))
+          if (!cnv:C_double(*dp, d))
             return RunError;
-            }
+          dp++;
+          ap2->a[k] = d;
+          }
           }
       } /* skip */
 

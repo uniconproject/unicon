@@ -2800,8 +2800,11 @@ static void vrfy_Intarray(struct b_intarray *b)
 {
   if ((vrfy & (1<<T_Intarray)) == 0) { return;}
   else {
-    if ((b->listp == NULL) || BAD_PTR(b->listp) || BAD_PTR(b->dims)) {
+    if (BAD_PTR(b->listp) || BAD_PTR(b->dims)) {
       vrfyCrash("Intarray at %p: bad ptr", b);
+    } else if (b->listp == NULL) {
+      /* allocating its header, in alclisthdr(), has set off a collection */
+      if (vrfyOpCtrl & (1<<T_Intarray)) vrfyLog("Intarray at %p: no header", b);
     } else if (vrfyPhase == POST_GC) {
       if (BlkType(b->listp) != T_List) {
         vrfyCrash("Intarray at %p, bad hdr pointer (%p)",
@@ -2828,8 +2831,11 @@ static void vrfy_Realarray(struct b_realarray *b)
 {
   if ((vrfy & (1<<T_Realarray)) == 0) { return;}
   else {
-    if ((b->listp == NULL) || BAD_PTR(b->listp) || BAD_PTR(b->dims)) {
+    if (BAD_PTR(b->listp) || BAD_PTR(b->dims)) {
       vrfyCrash("Realarray at %p: bad ptr", b);
+    } else if (b->listp == NULL) {
+      /* allocating its header, in alclisthdr(), has set off a collection */
+      if (vrfyOpCtrl & (1<<T_Realarray)) vrfyLog("Realarray at %p: no header", b);
     } else if (vrfyPhase == POST_GC) {
       if (BlkType(b->listp) != T_List) {
         vrfyCrash("Realarray at %p, bad hdr pointer (%p)",

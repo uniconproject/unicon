@@ -1,0 +1,43 @@
+#
+# ttyraw.icn: a program that sets its terminal with "tty=raw" gives it
+# back as it was, however the program ends.  A forked child that ends
+# leaves the terminal alone.
+#
+# The test runs itself on a pty, and then stty to see the mode.
+#
+procedure main(args)
+   local how, f, p, l
+   if *args > 0 then {
+      Attrib(&input, "tty=raw") | stop("tty=raw fails")
+      case args[1] of {
+         "error":  return 1 + "a"
+         "stop":   stop()
+         "exit":   exit(0)
+         "sane":   Attrib(&input, "tty=sane")
+         "fork":   {
+            if (p := fork()) = 0 then exit(0)
+            wait(p)
+            system("sh ttyraw-mode child-ended")
+            }
+         }
+      return
+      }
+
+   if not (&features == "pseudo terminals") then stop("no ptys in VM")
+   f := open("ttyraw-mode", "w") | stop("can't write ttyraw-mode")
+   # BusyBox's stty complains about a pty without a size
+   write(f, "case `stty -a 2>/dev/null` in *-icanon*) echo $1 raw;; *) echo $1 cooked;; esac")
+   close(f)
+   f := open("ttyraw-run", "w") | stop("can't write ttyraw-run")
+   write(f, "./ttyraw $1 2>/dev/null\nsh ttyraw-mode after-$1")
+   close(f)
+
+   every how := "error" | "stop" | "exit" | "end" | "sane" | "fork" do {
+      p := open("sh ttyraw-run " || how, "prw") | stop("can't open a pty")
+      while l := read(p) do
+         write(trim(l, '\r'))
+      close(p)
+      }
+   remove("ttyraw-mode")
+   remove("ttyraw-run")
+end

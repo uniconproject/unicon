@@ -118,7 +118,7 @@ procedure main()
    # A line read from a socket, a line read from a pty, and a long
    # write to a socket all go on when a signal comes while they wait.
    log := []
-   addr := "127.0.0.1:" || string(20000 + ?20000)
+   addr := "127.0.0.1:" || string(20000 + ?12000)
    if (pid := fork()) = 0 then {
       every 1 to 100 do {
          if f := open(addr, "n") then break
@@ -160,7 +160,7 @@ procedure main()
    # The reader waits before it reads, so the writer is still sending
    # when the signal comes.
    log := []
-   addr := "127.0.0.1:" || string(20000 + ?20000)
+   addr := "127.0.0.1:" || string(20000 + ?12000)
    s := repl("0123456789", 800000)
    P := pipe() | stop("pipe() failed: ", &errortext)
    if (pid := fork()) = 0 then {

@@ -1,0 +1,56 @@
+#
+# Arrays that C functions make with mkIArray() and mkRArray() keep their
+# values when a collection runs while the list header is allocated.  The
+# Makefile sets a small block region, so that collections happen there.
+#
+procedure main()
+   local i, n, keep, bad
+
+   bad := 0
+   keep := []
+   every i := 1 to 100000 do {
+      n := 1 + (i * i) % 61
+      put(keep, [i, n, if i % 2 = 0 then ints(n, i) else reals(n, i)])
+      # look at an array only once later ones have used the space after it
+      if *keep > 50 then bad +:= wrong ! get(keep)
+      }
+   write("collections: ", if &collections > 100 then "many" else "too few")
+   write("wrong arrays: ", bad)
+end
+
+# 1 if L is not the n numbers from i on, or else 0
+procedure wrong(i, n, L)
+   if *L ~= n then return 1
+   every n := 1 to *L do if L[n] ~= i + n - 1 then return 1
+   return 0
+end
+
+$C
+/* the array first, first + 1, ... of n elements, n at most 64 */
+int ints(int argc, descriptor argv[])
+{
+   listblock *p;
+   int a[64], i, n;
+   ArgInteger(1);
+   ArgInteger(2);
+   n = IntegerVal(argv[1]);
+   for (i = 0; i < n; i++) a[i] = IntegerVal(argv[2]) + i;
+   p = mkIArray(a, n);
+   if (p == NULL) FailCode(307);
+   RetList(p);
+}
+
+int reals(int argc, descriptor argv[])
+{
+   listblock *p;
+   double a[64];
+   int i, n;
+   ArgInteger(1);
+   ArgInteger(2);
+   n = IntegerVal(argv[1]);
+   for (i = 0; i < n; i++) a[i] = IntegerVal(argv[2]) + i;
+   p = mkRArray(a, n);
+   if (p == NULL) FailCode(307);
+   RetList(p);
+}
+$Cend

@@ -811,16 +811,13 @@ jobs:
         # Compiler threads follow interpreter threads unless turned off.
         # These two jobs must say which compiler they are testing.
         -  { os: ubuntu-latest, name: 'iconc',            opt: '--disable-iconcurrency --enable-werror --enable-ffi',
-             programs: 'iconc programs', icontests: true }
+             programs: 'iconc programs' }
         -  { os: ubuntu-latest, name: 'Concurrent iconc', opt: '--enable-iconcurrency --enable-werror --enable-ffi',
-             programs: 'Concurrent iconc programs', icontests: false }
+             programs: 'Concurrent iconc programs' }
     env:
       CI_CONFIGS: |
         ${{ matrix.cfg.name }}|oot|${{ matrix.cfg.opt }}
       CI_REPORTS: ci-reports
-      # The commit of github.com/proebsting/icon-tests that tests/icon-tests
-      # holds the known results for.
-      ICON_TESTS_REF: 9fca7d995e5cfa13f29c7b722a66164da4e054b0
 
     steps:
     - name: Checkout
@@ -864,28 +861,6 @@ jobs:
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       run: sh config/scripts/ci-build.sh test "${{ matrix.cfg.name }}" -C tests Test-uniconc
 
-    # The conformance checks and correctness programs of icon-tests, run
-    # by the interpreter and compiled by iconc, against the known results
-    # in tests/icon-tests.  The iconc job runs them once.
-    - name: Fetch icon-tests
-      id: icontests
-      if: ${{ !cancelled() && matrix.cfg.icontests && steps.build.outcome == 'success' }}
-      run: |
-        git clone -q https://github.com/proebsting/icon-tests "$RUNNER_TEMP/icon-tests"
-        git -C "$RUNNER_TEMP/icon-tests" checkout -q "$ICON_TESTS_REF"
-
-    - name: icon-tests interpreter
-      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
-      run: >-
-        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir "${{ matrix.cfg.name }}")/bin"
-        -o "$CI_REPORTS/icon-tests interpreter" interp "$RUNNER_TEMP/icon-tests"
-
-    - name: icon-tests iconc
-      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
-      run: >-
-        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir "${{ matrix.cfg.name }}")/bin"
-        -o "$CI_REPORTS/icon-tests iconc" iconc "$RUNNER_TEMP/icon-tests"
-
     - name: Test report
       if: ${{ !cancelled() }}
       run: sh config/scripts/ci-build.sh report "${{ matrix.cfg.name }}" Report-uniconc
@@ -922,6 +897,91 @@ jobs:
     - name: Logs
       if: ${{ always() }}
       run: sh config/scripts/ci-build.sh logs "${{ matrix.cfg.name }}"
+
+
+  # The conformance checks and correctness programs of icon-tests
+  # (github.com/proebsting/icon-tests) and nothing else, run by the
+  # interpreter and compiled by iconc, against the known results in
+  # tests/icon-tests.  One build serves both runs.  It has the features
+  # the checks look at, each asked for by name: graphics, since a check
+  # compares &features with the graphics functions, and plugins for
+  # loadfunc.  No check opens a window, so the build needs X11 alone.
+  Conformance:
+    runs-on: ubuntu-latest
+    name: Icon conformance
+    timeout-minutes: 30
+    env:
+      CI_CONFIGS: |
+        Icon conformance|oot|--enable-concurrency --enable-iconc --disable-iconcurrency --enable-pattern --enable-multiprograms --enable-native-coswitch --enable-inline-generators --enable-plugins --enable-graphics --disable-sdl-graphics --disable-graphics3d --disable-audio --disable-voip --disable-database --disable-ssl --disable-ssh --disable-ffi --enable-werror
+      CI_REPORTS: ci-reports
+      # The commit of github.com/proebsting/icon-tests that tests/icon-tests
+      # holds the known results for.
+      ICON_TESTS_REF: 933e6df7fdeaff41524615fad1a73ba0c62b02ad
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -q -y
+        sudo apt-get install -q -y libx11-dev
+
+    - name: Set up the builds
+      run: sh config/scripts/ci-build.sh setup
+
+    - name: Configure
+      id: conf
+      run: sh config/scripts/ci-build.sh configure "Icon conformance"
+
+    - name: Build
+      id: build
+      if: ${{ !cancelled() && steps.conf.outcome == 'success' }}
+      run: sh config/scripts/ci-build.sh make "Icon conformance"
+
+    - name: Fetch icon-tests
+      id: icontests
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: |
+        git clone -q https://github.com/proebsting/icon-tests "$RUNNER_TEMP/icon-tests"
+        git -C "$RUNNER_TEMP/icon-tests" checkout -q "$ICON_TESTS_REF"
+
+    - name: Test interpreter
+      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
+      run: >-
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir "Icon conformance")/bin"
+        -o "$CI_REPORTS/interpreter" interp "$RUNNER_TEMP/icon-tests"
+
+    - name: Test iconc
+      if: ${{ !cancelled() && steps.icontests.outcome == 'success' }}
+      run: >-
+        sh tests/icon-tests/run.sh -b "$(sh config/scripts/ci-build.sh dir "Icon conformance")/bin"
+        -o "$CI_REPORTS/iconc" iconc "$RUNNER_TEMP/icon-tests"
+
+    # A build or a fetch that failed has no results; this writes a report
+    # that says so.
+    - name: Test report
+      if: ${{ !cancelled() && steps.icontests.outcome != 'success' }}
+      run: |
+        if [ "${{ steps.build.outcome }}" = success ]; then
+          mkdir -p "$CI_REPORTS/Icon conformance"
+          echo "Result: FAIL  (icon-tests was not fetched)" |
+            tee "$CI_REPORTS/Icon conformance/test-report.txt"
+        else
+          sh config/scripts/ci-build.sh report "Icon conformance"
+        fi
+
+    - name: Upload test report
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: test-report-Conformance
+        path: ci-reports/
+        if-no-files-found: warn
+
+    - name: Logs
+      if: ${{ always() }}
+      run: sh config/scripts/ci-build.sh logs "Icon conformance"
 
 
   Threads:
@@ -1722,6 +1782,7 @@ jobs:
       - Haiku
       - DebianPkg
       - Compiler
+      - Conformance
       - Threads
       - Libunicon
     runs-on: ubuntu-latest

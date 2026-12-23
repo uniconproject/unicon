@@ -25,6 +25,12 @@ static int ston (dptr sptr, union numeric *result);
 static int tmp_str (char *sbuf, dptr s, dptr d);
 
 /*
+ * Whether a real is outside the range of a word.  -(double)MinLong is
+ * exact, where (double)MaxLong rounds up to it on a 64-bit machine.
+ */
+#define RealTooBig(r) ((r) >= -(double)MinLong || (r) < (double)MinLong)
+
+/*
  * cnv_c_dbl - cnv:C_double(*s, *d), convert a value directly into a C double
  */
 int cnv_c_dbl(dptr s, double *d)
@@ -129,7 +135,7 @@ int cnv_c_int(dptr s, C_integer *d)
       real: {
          double dbl;
          GetReal(s,dbl);
-         if (dbl > (double)MaxLong || dbl < MinLong) {
+         if (RealTooBig(dbl)) {
             return 0;
             }
          *d = dbl;
@@ -157,7 +163,7 @@ int cnv_c_int(dptr s, C_integer *d)
          }
       case T_Real: {
          double dbl = numrc.real;
-         if (dbl > (double)MaxLong || dbl < MinLong) {
+         if (RealTooBig(dbl)) {
             return 0;
             }
          *d = dbl;
@@ -379,7 +385,7 @@ int f(dptr s, dptr d)
       real: {
          double dbl;
          GetReal(s,dbl);
-         if (dbl > (double)MaxLong || dbl < MinLong) {
+         if (RealTooBig(dbl)) {
 
 #ifdef LargeInts
             if (realtobig(s, d) == Succeeded) {
@@ -431,7 +437,7 @@ int f(dptr s, dptr d)
          return 1;
       case T_Real: {
          double dbl = numrc.real;
-         if (dbl > (double)MaxLong || dbl < MinLong) {
+         if (RealTooBig(dbl)) {
 
 #ifdef LargeInts
 #ifdef DescriptorDouble

@@ -1927,7 +1927,11 @@ dptr processFuncCallList(struct b_list *lp)
    return call_result;
    }
 
-dptr processMethodCallList(struct b_list *lp)
+/*
+ * Evaluate and do the method call in lp.  procargs has room for as many
+ * arguments as lp has elements.
+ */
+static dptr method_call(struct b_list *lp, struct descrip *procargs)
 {
    int nargs;
    tended struct b_lelem *ep;
@@ -1938,7 +1942,6 @@ dptr processMethodCallList(struct b_list *lp)
    struct descrip self;
    struct descrip argmnt;
    dptr rv;
-   struct descrip procargs[10];
    dptr call_result;
    tended struct descrip var;
    tended char *varname;
@@ -2048,6 +2051,19 @@ dptr processMethodCallList(struct b_list *lp)
       }
    call_result = (dptr)calliconproc(proc,procargs,nargs-1);
    return call_result;
+   }
+
+dptr processMethodCallList(struct b_list *lp)
+{
+   struct descrip *procargs;
+   dptr rv;
+
+   if ((procargs = calloc(lp->size, sizeof(struct descrip))) == NULL) {
+      fatalerr(307, &nulldesc);
+      }
+   rv = method_call(lp, procargs);
+   free(procargs);
+   return rv;
    }
 
 #ifdef UniconUnicode

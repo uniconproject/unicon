@@ -1,0 +1,99 @@
+#
+# sysredir.icn -- system() with files for the standard input, output and
+# error of the program it runs, and with arguments that need quoting on
+# some platform.  The program is this one.
+#
+procedure main(args)
+   local out, err, f, n, script
+   if args[1] == "child" then child(args)
+
+   f := open("sysredir.in", "w") | stop("sysredir.in: ", &errortext)
+   write(f, "first line\nsecond line")
+   close(f)
+
+   write("names, list")
+   show(system([&progname, "child", "x y", "", "a\"b", "c\\", "d \\\\\"e\\", "tab\there",
+                "%PATH%", "$HOME", "a&b|c<d>e^f", "(p) !v!", ">", "'q'"],
+               "sysredir.in", "sysredir.out", "sysredir.err"))
+
+   write("open files, list")
+   f := open("sysredir.in")
+   out := open("sysredir.out", "w")
+   err := open("sysredir.err", "w")
+   n := system([&progname, "child", "one"], f, out, err)
+   every close(f | out | err)
+   show(n)
+
+   write("one file for output and error")
+   show(system([&progname, "child"], "sysredir.in", "sysredir.out", "sysredir.out"))
+
+   write("names, string")
+   show(system(&progname || " child one two", "sysredir.in", "sysredir.out", "sysredir.err"))
+
+   write("output only")
+   show(system([&progname, "child", "noinput"], , "sysredir.out", "sysredir.err"))
+
+   write("no wait")
+   n := system([&progname, "child", "last"], "sysredir.in", "sysredir.out", "sysredir.err", "nowait")
+   write("   process id: ", if integer(n) > 0 then "yes" else "no")
+   every 1 to 1000 do {
+      if find("status", contents("sysredir.err")) then break
+      delay(10)
+      }
+   show()
+
+   write("input buffered before a call")
+   f := open("sysredir.in")
+   write("   ", read(f))
+   system([&progname, "child", "noinput"], , "sysredir.out", "sysredir.err")
+   write("   ", read(f) | "lost")
+   close(f)
+
+   # a batch file on Windows, a shell script elsewhere
+   write("script")
+   script := "sysredir.cmd"
+   f := open(script, "w") | stop(script, ": ", &errortext)
+   if &features == "MS Windows NT" then
+      write(f, "@\"", map(&progname, "/", "\\"), "\" child %*")
+   else
+      write(f, "#!/bin/sh\nexec \"", &progname, "\" child \"$@\"")
+   close(f)
+   chmod(script, 8r755)
+   show(system(["./" || script, "plain", "x y", "", "a\"b", "c\\", "d e\\",
+                "%PATH%", "100%", "a&b|c<d>e^f", "(p) !v!", ">", "a,b;c=d"],
+               "sysredir.in", "sysredir.out", "sysredir.err"))
+   remove(script)
+
+   write("no such program: ", image(system(["./nosuchprogram", "x"], , "sysredir.out")))
+   every remove("sysredir." || ("in" | "out" | "err"))
+end
+
+#
+# Write the arguments and the first input line to &output, and to &errout
+# a line when done.
+#
+procedure child(args)
+   every write(image(args[2 to *args]))
+   if not (args[2] === "noinput") then write("read ", image(read()))
+   flush(&output)
+   write(&errout, "status 3")
+   exit(3)
+end
+
+procedure show(status)
+   local name
+   write("   exit status: ", \status)
+   every name := "out" | "err" do
+      contents("sysredir." || name) ?
+         while write("   ", name, ": ", tab(upto('\n'))) do move(1)
+   every remove("sysredir." || ("out" | "err"))
+end
+
+procedure contents(name)
+   local f, s
+   f := open(name) | return ""
+   s := ""
+   while s ||:= read(f) || "\n"
+   close(f)
+   return s
+end

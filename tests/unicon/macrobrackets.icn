@@ -1,0 +1,19 @@
+#
+# Commas inside brackets and braces do not split the arguments of a
+# function-like macro.
+#
+$define SIZE(l, n)    (*l + n)
+$define PAIR(a, b)    (a || "-" || b)
+$define FIRST(e, d)   (@e | d)
+
+procedure main()
+   local L
+
+   L := [[1, 2], [3, 4, 5]]
+   write(SIZE([1, 2, 3], 4))
+   write(SIZE([], 1))
+   write(PAIR(L[2, 3], L[1][1]))
+   write(PAIR("a,b", [7, 8][2]))
+   write(FIRST(create |{ L[1, 1]; L[2, 1] }, 0))
+   write(PAIR(SIZE([1, [2, 3]], 0), SIZE("(,", 1)))
+end

@@ -44,9 +44,18 @@ tdeepgc: TEST_ENV := BLKSIZE=67108864 STRSIZE=1048576
 # The small-thread case needs the Unix overflow handler.  spawn() gives
 # the thread its own C stack, which the evaluation-stack check cannot cover.
 # trapthr uses fork() and SIGUSR1.
-WINSKIP=tdeeprec trapthr
+# There is no crypt() on Windows.
+WINSKIP=tdeeprec trapthr cryptthr
+
+# There is no crypt() on Android, where uname -s says Linux.
+ifneq ($(filter Android,$(shell uname -o 2>/dev/null))$(ANDROID_ROOT),)
+SKIP += cryptthr
+endif
 
 # Do the tests
 Test: DoTest
+
+# sysgc runs a command for a UNIX shell.
+WINSKIP+=sysgc
 
 include $(srcdir)/../Makefile.test

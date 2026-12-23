@@ -52,6 +52,16 @@ _coswitch:
         str     x27, [x0, #88]
         str     x28, [x0, #96]
 
+        # d8-d15: the low halves of v8-v15 are callee-saved
+        str     d8,  [x0, #104]
+        str     d9,  [x0, #112]
+        str     d10, [x0, #120]
+        str     d11, [x0, #128]
+        str     d12, [x0, #136]
+        str     d13, [x0, #144]
+        str     d14, [x0, #152]
+        str     d15, [x0, #160]
+
         # Otherwise load the new state
         # new_cstate[0] -> new stack pointer
         # new_cstate[1] -> new link register
@@ -72,6 +82,16 @@ _coswitch:
         ldr     x26, [x1, #80]
         ldr     x27, [x1, #88]
         ldr     x28, [x1, #96]
+
+        # d8-d15: the low halves of v8-v15 are callee-saved
+        ldr     d8,  [x1, #104]
+        ldr     d9,  [x1, #112]
+        ldr     d10, [x1, #120]
+        ldr     d11, [x1, #128]
+        ldr     d12, [x1, #136]
+        ldr     d13, [x1, #144]
+        ldr     d14, [x1, #152]
+        ldr     d15, [x1, #160]
 
 
         # first==0 -> first activation -> new_context

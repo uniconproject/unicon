@@ -1003,7 +1003,6 @@ function{1} DrawLine(argv[argc])
          word num;
          tended struct descrip f;
          tended struct descrip d;
-         tended struct b_realarray *ap;
 
          /* create a list to keep track of function information */
          if (create3Dlisthdr(&f, "DrawLine", 4)!=Succeeded)
@@ -1022,17 +1021,13 @@ function{1} DrawLine(argv[argc])
 
          if (cplist2realarray(&argv[warg], &d, 0, num, 0)!=Succeeded)
            runerr(305, argv[warg]);
-         ap = (struct b_realarray *) BlkD(d, List)->listhead;
          c_put(&f, &d);
 
          c_put(&(w->window->funclist), &f);
 
-         /* draw the lines */
-         if (w->context->buffermode) {
-            drawpoly(w, ap->a, num, U3D_LINE_STRIP, w->context->dim);
-            swapbuffers(w, 1);
-            }
-         redraw3D(w); /* workaround an apparent render/update bug */
+         /* buffer=on leaves the drawing to Refresh() */
+         if (w->context->buffermode == IMMEDIATE3D)
+            redraw3D(w);
          return f;
          }
      else
@@ -1102,7 +1097,6 @@ function{1} DrawPoint(argv[argc])
          word num;
          tended struct descrip f;
          tended struct descrip d;
-         tended struct b_realarray *ap;
 
 
          /* create a list to store function information */
@@ -1122,16 +1116,13 @@ function{1} DrawPoint(argv[argc])
 
          if (cplist2realarray(&argv[warg], &d, 0, num, 0)!=Succeeded)
            runerr(305, argv[warg]);
-         ap = (struct b_realarray *) BlkD(d, List)->listhead;
          c_put(&f, &d);
 
          c_put(&(w->window->funclist), &f);
 
-         if (w->context->buffermode) {
-            drawpoly(w, ap->a, num, U3D_POINTS, w->context->dim);
-            swapbuffers(w, 1);
-            }
-         redraw3D(w); /* workaround an apparent render/update bug */
+         /* buffer=on leaves the drawing to Refresh() */
+         if (w->context->buffermode == IMMEDIATE3D)
+            redraw3D(w);
          return f;
          }
       else
@@ -1178,7 +1169,6 @@ function{1} DrawPolygon(argv[argc])
          word num;
          tended struct descrip f;
          tended struct descrip d;
-         tended struct b_realarray *ap;
 
          /* create a list for function information */
          if (create3Dlisthdr(&f, "DrawPolygon", 4)!=Succeeded)
@@ -1196,17 +1186,13 @@ function{1} DrawPolygon(argv[argc])
 
          if (cplist2realarray(&argv[warg], &d, 0, num, 0)!=Succeeded)
            runerr(305, argv[warg]);
-         ap = (struct b_realarray *) BlkD(d, List)->listhead;
          c_put(&f, &d);
 
          c_put(&(w->window->funclist), &f);
 
-         /* draw the polygon */
-         if (w->context->buffermode) {
-            drawpoly(w, ap->a, num, U3D_LINE_LOOP /* w->context->meshmode*/, w->context->dim);
-            swapbuffers(w, 1);
-            }
-         redraw3D(w); /* workaround an apparent render/update bug */
+         /* buffer=on leaves the drawing to Refresh() */
+         if (w->context->buffermode == IMMEDIATE3D)
+            redraw3D(w);
          return f;
          }
       else
@@ -1347,7 +1333,6 @@ function{1} DrawSegment(argv[argc])
          word num;
          tended struct descrip f;
          tended struct descrip d;
-         tended struct b_realarray *ap;
 
          /* create a list for function information */
          if (create3Dlisthdr(&f, "DrawSegment", 4)!=Succeeded)
@@ -1366,17 +1351,13 @@ function{1} DrawSegment(argv[argc])
 
          if (cplist2realarray(&argv[warg], &d, 0, num, 0)!=Succeeded)
            runerr(305, argv[warg]);
-         ap = (struct b_realarray *) BlkD(d, List)->listhead;
          c_put(&f, &d);
 
-         /* draw the line segments */
          c_put(&(w->window->funclist), &f);
 
-         if (w->context->buffermode) {
-            drawpoly(w, ap->a, argc-warg, U3D_LINES, w->context->dim);
-            swapbuffers(w, 1);
-            }
-         redraw3D(w);
+         /* buffer=on leaves the drawing to Refresh() */
+         if (w->context->buffermode == IMMEDIATE3D)
+            redraw3D(w);
          return f;
          }
        else
@@ -1447,8 +1428,11 @@ function{1} DrawString(argv[argc])
             runerr(102, argv[warg+2]);
          if (!(cnv:C_string(argv[warg+3], s)))
             runerr(103, argv[warg+3]);
-         drawstrng3d(w, (double) x, (double) y, (double) z, s);
-         swapbuffers(w, 1);
+         /* buffer=on leaves the drawing to Refresh() */
+         if (w->context->buffermode == IMMEDIATE3D) {
+            drawstrng3d(w, (double) x, (double) y, (double) z, s);
+            swapbuffers(w, 1);
+            }
 
          /* create a record of the graphical object */
 
@@ -1536,8 +1520,10 @@ function{1} EraseArea(argv[argc])
          /* need to free selectionnamelist entries here */
          wc->selectionnamecount=0;
 #endif                                  /* HAVE_LIBGL */
+         makecurrent(w);
          erasetocolor(RED(wc->bg), GREEN(wc->bg), BLUE(wc->bg));
-         swapbuffers(w, 0);
+         if (w->context->buffermode == IMMEDIATE3D)
+            swapbuffers(w, 0);
          ReturnWindow;
          }
 #endif                                  /* Graphics3D */

@@ -1,0 +1,41 @@
+#
+# Collections while threads run co-expressions.
+#
+# Each detached thread activates co-expressions of its own.  While a
+# thread runs one of them, the thread's state names the co-expression,
+# not the thread; the collector must still treat the thread as live
+# and not free it while it runs.
+#
+
+global done, m
+
+procedure body(x)
+   return x || "!"
+end
+
+procedure handle(x)
+   local i, s
+   every i := 1 to 20 do s := @create body(x)
+   critical m: done +:= (if s == x || "!" then 1 else 1000000)
+   return
+end
+
+# The count of finished threads, read under the mutex that guards it.
+procedure finished()
+   local n
+   critical m: n := done
+   return n
+end
+
+procedure main()
+   local i, n
+   n := 1500
+   m := mutex()
+   done := 0
+   every i := 1 to n do {
+      thread handle(i)
+      while i - finished() > 20 do delay(1)
+      }
+   while finished() < n do delay(5)
+   write(if finished() = n then "all " || n || " threads done" else "bad result: " || finished())
+end

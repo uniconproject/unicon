@@ -1,0 +1,92 @@
+#
+# Threads that use messaging files at once: half of them read pages from
+# a small server, the others are refused by a port that nobody listens
+# on.  Each must get its own result.
+#
+# At the end one thread waits for a slow answer while another collects
+# garbage.  The server answers only after the collection, so the
+# collection must not wait for the thread that reads.
+#
+$define PORT   5467
+$define BUSY   4
+$define ROUNDS 150
+
+procedure server(l)
+   local c, line
+   repeat {
+      c := open("127.0.0.1:" || PORT, "na") | stop("accept: ", &errortext)
+      line := read(c) | ""
+      while *trim(read(c), '\r\n') > 0
+      if find("/slow", line) then <<@           # main() has collected
+      writes(c, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n",
+             "Connection: close\r\n\r\nok\n")
+      close(c)
+      if find("/stop", line) then return
+      }
+end
+
+procedure get(path)
+   local f, r
+   f := open("http://127.0.0.1:" || path, "m") | return &errortext
+   r := f["Status-Code"] || " " || read(f)
+   close(f)
+   return r
+end
+
+# Read the page ROUNDS times and send the number of right answers.
+procedure reader()
+   local n, r
+
+   n := 0
+   every 1 to ROUNDS do
+      if (r := get(PORT || "/page")) == "200 ok" then n +:= 1
+      else write("FAIL, page: ", r)
+   n @>> &main
+end
+
+# Read a page that comes late.
+procedure slow()
+   get(PORT || "/slow") @>> &main
+end
+
+# Be refused as often as a reader reads, and about as long.  No more, as
+# every try takes a port: on Haiku a port that is used again within two
+# minutes can meet the end of its last connection, and connect() then
+# waits for 75 seconds.
+procedure refused()
+   local r
+
+   every 1 to ROUNDS do {
+      r := get((PORT + 1) || "/refused")
+      find("cannot connect", r) | write("FAIL, refused: ", r)
+      delay(1)
+      }
+end
+
+procedure main()
+   local l, srv, R, L, n, t
+
+   l := open("127.0.0.1:" || PORT, "nl") | stop("listen: ", &errortext)
+   srv := thread server()
+   R := []
+   L := []
+   every 1 to BUSY do {
+      put(R, thread reader())
+      put(L, thread refused())
+      }
+   every wait(!R | !L)
+   n := 0
+   while n +:= <@
+   write(n, " of ", BUSY * ROUNDS, " pages read")
+
+   t := thread slow()
+   delay(300)                           # let it wait for the server
+   collect()
+   "go" @>> srv
+   write("slow page: ", <<@)
+   wait(t)
+
+   get(PORT || "/stop")
+   wait(srv)
+   close(l)
+end

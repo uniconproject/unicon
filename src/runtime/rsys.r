@@ -1205,7 +1205,6 @@ void ptclose(struct ptstruct *ptStruct)
 
 struct ptstruct *ptopen(char *command)
 {
-   char **av;
 #if defined(MacOS) || defined(FreeBSD) || defined(OpenBSD)
    char *tmps;
 #endif                                  /* MacOS || FreeBSD */
@@ -1217,6 +1216,9 @@ struct ptstruct *ptopen(char *command)
    SECURITY_ATTRIBUTES sa;
    PROCESS_INFORMATION pi;
    STARTUPINFO si;
+#else                                   /* NT */
+   char **av;
+   int ac;
 #endif                                  /* NT */
 
    /* allocating new ptstruct */
@@ -1225,14 +1227,11 @@ struct ptstruct *ptopen(char *command)
    if (newPtStruct == NULL) {
       EXITERROR(newPtStruct);
       }
-   strcpy(newPtStruct->slave_command, command);
 #if !NT
    /* nothing is open and there is no child yet, for ptclose() */
    newPtStruct->master_fd = newPtStruct->slave_fd = -1;
    newPtStruct->slave_pid = -1;
 #endif                                  /* !NT */
-
-   CmdParamToArgv(command, &av, 0);
 
 #if NT
    /* Set up the security attributes struct. */
@@ -1258,7 +1257,7 @@ struct ptstruct *ptopen(char *command)
    si.hStdError  = hOutputWrite;
 
    /* Launch the process that you want to redirect */
-   if (!CreateProcess(NULL,newPtStruct->slave_command,NULL,NULL,TRUE,
+   if (!CreateProcess(NULL,command,NULL,NULL,TRUE,
                       CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi)) {
       EXITERROR(newPtStruct);
       }
@@ -1289,6 +1288,12 @@ struct ptstruct *ptopen(char *command)
       }
    }
 #endif                                  /* SUN */
+
+   /*
+    * No child is to hold the master: the command's terminal hangs up
+    * when this program closes it.
+    */
+   fcntl(newPtStruct->master_fd, F_SETFD, FD_CLOEXEC);
 
    /* change permissions of slave pty to correspond with the master pty */
    if(grantpt(newPtStruct->master_fd) == -1) {
@@ -1331,8 +1336,13 @@ struct ptstruct *ptopen(char *command)
       EXITERROR(newPtStruct);
       }
 
+   ac = CmdParamToArgv(command, &av, 0);
+
    /* try forking the slave process ... */
    if ((newPtStruct->slave_pid = fork()) == -1) {
+      while (--ac >= 0)
+         free(av[ac]);
+      free(av);
       EXITERROR(newPtStruct);
       }
    else if(newPtStruct->slave_pid == 0) {
@@ -1344,11 +1354,31 @@ struct ptstruct *ptopen(char *command)
       if(setsid() == -1) /* was setpgid */
          _exit(127);
       /*
+       * Make the pseudo terminal the session's controlling terminal, so
+       * that ^C and the like signal the command and /dev/tty opens.  Where
+       * there is no TIOCSCTTY, the first open of a terminal does it.  #host
+       * leaves the test to the C compiler: rtt does not know the macro.
+       */
+#host #ifdef TIOCSCTTY
+      if (ioctl(newPtStruct->slave_fd, TIOCSCTTY, 0) == -1)
+#host #endif                            /* TIOCSCTTY */
+         {
+         int fd = open(newPtStruct->slave_filename, O_RDWR);
+         if (fd > 2)
+            close(fd);
+         }
+      /*
        * dup standard file descriptors to be associated with pseudo terminal */
       if(dup2(newPtStruct->slave_fd,0) == -1 ||
          dup2(newPtStruct->slave_fd,1) == -1 ||
          dup2(newPtStruct->slave_fd,2) == -1)
          _exit(127);
+      if (newPtStruct->slave_fd > 2)
+         close(newPtStruct->slave_fd);
+      /* the keys work even where this program ignores their signals */
+      signal(SIGINT, SIG_DFL);
+      signal(SIGQUIT, SIG_DFL);
+      signal(SIGTSTP, SIG_DFL);
 
       /*
        * Run the command as a shell would: found on the PATH, with this
@@ -1360,6 +1390,9 @@ struct ptstruct *ptopen(char *command)
          execv(av[0], av);
       _exit(127);
       }
+   while (--ac >= 0)
+      free(av[ac]);
+   free(av);
    /*
     * Only the child keeps the slave open, so that once it is gone a
     * read of the master ends instead of waiting for more.
@@ -1624,71 +1657,74 @@ int ptlongread(char *buffer, const int nelem, struct ptstruct *ptStruct)
 #endif
 }
 
+/*
+ * ptputstr() - write a string to a pseudo-pty.  Returns the number of
+ * bytes that the terminal took, which is less than bufsize where the
+ * command does not read them, or -1 for an error, with errno set except
+ * on NT.
+ */
 int ptputstr(struct ptstruct *ptStruct, char *buffer, int bufsize)
 {
-   long bytes_written;
-   int ret=0, sel_ret;
-
-   if (ptStruct == NULL || buffer == NULL || bufsize < 1)
-      return -1;
-
 #if NT
+   DWORD bytes_written;
+
+   if (ptStruct == NULL || buffer == NULL || bufsize < 0)
+      return -1;
+   if (bufsize == 0)
+      return 0;
    if ( (WaitForSingleObject(ptStruct->master_write,0) == WAIT_FAILED) ||
        (!WriteFile(ptStruct->master_write,buffer,bufsize,&bytes_written,NULL)))
-      ret = -1;
-   else
-      ret = bytes_written;
+      return -1;
+   return (int)bytes_written;
 #else                                   /* NT */
+   int total = 0, n;
 
-   {
-   fd_set wd_set;
-   struct timeval timeout;
-
-   timeout.tv_sec=0L;
-   timeout.tv_usec=0L;
-
-   /* set file descriptors for writing with select */
-   FD_ZERO(&wd_set);
-   if(ptStruct->master_fd > -1)
-      FD_SET(ptStruct->master_fd,&wd_set);
-   else
-      return -3; /* invalid output file descriptor - return error */
-
-   while ((sel_ret=select(ptStruct->master_fd+1,NULL,&wd_set,NULL,&timeout))
-          < 0 && errno == EINTR) {
-      FD_ZERO(&wd_set);
-      FD_SET(ptStruct->master_fd,&wd_set);
-      timeout.tv_sec=0L;
-      timeout.tv_usec=0L;
+   if (ptStruct == NULL || buffer == NULL || bufsize < 0 ||
+       ptStruct->master_fd < 0) {
+      errno = EBADF;
+      return -1;
       }
-   if (sel_ret > 0){
-      /* if the file descriptor is ready to write to ... */
-      if(FD_ISSET(ptStruct->master_fd,&wd_set)) {
-         do {
-            bytes_written=write(ptStruct->master_fd,buffer,bufsize);
-            } while (bytes_written < 0 && errno == EINTR);
-         if(bytes_written < 0)
-            ret = -1; /* -1 indicates error writing to file descriptor */
-         else
-            ret=bytes_written;
-         }
-      else {
-         /* select timed out */
-         ret = 0; /* was -2 */
-         }
+   /*
+    * The descriptor does not block.  Waiting for room could last forever:
+    * the command may itself wait for this program to read its output.
+    */
+   while (total < bufsize) {
+      n = write(ptStruct->master_fd, buffer + total, bufsize - total);
+      if (n < 0 && errno == EINTR)
+         continue;
+      if (n < 0 && total == 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+         return -1;
+      if (n <= 0)
+         break;
+      total += n;
       }
-   else {
-      ret = sel_ret; /* return value returned by select */
-      }
-   }
-
+   return total;
 #endif                                  /* NT */
-  return ret;
 }
 
-int ptputc(char c, struct ptstruct *ptStruct)
+/*
+ * pt_write() - write a string to a pseudo-pty for write() and the like.
+ * Returns 0, or -1 with &errortext set if not all of it was written.
+ */
+int pt_write(struct ptstruct *ptStruct, char *buffer, word n)
 {
-   return ptputstr(ptStruct, &c, 1);
+   char detail[80];
+   int rc;
+
+   rc = ptputstr(ptStruct, buffer, (int)n);
+   if (rc == n)
+      return 0;
+   if (rc < 0) {
+#if NT
+      set_errortext(214);
+#else                                   /* NT */
+      set_errortext_errno(214, errno);
+#endif                                  /* NT */
+      return -1;
+      }
+   snprintf(detail, sizeof(detail), "%d of %ld bytes written", rc, (long)n);
+   set_errortext_detail(214, detail);
+   return -1;
 }
 
 int ptflush(struct ptstruct *ptStruct)
@@ -1765,14 +1801,14 @@ void detectRedirection()
  * Called for both input processing (e.g. in WinMain()) and in output
  * (e.g. in mswinsystem()).  Behavior differs in that output does not
  * remove double quotes from quoted arguments, otherwise receiving process
- * (if a win32 process) would lose quotedness.
+ * (if a win32 process) would lose quotedness.  Input takes \" and "" in
+ * a quoted argument for a quote, as the startup code of C programs does.
  *
  * NT quote and FINDFIRST wildcard expansion match unicon_win32_* in mlocal.c
  * (unicon_win32_cmdline_to_argv); this routine adds Graphics-related < > redirection.
  */
 int CmdParamToArgv(char *s, char ***avp, int dequote)
 {
-   char tmp[MaxPath];
    char *t=salloc(s), *t2=t;
    int rv=0;
 
@@ -1796,17 +1832,18 @@ int CmdParamToArgv(char *s, char ***avp, int dequote)
           */
          case '<': case '>': {
             FILE *f;
-            char c, buf[128], *t3;
+            char c, *t3;
             if (dequote == 0) goto skipredirect;
             c = *t2++;
             while (*t2 && isspace(*t2)) t2++;
-            t3 = buf;
-            while (*t2 && !isspace(*t2)) *t3++ = *t2++;
-            *t3 = '\0';
+            t3 = t2;
+            while (*t2 && !isspace(*t2)) t2++;
+            if (*t2)
+               *t2++ = '\0';
             if (c == '<')
-               f = fopen(buf, "r");
+               f = fopen(t3, "r");
             else
-               f = fopen(buf, "w");
+               f = fopen(t3, "w");
             if (f == NULL) {
                fprintf(stderr, "system error: unable to redirect i/o");
                c_exit(-1);
@@ -1824,13 +1861,34 @@ int CmdParamToArgv(char *s, char ***avp, int dequote)
 #endif                                  /* Graphics */
          case '"': {
             char *t3, c = '\0';
-            if (dequote) t3 = ++t2;                     /* skip " */
-            else t3 = t2++;
-
-            while (*t2 && (*t2 != '"')) t2++;
-            if (*t2 && !dequote) t2++;
-            if ((c = *t2)) {
-               *t2++ = '\0';
+            if (dequote) {
+               char *p;
+               t3 = p = ++t2;                   /* skip " */
+               while (*t2) {
+                  int n = 0;                    /* backslashes */
+                  while (t2[n] == '\\') n++;
+                  if (t2[n] != '"') {
+                     while (n-- > 0) *p++ = *t2++;
+                     if (*t2) *p++ = *t2++;
+                     continue;
+                     }
+                  t2 += n;
+                  for ( ; n > 1; n -= 2) *p++ = '\\';
+                  if (n == 0 && t2[1] != '"') {
+                     t2++;                      /* the closing quote */
+                     break;
+                     }
+                  *p++ = '"';
+                  t2 += n == 0 ? 2 : 1;
+                  }
+               *p = '\0';
+               }
+            else {
+               t3 = t2++;
+               while (*t2 && (*t2 != '"')) t2++;
+               if (*t2) t2++;
+               if ((c = *t2))
+                  *t2++ = '\0';
                }
             *avp = realloc(*avp, (rv + 2) * sizeof (char *));
             (*avp)[rv++] = salloc(t3);
@@ -1851,10 +1909,11 @@ skipredirect:
             while (*t2 && !isspace(*t2)) t2++;
             if (*t2)
                *t2++ = '\0';
-            strcpy(tmp, t3);
 
 #if NT
-            if (!strcmp(tmp, ">") || !FINDFIRST(tmp, &fd)) {
+            /* a word too long for a path names no files */
+            if (!strcmp(t3, ">") || strlen(t3) >= MaxPath ||
+                !FINDFIRST(t3, &fd)) {
 #endif
 
 
@@ -1864,7 +1923,7 @@ skipredirect:
 #if NT
                }
             else {
-               char dir[MaxPath];
+               char dir[2 * MaxPath];   /* a directory and a file's name */
                int end;
                strcpy(dir, t3);
                do {
@@ -2147,15 +2206,17 @@ struct b_list *findactivecrt(struct b_list *lcs)
    return (struct b_list *)BlkLoc(d);
 }
 
+/* the console modes from before the last "tty=raw", see tty_restore() */
+static DWORD saved_in = 0, saved_out = 0;
+static int have_saved = 0;
+static int saved_fd = -1;
+
 /*
  * Put console fd into raw (or restored sane) input mode for Attrib(f,"tty=").
  * Returns 0 on success, -1 if fd is not a console or the call fails.
  */
 int win_console_set_raw(int fd, int raw)
 {
-   static DWORD saved_in = 0, saved_out = 0;
-   static int have_saved = 0;
-   static int saved_fd = -1;
    HANDLE hin, hout;
    DWORD mode;
 
@@ -2201,9 +2262,24 @@ int win_console_set_raw(int fd, int raw)
    saved_fd = -1;
    return 0;
 }
+
+/*
+ * tty_restore() - undo "tty=raw" as the program exits.
+ */
+void tty_restore(void)
+{
+   if (have_saved)
+      win_console_set_raw(saved_fd, 0);
+}
 #endif                                  /* NT && PosixFns */
 
 #if UNIX && defined(PosixFns)
+/* the terminal mode from before the last "tty=raw", see tty_restore() */
+static struct termios saved;
+static int have_saved = 0;
+static int saved_fd = -1;
+static pid_t saved_pid;                 /* the process that changed it */
+
 /*
  * Save/restore termios on fd for Attrib(f, "tty=raw"|"tty=sane").
  * "sane" restores the mode saved at the last "raw" on that fd, or
@@ -2211,9 +2287,6 @@ int win_console_set_raw(int fd, int raw)
  */
 int unix_tty_set_raw(int fd, int raw)
 {
-   static struct termios saved;
-   static int have_saved = 0;
-   static int saved_fd = -1;
    struct termios tty;
 
    if (fd < 0 || !isatty(fd))
@@ -2226,6 +2299,7 @@ int unix_tty_set_raw(int fd, int raw)
          have_saved = 1;
          saved_fd = fd;
          }
+      saved_pid = getpid();
       tty.c_lflag &= ~(ICANON | ECHO | ECHOE | ECHOK | ECHONL | ISIG | IEXTEN);
       tty.c_iflag &= ~(IXON | IXOFF | ICRNL | INLCR | IGNCR);
       tty.c_oflag &= ~(OPOST);
@@ -2245,9 +2319,27 @@ int unix_tty_set_raw(int fd, int raw)
    tty.c_lflag |= (ICANON | ECHO | ISIG);
    tty.c_iflag |= ICRNL;
    tty.c_oflag |= OPOST;
-#ifdef ONLCR
+#host #ifdef ONLCR
    tty.c_oflag |= ONLCR;
-#endif                                  /* ONLCR */
+#host #endif                            /* ONLCR */
    return tcsetattr(fd, TCSANOW, &tty) < 0 ? -1 : 0;
+}
+
+/*
+ * tty_restore() - undo "tty=raw" as the program exits: at its end, by
+ * exit() or stop(), or after a run-time error.
+ * A forked child leaves the terminal to its parent, and a program in the
+ * background leaves it to the one in the foreground: tcsetattr() would
+ * stop it.
+ */
+void tty_restore(void)
+{
+   pid_t pgrp;
+
+   if (!have_saved || saved_pid != getpid())
+      return;
+   pgrp = tcgetpgrp(saved_fd);          /* -1 if not this session's */
+   if (pgrp == -1 || pgrp == getpgrp())
+      unix_tty_set_raw(saved_fd, 0);
 }
 #endif                                  /* UNIX && PosixFns */

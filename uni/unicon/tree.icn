@@ -299,8 +299,9 @@ procedure emit_assign_code(node)
 end
 
 procedure yyprint(node)
-   static lasttok
+   static lasttok, opchars
    local inode, lm
+   initial opchars := '~=<>!@#%^&*-+|/\\?:$'
    repeat                       # allows us to suppress tail recursion
    case type(node) of {
       "treenode" : {
@@ -525,12 +526,12 @@ procedure yyprint(node)
             write(yyout); outline +:= 1; outcol := 1
             }
          if outcol >= node.column then {
-            # force space between idents and reserved words, and other
-            # deadly combinations (need to add some more)
+            # force space between idents and reserved words, and between
+            # operators that would read as one longer operator, such as
+            # | | becoming ||, after text such as self. was inserted
             if ((\lasttok).tok = (IDENT|INTLIT|REALLIT) & reswords[node.s][2]~=IDENT)|
                 (((\lasttok).tok = NMLT) & (node.tok = MINUS)) |
-                ((\lasttok).tok = node.tok = PLUS) |
-                ((\lasttok).tok = node.tok = MINUS) |
+                (any(opchars, (\lasttok).s[-1]) & any(opchars, node.s[1])) |
                 ((reswords[(\lasttok).s][2]~=IDENT) & (node.tok=(IDENT|INTLIT|REALLIT)))|
                 ((reswords[(\lasttok).s][2]~=IDENT) & (reswords[node.s][2]~=IDENT))
                    then

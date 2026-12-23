@@ -2,7 +2,8 @@ srcdir ?= .
 #
 # Graphics tests that check pixels rather than look at a screen: drawing,
 # colors, events, text, font sizes and image file round trips.  3D tests
-# are in ../opengl.  The other programs here (gpxtest.icn and friends) are
+# are in ../opengl, but util3d, the math of the 3D library, which draws
+# nothing, is here.  The other programs here (gpxtest.icn and friends) are
 # run by hand; see README.
 #
 # SDL graphics runs them on SDL's offscreen video driver, or its dummy
@@ -16,7 +17,7 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw attrlong
+GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -64,7 +65,11 @@ endif
 
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 ifneq ($(XVFB),)
-TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
+# keyfocus types and moves the focus with xdotool, where there is one
+ifneq ($(shell command -v xdotool 2>/dev/null),)
+KEYTESTS = keyfocus
+endif
+TARGETS = $(GFXTESTS) $(EVTESTS) $(KEYTESTS) $(THRTESTS)
 TEST_ENV = sh $(srcdir)/../xvfb.sh $(TIMEOUT)
 else
 ifneq ($(DISPLAY),)

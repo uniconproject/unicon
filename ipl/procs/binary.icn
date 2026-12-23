@@ -705,6 +705,18 @@ end
 #
 
 #
+# The exponent that puts av, which is more than 0, from 1 up to 2.
+#
+procedure pack_exponent(av)
+  local exp
+  exp := integer(log(av,2))
+  if exp > 1023 then exp := 1023	# the logarithm is rounded
+  while 2.0 ^ exp > av do exp -:= 1
+  while av / 2.0 ^ exp >= 2.0 do exp +:= 1
+  return exp
+end
+
+#
 # "d"
 #
 procedure pack_double_float(v)
@@ -715,11 +727,11 @@ procedure pack_double_float(v)
   if v = 0.0 then return "\0\0\0\0\0\0\0\0"
   else {
     av := abs(v)
-    exp := integer(log(av,2))
+    exp := pack_exponent(av)
     if exp <= -1023 then return "\0\0\0\0\0\0\0\0"
     if exp > 1023 then return if v < 0.0 then "\xff\xf0\0\0\0\0\0\0"
 	else "\x7f\xf0\0\0\0\0\0\0"
-    mant := integer(av / 2.0 ^ real(exp) * dvsr + 0.5)
+    mant := integer(av / 2.0 ^ real(exp) * dvsr)		# all its 53 bits
     exp +:= 1023
     result := ""
     every 3 to 8 do {
@@ -744,11 +756,17 @@ procedure pack_single_float(v)
   if v = 0.0 then return "\0\0\0\0"
   else {
     av := abs(v)
-    exp := integer(log(av,2))
+    exp := pack_exponent(av)
     if exp <= -127 then return "\0\0\0\0"
+    av := av / 2.0 ^ real(exp) * dvsr
+    mant := integer(av)
+    if av - mant > 0.5 | (av - mant = 0.5 & mant % 2 = 1) then mant +:= 1
+    if mant >= 2 ^ 24 then {		# rounded up to the next power of 2
+      mant /:= 2
+      exp +:= 1
+    }
     if exp > 127 then return if v < 0.0 then "\xff\x80\0\0"
 	else "\x7f\x80\0\0"
-    mant := integer(av / 2.0 ^ real(exp) * dvsr + 0.5)
     exp +:= 127
     result := ""
     every 3 to 4 do {
@@ -773,7 +791,7 @@ procedure pack_extended_float(v)
   if v = 0.0 then return "\0\0\0\0\0\0\0\0\0\0"
   else {
     av := abs(v)
-    exp := integer(log(av,2))
+    exp := pack_exponent(av)
     if exp <= -16383 then return "\0\0\0\0\0\0\0\0\0\0"
     if exp > 16383 then return if v < 0.0 then "\xff\xff\0\0\0\0\0\0\0\0"
 	else "\x7f\xff\0\0\0\0\0\0\0\0"

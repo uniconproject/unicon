@@ -147,7 +147,14 @@ void alsolink(char *name)
    {
    char file[MaxFileName];
 
-   if (!pathfind(file, ipath, name, U1Suffix) &&
+   /*
+    * The current directory comes first, for either kind of ucode file: a
+    * file.u there is the one meant, and not the file.u1 of a directory of
+    * the path, which may be half written.
+    */
+   if (!pathfind(file, "", name, U1Suffix) &&
+       !pathfind(file, "", name, USuffix) &&
+       !pathfind(file, ipath, name, U1Suffix) &&
        !pathfind(file, ipath, name, USuffix)) {
       /*
        * Build the whole message and print it as a string.  The name

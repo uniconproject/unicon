@@ -102,9 +102,11 @@ extern int unicon_xft;
 
 /*
  * This macro allows the "true" X input masks to be
- * obtained from the inputmask field.
+ * obtained from the inputmask field.  A window that reports key releases
+ * also has to know when it loses the keyboard focus.
  */
-#define XMasks(f)            ((f) & ((1L<<25)-1))
+#define XMasks(f)            (((f) & ((1L<<25)-1)) | \
+                              (((f) & KeyReleaseMask) ? FocusChangeMask : 0))
 
 /*
  * The following constants define limitations in the system, gradually being

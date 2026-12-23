@@ -1537,16 +1537,24 @@ function{0} crypt(key, salt)
 #else                                   /* HAVE_CRYPT_R */
 #ifdef HAVE_CRYPT
       char *crypt(const char *key, const char *salt);
+      char buf[512];
       CURTSTATE();
       IntVal(amperErrno) = 0;
+      /* crypt() returns a static buffer: copy it before another call */
+      MUTEX_LOCKID_CONTROLLED(MTX_CRYPT);
       s = crypt(key, salt);
+      if (s != NULL) {
+         snprintf(buf, sizeof(buf), "%s", s);
+         s = buf;
+         }
+      MUTEX_UNLOCKID(MTX_CRYPT);
 #endif                                  /* HAVE_CRYPT_R */
 #endif                                  /* HAVE_CRYPT */
       if (s == NULL) {
          set_syserrortext(errno);
          fail;
       }
-      String(result, alcstr(s, strlen(s)));
+      String(result, s);
       return result;
 #else                   /* defined(HAVE_CRYPT_R) || defined(HAVE_CRYPT) */
       fail;
@@ -1628,7 +1636,7 @@ function{0,1} wait(pid, options)
      abstract { return coexpr }
      body {
         struct b_coexpr *cp;
-        if (IS_TS_THREAD(BlkLoc(pid)->Coexpr.status)) {
+        if (IS_TS_THREAD(LOAD_FLAGS(BlkLoc(pid)->Coexpr.status))) {
            word mtx;
            /*
             * Claim the join: a thread can be joined only once, so of

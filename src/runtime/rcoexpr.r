@@ -467,7 +467,11 @@ int co_chng(struct b_coexpr *ncp,
       }
 #else                                   /* NativeCoswitch */
    curtstate = ncp->tstate;
-   global_curtstate = ncp->tstate;
+#ifdef Concurrent
+   /* once threads run, each one finds its state in thread-local storage */
+   if (!is_concurrent)
+#endif                                  /* Concurrent */
+      global_curtstate = ncp->tstate;
 #endif                                  /* NativeCoswitch */
 
 #endif                                  /* PthreadCoswitch */
@@ -507,8 +511,8 @@ int co_chng(struct b_coexpr *ncp,
    /*
     *  Transfer the Async status
     */
-   SET_FLAG(ncp->status, Ts_Async);
-   UNSET_FLAG(ccp->status, Ts_Async);
+   SET_FLAG_ATOMIC(ncp->status, Ts_Async);
+   UNSET_FLAG_ATOMIC(ccp->status, Ts_Async);
    /*
     * Time to switch context to the new co-expression.
     * the type of switch depends on whether the new co-expression
@@ -571,9 +575,9 @@ int co_chng(struct b_coexpr *ncp,
        * to the new co-expression and will be no longer attached
        * to the current co-expression
        */
-      SET_FLAG(ncp->status, Ts_Attached);
+      SET_FLAG_ATOMIC(ncp->status, Ts_Attached);
       MUTEX_UNLOCKBLK(ncp, "lock co-expression");
-      UNSET_FLAG(ccp->status, Ts_Attached);
+      UNSET_FLAG_ATOMIC(ccp->status, Ts_Attached);
 #ifdef NativeCoswitch
       coswitch(ccp->cstate, ncp->cstate, first);
 #else                                   /* NativeCoswitch */

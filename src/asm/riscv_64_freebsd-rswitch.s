@@ -1,12 +1,13 @@
 #
 # Context switch for RISC-V 64 (RV64) / FreeBSD ELF.  Position-independent.
 #
-# cstate layout (14 words used; CStateSize is 15):
+# cstate layout (26 words used; CStateSize is 30):
 #   [0]  sp (x2)
 #   [1]  ra (x1)
 #   [2]  s0 / fp (x8)
 #   [3]  s1 (x9)
 #   [4]..[13]  s2-s11 (x18-x27)
+#   [14]..[25]  fs0-fs11 (f8-f9, f18-f27), callee-saved in the LP64D ABI
 #
 
         .file       "rswitch.s"
@@ -38,6 +39,18 @@ coswitch:
         sd      s9,  88(a0)
         sd      s10, 96(a0)
         sd      s11, 104(a0)
+        fsd     fs0, 112(a0)
+        fsd     fs1, 120(a0)
+        fsd     fs2, 128(a0)
+        fsd     fs3, 136(a0)
+        fsd     fs4, 144(a0)
+        fsd     fs5, 152(a0)
+        fsd     fs6, 160(a0)
+        fsd     fs7, 168(a0)
+        fsd     fs8, 176(a0)
+        fsd     fs9, 184(a0)
+        fsd     fs10, 192(a0)
+        fsd     fs11, 200(a0)
 
         ld      sp,  0(a1)
         ld      ra,  8(a1)
@@ -53,6 +66,18 @@ coswitch:
         ld      s9,  88(a1)
         ld      s10, 96(a1)
         ld      s11, 104(a1)
+        fld     fs0, 112(a1)
+        fld     fs1, 120(a1)
+        fld     fs2, 128(a1)
+        fld     fs3, 136(a1)
+        fld     fs4, 144(a1)
+        fld     fs5, 152(a1)
+        fld     fs6, 160(a1)
+        fld     fs7, 168(a1)
+        fld     fs8, 176(a1)
+        fld     fs9, 184(a1)
+        fld     fs10, 192(a1)
+        fld     fs11, 200(a1)
 
         beqz    a2, .Lfirst            # first==0 -> new_context
         ret

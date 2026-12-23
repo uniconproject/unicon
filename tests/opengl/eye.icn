@@ -17,6 +17,37 @@ procedure main()
    write("buffered eye: ", lit(w))
    Refresh(w)
    write("after refresh: ", lit(w))
+   buffered()
+end
+
+# Drawing with buffer=on shows at the next Refresh(), and erasing one
+# window leaves the others as they are.
+procedure buffered()
+   local v, w
+   v := open("eye2", "gl", "size=320,240", "pos=330,0", "bg=black", "fg=white") |
+      stop("open: ", &errortext)
+   w := open("eye3", "gl", "size=320,240", "pos=0,250", "bg=black", "fg=white",
+             "buffer=on") |
+      stop("open: ", &errortext)
+   DrawCube(v, 0,0,-3, 0.6)
+   DrawCube(w, 0,0,-3, 0.6)
+   write("cube, before refresh: ", lit(w))
+   Refresh(w)
+   write("cube, after refresh: ", lit(w))
+   FillPolygon(w, 0,0,-9, 1,0,-9, 1,1,-9)
+   DrawPolygon(w, 0,0,-9, 1,0,-9, 1,1,-9)
+   DrawString(w, 0,0,-9, "text")
+   write("text and polygon: ", lit(w))
+   EraseArea(w)
+   DrawCube(v, 2,0,-6, 0.1)             # shows what is left of the first cube
+   write("erased, other window: ", lit(v))
+   DrawString(w, 0,0,-9, "text")
+   write("erased, before refresh: ", lit(w))
+   Refresh(w)
+   write("erased, after refresh: ", lit(w))
+   Fg(v, "0,0,0,255") & Fg(v, "0,0,0,128") & Fg(v, "1,0,0,0.5") &
+      write("colors with alpha: set") |
+      write("colors with alpha: failed")
 end
 
 # whether the cube is at the middle of w

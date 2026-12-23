@@ -1,0 +1,58 @@
+#
+# Threads that read one compressed file take turns: each line and each
+# byte goes to one of them, whole.
+#
+$define LINES 20000
+
+procedure main()
+   local f, n, what
+
+   if not (&features == "libz file compression") then
+      return every write(("read" | "!f" | "reads"), ": right")
+   f := open("gzthreads.gz", "wz") | stop("gzthreads.gz: ", &errortext)
+   every n := 1 to LINES do write(f, n, " ", repl(char(97 + n % 26), n % 300))
+   close(f)
+   every what := "read" | "!f" | "reads" do run(what)
+   remove("gzthreads.gz")
+end
+
+procedure run(what)
+   local f, L, t, n, bytes
+   f := open("gzthreads.gz", "rz") | stop("gzthreads.gz: ", &errortext)
+   L := []
+   every 1 to 4 do put(L, thread reader(f, what))
+   every wait(!L)
+   close(f)
+   n := bytes := 0
+   while t := <@ do { n +:= t[1]; bytes +:= t[2] }
+   if what == "reads" then n := LINES
+   write(what, ": ", if n = LINES & bytes = size() then "right"
+                     else n || " right lines, " || bytes || " bytes")
+end
+
+# send main the number of right lines and of bytes that this thread read
+procedure reader(f, what)
+   local s, n, bytes
+   n := bytes := 0
+   case what of {
+      "read": while s := read(f) do { n +:= right_line(s); bytes +:= *s + 1 }
+      "!f": every s := !f do { n +:= right_line(s); bytes +:= *s + 1 }
+      "reads": while s := reads(f, 1000) do bytes +:= *s
+      }
+   [n, bytes]@>&main
+end
+
+procedure right_line(s)
+   local n
+   s ? if n := integer(tab(many(&digits))) & =" " &
+          tab(0) == repl(char(97 + n % 26), n % 300) then return 1
+   return 0
+end
+
+# the size of the file's contents
+procedure size()
+   local n, k
+   n := 0
+   every k := 1 to LINES do n +:= k % 300 + *k + 2
+   return n
+end

@@ -844,20 +844,20 @@ struct b_cons *alccons(union block *data)
  */
 struct b_list *alclisthdr(uword size, union block *bptr)
 {
+   tended union block *array = bptr;    /* the collector may move it */
    register struct b_list *blk;
-   CURTSTATE();
 
    AlcFixBlk(blk, b_list, T_List)
    blk->size = size;
    SERIAL_LOCK(MTX_LIST_SER);
    blk->id = NEXT_SERIAL(list_ser);
    SERIAL_UNLOCK(MTX_LIST_SER);
-   blk->listhead = bptr;
+   blk->listhead = array;
    blk->listtail = NULL;
    INIT_SHARED(blk);
    INIT_LIST_SYNC(blk);
 #ifdef Arrays
-   ( (struct b_realarray *) bptr)->listp = (union block *)blk;
+   ( (struct b_realarray *) array)->listp = (union block *)blk;
 #endif                                  /* Arrays */
    return blk;
 }

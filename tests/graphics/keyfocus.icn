@@ -1,0 +1,75 @@
+#
+# Keys that are down when a window loses the keyboard focus: with
+# inputmask=k the window gets their releases, though the keys come up
+# elsewhere.  The keys are pressed with xdotool.
+#
+
+procedure main()
+   local a, b
+
+   a := open("keyfocusa", "g", "size=80,60", "pos=0,0", "inputmask=k",
+             "canvas=normal") | stop("no window: ", &errortext)
+   b := open("keyfocusb", "g", "size=80,60", "pos=200,0", "canvas=normal") |
+      stop("no window: ", &errortext)
+
+   focus("keyfocusa")
+   xdo("keydown a")
+   write("down: ", events(a, 1))
+   xdo("keyup a")
+   write("up: ", events(a, 1))
+
+   # two keys, then the focus goes to the other window
+   xdo("keydown a keydown Up")
+   write("two down: ", events(a, 2))
+   focus("keyfocusb")
+   write("focus lost: ", events(a, 2))
+   xdo("keyup a keyup Up")
+   focus("keyfocusa")
+   write("focus back: ", events(a, 0))
+
+   # Shift comes up first: the release is still the key's that went down
+   xdo("keydown shift keydown a keyup shift keyup a")
+   write("with Shift: ", events(a, 2))
+
+   # without inputmask=k nothing is reported
+   WAttrib(a, "inputmask=")
+   xdo("keydown a")
+   write("no releases, down: ", events(a, 1))
+   focus("keyfocusb")
+   xdo("keyup a")
+   write("no releases, focus lost: ", events(a, 0))
+end
+
+procedure focus(name)
+   xdo("search --sync --onlyvisible --name '^" || name ||
+       "$' windowfocus --sync %1")
+end
+
+procedure xdo(s)
+   system("xdotool " || s) = 0 | stop("xdotool failed: ", s)
+end
+
+# the next n events of w, and any that come in the next tenth of a second;
+# a key that is held down repeats, as a release and a press, which are left
+# out: a machine so slow that they keep coming waits for 40 of them at most
+procedure events(w, n)
+   local L, s, repeats
+   L := []
+   repeats := 0
+   while put(L, name(Event(w, if *L < n then 3000 else 100))) do
+      if *L > 1 & L[-2] == "-" || L[-1] then {
+         every 1 to 2 do pull(L)
+         if (repeats +:= 1) >= 40 then break
+         }
+   if *L < n then put(L, "missing")
+   s := ""
+   every s ||:= " " || !L
+   return if s == "" then "none" else s[2:0]
+end
+
+procedure name(e)
+   if type(e) == "string" then return e
+   if e < -128 then
+      return "-" || (char(256 > -e - 128) | (-e - 128))
+   return e
+end

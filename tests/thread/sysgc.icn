@@ -1,0 +1,23 @@
+#
+# system() in one thread does not hold up garbage collection in another:
+# the command ends when the file is there, which a thread makes after it
+# has collected.
+#
+procedure main()
+   local t, rc
+
+   remove("sysgc.tmp")
+   t := thread collector()
+   rc := system("i=0; while [ ! -f sysgc.tmp ] && [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done; [ -f sysgc.tmp ]")
+   wait(t)
+   write(if rc = 0 then "collected during system()" else "held up until system() returned")
+   remove("sysgc.tmp")
+end
+
+procedure collector()
+   local f
+   delay(300)
+   every 1 to 5 do collect()
+   f := open("sysgc.tmp", "w") | stop("sysgc.tmp: ", &errortext)
+   close(f)
+end

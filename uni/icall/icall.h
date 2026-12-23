@@ -674,16 +674,19 @@ double *getRArrDataPtr( listblock * L);
 #define RetConstString(s) \
   return (argv->dword = strlen(s), argv->vword.sptr = s, 0)
 
-/* Here L is supposed to be L = mkIlist(...) or L = mkRlist(...). */
+/*
+ * Here L is supposed to be L = mkIlist(...) or L = mkRlist(...).  It is
+ * evaluated first: it may start a garbage collection, which looks at argv[0].
+ */
 #define RetList(L) \
-  return (argv[0].dword = D_List, argv[0].vword.bptr = (union block *)L, 0)
+  return (argv[0].vword.bptr = (union block *)(L), argv[0].dword = D_List, 0)
 
 /*
  * Return an "external" value to the calling routine. The value is made by
  * calling mkExternal(...)
  */
 #define RetExternal(E) \
-  return (argv[0].dword = D_External, argv[0].vword.bptr = (union block *)E, 0)
+  return (argv[0].vword.bptr = (union block *)(E), argv[0].dword = D_External, 0)
 
 #ifdef __cplusplus
 }

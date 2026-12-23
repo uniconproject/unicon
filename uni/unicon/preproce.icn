@@ -991,6 +991,8 @@ end
 procedure preproc_scan_macro_args()
    local args, depth, q, c, quote, s
    args := []
+   # Nesting depth of ( [ { so commas inside a subscript, list or
+   # co-expression body do not split arguments.
    depth := 0
    q := &pos
    repeat {
@@ -1026,7 +1028,7 @@ procedure preproc_scan_macro_args()
                   break
             }
          }
-         "(": depth +:= 1
+         "(" | "[" | "{": depth +:= 1
          ")": {
             if depth = 0 then {
                if &pos - 1 > q then {
@@ -1039,6 +1041,10 @@ procedure preproc_scan_macro_args()
                return args
             }
             depth -:= 1
+         }
+         "]" | "}": {
+            if depth > 0 then
+               depth -:= 1
          }
          ",": {
             if depth = 0 then {

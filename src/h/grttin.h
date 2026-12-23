@@ -273,7 +273,7 @@ typedef int clock_t, time_t, fd_set;
 #endif                                  /* ReadDirectory */
 
 #ifdef Messaging
-typedef int size_t;
+typedef int size_t, ssize_t;
 typedef long time_t;
 #endif                                  /* Messaging */
 
@@ -444,6 +444,7 @@ typedef int va_list, siptr;
       typedef int Atom, Time, XSelectionEvent, XErrorEvent, XErrorHandler;
       typedef int XGCValues, XColor, XFontStruct, XWindowAttributes, XEvent;
       typedef int XExposeEvent, XKeyEvent, XButtonEvent, XConfigureEvent;
+      typedef int XFocusChangeEvent;
       typedef int XSizeHints, XWMHints, XClassHint, XTextProperty;
       typedef int Colormap, XVisualInfo;
       typedef int *Display, Cursor, GC, Window, Pixmap, Visual, KeySym;

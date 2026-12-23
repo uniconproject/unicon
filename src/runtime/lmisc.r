@@ -220,7 +220,7 @@ int activate(dptr val, struct b_coexpr *ncp, dptr result)
       return A_Continue;
       }
    else
-   if (IS_TS_THREAD(ncp->status) && IS_TS_ASYNC(ncp->status)){
+   if (IS_TS_THREAD(ncp->status) && IS_TS_ASYNC(LOAD_FLAGS(ncp->status))){
       /*
        * Tended: the waits below run counted out, so a collection may move
        * the list block while this thread sleeps.

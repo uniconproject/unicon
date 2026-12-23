@@ -9,7 +9,7 @@ SKIP=
 UCFEAT := $(shell $(UC) -features 2>/dev/null)
 ifneq ($(UCFEAT),)
 ifeq ($(findstring pseudo terminals,$(UCFEAT)),)
-SKIP += pty_uni ptyend
+SKIP += pty_uni ptyend ttyraw
 else
 ifeq ($(findstring multiple programs,$(UCFEAT)),)
 SKIP += pty_uni
@@ -44,6 +44,7 @@ IGNORE=
 #
 #   pty_uni     Needs PTY + multitasking (SKIP above already); not Windows-specific only.
 #   ptyend      The NT pty runs a command with CreateProcess, not on a pty.
+#   ttyraw      Runs itself on a pty, and stty to see the terminal's mode.
 #   execprof    Runs /bin/sh after exec() to check the Unix profiling timer.
 #   tcp, udp    Use fork() for client/server; need fork on NT or rewrite with threads/one process.
 #   wait        fork + wait + signals (SIGTERM, SIGSTOP); mostly Unix semantics.
@@ -58,14 +59,20 @@ IGNORE=
 #               not implemented on NT, where the attribute fails.
 #   sockreads   Uses filepair().
 #   iconxbeside Tests the Unix shell header of icode files only.
+#   crypt       There is no crypt() on NT.
 #   trapsig     fork() and SIGUSR1.
 #   trapedge    fork(), kill() and SIGUSR1/SIGURG.
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse
+WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse crypt
 
 BSDSKIP=pty_uni uxsocket
+
+# There is no crypt() on Android, where uname -s says Linux.
+ifneq ($(filter Android,$(shell uname -o 2>/dev/null))$(ANDROID_ROOT),)
+SKIP += crypt
+endif
 
 # default is to run all tests, using icont
 Test:  DoTest

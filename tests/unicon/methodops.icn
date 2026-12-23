@@ -1,0 +1,24 @@
+#
+# methodops.icn -- the translator writes "self." in front of a method
+#  call, which shifts the code after it.  Operators that were apart in
+#  the source must stay apart: x | |m() is not x || m().
+#
+
+class Gen(n)
+   method step() ; if (n +:= 1) < 4 then return "g" || n ; end
+   method id(x) ; return x ; end
+   method run(x, y)
+      local s
+      s := ""
+      every s ||:= id(x | y | |step()) || " "
+      write(s)
+      write(id(- -2), " ", id(1 - -1), " ", *id([x] ||| [y]))
+      write(id(2 * *y), " ", image(id(x & &null)), " ", id(7 / /x) | "none")
+   end
+initially
+   n := 0
+end
+
+procedure main()
+   Gen().run("a", "b")
+end

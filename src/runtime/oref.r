@@ -254,7 +254,7 @@ operator{*} ! bang(underef x -> dx)
              * x is a file.  Read the next line into the string space
              *  and suspend the newly allocated string.
              */
-            status = BlkLoc(dx)->File.status;
+            status = LOAD_FLAGS(BlkLoc(dx)->File.status);
 
 #ifdef PosixFns
 #if HAVE_LIBSSL
@@ -281,10 +281,10 @@ operator{*} ! bang(underef x -> dx)
 
             if (status & Fs_Writing) {
                fseek(fd, 0L, SEEK_CUR);
-               BlkLoc(dx)->File.status &= ~Fs_Writing;
+               UNSET_FLAG_ATOMIC(BlkLoc(dx)->File.status, Fs_Writing);
                }
-            BlkLoc(dx)->File.status |= Fs_Reading;
-            status = BlkLoc(dx)->File.status;
+            SET_FLAG_ATOMIC(BlkLoc(dx)->File.status, Fs_Reading);
+            status = LOAD_FLAGS(BlkLoc(dx)->File.status);
 
 #ifdef PosixFns
             if (status & Fs_Socket) {
@@ -391,18 +391,11 @@ operator{*} ! bang(underef x -> dx)
 
 #if HAVE_LIBZ
                   if (status & Fs_Compress) {
-                      if (gzeof((gzFile)fd)) fail;
-                      if (gzgets((gzFile)fd,sbuf,MaxCvtLen+1) == Z_NULL) {
-                          /* the end of the file, found by reading */
-                          if (gzeof((gzFile)fd)) fail;
-                          runerr(214);
-                         }
-                     slen = strlen(sbuf);
-                     if (slen==MaxCvtLen && sbuf[slen-1]!='\n') slen = -2;
-                     else if (slen > 0 && sbuf[slen-1] == '\n') {
-                        sbuf[slen-1] = '\0';
-                        slen--;
+                     switch (gz_getline(&dx, &result)) {
+                        case 0:  fail;
+                        case -1: runerr(0);
                         }
+                     break;             /* it is a whole line */
                      }
                   else
 #endif                                  /* HAVE_LIBZ */
@@ -471,7 +464,7 @@ operator{*} ! bang(underef x -> dx)
                      StrLoc(result) = sptr;
                   SetStrLen(result, StrLen(result) + (rlen));
                   } while (slen < 0);
-               UqMaybeTagRead(result, BlkD(dx,File)->status);  /* "i": as read() */
+               UqMaybeTagRead(result, LOAD_FLAGS(BlkD(dx,File)->status));  /* "i": as read() */
                suspend result;
                }
             }

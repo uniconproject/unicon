@@ -23,9 +23,11 @@ extern int *OpTab;
 /*
  * Prototypes for static functions.
  */
+#if E_Prem || E_Erem
 static struct ef_marker *vanq_bound (struct ef_marker *efp_v,
                                       struct gf_marker *gfp_v);
 static void vanq_proc (struct ef_marker *efp_v, struct gf_marker *gfp_v);
+#endif                                  /* E_Prem || E_Erem */
 
 /*
  * The following code is operating-system dependent [@interp.01]. Declarations.

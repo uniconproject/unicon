@@ -41,6 +41,7 @@ static int           handle_config    (wbp w, XConfigureEvent *event);
 static int           handle_exposures (wbp w, XExposeEvent *event);
 static void       handle_mouse     (wbp w, XButtonEvent *event);
 static void       handle_keypress  (wbp w, XKeyEvent *event);
+static int        handle_focus     (wbp w, XFocusChangeEvent *event);
  void        postcursor       (wbp w);
  void        scrubcursor      (wbp w);
 static XImage *      getximage        (wbp w, int x, int y,
@@ -859,6 +860,12 @@ int handle_misc(wdp wd, wbp w)
          case KeyPress:
             handle_keypress(wb, (XKeyEvent *)&event);
             break;
+         case FocusIn:
+         case FocusOut:
+            if (handle_focus(wb, (XFocusChangeEvent *)&event) > 0)
+               break;
+            release_held();
+            continue;
          case ButtonPress:
             (void)ATOMIC_ADD(wd->presscount, 1);
             handle_mouse(wb, (XButtonEvent *)&event);
@@ -2373,6 +2380,7 @@ int setinputmask(wbp w, char *val)
       }
    else {
       ws->inputmask &= ~KeyReleaseMask;
+      memset(ws->heldkey, 0, sizeof(ws->heldkey));
       }
    if (strchr(val,'m')) {
       ws->inputmask |= PointerMotionMask;
@@ -3445,7 +3453,10 @@ static int handle_config(wbp w, XConfigureEvent *event)
    }
 
 /*
- * Queue up characters for keypress events.
+ * Queue up characters for keypress events.  While releases are reported,
+ * the release event of each key that is down is kept from its press, so
+ * that a key pressed with Shift is released as the same key, whatever
+ * modifiers are down by then.
  */
 static void handle_keypress(wbp w, XKeyEvent *event)
    {
@@ -3453,34 +3464,80 @@ static void handle_keypress(wbp w, XKeyEvent *event)
    char s[10];
    struct descrip d;
    KeySym k;
+   wsp ws = w->window;
+   int kc = event->keycode & 0xFF, up = event->type == KeyRelease;
 
-   w->window->pointerx = event->x;
-   w->window->pointery = event->y;
+   ws->pointerx = event->x;
+   ws->pointery = event->y;
+
+   if (up && ws->heldkey[kc] != 0) {
+      MakeInt(ws->heldkey[kc], &d);
+      ws->heldkey[kc] = 0;
+      qevent(ws, &d, event->x, event->y,
+             (uword)event->time, event->state);
+      return;
+      }
 
    switch (i=translate_key_event(event, s, &k)) {
    case -1:
       return;
    case 0:
-      if (event->type == KeyRelease) k = -k - 128;
+      if (up) k = -k - 128;
+      else if (ws->inputmask & KeyReleaseMask) ws->heldkey[kc] = -(int)k - 128;
       MakeInt(k, &d);
-      qevent(w->window, &d, event->x, event->y,
+      qevent(ws, &d, event->x, event->y,
              (uword)event->time, event->state);
       break;
    default:
+      if (i == 1 && !up && (ws->inputmask & KeyReleaseMask))
+         ws->heldkey[kc] = -(FromAscii(s[0]) & 0xFF) - 128;
       SetStrLen(d, 1);
       for (j = 0; j < i; j++) {
-         if (event->type == KeyRelease) {
+         if (up) {
             MakeInt(-(FromAscii(s[j]) & 0xFF)-128, &d);
-            qevent(w->window, &d, event->x, event->y,
+            qevent(ws, &d, event->x, event->y,
                    (uword)event->time, event->state);
             }
          else {
          StrLoc(d) = (char *)&allchars[FromAscii(s[j]) & 0xFF];
-         qevent(w->window, &d, event->x, event->y,
+         qevent(ws, &d, event->x, event->y,
                 (uword)event->time, event->state);
          }
          }
       }
+   }
+
+/*
+ * The window lost the keyboard focus or got it back.  The releases of the
+ * keys that are down go to another window, or went there in the meantime,
+ * so report them here.  Returns the number of events queued.
+ */
+static int handle_focus(wbp w, XFocusChangeEvent *event)
+   {
+   wsp ws = w->window;
+   char down[32];
+   struct descrip d;
+   int kc, n = 0;
+
+   if (!(ws->inputmask & KeyReleaseMask) || event->detail == NotifyPointer)
+      return 0;
+   memset(down, 0, sizeof(down));
+   /*
+    * A grab, such as a window manager's, takes the keys but gives the
+    * focus back: ask then which ones are still down.
+    */
+   if (event->type == FocusIn)
+      XQueryKeymap(ws->display->display, down);
+   else if (event->mode == NotifyGrab)
+      return 0;
+   for (kc = 0; kc < 256; kc++)
+      if (ws->heldkey[kc] != 0 && !(down[kc >> 3] & (1 << (kc & 7)))) {
+         MakeInt(ws->heldkey[kc], &d);
+         ws->heldkey[kc] = 0;
+         qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
+         n++;
+         }
+   return n;
    }
 
 #define swap(a,b) { tmp = a; a = b; b = tmp; }
@@ -4512,7 +4569,7 @@ static XImage *getximage(wbp w, int x, int y, int width, int height, int init)
       DefaultDepth(stddpy, wd->screen), ZPixmap, 0, NULL, width, height, 32, 0);
    if (im == NULL)
       return NULL;
-   im->data = malloc((msize)(im->bytes_per_line * height));
+   im->data = calloc(height, im->bytes_per_line);
    if (im->data == NULL) {
       XDestroyImage(im);
       return NULL;

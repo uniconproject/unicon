@@ -98,6 +98,8 @@ void             set_errortext  (int i);
 void             set_syserrortext(int ern);
 #if HAVE_LIBZ
 void             set_gzerrortext(gzFile f);
+void             set_gzeoferrortext(gzFile f, word cutoff);
+int              gz_getline(dptr fdp, dptr d);
 #endif                                  /* HAVE_LIBZ */
 
 struct b_cons   *alccons        (union block *);
@@ -401,7 +403,7 @@ int ptgetstr(char *buffer, const int bufsiz, struct ptstruct *ptStruct,
              struct timeval *timeout);
 int ptlongread(char *buffer, const int nelem, struct ptstruct *ptStruct);
 int ptputstr(struct ptstruct *ptStruct, char *buffer, int bufsize);
-int ptputc(char c, struct ptstruct *ptStruct);
+int pt_write(struct ptstruct *ptStruct, char *buffer, word n);
 int ptflush(struct ptstruct *ptStruct);
 #ifdef MSWindows
 struct b_list *findactivepty(struct b_list *lps);
@@ -1277,12 +1279,16 @@ void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);
 #if NT
 int win_crt_selectable          (unsigned int status);
 int win_crt_pending             (struct b_file *fp);
+word win_std_handle             (dptr d);
 struct b_list *findactivecrt    (struct b_list *lcs);
 int win_console_set_raw         (int fd, int raw);
 #endif                                  /* NT */
 #if UNIX
 int unix_tty_set_raw            (int fd, int raw);
 #endif                                  /* UNIX */
+#if NT || UNIX
+void tty_restore                (void);
+#endif                                  /* NT || UNIX */
 #endif                                  /* PosixFns */
 
 #if COMPILER
@@ -1566,6 +1572,8 @@ int ssh_getstrg(char *buf, int maxi, struct SSHfile *sshf);
 int ssh_pump(struct SSHfile *sshf, int block, int want);
 int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want);
 int ssh_chan_read(struct SSHfile *sshf, char *buf, int n, int block);
+uword ssh_sftp_tell(struct SSHfile *sshf);
+int ssh_sftp_seek(struct SSHfile *sshf, uword pos);
 int ssh_file_pending(struct b_file *fp);
 void ssh_drain_stderr(struct SSHfile *sshf, dptr d);
 int  ssh_peek(struct SSHfile *sshf, char *name, dptr rv);

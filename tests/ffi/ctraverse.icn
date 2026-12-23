@@ -1,0 +1,39 @@
+#
+# c_traverse(), which C in the run-time system uses to fetch an element
+# of a list: lists whose blocks wrap around, arrays, and the end.
+#
+procedure main()
+   local L, i
+
+   L := ["a", "b", "c", "d"]
+   show("plain", L)
+   every 1 to 2 do put(L, get(L))       # the first block wraps around
+   show("wrapped", L)
+   put(L, "e")
+   show("wrapped, two blocks", L)
+   every 1 to 5 do get(L)
+   show("empty", L)
+   show("integer array", array(3, 7))
+   show("real array", array(3, 0.5))
+end
+
+procedure show(what, L)
+   local i
+   writes(what, ":")
+   every i := 0 to *L do
+      writes(" ", image(elem(L, i)) | "none")
+   write()
+end
+
+$C
+extern int c_traverse(listblock *hp, descriptor *res, int position);
+
+int elem(int argc, descriptor argv[])
+{
+   ArgList(1);
+   ArgInteger(2);
+   if (!c_traverse((listblock *)argv[1].vword.bptr, &argv[0], IntegerVal(argv[2])))
+      Fail;
+   return 0;
+}
+$Cend

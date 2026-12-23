@@ -108,6 +108,7 @@
 
 /* defined without zlib too: open() reads a "z" mode letter before it fails */
    #define Fs_Compress  010000000       /* reading/writing compressed file */
+   #define Fs_CutOff    04000000000     /* its data ends too soon */
 
 #ifdef HAVE_VOICE
    #define Fs_Voice     020000000               /* voice/audio connection */
@@ -149,6 +150,23 @@
 #define UNSET_FLAG(X,F)      (X) &= ~(F)
 #define CHECK_FLAG(X,F)      ((X) & (F))
 #define NOT_CHECK_FLAG(X,F)  (!CHECK_FLAG(X,F))
+
+/*
+ * A thread turns Ts_Async and Ts_Attached on and off in its own
+ * co-expression's status each time it switches co-expressions, while
+ * other threads test the Ts_Thread bit of that same word, as wait()
+ * does.  Change and read the word atomically where the compiler has the
+ * builtins.
+ */
+#if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
+#define SET_FLAG_ATOMIC(X,F)   ((void)__atomic_fetch_or(&(X), (F), __ATOMIC_RELAXED))
+#define UNSET_FLAG_ATOMIC(X,F) ((void)__atomic_fetch_and(&(X), ~(word)(F), __ATOMIC_RELAXED))
+#define LOAD_FLAGS(X)          __atomic_load_n(&(X), __ATOMIC_RELAXED)
+#else                                   /* Concurrent && HAVE_ATOMIC_BUILTINS */
+#define SET_FLAG_ATOMIC(X,F)   SET_FLAG(X,F)
+#define UNSET_FLAG_ATOMIC(X,F) UNSET_FLAG(X,F)
+#define LOAD_FLAGS(X)          (X)
+#endif                                  /* Concurrent && HAVE_ATOMIC_BUILTINS */
 
 #define IS_TS_MAIN(X)     CHECK_FLAG(X, Ts_Main)
 #define IS_TS_THREAD(X)   CHECK_FLAG(X, Ts_Thread)
@@ -2167,12 +2185,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
 
    #define MTX_OFFHEAP          43
 
+   #define MTX_SOCK_OPEN        44   /* one thread makes a listener */
+
+   #define MTX_CRYPT            45   /* crypt()'s static buffer */
+
    /* This should be the last mutex, becasue it has special initialization*/
-   #define MTX_INITIAL          44
+   #define MTX_INITIAL          46
 
 
    /* total is:  */
-   #define NUM_STATIC_MUTEXES   45
+   #define NUM_STATIC_MUTEXES   47
 
    /* used by wait4GC function*/
 

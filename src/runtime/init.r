@@ -742,6 +742,10 @@ void init_threadstate( struct threadstate *ts)
    ts->Have_errval = 0;
    ts->T_have_val = 0;
    ts->K_errortext = emptystr;
+#ifdef Messaging
+   ts->M_exceptbuf = NULL;
+   ts->M_error = ts->M_connerrno = ts->M_waiting = 0;
+#endif                                  /* Messaging */
    ts->K_errorvalue = nulldesc;
    ts->T_errorvalue = nulldesc;
 #ifdef PosixFns
@@ -2199,6 +2203,10 @@ void c_exit(int i)
         if (!is_startup_error)
            thread_control(TC_KILLALLTHREADS);
 #endif                                  /* Concurrent */
+
+#if (NT || UNIX) && defined(PosixFns)
+   tty_restore();
+#endif                                  /* (NT || UNIX) && PosixFns */
 
 #if UNIX && defined(HAVE_WORKING_VFORK)
    clear_all_filepids();

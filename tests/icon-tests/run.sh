@@ -66,15 +66,19 @@ start=$(date +%s)
 
 # Each result that is not a pass, one a line: "conformance ID STATUS"
 # for a check, "correctness GROUP/NAME: REASON" for a program.  The
-# reason leaves out how many lines differ, and the first error of a
-# program that is not built: some programs write random numbers, which
-# change from run to run.
+# reason says how many lines of the output differ, so a known difference
+# that grows or shrinks is a change.  It leaves out the first error of a
+# program that is not built, and the number of lines where the expected
+# result has none: some programs use random numbers, and the number
+# changes from run to run.
 {
     sed -n 's/.*"id":"\([^"]*\)".*"status":"\([^"]*\)".*/conformance \1 \2/p' \
         "$work/conformance.jsonl" | grep -v ' pass$' | grep -v ' info$'
     grep '^FAIL ' "$work/correctness.txt" |
-        sed -e 's/^FAIL /correctness /' -e 's/: output differs in .*/: output differs/' \
-            -e 's/: not built.*/: not built/'
+        sed -e 's/^FAIL /correctness /' -e 's/: not built.*/: not built/' |
+        awk 'known { if (/: output differs$/) varies[$2] = 1; next }
+             $2 in varies { sub(/: output differs in .*/, ": output differs") }
+             { print }' known=1 "$here/$mode.expected" known= -
 } | LC_ALL=C sort > "$out/$mode.actual"
 
 checks=$(grep -c '"status":' "$work/conformance.jsonl")

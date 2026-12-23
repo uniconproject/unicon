@@ -200,6 +200,8 @@ struct SSHfile {
                                  * holds this SSHfile until its own close */
    word bytesread;              /* stdout/SFTP bytes delivered to Unicon */
    word byteswritten;           /* bytes sent on the channel/SFTP file */
+   char *rbuf;                  /* SFTP file: data read ahead, or NULL */
+   int rpos, rlen;              /* next byte in rbuf, and bytes held there */
    int pty_cols, pty_rows;      /* this channel's PTY size; 0 without one */
    int shell;                   /* channel runs a login shell, not cmd= */
    };
@@ -817,6 +819,16 @@ struct threadstate {
    struct descrip AmperErrno;  /* TLS */
 #endif                                  /* PosixFns */
 
+#ifdef Messaging
+   /*
+    * The messaging call that the thread makes now; see Mexcept().
+    */
+   void *M_exceptbuf;           /* jmp_buf that an exception goes to */
+   int M_error;                 /* what stopped the call, or 0 */
+   int M_connerrno;             /* errno of a failed connect, or 0 */
+   int M_waiting;               /* non-zero while libtp may block */
+#endif                                  /* Messaging */
+
   word Line_num,   /* line number for current execution point */
     Column, Lastline, Lastcol; /*TLS*/
 
@@ -1298,6 +1310,5 @@ struct ptstruct {
 #endif                                  /* WIN32 */
 
    char slave_filename[256];/* pty slave filename associated with master pty */
-   char slave_command[256]; /* name of executable associated with slave */
 };
 #endif                                  /* PseudoPty */

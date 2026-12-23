@@ -12852,8 +12852,49 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
-  # Windows builds link with --static, which skips SDL3's DLL import
-  # library unless it is named outright
+  # Windows builds link with --static.  A static SDL3 needs the libraries
+  # that pkg-config lists, and makes programs that run without SDL3.dll.
+  if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" \
+       -a "x$graphics_libs" != "xshared" -a -n "$PKG_CONFIG" ; then
+    if $PKG_CONFIG --exists sdl3 ; then
+      sdl_save_CPPFLAGS=$CPPFLAGS
+      sdl_save_LIBS=$LIBS
+      CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --static --cflags sdl3`"
+      # -mwindows would take the console from iconx
+      sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
+      LIBS="$sdl_static_libs $LIBS"
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for a static SDL3" >&5
+printf %s "checking for a static SDL3... " >&6; }
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <SDL3/SDL.h>
+int
+main (void)
+{
+SDL_CreateWindow("", 1, 1, 0);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  cv_libSDL3=yes
+         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+         CPPFLAGS=$sdl_save_CPPFLAGS
+         LIBS=$sdl_save_LIBS
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    fi
+  fi
+  # --static skips SDL3's DLL import library unless it is named outright
   if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" ; then
     if test "x$SDL3_HOME" != "x" ; then
 
@@ -13558,7 +13599,8 @@ fi
           as_fn_error $? "static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)" "$LINENO" 5
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
+        # -mwindows would take the console from iconx
+        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
 
 ft_static_cflags=$FREETYPE_CFLAGS
 ft_static_libs=-lfreetype
@@ -18757,8 +18799,49 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
-  # Windows builds link with --static, which skips SDL3's DLL import
-  # library unless it is named outright
+  # Windows builds link with --static.  A static SDL3 needs the libraries
+  # that pkg-config lists, and makes programs that run without SDL3.dll.
+  if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" \
+       -a "x$graphics_libs" != "xshared" -a -n "$PKG_CONFIG" ; then
+    if $PKG_CONFIG --exists sdl3 ; then
+      sdl_save_CPPFLAGS=$CPPFLAGS
+      sdl_save_LIBS=$LIBS
+      CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --static --cflags sdl3`"
+      # -mwindows would take the console from iconx
+      sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
+      LIBS="$sdl_static_libs $LIBS"
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for a static SDL3" >&5
+printf %s "checking for a static SDL3... " >&6; }
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <SDL3/SDL.h>
+int
+main (void)
+{
+SDL_CreateWindow("", 1, 1, 0);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  cv_libSDL3=yes
+         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+         CPPFLAGS=$sdl_save_CPPFLAGS
+         LIBS=$sdl_save_LIBS
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    fi
+  fi
+  # --static skips SDL3's DLL import library unless it is named outright
   if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" ; then
     if test "x$SDL3_HOME" != "x" ; then
 

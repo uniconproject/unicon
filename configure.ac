@@ -1178,7 +1178,8 @@ if ! test "x$graphics" = "xno"; then
           AC_MSG_ERROR([static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)])
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
+        # -mwindows would take the console from iconx
+        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
         STATIC_FREETYPE()
         ft_cpp=$CPPFLAGS
         ft_libs=$LIBS

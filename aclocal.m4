@@ -843,8 +843,29 @@ if test "x$with_SDL3" != "xno"; then
   pkg_home([SDL3], [sdl3])
   brew_home([SDL3], [include/SDL3/SDL.h])
   do_lib_check([SDL3], [${SDL3_HOME}], [SDL3/SDL.h], [SDL_CreateWindow], [HAVE_LIBSDL3], [C])
-  # Windows builds link with --static, which skips SDL3's DLL import
-  # library unless it is named outright
+  # Windows builds link with --static.  A static SDL3 needs the libraries
+  # that pkg-config lists, and makes programs that run without SDL3.dll.
+  if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" \
+       -a "x$graphics_libs" != "xshared" -a -n "$PKG_CONFIG" ; then
+    if $PKG_CONFIG --exists sdl3 ; then
+      sdl_save_CPPFLAGS=$CPPFLAGS
+      sdl_save_LIBS=$LIBS
+      CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --static --cflags sdl3`"
+      # -mwindows would take the console from iconx
+      sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
+      LIBS="$sdl_static_libs $LIBS"
+      AC_MSG_CHECKING([for a static SDL3])
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <SDL3/SDL.h>]],
+                                      [[SDL_CreateWindow("", 1, 1, 0);]])],
+        [cv_libSDL3=yes
+         AC_MSG_RESULT([yes])
+         AC_DEFINE([HAVE_LIBSDL3], [1], [Define to 1 if you have lib SDL3])],
+        [AC_MSG_RESULT([no])
+         CPPFLAGS=$sdl_save_CPPFLAGS
+         LIBS=$sdl_save_LIBS])
+    fi
+  fi
+  # --static skips SDL3's DLL import library unless it is named outright
   if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" ; then
     if test "x$SDL3_HOME" != "x" ; then
       save_flags([-I${SDL3_HOME}/include], [-L${SDL3_HOME}/lib], [])

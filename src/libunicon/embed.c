@@ -1000,7 +1000,7 @@ UNICON_API unicon_program unicon_load(const char *path)
  */
 UNICON_API unicon_program unicon_load_memory(const void *icode, size_t size)
    {
-   char name[64];
+   char name[MaxPath];
    unicon_program p;
    struct embed_thread *et;
    FILE *f;
@@ -1023,7 +1023,7 @@ UNICON_API unicon_program unicon_load_memory(const void *icode, size_t size)
       return NULL;
       }
    pthread_mutex_unlock(&lib_mutex);
-   if (tmp == NULL || strlen(tmp) > sizeof(name) - 20)
+   if (tmp == NULL || *tmp == '\0' || strlen(tmp) > sizeof(name) - 20)
       tmp = "/tmp";
    snprintf(name, sizeof(name), "%s/uniconXXXXXX", tmp);
    if ((fd = mkstemp(name)) < 0) {

@@ -298,9 +298,17 @@ procedure emit_assign_code(node)
       }
 end
 
+#
+# Whether t may stand alone or take an operand, so that a line break
+# written after it ends the expression.
+#
+procedure optional_operand(t)
+   return (\t).tok = (BREAK | RETURN | SUSPEND | SND | SNDBK | RCV | RCVBK)
+end
+
 procedure yyprint(node)
    static lasttok, opchars
-   local inode, lm
+   local inode, lm, paren
    initial opchars := '~=<>!@#%^&*-+|/\\?:$'
    repeat                       # allows us to suppress tail recursion
    case type(node) of {
@@ -365,6 +373,7 @@ procedure yyprint(node)
             # Get the leftmost token. Use it to emit a #line directive if needed.
             if lm := leftmost_token(node) then {
                if outline ~=== lm.line then {
+                  if optional_operand(lasttok) then paren := writes(yyout, "(")
                   write(yyout,"\n#line ", lm.line-1," \"", lm.filename,"\"")
                   outline := lm.line
                   outcol := 1
@@ -381,6 +390,7 @@ procedure yyprint(node)
             writes(yyout, ",")
             yyprint(node.children[3])
             writes(yyout, ")) ")
+            if \paren then writes(yyout, ") ")
             fail
             }
          else if node.label == "BPiam" then {
@@ -511,6 +521,7 @@ procedure yyprint(node)
             node := tab(0)
             }
          writes(yyout, node); outcol +:= *node
+         if node[-1] == ";" then lasttok := &null   # a new statement
          fail
          }
       "token": {
@@ -521,6 +532,12 @@ procedure yyprint(node)
             outcol := 1
             outfilename := node.filename
             }
+
+         # a string or cset continued with _ carries its last line; keep
+         # it an operand of a return or the like on its first line
+         if outline < node.line & node.tok = (STRINGLIT | CSETLIT) &
+            optional_operand(lasttok) then
+               paren := writes(yyout, "(")
 
          while outline < node.line do {
             write(yyout); outline +:= 1; outcol := 1
@@ -542,6 +559,7 @@ procedure yyprint(node)
 
          writes(yyout, node.s)
          outcol +:= *node.s
+         if \paren then outcol +:= *writes(yyout, ")")
          lasttok := node
          fail
          }

@@ -1,0 +1,71 @@
+#
+# A string or cset continued with _ right after return, suspend or break
+# is what they return, and lines keep their numbers.
+#
+procedure ret()
+   return "ab_
+      cd"
+end
+procedure retcs()
+   return 'ab_
+      cd'
+end
+procedure retcat()
+   return "ab_
+      _
+      cd" || "-" ||
+      "ef"
+end
+procedure retscan()
+   return "ab_
+      cd" ? tab(3)
+end
+procedure retblanks()
+   return "  ab_   
+      cd\x4_
+      "
+end
+procedure retif(x)
+   if \x then return "yes_
+      ,"
+   else return "no_
+      ,"
+end
+procedure susp()
+   suspend "ab_
+      cd" || (1 to 2)
+   suspend 'x_
+      y'
+end
+procedure brk()
+   local s
+   s := (repeat break "ab_
+      cd")
+   return s || &line
+end
+
+class C()
+   method ret()
+      return "ab_
+         cd"
+   end
+   method susp()
+      suspend "ab_
+         cd" | "ef"
+   end
+end
+
+procedure main()
+   local c, x
+   every write(image((ret | retcs | retcat | retscan | retblanks)()))
+   write(image(retif()), " ", image(retif(1)))
+   every write(image(susp()))
+   write(image(brk()))
+   c := C()
+   write(image(c.ret()))
+   every write(image(c.susp()))
+   x := 1
+   "ab_
+      cd" ? write(tab(3), " ", &line)
+   write(&line)
+end

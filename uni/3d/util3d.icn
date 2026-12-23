@@ -89,11 +89,17 @@ procedure printrow(L)
     every writes(left(string(!L),5), "  ")
 end
 
+#
+# matrixMul(a, b) - the product of two matrices, each a Matrix4x4 or a list
+# of its 16 numbers, as a Matrix4x4.
+#
 procedure matrixMul(a, b)
-   local c
+   local m, c
 
-      c := Matrix4x4()
-
+      if type(a) ~== "list" then a := a.A
+      if type(b) ~== "list" then b := b.A
+      m := Matrix4x4()
+      c := m.A
 
       c[1] := a[1]*b[1] + a[2]*b[5] + a[3]*b[9] + a[4]*b[13]
       c[2] := a[1]*b[2] + a[2]*b[6] + a[3]*b[10] + a[4]*b[14]
@@ -130,11 +136,12 @@ procedure matrixMul(a, b)
 #            } #j
 #            write(" ")
 #         } # row
-   return c
+   return m
 end
 
 procedure matrixMulVector(a, v)
    local newv, L, Lnew, row, col, k
+   if type(a) ~== "list" then a := a.A
    newv := Vector3()
    
    newv.x := a[1]*v.x + a[5]*v.y + a[ 9]*v.z + a[13]

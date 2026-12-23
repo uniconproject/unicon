@@ -83,14 +83,17 @@ class Mesh : BasicObject3D (
       return lst_face[i].get_material_id() | 1
    end
 
+   #
+   # Draw the mesh through a clone of &window, so that its materials leave
+   # the colors and the texture of the window as they were.
+   #
    method normal_render ()
-      local face, L, Ltex, Lnorm, currentMaterial, cm , oldMaterial:=-1, uv,
-            meshmod, texmod, i:=1, j,  LL, normod, render_item
+      local win, face, L, Ltex, Lnorm, currentMaterial, cm , oldMaterial:=-1, uv,
+            texmod, i:=1, j,  LL, render_item
 
-      #normod :=  WAttrib("normode");
-      meshmod :=  WAttrib("meshmode")
       texmod := WAttrib("texmode")
-      WAttrib("meshmode=triangles")
+      win := &window
+      &window := Clone(win, "meshmode=triangles")
 
       /lst_vertex_final:=lst_vertex
 
@@ -136,22 +139,19 @@ class Mesh : BasicObject3D (
 $ifdef ARRAYS
          *Ltex = 0  | Texcoord(Ltex)
          render_item := FillPolygon(L)
-         #(*Lnorm = 0 & WAttrib("normode=auto") ) | ( WAttrib("normode=on") & Normals(Lnorm))
 $else
          *Ltex = 0  | Texcoord ! Ltex
 
          render_item := FillPolygon ! L
-         #(*Lnorm = 0 & WAttrib("normode=auto") ) | ( WAttrib("normode=on") & Normals(Lnorm))
 $endif
          put(render_items, render_item)
          put(render_items_tmp, list(*L, 0.0))
          } # while
 
-      WAttrib("texmode")=="off" | WAttrib("texmode=off")
-      WAttrib("meshmode="||string(meshmod))
-#      WAttrib("normode")==normod |  WAttrib("normode="||normod)
-
       PopMatrix()
+      Uncouple(&window)
+      &window := win
+      WAttrib("texmode")=="off" | WAttrib("texmode=off")
    end
 
    #

@@ -5,14 +5,14 @@
 # glow (emissive) so that their colors do not depend on the lights.  The
 # model is loaded from another directory by a relative path, and its
 # texture is found beside it.  It is then drawn once more in rendering
-# mode "native", by DrawModel().
+# mode "native", by DrawModel().  Neither changes the window's own colors.
 #
 import graphics3d
 
 $define Z "-2.0"
 
 procedure main()
-   local w, m, canvas, f, d
+   local w, m, canvas, f, d, fg
 
    # a texture orange in its top half and blue in its bottom half; the
    # textured quad takes its color from the top half (v 0.25)
@@ -39,7 +39,10 @@ procedure main()
          m.get_animation_max_key("Drop"))
    m.pick_animation("Drop")
    pose(m, 4800)
+   Fg(w, "diffuse #804020; ambient #102030; emission #000040")
+   fg := Fg(w)
    m.render()
+   write("colors after the model: ", if Fg(w) == fg then "as before" else Fg(w))
    WAttrib(w, "texmode=off")
 
    check(w, "red", 0, 0, [255, 0, 0])
@@ -58,8 +61,10 @@ procedure main()
    m := SkinnedModelObject3D("quads", "native")
    m.load(f) | stop("cannot load ", f)
    m.pick_animation("Drop")
+   fg := Fg(w)
    m.render()
    write("native: ", type(m.native), " ", image(m.rendering_mode))
+   write("colors after the model: ", if Fg(w) == fg then "as before" else Fg(w))
    m.animationc.set_timer(4800)
    m.calc_animation()
    Refresh(w)

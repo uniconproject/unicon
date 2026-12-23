@@ -56,7 +56,7 @@ procedure main()
 end
 
 procedure vectors()
-   local v, a, b, m, p
+   local v, a, b, m, p, k
    v := Vector4(1.0, 2.0, 3.0)
    show("Vector4", v.x, v.y, v.z, v.w)
    v := Vector3(2.0, 4.0, 6.0)
@@ -72,6 +72,25 @@ procedure vectors()
    p := deepcopy(v)
    p.x := 9.0
    show("deepcopy", vec(v), vec(p))
+
+   # a quarter turn about y takes z to x; then a move, by a matrix or a list
+   a := Matrix4x4()
+   a.identity()
+   a.rotation_matrix(&pi / 2, "y")
+   b := Matrix4x4()
+   b.identity()
+   b.translation_matrix(v)
+   show("rotation_matrix", vec(matrixMulVector(a, v)),
+        vec(matrixMulVector(matrixRotate(&pi / 2, "y"), v)))
+   show("matrixMul", vec(matrixMulVector(matrixMul(a, b), v)),
+        vec(matrixMulVector(matrixMul(a.to_list(), b.to_list()), v)))
+   a := Quaternion(1.0, 2.0, 3.0, 4.0)
+   m := Quaternion(5.0, 6.0, 7.0, 8.0)
+   b := a.times(m)
+   a.mul(m)
+   show("Quaternion", a.W, a.X, a.Y, a.Z,
+        if [a.W, a.X, a.Y, a.Z][k := 1 to 4] ~= [b.W, b.X, b.Y, b.Z][k]
+        then "differs" else "the same")
 end
 
 procedure colors_and_noise()

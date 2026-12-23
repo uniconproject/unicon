@@ -1,0 +1,15 @@
+#
+# Runs this program a second time through host_run, the C program built
+# from host_run.c, which runs an icode file through libunicon the way
+# iconx does: main() gets the arguments and the exit status is passed on.  A C
+# function that it loads calls the library in host_run.
+#
+procedure main(args)
+   if *args = 0 then
+      write("status ", system("./host_run runprog again 41"))
+   else {
+      write(loadfunc("./libconv.so", "shout")("from a C function"))
+      write("run through libunicon: ", args[1], " ", args[2] + 1)
+      exit(7)
+      }
+end

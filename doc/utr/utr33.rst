@@ -81,7 +81,8 @@ C interface, each described in the section given.
   that declares them; ``-o`` names the library
   (:ref:`section 3.5 <sec-export-build>`).
 - ``configure --enable-libunicon`` builds libunicon,
-  ``rt/lib/libunicon.so``, and its header ``rt/include/unicon.h``
+  ``rt/lib/libunicon.so`` and the static ``rt/lib/libunicon.a``,
+  and its header ``rt/include/unicon.h``
   (:ref:`section 2 <sec-build>`).
 
 **C interface** (``unicon.h``, :ref:`section 4 <sec-api>`)
@@ -148,6 +149,28 @@ installation. In a build configured with a sanitizer, such as
 ``--enable-tsan``, a program that links libunicon is compiled
 with the same ``-fsanitize`` options; ``$RT/lib/libunicon.flags``
 lists them, and ``unicon -shared`` adds them itself.
+
+.. _sec-build-static:
+
+2.1 The Static Library
+----------------------
+
+The build also keeps the library as ``rt/lib/libunicon.a``, for a
+program that is linked in one piece. The archive holds the
+run-time system and the helper libraries it is built with. The
+libraries it was configured with, such as zlib, follow it on the
+link line; ``rt/lib/libunicon.libs`` lists them, with the
+directories they were found in:
+
+.. code-block:: sh
+
+   cc -I$RT/include -o host host.c $RT/lib/libunicon.a \
+      $(cat $RT/lib/libunicon.libs)
+
+The run-time system defines ``popen()`` and ``pclose()`` itself.
+In a program that also links the C library statically these
+names are defined twice, so such a program links the C library
+dynamically.
 
 .. _sec-export:
 

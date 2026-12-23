@@ -12,6 +12,7 @@
  * (This is for Mac OS 10.3 which does not have unnamed semaphores.)
  */
 
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -40,6 +41,7 @@ typedef struct {
    } context;
 
 static void makesem(context *ctx);
+static void waitsem(sem_t *semp);
 static void *nctramp(void *arg);
 
 /*
@@ -88,7 +90,7 @@ int coswitch(void *o, void *n, int first) {
       }
 
    sem_post(new->semp);                 /* unblock the new thread */
-   sem_wait(old->semp);                 /* block this thread */
+   waitsem(old->semp);                  /* block this thread */
 
    if (!old->alive)
       pthread_exit(NULL);               /* if unblocked because unwanted */
@@ -134,11 +136,20 @@ static void makesem(context *ctx) {
    }
 
 /*
+ * waitsem(semp) -- wait for a semaphore, again after a signal.
+ */
+static void waitsem(sem_t *semp) {
+   while (sem_wait(semp) != 0)
+      if (errno != EINTR)
+         syserr("sem_wait error");
+   }
+
+/*
  * nctramp() -- trampoline for calling new_context(0,0).
  */
 static void *nctramp(void *arg) {
    context *new = arg;                  /* new context pointer */
-   sem_wait(new->semp);                 /* wait for signal */
+   waitsem(new->semp);                  /* wait for signal */
    new_context(0, 0);                   /* call new_context; will not return */
    syserr("new_context returned to nctramp");
    return NULL;

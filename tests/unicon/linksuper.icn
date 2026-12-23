@@ -1,0 +1,16 @@
+#
+# A class whose superclass is in a source file of another directory.  The
+# ucode of that file is in the current directory, and is found there also
+# when IPATH does not name it.  (iconc finds the class through the link.)
+#
+link linksuperlib
+
+class LinkSub : LinkSuper()
+   method twice()
+      return 2 * value()
+   end
+end
+
+procedure main()
+   write(LinkSub(21).twice())
+end

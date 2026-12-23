@@ -150,10 +150,12 @@ void alsolink(char *name)
    /*
     * The current directory comes first, for either kind of ucode file: a
     * file.u there is the one meant, and not the file.u1 of a directory of
-    * the path, which may be half written.
+    * the path, which may be half written.  It is also where the ucode of
+    * dir/file.icn is written, which a link names as dir/file.u when the
+    * file has a superclass.
     */
-   if (!pathfind(file, "", name, U1Suffix) &&
-       !pathfind(file, "", name, USuffix) &&
+   if (!pathfind(file, ".", name, U1Suffix) &&
+       !pathfind(file, ".", name, USuffix) &&
        !pathfind(file, ipath, name, U1Suffix) &&
        !pathfind(file, ipath, name, USuffix)) {
       /*

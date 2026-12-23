@@ -58,5 +58,14 @@ linkcwd: | linkcwdsub.u
 linkcwd: export IPATH = $(abspath local/linkcwd.d)
 linkcwd: export LPATH = $(abspath $(DATA))
 
+# linksuper inherits from a class of data/linksuperlib.icn.
+linksuperlib.u: $(DATA)/linksuperlib.icn
+	@mkdir -p local/linkcwd.d
+	@$(UCI) -s -u -c $^
+
+linksuper: | linksuperlib.u
+linksuper: export IPATH = $(abspath local/linkcwd.d)
+linksuper: export LPATH = $(abspath $(DATA))
+
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn

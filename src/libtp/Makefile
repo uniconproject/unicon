@@ -10,7 +10,6 @@ UNICON_TOP_BUILDDIR ?= $(TOPDIR)
 include $(UNICON_TOP_BUILDDIR)/Makedefs
 
 SHTOOL = $(srcdir)/shtool/shtool
-RANLIB=ranlib
 
 INCLUDES = -Iuri
 DEFINES = -DHAVE_CONFIG_H -D_LIBTP_

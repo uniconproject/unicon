@@ -9,6 +9,11 @@
 #  libunicon.a is the same library for a static link, where a program
 #  is one piece.  It holds the helper libraries too; libunicon.libs
 #  lists what a program adds after it.
+#
+#  The objects are compiled by $(CC) alone, and the only tool the build
+#  runs is urtt, so a cross build (configure --host
+#  --with-native-unicon=DIR) makes this directory with the urtt of the
+#  native build in DIR.
 
 TOPDIR=../..
 
@@ -117,7 +122,8 @@ LINK = $(CC) $(filter-out -no-pie,$(CFLAGS)) $(LIB_CFLAGS) -L pic/rt/lib \
 $(LIBNAME): $(XOBJS) embed.$(O) $(PICLIBS) $(srcdir)/libunicon.map
 	$(LINK) $(LDDYN) -Wl,-soname,$(LIBNAME) \
 	   -Wl,-Bsymbolic -Wl,--version-script,$(srcdir)/libunicon.map -o $@ \
-	   $(XOBJS) embed.$(O) $(RLIBS) $(XL) $(LIBSTDCPP) -luconsole -lpthread
+	   $(XOBJS) embed.$(O) $(RLIBS) $(XL) $(LIBSTDCPP) -luconsole \
+	   $(LIBUNICON_LIBS)
 	$(CP) $@ ../../rt/lib/
 
 # The static library: the run-time objects, with what they use of the
@@ -173,7 +179,7 @@ LDPATHS = $(subst -L ,-L,$(strip $(LDFLAGS)) )
 # lets a C function that the Unicon program loads call the library.
 STATICLIBS = $(filter-out -L$(RTDIR)/lib,$(filter -L%,$(LDPATHS))) \
 	$(filter-out -L$(RTDIR)/lib -ltp -lgdbm -lucommon,$(RLIBS)) \
-	$(XL) $(LIBSTDCPP) -lpthread -rdynamic
+	$(XL) $(LIBSTDCPP) $(LIBUNICON_LIBS) -rdynamic
 ../../rt/lib/libunicon.libs: FORCE
 	@echo "$(strip $(STATICLIBS))" > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@

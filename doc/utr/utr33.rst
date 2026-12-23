@@ -84,6 +84,10 @@ C interface, each described in the section given.
   ``rt/lib/libunicon.so`` and the static ``rt/lib/libunicon.a``,
   and its header ``rt/include/unicon.h``
   (:ref:`section 2 <sec-build>`).
+- ``configure --host=... --with-native-unicon=DIR`` builds
+  libunicon alone for another system, such as Android, with the
+  tools of the native build in ``DIR``
+  (:ref:`section 2.2 <sec-build-cross>`).
 
 **C interface** (``unicon.h``, :ref:`section 4 <sec-api>`)
 
@@ -134,8 +138,9 @@ so programs run with iconx, and programs compiled with iconc,
 behave exactly as in a build without the option.
 
 The library requires concurrency support, which is enabled by
-default, and is available on Linux and the BSDs. Configuring with
-``--enable-libunicon`` on another platform is an error.
+default, and is available on Linux, the BSDs and Android.
+Configuring with ``--enable-libunicon`` on another platform is an
+error.
 
 A C program that uses the C interface includes ``unicon.h`` and
 links with the library:
@@ -167,10 +172,60 @@ directories they were found in:
    cc -I$RT/include -o host host.c $RT/lib/libunicon.a \
       $(cat $RT/lib/libunicon.libs)
 
-The run-time system defines ``popen()`` and ``pclose()`` itself.
-In a program that also links the C library statically these
-names are defined twice, so such a program links the C library
-dynamically.
+Among them is ``-rdynamic``, which a C function that the Unicon
+program loads with ``loadfunc()`` needs to call the library.
+
+Only the C interface and the entry points of such functions are
+visible in the archive, as in the shared library, so a program
+can use any other name for its own.
+
+.. _sec-build-cross:
+
+2.2 Cross Builds
+----------------
+
+libunicon is built for a system other than the build machine in
+a second build directory, configured for that system with
+``--host`` and given the build directory of a native Unicon. Both
+are build directories outside the source tree:
+
+.. code-block:: sh
+
+   mkdir native && cd native
+   ../unicon/configure && make              # the native build
+   mkdir ../arm64 && cd ../arm64
+   ../unicon/configure --host=aarch64-linux-android \
+      CC=$NDKBIN/aarch64-linux-android29-clang \
+      CXX=$NDKBIN/aarch64-linux-android29-clang++ \
+      AR=$NDKBIN/llvm-ar RANLIB=$NDKBIN/llvm-ranlib \
+      --enable-libunicon --with-native-unicon=$PWD/../native \
+      --disable-graphics
+   make
+
+With ``--with-native-unicon`` the build makes libunicon and
+nothing else: no iconx, translator or library. It compiles with
+the cross compiler and runs one tool, the native build's
+``urtt``. Every link is made by ``CC`` with ``CFLAGS`` and
+``LDFLAGS``; an option that picks the machine, such as
+``--target`` or ``--sysroot``, goes in ``CC`` or in ``CFLAGS``.
+The translator of the native build produces the icode that the
+library loads. Icode is the same on all 64-bit
+little-endian systems, and a cross build is for these only:
+``configure`` refuses others. Both builds are configured with
+``--enable-unicode``, or neither. ``make install`` installs the
+library and its header.
+
+The C++ compiler, ``CXX``, is needed only for text in 3D windows.
+``objcopy``, which makes the static library, is taken from where
+``AR`` is; ``make OBJCOPY=...`` names another.
+
+**Android** (API level 29, Android 10, or later). An app loads
+its library with ``dlopen()``, so the library's thread-local
+variables use the dynamic model there. A library that ``configure``
+is to use, such as SDL3 for graphics, has to be built for Android
+too and named with its option, ``--with-SDL3=DIR``;
+``PKG_CONFIG_LIBDIR`` keeps ``pkg-config`` from finding those of
+the build machine.
 
 .. _sec-export:
 
@@ -771,7 +826,8 @@ such as ``SIGSEGV``, still end the process.
   run by iconx or compiled with iconc is not counted
   (:ref:`section 3.6 <sec-export-unicon>`).
 
-- **Platforms.** libunicon is built on Linux and the BSDs only.
+- **Platforms.** libunicon is built for Linux, the BSDs and
+  Android only.
 
 - **Generators.** A call yields the first result of a generator
   (:ref:`section 4.3 <sec-api-call>`).

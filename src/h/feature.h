@@ -187,6 +187,10 @@
    Feature(1, "_AUDIO", "Audio")
 #endif                  /* UAudio */
 
+#ifdef OpusAudio
+   Feature(1, "_OPUS", "Opus audio")
+#endif                  /* OpusAudio */
+
 #ifdef HAVE_LIBSSL
    Feature(1, "_SSL", "secure sockets layer encryption")
 #endif                  /* HAVE_LIBSSL */

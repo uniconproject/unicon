@@ -3407,13 +3407,14 @@ also function \texttt{filepair()}.
 
 \noindent
 \texttt{PlayAudio(x, s, ...)} plays a sound and returns its number. \texttt{x}
-is the name of a WAV, Ogg Vorbis or MIDI file, or a list of samples from -1 to 1.
+is the name of a WAV, Opus, Ogg Vorbis or MIDI file, or a list of samples from -1 to 1.
 The attributes are \texttt{loop=on} to play it over and over,
 \texttt{volume=} from 0 to 1, \texttt{pitch=} for how many times as fast
 it plays, \texttt{at=x,y,z} for its place in the scene of 3D window \texttt{w},
 \texttt{reach=} for the distance at which it is half as loud, 8 by default, and
 \texttt{rate=} for the samples a second of a list, 44100 by default. The function
-fails if there is no such sound or no audio device.
+fails if the sound cannot be played, with the reason in \texttt{\&errortext}. Opus
+files need a Unicon whose \texttt{\&features} include \texttt{Opus audio}.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{pop}
@@ -5789,6 +5790,7 @@ length\\
 1051 \ \ \ \ \ \ \ cannot create temporary file\\
 1052 \ \ \ \ \ \ \ cannot create pipe\\
 1053 \ \ \ \ \ \ \ empty pipe\\
+1054 \ \ \ \ \ \ \ cannot play sound\\
 1100 \ \ \ \ \ \ \ ODBC connection expected\\
 1200 \ \ \ \ \ \ \ system error (see \&errno)\\
 1201 \ \ \ \ \ \ \ malformed URL\\

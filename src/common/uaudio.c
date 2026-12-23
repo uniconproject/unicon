@@ -3,8 +3,8 @@
  *
  * Sounds are read here and mixed here, so a program hears the same from
  * SDL3 as from OpenAL, each of which only takes the sum of them to the
- * audio device.  A WAV file is read into memory; an Ogg Vorbis file is
- * decoded as it plays.  MIDI files go to the system's own sequencer where
+ * audio device.  A WAV file is read into memory; an Opus or Ogg Vorbis
+ * file is decoded as it plays.  MIDI files go to the system's own sequencer where
  * it has one: macOS, and Windows.
  *
  * Plain C, compiled outside rtt.
@@ -15,6 +15,7 @@
 
 #ifdef UAudio
 
+#include <errno.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,6 +40,10 @@
     defined(HAVE_LIBVORBISFILE)
 #define OggAudio
 #include <vorbis/vorbisfile.h>
+#endif
+
+#ifdef OpusAudio
+#include <opus/opus_multistream.h>
 #endif
 
 /* the sequencer's libraries come with SDL's */
@@ -72,7 +77,7 @@ struct voice {
    int ending;                          /* fade out over one block, then stop */
    struct uaudio_sound a;
    double now[2];                       /* how loud the last frame was */
-   /* its samples, from memory or an Ogg Vorbis file */
+   /* its samples, from memory or a compressed file */
    float *pcm;
    long frames, next;                   /* how many, and the next to take */
    int channels;                        /* 1 or 2 */
@@ -82,6 +87,9 @@ struct voice {
    char obuf[OGGBUF];
    int ogot, oat;                       /* bytes in obuf, and taken from it */
    int ochannels;
+#endif
+#ifdef OpusAudio
+   struct opus *opus;
 #endif
    /* four frames around the point that is heard, between h[1] and h[2] */
    float h[4][2];
@@ -422,26 +430,273 @@ static int read_wav(struct voice *v, const unsigned char *s, long len)
    return 1;
 }
 
+#ifdef OpusAudio
 /*
- * Open the sound of a file for v, which is all zeros.
+ * Opus files
+ *
+ * The library decodes packets.  They are in the pages of an Ogg stream,
+ * which RFC 3533 describes, and RFC 7845 how Opus is put in them: a packet
+ * that says how to decode the others, one with the title and the like, and
+ * then the sound.  One stream can follow another in a file.
  */
-static int read_sound(struct voice *v, const char *path)
+#define OPUSRATE        48000           /* it can always decode to this rate */
+#define OPUSFRAMES      5760            /* in the longest packet, 120 ms */
+#define OPUSPACKET      65536           /* bytes; no longer one has sound */
+#define OPUSIDLE        1000            /* pages and packets without sound */
+
+#define P_CONTINUED     1               /* flags of a page */
+#define P_FIRST         2
+#define P_LAST          4
+
+struct opus {
+   FILE *f;
+   OpusMSDecoder *decoder;              /* of the stream that plays */
+   int channels;                        /* 0 before the first stream */
+   enum { S_NONE, S_TITLE, S_SOUND } next;      /* what the packet is */
+   unsigned long serial;                /* the number of the stream */
+   /* the page: packets have pieces of 255 bytes and a shorter last one */
+   int flags;
+   unsigned char piece[255];
+   int pieces, at;
+   long long frames;                    /* that the stream has up to its end */
+   long long left;                      /* and that this page still gives */
+   int skip;                            /* frames before the sound starts */
+   unsigned char packet[OPUSPACKET];
+   long len;
+   float *pcm;                          /* what is decoded */
+   int got, taken;                      /* how many frames, and how far */
+   int idle;                            /* pages and packets without sound */
+};
+
+/* go to the next page of the stream, or of a new one; 0 if there is none */
+static int opus_page(struct opus *o)
+{
+   unsigned char h[27];
+   unsigned long serial;
+   long long frames;
+   long size;
+   int i;
+
+   for (;;) {
+      if (o->flags & P_LAST)
+         o->next = S_NONE;
+      if (++o->idle > OPUSIDLE)
+         return 0;
+      if (fread(h, 1, 27, o->f) != 27 || memcmp(h, "OggS\0", 5) ||
+          fread(o->piece, 1, h[26], o->f) != h[26])
+         return 0;
+      serial = le(h + 14, 4);
+      if ((h[5] & P_FIRST) && o->next != S_TITLE) {
+         o->next = S_NONE;
+         o->serial = serial;
+         o->frames = 0;
+         break;
+         }
+      if (o->next != S_NONE && serial == o->serial)
+         break;
+      if (o->channels == 0)
+         return 0;                      /* the file begins with others */
+      for (size = i = 0; i < h[26]; i++)
+         size += o->piece[i];
+      if (fseek(o->f, size, SEEK_CUR) != 0)
+         return 0;
+      }
+   o->flags = h[5];
+   o->pieces = h[26];
+   o->at = 0;
+   if (!(o->flags & P_CONTINUED))
+      o->len = 0;
+   else if (o->len == 0)                /* where it began is lost */
+      while (o->at < o->pieces) {
+         i = o->piece[o->at++];
+         if (fseek(o->f, i, SEEK_CUR) != 0)
+            return 0;
+         if (i < 255)
+            break;
+         }
+   /*
+    * A page says how many frames the stream has up to its last packet.
+    * The last page can have fewer than its packets.
+    */
+   o->left = -1;
+   frames = (long long)((unsigned long long)le(h + 10, 4) << 32 |
+                        le(h + 6, 4));
+   if (frames >= 0) {                   /* -1: no packet ends on the page */
+      if (o->flags & P_LAST)
+         o->left = frames > o->frames ? frames - o->frames : 0;
+      o->frames = frames;
+      }
+   return 1;
+}
+
+/* read the next packet; 0 if there is none */
+static int opus_packet(struct opus *o)
+{
+   unsigned char rest[255];
+   int n;
+
+   for (;;) {
+      while (o->at < o->pieces) {
+         n = o->piece[o->at++];
+         if (o->len + n <= OPUSPACKET) {
+            if (fread(o->packet + o->len, 1, n, o->f) != (size_t)n)
+               return 0;
+            }
+         else if (fread(rest, 1, n, o->f) != (size_t)n)
+            return 0;
+         if (o->len <= OPUSPACKET)
+            o->len += n;
+         if (n < 255)
+            return 1;
+         }
+      if (!opus_page(o))
+         return 0;
+      }
+}
+
+/* prepare for the stream whose first packet is there; 0 if it is not Opus */
+static int opus_stream(struct opus *o)
+{
+   static const unsigned char two[2] = { 0, 1 };
+   const unsigned char *p = o->packet, *map = two;
+   int channels, streams = 1, coupled, err;
+   float *pcm;
+
+   if (o->len < 19 || o->len > OPUSPACKET || memcmp(p, "OpusHead", 8) ||
+       p[8] > 15 || (channels = p[9]) < 1)
+      return 0;
+   coupled = channels - 1;
+   if (p[18] == 1 && channels <= 8 && o->len >= 21 + channels) {
+      streams = p[19];                  /* the channels of loudspeakers */
+      coupled = p[20];
+      map = p + 21;
+      }
+   else if (p[18] != 0 || channels > 2)
+      return 0;
+   if (o->decoder != NULL)
+      opus_multistream_decoder_destroy(o->decoder);
+   o->decoder = opus_multistream_decoder_create(OPUSRATE, channels, streams,
+                                                coupled, map, &err);
+   if (o->decoder == NULL)
+      return 0;
+   opus_multistream_decoder_ctl(o->decoder,
+                                OPUS_SET_GAIN((short)le(p + 16, 2)));
+   pcm = realloc(o->pcm, sizeof(float) * OPUSFRAMES * channels);
+   if (pcm == NULL)
+      return 0;
+   o->pcm = pcm;
+   o->channels = channels;
+   o->skip = (int)le(p + 10, 2);
+   return 1;
+}
+
+/* decode the next packet with sound; 0 at the end */
+static int opus_more(struct opus *o)
+{
+   int n;
+
+   o->got = o->taken = o->idle = 0;
+   while (o->got <= o->taken) {
+      o->len = 0;                       /* opus_packet() adds to it */
+      if (++o->idle > OPUSIDLE || !opus_packet(o))
+         return 0;
+      if (o->next == S_NONE) {
+         if (opus_stream(o))
+            o->next = S_TITLE;
+         }
+      else if (o->next == S_TITLE)
+         o->next = S_SOUND;
+      else if (o->len > 0 && o->len <= OPUSPACKET) {
+         n = opus_multistream_decode_float(o->decoder, o->packet,
+                                           (opus_int32)o->len, o->pcm,
+                                           OPUSFRAMES, 0);
+         if (n <= 0)
+            continue;                   /* a damaged one */
+         if (o->left >= 0) {
+            if (n > o->left)
+               n = (int)o->left;
+            o->left -= n;
+            }
+         o->got = n;
+         o->taken = o->skip < n ? o->skip : n;
+         o->skip -= o->taken;
+         }
+      }
+   return 1;
+}
+
+static void opus_free(struct opus *o)
+{
+   if (o->decoder != NULL)
+      opus_multistream_decoder_destroy(o->decoder);
+   free(o->pcm);
+   free(o);
+}
+
+/* start again at the first stream */
+static int opus_rewind(struct opus *o)
+{
+   o->next = S_NONE;
+   o->flags = o->pieces = o->at = 0;
+   return fseek(o->f, 0L, SEEK_SET) == 0;
+}
+
+/* a player of f, which is then its to close, or NULL if there is no Opus */
+static struct opus *opus_open(FILE *f)
+{
+   struct opus *o = calloc(1, sizeof *o);
+
+   if (o == NULL)
+      return NULL;
+   o->f = f;
+   if (opus_rewind(o) && opus_more(o))
+      return o;
+   opus_free(o);
+   return NULL;
+}
+#endif                                  /* OpusAudio */
+
+#if !defined(OpusAudio) || !defined(OggAudio)
+/* whether the first packet of an Ogg file, which is behind the table of
+   its pieces, begins with the n characters of name */
+static int ogg_kind(const unsigned char *head, size_t len, const char *name,
+                    size_t n)
+{
+   return len > 27 && len >= 27 + head[26] + n &&
+          !memcmp(head + 27 + head[26], name, n);
+}
+#endif                                  /* !OpusAudio || !OggAudio */
+
+/*
+ * Open the sound of a file for v, which is all zeros.  Returns 0 if that
+ * cannot be done, with the reason in *why.
+ */
+static int read_sound(struct voice *v, const char *path, const char **why)
 {
    FILE *f;
-   unsigned char head[4], *s;
+   unsigned char head[64], *s;
+   size_t got;
    long len;
    int ok = 0;
 
-   if ((f = fopen(path, "rb")) == NULL)
-      return 0;
-   if (fread(head, 1, 4, f) != 4) {
-      fclose(f);
+   if ((f = fopen(path, "rb")) == NULL) {
+      *why = strerror(errno);
       return 0;
       }
-#ifdef OggAudio
-   if (!memcmp(head, "OggS", 4)) {
-      vorbis_info *vi;
+   *why = "not a sound that Unicon plays";
+   got = fread(head, 1, sizeof head, f);
+   if (got > 4 && !memcmp(head, "OggS", 4)) {
+#ifdef OpusAudio
+      if ((v->opus = opus_open(f)) != NULL) {
+         v->rate = OPUSRATE;
+         return 1;
+         }
+#else                                   /* OpusAudio */
+      if (ogg_kind(head, got, "OpusHead", 8))
+         *why = "Unicon was built without Opus";
+#endif                                  /* OpusAudio */
       fclose(f);
+#ifdef OggAudio
       if ((v->ogg = malloc(sizeof(OggVorbis_File))) == NULL)
          return 0;
       if (ov_fopen(path, v->ogg) < 0) {
@@ -449,13 +704,15 @@ static int read_sound(struct voice *v, const char *path)
          v->ogg = NULL;
          return 0;
          }
-      if ((vi = ov_info(v->ogg, -1)) == NULL)
-         return 0;
-      v->rate = vi->rate;
+      v->rate = ov_info(v->ogg, -1)->rate;
       return 1;
-      }
+#else                                   /* OggAudio */
+      if (ogg_kind(head, got, "\001vorbis", 7))
+         *why = "Unicon was built without Ogg Vorbis";
+      return 0;
 #endif                                  /* OggAudio */
-   if (!memcmp(head, "RIFF", 4) && fseek(f, 0L, SEEK_END) == 0 &&
+      }
+   if (got > 4 && !memcmp(head, "RIFF", 4) && fseek(f, 0L, SEEK_END) == 0 &&
        (len = ftell(f)) > 0 && (s = malloc(len)) != NULL) {
       rewind(f);
       if (fread(s, 1, len, f) == (size_t)len)
@@ -476,6 +733,12 @@ static void drop(struct voice *v)
       free(v->ogg);
       }
 #endif                                  /* OggAudio */
+#ifdef OpusAudio
+   if (v->opus != NULL) {
+      fclose(v->opus->f);
+      opus_free(v->opus);
+      }
+#endif                                  /* OpusAudio */
    memset(v, 0, sizeof *v);
 }
 
@@ -520,6 +783,26 @@ static int next_frame(struct voice *v, float *f)
       return 1;
       }
 #endif                                  /* OggAudio */
+#ifdef OpusAudio
+   if (v->opus != NULL) {
+      struct opus *o = v->opus;
+      const float *s;
+      int c;
+
+      if (o->taken >= o->got && !opus_more(o) &&
+          !(v->a.loop && opus_rewind(o) && opus_more(o)))
+         return 0;
+      s = o->pcm + (long)o->taken++ * o->channels;
+      f[0] = s[0];
+      f[1] = s[o->channels - 1];
+      if (o->channels > 2) {            /* the mean of them all */
+         for (c = 1; c < o->channels; c++)
+            f[0] += s[c];
+         f[0] = f[1] = f[0] / o->channels;
+         }
+      return 1;
+      }
+#endif                                  /* OpusAudio */
    if (v->next >= v->frames) {
       if (!v->a.loop)
          return 0;
@@ -963,18 +1246,22 @@ static int midi_stop(int handle)
    return on;
 }
 
-static int midi_play(const char *path, const struct uaudio_sound *a)
+static int midi_play(const char *path, const struct uaudio_sound *a,
+                     const char **why)
 {
 #ifdef Sequencer
    int handle;
 #endif                                  /* Sequencer */
 
    midi_stop(0);
+#ifdef Sequencer
+   *why = "a MIDI file has no place and no pitch";
    if (a->placed || a->pitch != 1.0)
       return 0;
-#ifdef Sequencer
+   *why = "the MIDI sequencer cannot play the file";
    if (!start_midi_music(path))
       return 0;
+   *why = "the MIDI sequencer has no volume";
    /* macOS cannot change the volume; do not report success */
    if (a->volume != 1.0 && !midi_set_volume((float)a->volume)) {
       stop_midi_music();
@@ -988,6 +1275,8 @@ static int midi_play(const char *path, const struct uaudio_sound *a)
    return handle;
 #else                                   /* Sequencer */
    (void)path;
+   (void)a;
+   *why = "no MIDI sequencer";
    return 0;
 #endif                                  /* Sequencer */
 }
@@ -1064,26 +1353,32 @@ static int start(struct voice *v, const struct uaudio_sound *a)
    return handle;
 }
 
-int uaudio_play(const char *path, const struct uaudio_sound *a)
+int uaudio_play(const char *path, const struct uaudio_sound *a,
+                const char **why)
 {
    struct voice v;
 
    if (is_midi_name(path))
-      return midi_play(path, a);
+      return midi_play(path, a, why);
+   *why = "no audio device";
    memset(&v, 0, sizeof v);
-   if (!open_device() || !read_sound(&v, path))
+   if (!open_device() || !read_sound(&v, path, why))
       return 0;
+   *why = "too many sounds";
    return start(&v, a);
 }
 
-int uaudio_play_samples(float *pcm, long n, const struct uaudio_sound *a)
+int uaudio_play_samples(float *pcm, long n, const struct uaudio_sound *a,
+                        const char **why)
 {
    struct voice v;
 
-   if (n < 1 || !open_device()) {
+   *why = "no audio device";
+   if (!open_device()) {
       free(pcm);
       return 0;
       }
+   *why = "too many sounds";
    memset(&v, 0, sizeof v);
    v.pcm = pcm;
    v.frames = n;

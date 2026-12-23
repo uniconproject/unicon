@@ -56,6 +56,27 @@ procedure main()
          PlayAudio(compressed("mu-law", 4294967295)) | PlayAudio("nosuch.wav") | PlayAudio(testdir() || "audioplay.icn") |
          PlayAudio([])) & 1)
 
+      # a sound in Opus, and one in Ogg Vorbis: played, or refused by name
+      f := testdir() || "../special/tone.opus"
+      if &features == "Opus audio" then {
+         check("Opus", ends(PlayAudio(f)))
+         t := PlayAudio(f, "loop=on", "volume=0.5")
+         delay(750)             # three times as long as it is
+         check("Opus loops", StopAudio(t))
+         }
+      else {
+         check("Opus", refused(f, "Unicon was built without Opus"))
+         check("Opus loops", 1)
+         }
+      f := testdir() || "../special/handclap.ogg"
+      check("Ogg Vorbis", ends(PlayAudio(f)) |
+         refused(f, "Unicon was built without Ogg Vorbis"))
+      check("no sound", refused(testdir() || "audioplay.icn",
+         "not a sound that Unicon plays"))
+      f := testdir() || "../special/alert.wav"
+      check("why", refused(f, "a number is out of range", "volume=2") &
+         refused([], "an empty list") & refused("nosuch.wav"))
+
       # a tenth of a second or so of each kind of compressed WAV file
       every x := "A-law" | "mu-law" | "IMA ADPCM" | "Microsoft ADPCM" do
          check(x, ends(PlayAudio(compressed(x))))
@@ -64,7 +85,8 @@ procedure main()
    else every check("defaults" | "result" | "changed" | "not placed" |
       "list of samples" | "ends by itself" | "the loop goes on" | "StopAudio" |
       "a number of its own" | "loops" | "stops looping" | "two loops" |
-      "StopAudio()" | "no number of a sound" | "fails" | "A-law" | "mu-law" | "IMA ADPCM" |
+      "StopAudio()" | "no number of a sound" | "fails" | "Opus" | "Opus loops" |
+      "Ogg Vorbis" | "no sound" | "why" | "A-law" | "mu-law" | "IMA ADPCM" |
       "Microsoft ADPCM", 1)
 
    # an error for a wrong type or an unknown word
@@ -142,6 +164,12 @@ procedure ends(s)
       if not VAttrib(s) then return s
       delay(20)
       }
+end
+
+# whether PlayAudio(f, args) fails, and says why
+procedure refused(f, why, args[])
+   return not (PlayAudio ! ([f] ||| args)) & &errornumber = 1054 &
+      match("cannot play sound: " || (\why | ""), &errortext)
 end
 
 # the number of the error that the call makes

@@ -1462,7 +1462,6 @@ AC_SUBST([LIBUNICON_CFLAGS])
 #	[AC_DEFINE([HAVE_DLOPEN], [1], [dlopen for shared object via c functions])])
 
 if ! test "x$audio" = "xno"; then
-   CHECK_OGG()
    CHECK_SDL()
    CHECK_SMPEG()
    CHECK_OPENAL()
@@ -1471,6 +1470,11 @@ if ! test "x$audio" = "xno"; then
    # looked when it was choosing a backend.
    if test "x$cv_libSDL3" != "xyes"; then
       CHECK_SDL3()
+   fi
+   # The decoders are of use only to a player.
+   if test "x$cv_libopenal" = "xyes" -o "x$cv_libSDL3" = "xyes"; then
+      CHECK_OGG()
+      CHECK_OPUS()
    fi
    if test "x$cv_libSDL3" = "xyes" -a "x$unicon_os" = "xmacos" \
         -a "x$sdlgraphics" != "xyes"; then
@@ -1714,6 +1718,8 @@ if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
     atmp="$atmp +ogg " ; else atmp="$atmp -ogg " ; fi
   if test "x$cv_libvorbis" = "xyes" ; then
     atmp="$atmp +vorbis " ; else atmp="$atmp -vorbis " ; fi
+  if test "x$cv_libopus" = "xyes" ; then
+    atmp="$atmp +opus " ; else atmp="$atmp -opus " ; fi
   # SMPEG is the old MP3 decoder. It is not the SDL3 player.
   if test "x$cv_libsmpeg" = "xyes" ; then
     atmp="$atmp |  +SMPEG )" ; else atmp="$atmp |  -SMPEG )" ; fi

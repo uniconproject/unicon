@@ -60,6 +60,7 @@ function{0,1} PlayAudio(argv[argc])
       int warg = 0, which = 0, rated = 0, handle;
       struct uaudio_sound a;
       float *pcm = NULL;
+      const char *why;
       tended char *fname;
 #ifdef Graphics3D
       wbp w = NULL;
@@ -78,7 +79,9 @@ function{0,1} PlayAudio(argv[argc])
          runerr(103, argv[warg]);
       for (i = warg + 1; i < argc; i++)
          switch (audioattr(&argv[i], &a, &which)) {
-            case Failed: fail;
+            case Failed:
+               set_errortext_detail(1054, "a number is out of range");
+               fail;
             case RunError: runerr(0);
             default:
                if ((which & UAUDIO_RATE) && rated == 0)
@@ -96,18 +99,22 @@ function{0,1} PlayAudio(argv[argc])
 
       if (is:list(argv[warg])) {
          switch (audiosamples(&argv[warg], &pcm, &n)) {
-            case Failed: fail;
+            case Failed:
+               set_errortext_detail(1054, "an empty list");
+               fail;
             case RunError: runerr(0);
             }
-         handle = uaudio_play_samples(pcm, (long)n, &a);
+         handle = uaudio_play_samples(pcm, (long)n, &a, &why);
          }
       else {
          if (which & UAUDIO_RATE)       /* a file has its own */
             runerr(205, argv[rated]);
-         handle = uaudio_play(fname, &a);
+         handle = uaudio_play(fname, &a, &why);
          }
-      if (handle == 0)
+      if (handle == 0) {
+         set_errortext_detail(1054, (char *)why);
          fail;
+         }
 #ifdef Graphics3D
       if (w != NULL)
          audioeye(w);
@@ -343,7 +350,8 @@ function{0} PlayAudio(argv[argc])
    abstract {
       return empty_type;
       }
-   inline {
+   body {
+      set_errortext_detail(1054, "Unicon was built without audio");
       fail;
       }
 end

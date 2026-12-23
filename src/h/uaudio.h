@@ -39,10 +39,12 @@ int uaudio_attr(const char *spec, struct uaudio_sound *a);
 /*
  * Start the sound of a file, or of samples from -1 to 1, which are then
  * the player's to free().  Return a handle, which is more than 0, or 0 if
- * there is no such sound or no audio device.
+ * it cannot be played, with the reason in *why.
  */
-int uaudio_play(const char *path, const struct uaudio_sound *a);
-int uaudio_play_samples(float *pcm, long n, const struct uaudio_sound *a);
+int uaudio_play(const char *path, const struct uaudio_sound *a,
+                const char **why);
+int uaudio_play_samples(float *pcm, long n, const struct uaudio_sound *a,
+                        const char **why);
 
 /*
  * These return 1, or 0 if the sound is no longer playing.  uaudio_set()

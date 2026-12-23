@@ -452,6 +452,9 @@
 #if defined(SDLAudio) || defined(OpenALAudio)
 #define UAudio 1
 #endif
+#if defined(UAudio) && defined(HAVE_LIBOPUS)
+#define OpusAudio 1
+#endif
 
 #if !defined(NoGraphics)
    #if HAVE_LIBX11

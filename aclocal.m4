@@ -403,6 +403,19 @@ if test "x$with_ogg" != "xno"; then
 fi
 ])
 
+#---------------------------------------
+# Checking for libopus for audio support
+#---------------------------------------
+AC_DEFUN([CHECK_OPUS],
+[
+do_arg_with([opus])
+if test "x$with_opus" != "xno"; then
+   pkg_home([opus], [opus])
+   brew_home([opus], [include/opus/opus.h])
+   do_lib_check([opus], [${opus_HOME}], [opus/opus_multistream.h], [opus_multistream_decode_float], [HAVE_LIBOPUS], [C], [-lm])
+fi
+])
+
 #------------------------------------------------
 # Checking for the SDL library for Audio Support
 #------------------------------------------------

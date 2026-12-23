@@ -370,15 +370,6 @@ void err_msg(int n, dptr v)
 #endif                                  /* Messaging */
    CURTSTATE_AND_CE();
 
-#ifndef UniconLibrary
-   /*
-    * The library returns errors to the caller; no loaded program's
-    * parent waits on this, and host threads would race on it.
-    */
-   if (rt_status == RTSTATUS_NORMAL)
-      rt_status = RTSTATUS_RUNERROR;
-#endif                                  /* UniconLibrary */
-
    /*
     * A negative error number with a string offending value says that
     * the string also serves as &errortext, in place of the table's
@@ -467,6 +458,15 @@ void err_msg(int n, dptr v)
          fclose(logfptr);
       return;
       }
+
+#ifndef UniconLibrary
+   /*
+    * The library returns errors to the caller; no loaded program's
+    * parent waits on this, and host threads would race on it.
+    */
+   if (rt_status == RTSTATUS_NORMAL)
+      rt_status = RTSTATUS_RUNERROR;
+#endif                                  /* UniconLibrary */
 
    if (pfp != NULL) {
 #ifdef UniconLibrary

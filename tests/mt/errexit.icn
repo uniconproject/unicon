@@ -1,0 +1,12 @@
+#
+# errexit.icn -- load errexit_tp, which converts an error to failure and
+#   then calls exit(): the program that loaded it goes on.
+#
+procedure main()
+   local p
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+   p := load("errexit_tp") | stop("cannot load errexit_tp")
+   @p | write("parent: the child ended")
+   write("parent: done")
+end

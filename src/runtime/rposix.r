@@ -7738,7 +7738,7 @@ struct descrip register_sig(int sig, struct descrip handler)
    struct descrip old;
 
 #ifdef MultiProgram
-   curpstate->signal = 0;
+   ATOMIC_STORE(curpstate->signal, 0);
    ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
 #endif                                  /* MultiProgram */
    MUTEX_LOCKID(MTX_HANDLERS);
@@ -7799,7 +7799,7 @@ void signal_dispatcher(int sig)
 
    proc = handlers[sig];
 #ifdef MultiProgram
-   curpstate->signal = 0;
+   ATOMIC_STORE(curpstate->signal, 0);
    ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
 #endif                                  /* MultiProgram */
 
@@ -7816,7 +7816,7 @@ void signal_dispatcher(int sig)
           * report the signal back to its parent.  The signal number is
           * stored first; the bit publishes it to the interpreter loop.
           */
-         curpstate->signal = sig;
+         ATOMIC_STORE(curpstate->signal, sig);
          ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
          errno = saved_errno;
          return;

@@ -1415,16 +1415,17 @@ int interp_x(int fsig,dptr cargp)
           * Report E_Signal to the parent, with the signal name.
           */
          if (pending & ATTN_SIGNAL) {
-            if (curpstate->signal > 0) {
+            int sig = ATOMIC_LOAD(curpstate->signal);
+            if (sig > 0) {
                struct descrip val;
-               StrLoc(val) = si_i2s(signalnames, curpstate->signal);
+               StrLoc(val) = si_i2s(signalnames, sig);
                SetStrLen(val, strlen(StrLoc(val)));
                InterpEVValD(&val,E_Signal);
-               curpstate->signal = 0;
+               ATOMIC_STORE(curpstate->signal, 0);
                }
             ATOMIC_AND(curpstate->attention, ~ATTN_SIGNAL);
             /* A signal that landed after the clear still has to be seen. */
-            if (curpstate->signal > 0)
+            if (ATOMIC_LOAD(curpstate->signal) > 0)
                ATOMIC_OR(curpstate->attention, ATTN_SIGNAL);
             }
 #if e_line || e_loc

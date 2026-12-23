@@ -915,7 +915,7 @@ struct progstate {
    AtomicInt Trap_pending[41];  /* signal caught, handler not yet run */
    int Trap_running[41];        /* handler running; under MTX_HANDLERS */
    /*int Inited; not used anymore */
-   int signal;
+   AtomicInt signal;
    /*
     * ATTN_SIGNAL when signal is waiting to be reported, ATTN_INTERP when
     * the running interpreter should switch to interp_1, ATTN_TRAP when a

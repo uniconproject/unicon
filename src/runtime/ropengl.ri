@@ -110,24 +110,16 @@ FILE *wopengl(char *name, struct b_list *lp, dptr attr, int n, int *err_index)
 
 #ifdef XWindows
    /*
-    * Allocate a display structure. Note that this is just to check
-    * whether the X server has GLX; wopen() will call it again and
-    * initialize ws->display and wc->display. So this is under #ifdef XWindows.
-    * The redundant calls to alc_display() is harmless as it will just return
-    * pointer to already-allocated connection but:
-    *
-    * BUG: this code looks to be ignoring any explicit display= assignment
-    * in attr, if anyone still uses non-local displays any more then we
-    * should fix it.  alc_display() honors/uses a DISPLAY environment variable.
+    * Choose a visual that OpenGL can draw in before the window is made.
+    * wopen() calls alc_display() again, which returns the same display.
     */
-   wdp wd = alc_display(NULL);
-   if (wd==NULL) {
-      fprintf(stderr, "can't allocate a new display: ");
+   char dispchrs[256];
+   wdp wd = alc_display(displayattr(attr, n, dispchrs, sizeof(dispchrs)));
+
+   if (wd == NULL || setglXVisual(wd) == 0) {
+      set_errortext(145);
       return NULL;
       }
-
-    if (setglXVisual(wd) == 0)
-       return NULL;
 #endif                                  /* XWindows */
 #ifdef MSWindows
    wglcoreinit();

@@ -1368,6 +1368,29 @@ void wsync(wbp w)
    }
 
 /*
+ * displayattr(attr, n, buf, size) - the display named by the last display=
+ * among the attributes of a window that is being opened, copied to buf (and
+ * cut to its size), or NULL if there is none.
+ */
+char *displayattr(dptr attr, int n, char *buf, size_t size)
+   {
+   int i;
+   size_t len;
+
+   for (i = n - 1; i >= 0; i--)
+      if (is:string(attr[i]) && StrLen(attr[i]) >= 8 &&
+          strncmp("display=", StrLoc(attr[i]), 8) == 0) {
+         len = StrLen(attr[i]) - 8;
+         if (len >= size)
+            len = size - 1;
+         memcpy(buf, StrLoc(attr[i]) + 8, len);
+         buf[len] = '\0';
+         return buf;
+         }
+   return NULL;
+   }
+
+/*
  * open a window
  * This routine really just allocates a window data structure.
  * The interesting part is done in wmap, after the user preferences
@@ -1384,21 +1407,13 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    wcp wc;
    char dispchrs[256];
    char answer[128];
-   char *display = NULL;
+   char *display;
    int i;
    tended struct b_list *tlp;
    tended struct descrip attrrslt;
 
    tlp = lp;
-   for(i=0;i<n;i++) {
-      if (is:string(attr[i]) &&
-          (StrLen(attr[i])>8) &&
-          !strncmp("display=",StrLoc(attr[i]),8)) {
-         strncpy(dispchrs,StrLoc(attr[i])+8,StrLen(attr[i])-8);
-         dispchrs[StrLen(attr[i]) - 8] = '\0';
-         display = dispchrs;
-         }
-      }
+   display = displayattr(attr, n, dispchrs, sizeof(dispchrs));
 
    if ((w = alc_wbinding()) == NULL) {
       *err_index = -2;

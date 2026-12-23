@@ -680,6 +680,7 @@ SSL_CTX * create_ssl_context(dptr attr, int n, int type, int do_verify) {
 static int out_append(struct CryptoFile *cf, unsigned char *p, int n)
 {
    if (n <= 0) return 1;
+   if (n > (1 << 30) - cf->outlen) return 0;   /* as in_append_w() */
    if (cf->outlen + n > cf->outcap) {
       int cap = cf->outcap ? cf->outcap * 2 : CRYPTO_OUT_CHUNK;
       unsigned char *q;
@@ -715,6 +716,16 @@ static int in_append(struct CryptoFile *cf, unsigned char *p, int n)
    memcpy(cf->in + cf->inlen, p, n);
    cf->inlen += n;
    return 1;
+}
+
+/*
+ * in_append_w() - in_append() for a length that is a word: the buffer
+ *  is indexed by int, so input beyond 1 GB is refused, not truncated.
+ */
+static int in_append_w(struct CryptoFile *cf, char *p, word n)
+{
+   if (n < 0 || n > (word)(1 << 30) - cf->inlen) return 0;
+   return in_append(cf, (unsigned char *)p, (int)n);
 }
 
 /*
@@ -3450,7 +3461,7 @@ int crypto_write(struct CryptoFile *cf, char *buf, word len)
 
    if (cf->op == CRYPTO_OP_DECRYPT) {
       if ((rc = lazy_init(cf)) != 0) return rc;
-      if (!in_append(cf, (unsigned char *)buf, (int)len))
+      if (!in_append_w(cf, buf, len))
          return E_CryptoLoad;
       cf->bytecount += len;
       return 0;

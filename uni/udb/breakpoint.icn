@@ -139,6 +139,7 @@ method printBreakInfo(cmd)
            }
       else {
          if not find(".icn",name) then name ||:= ".icn"
+         name := DState.srcFile.recordedName(name)
          if DState.srcFile.isSrcFile(name) then {
             if L:=breakPoints[name] & type(L) == "list" then {
                every bp := !L do {
@@ -443,8 +444,10 @@ method cmdBreak(cmd)
       return
       }
 
-   if \fname then
+   if \fname then {
       if not find(".icn",fname) then fname ||:= ".icn"
+      fname := DState.srcFile.recordedName(fname)
+      }
 
    #debug("trying to set breakpoint at '",fname,":",line,"'")
    # create breakpoint
@@ -547,7 +550,8 @@ method cmdClear(cmd)
       }
    # 'break file line' | 'break file all'
    else if *cmd = 4 then {
-      if DState.srcFile.isSrcFile(cmd[3]) | DState.srcFile.isSrcFile(cmd[3] || ".icn") then
+      if DState.srcFile.isSrcFile(cmd[3] | (cmd[3] || ".icn")) |
+         DState.srcFile.recordedName(cmd[3] | (cmd[3] || ".icn")) then
          fname := cmd[3]
       else {
          DState.State := ERROR
@@ -580,6 +584,7 @@ method cmdClear(cmd)
    if \fname then {
       if not find(".icn", fname) then
          fname ||:= ".icn"
+      fname := DState.srcFile.recordedName(fname)
       }
 
    if \line then {

@@ -663,7 +663,7 @@ method evaluate(expr)
       src := DState.srcFile.findProcMethod(prc)[1]
       if \src then
          if src ~== DState.srcFile.procMainFile then
-            insert(links, "\""||DState.srcFile.findDirectory(src)||"/"||src[1:-4]||"\"") #& write(prc||" in "||src)
+            insert(links, image(DState.srcFile.sourcePath(src)[1:-4])) #& write(prc||" in "||src)
          else
             vars[prc] := variable(prc, CMonitored, level, 1)
       else

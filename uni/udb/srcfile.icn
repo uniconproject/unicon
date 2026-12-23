@@ -27,6 +27,7 @@ class SourceFile(
    procMainLine, # The Source Line that has the procedure main
    exeName,      # The executable file name
    exeSize,      # The executable file size
+   exeDir,       # The directory of the executable, if its name has one
 
    userFiles,    # a set of the loaded user files
    libFiles,     # a set of the loaded library files
@@ -56,16 +57,18 @@ class SourceFile(
 method loadSourceFiles(fname, src)
    local i, j, s, f, b, e
 
+   every exeDir := fname[1:upto('/\\', fname) + 1]
+
    exeName := getFileName(fname) | keyword("progname", MONITORED)
    exeSize := getSourceFileSize(fname)
    fileNames := src
 
    # store files in fileText
    every fname := !fileNames do {
-      if path := findDirectory(fname) then {
+      if path := sourcePath(fname) then {
          if not member(foundFiles, fname) then {
            insert(foundFiles, fname)
-           storeFileText(path||PS||fname)
+           storeFileText(fname, path)
            }
          }
       else if not member(missingFiles, fname) then insert(missingFiles, fname)
@@ -83,92 +86,114 @@ method loadSourceFiles(fname, src)
 end
 
 #
-# Reads the contents of filename to fileText (table mapping filename to a 
-# list of strings)
+# Reads the contents of path to fileText (table mapping filename to a
+# list of strings).  The key is the name that the program records, which
+# has a directory when the program was compiled from another one.
 #
-method storeFileText(filename)
-   local file, s := getFileName(filename)
+method storeFileText(filename, path)
+   local file, text
 
-   file := open(filename) | fail
-   text := fileText[s] := []
+   file := open(path) | fail
+   text := fileText[filename] := []
    while put(text, read(file))
    close(file)
    return
 end
 
 #
-# Given source, library and include paths, returns the absolute path name
-# to the file (filename) to be found
+# Returns the directory in which the source file is that the program
+# records as filename, as the search path gives it; "" for a whole path.
 #
-# Searches through the specified source path for the requested file.
-# It looks first in current directory, lib directories, then inc directories
+# The directories for source files come first, then the directory of the
+# program, in which a name that the program records with directories
+# starts when the program was compiled there.  Library and include
+# directories come last.
 #
 # NOTE:
 # Maybe add a feature to find all matches, and if there is more than one,
 # issue a warning, or maybe allow user to decide which to add.
 #
 method findDirectory(filename)
-   local path, s, file
+   local dir
 
-   # source 
-   srcPath ? {
-      while path := tab(find(";") | 0) do {
-         s := path||PS||filename
-         #debug("checking for src '",s,"'")
-         if st := stat(s) then {
-            #debug("\tfound '",s,"'")
-            insert(userFiles,filename)
-            if p := getAbsDirectory(path) then 
-               path := p
-            return path
-            }
-         tab(many(';')) | break
-         }
-      } 
+   if isWholePath(filename) then {
+      stat(filename) | fail
+      insert(userFiles, filename)
+      return ""
+      }
+   if dir := searchPath(srcPath | \exeDir, filename) then
+      insert(userFiles, filename)
+   else if dir := searchPath(libPath, filename) then
+      insert(libFiles, filename)
+   else if dir := searchPath(incPath, filename) then
+      insert(incFiles, filename)
+   return \dir
+end
 
-   # library files 
-   libPath ? {
-      while path := tab(find(";") | 0) do {
-         s := path||PS||filename
-         #debug("checking for lib '",s,"'")
-         if st := stat(s) then {
-            #debug("\tfound '",s,"'")
-            insert(libFiles,filename)
-            if p := getAbsDirectory(path) then 
-               path := p 
-            return path 
-            }
-         tab(many(';')) | break
-         }
-      } 
+#
+# Returns the first directory of a semicolon-separated list in which the
+# file filename is
+#
+method searchPath(dirs, filename)
+   local dir
 
-   # includes 
-   incPath ? {
-      while path := tab(find(";") | 0) do {
-         s := path||PS||filename
-         #debug("checking for inc '",s,"'")
-         if st := stat(s) then {
-            #debug("\tfound '",s,"'")
-            insert(incFiles,filename)
-            if p := getAbsDirectory(path) then 
-               path := p
-            return path
-            }
-         tab(many(';')) | break
-         }
+   dirs ? while dir := tab(find(";") | 0) do {
+      if *dir > 0 & stat(dir || PS || filename) then return dir
+      tab(many(';')) | break
       }
 end
 
 #
-# Given a relative path, returns an absolute directory path
+# Succeeds if name is a whole path: it starts at a root or a drive, not
+# in one of the directories that are searched.
 #
-method getAbsDirectory(dir)
-   local abs_dir, cwd := chdir(".")
+method isWholePath(name)
+   static drives
+   initial drives := if &features == "MS Windows NT" then &letters else ''
+   return name ? (any('/\\') | (tab(any(drives)) & =":"))
+end
 
-   if dir[1] == "." then {
-      abs_dir := cwd || dir[2:0]
-      return abs_dir
+#
+# Returns the path of the source file that the program records as
+# filename.  It is a whole path whatever the directory it was found in,
+# as an editor that opens it can be in another directory than udb.
+#
+method sourcePath(filename)
+   local dir, path, whole, st
+
+   dir := findDirectory(filename) | fail
+   path := if dir == "" then filename else dir || "/" || filename
+   whole := wholePath(path)
+   # a directory before ".." can be a link: then only path leads there
+   if (st := stat(path)) & (stat(whole).ino === st.ino) then return whole
+   return if isWholePath(path) then path else chdir() || "/" || path
+end
+
+#
+# Returns path as a whole path without "." and ".." parts.  A path that
+# is not whole starts in the current directory.  Links are not followed.
+#
+method wholePath(path)
+   local root, part, parts := [], s := ""
+   static seps
+   initial seps := if &features == "MS Windows NT" then '/\\' else '/'
+
+   if not isWholePath(path) then path := chdir() || "/" || path
+   path ? {
+      root := (tab(any(&letters)) || =":") | ""
+      root ||:= tab(many(seps))
+      while not pos(0) do {
+         part := tab(upto(seps) | 0)
+         case part of {
+            "" | ".": &null
+            "..": pull(parts)
+            default: put(parts, part)
+            }
+         move(1)
+         }
       }
+   every s ||:= "/" || !parts
+   return root || (s[2:0] | "")
 end
 
 # 
@@ -584,6 +609,53 @@ method isSrcFile(fname)
 end
 
 #
+# Returns the name under which the program records the loaded source file
+# that the user or an editor calls name.  The two can have different
+# directories: "subdir.icn" and "/home/me/data/subdir.icn" both stand for
+# "data/subdir.icn".  Of several such files, the one that has the most
+# directories in common is meant.  Fails if that leaves two.
+#
+method recordedName(name)
+   local parts, f, p, i, score, best, max := 0
+
+   if member(fileText, name) then return name
+   parts := pathParts(name)
+   every p := pathParts(f := key(fileText)) do {
+      i := 0
+      while i < *parts & i < *p & parts[-1 - i] == p[-1 - i] do i +:= 1
+      # one has to end with all of the other
+      if i = 0 | i < min(*parts, *p) then next
+      score := 2 * i + (if i = *p then 1 else 0)
+      if score > max then {
+         max := score
+         best := f
+         }
+      else if score = max then best := &null
+      }
+   return \best
+end
+
+#
+# Returns the list of the directories and the file name in a path.  A
+# ".." at its start is left out: it says nothing about the path's end.
+#
+method pathParts(path)
+   local parts := [], part
+
+   if &features == "MS Windows NT" then path := map(path, &ucase || "\\", &lcase || "/")
+   path ? while not pos(0) do {
+      part := tab(upto('/') | 0)
+      case part of {
+         "" | ".": &null
+         "..": pull(parts)
+         default: put(parts, part)
+         }
+      move(1)
+      }
+   return parts
+end
+
+#
 # checks to see whether a line number is in the file limits or not
 #
 method isInFile(fname, line)
@@ -766,7 +838,7 @@ end
 method getSrcPath()
    local path
    comp_dir := chdir(".")  
-   path := ". " || comp_dir
+   path := ".;" || comp_dir
 
    return path 
 end
@@ -834,6 +906,7 @@ end
 method reinit()
    exeName     := "?"
    exeSize     := -1
+   exeDir      := &null
 
    fileText    := table()
 

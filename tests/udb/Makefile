@@ -19,19 +19,18 @@ include $(srcdir)/../Makedefs
 UDB?=../../bin/udb
 
 # The programs record their source names without directories (-N), and
-# out of tree udb finds the sources through LPATH, absolute because udb
-# does not find a source through a relative path with .. in it.
+# out of tree udb finds the sources through LPATH.
 UFLAGS=-s -N
 ifneq ($(srcdir),.)
-UDB_ENV=LPATH="$(abspath $(srcdir))"
+UDB_ENV=LPATH="$(srcdir)"
 endif
 
 CON=$(shell $(UC) -features | grep -o "event monitoring")
 PAT=$(shell $(UC) -features 2>/dev/null | grep -o "pattern type")
 
-PROGS=watchme printme prime scopes
+PROGS=watchme printme prime scopes subprog
 UDBTST=basic print breakpoints watchpoints counter_line counter_syntax \
-       counter_deref counter_pcall coexp scoping
+       counter_deref counter_pcall coexp scoping subdir progdir
 
 # printme is the only sample that uses pattern syntax. Event monitoring
 # does not imply patterns, so skip that script instead of failing the build.
@@ -61,6 +60,13 @@ breakpoints coexp: PROG=prime
 breakpoints coexp: prime
 scoping: PROG=scopes
 scoping: scopes
+subdir: PROG=subprog
+# found from the directory that it was compiled in, not through LPATH
+subdir: UDB_ENV=LPATH="$(srcdir)/data"
+subdir: subprog
+# found from the directory of the program, which was moved with its source
+progdir: PROG=local/moved/away
+progdir: local/moved/away
 ifeq ($(PAT),pattern type)
 print: printme
 endif
@@ -98,6 +104,18 @@ prime: foo.icn prime.icn
 scopes: scopepkg.icn scopes.icn
 	@$(UC) $(UFLAGS) -o $@ $^
 
+# records its source name with its directory
+subprog: data/subdir.icn
+	@$(UC) -s -o $@ $<
+
+# records its source as local/away.icn, which is there only from the
+# directory of the program
+local/moved/away: data/subdir.icn | local
+	@mkdir -p local/moved/local
+	@cp $< local/away.icn
+	@$(UC) -s -o $@ local/away.icn
+	@mv local/away.icn local/moved/local
+
 Clean : Pure
 
 clean : pure
@@ -115,6 +133,8 @@ include $(srcdir)/../Makefile.test
 
 Pure :
 	rm -f *.diff $(PROGS) printfile.tst *.u uniclass.* local/*.out
+	rm -rf local/moved
 
 pure :
 	@rm -f *.diff $(PROGS) printfile.tst *.u uniclass.* local/*.out
+	@rm -rf local/moved

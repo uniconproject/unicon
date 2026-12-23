@@ -1,11 +1,11 @@
 #
 # Keys that are down when a window loses the keyboard focus: with
 # inputmask=k the window gets their releases, though the keys come up
-# elsewhere.  The keys are pressed with xdotool.
+# elsewhere.  A subwindow gets them too.  The keys are pressed with xdotool.
 #
 
 procedure main()
-   local a, b
+   local a, b, s
 
    a := open("keyfocusa", "g", "size=80,60", "pos=0,0", "inputmask=k",
              "canvas=normal") | stop("no window: ", &errortext)
@@ -56,6 +56,30 @@ procedure main()
    focus("keyfocusb")
    system("(sleep 0.2; xdotool search --name '^keyfocusa$' windowfocus %1) &")
    write("in half a second: ", events(a, 1, 500))
+
+   # a subwindow gets the keys while the pointer is in it and the window
+   # around it has the focus
+   s := Clone(a, "g", "size=40,40", "pos=20,10", "inputmask=k") |
+      stop("no subwindow: ", &errortext)
+   WFlush(s)
+   focus("keyfocusa")
+   xdo("mousemove --sync 40 30 keydown a")
+   write("subwindow, down: ", events(s, 1))
+   focus("keyfocusb")
+   write("subwindow, focus lost: ", events(s, 1))
+   xdo("keyup a")
+   focus("keyfocusa")
+   xdo("key a")
+   write("subwindow, focus back: ", events(s, 2))
+
+   # and no longer once the pointer leaves it
+   xdo("keydown a")
+   write("subwindow, down: ", events(s, 1))
+   xdo("mousemove --sync 5 5")
+   write("subwindow, pointer left: ", events(s, 1))
+   xdo("keyup a mousemove --sync 40 30")
+   focus("keyfocusb")
+   write("subwindow, focus lost: ", events(s, 0))
 end
 
 procedure focus(name)

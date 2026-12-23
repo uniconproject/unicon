@@ -108,7 +108,8 @@ extern int unicon_xft;
  */
 #define XMasks(f)            (((f) & ((1L<<25)-1)) | \
                               (((f) & (KeyReleaseMask | WindowFocusMask)) ? \
-                               FocusChangeMask : 0))
+                               FocusChangeMask : 0) |                    \
+                              (((f) & KeyReleaseMask) ? LeaveWindowMask : 0))
 
 /*
  * The following constants define limitations in the system, gradually being

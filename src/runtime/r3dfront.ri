@@ -381,6 +381,10 @@ void u3db_freemesh(struct u3d_mesh *m);
 void u3db_freetexture(unsigned int name);
 void u3db_canvas(double r, double g, double b);
 void u3db_viewport(int width, int height);
+double u3db_pixels(void);               /* those of the frame drawn into for
+                                           each pixel of the window */
+int u3db_density(void);                 /* the display's pixels along the
+                                           side of one of the window's */
 void u3db_clear(void);
 void u3db_mesh(void *b, struct u3d_mesh *m, struct u3d_vertex *v, int n);
 void u3db_drawmesh(void *b, struct u3d_mesh *m, struct u3d_draw *d);
@@ -2798,7 +2802,7 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
       }
    /* how clip coordinates x and y follow those of the eye */
    det = pr[0] * pr[5] - pr[4] * pr[1];
-   if (width <= 1.0 || st->shadowpass || count < 1 || det == 0.0 ||
+   if (width * u3db_pixels() <= 1.0 || st->shadowpass || count < 1 || det == 0.0 ||
        ws->width < 1 || ws->height < 1 || !u3d_room(count * 6)) {
       u3d_bound(mv, p, n, 0.0);
       if (!u3d_later(&d, p, n, prim))
@@ -3241,7 +3245,9 @@ static int u3d_earclip(double *p, int *ring, int n, int *tri, int *nxt,
  *
  * Pixel x is from x to x + 1 there.  What is given is the middle of the
  * pixel, just short of it so that the edge of a filled shape never falls
- * on a middle, which would leave the row of pixels there to chance.
+ * on a middle, which would leave the row of pixels there to chance.  Where
+ * the display has several pixels for one of the window's, a filled shape
+ * goes by the middle of the first of them, and so has all of each pixel.
  */
 #define U3D_OVERSHIFT (0.5 - 1.0 / 256.0)
 #define U3D_MITER 0.3                   /* sharper corners are not mitered */
@@ -3435,6 +3441,19 @@ static struct u3d_vertex *u3d_overline(struct u3d_vertex *q,
 }
 
 /*
+ * u3d_overshift(d) - where the display has several pixels for one of the
+ * window, move d back so that what ends between two pixels of the window
+ * does so there too.
+ */
+static void u3d_overshift(struct u3d_draw *d)
+{
+   double back = 0.5 - 0.5 / u3db_density();
+
+   d->proj[12] -= d->proj[0] * back;
+   d->proj[13] -= d->proj[5] * back;
+}
+
+/*
  * u3d_overlines(n, prim, d) - draw the n vertices in st->v, which are in
  * window coordinates, as lines of kind prim.
  */
@@ -3447,6 +3466,8 @@ static void u3d_overlines(int n, int prim, struct u3d_draw *d)
 
    if (width < 1.0)
       width = 1.0;
+   if ((int)width % 2 == 0)             /* its edges are between pixels */
+      u3d_overshift(d);
    st->nv = n;
    if (!u3d_room(6 * n))
       return;
@@ -3572,6 +3593,8 @@ int u3d_overpoly(wbp w, double *a, int n, int type, int box)
       default:
          break;
       }
+
+   u3d_overshift(&d);
 
    /* cut the polygon, which need not be convex, into triangles */
    if (n < 3)
@@ -4115,6 +4138,21 @@ static struct u3d_run *u3d_addglyph(struct u3d_line *l, struct u3d_font *f,
 }
 
 /*
+ * u3d_unseen(c) - whether c is one of the characters that only tell how
+ * others are drawn.
+ */
+static int u3d_unseen(unsigned int c)
+{
+#if HAVE_LIBHARFBUZZ
+   return utext_hidden(c);
+#else                                   /* HAVE_LIBHARFBUZZ */
+   return c == 0x61C || (c >= 0x200B && c <= 0x200F) ||
+          (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) ||
+          c == 0xFEFF;
+#endif                                  /* HAVE_LIBHARFBUZZ */
+}
+
+/*
  * u3d_layplain() - lay out the n characters from the one numbered at, one
  * glyph for each.
  */
@@ -4126,10 +4164,8 @@ static int u3d_layplain(struct u3d_line *l, int at, int n)
 
    for (i = at; i < at + n; i++) {
       struct u3d_font *f = l->font[i];
-#if HAVE_LIBHARFBUZZ
-      if (utext_hidden(l->c[i]))
+      if (u3d_unseen(l->c[i]))
          continue;
-#endif                                  /* HAVE_LIBHARFBUZZ */
       r = u3d_addglyph(l, f, FT_Get_Char_Index(f->face, l->c[i]));
       if (r == NULL)
          return Failed;
@@ -5088,7 +5124,8 @@ static struct u3d_raster *u3d_getraster(struct u3d_font *f, int pixels,
          old = i;
       }
    /* the overlay draws with those of this redraw when it ends */
-   full = f->nrasters >= U3D_FONTSIZES && f->raster[old].walk != u3d_cur->walk;
+   full = f->nrasters >= U3D_FONTSIZES &&
+          (!u3d_cur->walking || f->raster[old].walk != u3d_cur->walk);
    g = calloc(f->face->num_glyphs + 1, sizeof(struct u3d_glyph *));
    if (g == NULL)
       return NULL;
@@ -5115,7 +5152,9 @@ static struct u3d_raster *u3d_getraster(struct u3d_font *f, int pixels,
 }
 
 /*
- * u3d_getglyph() - a glyph of a raster, rendered when first asked for.
+ * u3d_getglyph() - a glyph of a raster, rendered when first asked for.  It
+ * is rendered with all the pixels that the display has for its size, and
+ * measured in those of the window.
  */
 static struct u3d_glyph *u3d_getglyph(struct u3d_font *f,
                                       struct u3d_raster *r,
@@ -5126,7 +5165,7 @@ static struct u3d_glyph *u3d_getglyph(struct u3d_font *f,
    FT_GlyphSlot slot = f->face->glyph;
    FT_Int32 flags = FT_LOAD_RENDER;
    unsigned char *row;
-   int gw, gh, x, y;
+   int gw, gh, x, y, density = 1;
 
    if (g != NULL)
       return g;
@@ -5142,8 +5181,19 @@ static struct u3d_glyph *u3d_getglyph(struct u3d_font *f,
 
    if (r->style == U3D_FTEXTURE)
       g->advance = slot->linearHoriAdvance / 65536.0;
-   else
+   else {
       g->advance = slot->advance.x / 64.0;
+      density = u3db_density();
+      if (density > 1 &&
+          (r->pixels * density > U3D_FONTSIDE / 2 ||
+           FT_Set_Pixel_Sizes(f->face, 0, r->pixels * density) ||
+           FT_Load_Glyph(f->face, index, flags))) {
+         density = 1;
+         if (FT_Set_Pixel_Sizes(f->face, 0, r->pixels) ||
+             FT_Load_Glyph(f->face, index, flags))
+            return r->glyph[index] = g;
+         }
+      }
    gw = slot->bitmap.width;
    gh = slot->bitmap.rows;
    if (gw > U3D_FONTSIDE - 2 * U3D_FONTPAD)
@@ -5189,10 +5239,10 @@ static struct u3d_glyph *u3d_getglyph(struct u3d_font *f,
    g->v0 = (float)y / U3D_FONTSIDE;
    g->u1 = (float)(x + gw) / U3D_FONTSIDE;
    g->v1 = (float)(y + gh) / U3D_FONTSIDE;
-   g->left = slot->bitmap_left;
-   g->top = slot->bitmap_top;
-   g->width = gw;
-   g->height = gh;
+   g->left = (float)slot->bitmap_left / density;
+   g->top = (float)slot->bitmap_top / density;
+   g->width = (float)gw / density;
+   g->height = (float)gh / density;
    for (; gh > 0; gh--, y++) {
       unsigned char *a = pg->a + y * U3D_FONTSIDE + x;
       int i;

@@ -31,6 +31,10 @@ GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
    seethru lights shadowlights colors attribs clones layers overlay sections \
    shaders hidden edges fewer place parts mixing hero wrong game gamescene story world menu
 
+# those of them whose result depends on how dense the display's pixels are
+DENSETESTS = gl3d resize over2d text3d font3d shaping effects lines colors \
+   overlay shaders edges fewer story menu
+
 # pickmodel clicks in its window with xdotool, on X11, where there is one
 ifneq ($(TOS),Darwin)
 ifneq ($(shell command -v xdotool 2>/dev/null),)
@@ -96,10 +100,11 @@ endif
 
 # On SDL, once more after the normal tests with UNICON_GLDIRECT=0, the way
 # frames are shown where OpenGL cannot copy them straight to the window.
-# The offscreen gl3d run has no window to copy to.
+# The offscreen gl3d run has no window to copy to.  Then those that count
+# pixels, as on a display that has two by two for each one of a window.
 ifneq ($(SDLENV),)
 ifeq ($(TARGETS),$(GLTESTS))
-TARGETS += readback
+TARGETS += readback dense
 endif
 endif
 
@@ -135,10 +140,15 @@ readback: $(GLTESTS)
 	@$(MAKE) -s --no-print-directory \
 	   TEST_ENV='UNICON_GLDIRECT=0 $(TEST_ENV)' $(GLTESTS)
 
+dense: readback
+	@echo "With UNICON_SCALE=2:"
+	@$(MAKE) -s --no-print-directory \
+	   TEST_ENV='UNICON_SCALE=2 $(TEST_ENV)' $(DENSETESTS)
+
 Clean distclean: cleanpics
 clean: cleanpics
 
 cleanpics:
 	-@rm -f local/*.png local/*.gif
 
-.PHONY: cleanpics readback
+.PHONY: cleanpics readback dense

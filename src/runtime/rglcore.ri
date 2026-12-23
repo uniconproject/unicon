@@ -1464,6 +1464,33 @@ void u3db_viewport(int width, int height)
 #endif                                  /* SDLGraphics */
 }
 
+/*
+ * u3db_density() - how many pixels of the framebuffer there are along each
+ * side of a pixel of the window.
+ */
+int u3db_density(void)
+{
+#ifdef SDLGraphics
+   return uc_get_scale();
+#else                                   /* SDLGraphics */
+   return 1;
+#endif                                  /* SDLGraphics */
+}
+
+/*
+ * u3db_pixels() - the same for the frame that is drawn into, which can have
+ * fewer pixels.
+ */
+double u3db_pixels(void)
+{
+   struct u3db_context *b = u3db_cur;
+   double n = u3db_density();
+
+   if (b != NULL && b->inpart)
+      n *= (double)b->pwidth / b->pview[2];
+   return n;
+}
+
 void u3db_clear(void)
 {
    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -2367,7 +2394,7 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
    gl_ActiveTexture(GL_TEXTURE0);
 
    /* the amounts are in pixels of the window: how many here for each */
-   pixel = b->inpart ? (double)w / b->pview[2] : 1.0;
+   pixel = u3db_pixels();
    cur = 0;
    for (i = 0; i < n; i++) {
       last = (i == n - 1);

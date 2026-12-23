@@ -2061,7 +2061,9 @@ The functions can read these values:
      - ``surface()``: the color of the fog, or black without fog.
    * - ``size``
      - vec2
-     - ``screen()``: the size of the frame, in pixels.
+     - ``screen()``: the size of the frame, in pixels of the display. A
+       high-density display has two or more of them along each side of a
+       pixel of the window.
    * - ``frame(at)``
      - vec4
      - ``screen()``: the color of the frame at another point.
@@ -2674,6 +2676,8 @@ matter to programs.
   run-time error 103.
 - **IdentityMatrix()** undoes the changes to the current matrix
   since the redraw, or the copy of the section, began.
+- **MP3 files** are not played by ``PlayAudio()``, whose formats
+  are in :ref:`section 7.20 <sec-sound>`.
 - **OpenGL 3.3.** A 3D window needs an OpenGL 3.3 core profile
   (:ref:`section 4 <sec-use>`).
 
@@ -2691,12 +2695,13 @@ limits, the default view, and the contents of ``&pick``.
 
 ``tests/opengl`` runs under X11, on ``$DISPLAY`` or on a private
 Xvfb server through ``xvfb-run``. Mesa's software renderer is
-enough. SDL builds on Linux run them the same way, through
-SDL's X11 video driver, all but ``fullscreen``, which needs a
-window manager, and then once more with ``UNICON_GLDIRECT=0``;
-with no display they run only ``gl3d``, on SDL's offscreen
-driver. SDL builds on macOS run them on the Mac's display, all
-but ``fullscreen``.
+enough. SDL builds on Linux run them the same way, through SDL's
+X11 video driver, all but ``fullscreen``, which needs a window
+manager, and then once more with ``UNICON_GLDIRECT=0``; with no
+display they run only ``gl3d``, on SDL's offscreen driver. The
+tests that count pixels run once more with ``UNICON_SCALE=2``,
+as on a display of twice the density. SDL builds on macOS run
+them on the Mac's display, all but ``fullscreen``.
 
 The tests open 3D windows, subwindows and 2D windows next to
 them, and must run cleanly on any 3D build. ``gl3d`` checks 3D
@@ -2878,6 +2883,17 @@ renderer:
   :ref:`section 7.16 <sec-shaders>`, settings of every type,
   what light, shadows, fog, textures, copies and other effects
   do with a shader, and the error and the line of each mistake.
+- ``wrong`` gives each of the newer functions and attributes a
+  wrong value and checks that it is refused and that nothing of
+  it stays in the display list.
+- ``fewer`` draws with ``resolution`` below 1 and checks that the
+  scene has fewer pixels and the overlay all of them.
+- ``over2d``, ``mix2d3d``, ``sub3d`` and ``sub2don3d`` draw in 2D
+  on a 3D window, read it, and open windows within it.
+- ``prims``, ``matrix``, ``contents``, ``text3d``, ``texfile``,
+  ``texclone``, ``dyntex``, ``resize`` and ``reopen`` go through
+  the functions of earlier releases, one area each, and must run
+  without an error.
 - ``hidden`` draws in hidden windows, reads their pixels, writes
   them into a file, changes the size of one, and shows it.
 - ``edges`` draws corner cases: a matrix left pushed, lights given

@@ -47,16 +47,27 @@ procedure main()
    Refresh(w)
    result("far end", create lit(w, 0, 120, 200, 1) =
                             lit(w, 0, 145, 200, 1) = 7)
-   WAttrib(w, "linewidth=1")
+   # in a scene of fewer pixels a line is at least one of those wide, and its
+   # sides are soft
+   WAttrib(w, "buffer=on", "resolution=0.3")
+   every wd := 1 | 2 | 3 do {
+      EraseArea(w)
+      WAttrib(w, "linewidth=" || wd)
+      DrawLine(w, 0.03, -1, -4, 0.03, 1, -4)
+      Refresh(w)
+      result("width " || wd || " of fewer pixels",
+             create 160 <= lit(w, 90, 60, 20, 80, 12000) <= 480)
+      }
+   WAttrib(w, "resolution=1", "linewidth=1")
    write("linewidth: ", WAttrib(w, "linewidth"))
 end
 
-# the number of pixels in a region that are not the dark background
-procedure lit(w, x, y, wd, ht)
+# the number of pixels in a region that are brighter than level
+procedure lit(w, x, y, wd, ht, level:25000)
    local n, p
    n := 0
    every p := Pixel(w, x, y, wd, ht) do
-      p ? if tab(many(&digits)) > 25000 then n +:= 1
+      p ? if tab(many(&digits)) > level then n +:= 1
    return n
 end
 

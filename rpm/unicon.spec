@@ -173,13 +173,32 @@ patched binaries.
 %package compiler
 Summary: Unicon compiler
 Requires: (unicon-runtime-nographics or unicon-runtime)
-%if %{with_graphics}
-# iconc includes <X11/xpm.h> and links -lXpm. The runtime package
-# supplies the shared library, not the header or the linker name.
-Requires: libXpm-devel
+Requires: unicon-ipl
+# Every program that iconc compiles links with the libraries of the
+# run-time system. The runtime package supplies the shared libraries, not
+# their headers and linker names.
+Requires: gcc, libffi-devel
+%if 0%{?suse_version}
+Requires: libopenssl-3-devel, libssh-devel, unixODBC-devel
+Requires: libjpeg8-devel, libpng16-devel, libX11-devel
+Requires: Mesa-libGL-devel
+Requires: libXft-devel, libXpm-devel, freetype2-devel, harfbuzz-devel
+Requires: openal-soft-devel, libogg-devel, libvorbis-devel, libopus-devel
+%else
+Requires: openssl-devel
+Requires: libjpeg-turbo-devel, libpng-devel, libX11-devel
+Requires: mesa-libGL-devel
+Requires: libXft-devel, libXpm-devel, freetype-devel, harfbuzz-devel
+%if 0%{?rhel}
+# Some of these are in CRB, which ships disabled. Unicon installs without
+# it, and iconc needs it.
+Recommends: libssh-devel, unixODBC-devel
+Recommends: openal-soft-devel, libogg-devel, libvorbis-devel, opus-devel
+%else
+Requires: libssh-devel, unixODBC-devel
+Requires: openal-soft-devel, libogg-devel, libvorbis-devel, opus-devel
 %endif
-# Compiled programs link -lffi.
-Requires: libffi-devel
+%endif
 Obsoletes: unicon < 13.3~prerelease-1
 
 %description compiler

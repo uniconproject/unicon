@@ -52,6 +52,13 @@ ifneq ($(filter Android,$(shell uname -o 2>/dev/null))$(ANDROID_ROOT),)
 SKIP += cryptthr
 endif
 
+# The kernel of Haiku R1 beta 6 clears the SSE registers of a thread when
+# its signal handler returns while another signal is pending, and the
+# signals of trapthr come back to back.
+ifeq ($(TOS),Haiku)
+SKIP += trapthr
+endif
+
 # Do the tests
 Test: DoTest
 

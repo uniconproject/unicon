@@ -2189,9 +2189,11 @@ int setlinewidth(wbp w, LONG linewid)
 int setfg(wbp w, char *s)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, s, &r, &g, &b, &a) != Succeeded)
       return Failed;
+   s = color_name(s, r, g, b, name, sizeof name);
    wc->fg = sdl_rgb(w, r, g, b);
    if (wc->fgname == NULL || strcmp(wc->fgname, s)) {
       if (wc->fgname) free(wc->fgname);
@@ -2219,9 +2221,11 @@ int isetfg(wbp w, int fg)
 int setbg(wbp w, char *s)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, s, &r, &g, &b, &a) != Succeeded)
       return Failed;
+   s = color_name(s, r, g, b, name, sizeof name);
    wc->bg = sdl_rgb(w, r, g, b);
    if (wc->bgname == NULL || strcmp(wc->bgname, s)) {
       if (wc->bgname) free(wc->bgname);
@@ -2311,20 +2315,19 @@ int getpos(wbp w)
    }
 
 /*
- * The colors as they were named, as much as X11's color table keeps:
- * a specification can be far longer, with leading zeros for a start,
- * than the caller's buffer, which holds MaxCvtLen characters or more.
+ * The colors as they were named; color_name() keeps the names short
+ * enough for any caller's buffer.
  */
 void getfg(wbp w, char *answer)
    {
-   snprintf(answer, 6 + MAXCOLORNAME, "%s",
-            w->context->fgname ? w->context->fgname : "black");
+   strcpy(answer,
+          w->context->fgname ? w->context->fgname : "black");
    }
 
 void getbg(wbp w, char *answer)
    {
-   snprintf(answer, 6 + MAXCOLORNAME, "%s",
-            w->context->bgname ? w->context->bgname : "white");
+   strcpy(answer,
+          w->context->bgname ? w->context->bgname : "white");
    }
 
 void getlinestyle(wbp w, char *answer)

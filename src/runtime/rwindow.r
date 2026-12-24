@@ -1055,7 +1055,7 @@ int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
 #ifdef Graphics3D
    int alpha = 0;                       /* set when the text gives one */
 #endif                                  /* Graphics3D */
-   char *fmt, c;
+   char c;
    double dr, dg, db, da = 1.0;
 
    *r = *g = *b = 0L;
@@ -1064,6 +1064,10 @@ int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
    /* trim leading spaces */
    while (isspace(*buf))
       buf++;
+
+   /* neither numbers nor a name begin with # */
+   if (*buf == '#')
+      goto hexadecimal;
 
 #ifdef Graphics3D
    /* try interpreting as four comma-separated numbers */
@@ -1128,33 +1132,6 @@ normalized:
          return Failed;
       }
 
-   /* try interpreting as a hexadecimal value */
-   if (*buf == '#') {
-      buf++;
-      for (len = 0; isalnum(buf[len]); len++);
-      switch (len) {
-         case  3:  fmt = "%1x%1x%1x%c";  mul = 0x1111;  break;
-         case  4:  fmt = "%1x%1x%1x%1x%c";  mul = 0x1111;  break;
-         case  6:  fmt = "%2x%2x%2x%c";  mul = 0x0101;  break;
-         case  8:  fmt = "%2x%2x%2x%2x%c";  mul = 0x0101;  break;
-         case  9:  fmt = "%3x%3x%3x%c";  mul = 0x0010;  break;
-         case 12:  fmt = "%4x%4x%4x%c";  mul = 0x0001;  break;
-         case 16:  fmt = "%4x%4x%4x%4x%c";  mul = 0x0001;  break;
-         default:  return Failed;
-      }
-      if ((len == 4) || (len == 8) || (len == 16)) {
-         if (sscanf(buf, fmt, r, g, b, a, &c) != 4)
-            return Failed;
-         *a *= mul;
-         }
-      else if (sscanf(buf, fmt, r, g, b, &c) != 3)
-            return Failed;
-      *r *= mul;
-      *g *= mul;
-      *b *= mul;
-      return Succeeded;
-      }
-
 #ifdef Graphics3D
    if (texturephrase(buf, r, g, b, a)) {
       return Failed; /* not handling textures yet */
@@ -1167,6 +1144,55 @@ normalized:
       return Succeeded;
    else
       return Failed;
+
+hexadecimal:
+   {
+   long v[4] = {0, 0, 0, 0};
+   int i, n, digits;
+
+   buf++;
+   for (len = 0; isxdigit((unsigned char)buf[len]); len++);
+   if (isalnum((unsigned char)buf[len]))
+      return Failed;
+   switch (len) {
+      case  3:  digits = 1;  mul = 0x1111;  break;
+      case  4:  digits = 1;  mul = 0x1111;  break;
+      case  6:  digits = 2;  mul = 0x0101;  break;
+      case  8:  digits = 2;  mul = 0x0101;  break;
+      case  9:  digits = 3;  mul = 0x0010;  break;
+      case 12:  digits = 4;  mul = 0x0001;  break;
+      case 16:  digits = 4;  mul = 0x0001;  break;
+      default:  return Failed;
+      }
+   if (buf[len] != '\0')
+      return Failed;
+   for (i = 0; i < len; i++) {
+      n = buf[i];
+      n = isdigit(n) ? n - '0' : tolower(n) - 'a' + 10;
+      v[i / digits] = v[i / digits] * 16 + n;
+      }
+   *r = v[0] * mul;
+   *g = v[1] * mul;
+   *b = v[2] * mul;
+   if (len / digits == 4)
+      *a = v[3] * mul;
+   return Succeeded;
+   }
+   }
+
+/*
+ * color_name(s,r,g,b,buf,n) - the name to keep, at most n-1 characters, for
+ *  the color that s specifies and parsecolor() gave as r,g,b.  A longer
+ *  specification, with leading zeros for a start, is written in hexadecimal,
+ *  which means the same color in every rgbmode.
+ */
+char *color_name(char *s, long r, long g, long b, char *buf, size_t n)
+   {
+   if (strlen(s) < n)
+      strcpy(buf, s);
+   else
+      snprintf(buf, n, "#%04lx%04lx%04lx", r, g, b);
+   return buf;
    }
 
 #ifdef Graphics3D

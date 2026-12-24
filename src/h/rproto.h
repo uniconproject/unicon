@@ -694,6 +694,7 @@ int checkOpenConsole( FILE *w, char *s );
    void getpointername  (wbp w, char *answer);
    int  getpos          (wbp w);
    int  getvisual       (wbp w, char *answer);
+   char *color_name     (char *s, long r, long g, long b, char *buf, size_t n);
    int  isetbg          (wbp w, int bg);
    int  isetfg          (wbp w, int fg);
    void linkfiletowindow(wbp w, struct b_file *fl);

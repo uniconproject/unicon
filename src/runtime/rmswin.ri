@@ -2023,8 +2023,10 @@ int alc_rgb(wbp w, SysColor rgb)
 int setfg(wbp w, char *val)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, val, &r, &g, &b, &a) == Succeeded) {
+      val = color_name(val, r, g, b, name, sizeof name);
       wc->fg = mscolor(w, r, g, b);
       if (alc_rgb(w, wc->fg) == Failed) return Failed;
       if (!wc->fgname) wc->fgname = salloc(val);
@@ -2049,8 +2051,10 @@ int setfg(wbp w, char *val)
 int setbg(wbp w, char *val)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, val, &r, &g, &b, &a) == Succeeded) {
+      val = color_name(val, r, g, b, name, sizeof name);
       wc->bg = mscolor(w, r, g, b);
       if (alc_rgb(w, wc->bg) == Failed) return Failed;
       if (!wc->bgname) wc->bgname = salloc(val);

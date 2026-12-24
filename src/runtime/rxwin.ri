@@ -4228,7 +4228,9 @@ int mutable_color(wbp w, dptr argv, int ac, int *retval)
          xcolors_lock();
          colorname = wd->colors[i].name;
          colorname += strlen(colorname) + 1;
-         strcpy(colorname, str);
+         color_name(str, clr.red, clr.green, clr.blue, colorname,
+                    wd->colors[i].name + sizeof(wd->colors[i].name) -
+                    colorname);
          xcolors_unlock();
          colorcell = xcolor(w, clr);
          }
@@ -4293,12 +4295,14 @@ int set_mutable_name(wbp w, int mute_index, char *s)
    {
    wdp dp;
    int i, rv;
+   long r, g, b, alpha;
    char *name, *setting, *copy;
-   size_t room;
 
    dp = w->window->display;
    copy = stable_cstr(s);               /* as in setfg() */
    if (copy == NULL) return Failed;
+   if (parsecolor(w, copy, &r, &g, &b, &alpha) != Succeeded)
+      r = g = b = 0;                    /* a color not set yet has no name */
 
    xcolors_lock();
    rv = Failed;
@@ -4307,11 +4311,9 @@ int set_mutable_name(wbp w, int mute_index, char *s)
       name = dp->colors[i].name;
       setting = mutable_setting(&dp->colors[i]);
       if (setting < name + sizeof dp->colors[i].name) {
-         room = (name + sizeof dp->colors[i].name) - setting - 1;
-         if (strlen(copy) <= room) {
-            strcpy(setting, copy);
-            rv = Succeeded;
-            }
+         color_name(copy, r, g, b, setting,
+                    name + sizeof dp->colors[i].name - setting);
+         rv = Succeeded;
          }
       }
    xcolors_unlock();

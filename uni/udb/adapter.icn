@@ -443,8 +443,8 @@ $endif
                ref := 0
             }
             put(vars, [
-               "name": replace("["||image(k)||"]", "\"", "\\\"")
-               "value": replace(image(val), "\"", "\\\"")
+               "name": "["||image(k)||"]"
+               "value": image(val)
                "type": type(val)
                "variablesReference": ref
             ])
@@ -628,7 +628,6 @@ $endif
 
       if member(res, "type") then {
          if res["type"] == "frame" then {
-            res["name"] := replace(res["name"], "\"", "\\\"")
             put(frames, res)
 
             if *frames = res["levels"] then {
@@ -702,7 +701,7 @@ $endif
                   else {
                      var["variablesReference"] := 0
                   }
-                  var["value"] := replace(image(var["value"]), "\"", "\\\"")
+                  var["value"] := image(var["value"])
                }
             }
          }
@@ -742,7 +741,7 @@ $endif
          ref := addStructuredVar(res["result"])
          
          body := [
-            "value": replace(image(res["result"]), "\"", "\\\"")
+            "value": image(res["result"])
             "type": type(res["result"])
             "variablesReference": ref
          ]
@@ -772,7 +771,7 @@ $endif
             }
             else {
                body := [
-                  "result": replace(image(res["result"]), "\"", "\\\"")
+                  "result": image(res["result"])
                   "type": type(res["result"])
                   "variablesReference": ref
                ]
@@ -782,7 +781,7 @@ $endif
          }
          else {
             body := [
-               "result": replace(res["result"], "\"", "\\\"")
+               "result": res["result"]
                "variablesReference": ref
             ]
             response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
@@ -792,8 +791,8 @@ $endif
       else if res["type"] == "assignVar" then {
          if res["success"] == "__true__" then {
             body := [
-               "result": replace(image(res["result"]), "\"", "\\\"")
-               "type": replace((type(res["result"])), "\"", "\\\"")
+               "result": image(res["result"])
+               "type": type(res["result"])
                "variablesReference": ref
             ]
             response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command())

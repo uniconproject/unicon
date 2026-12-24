@@ -86,7 +86,7 @@ procedure watchpoints(name, condition, kinds[])
    request("setDataBreakpoints", table("breakpoints", L))
    writes("watchpoints:")
    every b := !await("response", "setDataBreakpoints")["body"]["breakpoints"] do
-      writes(" ", if b["verified"] === "__true__" then "set" else "not set")
+      writes(" ", if b["verified"] === "__true__" then "set" else b["message"])
    write()
 end
 

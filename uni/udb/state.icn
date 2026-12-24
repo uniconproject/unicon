@@ -55,15 +55,11 @@ method Write(Msg)
 
    if \mode == "--adapter" then {
       if type(Msg) == "table" then {
-         if member(Msg, "code") then
-            Msg["code"] := replacem(\Msg["code"], "\"", "\\\"")
-         if member(Msg, "consoleMsg") then
-            Msg["consoleMsg"] := replacem(\Msg["consoleMsg"], "\"", "\\\"")
          Msg["state"] := State
          udap.processResult(Msg)
       }
       else {
-         output := ["consoleMsg": replacem(Msg, "\"", "\\\""); "state": State]
+         output := ["consoleMsg": Msg; "state": State]
          udap.processResult(output)
       }
    }
@@ -97,15 +93,11 @@ method Writes(Msg)
 
    if \mode == "--adapter" then {
       if type(Msg) == "table" then {
-         if member(Msg, "code") then
-            Msg["code"] := replacem(\Msg["code"], "\"", "\\\"")
-         if member(Msg, "consoleMsg") then
-            Msg["consoleMsg"] := replacem(\Msg["consoleMsg"], "\"", "\\\"")
          Msg["state"] := State
          udap.processResult(Msg)
       }
       else {
-         output := ["consoleMsg": replacem(Msg, "\"", "\\\""); "state": State]
+         output := ["consoleMsg": Msg; "state": State]
          udap.processResult(output)
       }
    }

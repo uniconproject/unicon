@@ -1,0 +1,22 @@
+#
+# The program that the adapter test debugs.  It is compiled from the
+# directory above, so it records its source as data/deep.icn.
+#
+procedure main()
+   local x
+   x := twice(4)
+   write("x is ", x + deep(12))
+end
+
+procedure twice(n)
+   return 2 * n
+end
+
+# more calls than a page of frames has
+procedure deep(n)
+   return if n = 0 then bottom() else deep(n - 1)
+end
+
+procedure bottom()
+   return 0
+end

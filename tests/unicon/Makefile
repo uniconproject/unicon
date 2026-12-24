@@ -27,11 +27,11 @@ tester.u: $(DATA)/tester.icn
 
 list_test FxPtTest: | tester.u
 
-# Package whose class pkgsuper.icn and pkgimport2.icn inherit from.
+# Package that pkgsuper.icn, pkgimport2.icn and pkginit.icn import.
 superpkg.u: $(DATA)/superpkg.icn
 	@$(UCI) -s -u -c $^
 
-pkgsuper pkgimport2: | superpkg.u
+pkgsuper pkgimport2 pkginit: | superpkg.u
 
 # linkmain.icn only links the file that holds main.
 linkmainlib.u: $(DATA)/linkmainlib.icn
@@ -57,6 +57,15 @@ linkcwdsub.u: $(DATA)/linkcwdsub.icn
 linkcwd: | linkcwdsub.u
 linkcwd: export IPATH = $(abspath local/linkcwd.d)
 linkcwd: export LPATH = $(abspath $(DATA))
+
+# linksuper inherits from a class of data/linksuperlib.icn.
+linksuperlib.u: $(DATA)/linksuperlib.icn
+	@mkdir -p local/linkcwd.d
+	@$(UCI) -s -u -c $^
+
+linksuper: | linksuperlib.u
+linksuper: export IPATH = $(abspath local/linkcwd.d)
+linksuper: export LPATH = $(abspath $(DATA))
 
 # The view comes in a file translated before the one that includes A.
 viewinc: UFLAGS += -o viewinc $(DATA)/viewuse.icn

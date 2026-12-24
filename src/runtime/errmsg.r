@@ -294,6 +294,29 @@ int gz_getline(dptr fdp, dptr d)
 }
 #endif                                  /* HAVE_LIBZ */
 
+/*
+ * use_error - use up one of the errors that &error still converts, if any.
+ *  The threads of a program share the count: each error takes one, and the
+ *  last one is taken once.
+ */
+static int use_error(void)
+{
+#if defined(Concurrent) && defined(HAVE_ATOMIC_BUILTINS)
+   word n = __atomic_load_n(&IntVal(kywd_err), __ATOMIC_RELAXED);
+
+   while (n != 0)
+      if (__atomic_compare_exchange_n(&IntVal(kywd_err), &n, n - 1, 0,
+                                      __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+         return 1;
+   return 0;
+#else                                   /* Concurrent && HAVE_ATOMIC_BUILTINS */
+   if (IntVal(kywd_err) == 0)
+      return 0;
+   IntVal(kywd_err)--;
+   return 1;
+#endif                                  /* Concurrent && HAVE_ATOMIC_BUILTINS */
+}
+
 #if COMPILER
 static void err_report(int n, dptr v, char *opname, int opkind,
                        int nargs, dptr args);
@@ -330,6 +353,7 @@ void err_msg(int n, dptr v)
 {
    register struct errtab *p;
    char *lfile = NULL;
+   int converts;                        /* &error turns it into failure */
    FILE *logfptr = NULL;
    int valtext = 0;
 #ifdef UniconLibrary
@@ -345,40 +369,6 @@ void err_msg(int n, dptr v)
    int saveerrno = errno;
 #endif                                  /* Messaging */
    CURTSTATE_AND_CE();
-
-#ifndef UniconLibrary
-   /*
-    * The library returns errors to the caller; no loaded program's
-    * parent waits on this, and host threads would race on it.
-    */
-   if (rt_status == RTSTATUS_NORMAL)
-      rt_status = RTSTATUS_RUNERROR;
-#endif                                  /* UniconLibrary */
-
-#ifdef Concurrent
-   /*
-    * Force all of the threads to stop before proceeding with the runtime
-    * error, unless it is converted to failure, or goes back to a host
-    * that called the library without a report: the program goes on.
-    */
-#if !ConcurrentCOMPILER
-   if (is:null(curpstate->eventmask))
-#endif                                  /* ConcurrentCOMPILER */
-      if ((
-#ifdef UniconLibrary
-           noconv ||
-#endif                                  /* UniconLibrary */
-           IntVal(kywd_err) == 0 || !err_conv)
-#ifdef UniconLibrary
-          && !embed_quiet()
-#endif                                  /* UniconLibrary */
-         ) {
-         SUSPEND_THREADS();
-#ifdef UniconLibrary
-         stopped = 1;
-#endif                                  /* UniconLibrary */
-         }
-#endif                                  /* Concurrent */
 
    /*
     * A negative error number with a string offending value says that
@@ -430,43 +420,68 @@ void err_msg(int n, dptr v)
 
    EVVal((word)k_errornumber,E_Error);
 
-   if (pfp != NULL) {
-      if (
+   converts = err_conv &&
 #ifdef UniconLibrary
-          noconv ||
+              /*
+               * &error converts an error in a host's call of a built-in
+               * or an operator, with no procedure frame, too.
+               */
+              !noconv && (pfp != NULL || embed_in_call()) &&
+#else                                   /* UniconLibrary */
+              pfp != NULL &&
 #endif                                  /* UniconLibrary */
-          IntVal(kywd_err) == 0 || !err_conv) {
-#ifdef UniconLibrary
-         embed_error(logfptr, stopped); /* may return to the host */
-#endif                                  /* UniconLibrary */
-         fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
-#if COMPILER
-         if (line_info)
-            fprintf(stderr, "File %s; Line %d\n", file_name, line_num);
-#else                                   /* COMPILER */
-         fprintf(stderr, "File %s; Line %ld\n", findfile(ipc.opnd),
-            (long)findline(ipc.opnd));
-#endif                                  /* COMPILER */
-         }
-      else {
-         IntVal(kywd_err)--;
-         if (logfptr != NULL)
-            fclose(logfptr);
-         return;
-         }
-      }
-#ifdef UniconLibrary
+              use_error();
+
+#ifdef Concurrent
    /*
-    * A host's call of a built-in or an operator, with no procedure
-    * frame: &error converts the error to failure there too.
+    * Force all of the threads to stop before proceeding with the runtime
+    * error, unless it is converted to failure, or goes back to a host
+    * that called the library without a report: the program goes on.
     */
-   else if (!noconv && IntVal(kywd_err) != 0 && err_conv &&
-            embed_in_call()) {
-      IntVal(kywd_err)--;
+#if !ConcurrentCOMPILER
+   if (is:null(curpstate->eventmask))
+#endif                                  /* ConcurrentCOMPILER */
+      if (!converts
+#ifdef UniconLibrary
+          && !embed_quiet()
+#endif                                  /* UniconLibrary */
+         ) {
+         SUSPEND_THREADS();
+#ifdef UniconLibrary
+         stopped = 1;
+#endif                                  /* UniconLibrary */
+         }
+#endif                                  /* Concurrent */
+
+   if (converts) {
       if (logfptr != NULL)
          fclose(logfptr);
       return;
       }
+
+#ifndef UniconLibrary
+   /*
+    * The library returns errors to the caller; no loaded program's
+    * parent waits on this, and host threads would race on it.
+    */
+   if (rt_status == RTSTATUS_NORMAL)
+      rt_status = RTSTATUS_RUNERROR;
+#endif                                  /* UniconLibrary */
+
+   if (pfp != NULL) {
+#ifdef UniconLibrary
+      embed_error(logfptr, stopped); /* may return to the host */
+#endif                                  /* UniconLibrary */
+      fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
+#if COMPILER
+      if (line_info)
+         fprintf(stderr, "File %s; Line %d\n", file_name, line_num);
+#else                                   /* COMPILER */
+      fprintf(stderr, "File %s; Line %ld\n", findfile(ipc.opnd),
+         (long)findline(ipc.opnd));
+#endif                                  /* COMPILER */
+      }
+#ifdef UniconLibrary
    else if (embed_error(logfptr, stopped))  /* a host's call, not startup */
       fprintf(stderr, "\nRun-time error %d\n", k_errornumber);
 #endif                                  /* UniconLibrary */

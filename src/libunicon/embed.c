@@ -351,7 +351,8 @@ static struct threadstate *embed_attach(struct embed_thread *et)
    INC_NARTHREADS_CONTROLLED;
    ts = calloc(1, sizeof(struct threadstate));
    ce = calloc(1, sizeof(struct b_coexpr) + (msize)mstksize);
-   if (ts == NULL || ce == NULL) {
+   if (ts == NULL || ce == NULL ||
+       (ce->es_actstk = calloc(1, sizeof(struct astkblk))) == NULL) {
       free(ts);
       free(ce);
       DEC_NARTHREADS;
@@ -361,6 +362,7 @@ static struct threadstate *embed_attach(struct embed_thread *et)
    TSTATE_SET(ts);
    init_threadstate(ts);
    ts->c = ce;
+   ts->Threadblk = ce;                  /* its co-expressions can activate it */
 #ifdef MultiProgram
    ts->pstate = curpstate;
 #endif                                  /* MultiProgram */
@@ -374,7 +376,6 @@ static struct threadstate *embed_attach(struct embed_thread *et)
    ce_noqueues(ce);
    ce->program = curpstate;
    ce->es_tend = NULL;
-   ce->es_actstk = NULL;
    ce->thread = pthread_self();
    ce->alive = 1;
    ce->have_thread = 1;
@@ -877,11 +878,6 @@ UNICON_API int unicon_init(const unicon_options *opts)
          rt_status = RTSTATUS_NORMAL;
          init_threads();
          global_curtstate = &roottstate;
-#if HAVE_LIBSSL
-#ifdef OPENSSL_INIT_NO_ATEXIT
-         OPENSSL_init_crypto(OPENSSL_INIT_NO_ATEXIT, NULL);
-#endif
-#endif                                  /* HAVE_LIBSSL */
          set_lib_state(LibReady);
          }
       }
@@ -999,7 +995,7 @@ UNICON_API unicon_program unicon_load(const char *path)
  */
 UNICON_API unicon_program unicon_load_memory(const void *icode, size_t size)
    {
-   char name[64];
+   char name[MaxPath];
    unicon_program p;
    struct embed_thread *et;
    FILE *f;
@@ -1022,7 +1018,7 @@ UNICON_API unicon_program unicon_load_memory(const void *icode, size_t size)
       return NULL;
       }
    pthread_mutex_unlock(&lib_mutex);
-   if (tmp == NULL || strlen(tmp) > sizeof(name) - 20)
+   if (tmp == NULL || *tmp == '\0' || strlen(tmp) > sizeof(name) - 20)
       tmp = "/tmp";
    snprintf(name, sizeof(name), "%s/uniconXXXXXX", tmp);
    if ((fd = mkstemp(name)) < 0) {

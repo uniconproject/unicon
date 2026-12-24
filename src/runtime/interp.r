@@ -583,6 +583,121 @@ if ((signal = ((int (*)(dptr))*(optab[lastop]))(rargp), ripc = IPC_MEM, signal) 
 
 
 /*
+ * x.y, for a record x of the current program whose type was declared:
+ *  the field as a variable, or the method y of an object, without calling
+ *  Ofield().  A method that is not invoked (method_only) is the result
+ *  alone; one that is gets the object above it as its self, as Ofield()
+ *  plants it.  Everything else is left to Ofield(): the records of other
+ *  programs, types made while the program runs, fields that x does not
+ *  have, and the methods of a superclass.
+ */
+#begdef FastField(method_only)
+#if !e_ocall
+#ifdef MultiProgram
+            if (curpstate->eventmask.dword == D_Null)
+#endif                                  /* MultiProgram */
+            {
+            dptr ap = (dptr)(rsp - 1) - 1;
+            struct descrip lx;
+            AlignIpc();
+            lx = ap[1];
+            if (Var(lx) && !(lx.dword & F_Typecode)) {
+               if (Offset(lx) == 0)
+                  lx = *VarLoc(lx);
+               else if (BlkType(BlkLoc(lx)) == T_Record ||
+                        BlkType(BlkLoc(lx)) == T_Lelem)
+                  lx = *(dptr)((word *)VarLoc(lx) + Offset(lx));
+               }
+            if (lx.dword == D_Record) {
+               struct b_record *rp = BlkD(lx, Record);
+               word i = fieldindex(rp->recdesc, *ripc.opnd);
+               if (i >= 0) {
+                  VarLoc(ap[0]) = (dptr)rp;
+                  ap[0].dword = D_Var + ((word *)&rp->fields[i] - (word *)rp);
+                  ripc.opnd++;
+                  rsp = (word *)ap + 1;
+                  break;
+                  }
+               if (i == -1 && rp->recdesc->Proc.ndynam == -3) {
+                  struct descrip mv;
+                  mv = rp->fields[MethodVector(rp->recdesc)];
+                  if (is:record(mv) &&
+                      (i = fieldindex(BlkD(mv, Record)->recdesc,
+                                      *ripc.opnd)) >= 0 &&
+                      is:proc(BlkD(mv, Record)->fields[i])) {
+                     ap[0] = BlkD(mv, Record)->fields[i];
+                     ripc.opnd++;
+                     if (method_only)
+                        rsp = (word *)ap + 1;
+                     else {
+                        ap[0].dword |= F_Method;
+                        /* the object itself, if x is its superclass's view */
+                        if (strcmp(StrLoc(rp->recdesc->Proc.lnames[0]),
+                                   "__s") == 0)
+                           ap[1] = rp->fields[0];
+                        else
+                           ap[1] = lx;
+                        }
+                     break;
+                     }
+                  }
+               }
+            }
+#endif                                  /* !e_ocall */
+#enddef
+
+/*
+ * Where a class instance has its method vector: in fields[1], or as its
+ *  procedure block says.
+ */
+#ifdef NativeObjects
+#define MethodVector(rd) ((rd)->Proc.nparam)
+#else                                   /* NativeObjects */
+#define MethodVector(rd) 1
+#endif                                  /* NativeObjects */
+
+/*
+ * fieldindex(rd, n) - which field of the records of constructor rd has field
+ *  number n: from 0, or -1 if they have none of that name, or -2 if the
+ *  field table of the current program does not say.
+ */
+static word fieldindex(union block *rd, word n)
+   {
+   word r = rd->Proc.recnum - 1, i;
+#ifndef MultiProgram
+   extern int *ftabp;
+   #ifdef FieldTableCompression
+      extern int *fo;
+      extern unsigned char *focp;
+      extern unsigned short *fosp;
+      extern char *bm;
+   #endif                               /* FieldTableCompression */
+   extern word *records;
+#endif                                  /* MultiProgram */
+
+   if (n < 0 || r < 0)
+      return -2;
+#ifdef MultiProgram
+   if (!InRange(records, rd, ftabp))
+      return -2;                        /* of another program, or built in */
+#endif                                  /* MultiProgram */
+#ifdef FieldTableCompression
+   /* the bitmap has a bit for each record type that has the field */
+   if (!(bm[n * ((*records + 7) >> 3) + (r >> 3)] & (0200 >> (r & 7))))
+      return -1;
+   i = (foffwidth == 1) ? focp[n] : (foffwidth == 2) ? (fosp[n] & 65535) : fo[n];
+   i += r;
+   i = (ftabwidth == 1) ? ftabcp[i] :
+       (ftabwidth == 2) ? (ftabsp[i] & 65535) : ftabp[i];
+   if (ftabwidth == 1 && i == 255)
+      return -2;
+#else                                   /* FieldTableCompression */
+   i = ftabp[n * *records + r];
+#endif                                  /* FieldTableCompression */
+   return i;
+   }
+
+/*
  * Call_Gen - Call a generator. A C routine associated with the
  *  current opcode is called. When it terminates, control is
  *  passed to C_rtn_term to deal with the termination condition appropriately.
@@ -3137,6 +3252,7 @@ Pfail_uw:
             break;
 
          case Op_Field:         /* e1.e2 */
+            FastField(0)
             PushVal(D_Integer);
             PushVal(GetWord);
             Setup_Arg(2);
@@ -3149,6 +3265,7 @@ EntInterp_sp;
             goto C_rtn_term;
 
          case Op_Vfield:        /* e1.e2 not invoked */
+            FastField(1)
             PushVal(D_Integer);
             PushVal(GetWord);
             Setup_Arg(2);

@@ -1,6 +1,6 @@
 srcdir ?= .
 #
-# libunicon: the run-time system as a shared library, called from C
+# libunicon: the run-time system as a library, called from C
 # programs and from Python.  Configure with --enable-libunicon to build
 # it; without it the suite is skipped.
 #
@@ -20,7 +20,7 @@ SANLIB := $(if $(findstring -fsanitize=thread,$(LINKFLAGS)),libtsan.so,$(if $(fi
 export PYPRELOAD := $(if $(SANLIB),$(shell $(CC) -print-file-name=$(SANLIB)))
 
 ifneq ($(wildcard $(LIBUNICON)),)
-TARGETS=basic report unicode hthreads uthreads robust python shared fromunicon fromthreads
+TARGETS=basic report unicode hthreads uthreads robust run python shared fromunicon fromthreads
 ifeq ($(shell command -v python3),)
 SKIP+=python
 endif
@@ -54,9 +54,10 @@ unicode: host_unicode
 hthreads: host_hthreads
 uthreads: host_uthreads
 robust: host_robust libnested.so
+run: host_run runprog
 shared: host_shared
 fromunicon fromthreads: libexported.so
-python shared fromunicon: libconv.so
+python shared fromunicon run: libconv.so
 
 # shared runs the translator; UCI is relative to this directory
 export EMBED_UC := $(UCI)
@@ -65,6 +66,9 @@ export EMBED_UC := $(UCI)
 # themselves are compiled.
 embedlib: $(srcdir)/embedlib.icn
 	@$(UCI) -s -N -o embedlib $(srcdir)/embedlib.icn
+
+runprog: $(srcdir)/run.icn
+	@$(UCI) -s -N -o runprog $(srcdir)/run.icn
 
 libexported.so: $(srcdir)/exported.icn
 	@$(UCI) -s -N -shared -o libexported.so $(srcdir)/exported.icn
@@ -93,8 +97,14 @@ host_%: $(srcdir)/host_%.c
 	@$(CC) $(LINKFLAGS) -I$(INCDIR) -o $@ $< -L$(LIBDIR) -lunicon -lpthread \
 	   -Wl,-rpath,$(LIBDIR)
 
+# host_run is linked with the static library, and with what
+# libunicon.libs names after it.
+host_run: $(srcdir)/host_run.c $(LIBDIR)/libunicon.a
+	@$(CC) $(LINKFLAGS) -I$(INCDIR) -o $@ $< $(LIBDIR)/libunicon.a \
+	   $(shell cat $(LIBDIR)/libunicon.libs 2>/dev/null)
+
 clean Clean distclean: cleanhosts
 cleanhosts:
-	-@rm -f $(addprefix host_,basic report unicode hthreads uthreads robust shared)
-	-@rm -f embedlib libexported.so exported.h libother.so other.h
+	-@rm -f $(addprefix host_,basic report unicode hthreads uthreads robust run shared)
+	-@rm -f embedlib runprog libexported.so exported.h libother.so other.h
 	-@rm -f libconv.so libnested.so

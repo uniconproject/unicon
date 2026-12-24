@@ -4601,6 +4601,11 @@ char child_window_stuff(wbp w, wbp wp, int child_window)
 
 char my_wmap(wbp w)
    {
+   wsp ws = w->window;
+
+   /* the size of a window that is opened without one */
+   if (ws->width == 0) ws->width = FWIDTH(w) * 80;
+   if (ws->height == 0) ws->height = FHEIGHT(w) * 12;
    return wmap(w) == Succeeded;
    }
 

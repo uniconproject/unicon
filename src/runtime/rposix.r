@@ -1006,6 +1006,53 @@ struct addrinfo **saddrs;
 static int saddrs_n;
 
 /*
+ * connect() on a blocking socket.  When a signal breaks into it, the
+ * connection is still being made and a second connect() would fail:
+ * wait for the end of the first.  Most systems restart connect() after
+ * a handler set with SA_RESTART; Haiku returns EINTR.  Messaging files
+ * use this too.  The caller counts itself out.
+ */
+int sock_connect_blocking(int s, struct sockaddr *sa, int len)
+{
+   int rc = connect(s, sa, len);
+
+#if !NT
+   if (rc < 0 && errno == EINTR) {
+      struct sockaddr_storage peer;
+      struct pollfd pfd;
+      unsigned int n;
+      int err;
+
+      for (;;) {
+         pfd.fd = s;
+         pfd.events = POLLOUT;
+         pfd.revents = 0;
+         if (poll(&pfd, 1, -1) < 0) {
+            if (errno == EINTR)
+               continue;
+            return -1;
+            }
+         n = sizeof(err);
+         if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &n) < 0)
+            return -1;
+         if (err != 0) {
+            errno = err;
+            return -1;
+            }
+         /* Only a peer proves the connection; see sock_connect_sa(). */
+         n = sizeof(peer);
+         if (getpeername(s, (struct sockaddr *)&peer, &n) == 0)
+            return 0;
+         if (errno != ENOTCONN)
+            return -1;
+         usleep(1000);
+         }
+      }
+#endif                                  /* !NT */
+   return rc;
+}
+
+/*
  * UDP open() stores the destination in saddrs[] and does not connect(2).
  * DTLS needs a connected datagram socket; connect using that saved peer.
  */
@@ -3331,7 +3378,10 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
    {
    int connect_errno;
    DEC_NARTHREADS;
-   rc = connect(s, sa, len);
+   if (timeout > 0)
+      rc = connect(s, sa, len);
+   else
+      rc = sock_connect_blocking(s, sa, len);
    connect_errno = errno;
    INC_NARTHREADS_CONTROLLED;
    errno = connect_errno;
@@ -3347,7 +3397,7 @@ static int sock_connect_sa(int s, struct sockaddr *sa, int len, int timeout)
       }
       errno = connect_err;
 
-      if (rc < 0 && errno == EINPROGRESS) {
+      if (rc < 0 && (errno == EINPROGRESS || errno == EINTR)) {
          /* The connect is in progress, so select() must be used to wait. */
          fd_set ws, es;
          struct timeval tv;
@@ -3526,6 +3576,23 @@ static void sock_note_wsa(void)
 }
 #endif                                  /* NT */
 
+/*
+ * An address with no host, ":port", names this host.  getaddrinfo() gives
+ * the wildcard address for it, which a listener needs.  Not every system
+ * lets a client connect to that (MS Windows and FreeBSD 15 do not), so make
+ * it the loopback address.
+ */
+static void sock_loopback(struct addrinfo *res)
+{
+   for (; res; res = res->ai_next) {
+      if (res->ai_family == AF_INET)
+         ((struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr =
+            htonl(INADDR_LOOPBACK);
+      else if (res->ai_family == AF_INET6)
+         ((struct sockaddr_in6 *)res->ai_addr)->sin6_addr = in6addr_loopback;
+      }
+}
+
 int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
                  dptr attr, int nattr)
 {
@@ -3589,6 +3656,9 @@ int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
 
       if (!res0)
         return 0;
+
+      if (p == fname && sock_type != SOCK_T_RAW)
+         sock_loopback(res0);
 
       /*
        * TCP: try every address.  getaddrinfo() often lists ::1 ahead of
@@ -4785,9 +4855,148 @@ peek_again:
    return 1;
 }
 
-int sock_write(int f, char *msg, int n)
+/*
+ * A write to a peer that does not read can wait forever.  A collection
+ *  waits for every thread that is counted in, so such a write runs counted
+ *  out, and from a copy of the bytes, which a collection may move.
+ *
+ * write_copy() - copy n bytes at s to buf, which has WriteCopySize bytes,
+ *  or to memory of their own.  Returns NULL when no other thread can ask
+ *  for a collection, or without memory: then s is written counted in.
+ */
+char *write_copy(char *buf, char *s, word n)
 {
-   int rv, s_type;
+#ifdef Concurrent
+   char *p = buf;
+
+   if (!is_concurrent)
+      return NULL;
+   if (n > WriteCopySize && (p = malloc((msize)n)) == NULL)
+      return NULL;
+   memcpy(p, s, n);
+   return p;
+#else                                   /* Concurrent */
+   return NULL;
+#endif                                  /* Concurrent */
+}
+
+/*
+ * write_hold() - write_copy(), and count the thread out if there is a copy.
+ */
+char *write_hold(char *buf, char *s, word n)
+{
+   char *p = write_copy(buf, s, n);
+
+   if (p != NULL)
+      DEC_NARTHREADS;
+   return p;
+}
+
+/*
+ * write_release() - end what write_hold() began, if it gave a copy p.
+ *  The error of the write is kept.
+ */
+void write_release(char *buf, char *p)
+{
+   int err = errno;
+#if NT
+   int wsa = WSAGetLastError();
+#endif                                  /* NT */
+
+   if (p == NULL)
+      return;
+   INC_NARTHREADS_CONTROLLED;
+   if (p != buf)
+      free(p);
+#if NT
+   WSASetLastError(wsa);
+#endif                                  /* NT */
+   errno = err;
+}
+
+#if HAVE_LIBSSL
+/*
+ * ssl_write() - ossl_write() of a string in the heap.  OpenSSL takes an
+ *  int for the size, so a longer string goes in pieces.
+ */
+int ssl_write(SSL *ssl, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   int rc;
+
+   if ((p = write_hold(buf, s, n)) != NULL)
+      s = p;
+   do {
+      rc = ossl_write(ssl, s, n > MaxSend ? MaxSend : (int)n);
+      if (rc > 0) {
+         s += rc;
+         n -= rc;
+         }
+      } while (rc > 0 && n > 0);
+   write_release(buf, p);
+   return rc;
+}
+#endif                                  /* HAVE_LIBSSL */
+
+/*
+ * pipe_write() - longwrite() of a string in the heap to the command
+ *  of a pipe.
+ */
+int pipe_write(FILE *fp, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   int rc;
+
+   if (n == 0)
+      return 0;
+   p = write_hold(buf, s, n);
+   rc = longwrite(p ? p : s, n, fp) < 0 ? -1 : 0;
+   write_release(buf, p);
+   return rc;
+}
+
+/*
+ * file_flush() - fflush(), which waits for the command of a pipe.
+ */
+int file_flush(FILE *fp, word status)
+{
+   int rc, err;
+
+   if (!(status & Fs_Pipe))
+      return fflush(fp);
+   DEC_NARTHREADS;
+   rc = fflush(fp);
+   err = errno;
+   INC_NARTHREADS_CONTROLLED;
+   errno = err;
+   return rc;
+}
+
+/*
+ * fd_write() - write() of a string in the heap.
+ */
+word fd_write(int fd, char *s, word n)
+{
+   char buf[WriteCopySize], *p;
+   word rc;
+
+   p = write_hold(buf, s, n);
+   do {
+      rc = write(fd, p ? p : s, n);
+      } while (rc < 0 && errno == EINTR);       /* a signal came first */
+   write_release(buf, p);
+   return rc;
+}
+
+/*
+ * sock_write() - send n bytes, in pieces of at most MaxSend: Windows takes
+ *  an int for the size, and macOS refuses more than INT_MAX bytes.
+ */
+word sock_write(int f, char *msg, word n)
+{
+   word rv;
+   int s_type;
+   char buf[WriteCopySize], *p = NULL;
    unsigned int len;
    SOCKET fd = ((SOCKET)f); /* used to wrap f inside an fdup, but no more */
 
@@ -4804,14 +5013,37 @@ int sock_write(int f, char *msg, int n)
          errno = EDESTADDRREQ;
          return -1;
          }
+      if (n > MaxSend) {
+#if NT
+         WSASetLastError(WSAEMSGSIZE);
+#endif                                  /* NT */
+         errno = EMSGSIZE;
+         return -1;
+         }
+#if defined(Concurrent) && !NT
+#host #ifndef __APPLE__                 /* see below */
+      if (is_concurrent) {
+         /* only a full socket needs the copy */
+         do {
+            rv = sendto(fd, msg, (int)n, MSG_DONTWAIT,
+                        saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
+            } while (rv < 0 && errno == EINTR);
+         if (rv >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+            return rv;
+         }
+#host #endif
+#endif                                  /* Concurrent && !NT */
+      if ((p = write_hold(buf, msg, n)) != NULL)
+         msg = p;
       do {
-         rv = sendto(fd, msg, n, 0,
+         rv = sendto(fd, msg, (int)n, 0,
                      saddrs[fd]->ai_addr, saddrs[fd]->ai_addrlen);
 #if NT
          } while (0);
 #else                                   /* NT */
          } while (rv < 0 && errno == EINTR);
 #endif                                  /* NT */
+      write_release(buf, p);
    }
    else {
       /*
@@ -4819,20 +5051,51 @@ int sock_write(int f, char *msg, int n)
        * it sent so far, or -1 with EINTR if it sent nothing: send the
        * rest.  A non-blocking socket that is full returns what went.
        */
-      int sent = 0;
+      word sent = 0, held = 0;          /* held: sent before the copy */
+      int piece;
+#if defined(Concurrent) && !NT
+      /*
+       * macOS heeds MSG_DONTWAIT only in reads: a send() with it waits,
+       * so there every write is held.
+       */
+#host #ifndef __APPLE__
+      if (is_concurrent && n > 0) {
+         /* only what a full socket does not take needs the copy */
+         while (sent < n) {
+            piece = n - sent > MaxSend ? MaxSend : (int)(n - sent);
+            rv = send(fd, msg + sent, piece, MSG_DONTWAIT);
+            if (rv >= 0)
+               sent += rv;
+            else if (errno == EAGAIN || errno == EWOULDBLOCK)
+               break;
+            else if (errno != EINTR)
+               return -1;
+            }
+         if (sent == n)
+            return sent;
+         }
+#host #endif
+#endif                                  /* Concurrent && !NT */
+      if ((p = write_hold(buf, msg + sent, n - sent)) != NULL) {
+         msg = p;
+         held = sent;
+         }
       do {
-         rv = send(fd, msg + sent, n - sent, 0);
+         piece = n - sent > MaxSend ? MaxSend : (int)(n - sent);
+         rv = send(fd, msg + (sent - held), piece, 0);
          if (rv < 0) {
 #if !NT
             if (errno == EINTR)
                continue;
             if (sent > 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-               return sent;
+               break;
 #endif                                  /* !NT */
-            return -1;
+            sent = -1;
+            break;
             }
          sent += rv;
          } while (sent < n);
+      write_release(buf, p);
       rv = sent;
    }
    return rv;
@@ -6690,9 +6953,10 @@ void ssh_close_file(struct SSHfile *sshf)
  * ssh_file_write() - write all n bytes to an SSH channel or SFTP file.
  * Retries short writes.  Returns n on success, or -1 with &errortext set.
  */
-int ssh_file_write(struct SSHfile *sshf, char *s, word n)
+word ssh_file_write(struct SSHfile *sshf, char *s, word n)
 {
    word total = 0, chunk;
+   char buf[WriteCopySize], *p;
    int rc;
 
    if (sshf == NULL || sshf->closed) {
@@ -6707,7 +6971,8 @@ int ssh_file_write(struct SSHfile *sshf, char *s, word n)
          set_ssh_errortext(sshf->sess, 1335);
          return -1;
          }
-      DEC_NARTHREADS;
+      if ((p = write_hold(buf, s, n)) != NULL)
+         s = p;
       while (total < n) {
          /*
           * Servers drop SFTP packets past their own limit (256 KB for
@@ -6719,43 +6984,47 @@ int ssh_file_write(struct SSHfile *sshf, char *s, word n)
             chunk = SSH_SFTP_MAX;
          rc = sftp_write(sshf->sfile, s + total, (size_t)chunk);
          if (rc < 0) {
-            INC_NARTHREADS_CONTROLLED;
+            write_release(buf, p);
             set_ssh_errortext(sshf->sess, 1335);
             return -1;
             }
          if (rc == 0) {
-            INC_NARTHREADS_CONTROLLED;
+            write_release(buf, p);
             set_ssh_errortext(sshf->sess, 1335);
             return -1;
             }
          total += rc;
          }
-      INC_NARTHREADS_CONTROLLED;
+      write_release(buf, p);
       sshf->byteswritten += n;
-      return (int)n;
+      return n;
       }
    if (sshf->chan == NULL) {
       set_errortext(1334);
       return -1;
       }
-   DEC_NARTHREADS;
+   if ((p = write_hold(buf, s, n)) != NULL)
+      s = p;
    while (total < n) {
-      rc = ssh_channel_write(sshf->chan, s + total, (uint32_t)(n - total));
+      chunk = n - total;
+      if (chunk > MaxSend)
+         chunk = MaxSend;
+      rc = ssh_channel_write(sshf->chan, s + total, (uint32_t)chunk);
       if (rc == SSH_ERROR) {
-         INC_NARTHREADS_CONTROLLED;
+         write_release(buf, p);
          set_ssh_errortext(sshf->sess, 1334);
          return -1;
          }
       if (rc == 0) {
-         INC_NARTHREADS_CONTROLLED;
+         write_release(buf, p);
          set_ssh_errortext(sshf->sess, 1334);
          return -1;
          }
       total += rc;
       }
-   INC_NARTHREADS_CONTROLLED;
+   write_release(buf, p);
    sshf->byteswritten += n;
-   return (int)n;
+   return n;
 }
 
 /*
@@ -8054,6 +8323,18 @@ void run_pending_traps(void)
       }
 }
 
+/*
+ * Has a trapped signal come whose handler has not run yet?
+ */
+int trap_is_pending(void)
+{
+#ifdef MultiProgram
+   return (ATOMIC_LOAD(curpstate->attention) & ATTN_TRAP) != 0;
+#else                                   /* MultiProgram */
+   return ATOMIC_LOAD(traps_attention) != 0;
+#endif                                  /* MultiProgram */
+}
+
 #ifdef UniconLibrary
 /*
  * trap_abandon - the trap() handler of sig, which run_pending_traps()
@@ -8511,7 +8792,8 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
             FD_ZERO(&readset);
             FD_SET(fd, &readset);
             tv.tv_sec = tv.tv_usec = 0;
-            if ((srv = select(fd+1, &readset, NULL, NULL, &tv)) == 0) {
+            srv = select(fd+1, &readset, NULL, NULL, &tv);
+            if (srv == 0 || (srv == -1 && errno == EINTR)) {
                /* Nothing more is available */
                break;
                }
@@ -8561,6 +8843,8 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
                FD_SET(fd, &readset);
                tv.tv_sec = tv.tv_usec = 0;
                srv = select(fd+1, &readset, NULL, NULL, &tv);
+               if (srv < 0 && errno == EINTR)
+                  srv = 0;
                }
             if (srv < 0) {
                int err = errno;
@@ -8724,6 +9008,103 @@ chunk_done:
    }
    return d;
 }
+
+#if !NT
+/*
+ * Return a copy of a command for /bin/sh, which reads the redirections in
+ * it.  Not every sh has csh's and bash's >&file and &>file for the output
+ * and the errors together: write them as >file 2>&1.  >&N and >&- are any
+ * shell's.  Only the text of a command changes: not what is quoted, a
+ * comment, the value in ${..} or what follows a << for a here document.
+ * The caller frees the copy.
+ */
+char *sh_command(char *s)
+{
+   static char delim[] = " \t\n;&|<>()";
+   char *cmd, *d, *nest, *t;
+   int depth = 0;       /* nest[depth]: 0 command, or the closing " ) ` } */
+   char *file;          /* file[depth]: 2>&1 follows the file name there */
+   int word = 0;        /* 0 between words, 1 in digits alone, 2 in a word */
+
+   /* the longest change is from &>f to >f 2>&1 */
+   if ((cmd = d = malloc(5 * strlen(s) + 3)) == NULL) return NULL;
+   nest = cmd + 3 * strlen(s) + 1;
+   file = nest + strlen(s) + 1;
+   nest[0] = file[0] = '\0';
+
+   while (*s != '\0') {
+      int c = nest[depth], command = (c == '\0' || c == ')' || c == '`');
+
+      if (file[depth] && command && (strchr(delim, *s) || *s == c)) {
+         strcpy(d, " 2>&1");
+         d += 5;
+         file[depth] = 0;
+         }
+      if (*s == '\\' && s[1] != '\0') {
+         *d++ = *s++;
+         word = 2;
+         }
+      else if (c != '\0' && *s == c)
+         depth--;
+      else if (*s == '"' || *s == '`') {
+         nest[++depth] = *s;
+         file[depth] = 0;
+         }
+      else if (*s == '$' && (s[1] == '{' || s[1] == '(')) {
+         *d++ = *s++;
+         nest[++depth] = (*s == '{') ? '}' : ')';
+         file[depth] = 0;
+         }
+      else if (!command)
+         ;
+      else if (*s == '(') {
+         nest[++depth] = ')';
+         file[depth] = 0;
+         }
+      else if (*s == '\'') {
+         do *d++ = *s++; while (*s != '\0' && *s != '\'');
+         if (*s == '\0') break;
+         }
+      else if (*s == '#' && word == 0) {
+         while (*s != '\0' && *s != '\n') *d++ = *s++;
+         continue;
+         }
+      else if (s[0] == '<' && s[1] == '<') {
+         strcpy(d, s);
+         return cmd;
+         }
+      else if (s[0] == '&' && s[1] == '&')
+         *d++ = *s++;
+      else {
+         /* t: what follows a two-character operator */
+         t = s + 1;
+         if (*t != '\0')
+            while (*++t == ' ' || *t == '\t');
+         if ((s[0] == '&' && s[1] == '>') ||
+             (s[0] == '>' && s[1] == '&' && word != 1 && s[2] != '$' &&
+              *t != '-' && !isdigit((unsigned char)*t))) {
+            s += 2;
+            *d++ = '>';
+            if (*s == '>') *d++ = *s++;
+            while (*s == ' ' || *s == '\t') *d++ = *s++;
+            file[depth] = 1;
+            word = 0;
+            continue;
+            }
+         }
+      if (depth == 0 || command)
+         word = strchr(delim, *s) ? 0 :
+                (word < 2 && isdigit((unsigned char)*s)) ? 1 : 2;
+      *d++ = *s++;
+      }
+   if (file[0]) {
+      strcpy(d, " 2>&1");
+      d += 5;
+      }
+   *d = '\0';
+   return cmd;
+}
+#endif                                  /* !NT */
 
 /*
  * Duplicate the file descriptors for a child process, in support of

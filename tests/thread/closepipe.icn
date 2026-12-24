@@ -1,0 +1,25 @@
+#
+# Closing a pipe waits for the command.  Meanwhile another thread can
+# open and close a pipe of its own, and collect.
+#
+global gate, closed
+
+procedure main()
+   local T, p
+   gate := "closepipe.gate"
+   remove(gate)
+   # the command ends once there is a gate, or after some ten seconds
+   p := open("sh -c 'n=0; while [ ! -f " || gate ||
+             " ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done'", "pw") |
+      stop("pipe: ", &errortext)
+   T := thread { close(p); closed := 1 }
+   delay(300)
+   p := open("cat >/dev/null", "pw") | stop("pipe: ", &errortext)
+   close(p)
+   collect()
+   write("another pipe: ", if \closed then "waited" else "opened and closed")
+   close(open(gate, "w"))
+   wait(T)
+   write("the pipe: closed")
+   remove(gate)
+end

@@ -1,0 +1,180 @@
+#
+# udb as an editor runs it, over the Debug Adapter Protocol: breakpoints
+# in a source file that the program records with a directory are set by
+# the file's whole path, stop the program and are cleared.  Watchpoints
+# on a variable are set or refused.  The program is named by a path that
+# is not whole, and the source of a frame comes as a whole path.  Every
+# request has a response, also one that udb cannot do, and the editor
+# hears of the program's end.
+#
+# UDB is the udb to test, and TEST_SRCDIR the directory of this file.
+#
+
+import json
+
+global sock, seq, udbs, log
+
+procedure main()
+   local udb, port, src, v
+
+   udb := getenv("UDB") | "../../bin/udb"
+   src := table("path", absolute((getenv("TEST_SRCDIR") | ".") || "/data/deep.icn"))
+   udbs := []
+   log := open("local/udb.out", "w") | stop("cannot write local/udb.out")
+   &random := gettimeofday().usec
+   every 1 to 20 do {                   # the port can be in use
+      port := 20000 + ?9000
+      start([udb, "--adapter", port])
+      every 1 to 50 do {
+         if sock := open("127.0.0.1:" || port, "n") then break break
+         delay(100)
+         }
+      }
+   \sock | give_up("cannot reach udb")
+   seq := 0
+
+   request("initialize", table())
+   request("launch", table("program", "local/../deepprog.icn"))
+   await("request", "runInTerminal")
+   send(table("type", "response", "command", "runInTerminal", "success", "__true__",
+              "body", table("shellProcessId", start([udb, "--dapproxy", port + 10]))))
+   await("response", "launch")
+
+   breakpoints(src, 8, 500, 7)
+   breakpoints(src)
+   breakpoints(src, 11, 8)
+   request("configurationDone")
+   stopped()
+   request("stackTrace", table("threadId", 1))
+   every show(!await("response", "stackTrace")["body"]["stackFrames"])
+   answer("scopes", table("frameId", 5))
+   writes("scopes:")
+   every writes(" ", (!answer("scopes", table("frameId", 0))["scopes"])["name"])
+   write()
+   every v := !answer("variables", table("variablesReference", 4))["variables"] do
+      write("variable: ", v["name"], " = ", v["value"])
+   answer("variables", table("variablesReference", 77))
+   write("hover: ", answer("evaluate", table("context", "hover", "frameId", 0,
+                                              "expression", "2 * n"))["result"])
+   write("command: ", image(answer("evaluate", table("context", "repl",
+                                              "expression", "-exec bt"))["result"]))
+   answer("pause")
+   breakpoints(src, 8)
+   watchpoints("n", "", "read", "write")    # the second replaces the first
+   watchpoints("n", "= ", "write")          # no value to compare with
+   watchpoints("n", "")
+   request("continue", table("threadId", 1))
+   stopped()
+   breakpoints(src, 21)                     # more frames than fit a page
+   request("continue", table("threadId", 1))
+   stopped()
+   request("stackTrace", table("threadId", 1))
+   write("frames: ", *await("response", "stackTrace")["body"]["stackFrames"])
+   request("continue", table("threadId", 1))
+   write("exited: ", await("event", "exited")["body"]["exitCode"])
+   write(await("event", "terminated")["event"])
+   answer("stackTrace", table("threadId", 1))
+   request("disconnect")
+   await("response", "disconnect")
+end
+
+# What udb and the program write goes to a file: it comes at any time.
+procedure start(command)
+   local pid
+   pid := system(command, , log, log, "nowait")
+   put(udbs, pid)
+   return pid
+end
+
+procedure give_up(why)
+   every kill(!udbs, 9)
+   stop(why)
+end
+
+procedure breakpoints(src, lines[])
+   local L, b
+   L := []
+   every put(L, table("line", !lines))
+   request("setBreakpoints", table("source", src, "breakpoints", L))
+   writes("breakpoints:")
+   every b := !await("response", "setBreakpoints")["body"]["breakpoints"] do
+      writes(" ", if b["verified"] === "__true__" then b["line"] else "not set")
+   write()
+end
+
+procedure watchpoints(name, condition, kinds[])
+   local L, b
+   L := []
+   every put(L, table("dataId", name, "accessType", !kinds,
+                         "condition", condition))
+   request("setDataBreakpoints", table("breakpoints", L))
+   writes("watchpoints:")
+   every b := !await("response", "setDataBreakpoints")["body"]["breakpoints"] do
+      writes(" ", if b["verified"] === "__true__" then "set" else b["message"])
+   write()
+end
+
+procedure stopped()
+   local e
+   e := await("event", "stopped")
+   write("stopped: ", e["body"]["reason"])
+end
+
+# An editor in another directory opens the source by its path.
+procedure show(frame)
+   local path
+   path := frame["source"]["path"]
+   write("frame: ", frame["name"], " line ", frame["line"], ", ",
+         if not stat(path) then "no source"
+         else if path[1] == "/" & not find("/../", path) then "source found"
+         else "source path is not whole")
+end
+
+# the body of the response to a request, if udb does it
+procedure answer(command, arguments)
+   local r
+   request(command, arguments)
+   r := await("response", command)
+   if r["success"] === "__true__" then return \r["body"] | table()
+   write(command, ": refused")
+end
+
+procedure request(command, arguments)
+   /arguments := table()
+   send(table("type", "request", "command", command, "arguments", arguments))
+end
+
+procedure send(t)
+   local s
+   t["seq"] := seq +:= 1
+   s := tojson(t)
+   writes(sock, "Content-Length: ", *s, "\r\n\r\n", s)
+   return
+end
+
+# the next message of a type and with a name; others are left out
+procedure await(kind, name)
+   local head, n, s, t
+   repeat {
+      head := ""
+      until head[-4:0] == "\r\n\r\n" do head ||:= receive(1)
+      head ? {
+         tab(find(": ") + 2)
+         n := integer(tab(many(&digits)))
+         }
+      s := ""
+      while *s < n do s ||:= receive(n - *s)
+      t := jtous(s) | give_up("not JSON: ", s)
+      if t["type"] == kind & (t["command"] | t["event"]) === name then return t
+      }
+end
+
+procedure receive(n)
+   if *select(sock, 20000) = 0 then give_up("udb does not answer")
+   return reads(sock, n) | give_up("udb closed the connection")
+end
+
+procedure absolute(path)
+   if path ? (any('/')) then return path
+   return chdir() || "/" || path
+end

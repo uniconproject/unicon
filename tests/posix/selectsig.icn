@@ -1,0 +1,64 @@
+#
+# select() and signals.  One without a trap() handler, such as a tick of
+# the profiling timer that Unicon starts, does not end the wait: select()
+# still gives the file that becomes ready, or an empty list when its time
+# is up.  One with a handler makes select() fail, and the handler runs.
+#
+global handled
+
+procedure main()
+   local P, pid, t, L, sig
+
+   # without a profiling timer SIGPROF would end the program
+   if (pid := fork()) = 0 then {
+      kill(getpid(), "SIGPROF")
+      delay(50)
+      exit(0)
+      }
+   sig := if find("exited:0", wait(pid)) then "SIGPROF" else &null
+
+   P := pipe() | stop("pipe() failed: ", &errortext)
+
+   pid := sender(sig, 100, 10)
+   t := now()
+   L := select(P[1], 500) | stop("select() failed: ", &errortext)
+   t := now() - t
+   write("nothing to read: ", *L, if t >= 490 then "" else " too early")
+   wait(pid)
+
+   pid := sender(sig, 50, 10, P[2])
+   L := select(P[1], 20000) | stop("select() failed: ", &errortext)
+   write("ready: ", *L, " ", image(reads(L[1], 1)))
+   wait(pid)
+
+   trap("SIGUSR1", handler)
+   pid := sender("SIGUSR1", 1, 300)
+   if select(P[1], 20000) then write("select() went on")
+   write("handled: ", handled)
+   wait(pid)
+end
+
+# a process that sends a signal n times, ms apart, then writes to f
+procedure sender(sig, n, ms, f)
+   local pid
+   if (pid := fork()) = 0 then {
+      every 1 to n do {
+         delay(ms)
+         kill(getppid(), \sig)
+         }
+      writes(\f, "x")
+      flush(\f)
+      exit(0)
+      }
+   return pid
+end
+
+procedure handler(s)
+   handled := s
+end
+
+procedure now()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end

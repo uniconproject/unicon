@@ -17,14 +17,14 @@ class Adapter(
    showResult,
    udbError,
    tpArgs,
-   bpSuccess,
-   numBreakpoints,
-   breakpointList,
-   wpSuccess,
-   numWatchpoints,
-   watchpointList,
-   numScopes,
-   scopesList
+   lastCommand,         # not null: the last command of its request runs
+   setsPoint,           # not null: the command sets a breakpoint or watchpoint
+   point,               # what it has set
+   pointError,          # why it has set nothing
+   pointList,           # those of the request so far
+   scopesList,          # the scopes of a "scopes" request so far
+   noFrame,             # why it has no scopes
+   answered             # the sequence numbers of requests that have a response
    )
 
    # Process a result from udb in table or list form.
@@ -61,12 +61,19 @@ class Adapter(
          # command: the DAP command name like "initialize", "launch", "runInTerminal"
          #</p>
 
+      # an answer to a question goes on with the command that asked
+      \(cmdQueue[1])["answer"] | endCommand()
+
       repeat {
          if *cmdQueue ~= 0 then {
             cmdElement := pop(cmdQueue)
             #write(ximage(cmdElement))
             currentRequestBody := cmdElement["request"]
             showResult := cmdElement["showResult"]
+            if /cmdElement["answer"] then {
+               setsPoint := cmdElement["sets"]
+               lastCommand := cmdElement["last"]
+            }
             cmd := cmdElement["command"]
             #write("udb command: "||cmd||"\n")
             return cmd
@@ -97,6 +104,9 @@ class Adapter(
             else {
                process_request(msg)
             }
+            # get_request() waits for the client, who may wait for the result
+            # of what it has asked for: run the commands first
+            if *cmdQueue > 0 then break
          }
       }
    end
@@ -173,8 +183,11 @@ class Adapter(
          "disconnect" : { acknowledge(request_seq, request_command); disconnect() }
          "runInTerminal" : { if member(response_body, "shellProcessId") then shellProcessId := response_body["shellProcessId"]}
          "evaluate" : { evaluate(msg, request_seq, request_command, request_arguments) }
-         default: { write("Don't know what to do with: ", request_command) }
+         default: { refuse(msg, "udb does not know the request " || image(request_command)) }
       }
+      # the last command of a request sees to its response
+      if (\cmdQueue[-1])["request"] === msg then cmdQueue[-1]["last"] := 1
+      else delete(answered, request_seq)
    end
 
    # Attempt to read messages from client given a socket and returns each message as a generator.
@@ -199,6 +212,7 @@ class Adapter(
       ]
       responseTable["message"] := \message
       responseTable["body"] := \body
+      insert(answered, request_seq)
 
 $ifdef VERBOSE
       write("udb -> client:\n" || (tojson(responseTable) | ximage(responseTable)))
@@ -322,28 +336,32 @@ $endif
          return
       }
 
-      pth ? {
-         tab(findre("\/[^\/]+$"))
-         move()
-         filename := tab(0)
-      }
+      # The program may record the file with a directory: send as much of
+      # the path as goes into one word of a command.
+      filename := if &features == "MS Windows NT" then map(pth, "\\", "/") else pth
+      if find(" ", filename) then
+         filename ? {
+            while tab(find(" ") + 1)
+            tab(find("/") + 1)
+            filename := tab(0)
+         }
 
       put_cmdQueue("clear break " || filename || " all", msg, 1)
-      numBreakpoints +:= 1
 
       if member(request_arguments, "breakpoints") then {
          every bp := !request_arguments["breakpoints"] do {
-            put_cmdQueue("b " || filename || ":" || bp["line"], msg)
-            numBreakpoints +:= 1
+            put_cmdQueue("b " || filename || " " || bp["line"], msg)
+            cmdQueue[-1]["sets"] := 1
          }
       }
       else if member(request_arguments, "lines") then {
          every line := !request_arguments["lines"] do {
-            put_cmdQueue("b " || filename || ":" || line, msg)
-            numBreakpoints +:= 1
+            put_cmdQueue("b " || filename || " " || line, msg)
+            cmdQueue[-1]["sets"] := 1
          }
       }
       else {
+         pull(cmdQueue)
          res := build_response(request_seq, "__false__", request_command, &null, "SetBreakpoints breakpoints not specified")
          json_handler.send_msg(res)
          return
@@ -355,7 +373,6 @@ $endif
       watchpoints := request_arguments["breakpoints"]
 
       put_cmdQueue("clear watch", msg, 1)
-      numWatchpoints +:= 1
 
       every wp := !watchpoints do {
          case wp["accessType"] of {
@@ -365,9 +382,8 @@ $endif
          condition := \wp["condition"] | ""
          silentCount := "-silent "||\wp["hitCondition"] | ""
          put_cmdQueue(watchType||" "||silentCount||" "||wp["dataId"]||" "||condition, msg)
-         numWatchpoints +:= 1
+         cmdQueue[-1]["sets"] := 1
       }
-
    end
 
    method watchpoint_info(msg, request_seq, request_command, request_arguments)
@@ -403,10 +419,12 @@ $endif
    end
 
    method variables(msg, request_seq, request_command, request_arguments)
-      local reqRef, keyName
+      local reqRef, keyName, struct, structName, vars, k, val, ref, response
       reqRef := request_arguments["variablesReference"]
-      if reqRef < 5 then
-         put_cmdQueue("print -" || "glsp"[request_arguments["variablesReference"]], msg, 1)
+      if 0 < integer(reqRef) < 5 then
+         put_cmdQueue("print -" || "glsp"[reqRef], msg, 1)
+      else if not (struct := currStructuredVars[integer(reqRef)]["value"]) then
+         refuse(msg, "variablesReference " || image(reqRef) || " is not known")
       else {
          # any ref passed by vscode has already been stored in currStructuredVars, so just process what's stored in there
          struct := currStructuredVars[reqRef]["value"]
@@ -414,7 +432,7 @@ $endif
          vars := []
          every k := key(struct) do {
             val := struct[k]
-            if type(val) == ("list" | "table" ) | match("record"|"object", image(struct)) then {
+            if isStructure(val) then {
                if type(k) == "string" then
                   keyName := "\""||k||"\""
                else
@@ -429,8 +447,8 @@ $endif
                ref := 0
             }
             put(vars, [
-               "name": replace("["||image(k)||"]", "\"", "\\\"")
-               "value": replace(image(val), "\"", "\\\"")
+               "name": "["||image(k)||"]"
+               "value": image(val)
                "type": type(val)
                "variablesReference": ref
             ])
@@ -452,6 +470,12 @@ $endif
       varName ||:= request_arguments["name"]
 
       put_cmdQueue("e "||varName||" := "||varVal, msg, 1)
+   end
+
+   # Answers a request that cannot be done.
+   method refuse(msg, why)
+      json_handler.send_msg(
+         build_response(msg.get_seq(), "__false__", msg.get_command(), &null, why))
    end
 
    # Default response for request that only requires an acknowledgement.
@@ -521,7 +545,7 @@ $endif
             "text": udbRes;
             "threadId": 1])
          json_handler.send_msg(event)
-         cmdQueue := []
+         dropCommands()
          # If error happened before execution even started, abort immediately
          if member(outputTable, "state") then {
             if outputTable["state"] = 0 then {
@@ -531,10 +555,9 @@ $endif
          }
       }
       else if outputTable["type"] == "exited" then {
-         event := build_event("exited", [
-            "exitCode",
-            outputTable["exitCode"]])
+         event := build_event("exited", table("exitCode", outputTable["exitCode"]))
          json_handler.send_msg(event)
+         json_handler.send_msg(build_event("terminated"))
       }
       else if outputTable["type"] == "crash" then {
          handle_error(outputTable)
@@ -545,69 +568,97 @@ $endif
             "category": "console";
             "output": "[answered Y; input not from terminal]\n"])
          json_handler.send_msg(event)
-         push_cmdQueue("Y")
+         push_cmdQueue("Y", currentRequestBody)
+         cmdQueue[1]["answer"] := 1
       }
+   end
+
+   #<p>
+   # A "setBreakpoints" or "setDataBreakpoints" request is a command that
+   # clears the points of the file or all watchpoints, and one command for
+   # each point to set.  A command can write several messages, or none.
+   # When it ends, its result goes to pointList, which has the points in
+   # order, set or not; the last command answers the request.
+   #</p>
+   method endCommand()
+      if \setsPoint then
+         put(pointList, \point | ["verified": "__false__"; "message": \pointError | "not set"])
+      if \lastCommand then endRequest(currentRequestBody)
+      setsPoint := lastCommand := point := pointError := &null
+   end
+
+   #<p>
+   # Every request has one response.  The commands of a request have run:
+   # answer it with what they gave, unless a result of theirs has.
+   #</p>
+   method endRequest(msg)
+      local n := msg.get_seq()
+      case msg.get_command() of {
+         "setBreakpoints" | "setDataBreakpoints": answerWithBreakpoints(pointList)
+         "scopes":
+            if /noFrame then
+               json_handler.send_msg(build_response(n, "__true__", "scopes", table("scopes", scopesList)))
+            else refuse(msg, noFrame)
+         default:
+            if not member(answered, n) then
+               if msg.get_command() == "evaluate" then
+                  json_handler.send_msg(build_response(n, "__true__", "evaluate",
+                                                       ["result": ""; "variablesReference": 0]))
+               else refuse(msg, "udb has no result")
+      }
+      pointList := []
+      scopesList := []
+      noFrame := &null
+      delete(answered, n)
+   end
+
+   # A command has failed: those that wait are not run, and the requests
+   # that end with them are answered.
+   method dropCommands()
+      local e
+      every e := !cmdQueue do
+         if \e["last"] then
+            if e["request"] === currentRequestBody then lastCommand := 1
+            else {
+               member(answered, e["request"].get_seq()) | refuse(e["request"], "not run after an error")
+               delete(answered, e["request"].get_seq())
+            }
+      cmdQueue := []
    end
 
    method processBreakpointResult(res)
-      local body
-      if \res["success"] == "__false__" then {
-         response := build_response(currentRequestBody.get_seq(), "__false__", currentRequestBody.get_command())
-         json_handler.send_msg(response)
-         return
-      }
-
-      bpSuccess +:= 1
-      if res["type"] == "setBreakpoint" then {
-         bp := [
+      if res["type"] == "setBreakpoint" & \res["breakpoint"] then
+         point := [
             "id": res["breakpoint"]["id"];
             "line": res["breakpoint"]["line"];
             "verified": "__true__";
-            "source": [
-               "path": filePath||".icn"
-            ]
+            "source": currentRequestBody.get_arguments()["source"]
          ]
-         push(breakpointList, bp)
-      }
-      if bpSuccess == numBreakpoints then {
-         body := table("breakpoints", breakpointList)
-         response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
-         json_handler.send_msg(response)
-
-         bpSuccess := 0
-         breakpointList := []
-      }
+      else
+         pointError := pointMessage(res)
    end
 
    method processWatchpointResult(res)
-      if \res["success"] == "__false__" then {
-         response := build_response(request_seq, "__false__", request_command)
-         json_handler.send_msg(response)
-         return
-      }
+      if res["type"] == "addWatch" & \res["success"] == "__true__" then
+         point := ["id": res["id"]; "verified": "__true__"]
+      else
+         pointError := pointMessage(res)
+   end
 
-      wpSuccess +:= 1
-      if res["type"] == "addWatch" then {
-         wp := [
-            "reason": "new";
-            "breakpoint": [
-               "id": res["id"];
-               "verified": "__true__";
-               "source": [
-                  "path": filePath||".icn"
-               ]
-            ]
-         ]
-         push(watchpointList, wp)
-      }
-      if wpSuccess == numWatchpoints then {
-         body := table("breakpoints", watchpointList)
-         response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
-         json_handler.send_msg(response)
+   # why a point was not set, on one line
+   method pointMessage(res)
+      local s := ""
+      return \res["message"] | {
+         \res["consoleMsg"] ? while tab(upto(~' \n')) do
+            s ||:= " " || tab(upto(' \n') | 0)
+         s[2:0]
+         }
+   end
 
-         wpSuccess := 0
-         watchpointList := []
-      }
+   method answerWithBreakpoints(L)
+      json_handler.send_msg(
+         build_response(currentRequestBody.get_seq(), "__true__",
+                        currentRequestBody.get_command(), table("breakpoints", L)))
    end
 
    method processStackTraceResult(res)
@@ -622,7 +673,6 @@ $endif
 
       if member(res, "type") then {
          if res["type"] == "frame" then {
-            res["name"] := replace(res["name"], "\"", "\\\"")
             put(frames, res)
 
             if *frames = res["levels"] then {
@@ -635,16 +685,14 @@ $endif
    end
 
    method processScopesResult(res)
-      local response
-      if \res["success"] == "__false__" then {
-         response := build_response(request_seq, "__false__", request_command)
-         json_handler.send_msg(response)
+      # a message in place of a result: there is no such frame
+      if \res["success"] == "__false__" | res["type"] == "console" then {
+         /noFrame := pointMessage(res) | "no such frame"
          return
       }
 
       if member(res, "type") then {
          if member(res, "variables") then {
-            numScopes +:= 1
             if res["type"] == "globals" & *res["variables"] > 0 then {
                   put(scopesList, table("name", "Globals", "variablesReference", 1))
             }
@@ -658,25 +706,13 @@ $endif
                   put(scopesList, table("name", "Parameters", "variablesReference", 4))
             }
          }
-         else if res["type"] == "frame" then {
-            if res["success"] == "__true__" then numScopes +:= 1
-         }
       }
-      if numScopes = 5 then {
-         response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), table("scopes", scopesList))
-         json_handler.send_msg(response)
-
-         numScopes := 0
-         scopesList := []
-      }
-
    end
 
    method processVariablesResult(res)
       local response, variables, var
       if \res["success"] == "__false__" then {
-         response := build_response(request_seq, "__false__", request_command)
-         json_handler.send_msg(response)
+         refuse(currentRequestBody, pointMessage(res))
          return
       }
 
@@ -686,7 +722,7 @@ $endif
                variables := res["variables"]
 
                every var := !variables do {
-                  if var["type"] == ("list" | "table" )| match("record"|"object", image(var["value"])) then {
+                  if isStructure(var["value"]) then {
                      put(currStructuredVars, [
                         "value": var["value"]
                         "name": var["name"]
@@ -696,19 +732,24 @@ $endif
                   else {
                      var["variablesReference"] := 0
                   }
-                  var["value"] := replace(image(var["value"]), "\"", "\\\"")
+                  var["value"] := image(var["value"])
                }
             }
+            response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), table("variables", variables))
+            json_handler.send_msg(response)
          }
-         response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), table("variables", variables))
-         json_handler.send_msg(response)
       }
+   end
+
+   # Succeeds if a value has members for a "variables" request to show.
+   method isStructure(val)
+      return type(val) == ("list" | "table") | match("record" | "object", image(val))
    end
 
    method addStructuredVar(val)
       local varName, reqRef
       reqRef := currentRequestBody.get_arguments()["variablesReference"]
-      if type(val) == ("list" | "table" ) | match("record"|"object", image(val)) then {
+      if isStructure(val) then {
          if reqRef >= 5 then
             varName := currStructuredVars[reqRef]["name"]
          else
@@ -736,7 +777,7 @@ $endif
          ref := addStructuredVar(res["result"])
          
          body := [
-            "value": replace(image(res["result"]), "\"", "\\\"")
+            "value": image(res["result"])
             "type": type(res["result"])
             "variablesReference": ref
          ]
@@ -749,7 +790,7 @@ $endif
    method processEvaluateResult(res, noBody)
       local event, body, response, context, ref
 
-      if type(res["result"]) == ("list" | "table" ) | match("record"|"object", image(res["result"])) then {
+      if isStructure(res["result"]) then {
          put(currStructuredVars, [
             "name": ""
             "value": res["result"]
@@ -766,7 +807,7 @@ $endif
             }
             else {
                body := [
-                  "result": replace(image(res["result"]), "\"", "\\\"")
+                  "result": image(res["result"])
                   "type": type(res["result"])
                   "variablesReference": ref
                ]
@@ -776,7 +817,7 @@ $endif
          }
          else {
             body := [
-               "result": replace(res["result"], "\"", "\\\"")
+               "result": res["result"]
                "variablesReference": ref
             ]
             response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
@@ -786,8 +827,8 @@ $endif
       else if res["type"] == "assignVar" then {
          if res["success"] == "__true__" then {
             body := [
-               "result": replace(image(res["result"]), "\"", "\\\"")
-               "type": replace((type(res["result"])), "\"", "\\\"")
+               "result": image(res["result"])
+               "type": type(res["result"])
                "variablesReference": ref
             ]
             response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command())
@@ -845,7 +886,7 @@ $endif
    # Handles all the things required from a client "evaluate" request.
    method evaluate(msg, request_seq, request_command, request_arguments)
       local res, expression, result := "", isEvalExp
-      if request_arguments["context"] == "repl" then {
+      if request_arguments["context"] === "repl" then {
          expression := request_arguments["expression"]
          expression ? {
             if tab(match("-exec ")) then {
@@ -867,9 +908,9 @@ $endif
             put_cmdQueue("frame "||request_arguments["frameId"], msg, 1)
          put_cmdQueue(expression, msg, hideConsoleMsg)
       }
-      else if request_arguments["context"] == "watch" then {
+      else {
          expression := "e "||request_arguments["expression"]
-         put_cmdQueue("frame "||request_arguments["frameId"], msg, 1)
+         put_cmdQueue("frame "||\request_arguments["frameId"], msg, 1)
          put_cmdQueue(expression, msg, 1)
       }
    end
@@ -917,7 +958,9 @@ $endif
       port := (if &features == "MacOS" then "127.0.0.1" else "") || ":" || port
 
       every !5 do
-         if sock := open(port, "na") then
+         # IPv4: a listener on FreeBSD and Haiku would take IPv6 alone,
+         # and an editor may connect to 127.0.0.1
+         if sock := open(port, "na4") then
             return sock
          else {
 $ifdef VERBOSE
@@ -947,14 +990,9 @@ $endif
       lastUdbCmd := ""
       requestQueue := []
       cmdQueue := []
-      numBreakpoints := 0
-      breakpointList := []
-      bpSuccess := 0
-      numWatchpoints := 0
-      watchpointList := []
-      wpSuccess := 0
+      pointList := []
       scopesList := []
-      numScopes := 0
+      answered := set()
    end
 
    initially

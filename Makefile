@@ -26,6 +26,11 @@ LPATH=
 unicwd=`basename \`pwd\``
 
 
+ifneq ($(NATIVE_UNICON),)
+# A cross build: libunicon for the host that configure was given, made
+# with the tools of the native build in $(NATIVE_UNICON).
+default_target: libunicon
+else
 default_target: allsrc uni $(LIBUNICON)
 	@if test -n "$(PLUGINS)"; then $(MAKE) -C plugins; fi
 	@if test -n "$(PGO)"; then $(MAKE) pgo; fi
@@ -36,6 +41,7 @@ default_target: allsrc uni $(LIBUNICON)
 	@echo ======================================== >> unicon-features.log
 	@cat unicon-features.log
 	@echo "add $(CURDIR)/bin to your path or do \"make install\" to install Unicon on your system"
+endif
 
 .PHONY: plugins update_rev build-tree doc config help seed-makedefs-uni pgo \
 	allsrc srcbase ipllib uni libunicon
@@ -108,9 +114,14 @@ srcbase: Makedefs update_rev build-tree
 allsrc: srcbase
 	@if test -n "$(ICONCTARGET)"; then $(MAKE) -C src Iconc-only; fi
 
-# configure --enable-libunicon: the run-time system as a shared library.
-# It has its own objects, so it builds beside the rest.
+# configure --enable-libunicon: the run-time system as a library.
+# It has its own objects, so it builds beside the rest; a cross build
+# makes nothing else.
+ifneq ($(NATIVE_UNICON),)
+libunicon: Makedefs update_rev build-tree
+else
 libunicon: srcbase
+endif
 	$(MAKE) -C src/libunicon
 
 ipllib: srcbase
@@ -334,6 +345,15 @@ else
 INSTROOTS=$(TOPDIR) .
 endif
 
+ifneq ($(NATIVE_UNICON),)
+# only the files of libunicon: the prefix can hold a whole Unicon too
+uninstall Uninstall:
+	@echo "Uninstalling libunicon from $(DESTDIR)$(RTDIR) ..."
+	@rm -f $(DESTDIR)$(RTDIR)/lib/libunicon.* $(DESTDIR)$(RTDIR)/include/unicon.h
+	@for d in $(RTDIR)/lib $(RTDIR)/include $(RTDIR) $(ULROT); do \
+	   rmdir $(DESTDIR)$$d 2>/dev/null || true; \
+	done
+else
 uninstall Uninstall:
 #	be conservative when deleting directories
 	@for d in $(DESTDIR)$(ULROT) $(DESTDIR)$(docdir) ; do \
@@ -348,7 +368,15 @@ uninstall Uninstall:
 #	docs and man
 	@echo "Uninstalling $(DESTDIR)$(mandir)/man1/unicon.1 ..."
 	@rm -f $(DESTDIR)$(mandir)/man1/unicon.1
+endif
 
+ifneq ($(NATIVE_UNICON),)
+install Install:
+	@mkdir -p $(DESTDIR)$(RTDIR)/lib $(DESTDIR)$(RTDIR)/include
+	@echo "Installing libunicon to $(DESTDIR)$(RTDIR) ..."
+	@$(INST) -m 644 rt/lib/libunicon.* $(DESTDIR)$(RTDIR)/lib
+	@$(INST) -m 644 rt/include/unicon.h $(DESTDIR)$(RTDIR)/include
+else
 install Install:
 #	create all directories first
 	@for d in $(DESTDIR)$(bindir) $(DESTDIR)$(libdir) $(DESTDIR)$(docdir) $(DESTDIR)$(mandir)/man1 $(Tdirs) ; do \
@@ -454,6 +482,7 @@ install Install:
 			codesign -s - $(DESTDIR)$(bindir)/$$f ;\
 		done; \
 	fi
+endif
 
 # Bundle up for binary distribution.
 PKGDIR=$(PKG_TARNAME).$(PKG_VERSION)

@@ -3057,14 +3057,25 @@ function{0,1} select(files[nargs])
       if (n) {
         DEC_NARTHREADS;
         if ((nset = select(n, &fds, NULL, NULL, ptv)) < 0) {
-          INC_NARTHREADS_CONTROLLED;
 #if NT
+          INC_NARTHREADS_CONTROLLED;
           IntVal(amperErrno) = WSAGetLastError();
-#else
-          set_syserrortext(errno);
-#endif
           if (IntVal(amperErrno) != 0)
             fail;
+#else
+          int err = errno;
+          INC_NARTHREADS_CONTROLLED;
+          /*
+           * A signal ends select().  Fail for one with a trap() handler,
+           * which then runs.  Go on waiting after any other, such as a
+           * tick of the profiling timer.
+           */
+          if (err != EINTR || trap_is_pending()) {
+            set_syserrortext(err);
+            fail;
+            }
+          FD_ZERO(&fds);
+#endif
         } else {
           INC_NARTHREADS_CONTROLLED;
         }
@@ -3751,7 +3762,8 @@ function{0, 1} syswrite(f, s)
       return integer
       }
    body {
-      int status, fd, rc;
+      int status, fd;
+      word rc;
       tended struct descrip desc;
       status = BlkD(f,File)->status;
 
@@ -3790,9 +3802,7 @@ function{0, 1} syswrite(f, s)
          }
       else
 #endif                                  /* NT */
-      do {
-         rc = write(fd, StrLoc(s), StrLen(s));
-         } while (rc < 0 && errno == EINTR);   /* a signal came first */
+      rc = fd_write(fd, StrLoc(s), StrLen(s));
       if (rc < 0) {
          set_syserrortext(errno);
          fail;

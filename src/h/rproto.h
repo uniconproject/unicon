@@ -1198,7 +1198,7 @@ int     rng_assign      (struct descrip y);
 int     rng_kywd_asgn   (dptr x, struct descrip y);
 int     rng_save        (dptr x, dptr eng, word *lcg, word *kr);
 void    rng_undo        (dptr eng, word lcg, word kr);
-int     rng_swap_kywd   (dptr x, struct descrip dy, dptr y, dptr dx);
+int     rng_swap_kywd   (dptr x, struct descrip dy, dptr y, struct descrip dx);
 int     rng_peek        (dptr x, dptr y, dptr rv);
 #ifdef Concurrent
 void    rng_handoff     (struct b_coexpr *cp);
@@ -1255,6 +1255,7 @@ int Mclose(struct MFile* mf);
 int Mpop_delete(struct MFile* mf, unsigned int msgnum);
 int Mpop_retrieve(struct MFile* mf, char* msgarg, dptr result);
 void Mstartreading(struct MFile* mf);
+ssize_t Mwrite(struct MFile *mf, char *s, word n);
 #endif                                  /* Messaging */
 
 #ifdef PosixFns
@@ -1357,12 +1358,22 @@ int sock_send                   (char* addr, char* msg, int msglen, int af_fam);
 int sock_recv                   (int f, struct b_record **rp, int nb,
                                  word mtx);
 int sock_wait_readable          (int s, int timeout);
+int sock_connect_blocking       (int s, struct sockaddr *sa, int len);
 long long sock_now_ms           (void);
-int sock_write                  (int f, char *s, int n);
+word sock_write                 (int f, char *s, word n);
+#define WriteCopySize 1024      /* longer strings are copied to the C heap */
+#define MaxSend 0x40000000      /* the most that one send() is given */
+char *write_copy                (char *buf, char *s, word n);
+char *write_hold                (char *buf, char *s, word n);
+void write_release              (char *buf, char *p);
+int pipe_write                  (FILE *fp, char *s, word n);
+int file_flush                  (FILE *fp, word status);
+word fd_write                   (int fd, char *s, word n);
 struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
 void trap_dispatch              (int sig);
 void run_pending_traps          (void);
+int  trap_is_pending            (void);
 #if UNIX
 int read_wait                   (dptr f, int raw, long *limit);
 int write_wait                  (dptr f);
@@ -1370,6 +1381,7 @@ void run_waiting_traps          (void);
 #endif                                  /* UNIX */
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
+char *sh_command                (char *s);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
 int set_if_selectable           (struct descrip *f, fd_set *fdsp, int *n);
 void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);
@@ -1528,6 +1540,7 @@ word serial_batch(void *ctr, int isatomic);
 int narthreads_inc_fast(void);
 #endif                                  /* HAVE_C11_ATOMICS */
 void clean_threads();
+void before_threads(void);
 void init_threads();
 int msg_receive( dptr dccp, dptr dncp, dptr msg, int timeout);
 int msg_send( dptr dccp, dptr dncp, dptr msg, int timeout);
@@ -1609,6 +1622,7 @@ int ossl_shutdown(SSL *ssl);
 int ossl_read(SSL *ssl, void *buf, int num);
 int ossl_peek(SSL *ssl, void *buf, int num);
 int ossl_write(SSL *ssl, const void *buf, int num);
+int ssl_write(SSL *ssl, char *s, word n);
 void tls_set_servername(SSL *ssl, char *fname);
 int tls_set_verify_host(SSL *ssl, char *fname);
 
@@ -1664,7 +1678,7 @@ struct SSHfile *create_ssh_session(char *fnamestr, dptr attr, int n, int do_veri
                                    int ssh_cmd, int ssh_sftp);
 struct SSHfile *create_ssh_channel(struct SSHfile *sf, dptr attr, int n);
 void ssh_close_file(struct SSHfile *sshf);
-int ssh_file_write(struct SSHfile *sshf, char *s, word n);
+word ssh_file_write(struct SSHfile *sshf, char *s, word n);
 int ssh_getstrg(char *buf, int maxi, struct SSHfile *sshf);
 int ssh_pump(struct SSHfile *sshf, int block, int want);
 int ssh_pump_timed(struct SSHfile *sshf, int timeout, int want);

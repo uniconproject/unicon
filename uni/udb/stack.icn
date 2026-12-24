@@ -82,7 +82,7 @@ method printFrame(frame, detail:1)
 
       frameTable["line"] := integer(pline)
       frameTable["column"] := 0
-      frameTable["source"] := table("name", pfile, "path", DState.srcFile.findDirectory(pfile) || "/" || pfile, "presentationHint", "normal")
+      frameTable["source"] := table("name", pfile, "path", DState.srcFile.sourcePath(pfile), "presentationHint", "normal")
       frameTable["success"] := "__true__"
       frameTable["consoleMsg"] := Message
       }
@@ -223,11 +223,24 @@ method cmdFrame(cmd)
 end
 
 #
+# After a page of frames, ask whether to print more, and fail if not.  An
+# editor gets them all.
+#
+method more()
+   local ans
+
+   if DState.mode === "--adapter" then return
+   Message := "---Type <return> to continue, or q <return> to quit---"
+   DState.Writes(Message)
+   return not (*(ans := DState.stateRead()) ~= 0 & ans[1] == ("q" | "Q"))
+end
+
+#
 # To back trace the executin in the stack
 # other aliases are [bt] [where]
 #
 method cmdBacktrace(cmd)
-   local ans, level, frames, CMonitored
+   local level, frames, CMonitored
 
    if DState.State = PAUSE then {
       CMonitored := DState.coState.target.val
@@ -238,9 +251,7 @@ method cmdBacktrace(cmd)
             printFrames(BaseFrame, BaseFrame + MaxFrame)
             BaseFrame +:= MaxFrame + 1
             if BaseFrame < level then {
-               Message:= "---Type <return> to continue, or q <return> to quit---"
-               DState.Writes(Message)
-               if *(ans:=DState.stateRead())~=0 & ans[1]==("q"|"Q") then break
+               more() | break
                }
             }
          }
@@ -266,10 +277,7 @@ method cmdBacktrace(cmd)
                   BaseFrame := frames
                   }
                if BaseFrame < frames then{
-                  Message  := "---Type <return> to continue, _
-                              or q <return> to quit---"
-                  DState.Writes(Message)
-                  if *(ans:=DState.stateRead())~=0 & ans[1]==("q"|"Q") then break
+                  more() | break
                   }
                }
             }

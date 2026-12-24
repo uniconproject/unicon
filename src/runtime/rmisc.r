@@ -3743,14 +3743,14 @@ void rng_undo(dptr eng, word lcg, word kr)
 
 /*
  * rng_swap_kywd - for x :=: y and x <-> y, which assign y := x second:
- *  if *y is &random, assign *dx to it now, before x changes, so that an
+ *  if *y is &random, assign dx to it now, before x changes, so that an
  *  error leaves both operands as they were.  x := y, the first
  *  assignment, fails when *x is &pos and dy is not a position in
  *  &subject; then nothing is assigned.  Returns 0 if *y is not &random,
  *  1 once the assignment is made, RngSwapFail if x := y would fail, and
  *  -1 after reporting an error.
  */
-int rng_swap_kywd(dptr x, struct descrip dy, dptr y, dptr dx)
+int rng_swap_kywd(dptr x, struct descrip dy, dptr y, struct descrip dx)
 {
    C_integer i;
    int rc;
@@ -3771,16 +3771,16 @@ int rng_swap_kywd(dptr x, struct descrip dy, dptr y, dptr dx)
 #endif                                  /* MultiProgram || ConcurrentCOMPILER */
          return RngSwapFail;
       }
-   rc = rng_kywd_asgn(y, *dx);
+   rc = rng_kywd_asgn(y, dx);
    if (rc == RngAsgnErr)
       return -1;
    if (rc > 0) {
-      err_msg(rc, dx);
+      err_msg(rc, &dx);
       return -1;
       }
    if (rc == RngAsgnInt) {
-      if (!cnv_c_int(dx, &i)) {
-         err_msg(101, dx);
+      if (!cnv_c_int(&dx, &i)) {
+         err_msg(101, &dx);
          return -1;
          }
       IntVal(*VarLoc(*y)) = i;

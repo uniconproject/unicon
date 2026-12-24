@@ -1,0 +1,27 @@
+#
+# loadfield.icn - the fields and methods of a record or object of
+# another program are found by their names: a field number is that of
+# the program that names the field.
+#
+record other(a, b, c)
+record pt(x, y)
+class Kid(m, n)
+   method get()
+      return "parent's " || n
+   end
+end
+
+procedure main()
+   local p, c, L
+
+   p := pt("x", "y")
+   c := load("loadfield_tp", [p, Kid(1, 2)]) | stop("can't load loadfield_tp")
+   @c
+   write("parent: ", p.x, " ", p.y)
+   L := @c
+   write(L[1].x, " ", L[1].y, " ", L[2].x, " ", L[2].q, " ", L[3].get(), " ",
+         L[3].n)
+   &error := -1
+   write(image(L[2].y) | &errornumber)
+   write(image(L[3].nope()) | &errornumber)
+end

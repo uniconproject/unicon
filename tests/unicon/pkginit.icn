@@ -1,0 +1,32 @@
+#
+# Names of an imported package in the initial values of local and static
+# variables, in procedures and in methods.  They used to be undeclared
+# there, while an assignment on its own line found them.
+#
+import superpkg
+
+class calc()
+   method locals(x)
+      local a := next_of(x), b := twice(a)
+      return b
+   end
+   method statics()
+      static a := next_of(10), b := next_of(a)
+      return a + b
+   end
+   method twice(x)
+      return 2 * x
+   end
+end
+
+procedure main()
+   local a := next_of(1)
+   local b := next_of(a), c, d := next_of(b)
+   static e := next_of(2), f, g := next_of(20)
+   local k := base(7)
+
+   write(a, " ", b, " ", image(c), " ", d)
+   write(e, " ", image(f), " ", g)
+   write(k.who())
+   write(calc().locals(4), " ", calc().statics())
+end

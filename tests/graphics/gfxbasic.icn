@@ -145,6 +145,14 @@ procedure main()
    e := Event(w)
    write("event ", image(e), " ", &x, ",", &y)
 
+   # an event in a subwindow makes the subwindow the active one
+   v := Clone(w, "g", "size=20,20", "pos=5,5") | stop("no subwindow")
+   Enqueue(v, "s", 1, 2)
+   write("active: ", if Active() === v then "the subwindow" else "another")
+   e := Event(v)
+   write("event ", image(e), " ", &x, ",", &y)
+   close(v)
+
    # a key of three bytes, read a byte at a time and with what comes after it
    WAttrib(w, "echo=off")
    Enqueue(w, "\xe2\x82\xac")

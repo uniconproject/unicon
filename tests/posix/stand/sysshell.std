@@ -1,0 +1,59 @@
+"echo a > f1 && echo b > f2": 0
+   f1: a
+   f2: b
+"echo a > f1; echo b >> f1": 0
+   f1: a b
+"echo a > f1 | cat > f2": 0
+   f1: a
+   f2:
+"false > f1 || echo b > f2": 0
+   f1:
+   f2: b
+"echo 'a > b' > f1": 0
+   f1: a > b
+"echo \"a &> b\" \\> c > f1": 0
+   f1: a &> b > c
+"echo a > 'f 3'; cat 'f 3' > f1": 0
+   f1: a
+"echo a > f1 b": 0
+   f1: a b
+"echo b 2> f2 > f1": 0
+   f1: b
+   f2:
+"(echo a; echo b >&2) 2> f2 > f1": 0
+   f1: a
+   f2: b
+"(echo a; echo b >&2) > f1 2>&1; echo c >> f1": 0
+   f1: a b c
+"(echo a; echo b >&2) >&f1; echo c > f2": 0
+   f1: a b
+   f2: c
+"(echo a; echo b >&2) &> f1 && echo c > f2": 0
+   f1: a b
+   f2: c
+"(echo a; echo b >&2) &>> f1; (echo c; echo d >&2) &>> f1": 0
+   f1: a b c d
+"true &&> f1 echo a": 0
+   f1: a
+"echo b 2> f2 >& 2": 0
+   f2: b
+"cat > f1 <<EOF\na &> b\nEOF": 0
+   f1: a &> b
+"echo \"$(echo \"a &> b\")\" > f1": 0
+   f1: a &> b
+"echo a > f1 # don't\necho b &> f2; echo c >> f1": 0
+   f1: a c
+   f2: b
+"echo a2>&f1": 0
+   f1: a2
+"echo b &>$(echo f2)": 0
+   f2: b
+"(echo a; echo b >&2) &> $(echo a &> f2; echo f1)": 0
+   f1: a b
+   f2: a
+"cat < f0 > f1; exit 3": 3
+   f1: input
+"echo `echo a > f1` b > f2": 0
+   f1: a
+   f2: b
+in the background

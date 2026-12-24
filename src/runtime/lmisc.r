@@ -220,7 +220,12 @@ int activate(dptr val, struct b_coexpr *ncp, dptr result)
       return A_Continue;
       }
    else
-   if (IS_TS_THREAD(ncp->status) && IS_TS_ASYNC(LOAD_FLAGS(ncp->status))){
+   /*
+    * A thread's block has Ts_Async only while the thread runs its own body,
+    * not one of its co-expressions.  Any other thread uses its queues.
+    */
+   if (IS_TS_THREAD(LOAD_FLAGS(ncp->status)) &&
+       (IS_TS_ASYNC(LOAD_FLAGS(ncp->status)) || ncp != curtstate->Threadblk)){
       /*
        * Tended: the waits below run counted out, so a collection may move
        * the list block while this thread sleeps.
@@ -286,6 +291,10 @@ int activate(dptr val, struct b_coexpr *ncp, dptr result)
       first = 0; /* equals 0 if first activation */
       }
 
+#ifdef Concurrent
+   /* a value for &main goes to the outbox; &main is not switched to */
+   if (!YIELDS_TO_MAIN((struct b_coexpr *)BlkLoc(k_current), ncp, A_Coact))
+#endif                                  /* Concurrent */
    if (pushact(ncp, (struct b_coexpr *)BlkLoc(k_current)) == RunError)
       RunErr(0,NULL);
 

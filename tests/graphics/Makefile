@@ -17,7 +17,7 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d
+GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d subsize backspace
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')

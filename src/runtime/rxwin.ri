@@ -42,6 +42,7 @@ static int           handle_exposures (wbp w, XExposeEvent *event);
 static void       handle_mouse     (wbp w, XButtonEvent *event);
 static void       handle_keypress  (wbp w, XKeyEvent *event);
 static int        handle_focus     (wbp w, XFocusChangeEvent *event);
+static int        release_keys     (wsp ws, char *down);
  void        postcursor       (wbp w);
  void        scrubcursor      (wbp w);
 static XImage *      getximage        (wbp w, int x, int y,
@@ -877,6 +878,15 @@ int handle_misc(wdp wd, wbp w)
          case FocusIn:
          case FocusOut:
             if (handle_focus(wb, (XFocusChangeEvent *)&event) > 0)
+               break;
+            release_held();
+            continue;
+         /*
+          * A subwindow gets keys only while the pointer is in it.
+          */
+         case LeaveNotify:
+            if (ws->parent && event.xcrossing.mode == NotifyNormal &&
+                release_keys(ws, NULL) > 0)
                break;
             release_held();
             continue;
@@ -3564,6 +3574,27 @@ static void handle_keypress(wbp w, XKeyEvent *event)
    }
 
 /*
+ * Report the release of each key that went down in the window, but for
+ * those that XQueryKeymap() says are down.  Returns the number of events
+ * queued.
+ */
+static int release_keys(wsp ws, char *down)
+   {
+   struct descrip d;
+   int kc, n = 0;
+
+   for (kc = 0; kc < 256; kc++)
+      if (ws->heldkey[kc] != 0 &&
+          !(down != NULL && (down[kc >> 3] & (1 << (kc & 7))))) {
+         MakeInt(ws->heldkey[kc], &d);
+         ws->heldkey[kc] = 0;
+         qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
+         n++;
+         }
+   return n;
+   }
+
+/*
  * The window lost the keyboard focus or got it back.  The releases of the
  * keys that are down go to another window, or went there in the meantime,
  * so report them here, and then the change itself if the program asks for
@@ -3574,9 +3605,14 @@ static int handle_focus(wbp w, XFocusChangeEvent *event)
    wsp ws = w->window;
    char down[32];
    struct descrip d;
-   int kc, n = 0;
+   int n = 0;
 
-   if (event->detail == NotifyPointer) return 0;
+   /*
+    * NotifyPointer tells of the focus of a window around this one.  A
+    * subwindow gets its keys that way, while the pointer is in it.
+    */
+   if (event->detail == NotifyPointer && !ws->parent)
+      return 0;
    /*
     * A grab, such as a window manager's, takes the keys but gives the
     * focus back: ask then which ones are still down.
@@ -3586,15 +3622,10 @@ static int handle_focus(wbp w, XFocusChangeEvent *event)
       memset(down, 0, sizeof(down));
       if (event->type == FocusIn)
          XQueryKeymap(ws->display->display, down);
-      for (kc = 0; kc < 256; kc++)
-         if (ws->heldkey[kc] != 0 && !(down[kc >> 3] & (1 << (kc & 7)))) {
-            MakeInt(ws->heldkey[kc], &d);
-            ws->heldkey[kc] = 0;
-            qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
-            n++;
-            }
+      n = release_keys(ws, down);
       }
-   if ((ws->inputmask & WindowFocusMask) && event->detail != NotifyInferior &&
+   if ((ws->inputmask & WindowFocusMask) &&
+       event->detail != NotifyInferior && event->detail != NotifyPointer &&
        event->mode != NotifyGrab && event->mode != NotifyUngrab) {
       MakeInt((event->type == FocusIn) ? FOCUSBACK : FOCUSLOST, &d);
       qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
@@ -5717,6 +5748,10 @@ char my_wmap(wbp w)
 #ifdef Graphics3D
    int child_window=CHILD_WIN2D;
 #endif                                  /* Graphics3D */
+
+   /* the size of a window that is opened without one */
+   if (ws->width == 0) ws->width = FWIDTH(w) * 80;
+   if (ws->height == 0) ws->height = FHEIGHT(w) * 12;
 
 #ifdef Graphics3D
    if (ws->is_3D) {

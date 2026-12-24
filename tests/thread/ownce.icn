@@ -1,0 +1,40 @@
+# Values between threads while one of them runs a co-expression of its own.
+procedure main()
+   local C, T, self, x
+
+   # a receive, and a value sent, while the thread runs its co-expression
+   T := thread {
+      C := create |delay(1)
+      every 1 to 100 do @C
+      ("got " || <<@) @>>
+      every 1 to 100 do @C
+      7
+      }
+   delay(10)
+   write("@T gives ", image("mail" @ T))
+   write("@T gives ", image(@T))
+   write("@T ", if @T then "succeeds" else "fails")
+
+   # the thread returns while its creator runs a co-expression
+   T := thread { delay(20); 8 }
+   C := create |delay(1)
+   every 1 to 100 do @C
+   write("@T gives ", image(@T) | "nothing", ", &level ", &level)
+
+   # a thread's co-expression can still activate the thread itself
+   T := thread {
+      self := &current
+      C := create { 5 @ self; 6 }
+      x := @C
+      x + @C
+      }
+   write("@T gives ", image(@T))
+
+   # a thread activates &main, which runs a co-expression
+   self := &main
+   T := thread { delay(20); ("got " || image(5 @ self)) @>; 9 }
+   C := create |delay(1)
+   every 1 to 100 do @C
+   write("@T gives ", image(@T))
+   write("@T gives ", image(@T))
+end

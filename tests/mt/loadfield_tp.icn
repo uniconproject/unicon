@@ -1,0 +1,23 @@
+#
+# loadfield_tp.icn - loaded by loadfield.icn.  Its field table has the
+# names x and y in another order than its parent's, and a class Kid of
+# its own.
+#
+record pt(y, x)
+record own(q, x)
+class Kid(n)
+   method get()
+      return "child's " || n
+   end
+end
+
+procedure main(args)
+   local p, o
+
+   p := args[1]
+   o := args[2]
+   write("child: ", p.x, " ", p.y, " ", o.get(), " ", o.n)
+   p.x := "set by the child"
+   @&source
+   return [pt("y", "x"), own(1, 2), Kid(9)]
+end

@@ -57,8 +57,16 @@ unicon_osrel=$OSREL
 case $host_os in
      *linux*)
         unicon_os="linux"
-        # if dist/version are not set, try to guess them
-        if test x$unicon_osdist = x ; then
+        case $host_os in
+           *android*) unicon_android=yes ;;
+        esac
+        # if dist/version are not set, try to guess them; the files
+        # in /etc describe the build machine in a cross build
+        if test x$unicon_osdist = x -a x$unicon_android = xyes ; then
+            unicon_osdist=Android
+        elif test "x${with_native_unicon:-no}" != xno ; then
+            :
+        elif test x$unicon_osdist = x ; then
             if test -f /etc/os-release ; then
                . /etc/os-release
                unicon_osdist=$NAME
@@ -140,6 +148,10 @@ echo "##########################################"
 echo "Configuring Unicon Host: $unicon_host"
 echo "##########################################"
 
+AC_ARG_WITH([native-unicon],
+	[AS_HELP_STRING([--with-native-unicon=DIR],
+		[Cross build (with --host and --enable-libunicon): build libunicon alone, running the urtt in DIR/bin, the build directory of a Unicon built for this machine])],
+		[native_unicon=$withval], [native_unicon=])
 AC_ARG_ENABLE([graphics],
 	[AS_HELP_STRING([--disable-graphics], [No graphics subsystem])],
 			[graphics=$enableval], [graphics=on])
@@ -188,7 +200,7 @@ AC_ARG_ENABLE([plugins],
 	[AS_HELP_STRING([--disable-plugins], [No loadfunc or plugins support])],
 			[plugins=$enableval], [plugins=on])
 AC_ARG_ENABLE([libunicon],
-	[AS_HELP_STRING([--enable-libunicon], [Also build libunicon, the run-time system as a shared library that C programs and other languages call (iconx is unaffected)])],
+	[AS_HELP_STRING([--enable-libunicon], [Also build libunicon, the run-time system as a library that C programs and other languages call (iconx is unaffected)])],
 			[libunicon=$enableval], [libunicon=no])
 
 AC_ARG_ENABLE([iconc],
@@ -278,9 +290,11 @@ AC_ARG_ENABLE([uniconx],
 			[uniconx=$enableval], [uniconx=no])
 
 
-# Save flags
+# Save flags.  A cross build makes every check with the user's CFLAGS,
+# which may name the machine it is for.  Otherwise the checks after those
+# of the compiler itself start from none.
 orig_cflags="${CFLAGS:-}"
-CFLAGS=""
+CFLAGS="$orig_cflags"
 orig_cxxflags="${CXXFLAGS:-}"
 CXXFLAGS=""
 AC_LANG([C])
@@ -290,11 +304,24 @@ if test "x$srcdir" != "x." && test -f "$srcdir/config.status"; then
   AC_MSG_ERROR([$srcdir is configured for a build in the source tree; run "make distclean" there first])
 fi
 AC_PROG_CC
+cross_cflags=
+if test "x${with_native_unicon:-no}" != xno; then
+  cross_cflags="$orig_cflags"
+fi
+CFLAGS="$cross_cflags"
 dnl Discover CXX before any AC_CXXFLAG; otherwise autoconf inlines AC_PROG_CXX at the
 dnl first C++ compile with empty CXXFLAGS and later resets CXXFLAGS to defaults.
 dnl Do not set CXXFLAGS from orig_cxxflags here (matches CFLAGS): user flags are appended
 dnl once after AC_CXXFLAG probes; a pre-restore would duplicate them at the final append.
+given_cxx="${CXX:-${CCC:-}}"
 AC_PROG_CXX
+# Without a C++ compiler for the host, given or found, a cross build has
+# none: the build machine's own would make objects that the library cannot
+# hold.
+if test "x${with_native_unicon:-no}" != xno -a "x$given_cxx$ac_cv_prog_CXX" = x; then
+  CXX=
+  GXX=
+fi
 if test "z$orig_cxxflags" = "z" ; then
   CXXFLAGS=""
 fi
@@ -325,7 +352,10 @@ if test "x$ac_cv_c11" != "xyes" ; then
    AC_MSG_ERROR([Unicon needs a C compiler that supports C11])
 fi
 
-# try to add -m32 or -m64
+# try to add -m32 or -m64, but not in a cross build: its compiler knows the
+# machine, and clang takes -m64 as another one than a 32-bit --target
+ARCHFLAG=
+if test "x${with_native_unicon:-no}" = xno; then
 ARCHFLAG="-m$ARCHBITS"
 AC_CFLAG([$ARCHFLAG],[
 			 ARCHFLAG=""
@@ -335,6 +365,7 @@ AC_CFLAG([$ARCHFLAG],[
 			 ASFLAGS="$ASFLAGS $ARCHFLAG"
 			 CXXFLAGS="$CXXFLAGS $ARCHFLAG"
 			 ] )
+fi
 
 if test x"$verbosebuild" = x"yes" ; then
   CMNT="#"
@@ -534,7 +565,7 @@ INTERP_CFLAGS=
 AC_CFLAG([-Werror -falign-labels=32], [], [INTERP_CFLAGS="-falign-labels=32"])
 AC_SUBST([INTERP_CFLAGS])
 
-if test x"$CC" = x"clang" || test x"$unicon_os" = x"macos" || test x"$unicon_os" = x"freebsd" ; then
+if test x"$CC" = x"clang" || test x"$unicon_os" = x"macos" || test x"$unicon_os" = x"freebsd" || test x"$unicon_android" = x"yes" ; then
    AC_CFLAG([-Werror -Wno-parentheses-equality], [], [CFLAGS="$CFLAGS -Wno-parentheses-equality"])
    AC_CXXFLAG([-Werror -Wno-parentheses-equality], [], [CXXFLAGS="$CXXFLAGS -Wno-parentheses-equality"])
 fi
@@ -546,6 +577,7 @@ ICONCCFLAGS=
 AC_CFLAG([-Werror -Wno-parentheses-equality], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-parentheses-equality"])
 AC_CFLAG([-Werror -Wno-deprecated-non-prototype], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-deprecated-non-prototype"])
 AC_CFLAG([-Werror -Wno-unused-value], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-unused-value"])
+AC_CFLAG([-Werror -Wno-unused-variable], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-unused-variable"])
 AC_CFLAG([-Werror -Wno-return-type], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-return-type"])
 
 #if test x"${enable_werror}" = x"yes" ; then
@@ -556,6 +588,7 @@ AC_CFLAG([-Werror -Wno-return-type], [], [ICONCCFLAGS="$ICONCCFLAGS -Wno-return-
 
 AC_PROG_CPP
 AC_PROG_RANLIB
+AC_CHECK_TOOL([AR], [ar], [ar])
 AC_CHECK_LIB(socket, socket)
 # libc already provides gethostbyname on Linux. Linking -lnsl there pulls in
 # libnsl and libtirpc; an AddressSanitizer executable linked with those
@@ -723,7 +756,7 @@ if test "x$iconc" = "xyes" || test "x$iconc" = "xon" ; then
        ICONCTARGET=Iconc
 fi
 
-if test "x$orig_cflags" != "x" ; then
+if test "x$orig_cflags" != "x" -a "x$cross_cflags" = "x" ; then
   CFLAGS="$CFLAGS $orig_cflags"
 fi
 
@@ -1439,18 +1472,29 @@ fi
 AC_SUBST([PLUGINS])
 
 # libunicon: a separately compiled, position-independent copy of the
-# interpreter's run-time system, linked as a shared library.  Host
-# threads become threads of the program, so it needs concurrency.
+# interpreter's run-time system, linked as a shared library and kept
+# as a static one, libunicon.a.  Host threads become threads of the
+# program, so it needs concurrency.
 LIBUNICON=
 LIBUNICON_CFLAGS=
+LIBUNICON_LIBS=
 if test "x$libunicon" = "xyes" || test "x$libunicon" = "xon"; then
   if test "x$concurrency" = "xno"; then
     AC_MSG_ERROR([--enable-libunicon requires concurrency])
   fi
-  case $unicon_host in
+  case $host_os in
+     *android*)
+       # An app loads its library with dlopen(), and Android's linker
+       # refuses a library that has static thread-local storage there,
+       # so the thread-local variables keep the default, dynamic model.
+       # Threads are in its C library.
+       LIBUNICON=libunicon
+       LIBUNICON_CFLAGS="-fPIC"
+       ;;
      *linux*|*bsd*)
        LIBUNICON=libunicon
        LIBUNICON_CFLAGS="-fPIC -ftls-model=initial-exec"
+       LIBUNICON_LIBS="-lpthread"
        ;;
      *)
        AC_MSG_ERROR([--enable-libunicon is not available on $unicon_host])
@@ -1459,6 +1503,46 @@ if test "x$libunicon" = "xyes" || test "x$libunicon" = "xon"; then
 fi
 AC_SUBST([LIBUNICON])
 AC_SUBST([LIBUNICON_CFLAGS])
+AC_SUBST([LIBUNICON_LIBS])
+
+# A cross build makes libunicon alone, with the tools of a native build.
+NATIVE_UNICON=
+if test "x$native_unicon" != "x" -a "x$native_unicon" != "xno"; then
+  if test "x$LIBUNICON" = "x"; then
+    AC_MSG_ERROR([--with-native-unicon builds libunicon alone: add --enable-libunicon])
+  fi
+  if test ! -x "$native_unicon/bin/urtt"; then
+    AC_MSG_ERROR([--with-native-unicon: no urtt in $native_unicon/bin])
+  fi
+  # urtt and the sources of the run-time system go together
+  native_version=`sed -n 's/^@%:@define PACKAGE_VERSION "\(.*\)"/\1/p' "$native_unicon/src/h/auto.h"`
+  if test "x$native_version" != "x$PACKAGE_VERSION"; then
+    AC_MSG_ERROR([--with-native-unicon: the Unicon in $native_unicon is version $native_version, and this one is $PACKAGE_VERSION])
+  fi
+  # urtt writes C, and unicon icode, for the word size of its own build, and
+  # the icode of a real number differs between 32-bit systems
+  native_ptr=`sed -n 's/^@%:@define SIZEOF_INT_P //p' "$native_unicon/src/h/auto.h"`
+  if test "x$native_ptr" != "x8" -o "x$ac_cv_sizeof_int_p" != "x8"; then
+    AC_MSG_ERROR([--with-native-unicon: both the host and the Unicon in $native_unicon have to be 64-bit])
+  fi
+  # nor can the library load icode with another byte order or string layout
+  if test "x$ac_cv_c_bigendian" = "xyes"; then
+    AC_MSG_ERROR([--with-native-unicon: the host has to be little-endian])
+  fi
+  native_unicode=no
+  if grep '^@%:@define UniconUnicode 1' "$native_unicon/src/h/auto.h" >/dev/null; then
+    native_unicode=yes
+  fi
+  host_unicode=no
+  if test "x$unicode" = "xyes" -o "x$unicode" = "xon"; then
+    host_unicode=yes
+  fi
+  if test "x$native_unicode" != "x$host_unicode"; then
+    AC_MSG_ERROR([--with-native-unicon: give both builds --enable-unicode, or neither])
+  fi
+  NATIVE_UNICON=`cd "$native_unicon" && pwd`
+fi
+AC_SUBST([NATIVE_UNICON])
 #AC_CHECK_FUNC(dlopen,
 #	[AC_DEFINE([HAVE_DLOPEN], [1], [dlopen for shared object via c functions])])
 

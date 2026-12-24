@@ -1,0 +1,51 @@
+#
+# system() with a string gives the whole command to the shell: what
+# follows a redirection runs too, and a > in quotes is no redirection.
+# >& and &> write the output and the errors to one file with any sh.
+#
+procedure main()
+   local cmd, t
+
+   every cmd :=
+      "echo a > f1 && echo b > f2" | "echo a > f1; echo b >> f1" |
+      "echo a > f1 | cat > f2" | "false > f1 || echo b > f2" |
+      "echo 'a > b' > f1" | "echo \"a &> b\" \\> c > f1" |
+      "echo a > 'f 3'; cat 'f 3' > f1" | "echo a > f1 b" |
+      "echo b 2> f2 > f1" | "(echo a; echo b >&2) 2> f2 > f1" |
+      "(echo a; echo b >&2) > f1 2>&1; echo c >> f1" |
+      "(echo a; echo b >&2) >&f1; echo c > f2" |
+      "(echo a; echo b >&2) &> f1 && echo c > f2" |
+      "(echo a; echo b >&2) &>> f1; (echo c; echo d >&2) &>> f1" |
+      "true &&> f1 echo a" | "echo b 2> f2 >& 2" | "cat > f1 <<EOF\na &> b\nEOF" |
+      "echo \"$(echo \"a &> b\")\" > f1" | "echo a > f1 # don't\necho b &> f2; echo c >> f1" |
+      "echo a2>&f1" | "echo b &>$(echo f2)" |
+      "(echo a; echo b >&2) &> $(echo a &> f2; echo f1)" | "cat < f0 > f1; exit 3" | "echo `echo a > f1` b > f2"
+   do {
+      every remove("f1" | "f2" | "f 3")
+      put_file("f0", "input")
+      write(image(cmd), ": ", system(cmd))
+      every show("f1" | "f2")
+      }
+
+   # a command in the background does not hold up the program
+   t := gettimeofday().sec
+   system("sleep 5 > f1 &")
+   write(if gettimeofday().sec - t < 4 then "in the background" else "waited")
+   every remove("f0" | "f1" | "f2" | "f 3")
+end
+
+procedure put_file(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   write(f, s)
+   close(f)
+end
+
+procedure show(name)
+   local f
+   f := open(name) | fail
+   writes("   ", name, ":")
+   every writes(" ", !f)
+   write()
+   close(f)
+end

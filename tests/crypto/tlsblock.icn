@@ -1,0 +1,76 @@
+#
+# A thread that writes to a TLS peer that does not read waits, but does
+# not hold up a collection that another thread asks for, and the
+# collection does not change the bytes that go out.
+#
+
+link tlsutil
+
+global port, skey, scert, ca, bytes
+
+procedure main()
+   local S, T, L, i, g
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   skey := "key=" || test_srcdir() || "data/unicon-server.key"
+   scert := "cert=" || test_srcdir() || "data/unicon-server.crt"
+   ca := "ca=" || test_srcdir() || "data/unicon-ca.crt"
+
+   port := tls_port()
+   tls_server_ready := &null
+   S := thread server()
+   tls_wait()
+   # the bytes to write, in this thread's heap, with garbage before them
+   collect(2, 20000000)
+   g := repl("g", 3000000)
+   bytes := data()
+   g := &null
+   T := thread client()
+   write("server: ", <<@S)              # connected
+   delay(500)
+
+   # move the strings that are in use, and write over where they were
+   every 1 to 3 do {
+      L := []
+      every i := 1 to 200 do put(L, repl("z", 50000 + i))
+      L := &null
+      collect()
+      }
+   write("collected")
+   "read" @>> S
+   write("server: ", <<@S)
+   wait(T)
+end
+
+procedure client()
+   local sock
+   sock := tls_open([port, "ne", 5000, ca], ["refused"]) |
+      stop("client open: ", &errortext)
+   writes(sock, bytes) | write("write failed: ", &errortext)
+   close(sock)
+end
+
+procedure server()
+   local sock, s, n
+   tls_server_ready := 1
+   sock := tls_open([port, "nae", skey, scert, ca], ["in use"]) |
+      stop("server open: ", &errortext)
+   "connected" @>>
+   <<@
+   s := ""
+   n := 12000000                        # as many as data() has
+   while *s < n do s ||:= reads(sock, 50000) | break
+   (if s == bytes then "same bytes" else "other bytes") @>>
+   close(sock)
+end
+
+procedure data()
+   local i, t
+   t := ""
+   every i := 1 to 50000 do t ||:= right(i, 9, "0") || "\n"
+   return repl(t, 24)
+end

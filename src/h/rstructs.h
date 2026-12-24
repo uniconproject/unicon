@@ -741,6 +741,12 @@ struct threadstate {
    pthread_t tid;
    int Pollctr;
 
+   /*
+    * The block of the thread that this state belongs to, whichever of its
+    * co-expressions runs; NULL in the main thread.  Only ever compared.
+    */
+   struct b_coexpr *Threadblk;
+
    /* used in fload.r: why the thread is counted out of the run-time
     * system, if it is: RtoutLeave or RtoutCall */
    int Rtout;

@@ -353,37 +353,58 @@ wsp getactivewindow()
    }
 
 /*
- * addkey(w, s, l, max, key) - add the string that a key typed to the l bytes
- * before s, as far as there is room for max, and return how many there are
- * then.  The window keeps the bytes that do not fit, and oldkey(w, s, max)
- * gives them to the next read.  delkey(s, l) does so after a backspace.
+ * How many bytes each key added to what a read has so far, for the last
+ * keys.  Two Latin-1 keys can type the same bytes as one key of another
+ * script does in UTF-8, so the bytes do not tell a backspace how many of
+ * them to take back.
  */
-static long addkey(wbp w, char *s, long l, long max, dptr key)
+struct typedkeys {
+   int n;
+   long len[256];
+   };
+
+/*
+ * addkey(w, s, l, max, key, k) - add the string that a key typed to the l
+ * bytes before s, as far as there is room for max, and return how many there
+ * are then.  The window keeps the bytes that do not fit, and oldkey(w, s,
+ * max, k) gives them to the next read.  delkey(s, l, k) returns how many
+ * there are after a backspace.
+ */
+static long addkey(wbp w, char *s, long l, long max, dptr key,
+                   struct typedkeys *k)
    {
    long len = (long)StrLen(*key);       /* more than 1 for UTF-8 */
    long n = (len > max - l) ? max - l : len;
 
+   if (n == 0) return l;
+   if (k->n == ElemCount(k->len)) {     /* forget the older half */
+      k->n /= 2;
+      memmove(k->len, k->len + k->n, k->n * sizeof(k->len[0]));
+      }
+   k->len[k->n++] = n;
    memcpy(s, StrLoc(*key), n);
    if (len > n)
       MakeStr(StrLoc(*key) + n, len - n, &w->window->keyrest);
    return l + n;
    }
 
-static long oldkey(wbp w, char *s, long max)
+static long oldkey(wbp w, char *s, long max, struct typedkeys *k)
    {
    struct descrip rest;
 
    rest = w->window->keyrest;
    if (StrLen(rest) == 0) return 0;
    MakeStr("", 0, &w->window->keyrest);
-   return addkey(w, s, 0, max, &rest);
+   return addkey(w, s, 0, max, &rest, k);
    }
 
-static long delkey(char *s, long l)
+static long delkey(char *s, long l, struct typedkeys *k)
    {
    int n = 1, c;                        /* bytes of the last character */
 
    if (l == 0) return 0;
+   if (k->n > 0) return l - k->len[--k->n];
+   /* more backspaces in a row than k holds keys: go by the bytes */
    while (n < 4 && n < l && (s[-n] & 0xC0) == 0x80) n++;
    c = s[-n] & 0xFF;
    if (c < 0xC0 || n != ((c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4))
@@ -403,8 +424,10 @@ int wlongread(char *s, int elsize, int nelem, FILE *f)
    tended char *ts = s;
    struct descrip foo;
    long n, l = 0, bytes = elsize * nelem;
+   struct typedkeys keys;
 
-   l = oldkey((wbp)f, ts, bytes);
+   keys.n = 0;
+   l = oldkey((wbp)f, ts, bytes, &keys);
    ts += l;
    while (l < bytes) {
      c = wgetche((wbp)f, &foo);
@@ -416,12 +439,12 @@ int wlongread(char *s, int elsize, int nelem, FILE *f)
      switch(c) {
        case '\177':
        case '\010':
-         n = delkey(ts, l);
+         n = delkey(ts, l, &keys);
          ts += n - l;                   /* s itself may have moved */
          l = n;
          break;
        default:
-         n = addkey((wbp)f, ts, l, bytes, &foo);
+         n = addkey((wbp)f, ts, l, bytes, &foo, &keys);
          ts += n - l;
          l = n;
          break;
@@ -442,8 +465,10 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
    tended char *ts = s;
    long n, l = 0;
    struct descrip foo;
+   struct typedkeys keys;
 
-   l = oldkey((wbp)f, ts, maxlen);
+   keys.n = 0;
+   l = oldkey((wbp)f, ts, maxlen, &keys);
    ts += l;
    while (l < maxlen) {
       c = wgetche((wbp)f,&foo);
@@ -455,7 +480,7 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
       switch(c) {
         case '\177':
         case '\010':
-          n = delkey(ts, l);
+          n = delkey(ts, l, &keys);
           ts += n - l;                  /* s itself may have moved */
           l = n;
           break;
@@ -463,7 +488,7 @@ int wgetstrg(char *s, long  maxlen, FILE *f)
         case '\n':
           return l;
         default:
-          n = addkey((wbp)f, ts, l, maxlen, &foo);
+          n = addkey((wbp)f, ts, l, maxlen, &foo, &keys);
           ts += n - l;
           l = n;
           break;

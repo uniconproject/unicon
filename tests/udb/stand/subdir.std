@@ -1,0 +1,57 @@
+   
+   subprog : loaded Uncompressed Icode
+   1 file is found
+   Type "help" for assistance or "src" for file(s) name
+(udb) 
+   1:#
+   2:# The program that the subdir script debugs.  It is compiled from the
+   3:# directory above, so it records its source as data/subdir.icn.
+   4:#
+-->5:procedure main()
+   6:   local x
+   7:   x := twice(4)
+   8:   write("x is ", x)
+   9:end
+   10:
+(udb) 
+   Breakpoint #1 (enabled) at data/subdir.icn:11
+(udb) 
+   Breakpoint #2 (enabled) at data/subdir.icn:8
+(udb) 
+   Deleted breakpoint #2 at : file data/subdir.icn, line 8.
+   Source code:   write("x is ", x)
+(udb) 
+   Breakpoint #3 (enabled) at data/subdir.icn:8
+(udb) 
+   "break other/subdir.icn 8" is not a known command
+   Try "help" or "help break" for assistance.
+(udb)    Starting program:  subprog
+
+[New co-expression 1]
+
+   Breakpoint #1 (enabled) at data/subdir.icn:11
+     11: procedure twice(n)
+(udb) 
+   #0: twice(n=4) at data/subdir.icn:11
+   #1: main() at data/subdir.icn:7
+(udb) 
+   n = 4
+(udb) 
+   8:   write("x is ", x)
+   9:end
+   10:
+   11:procedure twice(n)
+   12:   return 2 * n
+-->13:end
+(udb)    Continuing.
+
+   Breakpoint #3 (enabled) at data/subdir.icn:8
+     8:    write("x is ", x)
+(udb)    Continuing.
+x is 8
+
+   subprog program exited normally.
+(udb) received "quit", quitting
+
+   Thank you for using UDB.
+   Goodbye !!!

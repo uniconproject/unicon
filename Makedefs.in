@@ -91,6 +91,12 @@ PLUGINS=@PLUGINS@
 # libunicon (configure --enable-libunicon): empty when not built.
 LIBUNICON=@LIBUNICON@
 LIBUNICON_CFLAGS=@LIBUNICON_CFLAGS@
+# (-lpthread where make runs again with an older config.status.)
+LIBUNICON_LIBS=$(patsubst @%,-lpthread,@LIBUNICON_LIBS@)
+# A cross build (configure --host --with-native-unicon=DIR): the build
+# directory of the native Unicon whose tools it runs.
+# Empty too where make runs again with an older config.status.
+NATIVE_UNICON=$(filter-out @%,@NATIVE_UNICON@)
   
 BITS=@BITS@
 
@@ -109,17 +115,28 @@ SHELL = /bin/sh
 # merge with any ASAN_OPTIONS the user already set (e.g. abort_on_error=1).
 # urtt: runtime may pass -j N via RTT_JFLAG when RTT_CC_JOBS is known; else urtt uses MAKEFLAGS. Override: RTT_JOBS env. RTT_PCH=0 in the environment: no precompiled header for those C files.
 # urtt looks for grttin.h and rt.h beside its bin directory; in an out-of-tree
-# build they are in the source tree.
-ifneq ($(srcdir),.)
+# or a cross build they are in the source tree.
+ifneq ($(srcdir)$(NATIVE_UNICON),.)
 RTT_REF=-r $(TOPDIR)/src/
 endif
-RTT=env ASAN_OPTIONS="detect_leaks=0$${ASAN_OPTIONS:+:$${ASAN_OPTIONS}}" ../../bin/urtt $(RTT_REF)
+ifeq ($(NATIVE_UNICON),)
+URTT = ../../bin/urtt
+else
+URTT = $(NATIVE_UNICON)/bin/urtt
+endif
+RTT=env ASAN_OPTIONS="detect_leaks=0$${ASAN_OPTIONS:+:$${ASAN_OPTIONS}}" $(URTT) $(RTT_REF)
 RM = rm -f
 CP = cp -f
 AR = ar
+ifneq ($(NATIVE_UNICON),)
+AR = @AR@
+endif
 MAKEINFO = makeinfo
 TEXI2DVI = texi2dvi
 RANLIB = ranlib
+ifneq ($(NATIVE_UNICON),)
+RANLIB = @RANLIB@
+endif
 
 STRIP=@STRIP@
 

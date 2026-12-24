@@ -6,7 +6,6 @@
 
 link exparser
 link io
-link shquote
 $include "evdefs.icn"
 $include "defaults.icn"
 
@@ -649,7 +648,7 @@ method cmdEval(cmd)
 end
 
 method evaluate(expr)
-   local sfile, sc, level, CMonitored, vars := table(), idents, links := set(), imports := set(), q
+   local sfile, sc, level, CMonitored, vars := table(), idents, links := set(), imports := set()
 
    CMonitored := DState.coState.target.val
    level := DState.coState.target.curr_frame
@@ -663,7 +662,7 @@ method evaluate(expr)
       src := DState.srcFile.findProcMethod(prc)[1]
       if \src then
          if src ~== DState.srcFile.procMainFile then
-            insert(links, "\""||DState.srcFile.findDirectory(src)||"/"||src[1:-4]||"\"") #& write(prc||" in "||src)
+            insert(links, image(DState.srcFile.sourcePath(src)[1:-4])) #& write(prc||" in "||src)
          else
             vars[prc] := variable(prc, CMonitored, level, 1)
       else
@@ -701,9 +700,7 @@ method evaluate(expr)
    # system("cat "||sfileName||".icn")
    # write()
 
-   q := if &features == "MS Windows NT" then "\"" || sfileName || "\""
-        else shquote(sfileName)
-   sc :=  system("unicon -s "||q||" -o "||q)
+   sc := system([uniconCommand(), "-s", sfileName || ".icn", "-o", sfileName])
 
    if sc = 0 then {
       coex := load(sfileName)
@@ -726,6 +723,20 @@ method evaluate(expr)
 
    return \evalResult
 
+end
+
+#
+# Returns the unicon of the same build as this udb, which can load what it
+# compiles, or the one on the PATH if this one was moved.
+#
+method uniconCommand()
+   local bin
+
+   if bin := (&features ? (="Binaries at " & tab(0))) & *bin > 0 then {
+      if not any('/\\', bin[-1]) then bin ||:= "/"
+      if stat(bin || "unicon" || ("" | ".exe")) then return bin || "unicon"
+      }
+   return "unicon"
 end
 
 #

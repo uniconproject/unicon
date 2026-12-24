@@ -24,6 +24,8 @@ procedure main(args)
    scale := real(args[2]) | 1.0
    case name of {
       "call":      report("call", wall(call_work, n(3000000)), "ms")
+      "fields":    report("fields", wall(field_work, n(2000000)), "ms")
+      "methods":   report("methods", wall(method_work, n(1500000)), "ms")
       "deref":     report("deref", wall(deref_work, n(3000000)), "ms")
       "intarith":  report("intarith", wall(int_work, n(4000000)), "ms")
       "realarith": report("realarith", wall(real_work, n(3000000)), "ms")
@@ -48,7 +50,7 @@ procedure main(args)
 end
 
 procedure benchmarks()
-   return ["call", "deref", "intarith", "realarith", "strings", "records",
+   return ["call", "deref", "fields", "methods", "intarith", "realarith", "strings", "records",
            "lists", "tables", "queens", "queens-mt", "msg", "scale-cpu",
            "scale-records", "scale-lists", "scale-tables"]
 end
@@ -106,6 +108,37 @@ procedure deref_work(k)                 # locals, globals, fields, elements
    every 1 to k do
       s := a + r.y + L[2] + gvar + b
    return s
+end
+
+procedure field_work(k)                 # reading and setting record fields
+   local p, q
+   p := point(1, 2, 3)
+   q := point(p, 0, 0)
+   every 1 to k do {
+      p.x := p.y
+      p.y := p.z
+      p.z := q.x.x
+      q.y := q.z
+      }
+   return p
+end
+
+class counter(n, step)                  # an object with small methods
+   method up()
+      n +:= step
+      return get()
+   end
+   method get()
+      return n
+   end
+end
+
+procedure method_work(k)                # methods, by an object and by itself
+   local c
+   c := counter(0, 1)
+   every 1 to k do
+      c.up()
+   return c.n
 end
 
 procedure int_work(k)                   # small-integer arithmetic

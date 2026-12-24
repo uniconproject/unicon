@@ -11,10 +11,11 @@ include $(srcdir)/../Makedefs
 TARGETS=$(filter-out tlsutil,$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn))))
 SKIP=
 IGNORE=
-TLS_TESTS = tlspending tlschain tlsstart tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname tlstimeout
+TLS_TESTS = tlspending tlsblock tlschain tlsstart tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname tlstimeout tlsexit
 
 # tlsline needs fcntl() for non-blocking mode, which Windows lacks.
-WINSKIP=tlsline
+# tlsexit runs itself with "2>&1", which needs a Unix shell.
+WINSKIP=tlsline tlsexit
 
 # Skip the suite when the runtime was built without OpenSSL.
 UCFEAT := $(shell $(UC) -features 2>/dev/null)

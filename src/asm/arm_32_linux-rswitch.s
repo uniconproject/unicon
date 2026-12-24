@@ -7,6 +7,7 @@
         .section    .rodata
         .ERR:        .string     "new_context() returned in coswitch"
         .text
+        .fpu       vfpv2
         .globl     coswitch
         .type      coswitch, %function
 
@@ -21,7 +22,8 @@ coswitch:
         #     lr is r14
         #     pc is r15
         #
-        # AAPCS callee-saved: r4-r11, r13 (sp), r14 (lr)
+        # AAPCS callee-saved: r4-r11, r13 (sp), r14 (lr), d8-d15
+        # The processor needs a floating-point unit (VFP).
         #
         # Old stack pointer -> old_cstate[0]
         # Old link register -> old_cstate[1]
@@ -35,6 +37,8 @@ coswitch:
         str     r6,  [r0, #28]
         str     r5,  [r0, #32]
         str     r4,  [r0, #36]
+        add     r3,  r0, #40
+        vstmia  r3,  {d8-d15}
 
         ldr     sp,  [r1]
         ldr     lr,  [r1, #4]
@@ -46,6 +50,8 @@ coswitch:
         ldr     r6,  [r1, #28]
         ldr     r5,  [r1, #32]
         ldr     r4,  [r1, #36]
+        add     r3,  r1, #40
+        vldmia  r3,  {d8-d15}
 
         # first==0 -> first activation -> new_context
         cmp     r2, #0

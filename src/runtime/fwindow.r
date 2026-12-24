@@ -307,6 +307,8 @@ function{1} Clone(argv[argc])
 #endif                                  /* Graphics3D */
                                    , &emptystr),runerr(0));
       result.dword = D_File;
+      if (child_window)                 /* a window of its own, for Active() */
+         linkfiletowindow(w2, (struct b_file *)BlkLoc(result));
 
 #if 0 /* Graphics3D */
       if (is_texture){

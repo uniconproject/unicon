@@ -543,7 +543,8 @@ do_arg_with([png])
 if test "x$with_png" != "xno"; then
    pkg_home([png], [libpng])
    brew_home([png], [include/png.h])
-   do_lib_check([png], [${png_HOME}], [png.h], [png_read_image], [HAVE_LIBPNG], [C])
+   # a static libpng needs the math library, which the link adds later
+   do_lib_check([png], [${png_HOME}], [png.h], [png_read_image], [HAVE_LIBPNG], [C], [-lm])
 fi
 ])
 

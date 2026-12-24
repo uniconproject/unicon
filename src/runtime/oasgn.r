@@ -316,7 +316,7 @@ operator{0,1+} <-> rswap(underef x -> dx, underef y -> dy)
       rng_ky = !rng_kx && y.dword == D_Kywdint &&
                rng_save(&y, &rng_eng, &rng_lcg_saved, &rng_k_saved);
       if (rng_ky) {
-         int rc = rng_swap_kywd(&x, dy, &y, &dx);
+         int rc = rng_swap_kywd(&x, dy, &y, dx);
          if (rc == RngSwapFail)
             fail;
          if (rc < 0)
@@ -447,7 +447,7 @@ operator{0,1} :=: swap(underef x -> dx, underef y -> dy)
        *  So does x := y failing, which is found before &random changes.
        */
       if (y.dword == D_Kywdint) {
-         int rc = rng_swap_kywd(&x, dy, &y, &dx);
+         int rc = rng_swap_kywd(&x, dy, &y, dx);
          if (rc == RngSwapFail)
             fail;
          if (rc < 0)

@@ -298,9 +298,17 @@ procedure emit_assign_code(node)
       }
 end
 
+#
+# Whether t may stand alone or take an operand, so that a line break
+# written after it ends the expression.
+#
+procedure optional_operand(t)
+   return (\t).tok = (BREAK | RETURN | SUSPEND | SND | SNDBK | RCV | RCVBK)
+end
+
 procedure yyprint(node)
    static lasttok, opchars
-   local inode, lm
+   local inode, lm, paren
    initial opchars := '~=<>!@#%^&*-+|/\\?:$'
    repeat                       # allows us to suppress tail recursion
    case type(node) of {
@@ -365,6 +373,7 @@ procedure yyprint(node)
             # Get the leftmost token. Use it to emit a #line directive if needed.
             if lm := leftmost_token(node) then {
                if outline ~=== lm.line then {
+                  if optional_operand(lasttok) then paren := writes(yyout, "(")
                   write(yyout,"\n#line ", lm.line-1," \"", lm.filename,"\"")
                   outline := lm.line
                   outcol := 1
@@ -381,6 +390,7 @@ procedure yyprint(node)
             writes(yyout, ",")
             yyprint(node.children[3])
             writes(yyout, ")) ")
+            if \paren then writes(yyout, ") ")
             fail
             }
          else if node.label == "BPiam" then {
@@ -457,6 +467,8 @@ procedure yyprint(node)
          else if node.label == "proc" then {
             yyprint(node.children[1])
             every yyprint(node.children[2 to 3])
+            print_temps(node.children[1].fields, node.children[3],
+                        node.children[4], node.children[5])
             if exists_statlists(node.children[3]) then {
                ini := node.children[4]
                yyprint("\ninitial {")
@@ -511,6 +523,7 @@ procedure yyprint(node)
             node := tab(0)
             }
          writes(yyout, node); outcol +:= *node
+         if node[-1] == ";" then lasttok := &null   # a new statement
          fail
          }
       "token": {
@@ -521,6 +534,12 @@ procedure yyprint(node)
             outcol := 1
             outfilename := node.filename
             }
+
+         # a string or cset continued with _ carries its last line; keep
+         # it an operand of a return or the like on its first line
+         if outline < node.line & node.tok = (STRINGLIT | CSETLIT) &
+            optional_operand(lasttok) then
+               paren := writes(yyout, "(")
 
          while outline < node.line do {
             write(yyout); outline +:= 1; outcol := 1
@@ -542,6 +561,7 @@ procedure yyprint(node)
 
          writes(yyout, node.s)
          outcol +:= *node.s
+         if \paren then outcol +:= *writes(yyout, ")")
          lasttok := node
          fail
          }
@@ -560,6 +580,100 @@ procedure yyprint(node)
          }
       default: { write("its a ", type(node)); fail }
       }
+end
+
+#
+# Declare the temporary variables that the translator put into the parse
+# trees of one procedure or method (locals, initial and body): the
+# strings __1, __2, ... in place of a variable.  One that the program
+# names itself is another variable there, so the temporary variable gets
+# a number that the procedure does not have.
+#
+procedure print_temps(params, locals, trees[])
+   local temps, i, last, t
+
+   temps := []
+   every find_temps(locals | !trees, temps)
+   if *temps = 0 then return
+   last := 0
+   every last <:= temp_numbers(params | locals | !trees)
+   every i := 1 to *temps do
+      if \(\params).lookup(temps[i]) | names_temp(locals | !trees, temps[i]) then {
+         t := "__" || (last +:= 1)
+         every rename_temp(locals | !trees, temps[i], t)
+         temps[i] := t
+         }
+   yyprint(" local " || temps[1])
+   every yyprint(", " || temps[2 to *temps])
+   yyprint(";")
+end
+
+procedure find_temps(n, temps)
+   case type(n) of {
+      "treenode": every find_temps(!n.children, temps)
+      "argList__state": every find_temps(!\n.l, temps)
+      "string":
+         if n ? (="__" & tab(many(&digits)) & pos(0)) & not (n == !temps) then
+            put(temps, n)
+      }
+end
+
+#
+# Generate the number of each __N in the tree n, written by the program
+# or by the translator.
+#
+procedure temp_numbers(n)
+   local m
+   case type(n) of {
+      "treenode": suspend temp_numbers(!n.children)
+      "argList__state": suspend temp_numbers(!\n.l)
+      "Class__state":
+         every m := n.foreachmethod() do
+            suspend temp_numbers(m.locals | m.initl | m.procbody)
+      "token": suspend temp_numbers(string(n.s))
+      "string":
+         n ? while tab(find("__") + 2) do
+            suspend integer(tab(many(&digits)))
+      }
+end
+
+#
+# Succeed if the program itself wrote the name s in the tree n.
+#
+procedure names_temp(n, s)
+   case type(n) of {
+      "treenode": return names_temp(!n.children, s)
+      "argList__state": return names_temp(!\n.l, s)
+      "token": if n.s === s then return
+      }
+end
+
+#
+# Rename the temporary variable old to new in the tree n.  The translator
+# writes it alone or inside the text of an expression.
+#
+procedure rename_temp(n, old, new)
+   local L, i, s
+   static idchars
+   initial idchars := &letters ++ &digits ++ '_'
+
+   L := case type(n) of {
+      "treenode": n.children
+      "argList__state": \n.l
+      default: fail
+      }
+   every i := 1 to *L do
+      if type(L[i]) == "string" then {
+         s := ""
+         L[i] ? {
+            while s ||:= tab(find(old)) do
+               s ||:= if (&pos = 1 | not any(idchars, &subject[&pos - 1])) &
+                  not any(idchars, &subject[&pos + *old]) then (move(*old), new)
+               else move(1)
+            L[i] := s || tab(0)
+            }
+         }
+      else rename_temp(L[i], old, new)
 end
 
 procedure print_imports(node)
@@ -873,6 +987,8 @@ procedure scopecheck_proc(node)
    if node.children[4] ~=== &null then
       scopecheck_expr(node.children[4].children[2], local_vars)
 
+   scopecheck_locals(node.children[3], local_vars)
+
    # The procbody expressions
    scopecheck_procbody(node.children[5], local_vars)
 end
@@ -907,23 +1023,17 @@ procedure scopecheck_locals(n, localvars, selfvars)
    if /n then fail
    if type(n) == "treenode" then {
       case n.label of {
-         "locals2": { # locals LOCAL varlist
+         "locals2" | "locals3": { # locals LOCAL varlist, locals STATIC stalist
             scopecheck_locals(n.children[1], localvars, selfvars)
             scopecheck_locals(n.children[3], localvars, selfvars)
             }
-         "locals3": { # locals STATIC varlist
-            scopecheck_locals(n.children[1], localvars, selfvars)
-            # need different rules for static initializers, if we
-            # ever decide to allow them
-            # scopecheck_locals(n.children[3], localvars, selfvars)
-            }
-         "varlist2": {
+         "varlist2" | "stalist2": {
             scopecheck_expr(n.children[3], localvars, selfvars)
             }
-         "varlist3": {
+         "varlist3" | "stalist3": {
             scopecheck_locals(n.children[1], localvars, selfvars)
             }
-         "varlist4": {
+         "varlist4" | "stalist4": {
             scopecheck_locals(n.children[1], localvars, selfvars)
             scopecheck_expr(n.children[5], localvars, selfvars)
             }
@@ -1181,11 +1291,13 @@ end
 #    (if __N === \A__oprec then __view(__M, __N) else __M.A))
 # since the interpreter's e.A is then e seen as an A: a method called
 # on the value of __view() gets e as self.  A field named A is still a
-# variable, and an e that has no A is an error once.  This runs after
+# variable, and an e that has no A is an error once.  __M and __N here are
+# numbered after every __N of the file.  This runs after
 # every other rewrite of the tree, which must see args once.
 #
 procedure iconc_view_calls(n)
    iconc_notclass := set()
+   every tmpcount <:= temp_numbers(n)
    iconc_view_nodes(n)
 end
 

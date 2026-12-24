@@ -9,13 +9,6 @@
  */
 struct b_proc *stubrec;
 
-/*
- * Switch to program p only when it is not the current one already:
- * threads all reading fields of their own program's records must not
- * all write the shared curpstate.
- */
-#define FieldPState(p) if ((p) != curpstate) { ENTERPSTATE(p); }
-
 LibDcl(field,2,".")
    {
    register word fnum;
@@ -23,9 +16,7 @@ LibDcl(field,2,".")
    register dptr dp;
    register union block *bptr;
 
-#ifdef MultiProgram
-   struct progstate *thisprog = curpstate, *progtouse = NULL;
-#else                                   /* MultiProgram */
+#ifndef MultiProgram
    extern int *ftabp;
    #ifdef FieldTableCompression
       extern int *fo;
@@ -95,23 +86,14 @@ linearsearch:
 
 #ifdef MultiProgram
       /*
-       * If this record type is from another program, we would like to use
-       * its field table, not ours.  But, the field # we have is from
-       * the current program, we may need to translate it, eh?
+       * The field number is the current program's.  A record type of
+       * another program, or a built-in one, is not in this program's
+       * field table: find the field by its name.
        */
       if (!InRange(records, bptr, ftabp)) {
-         /* foreign */
-         if ((progtouse = findprogramforblock(bptr)) == curpstate) {
-            /* "foreign" is actually a built-in, no field table at all */
-            Arg0 = fnames[IntVal(Arg2)];
-            goto linearsearch;
-            }
+         Arg0 = fnames[IntVal(Arg2)];
+         goto linearsearch;
          }
-      else /* domestic */
-         progtouse = curpstate;
-
-      /* use the correct field table */
-      FieldPState(progtouse);
 #endif                                  /* MultiProgram */
 
 #ifdef FieldTableCompression
@@ -145,12 +127,7 @@ linearsearch:
 #else                                   /* FieldTableCompression */
       fnum = ftabp[IntVal(Arg2) * *records + Blk(rp->recdesc,Proc)->recnum - 1];
 #endif                                  /* FieldTableCompression */
-
-#ifdef MultiProgram
-      FieldPState(thisprog);
-#endif                                  /* MultiProgram */
       }
-
 
    /*
     * If fnum < 0, x doesn't contain the specified field.
@@ -179,17 +156,21 @@ linearsearch:
             RunErr(107, &Arg1);
          rp2 = BlkD(md, Record);
          rd2 = rp2->recdesc;
+         /*
+          * The methods of an object whose type the field table of the
+          * current program does not have are found by name, too.
+          */
+#ifdef MultiProgram
+         if (IntVal(Arg2) < 0 || !InRange(records, rd2, ftabp)) {
+#else                                   /* MultiProgram */
          if (IntVal(Arg2) < 0) {
+#endif                                  /* MultiProgram */
             int nfields = Blk(rd2,Proc)->nfields;
             int i;
-#ifdef MultiProgram
-            if (progtouse)
-               Arg0 = progtouse->Efnames[IntVal(Arg2)];
+            if (IntVal(Arg2) < 0)
+               Arg0 = efnames[IntVal(Arg2)];
             else
-               RunErr(207, &Arg1);
-#else                                   /* MultiProgram */
-            Arg0 = efnames[IntVal(Arg2)];
-#endif                                  /* MultiProgram */
+               Arg0 = fnames[IntVal(Arg2)];
             for (i=0;i<nfields;i++) {
                if ((StrLen(Arg0) == StrLen(rd2->Proc.lnames[i])) &&
                    !strncmp(StrLoc(Arg0),
@@ -200,9 +181,6 @@ linearsearch:
             else fnum = -1;
             }
          else {
-#ifdef MultiProgram
-            FieldPState(progtouse);
-#endif
 #ifdef FieldTableCompression
             fnum = FTAB(FO(IntVal(Arg2)) + (rd2->Proc.recnum - 1));
 
@@ -229,9 +207,6 @@ linearsearch:
             fnum = ftabp[IntVal(Arg2) * *records + rd2->Proc.recnum - 1];
 #endif                                  /* FieldTableCompression */
 
-#ifdef MultiProgram
-            FieldPState(thisprog);
-#endif
             }
          if (fnum < 0) {
             RunErr(207, &Arg1);

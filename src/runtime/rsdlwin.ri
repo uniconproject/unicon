@@ -311,6 +311,7 @@ static int subwin_dirty(wsp ws)
 
 static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
                         struct ucgc *clip);
+static void subwin_changed(wsp ws);
 
 /* draw one shown subwindow, then its children */
 static void subwin_draw_one(wsp cw, struct ucanvas *comp, int ox, int oy,
@@ -336,6 +337,9 @@ static void subwin_draw_one(wsp cw, struct ucanvas *comp, int ox, int oy,
       gc.clipw = x1 - gc.clipx;
       gc.cliph = y1 - gc.clipy;
       if (gc.clipw <= 0 || gc.cliph <= 0) return;
+#if defined(Graphics3D) && HAVE_LIBGL
+      if (!(cw->gl && usdl_gl_stale(cw->gl)))   /* else it is a pane */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
       uc_copy_area(cw->pix, 0, 0, cw->width, cw->height, comp, &gc, x, y);
       subwin_draw(cw, comp, x, y, &gc);
 }
@@ -377,11 +381,80 @@ static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
 struct ucanvas *sdl_pix(wsp ws)
    {
 #if defined(Graphics3D) && HAVE_LIBGL
-   if (ws->gl && ws->pix && usdl_gl_stale(ws->gl))
+   if (ws->gl && ws->pix && usdl_gl_stale(ws->gl)) {
       usdl_gl_refresh(ws->gl, ws->pix);
+      subwin_changed(ws);               /* it is not a pane any more */
+      }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
    return ws->pix;
    }
+
+#if defined(Graphics3D) && HAVE_LIBGL
+/*
+ * The 3D subwindows whose last frame is only in its framebuffer: each is
+ * a pane, shown over the canvas of the top-level window.
+ */
+#define MAXPANES 8
+struct sdlpanes {
+   int n;
+   struct usdlpane pane[MAXPANES];
+   wsp ws[MAXPANES];
+   };
+
+/*
+ * Find the panes among the subwindows of ws, which is at (ox,oy), in the
+ * order they are drawn; clip is what they are clipped to.  What is drawn
+ * after a pane and lies over it would be hidden by it, so then its frame
+ * goes into its canvas instead.
+ */
+static void find_panes(struct wbind_list *c, int ox, int oy,
+                       struct ucgc *clip, struct sdlpanes *ps)
+{
+   wsp cw;
+   struct usdlpane *p;
+   struct ucgc gc;
+   int i, x, y, w, h, b;
+
+   if (c == NULL) return;
+   /* the list is newest first, and the oldest is drawn first */
+   find_panes(c->next, ox, oy, clip, ps);
+   cw = c->child ? c->child->window : NULL;
+   if (cw == NULL || !subwin_shown(cw)) return;
+   b = cw->border;
+   x = ox + (cw->posx == -(MaxInt) ? 0 : cw->posx);
+   y = oy + (cw->posy == -(MaxInt) ? 0 : cw->posy);
+   w = cw->width + 2 * b;
+   h = cw->height + 2 * b;
+   for (i = 0; i < ps->n; i++) {
+      p = &ps->pane[i];
+      if (ps->ws[i] && x < p->cx + p->cw && p->cx < x + w &&
+          y < p->cy + p->ch && p->cy < y + h) {
+         sdl_pix(ps->ws[i]);
+         ps->ws[i] = NULL;
+         }
+      }
+   x += b;
+   y += b;
+   gc.clipx = Max(clip->clipx, x);
+   gc.clipy = Max(clip->clipy, y);
+   gc.clipw = Min(clip->clipx + clip->clipw, x + (int)cw->width) - gc.clipx;
+   gc.cliph = Min(clip->clipy + clip->cliph, y + (int)cw->height) - gc.clipy;
+   if (cw->gl && usdl_gl_stale(cw->gl)) {
+      if (ps->n == MAXPANES)
+         sdl_pix(cw);
+      else if (gc.clipw > 0 && gc.cliph > 0) {
+         p = &ps->pane[ps->n];
+         p->gl = cw->gl;
+         p->x = x; p->y = y;
+         p->cx = gc.clipx; p->cy = gc.clipy;
+         p->cw = gc.clipw; p->ch = gc.cliph;
+         ps->ws[ps->n++] = cw;
+         }
+      }
+   if (gc.clipw > 0 && gc.cliph > 0)
+      find_panes(cw->children, x, y, &gc, ps);
+}
+#endif                                  /* Graphics3D && HAVE_LIBGL */
 
 /*
  * Show the canvas of window state ws on screen; a subwindow is shown by
@@ -390,6 +463,10 @@ struct ucanvas *sdl_pix(wsp ws)
 static void present(wsp ws, int force)
 {
    struct ucgc gc;
+#if defined(Graphics3D) && HAVE_LIBGL
+   struct sdlpanes ps;
+   int i, n = 0;
+#endif                                  /* Graphics3D && HAVE_LIBGL */
 
    /*
     * Take the lock before looking at ws->win.  A closer frees that
@@ -432,17 +509,28 @@ static void present(wsp ws, int force)
          }
       ws->recompose = 1;
       }
+   uc_gc_init(&gc);
+   gc.clipon = 1;
+   gc.clipx = gc.clipy = 0;
+   gc.clipw = ws->pix->width;
+   gc.cliph = ws->pix->height;
+#if defined(Graphics3D) && HAVE_LIBGL
+   ps.n = 0;
+   find_panes(ws->children, 0, 0, &gc, &ps);
+   for (i = 0; i < ps.n; i++)
+      if (ps.ws[i])
+         ps.pane[n++] = ps.pane[i];
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    if (subwin_dirty(ws)) {
       uc_copy_area(ws->pix, 0, 0, ws->pix->width, ws->pix->height,
                    ws->comp, NULL, 0, 0);
-      uc_gc_init(&gc);
-      gc.clipon = 1;
-      gc.clipx = gc.clipy = 0;
-      gc.clipw = ws->pix->width;
-      gc.cliph = ws->pix->height;
       subwin_draw(ws, ws->comp, 0, 0, &gc);
       }
+#if defined(Graphics3D) && HAVE_LIBGL
+   usdl_present_panes_locked(ws->win, ws->comp, force, ps.pane, n);
+#else                                   /* Graphics3D && HAVE_LIBGL */
    usdl_present_locked(ws->win, ws->comp, force);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    usdl_unlock();
 }
 
@@ -4562,6 +4650,16 @@ void sdl_gl_swap(wbp w)
           usdl_gl_swap(ws->gl, ws->win)) {
          usdl_unlock();
          return;
+         }
+      if (ISSUBWIN(ws)) {
+         wsp top = ws;
+         while (ISSUBWIN(top))
+            top = top->parent->window;
+         if (top->win && subwin_shown(ws) && usdl_gl_keep(ws->gl, top->win)) {
+            usdl_unlock();
+            present(ws, 1);
+            return;
+            }
          }
       usdl_unlock();
       usdl_gl_show(ws->gl, ws->pix, 0, 0);

@@ -2528,8 +2528,12 @@ object the size of the window. An on-screen 3D window is an
 OpenGL window, and a finished frame is copied straight to it. It
 is read back into the window's canvas only when something needs
 the canvas, so ``Pixel()``, ``WriteImage()`` and ``CopyArea()``
-see what was drawn. Subwindows, and every window with
-``UNICON_GLDIRECT=0``, read each frame back.
+see what was drawn. A window with 3D subwindows becomes an OpenGL
+window at the first frame of one of them. Its canvas is copied
+to the screen, and over it the frame of each 3D subwindow, at
+its place. A 3D subwindow with another subwindow over it, a 3D
+window that has subwindows, and every window with
+``UNICON_GLDIRECT=0`` read each frame back.
 
 The root context is made with
 the newest core profile there is, from 4.6 down to 3.3, forward
@@ -2975,7 +2979,7 @@ the outline effect, and about 2400 with bloom, a vignette and
 snow.
 
 The SDL row is for frames read back into the window's canvas,
-as subwindows and windows with ``UNICON_GLDIRECT=0`` are drawn
+as windows with ``UNICON_GLDIRECT=0`` are drawn
 (:ref:`section 8.2 <sec-sdl>`). The read back waits for the GPU
 to finish each frame and costs about a millisecond whatever the
 scene, and SDL's renderer, which shows the canvas, does not wait

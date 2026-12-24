@@ -68,7 +68,7 @@ int lgconv(int argc, descriptor *argv) /*: convert large integer to string */
    if (t != 'I')
    {                 /* if not large integer */
       ArgInteger(1); /* must be a small one */
-      sprintf(tbuf, "%ld", IntegerVal(argv[1]));
+      sprintf(tbuf, "%lld", (long long)IntegerVal(argv[1]));
       RetString(tbuf);
    }
 

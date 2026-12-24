@@ -47,8 +47,10 @@ procedure main()
       StopAudio()
       check("StopAudio()", not VAttrib(s | t) & 1)
       s := PlayAudio(f, "loop=on")
-      check("no number of a sound", not (VAttrib | StopAudio)(s + 4294967296) &
-         StopAudio(s))
+      # a number with the low 32 bits of s, where integers have more than that
+      x := if match("Arch ", x := &features) & x[-2:0] == "32" then -s
+         else s + 4294967296
+      check("no number of a sound", not (VAttrib | StopAudio)(x) & StopAudio(s))
 
       # failure for a number out of range, and for what is not there
       check("fails", not (PlayAudio(f, "volume=1.5" | "volume=-1" | "pitch=0" |

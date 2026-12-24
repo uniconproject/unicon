@@ -781,14 +781,16 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
          handle_mouse(wb,msg,wp,lp);
       return 0;
    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
-      handle_mouse(wb,msg,wp,lp);
 #ifdef Graphics3D
       if (wb->context->is_3D && wb->window->app_use_selection3D){
-          wb->window->selectionrendermode = 1;
+          evq_picking(wb->window, 1);
+          handle_mouse(wb,msg,wp,lp);
           redraw3D(wb);
-          wb->window->selectionrendermode = 0;
+          evq_picking(wb->window, 0);
           }
+      else
 #endif                                  /* Graphics3D */
+      handle_mouse(wb,msg,wp,lp);
       return 0;
    case WM_LBUTTONUP:   case WM_RBUTTONUP:   case WM_MBUTTONUP:
       handle_mouse(wb,msg,wp,lp);
@@ -1426,8 +1428,7 @@ int wgetq(wbp w, dptr res, int t)
       /*
        * grab the built up queue
        */
-      if (!EVQUEEMPTY(ws)) {
-         EVQUEGET(ws, *res);
+      if (!EVQUEEMPTY(ws) && EVQUEGET(ws, *res)) {
          if (ws->hasCaret && ws->iconwin) {
             HideCaret(ws->iconwin);
             DestroyCaret();

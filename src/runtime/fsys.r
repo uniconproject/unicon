@@ -253,8 +253,7 @@ function{0,1} close(f)
       pollctr >>= 1;
       pollctr++;
       if (BlkD(f,File)->status & Fs_Window) {
-         if (BlkLoc(f)->File.status != Fs_Window) { /* not already closed? */
-            BlkLoc(f)->File.status = Fs_Window;
+         if (release_window(&f)) {      /* not already closed? */
             SETCLOSED((wbp) fp);
             wclose((wbp) fp);
             }
@@ -3119,9 +3118,17 @@ function{0,1} read(f)
          pollctr >>= 1;
          pollctr++;
          if (status & Fs_Window) {
+            /*
+             * On X11 and SDL the waits in it count the thread out, for a
+             * collection by another one; twice would be wrong.
+             */
+#ifdef MSWindows
             DEC_NARTHREADS;
+#endif                                  /* MSWindows */
             slen = wgetstrg(sbuf,MaxReadStr,fp);
+#ifdef MSWindows
             INC_NARTHREADS_CONTROLLED;
+#endif                                  /* MSWindows */
             if (slen == -1)
                runerr(141);
             else if (slen == -2)

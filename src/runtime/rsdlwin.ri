@@ -790,15 +790,17 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       ws->pointerx = ev->x;
       ws->pointery = ev->y;
       MakeInt(ecode, &d);
-      qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
 #if defined(Graphics3D) && HAVE_LIBGL
       if (ev->type == USDL_EV_BDOWN && wb->context->is_3D &&
           wb->window->app_use_selection3D) {
-         wb->window->selectionrendermode = 1;
+         evq_picking(ws, 1);
+         qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
          redraw3D(wb);
-         wb->window->selectionrendermode = 0;
+         evq_picking(ws, 0);
          }
+      else
 #endif                                  /* Graphics3D && HAVE_LIBGL */
+      qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
       break;
 
    case USDL_EV_MOTION:
@@ -998,6 +1000,7 @@ int sdl_delay(int n)
    {
    struct usdl_event ev;
    unsigned long deadline, now;
+   int r;
    wsp ws;
 
    if (wdsplys == NULL || n <= 0)
@@ -1017,7 +1020,10 @@ int sdl_delay(int n)
          idelay(1);
          continue;
          }
-      if (usdl_wait(&ev, (int)(deadline - now > 100 ? 100 : deadline - now))) {
+      DEC_NARTHREADS;                   /* let another thread collect */
+      r = usdl_wait(&ev, (int)(deadline - now > 100 ? 100 : deadline - now));
+      INC_NARTHREADS_CONTROLLED;
+      if (r) {
          handle_event(&ev);
          while (usdl_poll(&ev))
             handle_event(&ev);
@@ -1055,7 +1061,7 @@ int wgetq(wbp w, dptr res, int t)
    {
    struct usdl_event ev;
    unsigned long deadline = 0;
-   int cursor = 0, r;
+   int cursor = 0, r, ms;
    wsp ws;
 
    /*
@@ -1066,9 +1072,8 @@ int wgetq(wbp w, dptr res, int t)
    if (t > 0)
       deadline = usdl_ticks() + t + 1;
    while (1) {
-      if (!EVQUEEMPTY(w)) {
+      if (!EVQUEEMPTY(w) && EVQUEGET(w,*res)) {
          if (cursor) togglecursor(w);
-         EVQUEGET(w,*res);
          if (cursor) present(w->window, 1);
          return 1;
          }
@@ -1105,10 +1110,13 @@ int wgetq(wbp w, dptr res, int t)
             end_events();
             return -2;
             }
-         r = usdl_wait(&ev, (int)(deadline - now > 100 ? 100 : deadline - now));
+         ms = (deadline - now > 100) ? 100 : (int)(deadline - now);
          }
       else
-         r = usdl_wait(&ev, 100);
+         ms = 100;
+      DEC_NARTHREADS;                   /* let another thread collect */
+      r = usdl_wait(&ev, ms);
+      INC_NARTHREADS_CONTROLLED;
       if (r) {
          handle_event(&ev);
          while (usdl_poll(&ev))
@@ -1143,8 +1151,9 @@ static int wclose_l(wbp w)
          release_3d_resources(tmp_wb);
 #endif                                  /* Graphics3D */
       tmp_wb->refcount--;
+      /* the binding that it was made from, which w may be a clone of */
+      tmp_wb->window->parent->refcount--;
       tmp_wb->window->parent = NULL;
-      w->refcount--;
       SETCLOSED(tmp_wb);
       wbl->next = NULL;
       free(wbl);
@@ -1158,10 +1167,10 @@ static int wclose_l(wbp w)
             if (b == NULL)
                p->window->children = t->next;
             else b->next = t->next;
+            t->child->refcount--;       /* w, or what it is a clone of */
             t->next = NULL;
             t->child = NULL;
             free(t);
-            w->refcount--;
             break;
             }
          b = t;
@@ -1185,11 +1194,8 @@ static int wclose_l(wbp w)
          ws->win = NULL;
          }
       usdl_unlock();
-      ws->refcount--;
       }
-   else {
-      free_binding(w);
-      }
+   free_binding(w);
    return 0;
    }
 

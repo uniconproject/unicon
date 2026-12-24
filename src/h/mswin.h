@@ -123,17 +123,9 @@
 #define WaitForEvent(msgnum, msgstruc) ObtainEvents(NULL, WAIT_EVT, msgnum, msgstruc)
 
 /*
- * "get" means remove them from the Icon list and put them on the ghost que
+ * take an event into the four descriptors that begin with d, see evq_get()
  */
-#define EVQUEGET(ws,d) { \
-  int i;\
-  if (!c_get(BlkD((ws)->listp, List),&d)) fatalerr(0,NULL); \
-  if (Qual(d)) {\
-      (ws)->eventQueue[(ws)->eQfront++] = *StrLoc(d); \
-      if ((ws)->eQfront >= EQUEUELEN) (ws)->eQfront = 0; \
-      (ws)->eQback = (ws)->eQfront; \
-      } \
-  }
+#define EVQUEGET(ws,d) evq_get(ws, &(d))
 #define EVQUEEMPTY(ws) (BlkD((ws)->listp,List)->size == 0)
 
 #define CLR_SHARED          0

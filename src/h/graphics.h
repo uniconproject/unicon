@@ -783,6 +783,9 @@ typedef struct _wstate {
 #ifdef HAVE_LIBXFT
   XftDraw       *winDraw,*pixDraw;
 #endif                                  /* HAVE_LIBXFT */
+  Pixmap        *oldpix;                /* the ones that resizing replaced: a
+                                           thread may still draw on them */
+  int           numold;
   int           normalx, normaly;       /* pos to remember when maximized */
   int           normalw, normalh;       /* size to remember when maximized */
   int           numColors;              /* allocated (used) color info */

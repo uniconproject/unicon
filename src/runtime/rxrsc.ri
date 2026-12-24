@@ -1429,6 +1429,7 @@ int free_window(wsp ws)
       /* not closed, as when its last binding is uncoupled */
       free_3d_context(ws);
 #endif                                  /* Graphics3D && HAVE_LIBGL */
+      free_oldpix(ws);
 #ifdef HAVE_LIBXFT
       if (ws->pixDraw) {
          XftDrawDestroy(ws->pixDraw);
@@ -1454,19 +1455,28 @@ int free_window(wsp ws)
       else {
          /*
           * There was no XDestroyWindow, so it is necessary
-          * to free the Pixmap here, as it won't be freed via
-          * a DestroyNotify event.
+          * to free the Pixmaps and the colors here, as they won't be
+          * freed via a DestroyNotify event.
           */
          if (ws->pix != (Pixmap) NULL) {
             Display *d = ws->display->display;
             XFreePixmap(d, ws->pix);
             ws->pix = (Pixmap) NULL;
             }
+         if (ws->initialPix != (Pixmap) NULL) {
+            Display *d = ws->display->display;
+            XFreePixmap(d, ws->initialPix);
+            ws->initialPix = (Pixmap) NULL;
+            }
+         if (ws->numColors > 0)
+            free_ws_xcolors(ws, NULL, 2);
+         if (ws->numiColors > 0)
+            free_ws_xcolors(ws, NULL, 1);
          }
       /*
        * free any malloc'ed space within this window state, before freeing it in GRFX_UNLINK
        */
-      if (ws->theColors) { free(ws->theColors); ws->iconColors = NULL; }
+      if (ws->theColors) { free(ws->theColors); ws->theColors = NULL; }
       if (ws->iconColors) { free(ws->iconColors); ws->iconColors = NULL; }
       /* if (ws->selectiondata) { free(ws->selectiondata); ws->selectiondata = NULL; } ?? */
       winrsc_lock();

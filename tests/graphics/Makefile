@@ -66,6 +66,8 @@ endif
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 GFXTESTS += nodisplay
 ifneq ($(XVFB),)
+# closewin asks every window on the screen to close, so not on a desktop
+GFXTESTS += closewin
 # keyfocus types and moves the focus with xdotool, where there is one
 ifneq ($(shell command -v xdotool 2>/dev/null),)
 KEYTESTS = keyfocus

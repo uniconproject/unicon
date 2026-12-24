@@ -81,6 +81,16 @@ wbp alc_wbinding()
    }
 
 /*
+ * keep a window binding, with its window and context, until free_binding()
+ */
+void hold_binding(wbp w)
+   {
+   winrsc_lock();
+   w->refcount++;
+   winrsc_unlock();
+   }
+
+/*
  * free a window binding.  The last reference keeps it on the list
  * until its window and context are gone: on X11, closing a window
  * waits for its DestroyNotify, and handle_misc() finds the window

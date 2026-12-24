@@ -213,6 +213,7 @@ int release_3d_resources(wbp w)
    }
    free(w->window->selectionnamelist);
    w->window->selectionnamelist = NULL;
+   w->window->selectionnamecount = 0;
    u3d_free(w);
 #if defined(XWindows) || defined(MSWindows)
    free_3d_context(w->window);
@@ -473,7 +474,7 @@ static int pickresult(wbp w, GLuint *selectionbuf, GLint selectionhits)
 
    /* stick the new list of selected names to the pending event queue */
    if (newnameadded)
-      c_put(&(ws->listp), &selectednameslist);
+      evq_put(ws, &selectednameslist, 1);
    return Succeeded;
 }
 

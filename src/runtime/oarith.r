@@ -834,7 +834,7 @@ operator{1} ^ powr(x, y)
                int over_flow;
                C_integer r = iipow(IntVal(x), y, &over_flow);
                if (over_flow)
-                  runerr(203);
+                  runerr((IntVal(x) == 0) ? 204 : 203);
                return C_integer r;
                }
             MakeInt ( y, &ly );
@@ -845,7 +845,7 @@ operator{1} ^ powr(x, y)
             int over_flow;
             C_integer r = iipow(IntVal(x), y, &over_flow);
             if (over_flow)
-               runerr(203);
+               runerr((IntVal(x) == 0) ? 204 : 203);
             return C_integer r;
 #endif
            }

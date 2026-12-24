@@ -74,6 +74,12 @@ initially(a[])
    self.D.initially ! a
 end
 
+# An initially section that only calls the superclass's.
+class G : C()
+initially
+   self.C.initially("eight")
+end
+
 # A field m that is not a method.
 class F(m, x)
 end
@@ -114,6 +120,7 @@ procedure main()
    write(D("n", "six").x)
    e := E("n", "seven")
    write(e.n, " ", e.x, " ", e.z)
+   write(G().x)
 
    # a field that holds a procedure gets the list alone
    every r := R(two, 8) | F(two, 9) do

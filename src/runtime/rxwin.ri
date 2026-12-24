@@ -3160,6 +3160,13 @@ void getfntnam(wbp w, char *answer, int n)
    if (n < 1)
       return;
    answer[0] = '\0';
+#ifdef Graphics3D
+   if (w->context->is_3D && w->context->font3d != NULL &&
+       w->context->font3d->spec != NULL) {
+      snprintf(answer, n, "%s", w->context->font3d->spec);
+      return;
+      }
+#endif                                  /* Graphics3D */
 #ifdef HAVE_LIBXFT
    /*
     * font->name for an Xft font is a fontconfig pattern. "Arial:pixelsize=18"

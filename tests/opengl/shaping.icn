@@ -1,6 +1,6 @@
 #
 # shaping.icn - text that joins its letters or runs from right to left,
-# and fonts from files.
+# fonts from files, and the weight of letters that the font lacks.
 #
 # Unicon's own fonts have no letters of that kind, so these are looked at
 # only where the system has a font with them.  In a build with no HarfBuzz
@@ -10,7 +10,7 @@
 global h, plain
 
 procedure main()
-   local w, one, three, mark
+   local w, one, three, mark, p
 
    w := open("shaping", "gl", "size=400,120", "bg=black", "buffer=on") |
       stop("no 3D window: ", &errortext)
@@ -52,6 +52,16 @@ procedure main()
    # a vowel mark stands on its letter
    check("on a letter", \plain | one = width("\xf0\x9f\xbf\xbe") |
       width("\xd8\xb3\xd9\x8e") = one | &null)
+   p := picture(w, "\xd8\xb3")
+   close(w)
+
+   # a letter from another font is not bold because it was so before
+   w := open("weights", "gl", "size=400,120", "bg=black", "buffer=on") |
+      stop("no 3D window: ", &errortext)
+   h := Clone(w, "overlay=on", "fg=white", "font=sans,bold,40")
+   picture(w, "\xd8\xb3")
+   Font(h, "sans,40")
+   check("not bold", picture(w, "\xd8\xb3") == p | &null)
    close(w)
 end
 

@@ -4040,7 +4040,8 @@ struct u3d_outline {                    /* a glyph's shape, in font units */
 struct u3d_font {
    char *name;                          /* font file */
    int index;                           /* of the face in it */
-   int spare;                           /* for letters that others lack */
+   int spare;                           /* for letters that others lack: */
+                                        /* 1 in plain text, 2 in bold */
    FT_Face face;
    void *shaper;                        /* see utext_openfont(), or NULL */
    struct u3d_outline **outline;        /* by glyph index */
@@ -4184,7 +4185,8 @@ static unsigned int u3d_utf8(unsigned char **str)
 
 /*
  * u3d_fontwith() - the font for character c of a text in font f: f if it
- * has it, or another that does, or f when none is found.
+ * has it, or another that does, found for text as bold as f, or f when none
+ * is found.
  */
 static struct u3d_font *u3d_fontwith(struct u3d_font *f, unsigned int c)
 {
@@ -4192,22 +4194,22 @@ static struct u3d_font *u3d_fontwith(struct u3d_font *f, unsigned int c)
    struct u3d_font *g;
    unsigned int *more;
    char path[1024];
-   int i, index;
+   int i, index, bold = (f->face->style_flags & FT_STYLE_FLAG_BOLD) != 0;
+   int weight = bold ? 2 : 1;
 
    if (c < ' ' || FT_Get_Char_Index(f->face, c) != 0)
       return f;
    for (i = 0; i < st->nfonts; i++)
-      if (st->font[i]->spare &&
+      if ((st->font[i]->spare & weight) &&
           FT_Get_Char_Index(st->font[i]->face, c) != 0)
          return st->font[i];
    for (i = 0; i < st->nnochar; i++)
       if (st->nochar[i] == c)
          return f;
-   if (uc_font_with(c, (f->face->style_flags & FT_STYLE_FLAG_BOLD) != 0,
-                    path, sizeof(path), &index) &&
+   if (uc_font_with(c, bold, path, sizeof(path), &index) &&
        (g = u3d_getfont(path, index)) != NULL &&
        FT_Get_Char_Index(g->face, c) != 0) {
-      g->spare = 1;
+      g->spare |= weight;
       return g;
       }
    more = realloc(st->nochar, (st->nnochar + 1) * sizeof(*more));

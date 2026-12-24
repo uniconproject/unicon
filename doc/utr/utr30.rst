@@ -917,6 +917,12 @@ are drawn that way in every build, with the font's kerning.
 ``DrawString()`` on a 3D window returns its display-list
 record, as the other 3D drawing functions do.
 
+``DrawString(W, x, y, z, s)`` multiplies x, y and z by 64. To start the
+text at a point of the scene, divide the point's coordinates by 64, as
+the program below does, or move there with ``Translate()`` and draw at
+0, 0, 0. The font's size is in the units of the scene, and for
+``pixmap`` and ``bitmap`` in pixels.
+
 The program below draws a string in each style.
 
 .. literalinclude:: utr30/text3d.icn

@@ -4791,6 +4791,7 @@ int add_3dfont(char *fname, int fsize, char ftype)
       return 0;
    f->file = NULL;
    f->face = 0;
+   f->spec = NULL;
    f->name = strdup(fname);
    if (f->name == NULL) {
       free(f);
@@ -4935,17 +4936,18 @@ int mkfont3d(wbp w, char *s)
 #endif                                  /* HAVE_FONT3D */
            }
 #if HAVE_FONT3D
-        fp = srch_3dfont(fn, size, tp);
-        while (fp != NULL && fp->face != face) {        /* another of them */
-           for (fp = fp->next; fp != NULL; fp = fp->next)
-              if (!strcmp(fp->name, fn) && fp->size == size && fp->type == tp)
-                 break;
-           }
+        /* one for each spec, as WAttrib() tells the spec */
+        for (fp = start_font; fp != NULL; fp = fp->next)
+           if (fp->spec != NULL && !strcmp(fp->spec, s) &&
+               !strcmp(fp->name, fn) && fp->size == size && fp->type == tp &&
+               fp->face == face)
+              break;
         if (fp == NULL) {
            if (!add_3dfont(fn, size, tp))
               return Failed;
            fp = end_font;
            fp->face = face;
+           fp->spec = strdup(s);
            /* the program may be elsewhere when the text is drawn */
            if (strchr(fn, '/') || strchr(fn, '\\')) {
 #if NT
@@ -5106,15 +5108,17 @@ static wbp texowner(wdp wd, int texhand)
    return other;
 }
 
-#define TEXUPDATE(win, wc, texhand, tex, wd, ht) \
-      if (win->window->buffermode) { \
+#define TEXUPDATE(wc, texhand, tex, wd, ht) \
+      do { \
          wbp owner = texowner(wc->display, texhand); \
          wc->curtexture = texhand; \
          if (owner != NULL) { \
             MKCURRENT3D(owner); \
             bindtexname(wc->display->stex[texhand].texName); \
             texture1(wd, ht, tex, wc->display->stex[texhand].alpha, \
-               owner->context->texmode); } }
+               owner->context->texmode); \
+            } \
+         } while (0)
 
 
 int TexDrawLine(wbp w, int texhandle, int x1, int y1, int x2, int y2)
@@ -5281,7 +5285,7 @@ int TexDrawLine(wbp w, int texhandle, int x1, int y1, int x2, int y2)
          }
    }
 
-   TEXUPDATE(w, wc, texhandle, tex, wd, ht);
+   TEXUPDATE(wc, texhandle, tex, wd, ht);
    return Succeeded;
 }
 
@@ -5367,7 +5371,7 @@ int TexDrawRect(wbp w, int texhandle, int x, int y, int width, int height)
           }
       }
 
-   TEXUPDATE(w, wc, texhandle, tex, wd, ht);
+   TEXUPDATE(wc, texhandle, tex, wd, ht);
    return Succeeded;
 }
 
@@ -5425,7 +5429,7 @@ int TexFillRect(wbp w, int texh, int x, int y, int width, int height, int isfg)
            l = l + 3;
            }
         }
-   TEXUPDATE(w, wc, texh, tex, wd, ht);
+   TEXUPDATE(wc, texh, tex, wd, ht);
    return Succeeded;
 }
 
@@ -5451,7 +5455,7 @@ int TexDrawPoint(wbp w, int texhandle, int x, int y)
    tex[l+1]=cgreen;
    tex[l+2]=cblue;
 
-   TEXUPDATE(w, wc, texhandle, tex, wd, ht);
+   TEXUPDATE(wc, texhandle, tex, wd, ht);
    return Succeeded;
 }
 
@@ -5502,7 +5506,7 @@ int TexReadImage(wbp w, int texhandle, int x, int y, struct imgdata *imd)
          }
       }
 
-   TEXUPDATE(w, wc, texhandle, tex, wd, ht);
+   TEXUPDATE(wc, texhandle, tex, wd, ht);
    return Succeeded;
 }
 
@@ -5853,7 +5857,7 @@ int TexCopyArea(wbp w, wbp w2, int texhandle, int x, int y, int width,
          return Failed;
       }
 
-   TEXUPDATE(w2, wc, texhandle, tex, wd, ht);
+   TEXUPDATE(wc, texhandle, tex, wd, ht);
    return Succeeded;
 }
 

@@ -2237,6 +2237,13 @@ int n;
    {
    if (n < 1)
       return;
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (w->context->is_3D && w->context->font3d != NULL &&
+       w->context->font3d->spec != NULL) {
+      snprintf(answer, n, "%s", w->context->font3d->spec);
+      return;
+      }
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    snprintf(answer, n, "%s", w->context->font->name);
    }
 

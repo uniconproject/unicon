@@ -4287,6 +4287,9 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
       tended char *p;
       tended char *cmdline;
       char **margv=NULL;
+#if !NT
+      char *shcmd = NULL;
+#endif
       IntVal(amperErrno) = 0;
 #ifdef SDLGraphics
       wflushall();                      /* show windows before the wait */
@@ -4339,105 +4342,9 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
          is_argv_str = 1;
          cnv:C_string(argv, cmdline);
 #if !NT
-        {
-         char *s = cmdline;
-
-         /*
-          * If we have a string it may have redirection orders.
-          * Since execl("/bin/sh"...) doesn't seem to handle those
-          * redirections for us, figure out how to do them ourselves.
-          * This is a lame hack. Someone needs to think through
-          * a general solution and rewrite it.  Worst case (at present)
-          * that we are planning for is >filename 2>&1.
-          */
-         while ((s = strstr(s, ">")) != NULL) {
-            /*
-             * If &> or >& then redirect both stdout and stderr.
-             * Do not treat the '>' in "2>&1" as >& (s[1]=='&'); that would
-             * capture "1" as the filename and break "> file 2>&1".
-             */
-            if (((s - cmdline > 0) && s[-1] == '&') ||
-                ((s[1] == '&') && (s - cmdline <= 0 || s[-1] != '2'))) {
-
-               if ((s - cmdline > 0) && s[-1] == '&') { /* &> */
-                  s[-1] = '\0';
-                  s++;
-                  }
-               else { /* >& */
-                  *s = '\0';
-                  s += 2;
-                  }
-
-               while (*s == ' ') s++;
-               StrLoc(d_stdout) = StrLoc(d_stderr) = s;
-               while (*s) {
-                  if (*s == ' ') {
-                     *s++ = '\0';
-                     break;
-                     }
-                  s++;
-                  }
-               SetStrLen(d_stderr, strlen(StrLoc(d_stdout)));
-               SetStrLen(d_stdout, StrLen(d_stderr));
-               }
-            else if ((s - cmdline > 0) && s[-1] == '2') { /* 2> */
-               s[-1] = '\0';
-               s++;
-               while (*s == ' ') s++;
-               StrLoc(d_stderr) = s;
-               while (*s) {
-                  if (*s == ' ') {
-                     *s++ = '\0';
-                     break;
-                     }
-                  s++;
-                  }
-               SetStrLen(d_stderr, strlen(StrLoc(d_stderr)));
-               if (!strcmp(StrLoc(d_stderr), "&1")) {
-                  d_stderr = d_stdout;
-                  }
-               }
-            else if (s[1] == '>') { /* >> */
-               *s = '\0';
-               s += 2;                          /* skip over >> */
-               while (*s == ' ') s++;
-               StrLoc(d_stdout) = s;
-               while (*s) {
-                  if (*s == ' ') {
-                     *s++ = '\0';
-                     break;
-                     }
-                  s++;
-                  }
-               SetStrLen(d_stdout, strlen(StrLoc(d_stdout)));
-
-               d_stdout.dword = D_Integer;
-               d_stdout.vword.integr =
-#if UNIX
-                 open(StrLoc(d_stdout), O_WRONLY|O_CREAT|O_APPEND, S_IRUSR|S_IWUSR);
+         if ((shcmd = sh_command(cmdline)) == NULL) runerr(305);
 #endif
-#if NT
-                 _open(StrLoc(d_stdout), O_WRONLY|O_CREAT|O_APPEND, _S_IWRITE|_S_IREAD);
-#endif
-               }
-            else { /* > */
-               *s = '\0';
-               s++;
-               while (*s == ' ') s++;
-               StrLoc(d_stdout) = s;
-               while (*s) {
-                  if (*s == ' ') {
-                     *s++ = '\0';
-                     break;
-                     }
-                  s++;
-                  }
-               SetStrLen(d_stdout, strlen(StrLoc(d_stdout)));
-               }
-            }
-        }
-#endif
-      }
+         }
 
       /*
        * File redirection to/from (string) named files.
@@ -4508,7 +4415,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
          dup_fds(&d_stdin, &d_stdout, &d_stderr);
 
          if (is_argv_str) {
-            execl("/bin/sh", "sh", "-c", cmdline, (char *)0);
+            execl("/bin/sh", "sh", "-c", shcmd, (char *)0);
             }
          else {
             execvp(margv[0], margv);
@@ -4523,7 +4430,8 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
            */
           _exit(127);
       case -1:
-         if (margv) free(margv);
+         free(margv);
+         free(shcmd);
          set_syserrortext(errno);
          fail;
          break;
@@ -4541,7 +4449,8 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
            }
 #endif                          /* UNIX && defined(HAVE_WORKING_VFORK) */
 
-         if (margv) free(margv);
+         free(margv);
+         free(shcmd);
          if (is:integer(d_stdin) &&IntVal(d_stdin)>-1) close(IntVal(d_stdin));
          if (is:integer(d_stdout)&&IntVal(d_stdout)>-1) close(IntVal(d_stdout));
          if (is:integer(d_stderr) && (IntVal(d_stderr)>-1) &&

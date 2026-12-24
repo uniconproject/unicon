@@ -8974,6 +8974,103 @@ chunk_done:
    return d;
 }
 
+#if !NT
+/*
+ * Return a copy of a command for /bin/sh, which reads the redirections in
+ * it.  Not every sh has csh's and bash's >&file and &>file for the output
+ * and the errors together: write them as >file 2>&1.  >&N and >&- are any
+ * shell's.  Only the text of a command changes: not what is quoted, a
+ * comment, the value in ${..} or what follows a << for a here document.
+ * The caller frees the copy.
+ */
+char *sh_command(char *s)
+{
+   static char delim[] = " \t\n;&|<>()";
+   char *cmd, *d, *nest, *t;
+   int depth = 0;       /* nest[depth]: 0 command, or the closing " ) ` } */
+   char *file;          /* file[depth]: 2>&1 follows the file name there */
+   int word = 0;        /* 0 between words, 1 in digits alone, 2 in a word */
+
+   /* the longest change is from &>f to >f 2>&1 */
+   if ((cmd = d = malloc(5 * strlen(s) + 3)) == NULL) return NULL;
+   nest = cmd + 3 * strlen(s) + 1;
+   file = nest + strlen(s) + 1;
+   nest[0] = file[0] = '\0';
+
+   while (*s != '\0') {
+      int c = nest[depth], command = (c == '\0' || c == ')' || c == '`');
+
+      if (file[depth] && command && (strchr(delim, *s) || *s == c)) {
+         strcpy(d, " 2>&1");
+         d += 5;
+         file[depth] = 0;
+         }
+      if (*s == '\\' && s[1] != '\0') {
+         *d++ = *s++;
+         word = 2;
+         }
+      else if (c != '\0' && *s == c)
+         depth--;
+      else if (*s == '"' || *s == '`') {
+         nest[++depth] = *s;
+         file[depth] = 0;
+         }
+      else if (*s == '$' && (s[1] == '{' || s[1] == '(')) {
+         *d++ = *s++;
+         nest[++depth] = (*s == '{') ? '}' : ')';
+         file[depth] = 0;
+         }
+      else if (!command)
+         ;
+      else if (*s == '(') {
+         nest[++depth] = ')';
+         file[depth] = 0;
+         }
+      else if (*s == '\'') {
+         do *d++ = *s++; while (*s != '\0' && *s != '\'');
+         if (*s == '\0') break;
+         }
+      else if (*s == '#' && word == 0) {
+         while (*s != '\0' && *s != '\n') *d++ = *s++;
+         continue;
+         }
+      else if (s[0] == '<' && s[1] == '<') {
+         strcpy(d, s);
+         return cmd;
+         }
+      else if (s[0] == '&' && s[1] == '&')
+         *d++ = *s++;
+      else {
+         /* t: what follows a two-character operator */
+         t = s + 1;
+         if (*t != '\0')
+            while (*++t == ' ' || *t == '\t');
+         if ((s[0] == '&' && s[1] == '>') ||
+             (s[0] == '>' && s[1] == '&' && word != 1 && s[2] != '$' &&
+              *t != '-' && !isdigit((unsigned char)*t))) {
+            s += 2;
+            *d++ = '>';
+            if (*s == '>') *d++ = *s++;
+            while (*s == ' ' || *s == '\t') *d++ = *s++;
+            file[depth] = 1;
+            word = 0;
+            continue;
+            }
+         }
+      if (depth == 0 || command)
+         word = strchr(delim, *s) ? 0 :
+                (word < 2 && isdigit((unsigned char)*s)) ? 1 : 2;
+      *d++ = *s++;
+      }
+   if (file[0]) {
+      strcpy(d, " 2>&1");
+      d += 5;
+      }
+   *d = '\0';
+   return cmd;
+}
+#endif                                  /* !NT */
+
 /*
  * Duplicate the file descriptors for a child process, in support of
  * file redirection.  This may be an open file, or an integer file

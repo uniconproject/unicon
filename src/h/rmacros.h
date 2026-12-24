@@ -2901,6 +2901,15 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #endif
 #endif
 
+/*
+ * exec() on Haiku uses malloc(), and the child of vfork() there has a copy
+ * of the heap's lock.  When another thread held it, the child waits for
+ * ever, and its parent waits for the child.  fork() resets the lock.
+ */
+#ifdef __HAIKU__
+#define vfork fork
+#endif
+
 #if COMPILER
 /*
  * Initial clauses in code from iconc; see struct init_clause.

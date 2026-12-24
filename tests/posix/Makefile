@@ -58,6 +58,7 @@ IGNORE=
 #   pktinfo     pktinfo=yes (destination address/TTL on receive) needs recvmsg();
 #               not implemented on NT, where the attribute fails.
 #   sockreads   Uses filepair().
+#   sysshell    Commands for a POSIX shell.
 #   iconxbeside Tests the Unix shell header of icode files only.
 #   crypt       There is no crypt() on NT.
 #   trapsig     fork() and SIGUSR1.
@@ -65,7 +66,7 @@ IGNORE=
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse crypt
+WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge sockreuse crypt sysshell
 
 BSDSKIP=pty_uni uxsocket
 

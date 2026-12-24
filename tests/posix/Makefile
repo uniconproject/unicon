@@ -37,6 +37,9 @@ TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 # during open(), so attribute values that do not survive one show up.
 ssh: TEST_ENV := STRSIZE=100000
 
+# system() converts more arguments than this has room for.
+sysargs: TEST_ENV := STRSIZE=30000
+
 IGNORE=
 
 # Windows (WINSKIP): review case-by-case — many are skipped only because the NT runtime
@@ -59,6 +62,7 @@ IGNORE=
 #               not implemented on NT, where the attribute fails.
 #   sockreads   Uses filepair().
 #   sysshell    Commands for a POSIX shell.
+#   sysargs     A command line longer than Windows takes.
 #   iconxbeside Tests the Unix shell header of icode files only.
 #   crypt       There is no crypt() on NT.
 #   trapsig     fork() and SIGUSR1.
@@ -67,7 +71,7 @@ IGNORE=
 #   sockreuse   Checks the UNIX listener defaults (reuseaddr=yes) and the
 #               UNIX text of EADDRINUSE.
 #
-WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge selectsig sockreuse crypt sysshell
+WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge selectsig sockreuse crypt sysshell sysargs
 
 BSDSKIP=pty_uni
 

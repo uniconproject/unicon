@@ -1391,6 +1391,7 @@ void run_waiting_traps          (void);
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
 char *sh_command                (char *s);
+void free_margv                 (char **v);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
 int set_if_selectable           (struct descrip *f, fd_set *fdsp, int *n);
 void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);

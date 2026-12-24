@@ -9002,6 +9002,20 @@ chunk_done:
    return d;
 }
 
+/*
+ * free_margv(v) - free an argument vector, which ends with NULL, and its
+ * strings; v may be NULL.
+ */
+void free_margv(char **v)
+{
+   int i;
+   if (v == NULL)
+      return;
+   for (i = 0; v[i] != NULL; i++)
+      free(v[i]);
+   free(v);
+}
+
 #if !NT
 /*
  * Return a copy of a command for /bin/sh, which reads the redirections in

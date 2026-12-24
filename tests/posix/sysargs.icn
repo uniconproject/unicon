@@ -1,0 +1,21 @@
+#
+# sysargs.icn -- system() with a list of arguments that takes more room
+# than the string region has: the Makefile makes the region small, and
+# garbage collections among the conversions leave the arguments as they
+# are.
+#
+procedure main()
+   local L, f, i
+   L := ["echo"]
+   every put(L, 1000000001 to 1000004500)
+   write("status: ", system(L, , "sysargs.out"))
+   f := open("sysargs.out") | stop("no sysargs.out")
+   i := 1000000000
+   read(f) ? while integer(tab(many(&digits))) = i + 1 do {
+      i +:= 1
+      =" "
+      }
+   write(i - 1000000000, " arguments are right")
+   close(f)
+   remove("sysargs.out")
+end

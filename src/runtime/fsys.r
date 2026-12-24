@@ -4368,20 +4368,22 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
                   j -= Blk(ep,Lelem)->nslots;
                f = &Blk(ep,Lelem)->lslots[j];
 
-               if (!cnv:C_string((*f), p))
+               /* copied: the next conversion may collect garbage */
+               if (!cnv:C_string((*f), p)) {
+                  margv[n] = NULL;
+                  free_margv(margv);
                   runerr(103, *f);
+                  }
 #if NT
                if ((n == 0) && is_internal(p)) {
-                  margv[n++] = "cmd"; /* on Win9x this should be command */
-                  margv[n++] = "/C";
-                  margv[n++] = p;
+                  margv[n++] = strdup("cmd"); /* on Win9x this should be command */
+                  margv[n++] = strdup("/C");
                   }
-               else {
-                  margv[n++] = p;
-                  }
-#else
-                  margv[n++] = p;
 #endif
+               if ((margv[n++] = strdup(p)) == NULL) {
+                  free_margv(margv);
+                  runerr(305);
+                  }
 
                }
             }
@@ -4479,9 +4481,15 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
            */
           _exit(127);
       case -1:
-         free(margv);
+         i = errno;
+         free_margv(margv);
          free(shcmd);
-         set_syserrortext(errno);
+         if (is:integer(d_stdin) &&IntVal(d_stdin)>-1) close(IntVal(d_stdin));
+         if (is:integer(d_stdout)&&IntVal(d_stdout)>-1) close(IntVal(d_stdout));
+         if (is:integer(d_stderr) && (IntVal(d_stderr)>-1) &&
+             ((!is:integer(d_stdout))||(IntVal(d_stdout)!=IntVal(d_stderr))))
+            close(IntVal(d_stderr));
+         set_syserrortext(i);
          fail;
          break;
       default:
@@ -4498,7 +4506,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
            }
 #endif                          /* UNIX && defined(HAVE_WORKING_VFORK) */
 
-         free(margv);
+         free_margv(margv);
          free(shcmd);
          if (is:integer(d_stdin) &&IntVal(d_stdin)>-1) close(IntVal(d_stdin));
          if (is:integer(d_stdout)&&IntVal(d_stdout)>-1) close(IntVal(d_stdout));
@@ -4509,8 +4517,14 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             int status;
             /* counted out: other threads may collect garbage meanwhile */
             DEC_NARTHREADS;
-            waitpid(pid, &status, 0);
+            while ((j = waitpid(pid, &status, 0)) == -1 && errno == EINTR)
+               ;
+            i = errno;
             INC_NARTHREADS_CONTROLLED;
+            if (j == -1) {              /* its status went elsewhere */
+               set_syserrortext(i);
+               fail;
+               }
             if (WIFEXITED(status))
                return C_integer WEXITSTATUS(status);
             else
@@ -4535,7 +4549,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
          rv = unicon_win32_spawn(margv, is_argv_str ? cmdline : NULL, h,
                                  !i_mode, &result);
          i = errno;
-         if (margv) free(margv);
+         free_margv(margv);
          if (is:integer(d_stdin) && IntVal(d_stdin) > -1)
             close(IntVal(d_stdin));
          if (is:integer(d_stdout) && IntVal(d_stdout) > -1)

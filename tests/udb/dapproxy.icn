@@ -1,0 +1,46 @@
+#
+# udb --dapproxy PORT, which stands between a terminal and udb: it passes
+# on what comes from either side, goes on when its input ends, and ends
+# when the other side goes away.
+#
+
+procedure main()
+   local udb, port, l, s, pid, f, got
+
+   udb := getenv("UDB") | "../../bin/udb"
+   f := open("local/proxy.in", "w") | stop("cannot write local/proxy.in")
+   write(f, "typed")
+   close(f)
+
+   &random := gettimeofday().usec
+   every 1 to 20 do {                   # the port can be in use
+      port := 20000 + ?9000
+      if l := open(":" || port, "nl") then break
+      }
+   \l | stop("cannot listen: ", &errortext)
+   pid := system([udb, "--dapproxy", port], open("local/proxy.in"),
+                 open("local/proxy.out", "w"), , "nowait")
+   # select() accepts the connection and produces it
+   s := !select(l, 20000) | give_up(pid, "the proxy does not connect")
+
+   write("from the terminal: ", read(s) | give_up(pid, "nothing arrives"))
+   # its input has ended; what comes from here must still get through
+   delay(200)
+   writes(s, "printed\n")
+   close(s)
+   close(l)
+
+   every 1 to 200 do {
+      got := wait(pid, "n") | "???"     # not ended yet
+      if got ~== "???" then break
+      delay(100)
+      }
+   if got == "???" then give_up(pid, "the proxy goes on without udb")
+   write("ended: ", got ? (tab(find(":") + 1) & tab(0)))
+   every write("to the terminal: ", !open("local/proxy.out"))
+end
+
+procedure give_up(pid, why)
+   kill(pid, 9)
+   stop(why)
+end

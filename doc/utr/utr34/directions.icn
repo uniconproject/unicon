@@ -1,0 +1,43 @@
+# The same menu from left to right, in English, and from right to left, in
+# Arabic.  With an argument, an image of the window is written there.
+import gui3d
+
+procedure main(args)
+   local e, english, arabic
+   &window := open("Directions", "gl", "size=760,280", "bg=#6a8caa",
+                   "buffer=on") | stop("no 3D window")
+   english := filled(Menu(), ["View", "Clouds", "Orbit lines", "all", "planets",
+      "3D glasses", "none found", "Sizes are not true to scale.",
+      "Program", "Help", "Quit"])
+   arabic := Menu()
+   arabic.direction := "rtl"
+   arabic.on := "تشغيل"
+   arabic.off := "إيقاف"
+   filled(arabic, ["العرض", "الغيوم", "خطوط المدارات", "الكل", "الكواكب",
+      "نظارات 3D", "غير موجودة", "الأحجام ليست بالمقياس الحقيقي.",
+      "البرنامج", "المساعدة", "خروج"])
+   english.show()
+   arabic.show()
+   Refresh()
+   if *args > 0 then return WriteImage(args[1])
+   until (e := Event()) === ("q" | "\e") do {
+      english.event(e)
+      arabic.event(e)
+      Refresh()
+      }
+end
+
+# the rows of a menu, in the words of a language
+procedure filled(menu, words)
+   menu.size := 16
+   menu.heading(words[1])
+   menu.toggle(words[2], "c", 1)
+   menu.choice(words[3], "o", words[4:6])
+   menu.toggle(words[6], "g")
+   menu.disable(words[6], words[7])
+   menu.note("note", words[8])
+   menu.heading(words[9])
+   menu.action(words[10], "f1")
+   menu.action(words[11], "q")
+   return menu
+end

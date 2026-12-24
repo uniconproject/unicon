@@ -38,9 +38,12 @@ ifneq ($(PAT),pattern type)
 SKIP += print
 endif
 
+# The adapter test starts udb in the background and ends it with kill().
+WINSKIP=adapter
+
 # udb needs event monitoring, otherwise skip...
 ifeq ($(CON),event monitoring)
-TARGETS=$(UDBTST)
+TARGETS=$(UDBTST) adapter
 else
 skip:
 	@echo "\nEvent monitoring is not available in this build"
@@ -67,6 +70,8 @@ subdir: subprog
 # found from the directory of the program, which was moved with its source
 progdir: PROG=local/moved/away
 progdir: local/moved/away
+adapter: TEST_ENV=UDB=$(UDB)
+adapter: subprog
 ifeq ($(PAT),pattern type)
 print: printme
 endif
@@ -132,9 +137,9 @@ include $(srcdir)/../Makefile.test
 	@echo
 
 Pure :
-	rm -f *.diff $(PROGS) printfile.tst *.u uniclass.* local/*.out
+	rm -f *.diff $(PROGS) adapter printfile.tst *.u uniclass.* local/*.out
 	rm -rf local/moved
 
 pure :
-	@rm -f *.diff $(PROGS) printfile.tst *.u uniclass.* local/*.out
+	@rm -f *.diff $(PROGS) adapter printfile.tst *.u uniclass.* local/*.out
 	@rm -rf local/moved

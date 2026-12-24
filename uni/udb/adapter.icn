@@ -17,12 +17,11 @@ class Adapter(
    showResult,
    udbError,
    tpArgs,
-   bpSuccess,
-   numBreakpoints,
-   breakpointList,
-   wpSuccess,
-   numWatchpoints,
-   watchpointList,
+   lastCommand,         # not null: the last command of its request runs
+   setsPoint,           # not null: the command sets a breakpoint or watchpoint
+   point,               # what it has set
+   pointError,          # why it has set nothing
+   pointList,           # those of the request so far
    numScopes,
    scopesList
    )
@@ -61,12 +60,19 @@ class Adapter(
          # command: the DAP command name like "initialize", "launch", "runInTerminal"
          #</p>
 
+      # an answer to a question goes on with the command that asked
+      \(cmdQueue[1])["answer"] | endCommand()
+
       repeat {
          if *cmdQueue ~= 0 then {
             cmdElement := pop(cmdQueue)
             #write(ximage(cmdElement))
             currentRequestBody := cmdElement["request"]
             showResult := cmdElement["showResult"]
+            if /cmdElement["answer"] then {
+               setsPoint := cmdElement["sets"]
+               lastCommand := cmdElement["last"]
+            }
             cmd := cmdElement["command"]
             #write("udb command: "||cmd||"\n")
             return cmd
@@ -97,6 +103,9 @@ class Adapter(
             else {
                process_request(msg)
             }
+            # get_request() waits for the client, who may wait for the result
+            # of what it has asked for: run the commands first
+            if *cmdQueue > 0 then break
          }
       }
    end
@@ -322,32 +331,37 @@ $endif
          return
       }
 
-      pth ? {
-         tab(findre("\/[^\/]+$"))
-         move()
-         filename := tab(0)
-      }
+      # The program may record the file with a directory: send as much of
+      # the path as goes into one word of a command.
+      filename := if &features == "MS Windows NT" then map(pth, "\\", "/") else pth
+      if find(" ", filename) then
+         filename ? {
+            while tab(find(" ") + 1)
+            tab(find("/") + 1)
+            filename := tab(0)
+         }
 
       put_cmdQueue("clear break " || filename || " all", msg, 1)
-      numBreakpoints +:= 1
 
       if member(request_arguments, "breakpoints") then {
          every bp := !request_arguments["breakpoints"] do {
-            put_cmdQueue("b " || filename || ":" || bp["line"], msg)
-            numBreakpoints +:= 1
+            put_cmdQueue("b " || filename || " " || bp["line"], msg)
+            cmdQueue[-1]["sets"] := 1
          }
       }
       else if member(request_arguments, "lines") then {
          every line := !request_arguments["lines"] do {
-            put_cmdQueue("b " || filename || ":" || line, msg)
-            numBreakpoints +:= 1
+            put_cmdQueue("b " || filename || " " || line, msg)
+            cmdQueue[-1]["sets"] := 1
          }
       }
       else {
+         pull(cmdQueue)
          res := build_response(request_seq, "__false__", request_command, &null, "SetBreakpoints breakpoints not specified")
          json_handler.send_msg(res)
          return
       }
+      cmdQueue[-1]["last"] := 1
    end
 
    method set_watchpoints(msg, request_seq, request_command, request_arguments)
@@ -355,7 +369,6 @@ $endif
       watchpoints := request_arguments["breakpoints"]
 
       put_cmdQueue("clear watch", msg, 1)
-      numWatchpoints +:= 1
 
       every wp := !watchpoints do {
          case wp["accessType"] of {
@@ -365,8 +378,9 @@ $endif
          condition := \wp["condition"] | ""
          silentCount := "-silent "||\wp["hitCondition"] | ""
          put_cmdQueue(watchType||" "||silentCount||" "||wp["dataId"]||" "||condition, msg)
-         numWatchpoints +:= 1
+         cmdQueue[-1]["sets"] := 1
       }
+      cmdQueue[-1]["last"] := 1
 
    end
 
@@ -545,69 +559,61 @@ $endif
             "category": "console";
             "output": "[answered Y; input not from terminal]\n"])
          json_handler.send_msg(event)
-         push_cmdQueue("Y")
+         push_cmdQueue("Y", currentRequestBody)
+         cmdQueue[1]["answer"] := 1
       }
+   end
+
+   #<p>
+   # A "setBreakpoints" or "setDataBreakpoints" request is a command that
+   # clears the points of the file or all watchpoints, and one command for
+   # each point to set.  A command can write several messages, or none.
+   # When it ends, its result goes to pointList, which has the points in
+   # order, set or not; the last command answers the request.
+   #</p>
+   method endCommand()
+      if \setsPoint then
+         put(pointList, \point | ["verified": "__false__"; "message": \pointError | "not set"])
+      if \lastCommand then {
+         answerWithBreakpoints(pointList)
+         pointList := []
+      }
+      setsPoint := lastCommand := point := pointError := &null
    end
 
    method processBreakpointResult(res)
-      local body
-      if \res["success"] == "__false__" then {
-         response := build_response(currentRequestBody.get_seq(), "__false__", currentRequestBody.get_command())
-         json_handler.send_msg(response)
-         return
-      }
-
-      bpSuccess +:= 1
-      if res["type"] == "setBreakpoint" then {
-         bp := [
+      if res["type"] == "setBreakpoint" & \res["breakpoint"] then
+         point := [
             "id": res["breakpoint"]["id"];
             "line": res["breakpoint"]["line"];
             "verified": "__true__";
-            "source": [
-               "path": filePath||".icn"
-            ]
+            "source": currentRequestBody.get_arguments()["source"]
          ]
-         push(breakpointList, bp)
-      }
-      if bpSuccess == numBreakpoints then {
-         body := table("breakpoints", breakpointList)
-         response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
-         json_handler.send_msg(response)
-
-         bpSuccess := 0
-         breakpointList := []
-      }
+      else
+         pointError := pointMessage(res)
    end
 
    method processWatchpointResult(res)
-      if \res["success"] == "__false__" then {
-         response := build_response(request_seq, "__false__", request_command)
-         json_handler.send_msg(response)
-         return
-      }
+      if res["type"] == "addWatch" & \res["success"] == "__true__" then
+         point := ["id": res["id"]; "verified": "__true__"]
+      else
+         pointError := pointMessage(res)
+   end
 
-      wpSuccess +:= 1
-      if res["type"] == "addWatch" then {
-         wp := [
-            "reason": "new";
-            "breakpoint": [
-               "id": res["id"];
-               "verified": "__true__";
-               "source": [
-                  "path": filePath||".icn"
-               ]
-            ]
-         ]
-         push(watchpointList, wp)
-      }
-      if wpSuccess == numWatchpoints then {
-         body := table("breakpoints", watchpointList)
-         response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
-         json_handler.send_msg(response)
+   # why a point was not set, on one line
+   method pointMessage(res)
+      local s := ""
+      return \res["message"] | {
+         \res["consoleMsg"] ? while tab(upto(~' \n')) do
+            s ||:= " " || tab(upto(' \n') | 0)
+         s[2:0]
+         }
+   end
 
-         wpSuccess := 0
-         watchpointList := []
-      }
+   method answerWithBreakpoints(L)
+      json_handler.send_msg(
+         build_response(currentRequestBody.get_seq(), "__true__",
+                        currentRequestBody.get_command(), table("breakpoints", L)))
    end
 
    method processStackTraceResult(res)
@@ -917,7 +923,9 @@ $endif
       port := (if &features == "MacOS" then "127.0.0.1" else "") || ":" || port
 
       every !5 do
-         if sock := open(port, "na") then
+         # IPv4: a listener on FreeBSD and Haiku would take IPv6 alone,
+         # and an editor may connect to 127.0.0.1
+         if sock := open(port, "na4") then
             return sock
          else {
 $ifdef VERBOSE
@@ -947,12 +955,7 @@ $endif
       lastUdbCmd := ""
       requestQueue := []
       cmdQueue := []
-      numBreakpoints := 0
-      breakpointList := []
-      bpSuccess := 0
-      numWatchpoints := 0
-      watchpointList := []
-      wpSuccess := 0
+      pointList := []
       scopesList := []
       numScopes := 0
    end

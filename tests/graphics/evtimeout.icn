@@ -1,5 +1,6 @@
 # Event(w, t) fails once t milliseconds pass with no event, also when
-# more than one window is open.
+# more than one window is open.  The clock of MS Windows moves in steps of
+# 16 ms, so a wait may look that much shorter.
 
 link enqueue
 
@@ -9,7 +10,7 @@ procedure wait(w, t)
    if e := Event(w, t) then
       return "event " || image(e)
    t0 := msdiff(t0, gettimeofday())
-   return "timed out" || (if t0 < t then " early" else "")
+   return "timed out" || (if t0 < t - 20 then " early" else "")
 end
 
 procedure msdiff(a, b)

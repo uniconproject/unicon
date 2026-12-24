@@ -1411,7 +1411,8 @@ int wputc(int ci, wbp w)
    }
 
 /*
- * wgetq - get event from pending queue
+ * wgetq - get event from pending queue; wait at most t milliseconds for one
+ *  if t > 0, and return -2 when there was none
  */
 int wgetq(wbp w, dptr res, int t)
    {
@@ -1419,6 +1420,7 @@ int wgetq(wbp w, dptr res, int t)
    wsp ws;
    int first = 0, i = 0, j;
    int hascaret = 0;
+   DWORD start = GetTickCount(), passed;
    extern jmp_buf mark_sj;
    FILE *f;
 
@@ -1447,6 +1449,20 @@ int wgetq(wbp w, dptr res, int t)
          ws->hasCaret = 1;
          }
       i++;
+      if (t > 0 && !PeekMessage(&m, NULL, 0, 0, PM_NOREMOVE)) {
+         passed = GetTickCount() - start;
+         if (passed >= (DWORD)t ||
+             MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)t - passed,
+                                       QS_ALLINPUT) == WAIT_TIMEOUT) {
+            if (ws->hasCaret && ws->iconwin) {
+               HideCaret(ws->iconwin);
+               DestroyCaret();
+               ws->hasCaret = 0;
+               }
+            return -2;                  /* timer expired */
+            }
+         continue;
+         }
       if (GetMessage(&m, NULL, 0, 0) == 0) longjmp(mark_sj, -1);
       TranslateMessage(&m);
       DispatchMessage(&m);

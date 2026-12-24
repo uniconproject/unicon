@@ -1353,8 +1353,9 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
     * some attributes of the display and window are used in the context
     */
    if ((wc = w->context = alc_context(w)) == NULL) {
-      *err_index = -2;
+      *err_index = -1;                  /* there is no font */
       free_binding(w);
+      set_errortext_detail(144, uc_font_error());
       return NULL;
       }
 

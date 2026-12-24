@@ -39,8 +39,7 @@ ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
 THRTESTS = gfxthreads
 endif
 
-# Event(w, t) timing out; not on MS Windows graphics, whose event wait
-# ignores the timeout
+# Event(w, t) timing out
 EVTESTS = evtimeout
 
 # a test that waits forever must not hold up the rest
@@ -88,7 +87,7 @@ endif
 
 # MS Windows graphics draws on the desktop
 ifneq ($(findstring ;MS Windows;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS)
 TEST_ENV = $(TIMEOUT)
 endif
 

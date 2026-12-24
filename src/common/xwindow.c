@@ -53,8 +53,8 @@ int translate_key_event(XKeyEvent *event, char *s, KeySym *k)
 
    if (i > 0)
       return i;         /* "normal" key */
-   else if (IsModifierKey(*k))
-      return -1;        /* modifier key */
+   else if (IsModifierKey(*k) || *k == NoSymbol)
+      return -1;        /* modifier key, or one that the layout leaves out */
    else
       return 0;         /* other (e.g. function key) */
 }

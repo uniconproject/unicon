@@ -276,6 +276,10 @@ int co_chng(struct b_coexpr *ncp,
             curpstate->parent->eventsource.dword = D_Coexpr;
             BlkLoc(curpstate->parent->eventsource) = (union block *)ncp;
             }
+#ifdef Concurrent
+         /* a thread that activates &main leaves it its own level */
+         if (!YIELDS_TO_MAIN(ccp, ncp, swtch_typ))
+#endif                                  /* Concurrent */
          TRANSFER_KLEVEL(ncp, ccp);
          break;
       case A_Coret:
@@ -337,7 +341,7 @@ int co_chng(struct b_coexpr *ncp,
 
 #ifdef Concurrent
       if (THREAD_RETURNS(ccp, swtch_typ) ||
-          (IS_TS_ASYNC(ccp->status) && IS_TS_ASYNC(ncp->status)) ||
+          (IS_TS_ASYNC(ccp->status) && IS_TS_ASYNC(LOAD_FLAGS(ncp->status))) ||
           YIELDS_TO_MAIN(ccp, ncp, swtch_typ)) {
       /*
        * The CE thread is genereating a new value, it should go into the outbox.

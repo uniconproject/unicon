@@ -37,4 +37,17 @@ procedure main()
    every 1 to 100 do @C
    write("@T gives ", image(@T))
    write("@T gives ", image(@T))
+   write("three calls deep, &level ", deep(3))
+end
+
+# &level, n calls below here, after a thread has activated &main
+procedure deep(n)
+   local C, T, self
+   if n > 0 then return deep(n - 1)
+   self := &main
+   T := thread { delay(20); 5 @ self }
+   C := create |delay(1)
+   every 1 to 100 do @C
+   @T
+   return &level
 end

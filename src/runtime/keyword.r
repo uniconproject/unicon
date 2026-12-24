@@ -64,6 +64,17 @@ end
 #define tzname _tzname
 #endif
 
+/*
+ * localtime() gives a buffer that all threads share; with threads the
+ * caller's buffer takes the time.  MS Windows keeps one for each thread.
+ * localtime_r() need not look at TZ again, as localtime() does.
+ */
+#if defined(Concurrent) && !NT
+#define LocalTime(t, buf) (tzset(), localtime_r(t, buf))
+#else                                   /* Concurrent && !NT */
+#define LocalTime(t, buf) ((void)(buf), localtime(t))
+#endif                                  /* Concurrent && !NT */
+
 "&clock - a string consisting of the current time of day"
 keyword{2} clock
    abstract {
@@ -72,14 +83,14 @@ keyword{2} clock
    inline {
       int i, offset_hrs;
       time_t t;
-      struct tm *ct;
+      struct tm *ct, tmbuf;
       char sbuf[128], *tmp;
 #if !ConcurrentCOMPILER
       /* why on earth would &clock need a curtstate? */
       CURTSTATVAR();
 #endif                                  /* ConcurrentCOMPILER */
       time(&t);
-      ct = localtime(&t);
+      ct = LocalTime(&t, &tmbuf);
 
       /*
        * Hours west of UTC, as timezone counts them, less one in summer
@@ -168,11 +179,11 @@ keyword{1} date
       }
    inline {
       time_t t;
-      struct tm *ct;
+      struct tm *ct, tmbuf;
       char sbuf[36], *tmp;
 
       time(&t);
-      ct = localtime(&t);
+      ct = LocalTime(&t, &tmbuf);
       sprintf(sbuf, "%04d/%02d/%02d",
          1900 + ct->tm_year, ct->tm_mon + 1, ct->tm_mday);
       Protect(tmp = alcstr(sbuf,(word)10), runerr(0));
@@ -208,7 +219,7 @@ keyword{2} dateline
          "July", "August", "September", "October", "November", "December"
          };
       time_t t;
-      struct tm *ct;
+      struct tm *ct, tmbuf;
       char sbuf[MaxCvtLen];
       int hour;
       char *merid, *tmp;
@@ -220,7 +231,7 @@ keyword{2} dateline
       _tzset();
 #endif
       time(&t);
-      ct = localtime(&t);
+      ct = LocalTime(&t, &tmbuf);
 
       if ((hour = ct->tm_hour) >= 12) {
          merid = "pm";

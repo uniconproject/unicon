@@ -494,6 +494,9 @@ void err_msg(int n, dptr v)
       outimage(stderr, &k_errorvalue, 0);
       putc('\n', stderr);
       }
+#if !COMPILER
+   lacks_note(stderr, k_errornumber);
+#endif                                  /* !COMPILER */
 
 #ifdef Messaging
    if (saveerrno != 0 && k_errornumber >= 1000) {
@@ -535,6 +538,9 @@ void err_msg(int n, dptr v)
          outimage(logfptr, &k_errorvalue, 0);
          putc('\n', logfptr);
          }
+#if !COMPILER
+      lacks_note(logfptr, k_errornumber);
+#endif                                  /* !COMPILER */
       fprintf(logfptr, "Traceback:\n");
      }
 

@@ -1439,6 +1439,7 @@ int interp_x(int fsig,dptr cargp)
    int type, signal, args;
    extern int (*optab[])();
    extern int (*keytab[])();
+   extern int nkeytab;
    struct b_proc *bproc;
 #ifdef MultiProgram
    int lastev = E_Misc;
@@ -2527,6 +2528,10 @@ invokej:
             opnd = GetWord;
             Setup_Arg(0);
 
+            if (opnd <= 0 || opnd >= nkeytab) {
+               err_msg(134, NULL);      /* a later version's */
+               goto efail;
+               }
             signal = ((int (*)(dptr))*(keytab[(int)opnd]))(rargp);
             ripc = IPC_MEM;
             goto C_rtn_term;

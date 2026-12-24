@@ -945,6 +945,7 @@ struct progstate {
 
    struct descrip Kywd_trc;         /* leave global for now   */
    struct b_coexpr *Mainhead;
+   char *Lacks;                 /* see lacks_note(); set at load time */
    char *Code;
    char *Ecode;
    word *Records;

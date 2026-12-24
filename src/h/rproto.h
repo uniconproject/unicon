@@ -503,6 +503,7 @@ void            init_class_methods(void);
 #endif                                  /* NativeObjects */
 #ifdef MultiProgram
    void resolve                 (struct progstate *pstate);
+   void lacks_note              (FILE *f, int n);
    struct progstate *findicode  (word *opnd);
    struct b_coexpr *loadicode   (char *name, struct b_file *theInput,
       struct b_file *theOutput, struct b_file *theError,
@@ -514,6 +515,7 @@ void            init_class_methods(void);
    void EVVariable(dptr dx, int eventcode);
 #else                                   /* MultiProgram */
    void resolve                 (void);
+   void lacks_note              (FILE *f, int n);
 #endif                                  /* MultiProgram */
 
 #ifdef ExternalFunctions

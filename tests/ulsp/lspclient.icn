@@ -12,6 +12,9 @@ import json
 
 global lsp_dir, lsp_root, lsp_msgs, lsp_id
 
+# ulsp's log level; its log goes to local/name.lsperr
+global lsp_loglevel
+
 procedure lsp_init()
    initial lsp_workdir()
    lsp_dir := map(chdir(), "\\", "/")
@@ -199,10 +202,10 @@ procedure lsp_run(name)
    script := "local/" || name || ".sh"
    f := open(script, "wu") | stop("cannot write ", script)
    if part = 1 then
-      write(f, ulsp, " --stdio --loglevel 0 < ", infile, " > ", outfile,
+      write(f, ulsp, " --stdio --loglevel ", (\lsp_loglevel | 0), " < ", infile, " > ", outfile,
             " 2> local/", name, ".lsperr")
    else
-      write(f, "(", feed, ") | ", ulsp, " --stdio --loglevel 0 > ", outfile,
+      write(f, "(", feed, ") | ", ulsp, " --stdio --loglevel ", (\lsp_loglevel | 0), " > ", outfile,
             " 2> local/", name, ".lsperr")
    close(f)
    system("sh " || script)
@@ -276,4 +279,13 @@ procedure lsp_reply(replies, id)
    local m
    every m := !replies do
       if m["id"] === id then return \m["error"] | m["result"]
+end
+
+# the lines of ulsp's log for the test name that contain s
+procedure lsp_log(name, s)
+   local f, line
+   f := open("local/" || name || ".lsperr") | fail
+   while line := read(f) do
+      if find(s, line) then suspend line
+   close(f)
 end

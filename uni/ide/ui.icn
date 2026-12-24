@@ -78,6 +78,8 @@ class UIDE : Dialog(
             }
          }
       self.buffer_win := (WOpen ! (["canvas=hidden"] ||| self.attribs)) | fatal("couldn't open window")
+      WAttrib(self.buffer_win, "size=" || WAttrib(self.win, "width") || "," ||
+         WAttrib(self.win, "height"))
       Raise(self.win)
       return
    end

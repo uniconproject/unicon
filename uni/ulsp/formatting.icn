@@ -12,7 +12,7 @@ package ulsp
 
 import logger
 
-class FormattingHandler(filehandler, params, unicon, tmpdir)
+class FormattingHandler(filehandler, params, unicon, tmpdir, why)
 
    #
    # Sets the class variables for the FormattingHandler.
@@ -60,7 +60,7 @@ class FormattingHandler(filehandler, params, unicon, tmpdir)
    # same ucode, line and column numbers aside?
    #
    method same_program(fname, text, newtext)
-      local dir, w, a, b, oldlpath, oldipath, ok
+      local dir, w, a, b, oldlpath, oldipath, ok, ua, ub
       w := make_work_dir() | {
          Logger.error("formatting: cannot make a directory in ", tmpdir)
          fail
@@ -74,11 +74,12 @@ class FormattingHandler(filehandler, params, unicon, tmpdir)
       setenv("IPATH", path_with(dir, oldipath))
 
       if not compile(a, text) then
-         Logger.info("formatting: ", fname, " does not compile, so it is not formatted")
+         Logger.info("formatting: ", fname, " does not compile, so it is not formatted: ", why)
       else if not compile(b, newtext) then
-         Logger.error("formatting: ", fname, ": the formatted text does not compile")
-      else if not (ucode(a) === ucode(b)) then
-         Logger.error("formatting: ", fname, ": the formatted text compiles differently")
+         Logger.error("formatting: ", fname, ": the formatted text does not compile: ", why)
+      else if not ((ua := ucode(a)) === (ub := ucode(b))) then
+         Logger.error("formatting: ", fname, ": the formatted text compiles differently: ",
+                      ucode_diff(ua, ub))
       else
          ok := 1
 
@@ -90,17 +91,48 @@ class FormattingHandler(filehandler, params, unicon, tmpdir)
 
    #
    # Make the directory dir, write text to ulspdoc.icn in it (see
-   # diagnostics.icn) and compile it there with "unicon -c".
+   # diagnostics.icn) and compile it there with "unicon -c". On failure,
+   # why says what went wrong.
    #
    method compile(dir, text)
-      local f
-      mkdir(dir, 8r700) | fail
-      f := open(dir || "/ulspdoc.icn", "w") | fail
+      local f, status, s
+      mkdir(dir, 8r700) | {
+         why := "cannot make " || dir
+         fail
+      }
+      f := open(dir || "/ulspdoc.icn", "w") | {
+         why := "cannot write " || dir || "/ulspdoc.icn"
+         fail
+      }
       writes(f, text)
       close(f)
       # unicon -c writes the ucode where it runs; its messages go to a
       # file, as ulsp's own output may be the client's stdio
-      if run_unicon(unicon, dir, ["-s", "-c", "ulspdoc.icn"], "ulspfmt.log") === 0 then return
+      status := run_unicon(unicon, dir, ["-s", "-c", "ulspdoc.icn"], "ulspfmt.log")
+      if status === 0 then return
+      why := "unicon -c " || (if /status then "did not run" else "exited with " || image(status))
+      if f := open(dir || "/ulspfmt.log") then {
+         s := ""
+         every 1 to 5 do
+            s ||:= " | " || trim(read(f), '\r') | break
+         close(f)
+         why ||:= s
+      }
+   end
+
+   #
+   # The first line where two ucode strings differ, for the log.
+   #
+   method ucode_diff(ua, ub)
+      local la, lb, i
+      la := fmt_split(ua)
+      lb := fmt_split(ub)
+      # past the end of the shorter one there is no line: &null
+      every i := 1 to max(*la, *lb) do
+         if (la[i] | &null) ~=== (lb[i] | &null) then
+            return "line " || i || ": " || image(la[i] | &null) || " vs " ||
+                   image(lb[i] | &null)
+      return "same lines"
    end
 
    #

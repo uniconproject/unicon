@@ -306,9 +306,12 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
         write(outFile, "\\DeclareRobustCommand{\\uscribettsp}{\\ \\hspace{0pt plus .2em minus .05em}}")
         write(outFile, "\\pdfstringdefDisableCommands{\\def\\uscribettsp{ }}")
         # A description term too wide for the line gets a line of its
-        # own and wraps there, instead of running into the margin.
+        # own and wraps there, instead of running into the margin.  The
+        # term is set twice; its footnote marks count once.
         write(outFile, "\\makeatletter")
-        write(outFile, "\\newcommand{\\uscribeterm}[1]{\\sbox\\z@{\\normalfont\\bfseries #1}%")
+        write(outFile, "\\newcommand{\\uscribeterm}[1]{\\edef\\uscribetermfn{\\number\\value{footnote}}%")
+        write(outFile, "  \\sbox\\z@{\\normalfont\\bfseries #1}%")
+        write(outFile, "  \\setcounter{footnote}{\\uscribetermfn}%")
         write(outFile, "  \\ifdim\\wd\\z@>\\linewidth\\item[]\\hskip-\\labelsep{\\normalfont\\bfseries\\raggedright #1\\par}%")
         write(outFile, "  \\else\\item[{#1}]\\fi}")
         write(outFile, "\\makeatother")
@@ -672,7 +675,24 @@ class LatexOutputter : Outputter (outFile, labelTable, bookTitle,
     # <[param n a DefinitionItem node]>
     #</p>
     method visitDefinitionItem(n)
-        write(outFile, "\\uscribeterm{", escapeLatex(n.getTerm()), "}")
+        local pieces, outer
+        /fnDepth := 0
+        /fnPending := []
+        # A footnote in the item's label is lost: mark it there, and give
+        # its text after the label.
+        outer := fnPending
+        fnPending := []
+        fnDepth +:= 1
+        writes(outFile, "\\uscribeterm{")
+        pieces := \n.getTermNodes() | parseInline(n.getTerm())
+        every (!pieces).accept(self)
+        write(outFile, "}")
+        fnDepth -:= 1
+        if *fnPending > 0 then {
+            writeFootnoteTexts()
+            write(outFile)
+            }
+        fnPending := outer
         every (!n.getChildren()).accept(self)
         return
     end

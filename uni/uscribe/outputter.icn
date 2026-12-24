@@ -992,7 +992,11 @@ class HtmlOutputter : Outputter (outFile, labelTable, bookTitle, navEntries, nav
     # <[param n a DefinitionItem node]>
     #</p>
     method visitDefinitionItem(n)
-        write(outFile, "<dt>", escapeHtml(n.getTerm()), "</dt>")
+        local pieces
+        writes(outFile, "<dt>")
+        pieces := \n.getTermNodes() | parseInline(n.getTerm())
+        every (!pieces).accept(self)
+        write(outFile, "</dt>")
         write(outFile, "<dd>")
         every (!n.getChildren()).accept(self)
         write(outFile, "</dd>")

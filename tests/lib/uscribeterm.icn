@@ -1,0 +1,59 @@
+#
+# uscribeterm.icn -- uscribe gives the term of a definition list the
+# inline markup that other text has, in HTML and in LaTeX.  A term is
+# before its text in the bibliography, and the search index has its links.
+#
+# USCRIBE names the uscribe to test (see the Makefile).  It runs from a
+# file that sh reads, so that the command is the same on MS Windows.
+#
+
+procedure main()
+   local dir, f, fmt, uscribe
+
+   dir := "local/uscribeterm"
+   uscribe := map(getenv("USCRIBE") | "../../bin/uscribe", "\\", "/")
+   mkdir("local")
+   mkdir(dir)
+   f := open(dir || "/ch.rst", "w") | stop("cannot write ", dir, "/ch.rst")
+   write(f, "Chapter\n=======\n\n``lit*`` and **bold** & a_b\n   One.\n\n",
+            "See :ref:`there` [#n]_\n   Two.\n\nplain\n   Three.\n\n",
+            ":ref:`a caption <there>`\n   Four.\n\n",
+            ":cite:`first`\n   Five :cite:`second`.\n\n",
+            ".. [#n] A note.\n\n.. _there:\n\nTarget\n------\n\nText.\n\n",
+            ".. bibliography:: ", dir, "/refs.bib")
+   close(f)
+   f := open(dir || "/refs.bib", "w") | stop("cannot write ", dir, "/refs.bib")
+   every write(f, "@book{", "first" | "second",
+                  ", title={T}, author={A. B.}, year={2000}}")
+   close(f)
+   f := open(dir || "/man", "w") | stop("cannot write ", dir, "/man")
+   write(f, dir, "/ch.rst")
+   close(f)
+   f := open(dir || "/run.sh", "w") | stop("cannot write ", dir, "/run.sh")
+   every fmt := "html" | "latex" do
+      write(f, uscribe, " --format=", fmt, " --manifest=", dir,
+               "/man --targetDir=", dir, "/", fmt, " > ", dir, "/", fmt,
+               ".log 2>&1 || cat ", dir, "/", fmt, ".log")
+   close(f)
+   system("sh " || dir || "/run.sh")
+   show(dir || "/html/ch.html", "<dt>", "</dt>")
+   show(dir || "/latex/book.tex", "\\uscribeterm{", "\n\n")
+   show(dir || "/html/ch.html", "Five", "</")
+   show(dir || "/html/searchindex.js", "See", "Four")
+end
+
+# write what is in file name from each a to the b after it, on one line
+procedure show(name, a, b)
+   local f, s, t
+   f := open(name) | stop("cannot read ", name)
+   s := ""
+   every s ||:= !f || "\n"
+   close(f)
+   s ? while tab(find(a)) do {
+      t := tab(find(b) | 0)
+      t ? {
+         while writes(tab(upto('\n'))) do move(1)
+         write(tab(0))
+         }
+      }
+end

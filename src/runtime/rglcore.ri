@@ -245,6 +245,23 @@ static struct {
    };
 
 /*
+ * What the uniforms of a program were given last.  u3db_locate() fills it
+ * with what no uniform is given, because a shader can begin with values
+ * of its own.
+ */
+struct u3db_had {
+   float mv[16], proj[16], nm[9], mat[16], shininess;
+   int vcolors, texenv, spheremap, text, skin;
+   float scene[16], own[16], amount, color[3];
+   int look;
+   float lookamount, lookcolor[3];
+   int fog;
+   float fogcolor[3], fogrange[2];
+   int shadows, shadowlight[U3D_MAXSHADOWS];
+   float shadowmat[U3D_MAXSHADOWS][16], shadowamount;
+   };
+
+/*
  * The backend's own objects, one set per graphics context.  Each has its
  * own shader program and buffers; where OpenGL contexts share them (SDL)
  * they may be used in the OpenGL context of any window.  Vertex array
@@ -267,6 +284,7 @@ struct u3db_program {                   /* that lights and colors a draw */
    GLint amount, color;
    GLint rect, size;                    /* and for one of an effect */
    int lightserial;                     /* lights it has */
+   struct u3db_had had;
    struct u3d_use *use;                 /* whose settings it has, */
    unsigned long serial;                /*    and which of its values */
    };
@@ -1265,6 +1283,7 @@ static void u3db_locate(struct u3db_program *u)
    u->extra = gl_GetUniformLocation(p, "u_extra");
    u->bumpscale = gl_GetUniformLocation(p, "u_bumpscale");
    u->tinted = 1;                       /* until the first draw without */
+   memset(&u->had, 0xff, sizeof(u->had));       /* NaN and -1 */
    gl_UseProgram(p);
    gl_Uniform1i(gl_GetUniformLocation(p, "u_bumps"), U3DB_BUMPUNIT);
    gl_Uniform1i(gl_GetUniformLocation(p, "u_glowmap"), U3DB_GLOWUNIT);
@@ -1779,6 +1798,25 @@ static void u3db_settings(struct u3db_context *b, struct u3db_program *u,
 }
 
 /*
+ * u3db_new(had, v, n) - whether the n bytes of v are not what a uniform
+ * was given last, had, which they are from now on.  Most of a draw's state
+ * is that of the draw before it, and each call that sets a uniform takes
+ * time.
+ */
+static int u3db_new(void *had, void *v, size_t n)
+{
+   if (memcmp(had, v, n) == 0)
+      return 0;
+   memcpy(had, v, n);
+   return 1;
+}
+
+#define U3DB_1I(u, f, v) \
+   do if ((u)->had.f != (v)) gl_Uniform1i((u)->f, (u)->had.f = (v)); while (0)
+#define U3DB_1F(u, f, v) \
+   do if ((u)->had.f != (v)) gl_Uniform1f((u)->f, (u)->had.f = (v)); while (0)
+
+/*
  * u3db_state() - give the shader program the state of a draw call.
  */
 static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
@@ -1808,15 +1846,19 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
       gl_Uniform1i(u->extra, 0);
       u->tinted = 0;
       }
-   gl_UniformMatrix4fv(u->mv, 1, GL_FALSE, d->mv);
-   gl_UniformMatrix4fv(u->proj, 1, GL_FALSE, d->proj);
-   gl_UniformMatrix3fv(u->nm, 1, GL_FALSE, d->nm);
-   gl_Uniform4fv(u->mat, 4, d->mat->color[0]);
-   gl_Uniform1f(u->shininess, d->mat->shininess);
-   gl_Uniform1i(u->vcolors, d->vcolors);
-   gl_Uniform1i(u->texenv, d->texenv);
-   gl_Uniform1i(u->spheremap, d->spheremap);
-   gl_Uniform1i(u->text, d->text);
+   if (u3db_new(u->had.mv, d->mv, sizeof(d->mv)))
+      gl_UniformMatrix4fv(u->mv, 1, GL_FALSE, d->mv);
+   if (u3db_new(u->had.proj, d->proj, sizeof(d->proj)))
+      gl_UniformMatrix4fv(u->proj, 1, GL_FALSE, d->proj);
+   if (u3db_new(u->had.nm, d->nm, sizeof(d->nm)))
+      gl_UniformMatrix3fv(u->nm, 1, GL_FALSE, d->nm);
+   if (u3db_new(u->had.mat, d->mat->color[0], sizeof(u->had.mat)))
+      gl_Uniform4fv(u->mat, 4, d->mat->color[0]);
+   U3DB_1F(u, shininess, d->mat->shininess);
+   U3DB_1I(u, vcolors, d->vcolors);
+   U3DB_1I(u, texenv, d->texenv);
+   U3DB_1I(u, spheremap, d->spheremap);
+   U3DB_1I(u, text, d->text);
    /*
     * Each draw binds its own texture, since the one before it may have
     * bound another.  A sampler left on the default texture is unloadable
@@ -1825,32 +1867,43 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
     */
    glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
    u3db_seetexture(b, d->tex != 0 && d->smooth && !d->text);
-   gl_Uniform1i(u->skin, b->skinned);
+   U3DB_1I(u, skin, b->skinned);
    if (d->use != NULL) {
-      gl_UniformMatrix4fv(u->scene, 1, GL_FALSE, d->scene);
-      gl_UniformMatrix4fv(u->own, 1, GL_FALSE, d->own);
-      if (u->back >= 0) {               /* it has a shape() */
-         for (i = 0; i < 16; i++)
-            own[i] = d->own[i];
-         u3d_inverse(back, own);
-         gl_UniformMatrix4fv(u->back, 1, GL_FALSE, back);
+      if (u3db_new(u->had.scene, d->scene, sizeof(u->had.scene)))
+         gl_UniformMatrix4fv(u->scene, 1, GL_FALSE, d->scene);
+      if (u3db_new(u->had.own, d->own, sizeof(d->own))) {
+         gl_UniformMatrix4fv(u->own, 1, GL_FALSE, d->own);
+         if (u->back >= 0) {            /* it has a shape() */
+            for (i = 0; i < 16; i++)
+               own[i] = d->own[i];
+            u3d_inverse(back, own);
+            gl_UniformMatrix4fv(u->back, 1, GL_FALSE, back);
+            }
          }
-      gl_Uniform1f(u->amount, d->lookamount);
-      gl_Uniform3fv(u->color, 1, d->lookcolor);
+      U3DB_1F(u, amount, d->lookamount);
+      if (u3db_new(u->had.color, d->lookcolor, sizeof(d->lookcolor)))
+         gl_Uniform3fv(u->color, 1, d->lookcolor);
       u3db_settings(b, u, d->use);
       }
-   gl_Uniform1i(u->look, d->look);
-   gl_Uniform1f(u->lookamount, d->lookamount);
-   gl_Uniform3fv(u->lookcolor, 1, d->lookcolor);
-   gl_Uniform1i(u->fog, d->fog);
-   gl_Uniform3fv(u->fogcolor, 1, d->fogcolor);
-   gl_Uniform2fv(u->fogrange, 1, d->fogrange);
-   gl_Uniform1i(u->shadows, d->nshadows);
+   U3DB_1I(u, look, d->look);
+   U3DB_1F(u, lookamount, d->lookamount);
+   if (u3db_new(u->had.lookcolor, d->lookcolor, sizeof(d->lookcolor)))
+      gl_Uniform3fv(u->lookcolor, 1, d->lookcolor);
+   U3DB_1I(u, fog, d->fog);
+   if (u3db_new(u->had.fogcolor, d->fogcolor, sizeof(d->fogcolor)))
+      gl_Uniform3fv(u->fogcolor, 1, d->fogcolor);
+   if (u3db_new(u->had.fogrange, d->fogrange, sizeof(d->fogrange)))
+      gl_Uniform2fv(u->fogrange, 1, d->fogrange);
+   U3DB_1I(u, shadows, d->nshadows);
    if (d->nshadows > 0) {
-      gl_Uniform1iv(u->shadowlight, d->nshadows, d->shadowlight);
-      gl_UniformMatrix4fv(u->shadowmat, d->nshadows, GL_FALSE,
-                          d->shadowmat[0]);
-      gl_Uniform1f(u->shadowamount, d->shadowamount);
+      if (u3db_new(u->had.shadowlight, d->shadowlight,
+                   d->nshadows * sizeof(int)))
+         gl_Uniform1iv(u->shadowlight, d->nshadows, d->shadowlight);
+      if (u3db_new(u->had.shadowmat, d->shadowmat[0],
+                   d->nshadows * sizeof(u->had.shadowmat[0])))
+         gl_UniformMatrix4fv(u->shadowmat, d->nshadows, GL_FALSE,
+                             d->shadowmat[0]);
+      U3DB_1F(u, shadowamount, d->shadowamount);
       }
 
    if (u->lightserial != d->lightserial) {

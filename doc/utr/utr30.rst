@@ -491,15 +491,21 @@ word-sized hashes of its coordinates, of the normals, texture
 coordinates and colors it is drawn with, and of how they are read (the
 ``meshmode``, the ``dim`` and the ``normode``). A kept batch
 also keeps a copy of those numbers. When a redraw reads a batch
-from arrays it was drawn from before, the arrays are compared
-with the copy, once per redraw however many passes draw them,
-and again if a garbage collection has moved them since; other
-arrays are hashed. A batch whose numbers match is drawn
+from arrays it was drawn from before, each array that no
+element was assigned in since is taken as unchanged: it has a
+mark, which every assignment to an element clears. The other
+arrays are compared with the copy, once per redraw however many
+passes draw them. So are all of them after a garbage collection,
+which can move them, and after a call of a C function in the
+``loadfunc()`` convention, which can store in them unseen.
+Arrays outside the block region are always compared, and in a
+program that has started a thread all are. Arrays not drawn before are hashed. A batch whose numbers match is drawn
 from its vertex buffer, with no vertex converted, triangulated
 or sent. One that does not match is streamed, so a program that
 rewrites the vertices of a mesh in place each frame, or swaps in
 another array, sees the change at the next ``Refresh()``, and
-pays for nothing but the comparison and the hashing. Several
+pays for nothing but the comparison and the hashing. A batch
+that nothing was assigned in costs the same whatever its size. Several
 arrays with the same numbers, such as copies of one model, share
 a batch. A see-through batch
 (:ref:`section 7.14 <sec-seethrough>`) is streamed and not kept.
@@ -2860,6 +2866,11 @@ renderer:
   file, an index past the end of a list, JSON that is cut off,
   a missing buffer file, a required extension that is not read
   and a list of required extensions that holds a number fail.
+- ``stores`` changes a coordinate of a kept batch in every way
+  a program can: by assignment, swap, augmented and reversible
+  assignment, through a variable from ``!``, after a collection
+  and from another thread. It checks that each shows on the next
+  redraw.
 - ``batch`` draws a floor of 800 triangles under a sphere that
   casts a shadow on it, and reads a grid of pixels. It checks
   that the floor is drawn the same after several redraws, when

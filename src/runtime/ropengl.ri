@@ -2452,15 +2452,23 @@ static int getparam(dptr t, char *name, dptr d)
    struct b_table *tp;
    union block *ep;
    struct hgstate state;
+   struct descrip key;
+   word len = strlen(name);
+   int found;
 
    if (!is:table(*t))
       return 0;
    tp = BlkD(*t, Table);
+   MakeStr(name, len, &key);
+   ep = *memb((union block *)tp, &key, hash(&key), &found);
+   if (found) {
+      *d = ep->Telem.tval;
+      return !is:null(*d);
+      }
    for (ep = hgfirst((union block *)tp, &state); ep != NULL;
         ep = hgnext((union block *)tp, &state, ep))
-      if (is:string(ep->Telem.tref) &&
-          StrLen(ep->Telem.tref) == strlen(name) &&
-          !memcmp(StrLoc(ep->Telem.tref), name, strlen(name))) {
+      if (is:string(ep->Telem.tref) && StrLen(ep->Telem.tref) == len &&
+          !memcmp(StrLoc(ep->Telem.tref), name, len)) {
          *d = ep->Telem.tval;
          return !is:null(*d);
          }
@@ -2494,7 +2502,7 @@ static int checkparams(dptr t, struct u3d_shader *sh)
          if (StrLen(k) == 4 && !memcmp(StrLoc(k), "time", 4))
             continue;
          for (i = 0; i < sh->nset; i++)
-            if (StrLen(k) == strlen(sh->set[i].name) &&
+            if (StrLen(k) == sh->set[i].namelen &&
                 !memcmp(StrLoc(k), sh->set[i].name, StrLen(k)))
                break;
          if (i < sh->nset && sh->set[i].type != U3D_SOTHER)
@@ -2581,10 +2589,14 @@ static int useshader(wbp w, struct b_record *rp, int effect,
    char err[512];
    int i;
 
+   if ((*up = u3d_useagain(effect, id)) != NULL)
+      return Succeeded;
    source = rp->fields[2];
    params = rp->fields[5];
-   sh = u3d_getshader(effect, StrLoc(source), StrLen(source), err,
-                      sizeof(err));
+   sh = u3d_sameshader(effect, id, StrLoc(source), StrLen(source));
+   if (sh == NULL)
+      sh = u3d_getshader(effect, StrLoc(source), StrLen(source), err,
+                         sizeof(err));
    if (sh == NULL)
       return shadererror(err);
    if (checkparams(&params, sh) != Succeeded)
@@ -2602,6 +2614,7 @@ static int useshader(wbp w, struct b_record *rp, int effect,
          ReturnErrVal(102, d, RunError);
       use->time = t;
       }
+   u3d_useread(use, StrLoc(source));
    *up = use;
    return Succeeded;
 }

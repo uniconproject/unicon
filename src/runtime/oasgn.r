@@ -545,6 +545,7 @@ int array_asgn(dptr dest, const dptr src)
       if (xlist->listtail == NULL) {
          if (cnv:C_double(*src, yy)){
             *(double *)( (word *) VarLoc(*dest) + Offset(*dest)) = yy;
+            ArrStamp(BlkLoc(*dest)) = 0;
             stored = 1;
             }
          }

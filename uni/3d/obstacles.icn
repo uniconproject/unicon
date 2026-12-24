@@ -22,7 +22,8 @@ record Obstacle(x, z, r, what, top, w, d, c, s)
 class Obstacles(
    cell,
    grid_squares,     # table of lists of Obstacle()s, by the square they are in
-   grid_largest      # radius there is
+   grid_largest,     # radius there is
+   grid_large        # list of those with a radius over cell
    )
 
    #
@@ -55,6 +56,7 @@ class Obstacles(
       /grid_squares[k] := []
       put(grid_squares[k], o)
       grid_largest <:= o.r
+      if o.r > cell then put(grid_large, o)
       return o
    end
 
@@ -69,6 +71,8 @@ class Obstacles(
       if l[i := 1 to *l] === o then {
          if *l = 1 then delete(grid_squares, k)
          else grid_squares[k] := l[1:i] ||| l[i + 1:0]
+         if grid_large[i := 1 to *grid_large] === o then
+            grid_large := grid_large[1:i] ||| grid_large[i + 1:0]
          return o
          }
    end
@@ -78,23 +82,34 @@ class Obstacles(
    # touches; 0 if omitted.
    #
    method near(x, z, r)
-      local i, j, o, reach, p
+      local i, j, o, reach
       /r := 0
       reach := r + grid_largest
+      if grid_largest > cell & *grid_large < (reach / cell) ^ 2 then {
+         # Few are large: look as far as the middle of one, where it is
+         # kept, only if it is touched.
+         reach := r + cell
+         every o := !grid_large do
+            if (o.x - x) ^ 2 + (o.z - z) ^ 2 < (o.r + r) ^ 2 &
+               (/o.w | touches_box(o, x, z, r)) then
+                  every reach <:= cell + (abs(o.x - x) | abs(o.z - z))
+         }
       every i := column(x - reach) to column(x + reach) do
          every j := column(z - reach) to column(z + reach) do
             every o := !\grid_squares[i || "," || j] do
-               if (o.x - x) ^ 2 + (o.z - z) ^ 2 < (o.r + r) ^ 2 then {
-                  if \o.w then {
-                     # from the nearest point of the box
-                     p := inside(o, x, z)
-                     p[1] := beyond(p[1], o.w / 2.0)
-                     p[2] := beyond(p[2], o.d / 2.0)
-                     if p[1] ^ 2 + p[2] ^ 2 >= r * r & (p[1] | p[2]) ~= 0 then
-                        next
-                     }
-                  suspend o
-                  }
+               if (o.x - x) ^ 2 + (o.z - z) ^ 2 < (o.r + r) ^ 2 &
+                  (/o.w | touches_box(o, x, z, r)) then suspend o
+   end
+
+   # fails if a circle of radius r at x, z does not touch the box o
+   method touches_box(o, x, z, r)
+      local p
+      # from the nearest point of the box
+      p := inside(o, x, z)
+      p[1] := beyond(p[1], o.w / 2.0)
+      p[2] := beyond(p[2], o.d / 2.0)
+      if p[1] ^ 2 + p[2] ^ 2 >= r * r & (p[1] | p[2]) ~= 0 then fail
+      return
    end
 
    # the point x, z on the axes of a box
@@ -254,4 +269,5 @@ class Obstacles(
       if cell <= 0 then runerr(205, size)
       grid_squares := table()
       grid_largest := 0
+      grid_large := []
 end

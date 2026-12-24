@@ -49,6 +49,7 @@ procedure main()
    thekeys()
    land()
    round_things()
+   long_wall()
    camera()
    moving()
    actors()
@@ -220,6 +221,37 @@ procedure round_things()
    show("removed", if o.near(-7, -7) then "still there" else "gone",
         if \o.grid_squares[o.square(p.x, p.z)] then "its square stays" else "with its square",
         if o.discard(p) then "twice" else "once")
+end
+
+# a wall that is long for the squares, and small things on both sides:
+# the same are near as with squares that all of them fit in
+procedure long_wall()
+   local o, all, gates, p, q, i, x, z, r, n, wrong
+   gates := []
+   o := Obstacles(4)
+   all := Obstacles(100)
+   every p := o | all do {
+      every i := 0 to 99 do p.add(i % 10 * 8 - 36.5, i / 10 * 8 - 36.5, 1, i)
+      p.add_box(0, 0, 70, 1, 0, "wall")
+      put(gates, p.add_box(0, 0, 60, 2, 90, "gate"))
+      }
+   n := wrong := 0
+   every i := 0 to 1 do {
+      every x := -39 to 39 by 3 & z := -39 to 39 by 3 & r := 0 | 0.7 | 5 do {
+         p := set()
+         every insert(p, o.near(x, z, r).what)
+         q := set()
+         every insert(q, all.near(x, z, r).what)
+         n +:= *p
+         if *p ~= *q | *(p -- q) > 0 then wrong +:= 1
+         }
+      p := o.slide(33, 0.2, 0.5)
+      show("at the wall", p[1], p[2])
+      # then without the gate
+      o.discard(gates[1])
+      all.discard(gates[2])
+      }
+   show("beside walls", n, wrong)
 end
 
 procedure camera()

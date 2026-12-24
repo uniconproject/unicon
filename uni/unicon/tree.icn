@@ -987,6 +987,8 @@ procedure scopecheck_proc(node)
    if node.children[4] ~=== &null then
       scopecheck_expr(node.children[4].children[2], local_vars)
 
+   scopecheck_locals(node.children[3], local_vars)
+
    # The procbody expressions
    scopecheck_procbody(node.children[5], local_vars)
 end
@@ -1021,23 +1023,17 @@ procedure scopecheck_locals(n, localvars, selfvars)
    if /n then fail
    if type(n) == "treenode" then {
       case n.label of {
-         "locals2": { # locals LOCAL varlist
+         "locals2" | "locals3": { # locals LOCAL varlist, locals STATIC stalist
             scopecheck_locals(n.children[1], localvars, selfvars)
             scopecheck_locals(n.children[3], localvars, selfvars)
             }
-         "locals3": { # locals STATIC varlist
-            scopecheck_locals(n.children[1], localvars, selfvars)
-            # need different rules for static initializers, if we
-            # ever decide to allow them
-            # scopecheck_locals(n.children[3], localvars, selfvars)
-            }
-         "varlist2": {
+         "varlist2" | "stalist2": {
             scopecheck_expr(n.children[3], localvars, selfvars)
             }
-         "varlist3": {
+         "varlist3" | "stalist3": {
             scopecheck_locals(n.children[1], localvars, selfvars)
             }
-         "varlist4": {
+         "varlist4" | "stalist4": {
             scopecheck_locals(n.children[1], localvars, selfvars)
             scopecheck_expr(n.children[5], localvars, selfvars)
             }

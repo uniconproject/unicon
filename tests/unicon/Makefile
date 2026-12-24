@@ -27,11 +27,11 @@ tester.u: $(DATA)/tester.icn
 
 list_test FxPtTest: | tester.u
 
-# Package whose class pkgsuper.icn and pkgimport2.icn inherit from.
+# Package that pkgsuper.icn, pkgimport2.icn and pkginit.icn import.
 superpkg.u: $(DATA)/superpkg.icn
 	@$(UCI) -s -u -c $^
 
-pkgsuper pkgimport2: | superpkg.u
+pkgsuper pkgimport2 pkginit: | superpkg.u
 
 # linkmain.icn only links the file that holds main.
 linkmainlib.u: $(DATA)/linkmainlib.icn

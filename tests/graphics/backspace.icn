@@ -1,0 +1,34 @@
+#
+# A backspace in a line that read() or reads() gets from a window takes
+# back what one key typed.  The Latin-1 letters \xc2 and \xa3 are two keys,
+# though their bytes are those of one character in UTF-8.
+#
+
+link enqueue
+
+procedure main()
+   local w, i
+
+   w := open("backspace", "g", "canvas=hidden", "size=100,100") |
+      stop("can't open a window: ", &errortext)
+
+   write("two keys: ", typed(w, "\xc2", "\xa3", "\b", "\r"))
+   write("one key: ", typed(w, "a", "\xd8\xb4", "\b", "\r"))
+   write("both: ", typed(w, "\xc2", "\xd8\xb4", "\xa3", "\b", "\b", "\b", "b", "\r"))
+   write("too many: ", typed(w, "a", "\b", "\b", "b", "\r"))
+
+   every Enqueue(w, "\xc2" | "\xa3" | "\b" | "b" | "c")
+   write("reads(): ", image(reads(w, 3)))
+
+   # more keys, and more backspaces in a row, than read() keeps track of
+   every 1 to 300 do Enqueue(w, "x")
+   every 1 to 280 do Enqueue(w, "\b")
+   Enqueue(w, "\r")
+   write("long line: ", *read(w))
+   close(w)
+end
+
+procedure typed(w, keys[])
+   every Enqueue(w, !keys)
+   return image(read(w))
+end

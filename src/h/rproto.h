@@ -1373,6 +1373,7 @@ struct descrip register_sig     (int sig, struct descrip handler);
 void signal_dispatcher          (int sig);
 void trap_dispatch              (int sig);
 void run_pending_traps          (void);
+int  trap_is_pending            (void);
 #if UNIX
 int read_wait                   (dptr f, int raw, long *limit);
 int write_wait                  (dptr f);

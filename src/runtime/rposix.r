@@ -8323,6 +8323,18 @@ void run_pending_traps(void)
       }
 }
 
+/*
+ * Has a trapped signal come whose handler has not run yet?
+ */
+int trap_is_pending(void)
+{
+#ifdef MultiProgram
+   return (ATOMIC_LOAD(curpstate->attention) & ATTN_TRAP) != 0;
+#else                                   /* MultiProgram */
+   return ATOMIC_LOAD(traps_attention) != 0;
+#endif                                  /* MultiProgram */
+}
+
 #ifdef UniconLibrary
 /*
  * trap_abandon - the trap() handler of sig, which run_pending_traps()
@@ -8780,7 +8792,8 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
             FD_ZERO(&readset);
             FD_SET(fd, &readset);
             tv.tv_sec = tv.tv_usec = 0;
-            if ((srv = select(fd+1, &readset, NULL, NULL, &tv)) == 0) {
+            srv = select(fd+1, &readset, NULL, NULL, &tv);
+            if (srv == 0 || (srv == -1 && errno == EINTR)) {
                /* Nothing more is available */
                break;
                }
@@ -8830,6 +8843,8 @@ static dptr u_read_file(dptr f, int n, int fstatus, dptr d)
                FD_SET(fd, &readset);
                tv.tv_sec = tv.tv_usec = 0;
                srv = select(fd+1, &readset, NULL, NULL, &tv);
+               if (srv < 0 && errno == EINTR)
+                  srv = 0;
                }
             if (srv < 0) {
                int err = errno;

@@ -2,7 +2,10 @@
 # udb as an editor runs it, over the Debug Adapter Protocol: breakpoints
 # in a source file that the program records with a directory are set by
 # the file's whole path, stop the program and are cleared.  Watchpoints
-# on a variable are set or refused.
+# on a variable are set or refused.  The program is named by a path that
+# is not whole, and the source of a frame comes as a whole path.  Every
+# request has a response, also one that udb cannot do, and the editor
+# hears of the program's end.
 #
 # UDB is the udb to test, and TEST_SRCDIR the directory of this file.
 #
@@ -12,10 +15,10 @@ import json
 global sock, seq, udbs, log
 
 procedure main()
-   local udb, port, src
+   local udb, port, src, v
 
    udb := getenv("UDB") | "../../bin/udb"
-   src := table("path", absolute((getenv("TEST_SRCDIR") | ".") || "/data/subdir.icn"))
+   src := table("path", absolute((getenv("TEST_SRCDIR") | ".") || "/data/deep.icn"))
    udbs := []
    log := open("local/udb.out", "w") | stop("cannot write local/udb.out")
    &random := gettimeofday().usec
@@ -31,7 +34,7 @@ procedure main()
    seq := 0
 
    request("initialize", table())
-   request("launch", table("program", absolute("subprog.icn")))
+   request("launch", table("program", "local/../deepprog.icn"))
    await("request", "runInTerminal")
    send(table("type", "response", "command", "runInTerminal", "success", "__true__",
               "body", table("shellProcessId", start([udb, "--dapproxy", port + 10]))))
@@ -44,12 +47,33 @@ procedure main()
    stopped()
    request("stackTrace", table("threadId", 1))
    every show(!await("response", "stackTrace")["body"]["stackFrames"])
+   answer("scopes", table("frameId", 5))
+   writes("scopes:")
+   every writes(" ", (!answer("scopes", table("frameId", 0))["scopes"])["name"])
+   write()
+   every v := !answer("variables", table("variablesReference", 4))["variables"] do
+      write("variable: ", v["name"], " = ", v["value"])
+   answer("variables", table("variablesReference", 77))
+   write("hover: ", answer("evaluate", table("context", "hover", "frameId", 0,
+                                              "expression", "2 * n"))["result"])
+   write("command: ", image(answer("evaluate", table("context", "repl",
+                                              "expression", "-exec bt"))["result"]))
+   answer("pause")
    breakpoints(src, 8)
    watchpoints("n", "", "read", "write")    # the second replaces the first
    watchpoints("n", "= ", "write")          # no value to compare with
    watchpoints("n", "")
    request("continue", table("threadId", 1))
    stopped()
+   breakpoints(src, 21)                     # more frames than fit a page
+   request("continue", table("threadId", 1))
+   stopped()
+   request("stackTrace", table("threadId", 1))
+   write("frames: ", *await("response", "stackTrace")["body"]["stackFrames"])
+   request("continue", table("threadId", 1))
+   write("exited: ", await("event", "exited")["body"]["exitCode"])
+   write(await("event", "terminated")["event"])
+   answer("stackTrace", table("threadId", 1))
    request("disconnect")
    await("response", "disconnect")
 end
@@ -96,9 +120,23 @@ procedure stopped()
    write("stopped: ", e["body"]["reason"])
 end
 
+# An editor in another directory opens the source by its path.
 procedure show(frame)
+   local path
+   path := frame["source"]["path"]
    write("frame: ", frame["name"], " line ", frame["line"], ", ",
-         if stat(frame["source"]["path"]) then "source found" else "no source")
+         if not stat(path) then "no source"
+         else if path[1] == "/" & not find("/../", path) then "source found"
+         else "source path is not whole")
+end
+
+# the body of the response to a request, if udb does it
+procedure answer(command, arguments)
+   local r
+   request(command, arguments)
+   r := await("response", command)
+   if r["success"] === "__true__" then return \r["body"] | table()
+   write(command, ": refused")
 end
 
 procedure request(command, arguments)

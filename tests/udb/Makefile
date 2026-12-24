@@ -28,7 +28,7 @@ endif
 CON=$(shell $(UC) -features | grep -o "event monitoring")
 PAT=$(shell $(UC) -features 2>/dev/null | grep -o "pattern type")
 
-PROGS=watchme printme prime scopes subprog
+PROGS=watchme printme prime scopes subprog deepprog
 UDBTST=basic print breakpoints watchpoints counter_line counter_syntax \
        counter_deref counter_pcall coexp scoping subdir progdir
 
@@ -71,7 +71,7 @@ subdir: subprog
 progdir: PROG=local/moved/away
 progdir: local/moved/away
 adapter: TEST_ENV=UDB=$(UDB)
-adapter: subprog
+adapter: deepprog
 ifeq ($(PAT),pattern type)
 print: printme
 endif
@@ -109,8 +109,11 @@ prime: foo.icn prime.icn
 scopes: scopepkg.icn scopes.icn
 	@$(UC) $(UFLAGS) -o $@ $^
 
-# records its source name with its directory
+# these record their source name with its directory
 subprog: data/subdir.icn
+	@$(UC) -s -o $@ $<
+
+deepprog: data/deep.icn
 	@$(UC) -s -o $@ $<
 
 # records its source as local/away.icn, which is there only from the

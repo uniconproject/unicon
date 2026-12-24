@@ -1,0 +1,222 @@
+#
+# Large batches of polygons, which the renderer keeps on the GPU from
+# their second redraw for as long as their numbers stay the same.  A
+# batch is drawn the same however often it is redrawn, casts the same
+# shadow, and shows a change of a coordinate, a normal or a texture
+# coordinate on the next redraw.
+#
+procedure main()
+   local w, canvas, L, N, T, i, j, first, r, moved
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("batch", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse white; position 1,1,1")
+   Eye(w, 0, 10, 0.01, 0, 0, 0)
+
+   # a floor of 20 by 20 squares, two triangles each, and a roof over
+   # part of it
+   L := []
+   every i := -10 to 9 do
+      every j := -10 to 9 do
+         put(L, i / 2.0, 0, j / 2.0,  i / 2.0, 0, (j + 1) / 2.0,
+                (i + 1) / 2.0, 0, (j + 1) / 2.0,
+                i / 2.0, 0, j / 2.0,  (i + 1) / 2.0, 0, (j + 1) / 2.0,
+                (i + 1) / 2.0, 0, j / 2.0)
+   WAttrib(w, "meshmode=triangles")
+   Fg(w, "diffuse white")
+   FillPolygon(w, L)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 1.5, 0, 0.5)
+   Shadows(w)
+
+   first := picture(w)
+   result("drawn", create *lit(first) > *first / 2)
+   every 1 to 4 do
+      Refresh(w)
+   result("redrawn the same", create same(picture(w), first))
+
+   # the triangles in the display list are the program's to change
+   every r := !WindowContents(w) do
+      if type(r) == "list" & r[1] == "FillPolygon" then
+         L := r[-1]
+   every i := 1 to *L by 3 do
+      if L[i] > 0 then L[i + 1] := -100.0
+   Refresh(w)
+   moved := picture(w)
+   result("half moved away", create *first / 5 < *lit(moved) < *lit(first))
+   every 1 to 4 do
+      Refresh(w)
+   result("still moved away", create same(picture(w), moved))
+   every i := 2 to *L by 3 do
+      L[i] := 0.0
+   every 1 to 3 do
+      Refresh(w)
+   result("moved back", create same(picture(w), first))
+   collect()
+   every 1 to 3 do
+      Refresh(w)
+   result("the same after a collection", create same(picture(w), first))
+
+   # two lists of the same numbers, drawn in two places; changing one
+   # leaves the other as it was
+   EraseArea(w)
+   L := []
+   every i := -5 to 4 do
+      every j := -5 to 4 do
+         put(L, i / 2.5, 0, j / 2.5,  i / 2.5, 0, (j + 1) / 2.5,
+                (i + 1) / 2.5, 0, (j + 1) / 2.5,
+                i / 2.5, 0, j / 2.5,  (i + 1) / 2.5, 0, (j + 1) / 2.5,
+                (i + 1) / 2.5, 0, j / 2.5)
+   Fg(w, "diffuse white")
+   every i := -2.5 | 2.5 do {
+      PushMatrix(w)
+      Translate(w, i, 0, 0)
+      FillPolygon(w, L)
+      PopMatrix(w)
+      }
+   first := picture(w)
+   every 1 to 3 do
+      Refresh(w)
+   result("copies redrawn the same", create same(picture(w), first))
+   every r := !WindowContents(w) do
+      if type(r) == "list" & r[1] == "FillPolygon" then
+         L := r[-1]
+   every i := 2 to *L by 3 do
+      L[i] := -100.0
+   Refresh(w)
+   moved := picture(w)
+   result("one copy moved away",
+          create *lit(first) / 3 < *lit(moved) < *lit(first) * 2 / 3)
+   every 1 to 3 do
+      Refresh(w)
+   result("the other copy stays", create same(picture(w), moved))
+
+   # normals and texture coordinates are part of what is kept
+   EraseArea(w)
+   L := []
+   every i := 1 to 30 do
+      put(L, -4, 0, 4,  4, 0, 4,  0, 0, -4)
+   N := []
+   every i := 1 to 90 do
+      put(N, 0, 1, 0)
+   WAttrib(w, "normode=on")
+   Normals(w, N)
+   Fg(w, "diffuse white")
+   FillPolygon(w, L)
+   first := picture(w)
+   every 1 to 3 do
+      Refresh(w)
+   every r := !WindowContents(w) do
+      if type(r) == "list" & r[1] == "Normals" then
+         N := r[-1]
+   every i := 2 to *N by 3 do
+      N[i] := -1.0
+   Refresh(w)
+   result("normals changed", create *lit(picture(w)) < *lit(first) / 2)
+
+   # a collection in the middle of a redraw can move the array of one
+   # batch to where another's was; each is still drawn in its own place
+   EraseArea(w)
+   WAttrib(w, "normode=auto")
+   write("told apart after a collection in a redraw: ",
+         (apart(w) & "ok") | "wrong")
+end
+
+#
+# Two batches of as many numbers, one in each half of the window, with
+# records between them whose redraw allocates strings.  The array of the
+# first is preceded by one that is garbage, so the first collection moves
+# the second array to where the first was.  The string region is left
+# with room for a few redraws.
+#
+procedure apart(w)
+   local LA, LB, LG, fogs, junk, C, a, b, n, c0
+   Fg(w, "emission white")
+   LA := []
+   LB := []
+   LG := []
+   every 1 to 22 do {
+      put(LA, -4.0, 0.0, 2.0,  -1.0, 0.0, 2.0,  -2.5, 0.0, -2.0)
+      put(LG, -4.0, 0.0, 2.0,  -1.0, 0.0, 2.0,  -2.5, 0.0, -2.0)
+      put(LB, 1.0, 0.0, 2.0,  4.0, 0.0, 2.0,  2.5, 0.0, -2.0)
+      }
+   fogs := []
+   every 1 to 300 do
+      put(fogs, Fog(w, "white", 5000, 6000))
+   WAttrib(w, "buffer=on")
+   junk := []
+   while strfree() > 9000 do
+      put(junk, repl("x", 500))
+   collect()
+   FillPolygon(w, LG)
+   FillPolygon(w, LA)
+   FillPolygon(w, LB)
+   C := WindowContents(w)
+   b := pull(C)
+   a := pull(C)
+   pull(C)
+   every 1 to *fogs do
+      pull(C)
+   put(C, a)
+   every put(C, !fogs)
+   put(C, b)
+   a := b := &null
+   c0 := &collections
+   every n := 1 to 100 do {
+      Refresh(w)
+      if not (*lit([Pixel(w, 40, 60, 1, 1), Pixel(w, 120, 60, 1, 1)]) = 2) then
+         fail
+      if &collections > c0 + 1 then
+         break
+      }
+   return
+end
+
+# the bytes left in the string region
+procedure strfree()
+   local R, S
+   R := []
+   every put(R, &regions)
+   S := []
+   every put(S, &storage)
+   return R[2] - S[2]
+end
+
+# the colors of a grid of pixels
+procedure picture(w)
+   local L, x, y
+   Refresh(w)
+   L := []
+   every y := 4 to 116 by 8 do
+      every x := 4 to 156 by 8 do
+         put(L, Pixel(w, x, y, 1, 1))
+   return L
+end
+
+# those that are not dark
+procedure lit(L)
+   local R, s, r, g, b
+   R := []
+   every s := !L do
+      s ? {
+         r := integer(tab(many(&digits))); =","
+         g := integer(tab(many(&digits))); =","
+         b := integer(tab(many(&digits)))
+         if r + g + b > 30000 then put(R, s)
+         }
+   return R
+end
+
+procedure same(A, B)
+   local i
+   *A = *B | fail
+   every i := 1 to *A do
+      A[i] == B[i] | fail
+   return
+end
+
+procedure result(name, test)
+   write(name, ": ", if @test then "ok" else "wrong")
+end

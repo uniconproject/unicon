@@ -22,6 +22,7 @@ class SkinnedModelObject3D:ModelObject3D(
       current_anim,
 
       rendering_mode,   # "mesh", "bone", bone_mesh , "morph", or what else?
+      native,           # the DrawModel() record, in rendering mode "native"
       cv_anim,
       swap_key,
       key_is_ready,
@@ -37,8 +38,24 @@ class SkinnedModelObject3D:ModelObject3D(
          setup()
          return
          }
+      if rendering_mode == "native" &
+         (map(fname[-5:0]) == ".gltf" | map(fname[-4:0]) == ".glb") then
+         return load_native(fname)
+   end
 
-
+   #
+   # A glTF file is read only by DrawModel(), in rendering mode "native";
+   # the animations of its record become the animation sets.
+   #
+   method load_native(fname)
+      local r, k
+      r := DrawModel(0, 0, 0, fname) | fail
+      pull(WindowContents())
+      every k := key(r.animations) do
+         addAnimationSet(AnimationSet(k, , r.animations[k]))
+      model_file_name := fname
+      format := ".gltf"
+      return
    end
    method setup()
       local n
@@ -99,6 +116,21 @@ class SkinnedModelObject3D:ModelObject3D(
        #  DEBUGW("rendering mesh ", mesh.label)
         # mesh.render()
         # }
+      #
+      # In rendering mode "native" the runtime system loads the model
+      # file itself and poses and draws the model; calc_animation() only
+      # tells it where the animation is.  A model it cannot draw is
+      # skinned here instead.
+      #
+      if rendering_mode == "native" then {
+         if native := DrawModel(0, 0, 0, model_file_name, current_anim) then {
+            native.frame := animationc.a_clock
+            return
+            }
+         rendering_mode := skeleton.rendering_mode := "bone_mesh_final"
+         setup()
+         }
+
       case rendering_mode of{
          "bone_mesh_local"  : {skeleton.render(rendering_mode)}
          #"bone_mesh_final"  : {skeleton.render(rendering_mode)}
@@ -167,7 +199,16 @@ class SkinnedModelObject3D:ModelObject3D(
    end
 
    method calc_animation()
-      if /anim_thread then{
+      if rendering_mode == "native" then{
+         # the clock moves as AnimationController.calc_animation() moves it
+         if /current_anim then fail
+         if animationc.a_clock > get_animation_max_key(current_anim) then
+            animationc.a_clock := 0
+         (\native).animation := current_anim
+         (\native).frame := animationc.a_clock
+         animationc.a_clock +:= animationc.animation_step
+         }
+      else if /anim_thread then{
          if rendering_mode == "bone_mesh_final" then{
             reset_skin()
             }

@@ -1,0 +1,36 @@
+# Terrain colored by height with Colors(), one color per vertex.
+procedure main(args)
+   local w, x, z, pts, cols, n
+   w := open("colors", "gl", "size=480,270", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 4, 7, 0, 0, 0)
+   WAttrib(w, "light0=on, diffuse white; position 0.5,1,0.6")
+   WAttrib(w, "meshmode=triangles")
+   pts := []; cols := []
+   n := 24
+   every x := 0 to n - 1 & z := 0 to n - 1 do
+      every vertex(pts, cols, n, x, z) | vertex(pts, cols, n, x + 1, z + 1) |
+            vertex(pts, cols, n, x + 1, z) |
+            vertex(pts, cols, n, x, z) | vertex(pts, cols, n, x, z + 1) |
+            vertex(pts, cols, n, x + 1, z + 1)
+   Colors(w, cols)
+   FillPolygon(w, pts)
+   Refresh(w)
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end
+
+procedure height(n, x, z)
+   local u, v
+   u := 6.0 * x / n; v := 6.0 * z / n
+   return 0.6 * sin(u) * cos(v) + 0.3 * sin(2 * v + u)
+end
+
+procedure vertex(pts, cols, n, x, z)
+   local h
+   h := height(n, x, z)
+   put(pts, 8.0 * x / n - 4, h, 8.0 * z / n - 4)
+   put(cols, if h < -0.3 then "blue"
+             else if h < 0 then "sandy brown"
+             else if h < 0.4 then "forest green" else "white")
+end

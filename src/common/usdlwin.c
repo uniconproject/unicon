@@ -976,6 +976,14 @@ static void base_event(struct usdl_event *ev, int type, struct usdlwin *uw,
 static int alt_text;
 
 /*
+ * A key comes up as the character that it typed, whatever the modifiers
+ * are by then.  typed[] has one more than the character of each key that is
+ * down, or 0, and typing is the key that the next text input event is from.
+ */
+static int typed[SDL_SCANCODE_COUNT];
+static SDL_Scancode typing;
+
+/*
  * The character Alt chooses for key k, as held, when it chooses one
  * rather than acting as Meta, or 0.  On Windows that is AltGr (right Alt, which
  * Windows sends with a Ctrl); on macOS either Option key.  Elsewhere
@@ -1006,6 +1014,24 @@ static SDL_Keycode alt_types(SDL_KeyboardEvent *k)
 #endif
 }
 
+/*
+ * Queue ev, the character ev->key that the key sc types.  A key that repeats
+ * may type another one than before, which comes up then.
+ */
+static void push_typed(struct usdl_event *ev, SDL_Scancode sc)
+{
+   if (sc > SDL_SCANCODE_UNKNOWN && sc < SDL_SCANCODE_COUNT) {
+      if (typed[sc] != 0 && typed[sc] != ev->key + 1) {
+         struct usdl_event up = *ev;
+         up.type = USDL_EV_KEYUP;
+         up.key = typed[sc] - 1;
+         push_event(&up);
+         }
+      typed[sc] = ev->key + 1;
+      }
+   push_event(ev);
+}
+
 static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
 {
    struct usdl_event ev;
@@ -1016,10 +1042,21 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
    if (is_modifier(k->key)) return;
    if (down)
       alt_text = 0;
+   typing = down ? k->scancode : SDL_SCANCODE_UNKNOWN;
    base_event(&ev, down ? USDL_EV_KEYDOWN : USDL_EV_KEYUP, uw, k->timestamp);
    ev.mods = mods;
    SDL_GetMouseState(&fx, &fy);
    ev.x = (int)fx; ev.y = (int)fy;
+
+   if (!down && k->scancode < SDL_SCANCODE_COUNT && typed[k->scancode] != 0) {
+      ev.key = typed[k->scancode] - 1;
+      typed[k->scancode] = 0;
+      if (alt_types(k) != 0)            /* Alt chose the character */
+         ev.mods &= ~(USDL_MOD_CTRL | USDL_MOD_META);
+      ev.ischar = 1;
+      push_event(&ev);
+      return;
+      }
 
    sym = keysym_of(k->key, mods & USDL_MOD_SHIFT, k->mod & SDL_KMOD_NUM);
    if (sym) {
@@ -1042,8 +1079,8 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
          alt_text = 1;                  /* the text input event has it */
          return;
          }
-      if (shifted > 0xFF || (shifted >= 0x7F && shifted < 0xA0))
-         return;                        /* nothing Unicon can report */
+      if (shifted > 0x10FFFF || (shifted >= 0x7F && shifted < 0xA0))
+         return;                        /* no character */
       ev.key = (int)shifted;
       ev.mods = mods & ~(USDL_MOD_CTRL | USDL_MOD_META);
       ev.ischar = 1;
@@ -1055,18 +1092,20 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
       /*
        * With key_event true SDL drops every modifier, so Shift would be
        * lost on Ctrl and Meta keys and on key releases; look the key up
-       * with the modifiers that choose the character.  On a non-Latin
-       * layout that gives a character Unicon cannot report, so then use
-       * the Latin key SDL reports for the layout, as before.
+       * with the modifiers that choose the character.  With Ctrl or Meta
+       * on a non-Latin layout, use the Latin key SDL reports for the layout,
+       * so that Ctrl-C is that on every keyboard.
        */
       shifted = SDL_GetKeyFromScancode(k->scancode, k->mod &
                    (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE), false);
       if (!(shifted >= 0x20 && shifted < 0x7F) &&
-          !(shifted >= 0xA0 && shifted <= 0xFF))
+          !(shifted >= 0xA0 &&
+            shifted <= ((mods & (USDL_MOD_CTRL | USDL_MOD_META)) ?
+                        0xFF : 0x10FFFF)))
          shifted = SDL_GetKeyFromScancode(k->scancode, k->mod, true);
       if (shifted >= 0x20 && shifted < 0x7F)
          ch = (int)shifted;
-      else if (shifted >= 0xA0 && shifted <= 0xFF)
+      else if (shifted >= 0xA0 && shifted <= 0x10FFFF)
          ch = (int)shifted;
       else
          return;                        /* nothing Unicon can report */
@@ -1080,7 +1119,10 @@ static void key_event(SDL_KeyboardEvent *k, struct usdlwin *uw, int down)
       }
    ev.key = ch;
    ev.ischar = 1;
-   push_event(&ev);
+   if (down)
+      push_typed(&ev, k->scancode);
+   else
+      push_event(&ev);
 }
 
 static void text_event(SDL_TextInputEvent *t, struct usdlwin *uw)
@@ -1105,21 +1147,18 @@ static void text_event(SDL_TextInputEvent *t, struct usdlwin *uw)
    SDL_GetMouseState(&fx, &fy);
    ev.x = (int)fx; ev.y = (int)fy;
    while (*s) {
-      int cp;
-      if (*s < 0x80) { cp = *s++; }
-      else if ((*s & 0xE0) == 0xC0 && s[1]) {
-         cp = ((s[0] & 0x1F) << 6) | (s[1] & 0x3F);
-         s += 2;
+      int cp = *s++;                    /* SDL's text is UTF-8 */
+      if (cp >= 0xC0) {
+         cp &= (cp < 0xE0) ? 0x1F : (cp < 0xF0) ? 0x0F : 0x07;
+         while ((*s & 0xC0) == 0x80)
+            cp = (cp << 6) | (*s++ & 0x3F);
          }
-      else {                            /* outside Latin-1: dropped */
-         s++;
-         while ((*s & 0xC0) == 0x80) s++;
-         continue;
-         }
-      if (cp >= 256) continue;
       ev.key = cp;
-      push_event(&ev);
+      if (*s != '\0')                   /* more than one, of no one key */
+         typing = SDL_SCANCODE_UNKNOWN;
+      push_typed(&ev, typing);
       }
+   typing = SDL_SCANCODE_UNKNOWN;
 }
 
 /*
@@ -1236,6 +1275,13 @@ static void translate(SDL_Event *e)
       base_event(&ev, USDL_EV_STATE, uw, e->window.timestamp);
       push_event(&ev);
       return;
+   case SDL_EVENT_WINDOW_FOCUS_GAINED:
+   case SDL_EVENT_WINDOW_FOCUS_LOST:
+      if ((uw = lookup(e->window.windowID)) == NULL) return;
+      base_event(&ev, USDL_EV_FOCUS, uw, e->window.timestamp);
+      ev.key = (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+      push_event(&ev);
+      return;
    case SDL_EVENT_WINDOW_MOUSE_ENTER:
       if ((uw = lookup(e->window.windowID)) == NULL) return;
       install_cursor(uw->cursor);
@@ -1346,6 +1392,15 @@ static GLuint glshowfbo;                /* glshow's framebuffer */
 static SDL_GLContext glread;            /* reads frames, on glwin only */
 static GLuint glreadfbo;                /* glread's framebuffer */
 
+/*
+ * The core profile versions to ask for (config.h).  The root context
+ * gets the first one there is, and the window contexts, which share
+ * with it, the same.
+ */
+static int glversions[][2] = { U3D_COREVERSIONS };
+#define NGLVERSIONS ((int)(sizeof(glversions) / sizeof(glversions[0])))
+static int glversion;                   /* index of the root's version */
+
 /* the window g's context is made current on */
 static SDL_Window *gl_target(struct usdlgl *g)
 {
@@ -1377,17 +1432,57 @@ static SDL_FunctionPointer glproc(const char *core)
 }
 
 /*
- * The attributes of 3D contexts and of the windows they draw in; SDL's
- * renderers may have changed them since.
+ * The attributes of the contexts made from here on: a core profile
+ * (macOS has it only as 4.1, forward compatible).  They are set before
+ * every context is made, since SDL's own renderers change them.
  */
 static void glattributes(void)
 {
-   /* the fixed-function pipeline: a compatibility (macOS: legacy) context */
    SDL_GL_ResetAttributes();
+   /* SDL 3.4.2 asks for an sRGB framebuffer unless told not to, and
+      finds no visual where the X server has none */
+   SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
-                       SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+                       SDL_GL_CONTEXT_PROFILE_CORE);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,
+                       glversions[glversion][0]);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,
+                       glversions[glversion][1]);
+#ifdef __APPLE__
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS,
+                       SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#endif                                  /* __APPLE__ */
 }
 
+/* drop the root context, the direct-mode contexts and the hidden window */
+static void glshutdown(void)
+{
+   if (gl_DeleteFramebuffers && glwin) {
+      if (glread && SDL_GL_MakeCurrent(glwin, glread)) {
+         if (glreadfbo)
+            gl_DeleteFramebuffers(1, &glreadfbo);
+         }
+      if (glshow && SDL_GL_MakeCurrent(glwin, glshow)) {
+         if (glshowfbo)
+            gl_DeleteFramebuffers(1, &glshowfbo);
+         }
+      SDL_GL_MakeCurrent(glwin, NULL);
+      }
+   if (glread) SDL_GL_DestroyContext(glread);
+   if (glshow) SDL_GL_DestroyContext(glshow);
+   glread = glshow = NULL;
+   glreadfbo = glshowfbo = 0;
+   gldirect = 0;
+   if (glroot) SDL_GL_DestroyContext(glroot);
+   glroot = NULL;
+   if (glwin) SDL_DestroyWindow(glwin);
+   glwin = NULL;
+}
+
+/*
+ * Make the hidden window and the root context, a core profile one of the
+ * newest version there is.
+ */
 static int glsetup(void)
 {
    char *e;
@@ -1399,6 +1494,7 @@ static int glsetup(void)
                "3D windows can only be opened by the main thread");
       return 0;
       }
+   glversion = 0;
    glattributes();
    glwin = SDL_CreateWindow("Unicon 3D", 16, 16,
                             SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
@@ -1407,10 +1503,16 @@ static int glsetup(void)
       return 0;
       }
    glroot = SDL_GL_CreateContext(glwin);
+   /* no such version: try the next older one */
+   while (glroot == NULL && glversion + 1 < NGLVERSIONS) {
+      glversion++;
+      glattributes();
+      glroot = SDL_GL_CreateContext(glwin);
+      }
    if (glroot == NULL) {
-      snprintf(errbuf, sizeof(errbuf), "OpenGL: %s", SDL_GetError());
-      SDL_DestroyWindow(glwin);
-      glwin = NULL;
+      snprintf(errbuf, sizeof(errbuf), "no OpenGL 3.3 core profile: %s",
+               SDL_GetError());
+      glshutdown();
       return 0;
       }
    gl_GenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)glproc("glGenFramebuffers");
@@ -1436,10 +1538,7 @@ static int glsetup(void)
       snprintf(errbuf, sizeof(errbuf),
                "OpenGL has no framebuffer objects (version %s)",
                (char *)glGetString(GL_VERSION));
-      SDL_GL_DestroyContext(glroot);
-      glroot = NULL;
-      SDL_DestroyWindow(glwin);
-      glwin = NULL;
+      glshutdown();
       return 0;
       }
    /*
@@ -1454,9 +1553,12 @@ static int glsetup(void)
    if (gl_BlitFramebuffer && gl_FramebufferTexture2D &&
        !(e && *e == '0')) {
       SDL_GL_MakeCurrent(glwin, glroot);
+      glattributes();
       SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
       glshow = SDL_GL_CreateContext(glwin);
       SDL_GL_MakeCurrent(glwin, glroot);
+      glattributes();
+      SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
       glread = SDL_GL_CreateContext(glwin);
       SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
       if (glshow && glread && SDL_GL_MakeCurrent(glwin, glread)) {
@@ -1491,6 +1593,18 @@ static int glsetup(void)
          }
       SDL_GL_MakeCurrent(glwin, glroot);
       }
+   return 1;
+}
+
+/*
+ * Make the root context, if there is none yet, and a context current.
+ * Returns 0 if there is no OpenGL core profile to be had.
+ */
+static int gl_setup_l(void)
+{
+   if (!glsetup()) return 0;
+   if (SDL_GL_GetCurrentContext() == NULL)
+      SDL_GL_MakeCurrent(glwin, glroot);
    return 1;
 }
 
@@ -1701,6 +1815,7 @@ static struct usdlgl *gl_open_l(void)
       return NULL;
       }
    SDL_GL_MakeCurrent(glwin, glroot);
+   glattributes();
    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
    g->ctx = SDL_GL_CreateContext(glwin);
    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
@@ -1877,9 +1992,29 @@ void usdl_gl_viewport(int x, int y, int w, int h)
    glViewport(x * s, y * s, w * s, h * s);
 }
 
+/* x, y, w, h are already framebuffer pixels */
+void usdl_gl_device_viewport(int x, int y, int w, int h)
+{
+   glViewport(x, y, w, h);
+}
+
 void usdl_gl_linewidth(double w)
 {
-   glLineWidth((GLfloat)(w * uc_get_scale()));
+   w *= uc_get_scale();
+#ifdef __APPLE__
+   /* a forward compatible context has no lines wider than 1 */
+   if (w > 1.0) w = 1.0;
+#endif                                  /* __APPLE__ */
+   glLineWidth((GLfloat)w);
+}
+
+/*
+ * An OpenGL function by name, for the shader-based renderer.  A context
+ * is current whenever a 3D window exists.
+ */
+usdl_glproc usdl_gl_proc(const char *name)
+{
+   return (usdl_glproc)SDL_GL_GetProcAddress(name);
 }
 
 /* read Unicon pixels: the middle device pixel of each */
@@ -1930,6 +2065,28 @@ static void gl_close_l(struct usdlgl *g)
    free(g);
 }
 
+int usdl_gl_setup(void)
+{
+   int r;
+   LOCK();
+   r = gl_setup_l();
+   UNLOCK();
+   return r;
+}
+
+/*
+ * Can this thread open a 3D window?  Only the main thread can make the
+ * first one where SDL wants its windows made there.
+ */
+int usdl_gl_ready(void)
+{
+   int r;
+   LOCK();
+   r = glwin != NULL || !offmain();
+   UNLOCK();
+   return r;
+}
+
 struct usdlgl *usdl_gl_open(void)
 {
    struct usdlgl *r;
@@ -1944,6 +2101,32 @@ int usdl_gl_current(struct usdlgl *g)
    int r;
    LOCK();
    r = gl_current_l(g);
+   UNLOCK();
+   return r;
+}
+
+/*
+ * Another thread goes on running Unicon code: release the context that
+ * is current here, leaving it and its window in baton[0] and baton[1]
+ * for usdl_gl_resume() in that thread.  0 if none is current.
+ */
+int usdl_gl_release(void **baton)
+{
+   baton[0] = SDL_GL_GetCurrentContext();
+   if (baton[0] == NULL)
+      return 0;
+   baton[1] = SDL_GL_GetCurrentWindow();
+   LOCK();
+   SDL_GL_MakeCurrent(NULL, NULL);
+   UNLOCK();
+   return 1;
+}
+
+int usdl_gl_resume(void **baton)
+{
+   int r;
+   LOCK();
+   r = SDL_GL_MakeCurrent((SDL_Window *)baton[1], (SDL_GLContext)baton[0]);
    UNLOCK();
    return r;
 }
@@ -2263,710 +2446,9 @@ int usdl_poll(struct usdl_event *ev)
 
 #endif                                  /* SDLGraphics */
 
-/*
- * PlayAudio through SDL3. The window code above is the graphics backend.
- * This player is the audio option, so X11 and Windows graphics use it too.
- */
-#if defined(SDLAudio)
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <strings.h>
-
-#include <SDL3/SDL.h>
-#include "../h/usdlwin.h"
-
-#ifdef __APPLE__
-#include <AudioToolbox/MusicPlayer.h>
-#include <CoreFoundation/CoreFoundation.h>
-#endif
-#ifdef _WIN32
-#include <windows.h>                    /* mmsystem.h needs its types */
-#include <mmsystem.h>
-#endif
-
-/*
- * A few playback streams, so a shot and an explosion can sound together.
- * Each stream is one clip. A stream that has not been opened, or one
- * that has finished, takes the next clip. A clip that is still playing
- * is replaced only when every slot is busy.
- *
- * audiolock covers those pointers and nothing else. It is never held
- * across an SDL call. The music callback already runs inside SDL's
- * device lock, and takes audiolock only long enough to copy samples.
- */
-#define WAV_SLOTS 8
-/* a slot being rebuilt; not a stream, and not free for another clip */
-#define WAV_RESERVED ((SDL_AudioStream *)1)
-
-static SDL_AudioStream *wav_slot[WAV_SLOTS];
-static SDL_AudioSpec wav_spec[WAV_SLOTS];
-static float wav_gain[WAV_SLOTS];
-static int wav_live[WAV_SLOTS];
-static int wav_use;                     /* GetQueued calls still using a slot */
-
-static SDL_Mutex *audiolock;
-static SDL_SpinLock audiolock_init;
-
-static void ALOCK(void)
-{
-   if (audiolock == NULL) {
-      SDL_LockSpinlock(&audiolock_init);
-      if (audiolock == NULL)
-         audiolock = SDL_CreateMutex();
-      SDL_UnlockSpinlock(&audiolock_init);
-      }
-   SDL_LockMutex(audiolock);
-}
-
-static void AUNLOCK(void)
-{
-   SDL_UnlockMutex(audiolock);
-}
-
-static int wav_spec_eq(const SDL_AudioSpec *a, const SDL_AudioSpec *b)
-{
-   return a->format == b->format && a->channels == b->channels &&
-          a->freq == b->freq;
-}
-
-/* 1 while this slot still has samples queued. Does not hold audiolock across SDL. */
-static int clip_alive(int slot)
-{
-   SDL_AudioStream *s;
-
-   if (slot < 0 || slot >= WAV_SLOTS) return 0;
-   ALOCK();
-   s = wav_slot[slot];
-   if (s == NULL || s == WAV_RESERVED || !wav_live[slot]) {
-      AUNLOCK();
-      return 0;
-      }
-   wav_use++;
-   AUNLOCK();
-   if (SDL_GetAudioStreamQueued(s) <= 0) {
-      ALOCK();
-      if (wav_slot[slot] == s)
-         wav_live[slot] = 0;
-      wav_use--;
-      AUNLOCK();
-      return 0;
-      }
-   ALOCK();
-   wav_use--;
-   AUNLOCK();
-   return 1;
-}
-
-int usdl_play_wav(const char *path, float gain)
-{
-   SDL_AudioSpec spec;
-   SDL_AudioStream *stream, *old, *seen[WAV_SLOTS];
-   Uint8 *buf = NULL;
-   Uint32 len = 0;
-   int i, slot, idle, same, queued[WAV_SLOTS];
-
-   if (path == NULL || path[0] == '\0') return 0;
-   if (gain < 0.0f) gain = 1.0f;
-   if (!SDL_WasInit(SDL_INIT_AUDIO)) {
-      if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
-         return 0;
-      }
-   if (!SDL_LoadWAV(path, &spec, &buf, &len) || buf == NULL || len == 0) {
-      if (buf != NULL) SDL_free(buf);
-      return 0;
-      }
-
-   /* how full each stream is, without holding the lock across an SDL call */
-   for (i = 0; i < WAV_SLOTS; i++) {
-      ALOCK();
-      seen[i] = wav_slot[i];
-      if (seen[i] != NULL && seen[i] != WAV_RESERVED)
-         wav_use++;
-      else
-         seen[i] = NULL;
-      AUNLOCK();
-      if (seen[i] != NULL) {
-         queued[i] = (int)SDL_GetAudioStreamQueued(seen[i]);
-         ALOCK();
-         wav_use--;
-         AUNLOCK();
-         }
-      else
-         queued[i] = -1;
-      }
-
-   ALOCK();
-   slot = -1;
-   idle = -1;
-   for (i = 0; i < WAV_SLOTS; i++) {
-      if (wav_slot[i] == NULL) {
-         slot = i;
-         break;
-         }
-      if (wav_slot[i] == WAV_RESERVED || wav_slot[i] != seen[i])
-         continue;
-      if (queued[i] <= 0) {
-         /* prefer a stream that already has this format */
-         if (idle < 0 || wav_spec_eq(&wav_spec[i], &spec))
-            idle = i;
-         if (wav_spec_eq(&wav_spec[i], &spec))
-            break;
-         }
-      }
-   if (slot < 0)
-      slot = idle;
-   if (slot < 0) {
-      for (i = 0; i < WAV_SLOTS; i++)
-         if (wav_slot[i] != NULL && wav_slot[i] != WAV_RESERVED) {
-            slot = i;
-            break;
-            }
-      }
-   if (slot < 0) {
-      AUNLOCK();
-      SDL_free(buf);
-      return 0;
-      }
-   old = wav_slot[slot];
-   same = old != NULL && wav_spec_eq(&wav_spec[slot], &spec);
-   wav_slot[slot] = WAV_RESERVED;
-   AUNLOCK();
-
-   /* an in-flight GetQueued may still be using old */
-   ALOCK();
-   while (wav_use > 0) {
-      AUNLOCK();
-      SDL_Delay(1);
-      ALOCK();
-      }
-   AUNLOCK();
-
-   if (same)
-      stream = old;
-   else {
-      if (old != NULL)
-         SDL_DestroyAudioStream(old);
-      stream = SDL_OpenAudioDeviceStream(
-         SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-      if (stream == NULL) {
-         ALOCK();
-         wav_slot[slot] = NULL;
-         AUNLOCK();
-         SDL_free(buf);
-         return 0;
-         }
-      if (!SDL_ResumeAudioStreamDevice(stream)) {
-         SDL_DestroyAudioStream(stream);
-         ALOCK();
-         wav_slot[slot] = NULL;
-         AUNLOCK();
-         SDL_free(buf);
-         return 0;
-         }
-      }
-
-   if (same)
-      SDL_ClearAudioStream(stream);
-   SDL_SetAudioStreamGain(stream, gain);
-   if (!SDL_PutAudioStreamData(stream, buf, (int)len)) {
-      ALOCK();
-      wav_slot[slot] = stream;
-      if (!same) wav_spec[slot] = spec;
-      AUNLOCK();
-      SDL_free(buf);
-      return 0;
-      }
-   SDL_FlushAudioStream(stream);
-   ALOCK();
-   wav_slot[slot] = stream;
-   if (!same) wav_spec[slot] = spec;
-   wav_gain[slot] = gain;
-   wav_live[slot] = 1;
-   AUNLOCK();
-   SDL_free(buf);
-   return slot + 1;
-}
-
-/*
- * Background music is its own stream, so a shot never steals it.
- * A WAV loops from the audio callback on every platform. A MIDI file
- * loops on the system sequencer where there is one: macOS, and Windows.
- * The Windows alias is not the one WinPlayMedia() uses.
- */
-static char music_path[512];
-static int music_on;
-static float music_gain = 0.45f;
-
-static SDL_AudioStream *music_stream;
-static Uint8 *music_buf;
-static Uint32 music_len;
-static Uint32 music_pos;
-
-#ifdef __APPLE__
-static MusicPlayer music_player;
-static MusicSequence music_seq;
-#endif
-
-static void stop_wav_music(void)
-{
-   SDL_AudioStream *stream;
-   Uint8 *buf;
-
-   ALOCK();
-   stream = music_stream;
-   music_stream = NULL;
-   buf = music_buf;
-   music_buf = NULL;
-   music_len = 0;
-   music_pos = 0;
-   AUNLOCK();
-   /* the callback can finish, and it no longer sees this buffer */
-   if (stream != NULL)
-      SDL_DestroyAudioStream(stream);
-   if (buf != NULL)
-      SDL_free(buf);
-}
-
-static void music_feed(void *userdata, SDL_AudioStream *stream,
-                       int additional, int total)
-{
-   Uint8 tmp[4096];
-   int n, left;
-
-   (void)userdata;
-   (void)total;
-   /* copy under the lock, then give it up before calling back into SDL */
-   while (additional > 0) {
-      ALOCK();
-      if (music_buf == NULL || music_len == 0) {
-         AUNLOCK();
-         return;
-         }
-      left = (int)(music_len - music_pos);
-      n = additional < left ? additional : left;
-      if (n > (int)sizeof tmp)
-         n = (int)sizeof tmp;
-      memcpy(tmp, music_buf + music_pos, (size_t)n);
-      music_pos += (Uint32)n;
-      if (music_pos >= music_len)
-         music_pos = 0;
-      AUNLOCK();
-      if (!SDL_PutAudioStreamData(stream, tmp, n))
-         return;
-      additional -= n;
-      }
-}
-
-static int start_wav_music(const char *path)
-{
-   SDL_AudioSpec spec;
-   SDL_AudioStream *stream, *oldstream;
-   Uint8 *buf = NULL, *oldbuf;
-   Uint32 len = 0;
-   float g;
-
-   if (!SDL_WasInit(SDL_INIT_AUDIO)) {
-      if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
-         return 0;
-      }
-   if (!SDL_LoadWAV(path, &spec, &buf, &len) || buf == NULL || len == 0) {
-      if (buf != NULL) SDL_free(buf);
-      return 0;
-      }
-   stream = SDL_OpenAudioDeviceStream(
-      SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-   if (stream == NULL) {
-      SDL_free(buf);
-      return 0;
-      }
-   ALOCK();
-   g = music_gain;
-   AUNLOCK();
-   SDL_SetAudioStreamGetCallback(stream, music_feed, NULL);
-   SDL_SetAudioStreamGain(stream, g);
-   if (!SDL_ResumeAudioStreamDevice(stream)) {
-      SDL_DestroyAudioStream(stream);
-      SDL_free(buf);
-      return 0;
-      }
-
-   ALOCK();
-   oldstream = music_stream;
-   oldbuf = music_buf;
-   music_stream = stream;
-   music_buf = buf;
-   music_len = len;
-   music_pos = 0;
-   AUNLOCK();
-   if (oldstream != NULL)
-      SDL_DestroyAudioStream(oldstream);
-   if (oldbuf != NULL)
-      SDL_free(oldbuf);
-   return 1;
-}
-
-#if defined(__APPLE__) || defined(_WIN32)
-static void stop_midi_music(void)
-{
-#ifdef __APPLE__
-   MusicPlayer player;
-   MusicSequence seq;
-
-   ALOCK();
-   player = music_player;
-   music_player = NULL;
-   seq = music_seq;
-   music_seq = NULL;
-   AUNLOCK();
-   if (player != NULL) {
-      MusicPlayerStop(player);
-      DisposeMusicPlayer(player);
-      }
-   if (seq != NULL)
-      DisposeMusicSequence(seq);
-#endif
-#ifdef _WIN32
-   mciSendString("close uniconmusic", NULL, 0, NULL);
-#endif
-}
-
-#ifdef __APPLE__
-static int start_midi_music(const char *path)
-{
-   CFURLRef url;
-   UInt32 ntracks = 0, i, sz;
-   MusicTrack track;
-   MusicTimeStamp length;
-   MusicTrackLoopInfo loop;
-   MusicSequence seq = NULL, oldseq;
-   MusicPlayer player = NULL, oldplayer;
-
-   if (NewMusicSequence(&seq) != noErr) return 0;
-   url = CFURLCreateFromFileSystemRepresentation(
-      NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
-   if (url == NULL) {
-      DisposeMusicSequence(seq);
-      return 0;
-      }
-   if (MusicSequenceFileLoad(seq, url, kMusicSequenceFile_MIDIType,
-         kMusicSequenceLoadSMF_ChannelsToTracks) != noErr) {
-      CFRelease(url);
-      DisposeMusicSequence(seq);
-      return 0;
-      }
-   CFRelease(url);
-
-   MusicSequenceGetTrackCount(seq, &ntracks);
-   for (i = 0; i < ntracks; i++) {
-      if (MusicSequenceGetIndTrack(seq, i, &track) != noErr) continue;
-      length = 0;
-      sz = sizeof(length);
-      MusicTrackGetProperty(track, kSequenceTrackProperty_TrackLength,
-                            &length, &sz);
-      if (length <= 0) continue;
-      loop.loopDuration = length;
-      loop.numberOfLoops = 0;
-      MusicTrackSetProperty(track, kSequenceTrackProperty_LoopInfo,
-                            &loop, sizeof(loop));
-      }
-
-   if (NewMusicPlayer(&player) != noErr) {
-      DisposeMusicSequence(seq);
-      return 0;
-      }
-   MusicPlayerSetSequence(player, seq);
-   MusicPlayerPreroll(player);
-   if (MusicPlayerStart(player) != noErr) {
-      DisposeMusicPlayer(player);
-      DisposeMusicSequence(seq);
-      return 0;
-      }
-
-   ALOCK();
-   oldplayer = music_player;
-   oldseq = music_seq;
-   music_player = player;
-   music_seq = seq;
-   AUNLOCK();
-   if (oldplayer != NULL) {
-      MusicPlayerStop(oldplayer);
-      DisposeMusicPlayer(oldplayer);
-      }
-   if (oldseq != NULL)
-      DisposeMusicSequence(oldseq);
-   return 1;
-}
-#endif                                  /* __APPLE__ */
-
-#ifdef _WIN32
-static int start_midi_music(const char *path)
-{
-   char cmd[MAX_PATH + 64];
-
-   stop_midi_music();
-   if (strlen(path) >= MAX_PATH || strchr(path, '"') != NULL)
-      return 0;
-   sprintf(cmd, "open \"%s\" type sequencer alias uniconmusic", path);
-   if (mciSendString(cmd, NULL, 0, NULL))
-      return 0;
-   if (mciSendString("play uniconmusic repeat", NULL, 0, NULL)) {
-      stop_midi_music();
-      return 0;
-      }
-   return 1;
-}
-#endif                                  /* _WIN32 */
-#endif                                  /* __APPLE__ || _WIN32 */
-
-/*
- * MIDI does not go through an SDL stream. Windows can set the sequencer
- * volume. macOS and Linux have no MIDI volume control, so that case fails.
- */
-static int midi_set_volume(float gain)
-{
-#ifdef _WIN32
-   char cmd[64];
-   int v = (int)(gain * 1000.0f + 0.5f);
-   if (v < 0) v = 0;
-   if (v > 1000) v = 1000;
-   sprintf(cmd, "setaudio uniconmusic volume to %d", v);
-   if (mciSendString(cmd, NULL, 0, NULL))
-      return 0;
-   return 1;
-#else
-   (void)gain;
-   return 0;
-#endif
-}
-
-static int is_midi_name(const char *path)
-{
-   size_t n = strlen(path);
-   if (n < 4) return 0;
-   return (strcasecmp(path + n - 4, ".mid") == 0) ||
-          (n >= 5 && strcasecmp(path + n - 5, ".midi") == 0);
-}
-
-int usdl_start_music(const char *path, float gain)
-{
-   int ok;
-   float g;
-   SDL_AudioStream *s;
-
-   if (path == NULL || path[0] == '\0') return 0;
-   ALOCK();
-   if (gain >= 0.0f) music_gain = gain;
-   if (music_on && strcmp(music_path, path) == 0) {
-      s = music_stream;
-      g = music_gain;
-      AUNLOCK();
-      if (s != NULL)
-         SDL_SetAudioStreamGain(s, g);
-      else if (gain >= 0.0f && !midi_set_volume(g))
-         return 0;
-      return USDL_MUSIC_HANDLE;
-      }
-   AUNLOCK();
-
-   usdl_stop_music();
-
-   if (is_midi_name(path)) {
-#if defined(__APPLE__) || defined(_WIN32)
-      ok = start_midi_music(path);
-      /* macOS MusicPlayer cannot change volume; do not report success */
-      if (ok && gain >= 0.0f && !midi_set_volume(gain)) {
-         usdl_stop_music();
-         ok = 0;
-         }
-#else
-      ok = 0;
-#endif
-      }
-   else
-      ok = start_wav_music(path);
-
-   ALOCK();
-   music_on = ok;
-   if (ok) {
-      strncpy(music_path, path, sizeof music_path - 1);
-      music_path[sizeof music_path - 1] = '\0';
-      }
-   else
-      music_path[0] = '\0';
-   AUNLOCK();
-   return ok ? USDL_MUSIC_HANDLE : 0;
-}
-
-void usdl_stop_music(void)
-{
-   stop_wav_music();
-#if defined(__APPLE__) || defined(_WIN32)
-   stop_midi_music();
-#endif
-   ALOCK();
-   music_on = 0;
-   music_path[0] = '\0';
-   AUNLOCK();
-}
-
-static int music_playing(void)
-{
-   int on;
-
-   ALOCK();
-   on = music_on;
-   AUNLOCK();
-   return on;
-}
-
-static int usdl_set_volume(int handle, float gain)
-{
-   SDL_AudioStream *s = NULL;
-   int slot;
-
-   if (gain < 0.0f || gain > 1.0f) return 0;
-   if (handle == USDL_MUSIC_HANDLE) {
-      ALOCK();
-      if (!music_on) {
-         AUNLOCK();
-         return 0;
-         }
-      music_gain = gain;
-      s = music_stream;
-      AUNLOCK();
-      if (s != NULL)
-         SDL_SetAudioStreamGain(s, gain);
-      else if (!midi_set_volume(gain))
-         return 0;
-      return 1;
-      }
-   if (handle < 1 || handle > WAV_SLOTS) return 0;
-   slot = handle - 1;
-   if (!clip_alive(slot)) return 0;
-   ALOCK();
-   s = wav_slot[slot];
-   if (s == NULL || s == WAV_RESERVED || !wav_live[slot]) {
-      AUNLOCK();
-      return 0;
-      }
-   wav_gain[slot] = gain;
-   AUNLOCK();
-   SDL_SetAudioStreamGain(s, gain);
-   return 1;
-}
-
-static int usdl_set_loop(int handle, int on)
-{
-   int slot;
-
-   if (handle == USDL_MUSIC_HANDLE) {
-      if (!on) {
-         if (!music_playing()) return 0;
-         usdl_stop_music();
-         return 1;
-         }
-      return music_playing();
-      }
-   if (handle < 1 || handle > WAV_SLOTS) return 0;
-   slot = handle - 1;
-   /* A one-shot does not become the looping track. loop=no is already true. */
-   if (on) return 0;
-   return clip_alive(slot);
-}
-
-int usdl_stop(int handle)
-{
-   SDL_AudioStream *s;
-   int slot;
-
-   if (handle == USDL_MUSIC_HANDLE)
-      return usdl_set_loop(handle, 0);
-   if (handle < 1 || handle > WAV_SLOTS) return 0;
-   slot = handle - 1;
-   if (!clip_alive(slot)) return 0;
-   ALOCK();
-   s = wav_slot[slot];
-   if (s == NULL || s == WAV_RESERVED || !wav_live[slot]) {
-      AUNLOCK();
-      return 0;
-      }
-   wav_live[slot] = 0;
-   wav_use++;
-   AUNLOCK();
-   SDL_ClearAudioStream(s);
-   ALOCK();
-   wav_use--;
-   AUNLOCK();
-   return 1;
-}
-
-static int same_word(const char *s, const char *word)
-{
-   return strcasecmp(s, word) == 0;
-}
-
-int usdl_audio_attr(const char *spec, int *loop, float *gain)
-{
-   const char *eq, *val;
-   char name[16];
-   size_t n;
-
-   if (spec == NULL || spec[0] == '\0' || loop == NULL || gain == NULL)
-      return -1;
-   if (same_word(spec, "loop")) {
-      *loop = 1;
-      return 1;
-      }
-   eq = strchr(spec, '=');
-   if (eq == NULL) return 0;
-   n = (size_t)(eq - spec);
-   if (n == 0 || n >= sizeof name) return 0;
-   memcpy(name, spec, n);
-   name[n] = '\0';
-   val = eq + 1;
-   if (same_word(name, "loop")) {
-      if (same_word(val, "yes") || same_word(val, "on") ||
-          same_word(val, "true") || same_word(val, "1")) {
-         *loop = 1;
-         return 1;
-         }
-      if (same_word(val, "no") || same_word(val, "off") ||
-          same_word(val, "false") || same_word(val, "0")) {
-         *loop = 0;
-         return 1;
-         }
-      return -1;
-      }
-   if (same_word(name, "volume")) {
-      char *end = NULL;
-      double v = strtod(val, &end);
-      if (end == val || *end != '\0' || v < 0.0 || v > 1.0) return -1;
-      *gain = (float)v;
-      return 2;
-      }
-   return 0;
-}
-
-int usdl_clip_attrib(int handle, const char *spec)
-{
-   int loop = 0;
-   float gain = 0.0f;
-   int k;
-
-   k = usdl_audio_attr(spec, &loop, &gain);
-   if (k < 0) return -1;
-   if (k == 0) return -2;
-   if (k == 1) return usdl_set_loop(handle, loop) ? 1 : 0;
-   return usdl_set_volume(handle, gain) ? 1 : 0;
-}
-
-#endif                                  /* SDLAudio */
-
-#if !defined(SDLGraphics) && !defined(SDLAudio)
+#ifndef SDLGraphics
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
   static char x;
 #pragma GCC diagnostic pop
-#endif                                  /* !SDLGraphics && !SDLAudio */
+#endif                                  /* !SDLGraphics */

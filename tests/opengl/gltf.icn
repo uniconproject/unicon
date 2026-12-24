@@ -1,0 +1,564 @@
+#
+# glTF models (DrawModel), against the same model as a .x file.  The
+# model, written here, is the arm of model.icn: a lower quad that glows
+# red and an upper one textured, on the bones Lower and Upper.  Its
+# animation Bend turns the upper bone a quarter turn in 2 seconds, Slide
+# moves the arm sideways in 1, and Step does the same in one step at its
+# end.  The glTF file has no normals, so they are made flat; its keys
+# come 4800 a second, which the .x file gives too.
+#
+# The model is written as a .glb file, whose buffer and image are inside
+# it, as a .gltf file with a .bin file and a .png file beside it, and as
+# a .gltf file with both in data: URIs.  Each is drawn in the same poses
+# as the .x file, and the pictures, reduced to grids of cells of the
+# mean color of their pixels, must be the same.  A quad in front of the
+# arm then checks see-through and masked materials, files that are not
+# valid must fail, and the graphics3d package of uni/3d draws the .glb
+# file in its rendering mode "native".
+#
+import graphics3d
+link glsnap
+
+$define W 160
+$define H 120
+$define CW 20          # cell size; W and H are multiples of it
+
+global B64
+
+procedure main()
+   local w, canvas, d, x, f, r, rx, k, img, mime, v, files, s, t, m
+
+   d := "gltf.d"
+   mkdir(d) | stat(d) | stop("cannot make ", d)
+
+   # a texture orange in its top half and blue in its bottom half; the
+   # upper quad takes its color from the top half (v 0.25)
+   w := open("tex", "g", "size=8,8", "bg=#ff8000", "canvas=hidden") |
+      stop("no window: ", &errortext)
+   Fg(w, "blue")
+   FillRectangle(w, 0, 4, 8, 4)
+   if find("PNG images", &features) then {
+      img := "arm.png"; mime := "image/png"
+      }
+   else {
+      img := "arm.gif"; mime := "image/gif"
+      }
+   WriteImage(w, d || "/" || img) | stop("cannot write ", img)
+   close(w)
+   img := readfile(d || "/" || img)
+
+   x := d || "/arm.x"
+   writex(x, "arm." || mime[-3:0])
+   writegltf(d, img, mime)
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("gltf", "gl", "size=" || W || "," || H, "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   f := d || "/arm.glb"
+   r := DrawModel(w, 0, -1, -4, f) | stop("no model")
+   write("record: ", type(r), " ", r.name, " ", r.model == f, " ",
+         image(r.animation), " ", image(r.frame), " ", type(r.instance),
+         " ", r.rate)
+   every k := !sort(r.animations) do write("animation: ", k[1], " ", k[2])
+   every k := !sort(r.bones) do write("bone: ", k[1], " ", image(k[2]))
+   r.x := 100                           # out of sight
+   rx := DrawModel(w, 100, -1, -4, x) | stop("no .x model")
+
+   # each file in each pose, against the .x file
+   files := [["glb", d || "/arm.glb"], ["gltf", d || "/arm.gltf"],
+             ["data", d || "/data.gltf"]]
+   every v := !files do {
+      r.model := v[2]
+      DrawModel(w, 100, 0, 0, v[2]) | stop("cannot read ", v[2])
+      pull(WindowContents(w))
+      pose(w, r, rx, v[1], "rest", &null, &null)
+      pose(w, r, rx, v[1], "bend4800", "Bend", 4800)
+      pose(w, r, rx, v[1], "bend7200", "Bend", 7200)
+      pose(w, r, rx, v[1], "bend9600", "Bend", 9600)
+      pose(w, r, rx, v[1], "slide2400", "Slide", 2400)
+      pose(w, r, rx, v[1], "step2400", "Step", 2400, &null)
+      pose(w, r, rx, v[1], "step4800", "Step", 4800, "Slide")
+      }
+
+   # the colors of the quads: red, and orange from the top of the texture
+   r.model := f
+   r.animation := r.frame := &null
+   r.x := 0
+   rx.x := 100
+   Refresh(w)
+   color(w, "red", 80, 85, [255, 0, 0])
+   color(w, "orange", 80, 52, [255, 128, 0])
+
+   # playing by the clock, 4800 keys a second
+   r.animation := rx.animation := "Bend"
+   r.clock := rx.clock := 0
+   Refresh(w)
+   r.clock := rx.clock := 1
+   same(w, r, rx, "clock")
+   r.clock := rx.clock := &null
+
+   # a bone turned on top of the pose
+   r.animation := rx.animation := &null
+   r.bones["Upper"] := rx.bones["Upper"] := [-45, 0, 0, 1]
+   same(w, r, rx, "bone")
+   r.bones["Upper"] := rx.bones["Upper"] := &null
+
+   # a blue quad half see-through in front of the lower quad, and one
+   # masked away
+   r.x := 0
+   rx.x := 100
+   s := DrawModel(w, 0, -1, -3, d || "/glass.gltf") | stop("no glass")
+   Refresh(w)
+   color(w, "see-through", 80, 85, [96, 0, 96])
+   pull(WindowContents(w))
+   s := DrawModel(w, 0, -1, -3, d || "/mask.gltf") | stop("no mask")
+   Refresh(w)
+   color(w, "masked", 80, 85, [255, 0, 0])
+   pull(WindowContents(w))
+
+   # files that are not valid
+   t := readfile(d || "/arm.glb")
+   writefile(d || "/short.glb", t[1:-40])
+   writefile(d || "/badindex.gltf",
+             replace(readfile(d || "/data.gltf"), "\"indices\":4",
+                     "\"indices\":40"))
+   writefile(d || "/badjson.gltf", readfile(d || "/data.gltf")[1:-2])
+   writefile(d || "/nobin.gltf",
+             replace(readfile(d || "/arm.gltf"), "arm.bin", "none.bin"))
+   # an extension it cannot do without, and one that is not a name
+   writefile(d || "/needext.gltf",
+             replace(readfile(d || "/data.gltf"), "\"scene\":0",
+                     "\"extensionsRequired\":[\"EXT_none\"],\"scene\":0"))
+   writefile(d || "/badext.gltf",
+             replace(readfile(d || "/data.gltf"), "\"scene\":0",
+                     "\"extensionsRequired\":[1],\"scene\":0"))
+   every k := "short.glb" | "badindex.gltf" | "badjson.gltf" | "nobin.gltf" |
+              "needext.gltf" | "badext.gltf" | "none.glb" do
+      write(k, ": ", if DrawModel(w, 0, 0, -4, d || "/" || k) then "drawn"
+                     else "fails")
+
+   # the graphics3d package of uni/3d, in rendering mode "native"
+   &window := w
+   m := SkinnedModelObject3D("arm", "native")
+   m.load(f) | stop("cannot load ", f)
+   write("native: ", m.animation_count(), " sets, max key ",
+         m.get_animation_max_key("Bend"))
+   m.set_locationxyz(0, -1, -4)
+   m.pick_animation("Bend")
+   m.render()
+   m.animationc.set_timer(9600)
+   m.calc_animation()
+   r.x := 100
+   rx.animation := "Bend"
+   rx.frame := 9600
+   rx.x := 100
+   Refresh(w)
+   t := grid(w)
+   snap(w, "gltf_native")
+   m.native.x := 100
+   rx.x := 0
+   Refresh(w)
+   compare("native", t, grid(w))
+   close(w)
+
+   every remove(d || "/" || ("arm.x" | "arm.glb" | "arm.gltf" | "arm.bin" |
+                             "arm.png" | "arm.gif" | "data.gltf" |
+                             "glass.gltf" | "mask.gltf" | "short.glb" |
+                             "badindex.gltf" | "badjson.gltf" |
+                             "nobin.gltf" | "needext.gltf" | "badext.gltf"))
+   remove(d)
+end
+
+#
+# Pose the glTF record r and the .x record rx, draw each alone, and
+# compare.  The .x model has no Step animation: like is the one it plays
+# instead.
+#
+procedure pose(w, r, rx, v, name, anim, frame, like)
+   r.animation := anim
+   r.frame := frame
+   rx.animation := if anim === "Step" then like else anim
+   rx.frame := frame
+   if /rx.animation then rx.frame := &null
+   same(w, r, rx, v || " " || name)
+end
+
+# draw r, then rx, in the same place; are their pictures the same?
+procedure same(w, r, rx, name)
+   local a, b
+   r.x := 0
+   rx.x := 100
+   Refresh(w)
+   a := grid(w)
+   snap(w, "gltf_" || map(name, " ", "_"))
+   r.x := 100
+   rx.x := 0
+   Refresh(w)
+   b := grid(w)
+   r.x := 0
+   rx.x := 100
+   compare(name, a, b)
+end
+
+#
+# Is the pixel at x,y of w within 64 of rgb (0-255 each)?
+#
+procedure color(w, what, x, y, rgb)
+   local p, i
+   p := []
+   Pixel(w, x, y, 1, 1) ? while put(p, tab(many(&digits)) / 257) do move(1)
+   every i := 1 to 3 do
+      if abs(p[i] - rgb[i]) > 64 then
+         return write(what, ": ", Pixel(w, x, y, 1, 1))
+   write(what, ": ok")
+end
+
+#
+# Are grids a and b the same picture?  A channel of a cell may differ by
+# 48, and one cell by more, where an edge falls just inside or outside
+# it.  An empty picture is not the same as anything.
+#
+procedure compare(name, g, r)
+   local a, b, i, k, cw, far, worst, lit
+   a := numbers(r); b := numbers(g)
+   cw := list(*a / 3, 0)
+   lit := 0
+   every i := 1 to *a do {
+      k := (i - 1) / 3 + 1
+      cw[k] <:= abs(a[i] - b[i])
+      lit +:= a[i]
+      }
+   if lit = 0 then return write(name, ": nothing drawn")
+   far := worst := 0
+   every k := !cw do {
+      worst <:= k
+      if k > 48 then far +:= 1
+      }
+   if far = 0 | (far = 1 & worst <= 112) then return write(name, ": ok")
+   write(name, ": off by ", worst, " in ", far, " cells")
+end
+
+#
+# The mean color of each cell, as "r,g,b" triples from 0 to 255 in rows
+# from the top, separated by spaces.
+#
+procedure grid(w)
+   local sums, p, i, x, y, c, s, n
+
+   sums := list((W / CW) * (H / CW) * 3, 0)
+   x := y := 0
+   every p := Pixel(w, 0, 0, W, H) do {
+      c := ((y / CW) * (W / CW) + x / CW) * 3
+      p ? every i := 1 to 3 do {
+         sums[c + i] +:= integer(tab(many(&digits))) / 257
+         move(1)
+         }
+      if (x +:= 1) = W then {
+         x := 0
+         y +:= 1
+         }
+      }
+   n := CW * CW
+   s := ""
+   every i := 1 to *sums by 3 do
+      s ||:= " " || (sums[i] / n) || "," || (sums[i+1] / n) || "," ||
+         (sums[i+2] / n)
+   return s[2:0]
+end
+
+procedure numbers(s)
+   local l
+   l := []
+   s ? while tab(upto(&digits)) do put(l, integer(tab(many(&digits))))
+   return l
+end
+
+procedure readfile(f)
+   local h, s
+   h := open(f, "ru") | stop("cannot read ", f)
+   s := reads(h, stat(f).size) | ""
+   close(h)
+   return s
+end
+
+procedure writefile(f, s)
+   local h
+   h := open(f, "wu") | stop("cannot write ", f)
+   writes(h, s)
+   close(h)
+end
+
+#
+# Writing the model
+#
+
+# x as a little-endian IEEE single
+procedure f32(x)
+   local s, e, m, b
+   if x = 0 then return "\0\0\0\0"
+   s := if x < 0 then 128 else 0
+   x := abs(real(x))
+   e := 0
+   while x >= 2.0 do { x /:= 2.0; e +:= 1 }
+   while x < 1.0 do { x *:= 2.0; e -:= 1 }
+   m := integer((x - 1.0) * 8388608 + 0.5)
+   if m = 8388608 then { m := 0; e +:= 1 }
+   b := e + 127
+   return char(m % 256) || char(m / 256 % 256) ||
+      char(b % 2 * 128 + m / 65536) || char(s + b / 2)
+end
+
+procedure u16(n)
+   return char(n % 256) || char(n / 256)
+end
+
+procedure u32(n)
+   return u16(n % 65536) || u16(n / 65536)
+end
+
+# s padded with c to a multiple of 4 bytes
+procedure pad4(s, c)
+   return s || repl(c, (4 - *s % 4) % 4)
+end
+
+procedure base64(s)
+   local r, n, i
+   initial B64 := &ucase || &lcase || &digits || "+/"
+   r := ""
+   every i := 1 to *s by 3 do {
+      n := ord(s[i]) * 65536 + ord(s[i + 1] | "\0") * 256 + ord(s[i + 2] | "\0")
+      r ||:= B64[n / 262144 + 1] || B64[n / 4096 % 64 + 1] ||
+         (if i + 1 <= *s then B64[n / 64 % 64 + 1] else "=") ||
+         (if i + 2 <= *s then B64[n % 64 + 1] else "=")
+      }
+   return r
+end
+
+#
+# The binary buffer, and the JSON of the bufferViews and accessors that
+# lay it out, as a list: [buffer, views, accessors].
+#
+procedure arm()
+   local a, q
+
+   a := ["", [], []]
+   # 0: positions of the two quads, as in model.icn
+   q := ""
+   every q ||:= f32(-0.3 | 0 | 0 | 0.3 | 0 | 0 | 0.3 | 1 | 0 | -0.3 | 1 | 0 |
+                    -0.3 | 1 | 0 | 0.3 | 1 | 0 | 0.3 | 2 | 0 | -0.3 | 2 | 0)
+   add(a, q, 5126, 8, "VEC3", ",\"min\":[-0.3,0,0],\"max\":[0.3,2,0]")
+   # 1: texture coordinates, in the top half of the texture
+   q := ""
+   every 1 to 8 do q ||:= f32(0.5) || f32(0.25)
+   add(a, q, 5126, 8, "VEC2")
+   # 2: joints, unsigned bytes
+   q := repl("\0\0\0\0", 4) || repl("\0\1\0\0", 2) || repl("\1\0\0\0", 2)
+   add(a, q, 5121, 8, "VEC4")
+   # 3: weights
+   q := ""
+   every 1 to 4 do q ||:= f32(1) || f32(0) || f32(0) || f32(0)
+   every 1 to 2 do q ||:= f32(0.5) || f32(0.5) || f32(0) || f32(0)
+   every 1 to 2 do q ||:= f32(1) || f32(0) || f32(0) || f32(0)
+   add(a, q, 5126, 8, "VEC4")
+   # 4: the lower quad's corners, unsigned shorts
+   q := ""
+   every q ||:= u16(0 | 1 | 2 | 0 | 2 | 3)
+   add(a, q, 5123, 6, "SCALAR")
+   # 5: the upper quad's, unsigned bytes
+   add(a, "\4\5\6\4\6\7", 5121, 6, "SCALAR")
+   # 6: inverse bind matrices: Lower at 0,0 and Upper at 0,1
+   q := ""
+   every q ||:= f32(1 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
+                    0 | 0 | 0 | 1 |
+                    1 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
+                    0 | -1 | 0 | 1)
+   add(a, q, 5126, 2, "MAT4")
+   # 7, 8: Bend, a quarter turn about z in 2 seconds
+   add(a, f32(0) || f32(2), 5126, 2, "SCALAR", ",\"min\":[0],\"max\":[2]")
+   q := ""
+   every q ||:= f32(0 | 0 | 0 | 1 | 0 | 0 | -0.7071068 | 0.7071068)
+   add(a, q, 5126, 2, "VEC4")
+   # 9, 10: Slide, one unit along x in a second
+   add(a, f32(0) || f32(1), 5126, 2, "SCALAR", ",\"min\":[0],\"max\":[1]")
+   q := ""
+   every q ||:= f32(0 | 0 | 0 | 1 | 0 | 0)
+   add(a, q, 5126, 2, "VEC3")
+   # 11: a quad, for the see-through ones
+   q := ""
+   every q ||:= f32(-0.5 | 0.2 | 0 | 0.5 | 0.2 | 0 | 0.5 | 0.8 | 0 |
+                    -0.5 | 0.8 | 0)
+   add(a, q, 5126, 4, "VEC3", ",\"min\":[-0.5,0.2,0],\"max\":[0.5,0.8,0]")
+   # 12: its corners
+   q := ""
+   every q ||:= u16(0 | 1 | 2 | 0 | 2 | 3)
+   add(a, q, 5123, 6, "SCALAR")
+   return a
+end
+
+#
+# Add the bytes s to the buffer of a, with a view of them and an
+# accessor of count elements of a type and component type.
+#
+procedure add(a, s, ctype, count, type, more)
+   put(a[2], "{\"buffer\":0,\"byteOffset\":" || *a[1] || ",\"byteLength\":" ||
+       *s || "}")
+   put(a[3], "{\"bufferView\":" || (*a[2] - 1) || ",\"componentType\":" ||
+       ctype || ",\"count\":" || count || ",\"type\":\"" || type || "\"" ||
+       (\more | "") || "}")
+   a[1] ||:= pad4(s, "\0")
+end
+#
+# The JSON of the arm, with its buffer at uri (null in a .glb file) and
+# its image at iuri, or in buffer view iview of type mime.
+#
+procedure armjson(a, uri, iuri, iview, mime)
+   local s
+   s := "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Unicon gltf test\"}," ||
+      "\"scene\":0,\"scenes\":[{\"nodes\":[0,2]}]," ||
+      "\"nodes\":[{\"name\":\"Lower\",\"children\":[1]}," ||
+      "{\"name\":\"Upper\",\"translation\":[0,1,0]}," ||
+      "{\"name\":\"Arm\",\"mesh\":0,\"skin\":0}]," ||
+      "\"skins\":[{\"joints\":[0,1],\"inverseBindMatrices\":6}]," ||
+      "\"meshes\":[{\"primitives\":[" ||
+      "{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1,\"JOINTS_0\":2," ||
+      "\"WEIGHTS_0\":3},\"indices\":4,\"material\":0}," ||
+      "{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1,\"JOINTS_0\":2," ||
+      "\"WEIGHTS_0\":3},\"indices\":5,\"material\":1}]}]," ||
+      "\"materials\":[{\"name\":\"Red\",\"pbrMetallicRoughness\":" ||
+      "{\"baseColorFactor\":[0,0,0,1]},\"emissiveFactor\":[1,0,0]}," ||
+      "{\"name\":\"Textured\",\"pbrMetallicRoughness\":" ||
+      "{\"baseColorFactor\":[0,0,0,1],\"baseColorTexture\":{\"index\":0}}," ||
+      "\"emissiveFactor\":[1,1,1],\"emissiveTexture\":{\"index\":0}}]," ||
+      "\"textures\":[{\"source\":0}]," ||
+      "\"images\":[" ||
+      (if \iuri then "{\"uri\":\"" || iuri || "\"}"
+       else "{\"bufferView\":" || iview || ",\"mimeType\":\"" || mime ||
+            "\"}") || "]," ||
+      "\"animations\":[" ||
+      "{\"name\":\"Bend\",\"samplers\":[{\"input\":7,\"output\":8}]," ||
+      "\"channels\":[{\"sampler\":0,\"target\":{\"node\":1," ||
+      "\"path\":\"rotation\"}}]}," ||
+      "{\"name\":\"Slide\",\"samplers\":[{\"input\":9,\"output\":10," ||
+      "\"interpolation\":\"LINEAR\"}]," ||
+      "\"channels\":[{\"sampler\":0,\"target\":{\"node\":0," ||
+      "\"path\":\"translation\"}}]}," ||
+      "{\"name\":\"Step\",\"samplers\":[{\"input\":9,\"output\":10," ||
+      "\"interpolation\":\"STEP\"}]," ||
+      "\"channels\":[{\"sampler\":0,\"target\":{\"node\":0," ||
+      "\"path\":\"translation\"}}]}]," ||
+      "\"buffers\":[{" || (if \uri then "\"uri\":\"" || uri || "\"," else "") ||
+      "\"byteLength\":" || *a[1] || "}]," ||
+      "\"bufferViews\":[" || list2s(a[2]) || "]," ||
+      "\"accessors\":[" || list2s(a[3]) || "]}"
+   return s
+end
+
+#
+# A quad of a material in front of the arm, unskinned, on a node moved
+# toward the eye.
+#
+procedure quadjson(a, material)
+   return "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"mesh\":0," ||
+      "\"translation\":[0,0,0.5]}],\"meshes\":[{\"primitives\":[" ||
+      "{\"attributes\":{\"POSITION\":11},\"indices\":12,\"material\":0}]}]," ||
+      "\"materials\":[" || material || "]," ||
+      "\"buffers\":[{\"uri\":\"data:application/octet-stream;base64," ||
+      base64(a[1]) || "\",\"byteLength\":" || *a[1] || "}]," ||
+      "\"bufferViews\":[" || list2s(a[2]) || "]," ||
+      "\"accessors\":[" || list2s(a[3]) || "]}"
+end
+
+procedure list2s(l)
+   local s
+   s := ""
+   every s ||:= "," || !l
+   return s[2:0]
+end
+
+procedure writegltf(d, img, mime)
+   local a, b, json, glb, bin, ext
+
+   ext := mime[-3:0]
+   # beside it, in files
+   a := arm()
+   writefile(d || "/arm.bin", a[1])
+   writefile(d || "/arm.gltf", armjson(a, "arm.bin", "arm." || ext))
+   # in data: URIs
+   writefile(d || "/data.gltf",
+             armjson(a, "data:application/octet-stream;base64," ||
+                        base64(a[1]), "data:" || mime || ";base64," ||
+                        base64(img)))
+   # in one file: the image in a view after those of the arm
+   b := copy(a)
+   b[2] := copy(a[2])
+   put(b[2], "{\"buffer\":0,\"byteOffset\":" || *a[1] ||
+       ",\"byteLength\":" || *img || "}")
+   b[1] := a[1] || pad4(img, "\0")
+   json := pad4(armjson(b, &null, &null, *b[2] - 1, mime), " ")
+   bin := b[1]
+   glb := "glTF" || u32(2) || u32(12 + 8 + *json + 8 + *bin) ||
+      u32(*json) || "JSON" || json || u32(*bin) || "BIN\0" || bin
+   writefile(d || "/arm.glb", glb)
+
+   # a blue quad, half see-through, and one masked away by its cutoff
+   writefile(d || "/glass.gltf", quadjson(a,
+      "{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0,0,0,0.5]}," ||
+      "\"emissiveFactor\":[0,0,1],\"alphaMode\":\"BLEND\"}"))
+   writefile(d || "/mask.gltf", quadjson(a,
+      "{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0,0,0,0.4]}," ||
+      "\"emissiveFactor\":[0,0,1],\"alphaMode\":\"MASK\"}"))
+end
+
+#
+# The .x file of the same arm, 4800 keys a second, with the materials a
+# glTF file's become.
+#
+procedure writex(f, tex)
+   local out
+   out := open(f, "w") | stop("cannot write ", f)
+   write(out, "xof 0303txt 0032")
+   write(out, "AnimTicksPerSecond {\n 4800;\n}")
+   write(out, "Frame Lower {\n FrameTransformMatrix {\n  ", matrix(0, 0),
+         ";;\n }\n Frame Upper {\n  FrameTransformMatrix {\n   ",
+         matrix(0, 1), ";;\n  }\n }\n}")
+   write(out, "Mesh Arm {\n 8;\n",
+         " -0.3;0;0;,0.3;0;0;,0.3;1;0;,-0.3;1;0;,\n",
+         " -0.3;1;0;,0.3;1;0;,0.3;2;0;,-0.3;2;0;;\n",
+         " 4;\n 3;0,1,2;,3;0,2,3;,3;4,5,6;,3;4,6,7;;")
+   write(out, " MeshTextureCoords {\n  8;\n  0.5;0.25;,0.5;0.25;,0.5;0.25;,",
+         "0.5;0.25;,\n  0.5;0.25;,0.5;0.25;,0.5;0.25;,0.5;0.25;;\n }")
+   write(out, " MeshMaterialList {\n  2;\n  4;\n  0,0,1,1;")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0.05;0.05;0.05;;\n",
+         "   1;0;0;;\n  }")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0.05;0.05;0.05;;\n",
+         "   1;1;1;;\n   TextureFilename {\n    \"", tex,
+         "\";\n   }\n  }\n }")
+   write(out, " SkinWeights {\n  \"Lower\";\n  6;\n  0,1,2,3,4,5;\n",
+         "  1,1,1,1,0.5,0.5;\n  ", matrix(0, 0), ";;\n }")
+   write(out, " SkinWeights {\n  \"Upper\";\n  4;\n  4,5,6,7;\n",
+         "  0.5,0.5,1,1;\n  ", matrix(0, -1), ";;\n }\n}")
+   # rotations are quaternions: w, x, y, z
+   write(out, "AnimationSet Bend {\n Animation {\n  {Upper}\n",
+         "  AnimationKey {\n   0;\n   2;\n   0;4;1,0,0,0;;,\n",
+         "   9600;4;0.7071068,0,0,0.7071068;;;\n  }\n",
+         "  AnimationKey {\n   2;\n   2;\n   0;3;0,1,0;;,\n",
+         "   9600;3;0,1,0;;;\n  }\n }\n}")
+   write(out, "AnimationSet Slide {\n Animation {\n  {Lower}\n",
+         "  AnimationKey {\n   2;\n   2;\n   0;3;0,0,0;;,\n",
+         "   4800;3;1,0,0;;;\n  }\n }\n}")
+   close(out)
+end
+
+# a translation by x, y, as the 16 numbers of a .x matrix
+procedure matrix(x, y)
+   return "1,0,0,0,0,1,0,0,0,0,1,0," || x || "," || y || ",0,1"
+end
+
+# s with its first a replaced by b
+procedure replace(s, a, b)
+   local i
+   i := find(a, s) | stop("no ", a)
+   return s[1:i] || b || s[i + *a:0]
+end

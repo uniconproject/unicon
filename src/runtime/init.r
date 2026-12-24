@@ -1215,6 +1215,9 @@ Deliberate Syntax Error
    makesem(mainhead);
    mainhead->thread = pthread_self();
    mainhead->alive = 1;
+#ifdef Graphics3D
+   mainhead->glbaton[0] = NULL;
+#endif                                  /* Graphics3D */
 #ifdef Concurrent
    /*
     * This is the first node in the chain. It will be always the first.
@@ -2212,10 +2215,9 @@ void c_exit(int i)
    clear_all_filepids();
 #endif
 
-#if defined(Audio) && defined(HAVE_LIBOPENAL)
-   if (isPlaying != -1)
-      audio_exit();
-#endif                                  /* Audio && HAVE_LIBOPENAL */
+#ifdef UAudio
+   uaudio_exit();
+#endif                                  /* UAudio */
 
 #ifdef TallyOpt
    {

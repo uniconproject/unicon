@@ -63,6 +63,171 @@
 #define REDRAW_NORMODE          0x200
 #define REDRAW_SLICES           0x210
 #define REDRAW_RINGS            0x220
+#define REDRAW_SHADING          0x230
+#define REDRAW_FOG              0x240
+#define REDRAW_PARTICLES        0x250
+#define REDRAW_EFFECT           0x260
+#define REDRAW_SKYBOX           0x270
+#define REDRAW_SHADOWS          0x280
+#define REDRAW_MODEL            0x290
+#define REDRAW_ATTRIBS          0x2a0
+#define REDRAW_LAYER            0x2b0
+#define REDRAW_OVERLAY          0x2c0
+#define REDRAW_OVERSTRING       0x2d0
+#define REDRAW_RECTANGLE        0x2e0
+#define REDRAW_FILLRECTANGLE    0x2f0
+#define REDRAW_CIRCLE           0x300
+#define REDRAW_FILLCIRCLE       0x310
+#define REDRAW_ARC              0x320
+#define REDRAW_FILLARC          0x330
+#define REDRAW_CURVE            0x340
+#define REDRAW_SECTION          0x350
+#define REDRAW_COLORS           0x360
+#define REDRAW_TEXFILTER        0x370
+
+/* the built-in looks of Shading() */
+#define U3D_LOOKDEFAULT 0
+#define U3D_LOOKFLAT    1
+#define U3D_LOOKTOON    2
+#define U3D_LOOKRIM     3
+#define U3D_LOOKSHADER  4               /* a shader of the program's own */
+
+/* the kinds of DrawParticles() */
+#define U3D_SMOKE       0
+#define U3D_FLAME       1
+#define U3D_SPARK       2
+#define U3D_DUST        3
+#define U3D_STEAM       4
+#define U3D_RAIN        5
+#define U3D_SNOW        6
+
+/* the fields of a DrawParticles() record, with defaults filled in */
+struct u3d_emitparams {
+   int kind;                            /* U3D_SMOKE, ... */
+   double pos[3];                       /* where puffs start */
+   double dir[3];                       /* which way they go */
+   double rate;                         /* puffs per second */
+   int burst;                           /* puffs all at once */
+   double life;                         /* seconds a puff lasts */
+   double size;                         /* radius of a puff */
+   double speed;                        /* units per second */
+   double spread;                       /* degrees around dir */
+   double area;                         /* radius they start within */
+   float color[3];
+   double clock;                        /* seconds, or < 0: the real time */
+   };
+
+/* the kinds of Effect(), passes over the finished frame */
+#define U3D_BLOOM       0
+#define U3D_OUTLINE     1
+#define U3D_BLUR        2
+#define U3D_GRADE       3
+#define U3D_VIGNETTE    4
+#define U3D_SHADER      5               /* a shader of the program's own */
+#define U3D_MAXEFFECTS  16
+
+/*
+ * A setting of a shader that the program wrote: a uniform it declares.
+ */
+#define U3D_SOTHER      0               /* of a type that cannot be set */
+#define U3D_SFLOAT      1
+#define U3D_SVEC2       2
+#define U3D_SVEC3       3
+#define U3D_SVEC4       4
+#define U3D_SINT        5
+#define U3D_SBOOL       6
+#define U3D_STEXTURE    7
+#define U3D_MAXSTEXTURES 8
+
+struct u3d_value {
+   float f[4];
+   int i;                               /* or a texture's OpenGL name */
+   };
+
+struct u3d_setting {
+   char *name;
+   int type;                            /* U3D_SFLOAT, ... */
+   int unit;                            /* a texture: which one, from 0 */
+   int loc;                             /* the backend's, or -1 */
+   struct u3d_value first;               /* what the shader starts it with */
+   };
+
+/*
+ * A shader that the program wrote, for Shading() or for Effect().
+ */
+#define U3D_HASTIME     1               /* it declares these itself */
+#define U3D_HASAMOUNT   2
+#define U3D_HASCOLOR    4
+
+/*
+ * A function of a shader other than the ones the renderer calls, and the
+ * stages that need it: it is left out of the other one, where what it
+ * uses may not exist.
+ */
+struct u3d_func {
+   long at[2];                          /* where it begins and ends */
+   long name;                           /* where its name is */
+   int namelen;
+   int stages;                          /* 1 for shape(), 2 for surface() */
+   };
+
+struct u3d_shader {
+   struct u3d_shader *next;
+   int effect;                          /* for Effect() */
+   char *source;
+   long len;
+   int declares;                        /* U3D_HASTIME, ... */
+   int hides;                           /* bits for the names in u3d_given */
+   long shape[2], surface[2];           /* where these functions begin and
+                                           end; an end of 0 is for none */
+   struct u3d_func *func;
+   int nfunc, maxfunc;
+   struct u3d_setting *set;
+   int nset, maxset;
+   unsigned long seen;                  /* the redraw that last used it */
+   void *program;                       /* the backend's */
+   };
+
+/*
+ * What a Shading() or Effect() record draws with: its shader, and the
+ * values of the settings at the last redraw.
+ */
+struct u3d_use {
+   struct u3d_use *next;
+   word id;                             /* the record's */
+   int effect;
+   struct u3d_shader *shader;
+   struct u3d_value *value;             /* one for each setting */
+   int maxvalue;
+   float time;
+   unsigned long serial;                /* changes when they are read again */
+   unsigned long seen;                  /* the redraw that last used it */
+   };
+
+/* the fields of an Effect() record, with defaults filled in */
+struct u3d_effectparams {
+   int kind;                            /* U3D_BLOOM, ... */
+   double amount;
+   float color[3];
+   struct u3d_use *use;                 /* of U3D_SHADER */
+   };
+
+/* the fields of a Skybox() record: colors, or a texture */
+struct u3d_skyparams {
+   float top[3], horizon[3], bottom[3];
+   unsigned int texture;                /* OpenGL name of a panorama, or 0 */
+   };
+
+/* the fields of a Shadows() record, with defaults filled in */
+#define U3D_MAXSHADOWS  4               /* lights that cast them at once */
+struct u3d_shadowparams {
+   double amount;                       /* of the light taken away; 0: off */
+   double size;                         /* radius around where the eye
+                                           looks, or 0: all that is drawn */
+   int nlights;                         /* how many lights, or 0: the first
+                                           on that casts shadows */
+   int light[U3D_MAXSHADOWS];           /* the lights, in order */
+   };
 
 /* aliases for better comprehension */
 #define GL3D_CUBE       REDRAW_CUBE
@@ -240,7 +405,8 @@ typedef struct _wfont {
   struct _wfont *previous, *next;
   char          type;
   int           size;
-  void          *fonts;
+  char        * file;                   /* of a 3D font, once it was found */
+  int           face;                   /* and which face of the file */
 #ifdef XWindows
   char        * name;                   /* name for WAttrib and fontsearch */
   int           ascent;                 /* font dimensions */
@@ -291,6 +457,7 @@ struct palentry {                       /* entry for one palette member */
  */
 #define UCOLOR_RGB   1
 #define UCOLOR_BGR   2
+#define UCOLOR_RGBA  3                  /* RGB, and alpha if the file has it */
 
 struct imgdata {                        /* image loaded from a file */
    int width, height;                   /* image dimensions */
@@ -333,7 +500,8 @@ typedef struct _wtexture {
 
   struct _wtexture *previous, *next;
 
-   int          textype;        /* 1 = file, 2 = window (descrip), 3 = string*/
+   int          textype;        /* 1 = file, 2 = window (descrip), 3 = string,
+                                   4 = image of a glTF model */
    struct descrip d;
    struct {                     /* if type = 1, we store file attributes */
       int           size;
@@ -342,6 +510,8 @@ typedef struct _wtexture {
 
 #if HAVE_LIBGL
    GLubyte *tex;
+   int alpha;                           /* tex has an alpha byte for each
+                                           pixel after its RGB ones */
    GLuint texName;                      /* GL texture name*/
 #endif
 
@@ -376,6 +546,10 @@ typedef struct _wdisplay {
 #endif                                  /* HAVE_LIBXFT */
 #ifdef Graphics3D
   XVisualInfo   *vis;
+  GLXFBConfig   fbc;                    /* framebuffer config of vis */
+  int           hasfbc;                 /* fbc is set */
+  GLXContext    share;                  /* core contexts share with it */
+  int           coreversion;            /* its version, from glxversions[] */
 #endif                                  /* Graphics3D */
   Cursor        cursors[NUMCURSORSYMS];
   int           numColors;            /* allocated color info */
@@ -397,6 +571,62 @@ typedef struct _wdisplay {
   double        gamma;
   struct _wdisplay *previous, *next;
 } *wdp;
+
+#ifdef Graphics3D
+struct u3d_material {
+   float color[4][4];                   /* ambient, diffuse, specular, emission */
+   float shininess;
+   };
+
+/*
+ * The attributes that 3D drawing uses.  Each graphics context has its own.
+ * They are one block, so that a walk of the display list, which sets them as
+ * the list says, can put back the ones that were there before it.
+ */
+#define U3D_ATTRS \
+  int           dim;                    /* # of coordinates per vertex */ \
+  int           meshmode;               /* fillpolygon mesh mode */ \
+  int           slices;                 /* slices and rings for level of */ \
+  int           rings;                  /* detail sphere etal to be drawn */ \
+  int           normode;                /* normals on, off or auto */ \
+  int           numnormals;             /* # of normals used */ \
+  struct b_realarray  *normals;         /* vertex normals data */ \
+  int           autogen;                /* generate texture coordinates */ \
+  int           texmode;                /* textures on or off */ \
+  int           texlinear;              /* and smooth when they are near */ \
+  int           numtexcoords;           /* # of texture coordinates used */ \
+  struct b_realarray  *texcoords;       /* texture coordinates */ \
+  int           numcolors;              /* # of vertex colors used */ \
+  struct b_realarray  *colors;          /* from Colors(), 4 numbers each */ \
+  int           curtexture;             /* subscript of current texture */ \
+  unsigned int  texname;                /* its OpenGL name, or 0 */ \
+  struct u3d_material mat;              /* from Fg() */ \
+  int           linewidth3d;            /* line width of 3D lines */ \
+  struct _wfont *font3d;                /* from Font(), or NULL */ \
+  int           layer;                  /* draws in a higher one are closer */ \
+  int           overlay;                /* draw over the scene, in pixels */ \
+  int           look;                   /* U3D_LOOK..., from Shading() */ \
+  double        lookamount;             /* toon bands or rim glow strength */ \
+  float         lookcolor[3];           /* rim glow color */ \
+  struct b_record *shading;             /* the record, or NULL */ \
+  int           fog;                    /* fog is on, from Fog() */ \
+  float         fogcolor[3]; \
+  double        fogstart, fogend;       /* distances where fog starts, ends */ \
+  struct b_record *fogrec;              /* from Fog(), or NULL */
+
+struct u3d_attrs { U3D_ATTRS };
+
+/* what drawing a copy of a section leaves as it was */
+struct u3d_copy {
+   double mv[16], pr[16], ov[16], startmv[16], startov[16];
+   double *under;                       /* the matrices under the tops */
+   int mvtop, prtop, ovtop, mvbase, prbase, ovbase, projmode, nnames;
+   uword copy;
+   };
+
+/* coordinates per vertex of what DrawLine() and such draw */
+#define DIM3D(w) ((w)->context->overlay ? 2 : (w)->context->dim)
+#endif                                  /* Graphics3D */
 
 /*
  * "Context" comprises the graphics context, and the font (i.e. text context).
@@ -453,50 +683,12 @@ typedef struct _wcontext {
 #endif                                  /* SDLGraphics */
 
 #ifdef Graphics3D
-
-#if HAVE_LIBGL
-#ifdef XWindows
-  GLXContext    ctx;                    /* context for "gl" windows */
-#endif                                  /* XWindows */
-#ifdef MSWindows
-  HGLRC         ctx;
-#endif                                  /* MSWindows */
-#endif                                  /* HAVE_LIBGL */
-
-  int           dim;                    /* # of coordinates per vertex */
   int           is_3D;                  /* flag for 3D windows */
-  char          buffermode;             /* 3D buffering flag */
-  char          meshmode;               /* fillpolygon mesh mode */
-
-  int           slices;                 /* slices and rings for level of */
-  int           rings;                  /* detail sphere etal to be drawn */
-
-/* selection parameters   */
-  int           selectionenabled;       /* selection is enabled */
-  int           selectionrendermode;    /* selection code should be executed */
-  int           selectionavailablename; /* what int code to use for OpenGL name  */
-  char **       selectionnamelist;      /* all of the current used names  */
-  int           selectionnamecount;     /* how many - used so far   */
-  int           selectionnamelistsize;  /* current available size  */
-  int           app_use_selection3D;    /* the application uses 3D selection */
-
-  double        eyeupx, eyeupy, eyeupz;    /* eye up vector */
-  double        eyedirx, eyediry, eyedirz; /* eye direction vector */
-  double        eyeposx, eyeposy, eyeposz; /* eye position */
-
-  double        fov;                    /* field of view angle */
-
-  struct b_realarray  *normals;         /* vertex normals data */
-
-  int           normode;                /* normals on, off or auto */
-  int           numnormals;             /* # of normals used */
-
-  int           autogen;  /* flag to automatically generate texture coordinate */
-  int           texmode;                /* textures on or off */
-  int           numtexcoords;           /* # of texture coordinates used */
-  struct b_realarray  *texcoords;       /* texture coordinates */
-
-  int           curtexture;             /* subscript of current texture */
+  union {
+     struct u3d_attrs a3d;              /* all of them at once */
+     struct { U3D_ATTRS };              /* or by name: wc->dim */
+     };
+  struct _wstate *listwindow;           /* whose list it was put on last */
 #endif                                  /* Graphics3D */
 } wcontext, *wcp;
 
@@ -571,6 +763,7 @@ typedef struct _wstate {
   int           eQfront, eQback;
   char          *cursorname;
   struct descrip filep, listp;          /* icon values for this window */
+  struct descrip keyrest;               /* bytes of a key that a read left */
   struct wbind_list *children;
   struct _wbinding *parent;
   wdp                display;
@@ -642,6 +835,40 @@ typedef struct _wstate {
   int            is_3D;        /* flag for 3D windows */
   int            canvas3d;     /* init_3dcanvas() has set it up */
   struct descrip funclist;    /* descriptor to hold list of 3d functions */
+#if HAVE_LIBGL
+#ifdef XWindows
+  GLXContext    ctx;                    /* context for "gl" windows */
+  GLXPbuffer    pbuf;                   /* what a hidden one draws on */
+  int           pbufw, pbufh;           /* and its size */
+  int           readw, readh;           /* the size when last read back */
+#endif                                  /* XWindows */
+#ifdef MSWindows
+  HGLRC         ctx;
+#endif                                  /* MSWindows */
+#endif                                  /* HAVE_LIBGL */
+  struct u3d_state *u3d;                /* shader-based renderer state, of its
+                                           one OpenGL context and every
+                                           binding to it */
+  struct u3d_attrs start3d;             /* attributes the list starts with */
+  struct u3d_attrs live3d;              /* a binding's own, during a walk */
+  int           listserial;             /* the context whose attributes the
+                                           end of the list has, or 0 */
+  word          listattribs;            /* its last Attribs record, by place */
+  int           listordered;            /* it is not drawn in its order */
+
+  /* what is the same for all bindings of a 3D window */
+  int           buffermode;             /* 3D buffering flag */
+  int           selectionenabled;       /* selection is enabled */
+  int           selectionrendermode;    /* selection code should be executed */
+  char **       selectionnamelist;      /* all of the current used names  */
+  int           selectionnamecount;     /* how many - used so far   */
+  int           selectionnamelistsize;  /* current available size  */
+  int           app_use_selection3D;    /* the application uses 3D selection */
+  double        eyeupx, eyeupy, eyeupz;    /* eye up vector */
+  double        eyedirx, eyediry, eyedirz; /* eye direction vector */
+  double        eyeposx, eyeposy, eyeposz; /* eye position */
+  double        fov;                    /* field of view angle */
+  double        resolution;             /* of the 3D scene, 0 for full */
 #endif                                  /* Graphics3D */
   int            no;          /* new field added for child windows */
 } wstate, *wsp;
@@ -768,7 +995,11 @@ struct wbind_list {
 #define A_GLRENDERER    88
 #define A_AA            89
 #define A_FULLSCREEN    90
+#define A_LAYER         91
+#define A_OVERLAY       92
+#define A_RESOLUTION    93
+#define A_TEXFILTER     94
 
-#define NUMATTRIBS      90
+#define NUMATTRIBS      94
 
 #define XICONSLEEP      20 /* milliseconds */

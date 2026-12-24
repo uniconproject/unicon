@@ -1,0 +1,319 @@
+############################################################################
+#
+#	File:     gltour.icn
+#
+#	Subject:  Program to tour the shader-based 3D renderer
+#
+#	Author:   Jafar Al-Gharaibeh
+#
+#	Date:     December 9, 2026
+#
+############################################################################
+#
+#   This file is in the public domain.
+#
+############################################################################
+#
+#  The camera flies through a small scene while the features of the
+#  shader-based 3D renderer are added one at a time, each with a
+#  caption naming the call that adds it: looks, fog, a sky, shadows,
+#  particles and whole-frame effects.  Everything is on the display
+#  list; each frame only changes fields of its records and redraws.
+#
+#  Run it:
+#
+#	./gltour
+#
+#  The window's title shows the frame rate.  It ends by itself after 60
+#  seconds, holding the last frame for two; q or Escape quits sooner.  At
+#  the end it writes the average frame rate, for the whole tour and for
+#  each stage.
+#
+#  With -o dir, it draws the tour at 30 frames a second of tour
+#  time, however long each frame takes, and writes each frame to
+#  dir/0001.png, dir/0002.png and so on, for making a video:
+#
+#	./gltour -o frames
+#	ffmpeg -framerate 30 -i frames/%04d.png -pix_fmt yuv420p gltour.mp4
+#
+############################################################################
+#
+#  Requires:  Unicon, with 3D graphics
+#
+############################################################################
+
+global W, eye, at                       # the window and the camera
+global caption                          # the four caption strings
+
+$define FPS     30.0
+$define LENGTH  58.0                    # seconds of tour
+$define FINISH  60.0                    # seconds until it closes
+$define FOV     50.0                    # vertical view angle, degrees
+$define WIDTH   960
+$define HEIGHT  540
+
+procedure main(args)
+   local outdir, t, t0, frame, f, look, fog, sky, shadows, outline,
+      vignette, fire, smoke, sparks, rocket, flame, trail, boom, puff,
+      snow, stage, n, y, e, frames, second, counts, i, names, starts
+
+   if args[1] == "-o" then
+      outdir := args[2] | stop("usage: gltour [-o dir]")
+
+   W := open("Unicon 3D tour", "gl", "size=" || WIDTH || "," || HEIGHT,
+             "bg=dark slate gray", "buffer=on") | stop("no 3D window: ", &errortext)
+   WAttrib(W, "fovangle=" || FOV)
+   write("OpenGL ", WAttrib(W, "glversion"))
+
+   # The records the tour changes.  Fog starts out too far to see.
+   WAttrib(W, "light0=on, ambient dark gray; diffuse white; from -0.5,1,0.6")
+   look := Shading(W)
+   fog := Fog(W, "dark slate gray", 1000, 2000)
+   scene()
+   captions()
+
+   frame := frames := 0
+   # the stages, when each starts, and the frames drawn in each
+   names := ["plain", "toon", "fog", "sky", "shadows", "particles",
+             "effects", "weather"]
+   starts := [0, 6, 12, 18, 24, 30, 44, 50, integer(LENGTH)]
+   counts := list(*names, 0)
+   t0 := second := now()
+   stage := 0
+   repeat {
+      if \outdir then t := frame / FPS
+      else t := (now() - t0) / 1000.0
+      if t > LENGTH then t := LENGTH
+
+      # each stage starts at its time and stays
+      n := 0
+      every i := 2 to *names do
+         if t >= starts[i] then n := i - 1
+      while stage < n do {
+         stage +:= 1
+         case stage of {
+            1: {
+               look.look := "toon"
+               say("Built-in looks: toon", "Shading(W, \"toon\")")
+               }
+            2: {
+               look.look := "default"
+               fog.near := 6; fog.far := 30
+               say("Fog fades what is far away", "Fog(W, color, near, far)")
+               }
+            3: {
+               sky := Skybox(W, "steel blue", "light steel blue",
+                             "dark olive green")
+               fog.color := "light steel blue"
+               say("A sky behind everything", "Skybox(W, top, horizon, bottom)")
+               }
+            4: {
+               shadows := Shadows(W, 0.7, 16)
+               say("Shadows from the sun", "Shadows(W, amount, size)")
+               }
+            5: {
+               fire := DrawParticles(W, 3, 0.3, 4, "flame")
+               fire.size := 0.35; fire.rate := 120; fire.spread := 20
+               smoke := DrawParticles(W, 3, 1.3, 4, "smoke")
+               smoke.size := 0.4; smoke.speed := 0.5; smoke.life := 4
+               sparks := DrawParticles(W, 3, 0.4, 4, "spark")
+               sparks.rate := 15; sparks.spread := 25; sparks.speed := 2.5
+               rocket := DrawCylinder(W, 7, 0.6, -6, 1.2, 0.15, 0.15)
+               flame := DrawParticles(W, 7, 0, -6, "flame")
+               flame.dy := -1; flame.rate := 0
+               trail := DrawParticles(W, 7, 0, -6, "smoke")
+               trail.dy := -1; trail.speed := 0.2; trail.rate := 0
+               say("Particles: fire, smoke and sparks",
+                   "DrawParticles(W, x, y, z, \"flame\")")
+               }
+            6: {
+               outline := Effect(W, "outline", 1.5)
+               say("Effects over the whole frame: outlines",
+                   "Effect(W, \"outline\")")
+               }
+            7: {
+               # dusk: a darker sky and sun, so the fire glows
+               sky.top := "midnight blue"; sky.horizon := "dark slate blue"
+               sky.bottom := "black"
+               fog.color := "dark slate blue"
+               WAttrib(W, "light0=diffuse gray")
+               outline.kind := "bloom"; outline.amount := &null
+               vignette := Effect(W, "vignette", 0.45)
+               snow := DrawParticles(W, 0, 14, -2, "snow")
+               snow.area := 24; snow.rate := 600; snow.life := 9
+               say("Bloom, a vignette, and snow",
+                   "It is all records on the display list")
+               }
+            }
+         }
+
+      # the rocket takes off at 36.5 seconds and bursts at 41
+      if \rocket then {
+         if t < 41 then {
+            y := 0.6 + (if t > 36.5 then 0.45 * (t - 36.5) ^ 2 else 0)
+            rocket.y := y
+            flame.y := trail.y := y - 0.6
+            if t > 35.5 then flame.rate := 60
+            if t > 36.5 then trail.rate := 40
+            }
+         else if /boom then {
+            rocket.radius1 := rocket.radius2 := 0
+            flame.rate := trail.rate := 0
+            # a burst goes off on the next redraw, at the clock's time
+            boom := DrawParticles(W, 7, rocket.y, -6, "spark")
+            boom.rate := 0; boom.burst := 600; boom.speed := 5
+            puff := DrawParticles(W, 7, rocket.y, -6, "smoke")
+            puff.rate := 0; puff.burst := 120; puff.spread := 180
+            puff.speed := 1.2; puff.size := 0.8
+            }
+         }
+      every (\fire | \smoke | \sparks | \flame | \trail | \boom | \puff |
+             \snow).clock := t
+
+      camera(t)
+      Refresh(W)
+
+      if \outdir then {
+         frame +:= 1
+         WriteImage(W, outdir || "/" || right(frame, 4, "0") || ".png") |
+            stop("cannot write ", outdir)
+         if t >= LENGTH then break
+         }
+      else {
+         # the frame rate goes in the title, once a second
+         frame +:= 1; frames +:= 1
+         counts[stage + 1] +:= 1
+         if now() - second >= 1000 then {
+            WAttrib(W, "label=Unicon 3D tour, " ||
+                    integer(frames * 1000 / (now() - second)) || " fps")
+            frames := 0; second := now()
+            }
+         while *Pending(W) > 0 do
+            if Event(W) === ("q" | "Q" | "\e") then break break
+         if t >= LENGTH then {
+            write(frame, " frames in ", LENGTH, " seconds, ",
+                  integer(frame / LENGTH), " fps on average")
+            every i := 1 to *names do
+               write("stage ", names[i], " ", starts[i], "-", starts[i + 1],
+                     " s: ", integer(counts[i] / (starts[i + 1] - starts[i])),
+                     " fps")
+            # hold the last frame, then close
+            while now() - t0 < 1000 * FINISH do {
+               while *Pending(W) > 0 do
+                  if Event(W) === ("q" | "Q" | "\e") then break break
+               delay(50)
+               }
+            break
+            }
+         }
+      }
+   close(W)
+end
+
+#
+# The scene: a meadow with a few shapes, a row of trees going off
+# into the distance, a campfire and a rocket on its pad.
+#
+procedure scene()
+   local z
+   Fg(W, "diffuse dark olive green; specular black")
+   DrawPolygon(W, -60, 0, 60, 60, 0, 60, 60, 0, -60, -60, 0, -60)
+
+   Fg(W, "diffuse red; specular white; shininess 40")
+   DrawSphere(W, -3, 1, 0, 1)
+   Fg(W, "diffuse light blue; specular black")
+   DrawCube(W, 2, 0.75, -1.5, 1.5)
+   Fg(W, "diffuse gold; specular white; shininess 60")
+   DrawTorus(W, -1, 1.6, -5, 0.25, 1)
+   Fg(W, "diffuse light gray; specular black")
+   DrawCylinder(W, -6, 1.5, -4, 3, 0.4, 0.4)
+
+   every z := -8 to -60 by -6 do {      # trees on both sides
+      Fg(W, "diffuse saddle brown")
+      DrawCylinder(W, -6, 0.5, z, 1, 0.15, 0.15)
+      DrawCylinder(W, 6, 0.5, z, 1, 0.15, 0.15)
+      Fg(W, "diffuse forest green")
+      DrawCylinder(W, -6, 2, z, 2, 0.9, 0.0)
+      DrawCylinder(W, 6, 2, z, 2, 0.9, 0.0)
+      }
+
+   Fg(W, "diffuse saddle brown")        # the campfire's wood
+   DrawCube(W, 3, 0.15, 4, 0.5)
+   Fg(W, "diffuse gray")                # the rocket's pad
+   DrawCylinder(W, 7, 0.05, -6, 0.1, 0.8, 0.8)
+   Fg(W, "diffuse white; specular white; shininess 30")
+end
+
+#
+# The captions: two lines in the lower left corner of the overlay, each
+# drawn in black and then in white over it, so that they read over any
+# background.
+#
+procedure captions()
+   local w, color
+   caption := []
+   w := Clone(W, "overlay=on", "font=sans,26")
+   every Fg(w, color := "black" | "white") do
+      put(caption, note(w, 40, HEIGHT - 76, color))
+   Font(w, "mono,18")
+   every Fg(w, color := "black" | "light yellow") do
+      put(caption, note(w, 40, HEIGHT - 40, color))
+   say("Unicon 3D, drawn with shaders", "gltour")
+end
+
+# an empty string at x, y, or if it is the black one, 2 pixels off
+procedure note(w, x, y, color)
+   local d
+   d := if color == "black" then 2 else 0
+   return DrawString(w, x + d, y + d, "")
+end
+
+procedure say(title, code)
+   caption[1].str := caption[2].str := title
+   caption[3].str := caption[4].str := code
+end
+
+#
+# Where the camera is at time t: it eases from each key to the next.
+# The key list is time, then where the eye is, then where it looks.
+#
+procedure camera(t)
+   static keys
+   local i, k, a, b, u
+   initial keys := [
+      [0,   0, 7, 26,      0, 1, 0],
+      [6,   7, 4, 12,      0, 1, -1],
+      [12,  1.5, 2.5, 10,  0, 1.5, -24],
+      [18, -9, 1.5, 9,     0, 3, -6],
+      [24, -11, 8, 7,      0, 0, -1],
+      [30,  5.5, 2.2, 8.8, 3, 1.2, 4],
+      [34,  5.2, 2, 8.3,   3, 1.2, 4],
+      [37, 14, 3, 4,       7, 4, -6],
+      [41, 13, 4, 6,       7, 8.5, -6],
+      [43.5, 13, 4, 6,     7, 8.5, -6],
+      [47,  8, 4, 11,      0, 1, -1],
+      [50,  0, 6, 17,      0, 2, -2],
+      [58, -7, 5, 15,      0, 2, -2]]
+
+   i := 1
+   while i < *keys - 1 & t >= keys[i + 1][1] do i +:= 1
+   a := keys[i]; b := keys[i + 1]
+   u := (t - a[1]) / real(b[1] - a[1])
+   if u > 1 then u := 1.0
+   u := (1 - cos(&pi * u)) / 2           # ease in and out
+   eye := []; at := []
+   every k := 2 to 4 do put(eye, a[k] + u * (b[k] - a[k]))
+   every k := 5 to 7 do put(at, a[k] + u * (b[k] - a[k]))
+   Eye(W, eye[1], eye[2], eye[3], at[1], at[2], at[3], 0, 1, 0)
+
+end
+
+#
+# Wall-clock milliseconds.  &time is CPU time, which runs slow
+# while the program waits for the screen.
+#
+procedure now()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000.0 + t.usec / 1000.0
+end

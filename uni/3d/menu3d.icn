@@ -1,0 +1,793 @@
+# menu3d.icn - menus over a 3D scene
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package gui3d
+
+$include "keysyms.icn"
+
+$define INDENT 12              # of a row, to the right of the headings
+$define GAP 18                 # between the columns
+$define SLIDE 0.15             # seconds to slide in or out
+$define NOTE 24                # the width of a note, in sizes of its text
+$define STILL 8                # a press that moves no further is a click
+
+record menu_row(kind, title, key, value, list, off, widest)
+record menu_line(row, text)
+record menu_slot(text, bold, faint, value, key)
+
+#
+# Menu(w): a see-through menu in the overlay of the 3D window w, or of
+# &window.  Its rows are added once, in the order in which they show.  A row
+# is known by its title, and event() returns the title of the row that the
+# user chose:
+#
+#    menu := Menu(w)
+#    menu.heading("Show")
+#    menu.toggle("Clouds", "c", 1)
+#    menu.choice("Detail", "d", ["low", "medium", "high"], "medium")
+#    menu.action("Quit", "q")
+#    ...
+#    case menu.event(e) of {
+#       "Clouds": clouds(menu.value("Clouds"))
+#       "Detail": detail(menu.value("Detail"))
+#       "Quit":   exit()
+#       }
+#
+# show() opens it at a side of the window, and show(x, y) at a point.  One
+# menu does for many things: clear() takes its rows away, to add others.  The
+# fields up to dim say how it looks, from the next show() on.
+#
+class Menu(
+   window,           # the window that it is over
+   font, size,       # the family and the size of its text
+   side,             # "left", "right" or "center": where show() opens it
+   above, below,     # the pixels to leave free there, over and under it
+   apart,            # from row to row, in pixels; null: as the text needs
+   away,             # it hides after so many seconds alone; null: it stays
+   glass,            # it blurs what is behind it, if this is not null
+   on, off,          # the words for the state of a toggle
+   numbered,         # the keys 1 to 9 choose rows while it is open
+   layer,            # its layer in the overlay
+   fg, accent, dim,  # the colors of its rows, its headings, its notes and keys
+   shown,            # it is open, if this is not null
+   way,              # 1, or -1 when the last event() stepped a choice back
+   menu_rows, menu_names, menu_lines,
+   # the row marked, the first line that shows, how many do
+   menu_at, menu_top, menu_fit,
+   menu_x, menu_y, menu_width, menu_height,
+   # bindings of the overlay, one for each font
+   menu_text, menu_bold, menu_small, menu_faint,
+   menu_section, menu_moved, menu_back, menu_edge, menu_mark, menu_bar,
+   menu_slots, menu_room,  # the records of the lines that show, and how many
+   menu_pane, menu_blur, menu_rect,  # the blurred glass
+   menu_px, menu_py, # the point where it was opened
+   menu_built,       # its menu_looks() when it was built
+   menu_slide, menu_sliding,  # from 0, hidden, to 1; whether update() moves it
+   menu_last, menu_idle,
+   menu_ww, menu_wh, menu_row_height, menu_value_x, menu_key_x,
+   menu_mx, menu_my, # the mouse, when it moved last
+   # the row pressed, and from where
+   menu_pressed, menu_press_y, menu_press_top
+   )
+
+   #
+   # The rows.  heading() and note() are only text, and a long note takes
+   # more than one line.  toggle() is on or off;
+   # choice() steps through the values of a list, from the first of them or
+   # from the one given.  Without a list, the program gives it its next value
+   # with set(), and way says where it was stepped.  action() is something to
+   # do, and hides the menu.
+   # key is the key that does the same, open or not, by the names that Keys
+   # of package game uses.
+   #
+   method heading(title)
+      return menu_add(menu_row("heading", title))
+   end
+
+   method note(title, words)
+      return menu_add(menu_row("note", title, , if /words then title else words))
+   end
+
+   method toggle(title, key, value)
+      return menu_add(menu_row("toggle", title, key, value))
+   end
+
+   method choice(title, key, values, value)
+      return menu_add(menu_row("choice", title, key,
+                          if /value then (\values)[1] | &null else value,
+                          values))
+   end
+
+   method action(title, key)
+      return menu_add(menu_row("action", title, key))
+   end
+
+   method menu_add(r)
+      if \r.key then r.key := key_name(r.key)
+      put(menu_rows, r)
+      menu_names[r.title] := r
+      if \shown then menu_layout()
+      return r.title
+   end
+
+   #
+   # clear() - take all the rows away, to add others.
+   #
+   method clear()
+      menu_rows := []
+      menu_names := table()
+      menu_at := 0
+      menu_top := 1
+      menu_pressed := &null
+      if \shown then menu_layout()
+      return
+   end
+
+   #
+   # disable(title, why) - show a row dimmed, with the reason, and let nobody
+   # choose it.  enable(title) lets them again.
+   #
+   method disable(title, why)
+      local r
+      r := \menu_names[title] | fail
+      r.off := \why | ""
+      if \shown then {
+         if menu_at > 0 & not menu_usable(menu_at) then menu_step(1)
+         menu_layout()
+         }
+      return title
+   end
+
+   method enable(title)
+      local r
+      r := \menu_names[title] | fail
+      r.off := &null
+      if \shown then menu_layout()
+      return title
+   end
+
+   #
+   # value(title) - the value of a row: for a toggle 1 or null, for a choice
+   # the one that is chosen, for a note its words.
+   #
+   method value(title)
+      return (\menu_names[title]).value
+   end
+
+   #
+   # set(title, v) - give a row another value.  Fails if there is no such
+   # row, or v is not in the list that the choice has.
+   #
+   method set(title, v)
+      local r
+      r := \menu_names[title] | fail
+      if r.kind == "choice" & \r.list & not (v === !r.list) then fail
+      if r.value === v then return v
+      r.value := v
+      if \shown then {
+         if r.kind == "note" | (r.kind == "choice" & /r.list) then menu_layout()
+         else menu_fill()
+         }
+      return v
+   end
+
+   #
+   # show() - open the menu at its side of the window.  show(x, y) opens it
+   # with a corner at that point.
+   #
+   method show(at_x, at_y)
+      menu_px := at_x
+      menu_py := at_y
+      if /shown | menu_at = 0 then {
+         shown := &null
+         menu_top := 1
+         menu_at := 0
+         menu_step(1)
+         shown := 1
+         menu_mx := menu_my := &null
+         }
+      menu_idle := 0.0
+      menu_pressed := &null
+      menu_slide := if \menu_sliding & /menu_px & side ~== "center" then 0.0 else 1.0
+      menu_layout()
+      return
+   end
+
+   #
+   # fits() - succeed if the open menu shows all of its rows, or else fail:
+   # it scrolls.
+   #
+   method fits()
+      return \shown & menu_fit = *menu_lines & &null
+   end
+
+   method hide()
+      shown := menu_pressed := &null
+      if /menu_sliding | \menu_px | side == "center" then menu_slide := 0.0
+      menu_place()
+   end
+
+   #
+   # event(e) - give the menu an event of the window.  Returns the title of
+   # the row that the event chose, or an empty string if it did something
+   # else to the menu.  Fails if the event is not for the menu.
+   #
+   method event(e)
+      local k, i
+      if type(e) == "string" | (type(e) == "integer" & e > 0) then {
+         k := key_name(e)
+         if \shown then {
+            menu_idle := 0.0
+            case k of {
+               "\e": { hide(); return "" }
+               "up": { menu_step(-1); return "" }
+               "down": { menu_step(1); return "" }
+               "left": { return menu_use(menu_at, -1, "choice") | "" }
+               "right": { return menu_use(menu_at, 1, "choice") | "" }
+               "\r" | " ": { return menu_use(menu_at, 1) | "" }
+               }
+            if \numbered & k == !"123456789" then
+               return menu_use(menu_row_number(integer(k)), 1) | ""
+            }
+         every i := 1 to *menu_rows do
+            if \menu_rows[i].key == k then
+               return menu_use(i, 1) | (\shown & "")
+         fail
+         }
+      if /shown | type(e) ~== "integer" then fail
+      if e = (&lpress | &mpress | &rpress) then {
+         if not holds(&x, &y) then {
+            hide()
+            fail
+            }
+         menu_idle := 0.0
+         menu_pressed := menu_row_at(&y) | 0
+         menu_press_y := &y
+         menu_press_top := menu_top
+         if menu_usable(menu_pressed) then {
+            menu_at := menu_pressed
+            menu_fill()
+            }
+         return ""
+         }
+      if e = (&ldrag | &mdrag | &rdrag) & \menu_pressed then {
+         menu_idle := 0.0
+         if abs(&y - menu_press_y) > STILL then menu_pressed := 0
+         if menu_pressed = 0 then
+            menu_scroll(menu_press_top + (menu_press_y - &y) / menu_row_height)
+         return ""
+         }
+      if e = (&lrelease | &mrelease | &rrelease) & i := \menu_pressed then {
+         menu_pressed := &null
+         # on a choice, a click on the left half steps back
+         return menu_use(i, if &x < menu_x + (menu_value_x + menu_key_x) / 2
+                            then -1 else 1) | ""
+         }
+      if e = (-13 | -14) & holds(&x, &y) then {           # the wheel
+         menu_idle := 0.0
+         k := if e = -13 then -1 else 1
+         if menu_fit < *menu_lines then menu_scroll(menu_top + k)
+         else if i := menu_row_at(&y) then return menu_use(i, k, "choice") | ""
+         return ""
+         }
+   end
+
+   #
+   # update() - call it once for each frame: the menu slides, marks the row
+   # under the mouse, follows the size of the window and hides by itself.
+   # Without it the menu does none of that.
+   #
+   method update()
+      local t, dt
+      t := gettimeofday()
+      t := t.sec + t.usec / 1000000.0
+      dt := t - (\menu_last | t)
+      menu_last := t
+      dt <:= 0.0
+      dt >:= 0.1                       # a frame that was late, or a pause
+      menu_sliding := 1
+      if /menu_section then return
+      if menu_ww ~= WAttrib(window, "width") | menu_wh ~= WAttrib(window, "height") then
+         menu_layout()
+      if \shown & menu_slide < 1 then {
+         menu_slide +:= dt / SLIDE
+         menu_slide >:= 1.0
+         menu_place()
+         }
+      else if /shown & menu_slide > 0 then {
+         menu_slide -:= dt / SLIDE
+         menu_slide <:= 0.0
+         menu_place()
+         }
+      if /shown then return
+      menu_pointer()
+      menu_idle +:= dt
+      if \menu_mx & holds(menu_mx, menu_my) then menu_idle := 0.0
+      if menu_idle > \away then hide()
+      return
+   end
+
+   method menu_pointer()
+      local a, b, i
+      every i := QueryPointer(window) do
+         if /a then a := i else b := i
+      if /b then return
+      if (a ~= \menu_mx | b ~= \menu_my) & holds(a, b) & /menu_pressed &
+         menu_usable(i := menu_row_at(b)) then {
+         menu_idle := 0.0
+         if menu_at ~=:= i then menu_fill()
+         }
+      menu_mx := a
+      menu_my := b
+   end
+
+   #
+   # draw() - put the menu on the display list again, after EraseArea().
+   #
+   method draw()
+      menu_forget()
+      if \shown then menu_layout()
+   end
+
+   method menu_forget()
+      (\menu_section).skip := 1
+      (\menu_pane).skip := 1
+      every Uncouple(\(menu_text | menu_bold | menu_faint | menu_small))
+      menu_section := menu_pane := menu_text := menu_bold := &null
+      menu_faint := menu_small := &null
+   end
+
+   # menu_looks() - what menu_build() goes by, to tell when it has changed
+   method menu_looks()
+      local s
+      s := ""
+      every s ||:= image(font | size | glass | layer | fg | accent | dim) || ";"
+      return s
+   end
+
+   #
+   # holds(a, b) - whether a pixel is on the menu while it is open.
+   #
+   method holds(a, b)
+      return \shown & menu_x <= a < menu_x + menu_width &
+         menu_y <= b < menu_y + menu_height
+   end
+
+   method menu_usable(i)
+      return menu_choosable(i) & /menu_rows[i].off & i
+   end
+
+   method menu_choosable(i)
+      return 1 <= i <= *menu_rows &
+         menu_rows[i].kind == ("toggle" | "choice" | "action")
+   end
+
+   # menu_row_number(n) - the row that the key of digit n chooses
+   method menu_row_number(n)
+      local i
+      every i := 1 to *menu_rows do
+         if menu_choosable(i) & (n -:= 1) = 0 then return i
+   end
+
+   method menu_row_at(b)
+      local i
+      i := menu_top + (b - menu_y - menu_row_height / 2) / menu_row_height
+      if menu_top <= i < menu_top + menu_fit then return menu_lines[i].row
+   end
+
+   # menu_line_of(i) - the line that row i shows in
+   method menu_line_of(i)
+      local n
+      every n := 1 to *menu_lines do
+         if menu_lines[n].row = i then return n
+   end
+
+   # menu_step(d) - mark the next row that can be used, d rows on or back
+   method menu_step(d)
+      local n
+      every 1 to *menu_rows do {
+         menu_at := (menu_at - 1 + d + *menu_rows) % *menu_rows + 1
+         if menu_usable(menu_at) then break
+         }
+      if \shown & n := menu_line_of(menu_at) then {
+         # with the heading over it, if there is one
+         if n < menu_top then
+            menu_top := if menu_usable(menu_at - 1) then n else 1 < n - 1 | 1
+         if n >= menu_top + menu_fit then menu_top := n - menu_fit + 1
+         menu_fill()
+         }
+   end
+
+   method menu_scroll(first)
+      first >:= *menu_lines - menu_fit + 1
+      first <:= 1
+      if menu_top ~=:= first then menu_fill()
+   end
+
+   # menu_use(i, d, kind) - do what row i does; d is -1 for a step back
+   method menu_use(i, d, kind)
+      local r, n
+      if not menu_usable(i) then fail
+      r := menu_rows[i]
+      if r.kind ~== \kind then fail
+      way := if r.kind == "choice" then d else 1
+      case r.kind of {
+         "toggle": r.value := if /r.value then 1 else &null
+         "choice": if *\r.list > 0 then {
+            every n := 1 to *r.list do if r.list[n] === r.value then break
+            r.value := r.list[(n - 1 + d + *r.list) % *r.list + 1]
+            }
+         "action": hide()
+         }
+      if \shown then {
+         menu_at := i
+         menu_fill()
+         }
+      return r.title
+   end
+
+   # words(r) - what a row says of its value
+   method menu_words(r)
+      return case r.kind of {
+         "toggle": if \r.value then on else off
+         "choice": "<  " || (menu_said(\r.value) | "") || "  >"
+         default: ""
+         }
+   end
+
+   method menu_said(v)
+      return string(v) | image(v)
+   end
+
+   # menu_aside(r) - the small text at the right of a row: its key, or for one
+   # that cannot be chosen the reason, or else its value
+   method menu_aside(r)
+      if /r.off then return key_label(\r.key) | ""
+      return if *r.off > 0 then r.off else menu_words(r)
+   end
+
+   # menu_titled() - the rows with their titles, as numbered says
+   method menu_titled()
+      local l, r, n
+      l := []
+      n := 0
+      every r := !menu_rows do
+         put(l, if \numbered & r.kind == ("toggle" | "choice" | "action") &
+                   (n +:= 1) <= 9 then n || "  " || r.title else r.title)
+      return l
+   end
+
+   # menu_wrapped(words, wide) - generate the lines of a note
+   method menu_wrapped(words, wide)
+      local line, word, part
+      words ? while part := 1(tab(upto('\n') | 0), move(1) | &null) do {
+         line := ""
+         part ? repeat {
+            tab(many(' '))
+            word := tab(upto(' ') | 0)
+            if *word = 0 then break
+            if *line > 0 & TextWidth(menu_small, line || " " || word) > wide then {
+               suspend line
+               line := word
+               }
+            else line ||:= (if *line > 0 then " " else "") || word
+            }
+         suspend line
+         if pos(0) then break
+         }
+   end
+
+   # menu_build() - all that it draws, once; later only the fields change
+   method menu_build()
+      local s, w
+      menu_bold := menu_small := menu_faint := &null
+      menu_text := Clone(window, "overlay=on", "layer=" || layer, "texmode=off",
+                    "font=" || font || "," || size)
+      menu_bold := Clone(menu_text, "font=" || font || ",bold," || size)
+      menu_faint := Clone(menu_text)
+      menu_small := Clone(menu_text, "font=" || font || "," || (size * 4 + 2) / 5)
+      if \glass then {
+         menu_rect := [0.0, 0.0, 0.0, 0.0]
+         menu_pane := WSection(window, "menu")
+         menu_blur := Effect(window, menu_glass_shader(), , , ["pane": menu_rect])
+         WSection(window)
+         menu_pane.skip := 1
+         }
+      menu_section := WSection(menu_text, "menu")
+      PushMatrix(menu_text)
+      IdentityMatrix(menu_text)
+      menu_moved := Translate(menu_text, 0, 0, 0)
+      Fg(menu_text, "1500,2500,5000," || (if \glass then 22000 else 50000))
+      menu_back := FillRectangle(menu_text, 0, 0, 10, 10)
+      Fg(menu_text, "65535,65535,65535,9000")
+      menu_edge := DrawRectangle(menu_text, 0, 0, 10, 10)
+      Fg(menu_text, "20000,40000,65535,18000")
+      menu_mark := FillRectangle(menu_text, 0, 0, 10, 10)
+      Fg(menu_text, "65535,65535,65535,16000")
+      menu_bar := FillRectangle(menu_text, 0, 0, 0, 0)
+      Fg(menu_text, fg)
+      Fg(menu_bold, accent)
+      every Fg(menu_faint | menu_small, dim)
+      menu_slots := []
+      every 1 to menu_room do
+         put(menu_slots, menu_slot(DrawString(menu_text, 0, 0, ""),
+                              DrawString(menu_bold, 0, 0, ""),
+                              DrawString(menu_faint, 0, 0, ""),
+                              DrawString(menu_text, 0, 0, ""),
+                              DrawString(menu_small, 0, 0, "")))
+      PopMatrix(menu_text)
+      WSection(menu_text)
+      menu_section.skip := 1
+   end
+
+   # menu_layout() - the sizes of it all, for the window as it is
+   method menu_layout()
+      local r, a, b, c, i, v, titles, free, need
+      v := menu_looks()
+      if menu_built ~== v then {
+         menu_forget()
+         every (!menu_rows).widest := &null
+         }
+      if /menu_section then menu_build()
+      menu_built := v
+      menu_ww := WAttrib(window, "width")
+      menu_wh := WAttrib(window, "height")
+      menu_row_height := WAttrib(menu_text, "ascent") + WAttrib(menu_text, "descent") + 6
+      free := menu_wh - (if \menu_px then 0 else above + below)
+      titles := menu_titled()
+      menu_lines := []
+      a := b := need := 0
+      every i := 1 to *menu_rows do {
+         r := menu_rows[i]
+         if r.kind == "note" then
+            every v := menu_wrapped(r.value, NOTE * size) do {
+               put(menu_lines, menu_line(i, v))
+               a <:= TextWidth(menu_small, v)
+               }
+         else {
+            put(menu_lines, menu_line(i, titles[i]))
+            a <:= if r.kind == "heading" then TextWidth(menu_bold, r.title) - INDENT
+                  else TextWidth(menu_text, titles[i])
+            }
+         c := 0
+         if r.kind == "choice" then
+            every v := !\r.list | \r.value do
+               c <:= TextWidth(menu_text, "<  " || menu_said(v) || "  >")
+         # without a list, the widest so far, for the menu to stay as wide
+         if r.kind == "choice" & /r.list then {
+            c <:= \r.widest
+            r.widest := c
+            }
+         if r.kind == "toggle" then
+            every v := on | off do c <:= TextWidth(menu_text, v)
+         b <:= c
+         need <:= c + (GAP + TextWidth(menu_small, key_label(\r.key)))
+         }
+      menu_value_x := 2 * INDENT + a + (if b > 0 then GAP else 0)
+      menu_key_x := menu_value_x + b
+      menu_width := menu_value_x + (if need > b then need else b) + INDENT
+      # a reason has the places of the value and the key
+      every i := 1 to *menu_rows do
+         if \menu_rows[i].off then
+            menu_width <:= 2 * INDENT + TextWidth(menu_text, titles[i]) + GAP +
+                      TextWidth(menu_small, menu_aside(menu_rows[i])) + INDENT
+      # as far apart as asked for, or as far as there is room
+      if v := integer(\apart) then {
+         v >:= free / (*menu_lines + 1)
+         menu_row_height <:= v
+         }
+      menu_fit := (free - menu_row_height) / menu_row_height
+      menu_fit <:= 1
+      menu_fit >:= *menu_lines
+      menu_height := menu_fit * menu_row_height + menu_row_height
+      menu_top >:= *menu_lines - menu_fit + 1
+      menu_top <:= 1
+      if menu_fit > menu_room then {
+         while menu_fit > menu_room do menu_room *:= 2
+         menu_forget()
+         menu_build()
+         }
+      menu_fill()
+      menu_place()
+   end
+
+   # menu_fill() - the lines that show, and the mark
+   method menu_fill()
+      local i, l, n, r, s, line, dy, mid
+      if /menu_section then return
+      dy := menu_row_height / 2
+      mid := (menu_row_height + WAttrib(menu_text, "ascent") -
+              WAttrib(menu_text, "descent")) / 2
+      every i := 1 to *menu_slots do {
+         s := menu_slots[i]
+         line := dy + (i - 1) * menu_row_height + mid
+         s.text.y := s.bold.y := s.faint.y := s.value.y := s.key.y := line
+         s.bold.x := INDENT
+         s.text.x := s.faint.x := 2 * INDENT
+         s.value.x := menu_value_x
+         s.text.str := s.bold.str := s.faint.str := s.value.str := s.key.str := ""
+         if i > menu_fit then next
+         l := menu_lines[menu_top + i - 1]
+         r := menu_rows[l.row]
+         case r.kind of {
+            "heading": s.bold.str := l.text
+            "note": {
+               s.key.x := 2 * INDENT
+               s.key.str := l.text
+               }
+            default: {
+               if /r.off then {
+                  s.text.str := l.text
+                  s.value.str := menu_words(r)
+                  }
+               else s.faint.str := l.text
+               s.key.str := menu_aside(r)
+               s.key.x := menu_width - INDENT - TextWidth(menu_small, s.key.str)
+               }
+            }
+         }
+      n := if menu_usable(menu_at) then menu_line_of(menu_at) else 0
+      menu_mark.width := if menu_top <= n < menu_top + menu_fit
+                         then menu_width - 8 else 0
+      menu_mark.height := menu_row_height
+      menu_mark.x := 4
+      menu_mark.y := dy + (n - menu_top) * menu_row_height
+      menu_bar.width := 0
+      if menu_fit >= *menu_lines then return
+      menu_bar.width := 3
+      menu_bar.x := menu_width - 6
+      menu_bar.height := menu_fit * menu_fit * menu_row_height / *menu_lines
+      menu_bar.y := dy + (menu_top - 1) * menu_fit * menu_row_height / *menu_lines
+   end
+
+   # menu_place() - move it to where the slide has it
+   method menu_place()
+      local dx
+      if /menu_section then return
+      if menu_slide <= 0 then {
+         menu_section.skip := 1
+         (\menu_pane).skip := 1
+         return
+         }
+      dx := 0
+      if \menu_px then {
+         menu_x := if menu_px + menu_width > menu_ww then menu_px - menu_width
+                   else menu_px
+         menu_y := if menu_py + menu_height > menu_wh then menu_py - menu_height
+                   else menu_py
+         }
+      else if side == "center" then {
+         menu_x := (menu_ww - menu_width) / 2
+         menu_y := above + (menu_wh - above - below - menu_height) / 2
+         }
+      else {
+         dx := integer((1 - menu_slide) * menu_width)
+         if side == "right" then menu_x := menu_ww - menu_width
+         else {
+            menu_x := 0
+            dx := -dx
+            }
+         menu_y := above + (menu_wh - above - below - menu_height) / 2
+         }
+      menu_x >:= menu_ww - menu_width
+      menu_x <:= 0
+      menu_y >:= menu_wh - menu_height
+      menu_y <:= 0
+      menu_moved.x := menu_x + dx
+      menu_moved.y := menu_y
+      menu_back.width := menu_edge.width := menu_width
+      menu_back.height := menu_edge.height := menu_height
+      menu_section.skip := 0
+      if \menu_pane then {
+         menu_pane.skip := 0
+         menu_rect[1] := (menu_x + dx) / real(menu_ww)
+         menu_rect[2] := 1.0 - (menu_y + menu_height) / real(menu_wh)
+         menu_rect[3] := (menu_x + dx + menu_width) / real(menu_ww)
+         menu_rect[4] := 1.0 - menu_y / real(menu_wh)
+         }
+   end
+
+   # what is behind the pane, blurred and darker
+   method menu_glass_shader()
+      return """//shader effect
+         uniform vec4 pane;       // left, bottom, right, top, as parts of the frame
+         vec4 screen(vec4 color, vec2 at) {
+            vec2 d = min(at - pane.xy, pane.zw - at) * size;
+            float m = clamp(min(d.x, d.y) / 1.5 + 0.5, 0.0, 1.0);
+            if (m <= 0.0) return color;
+            vec3 s = vec3(0.0);
+            float sum = 0.0;
+            for (int j = -2; j <= 2; j++)
+               for (int i = -2; i <= 2; i++) {
+                  float k = exp(-0.35 * float(i * i + j * j));
+                  s += k * frame(at + vec2(i, j) * 2.5 / size).rgb;
+                  sum += k;
+               }
+            return vec4(mix(color.rgb, 0.6 * s / sum, m), color.a);
+         }
+         """
+   end
+
+   # key_name(k) - one name for a key, given by its name, its character or the
+   # code that Event() returns for it.  Codes below 256 are those of Windows.
+   method key_name(k)
+      if type(k) == "integer" then
+         return case k of {
+            Key_Up | 38: "up"
+            Key_Down | 40: "down"
+            Key_Left | 37: "left"
+            Key_Right | 39: "right"
+            Key_Home | 36: "home"
+            Key_End | 35: "end"
+            Key_PgUp | 33: "pageup"
+            Key_PgDn | 34: "pagedown"
+            Key_Insert | 45: "insert"
+            46: "\d"
+            16rFE20: "\t"
+            16rFF95: "home"
+            16rFF96: "left"
+            16rFF97: "up"
+            16rFF98: "right"
+            16rFF99: "down"
+            16rFF9A: "pageup"
+            16rFF9B: "pagedown"
+            16rFF9C: "end"
+            16rFF9E: "insert"
+            16rFF9F: "\d"
+            default:
+               if Key_F1 <= k <= Key_F12 then "f" || (k - Key_F1 + 1)
+               else if 112 <= k <= 123 then "f" || (k - 111)
+               else string(k)
+            }
+      return case k of {
+         "space": " "
+         "enter" | "return" | "\n": "\r"
+         "escape": "\e"
+         "tab": "\t"
+         "backspace": "\b"
+         "delete": "\d"
+         default: map(k)
+         }
+   end
+
+   # key_label(k) - how the menu writes a key
+   method key_label(k)
+      return case k of {
+         " ": "Space"
+         "\r": "Enter"
+         "\e": "Esc"
+         "\t": "Tab"
+         "\b": "Backspace"
+         "\d": "Delete"
+         "pageup": "Page Up"
+         "pagedown": "Page Down"
+         default: map(k[1], &lcase, &ucase) || k[2:0]
+         }
+   end
+
+   initially(w)
+      window := \w | &window
+      menu_rows := []
+      menu_lines := []
+      menu_names := table()
+      menu_room := 8
+      font := "sans"
+      size := 13
+      side := "left"
+      above := below := 0
+      way := 1
+      glass := 1
+      on := "on"
+      off := "off"
+      layer := 10
+      fg := "white"
+      accent := "44000,52000,65535"
+      dim := "42000,47000,56000"
+      menu_top := 1
+      menu_at := 0
+      menu_built := ""
+      menu_slide := menu_idle := 0.0
+      menu_x := menu_y := menu_width := menu_height := 0
+end

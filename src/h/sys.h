@@ -93,6 +93,8 @@
       #endif                                    /* PosixFns */
       #include <mmsystem.h>
       #include <process.h>
+      /* wglCreateContextAttribsARB, which rtt cannot declare */
+      typedef HGLRC (WINAPI *wglcreate_t)(HDC, HGLRC, const int *);
    #else                                        /* MSWindows */
       #if NT
       #ifndef PATH_MAX
@@ -385,17 +387,16 @@
 #if HAVE_LIBGL
 #if defined(__APPLE__) && defined(SDLGraphics)
 #include <OpenGL/gl.h>
-#include <OpenGL/glu.h>
 #else                                   /* __APPLE__ && SDLGraphics */
 #include <GL/gl.h>
 #ifdef XWindows
 #include <GL/glx.h>
 #endif                                  /* XWindows */
-#include <GL/glu.h>
 #endif                                  /* __APPLE__ && SDLGraphics */
 #if HAVE_LIBFREETYPE
    #include <ft2build.h>
    #include FT_FREETYPE_H
+   #include FT_OUTLINE_H
    #define PNG_SKIP_SETJMP_CHECK        /*
                                          * Fixes compile error for Ubuntu 16.04:
                                          * 'expected [...] before __pngconf.h in

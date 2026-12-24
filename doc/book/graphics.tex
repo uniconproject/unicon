@@ -468,7 +468,7 @@ generated when an Unicon program resizes its window.
 
 \paragraph{Key Release, Mouse Motion, and Window Closure Events}
 The canvas attribute \texttt{inputmask} allows programs to request
-three kinds of additional input events on windows. These events pose
+four kinds of additional input events on windows. These events pose
 enough performance or portability obstacles that they are not produced
 by default. An \texttt{"m"} in the inputmask requests mouse motion
 events when no mouse button is depressed; by default only \emph{drag}
@@ -476,11 +476,14 @@ events are reported. If the inputmask contains a \texttt{"k"}, events
 will be generated when keyboard keys are released. An inputmask
 attribute containing a \texttt{"c"} requests an event when a window
 closure is externally triggered, as in the case when a titlebar
-\texttt{x} button is pressed.
+\texttt{x} button is pressed. With an \texttt{"f"} in the inputmask,
+the event $-15$ says that the window lost the keyboard focus, and
+$-16$ that it got the focus.
 
 A key release event is a negative integer: for a key whose press is
 reported with the code \textit{c}, the release is $-(c+128)$. For a
-character key \textit{c} is the code of the character, so releasing
+character key \textit{c} is the code of the character, that of Unicode
+for a letter outside of Latin-1, so releasing
 \texttt{f} produces $-230$; for the keys named in
 \texttt{keysyms.icn} it is the key's integer code. MS Windows native
 graphics is an exception for character keys: it reports the release
@@ -1074,6 +1077,14 @@ eyeup &
 xyz triple \ / \texttt{ "0,0,0" } &
 Eye up vector : \texttt{ "0,1,0" } &
 RW\\\hline
+fovangle &
+real \ / \texttt{ "60" } &
+Vertical angle of view in degrees : 0, the default view &
+RW\\\hline
+layer &
+integer &
+See-through draws and overlays of higher layers are in front : 0 &
+RW\\\hline
 meshmode &
 string / \texttt{ "triangles"} &
 Polygon mesh mode : \texttt{ "polygon" } &
@@ -1081,6 +1092,20 @@ RW\\\hline
 normals &
 real array  &
 Normal vectors: n/a &
+RW\\\hline
+overlay &
+boolean / \texttt{ "on" } &
+2D functions draw over the scene, in pixels : \texttt{ "off" } &
+RW\\\hline
+texfilter &
+string / \texttt{ "linear"} &
+A texture seen from near shows its texels as squares, or blends them :
+\texttt{ "nearest" } &
+RW\\\hline
+resolution &
+real \ / \texttt{ "0.5"} &
+Pixels of the scene with buffer=on: a part of the width and height, or
+above 1 those of the shorter side : 1 &
 RW\\\hline
 rings &
 integer &
@@ -1280,6 +1305,17 @@ properties. A lighting property is of the form
  \ \ \ [diffuse{\textbar}ambient{\textbar}specular] \textit{color name}}
 
 \noindent
+A light is directional, shining from its \texttt{position}, unless it
+is made a point light. The lighting property \texttt{from x,y,z} makes
+a light come from that direction of the scene wherever the eye looks.
+\texttt{point x,y,z} makes it a point light at that position in the
+scene, and \texttt{spot dx,dy,dz} makes a point light a spot aimed in
+that direction, with \texttt{cutoff} giving the angle in degrees
+between the spot's direction and the edge of its light (30 by default).
+\texttt{attenuation c,l,q} says how a point light weakens with distance
+\textit{d}: by the factor 1/(c + l\textit{d} + q\textit{d}\textsuperscript{2}).
+
+\noindent
 A new lighting value can be specified without turning the light on or off.
 The following call turns \texttt{light1} on and gives it diffuse
 yellow and ambient gold lighting properties. 
@@ -1363,6 +1399,8 @@ The attribute \texttt{texmode} enables or disables textures, which are
 disabled by default.  \texttt{WAttrib("texmode=on")} enables textures.
 When textures are enabled and a texture image is given, the texture is
 applied to the objects drawn in the scene.
+\texttt{WAttrib("texfilter=linear")} makes a texture that is seen from
+near smooth; by default its texels show as squares.
 
 Unicon provides several formats to specify a texture image. A texture
 can be a Unicon window, an image file, or a string. String textures

@@ -678,7 +678,7 @@ case $unicon_host in
        LIBS="$LIBS -lgdi32 -lws2_32 -liphlpapi -lcrypt32 -lbcrypt"
 
        WSTKLDFLAG="-Xlinker --stack -Xlinker 8192000"
-       WGLIBS="-lopengl32 -lglu32 -lkernel32 -luser32 -lgdi32 -lcomdlg32 -lwinmm"
+       WGLIBS="-lopengl32 -lkernel32 -luser32 -lgdi32 -lcomdlg32 -lwinmm"
        WSUBSYS="-Wl,--subsystem,console"
        NTCONDEP="NTCON"
        LIBWUCONSOLE="libwuconsole.a"
@@ -1178,22 +1178,8 @@ if ! test "x$graphics" = "xno"; then
           AC_MSG_ERROR([static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)])
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
         sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
-        ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
-        # libfreetype.a calls these from objects a one-symbol probe never
-        # loads. Name any that pkg-config left out. Pull every FreeType
-        # object into the link so configure fails here, not at iconx.
-        for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2
-        do
-          case " $ft_static_libs " in
-          *" $ft_extra "*) ;;
-          *) ft_static_libs="$ft_static_libs $ft_extra" ;;
-          esac
-        done
-        ft_static_libs=`echo " $ft_static_libs " | sed \
-          -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
-          -e 's/^ *//' -e 's/ *$//'`
+        STATIC_FREETYPE()
         ft_cpp=$CPPFLAGS
         ft_libs=$LIBS
         LIBS=`echo " $LIBS " | sed \
@@ -1308,6 +1294,13 @@ if ! test "x$graphics" = "xno"; then
 
     if test "x$sdlgraphics" != "xyes" ; then
       CHECK_FREETYPE()
+      # 3D text on MS Windows draws with FreeType. Link all of it here too.
+      if test "x$cv_libfreetype" = "xyes" -a "ms$unicon_os" = "mswindows" ; then
+        LINK_FREETYPE_WINDOWS()
+      fi
+    fi
+    if test "x$graphics3d" != "xno" ; then
+      CHECK_HARFBUZZ()
     fi
     # iconc must pass -I.../freetype2 so gcc finds ft2build.h from rt.h
     if test "x$cv_libfreetype" = "xyes" ; then
@@ -1324,31 +1317,21 @@ if ! test "x$graphics" = "xno"; then
        # assume we have opengl on windows
        if test "ms$unicon_os" = "mswindows" ; then
           cv_libGL=yes
-	  cv_libGLU=yes
 	  cv_opengl=yes
 	  AC_DEFINE([HAVE_LIBGL], [1])
-	  AC_DEFINE([HAVE_LIBGLU], [1])
        elif test "x$sdlgraphics" = "xyes" -a "x$unicon_os" = "xmacos" ; then
           # SDL graphics on macOS: 3D through the OpenGL framework
-          AC_CHECK_HEADERS([OpenGL/gl.h OpenGL/glu.h],
+          AC_CHECK_HEADERS([OpenGL/gl.h],
                            [cv_opengl=yes], [cv_opengl=no; break])
           if test "x$cv_opengl" = "xyes" ; then
              cv_libGL=yes
-             cv_libGLU=yes
              AC_DEFINE([HAVE_LIBGL], [1])
-             AC_DEFINE([HAVE_LIBGLU], [1])
              LIBS="$LIBS -framework OpenGL"
              # Apple deprecated OpenGL; it still works
              CFLAGS="$CFLAGS -DGL_SILENCE_DEPRECATION"
           fi
        else
           CHECK_OPENGL()
-       fi
-       # A C++ compiler must be present and usable
-       if test "x$GXX" = "xyes"; then
-         CHECK_FTGL()
-       else
-         echo "FTGL: missing or untrusted C++; CXX is $CXX and GXX is $GXX"
        fi
     else
       AC_DEFINE([NoGraphics3D], [1], [No Graphics3D])
@@ -1367,11 +1350,6 @@ if ! test "x$graphics" = "xno"; then
        CHECK_XPM()
        XL="\$(XLIBS)"
     fi
-
-    if test "$cv_libftgl" = "yes"; then
-        DRAWSTRING=drawstring3d.o
-    	COMMONDRAWSTRING=../common/drawstring3d.o
-   fi
 
 #    Any system specific graphics related config can go here
     case $unicon_host in
@@ -1407,8 +1385,6 @@ fi
   AC_SUBST(XLIBS)
   AC_SUBST(GRAPHICS)
   AC_SUBST(XL)
-  AC_SUBST(DRAWSTRING)
-  AC_SUBST(COMMONDRAWSTRING)
   AC_SUBST(CMNT)
   AC_SUBST(SLNT)
   AC_SUBST(DASHS)
@@ -1684,25 +1660,14 @@ if test "x$graphics3d" = "xyes" || test "x$graphics3d" = "xon" ; then
 
   if test "x$cv_libGL"   = "xyes" ; then
     gdtmp="$gdtmp+OpenGL "
-    ong3d=1
+    if test "x$cv_libharfbuzz" = "xyes" ; then
+      gdtmp="$gdtmp+HarfBuzz " ; else gdtmp="$gdtmp-HarfBuzz " ; fi
   else
     if test "x$graphics3d" = "xyes" ; then
         AC_MSG_ERROR("3D graphics requires libGL-dev")
     fi
     gdtmp="$gdtmp-OpenGL "
   fi
-
-  if test "x$cv_libGLU"  = "xyes" ; then
-    gdtmp="$gdtmp +GLU "
-    if test $ong3d = 1 ; then ong3d=2 ; fi
-  else
-    if test "x$graphics3d" = "xyes" ; then
-        AC_MSG_ERROR("3D graphics requires libGLU-dev")
-    fi
-    gdtmp="$gdtmp -GLU "
-  fi
-
-  if test "x$cv_libftgl"   = "xyes" ; then gdtmp="$gdtmp +FTGL "   ; else gdtmp="$gdtmp -FTGL " ; fi
 
   if test "x$cv_opengl" = "xyes" ; then
     gdtmp=" + Graphics3D         : $gdtmp"
@@ -1942,7 +1907,7 @@ CFLAGS   :$CFLAGS
 CPPFLAGS :$CPPFLAGS
 LDFLAGS  :$LDFLAGS
 LIBS     : $LIBS
-CXX      :  $CXX  (Required only with FTGL and VOIP)
+CXX      :  $CXX  (Required only with VOIP)
 CXXFLAGS : $CXXFLAGS
 CFDYN    : $CFDYN
 LDDYN    : $LDDYN

@@ -1,0 +1,63 @@
+# A wood of copies of one tree, under a sun that stays where it is, with
+# instruments over the scene.  With an argument, an image of the window is
+# written there; otherwise the eye goes around until a key is pressed.
+procedure main(args)
+   local w, hud, tree, i, x, z, needle, bar, label, a
+
+   w := open("overlay", "gl", "size=640,360", "bg=black", "buffer=on",
+             "gamma=1.0") | stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse #e8d8b0; ambient #505868; from 2.0,2.5,1.0")
+   Skybox(w, "#3060a0", "#c0d0e0")
+   Shadows(w, 0.6)
+   Fg(w, "diffuse #507038; ambient #507038; specular black")
+   DrawPolygon(w, -30, 0, 30, 30, 0, 30, 30, 0, -30, -30, 0, -30)
+
+   # one tree, and copies of it
+   tree := WSection(w, "tree")
+   Fg(w, "diffuse #604028; ambient #604028")
+   DrawCylinder(w, 0, 0, 0, 1, 0.12, 0.15)
+   Fg(w, "diffuse #306030; ambient #306030")
+   every i := 0 to 2 do
+      DrawCylinder(w, 0, 0.7 + i * 0.6, 0, 1, 0.9 - i * 0.2, 0)
+   WSection(w)
+   &random := 7
+   every 1 to 50 do {
+      x := ?0 * 14 - 7
+      z := ?0 * 14 - 7
+      DrawSection(w, x, 0, z, tree)
+      }
+
+   # the instruments have a clone of their own, with its own font and color
+   hud := Clone(w, "overlay=on", "font=sans,16")
+   Fg(hud, "0,0,0,32000")               # see-through black
+   FillRectangle(hud, 0, 300, 640, 60)
+   Fg(hud, "white")
+   DrawString(hud, 20, 336, "Fuel")
+   DrawRectangle(hud, 70, 322, 200, 16)
+   Fg(hud, "orange")
+   bar := FillRectangle(hud, 72, 324, 140, 12)
+   Fg(hud, "white")
+   label := DrawString(hud, 290, 336, "70%")
+   DrawCircle(hud, 590, 330, 22)
+   PushMatrix(hud)
+   Translate(hud, 590, 330, 0)
+   needle := Rotate(hud, 0, 0, 0, 1)
+   Fg(hud, "red")
+   FillPolygon(hud, 0, -20, 4, 4, -4, 4)
+   PopMatrix(hud)
+
+   a := 0.6
+   repeat {
+      Eye(w, 12 * sin(a), 3.5, 12 * cos(a), 0, 1.2, 0)
+      needle.angle := a * 180 / &pi
+      bar.width := 196 * (0.4 + 0.3 * cos(a / 2))
+      label.str := integer(bar.width / 1.96) || "%"
+      Refresh(w)
+      if \args[1] then {
+         WriteImage(w, args[1])
+         return
+         }
+      if *Pending(w) > 0 then break
+      a +:= 0.01
+      }
+end

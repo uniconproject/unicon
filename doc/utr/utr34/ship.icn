@@ -1,0 +1,102 @@
+# ship.icn - fly a ship over a grid.  Left and right turn it, up is its
+# engine, dragging the mouse looks around, p pauses and q ends it.
+#
+#    ship [out.png]      draw one frame into a file, or fly
+#
+import graphics3d, game
+
+class Flight : GameLoop(ship, cam, text)
+
+   method update(dt)
+      local h, v
+      if keys.down("left", "a") then turn(90 * dt)
+      if keys.down("right", "d") then turn(-90 * dt)
+      ship.orientation_angles.z *:= exp(-3 * dt)       # level out
+
+      # the engine pushes it to where it faces, and the air holds it back
+      h := dtor(ship.orientation_angles.y)
+      v := ship.velocity
+      if keys.down("up", "w") then {
+         v.addxyz(20 * sin(h) * dt, 0, 20 * cos(h) * dt)
+         ship.flame.rate := 150
+         }
+      else ship.flame.rate := 0
+      v.mul(exp(-0.8 * dt))
+      ship.flame.clock +:= dt
+
+      ship.step(dt)
+      cam.follow(ship, dt, 0.6)
+      text.str := "speed " || integer(3.6 * v.length()) || " km/h"
+   end
+
+   # turn by a degrees, and lean into it
+   method turn(a)
+      ship.orientation_angles.addxyz(0, a, -a / 2)
+   end
+
+   method event(e)
+      case e of {
+         "p": paused := if /paused then 1 else &null
+         "q": quit()
+         }
+   end
+
+   method drag(dx, dy, e)
+      cam.orbit(-dx * 0.3, dy * 0.3)
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   ship := Ship("ship")
+   ship.set_locationxyz(0.0, 1.5, 0.0)
+   ship.render()
+   cam := Camera()
+   cam.distance := 4.5
+   text := DrawString(Clone(window, "overlay=on", "fg=white", "font=sans,18"),
+                      12, 26, "")
+end
+
+# what flies, facing along the z axis
+class Ship : MovingObject3D(flame)
+   method render_details()
+      MeshBuilder("#d8dde6").
+         triangle(0, 0.3, 1.6, -0.5, 0, -0.9, 0.5, 0, -0.9).
+         triangle(0, 0.3, 1.6, 0, 0.6, -0.9, -0.5, 0, -0.9).
+         triangle(0, 0.3, 1.6, 0.5, 0, -0.9, 0, 0.6, -0.9).
+         color("#c8452e").
+         triangle(0.2, 0.1, 0.5, 1.5, 0, -1.0, 0.3, 0.1, -0.8).
+         triangle(-0.2, 0.1, 0.5, -0.3, 0.1, -0.8, -1.5, 0, -1.0).
+         color("#30343c").box(0, 0.25, -0.95, 0.6, 0.4, 0.2).draw()
+      flame := DrawParticles(0, 0.25, -1.1, "flame")
+      flame.dx := flame.dy := 0
+      flame.dz := -1
+      flame.size := 0.25
+      flame.clock := 0.0
+   end
+initially(name)
+   self.MovingObject3D.initially(name)
+end
+
+procedure main(argv)
+   local game, i
+   &window := open("Ship", "gl", "size=640,360", "fovangle=50", "gamma=1.0",
+                   "resize=on") | stop("no 3D window: ", &errortext)
+   WAttrib("light0=on, ambient #606878; diffuse #a8a49c; from 0.6,0.9,-0.6")
+   Skybox("#101830", "#506890", "#182030")
+   Fog("#506890", 40, 120)
+   Fg("emission #4f88bc; diffuse black; ambient black")
+   every i := -200 to 200 by 5 do {
+      DrawLine(i, 0, -200, i, 0, 200)
+      DrawLine(-200, 0, i, 200, 0, i)
+      }
+   Fg("emission black; diffuse white; ambient white")
+   game := Flight()
+   if *argv > 0 then {
+      # hold two keys down for a second and a half
+      game.keys.event("Up"); game.keys.event("Left")
+      every 1 to 45 do game.update(1 / 30.0)
+      Refresh()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end

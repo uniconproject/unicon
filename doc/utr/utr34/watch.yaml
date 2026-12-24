@@ -1,0 +1,74 @@
+# watch.yaml - a valley with a village, a mill and a pond, for watch.icn
+
+include: shapes.yaml
+
+sky: {top: "#3f78b8", horizon: "#dce8f0", bottom: "#7a8478"}
+sun: {from: [0.5, 0.8, -0.6], color: "#fff0d0", ambient: "#a8b0b8"}
+fog: {color: "#dce8f0", near: 90, far: 220}
+shadows: {amount: 0.45, size: 70}
+effects:
+  - {kind: bloom, amount: 0.12}
+
+# places, where the land is level
+spots:
+  square: {at: [0, 0], r: 9, label: The Square}
+  gate: {at: [0, 22], r: 3, label: The Gate}
+  mill: {at: [30, 34], r: 6, label: The Old Mill}
+  pond: {at: [-34, 14], r: 3, label: The Pond}
+paths:
+  - {color: "#a08a62", width: 2.4, spots: [square, gate, mill]}
+  - {color: "#a08a62", width: 1.8, spots: [square, pond]}
+
+land: {size: 150, high: 13, hills: 30}
+water: {y: 1.6}
+
+# a model is a shape too
+shapes:
+  statue: {file: ../../../uni/3d/models/robot.x, solid: 0.6}
+
+place:
+  - {shape: hut, at: [-6, -5], turn: 40}
+  - {shape: hut, at: [6, -6], turn: -35}
+  - {shape: hut, at: [-7, 5], turn: 120}
+  - {shape: hut, at: [8, 4], turn: -90}
+  - {shape: statue, at: [3, 9], turn: 200, scale: 0.8}
+  - {shape: tower, at: [30, 36]}
+  - {shape: sails, at: [30, 33.6], name: sails, up: 6.4}
+  - {shape: post, at: [-2, 22]}
+  - {shape: post, at: [2, 22]}
+lights:
+  - {at: [-2, 22], up: 2.7, color: "#ffcf70"}
+  - {at: [2, 22], up: 2.7, color: "#ffcf70"}
+scatter:
+  - {shape: tree, n: 260, small: 0.7, large: 1.6, clear: 4}
+  - {shape: rock, n: 50, small: 0.5, large: 1.8, clear: 4}
+  - {shape: rock, n: 14, small: 0.3, large: 0.7, around: pond, reach: 9}
+
+particles:
+  - {kind: smoke, at: [6, -6], up: 4.2}
+
+actors:
+  guard:
+    file: ../../../uni/3d/models/robot.x
+    at: [0, 20]
+    turn: 180
+    scale: 0.45
+    tag: people
+    says: Halt!  Who goes there?
+  miller:
+    file: ../../../uni/3d/models/robot.x
+    at: [26.5, 30.5]
+    turn: 215
+    scale: 0.45
+    tag: people
+    says: You came!  My lamp is out, and the stairs are steep.
+  tinker:
+    file: ../../../uni/3d/models/robot.x
+    at: [-8, 12]
+    scale: 0.4
+    tag: people
+    wander: 6
+  you:
+    file: ../../../uni/3d/models/robot.x
+    at: [0, 0]
+    scale: 0.45

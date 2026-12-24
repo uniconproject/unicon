@@ -310,6 +310,8 @@ struct errtab errtab[] = {
    154,  "must have an even number of texture coordinates",
 /*#else*/                                       /* Graphics3D */
    155,  "3D graphics is not enabled in this virtual machine",
+   156,  "section is open, or not one of this window",
+   157,  "sections drawn in each other too deep",
 /*#endif*/                                      /* Graphics3D */
 
 #ifdef PatternType

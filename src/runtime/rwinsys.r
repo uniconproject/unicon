@@ -51,12 +51,11 @@ int main(int argc, char *argv[])
 
 #ifdef Graphics3D
 #include "rwin3d.ri"
-#if HAVE_LIBGL
+#include "r3dmodel.ri"
+#include "r3dgltf.ri"
+#include "r3dfront.ri"
+#include "rglcore.ri"
 #include "ropengl.ri"
-#endif                                  /* HAVE_LIBGL */
-#if HAVE_D3D
-#include "rd3d.ri"
-#endif                                  /* HAVE_D3D */
 #endif                                  /* Graphics3D */
 
 #else                                   /* Graphics */

@@ -1,0 +1,729 @@
+#
+# world.icn - the class World of the package game: scenes read from files,
+# what is wrong in them, what stands in a scene, words of the program, and
+# scripts that walk through one scene after the other.
+#
+import graphics3d, game
+
+link glsnap
+
+$define W 320
+$define H 240
+
+global cam
+
+procedure main()
+   local canvas, w
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("world", "gl", "size=" || W || "," || H, "bg=black", "buffer=on",
+             "gamma=1.0", canvas) | stop("no 3D window: ", &errortext)
+   &window := w
+   cam := Camera()
+   Eye(0, 20, 0.001, 0, 0, 0, 0, 0, -1)
+   cam.position.setxyz(0.0, 20.0, 0.0)
+   cam.target.setxyz(0.0, 0.0, 0.0)
+   cam.upVector.setxyz(0.0, 0.0, -1.0)
+
+   writemodel("world.x")
+   mistakes()
+   oldtext()
+   scene()
+   air()
+   lands()
+   things()
+   scripts()
+   every remove("world.yaml" | "world2.yaml" | "world.x")
+   snap(w, "world")
+   close(w)
+end
+
+# a file with these lines
+procedure scenefile(l[])
+   return file("world.yaml", l)
+end
+
+procedure file(name, l)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   every write(f, !l)
+   close(f)
+   return name
+end
+
+# a model that is a red square, one unit above where it stands
+procedure writemodel(name)
+   file(name, ["xof 0303txt 0032",
+      "Mesh Top {\n 4;\n -1;1;1;,1;1;1;,1;1;-1;,-1;1;-1;;\n 2;\n 3;0,1,2;,3;0,2,3;;",
+      " MeshMaterialList {\n  1;\n  2;\n  0,0;",
+      "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;0;0;;\n  }\n }\n}"])
+end
+
+# a World with two words of its own
+class Farm : World(chests)
+   method other_word(w, v)
+      case w of {
+         "chests": {
+            put(chests, v["wood"] || " at " || v["at"][1] || " holds " ||
+                (\v["holds"] | "nothing") ||
+                (if \shapes["later"] then ", the shapes are there" else ""))
+            return
+            }
+         "full":
+            return scene_fail(v || " are too many")
+         "nothing": fail
+         }
+      return self.World.other_word(w, v)
+   end
+initially
+   self.World.initially()
+   chests := []
+end
+
+# each of these texts makes include() fail, and problem says why
+procedure mistakes()
+   local w, l, i, here
+   write("Mistakes:")
+   file("world2.yaml", ["spots: {a: {at: [0, 0]}}", "", "sun: {color: red}"])
+   every l := "lamd: 100" | "chests: [{wood: a, at: [1]}]\nlamd: [1]" | "sun: red" |
+      "sun: {from: [1, 2]}" | "sun: {from: [1, 2, z]}" | "sun: {color: red}" |
+      "sun: {from: [1, 2, 3], heat: 4}" | "sun: {from: [1, 2, 3], from: 4}" |
+      "sun:" | "sun: {from: }" | "sun: {from: [1, 2, [3]]}" | "seed: x" |
+      "sky: {top: \"#3f78b8\", horizon: #d4e4ee}" | "sky:\n  top: #3f78b8" |
+      "paths:\n  - {color: red, spots: [a, b]}\n  - color:   #fff  # white" |
+      "sky: [\"red\", #123456]" | "sky: {top: red, horizon: [red]}" |
+      "sky: \"\"" | "sky: no.png" | "land: [1, 2" | "land: \"a" |
+      "land: {size: 100, low: red, low: blue}" | "land: {size: 0}" |
+      "land: {size: 100, hills: 0}" | "land: {size: a}" | "land: 50\nland: 60" |
+      "include: world3.yaml\nland: 60" |
+      "paths: [{color: red, spots: [here]}]" | "paths: {color: red}" |
+      "paths: [{color: red, spots: [here, there]}]" | "paths: [red]" |
+      "spots: {a: {at: [0, 0]}}\npaths: [{color: red, spots: [a, b]}]" |
+      "fog: reddish" | "effects: [sepia]" | "effects: [bloom, {amount: 1}]" |
+      "effects: bloom" | "shadows: 2" | "particles: [{kind: fog, at: [0, 0]}]" |
+      "spots: [a]" | "spots: {a: }" | "spots: {a: {at: 3}}" |
+      "spots: {a: {at: [0, 0], r: }}" | "shapes: [box]" |
+      "shapes: {a: [{color: red..blu}]}" | "shapes: {a: [{ball: {at: [0, 0, 0]}}]}" |
+      "shapes: {a: [{box: {at: [0, 0, 0], size: []}}]}" | "shapes: {a: [box, 3]}" |
+      "shapes: {a: [{color: red}, {blob: 1}]}" | "shapes: {a: [{color: }]}" |
+      "shapes: {a: [{color: red, box: 1}]}" | "shapes: {a: no.x}" |
+      "shapes: {a: {file: world.x, parts: [{color: red}]}}" |
+      "shapes: {a: {parts: red}}" | "shapes: {a: world2.yaml}" |
+      "place: [{shape: hut, at: [0, 0]}]" | "place: [hut]" | "place: hut" |
+      "scatter: [{shape: hut, n: 5}]" | "shapes: {a: }\nscatter: [{shape: a}]" |
+      "shapes: {a: }\nscatter: [{shape: a, n: 5, around: nowhere}]" |
+      "shapes: {a: }\nplace: [{shape: a, at: [0, 0], name: \"\"}]" |
+      "shapes: {a: }\nplace:\n  - {shape: a, at: [0, 0], name: b}\n  -" ||
+         " {shape: a, at: [0, 0], name: b}" |
+      "actors: {joe: {file: no.x, at: [0, 0]}}" |
+      "actors: {joe: {file: world.x, at: [0, 0], wander: far}}" |
+      "spots: {a: {at: [0, 0]}}\nactors: {joe: {file: world.x, at: [0, 0]," ||
+         " patrol: [a, b]}}" |
+      "actors: {joe: {file: world.x, at: [0, 0], follow: ann}}" |
+      "include:\n  a: b" | "include: world.yaml" | "include: nowhere.yaml" |
+      "\ninclude: world2.yaml" | "full: 3" | "full: [7]" | "nothing: 1" |
+      "lights: [{at: [1, 2], reach: 0}]" do {
+      w := Farm()
+      w.cells := 4
+      file("world3.yaml", ["land: 50"])
+      if w.include(scenefile("", l)) then write("   ", image(l), " was read")
+      else write("   ", w.problem)
+      EraseArea()
+      }
+   remove("world3.yaml")
+   # what is read all the same: a ball of no size, a property with no value,
+   # words with nothing in them, and what only looks like a color
+   w := World()
+   w.cells := 4
+   if w.include(scenefile("# colors: #ffffff", "seed: 3  # , #ffffff",
+      "shapes:", "  s:", "    - ball: {at: [0, 0, 0], r: 1, sides: 0}",
+      "    - ball: {at: [0, 0, 0], r: 0}",
+      "    - ball: {at: [0, 0, 0], r: [1, 0]}",
+      "  7: ", "spots:", "  a: {at: [0, 0], label: , note: \"red, #ffffff\"}",
+      "  b: {at: [3, 0], note: a#ffffff, 5: five}",
+      "paths: #the ways", "  - color: red", "    spots: [a, b]",
+      "place:", "  - {shape: 7, at: [0, 0], name: 8}",
+      "scatter:  # nothing yet", "fog:")) then
+      write("   read: ", w.shapes["s"].count(), " corners, a label of ",
+            image(w.about("a")["label"]), ", notes: ", w.about("a")["note"], " ",
+            w.about("b")["note"], " ", w.about("b")["5"], ", ", *w.land_paths,
+            " path ", w.land_paths[1][2], " wide, a thing named ", w.named("8").label)
+   else write("   ", w.problem)
+   EraseArea()
+   # a file includes one beside it, one where the program runs, and one
+   # with all of its path
+   here := chdir()
+   mkdir("world.d") | stat("world.d") | stop("cannot make world.d")
+   file("world.d/beside.yaml", ["spots: {beside: {at: [0, 0]}}"])
+   file("world.d/a.yaml", ["include: [beside.yaml, world2.yaml]"])
+   file("world.d/b.yaml", ["include:",
+                           "  - " || image(here || "/world.d/beside.yaml"),
+                           "  - " || image(here || "/nowhere.yaml")])
+   every l := "a" | "b" do {
+      w := World()
+      w.include("world.d/" || l || ".yaml")
+      l := w.problem
+      if i := find(here, l) then l[i +: *here] := "<here>"
+      write("   in a directory: ", l)
+      }
+   every remove("world.d/" || ("beside" | "a" | "b") || ".yaml")
+   rmdir("world.d")
+   w := World()
+   if not w.include("nowhere.yaml") then write("   ", w.problem)
+   if not w.at("nowhere") then write("   ", w.problem)
+   if not w.about("nobody") then write("   ", w.problem)
+   if not w.discard("nothing") then write("   ", w.problem)
+   if not w.inside("nobody", [0, 0]) then write("   ", w.problem)
+   w.cells := 4
+   w.ground()
+   if not (w.land(50) | w.seed(1) | w.spot("a", 0, 0, 3) | w.path("red", 1)) then
+      write("   ", w.problem)
+   if w.spot("a", 0, 0) then write("   a spot with no radius can come later")
+   every i := 1 to 8 do
+      write("   light ", w.light(i, 0)) | write("   ", w.problem)
+   w.clear()
+   # a path has a width if it is given none
+   w := World()
+   w.cells := 4
+   w.spot("a", 0, 0)
+   w.spot("b", 3, 0)
+   w.path("red", , "a", "b")
+   write("   a path of no width: ", if w.ground() then "there" else "none")
+   EraseArea()
+end
+
+# a file that is not YAML, or no scene
+procedure oldtext()
+   local w, l
+   write("Other files:")
+   every l := "land 100 high=14\nspot a 0 0 label=\"The Camp\"" |
+      "sky  #3f78b8 #d4e4ee" | "- a\n- b" | "3" | "" | "---\n..." do {
+      w := World()
+      w.cells := 4
+      if w.include(scenefile(l)) then write("   ", image(l), " was read")
+      else write("   ", w.problem)
+      EraseArea()
+      }
+end
+
+# a scene with everything, its words in no order, seen from above
+procedure scene()
+   local w, a, n, o
+   write("Scene:")
+   w := World()
+   if not w.include(scenefile(
+      "scatter:",
+      "  - {shape: slab, n: 30, small: 0.2, large: 0.3, clear: 1}",
+      "place:",
+      "  - {shape: slab, at: [4, 4], name: lid, tag: slabs}",
+      "  - {shape: slab, at: [-4, 4], turn: 45}",
+      "  - {shape: roof, at: [0, 4], name: top, up: 3}",
+      "  - {shape: slab, at: [0, 0], up: 2}  # up there",
+      "paths:",
+      "  - {color: yellow, width: 2, spots: [here, there]}",
+      "land: {size: 40, hills: 20, low: green, top: green, steep: green}",
+      "sun: {from: [0, 1, 0], color: white, ambient: black}",
+      "spots:",
+      "  here: {at: [-6, -5]}",
+      "  there: {at: [6, -5], r: 1.5}",
+      "shapes:",
+      "  slab:",
+      "    - color: red",
+      "    - box: {at: [0, 0.5, 0], size: [2, 1, 2]}",
+      "  roof:",
+      "    - color: blue..blue",
+      "    - roof: {at: [0, 0, 0], size: [2, 1, 2]}")) then stop(w.problem)
+   look("a slab with a name", 4, 1, 4)
+   look("and one without", -4, 1, 4)
+   look("a roof in the air", 0.6, 3.4, 4)
+   look("a slab in the air", 0, 3, 0)
+   look("the path", 0, 0, -5)
+   look("the land beside it", 0, 0, -7)
+   write("   how high: ", w.ground().height_at(3, 3))
+   every (a := !w.obstacles.grid_squares, a := !a) do
+      if abs(a.z + 5) < 1 + a.r & -6 < a.x < 6 then write("   on the path")
+   # what was scattered first in the file kept off what was placed after it
+   every o := !!w.obstacles.grid_squares do
+      if o.r < 1 & abs(o.x - (4 | -4)) < 1 + o.r & abs(o.z - 4) < 1 + o.r then
+         write("   scattered into a slab")
+   write("   what is in the way: ",
+         count_of(w.obstacles), ", at 4, 4: ",
+         if w.obstacles.near(4, 4) then "yes" else "no", ", under the roof: ",
+         if w.obstacles.near(0, 4) then "yes" else "no")
+   # the foreground of the program stays, whatever the scene draws
+   Fg("diffuse red; ambient blue")
+   a := Fg()
+   w.place("slab", -8, 8)
+   w.draw_still()
+   w.place("slab", -8, -8, , , "named")
+   w.water(-5)
+   w.shape("pin").color("white").box(0, 0.5, 0, 0.2)
+   w.scatter("pin", 3)
+   w.step(0.1)
+   write("   Fg is ", if Fg() == a then "as before" else Fg())
+   n := *WindowContents()
+   w.water(-4)
+   write("   the water rises: ", if *WindowContents() = n then "nothing more is drawn"
+                                else *WindowContents() - n)
+   # around a place
+   w.shape("peg").box(0, 0.5, 0, 0.2)
+   n := w.scatter("peg", 12, 1, 2, , "there", 4)
+   writes("   scattered around a spot: ", n)
+   every o := !!w.obstacles.grid_squares do
+      if o.what === w.shapes["peg"] & (o.x - 6) ^ 2 + (o.z + 5) ^ 2 < 16 then n -:= 1
+   write(if n = 0 then ", all within reach" else ", too far: " || n)
+   write("   no room: ", w.scatter("slab", 100000, 5))
+   # another scene in the same window
+   EraseArea()
+   a := Fg()
+   w := World()
+   w.sun(0, 1, 0, "white", "black")
+   w.shape("post").color("white").cone(0, 0, 0, 2, 1, 1)
+   w.land(40, 0, 20, "blue", "blue", "blue")
+   w.place("post", 4, 4)
+   w.step(0.1)
+   look("the next scene", 4, 2, 4)
+   look("where a slab was", -4, 0, 4)
+   # what the program draws itself has its own color
+   write("   Fg is ", if Fg() == a then "as before" else Fg())
+   Fg("diffuse black; emission red")
+   FillPolygon(-5, 3, -3, -5, 3, -5, -3, 3, -5, -3, 3, -3)
+   look("drawn by the program", -4, 3, -4)
+   look("the post after it", 4, 2, 4)
+   EraseArea()
+end
+
+# the light and the air, which change when they are set again
+procedure air()
+   local w, n, i
+   write("Air:")
+   w := World()
+   w.cells := 8
+   if not w.include(scenefile(
+      "land: {size: 40, low: red, top: red, steep: red}",
+      "sun: {from: [0, 1, 0], color: white, ambient: black}",
+      "shapes: {tile: {file: world.x, solid: 1.5}, air: world.x}",
+      "place:",
+      "  - {shape: tile, at: [4, 4]}",
+      "  - {shape: tile, at: [-4, 4], name: door, scale: 0.5}",
+      "  - {shape: air, at: [0, -6]}",
+      "scatter: [{shape: air, n: 3, around: here, reach: 1}]",
+      "spots: {here: {at: [6, -6]}}",
+      "fog: {color: white, near: 1, far: 12}")) then stop(w.problem)
+   look("fog in the last line, the land", 0, 0, 0)
+   w.fog()
+   look("no fog", 0, 0, 0)
+   look("a model", 4, 1, 4)
+   look("a model with a name, half the size", -4, 0.5, 4)
+   look("beside it", -4.8, 0, 4)
+   look("models that were scattered", 6, 1, -6)
+   write("   in the way: a model that is solid ",
+         if w.obstacles.near(5.4, 4) then "yes" else "no", ", half the size ",
+         if w.obstacles.near(-4.7, 4) then "yes" else "no",
+         if w.obstacles.near(-4.8, 4) then "" else " and no more", ", one that is not ",
+         if w.obstacles.near(0, -6) then "yes" else "no")
+   w.named("door").set_locationxyz(-4, 0, -4)
+   w.step(0.1)
+   look("the model moved", -4, 0.5, -4)
+   w.fog("white", 1, 12)
+   look("fog again", 0, 0, 0)
+   w.fog("black", 1, 12)
+   look("black fog", 0, 0, 0)
+   w.sky("blue")
+   w.shadows(0.5, 20)
+   w.effect("grade", 1)
+   n := *WindowContents()
+   every 1 to 3 do {
+      w.fog("white", 1, 100)
+      w.fog()
+      w.sky("red", "red", "red")
+      w.shadows(0.2)
+      w.effect("grade", 0)
+      }
+   write("   set again: ", if *WindowContents() = n then "nothing more is drawn"
+                           else *WindowContents() - n)
+   look("the land without its colors", 0, 0, 0)
+   w.effect("grade", 1)
+   look("and with them", 0, 0, 0)
+   w.effect("grade", 0)
+   w.effect()
+   look("no effects", 0, 0, 0)
+   w.effect("grade", 0)
+   look("one after that", 0, 0, 0)
+   w.effect()
+   # a lamp over dark ground
+   w.sun(0, 1, 0, "black", "black")
+   n := red_at(0, 0, 0)
+   w.sun(0.1, 1, 0)
+   write("   the sun moves: ", if red_at(0, 0, 0) = n then "as dark as before"
+                               else "another light")
+   i := w.light(0, 0, 1, "white")
+   write("   under lamp ", i, ": ", if red_at(0, 0, 0) > n then "light" else "dark")
+   WAttrib("light" || i || "=off")
+   write("   the lamp is out: ", if red_at(0, 0, 0) = n then "dark" else "light")
+   WAttrib("light" || i || "=on")
+   w.fog("white", 1, 12)
+   w.clear()
+   w.land(40, 0, 20, "red", "red", "red")
+   w.ground()
+   write("   after clear(), the same land again: ",
+         if red_at(0, 0, 0) = n then "dark" else "light")
+   w.sun(0, 1, 0, "white", "black")
+   look("in the light of day, without the fog", 0, 0, 0)
+   w.fog("black", 1, 12)
+   look("fog of its own", 0, 0, 0)
+   w.fog()
+   write("   left of the scene before:", if w.named("door") then " a thing" else "",
+         if w.at("here") then " a spot" else "",
+         if \w.shapes["tile"] then " a shape" else "",
+         if w.obstacles.near(4, 4, 3) then " an obstacle" else "",
+         if *w.scene_lights > 0 then " a lamp" else "", " nothing")
+   EraseArea()
+end
+
+# how red the window is where x, y, z is seen
+procedure red_at(x, y, z)
+   local p
+   Refresh()
+   p := cam.to_screen(x, y, z) | stop("not in view")
+   return integer(Pixel(integer(p[1]), integer(p[2]), 1, 1) ? tab(upto(',')))
+end
+
+procedure count_of(o)
+   local n
+   n := 0
+   every !!o.grid_squares do n +:= 1
+   return n
+end
+
+# where a scene has its hills and trees
+procedure layout(seed)
+   local w, s, o, a
+   w := World()
+   w.cells := 20
+   w.seed(seed)
+   w.land(60, 10, 20)
+   w.spot("square", 5, 5, 6)
+   w.water(3)
+   w.shape("tree").color("#204020..#408040").cone(0, 0, 0, 3, 0.5)
+   s := ""
+   every s ||:= w.ground().height_at(-20 to 20 by 10, -20 to 20 by 10) || " "
+   s ||:= w.scatter("tree", 40, 0.5, 2) || " "
+   every o := !!w.obstacles.grid_squares do {
+      if w.ground().height_at(o.x, o.z) < 3.2 then write("   a wet tree")
+      if (o.x - 5) ^ 2 + (o.z - 5) ^ 2 < (6 + o.r) ^ 2 then
+         write("   a tree on the square")
+      }
+   every o := !sort(w.obstacles.grid_squares) do
+      every a := !o[2] do s ||:= a.x || " " || a.z || " "
+   every s ||:= !w.scene_still.mesh_tints[1 to 400 by 57] || " "
+   write("   the square is ", if w.ground().height_at(5, 5) ~=
+         w.ground().height_at(4 | 7, 4 | 7) then "not level" else "level",
+         ", trees: ", count_of(w.obstacles))
+   w.scatter("tree", 100000, 3)
+   EraseArea()
+   return s
+end
+
+procedure lands()
+   local a, b, r
+   write("Lands:")
+   &random := 5
+   a := layout(3)
+   r := &random
+   &random := 6
+   b := layout(3)
+   write("   the same seed: ", if a == b then "the same land" else "another land")
+   write("   another seed: ", if a == layout(4) then "the same land" else "another land")
+   write("   &random is ", if r = 5 & &random = 6 then "left alone" else "changed")
+end
+
+procedure things()
+   local w, a, b, c, o, t, x
+   write("Things:")
+   w := Farm()
+   w.cells := 4
+   w.spot("yard", 10, 0, 3)
+   w.spot("corner", -10, 0)
+   w.shape("box").box(0, 0.5, 0, 1)
+   a := w.place("box", 9, 1, 0, 2, "a", "boxes")
+   b := w.place("box", -9, 0, 0, 1, "b", "boxes")
+   o := w.place("box", 0, 0, 90, 1, "gate")
+   c := w.place("box", 5, 5, , , , "boxes")
+   write("   named: ", if w.named("a") === a then "yes" else "no", ", ",
+         w.named("c") | w.problem)
+   write("   a tag and no name: ", c.label, ", ",
+         if w.named(c.label) === c then "named" else "not named")
+   writes("   boxes:")
+   every writes(" ", w.tagged("boxes").label)
+   write(", tins: ", count{w.tagged("tins")})
+   write("   near 9, 0: ", count{w.near(9, 0, 2)}, ", all: ", count{w.near(0, 0, 50)},
+         ", all boxes: ", count{w.near(0, 0, 50, "boxes")})
+   write("   in the yard: ", w.inside(a | b, "yard").label,
+         ", in the corner: ", w.inside(a | b, "corner").label,
+         ", within 2 of the gate: ", count{w.inside(a | b | c | o, o, 2)},
+         ", within 10 of a: ", count{w.inside("a" | "b" | "gate", a, 10)},
+         ", within 20 of the yard: ", count{w.inside(a | b, w.spots["yard"], 20)})
+   writes("   at:")
+   every writes(" ", show(w.at("yard" | "gate" | b | [1, 2] | w.spots["corner"])))
+   write()
+   # one of the program's own
+   t := w.add("ball", MovingObject3D("ball"), "toys")
+   t.set_velocityxyz(4, 0, 0)
+   w.step(0.5)
+   write("   the ball is at ", show(w.at("ball")), ", toys: ", count{w.tagged("toys")},
+         ", again: ", w.add("ball", t) | w.problem)
+   w.discard(t)
+   # what is known about them
+   w.about(a)["holds"] := "nails"
+   write("   about: ", w.about("a")["holds"], ", ", image(w.about(b)["holds"]),
+         ", ", *w.about("yard"), ", ",
+         if w.about("yard") === w.about(w.spots["yard"]) then "one table"
+         else "two tables")
+   # what is in the way moves with its thing, and goes with it
+   write("   the way is ", way(w))
+   o.set_velocityxyz(0, 0, 4)
+   w.step(0.5)
+   write("   the gate moved: ", way(w), ", at 0, 2: ",
+         if w.obstacles.near(0, 2) then "shut" else "free")
+   # one that is hidden is not in the way
+   o.set_velocityxyz(0, 0, 0)
+   o.hide()
+   w.step(0.1)
+   writes("   the gate is hidden: ", if w.obstacles.near(0, 2) then "shut" else "free")
+   w.step(0.1)
+   o.show()
+   w.step(0.1)
+   write(", shown: ", if w.obstacles.near(0, 2) then "shut" else "free")
+   o.hide()
+   w.step(0.1)
+   w.discard("gate")
+   write("   discarded: ", if w.obstacles.near(0, 2) then "shut" else "free", ", ",
+         w.at("gate") | w.problem)
+   w.discard(a)
+   write("   boxes: ", count{w.tagged("boxes")}, ", all: ", count{w.near(0, 0, 50)},
+         ", known about a: ", *w.scene_facts)
+   EraseArea()
+   # one that moves while it is hidden is as high above the land as before
+   w := World()
+   w.land(60, 10, 20)
+   w.shape("post").box(0, 1, 0, 1, 2, 1)
+   o := w.place("post", 0, 0, , , "post")
+   writes("   above the land:")
+   every x := 0 | 12 | -9 do {
+      o.hide()
+      w.step(0.1)
+      o.set_locationxyz(x, 0, 5)
+      w.step(0.1)
+      o.show()
+      w.step(0.1)
+      b := w.scene_blocks[o]
+      writes(" ", integer(100 * (b.top - w.terrain.height_at(b.x, b.z)) + 0.5))
+      }
+   write()
+   EraseArea()
+   # properties, what the characters do, and words of the program in a file
+   w := Farm()
+   w.cells := 4
+   file("world2.yaml", ["shapes: {later: [{box: {at: [0, 0.5, 0], size: 1}}]}",
+      "actors: {dog: {file: world.x, at: [1, 1], follow: ann, tag: pets}}"])
+   if not w.include(scenefile(
+      "chests:", "  - {wood: oak, at: [3, 1], holds: gold}",
+      "actors:",
+      "  ann: {file: world.x, at: [0, 0], says: Good day, age: 40,",
+      "        patrol: [yard, gate, [1, 5], barn]}",
+      "  cow: {file: world.x, at: [5, 5], wander: 4}",
+      "include: world2.yaml",
+      "spots:", "  yard: {at: [4, 0], r: 2, label: The Yard}",
+      "  barn: {at: [0, 4]}",
+      "place:", "  - {shape: later, at: [2, 2], holds: hay}",
+      "  - {shape: later, at: [3, 3], name: gate}")) then stop(w.problem)
+   every a := w.named("ann" | "cow" | "dog") do
+      writes("   ", a.label, " is to ", a.actor_task)
+   write(", pets: ", count{w.tagged("pets")})
+   a := w.named("ann")
+   t := w.about(a)
+   write("   ann says ", image(t["says"]), ", is ", image(t["age"]), ", goes ",
+         *t["patrol"], " ways: ", *a.actor_path, " places, the last ", show(a.actor_path[-1]))
+   write("   the yard is ", w.about("yard")["label"], ", ", *w.about("barn"),
+         " is known about the barn")
+   c := w.named("later 1")
+   write("   ", c.label, " holds ", w.about(c)["holds"])
+   every write("   chest: ", !w.chests)
+   EraseArea()
+end
+
+procedure count(c)
+   local n
+   n := 0
+   while @c[1] do n +:= 1
+   return n
+end
+
+procedure show(l)
+   return tenths(l[1]) || "," || tenths(l[2])
+end
+
+procedure tenths(x)
+   x := integer(x * 10 + (if x < 0 then -0.5 else 0.5))
+   return (if x < 0 then "-" else "") || abs(x) / 10 || "." || abs(x) % 10
+end
+
+procedure way(w)
+   return if w.obstacles.near(0, 0) then "shut" else "free"
+end
+
+# a World whose scripts write what they do
+class Stage : World(joe)
+
+   method tell(l[])
+      writes("   ", right(tenths(time), 5), " ")
+      every writes(!l)
+      write()
+      return
+   end
+
+   method leaves()
+      tell("to the garden: ", walk(joe, "door") | problem)
+      tell("joe is to ", joe.actor_task)
+   end
+
+   method ends_early()
+      joe.life := 0.3
+      tell("a short life: ", walk(joe, "door") | problem)
+   end
+
+   method walks()
+      tell("to the door: ", show(at(walk(joe, "door"))))
+      tell("back, fast: ", show(at(walk("joe", [0, 0], 4))))
+      tell("nowhere: ", walk(joe, "window") | problem)
+      tell("nobody: ", walk("ann", "door") | problem)
+      tell("behind the wall: ", walk(joe, "garden") | problem)
+      tell("joe is at ", show(at(joe)))
+      say("Joe", "A wall", 0.3)
+   end
+
+   # one scene after the other
+   method tour()
+      local f
+      every f := "world.yaml" | "world2.yaml" do {
+         cancel()
+         clear()
+         include(f) | stop(problem)
+         joe := named("joe")
+         tell(about("start")["label"], ": ", *things, " things, ",
+              count_of(obstacles), " in the way, ", *scene_lights, " lamps")
+         note(about("start")["label"])
+         script(create clock())
+         walk(joe, "way out")
+         say("Joe", "The way out of " || f, 0.4)
+         }
+      tell("the end")
+   end
+
+   method clock()
+      repeat {
+         tell("tick in ", about("start")["label"])
+         pause(0.5)
+         }
+   end
+
+   method shown()
+      local s
+      if /text_pane | text_pane.width = 0 then return ""
+      s := ""
+      every s ||:= ("" ~== (!text_rows).str) || " "
+      return trim(s)
+   end
+
+   method play(n)
+      local s, old
+      old := shown()
+      every 1 to n do {
+         step(0.1)
+         s := shown()
+         if s ~== old then tell("[", s, "] ", note_row.str)
+         old := s
+         }
+   end
+initially
+   self.World.initially()
+end
+
+procedure scripts()
+   local w, i, c
+   write("Scripts:")
+   w := Stage()
+   w.cells := 4
+   w.spot("door", 3, 0)
+   w.spot("garden", 0, 8)
+   w.joe := w.actor("joe", "world.x", 0, 0)
+   every i := -30 to 30 do w.obstacles.add(i * 0.5, 4, 0.5)
+   c := w.script(create w.walks())
+   w.play(200)
+   write("   still playing: ", *w.script_list)
+   # one who is taken out of the world on the way does not get there
+   w.joe.wander(3)
+   w.script(create w.leaves())
+   w.play(3)
+   w.discard("joe")
+   w.play(3)
+   write("   still playing: ", *w.script_list)
+   w.joe := w.actor("joe", "world.x", 0, 0)
+   w.script(create w.ends_early())
+   w.play(10)
+   write("   still playing: ", *w.script_list)
+   # a name that was a model's is no shape while it has no file
+   w.shape("world.x", "nosuch.x")
+   write("   placed: ", if w.place("world.x", 0, 0) then "yes" else w.problem)
+   EraseArea()
+   # a script goes from scene to scene, and takes the others off the stage
+   file("world.yaml", ["land: {size: 40, low: red, top: red, steep: red}",
+        "sun: {from: [0, 1, 0], color: white, ambient: black}",
+        "spots:", "  start: {at: [0, 0], label: The Red Land}",
+        "  way out: {at: [2, 0]}",
+        "shapes:", "  slab:", "    - color: blue",
+        "    - box: {at: [0, 0.5, 0], size: [2, 1, 2]}",
+        "place:", "  - {shape: slab, at: [-4, 4]}",
+        "  - {shape: slab, at: [4, 4], name: lid}",
+        "lights: [{at: [0, 0]}]",
+        "actors:", "  joe: {file: world.x, at: [0, 0]}",
+        "  ann: {file: world.x, at: [1, 1]}"])
+   file("world2.yaml", ["land: {size: 40, low: green, top: green, steep: green}",
+        "sun: {from: [0, 1, 0], color: white, ambient: black}",
+        "spots:", "  start: {at: [5, 5], label: The Green Land}",
+        "  way out: {at: [5, 6]}",
+        "actors: {joe: {file: world.x, at: [5, 5]}}"])
+   w := Stage()
+   w.cells := 4
+   w.script(create w.tour())
+   w.play(14)
+   look("the first scene, a slab", -4, 1, 4)
+   w.play(30)
+   look("the second scene, where it was", -4, 1, 4)
+   write("   still playing: ", *w.script_list, ", the lid is ",
+         if w.named("lid") then "there" else "gone")
+   w.show_note()
+   EraseArea()
+end
+
+procedure look(what, x, y, z)
+   local p, c
+   Refresh()
+   p := cam.to_screen(x, y, z) | stop("not in view: ", what)
+   c := color_of(integer(p[1]), integer(p[2]))
+   write("   ", what, ": ", c)
+end
+
+procedure color_of(x, y)
+   local l, v
+   l := []
+   Pixel(x, y, 1, 1) ? while tab(upto(&digits)) do {
+      v := tab(many(&digits))
+      put(l, if v > 10000 then 1 else 0)
+      }
+   return case l[1] || l[2] || l[3] of {
+      "000": "black"; "100": "red"; "010": "green"; "001": "blue"
+      "110": "yellow"; "111": "white"; default: l[1] || l[2] || l[3]
+      }
+end

@@ -1,0 +1,439 @@
+#
+# story.icn - the class Story of the package game: scripts and the order
+# they play in, what they wait for, and the words that they show.
+#
+import game
+
+link glsnap
+
+$define W 320
+$define H 240
+
+procedure main()
+   local canvas, w
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("story", "gl", "size=" || W || "," || H, "bg=black", "buffer=on",
+             "gamma=1.0", canvas) | stop("no 3D window: ", &errortext)
+   &window := w
+   scripts()
+   cancelled()
+   words()
+   news()
+   notes()
+   reading()
+   looks()
+   erased()
+   resized()
+   flat(canvas)
+   snap(w, "story")
+   close(w)
+end
+
+procedure tenths(x)
+   x := integer(x * 10 + 0.5)
+   return x / 10 || "." || x % 10
+end
+
+# a Story whose scripts write what they do
+class Tale : Story()
+
+   method tell(l[])
+      writes("   ", right(tenths(time), 5), " ")
+      every writes(!l)
+      write()
+      return
+   end
+
+   # what is on the screen, whatever the lines are that it was broken into
+   method shown()
+      local s
+      if /text_pane | text_pane.width = 0 then return ""
+      s := ""
+      every s ||:= ("" ~== (!text_rows).str) || " "
+      return trim(s)
+   end
+
+   method noted()
+      return if /note_shade | note_shade.width = 0 then "" else note_row.str
+   end
+
+   # step n times, and write the words when they change
+   method play(n, keys_at)
+      local i, s, old, k
+      old := shown()
+      every i := 1 to n do {
+         every k := !\keys_at do if k[1] = i then keys.event(k[2])
+         step(0.1)
+         every k := !\keys_at do if k[1] = i then keys.event(-ord(k[2]) - 128)
+         keys.clear_pressed()
+         s := shown()
+         if s ~== old then tell("[", s, "]")
+         old := s
+         }
+      return
+   end
+
+   method first()
+      tell("first begins")
+      pause(1)
+      tell("first paused 1")
+      pause()
+      tell("first paused a step")
+   end
+
+   method second()
+      tell("second begins")
+      pause(0.5)
+      tell("second ends")
+   end
+
+   method clock()
+      repeat {
+         tell("tick")
+         pause(0.5)
+         }
+   end
+
+   method line(who, text, secs)
+      say(who, text, secs)
+      tell(who, " said it")
+   end
+
+   method late(secs, who, text)
+      pause(secs)
+      line(who, text)
+   end
+
+   method quits()
+      cancel(&current)
+      say("Ghost", "never seen")
+      tell("a script that was cancelled went on")
+   end
+
+   method question()
+      tell("answer ", ask("Ann", "Which?", "one", "two"))
+      tell("answer ", ask(, "Go on?"))
+      cancel()
+      tell("the others are cancelled: ", *script_list)
+   end
+
+   method hears(name, what, secs)
+      repeat tell(name, " heard ", image(wait_for(what, secs) | break))
+      tell(name, " gave up")
+   end
+
+   # one that waits for one thing after the other
+   method both(a, b)
+      tell("heard ", wait_for(a), ", then ", wait_for(b))
+   end
+
+   method rings()
+      pause(0.3)
+      tell("the bell rings")
+      notify("bell", "ding")
+   end
+
+initially(w)
+   self.Story.initially(w)
+   keys := Keys()
+end
+
+procedure scripts()
+   local t, a, b, c
+   write("Scripts:")
+   t := Tale()
+   a := t.script(create t.first())
+   b := t.script(create t.second())
+   c := t.script(create (t.tell("third has a result"), 3))
+   write("   playing before the first step: ", *t.script_list)
+   every 1 to 4 do t.step(0.1)
+   t.tell("playing: ", if t.playing(a) then "first " else "",
+          if t.playing(b) === b then "second " else "",
+          if t.playing(c) then "third" else "")
+   every 1 to 11 do t.step(0.1)
+   t.tell("playing: ", *t.script_list)
+   &error := 2
+   if not t.pause() then write("   pause() outside a script: ", &errornumber)
+   if not t.wait_for("x") then write("   wait_for() outside a script: ", &errornumber)
+   &error := 0
+end
+
+procedure cancelled()
+   local t, c
+   write("Cancel:")
+   t := Tale()
+   c := t.script(create t.clock())
+   t.script(create t.quits())
+   t.script(create t.line("Ann", "Hi", 0.3))
+   t.play(8)
+   t.cancel(c)
+   t.tell("the clock is cancelled")
+   t.play(6)
+   # one that is cancelled while it speaks takes its words along, and the
+   # next one speaks
+   c := t.say("Joe", "I am")
+   t.say("Ann", "And I", 0.2)
+   t.play(2)
+   t.cancel(c)
+   t.tell("cancelled: [", t.shown(), "]")
+   t.play(5)
+   t.tell("playing: ", *t.script_list, ", waiting to speak: ", *t.text_turns)
+end
+
+procedure words()
+   local t, i
+   write("Words:")
+   t := Tale()
+   # they speak in the order they ask to
+   t.script(create t.line("One", "now"))
+   t.script(create t.late(0.5, "Three", "last"))
+   t.script(create t.late(0.3, "Two", "then"))
+   t.play(60)
+   # lines that are said outside a script wait for each other
+   every t.say("Control", "line " || (1 to 3), 0.3)
+   t.tell("said outside, scripts: ", *t.script_list)
+   t.play(12)
+   # the key in skip ends a line, and keys answer
+   t.say(, "until enter is pressed", 100)
+   t.play(5, [[3, "\r"]])
+   # one press is for one line, also when there are several steps in a frame
+   t.script(create every t.say(, "line " || (1 to 3), 100))
+   t.step(0.1)
+   t.keys.press("\r")
+   every 1 to 5 do t.step(0.1)
+   write("   one press: [", t.shown(), "]")
+   every 1 to 2 do {
+      t.keys.clear()
+      t.keys.press("\r")
+      every 1 to 3 do t.step(0.1)
+      }
+   t.keys.clear()
+   t.script(create t.question())
+   t.script(create t.clock())
+   t.play(12, [[2, "3"], [3, "x"], [5, "2"], [7, "1"], [9, "\r"]])
+   t.script(create t.ask(, "?", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"))
+   &error := 1
+   t.step(0.1)
+   write("   ten answers: ", &errornumber, ", shown [", t.shown(), "]")
+   t.keys := &null
+   t.script(create t.ask(, "?", "yes"))
+   &error := 1
+   t.step(0.1)
+   write("   ask() without keys: ", &errornumber)
+   &error := 1
+   if not t.ask(, "?", "yes") then write("   ask() outside a script: ", &errornumber)
+   &error := 1
+   if not t.say("Ann") then write("   say() without a text: ", &errornumber)
+   &error := 0
+   # long lines are broken, and there is room for many
+   t.show_text(repl("some words ", 12) || "\nand\n\nmore", "Joe", ["yes", "no"])
+   write("   lines: ", if *t.text_rows > 8 then "enough" else *t.text_rows,
+         ", the first ", t.text_rows[1].str[1:10], ", the last ", t.text_rows[-1].str)
+   t.show_text()
+   write("   taken away: [", t.shown(), "]")
+end
+
+procedure news()
+   local t, door
+   write("News:")
+   t := Tale()
+   door := []
+   t.script(create t.hears("before", "bell", 1))
+   t.script(create t.rings())
+   t.script(create t.hears("after", "bell", 1))
+   t.script(create t.hears("porter", door))
+   every 1 to 8 do t.step(0.1)
+   # told twice in a step, it is heard once, with the last value
+   t.notify(door, "knock")
+   t.notify(door)
+   t.notify("nobody waits for this")
+   every 1 to 9 do t.step(0.1)
+   t.tell("playing: ", *t.script_list)
+   # two things that are told together are both heard by a script that
+   # waits for one after the other, in either order
+   t.cancel()
+   t.script(create t.both("hit", "end"))
+   t.script(create t.both("end", "hit"))
+   t.script(create t.hears("each", "hit", 0.6))
+   every 1 to 2 do t.step(0.1)
+   t.notify("hit", 1)
+   t.notify("end", 2)
+   every 1 to 2 do t.step(0.1)
+   # what is told in two steps is heard twice
+   every t.notify("hit", 3 | 4) do t.step(0.1)
+   every 1 to 8 do t.step(0.1)
+   t.tell("playing: ", *t.script_list)
+end
+
+procedure notes()
+   local t
+   write("Notes:")
+   t := Tale()
+   t.note("Find the mill", 0.5)
+   t.tell("[", t.noted(), "]")
+   every 1 to 4 do t.step(0.1)
+   t.tell("[", t.noted(), "]")
+   t.step(0.1)
+   t.tell("[", t.noted(), "]")
+   t.note("One")
+   t.note("Two")
+   every 1 to 20 do t.step(0.1)
+   t.tell("[", t.noted(), "]")
+   t.note()
+   t.tell("[", t.noted(), "]")
+   # a note that stays, after one that would have gone
+   t.note("For a while", 0.5)
+   t.step(0.1)
+   t.note("For good")
+   every 1 to 10 do t.step(0.1)
+   t.tell("[", t.noted(), "]")
+   t.note()
+   # a note and a line together
+   t.note("Above")
+   t.say("Joe", "below", 0.2)
+   t.step(0.1)
+   t.tell("[", t.noted(), "] [", t.shown(), "]")
+   every 1 to 3 do t.step(0.1)
+   t.tell("[", t.noted(), "] [", t.shown(), "]")
+end
+
+# a Story that shows its words in a way of its own, as one in a 2D window
+class Plain : Tale()
+
+   method show_text(text, who, answers)
+      writes("   text: ", image(text), " who: ", image(who), " answers:")
+      every writes(" ", !\answers)
+      write()
+   end
+
+   method show_note(text)
+      write("   note: ", image(text))
+   end
+end
+
+procedure looks()
+   local t
+   write("Looks:")
+   t := Plain()
+   t.script(create t.ask("Ann", "Which?", "one", "two"))
+   t.say(, "Hello", 0.2)
+   t.note("Top", 0.2)
+   every 1 to 6 do {
+      t.keys.event("2")
+      t.step(0.1)
+      t.keys.event(-ord("2") - 128)
+      t.keys.clear_pressed()
+      }
+   t.redraw()
+   write("   draws in the window: ", if \t.text_window then "yes" else "no")
+end
+
+# how much of the lower half of the window is white
+procedure white()
+   local n
+   Refresh()
+   n := 0
+   every Pixel(0, H / 2, W, H / 2) == "65535,65535,65535" do n +:= 1
+   return if n > 20 then "words" else "none"
+end
+
+# a line stays as long as its letters take to read, in any alphabet: the
+# two lines have 23 letters each
+procedure reading()
+   local t, s
+   write("Reading:")
+   every s := "peace be upon you, all." | "السلام عليكم ورحمة الله" do {
+      t := Tale()
+      t.script(create t.line(, s))
+      t.play(40)
+      }
+end
+
+procedure erased()
+   local t, u
+   write("Erased:")
+   t := Tale()
+   write("   nothing said: ", white())
+   t.say(, "WWWWWW MMMMMM", 100)
+   t.step(0.1)
+   write("   said: ", white())
+   EraseArea()
+   write("   after EraseArea(): ", white())
+   t.redraw()
+   write("   after redraw(): ", white())
+   # the words that were not erased do not stay
+   every 1 to 2 do t.redraw()
+   write("   after redraw() without EraseArea(): ", white())
+   t.cancel()
+   write("   cancelled: ", white())
+   # a second Story in the same window
+   u := Tale()
+   u.say(, "WWWWWW MMMMMM", 0.2)
+   u.step(0.1)
+   write("   another Story: ", white())
+   every 1 to 3 do u.step(0.1)
+   write("   and when it is said: ", white())
+end
+
+# whether the text is at the bottom of the window, and in its middle
+procedure placed(t)
+   local p
+   p := t.text_pane
+   return if p.y + p.height + 24 = WAttrib("height") &
+             abs(2 * p.x + p.width - WAttrib("width")) <= 1 then "in its place"
+          else "out of place"
+end
+
+procedure resized()
+   local t
+   write("Resized:")
+   t := Tale()
+   t.say(, "below", 100)
+   t.step(0.1)
+   write("   said: ", placed(t))
+   WAttrib("size=" || W + 80 || "," || H + 60)
+   t.step(0.1)
+   write("   a larger window: ", placed(t), ", [", t.shown(), "]")
+   WAttrib("size=" || W || "," || H)
+   t.step(0.1)
+   write("   as it was: ", placed(t))
+   t.cancel()
+end
+
+# how much of a part of the window w is white
+procedure white_in(w, y, h)
+   local n
+   n := 0
+   every Pixel(w, 0, y, W, h) == "65535,65535,65535" do n +:= 1
+   return if n > 20 then "words" else "none"
+end
+
+# in a 2D window the words are drawn as they are
+procedure flat(canvas)
+   local w, t
+   write("A 2D window:")
+   w := open("story 2D", "g", "size=" || W || "," || H, "bg=black", canvas) |
+      stop("no 2D window: ", &errortext)
+   t := Story(w)
+   t.keys := Keys()
+   t.say(, "WWWWWW MMMMMM", 0.3)
+   t.note("WWWWWW")
+   t.step(0.1)
+   write("   said: ", white_in(w, H / 2, H / 2), ", noted: ", white_in(w, 0, H / 2))
+   EraseArea(w)
+   t.redraw()
+   write("   after EraseArea() and redraw(): ", white_in(w, H / 2, H / 2), ", ",
+         white_in(w, 0, H / 2))
+   every 1 to 3 do t.step(0.1)
+   write("   when it is said: ", white_in(w, H / 2, H / 2), ", ", white_in(w, 0, H / 2))
+   t.note()
+   write("   and the note is taken away: ", white_in(w, 0, H / 2))
+   t.script(create t.ask("Ann", "WWWW?", "MMMM", "WWWW"))
+   t.step(0.1)
+   write("   asked: ", white_in(w, H / 2, H / 2))
+   t.keys.event("2")
+   t.step(0.1)
+   write("   answered: ", white_in(w, H / 2, H / 2), ", playing: ", *t.script_list)
+   close(w)
+end

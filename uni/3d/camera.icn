@@ -24,8 +24,19 @@ class Camera(
 
    halfPI,
 
-   line, line2
+   line, line2,
 
+   yaw, pitch,       # where it is around what it follows, in degrees
+   distance,         # and how far from it
+   ground,           # a Terrain that it stays above, or null
+   obstacles,        # an Obstacles that it stays on this side of, or null
+   free, camera_freed,  # yaw does not turn with what it follows, and did not
+   return_after,     # it does again after so many seconds without orbit()
+   # the heading it looks along, and how far it can be
+   camera_around, camera_room,
+   camera_quiet,     # seconds since the last orbit()
+   window,           # that it looks at; null for &window
+   camera_following  # it has followed something
    )
 
    method init()
@@ -42,6 +53,10 @@ class Camera(
       vRadians := 0.0
 
       halfPI := &pi/2.0
+
+      yaw := 0.0
+      pitch := 15.0
+      distance := 6.0
       #Fg("red")
       #line:=DrawSphere(target.x, target.y, target.z, 0.1)
 
@@ -76,10 +91,9 @@ class Camera(
       target.y := position.y + radius * sin(vRadians)
       target.z := position.z + radius * cos(vRadians) * sin(hRadians)
 
-      upVector.x := position.x - target.x
-      upVector.y := abs(position.y + radius * sin(vRadians + halfPI))
-      upVector.z := position.z - target.z
-
+      # up, or ahead when it looks straight down
+      if abs(cos(vRadians)) > 0.001 then upVector.setxyz(0.0, 1.0, 0.0)
+      else upVector.setxyz(cos(hRadians), 0.0, sin(hRadians))
 
       #line[3]:=position.x
       #line[4]:=position.y
@@ -88,10 +102,7 @@ class Camera(
       #line.y:=target.y
       #line.z:=target.z
 
-      Eye(position.x, position.y, position.z,
-          target.x, target.y, target.z,
-          upVector.x, upVector.y, upVector.z)
-
+      look()
    end
 
 #
@@ -116,6 +127,253 @@ class Camera(
       position.z +:= d * moveDist * cos(vRadians) * sin(hRadians)
       rotate(0,0)
    end
+#
+# follow(o, dt, height) - look at the object o from behind it: from distance
+# units away, turned around it by yaw and up by pitch degrees.  orbit() and
+# zoom() change these.  Called in every frame; with dt, the seconds since the
+# last one, it follows smoothly.  height is how far above the object's
+# place it looks, 1 if omitted.
+#
+# If free is not null, the eye does not go around when the object turns: yaw
+# is then the heading that it looks along.  With return_after, it goes back
+# behind an object that moves once orbit() was not called for so many seconds.
+# With obstacles, or a free camera, the eye is never behind what is between
+# it and the object; it comes nearer at once and goes back slowly.
+#
+   method follow(o, dt, height)
+      local h, v, tx, ty, tz, ex, ey, ez, u, d
+      # it goes on from where it is when free changes
+      if \camera_following then {
+         if \free & /camera_freed then yaw := heading()
+         else if /free & \camera_freed then yaw := camera_turn_between(o.heading(), yaw)
+         }
+      camera_freed := free
+      if \free | \obstacles then return camera_chase(o, dt, \height | 1.0)
+      camera_around := &null
+      h := dtor(o.heading() + yaw)
+      v := dtor(pitch)
+      tx := o.loc.x
+      ty := o.loc.y + (\height | 1.0)
+      tz := o.loc.z
+      ex := tx - distance * sin(h) * cos(v)
+      ey := ty + distance * sin(v)
+      ez := tz - distance * cos(h) * cos(v)
+      if \ground then ey <:= \ground.height_at(ex, ez) + 0.5
+      u := if \dt & \camera_following then 1 - exp(-dt * 9.0) else 1.0
+      camera_following := 1
+      position.addxyz((ex - position.x) * u, (ey - position.y) * u,
+                      (ez - position.z) * u)
+      if \ground then
+         position.y <:= \ground.height_at(position.x, position.z) + 0.3
+      u := if u < 1 then 1 - exp(-dt * 20.0) else 1.0
+      target.addxyz((tx - target.x) * u, (ty - target.y) * u,
+                    (tz - target.z) * u)
+      upVector.setxyz(0.0, 1.0, 0.0)
+
+      camera_aim_from()
+      look()
+      return
+   end
+
+   # follow() for one that is free or knows what is in the way
+   method camera_chase(o, dt, height)
+      local u, v, h, ty, moves, d
+      ty := o.loc.y + height
+      if /dt | /camera_following then {
+         if \free & /camera_following & yaw = 0 then yaw := o.heading()
+         camera_around := yaw + (if /free then o.heading() else 0)
+         target.setxyz(o.loc.x, ty, o.loc.z)
+         camera_room := &null
+         camera_quiet := 0.0
+         }
+      else {
+         if /camera_around then {
+            camera_around := heading()
+            camera_quiet := 0.0
+            }
+         moves := (target.x - o.loc.x) ^ 2 + (target.z - o.loc.z) ^ 2 >
+            (0.05 * dt) ^ 2
+         camera_quiet +:= dt
+         if \free then {
+            if \moves & camera_quiet > \return_after then {
+               d := camera_turn_between(yaw, o.heading()) * 1.2
+               d >:= 70.0
+               d <:= -70.0
+               yaw +:= d * dt
+               }
+            camera_around := yaw
+            }
+         else
+            camera_around +:= camera_turn_between(camera_around, o.heading() + yaw) *
+               (1 - exp(-dt * 6.0))
+         u := 1 - exp(-dt * 20.0)
+         target.addxyz((o.loc.x - target.x) * u, (ty - target.y) * u,
+                       (o.loc.z - target.z) * u)
+         }
+      camera_following := 1
+
+      h := dtor(camera_around)
+      v := dtor(pitch)
+      u := camera_open_way(-sin(h) * cos(v), sin(v), -cos(h) * cos(v), distance)
+      if /camera_room | camera_room > u then camera_room := u
+      else camera_room +:= (u - camera_room) * (1 - exp(-\dt * 3.0))
+      position.setxyz(target.x - camera_room * sin(h) * cos(v),
+                      target.y + camera_room * sin(v),
+                      target.z - camera_room * cos(h) * cos(v))
+      # near what is followed, the ground may still be higher than the eye
+      if \ground then position.y <:= \ground.height_at(position.x, position.z) + 0.3
+      upVector.setxyz(0.0, 1.0, 0.0)
+      camera_aim_from()
+      look()
+      return
+   end
+
+   # how far the eye can be from the target in a direction, up to d
+   method camera_open_way(dx, dy, dz, d)
+      local s, i, lo
+      if \obstacles then {
+         # a little beyond, so that the wall is not just at the eye
+         s := d + 0.3
+         s *:= obstacles.sight(target.x, target.y, target.z, target.x + dx * s,
+                               target.y + dy * s, target.z + dz * s)
+         d >:= s - 0.3
+         }
+      if \ground then {
+         lo := 0.0
+         every i := 1 to 12 do {
+            s := d * i / 12.0
+            if target.y + dy * s <
+               \ground.height_at(target.x + dx * s, target.z + dz * s) + 0.3 then {
+               d := lo
+               break
+               }
+            lo := s
+            }
+         }
+      d <:= 0.5
+      return d
+   end
+
+   # the way from heading a to b, from -180 to 180 degrees
+   method camera_turn_between(a, b)
+      local d
+      d := (b - a) % 360
+      return if d > 180 then d - 360 else if d < -180 then d + 360 else d
+   end
+
+   # rotate() and move() go on from where the eye is
+   method camera_aim_from()
+      local d
+      d := target.minus(position)
+      radius := d.length()
+      if radius > 0 then {
+         vRadians := asin(d.y / radius)
+         hRadians := atan(d.z, d.x)
+         }
+   end
+
+#
+# heading() - the direction that it looks along, in degrees, as that of an
+# object: 0 along the z axis, and 90 along the x axis.
+#
+   method heading()
+      return rtod(atan(target.x - position.x, target.z - position.z))
+   end
+
+#
+# orbit(h, v) - go h degrees around what it follows, and v degrees up.
+#
+   method orbit(h, v)
+      yaw +:= h
+      camera_quiet := 0.0
+      pitch +:= \v
+      pitch >:= 85.0
+      pitch <:= -5.0
+      return
+   end
+
+#
+# zoom(f) - go f times as far from what it follows.
+#
+   method zoom(f)
+      distance *:= f
+      return
+   end
+
+   method look()
+      Eye(\window | &window, position.x, position.y, position.z,
+          target.x, target.y, target.z,
+          upVector.x, upVector.y, upVector.z)
+   end
+
+#
+# to_screen(x, y, z) - the pixel at which a point of the scene is seen, as a
+# list of its x and y.  Fails for a point behind the eye.
+#
+   method to_screen(x, y, z)
+      local a, v, d, e
+      a := camera_axes()
+      v := Vector3(x, y, z).minus(position)
+      d := v.dot(a[3])
+      if d <= 0 then fail
+      e := camera_extent()
+      return [e[3] / 2.0 * (1 + v.dot(a[1]) / d / e[1]),
+              e[4] / 2.0 * (1 - v.dot(a[2]) / d / e[2])]
+   end
+
+#
+# ray(x, y) - the direction, a Vector3 of length 1, in which the pixel x, y
+# lies from the eye.
+#
+   method ray(x, y)
+      local a, e, u, v, r
+      a := camera_axes()
+      e := camera_extent()
+      u := (2.0 * x / e[3] - 1) * e[1]
+      v := (1 - 2.0 * y / e[4]) * e[2]
+      r := Vector3(a[3].x + u * a[1].x + v * a[2].x,
+                   a[3].y + u * a[1].y + v * a[2].y,
+                   a[3].z + u * a[1].z + v * a[2].z)
+      r.normalize()
+      return r
+   end
+
+#
+# ground_at(x, y, h) - the point of the ground, at height h, 0 if omitted, that
+# the pixel x, y shows, as a Vector3.  Fails above the horizon.
+#
+   method ground_at(x, y, h)
+      local r, t
+      /h := 0
+      r := ray(x, y)
+      if r.y = 0 | (t := (h - position.y) / r.y) <= 0 then fail
+      return Vector3(position.x + t * r.x, h, position.z + t * r.z)
+   end
+
+   # to the right, up and ahead, as seen from the eye
+   method camera_axes()
+      local f, s
+      f := target.minus(position)
+      f.normalize()
+      s := f.cross(upVector)
+      s.normalize()
+      return [s, s.cross(f), f]
+   end
+
+   # half the width and height of the view at distance 1, and the window's
+   method camera_extent()
+      local w, h, a, t, win
+      win := \window | &window
+      w := WAttrib(win, "width")
+      h := WAttrib(win, "height")
+      a := WAttrib(win, "fovangle")
+      if a > 0 then {
+         t := tan(dtor(a / 2.0))
+         return [t * w / h, t, w, h]
+         }
+      return [0.5, 0.5 * h / w, w, h]
+   end
+
 ###################################33
  # need to be revised!!!
    method move_faster()

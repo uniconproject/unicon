@@ -1,0 +1,69 @@
+#
+# Wrong values in the calls that set how a 3D window draws.  As for a window
+# attribute, a value of the wrong type or a word that is not known is a
+# run-time error, and a color that is not known or a number out of range
+# makes the call fail.  Nothing of either is left in the display list.
+#
+procedure main()
+   local w, n, t
+   w := open("wrong", "gl", "size=160,120", "buffer=on",
+             "canvas=hidden") | stop("no 3D window: ", &errortext)
+   t := Texture(w, "4,c1,0123321001233210")
+   EraseArea(w)
+   n := *WindowContents(w)
+
+   every try(Shading, w, "glossy" | "" | [])
+   every try(Shading, w, "toon", 1 | "x" | [])
+   every try(Shading, w, "rim", -1)
+   every try(Shading, w, "rim", 1, "nocolor" | [])
+   every try(Shading, w, "flat", , , [])
+   every try(Fog, w, "nocolor" | [])
+   every try(Fog, w, "gray", "x")
+   every try(Fog, w, "gray", 5, 5 | "x")
+   every try(Effect, w, "sepia" | [])
+   every try(Effect, w, "blur", -1 | "x")
+   every try(Effect, w, "grade", 1, "nocolor" | [])
+   every try(Shadows, w, -1 | 2 | "x")
+   every try(Shadows, w, , 0 | "x")
+   every try(Shadows, w, , , 8 | -1 | "x")
+   every try(Shadows, w, , , [] | [0, 1, 2, 3, 4] | [0, "x"])
+   every try(Skybox, w, "no-such-sky.gif" | [] | Fog(w))
+   every try(Skybox, w, "blue", "nocolor" | [])
+   every try(Skybox, w, "blue", "red", "nocolor" | [])
+   every try(DrawParticles, w, 0, 0, 0, "plasma" | [])
+   pull(WindowContents(w))              # of the Fog() above
+
+   write(if *WindowContents(w) = n & Refresh(w) then "nothing is left"
+         else "something is left")
+   Skybox(w, t) | write("no sky from a texture")
+   close(w)
+end
+
+# call f and write what comes of it
+procedure try(f, w, a[])
+   local s, r
+   s := image(f)[10:0] || "("
+   every s ||:= show(!a) || ", "
+   s := s[1:-2] || "): "
+   &error := 1
+   push(a, w)
+   if r := f ! a then write(s, type(r))
+   else if &error = 1 then write(s, "fails")
+   else write(s, "error ", &errornumber, " ", show(&errorvalue))
+   &error := 0
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "null": return ""
+      "list": {
+         s := "["
+         every s ||:= show(!x) || ","
+         return trim(s, ',') || "]"
+         }
+      "gl_fog": return "a Fog()"
+      default: return image(x)
+      }
+end

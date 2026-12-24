@@ -166,6 +166,11 @@ procedure main()
    close(err)
    remove("yamltests.err")
    remove("yamltests.tmp")
+
+   # a list gets the messages in place of a file
+   err := []
+   every ytous("a: [1" | "a: 1", , err)
+   write("in a list: ", vimage(err))
 end
 
 #

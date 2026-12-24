@@ -40,7 +40,7 @@ update_rev:
 
 include $(srcdir)/xobjs.mk
 
-# Compiler RTL objects from urtt (batched in one invocation); optional drawstring add-on.
+# Compiler RTL objects from urtt (batched in one invocation).
 RTL_COBJS=	cnv.$(O)     data.$(O)    def.$(O)     errmsg.$(O)  extcall.$(O) fconv.$(O)  \
 	fload.$(O)   fmath.$(O)   fmisc.$(O)   fmonitr.$(O) fscan.$(O)   fstr.$(O)   \
 	fstranl.$(O) fstruct.$(O) fsys.$(O)    fwindow.$(O) fwindow3d.$(O) imain.$(O) imisc.$(O) \
@@ -51,7 +51,7 @@ RTL_COBJS=	cnv.$(O)     data.$(O)    def.$(O)     errmsg.$(O)  extcall.$(O) fcon
 	rsys.$(O)    rgfxsys.$(O) rwinsys.$(O) rwindow.$(O) fxtra.$(O)   rwinrsc.$(O)\
 	rposix.$(O)  rmsg.$(O)    raudio.$(O)
 
-COBJS=	$(RTL_COBJS) $(COMMONDRAWSTRING)
+COBJS=	$(RTL_COBJS)
 
 # All headers that affect any RTL .r translation (must match former explicit rules).
 RTL_BATCH_DEPS = $(RTLSRC) $(HDRS) ../h/feature.h ../h/revision.h \
@@ -181,9 +181,6 @@ compiler-rtl-stamp: $(RTL_BATCH_DEPS)
 # Objects come from the stamp recipe; if you delete a single $(RTL_COBJS) by hand,
 # also remove compiler-rtl-stamp (or run clean) so urtt runs again.
 $(RTL_COBJS): compiler-rtl-stamp ;
-
-../common/drawstring3d.o: ../common/drawstring3d.cc
-	cd ../common; $(MAKE) drawstring3d.o
 
 # Remove the iconx objects so that the pgo target of the top-level Makefile
 # can rebuild them with other flags.

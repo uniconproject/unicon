@@ -4,19 +4,9 @@
 
 #undef exit             /* may be defined under ConsoleWindow */
 
-#if defined(Audio) || defined(SDLAudio)
-#if defined(SDLAudio) && !defined(Audio)
 FncDefV(PlayAudio)
 FncDefV(StopAudio)
-#else                                   /* SDLAudio && !Audio */
-FncDef(PlayAudio,1)
-FncDef(StopAudio,1)
-#endif                                  /* SDLAudio && !Audio */
-#endif                                  /* Audio || SDLAudio */
-
-#if defined(Audio) || defined(HAVE_VOICE) || defined(SDLAudio)
 FncDefV(VAttrib)
-#endif
 
 FncDef(abs,1)
 FncDef(acos,1)
@@ -436,9 +426,19 @@ FncDef(fetch,2)
   FncDefV(Texture)
   FncDefV(Texcoord)
   FncDefV(Normals)
+  FncDefV(Colors)
   FncDefV(Refresh)
   FncDefV(WindowContents)
   FncDefV(WSection)
+  FncDefV(Shading)
+  FncDefV(Fog)
+  FncDefV(DrawModel)
+  FncDef(BonePlace,5)
+  FncDefV(DrawParticles)
+  FncDefV(DrawSection)
+  FncDefV(Effect)
+  FncDefV(Skybox)
+  FncDefV(Shadows)
 
   FncDefV(array)
 

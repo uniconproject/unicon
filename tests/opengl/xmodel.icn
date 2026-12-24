@@ -1,0 +1,182 @@
+#
+# A .x model through the uni/3d graphics3d package, checked by its pixels:
+# a skeleton posed by an animation set, and four quads, each drawn
+# wholly in its own material (red, green, textured, cyan).  The materials
+# glow (emissive) so that their colors do not depend on the lights.  The
+# model is loaded from another directory by a relative path, and its
+# texture is found beside it.  It is then drawn once more in rendering
+# mode "native", by DrawModel().  Neither changes the window's own colors.
+#
+import graphics3d
+
+$define Z "-2.0"
+
+procedure main()
+   local w, m, canvas, f, d, fg
+
+   # a texture orange in its top half and blue in its bottom half; the
+   # textured quad takes its color from the top half (v 0.25)
+   d := "xmodel.d"
+   mkdir(d) | stat(d) | stop("cannot make ", d)
+   w := open("tex", "g", "size=8,8", "bg=#ff8000", "canvas=hidden") |
+      stop("no window: ", &errortext)
+   Fg(w, "blue")
+   FillRectangle(w, 0, 4, 8, 4)
+   WriteImage(w, d || "/xmodel.gif") | stop("cannot write xmodel.gif")
+   close(w)
+
+   f := "./" || d || "/xmodel.x"
+   writemodel(f, "xmodel.gif")
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := &window := open("xmodel", "gl", "size=160,160", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   m := SkinnedModelObject3D("quads", "bone_mesh_final")
+   m.load(f) | stop("cannot load ", f)
+   write("sets: ", m.animation_count(), ", max key ",
+         m.get_animation_max_key("Drop"))
+   m.pick_animation("Drop")
+   pose(m, 4800)
+   Fg(w, "diffuse #804020; ambient #102030; emission #000040")
+   fg := Fg(w)
+   m.render()
+   write("colors after the model: ", if Fg(w) == fg then "as before" else Fg(w))
+   WAttrib(w, "texmode=off")
+
+   check(w, "red", 0, 0, [255, 0, 0])
+   check(w, "green", 80, 0, [0, 255, 0])
+   check(w, "textured", 0, 80, [255, 128, 0])
+   check(w, "cyan", 80, 80, [0, 255, 255])
+
+   # the next pose moves the model up, out of sight
+   pose(m, 0)
+   Refresh(w)
+   check(w, "posed away", 80, 0, [0, 0, 0])
+
+   # the same in rendering mode "native", where DrawModel() draws the
+   # model and calc_animation() sets the frame of its record
+   EraseArea(w)
+   m := SkinnedModelObject3D("quads", "native")
+   m.load(f) | stop("cannot load ", f)
+   m.pick_animation("Drop")
+   fg := Fg(w)
+   m.render()
+   write("native: ", type(m.native), " ", image(m.rendering_mode))
+   write("colors after the model: ", if Fg(w) == fg then "as before" else Fg(w))
+   m.animationc.set_timer(4800)
+   m.calc_animation()
+   Refresh(w)
+   check(w, "native red", 0, 0, [255, 0, 0])
+   check(w, "native green", 80, 0, [0, 255, 0])
+   check(w, "native textured", 0, 80, [255, 128, 0])
+   check(w, "native cyan", 80, 80, [0, 255, 255])
+   m.animationc.set_timer(0)
+   m.calc_animation()
+   Refresh(w)
+   check(w, "native posed away", 80, 0, [0, 0, 0])
+   close(w)
+   remove(f)
+   remove(d || "/xmodel.gif")
+   remove(d)
+end
+
+#
+# Pose model m at key k and skin its mesh.
+#
+procedure pose(m, k)
+   local b
+   m.reset_skin()
+   every b := !m.skeleton.bone_table do
+      b.anim_index_mat := b.anim_index_R := b.anim_index_S := b.anim_index_T := 1
+   every b := !m.skeleton.root_bones do b.calc_animation(k)
+   every b := !m.skeleton.root_bones do b.build_skin("bone_mesh_final")
+   every b := !m.lst_mesh do
+      if \b.render_items then b.update_render()
+end
+
+#
+# Are both triangles of the quad whose upper left corner is at x,y of w
+# within 40 of rgb (0-255 each)?  Each is checked at its middle.
+#
+procedure check(w, what, x, y, rgb)
+   local p, i, ok, px, py
+   every px := x + (20 | 60) do {
+      py := y + px - x
+      p := []
+      Pixel(w, px, py, 1, 1) ? while put(p, tab(many(&digits)) / 257) do move(1)
+      ok := 1
+      every i := 1 to 3 do
+         if abs(p[i] - rgb[i]) > 40 then ok := &null
+      write(what, " at ", px, ",", py, ": ",
+            if \ok then "ok" else Pixel(w, px, py, 1, 1))
+      }
+end
+
+#
+# Write a .x file: four quads, two by two, two triangles each, one material
+# per quad, all weighted to the frame Body.  Body rests well above the
+# view; its animation set Drop brings it down into view at key 4800.
+#
+procedure writemodel(f, tex)
+   local out, i, x, y, v, idx
+   out := open(f, "w") | stop("cannot write ", f)
+   write(out, "xof 0303txt 0032")
+   write(out, "Frame Root {\n FrameTransformMatrix {\n  ",
+          matrix(0), ";;\n }\n Frame Body {\n  FrameTransformMatrix {\n   ",
+          matrix(5), ";;\n  }\n }\n}")
+   write(out, "Mesh Quads {\n 16;")
+   v := []
+   every i := 0 to 3 do {
+      x := -1.0 + i % 2
+      y := 0.0 - i / 2
+      every put(v, x || ";" || y || ";" || Z || ";" |
+                   (x + 1) || ";" || y || ";" || Z || ";" |
+                   (x + 1) || ";" || (y + 1) || ";" || Z || ";" |
+                   x || ";" || (y + 1) || ";" || Z || ";")
+      }
+   write(out, list2s(v), ";")
+   write(out, " 8;")
+   idx := []
+   every i := 0 to 3 do
+      every put(idx, "3;" || (4 * i) || "," || (4 * i + 1) || "," ||
+                (4 * i + 2) || ";" | "3;" || (4 * i) || "," ||
+                (4 * i + 2) || "," || (4 * i + 3) || ";")
+   write(out, list2s(idx), ";")
+   write(out, " MeshTextureCoords {\n  16;")
+   v := []
+   every 1 to 16 do put(v, "0.5;0.25;")
+   write(out, list2s(v), ";\n }")
+   write(out, " MeshMaterialList {\n  4;\n  8;\n  0,0,1,1,2,2,3,3;")
+   every write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   " ||
+               ("1;0;0;;" | "0;1;0;;") || "\n  }")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;1;1;;\n",
+          "   TextureFileName {\n    \"", tex, "\";\n   }\n  }")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   0;1;1;;\n  }")
+   write(out, " }")
+   v := []
+   every put(v, 0 to 15)
+   write(out, " SkinWeights {\n  \"Body\";\n  16;\n  ", list2s(v), ";")
+   v := []
+   every 1 to 16 do put(v, "1.0")
+   write(out, "  ", list2s(v), ";\n  ", matrix(0), ";;\n }\n}")
+   write(out, "AnimationSet Drop {\n Animation {\n  {Root}\n  AnimationKey {\n",
+          "   4;\n   2;\n   0;16;", matrix(0), ";;,\n   4800;16;", matrix(0),
+          ";;;\n  }\n }\n Animation {\n  {Body}\n  AnimationKey {\n",
+          "   4;\n   2;\n   0;16;", matrix(5), ";;,\n   4800;16;", matrix(0),
+          ";;;\n  }\n }\n}")
+   close(out)
+end
+
+# a translation by y, as the 16 numbers of a .x matrix
+procedure matrix(y)
+   return "1,0,0,0,0,1,0,0,0,0,1,0,0," || y || ",0,1"
+end
+
+procedure list2s(L)
+   local s
+   s := ""
+   every s ||:= !L || ","
+   return s[1:-1]
+end

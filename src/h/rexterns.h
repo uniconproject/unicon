@@ -388,13 +388,22 @@ extern stringint attribs[], drawops[];
    extern struct descrip gl_identity;
    extern struct descrip gl_matrixmode;
    extern struct descrip gl_texture;
+   extern struct descrip gl_attribs, gl_section;
+   extern struct descrip gl_text, gl_rectangle, gl_circle, gl_arc, gl_curve;
+   extern struct descrip gl_shading;
+   extern struct descrip gl_fog;
+   extern struct descrip gl_particles;
+   extern struct descrip gl_model;
+   extern struct descrip gl_effect;
+   extern struct descrip gl_skybox;
+   extern struct descrip gl_shadows;
    extern stringint redraw3Dnames[];
    #ifndef MultiProgram
          extern struct descrip amperPick;
    #endif                               /* MultiProgram */
 
 extern wfont gfont;
-extern wfont *start_font, *end_font, *curr_font;
+extern wfont *start_font, *end_font;
 
 #endif                                  /* Graphics3D */
 
@@ -431,10 +440,6 @@ extern struct b_pelem EOP;
 #if NT
 extern struct  b_cons *LstTmpFiles;
 #endif                                  /* NT */
-
-#ifdef Audio
-extern int isPlaying;
-#endif                                  /* Audio */
 
 #ifdef VerifyHeap
 extern long vrfy;

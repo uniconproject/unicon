@@ -1,0 +1,176 @@
+#
+# audioplay.icn - the attributes of sounds, several of them at once, and
+# sounds made of samples.
+#
+# The Makefile gives the audio libraries a device that plays nothing.  In a
+# build with no audio, every check passes.
+#
+
+global audio
+
+procedure main()
+   local f, s, t, beep, x
+
+   audio := &features == "Audio"
+   f := testdir() || "../special/alert.wav"
+   beep := list(4800)
+   every x := 1 to *beep do beep[x] := sin(x / 10.0)
+
+   if \audio then {
+      s := PlayAudio(f, "loop=on")
+      check("defaults", VAttrib(s, "loop") == "on" & VAttrib(s, "at") == "off" &
+         VAttrib(s, "volume") = VAttrib(s, "pitch") = 1 & VAttrib(s, "reach") = 8)
+      check("result", VAttrib(s) = VAttrib(s, "playing") = VAttrib(s, "volume=1") = s)
+      VAttrib(s, "volume=0.25", "at=1,-2.5,3e2", "pitch=1.5", "reach=20")
+      check("changed", VAttrib(s, "volume") = 0.25 & VAttrib(s, "pitch") = 1.5 &
+         VAttrib(s, "reach") = 20 & VAttrib(s, "at") == "1,-2.5,300")
+      VAttrib(s, "at=off")
+      check("not placed", VAttrib(s, "at") == "off")
+
+      t := PlayAudio(beep, "rate=48000")
+      check("list of samples", t ~= s)
+      check("ends by itself", ends(t))
+      check("the loop goes on", VAttrib(s))
+      check("StopAudio", StopAudio(s) & not (VAttrib | StopAudio)(s) & 1)
+
+      # a number is not used again for another sound
+      t := PlayAudio(beep, "loop=on")
+      check("a number of its own", t ~= s & not StopAudio(s) & VAttrib(t))
+      delay(300)                # three times as long as it is
+      check("loops", VAttrib(t))
+      VAttrib(t, "loop=off")
+      check("stops looping", ends(t))
+
+      s := PlayAudio(f, "loop=on")
+      t := PlayAudio(f, "loop=on")
+      check("two loops", s ~= t & VAttrib(s) & VAttrib(t))
+      StopAudio()
+      check("StopAudio()", not VAttrib(s | t) & 1)
+      s := PlayAudio(f, "loop=on")
+      check("no number of a sound", not (VAttrib | StopAudio)(s + 4294967296) &
+         StopAudio(s))
+
+      # failure for a number out of range, and for what is not there
+      check("fails", not (PlayAudio(f, "volume=1.5" | "volume=-1" | "pitch=0" |
+         "reach=0" | "at=0,1e40,0" | "at=0,0,inf") |
+         PlayAudio(compressed("mu-law", 4294967295)) | PlayAudio("nosuch.wav") | PlayAudio(testdir() || "audioplay.icn") |
+         PlayAudio([])) & 1)
+
+      # a tenth of a second or so of each kind of compressed WAV file
+      every x := "A-law" | "mu-law" | "IMA ADPCM" | "Microsoft ADPCM" do
+         check(x, ends(PlayAudio(compressed(x))))
+      remove("audioplay-test.wav")
+      }
+   else every check("defaults" | "result" | "changed" | "not placed" |
+      "list of samples" | "ends by itself" | "the loop goes on" | "StopAudio" |
+      "a number of its own" | "loops" | "stops looping" | "two loops" |
+      "StopAudio()" | "no number of a sound" | "fails" | "A-law" | "mu-law" | "IMA ADPCM" |
+      "Microsoft ADPCM", 1)
+
+   # an error for a wrong type or an unknown word
+   s := if \audio then PlayAudio(f, "loop=on")
+   every x := "nosuch=1" | "nosuch" | "volume" | "volume=loud" | "loop=maybe" |
+         "at=1,2" | "at=1,2,3,4" | "at=x" | "rate=8000" | [] do
+      write(image(string(x)) | "a list", ": ", mistake(PlayAudio, f, x), " ",
+            mistake(VAttrib, s, if x === "volume" then "zzz" else x))
+   write("samples: ", mistake(PlayAudio, [0, "x"]))
+   write("no sound: ", mistake(PlayAudio), " ", mistake(PlayAudio, &null))
+   write("no number: ", mistake(StopAudio, "x"))
+end
+
+# write a WAV file of 8000 samples a second, compressed in the given way
+procedure compressed(way, rate)
+   local f, kind, bits, align, more, data, fmt
+
+   bits := 4
+   align := 256
+   more := ""
+   case way of {
+      "A-law": {
+         kind := 6
+         bits := 8
+         align := 1
+         data := repl("\xd5\xc5\x55\x45", 200)
+         }
+      "mu-law": {
+         kind := 7
+         bits := 8
+         align := 1
+         data := repl("\xff\x8f\x7f\x0f", 200)
+         }
+      "IMA ADPCM": {
+         kind := 17
+         more := bytes(2, 2) || bytes(505, 2)
+         data := repl(bytes(0, 4) || repl("\x17\x9f", 126), 2)
+         }
+      "Microsoft ADPCM": {
+         kind := 2
+         more := bytes(8, 2) || bytes(500, 2) || bytes(1, 2) ||
+                 bytes(256, 2) || bytes(0, 2)
+         data := repl("\0" || bytes(16, 2) || bytes(0, 4) ||
+                      repl("\x17\x9f", 125)[1:250], 2)
+         }
+      }
+   /rate := 8000
+   fmt := bytes(kind, 2) || bytes(1, 2) || bytes(rate, 4) ||
+          bytes(8000, 4) || bytes(align, 2) || bytes(bits, 2) || more
+   f := open("audioplay-test.wav", "wu") | stop("cannot write a file")
+   writes(f, "RIFF", bytes(20 + *fmt + *data, 4), "WAVE",
+          "fmt ", bytes(*fmt, 4), fmt, "data", bytes(*data, 4), data)
+   close(f)
+   return "audioplay-test.wav"
+end
+
+# i as n bytes, the lowest first
+procedure bytes(i, n)
+   local s
+   s := ""
+   every 1 to n do {
+      s ||:= char(iand(i, 255))
+      i := ishift(i, -8)
+      }
+   return s
+end
+
+procedure check(name, ok)
+   write(name, ": ", if \ok then "ok" else "wrong")
+end
+
+# whether sound s ends within some seconds
+procedure ends(s)
+   every 1 to 500 do {
+      if not VAttrib(s) then return s
+      delay(20)
+      }
+end
+
+# the number of the error that the call makes
+procedure mistake(p, args[])
+   static known
+   initial known := table()
+   if /audio then return expected(p, args)
+   &error := 1
+   if p ! args then {
+      &error := 0
+      return "no error"
+      }
+   if &error = 1 then {
+      &error := 0
+      return "fails"
+      }
+   return &errornumber
+end
+
+procedure expected(p, args)
+   return case p of {
+      StopAudio: 101
+      default: if type(args[1]) == "list" then 102
+               else if *args < 2 | type(args[2]) == "list" then 103
+               else 205
+      }
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure testdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

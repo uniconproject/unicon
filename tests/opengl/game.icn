@@ -1,0 +1,355 @@
+#
+# game.icn - the parts of the packages graphics3d and game,
+# as far as they need no window: vectors, noise, colors, keys, the ground,
+# obstacles, the camera's geometry and how things move.
+#
+import graphics3d, game
+
+link printf
+
+$include "keysyms.icn"
+
+# a camera with a view 1 wide and 0.75 high at distance 1, in 400 by 300
+class TestCamera : Camera()
+   method camera_extent()
+      return [0.5, 0.375, 400, 300]
+   end
+   method look()
+   end
+initially
+   self.Camera.initially()
+end
+
+record rec(name, list)
+record sect(skip)
+
+procedure show(name, L[])
+   local x
+   writes(name, ":")
+   every x := !L do
+      writes(" ", if type(x) == "real" then number(x)
+                  else if x === " " then "space" else x)
+   write()
+   return
+end
+
+# with 3 decimals, and never -0
+procedure number(x)
+   x := integer(abs(x) * 1000 + 0.5) * (if x < 0 then -1 else 1)
+   return sprintf("%.3r", x / 1000.0)
+end
+
+procedure vec(v)
+   return number(v.x) || "," || number(v.y) || "," || number(v.z)
+end
+
+procedure main()
+   vectors()
+   colors_and_noise()
+   thekeys()
+   land()
+   round_things()
+   camera()
+   moving()
+   actors()
+   meshes()
+end
+
+procedure vectors()
+   local v, a, b, m, p, k
+   v := Vector4(1.0, 2.0, 3.0)
+   show("Vector4", v.x, v.y, v.z, v.w)
+   v := Vector3(2.0, 4.0, 6.0)
+   v.div(2)
+   show("div", vec(v))
+   show("GTOE", if v.GTOE([1.0, 2.0, 3.0]) then "yes" else "no",
+        if v.GTOE([1.0, 3.0, 3.0]) then "yes" else "no")
+   a := rec("a", [1, 2])
+   b := deepcopy(a)
+   b.list[1] := 5
+   show("deepcopy", type(b), b.name, a.list[1], b.list[1])
+   v := Vector3(1.0, 2.0, 3.0)
+   p := deepcopy(v)
+   p.x := 9.0
+   show("deepcopy", vec(v), vec(p))
+
+   # a quarter turn about y takes z to x; then a move, by a matrix or a list
+   a := Matrix4x4()
+   a.identity()
+   a.rotation_matrix(&pi / 2, "y")
+   b := Matrix4x4()
+   b.identity()
+   b.translation_matrix(v)
+   show("rotation_matrix", vec(matrixMulVector(a, v)),
+        vec(matrixMulVector(matrixRotate(&pi / 2, "y"), v)))
+   show("matrixMul", vec(matrixMulVector(matrixMul(a, b), v)),
+        vec(matrixMulVector(matrixMul(a.to_list(), b.to_list()), v)))
+   a := Quaternion(1.0, 2.0, 3.0, 4.0)
+   m := Quaternion(5.0, 6.0, 7.0, 8.0)
+   b := a.times(m)
+   a.mul(m)
+   show("Quaternion", a.W, a.X, a.Y, a.Z,
+        if [a.W, a.X, a.Y, a.Z][k := 1 to 4] ~= [b.W, b.X, b.Y, b.Z][k]
+        then "differs" else "the same")
+end
+
+procedure colors_and_noise()
+   local x, n, lo, hi, d, last
+   show("mixcolor", mixcolor("black", "white", 0.5), mixcolor("red", "blue", 0),
+        mixcolor("red", "blue", 1))
+   lo := 9; hi := -9; d := 0
+   every x := 0 to 2000 do {
+      n := noise(x / 50.0, x / 170.0)
+      lo >:= n
+      hi <:= n
+      if \last then d <:= abs(n - last)
+      last := n
+      }
+   show("noise", if 0 <= lo < 0.3 & 0.7 < hi <= 1 then "in range" else [lo, hi],
+        if d < 0.1 then "smooth" else d,
+        if noise(3.7, -2.2) = noise(3.7, -2.2) then "the same again" else "differs")
+end
+
+procedure thekeys()
+   local k, l, r
+   k := Keys()
+   k.event("a")
+   k.event("A")
+   k.event(" ")
+   show("keys", k.down("a") | "no", k.pressed("A") | "no",
+        k.down("space") | "no", k.down("b") | "no", k.down("b", "a") | "no")
+   k.clear_pressed()
+   k.event("a")
+   show("held", k.down("a") | "no", k.pressed("a") | "no")
+   k.event(-128 - ord("a"))
+   show("let go", k.down("a") | "no", k.down("space") | "no")
+   k.event(Key_Up)
+   show("up", k.down("up") | "no", k.pressed("left", "up") | "no")
+   k.event(-128 - Key_Up)
+   show("up again", k.down("up") | "no")
+   k.clear()
+   show("clear", k.down("space") | "no")
+   # on X11 F1 has a code of its own, on Windows that of the character p
+   every k.event(Key_F1 | "p" | -128 - ord("p"))
+   show("p let go", k.down("p") | "no", k.down("f1") | "no")
+   every k.event(-128 - Key_F1 | 112 | ";" | -128 - 186)
+   show("on Windows", k.down("f1") | "no", k.down(";") | "no")
+   k.event(-128 - 112)
+   show("F1 let go", k.down("f1") | "no")
+   # characters outside ASCII come as Latin-1 or UTF-8, and up as a number
+   every l := [char(233), "\xc3\xa9", 233] | ["\xd8\xb3", "\xd8\xb3", 1587] |
+              ["\xef\xbc\xa1", "\xef\xbc\xa1", 65313] |
+              ["\xf0\x9f\x98\x80", "\xf0\x9f\x98\x80", 128512] do {
+      k.event(l[1])
+      r := if k.down(l[2]) then "held" else "no"
+      k.event(-128 - l[3])
+      show("letter " || l[3], r, if k.down(l[2]) then "held" else "let go")
+      }
+   # Shift and 1 on Windows: a code, then the character; it repeats as 1
+   every k.event(49 | "!")
+   show("shifted", k.down("!") | "no")
+   every k.event(49 | "1")
+   show("repeats", k.down("!") | "no", k.down("1") | "no")
+   k.event(-128 - 49)
+   show("let go", k.down("!") | "no", k.down("1") | "no")
+   every k.event(49 | "!" | -128 - 49)
+   show("let go", k.down("!") | "no", k.down("1") | "no")
+   k.event("\d")
+   show("delete", if k.down("delete") then "held" else "no")
+   every k.event(-128 - ord("\d") | 46)
+   show("on Windows", if k.down("delete") then "held" else "no")
+   # elsewhere a key comes up with its character, which is no code
+   k := Keys()
+   every k.event("1" | "a" | 16rFE20 | 16rFF97)
+   show("other names", k.down("tab") | "no", k.down("up") | "no")
+   k.clear()
+   k.press("1")
+   k.event(-128 - ord("a"))
+   show("a let go", k.down("1") | "no")
+end
+
+procedure hill(x, z)
+   return 2.0 * x + z
+end
+
+procedure tone(x, y, z, slope)
+   return if y > 10 then "white" else "green"
+end
+
+procedure land()
+   local t, n
+   t := Terrain("land")
+   t.rows := 5; t.cols := 9
+   t.length := 10.0; t.width := 20.0
+   t.shape(hill)
+   show("height_at", t.height_at(0, 0), t.height_at(3.3, 7.1),
+        t.height_at(10, 20), t.height_at(-5, 0), t.height_at(99, 99))
+   show("normal_at", vec(t.normal_at(5, 5)))
+   t.set_locationxyz(100.0, 1.0, -10.0)
+   t.scalexyz := Vector3(2.0, 0.5, 1.0)
+   show("moved", t.height_at(100, -10), t.height_at(106.6, -2.9))
+   t.set_locationxyz(100, 1, -10)
+   t.scalexyz := Vector3(2, 0.5, 1)
+   show("in whole numbers", t.height_at(101, -9))
+   n := t.normal_at(106, -3)
+   show("its normal", vec(n))
+   t.paint(tone)
+   show("paint", t.terrain_colors[1][1], t.terrain_colors[5][9])
+   t.generate()
+   show("generate", if 0 <= t.height_at(104, 0) <= 2 then "ok" else "off")
+end
+
+procedure round_things()
+   local o, p, q, L
+   o := Obstacles(4)
+   o.add(0, 0, 1, "tree")
+   p := o.add(-7, -7, 2, "rock")
+   o.add(30, 5, 6, "house")
+   L := []
+   every put(L, o.near(-6, -6 | 6).what)
+   every put(L, o.near(25, 5).what)
+   every put(L, o.near(1.4, 0, 0.5).what)
+   show("near", sort(L)[1], *L)
+   every writes(" ", !sort(L))
+   write()
+   q := o.slide(0.5, 0, 0.5)
+   show("slide", q[1], q[2])
+   q := o.slide(5, 5, 0.5)
+   show("free", q[1], q[2])
+   o.discard(p)
+   show("removed", if o.near(-7, -7) then "still there" else "gone",
+        if \o.grid_squares[o.square(p.x, p.z)] then "its square stays" else "with its square",
+        if o.discard(p) then "twice" else "once")
+end
+
+procedure camera()
+   local c, o, p, r, g
+   c := TestCamera()
+   o := BasicObject3D("o")
+   o.set_locationxyz(10.0, 0.0, 10.0)
+   c.pitch := 0.0
+   c.follow(o)
+   show("behind", vec(c.position), vec(c.target))
+   p := c.to_screen(10, 1, 10)
+   show("middle", p[1], p[2])
+   p := c.to_screen(8.5, 1.75, 10)
+   show("to the right and up", p[1], p[2])
+   show("behind the eye", if c.to_screen(10, 1, 0) then "seen" else "not seen")
+   c.orbit(90, 30)
+   c.follow(o)
+   show("orbit", vec(c.position))
+   p := c.to_screen(11, 0, 12)
+   r := c.ray(p[1], p[2])
+   g := Vector3(11.0, 0.0, 12.0).minus(c.position)
+   g.normalize()
+   show("ray", if r.minus(g).length() < 0.00001 then "ok" else vec(r))
+   g := c.ground_at(p[1], p[2])
+   show("ground_at", vec(g))
+   show("sky", if c.ground_at(200, -3000) then "ground" else "no ground")
+   c.set(0.0, -1.0, 5.0, -&pi / 2, 0.0)
+   show("from below", c.to_screen(1, -1, 0)[1])
+   o.set_locationxyz(20.0, 0.0, 10.0)
+   every 1 to 10 do c.follow(o, 0.02)
+   show("on its way", if 15.5 < c.target.x < 20 then "yes" else vec(c.target))
+   every 1 to 100 do c.follow(o, 0.02)
+   show("there", vec(c.target))
+end
+
+procedure moving()
+   local m
+   m := MovingObject3D("shot")
+   m.set_velocityxyz(1.0, 0.0, -2.0)
+   m.set_spinxyz(0.0, 90.0, 0.0)
+   m.life := 1.0
+   every 1 to 3 do m.step(0.25)
+   show("moving", vec(m.loc), m.orientation_angles.y, m.life)
+   show("its end", if m.step(0.5) then "goes on" else "over", vec(m.loc))
+   m.visible_section := sect(1)
+   m.show()
+   show("shown again", if m.step(0.5) then "goes on" else "over")
+end
+
+procedure actors()
+   local a, b, t, n
+   t := Terrain("land")
+   t.rows := t.cols := 11
+   t.length := t.width := 100.0
+   t.shape(hill)
+   a := Actor("a")
+   a.ground := t
+   show("nothing to patrol", if a.patrol([]) then "goes" else "fails")
+   a.go_to(3.0, 4.0)
+   n := 0
+   while not a.arrived() & n < 1000 do { a.step(0.02); n +:= 1 }
+   show("arrived", number(a.loc.x)[1:4], number(a.loc.z)[1:4],
+        if abs(a.loc.y - hill(a.loc.x, a.loc.z)) < 0.001 then "on the ground"
+        else a.loc.y,
+        if n < 200 then "in time" else n)
+   b := Actor("b")
+   b.follow(a, 2.0)
+   every 1 to 500 do b.step(0.02)
+   show("follow", if 1.9 < b.loc.distance_to(Vector3(a.loc.x, b.loc.y, a.loc.z)) <= 2.0
+        then "near" else vec(b.loc))
+   b.obstacles := Obstacles()
+   b.obstacles.add(10, 2, 1)
+   b.set_locationxyz(5.0, 0.0, 2.05)
+   b.go_to(15, 2.05)
+   n := 9
+   every 1 to 1000 do { b.step(0.02); n >:= sqrt((b.loc.x - 10) ^ 2 + (b.loc.z - 2) ^ 2) }
+   show("around", if sqrt((b.loc.x - 15) ^ 2 + (b.loc.z - 2.05) ^ 2) < 0.051
+        then "there" else vec(b.loc), if n >= 1.39 then "clear of it" else n)
+   show("angles", angle_between(350, 10), angle_between(10, 350), angle_between(0, 540))
+end
+
+# every triangle of a convex shape around x, y, z is seen from outside: its
+# normals point away from there, and its corners go counterclockwise
+procedure outward(name, m, x, y, z, area)
+   local i, v, n, a, b, c, d, f, k, bad, sum
+   v := m.mesh_verts
+   n := m.mesh_norms
+   bad := 0
+   sum := 0.0
+   every i := 0 to *v / 9 - 1 do {
+      a := Vector3(v[9 * i + 1], v[9 * i + 2], v[9 * i + 3])
+      b := Vector3(v[9 * i + 4], v[9 * i + 5], v[9 * i + 6]).minus(a)
+      c := Vector3(v[9 * i + 7], v[9 * i + 8], v[9 * i + 9]).minus(a)
+      f := b.cross(c)
+      sum +:= f.length() / 2
+      d := a.minus([x, y, z])
+      if f.dot(d) <= 0 then bad +:= 1
+      every k := 1 to 7 by 3 do {
+         a := Vector3(n[9 * i + k], n[9 * i + k + 1], n[9 * i + k + 2])
+         if a.dot(f) <= 0 | abs(a.length() - 1) > 0.0001 then bad +:= 1
+         }
+      }
+   show(name, m.count(), bad, sum)
+end
+
+procedure meshes()
+   local m, n, v, t
+   m := MeshBuilder("red")
+   outward("box", m.box(1, 2, 3, 2.0, 1.0, 3.0), 1, 2, 3)
+   m.clear()
+   outward("cone", m.cone(1, 2, 3, 2.0, 1.0), 1, 2.5, 3)
+   m.clear()
+   outward("cylinder", m.cone(0, 0, 0, 2.0, 1.0, 1.0, 8), 0, 1, 0)
+   m.clear()
+   outward("cone upside down", m.cone(0, 0, 0, 2.0, 0, 1.0, 8), 0, 1.5, 0)
+   m.clear()
+   outward("ball", m.ball(1, 2, 3, 1.0, , , 48), 1, 2, 3)
+   m.clear()
+   outward("egg", m.ball(1, 2, 3, 1.0, 2.0), 1, 2, 3)
+   m.clear()
+   outward("box and roof", m.box(1, 2, 3, 2.0, 1.0, 3.0).roof(1, 2.5, 3, 2.0, 1.0, 3.0),
+           1, 2, 3)
+   n := MeshBuilder().add(m, 5, 1, -2, 30, 2)
+   v := Vector3(5 + 2 * (cos(&pi / 6) * 1 + sin(&pi / 6) * 3), 1 + 2 * 2,
+                -2 + 2 * (cos(&pi / 6) * 3 - sin(&pi / 6) * 1))
+   outward("a copy, turned", n, v.x, v.y, v.z)
+   m.color("blue")
+   m.triangle(0, 0, 0, 1, 0, 0, 0, 1, 0)
+   show("colors", m.mesh_tints[1], m.mesh_tints[-1], *m.mesh_tints * 3 = *m.mesh_verts & "ok")
+   t := table()
+   t["blue"] := "green"
+   show("other colors", m.add(m, 0, 0, 0, 0, 1, t).mesh_tints[-1], *m.mesh_tints)
+end

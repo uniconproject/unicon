@@ -1,0 +1,503 @@
+#
+# Shaders of the program's own, in Shading() and Effect(): the functions
+# they may have, their settings, what the rest of the renderer does around
+# them, and the errors.  What is drawn is checked by its pixels.
+#
+global w
+
+procedure main()
+   local s, t, tex, e, sec, c, plain, waves, a, b, i, quad
+
+   w := open("shaders", "gl", "size=160,120", "bg=black", "buffer=on",
+             "gamma=1.0",
+             if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden") | stop("no 3D window: ", &errortext)
+
+   # surface(): the color it gets has the light and the texture on it
+   setup()
+   s := Shading(w, "vec4 surface(vec4 color) { return color.gbra; }")
+   ball()
+   result("surface", create is(80, 60, 0, 0, 255))
+   write("no settings: ", *s.params)
+
+   # settings, by the table and by the record's; amount and color
+   setup()
+   s := Shading(w, """//shader
+      uniform float heat = 0.5;    // the default; uniform float no;
+      uniform vec3 glow = vec3(1, 0.4, 0), /* uniform int no; */ cold;
+      uniform vec4 all;
+      uniform vec2 two = vec2(1.5);
+      uniform int n = 3;
+      uniform bool on = true;
+      uniform mat3 other;
+      uniform sampler2D skin;
+      vec4 surface(vec4 c) {
+         vec3 r = on ? mix(cold, glow, heat) : color * amount;
+         return vec4(r + all.rgb * two.y + other[0] + float(n - 3)
+                       + texture(skin, vec2(0.5)).rgb * 0.0, 1);
+      }""", 0.5, "white", ["heat": 1; "cold": "blue"])
+   ball()
+   show(s.params)
+   result("settings", create is(80, 60, 255, 102, 0))
+   s.params["heat"] := 0
+   result("by the record", create is(80, 60, 0, 0, 255))
+   t := s.look
+   s.look := &null
+   result("turned off", create is(80, 60, 255, 0, 0))
+   s.look := t
+   result("and on again", create is(80, 60, 0, 0, 255))
+   s.params["on"] := 0
+   result("amount and color", create is(80, 60, 128, 128, 128))
+   s.color := "red"
+   s.amount := 1
+   result("changed", create is(80, 60, 255, 0, 0))
+   s.params["all"] := "translucent green"
+   s.params["two"] := [0, 1]
+   result("a color with its opacity", create is(80, 60, 255, 255, 0))
+   s.params["all"] := array(4, 0.0)
+   result("an array", create is(80, 60, 255, 0, 0))
+   s.params["all"] := &null
+   result("null is the default", create is(80, 60, 255, 0, 0))
+   s.params["on"] := 1
+   s.params := &null
+   result("no table", create is(80, 60, 128, 51, 0))
+
+   # two uses of one shader; one table for both
+   setup()
+   a := "uniform vec3 c = vec3(1); vec4 surface(vec4 k) { return vec4(c, 1); }"
+   s := Shading(w, a, , , t := table())
+   DrawSphere(w, -1, 0, -4, 0.6)
+   Shading(w, a, , , ["c": "blue"])
+   DrawSphere(w, 1, 0, -4, 0.6)
+   Shading(w, a, , , t)
+   DrawSphere(w, 0, 0, -4, 0.3)
+   Shading(w, "flat")
+   Fg(w, "yellow")
+   DrawSphere(w, 0, 1.1, -4, 0.3)
+   t["c"] := "green"
+   result("one shader, two uses", create is(48, 60, 0, 255, 0) &
+      is(112, 60, 0, 0, 255) & is(80, 60, 0, 255, 0))
+   result("a look after it", create is(80, 25, 255, 255, 0))
+
+   # textures: that of the thing, and one of the shader's own
+   setup()
+   WAttrib(w, "texmode=on")
+   tex := Texture(w, "2,g16,8888")
+   Texture(w, "2,g16,0000")
+   s := Shading(w, "uniform sampler2D own;" ||
+      "vec4 surface(vec4 c) { return c + texture(own, texcoord); }")
+   ball()
+   WAttrib(w, "texmode=off")
+   result("no texture is white", create is(80, 60, 255, 255, 255))
+   s.params["own"] := tex
+   result("a texture of its own", create is(80, 60, 136, 136, 136))
+
+   # between two of its pixels there is a mix of them, and also just one
+   setup()
+   tex := Texture(w, "2,g16,0F")
+   WAttrib(w, "texmode=off")
+   Shading(w, "uniform sampler2D own;" ||
+      "vec4 surface(vec4 c) { return vec4(texture(own, vec2(0.5)).r, " ||
+      "texelFetch(own, ivec2(0, 0), 0).r, texelFetch(own, ivec2(1, 0), 0).r, 1); }",
+      1.0, , table("own", tex))
+   ball()
+   result("between its pixels", create is(80, 60, 128, 0, 255))
+
+   # functions that nothing calls
+   setup()
+   Shading(w, "float a(float x) { return x * 0.5; }\n" ||
+      "float b(float x) { return a(x); }\n" ||
+      "vec3 shape(vec3 p) { return p * a(2.0); }\n" ||
+      "vec4 surface(vec4 c) { return vec4(0, 0, 1, 1); }")
+   ball()
+   result("a function that nothing calls", create is(80, 60, 0, 0, 255))
+
+   # texture coordinates of its own, without a texture
+   setup()
+   Shading(w, "vec4 surface(vec4 c) { return vec4(texcoord, 0, 1); }")
+   Texcoord(w, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
+   FillPolygon(w, -1, -1, -4, 1, -1, -4, 0, 1, -4)
+   WAttrib(w, "texcoord=auto")
+   result("texture coordinates", create is(80, 60, 0, 255, 0))
+
+   # the places a shader is told of, and helper functions put before it
+   setup()
+   s := Shading(w, "float mark(float x) { return x > 0.0 ? 1.0 : 0.0; }\n" ||
+      "vec4 surface(vec4 c) { return " ||
+      "vec4(mark(point.x), mark(scene.z + 3.2), mark(normal.y), 1); }")
+   Translate(w, 0, 0, -4)
+   DrawSphere(w, 0, 0, 0, 1)
+   WAttrib(w, "eyepos=0.0,0.0,0.5", "eyedir=0.0,0.0,-100.0")
+   result("point", create part(60, 60, 1) = 0 & part(100, 60, 1) = 255)
+   result("scene", create part(80, 60, 2) = 255 & part(80, 32, 2) = 0)
+   result("normal", create part(80, 80, 3) = 0 & part(80, 40, 3) = 255)
+   WAttrib(w, "eyepos=0.0,0.0,0.0")
+
+   # what the light and the texture are made from, and the fog
+   setup()
+   WAttrib(w, "light0=on, ambient black; diffuse green; from 0.0,1.0,0.0")
+   s := Shading(w, """uniform int what;
+      vec4 surface(vec4 c) {
+         vec3 v[7] = vec3[7](albedo.rgb, suncolor, abs(sun), ambient,
+                             fogcolor, vec3(depth / 4.0), abs(scenenormal));
+         return vec4(v[what], 1);
+      }""")
+   ball()
+   result("albedo", create is(80, 60, 255, 0, 0))
+   s.params["what"] := 1
+   result("the sun's color", create is(80, 60, 0, 255, 0))
+   s.params["what"] := 2
+   result("where the sun is", create is(80, 60, 0, 255, 0))
+   WAttrib(w, "eyepos=0.0,-3.0,-3.0", "eyedir=0.0,0.0,-3.0", "eyeup=0.0,0.0,1.0")
+   result("seen from below", create is(80, 60, 0, 0, 255))
+   s.params["what"] := 6
+   result("normal in the scene", create is(80, 60, 0, 255, 0))
+   WAttrib(w, "eyepos=0.0,0.0,0.0", "eyedir=0.0,0.0,-100.0", "eyeup=0.0,1.0,0.0")
+   s.params["what"] := 3
+   result("ambient", create is(80, 60, 51, 51, 51))
+   WAttrib(w, "light1=on, ambient blue; diffuse red; from 1.0,0.0,0.0")
+   result("of two lights", create is(80, 60, 51, 51, 255))
+   s.params["what"] := 1
+   result("the first one is the sun", create is(80, 60, 0, 255, 0))
+   WAttrib(w, "light0=on, ambient black; diffuse white; point 0.0,0.0,0.0")
+   result("a lamp is not", create is(80, 60, 255, 0, 0))
+   WAttrib(w, "light1=off")
+   result("no sun", create is(80, 60, 0, 0, 0))
+   s.params["what"] := 4
+   result("no fog", create is(80, 60, 0, 0, 0))
+   Fog(w, "blue", 50, 100)
+   DrawSphere(w, 0, 0, -3, 1.1)
+   result("fog's color", create is(80, 60, 0, 0, 255))
+   s.params["what"] := 5
+   result("depth", create is(80, 60, 121, 121, 121))
+   setup()
+   Shading(w, "vec4 surface(vec4 c) { return albedo; }")
+   WAttrib(w, "texmode=on", "light0=off")
+   Texture(w, "2,g16,8888")
+   ball()
+   result("albedo with a texture", create is(80, 60, 136, 136, 136))
+   WAttrib(w, "texmode=off")
+
+   # names of its own hide those that a shader is given
+   setup()
+   Shading(w, """const vec3 sun = vec3(0, 1, 0), view = sun;
+      uniform float depth = 0.2;
+      vec4 albedo = vec4(1, 0, 1, 1);
+      #define ambient 0.4
+      float scene(float x) { return x * 2.0; }
+      vec4 surface(vec4 c) {
+         return vec4(abs(normal.x) * albedo.r + depth, sun.g * scene(0.3),
+                     view.y * ambient, 1);
+      }""")
+   ball()
+   result("its own names", create is(80, 60, 51, 153, 102))
+   setup()
+   s := Shading(w, """uniform vec3 normal;
+      const float time = 1.0;
+      vec3 shape(vec3 p) { return p * time; }
+      vec4 surface(vec4 c) { return vec4(normal, 1); }""", , , ["normal": "blue"])
+   ball()
+   result("as a setting", create is(80, 60, 0, 0, 255) & *s.params = 1)
+
+   # a point is told from the middle of what is drawn, whatever its size
+   setup()
+   s := Shading(w, "vec4 surface(vec4 c) { " ||
+      "return vec4(abs(point) * 2.0, 1); }")
+   DrawCube(w, 1, 0, -4, 0.8)
+   DrawCylinder(w, -1, -0.5, -4, 1.0, 0.3, 0.3)
+   a := FillPolygon(w, -0.3, 0.8, -4, 0.3, 0.8, -4, 0, 1.2, -4)
+   Refresh(w)
+   write("points of a cube: ", if abs(part(112, 60, 3) - 204) < 6 then "ok"
+         else "wrong " || part(112, 60, 3))
+   write("of a cylinder: ", if part(40, 42, 2) > 200 &
+         part(40, 72, 2) < 120 then "ok" else "wrong")
+   write("of a polygon: ", if part(80, 25, 3) = 255 then "ok" else "wrong")
+
+   # fog goes over it, and the overlay is not drawn with it
+   setup()
+   Shading(w, "vec4 surface(vec4 c) { return vec4(1); }")
+   Fog(w, "blue", 0.5, 1)
+   ball()
+   WAttrib(w, "overlay=on")
+   Fg(w, "red")
+   FillRectangle(w, 0, 0, 20, 20)
+   WAttrib(w, "overlay=off")
+   result("fog and overlay", create is(80, 60, 0, 0, 255) &
+      is(10, 10, 255, 0, 0))
+
+   # discard, and opacity where the material is see-through
+   setup()
+   Shading(w, "vec4 surface(vec4 c) { if (point.x > 0.0) discard; " ||
+      "return vec4(0, 1, 0, 1); }")
+   ball()
+   result("discard", create is(70, 60, 0, 255, 0) & is(90, 60, 0, 0, 0))
+   setup()
+   Shading(w, "vec4 surface(vec4 c) { return vec4(0, 1, 0, c.a); }")
+   Fg(w, "diffuse translucent red")
+   DrawSphere(w, 0, 0, -3, 1)
+   Shading(w, "flat")
+   Fg(w, "diffuse blue")
+   DrawSphere(w, 0, 0, -8, 1)
+   result("see-through", create part(80, 60, 1) = 0 &
+      part(80, 60, 2) > 60 & part(80, 60, 3) > 60)
+
+   # shape(): vertices move, the light follows the new surface, and so do
+   # shadows
+   setup()
+   s := Shading(w, """uniform float up = 1;
+      vec3 shape(vec3 p) { return p + vec3(0, up, 0); }""")
+   DrawSphere(w, 0, -1, -4, 0.5)
+   result("shape", create part(80, 60, 1) > 60 & is(80, 95, 0, 0, 0))
+   s.params["up"] := 0
+   result("shape back", create is(80, 60, 0, 0, 0) & part(80, 86, 1) > 60)
+   quad := "vec3 shape(vec3 p) { return vec3(p.xy, p.z + p.x * lean); }"
+   setup()
+   WAttrib(w, "light0=on, ambient black; diffuse white; from 1.0,0.0,1.0")
+   s := Shading(w, "uniform float lean = 0;" || quad)
+   Normals(w, [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])
+   WAttrib(w, "normode=on")
+   FillPolygon(w, -1.0, -1, -4, 1, -1, -4, 1, 1, -4, -1, 1, -4)
+   WAttrib(w, "normode=auto")
+   Refresh(w)
+   a := part(80, 60, 1)
+   s.params["lean"] := -1               # faces the light
+   Refresh(w)
+   b := part(80, 60, 1)
+   s.params["lean"] := 1                # faces away from it
+   Refresh(w)
+   write("the light follows: ", if b > a + 40 & part(80, 60, 1) < a - 40 then
+      "ok" else "wrong " || a || " " || b || " " || part(80, 60, 1))
+
+   setup()
+   WAttrib(w, "light0=on, ambient black; diffuse white; from 0.0,1.0,0.0")
+   Shadows(w, 1)
+   DrawCube(w, 0, -6, -5, 10)
+   s := Shading(w, "uniform float to = 0;" ||
+                "vec3 shape(vec3 p) { return p + vec3(to, 0, 0); }")
+   DrawCube(w, 0, 0.7, -5, 0.6)
+   Refresh(w)
+   a := part(80, 92, 1)
+   s.params["to"] := 9
+   Refresh(w)
+   write("its shadow: ", if a < 40 & part(80, 92, 1) > 100 then "ok" else
+      "wrong " || a || " " || part(80, 92, 1))
+
+   # both functions; the time, which a setting can hold still
+   setup()
+   WAttrib(w, "light0=on, ambient black; diffuse white; from 0.0,0.0,1.0")
+   s := Shading(w, "vec3 shape(vec3 p) { return p + vec3(0, 0, fract(time)); }" ||
+      "vec4 surface(vec4 c) { return vec4(fract(time), 1, 0, 1); }",
+      , , ["time": 0.5])
+   ball()
+   result("both, time held", create is(80, 60, 128, 255, 0))
+   s.params := &null
+   Refresh(w)
+   a := part(80, 60, 1)
+   every i := 1 to 20 do {
+      delay(30)
+      Refresh(w)
+      if part(80, 60, 1) ~= a then break
+      }
+   write("time goes on: ", if i < 20 then "ok" else "wrong")
+
+   # both functions, and helpers: one is part of the stage that uses it, so
+   # it may use what only that stage has; one named in a macro is in both
+   setup()
+   Shading(w, """
+      float half_of(float x) { return 0.5 * x; }
+      // facing() is how much the surface faces the eye /* front() too */
+      float facing() { return normalize(cross(dFdx(scene), dFdy(scene))).z; }
+      float front() { return facing() > 0.5 ? 1.0 : 0.0; }
+      float lift() { return gl_VertexID >= 0 ? half_of(0.5) : 0.0; }
+      float unused() { return dFdx(1.0); }
+      #define BLUE() blue()
+      float blue() { return 1.0; }
+      vec3 shape(vec3 p) { return p + vec3(0, lift(), 0); }
+      vec4 surface(vec4 c) { return vec4(half_of(1.0), front(), BLUE(), 1); }
+      """)
+   ball()
+   result("helpers of each stage", create is(80, 60, 128, 255, 255) &
+      part(80, 2, 2) > 200 & part(80, 110, 2) = 0)
+
+   # copies of a section, and clones, draw with it; the record still rules
+   setup()
+   sec := WSection(w, "a")
+   s := Shading(w, "uniform vec3 c; vec4 surface(vec4 k) " ||
+                "{ return vec4(c, 1); }", , , ["c": "red"])
+   DrawSphere(w, -1, 0, -4, 0.5)
+   WSection(w)
+   DrawSection(w, 2, 0, 0, sec)
+   c := Clone(w)
+   Shading(c, "flat")
+   Fg(c, "blue")
+   DrawSphere(c, 0, 1, -4, 0.3)
+   DrawSphere(w, 0, -1, -4, 0.3)
+   s.params["c"] := "green"
+   result("copies and clones", create is(50, 60, 0, 255, 0) &
+      is(110, 60, 0, 255, 0) & is(80, 30, 0, 0, 255) & is(80, 90, 0, 255, 0))
+
+   # screen(): the whole frame, in the order of the effects
+   setup()
+   Shading(w, "flat")
+   Fg(w, "red")
+   DrawSphere(w, -1, 0, -4, 0.6)
+   e := Effect(w, """uniform float by = 0;
+      vec4 screen(vec4 color, vec2 at) {
+         return at.y > 0.9 ? vec4(size / size.x * 0.16, amount, 1)
+                           : frame(at - vec2(by, 0));
+      }""", 0.2)
+   Effect(w, "vec4 screen(vec4 c, vec2 at) { return c.gbra; }")
+   result("screen", create is(48, 60, 0, 0, 255) & is(112, 60, 0, 0, 0) &
+      is(80, 3, 31, 51, 41))
+   e.params["by"] := 0.4
+   result("frame()", create is(112, 60, 0, 0, 255) & is(48, 60, 0, 0, 0))
+   t := e.kind
+   e.kind := &null
+   result("turned off", create is(48, 60, 0, 0, 255) & is(112, 60, 0, 0, 0))
+   e.kind := t
+   Effect(w, "blur", 1)
+   result("and a built-in one", create is(112, 60, 0, 0, 255))
+   Effect(w, """const float size = 0.5;
+      vec4 frame(float x) { return vec4(x, x, 0, 1); }
+      vec4 screen(vec4 c, vec2 at) { return frame(size); }""")
+   result("its own names", create is(48, 60, 127, 127, 0))
+   e := Effect(w)
+   e := Effect(w, """uniform vec2 size = vec2(0, 1);
+      vec4 screen(vec4 c, vec2 at) { return vec4(size, 0, 1); }""")
+   result("as a setting", create is(48, 60, 0, 255, 0))
+   Effect(w)
+   result("taken away", create is(48, 60, 255, 0, 0))
+
+   # many shaders, one after another
+   every i := 1 to 100 do {
+      setup()
+      Shading(w, "vec4 surface(vec4 c) { return vec4(" || i ||
+              ".0 / 255.0, 0, 0, 1); }")
+      ball()
+      Refresh(w)
+      if part(80, 60, 1) ~= i then write("shader ", i, " is ", part(80, 60, 1))
+      }
+   collect()
+
+   errors()
+   close(w)
+end
+
+procedure setup()
+   EraseArea(w)
+   WAttrib(w, "light0=on, ambient black; diffuse white; from 0.0,0.0,1.0")
+   Fg(w, "diffuse red; ambient black; specular black")
+end
+
+procedure ball()
+   DrawSphere(w, 0, 0, -3, 1)
+end
+
+procedure part(x, y, i)
+   local l
+   l := []
+   Pixel(w, x, y, 1, 1) ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l[i]
+end
+
+# whether the pixel at x, y has about this color
+procedure is(x, y, r, g, b)
+   local l
+   l := [part(x, y, 1), part(x, y, 2), part(x, y, 3)]
+   if abs(l[1] - r) < 6 & abs(l[2] - g) < 6 & abs(l[3] - b) < 6 then return
+   write("   ", x, ",", y, " is ", l[1], " ", l[2], " ", l[3])
+end
+
+procedure result(what, c)
+   Refresh(w)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+procedure show(t)
+   local k
+   every k := !sort(t) do
+      write("   ", k[1], ": ", if type(k[2]) == "list" then values(k[2]) else
+            image(k[2]))
+end
+
+procedure values(l)
+   local s
+   s := ""
+   every s ||:= !l || " "
+   return s
+end
+
+# the errors, at the call and at the next Refresh(); what the compiler says
+# differs from one driver to another, but not the line it names
+procedure errors()
+   local s, surf
+   surf := "vec4 surface(vec4 c) { return c; }"
+   write("errors:")
+   bad(1, "vec4 surface(vec4 c) {\n   return\n      colr;\n}")
+   bad(1, "//shader\nvec4 surface(vec4 c) {\n   return foo(c);\n}")
+   bad(1, "vec3 shape(vec3 p) {\n   return pp;\n}\n" || surf)
+   bad(1, "\nvec3 surface(vec4 c) { return c.rgb; }")
+   bad(1, "vec4 surface(vec4 c, float x) { return c; }")
+   bad(1, "vec4 surface() { return vec4(1); }")
+   bad(1, "float f() { return 1.0; }")
+   bad(1, "vec4 screen(vec4 c, vec2 at) { return c; }")
+   bad(1, "\n\nuniform vec4 color;" || surf)
+   bad(1, "\nuniform float sun, sun;" || surf)
+   bad(1, surf, 5)
+   bad(1, surf, ["heat": 1])
+   bad(1, "uniform float heat;" || surf, ["haet": 1])
+   bad(1, "uniform mat3 heat;" || surf, ["heat": 1])
+   bad(1, "uniform float heat;" || surf, ["heat": "x"])
+   bad(1, "uniform float heat;" || surf, [1: 1])
+   bad(1, "uniform int heat;" || surf, ["heat": "x"])
+   bad(1, "uniform bool heat;" || surf, ["heat": 2])
+   bad(1, "uniform vec3 heat;" || surf, ["heat": 1])
+   bad(1, "uniform vec3 heat;" || surf, ["heat": [1, 2]])
+   bad(1, "uniform vec3 heat;" || surf, ["heat": [1, 2, "x"]])
+   bad(1, "uniform vec3 heat;" || surf, ["heat": "nocolor"])
+   bad(1, "uniform vec2 heat;" || surf, ["heat": "red"])
+   bad(1, "uniform sampler2D heat;" || surf, ["heat": "red"])
+   bad(1, "uniform sampler2D heat;" || surf, ["heat": 999])
+   bad(1, surf, ["time": "x"])
+   bad(1, "toon", ["bands": 3])
+   bad(1, surf, , "x")
+   bad(1, surf, , , "nocolor")
+   bad(2, surf)
+   bad(2, "bloom", ["x": 1])
+   bad(2, "vec4 screen(vec4 c, vec2 at) {\n   return c * foo;\n}")
+
+   setup()
+   s := Shading(w, "uniform float heat;" || surf)
+   s.params["haet"] := 1
+   bad(3)
+   delete(s.params, "haet")
+   s.params["heat"] := []
+   bad(3)
+   s.params["heat"] := 1
+   s.look := "vec4 surface(vec4 c) { return c\n; } oops"
+   bad(3)
+end
+
+procedure bad(how, src, params, amount, color)
+   local v
+   &error := 1
+   v := case how of {
+      1: Shading(w, src, amount, color, params)
+      2: Effect(w, src, amount, color, params)
+      3: Refresh(w)
+      }
+   if &error = 1 then {
+      &error := 0
+      write("   none: ", image(v))
+      return
+      }
+   writes("   ", &errornumber, " ")
+   if type(&errorvalue) == "string" & &errorvalue == &errortext then
+      &errortext ? {
+         if ="line " then write("line ", tab(many(&digits)),
+               if find("surface() is|color is") then tab(0) else "")
+         else write(tab(0))
+         }
+   else write(if type(&errorvalue) == "list" then "a list" else
+              image(&errorvalue))
+end

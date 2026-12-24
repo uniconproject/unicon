@@ -1,0 +1,21 @@
+#
+# A window on a display that is not there: open() fails with &errortext
+# set, for a 2D and for a 3D window, and leaves later windows alone.
+#
+procedure main()
+   local w, mode, what
+   every mode := "g" | "gl" do {
+      what := if mode == "g" then "2D" else "3D"
+      if mode == "gl" & not (&features == "3D graphics") then
+         write(what, ": no window")
+      else if w := open("nodisplay", mode, "display=:997") then {
+         write(what, ": opened")
+         close(w)
+         }
+      else
+         write(what, ": no window", if *&errortext = 0 then ", no reason" else "")
+      }
+   w := open("nodisplay", "g", "size=100,100") | stop("no window at all")
+   write("then a window of ", WAttrib(w, "width"), " by ", WAttrib(w, "height"))
+   close(w)
+end

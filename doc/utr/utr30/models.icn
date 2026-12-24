@@ -1,0 +1,66 @@
+# One model drawn seven times, each record playing its own animation.
+# The first argument is the model, the robot of uni/3d/models by
+# default.  With a second argument, an image of the window is written
+# there, with each figure posed at a chosen point of its animation;
+# otherwise the figures move until a key is pressed, and the second
+# one changes between two animations every three seconds.
+procedure main(args)
+   local w, file, figs, f, i, k, poses, change
+   file := \args[1] | "../../../uni/3d/models/robot.x"
+   w := open("models", "gl", "size=960,240", "bg=black") |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse #c8c8c8; ambient #484848; position -1,2,2")
+   Eye(w, 0, 6, 46, 0, 3.2, 0)
+   Skybox(w, "deep sky blue")
+   Shadows(w).size := 30
+   Fg(w, "diffuse light gray")
+   DrawPolygon(w, -40, 0, 30, 40, 0, 30, 40, 0, -30, -40, 0, -30)
+
+   # each animation, and where in it (0 to 1) the picture shows it
+   poses := [["Wave", 0.4], ["ThumbsUp", 0.35], ["Dance", 0.25],
+             ["Punch", 0.4], ["Jump", 0.55], ["Idle", 0.5],
+             ["Death", 1.0]]
+   figs := []
+   every i := 1 to *poses do {
+      put(figs, f := DrawModel(w, -18 + (i - 1) * 6, 0, 0, file,
+                               poses[i][1])) |
+         stop("no model ", file)
+      if i = 1 then
+         every write(k := key(f.animations), ": ", f.animations[k], " keys")
+      }
+   figs[2].fade := 0.5                  # blends into a new animation
+   figs[4].speed := 0.5                 # a slow punch
+   figs[7].loop := 0                    # falls once and stays down
+   figs[6].bones["Head"] := [35, 0, 0, 1]       # the idler looks aside
+
+   # a ball in the hand of the first one, and a hat for the dancer
+   Fg(w, "diffuse yellow; ambient yellow")
+   PushMatrix(w)
+   MultMatrix(w, figs[1], "Palm1_R")
+   DrawSphere(w, 0, 0.6, 0, 0.35)
+   PopMatrix(w)
+   Fg(w, "diffuse red; ambient red")
+   PushMatrix(w)
+   MultMatrix(w, figs[3], "Head")
+   DrawCylinder(w, 0, 1.3, 0, 1.2, 0.7, 0)
+   PopMatrix(w)
+
+   if \args[2] then {
+      every i := 1 to *figs do
+         figs[i].frame := poses[i][2] * figs[i].animations[poses[i][1]]
+      Refresh(w)
+      WriteImage(w, args[2])
+      }
+   else {
+      change := &now + 3
+      until *Pending(w) > 0 do {
+         if &now >= change then {
+            figs[2].animation := if figs[2].animation == "ThumbsUp"
+                                 then "Yes" else "ThumbsUp"
+            change +:= 3
+            }
+         Refresh(w)
+         delay(20)
+         }
+      }
+end

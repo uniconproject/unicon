@@ -1116,3 +1116,25 @@ struct b_realarray *alcrealarray(uword n)
 
 int c_traverse(struct b_list *hp, struct descrip * res, int position)
 {return 0;}
+
+/* what only 3D windows call; wicont has none */
+void set_errortext_detail(int i, char *detail)
+{ }
+
+int cplist2realarray(dptr dp, dptr dp2, word i, word j, word how)
+{return RunError;}
+
+int arr_get(union block *ap, word i, dptr res)
+{return 101;}
+
+union block *hmake(int tcode, word nslots, word nelem)
+{return NULL;}
+
+int c_inserttable(union block **pbp, int n, dptr x)
+{return -1;}
+
+union block *hgfirst(union block *bp, struct hgstate *state)
+{return NULL;}
+
+union block *hgnext(union block *bp, struct hgstate *state, union block *ep)
+{return NULL;}

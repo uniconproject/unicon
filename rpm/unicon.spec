@@ -27,12 +27,12 @@ Source0: %{tarball}
 %if %{with_graphics}
 %if 0%{?suse_version}
 BuildRequires: libjpeg8-devel, libpng16-devel, libX11-devel
-BuildRequires: Mesa-libGL-devel, glu-devel
-BuildRequires: libXft-devel, libXpm-devel, freetype2-devel
+BuildRequires: Mesa-libGL-devel
+BuildRequires: libXft-devel, libXpm-devel, freetype2-devel, harfbuzz-devel
 %else
 BuildRequires: libjpeg-turbo-devel, libpng-devel, libX11-devel
-BuildRequires: mesa-libGL-devel, mesa-libGLU-devel
-BuildRequires: libXft-devel, libXpm-devel, freetype-devel
+BuildRequires: mesa-libGL-devel
+BuildRequires: libXft-devel, libXpm-devel, freetype-devel, harfbuzz-devel
 %endif
 %endif
 %if 0%{?suse_version}
@@ -115,13 +115,13 @@ Summary: Unicon virtual machine
 %if 0%{?suse_version}
 Requires: libopenssl3, unixODBC
 Requires: libjpeg8, libpng16-16, libX11-6
-Requires: Mesa-libGL1, libGLU1
-Requires: libXft2, libXpm4, libfreetype6
+Requires: Mesa-libGL1
+Requires: libXft2, libXpm4, libfreetype6, libharfbuzz0
 %else
 Requires: openssl, unixODBC
 Requires: libjpeg-turbo, libpng, libX11
-Requires: mesa-libGL, mesa-libGLU
-Requires: libXft, libXpm, freetype
+Requires: mesa-libGL
+Requires: libXft, libXpm, freetype, harfbuzz
 %endif
 Provides: unicon-vm
 Conflicts: unicon-runtime-nographics

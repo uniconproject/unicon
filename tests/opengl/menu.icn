@@ -1,0 +1,296 @@
+#
+# menu.icn - the menus of package gui3d: what the keys and the mouse do to
+# their rows, where they open, what shows, and how they hide.
+#
+import gui3d
+
+global w
+
+procedure main()
+   local m, i, t, a
+
+   w := open("menu", "gl", "size=400,300", "bg=#808080", "buffer=on") |
+      stop("no 3D window: ", &errortext)
+   &window := w
+
+   m := Menu(w)
+   m.heading("Show")
+   m.toggle("Clouds", "c", 1)
+   m.toggle("Names", "f2")
+   m.choice("Detail", "D", ["low", "medium", "high"], "medium")
+   m.choice("Speed", , [1, 2.5, 10])
+   m.note("why", "a note")
+   m.heading("Go")
+   m.action("Home", "home")
+   m.action("Quit", "q")
+
+   write("values: ", image(m.value("Clouds")), " ", image(m.value("Names")),
+         " ", image(m.value("Detail")), " ", image(m.value("Speed")), " ",
+         image(m.value("why")))
+   check("no such row", create m.value("nothing") | m.set("nothing", 1) |
+      m.set("Detail", "huge"), "fails")
+   m.set("Names", 1)
+   m.set("Speed", 10)
+   m.set("why", "")
+   write("set: ", image(m.value("Names")), " ", image(m.value("Speed")))
+
+   # keys while it is hidden: those of the rows only
+   every keys(m, "c" | "C" | "d" | "d" | 65471 | "q" | "x" | "\r" | "\e")
+   write("Clouds ", image(m.value("Clouds")), ", Detail ", m.value("Detail"),
+         ", Names ", image(m.value("Names")))
+   check("hidden", create dark(20, 150), "fails")
+
+   # open: the arrows go over the rows that can be used, and around
+   m.show()
+   check("shown", create dark(m.menu_x + m.menu_width - 3, 150) &
+      not dark(m.menu_x + m.menu_width + 3, 150))
+   write("marked: ", m.menu_rows[m.menu_at].title)
+   every keys(m, 65364 | 65364 | 65363 | 65361 | 65361 | 65362 | "x")
+   write("marked: ", m.menu_rows[m.menu_at].title)
+   every keys(m, 65362 | 65362)
+   write("marked: ", m.menu_rows[m.menu_at].title)
+   keys(m, 65363)
+   keys(m, "\r")
+   check("hidden by an action", create dark(20, 150) | \m.shown, "fails")
+
+   # the mouse: a click, on either half of a choice, on what does nothing,
+   # moved away before the release, the wheel, and one outside
+   m.show()
+   click(m, 2, m.menu_width / 2)
+   click(m, 4, m.menu_value_x + 2)
+   click(m, 4, m.menu_key_x)
+   write("Detail ", m.value("Detail"))
+   click(m, 1, 20)
+   click(m, 6, 20)
+   mouse(m, &lpress, 20, row(m, 9))
+   mouse(m, &ldrag, 20, row(m, 7))
+   mouse(m, &lrelease, 20, row(m, 7))
+   mouse(m, -14, 20, row(m, 4))
+   mouse(m, -13, 20, row(m, 2))
+   mouse(m, &rrelease, 20, row(m, 2))
+   mouse(m, &lpress, m.menu_width + 20, 100)
+   check("closed by a click outside", create \m.shown, "fails")
+
+   # at a point, and kept inside the window
+   m.show(100, 20)
+   write("at a point: ", m.menu_x, ",", m.menu_y)
+   m.show(390, 290)
+   check("near the corner", create m.menu_x = 390 - m.menu_width &
+      m.menu_y = 290 - m.menu_height)
+   m.show(150, 150)
+   check("inside", create m.menu_x >= 0 & m.menu_y >= 0 & m.menu_x + m.menu_width <= 400 &
+      m.menu_y + m.menu_height <= 300)
+   m.hide()
+
+   # another side, a row more, and a display list that begins again
+   m.side := "right"
+   m.show()
+   check("right", create m.menu_x = 400 - m.menu_width & dark(m.menu_x + 3, 150))
+   i := m.menu_height
+   m.toggle("Snow")
+   check("a row more", create m.menu_height > i)
+   EraseArea(w)
+   check("erased", create dark(m.menu_x + 3, 150), "fails")
+   m.draw()
+   check("drawn again", create dark(m.menu_x + 3, 150))
+   m.hide()
+   check("gone", create dark(m.menu_x + 3, 150), "fails")
+
+   # one menu for many things: its rows change, and some cannot be chosen
+   m := Menu(w)
+   Fg(w, "red")
+   i := 0
+   every 1 to 20 do {
+      m.clear()
+      m.heading("Kettle")
+      m.note("words", "It hangs over the fire, and somebody would like " ||
+         "some tea, if there are leaves by the lake")
+      m.action("Fill it")
+      m.action("Drink")
+      m.toggle("Lid", "l", 1)
+      m.toggle("Fire", "f")
+      m.show(20, 20)
+      if i = 0 then i := *WindowContents(w)
+      }
+   check("no more on the display list", create *WindowContents(w) = i)
+   check("a long note", create *m.menu_lines > *m.menu_rows)
+   check("in its own colors", create red(m), "fails")
+   m.disable("Drink", "it is empty")
+   m.disable("Lid")
+   check("no such row", create m.disable("Tea") | m.enable("Tea"), "fails")
+   write("marked: ", m.menu_rows[m.menu_at].title)
+   every keys(m, 65364 | "l" | 65362)
+   write("marked: ", m.menu_rows[m.menu_at].title)
+   i := m.menu_line_of(4)
+   click(m, i, 40)
+   m.disable("Fill it", "it is full")
+   write("marked: ", m.menu_rows[m.menu_at].title)
+   m.enable("Lid")
+   keys(m, "l")
+   write("Lid ", image(m.value("Lid")))
+   # the digits choose rows, but not while it is closed
+   keys(m, "4")
+   m.numbered := 1
+   m.show(20, 20)
+   every keys(m, "4" | "3" | "2" | "7")
+   m.enable("Drink")
+   keys(m, "2")
+   keys(m, "2")
+   keys(m, "l")
+   m.clear()
+   m.show()
+   check("cleared", create m.value("Lid"), "fails")
+   m.hide()
+
+   # a choice whose values the program has, and which way it was stepped
+   m := Menu(w)
+   m.choice("Speed", "s")
+   m.choice("Turn", "t", [0, 90], 0)
+   m.show()
+   write("without a list: ", image(m.value("Speed")))
+   a := 5
+   i := m.menu_width
+   every t := "s" | 65363 | 65361 | 65361 | 65361 do
+      if m.event(t) == "Speed" then m.set("Speed", a +:= m.way)
+   click(m, 1, m.menu_value_x + 2)
+   m.set("Speed", a +:= m.way)
+   write("Speed ", m.value("Speed"), ", way ", m.way)
+   m.set("Speed", "as fast as it goes")
+   check("wider", create m.menu_width > i)
+   i := m.menu_width
+   m.set("Speed", 1)
+   check("as wide", create m.menu_width = i)
+   every keys(m, "t")
+   write("way ", m.way)
+   m.hide()
+
+   # room to leave free, and rows farther apart
+   m := Menu(w)
+   every i := 1 to 5 do m.action("Row " || i)
+   m.above := 100
+   m.below := 40
+   m.show()
+   write("between: ", if m.menu_y - 100 = (260 - m.menu_y - m.menu_height | 261 - m.menu_y - m.menu_height)
+         then "in the middle" else m.menu_y || " " || m.menu_height)
+   check("fits", create m.fits())
+   i := m.menu_row_height
+   m.apart := i + 3
+   m.show()
+   write("apart: ", m.menu_row_height - i, ", ", m.menu_height = 6 * m.menu_row_height)
+   m.apart := 100
+   m.show()
+   write("as far as there is room: ", m.menu_row_height, " ", m.menu_height)
+   check("fits", create m.fits())
+   every i := 6 to 40 do m.action("Row " || i)
+   check("too many", create m.fits(), "fails")
+   check("inside", create m.menu_y >= 100 & m.menu_y + m.menu_height <= 260)
+   m.show(10, 10)
+   check("at a point", create m.menu_y + m.menu_height > 260)
+   m.hide()
+
+   # more rows than the window has room for
+   m := Menu(w)
+   every i := 1 to 60 do m.action("Row " || i)
+   m.show()
+   check("as many as fit", create m.menu_height <= 300 & 5 < m.menu_fit < 60)
+   mouse(m, -14, 20, row(m, 2))
+   write("the wheel: from row ", m.menu_top)
+   mouse(m, &lpress, 20, row(m, 5))
+   mouse(m, &ldrag, 20, row(m, 5) - 3 * m.menu_row_height)
+   mouse(m, &lrelease, 20, row(m, 5) - 3 * m.menu_row_height)
+   write("dragged: from row ", m.menu_top)
+   every 1 to 100 do mouse(m, -14, 20, row(m, 2), 1)
+   check("the last row", create m.menu_top + m.menu_fit - 1 = 60)
+   click(m, 1, 20, 1)
+   check("a click on it", create m.menu_rows[m.menu_at].title == "Row " || m.menu_top)
+   m.show()
+   m.event(65362)
+   check("up from the first", create m.menu_at = 60 & m.menu_top + m.menu_fit - 1 = 60)
+   m.hide()
+
+   # sliding, and hiding by itself
+   m := Menu(w)
+   m.away := 0.3
+   m.toggle("Clouds")
+   m.update()
+   m.show()
+   check("not yet", create m.menu_slide = 0 & not dark(3, 150))
+   a := 0
+   every i := 1 to 100 do {
+      delay(20)
+      m.update()
+      if 0 < m.menu_slide < 1 then a := 1
+      if m.menu_slide = 1 then break
+      }
+   check("slid in", create m.menu_slide = 1 & a = 1 & dark(3, 150))
+   every i := 1 to 200 do {
+      delay(20)
+      m.update()
+      if /m.shown & m.menu_slide = 0 then break
+      }
+   check("hid by itself", create /m.shown & m.menu_slide = 0 & not dark(3, 150))
+
+   # without the glass; the size of the text
+   m := Menu(w)
+   m.glass := &null
+   m.toggle("Clouds")
+   m.show()
+   i := m.menu_height
+   check("plain", create dark(3, 150))
+   m.hide()
+   m.size := 26
+   m.show()
+   check("larger", create m.menu_height > 1.5 * i)
+   m.hide()
+   m := Menu(w)
+   m.show()
+   check("without rows", create m.event("\e") == "" & /m.shown)
+   close(w)
+end
+
+procedure keys(m, k)
+   write("key ", image(k), ": ", image(m.event(k)) | "not for the menu")
+end
+
+procedure mouse(m, e, x, y, quiet)
+   local s
+   &x := x
+   &y := y
+   s := image(m.event(e)) | "not for the menu"
+   if /quiet then write("mouse ", e, ": ", s)
+end
+
+# a click in row i of those that show
+procedure click(m, i, x, quiet)
+   mouse(m, &lpress, x, row(m, i), quiet)
+   mouse(m, &lrelease, x, row(m, i), quiet)
+end
+
+procedure row(m, i)
+   return m.menu_y + i * m.menu_row_height
+end
+
+# whether the pixel at x, y is darker than the gray of the window
+procedure dark(x, y)
+   Refresh(w)
+   return Pixel(w, x, y, 1, 1) ? (integer(tab(many(&digits))) < 100 * 257)
+end
+
+# whether a pixel of the menu is red
+procedure red(m)
+   local r, g
+   Refresh(w)
+   every Pixel(w, m.menu_x, m.menu_y, m.menu_width, m.menu_height) ? {
+      r := tab(many(&digits))
+      move(1)
+      g := tab(many(&digits))
+      if r > 2 * g + 2000 then return
+      }
+end
+
+# whether c has a result, or with fails, whether it has none
+procedure check(what, c, fails)
+   local x
+   x := if @c then 1 else &null
+   return write(what, ": ", if \x then (if /fails then "ok" else "wrong") else if /fails then "wrong" else "ok")
+end

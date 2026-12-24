@@ -399,6 +399,10 @@ void err_msg(int n, dptr v)
       k_errornumber = t_errornumber;
       k_errorvalue = t_errorvalue;
       have_errval = t_have_val;
+      if (t_errornumber < 0 && have_errval && Qual(k_errorvalue)) {
+         k_errornumber = -t_errornumber;
+         valtext = 1;
+         }
       }
    else {
       k_errornumber = n;

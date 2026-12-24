@@ -1,0 +1,171 @@
+#
+# Built-in looks (Shading) and fog (Fog), checked by the pixels on a row
+# through a lit sphere.  Changing a field of the record that Shading()
+# or Fog() returns changes the next redraw, and a field that is not
+# valid is a run-time error then.
+#
+procedure main()
+   local w, canvas, base, row, s, f
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("looks", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   base := sphere(w)
+
+   EraseArea(w)
+   s := Shading(w, "flat")
+   row := sphere(w)
+   result("flat", create *lit(row) = 1)
+
+   EraseArea(w)
+   s := Shading(w, "toon", 3)
+   row := sphere(w)
+   result("toon", create 2 <= *lit(row) <= 6)
+
+   EraseArea(w)
+   s := Shading(w, "rim", 2, "blue")
+   row := sphere(w)
+   result("rim", create rim(row, base))
+
+   # the record drives the redraw
+   s.amount := 0
+   Refresh(w)
+   result("rim amount 0", create same(readrow(w), base))
+   s.look := "flat"
+   Refresh(w)
+   result("look field", create *lit(readrow(w)) = 1)
+
+   # fog blends the sphere toward the fog color; far away fog does not
+   EraseArea(w)
+   f := Fog(w, "blue", 1, 4)
+   row := sphere(w)
+   result("fog", create bluer(row, base))
+   f.near := 999
+   f.far := 1000
+   Refresh(w)
+   result("fog moved away", create same(readrow(w), base))
+   EraseArea(w)
+   Fog(w, "blue", 1, 4)
+   Fog(w)
+   result("fog off", create same(sphere(w), base))
+
+   # every walk of the list starts with no fog, also with shadows, whose
+   # maps are made by a walk of the list before the frame's
+   EraseArea(w)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, -3, 1)
+   Fog(w, "blue", 1, 4)
+   Shadows(w)
+   result("fog after shadows", create not bluer(readrow(w), base))
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   s := Shading(w, "toon")
+   f := Fog(w, "gray")
+   every bad(w, s, "look", [] | "glossy")
+   every bad(w, s, "amount", "x" | 1)
+   every bad(w, s, "color", [] | "nocolor")
+   every bad(w, f, "color", "nocolor")
+   every bad(w, f, "near", "x")
+   every bad(w, f, "far", 0)
+   EraseArea(w)
+
+   s := Shading(w, "toon")
+   f := Fog(w, "gray")
+   write("defaults: ", image(s.amount), " ", image(s.color), " ",
+         image(f.near), " ", image(f.far))
+end
+
+#
+# Draw a red sphere after whatever was put on the display list and return
+# the row of pixels through its middle.
+#
+procedure sphere(w)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, -3, 1)
+   return readrow(w)
+end
+
+procedure readrow(w)
+   local l
+   Refresh(w)
+   l := []
+   every put(l, rgb(Pixel(w, 0, 60, 160, 1)))
+   return l
+end
+
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+# the colors of the pixels that are not background
+procedure lit(row)
+   local t, p
+   t := set()
+   every p := !row do
+      if p[1] + p[2] + p[3] > 30 then insert(t, p[1] || "," || p[2] || "," ||
+                                                p[3])
+   return t
+end
+
+procedure same(a, b)
+   local i, j
+   every i := 1 to *a do
+      every j := 1 to 3 do
+         if abs(a[i][j] - b[i][j]) > 8 then fail
+   return
+end
+
+# blue at the sphere's edge, its middle about as before
+procedure rim(row, base)
+   local edge, mid
+   edge := 0
+   every edge <:= (!row)[3]
+   mid := row[80]
+   if edge > 100 & abs(mid[1] - base[80][1]) < 40 then return
+end
+
+# the middle of the sphere is bluer and less red than without fog
+procedure bluer(row, base)
+   if row[80][3] > base[80][3] + 15 & row[80][1] < base[80][1] - 50 then
+      return
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

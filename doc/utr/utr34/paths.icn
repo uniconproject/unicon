@@ -1,0 +1,41 @@
+# paths.icn - Obstacles seen from above.  Balls cross a field of rocks from
+# left to right, and slide() leads each around what is in its way.
+#
+#    paths [out.png]     also write the picture into a file
+#
+import game
+
+procedure main(argv)
+   local w, rocks, r, x, z, p, i
+   w := open("Paths", "g", "size=640,300", "bg=#e4dcc4", "gamma=1.0") |
+      stop("no window")
+   &random := 11
+   rocks := Obstacles(60)
+   every i := 1 to 22 do {
+      x := 70 + 500 * ?0
+      z := 20 + 260 * ?0
+      r := 12 + 22 * ?0
+      if not rocks.near(x, z, r + 26) then rocks.add(x, z, r, "rock " || i)
+      }
+   Fg(w, "#8a8478")
+   every r := rocks.near(320, 150, 1000) do
+      FillCircle(w, r.x, r.z, r.r)
+
+   # balls with a radius of 8, two units at a time
+   every i := 0 to 8 do {
+      Fg(w, ["#b03a2e", "#1f618d", "#1e8449"][i % 3 + 1])
+      x := 0
+      z := 22 + i * 32
+      while x < 640 do {
+         p := rocks.slide(x + 2, z, 8)
+         if abs(p[1] - x) + abs(p[2] - z) < 0.05 then break
+         DrawLine(w, x, z, p[1], p[2])
+         x := p[1]
+         z := p[2]
+         }
+      FillCircle(w, x, z, 8)
+      }
+   if *argv > 0 then
+      WriteImage(w, argv[1]) | stop("cannot write ", argv[1])
+   else Event(w)
+end

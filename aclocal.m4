@@ -263,6 +263,98 @@ fi
 ])
 
 
+dnl CHECK_HARFBUZZ: the library that joins and places the letters of 3D
+dnl text, where FreeType draws it.  A static link on MS Windows has it
+dnl already, for FreeType.
+AC_DEFUN([CHECK_HARFBUZZ],
+[
+do_arg_with([harfbuzz])
+if test "x$with_harfbuzz" != "xno" -a "x$cv_libfreetype" = "xyes"; then
+  hb_save_CPPFLAGS=$CPPFLAGS
+  hb_save_LIBS=$LIBS
+  brew_home([harfbuzz], [include/harfbuzz/hb.h])
+  if test "x$harfbuzz_HOME" != "x" ; then
+    hb_cflags="-I$harfbuzz_HOME/include/harfbuzz"
+    hb_libs="-L$harfbuzz_HOME/lib -lharfbuzz"
+  elif test -n "$PKG_CONFIG" && $PKG_CONFIG --exists harfbuzz ; then
+    hb_cflags=`$PKG_CONFIG --cflags harfbuzz`
+    hb_libs=`$PKG_CONFIG --libs harfbuzz`
+  else
+    hb_cflags="-I/usr/include/harfbuzz -I/usr/local/include/harfbuzz"
+    hb_libs="-lharfbuzz"
+  fi
+  if test "ms$unicon_os" = "mswindows" ; then
+    if test "x$graphics_libs" = "xshared" ; then
+      hb_libs="-l:libharfbuzz.dll.a"
+    else
+      case " $LIBS " in
+      *" -lharfbuzz "*) hb_libs="" ;;
+      esac
+    fi
+  fi
+  CPPFLAGS="$CPPFLAGS $hb_cflags"
+  LIBS="$hb_libs $LIBS"
+  AC_MSG_CHECKING([for HarfBuzz])
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <hb.h>]],
+    [[return hb_blob_create_from_file("") == 0;]])],
+    [cv_libharfbuzz=yes
+     AC_MSG_RESULT([yes])
+     AC_DEFINE([HAVE_LIBHARFBUZZ], [1], [Define to 1 if you have lib harfbuzz])],
+    [AC_MSG_RESULT([no])
+     CPPFLAGS=$hb_save_CPPFLAGS
+     LIBS=$hb_save_LIBS])
+fi
+])
+
+dnl STATIC_FREETYPE: set ft_static_cflags and ft_static_libs to what a
+dnl static link with FreeType needs, from pkg-config where it knows
+dnl freetype2.
+AC_DEFUN([STATIC_FREETYPE],
+[
+ft_static_cflags=$FREETYPE_CFLAGS
+ft_static_libs=-lfreetype
+if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists freetype2 ; then
+  ft_static_cflags=`$PKG_CONFIG --static --cflags freetype2`
+  ft_static_libs=`$PKG_CONFIG --static --libs freetype2`
+fi
+# libfreetype.a calls these from objects a one-symbol probe never
+# loads. Name any that pkg-config left out. Pull every FreeType
+# object into the link so configure fails here, not at iconx.
+for ft_extra in -lharfbuzz -lgraphite2 -lusp10 -lrpcrt4 -lbrotlidec -lbrotlicommon -lbz2 -lpng -lz
+do
+  case " $ft_static_libs " in
+  *" $ft_extra "*) ;;
+  *) ft_static_libs="$ft_static_libs $ft_extra" ;;
+  esac
+done
+ft_static_libs=`echo " $ft_static_libs " | sed \
+  -e 's/ -lfreetype / -Wl,--whole-archive -lfreetype -Wl,--no-whole-archive /' \
+  -e 's/^ *//' -e 's/ *$//'`
+])
+
+dnl LINK_FREETYPE_WINDOWS: replace the -lfreetype that CHECK_FREETYPE
+dnl added with all that a static link needs, or, with
+dnl --with-graphics-libs=shared, with the import library of the DLL.
+AC_DEFUN([LINK_FREETYPE_WINDOWS],
+[
+ft_libs=`echo " $LIBS " | sed -e 's/ -lfreetype / /g' -e 's/^ *//' -e 's/ *$//'`
+if test "x$graphics_libs" = "xshared" ; then
+  LIBS="-l:libfreetype.dll.a $ft_libs"
+else
+  STATIC_FREETYPE()
+  # Graphite, reached through FreeType's HarfBuzz, is C++.
+  LIBS="$ft_static_libs $ft_libs -lstdc++"
+fi
+AC_MSG_CHECKING([that all of FreeType links])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#include <ft2build.h>
+#include FT_FREETYPE_H
+]], [[return FT_Open_Face(0, 0, 0, 0);]])],
+  [AC_MSG_RESULT([yes])],
+  [AC_MSG_RESULT([no])
+   AC_MSG_ERROR([FreeType does not link; pass --with-graphics-libs=shared to use its DLL, or --without-freetype])])
+])
+
 dnl CHECK_CXX_RUNTIME: set CXX_RUNTIME_LIBS to the libraries that code
 dnl built by $CXX needs when the C compiler does the final link.  Ask the
 dnl C++ compiler which standard library it uses: libc++ (clang on macOS
@@ -294,20 +386,6 @@ if test "x$CXX_RUNTIME_LIBS" = "x" ; then
       esac
    else
       CXX_RUNTIME_LIBS="-lstdc++"
-   fi
-fi
-])
-
-AC_DEFUN([CHECK_FTGL],
-[
-do_arg_with([ftgl])
-if test "x$with_ftgl" != "xno"; then
-   do_lib_check([ftgl], [${ftgl_HOME}], [FTGL/FTGLExtrdFont.h], [_ZN6FTFaceD2Ev], [HAVE_LIBFTGL], [C++])
-   if test "x$cv_libftgl" = "xyes" ; then
-      # iconx is linked by the C compiler, so name the C++ runtime that
-      # drawstring3d and FTGL need.
-      CHECK_CXX_RUNTIME()
-      LIBS="$LIBS $CXX_RUNTIME_LIBS"
    fi
 fi
 ])
@@ -561,9 +639,8 @@ if test "x$with_opengl" != "xno"; then
   
   AC_LANG_PUSH([C])
 
-  AC_CHECK_HEADERS([GL/gl.h GL/glu.h], [], [cv_opengl_h=no])
-  AC_CHECK_LIB(GL, glAccum, [cv_libGL=yes], [cv_libGL=no])
-  AC_CHECK_LIB(GLU, gluBeginCurve, [cv_libGLU=yes], [cv_libGLU=no], [-lGL])
+  AC_CHECK_HEADERS([GL/gl.h], [], [cv_opengl_h=no])
+  AC_CHECK_LIB(GL, glClear, [cv_libGL=yes], [cv_libGL=no])
 
   if test "x$cv_libX11" = "xyes" ; then
      AC_CHECK_HEADER(GL/glx.h, [cv_glx_h=yes], [cv_glx_h=no])
@@ -571,7 +648,7 @@ if test "x$with_opengl" != "xno"; then
     cv_glx_h="yes"
   fi
 
-  if test "x$cv_libGL" = "xyes" -a "x$cv_libGLU" = "xyes" -a "x$cv_opengl_h" != "xno" -a "x$cv_glx_h" = "xyes" ; then
+  if test "x$cv_libGL" = "xyes" -a "x$cv_opengl_h" != "xno" -a "x$cv_glx_h" = "xyes" ; then
 
        if test  "x$opengl_HOME" != "x" ; then
 	        GL_CFLAGS=" -I${opengl_HOME}/include"
@@ -581,8 +658,7 @@ if test "x$with_opengl" != "xno"; then
 	        GL_LDFLAGS=
        fi
   		AC_CHECK_LIB(m, cos)
-  		AC_CHECK_LIB(GL, glAccum)
-  		AC_CHECK_LIB(GLU, gluBeginCurve)
+  		AC_CHECK_LIB(GL, glClear)
 		cv_opengl=yes
   else
 	        GL_CFLAGS=
@@ -810,7 +886,8 @@ if test "x$with_Xft" != "xno"; then
   # Xft fontconfig patterns (FcPattern*) need libfontconfig at link time.
   #
   if test "x$cv_libXft" = "xyes"; then
-    AC_SEARCH_LIBS([FcPatternCreate], [fontconfig], [],
+    AC_SEARCH_LIBS([FcPatternCreate], [fontconfig],
+      [AC_DEFINE([HAVE_LIBFONTCONFIG], [1], [Define to 1 if you have lib fontconfig])],
       [AC_MSG_WARN([libfontconfig not found; Xft may fail to link])])
   fi
 fi

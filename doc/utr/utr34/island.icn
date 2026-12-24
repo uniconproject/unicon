@@ -1,0 +1,82 @@
+# island.icn - an island in the sea, with sand, grass, rock and snow.
+# Dragging the mouse looks around, the up and down keys go closer and
+# farther, and q ends it.
+#
+#    island [out.png]    draw one frame into a file, or run
+#
+import graphics3d, game
+
+class Tour : GameLoop(cam, middle)
+
+   method update(dt)
+      if keys.down("up") then cam.zoom(1 - 0.5 * dt)
+      if keys.down("down") then cam.zoom(1 + 0.5 * dt)
+      cam.orbit(4 * dt, 0)
+      cam.follow(middle, dt)
+   end
+
+   method event(e)
+      if e === "q" then quit()
+   end
+
+   method drag(dx, dy, e)
+      cam.orbit(-dx * 0.3, dy * 0.3)
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   middle := BasicObject3D("middle")
+   cam := Camera()
+   cam.distance := 95
+   cam.orbit(35, 4)
+end
+
+procedure main(argv)
+   local land, game
+   &window := open("Island", "gl", "size=640,360", "fovangle=45", "gamma=1.0",
+                   "resize=on") | stop("no 3D window: ", &errortext)
+   WAttrib("light0=on, ambient #5c6470; diffuse #f4ead0; from 0.9,0.7,-0.2")
+   Skybox("#3f78b8", "#cfe0ec", "#2c5a78")
+   Fog("#cfe0ec", 200, 1500)
+   Shadows(0.5, 600)
+
+   land := Terrain("island")
+   land.rows := land.cols := 193
+   land.length := land.width := 100.0
+   land.set_locationxyz(-50.0, 0.0, -50.0)      # the middle at 0, 0
+   land.shape(island)
+   land.paint(tone)
+   land.smooth()
+   land.render()
+
+   Fg("#2f7f9f")                                # the bottom of the sea
+   DrawPolygon(-2000, -6.1, 2000, 2000, -6.1, 2000, 2000, -6.1, -2000,
+               -2000, -6.1, -2000)
+   Fg("#2f7f9fc0")                              # and see-through water
+   DrawPolygon(-2000, 0, 2000, 2000, 0, 2000, 2000, 0, -2000, -2000, 0, -2000)
+
+   game := Tour()
+   if *argv > 0 then {
+      game.update(0.0)
+      Refresh()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end
+
+# hills that sink into the sea away from the middle
+procedure island(x, z)
+   local d
+   d := sqrt((x - 50) ^ 2 + (z - 50) ^ 2) / 50
+   if d > 1 then d := 1
+   return 42 * noise(x / 24.0 + 3, z / 24.0, 5) * (1 - d * d) - 6
+end
+
+procedure tone(x, y, z, slope)
+   return if y < -4 then "#2f7f9f"                      # deep water
+          else if y < 0.8 then                          # sand
+             mixcolor("#2f7f9f", "#d9c68f", (y + 4) / 4.8)
+          else if slope > 0.3 then "#7d7468"            # rock
+          else if y > 15 then "#eef2f6"                 # snow
+          else mixcolor("#5f8f3a", "#3c5f33", y / 15.0) # grass
+end

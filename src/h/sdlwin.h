@@ -85,6 +85,7 @@
 #define PointerMotionMask    (1L<<0)
 #define KeyReleaseMask       (1L<<1)
 #define WindowClosureMask    (1L<<2)
+#define WindowFocusMask      (1L<<3)
 
 #define ControlMask          (1L << 16L)
 #define Mod1Mask             (2L << 16L)
@@ -143,6 +144,11 @@ struct sdlcolor {
    unsigned int pixel;
    unsigned short r, g, b, used;
    };
+
+#define STDLOCALS_RENDER(w) \
+   wsp ws = (w)->window; \
+   struct ucanvas *stdpix = sdl_pix(ws); \
+   struct ucgc *stdgc = sdl_gc(w);
 
 #define STDLOCALS(w) \
    wcp wc = (w)->context; \

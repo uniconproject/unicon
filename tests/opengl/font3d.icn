@@ -1,0 +1,212 @@
+#
+# 3D text in each style a font can name, and UTF-8 strings, checked by
+# their pixels.
+#
+
+procedure main()
+   local w, v, canvas, style, n, k, file
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("font3d", "gl", "size=320,240", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   # An H four units high, 20 units away, is 64 pixels high.  The shapes
+   # are filled where the H is and nowhere else; an outline is hollow.
+   every style := "polygon" | "texture" | "extrude" | "outline" do {
+      erase(w)
+      Font(w, "sans,4," || style)
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      n := lit(w, 136, 94, 60, 54)
+      if style == "outline" then {
+         expect(style, n, 60, 500)
+         expect(style || " stem", lit(w, 144, 110, 2, 20), 0, 0)
+         }
+      else {
+         expect(style, n, 450, 800)
+         expect(style || " stem", lit(w, 144, 110, 2, 20), 40, 40)
+         }
+      expect(style || " counter", lit(w, 152, 100, 14, 12), 0, 0)
+      expect(style || " below", lit(w, 136, 148, 60, 20), 0, 0)
+      }
+
+   # bitmap and pixmap text is as many pixels high as the font's size
+   # and faces the screen, however the scene is turned
+   every style := "pixmap" | "bitmap" do {
+      erase(w)
+      Font(w, "sans,64," || style)
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      n := lit(w, 136, 94, 60, 54)
+      expect(style, n, 450, 800)
+      expect(style || " counter", lit(w, 152, 100, 14, 12), 0, 0)
+      erase(w)
+      PushMatrix(w)
+      Translate(w, -1.5, -1.5, -20.0)
+      Rotate(w, 90, 0, 0, 1)
+      Rotate(w, 60, 0, 1, 0)
+      DrawString(w, 0, 0, 0, "H")
+      PopMatrix(w)
+      expect(style || " turned", lit(w, 136, 94, 60, 54), n, n)
+      }
+
+   # UTF-8: four characters of two bytes each take the room of four,
+   # and bytes that are not UTF-8 are Latin-1 characters
+   erase(w)
+   Font(w, "sans,2,polygon")
+   DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9")
+   n := lit(w, 16, 80, 90, 50)
+   expect("utf-8", n, 400, 1200)
+   expect("utf-8 width", lit(w, 106, 80, 200, 50), 0, 0)
+   erase(w)
+   DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xe9\xe9\xe9\xe9")
+   expect("latin-1", lit(w, 16, 80, 90, 50), n, n)
+
+   # a character beyond Latin-1: an em dash is a bar and nothing else
+   erase(w)
+   Font(w, "sans,4,polygon")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "\xe2\x80\x94")
+   expect("em dash", lit(w, 136, 120, 70, 20), 150, 600)
+   expect("em dash only", lit(w, 136, 80, 70, 38), 0, 0)
+
+   # strokes that cross each other are filled where either of them is, and
+   # an outline goes around both
+   file := "font3d-" || &time || ".ttf"
+   crossed(file)
+   every style := "polygon" | "extrude" | "outline" do {
+      erase(w)
+      Font(w, "./" || file || ",4," || style) |
+         write(style, ": no font of the program's own")
+      DrawString(w, -2.0 / 64, -2.0 / 64, -20.0 / 64, "V")
+      if style == "outline" then {
+         expect("crossed " || style, lit(w, 120, 80, 80, 80), 200, 500)
+         expect("crossed " || style || " middle", lit(w, 158, 142, 4, 3), 0, 0)
+         }
+      else {
+         expect("crossed " || style, lit(w, 120, 80, 80, 80), 1400, 1700)
+         expect("crossed " || style || " left", lit(w, 134, 100, 4, 4), 16, 16)
+         expect("crossed " || style || " right", lit(w, 182, 100, 4, 4), 16, 16)
+         expect("crossed " || style || " middle", lit(w, 158, 142, 4, 3),
+                12, 12)
+         }
+      }
+   remove(file)
+
+   # glyph images are kept for a few sizes: a size drawn again after many
+   # others is drawn as before
+   erase(w)
+   Font(w, "sans,20,pixmap")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+   n := lit(w, 136, 94, 60, 54)
+   every k := 21 to 40 do {
+      erase(w)
+      Font(w, "sans," || k || ",pixmap")
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      expect("size " || k, lit(w, 136, 94, 60, 54), n * 9 / 10, 800)
+      }
+   erase(w)
+   Font(w, "sans,20,pixmap")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+   expect("size 20 again", lit(w, 136, 94, 60, 54), n, n)
+
+   # each window has its own font, and asking for it leaves the display list
+   # as it is
+   erase(w)
+   Font(w, "sans,4,polygon")
+   v := open("font3d 2", "gl", "size=320,240", "bg=black", "pos=400,0",
+             canvas) | stop("no second 3D window: ", &errortext)
+   Font(v, "sans,1,polygon")
+   k := *WindowContents(w)
+   Font(w)
+   if *WindowContents(w) ~= k then write("Font(w) changed the display list")
+   DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+   expect("own font", lit(w, 136, 94, 60, 54), 450, 800)
+   Refresh(w)
+   expect("own font redrawn", lit(w, 136, 94, 60, 54), 450, 800)
+
+   # with no size named, it is the one of 2D text
+   k := &null
+   every style := "sans,14,pixmap" | "sans,pixmap" do {
+      erase(w)
+      Font(w, style)
+      DrawString(w, -1.5 / 64, -1.5 / 64, -20.0 / 64, "H")
+      n := lit(w, 0, 0, 320, 240)
+      /k := n
+      expect(style, n, if k < 20 then 20 else k, k)
+      }
+
+   write("3D text drawn")
+end
+
+# start again; EraseArea() goes back to the default color
+procedure erase(w)
+   EraseArea(w)
+   Fg(w, "yellow")
+end
+
+# report a count of pixels that is out of range, where text is checked
+procedure expect(what, n, low, high)
+   if not (low <= n <= high) then
+      write(what, ": ", n, " is not in ", low, "..", high)
+end
+
+# the number of pixels in a region that are not the dark background
+procedure lit(w, x, y, wd, ht)
+   local n, p
+   n := 0
+   every p := Pixel(w, x, y, wd, ht) do
+      p ? if tab(many(&digits)) > 25000 then n +:= 1
+   return n
+end
+
+# write a TrueType font whose only letter, V, is made of two strokes, the
+# second of which starts inside the first
+procedure crossed(file)
+   local f, x, y, glyf, table, name, at, dir, body
+
+   x := [0, 400, 600, 200, 440, 640, 1000, 800]
+   y := [1000, 0, 0, 1000, 100, 100, 1000, 1000]
+   glyf := n16(2) || n16(0) || n16(0) || n16(1000) || n16(1000) ||
+      n16(3) || n16(7) || n16(0) || repl("\x01", 8) || steps(x) || steps(y)
+   table := [
+      "cmap", n16(0) || n16(1) || n16(3) || n16(1) || n32(12) ||
+         n16(4) || n16(32) || n16(0) || n16(4) || n16(4) || n16(1) || n16(0) ||
+         n16(86) || n16(65535) || n16(0) || n16(86) || n16(65535) ||
+         n16(65536 - 85) || n16(1) || n16(0) || n16(0),
+      "glyf", glyf,
+      "head", n32(65536) || n32(0) || n32(0) || n32(16r5F0F3CF5) || n16(0) ||
+         n16(1000) || repl(n32(0), 4) || n16(0) || n16(0) || n16(1000) ||
+         n16(1000) || n16(0) || n16(8) || n16(2) || n16(1) || n16(0),
+      "hhea", n32(65536) || n16(1000) || n16(0) || n16(0) || n16(1000) ||
+         n16(0) || n16(0) || n16(1000) || repl(n16(0), 9) || n16(2),
+      "hmtx", n16(1000) || n16(0) || n16(1000) || n16(0),
+      "loca", n32(0) || n32(0) || n32(*glyf),
+      "maxp", n32(65536) || n16(2) || n16(8) || n16(2) || repl(n16(0), 11)]
+   at := 12 + 16 * *table / 2
+   dir := n32(65536) || n16(*table / 2) || repl(n16(0), 3)
+   body := ""
+   while name := get(table) do {
+      dir ||:= name || n32(0) || n32(at + *body) || n32(*table[1])
+      body ||:= get(table)
+      body ||:= repl("\x00", -*body % 4 + 4)
+      }
+   f := open(file, "wu") | stop("cannot write ", file)
+   writes(f, dir, body)
+   close(f)
+end
+
+# the coordinates of points, each as the way from the one before
+procedure steps(l)
+   local s, i
+   s := ""
+   every i := 1 to *l do
+      s ||:= n16((l[i] - (if i = 1 then 0 else l[i - 1])) % 65536 + 65536)
+   return s
+end
+
+procedure n16(i)
+   return char(i / 256 % 256) || char(i % 256)
+end
+
+procedure n32(i)
+   return n16(i / 65536) || n16(i % 65536)
+end

@@ -1,0 +1,109 @@
+#
+# A 3D window that is hidden: it is drawn and read, by itself and into a
+# file, can change its size, and shows the same once it is not hidden.
+# One that another window covers is read whole too.
+#
+
+procedure main()
+   local w, v, file
+
+   file := "hidden-test.gif"
+   w := open("hidden", "gl", "size=160,120", "bg=black", "gamma=1.0",
+             "canvas=hidden") | stop("no 3D window: ", &errortext)
+   write("canvas=", WAttrib(w, "canvas"))
+   Fg(w, "diffuse red; ambient red; emission red")
+   DrawSphere(w, 0, 0, -4, 1)
+   look("a sphere", w, 80, 60)
+   look("beside it", w, 10, 60)
+
+   # a second one, and what needs frames of its own
+   v := open("another", "gl", "size=80,80", "bg=blue", "gamma=1.0",
+             "canvas=hidden", "buffer=on") | stop("no other 3D window")
+   Shadows(v)
+   Effect(v, "grade", 1.0)
+   Fg(v, "diffuse green; ambient green; emission green")
+   DrawCube(v, 0, 0, -4, 1)
+   Refresh(v)
+   look("the other one", v, 40, 40)
+   look("beside it", v, 5, 40)
+   look("the first", w, 80, 60)
+   close(v)
+
+   WriteImage(w, file) | stop("cannot write the image")
+   v := open("image", "g", "canvas=hidden", "gamma=1.0",
+             "image=" || file) | stop("cannot read the image")
+   write("image: ", WAttrib(v, "width"), " by ", WAttrib(v, "height"))
+   look("a sphere", v, 80, 60)
+   look("beside it", v, 10, 60)
+   close(v)
+   remove(file)
+   copied("copied", w)
+
+   WAttrib(w, "size=320,240")
+   Refresh(w)
+   look("larger", w, 160, 120)
+   look("beside it", w, 20, 120)
+
+   # it keeps what it had when it is shown, and is read off the screen too
+   WAttrib(w, "canvas=normal")
+   write("canvas=", WAttrib(w, "canvas"))
+   Refresh(w)
+   look("shown", w, 160, 120)
+   copied("copied", w, 80, 60)
+   Fg(w, "diffuse blue; ambient blue; emission blue")
+   DrawSphere(w, 0, 0, -3, 0.5)
+   Refresh(w)
+   look("one more", w, 160, 120)
+   WAttrib(w, "canvas=hidden")
+   Refresh(w)
+   look("hidden again", w, 160, 120)
+   WAttrib(w, "size=200,160")
+   Refresh(w)
+   look("and smaller", w, 100, 80)
+   WriteImage(w, file) | write("cannot write the image")
+   remove(file)
+   close(w)
+   covered()
+end
+
+# a window that lies partly under another
+procedure covered()
+   local w, v
+
+   w := open("below", "gl", "size=160,120", "pos=0,0", "bg=red",
+             "gamma=1.0") | stop("no window below")
+   Refresh(w)
+   v := open("above", "gl", "size=160,120", "pos=0,60", "bg=blue",
+             "gamma=1.0") | stop("no window above")
+   Refresh(v)
+   Refresh(w)
+   look("not covered", w, 80, 20)
+   look("covered", w, 80, 100)
+   copied("covered, copied", w)
+   look("the one above", v, 80, 20)
+   every close(v | w)
+end
+
+# what CopyArea() puts in a 2D window
+procedure copied(what, w, x, y)
+   local v
+   v := open("copy", "g", "size=160,120", "canvas=hidden", "bg=green",
+             "gamma=1.0") | stop("no 2D window")
+   CopyArea(w, v, \x | 0, \y | 0, 160, 120, 0, 0)
+   look(what, v, 80, 60)
+   look("beside it", v, 2, 2)
+   close(v)
+end
+
+procedure look(what, w, x, y)
+   local s, v
+   s := ""
+   Pixel(w, x, y, 1, 1) ? while tab(upto(&digits)) do {
+      v := tab(many(&digits))
+      s ||:= if v > 32767 then 1 else 0
+      }
+   write(what, ": ", case s of {
+      "000": "black"; "100": "red"; "010": "green"; "001": "blue"
+      default: s
+      })
+end

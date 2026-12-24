@@ -840,7 +840,9 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define MOUSEMOVED      (-12)
 #define SCROLLUP        (-13)
 #define SCROLLDOWN      (-14)
-#define LASTEVENTCODE   SCROLLDOWN
+#define FOCUSLOST       (-15)
+#define FOCUSBACK       (-16)
+#define LASTEVENTCODE   FOCUSBACK
 
 /*
  * Type codes (descriptors and blocks).
@@ -1174,11 +1176,6 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #define B_IProc(n) struct {word title; word blksize; int (*ccode)();\
    word nparam; word ndynam; word nstatic; word fstatic;\
    struct sdescrip quals[n];}
-
-/*
- * Check whether a number is not a power of 2
- */
-#define not_poweroftwo(a) ((a) & (a-1))
 
 /*
  * C11 atomics.  configure defines HAVE_C11_ATOMICS when the compiler

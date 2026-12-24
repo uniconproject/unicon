@@ -1,0 +1,160 @@
+# Shaders written in the program: lava, water, a flag in the wind, a robot
+# that dissolves, and hot air over the whole frame.  With an argument, an
+# image of the window is written there; otherwise things move until a key
+# is pressed, and + and - change the heat of the lava.
+procedure main(args)
+   local w, noise, lava, water, flag, holo, haze, uses, i, key
+
+   w := open("shaders", "gl", "size=960,360", "bg=black", "buffer=on",
+             "gamma=1.0") |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse #c0b0a0; ambient #606070; from -1.0,2.0,2.0",
+           "slices=64", "rings=64")
+   Eye(w, 0, 3.6, 13, 0, 1.4, 0)
+   Skybox(w, "#101830", "#c05020", "black")
+
+   # functions that several shaders use
+   noise := """
+      float hash(vec3 p) {
+         return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+      }
+      float noise(vec3 p) {
+         vec3 i = floor(p), f = fract(p);
+         f = f * f * (3.0 - 2.0 * f);
+         vec2 o = vec2(0, 1);
+         return mix(mix(mix(hash(i + o.xxx), hash(i + o.yxx), f.x),
+                        mix(hash(i + o.xyx), hash(i + o.yyx), f.x), f.y),
+                    mix(mix(hash(i + o.xxy), hash(i + o.yxy), f.x),
+                        mix(hash(i + o.xyy), hash(i + o.yyy), f.x), f.y), f.z);
+      }
+      """
+   lava := noise || """//shader
+      uniform float heat = 0.5;
+      uniform vec3 glow = vec3(1, 0.35, 0);
+      vec3 shape(vec3 p) {
+         return p + normal * 0.15 * noise(p * 3.0);
+      }
+      vec4 surface(vec4 color) {
+         float n = noise(point * 3.0) + 0.5 * noise(point * 7.0 + time * 0.3);
+         float crack = 1.0 - smoothstep(0.0, 0.25, abs(n - 0.75) - 0.12 * heat);
+         return vec4(color.rgb + glow * crack * heat * 1.3, 1);
+      }
+      """
+   water := """//shader
+      uniform float high = 0.12;
+      vec3 shape(vec3 p) {
+         p.y += high * (sin(p.x * 2.0 + time * 2.0) +
+                        sin(p.z * 3.0 + p.x + time * 1.5));
+         return p;
+      }
+      vec4 surface(vec4 color) {
+         float edge = pow(1.0 - max(dot(normal, view), 0.0), 3.0);
+         return vec4(mix(color.rgb, vec3(0.75, 0.35, 0.2), edge), 1);
+      }
+      """
+   flag := """//shader
+      uniform float wind = 1;
+      vec3 shape(vec3 p) {         // fixed at the pole
+         p.z += wind * 0.25 * p.x * sin(p.x * 4.0 - time * 5.0);
+         return p;
+      }
+      vec4 surface(vec4 color) {
+         return fract(texcoord.y * 3.0) < 0.5 ? color : color.gbra;
+      }
+      """
+   holo := noise || """//shader
+      uniform float gone = 0.45;
+      vec4 surface(vec4 c) {
+         float n = noise(point * 1.6) - gone;
+         if (n < 0.0) discard;
+         return vec4(mix(color, c.rgb, smoothstep(0.0, 0.08, n)), 1);
+      }
+      """
+   haze := """//shader effect
+      vec4 screen(vec4 color, vec2 at) {
+         float s = amount * (1.0 - smoothstep(0.4, 0.8, at.y));
+         return frame(at + s * vec2(sin(at.y * 60.0 + time * 6.0), 0) / 900.0);
+      }
+      """
+
+   uses := []
+   Fg(w, "diffuse #302824; ambient #302824; specular black")
+   put(uses, Shading(w, lava, , , ["heat": 0.9]))
+   DrawSphere(w, -4.6, 1.6, 0, 1.4)
+   put(uses, Shading(w, lava))
+   DrawSphere(w, -1.7, 1.2, 1, 0.8)
+
+   Fg(w, "diffuse #103858; ambient #103858; specular #808080; shininess 60")
+   put(uses, Shading(w, water))
+   grid(w, 120, 60)
+
+   Fg(w, "diffuse red; ambient red; specular black")
+   put(uses, Shading(w, flag))
+   WAttrib(w, "meshmode=normal")
+   cloth(w, 0.8, 1.9, 0)
+   Shading(w, "default")
+   Fg(w, "diffuse gray; ambient gray")
+   DrawCylinder(w, 0.75, -0.5, 0, 4, 0.05, 0.05)
+
+   Fg(w, "diffuse light gray; ambient light gray")
+   put(uses, Shading(w, holo, , "cyan"))
+   PushMatrix(w)
+   Translate(w, 5, 0, 0)
+   Scale(w, 0.75, 0.75, 0.75)
+   DrawModel(w, 0, 0, 0, "../../../uni/3d/models/robot.x", "Idle")
+   PopMatrix(w)
+   put(uses, Effect(w, haze))
+
+   if \args[1] then {
+      every i := 1 to *uses do uses[i].params["time"] := 3.3
+      Refresh(w)
+      WriteImage(w, args[1])
+      return
+      }
+   repeat {
+      Refresh(w)
+      uses[5].params["gone"] := 0.5 + 0.5 * sin(&time / 1000.0)
+      if *Pending(w) > 0 then
+         case key := Event(w) of {
+            "+" | "=": uses[2].params["heat"] +:= 0.1
+            "-": uses[2].params["heat"] -:= 0.1
+            default: if type(key) == "string" then break
+            }
+      }
+end
+
+# the water: a flat grid for shape() to move
+procedure grid(w, nx, nz)
+   local v, i, j, x, z, dx, dz
+   dx := 28.0 / nx
+   dz := 14.0 / nz
+   v := []
+   every j := 0 to nz - 1 & i := 0 to nx - 1 do {
+      x := -14 + i * dx
+      z := -9 + j * dz
+      put(v, x, 0, z, x, 0, z + dz, x + dx, 0, z + dz)
+      put(v, x, 0, z, x + dx, 0, z + dz, x + dx, 0, z)
+      }
+   WAttrib(w, "meshmode=triangles")
+   FillPolygon ! push(v, w)
+end
+
+# the flag, from its pole at x
+procedure cloth(w, x, y, z)
+   local v, t, i, n
+   n := 40
+   v := []
+   t := ""
+   every i := 0 to n - 1 do {
+      put(v, i * 2.0 / n, 0, 0, (i + 1) * 2.0 / n, 0, 0,
+             (i + 1) * 2.0 / n, 1.3, 0)
+      put(v, i * 2.0 / n, 0, 0, (i + 1) * 2.0 / n, 1.3, 0,
+             i * 2.0 / n, 1.3, 0)
+      t ||:= "0,0,1,0,1,1,0,0,1,1,0,1,"
+      }
+   PushMatrix(w)
+   Translate(w, x, y, z)
+   WAttrib(w, "meshmode=triangles", "texcoord=" || t[1:-1])
+   FillPolygon ! push(v, w)
+   PopMatrix(w)
+end

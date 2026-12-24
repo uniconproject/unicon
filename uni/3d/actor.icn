@@ -1,0 +1,431 @@
+# actor.icn - characters that walk about in the scene
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+import graphics3d
+
+#
+# Actor(name, file): a character or an animal, drawn by DrawModel() from the
+# model in file.  It is told what to do with go_to(), follow(), wander(),
+# patrol() and play(), and step(dt) moves it: it turns to where it goes, stands
+# on the ground, keeps out of obstacles, and is shown standing, walking or
+# running by how fast it is.
+#
+class Actor : MovingObject3D(
+   file,             # of the model
+   model,            # the record of DrawModel()
+   moves,            # the animations for "idle", "walk" and "run"
+   walk_speed,       # units per second
+   run_speed,
+   turn_speed,       # degrees per second
+   facing,           # degrees that the model is turned by itself
+   ground,           # a Terrain, or anything with height_at(x, z)
+   obstacles,        # an Obstacles, or null
+   max_slope,        # degrees of the steepest ground it goes on, or null
+   accel, decel,     # units per second that it gains and loses in one, or null
+   strides,          # the speeds that "walk" and "run" are made for, or null
+   contact,          # the part of a stride at which the first foot comes down
+   actor_stride,     # where it is in its stride, 0 to 1
+   speed,            # how fast it goes now
+   actor_task,       # "go", "follow", "wander", "patrol", "drive" or null
+   actor_way,        # the heading that it is driven to
+   goalx, goalz, goalspeed,
+   # how near it came to its goal, and seconds since then
+   actor_nearest, actor_stuck,
+   actor_leader, actor_distance,  # of follow()
+   actor_homex, actor_homez, actor_range,  # of wander()
+   actor_path, actor_pathi,  # of patrol()
+   actor_rest,       # seconds it stands before it goes on
+   # the animation that play() shows, or null, and seconds that are left
+   playing, playtime
+   )
+
+   #
+   # go_to(x, z, fast) - go there, and stand; fast is its speed, that of its
+   # walk if omitted.
+   #
+   method go_to(x, z, fast)
+      actor_task := "go"
+      actor_goal(x, z, fast)
+      return
+   end
+
+   #
+   # follow(o, d) - stay within d units of o, 3 if omitted; it runs when it is
+   # far behind.
+   #
+   method follow(o, d)
+      actor_task := "follow"
+      goalx := goalz := &null
+      actor_leader := o
+      actor_distance := \d | 3.0
+      return
+   end
+
+   #
+   # wander(r) - walk about within r units of where it is, resting between.
+   #
+   method wander(r)
+      numeric(r) | return runerr(102, r)
+      actor_task := "wander"
+      actor_homex := loc.x
+      actor_homez := loc.z
+      actor_range := r
+      goalx := goalz := &null
+      actor_rest := 0
+      return
+   end
+
+   #
+   # patrol(points) - walk from one [x, z] of the list to the next, and again
+   # from the first.  Fails if the list is empty.
+   #
+   method patrol(points)
+      if *points = 0 then fail
+      actor_task := "patrol"
+      actor_path := points
+      actor_pathi := 1
+      actor_goal(actor_path[1][1], actor_path[1][2])
+      return
+   end
+
+   #
+   # drive(h, fast) - go in the direction h, a heading in degrees, until it is
+   # driven another way.  The player's keys do this in every frame; without h,
+   # as when none is down, it stands.  fast is as for go_to().
+   #
+   method drive(h, fast)
+      actor_task := "drive"
+      goalx := goalz := &null
+      actor_way := h
+      goalspeed := \fast | walk_speed
+      return
+   end
+
+   #
+   # halt() - stand where it is.
+   #
+   method halt()
+      actor_task := actor_way := &null
+      speed := 0.0
+      goalx := goalz := &null
+      return
+   end
+
+   #
+   # play(name, seconds) - play an animation of the model once, standing, and
+   # go on with what it did; whole if seconds is omitted.  One that plays
+   # already does not begin again.
+   #
+   method play(anim, seconds)
+      \model | fail
+      member(model.animations, anim) | fail
+      if playing === anim then return               # it goes on
+      if \strides then actor_no_stride()
+      playing := anim
+      playtime := \seconds | model.animations[anim] / model.rate
+      model.loop := 0
+      model.animation := anim
+      return
+   end
+
+   #
+   # arrived() - it stands, and has nowhere to go.
+   #
+   method arrived()
+      return /goalx & speed = 0
+   end
+
+   # go to x, z, or beside what stands there
+   method actor_goal(x, z, fast)
+      local p
+      if \obstacles then {
+         p := obstacles.slide(x, z, radius)
+         x := p[1]
+         z := p[2]
+         }
+      goalx := x
+      goalz := z
+      goalspeed := \fast | walk_speed
+      actor_nearest := sqrt((x - loc.x) ^ 2 + (z - loc.z) ^ 2) + 1.0
+      actor_stuck := 0
+   end
+
+   #
+   # turn_to(x, z, dt) - turn towards x, z, as far as it can in dt seconds.
+   # Returns how many degrees are left.  decide() calls it for one that
+   # stands and looks at something.
+   #
+   method turn_to(x, z, dt)
+      return actor_turn_by(rtod(atan(x - loc.x, z - loc.z)), dt)
+   end
+
+   # the same towards a heading
+   method actor_turn_by(want, dt)
+      local h, turn
+      h := heading()
+      turn := angle_between(h, want)
+      if abs(turn) > turn_speed * dt then
+         turn := (if turn < 0 then -1 else 1) * turn_speed * dt
+      orientation_angles.y +:= turn
+      return angle_between(h + turn, want)
+   end
+
+   # the way its model looks
+   method heading()
+      return orientation_angles.y - facing
+   end
+
+   method step(dt)
+      local d, dx, dz, h, go, want
+      if \life & (life -:= dt) <= 0 then {
+         life := 0
+         if \visible_section then hide()
+         fail
+         }
+      # the animation plays by the same time as it moves
+      (\model).clock +:= dt
+      want := 0.0
+      if \playing then {
+         if (playtime -:= dt) <= 0 then {
+            playing := &null
+            (\model).loop := 1
+            }
+         }
+      else {
+         decide(dt)
+         if \goalx then {
+            dx := goalx - loc.x
+            dz := goalz - loc.z
+            d := sqrt(dx * dx + dz * dz)
+            if d < 0.05 | (actor_task === "follow" & d < actor_distance) then {
+               goalx := goalz := &null
+               if actor_task === "patrol" then {      # it does not stop there
+                  decide(dt)
+                  if abs(turn_to(\goalx, goalz, dt)) < 60 then want := goalspeed
+                  }
+               }
+            # what it does not get any nearer to is out of its reach
+            else if actor_nearest <= d + 0.01 & (actor_stuck +:= dt) > 2 then
+               goalx := goalz := &null
+            # go once it is about in front
+            else if abs(turn_to(goalx, goalz, dt)) < 60 then {
+               if actor_nearest > d + 0.01 then {
+                  actor_nearest := d
+                  actor_stuck := 0
+                  }
+               want := goalspeed
+               # so that it can stop there
+               if actor_task ~=== "patrol" then want >:= sqrt(2 * \decel * d)
+               }
+            }
+         else if actor_task === "drive" & \actor_way then
+            if (h := abs(actor_turn_by(actor_way, dt))) < 80 then
+               want := goalspeed * cos(dtor(h))
+         }
+      if speed < want then {
+         speed +:= \accel * dt | (want - speed)
+         speed >:= want
+         }
+      else {
+         speed -:= \decel * dt | (speed - want)
+         speed <:= want
+         }
+      if speed > 0 then {
+         h := dtor(heading())
+         go := speed * dt
+         if \goalx & \d then go >:= d
+         else d := &null
+         actor_move_by(sin(h) * go, cos(h) * go, d)
+         }
+      if \ground then loc.y := \ground.height_at(loc.x, loc.z)
+      refreshLoc()
+      refreshRot()
+      animate(dt)
+      return
+   end
+
+   #
+   # actor_move_by(dx, dz, d) - move, but not into an obstacle or up a slope that is
+   # too steep.  It goes around an obstacle that it walks straight into; one at
+   # the goal, d away, ends the way there.  With no goal it only slides along
+   # what is in the way.
+   #
+   method actor_move_by(dx, dz, d)
+      local x, z, p, side
+      x := loc.x + dx
+      z := loc.z + dz
+      if \obstacles then {
+         p := obstacles.slide(x, z, radius)
+         if \d & (p[1] - loc.x) ^ 2 + (p[2] - loc.z) ^ 2 <
+            0.04 * (dx * dx + dz * dz) then {
+            if d < 3 * radius then {
+               goalx := goalz := &null
+               speed := 0.0
+               }
+            else p := obstacles.slide(loc.x - dz, loc.z + dx, radius)
+            }
+         x := p[1]
+         z := p[2]
+         }
+      # along a slope, where it cannot go up or down it
+      side := z
+      if not (actor_is_even(x, z) | actor_is_even(x, z := loc.z) |
+              actor_is_even(x := loc.x, z := side)) then {
+         speed := 0.0
+         fail
+         }
+      loc.x := x
+      loc.z := z
+      return
+   end
+
+   # whether the ground towards x, z is not too steep, as far as the actor
+   # reaches
+   method actor_is_even(x, z)
+      local h, dx, dz, d, far
+      if /max_slope | /ground then return
+      dx := x - loc.x
+      dz := z - loc.z
+      if (d := sqrt(dx * dx + dz * dz)) = 0 then return
+      far := d
+      far <:= radius
+      h := \ground.height_at(loc.x + dx * far / d, loc.z + dz * far / d) -
+         ground.height_at(loc.x, loc.z)
+      if abs(h) <= far * tan(dtor(max_slope)) then return
+   end
+
+   #
+   # decide(dt) - where to go next, for the task it has.  A class of its own
+   # can replace it.
+   #
+   method decide(dt)
+      local d, a
+      case actor_task of {
+         "follow": {
+            d := sqrt((actor_leader.loc.x - loc.x) ^ 2 +
+                      (actor_leader.loc.z - loc.z) ^ 2)
+            if d > actor_distance * (if \goalx then 1.0 else 1.2) then
+               actor_goal(actor_leader.loc.x, actor_leader.loc.z,
+                    if d > 3 * actor_distance then run_speed else walk_speed)
+            }
+         "patrol":
+            if /goalx then {
+               actor_pathi := actor_pathi % *actor_path + 1
+               actor_goal(actor_path[actor_pathi][1], actor_path[actor_pathi][2])
+               }
+         "wander":
+            if /goalx then {
+               if (actor_rest -:= dt) <= 0 then {
+                  a := ?0 * 2 * &pi
+                  d := actor_range * sqrt(?0)
+                  actor_goal(actor_homex + d * cos(a), actor_homez + d * sin(a))
+                  actor_rest := 2 + 4 * ?0
+                  }
+               }
+         }
+   end
+
+   #
+   # animate(dt) - show how it moves.  With strides, the animations play at
+   # the pace that keeps the feet where they are put down, and between a walk
+   # and a run it is shown between the two.
+   #
+   method animate(dt)
+      local k, a, b, len, far, len2, far2, was
+      /dt := 0
+      if /model | \playing then fail
+      k := if speed = 0 then "idle"
+           else if speed > (walk_speed + run_speed) / 2.0 then "run"
+           else "walk"
+      if not (a := \moves[k] | (k == "run" & \moves["walk"])) then {
+         model.speed := 0               # it holds still, or slides
+         fail
+         }
+      if model.speed === 0 then model.speed := &null
+      if k ~== "idle" & \(\strides)["walk"] &
+         0 < model.animations[k := \moves["walk"]] then {
+         a := k
+         len := model.animations[a] / model.rate      # of a stride, in seconds
+         far := strides["walk"] * len                 #    and in units
+         if (b := \moves["run"]) ~== a & \strides["run"] then {
+            len2 := model.animations[b] / model.rate
+            far2 := strides["run"] * len2
+            # the mix that goes as far as it should in the time that it takes
+            k := far2 - far - speed * (len2 - len)
+            k := if k > 0 then (speed * len - far) / k else 0.0
+            k <:= 0.0
+            k >:= 1.0
+            model.animation2 := b
+            model.mix := k
+            len +:= k * (len2 - len)
+            far +:= k * (far2 - far)
+            }
+         # legs that crawl look worse than feet that slide a little
+         model.speed := speed * len / far
+         model.speed <:= 0.3
+         was := actor_stride
+         actor_stride +:= dt * model.speed / len
+         every k := (contact | contact + 0.5) % 1.0 + (0 | 1) do
+            if was < k <= actor_stride then footfall()
+         actor_stride %:= 1.0
+         }
+      else if \strides then actor_no_stride()
+      if model.animation ~=== a then model.animation := a
+   end
+
+   # it does not walk or run now
+   method actor_no_stride()
+      model.animation2 := model.mix := model.speed := &null
+      actor_stride := 0.0
+   end
+
+   #
+   # footfall() - a foot comes down.  A class of its own replaces it, to play
+   # the sound of a step.  It needs strides.
+   #
+   method footfall()
+   end
+
+   method render_details()
+      local k, want
+      model := DrawModel(0, 0, 0, file) | stop("Actor: cannot read ", file)
+      model.fade := 0.25
+      model.clock := 0.0
+      # the animations with the shortest names that hold these words
+      every want := "idle" | "walk" | "run" do
+         if /moves[want] then
+            every k := (!sort(model.animations))[1] do
+               if find(want, map(k)) &
+                  (/moves[want] | *k < *moves[want]) then moves[want] := k
+      animate()
+   end
+
+   initially(myname, f)
+      self.MovingObject3D.initially(myname)
+      /file := f
+      /moves := table()
+      /walk_speed := 1.5
+      /run_speed := 5.0
+      /turn_speed := 240.0
+      /facing := 0
+      radius := 0.4
+      speed := actor_stride := 0.0
+      /contact := 0.0
+      actor_rest := 0
+end
+
+#
+# angle_between(a, b) - how far to turn from angle a to b, in degrees, from
+# -180 to 180.
+#
+procedure angle_between(a, b)
+   local d
+   d := (b - a) % 360
+   if d > 180 then d -:= 360
+   else if d < -180 then d +:= 360
+   return d
+end

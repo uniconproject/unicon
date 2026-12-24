@@ -1,0 +1,139 @@
+#
+# Picking (WSection) a model drawn by DrawModel: a click finds the model
+# by its triangles in the pose it was last drawn in.  The model is the
+# arm of the model test, written here, next to a sphere in a section of
+# its own.  The clicks are made with xdotool.
+#
+procedure main()
+   local w, h, d, f, r, rock, i
+
+   d := "pickmodel.d"
+   mkdir(d) | stat(d) | stop("cannot make ", d)
+   f := d || "/arm.x"
+   writemodel(f)
+
+   w := open("pickmodel", "gl", "size=160,120", "bg=black",
+             "canvas=normal") | stop("no 3D window: ", &errortext)
+   WAttrib(w, "pick=on")
+   WSection(w, "arm")
+   r := DrawModel(w, 0, -1, -4, f) | stop("no model")
+   WSection(w)
+   WSection(w, "ball")
+   DrawSphere(w, 1.2, 0, -4, 0.3)
+   WSection(w)
+
+   # at rest the arm stands up from the middle; its upper half
+   r.frame := 0
+   r.animation := "Bend"
+   Refresh(w)
+   write("upper arm: ", click(w, 80, 35))
+   write("lower arm: ", click(w, 80, 100))
+   write("sphere: ", click(w, 128, 60))
+   write("nothing: ", click(w, 30, 30))
+
+   # bent, the upper half points to the right
+   r.frame := 20
+   Refresh(w)
+   write("bent, where it was: ", click(w, 80, 35))
+   write("bent, where it is: ", click(w, 100, 57))
+
+   # by the clock: a click finds the pose last drawn, though the clock
+   # has moved on since
+   r.frame := 0
+   r.loop := 0
+   r.clock := 0
+   Refresh(w)
+   r.frame := &null
+   r.clock := 2.0
+   write("drawn at rest: ", click(w, 80, 35))
+   Refresh(w)
+   write("drawn bent: ", click(w, 80, 35), "/", click(w, 100, 57))
+
+   # what is in the overlay is hit before what is behind it, by layer
+   h := Clone(w, "overlay=on", "fg=white")
+   WSection(h, "low")
+   FillRectangle(h, 0, 80, 100, 40)
+   WSection(h)
+   WAttrib(h, "layer=1")
+   WSection(h, "high")
+   DrawString(h, 70, 90, "HH")
+   FillCircle(h, 80, 100, 8)
+   WSection(h)
+   WAttrib(h, "layer=0")
+   WSection(h, "last")
+   DrawRectangle(h, 5, 5, 20, 20)
+   DrawLine(h, 60, 110, 100, 110)
+   WSection(h)
+   Refresh(w)
+   write("overlay: ", click(w, 80, 100))
+   write("overlay, beside the arm: ", click(w, 20, 100))
+   write("a line over another: ", click(w, 65, 110))
+   write("a frame: ", click(w, 5, 15), "/", click(w, 15, 15))
+
+   # copies of a section have its name after that of the section around them
+   EraseArea(w)
+   rock := WSection(w, "rock")
+   DrawSphere(w, 0, 0, -4, 0.3)
+   WSection(w)
+   every i := -1 | 1 do {
+      WSection(w, "copy" || i)
+      DrawSection(w, 1.2 * i, 0, 0, rock)
+      WSection(w)
+      }
+   Refresh(w)
+   write("copies: ", click(w, 32, 60), " ", click(w, 80, 60), " ",
+         click(w, 128, 60))
+   every remove(d || ("/arm.x"))
+   rmdir(d)
+end
+
+# the names of the sections hit by a click at x, y
+procedure click(w, x, y)
+   local s, p
+   system("xdotool search --sync --onlyvisible --name '^pickmodel$' " ||
+          "mousemove --window %1 " || x || " " || y || " click 1") = 0 |
+      stop("xdotool cannot click")
+   until Event(w) === &lpress
+   s := ""
+   every p := &pick do
+      s ||:= (if *s > 0 then " " else "") || p
+   return if *s > 0 then s else "none"
+end
+
+#
+# An arm of two quads on two bones, Lower and Upper, with the animation
+# Bend, which turns the upper bone a quarter turn in 20 keys, at 10 keys
+# a second.
+#
+procedure writemodel(f)
+   local out
+   out := open(f, "w") | stop("cannot write ", f)
+   write(out, "xof 0303txt 0032")
+   write(out, "AnimTicksPerSecond {\n 10;\n}")
+   write(out, "Frame Lower {\n FrameTransformMatrix {\n  ", matrix(0, 0),
+         ";;\n }\n Frame Upper {\n  FrameTransformMatrix {\n   ",
+         matrix(0, 1), ";;\n  }\n }\n}")
+   write(out, "Mesh Arm {\n 8;\n",
+         " -0.3;0;0;,0.3;0;0;,0.3;1;0;,-0.3;1;0;,\n",
+         " -0.3;1;0;,0.3;1;0;,0.3;2;0;,-0.3;2;0;;\n",
+         " 4;\n 3;0,1,2;,3;0,2,3;,3;4,5,6;,3;4,6,7;;")
+   write(out, " MeshMaterialList {\n  1;\n  4;\n  0,0,0,0;")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;0;0;;\n",
+         "  }\n }")
+   write(out, " SkinWeights {\n  \"Lower\";\n  6;\n  0,1,2,3,4,5;\n",
+         "  1,1,1,1,0.5,0.5;\n  ", matrix(0, 0), ";;\n }")
+   write(out, " SkinWeights {\n  \"Upper\";\n  4;\n  4,5,6,7;\n",
+         "  0.5,0.5,1,1;\n  ", matrix(0, -1), ";;\n }\n}")
+   # rotations are quaternions: w, x, y, z
+   write(out, "AnimationSet Bend {\n Animation {\n  {Upper}\n",
+         "  AnimationKey {\n   0;\n   2;\n   0;4;1,0,0,0;;,\n",
+         "   20;4;0.7071068,0,0,0.7071068;;;\n  }\n",
+         "  AnimationKey {\n   2;\n   2;\n   0;3;0,1,0;;,\n",
+         "   20;3;0,1,0;;;\n  }\n }\n}")
+   close(out)
+end
+
+# a translation by x, y, as the 16 numbers of a .x matrix
+procedure matrix(x, y)
+   return "1,0,0,0,0,1,0,0,0,0,1,0," || x || "," || y || ",0,1"
+end

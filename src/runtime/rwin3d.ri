@@ -10,13 +10,15 @@
  * clang complains that "implicit declaration of function 'lookup_texture_byname' is invalid in C99",
  * so throw it a bone.
  */
-int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* defined in rd3d.ri and ropengl.ri */
+int lookup_texture_byname(wbp w, char *name, int len, int type, int curtex); /* in ropengl.ri */
 
 /*
  * For each 3D graphics operation, there is a descriptor that
  * holds the record constructor for that type of primitive.
  * The first field is named "name"; for > 1 field, their names are in
- * an array. If fields > 2, then fields 2-4 are named "x", "y", "z".
+ * an array. If fields > 3, then fields 2-4 are named "x", "y", "z",
+ * except for gl_mark, gl_texture, gl_shading, gl_fog, gl_effect,
+ * gl_skybox and gl_shadows, whose field names all come from the array.
  */
 struct descrip gl_torus = {D_Null};
 struct descrip gl_cube = {D_Null};
@@ -36,6 +38,20 @@ struct descrip gl_font3d = {D_Null};
 struct descrip gl_drawstring3d = {D_Null};
 struct descrip gl_mark = {D_Null};
 struct descrip gl_endmark = {D_Null};
+struct descrip gl_attribs = {D_Null};
+struct descrip gl_section = {D_Null};
+struct descrip gl_text = {D_Null};
+struct descrip gl_rectangle = {D_Null};
+struct descrip gl_circle = {D_Null};
+struct descrip gl_arc = {D_Null};
+struct descrip gl_curve = {D_Null};
+struct descrip gl_shading = {D_Null};
+struct descrip gl_fog = {D_Null};
+struct descrip gl_particles = {D_Null};
+struct descrip gl_effect = {D_Null};
+struct descrip gl_skybox = {D_Null};
+struct descrip gl_shadows = {D_Null};
+struct descrip gl_model = {D_Null};
 
 char * gl_torus_fields[] = {"radius1","radius2"};
 char * gl_cube_fields[] = {"length"};
@@ -50,6 +66,24 @@ char * gl_font_fields[] = {"font_ptr"};
 char * gl_drawstring3d_fields[] = {"str"};
 char * gl_mark_fields[] = {"section_name","skip","count","int_code", "depth"};
 char * gl_endmark_fields[] = {"depth"};
+char * gl_section_fields[] = {"section", "skip"};
+char * gl_text_fields[] = {"x", "y", "str"};
+char * gl_rectangle_fields[] = {"x", "y", "width", "height"};
+char * gl_circle_fields[] = {"x", "y", "radius", "start", "extent"};
+char * gl_arc_fields[] = {"x", "y", "width", "height", "start", "extent"};
+char * gl_curve_fields[] = {"points"};
+char * gl_attribs_fields[] = {"attribs", "normals", "texcoords", "colors",
+   "shading", "fog"};
+char * gl_shading_fields[] = {"look", "amount", "color", "params"};
+char * gl_fog_fields[] = {"color", "near", "far"};
+char * gl_particles_fields[] = {"kind", "rate", "burst", "life", "size",
+   "speed", "spread", "area", "dx", "dy", "dz", "color", "clock", "emitter"};
+char * gl_effect_fields[] = {"kind", "amount", "color", "params"};
+char * gl_skybox_fields[] = {"top", "horizon", "bottom", "texture"};
+char * gl_shadows_fields[] = {"amount", "size", "light"};
+char * gl_model_fields[] = {"model", "animation", "frame", "speed", "loop",
+   "clock", "fade", "animations", "bones", "instance", "rate", "bounds",
+   "parts", "animation2", "mix", "above"};
 
 
 /*
@@ -57,20 +91,35 @@ char * gl_endmark_fields[] = {"depth"};
  * real number arguments to convert.
  */
 stringint redraw3Dnames[] = {
-   { 0,                 34 },           /* number of entries */
+   { 0,                 55 },           /* number of entries */
+   { "Attribs",         REDRAW_ATTRIBS },
+   { "Colors",          REDRAW_COLORS },
+   { "DrawArc",         REDRAW_ARC | 6 },
+   { "DrawCircle",      REDRAW_CIRCLE | 5 },
    { "DrawCube",        REDRAW_CUBE | 4 },
+   { "DrawCurve",       REDRAW_CURVE },
    { "DrawCylinder",    REDRAW_CYLINDER | 6},
    { "DrawDisk",        REDRAW_DISK | 7 },
    { "DrawLine",        REDRAW_LINE },
+   { "DrawModel",       REDRAW_MODEL | 3 },
+   { "DrawParticles",   REDRAW_PARTICLES | 3 },
    { "DrawPoint",       REDRAW_POINT },
    { "DrawPolygon",     REDRAW_POLYGON },
+   { "DrawRectangle",   REDRAW_RECTANGLE | 4 },
+   { "DrawSection",     REDRAW_SECTION | 3 },
    { "DrawSegment",     REDRAW_SEGMENT },
    { "DrawSphere",      REDRAW_SPHERE | 4 },
+   { "DrawString",      REDRAW_OVERSTRING | 2 },
    { "DrawString3d",    REDRAW_DRAWSTRING3D | 3},
    { "DrawTorus",       REDRAW_TORUS | 5},
+   { "Effect",          REDRAW_EFFECT },
    { "EndMark",         REDRAW_ENDMARK},
    { "Fg",              REDRAW_FG},
+   { "FillArc",         REDRAW_FILLARC | 6 },
+   { "FillCircle",      REDRAW_FILLCIRCLE | 5 },
    { "FillPolygon",     REDRAW_FILLPOLYGON },
+   { "FillRectangle",   REDRAW_FILLRECTANGLE | 4 },
+   { "Fog",             REDRAW_FOG },
    { "Font3d",          REDRAW_FONT3D },
    { "Identity",        REDRAW_IDENTITY },
    { "Mark",            REDRAW_MARK},
@@ -83,30 +132,40 @@ stringint redraw3Dnames[] = {
    { "PushMatrix",      REDRAW_PUSHMATRIX },
    { "Rotate",          REDRAW_ROTATE | 4 },
    { "Scale",           REDRAW_SCALE | 3 },
+   { "Shading",         REDRAW_SHADING },
+   { "Shadows",         REDRAW_SHADOWS },
+   { "Skybox",          REDRAW_SKYBOX },
    { "Texcoord",        REDRAW_TEXCOORD },
    { "Texture",         REDRAW_TEXTURE },
    { "Translate",       REDRAW_TRANSLATE | 3 },
    { "dim",             REDRAW_DIM },
+   { "layer",           REDRAW_LAYER },
    { "linewidth",       REDRAW_LINEWIDTH },
    { "normode",         REDRAW_NORMODE },
+   { "overlay",         REDRAW_OVERLAY },
    { "rings",           REDRAW_RINGS },
    { "slices",          REDRAW_SLICES },
+   { "texfilter",       REDRAW_TEXFILTER },
    { "texmode",         REDRAW_TEXMODE },
    };
 
 /*
- * Build the constructor for 3D record type name and publish it in *dp.
+ * rec_make(dp, name, nfields, a, xyz) - the record constructor *dp of a
+ * 3D record, made the first time.  Its fields are name and code, then x,
+ * y and z if xyz is set, then those named in a; a record of 3 fields has
+ * a[0] as its third.  Returns NULL if dynrecord() fails.
+ *
  * Two threads can ask for the same type before either has published it.
  * Build it outside MTX_DR_TBL, which dynrecord() takes itself, then
  * publish *dp under the lock, as posix_structor() does.  Readers check
  * *dp under the lock too, so a thread that finds it set also sees its
- * block.  Returns NULL if dynrecord() fails.
+ * block.
  */
-dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
+static dptr rec_make(dptr dp, char *name, int nfields, char *a[], int xyz)
 {
-   int i, built;
+   int i, first, built;
    struct descrip s;
-   struct descrip fields[16];
+   struct descrip fields[24];
    struct b_proc *bp;
 
    MUTEX_LOCKID(MTX_DR_TBL);
@@ -119,17 +178,15 @@ dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
    AsgnCStr(fields[0], "name");
    AsgnCStr(fields[1], "code");
    if (nfields > 3) {
-      if (!strcmp(name,"gl_mark") || !strcmp(name, "gl_texture")) {
-        for(i=2; i < nfields; i++)
-           AsgnCStr(fields[i], a[i-2]);
-        }
-      else {
-        AsgnCStr(fields[2], "x");
-        AsgnCStr(fields[3], "y");
-        AsgnCStr(fields[4], "z");
-        for(i=5; i < nfields; i++)
-           AsgnCStr(fields[i], a[i-5]);
-        }
+      first = 2;
+      if (xyz) {
+         AsgnCStr(fields[2], "x");
+         AsgnCStr(fields[3], "y");
+         AsgnCStr(fields[4], "z");
+         first = 5;
+         }
+      for (i = first; i < nfields; i++)
+         AsgnCStr(fields[i], a[i - first]);
       }
    else if (nfields == 3)
       AsgnCStr(fields[2], a[0]);
@@ -143,6 +200,18 @@ dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
    built = !is:null(*dp);
    MUTEX_UNLOCKID(MTX_DR_TBL);
    return built ? dp : NULL;
+}
+
+/* a record whose fields after name and code are x, y, z, then a's */
+dptr rec_structinate(dptr dp, char *name, int nfields, char *a[])
+{
+   return rec_make(dp, name, nfields, a, 1);
+}
+
+/* a record whose fields after name and code are all named in a */
+static dptr rec_structnamed(dptr dp, char *name, int nfields, char *a[])
+{
+   return rec_make(dp, name, nfields, a, 0);
 }
 
 
@@ -178,7 +247,7 @@ dptr rec_structor3d(char *name)
       return rec_structinate(&gl_meshmode, "gl_meshmode",
                                 3, gl_meshmode_fields);
    else if (!strcmp(name, "gl_texture"))
-      return rec_structinate(&gl_texture, "gl_texture", 4, gl_texture_fields);
+      return rec_structnamed(&gl_texture, "gl_texture", 4, gl_texture_fields);
    else if (!strcmp(name, "gl_font3d"))
       return rec_structinate(&gl_font3d, "gl_font3d", 3, gl_font_fields);
    else if (!strcmp(name, "gl_drawstring3d"))
@@ -187,7 +256,37 @@ dptr rec_structor3d(char *name)
    else if (!strcmp(name, "gl_endmark"))
       return rec_structinate(&gl_endmark, "gl_endmark", 3, gl_mark_fields);
    else if (!strcmp(name, "gl_mark"))
-        return rec_structinate(&gl_mark, "gl_mark", 7, gl_mark_fields);
+        return rec_structnamed(&gl_mark, "gl_mark", 7, gl_mark_fields);
+   else if (!strcmp(name, "gl_section"))
+      return rec_structinate(&gl_section, "gl_section", 7, gl_section_fields);
+   else if (!strcmp(name, "gl_text"))
+      return rec_structnamed(&gl_text, "gl_text", 5, gl_text_fields);
+   else if (!strcmp(name, "gl_rectangle"))
+      return rec_structnamed(&gl_rectangle, "gl_rectangle", 6,
+                             gl_rectangle_fields);
+   else if (!strcmp(name, "gl_circle"))
+      return rec_structnamed(&gl_circle, "gl_circle", 7, gl_circle_fields);
+   else if (!strcmp(name, "gl_arc"))
+      return rec_structnamed(&gl_arc, "gl_arc", 8, gl_arc_fields);
+   else if (!strcmp(name, "gl_curve"))
+      return rec_structnamed(&gl_curve, "gl_curve", 3, gl_curve_fields);
+   else if (!strcmp(name, "gl_attribs"))
+      return rec_structnamed(&gl_attribs, "gl_attribs", 8, gl_attribs_fields);
+   else if (!strcmp(name, "gl_shading"))
+      return rec_structnamed(&gl_shading, "gl_shading", 6, gl_shading_fields);
+   else if (!strcmp(name, "gl_fog"))
+      return rec_structnamed(&gl_fog, "gl_fog", 5, gl_fog_fields);
+   else if (!strcmp(name, "gl_particles"))
+      return rec_structinate(&gl_particles, "gl_particles", 19,
+                             gl_particles_fields);
+   else if (!strcmp(name, "gl_effect"))
+      return rec_structnamed(&gl_effect, "gl_effect", 6, gl_effect_fields);
+   else if (!strcmp(name, "gl_skybox"))
+      return rec_structnamed(&gl_skybox, "gl_skybox", 6, gl_skybox_fields);
+   else if (!strcmp(name, "gl_shadows"))
+      return rec_structnamed(&gl_shadows, "gl_shadows", 5, gl_shadows_fields);
+   else if (!strcmp(name, "gl_model"))
+      return rec_structinate(&gl_model, "gl_model", 21, gl_model_fields);
 #endif                                  /* Graphics3D */
 
    return 0;
@@ -250,21 +349,36 @@ void getatexcoord(double d, char *b)
    else sprintf(b,"%.3f",d);
 }
 
-/* get the user specified texture coordinates */
-int gettexcoords(wbp w, char *buf)
+/*
+ * get the user specified texture coordinates, in a string of its own that
+ * the caller frees, or NULL if there is no memory for it
+ */
+char *gettexcoords(wbp w)
 {
-   char *s = buf;
-   int i;
    wcp wc = w->context;
-   getatexcoord(wc->texcoords->a[0], s);
+   size_t size = 64, used = 0;
+   char *s = malloc(size), *t, one[400];        /* any real as %.3f */
+   int i;
 
-   s += strlen(s);
-   for (i = 1; i < wc->numtexcoords; i++) {
-      *s++ = ',';
-      getatexcoord(wc->texcoords->a[i], s);
-      s += strlen(s);
-     }
-   return Succeeded;
+   if (s == NULL)
+      return NULL;
+   s[0] = '\0';
+   for (i = 0; wc->texcoords != NULL && i < wc->numtexcoords; i++) {
+      getatexcoord(wc->texcoords->a[i], one);
+      if (used + strlen(one) + 2 > size) {
+         size = 2 * size + strlen(one);
+         if ((t = realloc(s, size)) == NULL) {
+            free(s);
+            return NULL;
+            }
+         s = t;
+         }
+      if (i > 0)
+         s[used++] = ',';
+      strcpy(s + used, one);
+      used += strlen(one);
+      }
+   return s;
 }
 
 int gettexture(wbp w, dptr dp)
@@ -279,72 +393,62 @@ int gettexture(wbp w, dptr dp)
       return Failed;
 }
 
-int init_3dcontext(wcp wc)
+/*
+ * init_3dcontext(w) - the defaults of a 3D window, w, and of the attributes
+ * of its first context.
+ */
+int init_3dcontext(wbp w)
 {
-  /* set defaults for attributes */
-   wc->eyeupx = wc->eyeupz = 0.0;
-   wc->eyeupy = 1.0;
-   wc->dim = 3;
+   wsp ws = w->window;
+   wcp wc = w->context;
+
+   ws->eyeupx = ws->eyeupz = 0.0;
+   ws->eyeupy = 1.0;
+   ws->eyeposx = ws->eyeposy =  ws->eyeposz = ws->eyedirx = ws->eyediry = 0.0;
+   ws->eyedirz = -100.0;
+   ws->selectionenabled = 0;
+   ws->selectionrendermode=0;
+   ws->selectionnamelistsize=256;
+   ws->selectionnamecount=0;
+   ws->selectionnamelist = malloc(ws->selectionnamelistsize*sizeof(char*));
+   if (ws->selectionnamelist == NULL) return Failed;
+   ws->app_use_selection3D = 0;
+   ws->buffermode = IMMEDIATE3D;
+
+   memset(&wc->a3d, 0, sizeof(wc->a3d));
    wc->slices = 15;
    wc->rings = 10;
-   wc->selectionenabled = 0;
-   wc->selectionrendermode=0;
-   wc->selectionnamelistsize=256;
-   wc->selectionnamecount=0;
-   wc->selectionnamelist = malloc(wc->selectionnamelistsize*sizeof(char*));
-   if (wc->selectionnamelist == NULL) return Failed;
-   wc->app_use_selection3D = 0;
-
-   wc->eyeposx = wc->eyeposy =  wc->eyeposz = wc->eyedirx = wc->eyediry = 0.0;
-   wc->eyedirz = -100.0;
-   wc->autogen = 1;
    wc->normode = 1;
-   wc->normals = NULL;
-   wc->texmode = wc->numtexcoords = 0;
-
-   wc->texcoords = NULL;
-   wc->curtexture = -1;
-   wc->buffermode = IMMEDIATE3D;
    wc->meshmode = U3D_POLYGON;
+   wc->curtexture = -1;
+   reset_3dattrs(w);
+   ws->start3d = wc->a3d;
    return Succeeded;
 }
 
-int copy_3dcontext(wcp wc, wcp rv)
+/*
+ * reset_3dattrs(w) - what a display list starts with, whatever came before
+ * it: the material, and the attributes that say how one thing is drawn.
+ * The others (slices, rings, texmode, texfilter, meshmode, normode,
+ * Normals(), the texture, the font, the layer and the overlay) are often
+ * set once, and stay as they are.
+ */
+void reset_3dattrs(wbp w)
 {
-  /* set defaults for attributes */
-   rv->eyeupx = wc->eyeupx;
-   rv->eyeupz = wc->eyeupz;
-   rv->eyeupy = wc->eyeupy;
-   rv->dim = wc->dim;
-   rv->slices = wc->slices;
-   rv->rings = wc->rings;
-   rv->selectionenabled = wc->selectionenabled;
-   rv->selectionrendermode = wc->selectionrendermode;
-   rv->selectionnamelistsize = wc->selectionnamelistsize;
-   rv->selectionnamecount = wc->selectionnamecount;
-   rv->selectionnamelist = wc->selectionnamelist;
-   rv->app_use_selection3D = wc->app_use_selection3D;
+   wcp wc = w->context;
 
-   rv->eyeposx = wc->eyeposx;
-   rv->eyeposy = wc->eyeposy;
-   rv->eyeposz = wc->eyeposz;
-   rv->eyedirx = wc->eyedirx;
-   rv->eyediry = wc->eyediry;
-   rv->eyedirz = wc->eyedirz;
-   rv->autogen = wc->autogen;
-   rv->normode = wc->normode;
-   rv->normals = wc->normals;
-   rv->texmode = wc->texmode;
-   rv->numtexcoords = wc->numtexcoords;
-
-   rv->texcoords = wc->texcoords;
-   rv->curtexture = wc->curtexture;
-   rv->buffermode = wc->buffermode;
-   rv->meshmode = wc->meshmode;
-   rv->fov = wc->fov;
-   return Succeeded;
+   u3d_defaultmaterial(&wc->mat);
+   wc->linewidth3d = 1;
+   if (LINEWIDTH(w) != 1)
+      setlinewidth(w, 1);              /* and the 2D one goes along */
+   wc->dim = 3;
+   wc->autogen = 1;
+   wc->numtexcoords = 0;
+   wc->texcoords = NULL;
+   wc->numcolors = 0;
+   wc->colors = NULL;
+   resetlooks(w);
 }
-
 
 /*
  * push matrix and return a descriptor for a corresponding record
@@ -362,7 +466,7 @@ int pushmatrix_rd(wbp w, dptr f)
    makecurrent(w);
 
    /* push a copy of the top matrix, if possible */
-   if (pushmatrix() == 0)
+   if (u3d_pushmatrix() != Succeeded)
       return 151;
 
    /*
@@ -378,7 +482,7 @@ int pushmatrix_rd(wbp w, dptr f)
        return Failed;
    MakeInt(draw_code, &(rp->fields[1]));
 
-   c_put(&(w->window->funclist), f);
+   dlist_put(w, f);
    return 0;
 }
 
@@ -388,10 +492,8 @@ int pushmatrix_rd(wbp w, dptr f)
 int section_length(wbp w)
 {
    wsp ws = w->window;
-   int i, tmp, flag=0;
-   C_integer v;
-   tended struct descrip flist, save_flist, fname;
-   tended struct b_list *funclist;
+   int i, flag=0;
+   tended struct descrip flist, save_flist;
    tended struct b_list *hp;
    tended struct b_lelem *bp;
    tended struct b_record *rp;
@@ -414,23 +516,18 @@ int section_length(wbp w)
       used--;
       if (k<0) k=bp->nslots-1;
 
-      if (used<=0) {
+      if (used<=0 && i + 1 < elements) {
          bp = (struct b_lelem *) bp->listprev;
          used = bp->nused;
          k = bp->first + used-1;
-         if (k>=bp->nslots) k=k-bp->nslots-1;
+         if (k>=bp->nslots) k = k - bp->nslots;
       }
       if (is:record(flist)) {
          rp = BlkD(flist, Record);
-         fname = rp->fields[0];
-         tmp=si_s2i(redraw3Dnames, StrLoc(fname));
-
-         if (tmp == -1) {
-            return Failed;
-            }
-         if ((tmp & ~0xf)==REDRAW_MARK) {
-             if (!cnv:C_integer(rp->fields[4], v)) return Failed;
-             if (v==0) {
+         if (!is:null(gl_mark) && rp->recdesc == BlkLoc(gl_mark)) {
+             /* the last section that is still open; one that is closed
+                has its count, which is 0 if it is empty */
+             if (is:null(rp->fields[4])) {
                 save_flist = flist;
                 flag = 1;
                 break;
@@ -440,12 +537,12 @@ int section_length(wbp w)
       }
 
    /* # of elements plus the new element which mark the end of the section */
-   if (w->context->selectionenabled) i++;
+   if (w->window->selectionenabled) i++;
 
    if (flag) {  /* count */
       MakeInt(i, &(((struct b_record *) BlkLoc(save_flist))->fields[4]));
       }
-   return Succeeded;
+   return i;
 }
 
 /*
@@ -471,7 +568,7 @@ int setdim(wbp w, char* s)
    /* put the value of dim on the list of functions */
    MakeInt(dim, &d);
    c_put(&f, &d);
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
    return Succeeded;
 }
 
@@ -480,16 +577,15 @@ int setdim(wbp w, char* s)
 /* this set the eyeup, eyedir, and the eyepos attributes */
 int seteye(wbp w, char *s)
 {
-   wcp wc = w->context;
 
    if (sscanf(s, " %lf , %lf , %lf , %lf , %lf , %lf , %lf , %lf , %lf ",
-              &(wc->eyeposx), &(wc->eyeposy), &(wc->eyeposz),
-              &(wc->eyedirx), &(wc->eyediry), &(wc->eyedirz),
-              &(wc->eyeupx),  &(wc->eyeupy),  &(wc->eyeupz)) != 9) {
+              &(w->window->eyeposx), &(w->window->eyeposy), &(w->window->eyeposz),
+              &(w->window->eyedirx), &(w->window->eyediry), &(w->window->eyedirz),
+              &(w->window->eyeupx),  &(w->window->eyeupy),  &(w->window->eyeupz)) != 9) {
       return RunError;
       }
 
-   if (wc->buffermode == IMMEDIATE3D && redraw3D(w) == Failed)
+   if (w->window->buffermode == IMMEDIATE3D && redraw3D(w) == Failed)
       return Failed;
    return Succeeded;
 }
@@ -498,12 +594,11 @@ int seteye(wbp w, char *s)
 int seteyedir(wbp w, char *s)
 {
    char *s2 = s;
-   wcp wc = w->context;
 
    while (isspace(*s2)) s2++;
    /* find the x-coordinate of eyedir */
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.')) return RunError;
-   wc->eyedirx = atof(s2);
+   w->window->eyedirx = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -514,7 +609,7 @@ int seteyedir(wbp w, char *s)
    /* find the y-coordinate */
    if (*s2++ != ',') return RunError;
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.')) return RunError;
-   wc->eyediry= atof(s2);
+   w->window->eyediry= atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -525,7 +620,7 @@ int seteyedir(wbp w, char *s)
    /* find the z-coordinate */
    if (*s2++ != ',') return RunError;
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.')) return RunError;
-   wc->eyedirz = atof(s2);
+   w->window->eyedirz = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -535,7 +630,7 @@ int seteyedir(wbp w, char *s)
       }
    /* if there are more entries return an error */
    if (*s2) return RunError;
-   if (w->context->buffermode == IMMEDIATE3D)
+   if (w->window->buffermode == IMMEDIATE3D)
       redraw3D(w);
    return Succeeded;
 }
@@ -544,7 +639,6 @@ int seteyedir(wbp w, char *s)
 int seteyepos(wbp w, char *s)
 {
    char *s2 =s;
-   wcp wc = w->context;
 
    /* parse string */
    while (isspace(*s2)) s2++;
@@ -552,7 +646,7 @@ int seteyepos(wbp w, char *s)
    /* get the x-coordinate of eyepos */
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.'))
       return RunError;
-   wc->eyeposx = atof(s2);
+   w->window->eyeposx = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -563,7 +657,7 @@ int seteyepos(wbp w, char *s)
    /* get the y-coordinate of eyepos */
    if (*s2++ != ',') return RunError;
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.')) return RunError;
-   wc->eyeposy = atof(s2);
+   w->window->eyeposy = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -574,7 +668,7 @@ int seteyepos(wbp w, char *s)
    /* get the z-coordinate of eyepos */
    if (*s2++ != ',') return RunError;
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.')) return RunError;
-   wc->eyeposz = atof(s2);
+   w->window->eyeposz = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -584,7 +678,7 @@ int seteyepos(wbp w, char *s)
       }
    if (*s2) return RunError;
 
-   if (w->context->buffermode == IMMEDIATE3D)
+   if (w->window->buffermode == IMMEDIATE3D)
       redraw3D(w);
    return Succeeded;
 }
@@ -594,14 +688,13 @@ int seteyepos(wbp w, char *s)
 int seteyeup(wbp w, char *s)
 {
    char *s2 = s;
-   wcp wc = w->context;
 
    while (isspace(*s2)) s2++;
 
    /* set the x-coordinate of eyeyp */
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.'))
       return RunError;
-   wc->eyeupx = atof(s2);
+   w->window->eyeupx = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -613,7 +706,7 @@ int seteyeup(wbp w, char *s)
    if (*s2++ != ',') return RunError;
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.'))
       return RunError;
-   wc->eyeupy= atof(s2);
+   w->window->eyeupy= atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -626,7 +719,7 @@ int seteyeup(wbp w, char *s)
    if (*s2++ != ',') return RunError;
    if (!isdigit(*s2) && (*s2 != '-') &&(*s2 != '.'))
       return RunError;
-   wc->eyeupz = atof(s2);
+   w->window->eyeupz = atof(s2);
 
    if (*s2 == '-') s2++;
    while (isdigit(*s2)) s2++;
@@ -635,7 +728,7 @@ int seteyeup(wbp w, char *s)
       while (isdigit(*s2)) s2++;
       }
    if (*s2) return RunError;
-   if (w->context->buffermode == IMMEDIATE3D)
+   if (w->window->buffermode == IMMEDIATE3D)
       redraw3D(w);
    return Succeeded;
 }
@@ -655,20 +748,35 @@ int setfov(wbp w, char* s)
       end++;
    if (end == s || *end != '\0' || fov < 0.0 || fov >= 180.0)
       return Failed;
-   w->context->fov = fov;
+   w->window->fov = fov;
    if (!ws->canvas3d || ws->width <= 0 || ws->height <= 0)
       return Succeeded;                 /* open() sets the view later */
 
    makecurrent(w);
 #if HAVE_LIBGL
-   glMatrixMode(GL_PROJECTION);
-   glLoadIdentity();
-   gl_view_frustum(w, ws->width, ws->height);
-   glMatrixMode(GL_MODELVIEW);
+   u3d_resize(w, ws->width, ws->height);
 #endif                                  /* HAVE_LIBGL */
    /* with buffer=on, the next Refresh() shows the new view */
-   if (w->context->buffermode == IMMEDIATE3D)
+   if (w->window->buffermode == IMMEDIATE3D)
       redraw3D(w);
+   return Succeeded;
+}
+
+/*
+ * set the resolution attribute: with how many pixels a 3D scene is drawn,
+ * before it is enlarged to the window's size.  Up to 1 it is a part of the
+ * width and height, and above 1 the pixels of the shorter side.
+ */
+int setresolution(wbp w, char* s)
+{
+   char *end;
+   double res = strtod(s, &end);
+
+   while (*end == ' ')
+      end++;
+   if (end == s || *end != '\0' || !(res > 0.0 && res <= 1e6))
+      return Failed;
+   w->window->resolution = res;         /* the next Refresh() follows it */
    return Succeeded;
 }
 
@@ -699,7 +807,7 @@ int setnormode(wbp w, char* s)
 
    MakeInt(wc->normode, &mode);
    c_put(&f, &mode);
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
    return Succeeded;
 }
 
@@ -723,7 +831,148 @@ int setrings(wbp w, char* s)
    c_put(&f, &val);
    wc->rings = rings;
 
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
+   return Succeeded;
+}
+
+/*
+ * setlayer(w, n) - what is drawn from now on is in layer n: closer than
+ * what is in a lower one, farther than what is in a higher one.  In the
+ * scene it orders what is see-through.
+ */
+int setlayer(wbp w, C_integer n)
+{
+   tended struct descrip f;
+   struct descrip val;
+
+   if (n < -2147483647 - 1 || n > 2147483647)
+      return RunError;
+   if (create3Dlisthdr(&f, "layer", 4) != Succeeded)
+      return RunError;
+   MakeInt(n, &val);
+   c_put(&f, &val);
+   w->context->layer = n;
+   if (n != 0)
+      w->window->listordered = 1;
+   dlist_put(w, &f);
+   return Succeeded;
+}
+
+/*
+ * setoverlay(w, s) - draw over the scene from now on, in the window's
+ * pixels ("on"), or in the scene ("off").
+ */
+int setoverlay(wbp w, char *s)
+{
+   tended struct descrip f;
+   struct descrip val;
+   int on;
+
+   if (!strcmp(s, "on"))
+      on = 1;
+   else if (!strcmp(s, "off"))
+      on = 0;
+   else
+      return RunError;
+   if (create3Dlisthdr(&f, "overlay", 4) != Succeeded)
+      return RunError;
+   MakeInt(on, &val);
+   c_put(&f, &val);
+   w->context->overlay = on;
+   if (on)
+      w->window->listordered = 1;
+   dlist_put(w, &f);
+   return Succeeded;
+}
+
+/*
+ * showdraw3d(w) - show what a function has just drawn.  Where layers or the
+ * overlay decide what is in front, the whole window is drawn.
+ */
+void showdraw3d(wbp w)
+{
+   if (w->window->listordered)
+      redraw3D(w);
+   else
+      swapbuffers(w, 0);
+}
+
+/*
+ * overshape(w, argv, argc, name, f) - for each group of the arguments of
+ * the function called name, which draws in the overlay, put a record of
+ * what it draws on the display list, and make f the last one.  Arguments
+ * that are left out have the defaults they have in a 2D window.
+ */
+int overshape(wbp w, dptr argv, int argc, char *name, dptr f)
+{
+   tended struct b_record *rp;
+   tended struct descrip val;
+   dptr constr;
+   char *type;
+   double v[6];
+   int what = si_s2i(redraw3Dnames, name);
+   int i, j, n, nf, needed = 0, extent = -1;
+
+   switch (what & ~15) {
+      case REDRAW_RECTANGLE: case REDRAW_FILLRECTANGLE:
+         type = "gl_rectangle";
+         break;
+      case REDRAW_CIRCLE: case REDRAW_FILLCIRCLE:
+         type = "gl_circle";
+         needed = 3;
+         extent = 4;
+         break;
+      case REDRAW_ARC: case REDRAW_FILLARC:
+         type = "gl_arc";
+         extent = 5;
+         break;
+      default:
+         type = "gl_text";
+         needed = 3;
+         break;
+      }
+   if ((constr = rec_structor3d(type)) == NULL)
+      syserr("failed to create opengl record constructor");
+   nf = BlkD(*constr, Proc)->nfields;
+   n = nf - 2;                          /* arguments of each */
+
+   for (i = 0; i < argc || i == 0; i += n) {
+      if (argc - i < needed)
+         ReturnErrNum(146, RunError);
+      Protect(rp = alcrecd(nf, BlkLoc(*constr)), return RunError);
+      f->dword = D_Record;
+      BlkLoc(*f) = (union block *)rp;
+      for (j = 0; j < nf; j++)
+         rp->fields[j] = nulldesc;
+      MakeStr(name, strlen(name), &rp->fields[0]);
+      MakeInt(what, &rp->fields[1]);
+      for (j = 0; j < n; j++) {
+         val = (i + j < argc) ? argv[i + j] : nulldesc;
+         if (j >= (what & 15)) {        /* the string */
+            if (!cnv:string(val, val))
+               ReturnErrVal(103, val, RunError);
+            }
+         else if (!is:null(val)) {
+            if (!cnv:C_double(val, v[j]))
+               ReturnErrVal(102, val, RunError);
+            }
+         else if (j < needed)
+            ReturnErrVal(102, val, RunError);
+         else {
+            v[j] = (j == extent) ? 2 * Pi :
+                   (j == 2 && extent != 4) ? w->window->width - v[0] :
+                   (j == 3 && extent != 4) ? w->window->height - v[1] : 0.0;
+            if (j == extent)
+               MakeRealAlc(v[j], &val);
+            else if (v[j] == (word)v[j])
+               MakeInt((word)v[j], &val);
+            else
+               MakeRealAlc(v[j], &val);
+            }
+         rp->fields[j + 2] = val;
+         }
+      dlist_put(w, f);
+      }
    return Succeeded;
 }
 
@@ -747,7 +996,7 @@ int setslices(wbp w, char* s)
    c_put(&f, &val);
    wc->slices = slices;
 
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
    return Succeeded;
 }
 
@@ -760,7 +1009,6 @@ int settexmode(wbp w, char* s)
    tended struct descrip f;
    tended struct descrip mode;
    wcp wc = w->context;
-   int oldtexmode = wc->texmode;
 
    makecurrent(w);
     /* create a list */
@@ -787,13 +1035,31 @@ int settexmode(wbp w, char* s)
    else
       return RunError;
 
-   if (((oldtexmode == 0) && (wc->texmode != 0)) ||
-       ((oldtexmode != 0) && (wc->texmode == 0)))
-      apply_texmodechange(w);
-
    MakeInt(wc->texmode, &mode);
    c_put(&f, &mode);
-   c_put(&(w->window->funclist), &f);
+   dlist_put(w, &f);
+   return Succeeded;
+}
+
+/*
+ * settexfilter(w, s) - what a texture looks like from so near that its
+ * pixels are larger than those of the window: squares (nearest), or colors
+ * that go over into one another (linear).
+ */
+int settexfilter(wbp w, char* s)
+{
+   tended struct descrip f;
+   struct descrip val;
+   int linear = !strcmp(s, "linear");
+
+   if (!linear && strcmp(s, "nearest"))
+      return RunError;
+   if (create3Dlisthdr(&f, "texfilter", 4) != Succeeded)
+      return RunError;
+   MakeInt(linear, &val);
+   c_put(&f, &val);
+   w->context->texlinear = linear;
+   dlist_put(w, &f);
    return Succeeded;
 }
 
@@ -815,6 +1081,8 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
    int nfields, draw_code;
    tended struct descrip d;
    tended struct b_record *rp;
+   tended char *name = str;             /* the collector may move it */
+   struct b_file *fb;
    static dptr constr;
    int wt_index;
    int ttype;
@@ -840,17 +1108,17 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
         return Failed;
       MakeInt(draw_code, &(rp->fields[1]));
 
-     Protect(BlkLoc(rp->fields[3]) =
-            (union block *)alcfile((FILE *)w, Fs_Window|Fs_Read|Fs_Write
+     Protect(fb = alcfile((FILE *)w, Fs_Window|Fs_Read|Fs_Write
                       | (w->context->is_3D?Fs_Window3D:0)
                       , &emptystr), return Failed);
 
+     BlkLoc(rp->fields[3]) = (union block *)fb;
      rp->fields[3].dword = D_File;
      }
    else
       rp = BlkD(*f, Record);
 
-   s=str;
+   s = name;
    while(isspace(*s)) s++;
    while(isdigit(*s)) s++;
    while(isspace(*s)) s++;
@@ -860,7 +1128,7 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
       ttype = 1;
       }
 
-   wt_index = lookup_texture_byname(w, str, len, ttype, curtex);
+   wt_index = lookup_texture_byname(w, name, len, ttype, curtex);
    if (wt_index == Failed) return Failed;
 
    /*
@@ -870,7 +1138,7 @@ int settexture(wbp w, char* str, int len, struct descrip *f, int curtex,
     */
    MakeInt(wc->curtexture, &(rp->fields[2]));
 
-   c_put(&(w->window->funclist), f);
+   dlist_put(w, f);
 
    return Succeeded;
 }
@@ -884,7 +1152,125 @@ int create_display_list(wbp w, int size)
       return Failed;
 
    w->window->funclist.dword = D_List;
+   w->window->listserial = w->context->serial;
+   w->context->listwindow = w->window;
+   w->window->listattribs = 0;
+   w->window->listordered = (w->context->layer != 0 || w->context->overlay);
 
    return Succeeded;
+}
+
+/*
+ * array_list(ap, n) - see to it that the n numbers in *ap, if there are
+ * any, have a list.  The collector may move *ap.  Returns 0 if there is no
+ * room for it.
+ */
+static int array_list(struct b_realarray **ap, int n)
+{
+   if (n > 0 &&
+       ((*ap)->listp == NULL ||
+        Blk((*ap)->listp, List)->listhead != (union block *)*ap))
+      Protect(alclisthdr(n, (union block *)*ap), return 0);
+   return 1;
+}
+
+/*
+ * put_array(d, ap, n) - make d the list of the n numbers in ap.
+ */
+static void put_array(dptr d, struct b_realarray *ap, int n)
+{
+   if (n > 0) {
+      d->vword.bptr = ap->listp;
+      d->dword = D_List;
+      }
+}
+
+/*
+ * dlist_attribs(w) - put all the attributes that w draws with on the display
+ * list, in one record.
+ */
+static void dlist_attribs(wbp w)
+{
+   static dptr constr = NULL;
+   struct u3d_attrs a = w->context->a3d;
+   tended struct descrip f;
+   tended struct b_record *rp;
+   char *s;
+   int i;
+
+   if (!constr && !(constr = rec_structor3d("gl_attribs")))
+      syserr("failed to create opengl record constructor");
+   Protect(rp = alcrecd(BlkD(*constr, Proc)->nfields, BlkLoc(*constr)), return);
+   f.dword = D_Record;
+   f.vword.bptr = (union block *) rp;
+   MakeStr("Attribs", 7, &rp->fields[0]);
+   MakeInt(REDRAW_ATTRIBS, &rp->fields[1]);
+
+   for (i = 2; i < 8; i++)
+      rp->fields[i] = nulldesc;
+   if (w->context->shading != NULL) {
+      rp->fields[6].dword = D_Record;
+      rp->fields[6].vword.bptr = (union block *)w->context->shading;
+      }
+   if (w->context->fogrec != NULL) {
+      rp->fields[7].dword = D_Record;
+      rp->fields[7].vword.bptr = (union block *)w->context->fogrec;
+      }
+
+   if (a.layer != 0 || a.overlay)
+      w->window->listordered = 1;
+
+   /* the arrays go in fields of their own, where they are not lost */
+   if (a.normals == NULL) a.numnormals = 0;
+   if (a.texcoords == NULL) a.numtexcoords = 0;
+   if (a.colors == NULL) a.numcolors = 0;
+   a.normals = a.texcoords = a.colors = NULL;
+   a.shading = a.fogrec = NULL;
+   Protect(s = alcstr((char *)&a, sizeof(a)), return);
+   StrLoc(rp->fields[2]) = s;
+   SetStrLen(rp->fields[2], sizeof(a));
+   if (!array_list(&w->context->normals, a.numnormals) ||
+       !array_list(&w->context->texcoords, a.numtexcoords) ||
+       !array_list(&w->context->colors, a.numcolors * 4))
+      return;
+   put_array(&rp->fields[3], w->context->normals, a.numnormals);
+   put_array(&rp->fields[4], w->context->texcoords, a.numtexcoords);
+   put_array(&rp->fields[5], w->context->colors, a.numcolors * 4);
+   c_put(&(w->window->funclist), &f);
+   w->window->listattribs = BlkD(w->window->funclist, List)->size;
+}
+
+/*
+ * dlist_put(w, f) - add f, what a function drew or set, to the display list
+ * of w's window.  A window drawn on through several bindings, such as those
+ * that Clone() makes, has one list for them all.  Where another binding goes
+ * on with it, that one's attributes are put on it first.
+ */
+void dlist_put(wbp w, dptr f)
+{
+   wsp ws = w->window;
+
+   /* a context may have changed since, on the list of another window */
+   if (ws->listserial != w->context->serial || w->context->listwindow != ws) {
+      dlist_attribs(w);
+      ws->listserial = w->context->serial;
+      w->context->listwindow = ws;
+      }
+   c_put(&(ws->funclist), f);
+}
+
+/*
+ * dlist_section(w, n) - the section of the last n entries is closed.  It can
+ * be skipped, so if the attributes of a binding are in it, those of the
+ * binding that goes on are put on the list again after it.  They are not
+ * otherwise: a copy of a section around this one has the attributes in
+ * effect where it is drawn.
+ */
+void dlist_section(wbp w, word n)
+{
+   wsp ws = w->window;
+
+   if (ws->listattribs > BlkD(ws->funclist, List)->size - n)
+      ws->listserial = 0;
 }
 #endif                                  /* Graphics3D */

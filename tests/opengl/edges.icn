@@ -1,0 +1,295 @@
+#
+# Corner cases of the 3D functions, checked by the pixels they draw: a
+# matrix left pushed, deep matrix stacks, a light given to open() or to
+# Clone(), long lists of texture coordinates, records given to Texture(),
+# a picture given to it again, a texture whose binding is gone, a display
+# list record that is too short, or has such a record in it, lists of small numbers, .x models with an
+# empty mesh, opposite rotation keys, frames without end or numbers that
+# are not finite, and a model loaded while the heap is collected.
+#
+global files
+record other(name, code)
+record single(name)
+record empty()
+
+procedure main()
+   local w, w2, canvas, a, b, i, r, s, l, f, x
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("edges", "gl", "size=160,120", "bg=black", "buffer=on",
+             "light0=on, diffuse red; ambient black; position 0,0,1",
+             canvas) | stop("no 3D window: ", &errortext)
+
+   Fg(w, "diffuse white; ambient black")
+   square(w)
+   a := at(w, 80, 60)
+   result("light of open()", create a[1] > 10000 & a[2] = a[3] = 0)
+   w2 := Clone(w, "gl", "size=60,60", "pos=0,0", "bg=black", "buffer=on",
+               "light0=on, diffuse red; ambient black; position 0,0,1") |
+      stop("no 3D subwindow")
+   Fg(w2, "diffuse white; ambient black")
+   square(w2)
+   a := at(w2, 30, 30)
+   result("light of Clone()", create a[1] > 10000 & a[2] = a[3] = 0)
+   close(w2)
+   WAttrib(w, "light0=diffuse white")
+
+   # each redraw starts from the matrix the display list began with
+   EraseArea(w)
+   PushMatrix(w)
+   Translate(w, 0.4, 0, 0)
+   square(w)
+   a := row(w)
+   every 1 to 40 do Refresh(w)
+   result("matrix left pushed", create a = row(w) > 0)
+   PopMatrix(w)
+
+   # a matrix set in projection mode holds for what comes after it, with
+   # shadows and without
+   EraseArea(w)
+   MatrixMode(w, "projection")
+   Scale(w, 0.5, 0.5, 1)
+   MatrixMode(w, "modelview")
+   square(w)
+   a := row(w)
+   r := Shadows(w)
+   result("projection scaled", create 0 < a & a = row(w))
+   MatrixMode(w, "projection")
+   IdentityMatrix(w)
+   MatrixMode(w, "modelview")
+
+   # as many texture coordinates as there are come back
+   l := list(4000, 0.25)
+   WAttrib(w, "texcoord=0,0,1,0,1,1,0,1")
+   Texcoord(w, l)
+   s := WAttrib(w, "texcoord")
+   i := 0
+   every find(",", s) do i +:= 1
+   write("texture coordinates: ", i + 1)
+   WAttrib(w, "texcoord=auto")
+
+   # Texture() replaces the texture of a record of its own, and takes no
+   # other record
+   r := Texture(w, "1,c1,7")
+   Texture(w, "1,c1,3")
+   s := Texture(w, "1,c1,2", r)
+   result("texture replaced", create s.texture_handle = r.texture_handle)
+   # which makes no new one
+   every 1 to 100 do s := Texture(w, "1,c1,2", r)
+   result("no texture more", create
+          Texture(w, "1,c1,4").texture_handle = r.texture_handle + 2)
+   result("not a texture", create (&error := 2) &
+          not Texture(w, other("Texture")) & &errornumber = 103 &
+          not Texture(w, "1,c1,2", other("Texture")) & &errornumber = 103)
+   &error := 0
+
+   # a picture that is read already is current again after Texture(), also
+   # in a section of a window that has a clone
+   f := (getenv("TEST_SRCDIR") || "/" | "") || "unicon.gif"
+   every l := [f] | [f, "1,c1,3", f] do {
+      w2 := open("again", "gl", "size=160,120", "bg=black", "buffer=on",
+                 canvas) | stop("no 3D window: ", &errortext)
+      WAttrib(w2, "texmode=on")
+      Clone(w2, "overlay=on")
+      every Texture(w2, !l) do DrawCube(w2, 0, 0, -50, 1)
+      WSection(w2, "part")
+      square(w2)
+      WSection(w2)
+      a := b
+      b := at(w2, 80, 60)
+      close(w2)
+      }
+   result("the same picture again", create
+          a[1] = b[1] & a[2] = b[2] & a[3] = b[3])
+
+   # a texture is drawn on through the binding it was made with
+   r := Texture(w, "2,c1,7777")
+   result("drawn on a texture", create FillRectangle(r, 0, 0, 1, 1))
+   w2 := Clone(w)
+   r := Texture(w2, "2,c1,3333")
+   Uncouple(w2)
+   result("texture of a binding that is gone",
+          create not FillRectangle(r, 0, 0, 1, 1))
+
+   # a display list record with fewer fields than its code needs
+   EraseArea(w)
+   r := DrawTorus(w, 0, 0, -4, 1, 0.2)
+   EraseArea(w)
+   put(WindowContents(w), other("DrawTorus", r.code))
+   result("short record", create (&error := 1) & not Refresh(w) &
+          &errornumber = 205)
+   # lists that lost their last element, a code that says there are more
+   # numbers, and a name that is none
+   every s := "red" | "slices" | "normals" | "matrix" | "line" | "torus" do {
+      EraseArea(w)
+      case s of {
+         "red": Fg(w, s)
+         "slices": WAttrib(w, "slices=20")
+         "normals": Normals(w, 0, 0, 1, 0, 0, 1)
+         "matrix": MultMatrix(w, 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1)
+         "line": DrawLine(w, 0, 0, -4, 1, 1, -4)
+         "torus": DrawTorus(w, 0, 0, -4, 1, 0.2)
+         }
+      r := WindowContents(w)[1]
+      if s == "torus" then r.code +:= 5
+      else pull(r)
+      result("changed entry, " || s, create (&error := 1) &
+             not Refresh(w) & &errornumber = 205)
+      &error := 0
+      }
+   EraseArea(w)
+   r := DrawTorus(w, 0, 0, -4, 1, 0.2)
+   r.name := 7
+   result("section over a name that is none", create WSection(w))
+
+   # records with no code after a copy of a section, which is looked up first
+   every x := single("Mark") | empty() do {
+      EraseArea(w)
+      r := WSection(w, "part")
+      DrawCube(w, 0, 0, -4, 1)
+      WSection(w)
+      DrawSection(w, 1, 0, 0, r)
+      put(WindowContents(w), x)
+      result("after a copy, " || type(x), create (&error := 1) &
+             not Refresh(w) & &errornumber = 205)
+      &error := 0
+      }
+
+   # the same for those in the record of a binding's attributes
+   every s := "shading" | "fogrec" | "attribs" do {
+      EraseArea(w)
+      Shading(w, "toon")
+      Fog(w, "red")
+      DrawCube(w, 0, 0, -4, 1)
+      w2 := Clone(w)
+      DrawCube(w2, 1, 0, -4, 1)
+      every r := !WindowContents(w) do
+         if type(r) == "gl_attribs" then
+            case s of {
+               "shading": r[7] := other("Shading", r[7].code)
+               "fogrec": r[8] := other("Fog", r[8].code)
+               "attribs": r[3] := repl("\xff", *r[3])
+               }
+      result("changed attributes, " || s, create (&error := 1) &
+             not Refresh(w) & &errornumber = 205)
+      &error := 0
+      Uncouple(w2)
+      }
+   EraseArea(w)
+   close(w)
+
+   w := open("edges 2", "gl", "size=160,120", "bg=black", "buffer=on",
+             canvas) | stop("no 3D window: ", &errortext)
+
+   # lights in a list of numbers of any size
+   every s := &null | "int8_t" | "int32_t" | "double" do {
+      a := if /s then array(2, 0) else array(2, 0, s)
+      a[2] := 1
+      write("Shadows, ", \s | "array", ": ",
+            if Shadows(w, , , a) & Refresh(w) then "ok" else "fails")
+      EraseArea(w)
+      }
+
+   # models
+   files := []
+   f := model("Mesh Empty {\n 0;\n ;\n 0;\n ;\n}\n" || quad())
+   result("empty first mesh", create DrawModel(w, 0, 0, -4, f) & lit(w))
+
+   f := model(repl("Frame a {\n", 200000) || repl("}\n", 200000))
+   write("frames in frames: ", if DrawModel(w, 0, 0, -4, f) then "drawn"
+                               else "fails")
+   every s := "1e999" | "0e999" do {
+      f := model("AnimTicksPerSecond {\n " || s || ";\n}\n" || quad())
+      write(s, ": ", if DrawModel(w, 0, 0, -4, f) then "drawn" else "fails")
+      }
+
+   # q and -q are the same rotation, and there is no way to go between them
+   EraseArea(w)
+   f := model("Frame Arm {\n" || quad() || "}\nAnimationSet Turn {\n Animation {\n" ||
+         "  {Arm}\n  AnimationKey {\n   0;\n   2;\n   0;4;0.6,0,0,0.8;;,\n" ||
+         "   100;4;-0.6,0,0,-0.8;;;\n  }\n }\n}\n")
+   r := DrawModel(w, 0, 0, -4, f, "Turn") | stop("no model with keys")
+   r.frame := 0
+   a := picture(w)
+   r.frame := 50
+   result("opposite keys", create lit(w) & a == picture(w))
+
+   # the names of 3000 frames, with the heap collected among them
+   s := ""
+   every i := 1 to 3000 do s ||:= "Frame F" || i || repl("x", 230) || " { }\n"
+   f := model(s || quad())
+   b := []
+   every i := 1 to 40 do {
+      put(b, repl("y", 100000 + i))
+      r := DrawModel(w, 0, 0, -4, f) | stop("no model with 3000 frames")
+      every s := key(r.bones) do
+         s ? (="F" & tab(many(&digits)) & many('x') = 0 + *s + 1) |
+            stop("a bone named ", image(s[1+:20]))
+      EraseArea(w)
+      }
+   write("bones: ", *r.bones)
+   close(w)
+   every remove(!files)
+end
+
+procedure square(w)
+   return FillPolygon(w, -1, -1, -4, 1, -1, -4, 1, 1, -4, -1, 1, -4)
+end
+
+# a glowing quad of a .x file
+procedure quad()
+   return "Mesh Quad {\n 4;\n -1;-0.3;0;,1;-0.3;0;,1;0.3;0;,-1;0.3;0;;\n" ||
+          " 2;\n 3;0,1,2;,3;0,2,3;;\n MeshMaterialList {\n  1;\n  2;\n  0,0;\n" ||
+          "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;1;1;;\n  }\n }\n}\n"
+end
+
+# write model s to a new file, as a model is read from its file once
+procedure model(s)
+   local out, f
+   static n
+   initial n := 0
+   f := "edges" || (n +:= 1) || ".x"
+   out := open(f, "w") | stop("cannot write ", f)
+   write(out, "xof 0303txt 0032\n", s)
+   close(out)
+   put(files, f)
+   return f
+end
+
+# the color of a pixel once the window is redrawn
+procedure at(w, x, y)
+   local l
+   Refresh(w)
+   l := []
+   Pixel(w, x, y, 1, 1) ? while put(l, integer(tab(many(&digits)))) do
+      move(1)
+   return l
+end
+
+procedure lit(w)
+   return at(w, 80, 60)[1] > 10000
+end
+
+# how many pixels of the middle row are not black
+procedure row(w)
+   local n
+   Refresh(w)
+   n := 0
+   every "0,0,0" ~== Pixel(w, 0, 60, 160, 1) do n +:= 1
+   return n
+end
+
+# the pixels of the window, one of nine
+procedure picture(w)
+   local s, x, y
+   Refresh(w)
+   s := ""
+   every y := 0 to 119 by 3 do
+      every x := 0 to 159 by 3 do s ||:= Pixel(w, x, y, 1, 1)[1]
+   return s
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end

@@ -3,54 +3,52 @@
  *  Contents: PlayAudio, StopAudio, VAttrib.
  */
 
-#ifdef Audio
-
-"PlayAudio(s) - Play audio file."
-function{0,1} PlayAudio(fname)
-
-   if !cnv:C_string(fname) then
-      runerr(103,fname)
-
-    abstract {
-      return integer;
-      }
-
-   body {
-      int f;
-
-      if ((f = StartAudioThread(fname)) == -1) fail;
-      return C_integer f;
-      }
-end
-
-"StopAudio - kill the audio thread."
-function{1} StopAudio(f)
-
-   if !cnv:C_integer(f) then
-      runerr(103, f)
-
-   abstract {
-      return integer;
-      }
-
-   body {
-      StopAudioThread(f);
-      return C_integer 1;
-      }
-end
-
-#else                                   /* Audio */
-#ifdef SDLAudio
+#ifdef UAudio
 
 /*
- * No OpenAL in this build. SDL, already used for the window, plays the sound.
- * PlayAudio(file) plays a WAV once and returns its handle.
- * PlayAudio(file, "loop=yes") repeats a WAV, or a MIDI file where the system
- * can, on the music stream. "volume=0.45" sets the level, from 0 to 1.
- * StopAudio() stops the loop. StopAudio(n) stops the clip n.
+ * audioattr() - take the attribute d of a sound into *a, and add which one
+ * it is to *which.
  */
+int audioattr(dptr d, struct uaudio_sound *a, int *which)
+{
+   tended char *spec;
+   int k;
 
-"PlayAudio(file,attribs[]) - play a sound. Attributes are loop= and volume=."
+   if (!cnv:C_string(*d, spec))
+      ReturnErrVal(103, *d, RunError);
+   if ((k = uaudio_attr(spec, a)) == -2)
+      return Failed;
+   if (k <= 0)
+      ReturnErrVal(205, *d, RunError);
+   *which |= k;
+   return Succeeded;
+}
+
+/*
+ * audiosamples() - make *pcm from a list of numbers from -1 to 1.
+ */
+int audiosamples(dptr dp, float **pcm, word *n)
+{
+   tended struct descrip d;
+   double *a;
+   word i;
+
+   *n = BlkD(*dp, List)->size;
+   if (*n < 1)
+      return Failed;
+   if (cplist2realarray(dp, &d, 0, *n, 0) != Succeeded)
+      ReturnErrVal(102, *dp, RunError);
+   if ((*pcm = malloc(*n * sizeof(float))) == NULL)
+      ReturnErrNum(305, RunError);
+   a = ((struct b_realarray *)BlkD(d, List)->listhead)->a;
+   for (i = 0; i < *n; i++)
+      (*pcm)[i] = (float)a[i];
+   return Succeeded;
+}
+
+"PlayAudio(w,x,attribs[]) - play the sound of a file, or of a list of "
+"samples, and return its number. Attributes are loop, volume, pitch, rate, "
+"at and reach."
 function{0,1} PlayAudio(argv[argc])
 
    abstract {
@@ -58,43 +56,67 @@ function{0,1} PlayAudio(argv[argc])
       }
 
    body {
-      word i;
-      int loop = 0, k, handle, bit;
-      float gain = -1.0f, level;
+      word i, n = 0;
+      int warg = 0, which = 0, rated = 0, handle;
+      struct uaudio_sound a;
+      float *pcm = NULL;
       tended char *fname;
-      tended char *spec;
-      extern int usdl_play_wav(const char *, float);
-      extern int usdl_start_music(const char *, float);
-      extern int usdl_audio_attr(const char *, int *, float *);
+#ifdef Graphics3D
+      wbp w = NULL;
+#endif                                  /* Graphics3D */
 
-      if (argc < 1) runerr(130, nulldesc);
-      if (!cnv:C_string(argv[0], fname))
-         runerr(103, argv[0]);
-
-      for (i = 1; i < argc; i++) {
-         bit = 0;
-         level = 0.0f;
-
-         if (!cnv:C_string(argv[i], spec))
-            runerr(103, argv[i]);
-         k = usdl_audio_attr(spec, &bit, &level);
-         if (k < 0 || k == 0) runerr(205, argv[i]);
-         if (k == 1) loop = bit;
-         else gain = level;
+      uaudio_defaults(&a);
+#ifdef Graphics3D
+      if (argc > 0 && is:file(argv[0])) {
+         OptWindow(w);
+         EnsureWindow3D(w);
          }
+#endif                                  /* Graphics3D */
+      if (argc <= warg)
+         runerr(103, nulldesc);
+      if (!is:list(argv[warg]) && !cnv:C_string(argv[warg], fname))
+         runerr(103, argv[warg]);
+      for (i = warg + 1; i < argc; i++)
+         switch (audioattr(&argv[i], &a, &which)) {
+            case Failed: fail;
+            case RunError: runerr(0);
+            default:
+               if ((which & UAUDIO_RATE) && rated == 0)
+                  rated = i;
+            }
+#ifdef Graphics3D
+      if (w == NULL && is:file(kywd_xwin[XKey_Window])) {
+         w = BlkD(kywd_xwin[XKey_Window], File)->fd.wb;
+         if (ISCLOSED(w) || !w->context->is_3D)
+            w = NULL;
+         }
+      if (w != NULL)
+         a.window = w->window->serial;
+#endif                                  /* Graphics3D */
 
-      if (loop)
-         handle = usdl_start_music(fname, gain);
+      if (is:list(argv[warg])) {
+         switch (audiosamples(&argv[warg], &pcm, &n)) {
+            case Failed: fail;
+            case RunError: runerr(0);
+            }
+         handle = uaudio_play_samples(pcm, (long)n, &a);
+         }
       else {
-         if (gain < 0.0f) gain = 1.0f;
-         handle = usdl_play_wav(fname, gain);
+         if (which & UAUDIO_RATE)       /* a file has its own */
+            runerr(205, argv[rated]);
+         handle = uaudio_play(fname, &a);
          }
-      if (!handle) fail;
+      if (handle == 0)
+         fail;
+#ifdef Graphics3D
+      if (w != NULL)
+         audioeye(w);
+#endif                                  /* Graphics3D */
       return C_integer handle;
       }
 end
 
-"StopAudio(n) - stop clip n. With no argument, stop the loop."
+"StopAudio(n) - stop sound n. With no argument, stop those that loop."
 function{0,1} StopAudio(argv[argc])
 
    abstract {
@@ -103,78 +125,108 @@ function{0,1} StopAudio(argv[argc])
 
    body {
       C_integer handle;
-      extern void usdl_stop_music(void);
-      extern int usdl_stop(int);
 
-      if (argc == 0) {
-         usdl_stop_music();
+      if (argc < 1 || is:null(argv[0])) {
+         uaudio_stop_loops();
          return C_integer 1;
          }
-      if (argc != 1) runerr(130, nulldesc);
       if (!cnv:C_integer(argv[0], handle))
          runerr(101, argv[0]);
-      if (!usdl_stop((int)handle)) fail;
+      if (handle < 1 || handle > 0x7fffffff || !uaudio_stop((int)handle))
+         fail;
       return C_integer 1;
       }
 end
 
-#else                                   /* SDLAudio */
-MissingFunc1(PlayAudio)
-MissingFunc1(StopAudio)
-#endif                                  /* SDLAudio */
-#endif                                  /* Audio */
+#endif                                  /* UAudio */
 
-#if defined(SDLAudio) && !defined(Audio) && !defined(HAVE_VOICE)
-
+#ifdef UAudio
 /*
- * An integer from PlayAudio is an audio handle. Attrib() already uses a
- * bare integer for a thread, so the handle is changed here.
+ * soundattrib() - set or ask for the attributes of sound n.  The result is
+ * the value of the last one asked for, or n.  Fails if n no longer plays.
  */
+int soundattrib(C_integer n, int argc, dptr argv, dptr result)
+{
+   struct uaudio_sound a;
+   int i, which = 0, rv;
+   char buf[100];
+   tended char *spec;
 
-"VAttrib(n,attribs[]) - set loop= or volume= on a playing sound."
-function{0,1} VAttrib(argv[argc])
-
-   abstract {
-      return integer;
-      }
-
-   body {
-      word i;
-      C_integer handle;
-      int rc;
-      tended char *spec;
-      extern int usdl_clip_attrib(int, const char *);
-
-      if (argc < 2) runerr(130, nulldesc);
-      if (!cnv:C_integer(argv[0], handle))
-         runerr(101, argv[0]);
-      for (i = 1; i < argc; i++) {
-         if (!cnv:C_string(argv[i], spec))
-            runerr(103, argv[i]);
-         rc = usdl_clip_attrib((int)handle, spec);
-         if (rc < 0) runerr(205, argv[i]);
-         if (rc == 0) fail;
+   if (n < 1 || n > 0x7fffffff || !uaudio_get((int)n, &a))
+      return Failed;
+   MakeInt(n, result);
+   for (i = 1; i < argc; i++) {
+      if (!cnv:C_string(argv[i], spec))
+         ReturnErrVal(103, argv[i], RunError);
+      if (strchr(spec, '=') != NULL) {
+         if ((rv = audioattr(&argv[i], &a, &which)) != Succeeded)
+            return rv;
+         if (which & UAUDIO_RATE)
+            ReturnErrVal(205, argv[i], RunError);
          }
-      return C_integer handle;
+      else if (!strcasecmp(spec, "playing"))
+         MakeInt(n, result);
+      else if (!strcasecmp(spec, "volume"))
+         MakeRealAlc(a.volume, result);
+      else if (!strcasecmp(spec, "pitch"))
+         MakeRealAlc(a.pitch, result);
+      else if (!strcasecmp(spec, "reach"))
+         MakeRealAlc(a.reach, result);
+      else if (!strcasecmp(spec, "loop"))
+         MakeStr(a.loop ? "on" : "off", a.loop ? 2 : 3, result);
+      else if (!strcasecmp(spec, "at")) {
+         if (a.placed)
+            sprintf(buf, "%.15g,%.15g,%.15g", a.at[0], a.at[1], a.at[2]);
+         else
+            strcpy(buf, "off");
+         SetStrLen(*result, strlen(buf));
+         Protect(StrLoc(*result) = alcstr(buf, StrLen(*result)),
+                 return RunError);
+         }
+      else
+         ReturnErrVal(205, argv[i], RunError);
       }
-end
+   if (which && !uaudio_set((int)n, &a, which))
+      return Failed;
+   return Succeeded;
+}
+#endif                                  /* UAudio */
 
-#endif                                  /* SDLAudio && !Audio && !HAVE_VOICE */
-
-#if defined(HAVE_VOICE) || defined(Audio)
+#if defined(HAVE_VOICE) || defined(UAudio)
 
 /*function{0,1} VAttrib(f,attrib)*/
 
-"VAttrib(f,attrib) - set voice attribute. "
+"VAttrib(n,attribs[]) - set or get attributes of sound n: loop, volume, "
+"pitch, at, reach, playing; or set those of a voice session or the mixer."
 function{0,1} VAttrib(argv[argc])
    abstract {
-      return integer ++ string ++ list;
+      return integer ++ real ++ string ++ list;
       }
    body {
       int i,res=0;
       tended struct descrip sbuf;
       tended char *attrib = NULL;
 
+      if (argc < 1)
+         runerr(103, nulldesc);
+
+#ifdef UAudio
+      if (!is:file(argv[0])) {
+         C_integer n;
+         if (cnv:C_integer(argv[0], n)) {
+            switch (soundattrib(n, argc, argv, &result)) {
+               case Failed: fail;
+               case RunError: runerr(0);
+               }
+            return result;
+            }
+#ifndef Audio
+         runerr(101, argv[0]);
+#endif                                  /* !Audio */
+         }
+#endif                                  /* UAudio */
+
+#ifdef Audio
       /* Audio Mixer stuff */
       if (!is:file(argv[0])) {
          for(i = 0 ; i < argc ; i++ ){
@@ -185,8 +237,10 @@ function{0,1} VAttrib(argv[argc])
             }
          return C_integer res;
          }
+      else
+#endif                                  /* Audio */
       /* VoIP Stuff */
-      else {
+      {
 
 #ifdef HAVE_VOICE
          PVSESSION Ptr;
@@ -278,6 +332,41 @@ function{0,1} VAttrib(argv[argc])
       }
 end
 
-#elif !defined(SDLAudio)                /* HAVE_VOICE  || Audio */
-MissingFuncV(VAttrib)
-#endif                                  /* HAVE_VOICE  || Audio */
+#endif                                  /* HAVE_VOICE  || UAudio */
+
+#ifndef UAudio
+/*
+ * With no audio they fail, as they do where there is no audio device.
+ */
+"PlayAudio(w,x,attribs[]) - play a sound: this Unicon has no audio."
+function{0} PlayAudio(argv[argc])
+   abstract {
+      return empty_type;
+      }
+   inline {
+      fail;
+      }
+end
+
+"StopAudio(n) - stop sound n: this Unicon has no audio."
+function{0} StopAudio(argv[argc])
+   abstract {
+      return empty_type;
+      }
+   inline {
+      fail;
+      }
+end
+
+#ifndef HAVE_VOICE
+"VAttrib(n,attribs[]) - attributes of sound n: this Unicon has no audio."
+function{0} VAttrib(argv[argc])
+   abstract {
+      return empty_type;
+      }
+   inline {
+      fail;
+      }
+end
+#endif                                  /* !HAVE_VOICE */
+#endif                                  /* !UAudio */

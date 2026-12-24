@@ -1,16 +1,99 @@
 OpenGL 3D tests.  make Test runs them on X11, each on a private Xvfb
 server where Xvfb is installed, even with $DISPLAY set, and on $DISPLAY
-otherwise; Mesa's software renderer is enough.  SDL builds on Linux run them the same way through SDL's X11
-video driver, all but fullscreen, which needs a window manager, and
-then once more with UNICON_GLDIRECT=0, which reads every frame back as
-before 3D windows drew straight to the screen.  Builds without 3D
-graphics skip them.
+otherwise; Mesa's software renderer is enough.  SDL builds on Linux run
+them the same way through SDL's X11 video driver, all but fullscreen,
+which needs a window manager, and then once more with UNICON_GLDIRECT=0,
+which reads every frame back instead of drawing it straight to the
+screen, and those that count pixels with UNICON_SCALE=2, as on a display
+with two by two pixels for each one of a window.  Builds without 3D graphics skip them.
 
-The tests (gl3d to frames, in the order the Makefile lists them)
+The tests (gl3d to pickmodel, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
 cleanly on any 3D build; gl3d checks 3D drawing by the pixels it reads
-back.  frames draws a dozen scenes, each in a new window, and compares
-a coarse grid of mean colors with frames.ref; after an intended change
-in what a scene draws, record the reference again with
-FRAMES_RECORD=1 ./frames.  snap() (glsnap.icn) keeps a picture of a window in local/ to look
-at by hand.
+back, and font3d does the same for 3D text.  frames draws thirteen
+scenes, each in a new window, and compares a coarse grid of mean colors
+with frames.ref; after an intended change in what a scene draws, record
+the reference again with FRAMES_RECORD=1 ./frames.  looks checks the
+built-in looks of Shading() and the fog of Fog() by the pixels across a
+sphere.  particles checks smoke, flame, sparks, snow and rain from
+DrawParticles() by the pixels around an emitter, at times its records
+set.  wrong checks what wrong values do in the calls of Shading(), Fog(),
+Effect(), Shadows(), Skybox() and DrawParticles(): a run-time error or
+failure, and nothing left to draw.  effects checks each kind of Effect() by the pixels of a sphere.
+skybox checks the gradient and panorama skies of Skybox() by a column of
+pixels, and that the sky stays behind what the scene draws.  shadows
+checks the shadow of a sphere on a floor seen from above by its darkest
+gray, and the fields of Shadows().  xmodel loads a small .x model with
+the uni/3d graphics3d package, poses it through an animation set and
+checks that each of its quads is drawn in its own material, and then the
+same in the package's rendering mode "native", which draws with
+DrawModel().  model draws a small .x model with DrawModel(), compares a
+coarse grid of mean colors of several poses of its two animations with
+model.ref, and checks against those that the animations play by the
+clock, at the speed asked, start again or stay at their end, and start
+at their beginning when a record changes animation, that the bones field
+turns and moves single bones and the bones below them, and that the fade
+field blends from one animation to the next; record the reference again
+with MODEL_RECORD=1 ./model.  gltf writes the same model as a .x file
+and as glTF files (a .glb file, a .gltf file with its buffer and image
+in files beside it, and a .gltf file with both in data: URIs), checks
+that each glTF file draws the same pictures as the .x file in poses of
+its animations, by the clock and with a bone turned, checks see-through
+and masked materials, and that files that are not valid fail.  batch
+draws a floor of 800 triangles under
+a sphere and checks that it is drawn the same when the renderer keeps it
+on the GPU, and that changed coordinates and normals show on the next
+redraw.  state checks what one draw must not leave for the next: a
+texture after a shape that has none, the alpha of an r,g,b,a color in
+24-bit mode, and attributes given to open() in two windows.  lines
+counts the pixels across lines of several values of linewidth; each is
+drawn exactly as wide as asked.  seethru checks that see-through draws, by
+a color's alpha or by the alpha of a PNG file (halfclear.png) or of an
+image string's transparent pixels, show what is behind them wherever
+they come in the display list, the nearer over the farther.  lights checks
+point lights, spots, cutoff and attenuation by the light on a wall, and
+what a light attribute reads back as.  shadowlights checks
+shadows from a list of lights and from a spot by the pixels shadows
+darken on either side of a sphere.  colors checks the colors of
+Colors() by the pixels near the corners of a triangle, and on lines,
+points and a large batch. attribs checks that a redraw starts from the
+attributes the display list began with, and what EraseArea() sets back.
+clones draws in one window through several clones, each with its own
+attributes. layers checks which see-through things and particles are in
+front by their layer. overlay checks the shapes, text and pictures of
+the overlay pixel by pixel, and over2d what 2D functions draw at once in
+a 3D window. sections draws copies of sections with DrawSection().
+fewer draws a scene with fewer pixels than its window has.
+place draws at the place of a bone of a model and checks its size.
+parts recolors, hides and retextures parts of a model, and checks the
+colors of vertices, the normal and glow textures of a glTF file and the
+attribute texfilter.  mixing plays two animations of a model at once, in
+step or above a bone, and asks for the place of its hand with
+BonePlace().  hero steers an actor of package game around boxes and up
+slopes, and checks where its camera stands.
+shaders draws with shaders of its own, in Shading() and Effect().
+hidden draws in 3D windows that are hidden, reads them, and shows one.
+edges draws corner cases: a matrix left pushed, lights given to open()
+and to Clone(), long lists of coordinates, records that Texture() and a
+redraw refuse, a picture that Texture() gets again, and models with
+empty meshes, opposite rotations or numbers that are not finite.
+game checks what needs no window in the packages graphics3d and game:
+vectors, noise, keys, the height of the ground, obstacles, the geometry
+of the camera, meshes, and how things and characters move. gamescene
+checks the rest by its pixels: a game loop in a 3D and in a 2D window, a
+land, a pool of moving things, a mesh and a character. story plays
+scripts: the order they go on in, what they wait for and are told, who
+speaks when, questions, notes, and the words on the screen. world reads
+scenes from files, also wrong ones, checks what stands in them, how the
+light and the air change, that a seed always gives the same land, and
+goes from one scene to the next in a script. menu uses the menus of the
+package gui3d with keys, clicks and the wheel, and checks where they open,
+what they return and when they hide.
+pickmodel clicks in its window with xdotool, and runs only
+where xdotool is installed; it checks that picking finds a DrawModel()
+model in the pose it was last drawn in.
+snap() (glsnap.icn) keeps a picture of a
+window in local/ to look at by hand.
+
+3D windows need an OpenGL 3.3 core profile, which Mesa's software
+renderer provides.

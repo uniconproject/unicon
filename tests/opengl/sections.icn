@@ -1,0 +1,217 @@
+#
+# DrawSection(): copies of a section, their attributes and matrices, copies
+# in copies, what they leave as it was, and what is refused.
+#
+
+procedure main()
+   local w, h, canvas, a, b, c, d, i, r
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("sections", "gl", "size=200,160", "bg=black", "buffer=on",
+             canvas) | stop("no 3D window: ", &errortext)
+
+   # copies have the color in effect, or what the section sets; what a copy
+   # sets ends with it
+   Fg(w, "red")
+   a := WSection(w, "a")
+      square(w)
+   WSection(w)
+   Fg(w, "blue")
+   c := DrawSection(w, 1, 0, 0, a)
+   write(type(c), " ", image(c.x), " ", if c.section === a then "same" else "other",
+         " ", c.skip)
+   shown("the color in effect", w)
+   b := WSection(w, "b")
+      Fg(w, "green")
+      Translate(w, 0, 1, 0)
+      square(w)
+   WSection(w)
+   Fg(w, "red")
+   IdentityMatrix(w)
+   d := DrawSection(w, -1, 0, 0, b)
+   DrawSection(w, 0, -1, 0, a)
+   shown("its own color and matrix", w)
+
+   # skip in the section hides only that, in the record only the copy
+   a.skip := 1
+   shown("the section skipped", w)
+   a.skip := 0
+   c.skip := 1
+   shown("a copy skipped", w)
+   c.skip := 0
+   c.x := -1
+   shown("a copy moved", w)
+
+   # copies of copies, and a section that changes
+   EraseArea(w)
+   Fg(w, "red")
+   a := WSection(w, "a")
+      square(w)
+   WSection(w)
+   b := WSection(w, "row")
+      every i := -1 | 1 do DrawSection(w, i, 0, 0, a)
+   WSection(w)
+   a.skip := 1
+   every i := -1 | 1 do DrawSection(w, 0, i, 0, b)
+   shown("rows", w)
+   b.skip := 1
+   shown("rows, without the first", w)
+
+   # IdentityMatrix() goes back to where the redraw, or the copy, began
+   EraseArea(w)
+   Eye(w, 1, 0, 0, 1, 0, -1)
+   Fg(w, "red")
+   Translate(w, 0, 1, 0)
+   a := WSection(w, "a")
+      IdentityMatrix(w)
+      Translate(w, 1, 0, 0)
+      square(w)
+   WSection(w)
+   DrawSection(w, 0, -1, 0, a)
+   shown("identity", w)
+   Eye(w, 0, 0, 0, 0, 0, -1)
+
+   # each clone draws copies with its own color
+   EraseArea(w)
+   Fg(w, "red")
+   h := Clone(w, "fg=green")
+   a := WSection(w, "a")
+      square(w)
+   WSection(w)
+   DrawSection(h, 1, 0, 0, a)
+   DrawSection(w, -1, 0, 0, a)
+   shown("clones", w)
+
+   # and after they took turns to draw, a section inside another included
+   EraseArea(w)
+   DrawPoint(h, 0, 0, 5)
+   Fg(w, "red")
+   DrawPoint(w, 0, 0, 5)
+   DrawPoint(h, 0, 0, 5)
+   a := WSection(w, "a")
+      b := WSection(w, "b")
+         square(w)
+      WSection(w)
+      Translate(w, 0, 1, 0)
+      square(w)
+      Translate(w, 0, -1, 0)
+   WSection(w)
+   DrawSection(h, 1, 0, 0, a)
+   Fg(w, "blue")
+   DrawSection(w, -1, 0, 0, a)
+   shown("clones that take turns", w)
+
+   # one that is not drawn leaves the color of each as it was
+   EraseArea(w)
+   Fg(w, "blue")
+   a := WSection(w, "a")
+      square(h)
+   WSection(w)
+   a.skip := 1
+   Translate(w, 1, 0, 0)
+   square(w)
+   Translate(w, -2, 0, 0)
+   square(h)
+   shown("clones, with a section skipped", w)
+
+   # in the overlay
+   EraseArea(w)
+   WAttrib(h, "overlay=on")
+   a := WSection(h, "a")
+      FillRectangle(h, 80, 60, 40, 40)
+   WSection(h)
+   DrawSection(h, 50, , , a)
+   DrawSection(h, 0, 50, 0, a)
+   shown("overlay", w)
+
+   # many, with collections between
+   EraseArea(w)
+   Colors(w, "blue", "blue", "blue", "blue")
+   a := WSection(w, "a")
+      square(w)
+   WSection(w)
+   Colors(w, "red", "red", "red", "red")
+   every i := 1 to 500 do {
+      DrawSection(w, 1, 0, 0, a)
+      if i % 100 = 0 then collect()
+      }
+   shown("many", w)
+   Colors(w)
+
+   # a copy has the whole depth of the matrix stack wherever it is drawn
+   EraseArea(w)
+   a := WSection(w, "a")
+      every 1 to 20 do PushMatrix(w)
+      square(w)
+      every 1 to 20 do PopMatrix(w)
+   WSection(w)
+   every 1 to 20 do PushMatrix(w)
+   DrawSection(w, -1, 0, 0, a)
+   Translate(w, 1, 0, 0)
+   square(w)
+   every 1 to 20 do PopMatrix(w)
+   shown("deep", w)
+
+   # what is refused, at the call or when it is drawn
+   &error := 100
+   attempt("not a section", create DrawSection(w, 0, 0, 0, "a"))
+   attempt("too few", create DrawSection(w, 0, 0, a))
+   attempt("not a number", create DrawSection(w, "x", 0, 0, a))
+   b := WSection(w, "b")
+   attempt("open", create DrawSection(w, 0, 0, 0, b))
+   square(w)
+   c := DrawSection(w, 0, 0, 0, a)
+   WSection(w)
+   c.section := b
+   attempt("in itself", create Refresh(w))
+   c.section := a
+   attempt("not any more", create Refresh(w))
+   EraseArea(w)
+   DrawSection(w, 0, 0, 0, a)
+   attempt("of an erased list", create Refresh(w))
+   EraseArea(w)
+   PushMatrix(w)
+   a := WSection(w, "a")
+      PopMatrix(w)
+   WSection(w)
+   attempt("pops a matrix it did not push",
+           create DrawSection(w, 0, 0, 0, a) & Refresh(w))
+end
+
+procedure attempt(what, c)
+   errorclear()
+   @c
+   write(what, ": ", ("error " || &errornumber) | "none")
+end
+
+procedure square(w)
+   DrawPolygon(w, -0.3, -0.3, -4, 0.3, -0.3, -4, 0.3, 0.3, -4, -0.3, 0.3, -4)
+end
+
+# the colors in the nine places a unit apart, row by row
+procedure shown(what, w)
+   local x, y
+   Refresh(w)
+   writes(what, ":")
+   every y := -1 to 1 do {
+      writes(" ")
+      every x := -1 to 1 do writes(at(w, 100 + 50 * x, 80 + 50 * y))
+      }
+   write()
+end
+
+# the color of a pixel: what stands out in it, by its first letter
+procedure at(w, x, y)
+   local r, g, b
+   Pixel(w, x, y, 1, 1) ? {
+      r := tab(many(&digits)); move(1)
+      g := tab(many(&digits)); move(1)
+      b := tab(many(&digits))
+      }
+   if r + g + b < 6000 then return "."
+   if r > 2 * g & r > 2 * b then return "r"
+   if g > 2 * r & g > 2 * b then return "g"
+   if b > 2 * r & b > 2 * g then return "b"
+   return "w"
+end

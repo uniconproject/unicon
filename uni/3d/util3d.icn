@@ -89,11 +89,17 @@ procedure printrow(L)
     every writes(left(string(!L),5), "  ")
 end
 
+#
+# matrixMul(a, b) - the product of two matrices, each a Matrix4x4 or a list
+# of its 16 numbers, as a Matrix4x4.
+#
 procedure matrixMul(a, b)
-   local c
+   local m, c
 
-      c := Matrix4x4()
-
+      if type(a) ~== "list" then a := a.A
+      if type(b) ~== "list" then b := b.A
+      m := Matrix4x4()
+      c := m.A
 
       c[1] := a[1]*b[1] + a[2]*b[5] + a[3]*b[9] + a[4]*b[13]
       c[2] := a[1]*b[2] + a[2]*b[6] + a[3]*b[10] + a[4]*b[14]
@@ -130,11 +136,12 @@ procedure matrixMul(a, b)
 #            } #j
 #            write(" ")
 #         } # row
-   return c
+   return m
 end
 
 procedure matrixMulVector(a, v)
    local newv, L, Lnew, row, col, k
+   if type(a) ~== "list" then a := a.A
    newv := Vector3()
    
    newv.x := a[1]*v.x + a[5]*v.y + a[ 9]*v.z + a[13]
@@ -188,4 +195,77 @@ procedure matrixRotate(angle, axis)
       } # case
          
   return c
+end
+
+#
+# noise(x, z, octaves) - a smooth random height for the point x, z, from 0 to
+# 1, about 0.5 on average.  It is the same every time.  It changes from one
+# whole number to the next, so scale x and z to the size of the hills; more
+# octaves, 1 if omitted, add ever smaller ones.
+#
+procedure noise(x, z, octaves)
+   local sum, size, total, i, j, n
+   static perm
+   initial {
+      # shuffled the same way in every run, without &random
+      perm := list(512)
+      every i := 1 to 256 do perm[i] := i - 1
+      n := 1
+      every i := 256 to 2 by -1 do {
+         n := (n * 16807) % 2147483647
+         j := n % i + 1
+         perm[i] :=: perm[j]
+         }
+      every i := 1 to 256 do perm[i + 256] := perm[i]
+      }
+   sum := total := 0.0
+   size := 1.0
+   every 1 to (\octaves | 1) do {
+      sum +:= size * lattice(perm, x, z)
+      total +:= size
+      size /:= 2
+      x *:= 2
+      z *:= 2
+      }
+   return sum / total
+end
+
+procedure lattice(perm, x, z)
+   local i, j, u, v, a, b
+   i := integer(x)
+   if i > x then i -:= 1
+   j := integer(z)
+   if j > z then j -:= 1
+   u := x - i
+   v := z - j
+   u := u * u * (3 - 2 * u)
+   v := v * v * (3 - 2 * v)
+   i := iand(i, 255)
+   j := iand(j, 255)
+   a := perm[i + 1] + j
+   b := perm[iand(i + 1, 255) + 1] + j
+   return ((perm[a + 1] * (1 - u) + perm[b + 1] * u) * (1 - v) +
+           (perm[a + 2] * (1 - u) + perm[b + 2] * u) * v) / 255.0
+end
+
+#
+# mixcolor(c1, c2, t) - the color that is t of the way, from 0 to 1, from
+# color c1 to c2, as "r,g,b".
+#
+procedure mixcolor(c1, c2, t)
+   local a, b, i, s
+   a := color_parts(c1) | fail
+   b := color_parts(c2) | fail
+   s := ""
+   every i := 1 to 3 do
+      s ||:= "," || integer(a[i] + (b[i] - a[i]) * t + 0.5)
+   return s[2:0]
+end
+
+procedure color_parts(c)
+   local l, v
+   v := ColorValue(c) | fail
+   l := []
+   v ? while tab(upto(&digits)) do put(l, integer(tab(many(&digits))))
+   return l
 end

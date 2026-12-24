@@ -410,7 +410,7 @@ method find_texture(tex_fname)
   # And better to remember the current dir in case the user changes it
   xpath := chdir() || PS
   if stat(xpath || texfnamebase) then
-    return xpath || tex_fname
+    return xpath || texfnamebase
 
   # try the textures path set by the user
   if stat(texture_path || texfnamebase) then
@@ -479,10 +479,6 @@ method parseMaterial(to_table)
 
             newMaterial.textureFileName := tex_fname
             jump_after("}")
-
-            # probably should get rid of this. not usefull anymore
-            if newMaterial.textureFileName[1]=="." then
-               newMaterial.textureFileName := newMaterial.textureFileName[5:0]
             }
          default: avoidTemplate()
          } #case

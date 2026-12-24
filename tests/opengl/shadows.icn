@@ -1,0 +1,121 @@
+#
+# Shadows (Shadows), checked by the darkest gray on a white floor under a
+# red sphere, seen from above.  A field that is not valid is a run-time
+# error at the next redraw.
+#
+procedure main()
+   local w, canvas, s, lit, full, half
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("shadows", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse white; position 1,1,1")
+   Eye(w, 0, 10, 0.01, 0, 0, 0)
+   Fg(w, "diffuse white")
+   DrawPolygon(w, -5, 0, 5, 5, 0, 5, 5, 0, -5, -5, 0, -5)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 1.5, 0, 0.5)
+   lit := darkest(w)
+
+   s := Shadows(w)
+   write("fields: ", image(s.amount), " ", image(s.size), " ",
+         image(s.light))
+   full := darkest(w)
+   result("shadow", create full < lit / 2)
+
+   # half the light taken away is lighter than most of it
+   s.amount := 0.3
+   half := darkest(w)
+   result("amount", create full < half < lit)
+
+   # within a size around where the eye looks, and none from a light off
+   s.amount := &null
+   s.size := 4
+   result("size", create darkest(w) < lit / 2)
+   s.size := &null
+   s.light := 1
+   result("light off", create darkest(w) = lit)
+   s.light := 0
+   result("light 0", create darkest(w) < lit / 2)
+
+   # amount 0 turns them off, and so does taking the record away
+   s.amount := 0
+   result("off", create darkest(w) = lit)
+   s.amount := &null
+   EraseArea(w)
+   Fg(w, "diffuse white")
+   DrawPolygon(w, -5, 0, 5, 5, 0, 5, 5, 0, -5, -5, 0, -5)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 1.5, 0, 0.5)
+   result("taken away", create darkest(w) = lit)
+
+   # a Shadows() after what it shadows works as well as one before
+   Shadows(w)
+   result("after", create darkest(w) < lit / 2)
+
+   # and before what it shadows, when the frame is drawn only once
+   EraseArea(w)
+   Shadows(w)
+   Fg(w, "diffuse white")
+   FillPolygon(w, -5, 0, 5, 5, 0, 5, 5, 0, -5, -5, 0, -5)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 1.5, 0, 0.5)
+   result("before", create darkest(w) < lit / 2)
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   s := Shadows(w)
+   every bad(w, s, "amount", "x" | -1 | 2)
+   every bad(w, s, "size", "x" | 0)
+   every bad(w, s, "light", "x" | 8)
+   EraseArea(w)
+end
+
+# the darkest gray pixel in the window, from 1 to 255; black is the
+# dark side of the sphere
+procedure darkest(w)
+   local p, l, m
+   Refresh(w)
+   m := 256
+   every p := Pixel(w, 0, 0, 160, 120) do {
+      l := []
+      p ? while put(l, tab(many(&digits)) / 257) do move(1)
+      if 0 < l[1] = l[2] = l[3] then m >:= l[1]
+      }
+   return m
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

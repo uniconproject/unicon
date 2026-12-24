@@ -1,0 +1,376 @@
+#
+# Animated models (DrawModel), checked by whole pictures.  The model is a
+# small .x file written here: an arm of two quads, the lower one red and
+# the upper one textured, on two bones, with the animation sets Bend,
+# which turns the upper bone a quarter turn in 20 keys, and Slide, which
+# moves the arm sideways in 10.  The file plays 10 keys a second.
+#
+# Each pose is drawn by setting the record's frame field and reduced to
+# a grid of cells, each the mean color of its pixels, which is compared
+# with model.ref.  Playing by the clock is then checked against those
+# poses: the record's clock field sets its time, so what is drawn does
+# not depend on how fast the test runs.  Turning and moving single bones
+# (the bones field) and fading from one animation to the next (the fade
+# field) are checked the same way: half of Bend's quarter turn, set on
+# the upper bone or reached half way through a fade, is the pose of its
+# key 10.  A field that is not valid is a run-time error at the next
+# redraw.  To record the reference again after an intended change:
+#
+#    MODEL_RECORD=1 ./model
+#
+link glsnap
+
+$define W 160
+$define H 120
+$define CW 20          # cell size; W and H are multiples of it
+
+global ref, recording, out
+
+procedure main()
+   local w, canvas, d, f, r, k, L
+
+   # a texture of one color
+   d := "model.d"
+   mkdir(d) | stat(d) | stop("cannot make ", d)
+   w := open("tex", "g", "size=8,8", "bg=#ff8000", "canvas=hidden") |
+      stop("no window: ", &errortext)
+   WriteImage(w, d || "/model.gif") | stop("cannot write model.gif")
+   close(w)
+   f := d || "/model.x"
+   writemodel(f, "model.gif")
+
+   recording := getenv("MODEL_RECORD")
+   ref := readref(test_srcdir() || "model.ref")
+   if \recording then
+      out := open(test_srcdir() || "model.ref", "w") |
+         stop("can't write model.ref")
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("model", "gl", "size=" || W || "," || H, "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   r := DrawModel(w, 0, -1, -4, f) | stop("no model")
+   write("record: ", type(r), " ", r.name, " ", r.model == f, " ",
+         image(r.animation), " ", image(r.frame), " ", image(r.speed), " ",
+         image(r.loop), " ", image(r.clock), " ", image(r.fade), " ",
+         type(r.instance), " ", r.rate)
+   L := sort(r.animations)
+   every k := !L do write("animation: ", k[1], " ", k[2])
+   every k := !sort(r.bones) do write("bone: ", k[1], " ", image(k[2]))
+   write("no file: ", if DrawModel(w, 0, 0, -4, d || "/none.x") then "drawn"
+                      else "fails")
+   write("no animation: ", if DrawModel(w, 0, 0, -4, f, "Jump") then "drawn"
+                           else "fails")
+   write("display list: ", *WindowContents(w))
+
+   # poses, by the frame field
+   picture(w, "rest")
+   r.animation := "Bend"
+   r.frame := 10
+   picture(w, "bend10")
+   r.frame := 15
+   picture(w, "bend15")
+   r.frame := 20
+   picture(w, "bend20")
+   r.animation := "Slide"
+   r.frame := 5
+   picture(w, "slide5")
+   r.frame := 0
+   same(w, "slide0", ref["rest"])
+
+   # a second record of the same model has a pose of its own
+   k := DrawModel(w, -1, -1, -4, f, "Bend")
+   k.frame := 20
+   r.animation := &null
+   r.frame := &null
+   picture(w, "two")
+   pull(WindowContents(w))
+
+   # playing by the clock: 10 keys a second
+   r.animation := "Bend"
+   r.clock := 0
+   Refresh(w)
+   r.clock := 1
+   same(w, "clock", ref["bend10"])
+   r.speed := 0.5                       # half as fast
+   r.clock := 2
+   same(w, "speed", ref["bend15"])
+   r.speed := 0                         # held
+   r.clock := 5
+   same(w, "held", ref["bend15"])
+   r.speed := &null
+   r.clock := 6.5                       # 30 keys: once round and 10 more
+   same(w, "loop", ref["bend10"])
+
+   # another animation starts at its beginning
+   r.animation := "Slide"
+   r.clock := 7
+   same(w, "change", ref["rest"])
+   r.clock := 7.5
+   same(w, "changed", ref["slide5"])
+
+   # played once, an animation stays at its end
+   r.animation := "Bend"
+   r.loop := 0
+   Refresh(w)
+   r.clock := 20
+   same(w, "once", ref["bend20"])
+
+   # bones turned and moved on top of the pose; the upper bone follows
+   # the lower one
+   r.animation := &null
+   r.loop := r.clock := &null
+   r.bones["Upper"] := [-45, 0, 0, 1]
+   same(w, "bone", ref["bend10"])
+   r.animation := "Bend"
+   r.frame := 10
+   same(w, "bonepose", ref["bend20"])
+   r.animation := &null
+   r.bones["Upper"] := &null
+   r.bones["Lower"] := [1,0,0,0, 0,1,0,0, 0,0,1,0, 0.5,0,0,1]
+   same(w, "bonemoved", ref["slide5"])
+   r.bones["Lower"] := [30, 0, 0, 1]
+   r.bones["Upper"] := [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]
+   picture(w, "turned")
+   r.bones["Lower"] := r.bones["Upper"] := &null
+   same(w, "bonesoff", ref["rest"])
+
+   # fading from one animation to the next, by the clock
+   r.animation := "Slide"
+   r.frame := 0
+   r.clock := 0
+   r.fade := 1
+   Refresh(w)
+   r.animation := "Bend"
+   r.frame := 20
+   same(w, "fadestart", ref["rest"])
+   r.clock := 0.5
+   same(w, "fademiddle", ref["bend10"])
+   # another animation in the middle of a fade starts from that pose
+   r.animation := "Slide"
+   r.frame := 10
+   same(w, "fadeagain", ref["bend10"])
+   r.clock := 1
+   picture(w, "faded")
+   r.frame := 5
+   r.clock := 1.5
+   same(w, "fadeend", ref["slide5"])
+   r.clock := 3
+   same(w, "fadeover", ref["slide5"])
+   # without a fade the pose changes at once
+   r.fade := 0
+   r.animation := "Bend"
+   r.frame := 20
+   same(w, "nofade", ref["bend20"])
+   r.fade := &null
+   r.animation := "Slide"
+   r.frame := 5
+   same(w, "nullfade", ref["slide5"])
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   r := DrawModel(w, 0, -1, -4, f)
+   every bad(w, r, "x", "x")
+   every bad(w, r, "model", [] | d || "/none.x")
+   every bad(w, r, "animation", [] | "Jump")
+   every bad(w, r, "frame" | "speed" | "clock" | "fade", "x" | -1)
+   every bad(w, r, "loop", "x")
+   every bad(w, r, "bones", 3 | one(1, [0, 0, 0, 1]) | one("Upper", "x") |
+             one("Upper", [1, 2]) | one("Tail", [0, 0, 0, 1]))
+   EraseArea(w)
+
+   close(w)
+   close(\out)
+   remove(f)
+   remove(d || "/model.gif")
+   remove(d)
+end
+
+#
+# Draw the window, and compare its grid with the reference of that name
+# or record it.
+#
+procedure picture(w, name)
+   local g
+   Refresh(w)
+   g := grid(w)
+   snap(w, "model_" || name)
+   if \recording then {
+      write(out, name, " ", g)
+      ref[name] := g
+      write(name, ": recorded")
+      }
+   else compare(name, g, ref[name])
+   return g
+end
+
+# draw the window; is it the picture r?
+procedure same(w, name, r)
+   Refresh(w)
+   snap(w, "model_" || name)
+   if \recording then write(name, ": recorded")
+   else compare(name, grid(w), r)
+end
+
+#
+# Is grid g the picture r?  A channel of a cell may differ by 48, which
+# is ordinary rasterizing, and one cell by more, where an edge falls just
+# inside or outside it.
+#
+procedure compare(name, g, r)
+   local a, b, i, k, cw, far, worst
+   if /r then return write(name, ": no reference")
+   a := numbers(r); b := numbers(g)
+   cw := list(*a / 3, 0)
+   every i := 1 to *a do {
+      k := (i - 1) / 3 + 1
+      cw[k] <:= abs(a[i] - b[i])
+      }
+   far := worst := 0
+   every k := !cw do {
+      worst <:= k
+      if k > 48 then far +:= 1
+      }
+   if far = 0 | (far = 1 & worst <= 112) then return write(name, ": ok")
+   write(name, ": off by ", worst, " in ", far, " cells; see local/model_",
+         name, ".png")
+   every i := 1 to *cw do
+      if cw[i] > 48 then
+         write("   cell ", (i - 1) % (W / CW), ",", (i - 1) / (W / CW),
+               " is ", b[3*i - 2], ",", b[3*i - 1], ",", b[3*i],
+               ", reference ", a[3*i - 2], ",", a[3*i - 1], ",", a[3*i])
+end
+
+#
+# The mean color of each cell, as "r,g,b" triples from 0 to 255 in rows
+# from the top, separated by spaces.
+#
+procedure grid(w)
+   local sums, p, i, x, y, c, s, n
+
+   sums := list((W / CW) * (H / CW) * 3, 0)
+   x := y := 0
+   every p := Pixel(w, 0, 0, W, H) do {
+      c := ((y / CW) * (W / CW) + x / CW) * 3
+      p ? every i := 1 to 3 do {
+         sums[c + i] +:= integer(tab(many(&digits))) / 257
+         move(1)
+         }
+      if (x +:= 1) = W then {
+         x := 0
+         y +:= 1
+         }
+      }
+   n := CW * CW
+   s := ""
+   every i := 1 to *sums by 3 do
+      s ||:= " " || (sums[i] / n) || "," || (sums[i+1] / n) || "," ||
+         (sums[i+2] / n)
+   return s[2:0]
+end
+
+procedure numbers(s)
+   local l
+   l := []
+   s ? while tab(upto(&digits)) do put(l, integer(tab(many(&digits))))
+   return l
+end
+
+procedure readref(fname)
+   local f, t, line
+   t := table()
+   if f := open(fname) then {
+      while line := read(f) do
+         line ? t[tab(upto(' '))] := (move(1), tab(0))
+      close(f)
+      }
+   return t
+end
+
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end
+
+#
+# Write the .x file.  The frame Upper is a child of Lower, one unit up it.
+# The lower quad follows Lower; the upper quad follows Upper, but for its
+# two lower corners, which follow both bones by halves.  The materials
+# glow (emissive) so that their colors do not depend on the lights.
+#
+# a table of one entry
+procedure one(k, v)
+   local t
+   t := table()
+   t[k] := v
+   return t
+end
+
+procedure writemodel(f, tex)
+   local out
+   out := open(f, "w") | stop("cannot write ", f)
+   write(out, "xof 0303txt 0032")
+   write(out, "AnimTicksPerSecond {\n 10;\n}")
+   write(out, "Frame Lower {\n FrameTransformMatrix {\n  ", matrix(0, 0),
+         ";;\n }\n Frame Upper {\n  FrameTransformMatrix {\n   ",
+         matrix(0, 1), ";;\n  }\n }\n}")
+   write(out, "Mesh Arm {\n 8;\n",
+         " -0.3;0;0;,0.3;0;0;,0.3;1;0;,-0.3;1;0;,\n",
+         " -0.3;1;0;,0.3;1;0;,0.3;2;0;,-0.3;2;0;;\n",
+         " 4;\n 3;0,1,2;,3;0,2,3;,3;4,5,6;,3;4,6,7;;")
+   write(out, " MeshTextureCoords {\n  8;\n  0.5;0.5;,0.5;0.5;,0.5;0.5;,",
+         "0.5;0.5;,\n  0.5;0.5;,0.5;0.5;,0.5;0.5;,0.5;0.5;;\n }")
+   write(out, " MeshMaterialList {\n  2;\n  4;\n  0,0,1,1;")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;0;0;;\n  }")
+   write(out, "  Material {\n   0;0;0;1;;\n   10;\n   0;0;0;;\n   1;1;1;;\n",
+         "   TextureFilename {\n    \"", tex, "\";\n   }\n  }\n }")
+   write(out, " SkinWeights {\n  \"Lower\";\n  6;\n  0,1,2,3,4,5;\n",
+         "  1,1,1,1,0.5,0.5;\n  ", matrix(0, 0), ";;\n }")
+   write(out, " SkinWeights {\n  \"Upper\";\n  4;\n  4,5,6,7;\n",
+         "  0.5,0.5,1,1;\n  ", matrix(0, -1), ";;\n }\n}")
+   # rotations are quaternions: w, x, y, z
+   write(out, "AnimationSet Bend {\n Animation {\n  {Upper}\n",
+         "  AnimationKey {\n   0;\n   2;\n   0;4;1,0,0,0;;,\n",
+         "   20;4;0.7071068,0,0,0.7071068;;;\n  }\n",
+         "  AnimationKey {\n   2;\n   2;\n   0;3;0,1,0;;,\n",
+         "   20;3;0,1,0;;;\n  }\n }\n}")
+   write(out, "AnimationSet Slide {\n Animation {\n  {Lower}\n",
+         "  AnimationKey {\n   2;\n   2;\n   0;3;0,0,0;;,\n",
+         "   10;3;1,0,0;;;\n  }\n }\n}")
+   close(out)
+end
+
+# a translation by x, y, as the 16 numbers of a .x matrix
+procedure matrix(x, y)
+   return "1,0,0,0,0,1,0,0,0,0,1,0," || x || "," || y || ",0,1"
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

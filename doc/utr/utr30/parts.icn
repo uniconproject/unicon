@@ -1,0 +1,51 @@
+# One model in several coats.  The parts field of each record recolors or
+# hides the materials of the model, and the last two robots play two
+# animations at once.  The first argument is the model, the robot of
+# uni/3d/models by default.  With a second argument, an image of the
+# window is written there; otherwise the figures move until a key is
+# pressed.
+procedure main(args)
+   local w, file, figs, i, f
+   file := \args[1] | "../../../uni/3d/models/robot.x"
+   w := open("parts", "gl", "size=960,260", "bg=black", "buffer=on") |
+      stop("no 3D window: ", &errortext)
+   WAttrib(w, "light0=on, diffuse #c8c8c8; ambient #484848; position -1,2,2")
+   Eye(w, 0, 6, 36, 0, 3.0, 0)
+   Skybox(w, "deep sky blue")
+   Shadows(w).size := 30
+   Fg(w, "diffuse light gray")
+   DrawPolygon(w, -40, 0, 30, 40, 0, 30, 40, 0, -30, -40, 0, -30)
+
+   figs := []
+   every i := 1 to 5 do {
+      put(figs, f := DrawModel(w, -18 + i * 6, 0, 0, file, "Walking")) |
+         stop("no model ", file)
+      f.clock := 0                      # they start together
+      }
+   figs[2].parts["Main"] := "#701010"
+   figs[3].parts["Main"] := "#106020"
+   figs[3].parts["Black"] := "yellow"
+   figs[4].parts["Grey"] := "hidden"
+
+   # half way between a walk and a run
+   figs[4].animation2 := "Running"
+   figs[4].mix := 0.5
+   # and a wave of the arm from the belt up, above a walk
+   figs[5].parts["Main"] := "#203080"
+   figs[5].animation2 := "Wave"
+   figs[5].above := "Abdomen"
+
+   if \args[2] then {
+      Refresh(w)
+      every (!figs).clock +:= 0.75
+      Refresh(w)
+      WriteImage(w, args[2])
+      }
+   else {
+      every (!figs).clock := &null
+      while *Pending(w) = 0 do {
+         Refresh(w)
+         delay(20)
+         }
+      }
+end

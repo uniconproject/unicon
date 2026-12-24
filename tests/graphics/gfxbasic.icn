@@ -144,6 +144,19 @@ procedure main()
    write("event ", image(e), " ", &x, ",", &y)
    e := Event(w)
    write("event ", image(e), " ", &x, ",", &y)
+
+   # a key of three bytes, read a byte at a time and with what comes after it
+   WAttrib(w, "echo=off")
+   Enqueue(w, "\xe2\x82\xac")
+   Enqueue(w, "b")
+   writes("bytes of a key:")
+   every 1 to 2 do writes(" ", image(reads(w, 1)))
+   collect()
+   write(" ", image(reads(w, 2)))
+   Enqueue(w, "\xe2\x82\xac")
+   Enqueue(w, "\r")
+   writes("and of a line: ", image(reads(w, 1)))
+   write(" ", image(read(w)))
    close(w)
 
    # a window on the screen closes, alone or with a second binding to it,

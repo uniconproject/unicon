@@ -1,0 +1,164 @@
+#
+# Effects (Effect), checked by the pixels of a red sphere in the middle
+# of the window.  A field that is not valid is a run-time error at the
+# next redraw.
+#
+procedure main()
+   local w, canvas, e, row, base
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("effects", "gl", "size=160,120", "bg=white", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   e := Effect(w, "blur")
+   write("fields: ", image(e.kind), " ", image(e.amount), " ",
+         image(e.color))
+
+   # the scene with no effect: a sharp edge between sphere and background
+   base := scene(w, "white")
+   result("plain", create red(base[80]) & white(base[5]))
+
+   # blur leaves pixels between red and white at the edge
+   scene(w, "white")
+   Effect(w, "blur", 4)
+   row := readrow(w, 60)
+   result("blur", create blends(row) > blends(base))
+
+   # an outline puts dark pixels where the sphere meets the background
+   scene(w, "white")
+   Effect(w, "outline", 2)
+   row := readrow(w, 60)
+   result("outline", create dark(row) > dark(base))
+
+   # with no saturation, red is gray; a later Effect(w) takes it away
+   scene(w, "white")
+   Effect(w, "grade", 0)
+   row := readrow(w, 60)
+   result("grade", create gray(row[80]))
+   Effect(w)
+   row := readrow(w, 60)
+   result("taken away", create red(row[80]))
+
+   # a vignette darkens the corners, not the middle
+   scene(w, "white")
+   Effect(w, "vignette", 1)
+   row := readrow(w, 2)
+   result("vignette", create sum(row[2]) < sum(row[80]) - 30)
+
+   # bloom spreads a glow around a bright sphere on black
+   scene(w, "black", "diffuse white; emission white")
+   base := readrow(w, 60)
+   Effect(w, "bloom")
+   row := readrow(w, 60)
+   result("bloom", create lit(row) > lit(base))
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   e := Effect(w, "grade")
+   every bad(w, e, "kind", [] | "sepia")
+   every bad(w, e, "amount", "x" | -1)
+   every bad(w, e, "color", "nocolor")
+   EraseArea(w)
+end
+
+# a sphere in the middle, on a new display list
+procedure scene(w, bg, fg)
+   WAttrib(w, "bg=" || bg)
+   EraseArea(w)
+   Fg(w, \fg | "diffuse red; emission black")
+   DrawSphere(w, 0, 0, -3, 1)
+   return readrow(w, 60)
+end
+
+procedure readrow(w, y)
+   local l
+   Refresh(w)
+   l := []
+   every put(l, rgb(Pixel(w, 0, y, 160, 1)))
+   return l
+end
+
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+# how many pixels are neither background nor sphere
+procedure blends(row)
+   local n, p
+   n := 0
+   every p := !row do
+      if not (white(p) | red(p) | dark(p) = 1) then n +:= 1
+   return n
+end
+
+procedure red(p)
+   if p[1] > 100 & p[2] < 40 & p[3] < 40 then return
+end
+
+procedure white(p)
+   if p[1] > 240 & p[2] > 240 & p[3] > 240 then return
+end
+
+procedure gray(p)
+   if p[1] > 3 & abs(p[1] - p[2]) < 4 & abs(p[2] - p[3]) < 4 then return
+end
+
+procedure sum(p)
+   return p[1] + p[2] + p[3]
+end
+
+# how many pixels are near black
+procedure dark(row)
+   local n, p
+   n := 0
+   every p := if type(row[1]) == "list" then !row else row do
+      if p[1] + p[2] + p[3] < 60 then n +:= 1
+   return n
+end
+
+# how many pixels are not near black
+procedure lit(row)
+   local n, p
+   n := 0
+   every p := !row do
+      if p[1] + p[2] + p[3] > 30 then n +:= 1
+   return n
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

@@ -52,6 +52,15 @@ void              makeIcon         (wbp w, int x, int y);
 int                  wmap             (wbp w);
 Pixmap               loadimage        (wbp w, char *filename, unsigned int *height, unsigned int *width, int atorigin, int *status);
 void unsetclip (wbp w);
+#ifdef Graphics3D
+static void       shownpixels      (wbp w);
+static void       shownarea        (wbp w, int x, int y,
+                                             int width, int height);
+static int        copyshown        (wbp w, int x, int y,
+                                    int width, int height);
+static int        readable3d       (wbp w, int x, int y,
+                                             int width, int height);
+#endif                                  /* Graphics3D */
 
 
 /*
@@ -691,6 +700,11 @@ int handle_misc(wdp wd, wbp w)
          XNextEvent(wd->display, &event);
          XUnlockDisplay(wd->display);
          }
+      if (event.type == MappingNotify) {        /* another keyboard layout */
+         XRefreshKeyboardMapping(&event.xmapping);
+         if (w != NULL) return 1;
+         continue;
+         }
       evwin = event.xexpose.window;  /* go ahead, criticize all you like */
 
 /* could avoid doing this search every event by handling 1 window at a time */
@@ -870,10 +884,10 @@ int handle_misc(wdp wd, wbp w)
             (void)ATOMIC_ADD(wd->presscount, 1);
             handle_mouse(wb, (XButtonEvent *)&event);
 #ifdef Graphics3D
-            if (wb->context->is_3D && wb->context->app_use_selection3D){
-               wb->context->selectionrendermode = 1;
+            if (wb->context->is_3D && wb->window->app_use_selection3D){
+               wb->window->selectionrendermode = 1;
                redraw3D(wb);
-               wb->context->selectionrendermode = 0;
+               wb->window->selectionrendermode = 0;
                }
 #endif                                  /* Graphics3D */
             break;
@@ -1100,12 +1114,23 @@ int pollevent()
    return 400;
    }
 
+/* milliseconds of a clock that nobody sets */
+static double x_ticks(void)
+   {
+   struct timespec ts;
+
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
+   }
+
 /*
- * get a single item from w's pending queue
+ * get a single item from w's pending queue; wait at most t milliseconds
+ * if t > 0.  Returns 1, or -1 if the window died, -2 if time ran out.
  */
 int wgetq(wbp w, dptr res, int t)
    {
    int posted = 0;
+   double left, deadline = (t > 0) ? x_ticks() + t : 0.0;
 
    while (1) {
       wdp wd = w->window->display; /* leave inside loop; ws->pix can change! */
@@ -1118,12 +1143,21 @@ int wgetq(wbp w, dptr res, int t)
          }
       postcursor(w);            /* post every time in case resize erased it */
       posted = 1;
-      /* If we need a timeout, we select right here so we know an event will
-         be available when XNextEvent is called by handle_misc */
-      if (t > 0 && iselect(XConnectionNumber(wd->display), t) == 0)
-            /* timer expired */
-            return -2;
-      if (handle_misc(wd, w) == -1) {
+      /*
+       * With a time limit, wait here for the display and then take only the
+       * events there are: handle_misc() of a window waits for one that the
+       * program gets, however many others come before it.
+       */
+      if (t > 0 && !XPending(wd->display)) {
+         left = deadline - x_ticks();
+         if (left <= 0.0 ||
+             iselect(XConnectionNumber(wd->display), (int)left + 1) == 0) {
+            if (posted)
+               scrubcursor(w);
+            return -2;                  /* timer expired */
+            }
+         }
+      if (handle_misc(wd, (t > 0) ? NULL : w) == -1) {
          if (posted)
             scrubcursor(w);
          return -1;
@@ -1334,6 +1368,29 @@ void wsync(wbp w)
    }
 
 /*
+ * displayattr(attr, n, buf, size) - the display named by the last display=
+ * among the attributes of a window that is being opened, copied to buf (and
+ * cut to its size), or NULL if there is none.
+ */
+char *displayattr(dptr attr, int n, char *buf, size_t size)
+   {
+   int i;
+   size_t len;
+
+   for (i = n - 1; i >= 0; i--)
+      if (is:string(attr[i]) && StrLen(attr[i]) >= 8 &&
+          strncmp("display=", StrLoc(attr[i]), 8) == 0) {
+         len = StrLen(attr[i]) - 8;
+         if (len >= size)
+            len = size - 1;
+         memcpy(buf, StrLoc(attr[i]) + 8, len);
+         buf[len] = '\0';
+         return buf;
+         }
+   return NULL;
+   }
+
+/*
  * open a window
  * This routine really just allocates a window data structure.
  * The interesting part is done in wmap, after the user preferences
@@ -1350,21 +1407,13 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    wcp wc;
    char dispchrs[256];
    char answer[128];
-   char *display = NULL;
+   char *display;
    int i;
    tended struct b_list *tlp;
    tended struct descrip attrrslt;
 
    tlp = lp;
-   for(i=0;i<n;i++) {
-      if (is:string(attr[i]) &&
-          (StrLen(attr[i])>8) &&
-          !strncmp("display=",StrLoc(attr[i]),8)) {
-         strncpy(dispchrs,StrLoc(attr[i])+8,StrLen(attr[i])-8);
-         dispchrs[StrLen(attr[i]) - 8] = '\0';
-         display = dispchrs;
-         }
-      }
+   display = displayattr(attr, n, dispchrs, sizeof(dispchrs));
 
    if ((w = alc_wbinding()) == NULL) {
       *err_index = -2;
@@ -1417,7 +1466,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    wc->is_3D = ws->is_3D = is_3d;
    if (is_3d) {
       /* the defaults come first: the attributes below change them */
-      if (init_3dcontext(wc) == Failed) {
+      if (init_3dcontext(w) == Failed) {
          *err_index = -2;
          return NULL;
          }
@@ -1785,8 +1834,10 @@ int wmap(wbp w)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-      if (create3Dcontext(w) == Failed) {
-         set_errortext(144);
+      if (ws->ctx != NULL)              /* it was hidden */
+         makecurrent(w);
+      else if (create3Dcontext(w) == Failed) {
+         set_errortext_detail(144, "no OpenGL 3.3 core profile");
          return Failed;
          }
       }
@@ -1976,25 +2027,18 @@ int do_config(wbp w, int status)
          if (moveResizeWindow(w, posx, posy, wid, ht) == Failed)
             return Failed;
          }
-#ifdef Graphics3D
-        if (ws->is_3D) {
-            makecurrent(w);
-#if HAVE_LIBGL
-            glViewport(0, 0, (GLsizei) wid, (GLsizei) ht);
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-            gl_view_frustum(w, wid, ht);
-            glMatrixMode(GL_MODELVIEW);
-/*            glLoadIdentity(); */
-#endif                                  /* HAVE_LIBGL */
-        }
-#endif                                  /* Graphics3D */
 
       /* XSync is not enough because the window manager gets involved here. */
       XFlush(wd->display);                            /* force out request */
       XGetWMName(wd->display, ws->win, &textprop);    /* force WM round trip */
       XSync(wd->display, False);                      /* NOW sync */
       }
+#ifdef Graphics3D
+   if (ws->is_3D && ws->ctx != NULL) {
+      makecurrent(w);
+      u3d_resize(w, wid, ht);
+      }
+#endif                                  /* Graphics3D */
    return Succeeded;
    }
 
@@ -2393,6 +2437,12 @@ int setinputmask(wbp w, char *val)
       }
    else {
       ws->inputmask &= ~WindowClosureMask;
+      }
+   if (strchr(val,'f')) {
+      ws->inputmask |= WindowFocusMask;
+      }
+   else {
+      ws->inputmask &= ~WindowFocusMask;
       }
 
    if (ws->win)
@@ -3235,10 +3285,8 @@ int setfont(wbp w, char **s)
    wsp ws = w->window;
 
 #ifdef Graphics3D
-   if (wc->is_3D) {
-      mkfont3d(*s);
-      return Succeeded;
-      }
+   if (wc->is_3D)
+      return mkfont3d(w, *s);
 #endif                                  /* Graphics3D */
 
    /* could free up previously allocated font here */
@@ -3431,13 +3479,8 @@ static int handle_config(wbp w, XConfigureEvent *event)
 
 #ifdef Graphics3D
    if (ws->is_3D) {
-#if HAVE_LIBGL
-      glViewport(0, 0, (GLsizei)event->width, (GLsizei) event->height);
-      glMatrixMode(GL_PROJECTION);
-      glLoadIdentity();
-      gl_view_frustum(w, event->width, event->height);
-      glMatrixMode(GL_MODELVIEW);
-#endif                                  /* HAVE_LIBGL */
+      makecurrent(w);
+      u3d_resize(w, event->width, event->height);
       }
 #endif                                  /* Graphics3D */
 
@@ -3478,7 +3521,20 @@ static void handle_keypress(wbp w, XKeyEvent *event)
       return;
       }
 
-   switch (i=translate_key_event(event, s, &k)) {
+   i = translate_key_event(event, s, &k);
+   if (i >= 0 && (j = keysym_char(k)) != 0) {   /* a letter of another script */
+      if (up) {
+         MakeInt(-j - 128, &d);
+         }
+      else {
+         if (ws->inputmask & KeyReleaseMask) ws->heldkey[kc] = -j - 128;
+         charkey(j, &d);
+         }
+      qevent(ws, &d, event->x, event->y,
+             (uword)event->time, event->state);
+      return;
+      }
+   switch (i) {
    case -1:
       return;
    case 0:
@@ -3510,7 +3566,8 @@ static void handle_keypress(wbp w, XKeyEvent *event)
 /*
  * The window lost the keyboard focus or got it back.  The releases of the
  * keys that are down go to another window, or went there in the meantime,
- * so report them here.  Returns the number of events queued.
+ * so report them here, and then the change itself if the program asks for
+ * that.  Returns the number of events queued.
  */
 static int handle_focus(wbp w, XFocusChangeEvent *event)
    {
@@ -3519,24 +3576,30 @@ static int handle_focus(wbp w, XFocusChangeEvent *event)
    struct descrip d;
    int kc, n = 0;
 
-   if (!(ws->inputmask & KeyReleaseMask) || event->detail == NotifyPointer)
-      return 0;
-   memset(down, 0, sizeof(down));
+   if (event->detail == NotifyPointer) return 0;
    /*
     * A grab, such as a window manager's, takes the keys but gives the
     * focus back: ask then which ones are still down.
     */
-   if (event->type == FocusIn)
-      XQueryKeymap(ws->display->display, down);
-   else if (event->mode == NotifyGrab)
-      return 0;
-   for (kc = 0; kc < 256; kc++)
-      if (ws->heldkey[kc] != 0 && !(down[kc >> 3] & (1 << (kc & 7)))) {
-         MakeInt(ws->heldkey[kc], &d);
-         ws->heldkey[kc] = 0;
-         qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
-         n++;
-         }
+   if ((ws->inputmask & KeyReleaseMask) &&
+       !(event->type == FocusOut && event->mode == NotifyGrab)) {
+      memset(down, 0, sizeof(down));
+      if (event->type == FocusIn)
+         XQueryKeymap(ws->display->display, down);
+      for (kc = 0; kc < 256; kc++)
+         if (ws->heldkey[kc] != 0 && !(down[kc >> 3] & (1 << (kc & 7)))) {
+            MakeInt(ws->heldkey[kc], &d);
+            ws->heldkey[kc] = 0;
+            qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
+            n++;
+            }
+      }
+   if ((ws->inputmask & WindowFocusMask) && event->detail != NotifyInferior &&
+       event->mode != NotifyGrab && event->mode != NotifyUngrab) {
+      MakeInt((event->type == FocusIn) ? FOCUSBACK : FOCUSLOST, &d);
+      qevent(ws, &d, ws->pointerx, ws->pointery, ~(uword)0, 0);
+      n++;
+      }
    return n;
    }
 
@@ -3768,6 +3831,10 @@ int copyArea(wbp w, wbp w2, int x, int y, int width, int height, int x2, int y2)
        * Copying is between windows on one display, perhaps the same window.
        */
       src = ws1->pix;
+#ifdef Graphics3D
+      if (ws1->is_3D && src != stdpix)
+         shownarea(w, x, y, width, height);
+#endif                                  /* Graphics3D */
       if (src != stdpix) {
          /* copying between different windows; handle color bookkeeping */
          if (!x2 && !y2 &&
@@ -4589,11 +4656,17 @@ static XImage *getximage(wbp w, int x, int y, int width, int height, int init)
    if (x + width > ws->width)  { width = ws->width - x; }
    if (y + height > ws->height) { height = ws->height - y; }
    if (width > 0 && height > 0) {
-      XGetSubImage(stddpy, (
+      Pixmap from = stdpix;
 #ifdef Graphics3D
-         ws->is_3D?ws->win:
-#endif
-         stdpix), x, y, width, height, AllPlanes, ZPixmap, im, tx, ty);
+      if (ws->is_3D) {
+         if (readable3d(w, x, y, width, height))
+            from = ws->win;
+         else
+            shownpixels(w);
+         }
+#endif                                  /* Graphics3D */
+      XGetSubImage(stddpy, from, x, y, width, height, AllPlanes, ZPixmap,
+                   im, tx, ty);
       }
    return im;
    }
@@ -4640,27 +4713,10 @@ int getpixel_init(wbp w, struct imgmem *imem)
       return Succeeded;
       }
 #ifdef Graphics3D
-   /*
-    * A 3D window is drawn by OpenGL, on the screen; its pixmap holds
-    * nothing.  The server gives back a window's pixels only while the
-    * window is mapped, and only those that are inside it and on the
-    * screen; asking for others is an X error.  A window that cannot be
-    * read that way is read from its pixmap, as a 2D window is.
-    */
-   if (ws->is_3D && ws->win) {
-      XWindowAttributes wa;
-      Window child;
-      int rx, ry;
-      if (XGetWindowAttributes(wd->display, ws->win, &wa) &&
-          wa.map_state == IsViewable &&
-          imem->x + imem->width <= wa.width &&
-          imem->y + imem->height <= wa.height &&
-          XTranslateCoordinates(wd->display, ws->win, wa.root,
-                                imem->x, imem->y, &rx, &ry, &child) &&
-          rx >= 0 && ry >= 0 &&
-          rx + imem->width <= WidthOfScreen(wa.screen) &&
-          ry + imem->height <= HeightOfScreen(wa.screen))
-         from_win = 1;
+   if (ws->is_3D) {
+      from_win = readable3d(w, imem->x, imem->y, imem->width, imem->height);
+      if (!from_win)
+         shownpixels(w);
       }
 #endif                                  /* Graphics3D */
    imem->im = XGetImage(wd->display, from_win ? ws->win : ws->pix,
@@ -5505,20 +5561,121 @@ int children_close(wbp w)
    return 0;
    }
 
+#ifdef Graphics3D
+static int glxctxerror;
+static int glxctxerrorhandler(Display *display, XErrorEvent *event)
+{
+   glxctxerror = 1;
+   return 0;
+}
+
+/* the core profile versions to ask for (config.h) */
+static int glxversions[][2] = { U3D_COREVERSIONS };
+
+#ifndef GLX_CONTEXT_MAJOR_VERSION_ARB
+#define GLX_CONTEXT_MAJOR_VERSION_ARB 0x2091
+#endif                                  /* GLX_CONTEXT_MAJOR_VERSION_ARB */
+#ifndef GLX_CONTEXT_MINOR_VERSION_ARB
+#define GLX_CONTEXT_MINOR_VERSION_ARB 0x2092
+#endif                                  /* GLX_CONTEXT_MINOR_VERSION_ARB */
+#ifndef GLX_CONTEXT_PROFILE_MASK_ARB
+#define GLX_CONTEXT_PROFILE_MASK_ARB 0x9126
+#endif                                  /* GLX_CONTEXT_PROFILE_MASK_ARB */
+#ifndef GLX_CONTEXT_CORE_PROFILE_BIT_ARB
+#define GLX_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
+#endif                                  /* GLX_CONTEXT_CORE_PROFILE_BIT_ARB */
+
+/*
+ * newglxcontext(wd) - a new OpenGL context for a 3D window: a core
+ * profile context, at least 3.3, of the newest version the driver has,
+ * since some drivers give exactly the version asked for.  It is NULL if
+ * there is none to be had.
+ * Core contexts on a display share their objects: the display's texture
+ * names come from one context's glGenTextures, and a core profile binds
+ * only names made in its own share group.  Window contexts are destroyed
+ * when their windows close, so they share with a context of the display
+ * that is never current and lasts as long as the display does.
+ */
+GLXContext newglxcontext(wdp wd)
+{
+   int attribs[] = {
+      GLX_CONTEXT_MAJOR_VERSION_ARB, 3,
+      GLX_CONTEXT_MINOR_VERSION_ARB, 3,
+      GLX_CONTEXT_PROFILE_MASK_ARB, GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
+      None};
+   int i, n = sizeof(glxversions) / sizeof(glxversions[0]);
+   GLXContext (*create)(Display *, GLXFBConfig, GLXContext, int,
+                        const int *);
+   GLXContext ctx = NULL;
+   XErrorHandler old;
+
+   if (!u3d_init() || !wd->hasfbc)
+      return NULL;
+   create = (GLXContext (*)(Display *, GLXFBConfig, GLXContext, int,
+                            const int *))
+      glXGetProcAddressARB((const GLubyte *)"glXCreateContextAttribsARB");
+   if (create == NULL)
+      return NULL;
+   /* failure is reported as an X error */
+   XSync(wd->display, False);
+   glxctxerror = 0;
+   old = XSetErrorHandler((XErrorHandler) glxctxerrorhandler);
+   /* the newest version there is; windows share with it */
+   for (i = 0; wd->share == NULL && i < n; i++) {
+      attribs[1] = glxversions[i][0];
+      attribs[3] = glxversions[i][1];
+      glxctxerror = 0;
+      wd->share = create(wd->display, wd->fbc, None, True, attribs);
+      XSync(wd->display, False);
+      if (glxctxerror)
+         wd->share = NULL;
+      if (wd->share != NULL)
+         wd->coreversion = i;
+      }
+   glxctxerror = 0;
+   if (wd->share != NULL) {
+      attribs[1] = glxversions[wd->coreversion][0];
+      attribs[3] = glxversions[wd->coreversion][1];
+      ctx = create(wd->display, wd->fbc, wd->share, True, attribs);
+      }
+   XSync(wd->display, False);
+   (void) XSetErrorHandler(old);
+   if (glxctxerror)
+      ctx = NULL;
+   return ctx;
+}
+#endif                                  /* Graphics3D */
+
 int setglXVisual(wdp wd){
 #ifdef Graphics3D
-#if HAVE_LIBGL
-   int query;
+   int query, i, n = 0, id;
    int visualparms[] = {GLX_RGBA, GLX_DOUBLEBUFFER, GLX_DEPTH_SIZE, 16, None};
+   GLXFBConfig *fbc;
    if (!glXQueryExtension(wd->display, &query, &query)) {
       return 0;
       }
+   if (wd->vis != NULL)                 /* chosen for an earlier 3D window */
+      return 1;
    wd->vis = glXChooseVisual(wd->display, wd->screen, visualparms);
    if (wd->vis == NULL) {
       return 0;
       }
-  return 1;
-#endif                                  /* HAVE_LIBGL */
+   /*
+    * A core profile context is created from a framebuffer
+    * configuration: find the one of the visual just chosen.
+    */
+   fbc = glXGetFBConfigs(wd->display, wd->screen, &n);
+   wd->hasfbc = 0;
+   for (i = 0; fbc != NULL && i < n; i++)
+      if (glXGetFBConfigAttrib(wd->display, fbc[i], GLX_VISUAL_ID,
+                               &id) == 0 && id == wd->vis->visualid) {
+         wd->fbc = fbc[i];
+         wd->hasfbc = 1;
+         break;
+         }
+   if (fbc != NULL)
+      XFree(fbc);
+   return 1;
 #else                                    /* Graphics3D */
       /* printf("3D subwindow requested on VM built without 3D facilities\n"); */
       return 0;
@@ -5679,13 +5836,11 @@ char my_wmap(wbp w)
 
 #ifdef Graphics3D
    if (wc->is_3D) {
-#if HAVE_LIBGL
-      wc->ctx = glXCreateContext(wd->display, wd->vis, None, GL_TRUE);
-      if (wc->ctx == NULL)
+      if (w->window->ctx == NULL)       /* else it was hidden */
+         w->window->ctx = newglxcontext(wd);
+      if (w->window->ctx == NULL)
          return 0;
-      if (w->window->win)
-         glXMakeCurrent(wd->display, w->window->win, wc->ctx);
-#endif                                  /* HAVE_LIBGL */
+      makecurrent(w);
       }
 #endif                                  /* Graphics3D */
 
@@ -5834,12 +5989,258 @@ char my_wmap(wbp w)
 }
 
 #ifdef Graphics3D
+/*
+ * freepbuffer(ws) - free what a hidden window draws on.
+ */
+void freepbuffer(wsp ws)
+{
+   if (ws->pbuf != None) {
+      glXDestroyPbuffer(ws->display->display, ws->pbuf);
+      ws->pbuf = None;
+      }
+}
+
+/*
+ * gldrawable(ws) - what OpenGL draws on for a window: the X window, or a
+ * pixel buffer of its size for a window that is hidden and has none.
+ */
+static GLXDrawable gldrawable(wsp ws)
+{
+   int attribs[] = {GLX_PBUFFER_WIDTH, 0, GLX_PBUFFER_HEIGHT, 0,
+                    GLX_PRESERVED_CONTENTS, True, None};
+   wdp wd = ws->display;
+   XErrorHandler old;
+
+   if (ws->win != (Window) NULL) {
+      if (ws->pbuf != None && glXGetCurrentDrawable() == ws->pbuf)
+         glXMakeCurrent(wd->display, None, NULL);
+      freepbuffer(ws);
+      return ws->win;
+      }
+   if (ws->pbuf != None && ws->pbufw == ws->width && ws->pbufh == ws->height)
+      return ws->pbuf;
+   if (!wd->hasfbc || ws->ctx == NULL)
+      return None;
+   if (ws->pbuf != None && glXGetCurrentDrawable() == ws->pbuf)
+      glXMakeCurrent(wd->display, None, NULL);
+   freepbuffer(ws);
+   attribs[1] = ws->pbufw = ws->width;
+   attribs[3] = ws->pbufh = ws->height;
+   /* a configuration that has none is an X error */
+   XSync(wd->display, False);
+   glxctxerror = 0;
+   old = XSetErrorHandler((XErrorHandler) glxctxerrorhandler);
+   ws->pbuf = glXCreatePbuffer(wd->display, wd->fbc, attribs);
+   XSync(wd->display, False);
+   (void) XSetErrorHandler(old);
+   if (glxctxerror)
+      ws->pbuf = None;
+   return ws->pbuf;
+}
+
+/*
+ * copied(dpy, e, arg) - for XCheckIfEvent(): whether e answers the copy
+ * to the drawable of arg, or a later one.
+ */
+static int copied(Display *dpy, XEvent *e, char *arg)
+{
+   XEvent *sent = (XEvent *)arg;
+
+   return (e->type == GraphicsExpose || e->type == NoExpose) &&
+          e->xany.window == sent->xany.window &&
+          e->xany.serial >= sent->xany.serial;
+}
+
+/*
+ * copyshown(w, x, y, width, height) - copy a part of a 3D window that is
+ * on the screen to its pixmap, and tell whether all of it was there.  The
+ * server leaves out what other windows cover, and says so in an event.
+ */
+static int copyshown(wbp w, int x, int y, int width, int height)
+{
+   wsp ws = w->window;
+   Display *dpy = ws->display->display;
+   XGCValues v;
+   XEvent e, sent;
+   GC gc;
+   int whole = 0;
+
+   v.graphics_exposures = True;
+   v.subwindow_mode = IncludeInferiors;
+   gc = XCreateGC(dpy, ws->pix, GCGraphicsExposures | GCSubwindowMode, &v);
+   sent.xany.window = ws->pix;
+   sent.xany.serial = NextRequest(dpy);
+   XCopyArea(dpy, ws->win, ws->pix, gc, x, y, width, height, x, y);
+   XSync(dpy, False);
+   while (XCheckIfEvent(dpy, &e, copied, (char *)&sent))
+      if (e.type == NoExpose)
+         whole = 1;
+   XFreeGC(dpy, gc);
+   return whole;
+}
+
+/*
+ * readable3d(w, x, y, width, height) - whether the pixels of a 3D window
+ * can be read from the screen.  A 3D window is drawn by OpenGL, on the
+ * screen; its pixmap holds nothing.  The server gives back a window's
+ * pixels only while the window is mapped, and only those that are inside
+ * it and on the screen; asking for others is an X error.  Those that
+ * another window covers come back black.
+ */
+static int readable3d(wbp w, int x, int y, int width, int height)
+{
+   wsp ws = w->window;
+   Display *dpy = ws->display->display;
+   XWindowAttributes wa;
+   Window child;
+   int rx, ry;
+
+   return ws->win != (Window) NULL &&
+          XGetWindowAttributes(dpy, ws->win, &wa) &&
+          wa.map_state == IsViewable &&
+          x + width <= wa.width && y + height <= wa.height &&
+          XTranslateCoordinates(dpy, ws->win, wa.root, x, y, &rx, &ry,
+                                &child) &&
+          rx >= 0 && ry >= 0 &&
+          rx + width <= WidthOfScreen(wa.screen) &&
+          ry + height <= HeightOfScreen(wa.screen) &&
+          (wa.depth != DefaultDepth(dpy, ws->display->screen) ||
+           copyshown(w, x, y, width, height));
+}
+
+/*
+ * shownpixels(w) - put what a 3D window shows in its pixmap, from which
+ * the pixels of one that is hidden, covered or off the screen are read.
+ */
+static void shownpixels(wbp w)
+{
+   wsp ws = w->window;
+   wdp wd = ws->display;
+   int x, y, width = ws->width, height = ws->height;
+   Visual *v = DefaultVisual(wd->display, wd->screen);
+   unsigned long c;
+   unsigned char *buf, *p;
+   XWindowAttributes wa;
+   XImage *im;
+   GC gc;
+
+   makecurrent(w);
+   /* the buffer that is read has nothing in it when it has a new size */
+   if (ws->readw != width || ws->readh != height) {
+      if (ws->readw != 0 && ws->canvas3d)
+         (void) u3d_redraw(w);
+      ws->readw = width;
+      ws->readh = height;
+      }
+   if (u3d_current() == NULL || glXGetCurrentDrawable() == None ||
+       v->class != TrueColor ||
+       (buf = malloc((size_t)width * height * 4)) == NULL)
+      return;
+   glPixelStorei(GL_PACK_ALIGNMENT, 1);
+   glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+   im = XCreateImage(wd->display, v, DefaultDepth(wd->display, wd->screen),
+                     ZPixmap, 0, NULL, width, height, 32, 0);
+   if (im != NULL &&
+       (im->data = malloc((size_t)im->bytes_per_line * height)) != NULL) {
+      TRUECOLOR_DECLARE_AND_INIT_RGB_VARS(v->red_mask, v->green_mask,
+                                          v->blue_mask);
+      for (y = 0; y < height; y++) {
+         p = buf + (size_t)(height - 1 - y) * width * 4;
+         for (x = 0; x < width; x++, p += 4) {
+            c = (p[0] >> (8 - rbits)) << rshift;
+            c |= (p[1] >> (8 - gbits)) << gshift;
+            c |= (p[2] >> (8 - bbits)) << bshift;
+            XPutPixel(im, x, y, c);
+            }
+         }
+      gc = XCreateGC(wd->display, ws->pix, 0, NULL);
+      XPutImage(wd->display, ws->pix, gc, im, 0, 0, 0, 0, width, height);
+      XFreeGC(wd->display, gc);
+      }
+   if (im != NULL)
+      XDestroyImage(im);
+   free(buf);
+
+   /* the parts on the screen have what was drawn there in 2D too */
+   if (ws->win != (Window) NULL &&
+       XGetWindowAttributes(wd->display, ws->win, &wa) &&
+       wa.map_state == IsViewable &&
+       wa.depth == DefaultDepth(wd->display, wd->screen))
+      (void) copyshown(w, 0, 0, width, height);
+}
+
+/*
+ * shownarea(w, x, y, width, height) - put a part of what a 3D window shows
+ * in its pixmap, to be copied from there.
+ */
+static void shownarea(wbp w, int x, int y, int width, int height)
+{
+   wsp ws = w->window;
+   Display *dpy = ws->display->display;
+   XImage *im = NULL;
+   GC gc;
+
+   if (x < 0) { width += x; x = 0; }
+   if (y < 0) { height += y; y = 0; }
+   if (x + width > ws->width) width = ws->width - x;
+   if (y + height > ws->height) height = ws->height - y;
+   if (width <= 0 || height <= 0)
+      return;
+   if (readable3d(w, x, y, width, height))
+      im = XGetImage(dpy, ws->win, x, y, width, height, AllPlanes, ZPixmap);
+   if (im != NULL && im->depth == DefaultDepth(dpy, ws->display->screen)) {
+      gc = XCreateGC(dpy, ws->pix, 0, NULL);
+      XPutImage(dpy, ws->pix, gc, im, 0, 0, x, y, width, height);
+      XFreeGC(dpy, gc);
+      }
+   else
+      shownpixels(w);
+   if (im != NULL)
+      XDestroyImage(im);
+}
+
 void makecurrent(wbp w)
 {
    wsp ws = w->window;
-#if HAVE_LIBGL
-   glXMakeCurrent(ws->display->display, ws->win, w->context->ctx);
-#endif                                  /* HAVE_LIBGL */
+   /* a redraw keeps its context current until it ends */
+   if (u3d_drawing(w))
+      return;
+   glXMakeCurrent(ws->display->display, gldrawable(ws), w->window->ctx);
+   /* attributes of open() are set before the window has a context */
+   if (w->window->ctx == NULL)
+      u3d_nocurrent();
+   else if (glXGetCurrentContext() == w->window->ctx)
+      u3d_makecurrent(w);
+}
+
+/*
+ * u3d_handoff(baton) - this thread stops running Unicon code, and the
+ * thread of another co-expression goes on, as with pthread co-switching.
+ * A context is current in one thread at a time: release the one that is
+ * current here, and leave it in baton for u3d_takeover() in the thread
+ * that goes on, so that it stays current for the Unicon program.
+ */
+void u3d_handoff(void **baton)
+{
+   void *ctx = glXGetCurrentContext();
+
+   baton[0] = ctx;
+   if (ctx == NULL)
+      return;
+   baton[1] = glXGetCurrentDisplay();
+   baton[2] = (void *)glXGetCurrentDrawable();
+   baton[3] = u3d_current();
+   glXMakeCurrent(baton[1], None, NULL);
+   u3d_nocurrent();
+}
+
+void u3d_takeover(void **baton)
+{
+   if (baton[0] == NULL)
+      return;
+   if (glXMakeCurrent(baton[1], (unsigned long)baton[2], baton[0]))
+      u3d_resume(baton[3]);
+   baton[0] = NULL;
 }
 #endif                                  /* Graphics3D */
 

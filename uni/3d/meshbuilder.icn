@@ -1,0 +1,262 @@
+# meshbuilder.icn - many still shapes drawn as one
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package graphics3d
+
+$include "graphics3dh.icn"
+
+#
+# MeshBuilder(): puts triangles, boxes, cones and balls together, each at its
+# place and in its color, into one mesh that draw() puts on the display
+# list.  One large mesh is drawn much faster than many shapes, so it suits
+# what stands still in large numbers, such as a wood or a town.
+#
+class MeshBuilder(
+   mesh_verts,       # x, y, z of the corners of the triangles
+   mesh_norms,       # the normal at each
+   mesh_tints,       # and its color
+   mesh_tint         # the color of what comes next
+   )
+
+   #
+   # color(c) - what follows is of color c, as for Fg().
+   #
+   method color(c)
+      mesh_tint := c
+      return self
+   end
+
+   #
+   # triangle(x1, y1, z1, x2, y2, z2, x3, y3, z3) - a triangle, counter-
+   # clockwise as seen from its front.
+   #
+   method triangle(x1, y1, z1, x2, y2, z2, x3, y3, z3)
+      local a, b, c, d, e, f, nx, ny, nz, len
+      a := x2 - x1; b := y2 - y1; c := z2 - z1
+      d := x3 - x1; e := y3 - y1; f := z3 - z1
+      nx := b * f - c * e
+      ny := c * d - a * f
+      nz := a * e - b * d
+      len := sqrt(nx * nx + ny * ny + nz * nz)
+      if len = 0 then return self              # it has no area
+      nx /:= len; ny /:= len; nz /:= len
+      vertex(x1, y1, z1, nx, ny, nz)
+      vertex(x2, y2, z2, nx, ny, nz)
+      vertex(x3, y3, z3, nx, ny, nz)
+      return self
+   end
+
+   #
+   # quad(...) - a flat piece with four corners, in order around it.
+   #
+   method quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4)
+      triangle(x1, y1, z1, x2, y2, z2, x3, y3, z3)
+      triangle(x1, y1, z1, x3, y3, z3, x4, y4, z4)
+      return self
+   end
+
+   #
+   # box(x, y, z, dx, dy, dz) - a box with its middle at x, y, z and sides
+   # dx, dy and dz long; a cube if only dx is given.
+   #
+   method box(x, y, z, dx, dy, dz)
+      local x0, x1, y0, y1, z0, z1
+      /dy := dx
+      /dz := dx
+      x0 := x - dx / 2.0; x1 := x + dx / 2.0
+      y0 := y - dy / 2.0; y1 := y + dy / 2.0
+      z0 := z - dz / 2.0; z1 := z + dz / 2.0
+      quad(x0, y0, z1,  x1, y0, z1,  x1, y1, z1,  x0, y1, z1)
+      quad(x1, y0, z0,  x0, y0, z0,  x0, y1, z0,  x1, y1, z0)
+      quad(x1, y0, z1,  x1, y0, z0,  x1, y1, z0,  x1, y1, z1)
+      quad(x0, y0, z0,  x0, y0, z1,  x0, y1, z1,  x0, y1, z0)
+      quad(x0, y1, z1,  x1, y1, z1,  x1, y1, z0,  x0, y1, z0)
+      quad(x0, y0, z0,  x1, y0, z0,  x1, y0, z1,  x0, y0, z1)
+      return self
+   end
+
+   #
+   # cone(x, y, z, h, r1, r2, n) - a cone h high that stands on x, y, z, with
+   # radius r1 there and r2, or 0, at its top: with both the same it is a
+   # cylinder.  It has n sides, 12 if omitted.
+   #
+   method cone(x, y, z, h, r1, r2, n)
+      local i, a, len, ny, nh, c, s, c0, s0, cm, sm, top
+      /r2 := 0
+      /n := 12
+      len := sqrt(h * h + (r1 - r2) ^ 2)
+      if len = 0 then return self
+      nh := h / len
+      ny := (r1 - r2) / len
+      top := y + h
+      c0 := 1.0
+      s0 := 0.0
+      every i := 1 to n do {
+         a := 2 * &pi * i / n
+         c := cos(a)
+         s := sin(a)
+         # the side, seen from outside, and the two ends
+         if r1 > 0 then {
+            vertex(x + r1 * c, y, z + r1 * s, nh * c, ny, nh * s)
+            vertex(x + r1 * c0, y, z + r1 * s0, nh * c0, ny, nh * s0)
+            if r2 > 0 then
+               vertex(x + r2 * c0, top, z + r2 * s0, nh * c0, ny, nh * s0)
+            else {
+               cm := cos(a - &pi / n)
+               sm := sin(a - &pi / n)
+               vertex(x, top, z, nh * cm, ny, nh * sm)
+               }
+            triangle(x, y, z, x + r1 * c0, y, z + r1 * s0,
+                     x + r1 * c, y, z + r1 * s)
+            }
+         if r2 > 0 then {
+            vertex(x + r1 * c, y, z + r1 * s, nh * c, ny, nh * s)
+            vertex(x + r2 * c0, top, z + r2 * s0, nh * c0, ny, nh * s0)
+            vertex(x + r2 * c, top, z + r2 * s, nh * c, ny, nh * s)
+            triangle(x, top, z, x + r2 * c, top, z + r2 * s,
+                     x + r2 * c0, top, z + r2 * s0)
+            }
+         c0 := c
+         s0 := s
+         }
+      return self
+   end
+
+   #
+   # ball(x, y, z, rx, ry, rz, n) - a ball with its middle at x, y, z, or an
+   # ellipsoid if ry or rz is given and another.  It has n sides, 12 if
+   # omitted.
+   #
+   method ball(x, y, z, rx, ry, rz, n)
+      local i, j, m, up, dn, k
+      /ry := rx
+      /rz := rx
+      /n := 12
+      if n < 1 | rx = 0 | ry = 0 | rz = 0 then return self
+      m := (n + 1) / 2
+      up := ring(x, y, z, rx, ry, rz, n, 0.0)
+      every i := 1 to m do {
+         dn := ring(x, y, z, rx, ry, rz, n, &pi * i / m)
+         every j := 1 to n do {
+            k := j + 1
+            if i > 1 then
+               every corner(up[j] | up[k] | dn[j])
+            if i < m then
+               every corner(up[k] | dn[k] | dn[j])
+            }
+         up := dn
+         }
+      return self
+   end
+
+   method corner(p)
+      return vertex(p[1], p[2], p[3], p[4], p[5], p[6])
+   end
+
+   method ring(x, y, z, rx, ry, rz, n, t)
+      local l, j, a, sx, sy, sz, nx, ny, nz, len
+      l := []
+      every j := 0 to n do {
+         a := 2 * &pi * j / n
+         sx := sin(t) * cos(a)
+         sy := cos(t)
+         sz := sin(t) * sin(a)
+         nx := sx / rx
+         ny := sy / ry
+         nz := sz / rz
+         len := sqrt(nx * nx + ny * ny + nz * nz)
+         put(l, [x + rx * sx, y + ry * sy, z + rz * sz,
+                 nx / len, ny / len, nz / len])
+         }
+      return l
+   end
+
+   #
+   # roof(x, y, z, dx, dy, dz) - a roof of two slopes that stands on x, y, z,
+   # dx long, dy high and dz wide, and the gables below it.
+   #
+   method roof(x, y, z, dx, dy, dz)
+      local x0, x1, z0, z1, t
+      x0 := x - dx / 2.0; x1 := x + dx / 2.0
+      z0 := z - dz / 2.0; z1 := z + dz / 2.0
+      t := y + dy
+      quad(x0, y, z1,  x1, y, z1,  x1, t, z,  x0, t, z)
+      quad(x1, y, z0,  x0, y, z0,  x0, t, z,  x1, t, z)
+      triangle(x1, y, z1,  x1, y, z0,  x1, t, z)
+      triangle(x0, y, z0,  x0, y, z1,  x0, t, z)
+      return self
+   end
+
+   #
+   # add(m, x, y, z, turn, size, colors) - a copy of all that is in the
+   # MeshBuilder m, turned by turn degrees around the y axis, size times as
+   # large, and moved by x, y, z.  colors is a table of other colors for
+   # those of m; the ones that it does not have stay.
+   #
+   method add(m, x, y, z, turn, size, colors)
+      local i, c, s, v, n
+      c := cos(dtor(\turn | 0))
+      s := sin(dtor(\turn | 0))
+      /size := 1
+      v := m.mesh_verts
+      n := m.mesh_norms
+      every i := 1 to *v by 3 do {
+         put(mesh_verts, x + size * (c * v[i] + s * v[i + 2]), y + size * v[i + 1],
+             z + size * (c * v[i + 2] - s * v[i]))
+         put(mesh_norms, c * n[i] + s * n[i + 2], n[i + 1], c * n[i + 2] - s * n[i])
+         }
+      every i := 1 to *m.mesh_tints do
+         put(mesh_tints, \(\colors)[m.mesh_tints[i]] | m.mesh_tints[i])
+      return self
+   end
+
+   #
+   # vertex(x, y, z, nx, ny, nz) - a corner of a triangle, with its normal.
+   # Every three make one.
+   #
+   method vertex(x, y, z, nx, ny, nz)
+      put(mesh_verts, x, y, z)
+      put(mesh_norms, nx, ny, nz)
+      put(mesh_tints, mesh_tint)
+      return self
+   end
+
+   #
+   # draw(w) - draw the mesh in w, or in &window, and return its display-list
+   # entry.  Fails if there is nothing in it.
+   #
+   method draw(w)
+      local mode, nmode, r
+      if *mesh_verts = 0 then fail
+      /w := &window
+      mode := WAttrib(w, "meshmode")
+      nmode := WAttrib(w, "normode")
+      WAttrib(w, "meshmode=triangles", "normode=on")
+      Normals(w, mesh_norms)
+      Colors(w, mesh_tints)
+      r := FillPolygon(w, mesh_verts)
+      Colors(w)
+      WAttrib(w, "meshmode=" || mode, "normode=" || nmode)
+      return r
+   end
+
+   #
+   # clear() - begin again.  What was drawn stays drawn.
+   #
+   method clear()
+      mesh_verts := []
+      mesh_norms := []
+      mesh_tints := []
+      return self
+   end
+
+   method count()
+      return *mesh_tints / 3
+   end
+
+   initially(c)
+      mesh_tint := \c | "white"
+      clear()
+end

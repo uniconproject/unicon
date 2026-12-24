@@ -1,0 +1,126 @@
+#
+# See-through draws: a color with alpha, and textures that are not opaque
+# from a PNG file or an image string.  They show what is behind them,
+# wherever they come in the display list, the farther of two over the
+# nearer.  They still cast shadows.
+#
+procedure main()
+   local w, canvas, c, lit
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("seethru", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   Shading(w, "flat")
+
+   # a see-through square drawn before the opaque one behind it
+   Fg(w, "diffuse 0,0,65535,32768")
+   square(w, 0, -4)
+   Fg(w, "diffuse red")
+   square(w, 0, -6)
+   c := at(w, 80, 60)
+   result("behind", create c[1] > 5000 & c[3] > 5000 & c[2] < 1000)
+
+   # two see-through squares: the nearer over the farther
+   EraseArea(w)
+   Fg(w, "diffuse 0,0,65535,32768")
+   square(w, 0, -4)
+   Fg(w, "diffuse 0,65535,0,32768")
+   square(w, 0, -6)
+   c := at(w, 80, 60)
+   result("nearer over farther", create c[3] > c[2] > 1000 & c[1] < 1000)
+
+   # a PNG file with a clear right half, over an opaque square
+   EraseArea(w)
+   WAttrib(w, "texmode=on")
+   Texture(w, test_srcdir() || "halfclear.png") |
+      stop("Texture failed: ", &errortext)
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   Fg(w, "diffuse white")
+   square(w, 0, -4)
+   WAttrib(w, "texmode=off")
+   Fg(w, "diffuse red")
+   square(w, 0, -6)
+   result("file left", create at(w, 70, 60)[2] > 50000)
+   c := at(w, 90, 60)
+   result("file right", create c[1] > 50000 & c[2] < 1000)
+
+   # the same with an image string whose second pixel is transparent
+   EraseArea(w)
+   WAttrib(w, "texmode=on")
+   Texture(w, "2,c1,6~")
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   Fg(w, "diffuse white")
+   square(w, 0, -4)
+   WAttrib(w, "texmode=off")
+   Fg(w, "diffuse red")
+   square(w, 0, -6)
+   result("string left", create at(w, 70, 60)[2] > 50000)
+   c := at(w, 90, 60)
+   result("string right", create c[1] > 50000 & c[2] < 1000)
+
+   # an opaque texture hides what is behind it
+   EraseArea(w)
+   WAttrib(w, "texmode=on")
+   Texture(w, "2,c1,66")
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   Fg(w, "diffuse white")
+   square(w, 0, -4)
+   WAttrib(w, "texmode=off")
+   Fg(w, "diffuse red")
+   square(w, 0, -6)
+   result("opaque", create at(w, 90, 60)[2] > 50000)
+
+   # a see-through sphere casts a shadow as an opaque one does
+   EraseArea(w)
+   Shading(w)
+   WAttrib(w, "light0=on, diffuse white; position 1,1,1")
+   Eye(w, 0, 10, 0.01, 0, 0, 0)
+   Fg(w, "diffuse white")
+   DrawPolygon(w, -5, 0, 5, 5, 0, 5, 5, 0, -5, -5, 0, -5)
+   lit := darkest(w)
+   Fg(w, "diffuse 65535,0,0,32768")
+   DrawSphere(w, 0, 1.5, 0, 0.5)
+   Shadows(w)
+   result("shadow", create darkest(w) < lit / 2)
+end
+
+procedure square(w, x, z)
+   FillPolygon(w, x - 1, -1, z, x + 1, -1, z, x + 1, 1, z, x - 1, 1, z)
+end
+
+# the three numbers of a color
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, integer(tab(many(&digits)))) do move(1)
+   return l
+end
+
+# the darkest gray pixel in the window, from 1 to 255
+procedure darkest(w)
+   local p, l, m
+   Refresh(w)
+   m := 256
+   every p := Pixel(w, 0, 0, 160, 120) do {
+      l := rgb(p)
+      every !l /:= 257
+      if 0 < l[1] = l[2] = l[3] then m >:= l[1]
+      }
+   return m
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+# the color at x, y once the window is redrawn
+procedure at(w, x, y)
+   Refresh(w)
+   return rgb(Pixel(w, x, y, 1, 1))
+end
+
+# The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
+procedure test_srcdir()
+   return (getenv("TEST_SRCDIR") || "/") | ""
+end

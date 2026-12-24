@@ -1,0 +1,80 @@
+#
+# resolution= draws the scene of a 3D window with fewer pixels and enlarges
+# it.  The overlay keeps all of the window's pixels.
+#
+global w
+
+procedure main()
+   local s, o
+
+   w := open("fewer", "gl", "size=160,120", "bg=black", "buffer=on",
+             "gamma=1.0", "light0=off", "resolution=0.5",
+             if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden") | stop("no 3D window: ", &errortext)
+   write("opened with ", WAttrib(w, "resolution"))
+   Fg(w, "red")
+   # stripes a pixel wide; the display can have several for each one of the
+   # window, as an effect sees them
+   Shading(w, "uniform float n; vec4 surface(vec4 c) { return " ||
+              "vec4(fract(gl_FragCoord.x * 0.5 / n) < 0.5 ? 1.0 : 0.0, 0, 1, 1); }",
+           , , ["n": density()])
+   FillPolygon(w, -9, -9, -4, 0, -9, -4, 0, 9, -4, -9, 9, -4)
+   Shading(w)
+   o := Clone(w, "overlay=on", "fg=white")
+   DrawLine(o, 20, 0, 20, 119)
+
+   # how many changes of color there are along a row of the scene
+   every s := "0.5" | "1" | "0.25" | "30" | "500" | "0.001" do {
+      write("resolution ", WAttrib(w, "resolution=" || s))
+      Refresh(w)
+      write("   ", changes(), if at(120) == "0,0,0" then "" else ", spilled",
+            if at(20) == at(20, 5) == "65535,65535,65535" &
+               at(19) ~== at(20) ~== at(21) then "" else ", no overlay")
+      }
+
+   # what is no resolution leaves it alone
+   WAttrib(w, "resolution=0.5")
+   every s := "0" | "-1" | "half" | "" | "0.5x" | "nan" | "inf" do
+      if WAttrib(w, "resolution=" || s) then write(image(s), " set")
+   write("still ", WAttrib(w, "resolution"))
+
+   # with effects over it
+   Effect(w, "bloom", 0.0)
+   Refresh(w)
+   write("with an effect: ", changes())
+
+   # at once, every pixel is drawn
+   WAttrib(w, "buffer=off")
+   Refresh(w)
+   write("buffer=off: ", changes())
+   close(w)
+end
+
+# how many pixels the display has along each side of one of the window
+procedure density()
+   local e, n
+   WAttrib(w, "resolution=1")
+   e := Effect(w, "vec4 screen(vec4 c, vec2 at) { return vec4(size.x / 160.0 / 10.0); }")
+   Refresh(w)
+   Pixel(w, 80, 60, 1, 1) ? n := tab(many(&digits)) / 6553.5
+   e.kind := &null
+   WAttrib(w, "resolution=0.5")
+   return integer(n + 0.5)
+end
+
+# the edges between the columns 40 and 60, where the color goes from one
+# side of the middle to the other
+procedure changes()
+   local n, x
+   n := 0
+   every x := 40 to 59 do if lit(x) ~= lit(x + 1) then n +:= 1
+   return if n = 20 then "each pixel" else if n = 0 then "none" else "fewer"
+end
+
+procedure lit(x)
+   return at(x) ? if tab(many(&digits)) > 32768 then 1 else 0
+end
+
+procedure at(x, y)
+   return Pixel(w, x, \y | 60, 1, 1)
+end

@@ -42,6 +42,7 @@ struct usdlgl;
 #define USDL_EV_CLOSE    9      /* close requested by the user */
 #define USDL_EV_EXPOSE   10
 #define USDL_EV_STATE    11     /* minimized, maximized, restored, ... */
+#define USDL_EV_FOCUS    12     /* key: it has the keyboard focus, or not */
 
 /* modifier bits */
 #define USDL_MOD_SHIFT   1
@@ -97,8 +98,14 @@ char *usdl_get_clipboard(void);
 int  usdl_set_clipboard(char *s, int len);
 
 /* OpenGL contexts for 3D windows, rendering into framebuffer objects */
+typedef void (*usdl_glproc)(void);
+int  usdl_gl_setup(void);
+int  usdl_gl_ready(void);
+usdl_glproc usdl_gl_proc(const char *name);
 struct usdlgl *usdl_gl_open(void);
 int  usdl_gl_current(struct usdlgl *g);
+int  usdl_gl_release(void **baton);
+int  usdl_gl_resume(void **baton);
 int  usdl_gl_size(struct usdlgl *g, int w, int h);
 int  usdl_gl_show(struct usdlgl *g, struct ucanvas *c, int x, int y);
 int  usdl_gl_attach(struct usdlgl *g, struct usdlwin *win);
@@ -107,6 +114,7 @@ int  usdl_gl_stale(struct usdlgl *g);
 int  usdl_gl_refresh(struct usdlgl *g, struct ucanvas *c);
 void usdl_gl_close(struct usdlgl *g);
 void usdl_gl_viewport(int x, int y, int w, int h);
+void usdl_gl_device_viewport(int x, int y, int w, int h);
 void usdl_gl_linewidth(double w);
 void usdl_gl_readpixels(int x, int y, int w, int h, unsigned int format,
                         unsigned int type, void *data);
@@ -114,25 +122,6 @@ void usdl_gl_readpixels(int x, int y, int w, int h, unsigned int format,
 int  usdl_poll(struct usdl_event *ev);
 int  usdl_wait(struct usdl_event *ev, int timeout_ms);
 unsigned long usdl_ticks(void);
-
-/* The looping track. One-shot clips use handles 1..8. */
-#define USDL_MUSIC_HANDLE 9
-
-/* Play a WAV once. gain < 0 keeps full volume. Returns a handle, or 0. */
-int usdl_play_wav(const char *path, float gain);
-/* Loop a WAV, or a MIDI file where the system can. Returns the music handle, or 0. */
-int usdl_start_music(const char *path, float gain);
-void usdl_stop_music(void);
-/* Stop one clip. The music handle stops the loop. 1 if it was playing. */
-int usdl_stop(int handle);
-/*
- * Classify one attribute string.
- * 1: loop, *loop is 0 or 1.  2: volume, *gain is 0..1.
- * 0: not an audio attribute.  -1: the value is not valid.
- */
-int usdl_audio_attr(const char *spec, int *loop, float *gain);
-/* Apply one attribute to a playing clip. 1 ok, 0 not playing, -1 bad, -2 unknown. */
-int usdl_clip_attrib(int handle, const char *spec);
 void usdl_set_fullscreen(struct usdlwin *win, int on);
 
 /* cursor shapes for usdl_set_cursor() */

@@ -534,13 +534,13 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
    #begdef OptTexWindow(w)
 #ifdef Graphics3D
       if (argc>warg && is:record(argv[warg])) {
+        /* the window and the texture handle of a Texture() record */
+        switch (texbinding(&argv[warg], &(w), &texhandle)) {
+        case RunError: runerr(140, argv[warg]);
+        case Failed: fail;
+           }
         /* set a boolean flag, use a texture */
         is_texture=TEXTURE_RECORD;
-        /* Get the Window from Texture record */
-        w = BlkD(BlkD(argv[warg],Record)->fields[3],File)->fd.wb;
-        /* Pull out the texture handler */
-        texhandle = IntVal(BlkD(argv[warg],Record)->fields[2]);
-        /* get the context from the window binding */
         warg++;
       }
       else
@@ -609,6 +609,7 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
        else
          runerr(150, argv[0]);
      }
+     u3d_ensure(w);
    }
    #enddef
 
@@ -678,11 +679,14 @@ typedef int LOGPEN, LOGBRUSH, LPVOID, MCI_PLAY_PARMS, MCIDEVICEID;
 
 #ifdef Graphics3D
    typedef int GLdouble, GLint, GLfloat, GLsizei, Status, GLboolean, GLenum;
-   typedef int XWindowChanges, XStandardColormap, XMappingEvent, _GLUfuncptr;
-   typedef int GLXContext, GLUquadricObj, GLUtesselator, GLubyte, GLuint;
-   typedef int GLXFBConfig, GLXWindow;
+   typedef int XWindowChanges, XStandardColormap, XMappingEvent;
+   typedef int GLXContext, GLubyte, GLuint;
+   typedef int GLXFBConfig, GLXWindow, GLXPbuffer, GLXDrawable;
+   typedef int GLchar, GLsizeiptr, GLintptr, GLbitfield, ptrdiff_t;
+   typedef int FT_Library, FT_Face, FT_GlyphSlot, FT_Bitmap, FT_Vector;
+   typedef int FT_Outline_Funcs, FT_Int32;
 #ifdef MSWindows
-   typedef int HGLRC, PIXELFORMATDESCRIPTOR;
+   typedef int HGLRC, PIXELFORMATDESCRIPTOR, wglcreate_t;
 #endif
 #endif                                  /* Graphics3D */
 
@@ -703,6 +707,13 @@ end
 #begdef MissingFunc2(funcname)
 "an unavailable function"
 function{} funcname(x,y)
+   runerr(121)
+end
+#enddef
+
+#begdef MissingFunc5(funcname)
+"an unavailable function"
+function{} funcname(v,w,x,y,z)
    runerr(121)
 end
 #enddef

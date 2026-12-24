@@ -4,7 +4,8 @@
  * Contents: DrawTorus, DrawCube, DrawSphere, DrawCylinder, DrawDisk,
  *  Eye, Rotate, Translate, Scale, PopMatrix, PushMatrix, PushTranslate,
  *  PushRotate, PushScale, IdentityMatrix, MatrixMode, Texture, Texcoord,
- *  Normals, MultMatrix, Refresh, WindowContents, WSection
+ *  Normals, MultMatrix, Refresh, WindowContents, WSection, Shading, Fog,
+ *  DrawModel, DrawParticles
  *
  * DrawString and the other functions that draw on 2D and 3D windows
  * alike are in fwindow.r.
@@ -36,9 +37,9 @@ function{1} DrawTorus(argv[argc])
       CheckArgMultiple(5);
 
       wc = w->context;
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
       /* tori are not allowed in a 2-dim space */
-      if (wc->dim == 2)
+      if (wc->dim == 2 || wc->overlay)
          runerr(150);
 
       if (!constr && !(constr = rec_structor3d("gl_torus")))
@@ -54,7 +55,7 @@ function{1} DrawTorus(argv[argc])
          if (!cnv:C_double(argv[i+3], r1)) runerr(102, argv[i+3]);
          if (!cnv:C_double(argv[i+4], r2)) runerr(102, argv[i+4]);
          if (bfmode)
-            torus(r1, r2, x, y, z,
+            u3d_torus(r1, r2, x, y, z,
                     wc->slices, wc->rings,
                    (wc->texmode?wc->autogen:0));
          /* create a record of the graphical object */
@@ -71,12 +72,12 @@ function{1} DrawTorus(argv[argc])
 
          for(j = i; j < i + 5; j++)
             rp->fields[2 + j-i] = argv[j];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
 
         /* Since we are using double buffers, swap */
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
    }
 end
@@ -101,10 +102,10 @@ function{1} DrawCube(argv[argc])
       OptWindow(w);
       EnsureWindow3D(w);
       CheckArgMultiple(4);
-      bfmode = w->context->buffermode;
+      bfmode = w->window->buffermode;
 
       /* Cubes are not 2-dim objects */
-      if (w->context->dim == 2)
+      if (w->context->dim == 2 || w->context->overlay)
          runerr(150);
 
       if (!constr)
@@ -122,7 +123,7 @@ function{1} DrawCube(argv[argc])
          if (!cnv:C_double(argv[i+2], z)) runerr(102, argv[i+2]);
          if (!cnv:C_double(argv[i+3], l)) runerr(102, argv[i+3]);
          if (bfmode)
-            cube(l, x, y, z, (w->context->texmode?w->context->autogen:0));
+            u3d_cube(l, x, y, z, (w->context->texmode?w->context->autogen:0));
 
          /*
           * create a record of the graphical object and its parameters
@@ -139,11 +140,11 @@ function{1} DrawCube(argv[argc])
 
          for(j = i; j < i + 4; j++)
             rp->fields[2 + j - i] = argv[j];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
 
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -174,14 +175,14 @@ function{1} DrawSphere(argv[argc])
       wc = w->context;
 
       /* sphere cannot be drawn in a 2-dim scene */
-      if (wc->dim == 2) runerr(150);
+      if (wc->dim == 2 || wc->overlay) runerr(150);
 
       if (!constr)
          if (!(constr = rec_structor3d("gl_sphere")))
             syserr("failed to create opengl record constructor");
       nfields = (int) BlkD(*constr, Proc)->nfields;
 
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
       for(i = warg; i < argc; i += 4) {
 
          /* convert parameters and draw a sphere */
@@ -190,7 +191,7 @@ function{1} DrawSphere(argv[argc])
          if (!cnv:C_double(argv[i+2], z))  runerr(102, argv[i+2]);
          if (!cnv:C_double(argv[i+3], r))  runerr(102, argv[i+3]);
          if (bfmode)
-            sphere(r, x, y, z, wc->slices, wc->rings, (wc->texmode?wc->autogen:0));
+            u3d_sphere(r, x, y, z, wc->slices, wc->rings, (wc->texmode?wc->autogen:0));
 
          /* create a record of the graphical object */
          Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
@@ -208,11 +209,11 @@ function{1} DrawSphere(argv[argc])
          rp->fields[3] = argv[i+1];
          rp->fields[4] = argv[i+2];
          rp->fields[5] = argv[i+3];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
 
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -242,14 +243,14 @@ function{1} DrawCylinder(argv[argc])
       CheckArgMultiple(6);
 
       /* cylinders cannot be used in a 2-dim scene */
-      if (wc->dim == 2) runerr(150);
+      if (wc->dim == 2 || wc->overlay) runerr(150);
 
       if (!constr)
          if (!(constr = rec_structor3d("gl_cylinder")))
             syserr("failed to create opengl record constructor");
       nfields = (int) BlkD(*constr,Proc)->nfields;
 
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
 
       for(i = warg; i < argc; i += 6) {
 
@@ -261,7 +262,7 @@ function{1} DrawCylinder(argv[argc])
          if (!cnv:C_double(argv[i+4], r1)) runerr(102, argv[i+4]);
          if (!cnv:C_double(argv[i+5], r2)) runerr(102, argv[i+5]);
          if (bfmode)
-            cylinder(r1, r2, h, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
+            u3d_cylinder(r1, r2, h, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
          /* create a record of the graphical object */
          Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
          f.dword = D_Record;
@@ -277,10 +278,10 @@ function{1} DrawCylinder(argv[argc])
            /* put parameters in the list */
          for(j = i; j < i + 6; j++)
             rp->fields[2 + j - i] = argv[j];
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
    }
 end
@@ -307,13 +308,14 @@ function{1} DrawDisk(argv[argc])
 
       OptWindow(w);
       EnsureWindow3D(w);
+      if (w->context->overlay) runerr(150);
       wc = w->context;
       if (!constr)
          if (!(constr = rec_structor3d("gl_disk")))
             syserr("failed to create opengl record constructor");
       nfields = (int) BlkD(*constr, Proc)->nfields;
 
-      bfmode = wc->buffermode;
+      bfmode = w->window->buffermode;
 
       for (i = warg; i < argc; i += 7) {
          if (argc-warg <= i+3)
@@ -359,11 +361,11 @@ function{1} DrawDisk(argv[argc])
             rp->fields[8] = argv[i+6];
             }
          if (bfmode)
-            disk(r1, r2, a1, a2, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
-         c_put(&(w->window->funclist), &f);
+            u3d_disk(r1, r2, a1, a2, x, y, z, wc->slices, wc->rings, (wc->texmode ? wc->autogen : 0));
+         dlist_put(w, &f);
         }
       if (bfmode)
-         swapbuffers(w, 0);
+         showdraw3d(w);
       return f;
       }
 end
@@ -380,39 +382,37 @@ function{1} Eye(argv[argc])
     abstract{ return record }
     body {
       wbp w;
-      wcp wc;
       int warg = 0, i=0, len;
       double x;
       char abuf[128];
 
       OptWindow(w);
       EnsureWindow3D(w);
-      wc = w->context;
 
       while (warg+i < argc && i < 9) {
          if (!is:null(argv[warg+i]))
             if (!cnv:C_double(argv[warg+i], x))
                runerr(102, argv[warg+i]);
          switch (i) {
-         case 0: wc->eyeposx = x; break;
-         case 1: wc->eyeposy = x; break;
-         case 2: wc->eyeposz = x; break;
-         case 3: wc->eyedirx = x; break;
-         case 4: wc->eyediry = x; break;
-         case 5: wc->eyedirz = x; break;
-         case 6: wc->eyeupx = x; break;
-         case 7: wc->eyeupy = x; break;
-         case 8: wc->eyeupz = x; break;
+         case 0: w->window->eyeposx = x; break;
+         case 1: w->window->eyeposy = x; break;
+         case 2: w->window->eyeposz = x; break;
+         case 3: w->window->eyedirx = x; break;
+         case 4: w->window->eyediry = x; break;
+         case 5: w->window->eyedirz = x; break;
+         case 6: w->window->eyeupx = x; break;
+         case 7: w->window->eyeupy = x; break;
+         case 8: w->window->eyeupz = x; break;
             }
          i++;
          }
 
       /* with buffer=on, the next Refresh() shows the new view */
-      if (warg < argc && wc->buffermode == IMMEDIATE3D) redraw3D(w);
+      if (warg < argc && w->window->buffermode == IMMEDIATE3D) redraw3D(w);
 
       sprintf(abuf,"%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
-              wc->eyeposx, wc->eyeposy, wc->eyeposz, wc->eyedirx,
-              wc->eyediry, wc->eyedirz, wc->eyeupx, wc->eyeupy, wc->eyeupz);
+              w->window->eyeposx, w->window->eyeposy, w->window->eyeposz, w->window->eyedirx,
+              w->window->eyediry, w->window->eyedirz, w->window->eyeupx, w->window->eyeupy, w->window->eyeupz);
       len = strlen(abuf);
       StrLoc(result) = alcstr(abuf, len);
       SetStrLen(result, len);
@@ -539,7 +539,7 @@ function{1} PopMatrix(argv[argc])
       for (i=0; i<npops; i++) {
 
          /* pop matrix from the matrix stack, if possible */
-         if (popmatrix() == Failed)
+         if (u3d_popmatrix() == Failed)
             runerr(151);
 
          /*
@@ -555,7 +555,7 @@ function{1} PopMatrix(argv[argc])
              fail;
          MakeInt(draw_code, &(rp->fields[1]));
 
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          }
       return f;
       }
@@ -587,7 +587,7 @@ function{1} PushMatrix(argv[argc])
 
       makecurrent(w);
       /* push a copy of the top matrix, if possible */
-      if (pushmatrix() == Failed)
+      if (u3d_pushmatrix() == Failed)
          runerr(151);
 
       /*
@@ -603,7 +603,7 @@ function{1} PushMatrix(argv[argc])
         fail;
       MakeInt(draw_code, &(rp->fields[1]));
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -729,14 +729,14 @@ function{1} IdentityMatrix(argv[argc])
       Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
       f.dword = D_Record;
       f.vword.bptr = (union block *)rp;
-      MakeStr("LoadIdentity", 12, &(rp->fields[0]));
+      MakeStr("Identity", 8, &(rp->fields[0]));
 
-      draw_code = si_s2i(redraw3Dnames, "LoadIdentity");
+      draw_code = si_s2i(redraw3Dnames, "Identity");
       if (draw_code == -1)
         fail;
       MakeInt(draw_code, &(rp->fields[1]));
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
 
       /* load identity matrix */
       identitymatrix();
@@ -792,7 +792,7 @@ function{1} MatrixMode(argv[argc])
 
       /* put parameter in the list */
       rp->fields[2] = argv[warg];
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -865,17 +865,19 @@ function{1} Texture(argv[argc])
        */
       if (argc - warg > 1) {
          if (is:record(argv[warg+1])) {
-            if (!cnv:C_string(BlkD(argv[warg],Record)->fields[0], tmp))
-               runerr(103, argv[warg]);
-            if (strcmp(tmp, "Texture")) runerr(103, argv[warg]);
+            if (!istexture(&argv[warg+1]) ||
+                !is:integer(BlkD(argv[warg+1],Record)->fields[2]))
+               runerr(103, argv[warg+1]);
             /* Pull out the texture handle */
-            theTexture = IntVal(BlkLoc(argv[warg])->Record.fields[2]);
+            theTexture = IntVal(BlkLoc(argv[warg+1])->Record.fields[2]);
+            if ((theTexture<0) || (theTexture>=wc->display->ntextures)) fail;
             }
-         else if (!cnv:C_integer(argv[warg + 1], theTexture)) {
-            runerr(101, argv[warg+1]);
+         else {
+            if (!cnv:C_integer(argv[warg + 1], theTexture))
+               runerr(101, argv[warg+1]);
+            if ((theTexture<0) || (theTexture>=wc->display->ntextures)) fail;
+            theTexture++; /* should be check, probably no need for ++ */
             }
-         if ((theTexture<0) || (theTexture>=wc->display->ntextures)) fail;
-         theTexture++; /* should be check, probably no need for ++ */
 
          wc->curtexture = theTexture;
          }
@@ -890,20 +892,20 @@ function{1} Texture(argv[argc])
       else if (is:record(argv[warg])) {
          C_integer texhandle;
 
-         if (!cnv:C_string(BlkD(argv[warg],Record)->fields[0], tmp))
+         if (!istexture(&argv[warg]) ||
+             !is:integer(BlkD(argv[warg],Record)->fields[2]) ||
+             !is:file(BlkD(argv[warg],Record)->fields[3]))
             runerr(103, argv[warg]);
 
-         if (strcmp(tmp, "Texture")) runerr(103, argv[warg]);
-
-         w2 = BlkD(BlkLoc(argv[warg])->Record.fields[3],File)->fd.wb;
          rp->fields[3] = BlkLoc(argv[warg])->Record.fields[3];
-         wc = w2->context;
 
          /* Pull out the texture handle */
          texhandle = IntVal(BlkLoc(argv[warg])->Record.fields[2]);
+         if (texhandle < 0 || texhandle >= wc->display->ntextures)
+            fail;
          rp->fields[2] = BlkLoc(argv[warg])->Record.fields[2];
          bindtexture(w, texhandle);
-         c_put(&(w->window->funclist), &f);
+         dlist_put(w, &f);
          return f;
          }
 
@@ -936,7 +938,7 @@ function{1} Texture(argv[argc])
             if (wc->curtexture == wc->display->ntextures)
                wc->display->ntextures++;
             MakeInt(wc->curtexture, &(rp->fields[2]));
-            c_put(&(w->window->funclist), &f);
+            dlist_put(w, &f);
             return f;
             }
          else {
@@ -966,7 +968,9 @@ end
 "Texcoord(argv[]){1} - set texture coordinate to those defined by the string s or the list L "
 
 function{1} Texcoord(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
    body {
       wbp w;
       wcp wc;
@@ -1001,17 +1005,17 @@ function{1} Texcoord(argv[argc])
             if (!strcmp(tmp, "auto")) {
                wc->autogen = 1;
                wc->numtexcoords = 0;
-               applyAutomaticTextureCoords(1);
                mode = onedesc;
                c_put(&f, &mode);
-               c_put(&(w->window->funclist), &f);
+               dlist_put(w, &f);
                return f;
                }
             else fail;
             }
          }
 
-      applyAutomaticTextureCoords(0);
+      if (num % 2 != 0)                 /* two for each vertex */
+         runerr(154);
       mode = zerodesc;
       c_put(&f, &mode);
       wc->autogen = 0;
@@ -1025,11 +1029,7 @@ function{1} Texcoord(argv[argc])
       wc->numtexcoords = num;
       c_put(&f, &d);
 
-      /* there must be an even number of arguments */
-      if (num % 2  != 0) {
-         runerr(154);
-         }
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
@@ -1041,7 +1041,9 @@ end
 "Normal(argv[]){1} - set texture coordinate to those defined by the string s or the list L "
 
 function{1} Normals(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
    body {
       wbp w;
       wcp wc;
@@ -1079,19 +1081,50 @@ function{1} Normals(argv[argc])
       wc->numnormals = num;
       c_put(&f, &d);
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
       }
 end
 
 /*
- * MultMatrix (w, L)
+ * Colors (w, c1, c2, ...) or Colors (w, L)
+ */
+
+"Colors(w, c1, c2, ...) - color the vertices of the polygons, lines and points drawn from now on, or give the colors in a list; Colors(w) turns them off"
+
+function{0,1} Colors(argv[argc])
+   abstract {
+      return new list(string ++ integer ++ new list(real))
+      }
+   body {
+      wbp w;
+      int warg = 0;
+      tended struct descrip f;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      /* each color is a string; none turns the colors off */
+      switch (setcolors(w, argv + warg, argc - warg, &f)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      dlist_put(w, &f);
+      return f;
+      }
+end
+
+/*
+ * MultMatrix(w, L) - multiply the matrix by the 16 numbers of L.
+ * MultMatrix(w, model, bone) - go to the place of a bone of a DrawModel()
+ * record, which every redraw finds in the pose that the model has then.
  */
 
 "MultMatrix(argv[]){1} - multiply transformation matrix by the list L "
 
 function{1} MultMatrix(argv[argc])
-   abstract { return list }
+   abstract {
+      return new list(string ++ integer ++ new list(real) ++ any_value)
+      }
    body {
       wbp w;
       int warg = 0, num;
@@ -1109,6 +1142,20 @@ function{1} MultMatrix(argv[argc])
       /* create a list */
       if (create3Dlisthdr(&f, "MultMatrix", 4)!=Succeeded)
         fail;
+
+      if (is:record(argv[warg])) {      /* the place of a model's bone */
+         double place[16];
+         if (argc - warg != 2) runerr(146);
+         if (modelplace(&argv[warg], &argv[warg + 1], place) != Succeeded)
+            runerr(0);
+         c_put(&f, &argv[warg]);
+         c_put(&f, &argv[warg + 1]);
+         dlist_put(w, &f);
+#if HAVE_LIBGL
+         u3d_multmatrix(place);
+#endif                                  /* HAVE_LIBGL */
+         return f;
+         }
 
       /* check if the argument is a list */
       if (is:list(argv[warg]))
@@ -1129,10 +1176,9 @@ function{1} MultMatrix(argv[argc])
       ap = (struct b_realarray *) BlkD(d, List)->listhead;
 #endif                                  /* Arrays */
       c_put(&f, &d);
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
 #if HAVE_LIBGL
-      glMultMatrixd((GLdouble *)ap->a);
-      normals_follow_matrix();
+      u3d_multmatrix(ap->a);
 #endif                                  /* HAVE_LIBGL */
       return f;
       }
@@ -1152,7 +1198,8 @@ function{1} Refresh(argv[argc])
       int warg = 0;
       OptWindow(w);
       EnsureWindow3D(w);
-      redraw3D(w);
+      if (redraw3D(w) == RunError)
+         runerr(0);
       ReturnWindow;
 
    }
@@ -1166,7 +1213,7 @@ end
 "WindowContents(argv[]){1} - returns an Icon list of lists, which contains all objects drawn on window"
 
 function{1} WindowContents(argv[argc])
-   abstract{ return list }
+   abstract{ return new list(any_value) }
    body {
       wbp w;
       int warg = 0;
@@ -1183,7 +1230,6 @@ function{1} WSection(argv[argc])
   abstract{ return file ++ integer}
   body {
       wbp w;
-      wcp wc;
       int warg = 0, nfields, draw_code;
       tended struct descrip f;
       tended struct b_record *rp;
@@ -1197,13 +1243,11 @@ function{1} WSection(argv[argc])
 
       OptWindow(w);
       EnsureWindow3D(w);
-      wc = w->context;
 
       if (argc-warg==0) {       /* section ends */
-         if (!section_length(w))
-            syserr("failed to find the section length");
+         dlist_section(w, section_length(w));
          section_depth--;
-         if (!(wc->selectionenabled))
+         if (!(w->window->selectionenabled))
             return C_integer 1;   /* selection is off. no record need to be added */
 
          /*  selection is enabled. add a record to mark the end of the section  */
@@ -1255,22 +1299,22 @@ function{1} WSection(argv[argc])
 
       rp->fields[2] = argv[warg];   /* section_name */
       rp->fields[3] = zerodesc;     /* skip */
-      rp->fields[4] = zerodesc;     /* count */
+      rp->fields[4] = nulldesc;     /* count, once the section is closed */
 
       MakeInt(section_depth, &(rp->fields[6]));
       section_depth++;
 
-      if (wc->selectionenabled) {
+      if (w->window->selectionenabled) {
          /*  integer code for opengl selection */
-         MakeInt(wc->selectionnamecount, &(rp->fields[5]));
+         MakeInt(w->window->selectionnamecount, &(rp->fields[5]));
 
-         if (wc->selectionnamecount >= wc->selectionnamelistsize) {
+         if (w->window->selectionnamecount >= w->window->selectionnamelistsize) {
             SUSPEND_THREADS();
-            if (wc->selectionnamecount >= wc->selectionnamelistsize) {
-               wc->selectionnamelistsize *=2;
-               wc->selectionnamelist=realloc(wc->selectionnamelist,
-                        wc->selectionnamelistsize*sizeof(char*));
-               if (wc->selectionnamelist == NULL) fail;
+            if (w->window->selectionnamecount >= w->window->selectionnamelistsize) {
+               w->window->selectionnamelistsize *=2;
+               w->window->selectionnamelist=realloc(w->window->selectionnamelist,
+                        w->window->selectionnamelistsize*sizeof(char*));
+               if (w->window->selectionnamelist == NULL) fail;
                }
             RESUME_THREADS();
             }
@@ -1278,15 +1322,593 @@ function{1} WSection(argv[argc])
          if (!cnv:C_string(argv[warg], tmp))
             runerr(103, argv[warg]);
 
-         wc->selectionnamelist[wc->selectionnamecount] = strdup(tmp);
-         wc->selectionnamecount++;
+         w->window->selectionnamelist[w->window->selectionnamecount] = strdup(tmp);
+         w->window->selectionnamecount++;
          }
       else
         rp->fields[5]=zerodesc;
 
-      c_put(&(w->window->funclist), &f);
+      dlist_put(w, &f);
       return f;
   }
+end
+
+
+/*
+ * Shading(w, look, amount, color, params) - draw what follows with a look:
+ * "default", "flat" (no lighting), "toon" (lighting in amount bands, 3 if
+ * omitted) or "rim" (a glow at the edges of the given color, white if
+ * omitted, and strength, 1 if omitted).  Or look is the source, in GLSL, of
+ * a shader with vec3 shape(vec3 p), which moves the vertices, vec4
+ * surface(vec4 color), which colors what is lit, or both.  Then params is a
+ * table with the values of the uniforms it declares, by name; the record's
+ * has them all.  The record's fields may be changed, and take effect when
+ * the window is next redrawn; one that is not valid then is a run-time
+ * error, as a shader that does not compile always is.
+ */
+"Shading(w, look, amount, color, params) - draw what follows with a look or a shader"
+
+function{0,1} Shading(argv[argc])
+   abstract{
+      store[type(argv).tbl_key] = string
+      store[type(argv).tbl_val] = real ++ integer ++ list ++ null
+      return record
+      }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_shading")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Shading", 7, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Shading");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 4; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      makecurrent(w);
+      switch (setlook(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      if (fillsettings(rp, 0) != Succeeded)
+         runerr(0);
+      dlist_put(w, &f);
+      return f;
+      }
+end
+
+/*
+ * Fog(w, color, near, far) - draw what follows in fog: things fade into
+ * color from distance near to distance far from the eye (0 and 100 if
+ * omitted).  Fog(w) turns fog off.  The record's fields may be changed,
+ * and take effect when the window is next redrawn; one that is not valid
+ * then is a run-time error.
+ */
+"Fog(w, color, near, far) - draw what follows in fog"
+
+function{0,1} Fog(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_fog")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Fog", 3, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Fog");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      makecurrent(w);
+      switch (setfog(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      dlist_put(w, &f);
+      return f;
+      }
+end
+
+/*
+ * DrawModel(w, x, y, z, model, animation) - draw a model at x, y, z in
+ * the pose of one of its animations.  The model is the name of a DirectX
+ * .x text file or a glTF file (.gltf or .glb), which is read once however
+ * many times it is drawn.  The record's animations field is a table of
+ * the names of the model's animations and their lengths, in keys, its
+ * bones field a table of the names of the bones of its skeleton, and its
+ * parts field one of the names of its materials.  A null
+ * animation draws the model in the pose it was made in.  The record's
+ * other fields (frame, speed, loop, clock, fade, animation2, mix and
+ * above) start out null: the
+ * animation plays by itself as long as the window is redrawn, and starts
+ * again at its end.
+ * Fails if the file cannot be read or it has no such animation.  A field
+ * that is not valid is a run-time error at the next redraw.
+ */
+"DrawModel(w, x, y, z, model, animation) - draw an animated model"
+
+function{0,1} DrawModel(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      wcp wc;
+      int warg = 0, i, k, n, nfields, draw_code;
+      double d, lim[6];
+      char *name;
+      tended char *s, *key;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      tended struct descrip anims, bones, parts, rate, bounds;
+      tended union block *bp;
+      tended struct b_telem *te;
+      union block **pd;
+      uword hn;
+      int res;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      wc = w->context;
+      if (wc->dim == 2 || wc->overlay) runerr(150);
+      if (argc - warg < 4) runerr(146);
+      for (i = 0; i < 3; i++)
+         if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
+      if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
+      if (warg + 4 < argc && !is:null(argv[warg + 4]) &&
+          !is:string(argv[warg + 4]))
+         runerr(103, argv[warg + 4]);
+
+      /*
+       * The table of the animations and their lengths, then those of
+       * the bones and the parts, whose values are null.
+       */
+      for (k = 0; k < 3; k++) {
+         n = (k == 0) ? modelanimation(s, -1, NULL, NULL) :
+             (k == 1) ? modelbone(s, -1, NULL) : modelmat(s, -1, NULL);
+         if (n < 0)
+            fail;
+         bp = hmake(T_Table, (word)0, (word)n);
+         if (bp == NULL) runerr(0);
+         bp->Table.defvalue = nulldesc;
+         if (k == 2) {
+            parts.dword = D_Table;
+            BlkLoc(parts) = bp;
+            }
+         else if (k == 1) {
+            bones.dword = D_Table;
+            BlkLoc(bones) = bp;
+            }
+         else {
+            anims.dword = D_Table;
+            BlkLoc(anims) = bp;
+            }
+         for (i = 0; i < n; i++) {
+            /* s may have moved */
+            if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
+            name = NULL;
+            if (k == 2)
+               (void) modelmat(s, i, &name);
+            else if (k == 1)
+               (void) modelbone(s, i, &name);
+            else
+               (void) modelanimation(s, i, &name, &d);
+            if (name == NULL)
+               continue;
+            Protect(te = alctelem(), runerr(0));
+            te->tval = nulldesc;
+            te->tref = emptystr;
+            Protect(key = alcstr(name, strlen(name)), runerr(0));
+            StrLoc(te->tref) = key;
+            SetStrLen(te->tref, strlen(name));
+            if (!k) {
+               MakeRealAlc(d, &f);
+               te->tval = f;
+               }
+            hn = hash(&te->tref);
+            pd = memb(bp, &te->tref, hn, &res);
+            if (res == 0) {
+               Blk(bp, Table)->size++;
+               te->clink = *pd;
+               *pd = (union block *)te;
+               te->hashnum = hn;
+               if (TooCrowded(bp))
+                  hgrow(bp);
+               }
+            }
+         }
+
+      if (!cnv:C_string(argv[warg + 3], s)) runerr(103, argv[warg + 3]);
+      if (modelrate(s, &d) != Succeeded || modelbounds(s, lim) != Succeeded)
+         fail;
+      MakeRealAlc(d, &rate);
+
+      Protect(BlkLoc(bounds) = (union block *)alclist(0, 6), runerr(0));
+      bounds.dword = D_List;
+      for (i = 0; i < 6; i++) {
+         MakeRealAlc(lim[i], &f);
+         c_put(&bounds, &f);
+         }
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_model")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("DrawModel", 9, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "DrawModel");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 5; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+      for (i = 7; i < nfields; i++)
+         rp->fields[i] = nulldesc;
+      rp->fields[12] = anims;
+      rp->fields[13] = bones;
+      rp->fields[15] = rate;
+      rp->fields[16] = bounds;
+      rp->fields[17] = parts;
+
+      /* a bad field fails here rather than at every redraw */
+      makecurrent(w);
+      if (drawmodel(w, rp) != Succeeded)
+         fail;
+      dlist_put(w, &f);
+      if (w->window->buffermode)
+         showdraw3d(w);
+      return f;
+      }
+end
+
+/*
+ * BonePlace(model, bone, x, y, z) - where the point x, y, z of a bone of a
+ * DrawModel() record is in the scene, as a list of three reals: what is
+ * drawn there after MultMatrix(w, model, bone).  They are 0 by default,
+ * which is the place of the bone.  It is that of the last redraw, and
+ * fails if the model has not been drawn for a while.
+ */
+"BonePlace(model, bone, x, y, z) - the place of a model's bone in the scene"
+
+function{0,1} BonePlace(model, bone, x, y, z)
+   if !def:C_double(x, 0.0) then runerr(102, x)
+   if !def:C_double(y, 0.0) then runerr(102, y)
+   if !def:C_double(z, 0.0) then runerr(102, z)
+   abstract{ return new list(real) }
+   body {
+      tended struct descrip L, f;
+      double p[3];
+      int i;
+
+      p[0] = x; p[1] = y; p[2] = z;
+      switch (bonepoint(&model, &bone, p)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      Protect(BlkLoc(L) = (union block *)alclist(0, 3), runerr(0));
+      L.dword = D_List;
+      for (i = 0; i < 3; i++) {
+         MakeRealAlc(p[i], &f);
+         c_put(&L, &f);
+         }
+      return L;
+      }
+end
+
+/*
+ * DrawSection(w, x, y, z, sec) - draw a copy of the section sec, what
+ * WSection(w, name) returned, moved by x, y, z.  It is drawn with the
+ * attributes in effect here, but for those that the section itself sets,
+ * and follows the section when that changes.  Setting skip to 1 in the
+ * section's record hides only the section, and in the record returned
+ * here only the copy.
+ */
+"DrawSection(w, x, y, z, sec) - draw a copy of a section, moved by x, y, z"
+
+function{1} DrawSection(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i;
+      double d;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      if (argc - warg != 4) runerr(146);
+      for (i = 0; i < 3; i++) {
+         if (is:null(argv[warg + i]))
+            argv[warg + i] = zerodesc;
+         if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
+         }
+      if (checksection(w, &argv[warg + 3]) != Succeeded)
+         runerr(0);
+
+      if (!constr && !(constr = rec_structor3d("gl_section")))
+         syserr("failed to create opengl record constructor");
+      Protect(rp = alcrecd(BlkD(*constr, Proc)->nfields, BlkLoc(*constr)),
+              runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("DrawSection", 11, &(rp->fields[0]));
+      MakeInt(si_s2i(redraw3Dnames, "DrawSection"), &(rp->fields[1]));
+      for (i = 0; i < 4; i++)
+         rp->fields[2 + i] = argv[warg + i];
+      rp->fields[6] = zerodesc;         /* skip */
+      dlist_put(w, &f);
+      if (w->window->buffermode == IMMEDIATE3D)
+         redraw3D(w);
+      return f;
+      }
+end
+
+/*
+ * DrawParticles(w, x, y, z, kind) - draw an emitter of particles at x, y,
+ * z: "smoke" (the default), "flame", "spark", "dust", "steam", "rain" or
+ * "snow".  The renderer moves and fades the particles by
+ * their age, so they animate as long as the window is redrawn.  The
+ * record's other fields (rate, burst, life, size, speed, spread, area,
+ * dx, dy, dz, color and clock) start out null, which gives the kind's
+ * defaults, and may be changed at any time.  A field that is not valid
+ * is a run-time error at the next redraw.
+ */
+"DrawParticles(w, x, y, z, kind) - draw an emitter of particles"
+
+function{0,1} DrawParticles(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      wcp wc;
+      int warg = 0, i, nfields, draw_code;
+      double d;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      wc = w->context;
+      if (wc->dim == 2 || wc->overlay) runerr(150);
+      if (argc - warg < 3) runerr(146);
+      for (i = 0; i < 3; i++)
+         if (!cnv:C_double(argv[warg + i], d)) runerr(102, argv[warg + i]);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_particles")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("DrawParticles", 13, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "DrawParticles");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 4; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+      for (i = 6; i < nfields; i++)
+         rp->fields[i] = nulldesc;
+
+      /* a bad field is found here rather than at every redraw */
+      makecurrent(w);
+      switch (drawparticles(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      dlist_put(w, &f);
+      if (w->window->buffermode)
+         showdraw3d(w);
+      return f;
+      }
+end
+
+/*
+ * Effect(w, kind, amount, color, params) - add a pass over the whole frame,
+ * made after everything else is drawn: "bloom" (amount is its strength),
+ * "outline" (its thickness in pixels, in color), "blur" (its radius in
+ * pixels), "grade" (the saturation, tinted by color) or "vignette" (its
+ * strength, towards color).  Or kind is the source of a shader with vec4
+ * screen(vec4 color, vec2 at), which gives the new color of each point, and
+ * params is as for Shading().  Null fields give the kind's defaults; with
+ * no kind the effects before it in the display list are taken away.  A
+ * field that is not valid is a run-time error at the next redraw.
+ */
+"Effect(w, kind, amount, color, params) - add a pass over the whole frame"
+
+function{0,1} Effect(argv[argc])
+   abstract{
+      store[type(argv).tbl_key] = string
+      store[type(argv).tbl_val] = real ++ integer ++ list ++ null
+      return record
+      }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_effect")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Effect", 6, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Effect");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 4; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      /* a bad field is found here rather than at every redraw */
+      makecurrent(w);
+      switch (applyeffect(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      if (fillsettings(rp, 1) != Succeeded)
+         runerr(0);
+      dlist_put(w, &f);
+      /* the whole frame changes, so it is drawn again */
+      if (w->window->buffermode) {
+         redraw3D(w);
+         }
+      return f;
+      }
+end
+
+/*
+ * Skybox(w, top, horizon, bottom) - draw a sky behind the scene, in
+ * colors that go from top, overhead, through horizon to bottom, below.
+ * A null horizon is the top color paled, and a null bottom the horizon.
+ * Skybox(w, s) with s the name of an image file, or the record of a
+ * Texture(), draws that image all around instead, as a panorama: its
+ * width goes once around and its height from straight down to straight
+ * up.  The texture field of the record holds the Texture() record, or
+ * the handle of the texture made from the file.  Another value there, or a
+ * color field that is not valid, is a run-time error at the next redraw.
+ */
+"Skybox(w, top, horizon, bottom) - draw a sky behind the scene"
+
+function{0,1} Skybox(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+      if (argc - warg < 1) runerr(103);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_skybox")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Skybox", 6, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Skybox");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+      rp->fields[5] = nulldesc;
+
+      /* a bad field is found here rather than at every redraw */
+      makecurrent(w);
+      switch (setskybox(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      dlist_put(w, &f);
+      if (w->window->buffermode)
+         showdraw3d(w);
+      return f;
+      }
+end
+
+/*
+ * Shadows(w, amount, size, light) - cast shadows from lights.  Where a
+ * light is blocked, amount of its light is taken away (default 0.7; 0
+ * turns shadows off).  A null size casts shadows from all that is drawn;
+ * a size casts them within that distance of the point the eye looks at.
+ * light is a light number or a list of up to four; a null light is the
+ * first light that is on and casts shadows, a directional light or a
+ * spot.  A field that is not valid is a run-time error at the next
+ * redraw.
+ */
+"Shadows(w, amount, size, light) - cast shadows from lights"
+
+function{0,1} Shadows(argv[argc])
+   abstract{ return record }
+   body {
+      wbp w;
+      int warg = 0, i, nfields, draw_code;
+      tended struct b_record *rp;
+      tended struct descrip f;
+      dptr constr = NULL;
+
+      OptWindow(w);
+      EnsureWindow3D(w);
+
+      if (!constr)
+         if (!(constr = rec_structor3d("gl_shadows")))
+            syserr("failed to create opengl record constructor");
+      nfields = (int) BlkD(*constr, Proc)->nfields;
+
+      Protect(rp = alcrecd(nfields, BlkLoc(*constr)), runerr(0));
+      f.dword = D_Record;
+      f.vword.bptr = (union block *)rp;
+      MakeStr("Shadows", 7, &(rp->fields[0]));
+      draw_code = si_s2i(redraw3Dnames, "Shadows");
+      if (draw_code == -1)
+         fail;
+      MakeInt(draw_code, &(rp->fields[1]));
+      for (i = 0; i < 3; i++)
+         rp->fields[2 + i] = (warg + i < argc) ? argv[warg + i] : nulldesc;
+
+      /* a bad field is found here rather than at every redraw */
+      makecurrent(w);
+      switch (applyshadows(w, rp)) {
+         case Failed:   fail;
+         case RunError: runerr(0);
+         }
+      dlist_put(w, &f);
+      /* the whole frame changes, so it is drawn again */
+      if (w->window->buffermode) {
+         redraw3D(w);
+         }
+      return f;
+      }
 end
 
 #else                                   /* Graphics3D */
@@ -1303,8 +1925,10 @@ MissingFuncV(PushTranslate)
 MissingFuncV(PopMatrix)
 MissingFuncV(IdentityMatrix)
 MissingFuncV(MatrixMode)
+MissingFunc5(BonePlace)
 MissingFuncV(MultMatrix)
 MissingFuncV(Normals)
+MissingFuncV(Colors)
 MissingFuncV(Scale)
 MissingFuncV(Rotate)
 MissingFuncV(Translate)
@@ -1313,4 +1937,12 @@ MissingFuncV(Texcoord)
 MissingFuncV(Refresh)
 MissingFuncV(WindowContents)
 MissingFuncV(WSection)
+MissingFuncV(Shading)
+MissingFuncV(Fog)
+MissingFuncV(DrawModel)
+MissingFuncV(DrawParticles)
+MissingFuncV(DrawSection)
+MissingFuncV(Effect)
+MissingFuncV(Skybox)
+MissingFuncV(Shadows)
 #endif                                  /* Graphics3D */

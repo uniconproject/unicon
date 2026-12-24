@@ -1,0 +1,152 @@
+#
+# Shadows (Shadows) from several lights, and from a spot.  A red sphere
+# stands in front of a white wall; each light that casts shadows darkens
+# the wall on the side away from it, and the pixels across the middle of
+# the window that are darker than with no shadows are counted on each
+# side.
+#
+procedure main()
+   local w, canvas, base, s, l, r
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("shadowlights", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "diffuse white; ambient black")
+   FillPolygon(w, -10, -10, -8, 10, -10, -8, 10, 10, -8, -10, 10, -8)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, -6, 0.5)
+
+   # light0 from the left, light1 from the right, each at half strength
+   WAttrib(w, "light0=on, diffuse 32768,32768,32768; position -1,0,1",
+           "light1=on, diffuse 32768,32768,32768; position 1,0,1")
+   base := row(w)
+
+   # by default, the first light: a shadow to the right of the sphere
+   s := Shadows(w)
+   l := darker(w, base)
+   result("first light", create l[1] = 0 & l[2] > 0)
+
+   # light1 alone: a shadow to the left
+   s.light := 1
+   l := darker(w, base)
+   result("one light", create l[1] > 0 & l[2] = 0)
+
+   # both lights: a shadow on each side
+   s.light := [0, 1]
+   l := darker(w, base)
+   result("two lights", create l[1] > 0 & l[2] > 0)
+   s.light := [1, 0, 1]
+   r := darker(w, base)
+   result("given twice", create r[1] = l[1] & r[2] = l[2])
+
+   # a light that is off casts none, and the others still do
+   WAttrib(w, "light1=off")
+   s.amount := 0
+   base := row(w)
+   s.amount := &null
+   s.light := [1, 0]
+   l := darker(w, base)
+   result("one off", create l[1] = 0 & l[2] > 0)
+
+   # a spot to the left of the sphere, aimed past it at the wall
+   WAttrib(w, "light0=off",
+           "light2=on, diffuse white; point -1.5,0,-4; spot 1,0,-2; cutoff 45")
+   s.amount := 0
+   base := row(w)
+   s.amount := &null
+   s.light := 2
+   l := darker(w, base)
+   result("spot", create l[1] = 0 & l[2] > 0)
+
+   # the spot, and the first that can by default
+   s.light := &null
+   r := darker(w, base)
+   result("spot first", create r[1] = l[1] & r[2] = l[2])
+
+   # a point light casts none
+   WAttrib(w, "light2=spot 0,0,0")
+   s.amount := 0
+   base := row(w)
+   s.amount := &null
+   s.light := 2
+   l := darker(w, base)
+   result("point", create l[1] = 0 & l[2] = 0)
+
+   # lists that are refused
+   every l := [] | [0, 1, 2, 3, 4] | [8] | [0, -1] do
+      write("[", sum(l), "]", if Shadows(w, , , l) then " drawn"
+                              else " fails")
+   write(if Shadows(w, , , [0, 1, 2, 3]) then "four drawn" else "four fail")
+
+   # such a list in the light field is a run-time error at the next
+   # Refresh()
+   EraseArea(w)
+   s := Shadows(w)
+   every bad(w, s, "light", [] | [0, 1, 2, 3, 4] | [0, "x"] | [0, -1])
+end
+
+# the elements of a list, one after another
+procedure sum(l)
+   local s, x
+   s := ""
+   every x := !l do
+      s ||:= (if *s > 0 then "," else "") || x
+   return s
+end
+
+# the red of the pixels across the middle of the window
+procedure row(w)
+   local l
+   Refresh(w)
+   l := []
+   every put(l, integer(Pixel(w, 0, 60, 160, 1) ? tab(upto(','))))
+   return l
+end
+
+# how many pixels of the left and right thirds of the row are darker
+# than in base
+procedure darker(w, base)
+   local l, n, i
+   l := row(w)
+   n := [0, 0]
+   every i := 1 to 53 do
+      if l[i] < base[i] - 1000 then n[1] +:= 1
+   every i := 108 to 160 do
+      if l[i] < base[i] - 1000 then n[2] +:= 1
+   return n
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

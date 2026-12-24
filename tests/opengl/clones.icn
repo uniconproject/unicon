@@ -1,0 +1,134 @@
+#
+# Drawing in a 3D window through clones: one scene, seen from one eye, in
+# which each clone draws with its own attributes, now and in a redraw.
+#
+
+procedure main()
+   local w, v, a, b, c, canvas, i, r, s, x
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("clones", "gl", "size=200,120", "bg=black", "buffer=on",
+             "fg=red", canvas) | stop("no 3D window: ", &errortext)
+   square(w, -1.5)
+   write("one binding: ", *WindowContents(w), " entries")
+   EraseArea(w)
+   Fg(w, "red")
+   a := Clone(w, "fg=blue") | stop("no clone: ", &errortext)
+   b := Clone(a) | stop("no clone of a clone")
+
+   # each draws in its own color, by turns; b has the color of a
+   square(w, -1.5)
+   square(a, 0.0)
+   square(b, 1.5)
+   square(w, -1.5)
+   shown("colors", w)
+
+   # what one sets, the others do not have
+   WAttrib(a, "slices=30", "dim=2", "linewidth=3")
+   write("w: slices=", WAttrib(w, "slices"), " dim=", WAttrib(w, "dim"),
+         " linewidth=", WAttrib(w, "linewidth"))
+   write("a: slices=", WAttrib(a, "slices"), " dim=", WAttrib(a, "dim"),
+         " linewidth=", WAttrib(a, "linewidth"))
+   WAttrib(a, "dim=3")
+
+   # the eye and the scene are the window's
+   WAttrib(a, "eyepos=0,0,1")
+   write("eyepos of w: ", WAttrib(w, "eyepos"))
+   WAttrib(w, "eyepos=0,0,0")
+   if *WindowContents(w) ~= *WindowContents(b) then write("not one list")
+
+   # vertex colors stay with the clone that has them, over a collection
+   EraseArea(w)
+   Fg(w, "red")
+   Colors(a, "green", "green", "green", "green")
+   every 1 to 3 do {
+      square(a, 0.0)
+      square(w, -1.5)
+      square(b, 1.5)
+      collect()
+      }
+   shown("vertex colors", w)
+   Colors(a)
+
+   # erasing through a clone starts over with that one's defaults, and
+   # leaves the color of the others
+   EraseArea(a)
+   square(b, 1.5)
+   square(a, 0.0)
+   square(w, -1.5)
+   shown("erased", a)
+
+   # a section that is skipped takes no colors with it
+   EraseArea(w)
+   Fg(w, "red")
+   s := WSection(w, "s")
+   square(b, 1.5)
+   WSection(w)
+   square(b, 0.0)
+   square(w, -1.5)
+   shown("section", w)
+   s.skip := 1
+   shown("skipped", w)
+
+   # clones come and go
+   every 1 to 20 do {
+      x := Clone(w, "fg=green")
+      Uncouple(x)
+      }
+   Uncouple(a)
+   EraseArea(w)
+   Fg(w, "red")
+   square(w, -1.5)
+   square(b, 1.5)
+   shown("uncoupled", b)
+   Uncouple(w)
+   square(b, 0.0)
+   shown("the last one", b)
+   close(b)
+
+   # a window that is drawn on with the context of another one
+   w := open("clones 2", "gl", "size=200,120", "bg=black", "buffer=on",
+             canvas) | stop("no 3D window: ", &errortext)
+   v := open("clones 3", "gl", "size=200,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   b := Couple(w, v)
+   every c := "red" | "blue" do {
+      Fg(v, "diffuse " || c || "; ambient " || c)
+      square(b, if c == "red" then -1.5 else 1.5)
+      }
+   shown("coupled", w)
+   close(w)
+   close(v)
+   write("done")
+end
+
+# a square around x, 4 away
+procedure square(w, x)
+   DrawPolygon(w, x - 0.5, -0.5, -4, x + 0.5, -0.5, -4,
+               x + 0.5, 0.5, -4, x - 0.5, 0.5, -4)
+end
+
+# the colors of the three places after a redraw
+procedure shown(what, w)
+   local x
+   Refresh(w)
+   writes(what, ":")
+   every x := 100 + 75 * (-1 | 0 | 1) do writes(" ", at(w, x, 60))
+   write()
+end
+
+# the color of a pixel: what stands out in it
+procedure at(w, x, y)
+   local r, g, b
+   Pixel(w, x, y, 1, 1) ? {
+      r := tab(many(&digits)); move(1)
+      g := tab(many(&digits)); move(1)
+      b := tab(many(&digits))
+      }
+   if r + g + b < 6000 then return "black"
+   if r > 2 * g & r > 2 * b then return "red"
+   if g > 2 * r & g > 2 * b then return "green"
+   if b > 2 * r & b > 2 * g then return "blue"
+   return "gray"
+end

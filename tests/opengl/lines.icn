@@ -1,0 +1,76 @@
+#
+# Lines of the linewidth attribute.  A line is drawn as wide as asked,
+# whatever the OpenGL context allows.
+#
+procedure main()
+   local w, canvas, wd, n
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("lines", "gl", "size=200,200", "bg=black", "fg=white", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   # an upright line and a level one, counted along a row and a column
+   every wd := 1 | 2 | 5 | 11 do {
+      EraseArea(w)
+      WAttrib(w, "linewidth=" || wd)
+      DrawLine(w, 0, -1, -4, 0, 1, -4)
+      DrawLine(w, -1, 0.5, -4, 1, 0.5, -4)
+      Refresh(w)
+      n := lit(w, 0, 100, 200, 1)
+      result("width " || wd || " upright",
+             create n = wd)
+      n := lit(w, 60, 0, 1, 200)
+      result("width " || wd || " level",
+             create n = wd)
+      }
+
+   # the ends of a line are where its vertices are
+   result("length", create (n := lit(w, 100, 0, 1, 200)) &
+                           n = 100)
+
+   # a strip, a line that leaves through the near plane, and one of no
+   # length
+   EraseArea(w)
+   WAttrib(w, "linewidth=7")
+   DrawLine(w, -1, -1, -4, 1, -1, -4, 1, 1, -4)
+   DrawLine(w, -0.5, 0, -6, -0.5, 0, 6)
+   DrawLine(w, 0.3, 0.3, -4, 0.3, 0.3, -4)
+   Refresh(w)
+   n := lit(w, 0, 0, 200, 200)
+   result("strip", create 1800 <= n <= 2600)
+
+   # a line as wide in the distance as nearby
+   EraseArea(w)
+   WAttrib(w, "linewidth=7")
+   DrawLine(w, 0, -1, -4, 0, -1, -16)
+   Refresh(w)
+   result("far end", create lit(w, 0, 120, 200, 1) =
+                            lit(w, 0, 145, 200, 1) = 7)
+   # in a scene of fewer pixels a line is at least one of those wide, and its
+   # sides are soft
+   WAttrib(w, "buffer=on", "resolution=0.3")
+   every wd := 1 | 2 | 3 do {
+      EraseArea(w)
+      WAttrib(w, "linewidth=" || wd)
+      DrawLine(w, 0.03, -1, -4, 0.03, 1, -4)
+      Refresh(w)
+      result("width " || wd || " of fewer pixels",
+             create 160 <= lit(w, 90, 60, 20, 80, 12000) <= 480)
+      }
+   WAttrib(w, "resolution=1", "linewidth=1")
+   write("linewidth: ", WAttrib(w, "linewidth"))
+end
+
+# the number of pixels in a region that are brighter than level
+procedure lit(w, x, y, wd, ht, level:25000)
+   local n, p
+   n := 0
+   every p := Pixel(w, x, y, wd, ht) do
+      p ? if tab(many(&digits)) > level then n +:= 1
+   return n
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end

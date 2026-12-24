@@ -1,0 +1,143 @@
+#
+# State that one draw must not leave for the next: a textured polygon
+# drawn after a shape that has no texture, the alpha of an r,g,b,a color
+# in 24-bit mode, and attributes given to open() in two windows.  A
+# field of a display-list record that is not valid is a run-time error
+# at the next redraw.
+#
+procedure main()
+   local w, w2, canvas, alone, after, hex, file, g, r
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("state", "gl", "size=160,120", "bg=black", "fg=red", "pos=0,0",
+             canvas) | stop("no 3D window: ", &errortext)
+
+   # the color given to open() is the one drawn with
+   square(w)
+   result("open fg", create redder(center(w)))
+   w2 := open("state 2", "gl", "size=160,120", "bg=black", "fg=green",
+              "pos=200,0", canvas) | stop("no 3D window: ", &errortext)
+   square(w2)
+   FillPolygon(w, -1, -1, -3.9, 1, -1, -3.9, 1, 1, -3.9, -1, 1, -3.9)
+   result("second window fg", create not redder(center(w2)))
+   result("first window fg", create redder(center(w)))
+   close(w2)
+
+   # a texture drawn alone, and after a sphere that has none
+   EraseArea(w)
+   Fg(w, "white")
+   WAttrib(w, "texmode=on")
+   Texture(w, "4,c1,1222222222222221")
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   square(w)
+   alone := center(w)
+   EraseArea(w)
+   WAttrib(w, "texmode=on")
+   Texture(w, "4,c1,1222222222222221")
+   Texcoord(w, 0, 0, 1, 0, 1, 1, 0, 1)
+   DrawSphere(w, -3, 0, -8, 0.5)
+   square(w)
+   after := center(w)
+   result("texture after a shape", create alone == after)
+   WAttrib(w, "texmode=off")
+
+   # alpha is on the scale of the other three numbers
+   EraseArea(w)
+   Fg(w, "#ff000080")
+   square(w)
+   hex := center(w)
+   EraseArea(w)
+   WAttrib(w, "rgbmode=24")
+   Fg(w, "255,0,0,128")
+   square(w)
+   result("24-bit alpha", create center(w) == hex)
+   write(if Fg(w, "255,0,0,256") then "alpha 256 drawn" else
+         "alpha 256 fails")
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   file := "state-tex.gif"
+   g := open("tex", "g", "size=8,8", "bg=red", "canvas=hidden") |
+      stop("no 2D window: ", &errortext)
+   WriteImage(g, file) | stop("cannot write ", file)
+   close(g)
+   EraseArea(w)
+   r := DrawSphere(w, 0, 0, -4, 1)
+   every bad(w, r, "x" | "radius", "x")
+   r := MatrixMode(w, "modelview")
+   every bad(w, r, "mode", [] | "sideways")
+   r := Texture(w, file)
+   every bad(w, r, "texture_handle", "x" | -1)
+   EraseArea(w)
+   remove(file)
+
+   # so is an entry whose array of numbers is none any more: another
+   # value, or a plain list, which put() and pull() make of an array
+   every r := FillPolygon(w, 0, 0, -4, 1, 0, -4, 1, 1, -4) |
+              DrawPolygon(w, 0, 0, -4, 1, 0, -4, 1, 1, -4) |
+              DrawLine(w, 0, 0, -4, 1, 0, -4) |
+              DrawSegment(w, 0, 0, -4, 1, 0, -4) |
+              DrawPoint(w, 0, 0, -4) |
+              MultMatrix(w, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) |
+              WindowContents(w)[(Normals(w, 0, 0, 1, 0, 0, 1, 0, 0, 1), -1)] |
+              WindowContents(w)[(Texcoord(w, 0, 0, 1, 0, 1, 1), -1)] |
+              WindowContents(w)[(Colors(w, "red", "green", "blue"), -1)] do {
+      every bad(w, r, *r, 5 | [0.5, 0.5])
+      r := copy(r[-1])
+      pull(r)
+      bad(w, WindowContents(w)[-1], *WindowContents(w)[-1], r)
+      EraseArea(w)
+      }
+end
+
+procedure square(w)
+   FillPolygon(w, -1, -1, -4, 1, -1, -4, 1, 1, -4, -1, 1, -4)
+end
+
+procedure center(w)
+   Refresh(w)
+   return Pixel(w, 80, 60, 1, 1)
+end
+
+procedure redder(s)
+   local r, g
+   s ? {
+      r := integer(tab(many(&digits))); =","
+      g := integer(tab(many(&digits)))
+      }
+   return r > 2 * g + 10000
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

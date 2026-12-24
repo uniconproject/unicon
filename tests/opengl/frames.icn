@@ -2,16 +2,13 @@
 # Whole 3D frames compared with pictures recorded before.  Each scene is
 # drawn in a new window and reduced to a grid of cells, each the mean
 # color of its pixels, so small differences in rasterizing or lighting
-# between drivers and renderers do not matter but a missing shape, a wrong
-# color, light or transform does.
+# between drivers do not matter but a missing shape, a wrong color,
+# light or transform does.
 #
-# frames.ref names the renderer it was recorded with.  A cell may differ
-# a little between drivers; one fringe cell may differ more, where a
-# shape's edge falls, and still be the same picture.  A missing shape
-# moves several cells and fails.  3D text is not compared across
-# renderers: each draws it its own way, and the fixed-function one does
-# not draw it without FTGL.  To record the reference again after an
-# intended change:
+# A cell may differ a little between drivers; one fringe cell may differ
+# more, where a shape's edge falls, and still be the same picture.  A
+# missing shape moves several cells and fails.  To record the reference
+# again after an intended change:
 #
 #    FRAMES_RECORD=1 ./frames
 #
@@ -24,24 +21,21 @@ $define W 160
 $define H 120
 $define CW 20          # cell size; W and H are multiples of it
 
-global canvas, renderer, ref, recording, out
+global canvas, ref, recording, out
 
 procedure main()
    local s
 
-   renderer := if getenv("UNICON3D") == "core" then "core" else "legacy"
    recording := getenv("FRAMES_RECORD")
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
    ref := readref(test_srcdir() || "frames.ref")
-   if \recording then {
+   if \recording then
       out := open(test_srcdir() || "frames.ref", "w") | stop("can't write frames.ref")
-      write(out, "renderer ", renderer)
-      }
 
    every s := "shapes" | "detail" | "materials" | "lights" | "transforms" |
       "eye" | "fov" | "lines" | "meshmode" | "texture" | "autotex" |
-      "text" do
+      "fog" | "text" do
       scene(s)
    close(\out)
 end
@@ -68,25 +62,12 @@ procedure scene(s)
    compare(s, g)
 end
 
-#
-# 3D text is compared only with a reference recorded by this renderer.
-#
-procedure samerenderer(s)
-   if s == "text" & ref["renderer"] ~== renderer then fail
-   return
-end
-
 procedure compare(s, g)
    local r, a, b, i, k, worst, at, d, cw, far
 
    if not (r := \ref[s]) then
       return write(s, ": no reference")
-   if not samerenderer(s) then
-      return write(s, ": ok")
    a := numbers(r); b := numbers(g)
-   # without FTGL the fixed-function renderer draws no 3D text
-   if s == "text" & renderer == "legacy" & not (!b ~= 0) then
-      return write(s, ": ok")
    if *a ~= *b then
       return write(s, ": grid has ", *b, " values, reference ", *a)
    # the worst channel of each cell.  48 is ordinary rasterizing; one
@@ -275,6 +256,17 @@ procedure autotex(w)
    WAttrib(w, "texmode=on", "texcoord=auto")
    Texture(w, "4,g2,1010010110100101") | write("texture failed")
    DrawSphere(w, 0, 0, -3, 1)
+end
+
+# red cubes fading into blue fog with distance, then one with the fog off
+procedure fog(w)
+   local i
+   Fg(w, "diffuse red")
+   Fog(w, "blue", 2, 14) | write("Fog failed")
+   every i := 0 to 3 do
+      DrawCube(w, -1.2 + 0.9 * i, 0.4, -3 - 2.5 * i, 0.8)
+   Fog(w)
+   DrawCube(w, 0.5, -0.8, -8, 0.8)
 end
 
 procedure text(w)

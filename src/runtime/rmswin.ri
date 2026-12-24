@@ -271,7 +271,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
    ws->is_3D = wc->is_3D = is_3d;
    if (is_3d) {
       /* the defaults come first: the attributes below change them */
-      if (init_3dcontext(wc) == Failed) {
+      if (init_3dcontext(w) == Failed) {
          *err_idx = -2;
          return NULL;
          }
@@ -399,8 +399,12 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_idx, int i
    if (wc->is_3D) {
       hdc = GetDC(ws->iconwin);
       SetDCPixelFormat(hdc);
-      create3Dcontext(w);
       ReleaseDC(ws->iconwin, hdc);
+      if (create3Dcontext(w) == Failed) {
+         set_errortext_detail(144, "no OpenGL 3.3 core profile");
+         *err_idx = -1;
+         return 0;
+         }
       }
 #endif                                  /* Graphics3D */
 
@@ -515,16 +519,10 @@ int handle_config(wbp w, UINT msg, WPARAM wp, LPARAM lp)
    ws->height = newh;
 #ifdef Graphics3D
    if(ws->is_3D) {
-      HDC tmpdc = GetDC(ws->iconwin);
 #if HAVE_LIBGL
-      wglMakeCurrent(tmpdc, w->context->ctx);
-      glViewport(0, 0, (GLsizei)neww, (GLsizei) newh);
-      glMatrixMode(GL_PROJECTION);
-      glLoadIdentity();
-      gl_view_frustum(w, neww, newh);
-      glMatrixMode(GL_MODELVIEW);
+      makecurrent(w);
+      u3d_resize(w, neww, newh);
 #endif                                  /* HAVE_LIBGL */
-      ReleaseDC(ws->iconwin, tmpdc);
       }
 #endif                                  /* Graphics3D */
    if (! resizePixmap(w, ws->width, ws->height)) return 0;
@@ -633,6 +631,17 @@ void handle_keypress(wbp wb, UINT msg, WPARAM wp, LPARAM lp, int meta)
    qevent(ws, &d, x, y, t, flags);
    }
 
+/*
+ * The window lost the keyboard focus or got it back.
+ */
+static void focus_event(wsp ws, int e)
+   {
+   struct descrip d;
+
+   MakeInt(e, &d);
+   qevent(ws, &d, ws->pointerx, ws->pointery, GetMessageTime(), 0);
+   }
+
 void handle_mouse(wbp wb, UINT msg, WPARAM wp, LPARAM lp)
    {
    wsp ws = wb->window;
@@ -733,10 +742,8 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 #ifdef Graphics3D
       if (wb->window->is_3D) {
          HDC hdc = CreateWinDC(wb);
-         /* render scene */
+         /* render scene, and show it */
          redraw3D(wb);
-         /* swap buffers */
-         SwapBuffers(hdc);
          /* validate rect */
          ValidateRect(hwnd, NULL);
          ReleaseDC(hwnd, hdc);
@@ -776,10 +783,10 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
       handle_mouse(wb,msg,wp,lp);
 #ifdef Graphics3D
-      if (wb->context->is_3D && wb->context->app_use_selection3D){
-          wb->context->selectionrendermode = 1;
+      if (wb->context->is_3D && wb->window->app_use_selection3D){
+          wb->window->selectionrendermode = 1;
           redraw3D(wb);
-          wb->context->selectionrendermode = 0;
+          wb->window->selectionrendermode = 0;
           }
 #endif                                  /* Graphics3D */
       return 0;
@@ -988,6 +995,7 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ws->heldkey[n] = 0;
             handle_keypress(wb, WM_KEYUP, n, 0, 0);
             }
+      if (ws->inputmask & WindowFocusMask) focus_event(ws, FOCUSLOST);
       if (ws->hasCaret) {
          HideCaret(ws->iconwin);
          DestroyCaret();
@@ -995,6 +1003,7 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
          }
       break;
    case WM_SETFOCUS:
+      if (ws->inputmask & WindowFocusMask) focus_event(ws, FOCUSBACK);
       if (ws->focusChild)
          SetFocus(ws->focusChild);
       else if (ISCURSORON(wb)) {
@@ -1078,8 +1087,8 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if(ws->is_3D) {
 #if HAVE_LIBGL
                wglMakeCurrent(0, NULL);
-               wglDeleteContext(wb->context->ctx);
-               wb->context->ctx = NULL;
+               wglDeleteContext(wb->window->ctx);
+               wb->window->ctx = NULL;
 #endif                                  /* HAVE_LIBGL */
                }
 #endif                                  /* Graphics3D */
@@ -1648,10 +1657,10 @@ HFONT findfont(char *family, int size, int flags, int ansi)
                 spacing, family);
 }
 
-HFONT mkfont(char *s, char is_3D)
+HFONT mkfont(char *s)
 {
    int flags, size, t;
-   char family[MAXFONTWORD+1], fn[256];
+   char family[MAXFONTWORD+1];
    char *stdfam = NULL;
    HFONT hf = 0;
 
@@ -1681,54 +1690,6 @@ HFONT mkfont(char *s, char is_3D)
          flags |= FONTFLAG_PROPORTIONAL + FONTFLAG_SERIF;
          }
       else stdfam = NULL;
-      if (is_3D) {
-        if (stdfam) {
-           if (strcmp(stdfam, "Lucida Sans")==0) {
-              strcpy(fn, "lsans");
-              if (flags & FONTFLAG_BOLD) strcat(fn,"d");
-              if (flags & FONTFLAG_ITALIC) strcat(fn,"i");
-           }
-           else if (strcmp(stdfam, "Arial")==0) {
-              strcpy(fn,"arial");
-              if (flags & FONTFLAG_NORMAL) strcat(fn,"N");
-              if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_ITALIC)))
-                strcat(fn, "b");
-              else if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_NORMAL)))
-                strcat(fn,"b");
-              else if (flags & FONTFLAG_BOLD) strcat(fn, "bd");
-              if (flags & FONTFLAG_ITALIC) strcat(fn, "i");
-              }
-           else if (strcmp(stdfam, "Times New Roman")==0) {
-              strcpy(fn,"times");
-              if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_ITALIC)))
-                strcat(fn, "b");
-              else if (flags & FONTFLAG_BOLD) strcat(fn, "bd");
-              if (flags & FONTFLAG_ITALIC) strcat(fn, "i");
-              }
-           else if (strcmp(stdfam, "Courier New")==0) {
-              strcpy(fn,"cour");
-              if ((flags & FONTFLAG_BOLD) && (flags & (FONTFLAG_ITALIC)))
-                strcat(fn, "b");
-              else if (flags & FONTFLAG_BOLD) strcat(fn, "bd");
-              if (flags & FONTFLAG_ITALIC) strcat(fn, "i");
-              }
-           strcat(fn, ".ttf");
-           }
-        else {
-           strcpy(fn,family);
-           if (flags & (FONTFLAG_BOLD+FONTFLAG_ITALIC)) strcat(fn, "BI");
-           else if (flags & FONTFLAG_BOLD) strcat(fn, "BD");
-           else if (flags & FONTFLAG_ITALIC) strcat(fn, "I");
-           strcat(fn, ".ttf");
-           }
-#if 0
-        curr_font = srch_3dfont(fn, size, tp);
-        if (!curr_font) {
-          add_3dfont(fn, size, tp);
-          curr_font = end_font;
-          }
-#endif
-      }
       if (stdfam) {
          /*
           * Standard name: first try preferred family, then generalize.
@@ -1765,7 +1726,12 @@ char **s;
    TEXTMETRIC   metrics;
    HDC tmpdc;
 
-   hf = mkfont(*s, 0);
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (wc->is_3D && mkfont3d(w, *s) == Failed)
+      return Failed;                    /* or the 2D one goes along */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
+
+   hf = mkfont(*s);
    if (hf != NULL) {
       if (wc->font->font)
          DeleteObject(wc->font->font);
@@ -1789,6 +1755,10 @@ char **s;
       wc->leading = wc->font->height = metrics.tmHeight;
       return Succeeded;
       }
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (wc->is_3D)                       /* a font only for 3D text */
+      return Succeeded;
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    return Failed;
    }
 
@@ -3905,38 +3875,7 @@ wbp w;
 
 #ifdef Graphics3D
    wc->is_3D = wc2->is_3D;
-   if(wc->is_3D) {
-      HDC hdc;
-      wc->eyeupx = wc2->eyeupx;
-      wc->eyeupy = wc2->eyeupy;
-      wc->eyeupz = wc2->eyeupz;
-      wc->dim = wc2->dim;
-      wc->eyeposx = wc2->eyeposx;
-      wc->eyeposy = wc2->eyeposy;
-      wc->eyeposz = wc2->eyeposz;
-      wc->eyedirx = wc2->eyedirx;
-      wc->eyediry = wc2->eyediry;
-      wc->eyedirz = wc2->eyedirz;
-      wc->autogen = wc2->autogen;
-      wc->texmode = wc2->texmode;
-
-      /* unfinished: ensure that we increment refcount on display struct */
-      wc->numtexcoords = wc2->numtexcoords;
-      wc->texcoords = wc2->texcoords;
-
-#if HAVE_LIBGL
-#if 0
-      hdc = GetDC(ws->iconwin);
-      SetDCPixelFormat(hdc);
-      wc->ctx = wglCreateContext(hdc);
-      wglMakeCurrent(hdc, wc->ctx);
-      /* additional code to set values in new context */
-      ReleaseDC(ws->iconwin, hdc);
-#else
-      wc->ctx = wc2->ctx;
-#endif
-#endif                                  /* HAVE_LIBGL */
-      }
+   wc->a3d = wc2->a3d;
 #endif                                  /* Graphics3D */
 
    GRFX_LINK(wc, wcntxts);
@@ -3977,6 +3916,10 @@ wsp ws;
    int i;
    ws->refcount--;
    if(ws->refcount == 0) {
+#ifdef Graphics3D
+      if (ws->is_3D)
+         free_3d_context(ws);
+#endif                                  /* Graphics3D */
       if (ws->win) /* && IsWindowVisible(ws->win))*/
          DestroyWindow(ws->win);
 /*      ws->win = 0;*/
@@ -4314,12 +4257,7 @@ int status;
    if (ws->is_3D) {
       makecurrent(w);
 #if HAVE_LIBGL
-      glViewport(0, 0, (GLsizei)wid, (GLsizei)ht);
-      glMatrixMode(GL_PROJECTION);
-      glLoadIdentity();
-      gl_view_frustum(w, wid, ht);
-      glMatrixMode(GL_MODELVIEW);
-      glLoadIdentity();
+      u3d_resize(w, wid, ht);
 #endif                                  /* HAVE_LIBGL */
       redraw3D(w);
       }
@@ -4491,6 +4429,124 @@ void SetDCPixelFormat(HDC h)
    iFormat = ChoosePixelFormat( h, &pfd );
    SetPixelFormat( h, iFormat, &pfd );
 }
+
+#if HAVE_LIBGL
+/*
+ * wglcurrent(w, hdc) - make the OpenGL context of w current, drawing
+ * into hdc.  The renderer then uses the state it keeps for that context.
+ */
+static void wglcurrent(wbp w, HDC hdc)
+{
+   /* a redraw keeps its context current until it ends */
+   if (u3d_drawing(w))
+      return;
+   wglMakeCurrent(hdc, w->window->ctx);
+   /* attributes of open() are set before the window has a context */
+   if (w->window->ctx == NULL)
+      u3d_nocurrent();
+   else if (wglGetCurrentContext() == w->window->ctx)
+      u3d_makecurrent(w);
+}
+
+#ifndef WGL_CONTEXT_MAJOR_VERSION_ARB
+#define WGL_CONTEXT_MAJOR_VERSION_ARB 0x2091
+#endif                                  /* WGL_CONTEXT_MAJOR_VERSION_ARB */
+#ifndef WGL_CONTEXT_MINOR_VERSION_ARB
+#define WGL_CONTEXT_MINOR_VERSION_ARB 0x2092
+#endif                                  /* WGL_CONTEXT_MINOR_VERSION_ARB */
+#ifndef WGL_CONTEXT_PROFILE_MASK_ARB
+#define WGL_CONTEXT_PROFILE_MASK_ARB 0x9126
+#endif                                  /* WGL_CONTEXT_PROFILE_MASK_ARB */
+#ifndef WGL_CONTEXT_CORE_PROFILE_BIT_ARB
+#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
+#endif                                  /* WGL_CONTEXT_CORE_PROFILE_BIT_ARB */
+
+/* the core profile versions to ask for (config.h) */
+static int wglversions[][2] = { U3D_COREVERSIONS };
+
+static wglcreate_t wglcreate;          /* wglCreateContextAttribsARB */
+static HGLRC wglshare;                  /* window contexts share with it */
+static int wglversion;                  /* its version, from wglversions[] */
+
+/*
+ * wglcoreinit() - look up wglCreateContextAttribsARB and the renderer's
+ * OpenGL functions before the first 3D window opens.  WGL finds them
+ * only while a context is current, so a hidden window gets a context of
+ * the old kind for as long as they are looked up.  wglcreate stays NULL
+ * if there is no OpenGL 3.3 core profile to be had.
+ */
+void wglcoreinit(void)
+{
+   static int done;
+   HWND hwnd;
+   HDC hdc;
+   HGLRC tmp = NULL;
+#ifdef Concurrent
+   static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+   pthread_mutex_lock(&mtx);            /* two threads' first windows */
+#endif                                  /* Concurrent */
+   if (!done) {
+      done = 1;
+      hwnd = CreateWindow("STATIC", "", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
+                          GetModuleHandle(NULL), NULL);
+      hdc = (hwnd != NULL) ? GetDC(hwnd) : NULL;
+      if (hdc != NULL) {
+         SetDCPixelFormat(hdc);
+         tmp = wglCreateContext(hdc);
+         }
+      if (tmp != NULL && wglMakeCurrent(hdc, tmp)) {
+         wglcreate = (wglcreate_t)
+            wglGetProcAddress("wglCreateContextAttribsARB");
+         if (wglcreate != NULL && !u3d_init())
+            wglcreate = NULL;
+         wglMakeCurrent(NULL, NULL);
+         }
+      if (tmp != NULL)
+         wglDeleteContext(tmp);
+      if (hdc != NULL)
+         ReleaseDC(hwnd, hdc);
+      if (hwnd != NULL)
+         DestroyWindow(hwnd);
+      }
+#ifdef Concurrent
+   pthread_mutex_unlock(&mtx);
+#endif                                  /* Concurrent */
+}
+
+/*
+ * newwglcontext(hdc) - a new OpenGL context for a 3D window whose device
+ * context is hdc: the newest core profile the driver has, from 4.6 down
+ * to 3.3.  Window contexts share their objects with one context that is
+ * never current, as on X11, so that texture names made in any of them
+ * can be bound in all.  It is NULL if there is no core profile to be had.
+ */
+HGLRC newwglcontext(HDC hdc)
+{
+   int attribs[] = {
+      WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
+      WGL_CONTEXT_MINOR_VERSION_ARB, 3,
+      WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+      0};
+   int i, n = sizeof(wglversions) / sizeof(wglversions[0]);
+
+   wglcoreinit();                       /* in case no 3D window has */
+   if (wglcreate == NULL)
+      return NULL;
+   /* the newest version there is; windows share with it */
+   for (i = 0; wglshare == NULL && i < n; i++) {
+      attribs[1] = wglversions[i][0];
+      attribs[3] = wglversions[i][1];
+      wglshare = wglcreate(hdc, NULL, attribs);
+      if (wglshare != NULL)
+         wglversion = i;
+      }
+   if (wglshare == NULL)
+      return NULL;
+   attribs[1] = wglversions[wglversion][0];
+   attribs[3] = wglversions[wglversion][1];
+   return wglcreate(hdc, wglshare, attribs);
+}
+#endif                                  /* HAVE_LIBGL */
 #endif                                  /* Graphics3D */
 
 /*
@@ -4517,10 +4573,10 @@ HDC CreateWinDC(wbp w)
       }
 
 #ifdef Graphics3D
-/*   wc->ctx = wglCreateContext (hdc); */
+/*   w->window->ctx = wglCreateContext (hdc); */
    if (w->context->is_3D) {
 #if HAVE_LIBGL
-      wglMakeCurrent (hdc, wc->ctx);
+      wglcurrent(w, hdc);
 #endif                                  /* HAVE_LIBGL */
       }
 #endif                                  /* Graphics3D */
@@ -4567,6 +4623,12 @@ int setinputmask(wbp w, char *val)
       }
    else {
       ws->inputmask &= ~WindowClosureMask;
+      }
+   if (strchr(val,'f')) {
+      ws->inputmask |= WindowFocusMask;
+      }
+   else {
+      ws->inputmask &= ~WindowFocusMask;
       }
    if (strchr(val,'t')) {
       if (!(ws->inputmask | TouchInputMask)) {
@@ -4845,7 +4907,7 @@ int setchildfont(childcontrol *cc, char *fontname)
 {
    HFONT hf;
    RECT rect;
-   if (hf = mkfont(fontname, 0)) {
+   if (hf = mkfont(fontname)) {
       SendMessage(cc->win, WM_SETFONT, (WPARAM)hf, 0);
       if (cc->font) DeleteObject(cc->font);
       cc->font = hf;
@@ -5239,11 +5301,11 @@ char my_wmap(wbp w)
    if (wc->is_3D) {
       hdc = GetDC(ws->iconwin);
       SetDCPixelFormat(hdc);
-#if HAVE_LIBGL
-      wc->ctx = wglCreateContext (hdc);
-      wglMakeCurrent (hdc, wc->ctx);
-#endif                                  /* HAVE_LIBGL */
       ReleaseDC(ws->iconwin, hdc);
+#if HAVE_LIBGL
+      if (create3Dcontext(w) == Failed)
+         return 0;
+#endif                                  /* HAVE_LIBGL */
       }
 #endif                                  /* Graphics3D */
 
@@ -5334,9 +5396,41 @@ void makecurrent(wbp w)
 {
    HDC stddc = GetDC(w->window->iconwin);
 #if HAVE_LIBGL
-   wglMakeCurrent(stddc, w->context->ctx);
+   wglcurrent(w, stddc);
 #endif                                  /* HAVE_LIBGL */
    ReleaseDC(w->window->iconwin, stddc);
+}
+
+/*
+ * u3d_handoff(baton) - this thread stops running Unicon code, and the
+ * thread of another co-expression goes on, as with pthread co-switching.
+ * A context is current in one thread at a time: release the one that is
+ * current here, and leave it in baton for u3d_takeover() in the thread
+ * that goes on, so that it stays current for the Unicon program.
+ */
+void u3d_handoff(void **baton)
+{
+   baton[0] = NULL;
+#if HAVE_LIBGL
+   baton[0] = wglGetCurrentContext();
+   if (baton[0] == NULL)
+      return;
+   baton[1] = wglGetCurrentDC();
+   baton[3] = u3d_current();
+   wglMakeCurrent(NULL, NULL);
+   u3d_nocurrent();
+#endif                                  /* HAVE_LIBGL */
+}
+
+void u3d_takeover(void **baton)
+{
+#if HAVE_LIBGL
+   if (baton[0] == NULL)
+      return;
+   if (wglMakeCurrent(baton[1], baton[0]))
+      u3d_resume(baton[3]);
+   baton[0] = NULL;
+#endif                                  /* HAVE_LIBGL */
 }
 #endif                                  /* Graphics3D */
 

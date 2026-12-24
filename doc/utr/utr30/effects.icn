@@ -1,0 +1,21 @@
+# A small scene with one effect over it, bloom by default.
+# The second argument names the effect, or "none".
+procedure main(args)
+   local w, kind, p, f
+   kind := args[2] | "bloom"
+   w := open("effects", "gl", "size=320,240", "bg=very dark blue") |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 1.5, 6, 0, 0, 0)
+   Fg(w, "diffuse dark green")
+   DrawPolygon(w, -6, -1, 6, 6, -1, 6, 6, -1, -6, -6, -1, -6)
+   Fg(w, "diffuse red"); DrawSphere(w, -1.6, 0, 0, 0.8)
+   Fg(w, "diffuse white; emission yellow"); DrawSphere(w, 0, 0.2, -0.5, 0.6)
+   Fg(w, "emission black; diffuse light blue"); DrawCube(w, 1.6, 0, 0, 1.2)
+   Fg(w, "diffuse orange"); DrawTorus(w, 0, -0.6, 1.2, 0.15, 0.6)
+   p := DrawParticles(w, -1.6, 0.9, 0, "flame")
+   if kind ~== "none" then
+      Effect(w, kind) | stop("no effect ", kind)
+   every f := 1 to 60 do { p.clock := f / 30.0; Refresh(w) }
+   if \args[1] then WriteImage(w, args[1])
+   else Event(w)
+end

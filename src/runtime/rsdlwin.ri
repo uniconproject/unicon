@@ -673,13 +673,10 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       ws->pointerx = ev->x;
       ws->pointery = ev->y;
       if (ev->ischar) {
-         int c = ev->key & 0xFF;
          if (ev->type == USDL_EV_KEYUP)
-            MakeInt(-c - 128, &d);
-         else {
-            SetStrLen(d, 1);
-            StrLoc(d) = (char *)&allchars[FromAscii(c) & 0xFF];
-            }
+            MakeInt(-ev->key - 128, &d);
+         else
+            charkey(ev->key, &d);
          }
       else {
          if (ev->type == USDL_EV_KEYUP)
@@ -708,10 +705,10 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
 #if defined(Graphics3D) && HAVE_LIBGL
       if (ev->type == USDL_EV_BDOWN && wb->context->is_3D &&
-          wb->context->app_use_selection3D) {
-         wb->context->selectionrendermode = 1;
+          wb->window->app_use_selection3D) {
+         wb->window->selectionrendermode = 1;
          redraw3D(wb);
-         wb->context->selectionrendermode = 0;
+         wb->window->selectionrendermode = 0;
          }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
       break;
@@ -758,6 +755,13 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
          case USDL_STATE_MAXIMIZED: ws->iconic = MaximizedState; break;
          case USDL_STATE_HIDDEN:    ws->iconic = HiddenState;    break;
          default:                   ws->iconic = NormalState;    break;
+         }
+      break;
+
+   case USDL_EV_FOCUS:
+      if (ws->inputmask & WindowFocusMask) {
+         MakeInt(ev->key ? FOCUSBACK : FOCUSLOST, &d);
+         qevent(ws, &d, ws->pointerx, ws->pointery, (uword)ev->time, 0);
          }
       break;
 
@@ -1273,7 +1277,7 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
    wc->is_3D = ws->is_3D = is_3d;
    if (is_3d) {
       /* the defaults come first: the attributes below change them */
-      if (init_3dcontext(wc) == Failed) {
+      if (init_3dcontext(w) == Failed) {
          *err_index = -2;
          return NULL;
          }
@@ -1437,7 +1441,6 @@ int wmap(wbp w)
 
 #if defined(Graphics3D) && HAVE_LIBGL
    if (ws->is_3D && ws->gl == NULL && create3Dcontext(w) == Failed) {
-      set_errortext(144);
       return Failed;
       }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
@@ -1453,6 +1456,8 @@ int wmap(wbp w)
       ws->bordercolor = wc->fg;
 #if defined(Graphics3D) && HAVE_LIBGL
       /* set up the OpenGL state of a 3D subwindow, as X11 does */
+      if (ws->is_3D)
+         makecurrent(w);
       if (ws->is_3D && init_3dcanvas(w) == Failed) {
          set_errortext(144);
          return Failed;
@@ -1782,6 +1787,10 @@ int setinputmask(wbp w, char *val)
       ws->inputmask |= WindowClosureMask;
    else
       ws->inputmask &= ~WindowClosureMask;
+   if (strchr(val,'f'))
+      ws->inputmask |= WindowFocusMask;
+   else
+      ws->inputmask &= ~WindowFocusMask;
    return Succeeded;
    }
 
@@ -2457,10 +2466,8 @@ int setfont(wbp w, char **s)
    wsp ws = w->window;
 
 #if defined(Graphics3D) && HAVE_LIBGL
-   if (wc->is_3D) {
-      mkfont3d(*s);
-      return Succeeded;
-      }
+   if (wc->is_3D)
+      return mkfont3d(w, *s);
 #endif                                  /* Graphics3D && HAVE_LIBGL */
 
    Protect(tmp = sdl_mkfont(*s), return Failed);
@@ -2484,7 +2491,7 @@ int setfont(wbp w, char **s)
 void drawarcs(wbp w, XArc *arcs, int narcs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < narcs; i++)
       uc_draw_arc(stdpix, stdgc, arcs[i].x, arcs[i].y, arcs[i].width,
                   arcs[i].height, arcs[i].angle1, arcs[i].angle2);
@@ -2493,7 +2500,7 @@ void drawarcs(wbp w, XArc *arcs, int narcs)
 void fillarcs(wbp w, XArc *arcs, int narcs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < narcs; i++)
       uc_fill_arc(stdpix, stdgc, arcs[i].x, arcs[i].y, arcs[i].width,
                   arcs[i].height, arcs[i].angle1, arcs[i].angle2);
@@ -2501,26 +2508,26 @@ void fillarcs(wbp w, XArc *arcs, int narcs)
 
 void drawlines(wbp w, XPoint *points, int npoints)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_draw_lines(stdpix, stdgc, (struct ucpoint *)points, npoints);
    }
 
 void drawpoints(wbp w, XPoint *points, int npoints)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_draw_points(stdpix, stdgc, (struct ucpoint *)points, npoints);
    }
 
 void drawsegments(wbp w, XSegment *segs, int nsegs)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_draw_segments(stdpix, stdgc, (struct ucpoint *)segs, nsegs);
    }
 
 void drawrectangles(wbp w, XRectangle *recs, int nrecs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < nrecs; i++)
       uc_draw_rect(stdpix, stdgc, recs[i].x, recs[i].y, recs[i].width,
                    recs[i].height);
@@ -2529,7 +2536,7 @@ void drawrectangles(wbp w, XRectangle *recs, int nrecs)
 void fillrectangles(wbp w, XRectangle *recs, int nrecs)
    {
    int i;
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    for (i = 0; i < nrecs; i++)
       uc_fill_rect(stdpix, stdgc, recs[i].x, recs[i].y, recs[i].width,
                    recs[i].height);
@@ -2537,7 +2544,7 @@ void fillrectangles(wbp w, XRectangle *recs, int nrecs)
 
 void fillpolygon(wbp w, XPoint *pts, int npts)
    {
-   STDLOCALS(w);
+   STDLOCALS_RENDER(w);
    uc_fill_polygon(stdpix, stdgc, (struct ucpoint *)pts, npts);
    }
 
@@ -4351,7 +4358,7 @@ wcp clone_context(wbp w)
    uc_gc_init(&rv->gc);
 #ifdef Graphics3D
    rv->is_3D = wc->is_3D;
-   copy_3dcontext(wc, rv);
+   rv->a3d = wc->a3d;
 #endif                                  /* Graphics3D */
 
    usdl_lock();
@@ -4421,6 +4428,9 @@ int free_window(wsp ws)
          ws->iconpix = NULL;
          }
 #if defined(Graphics3D) && HAVE_LIBGL
+      /* not closed, as when its last binding is uncoupled */
+      if (ws->u3d != NULL && ws->gl && usdl_gl_current(ws->gl))
+         u3d_drop(&ws->u3d);
       if (ws->gl) {
          usdl_gl_close(ws->gl);
          ws->gl = NULL;
@@ -4473,14 +4483,22 @@ void free_context(wcp wc)
 int create3Dcontext(wbp w)
    {
    wsp ws = w->window;
+   /* the first 3D window looks up the renderer's OpenGL functions */
+   if (ws->gl == NULL && usdl_gl_ready() && !u3d_init()) {
+      set_errortext_detail(144, "no OpenGL 3.3 core profile");
+      return Failed;
+      }
    if (ws->gl == NULL && (ws->gl = usdl_gl_open()) == NULL) {
       fprintf(stderr, "cannot open a 3D window: %s\n", usdl_error());
+      set_errortext(144);
       return Failed;
       }
    if (!usdl_gl_size(ws->gl, ws->width, ws->height)) {
       fprintf(stderr, "cannot open a 3D window: %s\n", usdl_error());
+      set_errortext(144);
       return Failed;
       }
+   makecurrent(w);
    /* as for a new window's context: the viewport covers the window */
    glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
    glPointSize((GLfloat)uc_get_scale());
@@ -4489,7 +4507,38 @@ int create3Dcontext(wbp w)
 
 void makecurrent(wbp w)
    {
-   usdl_gl_current(w->window->gl);
+   /* a redraw keeps its context current until it ends */
+   if (u3d_drawing(w))
+      return;
+   /* attributes of open() are set before the window has a context */
+   if (w->window->gl == NULL)
+      u3d_nocurrent();
+   else if (usdl_gl_current(w->window->gl))
+      u3d_makecurrent(w);
+   }
+
+/*
+ * u3d_handoff(baton) - this thread stops running Unicon code, and the
+ * thread of another co-expression goes on, as with pthread co-switching.
+ * A context is current in one thread at a time: release the one that is
+ * current here, and leave it in baton for u3d_takeover() in the thread
+ * that goes on, so that it stays current for the Unicon program.
+ */
+void u3d_handoff(void **baton)
+   {
+   if (!usdl_gl_release(baton))
+      return;
+   baton[3] = u3d_current();
+   u3d_nocurrent();
+   }
+
+void u3d_takeover(void **baton)
+   {
+   if (baton[0] == NULL)
+      return;
+   if (usdl_gl_resume(baton))
+      u3d_resume(baton[3]);
+   baton[0] = NULL;
    }
 
 /*
@@ -4532,11 +4581,8 @@ static void sdl_gl_resize(wbp w)
       return;
    if (usdl_gl_size(ws->gl, ws->width, ws->height) != 2)
       return;                           /* the same size */
-   glViewport(0, 0, (GLsizei)ws->width, (GLsizei)ws->height);
-   glMatrixMode(GL_PROJECTION);
-   glLoadIdentity();
-   gl_view_frustum(w, ws->width, ws->height);
-   glMatrixMode(GL_MODELVIEW);
+   makecurrent(w);
+   u3d_resize(w, ws->width, ws->height);
    redraw3D(w);
    }
 #endif                                  /* Graphics3D && HAVE_LIBGL */

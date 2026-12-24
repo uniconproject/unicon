@@ -12,6 +12,9 @@ static void markblock   (dptr dp);
 static void markblock1  (dptr dp);
 static void markptr             (union block **ptr);
 static void markptr1            (union block **ptr);
+#if defined(Graphics) && defined(Graphics3D)
+static void mark3dattrs (struct u3d_attrs *a);
+#endif
 static void markcoexpr          (struct b_coexpr *cp);
 static int  markdefer           (int kind, void *p);
 static void markdeferred        (void);
@@ -750,16 +753,19 @@ void initalloc(word codesize)
             markblock(&(ws->filep));
          if (is:list(ws->listp))
             markblock(&(ws->listp));
+         if (StrLen(ws->keyrest) > 0)
+            postqual(&(ws->keyrest));
 #ifdef Graphics3D
          if (is:list(ws->funclist))
             markblock(&(ws->funclist));
+         mark3dattrs(&ws->start3d);
+         mark3dattrs(&ws->live3d);
 #endif                            /* Graphics3D */
          }
 
 #ifdef Graphics3D
      for (wc = wcntxts; wc ; wc = wc->next) {
-         if (wc->normals) markptr((union block **)&(wc->normals));
-         if (wc->texcoords) markptr((union block **)(&(wc->texcoords)));
+         mark3dattrs(&wc->a3d);
          }
 #endif                            /* Graphics3D */
    }
@@ -1414,6 +1420,20 @@ int is_in_a_block_region(char *block)
 
    return 0;
 }
+
+#if defined(Graphics) && defined(Graphics3D)
+/*
+ * mark3dattrs - mark the blocks that a set of 3D attributes refers to.
+ */
+static void mark3dattrs(struct u3d_attrs *a)
+{
+   if (a->normals) markptr((union block **)&a->normals);
+   if (a->texcoords) markptr((union block **)&a->texcoords);
+   if (a->colors) markptr((union block **)&a->colors);
+   if (a->shading) markptr((union block **)&a->shading);
+   if (a->fogrec) markptr((union block **)&a->fogrec);
+}
+#endif                                  /* Graphics && Graphics3D */
 
 /*
  * markptr - just like mark block except the object pointing at the block

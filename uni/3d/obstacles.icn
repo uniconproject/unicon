@@ -1,0 +1,257 @@
+# obstacles.icn - round and square obstacles on the ground, found by where
+# they are
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+#
+# An obstacle: a circle of radius r, or if w is not null a box in that circle,
+# w by d units and turned so that its own axes are at c and s, the cosine and
+# the sine of the turn.  top is how high it reaches in the scene, or null for
+# one that nothing goes or looks over.
+#
+record Obstacle(x, z, r, what, top, w, d, c, s)
+
+#
+# Obstacles(cell): circles and boxes on the ground, such as trees and houses,
+# kept in squares cell units wide so that those near a point are found at once.
+# cell is best about twice the radius of most obstacles; it is 8 if omitted.
+#
+class Obstacles(
+   cell,
+   grid_squares,     # table of lists of Obstacle()s, by the square they are in
+   grid_largest      # radius there is
+   )
+
+   #
+   # add(x, z, r, what, top) - an obstacle of radius r at x, z.  what is
+   # anything the program wants to know it by, and top how high it reaches.
+   # Returns it, for discard().
+   #
+   method add(x, z, r, what, top)
+      return keep(Obstacle(x, z, r, what, top))
+   end
+
+   #
+   # add_box(x, z, w, d, turn, what, top) - an obstacle with sides, such as a
+   # house: w units along the x axis and d along the z axis, with its middle
+   # at x, z, turned by turn degrees as Rotate(turn, 0, 1, 0) does.
+   #
+   method add_box(x, z, w, d, turn, what, top)
+      local a
+      a := dtor(\turn | 0)
+      return keep(Obstacle(x, z, sqrt(w * w + d * d) / 2.0, what, top,
+                           w, d, cos(a), sin(a)))
+   end
+
+   #
+   # keep(o) - put an Obstacle() here, or one that discard() returned.
+   #
+   method keep(o)
+      local k
+      k := square(o.x, o.z)
+      /grid_squares[k] := []
+      put(grid_squares[k], o)
+      grid_largest <:= o.r
+      return o
+   end
+
+   #
+   # discard(o) - take the obstacle o away, and return it.  Fails if it is
+   # not there.
+   #
+   method discard(o)
+      local l, i, k
+      k := square(o.x, o.z)
+      l := \grid_squares[k] | fail
+      if l[i := 1 to *l] === o then {
+         if *l = 1 then delete(grid_squares, k)
+         else grid_squares[k] := l[1:i] ||| l[i + 1:0]
+         return o
+         }
+   end
+
+   #
+   # near(x, z, r) - generate the obstacles that a circle of radius r at x, z
+   # touches; 0 if omitted.
+   #
+   method near(x, z, r)
+      local i, j, o, reach, p
+      /r := 0
+      reach := r + grid_largest
+      every i := column(x - reach) to column(x + reach) do
+         every j := column(z - reach) to column(z + reach) do
+            every o := !\grid_squares[i || "," || j] do
+               if (o.x - x) ^ 2 + (o.z - z) ^ 2 < (o.r + r) ^ 2 then {
+                  if \o.w then {
+                     # from the nearest point of the box
+                     p := inside(o, x, z)
+                     p[1] := beyond(p[1], o.w / 2.0)
+                     p[2] := beyond(p[2], o.d / 2.0)
+                     if p[1] ^ 2 + p[2] ^ 2 >= r * r & (p[1] | p[2]) ~= 0 then
+                        next
+                     }
+                  suspend o
+                  }
+   end
+
+   # the point x, z on the axes of a box
+   method inside(o, x, z)
+      x -:= o.x
+      z -:= o.z
+      return [x * o.c - z * o.s, x * o.s + z * o.c]
+   end
+
+   # how far x is outside of -h to h
+   method beyond(x, h)
+      return if x > h then x - h else if x < -h then x + h else 0
+   end
+
+   #
+   # slide(x, z, r) - where a circle of radius r that wants to be at x, z can
+   # be: there, or moved out of what it would touch.  Returns [x, z].
+   #
+   method slide(x, z, r)
+      local o, d, dx, dz, hit, p
+      /r := 0
+      # out of one it may be in another, as in a corner
+      every 1 to 4 do {
+         hit := &null
+         every o := near(x, z, r) do {
+            if \o.w then {
+               p := out_of_box(o, x, z, r) | next
+               x := p[1]
+               z := p[2]
+               hit := 1
+               next
+               }
+            dx := x - o.x
+            dz := z - o.z
+            d := sqrt(dx * dx + dz * dz)
+            if d >= o.r + r then next
+            if d = 0 then { dx := 1.0; d := 1.0 }
+            x := o.x + dx * (o.r + r) * 1.0001 / d
+            z := o.z + dz * (o.r + r) * 1.0001 / d
+            hit := 1
+            }
+         if /hit then break
+         }
+      return [x, z]
+   end
+
+   # where a circle that touches a box is moved to; fails if it does not
+   method out_of_box(o, x, z, r)
+      local p, dx, dz, d, w, l
+      p := inside(o, x, z)
+      w := o.w / 2.0
+      l := o.d / 2.0
+      dx := beyond(p[1], w)
+      dz := beyond(p[2], l)
+      if dx = 0 & dz = 0 then {
+         # its middle is in the box: out through the nearest side
+         if w - abs(p[1]) < l - abs(p[2]) then
+            p[1] := (if p[1] < 0 then -1 else 1) * (w + r * 1.0001)
+         else p[2] := (if p[2] < 0 then -1 else 1) * (l + r * 1.0001)
+         }
+      else {
+         d := sqrt(dx * dx + dz * dz)
+         if d >= r then fail
+         p[1] +:= dx * (r * 1.0001 / d - 1)
+         p[2] +:= dz * (r * 1.0001 / d - 1)
+         }
+      return [o.x + p[1] * o.c + p[2] * o.s, o.z - p[1] * o.s + p[2] * o.c]
+   end
+
+   #
+   # sight(x1, y1, z1, x2, y2, z2, thick) - how much of the way from one point
+   # to another is free, from 0.0 to 1.0, which is all of it.  One can see
+   # over what has a top that is lower than the way.  With thick, only what
+   # has at least that radius counts.
+   #
+   method sight(x1, y1, z1, x2, y2, z2, thick)
+      local free, len, n, i, o, t, seen, u
+      free := 1.0
+      len := sqrt((x2 - x1) ^ 2 + (z2 - z1) ^ 2)
+      n := integer(len / cell) + 1
+      seen := set()
+      # what is near the middle of each piece of the way
+      every i := 1 to n do {
+         u := (i - 0.5) / n
+         every o := near(x1 + (x2 - x1) * u, z1 + (z2 - z1) * u,
+                         len / n / 2 + 0.001) do {
+            if member(seen, o) | o.r < \thick then next
+            insert(seen, o)
+            free >:= meets(o, x1, y1, z1, x2, y2, z2)
+            }
+         if free <= (i - 1.0) / n then break
+         }
+      return free
+   end
+
+   # the part of the way before it meets o; fails if it does not
+   method meets(o, x1, y1, z1, x2, y2, z2)
+      local a, b, c, d, p, q, in, out, y
+      if \o.w then {
+         p := inside(o, x1, z1)
+         q := inside(o, x2, z2)
+         in := 0.0
+         out := 1.0
+         every c := 1 | 2 do {
+            d := (if c = 1 then o.w else o.d) / 2.0
+            b := q[c] - p[c]
+            if b = 0 then {
+               if abs(p[c]) >= d then fail
+               }
+            else {
+               a := d / abs(b)
+               in <:= -p[c] / b - a
+               out >:= -p[c] / b + a
+               }
+            }
+         }
+      else {
+         p := [x1 - o.x, z1 - o.z]
+         q := [x2 - x1, z2 - z1]
+         a := q[1] ^ 2 + q[2] ^ 2
+         b := p[1] * q[1] + p[2] * q[2]
+         c := p[1] ^ 2 + p[2] ^ 2 - o.r ^ 2
+         if a = 0 then {
+            if c >= 0 then fail
+            in := 0.0
+            out := 1.0
+            }
+         else {
+            d := b * b - a * c
+            if d <= 0 then fail
+            d := sqrt(d)
+            in := (-b - d) / a
+            out := (-b + d) / a
+            in <:= 0.0
+            out >:= 1.0
+            }
+         }
+      if in >= out then fail
+      if /o.top then return in
+      # where it comes in, or comes down on it from above
+      y := y2 - y1
+      if y1 + in * y < o.top then return in
+      if y1 + out * y < o.top then return real(o.top - y1) / y
+   end
+
+   method column(x)
+      # integer() rounds towards 0
+      return if x < 0 then -1 - integer(-x / cell) else integer(x / cell)
+   end
+
+   method square(x, z)
+      return column(x) || "," || column(z)
+   end
+
+   initially(size)
+      cell := real(\size | 8)
+      if cell <= 0 then runerr(205, size)
+      grid_squares := table()
+      grid_largest := 0
+end

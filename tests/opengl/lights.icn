@@ -1,0 +1,131 @@
+#
+# Point and spot lights (the point, spot, cutoff and attenuation words of
+# a light attribute), checked by the light on a white wall in front of
+# the eye, and the light attribute read back.
+#
+procedure main()
+   local w, canvas, dark, mid, edge, flat, s, one, six, lamps, t
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("lights", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   Fg(w, "diffuse white; ambient black")
+   FillPolygon(w, -10, -10, -5, 10, -10, -5, 10, 10, -5, -10, 10, -5)
+
+   # light0 off: what the wall is with no light at all
+   WAttrib(w, "light0=off")
+   dark := at(w, 80, 60)
+
+   # a directional light lights the wall the same all over
+   WAttrib(w, "light0=on, diffuse white; ambient black; position 0,0,1")
+   flat := at(w, 80, 60)
+   result("directional", create flat > dark & at(w, 5, 60) = flat)
+
+   # a point light a unit in front of the wall: bright in the middle
+   WAttrib(w, "light0=point 0,0,-4")
+   mid := at(w, 80, 60)
+   edge := at(w, 5, 60)
+   result("point", create mid > edge > dark)
+
+   # light weakens with distance as attenuation says
+   WAttrib(w, "light0=attenuation 1,0,1")
+   result("attenuation", create at(w, 80, 60) < mid & at(w, 5, 60) < edge)
+   WAttrib(w, "light0=attenuation 1,0,0")
+   result("no attenuation", create at(w, 80, 60) = mid)
+
+   # a spot two units from the wall, pointing at it, lights only a disk
+   WAttrib(w, "light0=point 0,0,-3; spot 0,0,-1")
+   result("spot", create at(w, 80, 60) > dark & at(w, 5, 60) = dark)
+   s := WAttrib(w, "light0")
+   result("spot read", create find("point 0.00,0.00,-3.00; spot 0.00,0.00,-1.00; cutoff 30.00", s))
+   WAttrib(w, "light0=cutoff 10")
+   result("narrow", create at(w, 50, 60) = dark & at(w, 80, 60) > dark)
+   WAttrib(w, "light0=cutoff 90")
+   result("wide", create at(w, 50, 60) > dark)
+
+   # spot 0,0,0 makes it a point light again, and position directional
+   WAttrib(w, "light0=spot 0,0,0; attenuation 2,0.5,0")
+   result("point read", create WAttrib(w, "light0") ? (="point 0.00,0.00,-3.00; attenuation 2,0.5,0; ambient"))
+   WAttrib(w, "light0=position 0,0,1")
+   result("position read", create WAttrib(w, "light0") ? ="position 0.00,0.00,1.00; attenuation")
+   WAttrib(w, "light0=attenuation 1,0,0")
+   result("directional again", create at(w, 80, 60) = flat & at(w, 5, 60) = flat)
+
+   # a point light stays where it is in the scene when the eye moves
+   WAttrib(w, "light0=point 0,0,-3")
+   Eye(w, 2, 0, 0, 2, 0, -5)
+   result("point stays in the scene", create at(w, 40, 60) > at(w, 120, 60))
+   Eye(w, 0, 0, 0, 0, 0, -1)
+
+   # a light from the left stays on the left of the scene, where position
+   # stays on the left of the eye
+   EraseArea(w)
+   Fg(w, "diffuse white; ambient black")
+   DrawSphere(w, 0, 0, -5, 1)
+   every s := "position" | "from" do {
+      WAttrib(w, "light0=" || s || " -1,0,0")
+      Eye(w, 0, 0, 0, 0, 0, -1)
+      result(s || ", from the front", create at(w, 65, 60) > at(w, 95, 60))
+      Eye(w, 0, 0, -10, 0, 0, -5)
+      result(s || ", from behind", create
+         if s == "from" then at(w, 65, 60) < at(w, 95, 60)
+         else at(w, 65, 60) > at(w, 95, 60))
+      }
+   result("from read", create WAttrib(w, "light0") ? ="from -1.00,0.00,0.00; amb")
+   PushMatrix(w)
+   Rotate(w, 180, 0, 1, 0)
+   WAttrib(w, "light0=from -1,0,0")
+   PopMatrix(w)
+   result("from, turned", create at(w, 65, 60) > at(w, 95, 60))
+   Eye(w, 0, 0, 0, 0, 0, -1)
+   WAttrib(w, "light0=position 0,0,1")
+
+   # several lights in one call redraw a window that is not buffered once:
+   # they take about as long as one light, not once as long for each
+   every 1 to 1500 do DrawSphere(w, ?40 - 20, ?10 - 5, -10 - ?40, 0.5)
+   one := six := 1000000
+   lamps := [w]
+   every put(lamps, "light" || (1 to 6) || "=on, diffuse red; point 0,0,-3")
+   every s := 1 to 40 do {
+      t := now()
+      WAttrib(w, "light1=on, diffuse red; point 0,0,-3")
+      one >:= now() - t
+      t := now()
+      WAttrib ! lamps
+      six >:= now() - t
+      # a machine that is busy with other work needs more tries
+      if s >= 5 & six < 3 * one then break
+      }
+   result("six lights, one redraw", create six < 3 * one)
+   result("six lights set", create find("diffuse 1.00", WAttrib(w, "light1")) &
+                                   find("diffuse 1.00", WAttrib(w, "light6")))
+   every WAttrib(w, "light" || (1 to 6) || "=off")
+
+   # what is refused
+   every s := "cutoff 0" | "cutoff 91" | "cutoff x" | "attenuation -1,0,0" |
+              "attenuation 0,0,0" | "attenuation 1,0" | "point 1,2" |
+              "point 1,2,3,4" | "spot x,0,0" | "point nan,0,0" |
+              "attenuation inf,0,0" | "beam 1" | "from 0,0,0" | "from 1,2" do
+      write(image(s), if WAttrib(w, "light0=" || s) then " taken"
+                      else " refused")
+end
+
+# the brightness at x, y once the window is redrawn
+procedure at(w, x, y)
+   local s
+   Refresh(w)
+   s := Pixel(w, x, y, 1, 1)
+   return integer(s ? tab(upto(',')))
+end
+
+# the time of day in microseconds
+procedure now()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000000 + t.usec
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end

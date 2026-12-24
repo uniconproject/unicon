@@ -59,6 +59,32 @@ int translate_key_event(XKeyEvent *event, char *s, KeySym *k)
       return 0;         /* other (e.g. function key) */
 }
 
+#include "../h/xkeysyms.h"
+
+/*
+ * keysym_char(k) - the character outside of Latin-1 that key symbol k is, or
+ * 0 if it is no such character.
+ */
+int keysym_char(KeySym k)
+{
+   int lo = 0, hi = sizeof(keyruns) / sizeof(keyruns[0]) - 1, mid;
+
+   if (k >= 0x1000100 && k <= 0x110FFFF)
+      return (int)(k - 0x1000000);
+   if (k >= 0x20A0 && k <= 0x20CF)      /* currency signs */
+      return (int)k;
+   while (lo <= hi) {
+      mid = (lo + hi) / 2;
+      if (k < keyruns[mid].sym)
+         hi = mid - 1;
+      else if (k >= (KeySym)keyruns[mid].sym + keyruns[mid].n)
+         lo = mid + 1;
+      else
+         return keyruns[mid].ch + (int)(k - keyruns[mid].sym);
+      }
+   return 0;
+}
+
 
 stringint drawops[] = {
    { 0, 16},

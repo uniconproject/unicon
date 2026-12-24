@@ -89,10 +89,7 @@ Source: "doc\*.gif"; DestDir: "{app}\doc"; Flags: ignoreversion
 Source: "doc\icon\*.*"; DestDir: "{app}\doc\icon"; Flags: ignoreversion
 Source: "doc\icon\faq_files\*.*"; DestDir: "{app}\doc\icon\fag_files"; Flags: ignoreversion
 
-Source: "doc\utr\*.*"; DestDir: "{app}\doc\utr"; Flags: ignoreversion
-Source: "doc\utr\utr6\*.*"; DestDir: "{app}\doc\utr\utr6"; Flags: ignoreversion
-Source: "doc\utr\utr7\*.*"; DestDir: "{app}\doc\utr\utr7"; Flags: ignoreversion
-Source: "doc\utr\utr12\*.*"; DestDir: "{app}\doc\utr\utr12"; Flags: ignoreversion
+Source: "doc\utr\*"; DestDir: "{app}\doc\utr"; Excludes: "\html\*,\latex\*,\utf8\*"; Flags: ignoreversion recursesubdirs
 
 Source: "doc\unicon\*.*"; DestDir: "{app}\doc\unicon"; Flags: ignoreversion
 Source: "doc\unicon\utr1\*.*"; DestDir: "{app}\doc\unicon\utr1"; Flags: ignoreversion

@@ -1,0 +1,450 @@
+# story.icn - scripts that tell what happens in a game, what they wait for,
+# and the words that they put on the screen
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+#
+# Story(w): the scripts of a game and what they say, in the window w or in
+# &window.  A script is a co-expression that is written from top to bottom,
+# as a story is told:
+#
+#    method briefing()
+#       say("Control", "Three rocks ahead.")
+#       pause(2)
+#       if ask("Control", "Ready?", "Yes", "No") = 1 then launch()
+#       until rocks.count() = 0 do pause()
+#       say("Control", "Well done.")
+#    end
+#
+#    story.script(create story.briefing())
+#
+# step(dt) lets dt seconds go by and goes on with each script until it
+# pauses again, so the game calls it once a frame.  A game that is paused
+# does not call it, and its scripts stand still.
+#
+# A class made from Story holds the scripts of a game as its methods, which
+# call the ones below without a prefix.
+#
+class Story(
+   window,           # the window that the words are shown in
+   keys,             # the Keys that ask() and say() look at
+   skip,             # the key that ends what say() shows, "enter"
+   time,             # the seconds that step() was given
+   script_list,      # the co-expressions that step() goes on with
+   script_now,       # the one that runs now
+   told_now, told_before,   # what notify() was told in this step and before it
+   told_heard,       # what each script was given in this step, by script
+   text_turns,       # the scripts that speak or wait to, the first one speaks
+   text_now,         # the text, the speaker and the answers that are shown
+   note_now,         # the note that is shown
+   note_until,       # when it goes
+   text_window,      # the overlay of window that the words are drawn in
+   text_pane, text_rows,         # what is drawn there for a text
+   note_shade, note_row,         # and for a note
+   text_size,        # the size that window had then
+   text_flat         # in a 2D window, where the text and the note are drawn
+   )
+
+   #
+   # script(c) - play the co-expression c along with all else, from the next
+   # step on.  It ends when its expression fails or has a result.  Returns c.
+   #
+   method script(c)
+      put(script_list, c)
+      return c
+   end
+
+   #
+   # cancel(c) - end the script c, or all but the one that calls if c is
+   # omitted.  What it says is taken from the screen.
+   #
+   method cancel(c)
+      local l, x, first
+      if /c then {
+         every x := !copy(script_list) do if x ~=== &current then cancel(x)
+         return
+         }
+      l := []
+      every x := !script_list do if x ~=== c then put(l, x)
+      script_list := l
+      first := text_turns[1]
+      l := []
+      every x := !text_turns do if x ~=== c then put(l, x)
+      text_turns := l
+      if first === c & \text_now then {
+         text_now := &null
+         show_text()
+         }
+      return
+   end
+
+   #
+   # playing(c) - succeeds, and returns c, while the script c has not ended
+   # and was not cancelled.
+   #
+   method playing(c)
+      if c === !script_list then return c
+   end
+
+   #
+   # step(dt) - let dt seconds go by: go on with each script, in the order
+   # they were started, and take a note away when its time is up.
+   #
+   method step(dt)
+      time +:= dt
+      # every script sees in this step what was told since the last one
+      told_before := told_now
+      told_now := table()
+      if *told_heard > 0 then told_heard := table()
+      every script_now := !copy(script_list) do
+         # one of the others may have cancelled it
+         if playing(script_now) then
+            if not (@script_now === self) then cancel(script_now)
+      script_now := &null
+      if time >= \note_until then note()
+      if \text_window & text_size ~== text_measure() then text_again()
+      return
+   end
+
+   #
+   # pause(secs) - in a script, let secs seconds go by, or one step if it is
+   # omitted.  So a script waits for anything that can be tested:
+   #
+   #    until fleet.count() = 0 do pause()
+   #
+   method pause(secs)
+      local t
+      # only step() can let time go by
+      if &current ~=== script_now then return runerr(205, &current)
+      t := time + (\secs | 0)
+      repeat {
+         self @ &source
+         if time >= t then return
+         }
+   end
+
+   #
+   # notify(what, value) - tell the scripts that something happened, from
+   # anywhere in the program.  what is any value: a string, or a thing of
+   # the game.  Every script that waits for it is given it in the next
+   # step.
+   #
+   method notify(what, value)
+      told_now[what] := value
+      return
+   end
+
+   #
+   # wait_for(what, secs) - in a script, wait until notify() is told what,
+   # and return the value it was given.  Fails if that takes longer than
+   # secs seconds.  What was told since the step before is returned at
+   # once, so a script that waits for one thing after the other misses
+   # none that are told together.  A script is given each thing once: in a
+   # loop, wait_for() waits for the next time that what is told.
+   #
+   method wait_for(what, secs)
+      local t
+      if &current ~=== script_now then return runerr(205, &current)
+      t := time + \secs
+      if told_new(what) then return told_before[what]
+      repeat {
+         pause()
+         if told_new(what) then return told_before[what]
+         if time >= \t then fail
+         }
+   end
+
+   # whether what was told and the script that calls has not been given it
+   method told_new(what)
+      local s
+      member(told_before, what) | fail
+      s := (/told_heard[&current] := set()) | told_heard[&current]
+      if member(s, what) then fail
+      insert(s, what)
+      return
+   end
+
+   #
+   # say(who, text, secs) - in a script, show what somebody says for secs
+   # seconds, or as long as it takes to read, or until the key in skip is
+   # pressed.  who may be null.  Scripts that speak at the same time do so
+   # one after the other.  Anywhere else it returns at once, with a script
+   # that says it; so lines that are said one after the other are shown in
+   # that order.
+   #
+   method say(who, text, secs)
+      local t
+      if /text then return runerr(103, text)
+      if &current ~=== script_now then
+         return script(create say(who, text, secs))
+      text_speak(text, who)
+      t := time + (\secs | (text_letters(text) +
+                            (text_letters(\who) + 2 | 0)) * 0.055 + 1.2)
+      repeat {
+         pause()
+         if time >= t then break
+         if (\keys).pressed(\skip) then {
+            # one press is for one line, also with several steps in a frame
+            delete(keys.fresh, keys.canonical(skip))
+            break
+            }
+         }
+      return text_hush()
+   end
+
+   #
+   # ask(who, text, answer1, answer2, ...) - in a script, show a question and
+   # up to nine answers, and return the number of the one whose key is
+   # pressed.  Without answers it waits for the key in skip and returns 0.
+   # keys has to be that of the game, as a GameLoop has one.
+   #
+   method ask(who, text, answers[])
+      local i
+      if &current ~=== script_now then return runerr(205, &current)
+      if /keys then return runerr(107, keys)
+      if /text then return runerr(103, text)
+      if *answers > 9 then return runerr(205, *answers)
+      text_speak(text, who, answers)
+      repeat {
+         pause()
+         if *answers > 0 then {
+            if keys.pressed(string(i := 1 to *answers)) then break
+            }
+         else if keys.pressed(\skip) then {
+            i := 0
+            break
+            }
+         }
+      text_hush()
+      return i
+   end
+
+   #
+   # note(text, secs) - show a line at the top of the window, from anywhere
+   # in the program and without waiting: for secs seconds, or until the
+   # next one.  note() takes it away.
+   #
+   method note(text, secs)
+      note_now := text
+      note_until := &null
+      if \text then note_until := time + \secs
+      show_note(text)
+      return
+   end
+
+   #
+   # show_text(text, who, answers) - put up what who says, and the list of
+   # answers if there is one, or take it away if text is null.  say() and
+   # ask() call it.  In a 3D window the words are in its overlay.  In a 2D
+   # window they are drawn over what is there, and the window's background
+   # is drawn where they are taken away.  A class of its own replaces it for
+   # another look.
+   #
+   method show_text(text, who, answers)
+      local i, w, h, tall, l, x, y, wide
+      if /text & /text_window then return
+      text_open()
+      if \text_flat then text_erase(1)
+      else {
+         every (!text_rows).str := ""
+         text_pane.width := 0
+         }
+      if /text then return
+      text := (\who || ": " | "") || text
+      every i := 1 to *\answers do text ||:= "\n" || i || "  " || answers[i]
+      w := WAttrib(window, "width")
+      tall := WAttrib(text_window, "fheight") + 4
+      l := text_wrapped(text, w * 0.6)
+      h := *l * tall + 16
+      wide := integer(w * 0.6) + 32
+      x := (w - wide) / 2
+      y := WAttrib(window, "height") - h - 24
+      if \text_flat then return text_draw(1, x, y, wide, h, l, 4 + tall, tall)
+      while *text_rows < *l do put(text_rows, DrawString(text_window, 0, 0, ""))
+      text_pane.width := wide
+      text_pane.height := h
+      text_pane.x := x
+      text_pane.y := y
+      every i := 1 to *l do {
+         text_rows[i].x := x + 16
+         text_rows[i].y := y + 4 + i * tall
+         text_rows[i].str := l[i]
+         }
+      return
+   end
+
+   #
+   # show_note(text) - put up the line of note(), or take it away if text is
+   # null.  A class of its own can replace it as it can show_text().
+   #
+   method show_note(text)
+      local w, wide, high, x
+      if /text & /text_window then return
+      text_open()
+      if \text_flat then text_erase(2)
+      else {
+         note_row.str := ""
+         note_shade.width := 0
+         }
+      if /text then return
+      w := WAttrib(window, "width")
+      wide := TextWidth(text_window, text) + 32
+      high := WAttrib(text_window, "fheight") + 12
+      x := (w - wide) / 2
+      if \text_flat then
+         return text_draw(2, x, 16, wide, high, [text],
+                          4 + WAttrib(text_window, "ascent"), 0)
+      note_shade.width := wide
+      note_shade.height := high
+      note_shade.x := x
+      note_shade.y := 16
+      note_row.x := x + 16
+      note_row.y := 20 + WAttrib(text_window, "ascent")
+      note_row.str := text
+      return
+   end
+
+   #
+   # redraw() - make the words again that are shown now.  The program calls
+   # it when it has erased the window with EraseArea(), and in a 2D window
+   # when it has drawn over them.
+   #
+   method redraw()
+      if \text_flat then text_flat := [&null, &null]
+      else {
+         # those that are still drawn show nothing from now on
+         every (!text_rows).str := ""
+         (\text_pane).width := 0
+         (\note_row).str := ""
+         (\note_shade).width := 0
+         }
+      text_pane := note_shade := note_row := &null
+      text_rows := []
+      return text_again()
+   end
+
+   # show what is shown once more, where the size of the window puts it
+   method text_again()
+      text_size := text_measure()
+      if \text_now then show_text ! text_now
+      if \note_now then show_note(note_now)
+      return
+   end
+
+   method text_measure()
+      return WAttrib(window, "width") || "," || WAttrib(window, "height")
+   end
+
+   # the overlay, and in it the records that the words are changed in
+   method text_open()
+      local w
+      if /text_window then {
+         # a 2D window has no overlay
+         text_window := Clone(window, "overlay=on", "font=sans,18") |
+            (text_flat := [&null, &null], Clone(window, "font=sans,18"))
+         text_size := text_measure()
+         }
+      if \text_flat then return
+      w := text_window
+      if /text_pane then {
+         Fg(w, "translucent black")
+         text_pane := FillRectangle(w, 0, 0, 0, 0)
+         note_shade := FillRectangle(w, 0, 0, 0, 0)
+         Fg(w, "white")
+         note_row := DrawString(w, 0, 0, "")
+         }
+      return
+   end
+
+   # in a 2D window, a box with the lines l in it, the first one down below
+   # its top; k is 1 for the text and 2 for the note
+   method text_draw(k, x, y, wide, high, l, down, tall)
+      local w, i
+      w := text_window
+      Fg(w, "black")
+      FillRectangle(w, x, y, wide, high)
+      Fg(w, "white")
+      DrawRectangle(w, x, y, wide - 1, high - 1)
+      every i := 1 to *l do
+         DrawString(w, x + 16, y + down + (i - 1) * tall, l[i])
+      text_flat[k] := [x, y, wide, high]
+      return
+   end
+
+   # and the background where that box is
+   method text_erase(k)
+      local a
+      if a := \text_flat[k] then EraseArea(text_window, a[1], a[2], a[3], a[4])
+      text_flat[k] := &null
+      return
+   end
+
+   # wait for its turn, and show a text
+   method text_speak(text, who, answers)
+      # a script that was cancelled says no more
+      playing(&current) | pause()
+      put(text_turns, &current)
+      while text_turns[1] ~=== &current do pause()
+      text_now := [text, who, answers]
+      show_text(text, who, answers)
+      return
+   end
+
+   method text_hush()
+      text_now := &null
+      show_text()
+      pop(text_turns)
+      return
+   end
+
+   # how many letters s has: the bytes of a UTF-8 character count once
+   method text_letters(s)
+      local n, c, k
+      static tail
+      initial {
+         tail := ''
+         every tail ++:= char(128 to 191)
+         }
+      n := 0
+      proc("bytes", 0)(s) ? while c := ord(move(1)) do {
+         n +:= 1
+         k := if 194 <= c <= 223 then 1 else if 224 <= c <= 239 then 2
+              else if 240 <= c <= 244 then 3 else 0
+         if k > 0 & many(tail, &subject[&pos +: k]) > k then move(k)
+         }
+      return n
+   end
+
+   # s in lines that are no wider than that
+   method text_wrapped(s, wide)
+      local l, line, word, part
+      l := []
+      s ? while part := 1(tab(upto('\n') | 0), move(1) | &null) do {
+         line := ""
+         part ? while tab(many(' ')) | 1 & word := tab(upto(' ') | 0) & *word > 0 do {
+            if *line > 0 & TextWidth(text_window, line || " " || word) > wide then {
+               put(l, line)
+               line := word
+               }
+            else line ||:= (if *line > 0 then " " else "") || word
+            }
+         put(l, line)
+         if pos(0) then break
+         }
+      return l
+   end
+
+initially(w)
+   window := \w | &window
+   script_list := []
+   text_turns := []
+   text_rows := []
+   told_now := table()
+   told_before := table()
+   told_heard := table()
+   time := 0.0
+   skip := "enter"
+end

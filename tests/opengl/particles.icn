@@ -1,0 +1,204 @@
+#
+# Particles (DrawParticles), checked by the pixels around an emitter.
+# Each record's clock field sets its time, so what is drawn does not
+# depend on how fast the test runs.  A field that is not valid is a
+# run-time error at the next redraw.
+#
+procedure main()
+   local w, canvas, p, s, f, row, k
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("particles", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+
+   # smoke rises from below the middle for a second
+   p := DrawParticles(w, 0, -1, -4)
+   write("fields: ", image(p.kind), " ", image(p.rate), " ", image(p.area),
+         " ", image(p.clock), " ", type(p.emitter))
+   p.clock := 0
+   Refresh(w)
+   p.clock := 1
+   row := readrow(w, 80)
+   result("smoke", create gray(lit(row)))
+
+   # it is gone once its puffs have lived out their lives
+   p.rate := 0
+   p.clock := 10
+   result("smoke gone", create *lit(readrow(w, 80)) = 0)
+
+   # a flame is yellow to red, and points where dx, dy, dz say
+   EraseArea(w)
+   f := DrawParticles(w, 0, 0, -4, "flame")
+   f.clock := 0
+   Refresh(w)
+   f.clock := 0.5
+   f.dx := 1; f.dy := 0
+   row := readcol(w, 92)
+   result("flame", create hot(lit(row)))
+
+   # a burst of sparks is fired once; the field is set back to 0
+   EraseArea(w)
+   s := DrawParticles(w, 0, 0, -4, "spark")
+   s.rate := 0
+   s.burst := 200
+   s.clock := 0
+   Refresh(w)
+   result("burst used", create s.burst = 0)
+   s.clock := 0.3
+   row := readrow(w, 60)
+   result("sparks", create *lit(row) > 0)
+
+   # a moving emitter leaves a trail; one that was stopped, with rate 0,
+   # and is put somewhere else starts there
+   every k := 300 | 0 do {
+      EraseArea(w)
+      p := DrawParticles(w, -1.5, 0, -4)
+      p.rate := k
+      p.clock := 0
+      Refresh(w)
+      p.x := 1.5
+      p.rate := 300
+      p.clock := 0.2
+      row := readrow(w, 55)
+      result(if k > 0 then "trail" else "no trail from a stop", create
+         if k > 0 then *lit(row[30:100]) > 40
+         else *lit(row[130:150]) > 0 & *lit(row[1:110]) = 0)
+      }
+
+   # a sphere in front hides the particles behind it
+   EraseArea(w)
+   Fg(w, "diffuse red")
+   DrawSphere(w, 0, 0, -3, 0.8)
+   p := DrawParticles(w, 0, -0.5, -6)
+   p.rate := 200; p.spread := 5
+   p.clock := 0
+   Refresh(w)
+   p.clock := 1
+   row := readrow(w, 60)
+   result("hidden", create red(row[80]))
+
+   # snow falls from above, white; rain falls in streaks
+   every k := "snow" | "rain" do {
+      EraseArea(w)
+      p := DrawParticles(w, 0, 2, -5, k)
+      p.area := 1
+      p.clock := 0
+      Refresh(w)
+      p.clock := 3
+      row := readcol(w, 80)
+      result(k, create falls(lit(row), k))
+      }
+
+   # a field that is not valid is a run-time error at the next Refresh()
+   EraseArea(w)
+   p := DrawParticles(w, 0, 0, -4)
+   p.clock := 0
+   every bad(w, p, "x", "x")
+   every bad(w, p, "kind", [] | "plasma")
+   every bad(w, p, "rate" | "burst" | "size" | "speed" | "area", "x" | -1)
+   every bad(w, p, "life", 0)
+   every bad(w, p, "spread", 181)
+   every bad(w, p, "dy", "x")
+   every bad(w, p, "color", "nocolor")
+   every bad(w, p, "clock", -1)
+   EraseArea(w)
+end
+
+procedure readrow(w, y)
+   local l
+   Refresh(w)
+   l := []
+   every put(l, rgb(Pixel(w, 0, y, 160, 1)))
+   return l
+end
+
+procedure readcol(w, x)
+   local l
+   Refresh(w)
+   l := []
+   every put(l, rgb(Pixel(w, x, 0, 1, 120)))
+   return l
+end
+
+procedure rgb(s)
+   local l
+   l := []
+   s ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l
+end
+
+procedure result(what, c)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+# the pixels that are not background
+procedure lit(row)
+   local l, p
+   l := []
+   every p := !row do
+      if p[1] + p[2] + p[3] > 30 then put(l, p)
+   return l
+end
+
+# some, and all about as red as green as blue
+procedure gray(l)
+   local p
+   if *l = 0 then fail
+   every p := !l do
+      if abs(p[1] - p[2]) > 20 | abs(p[2] - p[3]) > 20 then fail
+   return
+end
+
+# some, none bluer than red, and some much redder than blue
+procedure hot(l)
+   local p
+   every p := !l do
+      if p[1] < p[3] then fail
+   every p := !l do
+      if p[1] > p[3] + 60 then return
+end
+
+# some, white for snow and bluish for rain
+procedure falls(l, k)
+   local p
+   if *l = 0 then fail
+   every p := !l do
+      if k == "snow" & (p[1] < p[3] - 20 | p[2] < p[3] - 20) then fail
+      else if k == "rain" & p[3] < p[1] then fail
+   return
+end
+
+procedure red(p)
+   if p[1] > 100 & p[2] < 40 & p[3] < 40 then return
+end
+
+#
+# Set a field of a display-list record to x and write the run-time error
+# that the next Refresh() raises for it; then put the field back.
+#
+procedure bad(w, r, field, x)
+   local old
+   old := r[field]
+   r[field] := x
+   writes(r[1], ".", field, " ", show(x), ": ")
+   &error := 1
+   if Refresh(w) then write("no error")
+   else write(&errornumber, " ", show(&errorvalue))
+   &error := 0
+   r[field] := old
+end
+
+# a value as the test writes it: a list with its elements
+procedure show(x)
+   local s
+   case type(x) of {
+      "list": {
+         s := ""
+         every s ||:= image(!x) || ","
+         return "[" || (s[1:-1] | s) || "]"
+         }
+      "table": return "table(" || *x || ")"
+      default: return image(x)
+      }
+end

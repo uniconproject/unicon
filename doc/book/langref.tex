@@ -3401,6 +3401,21 @@ file objects. The first is for reading, the second is for writing. See
 also function \texttt{filepair()}.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{PlayAudio}
+\noindent
+{\bf PlayAudio([w,] x, s, ...) : integer? } \hfill {\bf play sound}
+
+\noindent
+\texttt{PlayAudio(x, s, ...)} plays a sound and returns its number. \texttt{x}
+is the name of a WAV, Ogg Vorbis or MIDI file, or a list of samples from -1 to 1.
+The attributes are \texttt{loop=on} to play it over and over,
+\texttt{volume=} from 0 to 1, \texttt{pitch=} for how many times as fast
+it plays, \texttt{at=x,y,z} for its place in the scene of 3D window \texttt{w},
+\texttt{reach=} for the distance at which it is half as loud, 8 by default, and
+\texttt{rate=} for the samples a second of a list, 44100 by default. The function
+fails if there is no such sound or no audio device.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{pop}
 \noindent
 {\bf pop(L {\textbar} Message) : any? } \hfill {\bf pop from stack}\WarningNotThreadSafe
@@ -3872,6 +3887,16 @@ arguments are written to that file instead of \texttt{\&errout}. The
 program exit status indicates that an error has occurred.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{StopAudio}
+\noindent
+{\bf StopAudio(i) : integer? } \hfill {\bf stop sound}
+
+\noindent
+\texttt{StopAudio(i)} stops sound \texttt{i}, a number that \texttt{PlayAudio()}
+returned, and fails if it has ended. \texttt{StopAudio()} stops all sounds that
+loop.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{string}
 \noindent
 {\bf string(x) : string? } \hfill {\bf convert to string}
@@ -4086,6 +4111,18 @@ current procedure frame, and then among the global variables in the
 program that created \texttt{c}.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{VAttrib}
+\noindent
+{\bf VAttrib(i, s, ...) : any? } \hfill {\bf attributes of a sound}
+
+\noindent
+\texttt{VAttrib(i, s, ...)} sets attributes of sound \texttt{i}, a number that
+\texttt{PlayAudio()} returned, or returns the value of the last one that is given
+by name alone: \texttt{loop}, \texttt{volume}, \texttt{pitch}, \texttt{at} or
+\texttt{reach}. It fails if the sound has ended, so \texttt{VAttrib(i)} tells
+whether it is playing.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{wait}
 \noindent
 {\bf wait(x) : ? } \hfill {\bf wait for thread or condition variable}
@@ -4183,6 +4220,18 @@ background color by name, rgb, or mutable color value. \texttt{Bg()}
 fails if the background cannot be set to the requested color.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{BonePlace}
+\noindent
+{\bf BonePlace(model, s, x, y, z) : list? } \hfill {\bf place of a model's bone}
+
+\noindent
+\texttt{BonePlace(model, s, x, y, z)} returns a list of three reals, where in
+the scene the bone named \texttt{s} is of a model that \texttt{DrawModel()}
+returned, as it was last drawn. With \texttt{x, y, z}, which are 0 by default,
+it is the place of that point beside the bone. \texttt{BonePlace()} fails if
+the model has not been drawn.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{Clip}
 \noindent
 {\bf Clip(w,x:0,y:0,width:0,height:0) : window } \hfill {\bf clip to rectangle}
@@ -4233,6 +4282,18 @@ string with three comma-separated 16-bit integer values denoting the
 color's RGB components. \texttt{ColorValue()} fails if
 string \texttt{s} is not a valid name or recognized decimal or hex
 encoding of a color.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Colors}
+\noindent
+{\bf Colors(w, s, ...) : list? } \hfill {\bf set colors of vertices}
+
+\noindent
+\texttt{Colors(w, s1, ..., sn)} gives a color of its own to each vertex of the
+polygons, lines and points drawn from then on in 3D window \texttt{w}, in place
+of the diffuse color. The colors, given as for \texttt{Fg()}, can also be one
+list. A shape with more vertices than there are colors is not drawn.
+\texttt{Colors(w)} turns them off. The display list element is returned.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{CopyArea}
@@ -4355,6 +4416,39 @@ The display list element is returned.
 lines on the display list for refresh purposes.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{DrawModel}
+\noindent
+{\bf DrawModel(w, x, y, z, s1, s2) : record? } \hfill {\bf draw animated model}
+
+\noindent
+\texttt{DrawModel(w, x, y, z, s1, s2)} draws the model in file \texttt{s1}, a
+DirectX \texttt{.x} text file or a glTF 2.0 file (\texttt{.gltf} or
+\texttt{.glb}), at the point (\texttt{x, y, z}) on 3D window \texttt{w}, in its
+animation \texttt{s2}. The record that is returned has the names and lengths of
+the animations in its field \texttt{animations} and the names of the bones in
+\texttt{bones}. The field \texttt{parts} is a table of the names of its
+materials; a color, a \texttt{Texture()} record or \texttt{"hidden"} assigned
+to one of them changes how that part is drawn. Other fields select the
+animation, set its frame, speed and looping, and mix a second one in.
+\texttt{DrawModel()} fails if the file cannot be read or has no such
+animation.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{DrawParticles}
+\noindent
+{\bf DrawParticles(w, x, y, z, s) : record? } \hfill {\bf draw particles}
+
+\noindent
+\texttt{DrawParticles(w, x, y, z, s)} puts a source of particles at the point
+(\texttt{x, y, z}) on 3D window \texttt{w}. The kind \texttt{s} is
+\texttt{"smoke"}, \texttt{"flame"}, \texttt{"spark"}, \texttt{"dust"},
+\texttt{"steam"}, \texttt{"rain"} or \texttt{"snow"}. The fields of the record
+that is returned set the rate, the life, the size, the speed, the direction and
+the color of the particles; those that are null have the values of the kind.
+The particles move whenever the window is redrawn.
+An unknown kind or a value of the wrong type is a run-time error.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{DrawPoint}
 \noindent
 {\bf DrawPoint(w, x1, y1, ...) : window [list] } \hfill {\bf draw point}
@@ -4388,6 +4482,18 @@ of the rectangle; the actual rectangle drawn is \texttt{width+1} pixels
 wide and \texttt{height+1} pixels high.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{DrawSection}
+\noindent
+{\bf DrawSection(w, x, y, z, R) : record } \hfill {\bf draw a copy of a section}
+
+\noindent
+\texttt{DrawSection(w, x, y, z, R)} draws a copy of section \texttt{R}, a record
+that \texttt{WSection()} returned, moved by (\texttt{x, y, z}) on 3D window
+\texttt{w}. The copy follows the section when that changes. Setting the field
+\texttt{skip} of the section to 1 hides the section itself and leaves its
+copies. The display list element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{DrawSegment}
 \noindent
 {\bf DrawSegment(w, x1, y1, [z1,] ...) : window [list] } \hfill {\bf draw line segment}
@@ -4412,7 +4518,7 @@ set to 2.
 \bigskip\hrule\vspace{0.1cm}
 \index{DrawString}
 \noindent
-{\bf DrawString(w, x1, y1, s1, ...) : window } \hfill {\bf draw text}
+{\bf DrawString(w, x1, y1, s1, ...) : window{\textbar}record } \hfill {\bf draw text}
 
 \noindent
 \texttt{DrawString(w,x,y,s)} draws text \texttt{s} at coordinates (x,
@@ -4426,7 +4532,7 @@ subsequent characters to be drawn starting at
 \texttt{x} supplied to the function,
 \texttt{current\_y} is the \texttt{y} coordinate the newline would have
 been drawn on, and leading is the current leading associated with the
-binding.
+binding. On a 3D window the display list element is returned.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{DrawTorus}
@@ -4454,6 +4560,22 @@ window. If \texttt{height} is 0, the region erased extends from
 clears the contents of the entire window.
 
 \bigskip\hrule\vspace{0.1cm}
+\index{Effect}
+\noindent
+{\bf Effect(w, s, r, color, T) : record? } \hfill {\bf add an effect to the frame}
+
+\noindent
+\texttt{Effect(w, s, r, color, T)} adds a pass over the whole frame of 3D window
+\texttt{w} after the scene is drawn. The kind \texttt{s} is \texttt{"bloom"},
+\texttt{"outline"}, \texttt{"blur"}, \texttt{"grade"} or
+\texttt{"vignette"}, and \texttt{r} is its strength. The kind can also be the
+source of an OpenGL shader, whose settings are in table \texttt{T}. Several
+effects are applied in order; \texttt{Effect(w)} takes them away. The display
+list element is returned.
+An unknown color or a negative strength makes the call fail; an unknown kind
+or a value of the wrong type is a run-time error.
+
+\bigskip\hrule\vspace{0.1cm}
 \index{Event}
 \noindent
 {\bf Event(w, i:infinity) : string{\textbar}integer } \hfill {\bf  read event on window}
@@ -4461,7 +4583,8 @@ clears the contents of the entire window.
 \noindent
 \texttt{Event(w, i)} retrieves the next event available for window
 \texttt{w}. If no events are available, \texttt{Event()} waits for
-\texttt{i} milliseconds. Keystrokes are encoded as strings, while mouse
+\texttt{i} milliseconds. Keystrokes are encoded as strings, in UTF-8 for
+a letter outside of Latin-1, while mouse
 events are encoded as integers. The retrieval of an event is
 accompanied by assignments to the keywords \texttt{\&x}, \texttt{\&y},
 \texttt{\&row}, \texttt{\&col}, \texttt{\&interval},
@@ -4529,6 +4652,19 @@ refresh purposes.
 
 \noindent
 \texttt{FillRectangle(w,x,y,width,height,...)} draws filled rectangles.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Fog}
+\noindent
+{\bf Fog(w, color, r1, r2) : record? } \hfill {\bf fade into the distance}
+
+\noindent
+\texttt{Fog(w, color, r1, r2)} fades what is drawn from then on in 3D window
+\texttt{w} into \texttt{color}, from distance \texttt{r1}, where it begins, to
+\texttt{r2}, where nothing else is seen. \texttt{Fog(w)} turns fog off. The
+display list element is returned.
+An unknown color, or an \texttt{r2} that is not beyond \texttt{r1}, makes the
+call fail; a value of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Font}
@@ -4629,9 +4765,14 @@ this procedure fails. The display list element is returned.
 {\bf MultMatrix(w, L) : record } \hfill {\bf multiply transformation matrix}
 
 \noindent
+{\bf MultMatrix(w, model, s) : list } \hfill {\bf go to a model's bone}
+
+\noindent
 \texttt{MultMatrix(w, L)} multiplies the current transformation matrix
 used in 3D window w by the 4x4 matrix represented as a list of 16
-values L.
+values L. \texttt{MultMatrix(w, model, s)} goes to the place of the bone
+named \texttt{s} of a model that \texttt{DrawModel()} returned; what is
+drawn next moves with the bone.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{NewColor}
@@ -4840,6 +4981,48 @@ on 3D window \texttt{w} by angle \texttt{a} degrees, in the direction
 \texttt{Scale(w, x, y, z,{\dots})} scales subsequent objects drawn on 3D
 window \texttt{w} according to the given coordinates. The display list
 element is returned.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Shading}
+\noindent
+{\bf Shading(w, s, r, color, T) : record? } \hfill {\bf set the look of surfaces}
+
+\noindent
+\texttt{Shading(w, s, r, color, T)} draws what follows in 3D window \texttt{w}
+with the look \texttt{s}: \texttt{"default"}, \texttt{"flat"},
+\texttt{"toon"} or \texttt{"rim"}, whose strength is \texttt{r}. The look can also
+be the source of an OpenGL shader, whose settings are in table \texttt{T}. A
+shader that does not compile is run-time error 205, with the message of the
+compiler in \texttt{\&errortext}. The display list element is returned.
+An unknown color or a strength out of range makes the call fail; an unknown
+look or a value of the wrong type is a run-time error.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Shadows}
+\noindent
+{\bf Shadows(w, r1:0.7, r2, i) : record? } \hfill {\bf cast shadows}
+
+\noindent
+\texttt{Shadows(w, r1, r2, i)} lets light \texttt{i} of 3D window \texttt{w}, by
+default the first that can, cast shadows as dark as \texttt{r1} says, from 0 to
+1. With \texttt{r2} only what is within that distance of the point where the
+eye looks casts them. \texttt{i} can be a list of up to four lights. The display list element is returned.
+A number out of range makes the call fail; a value of the wrong type is a
+run-time error.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{Skybox}
+\noindent
+{\bf Skybox(w, s1, s2, s3) : record? } \hfill {\bf draw a sky}
+
+\noindent
+\texttt{Skybox(w, s1, s2, s3)} draws a sky behind all else in 3D window
+\texttt{w}, with color \texttt{s1} overhead, \texttt{s2} at the horizon and
+\texttt{s3} below. With one argument that is the name of an image file or a
+record of \texttt{Texture()}, the picture is drawn all around the scene. The
+display list element is returned.
+An unknown color or an image that cannot be read makes the call fail; a value
+of the wrong type is a run-time error.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{Texcoord}
@@ -5508,6 +5691,8 @@ function\\
 153 \ \ \ \ \ \ \ texture not in correct format\\
 154 \ \ \ \ \ \ \ must have an even number of texture coordinates\\
 155 \ \ \ \ \ \ \ 3D graphics is not enabled in this virtual machine\\
+156 \ \ \ \ \ \ \ section is open, or not one of this window\\
+157 \ \ \ \ \ \ \ sections drawn in each other too deep\\
 160 \ \ \ \ \ \ \ nonexistent variable name\\
 161 \ \ \ \ \ \ \ cannot convert unevaluated variable to pattern\\
 162 \ \ \ \ \ \ \ uninitialized pattern\\

@@ -114,7 +114,7 @@ want it. For example:
 Debian/Ubuntu:
 
 ```
-apt install pkg-config libsdl3-dev libfreetype6-dev libfontconfig1-dev
+apt install pkg-config libsdl3-dev libfreetype6-dev libfontconfig1-dev libharfbuzz-dev
 ```
 
 Fedora/CentOS (on some CentOS versions, use `yum` instead of `dnf`):

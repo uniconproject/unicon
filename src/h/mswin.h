@@ -94,6 +94,7 @@
 #define WindowClosureMask    2
 #define KeyReleaseMask       4
 #define TouchInputMask       8
+#define WindowFocusMask      16
 
 /*
  * something I think should be #defined

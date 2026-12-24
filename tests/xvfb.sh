@@ -6,11 +6,12 @@
 # command ends.  The server picks a free display number itself, so any
 # number of these can run at once.  The command's exit status is kept.
 # The server is $XVFB when that is set, as "make XVFB=/path/to/Xvfb"
-# sets it, else the Xvfb on the PATH.
+# sets it, else the Xvfb on the PATH.  It does not start over when its last
+# window closes (-noreset): a program that connects then can wait for ever.
 #
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/xvfb.XXXXXX") || exit 1
-"${XVFB:-Xvfb}" -displayfd 3 -nolisten tcp -screen 0 1280x1024x24 \
+"${XVFB:-Xvfb}" -displayfd 3 -noreset -nolisten tcp -screen 0 1280x1024x24 \
    3>"$tmp" </dev/null >"$tmp.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; rm -f "$tmp" "$tmp.log"' EXIT

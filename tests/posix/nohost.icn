@@ -1,0 +1,27 @@
+#
+# nohost.icn -- a client that opens ":port", with no host, reaches a
+# server on this host, over TCP and UDP.
+#
+
+procedure main()
+   local port, l, c, r
+
+   port := 5377
+   # "4": a listener on ":port" alone takes only IPv6 on some systems
+   l := open(":" || port, "nl4") | stop("listener: ", &errortext)
+   c := open(":" || port, "n4", 5000) | stop("TCP client: ", &errortext)
+   *select(l, 5000) > 0 | stop("no TCP connection")
+   write(c, "over TCP")
+   write(read(l))
+   close(c)
+   close(l)
+
+   l := open(":" || port, "nua4") | stop("UDP server: ", &errortext)
+   c := open(":" || port, "nu4") | stop("UDP client: ", &errortext)
+   writes(c, "over UDP")
+   *select(l, 5000) > 0 | stop("no datagram")
+   r := receive(l)
+   write(r.msg)
+   close(c)
+   close(l)
+end

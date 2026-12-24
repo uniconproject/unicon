@@ -3576,6 +3576,23 @@ static void sock_note_wsa(void)
 }
 #endif                                  /* NT */
 
+/*
+ * An address with no host, ":port", names this host.  getaddrinfo() gives
+ * the wildcard address for it, which a listener needs.  Not every system
+ * lets a client connect to that (MS Windows and FreeBSD 15 do not), so make
+ * it the loopback address.
+ */
+static void sock_loopback(struct addrinfo *res)
+{
+   for (; res; res = res->ai_next) {
+      if (res->ai_family == AF_INET)
+         ((struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr =
+            htonl(INADDR_LOOPBACK);
+      else if (res->ai_family == AF_INET6)
+         ((struct sockaddr_in6 *)res->ai_addr)->sin6_addr = in6addr_loopback;
+      }
+}
+
 int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
                  dptr attr, int nattr)
 {
@@ -3639,6 +3656,9 @@ int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
 
       if (!res0)
         return 0;
+
+      if (p == fname && sock_type != SOCK_T_RAW)
+         sock_loopback(res0);
 
       /*
        * TCP: try every address.  getaddrinfo() often lists ::1 ahead of

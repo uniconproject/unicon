@@ -427,13 +427,8 @@
 #define HAVE_VOICE
 #endif
 
-#if (defined(HAVE_LIBOPENAL) && defined(HAVE_LIBALUT))
-   #if (defined(HAVE_LIBVORBIS) && defined(HAVE_LIBOGG))
-   #define Audio
-   #endif
-   #if defined(HAVE_LIBSDL) && defined(HAVE_LIBSMPEG)
-   #define Audio
-   #endif
+#if defined(HAVE_LIBOPENAL) && !defined(NoAudio)
+#define Audio
 #endif
 
 #if  (defined(HAVE_LIBOGG) && defined(WIN32))
@@ -456,6 +451,9 @@
 #endif
 #if defined(SDLAudio) || defined(OpenALAudio)
 #define UAudio 1
+#endif
+#if defined(UAudio) && defined(HAVE_LIBOPUS)
+#define OpusAudio 1
 #endif
 
 #if !defined(NoGraphics)

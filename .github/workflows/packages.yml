@@ -54,6 +54,9 @@ jobs:
           mingw-w64-ucrt-x86_64-libpng
           mingw-w64-ucrt-x86_64-libjpeg-turbo
           mingw-w64-ucrt-x86_64-libffi
+          mingw-w64-ucrt-x86_64-pkgconf
+          mingw-w64-ucrt-x86_64-sdl3
+          mingw-w64-ucrt-x86_64-opus
           make
           git
 
@@ -348,8 +351,9 @@ jobs:
       uses: actions/checkout@v6
 
     - name: Install dependencies
-      # openal/alut/ogg/vorbis are in Fedora and openSUSE, not Rocky.
-      # unixODBC-devel is in Rocky's CRB repo, which ships disabled.
+      # unixODBC-devel, openal-soft-devel, libvorbis-devel and opus-devel are
+      # in Rocky's CRB repo, which ships disabled. The libraries themselves
+      # are in AppStream, so installing the package needs no other repo.
       # openSUSE spells several devel packages differently from Fedora.
       run: |
         case "${{ matrix.cfg.image }}" in
@@ -364,7 +368,7 @@ jobs:
               Mesa-libGL-devel \
               libopenssl-3-devel libssh-devel unixODBC-devel \
               freetype2-devel libXft-devel libXpm-devel harfbuzz-devel \
-              openal-soft-devel freealut-devel libogg-devel libvorbis-devel \
+              openal-soft-devel libogg-devel libvorbis-devel libopus-devel \
               libffi-devel
             ;;
           *)
@@ -376,10 +380,8 @@ jobs:
               libjpeg-turbo-devel libpng-devel libX11-devel \
               mesa-libGL-devel \
               openssl-devel libssh-devel unixODBC-devel freetype-devel libXft-devel libXpm-devel \
-              harfbuzz-devel libffi-devel
-            case "${{ matrix.cfg.image }}" in
-              fedora*) dnf -y install openal-soft-devel freealut-devel libogg-devel libvorbis-devel ;;
-            esac
+              harfbuzz-devel libffi-devel \
+              openal-soft-devel libogg-devel libvorbis-devel opus-devel
             ;;
         esac
 
@@ -503,7 +505,7 @@ jobs:
       run: |
         pacman -Syu --needed --noconfirm git base-devel \
           libx11 libxft libxpm freetype2 mesa libpng libjpeg-turbo \
-          openssl libssh unixodbc openal freealut libvorbis libogg \
+          openssl libssh unixodbc openal libvorbis libogg opus \
           libunwind libffi
 
     - name: Checkout
@@ -622,7 +624,7 @@ jobs:
         prepare: |
           pkg install -y autoconf gmake git pkgconf libssh \
             libX11 libXft libXpm freetype2 png jpeg-turbo mesa-libs \
-            openal-soft freealut libogg libvorbis unixODBC libffi
+            openal-soft libogg libvorbis opus unixODBC libffi
 
     - name: Package
       shell: freebsd {0}

@@ -1178,7 +1178,8 @@ if ! test "x$graphics" = "xno"; then
           AC_MSG_ERROR([static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)])
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
+        # -mwindows would take the console from iconx
+        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
         STATIC_FREETYPE()
         ft_cpp=$CPPFLAGS
         ft_libs=$LIBS
@@ -1462,7 +1463,6 @@ AC_SUBST([LIBUNICON_CFLAGS])
 #	[AC_DEFINE([HAVE_DLOPEN], [1], [dlopen for shared object via c functions])])
 
 if ! test "x$audio" = "xno"; then
-   CHECK_OGG()
    CHECK_SDL()
    CHECK_SMPEG()
    CHECK_OPENAL()
@@ -1471,6 +1471,11 @@ if ! test "x$audio" = "xno"; then
    # looked when it was choosing a backend.
    if test "x$cv_libSDL3" != "xyes"; then
       CHECK_SDL3()
+   fi
+   # The decoders are of use only to a player.
+   if test "x$cv_libopenal" = "xyes" -o "x$cv_libSDL3" = "xyes"; then
+      CHECK_OGG()
+      CHECK_OPUS()
    fi
    if test "x$cv_libSDL3" = "xyes" -a "x$unicon_os" = "xmacos" \
         -a "x$sdlgraphics" != "xyes"; then
@@ -1697,69 +1702,28 @@ else
   fi
 fi
 
-# want audio. --enable-audio is satisfied by SDL3 alone, or by OpenAL and
-# ALUT with a decoder.
+# want audio. --enable-audio needs a player, SDL3 or OpenAL.
 if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
-  atmp="Audio              :"
-  onAudio=0
   if test "x$cv_libopenal" = "xyes" ; then
-    atmp="$atmp +OpenAL "
-    onAudio="1"
+    atmp=" + Audio              : +OpenAL "
   else
-     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
-        AC_MSG_ERROR("audio requires libsdl3-dev or libopenal-dev")
-     fi
-    atmp="$atmp -OpenAL "
-  fi
-
-  if test "x$cv_libalut"     = "xyes" ; then
-    atmp="$atmp +alut "
-    if test "$onAudio" = 1 ; then onAudio=2 ; fi
-  else
-     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
-        AC_MSG_ERROR("audio requires libsdl3-dev or libalut-dev")
-     fi
-     atmp="$atmp -alut "
-  fi
-
-
-  atmp="$atmp("
-  if test "x$cv_libogg"       = "xyes" ; then
-    atmp="$atmp +ogg "
-    if test "$onAudio" = 2 ; then onAudio=3 ; fi
-  else
-    atmp="$atmp -ogg "
-  fi
-
-  if test "x$cv_libvorbis"    = "xyes" ; then
-    atmp="$atmp +vorbis "
-    if test "$onAudio" = 3 ; then onAudio=4 ; fi
-  else
-    atmp="$atmp -vorbis "
-  fi
-
-  # if ogg was present but vorbis was missing, reset
-  if test "$onAudio" = 3 ; then onAudio=2 ; fi
-
-  # SMPEG is the old MP3 decoder. It is not the SDL3 player.
-  atmp="$atmp | "
-  if test "x$cv_libsmpeg"   = "xyes" ; then
-    atmp="$atmp +SMPEG "
-    if test "$onAudio" = 2 ; then onAudio=4 ; fi
-  else
-    atmp="$atmp -SMPEG "
-  fi
-
-  atmp="$atmp)"
-
-  if test "$onAudio" = 4 ; then
-    atmp=" + $atmp"
-  else
-    atmp=" - $atmp"
     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
-       AC_MSG_ERROR("audio requires libsdl3-dev; otherwise libsmpeg or libogg and libvorbis-dev")
+       AC_MSG_ERROR("audio requires libsdl3-dev or libopenal-dev")
     fi
+    atmp=" - Audio              : -OpenAL "
   fi
+
+  # what it can play besides WAV files
+  atmp="$atmp("
+  if test "x$cv_libogg" = "xyes" ; then
+    atmp="$atmp +ogg " ; else atmp="$atmp -ogg " ; fi
+  if test "x$cv_libvorbis" = "xyes" ; then
+    atmp="$atmp +vorbis " ; else atmp="$atmp -vorbis " ; fi
+  if test "x$cv_libopus" = "xyes" ; then
+    atmp="$atmp +opus " ; else atmp="$atmp -opus " ; fi
+  # SMPEG is the old MP3 decoder. It is not the SDL3 player.
+  if test "x$cv_libsmpeg" = "xyes" ; then
+    atmp="$atmp |  +SMPEG )" ; else atmp="$atmp |  -SMPEG )" ; fi
 
 else
 #disabled Audio

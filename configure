@@ -839,10 +839,11 @@ with_jpeg
 with_png
 with_opengl
 with_xpm
-with_ogg
 with_SDL
 with_smpeg
 with_openal
+with_ogg
+with_opus
 with_jvoip
 with_odbc
 with_pthread
@@ -1569,10 +1570,11 @@ Optional Packages:
   --with-png[=DIR]        Use png package (DIR: custom library path)
   --with-opengl[=DIR]     Use opengl package (DIR: custom library path)
   --with-xpm[=DIR]        Use xpm package (DIR: custom library path)
-  --with-ogg[=DIR]        Use ogg package (DIR: custom library path)
   --with-SDL[=DIR]        Use SDL package (DIR: custom library path)
   --with-smpeg[=DIR]      Use smpeg package (DIR: custom library path)
   --with-openal[=DIR]     Use openal package (DIR: custom library path)
+  --with-ogg[=DIR]        Use ogg package (DIR: custom library path)
+  --with-opus[=DIR]       Use opus package (DIR: custom library path)
   --with-jvoip[=DIR]      Use jvoip package (DIR: custom library path)
   --with-odbc[=DIR]       Use odbc package (DIR: custom library path)
   --with-pthread[=DIR]    Use pthread package (DIR: custom library path)
@@ -12850,8 +12852,49 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
-  # Windows builds link with --static, which skips SDL3's DLL import
-  # library unless it is named outright
+  # Windows builds link with --static.  A static SDL3 needs the libraries
+  # that pkg-config lists, and makes programs that run without SDL3.dll.
+  if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" \
+       -a "x$graphics_libs" != "xshared" -a -n "$PKG_CONFIG" ; then
+    if $PKG_CONFIG --exists sdl3 ; then
+      sdl_save_CPPFLAGS=$CPPFLAGS
+      sdl_save_LIBS=$LIBS
+      CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --static --cflags sdl3`"
+      # -mwindows would take the console from iconx
+      sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
+      LIBS="$sdl_static_libs $LIBS"
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for a static SDL3" >&5
+printf %s "checking for a static SDL3... " >&6; }
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <SDL3/SDL.h>
+int
+main (void)
+{
+SDL_CreateWindow("", 1, 1, 0);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  cv_libSDL3=yes
+         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+         CPPFLAGS=$sdl_save_CPPFLAGS
+         LIBS=$sdl_save_LIBS
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    fi
+  fi
+  # --static skips SDL3's DLL import library unless it is named outright
   if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" ; then
     if test "x$SDL3_HOME" != "x" ; then
 
@@ -13556,7 +13599,8 @@ fi
           as_fn_error $? "static SDL graphics needs pkg-config modules sdl3 and freetype2 (or pass --with-graphics-libs=shared)" "$LINENO" 5
         fi
         sdl_static_cflags=`$PKG_CONFIG --static --cflags sdl3`
-        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3`
+        # -mwindows would take the console from iconx
+        sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
 
 ft_static_cflags=$FREETYPE_CFLAGS
 ft_static_libs=-lfreetype
@@ -17533,850 +17577,6 @@ fi
 if ! test "x$audio" = "xno"; then
 
 
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if ogg is wanted" >&5
-printf %s "checking if ogg is wanted... " >&6; }
-
-# Check whether --with-ogg was given.
-if test ${with_ogg+y}
-then :
-  withval=$with_ogg; if test x$withval != xno ; then
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf "%s\n" "yes" >&6; }
-      if test x$withval != xyes ; then
-         ogg_HOME="$withval"
-      fi
-    else
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf "%s\n" "no" >&6; }
-    fi
-else $as_nop
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf "%s\n" "yes" >&6; }
-fi
-
-
-
-if test "x$with_ogg" != "xno"; then
-
-if test  x${ogg_HOME} != "x"
-then
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ogg_HOME}/include
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ogg_HOME}/lib
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	cv_libthislib_h=yes
-	       for ac_header in ogg/ogg.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "ogg/ogg.h" "ac_cv_header_ogg_ogg_h" "$ac_includes_default"
-if test "x$ac_cv_header_ogg_ogg_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_OGG_OGG_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h = xno ;  then
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ogg_HOME}
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ogg_HOME}
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	   # dash rejects == in test and skips this branch, so a header that
-	   # lives directly under DIR is never tried. Also drop the cached
-	   # miss for ${ogg_HOME}/include; the check below must compile with -I${ogg_HOME}.
-	   for ac_header in ogg/ogg.h
-	   do
-	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
-	     as_fn_unset $as_ac_Header
-	   done
-	fi
-else
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-fi
-        ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-	# If we have multiple headers, any missing one will set this to no
-	cv_libthislib_h=yes
-               for ac_header in ogg/ogg.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "ogg/ogg.h" "ac_cv_header_ogg_ogg_h" "$ac_includes_default"
-if test "x$ac_cv_header_ogg_ogg_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_OGG_OGG_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h != xno ;  then
-	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing oggpack_write" >&5
-printf %s "checking for library containing oggpack_write... " >&6; }
-if test ${ac_cv_search_oggpack_write+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_func_search_save_LIBS=$LIBS
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.  */
-char oggpack_write ();
-int
-main (void)
-{
-return oggpack_write ();
-  ;
-  return 0;
-}
-_ACEOF
-for ac_lib in '' ogg
-do
-  if test -z "$ac_lib"; then
-    ac_res="none required"
-  else
-    ac_res=-l$ac_lib
-    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
-  fi
-  if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_search_oggpack_write=$ac_res
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext
-  if test ${ac_cv_search_oggpack_write+y}
-then :
-  break
-fi
-done
-if test ${ac_cv_search_oggpack_write+y}
-then :
-
-else $as_nop
-  ac_cv_search_oggpack_write=no
-fi
-rm conftest.$ac_ext
-LIBS=$ac_func_search_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_oggpack_write" >&5
-printf "%s\n" "$ac_cv_search_oggpack_write" >&6; }
-ac_res=$ac_cv_search_oggpack_write
-if test "$ac_res" != no
-then :
-  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
-  cv_libogg=yes
-	      if test -n HAVE_LIBOGG ; then
-
-printf "%s\n" "#define HAVE_LIBOGG 1" >>confdefs.h
-
-	      fi
-
-else $as_nop
-  cv_libogg=no
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ogg in (${ogg_HOME})" >&5
-printf %s "checking for lib ogg in (${ogg_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-fi
-
-        else
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ogg in (${ogg_HOME})" >&5
-printf %s "checking for lib ogg in (${ogg_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-	fi
-	ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-
-
-if test  x${ogg_HOME} != "x"
-then
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ogg_HOME}/include
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ogg_HOME}/lib
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	cv_libthislib_h=yes
-	       for ac_header in vorbis/codec.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "vorbis/codec.h" "ac_cv_header_vorbis_codec_h" "$ac_includes_default"
-if test "x$ac_cv_header_vorbis_codec_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_VORBIS_CODEC_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h = xno ;  then
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ogg_HOME}
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ogg_HOME}
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	   # dash rejects == in test and skips this branch, so a header that
-	   # lives directly under DIR is never tried. Also drop the cached
-	   # miss for ${ogg_HOME}/include; the check below must compile with -I${ogg_HOME}.
-	   for ac_header in vorbis/codec.h
-	   do
-	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
-	     as_fn_unset $as_ac_Header
-	   done
-	fi
-else
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-fi
-        ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-	# If we have multiple headers, any missing one will set this to no
-	cv_libthislib_h=yes
-               for ac_header in vorbis/codec.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "vorbis/codec.h" "ac_cv_header_vorbis_codec_h" "$ac_includes_default"
-if test "x$ac_cv_header_vorbis_codec_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_VORBIS_CODEC_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h != xno ;  then
-	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing vorbis_info_init" >&5
-printf %s "checking for library containing vorbis_info_init... " >&6; }
-if test ${ac_cv_search_vorbis_info_init+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_func_search_save_LIBS=$LIBS
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.  */
-char vorbis_info_init ();
-int
-main (void)
-{
-return vorbis_info_init ();
-  ;
-  return 0;
-}
-_ACEOF
-for ac_lib in '' vorbis
-do
-  if test -z "$ac_lib"; then
-    ac_res="none required"
-  else
-    ac_res=-l$ac_lib
-    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
-  fi
-  if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_search_vorbis_info_init=$ac_res
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext
-  if test ${ac_cv_search_vorbis_info_init+y}
-then :
-  break
-fi
-done
-if test ${ac_cv_search_vorbis_info_init+y}
-then :
-
-else $as_nop
-  ac_cv_search_vorbis_info_init=no
-fi
-rm conftest.$ac_ext
-LIBS=$ac_func_search_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_vorbis_info_init" >&5
-printf "%s\n" "$ac_cv_search_vorbis_info_init" >&6; }
-ac_res=$ac_cv_search_vorbis_info_init
-if test "$ac_res" != no
-then :
-  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
-  cv_libvorbis=yes
-	      if test -n HAVE_LIBVORBIS ; then
-
-printf "%s\n" "#define HAVE_LIBVORBIS 1" >>confdefs.h
-
-	      fi
-
-else $as_nop
-  cv_libvorbis=no
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbis in (${ogg_HOME})" >&5
-printf %s "checking for lib vorbis in (${ogg_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-fi
-
-        else
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbis in (${ogg_HOME})" >&5
-printf %s "checking for lib vorbis in (${ogg_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-	fi
-	ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-
-
-if test  x${ogg_HOME} != "x"
-then
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ogg_HOME}/include
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ogg_HOME}/lib
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	cv_libthislib_h=yes
-	       for ac_header in vorbis/vorbisfile.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "vorbis/vorbisfile.h" "ac_cv_header_vorbis_vorbisfile_h" "$ac_includes_default"
-if test "x$ac_cv_header_vorbis_vorbisfile_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_VORBIS_VORBISFILE_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h = xno ;  then
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in -I${ogg_HOME}
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in -L${ogg_HOME}
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-	   # dash rejects == in test and skips this branch, so a header that
-	   # lives directly under DIR is never tried. Also drop the cached
-	   # miss for ${ogg_HOME}/include; the check below must compile with -I${ogg_HOME}.
-	   for ac_header in vorbis/vorbisfile.h
-	   do
-	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
-	     as_fn_unset $as_ac_Header
-	   done
-	fi
-else
-
-	TMP_CPPFLAGS=$CPPFLAGS
- 	TMP_LDFLAGS=$LDFLAGS
- 	TMP_CFLAGS=$CFLAGS
- 	TMP_LIBS=$LIBS
-
-	for part in
-  	do
-		FOUND=
-		for itm in $CPPFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   CPPFLAGS="$CPPFLAGS $part"
-		fi
-	done
-
-  	for part in
-  	do
-		FOUND=
-		for itm in $LDFLAGS -a -z $FOUND
-    		do
-			if test $itm = $part
-      			then
-				FOUND=1
-      			fi
-    		done
-
-		if test -z $FOUND ; then
-	   	   LDFLAGS="$LDFLAGS $part"
-		fi
-	done
-
-
-fi
-        ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-	# If we have multiple headers, any missing one will set this to no
-	cv_libthislib_h=yes
-               for ac_header in vorbis/vorbisfile.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "vorbis/vorbisfile.h" "ac_cv_header_vorbis_vorbisfile_h" "$ac_includes_default"
-if test "x$ac_cv_header_vorbis_vorbisfile_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_VORBIS_VORBISFILE_H 1" >>confdefs.h
-
-else $as_nop
-  cv_libthislib_h=no
-fi
-
-done
-	if test x$cv_libthislib_h != xno ;  then
-	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing ov_open" >&5
-printf %s "checking for library containing ov_open... " >&6; }
-if test ${ac_cv_search_ov_open+y}
-then :
-  printf %s "(cached) " >&6
-else $as_nop
-  ac_func_search_save_LIBS=$LIBS
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.  */
-char ov_open ();
-int
-main (void)
-{
-return ov_open ();
-  ;
-  return 0;
-}
-_ACEOF
-for ac_lib in '' vorbisfile
-do
-  if test -z "$ac_lib"; then
-    ac_res="none required"
-  else
-    ac_res=-l$ac_lib
-    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
-  fi
-  if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_search_ov_open=$ac_res
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext
-  if test ${ac_cv_search_ov_open+y}
-then :
-  break
-fi
-done
-if test ${ac_cv_search_ov_open+y}
-then :
-
-else $as_nop
-  ac_cv_search_ov_open=no
-fi
-rm conftest.$ac_ext
-LIBS=$ac_func_search_save_LIBS
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_ov_open" >&5
-printf "%s\n" "$ac_cv_search_ov_open" >&6; }
-ac_res=$ac_cv_search_ov_open
-if test "$ac_res" != no
-then :
-  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
-  cv_libvorbisfile=yes
-	      if test -n HAVE_LIBVORBISFILE ; then
-
-printf "%s\n" "#define HAVE_LIBVORBISFILE 1" >>confdefs.h
-
-	      fi
-
-else $as_nop
-  cv_libvorbisfile=no
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbisfile in (${ogg_HOME})" >&5
-printf %s "checking for lib vorbisfile in (${ogg_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-fi
-
-        else
-
-
-	CFLAGS=$TMP_CFLAGS
-	LDFLAGS=$TMP_LDFLAGS
-	CPPFLAGS=$TMP_CPPFLAGS
- 	LIBS=$TMP_LIBS
-
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbisfile in (${ogg_HOME})" >&5
-printf %s "checking for lib vorbisfile in (${ogg_HOME})... " >&6; }
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
-printf "%s\n" "failed" >&6; }
-
-	fi
-	ac_ext=c
-ac_cpp='$CPP $CPPFLAGS'
-ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
-ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
-ac_compiler_gnu=$ac_cv_c_compiler_gnu
-
-
-fi
-
-
-
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if SDL is wanted" >&5
 printf %s "checking if SDL is wanted... " >&6; }
 
@@ -19273,8 +18473,62 @@ ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
+fi
 
-if test  x${openal_HOME} != "x"
+   # SDL3 is a player of its own, not a piece of the SDL graphics backend.
+   # X11 and Windows graphics use it too. The graphics section already
+   # looked when it was choosing a backend.
+   if test "x$cv_libSDL3" != "xyes"; then
+
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if SDL3 is wanted" >&5
+printf %s "checking if SDL3 is wanted... " >&6; }
+
+# Check whether --with-SDL3 was given.
+if test ${with_SDL3+y}
+then :
+  withval=$with_SDL3; if test x$withval != xno ; then
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+      if test x$withval != xyes ; then
+         SDL3_HOME="$withval"
+      fi
+    else
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+    fi
+else $as_nop
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+fi
+
+
+
+if test "x$with_SDL3" != "xno"; then
+
+if test "x$SDL3_HOME" = "x" ; then
+
+  if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists sdl3 ; then
+    pkg_prefix=`$PKG_CONFIG --variable=prefix sdl3`
+    if test -n "$pkg_prefix" && test "x$pkg_prefix" != "x/usr" ; then
+      SDL3_HOME=$pkg_prefix
+    fi
+  fi
+fi
+
+
+if test "x$SDL3_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/SDL3/SDL.h" ; then
+      SDL3_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/SDL3/SDL.h" ; then
+      SDL3_HOME=/usr/local
+    fi
+  fi
+fi
+
+
+if test  x${SDL3_HOME} != "x"
 then
 
 	TMP_CPPFLAGS=$CPPFLAGS
@@ -19282,7 +18536,7 @@ then
  	TMP_CFLAGS=$CFLAGS
  	TMP_LIBS=$LIBS
 
-	for part in -I${openal_HOME}/include
+	for part in -I${SDL3_HOME}/include
   	do
 		FOUND=
 		for itm in $CPPFLAGS -a -z $FOUND
@@ -19298,7 +18552,7 @@ then
 		fi
 	done
 
-  	for part in -L${openal_HOME}/lib
+  	for part in -L${SDL3_HOME}/lib
   	do
 		FOUND=
 		for itm in $LDFLAGS -a -z $FOUND
@@ -19316,12 +18570,12 @@ then
 
 
 	cv_libthislib_h=yes
-	       for ac_header in AL/alut.h
+	       for ac_header in SDL3/SDL.h
 do :
-  ac_fn_c_check_header_compile "$LINENO" "AL/alut.h" "ac_cv_header_AL_alut_h" "$ac_includes_default"
-if test "x$ac_cv_header_AL_alut_h" = xyes
+  ac_fn_c_check_header_compile "$LINENO" "SDL3/SDL.h" "ac_cv_header_SDL3_SDL_h" "$ac_includes_default"
+if test "x$ac_cv_header_SDL3_SDL_h" = xyes
 then :
-  printf "%s\n" "#define HAVE_AL_ALUT_H 1" >>confdefs.h
+  printf "%s\n" "#define HAVE_SDL3_SDL_H 1" >>confdefs.h
 
 else $as_nop
   cv_libthislib_h=no
@@ -19341,7 +18595,7 @@ done
  	TMP_CFLAGS=$CFLAGS
  	TMP_LIBS=$LIBS
 
-	for part in -I${openal_HOME}
+	for part in -I${SDL3_HOME}
   	do
 		FOUND=
 		for itm in $CPPFLAGS -a -z $FOUND
@@ -19357,7 +18611,7 @@ done
 		fi
 	done
 
-  	for part in -L${openal_HOME}
+  	for part in -L${SDL3_HOME}
   	do
 		FOUND=
 		for itm in $LDFLAGS -a -z $FOUND
@@ -19376,8 +18630,8 @@ done
 
 	   # dash rejects == in test and skips this branch, so a header that
 	   # lives directly under DIR is never tried. Also drop the cached
-	   # miss for ${openal_HOME}/include; the check below must compile with -I${openal_HOME}.
-	   for ac_header in AL/alut.h
+	   # miss for ${SDL3_HOME}/include; the check below must compile with -I${SDL3_HOME}.
+	   for ac_header in SDL3/SDL.h
 	   do
 	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
 	     as_fn_unset $as_ac_Header
@@ -19432,12 +18686,12 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 	# If we have multiple headers, any missing one will set this to no
 	cv_libthislib_h=yes
-               for ac_header in AL/alut.h
+               for ac_header in SDL3/SDL.h
 do :
-  ac_fn_c_check_header_compile "$LINENO" "AL/alut.h" "ac_cv_header_AL_alut_h" "$ac_includes_default"
-if test "x$ac_cv_header_AL_alut_h" = xyes
+  ac_fn_c_check_header_compile "$LINENO" "SDL3/SDL.h" "ac_cv_header_SDL3_SDL_h" "$ac_includes_default"
+if test "x$ac_cv_header_SDL3_SDL_h" = xyes
 then :
-  printf "%s\n" "#define HAVE_AL_ALUT_H 1" >>confdefs.h
+  printf "%s\n" "#define HAVE_SDL3_SDL_H 1" >>confdefs.h
 
 else $as_nop
   cv_libthislib_h=no
@@ -19445,9 +18699,9 @@ fi
 
 done
 	if test x$cv_libthislib_h != xno ;  then
-	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing alutGetMajorVersion" >&5
-printf %s "checking for library containing alutGetMajorVersion... " >&6; }
-if test ${ac_cv_search_alutGetMajorVersion+y}
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing SDL_CreateWindow" >&5
+printf %s "checking for library containing SDL_CreateWindow... " >&6; }
+if test ${ac_cv_search_SDL_CreateWindow+y}
 then :
   printf %s "(cached) " >&6
 else $as_nop
@@ -19458,16 +18712,16 @@ cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* Override any GCC internal prototype to avoid an error.
    Use char because int might match the return type of a GCC
    builtin and then its argument prototype would still apply.  */
-char alutGetMajorVersion ();
+char SDL_CreateWindow ();
 int
 main (void)
 {
-return alutGetMajorVersion ();
+return SDL_CreateWindow ();
   ;
   return 0;
 }
 _ACEOF
-for ac_lib in '' alut
+for ac_lib in '' SDL3
 do
   if test -z "$ac_lib"; then
     ac_res="none required"
@@ -19477,39 +18731,39 @@ do
   fi
   if ac_fn_c_try_link "$LINENO"
 then :
-  ac_cv_search_alutGetMajorVersion=$ac_res
+  ac_cv_search_SDL_CreateWindow=$ac_res
 fi
 rm -f core conftest.err conftest.$ac_objext conftest.beam \
     conftest$ac_exeext
-  if test ${ac_cv_search_alutGetMajorVersion+y}
+  if test ${ac_cv_search_SDL_CreateWindow+y}
 then :
   break
 fi
 done
-if test ${ac_cv_search_alutGetMajorVersion+y}
+if test ${ac_cv_search_SDL_CreateWindow+y}
 then :
 
 else $as_nop
-  ac_cv_search_alutGetMajorVersion=no
+  ac_cv_search_SDL_CreateWindow=no
 fi
 rm conftest.$ac_ext
 LIBS=$ac_func_search_save_LIBS
 fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_alutGetMajorVersion" >&5
-printf "%s\n" "$ac_cv_search_alutGetMajorVersion" >&6; }
-ac_res=$ac_cv_search_alutGetMajorVersion
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_SDL_CreateWindow" >&5
+printf "%s\n" "$ac_cv_search_SDL_CreateWindow" >&6; }
+ac_res=$ac_cv_search_SDL_CreateWindow
 if test "$ac_res" != no
 then :
   test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
-  cv_libalut=yes
-	      if test -n HAVE_LIBALUT ; then
+  cv_libSDL3=yes
+	      if test -n HAVE_LIBSDL3 ; then
 
-printf "%s\n" "#define HAVE_LIBALUT 1" >>confdefs.h
+printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
 
 	      fi
 
 else $as_nop
-  cv_libalut=no
+  cv_libSDL3=no
 
 
 	CFLAGS=$TMP_CFLAGS
@@ -19517,8 +18771,8 @@ else $as_nop
 	CPPFLAGS=$TMP_CPPFLAGS
  	LIBS=$TMP_LIBS
 
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib alut in (${openal_HOME})" >&5
-printf %s "checking for lib alut in (${openal_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib SDL3 in (${SDL3_HOME})" >&5
+printf %s "checking for lib SDL3 in (${SDL3_HOME})... " >&6; }
 	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
 printf "%s\n" "failed" >&6; }
 
@@ -19532,8 +18786,1015 @@ fi
 	CPPFLAGS=$TMP_CPPFLAGS
  	LIBS=$TMP_LIBS
 
-	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib alut in (${openal_HOME})" >&5
-printf %s "checking for lib alut in (${openal_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib SDL3 in (${SDL3_HOME})" >&5
+printf %s "checking for lib SDL3 in (${SDL3_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+	fi
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+
+  # Windows builds link with --static.  A static SDL3 needs the libraries
+  # that pkg-config lists, and makes programs that run without SDL3.dll.
+  if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" \
+       -a "x$graphics_libs" != "xshared" -a -n "$PKG_CONFIG" ; then
+    if $PKG_CONFIG --exists sdl3 ; then
+      sdl_save_CPPFLAGS=$CPPFLAGS
+      sdl_save_LIBS=$LIBS
+      CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --static --cflags sdl3`"
+      # -mwindows would take the console from iconx
+      sdl_static_libs=`$PKG_CONFIG --static --libs sdl3 | sed 's/-mwindows//g'`
+      LIBS="$sdl_static_libs $LIBS"
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for a static SDL3" >&5
+printf %s "checking for a static SDL3... " >&6; }
+      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <SDL3/SDL.h>
+int
+main (void)
+{
+SDL_CreateWindow("", 1, 1, 0);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  cv_libSDL3=yes
+         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+         CPPFLAGS=$sdl_save_CPPFLAGS
+         LIBS=$sdl_save_LIBS
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    fi
+  fi
+  # --static skips SDL3's DLL import library unless it is named outright
+  if test "x$cv_libSDL3" != "xyes" -a "ms$unicon_os" = "mswindows" ; then
+    if test "x$SDL3_HOME" != "x" ; then
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${SDL3_HOME}/include
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${SDL3_HOME}/lib
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+    else
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+    fi
+    LIBS="-l:libSDL3.dll.a $LIBS"
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for SDL3 through its import library" >&5
+printf %s "checking for SDL3 through its import library... " >&6; }
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <SDL3/SDL.h>
+int
+main (void)
+{
+SDL_CreateWindow("", 1, 1, 0);
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  cv_libSDL3=yes
+       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+
+printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+  fi
+fi
+
+   fi
+   # The decoders are of use only to a player.
+   if test "x$cv_libopenal" = "xyes" -o "x$cv_libSDL3" = "xyes"; then
+
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if ogg is wanted" >&5
+printf %s "checking if ogg is wanted... " >&6; }
+
+# Check whether --with-ogg was given.
+if test ${with_ogg+y}
+then :
+  withval=$with_ogg; if test x$withval != xno ; then
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+      if test x$withval != xyes ; then
+         ogg_HOME="$withval"
+      fi
+    else
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+    fi
+else $as_nop
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+fi
+
+
+
+if test "x$with_ogg" != "xno"; then
+
+if test  x${ogg_HOME} != "x"
+then
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${ogg_HOME}/include
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${ogg_HOME}/lib
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	cv_libthislib_h=yes
+	       for ac_header in ogg/ogg.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "ogg/ogg.h" "ac_cv_header_ogg_ogg_h" "$ac_includes_default"
+if test "x$ac_cv_header_ogg_ogg_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_OGG_OGG_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h = xno ;  then
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${ogg_HOME}
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${ogg_HOME}
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	   # dash rejects == in test and skips this branch, so a header that
+	   # lives directly under DIR is never tried. Also drop the cached
+	   # miss for ${ogg_HOME}/include; the check below must compile with -I${ogg_HOME}.
+	   for ac_header in ogg/ogg.h
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	fi
+else
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+fi
+        ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	# If we have multiple headers, any missing one will set this to no
+	cv_libthislib_h=yes
+               for ac_header in ogg/ogg.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "ogg/ogg.h" "ac_cv_header_ogg_ogg_h" "$ac_includes_default"
+if test "x$ac_cv_header_ogg_ogg_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_OGG_OGG_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h != xno ;  then
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing oggpack_write" >&5
+printf %s "checking for library containing oggpack_write... " >&6; }
+if test ${ac_cv_search_oggpack_write+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char oggpack_write ();
+int
+main (void)
+{
+return oggpack_write ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' ogg
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_oggpack_write=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_oggpack_write+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_oggpack_write+y}
+then :
+
+else $as_nop
+  ac_cv_search_oggpack_write=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_oggpack_write" >&5
+printf "%s\n" "$ac_cv_search_oggpack_write" >&6; }
+ac_res=$ac_cv_search_oggpack_write
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+  cv_libogg=yes
+	      if test -n HAVE_LIBOGG ; then
+
+printf "%s\n" "#define HAVE_LIBOGG 1" >>confdefs.h
+
+	      fi
+
+else $as_nop
+  cv_libogg=no
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ogg in (${ogg_HOME})" >&5
+printf %s "checking for lib ogg in (${ogg_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+fi
+
+        else
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib ogg in (${ogg_HOME})" >&5
+printf %s "checking for lib ogg in (${ogg_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+	fi
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+
+
+if test  x${ogg_HOME} != "x"
+then
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${ogg_HOME}/include
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${ogg_HOME}/lib
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	cv_libthislib_h=yes
+	       for ac_header in vorbis/codec.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "vorbis/codec.h" "ac_cv_header_vorbis_codec_h" "$ac_includes_default"
+if test "x$ac_cv_header_vorbis_codec_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_VORBIS_CODEC_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h = xno ;  then
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${ogg_HOME}
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${ogg_HOME}
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	   # dash rejects == in test and skips this branch, so a header that
+	   # lives directly under DIR is never tried. Also drop the cached
+	   # miss for ${ogg_HOME}/include; the check below must compile with -I${ogg_HOME}.
+	   for ac_header in vorbis/codec.h
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	fi
+else
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+fi
+        ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	# If we have multiple headers, any missing one will set this to no
+	cv_libthislib_h=yes
+               for ac_header in vorbis/codec.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "vorbis/codec.h" "ac_cv_header_vorbis_codec_h" "$ac_includes_default"
+if test "x$ac_cv_header_vorbis_codec_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_VORBIS_CODEC_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h != xno ;  then
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing vorbis_info_init" >&5
+printf %s "checking for library containing vorbis_info_init... " >&6; }
+if test ${ac_cv_search_vorbis_info_init+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char vorbis_info_init ();
+int
+main (void)
+{
+return vorbis_info_init ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' vorbis
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_vorbis_info_init=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_vorbis_info_init+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_vorbis_info_init+y}
+then :
+
+else $as_nop
+  ac_cv_search_vorbis_info_init=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_vorbis_info_init" >&5
+printf "%s\n" "$ac_cv_search_vorbis_info_init" >&6; }
+ac_res=$ac_cv_search_vorbis_info_init
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+  cv_libvorbis=yes
+	      if test -n HAVE_LIBVORBIS ; then
+
+printf "%s\n" "#define HAVE_LIBVORBIS 1" >>confdefs.h
+
+	      fi
+
+else $as_nop
+  cv_libvorbis=no
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbis in (${ogg_HOME})" >&5
+printf %s "checking for lib vorbis in (${ogg_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+fi
+
+        else
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbis in (${ogg_HOME})" >&5
+printf %s "checking for lib vorbis in (${ogg_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+	fi
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+
+
+if test  x${ogg_HOME} != "x"
+then
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${ogg_HOME}/include
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${ogg_HOME}/lib
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	cv_libthislib_h=yes
+	       for ac_header in vorbis/vorbisfile.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "vorbis/vorbisfile.h" "ac_cv_header_vorbis_vorbisfile_h" "$ac_includes_default"
+if test "x$ac_cv_header_vorbis_vorbisfile_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_VORBIS_VORBISFILE_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h = xno ;  then
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${ogg_HOME}
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${ogg_HOME}
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	   # dash rejects == in test and skips this branch, so a header that
+	   # lives directly under DIR is never tried. Also drop the cached
+	   # miss for ${ogg_HOME}/include; the check below must compile with -I${ogg_HOME}.
+	   for ac_header in vorbis/vorbisfile.h
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	fi
+else
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+fi
+        ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	# If we have multiple headers, any missing one will set this to no
+	cv_libthislib_h=yes
+               for ac_header in vorbis/vorbisfile.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "vorbis/vorbisfile.h" "ac_cv_header_vorbis_vorbisfile_h" "$ac_includes_default"
+if test "x$ac_cv_header_vorbis_vorbisfile_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_VORBIS_VORBISFILE_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h != xno ;  then
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing ov_open" >&5
+printf %s "checking for library containing ov_open... " >&6; }
+if test ${ac_cv_search_ov_open+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char ov_open ();
+int
+main (void)
+{
+return ov_open ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' vorbisfile
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib  $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_ov_open=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_ov_open+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_ov_open+y}
+then :
+
+else $as_nop
+  ac_cv_search_ov_open=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_ov_open" >&5
+printf "%s\n" "$ac_cv_search_ov_open" >&6; }
+ac_res=$ac_cv_search_ov_open
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+  cv_libvorbisfile=yes
+	      if test -n HAVE_LIBVORBISFILE ; then
+
+printf "%s\n" "#define HAVE_LIBVORBISFILE 1" >>confdefs.h
+
+	      fi
+
+else $as_nop
+  cv_libvorbisfile=no
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbisfile in (${ogg_HOME})" >&5
+printf %s "checking for lib vorbisfile in (${ogg_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+fi
+
+        else
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib vorbisfile in (${ogg_HOME})" >&5
+printf %s "checking for lib vorbisfile in (${ogg_HOME})... " >&6; }
 	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
 printf "%s\n" "failed" >&6; }
 
@@ -19547,52 +19808,333 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 fi
 
-   # SDL3 is a player of its own, not a piece of the SDL graphics backend.
-   # X11 and Windows graphics use it too. The graphics section already
-   # looked when it was choosing a backend.
-   if test "x$cv_libSDL3" != "xyes" && test "x$with_SDL3" != "xno"; then
-      sdl3_audio_ok=no
-      ac_save_CPPFLAGS=$CPPFLAGS
-      ac_save_LIBS=$LIBS
-      if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists sdl3; then
-         CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --cflags sdl3`"
-         LIBS="`$PKG_CONFIG --libs sdl3` $LIBS"
-      elif test "x$unicon_os" = "xmacos" && test -f /opt/homebrew/include/SDL3/SDL.h; then
-         CPPFLAGS="$CPPFLAGS -I/opt/homebrew/include"
-         LIBS="-L/opt/homebrew/lib -lSDL3 $LIBS"
-      elif test -f /usr/local/include/SDL3/SDL.h; then
-         CPPFLAGS="$CPPFLAGS -I/usr/local/include"
-         LIBS="-L/usr/local/lib -lSDL3 $LIBS"
-      else
-         LIBS="-lSDL3 $LIBS"
-      fi
-      cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-#include <SDL3/SDL.h>
-int main(void) { return SDL_Init(0); }
-_ACEOF
-      if ac_fn_c_try_link "$LINENO"; then
-         sdl3_audio_ok=yes
-      elif test "ms$unicon_os" = "mswindows"; then
-         LIBS="-l:libSDL3.dll.a $ac_save_LIBS"
-         if ac_fn_c_try_link "$LINENO"; then
-            sdl3_audio_ok=yes
-         fi
-      fi
-      rm -f core conftest.err conftest.$ac_objext conftest.beam \
-         conftest$ac_exeext conftest.$ac_ext
-      if test "x$sdl3_audio_ok" = "xyes"; then
-         cv_libSDL3=yes
-         printf "%s\n" "#define HAVE_LIBSDL3 1" >>confdefs.h
-         if test "x$unicon_os" = "xmacos"; then
-            LIBS="$LIBS -framework AudioToolbox -framework CoreFoundation"
-         fi
-      else
-         CPPFLAGS=$ac_save_CPPFLAGS
-         LIBS=$ac_save_LIBS
-      fi
-   fi
 
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking if opus is wanted" >&5
+printf %s "checking if opus is wanted... " >&6; }
+
+# Check whether --with-opus was given.
+if test ${with_opus+y}
+then :
+  withval=$with_opus; if test x$withval != xno ; then
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+      if test x$withval != xyes ; then
+         opus_HOME="$withval"
+      fi
+    else
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+    fi
+else $as_nop
+   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+fi
+
+
+
+if test "x$with_opus" != "xno"; then
+
+if test "x$opus_HOME" = "x" ; then
+
+  if test -n "$PKG_CONFIG" && $PKG_CONFIG --exists opus ; then
+    pkg_prefix=`$PKG_CONFIG --variable=prefix opus`
+    if test -n "$pkg_prefix" && test "x$pkg_prefix" != "x/usr" ; then
+      opus_HOME=$pkg_prefix
+    fi
+  fi
+fi
+
+
+if test "x$opus_HOME" = "x" ; then
+  if test "x$unicon_os" = "xmacos" ; then
+    if test -f "/opt/homebrew/include/opus/opus.h" ; then
+      opus_HOME=/opt/homebrew
+    elif test -f "/usr/local/include/opus/opus.h" ; then
+      opus_HOME=/usr/local
+    fi
+  fi
+fi
+
+
+if test  x${opus_HOME} != "x"
+then
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${opus_HOME}/include
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${opus_HOME}/lib
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	cv_libthislib_h=yes
+	       for ac_header in opus/opus_multistream.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "opus/opus_multistream.h" "ac_cv_header_opus_opus_multistream_h" "$ac_includes_default"
+if test "x$ac_cv_header_opus_opus_multistream_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_OPUS_OPUS_MULTISTREAM_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h = xno ;  then
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in -I${opus_HOME}
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in -L${opus_HOME}
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+	   # dash rejects == in test and skips this branch, so a header that
+	   # lives directly under DIR is never tried. Also drop the cached
+	   # miss for ${opus_HOME}/include; the check below must compile with -I${opus_HOME}.
+	   for ac_header in opus/opus_multistream.h
+	   do
+	     as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+	     as_fn_unset $as_ac_Header
+	   done
+	fi
+else
+
+	TMP_CPPFLAGS=$CPPFLAGS
+ 	TMP_LDFLAGS=$LDFLAGS
+ 	TMP_CFLAGS=$CFLAGS
+ 	TMP_LIBS=$LIBS
+
+	for part in
+  	do
+		FOUND=
+		for itm in $CPPFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   CPPFLAGS="$CPPFLAGS $part"
+		fi
+	done
+
+  	for part in
+  	do
+		FOUND=
+		for itm in $LDFLAGS -a -z $FOUND
+    		do
+			if test $itm = $part
+      			then
+				FOUND=1
+      			fi
+    		done
+
+		if test -z $FOUND ; then
+	   	   LDFLAGS="$LDFLAGS $part"
+		fi
+	done
+
+
+fi
+        ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+	# If we have multiple headers, any missing one will set this to no
+	cv_libthislib_h=yes
+               for ac_header in opus/opus_multistream.h
+do :
+  ac_fn_c_check_header_compile "$LINENO" "opus/opus_multistream.h" "ac_cv_header_opus_opus_multistream_h" "$ac_includes_default"
+if test "x$ac_cv_header_opus_opus_multistream_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_OPUS_OPUS_MULTISTREAM_H 1" >>confdefs.h
+
+else $as_nop
+  cv_libthislib_h=no
+fi
+
+done
+	if test x$cv_libthislib_h != xno ;  then
+	  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for library containing opus_multistream_decode_float" >&5
+printf %s "checking for library containing opus_multistream_decode_float... " >&6; }
+if test ${ac_cv_search_opus_multistream_decode_float+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+  ac_func_search_save_LIBS=$LIBS
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.  */
+char opus_multistream_decode_float ();
+int
+main (void)
+{
+return opus_multistream_decode_float ();
+  ;
+  return 0;
+}
+_ACEOF
+for ac_lib in '' opus
+do
+  if test -z "$ac_lib"; then
+    ac_res="none required"
+  else
+    ac_res=-l$ac_lib
+    LIBS="-l$ac_lib -lm $ac_func_search_save_LIBS"
+  fi
+  if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_search_opus_multistream_decode_float=$ac_res
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext
+  if test ${ac_cv_search_opus_multistream_decode_float+y}
+then :
+  break
+fi
+done
+if test ${ac_cv_search_opus_multistream_decode_float+y}
+then :
+
+else $as_nop
+  ac_cv_search_opus_multistream_decode_float=no
+fi
+rm conftest.$ac_ext
+LIBS=$ac_func_search_save_LIBS
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_search_opus_multistream_decode_float" >&5
+printf "%s\n" "$ac_cv_search_opus_multistream_decode_float" >&6; }
+ac_res=$ac_cv_search_opus_multistream_decode_float
+if test "$ac_res" != no
+then :
+  test "$ac_res" = "none required" || LIBS="$ac_res $LIBS"
+  cv_libopus=yes
+	      if test -n HAVE_LIBOPUS ; then
+
+printf "%s\n" "#define HAVE_LIBOPUS 1" >>confdefs.h
+
+	      fi
+
+else $as_nop
+  cv_libopus=no
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib opus in (${opus_HOME})" >&5
+printf %s "checking for lib opus in (${opus_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+fi
+
+        else
+
+
+	CFLAGS=$TMP_CFLAGS
+	LDFLAGS=$TMP_LDFLAGS
+	CPPFLAGS=$TMP_CPPFLAGS
+ 	LIBS=$TMP_LIBS
+
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for lib opus in (${opus_HOME})" >&5
+printf %s "checking for lib opus in (${opus_HOME})... " >&6; }
+	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: failed" >&5
+printf "%s\n" "failed" >&6; }
+
+	fi
+	ac_ext=c
+ac_cpp='$CPP $CPPFLAGS'
+ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
+ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
+ac_compiler_gnu=$ac_cv_c_compiler_gnu
+
+
+fi
+
+   fi
+   if test "x$cv_libSDL3" = "xyes" -a "x$unicon_os" = "xmacos" \
+        -a "x$sdlgraphics" != "xyes"; then
+      LIBS="$LIBS -framework AudioToolbox -framework CoreFoundation"
+   fi
    # The audio mixer uses the OSS API, which only Linux provides as
    # linux/soundcard.h; elsewhere the mixer is a stub.
    ac_fn_c_check_header_compile "$LINENO" "linux/soundcard.h" "ac_cv_header_linux_soundcard_h" "$ac_includes_default"
@@ -24898,68 +25440,28 @@ else
   fi
 fi
 
-# want audio
+# want audio. --enable-audio needs a player, SDL3 or OpenAL.
 if test "x$audio" = "xyes" || test "x$audio" = "xon" ; then
-  atmp="Audio              :"
-  onAudio=0
   if test "x$cv_libopenal" = "xyes" ; then
-    atmp="$atmp +OpenAL "
-    onAudio="1"
+    atmp=" + Audio              : +OpenAL "
   else
-     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
-        as_fn_error $? "\"audio requires libsdl3-dev or libopenal-dev\"" "$LINENO" 5
-     fi
-    atmp="$atmp -OpenAL "
-  fi
-
-  if test "x$cv_libalut"     = "xyes" ; then
-    atmp="$atmp +alut "
-    if test "$onAudio" = 1 ; then onAudio=2 ; fi
-  else
-     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
-        as_fn_error $? "\"audio requires libsdl3-dev or libalut-dev\"" "$LINENO" 5
-     fi
-     atmp="$atmp -alut "
-  fi
-
-
-  atmp="$atmp("
-  if test "x$cv_libogg"       = "xyes" ; then
-    atmp="$atmp +ogg "
-    if test "$onAudio" = 2 ; then onAudio=3 ; fi
-  else
-    atmp="$atmp -ogg "
-  fi
-
-  if test "x$cv_libvorbis"    = "xyes" ; then
-    atmp="$atmp +vorbis "
-    if test "$onAudio" = 3 ; then onAudio=4 ; fi
-  else
-    atmp="$atmp -vorbis "
-  fi
-
-  # if ogg was present but vorbis was missing, reset
-  if test "$onAudio" = 3 ; then onAudio=2 ; fi
-
-  # SMPEG is the old MP3 decoder. It is not the SDL3 player.
-  atmp="$atmp | "
-  if test "x$cv_libsmpeg"   = "xyes" ; then
-    atmp="$atmp +SMPEG "
-    if test "$onAudio" = 2 ; then onAudio=4 ; fi
-  else
-    atmp="$atmp -SMPEG "
-  fi
-
-  atmp="$atmp)"
-
-  if test "$onAudio" = 4 ; then
-    atmp=" + $atmp"
-  else
-    atmp=" - $atmp"
     if test "x$audio" = "xyes" && test "x$cv_libSDL3" != "xyes" ; then
-       as_fn_error $? "\"audio requires libsdl3-dev; otherwise libsmpeg or libogg and libvorbis-dev\"" "$LINENO" 5
+       as_fn_error $? "\"audio requires libsdl3-dev or libopenal-dev\"" "$LINENO" 5
     fi
+    atmp=" - Audio              : -OpenAL "
   fi
+
+  # what it can play besides WAV files
+  atmp="$atmp("
+  if test "x$cv_libogg" = "xyes" ; then
+    atmp="$atmp +ogg " ; else atmp="$atmp -ogg " ; fi
+  if test "x$cv_libvorbis" = "xyes" ; then
+    atmp="$atmp +vorbis " ; else atmp="$atmp -vorbis " ; fi
+  if test "x$cv_libopus" = "xyes" ; then
+    atmp="$atmp +opus " ; else atmp="$atmp -opus " ; fi
+  # SMPEG is the old MP3 decoder. It is not the SDL3 player.
+  if test "x$cv_libsmpeg" = "xyes" ; then
+    atmp="$atmp |  +SMPEG )" ; else atmp="$atmp |  -SMPEG )" ; fi
 
 else
 #disabled Audio

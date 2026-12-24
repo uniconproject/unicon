@@ -89,6 +89,9 @@ strint: TEST_ENV := BLKSIZE=200000
 audionodev: TEST_ENV := SDL_AUDIO_DRIVER=none ALSOFT_DRIVERS=none
 # A device that plays nothing, so that sounds start wherever there is audio.
 audiostart audioplay: TEST_ENV := SDL_AUDIO_DRIVER=dummy ALSOFT_CONF=$(srcdir)/alsoft.conf
+# Some systems build OpenAL to print its warnings, such as that these settings
+# leave it without a capture device.  Print its errors only.
+audionodev audiostart audioplay: TEST_ENV += ALSOFT_LOGLEVEL=1
 
 
 Icont Test-icont:

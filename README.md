@@ -148,6 +148,31 @@ default on macOS when both are installed, and elsewhere when X11 is missing
 `./configure --enable-sdl-graphics`. Packages, the macOS disk image,
 and the Windows DLL are in [SDL graphics](doc/sdl-graphics.md).
 
+### Sound
+
+`PlayAudio()` needs SDL3 or OpenAL. Either plays WAV files; libopus adds
+Opus files, and libogg with libvorbis adds Ogg Vorbis files. Unicon's own
+packages and Windows installer play Opus files, except the packages without
+graphics, which have no sound. To build Unicon with sound, install:
+
+| System | Packages |
+|---|---|
+| Debian, Ubuntu | `libopenal-dev libopus-dev libogg-dev libvorbis-dev` |
+| Fedora | `openal-soft-devel opus-devel libogg-devel libvorbis-devel` |
+| RHEL, Rocky, Oracle Linux | the same as Fedora; some are in the CodeReady Builder repository, as in `dnf --enablerepo=crb install ...` |
+| openSUSE | `openal-soft-devel libopus-devel libogg-devel libvorbis-devel` |
+| Arch | `openal opus libogg libvorbis` |
+| Alpine | `openal-soft-dev opus-dev libogg-dev libvorbis-dev` |
+| macOS (Homebrew) | `sdl3 opus` |
+| FreeBSD | `sdl3 opus`, or `openal-soft` in place of `sdl3` |
+| OpenBSD | `sdl3 opus` |
+| NetBSD (pkgsrc) | `openal-soft libopus` |
+| Haiku | `devel:libopenal devel:libopus` |
+| Android (Termux) | `openal-soft libopus` |
+| Windows (MSYS2) | `pkgconf sdl3 opus`, each after `mingw-w64-ucrt-x86_64-` |
+
+`unicon -features` then shows `Audio` and `Opus audio`.
+
 ### Linux
 Use the package manager in your Linux distribution to get the build utilities and C compiler.
 For example, on a Debian system
@@ -160,13 +185,13 @@ Most of these libraries are listed below for common Linux distributions.
 Debian/Ubuntu:
 ```
 apt install libgl1-mesa-dev libssl-dev libssh-dev libx11-dev libjpeg-dev libpng-dev
-            libxft-dev libxpm-dev libopenal-dev libalut-dev libogg-dev libvorbis-dev unixodbc-dev
+            libxft-dev libxpm-dev libopenal-dev libogg-dev libvorbis-dev libopus-dev unixodbc-dev
 	    libfreetype6-dev libharfbuzz-dev
 ```
 Fedora/Centos (Depending on your Centos version, you may need to replace dnf with yum):
 ```
 dnf install libjpeg-turbo-devel libpng-devel libX11-devel mesa-libGL-devel
-            freetype-devel harfbuzz-devel openal-soft-devel freealut-devel libogg-devel libvorbis-devel
+            freetype-devel harfbuzz-devel openal-soft-devel libogg-devel libvorbis-devel opus-devel
 	    openssl-devel libssh-devel unixODBC-devel libXft-devel libXpm-devel
 ```
 
@@ -207,10 +232,11 @@ explicitly set the compiler as follows:
 For the graphics facilities of Unicon, install SDL3, FreeType, JPEG, and PNG, for example
 with Homebrew:
 ```
-brew install pkg-config sdl3 freetype jpeg-turbo libpng
+brew install pkg-config sdl3 freetype jpeg-turbo libpng opus
 ```
 configure then builds the native SDL graphics backend, 2D and 3D (through
-Apple's OpenGL framework); no X server is needed.
+Apple's OpenGL framework); no X server is needed. SDL3 also plays
+[sounds](#sound), and Opus gives the Opus files among them.
 Other ways to install SDL3, FreeType, JPEG, and PNG are in
 [SDL graphics](doc/sdl-graphics.md).
 Without SDL3, configure falls back to X11, which needs the XQuartz package from
@@ -223,6 +249,7 @@ Install build dependencies. Make sure to use GNU `gmake` when building.
 ```
 pkg install -y -f autoconf gmake lang/gcc git libssh
 ```
+See [Sound](#sound) for what `PlayAudio()` needs.
 
 Configure, make, and optionally install unicon:
 ```
@@ -261,7 +288,7 @@ pacman -S --needed base-devel mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86
 - Install the optional libraries for a full build (Unicon will build without them but some features
 will be absent).
 ```
-pacman -S mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-libssh mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libjpeg-turbo 
+pacman -S mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-libssh mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-opus
 ```
 
 - Clone the Unicon repository:

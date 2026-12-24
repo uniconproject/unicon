@@ -207,12 +207,7 @@ int unixexcept(int type, void *obj, Tpdisc_t* tpdisc)
       }
 
     case TP_EHOST:
-      if (WSAGetLastError() == TRY_AGAIN) {
-        return TP_TRYAGAIN;
-      }
-      else {
-        return TP_RETURNERROR;
-      }
+      return TP_RETURNERROR;
 
     case TP_EMEM:
       return TP_RETURNERROR;
@@ -264,12 +259,7 @@ int unixexcept(int type, void *obj, Tpdisc_t* tpdisc)
       }
 
     case TP_EHOST:
-      if (h_errno == TRY_AGAIN) {
-        return TP_TRYAGAIN;
-      }
-      else {
-        return TP_RETURNERROR;
-      }
+      return TP_RETURNERROR;
 
     case TP_EMEM:
       return TP_RETURNERROR;

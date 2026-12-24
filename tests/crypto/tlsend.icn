@@ -1,0 +1,74 @@
+#
+# The end of a TLS connection that the peer closes is an end of file, not
+# an error: &errornumber fails after the read that meets it.  A connection
+# that is cut off without the end that TLS has is an SSL error, 1300.
+#
+
+link tlsutil
+
+global cut              # set when relay() is to cut the connection
+
+procedure main()
+   local port, dir, t, t2, f, how, middle
+
+   if not (&features == "secure sockets layer encryption") then
+      stop("needs SSL")
+   if not (&features == "concurrent threads") then
+      stop("needs concurrent threads")
+
+   dir := test_srcdir() || "data/unicon-"
+   every how := "read" | "reads" | "ready" | "!" do {
+      port := tls_port()
+      t := thread serve([port, "nae", "cert=" || dir || "server.crt",
+                         "key=" || dir || "server.key"])
+      f := tls_open([port, "ne", 5000, "ca=" || dir || "ca.crt"], ["refused"]) |
+         stop("client open: ", &errortext)
+      write(how, ": ", read(f), ", then ",
+            case how of {
+               "read": read(f)
+               "reads": reads(f, 10)
+               "ready": ready(f, 10)
+               "!": !f
+               } | ("the end, error " || (&errornumber | "none")))
+      close(f)
+      wait(t)
+      }
+
+   port := tls_port()
+   middle := tls_port()
+   t := thread serve([port, "nae", "cert=" || dir || "server.crt",
+                      "key=" || dir || "server.key"], 1)
+   t2 := thread relay(middle, port)
+   f := tls_open([middle, "ne", 5000, "ca=" || dir || "ca.crt"], ["refused"]) |
+      stop("client open: ", &errortext)
+   write("cut: ", read(f))
+   cut := 1
+   write("   then ", read(f) | ("error " || (&errornumber | "none")))
+   close(f)
+   wait(t2)
+   wait(t)
+end
+
+# serve one line and close, or wait for the client to close first
+procedure serve(opt, waits)
+   local f
+   f := tls_open(opt, ["in use"]) | stop("server open: ", &errortext)
+   write(f, "a line")
+   if \waits then read(f)
+   close(f)
+end
+
+# take one connection at address here and pass its bytes to and from there,
+# until cut is set
+procedure relay(here, there)
+   local a, b, f, s
+   a := open(here, "nl4") | stop("relay: ", &errortext)
+   *select(a, 10000) > 0 | stop("relay: no client")
+   b := tls_open([there, "n4"], ["refused"]) | stop("relay: ", &errortext)
+   while /cut do
+      every f := !select([a, b], 20) do {
+         s := ready(f) | { cut := 1; break }
+         writes(if f === a then b else a, s)
+         }
+   every close(a | b)
+end

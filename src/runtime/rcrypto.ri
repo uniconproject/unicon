@@ -79,7 +79,9 @@ int set_ssl_connection_errortext(SSL *ssl, int err)
    CURTSTATE();
 
    err = SSL_get_error(ssl, err);
-   k_errornumber = err;
+   if (err == SSL_ERROR_ZERO_RETURN)
+      return err;                       /* EOF, which is no error */
+   k_errornumber = 1300;
    switch (err) {
    case SSL_ERROR_WANT_WRITE  : snprintf(buf2, 32, "SSL_ERROR_WANT_WRITE"); break;
    case SSL_ERROR_WANT_READ   : snprintf(buf2, 32 ,"SSL_ERROR_WANT_READ"); break;
@@ -99,7 +101,6 @@ int set_ssl_connection_errortext(SSL *ssl, int err)
      }
 
      break;
-   case SSL_ERROR_ZERO_RETURN : return err; /* EOF */
    case SSL_ERROR_SSL         : snprintf(buf2, 32 ,"SSL_ERROR_SSL"); break;
    default                    : snprintf(buf2, 32 ,"SSL_ERROR_OTHER"); break;
    }

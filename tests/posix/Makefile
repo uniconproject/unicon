@@ -19,11 +19,11 @@ endif
 ifeq ($(findstring secure shell,$(UCFEAT)),)
 SKIP += ssh
 endif
-# msghttp, msgpost, msgchunk, msgpop and msgsmtp need the "messaging"
-# feature (open() mode "m"), and msgpop and msgsmtp run their servers in
-# a thread.
+# msghttp, msgpost, msgchunk, msgnohost, msgpop and msgsmtp need the
+# "messaging" feature (open() mode "m"), and msgpop and msgsmtp run their
+# servers in a thread.
 ifeq ($(findstring messaging,$(UCFEAT)),)
-SKIP += msghttp msgpost msgchunk msgpop msgsmtp
+SKIP += msghttp msgpost msgchunk msgnohost msgpop msgsmtp
 else
 ifeq ($(findstring concurrent threads,$(UCFEAT)),)
 SKIP += msgpop msgsmtp
@@ -69,7 +69,7 @@ IGNORE=
 #
 WINSKIP=pty_uni ptyend ttyraw execprof tcp wait fork fdup filepair kill pipe-select select udp uxsocket rusage pktinfo sockline sockreads iconxbeside trapsig trapedge selectsig sockreuse crypt sysshell
 
-BSDSKIP=pty_uni uxsocket
+BSDSKIP=pty_uni
 
 # There is no crypt() on Android, where uname -s says Linux.
 ifneq ($(filter Android,$(shell uname -o 2>/dev/null))$(ANDROID_ROOT),)

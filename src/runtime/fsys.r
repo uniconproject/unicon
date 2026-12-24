@@ -1900,9 +1900,14 @@ Deliberate Syntax Error
                         set_errortext_errno(1205, Mconnerrno);
                         fail;
                         }
-                     case TP_EHOST:
-                        set_errortext(1206);
+                     case TP_EHOST: {
+                        char gai[256];
+                        /* &errortext has the resolver's message */
+                        snprintf(gai, sizeof(gai), "%.*s",
+                                 (int)StrLen(k_errortext), StrLoc(k_errortext));
+                        set_errortext_detail(1206, gai);
                         fail;
+                        }
                      case TP_EREAD:
                         set_errortext(1216);
                         fail;
@@ -3799,9 +3804,10 @@ function{0,1} reads(f,i)
             i = statbuf.st_size;
          }
       /*
-       * Be sure that a positive number of bytes is to be read.
+       * Be sure that a positive number of bytes is to be read, or all
+       * of a compressed file.
        */
-      else if (i <= 0) {
+      else if (i <= 0 && !(i == -1 && (status & Fs_Compress))) {
          irunerr(205, i);
          errorfail;
          }
@@ -3838,8 +3844,44 @@ function{0,1} reads(f,i)
          MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
          slen = 0;
-         StrLoc(s) = alcstr(NULL, i);
-         if (StrLoc(s) != NULL && !gzeof((gzFile)fp)) {
+         if (i == -1) {
+            /*
+             * The whole file: how long it is shows only at its end.
+             * Damaged data fails.  zlib 1.3.2 returns what comes before
+             * the damage, with the error set.
+             */
+            char *rbuf, *nbuf;
+            size_t rcap = 65536;
+            int ern;
+
+            rbuf = malloc(rcap);
+            while (rbuf != NULL && !gzeof((gzFile)fp)) {
+               tally = gzread((gzFile)fp, rbuf + slen,
+                              (unsigned)Min(rcap - slen, 1 << 30));
+               gzerror((gzFile)fp, &ern);
+               if (ern == Z_BUF_ERROR)
+                  SET_FLAG_ATOMIC(BlkD(f,File)->status, Fs_CutOff);
+               else if (ern < 0)
+                  tally = -1;
+               if (tally <= 0) {
+                  if (tally < 0)
+                     slen = -1;
+                  break;
+                  }
+               slen += tally;
+               if (slen == rcap) {
+                  if ((nbuf = realloc(rbuf, rcap * 2)) == NULL)
+                     free(rbuf);
+                  rbuf = nbuf;
+                  rcap *= 2;
+                  }
+               }
+            StrLoc(s) = (rbuf != NULL) ? alcstr(rbuf, Max(slen, 0)) : NULL;
+            free(rbuf);
+            }
+         else
+            StrLoc(s) = alcstr(NULL, i);
+         if (i != -1 && StrLoc(s) != NULL && !gzeof((gzFile)fp)) {
             int ern;
             slen = gzread((gzFile) fp, StrLoc(s), i);
             /*

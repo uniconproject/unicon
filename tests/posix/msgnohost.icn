@@ -1,0 +1,20 @@
+#
+# msgnohost.icn -- open() of a messaging file fails when the host name
+# can't be resolved, and &errortext says why.  A part of the name is
+# longer than any host name has, so no name server is asked.
+#
+
+procedure main()
+   local host, url
+
+   host := repl("x", 70) || ".invalid"
+   setenv("UNICON_SMTPSERVER", host)
+   setenv("UNICON_USERADDRESS", "me@example.com")
+   every url := "http://" || host || "/" | "pop://me:secret@" || host |
+                "mailto:bob@example.com" do {
+      writes(url[1:find(":", url)], ": ")
+      if open(url, "m") then write("opened")
+      else &errortext ? write(&errornumber, " ", tab(find(": ") + 2) | tab(0),
+                              if pos(0) then "no reason" else "and the reason")
+      }
+end

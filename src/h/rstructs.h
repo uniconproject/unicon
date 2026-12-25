@@ -915,6 +915,15 @@ struct progstate {
     * word once.  thread_call is not part of it.
     */
    AtomicInt attention;
+#if !HAVE_PROFIL
+   /*
+    * The clock of E_Tick, see TickGap in interp.r.  It belongs to the
+    * program: the interpreter is entered anew at every suspension.
+    */
+   word Tick_polls;             /* polls to the next look at the clock */
+   word Tick_gap;               /* polls between the last two looks */
+   long Tick_time;              /* the clock at the last tick, -1 at first */
+#endif                                  /* !HAVE_PROFIL */
    /*
     * trapped variable keywords' values
     */

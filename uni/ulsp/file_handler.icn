@@ -49,6 +49,7 @@ class FileHandler(
    global_variables,
    internal_procedures,
    internal_classes,
+   internal_records,  # name -> "params", the fields, "comments" and "source"
    linked_procedures,
    package_procedures,
    linked_classes,
@@ -79,6 +80,7 @@ class FileHandler(
       setImportedProcedures()
       setPackageProcedures()
       setInternalClasses()
+      setInternalRecords()
       setLinkedClasses()
       setImportedClasses()
       setPackageClasses()
@@ -287,6 +289,27 @@ class FileHandler(
 
    method getInternalProcedures()
       return internal_procedures
+   end
+
+# -------------------------------------------------------------------------------------------------
+# ---------------- Internal Records (get, set) ----------------------------------------------------
+# -------------------------------------------------------------------------------------------------
+
+   method setInternalRecords()
+      local _record, L
+      internal_records := table()
+      getFile() | fail
+      every _record := getFile().getRecords().get() do {
+         _record.setSrcFile(uri)
+         L := []
+         every put(L, table("name", _record.getParams().get().getName()))
+         internal_records[_record.getName()] :=
+            table("comments", makeComment(_record), "params", L, "source", uri)
+      }
+   end
+
+   method getInternalRecords()
+      return internal_records
    end
 
 # -------------------------------------------------------------------------------------------------
@@ -790,9 +813,27 @@ class FileHandler(
    # line lineNum, and of its superclasses, to the completion items.
    #
    method buildObjectCompletionItems(results_table, objectName, lineNum)
-      local labels
+      local labels, c, f
       labels := set()
-      every addClassMembers(results_table, labels, class_of(objectName, lineNum), set())
+      if c := class_of(objectName, lineNum) then
+         addClassMembers(results_table, labels, c, set())
+      else
+         every f := !\internal_records[record_of(objectName, lineNum)]["params"] do
+            put(results_table["items"], table("label", f["name"], "kind", 5))
+   end
+
+   #
+   # The name of the record of this document that the variable name holds
+   # on line lineNum, found as class_of() finds a class.
+   #
+   method record_of(name, lineNum)
+      local d, ty, line, r
+      if (d := (getScopes() | \good_scopes)) & (ty := d.type_named(name, lineNum)) then
+         return if ty.how == "record" & member(internal_records, ty.name) then ty.name
+      while line := temp_idoc.getUniFileLine(uri, lineNum) do {
+         if r := assigned_class(line, name) & member(internal_records, r) then return r
+         if (lineNum -:= 1) < 1 then fail
+      }
    end
 
    method addClassMembers(results_table, labels, className, seen)
@@ -973,8 +1014,9 @@ class FileHandler(
 
    method getContext(lineNum, charNum)
       if /context | context.isNewContext(lineNum, charNum) then {
-         # The constructor could fail if the file doesn't exist
-         context := Context(temp_idoc, uri, lineNum, charNum, open_quote(lineNum) | &null) | fail
+         # The constructor fails if there is neither a text nor a file
+         context := Context(temp_idoc, uri, lineNum, charNum, open_quote(lineNum) | &null,
+                            file_text) | fail
       }
       return context
    end
@@ -1122,7 +1164,7 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       return contextType
    end
 
-   initially(uniAll, uri, lineNum, charNum, openq)
+   initially(uniAll, uri, lineNum, charNum, openq, text)
       local f
       self.openq := openq
       self.uniAll := uniAll
@@ -1132,6 +1174,13 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
       line := getDesiredLine(lineNum)
       contextType := detectContextType()
       totalFileLines := 0
+      # the lines of the document as the client has it, which need not be
+      # the file, nor be in a file at all
+      if \text then {
+         text ? every upto('\n') do
+            totalFileLines +:= 1
+         return
+      }
       f := open(uri) | fail
       if stat(uri).size > 0 then {
          reads(f, stat(uri).size) ?
@@ -1220,7 +1269,7 @@ end
 procedure makeComment(_function)
    local paramComment, returnComment, failsComment, genComment, normalComment, firstTen, currentType, insideComment,
    tabCharacter, _comment, paramCounter, returnCounter, failsCounter, genCounter, _line, paramPos, returnsPos,
-   failsPos, genPos, firstKey, fullComment, paramList, _param, paramName, sourceComment, srcFile
+   failsPos, genPos, firstKey, fullComment, paramList, _param, paramName, sourceComment, srcFile, detail
    paramComment:= ""
    returnComment := ""
    failsComment := ""
@@ -1345,7 +1394,17 @@ procedure makeComment(_function)
    if srcFile := _function.getSrcFile() & sourceComment == "" then
       sourceComment := "\n\n **Source:** " || srcFile
 
-   fullComment := normalComment || "\n \n --- \n \n" || " " || returnComment || " " || paramComment || " " || failsComment || " " || genComment || " " || sourceComment
+   detail := returnComment || " " || paramComment || " " || failsComment || " " || genComment || " " || sourceComment
+   # a rule between the description and the details, where there are both
+   if not upto(~' \t\n', normalComment) then
+      detail ? {
+         tab(many(' \t\n'))
+         fullComment := tab(0)
+      }
+   else if not upto(~' \t\n', detail) then
+      fullComment := normalComment
+   else
+      fullComment := normalComment || "\n \n --- \n \n" || " " || detail
    fullComment := replacem(fullComment, "<p>", "", "</p>", "")
    fullComment := replacem(fullComment, "<i>", "_", "</i>", "_")
    fullComment := replacem(fullComment, "<b>", "**", "</b>", "**")

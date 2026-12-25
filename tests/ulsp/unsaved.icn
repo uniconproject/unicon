@@ -1,0 +1,40 @@
+#
+# unsaved.icn: a document that is not in a file, as a new one in an
+# editor before it is first saved
+#
+link lspclient
+
+procedure main()
+   local r, text, comp, comp2, sig, hover, def, item
+   lsp_init()
+   text := "class Account(owner, balance)\n" ||
+           "   method deposit(amount)\n" ||
+           "      balance +:= amount\n" ||
+           "   end\n" ||
+           "end\n" ||
+           "procedure main()\n" ||
+           "   local a\n" ||
+           "   a := Account(\"x\", 0)\n" ||
+           "   a.deposit(5)\n" ||
+           "end\n"
+   lsp_open("unsaved.icn", text)
+   comp := lsp_at("textDocument/completion", "unsaved.icn", 8, 5,
+                  table("context", table("triggerKind", 2, "triggerCharacter", ".")))
+   sig := lsp_at("textDocument/signatureHelp", "unsaved.icn", 8, 13,
+                 table("context", table("triggerKind", 2, "triggerCharacter", "(",
+                                        "isRetrigger", "__false__")))
+   hover := lsp_at("textDocument/hover", "unsaved.icn", 7, 3)
+   def := lsp_at("textDocument/definition", "unsaved.icn", 7, 10)
+   # and after a change
+   lsp_change("unsaved.icn", replace(text, "deposit", "credit"), 2)
+   comp2 := lsp_at("textDocument/completion", "unsaved.icn", 8, 5,
+                   table("context", table("triggerKind", 2, "triggerCharacter", ".")))
+   r := lsp_run("unsaved")
+   every item := !lsp_result(r, comp)["items"] do
+      lsp_show("item", item)
+   lsp_show("signature", lsp_reply(r, sig))
+   lsp_show("hover", lsp_reply(r, hover))
+   lsp_show("definition", lsp_reply(r, def))
+   every item := !lsp_result(r, comp2)["items"] do
+      lsp_show("item after change", item)
+end

@@ -162,18 +162,18 @@ class UniAll : Object (files, packages,
         fName := delSuffix(fName, ".icn") || ".icn"
 
         uniFile := UniFile(fName) |
-                   UniFile(fName, genDirs(\sourcePath)) | {
+                   UniFile(fName, genDirs(\sourcePath)) |
+                   UniFile(fName, , \contents) | {
                    insert(badFiles, fName)
                    fail
                    } 
 
-        if \contents then {
-            if \uniFile := uniFilez[fName] then {
-                uniFile.updateContent(contents) | continue
-                classifyLines(uniFile)
-                uniFilez[fName] := uniFile
-            }
+        if \contents & \uniFile := \uniFilez[fName] then {
+            uniFile.updateContent(contents) | continue
+            classifyLines(uniFile)
+            uniFilez[fName] := uniFile
         } else if f := addFile(fName) then {
+            uniFile.updateContent(\contents)
             uniFile.setSaveSrc(saveSrcFlag)
             fileHead := "yes"
             curClass := &null

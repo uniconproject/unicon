@@ -39,14 +39,15 @@ class HoverHandler(
       _context := \getContext(context) | fail
 
       if _context == "function" | _context == "built-in-function" | _context == "method" |
-         _context == "procedure" | _context == "constructor" then {
+         _context == "procedure" | _context == "constructor" | _context == "record" then {
                sig_table := signatureHandler.handleNewSignature(context)
                hover_item := sig_table[1]["label"]
       }
 
       if hover_item := hover_item || " : " || \var_type then &null
 
-      if \sig_table & member(sig_table[1], "documentation") then {
+      # documentation that is empty adds nothing under a rule
+      if \sig_table & upto(~' \t\n', (\sig_table[1]["documentation"])["value"]) then {
          results_table["contents"] := table("kind", "markdown", "value", "(_" || _context || "_) " ||
                hover_item || "\n \n --- \n \n" || sig_table[1]["documentation"]["value"])
       }
@@ -55,7 +56,7 @@ class HoverHandler(
       }
 
       if \lsif then {
-         if \sig_table & member(sig_table[1], "documentation") then {
+         if \sig_table & upto(~' \t\n', (\sig_table[1]["documentation"])["value"]) then {
             return table(
                "item", "(_" || _context || "_) " || hover_item || "\n \n --- \n \n" || sig_table[1]["documentation"]["value"],
                "begins", begins,
@@ -134,6 +135,9 @@ class HoverHandler(
             if member(filehandler.linked_classes, _item) | member(filehandler.imported_classes, _item) |
                member(filehandler.internal_classes, _item) | member(filehandler.package_classes, _item) then
                   return "constructor"
+
+            # If item is a record of this document then return record
+            if member(filehandler.getInternalRecords(), _item) then return "record"
 
             # If item is an associated procedure then return procedure
             if member(filehandler.linked_procedures, _item) | member(filehandler.imported_procedures, _item) |

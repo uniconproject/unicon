@@ -1,0 +1,47 @@
+#
+# parse_unicon() after a parse that failed: the lexer must not carry a
+# token or a mode from the text that had the error into the next text.
+#
+import parser
+
+procedure try(name, text)
+   writes(name, ": ")
+   if parse_unicon(copy(text)) then write("parsed")
+   else write("syntax error")
+end
+
+procedure main()
+   local good, bad, regex, gt
+
+   good := ["procedure main()",
+            "   local s, t",
+            "   s := \"x\" || t || s",
+            "   write(s)",
+            "end",
+            "procedure two(a)",
+            "   return a + 1",
+            "end"]
+   # an unclosed parenthesis before a line that starts an expression
+   bad := copy(good)
+   bad[4] := "   write(s"
+   # the text ends inside a regular expression literal
+   regex := ["procedure main()",
+             "   x := <[a"]
+   # an expression continued after >
+   gt := ["procedure main(a, b)",
+          "   if a >",
+          "      b then write(a)",
+          "end"]
+
+   try("good", good)
+   try("bad", bad)
+   try("good", good)
+   try("good", good)
+   try("bad", bad)
+   try("bad", bad)
+   try("good", good)
+   try("continued", gt)
+   try("regex", regex)
+   try("continued", gt)
+   try("good", good)
+end

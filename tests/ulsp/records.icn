@@ -1,0 +1,32 @@
+#
+# records.icn: the records of a document: their names and fields as
+# completions, and the signature and description of their constructors
+#
+link lspclient
+
+procedure main()
+   local r, ids, sig, hov, names, text, dot, item, i, L
+   lsp_init()
+   lsp_open("records.icn")
+   dot := table("context", table("triggerKind", 2, "triggerCharacter", "."))
+   names := lsp_at("textDocument/completion", "records.icn", 7, 5)
+   ids := [lsp_at("textDocument/completion", "records.icn", 6, 11, dot)]
+   sig := lsp_at("textDocument/signatureHelp", "records.icn", 7, 12)
+   hov := lsp_at("textDocument/hover", "records.icn", 7, 5)
+   # a new document, in which the member after the dot is missing
+   text := "record size(w, h)\nprocedure main()\n   s := size(1, 2)\n   s.\nend\n"
+   lsp_open("sizes.icn", text)
+   put(ids, lsp_at("textDocument/completion", "sizes.icn", 3, 5, dot))
+   r := lsp_run("records")
+   every item := !lsp_result(r, names)["items"] do
+      if item["label"] == "point" then lsp_show("name", item)
+   every i := 1 to *ids do {
+      L := []
+      every item := !lsp_result(r, ids[i])["items"] do
+         put(L, item["label"] || " " || item["kind"])
+      lsp_show("fields", sort(L))
+      }
+   lsp_show("signature", lsp_result(r, sig)["signatures"][1]["label"] || ", parameter " ||
+            lsp_result(r, sig)["signatures"][1]["activeParameter"])
+   lsp_show("hover", lsp_result(r, hov)["contents"]["value"])
+end

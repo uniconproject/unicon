@@ -674,7 +674,12 @@ end
 
 global errors
 
+# the token that yylex() holds back when it inserts a semicolon
+global saved_tok, saved_yytext
+
 procedure yylex_reinit()
+   saved_tok := saved_yytext := &null
+   next_gt_is_ender := &null
    yytext := ""
    yylineno := 0
    yycolno := 1
@@ -689,7 +694,6 @@ procedure yylex_reinit()
 end
 
 procedure yylex(ender)
-   static saved_tok, saved_yytext
    local rv
    initial {
       yylex2 := yylex2Normal

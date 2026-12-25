@@ -338,6 +338,12 @@ class DiagnosticsHandler(
                move(2)
             }
             msg := tab(0)
+            # where the parser has no words for an error, it gives the
+            # numbers of its state and of the token
+            if msg ? (="syntax error (" & tab(many(&digits)) & =";" & tab(many(&digits)) & =")" & pos(0)) then {
+               msg := "syntax error"
+               msg ||:= " at \"" || \tok || "\""
+            }
          }
       }
       file := trim(file, '"', 0)

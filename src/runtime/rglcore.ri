@@ -365,9 +365,12 @@ struct u3db_context {
    GLuint gtex[2];                      /* the glow of bloom, smaller */
    GLuint pfbo, ptex, pdepth;           /* a frame of fewer pixels, or 0 */
    int pwidth, pheight;                 /* its size */
+   int partok;                          /* and it can be drawn into */
    int inpart;                          /* it is drawn into now */
    GLint pdraw, pread, pview[4];        /* and the window's own */
    int ewidth, eheight;                 /* of those textures */
+   GLint eframe;                        /* the frame copied into them, and */
+   int ecolorok, edepthok;              /* whether it can be, or U3DB_ASK */
    GLuint efbo;                         /* draws into them, or 0 */
    GLuint sprogram;                     /* for a sky, or 0 */
    GLint sfrustum, srotation, sperspective, stop, shorizon, sbottom;
@@ -386,6 +389,22 @@ struct u3db_context {
    };
 
 #define U3DB_STREAMSIZE (4L << 20)
+
+/*
+ * Whether a framebuffer is complete or a copy went well is asked once for
+ * each size and kind, and kept.  For the answer the program waits until
+ * the graphics card has done all that came before; in a browser, where
+ * another process draws, that would be most of the time of a frame.
+ */
+#define U3DB_ASK (-1)
+#define U3DB_BLIT 2                     /* ecolorok: framebuffer to framebuffer */
+
+/* no error is left from before, so that the next is of what comes now */
+static void u3db_noerrors(void)
+{
+   while (glGetError() != GL_NO_ERROR)
+      ;
+}
 
 /* the texture units of the shadow maps */
 static GLint u3db_mapunit[U3D_MAXSHADOWS] = {1, 4, 5, 6};
@@ -2410,6 +2429,7 @@ int u3db_shadowbegin(void *bp, int map, int size)
 {
    struct u3db_context *b = bp;
    GLenum none = GL_NONE;
+   int ask = (b->shadowfbo == 0 || b->shadowsize[map] != size);
 
    /* not to be looked up while it is drawn */
    gl_ActiveTexture(GL_TEXTURE0 + u3db_mapunit[map]);
@@ -2442,7 +2462,8 @@ int u3db_shadowbegin(void *bp, int map, int size)
       gl_BindFramebuffer(GL_FRAMEBUFFER, b->shadowfbo);
    gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                            GL_TEXTURE_2D, b->shadowtex[map], 0);
-   if (gl_CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+   if (ask && gl_CheckFramebufferStatus(GL_FRAMEBUFFER) !=
+              GL_FRAMEBUFFER_COMPLETE) {
       gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->shadowdraw);
       gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->shadowread);
       gl_DeleteFramebuffers(1, &b->shadowfbo);
@@ -2661,12 +2682,13 @@ static void u3db_etextures(struct u3db_context *b, int width, int height)
  * u3db_edepth() - copy the depth of the frame, which is framebuffer
  * frame, into the depth texture of the effects, the way OpenGL ES can:
  * glCopyTexSubImage2D() copies no depth there, and one framebuffer
- * copies it to another, which has the texture.  Returns 0 if it cannot.
+ * copies it to another, which has the texture.  b->edepthok says whether
+ * that went well.
  */
-static int u3db_edepth(struct u3db_context *b, GLint frame, GLint *vp)
+static void u3db_edepth(struct u3db_context *b, GLint frame, GLint *vp)
 {
    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-   int ok;
+   int ok = b->edepthok;
 
    if (b->efbo == 0)
       gl_GenFramebuffers(1, &b->efbo);
@@ -2675,20 +2697,63 @@ static int u3db_edepth(struct u3db_context *b, GLint frame, GLint *vp)
                            GL_TEXTURE_2D, b->etex[1], 0);
    gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                            GL_TEXTURE_2D, b->edepth, 0);
-   ok = (gl_CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) ==
-         GL_FRAMEBUFFER_COMPLETE);
+   if (ok == U3DB_ASK)
+      ok = (gl_CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) ==
+            GL_FRAMEBUFFER_COMPLETE);
    if (ok) {
       if (scissor) glDisable(GL_SCISSOR_TEST);
       gl_BlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3],
                          0, 0, vp[2], vp[3], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
       if (scissor) glEnable(GL_SCISSOR_TEST);
-      ok = (glGetError() == GL_NO_ERROR);
+      if (b->edepthok == U3DB_ASK)
+         ok = (glGetError() == GL_NO_ERROR);
       }
    /* a pass that reads the texture is not to draw into it too */
    gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                            GL_TEXTURE_2D, 0, 0);
    gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
-   return ok;
+   b->edepthok = ok;
+}
+
+/*
+ * u3db_ecolor() - copy the frame, which is framebuffer frame, into the
+ * first texture of the effects, which is bound.  With OpenGL ES one
+ * framebuffer copies it to another where that works: Apple's OpenGL ES
+ * makes the processor do what glCopyTexSubImage2D() asks for, for each
+ * frame.  b->ecolorok says what works.
+ */
+static void u3db_ecolor(struct u3db_context *b, GLint frame, GLint *vp)
+{
+   int ask = (b->ecolorok == U3DB_ASK);
+
+   if (U3DB_ES && (ask || b->ecolorok == U3DB_BLIT)) {
+      GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+
+      if (ask)
+         u3db_noerrors();
+      if (b->efbo == 0)
+         gl_GenFramebuffers(1, &b->efbo);
+      gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->efbo);
+      gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                              GL_TEXTURE_2D, b->etex[0], 0);
+      if (scissor) glDisable(GL_SCISSOR_TEST);
+      gl_BlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3],
+                         0, 0, vp[2], vp[3], GL_COLOR_BUFFER_BIT, GL_NEAREST);
+      if (scissor) glEnable(GL_SCISSOR_TEST);
+      gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
+      if (!ask)
+         return;
+      if (glGetError() == GL_NO_ERROR) {
+         b->ecolorok = U3DB_BLIT;
+         return;
+         }
+      }
+   if (ask)
+      u3db_noerrors();
+   if (b->ecolorok)
+      glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+   if (ask)
+      b->ecolorok = (glGetError() == GL_NO_ERROR);
 }
 
 /*
@@ -2818,28 +2883,34 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
       }
    depthtest = glIsEnabled(GL_DEPTH_TEST);
    blend = glIsEnabled(GL_BLEND);
-   while (glGetError() != GL_NO_ERROR)  /* those of others */
-      ;
 
    /* the frame, and its depth if an outline needs it */
+   if (b->ewidth != w || b->eheight != h || b->eframe != frame) {
+      b->eframe = frame;
+      b->ecolorok = b->edepthok = U3DB_ASK;
+      }
    u3db_seetexture(b, 0);
    u3db_etextures(b, w, h);
    glReadBuffer(frame == 0 ? GL_BACK : GL_COLOR_ATTACHMENT0);
    gl_ActiveTexture(GL_TEXTURE0);
    glBindTexture(GL_TEXTURE_2D, b->etex[0]);
-   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);
-   if (glGetError() != GL_NO_ERROR)
+   u3db_ecolor(b, frame, vp);
+   if (!b->ecolorok)
       n = 0;
    for (i = 0; i < n; i++)
       if (fx[i].kind == U3D_OUTLINE) {
-         if (U3DB_ES) {
-            hasdepth = u3db_edepth(b, frame, vp);
-            break;
+         if (b->edepthok == U3DB_ASK)
+            u3db_noerrors();
+         if (U3DB_ES)
+            u3db_edepth(b, frame, vp);
+         else if (b->edepthok) {
+            gl_ActiveTexture(GL_TEXTURE0 + 2);
+            glBindTexture(GL_TEXTURE_2D, b->edepth);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);
+            if (b->edepthok == U3DB_ASK)
+               b->edepthok = (glGetError() == GL_NO_ERROR);
             }
-         gl_ActiveTexture(GL_TEXTURE0 + 2);
-         glBindTexture(GL_TEXTURE_2D, b->edepth);
-         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);
-         hasdepth = (glGetError() == GL_NO_ERROR);
+         hasdepth = b->edepthok;
          break;
          }
 
@@ -2972,8 +3043,10 @@ int u3db_partbegin(void *bp, double part)
                               GL_TEXTURE_2D, b->pdepth, 0);
       b->pwidth = w;
       b->pheight = h;
+      b->partok = (gl_CheckFramebufferStatus(GL_FRAMEBUFFER) ==
+                   GL_FRAMEBUFFER_COMPLETE);
       }
-   if (gl_CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+   if (!b->partok) {
       gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->pdraw);
       gl_BindFramebuffer(GL_READ_FRAMEBUFFER, b->pread);
       return 0;

@@ -120,6 +120,10 @@ void usdl_global_pointer(int *x, int *y);
 char *usdl_get_clipboard(void);
 int  usdl_set_clipboard(char *s, int len);
 
+#define USDL_SENSORVALUES 3             /* the most that a sensor has */
+int  usdl_sensor(const char *name, double *v);
+const char *usdl_sensor_name(int i, int *there);
+
 /* OpenGL contexts for 3D windows, rendering into framebuffer objects */
 typedef void (*usdl_glproc)(void);
 int  usdl_gl_setup(void);

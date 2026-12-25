@@ -130,6 +130,10 @@ measured one. `WAttrib(w, "safearea")` is the part of the window that is
 clear of what the system puts in front of it, as `WxH+X+Y`; on a desktop it
 is the whole window.
 
+`getsensor()` reads the accelerometer and gyroscope that SDL finds, and turns
+their values with the display. It fails on a computer without them. It also
+reads the battery, on phones and laptops.
+
 ## Linux
 
 Install the SDL3 and FreeType development packages, and fontconfig if you

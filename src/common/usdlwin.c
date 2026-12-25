@@ -15,6 +15,7 @@
 
 #ifdef SDLGraphics
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -907,6 +908,238 @@ static int set_clipboard_l(char *s, int len)
 unsigned long usdl_ticks(void)
 {
    return (unsigned long)SDL_GetTicks();
+}
+
+/*
+ * Sensors.  A sensor has values in a coordinate system of the device: x
+ * to its right side, y to its top and z out of its screen, for the way it
+ * is made to be held.  usdl_sensor() turns them with the display.
+ */
+#define S_TILT          0
+#define S_ACCELERATION  1
+#define S_ROTATION      2
+#define S_BATTERY       3
+#define NSENSORS        4
+
+static const char *sensornames[NSENSORS] = {
+   "tilt", "acceleration", "rotation", "battery"
+   };
+
+static SDL_Sensor *accelerometer, *gyroscope;
+
+/*
+ * SDL gives zeros until a sensor's first value, which can be zeros too.
+ * The event that comes with a value tells them apart; it is enabled only
+ * while a value is waited for, or each one would wake the program.
+ */
+static struct {
+   SDL_SensorID id;
+   SDL_AtomicInt seen;                  /* it has given a value */
+   } sensorstate[2];                    /* accelerometer, gyroscope */
+
+static bool SDLCALL sensor_seen(void *data, SDL_Event *e)
+{
+   int i;
+   if (e->type == SDL_EVENT_SENSOR_UPDATE)
+      for (i = 0; i < 2; i++)
+         if (sensorstate[i].id == e->sensor.which)
+            SDL_SetAtomicInt(&sensorstate[i].seen, 1);
+   return true;
+}
+
+static void sensors_init_l(void)
+{
+   static int asked;
+
+   if (asked) return;
+   asked = 1;
+   /* as init_l() says, which may not have run: Ctrl-C ends the program */
+   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+   if (SDL_InitSubSystem(SDL_INIT_SENSOR)) {
+      SDL_SensorID *ids = SDL_GetSensors(NULL);
+      int i;
+
+      SDL_SetEventEnabled(SDL_EVENT_SENSOR_UPDATE, false);
+      SDL_AddEventWatch(sensor_seen, NULL);
+      for (i = 0; ids != NULL && ids[i] != 0; i++)
+         switch (SDL_GetSensorTypeForID(ids[i])) {
+            case SDL_SENSOR_ACCEL:
+               if (accelerometer == NULL) {
+                  sensorstate[0].id = ids[i];
+                  accelerometer = SDL_OpenSensor(ids[i]);
+                  }
+               break;
+            case SDL_SENSOR_GYRO:
+               if (gyroscope == NULL) {
+                  sensorstate[1].id = ids[i];
+                  gyroscope = SDL_OpenSensor(ids[i]);
+                  }
+               break;
+            default:
+               break;
+            }
+      SDL_free(ids);
+      /* the values are for the way that the display is turned */
+      if (accelerometer != NULL || gyroscope != NULL)
+         usdl_init();
+      }
+}
+
+/*
+ * The last values of the accelerometer, in meters per second squared, or
+ * the gyroscope, in degrees per second.  Returns 0 if there are none.
+ */
+static int sensor_read_l(int rotation, double *v)
+{
+   SDL_Sensor *s = rotation ? gyroscope : accelerometer;
+   float f[3];
+   int i;
+
+   if (s == NULL) return 0;
+   SDL_UpdateSensors();
+   if (!SDL_GetSensorData(s, f, 3)) return 0;
+   for (i = 0; i < 3; i++)
+      v[i] = rotation ? f[i] * 180 / SDL_PI_D : f[i];
+   if (f[0] != 0 || f[1] != 0 || f[2] != 0)
+      SDL_SetAtomicInt(&sensorstate[rotation].seen, 1);
+   return SDL_GetAtomicInt(&sensorstate[rotation].seen);
+}
+
+/*
+ * How far the display is turned from the way the device is made to be
+ * held, in quarter turns of the device to the left.
+ */
+static int display_turns_l(void)
+{
+   SDL_DisplayID d = SDL_GetPrimaryDisplay();
+   int i, turns[2];
+   SDL_DisplayOrientation o[2];
+
+   o[0] = SDL_GetCurrentDisplayOrientation(d);
+#ifdef __APPLE__
+   o[1] = SDL_ORIENTATION_PORTRAIT;     /* of every iPhone and iPad */
+#else                                   /* __APPLE__ */
+   o[1] = SDL_GetNaturalDisplayOrientation(d);
+#endif                                  /* __APPLE__ */
+   for (i = 0; i < 2; i++)
+      switch (o[i]) {
+         case SDL_ORIENTATION_LANDSCAPE:         turns[i] = 1; break;
+         case SDL_ORIENTATION_PORTRAIT_FLIPPED:  turns[i] = 2; break;
+         case SDL_ORIENTATION_LANDSCAPE_FLIPPED: turns[i] = 3; break;
+         default:                                turns[i] = 0; break;
+         }
+   return (turns[0] - turns[1]) & 3;
+}
+
+/*
+ * battery_l(v) - the battery's charge in percent, and 1 if the device is
+ * plugged in; 0 values if there is none.  The system is asked at most
+ * once in a second, for a program may ask with each frame.
+ */
+static int battery_l(double *v)
+{
+   static double last[USDL_SENSORVALUES];
+   static int n;
+   static Uint64 next;
+   Uint64 now = SDL_GetTicks();
+   int i, percent = -1;
+
+   if (now >= next) {
+      next = now + 1000;
+      n = 0;
+      switch (SDL_GetPowerInfo(NULL, &percent)) {
+         case SDL_POWERSTATE_ON_BATTERY: last[1] = 0; break;
+         case SDL_POWERSTATE_CHARGING:
+         case SDL_POWERSTATE_CHARGED:    last[1] = 1; break;
+         default:                        percent = -1; break;
+         }
+      if (percent >= 0) {
+         last[0] = percent;
+         n = 2;
+         }
+      }
+   for (i = 0; i < n; i++)
+      v[i] = last[i];
+   return n;
+}
+
+/*
+ * usdl_sensor(name, v) - put the last values of a sensor in v, which has
+ * room for USDL_SENSORVALUES, and return how many there are; 0 if there is
+ * no such sensor, or it has not given a value yet.  Its first use starts
+ * it, and waits a moment for the first value.
+ */
+int usdl_sensor(const char *name, double *v)
+{
+   static int waited[NSENSORS];
+   int i, id, got, turns;
+
+   for (id = 0; id < NSENSORS && strcmp(name, sensornames[id]) != 0; id++)
+      ;
+   if (id == NSENSORS) return 0;
+   if (id == S_BATTERY) {
+      LOCK();
+      got = battery_l(v);
+      UNLOCK();
+      return got;
+      }
+   LOCK();
+   sensors_init_l();
+   got = sensor_read_l(id == S_ROTATION, v);
+   if (!got && !waited[id]) {
+      if ((id == S_ROTATION ? gyroscope : accelerometer) == NULL) {
+         UNLOCK();
+         return 0;
+         }
+      waited[id] = 1;
+      SDL_SetEventEnabled(SDL_EVENT_SENSOR_UPDATE, true);
+      for (i = 0; i < 25 && !got; i++) {
+         UNLOCK();
+         SDL_Delay(10);
+         LOCK();
+         got = sensor_read_l(id == S_ROTATION, v);
+         }
+      SDL_SetEventEnabled(SDL_EVENT_SENSOR_UPDATE, false);
+      }
+   turns = got ? display_turns_l() : 0;
+   for (i = 0; i < turns; i++) {
+      double x = v[0];
+      v[0] = -v[1];
+      v[1] = x;
+      }
+   if (got && id == S_TILT) {
+      /*
+       * What holds a device up points away from the ground.  A quick
+       * shake is not tilt: come near a new value over 50 milliseconds.
+       */
+      static double up[3];
+      static Uint64 last;
+      Uint64 now = SDL_GetTicksNS();
+      double part = (last == 0) ? 1.0
+                                : 1.0 - exp(-(double)(now - last) / 50e6);
+
+      last = now;
+      for (i = 0; i < 3; i++)
+         up[i] += part * (v[i] - up[i]);
+      v[0] = atan2(-up[0], sqrt(up[1] * up[1] + up[2] * up[2]))
+                * 180 / SDL_PI_D;
+      v[1] = atan2(up[1], up[2]) * 180 / SDL_PI_D;
+      }
+   UNLOCK();
+   return !got ? 0 : (id == S_TILT) ? 2 : 3;
+}
+
+/*
+ * usdl_sensor_name(i) - the name of sensor i, counted from 0; NULL after
+ * the last.  *there tells whether the device has it.
+ */
+const char *usdl_sensor_name(int i, int *there)
+{
+   double v[USDL_SENSORVALUES];
+
+   if (i < 0 || i >= NSENSORS) return NULL;
+   *there = usdl_sensor(sensornames[i], v) > 0;
+   return sensornames[i];
 }
 
 /*

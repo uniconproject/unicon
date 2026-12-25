@@ -1,9 +1,10 @@
 #
 # Lines of the linewidth attribute.  A line is drawn as wide as asked,
-# whatever the OpenGL context allows.
+# whatever the OpenGL context allows, also where the shape() of a shader
+# moves it.
 #
 procedure main()
-   local w, canvas, wd, n
+   local w, canvas, wd, n, mode, p, L
 
    canvas := if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden"
@@ -59,7 +60,78 @@ procedure main()
              create 160 <= lit(w, 90, 60, 20, 80, 12000) <= 480)
       }
    WAttrib(w, "resolution=1", "linewidth=1")
+
+   # a line that shape() moves to where it is seen from behind the eye, a
+   # little on or off the pixels' middles
+   every wd := 1 | 2 | 5 | 11 do {
+      EraseArea(w)
+      WAttrib(w, "linewidth=" || wd)
+      Shading(w, "vec3 shape(vec3 p) { return vec3(p.xy, -4.0); }" ||
+                 "vec4 surface(vec4 c) { return vec4(1.0); }")
+      DrawLine(w, 0.005, -1, 9, 0.005, 1, 9)
+      Refresh(w)
+      n := lit(w, 0, 100, 200, 1)
+      result("moved, width " || wd, create n = wd)
+      n := lit(w, 90, 0, 20, 200)
+      result("its length", create n = wd * 100)
+      }
+
+   # with a shape() that leaves the points alone, lines look as with none
+   every mode := "lines" | "linestrip" | "lineloop" do {
+      L := []
+      every put(L, scene(w, mode, "" |
+         "vec3 shape(vec3 p) { return p; }"))
+      n := 0
+      every p := 1 to *L[1] do
+         if apart(L[1][p], L[2][p]) then n +:= 1
+      result(mode || " that stay in place", create n <= 20 & *set(L[1]) > 100)
+      }
+   Shading(w)
+   WAttrib(w, "linewidth=1", "meshmode=lines")
    write("linewidth: ", WAttrib(w, "linewidth"))
+end
+
+# the pixels of lines of many colors, some see-through, some of which leave
+# through the near plane, drawn with a shader
+procedure scene(w, mode, shape)
+   local a, c, i
+   EraseArea(w)
+   WAttrib(w, "linewidth=9", "light0=on, diffuse white; position 1,1,1", "meshmode=" || mode)
+   Shading(w, shape || "vec4 surface(vec4 c) { return vec4(c.rgb + 0.2 * abs(normal), c.a); }")
+   PushMatrix(w)
+   Translate(w, 0, 0, -4)
+   Rotate(w, 30, 1, 1, 0)
+   a := [w]
+   every i := 0 to 11 do
+      put(a, 1.3 * cos(i * 2.4), 1.3 * sin(i * 2.4), i / 2.0 - 1)
+   every put(c := [], |("red" | "yellow" | "blue" | "white") \ 12)
+   Colors(w, c)
+   FillPolygon ! a
+   Colors(w)
+   Fg(w, "translucent green")
+   Scale(w, 0.6, 0.6, 0.6)
+   FillPolygon ! a
+   PopMatrix(w)
+   Refresh(w)
+   a := []
+   every put(a, Pixel(w))
+   return a
+end
+
+# whether two colors differ by more than rounding makes them
+procedure apart(a, b)
+   local i, x, y
+   if a == b then fail
+   x := parts(a)
+   y := parts(b)
+   return abs(x[i := 1 to 3] - y[i]) > 3000
+end
+
+procedure parts(c)
+   local L
+   L := []
+   c ? while put(L, integer(tab(many(&digits)))) do move(1)
+   return L
 end
 
 # the number of pixels in a region that are brighter than level

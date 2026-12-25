@@ -807,6 +807,12 @@ ends and no joins. The lines of the ``outline`` text style are
 widened the same way. In the shadow map, and for picking, a
 line stays one pixel wide.
 
+Where a shader has ``shape()``, only the vertex shader knows where
+the ends of a line are. There each segment is an instance of a strip
+of four corners that has the vertices of both ends as attributes, and
+the vertex shader moves the ends, clips the segment and places the
+corners in the same way.
+
 The program below draws lines one, three and seven pixels wide,
 and a line strip five pixels wide that goes into the distance.
 
@@ -2892,7 +2898,9 @@ renderer:
   as wide as asked, that a line is as long as its ends are
   apart, that a line is as wide far away as nearby, and that a
   strip, a line through the near plane and a line of no length
-  are drawn.
+  are drawn. It also checks the width of a line that ``shape()``
+  moves, and that lines which ``shape()`` leaves in place look the
+  same as with no ``shape()``.
 - ``state`` checks what one draw must not leave for the next: a
   textured polygon after a sphere that has no texture, the alpha
   of an ``r,g,b,a`` color with ``rgbmode=24``, and colors given

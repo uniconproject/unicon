@@ -50,6 +50,9 @@
 #define U3D_TEXMODULATE 2
 #define U3D_TEXBLEND    3
 
+/* one more way to draw vertices: each two are the ends of a wide line */
+#define U3D_WIDELINES (-1)
+
 /* kinds of cached shapes */
 #define U3D_MSPHERE   1
 #define U3D_MCUBE     2
@@ -167,6 +170,8 @@ struct u3d_draw {
    float *scene;                        /* from the eye's view to the scene */
    float own[16];                       /* from the vertices to where they are
                                            in the thing that is drawn */
+   float wide[2];                       /* U3D_WIDELINES: their width, in
+                                           halves of the window's sizes */
    float lookamount;                    /* toon bands or rim glow */
    float lookcolor[3];                  /* rim glow color */
    int fog;                             /* fog is on */
@@ -1770,6 +1775,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    d->scene = st->scene;
    for (i = 0; i < 16; i++)
       d->own[i] = (i % 5 == 0);
+   d->wide[0] = d->wide[1] = 0.0;
    if (wc->look == U3D_LOOKSHADER) {    /* on top of the default look */
       d->look = U3D_LOOKDEFAULT;
       if (wc->shading != NULL)
@@ -2831,6 +2837,8 @@ static void u3d_facenormals(struct u3d_vertex *v, int n)
  * ends are moved apart in eye coordinates by what is half the line's
  * width in pixels at their depth.  The rectangles are lit, fogged and
  * shadowed as the line is.  Shadows are cast by the lines themselves.
+ * A shader with shape() moves the ends, so there the backend's vertex
+ * shader makes the rectangles (U3D_WIDELINES).
  */
 static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
                           int vcolors)
@@ -2863,6 +2871,18 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
 
    p = st->v + base;
    q = st->v + st->nv;
+   if (d.use != NULL && d.use->shader->shape[1] > 0) {
+      for (i = 0; i < count; i++) {
+         q[2 * i] = p[i * step];
+         q[2 * i + 1] = p[(i * step + 1) % n];
+         }
+      d.wide[0] = width / ws->width;
+      d.wide[1] = width / ws->height;
+      u3d_bound(mv, q, 2 * count, 0.0);
+      if (!u3d_later(&d, q, 2 * count, U3D_WIDELINES))
+         u3db_draw(st->backend, q, 2 * count, U3D_WIDELINES, &d);
+      return;
+      }
    for (i = 0; i < count; i++) {
       struct u3d_vertex *end[2];
       double e[2][3], nr[2][3], t[2][2], c[2][4], s[2][2], dir[2], len;

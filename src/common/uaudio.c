@@ -415,6 +415,14 @@ static int read_wav(struct voice *v, const unsigned char *s, long len)
       free(more);
       return 0;
       }
+   if (kind == W_PCM && bytes == 2 && channels <= 2) {
+      /* what most files have, so without a call for each sample */
+      n = v->frames * channels;
+      for (i = 0; i < n; i++)
+         v->pcm[i] = (short)(data[2 * i] | data[2 * i + 1] << 8) / 32768.0f;
+      free(more);
+      return 1;
+      }
    for (i = 0; i < v->frames; i++)
       for (c = 0; c < v->channels; c++)
          v->pcm[i * v->channels + c] =

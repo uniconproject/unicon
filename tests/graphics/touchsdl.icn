@@ -236,6 +236,8 @@ procedure subwindow(w)
    local s
    s := Clone(w, "g", "size=60,40", "pos=10,10", "inputmask=t") |
       stop("can't open a subwindow")
+   write("the part of a subwindow inside its parent: ",
+         WAttrib(Clone(s, "g", "size=30,20", "pos=40,-6"), "safearea"))
    finger(w, FINGER_DOWN, 31, 0.15, 0.3)
    show("in the subwindow", s)
    finger(w, FINGER_MOTION, 31, 0.75, 0.5)

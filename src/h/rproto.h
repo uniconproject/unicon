@@ -802,6 +802,7 @@ int checkOpenConsole( FILE *w, char *s );
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
       wdp       next_display            (wdp wd);
+      int       xdpi                    (wbp w);
       wfp       alc_font                (wbp w, char **s);
       wfp       tryfont                 (wbp w, char *s, int use_xft);
       int       alc_rgb                 (wbp w, char *s, unsigned int r,
@@ -852,6 +853,8 @@ int checkOpenConsole( FILE *w, char *s );
        */
       struct ucgc *sdl_gc       (wbp w);
       int       sdl_displaysize (int which);
+      int       sdl_dpi         (wbp w);
+      void      sdl_safearea    (wbp w, int *x, int *y, int *wd, int *ht);
       int       sdl_delay       (int n);
       wdp       alc_display     (char *s);
       void      free_display    (wdp wd);

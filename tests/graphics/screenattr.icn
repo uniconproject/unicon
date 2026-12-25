@@ -1,0 +1,57 @@
+#
+# What a window says of its screen, in its attributes dpi and safearea,
+# which can only be read.  On a desktop the safe area is the whole
+# window.
+#
+procedure main()
+   local w, h, s, c
+
+   w := open("screenattr", "g", "size=200,100") |
+      stop("can't open a window: ", &errortext)
+   h := open("behind", "g", "size=80,60", "canvas=hidden") |
+      stop("can't open a hidden window: ", &errortext)
+   s := Clone(w, "g", "size=60,40", "pos=10,10") |
+      stop("can't open a subwindow: ", &errortext)
+   c := Clone(w, "fg=red")
+
+   show("window", w)
+   show("hidden window", h)
+   show("subwindow", s)
+   show("clone", c)
+
+   # both can only be read, and not set in open() either
+   every readonly(w, "dpi=100" | "safearea=10x10+0+0" | "dpi=" |
+                     "safearea=" || repl("9", 300))
+   &error := 1
+   if open("screenattr 2", "g", "canvas=hidden", "dpi=100") then
+      write("open(dpi=) opened a window")
+   else write("open(dpi=): error ", &errornumber)
+   &error := 0
+   show("window", w)
+
+   # after a new size
+   WAttrib(w, "size=150,120")
+   every 1 to 200 do {
+      if WAttrib(w, "size") == "150,120" then break
+      Pending(w)
+      delay(10)
+      }
+   show("resized", w)
+
+   every close(w | h)
+end
+
+procedure show(label, w)
+   local d
+   d := WAttrib(w, "dpi")
+   write(label, ": size ", WAttrib(w, "size"), ", safearea ",
+         WAttrib(w, "safearea"), ", dpi ", type(d),
+         if 10 < d < 2000 then "" else " " || d)
+end
+
+procedure readonly(w, s)
+   &error := 1
+   if WAttrib(w, s) then write(s, " was set")
+   else write(left(s, 20), ": error ", &errornumber)
+   &error := 0
+end

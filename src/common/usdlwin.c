@@ -338,6 +338,28 @@ static void display_size_l(int *w, int *h)
       }
 }
 
+/*
+ * The pixels per inch of a window, or of the primary display if it is NULL.
+ * They are nominal: the display's scale says how much larger than 1/96 inch
+ * SDL's units are to look.
+ */
+static int dpi_l(struct usdlwin *uw)
+{
+   float scale = 0, density = 0;
+
+   if (!usdl_init()) return 96;
+   if (uw != NULL) {
+      scale = SDL_GetWindowDisplayScale(uw->win);
+      density = SDL_GetWindowPixelDensity(uw->win);
+      }
+   if (scale > 0 && density > 0)
+      scale /= density;
+   else
+      scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+   if (scale <= 0) scale = 1;
+   return (int)(96 * scale + 0.5);
+}
+
 static struct usdlwin *lookup(SDL_WindowID id)
 {
    SDL_Window *w = SDL_GetWindowFromID(id);
@@ -2663,6 +2685,36 @@ void usdl_display_size(int *w, int *h)
    LOCK();
    display_size_l(w, h);
    UNLOCK();
+}
+
+int usdl_dpi(struct usdlwin *win)
+{
+   int r;
+   LOCK();
+   r = dpi_l(is_open(win) ? win : NULL);
+   UNLOCK();
+   return r;
+}
+
+/*
+ * The edges of the part of a window that is clear of notches and of the
+ * system's controls; 0 if the window is hidden or SDL can't tell.
+ */
+int usdl_safe_area(struct usdlwin *win, int *left, int *top, int *right,
+                   int *bottom)
+{
+   SDL_Rect a;
+   int r = 0;
+   LOCK();
+   if (is_open(win) && SDL_GetWindowSafeArea(win->win, &a)) {
+      *left = a.x;
+      *top = a.y;
+      *right = a.x + a.w;
+      *bottom = a.y + a.h;
+      r = 1;
+      }
+   UNLOCK();
+   return r;
 }
 
 struct usdlwin *usdl_open(char *title, int x, int y, int w, int h, int flags, void *owner)

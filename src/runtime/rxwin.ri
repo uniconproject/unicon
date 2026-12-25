@@ -4137,6 +4137,20 @@ int getdefault(wbp w, char *prog, char *opt, char *answer)
    }
 
 /*
+ * The pixels per inch that the desktop is set to, the resource Xft.dpi,
+ * which sizes the text of its programs; 96 if it is not set.  What the
+ * server says of the size of its screens is not used: it is a guess on
+ * most of them.
+ */
+int xdpi(wbp w)
+   {
+   char *p = XGetDefault(w->window->display->display, "Xft", "dpi");
+   double dpi = (p != NULL) ? atof(p) : 0.0;
+
+   return (dpi >= 1.0 && dpi < 10000.0) ? (int)(dpi + 0.5) : 96;
+   }
+
+/*
  * Allocate a mutable color
  */
 int mutable_color(wbp w, dptr argv, int ac, int *retval)

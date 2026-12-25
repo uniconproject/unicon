@@ -282,6 +282,57 @@ int sdl_displaysize(int which)
 }
 
 /*
+ * The window w is on: that of the outermost parent of a subwindow, and
+ * NULL while it is hidden.
+ */
+static struct usdlwin *sdl_topwin(wsp ws)
+{
+   while (ws->parent)
+      ws = ws->parent->window;
+   return ws->win;
+}
+
+int sdl_dpi(wbp w)
+{
+   return usdl_dpi(sdl_topwin(w->window));
+}
+
+/*
+ * The part of w that is clear of notches and of the system's controls.
+ * The arguments come in as the whole window; a subwindow has the part of
+ * that which is inside its parents.
+ */
+void sdl_safearea(wbp w, int *x, int *y, int *wd, int *ht)
+{
+   wsp ws = w->window, p;
+   int left = 0, top = 0, right = *wd, bottom = *ht;
+   int l, t, r, b, dx = 0, dy = 0;      /* dx, dy: where w is in ws */
+
+   while (ws->parent) {
+      dx += (ws->posx == -(MaxInt) ? 0 : ws->posx) + ws->border;
+      dy += (ws->posy == -(MaxInt) ? 0 : ws->posy) + ws->border;
+      p = ws->parent->window;
+      left = Max(left, -dx);
+      top = Max(top, -dy);
+      right = Min(right, (int)p->width - dx);
+      bottom = Min(bottom, (int)p->height - dy);
+      ws = p;
+      }
+   if (usdl_safe_area(ws->win, &l, &t, &r, &b)) {
+      left = Max(left, l - dx);
+      top = Max(top, t - dy);
+      right = Min(right, r - dx);
+      bottom = Min(bottom, b - dy);
+      }
+   if (left >= right || top >= bottom)
+      left = top = right = bottom = 0;
+   *x = left;
+   *y = top;
+   *wd = right - left;
+   *ht = bottom - top;
+}
+
+/*
  * Subwindows have no window of their own: they are drawn over their
  * parent's canvas, later ones on top, when the top-level window is shown.
  */
@@ -569,9 +620,14 @@ static struct {
    } fingerwin[USDL_FINGERS + 1];
 
 /*
+ * With t in a window's input mask every finger is a left button, told
+ * apart by &finger.  Without it the first finger is SDL's mouse.  Which of
+ * the two a touch is, is settled when it goes down, so that a press has its
+ * release even if the mask changes meanwhile.
+ *
  * The window in top-level window ws that finger event ev is for, with the
- * position made relative to it; NULL if that window was closed under the
- * finger.
+ * position made relative to it; NULL if the finger is none for that window
+ * or the window was closed under it.
  */
 static wsp finger_window(wsp ws, struct usdl_event *ev)
 {

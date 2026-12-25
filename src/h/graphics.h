@@ -1036,7 +1036,9 @@ struct wbind_list {
 #define A_OVERLAY       92
 #define A_RESOLUTION    93
 #define A_TEXFILTER     94
+#define A_DPI           95
+#define A_SAFEAREA      96
 
-#define NUMATTRIBS      94
+#define NUMATTRIBS      96
 
 #define XICONSLEEP      20 /* milliseconds */

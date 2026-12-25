@@ -41,6 +41,7 @@
 #define LINEWIDTH(w) ((w)->context->linewidth)
 #define DISPLAYHEIGHT(w) sdl_displaysize(0)
 #define DISPLAYWIDTH(w) sdl_displaysize(1)
+#define WINDOWDPI(w) sdl_dpi(w)
 #define FS_SOLID UC_FILL_SOLID
 #define FS_STIPPLE UC_FILL_STIPPLED
 #define FS_OPAQUESTIPPLE UC_FILL_OPAQUESTIPPLED

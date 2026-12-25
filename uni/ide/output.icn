@@ -77,11 +77,17 @@ class OutputPane : EditableTextList()
          }
    end
 
+   #
+   # The place that line i names, if it is to be a link.
+   #
+   method place_on(i)
+      return ide_place_in(contents[i])
+   end
+
    method handle_press(e)
       local p
       self.EditableTextList.handle_press(e)
-      if e === &lpress & view.in_region() & p := ide_place_in(contents[cursor_y])
-      then {
+      if e === &lpress & view.in_region() & p := place_on(cursor_y) then {
          if parent_dialog.get_click_count() = 2 | p.a <= cursor_x < p.b then {
             is_held := &null
             open_place(cursor_y)
@@ -94,7 +100,7 @@ class OutputPane : EditableTextList()
    #
    method open_place(i)
       local p
-      p := ide_place_in(contents[i]) | fail
+      p := place_on(i) | fail
       return ide.open_place(p.file, p.line)
    end
 
@@ -119,6 +125,14 @@ class OutputPane : EditableTextList()
    #
    method col_x(s, c)
       return TextWidthEx(cbwin, s, 1, c, tab_width)
+   end
+
+   #
+   # Draw s, the text of line i with its tabs as blanks.
+   #
+   method draw_text(cw, xp, yp, i, s)
+      Fg(cw, ide_scheme().text)
+      left_string(cw, xp, yp, s)
    end
 
    method draw_line(xp, yp, i, dwin)
@@ -149,10 +163,9 @@ class OutputPane : EditableTextList()
             FillRectangle(cw, xp + x1, top, x2 - x1, line_height)
             }
          }
-      Fg(cw, sch.text)
-      left_string(cw, xp, yp, ds)
+      draw_text(cw, xp, yp, v.index, ds)
       # the place is drawn as a link
-      if p := ide_place_in(s) then {
+      if p := place_on(v.index) then {
          x1 := col_x(s, p.a)
          x2 := col_x(s, p.b)
          Fg(cw, sch.accent)

@@ -156,8 +156,16 @@ class ToolButton : Button(
    glyph,       # name of the glyph
    colour,      # field of the scheme with the glyph's colour, or &null
    command,     # name of the command the button gives, or &null
-   over         # non-null while the mouse is over the button
+   over,        # non-null while the mouse is over the button
+   compact      # non-null if the label is left out
    )
+
+   #
+   # The label as it is shown: none, if there is no room for it.
+   #
+   method shown_label()
+      return if \glyph & \compact then "" else \label | ""
+   end
 
    method set_glyph(s, c)
       glyph := s
@@ -172,7 +180,7 @@ class ToolButton : Button(
       local n
       if /glyph then return TextWidth(W, label) + 16
       n := glyph_size(h) + 12
-      if *\label > 0 then n +:= TextWidth(W, label) + 10
+      if *shown_label() > 0 then n +:= TextWidth(W, label) + 10
       return n
    end
 
@@ -234,10 +242,10 @@ class ToolButton : Button(
          center_string(cw, x + w / 2, y + h / 2, label)
       else {
          gs := glyph_size(h)
-         gx := x + (if *\label > 0 then 6 else (w - gs) / 2)
+         gx := x + (if *shown_label() > 0 then 6 else (w - gs) / 2)
          gy := y + (h - gs) / 2
          ide_glyph(W, glyph, gx, gy, gs, c)
-         if *\label > 0 then left_string(cw, gx + gs + 6, y + h / 2, label)
+         left_string(cw, gx + gs + 6, y + h / 2, shown_label())
          }
       Uncouple(cw)
       if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
@@ -252,7 +260,8 @@ end
 
 #
 # The tool bar: a row of tool buttons, each as wide as it needs, with
-# lines between its groups.
+# lines between its groups.  Labels are left out when there is no room
+# for them.
 #
 class IdeToolBar : Component(
    tools        # the buttons, and "|" where a group ends
@@ -287,6 +296,14 @@ class IdeToolBar : Component(
    method compute_absolutes()
       local c, tx, n
       self.Component.compute_absolutes()
+      tx := 8
+      every c := !tools do
+         if type(c) == "string" then tx +:= 9
+         else {
+            c.compact := &null
+            tx +:= c.wanted_width(cwin, h - 9) + 2
+            }
+      if tx > w then every (!children).compact := 1
       tx := 8
       every c := !tools do
          if type(c) == "string" then tx +:= 9

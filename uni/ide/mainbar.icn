@@ -45,7 +45,7 @@ class Mainbar(
    ui_programming_envi, tutorial_overview, ivib_interface_builder,
    cur_ide_win_setup, # which of the outline and the bottom pane are shown
    cur_ide_tb_status, # "show" or "hide": the state of the tool bar
-   preferences, replace_dialog, debuggIt, unicon_manpage,
+   preferences, replace_dialog, unicon_manpage,
    search_menu,
    key_items  # the menu items that show a key, each with its command
    )
@@ -112,12 +112,22 @@ class Mainbar(
    end
 
    #
-   # Leave the IDE. The debugger, if it runs, loses its terminal.
+   # Leave the IDE. The debugger, if it runs, ends.
    #
    method quit()
       ide.lsp.quit()
-      close(\ide.pty)
+      uidlog.PtyBox.finish()
+      ide.debug.quit()
+      save_debugger()
       exit(0)
+   end
+
+   method on_toggle_breakpoint(ev)
+      ide.debug.toggle_at_cursor()
+   end
+
+   method on_remove_breakpoints(ev)
+      ide.debug.remove_breakpoints()
    end
 
    method on_find(ev)
@@ -234,7 +244,7 @@ class Mainbar(
    # Run Code
    #
    method on_run_program(ev)
-      ide.run()
+      if ide.can_do("run") then ide.run()
    end
 
    method on_run_arguments(ev)
@@ -278,15 +288,39 @@ class Mainbar(
       ide.CurrentEditBox().toggle_comment(ev)
    end
 
-   method on_debuggIt(ev)
-      ide.debuggIt()
+   #
+   # Start debugging, or go on after a stop.
+   #
+   method on_debug(ev)
+      ide.debug.go()
    end
 
-   #
-   # Stop what Run > Debug started.
-   #
+   method on_udb_console(ev)
+      ide.debug.udb_console()
+   end
+
+   method on_pause(ev)
+      ide.debug.pause()
+   end
+
    method on_stop(ev)
-      if \ide.debugger = 1 then ide.end_debug()
+      ide.debug.stop()
+   end
+
+   method on_restart(ev)
+      ide.debug.restart()
+   end
+
+   method on_step_over(ev)
+      ide.debug.step("step_over")
+   end
+
+   method on_step_into(ev)
+      ide.debug.step("step_in")
+   end
+
+   method on_step_out(ev)
+      ide.debug.step("step_out")
    end
 
    #
@@ -674,7 +708,8 @@ $endif
          fontname ||:= \style
          }
       uidlog.MsgBox.set_attribs("font=" || fontname)
-      uidlog.PtyBox.set_attribs("font=" || fontname)
+      uidlog.PtyBox.set_font(fontname)
+      uidlog.DebugBox.set_font(fontname)
 
       every tab_item := !uidlog.FileTabSet.children do
          every buff_editable := !tab_item.children do {
@@ -733,6 +768,33 @@ $else
 $define PS "\\"
 $define FILE "_uirc"
 $endif
+
+   #
+   # The name of the file of settings.
+   #
+   method config_name()
+      return getenv("HOME" | "HOMEDIR" | "LOCALAPPDATA") || PS || FILE
+   end
+
+   #
+   # Write what the debugger keeps to the file of settings, and leave
+   # the other lines of the file as they are.
+   #
+   method save_debugger()
+      local f, L, line
+      L := []
+      if f := open(config_name(), "r") then {
+         while line := read(f) do
+            if not match("breakpoint=" | "watch=", line) then put(L, line)
+         close(f)
+         }
+      if f := open(config_name(), "w") then {
+         every write(f, !L)
+         ide.debug.save_settings(f)
+         close(f)
+         }
+   end
+
    method save_config()
       local f, pos_x, pos_y
       WAttrib("pos") ? {
@@ -747,7 +809,7 @@ $endif
       win_position := pos_x || "," || pos_y
       width := WAttrib("width")
       height := WAttrib("height")
-      if f := open(getenv("HOME"|"HOMEDIR"|"LOCALAPPDATA")||PS||FILE,"w") then {
+      if f := open(config_name(), "w") then {
          write(f,  "position=",win_position, "\n",
                "width=",width, "\n",
                "height=",height,"\n",
@@ -760,8 +822,9 @@ $endif
                "colours=", \ide_colours | "light", "\n",
                "indent=", integer(\ide_indent_width) | 3, "\n",
                "autoindent=", \ide_autoindent | "on", "\n",
-               "highlight=", \ide_highlight | "on", "\n"
+               "highlight=", \ide_highlight | "on"
                )
+         ide.debug.save_settings(f)
          close(f)
          }
       else
@@ -770,7 +833,7 @@ $endif
 
    method load_config()
       local f, line, n
-      if f := open(getenv("HOME"|"HOMEDIR"|"LOCALAPPDATA")||PS||FILE,"r") then {
+      if f := open(config_name(), "r") then {
          while line := read(f) do {
             line ? {
                if ="position" then {
@@ -826,6 +889,7 @@ $endif
                   tab(many('= \t'))
                   ide_highlight := tab(0)
                   }
+               else ide.debug.load_setting(tab(find("=")), move(1) & tab(0))
                }
             }
          close(f)
@@ -848,7 +912,7 @@ $endif
    #
    method menu_item(menu, label, handler, command, img)
       local m
-      m := TextMenuItem()
+      m := IdeMenuItem()
       m.set_label(label)
       m.connect(self, handler, ACTION_EVENT)
       m.set_img_left(\img)
@@ -1005,8 +1069,23 @@ $endif
       menu_10.set_label("Run")
       run_program := menu_item(menu_10, "Run", "on_run_program", "run")
       run_arguments := menu_item(menu_10, "Run Arguments...", "on_run_arguments")
-      debuggIt := menu_item(menu_10, "Debug", "on_debuggIt", "debug")
+      add_separator(menu_10)
+      menu_item(menu_10, "Start Debugging", "on_debug", "debug")
+      menu_item(menu_10, "Continue", "on_debug", "continue")
+      menu_item(menu_10, "Pause", "on_pause", "pause")
       menu_item(menu_10, "Stop", "on_stop", "stop")
+      menu_item(menu_10, "Restart", "on_restart", "restart")
+      add_separator(menu_10)
+      menu_item(menu_10, "Step Over", "on_step_over", "step_over")
+      menu_item(menu_10, "Step Into", "on_step_into", "step_into")
+      menu_item(menu_10, "Step Out", "on_step_out", "step_out")
+      add_separator(menu_10)
+      menu_item(menu_10, "Toggle Breakpoint", "on_toggle_breakpoint", "toggle_breakpoint")
+      menu_item(menu_10, "Remove All Breakpoints", "on_remove_breakpoints")
+$ifdef _UNIX
+      add_separator(menu_10)
+      menu_item(menu_10, "udb Console", "on_udb_console", "udb_console")
+$endif
       menu_bar_1.add(menu_10)
       menu_12 := Menu()
       menu_12.set_label("Project")

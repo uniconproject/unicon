@@ -38,10 +38,14 @@ global ide_indent_width,        # columns of one step of indentation
 #   "error" "warning" "info"   an underline, and a mark beside the line
 #   "read" "write"             a background behind the text
 #   "breakpoint"               a mark beside the line
-#   "exec"                     the line a debugged program is at
-# text is for whoever made the decoration, a diagnostic's message say.
+#   "exec"                     the line a debugged program is at; text, if
+#                              there is one, is shown after the line
+#   "frame"                    the line of a caller that is looked at
+# text is for whoever made the decoration, a diagnostic's message say; a
+# breakpoint that has one could not be set, and one with a condition
+# stops the program when that expression succeeds.
 #
-record ide_decoration(kind, line, col, endline, endcol, text)
+record ide_decoration(kind, line, col, endline, endcol, text, condition)
 
 #
 # This subclass of the remappable keybinder handles multi-key prefixes
@@ -184,6 +188,9 @@ class BuffEditableTextList : EditableTextList(
    serial,              # counts the changes of the text
    layers,              # name -> list of decorations
    by_line,             # line -> its decorations; null when to be made again
+   line_moves,          # the changes that moved lines, noted while this is
+                        # a list: the last line that stayed, the last of the
+                        # changed lines, and how far the others went
    bracket,             # [line, col, line, col] of the matching pair
    bracket_at,          # where bracket was looked for
    goal_x,              # x the cursor keeps while it goes up and down
@@ -345,6 +352,22 @@ class BuffEditableTextList : EditableTextList(
       set_gutter()
       self.EditableTextList.set_internal_fields()
       ide_slim_bars(self)
+      (\vsb).marked := self
+   end
+
+   #
+   # The breakpoints, and the line that a debugged program is at, as the
+   # scroll bar shows them.
+   #
+   method scroll_marks()
+      local d, sch
+      sch := ide_scheme()
+      every d := !!layers do
+         suspend [(d.line - 1.0) / *contents,
+                  case d.kind of {
+                     "breakpoint": sch.breakpoint
+                     "exec": sch.warn
+                     }]
    end
 
    #
@@ -692,6 +715,10 @@ class BuffEditableTextList : EditableTextList(
                          else if d.kind == "error" then "err" else "info"])
                squiggle(W, tx + x1, base + 1, x2 - x1)
                }
+            else if d.kind == "exec" & \d.text then {
+               Fg(W, sch.err)
+               DrawString(W, tx + col_x(s, *s + 1) + 4 * space_w, base, d.text)
+               }
 
          #
          # Cursor
@@ -724,16 +751,17 @@ class BuffEditableTextList : EditableTextList(
             worst := has_exec := has_break := &null
             every d := !decos[i] do
                case d.kind of {
-                  "exec": has_exec := 1
-                  "breakpoint": has_break := 1
+                  "exec" | "frame": has_exec := d.kind
+                  "breakpoint": has_break := d
                   "error" | "warning" | "info":
                      if rank[d.kind] > rank[\worst | ""] then worst := d.kind
                   }
             my := ly + (line_height - mark_size) / 2
             mx := vx + 2
-            if \has_break then draw_mark(W, sch, "breakpoint", mx, my)
-            if \has_exec then draw_mark(W, sch, "exec", mx, my, has_break)
-            draw_mark(W, sch, \worst, mx + mark_size + 1, my)
+            if \has_break then draw_mark(W, sch, "breakpoint", mx, my, has_break)
+            else if \has_exec then draw_mark(W, sch, \worst, mx, my)
+            if \has_exec then draw_mark(W, sch, has_exec, mx + mark_size + 1, my)
+            else draw_mark(W, sch, \worst, mx + mark_size + 1, my)
             }
          ly +:= line_height
          }
@@ -801,7 +829,7 @@ class BuffEditableTextList : EditableTextList(
    #
    # Draw the mark of a kind of decoration in the square at x, y.
    #
-   method draw_mark(W, sch, kind, x, y, on_break)
+   method draw_mark(W, sch, kind, x, y, d)
       local g, m, q
       g := mark_size
       m := g / 2
@@ -810,22 +838,22 @@ class BuffEditableTextList : EditableTextList(
          "breakpoint": {
             Fg(W, sch.breakpoint)
             FillArc(W, x, y, g - 1, g - 1)
-            }
-         "exec": {
-            # on a breakpoint, a smaller arrow in the breakpoint's disc
-            if \on_break then {
-               Fg(W, sch.bg)
-               x +:= 2
-               y +:= 2
-               g -:= 5
-               m := g / 2
-               q := g / 4
+            Fg(W, sch.gutter_bg)
+            # one that could not be set is hollow
+            if \ (\d).text then FillArc(W, x + 2, y + 2, g - 5, g - 5)
+            # two bars tell of a condition
+            if \ (\d).condition then {
+               if \d.text then Fg(W, sch.breakpoint)
+               FillRectangle(W, x + q, y + m - q, g - 1 - 2 * q, 0 < g / 8 | 1)
+               FillRectangle(W, x + q, y + m + q - 1, g - 1 - 2 * q, 0 < g / 8 | 1)
                }
-            else Fg(W, sch.accent)
+            }
+         "exec" | "frame": {
+            Fg(W, sch.warn)
             q <:= 1
-            FillPolygon(W, x, y + m - q, x + m, y + m - q,
-                        x + m, y, x + g, y + m, x + m, y + g,
-                        x + m, y + m + q, x, y + m + q)
+            (if kind == "exec" then FillPolygon else DrawPolygon)(W,
+               x, y + m - q, x + m, y + m - q, x + m, y, x + g, y + m,
+               x + m, y + g, x + m, y + m + q, x, y + m + q)
             }
          "error": {
             Fg(W, sch.err)
@@ -980,10 +1008,9 @@ class BuffEditableTextList : EditableTextList(
       if mx < gutter_width() then {
          i := (&y - view.y) / line_height + get_first_line()
          if i > *contents then fail
-         if mx < mark_w then
-            fire(GUTTER_CLICK_EVENT, i)
-         else if e === &lpress then
-            select_lines(i, i)
+         if e === &lpress then
+            if mx < mark_w then fire(GUTTER_CLICK_EVENT, i)
+            else select_lines(i, i)
          return
          }
       if e === &lpress & (&control | (ide_is_mac() & &meta)) then {
@@ -1031,6 +1058,30 @@ class BuffEditableTextList : EditableTextList(
             }
          }
       end_handle(e)
+   end
+
+   #
+   # The line whose marks the mouse is over; fails if it is elsewhere.
+   #
+   method mark_line()
+      local i
+      if view.x <= &x < view.x + \mark_w & view.y <= &y < view.y + view.h then {
+         i := (&y - view.y) / line_height + get_first_line()
+         return *contents >= i
+         }
+   end
+
+   #
+   # The tooltip of the editor is that of the breakpoint under the mouse.
+   #
+   method mark_tip()
+      local d, s
+      if (d := decorations_on(mark_line())).kind == "breakpoint" then
+         s := ide.debug.tip(d)
+      if s ~=== tooltip then {
+         tooltip := s
+         (\parent_dialog).other_tooltip()
+         }
    end
 
    method handle_drag(e,received)
@@ -1109,6 +1160,7 @@ class BuffEditableTextList : EditableTextList(
    end
 
    method handle_event(e)
+      local i
       if e === -12 then ide.lsp.mouse_moved(self)
       else ide.lsp.mouse_used()
       if (\popup).handle_event(e) then return
@@ -1120,8 +1172,10 @@ class BuffEditableTextList : EditableTextList(
          return
       else if e === &rrelease then {
          handle_release(e)
-         handle_right_click(e)
+         if i := mark_line() then fire(GUTTER_MENU_EVENT, i)
+         else handle_right_click(e)
          }
+      else if e === -12 then mark_tip()
       else self.EditableTextList.handle_event(e)
    end
 
@@ -1134,8 +1188,10 @@ class BuffEditableTextList : EditableTextList(
    # came.  Every edit comes through here.
    #
    method update_view_list(index, del, add)
+      local old
+      old := (\view_list)[index].str
       self.EditableTextList.update_view_list(index, del, add)
-      lines_changed(index, del, add)
+      lines_changed(index, del, add, old)
    end
 
    #
@@ -1148,17 +1204,24 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
-   # What is kept about the lines follows a change of them.
+   # What is kept about the lines follows a change of them.  old is the
+   # text that line index had, when one line was changed.
    #
-   method lines_changed(index, del, add)
+   method lines_changed(index, del, add, old)
       local d, n
       serial +:= 1
       lit_n >:= index
       if add ~= del then {
-         # what was below the change moves with it
+         # What was below the change moves with it, and so does a line
+         # that new lines were put before.  What was on lines that are
+         # gone comes to the line that took their place.
          n := index + del - 1
+         if add > del = 1 & trim(contents[index + add - 1]) == trim(\old) then
+            n -:= 1
+         put(\line_moves, [n, index + (0 < add | 1) - 1, add - del])
          every d := !!layers do {
             if d.line > n then d.line +:= add - del
+            else d.line >:= index + (0 < add | 1) - 1
             if \d.endline > n then d.endline +:= add - del
             }
          by_line := &null

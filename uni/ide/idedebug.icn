@@ -1,0 +1,1297 @@
+#
+# idedebug.icn - the debugger of the IDE
+#
+# IdeDebug keeps the breakpoints: they are set and removed in the
+# column of marks of an editor, move with the lines of the text as it
+# is edited, and are saved with the settings of the IDE.
+#
+# It runs a program under udb, one at a time: a DapClient (package dap)
+# starts udb and talks to it, and never waits.  The dispatcher tells of
+# input from udb and the program; what follows from it is done in the
+# listeners, whose names begin with "on_".
+#
+
+import gui
+import dap
+$include "guih.icn"
+$include "ideh.icn"
+
+#
+# A frame of the stopped program: udb's number for it, the name of its
+# procedure as it is shown, and the file and line it is at, if known.
+#
+record ide_frame(id, name, path, line)
+
+$define MEMBERS 200           # members of a structure asked for at a time
+$define SOON 150              # milliseconds that a step may take before
+                              # the window shows the program as running
+
+class IdeDebug : Ticker(
+   breakpoints, # path of a file -> list of its breakpoints, decorations
+                # that an open editor of the file has as well
+   mark_popup,  # the menu of the column of marks
+   mark_menu,
+   menu_tab,    # the tab and the line that the menu was opened for
+   menu_line,
+   asked,       # the breakpoint whose condition is asked for
+   # the session
+   client,      # the DapClient of the last session, or &null
+   active,      # non-null from the start of a session to its end
+   program,     # path of the main source file of the last session
+   sources,     # paths of the files that it is known to be made of
+   log,         # name of the file for what udb itself writes
+   files,       # the files of the client that the dispatcher knows
+   marks,       # a breakpoint as the client was given it -> its decoration
+   once,        # a breakpoint for the first stop only: [path, line]
+   told,        # non-null if it was said that the text has changed
+   paused_at,   # when a pause was asked for, or &null
+   stop_no,     # counts the stops and the frames looked at: what was
+                # asked for an earlier one is of no use when it comes
+   seen_state,  # the state that the window shows
+   crashed,     # the run-time error the program stopped at, or &null
+   frames,      # the frames of the stopped program, the newest first
+   roots,       # the scopes of the frame that is shown, ide_variables
+   asked_for,   # number of the requests for members without an answer
+   went_at,     # when the program went on, until the window shows it
+   frame,       # the frame that is shown, an ide_frame, or &null
+   watched      # the expressions that are watched, ide_watches
+   )
+
+   # ------------------------------------------------------------------
+   # Breakpoints
+   # ------------------------------------------------------------------
+
+   #
+   # Tab c has a new editor, or its file a new name: show the
+   # breakpoints of the file, and hear of clicks on its marks.
+   #
+   method attach(c)
+      local eb, L, p
+      eb := c.children[1]
+      if \active then /eb.line_moves := []
+      if L := eb.get_decorations("breakpoints") then {
+         # the text goes to another file, and its breakpoints with it
+         every p := key(breakpoints) do
+            if breakpoints[p] === L then breakpoints[p] := [: ::copy(!L) :]
+         breakpoints[\c.path] := L
+         }
+      else {
+         eb.connect(self, "on_mark", GUTTER_CLICK_EVENT)
+         eb.connect(self, "on_mark_menu", GUTTER_MENU_EVENT)
+         show(c, \breakpoints[\c.path])
+         }
+   end
+
+   #
+   # The list of the breakpoints in tab c, by line, one on a line: an
+   # edit can have brought two together.
+   #
+   method breakpoints_in(c)
+      local eb, L, d, seen
+      eb := c.children[1]
+      seen := set()
+      L := []
+      every d := !sortf(eb.get_decorations("breakpoints"), 2) do
+         if d.line <= *eb.contents & not member(seen, d.line) then {
+            insert(seen, d.line)
+            put(L, d)
+            }
+      return L
+   end
+
+   #
+   # Make list L the breakpoints of tab c.
+   #
+   method show(c, L)
+      /L := []
+      c.children[1].set_decorations("breakpoints", L)
+      if *L > 0 then breakpoints[\c.path] := L
+      else delete(breakpoints, \c.path)
+   end
+
+   #
+   # The breakpoint on line i of tab c.
+   #
+   method breakpoint_at(c, i)
+      local d
+      every d := !breakpoints_in(c) do
+         if d.line = i then return d
+   end
+
+   #
+   # Set a breakpoint on line i of tab c, with a condition if it is not
+   # empty, in place of the one that is there.
+   #
+   method set_breakpoint(c, i, condition)
+      local L, d
+      if /c.children[1].language then {
+         ide.notice("Only Unicon source has breakpoints")
+         fail
+         }
+      L := []
+      every put(L, d := !breakpoints_in(c) & d.line ~= i & d)
+      if "" === condition then condition := &null
+      put(L, ide_decoration("breakpoint", i, , , , , condition))
+      show(c, L)
+      changed(c)
+      return
+   end
+
+   #
+   # Remove the breakpoint on line i of tab c; fails if there is none.
+   #
+   method remove_breakpoint(c, i)
+      local L, d
+      breakpoint_at(c, i) | fail
+      L := []
+      every put(L, d := !breakpoints_in(c) & d.line ~= i & d)
+      show(c, L)
+      changed(c)
+      return
+   end
+
+   method toggle_breakpoint(c, i)
+      return remove_breakpoint(c, i) | set_breakpoint(c, i)
+   end
+
+   #
+   # Remove the breakpoints of all files.
+   #
+   method remove_breakpoints()
+      local c
+      breakpoints := table()
+      every c := !uidlog.FileTabSet.children do {
+         show(c)
+         changed(c)
+         }
+   end
+
+   #
+   # The breakpoints of tab c are others than they were.
+   #
+   method changed(c)
+      if \active & \c.path then {
+         give_breakpoints(c.path)
+         watch_files()
+         }
+   end
+
+   #
+   # Set a breakpoint on the line of the cursor, or remove it.
+   #
+   method toggle_at_cursor()
+      local c
+      c := ide.CurrentTabItem()
+      toggle_breakpoint(c, c.children[1].cursor_y)
+   end
+
+   #
+   # The column of marks was clicked.
+   #
+   method on_mark(ev)
+      toggle_breakpoint(ide.CurrentTabItem(), ev.get_param())
+   end
+
+   #
+   # The right button went up in the column of marks: open its menu.
+   #
+   method on_mark_menu(ev)
+      local d
+      menu_tab := ide.CurrentTabItem()
+      menu_line := ev.get_param()
+      /menu_tab.children[1].language & fail
+      d := breakpoint_at(menu_tab, menu_line) | &null
+      if /mark_popup then {
+         mark_popup := PopupMenu()
+         mark_popup.set_parent(uidlog)
+         uidlog.add(mark_popup)
+         }
+      mark_menu := Menu()
+      item(if \d then "Remove Breakpoint" else "Add Breakpoint", "on_menu_toggle")
+      item(if \ (\d).condition then "Change Condition..." else "Condition...",
+           "on_menu_condition")
+      if *breakpoints > 0 | \d then
+         item("Remove All Breakpoints", "remove_breakpoints")
+      mark_popup.set_menu(mark_menu)
+      mark_popup.init()
+      mark_popup.popup()
+   end
+
+   method item(label, handler)
+      local m
+      m := TextMenuItem()
+      m.set_label(label)
+      m.connect(self, handler, ACTION_EVENT)
+      mark_menu.add(m)
+      return m
+   end
+
+   method on_menu_toggle(ev)
+      toggle_breakpoint(menu_tab, menu_line)
+   end
+
+   #
+   # Ask for the condition of the breakpoint on the line of the menu.
+   #
+   method on_menu_condition(ev)
+      local d
+      d := breakpoint_at(menu_tab, menu_line) |
+         ide_decoration("breakpoint", menu_line)
+      asked := d
+      uidlog.Finder.ask("Stop at line " || menu_line || " when:", d.condition,
+                        self, "set_condition")
+   end
+
+   #
+   # The condition was given; without text there is none.
+   #
+   method set_condition(s)
+      # the line can have moved while the question was open
+      set_breakpoint(menu_tab, asked.line, trim(s, ' \t', 0))
+   end
+
+   #
+   # What the tooltip of breakpoint d says; fails if there is nothing.
+   #
+   method tip(d)
+      local s
+      s := ""
+      s ||:= "Stops when: " || \d.condition
+      if \d.text then s ||:= (if *s > 0 then "\n" else "") || d.text
+      return "" ~== s
+   end
+
+   #
+   # Give udb the breakpoints of the file at path: their lines are
+   # those that the program was built with.
+   #
+   method give_breakpoints(path)
+      local c, d, L, t
+      c := ide.find_tab(path) | &null
+      L := []
+      every d := if \c then !breakpoints_in(c) else !\breakpoints[path] do {
+         t := table("line", if \c then built_line(c, d.line) else d.line)
+         t["condition"] := \d.condition
+         marks[t] := d
+         put(L, t)
+         }
+      if (\once)[1] == path & (!L)["line"] = once[2] then once := &null
+      if (\once)[1] == path then put(L, table("line", once[2]))
+      client.set_breakpoints(path, L)
+   end
+
+   #
+   # udb has set the breakpoints of a file: those that it has set on
+   # another line go there, and those it could not set are shown so.
+   #
+   method on_breakpoints(body)
+      local c, i, d, r, w
+      c := ide.find_tab(body["path"]) | &null
+      every i := 1 to *body["breakpoints"] do {
+         r := body["breakpoints"][i]
+         w := body["wanted"][i] | break
+         d := \marks[w] | next
+         if r["verified"] === "__true__" then {
+            d.text := &null
+            if integer(r["line"]) ~= w["line"] then
+               d.line := if \c then line_now(c, r["line"]) else r["line"]
+            }
+         else
+            d.text := trim(\r["message"], ' \r\n', 0) | "This breakpoint cannot be set"
+         }
+      show(\c, breakpoints_in(c))
+   end
+
+   #
+   # The line of tab c that has the text that line i had when the
+   # program was built, and the other way round.  The editor notes the
+   # changes that move lines: the last line that stays where it is, the
+   # last one that is left of those that were changed, and how far the
+   # lines after them go.
+   #
+   method line_now(c, i)
+      local e
+      every e := !\c.children[1].line_moves do
+         if i > e[1] then i +:= e[3] else i >:= e[2]
+      return i
+   end
+
+   method built_line(c, i)
+      local L, k, e
+      L := \c.children[1].line_moves | return i
+      every k := *L to 1 by -1 do {
+         e := L[k]
+         if i > e[1] + e[3] then i -:= e[3] else i >:= e[1]
+         }
+      return i
+   end
+
+   # ------------------------------------------------------------------
+   # The session
+   # ------------------------------------------------------------------
+
+   #
+   # What the program does: "starting", "running" or "stopped"; "off"
+   # if there is no session.
+   #
+   method state()
+      return if /active then "off" else client.state
+   end
+
+   #
+   # Succeeds if the program can go on from where it has stopped.
+   #
+   method can_go()
+      return state() == "stopped" & /crashed & "stopped"
+   end
+
+   #
+   # Succeeds if the command of the given name can be carried out now;
+   # &null if it is none that depends on the session.
+   #
+   method can_do(command)
+      local st
+      # a short step does not show in the window
+      st := if \went_at then "stopped" else state()
+      if st == "stopped" & \crashed then st := "crashed"
+      return case command of {
+         "run" | "debug" | "udb_console": st == "off"
+         "continue" | "step_out": st == "stopped"
+         "step_over" | "step_into": st == ("stopped" | "off")
+         "pause":           st == "running"
+         "stop":            \active | (\uidlog.PtyBox).is_running()
+         "restart":         \active
+         "build":           st == ("off" | "stopped" | "crashed")
+         default:           "always"
+         }
+   end
+
+   #
+   # Start a session, or let the stopped program go on.
+   #
+   method go()
+      if /active then start()
+      else if can_go() then client.resume() & watch_files()
+      else if state() == "stopped" then
+         ide.notice("The program cannot go on after a run-time error: _
+                     stop or restart it")
+   end
+
+   #
+   # Go on by a step: "step_over", "step_in" or "step_out" of the client.
+   # Without a session, one starts and stops where main() begins.
+   #
+   method step(how)
+      if /active then {
+         if how ~== "step_out" then start(1)
+         }
+      else if can_go() then {
+         client.__m[how](client)
+         watch_files()
+         }
+   end
+
+   method pause()
+      if /active | not client.pause() then return
+      paused_at := now()
+      start_ticking()
+      watch_files()
+   end
+
+   #
+   # End the session, and with it the program.
+   #
+   method stop()
+      if /active then {
+         if uidlog.PtyBox.finish() then ide.update_tools()
+         return
+         }
+      client.stop(200)
+      watch_files()
+      pane().console.text.say("Stopped", "say")
+      finish()
+      ide.notice("The program was stopped")
+   end
+
+   method restart()
+      if /active then return
+      stop()
+      start()
+   end
+
+   #
+   # The IDE ends.
+   #
+   method quit()
+      if \client then client.stop(200)
+      remove(\log)
+   end
+
+   #
+   # Build the program of the current tab, if it is not up to date, and
+   # start a session with it; one that stops first where main() begins,
+   # if at_main is not null.
+   #
+   method start(at_main)
+      local back, c, target, args, p, dir
+      back := ide.CurrentTabItem()
+      c := main_tab(back) | fail
+      if back === ide.CurrentTabItem() then back := c
+      target := build(c) | fail
+      program := c.path
+      dir := c.filedirectory
+
+      # an earlier udb can still be there, about to end
+      (\client).stop(100)
+      watch_files()
+      /log := tempname("ui", ".udb")
+      client := DapClient([bintool("udb" | "udb.exe") | "udb"], log)
+      every client.listen(p := "stopped" | "continued" | "output" |
+                          "breakpoints" | "terminated", self, "on_" || p)
+      marks := table()
+      frames := []
+      stop_no := 0
+      told := crashed := paused_at := once := &null
+      if \at_main then once := [program, main_line(c)]
+      every (!uidlog.FileTabSet.children).children[1].line_moves := []
+      if \once & not member(breakpoints, program) then give_breakpoints(program)
+      every give_breakpoints(key(breakpoints))
+      ide.msg_dir := dir                 # of the files that errors name
+      args := ide_words(\xargs | "")
+      active := 1
+      pane().console.text.clear()
+      pane().console.text.say("Starting " || c.buffer_name() || quoted(args), "say")
+      if not client.start(target, args, dir) then {
+         on_terminated(table("error", client.error))
+         fail
+         }
+      if back ~=== ide.CurrentTabItem() then uidlog.FileTabSet.set_which_one(back)
+      ide.show_tab("debug")
+      start_ticking()
+      show_state()
+      return
+   end
+
+   #
+   # Build the program and start udb's own console with it.
+   #
+   method udb_console()
+      local c, target
+      if uidlog.PtyBox.is_running() then {
+         ide.show_tab("console")
+         return uidlog.PtyBox.take_focus()
+         }
+      c := main_tab(ide.CurrentTabItem()) | fail
+      target := build(c) | fail
+      ide.show_tab("console")
+      uidlog.PtyBox.start(target, c.filedirectory)
+      ide.update_tools()
+      return uidlog.PtyBox.take_focus()
+   end
+
+   method quoted(args)
+      local s
+      s := ""
+      every s ||:= " " || !args
+      return s
+   end
+
+   method start_ticking()
+      if not is_ticking() then gui::dispatcher.start_ticker(self, 50)
+   end
+
+   method now()
+      return gui::dispatcher.curr_time_of_day()
+   end
+
+   #
+   # While udb starts, the client is to be called often; and until a udb
+   # that was told to end has done so.
+   #
+   method tick()
+      client.process()
+      watch_files()
+      if \paused_at & now() - paused_at > 700 then {
+         paused_at := &null
+         if state() == "running" then
+            ide.notice("The program is waiting: it stops when it goes on")
+         }
+      if \went_at & now() - went_at > SOON then show_going()
+      if /paused_at & /went_at & client.state ~== "starting" &
+         *client.zombies = 0 then
+         gui::dispatcher.stop_ticker(self)
+   end
+
+   #
+   # The dispatcher has input from udb or the program.
+   #
+   method on_input(f)
+      client.process()
+      watch_files()
+      return
+   end
+
+   #
+   # Have the dispatcher wait for the files that the client has now, and
+   # show the state it is in.
+   #
+   method watch_files()
+      local L, f
+      L := set()
+      every insert(L, (\client).inputs())
+      every f := !(files -- L) do gui::dispatcher.remove_input(f)
+      every f := !(L -- files) do gui::dispatcher.add_input(f, self)
+      files := L
+      if state() ~== seen_state & /went_at then show_state()
+   end
+
+   #
+   # The pane of the Debug tab.
+   #
+   method pane()
+      return uidlog.DebugBox
+   end
+
+   #
+   # The program has stopped.
+   #
+   method on_stopped(body)
+      local reason, s
+      stop_no +:= 1
+      paused_at := went_at := &null
+      reason := body["reason"]
+      if \once then {
+         once := &null
+         give_breakpoints(program)
+         if reason === "breakpoint" then reason := "start"
+         }
+      crashed := if reason === "exception" then error_text(body["text"])
+                 else &null
+      if \body["description"] ? (tab(find(s := "in its condition: ")) & =s &
+                                 s := tab(0)) then {
+         reason := "condition"
+         pane().console.text.say("The condition of the breakpoint cannot be _
+                                  evaluated:\n" || s, "err")
+         }
+      clear_line()
+      show_state()
+      client.stack(self, "on_stack", [stop_no, reason])
+      uidlog.raise()
+   end
+
+   #
+   # The frames of the stopped program have come.
+   #
+   method on_stack(body, why, context)
+      local f, s, k, L
+      if old_answer(context[1]) then return
+      frames := []
+      every f := !\(\body)["stackFrames"] do
+         put(frames, ide_frame(f["id"], frame_name(f), (\f["source"])["path"] | &null,
+                               integer(f["line"])))
+      # a frame of a file that is not here cannot be shown
+      every k := 1 to *frames do
+         if stat(\frames[k].path) then break
+      s := case context[2] of {
+         "breakpoint": "Stopped at a breakpoint"
+         "condition":  "Stopped at a wrong condition"
+         "start":      "Stopped at the start"
+         "trace":      "Stopped at a tracepoint"
+         "data breakpoint": "Stopped at a watchpoint"
+         "step":       "Stopped after a step"
+         "pause":      "Paused"
+         "exception":  crashed
+         default:      "Stopped: " || context[2]
+         }
+      if f := frames[1] then
+         s ||:= (if \crashed then " (" else ", ") || place(f) ||
+                " in " || f.name || (if \crashed then ")" else "")
+      # udb has written an error itself
+      if context[2] ~== "step" & /crashed then
+         pane().console.text.say(s, "say")
+      pane().frames.set_rows(frames, s ? tab(find(", " | " (") | 0))
+      select_frame(k)
+      uidlog.Status.set_state(if \crashed then "error" else "pause", s,
+                              if \crashed then "err" else "warn")
+   end
+
+   #
+   # Succeeds if the answer to what was asked at stop number n is of no
+   # use any more.
+   #
+   method old_answer(n)
+      return n ~= stop_no | state() ~== "stopped"
+   end
+
+   #
+   # The place of frame f, as "file:line"; an empty string if udb does
+   # not know it.
+   #
+   method place(f)
+      local i
+      if /f.path then return "no source"
+      i := line_now(ide.find_tab(f.path), f.line) | f.line
+      return file_name(f.path) || ":" || i
+   end
+
+   #
+   # The name of the procedure of frame f as udb tells of it, without
+   # its arguments: "Class.method" for a method, whose name in udb is
+   # "Class_method", and "package::name" for one of a package.
+   #
+   method frame_name(f)
+      local s, p, i, lines, m
+      f["name"] ? {
+         s := tab(find("(") | 0)
+         p := ="(self=" | &null
+         }
+      if \p & lines := lines_of((\f["source"])["path"]) then {
+         # the source tells where the class ends in the name
+         every i := (integer(f["line"]) >= *lines | f["line"]) to 1 by -1 do {
+            lines[i] ? {
+               tab(many(' \t'))
+               if ="method" & tab(many(' \t')) then
+                  m := tab(many(&letters ++ &digits ++ '_'))
+               else m := ="initially"
+               }
+            if s[-*\m - 1:0] == "_" || m then {
+               s := s[1:-*m - 1] || "." || m
+               break
+               }
+            }
+         }
+      if i := find("__", s) & i > 1 then s := s[1:i] || "::" || s[i + 2:0]
+      return s
+   end
+
+   #
+   # The lines of the file at path: of its tab, if it is open.
+   #
+   method lines_of(path)
+      local c
+      if /path then fail
+      if c := ide.find_tab(path) then return c.children[1].contents
+      return buffer_read(path).lines
+   end
+
+   #
+   # What a run-time error says, in one line: its number, and what
+   # follows the source line with a caret under it.
+   #
+   method error_text(s)
+      local t, sep
+      /s := ""
+      trim(s, ' \r\n', 0) ? {
+         t := trim(tab(upto('\n') | 0), '\r')
+         sep := ": "
+         if tab(find("^\n") + 1) then
+            while move(1) do {
+               t ||:= sep || trim(tab(upto('\n') | 0), '\r')
+               sep := ", "
+               }
+         }
+      return "" ~== t | "Run-time error"
+   end
+
+   #
+   # Show frame k of the stopped program, or the first one: its file and
+   # line, and its variables.
+   #
+   method select_frame(k)
+      local f, c, keyboard, i, top
+      /k := 1
+      f := frames[k] | fail
+      stop_no +:= 1
+      pane().frames.choose(k)
+      frame := f
+      ask_scopes(f)
+      every ask_watch(!watched)
+      clear_line()
+      # the newest frame is where the program goes on
+      if top := ide.find_tab(\frames[1].path) then
+         show_line(top, line_now(top, frames[1].line))
+      if not stat(\f.path) then {
+         ide.notice("There is no source of " || f.name)
+         return
+         }
+      # what is typed goes where it went before
+      keyboard := uidlog.focus
+      c := ide.find_tab(f.path) | &null
+      i := if \c then line_now(c, f.line) else f.line
+      c := ide.places.show(ide_place_row(c, f.path, , i, 1)) | fail
+      if pane().has_part(keyboard) then uidlog.set_focus(keyboard)
+      if k = 1 then show_line(c, i)
+      else c.children[1].set_decorations("frame", [ide_decoration("frame", i)])
+      ide.sync()
+      return
+   end
+
+   #
+   # Mark line i of tab c as the one that the program is at; a run-time
+   # error is shown there as an error of the compiler would be.
+   #
+   method show_line(c, i)
+      local L, eb
+      eb := c.children[1]
+      i >:= *eb.contents
+      L := [ide_decoration("exec", i, , , , crashed)]
+      if \crashed then
+         put(L, ide_decoration("error", i, many(' \t', eb.contents[i]) | 1, i,
+                               *eb.contents[i] + 1, crashed))
+      eb.set_decorations("exec", L)
+   end
+
+   #
+   # Ask for the scopes of frame f, and for the variables of those that
+   # are open.  They are shown when all have come.
+   #
+   method ask_scopes(f)
+      asked_for := 0
+      client.scopes(f.id, self, "on_scopes", stop_no)
+   end
+
+   method on_scopes(body, why, n)
+      local s, name, v
+      if old_answer(n) then return
+      roots := []
+      every name := "Parameters" | "Locals" | "Statics" | "Globals" do
+         every s := !(\body)["scopes"] do
+            if s["name"] == name then
+               put(roots, ide_variable(name, , , s["variablesReference"], , 0))
+      every v := !roots do
+         if pane().variables.is_open(v) then ask_members(v)
+      members_shown(roots)
+   end
+
+   #
+   # Ask for the members of variable v, after the first start of them.
+   #
+   method ask_members(v, start)
+      if client.variables(v.ref, self, "on_members", [stop_no, v, roots],
+                          start, MEMBERS) then
+         asked_for +:= 1
+      else ide.notice("The members can be shown when the program is stopped")
+   end
+
+   #
+   # The row for the members of v's structure that were not asked for
+   # was chosen.
+   #
+   method ask_more(v)
+      ask_members(v.up, *v.up.members - 1)
+   end
+
+   method on_members(body, why, context)
+      local v, m, d, L
+      if old_answer(context[1]) then return
+      asked_for -:= 1
+      v := context[2]
+      L := \(\body)["variables"] | []
+      # the row that stood for the others goes
+      if /v.members | (v.members[-1].name == "" & pull(v.members)) then
+         /v.members := []
+      every d := !L do {
+         # not the variables that the compiler has made
+         if /v.up & match("__", d["name"]) then next
+         m := ide_variable(d["name"], d["value"], d["type"],
+                           d["variablesReference"], v, v.depth + 1)
+         put(v.members, m)
+         if pane().variables.is_open(m) then ask_members(m)
+         }
+      if *L = MEMBERS then
+         put(v.members, ide_variable("", "show more", , 0, v, v.depth + 1))
+      members_shown(context[3])
+   end
+
+   #
+   # Show the variables if all that was asked for has come.
+   #
+   method members_shown(L)
+      if asked_for = 0 then
+         pane().variables.set_roots(L, if *L = 0 then "No variables" else &null)
+   end
+
+   #
+   # Give variable v, which row i of the variables shows, the value of
+   # expression s.
+   #
+   method assign(v, s, i)
+      if state() == "stopped" then
+         client.set_variable(v.up.ref, v.name, s, self, "on_assigned", [stop_no, i])
+   end
+
+   method on_assigned(body, why, context)
+      if old_answer(context[1]) then return
+      if \why then return pane().variables.refuse(context[2], why)
+      # what else shows the variable has another value too
+      ask_scopes(frame)
+      every ask_watch(!watched)
+   end
+
+   # ------------------------------------------------------------------
+   # Expressions
+   # ------------------------------------------------------------------
+
+   #
+   # Make s the text of the watched expression i, or of one more if there
+   # is no such one; without text it goes.
+   #
+   method set_watch(i, s)
+      s := trim(s, ' \t', 0)
+      if *s = 0 then delete(watched, *watched >= i)
+      else {
+         if i > *watched then put(watched, ide_watch(s))
+         else watched[i] := ide_watch(s)
+         ask_watch(watched[i] | watched[-1])
+         }
+      show_watches()
+   end
+
+   method show_watches()
+      pane().watches.set_watches(watched)
+   end
+
+   #
+   # Ask for the value of w in the frame that is shown.
+   #
+   method ask_watch(w)
+      if state() == "stopped" & \frame then
+         client.evaluate(w.text, frame.id, "watch", self, "on_watch", [stop_no, w])
+      return
+   end
+
+   method on_watch(body, why, context)
+      local w
+      if old_answer(context[1]) then return
+      w := context[2]
+      w.error := why
+      w.value := string((\body)["result"]) | &null
+      pane().watches.invalidate()
+   end
+
+   #
+   # The user has typed expression s in the console.  "-exec " and a
+   # command of udb's console give that command.
+   #
+   method evaluate(s)
+      pane().console.text.write_text("> " || s || "\n", "in")
+      if /frame then return
+      # the window has commands of its own that let the program go on
+      if s ? (="-exec " & (tab(many(' ')) | 1) &
+              tab(many(&letters)) == ("r" | "run" | "q" | "quit" | "s" | "step" |
+                                      "ps" | "pstep" | "n" | "next" | "ret" |
+                                      "return" | "finish" | "c" | "cont" |
+                                      "continue" | "load")) then
+         return pane().console.text.say("Use the commands of the Run menu", "err")
+      client.evaluate(s, frame.id, "repl", self, "on_value",
+                      [stop_no, match("-exec ", s) | &null])
+   end
+
+   method on_value(body, why, context)
+      if \why then pane().console.text.say(why, "err")
+      else if /context[2] then
+         pane().console.text.say(string((\body)["result"]) | "", "out")
+      # the expression can have changed something
+      if not old_answer(context[1]) then {
+         ask_scopes(frame)
+         every ask_watch(!watched)
+         }
+   end
+
+   # ------------------------------------------------------------------
+   # The value of the name under the mouse
+   # ------------------------------------------------------------------
+
+   #
+   # Show the value of the name in line i of editor eb from column c1 to
+   # c2: of a field with what is before it, as in "self.at.x".  Fails
+   # if the program is not stopped.
+   #
+   method on_hover(eb, i, name, c1, c2)
+      local s, expr, c
+      static namech
+      initial namech := &letters ++ &digits ++ '_'
+      if state() ~== "stopped" | /frame then fail
+      s := eb.contents[i] | fail
+      c := c1
+      # names and dots before it; a call or a subscript is not evaluated
+      while c1 > 2 & s[c1 - 1] == "." & any(namech, s, c1 - 2) do {
+         c1 -:= 2
+         while c1 > 1 & any(namech, s, c1 - 1) do c1 -:= 1
+         }
+      if c1 > 1 then {
+         if s[c1 - 1] == "." then fail
+         if s[c1 - 1] == "&" then c1 -:= 1
+         }
+      expr := s[c1:c2]
+      return client.evaluate(expr, frame.id, "hover", self, "on_hover_value",
+                             [stop_no, eb, i, c, expr])
+   end
+
+   method on_hover_value(body, why, context)
+      local eb, i, c, t
+      eb := context[2]
+      i := context[3]
+      c := context[4]
+      # the mouse has moved on
+      if old_answer(context[1]) | member(ide.lsp.due, "mouse_rests") then return
+      t := (\body)["type"] | &null
+      # what is no value is for the language server to describe
+      if \why | t === "procedure" then return ide.lsp.ask_hover(eb, i, c)
+      ide.lsp.overlay.show_tip(eb,
+         ide.lsp.problem_lines(eb, i, c) |||
+            [box_line(context[5] || " = " || short(string(body["result"])) ||
+                      (" : " || \t | ""), "code")], i, c)
+      return
+   end
+
+   method short(s)
+      return if *s > 80 then s[1:78] || "..." else s
+   end
+
+   # ------------------------------------------------------------------
+   # The state of the program
+   # ------------------------------------------------------------------
+
+   #
+   # No line is the one that the program is at.
+   #
+   method clear_line()
+      ide.lsp.overlay.close_tip()
+      every (!uidlog.FileTabSet.children).children[1].set_decorations(
+         "exec" | "frame")
+   end
+
+   #
+   # The program goes on.  The window shows that when it has not
+   # stopped again soon.
+   #
+   method on_continued(body)
+      stop_no +:= 1
+      went_at := now()
+      start_ticking()
+   end
+
+   method show_going()
+      went_at := &null
+      if state() ~== "stopped" then {
+         frames := []
+         frame := &null
+         clear_line()
+         show_state()
+         }
+   end
+
+   #
+   # The program has written something, or udb says something.
+   #
+   method on_output(body)
+      local s, kind
+      s := string(\body["output"]) | return
+      kind := body["category"]
+      if kind === "stdout" then pane().console.text.write_text(s, "out")
+      else if state() == "starting" then return
+      else if kind === "stderr" then pane().console.text.say(s, "err")
+      else if not (trim(s, ' \r\n', 0) ?
+                   (="Continuing." | ="Stepping." | ="Nexting." | ="Returning." |
+                    ="Starting program" | ="Breakpoint #" | (="file " & find(", line ")))) then
+         # not what the window shows itself: the answer to a command
+         pane().console.text.say(s, "say")
+   end
+
+   #
+   # The program has ended, or udb has.
+   #
+   method on_terminated(body)
+      local s, f
+      if s := \body["error"] then {
+         s := "The debugger has ended: " || s
+         pane().console.text.say(s, "err")
+         # what udb wrote itself may tell why it does not start
+         if seen_state == ("off" | "starting") & f := open(\log) then {
+            every pane().console.text.say(!f \ 20, "say")
+            close(f)
+            }
+         ide.show_tab("debug")
+         }
+      else {
+         s := "The program has ended"
+         if not (integer(\body["exitCode"]) = 0) then
+            s ||:= " with exit status " || \body["exitCode"]
+         pane().console.text.say(s, "say")
+         }
+      finish()
+      ide.notice(s)
+   end
+
+   #
+   # The session is over.
+   #
+   method finish()
+      local c, d
+      active := crashed := once := paused_at := went_at := frame := &null
+      stop_no +:= 1
+      frames := []
+      clear_line()
+      every d := !!breakpoints do d.text := &null
+      every d := !watched do d.value := d.error := &null
+      every c := !uidlog.FileTabSet.children do {
+         c.children[1].line_moves := &null
+         c.children[1].invalidate()
+         }
+      start_ticking()
+      show_state()
+   end
+
+   #
+   # Make the tool bar, the status bar and the console agree with the
+   # state of the session.
+   #
+   method show_state()
+      local st
+      seen_state := st := state()
+      if st ~== "stopped" then uidlog.Status.set_state()
+      uidlog.Status.set_item("udb", if st ~== "off" then "udb" else &null,
+                             case st of {
+                                "running": ide_scheme().go
+                                "stopped": ide_scheme().warn
+                                default:   "ring"
+                                })
+      ide.set_debug_tools(active)
+      pane().show_state(st)
+   end
+
+   #
+   # Text was typed in the console: for the program to read while it
+   # runs, else an expression; with Control, one to watch.
+   #
+   method on_typed(ev)
+      local s
+      s := pane().console.field.take()
+      if &control then return set_watch(*watched + 1, s)
+      if state() == "stopped" then {
+         if *trim(s) > 0 then evaluate(s)
+         }
+      else if state() == "running" then {
+         pane().console.text.write_text(s || "\n", "in")
+         client.send_input(s || "\n") |
+            ide.notice("The program reads no input")
+         watch_files()
+         }
+   end
+
+   #
+   # The text of tab c was changed.
+   #
+   method text_changed(c)
+      if \active & /told & \c.path == !sources then {
+         told := 1
+         ide.notice(c.buffer_name() || " has changed: the program runs _
+                     the version of the last build")
+         }
+   end
+
+   # ------------------------------------------------------------------
+   # The program
+   # ------------------------------------------------------------------
+
+   #
+   # The line of the text of tab c where procedure main begins; fails
+   # if there is none.
+   #
+   method main_line(c)
+      local i, L
+      L := c.children[1].contents
+      every i := 1 to *L do
+         L[i] ? {
+            tab(many(' \t'))
+            if ="procedure" & tab(many(' \t')) & ="main" & (tab(many(' \t')) | 1) &
+               any('(') then return i
+            }
+   end
+
+   #
+   # The tab of the main file of the program that tab c belongs to: c
+   # itself, or the file that was debugged last or another open one that
+   # links the file of c.
+   #
+   method main_tab(c)
+      local m
+      if /c.path then {
+         ide.on_save_btn(, c) | fail
+         c := ide.CurrentTabItem()
+         }
+      if /c.children[1].language then {
+         ide.notice("Only Unicon programs can be debugged")
+         fail
+         }
+      if \project | main_line(c) then return c
+      if c.path == !\sources then
+         return ide.find_tab(program) | ide.handle_openfile( , program)
+      every m := !uidlog.FileTabSet.children do
+         if \m.path & main_line(m) & c.path == !files_of(m.path) then return m
+      ide.notice(c.buffer_name() || " has no procedure main")
+   end
+
+   #
+   # The files that the program with the main file at path is made of:
+   # that file, and those in its directory that are linked, and so on.
+   #
+   method files_of(path)
+      local L, i, dir, names, p
+      L := [path]
+      dir := path[1:-*file_name(path)]
+      i := 0
+      while path := L[i +:= 1] do
+         every p := dir || ide_links(lines_of(path)) || ".icn" do
+            if not (p == !L) & stat(p) then put(L, p)
+      return L
+   end
+
+   #
+   # Build the program of tab c, if one of its files is newer than what
+   # was made of it.  Returns the program's path; fails if there are
+   # errors, which are shown.
+   #
+   method build(c)
+      local p, old, t, exe, was, L
+      sources := files_of(c.path)
+      every p := !sources do
+         if (t := ide.find_tab(p)).is_modified() then
+            ide.on_save_btn(, t) | fail
+      if \project then {
+         was := ide.CurrentTabItem()
+         ide.complink() | fail
+         return buffer_path(icodename, c.filedirectory)
+         }
+      exe := c.path[1:-4]
+      t := stat(exe | exe || ".exe").mtime | 0
+      L := []
+      every p := !sources do {
+         if p ~== c.path then
+            if not (stat(p[1:-4] || ".u").mtime > stat(p).mtime) then put(L, p)
+         if stat(p).mtime >= t | (p ~== c.path & stat(p[1:-4] || ".u").mtime > t) then
+            old := 1
+         }
+      if *L > 0 then {
+         ide.compile_files(L, c.filedirectory) | fail
+         old := 1
+         }
+      if \old then {
+         if c ~=== ide.CurrentTabItem() then uidlog.FileTabSet.set_which_one(c)
+         uidlog.MsgBox.set_contents([""])
+         t := gettimeofday().sec
+         ide.complink() | fail
+         # the compiler can succeed and the linker not
+         if not (stat(exe | exe || ".exe").mtime >= t) then {
+            ide.show_tab("output")
+            fail
+            }
+         }
+      return exe
+   end
+
+   # ------------------------------------------------------------------
+   # Settings
+   # ------------------------------------------------------------------
+
+   #
+   # Write to f, the file of settings, a line for each breakpoint.
+   #
+   method save_settings(f)
+      local c, p, d
+      every c := !uidlog.FileTabSet.children do
+         breakpoints[\c.path] := breakpoints_in(c)
+      every p := !sort([: key(breakpoints) :]) do
+         every d := !breakpoints[p] do
+            write(f, "breakpoint=", p, ":", d.line, ":" || \d.condition | "")
+      every write(f, "watch=", (!watched).text)
+   end
+
+   #
+   # Take a line of the file of settings: name=s.  Fails if it is not
+   # one that save_settings() writes.
+   #
+   method load_setting(name, s)
+      local p, i, cond
+      case name of {
+         "breakpoint": s ? {
+            # the path can have a colon too
+            every tab(find(":")) do
+               if p := s[1:&pos] & move(1) & i := integer(tab(many(&digits))) &
+                  (pos(0) | (=":" & cond := ("" ~== tab(0)))) then break
+            if \i > 0 & stat(p) then {
+               /breakpoints[p] := []
+               put(breakpoints[p],
+                   ide_decoration("breakpoint", i, , , , , cond))
+               }
+            }
+         "watch": put(watched, ide_watch(s))
+         default: fail
+         }
+      return
+   end
+
+   initially
+      breakpoints := table()
+      files := set()
+      seen_state := "off"
+      stop_no := 0
+      frames := []
+      roots := []
+      watched := []
+end
+
+#
+# The words of a command line: they are separated by blanks, and what is
+# between quotes, or a character after a backslash, is taken as it is.
+#
+procedure ide_words(s)
+   local L, w, q
+   L := []
+   s ? repeat {
+      tab(many(' \t'))
+      if pos(0) then return L
+      w := ""
+      until pos(0) | any(' \t') do {
+         if q := tab(any('\'"')) then {
+            w ||:= tab(find(q) | 0)
+            move(1)
+            }
+         else {
+$ifdef _UNIX
+            ="\\"
+$endif
+            w ||:= move(1)
+            }
+         }
+      put(L, w)
+      }
+end
+
+#
+# Generate the names that the link declarations in L, the lines of a
+# source file, have.
+#
+procedure ide_links(L)
+   local i, s, w
+   i := 0
+   while s := L[i +:= 1] do
+      s ? {
+         tab(many(' \t'))
+         if ="link" & tab(many(' \t')) then
+            repeat {
+               w := (="\"" & 1(tab(find("\"")), move(1))) |
+                    tab(many(&letters ++ &digits ++ '_')) | &null
+               suspend \w
+               tab(many(' \t'))
+               if not =("," | "::") then break
+               tab(many(' \t'))
+               # the list goes on in the next line
+               if pos(0) | any('#') then {
+                  &subject := L[i +:= 1] | break
+                  tab(many(' \t'))
+                  }
+               }
+         }
+end

@@ -10,7 +10,7 @@ $include "keysyms.icn"
 $include "guih.icn"
 
 
-class ptyDispatcher : Dispatcher (ptys, connections, inputs)
+class ptyDispatcher : Dispatcher (connections, inputs)
 
    #
    # Have obj.on_input(f) called whenever select() reports the file f:
@@ -23,19 +23,6 @@ class ptyDispatcher : Dispatcher (ptys, connections, inputs)
 
    method remove_input(f)
       delete(inputs, f)
-   end
-
-   #
-   # The IDE reads the debugger's terminal.
-   #
-   method add_pty (n)
-      insert(ptys, n)
-      add_input(n, ide)
-   end
-
-   method remove_pty (n)
-      delete(ptys, n)
-      remove_input(n)
    end
 
    #
@@ -84,7 +71,6 @@ class ptyDispatcher : Dispatcher (ptys, connections, inputs)
 
    initially ()
       self$Dispatcher.initially()
-      ptys := set()
       connections := []
       inputs := table()
 

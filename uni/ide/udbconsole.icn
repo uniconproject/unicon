@@ -1,0 +1,97 @@
+#
+# udbconsole.icn -- udb's own console, in a pseudo-terminal (UNIX)
+#
+
+import gui
+import util
+
+$include "guih.icn"
+
+#
+# The pane of the Console tab.  It runs udb with its command line, for
+# what the debugger's window has no form for, and knows nothing of what
+# udb writes.
+#
+class UdbConsole : ConsolePane(
+   pty          # the terminal udb runs in, or &null
+   )
+
+   method is_running()
+      return \pty
+   end
+
+   #
+   # Run udb with the program target, in directory dir.
+   #
+   method start(target, dir)
+      local cwd
+      finish()
+      text.clear()
+      cwd := chdir()
+      chdir(dir)
+      pty := open(ide.quotes(bintool("udb") | "udb") || " --line " ||
+                  ide.quotes(target), "prw")
+      chdir(cwd)
+      if /pty then {
+         text.say("Cannot start udb", "err")
+         fail
+         }
+      gui::dispatcher.add_input(pty, self)
+      set_state()
+      return
+   end
+
+   #
+   # The dispatcher has input from udb; none is there when it has ended.
+   #
+   method on_input(f)
+      local s
+      if f ~=== pty then fail
+      if s := ready(f) then {
+         text.write_text(s, "out")
+         return
+         }
+      finish()
+      text.say("udb has ended", "say")
+      ide.update_tools()
+      fail
+   end
+
+   #
+   # Give udb the line that was typed.  The terminal echoes it.
+   #
+   method on_return(ev)
+      if \pty then {
+         write(pty, field.take())
+         text.go_end()
+         }
+   end
+
+   #
+   # Close the terminal, which ends udb and the program.
+   #
+   method finish()
+      if /pty then fail
+      gui::dispatcher.remove_input(pty)
+      close(pty)
+      pty := &null
+      set_state()
+      return
+   end
+
+   method set_state()
+      set_prompt(">", if \pty then "udb command, or input of the program"
+                      else "Run > udb Console starts udb here")
+      return
+   end
+
+   method take_focus()
+      get_parent_dialog_reference().set_focus(field)
+      return
+   end
+
+   initially(a[])
+      self.ConsolePane.initially()
+      set_state()
+      set_fields(a)
+end

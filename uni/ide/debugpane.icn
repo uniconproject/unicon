@@ -1,0 +1,1074 @@
+#
+# debugpane.icn - the Debug tab of the IDE's bottom pane
+#
+# DebugPane shows the state of a program that is debugged: the call
+# stack, the variables of one of its frames, expressions that are
+# watched, and a console with what the program writes, what the debugger
+# says, and a line to type in.
+#
+
+import gui
+$include "guih.icn"
+
+$define CONSOLE_LINES 5000    # lines that a console keeps
+$define CONSOLE_CHARS 200000  # characters that wait to be shown, at most
+$define HISTORY 100           # lines that are recalled
+
+#
+# A field without a border, for one line in a pane.  Esc and, when it
+# has a history, the Up and Down keys do something: Up goes back through
+# the lines that were entered before.
+#
+class IdeField : TextField(
+   hint,        # what is shown while the field is empty, or &null
+   history,     # the lines that were entered, or &null
+   recalled,    # index of the line of the history that is shown
+   on_esc       # [object, method] to call when Esc is pressed, or &null
+   )
+
+   method set_hint(s)
+      if hint ~=== s then {
+         hint := s
+         invalidate()
+         }
+   end
+
+   method keep_history()
+      history := []
+      recalled := 1
+   end
+
+   #
+   # Take the text of the field, and leave the field empty.
+   #
+   method take()
+      local s
+      s := get_contents()
+      if \history & *s > 0 then {
+         if s ~== history[-1] | *history = 0 then put(history, s)
+         if *history > HISTORY then pop(history)
+         recalled := *history + 1
+         }
+      set_contents("")
+      return s
+   end
+
+   method keeps(e)
+      return e === (Key_Left | Key_Right) |
+             (\history & e === (Key_Up | Key_Down)) | self.TextField.keeps(e)
+   end
+
+   method handle_event(e)
+      if \has_focus then {
+         if e === "\e" & \on_esc then {
+            on_esc[1].__m[on_esc[2]](on_esc[1], e)
+            return
+            }
+         if \history & e === (Key_Up | Key_Down) then {
+            recalled +:= if e === Key_Up then -1 else 1
+            recalled <:= 1
+            recalled >:= *history + 1
+            set_contents(history[recalled] | "")
+            return
+            }
+         }
+      return self.TextField.handle_event(e)
+   end
+
+   method display(buffer_flag)
+      local cw
+      self.TextField.display(1)
+      if \hint & *contents = 0 then {
+         cw := Clone(cbwin, "fg=" || ide_mix(ide_scheme().muted, ide_scheme().bg, 0.3),
+                     "font=" || uidlog.chrome_font)
+         left_string(cw, tx + 4, y + h / 2, hint)
+         Uncouple(cw)
+         }
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.TextField.initially()
+      clear_draw_border()
+      set_fields(a)
+end
+
+#
+# The text of a console.  It is written to in pieces of several kinds,
+# each in its colour: "out" is a program's output, "say" what the
+# debugger says, "err" an error, "in" what was typed.  What comes is
+# shown a few times a second, and the last lines are kept.
+#
+class ConsoleText : OutputPane(
+   runs,        # for each line, its pieces: lists of first column, kind
+   waiting,     # what is not shown yet: text and kind, alternately
+   waits        # number of characters waiting
+   )
+
+   method clear()
+      waiting := []
+      waits := 0
+      runs := [[]]
+      set_contents([""])
+   end
+
+   #
+   # Write s, a text of the given kind.
+   #
+   method write_text(s, kind)
+      if *s = 0 then return
+      if *s > CONSOLE_CHARS then s := s[-CONSOLE_CHARS:0]
+      put(waiting, s, kind)
+      waits +:= *s
+      # of a flood of output only the end is worth to be shown
+      while waits > CONSOLE_CHARS & *waiting > 2 do {
+         waits -:= *pop(waiting)
+         pop(waiting)
+         }
+      if not is_ticking() then set_ticker(60)
+      return
+   end
+
+   #
+   # Write the lines of s as lines of their own.
+   #
+   method say(s, kind)
+      s := trim(s, '\r\n', 0)
+      if *s = 0 then return
+      # a line that the program has begun is left as it is
+      return write_text("\f" || s || "\n", \kind | "say")
+   end
+
+   method tick()
+      show_waiting()
+      if \is_held & \direction then self.OutputPane.tick()
+      else if *waiting = 0 then stop_ticker()
+   end
+
+   method handle_drag(e)
+      self.OutputPane.handle_drag(e)
+      if *waiting > 0 & not is_ticking() then set_ticker(60)
+   end
+
+   #
+   # Succeeds if the end of the text is in view.
+   #
+   method at_end()
+      return /vsb | /line_height | get_last_line() >= *contents - 1
+   end
+
+   method go_end()
+      (\vsb).set_value(*contents * line_height)
+      return
+   end
+
+   #
+   # The end stays in view when the height changes.
+   #
+   method resize()
+      local e
+      e := at_end() | &null
+      self.OutputPane.resize()
+      if \e then go_end()
+   end
+
+   #
+   # Put what waits at the end of the text, and stay at the end if the
+   # end was in view.
+   #
+   method show_waiting()
+      local n, s, kind, l, e, cut
+      if *waiting = 0 | not is_dialog_open() | /view_list then return
+      e := at_end() | &null
+      n := *contents
+      while s := pop(waiting) do {
+         kind := pop(waiting)
+         s ? {
+            if ="\f" then {
+               if *contents[-1] > 0 then new_line()
+               }
+            while not pos(0) do {
+               l := tab(upto('\n') | 0)
+               if l[-1] == "\r" then l[-1] := ""
+               if *l > 0 then {
+                  # the piece goes on if it is of the kind of the last
+                  if not (runs[-1][-1][2] == kind) then
+                     put(runs[-1], [*contents[-1] + 1, kind])
+                  contents[-1] ||:= map(l, "\b\f\v\e", "    ")
+                  }
+               if ="\n" then new_line()
+               }
+            }
+         }
+      waits := 0
+      update_view_list(n, 1, *contents - n + 1)
+      if (cut := *contents - CONSOLE_LINES) > 0 then {
+         every 1 to cut do {
+            pop(contents)
+            pop(runs)
+            }
+         update_view_list(1, cut, 0)
+         cursor_y := 1 < cursor_y - cut | 1
+         cursor_x >:= *contents[cursor_y] + 1
+         clear_mark()
+         }
+      set_internal_fields()
+      if \e then go_end()
+      invalidate()
+   end
+
+   #
+   # The text is in line with the title of the pane.
+   #
+   method get_left_pos()
+      return self.OutputPane.get_left_pos() + 4
+   end
+
+   method get_subject_width()
+      return self.OutputPane.get_subject_width() + 4
+   end
+
+   method new_line()
+      put(contents, "")
+      put(runs, [])
+   end
+
+   #
+   # Only errors name places.
+   #
+   method place_on(i)
+      if (runs[i][1])[2] == "err" then return self.OutputPane.place_on(i)
+   end
+
+   method draw_text(cw, xp, yp, i, s)
+      local r, k, a, b, sch
+      sch := ide_scheme()
+      every k := 1 to *runs[i] do {
+         r := runs[i][k]
+         a := r[1]
+         b := runs[i][k + 1][1] | 0
+         Fg(cw, case r[2] of {
+            "say": sch.muted
+            "err": sch.err
+            "in":  sch.accent
+            default: sch.text
+            })
+         left_string(cw, xp + col_x(s, a), yp, detab(s[a:b], tab_width + 1))
+         }
+   end
+
+   initially(a[])
+      self.OutputPane.initially()
+      clear_draw_border()
+      runs := [[]]
+      waiting := []
+      waits := 0
+      set_fields(a)
+end
+
+#
+# A console: its text and, under it, a line to type in.
+#
+class ConsolePane : Component(
+   text,        # the text, a ConsoleText
+   field,       # the line to type in
+   prompt,      # what is written before the line
+   rows_h       # height of the line
+   )
+
+   method set_font(s)
+      every (text | field).set_attribs("font=" || s)
+   end
+
+   #
+   # Show s before the line to type in, and hint while it is empty.
+   #
+   method set_prompt(s, hint)
+      field.set_hint(hint)
+      if prompt ~=== s then {
+         prompt := s
+         if is_dialog_open() then {
+            resize()
+            invalidate()
+            }
+         }
+   end
+
+   method compute_absolutes()
+      local pw, th, fw
+      self.Component.compute_absolutes()
+      rows_h := WAttrib(field.cwin, "fheight") + 8
+      pw := TextWidth(field.cwin, prompt || " ")
+      text.set_pos(0, 0)
+      th := h - rows_h - 1
+      th <:= 0
+      text.set_size("100%", th)
+      fw := w - pw - 6
+      fw <:= 40
+      field.set_pos(12 + pw - 6, h - rows_h)
+      field.set_size(fw, rows_h)
+   end
+
+   method display(buffer_flag)
+      local cw, sch
+      sch := ide_scheme()
+      cw := Clone(field.cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, sch.bg)
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, sch.border)
+      DrawLine(cw, x, y + h - rows_h - 1, x + w - 1, y + h - rows_h - 1)
+      Fg(cw, sch.accent)
+      left_string(cw, x + 12, y + h - rows_h / 2, prompt)
+      Uncouple(cw)
+      every (text | field).display(1)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   #
+   # The line that was typed goes to who listens for ACTION_EVENT.
+   #
+   method on_return(ev)
+      fire(ACTION_EVENT, ev)
+   end
+
+   initially(a[])
+      local sch
+      self.Component.initially()
+      sch := ide_scheme()
+      prompt := ">"
+      text := ConsoleText()
+      text.set_attribs("font=" || fontname, "bg=" || sch.bg, "fg=" || sch.text)
+      text.set_contents([""])
+      add(text)
+      field := IdeField()
+      field.set_attribs("font=" || fontname, "bg=" || sch.bg, "fg=" || sch.text)
+      field.keep_history()
+      field.connect(self, "on_return", ACTION_EVENT)
+      add(field)
+      set_fields(a)
+end
+
+
+#
+# A list of rows, one of which can be chosen.
+#
+class RowList : LineBasedScrollArea(
+   rows,        # what the rows show
+   chosen,      # index of the chosen row, or &null
+   note,        # what is said under the rows, or &null
+   # a field over a row, while its text is edited
+   field,       # the field, or &null
+   field_row,   # the row
+   field_x,     # its x offset in the row
+   on_enter,    # name of the method that gets the text
+   # a refusal shown in place of a row's value, until the next event
+   bad_row, bad_text
+   )
+
+   #
+   # Edit text s, which row i shows from offset n on.  Return gives the
+   # text to the method named meth, with the row; Esc and a click
+   # elsewhere leave things as they are.
+   #
+   method edit_row(i, n, s, meth)
+      end_edit()
+      choose(i)
+      field_row := i
+      field_x := n
+      on_enter := meth
+      field := IdeField()
+      field.set_attribs("font=" || fontname, "bg=" || ide_scheme().bg,
+                        "fg=" || ide_scheme().text)
+      field.on_esc := [self, "end_edit"]
+      field.connect(self, "on_field", ACTION_EVENT)
+      add(field)
+      field.init()
+      place_field()
+      field.set_contents(s)
+      parent_dialog.set_focus(field)
+      invalidate()
+   end
+
+   #
+   # Put the field over its row.
+   #
+   method place_field()
+      local top
+      top := (field_row - get_first_line()) * line_height
+      # out of view it is below the view
+      if top < 0 then top := h + line_height
+      field.set_pos(field_x - 6, top + 1)
+      field.set_size(view.w - field_x + 4, line_height - 2)
+      field.resize()
+   end
+
+   method on_field(ev)
+      local s, i, meth
+      s := field.get_contents()
+      i := field_row
+      meth := on_enter
+      end_edit()
+      self.__m[meth](self, i, s)
+   end
+
+   #
+   # Take the field away.
+   #
+   method end_edit(e)
+      local f
+      f := \field | return
+      field := &null
+      if parent_dialog.focus === f then
+         parent_dialog.set_focus(if \accepts_focus_flag then self
+                                 else ide.CurrentEditBox())
+      remove(f)
+      f.finally()
+      invalidate()
+      return
+   end
+
+   #
+   # Show s as an error in place of the value in row i.
+   #
+   method refuse(i, s)
+      bad_row := i
+      bad_text := s
+      invalidate()
+   end
+
+   method get_line_height()
+      return WAttrib(cwin, "fheight") + 5
+   end
+
+   method get_line_count()
+      return *rows + (if \note then 2 else 0)
+   end
+
+   method get_subject_width()
+      return 1
+   end
+
+   method set_internal_fields()
+      self.LineBasedScrollArea.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+   method set_rows(L, s)
+      rows := L
+      note := s
+      if \chosen > *rows then chosen := &null
+      if \field_row > *rows then end_edit()
+      compute_and_invalidate()
+      return
+   end
+
+   method choose(i)
+      chosen := i
+      if is_dialog_open() then ensure_row_visible(\i)
+      invalidate()
+      return
+   end
+
+   #
+   # The row under the mouse.
+   #
+   method row_at()
+      local i
+      view.in_region() | fail
+      i := (&y - view.y) / line_height + get_first_line()
+      return *rows >= i
+   end
+
+   #
+   # A window like W with the bold font of the window's parts.
+   #
+   method bold(W)
+      return Clone(W, "font=" || uidlog.chrome_font || ",bold") |
+             Clone(W, "font=" || uidlog.chrome_font)
+   end
+
+   #
+   # Draw s in window cw from x with its middle at y, cut to n pixels.
+   #
+   method cut_string(cw, x, y, s, n)
+      s := detab(s)
+      if TextWidth(cw, s) > n then {
+         # so many characters are more than enough
+         s := s[1:n / 3]
+         while *s > 0 & TextWidth(cw, s || "...") > n do s[-1] := ""
+         s ||:= "..."
+         }
+      left_string(cw, x, y, s)
+      return TextWidth(cw, s)
+   end
+
+   method draw(subject_x, subject_y, vx, vy, vw, vh)
+      local cw, i, top, sch, last
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      top := vy
+      last := get_first_line() + (vh + line_height - 1) / line_height - 1
+      every i := get_first_line() to last do {
+         if i <= *rows then {
+            if i = \chosen then {
+               Fg(cw, sch.hover)
+               FillRectangle(cw, vx, top, vw, line_height)
+               }
+            draw_row(cw, i, top, vx, vw)
+            }
+         else if \note & i = *rows + (if *rows > 0 then 2 else 1) then {
+            Font(cw, uidlog.chrome_font)
+            Fg(cw, sch.muted)
+            cut_string(cw, vx + 12, top + line_height / 2, note, vw - 16)
+            }
+         top +:= line_height
+         }
+      if \field then {
+         place_field()
+         Fg(cw, sch.accent)
+         DrawRectangle(cw, field.x - 1, field.y - 1, field.w + 1, field.h + 1)
+         field.display(1)
+         }
+      Uncouple(cw)
+   end
+
+   method handle_event(e)
+      local i
+      if e ~=== -12 & \bad_row then {
+         bad_row := &null
+         invalidate()
+         }
+      if \field then {
+         if /field.has_focus |
+            (e === (&lpress | &rpress) & not field.in_region()) then end_edit()
+         else return field.handle_event(e)
+         }
+      (\vsb).handle_event(e)
+      if integer(e) = (-13 | -14) then {
+         if in_region() & \vsb then {
+            vsb.set_value(vsb.get_value() + (if e = -13 then -2 else 2) * line_height)
+            refresh()
+            }
+         }
+      else if e === -12 then show_tip()
+      else if e === (&lpress | &rpress) & i := row_at() then press_row(i, e)
+      else if \has_focus then {
+         case e of {
+            Key_Up:   choose(0 < \chosen - 1 | 1)
+            Key_Down: choose(*rows >= \chosen + 1 | *rows)
+            default:  press_key(e)
+            }
+         }
+   end
+
+   #
+   # The tooltip is that of the row under the mouse.
+   #
+   method show_tip()
+      local s
+      s := row_tip(row_at()) | &null
+      if s ~=== tooltip then {
+         tooltip := s
+         (\parent_dialog).other_tooltip()
+         }
+   end
+
+   #
+   # What the tooltip says for row i; fails if there is none.
+   #
+   method row_tip(i)
+   end
+
+   method keeps(e)
+      return e === (Key_Up | Key_Down | Key_Left | Key_Right)
+   end
+
+   #
+   # The field of the scheme with the colour of value s.
+   #
+   method value_colour(s)
+      return if /s then "muted"
+             else if any('"\'', s) then "str"
+             else if s ? ((="-" | "") & any(&digits)) then "num"
+             else if match("failure" | "&null", s) then "muted"
+             else "text"
+   end
+
+   #
+   # Draw row i with cw between vx and vx + vw, with its top at top.
+   #
+   abstract method draw_row(cw, i, top, vx, vw)
+
+   #
+   # The mouse went down on row i.
+   #
+   abstract method press_row(i, e)
+
+   #
+   # Key e was pressed while the rows have the keyboard.
+   #
+   method press_key(e)
+   end
+
+   initially(a[])
+      self.LineBasedScrollArea.initially()
+      clear_draw_border()
+      rows := []
+      set_attribs("bg=" || ide_scheme().bg, "fg=" || ide_scheme().text)
+      set_fields(a)
+end
+
+#
+# The call stack: the rows are the frames of the stopped program.  A
+# click on one shows it.
+#
+class StackList : RowList()
+
+   method draw_row(cw, i, top, vx, vw)
+      local sch, f, s, my, n
+      sch := ide_scheme()
+      f := rows[i]
+      my := top + line_height / 2
+      if i = 1 then ide_glyph(cw, "arrow", vx + 4, my - 8, 16, sch.warn)
+      s := ide.debug.place(f)
+      n := TextWidth(cw, s)
+      # the place gives way to the name
+      if n > vw / 2 then n := 0
+      Fg(cw, if s == "no source" then sch.muted else sch.text)
+      cut_string(cw, vx + 26, my, f.name, vw - 26 - n - 16)
+      Fg(cw, sch.muted)
+      if n > 0 then left_string(cw, vx + vw - n - 8, my, s)
+   end
+
+   method press_row(i, e)
+      ide.debug.select_frame(i)
+   end
+
+   initially(a[])
+      self.RowList.initially()
+      set_fields(a)
+end
+
+#
+# A variable, or a member of a structure, as a row of the tree shows
+# it: its name, value and type; udb's number for its members, 0 if there
+# are none; the variable that it is a member of; how deep in the tree
+# it is; and its members, a list, once they are known.  A scope is one
+# without a value.  members can end with one named "", which stands for
+# those that were not asked for.
+#
+record ide_variable(name, value, type, ref, up, depth, members)
+
+#
+# The variables of the frame that is shown: a tree whose roots are the
+# scopes.  What was open stays open from stop to stop, by name.
+#
+class VariableTree : RowList(
+   roots,       # the scopes, ide_variables
+   opened,      # the paths of the variables whose members are shown
+   old          # non-null while the program runs: the values are old
+   )
+
+   #
+   # What names variable v in the table of the open ones: its name and
+   # those of the variables that it is in.
+   #
+   method path(v)
+      return (path(\v.up) || "\t" | "") || v.name
+   end
+
+   method is_open(v)
+      return v.ref ~= 0 & member(opened, path(v))
+   end
+
+   #
+   # Show the scopes of list L, or say s.
+   #
+   method set_roots(L, s)
+      local p, i
+      # the chosen row is followed by its name
+      p := path(rows[\chosen]) | &null
+      chosen := old := &null
+      roots := L
+      note := s
+      show_rows()
+      if \p & path(rows[i := 1 to *rows]) == p then choose(i)
+      return
+   end
+
+   method set_old()
+      old := 1
+      invalidate()
+   end
+
+   #
+   # Make the rows from the tree again.
+   #
+   method show_rows()
+      local L
+      L := []
+      every put(L, below(!roots))
+      set_rows(L, note)
+   end
+
+   #
+   # Generate variable v and what is shown of its members.
+   #
+   method below(v)
+      suspend v
+      if is_open(v) then suspend below(!\v.members)
+   end
+
+   #
+   # Show the members of variable v, or show them no longer.
+   #
+   method toggle(v)
+      if v.ref = 0 then return
+      if is_open(v) then delete(opened, path(v))
+      else {
+         insert(opened, path(v))
+         if /v.members then return ide.debug.ask_members(v)
+         }
+      show_rows()
+   end
+
+   #
+   # The x offset of the values: the names have two fifths of the width.
+   #
+   method value_x(vw)
+      return (vw * 2) / 5
+   end
+
+   #
+   # The offset of the value of variable v, whose name can be far to
+   # the right.
+   #
+   method name_width(v, vw)
+      local n
+      n := value_x(vw)
+      n <:= 16 * v.depth + 78
+      return n
+   end
+
+   method draw_row(cw, i, top, vx, vw)
+      local sch, v, my, nx, x2, W
+      sch := ide_scheme()
+      v := rows[i]
+      my := top + line_height / 2
+      nx := vx + 4 + 16 * v.depth
+      if v.ref ~= 0 then
+         ide_glyph(cw, if is_open(v) then "down" else "right", nx, my - 8, 16,
+                   sch.muted)
+      nx +:= 18
+      if /v.up then {
+         W := bold(cw)
+         Fg(W, sch.text)
+         left_string(W, nx, my, v.name)
+         Uncouple(W)
+         return
+         }
+      if v.name == "" then {
+         Fg(cw, sch.accent)
+         cut_string(cw, nx, my, v.value, vx + vw - nx - 4)
+         return
+         }
+      x2 := vx + name_width(v, vw)
+      Fg(cw, sch.decl)
+      cut_string(cw, nx, my, v.name, x2 - nx - 8)
+      if i = \bad_row then {
+         Fg(cw, sch.err)
+         cut_string(cw, x2, my, bad_text, vx + vw - x2 - 4)
+         return
+         }
+      Fg(cw, if \old then sch.muted else sch[value_colour(v.value)])
+      cut_string(cw, x2, my, if \old then "..." else v.value, vx + vw - x2 - 4)
+   end
+
+   #
+   # A value that is cut is shown whole, but for a very long one.
+   #
+   method row_tip(i)
+      local s, t
+      s := \rows[i].value | fail
+      if \old | value_x(view.w) + 4 + TextWidth(cwin, s) <= view.w then fail
+      t := ""
+      s ? every 1 to 10 do {
+         t ||:= tab(&pos + 80 | 0)
+         if pos(0) then break
+         t ||:= "\n"
+         }
+      return if *s > 800 then t || "..." else t
+   end
+
+   #
+   # A click before the value opens and closes a row; two clicks on a
+   # row with a value edit it.
+   #
+   method press_row(i, e)
+      local v
+      choose(i)
+      v := rows[i]
+      if v.name == "" then ide.debug.ask_more(v)
+      else if /v.up | (v.ref ~= 0 & &x < view.x + value_x(view.w)) then toggle(v)
+      else if parent_dialog.get_click_count() = 2 then edit_value(i)
+   end
+
+   method press_key(e)
+      local v
+      v := rows[\chosen] | fail
+      if v.name == "" then {
+         if e === "\r" then ide.debug.ask_more(v)
+         }
+      else if (e === Key_Right & not is_open(v)) | (e === Key_Left & is_open(v)) then
+         toggle(v)
+      else if e === Key_F2 | (e === "\r" & v.ref = 0) then edit_value(chosen)
+      else if e === "\r" then toggle(v)
+   end
+
+   #
+   # Edit the value in row i.
+   #
+   method edit_value(i)
+      local v
+      v := rows[i]
+      if /v.up then return
+      if \old then
+         return ide.notice("A value can be changed when the program is stopped")
+      # the image of a structure or a large integer is no expression
+      edit_row(i, name_width(v, view.w), if v.ref ~= 0 | find("(~", v.value) then ""
+                                  else v.value, "value_typed")
+   end
+
+   method value_typed(i, s)
+      if s ~== rows[i].value & *s > 0 then ide.debug.assign(rows[i], s, i)
+   end
+
+   initially(a[])
+      self.RowList.initially()
+      set_attribs("font=" || fontname)
+      set_accepts_focus()
+      roots := []
+      opened := set()
+      every insert(opened, "Parameters" | "Parameters\tself" | "Locals")
+      set_fields(a)
+end
+
+#
+# An expression that is evaluated at each stop: its text, and its value
+# or, in error, why it has none.
+#
+record ide_watch(text, value, error)
+
+#
+# The expressions that are watched, and a last row to add one.  Two
+# clicks on an expression edit it, and Delete removes it.
+#
+class WatchList : RowList(
+   old          # non-null while the program runs: the values are old
+   )
+
+   method set_watches(L)
+      set_rows(L ||| [&null])
+      # the pane gives the list the room that it needs
+      if is_dialog_open() then parent.parent.resize()
+      return
+   end
+
+   method value_x(vw)
+      return (vw * 2) / 5
+   end
+
+   method draw_row(cw, i, top, vx, vw)
+      local sch, r, my, s
+      sch := ide_scheme()
+      my := top + line_height / 2
+      r := rows[i]
+      if /r then {
+         Font(cw, uidlog.chrome_font)
+         Fg(cw, sch.muted)
+         left_string(cw, vx + 12, my, "+ expression")
+         return
+         }
+      Fg(cw, sch.text)
+      cut_string(cw, vx + 12, my, r.text, value_x(vw) - 20)
+      s := \r.error | \r.value | return
+      if \old then s := "..."
+      Fg(cw, if \old | \r.error then sch.muted else sch[value_colour(r.value)])
+      cut_string(cw, vx + value_x(vw), my, s, vw - value_x(vw) - 4)
+   end
+
+   method row_tip(i)
+      local s
+      s := \ (\rows[i]).error | \ (\rows[i]).value | fail
+      if TextWidth(cwin, s) > view.w - value_x(view.w) - 4 then
+         return if *s > 200 then s[1:200] || "..." else s
+   end
+
+   method press_row(i, e)
+      choose(i)
+      if /rows[i] | parent_dialog.get_click_count() = 2 then edit_watch(i)
+   end
+
+   method press_key(e)
+      if e === ("\r" | Key_F2) then edit_watch(\chosen)
+      else if e === ("\d" | "\b") & \rows[\chosen] then
+         ide.debug.set_watch(chosen, "")
+   end
+
+   method edit_watch(i)
+      edit_row(i, 12, (\rows[i]).text | "", "watch_typed")
+   end
+
+   method watch_typed(i, s)
+      ide.debug.set_watch(i, s)
+   end
+
+   initially(a[])
+      self.RowList.initially()
+      set_attribs("font=" || fontname)
+      set_accepts_focus()
+      rows := [&null]
+      set_fields(a)
+end
+
+#
+# A part of the pane: a title and what is under it.
+#
+class PaneSection : Component(
+   title,
+   content      # the component under the title
+   )
+
+   method title_height()
+      return WAttrib(cwin, "fheight") + 9
+   end
+
+   method resize()
+      content.set_pos(0, title_height())
+      content.set_size("100%", "100%-" || title_height())
+      self.Component.resize()
+   end
+
+   method display(buffer_flag)
+      local cw, sch
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy")
+      Fg(cw, sch.bg)
+      FillRectangle(cw, x, y, w, title_height())
+      Font(cw, uidlog.chrome_font || ",bold")
+      Fg(cw, sch.muted)
+      left_string(cw, x + 12, y + title_height() / 2 + 1, title)
+      Uncouple(cw)
+      content.display(1)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(s, c)
+      self.Component.initially()
+      title := s
+      content := c
+      add(content)
+end
+
+#
+# The Debug tab: the call stack and the variables of the stopped
+# program, and at the right the watched expressions above its console.
+#
+class DebugPane : Component(
+   frames,      # the call stack
+   variables,   # the variables of the frame that is shown
+   watches,     # the expressions that are watched
+   console      # the console of the program
+   )
+
+   method set_font(s)
+      every (variables | watches).set_attribs("font=" || s)
+      console.set_font(s)
+   end
+
+   #
+   # Succeeds if component c is a part of the pane.
+   #
+   method has_part(c)
+      return \c === generate_components()
+   end
+
+   #
+   # The session is in state st.
+   #
+   method show_state(st)
+      case st of {
+         "off":     console.set_prompt(">", "F5 starts the program of the current file")
+         "stopped": console.set_prompt(">", "expression to evaluate")
+         default:   console.set_prompt("input:", "text for the program to read")
+         }
+      watches.old := if st == "stopped" then &null else 1
+      watches.invalidate()
+      if st == "off" then {
+         frames.choose()
+         frames.set_rows([], "Not running")
+         variables.set_roots([])
+         }
+      else if st ~== "stopped" then {
+         frames.choose()
+         frames.set_rows([], if st == "running" then "Running" else "Starting")
+         variables.set_old()
+         }
+   end
+
+   #
+   # Give the columns their widths; the console has what is left.
+   #
+   method resize()
+      local w1, w2, wh, lh
+      compute_absolutes()
+      w1 := w / 5
+      w1 >:= 250
+      w1 <:= 130
+      w2 := (w * 7) / 25
+      w2 >:= 460
+      w2 <:= 180
+      children[1].set_pos(0, 0)
+      children[1].set_size(w1, "100%")
+      children[2].set_pos(w1 + 1, 0)
+      children[2].set_size(w2, "100%")
+      # the watches get what they need, of at most four tenths
+      lh := watches.get_line_height()
+      wh := (h * 4 / 10 - children[3].title_height()) / lh
+      wh >:= *watches.rows
+      wh <:= 1
+      wh := children[3].title_height() + wh * lh + 2
+      children[3].set_pos(w1 + w2 + 2, 0)
+      children[3].set_size(w - w1 - w2 - 2, wh)
+      children[4].set_pos(w1 + w2 + 2, wh + 1)
+      children[4].set_size(w - w1 - w2 - 2, h - wh - 1)
+      every (!children).resize()
+      invalidate()
+   end
+
+   method display(buffer_flag)
+      local cw, i
+      every (!children).display(1)
+      cw := Clone(cbwin, "fg=" || ide_scheme().border, "linewidth=1",
+                  "linestyle=solid")
+      every i := 2 | 3 do
+         DrawLine(cw, children[i].x - 1, y, children[i].x - 1, y + h - 1)
+      DrawLine(cw, children[4].x, children[4].y - 1, x + w - 1, children[4].y - 1)
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Component.initially()
+      frames := StackList()
+      add(PaneSection("CALL STACK", frames))
+      variables := VariableTree()
+      add(PaneSection("VARIABLES", variables))
+      watches := WatchList()
+      add(PaneSection("WATCH", watches))
+      console := ConsolePane()
+      add(PaneSection("CONSOLE", console))
+      set_fields(a)
+end

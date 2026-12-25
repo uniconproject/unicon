@@ -45,6 +45,8 @@ global linebreak, uidlog, browser, browserversion, docpath, UIDE_VERS,
        is_MSWindows, win_dialogs, PATHSEP, win_position,
        fontname
 
+$define DEBUG_LINES 14        # lines of the bottom pane with the Debug tab
+
 #$define lpr "enscript -b \" \" -1 -Plex3normal"
 ##$define HELP_PATH "help"
 
@@ -61,6 +63,7 @@ class UIDE : Dialog(
    tab_item_1, tab_item_2, tab_item_4,
    tab_problems, ProblemBox,    # the problems of the open files
    tab_results, ResultBox,      # the uses of a name
+   debug_tab, DebugBox, # the Debug tab and its pane
    Status,              # the status bar
    Finder,              # the bar for searching, under the editor
    ui_Preferences,
@@ -242,8 +245,13 @@ class UIDE : Dialog(
       menubar.on_exit(ev)
    end
 
+   #
+   # Another tab of the bottom pane is shown: the Debug tab has more
+   # lines than the others.
+   #
    method change(e)
-#      write("The tabset selection changed.")
+      set_bottom_lines(if DevTabSet.which_one === debug_tab then DEBUG_LINES
+                       else &null)
    end
 
    #
@@ -428,17 +436,21 @@ class UIDE : Dialog(
       MsgBox.set_contents([""])
       tab_item_1.add(MsgBox)
 
-      PtyBox := ShellETL()
-      PtyBox.clear_draw_border()
+      PtyBox := UdbConsole()
       PtyBox.set_pos(0, 0)
       PtyBox.set_size("100%", "100%")
-      PtyBox.set_attribs("font="||fontname)
-      PtyBox.set_attribs("bg=" || sch.bg)
-      PtyBox.set_attribs("fg=" || sch.text)
-      PtyBox.set_contents([""])
       tab_item_4 := TabItem()
       tab_item_4.set_label("Console")
       tab_item_4.add(PtyBox)
+
+      DebugBox := DebugPane()
+      DebugBox.set_pos(0, 0)
+      DebugBox.set_size("100%", "100%")
+      DebugBox.console.connect(ide.debug, "on_typed", ACTION_EVENT)
+      debug_tab := TabItem()
+      debug_tab.set_label("Debug")
+      debug_tab.add(DebugBox)
+      ide.debug.show_watches()
 
       EditBox := BuffEditableTextList()
       EditBox.set_pos(0, 0)
@@ -456,6 +468,7 @@ class UIDE : Dialog(
       DevTabSet.add(tab_item_1)
       DevTabSet.add(tab_item_4)
       DevTabSet.add(tab_results)
+      DevTabSet.add(debug_tab)
       DevTabSet.set_which_one(tab_problems)
       DevTabSet.connect(self, "change", SELECTION_CHANGED_EVENT)
       self.add(DevTabSet)
@@ -467,6 +480,7 @@ class UIDE : Dialog(
       tab_item_2.add(EditBox)
       tab_item_2.keep_clean()
       EditBox.connect(tab_item_2, "on_content_changed", CONTENT_CHANGED_EVENT)
+      ide.debug.attach(tab_item_2)
       FileTabSet.add(tab_item_2)
       FileTabSet.set_which_one(tab_item_2)
       self.add(FileTabSet)

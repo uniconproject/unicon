@@ -13,14 +13,14 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	templates.icn definitions.icn uproject.icn \
 	classbrowser.icn utags.icn bufferio.icn \
 	findbar.icn pattern.icn online.icn about.icn ptyDispatcher.icn \
-	shelletl.icn editmenu.icn commands.icn scheme.icn hilite.icn \
-	toolbtn.icn statusbar.icn output.icn chrome.icn
+	editmenu.icn commands.icn scheme.icn hilite.icn \
+	toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn udbconsole.icn
 
 OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
 	uproject.u classbrowser.u utags.u findbar.u pattern.u \
-	online.u about.u ptyDispatcher.u shelletl.u editmenu.u bufferio.u commands.u \
-	scheme.u hilite.u toolbtn.u statusbar.u output.u chrome.u
+	online.u about.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
+	scheme.u hilite.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u udbconsole.u
 
 .PHONY: ivib
 
@@ -94,9 +94,6 @@ pattern.u: pattern.icn
 ptyDispatcher.u: ptyDispatcher.icn
 	$(UC) $(UFLAGS) $<
 
-shelletl.u: shelletl.icn
-	$(UC) $(UFLAGS) $<
-
 bufferio.u: bufferio.icn
 	$(UC) $(UFLAGS) $<
 
@@ -119,6 +116,15 @@ output.u: output.icn
 	$(UC) $(UFLAGS) $<
 
 chrome.u: chrome.icn
+	$(UC) $(UFLAGS) $<
+
+idedebug.u: idedebug.icn ideh.icn
+	$(UC) $(UFLAGS) $<
+
+debugpane.u: debugpane.icn
+	$(UC) $(UFLAGS) $<
+
+udbconsole.u: udbconsole.icn
 	$(UC) $(UFLAGS) $<
 
 classbrowser.u: classbrowser.icn

@@ -30,10 +30,12 @@ class IDE (
    opened_file, tablist, tabItem, view_3d, errors_list, errLine,
    modified, filefound, menu_1, fileOpened, projectCompiled,
    lpr,
-   needConsole, ptybuffer, pty, dlst, debugger,
+   needConsole,
    tools,       # the buttons of the tool bar
    lsp,         # what is done with the language server, an IdeLsp
    places,      # the places gone to, a PlaceHistory
+   debug,       # the breakpoints and the debugger, an IdeDebug
+   debug_tools, # non-null while the tool bar is that of a session
    msg_dir,     # directory that the files named in the Output tab are in
    seen         # what sync() showed last
    )
@@ -115,7 +117,8 @@ class IDE (
 
    #
    # Show the tab of the bottom pane with the given name: "problems",
-   # "output", "console" or "results"; and the pane, if it is hidden.
+   # "output", "console", "results" or "debug"; and the pane, if it is
+   # hidden.
    #
    method show_tab(name)
       local t
@@ -123,12 +126,14 @@ class IDE (
          "problems": uidlog.tab_problems
          "console": uidlog.tab_item_4
          "results": uidlog.tab_results
+         "debug":   uidlog.debug_tab
          default:   uidlog.tab_item_1
          }
       if not uidlog.menubar.shows("bottom") then
          uidlog.menubar.set_shown("bottom", 1)
       if uidlog.DevTabSet.which_one ~=== t then
          uidlog.DevTabSet.set_which_one(t)
+      uidlog.change()
    end
 
    #
@@ -156,6 +161,7 @@ class IDE (
    # The text of tab c changed: its outline is made again soon.
    #
    method text_changed(c)
+      debug.text_changed(c)
       lsp.changed(c)
       # the outline of a file the server knows comes from the server
       if not lsp.outlines(c) then uidlog.FileBrowser.refresh_later(c)
@@ -218,6 +224,7 @@ class IDE (
             }
          "counts": show_tab("problems")
          "ulsp": lsp.restart()
+         "udb": show_tab("debug")
          }
    end
 
@@ -481,6 +488,7 @@ $endif
       c.set_path(path)
       # the name says whether it is Unicon source
       c.children[1].set_language(if unicon_name(path) then "unicon" else &null)
+      debug.attach(c)
       return saved(c)
    end
 
@@ -642,6 +650,24 @@ $endif
       fileCompiled := "TRUE"
       showanyerror(wiconlog, lst)
    end
+
+   #
+   # Compile the files with the paths in L, all in directory dir.  Fails
+   # if the compiler reports errors, which are shown.
+   #
+   method compile_files(L, dir)
+      local s, lst, rv
+      /targs := ""
+      s := " " || targs
+      every s ||:= " " || quotes(file_name(!L))
+      s := if /is_MSWindows then "unicon -c" || s || " > " || wiconlog || " 2>&1"
+           else "wunicon -c -quiet -log " || wiconlog || s
+      lst := []
+      rv := system(s, lst, 1, "Compiling...", dir)
+      showanyerror(wiconlog, lst)
+      return rv === 0
+   end
+
    #
    # Comp1file Method
    #
@@ -793,157 +819,6 @@ $endif
       local ti
       ti := CurrentDevItem() | stop ("No Current DevTabItem")
       return ti.children[1]
-   end
-
-################### pty/debug ###################
-
-   #
-   # Add a line to the Messages tab and bring it into view.
-   #
-   method add_message(s)
-      local L
-      L := uidlog.MsgBox.get_contents() ||| [s]
-      uidlog.MsgBox.set_contents(L)
-      uidlog.MsgBox.goto_line(*L, 1)
-   end
-
-   #
-   # The Debug tab of the message pane.
-   #
-   method show_debug_tab()
-      show_tab("console")
-      uidlog.set_focus(uidlog.PtyBox)
-   end
-
-   #
-   # Build the program of the current tab and run it under udb, whose
-   # terminal is the Debug tab.
-   #
-   method debuggIt()
-      local c, udb, target, cmd, cwd
-
-      if \debugger = 1 then {
-         show_debug_tab()
-         return
-         }
-      c := CurrentTabItem()
-      if /c.path then {
-         on_save_btn() | fail
-         c := CurrentTabItem()
-         }
-      if not find(".icn", c.buffer_name()) then {
-         uidlog.MsgBox.set_contents(["UI only debugs .icn files"])
-         fail
-         }
-
-      # build; the compiler's messages go to the message pane
-      on_makeexe_btn() | fail
-
-$ifdef _UNIX
-      udb := pathfind("udb") | bintool("udb")
-$else
-      udb := pathfind("udb.exe", getenv("Path"|"PATH"), ";") | bintool("udb.exe")
-$endif
-      if /udb then {
-         add_message("udb not found: the debugger cannot be started.")
-         fail
-         }
-
-      # the program is beside its source file
-      c := CurrentTabItem()
-      target := icodename
-      if not buffer_is_absolute(target) then
-         target := c.filedirectory || target
-$ifdef _UNIX
-      cmd := quotes(udb) || " --line " || quotes(target)
-$else
-      cmd := wintool("wiconx") || " " || quotes(udb) || " --line " ||
-         quotes(target || ".exe")
-$endif
-
-      # the debugger starts, and with it the program, in the directory of
-      # the source file
-      cwd := chdir()
-      chdir(c.filedirectory)
-      pty := open(cmd, "prw")
-      chdir(cwd)
-      if /pty then {
-         add_message("Cannot start the debugger: " || cmd)
-         fail
-         }
-      debugger := 1
-      ptybuffer := ""
-      while pop(dlst)
-      gui::dispatcher.add_pty(pty)
-
-      uidlog.PtyBox.accepts_focus_flag := 1
-      uidlog.PtyBox.set_contents(dlst)
-      handle_update()
-      show_debug_tab()
-   end
-
-   #
-   # The debugger has gone, or the IDE gives it up: close its terminal
-   # and return to the Messages tab.
-   #
-   method end_debug()
-      if \pty then {
-         gui::dispatcher.remove_pty(pty)
-         close(pty)
-         pty := &null
-         }
-      if \debugger = 1 then {
-         put(dlst, \ptybuffer ~== "")
-         put(dlst, "The debugger has ended.")
-         uidlog.MsgBox.set_contents(dlst)
-         uidlog.MsgBox.goto_line(*dlst, 1)
-         }
-      debugger := 0
-      ptybuffer := ""
-      uidlog.PtyBox.accepts_focus_flag := &null
-      show_tab("output")
-      uidlog.set_focus(CurrentEditBox())
-   end
-
-   #
-   # The dispatcher has input from f, a file added with its add_pty().
-   #
-   method on_input(f)
-      if f === pty then do_pty_event()
-      return
-   end
-
-   #
-   # Called when select() reports the debugger's terminal.
-   #
-   method do_pty_event()
-      local s, i
-
-      # reported, and nothing to read: the debugger has ended
-      s := ready(pty) | return end_debug()
-
-      /ptybuffer := ""
-      ptybuffer ||:= s
-      while i := find("\n", ptybuffer) do {
-         put(dlst, trim(ptybuffer[1:i], '\r'))
-         ptybuffer := ptybuffer[i+1:0]
-         }
-
-      if ptybuffer[-6:0] == "(udb) " then {
-         uidlog.PtyBox.showanyresult(wiconlog, dlst)   # shelletl method
-         ptybuffer := ""
-         }
-      else if *ptybuffer > 0 & ptybuffer[-1] == " " then {
-         # a question without a newline: show it, with a line to answer on
-         put(dlst, ptybuffer)
-         put(dlst, "")
-         ptybuffer := ""
-         uidlog.PtyBox.set_contents(dlst)
-         uidlog.PtyBox.goto_line(*dlst, 1)
-         }
-      showanyerror(wiconlog, dlst)
-
-      uidlog.MsgBox.goto_line(*dlst,1)
    end
 
    #
@@ -1308,6 +1183,7 @@ $endif
       uidlog.FileTabSet.add(tab_item_new)
 
       tab_item_new.init()
+      debug.attach(tab_item_new)
       uidlog.FileTabSet.resize()
       uidlog.FileTabSet.set_which_one(tab_item_new)
       fileOpened := "TRUE"
@@ -1416,16 +1292,30 @@ $endif
          "cut" | "copy": eb.has_region()
          "definition" | "references" | "rename":
             lsp.is_ready() & lsp.is_unicon(CurrentTabItem())
-         "stop": \debugger = 1
-         default: 1
+         default: debug.can_do(command)
          }
+   end
+
+   #
+   # Have the tool bar show the buttons of a debugging session if on is
+   # not null, else the usual ones.
+   #
+   method set_debug_tools(on)
+      if on ~=== debug_tools then {
+         debug_tools := on
+         set_tools()
+         }
+      else update_tools()
    end
 
    #
    # Shade the tool buttons whose commands cannot be carried out now.
    #
    method update_tools()
-      local b
+      local b, p
+      # the items of the menus that depend on the debugger
+      every p := !\uidlog.menubar.key_items do
+         p[1].is_shaded_flag := if debug.can_do(p[2]) then &null else 1
       every b := !\tools do
          if can_do(\b.command) then {
             if \b.is_shaded_flag then b.clear_is_shaded()
@@ -1446,12 +1336,24 @@ $endif
          "|",
          tool("undo", , "undo", "Undo"),
          tool("redo", , "redo", "Redo"),
-         "|",
+         "|"
+         ] ||| (if /debug_tools then [
          tool("build", "Build", "build", "Build"),
          tool("run", "Run", "run", "Run", "go"),
          tool("debug", "Debug", "debug", "Debug", "warn"),
          tool("stop", "Stop", "stop", "Stop", "stop")
          ]
+         else [
+         tool("run", "Continue", "continue", "Continue", "go"),
+         tool("pause", "Pause", "pause", "Pause"),
+         "|",
+         tool("over", "Step Over", "step_over", "Step over calls"),
+         tool("into", "Step Into", "step_into", "Step into a call"),
+         tool("out", "Step Out", "step_out", "Run to the end of the procedure"),
+         "|",
+         tool("restart", "Restart", "restart", "Restart"),
+         tool("stop", "Stop", "stop", "Stop", "stop")
+         ])
       tools := []
       every b := !L do
          if type(b) ~== "string" then put(tools, b)
@@ -1473,7 +1375,8 @@ initially
    ide := self
    lsp := IdeLsp()
    places := PlaceHistory()
-   dlst := []
+   debug := IdeDebug()
+   lsp.hover_first := debug
    lpr := "lpr"
 end
 

@@ -25,6 +25,8 @@ class StatusBar : Component(
    warnings,    # count of warnings
    counts_w,    # width of the counts as drawn
    standing,    # the standing message, or &null
+   state,       # the state of a debugged program: glyph, text and field
+                # of the scheme with the glyph's colour; or &null
    note,        # the last notice, or &null
    note_end,    # time at which the notice goes away
    last         # name of the item last clicked
@@ -71,6 +73,17 @@ class StatusBar : Component(
       if s === standing then return
       standing := s
       if \s then note := &null
+      invalidate()
+   end
+
+   #
+   # Show s, after a glyph, in place of a standing message until it is
+   # taken away by a call without arguments; colour is the field of the
+   # scheme for the glyph.
+   #
+   method set_state(glyph, s, colour)
+      state := if \s then [glyph, s, colour] else &null
+      if \state then note := &null
       invalidate()
    end
 
@@ -181,7 +194,11 @@ class StatusBar : Component(
          counts_w := tx - x
          }
       else counts_w := &null
-      if s := \note | \standing then {
+      if /note & \state then {
+         ide_glyph(cw, state[1], tx, gy, gs, sch[state[3]])
+         tx +:= gs + 6
+         }
+      if s := \note | (\state)[2] | \standing then {
          room := rx - tx - 12
          if TextWidth(cw, s) > room then {
             while *s > 0 & TextWidth(cw, s || "...") > room do s[-1] := ""

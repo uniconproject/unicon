@@ -60,7 +60,7 @@ end
 #
 class IdeBarArea : BarArea()
    method display(buffer_flag)
-      local cw, sch
+      local cw, sch, m
       sch := ide_scheme()
       cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
                   "linestyle=solid")
@@ -69,6 +69,10 @@ class IdeBarArea : BarArea()
       Fg(cw, if \parent.bar_down then sch.muted
              else ide_mix(sch.border, sch.muted, 0.2))
       FillRectangle(cw, bar_x, bar_y, bar_w, bar_h)
+      every m := (\parent.marked).scroll_marks() do {
+         Fg(cw, m[2])
+         FillRectangle(cw, x, y + integer(m[1] * (h - 2)), w, 2)
+         }
       Uncouple(cw)
       if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
    end
@@ -82,7 +86,11 @@ end
 # A scroll bar without arrows: a narrow bar in a track of the colour
 # of what it scrolls.
 #
-class IdeScrollBar : ScrollBar()
+class IdeScrollBar : ScrollBar(
+   marked       # an object whose scroll_marks() generates marks to show
+                # on a vertical bar, or &null: lists of a place, from 0.0
+                # at the top to 1.0, and a colour
+   )
 
    #
    # The colour of the track: the background of the scrolled component.
@@ -186,6 +194,29 @@ procedure ide_slim_bars(sa)
       sa.hsb.set_page_size(n)
       sa.hsb.resize()
       }
+end
+
+#
+# An item of a menu. While it cannot be chosen it is written in a faint
+# colour.
+#
+class IdeMenuItem : TextMenuItem()
+   method display_label(lw, mw, rw)
+      local cw, fg
+      if /is_shaded_flag then
+         return self.TextMenuItem.display_label(lw, mw, rw)
+      cw := parent_component.cbwin
+      fg := Fg(cw)
+      Fg(cw, ide_mix(ide_scheme().muted, ide_scheme().chrome, 0.45))
+      is_shaded_flag := &null
+      self.TextMenuItem.display_label(lw, mw, rw)
+      is_shaded_flag := 1
+      Fg(cw, fg)
+   end
+
+   initially(a[])
+      self.TextMenuItem.initially()
+      set_fields(a)
 end
 
 #

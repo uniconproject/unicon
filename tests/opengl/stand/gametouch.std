@@ -1,0 +1,163 @@
+inputmask "t"
+a mm is as the window has it
+at density 6.3:
+stick: 164,249 radius 69
+fire: 661,274 radius 47
+rocket: 529,274 radius 35
+brake: 728,341 radius 28
+stick area: 0,60 to 360,400
+and again without: as the window has it
+at density 5:
+stick: 130,280 radius 55
+fire: 690,300 radius 38
+rocket: 585,300 radius 28
+brake: 743,353 radius 23
+stick area: 0,60 to 360,400
+mirrored:
+stick: 670,280 radius 55
+fire: 110,300 radius 38
+rocket: 215,300 radius 28
+brake: 57,353 radius 23
+stick area: 440,60 to 800,400
+scale 1.2:
+stick: 130,280 radius 66
+fire: 690,300 radius 45
+rocket: 585,300 radius 33
+brake: 743,353 radius 27
+stick area: 0,60 to 360,400
+scale 0.5:
+stick: 130,280 radius 28
+fire: 690,300 radius 23
+rocket: 585,300 radius 23
+brake: 743,353 radius 23
+stick area: 0,60 to 360,400
+safe area: 0 0 800 400
+--- the mouse
+mouse on fire: down f; pressed f
+fire held, arrived
+next frame: down f; pressed
+fire held
+slid onto rocket: down f d; pressed d
+next frame: down f; pressed
+back and onto rocket again: down f d; pressed d
+mouse up on rocket: down; pressed
+mouse down on rocket: down d; pressed d
+resting on rocket: down; pressed
+slid from rocket onto fire: down; pressed
+just inside fire's touch area: down f; pressed f
+just outside it: down; pressed
+--- the stick
+at rest: idle, angle none, push 0%, centre 130,280, knob 130,280
+down: active, angle none, push 0%, centre 200,250, knob 200,250, shown
+5 pixels right, in the dead zone: active, angle none, push 9%, centre 200,250, knob 205,250, shown
+20 pixels up: active, angle 90, push 36%, centre 200,250, knob 200,230, shown
+keys: down; pressed
+35 pixels up, past far: active, angle 90, push 64%, centre 200,250, knob 200,215, shown
+keys: down up; pressed up
+100 pixels right drags the ring along: active, angle 0, push 100%, centre 245,250, knob 300,250, shown
+then down: active, angle 324, push 100%, centre 256,258, knob 300,290, shown
+up: idle, angle none, push 0%, centre 256,258, knob 256,258, shown
+keys: down; pressed up
+0.3 s later: idle, angle none, push 0%, centre 256,258, knob 256,258, shown
+0.5 s later: idle, angle none, push 0%, centre 130,280, knob 130,280
+down outside its area: idle, angle none, push 0%, centre 130,280, knob 130,280
+--- taps and swipes
+tap: 402,101
+next frame: none
+after 400 ms: none
+moved 4 mm: none
+swipe: 20,-4 mm
+and no tap: none
+a slow one: none
+on a button: none
+--- fingers
+finger 1 on the stick: active, angle 90, push 91%, centre 200,250, knob 200,200, shown
+finger 2 on fire: down f up; pressed f up
+finger 3 in the stick's area: active, angle 90, push 91%, centre 200,250, knob 200,200, shown
+finger 3 moves: active, angle 90, push 91%, centre 200,250, knob 200,200, shown
+finger 3 on rocket: down f d up; pressed f d up
+next frame: down f up; pressed
+finger 2 slides onto rocket: down f d up; pressed d
+and back: down f up; pressed
+finger 4 on fire too, finger 2 up: down f up; pressed
+finger 4 up: down up; pressed
+finger 1 up: down; pressed
+six fingers, the sixth on fire: down; pressed
+fingers down: 5
+--- a pinch
+one finger: none
+two: 1.0
+twice as far apart: 2.0
+half as far: 0.5
+a third finger: 0.5
+one lifted: 1.0
+--- key and button
+key f down: down f; pressed f
+and finger on fire: down f; pressed
+key f up: down f; pressed
+finger up: down; pressed
+finger up, key f still down: down f; pressed f
+key f up: down; pressed f
+--- a button that is not enabled
+finger on rocket: down; pressed
+fire switched off under a finger: down; pressed f
+finger where rocket is off and fire is on: down f; pressed f
+slid onto rocket, which is off: down f; pressed f
+on no control: 0
+--- touches taken away
+three fingers: down f up; pressed f up
+finger 3 taken away: down; pressed f up
+the stick: idle, angle none, push 0%, centre 200,250, knob 200,250, shown
+interrupted: yes, again: no, tap: no, fingers down: 0
+their own releases: down; pressed f up
+interrupted: yes
+--- release_all
+released: down; pressed f
+the finger moves on: idle, angle none, push 0%, centre 200,250, knob 200,250, shown
+interrupted: no
+--- a resize
+stick: 130,180 radius 55
+fire: 490,200 radius 38
+rocket: 385,200 radius 28
+brake: 543,253 radius 23
+stick area: 0,45 to 270,300
+--- a resize that no event tells of
+fire: 490,200 radius 38
+fire: 690,300 radius 38
+--- drawing
+fire idle: 22871,22871,22871
+inside it: none
+stick's ring at rest: 22871,22871,22871
+fire touched: 46002,46002,46002
+the ring where the finger is: 22871,22871,22871
+the knob, pushed far: 46002,46002,46002
+the resting place: none
+fg and linewidth as before: red 1
+--- in a game loop
+fingers on buttons are no mouse: 0,0
+paused, fire let go
+pressed in the pause, fire held
+update f d
+update f
+update f
+update
+--- controls
+left of it: -100.0
+mirrored: 100.0
+a mouse at -1,-1: b held
+a second finger after enable(): b held
+and lifted: b let go
+--- dragging
+the mouse:  10,5
+fingers:  3,0  0,4  1,2
+--- in an overlay
+its color as it was, linewidth 3
+idle: there
+touched: brighter
+moved away: gone, now at 200,200: there
+more is drawn in the window: no
+drawn in the window with dim=3: there, overlay off, more is drawn: no
+drawn in the window with dim=2: there, overlay off, more is drawn: no
+after EraseArea(): there
+in a second window: there
+more is drawn in the two: no

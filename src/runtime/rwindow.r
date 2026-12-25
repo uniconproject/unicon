@@ -5220,6 +5220,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          MakeStr(abuf, strlen(abuf), answer);
          break;
          }
+#else                                   /* Graphics3D */
+      case A_DIM:
+         MakeInt(0, answer);            /* every window is a 2D one */
+         break;
 #endif                                  /* Graphics3D */
       case A_VISUAL:
          if (getvisual(w, abuf) == Failed) return Failed;

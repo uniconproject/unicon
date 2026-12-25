@@ -23,7 +23,9 @@ class Keys(
    keys_codes,       # the codes of those that went down as numbers
    keys_typed,       # native graphics on Windows sends the code of a key and
    keys_typing,      # then its character: these by code, and the last code
-   keys_coded        # not null once it has: the others send no such codes
+   keys_coded,       # not null once it has: the others send no such codes
+   keys_board,       # the names that the keyboard holds down
+   keys_holds        # how many hold() calls hold each name down
    )
 
    #
@@ -94,6 +96,46 @@ class Keys(
    end
 
    #
+   # hold(k) - hold the key k down as the keyboard does, for a control on
+   # the screen or a program that plays itself.  It is down until let_go(k)
+   # was called as often, and the keyboard has let it go too.
+   #
+   method hold(k)
+      k := canonical(k)
+      keys_holds[k] +:= 1
+      keys_down(k)
+   end
+
+   #
+   # let_go(k) - take back one hold(k).
+   #
+   method let_go(k)
+      k := canonical(k)
+      if keys_holds[k] > 0 then {
+         keys_holds[k] -:= 1
+         keys_up(k)
+         }
+   end
+
+   # k is down
+   method keys_down(k)
+      if not member(held, k) then {
+         insert(held, k)
+         # X11 repeats a key by letting it go and pressing it again
+         if member(released, k) then delete(released, k)
+         else insert(fresh, k)
+         }
+   end
+
+   # k is up, if nothing holds it any more
+   method keys_up(k)
+      if member(held, k) & not member(keys_board, k) & keys_holds[k] = 0 then {
+         delete(held, k)
+         insert(released, k)
+         }
+   end
+
+   #
    # released_names(n) - the names of the key that came up with code n.  A
    # character comes up with its own code, or on Windows with that of its
    # key, and any other key with the code that it went down with.
@@ -111,7 +153,7 @@ class Keys(
       if n >= 256 then return canonical(utf8(n))
       if /keys_coded then return canonical(letter(char(n)))
       k := canonical(char(n))
-      return if member(held, k) then k else key_name(n)
+      return if member(keys_board, k) then k else key_name(n)
    end
 
    #
@@ -130,25 +172,20 @@ class Keys(
    #
    method press(k)
       k := canonical(k)
-      if not member(held, k) then {
-         insert(held, k)
-         # X11 repeats a key by letting it go and pressing it again
-         if member(released, k) then delete(released, k)
-         else insert(fresh, k)
-         }
+      insert(keys_board, k)
+      keys_down(k)
    end
 
    method release(k)
       k := canonical(k)
-      if member(held, k) then {
-         delete(held, k)
-         insert(released, k)
-         }
+      delete(keys_board, k)
+      keys_up(k)
    end
 
    method modifier(k, on)
-      if on = 0 then release(k)
-      else if not member(held, k) then {
+      if on = 0 then return release(k)
+      insert(keys_board, k)
+      if not member(held, k) then {
          insert(held, k)
          insert(fresh, k)
          }
@@ -170,6 +207,8 @@ class Keys(
       keys_codes := set()
       keys_typed := table()
       keys_typing := &null
+      keys_board := set()
+      keys_holds := table(0)
       clear_pressed()
    end
 
@@ -292,7 +331,10 @@ class GameLoop(
    loop_last,        # when the last frame began
    loop_frames, loop_since,  # frames counted for fps, and from when
    loop_first,       # it is the first half second
-   mousex, mousey    # where the mouse was at its last event
+   mousex, mousey,   # where the mouse was at its last event
+   loop_finger,      # the finger that it was, 0 for a mouse
+   touch,            # the Touch() of the window, if the program made one
+   loop_paused       # paused, as it was in the last frame
    )
 
    #
@@ -359,6 +401,7 @@ class GameLoop(
       while *Pending(window) > 0 do {
          e := Event(window)
          keys.event(e)
+         (\touch).event(e)
          loop_mouse(e)
          case e of {
             -11: quit()                        # the window is closed
@@ -368,11 +411,17 @@ class GameLoop(
          self.event(e)
          }
       if /loop_going then fail
+      # a pause, and its end, let go of the controls on the screen
+      if loop_paused ~=== paused then {
+         (\touch).release_all()
+         loop_paused := paused
+         }
       if /paused then {
          dt := if dt > maxdt then maxdt else if dt < 0 then 0.0 else dt
          time +:= dt
          update(dt)
          }
+      (\touch).frame(dt)
       keys.clear_pressed()
       if \loop_going then {
          draw()
@@ -401,13 +450,22 @@ class GameLoop(
          fps := loop_frames / (t - loop_since)
    end
 
+   # with fingers, the first one drags; with a Touch, the one that has been
+   # down longest of those that are on no control
    method loop_mouse(e)
-      if type(e) == "integer" & -9 <= e < 0 then {
-         if e = (&ldrag | &mdrag | &rdrag) then
-            drag(&x - mousex, &y - mousey, e)
-         mousex := &x
-         mousey := &y
+      if type(e) ~== "integer" | not (-9 <= e < 0) then return
+      if /touch then {
+         if &finger > 1 then return
          }
+      else if e = (&lpress | &ldrag) then {
+         if not (touch.free[1] = &finger) then return
+         }
+      else if &finger > 0 then return
+      if e = (&ldrag | &mdrag | &rdrag) & loop_finger === &finger then
+         drag(&x - mousex, &y - mousey, e)
+      loop_finger := &finger
+      mousex := &x
+      mousey := &y
    end
 
    #
@@ -431,7 +489,7 @@ class GameLoop(
    initially(w)
       window := \w | &window
       &window := window
-      WAttrib(window, "buffer=on")
+      if WAttrib(window, "dim") > 0 then WAttrib(window, "buffer=on")
       # key releases, and a window that the user cannot take away while
       # it is drawn on
       WAttrib(window, "inputmask=" ||

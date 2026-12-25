@@ -1,0 +1,783 @@
+# touch.icn - controls on a touch screen: a stick, buttons, taps, swipes
+# and a pinch
+#
+#  Author : Jafar Al-Gharaibeh
+#
+
+package game
+
+# what a finger that is down belongs to
+record touch_finger(
+   control,          # its button, or null
+   stick,            # its stick, or null
+   pressed,          # not null if its button took the press
+   over,             # the button that it slid onto and holds
+   x0, y0, t0,       # where and when it went down
+   x, y              # where it is
+   )
+
+#
+# Touch(w, keys): the fingers on the window w.  It is to fingers what Keys
+# is to the keyboard: it gets every event of the window, and a control on
+# the screen holds a key of keys down, so that a game asks keys.down("f")
+# whether the key or the button is held.  A GameLoop passes the events to
+# the Touch in its field touch; a program with a loop of its own calls
+# event(e) with each event and frame(dt) at the end of each frame, before
+# keys.clear_pressed().
+#
+#    touch := Touch(window, keys)
+#    stick := touch.stick("left", 22, 9)       # ring and knob across, in mm
+#    fire := touch.button("f", 15)             # holds the key f
+#    fire.place(22, 20)                        # from the right and the bottom
+#
+# Sizes and places given to the methods are in millimetres; what they
+# return is in pixels.  The mouse is a finger too.
+#
+class Touch(
+   window,           # the window
+   keys,             # the Keys() whose keys the controls hold
+   sticks, buttons,  # the controls, as lists
+   fingers_down,     # finger -> touch_finger of those that are down
+   free,             # the fingers that are on no control, oldest first
+   ppmm,             # pixels in a millimetre
+   given,            # not null if density() gave them
+   factor,           # what scale() multiplies sizes by
+   mirrored,         # not null for the left-handed layout
+   clock,            # milliseconds of the events so far
+   tapped, swiped,   # the tap and the swipe of this frame
+   cancelled,        # touches were taken away
+   apart,            # how far apart the first two free fingers began
+   area, dots,       # the window's safearea and dpi that they were placed by
+   shapes,           # window -> its contents, and what draw() made in them
+   idle_color, touched_color     # of draw()
+   )
+
+   #
+   # stick(side, ring, knob) - a new TouchStick on the "left" or "right",
+   # with a ring and a knob that many mm across.
+   #
+   method stick(side, ring, knob)
+      local s
+      s := TouchStick(self, side, ring, knob)
+      put(sticks, s)
+      arrange()
+      return s
+   end
+
+   #
+   # button(key, size, mode) - a new TouchButton, size mm across, which
+   # holds key down while a finger is on it, or with mode "tap" for the one
+   # frame in which a finger arrives on it.
+   #
+   method button(key, size, mode)
+      local b
+      b := TouchButton(self, key, size, mode)
+      put(buttons, b)
+      return b
+   end
+
+   #
+   # slide(from, onto, ...) - a finger that went down on the button from also
+   # sets off the onto buttons that it slides to, and holds from until it
+   # lifts.
+   #
+   method slide(from, onto[])
+      every put(from.targets, !onto)
+   end
+
+   #
+   # mirror(on) - the left-handed layout: every control is mirrored about
+   # the vertical centre line of the window.  With a null on, back.
+   #
+   method mirror(on)
+      mirrored := on
+      arrange()
+   end
+
+   #
+   # scale(f) - make every control f times its size.  A button is never
+   # less than 9 mm across.
+   #
+   method scale(f)
+      factor := f
+      arrange()
+   end
+
+   #
+   # mm(x) - the pixels in x millimetres.
+   #
+   method mm(x)
+      return x * ppmm
+   end
+
+   #
+   # density(d) - a millimetre is d pixels.  With a null d, as until this is
+   # called, it is what the window's attribute dpi says.
+   #
+   method density(d)
+      ppmm := given := d
+      measure()
+      arrange()
+   end
+
+   #
+   # safe() - the part of the window that controls are placed in, clear of
+   # notches and of the system's controls, as [x, y, width, height].
+   #
+   method safe()
+      local L
+      L := []
+      area := WAttrib(window, "safearea")
+      area ? while tab(upto(&digits)) do
+         put(L, integer(tab(many(&digits))))
+      return [L[3], L[4], L[1], L[2]]
+   end
+
+   #
+   # tap() - [x, y] of a touch on no control that went down and up within
+   # 300 ms and moved less than 2 mm, if there was one since the last frame.
+   #
+   method tap()
+      return \tapped
+   end
+
+   #
+   # swipe() - [dx, dy] in mm, of a touch on no control that moved more than
+   # 8 mm and lifted within 500 ms, if there was one since the last frame.
+   # dy grows downward, as &y does.
+   #
+   method swipe()
+      return \swiped
+   end
+
+   #
+   # pinch() - while two fingers on no control are down, how far apart
+   # they are, as a ratio of how far they were when the second came down.
+   #
+   method pinch()
+      local a, b
+      if *free >= 2 & \apart > 0 then {
+         a := fingers_down[free[1]]
+         b := fingers_down[free[2]]
+         return distance(a.x, a.y, b.x, b.y) / apart
+         }
+   end
+
+   #
+   # interrupted() - succeeds once after the system took touches away.
+   #
+   method interrupted()
+      if \cancelled then {
+         cancelled := &null
+         return
+         }
+   end
+
+   #
+   # release_all() - let go of every control and forget every finger, as
+   # for a pause.  A finger that stays down does nothing more.
+   #
+   method release_all()
+      every (!buttons | !sticks).let_go()
+      fingers_down := table()
+      free := []
+      apart := tapped := swiped := &null
+   end
+
+   #
+   # event(e) - note an event of the window.  Presses, drags and releases
+   # of the left button are those of the finger &finger, and all others but
+   # a resize are ignored.
+   #
+   method event(e)
+      clock +:= &interval
+      case e of {
+         &lpress: down(&finger, &x, &y)
+         &ldrag: move(&finger, &x, &y)
+         &lrelease:
+            # the place of a touch that was taken away
+            if &finger > 0 & &x = -1 & &y = -1 then {
+               cancelled := 1
+               release_all()
+               }
+            else up(&finger, &x, &y)
+         &resize: {
+            measure()
+            arrange()
+            }
+         }
+   end
+
+   #
+   # frame(dt) - a frame ends, dt seconds long.
+   #
+   method frame(dt)
+      tapped := swiped := &null
+      every (!buttons | !sticks).frame(dt)
+      # a system bar came or went, or the window is on another display
+      if WAttrib(window, "safearea") ~== area |
+         WAttrib(window, "dpi") ~= dots then {
+         measure()
+         arrange()
+         }
+   end
+
+   # a finger goes down: on a button, in the area of a stick, or on neither
+   method down(f, x, y)
+      local t, b, s
+      if member(fingers_down, f) then up(f, x, y)   # its release was lost
+      if f > 5 then fail
+      t := touch_finger(&null, &null, &null, &null, x, y, clock, x, y)
+      fingers_down[f] := t
+      # a button that is not enabled still keeps a touch from the scene
+      if b := button_at(x, y, buttons) | button_at(x, y, buttons, 1) then {
+         t.control := b
+         t.pressed := b.arrive()
+         }
+      else if s := !sticks & s.begin(f, x, y) then
+         t.stick := s
+      else {
+         put(free, f)
+         if *free = 2 then
+            apart := distance(x, y, fingers_down[free[1]].x,
+                              fingers_down[free[1]].y)
+         }
+   end
+
+   method move(f, x, y)
+      local t, b
+      t := \fingers_down[f] | fail
+      t.x := x
+      t.y := y
+      if \t.stick then
+         t.stick.drag(x, y)
+      else if \t.pressed then {
+         # slide onto another button, or off it
+         b := button_at(x, y, t.control.targets) | &null
+         if b ~=== t.over then {
+            (\t.over).leave()
+            t.over := if (\b).arrive() then b else &null
+            }
+         }
+   end
+
+   method up(f, x, y)
+      local t, i, d, ms
+      t := \fingers_down[f] | fail
+      delete(fingers_down, f)
+      if \t.stick then
+         t.stick.let_go()
+      else if \t.control then {
+         (\t.over).leave()
+         if \t.pressed then t.control.leave()
+         }
+      else {
+         every i := 1 to *free do
+            if free[i] = f then {
+               delete(free, i)
+               # a pinch is of the two oldest
+               if i <= 2 then
+                  apart := if *free >= 2 then
+                     distance(fingers_down[free[1]].x, fingers_down[free[1]].y,
+                              fingers_down[free[2]].x, fingers_down[free[2]].y)
+                  else &null
+               break
+               }
+         d := distance(x, y, t.x0, t.y0)
+         ms := clock - t.t0
+         if ms <= 300 & d < mm(2) then tapped := [x, y]
+         else if ms <= 500 & d > mm(8) then
+            swiped := [(x - t.x0) / real(ppmm), (y - t.y0) / real(ppmm)]
+         }
+   end
+
+   # the fingers on button b hold it no more
+   method drop(b)
+      local t
+      every t := !fingers_down do {
+         if t.control === b then t.pressed := &null
+         if t.over === b then t.over := &null
+         }
+   end
+
+   # the button of L whose touch area has (x, y), the nearest if several;
+   # of those that are not enabled only with a nonnull any
+   method button_at(x, y, L, any)
+      local b, d, best, dbest
+      every b := !L do
+         if (/b.off | \any) & (d := b.reach(x, y)) then
+            if /best | d < dbest then {
+               best := b
+               dbest := d
+               }
+      return \best
+   end
+
+   method distance(x1, y1, x2, y2)
+      return sqrt((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2) + 0.0)
+   end
+
+   # how many pixels a millimetre has in the window as it is now
+   method measure()
+      dots := WAttrib(window, "dpi")
+      if /given then ppmm := dots / 25.4
+   end
+
+   # give every control its place in pixels
+   method arrange()
+      local sa
+      sa := safe()
+      every (!sticks | !buttons).arrange(sa)
+   end
+
+   #
+   # draw(w) - draw the controls as outlines in w, the window if omitted:
+   # dim when idle and bright while touched.  Those of a 3D window are in
+   # its overlay, where they stay, and each call moves them; a 2D window is
+   # drawn on anew at each call.  A game with a look of its own draws from the
+   # fields x, y, r and held() of each button and cx, cy, kx, ky of each
+   # stick.
+   #
+   method draw(w)
+      local c, s, lw, fg, n, L, made
+      /w := window
+      if WAttrib(w, "dim") > 0 then {
+         # EraseArea() gives the window new contents, without the circles
+         L := WindowContents(w)
+         if not ((\shapes[w])[1] === L) then shapes[w] := [L, table()]
+         made := shapes[w][2]
+         every c := !buttons | !sticks do {
+            if /made[c] then {
+               n := 0
+               every c.outlines() do n +:= 1
+               if n = 0 then next       # it has no place yet
+               made[c] := overlay_shapes(w, n)
+               }
+            every s := c.outlines() do
+               place_shape(made[c], s)
+            }
+         }
+      else {
+         lw := WAttrib(w, "linewidth")
+         fg := Fg(w)
+         every s := (!buttons | !sticks).outlines() do {
+            Fg(w, if \s[5] then \touched_color | "#b3b3b3"
+                  else \idle_color | "#595959")
+            WAttrib(w, "linewidth=" || (if \s[5] then 2 else 1))
+            if s[4] > 0 then
+               DrawCircle(w, pixel(s[2]), pixel(s[3]), pixel(s[4]))
+            }
+         WAttrib(w, "linewidth=" || lw)
+         Fg(w, fg)
+         }
+   end
+
+   # n circles in each of the two looks, in the overlay of w, drawn through
+   # a clone so that w keeps its attributes
+   method overlay_shapes(w, n)
+      local L, c
+      L := [[], []]
+      c := Clone(w, "overlay=on", "linewidth=1")
+      Fg(c, \idle_color | "65535,65535,65535,22937")
+      every 1 to n do put(L[1], DrawCircle(c, 0, 0, 0))
+      Fg(c, \touched_color | "65535,65535,65535,45874")
+      WAttrib(c, "linewidth=2")
+      every 1 to n do put(L[2], DrawCircle(c, 0, 0, 0))
+      Uncouple(c)
+      return L
+   end
+
+   # show outline s, [i, x, y, r, touched], with one of the two circles
+   # made for it, and nothing with the other
+   method place_shape(L, s)
+      local on, off
+      on := L[if \s[5] then 2 else 1][s[1]]
+      off := L[if \s[5] then 1 else 2][s[1]]
+      on.x := pixel(s[2])
+      on.y := pixel(s[3])
+      on.radius := pixel(s[4])
+      off.radius := 0
+   end
+
+   # the pixel nearest to x
+   method pixel(x)
+      return integer(x + 0.5)
+   end
+
+   initially(w, k)
+      window := \w | &window
+      keys := \k | Keys()
+      sticks := []
+      buttons := []
+      fingers_down := table()
+      free := []
+      shapes := table()
+      measure()
+      factor := 1.0
+      clock := 0
+      WAttrib(window, "inputmask=" || (WAttrib(window, "inputmask") ++ 't'))
+end
+
+#
+# TouchStick: a floating stick, made by Touch.stick().  Its centre is where
+# a finger lands in its area, and a finger that goes further than the ring
+# drags it along.
+#
+#    if a := stick.angle() then steer(a, stick.push())
+#
+class TouchStick(
+   touch,            # its Touch
+   side,             # "left" or "right"
+   ring, knob,       # how many mm across they are
+   restx, resty,     # its resting place, in mm from the side and the bottom
+   ax, ay, aw, ah,   # where it may begin, as fractions of the window
+   deadzone, farzone,  # in mm from the centre
+   keyname,          # the key that it holds while it is pushed far
+   holding,          # not null while it holds that key
+   finger,           # the finger that has it, if one does
+   fade,             # the seconds it is still shown after the finger left
+   x, y,             # its resting place, in pixels
+   cx, cy,           # its centre
+   kx, ky,           # the centre of its knob
+   r, kr,            # the radius of the ring and of the knob
+   x1, y1, x2, y2    # where it may begin, in pixels
+   )
+
+   #
+   # place(x, y) - its resting place is x mm from its side of the safe area
+   # and y mm from the bottom.
+   #
+   method place(x, y)
+      restx := x
+      resty := y
+      touch.arrange()
+   end
+
+   #
+   # area(x, y, w, h) - a finger takes the stick if it lands in this part
+   # of the window, given as fractions of its width and height from the
+   # top left corner.
+   #
+   method area(x, y, w, h)
+      ax := x; ay := y; aw := w; ah := h
+      touch.arrange()
+   end
+
+   #
+   # dead(d) - nothing is pushed within d mm of the centre.
+   #
+   method dead(d)
+      deadzone := d
+   end
+
+   #
+   # far(d) - pushed further than d mm, the stick holds its key.
+   #
+   method far(d)
+      farzone := d
+   end
+
+   #
+   # key(name) - the key that the stick holds while it is pushed far.
+   #
+   method key(name)
+      if \holding then touch.keys.let_go(keyname)
+      holding := &null
+      keyname := name
+   end
+
+   #
+   # angle() - where the stick is pushed to, in degrees counter-clockwise
+   # from the x axis of the window: 0 is right and 90 is up.  It fails
+   # while the stick is in its dead zone or not touched.
+   #
+   method angle()
+      local a
+      if \finger & travel() >= touch.mm(deadzone) then {
+         a := rtod(atan(cy - ky, kx - cx))
+         return if a < 0 then a + 360 else a
+         }
+   end
+
+   #
+   # push() - how far it is pushed, from 0.0 to 1.0 at the ring.
+   #
+   method push()
+      if /finger | r <= 0 then return 0.0
+      return (1.0 >= travel() / r) | 1.0
+   end
+
+   #
+   # active() - succeeds while a finger has it.
+   #
+   method active()
+      return \finger
+   end
+
+   #
+   # shown() - succeeds while a finger has it and shortly after.
+   #
+   method shown()
+      return \finger | (fade > 0)
+   end
+
+   method travel()
+      return touch.distance(cx, cy, kx, ky)
+   end
+
+   # a finger lands: take it, if the stick is free and it is in the area
+   method begin(f, px, py)
+      if /finger & x1 <= px <= x2 & y1 <= py <= y2 then {
+         finger := f
+         cx := kx := px
+         cy := ky := py
+         return
+         }
+   end
+
+   method drag(px, py)
+      local d
+      kx := px
+      ky := py
+      d := travel()
+      if d > r > 0 then {
+         cx := kx - (kx - cx) * r / d
+         cy := ky - (ky - cy) * r / d
+         }
+      if \keyname then {
+         if /holding & d > touch.mm(farzone) then {
+            touch.keys.hold(keyname)
+            holding := 1
+            }
+         else if \holding & d <= touch.mm(farzone) then {
+            touch.keys.let_go(keyname)
+            holding := &null
+            }
+         }
+   end
+
+   # its finger lifts, or is forgotten
+   method let_go()
+      if \holding then touch.keys.let_go(keyname)
+      holding := &null
+      if \finger then {
+         finger := &null
+         kx := cx
+         ky := cy
+         fade := 0.4
+         }
+   end
+
+   method frame(dt)
+      if /finger & fade > 0 then
+         if (fade -:= dt) <= 0 then rest()
+   end
+
+   # back to its resting place
+   method rest()
+      fade := 0
+      cx := kx := x
+      cy := ky := y
+   end
+
+   method arrange(sa)
+      local left, w, h, fx
+      left := if /touch.mirrored then side == "left" else side ~== "left"
+      x := if \left then sa[1] + touch.mm(restx)
+           else sa[1] + sa[3] - touch.mm(restx)
+      y := sa[2] + sa[4] - touch.mm(resty)
+      r := touch.mm(ring * touch.factor) / 2.0
+      kr := touch.mm(knob * touch.factor) / 2.0
+      w := WAttrib(touch.window, "width")
+      h := WAttrib(touch.window, "height")
+      fx := if /touch.mirrored then ax else 1 - ax - aw
+      x1 := fx * w
+      x2 := (fx + aw) * w
+      y1 := ay * h
+      y2 := (ay + ah) * h
+      if /finger then rest()
+   end
+
+   # its circles for Touch.draw(): the ring, the knob and the far zone
+   method outlines()
+      local far_out
+      if shown() then {
+         far_out := if travel() > touch.mm(farzone) then 1
+         suspend [1, cx, cy, r] | [2, kx, ky, kr, far_out] |
+                 [3, cx, cy, touch.mm(farzone), far_out]
+         }
+      else
+         suspend [1, x, y, r] | [2, x, y, 0] | [3, x, y, 0]
+   end
+
+   initially(t, s, rg, kn)
+      touch := t
+      side := \s | "left"
+      ring := \rg | 22
+      knob := \kn | 9
+      restx := 26
+      resty := 24
+      if side == "left" then ax := 0.0 else ax := 0.55
+      ay := 0.15
+      aw := 0.45
+      ah := 0.85
+      deadzone := 1.5
+      farzone := 6
+      fade := 0
+end
+
+#
+# TouchButton: a round button, made by Touch.button().  It holds its key
+# down while a finger is on it, or with the mode "tap" presses it for the
+# frame in which a finger arrives.
+#
+class TouchButton(
+   touch,            # its Touch
+   key,              # the key that it holds
+   size,             # how many mm across it is
+   mode,             # "hold" or "tap"
+   targets,          # the buttons that a finger from here slides onto
+   padding,          # how many mm beyond the circle it takes a touch
+   px, py,           # its place, in mm from the right and the bottom
+   around, far, degrees,   # or on an arc around another button
+   off,              # not null while it is not enabled
+   count,            # the fingers on it
+   taps,             # the presses to take back when the frame ends
+   came,             # a finger arrived in this frame
+   x, y, r           # its centre and radius, in pixels
+   )
+
+   #
+   # place(x, y) - its centre is x mm from the right edge of the safe area
+   # and y mm from the bottom.
+   #
+   method place(x, y)
+      px := x
+      py := y
+      around := &null
+      touch.arrange()
+   end
+
+   #
+   # place_at(b, d, a) - its centre is d mm from that of the button b, in
+   # the direction a degrees counter-clockwise from the x axis.
+   #
+   method place_at(b, d, a)
+      around := b
+      far := d
+      degrees := a
+      touch.arrange()
+   end
+
+   #
+   # pad(d) - it takes a touch up to d mm outside its circle.
+   #
+   method pad(d)
+      padding := d
+   end
+
+   #
+   # enable(flag) - with a null flag the button is not pressed, until it is
+   # enabled again.  A touch on it does nothing, unless an enabled button is
+   # there too.
+   #
+   method enable(flag)
+      if /flag then {
+         let_go()
+         touch.drop(self)
+         off := 1
+         }
+      else off := &null
+   end
+
+   #
+   # held() - succeeds while a finger is on it.
+   #
+   method held()
+      return 0 < count
+   end
+
+   #
+   # arrived() - succeeds if a finger went down on it, or slid onto it, in
+   # this frame.
+   #
+   method arrived()
+      return \came
+   end
+
+   # a finger comes onto it; fails if it does not take it
+   method arrive()
+      if \off then fail
+      came := 1
+      count +:= 1
+      if mode == "tap" then {
+         touch.keys.hold(key)
+         taps +:= 1
+         }
+      else if count = 1 then touch.keys.hold(key)
+      return 1
+   end
+
+   # a finger that arrived leaves it
+   method leave()
+      if count > 0 then {
+         count -:= 1
+         if count = 0 & mode ~== "tap" then touch.keys.let_go(key)
+         }
+   end
+
+   method let_go()
+      if count > 0 & mode ~== "tap" then touch.keys.let_go(key)
+      count := 0
+      frame()
+   end
+
+   method frame(dt)
+      while taps > 0 do {
+         touch.keys.let_go(key)
+         taps -:= 1
+         }
+      came := &null
+   end
+
+   # how far (px, py) is from the centre, if the button takes a touch there
+   method reach(px, py)
+      local d
+      if \x & (d := touch.distance(px, py, x, y)) <= r + touch.mm(padding) then
+         return d
+   end
+
+   method arrange(sa)
+      local d
+      d := size * touch.factor
+      if d < 9 then d := 9
+      r := touch.mm(d) / 2.0
+      if \around then {
+         # that one may be later in the Touch's list
+         \(around.px | around.around) & around.arrange(sa)
+         if /around.x then fail
+         x := around.x + touch.mm(far) * cos(dtor(degrees)) *
+              (if /touch.mirrored then 1 else -1)
+         y := around.y - touch.mm(far) * sin(dtor(degrees))
+         }
+      else if \px then {
+         x := if /touch.mirrored then sa[1] + sa[3] - touch.mm(px)
+              else sa[1] + touch.mm(px)
+         y := sa[2] + sa[4] - touch.mm(py)
+         }
+   end
+
+   # its circle for Touch.draw()
+   method outlines()
+      if \x then suspend [1, x, y, r, if count > 0 then 1 else &null]
+   end
+
+   initially(t, k, s, m)
+      touch := t
+      key := k
+      size := \s | 11
+      mode := \m | "hold"
+      targets := []
+      padding := 1.5
+      count := taps := 0
+end

@@ -1,0 +1,95 @@
+# touch.icn - fly a ship with a stick and a button on the screen.  The
+# stick turns it, the button or the up key is its engine, a tap on the
+# scene pauses and q ends it.  A mouse does for a finger.
+#
+#    touch [out.png]     draw one frame into a file, or fly
+#
+import graphics3d, game
+
+class Flight : GameLoop(ship, cam, stick, engine, hud)
+
+   method update(dt)
+      local a, h, v
+      # the stick turns the ship to its side, the further the faster
+      if a := stick.angle() then
+         ship.orientation_angles.addxyz(0, -90 * stick.push() * cos(dtor(a)) * dt, 0)
+      h := dtor(ship.orientation_angles.y)
+      v := ship.velocity
+      if keys.down("up") then                   # the key or the button
+         v.addxyz(20 * sin(h) * dt, 0, 20 * cos(h) * dt)
+      v.mul(exp(-0.8 * dt))
+      ship.step(dt)
+      cam.follow(ship, dt, 0.6)
+   end
+
+   method event(e)
+      case e of {
+         "q": quit()
+         &lrelease: if touch.tap() then paused := if /paused then 1 else &null
+         }
+      if touch.interrupted() then paused := 1
+   end
+
+   method draw()
+      touch.draw(hud)
+      Refresh(window)
+   end
+
+initially(w)
+   self.GameLoop.initially(w)
+   ship := Ship("ship")
+   ship.set_locationxyz(0.0, 1.5, 0.0)
+   ship.render()
+   cam := Camera()
+   cam.distance := 4.5
+   hud := Clone(window, "overlay=on")
+   touch := Touch(window, keys)
+   stick := touch.stick("left", 22, 9)
+   stick.place(20, 18)
+   engine := touch.button("up", 15)
+   engine.place(22, 20)
+end
+
+# what flies, facing along the z axis
+class Ship : MovingObject3D()
+   method render_details()
+      MeshBuilder("#d8dde6").
+         triangle(0, 0.3, 1.6, -0.5, 0, -0.9, 0.5, 0, -0.9).
+         triangle(0, 0.3, 1.6, 0, 0.6, -0.9, -0.5, 0, -0.9).
+         triangle(0, 0.3, 1.6, 0.5, 0, -0.9, 0, 0.6, -0.9).
+         color("#c8452e").
+         triangle(0.2, 0.1, 0.5, 1.5, 0, -1.0, 0.3, 0.1, -0.8).
+         triangle(-0.2, 0.1, 0.5, -0.3, 0.1, -0.8, -1.5, 0, -1.0).draw()
+   end
+initially(name)
+   self.MovingObject3D.initially(name)
+end
+
+procedure main(argv)
+   local game, i
+   &window := open("Touch", "gl", "size=640,360", "fovangle=50", "gamma=1.0",
+                   "resize=on") | stop("no 3D window: ", &errortext)
+   WAttrib("buffer=on")             # each frame is shown by Refresh()
+   WAttrib("light0=on, ambient #606878; diffuse #a8a49c; from 0.6,0.9,-0.6")
+   Skybox("#101830", "#506890", "#182030")
+   Fog("#506890", 40, 120)
+   Fg("emission #4f88bc; diffuse black; ambient black")
+   every i := -200 to 200 by 5 do {
+      DrawLine(i, 0, -200, i, 0, 200)
+      DrawLine(-200, 0, i, 200, 0, i)
+      }
+   Fg("emission black; diffuse white; ambient white")
+   game := Flight()
+   if *argv > 0 then {
+      # one finger pushes the stick up and to the right, another is on
+      # the button, for a second and a half
+      put(Pending(), &lpress, ior(100, ishift(1, 19)), 270,
+          &ldrag, ior(125, ishift(1, 19)), 245,
+          &lpress, ior(560, ishift(2, 19)), 285)
+      game.frame()
+      every 1 to 45 do game.update(1 / 30.0)
+      game.draw()
+      WriteImage(argv[1]) | stop("cannot write ", argv[1])
+      }
+   else game.run()
+end

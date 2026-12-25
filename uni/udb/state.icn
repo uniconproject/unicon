@@ -40,10 +40,16 @@ class State(
 
    srcFile,         # an instance of the SourceFile class
    icode,           # an instance of the Icode class
+   programs,        # the program as it was loaded, whose names of files and
+                    # procedures udb keeps, and the evaluated expressions
+                    # whose constants the running program can hold: the
+                    # constants of a program go away with it
+   evaluated,       # the program of the last expression: so do its results
    coState,         # an instance of CoexpState class
    cmdHistory,      # list keeps all of the UDB's cmd Session History
    mode,
-   udap
+   udap,
+   exitCode         # the exit status of the program, when it has ended
    )
 
 #
@@ -351,6 +357,7 @@ $endif
 
             # start loading
             EvInit(TP) | stop("cant start evinit on " || TP[1])
+            programs := [&eventsource]
             if src := icode.getSrcFileNames(TP[1]) then {
 
                State := LOAD

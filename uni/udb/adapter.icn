@@ -24,6 +24,9 @@ class Adapter(
    pointList,           # those of the request so far
    scopesList,          # the scopes of a "scopes" request so far
    noFrame,             # why it has no scopes
+   conditions,          # breakpoint id -> the expression that must succeed to stop
+   pointCondition,      # that of the breakpoint which the command sets
+   checking,            # the stop at a breakpoint whose condition is evaluated
    answered             # the sequence numbers of requests that have a response
    )
 
@@ -70,8 +73,10 @@ class Adapter(
             #write(ximage(cmdElement))
             currentRequestBody := cmdElement["request"]
             showResult := cmdElement["showResult"]
+            checking := cmdElement["check"]
             if /cmdElement["answer"] then {
                setsPoint := cmdElement["sets"]
+               pointCondition := cmdElement["condition"]
                lastCommand := cmdElement["last"]
             }
             cmd := cmdElement["command"]
@@ -133,22 +138,19 @@ class Adapter(
 
       filePath ? {
          if dir := tab(findre("\/[^\/]+$")) then
-            put_cmdQueue("dir args " || dir)
+            put_cmdQueue(["dir", dir])
       }
 
       # Out of tree, the library sources are in the source tree.
       if procs := (&features ? (="Sources at " & tab(0))) then
-         put_cmdQueue("dir args " || procs || "/ipl/procs")
+         put_cmdQueue(["dir", procs || "/ipl/procs"])
       else if procs := pathfind("udb") then {
          procs ? procs := tab(findre("unicon") + 6)
          procs ||:= "/ipl/procs"
-         put_cmdQueue("dir args " || procs)
+         put_cmdQueue(["dir", procs])
       }
 
-      if \tpArgs then
-         put_cmdQueue("load " || filePath || " " || tpArgs)
-      else
-         put_cmdQueue("load " || filePath)
+      put_cmdQueue(["load", filePath] ||| tpArgs)
 
     end
 
@@ -180,8 +182,10 @@ class Adapter(
                      every put_cmdQueue(![: "print -"||!"glsp" :], msg, 1) }
          "variables" : { variables(msg, request_seq, request_command, request_arguments) }
          "setVariable": { setVariable(msg, request_arguments) }
+         # read when the program has stopped, as it does at an interrupt
+         "pause" : { acknowledge(request_seq, request_command) }
          "disconnect" : { acknowledge(request_seq, request_command); disconnect() }
-         "runInTerminal" : { if member(response_body, "shellProcessId") then shellProcessId := response_body["shellProcessId"]}
+         "runInTerminal" : { shellProcessId := \(\response_body)["shellProcessId"] }
          "evaluate" : { evaluate(msg, request_seq, request_command, request_arguments) }
          default: { refuse(msg, "udb does not know the request " || image(request_command)) }
       }
@@ -197,6 +201,9 @@ class Adapter(
          if msg := DAP_Message().from_table(t) then
          suspend msg
       }
+      # The editor has closed the connection, or what it sent is no
+      # message: there is nothing more to wait for.
+      disconnect()
    end
 
    # Create and return a response for client in json format.
@@ -283,7 +290,7 @@ $endif
 
    # Handles all the things required from a client "launch" request.
    method launch(request_seq, request_command, request_arguments)
-      local res, pth, event, dapPort
+      local res, pth, event, dapPort, dir, k
 
       pth := request_arguments["program"]
       \pth ? {
@@ -297,9 +304,25 @@ $endif
          return
       }
 
-      if member(request_arguments, "args") then {
-         tpArgs := request_arguments["args"]
+      # The program runs in the directory "cwd" with the variables of
+      # "env" added to its environment.
+      if type(request_arguments["env"]) == "table" then
+         every k := key(request_arguments["env"]) do
+            setenv(k, string(request_arguments["env"][k]))
+      if dir := \request_arguments["cwd"] then {
+         if not (filePath ? (="/" | (tab(any(&letters)) & =":"))) then
+            filePath := chdir() || "/" || filePath
+         if not chdir(dir) then {
+            res := build_response(request_seq, "__false__", request_command, &null,
+                                  "cannot change to directory " || image(dir))
+            json_handler.send_msg(res)
+            return
+         }
       }
+
+      # the arguments are a list, or a string of words
+      tpArgs := \request_arguments["args"] | []
+      if type(tpArgs) ~== "list" then tpArgs := argparse(string(tpArgs)) | []
 
       dapPort := integer(port) + 10
 
@@ -336,27 +359,21 @@ $endif
          return
       }
 
-      # The program may record the file with a directory: send as much of
-      # the path as goes into one word of a command.
+      # The program may record the file with a directory: send the path.
       filename := if &features == "MS Windows NT" then map(pth, "\\", "/") else pth
-      if find(" ", filename) then
-         filename ? {
-            while tab(find(" ") + 1)
-            tab(find("/") + 1)
-            filename := tab(0)
-         }
 
-      put_cmdQueue("clear break " || filename || " all", msg, 1)
+      put_cmdQueue(["clear", "break", filename, "all"], msg, 1)
 
       if member(request_arguments, "breakpoints") then {
          every bp := !request_arguments["breakpoints"] do {
-            put_cmdQueue("b " || filename || " " || bp["line"], msg)
+            put_cmdQueue(["b", filename, string(bp["line"])], msg)
             cmdQueue[-1]["sets"] := 1
+            cmdQueue[-1]["condition"] := ("" ~== trim(string(\bp["condition"])))
          }
       }
       else if member(request_arguments, "lines") then {
          every line := !request_arguments["lines"] do {
-            put_cmdQueue("b " || filename || " " || line, msg)
+            put_cmdQueue(["b", filename, string(line)], msg)
             cmdQueue[-1]["sets"] := 1
          }
       }
@@ -495,6 +512,8 @@ $endif
 
       udbRes := outputTable["consoleMsg"]
 
+      if conditional_stop(outputTable) then return
+
       /outputTable["type"] := "console"
       if not (outputTable["type"] == ("exited" | "stderr" | "crash" )) then {
          if outputTable["type"] == "breakpoint" then {
@@ -508,6 +527,14 @@ $endif
          else if outputTable["type"] == "step" then {
             event := build_event("stopped", [
                "reason": "step";
+               "threadId": 1])
+            json_handler.send_msg(event)
+         }
+         else if outputTable["type"] == "signal" then {
+            # an interrupt is how an editor pauses the program
+            event := build_event("stopped", [
+               "reason": if outputTable["signal"] == "SIGINT" then "pause" else "signal";
+               "description": udbRes;
                "threadId": 1])
             json_handler.send_msg(event)
          }
@@ -574,6 +601,44 @@ $endif
    end
 
    #<p>
+   # A breakpoint with a condition stops the program in udb.  The adapter
+   # then has udb evaluate the condition, and tells the editor of the stop
+   # if it has a value, or is an error, which the editor shows; if it
+   # fails, the program goes on.  A step that ends at the breakpoint's
+   # line is a stop of its own.
+   # <[returns if it has dealt with the result of udb]>
+   #</p>
+   method conditional_stop(res)
+      local stop, why
+      if res["type"] === "breakpoint" & \conditions[res["id"]] then {
+         push_cmdQueue("e " || conditions[res["id"]], , 1)
+         cmdQueue[1]["check"] := res
+         return
+      }
+      if res["type"] === "step" & \(cmdQueue[1])["check"] then {
+         pop(cmdQueue)
+         fail
+      }
+      stop := \checking | fail
+      checking := &null
+      res["type"] === "eval" | fail
+      if \res["failed"] then
+         push_cmdQueue("cont", , 1)
+      else {
+         why := stop["consoleMsg"]
+         if res["success"] === "__false__" then
+            why ||:= "\n   in its condition: " || (\res["result"] | "an error")
+         json_handler.send_msg(build_event("stopped", [
+            "reason": "breakpoint";
+            "description": why;
+            "hitBreakpointIds": [stop["id"]];
+            "threadId": 1]))
+         json_handler.send_msg(build_event("output", ["category": "console"; "output": why]))
+      }
+      return
+   end
+
+   #<p>
    # A "setBreakpoints" or "setDataBreakpoints" request is a command that
    # clears the points of the file or all watchpoints, and one command for
    # each point to set.  A command can write several messages, or none.
@@ -581,10 +646,12 @@ $endif
    # order, set or not; the last command answers the request.
    #</p>
    method endCommand()
-      if \setsPoint then
+      if \setsPoint then {
+         conditions[(\point)["id"]] := pointCondition
          put(pointList, \point | ["verified": "__false__"; "message": \pointError | "not set"])
+      }
       if \lastCommand then endRequest(currentRequestBody)
-      setsPoint := lastCommand := point := pointError := &null
+      setsPoint := lastCommand := point := pointError := pointCondition := &null
    end
 
    #<p>
@@ -769,11 +836,15 @@ $endif
       local response, body, ref
       if res["type"] == "eval" then {
          if \res["success"] == "__false__" then {
-            response := build_response(currentRequestBody.get_seq(), "__false__", currentRequestBody.get_command())
-            json_handler.send_msg(response)
+            refuse(currentRequestBody, res["result"])
             return
          }
-         
+
+         if \res["failed"] then {
+            refuse(currentRequestBody, "the value fails: nothing is assigned")
+            return
+         }
+
          ref := addStructuredVar(res["result"])
          
          body := [
@@ -805,6 +876,11 @@ $endif
             if \noBody then {
                response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command())
             }
+            else if \res["failed"] then {
+               # the expression has no result
+               response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(),
+                                          ["result": "failure"; "variablesReference": 0])
+            }
             else {
                body := [
                   "result": image(res["result"])
@@ -815,14 +891,9 @@ $endif
             }
             json_handler.send_msg(response)
          }
-         else {
-            body := [
-               "result": res["result"]
-               "variablesReference": ref
-            ]
-            response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command(), body)
-            json_handler.send_msg(response)
-         }
+         else
+            # not an expression, or a run-time error in it
+            refuse(currentRequestBody, res["result"])
       }
       else if res["type"] == "assignVar" then {
          if res["success"] == "__true__" then {
@@ -993,6 +1064,7 @@ $endif
       pointList := []
       scopesList := []
       answered := set()
+      conditions := table()
    end
 
    initially

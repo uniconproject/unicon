@@ -613,12 +613,14 @@ end
 # that the user or an editor calls name.  The two can have different
 # directories: "subdir.icn" and "/home/me/data/subdir.icn" both stand for
 # "data/subdir.icn".  Of several such files, the one that has the most
-# directories in common is meant.  Fails if that leaves two.
+# directories in common is meant.  Fails if that leaves two.  The result
+# is udb's own string: one that the program has given, as the file it is
+# in, is a part of the program and goes away with it.
 #
 method recordedName(name)
    local parts, f, p, i, score, best, max := 0
 
-   if member(fileText, name) then return name
+   if member(fileText, name) then return name == key(fileText)
    parts := pathParts(name)
    every p := pathParts(f := key(fileText)) do {
       i := 0

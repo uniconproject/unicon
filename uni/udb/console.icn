@@ -255,6 +255,14 @@ end
 method get_CommandLine()
    local tok, op, cmd, line := get_Line()
 
+   # an editor's command comes in words: a word can have blanks
+   if type(line) == "list" then {
+      cmd := ""
+      every cmd ||:= !line || " "
+      DState.update_cmdHistory(cmd[1:-1])
+      return line
+      }
+
    # analyze that cmd line
    if *line > 0 then{  
       DState.update_cmdHistory(line)

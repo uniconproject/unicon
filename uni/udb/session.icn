@@ -26,6 +26,8 @@ method startSession()
 
    #-- it may need to be in EvInit() for the sake of re-run
    &eventsource := &null
+   DState.exitCode := &null
+   while *DState.programs > 1 do pull(DState.programs)
 
    if \DState.mode == "--adapter" then
       EvInit(DState.TP, DState.udap.dapcomSock, DState.udap.dapcomSock, DState.udap.dapcomSock) | { failed := "__true__" }
@@ -56,7 +58,8 @@ method startSession()
             if DState.RunCode = SIGNAL then {
                Message := "\n   "||DState.TP[1]||" program received a signal "||
                         &eventvalue||"."
-               DState.Write(Message)
+               DState.Write(["consoleMsg": Message; "type": "signal";
+                             "signal": &eventvalue])
                }
             # suspends the loop and go back to udb_Console() for a new cmd.
             suspend
@@ -78,7 +81,11 @@ method startSession()
    #--- Test
 
    DState.State := END
-   declare_exit("\n   "||DState.TP[1]||" program exited normally.", 0)
+   if /DState.exitCode | DState.exitCode = 0 then
+      declare_exit("\n   "||DState.TP[1]||" program exited normally.", 0)
+   else
+      declare_exit("\n   "||DState.TP[1]||" program exited with status "||
+                   DState.exitCode||".", DState.exitCode)
 return
 end
 

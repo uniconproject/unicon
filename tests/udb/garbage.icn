@@ -1,0 +1,19 @@
+#
+# garbage.icn: debugged by the test "constants".  It makes so much
+# garbage that it is collected many times between two stops.
+#
+global s, L
+
+procedure main()
+   s := "of the program"
+   L := []
+   write("ready")
+   litter()
+   write(s, ", ", image(L[1]))
+   litter()
+   write(s, ", ", image(L[1]))
+end
+
+procedure litter()
+   every 1 to 2000 do *repl("abc", 100000)
+end

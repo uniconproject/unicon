@@ -84,7 +84,7 @@ method printLocals(level)
       put (output, "\n")
    put(output,"   Local variables:")
 
-   every x := !DState.srcFile.getCurrLocals() do {
+   every x := !sort([: localnames(CMonitored, level) :]) do {
       i := variable(x, CMonitored, level)
       put(output,"     "||x||" = "||image(i)||" : "|| type(i))
       if \DState.mode == "--adapter" then
@@ -116,7 +116,7 @@ method printStatics(level)
       put (output, "\n")
    put(output,"   Static variables:")
 
-   every x := !DState.srcFile.getCurrStatics() do {
+   every x := !sort([: staticnames(CMonitored, level) :]) do {
       i := variable(x, CMonitored, level)
       put(output,"     "||x||" = "||image(i)||" : "|| type(i))
       if \DState.mode == "--adapter" then
@@ -148,7 +148,7 @@ method printParams(level)
       put (output, "\n")
    put(output,"   Parameters:")
 
-   every x := !DState.srcFile.getCurrParams() do {
+   every x := !sort([: paramnames(CMonitored, level) :]) do {
       i := variable(x, CMonitored, level)
       put(output,"     "||x||" = "||image(i)||" : "|| type(i))
       if \DState.mode == "--adapter" then
@@ -642,6 +642,7 @@ method cmdEval(cmd)
    else {
       outputTable["consoleMsg"] := "\n   "||ximage(resTable["result"])
       outputTable["result"] := resTable["result"]
+      outputTable["failed"] := \resTable["failed"]
       outputTable["success"] := "__true__"
       DState.Write(outputTable)
    }
@@ -674,13 +675,13 @@ method evaluate(expr)
 
    every write(sfile, "import "||!imports)
    every write(sfile, "link "||!links)
-   write(sfile, "global __vars")
+   write(sfile, "global __vars, __failed")
    write(sfile, "procedure main()")
    write(sfile, "   &error := 1")
    every varName := key(vars) do {
       write(sfile, varName||" := __vars[\""||varName||"\"]")
    }
-   write(sfile, "   return __construct_eval_result_table(("||expr||") | \"failure\")")
+   write(sfile, "   return __construct_eval_result_table(("||expr||") | (__failed := \"failure\"))")
    write(sfile, "end")
 
    write(sfile, "procedure __construct_eval_result_table(evalResult)")
@@ -690,6 +691,7 @@ method evaluate(expr)
    write(sfile, "      resultTable[\"error\"] := \"__true__\"")
    write(sfile, "   }")
    write(sfile, "   resultTable[\"result\"] := evalResult")
+   write(sfile, "   if \\__failed then resultTable[\"failed\"] := \"__true__\"")
    write(sfile, "   every varName := key(__vars) do resultTable[\"vars\"][varName]:= variable(varName, &current, 1, 1)")
    write(sfile, "   return resultTable")
    write(sfile, "end")
@@ -703,7 +705,8 @@ method evaluate(expr)
    sc := system([uniconCommand(), "-s", sfileName || ".icn", "-o", sfileName])
 
    if sc = 0 then {
-      coex := load(sfileName)
+      DState.evaluated := coex := load(sfileName, , , , , 1000000, 1000000)
+      if upto('"\'', expr) then put(DState.programs, coex)
       variable("__vars", coex) := vars
 
       resTable := @ coex
@@ -716,6 +719,7 @@ method evaluate(expr)
          "result": resTable["result"]
       ]
       evalResult["error"] := \resTable["error"]
+      evalResult["failed"] := \resTable["failed"]
    }
 
    remove(sfileName||".icn")

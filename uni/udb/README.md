@@ -49,6 +49,29 @@ Receiving a configurationDone request prompts udb to run the debuggee and begin 
 
 Once udb has received the launch request and opened the connection on \<port?>+10, you can run `udb --dapproxy <port>+10` to connect to the socket for debuggee I/O.
 
+## The launch request
+
+| Argument | |
+| -------- | - |
+| program  | The program, or the source file it was built from. It must have been built. |
+| args     | The program's arguments: a list, or a string of words. |
+| cwd      | The directory to run the program in. By default, udb's. |
+| env      | Environment variables to add for the program. |
+
+## An editor without a terminal
+
+An editor that has no terminal to run `udb --dapproxy` in connects to \<port>+10 itself when it receives the runInTerminal request, and then sends the runInTerminal response, which needs no body. What the program writes arrives on that connection, and what the editor writes to it is the program's input. The class `DapClient` of the library (package `dap`) is such a client.
+
+## What the adapter does while the program runs
+
+The program runs inside udb, and udb reads requests only while the program is stopped. A request sent while it runs is answered at the next stop. To stop a running program, send udb an interrupt (SIGINT): udb reports a stopped event with the reason "pause", and then answers a pause request if one was sent. A program that waits for input stops when it gets some.
+
+udb ends when the editor closes the connection.
+
+## Breakpoints
+
+A breakpoint can have a condition, an expression in the scope of the breakpoint's line: the program stops there when the expression succeeds. udb evaluates it by compiling it, which takes some milliseconds at each arrival. A breakpoint on a line that has no code is accepted and never stops. A line that calls a procedure in other lines is arrived at again when the procedure returns.
+
 **Note about requests**:<br />
 Based on the [DAP documentation](https://microsoft.github.io/debug-adapter-protocol/overview) the launch request should be sent after the configurationDone request, but VSCode sends the launch request immediately after it receives an initialize response from udb. Udb does what setup it can after the actual launch request, but doesn't actually launch the debuggee until configuration is done. So the configurationDone request is what actually triggers launching the debuggee, since it is the last request sent by VSCode before debugging should start.
 

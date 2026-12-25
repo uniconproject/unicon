@@ -28,9 +28,9 @@ endif
 CON=$(shell $(UC) -features | grep -o "event monitoring")
 PAT=$(shell $(UC) -features 2>/dev/null | grep -o "pattern type")
 
-PROGS=watchme printme prime scopes subprog deepprog
+PROGS=watchme printme prime scopes subprog deepprog garbage
 UDBTST=basic print breakpoints watchpoints counter_line counter_syntax \
-       counter_deref counter_pcall coexp scoping subdir progdir
+       counter_deref counter_pcall coexp scoping subdir progdir constants
 
 # printme is the only sample that uses pattern syntax. Event monitoring
 # does not imply patterns, so skip that script instead of failing the build.
@@ -63,6 +63,10 @@ breakpoints coexp: PROG=prime
 breakpoints coexp: prime
 scoping: PROG=scopes
 scoping: scopes
+# what udb keeps while the program makes garbage: the names of files, and
+# the constants of evaluated expressions
+constants: PROG=garbage
+constants: garbage
 subdir: PROG=subprog
 # found from the directory that it was compiled in, not through LPATH
 subdir: UDB_ENV=LPATH="$(srcdir)/data"
@@ -71,7 +75,7 @@ subdir: subprog
 progdir: PROG=local/moved/away
 progdir: local/moved/away
 adapter dapproxy: TEST_ENV=UDB=$(UDB)
-adapter: deepprog
+adapter: deepprog spaced
 ifeq ($(PAT),pattern type)
 print: printme
 endif
@@ -106,6 +110,9 @@ printme: printme.icn
 prime: foo.icn prime.icn
 	@$(UC) $(UFLAGS) -o $@ $^
 
+garbage: garbage.icn
+	@$(UC) $(UFLAGS) $<
+
 scopes: scopepkg.icn scopes.icn
 	@$(UC) $(UFLAGS) -o $@ $^
 
@@ -115,6 +122,13 @@ subprog: data/subdir.icn
 
 deepprog: data/deep.icn
 	@$(UC) -s -o $@ $<
+
+# in a directory whose name has a blank, with its source
+.PHONY: spaced
+spaced: data/ide.icn | local
+	@mkdir -p "local/sp ace"
+	@cp $< "local/sp ace/ide.icn"
+	@$(UC) -s -o "local/sp ace/ide" "local/sp ace/ide.icn"
 
 # records its source as local/away.icn, which is there only from the
 # directory of the program
@@ -141,8 +155,8 @@ include $(srcdir)/../Makefile.test
 
 Pure :
 	rm -f *.diff $(PROGS) adapter printfile.tst *.u uniclass.* local/*.out
-	rm -rf local/moved
+	rm -rf local/moved "local/sp ace"
 
 pure :
 	@rm -f *.diff $(PROGS) adapter printfile.tst *.u uniclass.* local/*.out
-	@rm -rf local/moved
+	@rm -rf local/moved "local/sp ace"

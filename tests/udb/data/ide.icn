@@ -1,0 +1,52 @@
+#
+# The program of the adapter test's second session.  It is compiled into
+# a directory whose name has a blank, with its source beside it.
+#
+record point(x, y)
+
+class Counter(count, step)
+   method bump(n)
+      local was
+      was := count
+      count +:= n * step
+      return was
+   end
+initially
+   count := 0
+   step := 1
+end
+
+procedure main(args)
+   local c, i, total, line
+   static runs
+   initial runs := 0
+   every write("arg: ", !args)
+   chdir() ? {
+      while tab(upto('/\\') + 1)
+      write("in ", tab(0), " with ", getenv("UDB_TEST_VAR") | "no variable")
+      }
+   c := Counter()
+   total := 0
+   every i := 1 to 3 do
+      total +:= square(i)
+   c.bump(total)
+   line := read()
+   if line == "spin" then spin()
+   write("read: ", line)
+   exit(*args)
+end
+
+procedure square(n)
+   return n * n
+end
+
+global spinning
+
+# goes on until the debugger ends it
+procedure spin()
+   local turns
+   turns := 0
+   spinning := 1
+   while \spinning do
+      turns +:= 1
+end

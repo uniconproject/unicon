@@ -2,10 +2,14 @@ OpenGL 3D tests.  make Test runs them on X11, each on a private Xvfb
 server where Xvfb is installed, even with $DISPLAY set, and on $DISPLAY
 otherwise; Mesa's software renderer is enough.  SDL builds on Linux run
 them the same way through SDL's X11 video driver, all but fullscreen,
-which needs a window manager, and then once more with UNICON_GLDIRECT=0,
+which needs a window manager, then once more with UNICON_GLDIRECT=0,
 which reads every frame back instead of drawing it straight to the
-screen, and those that count pixels with UNICON_SCALE=2, as on a display
-with two by two pixels for each one of a window.  Builds without 3D graphics skip them.
+screen, then those that count pixels with UNICON_SCALE=2, as on a display
+with two by two pixels for each one of a window, and once more with
+UNICON_GLES=1, which draws with OpenGL ES 3.0 as phones do; the references
+are the same for all of them.  A machine that cannot make an OpenGL ES 3.0
+context (esprobe.icn finds out) skips the last pass with a SKIP line.
+Builds without 3D graphics skip them all.
 
 The tests (gl3d to pickmodel, in the order the Makefile lists them)
 exercise 3D windows, subwindows, textures and display lists and must run
@@ -72,6 +76,9 @@ step or above a bone, and asks for the place of its hand with
 BonePlace().  hero steers an actor of package game around boxes and up
 slopes, and checks where its camera stands.
 shaders draws with shaders of its own, in Shading() and Effect().
+uniforms checks the values that the declarations of such a shader give
+its uniforms: numbers, vectors, matrices and arrays, which the runtime
+works out itself for OpenGL ES, and the error for what it cannot.
 hidden draws in 3D windows that are hidden, reads them, and shows one.
 edges draws corner cases: a matrix left pushed, lights given to open()
 and to Clone(), long lists of coordinates, records that Texture() and a
@@ -96,5 +103,5 @@ model in the pose it was last drawn in.
 snap() (glsnap.icn) keeps a picture of a
 window in local/ to look at by hand.
 
-3D windows need an OpenGL 3.3 core profile, which Mesa's software
-renderer provides.
+3D windows need an OpenGL 3.3 core profile, or OpenGL ES 3.0 with
+UNICON_GLES=1; Mesa's software renderer provides both.

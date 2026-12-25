@@ -154,6 +154,27 @@ struct u3d_setting {
    };
 
 /*
+ * A uniform that its declaration gives a value: where that text is in
+ * the source, from the = up to the comma or semicolon that ends it.
+ * GLSL ES has no such values; there the backend leaves the text out and
+ * sets what u3d_constant() makes of it.
+ */
+struct u3d_init {
+   char *name;
+   long at[2];
+   int keep;                            /* the renderer does not set it */
+   };
+
+#define U3D_MAXCONST    256             /* numbers in such a value */
+
+struct u3d_const {
+   int n;                               /* how many numbers */
+   int whole;                           /* of an int, uint or bool type */
+   int matrix;
+   double v[U3D_MAXCONST];
+   };
+
+/*
  * A shader that the program wrote, for Shading() or for Effect().
  */
 #define U3D_HASTIME     1               /* it declares these itself */
@@ -185,6 +206,8 @@ struct u3d_shader {
    int nfunc, maxfunc;
    struct u3d_setting *set;
    int nset, maxset;
+   struct u3d_init *init;
+   int ninit, maxinit;
    unsigned long seen;                  /* the redraw that last used it */
    void *program;                       /* the backend's */
    };

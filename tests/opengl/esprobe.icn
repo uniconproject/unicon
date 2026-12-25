@@ -1,0 +1,16 @@
+#
+# Can a 3D window be opened?  The Makefile runs this with UNICON_GLES=1
+# before the tests of that pass: status 0 if it can, 2 if the machine has
+# no OpenGL ES 3.0, and 1 for any other failure, with what it was.
+#
+procedure main()
+   local w
+   if w := open("esprobe", "gl", "size=32,32", "canvas=hidden") then {
+      if not find("OpenGL ES", WAttrib(w, "glversion")) then
+         stop("3D windows are not drawn with OpenGL ES: ",
+              WAttrib(w, "glversion"))
+      exit(0)
+      }
+   if find("no OpenGL ES 3.0", &errortext) then exit(2)
+   stop("no 3D window: ", &errortext)
+end

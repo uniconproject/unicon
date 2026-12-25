@@ -102,9 +102,11 @@ endif
 # frames are shown where OpenGL cannot copy them straight to the window.
 # The offscreen gl3d run has no window to copy to.  Then those that count
 # pixels, as on a display that has two by two for each one of a window.
+# Then once more with UNICON_GLES=1, which draws with OpenGL ES 3.0, as
+# phones do; a machine that has none skips that pass, and says so.
 ifneq ($(SDLENV),)
 ifeq ($(TARGETS),$(GLTESTS))
-TARGETS += readback dense
+TARGETS += readback dense gles
 endif
 endif
 
@@ -145,10 +147,31 @@ dense: readback
 	@$(MAKE) -s --no-print-directory \
 	   TEST_ENV='UNICON_SCALE=2 $(TEST_ENV)' $(DENSETESTS)
 
+# After those.  esprobe opens a 3D window: its status is 0 if it has one,
+# and 2 if there is no OpenGL ES 3.0 to be had here.  Anything else is a
+# failure of the pass.  SDL makes the context with EGL; under Xvfb Mesa's
+# EGL is told that it renders in software, as it does there anyway, or
+# every test would have its warning that the server has no DRI3.
+GLESENV = UNICON_GLES=1 $(if $(XVFB),LIBGL_ALWAYS_SOFTWARE=1)
+
+gles: dense
+	@echo "With UNICON_GLES=1:"
+	@rm -f esprobe$(EXE) esprobe.diff; \
+	$(UC) $(UFLAGS) $(srcdir)/esprobe.icn >/dev/null 2>&1; \
+	$(GLESENV) $(TEST_ENV) ./esprobe > local/esprobe.out 2>&1; \
+	case $$? in \
+	0) $(MAKE) -s --no-print-directory \
+	      TEST_ENV='$(GLESENV) $(TEST_ENV)' $(GLTESTS);; \
+	2) echo "SKIP: opengl tests with UNICON_GLES=1 (no OpenGL ES 3.0 here)";; \
+	*) echo "[Testing esprobe]... FAIL"; \
+	   cp local/esprobe.out esprobe.diff;; \
+	esac; \
+	rm -f esprobe$(EXE)
+
 Clean distclean: cleanpics
 clean: cleanpics
 
 cleanpics:
 	-@rm -f local/*.png local/*.gif
 
-.PHONY: cleanpics readback dense
+.PHONY: cleanpics readback dense gles

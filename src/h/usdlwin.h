@@ -113,6 +113,7 @@ int  usdl_set_clipboard(char *s, int len);
 typedef void (*usdl_glproc)(void);
 int  usdl_gl_setup(void);
 int  usdl_gl_ready(void);
+int  usdl_gl_es(void);
 usdl_glproc usdl_gl_proc(const char *name);
 struct usdlgl *usdl_gl_open(void);
 int  usdl_gl_current(struct usdlgl *g);

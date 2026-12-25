@@ -165,40 +165,35 @@ procedure main(argv)
     wid:=4
     ht:=4
     every Fg(!windows ,"red")
-    j:=0
-    rf:=50
     repeat{
         i:=0
-        j+:=1
         update(renderList)
         Refresh(w3d)
         Refresh(wtex)
-        WAttrib(w3d, "windowlabel= " || title1 || "  " || (rf:=FPS()) ||"fps" )
+        WAttrib(w3d, "windowlabel= " || title1 || "  " || FPS() ||"fps" )
         every w := !windows  do{
             i+:=1
-            if *Pending(w)>0 then {
+            while *Pending(w)>0 do {
                 case Event(w) of{
                     "q" | "Q" | "\e" : {
                         shutdown := 1
-                        break break
+                        break break break
                     }
                     &lpress | &rpress  :{
-                        flag := 1
                         the_win := i
                     }
                     &ldrag :{
                         FillRectangle(texObj.tex, x:=&x,y:=&y, wid:=4,ht:=4)
                         FillRectangle(w, x,y, wid,ht)
+                        the_win := i
                     }
                 }
             }
         }
 
-        if j>rf then{
-            CopyArea(windows[\the_win], texObj2.tex, 0,0, 256, 256, 0,0)
-            the_win := &null
-            j:=0
-        }
+        # the fourth texture shows the window that was last pressed or drawn on
+        CopyArea(windows[\the_win], texObj2.tex, 0,0, 256, 256, 0,0)
+        the_win := &null
     }
 
 end
@@ -209,9 +204,17 @@ procedure copytex()
 end
 
 
+#
+# Turn the cubes at 30 degrees a second, whatever the frame rate is.
+#
 procedure update(renderList)
-    every rObj := !renderList do
-        rObj.rot.angle +:= 0.05;
+    local now, step
+    static last
+    now := milliseconds()
+    /last := now
+    step := (now - last) * 0.03
+    last := now
+    every (!renderList).rot.angle +:= step
 end
 
 

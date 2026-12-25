@@ -1,17 +1,20 @@
 #
 # The values that declarations give the uniforms of a shader of the
 # program's own: numbers, vectors, matrices and arrays, written with
-# constructors and arithmetic, and what is set over them and taken back.
+# constructors and arithmetic.  GLSL ES has no such values; with OpenGL ES
+# the runtime works them out and sets them, so the same source draws the
+# same, and what it cannot work out is an error that says so.
 #
-global w
+global w, es
 
 procedure main()
-   local s, e
+   local s, e, pair
 
    w := open("uniforms", "gl", "size=160,120", "bg=black", "buffer=on",
              "gamma=1.0",
              if &features == "X Windows" then "canvas=normal"
              else "canvas=hidden") | stop("no 3D window: ", &errortext)
+   es := find("OpenGL ES", WAttrib(w, "glversion"))
 
    # numbers, and arithmetic on them
    setup()
@@ -72,6 +75,18 @@ procedure main()
    ball()
    result("matrices and arrays", create is(80, 60, 128, 128, 128))
 
+   # arrays whose last elements the shader makes no use of
+   setup()
+   Shading(w, """
+      uniform float part[3] = float[3](0.25, 0.5, 1.0);
+      uniform vec2 at[4] = vec2[4](vec2(1.0, 0.5), vec2(0.5, 0.0),
+                                   vec2(0.0), vec2(1.0));
+      vec4 surface(vec4 k) {
+         return vec4(part[0] * 2.0, part[1] * at[0].x, at[1].x, 1.0);
+      }""")
+   ball()
+   result("the first of an array", create is(80, 60, 128, 128, 128))
+
    # what Shading() gives, though it is nothing, over the shader's own
    setup()
    Shading(w, """
@@ -96,6 +111,41 @@ procedure main()
    result("an effect", create is(80, 60, 128, 64, 128))
    Effect(w)
 
+   # values that the preprocessor chooses, and one that is not used
+   every pair := ![
+      ["#ifdef", "#ifdef GL_ES\n#define WANT 0.25\nuniform float x = 0.25;\n" ||
+       "#else\n#define WANT 0.75\nuniform float x = sin(0.0) + 0.75;\n#endif"],
+      ["#ifndef", "#ifndef GL_ES // not here\n#define WANT 0.75\n" ||
+       "uniform float x = 0.75;\n#else\n#define WANT 0.25\n" ||
+       "uniform float x = 0.25;\n#endif"],
+      ["#if", "#define WANT 0.25\n#if 0\nuniform float x = 0.75;\n" ||
+       "#elif 1\n#if !defined(GL_ES)\nuniform float x = 0.25;\n" ||
+       "#elif defined(GL_ES)\nuniform float x = 0.25;\n#endif\n" ||
+       "#else\nuniform float x = 1.0;\n#endif"],
+      ["#if GL_ES", (if \es then "#if GL_ES" else "#ifdef GL_ES") ||
+       "\n#define WANT 0.25\nuniform float x = 0.25;\n" ||
+       "#else\n#define WANT 0.75\nuniform float x = 0.75;\n#endif"],
+      ["#if with a comparison", "#if __VERSION__ >= 330 // OpenGL\n" ||
+       "#define WANT 0.75\nuniform float x = 0.75;\n" ||
+       "#elif 300 == __VERSION__ && -1 < 0\n#define WANT 0.25\n" ||
+       "uniform float x = 0.25;\n#endif"],
+      ["#if with more", "#define WANT 0.25\n" ||
+       "#if (0 || !defined GL_ES) && defined(GL_ES) /* never */\n" ||
+       "uniform float x = 0.75;\n" ||
+       "#elif defined(WANT) || defined(GL_ES) || __VERSION__ != 300\n" ||
+       "uniform float x = 0.25;\n#else\nuniform float x = 1.0;\n#endif"],
+      ["another name", "#define WANT 0.25\n#ifdef WANT\n" ||
+       "uniform float x = 0.25;\n#endif"],
+      ["not used", "#define WANT 0.25\nuniform float x = 0.25;\n" ||
+       "uniform float y = sin(1.0);"]
+      ] do {
+      setup()
+      Shading(w, pair[2] || "\nvec4 surface(vec4 c) {\n" ||
+              "   return vec4(vec3(abs(x - WANT) < 0.01 ? 0.5 : 0.0), 1.0);\n}")
+      ball()
+      result(pair[1], create is(80, 60, 128, 128, 128))
+      }
+
    # an error after such declarations is on its own line
    setup()
    bad("a later line", "uniform vec3 a = vec3(1.0,\n   0.5,\n   0.0);\n" ||
@@ -104,12 +154,21 @@ procedure main()
    # a value of the wrong size
    bad("too few numbers", "\nuniform vec3 a = vec2(1.0);\n" ||
        "vec4 surface(vec4 c) { return vec4(a, 1.0); }")
+   bad("too many numbers", "\nuniform vec3 a = vec3(1.0, 1.0, 1.0, 1.0);\n" ||
+       "vec4 surface(vec4 c) { return vec4(a, 1.0); }")
 
-   # functions, constants and products of matrices
-   works("a function", "\nuniform float x = sin(0.0) + 0.5;")
-   works("a constant", "const float K = 0.5;\nuniform float x = K;")
-   works("a matrix product",
-         "\nuniform mat2 mm = mat2(1.0) * mat2(0.5);\nfloat x = mm[0][0];")
+   # what only the compiler can work out: fine where it does, and an
+   # error that says so with OpenGL ES
+   notes("a function", "\nuniform float x = sin(0.0) + 0.5;",
+         "sin is not a number")
+   notes("a constant", "const float K = 0.5;\nuniform float x = K;",
+         "K is not a number")
+   notes("a matrix product",
+         "\nuniform mat2 mm = mat2(1.0) * mat2(0.5);\n" ||
+         "#define x mm[0][0]", "* is only worked out number by number")
+   notes("a macro in #if", "#define HALF 1\n#if HALF\n" ||
+         "uniform float x = 0.5;\n#else\nuniform float x = 1.0;\n#endif",
+         "the #if that chooses it is not worked out", 5)
    close(w)
 end
 
@@ -166,10 +225,26 @@ procedure bad(what, src)
          &errortext ? tab(many(&letters ++ &digits ++ ' ')))
 end
 
-# a shader that draws gray with the value that the compiler works out for x
-procedure works(what, decl)
+# a shader that draws gray where the compiler works out the value of x,
+# and with OpenGL ES is error 205 on that line, or on line 2, which says why
+procedure notes(what, decl, why, line)
+   local src
+   /line := 2
+   src := decl || "\nvec4 surface(vec4 c) { return vec4(vec3(x), 1.0); }"
    setup()
-   Shading(w, decl || "\nvec4 surface(vec4 c) { return vec4(vec3(x), 1.0); }")
-   ball()
-   result(what, create is(80, 60, 128, 128, 128))
+   &error := 1
+   Shading(w, src)
+   if &error = 1 then {
+      &error := 0
+      ball()
+      Refresh(w)
+      write(what, ": ", if /es & is(80, 60, 128, 128, 128) then "ok"
+            else "wrong: no error")
+      }
+   else
+      write(what, ": ", if \es & &errornumber = 205 &
+            match("line " || line || ": OpenGL ES gives uniform ",
+                  &errortext) &
+            find(why, &errortext) then "ok"
+            else "wrong: " || &errornumber || " " || &errortext)
 end

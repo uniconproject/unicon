@@ -199,12 +199,8 @@ static int alc_rgb_l(wbp w, char *s, unsigned int r, unsigned int g,
       j = alc_centry(wd);
       if (j == 0)
          return -1;
-      /*
-       * A color specification can be longer than the name field, with
-       * leading zeros or trailing spaces for a start; keep what fits.
-       */
-      strncpy(wd->colors[j].name, s, sizeof(wd->colors[j].name) - 1);
-      wd->colors[j].name[sizeof(wd->colors[j].name) - 1] = '\0';
+      color_name(s, lc.red, lc.green, lc.blue, wd->colors[j].name,
+                 sizeof(wd->colors[j].name));
       /*
        * Store server color as requested in color table.
        */
@@ -381,12 +377,7 @@ static int alc_rgb2_l(wbp w, char *s, unsigned int r, unsigned int g,
       j = alc_centry2(wd, wd->numColors);
       if (j == 0)
          return -1;
-      /*
-       * A color specification can be longer than the name field, with
-       * leading zeros or trailing spaces for a start; keep what fits.
-       */
-      strncpy(wd->colors[j].name, s, sizeof(wd->colors[j].name) - 1);
-      wd->colors[j].name[sizeof(wd->colors[j].name) - 1] = '\0';
+      color_name(s, r, g, b, wd->colors[j].name, sizeof(wd->colors[j].name));
       /*
        * Store server color as requested in color table.
        */
@@ -539,11 +530,62 @@ void copy_colors(wbp w1, wbp w2)
    }
 
 /*
- * free a single color allocated by a given window
+ * A color's reference count is the number of windows that list it.  A
+ * context has a color without being counted, so a color is freed only when
+ * no context has it.  used_in_context(j, skip) tells whether one has color
+ * j as its fg or bg, skip aside.  The caller holds xcolors_lock().
+ */
+static int used_in_context(int j, wcp skip)
+   {
+   wcp c;
+
+   winrsc_lock();                       /* other threads add and drop contexts */
+   for (c = wcntxts; c; c = c->next)
+      if (c != skip && (c->fg == j || c->bg == j))
+         break;
+   winrsc_unlock();
+   return c != NULL;
+   }
+
+/*
+ * Free color j of a context that goes away when nothing else has it: the
+ * windows that listed it may have closed, or been cleared, before.  The
+ * caller holds xcolors_lock().
+ */
+static void free_context_color(wcp wc, int j)
+   {
+   wdp wd = wc->display;
+   wsp ws;
+   int i, listed = 0;
+
+   /* 0 and 1 are black and white; 2 is reserved */
+   if (j < 3 || wd->colors[j].type == CLR_MUTABLE ||
+       wd->colors[j].refcount == 0 || used_in_context(j, wc))
+      return;
+   winrsc_lock();
+   for (ws = wstates; ws && !listed; ws = ws->next) {
+      /* one that another thread is opening has no colors or display yet */
+      if (ws->numColors + ws->numiColors == 0 || ws->display != wd)
+         continue;
+      for (i = 0; i < ws->numColors && !listed; i++)
+         listed = (ws->theColors[i] == j);
+      for (i = 0; i < ws->numiColors && !listed; i++)
+         listed = (ws->iconColors[i] == j);
+      }
+   winrsc_unlock();
+   if (!listed) {
+      wd->colors[j].refcount = 0;
+      buckdelete(wd, &(wd->colors[j]));
+      XFreeColors(wd->display, wd->cmap, &(wd->colors[j].c), 1, 0);
+      }
+   }
+
+/*
+ * free a single color allocated by a given window, unless a context has it
  */
 void free_xcolor(wbp w, unsigned long c)
    {
-   int i;
+   int i, j;
    wsp ws = w->window;
    wdp wd = ws->display;
 
@@ -555,12 +597,14 @@ void free_xcolor(wbp w, unsigned long c)
       /* "free_xcolor couldn't find the color in the window\n" */
       }
    else {
-      if (--(wd->colors[ws->theColors[i]].refcount) == 0) {
-         buckdelete(wd, &(wd->colors[ws->theColors[i]]));
-         XFreeColors(wd->display, wd->cmap, &c, 1, 0);
+      j = ws->theColors[i];
+      if (wd->colors[j].type == CLR_MUTABLE || !used_in_context(j, NULL)) {
          ws->numColors--;
-         if (ws->numColors != i)
-            ws->theColors[i] = ws->theColors[ws->numColors];
+         ws->theColors[i] = ws->theColors[ws->numColors];
+         if (--(wd->colors[j].refcount) == 0) {
+            buckdelete(wd, &(wd->colors[j]));
+            XFreeColors(wd->display, wd->cmap, &c, 1, 0);
+            }
          }
       }
    xcolors_unlock();
@@ -619,23 +663,10 @@ void free_ws_xcolors(wsp ws, wcp wc, int extent)
       /*
        * don't free ANY context's fg or bg
        */
-      {
-      wcp c; int numhits = 0;
-      winrsc_lock();                    /* other threads add and drop contexts */
-      for(c=wcntxts; c; c=c->next) {
-         if ((c->fg == j) || (c->bg == j)) {
-            if (numhits == 0)
-               theColors[numSaved++] = j;
-            numhits++;
-            }
-         }
-      winrsc_unlock();
-      if (numhits) {
-         if (numhits > wd->colors[j].refcount)
-            wd->colors[j].refcount = numhits;
+      if (used_in_context(j, NULL)) {
+         theColors[numSaved++] = j;
          continue;
          }
-      }
 #endif                                  /* NoFreeColorFix */
 
       if (--(wd->colors[j].refcount) == 0) {
@@ -1279,8 +1310,6 @@ wcp clone_context(wbp w)
    xcolors_lock();
    rv->fg = wc->fg;
    rv->bg = wc->bg;
-   wd->colors[rv->fg].refcount++;
-   wd->colors[rv->bg].refcount++;
    xcolors_unlock();
    rv->font = wc->font;
    GRFX_INCREF(rv->font);
@@ -1429,6 +1458,7 @@ int free_window(wsp ws)
       /* not closed, as when its last binding is uncoupled */
       free_3d_context(ws);
 #endif                                  /* Graphics3D && HAVE_LIBGL */
+      free_oldpix(ws);
 #ifdef HAVE_LIBXFT
       if (ws->pixDraw) {
          XftDrawDestroy(ws->pixDraw);
@@ -1454,20 +1484,32 @@ int free_window(wsp ws)
       else {
          /*
           * There was no XDestroyWindow, so it is necessary
-          * to free the Pixmap here, as it won't be freed via
-          * a DestroyNotify event.
+          * to free the Pixmaps and the colors here, as they won't be
+          * freed via a DestroyNotify event.
           */
          if (ws->pix != (Pixmap) NULL) {
             Display *d = ws->display->display;
             XFreePixmap(d, ws->pix);
             ws->pix = (Pixmap) NULL;
             }
+         if (ws->initialPix != (Pixmap) NULL) {
+            Display *d = ws->display->display;
+            XFreePixmap(d, ws->initialPix);
+            ws->initialPix = (Pixmap) NULL;
+            }
+         if (ws->numColors > 0)
+            free_ws_xcolors(ws, NULL, 2);
+         if (ws->numiColors > 0)
+            free_ws_xcolors(ws, NULL, 1);
          }
       /*
        * free any malloc'ed space within this window state, before freeing it in GRFX_UNLINK
        */
-      if (ws->theColors) { free(ws->theColors); ws->iconColors = NULL; }
+      xcolors_lock();                   /* free_context_color() reads them */
+      ws->numColors = ws->numiColors = 0;
+      if (ws->theColors) { free(ws->theColors); ws->theColors = NULL; }
       if (ws->iconColors) { free(ws->iconColors); ws->iconColors = NULL; }
+      xcolors_unlock();
       /* if (ws->selectiondata) { free(ws->selectiondata); ws->selectiondata = NULL; } ?? */
       winrsc_lock();
       unbind_window(ws, NULL);
@@ -1494,7 +1536,12 @@ void free_context(wcp wc)
       if (wc->fontreq != NULL)
          free(wc->fontreq);
 #endif                                  /* HAVE_LIBXFT */
-      /* free color references to fg and bg? */
+      xcolors_lock();
+      free_context_color(wc, wc->fg);
+      wc->fg = 0;
+      free_context_color(wc, wc->bg);
+      wc->bg = 1;
+      xcolors_unlock();
       free_display(wc->display);
       winrsc_lock();
       unbind_window(NULL, wc);

@@ -6,6 +6,11 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
+# The uscribe that goes with $(UC): ../../bin/uscribe for ../../bin/unicon,
+# and the installed one when UC is an installed unicon found on the PATH.
+USCRIBE?=$(if $(findstring /,$(firstword $(UC))),$(dir $(firstword $(UC)))uscribe,uscribe)
+export USCRIBE
+
 TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 SKIP=
 # httpclient and httppost run their server in a thread.

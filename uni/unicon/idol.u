@@ -1,5 +1,5 @@
 version	U12.1.01
-uid	idol.u1-1798046759-0
+uid	idol.u1-1798167868-0
 record	db_entry,2
 	0,dir
 	1,entry
@@ -65,7 +65,7 @@ record	Class__state,17
 	14,tag
 	15,lptoken
 	16,rptoken
-record	Class__methods,21
+record	Class__methods,24
 	0,ismethod
 	1,isfield
 	2,Read
@@ -81,12 +81,15 @@ record	Class__methods,21
 	12,WriteSpec
 	13,writemethods
 	14,Write
-	15,resolve
-	16,name
-	17,setname
-	18,String
-	19,initially
-	20,declaration
+	15,warnhidden
+	16,includes
+	17,hasfield
+	18,resolve
+	19,name
+	20,setname
+	21,String
+	22,initially
+	23,declaration
 record	Method__state,13
 	0,__s
 	1,__m
@@ -215,7 +218,7 @@ record	classFields__methods,21
 	20,Table
 impl	local
 link	getpaths.u
-global	144
+global	149
 	0,000001,fin,0
 	1,000001,fout,0
 	2,000001,fLine,0
@@ -287,79 +290,84 @@ global	144
 	68,000005,Class_WriteSpec,1
 	69,000005,Class_writemethods,2
 	70,000005,Class_Write,2
-	71,000005,Class_resolve,1
-	72,000011,Class__state,17
-	73,000011,Class__methods,21
-	74,000001,Class__oprec,0
-	75,000005,Class,15
-	76,000005,Classinitialize,0
-	77,000005,Method_mkspec,1
-	78,000005,Method_islocal,2
-	79,000005,Method_Write,3
-	80,000011,Method__state,13
-	81,000011,Method__methods,9
-	82,000001,Method__oprec,0
-	83,000005,Method,11
-	84,000005,Methodinitialize,0
-	85,000005,Table_size,1
-	86,000005,Table_insert,3
-	87,000005,Table_lookup,2
-	88,000005,Table_foreach,1
-	89,000011,Table__state,3
-	90,000011,Table__methods,4
-	91,000001,Table__oprec,0
-	92,000005,Table,1
-	93,000005,Tableinitialize,0
-	94,000005,methodstaque,3
-	95,000005,taque_insert,3
-	96,000005,taque_Push,3
-	97,000005,taque_Put,3
-	98,000005,taque_foreach,1
-	99,000005,taque_insert_t,3
-	100,000005,taque_foreach_t,1
-	101,000011,taque__state,4
-	102,000011,taque__methods,9
-	103,000001,taque__oprec,0
-	104,000005,taque,2
-	105,000005,taqueinitialize,0
-	106,000005,idTaque_parse,2
-	107,000005,idTaque_traverse,3
-	108,000005,idTaque_String,1
-	109,000005,idTaque_initially,1
-	110,000011,idTaque__state,5
-	111,000011,idTaque__methods,14
-	112,000001,idTaque__oprec,0
-	113,000005,idTaque,3
-	114,000005,idTaqueinitialize,0
-	115,000005,argList_ispublic,1
-	116,000005,argList_isvarg,2
-	117,000005,argList_coercions,1
-	118,000005,argList_String,1
-	119,000005,argList_Write,2
-	120,000005,argList_initially,1
-	121,000011,argList__state,6
-	122,000011,argList__methods,19
-	123,000001,argList__oprec,0
-	124,000005,argList,4
-	125,000005,argListinitialize,0
-	126,000005,classFields_String,2
-	127,000005,classFields_foreachpublic,1
-	128,000005,classFields_ispublic,2
-	129,000005,classFields_insert,2
-	130,000011,classFields__state,7
-	131,000011,classFields__methods,21
-	132,000001,classFields__oprec,0
-	133,000005,classFields,5
-	134,000005,classFieldsinitialize,0
-	135,000005,fetchspec,1
-	136,000005,readspec,1
-	137,000005,get_invoker,0
-	138,000005,readln,2
-	139,000005,htmltags,0
-	140,000005,dehtml,1
-	141,000001,plainnames,0
-	142,000005,pkgfiles,1
-	143,000005,dbfilename,1
+	71,000005,Class_warnhidden,1
+	72,000005,Class_includes,2
+	73,000005,Class_hasfield,2
+	74,000005,Class_resolve,1
+	75,000011,Class__state,17
+	76,000011,Class__methods,24
+	77,000001,Class__oprec,0
+	78,000005,Class,15
+	79,000005,Classinitialize,0
+	80,000005,Method_mkspec,1
+	81,000005,Method_islocal,2
+	82,000005,Method_Write,3
+	83,000011,Method__state,13
+	84,000011,Method__methods,9
+	85,000001,Method__oprec,0
+	86,000005,Method,11
+	87,000005,Methodinitialize,0
+	88,000005,Table_size,1
+	89,000005,Table_insert,3
+	90,000005,Table_lookup,2
+	91,000005,Table_foreach,1
+	92,000011,Table__state,3
+	93,000011,Table__methods,4
+	94,000001,Table__oprec,0
+	95,000005,Table,1
+	96,000005,Tableinitialize,0
+	97,000005,methodstaque,3
+	98,000005,taque_insert,3
+	99,000005,taque_Push,3
+	100,000005,taque_Put,3
+	101,000005,taque_foreach,1
+	102,000005,taque_insert_t,3
+	103,000005,taque_foreach_t,1
+	104,000011,taque__state,4
+	105,000011,taque__methods,9
+	106,000001,taque__oprec,0
+	107,000005,taque,2
+	108,000005,taqueinitialize,0
+	109,000005,idTaque_parse,2
+	110,000005,idTaque_traverse,3
+	111,000005,idTaque_String,1
+	112,000005,idTaque_initially,1
+	113,000011,idTaque__state,5
+	114,000011,idTaque__methods,14
+	115,000001,idTaque__oprec,0
+	116,000005,idTaque,3
+	117,000005,idTaqueinitialize,0
+	118,000005,argList_ispublic,1
+	119,000005,argList_isvarg,2
+	120,000005,argList_coercions,1
+	121,000005,argList_String,1
+	122,000005,argList_Write,2
+	123,000005,argList_initially,1
+	124,000011,argList__state,6
+	125,000011,argList__methods,19
+	126,000001,argList__oprec,0
+	127,000005,argList,4
+	128,000005,argListinitialize,0
+	129,000005,classFields_String,2
+	130,000005,classFields_foreachpublic,1
+	131,000005,classFields_ispublic,2
+	132,000005,classFields_insert,2
+	133,000011,classFields__state,7
+	134,000011,classFields__methods,21
+	135,000001,classFields__oprec,0
+	136,000005,classFields,5
+	137,000005,classFieldsinitialize,0
+	138,000005,fetchspec,1
+	139,000005,readspec,1
+	140,000005,get_invoker,0
+	141,000005,readln,2
+	142,000005,htmltags,0
+	143,000005,dehtml,1
+	144,000001,plainnames,0
+	145,000005,pkgfiles,1
+	146,000005,dbfilename,1
+	147,000005,fieldname,1
+	148,000005,keyword,1
 
 proc uniclass_open
 	local	0,001000,path
@@ -4774,18 +4782,19 @@ proc Class_ReadBody
 	local	9,000000,tab
 	local	10,000000,many
 	local	11,000000,white
-	local	12,000000,cf
-	local	13,000000,classFields
-	local	14,000000,decl
-	local	15,000000,Method
-	local	16,000000,phase
-	local	17,000000,pos
-	local	18,000000,put
-	local	19,000000,vardecl
-	local	20,000000,declaration
-	local	21,000000,upto
-	local	22,000000,nonwhite
-	local	23,000000,halt
+	local	12,000000,keyword
+	local	13,000000,cf
+	local	14,000000,classFields
+	local	15,000000,decl
+	local	16,000000,Method
+	local	17,000000,phase
+	local	18,000000,pos
+	local	19,000000,put
+	local	20,000000,vardecl
+	local	21,000000,declaration
+	local	22,000000,upto
+	local	23,000000,nonwhite
+	local	24,000000,halt
 	con	0,010000,9,151,156,151,164,151,141,154,154,171
 	con	1,010000,0
 	con	2,010000,6,155,145,164,150,157,144
@@ -4844,12 +4853,12 @@ lab L5
 	colm	9
 	synt	ifelse
 	mark	L6
-	pnull
+	var	12
 	str	0
 	line	327
-	colm	12
+	colm	19
 	synt	any
-	tabmat
+	invoke	1
 	unmark
 	mark	L8
 	pnull
@@ -4857,8 +4866,8 @@ lab L5
 	pnull
 	var	3
 	pnull
-	var	12
 	var	13
+	var	14
 	line	328
 	colm	36
 	synt	any
@@ -4889,8 +4898,8 @@ lab L5
 lab L8
 	mark	L9
 	pnull
-	var	14
 	var	15
+	var	16
 	pnull
 	var	0
 	line	329
@@ -4904,7 +4913,7 @@ lab L8
 	synt	any
 	vfield	text
 	pnull
-	var	12
+	var	13
 	str	2
 	line	329
 	colm	27
@@ -4919,7 +4928,7 @@ lab L9
 	mark	L10
 	pnull
 	pnull
-	var	14
+	var	15
 	line	330
 	colm	18
 	synt	any
@@ -4928,7 +4937,7 @@ lab L9
 	colm	22
 	synt	any
 	field	setname
-	var	14
+	var	15
 	str	0
 	line	330
 	colm	30
@@ -4959,7 +4968,7 @@ lab L10
 	synt	any
 	field	insert
 	var	4
-	var	14
+	var	15
 	str	0
 	line	331
 	colm	44
@@ -4971,17 +4980,17 @@ lab L6
 	colm	16
 	synt	ifelse
 	mark	L11
-	pnull
+	var	12
 	str	2
 	line	332
-	colm	19
+	colm	26
 	synt	any
-	tabmat
+	invoke	1
 	unmark
 	mark	L13
 	pnull
-	var	14
 	var	15
+	var	16
 	pnull
 	var	0
 	line	333
@@ -5001,7 +5010,7 @@ lab L13
 	mark	L14
 	pnull
 	pnull
-	var	14
+	var	15
 	line	334
 	colm	18
 	synt	any
@@ -5010,9 +5019,9 @@ lab L13
 	colm	22
 	synt	any
 	field	Read
-	var	14
+	var	15
 	var	7
-	var	16
+	var	17
 	line	334
 	colm	27
 	synt	any
@@ -5042,10 +5051,10 @@ lab L14
 	synt	any
 	field	insert
 	var	5
-	var	14
+	var	15
 	pnull
 	pnull
-	var	14
+	var	15
 	line	335
 	colm	59
 	synt	any
@@ -5054,7 +5063,7 @@ lab L14
 	colm	63
 	synt	any
 	field	name
-	var	14
+	var	15
 	line	335
 	colm	68
 	synt	any
@@ -5076,7 +5085,7 @@ lab L11
 	synt	any
 	tabmat
 	pop
-	var	17
+	var	18
 	int	4
 	line	336
 	colm	31
@@ -5098,17 +5107,17 @@ lab L15
 	colm	16
 	synt	ifelse
 	mark	L18
-	pnull
+	var	12
 	str	5
 	line	339
-	colm	19
+	colm	26
 	synt	any
-	tabmat
+	invoke	1
 	unmark
 	mark	L20
 	pnull
-	var	14
 	var	15
+	var	16
 	str	1
 	line	340
 	colm	27
@@ -5123,7 +5132,7 @@ lab L20
 	mark	L21
 	pnull
 	pnull
-	var	14
+	var	15
 	line	341
 	colm	18
 	synt	any
@@ -5132,9 +5141,9 @@ lab L20
 	colm	22
 	synt	any
 	field	Read
-	var	14
+	var	15
 	var	7
-	var	16
+	var	17
 	line	341
 	colm	27
 	synt	any
@@ -5165,14 +5174,14 @@ lab L21
 	asgn
 	unmark
 lab L22
-	var	18
+	var	19
 	pnull
 	var	0
 	line	343
 	colm	21
 	synt	any
 	vfield	glob
-	var	14
+	var	15
 	line	343
 	colm	16
 	synt	any
@@ -5183,12 +5192,12 @@ lab L18
 	colm	16
 	synt	ifelse
 	mark	L23
-	pnull
+	var	12
 	str	6
 	line	344
-	colm	19
+	colm	26
 	synt	any
-	tabmat
+	invoke	1
 	unmark
 	mark	L25
 	pnull
@@ -5214,14 +5223,14 @@ lab L18
 	asgn
 	unmark
 lab L25
-	var	18
+	var	19
 	pnull
 	var	0
 	line	346
 	colm	21
 	synt	any
 	vfield	glob
-	var	19
+	var	20
 	var	7
 	line	346
 	colm	34
@@ -5237,12 +5246,12 @@ lab L23
 	colm	16
 	synt	ifelse
 	mark	L26
-	pnull
+	var	12
 	str	7
 	line	347
-	colm	19
+	colm	26
 	synt	any
-	tabmat
+	invoke	1
 	unmark
 	mark	L28
 	pnull
@@ -5268,14 +5277,14 @@ lab L23
 	asgn
 	unmark
 lab L28
-	var	18
+	var	19
 	pnull
 	var	0
 	line	349
 	colm	21
 	synt	any
 	vfield	glob
-	var	20
+	var	21
 	var	7
 	line	349
 	colm	38
@@ -5291,8 +5300,8 @@ lab L26
 	colm	16
 	synt	if
 	mark0
-	var	21
 	var	22
+	var	23
 	line	350
 	colm	23
 	synt	any
@@ -5300,8 +5309,8 @@ lab L26
 	unmark
 	mark	L29
 	pnull
-	var	14
 	var	15
+	var	16
 	pnull
 	var	0
 	line	351
@@ -5321,7 +5330,7 @@ lab L29
 	mark	L30
 	pnull
 	pnull
-	var	14
+	var	15
 	line	352
 	colm	18
 	synt	any
@@ -5330,7 +5339,7 @@ lab L29
 	colm	22
 	synt	any
 	field	Read
-	var	14
+	var	15
 	pnull
 	pnull
 	str	8
@@ -5344,7 +5353,7 @@ lab L29
 	colm	48
 	synt	any
 	cat
-	var	16
+	var	17
 	line	352
 	colm	27
 	synt	any
@@ -5374,10 +5383,10 @@ lab L30
 	synt	any
 	field	insert
 	var	6
-	var	14
+	var	15
 	pnull
 	pnull
-	var	14
+	var	15
 	line	353
 	colm	61
 	synt	any
@@ -5386,7 +5395,7 @@ lab L30
 	colm	65
 	synt	any
 	field	name
-	var	14
+	var	15
 	line	353
 	colm	70
 	synt	any
@@ -5448,7 +5457,7 @@ lab L1
 	synt	any
 	numeq
 	unmark
-	var	23
+	var	24
 	str	10
 	line	358
 	colm	12
@@ -7818,38 +7827,51 @@ lab L3
 	unmark
 lab L4
 	mark	L5
+	pnull
+	var	0
+	line	501
+	colm	9
+	synt	any
+	field	warnhidden
+	line	501
+	colm	20
+	synt	any
+	invoke	0
+	unmark
+lab L5
+	mark	L6
 	var	9
 	var	1
 	str	1
-	line	505
+	line	506
 	colm	10
 	synt	any
 	invoke	2
 	unmark
-lab L5
-	mark	L6
+lab L6
+	mark	L7
 	var	10
 	var	1
 	str	2
 	var	7
 	str	3
-	line	506
+	line	507
 	colm	11
 	synt	any
 	invoke	4
 	unmark
-lab L6
-	mark	L7
+lab L7
+	mark	L8
 	pnull
 	var	11
 	str	4
-	line	507
+	line	508
 	colm	8
 	synt	any
 	asgn
 	unmark
-lab L7
-	mark	L8
+lab L8
+	mark	L9
 	pnull
 	var	11
 	dup
@@ -7860,40 +7882,40 @@ lab L7
 	var	2
 	pnull
 	var	0
-	line	508
+	line	509
 	colm	24
 	synt	any
 	vfield	fields
-	line	508
+	line	509
 	colm	18
 	synt	any
 	asgn
-	line	508
+	line	509
 	colm	32
 	synt	any
 	vfield	__m
-	line	508
+	line	509
 	colm	36
 	synt	any
 	vfield	idTaque
-	line	508
+	line	509
 	colm	44
 	synt	any
 	field	String
 	var	2
-	line	508
+	line	509
 	colm	51
 	synt	any
 	invoke	1
-	line	508
+	line	509
 	colm	8
 	synt	any
 	cat
 	asgn
 	unmark
-lab L8
-	mark	L9
-	line	509
+lab L9
+	mark	L10
+	line	510
 	colm	5
 	synt	if
 	mark0
@@ -7902,16 +7924,16 @@ lab L8
 	var	11
 	pnull
 	int	5
-	line	509
+	line	510
 	colm	11
 	synt	any
 	neg
-	line	509
+	line	510
 	colm	10
 	synt	any
 	subsc
 	str	4
-	line	509
+	line	510
 	colm	15
 	synt	any
 	lexne
@@ -7920,18 +7942,18 @@ lab L8
 	var	11
 	dup
 	str	4
-	line	509
+	line	510
 	colm	31
 	synt	any
 	cat
 	asgn
-	line	509
+	line	510
 	colm	5
 	synt	endif
 	unmark
-lab L9
-	mark	L10
-	line	511
+lab L10
+	mark	L11
+	line	512
 	colm	5
 	synt	every
 	mark0
@@ -7941,37 +7963,37 @@ lab L9
 	pnull
 	pnull
 	var	0
-	line	511
+	line	512
 	colm	24
 	synt	any
 	vfield	ifields
-	line	511
+	line	512
 	colm	19
 	synt	any
 	bang
-	line	511
+	line	512
 	colm	33
 	synt	any
 	vfield	ident
-	line	511
+	line	512
 	colm	15
 	synt	any
 	asgn
 	pop
 	mark0
-	line	512
+	line	513
 	colm	8
 	synt	ifelse
-	mark	L13
+	mark	L14
 	pnull
 	var	13
 	var	12
-	line	512
+	line	513
 	colm	15
 	synt	any
 	invoke	1
 	str	6
-	line	512
+	line	513
 	colm	21
 	synt	any
 	lexeq
@@ -7982,34 +8004,34 @@ lab L9
 	pnull
 	var	11
 	var	12
-	line	513
+	line	514
 	colm	20
 	synt	any
 	cat
 	str	4
-	line	513
+	line	514
 	colm	27
 	synt	any
 	cat
-	line	513
+	line	514
 	colm	14
 	synt	any
 	asgn
-	goto	L14
-lab L13
-	line	514
+	goto	L15
+lab L14
+	line	515
 	colm	13
 	synt	ifelse
-	mark	L15
+	mark	L16
 	pnull
 	var	13
 	var	12
-	line	514
+	line	515
 	colm	20
 	synt	any
 	invoke	1
 	str	7
-	line	514
+	line	515
 	colm	26
 	synt	any
 	lexeq
@@ -8017,12 +8039,12 @@ lab L13
 	pnull
 	pnull
 	var	12
-	line	514
+	line	515
 	colm	45
 	synt	any
 	vfield	label
 	str	8
-	line	514
+	line	515
 	colm	52
 	synt	any
 	lexeq
@@ -8036,64 +8058,64 @@ lab L13
 	pnull
 	pnull
 	var	12
-	line	515
+	line	516
 	colm	29
 	synt	any
 	vfield	children
 	int	5
-	line	515
+	line	516
 	colm	38
 	synt	any
 	subsc
-	line	515
+	line	516
 	colm	41
 	synt	any
 	vfield	s
-	line	515
+	line	516
 	colm	22
 	synt	any
 	cat
 	str	4
-	line	515
+	line	516
 	colm	45
 	synt	any
 	cat
-	line	515
+	line	516
 	colm	16
 	synt	any
 	asgn
-	goto	L16
-lab L15
+	goto	L17
+lab L16
 	var	14
 	str	9
 	var	13
 	var	12
-	line	517
+	line	518
 	colm	48
 	synt	any
 	invoke	1
-	line	517
+	line	518
 	colm	17
 	synt	any
 	invoke	2
-lab L16
-	line	514
+lab L17
+	line	515
 	colm	13
 	synt	endifelse
-lab L14
-	line	512
+lab L15
+	line	513
 	colm	8
 	synt	endifelse
 	unmark
-lab L11
-	efail
 lab L12
-	line	511
+	efail
+lab L13
+	line	512
 	colm	5
 	synt	endevery
 	unmark
-lab L10
-	mark	L17
+lab L11
+	mark	L18
 	var	8
 	pnull
 	pnull
@@ -8101,56 +8123,56 @@ lab L10
 	int	5
 	pnull
 	int	5
-	line	520
+	line	521
 	colm	19
 	synt	any
 	neg
-	line	520
+	line	521
 	colm	17
 	synt	any
 	synt	any
 	sect
 	str	10
-	line	520
+	line	521
 	colm	23
 	synt	any
 	cat
-	line	520
+	line	521
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L17
-	mark	L18
+lab L18
+	mark	L19
 	var	10
 	var	1
 	str	2
 	var	7
 	str	11
-	line	525
+	line	526
 	colm	11
 	synt	any
 	invoke	4
 	unmark
-lab L18
-	mark	L19
+lab L19
+	mark	L20
 	pnull
 	var	11
 	str	12
-	line	526
+	line	527
 	colm	8
 	synt	any
 	asgn
 	unmark
-lab L19
-	mark	L20
-	line	527
+lab L20
+	mark	L21
+	line	528
 	colm	5
 	synt	every
 	mark0
 	pnull
 	var	15
-	mark	L23
+	mark	L24
 	pnull
 	pnull
 	pnull
@@ -8159,103 +8181,103 @@ lab L19
 	pnull
 	pnull
 	var	0
-	line	527
+	line	528
 	colm	31
 	synt	any
 	vfield	methods
-	line	527
+	line	528
 	colm	39
 	synt	any
 	vfield	__m
-	line	527
+	line	528
 	colm	43
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	527
+	line	528
 	colm	56
 	synt	any
 	vfield	methods
-	line	527
+	line	528
 	colm	51
 	synt	any
 	invoke	1
-	line	527
+	line	528
 	colm	23
 	synt	any
 	asgn
-	line	527
+	line	528
 	colm	68
 	synt	any
 	vfield	__m
-	line	527
+	line	528
 	colm	72
 	synt	any
 	field	name
 	var	3
-	line	527
+	line	528
 	colm	77
 	synt	any
 	invoke	1
-	line	527
+	line	528
 	colm	84
 	synt	any
 	esusp
-	goto	L24
-lab L23
-	mark	L25
+	goto	L25
+lab L24
+	mark	L26
 	pnull
 	pnull
 	pnull
 	var	0
-	line	528
+	line	529
 	colm	23
 	synt	any
 	vfield	imethods
-	line	528
+	line	529
 	colm	18
 	synt	any
 	bang
-	line	528
+	line	529
 	colm	33
 	synt	any
 	vfield	ident
-	line	528
+	line	529
 	colm	49
 	synt	any
 	esusp
-	goto	L26
-lab L25
+	goto	L27
+lab L26
 	pnull
 	pnull
 	pnull
 	var	0
-	line	529
+	line	530
 	colm	22
 	synt	any
 	vfield	supers
-	line	529
+	line	530
 	colm	29
 	synt	any
 	vfield	__m
-	line	529
+	line	530
 	colm	33
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	529
+	line	530
 	colm	46
 	synt	any
 	vfield	supers
-	line	529
+	line	530
 	colm	41
 	synt	any
 	invoke	1
-lab L26
-lab L24
-	line	527
+lab L27
+lab L25
+	line	528
 	colm	13
 	synt	any
 	asgn
@@ -8267,42 +8289,42 @@ lab L24
 	pnull
 	var	11
 	var	15
-	line	531
+	line	532
 	colm	21
 	synt	any
 	cat
 	str	4
-	line	531
+	line	532
 	colm	26
 	synt	any
 	cat
-	line	531
+	line	532
 	colm	15
 	synt	any
 	asgn
 	unmark
-lab L21
-	efail
 lab L22
-	line	527
+	efail
+lab L23
+	line	528
 	colm	5
 	synt	endevery
 	unmark
-lab L20
-	mark	L27
-	line	533
+lab L21
+	mark	L28
+	line	534
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	11
-	line	533
+	line	534
 	colm	8
 	synt	any
 	size
 	int	13
-	line	533
+	line	534
 	colm	11
 	synt	any
 	numgt
@@ -8312,53 +8334,53 @@ lab L20
 	var	11
 	pnull
 	int	5
-	line	533
+	line	534
 	colm	22
 	synt	any
 	neg
-	line	533
+	line	534
 	colm	21
 	synt	any
 	subsc
 	str	12
-	line	533
+	line	534
 	colm	26
 	synt	any
 	asgn
-	line	533
+	line	534
 	colm	5
 	synt	endif
 	unmark
-lab L27
-	mark	L28
+lab L28
+	mark	L29
 	var	8
 	pnull
 	var	11
 	str	10
-	line	534
+	line	535
 	colm	15
 	synt	any
 	cat
-	line	534
+	line	535
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L28
-	mark	L29
+lab L29
+	mark	L30
 	var	10
 	var	1
 	str	14
 	var	7
 	str	15
-	line	540
+	line	541
 	colm	11
 	synt	any
 	invoke	4
 	unmark
-lab L29
-	mark	L30
-	line	541
+lab L30
+	mark	L31
+	line	542
 	colm	5
 	synt	every
 	mark0
@@ -8369,82 +8391,82 @@ lab L29
 	pnull
 	pnull
 	var	0
-	line	541
+	line	542
 	colm	31
 	synt	any
 	vfield	supers
-	line	541
+	line	542
 	colm	38
 	synt	any
 	vfield	__m
-	line	541
+	line	542
 	colm	42
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	541
+	line	542
 	colm	55
 	synt	any
 	vfield	supers
-	line	541
+	line	542
 	colm	50
 	synt	any
 	invoke	1
 	str	15
-	line	541
+	line	542
 	colm	17
 	synt	any
 	invoke	4
 	pop
-lab L31
-	efail
 lab L32
-	line	541
+	efail
+lab L33
+	line	542
 	colm	5
 	synt	endevery
 	unmark
-lab L30
-	mark	L33
+lab L31
+	mark	L34
 	var	8
 	str	0
-	line	542
+	line	543
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L33
-	mark	L34
+lab L34
+	mark	L35
 	pnull
 	pnull
 	var	0
-	line	548
+	line	549
 	colm	10
 	synt	any
 	vfield	__m
-	line	548
+	line	549
 	colm	14
 	synt	any
 	field	writedecl
 	var	0
 	var	1
 	str	17
-	line	548
+	line	549
 	colm	24
 	synt	any
 	invoke	3
 	unmark
-lab L34
-	mark	L35
+lab L35
+	mark	L36
 	var	8
 	str	18
-	line	549
+	line	550
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L35
-	mark	L36
+lab L36
+	mark	L37
 	var	8
 	pnull
 	pnull
@@ -8452,33 +8474,33 @@ lab L35
 	pnull
 	str	19
 	var	7
-	line	554
+	line	555
 	colm	32
 	synt	any
 	cat
 	str	20
-	line	554
+	line	555
 	colm	37
 	synt	any
 	cat
 	var	7
-	line	554
+	line	555
 	colm	54
 	synt	any
 	cat
 	str	21
-	line	554
+	line	555
 	colm	59
 	synt	any
 	cat
-	line	554
+	line	555
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L36
-	mark	L37
-	line	555
+lab L37
+	mark	L38
+	line	556
 	colm	5
 	synt	if
 	mark0
@@ -8487,35 +8509,35 @@ lab L36
 	pnull
 	pnull
 	var	0
-	line	555
+	line	556
 	colm	13
 	synt	any
 	vfield	supers
-	line	555
+	line	556
 	colm	20
 	synt	any
 	vfield	__m
-	line	555
+	line	556
 	colm	24
 	synt	any
 	field	size
 	pnull
 	var	0
-	line	555
+	line	556
 	colm	34
 	synt	any
 	vfield	supers
-	line	555
+	line	556
 	colm	29
 	synt	any
 	invoke	1
 	int	13
-	line	555
+	line	556
 	colm	43
 	synt	any
 	numgt
 	unmark
-	line	556
+	line	557
 	colm	9
 	synt	every
 	mark0
@@ -8526,34 +8548,34 @@ lab L36
 	pnull
 	pnull
 	var	0
-	line	556
+	line	557
 	colm	30
 	synt	any
 	vfield	supers
-	line	556
+	line	557
 	colm	37
 	synt	any
 	vfield	__m
-	line	556
+	line	557
 	colm	41
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	556
+	line	557
 	colm	54
 	synt	any
 	vfield	supers
-	line	556
+	line	557
 	colm	49
 	synt	any
 	invoke	1
-	line	556
+	line	557
 	colm	22
 	synt	any
 	rasgn
 	var	7
-	line	556
+	line	557
 	colm	64
 	synt	any
 	lexne
@@ -8573,87 +8595,87 @@ lab L36
 	pnull
 	str	22
 	var	16
-	line	557
+	line	558
 	colm	29
 	synt	any
 	cat
 	str	20
-	line	557
+	line	558
 	colm	36
 	synt	any
 	cat
 	var	16
-	line	557
+	line	558
 	colm	53
 	synt	any
 	cat
 	str	21
-	line	557
+	line	558
 	colm	60
 	synt	any
 	cat
 	str	23
-	line	557
+	line	558
 	colm	78
 	synt	any
 	cat
 	var	7
-	line	558
+	line	559
 	colm	25
 	synt	any
 	cat
 	str	24
-	line	558
+	line	559
 	colm	30
 	synt	any
 	cat
 	var	16
-	line	558
+	line	559
 	colm	42
 	synt	any
 	cat
 	str	25
-	line	558
+	line	559
 	colm	49
 	synt	any
 	cat
 	var	16
-	line	558
+	line	559
 	colm	57
 	synt	any
 	cat
 	str	26
-	line	558
+	line	559
 	colm	65
 	synt	any
 	cat
-	line	557
+	line	558
 	colm	20
 	synt	any
 	invoke	1
 	unmark
-lab L38
-	efail
 lab L39
-	line	556
+	efail
+lab L40
+	line	557
 	colm	9
 	synt	endevery
-	line	555
+	line	556
 	colm	5
 	synt	endif
 	unmark
-lab L37
-	mark	L40
+lab L38
+	mark	L41
 	var	8
 	str	27
-	line	559
+	line	560
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L40
-	mark	L41
-	line	565
+lab L41
+	mark	L42
+	line	566
 	colm	5
 	synt	every
 	mark0
@@ -8663,47 +8685,47 @@ lab L40
 	pnull
 	pnull
 	var	0
-	line	565
+	line	566
 	colm	23
 	synt	any
 	vfield	fields
-	line	565
+	line	566
 	colm	30
 	synt	any
 	vfield	__m
-	line	565
+	line	566
 	colm	34
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	565
+	line	566
 	colm	47
 	synt	any
 	vfield	fields
-	line	565
+	line	566
 	colm	42
 	synt	any
 	invoke	1
-	line	565
+	line	566
 	colm	15
 	synt	any
 	asgn
 	pop
 	mark0
-	line	566
+	line	567
 	colm	9
 	synt	if
 	mark0
 	pnull
 	var	13
 	var	17
-	line	566
+	line	567
 	colm	16
 	synt	any
 	invoke	1
 	str	7
-	line	566
+	line	567
 	colm	22
 	synt	any
 	lexeq
@@ -8711,17 +8733,17 @@ lab L40
 	pnull
 	pnull
 	var	17
-	line	566
+	line	567
 	colm	41
 	synt	any
 	vfield	label
 	str	8
-	line	566
+	line	567
 	colm	48
 	synt	any
 	lexeq
 	unmark
-	mark	L44
+	mark	L45
 	var	10
 	var	1
 	str	28
@@ -8729,66 +8751,66 @@ lab L40
 	pnull
 	pnull
 	var	17
-	line	567
+	line	568
 	colm	29
 	synt	any
 	vfield	children
 	int	5
-	line	567
+	line	568
 	colm	38
 	synt	any
 	subsc
-	line	567
+	line	568
 	colm	41
 	synt	any
 	vfield	s
 	str	25
-	line	567
+	line	568
 	colm	19
 	synt	any
 	invoke	4
 	unmark
-lab L44
-	mark	L45
+lab L45
+	mark	L46
 	var	8
 	pnull
 	pnull
 	var	17
-	line	568
+	line	569
 	colm	24
 	synt	any
 	vfield	children
 	int	29
-	line	568
+	line	569
 	colm	33
 	synt	any
 	subsc
-	line	568
-	colm	20
-	synt	any
-	invoke	1
-	unmark
-lab L45
-	var	8
-	str	0
 	line	569
 	colm	20
 	synt	any
 	invoke	1
-	line	566
+	unmark
+lab L46
+	var	8
+	str	0
+	line	570
+	colm	20
+	synt	any
+	invoke	1
+	line	567
 	colm	9
 	synt	endif
 	unmark
-lab L42
-	efail
 lab L43
-	line	565
+	efail
+lab L44
+	line	566
 	colm	5
 	synt	endevery
 	unmark
-lab L41
-	mark	L46
-	line	572
+lab L42
+	mark	L47
+	line	573
 	colm	5
 	synt	every
 	mark0
@@ -8798,37 +8820,37 @@ lab L41
 	pnull
 	pnull
 	var	0
-	line	572
+	line	573
 	colm	25
 	synt	any
 	vfield	ifields
-	line	572
+	line	573
 	colm	19
 	synt	any
 	bang
-	line	572
+	line	573
 	colm	35
 	synt	any
 	vfield	ident
-	line	572
+	line	573
 	colm	15
 	synt	any
 	asgn
 	pop
 	mark0
-	line	573
+	line	574
 	colm	8
 	synt	if
 	mark0
 	pnull
 	var	13
 	var	12
-	line	573
+	line	574
 	colm	15
 	synt	any
 	invoke	1
 	str	7
-	line	573
+	line	574
 	colm	21
 	synt	any
 	lexeq
@@ -8836,17 +8858,17 @@ lab L41
 	pnull
 	pnull
 	var	12
-	line	573
+	line	574
 	colm	40
 	synt	any
 	vfield	label
 	str	8
-	line	573
+	line	574
 	colm	47
 	synt	any
 	lexeq
 	unmark
-	mark	L49
+	mark	L50
 	var	10
 	var	1
 	str	28
@@ -8854,65 +8876,65 @@ lab L41
 	pnull
 	pnull
 	var	12
-	line	574
+	line	575
 	colm	27
 	synt	any
 	vfield	children
 	int	5
-	line	574
+	line	575
 	colm	36
 	synt	any
 	subsc
-	line	574
+	line	575
 	colm	39
 	synt	any
 	vfield	s
 	str	25
-	line	574
+	line	575
 	colm	17
 	synt	any
 	invoke	4
 	unmark
-lab L49
-	mark	L50
+lab L50
+	mark	L51
 	var	8
 	pnull
 	pnull
 	var	12
-	line	575
+	line	576
 	colm	22
 	synt	any
 	vfield	children
 	int	29
-	line	575
+	line	576
 	colm	31
 	synt	any
 	subsc
-	line	575
-	colm	18
-	synt	any
-	invoke	1
-	unmark
-lab L50
-	var	8
-	str	0
 	line	576
 	colm	18
 	synt	any
 	invoke	1
-	line	573
+	unmark
+lab L51
+	var	8
+	str	0
+	line	577
+	colm	18
+	synt	any
+	invoke	1
+	line	574
 	colm	8
 	synt	endif
 	unmark
-lab L47
-	efail
 lab L48
-	line	572
+	efail
+lab L49
+	line	573
 	colm	5
 	synt	endevery
 	unmark
-lab L46
-	mark	L51
+lab L47
+	mark	L52
 	var	10
 	var	1
 	str	30
@@ -8920,18 +8942,18 @@ lab L46
 	str	31
 	var	7
 	str	15
-	line	584
+	line	585
 	colm	11
 	synt	any
 	invoke	6
 	unmark
-lab L51
-	mark	L52
-	line	586
+lab L52
+	mark	L53
+	line	587
 	colm	5
 	synt	ifelse
-	mark	L53
-	mark	L55
+	mark	L54
+	mark	L56
 	pnull
 	str	32
 	pnull
@@ -8944,50 +8966,50 @@ lab L51
 	pnull
 	pnull
 	var	0
-	line	586
+	line	587
 	colm	43
 	synt	any
 	vfield	methods
-	line	586
+	line	587
 	colm	51
 	synt	any
 	vfield	__m
-	line	586
+	line	587
 	colm	55
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	586
+	line	587
 	colm	68
 	synt	any
 	vfield	methods
-	line	586
+	line	587
 	colm	63
 	synt	any
 	invoke	1
-	line	586
+	line	587
 	colm	35
 	synt	any
 	asgn
-	line	586
+	line	587
 	colm	31
 	synt	any
 	asgn
-	line	586
+	line	587
 	colm	81
 	synt	any
 	vfield	__m
-	line	586
+	line	587
 	colm	85
 	synt	any
 	field	name
 	var	4
-	line	586
+	line	587
 	colm	90
 	synt	any
 	invoke	1
-	line	586
+	line	587
 	colm	22
 	synt	any
 	lexeq
@@ -8995,24 +9017,24 @@ lab L51
 	pnull
 	pnull
 	var	18
-	line	587
+	line	588
 	colm	10
 	synt	any
 	vfield	fields
-	line	587
+	line	588
 	colm	23
 	synt	any
 	keywd	null
-	line	587
+	line	588
 	colm	18
 	synt	any
 	neqv
-	line	587
+	line	588
 	colm	31
 	synt	any
 	esusp
-	goto	L56
-lab L55
+	goto	L57
+lab L56
 	pnull
 	pnull
 	pnull
@@ -9020,24 +9042,24 @@ lab L55
 	pnull
 	pnull
 	var	0
-	line	588
+	line	589
 	colm	19
 	synt	any
 	vfield	imethods
-	line	588
+	line	589
 	colm	13
 	synt	any
 	bang
-	line	588
+	line	589
 	colm	10
 	synt	any
 	asgn
-	line	588
+	line	589
 	colm	30
 	synt	any
 	vfield	ident
 	str	32
-	line	588
+	line	589
 	colm	37
 	synt	any
 	lexeq
@@ -9048,34 +9070,34 @@ lab L55
 	pnull
 	pnull
 	var	20
-	line	589
+	line	590
 	colm	18
 	synt	any
 	field	lookup
 	pnull
 	var	19
-	line	589
+	line	590
 	colm	28
 	synt	any
 	vfield	Class
-	line	589
+	line	590
 	colm	25
 	synt	any
 	invoke	1
-	line	589
+	line	590
 	colm	35
 	synt	any
 	vfield	methods
-	line	589
+	line	590
 	colm	43
 	synt	any
 	field	lookup
 	str	32
-	line	589
+	line	590
 	colm	50
 	synt	any
 	invoke	1
-	line	589
+	line	590
 	colm	8
 	synt	any
 	asgn
@@ -9083,46 +9105,46 @@ lab L55
 	pnull
 	pnull
 	var	18
-	line	590
+	line	591
 	colm	7
 	synt	any
 	vfield	fields
-	line	590
+	line	591
 	colm	20
 	synt	any
 	keywd	null
-	line	590
+	line	591
 	colm	15
 	synt	any
 	neqv
-lab L56
+lab L57
 	unmark
-	mark	L57
+	mark	L58
 	var	8
 	str	33
-	line	592
+	line	593
 	colm	15
 	synt	any
 	invoke	1
 	unmark
-lab L57
-	line	593
+lab L58
+	line	594
 	colm	8
 	synt	ifelse
-	mark	L58
+	mark	L59
 	pnull
 	pnull
 	pnull
 	var	18
-	line	593
+	line	594
 	colm	15
 	synt	any
 	vfield	fields
-	line	593
+	line	594
 	colm	22
 	synt	any
 	vfield	varg
-	line	593
+	line	594
 	colm	11
 	synt	any
 	nonnull
@@ -9131,58 +9153,58 @@ lab L57
 	pnull
 	pnull
 	var	18
-	line	594
+	line	595
 	colm	12
 	synt	any
 	vfield	fields
-	line	594
+	line	595
 	colm	19
 	synt	any
 	field	String
-	line	594
+	line	595
 	colm	26
 	synt	any
 	invoke	0
 	int	5
 	pnull
 	int	34
-	line	594
+	line	595
 	colm	32
 	synt	any
 	neg
-	line	594
+	line	595
 	colm	30
 	synt	any
 	synt	any
 	sect
-	line	594
+	line	595
 	colm	36
 	synt	any
 	bscan
-	line	595
+	line	596
 	colm	14
 	synt	ifelse
-	mark	L60
+	mark	L61
 	var	21
 	str	4
-	line	595
+	line	596
 	colm	21
 	synt	any
 	invoke	1
 	unmark
-	mark	L62
+	mark	L63
 	var	10
 	var	1
 	str	35
-	line	596
+	line	597
 	colm	24
 	synt	any
 	invoke	2
 	unmark
-lab L62
-	mark	L63
-lab L64
-	line	597
+lab L63
+	mark	L64
+lab L65
+	line	598
 	colm	18
 	synt	while
 	mark0
@@ -9191,36 +9213,36 @@ lab L64
 	var	22
 	var	21
 	str	4
-	line	597
+	line	598
 	colm	41
 	synt	any
 	invoke	1
-	line	597
+	line	598
 	colm	36
 	synt	any
 	invoke	1
-	line	597
+	line	598
 	colm	30
 	synt	any
 	invoke	2
 	unmark
-	mark	L64
-	mark	L67
+	mark	L65
+	mark	L68
 	var	23
 	int	5
-	line	598
+	line	599
 	colm	25
 	synt	any
 	invoke	1
 	unmark
-lab L67
-	line	599
+lab L68
+	line	600
 	colm	21
 	synt	if
 	mark0
 	var	21
 	str	4
-	line	599
+	line	600
 	colm	28
 	synt	any
 	invoke	1
@@ -9228,100 +9250,100 @@ lab L67
 	var	10
 	var	1
 	str	4
-	line	599
+	line	600
 	colm	45
 	synt	any
 	invoke	2
-	line	599
+	line	600
 	colm	21
 	synt	endif
-lab L65
-	unmark
-	goto	L64
 lab L66
-	line	597
+	unmark
+	goto	L65
+lab L67
+	line	598
 	colm	18
 	synt	endwhile
 	unmark
-lab L63
+lab L64
 	var	9
 	var	1
 	str	36
 	var	22
 	int	13
-	line	601
+	line	602
 	colm	38
 	synt	any
 	invoke	1
 	str	37
-	line	601
+	line	602
 	colm	23
 	synt	any
 	invoke	4
-	goto	L61
-lab L60
+	goto	L62
+lab L61
 	var	9
 	var	1
 	str	38
 	var	22
 	int	13
-	line	604
+	line	605
 	colm	59
 	synt	any
 	invoke	1
 	str	39
-	line	604
+	line	605
 	colm	22
 	synt	any
 	invoke	4
-lab L61
-	line	595
+lab L62
+	line	596
 	colm	14
 	synt	endifelse
-	line	594
+	line	595
 	colm	36
 	synt	any
 	escan
-	goto	L59
-lab L58
-	mark	L68
+	goto	L60
+lab L59
+	mark	L69
 	var	10
 	var	1
 	str	40
-	line	609
+	line	610
 	colm	17
 	synt	any
 	invoke	2
 	unmark
-lab L68
-	mark	L69
+lab L69
+	mark	L70
 	var	8
 	pnull
 	var	18
-	line	610
+	line	611
 	colm	20
 	synt	any
 	vfield	fields
-	line	610
-	colm	18
-	synt	any
-	invoke	1
-	unmark
-lab L69
-	var	8
-	str	41
 	line	611
 	colm	18
 	synt	any
 	invoke	1
-lab L59
-	line	593
+	unmark
+lab L70
+	var	8
+	str	41
+	line	612
+	colm	18
+	synt	any
+	invoke	1
+lab L60
+	line	594
 	colm	8
 	synt	endifelse
-	goto	L54
-lab L53
-	mark	L70
-	line	615
+	goto	L55
+lab L54
+	mark	L71
+	line	616
 	colm	7
 	synt	every
 	mark0
@@ -9331,47 +9353,47 @@ lab L53
 	pnull
 	pnull
 	var	0
-	line	615
+	line	616
 	colm	25
 	synt	any
 	vfield	fields
-	line	615
+	line	616
 	colm	32
 	synt	any
 	vfield	__m
-	line	615
+	line	616
 	colm	36
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	615
+	line	616
 	colm	49
 	synt	any
 	vfield	fields
-	line	615
+	line	616
 	colm	44
 	synt	any
 	invoke	1
-	line	615
+	line	616
 	colm	17
 	synt	any
 	asgn
 	pop
 	mark0
-	line	616
+	line	617
 	colm	10
 	synt	ifelse
-	mark	L73
+	mark	L74
 	pnull
 	var	13
 	var	17
-	line	616
+	line	617
 	colm	17
 	synt	any
 	invoke	1
 	str	7
-	line	616
+	line	617
 	colm	23
 	synt	any
 	lexeq
@@ -9383,64 +9405,64 @@ lab L53
 	pnull
 	pnull
 	var	17
-	line	616
+	line	617
 	colm	58
 	synt	any
 	vfield	children
 	int	5
-	line	616
+	line	617
 	colm	67
 	synt	any
 	subsc
-	line	616
+	line	617
 	colm	70
 	synt	any
 	vfield	s
-	line	616
+	line	617
 	colm	48
 	synt	any
 	invoke	3
-	goto	L74
-lab L73
+	goto	L75
+lab L74
 	var	10
 	var	1
 	str	4
 	var	17
-	line	618
+	line	619
 	colm	19
 	synt	any
 	invoke	3
-lab L74
-	line	616
+lab L75
+	line	617
 	colm	10
 	synt	endifelse
 	unmark
-lab L71
-	efail
 lab L72
-	line	615
+	efail
+lab L73
+	line	616
 	colm	7
 	synt	endevery
 	unmark
-lab L70
-	mark	L75
-	line	620
+lab L71
+	mark	L76
+	line	621
 	colm	7
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	620
+	line	621
 	colm	15
 	synt	any
 	vfield	ifields
-	line	620
+	line	621
 	colm	10
 	synt	any
 	nonnull
 	unmark
-	line	621
+	line	622
 	colm	10
 	synt	every
 	mark0
@@ -9450,37 +9472,37 @@ lab L70
 	pnull
 	pnull
 	var	0
-	line	621
+	line	622
 	colm	29
 	synt	any
 	vfield	ifields
-	line	621
+	line	622
 	colm	24
 	synt	any
 	bang
-	line	621
+	line	622
 	colm	38
 	synt	any
 	vfield	ident
-	line	621
+	line	622
 	colm	20
 	synt	any
 	asgn
 	pop
 	mark0
-	line	622
+	line	623
 	colm	13
 	synt	ifelse
-	mark	L78
+	mark	L79
 	pnull
 	var	13
 	var	12
-	line	622
+	line	623
 	colm	20
 	synt	any
 	invoke	1
 	str	6
-	line	622
+	line	623
 	colm	26
 	synt	any
 	lexeq
@@ -9489,25 +9511,25 @@ lab L70
 	var	1
 	str	4
 	var	12
-	line	622
+	line	623
 	colm	49
 	synt	any
 	invoke	3
-	goto	L79
-lab L78
-	line	623
+	goto	L80
+lab L79
+	line	624
 	colm	18
 	synt	ifelse
-	mark	L80
+	mark	L81
 	pnull
 	var	13
 	var	12
-	line	623
+	line	624
 	colm	25
 	synt	any
 	invoke	1
 	str	7
-	line	623
+	line	624
 	colm	31
 	synt	any
 	lexeq
@@ -9515,12 +9537,12 @@ lab L78
 	pnull
 	pnull
 	var	12
-	line	623
+	line	624
 	colm	50
 	synt	any
 	vfield	label
 	str	8
-	line	623
+	line	624
 	colm	57
 	synt	any
 	lexeq
@@ -9532,76 +9554,76 @@ lab L78
 	pnull
 	pnull
 	var	12
-	line	624
+	line	625
 	colm	34
 	synt	any
 	vfield	children
 	int	5
-	line	624
+	line	625
 	colm	43
 	synt	any
 	subsc
-	line	624
+	line	625
 	colm	46
 	synt	any
 	vfield	s
-	line	624
+	line	625
 	colm	22
 	synt	any
 	invoke	3
-	goto	L81
-lab L80
+	goto	L82
+lab L81
 	var	9
-	line	627
+	line	628
 	colm	22
 	synt	any
 	keywd	errout
 	str	42
 	var	13
 	var	12
-	line	627
+	line	628
 	colm	71
 	synt	any
 	invoke	1
-	line	627
+	line	628
 	colm	21
 	synt	any
 	invoke	3
-lab L81
-	line	623
+lab L82
+	line	624
 	colm	18
 	synt	endifelse
-lab L79
-	line	622
+lab L80
+	line	623
 	colm	13
 	synt	endifelse
 	unmark
-lab L76
-	efail
 lab L77
-	line	621
+	efail
+lab L78
+	line	622
 	colm	10
 	synt	endevery
-	line	620
+	line	621
 	colm	7
 	synt	endif
 	unmark
-lab L75
-	mark	L82
+lab L76
+	mark	L83
 	var	8
 	str	33
-	line	630
+	line	631
 	colm	15
 	synt	any
 	invoke	1
 	unmark
-lab L82
-	line	631
+lab L83
+	line	632
 	colm	5
 	synt	if
 	mark0
 	pnull
-	mark	L83
+	mark	L84
 	pnull
 	pnull
 	pnull
@@ -9610,97 +9632,97 @@ lab L82
 	pnull
 	pnull
 	var	0
-	line	631
+	line	632
 	colm	23
 	synt	any
 	vfield	methods
-	line	631
+	line	632
 	colm	31
 	synt	any
 	vfield	__m
-	line	631
+	line	632
 	colm	35
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	631
+	line	632
 	colm	48
 	synt	any
 	vfield	methods
-	line	631
+	line	632
 	colm	43
 	synt	any
 	invoke	1
-	line	631
+	line	632
 	colm	15
 	synt	any
 	asgn
-	line	631
+	line	632
 	colm	60
 	synt	any
 	vfield	__m
-	line	631
+	line	632
 	colm	64
 	synt	any
 	field	name
 	var	5
-	line	631
+	line	632
 	colm	69
 	synt	any
 	invoke	1
-	line	631
+	line	632
 	colm	76
 	synt	any
 	esusp
-	goto	L84
-lab L83
+	goto	L85
+lab L84
 	pnull
 	pnull
 	pnull
 	var	0
-	line	631
+	line	632
 	colm	83
 	synt	any
 	vfield	imethods
-	line	631
+	line	632
 	colm	78
 	synt	any
 	bang
-	line	631
+	line	632
 	colm	93
 	synt	any
 	vfield	ident
-lab L84
+lab L85
 	str	32
-	line	631
+	line	632
 	colm	100
 	synt	any
 	lexeq
 	unmark
 	var	8
 	str	43
-	line	632
+	line	633
 	colm	18
 	synt	any
 	invoke	1
-	line	631
+	line	632
 	colm	5
 	synt	endif
-lab L54
-	line	586
+lab L55
+	line	587
 	colm	5
 	synt	endifelse
 	unmark
-lab L52
-	mark	L85
-	line	646
+lab L53
+	mark	L86
+	line	647
 	colm	5
 	synt	ifelse
-	mark	L86
+	mark	L87
 	pnull
 	var	24
-	line	646
+	line	647
 	colm	8
 	synt	any
 	nonnull
@@ -9711,59 +9733,59 @@ lab L52
 	str	44
 	pnull
 	var	0
-	line	647
+	line	648
 	colm	50
 	synt	any
 	vfield	name
-	line	647
+	line	648
 	colm	44
 	synt	any
 	cat
 	str	45
-	line	647
+	line	648
 	colm	55
 	synt	any
 	cat
-	line	647
+	line	648
 	colm	15
 	synt	any
 	invoke	1
-	goto	L87
-lab L86
+	goto	L88
+lab L87
 	var	8
 	str	46
-	line	648
+	line	649
 	colm	17
 	synt	any
 	invoke	1
-lab L87
-	line	646
+lab L88
+	line	647
 	colm	5
 	synt	endifelse
 	unmark
-lab L85
-	mark	L88
+lab L86
+	mark	L89
 	var	8
 	pnull
 	pnull
 	str	47
 	var	7
-	line	654
+	line	655
 	colm	25
 	synt	any
 	cat
 	str	21
-	line	654
+	line	655
 	colm	30
 	synt	any
 	cat
-	line	654
+	line	655
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L88
-	mark	L89
+lab L89
+	mark	L90
 	var	10
 	var	1
 	str	48
@@ -9771,24 +9793,24 @@ lab L88
 	str	49
 	var	7
 	str	50
-	line	655
+	line	656
 	colm	11
 	synt	any
 	invoke	6
 	unmark
-lab L89
-	mark	L90
+lab L90
+	mark	L91
 	pnull
 	var	11
 	str	51
-	line	656
+	line	657
 	colm	8
 	synt	any
 	asgn
 	unmark
-lab L90
-	mark	L91
-	line	657
+lab L91
+	mark	L92
+	line	658
 	colm	5
 	synt	every
 	mark0
@@ -9802,65 +9824,65 @@ lab L90
 	pnull
 	pnull
 	var	0
-	line	657
+	line	658
 	colm	30
 	synt	any
 	vfield	methods
-	line	657
+	line	658
 	colm	38
 	synt	any
 	vfield	__m
-	line	657
+	line	658
 	colm	42
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	657
+	line	658
 	colm	55
 	synt	any
 	vfield	methods
-	line	657
+	line	658
 	colm	50
 	synt	any
 	invoke	1
-	line	657
+	line	658
 	colm	22
 	synt	any
 	asgn
-	line	657
+	line	658
 	colm	67
 	synt	any
 	vfield	__m
-	line	657
+	line	658
 	colm	71
 	synt	any
 	field	name
 	var	6
-	line	657
+	line	658
 	colm	76
 	synt	any
 	invoke	1
-	line	657
+	line	658
 	colm	13
 	synt	any
 	asgn
 	pop
 	mark0
-	mark	L94
-	line	658
+	mark	L95
+	line	659
 	colm	7
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	11
-	line	658
+	line	659
 	colm	10
 	synt	any
 	size
 	int	5
-	line	658
+	line	659
 	colm	13
 	synt	any
 	numgt
@@ -9869,16 +9891,16 @@ lab L90
 	var	11
 	dup
 	str	4
-	line	658
+	line	659
 	colm	24
 	synt	any
 	cat
 	asgn
-	line	658
+	line	659
 	colm	7
 	synt	endif
 	unmark
-lab L94
+lab L95
 	pnull
 	var	11
 	pnull
@@ -9886,35 +9908,35 @@ lab L94
 	pnull
 	var	11
 	var	7
-	line	659
+	line	660
 	colm	16
 	synt	any
 	cat
 	str	52
-	line	659
+	line	660
 	colm	23
 	synt	any
 	cat
 	var	15
-	line	659
+	line	660
 	colm	30
 	synt	any
 	cat
-	line	659
+	line	660
 	colm	10
 	synt	any
 	asgn
 	unmark
-lab L92
-	efail
 lab L93
-	line	657
+	efail
+lab L94
+	line	658
 	colm	5
 	synt	endevery
 	unmark
-lab L91
-	mark	L95
-	line	661
+lab L92
+	mark	L96
+	line	662
 	colm	5
 	synt	every
 	mark0
@@ -9923,34 +9945,34 @@ lab L91
 	pnull
 	pnull
 	var	0
-	line	661
+	line	662
 	colm	21
 	synt	any
 	vfield	imethods
-	line	661
+	line	662
 	colm	16
 	synt	any
 	bang
-	line	661
+	line	662
 	colm	13
 	synt	any
 	asgn
 	pop
 	mark0
-	mark	L98
-	line	662
+	mark	L99
+	line	663
 	colm	7
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	11
-	line	662
+	line	663
 	colm	10
 	synt	any
 	size
 	int	5
-	line	662
+	line	663
 	colm	13
 	synt	any
 	numgt
@@ -9959,16 +9981,16 @@ lab L91
 	var	11
 	dup
 	str	4
-	line	662
+	line	663
 	colm	24
 	synt	any
 	cat
 	asgn
-	line	662
+	line	663
 	colm	7
 	synt	endif
 	unmark
-lab L98
+lab L99
 	pnull
 	var	11
 	pnull
@@ -9977,59 +9999,799 @@ lab L98
 	var	11
 	pnull
 	var	25
-	line	663
+	line	664
 	colm	20
 	synt	any
 	vfield	Class
-	line	663
+	line	664
 	colm	16
 	synt	any
 	cat
 	str	52
-	line	663
+	line	664
 	colm	27
 	synt	any
 	cat
 	pnull
 	var	25
-	line	663
+	line	664
 	colm	38
 	synt	any
 	vfield	ident
-	line	663
+	line	664
 	colm	34
 	synt	any
 	cat
-	line	663
+	line	664
 	colm	10
 	synt	any
 	asgn
 	unmark
-lab L96
-	efail
 lab L97
-	line	661
+	efail
+lab L98
+	line	662
 	colm	5
 	synt	endevery
 	unmark
-lab L95
-	mark	L99
+lab L96
+	mark	L100
 	var	8
 	pnull
 	var	11
 	str	53
-	line	665
+	line	666
 	colm	15
 	synt	any
 	cat
-	line	665
+	line	666
 	colm	12
 	synt	any
 	invoke	1
 	unmark
-lab L99
+lab L100
 	pnull
-	line	666
+	line	667
+	colm	1
+	synt	any
+	pfail
+	end
+proc Class_warnhidden
+	local	0,001000,self
+	local	1,000020,fieldclass
+	local	2,000020,f
+	local	3,000020,m
+	local	4,000020,c
+	local	5,000020,where
+	local	6,000020,line
+	local	7,000020,filename
+	local	8,000020,__3
+	local	9,000000,table
+	local	10,000000,fieldname
+	local	11,000000,classident
+	local	12,000000,classes
+	local	13,000000,warning
+	con	0,010000,6,146,151,145,154,144,040
+	con	1,010000,10,040,157,146,040,143,154,141,163,163,040
+	con	2,010000,14,040,150,151,144,145,163,040,155,145,164,150,157,144,040
+	con	3,010000,12,050,051,040,157,146,040,143,154,141,163,163,040
+	declend
+	line	674
+	colm	11
+	synt	any
+	mark	L1
+	pnull
+	var	6
+	pnull
+	pnull
+	pnull
+	var	0
+	line	676
+	colm	19
+	synt	any
+	vfield	lptoken
+	line	676
+	colm	14
+	synt	any
+	nonnull
+	line	676
+	colm	28
+	synt	any
+	vfield	line
+	line	676
+	colm	10
+	synt	any
+	asgn
+	unmark
+lab L1
+	mark	L2
+	pnull
+	var	7
+	pnull
+	pnull
+	pnull
+	var	0
+	line	677
+	colm	23
+	synt	any
+	vfield	lptoken
+	line	677
+	colm	18
+	synt	any
+	nonnull
+	line	677
+	colm	32
+	synt	any
+	vfield	filename
+	line	677
+	colm	14
+	synt	any
+	asgn
+	unmark
+lab L2
+	mark	L3
+	pnull
+	var	1
+	var	9
+	line	678
+	colm	24
+	synt	any
+	invoke	0
+	line	678
+	colm	16
+	synt	any
+	asgn
+	unmark
+lab L3
+	mark	L4
+	line	679
+	colm	5
+	synt	every
+	mark0
+	pnull
+	var	2
+	pnull
+	pnull
+	var	0
+	line	679
+	colm	21
+	synt	any
+	vfield	ifields
+	line	679
+	colm	16
+	synt	any
+	bang
+	line	679
+	colm	13
+	synt	any
+	asgn
+	pop
+	mark0
+	pnull
+	pnull
+	var	1
+	var	10
+	pnull
+	var	2
+	line	680
+	colm	30
+	synt	any
+	vfield	ident
+	line	680
+	colm	28
+	synt	any
+	invoke	1
+	line	680
+	colm	18
+	synt	any
+	subsc
+	pnull
+	var	2
+	line	680
+	colm	43
+	synt	any
+	vfield	Class
+	line	680
+	colm	39
+	synt	any
+	asgn
+	unmark
+lab L5
+	efail
+lab L6
+	line	679
+	colm	5
+	synt	endevery
+	unmark
+lab L4
+	mark	L7
+	line	681
+	colm	5
+	synt	every
+	mark0
+	pnull
+	pnull
+	var	1
+	var	10
+	pnull
+	pnull
+	pnull
+	var	0
+	line	681
+	colm	37
+	synt	any
+	vfield	fields
+	line	681
+	colm	44
+	synt	any
+	vfield	__m
+	line	681
+	colm	48
+	synt	any
+	field	foreach
+	pnull
+	var	0
+	line	681
+	colm	61
+	synt	any
+	vfield	fields
+	line	681
+	colm	56
+	synt	any
+	invoke	1
+	line	681
+	colm	31
+	synt	any
+	invoke	1
+	line	681
+	colm	21
+	synt	any
+	subsc
+	pnull
+	var	0
+	line	681
+	colm	78
+	synt	any
+	vfield	name
+	line	681
+	colm	72
+	synt	any
+	asgn
+	pop
+lab L8
+	efail
+lab L9
+	line	681
+	colm	5
+	synt	endevery
+	unmark
+lab L7
+	mark	L10
+	line	682
+	colm	5
+	synt	every
+	mark0
+	pnull
+	var	3
+	mark	L13
+	var	11
+	pnull
+	var	0
+	line	682
+	colm	31
+	synt	any
+	vfield	name
+	pnull
+	pnull
+	pnull
+	var	8
+	pnull
+	pnull
+	pnull
+	var	0
+	line	682
+	colm	51
+	synt	any
+	vfield	methods
+	line	682
+	colm	59
+	synt	any
+	vfield	__m
+	line	682
+	colm	63
+	synt	any
+	field	foreach
+	pnull
+	var	0
+	line	682
+	colm	76
+	synt	any
+	vfield	methods
+	line	682
+	colm	71
+	synt	any
+	invoke	1
+	line	682
+	colm	43
+	synt	any
+	asgn
+	line	682
+	colm	88
+	synt	any
+	vfield	__m
+	line	682
+	colm	92
+	synt	any
+	field	name
+	var	8
+	line	682
+	colm	97
+	synt	any
+	invoke	1
+	line	682
+	colm	26
+	synt	any
+	invoke	2
+	line	682
+	colm	104
+	synt	any
+	esusp
+	goto	L14
+lab L13
+	pnull
+	pnull
+	var	0
+	line	683
+	colm	21
+	synt	any
+	vfield	imethods
+	line	683
+	colm	16
+	synt	any
+	bang
+lab L14
+	line	682
+	colm	13
+	synt	any
+	asgn
+	pop
+	mark0
+	line	684
+	colm	8
+	synt	if
+	mark0
+	pnull
+	var	5
+	pnull
+	pnull
+	var	1
+	pnull
+	var	3
+	line	684
+	colm	34
+	synt	any
+	vfield	ident
+	line	684
+	colm	32
+	synt	any
+	subsc
+	line	684
+	colm	21
+	synt	any
+	nonnull
+	line	684
+	colm	18
+	synt	any
+	asgn
+	pop
+	mark	L15
+	pushn1
+	pnull
+	var	4
+	pnull
+	pnull
+	var	12
+	line	685
+	colm	29
+	synt	any
+	vfield	__m
+	line	685
+	colm	33
+	synt	any
+	field	lookup
+	var	12
+	pnull
+	pnull
+	pnull
+	var	0
+	line	685
+	colm	54
+	synt	any
+	vfield	supers
+	line	685
+	colm	61
+	synt	any
+	vfield	__m
+	line	685
+	colm	65
+	synt	any
+	field	foreach
+	pnull
+	var	0
+	line	685
+	colm	78
+	synt	any
+	vfield	supers
+	line	685
+	colm	73
+	synt	any
+	invoke	1
+	line	685
+	colm	40
+	synt	any
+	invoke	2
+	line	685
+	colm	18
+	synt	any
+	asgn
+	pnull
+	pnull
+	var	4
+	line	686
+	colm	18
+	synt	any
+	vfield	__m
+	line	686
+	colm	22
+	synt	any
+	field	hasfield
+	var	4
+	pnull
+	var	3
+	line	686
+	colm	35
+	synt	any
+	vfield	ident
+	line	686
+	colm	31
+	synt	any
+	invoke	2
+	pop
+	pnull
+	pnull
+	var	4
+	line	686
+	colm	46
+	synt	any
+	vfield	__m
+	line	686
+	colm	50
+	synt	any
+	field	includes
+	var	4
+	pnull
+	var	3
+	line	686
+	colm	63
+	synt	any
+	vfield	Class
+	line	686
+	colm	59
+	synt	any
+	invoke	2
+	line	685
+	colm	15
+	synt	any
+	invoke	2
+	unmark
+	efail
+lab L15
+	pnull
+	unmark
+	var	13
+	pnull
+	pnull
+	pnull
+	pnull
+	pnull
+	pnull
+	pnull
+	str	0
+	pnull
+	var	3
+	line	687
+	colm	32
+	synt	any
+	vfield	ident
+	line	687
+	colm	28
+	synt	any
+	cat
+	str	1
+	line	687
+	colm	39
+	synt	any
+	cat
+	var	5
+	line	687
+	colm	55
+	synt	any
+	cat
+	str	2
+	line	687
+	colm	64
+	synt	any
+	cat
+	pnull
+	var	3
+	line	688
+	colm	40
+	synt	any
+	vfield	ident
+	line	688
+	colm	36
+	synt	any
+	cat
+	str	3
+	line	688
+	colm	47
+	synt	any
+	cat
+	pnull
+	var	3
+	line	688
+	colm	69
+	synt	any
+	vfield	Class
+	line	688
+	colm	65
+	synt	any
+	cat
+	var	6
+	var	7
+	pnull
+	var	0
+	line	689
+	colm	39
+	synt	any
+	vfield	name
+	line	687
+	colm	18
+	synt	any
+	invoke	4
+	line	684
+	colm	8
+	synt	endif
+	unmark
+lab L11
+	efail
+lab L12
+	line	682
+	colm	5
+	synt	endevery
+	unmark
+lab L10
+	pnull
+	line	690
+	colm	1
+	synt	any
+	pfail
+	end
+proc Class_includes
+	local	0,001000,self
+	local	1,001000,c
+	local	2,000020,__1
+	declend
+	line	693
+	colm	11
+	synt	any
+	mark	L1
+	mark	L2
+	mark	L3
+	pnull
+	var	1
+	pnull
+	var	0
+	line	694
+	colm	26
+	synt	any
+	vfield	name
+	line	694
+	colm	20
+	synt	any
+	lexeq
+	line	694
+	colm	31
+	synt	any
+	esusp
+	goto	L4
+lab L3
+	pnull
+	pnull
+	pnull
+	pnull
+	var	2
+	pnull
+	var	0
+	line	694
+	colm	46
+	synt	any
+	vfield	supers
+	line	694
+	colm	40
+	synt	any
+	asgn
+	line	694
+	colm	54
+	synt	any
+	vfield	__m
+	line	694
+	colm	58
+	synt	any
+	field	lookup
+	var	2
+	var	1
+	line	694
+	colm	65
+	synt	any
+	invoke	2
+	line	694
+	colm	33
+	synt	any
+	nonnull
+lab L4
+	line	694
+	colm	12
+	synt	any
+	pret
+lab L2
+	synt	any
+	pfail
+	unmark
+lab L1
+	pnull
+	line	695
+	colm	1
+	synt	any
+	pfail
+	end
+proc Class_hasfield
+	local	0,001000,self
+	local	1,001000,name
+	local	2,000020,__4
+	local	3,000000,fieldname
+	local	4,000000,classes
+	declend
+	line	698
+	colm	11
+	synt	any
+	mark	L1
+	mark	L2
+	mark	L3
+	pnull
+	var	1
+	var	3
+	pnull
+	pnull
+	pnull
+	var	0
+	line	699
+	colm	40
+	synt	any
+	vfield	fields
+	line	699
+	colm	47
+	synt	any
+	vfield	__m
+	line	699
+	colm	51
+	synt	any
+	field	foreach
+	pnull
+	var	0
+	line	699
+	colm	64
+	synt	any
+	vfield	fields
+	line	699
+	colm	59
+	synt	any
+	invoke	1
+	line	699
+	colm	34
+	synt	any
+	invoke	1
+	line	699
+	colm	23
+	synt	any
+	lexeq
+	line	699
+	colm	74
+	synt	any
+	esusp
+	goto	L4
+lab L3
+	pnull
+	pnull
+	pnull
+	var	2
+	pnull
+	pnull
+	pnull
+	var	4
+	line	700
+	colm	29
+	synt	any
+	vfield	__m
+	line	700
+	colm	33
+	synt	any
+	field	lookup
+	var	4
+	pnull
+	pnull
+	pnull
+	var	0
+	line	700
+	colm	54
+	synt	any
+	vfield	supers
+	line	700
+	colm	61
+	synt	any
+	vfield	__m
+	line	700
+	colm	65
+	synt	any
+	field	foreach
+	pnull
+	var	0
+	line	700
+	colm	78
+	synt	any
+	vfield	supers
+	line	700
+	colm	73
+	synt	any
+	invoke	1
+	line	700
+	colm	40
+	synt	any
+	invoke	2
+	line	700
+	colm	20
+	synt	any
+	nonnull
+	line	700
+	colm	17
+	synt	any
+	asgn
+	line	700
+	colm	91
+	synt	any
+	vfield	__m
+	line	700
+	colm	95
+	synt	any
+	field	hasfield
+	var	2
+	var	1
+	line	700
+	colm	104
+	synt	any
+	invoke	2
+lab L4
+	line	699
+	colm	12
+	synt	any
+	pret
+lab L2
+	synt	any
+	pfail
+	unmark
+lab L1
+	pnull
+	line	701
 	colm	1
 	synt	any
 	pfail
@@ -10059,23 +10821,23 @@ proc Class_resolve
 	con	2,010000,9,047,040,146,151,145,154,144,040,047
 	con	3,010000,28,047,040,151,163,040,162,145,144,145,143,154,141,162,145,144,040,151,156,040,163,165,142,143,154,141,163,163,040
 	declend
-	line	671
+	line	706
 	colm	11
 	synt	any
 	mark	L1
 	pnull
 	pnull
 	var	0
-	line	675
+	line	710
 	colm	9
 	synt	any
 	vfield	imethods
 	pnull
-	line	675
+	line	710
 	colm	22
 	synt	any
 	llist	0
-	line	675
+	line	710
 	colm	19
 	synt	any
 	asgn
@@ -10085,16 +10847,16 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	676
+	line	711
 	colm	9
 	synt	any
 	vfield	ifields
 	pnull
-	line	676
+	line	711
 	colm	21
 	synt	any
 	llist	0
-	line	676
+	line	711
 	colm	18
 	synt	any
 	asgn
@@ -10104,11 +10866,11 @@ lab L2
 	pnull
 	var	4
 	pnull
-	line	677
+	line	712
 	colm	17
 	synt	any
 	llist	0
-	line	677
+	line	712
 	colm	14
 	synt	any
 	asgn
@@ -10118,11 +10880,11 @@ lab L3
 	pnull
 	var	5
 	var	6
-	line	678
+	line	713
 	colm	25
 	synt	any
 	invoke	0
-	line	678
+	line	713
 	colm	17
 	synt	any
 	asgn
@@ -10132,18 +10894,18 @@ lab L4
 	pnull
 	var	7
 	var	6
-	line	679
+	line	714
 	colm	26
 	synt	any
 	invoke	0
-	line	679
+	line	714
 	colm	18
 	synt	any
 	asgn
 	unmark
 lab L5
 	mark	L6
-	line	680
+	line	715
 	colm	5
 	synt	every
 	mark0
@@ -10153,36 +10915,36 @@ lab L5
 	pnull
 	pnull
 	var	0
-	line	680
+	line	715
 	colm	22
 	synt	any
 	vfield	supers
-	line	680
+	line	715
 	colm	29
 	synt	any
 	vfield	__m
-	line	680
+	line	715
 	colm	33
 	synt	any
 	field	foreach
 	pnull
 	var	0
-	line	680
+	line	715
 	colm	46
 	synt	any
 	vfield	supers
-	line	680
+	line	715
 	colm	41
 	synt	any
 	invoke	1
-	line	680
+	line	715
 	colm	14
 	synt	any
 	asgn
 	pop
 	mark0
 	mark	L9
-	line	681
+	line	716
 	colm	9
 	synt	if
 	mark0
@@ -10192,25 +10954,25 @@ lab L5
 	pnull
 	pnull
 	var	10
-	line	681
+	line	716
 	colm	36
 	synt	any
 	vfield	__m
-	line	681
+	line	716
 	colm	40
 	synt	any
 	field	lookup
 	var	10
 	var	8
-	line	681
+	line	716
 	colm	47
 	synt	any
 	invoke	2
-	line	681
+	line	716
 	colm	25
 	synt	any
 	asgn
-	line	681
+	line	716
 	colm	12
 	synt	any
 	null
@@ -10218,17 +10980,17 @@ lab L5
 	var	11
 	str	0
 	var	8
-	line	682
+	line	717
 	colm	17
 	synt	any
 	invoke	2
-	line	681
+	line	716
 	colm	9
 	synt	endif
 	unmark
 lab L9
 	mark	L10
-	line	683
+	line	718
 	colm	9
 	synt	every
 	mark0
@@ -10237,26 +10999,26 @@ lab L9
 	pnull
 	pnull
 	var	9
-	line	683
+	line	718
 	colm	45
 	synt	any
 	vfield	__m
-	line	683
+	line	718
 	colm	49
 	synt	any
 	field	foreachfield
 	var	9
-	line	683
+	line	718
 	colm	62
 	synt	any
 	invoke	1
-	line	683
+	line	718
 	colm	31
 	synt	any
 	asgn
 	pop
 	mark0
-	line	684
+	line	719
 	colm	13
 	synt	ifelse
 	mark	L13
@@ -10267,29 +11029,29 @@ lab L9
 	var	1
 	pnull
 	var	0
-	line	684
+	line	719
 	colm	28
 	synt	any
 	vfield	fields
-	line	684
+	line	719
 	colm	22
 	synt	any
 	asgn
-	line	684
+	line	719
 	colm	36
 	synt	any
 	vfield	__m
-	line	684
+	line	719
 	colm	40
 	synt	any
 	field	lookup
 	var	1
 	var	12
-	line	684
+	line	719
 	colm	47
 	synt	any
 	invoke	2
-	line	684
+	line	719
 	colm	16
 	synt	any
 	null
@@ -10298,11 +11060,11 @@ lab L9
 	pnull
 	var	5
 	var	12
-	line	685
+	line	720
 	colm	28
 	synt	any
 	subsc
-	line	685
+	line	720
 	colm	16
 	synt	any
 	null
@@ -10312,12 +11074,12 @@ lab L9
 	pnull
 	var	5
 	var	12
-	line	686
+	line	721
 	colm	28
 	synt	any
 	subsc
 	var	12
-	line	686
+	line	721
 	colm	46
 	synt	any
 	asgn
@@ -10327,41 +11089,41 @@ lab L15
 	var	13
 	pnull
 	var	0
-	line	687
+	line	722
 	colm	27
 	synt	any
 	vfield	ifields
 	var	14
 	var	8
 	var	12
-	line	687
+	line	722
 	colm	48
 	synt	any
 	invoke	2
-	line	687
+	line	722
 	colm	21
 	synt	any
 	invoke	2
 	unmark
 lab L16
-	line	688
+	line	723
 	colm	17
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	9
-	line	688
+	line	723
 	colm	31
 	synt	any
 	vfield	__m
-	line	688
+	line	723
 	colm	35
 	synt	any
 	field	ispublic
 	var	9
 	var	12
-	line	688
+	line	723
 	colm	44
 	synt	any
 	invoke	2
@@ -10371,26 +11133,26 @@ lab L16
 	var	14
 	var	8
 	var	12
-	line	689
+	line	724
 	colm	46
 	synt	any
 	invoke	2
-	line	689
+	line	724
 	colm	24
 	synt	any
 	invoke	2
-	line	688
+	line	723
 	colm	17
 	synt	endif
 	goto	L14
 lab L13
-	line	690
+	line	725
 	colm	20
 	synt	if
 	mark0
 	pnull
 	var	15
-	line	690
+	line	725
 	colm	23
 	synt	any
 	nonnull
@@ -10403,32 +11165,32 @@ lab L13
 	str	3
 	pnull
 	var	0
-	line	692
+	line	727
 	colm	57
 	synt	any
 	vfield	name
-	line	691
+	line	726
 	colm	21
 	synt	any
 	invoke	6
-	line	690
+	line	725
 	colm	20
 	synt	endif
 lab L14
-	line	684
+	line	719
 	colm	13
 	synt	endifelse
 	unmark
 lab L11
 	efail
 lab L12
-	line	683
+	line	718
 	colm	9
 	synt	endevery
 	unmark
 lab L10
 	mark	L17
-	line	695
+	line	730
 	colm	9
 	synt	every
 	mark0
@@ -10441,43 +11203,43 @@ lab L10
 	pnull
 	pnull
 	var	9
-	line	695
+	line	730
 	colm	54
 	synt	any
 	vfield	__m
-	line	695
+	line	730
 	colm	58
 	synt	any
 	field	foreachmethod
 	var	9
-	line	695
+	line	730
 	colm	72
 	synt	any
 	invoke	1
-	line	695
+	line	730
 	colm	40
 	synt	any
 	asgn
-	line	695
+	line	730
 	colm	87
 	synt	any
 	vfield	__m
-	line	695
+	line	730
 	colm	91
 	synt	any
 	field	name
 	var	2
-	line	695
+	line	730
 	colm	96
 	synt	any
 	invoke	1
-	line	695
+	line	730
 	colm	32
 	synt	any
 	asgn
 	pop
 	mark0
-	line	696
+	line	731
 	colm	13
 	synt	if
 	mark0
@@ -10488,29 +11250,29 @@ lab L10
 	var	3
 	pnull
 	var	0
-	line	696
+	line	731
 	colm	28
 	synt	any
 	vfield	methods
-	line	696
+	line	731
 	colm	22
 	synt	any
 	asgn
-	line	696
+	line	731
 	colm	37
 	synt	any
 	vfield	__m
-	line	696
+	line	731
 	colm	41
 	synt	any
 	field	lookup
 	var	3
 	var	17
-	line	696
+	line	731
 	colm	48
 	synt	any
 	invoke	2
-	line	696
+	line	731
 	colm	16
 	synt	any
 	null
@@ -10519,11 +11281,11 @@ lab L10
 	pnull
 	var	7
 	var	17
-	line	697
+	line	732
 	colm	29
 	synt	any
 	subsc
-	line	697
+	line	732
 	colm	16
 	synt	any
 	null
@@ -10533,12 +11295,12 @@ lab L10
 	pnull
 	var	7
 	var	17
-	line	698
+	line	733
 	colm	29
 	synt	any
 	subsc
 	var	17
-	line	698
+	line	733
 	colm	48
 	synt	any
 	asgn
@@ -10547,34 +11309,34 @@ lab L20
 	var	13
 	pnull
 	var	0
-	line	699
+	line	734
 	colm	27
 	synt	any
 	vfield	imethods
 	var	14
 	var	8
 	var	17
-	line	699
+	line	734
 	colm	48
 	synt	any
 	invoke	2
-	line	699
+	line	734
 	colm	21
 	synt	any
 	invoke	2
-	line	696
+	line	731
 	colm	13
 	synt	endif
 	unmark
 lab L18
 	efail
 lab L19
-	line	695
+	line	730
 	colm	9
 	synt	endevery
 	unmark
 lab L17
-	line	702
+	line	737
 	colm	9
 	synt	every
 	mark0
@@ -10582,29 +11344,29 @@ lab L17
 	var	18
 	pnull
 	var	4
-	line	702
+	line	737
 	colm	26
 	synt	any
 	bang
-	line	702
+	line	737
 	colm	22
 	synt	any
 	asgn
 	pop
 	mark0
-	line	703
+	line	738
 	colm	13
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	18
-	line	703
+	line	738
 	colm	22
 	synt	any
 	vfield	Class
 	var	8
-	line	703
+	line	738
 	colm	29
 	synt	any
 	lexeq
@@ -10612,7 +11374,7 @@ lab L17
 	var	13
 	pnull
 	var	0
-	line	704
+	line	739
 	colm	26
 	synt	any
 	vfield	imethods
@@ -10620,39 +11382,39 @@ lab L17
 	var	8
 	pnull
 	var	18
-	line	704
+	line	739
 	colm	57
 	synt	any
 	vfield	ident
-	line	704
+	line	739
 	colm	47
 	synt	any
 	invoke	2
-	line	704
+	line	739
 	colm	21
 	synt	any
 	invoke	2
-	line	703
+	line	738
 	colm	13
 	synt	endif
 	unmark
 lab L21
 	efail
 lab L22
-	line	702
+	line	737
 	colm	9
 	synt	endevery
 	unmark
 lab L7
 	efail
 lab L8
-	line	680
+	line	715
 	colm	5
 	synt	endevery
 	unmark
 lab L6
 	pnull
-	line	707
+	line	742
 	colm	1
 	synt	any
 	pfail
@@ -10864,11 +11626,14 @@ proc Classinitialize
 	local	14,000000,Class_WriteSpec
 	local	15,000000,Class_writemethods
 	local	16,000000,Class_Write
-	local	17,000000,Class_resolve
-	local	18,000000,declaration_name
-	local	19,000000,declaration_setname
-	local	20,000000,declaration_String
-	local	21,000000,declaration_initially
+	local	17,000000,Class_warnhidden
+	local	18,000000,Class_includes
+	local	19,000000,Class_hasfield
+	local	20,000000,Class_resolve
+	local	21,000000,declaration_name
+	local	22,000000,declaration_setname
+	local	23,000000,declaration_String
+	local	24,000000,declaration_initially
 	declend
 	line	18
 	colm	11
@@ -10899,10 +11664,13 @@ lab L1
 	var	19
 	var	20
 	var	21
+	var	22
+	var	23
+	var	24
 	line	19
 	colm	41
 	synt	any
-	invoke	20
+	invoke	23
 	line	19
 	colm	24
 	synt	any
@@ -10929,7 +11697,7 @@ proc Method_mkspec
 	con	4,010000,1,012
 	declend
 	filen	idol.icn
-	line	714
+	line	749
 	colm	11
 	synt	any
 	mark	L1
@@ -10938,20 +11706,20 @@ proc Method_mkspec
 	pnull
 	pnull
 	var	0
-	line	715
+	line	750
 	colm	18
 	synt	any
 	vfield	__m
-	line	715
+	line	750
 	colm	22
 	synt	any
 	field	String
 	var	0
-	line	715
+	line	750
 	colm	29
 	synt	any
 	invoke	1
-	line	715
+	line	750
 	colm	10
 	synt	any
 	asgn
@@ -10961,7 +11729,7 @@ lab L1
 	pnull
 	var	1
 	sdup
-	line	716
+	line	751
 	colm	10
 	synt	any
 	bscan
@@ -10969,11 +11737,11 @@ lab L1
 	mark	L4
 	pnull
 	str	0
-	line	717
+	line	752
 	colm	8
 	synt	any
 	tabmat
-	line	717
+	line	752
 	colm	19
 	synt	any
 	esusp
@@ -10981,7 +11749,7 @@ lab L1
 lab L4
 	var	2
 	str	1
-	line	717
+	line	752
 	colm	26
 	synt	any
 	invoke	1
@@ -10990,11 +11758,11 @@ lab L5
 lab L3
 	var	3
 	int	2
-	line	718
+	line	753
 	colm	11
 	synt	any
 	invoke	1
-	line	716
+	line	751
 	colm	10
 	synt	any
 	escan
@@ -11005,22 +11773,22 @@ lab L2
 	pnull
 	var	1
 	sdup
-	line	720
+	line	755
 	colm	10
 	synt	any
 	bscan
 	var	3
 	var	4
 	str	3
-	line	720
+	line	755
 	colm	22
 	synt	any
 	invoke	1
-	line	720
+	line	755
 	colm	17
 	synt	any
 	invoke	1
-	line	720
+	line	755
 	colm	10
 	synt	any
 	escan
@@ -11032,11 +11800,11 @@ lab L6
 	pnull
 	var	1
 	str	4
-	line	730
+	line	765
 	colm	17
 	synt	any
 	cat
-	line	730
+	line	765
 	colm	5
 	synt	any
 	pret
@@ -11046,7 +11814,7 @@ lab L8
 	unmark
 lab L7
 	pnull
-	line	731
+	line	766
 	colm	1
 	synt	any
 	pfail
@@ -11058,41 +11826,41 @@ proc Method_islocal
 	local	3,000000,x
 	local	4,000000,isloco
 	declend
-	line	732
+	line	767
 	colm	11
 	synt	any
 	mark	L1
-	line	733
+	line	768
 	colm	12
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	733
+	line	768
 	colm	19
 	synt	any
 	vfield	fields
-	line	733
+	line	768
 	colm	30
 	synt	any
 	keywd	null
-	line	733
+	line	768
 	colm	26
 	synt	any
 	eqv
 	unmark
-	line	733
+	line	768
 	colm	41
 	synt	any
 	pfail
-	line	733
+	line	768
 	colm	12
 	synt	endif
 	unmark
 lab L1
 	mark	L2
-	line	734
+	line	769
 	colm	6
 	synt	if
 	mark0
@@ -11105,47 +11873,47 @@ lab L1
 	var	2
 	pnull
 	var	0
-	line	734
+	line	769
 	colm	28
 	synt	any
 	vfield	fields
-	line	734
+	line	769
 	colm	22
 	synt	any
 	asgn
-	line	734
+	line	769
 	colm	36
 	synt	any
 	vfield	__m
-	line	734
+	line	769
 	colm	40
 	synt	any
 	field	lookup
 	var	2
 	var	1
-	line	734
+	line	769
 	colm	47
 	synt	any
 	invoke	2
-	line	734
+	line	769
 	colm	14
 	synt	any
 	nonnull
-	line	734
+	line	769
 	colm	11
 	synt	any
 	asgn
 	unmark
 	mark	L3
 	var	3
-	line	734
+	line	769
 	colm	62
 	synt	any
 	pret
 lab L3
 	synt	any
 	pfail
-	line	734
+	line	769
 	colm	6
 	synt	endif
 	unmark
@@ -11156,20 +11924,20 @@ lab L2
 	pnull
 	pnull
 	var	0
-	line	735
+	line	770
 	colm	28
 	synt	any
 	vfield	locals
-	line	735
+	line	770
 	colm	21
 	synt	any
 	nonnull
 	var	1
-	line	735
+	line	770
 	colm	19
 	synt	any
 	invoke	2
-	line	735
+	line	770
 	colm	6
 	synt	any
 	pret
@@ -11179,7 +11947,7 @@ lab L5
 	unmark
 lab L4
 	pnull
-	line	736
+	line	771
 	colm	1
 	synt	any
 	pfail
@@ -11221,36 +11989,36 @@ proc Method_Write
 	con	18,010000,4,050,051,042,051
 	con	19,010000,5,012,145,156,144,012
 	declend
-	line	739
+	line	774
 	colm	11
 	synt	any
 	mark	L1
 	var	4
 	str	0
-	line	740
+	line	775
 	colm	19
 	synt	any
 	invoke	1
 	unmark
 lab L1
 	mark	L2
-	line	742
+	line	777
 	colm	7
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	742
+	line	777
 	colm	15
 	synt	any
 	vfield	firsttoken
-	line	742
+	line	777
 	colm	10
 	synt	any
 	nonnull
 	unmark
-	line	743
+	line	778
 	colm	10
 	synt	if
 	mark0
@@ -11260,19 +12028,19 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	743
+	line	778
 	colm	33
 	synt	any
 	vfield	firsttoken
-	line	743
+	line	778
 	colm	44
 	synt	any
 	vfield	filename
-	line	743
+	line	778
 	colm	25
 	synt	any
 	lexne
-	line	743
+	line	778
 	colm	53
 	synt	any
 	esusp
@@ -11283,15 +12051,15 @@ lab L3
 	pnull
 	pnull
 	var	0
-	line	744
+	line	779
 	colm	28
 	synt	any
 	vfield	firsttoken
-	line	744
+	line	779
 	colm	39
 	synt	any
 	vfield	line
-	line	744
+	line	779
 	colm	21
 	synt	any
 	numne
@@ -11305,16 +12073,16 @@ lab L4
 	pnull
 	pnull
 	var	0
-	line	745
+	line	780
 	colm	41
 	synt	any
 	vfield	firsttoken
-	line	745
+	line	780
 	colm	52
 	synt	any
 	vfield	line
 	int	2
-	line	745
+	line	780
 	colm	57
 	synt	any
 	minus
@@ -11322,16 +12090,16 @@ lab L4
 	pnull
 	pnull
 	var	0
-	line	746
+	line	781
 	colm	23
 	synt	any
 	vfield	firsttoken
-	line	746
+	line	781
 	colm	34
 	synt	any
 	vfield	filename
 	str	4
-	line	745
+	line	780
 	colm	18
 	synt	any
 	invoke	6
@@ -11343,15 +12111,15 @@ lab L5
 	pnull
 	pnull
 	var	0
-	line	747
+	line	782
 	colm	28
 	synt	any
 	vfield	firsttoken
-	line	747
+	line	782
 	colm	39
 	synt	any
 	vfield	line
-	line	747
+	line	782
 	colm	21
 	synt	any
 	asgn
@@ -11361,7 +12129,7 @@ lab L6
 	pnull
 	var	9
 	int	2
-	line	748
+	line	783
 	colm	20
 	synt	any
 	asgn
@@ -11372,22 +12140,22 @@ lab L7
 	pnull
 	pnull
 	var	0
-	line	749
+	line	784
 	colm	32
 	synt	any
 	vfield	firsttoken
-	line	749
+	line	784
 	colm	43
 	synt	any
 	vfield	filename
-	line	749
+	line	784
 	colm	25
 	synt	any
 	asgn
-	line	743
+	line	778
 	colm	10
 	synt	endif
-	line	742
+	line	777
 	colm	7
 	synt	endif
 	unmark
@@ -11396,7 +12164,7 @@ lab L2
 	var	10
 	var	1
 	str	5
-	line	753
+	line	788
 	colm	11
 	synt	any
 	invoke	2
@@ -11411,29 +12179,29 @@ lab L8
 	var	3
 	pnull
 	var	0
-	line	754
+	line	789
 	colm	26
 	synt	any
 	vfield	Class
-	line	754
+	line	789
 	colm	20
 	synt	any
 	asgn
-	line	754
+	line	789
 	colm	33
 	synt	any
 	vfield	__m
-	line	754
+	line	789
 	colm	37
 	synt	any
 	field	name
 	var	3
-	line	754
+	line	789
 	colm	42
 	synt	any
 	invoke	1
 	str	6
-	line	754
+	line	789
 	colm	11
 	synt	any
 	invoke	3
@@ -11443,11 +12211,11 @@ lab L9
 	var	4
 	pnull
 	var	0
-	line	755
+	line	790
 	colm	17
 	synt	any
 	vfield	name
-	line	755
+	line	790
 	colm	12
 	synt	any
 	invoke	1
@@ -11457,29 +12225,29 @@ lab L10
 	var	10
 	var	1
 	str	7
-	line	756
+	line	791
 	colm	11
 	synt	any
 	invoke	2
 	unmark
 lab L11
 	mark	L12
-	line	757
+	line	792
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	757
+	line	792
 	colm	12
 	synt	any
 	vfield	fields
-	line	757
+	line	792
 	colm	24
 	synt	any
 	keywd	null
-	line	757
+	line	792
 	colm	19
 	synt	any
 	neqv
@@ -11489,30 +12257,30 @@ lab L11
 	pnull
 	pnull
 	var	0
-	line	757
+	line	792
 	colm	35
 	synt	any
 	vfield	fields
-	line	757
+	line	792
 	colm	42
 	synt	any
 	vfield	__m
-	line	757
+	line	792
 	colm	46
 	synt	any
 	field	size
 	pnull
 	var	0
-	line	757
+	line	792
 	colm	56
 	synt	any
 	vfield	fields
-	line	757
+	line	792
 	colm	51
 	synt	any
 	invoke	1
 	int	8
-	line	757
+	line	792
 	colm	65
 	synt	any
 	numgt
@@ -11520,11 +12288,11 @@ lab L11
 	var	10
 	var	1
 	str	9
-	line	758
+	line	793
 	colm	14
 	synt	any
 	invoke	2
-	line	757
+	line	792
 	colm	5
 	synt	endif
 	unmark
@@ -11533,11 +12301,11 @@ lab L12
 	var	4
 	pnull
 	var	0
-	line	760
+	line	795
 	colm	17
 	synt	any
 	vfield	fields
-	line	760
+	line	795
 	colm	12
 	synt	any
 	invoke	1
@@ -11546,25 +12314,25 @@ lab L13
 	mark	L14
 	var	4
 	str	10
-	line	761
+	line	796
 	colm	12
 	synt	any
 	invoke	1
 	unmark
 lab L14
 	mark	L15
-	line	762
+	line	797
 	colm	5
 	synt	ifelse
 	mark	L16
 	pnull
 	pnull
 	var	0
-	line	762
+	line	797
 	colm	13
 	synt	any
 	vfield	abstract_flag
-	line	762
+	line	797
 	colm	8
 	synt	any
 	null
@@ -11573,11 +12341,11 @@ lab L14
 	var	4
 	pnull
 	var	0
-	line	763
+	line	798
 	colm	20
 	synt	any
 	vfield	locals
-	line	763
+	line	798
 	colm	15
 	synt	any
 	invoke	1
@@ -11587,47 +12355,47 @@ lab L18
 	var	11
 	pnull
 	var	0
-	line	764
+	line	799
 	colm	24
 	synt	any
 	vfield	fields
 	pnull
 	var	0
-	line	764
+	line	799
 	colm	36
 	synt	any
 	vfield	locals
 	pnull
 	var	0
-	line	764
+	line	799
 	colm	48
 	synt	any
 	vfield	initl
 	pnull
 	var	0
-	line	764
+	line	799
 	colm	59
 	synt	any
 	vfield	procbody
-	line	764
+	line	799
 	colm	19
 	synt	any
 	invoke	4
 	unmark
 lab L19
 	mark	L20
-	line	765
+	line	800
 	colm	8
 	synt	ifelse
 	mark	L21
 	var	12
 	pnull
 	var	0
-	line	765
+	line	800
 	colm	32
 	synt	any
 	vfield	locals
-	line	765
+	line	800
 	colm	27
 	synt	any
 	invoke	1
@@ -11635,29 +12403,29 @@ lab L19
 	mark	L23
 	var	4
 	str	11
-	line	766
+	line	801
 	colm	18
 	synt	any
 	invoke	1
 	unmark
 lab L23
 	mark	L24
-	line	767
+	line	802
 	colm	11
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	767
+	line	802
 	colm	18
 	synt	any
 	vfield	initl
-	line	767
+	line	802
 	colm	29
 	synt	any
 	keywd	null
-	line	767
+	line	802
 	colm	24
 	synt	any
 	neqv
@@ -11668,20 +12436,20 @@ lab L23
 	pnull
 	pnull
 	var	0
-	line	768
+	line	803
 	colm	26
 	synt	any
 	vfield	initl
-	line	768
+	line	803
 	colm	32
 	synt	any
 	vfield	children
 	int	12
-	line	768
+	line	803
 	colm	41
 	synt	any
 	subsc
-	line	768
+	line	803
 	colm	21
 	synt	any
 	invoke	1
@@ -11689,11 +12457,11 @@ lab L23
 lab L25
 	var	4
 	str	13
-	line	769
+	line	804
 	colm	21
 	synt	any
 	invoke	1
-	line	767
+	line	802
 	colm	11
 	synt	endif
 	unmark
@@ -11702,11 +12470,11 @@ lab L24
 	var	13
 	pnull
 	var	0
-	line	771
+	line	806
 	colm	26
 	synt	any
 	vfield	locals
-	line	771
+	line	806
 	colm	21
 	synt	any
 	invoke	1
@@ -11714,7 +12482,7 @@ lab L24
 lab L26
 	var	4
 	str	14
-	line	772
+	line	807
 	colm	18
 	synt	any
 	invoke	1
@@ -11723,16 +12491,16 @@ lab L21
 	var	4
 	pnull
 	var	0
-	line	775
+	line	810
 	colm	23
 	synt	any
 	vfield	initl
-	line	775
+	line	810
 	colm	18
 	synt	any
 	invoke	1
 lab L22
-	line	765
+	line	800
 	colm	8
 	synt	endifelse
 	unmark
@@ -11742,19 +12510,19 @@ lab L20
 	pnull
 	pnull
 	var	0
-	line	776
+	line	811
 	colm	14
 	synt	any
 	vfield	fields
-	line	776
+	line	811
 	colm	9
 	synt	any
 	nonnull
-	line	776
+	line	811
 	colm	22
 	synt	any
 	field	coercions
-	line	776
+	line	811
 	colm	32
 	synt	any
 	invoke	0
@@ -11764,11 +12532,11 @@ lab L27
 	var	14
 	pnull
 	var	0
-	line	777
+	line	812
 	colm	23
 	synt	any
 	vfield	locals
-	line	777
+	line	812
 	colm	18
 	synt	any
 	invoke	1
@@ -11778,29 +12546,29 @@ lab L28
 	var	4
 	pnull
 	var	0
-	line	778
+	line	813
 	colm	20
 	synt	any
 	vfield	procbody
-	line	778
+	line	813
 	colm	15
 	synt	any
 	invoke	1
 	unmark
 lab L29
-	line	779
+	line	814
 	colm	8
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	779
+	line	814
 	colm	15
 	synt	any
 	vfield	name
 	str	15
-	line	779
+	line	814
 	colm	20
 	synt	any
 	lexeq
@@ -11808,11 +12576,11 @@ lab L29
 	var	10
 	var	1
 	str	16
-	line	780
+	line	815
 	colm	17
 	synt	any
 	invoke	2
-	line	779
+	line	814
 	colm	8
 	synt	endif
 	goto	L17
@@ -11824,25 +12592,25 @@ lab L16
 	str	17
 	pnull
 	var	0
-	line	782
+	line	817
 	colm	53
 	synt	any
 	vfield	name
-	line	782
+	line	817
 	colm	46
 	synt	any
 	cat
 	str	18
-	line	782
+	line	817
 	colm	58
 	synt	any
 	cat
-	line	782
+	line	817
 	colm	15
 	synt	any
 	invoke	2
 lab L17
-	line	762
+	line	797
 	colm	5
 	synt	endifelse
 	unmark
@@ -11850,14 +12618,14 @@ lab L15
 	mark	L30
 	var	4
 	str	19
-	line	783
+	line	818
 	colm	12
 	synt	any
 	invoke	1
 	unmark
 lab L30
 	pnull
-	line	784
+	line	819
 	colm	1
 	synt	any
 	pfail
@@ -12094,7 +12862,7 @@ proc Table_size
 	con	0,002000,1,0
 	declend
 	filen	idol.icn
-	line	791
+	line	826
 	colm	11
 	synt	any
 	mark	L1
@@ -12104,19 +12872,19 @@ proc Table_size
 	pnull
 	pnull
 	var	0
-	line	792
+	line	827
 	colm	21
 	synt	any
 	vfield	t
-	line	792
+	line	827
 	colm	15
 	synt	any
 	nonnull
-	line	792
+	line	827
 	colm	13
 	synt	any
 	size
-	line	792
+	line	827
 	colm	25
 	synt	any
 	esusp
@@ -12124,7 +12892,7 @@ proc Table_size
 lab L3
 	int	0
 lab L4
-	line	792
+	line	827
 	colm	5
 	synt	any
 	pret
@@ -12134,7 +12902,7 @@ lab L2
 	unmark
 lab L1
 	pnull
-	line	793
+	line	828
 	colm	1
 	synt	any
 	pfail
@@ -12145,7 +12913,7 @@ proc Table_insert
 	local	2,001000,key
 	local	3,000000,table
 	declend
-	line	794
+	line	829
 	colm	11
 	synt	any
 	mark	L1
@@ -12153,20 +12921,20 @@ proc Table_insert
 	pnull
 	pnull
 	var	0
-	line	795
+	line	830
 	colm	10
 	synt	any
 	vfield	t
-	line	795
+	line	830
 	colm	5
 	synt	any
 	null
 	var	3
-	line	795
+	line	830
 	colm	21
 	synt	any
 	invoke	0
-	line	795
+	line	830
 	colm	13
 	synt	any
 	asgn
@@ -12176,19 +12944,19 @@ lab L1
 	pnull
 	pnull
 	var	2
-	line	796
+	line	831
 	colm	5
 	synt	any
 	null
 	var	1
-	line	796
+	line	831
 	colm	10
 	synt	any
 	asgn
 	unmark
 lab L2
 	mark	L3
-	line	797
+	line	832
 	colm	5
 	synt	if
 	mark0
@@ -12197,41 +12965,41 @@ lab L2
 	pnull
 	pnull
 	var	0
-	line	797
+	line	832
 	colm	16
 	synt	any
 	vfield	t
 	var	2
-	line	797
+	line	832
 	colm	18
 	synt	any
 	subsc
-	line	797
+	line	832
 	colm	9
 	synt	any
 	null
 	var	1
-	line	797
+	line	832
 	colm	26
 	synt	any
 	asgn
 	unmark
 	mark	L4
 	pnull
-	line	797
+	line	832
 	colm	36
 	synt	any
 	pret
 lab L4
 	synt	any
 	pfail
-	line	797
+	line	832
 	colm	5
 	synt	endif
 	unmark
 lab L3
 	pnull
-	line	798
+	line	833
 	colm	1
 	synt	any
 	pfail
@@ -12241,11 +13009,11 @@ proc Table_lookup
 	local	1,001000,key
 	local	2,000000,tee
 	declend
-	line	799
+	line	834
 	colm	11
 	synt	any
 	mark	L1
-	line	800
+	line	835
 	colm	5
 	synt	if
 	mark0
@@ -12254,15 +13022,15 @@ proc Table_lookup
 	pnull
 	pnull
 	var	0
-	line	800
+	line	835
 	colm	20
 	synt	any
 	vfield	t
-	line	800
+	line	835
 	colm	15
 	synt	any
 	nonnull
-	line	800
+	line	835
 	colm	12
 	synt	any
 	asgn
@@ -12271,18 +13039,18 @@ proc Table_lookup
 	pnull
 	var	2
 	var	1
-	line	800
+	line	835
 	colm	38
 	synt	any
 	subsc
-	line	800
+	line	835
 	colm	28
 	synt	any
 	pret
 lab L2
 	synt	any
 	pfail
-	line	800
+	line	835
 	colm	5
 	synt	endif
 	unmark
@@ -12290,7 +13058,7 @@ lab L1
 	mark	L3
 	mark	L4
 	pnull
-	line	801
+	line	836
 	colm	5
 	synt	any
 	pret
@@ -12300,7 +13068,7 @@ lab L4
 	unmark
 lab L3
 	pnull
-	line	802
+	line	837
 	colm	1
 	synt	any
 	pfail
@@ -12309,11 +13077,11 @@ proc Table_foreach
 	local	0,001000,self
 	local	1,000000,tee
 	declend
-	line	803
+	line	838
 	colm	11
 	synt	any
 	mark	L1
-	line	804
+	line	839
 	colm	5
 	synt	if
 	mark0
@@ -12322,34 +13090,34 @@ proc Table_foreach
 	pnull
 	pnull
 	var	0
-	line	804
+	line	839
 	colm	20
 	synt	any
 	vfield	t
-	line	804
+	line	839
 	colm	15
 	synt	any
 	nonnull
-	line	804
+	line	839
 	colm	12
 	synt	any
 	asgn
 	unmark
-	line	804
+	line	839
 	colm	28
 	synt	every
 	mark0
-	line	804
+	line	839
 	colm	34
 	synt	suspend
 	mark0
 	pnull
 	var	1
-	line	804
+	line	839
 	colm	42
 	synt	any
 	bang
-	line	804
+	line	839
 	colm	34
 	synt	any
 	psusp
@@ -12357,23 +13125,23 @@ proc Table_foreach
 lab L4
 	efail
 lab L5
-	line	804
+	line	839
 	colm	34
 	synt	endsuspend
 	pop
 lab L2
 	efail
 lab L3
-	line	804
+	line	839
 	colm	28
 	synt	endevery
-	line	804
+	line	839
 	colm	5
 	synt	endif
 	unmark
 lab L1
 	pnull
-	line	805
+	line	840
 	colm	1
 	synt	any
 	pfail
@@ -12537,36 +13305,36 @@ proc methodstaque
 	con	15,010000,3,040,072,040
 	declend
 	filen	idol.icn
-	line	808
+	line	843
 	colm	11
 	synt	any
 	mark	L1
 	pnull
 	pnull
 	var	2
-	line	809
+	line	844
 	colm	4
 	synt	any
 	null
 	var	3
-	line	809
+	line	844
 	colm	17
 	synt	any
 	invoke	0
-	line	809
+	line	844
 	colm	9
 	synt	any
 	asgn
 	unmark
 lab L1
 	mark	L2
-	line	810
+	line	845
 	colm	4
 	synt	case
 	mark0
 	var	4
 	var	0
-	line	810
+	line	845
 	colm	13
 	synt	any
 	invoke	1
@@ -12574,25 +13342,25 @@ lab L1
 	mark	L4
 	ccase
 	str	0
-	line	811
+	line	846
 	colm	20
 	synt	any
 	eqv
 	unmark
 	pop
-	line	812
+	line	847
 	colm	13
 	synt	ifelse
 	mark	L5
 	pnull
 	pnull
 	var	0
-	line	812
+	line	847
 	colm	21
 	synt	any
 	vfield	label
 	str	1
-	line	812
+	line	847
 	colm	28
 	synt	any
 	neqv
@@ -12600,17 +13368,17 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	812
+	line	847
 	colm	50
 	synt	any
 	vfield	label
 	str	2
-	line	812
+	line	847
 	colm	57
 	synt	any
 	neqv
 	unmark
-	line	813
+	line	848
 	colm	16
 	synt	ifelse
 	mark	L7
@@ -12618,21 +13386,21 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	813
+	line	848
 	colm	24
 	synt	any
 	vfield	children
-	line	813
+	line	848
 	colm	19
 	synt	any
 	size
 	int	3
-	line	813
+	line	848
 	colm	34
 	synt	any
 	numgt
 	unmark
-	line	814
+	line	849
 	colm	19
 	synt	every
 	mark0
@@ -12640,17 +13408,17 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	814
+	line	849
 	colm	43
 	synt	any
 	vfield	children
-	line	814
+	line	849
 	colm	38
 	synt	any
 	bang
 	var	1
 	var	2
-	line	814
+	line	849
 	colm	37
 	synt	any
 	invoke	3
@@ -12658,7 +13426,7 @@ lab L1
 lab L9
 	efail
 lab L10
-	line	814
+	line	849
 	colm	19
 	synt	endevery
 	goto	L8
@@ -12667,16 +13435,16 @@ lab L7
 	str	4
 	pnull
 	var	0
-	line	815
+	line	850
 	colm	40
 	synt	any
 	vfield	label
-	line	815
+	line	850
 	colm	26
 	synt	any
 	invoke	2
 lab L8
-	line	813
+	line	848
 	colm	16
 	synt	endifelse
 	goto	L6
@@ -12686,20 +13454,20 @@ lab L5
 	pnull
 	pnull
 	var	1
-	line	818
+	line	853
 	colm	20
 	synt	any
 	vfield	glob
-	line	818
+	line	853
 	colm	16
 	synt	any
 	null
 	pnull
-	line	818
+	line	853
 	colm	30
 	synt	any
 	llist	0
-	line	818
+	line	853
 	colm	27
 	synt	any
 	asgn
@@ -12708,17 +13476,17 @@ lab L11
 	var	7
 	pnull
 	var	1
-	line	819
+	line	854
 	colm	22
 	synt	any
 	vfield	glob
 	var	0
-	line	819
+	line	854
 	colm	19
 	synt	any
 	invoke	2
 lab L6
-	line	812
+	line	847
 	colm	13
 	synt	endifelse
 	goto	L3
@@ -12726,7 +13494,7 @@ lab L4
 	mark	L12
 	ccase
 	str	5
-	line	822
+	line	857
 	colm	25
 	synt	any
 	eqv
@@ -12736,18 +13504,18 @@ lab L4
 	pnull
 	pnull
 	var	0
-	line	823
+	line	858
 	colm	17
 	synt	any
 	vfield	Class
 	var	1
-	line	823
+	line	858
 	colm	24
 	synt	any
 	asgn
 	unmark
 lab L13
-	line	824
+	line	859
 	colm	13
 	synt	if
 	mark0
@@ -12755,11 +13523,11 @@ lab L13
 	pnull
 	pnull
 	var	2
-	line	824
+	line	859
 	colm	25
 	synt	any
 	vfield	__m
-	line	824
+	line	859
 	colm	29
 	synt	any
 	field	insert
@@ -12768,20 +13536,20 @@ lab L13
 	pnull
 	pnull
 	var	0
-	line	824
+	line	859
 	colm	51
 	synt	any
 	vfield	__m
-	line	824
+	line	859
 	colm	55
 	synt	any
 	field	name
 	var	0
-	line	824
+	line	859
 	colm	60
 	synt	any
 	invoke	1
-	line	824
+	line	859
 	colm	36
 	synt	any
 	invoke	3
@@ -12798,43 +13566,43 @@ lab L14
 	pnull
 	pnull
 	var	0
-	line	825
+	line	860
 	colm	44
 	synt	any
 	vfield	__m
-	line	825
+	line	860
 	colm	48
 	synt	any
 	field	name
 	var	0
-	line	825
+	line	860
 	colm	53
 	synt	any
 	invoke	1
-	line	825
+	line	860
 	colm	36
 	synt	any
 	cat
 	str	7
-	line	825
+	line	860
 	colm	60
 	synt	any
 	cat
 	pnull
 	var	1
-	line	826
+	line	861
 	colm	47
 	synt	any
 	vfield	name
-	line	826
+	line	861
 	colm	42
 	synt	any
 	cat
-	line	825
+	line	860
 	colm	25
 	synt	any
 	invoke	1
-	line	824
+	line	859
 	colm	13
 	synt	endif
 	goto	L3
@@ -12842,7 +13610,7 @@ lab L12
 	mark	L15
 	ccase
 	str	8
-	line	829
+	line	864
 	colm	16
 	synt	any
 	eqv
@@ -12854,7 +13622,7 @@ lab L15
 	mark	L16
 	ccase
 	str	9
-	line	830
+	line	865
 	colm	17
 	synt	any
 	eqv
@@ -12865,29 +13633,29 @@ lab L15
 	var	9
 	pnull
 	var	0
-	line	831
+	line	866
 	colm	42
 	synt	any
 	vfield	tok
-	line	831
+	line	866
 	colm	37
 	synt	any
 	invoke	1
 	str	11
 	pnull
 	var	0
-	line	831
+	line	866
 	colm	63
 	synt	any
 	vfield	line
 	str	12
 	pnull
 	var	0
-	line	831
+	line	866
 	colm	84
 	synt	any
 	vfield	filename
-	line	831
+	line	866
 	colm	18
 	synt	any
 	invoke	6
@@ -12896,7 +13664,7 @@ lab L16
 	mark	L17
 	ccase
 	str	13
-	line	833
+	line	868
 	colm	31
 	synt	any
 	eqv
@@ -12907,20 +13675,20 @@ lab L16
 	pnull
 	pnull
 	var	1
-	line	835
+	line	870
 	colm	17
 	synt	any
 	vfield	glob
-	line	835
+	line	870
 	colm	13
 	synt	any
 	null
 	pnull
-	line	835
+	line	870
 	colm	27
 	synt	any
 	llist	0
-	line	835
+	line	870
 	colm	24
 	synt	any
 	asgn
@@ -12929,12 +13697,12 @@ lab L18
 	var	7
 	pnull
 	var	1
-	line	836
+	line	871
 	colm	19
 	synt	any
 	vfield	glob
 	var	0
-	line	836
+	line	871
 	colm	16
 	synt	any
 	invoke	2
@@ -12945,23 +13713,23 @@ lab L17
 	str	14
 	var	4
 	var	0
-	line	839
+	line	874
 	colm	44
 	synt	any
 	invoke	1
 	str	15
 	var	10
 	var	0
-	line	839
+	line	874
 	colm	64
 	synt	any
 	invoke	1
-	line	839
+	line	874
 	colm	18
 	synt	any
 	invoke	4
 lab L3
-	line	810
+	line	845
 	colm	4
 	synt	endcase
 	unmark
@@ -12969,7 +13737,7 @@ lab L2
 	mark	L19
 	mark	L20
 	var	2
-	line	842
+	line	877
 	colm	4
 	synt	any
 	pret
@@ -12979,7 +13747,7 @@ lab L20
 	unmark
 lab L19
 	pnull
-	line	843
+	line	878
 	colm	1
 	synt	any
 	pfail
@@ -12990,7 +13758,7 @@ proc taque_insert
 	local	2,001000,key
 	local	3,000000,put
 	declend
-	line	850
+	line	885
 	colm	11
 	synt	any
 	mark	L1
@@ -12998,27 +13766,27 @@ proc taque_insert
 	pnull
 	pnull
 	var	0
-	line	851
+	line	886
 	colm	10
 	synt	any
 	vfield	l
-	line	851
+	line	886
 	colm	5
 	synt	any
 	null
 	pnull
-	line	851
+	line	886
 	colm	16
 	synt	any
 	llist	0
-	line	851
+	line	886
 	colm	13
 	synt	any
 	asgn
 	unmark
 lab L1
 	mark	L2
-	line	852
+	line	887
 	colm	5
 	synt	if
 	mark0
@@ -13026,22 +13794,22 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	852
+	line	887
 	colm	13
 	synt	any
 	vfield	__m
-	line	852
+	line	887
 	colm	17
 	synt	any
 	vfield	Table
-	line	852
+	line	887
 	colm	23
 	synt	any
 	field	insert
 	var	0
 	var	1
 	var	2
-	line	852
+	line	887
 	colm	30
 	synt	any
 	invoke	3
@@ -13050,12 +13818,12 @@ lab L1
 	var	3
 	pnull
 	var	0
-	line	853
+	line	888
 	colm	16
 	synt	any
 	vfield	l
 	var	1
-	line	853
+	line	888
 	colm	11
 	synt	any
 	invoke	2
@@ -13063,20 +13831,20 @@ lab L1
 lab L3
 	mark	L4
 	pnull
-	line	854
+	line	889
 	colm	8
 	synt	any
 	pret
 lab L4
 	synt	any
 	pfail
-	line	852
+	line	887
 	colm	5
 	synt	endif
 	unmark
 lab L2
 	pnull
-	line	856
+	line	891
 	colm	1
 	synt	any
 	pfail
@@ -13087,7 +13855,7 @@ proc taque_Push
 	local	2,001000,key
 	local	3,000000,push
 	declend
-	line	857
+	line	892
 	colm	11
 	synt	any
 	mark	L1
@@ -13095,27 +13863,27 @@ proc taque_Push
 	pnull
 	pnull
 	var	0
-	line	858
+	line	893
 	colm	10
 	synt	any
 	vfield	l
-	line	858
+	line	893
 	colm	5
 	synt	any
 	null
 	pnull
-	line	858
+	line	893
 	colm	16
 	synt	any
 	llist	0
-	line	858
+	line	893
 	colm	13
 	synt	any
 	asgn
 	unmark
 lab L1
 	mark	L2
-	line	859
+	line	894
 	colm	5
 	synt	if
 	mark0
@@ -13123,22 +13891,22 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	859
+	line	894
 	colm	13
 	synt	any
 	vfield	__m
-	line	859
+	line	894
 	colm	17
 	synt	any
 	vfield	Table
-	line	859
+	line	894
 	colm	23
 	synt	any
 	field	insert
 	var	0
 	var	1
 	var	2
-	line	859
+	line	894
 	colm	30
 	synt	any
 	invoke	3
@@ -13147,12 +13915,12 @@ lab L1
 	var	3
 	pnull
 	var	0
-	line	860
+	line	895
 	colm	17
 	synt	any
 	vfield	l
 	var	1
-	line	860
+	line	895
 	colm	12
 	synt	any
 	invoke	2
@@ -13160,20 +13928,20 @@ lab L1
 lab L3
 	mark	L4
 	pnull
-	line	861
+	line	896
 	colm	8
 	synt	any
 	pret
 lab L4
 	synt	any
 	pfail
-	line	859
+	line	894
 	colm	5
 	synt	endif
 	unmark
 lab L2
 	pnull
-	line	863
+	line	898
 	colm	1
 	synt	any
 	pfail
@@ -13184,7 +13952,7 @@ proc taque_Put
 	local	2,001000,key
 	local	3,000000,put
 	declend
-	line	864
+	line	899
 	colm	11
 	synt	any
 	mark	L1
@@ -13192,27 +13960,27 @@ proc taque_Put
 	pnull
 	pnull
 	var	0
-	line	865
+	line	900
 	colm	10
 	synt	any
 	vfield	l
-	line	865
+	line	900
 	colm	5
 	synt	any
 	null
 	pnull
-	line	865
+	line	900
 	colm	16
 	synt	any
 	llist	0
-	line	865
+	line	900
 	colm	13
 	synt	any
 	asgn
 	unmark
 lab L1
 	mark	L2
-	line	866
+	line	901
 	colm	5
 	synt	if
 	mark0
@@ -13220,22 +13988,22 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	866
+	line	901
 	colm	13
 	synt	any
 	vfield	__m
-	line	866
+	line	901
 	colm	17
 	synt	any
 	vfield	Table
-	line	866
+	line	901
 	colm	23
 	synt	any
 	field	insert
 	var	0
 	var	1
 	var	2
-	line	866
+	line	901
 	colm	30
 	synt	any
 	invoke	3
@@ -13244,12 +14012,12 @@ lab L1
 	var	3
 	pnull
 	var	0
-	line	867
+	line	902
 	colm	16
 	synt	any
 	vfield	l
 	var	1
-	line	867
+	line	902
 	colm	11
 	synt	any
 	invoke	2
@@ -13257,20 +14025,20 @@ lab L1
 lab L3
 	mark	L4
 	pnull
-	line	868
+	line	903
 	colm	8
 	synt	any
 	pret
 lab L4
 	synt	any
 	pfail
-	line	866
+	line	901
 	colm	5
 	synt	endif
 	unmark
 lab L2
 	pnull
-	line	870
+	line	905
 	colm	1
 	synt	any
 	pfail
@@ -13278,46 +14046,46 @@ lab L2
 proc taque_foreach
 	local	0,001000,self
 	declend
-	line	871
+	line	906
 	colm	11
 	synt	any
 	mark	L1
-	line	872
+	line	907
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	872
+	line	907
 	colm	13
 	synt	any
 	vfield	l
-	line	872
+	line	907
 	colm	8
 	synt	any
 	nonnull
 	unmark
-	line	872
+	line	907
 	colm	21
 	synt	every
 	mark0
-	line	872
+	line	907
 	colm	27
 	synt	suspend
 	mark0
 	pnull
 	pnull
 	var	0
-	line	872
+	line	907
 	colm	40
 	synt	any
 	vfield	l
-	line	872
+	line	907
 	colm	35
 	synt	any
 	bang
-	line	872
+	line	907
 	colm	27
 	synt	any
 	psusp
@@ -13325,23 +14093,23 @@ proc taque_foreach
 lab L4
 	efail
 lab L5
-	line	872
+	line	907
 	colm	27
 	synt	endsuspend
 	pop
 lab L2
 	efail
 lab L3
-	line	872
+	line	907
 	colm	21
 	synt	endevery
-	line	872
+	line	907
 	colm	5
 	synt	endif
 	unmark
 lab L1
 	pnull
-	line	873
+	line	908
 	colm	1
 	synt	any
 	pfail
@@ -13351,7 +14119,7 @@ proc taque_insert_t
 	local	1,001000,x
 	local	2,001000,key
 	declend
-	line	874
+	line	909
 	colm	11
 	synt	any
 	mark	L1
@@ -13360,26 +14128,26 @@ proc taque_insert_t
 	pnull
 	pnull
 	var	0
-	line	875
+	line	910
 	colm	17
 	synt	any
 	vfield	__m
-	line	875
+	line	910
 	colm	21
 	synt	any
 	vfield	Table
-	line	875
+	line	910
 	colm	27
 	synt	any
 	field	insert
 	var	0
 	var	1
 	var	2
-	line	875
+	line	910
 	colm	34
 	synt	any
 	invoke	3
-	line	875
+	line	910
 	colm	5
 	synt	any
 	pret
@@ -13389,7 +14157,7 @@ lab L2
 	unmark
 lab L1
 	pnull
-	line	876
+	line	911
 	colm	1
 	synt	any
 	pfail
@@ -13397,11 +14165,11 @@ lab L1
 proc taque_foreach_t
 	local	0,001000,self
 	declend
-	line	877
+	line	912
 	colm	11
 	synt	any
 	mark	L1
-	line	878
+	line	913
 	colm	5
 	synt	suspend
 	mark0
@@ -13409,24 +14177,24 @@ proc taque_foreach_t
 	pnull
 	pnull
 	var	0
-	line	878
+	line	913
 	colm	18
 	synt	any
 	vfield	__m
-	line	878
+	line	913
 	colm	22
 	synt	any
 	vfield	Table
-	line	878
+	line	913
 	colm	28
 	synt	any
 	field	foreach
 	var	0
-	line	878
+	line	913
 	colm	36
 	synt	any
 	invoke	1
-	line	878
+	line	913
 	colm	5
 	synt	any
 	psusp
@@ -13434,13 +14202,13 @@ proc taque_foreach_t
 lab L2
 	efail
 lab L3
-	line	878
+	line	913
 	colm	5
 	synt	endsuspend
 	unmark
 lab L1
 	pnull
-	line	879
+	line	914
 	colm	1
 	synt	any
 	pfail
@@ -13639,12 +14407,12 @@ proc idTaque_parse
 	con	1,002000,1,0
 	declend
 	filen	idol.icn
-	line	887
+	line	922
 	colm	11
 	synt	any
 	mark	L1
 	var	1
-	line	889
+	line	924
 	colm	7
 	synt	any
 	bscan
@@ -13652,11 +14420,11 @@ proc idTaque_parse
 	var	3
 	var	4
 	var	5
-	line	890
+	line	925
 	colm	15
 	synt	any
 	invoke	1
-	line	890
+	line	925
 	colm	10
 	synt	any
 	invoke	1
@@ -13664,7 +14432,7 @@ proc idTaque_parse
 lab L2
 	mark	L3
 lab L4
-	line	891
+	line	926
 	colm	7
 	synt	while
 	mark0
@@ -13674,19 +14442,19 @@ lab L4
 	var	6
 	pnull
 	var	0
-	line	891
+	line	926
 	colm	34
 	synt	any
 	vfield	punc
-	line	891
+	line	926
 	colm	29
 	synt	any
 	invoke	1
-	line	891
+	line	926
 	colm	24
 	synt	any
 	invoke	1
-	line	891
+	line	926
 	colm	18
 	synt	any
 	asgn
@@ -13696,11 +14464,11 @@ lab L4
 	pnull
 	pnull
 	var	0
-	line	892
+	line	927
 	colm	14
 	synt	any
 	vfield	__m
-	line	892
+	line	927
 	colm	18
 	synt	any
 	field	insert
@@ -13708,11 +14476,11 @@ lab L4
 	var	7
 	var	2
 	var	5
-	line	892
+	line	927
 	colm	35
 	synt	any
 	invoke	2
-	line	892
+	line	927
 	colm	25
 	synt	any
 	invoke	2
@@ -13721,7 +14489,7 @@ lab L7
 	mark	L8
 	var	8
 	int	0
-	line	893
+	line	928
 	colm	13
 	synt	any
 	invoke	1
@@ -13730,11 +14498,11 @@ lab L8
 	var	3
 	var	4
 	var	5
-	line	894
+	line	929
 	colm	17
 	synt	any
 	invoke	1
-	line	894
+	line	929
 	colm	12
 	synt	any
 	invoke	1
@@ -13742,18 +14510,18 @@ lab L5
 	unmark
 	goto	L4
 lab L6
-	line	891
+	line	926
 	colm	7
 	synt	endwhile
 	unmark
 lab L3
-	line	896
+	line	931
 	colm	7
 	synt	if
 	mark0
 	var	9
 	var	10
-	line	896
+	line	931
 	colm	13
 	synt	any
 	invoke	1
@@ -13761,11 +14529,11 @@ lab L3
 	pnull
 	pnull
 	var	0
-	line	897
+	line	932
 	colm	15
 	synt	any
 	vfield	__m
-	line	897
+	line	932
 	colm	19
 	synt	any
 	field	insert
@@ -13773,23 +14541,23 @@ lab L3
 	var	7
 	var	3
 	int	1
-	line	897
+	line	932
 	colm	40
 	synt	any
 	invoke	1
 	var	5
-	line	897
+	line	932
 	colm	36
 	synt	any
 	invoke	2
-	line	897
+	line	932
 	colm	26
 	synt	any
 	invoke	2
-	line	896
+	line	931
 	colm	7
 	synt	endif
-	line	889
+	line	924
 	colm	7
 	synt	any
 	escan
@@ -13798,7 +14566,7 @@ lab L1
 	mark	L9
 	mark	L10
 	pnull
-	line	900
+	line	935
 	colm	5
 	synt	any
 	pret
@@ -13808,7 +14576,7 @@ lab L10
 	unmark
 lab L9
 	pnull
-	line	901
+	line	936
 	colm	1
 	synt	any
 	pfail
@@ -13850,17 +14618,17 @@ proc idTaque_traverse
 	con	20,010000,1,051
 	con	21,010000,4,156,165,154,154
 	declend
-	line	908
+	line	943
 	colm	11
 	synt	any
 	mark	L1
-	line	909
+	line	944
 	colm	7
 	synt	case
 	mark0
 	var	3
 	var	1
-	line	909
+	line	944
 	colm	16
 	synt	any
 	invoke	1
@@ -13868,13 +14636,13 @@ proc idTaque_traverse
 	mark	L3
 	ccase
 	str	0
-	line	910
+	line	945
 	colm	20
 	synt	any
 	eqv
 	unmark
 	pop
-	line	911
+	line	946
 	colm	13
 	synt	ifelse
 	mark	L4
@@ -13882,28 +14650,28 @@ proc idTaque_traverse
 	pnull
 	pnull
 	var	1
-	line	911
+	line	946
 	colm	20
 	synt	any
 	vfield	children
-	line	911
+	line	946
 	colm	16
 	synt	any
 	size
 	int	1
-	line	911
+	line	946
 	colm	30
 	synt	any
 	numgt
 	unmark
-	line	912
+	line	947
 	colm	16
 	synt	ifelse
 	mark	L6
 	pnull
 	pnull
 	var	1
-	line	912
+	line	947
 	colm	22
 	synt	any
 	vfield	label
@@ -13913,33 +14681,33 @@ proc idTaque_traverse
 	int	3
 	int	4
 	push1
-	line	912
+	line	947
 	colm	45
 	synt	any
 	toby
-	line	912
+	line	947
 	colm	39
 	synt	any
 	cat
-	line	912
+	line	947
 	colm	29
 	synt	any
 	lexeq
 	unmark
-	line	913
+	line	948
 	colm	19
 	synt	ifelse
 	mark	L8
 	pnull
 	var	2
-	line	913
+	line	948
 	colm	22
 	synt	any
 	null
 	unmark
 	pnull
 	var	0
-	line	914
+	line	949
 	colm	26
 	synt	any
 	field	insert
@@ -13948,20 +14716,20 @@ proc idTaque_traverse
 	pnull
 	pnull
 	var	1
-	line	914
+	line	949
 	colm	41
 	synt	any
 	vfield	children
 	int	5
-	line	914
+	line	949
 	colm	50
 	synt	any
 	subsc
-	line	914
+	line	949
 	colm	53
 	synt	any
 	vfield	s
-	line	914
+	line	949
 	colm	33
 	synt	any
 	invoke	2
@@ -13969,7 +14737,7 @@ proc idTaque_traverse
 lab L8
 	pnull
 	var	0
-	line	916
+	line	951
 	colm	26
 	synt	any
 	field	insert
@@ -13977,60 +14745,60 @@ lab L8
 	pnull
 	pnull
 	var	1
-	line	916
+	line	951
 	colm	37
 	synt	any
 	vfield	children
 	int	5
-	line	916
+	line	951
 	colm	46
 	synt	any
 	subsc
-	line	916
+	line	951
 	colm	49
 	synt	any
 	vfield	s
-	line	916
+	line	951
 	colm	33
 	synt	any
 	invoke	1
 lab L9
-	line	913
+	line	948
 	colm	19
 	synt	endifelse
 	goto	L7
 lab L6
-	line	919
+	line	954
 	colm	21
 	synt	ifelse
 	mark	L10
 	pnull
 	pnull
 	var	1
-	line	919
+	line	954
 	colm	27
 	synt	any
 	vfield	label
 	str	6
-	line	919
+	line	954
 	colm	34
 	synt	any
 	lexeq
 	unmark
-	line	920
+	line	955
 	colm	19
 	synt	ifelse
 	mark	L12
 	pnull
 	var	2
-	line	920
+	line	955
 	colm	22
 	synt	any
 	null
 	unmark
 	pnull
 	var	0
-	line	921
+	line	956
 	colm	26
 	synt	any
 	field	insert
@@ -14039,20 +14807,20 @@ lab L6
 	pnull
 	pnull
 	var	1
-	line	921
+	line	956
 	colm	41
 	synt	any
 	vfield	children
 	int	5
-	line	921
+	line	956
 	colm	50
 	synt	any
 	subsc
-	line	921
+	line	956
 	colm	53
 	synt	any
 	vfield	s
-	line	921
+	line	956
 	colm	33
 	synt	any
 	invoke	2
@@ -14061,7 +14829,7 @@ lab L12
 	mark	L14
 	pnull
 	var	0
-	line	923
+	line	958
 	colm	26
 	synt	any
 	field	insert
@@ -14069,20 +14837,20 @@ lab L12
 	pnull
 	pnull
 	var	1
-	line	923
+	line	958
 	colm	37
 	synt	any
 	vfield	children
 	int	5
-	line	923
+	line	958
 	colm	46
 	synt	any
 	subsc
-	line	923
+	line	958
 	colm	49
 	synt	any
 	vfield	s
-	line	923
+	line	958
 	colm	33
 	synt	any
 	invoke	1
@@ -14093,11 +14861,11 @@ lab L14
 	var	1
 	var	4
 	var	1
-	line	924
+	line	959
 	colm	33
 	synt	any
 	invoke	1
-	line	924
+	line	959
 	colm	26
 	synt	any
 	asgn
@@ -14107,12 +14875,12 @@ lab L15
 	pnull
 	pnull
 	var	1
-	line	925
+	line	960
 	colm	25
 	synt	any
 	vfield	label
 	str	7
-	line	925
+	line	960
 	colm	32
 	synt	any
 	asgn
@@ -14120,7 +14888,7 @@ lab L15
 lab L16
 	mark	L17
 	var	1
-	line	926
+	line	961
 	colm	22
 	synt	any
 	pret
@@ -14128,25 +14896,25 @@ lab L17
 	synt	any
 	pfail
 lab L13
-	line	920
+	line	955
 	colm	19
 	synt	endifelse
 	goto	L11
 lab L10
-	line	929
+	line	964
 	colm	21
 	synt	ifelse
 	mark	L18
 	pnull
 	pnull
 	var	1
-	line	929
+	line	964
 	colm	27
 	synt	any
 	vfield	label
 	mark	L20
 	str	8
-	line	929
+	line	964
 	colm	46
 	synt	any
 	esusp
@@ -14154,7 +14922,7 @@ lab L10
 lab L20
 	str	9
 lab L21
-	line	929
+	line	964
 	colm	33
 	synt	any
 	lexeq
@@ -14162,43 +14930,43 @@ lab L21
 	mark	L22
 	pnull
 	var	0
-	line	930
+	line	965
 	colm	23
 	synt	any
 	field	traverse
 	pnull
 	pnull
 	var	1
-	line	930
+	line	965
 	colm	36
 	synt	any
 	vfield	children
 	int	5
-	line	930
+	line	965
 	colm	45
 	synt	any
 	subsc
 	var	2
-	line	930
+	line	965
 	colm	32
 	synt	any
 	invoke	2
 	unmark
 lab L22
-	line	931
+	line	966
 	colm	19
 	synt	ifelse
 	mark	L23
 	pnull
 	var	2
-	line	931
+	line	966
 	colm	22
 	synt	any
 	null
 	unmark
 	pnull
 	var	0
-	line	932
+	line	967
 	colm	26
 	synt	any
 	field	insert
@@ -14207,20 +14975,20 @@ lab L22
 	pnull
 	pnull
 	var	1
-	line	932
+	line	967
 	colm	41
 	synt	any
 	vfield	children
 	int	10
-	line	932
+	line	967
 	colm	50
 	synt	any
 	subsc
-	line	932
+	line	967
 	colm	53
 	synt	any
 	vfield	s
-	line	932
+	line	967
 	colm	33
 	synt	any
 	invoke	2
@@ -14228,7 +14996,7 @@ lab L22
 lab L23
 	pnull
 	var	0
-	line	934
+	line	969
 	colm	26
 	synt	any
 	field	insert
@@ -14236,25 +15004,25 @@ lab L23
 	pnull
 	pnull
 	var	1
-	line	934
+	line	969
 	colm	37
 	synt	any
 	vfield	children
 	int	10
-	line	934
+	line	969
 	colm	46
 	synt	any
 	subsc
-	line	934
+	line	969
 	colm	49
 	synt	any
 	vfield	s
-	line	934
+	line	969
 	colm	33
 	synt	any
 	invoke	1
 lab L24
-	line	931
+	line	966
 	colm	19
 	synt	endifelse
 	goto	L19
@@ -14263,18 +15031,18 @@ lab L18
 	pnull
 	var	5
 	pnull
-	line	938
+	line	973
 	colm	28
 	synt	any
 	llist	0
-	line	938
+	line	973
 	colm	25
 	synt	any
 	asgn
 	unmark
 lab L25
 	mark	L26
-	line	939
+	line	974
 	colm	19
 	synt	every
 	mark0
@@ -14283,31 +15051,31 @@ lab L25
 	var	6
 	pnull
 	var	0
-	line	939
+	line	974
 	colm	36
 	synt	any
 	field	traverse
 	pnull
 	pnull
 	var	1
-	line	939
+	line	974
 	colm	50
 	synt	any
 	vfield	children
-	line	939
+	line	974
 	colm	46
 	synt	any
 	bang
 	var	2
-	line	939
+	line	974
 	colm	45
 	synt	any
 	invoke	2
-	line	939
+	line	974
 	colm	29
 	synt	any
 	asgn
-	line	939
+	line	974
 	colm	25
 	synt	any
 	nonnull
@@ -14316,7 +15084,7 @@ lab L25
 	var	7
 	var	5
 	var	6
-	line	940
+	line	975
 	colm	25
 	synt	any
 	invoke	2
@@ -14324,7 +15092,7 @@ lab L25
 lab L27
 	efail
 lab L28
-	line	939
+	line	974
 	colm	19
 	synt	endevery
 	unmark
@@ -14332,11 +15100,11 @@ lab L26
 	mark	L29
 	pnull
 	var	8
-	line	942
+	line	977
 	colm	32
 	synt	any
 	keywd	null
-	line	942
+	line	977
 	colm	29
 	synt	any
 	asgn
@@ -14344,7 +15112,7 @@ lab L26
 lab L29
 	mark	L30
 lab L31
-	line	943
+	line	978
 	colm	19
 	synt	while
 	mark0
@@ -14352,11 +15120,11 @@ lab L31
 	var	6
 	var	9
 	var	5
-	line	943
+	line	978
 	colm	34
 	synt	any
 	invoke	1
-	line	943
+	line	978
 	colm	27
 	synt	any
 	asgn
@@ -14369,11 +15137,11 @@ lab L31
 	var	6
 	str	12
 	var	8
-	line	944
+	line	979
 	colm	39
 	synt	any
 	invoke	4
-	line	944
+	line	979
 	colm	32
 	synt	any
 	asgn
@@ -14381,14 +15149,14 @@ lab L32
 	unmark
 	goto	L31
 lab L33
-	line	943
+	line	978
 	colm	19
 	synt	endwhile
 	unmark
 lab L30
 	mark	L34
 	var	8
-	line	945
+	line	980
 	colm	19
 	synt	any
 	pret
@@ -14396,15 +15164,15 @@ lab L34
 	synt	any
 	pfail
 lab L19
-	line	929
+	line	964
 	colm	21
 	synt	endifelse
 lab L11
-	line	919
+	line	954
 	colm	21
 	synt	endifelse
 lab L7
-	line	912
+	line	947
 	colm	16
 	synt	endifelse
 	goto	L5
@@ -14413,16 +15181,16 @@ lab L4
 	str	13
 	pnull
 	var	1
-	line	948
+	line	983
 	colm	36
 	synt	any
 	vfield	label
-	line	948
+	line	983
 	colm	23
 	synt	any
 	invoke	2
 lab L5
-	line	911
+	line	946
 	colm	13
 	synt	endifelse
 	goto	L2
@@ -14430,46 +15198,46 @@ lab L3
 	mark	L35
 	ccase
 	str	14
-	line	950
+	line	985
 	colm	17
 	synt	any
 	eqv
 	unmark
 	pop
-	line	951
+	line	986
 	colm	13
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	1
-	line	951
+	line	986
 	colm	19
 	synt	any
 	vfield	tok
 	int	15
-	line	951
+	line	986
 	colm	24
 	synt	any
 	numeq
 	unmark
 	pnull
 	var	0
-	line	952
+	line	987
 	colm	20
 	synt	any
 	field	insert
 	pnull
 	var	1
-	line	952
+	line	987
 	colm	31
 	synt	any
 	vfield	s
-	line	952
+	line	987
 	colm	27
 	synt	any
 	invoke	1
-	line	951
+	line	986
 	colm	13
 	synt	endif
 	goto	L2
@@ -14477,13 +15245,13 @@ lab L35
 	mark	L36
 	ccase
 	str	16
-	line	954
+	line	989
 	colm	18
 	synt	any
 	eqv
 	unmark
 	pop
-	line	955
+	line	990
 	colm	13
 	synt	if
 	mark0
@@ -14491,11 +15259,11 @@ lab L35
 	var	1
 	pnull
 	var	0
-	line	955
+	line	990
 	colm	29
 	synt	any
 	vfield	punc
-	line	955
+	line	990
 	colm	21
 	synt	any
 	lexne
@@ -14503,7 +15271,7 @@ lab L35
 	pnull
 	var	1
 	str	12
-	line	955
+	line	990
 	colm	43
 	synt	any
 	lexne
@@ -14512,14 +15280,14 @@ lab L35
 	str	17
 	var	3
 	var	1
-	line	956
+	line	991
 	colm	41
 	synt	any
 	invoke	1
 	str	18
 	var	12
 	var	1
-	line	956
+	line	991
 	colm	60
 	synt	any
 	invoke	1
@@ -14527,20 +15295,20 @@ lab L35
 	var	12
 	pnull
 	var	0
-	line	956
+	line	991
 	colm	91
 	synt	any
 	vfield	punc
-	line	956
+	line	991
 	colm	86
 	synt	any
 	invoke	1
 	str	20
-	line	956
+	line	991
 	colm	21
 	synt	any
 	invoke	7
-	line	955
+	line	990
 	colm	13
 	synt	endif
 	goto	L2
@@ -14548,7 +15316,7 @@ lab L36
 	mark	L37
 	ccase
 	str	21
-	line	958
+	line	993
 	colm	16
 	synt	any
 	eqv
@@ -14562,23 +15330,23 @@ lab L37
 	str	17
 	var	3
 	var	1
-	line	960
+	line	995
 	colm	38
 	synt	any
 	invoke	1
 	str	18
 	var	12
 	var	1
-	line	960
+	line	995
 	colm	57
 	synt	any
 	invoke	1
-	line	960
+	line	995
 	colm	18
 	synt	any
 	invoke	4
 lab L2
-	line	909
+	line	944
 	colm	7
 	synt	endcase
 	unmark
@@ -14586,7 +15354,7 @@ lab L1
 	mark	L38
 	mark	L39
 	pnull
-	line	963
+	line	998
 	colm	5
 	synt	any
 	pret
@@ -14596,7 +15364,7 @@ lab L39
 	unmark
 lab L38
 	pnull
-	line	964
+	line	999
 	colm	1
 	synt	any
 	pfail
@@ -14610,36 +15378,36 @@ proc idTaque_String
 	con	1,010000,8,164,162,145,145,156,157,144,145
 	con	2,002000,1,1
 	declend
-	line	965
+	line	1000
 	colm	11
 	synt	any
 	mark	L1
-	line	966
+	line	1001
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	966
+	line	1001
 	colm	13
 	synt	any
 	vfield	l
-	line	966
+	line	1001
 	colm	8
 	synt	any
 	null
 	unmark
 	mark	L2
 	str	0
-	line	966
+	line	1001
 	colm	21
 	synt	any
 	pret
 lab L2
 	synt	any
 	pfail
-	line	966
+	line	1001
 	colm	5
 	synt	endif
 	unmark
@@ -14648,14 +15416,14 @@ lab L1
 	pnull
 	var	1
 	str	0
-	line	967
+	line	1002
 	colm	9
 	synt	any
 	asgn
 	unmark
 lab L3
 	mark	L4
-	line	968
+	line	1003
 	colm	5
 	synt	every
 	mark0
@@ -14664,34 +15432,34 @@ lab L3
 	pnull
 	pnull
 	var	0
-	line	968
+	line	1003
 	colm	22
 	synt	any
 	vfield	l
-	line	968
+	line	1003
 	colm	17
 	synt	any
 	bang
-	line	968
+	line	1003
 	colm	14
 	synt	any
 	asgn
 	pop
 	mark0
 	mark	L7
-	line	969
+	line	1004
 	colm	8
 	synt	if
 	mark0
 	pnull
 	var	3
 	var	2
-	line	969
+	line	1004
 	colm	15
 	synt	any
 	invoke	1
 	str	1
-	line	969
+	line	1004
 	colm	20
 	synt	any
 	lexeq
@@ -14702,24 +15470,24 @@ lab L3
 	pnull
 	pnull
 	var	2
-	line	969
+	line	1004
 	colm	47
 	synt	any
 	vfield	children
 	int	2
-	line	969
+	line	1004
 	colm	56
 	synt	any
 	subsc
-	line	969
+	line	1004
 	colm	59
 	synt	any
 	vfield	s
-	line	969
+	line	1004
 	colm	42
 	synt	any
 	asgn
-	line	969
+	line	1004
 	colm	8
 	synt	endif
 	unmark
@@ -14730,21 +15498,21 @@ lab L7
 	pnull
 	var	1
 	var	2
-	line	970
+	line	1005
 	colm	19
 	synt	any
 	cat
 	pnull
 	var	0
-	line	970
+	line	1005
 	colm	32
 	synt	any
 	vfield	punc
-	line	970
+	line	1005
 	colm	25
 	synt	any
 	cat
-	line	970
+	line	1005
 	colm	12
 	synt	any
 	asgn
@@ -14752,7 +15520,7 @@ lab L7
 lab L5
 	efail
 lab L6
-	line	968
+	line	1003
 	colm	5
 	synt	endevery
 	unmark
@@ -14764,16 +15532,16 @@ lab L4
 	int	2
 	pnull
 	int	2
-	line	972
+	line	1007
 	colm	19
 	synt	any
 	neg
-	line	972
+	line	1007
 	colm	17
 	synt	any
 	synt	any
 	sect
-	line	972
+	line	1007
 	colm	5
 	synt	any
 	pret
@@ -14783,7 +15551,7 @@ lab L9
 	unmark
 lab L8
 	pnull
-	line	973
+	line	1008
 	colm	1
 	synt	any
 	pfail
@@ -14795,11 +15563,11 @@ proc idTaque_initially
 	con	0,010000,4,154,151,163,164
 	con	1,010000,5,164,157,153,145,156
 	declend
-	line	974
+	line	1009
 	colm	11
 	synt	any
 	mark	L1
-	line	975
+	line	1010
 	colm	4
 	synt	if
 	mark0
@@ -14808,20 +15576,20 @@ proc idTaque_initially
 	pnull
 	pnull
 	var	0
-	line	975
+	line	1010
 	colm	17
 	synt	any
 	vfield	l
-	line	975
+	line	1010
 	colm	12
 	synt	any
 	nonnull
-	line	975
+	line	1010
 	colm	11
 	synt	any
 	invoke	1
 	str	0
-	line	975
+	line	1010
 	colm	20
 	synt	any
 	lexne
@@ -14831,11 +15599,11 @@ proc idTaque_initially
 	var	2
 	pnull
 	var	0
-	line	976
+	line	1011
 	colm	22
 	synt	any
 	vfield	l
-	line	976
+	line	1011
 	colm	15
 	synt	any
 	asgn
@@ -14845,51 +15613,51 @@ lab L2
 	pnull
 	pnull
 	var	0
-	line	977
+	line	1012
 	colm	11
 	synt	any
 	vfield	l
 	pnull
-	line	977
+	line	1012
 	colm	15
 	synt	any
 	llist	0
-	line	977
+	line	1012
 	colm	13
 	synt	any
 	asgn
 	unmark
 lab L3
-	line	978
+	line	1013
 	colm	7
 	synt	ifelse
 	mark	L4
 	pnull
 	var	1
 	var	2
-	line	978
+	line	1013
 	colm	14
 	synt	any
 	invoke	1
 	str	1
-	line	978
+	line	1013
 	colm	24
 	synt	any
 	lexeq
 	unmark
 	pnull
 	var	0
-	line	979
+	line	1014
 	colm	14
 	synt	any
 	field	insert
 	pnull
 	var	2
-	line	979
+	line	1014
 	colm	29
 	synt	any
 	vfield	s
-	line	979
+	line	1014
 	colm	21
 	synt	any
 	invoke	1
@@ -14897,20 +15665,20 @@ lab L3
 lab L4
 	pnull
 	var	0
-	line	981
+	line	1016
 	colm	14
 	synt	any
 	field	traverse
 	var	2
-	line	981
+	line	1016
 	colm	23
 	synt	any
 	invoke	1
 lab L5
-	line	978
+	line	1013
 	colm	7
 	synt	endifelse
-	line	975
+	line	1010
 	colm	4
 	synt	endif
 	unmark
@@ -14918,7 +15686,7 @@ lab L1
 	mark	L6
 	mark	L7
 	pnull
-	line	983
+	line	1018
 	colm	7
 	synt	any
 	pret
@@ -14928,7 +15696,7 @@ lab L7
 	unmark
 lab L6
 	pnull
-	line	984
+	line	1019
 	colm	1
 	synt	any
 	pfail
@@ -15195,18 +15963,18 @@ proc argList_ispublic
 	local	0,001000,self
 	declend
 	filen	idol.icn
-	line	990
+	line	1025
 	colm	11
 	synt	any
 	mark	L1
-	line	991
+	line	1026
 	colm	5
 	synt	any
 	pfail
 	unmark
 lab L1
 	pnull
-	line	992
+	line	1027
 	colm	1
 	synt	any
 	pfail
@@ -15215,11 +15983,11 @@ proc argList_isvarg
 	local	0,001000,self
 	local	1,001000,s
 	declend
-	line	993
+	line	1028
 	colm	11
 	synt	any
 	mark	L1
-	line	994
+	line	1029
 	colm	5
 	synt	if
 	mark0
@@ -15228,35 +15996,35 @@ proc argList_isvarg
 	pnull
 	pnull
 	var	0
-	line	994
+	line	1029
 	colm	18
 	synt	any
 	vfield	varg
-	line	994
+	line	1029
 	colm	13
 	synt	any
 	nonnull
-	line	994
+	line	1029
 	colm	10
 	synt	any
 	lexeq
 	unmark
 	mark	L2
 	var	1
-	line	994
+	line	1029
 	colm	29
 	synt	any
 	pret
 lab L2
 	synt	any
 	pfail
-	line	994
+	line	1029
 	colm	5
 	synt	endif
 	unmark
 lab L1
 	pnull
-	line	995
+	line	1030
 	colm	1
 	synt	any
 	pfail
@@ -15326,11 +16094,11 @@ proc argList_coercions
 	con	46,010000,1,040
 	con	47,010000,45,012,043,040,156,157,040,154,145,146,164,155,157,163,164,040,154,151,156,145,156,157,054,040,154,151,156,145,040,144,151,162,145,143,164,151,166,145,040,157,155,151,164,164,145,144
 	declend
-	line	996
+	line	1031
 	colm	11
 	synt	any
 	mark	L1
-	line	998
+	line	1033
 	colm	7
 	synt	every
 	mark0
@@ -15340,66 +16108,66 @@ proc argList_coercions
 	pnull
 	pnull
 	var	0
-	line	998
+	line	1033
 	colm	25
 	synt	any
 	vfield	l
-	line	998
+	line	1033
 	colm	20
 	synt	any
 	nonnull
-	line	998
+	line	1033
 	colm	18
 	synt	any
 	bang
-	line	998
+	line	1033
 	colm	15
 	synt	any
 	asgn
 	pop
 	mark0
-	line	999
+	line	1034
 	colm	10
 	synt	if
 	mark0
 	pnull
 	var	3
 	var	2
-	line	999
+	line	1034
 	colm	17
 	synt	any
 	invoke	1
 	str	0
-	line	999
+	line	1034
 	colm	21
 	synt	any
 	lexeq
 	unmark
 	mark	L4
-	line	1000
+	line	1035
 	colm	13
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	1
-	line	1000
+	line	1035
 	colm	16
 	synt	any
 	null
 	int	1
-	line	1000
+	line	1035
 	colm	23
 	synt	any
 	asgn
 	unmark
 	var	4
 	var	5
-	line	1000
+	line	1035
 	colm	38
 	synt	any
 	invoke	1
-	line	1000
+	line	1035
 	colm	13
 	synt	endif
 	unmark
@@ -15411,40 +16179,40 @@ lab L4
 	pnull
 	pnull
 	var	2
-	line	1001
+	line	1036
 	colm	19
 	synt	any
 	vfield	children
 	int	1
-	line	1001
+	line	1036
 	colm	28
 	synt	any
 	subsc
-	line	1001
+	line	1036
 	colm	31
 	synt	any
 	vfield	s
-	line	1001
+	line	1036
 	colm	15
 	synt	any
 	asgn
 	unmark
 lab L5
 	mark	L6
-	line	1002
+	line	1037
 	colm	13
 	synt	ifelse
 	mark	L7
 	pnull
 	pnull
 	var	2
-	line	1002
+	line	1037
 	colm	17
 	synt	any
 	vfield	label
 	mark	L9
 	str	2
-	line	1002
+	line	1037
 	colm	35
 	synt	any
 	esusp
@@ -15452,7 +16220,7 @@ lab L5
 lab L9
 	str	3
 lab L10
-	line	1002
+	line	1037
 	colm	24
 	synt	any
 	lexeq
@@ -15467,25 +16235,25 @@ lab L10
 	pnull
 	pnull
 	var	2
-	line	1003
+	line	1038
 	colm	47
 	synt	any
 	vfield	children
 	pnull
 	int	1
-	line	1003
+	line	1038
 	colm	57
 	synt	any
 	neg
-	line	1003
+	line	1038
 	colm	56
 	synt	any
 	subsc
-	line	1003
+	line	1038
 	colm	60
 	synt	any
 	vfield	s
-	line	1003
+	line	1038
 	colm	22
 	synt	any
 	invoke	5
@@ -15493,26 +16261,26 @@ lab L10
 lab L11
 	var	8
 	str	6
-	line	1004
+	line	1039
 	colm	23
 	synt	any
 	invoke	1
 	goto	L8
 lab L7
-	line	1006
+	line	1041
 	colm	18
 	synt	ifelse
 	mark	L12
 	pnull
 	pnull
 	var	2
-	line	1006
+	line	1041
 	colm	22
 	synt	any
 	vfield	label
 	mark	L14
 	str	7
-	line	1006
+	line	1041
 	colm	40
 	synt	any
 	esusp
@@ -15520,7 +16288,7 @@ lab L7
 lab L14
 	str	8
 lab L15
-	line	1006
+	line	1041
 	colm	29
 	synt	any
 	lexeq
@@ -15537,39 +16305,39 @@ lab L15
 	pnull
 	pnull
 	var	2
-	line	1007
+	line	1042
 	colm	48
 	synt	any
 	vfield	children
 	pnull
 	int	1
-	line	1007
+	line	1042
 	colm	58
 	synt	any
 	neg
-	line	1007
+	line	1042
 	colm	57
 	synt	any
 	subsc
-	line	1007
+	line	1042
 	colm	61
 	synt	any
 	vfield	children
 	pnull
 	int	1
-	line	1007
+	line	1042
 	colm	71
 	synt	any
 	neg
-	line	1007
+	line	1042
 	colm	70
 	synt	any
 	subsc
-	line	1007
+	line	1042
 	colm	74
 	synt	any
 	vfield	s
-	line	1007
+	line	1042
 	colm	22
 	synt	any
 	invoke	5
@@ -15577,26 +16345,26 @@ lab L15
 lab L16
 	var	8
 	str	6
-	line	1008
+	line	1043
 	colm	23
 	synt	any
 	invoke	1
 	goto	L13
 lab L12
-	line	1010
+	line	1045
 	colm	18
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	2
-	line	1010
+	line	1045
 	colm	22
 	synt	any
 	vfield	label
 	mark	L17
 	str	10
-	line	1010
+	line	1045
 	colm	40
 	synt	any
 	esusp
@@ -15604,7 +16372,7 @@ lab L12
 lab L17
 	str	11
 lab L18
-	line	1010
+	line	1045
 	colm	29
 	synt	any
 	lexeq
@@ -15615,7 +16383,7 @@ lab L18
 	str	4
 	var	6
 	str	12
-	line	1011
+	line	1046
 	colm	22
 	synt	any
 	invoke	4
@@ -15623,37 +16391,37 @@ lab L18
 lab L19
 	var	8
 	str	6
-	line	1012
+	line	1047
 	colm	23
 	synt	any
 	invoke	1
-	line	1010
+	line	1045
 	colm	18
 	synt	endif
 lab L13
-	line	1006
+	line	1041
 	colm	18
 	synt	endifelse
 lab L8
-	line	1002
+	line	1037
 	colm	13
 	synt	endifelse
 	unmark
 lab L6
-	line	1014
+	line	1049
 	colm	13
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	2
-	line	1014
+	line	1049
 	colm	17
 	synt	any
 	vfield	label
 	mark	L20
 	str	13
-	line	1014
+	line	1049
 	colm	35
 	synt	any
 	esusp
@@ -15661,7 +16429,7 @@ lab L6
 lab L20
 	mark	L22
 	str	3
-	line	1014
+	line	1049
 	colm	44
 	synt	any
 	esusp
@@ -15670,13 +16438,13 @@ lab L22
 	str	8
 lab L23
 lab L21
-	line	1014
+	line	1049
 	colm	24
 	synt	any
 	lexeq
 	unmark
 	mark	L24
-	line	1015
+	line	1050
 	colm	15
 	synt	case
 	mark0
@@ -15684,16 +16452,16 @@ lab L21
 	pnull
 	pnull
 	var	2
-	line	1015
+	line	1050
 	colm	21
 	synt	any
 	vfield	children
 	int	14
-	line	1015
+	line	1050
 	colm	30
 	synt	any
 	subsc
-	line	1015
+	line	1050
 	colm	33
 	synt	any
 	vfield	s
@@ -15702,7 +16470,7 @@ lab L21
 	ccase
 	mark	L27
 	str	15
-	line	1016
+	line	1051
 	colm	28
 	synt	any
 	esusp
@@ -15710,7 +16478,7 @@ lab L21
 lab L27
 	mark	L29
 	str	16
-	line	1016
+	line	1051
 	colm	37
 	synt	any
 	esusp
@@ -15718,7 +16486,7 @@ lab L27
 lab L29
 	mark	L31
 	str	17
-	line	1016
+	line	1051
 	colm	47
 	synt	any
 	esusp
@@ -15726,7 +16494,7 @@ lab L29
 lab L31
 	mark	L33
 	str	18
-	line	1016
+	line	1051
 	colm	54
 	synt	any
 	esusp
@@ -15737,7 +16505,7 @@ lab L34
 lab L32
 lab L30
 lab L28
-	line	1016
+	line	1051
 	colm	61
 	synt	any
 	eqv
@@ -15751,23 +16519,23 @@ lab L28
 	pnull
 	pnull
 	var	2
-	line	1017
+	line	1052
 	colm	49
 	synt	any
 	vfield	children
 	int	14
-	line	1017
+	line	1052
 	colm	58
 	synt	any
 	subsc
-	line	1017
+	line	1052
 	colm	61
 	synt	any
 	vfield	s
 	str	20
 	var	6
 	str	21
-	line	1017
+	line	1052
 	colm	29
 	synt	any
 	invoke	7
@@ -15783,26 +16551,26 @@ lab L26
 	pnull
 	pnull
 	var	2
-	line	1020
+	line	1055
 	colm	57
 	synt	any
 	vfield	children
 	int	14
-	line	1020
+	line	1055
 	colm	66
 	synt	any
 	subsc
-	line	1020
+	line	1055
 	colm	69
 	synt	any
 	vfield	s
 	str	24
-	line	1020
+	line	1055
 	colm	29
 	synt	any
 	invoke	6
 lab L25
-	line	1015
+	line	1050
 	colm	15
 	synt	endcase
 	unmark
@@ -15811,7 +16579,7 @@ lab L24
 	var	7
 	var	5
 	str	25
-	line	1023
+	line	1058
 	colm	21
 	synt	any
 	invoke	2
@@ -15820,7 +16588,7 @@ lab L35
 	mark	L36
 	var	7
 	var	5
-	line	1024
+	line	1059
 	colm	29
 	synt	case
 	mark0
@@ -15828,16 +16596,16 @@ lab L35
 	pnull
 	pnull
 	var	2
-	line	1024
+	line	1059
 	colm	35
 	synt	any
 	vfield	children
 	int	14
-	line	1024
+	line	1059
 	colm	44
 	synt	any
 	subsc
-	line	1024
+	line	1059
 	colm	47
 	synt	any
 	vfield	s
@@ -15845,7 +16613,7 @@ lab L35
 	mark	L38
 	ccase
 	str	15
-	line	1025
+	line	1060
 	colm	26
 	synt	any
 	eqv
@@ -15857,7 +16625,7 @@ lab L38
 	mark	L39
 	ccase
 	str	17
-	line	1026
+	line	1061
 	colm	26
 	synt	any
 	eqv
@@ -15869,7 +16637,7 @@ lab L39
 	mark	L40
 	ccase
 	str	16
-	line	1027
+	line	1062
 	colm	25
 	synt	any
 	eqv
@@ -15881,7 +16649,7 @@ lab L40
 	mark	L41
 	ccase
 	str	18
-	line	1028
+	line	1063
 	colm	23
 	synt	any
 	eqv
@@ -15893,7 +16661,7 @@ lab L41
 	mark	L42
 	ccase
 	str	30
-	line	1029
+	line	1064
 	colm	23
 	synt	any
 	eqv
@@ -15905,7 +16673,7 @@ lab L42
 	mark	L43
 	ccase
 	str	32
-	line	1030
+	line	1065
 	colm	23
 	synt	any
 	eqv
@@ -15917,7 +16685,7 @@ lab L43
 	mark	L44
 	ccase
 	str	34
-	line	1031
+	line	1066
 	colm	22
 	synt	any
 	eqv
@@ -15929,7 +16697,7 @@ lab L44
 	mark	L45
 	ccase
 	str	36
-	line	1032
+	line	1067
 	colm	24
 	synt	any
 	eqv
@@ -15941,7 +16709,7 @@ lab L45
 	mark	L46
 	ccase
 	str	38
-	line	1033
+	line	1068
 	colm	25
 	synt	any
 	eqv
@@ -15953,10 +16721,10 @@ lab L46
 	pop
 	int	40
 lab L37
-	line	1024
+	line	1059
 	colm	29
 	synt	endcase
-	line	1024
+	line	1059
 	colm	21
 	synt	any
 	invoke	2
@@ -15968,7 +16736,7 @@ lab L36
 	str	41
 	var	6
 	str	42
-	line	1036
+	line	1071
 	colm	21
 	synt	any
 	invoke	4
@@ -15976,38 +16744,38 @@ lab L36
 lab L47
 	var	8
 	str	6
-	line	1037
+	line	1072
 	colm	22
 	synt	any
 	invoke	1
-	line	1014
+	line	1049
 	colm	13
 	synt	endif
-	line	999
+	line	1034
 	colm	10
 	synt	endif
 	unmark
 lab L2
 	efail
 lab L3
-	line	998
+	line	1033
 	colm	7
 	synt	endevery
 	unmark
 lab L1
 	mark	L48
-	line	1041
+	line	1076
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	1
-	line	1041
+	line	1076
 	colm	7
 	synt	any
 	nonnull
 	unmark
-	line	1042
+	line	1077
 	colm	7
 	synt	ifelse
 	mark	L49
@@ -16016,20 +16784,20 @@ lab L1
 	var	10
 	pnull
 	var	2
-	line	1042
+	line	1077
 	colm	31
 	synt	any
 	nonnull
-	line	1042
+	line	1077
 	colm	30
 	synt	any
 	invoke	1
-	line	1042
+	line	1077
 	colm	13
 	synt	any
 	asgn
 	unmark
-	line	1043
+	line	1078
 	colm	16
 	synt	if
 	mark0
@@ -16037,11 +16805,11 @@ lab L1
 	var	11
 	pnull
 	var	9
-	line	1043
+	line	1078
 	colm	34
 	synt	any
 	vfield	line
-	line	1043
+	line	1078
 	colm	27
 	synt	any
 	neqv
@@ -16053,24 +16821,24 @@ lab L1
 	pnull
 	pnull
 	var	9
-	line	1044
+	line	1079
 	colm	45
 	synt	any
 	vfield	line
 	int	1
-	line	1044
+	line	1079
 	colm	50
 	synt	any
 	minus
 	str	44
 	pnull
 	var	9
-	line	1044
+	line	1079
 	colm	62
 	synt	any
 	vfield	filename
 	str	45
-	line	1044
+	line	1079
 	colm	24
 	synt	any
 	invoke	6
@@ -16081,11 +16849,11 @@ lab L51
 	var	11
 	pnull
 	var	9
-	line	1045
+	line	1080
 	colm	32
 	synt	any
 	vfield	line
-	line	1045
+	line	1080
 	colm	27
 	synt	any
 	asgn
@@ -16095,26 +16863,26 @@ lab L52
 	pnull
 	var	12
 	int	1
-	line	1046
+	line	1081
 	colm	26
 	synt	any
 	asgn
 	unmark
 lab L53
 	mark	L54
-	line	1047
+	line	1082
 	colm	19
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	9
-	line	1047
+	line	1082
 	colm	24
 	synt	any
 	vfield	column
 	int	1
-	line	1047
+	line	1082
 	colm	32
 	synt	any
 	numgt
@@ -16126,24 +16894,24 @@ lab L53
 	pnull
 	pnull
 	var	9
-	line	1047
+	line	1082
 	colm	66
 	synt	any
 	vfield	column
 	int	1
-	line	1047
+	line	1082
 	colm	73
 	synt	any
 	minus
-	line	1047
+	line	1082
 	colm	59
 	synt	any
 	invoke	2
-	line	1047
+	line	1082
 	colm	47
 	synt	any
 	invoke	2
-	line	1047
+	line	1082
 	colm	19
 	synt	endif
 	unmark
@@ -16152,15 +16920,15 @@ lab L54
 	var	14
 	pnull
 	var	9
-	line	1048
+	line	1083
 	colm	36
 	synt	any
 	vfield	filename
-	line	1048
+	line	1083
 	colm	31
 	synt	any
 	asgn
-	line	1043
+	line	1078
 	colm	16
 	synt	endif
 	goto	L50
@@ -16168,21 +16936,21 @@ lab L49
 	var	4
 	var	5
 	str	47
-	line	1052
+	line	1087
 	colm	15
 	synt	any
 	invoke	2
 lab L50
-	line	1042
+	line	1077
 	colm	7
 	synt	endifelse
-	line	1041
+	line	1076
 	colm	4
 	synt	endif
 	unmark
 lab L48
 	pnull
-	line	1055
+	line	1090
 	colm	1
 	synt	any
 	pfail
@@ -16192,7 +16960,7 @@ proc argList_String
 	con	0,010000,2,133,135
 	con	1,010000,0
 	declend
-	line	1056
+	line	1091
 	colm	11
 	synt	any
 	mark	L1
@@ -16202,20 +16970,20 @@ proc argList_String
 	pnull
 	pnull
 	var	0
-	line	1057
+	line	1092
 	colm	17
 	synt	any
 	vfield	__m
-	line	1057
+	line	1092
 	colm	21
 	synt	any
 	vfield	idTaque
-	line	1057
+	line	1092
 	colm	29
 	synt	any
 	field	String
 	var	0
-	line	1057
+	line	1092
 	colm	36
 	synt	any
 	invoke	1
@@ -16223,17 +16991,17 @@ proc argList_String
 	pnull
 	pnull
 	var	0
-	line	1057
+	line	1092
 	colm	52
 	synt	any
 	vfield	varg
-	line	1057
+	line	1092
 	colm	47
 	synt	any
 	nonnull
 	pop
 	str	0
-	line	1057
+	line	1092
 	colm	63
 	synt	any
 	esusp
@@ -16241,11 +17009,11 @@ proc argList_String
 lab L3
 	str	1
 lab L4
-	line	1057
+	line	1092
 	colm	43
 	synt	any
 	cat
-	line	1057
+	line	1092
 	colm	5
 	synt	any
 	pret
@@ -16255,7 +17023,7 @@ lab L2
 	unmark
 lab L1
 	pnull
-	line	1058
+	line	1093
 	colm	1
 	synt	any
 	pfail
@@ -16265,7 +17033,7 @@ proc argList_Write
 	local	1,001000,f
 	local	2,000000,writes
 	declend
-	line	1059
+	line	1094
 	colm	11
 	synt	any
 	mark	L1
@@ -16273,22 +17041,22 @@ proc argList_Write
 	var	1
 	pnull
 	var	0
-	line	1060
+	line	1095
 	colm	19
 	synt	any
 	field	String
-	line	1060
+	line	1095
 	colm	26
 	synt	any
 	invoke	0
-	line	1060
+	line	1095
 	colm	12
 	synt	any
 	invoke	2
 	unmark
 lab L1
 	pnull
-	line	1061
+	line	1096
 	colm	1
 	synt	any
 	pfail
@@ -16297,19 +17065,19 @@ proc argList_initially
 	local	0,001000,self
 	con	0,010000,1,054
 	declend
-	line	1062
+	line	1097
 	colm	11
 	synt	any
 	mark	L1
 	pnull
 	pnull
 	var	0
-	line	1063
+	line	1098
 	colm	7
 	synt	any
 	vfield	punc
 	str	0
-	line	1063
+	line	1098
 	colm	13
 	synt	any
 	asgn
@@ -16320,20 +17088,20 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	1064
+	line	1099
 	colm	8
 	synt	any
 	vfield	__m
-	line	1064
+	line	1099
 	colm	12
 	synt	any
 	vfield	idTaque
-	line	1064
+	line	1099
 	colm	20
 	synt	any
 	field	initially
 	var	0
-	line	1064
+	line	1099
 	colm	31
 	synt	any
 	invoke	1
@@ -16342,7 +17110,7 @@ lab L2
 	mark	L3
 	mark	L4
 	pnull
-	line	1065
+	line	1100
 	colm	7
 	synt	any
 	pret
@@ -16352,7 +17120,7 @@ lab L4
 	unmark
 lab L3
 	pnull
-	line	1066
+	line	1101
 	colm	1
 	synt	any
 	pfail
@@ -16678,11 +17446,11 @@ proc classFields_String
 	con	5,010000,1,054
 	declend
 	filen	idol.icn
-	line	1071
+	line	1106
 	colm	11
 	synt	any
 	mark	L1
-	line	1072
+	line	1107
 	colm	5
 	synt	if
 	mark0
@@ -16694,64 +17462,64 @@ proc classFields_String
 	pnull
 	pnull
 	var	0
-	line	1072
+	line	1107
 	colm	21
 	synt	any
 	vfield	__m
-	line	1072
+	line	1107
 	colm	25
 	synt	any
 	vfield	argList
-	line	1072
+	line	1107
 	colm	33
 	synt	any
 	field	String
 	var	0
-	line	1072
+	line	1107
 	colm	40
 	synt	any
 	invoke	1
-	line	1072
+	line	1107
 	colm	13
 	synt	any
 	asgn
-	line	1072
+	line	1107
 	colm	8
 	synt	any
 	size
 	int	0
-	line	1072
+	line	1107
 	colm	48
 	synt	any
 	numeq
 	unmark
 	mark	L2
 	str	1
-	line	1072
+	line	1107
 	colm	56
 	synt	any
 	pret
 lab L2
 	synt	any
 	pfail
-	line	1072
+	line	1107
 	colm	5
 	synt	endif
 	unmark
 lab L1
 	mark	L3
-	line	1073
+	line	1108
 	colm	5
 	synt	if
 	mark0
 	mark	L4
 	pnull
 	var	1
-	line	1073
+	line	1108
 	colm	8
 	synt	any
 	null
-	line	1073
+	line	1108
 	colm	11
 	synt	any
 	esusp
@@ -16760,7 +17528,7 @@ lab L4
 	pnull
 	var	1
 	str	2
-	line	1073
+	line	1108
 	colm	16
 	synt	any
 	lexne
@@ -16768,31 +17536,31 @@ lab L5
 	unmark
 	mark	L6
 	var	2
-	line	1073
+	line	1108
 	colm	34
 	synt	any
 	pret
 lab L6
 	synt	any
 	pfail
-	line	1073
+	line	1108
 	colm	5
 	synt	endif
 	unmark
 lab L3
 	mark	L7
-	line	1074
+	line	1109
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	1074
+	line	1109
 	colm	13
 	synt	any
 	vfield	__m
-	line	1074
+	line	1109
 	colm	17
 	synt	any
 	field	ispublic
@@ -16800,16 +17568,16 @@ lab L3
 	pnull
 	pnull
 	var	0
-	line	1074
+	line	1109
 	colm	36
 	synt	any
 	vfield	l
 	int	3
-	line	1074
+	line	1109
 	colm	38
 	synt	any
 	subsc
-	line	1074
+	line	1109
 	colm	26
 	synt	any
 	invoke	2
@@ -16819,21 +17587,21 @@ lab L3
 	pnull
 	str	4
 	var	2
-	line	1074
+	line	1109
 	colm	61
 	synt	any
 	cat
-	line	1074
+	line	1109
 	colm	50
 	synt	any
 	asgn
-	line	1074
+	line	1109
 	colm	5
 	synt	endif
 	unmark
 lab L7
 	mark	L8
-	line	1075
+	line	1110
 	colm	5
 	synt	every
 	mark0
@@ -16842,20 +17610,20 @@ lab L7
 	pnull
 	pnull
 	var	0
-	line	1075
+	line	1110
 	colm	23
 	synt	any
 	vfield	__m
-	line	1075
+	line	1110
 	colm	27
 	synt	any
 	field	foreachpublic
 	var	0
-	line	1075
+	line	1110
 	colm	41
 	synt	any
 	invoke	1
-	line	1075
+	line	1110
 	colm	16
 	synt	any
 	asgn
@@ -16868,22 +17636,22 @@ lab L7
 	pnull
 	str	5
 	var	3
-	line	1075
+	line	1110
 	colm	62
 	synt	any
 	cat
 	var	2
-	line	1075
+	line	1110
 	colm	58
 	synt	any
 	invoke	2
-	line	1075
+	line	1110
 	colm	53
 	synt	any
 	subsc
 	dup
 	str	4
-	line	1075
+	line	1110
 	colm	74
 	synt	any
 	cat
@@ -16892,7 +17660,7 @@ lab L7
 lab L9
 	efail
 lab L10
-	line	1075
+	line	1110
 	colm	5
 	synt	endevery
 	unmark
@@ -16900,7 +17668,7 @@ lab L8
 	mark	L11
 	mark	L12
 	var	2
-	line	1076
+	line	1111
 	colm	5
 	synt	any
 	pret
@@ -16910,7 +17678,7 @@ lab L12
 	unmark
 lab L11
 	pnull
-	line	1077
+	line	1112
 	colm	1
 	synt	any
 	pfail
@@ -16918,46 +17686,46 @@ lab L11
 proc classFields_foreachpublic
 	local	0,001000,self
 	declend
-	line	1078
+	line	1113
 	colm	11
 	synt	any
 	mark	L1
-	line	1079
+	line	1114
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	1079
+	line	1114
 	colm	13
 	synt	any
 	vfield	publics
-	line	1079
+	line	1114
 	colm	8
 	synt	any
 	nonnull
 	unmark
-	line	1079
+	line	1114
 	colm	27
 	synt	every
 	mark0
-	line	1079
+	line	1114
 	colm	33
 	synt	suspend
 	mark0
 	pnull
 	pnull
 	var	0
-	line	1079
+	line	1114
 	colm	46
 	synt	any
 	vfield	publics
-	line	1079
+	line	1114
 	colm	41
 	synt	any
 	bang
-	line	1079
+	line	1114
 	colm	33
 	synt	any
 	psusp
@@ -16965,23 +17733,23 @@ proc classFields_foreachpublic
 lab L4
 	efail
 lab L5
-	line	1079
+	line	1114
 	colm	33
 	synt	endsuspend
 	pop
 lab L2
 	efail
 lab L3
-	line	1079
+	line	1114
 	colm	27
 	synt	endevery
-	line	1079
+	line	1114
 	colm	5
 	synt	endif
 	unmark
 lab L1
 	pnull
-	line	1080
+	line	1115
 	colm	1
 	synt	any
 	pfail
@@ -16990,31 +17758,31 @@ proc classFields_ispublic
 	local	0,001000,self
 	local	1,001000,s
 	declend
-	line	1081
+	line	1116
 	colm	11
 	synt	any
 	mark	L1
-	line	1082
+	line	1117
 	colm	5
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	0
-	line	1082
+	line	1117
 	colm	13
 	synt	any
 	vfield	publics
-	line	1082
+	line	1117
 	colm	8
 	synt	any
 	nonnull
 	unmark
-	line	1082
+	line	1117
 	colm	27
 	synt	every
 	mark0
-	line	1082
+	line	1117
 	colm	33
 	synt	suspend
 	mark0
@@ -17022,20 +17790,20 @@ proc classFields_ispublic
 	pnull
 	pnull
 	var	0
-	line	1082
+	line	1117
 	colm	46
 	synt	any
 	vfield	publics
-	line	1082
+	line	1117
 	colm	41
 	synt	any
 	bang
 	var	1
-	line	1082
+	line	1117
 	colm	55
 	synt	any
 	lexeq
-	line	1082
+	line	1117
 	colm	33
 	synt	any
 	psusp
@@ -17043,23 +17811,23 @@ proc classFields_ispublic
 lab L4
 	efail
 lab L5
-	line	1082
+	line	1117
 	colm	33
 	synt	endsuspend
 	pop
 lab L2
 	efail
 lab L3
-	line	1082
+	line	1117
 	colm	27
 	synt	endevery
-	line	1082
+	line	1117
 	colm	5
 	synt	endif
 	unmark
 lab L1
 	pnull
-	line	1083
+	line	1118
 	colm	1
 	synt	any
 	pfail
@@ -17074,22 +17842,22 @@ proc classFields_insert
 	con	0,010000,6,160,165,142,154,151,143
 	con	1,002000,1,0
 	declend
-	line	1084
+	line	1119
 	colm	11
 	synt	any
 	mark	L1
 	var	1
-	line	1085
+	line	1120
 	colm	7
 	synt	any
 	bscan
-	line	1086
+	line	1121
 	colm	7
 	synt	if
 	mark0
 	pnull
 	str	0
-	line	1086
+	line	1121
 	colm	10
 	synt	any
 	tabmat
@@ -17097,11 +17865,11 @@ proc classFields_insert
 	var	2
 	var	3
 	var	4
-	line	1086
+	line	1121
 	colm	30
 	synt	any
 	invoke	1
-	line	1086
+	line	1121
 	colm	25
 	synt	any
 	invoke	1
@@ -17111,11 +17879,11 @@ proc classFields_insert
 	var	1
 	var	2
 	int	1
-	line	1087
+	line	1122
 	colm	17
 	synt	any
 	invoke	1
-	line	1087
+	line	1122
 	colm	11
 	synt	any
 	asgn
@@ -17126,20 +17894,20 @@ lab L2
 	pnull
 	pnull
 	var	0
-	line	1088
+	line	1123
 	colm	14
 	synt	any
 	vfield	publics
-	line	1088
+	line	1123
 	colm	9
 	synt	any
 	null
 	pnull
-	line	1088
+	line	1123
 	colm	26
 	synt	any
 	llist	0
-	line	1088
+	line	1123
 	colm	23
 	synt	any
 	asgn
@@ -17148,19 +17916,19 @@ lab L3
 	var	5
 	pnull
 	var	0
-	line	1089
+	line	1124
 	colm	17
 	synt	any
 	vfield	publics
 	var	1
-	line	1089
+	line	1124
 	colm	12
 	synt	any
 	invoke	2
-	line	1086
+	line	1121
 	colm	7
 	synt	endif
-	line	1085
+	line	1120
 	colm	7
 	synt	any
 	escan
@@ -17172,25 +17940,25 @@ lab L1
 	pnull
 	pnull
 	var	0
-	line	1092
+	line	1127
 	colm	17
 	synt	any
 	vfield	__m
-	line	1092
+	line	1127
 	colm	21
 	synt	any
 	vfield	argList
-	line	1092
+	line	1127
 	colm	29
 	synt	any
 	field	insert
 	var	0
 	var	1
-	line	1092
+	line	1127
 	colm	36
 	synt	any
 	invoke	2
-	line	1092
+	line	1127
 	colm	5
 	synt	any
 	pret
@@ -17200,7 +17968,7 @@ lab L5
 	unmark
 lab L4
 	pnull
-	line	1093
+	line	1128
 	colm	1
 	synt	any
 	pfail
@@ -17583,14 +18351,14 @@ proc fetchspec
 	con	8,010000,1,042
 	declend
 	filen	idol.icn
-	line	1099
+	line	1134
 	colm	11
 	synt	any
 	mark	L1
 	pnull
 	var	2
 	str	0
-	line	1101
+	line	1136
 	colm	18
 	synt	any
 	asgn
@@ -17598,13 +18366,13 @@ proc fetchspec
 lab L1
 	mark	L2
 	var	0
-	line	1102
+	line	1137
 	colm	9
 	synt	any
 	bscan
 	mark	L3
 lab L4
-	line	1103
+	line	1138
 	colm	7
 	synt	while
 	mark0
@@ -17614,15 +18382,15 @@ lab L4
 	var	3
 	var	4
 	cset	1
-	line	1103
+	line	1138
 	colm	34
 	synt	any
 	invoke	1
-	line	1103
+	line	1138
 	colm	29
 	synt	any
 	invoke	1
-	line	1103
+	line	1138
 	colm	21
 	synt	any
 	cat
@@ -17634,11 +18402,11 @@ lab L4
 	dup
 	var	5
 	int	2
-	line	1104
+	line	1139
 	colm	27
 	synt	any
 	invoke	1
-	line	1104
+	line	1139
 	colm	18
 	synt	any
 	cat
@@ -17647,7 +18415,7 @@ lab L5
 	unmark
 	goto	L4
 lab L6
-	line	1103
+	line	1138
 	colm	7
 	synt	endwhile
 	unmark
@@ -17657,17 +18425,17 @@ lab L3
 	var	0
 	var	3
 	int	3
-	line	1106
+	line	1141
 	colm	18
 	synt	any
 	invoke	1
-	line	1106
+	line	1141
 	colm	12
 	synt	any
 	asgn
 	unmark
 lab L7
-	line	1108
+	line	1143
 	colm	7
 	synt	if
 	mark0
@@ -17676,17 +18444,17 @@ lab L7
 	var	2
 	pnull
 	int	2
-	line	1108
+	line	1143
 	colm	18
 	synt	any
 	neg
-	line	1108
+	line	1143
 	colm	17
 	synt	any
 	subsc
 	mark	L8
 	str	4
-	line	1108
+	line	1143
 	colm	30
 	synt	any
 	esusp
@@ -17694,7 +18462,7 @@ lab L7
 lab L8
 	str	5
 lab L9
-	line	1108
+	line	1143
 	colm	22
 	synt	any
 	lexeq
@@ -17706,44 +18474,44 @@ lab L9
 	int	6
 	pnull
 	int	2
-	line	1108
+	line	1143
 	colm	63
 	synt	any
 	neg
-	line	1108
+	line	1143
 	colm	61
 	synt	any
 	synt	any
 	sect
-	line	1108
+	line	1143
 	colm	49
 	synt	any
 	asgn
-	line	1108
+	line	1143
 	colm	7
 	synt	endif
-	line	1102
+	line	1137
 	colm	9
 	synt	any
 	escan
 	unmark
 lab L2
 	mark	L10
-	line	1111
+	line	1146
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	2
 	str	0
-	line	1111
+	line	1146
 	colm	15
 	synt	any
 	lexeq
 	pop
 	pnull
 	var	6
-	line	1111
+	line	1146
 	colm	24
 	synt	any
 	nonnull
@@ -17754,22 +18522,22 @@ lab L2
 	pnull
 	var	6
 	var	9
-	line	1112
+	line	1147
 	colm	34
 	synt	any
 	cat
 	str	7
-	line	1112
+	line	1147
 	colm	26
 	synt	any
 	invoke	2
-	line	1112
+	line	1147
 	colm	10
 	synt	any
 	asgn
 	unmark
 	mark	L11
-	line	1113
+	line	1148
 	colm	7
 	synt	if
 	mark0
@@ -17778,11 +18546,11 @@ lab L2
 	var	11
 	var	7
 	var	0
-	line	1113
+	line	1148
 	colm	20
 	synt	any
 	invoke	2
-	line	1113
+	line	1148
 	colm	12
 	synt	any
 	asgn
@@ -17790,7 +18558,7 @@ lab L2
 	mark	L12
 	var	12
 	var	7
-	line	1114
+	line	1149
 	colm	15
 	synt	any
 	invoke	1
@@ -17803,45 +18571,45 @@ lab L12
 	int	2
 	pnull
 	int	2
-	line	1115
+	line	1150
 	colm	36
 	synt	any
 	neg
-	line	1115
+	line	1150
 	colm	34
 	synt	any
 	synt	any
 	sect
 	var	10
-	line	1115
+	line	1150
 	colm	25
 	synt	any
 	invoke	2
-	line	1115
+	line	1150
 	colm	10
 	synt	any
 	pret
 lab L13
 	synt	any
 	pfail
-	line	1113
+	line	1148
 	colm	7
 	synt	endif
 	unmark
 lab L11
 	var	12
 	var	7
-	line	1117
+	line	1152
 	colm	12
 	synt	any
 	invoke	1
-	line	1111
+	line	1146
 	colm	4
 	synt	endif
 	unmark
 lab L10
 	mark	L14
-	line	1119
+	line	1154
 	colm	4
 	synt	if
 	mark0
@@ -17852,27 +18620,27 @@ lab L10
 	pnull
 	var	2
 	str	5
-	line	1119
+	line	1154
 	colm	34
 	synt	any
 	cat
 	var	9
-	line	1119
+	line	1154
 	colm	41
 	synt	any
 	cat
 	str	7
-	line	1119
+	line	1154
 	colm	25
 	synt	any
 	invoke	2
-	line	1119
+	line	1154
 	colm	9
 	synt	any
 	asgn
 	unmark
 	mark	L15
-	line	1120
+	line	1155
 	colm	7
 	synt	if
 	mark0
@@ -17881,11 +18649,11 @@ lab L10
 	var	11
 	var	7
 	var	0
-	line	1120
+	line	1155
 	colm	20
 	synt	any
 	invoke	2
-	line	1120
+	line	1155
 	colm	12
 	synt	any
 	asgn
@@ -17893,7 +18661,7 @@ lab L10
 	mark	L16
 	var	12
 	var	7
-	line	1121
+	line	1156
 	colm	15
 	synt	any
 	invoke	1
@@ -17903,51 +18671,51 @@ lab L16
 	var	13
 	var	2
 	var	10
-	line	1132
+	line	1167
 	colm	25
 	synt	any
 	invoke	2
-	line	1132
+	line	1167
 	colm	10
 	synt	any
 	pret
 lab L17
 	synt	any
 	pfail
-	line	1120
+	line	1155
 	colm	7
 	synt	endif
 	unmark
 lab L15
 	var	12
 	var	7
-	line	1134
+	line	1169
 	colm	12
 	synt	any
 	invoke	1
-	line	1119
+	line	1154
 	colm	4
 	synt	endif
 	unmark
 lab L14
 	mark	L18
-	line	1137
+	line	1172
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	2
 	str	0
-	line	1137
+	line	1172
 	colm	15
 	synt	any
 	lexne
 	unmark
-	line	1137
+	line	1172
 	colm	28
 	synt	any
 	pfail
-	line	1137
+	line	1172
 	colm	4
 	synt	endif
 	unmark
@@ -17956,34 +18724,34 @@ lab L18
 	pnull
 	pnull
 	var	1
-	line	1139
+	line	1174
 	colm	4
 	synt	any
 	null
 	var	14
-	line	1139
+	line	1174
 	colm	24
 	synt	any
 	invoke	0
-	line	1139
+	line	1174
 	colm	11
 	synt	any
 	asgn
 	unmark
 lab L19
 	mark	L20
-	line	1140
+	line	1175
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	1
-	line	1140
+	line	1175
 	colm	7
 	synt	any
 	nonnull
 	unmark
-	line	1141
+	line	1176
 	colm	7
 	synt	every
 	mark0
@@ -17991,18 +18759,18 @@ lab L19
 	var	15
 	pnull
 	var	1
-	line	1141
+	line	1176
 	colm	20
 	synt	any
 	bang
-	line	1141
+	line	1176
 	colm	17
 	synt	any
 	asgn
 	pop
 	mark0
 	mark	L23
-	line	1142
+	line	1177
 	colm	10
 	synt	if
 	mark0
@@ -18011,7 +18779,7 @@ lab L19
 	pnull
 	var	15
 	int	2
-	line	1142
+	line	1177
 	colm	16
 	synt	any
 	subsc
@@ -18019,20 +18787,20 @@ lab L19
 	var	15
 	pnull
 	int	2
-	line	1142
+	line	1177
 	colm	25
 	synt	any
 	neg
-	line	1142
+	line	1177
 	colm	24
 	synt	any
 	subsc
-	line	1142
+	line	1177
 	colm	19
 	synt	any
 	lexeq
 	str	8
-	line	1142
+	line	1177
 	colm	28
 	synt	any
 	lexeq
@@ -18044,25 +18812,25 @@ lab L19
 	int	6
 	pnull
 	int	2
-	line	1142
+	line	1177
 	colm	54
 	synt	any
 	neg
-	line	1142
+	line	1177
 	colm	52
 	synt	any
 	synt	any
 	sect
-	line	1142
+	line	1177
 	colm	44
 	synt	any
 	asgn
-	line	1142
+	line	1177
 	colm	10
 	synt	endif
 	unmark
 lab L23
-	line	1143
+	line	1178
 	colm	10
 	synt	if
 	mark0
@@ -18073,27 +18841,27 @@ lab L23
 	pnull
 	var	15
 	str	5
-	line	1143
+	line	1178
 	colm	36
 	synt	any
 	cat
 	var	9
-	line	1143
+	line	1178
 	colm	43
 	synt	any
 	cat
 	str	7
-	line	1143
+	line	1178
 	colm	31
 	synt	any
 	invoke	2
-	line	1143
+	line	1178
 	colm	15
 	synt	any
 	asgn
 	unmark
 	mark	L24
-	line	1144
+	line	1179
 	colm	13
 	synt	if
 	mark0
@@ -18102,11 +18870,11 @@ lab L23
 	var	11
 	var	7
 	var	0
-	line	1144
+	line	1179
 	colm	26
 	synt	any
 	invoke	2
-	line	1144
+	line	1179
 	colm	18
 	synt	any
 	asgn
@@ -18114,7 +18882,7 @@ lab L23
 	mark	L25
 	var	12
 	var	7
-	line	1145
+	line	1180
 	colm	21
 	synt	any
 	invoke	1
@@ -18124,45 +18892,45 @@ lab L25
 	var	13
 	var	15
 	var	10
-	line	1145
+	line	1180
 	colm	41
 	synt	any
 	invoke	2
-	line	1145
+	line	1180
 	colm	26
 	synt	any
 	pret
 lab L26
 	synt	any
 	pfail
-	line	1144
+	line	1179
 	colm	13
 	synt	endif
 	unmark
 lab L24
 	var	12
 	var	7
-	line	1146
+	line	1181
 	colm	18
 	synt	any
 	invoke	1
-	line	1143
+	line	1178
 	colm	10
 	synt	endif
 	unmark
 lab L21
 	efail
 lab L22
-	line	1141
+	line	1176
 	colm	7
 	synt	endevery
-	line	1140
+	line	1175
 	colm	4
 	synt	endif
 	unmark
 lab L20
 	pnull
-	line	1150
+	line	1185
 	colm	1
 	synt	any
 	pfail
@@ -18219,11 +18987,11 @@ proc readspec
 	con	15,010000,31,162,145,141,144,151,156,160,165,164,072,040,155,145,164,150,157,144,040,157,165,164,163,151,144,145,040,143,154,141,163,163
 	con	16,010000,25,145,170,160,145,143,164,145,144,040,144,145,143,154,141,162,141,164,151,157,156,040,157,156,072,040
 	declend
-	line	1155
+	line	1190
 	colm	12
 	synt	any
 	mark	L1
-	line	1157
+	line	1192
 	colm	4
 	synt	if
 	mark0
@@ -18232,11 +19000,11 @@ proc readspec
 	var	2
 	var	3
 	var	0
-	line	1157
+	line	1192
 	colm	28
 	synt	any
 	invoke	1
-	line	1157
+	line	1192
 	colm	16
 	synt	any
 	asgn
@@ -18248,11 +19016,11 @@ lab L2
 	var	4
 	str	0
 	var	0
-	line	1158
+	line	1193
 	colm	11
 	synt	any
 	invoke	2
-	line	1157
+	line	1192
 	colm	4
 	synt	endif
 	unmark
@@ -18262,11 +19030,11 @@ lab L1
 	var	1
 	pnull
 	var	2
-	line	1160
+	line	1195
 	colm	12
 	synt	any
 	vfield	entry
-	line	1160
+	line	1195
 	colm	6
 	synt	any
 	asgn
@@ -18276,7 +19044,7 @@ lab L3
 	pnull
 	var	5
 	var	0
-	line	1161
+	line	1196
 	colm	15
 	synt	any
 	asgn
@@ -18286,20 +19054,20 @@ lab L4
 	pnull
 	var	6
 	int	1
-	line	1162
+	line	1197
 	colm	10
 	synt	any
 	asgn
 	unmark
 lab L5
 	mark	L6
-	line	1163
+	line	1198
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	1
-	line	1163
+	line	1198
 	colm	7
 	synt	any
 	null
@@ -18308,18 +19076,18 @@ lab L5
 	str	2
 	var	0
 	str	3
-	line	1163
+	line	1198
 	colm	20
 	synt	any
 	invoke	3
-	line	1163
+	line	1198
 	colm	4
 	synt	endif
 	unmark
 lab L6
 	mark	L7
 	var	1
-	line	1164
+	line	1199
 	colm	6
 	synt	any
 	bscan
@@ -18327,18 +19095,18 @@ lab L6
 	pnull
 	var	8
 	pnull
-	line	1165
+	line	1200
 	colm	9
 	synt	any
 	llist	0
-	line	1165
+	line	1200
 	colm	6
 	synt	any
 	asgn
 	unmark
 lab L8
 lab L9
-	line	1166
+	line	1201
 	colm	4
 	synt	while
 	mark0
@@ -18348,11 +19116,11 @@ lab L9
 	mark	L12
 	var	11
 	str	4
-	line	1166
+	line	1201
 	colm	26
 	synt	any
 	invoke	1
-	line	1166
+	line	1201
 	colm	33
 	synt	any
 	esusp
@@ -18360,11 +19128,11 @@ lab L9
 lab L12
 	int	1
 lab L13
-	line	1166
+	line	1201
 	colm	21
 	synt	any
 	invoke	1
-	line	1166
+	line	1201
 	colm	15
 	synt	any
 	asgn
@@ -18374,7 +19142,7 @@ lab L13
 	var	12
 	var	8
 	var	9
-	line	1167
+	line	1202
 	colm	10
 	synt	any
 	invoke	2
@@ -18383,19 +19151,19 @@ lab L14
 	mark	L15
 	var	13
 	int	5
-	line	1168
+	line	1203
 	colm	11
 	synt	any
 	invoke	1
 	unmark
 lab L15
-	line	1169
+	line	1204
 	colm	7
 	synt	if
 	mark0
 	var	14
 	int	1
-	line	1169
+	line	1204
 	colm	13
 	synt	any
 	invoke	1
@@ -18403,17 +19171,17 @@ lab L15
 	unmark
 	pnull
 	goto	L11
-	line	1169
+	line	1204
 	colm	7
 	synt	endif
 lab L10
 	unmark
 	goto	L9
 lab L11
-	line	1166
+	line	1201
 	colm	4
 	synt	endwhile
-	line	1164
+	line	1199
 	colm	6
 	synt	any
 	escan
@@ -18424,11 +19192,11 @@ lab L7
 	var	15
 	var	16
 	var	8
-	line	1172
+	line	1207
 	colm	19
 	synt	any
 	invoke	1
-	line	1172
+	line	1207
 	colm	13
 	synt	any
 	asgn
@@ -18436,7 +19204,7 @@ lab L7
 lab L16
 	mark	L17
 lab L18
-	line	1173
+	line	1208
 	colm	4
 	synt	while
 	mark0
@@ -18444,11 +19212,11 @@ lab L18
 	var	9
 	var	16
 	var	8
-	line	1173
+	line	1208
 	colm	21
 	synt	any
 	invoke	1
-	line	1173
+	line	1208
 	colm	15
 	synt	any
 	asgn
@@ -18456,7 +19224,7 @@ lab L18
 	mark	L18
 	mark	L21
 	var	9
-	line	1174
+	line	1209
 	colm	12
 	synt	any
 	bscan
@@ -18464,23 +19232,23 @@ lab L18
 	var	10
 	var	17
 	var	18
-	line	1175
+	line	1210
 	colm	18
 	synt	any
 	invoke	1
-	line	1175
+	line	1210
 	colm	13
 	synt	any
 	invoke	1
 	unmark
 lab L22
-	line	1176
+	line	1211
 	colm	10
 	synt	ifelse
 	mark	L23
 	pnull
 	str	6
-	line	1176
+	line	1211
 	colm	13
 	synt	any
 	tabmat
@@ -18489,11 +19257,11 @@ lab L22
 	pnull
 	var	19
 	var	20
-	line	1177
+	line	1212
 	colm	26
 	synt	any
 	invoke	0
-	line	1177
+	line	1212
 	colm	18
 	synt	any
 	asgn
@@ -18503,17 +19271,17 @@ lab L25
 	pnull
 	pnull
 	var	19
-	line	1178
+	line	1213
 	colm	17
 	synt	any
 	vfield	dir
 	pnull
 	var	2
-	line	1178
+	line	1213
 	colm	28
 	synt	any
 	vfield	dir
-	line	1178
+	line	1213
 	colm	22
 	synt	any
 	asgn
@@ -18523,12 +19291,12 @@ lab L26
 	pnull
 	pnull
 	var	19
-	line	1179
+	line	1214
 	colm	17
 	synt	any
 	vfield	linkfile
 	var	15
-	line	1179
+	line	1214
 	colm	27
 	synt	any
 	asgn
@@ -18538,18 +19306,18 @@ lab L27
 	pnull
 	pnull
 	var	19
-	line	1180
+	line	1215
 	colm	18
 	synt	any
 	vfield	__m
-	line	1180
+	line	1215
 	colm	22
 	synt	any
 	field	Read
 	var	19
 	var	9
 	var	8
-	line	1180
+	line	1215
 	colm	27
 	synt	any
 	invoke	3
@@ -18558,11 +19326,11 @@ lab L28
 	pnull
 	pnull
 	var	21
-	line	1182
+	line	1217
 	colm	21
 	synt	any
 	vfield	__m
-	line	1182
+	line	1217
 	colm	25
 	synt	any
 	field	insert_t
@@ -18571,45 +19339,45 @@ lab L28
 	pnull
 	pnull
 	var	19
-	line	1182
+	line	1217
 	colm	53
 	synt	any
 	vfield	__m
-	line	1182
+	line	1217
 	colm	57
 	synt	any
 	field	name
 	var	19
-	line	1182
+	line	1217
 	colm	62
 	synt	any
 	invoke	1
-	line	1182
+	line	1217
 	colm	34
 	synt	any
 	invoke	3
 	goto	L24
 lab L23
-	line	1184
+	line	1219
 	colm	15
 	synt	ifelse
 	mark	L29
 	pnull
 	str	7
-	line	1184
+	line	1219
 	colm	18
 	synt	any
 	tabmat
 	unmark
 	mark	L31
-	line	1185
+	line	1220
 	colm	13
 	synt	if
 	mark0
 	pnull
 	var	22
 	int	1
-	line	1185
+	line	1220
 	colm	21
 	synt	any
 	numeq
@@ -18617,11 +19385,11 @@ lab L23
 	pnull
 	var	22
 	int	5
-	line	1185
+	line	1220
 	colm	35
 	synt	any
 	asgn
-	line	1185
+	line	1220
 	colm	13
 	synt	endif
 	unmark
@@ -18631,11 +19399,11 @@ lab L31
 	var	19
 	var	23
 	str	8
-	line	1186
+	line	1221
 	colm	27
 	synt	any
 	invoke	1
-	line	1186
+	line	1221
 	colm	18
 	synt	any
 	asgn
@@ -18645,17 +19413,17 @@ lab L32
 	pnull
 	pnull
 	var	19
-	line	1187
+	line	1222
 	colm	18
 	synt	any
 	vfield	__m
-	line	1187
+	line	1222
 	colm	22
 	synt	any
 	field	Read
 	var	19
 	var	9
-	line	1187
+	line	1222
 	colm	27
 	synt	any
 	invoke	2
@@ -18664,43 +19432,43 @@ lab L33
 	pnull
 	pnull
 	var	19
-	line	1188
+	line	1223
 	colm	18
 	synt	any
 	vfield	__m
-	line	1188
+	line	1223
 	colm	22
 	synt	any
 	field	Write
 	var	19
 	var	24
 	str	8
-	line	1188
+	line	1223
 	colm	28
 	synt	any
 	invoke	3
 	goto	L30
 lab L29
-	line	1190
+	line	1225
 	colm	15
 	synt	ifelse
 	mark	L34
 	pnull
 	str	9
-	line	1190
+	line	1225
 	colm	18
 	synt	any
 	tabmat
 	unmark
 	mark	L36
-	line	1191
+	line	1226
 	colm	13
 	synt	if
 	mark0
 	pnull
 	var	22
 	int	1
-	line	1191
+	line	1226
 	colm	21
 	synt	any
 	numeq
@@ -18708,11 +19476,11 @@ lab L29
 	pnull
 	var	22
 	int	5
-	line	1191
+	line	1226
 	colm	35
 	synt	any
 	asgn
-	line	1191
+	line	1226
 	colm	13
 	synt	endif
 	unmark
@@ -18722,11 +19490,11 @@ lab L36
 	var	19
 	var	25
 	var	9
-	line	1192
+	line	1227
 	colm	32
 	synt	any
 	invoke	1
-	line	1192
+	line	1227
 	colm	18
 	synt	any
 	asgn
@@ -18735,31 +19503,31 @@ lab L37
 	pnull
 	pnull
 	var	19
-	line	1193
+	line	1228
 	colm	18
 	synt	any
 	vfield	__m
-	line	1193
+	line	1228
 	colm	22
 	synt	any
 	field	Write
 	var	19
 	var	24
 	str	8
-	line	1193
+	line	1228
 	colm	28
 	synt	any
 	invoke	3
 	goto	L35
 lab L34
-	line	1195
+	line	1230
 	colm	15
 	synt	ifelse
 	mark	L38
 	pnull
 	mark	L40
 	str	10
-	line	1195
+	line	1230
 	colm	28
 	synt	any
 	esusp
@@ -18767,20 +19535,20 @@ lab L34
 lab L40
 	str	11
 lab L41
-	line	1195
+	line	1230
 	colm	18
 	synt	any
 	tabmat
 	unmark
 	mark	L42
-	line	1196
+	line	1231
 	colm	13
 	synt	if
 	mark0
 	pnull
 	var	22
 	int	1
-	line	1196
+	line	1231
 	colm	21
 	synt	any
 	numeq
@@ -18788,11 +19556,11 @@ lab L41
 	pnull
 	var	22
 	int	5
-	line	1196
+	line	1231
 	colm	35
 	synt	any
 	asgn
-	line	1196
+	line	1231
 	colm	13
 	synt	endif
 	unmark
@@ -18801,24 +19569,24 @@ lab L42
 	var	10
 	var	17
 	var	18
-	line	1197
+	line	1232
 	colm	21
 	synt	any
 	invoke	1
-	line	1197
+	line	1232
 	colm	16
 	synt	any
 	invoke	1
 	unmark
 lab L43
 	mark	L44
-	line	1198
+	line	1233
 	colm	13
 	synt	if
 	mark0
 	var	14
 	int	1
-	line	1198
+	line	1233
 	colm	19
 	synt	any
 	invoke	1
@@ -18828,16 +19596,16 @@ lab L43
 	dup
 	var	26
 	str	12
-	line	1198
+	line	1233
 	colm	44
 	synt	any
 	invoke	1
-	line	1198
+	line	1233
 	colm	33
 	synt	any
 	cat
 	asgn
-	line	1198
+	line	1233
 	colm	13
 	synt	endif
 	unmark
@@ -18847,11 +19615,11 @@ lab L44
 	var	19
 	var	27
 	var	9
-	line	1199
+	line	1234
 	colm	28
 	synt	any
 	invoke	1
-	line	1199
+	line	1234
 	colm	18
 	synt	any
 	asgn
@@ -18860,30 +19628,30 @@ lab L45
 	pnull
 	pnull
 	var	19
-	line	1200
+	line	1235
 	colm	18
 	synt	any
 	vfield	__m
-	line	1200
+	line	1235
 	colm	22
 	synt	any
 	field	Write
 	var	19
 	var	24
 	str	8
-	line	1200
+	line	1235
 	colm	28
 	synt	any
 	invoke	3
 	goto	L39
 lab L38
-	line	1202
+	line	1237
 	colm	15
 	synt	ifelse
 	mark	L46
 	pnull
 	str	13
-	line	1202
+	line	1237
 	colm	18
 	synt	any
 	tabmat
@@ -18891,53 +19659,53 @@ lab L38
 	pnull
 	pnull
 	var	28
-	line	1203
+	line	1238
 	colm	16
 	synt	any
 	vfield	__m
-	line	1203
+	line	1238
 	colm	20
 	synt	any
 	field	append
 	var	28
 	var	29
 	var	9
-	line	1203
+	line	1238
 	colm	39
 	synt	any
 	invoke	1
-	line	1203
+	line	1238
 	colm	27
 	synt	any
 	invoke	2
 	goto	L47
 lab L46
-	line	1205
+	line	1240
 	colm	15
 	synt	ifelse
 	mark	L48
 	pnull
 	str	14
-	line	1205
+	line	1240
 	colm	18
 	synt	any
 	tabmat
 	unmark
 	var	30
 	str	15
-	line	1206
+	line	1241
 	colm	17
 	synt	any
 	invoke	1
 	goto	L49
 lab L48
-	line	1208
+	line	1243
 	colm	15
 	synt	if
 	mark0
 	var	31
 	var	32
-	line	1208
+	line	1243
 	colm	22
 	synt	any
 	invoke	1
@@ -18945,50 +19713,50 @@ lab L48
 	var	30
 	str	16
 	var	9
-	line	1209
+	line	1244
 	colm	17
 	synt	any
 	invoke	2
-	line	1208
+	line	1243
 	colm	15
 	synt	endif
 lab L49
-	line	1205
+	line	1240
 	colm	15
 	synt	endifelse
 lab L47
-	line	1202
+	line	1237
 	colm	15
 	synt	endifelse
 lab L39
-	line	1195
+	line	1230
 	colm	15
 	synt	endifelse
 lab L35
-	line	1190
+	line	1225
 	colm	15
 	synt	endifelse
 lab L30
-	line	1184
+	line	1219
 	colm	15
 	synt	endifelse
 lab L24
-	line	1176
+	line	1211
 	colm	10
 	synt	endifelse
-	line	1174
+	line	1209
 	colm	12
 	synt	any
 	escan
 	unmark
 lab L21
-	line	1212
+	line	1247
 	colm	7
 	synt	if
 	mark0
 	var	14
 	int	1
-	line	1212
+	line	1247
 	colm	13
 	synt	any
 	invoke	1
@@ -18996,20 +19764,20 @@ lab L21
 	unmark
 	pnull
 	goto	L20
-	line	1212
+	line	1247
 	colm	7
 	synt	endif
 lab L19
 	unmark
 	goto	L18
 lab L20
-	line	1173
+	line	1208
 	colm	4
 	synt	endwhile
 	unmark
 lab L17
 	pnull
-	line	1214
+	line	1249
 	colm	1
 	synt	any
 	pfail
@@ -19042,14 +19810,14 @@ proc get_invoker
 	con	10,020000,1,133
 	con	11,010000,1,173
 	declend
-	line	1220
+	line	1255
 	colm	12
 	synt	any
 	mark	L1
 	pnull
 	var	1
 	str	0
-	line	1222
+	line	1257
 	colm	8
 	synt	any
 	asgn
@@ -19057,18 +19825,18 @@ proc get_invoker
 lab L1
 	mark	L2
 lab L3
-	line	1223
+	line	1258
 	colm	5
 	synt	while
 	mark0
 	mark	L6
 	var	2
 	var	3
-	line	1223
+	line	1258
 	colm	14
 	synt	any
 	invoke	1
-	line	1223
+	line	1258
 	colm	22
 	synt	any
 	esusp
@@ -19077,7 +19845,7 @@ lab L6
 	var	4
 	mark	L8
 	str	1
-	line	1223
+	line	1258
 	colm	33
 	synt	any
 	esusp
@@ -19085,7 +19853,7 @@ lab L6
 lab L8
 	mark	L10
 	str	2
-	line	1223
+	line	1258
 	colm	37
 	synt	any
 	esusp
@@ -19094,14 +19862,14 @@ lab L10
 	str	3
 lab L11
 lab L9
-	line	1223
+	line	1258
 	colm	29
 	synt	any
 	invoke	1
 lab L7
 	unmark
 	mark	L3
-	line	1224
+	line	1259
 	colm	9
 	synt	ifelse
 	mark	L12
@@ -19110,21 +19878,21 @@ lab L7
 	var	5
 	var	6
 	var	3
-	line	1224
+	line	1259
 	colm	26
 	synt	any
 	invoke	1
-	line	1224
+	line	1259
 	colm	21
 	synt	any
 	invoke	1
-	line	1224
+	line	1259
 	colm	15
 	synt	any
 	asgn
 	unmark
 	mark	L14
-	line	1225
+	line	1260
 	colm	12
 	synt	if
 	mark0
@@ -19133,17 +19901,17 @@ lab L7
 	pnull
 	str	4
 	var	0
-	line	1225
+	line	1260
 	colm	23
 	synt	any
 	cat
 	str	4
-	line	1225
+	line	1260
 	colm	27
 	synt	any
 	cat
 	var	8
-	line	1225
+	line	1260
 	colm	19
 	synt	any
 	invoke	2
@@ -19153,15 +19921,15 @@ lab L7
 	pnull
 	pnull
 	var	0
-	line	1226
+	line	1261
 	colm	22
 	synt	any
 	size
-	line	1226
+	line	1261
 	colm	20
 	synt	any
 	neg
-	line	1226
+	line	1261
 	colm	19
 	synt	any
 	invoke	1
@@ -19171,7 +19939,7 @@ lab L15
 	unmark
 	pnull
 	goto	L5
-	line	1225
+	line	1260
 	colm	12
 	synt	endif
 	unmark
@@ -19181,14 +19949,14 @@ lab L14
 	var	1
 	dup
 	var	0
-	line	1229
+	line	1264
 	colm	15
 	synt	any
 	cat
 	asgn
 	unmark
 lab L16
-	line	1230
+	line	1265
 	colm	12
 	synt	if
 	mark0
@@ -19197,15 +19965,15 @@ lab L16
 	var	5
 	var	6
 	var	10
-	line	1230
+	line	1265
 	colm	29
 	synt	any
 	invoke	1
-	line	1230
+	line	1265
 	colm	24
 	synt	any
 	invoke	1
-	line	1230
+	line	1265
 	colm	37
 	synt	any
 	esusp
@@ -19219,11 +19987,11 @@ lab L19
 	dup
 	pnull
 	str	5
-	line	1230
+	line	1265
 	colm	53
 	synt	any
 	tabmat
-	line	1230
+	line	1265
 	colm	48
 	synt	any
 	cat
@@ -19236,25 +20004,25 @@ lab L17
 	unmark
 	pnull
 	goto	L5
-	line	1230
+	line	1265
 	colm	12
 	synt	endif
 	goto	L13
 lab L12
-	line	1233
+	line	1268
 	colm	13
 	synt	case
 	mark0
 	pnull
-	line	1233
+	line	1268
 	colm	18
 	synt	any
 	keywd	subject
-	line	1233
+	line	1268
 	colm	27
 	synt	any
 	keywd	pos
-	line	1233
+	line	1268
 	colm	26
 	synt	any
 	subsc
@@ -19262,13 +20030,13 @@ lab L12
 	mark	L21
 	ccase
 	str	1
-	line	1234
+	line	1269
 	colm	20
 	synt	any
 	eqv
 	unmark
 	pop
-	line	1235
+	line	1270
 	colm	21
 	synt	if
 	mark0
@@ -19278,30 +20046,30 @@ lab L12
 	dup
 	var	5
 	pnull
-	line	1235
+	line	1270
 	colm	41
 	synt	any
 	keywd	pos
 	var	11
-	line	1235
+	line	1270
 	colm	50
 	synt	any
 	keywd	cset
 	cset	6
 	cset	7
-	line	1235
+	line	1270
 	colm	49
 	synt	any
 	invoke	3
-	line	1235
+	line	1270
 	colm	45
 	synt	any
 	numlt
-	line	1235
+	line	1270
 	colm	40
 	synt	any
 	invoke	1
-	line	1235
+	line	1270
 	colm	32
 	synt	any
 	cat
@@ -19313,15 +20081,15 @@ lab L22
 	unmark
 	var	12
 	str	8
-	line	1236
+	line	1271
 	colm	52
 	synt	any
 	keywd	subject
-	line	1236
+	line	1271
 	colm	30
 	synt	any
 	invoke	2
-	line	1235
+	line	1270
 	colm	21
 	synt	endif
 	goto	L20
@@ -19329,13 +20097,13 @@ lab L21
 	mark	L23
 	ccase
 	str	2
-	line	1238
+	line	1273
 	colm	20
 	synt	any
 	eqv
 	unmark
 	pop
-	line	1239
+	line	1274
 	colm	21
 	synt	if
 	mark0
@@ -19345,30 +20113,30 @@ lab L21
 	dup
 	var	5
 	pnull
-	line	1239
+	line	1274
 	colm	41
 	synt	any
 	keywd	pos
 	var	11
-	line	1239
+	line	1274
 	colm	50
 	synt	any
 	keywd	cset
 	cset	9
 	cset	10
-	line	1239
+	line	1274
 	colm	49
 	synt	any
 	invoke	3
-	line	1239
+	line	1274
 	colm	45
 	synt	any
 	numlt
-	line	1239
+	line	1274
 	colm	40
 	synt	any
 	invoke	1
-	line	1239
+	line	1274
 	colm	32
 	synt	any
 	cat
@@ -19380,15 +20148,15 @@ lab L24
 	unmark
 	var	12
 	str	8
-	line	1240
+	line	1275
 	colm	52
 	synt	any
 	keywd	subject
-	line	1240
+	line	1275
 	colm	30
 	synt	any
 	invoke	2
-	line	1239
+	line	1274
 	colm	21
 	synt	endif
 	goto	L20
@@ -19396,13 +20164,13 @@ lab L23
 	mark	L25
 	ccase
 	str	3
-	line	1242
+	line	1277
 	colm	20
 	synt	any
 	eqv
 	unmark
 	pop
-	line	1243
+	line	1278
 	colm	21
 	synt	if
 	mark0
@@ -19412,30 +20180,30 @@ lab L23
 	dup
 	var	5
 	pnull
-	line	1243
+	line	1278
 	colm	41
 	synt	any
 	keywd	pos
 	var	11
-	line	1243
+	line	1278
 	colm	50
 	synt	any
 	keywd	cset
 	str	3
 	str	11
-	line	1243
+	line	1278
 	colm	49
 	synt	any
 	invoke	3
-	line	1243
+	line	1278
 	colm	45
 	synt	any
 	numlt
-	line	1243
+	line	1278
 	colm	40
 	synt	any
 	invoke	1
-	line	1243
+	line	1278
 	colm	32
 	synt	any
 	cat
@@ -19447,33 +20215,33 @@ lab L26
 	unmark
 	var	12
 	str	8
-	line	1244
+	line	1279
 	colm	52
 	synt	any
 	keywd	subject
-	line	1244
+	line	1279
 	colm	30
 	synt	any
 	invoke	2
-	line	1243
+	line	1278
 	colm	21
 	synt	endif
 	goto	L20
 lab L25
 	efail
 lab L20
-	line	1233
+	line	1268
 	colm	13
 	synt	endcase
 lab L13
-	line	1224
+	line	1259
 	colm	9
 	synt	endifelse
 lab L4
 	unmark
 	goto	L3
 lab L5
-	line	1223
+	line	1258
 	colm	5
 	synt	endwhile
 	unmark
@@ -19482,11 +20250,11 @@ lab L2
 	mark	L28
 	var	13
 	var	1
-	line	1249
+	line	1284
 	colm	19
 	synt	any
 	invoke	1
-	line	1249
+	line	1284
 	colm	5
 	synt	any
 	pret
@@ -19496,7 +20264,7 @@ lab L28
 	unmark
 lab L27
 	pnull
-	line	1250
+	line	1285
 	colm	1
 	synt	any
 	pfail
@@ -19602,19 +20370,19 @@ proc readln
 	con	55,010000,4,074,150,062,076
 	con	56,010000,4,074,144,154,076
 	declend
-	line	1256
+	line	1291
 	colm	12
 	synt	any
 	mark	L1
 	pnull
 	pnull
 	var	1
-	line	1257
+	line	1292
 	colm	3
 	synt	any
 	null
 	var	2
-	line	1257
+	line	1292
 	colm	13
 	synt	any
 	asgn
@@ -19624,7 +20392,7 @@ lab L1
 	pnull
 	var	3
 	str	0
-	line	1258
+	line	1293
 	colm	10
 	synt	any
 	asgn
@@ -19632,20 +20400,20 @@ lab L1
 lab L2
 	mark	L3
 lab L4
-	line	1259
+	line	1294
 	colm	3
 	synt	while
 	mark0
 	pnull
 	var	4
-	line	1259
+	line	1294
 	colm	9
 	synt	any
 	null
 	unmark
 	mark	L4
 	mark	L7
-	line	1261
+	line	1296
 	colm	5
 	synt	if
 	mark0
@@ -19655,15 +20423,15 @@ lab L4
 	var	1
 	var	6
 	var	7
-	line	1261
+	line	1296
 	colm	34
 	synt	any
 	invoke	1
-	line	1261
+	line	1296
 	colm	29
 	synt	any
 	invoke	1
-	line	1261
+	line	1296
 	colm	18
 	synt	any
 	asgn
@@ -19672,11 +20440,11 @@ lab L4
 lab L8
 	pnull
 	unmark
-	line	1261
+	line	1296
 	colm	47
 	synt	any
 	pfail
-	line	1261
+	line	1296
 	colm	5
 	synt	endif
 	unmark
@@ -19686,7 +20454,7 @@ lab L7
 	var	8
 	dup
 	int	1
-	line	1262
+	line	1297
 	colm	11
 	synt	any
 	plus
@@ -19694,12 +20462,12 @@ lab L7
 	unmark
 lab L9
 	mark	L10
-	line	1263
+	line	1298
 	colm	5
 	synt	if
 	mark0
 	var	5
-	line	1263
+	line	1298
 	colm	13
 	synt	any
 	bscan
@@ -19707,15 +20475,15 @@ lab L9
 	var	9
 	var	10
 	var	11
-	line	1264
+	line	1299
 	colm	17
 	synt	any
 	invoke	1
-	line	1264
+	line	1299
 	colm	12
 	synt	any
 	invoke	1
-	line	1264
+	line	1299
 	colm	26
 	synt	any
 	esusp
@@ -19727,7 +20495,7 @@ lab L12
 	var	12
 	mark	L13
 	str	2
-	line	1265
+	line	1300
 	colm	27
 	synt	any
 	esusp
@@ -19735,7 +20503,7 @@ lab L12
 lab L13
 	mark	L15
 	str	3
-	line	1265
+	line	1300
 	colm	37
 	synt	any
 	esusp
@@ -19743,7 +20511,7 @@ lab L13
 lab L15
 	mark	L17
 	str	4
-	line	1265
+	line	1300
 	colm	45
 	synt	any
 	esusp
@@ -19753,36 +20521,36 @@ lab L17
 lab L18
 lab L16
 lab L14
-	line	1265
+	line	1300
 	colm	16
 	synt	any
 	invoke	1
-	line	1263
+	line	1298
 	colm	13
 	synt	any
 	escan
 	unmark
 	mark	L19
 	var	5
-	line	1266
+	line	1301
 	colm	15
 	synt	any
 	pret
 lab L19
 	synt	any
 	pfail
-	line	1263
+	line	1298
 	colm	5
 	synt	endif
 	unmark
 lab L10
 	mark	L20
 	var	5
-	line	1267
+	line	1302
 	colm	10
 	synt	any
 	bscan
-	line	1268
+	line	1303
 	colm	8
 	synt	if
 	mark0
@@ -19790,15 +20558,15 @@ lab L10
 	var	9
 	var	10
 	var	11
-	line	1268
+	line	1303
 	colm	21
 	synt	any
 	invoke	1
-	line	1268
+	line	1303
 	colm	16
 	synt	any
 	invoke	1
-	line	1268
+	line	1303
 	colm	30
 	synt	any
 	esusp
@@ -19811,7 +20579,7 @@ lab L22
 	var	12
 	mark	L23
 	str	6
-	line	1268
+	line	1303
 	colm	56
 	synt	any
 	esusp
@@ -19819,11 +20587,11 @@ lab L22
 lab L23
 	str	7
 lab L24
-	line	1268
+	line	1303
 	colm	47
 	synt	any
 	invoke	1
-	line	1268
+	line	1303
 	colm	41
 	synt	any
 	invoke	1
@@ -19832,11 +20600,11 @@ lab L24
 	var	9
 	var	10
 	var	11
-	line	1269
+	line	1304
 	colm	19
 	synt	any
 	invoke	1
-	line	1269
+	line	1304
 	colm	14
 	synt	any
 	invoke	1
@@ -19848,22 +20616,22 @@ lab L25
 	var	9
 	var	10
 	var	14
-	line	1270
+	line	1305
 	colm	32
 	synt	any
 	invoke	1
-	line	1270
+	line	1305
 	colm	27
 	synt	any
 	invoke	1
-	line	1270
+	line	1305
 	colm	21
 	synt	any
 	asgn
 	unmark
 lab L26
 	mark	L27
-	line	1271
+	line	1306
 	colm	11
 	synt	ifelse
 	mark	L28
@@ -19872,21 +20640,21 @@ lab L26
 	pnull
 	pnull
 	var	16
-	line	1271
+	line	1306
 	colm	30
 	synt	any
 	vfield	__m
-	line	1271
+	line	1306
 	colm	34
 	synt	any
 	field	eval
 	var	16
 	var	13
-	line	1271
+	line	1306
 	colm	39
 	synt	any
 	invoke	2
-	line	1271
+	line	1306
 	colm	24
 	synt	any
 	asgn
@@ -19900,31 +20668,31 @@ lab L26
 	pnull
 	str	8
 	var	13
-	line	1272
+	line	1307
 	colm	32
 	synt	any
 	cat
 	str	9
-	line	1272
+	line	1307
 	colm	45
 	synt	any
 	cat
 	var	15
-	line	1272
+	line	1307
 	colm	50
 	synt	any
 	cat
 	str	10
-	line	1272
+	line	1307
 	colm	63
 	synt	any
 	cat
 	var	5
-	line	1272
+	line	1307
 	colm	69
 	synt	any
 	cat
-	line	1272
+	line	1307
 	colm	19
 	synt	any
 	asgn
@@ -19937,43 +20705,43 @@ lab L28
 	pnull
 	str	11
 	var	13
-	line	1274
+	line	1309
 	colm	31
 	synt	any
 	cat
 	str	10
-	line	1274
+	line	1309
 	colm	44
 	synt	any
 	cat
 	var	5
-	line	1274
+	line	1309
 	colm	50
 	synt	any
 	cat
-	line	1274
+	line	1309
 	colm	19
 	synt	any
 	asgn
 lab L29
-	line	1271
+	line	1306
 	colm	11
 	synt	endifelse
 	unmark
 lab L27
 	mark	L30
 	var	5
-	line	1275
+	line	1310
 	colm	11
 	synt	any
 	pret
 lab L30
 	synt	any
 	pfail
-	line	1268
+	line	1303
 	colm	8
 	synt	endif
-	line	1267
+	line	1302
 	colm	10
 	synt	any
 	escan
@@ -19989,11 +20757,11 @@ lab L20
 	var	18
 	str	12
 	var	5
-	line	1278
+	line	1313
 	colm	20
 	synt	any
 	invoke	2
-	line	1278
+	line	1313
 	colm	14
 	synt	any
 	rasgn
@@ -20002,27 +20770,27 @@ lab L20
 	var	5
 	int	1
 	var	17
-	line	1278
+	line	1313
 	colm	46
 	synt	any
 	synt	any
 	sect
-	line	1278
+	line	1313
 	colm	39
 	synt	any
 	invoke	1
-	line	1278
+	line	1313
 	colm	12
 	synt	any
 	invoke	2
 	int	13
-	line	1278
+	line	1313
 	colm	52
 	synt	any
 	synt	any
 	sect
 	str	0
-	line	1278
+	line	1313
 	colm	57
 	synt	any
 	asgn
@@ -20034,11 +20802,11 @@ lab L31
 	var	20
 	var	5
 	var	11
-	line	1279
+	line	1314
 	colm	17
 	synt	any
 	invoke	2
-	line	1279
+	line	1314
 	colm	10
 	synt	any
 	asgn
@@ -20048,7 +20816,7 @@ lab L32
 	pnull
 	var	17
 	int	1
-	line	1281
+	line	1316
 	colm	7
 	synt	any
 	asgn
@@ -20056,7 +20824,7 @@ lab L32
 lab L33
 	mark	L34
 lab L35
-	line	1282
+	line	1317
 	colm	5
 	synt	while
 	mark0
@@ -20066,11 +20834,11 @@ lab L35
 	str	14
 	var	5
 	var	17
-	line	1282
+	line	1317
 	colm	22
 	synt	any
 	invoke	3
-	line	1282
+	line	1317
 	colm	15
 	synt	any
 	asgn
@@ -20080,12 +20848,12 @@ lab L35
 	var	5
 	int	1
 	var	17
-	line	1282
+	line	1317
 	colm	53
 	synt	any
 	synt	any
 	sect
-	line	1282
+	line	1317
 	colm	46
 	synt	any
 	invoke	1
@@ -20100,28 +20868,28 @@ lab L35
 	pnull
 	var	17
 	int	1
-	line	1283
+	line	1318
 	colm	18
 	synt	any
 	plus
 	int	13
-	line	1283
+	line	1318
 	colm	20
 	synt	any
 	synt	any
 	sect
 	str	9
-	line	1283
+	line	1318
 	colm	24
 	synt	any
 	cat
-	line	1283
+	line	1318
 	colm	9
 	synt	any
 	asgn
 	unmark
 lab L38
-	line	1284
+	line	1319
 	colm	7
 	synt	case
 	mark0
@@ -20130,11 +20898,11 @@ lab L38
 	pnull
 	var	17
 	int	1
-	line	1284
+	line	1319
 	colm	18
 	synt	any
 	plus
-	line	1284
+	line	1319
 	colm	16
 	synt	any
 	subsc
@@ -20142,7 +20910,7 @@ lab L38
 	mark	L40
 	ccase
 	str	15
-	line	1288
+	line	1323
 	colm	12
 	synt	any
 	eqv
@@ -20154,14 +20922,14 @@ lab L38
 	var	17
 	dup
 	int	16
-	line	1288
+	line	1323
 	colm	20
 	synt	any
 	plus
 	synt	any
 	sect
 	str	17
-	line	1288
+	line	1323
 	colm	25
 	synt	any
 	asgn
@@ -20170,7 +20938,7 @@ lab L40
 	mark	L41
 	ccase
 	str	18
-	line	1289
+	line	1324
 	colm	12
 	synt	any
 	eqv
@@ -20182,14 +20950,14 @@ lab L40
 	var	17
 	dup
 	int	16
-	line	1289
+	line	1324
 	colm	20
 	synt	any
 	plus
 	synt	any
 	sect
 	str	19
-	line	1289
+	line	1324
 	colm	25
 	synt	any
 	asgn
@@ -20198,7 +20966,7 @@ lab L41
 	mark	L42
 	ccase
 	str	20
-	line	1290
+	line	1325
 	colm	12
 	synt	any
 	eqv
@@ -20210,14 +20978,14 @@ lab L41
 	var	17
 	dup
 	int	16
-	line	1290
+	line	1325
 	colm	20
 	synt	any
 	plus
 	synt	any
 	sect
 	str	21
-	line	1290
+	line	1325
 	colm	25
 	synt	any
 	asgn
@@ -20226,7 +20994,7 @@ lab L42
 	mark	L43
 	ccase
 	str	22
-	line	1291
+	line	1326
 	colm	12
 	synt	any
 	eqv
@@ -20238,14 +21006,14 @@ lab L42
 	var	17
 	dup
 	int	16
-	line	1291
+	line	1326
 	colm	20
 	synt	any
 	plus
 	synt	any
 	sect
 	str	23
-	line	1291
+	line	1326
 	colm	25
 	synt	any
 	asgn
@@ -20254,7 +21022,7 @@ lab L43
 	mark	L44
 	ccase
 	str	24
-	line	1295
+	line	1330
 	colm	12
 	synt	any
 	eqv
@@ -20264,12 +21032,12 @@ lab L43
 	pnull
 	var	5
 	var	17
-	line	1295
+	line	1330
 	colm	18
 	synt	any
 	subsc
 	str	25
-	line	1295
+	line	1330
 	colm	22
 	synt	any
 	asgn
@@ -20279,7 +21047,7 @@ lab L44
 	ccase
 	mark	L46
 	str	26
-	line	1299
+	line	1334
 	colm	12
 	synt	any
 	esusp
@@ -20287,7 +21055,7 @@ lab L44
 lab L46
 	mark	L48
 	str	27
-	line	1299
+	line	1334
 	colm	16
 	synt	any
 	esusp
@@ -20295,7 +21063,7 @@ lab L46
 lab L48
 	mark	L50
 	str	28
-	line	1299
+	line	1334
 	colm	20
 	synt	any
 	esusp
@@ -20305,21 +21073,21 @@ lab L50
 lab L51
 lab L49
 lab L47
-	line	1299
+	line	1334
 	colm	24
 	synt	any
 	eqv
 	unmark
 	pop
 	var	21
-	line	1300
+	line	1335
 	colm	13
 	synt	any
 	bscan
 	mark	L52
 	var	22
 	int	1
-	line	1301
+	line	1336
 	colm	17
 	synt	any
 	invoke	1
@@ -20329,18 +21097,18 @@ lab L52
 	var	9
 	var	10
 	var	11
-	line	1302
+	line	1337
 	colm	21
 	synt	any
 	invoke	1
-	line	1302
+	line	1337
 	colm	16
 	synt	any
 	invoke	1
 	unmark
 lab L53
 	mark	L54
-	line	1303
+	line	1338
 	colm	13
 	synt	if
 	mark0
@@ -20350,15 +21118,15 @@ lab L53
 	var	9
 	var	10
 	var	24
-	line	1303
+	line	1338
 	colm	35
 	synt	any
 	invoke	1
-	line	1303
+	line	1338
 	colm	30
 	synt	any
 	invoke	1
-	line	1303
+	line	1338
 	colm	24
 	synt	any
 	asgn
@@ -20368,14 +21136,14 @@ lab L55
 	pnull
 	unmark
 	mark	L56
-	line	1304
+	line	1339
 	colm	15
 	synt	if
 	mark0
 	mark	L57
 	var	12
 	str	15
-	line	1304
+	line	1339
 	colm	27
 	synt	any
 	invoke	1
@@ -20387,16 +21155,16 @@ lab L57
 	var	25
 	str	30
 	var	5
-	line	1304
+	line	1339
 	colm	42
 	synt	any
 	invoke	2
-	line	1304
+	line	1339
 	colm	15
 	synt	endif
 	unmark
 lab L56
-	line	1305
+	line	1340
 	colm	15
 	synt	if
 	mark0
@@ -20405,24 +21173,24 @@ lab L56
 	var	23
 	var	9
 	pnull
-	line	1305
+	line	1340
 	colm	33
 	synt	any
 	keywd	pos
 	var	26
-	line	1305
+	line	1340
 	colm	41
 	synt	any
 	invoke	0
-	line	1305
+	line	1340
 	colm	37
 	synt	any
 	numlt
-	line	1305
+	line	1340
 	colm	32
 	synt	any
 	invoke	1
-	line	1305
+	line	1340
 	colm	26
 	synt	any
 	asgn
@@ -20433,18 +21201,18 @@ lab L58
 	unmark
 	var	25
 	str	31
-	line	1306
+	line	1341
 	colm	44
 	synt	any
 	keywd	subject
-	line	1306
+	line	1341
 	colm	23
 	synt	any
 	invoke	2
-	line	1305
+	line	1340
 	colm	15
 	synt	endif
-	line	1303
+	line	1338
 	colm	13
 	synt	endif
 	unmark
@@ -20452,7 +21220,7 @@ lab L54
 	mark	L59
 	pnull
 	var	27
-	line	1308
+	line	1343
 	colm	19
 	synt	case
 	mark0
@@ -20461,11 +21229,11 @@ lab L54
 	pnull
 	var	17
 	int	1
-	line	1308
+	line	1343
 	colm	30
 	synt	any
 	plus
-	line	1308
+	line	1343
 	colm	28
 	synt	any
 	subsc
@@ -20473,7 +21241,7 @@ lab L54
 	mark	L61
 	ccase
 	str	28
-	line	1309
+	line	1344
 	colm	20
 	synt	any
 	eqv
@@ -20485,7 +21253,7 @@ lab L61
 	mark	L62
 	ccase
 	str	27
-	line	1310
+	line	1345
 	colm	20
 	synt	any
 	eqv
@@ -20497,7 +21265,7 @@ lab L62
 	mark	L63
 	ccase
 	str	26
-	line	1311
+	line	1346
 	colm	20
 	synt	any
 	eqv
@@ -20509,7 +21277,7 @@ lab L63
 	mark	L64
 	ccase
 	str	29
-	line	1312
+	line	1347
 	colm	20
 	synt	any
 	eqv
@@ -20520,17 +21288,17 @@ lab L63
 lab L64
 	efail
 lab L60
-	line	1308
+	line	1343
 	colm	19
 	synt	endcase
-	line	1308
+	line	1343
 	colm	16
 	synt	any
 	asgn
 	unmark
 lab L59
 	mark	L65
-	line	1314
+	line	1349
 	colm	13
 	synt	ifelse
 	mark	L66
@@ -20538,23 +21306,23 @@ lab L59
 	var	10
 	var	28
 	var	23
-	line	1314
+	line	1349
 	colm	20
 	synt	any
 	invoke	2
 	pnull
 	pnull
 	var	23
-	line	1314
+	line	1349
 	colm	33
 	synt	any
 	size
 	int	1
-	line	1314
+	line	1349
 	colm	37
 	synt	any
 	plus
-	line	1314
+	line	1349
 	colm	31
 	synt	any
 	numeq
@@ -20565,11 +21333,11 @@ lab L59
 	pnull
 	var	23
 	str	36
-	line	1315
+	line	1350
 	colm	28
 	synt	any
 	cat
-	line	1315
+	line	1350
 	colm	22
 	synt	any
 	asgn
@@ -20578,7 +21346,7 @@ lab L68
 	pnull
 	var	30
 	var	23
-	line	1316
+	line	1351
 	colm	21
 	synt	any
 	asgn
@@ -20589,7 +21357,7 @@ lab L66
 	var	31
 	dup
 	int	1
-	line	1319
+	line	1354
 	colm	25
 	synt	any
 	plus
@@ -20602,11 +21370,11 @@ lab L69
 	pnull
 	str	37
 	var	31
-	line	1320
+	line	1355
 	colm	29
 	synt	any
 	cat
-	line	1320
+	line	1355
 	colm	21
 	synt	any
 	asgn
@@ -20620,43 +21388,43 @@ lab L70
 	pnull
 	str	15
 	var	30
-	line	1321
+	line	1356
 	colm	29
 	synt	any
 	cat
 	str	38
-	line	1321
+	line	1356
 	colm	37
 	synt	any
 	cat
 	var	23
-	line	1321
+	line	1356
 	colm	47
 	synt	any
 	cat
 	str	39
-	line	1321
+	line	1356
 	colm	53
 	synt	any
 	cat
-	line	1321
+	line	1356
 	colm	22
 	synt	any
 	asgn
 lab L67
-	line	1314
+	line	1349
 	colm	13
 	synt	endifelse
 	unmark
 lab L65
 	mark	L71
-	line	1323
+	line	1358
 	colm	13
 	synt	if
 	mark0
 	pnull
 	var	32
-	line	1323
+	line	1358
 	colm	16
 	synt	any
 	nonnull
@@ -20665,12 +21433,12 @@ lab L65
 	var	30
 	dup
 	str	40
-	line	1323
+	line	1358
 	colm	34
 	synt	any
 	cat
 	asgn
-	line	1323
+	line	1358
 	colm	13
 	synt	endif
 	unmark
@@ -20680,7 +21448,7 @@ lab L71
 	var	5
 	var	17
 	int	13
-	line	1324
+	line	1359
 	colm	19
 	synt	any
 	synt	any
@@ -20692,40 +21460,40 @@ lab L71
 	pnull
 	var	29
 	var	27
-	line	1324
+	line	1359
 	colm	32
 	synt	any
 	cat
 	str	15
-	line	1324
+	line	1359
 	colm	38
 	synt	any
 	cat
 	var	30
-	line	1324
+	line	1359
 	colm	45
 	synt	any
 	cat
 	str	18
-	line	1324
+	line	1359
 	colm	53
 	synt	any
 	cat
 	var	9
 	int	13
-	line	1324
+	line	1359
 	colm	66
 	synt	any
 	invoke	1
-	line	1324
+	line	1359
 	colm	60
 	synt	any
 	cat
-	line	1324
+	line	1359
 	colm	23
 	synt	any
 	asgn
-	line	1300
+	line	1335
 	colm	13
 	synt	any
 	escan
@@ -20734,19 +21502,19 @@ lab L45
 	mark	L72
 	ccase
 	str	21
-	line	1330
+	line	1365
 	colm	12
 	synt	any
 	eqv
 	unmark
 	pop
 	var	21
-	line	1331
+	line	1366
 	colm	15
 	synt	any
 	bscan
 	mark	L73
-	line	1332
+	line	1367
 	colm	17
 	synt	if
 	mark0
@@ -20757,42 +21525,42 @@ lab L45
 	var	9
 	pnull
 	pnull
-	line	1332
+	line	1367
 	colm	40
 	synt	any
 	keywd	pos
 	var	26
-	line	1332
+	line	1367
 	colm	49
 	synt	any
 	keywd	cset
 	cset	41
 	cset	42
-	line	1332
+	line	1367
 	colm	48
 	synt	any
 	invoke	3
-	line	1332
+	line	1367
 	colm	44
 	synt	any
 	numlt
 	int	1
-	line	1332
+	line	1367
 	colm	64
 	synt	any
 	minus
-	line	1332
+	line	1367
 	colm	38
 	synt	any
 	invoke	1
 	int	16
 	int	13
-	line	1332
+	line	1367
 	colm	69
 	synt	any
 	synt	any
 	sect
-	line	1332
+	line	1367
 	colm	32
 	synt	any
 	asgn
@@ -20803,15 +21571,15 @@ lab L74
 	unmark
 	var	25
 	str	43
-	line	1333
+	line	1368
 	colm	50
 	synt	any
 	keywd	subject
-	line	1333
+	line	1368
 	colm	25
 	synt	any
 	invoke	2
-	line	1332
+	line	1367
 	colm	17
 	synt	endif
 	unmark
@@ -20819,7 +21587,7 @@ lab L73
 	mark	L75
 	pnull
 	str	23
-	line	1334
+	line	1369
 	colm	17
 	synt	any
 	tabmat
@@ -20831,11 +21599,11 @@ lab L75
 	mark	L77
 	var	9
 	int	13
-	line	1335
+	line	1370
 	colm	28
 	synt	any
 	invoke	1
-	line	1335
+	line	1370
 	colm	31
 	synt	any
 	esusp
@@ -20843,7 +21611,7 @@ lab L75
 lab L77
 	str	0
 lab L78
-	line	1335
+	line	1370
 	colm	22
 	synt	any
 	asgn
@@ -20860,34 +21628,34 @@ lab L76
 	var	5
 	int	1
 	var	17
-	line	1336
+	line	1371
 	colm	31
 	synt	any
 	synt	any
 	sect
 	str	44
-	line	1336
+	line	1371
 	colm	34
 	synt	any
 	cat
 	var	33
-	line	1336
+	line	1371
 	colm	45
 	synt	any
 	cat
 	str	18
-	line	1336
+	line	1371
 	colm	53
 	synt	any
 	cat
 	mark	L79
 	var	9
 	int	13
-	line	1336
+	line	1371
 	colm	64
 	synt	any
 	invoke	1
-	line	1336
+	line	1371
 	colm	67
 	synt	any
 	esusp
@@ -20895,20 +21663,20 @@ lab L76
 lab L79
 	str	0
 lab L80
-	line	1336
+	line	1371
 	colm	58
 	synt	any
 	cat
 	var	34
-	line	1336
+	line	1371
 	colm	71
 	synt	any
 	cat
-	line	1336
+	line	1371
 	colm	22
 	synt	any
 	asgn
-	line	1331
+	line	1366
 	colm	15
 	synt	any
 	escan
@@ -20922,21 +21690,21 @@ lab L72
 	var	5
 	int	1
 	var	17
-	line	1343
+	line	1378
 	colm	27
 	synt	any
 	synt	any
 	sect
-	line	1343
+	line	1378
 	colm	20
 	synt	any
 	invoke	1
 	str	9
-	line	1343
+	line	1378
 	colm	31
 	synt	any
 	cat
-	line	1343
+	line	1378
 	colm	37
 	synt	any
 	bscan
@@ -20944,11 +21712,11 @@ lab L72
 	var	9
 	var	10
 	var	11
-	line	1344
+	line	1379
 	colm	24
 	synt	any
 	invoke	1
-	line	1344
+	line	1379
 	colm	19
 	synt	any
 	invoke	1
@@ -20958,41 +21726,41 @@ lab L82
 	pnull
 	var	23
 	var	36
-	line	1345
+	line	1380
 	colm	33
 	synt	any
 	invoke	0
-	line	1345
+	line	1380
 	colm	19
 	synt	any
 	asgn
 	unmark
 lab L83
 	mark	L84
-	line	1346
+	line	1381
 	colm	16
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	23
-	line	1346
+	line	1381
 	colm	19
 	synt	any
 	size
 	int	13
-	line	1346
+	line	1381
 	colm	23
 	synt	any
 	numeq
 	unmark
 	var	25
 	str	45
-	line	1346
+	line	1381
 	colm	36
 	synt	any
 	invoke	1
-	line	1346
+	line	1381
 	colm	16
 	synt	endif
 	unmark
@@ -21000,27 +21768,27 @@ lab L84
 	pnull
 	var	37
 	pnull
-	line	1347
+	line	1382
 	colm	26
 	synt	any
 	keywd	pos
 	int	1
-	line	1347
+	line	1382
 	colm	30
 	synt	any
 	minus
-	line	1347
+	line	1382
 	colm	23
 	synt	any
 	asgn
-	line	1343
+	line	1378
 	colm	37
 	synt	any
 	escan
 	unmark
 lab L81
 	mark	L85
-	line	1350
+	line	1385
 	colm	13
 	synt	ifelse
 	mark	L86
@@ -21028,23 +21796,23 @@ lab L81
 	var	10
 	var	28
 	var	23
-	line	1350
+	line	1385
 	colm	20
 	synt	any
 	invoke	2
 	pnull
 	pnull
 	var	23
-	line	1350
+	line	1385
 	colm	34
 	synt	any
 	size
 	int	1
-	line	1350
+	line	1385
 	colm	38
 	synt	any
 	plus
-	line	1350
+	line	1385
 	colm	32
 	synt	any
 	numeq
@@ -21055,11 +21823,11 @@ lab L81
 	pnull
 	var	23
 	str	36
-	line	1351
+	line	1386
 	colm	27
 	synt	any
 	cat
-	line	1351
+	line	1386
 	colm	22
 	synt	any
 	asgn
@@ -21068,7 +21836,7 @@ lab L88
 	pnull
 	var	30
 	var	23
-	line	1352
+	line	1387
 	colm	21
 	synt	any
 	asgn
@@ -21079,7 +21847,7 @@ lab L86
 	var	31
 	dup
 	int	1
-	line	1355
+	line	1390
 	colm	25
 	synt	any
 	plus
@@ -21092,11 +21860,11 @@ lab L89
 	pnull
 	str	37
 	var	31
-	line	1356
+	line	1391
 	colm	28
 	synt	any
 	cat
-	line	1356
+	line	1391
 	colm	21
 	synt	any
 	asgn
@@ -21110,43 +21878,43 @@ lab L90
 	pnull
 	str	15
 	var	30
-	line	1357
+	line	1392
 	colm	28
 	synt	any
 	cat
 	str	38
-	line	1357
+	line	1392
 	colm	34
 	synt	any
 	cat
 	var	23
-	line	1357
+	line	1392
 	colm	42
 	synt	any
 	cat
 	str	39
-	line	1357
+	line	1392
 	colm	46
 	synt	any
 	cat
-	line	1357
+	line	1392
 	colm	22
 	synt	any
 	asgn
 lab L87
-	line	1350
+	line	1385
 	colm	13
 	synt	endifelse
 	unmark
 lab L85
 	mark	L91
-	line	1359
+	line	1394
 	colm	13
 	synt	if
 	mark0
 	pnull
 	var	32
-	line	1359
+	line	1394
 	colm	16
 	synt	any
 	nonnull
@@ -21155,26 +21923,26 @@ lab L85
 	var	30
 	dup
 	str	40
-	line	1359
+	line	1394
 	colm	34
 	synt	any
 	cat
 	asgn
-	line	1359
+	line	1394
 	colm	13
 	synt	endif
 	unmark
 lab L91
 	mark	L92
 	var	21
-	line	1363
+	line	1398
 	colm	15
 	synt	any
 	bscan
 	mark	L93
 	pnull
 	str	14
-	line	1364
+	line	1399
 	colm	17
 	synt	any
 	tabmat
@@ -21184,18 +21952,18 @@ lab L93
 	var	9
 	var	10
 	var	11
-	line	1365
+	line	1400
 	colm	25
 	synt	any
 	invoke	1
-	line	1365
+	line	1400
 	colm	20
 	synt	any
 	invoke	1
 	unmark
 lab L94
 	mark	L95
-	line	1366
+	line	1401
 	colm	17
 	synt	if
 	mark0
@@ -21205,15 +21973,15 @@ lab L94
 	var	9
 	var	10
 	var	24
-	line	1366
+	line	1401
 	colm	47
 	synt	any
 	invoke	1
-	line	1366
+	line	1401
 	colm	42
 	synt	any
 	invoke	1
-	line	1366
+	line	1401
 	colm	36
 	synt	any
 	asgn
@@ -21224,11 +21992,11 @@ lab L96
 	unmark
 	var	25
 	str	46
-	line	1367
+	line	1402
 	colm	25
 	synt	any
 	invoke	1
-	line	1366
+	line	1401
 	colm	17
 	synt	endif
 	unmark
@@ -21237,11 +22005,11 @@ lab L95
 	var	9
 	var	10
 	var	11
-	line	1368
+	line	1403
 	colm	25
 	synt	any
 	invoke	1
-	line	1368
+	line	1403
 	colm	20
 	synt	any
 	invoke	1
@@ -21252,7 +22020,7 @@ lab L97
 	var	38
 	dup
 	str	15
-	line	1369
+	line	1404
 	colm	28
 	synt	any
 	cat
@@ -21260,13 +22028,13 @@ lab L97
 	unmark
 lab L98
 	mark	L99
-	line	1370
+	line	1405
 	colm	17
 	synt	ifelse
 	mark	L100
 	pnull
 	str	15
-	line	1370
+	line	1405
 	colm	20
 	synt	any
 	tabmat
@@ -21275,11 +22043,11 @@ lab L98
 	var	9
 	var	10
 	var	11
-	line	1371
+	line	1406
 	colm	29
 	synt	any
 	invoke	1
-	line	1371
+	line	1406
 	colm	24
 	synt	any
 	invoke	1
@@ -21288,19 +22056,19 @@ lab L102
 	pnull
 	var	39
 	pnull
-	line	1372
+	line	1407
 	colm	32
 	synt	any
 	keywd	subject
-	line	1372
+	line	1407
 	colm	41
 	synt	any
 	keywd	pos
-	line	1372
+	line	1407
 	colm	40
 	synt	any
 	subsc
-	line	1372
+	line	1407
 	colm	29
 	synt	any
 	asgn
@@ -21310,7 +22078,7 @@ lab L100
 	pnull
 	var	39
 	str	18
-	line	1375
+	line	1410
 	colm	29
 	synt	any
 	asgn
@@ -21320,13 +22088,13 @@ lab L103
 	var	30
 	dup
 	str	18
-	line	1376
+	line	1411
 	colm	26
 	synt	any
 	cat
 	asgn
 lab L101
-	line	1370
+	line	1405
 	colm	17
 	synt	endifelse
 	unmark
@@ -21334,27 +22102,27 @@ lab L99
 	pnull
 	var	40
 	pnull
-	line	1378
+	line	1413
 	colm	28
 	synt	any
 	keywd	pos
 	int	1
-	line	1378
+	line	1413
 	colm	32
 	synt	any
 	minus
-	line	1378
+	line	1413
 	colm	25
 	synt	any
 	asgn
-	line	1363
+	line	1398
 	colm	15
 	synt	any
 	escan
 	unmark
 lab L92
 	mark	L104
-	line	1380
+	line	1415
 	colm	13
 	synt	ifelse
 	mark	L105
@@ -21364,16 +22132,16 @@ lab L92
 	pnull
 	var	17
 	int	1
-	line	1380
+	line	1415
 	colm	22
 	synt	any
 	plus
-	line	1380
+	line	1415
 	colm	20
 	synt	any
 	subsc
 	str	14
-	line	1380
+	line	1415
 	colm	26
 	synt	any
 	lexeq
@@ -21381,7 +22149,7 @@ lab L92
 	mark	L107
 	pnull
 	var	41
-	line	1381
+	line	1416
 	colm	22
 	synt	ifelse
 	mark	L108
@@ -21389,12 +22157,12 @@ lab L92
 	pnull
 	var	39
 	int	1
-	line	1381
+	line	1416
 	colm	32
 	synt	any
 	subsc
 	str	18
-	line	1381
+	line	1416
 	colm	36
 	synt	any
 	lexne
@@ -21404,10 +22172,10 @@ lab L92
 lab L108
 	str	47
 lab L109
-	line	1381
+	line	1416
 	colm	22
 	synt	endifelse
-	line	1381
+	line	1416
 	colm	19
 	synt	any
 	asgn
@@ -21419,16 +22187,16 @@ lab L107
 	var	38
 	pnull
 	int	1
-	line	1382
+	line	1417
 	colm	28
 	synt	any
 	neg
-	line	1382
+	line	1417
 	colm	27
 	synt	any
 	subsc
 	str	48
-	line	1382
+	line	1417
 	colm	32
 	synt	any
 	asgn
@@ -21440,16 +22208,16 @@ lab L110
 	pnull
 	str	21
 	var	30
-	line	1383
+	line	1418
 	colm	28
 	synt	any
 	cat
 	str	49
-	line	1383
+	line	1418
 	colm	34
 	synt	any
 	cat
-	line	1383
+	line	1418
 	colm	22
 	synt	any
 	asgn
@@ -21457,7 +22225,7 @@ lab L110
 lab L105
 	pnull
 	var	41
-	line	1385
+	line	1420
 	colm	22
 	synt	ifelse
 	mark	L111
@@ -21465,17 +22233,17 @@ lab L105
 	pnull
 	pnull
 	var	39
-	line	1385
+	line	1420
 	colm	26
 	synt	any
 	nonnull
 	int	1
-	line	1385
+	line	1420
 	colm	35
 	synt	any
 	subsc
 	str	18
-	line	1385
+	line	1420
 	colm	39
 	synt	any
 	lexeq
@@ -21485,15 +22253,15 @@ lab L105
 lab L111
 	str	50
 lab L112
-	line	1385
+	line	1420
 	colm	22
 	synt	endifelse
-	line	1385
+	line	1420
 	colm	19
 	synt	any
 	asgn
 lab L106
-	line	1380
+	line	1415
 	colm	13
 	synt	endifelse
 	unmark
@@ -21504,12 +22272,12 @@ lab L104
 	pnull
 	var	17
 	var	37
-	line	1387
+	line	1422
 	colm	19
 	synt	any
 	minus
 	int	1
-	line	1387
+	line	1422
 	colm	53
 	synt	any
 	limit
@@ -21517,7 +22285,7 @@ lab L104
 	pnull
 	pnull
 	var	5
-	line	1387
+	line	1422
 	colm	32
 	synt	any
 	size
@@ -21525,20 +22293,20 @@ lab L104
 	pnull
 	var	17
 	var	40
-	line	1387
+	line	1422
 	colm	41
 	synt	any
 	plus
 	int	1
-	line	1387
+	line	1422
 	colm	49
 	synt	any
 	plus
-	line	1387
+	line	1422
 	colm	37
 	synt	any
 	numge
-	line	1387
+	line	1422
 	colm	53
 	synt	any
 	esusp
@@ -21547,7 +22315,7 @@ lab L113
 	int	13
 lab L114
 	lsusp
-	line	1387
+	line	1422
 	colm	27
 	synt	any
 	synt	any
@@ -21557,49 +22325,49 @@ lab L114
 	pnull
 	var	29
 	var	38
-	line	1388
+	line	1423
 	colm	23
 	synt	any
 	cat
 	var	30
-	line	1388
+	line	1423
 	colm	37
 	synt	any
 	cat
 	var	41
-	line	1388
+	line	1423
 	colm	45
 	synt	any
 	cat
-	line	1387
+	line	1422
 	colm	61
 	synt	any
 	asgn
 lab L39
-	line	1284
+	line	1319
 	colm	7
 	synt	endcase
 lab L36
 	unmark
 	goto	L35
 lab L37
-	line	1282
+	line	1317
 	colm	5
 	synt	endwhile
 	unmark
 lab L34
-	line	1392
+	line	1427
 	colm	5
 	synt	ifelse
 	mark	L115
 	mark	L117
 	pnull
 	var	0
-	line	1392
+	line	1427
 	colm	8
 	synt	any
 	null
-	line	1392
+	line	1427
 	colm	14
 	synt	any
 	esusp
@@ -21609,12 +22377,12 @@ lab L117
 	pnull
 	var	3
 	var	5
-	line	1392
+	line	1427
 	colm	23
 	synt	any
 	lexeq
 	str	0
-	line	1392
+	line	1427
 	colm	29
 	synt	any
 	lexeq
@@ -21623,7 +22391,7 @@ lab L118
 	pnull
 	var	4
 	var	5
-	line	1392
+	line	1427
 	colm	49
 	synt	any
 	asgn
@@ -21636,43 +22404,43 @@ lab L115
 	pnull
 	var	3
 	var	5
-	line	1394
+	line	1429
 	colm	26
 	synt	any
 	cat
 	str	9
-	line	1394
+	line	1429
 	colm	34
 	synt	any
 	cat
-	line	1394
+	line	1429
 	colm	16
 	synt	any
 	asgn
 	unmark
 lab L119
 	var	3
-	line	1395
+	line	1430
 	colm	16
 	synt	any
 	bscan
-	line	1398
+	line	1433
 	colm	13
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	3
-	line	1398
+	line	1433
 	colm	18
 	synt	any
 	size
 	var	26
-	line	1398
+	line	1433
 	colm	31
 	synt	any
 	invoke	0
-	line	1398
+	line	1433
 	colm	26
 	synt	any
 	numeq
@@ -21684,15 +22452,15 @@ lab L119
 	var	3
 	pnull
 	int	16
-	line	1398
+	line	1433
 	colm	58
 	synt	any
 	neg
-	line	1398
+	line	1433
 	colm	57
 	synt	any
 	subsc
-	line	1398
+	line	1433
 	colm	46
 	synt	any
 	invoke	2
@@ -21701,7 +22469,7 @@ lab L119
 lab L120
 	pnull
 	unmark
-	line	1401
+	line	1436
 	colm	17
 	synt	ifelse
 	mark	L121
@@ -21709,15 +22477,15 @@ lab L120
 	var	9
 	var	10
 	var	11
-	line	1401
+	line	1436
 	colm	29
 	synt	any
 	invoke	1
-	line	1401
+	line	1436
 	colm	24
 	synt	any
 	invoke	1
-	line	1401
+	line	1436
 	colm	38
 	synt	any
 	esusp
@@ -21729,7 +22497,7 @@ lab L124
 	pnull
 	mark	L125
 	str	51
-	line	1402
+	line	1437
 	colm	29
 	synt	any
 	esusp
@@ -21737,7 +22505,7 @@ lab L124
 lab L125
 	mark	L127
 	str	52
-	line	1402
+	line	1437
 	colm	38
 	synt	any
 	esusp
@@ -21745,7 +22513,7 @@ lab L125
 lab L127
 	mark	L129
 	str	53
-	line	1402
+	line	1437
 	colm	50
 	synt	any
 	esusp
@@ -21753,7 +22521,7 @@ lab L127
 lab L129
 	mark	L131
 	str	54
-	line	1402
+	line	1437
 	colm	57
 	synt	any
 	esusp
@@ -21764,7 +22532,7 @@ lab L132
 lab L130
 lab L128
 lab L126
-	line	1402
+	line	1437
 	colm	20
 	synt	any
 	tabmat
@@ -21772,7 +22540,7 @@ lab L126
 	mark	L133
 	var	18
 	str	15
-	line	1403
+	line	1438
 	colm	28
 	synt	any
 	invoke	1
@@ -21784,7 +22552,7 @@ lab L133
 	mark	L134
 	var	18
 	str	56
-	line	1404
+	line	1439
 	colm	28
 	synt	any
 	invoke	1
@@ -21803,39 +22571,39 @@ lab L121
 	int	1
 	pnull
 	int	1
-	line	1407
+	line	1442
 	colm	42
 	synt	any
 	neg
-	line	1407
+	line	1442
 	colm	40
 	synt	any
 	synt	any
 	sect
-	line	1407
+	line	1442
 	colm	29
 	synt	any
 	asgn
 lab L122
-	line	1401
+	line	1436
 	colm	17
 	synt	endifelse
-	line	1398
+	line	1433
 	colm	13
 	synt	endif
-	line	1395
+	line	1430
 	colm	16
 	synt	any
 	escan
 lab L116
-	line	1392
+	line	1427
 	colm	5
 	synt	endifelse
 lab L5
 	unmark
 	goto	L4
 lab L6
-	line	1259
+	line	1294
 	colm	3
 	synt	endwhile
 	unmark
@@ -21845,21 +22613,21 @@ lab L3
 	pnull
 	pnull
 	var	16
-	line	1413
+	line	1448
 	colm	13
 	synt	any
 	vfield	__m
-	line	1413
+	line	1448
 	colm	17
 	synt	any
 	field	expand
 	var	16
 	var	4
-	line	1413
+	line	1448
 	colm	24
 	synt	any
 	invoke	2
-	line	1413
+	line	1448
 	colm	3
 	synt	any
 	pret
@@ -21869,7 +22637,7 @@ lab L136
 	unmark
 lab L135
 	pnull
-	line	1414
+	line	1449
 	colm	1
 	synt	any
 	pfail
@@ -21953,17 +22721,17 @@ proc htmltags
 	con	75,010000,1,111
 	con	76,010000,1,123
 	declend
-	line	1417
+	line	1452
 	colm	12
 	synt	any
 	mark	L1
-	line	1418
+	line	1453
 	colm	4
 	synt	suspend
 	mark0
 	mark	L4
 	str	0
-	line	1418
+	line	1453
 	colm	17
 	synt	any
 	esusp
@@ -21971,7 +22739,7 @@ proc htmltags
 lab L4
 	mark	L6
 	str	1
-	line	1418
+	line	1453
 	colm	26
 	synt	any
 	esusp
@@ -21979,7 +22747,7 @@ lab L4
 lab L6
 	mark	L8
 	str	2
-	line	1418
+	line	1453
 	colm	39
 	synt	any
 	esusp
@@ -21987,7 +22755,7 @@ lab L6
 lab L8
 	mark	L10
 	str	3
-	line	1418
+	line	1453
 	colm	43
 	synt	any
 	esusp
@@ -21995,7 +22763,7 @@ lab L8
 lab L10
 	mark	L12
 	str	4
-	line	1418
+	line	1453
 	colm	49
 	synt	any
 	esusp
@@ -22003,7 +22771,7 @@ lab L10
 lab L12
 	mark	L14
 	str	5
-	line	1418
+	line	1453
 	colm	55
 	synt	any
 	esusp
@@ -22011,7 +22779,7 @@ lab L12
 lab L14
 	mark	L16
 	str	6
-	line	1419
+	line	1454
 	colm	17
 	synt	any
 	esusp
@@ -22019,7 +22787,7 @@ lab L14
 lab L16
 	mark	L18
 	str	7
-	line	1419
+	line	1454
 	colm	22
 	synt	any
 	esusp
@@ -22027,7 +22795,7 @@ lab L16
 lab L18
 	mark	L20
 	str	8
-	line	1419
+	line	1454
 	colm	27
 	synt	any
 	esusp
@@ -22035,7 +22803,7 @@ lab L18
 lab L20
 	mark	L22
 	str	9
-	line	1419
+	line	1454
 	colm	32
 	synt	any
 	esusp
@@ -22043,7 +22811,7 @@ lab L20
 lab L22
 	mark	L24
 	str	10
-	line	1419
+	line	1454
 	colm	37
 	synt	any
 	esusp
@@ -22051,7 +22819,7 @@ lab L22
 lab L24
 	mark	L26
 	str	11
-	line	1419
+	line	1454
 	colm	42
 	synt	any
 	esusp
@@ -22059,7 +22827,7 @@ lab L24
 lab L26
 	mark	L28
 	str	12
-	line	1420
+	line	1455
 	colm	17
 	synt	any
 	esusp
@@ -22067,7 +22835,7 @@ lab L26
 lab L28
 	mark	L30
 	str	13
-	line	1420
+	line	1455
 	colm	23
 	synt	any
 	esusp
@@ -22075,7 +22843,7 @@ lab L28
 lab L30
 	mark	L32
 	str	14
-	line	1420
+	line	1455
 	colm	29
 	synt	any
 	esusp
@@ -22083,7 +22851,7 @@ lab L30
 lab L32
 	mark	L34
 	str	15
-	line	1420
+	line	1455
 	colm	35
 	synt	any
 	esusp
@@ -22091,7 +22859,7 @@ lab L32
 lab L34
 	mark	L36
 	str	16
-	line	1420
+	line	1455
 	colm	40
 	synt	any
 	esusp
@@ -22099,7 +22867,7 @@ lab L34
 lab L36
 	mark	L38
 	str	17
-	line	1420
+	line	1455
 	colm	45
 	synt	any
 	esusp
@@ -22107,7 +22875,7 @@ lab L36
 lab L38
 	mark	L40
 	str	18
-	line	1420
+	line	1455
 	colm	50
 	synt	any
 	esusp
@@ -22115,7 +22883,7 @@ lab L38
 lab L40
 	mark	L42
 	str	19
-	line	1420
+	line	1455
 	colm	55
 	synt	any
 	esusp
@@ -22123,7 +22891,7 @@ lab L40
 lab L42
 	mark	L44
 	str	20
-	line	1420
+	line	1455
 	colm	60
 	synt	any
 	esusp
@@ -22131,7 +22899,7 @@ lab L42
 lab L44
 	mark	L46
 	str	21
-	line	1421
+	line	1456
 	colm	18
 	synt	any
 	esusp
@@ -22139,7 +22907,7 @@ lab L44
 lab L46
 	mark	L48
 	str	22
-	line	1421
+	line	1456
 	colm	25
 	synt	any
 	esusp
@@ -22147,7 +22915,7 @@ lab L46
 lab L48
 	mark	L50
 	str	23
-	line	1421
+	line	1456
 	colm	33
 	synt	any
 	esusp
@@ -22155,7 +22923,7 @@ lab L48
 lab L50
 	mark	L52
 	str	24
-	line	1421
+	line	1456
 	colm	43
 	synt	any
 	esusp
@@ -22163,7 +22931,7 @@ lab L50
 lab L52
 	mark	L54
 	str	25
-	line	1421
+	line	1456
 	colm	51
 	synt	any
 	esusp
@@ -22171,7 +22939,7 @@ lab L52
 lab L54
 	mark	L56
 	str	26
-	line	1421
+	line	1456
 	colm	59
 	synt	any
 	esusp
@@ -22179,7 +22947,7 @@ lab L54
 lab L56
 	mark	L58
 	str	27
-	line	1421
+	line	1456
 	colm	67
 	synt	any
 	esusp
@@ -22187,7 +22955,7 @@ lab L56
 lab L58
 	mark	L60
 	str	28
-	line	1422
+	line	1457
 	colm	23
 	synt	any
 	esusp
@@ -22195,7 +22963,7 @@ lab L58
 lab L60
 	mark	L62
 	str	29
-	line	1422
+	line	1457
 	colm	29
 	synt	any
 	esusp
@@ -22203,7 +22971,7 @@ lab L60
 lab L62
 	mark	L64
 	str	30
-	line	1422
+	line	1457
 	colm	34
 	synt	any
 	esusp
@@ -22211,7 +22979,7 @@ lab L62
 lab L64
 	mark	L66
 	str	31
-	line	1422
+	line	1457
 	colm	39
 	synt	any
 	esusp
@@ -22219,7 +22987,7 @@ lab L64
 lab L66
 	mark	L68
 	str	32
-	line	1422
+	line	1457
 	colm	44
 	synt	any
 	esusp
@@ -22227,7 +22995,7 @@ lab L66
 lab L68
 	mark	L70
 	str	33
-	line	1422
+	line	1457
 	colm	51
 	synt	any
 	esusp
@@ -22235,7 +23003,7 @@ lab L68
 lab L70
 	mark	L72
 	str	34
-	line	1423
+	line	1458
 	colm	18
 	synt	any
 	esusp
@@ -22243,7 +23011,7 @@ lab L70
 lab L72
 	mark	L74
 	str	35
-	line	1423
+	line	1458
 	colm	27
 	synt	any
 	esusp
@@ -22251,7 +23019,7 @@ lab L72
 lab L74
 	mark	L76
 	str	36
-	line	1423
+	line	1458
 	colm	35
 	synt	any
 	esusp
@@ -22259,7 +23027,7 @@ lab L74
 lab L76
 	mark	L78
 	str	37
-	line	1423
+	line	1458
 	colm	44
 	synt	any
 	esusp
@@ -22267,7 +23035,7 @@ lab L76
 lab L78
 	mark	L80
 	str	38
-	line	1423
+	line	1458
 	colm	50
 	synt	any
 	esusp
@@ -22275,7 +23043,7 @@ lab L78
 lab L80
 	mark	L82
 	str	39
-	line	1423
+	line	1458
 	colm	57
 	synt	any
 	esusp
@@ -22283,7 +23051,7 @@ lab L80
 lab L82
 	mark	L84
 	str	40
-	line	1423
+	line	1458
 	colm	65
 	synt	any
 	esusp
@@ -22291,7 +23059,7 @@ lab L82
 lab L84
 	mark	L86
 	str	41
-	line	1424
+	line	1459
 	colm	17
 	synt	any
 	esusp
@@ -22299,7 +23067,7 @@ lab L84
 lab L86
 	mark	L88
 	str	42
-	line	1424
+	line	1459
 	colm	23
 	synt	any
 	esusp
@@ -22307,7 +23075,7 @@ lab L86
 lab L88
 	mark	L90
 	str	43
-	line	1424
+	line	1459
 	colm	31
 	synt	any
 	esusp
@@ -22315,7 +23083,7 @@ lab L88
 lab L90
 	mark	L92
 	str	44
-	line	1424
+	line	1459
 	colm	40
 	synt	any
 	esusp
@@ -22323,7 +23091,7 @@ lab L90
 lab L92
 	mark	L94
 	str	45
-	line	1424
+	line	1459
 	colm	44
 	synt	any
 	esusp
@@ -22331,7 +23099,7 @@ lab L92
 lab L94
 	mark	L96
 	str	46
-	line	1424
+	line	1459
 	colm	51
 	synt	any
 	esusp
@@ -22339,7 +23107,7 @@ lab L94
 lab L96
 	mark	L98
 	str	47
-	line	1425
+	line	1460
 	colm	19
 	synt	any
 	esusp
@@ -22347,7 +23115,7 @@ lab L96
 lab L98
 	mark	L100
 	str	48
-	line	1425
+	line	1460
 	colm	26
 	synt	any
 	esusp
@@ -22355,7 +23123,7 @@ lab L98
 lab L100
 	mark	L102
 	str	49
-	line	1425
+	line	1460
 	colm	33
 	synt	any
 	esusp
@@ -22363,7 +23131,7 @@ lab L100
 lab L102
 	mark	L104
 	str	50
-	line	1425
+	line	1460
 	colm	40
 	synt	any
 	esusp
@@ -22371,7 +23139,7 @@ lab L102
 lab L104
 	mark	L106
 	str	51
-	line	1426
+	line	1461
 	colm	23
 	synt	any
 	esusp
@@ -22379,7 +23147,7 @@ lab L104
 lab L106
 	mark	L108
 	str	52
-	line	1426
+	line	1461
 	colm	28
 	synt	any
 	esusp
@@ -22387,7 +23155,7 @@ lab L106
 lab L108
 	mark	L110
 	str	53
-	line	1426
+	line	1461
 	colm	39
 	synt	any
 	esusp
@@ -22395,7 +23163,7 @@ lab L108
 lab L110
 	mark	L112
 	str	54
-	line	1426
+	line	1461
 	colm	47
 	synt	any
 	esusp
@@ -22403,7 +23171,7 @@ lab L110
 lab L112
 	mark	L114
 	str	55
-	line	1426
+	line	1461
 	colm	58
 	synt	any
 	esusp
@@ -22411,7 +23179,7 @@ lab L112
 lab L114
 	mark	L116
 	str	56
-	line	1426
+	line	1461
 	colm	67
 	synt	any
 	esusp
@@ -22419,7 +23187,7 @@ lab L114
 lab L116
 	mark	L118
 	str	57
-	line	1427
+	line	1462
 	colm	19
 	synt	any
 	esusp
@@ -22427,7 +23195,7 @@ lab L116
 lab L118
 	mark	L120
 	str	58
-	line	1427
+	line	1462
 	colm	27
 	synt	any
 	esusp
@@ -22435,7 +23203,7 @@ lab L118
 lab L120
 	mark	L122
 	str	59
-	line	1427
+	line	1462
 	colm	36
 	synt	any
 	esusp
@@ -22443,7 +23211,7 @@ lab L120
 lab L122
 	mark	L124
 	str	60
-	line	1427
+	line	1462
 	colm	45
 	synt	any
 	esusp
@@ -22451,7 +23219,7 @@ lab L122
 lab L124
 	mark	L126
 	str	61
-	line	1427
+	line	1462
 	colm	56
 	synt	any
 	esusp
@@ -22459,7 +23227,7 @@ lab L124
 lab L126
 	mark	L128
 	str	62
-	line	1427
+	line	1462
 	colm	65
 	synt	any
 	esusp
@@ -22467,7 +23235,7 @@ lab L126
 lab L128
 	mark	L130
 	str	63
-	line	1428
+	line	1463
 	colm	23
 	synt	any
 	esusp
@@ -22475,7 +23243,7 @@ lab L128
 lab L130
 	mark	L132
 	str	64
-	line	1428
+	line	1463
 	colm	33
 	synt	any
 	esusp
@@ -22483,7 +23251,7 @@ lab L130
 lab L132
 	mark	L134
 	str	65
-	line	1428
+	line	1463
 	colm	41
 	synt	any
 	esusp
@@ -22491,7 +23259,7 @@ lab L132
 lab L134
 	mark	L136
 	str	66
-	line	1428
+	line	1463
 	colm	52
 	synt	any
 	esusp
@@ -22499,7 +23267,7 @@ lab L134
 lab L136
 	mark	L138
 	str	67
-	line	1428
+	line	1463
 	colm	61
 	synt	any
 	esusp
@@ -22507,7 +23275,7 @@ lab L136
 lab L138
 	mark	L140
 	str	68
-	line	1429
+	line	1464
 	colm	21
 	synt	any
 	esusp
@@ -22515,7 +23283,7 @@ lab L138
 lab L140
 	mark	L142
 	str	69
-	line	1429
+	line	1464
 	colm	32
 	synt	any
 	esusp
@@ -22523,7 +23291,7 @@ lab L140
 lab L142
 	mark	L144
 	str	70
-	line	1429
+	line	1464
 	colm	36
 	synt	any
 	esusp
@@ -22531,7 +23299,7 @@ lab L142
 lab L144
 	mark	L146
 	str	71
-	line	1429
+	line	1464
 	colm	40
 	synt	any
 	esusp
@@ -22539,7 +23307,7 @@ lab L144
 lab L146
 	mark	L148
 	str	72
-	line	1429
+	line	1464
 	colm	45
 	synt	any
 	esusp
@@ -22547,7 +23315,7 @@ lab L146
 lab L148
 	mark	L150
 	str	73
-	line	1429
+	line	1464
 	colm	49
 	synt	any
 	esusp
@@ -22555,7 +23323,7 @@ lab L148
 lab L150
 	mark	L152
 	str	74
-	line	1429
+	line	1464
 	colm	56
 	synt	any
 	esusp
@@ -22563,7 +23331,7 @@ lab L150
 lab L152
 	mark	L154
 	str	75
-	line	1429
+	line	1464
 	colm	60
 	synt	any
 	esusp
@@ -22646,7 +23414,7 @@ lab L11
 lab L9
 lab L7
 lab L5
-	line	1418
+	line	1453
 	colm	4
 	synt	any
 	psusp
@@ -22654,13 +23422,13 @@ lab L5
 lab L2
 	efail
 lab L3
-	line	1418
+	line	1453
 	colm	4
 	synt	endsuspend
 	unmark
 lab L1
 	pnull
-	line	1430
+	line	1465
 	colm	1
 	synt	any
 	pfail
@@ -22694,14 +23462,14 @@ proc dehtml
 	con	10,010000,1,040
 	con	11,002000,1,0
 	declend
-	line	1439
+	line	1474
 	colm	12
 	synt	any
 	mark	L1
 	pnull
 	var	2
 	str	0
-	line	1441
+	line	1476
 	colm	7
 	synt	any
 	asgn
@@ -22709,7 +23477,7 @@ proc dehtml
 lab L1
 	mark	L2
 lab L3
-	line	1442
+	line	1477
 	colm	4
 	synt	while
 	mark0
@@ -22722,11 +23490,11 @@ lab L3
 	var	4
 	str	2
 	var	0
-	line	1442
+	line	1477
 	colm	24
 	synt	any
 	invoke	2
-	line	1442
+	line	1477
 	colm	18
 	synt	any
 	rasgn
@@ -22735,29 +23503,29 @@ lab L3
 	var	0
 	int	1
 	var	3
-	line	1442
+	line	1477
 	colm	57
 	synt	any
 	synt	any
 	sect
-	line	1442
+	line	1477
 	colm	50
 	synt	any
 	invoke	1
-	line	1442
+	line	1477
 	colm	16
 	synt	any
 	invoke	2
 	dup
 	int	3
-	line	1442
+	line	1477
 	colm	63
 	synt	any
 	plus
 	synt	any
 	sect
 	str	0
-	line	1442
+	line	1477
 	colm	69
 	synt	any
 	asgn
@@ -22765,20 +23533,20 @@ lab L4
 	unmark
 	goto	L3
 lab L5
-	line	1442
+	line	1477
 	colm	4
 	synt	endwhile
 	unmark
 lab L2
 	mark	L6
 	var	0
-	line	1443
+	line	1478
 	colm	9
 	synt	any
 	bscan
 	mark	L7
 lab L8
-	line	1444
+	line	1479
 	colm	7
 	synt	while
 	mark0
@@ -22788,22 +23556,22 @@ lab L8
 	var	6
 	var	4
 	str	4
-	line	1444
+	line	1479
 	colm	29
 	synt	any
 	invoke	1
-	line	1444
+	line	1479
 	colm	24
 	synt	any
 	invoke	1
-	line	1444
+	line	1479
 	colm	16
 	synt	any
 	cat
 	asgn
 	unmark
 	mark	L8
-	line	1445
+	line	1480
 	colm	10
 	synt	ifelse
 	mark	L11
@@ -22811,16 +23579,16 @@ lab L8
 	pnull
 	var	0
 	int	1
-	line	1445
+	line	1480
 	colm	30
 	synt	any
 	keywd	pos
-	line	1445
+	line	1480
 	colm	28
 	synt	any
 	synt	any
 	sect
-	line	1445
+	line	1480
 	colm	21
 	synt	any
 	invoke	1
@@ -22830,11 +23598,11 @@ lab L8
 	var	7
 	var	8
 	int	1
-	line	1446
+	line	1481
 	colm	25
 	synt	any
 	invoke	1
-	line	1446
+	line	1481
 	colm	18
 	synt	any
 	asgn
@@ -22846,18 +23614,18 @@ lab L13
 	dup
 	pnull
 	str	5
-	line	1447
+	line	1482
 	colm	23
 	synt	any
 	tabmat
-	line	1447
+	line	1482
 	colm	18
 	synt	any
 	cat
 	asgn
 	unmark
 lab L14
-	line	1448
+	line	1483
 	colm	13
 	synt	ifelse
 	mark	L15
@@ -22866,11 +23634,11 @@ lab L14
 	pnull
 	mark	L17
 	var	10
-	line	1448
+	line	1483
 	colm	33
 	synt	any
 	invoke	0
-	line	1448
+	line	1483
 	colm	36
 	synt	any
 	esusp
@@ -22878,25 +23646,25 @@ lab L14
 lab L17
 	var	11
 	var	10
-	line	1448
+	line	1483
 	colm	50
 	synt	any
 	invoke	0
-	line	1448
+	line	1483
 	colm	41
 	synt	any
 	invoke	1
 lab L18
-	line	1448
+	line	1483
 	colm	23
 	synt	any
 	tabmat
-	line	1448
+	line	1483
 	colm	20
 	synt	any
 	asgn
 	unmark
-	line	1449
+	line	1484
 	colm	16
 	synt	ifelse
 	mark	L19
@@ -22905,15 +23673,15 @@ lab L18
 	var	6
 	var	4
 	str	6
-	line	1449
+	line	1484
 	colm	37
 	synt	any
 	invoke	1
-	line	1449
+	line	1484
 	colm	32
 	synt	any
 	invoke	1
-	line	1449
+	line	1484
 	colm	26
 	synt	any
 	asgn
@@ -22922,16 +23690,16 @@ lab L18
 	pnull
 	var	0
 	int	1
-	line	1449
+	line	1484
 	colm	63
 	synt	any
 	keywd	pos
-	line	1449
+	line	1484
 	colm	61
 	synt	any
 	synt	any
 	sect
-	line	1449
+	line	1484
 	colm	54
 	synt	any
 	invoke	1
@@ -22939,18 +23707,18 @@ lab L18
 	mark	L21
 	var	8
 	int	1
-	line	1450
+	line	1485
 	colm	23
 	synt	any
 	invoke	1
 	unmark
 lab L21
 	var	12
-	line	1451
+	line	1486
 	colm	25
 	synt	any
 	bscan
-	line	1452
+	line	1487
 	colm	22
 	synt	if
 	mark0
@@ -22958,27 +23726,27 @@ lab L21
 	pnull
 	var	4
 	str	7
-	line	1452
+	line	1487
 	colm	33
 	synt	any
 	invoke	1
 	int	8
-	line	1452
+	line	1487
 	colm	42
 	synt	any
 	plus
-	line	1452
+	line	1487
 	colm	28
 	synt	any
 	invoke	1
 	unmark
-	line	1453
+	line	1488
 	colm	25
 	synt	ifelse
 	mark	L22
 	pnull
 	str	9
-	line	1453
+	line	1488
 	colm	28
 	synt	any
 	tabmat
@@ -22992,24 +23760,24 @@ lab L21
 	var	6
 	var	4
 	str	9
-	line	1453
+	line	1488
 	colm	62
 	synt	any
 	invoke	1
-	line	1453
+	line	1488
 	colm	57
 	synt	any
 	invoke	1
-	line	1453
+	line	1488
 	colm	51
 	synt	any
 	cat
 	str	10
-	line	1453
+	line	1488
 	colm	70
 	synt	any
 	cat
-	line	1453
+	line	1488
 	colm	42
 	synt	any
 	cat
@@ -23026,11 +23794,11 @@ lab L22
 	mark	L24
 	var	13
 	var	14
-	line	1454
+	line	1489
 	colm	53
 	synt	any
 	invoke	1
-	line	1454
+	line	1489
 	colm	60
 	synt	any
 	esusp
@@ -23038,32 +23806,32 @@ lab L22
 lab L24
 	int	11
 lab L25
-	line	1454
+	line	1489
 	colm	48
 	synt	any
 	invoke	1
-	line	1454
+	line	1489
 	colm	42
 	synt	any
 	cat
 	str	10
-	line	1454
+	line	1489
 	colm	64
 	synt	any
 	cat
-	line	1454
+	line	1489
 	colm	33
 	synt	any
 	cat
 	asgn
 lab L23
-	line	1453
+	line	1488
 	colm	25
 	synt	endifelse
-	line	1452
+	line	1487
 	colm	22
 	synt	endif
-	line	1451
+	line	1486
 	colm	25
 	synt	any
 	escan
@@ -23074,7 +23842,7 @@ lab L19
 	var	2
 	dup
 	var	7
-	line	1459
+	line	1494
 	colm	22
 	synt	any
 	cat
@@ -23085,13 +23853,13 @@ lab L26
 	var	2
 	dup
 	var	9
-	line	1460
+	line	1495
 	colm	22
 	synt	any
 	cat
 	asgn
 lab L20
-	line	1449
+	line	1484
 	colm	16
 	synt	endifelse
 	goto	L16
@@ -23100,13 +23868,13 @@ lab L15
 	var	2
 	dup
 	var	7
-	line	1464
+	line	1499
 	colm	19
 	synt	any
 	cat
 	asgn
 lab L16
-	line	1448
+	line	1483
 	colm	13
 	synt	endifelse
 	goto	L12
@@ -23116,24 +23884,24 @@ lab L11
 	dup
 	var	8
 	int	1
-	line	1467
+	line	1502
 	colm	27
 	synt	any
 	invoke	1
-	line	1467
+	line	1502
 	colm	18
 	synt	any
 	cat
 	asgn
 lab L12
-	line	1445
+	line	1480
 	colm	10
 	synt	endifelse
 lab L9
 	unmark
 	goto	L8
 lab L10
-	line	1444
+	line	1479
 	colm	7
 	synt	endwhile
 	unmark
@@ -23143,16 +23911,16 @@ lab L7
 	dup
 	var	6
 	int	11
-	line	1469
+	line	1504
 	colm	18
 	synt	any
 	invoke	1
-	line	1469
+	line	1504
 	colm	10
 	synt	any
 	cat
 	asgn
-	line	1443
+	line	1478
 	colm	9
 	synt	any
 	escan
@@ -23161,7 +23929,7 @@ lab L6
 	mark	L27
 	mark	L28
 	var	2
-	line	1472
+	line	1507
 	colm	4
 	synt	any
 	pret
@@ -23171,7 +23939,7 @@ lab L28
 	unmark
 lab L27
 	pnull
-	line	1473
+	line	1508
 	colm	1
 	synt	any
 	pfail
@@ -23192,23 +23960,23 @@ proc pkgfiles
 	con	3,002000,1,1
 	con	4,020000,2,057,134
 	declend
-	line	1488
+	line	1523
 	colm	12
 	synt	any
 	mark	L1
 	var	0
-	line	1490
+	line	1525
 	colm	6
 	synt	any
 	bscan
 lab L2
-	line	1490
+	line	1525
 	colm	8
 	synt	until
 	mark	L3
 	var	2
 	int	0
-	line	1490
+	line	1525
 	colm	17
 	synt	any
 	invoke	1
@@ -23220,11 +23988,11 @@ lab L3
 	var	3
 	var	4
 	cset	1
-	line	1491
+	line	1526
 	colm	15
 	synt	any
 	invoke	1
-	line	1491
+	line	1526
 	colm	10
 	synt	any
 	invoke	1
@@ -23238,11 +24006,11 @@ lab L6
 	mark	L8
 	var	6
 	cset	2
-	line	1492
+	line	1527
 	colm	28
 	synt	any
 	invoke	1
-	line	1492
+	line	1527
 	colm	34
 	synt	any
 	esusp
@@ -23250,67 +24018,67 @@ lab L6
 lab L8
 	int	0
 lab L9
-	line	1492
+	line	1527
 	colm	23
 	synt	any
 	invoke	1
 	cset	1
-	line	1492
+	line	1527
 	colm	19
 	synt	any
 	invoke	2
-	line	1492
+	line	1527
 	colm	12
 	synt	any
 	asgn
 	unmark
 lab L7
 	mark	L10
-	line	1493
+	line	1528
 	colm	7
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	1
-	line	1493
+	line	1528
 	colm	10
 	synt	any
 	size
 	int	3
-	line	1493
+	line	1528
 	colm	16
 	synt	any
 	numeq
 	pop
 	var	7
-	line	1493
+	line	1528
 	colm	26
 	synt	any
 	keywd	letters
 	var	1
-	line	1493
+	line	1528
 	colm	25
 	synt	any
 	invoke	2
 	pop
 	var	7
 	cset	4
-	line	1493
+	line	1528
 	colm	55
 	synt	any
 	keywd	subject
 	pnull
-	line	1493
+	line	1528
 	colm	65
 	synt	any
 	keywd	pos
 	int	3
-	line	1493
+	line	1528
 	colm	70
 	synt	any
 	plus
-	line	1493
+	line	1528
 	colm	47
 	synt	any
 	invoke	3
@@ -23321,7 +24089,7 @@ lab L7
 	pnull
 	var	8
 	int	3
-	line	1494
+	line	1529
 	colm	24
 	synt	any
 	invoke	1
@@ -23330,11 +24098,11 @@ lab L7
 	mark	L11
 	var	6
 	cset	2
-	line	1494
+	line	1529
 	colm	44
 	synt	any
 	invoke	1
-	line	1494
+	line	1529
 	colm	50
 	synt	any
 	esusp
@@ -23342,53 +24110,53 @@ lab L7
 lab L11
 	int	0
 lab L12
-	line	1494
+	line	1529
 	colm	39
 	synt	any
 	invoke	1
 	cset	1
-	line	1494
+	line	1529
 	colm	35
 	synt	any
 	invoke	2
-	line	1494
+	line	1529
 	colm	28
 	synt	any
 	cat
-	line	1494
+	line	1529
 	colm	15
 	synt	any
 	cat
 	asgn
-	line	1493
+	line	1528
 	colm	7
 	synt	endif
 	unmark
 lab L10
 	mark	L13
-	line	1495
+	line	1530
 	colm	7
 	synt	if
 	mark0
 	pnull
 	pnull
 	var	1
-	line	1495
+	line	1530
 	colm	10
 	synt	any
 	size
 	int	0
-	line	1495
+	line	1530
 	colm	16
 	synt	any
 	numgt
 	unmark
-	line	1495
+	line	1530
 	colm	25
 	synt	suspend
 	mark0
 	var	1
-	line	1495
+	line	1530
 	colm	25
 	synt	any
 	psusp
@@ -23396,17 +24164,17 @@ lab L10
 lab L14
 	efail
 lab L15
-	line	1495
+	line	1530
 	colm	25
 	synt	endsuspend
-	line	1495
+	line	1530
 	colm	7
 	synt	endif
 	unmark
 lab L13
 	var	8
 	int	3
-	line	1496
+	line	1531
 	colm	11
 	synt	any
 	invoke	1
@@ -23414,17 +24182,17 @@ lab L4
 	unmark
 	goto	L2
 lab L5
-	line	1490
+	line	1525
 	colm	8
 	synt	enduntil
-	line	1490
+	line	1525
 	colm	6
 	synt	any
 	escan
 	unmark
 lab L1
 	pnull
-	line	1498
+	line	1533
 	colm	1
 	synt	any
 	pfail
@@ -23435,43 +24203,43 @@ proc dbfilename
 	local	2,000000,plainnames
 	local	3,000000,plainname
 	declend
-	line	1500
+	line	1535
 	colm	12
 	synt	any
 	mark	L1
-	line	1501
+	line	1536
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	1
-	line	1501
+	line	1536
 	colm	7
 	synt	any
 	nonnull
 	unmark
 	mark	L2
 	var	1
-	line	1501
+	line	1536
 	colm	20
 	synt	any
 	pret
 lab L2
 	synt	any
 	pfail
-	line	1501
+	line	1536
 	colm	4
 	synt	endif
 	unmark
 lab L1
 	mark	L3
-	line	1502
+	line	1537
 	colm	4
 	synt	if
 	mark0
 	pnull
 	var	2
-	line	1502
+	line	1537
 	colm	7
 	synt	any
 	nonnull
@@ -23479,18 +24247,18 @@ lab L1
 	mark	L4
 	var	3
 	var	0
-	line	1502
+	line	1537
 	colm	40
 	synt	any
 	invoke	1
-	line	1502
+	line	1537
 	colm	24
 	synt	any
 	pret
 lab L4
 	synt	any
 	pfail
-	line	1502
+	line	1537
 	colm	4
 	synt	endif
 	unmark
@@ -23498,7 +24266,7 @@ lab L3
 	mark	L5
 	mark	L6
 	var	0
-	line	1503
+	line	1538
 	colm	4
 	synt	any
 	pret
@@ -23508,7 +24276,176 @@ lab L6
 	unmark
 lab L5
 	pnull
-	line	1504
+	line	1539
+	colm	1
+	synt	any
+	pfail
+	end
+proc fieldname
+	local	0,001000,f
+	local	1,000000,type
+	con	0,010000,8,164,162,145,145,156,157,144,145
+	con	1,002000,1,1
+	declend
+	line	1545
+	colm	12
+	synt	any
+	mark	L1
+	mark	L2
+	line	1546
+	colm	11
+	synt	ifelse
+	mark	L3
+	pnull
+	var	1
+	var	0
+	line	1546
+	colm	18
+	synt	any
+	invoke	1
+	str	0
+	line	1546
+	colm	22
+	synt	any
+	lexeq
+	unmark
+	pnull
+	pnull
+	pnull
+	var	0
+	line	1546
+	colm	42
+	synt	any
+	vfield	children
+	int	1
+	line	1546
+	colm	51
+	synt	any
+	subsc
+	line	1546
+	colm	54
+	synt	any
+	vfield	s
+	goto	L4
+lab L3
+	var	0
+lab L4
+	line	1546
+	colm	11
+	synt	endifelse
+	line	1546
+	colm	4
+	synt	any
+	pret
+lab L2
+	synt	any
+	pfail
+	unmark
+lab L1
+	pnull
+	line	1547
+	colm	1
+	synt	any
+	pfail
+	end
+proc keyword
+	local	0,001000,s
+	local	1,000040,rest
+	local	2,000000,any
+	con	0,020000,1,137
+	declend
+	line	1553
+	colm	12
+	synt	any
+lab L1
+	init	L3
+	mark	L2
+	pnull
+	var	1
+	pnull
+	pnull
+	line	1555
+	colm	20
+	synt	any
+	keywd	letters
+	line	1555
+	colm	32
+	synt	any
+	keywd	digits
+	line	1555
+	colm	29
+	synt	any
+	unions
+	cset	0
+	line	1555
+	colm	40
+	synt	any
+	unions
+	line	1555
+	colm	17
+	synt	any
+	asgn
+	unmark
+lab L2
+	einit	L1
+lab L3
+	mark	L4
+	line	1556
+	colm	4
+	synt	if
+	mark0
+	mark	L5
+	var	2
+	var	1
+	line	1556
+	colm	21
+	synt	any
+	keywd	subject
+	pnull
+	line	1556
+	colm	31
+	synt	any
+	keywd	pos
+	pnull
+	var	0
+	line	1556
+	colm	38
+	synt	any
+	size
+	line	1556
+	colm	36
+	synt	any
+	plus
+	line	1556
+	colm	14
+	synt	any
+	invoke	3
+	unmark
+	efail
+lab L5
+	pnull
+	unmark
+	mark	L6
+	pnull
+	var	0
+	line	1556
+	colm	54
+	synt	any
+	tabmat
+	line	1556
+	colm	47
+	synt	any
+	pret
+lab L6
+	synt	any
+	pfail
+	line	1556
+	colm	4
+	synt	endif
+	unmark
+lab L4
+	pnull
+	line	1557
 	colm	1
 	synt	any
 	pfail

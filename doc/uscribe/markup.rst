@@ -81,8 +81,9 @@ A list item can also hold a nested listing:
 Definition lists
 ----------------
 
-A term on its own line followed by an indented body. Blank lines inside
-the body start a new paragraph.
+A term on its own line followed by an indented body. The term takes the
+same inline markup as other text. Blank lines inside the body start a
+new paragraph.
 
 Source:
 

@@ -98,8 +98,10 @@ nothing.
 A shown 3D window is an OpenGL window: each frame is copied on the
 graphics card from the window's frame buffer to the screen, and nothing is
 read back unless the program reads pixels (`Pixel()`, `WriteImage()`,
-`CopyArea()` from the window) or draws 2D on the frame. A subwindow and
-a window that has subwindows still read each frame back.
+`CopyArea()` from the window) or draws 2D on the frame. The frame of a 3D
+subwindow is copied over its parent's picture the same way, unless another
+subwindow lies over it. A 3D window that has subwindows still reads each
+frame back.
 `UNICON_GLDIRECT=0` reads every frame back, as before.
 
 `UNICON_VSYNC=1` makes each frame wait for the display's refresh, `0`

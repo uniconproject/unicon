@@ -4,7 +4,7 @@
 #  the source must stay apart: x | |m() is not x || m().
 #
 
-class Gen(n)
+class Gen(n, f)
    method step() ; if (n +:= 1) < 4 then return "g" || n ; end
    method id(x) ; return x ; end
    method run(x, y)
@@ -14,6 +14,14 @@ class Gen(n)
       write(s)
       write(id(- -2), " ", id(1 - -1), " ", *id([x] ||| [y]))
       write(id(2 * *y), " ", image(id(x & &null)), " ", id(7 / /x) | "none")
+      self.f := 3.0 * *s
+      writes(f, " ")
+      self.f := 2 * *s * *y
+      writes(f, " ")
+      self.f := 2 - -*y
+      writes(f, " ")
+      self.f := s || |step() | "end"
+      write(f)
    end
 initially
    n := 0

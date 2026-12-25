@@ -1616,7 +1616,7 @@ function{1} Event(argv[argc])
       wbp w;
       C_integer i, t;
       tended struct descrip d;
-      int warg = 0;
+      int warg = 0, closed;
       if (argc>warg && is:file(argv[warg])) {
          d = argv[warg++];
          }
@@ -1642,7 +1642,12 @@ function{1} Event(argv[argc])
          SetFocus(w->window->win);
 #endif                                  /* MSWindows */
       d = nulldesc;
+      hold_binding(w);          /* another thread may close w meanwhile */
       i = wgetevent(w, &d, t);
+      closed = (i == 0 && is:integer(d) && IntVal(d) == WINDOWCLOSED &&
+                !(w->window->inputmask & WindowClosureMask));
+      if (i != 0)
+         free_binding(w);
       if (i == -3) {
          if (t < 0) {
             /* Something's wrong, but what?  */
@@ -1658,11 +1663,16 @@ function{1} Event(argv[argc])
          else
             evwin = argv[warg-1];
          set_lasteventwin(&evwin);
-         if (is:integer(d) && IntVal(d)==WINDOWCLOSED &&
-             !(w->window->inputmask & WindowClosureMask)) {
-            /* closed, don't accept more I/O on it */
+         /* closed, don't accept more I/O on it */
+#ifdef MSWindows
+         if (closed)
             BlkLoc(evwin)->File.status &= ~(Fs_Read|Fs_Write);
-            }
+#else                                   /* MSWindows */
+         /* nor will close(), so let go of the window here */
+         if (closed && release_window(&evwin))
+            free_binding(w);
+#endif                                  /* MSWindows */
+         free_binding(w);               /* not held any more */
          return d;
          }
       else if (i == -1)
@@ -2335,7 +2345,6 @@ function{0,1} Pending(argv[argc])
       wbp w;
       int warg = 0;
       wsp ws;
-      int i;
       int isclosed = 0;
 
       /* not using OptWindow() macro here since Pending() does no I/O */
@@ -2343,8 +2352,9 @@ function{0,1} Pending(argv[argc])
       if (argc>warg && is:file(argv[warg])) {
          if ((BlkD(argv[warg],File)->status & Fs_Window) == 0)
             runerr(140,argv[warg]);
-         if ((BlkD(argv[warg],File)->status & Fs_Write) == 0)
-            isclosed = 1;
+         /* a closed window value has no window any more */
+         if ((BlkD(argv[warg],File)->status & (Fs_Read|Fs_Write)) == 0)
+            fail;
 
          w = BlkD(argv[warg],File)->fd.wb;
 #ifdef ConsoleWindow
@@ -2359,7 +2369,7 @@ function{0,1} Pending(argv[argc])
               (BlkD(kywd_xwin[XKey_Window],File)->status & Fs_Window)))
             runerr(140,kywd_xwin[XKey_Window]);
          if ((BlkD(kywd_xwin[XKey_Window],File)->status& (Fs_Read|Fs_Write))==0)
-            isclosed = 1;
+            fail;
          w = BlkLoc(kywd_xwin[XKey_Window])->File.fd.wb;
          if (ISCLOSED(w))
             isclosed = 1;
@@ -2373,9 +2383,8 @@ function{0,1} Pending(argv[argc])
        * put additional arguments to Pending on the pending list in
        * guaranteed consecutive order.
        */
-      for (i = warg; i < argc; i++) {
-         c_put(&(ws->listp), &argv[i]);
-         }
+      if (warg < argc)
+         evq_put(ws, &argv[warg], argc - warg);
 
       /*
        * retrieve any events that might be relevant before returning the
@@ -2756,8 +2765,8 @@ function{1} Uncouple(w)
       if ((BlkD(w,File)->status & Fs_Window) == 0) runerr(140,w);
       if ((BlkLoc(w)->File.status & (Fs_Read|Fs_Write)) == 0) runerr(142,w);
       _w_ = BlkLoc(w)->File.fd.wb;
-      BlkLoc(w)->File.status = Fs_Window; /* no longer open for read/write */
-      free_binding(_w_);
+      if (release_window(&w))           /* no longer open for read/write */
+         free_binding(_w_);
       return w;
       }
 end

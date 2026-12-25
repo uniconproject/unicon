@@ -1041,6 +1041,7 @@ int ffi_copyback(struct uffi_type *t, dptr dp, char *buf, word nbuf)
       return 0;
       }
    if (BlkType(ep) == T_Realarray) {
+      ArrStamp(ep) = 0;
       for (i = 0; i < n; i++) {
          ffi_getelem(t, buf, i, &v);
          Blk(ep, Realarray)->a[i] = t->isreal ? v.r :
@@ -2230,6 +2231,9 @@ int glue(int argc, dptr dargv, dptr rslt, continuation succ_cont)
       UqByteArgs(argc, dargv);
       status = (*func)(argc, dargv);    /* call func */
       rtout_back();
+#ifdef Arrays
+      (void)ATOMIC_ADD(array_ccalls, 1);
+#endif                                  /* Arrays */
       }
 
    /*
@@ -2282,6 +2286,9 @@ int glue(int argc, dptr dargv)
       UqByteArgs(argc, dargv);
       status = (*func)(argc, dargv);    /* call func */
       rtout_back();
+#ifdef Arrays
+      (void)ATOMIC_ADD(array_ccalls, 1);
+#endif                                  /* Arrays */
       }
 
    if (status == 0)

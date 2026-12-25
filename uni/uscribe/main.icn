@@ -152,6 +152,8 @@ procedure renderHtml(docs, labels)
     reports := &null
     if allDocsAreReports(docs) then
         reports := 1
+    # The search index holds the text that links show.
+    every labels.resolve(!docs)
     indexDocs := []
     every doc := !docs do
         put(indexDocs, [
@@ -176,7 +178,6 @@ procedure renderHtml(docs, labels)
 
     every i := 1 to *docs do {
         doc := docs[i]
-        labels.resolve(doc)
         outPath := targetDir || "/" || chapterOutputName(doc.getSrcName())
         f := open(outPath, "w") | stop("uscribe: could not write '", outPath, "'")
         outp := HtmlOutputter()
@@ -436,18 +437,31 @@ end
 # <tt>Libraries at</tt> (install prefix, e.g. <tt>lib/unicon</tt>).
 #</p>
 procedure themeSearchRoots()
-    local src, bin, lib
+    local src, lib
     suspend "./themes"
     suspend "../themes"
     suspend "themes"
     if src := (&features ? (="Sources at " & tab(0))) then
         suspend trimDirSep(src) || "/uni/uscribe/themes"
-    if bin := (&features ? (="Binaries at " & tab(0))) then
-        suspend dirname(trimDirSep(bin)) || "/uni/uscribe/themes"
+    suspend uniconTree(&features) || "/uni/uscribe/themes"
     if lib := (&features ? (="Libraries at " & tab(upto(';') | 0))) then {
         suspend trimDirSep(lib) || "/uni/uscribe/themes"
         suspend trimDirSep(lib) || "/uscribe/themes"
         }
+end
+
+#<p>
+# The Unicon tree: the parent of the directory that a line of
+# <tt>&features</tt> names after <tt>Binaries at</tt>. MS Windows
+# separates directories with backslashes there.
+# <[param feature a line of &features]>
+# <[fails if the line names no directory]>
+#</p>
+procedure uniconTree(feature)
+    local bin
+    feature ? (="Binaries at " & (bin := trimDirSep(tab(0)))) | fail
+    if not find("/", bin) then bin := map(bin, "\\", "/")
+    return dirname(bin)
 end
 
 #<p>
@@ -490,14 +504,13 @@ end
 # <[fails if none of the Unicon search roots look valid]>
 #</p>
 procedure uniconThemesRoot()
-    local src, bin, lib, root
+    local src, lib, root
     if src := (&features ? (="Sources at " & tab(0))) then {
         root := trimDirSep(src) || "/uni/uscribe/themes"
         if fileReadable(root || "/_shared/search.js") then
             return root
         }
-    if bin := (&features ? (="Binaries at " & tab(0))) then {
-        root := dirname(trimDirSep(bin)) || "/uni/uscribe/themes"
+    if root := uniconTree(&features) || "/uni/uscribe/themes" then {
         if fileReadable(root || "/_shared/search.js") then
             return root
         }
@@ -928,7 +941,8 @@ procedure collectSearchWalk(nodeList, buf)
             "Paragraph" | "ListItem" | "Admonition" | "CliCmd" | "Emphasis" | "Strong" |
             "TableCell" | "DefinitionItem": {
                 if n.nodeType() == "DefinitionItem" then
-                    put(buf, n.getTerm())
+                    collectSearchWalk(\n.getTermNodes() |
+                                      parseInline(n.getTerm()), buf)
                 if n.nodeType() == "CliCmd" then
                     put(buf, n.getSignature())
                 collectSearchWalk(n.getChildren(), buf)
@@ -942,8 +956,11 @@ procedure collectSearchWalk(nodeList, buf)
             "Text" | "Literal" | "ScriptText": {
                 put(buf, n.getText())
                 }
-            "Hyperlink": {
+            "Hyperlink" | "Reference": {
                 put(buf, n.getText())
+                }
+            "PendingXref": {
+                put(buf, n.getLabel())
                 }
             "CodeBlock": {
                 every put(buf, !n.getLines())

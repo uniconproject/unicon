@@ -1,0 +1,175 @@
+#
+# The values that declarations give the uniforms of a shader of the
+# program's own: numbers, vectors, matrices and arrays, written with
+# constructors and arithmetic, and what is set over them and taken back.
+#
+global w
+
+procedure main()
+   local s, e
+
+   w := open("uniforms", "gl", "size=160,120", "bg=black", "buffer=on",
+             "gamma=1.0",
+             if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden") | stop("no 3D window: ", &errortext)
+
+   # numbers, and arithmetic on them
+   setup()
+   s := Shading(w, """
+      uniform float a = 0.25 + 0.5 * 0.5;
+      uniform float b = -(1.0 - 3.0) / 4.0, c = 1e-1 * 10.;
+      uniform int n = 7 / 2 * 2 + 0x10 - 16;
+      uniform bool yes = true, no = false;
+      uniform uint u = 3u;
+      vec4 surface(vec4 k) {
+         return vec4(a, yes && !no ? b : 0.0,
+                     float(n) / 12.0 * c * float(u) / 3.0, 1.0);
+      }""")
+   ball()
+   show(s.params)
+   result("numbers", create is(80, 60, 128, 128, 128))
+   s.params["a"] := 1
+   s.params["n"] := 0
+   result("set over them", create is(80, 60, 255, 128, 0))
+   s.params["a"] := &null
+   result("and back", create is(80, 60, 128, 128, 0))
+
+   # vectors of every kind
+   setup()
+   s := Shading(w, """
+      uniform vec3 v = vec3(0.5);
+      uniform vec4 q = vec4(vec2(1, 0), 0.5, 1);
+      uniform vec2 h = vec2(1.0, 3.0) / 2.0 - 0.5;
+      uniform ivec3 iv = ivec3(2, 4, 8) / 2;
+      uniform bvec2 bv = bvec2(true, false);
+      uniform uvec2 uv = uvec2(1u, 2u);
+      vec4 surface(vec4 k) {
+         return vec4(v.y * q.x + q.y + h.x,
+                     float(iv.y) / 2.0 * q.z * h.y * float(uv.x),
+                     bv.x && !bv.y ? float(iv.z) / 4.0 * q.w / float(uv.y)
+                                   : 0.0, 1.0);
+      }""")
+   ball()
+   show(s.params)
+   result("vectors", create is(80, 60, 128, 128, 128))
+
+   # matrices and arrays
+   setup()
+   s := Shading(w, """
+      uniform float part[3] = float[3](0.25, 0.5, 1.0);
+      uniform vec3 pal[2] = vec3[](vec3(1.0, 0.0, 0.0),
+                                   vec3(0.0, 0.5, 1.0));
+      uniform int which[2] = int[2](1, 0);
+      uniform mat3 m = mat3(0.5);
+      uniform mat2 r = mat2(0.0, 1.0,
+                            0.25, 0.0);
+      uniform mat4 big = mat4(2.0) * 0.5;
+      vec4 surface(vec4 k) {
+         vec3 c = pal[which[0]] * part[2] + pal[which[1]] * part[0];
+         return vec4(c.r + m[1][1] - m[0][1] - 0.25, c.g * r[0][1],
+                     c.b * r[1][0] * 2.0 * big[3][3] + big[3][0], 1.0);
+      }""")
+   ball()
+   result("matrices and arrays", create is(80, 60, 128, 128, 128))
+
+   # what Shading() gives, though it is nothing, over the shader's own
+   setup()
+   Shading(w, """
+      uniform float amount = 1.0;
+      uniform vec3 color = vec3(1.0);
+      vec4 surface(vec4 k) { return vec4(amount, 0.5, color.b, 1.0); }""",
+      0, "black")
+   ball()
+   result("nothing over them", create is(80, 60, 0, 128, 0))
+
+   # in an effect, and beside a uniform of the renderer's own
+   setup()
+   Shading(w, "flat")
+   Fg(w, "red")
+   ball()
+   e := Effect(w, """
+      uniform float amount = 0.25;
+      uniform vec3 tint = vec3(0, 0.5, 1) * 0.5;
+      vec4 screen(vec4 color, vec2 at) {
+         return vec4(color.rgb * amount + tint, 1.0);
+      }""", 0.5)
+   result("an effect", create is(80, 60, 128, 64, 128))
+   Effect(w)
+
+   # an error after such declarations is on its own line
+   setup()
+   bad("a later line", "uniform vec3 a = vec3(1.0,\n   0.5,\n   0.0);\n" ||
+       "uniform float b\n   =\n   2.0;\n" ||
+       "vec4 surface(vec4 c) {\n   return oops;\n}")
+   # a value of the wrong size
+   bad("too few numbers", "\nuniform vec3 a = vec2(1.0);\n" ||
+       "vec4 surface(vec4 c) { return vec4(a, 1.0); }")
+
+   # functions, constants and products of matrices
+   works("a function", "\nuniform float x = sin(0.0) + 0.5;")
+   works("a constant", "const float K = 0.5;\nuniform float x = K;")
+   works("a matrix product",
+         "\nuniform mat2 mm = mat2(1.0) * mat2(0.5);\nfloat x = mm[0][0];")
+   close(w)
+end
+
+procedure setup()
+   EraseArea(w)
+   WAttrib(w, "light0=on, ambient black; diffuse white; from 0.0,0.0,1.0")
+   Fg(w, "diffuse red; ambient black; specular black")
+end
+
+procedure ball()
+   DrawSphere(w, 0, 0, -3, 1)
+end
+
+procedure part(x, y, i)
+   local l
+   l := []
+   Pixel(w, x, y, 1, 1) ? while put(l, tab(many(&digits)) / 257) do move(1)
+   return l[i]
+end
+
+# whether the pixel at x, y has about this color
+procedure is(x, y, r, g, b)
+   local l
+   l := [part(x, y, 1), part(x, y, 2), part(x, y, 3)]
+   if abs(l[1] - r) < 6 & abs(l[2] - g) < 6 & abs(l[3] - b) < 6 then return
+   write("   ", x, ",", y, " is ", l[1], " ", l[2], " ", l[3])
+end
+
+procedure result(what, c)
+   Refresh(w)
+   write(what, ": ", if @c then "ok" else "wrong")
+end
+
+procedure show(t)
+   local k, s
+   every k := !sort(t) do {
+      writes("   ", k[1], ":")
+      if type(k[2]) == "list" then every writes(" ", !k[2])
+      else writes(" ", k[2])
+      write()
+      }
+end
+
+# a shader that is to be an error on the line it names
+procedure bad(what, src)
+   &error := 1
+   Shading(w, src)
+   if &error = 1 then {
+      &error := 0
+      write(what, ": no error")
+      return
+      }
+   write(what, ": ", &errornumber, " ",
+         &errortext ? tab(many(&letters ++ &digits ++ ' ')))
+end
+
+# a shader that draws gray with the value that the compiler works out for x
+procedure works(what, decl)
+   setup()
+   Shading(w, decl || "\nvec4 surface(vec4 c) { return vec4(vec3(x), 1.0); }")
+   ball()
+   result(what, create is(80, 60, 128, 128, 128))
+end

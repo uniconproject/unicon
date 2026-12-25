@@ -11,7 +11,7 @@
 procedure main()
    local kywds, klist, line, f, k, i
    local hfile, lfile
-   local n2v, maxk, kname
+   local n2v, maxk, kname, byval
 
    n2v := table(0)              # A map from keyword name to value
    maxk := 0                    # Highest keyword value
@@ -53,18 +53,21 @@ procedure main()
 
    klist := sort(kywds)
 
-   # write defined constants to keyword.h
+   # write defined constants to keyword.h, and the keyword list to kdefs.h
+   # in order of value: the interpreter finds a keyword's function by its
+   # value's position in that list
    hfile := wopen("keyword.h", "Keyword manifest constants")
    lfile := wopen("../h/kdefs.h", "Keyword list")
+   byval := table()
    every k := !klist do {
       kname := "K_" || map(k,&lcase,&ucase)
-      if (i:=n2v[k]) > 0 then { # Preserve existing value
-         write(hfile, "#define ", left(kname,13), right(i,3))
-      } else if i = 0 then {    # make a new value after all the others
-         write(hfile, "#define ", left(kname,13), right(maxk+:=1,3))
-      }
-      if i >= 0 then write(lfile, "KDef(", k, ",", kname, ")")
+      if (i:=n2v[k]) = 0 then   # make a new value after all the others
+         i := (maxk+:=1)
+      write(hfile, "#define ", left(kname,13), right(i,3))
+      byval[i] := "KDef(" || k || "," || kname || ")"
    }
+   every i := 1 to *byval do
+      write(lfile, \byval[i]) | stop("no keyword has the value ", i)
 end
 
 

@@ -781,14 +781,16 @@ LRESULT_CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
          handle_mouse(wb,msg,wp,lp);
       return 0;
    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
-      handle_mouse(wb,msg,wp,lp);
 #ifdef Graphics3D
       if (wb->context->is_3D && wb->window->app_use_selection3D){
-          wb->window->selectionrendermode = 1;
+          evq_picking(wb->window, 1);
+          handle_mouse(wb,msg,wp,lp);
           redraw3D(wb);
-          wb->window->selectionrendermode = 0;
+          evq_picking(wb->window, 0);
           }
+      else
 #endif                                  /* Graphics3D */
+      handle_mouse(wb,msg,wp,lp);
       return 0;
    case WM_LBUTTONUP:   case WM_RBUTTONUP:   case WM_MBUTTONUP:
       handle_mouse(wb,msg,wp,lp);
@@ -1409,7 +1411,8 @@ int wputc(int ci, wbp w)
    }
 
 /*
- * wgetq - get event from pending queue
+ * wgetq - get event from pending queue; wait at most t milliseconds for one
+ *  if t > 0, and return -2 when there was none
  */
 int wgetq(wbp w, dptr res, int t)
    {
@@ -1417,6 +1420,7 @@ int wgetq(wbp w, dptr res, int t)
    wsp ws;
    int first = 0, i = 0, j;
    int hascaret = 0;
+   DWORD start = GetTickCount(), passed;
    extern jmp_buf mark_sj;
    FILE *f;
 
@@ -1426,8 +1430,7 @@ int wgetq(wbp w, dptr res, int t)
       /*
        * grab the built up queue
        */
-      if (!EVQUEEMPTY(ws)) {
-         EVQUEGET(ws, *res);
+      if (!EVQUEEMPTY(ws) && EVQUEGET(ws, *res)) {
          if (ws->hasCaret && ws->iconwin) {
             HideCaret(ws->iconwin);
             DestroyCaret();
@@ -1446,6 +1449,20 @@ int wgetq(wbp w, dptr res, int t)
          ws->hasCaret = 1;
          }
       i++;
+      if (t > 0 && !PeekMessage(&m, NULL, 0, 0, PM_NOREMOVE)) {
+         passed = GetTickCount() - start;
+         if (passed >= (DWORD)t ||
+             MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)t - passed,
+                                       QS_ALLINPUT) == WAIT_TIMEOUT) {
+            if (ws->hasCaret && ws->iconwin) {
+               HideCaret(ws->iconwin);
+               DestroyCaret();
+               ws->hasCaret = 0;
+               }
+            return -2;                  /* timer expired */
+            }
+         continue;
+         }
       if (GetMessage(&m, NULL, 0, 0) == 0) longjmp(mark_sj, -1);
       TranslateMessage(&m);
       DispatchMessage(&m);
@@ -2022,8 +2039,10 @@ int alc_rgb(wbp w, SysColor rgb)
 int setfg(wbp w, char *val)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, val, &r, &g, &b, &a) == Succeeded) {
+      val = color_name(val, r, g, b, name, sizeof name);
       wc->fg = mscolor(w, r, g, b);
       if (alc_rgb(w, wc->fg) == Failed) return Failed;
       if (!wc->fgname) wc->fgname = salloc(val);
@@ -2048,8 +2067,10 @@ int setfg(wbp w, char *val)
 int setbg(wbp w, char *val)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, val, &r, &g, &b, &a) == Succeeded) {
+      val = color_name(val, r, g, b, name, sizeof name);
       wc->bg = mscolor(w, r, g, b);
       if (alc_rgb(w, wc->bg) == Failed) return Failed;
       if (!wc->bgname) wc->bgname = salloc(val);
@@ -2237,6 +2258,13 @@ int n;
    {
    if (n < 1)
       return;
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (w->context->is_3D && w->context->font3d != NULL &&
+       w->context->font3d->spec != NULL) {
+      snprintf(answer, n, "%s", w->context->font3d->spec);
+      return;
+      }
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    snprintf(answer, n, "%s", w->context->font->name);
    }
 

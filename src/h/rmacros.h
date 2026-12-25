@@ -1115,11 +1115,23 @@ static inline word uq_char_key(const unsigned char *p, int w)
    (char *)(bp)->Intarray.a : (char *)(bp)->Realarray.a)
 
 /*
+ * ArrStamp - a mark in an array of reals by which who keeps a copy of its
+ *  elements, as the 3D renderer does, sees whether they may have changed.
+ *  It gives the array a stamp that no other has, and every assignment to
+ *  an element sets it back to 0.  C code stores without that:
+ *  array_ccalls counts the calls that may have done it, and an array
+ *  outside the block region, which C may use at any time, is never to be
+ *  trusted, nor is any while the program has threads.  A garbage
+ *  collection can move another array to where this one was.
+ */
+#define ArrStamp(bp) ((bp)->Realarray.stamp)
+
+/*
  * ArrayAsgn - assign *yp to *xp, an element of an array of integers or
  *  reals, and produce Succeeded or Failed as array_asgn() does.  An
  *  integer into an integer array, or a real held in its descriptor into
- *  a real array, is stored here when the array is still an array and no
- *  other thread shares it: array_asgn() takes no lock for such an array
+ *  a real array without a stamp, is stored here when the array is still
+ *  an array and no other thread shares it: array_asgn() takes no lock for such an array
  *  either, and nothing here is called, so nothing can allocate or count
  *  the thread out.  Anything else goes to array_asgn().  *xp is read
  *  once, before the store.
@@ -1139,7 +1151,8 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #ifdef DescriptorDouble
 #define ArrayAsgnReal(ax, ay, ab) \
    ((ay)->dword == D_Real && (ab)->Realarray.title == T_Realarray && \
-    ArrKind(ab) == 0 && ArrayUnshared((ab)->Realarray.listp) && \
+    ArrKind(ab) == 0 && ArrStamp(ab) == 0 && \
+    ArrayUnshared((ab)->Realarray.listp) && \
     ArrayStill((ab)->Realarray.listp)) ? \
       (*(double *)((word *)VarLoc(*(ax)) + Offset(*(ax))) = \
          (ay)->vword.realval, Succeeded) :

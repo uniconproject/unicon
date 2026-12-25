@@ -61,6 +61,13 @@ procedure main()
    DrawString(w, -9.0 / 64, 0, -20.0 / 64, "\xe9\xe9\xe9\xe9")
    expect("latin-1", lit(w, 16, 80, 90, 50), n, n)
 
+   # the font attribute is the last one set, a redraw or not
+   v := Clone(w, "font=typewriter,bold,12")
+   Refresh(w)
+   write("fonts: ", WAttrib(w, "font"), " ", Font(v))
+   Font(v, "mono,bold,12")
+   write("fonts: ", WAttrib(w, "font"), " ", WAttrib(v, "font"))
+
    # a character beyond Latin-1: an em dash is a bar and nothing else
    erase(w)
    Font(w, "sans,4,polygon")

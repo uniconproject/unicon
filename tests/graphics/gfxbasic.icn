@@ -106,6 +106,15 @@ procedure main()
             else Pixel(w, 1, 1, 1, 1) || " is not " || ColorValue(c))
       }
 
+   # red, green and blue in one to four hexadecimal digits each
+   every c := "#123" | "#ABCdef" | "#123456789" | " #123456789abc" |
+              "#" | "#12" | "#12345" | "#12g" | "#12 456" | "#123456 " do
+      write("color ", image(c), ": ",
+            if near(ColorValue(w, c), "4369,8738,13107" |
+                    "43947,52685,61423" | "4656,17760,30864" |
+                    "4660,22136,39612") then "ok"
+            else ColorValue(w, c) | "none")
+
    # X11's color names and its rgb: form name display colors
    if not (&features == "MS Windows") then
       every c := ["SteelBlue3", "rgb:4f/94/cd"] | ["gray50", "rgb:7f/7f/7f"] |
@@ -178,6 +187,16 @@ procedure main()
       close(v)
       }
    write("visible close: ok")
+
+   # freeing the foreground color leaves it as the foreground
+   v := open("freed", "g", "canvas=hidden", "fg=1234,5678,910") |
+      stop("no window")
+   FreeColor(v, "1234,5678,910")
+   v2 := open("other", "g", "canvas=hidden", "fg=4321,8765,109") |
+      stop("no window")
+   write("freed color: ", Fg(v))
+   close(v2)
+   close(v)
 end
 
 # the number and bounding box of the pixels of color c

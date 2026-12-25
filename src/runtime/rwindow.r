@@ -86,13 +86,21 @@ char *evquesub(wbp w, int i)
  * returns 0 for success, -1 if window died or EOF, -2 for malformed queue,
  *    -3 if timeout expired
  */
+static int getevent(wbp w, dptr res, int t);
+
 int wgetevent(wbp w, dptr res, int t)
    {
-   struct descrip xdesc, ydesc;
-#ifdef Graphics3D
-   struct descrip pickdesc;
-   struct b_list *hp;
-#endif                                  /* Graphics3D */
+   int r;
+
+   hold_binding(w);             /* another thread may close w meanwhile */
+   r = getevent(w, res, t);
+   free_binding(w);
+   return r;
+   }
+
+static int getevent(wbp w, dptr res, int t)
+   {
+   struct descrip ev[4], xdesc, ydesc;
    uword i;
    int retval;
    int waited = 0;
@@ -151,33 +159,21 @@ int wgetevent(wbp w, dptr res, int t)
          return -3;                                     /* timeout expired */
       }
 
-   retval = wgetq(w,res,t);
+   retval = wgetq(w,ev,t);
    if (retval == -1)
       return -1;                                        /* window died */
    if (retval == -2)
       return -3;                                        /* timeout expired */
 
-   if (BlkD(w->window->listp,List)->size < 2)
-      return -2;                                        /* malformed queue */
-
-   wgetq(w,&xdesc,-1);
-   wgetq(w,&ydesc,-1);
-
+   *res = ev[0];
+   xdesc = ev[1];
+   ydesc = ev[2];
 #ifdef Graphics3D
-   hp = BlkD(w->window->listp, List);
-   if (hp->size > 0) {   /* we might have picking results */
-      c_traverse( hp , &pickdesc ,0);
-      if (is:list(pickdesc))  /* pull out the picking results */
-         wgetq( w, &amperPick, -1);
-     else
-        amperPick = nulldesc;
-      }
-   else
-        amperPick = nulldesc;
+   amperPick = ev[3];
 #endif                                  /* Graphics3D */
 
    if (xdesc.dword != D_Integer || ydesc.dword != D_Integer)
-      return -2;                        /* bad values on queue */
+      return -2;                        /* malformed queue */
 
    IntVal(amperX) = IntVal(xdesc) & 0xFFFF;             /* &x */
    if (IntVal(amperX) >= 0x8000)
@@ -517,6 +513,22 @@ void set_lasteventwin(dptr d)
 }
 
 /*
+ * release_window(d) - the window value d is no longer open.  Returns 1 for
+ * the one that closes it, which then lets go of its binding, and 0 if it was
+ * closed before.
+ */
+int release_window(dptr d)
+{
+   int first;
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   first = (BlkD(*d,File)->status != Fs_Window);
+   BlkLoc(*d)->File.status = Fs_Window;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   return first;
+}
+
+/*
  * Assignment side-effects for &x,&y,&row,&col
  */
 int xyrowcol(dptr dx)
@@ -599,8 +611,7 @@ void qevent( wsp ws,         /* canvas */
              uword t,        /* ms clock value */
              long f)         /* modifier key flags */
    {
-   dptr q = &(ws->listp);       /* a window's event queue (Icon list value) */
-   struct descrip d;
+   struct descrip d[3];
    uword ivl, mod;
    int expo;
 
@@ -626,12 +637,83 @@ void qevent( wsp ws,         /* canvas */
    else
       ivl = 0;                          /* report 0 if interval unknown */
 
-   c_put(q, e);
-   d.dword = D_Integer;
-   IntVal(d) = mod | (x & 0xFFFF);
-   c_put(q, &d);
-   IntVal(d) = (ivl << 16) | (y & 0xFFFF);
-   c_put(q, &d);
+   d[0] = *e;
+   d[1].dword = d[2].dword = D_Integer;
+   IntVal(d[1]) = mod | (x & 0xFFFF);
+   IntVal(d[2]) = (ivl << 16) | (y & 0xFFFF);
+   evq_put(ws, d, 3);
+   }
+
+/*
+ * A thread that handles X11's or SDL's events adds to a window's event
+ * queue while another one takes from it.  MTX_EVENTWIN keeps the queue whole
+ * and the entries of an event together.
+ *
+ * evq_put(ws, d, n) - put the n values of d on the event queue of ws
+ */
+void evq_put(wsp ws, dptr d, int n)
+   {
+   int i;
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   for (i = 0; i < n; i++)
+      c_put(&(ws->listp), &d[i]);
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   }
+
+#ifdef Graphics3D
+/*
+ * evq_picking(ws, on) - while on, a redraw of ws looks for what the mouse
+ *  picks and puts a list of it after the event of the mouse press, which
+ *  stays on the queue until then.
+ */
+void evq_picking(wsp ws, int on)
+   {
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   ws->selectionrendermode = on;
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   }
+#endif                                  /* Graphics3D */
+
+/*
+ * evq_get(ws, d) - take the first event off the event queue of ws: d[0] gets
+ *  the event, noted as an echo if it is a string, d[1] and d[2] get x and y,
+ *  and d[3] the list of what was picked in 3D, or &null.  d[1] is &null if
+ *  the queue is malformed.  Returns 0 if there is no event to take.
+ */
+int evq_get(wsp ws, dptr d)
+   {
+   int got;
+   struct b_list *hp;
+   struct descrip pick;
+
+   MUTEX_LOCKID_CONTROLLED(MTX_EVENTWIN);
+   hp = BlkD(ws->listp, List);
+   d[1] = d[2] = d[3] = pick = nulldesc;
+#ifdef Graphics3D
+   if (ws->selectionrendermode && hp->size <= 3) {
+      MUTEX_UNLOCKID(MTX_EVENTWIN);
+      return 0;
+      }
+#endif                                  /* Graphics3D */
+   got = c_get(hp, d);
+   if (got && hp->size >= 2) {
+      c_get(hp, &d[1]);
+      c_get(hp, &d[2]);
+      if (hp->size > 0) {
+         c_traverse(hp, &pick, 0);
+         if (is:list(pick))
+            c_get(hp, &d[3]);
+         }
+      }
+   if (got && Qual(*d)) {
+      ws->eventQueue[ws->eQfront++] = *StrLoc(*d);
+      if (ws->eQfront >= EQUEUELEN)
+         ws->eQfront = 0;
+      ws->eQback = ws->eQfront;
+      }
+   MUTEX_UNLOCKID(MTX_EVENTWIN);
+   return got;
    }
 
 /*
@@ -740,7 +822,7 @@ void call_filepart_openlog_because_macOS_clang_is_too_smart() {
  */
 void wputstr(wbp w, char *s, int len)
    {
-   char *s2 = s;
+   char *s2, *copy = NULL;
    tended struct descrip result;
 
 #ifdef ConsoleWindow
@@ -805,6 +887,14 @@ void wputstr(wbp w, char *s, int len)
 #define fprintf Consolefprintf
 #endif                                  /* ScrollingConsoleWin */
 
+   /*
+    * A collection can move the string while drawing waits for a lock.
+    */
+   if (len <= 0 || (copy = malloc(len)) == NULL)
+      len = 0;
+   else
+      s = s2 = memcpy(copy, s, len);
+
    while (len > 0) {
       /*
        * find a chunk of printable text
@@ -820,7 +910,7 @@ void wputstr(wbp w, char *s, int len)
          else break;
          }
 #else                                   /* MSWindows */
-      while (isprint(*s2) && len > 0) {
+      while (len > 0 && isprint(*s2)) {
          s2++; len--;
          }
 #endif                                  /* MSWindows */
@@ -837,6 +927,7 @@ void wputstr(wbp w, char *s, int len)
          }
     s = s2;
     }
+  free(copy);
 
   /* show the cursor again */
   UpdateCursorPos(w->window, w->context);
@@ -964,7 +1055,7 @@ int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
 #ifdef Graphics3D
    int alpha = 0;                       /* set when the text gives one */
 #endif                                  /* Graphics3D */
-   char *fmt, c;
+   char c;
    double dr, dg, db, da = 1.0;
 
    *r = *g = *b = 0L;
@@ -973,6 +1064,10 @@ int parsecolor(wbp w, char *buf, long *r, long *g, long *b, long *a)
    /* trim leading spaces */
    while (isspace(*buf))
       buf++;
+
+   /* neither numbers nor a name begin with # */
+   if (*buf == '#')
+      goto hexadecimal;
 
 #ifdef Graphics3D
    /* try interpreting as four comma-separated numbers */
@@ -1037,33 +1132,6 @@ normalized:
          return Failed;
       }
 
-   /* try interpreting as a hexadecimal value */
-   if (*buf == '#') {
-      buf++;
-      for (len = 0; isalnum(buf[len]); len++);
-      switch (len) {
-         case  3:  fmt = "%1x%1x%1x%c";  mul = 0x1111;  break;
-         case  4:  fmt = "%1x%1x%1x%1x%c";  mul = 0x1111;  break;
-         case  6:  fmt = "%2x%2x%2x%c";  mul = 0x0101;  break;
-         case  8:  fmt = "%2x%2x%2x%2x%c";  mul = 0x0101;  break;
-         case  9:  fmt = "%3x%3x%3x%c";  mul = 0x0010;  break;
-         case 12:  fmt = "%4x%4x%4x%c";  mul = 0x0001;  break;
-         case 16:  fmt = "%4x%4x%4x%4x%c";  mul = 0x0001;  break;
-         default:  return Failed;
-      }
-      if ((len == 4) || (len == 8) || (len == 16)) {
-         if (sscanf(buf, fmt, r, g, b, a, &c) != 4)
-            return Failed;
-         *a *= mul;
-         }
-      else if (sscanf(buf, fmt, r, g, b, &c) != 3)
-            return Failed;
-      *r *= mul;
-      *g *= mul;
-      *b *= mul;
-      return Succeeded;
-      }
-
 #ifdef Graphics3D
    if (texturephrase(buf, r, g, b, a)) {
       return Failed; /* not handling textures yet */
@@ -1076,6 +1144,55 @@ normalized:
       return Succeeded;
    else
       return Failed;
+
+hexadecimal:
+   {
+   long v[4] = {0, 0, 0, 0};
+   int i, n, digits;
+
+   buf++;
+   for (len = 0; isxdigit((unsigned char)buf[len]); len++);
+   if (isalnum((unsigned char)buf[len]))
+      return Failed;
+   switch (len) {
+      case  3:  digits = 1;  mul = 0x1111;  break;
+      case  4:  digits = 1;  mul = 0x1111;  break;
+      case  6:  digits = 2;  mul = 0x0101;  break;
+      case  8:  digits = 2;  mul = 0x0101;  break;
+      case  9:  digits = 3;  mul = 0x0010;  break;
+      case 12:  digits = 4;  mul = 0x0001;  break;
+      case 16:  digits = 4;  mul = 0x0001;  break;
+      default:  return Failed;
+      }
+   if (buf[len] != '\0')
+      return Failed;
+   for (i = 0; i < len; i++) {
+      n = buf[i];
+      n = isdigit(n) ? n - '0' : tolower(n) - 'a' + 10;
+      v[i / digits] = v[i / digits] * 16 + n;
+      }
+   *r = v[0] * mul;
+   *g = v[1] * mul;
+   *b = v[2] * mul;
+   if (len / digits == 4)
+      *a = v[3] * mul;
+   return Succeeded;
+   }
+   }
+
+/*
+ * color_name(s,r,g,b,buf,n) - the name to keep, at most n-1 characters, for
+ *  the color that s specifies and parsecolor() gave as r,g,b.  A longer
+ *  specification, with leading zeros for a start, is written in hexadecimal,
+ *  which means the same color in every rgbmode.
+ */
+char *color_name(char *s, long r, long g, long b, char *buf, size_t n)
+   {
+   if (strlen(s) < n)
+      strcpy(buf, s);
+   else
+      snprintf(buf, n, "#%04lx%04lx%04lx", r, g, b);
+   return buf;
    }
 
 #ifdef Graphics3D

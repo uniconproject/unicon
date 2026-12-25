@@ -1,0 +1,59 @@
+#
+# The name of a method, and of a class, may begin with a word that begins
+# a declaration: a compiled class is read back with all of its methods.
+#
+
+procedure main()
+   local uc, d, name
+   uc := unicon_for_tests()
+   if uc[1] == "." then uc := chdir() || "/" || uc
+   d := "local/methodwords"
+   every mkdir("local" | d)
+   chdir(d)
+   every name := "recorded" | "globals" | "methods" | "procedures" |
+                 "initially_x" | "ending" | "plain" do {
+      every remove("uniclass.dir" | "uniclass.pag" | "a.u" | "b.u")
+      writefile("a.icn", "class A (v)\n   method " || name ||
+         "(x)\n      return x\n   end\nend\n")
+      writefile("b.icn", "class B : A ()\n   method m()\n_
+               return " || name || "(5)\n   end\nend\n_
+         procedure main()\n   write(B().m())\nend\n")
+      system(uc || " -s -c a.icn && " ||
+             uc || " -s -o " || prog("b") || " b.icn a.u && " || prog("b") || " > out 2>&1")
+      writes(name, ": ")
+      show("out")
+      }
+end
+
+procedure prog(s)
+   return if find("NT", &features) then s || ".exe" else "./" || s
+end
+
+procedure show(file)
+   local f
+   f := open(file) | stop("cannot open ", file)
+   while write(read(f))
+   close(f)
+end
+
+procedure writefile(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+procedure unicon_for_tests()
+   local u, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   u := getenv("UNICON" | "UC")
+   if \u & stat(u) then return u
+   u := "../../bin/unicon" || exe
+   if stat(u) then return u
+   if path := (&features ? (="Binaries at " & tab(0))) & *path > 0 then {
+      if not (path[-1] == ("/" | "\\")) then path ||:= "/"
+      u := path || "unicon" || exe
+      if stat(u) then return u
+      }
+   return "unicon"
+end

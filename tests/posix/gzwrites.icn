@@ -1,12 +1,15 @@
 #
 # gzwrites.icn: write() and writes() to a compressed file put out every
 # byte of the string, a substring that is not followed by a NUL and a
-# string that holds one
+# string that holds one; reads(f, -1) reads a whole compressed file, and
+# fails for a damaged one
 #
 procedure main()
-   local f, s
+   local f, s, t, z
    if not (&features == "libz file compression") then {
       write("\"ab|cd\\x00ef|gh\\n\"")
+      write("the whole file, then its end")
+      write("a damaged file: an error")
       return
       }
    s := "abcdefgh"
@@ -17,6 +20,31 @@ procedure main()
    close(f)
    f := open("gzwrites.gz", "rz") | stop("cannot read gzwrites.gz")
    write(image(reads(f, 100)))
+   close(f)
+
+   t := ""
+   every t ||:= (1 to 40000) || " "
+   f := open("gzwrites.gz", "wz") | stop("cannot write gzwrites.gz")
+   writes(f, t)
+   close(f)
+   f := open("gzwrites.gz", "rz") | stop("cannot read gzwrites.gz")
+   write(if reads(f, 6) || reads(f, -1) == t then "the whole file"
+         else "not the whole file", ", then ",
+         if reads(f, -1) then "more" else "its end")
+   close(f)
+
+   # the checksum is in the last eight bytes
+   f := open("gzwrites.gz", "ru") | stop("cannot read gzwrites.gz")
+   z := reads(f, -1)
+   close(f)
+   z[-8] := char(ixor(ord(z[-8]), 255))
+   f := open("gzwrites.gz", "wu") | stop("cannot write gzwrites.gz")
+   writes(f, z)
+   close(f)
+   f := open("gzwrites.gz", "rz") | stop("cannot read gzwrites.gz")
+   write("a damaged file: ",
+         if s := reads(f, -1) then *s || " bytes"
+         else if *&errortext > 0 then "an error" else "no error")
    close(f)
    remove("gzwrites.gz")
 end

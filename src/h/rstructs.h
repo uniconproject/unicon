@@ -399,10 +399,8 @@ struct b_intarray {
    word blksize;                /* size of block */
    union block *listp;          /* pointer to the list block */
    union block *dims;           /* dimension sizes, NULL for 1D */
-   word elkind;                 /* C element type, 0 for word (ArrKind*) */
-#if WordBits == 32
-   word pad;                    /* keeps a[] 8-byte aligned for C */
-#endif                                  /* WordBits == 32 */
+   int elkind;                  /* C element type, 0 for word (ArrKind*) */
+   unsigned int stamp;          /* not used */
    word a[1];                   /* true array size == size, above */
    };
 
@@ -411,10 +409,8 @@ struct b_realarray {
    word blksize;                /* size of block */
    union block *listp;          /* pointer to the list block */
    union block *dims;           /* dimension sizes, NULL for 1D */
-   word elkind;                 /* C element type, 0 for double (ArrKind*) */
-#if WordBits == 32
-   word pad;                    /* keeps a[] 8-byte aligned for C */
-#endif                                  /* WordBits == 32 */
+   int elkind;                  /* C element type, 0 for double (ArrKind*) */
+   unsigned int stamp;          /* 0 once an element is stored: ArrStamp */
    double a[1];                 /* true array size == size, above */
    };
 
@@ -949,6 +945,7 @@ struct progstate {
 
    struct descrip Kywd_trc;         /* leave global for now   */
    struct b_coexpr *Mainhead;
+   char *Lacks;                 /* see lacks_note(); set at load time */
    char *Code;
    char *Ecode;
    word *Records;

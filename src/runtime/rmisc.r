@@ -573,10 +573,19 @@ uword hash(dptr dp)
          i = StrLen(*dp);
          s = StrLoc(*dp);
          j = Min(i, StringLimit);
+#ifdef UniconUnicode
+         /* those of a tagged string can be longer than a byte */
+         if (IsUniQual(*dp)) {
+            int k;
+            for (j = k = 0; k < StringLimit && j < i; k++)
+               j += uq_char_width((unsigned char *)s + j, i - j);
+            }
+#endif                                  /* UniconUnicode */
+         i -= j;
          putc('"', f);
          while (j-- > 0)
             printimage(f, *s++, '"');
-         if (i > StringLimit)
+         if (i > 0)
             fprintf(f, "...");
          putc('"', f);
          }

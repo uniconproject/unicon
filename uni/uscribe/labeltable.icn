@@ -154,6 +154,9 @@ class LabelTable : Object (byLabel, bySlug, byDoc)
                 # A heading's own inline nodes (links, footnote refs).
                 if n.nodeType() == "Section" then
                     walkResolve(\n.getTitleNodes())
+                # Those of a definition list's term.
+                if n.nodeType() == "DefinitionItem" then
+                    walkResolve(\n.getTermNodes())
                 }
             }
         return

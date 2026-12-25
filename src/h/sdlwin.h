@@ -157,17 +157,9 @@ struct sdlcolor {
    struct ucgc *stdgc = sdl_gc(w);
 
 /*
- * "get" means remove them from the Icon list and put them on the ghost queue
+ * take an event into the four descriptors that begin with d, see evq_get()
  */
-#define EVQUEGET(w,d) { \
-   wsp ws = (w)->window; \
-   if (!c_get((struct b_list *)BlkLoc(ws->listp),&d)) fatalerr(0,NULL); \
-   if (Qual(d)) {\
-      ws->eventQueue[ws->eQfront++] = *StrLoc(d); \
-      if (ws->eQfront >= EQUEUELEN) ws->eQfront = 0; \
-      ws->eQback = ws->eQfront; \
-      } \
-   }
+#define EVQUEGET(w,d) evq_get((w)->window, &(d))
 
 #define EVQUEEMPTY(w) (BlkD((w)->window->listp,List)->size == 0)
 

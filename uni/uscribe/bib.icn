@@ -63,6 +63,9 @@ class CitationTable (entries, order, numbers, bibPaths)
                 noteKey(k)
         else if n.nodeType() == "Bibliography" then
             addBibPath(n.getPath())
+        # A definition list's term may cite too, and comes before its text.
+        if n.nodeType() == "DefinitionItem" then
+            every collectWalk(!\n.getTermNodes())
         if kids := tryGetChildren(n) then
             every c := !kids do
                 collectWalk(c)

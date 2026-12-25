@@ -129,7 +129,8 @@ classes and procedures:
      - :ref:`10 <sec-world>`
    * - ``Menu(w)``
      - ``gui3d``
-     - A see-through menu over a 3D window, for the keys and the mouse
+     - A see-through menu over a 3D window, for the keys and the mouse,
+       from left to right or from right to left
      - :ref:`11 <sec-menu>`
 
 .. list-table:: New methods of existing classes of graphics3d
@@ -1633,8 +1634,8 @@ which they show, and asks the menu about each event:
    * - ``action(title, key)``
      - Adds something to do. Choosing it hides the menu.
    * - ``disable(title, why)``
-     - Shows a row dimmed, with the reason ``why`` at the right. It cannot
-       be chosen until ``enable(title)``.
+     - Shows a row dimmed, with the reason ``why`` in place of its value
+       and key. It cannot be chosen until ``enable(title)``.
    * - ``clear()``
      - Takes all the rows away, so that others can be added
    * - ``value(title)``
@@ -1708,9 +1709,15 @@ it opens the menu:
      - The family and the size of the text. The rows are as high, and the
        menu as wide, as the text needs.
    * - ``side``
-     - ``"left"``
+     - null
      - Where ``show()`` opens it: ``"left"``, ``"right"`` or
-       ``"center"``
+       ``"center"``. Null is the left side, or the right one with
+       ``direction`` ``"rtl"``.
+   * - ``direction``
+     - null
+     - ``"rtl"`` lays the menu out from right to left
+       (:ref:`section 11.1 <sec-menu-rtl>`). Null, as ``"ltr"``, lays it
+       out from left to right.
    * - ``above``, ``below``
      - 0
      - The pixels that ``show()`` leaves free at the top and at the bottom
@@ -1765,6 +1772,52 @@ the right mouse button opens where it is pressed.
          the ring and a small one over the cube
 
    Both menus open.
+
+.. _sec-menu-rtl:
+
+11.1 Menus from Right to Left
+-----------------------------
+
+A menu in a language that is written from right to left, such as Arabic,
+Hebrew or Persian, has the field ``direction`` set to ``"rtl"``:
+
+::
+
+   menu := Menu(w)
+   menu.direction := "rtl"
+
+The layout is then the mirror image of the other one:
+
+- Headings, titles and the lines of notes start at the right. The values
+  stand to the left of the titles, and the keys at the left edge.
+- ``show()`` opens the menu at the right side of the window, unless
+  ``side`` names another. ``show(x, y)`` opens it to the left of the
+  point, where there is room.
+- The left arrow key steps a choice on, and the right arrow key steps it
+  back. A click on the right half of a choice steps it back.
+- The bar of a menu that scrolls is at the left edge.
+
+A text with Hebrew or Arabic letters runs from right to left also when it
+begins with a Latin word or a digit, and the Latin words and numbers in it
+keep their order. A text in Latin letters only, such as the name of a key,
+is written from left to right at its place in the row.
+
+The field takes effect at the next ``show()``, so a program can change its
+language while it runs. The layout is the same in every build. For the
+letters to join and run from right to left, Unicon has to be built with
+HarfBuzz, and ``&features`` then generates ``"shaped 3D text"``.
+
+The program below opens the same menu in both directions. The words of the
+second one are a translation of the first.
+
+.. literalinclude:: utr34/directions.icn
+   :language: unicon
+
+.. figure:: utr34/directions.png
+   :alt: Two menus with the same rows. The one at the left is in English,
+         the one at the right is in Arabic and is its mirror image.
+
+   The same menu from left to right and from right to left.
 
 .. _sec-diffs:
 

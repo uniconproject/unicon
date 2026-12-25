@@ -1,0 +1,19 @@
+#
+# A traceback shows the first 16 characters of a string, which can be
+# more than 16 bytes of a tagged one, and never a part of a character.
+#
+procedure main()
+   first("abcdefghijklmnop", "abcdefghijklmnopq")
+end
+
+procedure first(a, b)
+   second("مرحبا بالعالم اجم", "مرحبا بالعالم اج")
+end
+
+procedure second(a, b)
+   third("a日本語日本語日本語日本語日本語日", bytes("مرحبا بالعالم"))
+end
+
+procedure third(a, b)
+   runerr(205, "😀é")
+end

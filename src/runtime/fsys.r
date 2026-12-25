@@ -253,8 +253,7 @@ function{0,1} close(f)
       pollctr >>= 1;
       pollctr++;
       if (BlkD(f,File)->status & Fs_Window) {
-         if (BlkLoc(f)->File.status != Fs_Window) { /* not already closed? */
-            BlkLoc(f)->File.status = Fs_Window;
+         if (release_window(&f)) {      /* not already closed? */
             SETCLOSED((wbp) fp);
             wclose((wbp) fp);
             }
@@ -1901,9 +1900,14 @@ Deliberate Syntax Error
                         set_errortext_errno(1205, Mconnerrno);
                         fail;
                         }
-                     case TP_EHOST:
-                        set_errortext(1206);
+                     case TP_EHOST: {
+                        char gai[256];
+                        /* &errortext has the resolver's message */
+                        snprintf(gai, sizeof(gai), "%.*s",
+                                 (int)StrLen(k_errortext), StrLoc(k_errortext));
+                        set_errortext_detail(1206, gai);
                         fail;
+                        }
                      case TP_EREAD:
                         set_errortext(1216);
                         fail;
@@ -3119,9 +3123,17 @@ function{0,1} read(f)
          pollctr >>= 1;
          pollctr++;
          if (status & Fs_Window) {
+            /*
+             * On X11 and SDL the waits in it count the thread out, for a
+             * collection by another one; twice would be wrong.
+             */
+#ifdef MSWindows
             DEC_NARTHREADS;
+#endif                                  /* MSWindows */
             slen = wgetstrg(sbuf,MaxReadStr,fp);
+#ifdef MSWindows
             INC_NARTHREADS_CONTROLLED;
+#endif                                  /* MSWindows */
             if (slen == -1)
                runerr(141);
             else if (slen == -2)
@@ -3792,9 +3804,10 @@ function{0,1} reads(f,i)
             i = statbuf.st_size;
          }
       /*
-       * Be sure that a positive number of bytes is to be read.
+       * Be sure that a positive number of bytes is to be read, or all
+       * of a compressed file.
        */
-      else if (i <= 0) {
+      else if (i <= 0 && !(i == -1 && (status & Fs_Compress))) {
          irunerr(205, i);
          errorfail;
          }
@@ -3831,8 +3844,44 @@ function{0,1} reads(f,i)
          MUTEX_LOCKID_CONTROLLED(BlkD(f,File)->mutexid);
 #endif                                  /* Concurrent */
          slen = 0;
-         StrLoc(s) = alcstr(NULL, i);
-         if (StrLoc(s) != NULL && !gzeof((gzFile)fp)) {
+         if (i == -1) {
+            /*
+             * The whole file: how long it is shows only at its end.
+             * Damaged data fails.  zlib 1.3.2 returns what comes before
+             * the damage, with the error set.
+             */
+            char *rbuf, *nbuf;
+            size_t rcap = 65536;
+            int ern;
+
+            rbuf = malloc(rcap);
+            while (rbuf != NULL && !gzeof((gzFile)fp)) {
+               tally = gzread((gzFile)fp, rbuf + slen,
+                              (unsigned)Min(rcap - slen, 1 << 30));
+               gzerror((gzFile)fp, &ern);
+               if (ern == Z_BUF_ERROR)
+                  SET_FLAG_ATOMIC(BlkD(f,File)->status, Fs_CutOff);
+               else if (ern < 0)
+                  tally = -1;
+               if (tally <= 0) {
+                  if (tally < 0)
+                     slen = -1;
+                  break;
+                  }
+               slen += tally;
+               if (slen == rcap) {
+                  if ((nbuf = realloc(rbuf, rcap * 2)) == NULL)
+                     free(rbuf);
+                  rbuf = nbuf;
+                  rcap *= 2;
+                  }
+               }
+            StrLoc(s) = (rbuf != NULL) ? alcstr(rbuf, Max(slen, 0)) : NULL;
+            free(rbuf);
+            }
+         else
+            StrLoc(s) = alcstr(NULL, i);
+         if (i != -1 && StrLoc(s) != NULL && !gzeof((gzFile)fp)) {
             int ern;
             slen = gzread((gzFile) fp, StrLoc(s), i);
             /*
@@ -4319,20 +4368,22 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
                   j -= Blk(ep,Lelem)->nslots;
                f = &Blk(ep,Lelem)->lslots[j];
 
-               if (!cnv:C_string((*f), p))
+               /* copied: the next conversion may collect garbage */
+               if (!cnv:C_string((*f), p)) {
+                  margv[n] = NULL;
+                  free_margv(margv);
                   runerr(103, *f);
+                  }
 #if NT
                if ((n == 0) && is_internal(p)) {
-                  margv[n++] = "cmd"; /* on Win9x this should be command */
-                  margv[n++] = "/C";
-                  margv[n++] = p;
+                  margv[n++] = strdup("cmd"); /* on Win9x this should be command */
+                  margv[n++] = strdup("/C");
                   }
-               else {
-                  margv[n++] = p;
-                  }
-#else
-                  margv[n++] = p;
 #endif
+               if ((margv[n++] = strdup(p)) == NULL) {
+                  free_margv(margv);
+                  runerr(305);
+                  }
 
                }
             }
@@ -4430,9 +4481,15 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
            */
           _exit(127);
       case -1:
-         free(margv);
+         i = errno;
+         free_margv(margv);
          free(shcmd);
-         set_syserrortext(errno);
+         if (is:integer(d_stdin) &&IntVal(d_stdin)>-1) close(IntVal(d_stdin));
+         if (is:integer(d_stdout)&&IntVal(d_stdout)>-1) close(IntVal(d_stdout));
+         if (is:integer(d_stderr) && (IntVal(d_stderr)>-1) &&
+             ((!is:integer(d_stdout))||(IntVal(d_stdout)!=IntVal(d_stderr))))
+            close(IntVal(d_stderr));
+         set_syserrortext(i);
          fail;
          break;
       default:
@@ -4449,7 +4506,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
            }
 #endif                          /* UNIX && defined(HAVE_WORKING_VFORK) */
 
-         free(margv);
+         free_margv(margv);
          free(shcmd);
          if (is:integer(d_stdin) &&IntVal(d_stdin)>-1) close(IntVal(d_stdin));
          if (is:integer(d_stdout)&&IntVal(d_stdout)>-1) close(IntVal(d_stdout));
@@ -4460,8 +4517,14 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
             int status;
             /* counted out: other threads may collect garbage meanwhile */
             DEC_NARTHREADS;
-            waitpid(pid, &status, 0);
+            while ((j = waitpid(pid, &status, 0)) == -1 && errno == EINTR)
+               ;
+            i = errno;
             INC_NARTHREADS_CONTROLLED;
+            if (j == -1) {              /* its status went elsewhere */
+               set_syserrortext(i);
+               fail;
+               }
             if (WIFEXITED(status))
                return C_integer WEXITSTATUS(status);
             else
@@ -4486,7 +4549,7 @@ function{0,1} system(argv, d_stdin, d_stdout, d_stderr, mode)
          rv = unicon_win32_spawn(margv, is_argv_str ? cmdline : NULL, h,
                                  !i_mode, &result);
          i = errno;
-         if (margv) free(margv);
+         free_margv(margv);
          if (is:integer(d_stdin) && IntVal(d_stdin) > -1)
             close(IntVal(d_stdin));
          if (is:integer(d_stdout) && IntVal(d_stdout) > -1)

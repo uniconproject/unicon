@@ -13,6 +13,11 @@ $define SLIDE 0.15             # seconds to slide in or out
 $define NOTE 24                # the width of a note, in sizes of its text
 $define STILL 8                # a press that moves no further is a click
 
+$define LRM "\xe2\x80\x8e"     # a mark that counts as a letter of a text from
+$define RLM "\xe2\x80\x8f"     # left to right, and from right to left
+# the bytes that begin the letters U+05C0 to U+07FF, such as Hebrew and Arabic
+$define LEFTWARD '\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf'
+
 record menu_row(kind, title, key, value, list, off, widest)
 record menu_line(row, text)
 record menu_slot(text, bold, faint, value, key)
@@ -37,12 +42,18 @@ record menu_slot(text, bold, faint, value, key)
 #
 # show() opens it at a side of the window, and show(x, y) at a point.  One
 # menu does for many things: clear() takes its rows away, to add others.  The
-# fields up to dim say how it looks, from the next show() on.
+# fields up to dim say how it looks, from the next show() on.  With direction
+# "rtl" everything in it stands the other way round, for a language such as
+# Arabic or Hebrew: titles at the right, then the values, and the keys at the
+# left.
 #
 class Menu(
    window,           # the window that it is over
    font, size,       # the family and the size of its text
-   side,             # "left", "right" or "center": where show() opens it
+   # "left", "right" or "center": where show() opens it; null: where a line
+   # begins
+   side,
+   direction,        # "rtl": it is laid out from right to left
    above, below,     # the pixels to leave free there, over and under it
    apart,            # from row to row, in pixels; null: as the text needs
    away,             # it hides after so many seconds alone; null: it stays
@@ -69,7 +80,8 @@ class Menu(
    menu_ww, menu_wh, menu_row_height, menu_value_x, menu_key_x,
    menu_mx, menu_my, # the mouse, when it moved last
    # the row pressed, and from where
-   menu_pressed, menu_press_y, menu_press_top
+   menu_pressed, menu_press_y, menu_press_top,
+   menu_rtl          # it is laid out from right to left, if not null
    )
 
    #
@@ -180,6 +192,7 @@ class Menu(
    method show(at_x, at_y)
       menu_px := at_x
       menu_py := at_y
+      menu_rtl := if direction === "rtl" then 1 else &null
       if /shown | menu_at = 0 then {
          shown := &null
          menu_top := 1
@@ -190,7 +203,7 @@ class Menu(
          }
       menu_idle := 0.0
       menu_pressed := &null
-      menu_slide := if \menu_sliding & /menu_px & side ~== "center" then 0.0 else 1.0
+      menu_slide := if \menu_sliding & /menu_px & menu_side() ~== "center" then 0.0 else 1.0
       menu_layout()
       return
    end
@@ -205,7 +218,7 @@ class Menu(
 
    method hide()
       shown := menu_pressed := &null
-      if /menu_sliding | \menu_px | side == "center" then menu_slide := 0.0
+      if /menu_sliding | \menu_px | menu_side() == "center" then menu_slide := 0.0
       menu_place()
    end
 
@@ -215,7 +228,7 @@ class Menu(
    # else to the menu.  Fails if the event is not for the menu.
    #
    method event(e)
-      local k, i
+      local k, i, a
       if type(e) == "string" | (type(e) == "integer" & e > 0) then {
          k := key_name(e)
          if \shown then {
@@ -224,8 +237,10 @@ class Menu(
                "\e": { hide(); return "" }
                "up": { menu_step(-1); return "" }
                "down": { menu_step(1); return "" }
-               "left": { return menu_use(menu_at, -1, "choice") | "" }
-               "right": { return menu_use(menu_at, 1, "choice") | "" }
+               "left" | "right": {
+                  i := if k == (if \menu_rtl then "right" else "left") then -1 else 1
+                  return menu_use(menu_at, i, "choice") | ""
+                  }
                "\r" | " ": { return menu_use(menu_at, 1) | "" }
                }
             if \numbered & k == !"123456789" then
@@ -261,9 +276,10 @@ class Menu(
          }
       if e = (&lrelease | &mrelease | &rrelease) & i := \menu_pressed then {
          menu_pressed := &null
-         # on a choice, a click on the left half steps back
-         return menu_use(i, if &x < menu_x + (menu_value_x + menu_key_x) / 2
-                            then -1 else 1) | ""
+         # on a choice, a click on the half where the line begins steps back
+         a := &x - menu_x
+         if \menu_rtl then a := menu_width - 1 - a
+         return menu_use(i, if a < (menu_value_x + menu_key_x) / 2 then -1 else 1) | ""
          }
       if e = (-13 | -14) & holds(&x, &y) then {           # the wheel
          menu_idle := 0.0
@@ -441,7 +457,31 @@ class Menu(
       return string(v) | image(v)
    end
 
-   # menu_aside(r) - the small text at the right of a row: its key, or for one
+   # menu_side() - the side of the window where show() opens it
+   method menu_side()
+      return \side | (if \menu_rtl then "right" else "left")
+   end
+
+   # menu_leftward(s) - whether a text has letters that run from right to left
+   method menu_leftward(s)
+      bytes(s) ? while tab(upto(LEFTWARD)) & move(1) do
+         if 128 <= ord(move(1)) < 192 then return
+   end
+
+   # menu_led(s) - a text as the menu draws it: in a menu from right to left,
+   # one with such letters runs that way even if a Latin word or a digit is
+   # first.  One without them stays as it is.
+   method menu_led(s)
+      return if \menu_rtl & menu_leftward(s) then RLM || s else s
+   end
+
+   # menu_flip(t, w) - put a string, drawn with w, as far from the right edge
+   # as it is from the left one
+   method menu_flip(t, w)
+      t.x := menu_width - t.x - TextWidth(w, t.str)
+   end
+
+   # menu_aside(r) - the small text at the end of a row: its key, or for one
    # that cannot be chosen the reason, or else its value
    method menu_aside(r)
       if /r.off then return key_label(\r.key) | ""
@@ -455,13 +495,23 @@ class Menu(
       n := 0
       every r := !menu_rows do
          put(l, if \numbered & r.kind == ("toggle" | "choice" | "action") &
-                   (n +:= 1) <= 9 then n || "  " || r.title else r.title)
+                   (n +:= 1) <= 9 then menu_counted(n, r.title)
+                else menu_led(r.title))
       return l
+   end
+
+   # menu_counted(n, s) - a title with its number, which stands where the line
+   # begins also when the title is in Latin letters
+   method menu_counted(n, s)
+      if /menu_rtl then return n || "  " || s
+      return RLM || n || "  " || (if menu_leftward(s) then s else LRM || s || LRM)
    end
 
    # menu_wrapped(words, wide) - generate the lines of a note
    method menu_wrapped(words, wide)
-      local line, word, part
+      local line, word, part, lead
+      # its lines all run the same way
+      lead := if \menu_rtl & menu_leftward(words) then RLM else ""
       words ? while part := 1(tab(upto('\n') | 0), move(1) | &null) do {
          line := ""
          part ? repeat {
@@ -469,12 +519,12 @@ class Menu(
             word := tab(upto(' ') | 0)
             if *word = 0 then break
             if *line > 0 & TextWidth(menu_small, line || " " || word) > wide then {
-               suspend line
+               suspend lead || line
                line := word
                }
             else line ||:= (if *line > 0 then " " else "") || word
             }
-         suspend line
+         suspend lead || line
          if pos(0) then break
          }
    end
@@ -548,7 +598,7 @@ class Menu(
                }
          else {
             put(menu_lines, menu_line(i, titles[i]))
-            a <:= if r.kind == "heading" then TextWidth(menu_bold, r.title) - INDENT
+            a <:= if r.kind == "heading" then TextWidth(menu_bold, titles[i]) - INDENT
                   else TextWidth(menu_text, titles[i])
             }
          c := 0
@@ -620,12 +670,17 @@ class Menu(
             default: {
                if /r.off then {
                   s.text.str := l.text
-                  s.value.str := menu_words(r)
+                  s.value.str := menu_led(menu_words(r))
                   }
                else s.faint.str := l.text
-               s.key.str := menu_aside(r)
+               s.key.str := menu_led(menu_aside(r))
                s.key.x := menu_width - INDENT - TextWidth(menu_small, s.key.str)
                }
+            }
+         if \menu_rtl then {
+            every menu_flip(s.text | s.faint | s.value, menu_text)
+            menu_flip(s.bold, menu_bold)
+            menu_flip(s.key, menu_small)
             }
          }
       n := if menu_usable(menu_at) then menu_line_of(menu_at) else 0
@@ -637,14 +692,14 @@ class Menu(
       menu_bar.width := 0
       if menu_fit >= *menu_lines then return
       menu_bar.width := 3
-      menu_bar.x := menu_width - 6
+      menu_bar.x := if \menu_rtl then 3 else menu_width - 6
       menu_bar.height := menu_fit * menu_fit * menu_row_height / *menu_lines
       menu_bar.y := dy + (menu_top - 1) * menu_fit * menu_row_height / *menu_lines
    end
 
    # menu_place() - move it to where the slide has it
    method menu_place()
-      local dx
+      local dx, a, b
       if /menu_section then return
       if menu_slide <= 0 then {
          menu_section.skip := 1
@@ -653,18 +708,21 @@ class Menu(
          }
       dx := 0
       if \menu_px then {
-         menu_x := if menu_px + menu_width > menu_ww then menu_px - menu_width
-                   else menu_px
+         # on the side of the point where a line goes on, if there is room
+         a := menu_px
+         b := menu_px - menu_width
+         if \menu_rtl then a :=: b
+         menu_x := if 0 <= a <= menu_ww - menu_width then a else b
          menu_y := if menu_py + menu_height > menu_wh then menu_py - menu_height
                    else menu_py
          }
-      else if side == "center" then {
+      else if menu_side() == "center" then {
          menu_x := (menu_ww - menu_width) / 2
          menu_y := above + (menu_wh - above - below - menu_height) / 2
          }
       else {
          dx := integer((1 - menu_slide) * menu_width)
-         if side == "right" then menu_x := menu_ww - menu_width
+         if menu_side() == "right" then menu_x := menu_ww - menu_width
          else {
             menu_x := 0
             dx := -dx
@@ -775,7 +833,6 @@ class Menu(
       menu_room := 8
       font := "sans"
       size := 13
-      side := "left"
       above := below := 0
       way := 1
       glass := 1

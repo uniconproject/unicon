@@ -38,12 +38,12 @@ ifneq ($(PAT),pattern type)
 SKIP += print
 endif
 
-# The adapter test starts udb in the background and ends it with kill().
-WINSKIP=adapter
+# These start udb in the background and end it with kill().
+WINSKIP=adapter dapproxy
 
 # udb needs event monitoring, otherwise skip...
 ifeq ($(CON),event monitoring)
-TARGETS=$(UDBTST) adapter
+TARGETS=$(UDBTST) adapter dapproxy
 else
 skip:
 	@echo "\nEvent monitoring is not available in this build"
@@ -70,7 +70,7 @@ subdir: subprog
 # found from the directory of the program, which was moved with its source
 progdir: PROG=local/moved/away
 progdir: local/moved/away
-adapter: TEST_ENV=UDB=$(UDB)
+adapter dapproxy: TEST_ENV=UDB=$(UDB)
 adapter: deepprog
 ifeq ($(PAT),pattern type)
 print: printme

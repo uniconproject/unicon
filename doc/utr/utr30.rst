@@ -491,15 +491,21 @@ word-sized hashes of its coordinates, of the normals, texture
 coordinates and colors it is drawn with, and of how they are read (the
 ``meshmode``, the ``dim`` and the ``normode``). A kept batch
 also keeps a copy of those numbers. When a redraw reads a batch
-from arrays it was drawn from before, the arrays are compared
-with the copy, once per redraw however many passes draw them,
-and again if a garbage collection has moved them since; other
-arrays are hashed. A batch whose numbers match is drawn
+from arrays it was drawn from before, each array that no
+element was assigned in since is taken as unchanged: it has a
+mark, which every assignment to an element clears. The other
+arrays are compared with the copy, once per redraw however many
+passes draw them. So are all of them after a garbage collection,
+which can move them, and after a call of a C function in the
+``loadfunc()`` convention, which can store in them unseen.
+Arrays outside the block region are always compared, and in a
+program that has started a thread all are. Arrays not drawn before are hashed. A batch whose numbers match is drawn
 from its vertex buffer, with no vertex converted, triangulated
 or sent. One that does not match is streamed, so a program that
 rewrites the vertices of a mesh in place each frame, or swaps in
 another array, sees the change at the next ``Refresh()``, and
-pays for nothing but the comparison and the hashing. Several
+pays for nothing but the comparison and the hashing. A batch
+that nothing was assigned in costs the same whatever its size. Several
 arrays with the same numbers, such as copies of one model, share
 a batch. A see-through batch
 (:ref:`section 7.14 <sec-seethrough>`) is streamed and not kept.
@@ -801,6 +807,12 @@ ends and no joins. The lines of the ``outline`` text style are
 widened the same way. In the shadow map, and for picking, a
 line stays one pixel wide.
 
+Where a shader has ``shape()``, only the vertex shader knows where
+the ends of a line are. There each segment is an instance of a strip
+of four corners that has the vertices of both ends as attributes, and
+the vertex shader moves the ends, clips the segment and places the
+corners in the same way.
+
 The program below draws lines one, three and seven pixels wide,
 and a line strip five pixels wide that goes into the distance.
 
@@ -910,6 +922,12 @@ are drawn that way in every build, with the font's kerning.
 
 ``DrawString()`` on a 3D window returns its display-list
 record, as the other 3D drawing functions do.
+
+``DrawString(W, x, y, z, s)`` multiplies x, y and z by 64. To start the
+text at a point of the scene, divide the point's coordinates by 64, as
+the program below does, or move there with ``Translate()`` and draw at
+0, 0, 0. The font's size is in the units of the scene, and for
+``pixmap`` and ``bitmap`` in pixels.
 
 The program below draws a string in each style.
 
@@ -2522,8 +2540,12 @@ object the size of the window. An on-screen 3D window is an
 OpenGL window, and a finished frame is copied straight to it. It
 is read back into the window's canvas only when something needs
 the canvas, so ``Pixel()``, ``WriteImage()`` and ``CopyArea()``
-see what was drawn. Subwindows, and every window with
-``UNICON_GLDIRECT=0``, read each frame back.
+see what was drawn. A window with 3D subwindows becomes an OpenGL
+window at the first frame of one of them. Its canvas is copied
+to the screen, and over it the frame of each 3D subwindow, at
+its place. A 3D subwindow with another subwindow over it, a 3D
+window that has subwindows, and every window with
+``UNICON_GLDIRECT=0`` read each frame back.
 
 The root context is made with
 the newest core profile there is, from 4.6 down to 3.3, forward
@@ -2860,6 +2882,11 @@ renderer:
   file, an index past the end of a list, JSON that is cut off,
   a missing buffer file, a required extension that is not read
   and a list of required extensions that holds a number fail.
+- ``stores`` changes a coordinate of a kept batch in every way
+  a program can: by assignment, swap, augmented and reversible
+  assignment, through a variable from ``!``, after a collection
+  and from another thread. It checks that each shows on the next
+  redraw.
 - ``batch`` draws a floor of 800 triangles under a sphere that
   casts a shadow on it, and reads a grid of pixels. It checks
   that the floor is drawn the same after several redraws, when
@@ -2871,7 +2898,9 @@ renderer:
   as wide as asked, that a line is as long as its ends are
   apart, that a line is as wide far away as nearby, and that a
   strip, a line through the near plane and a line of no length
-  are drawn.
+  are drawn. It also checks the width of a line that ``shape()``
+  moves, and that lines which ``shape()`` leaves in place look the
+  same as with no ``shape()``.
 - ``state`` checks what one draw must not leave for the next: a
   textured polygon after a sphere that has no texture, the alpha
   of an ``r,g,b,a`` color with ``rgbmode=24``, and colors given
@@ -2964,7 +2993,7 @@ the outline effect, and about 2400 with bloom, a vignette and
 snow.
 
 The SDL row is for frames read back into the window's canvas,
-as subwindows and windows with ``UNICON_GLDIRECT=0`` are drawn
+as windows with ``UNICON_GLDIRECT=0`` are drawn
 (:ref:`section 8.2 <sec-sdl>`). The read back waits for the GPU
 to finish each frame and costs about a millisecond whatever the
 scene, and SDL's renderer, which shows the canvas, does not wait

@@ -2618,6 +2618,7 @@ void init_progstate(struct progstate *pstate){
    pstate->eventsource = nulldesc;
 
    pstate->Kywd_err = zerodesc;
+   pstate->Lacks = NULL;
 
 #ifdef Graphics
    pstate->AmperX = zerodesc;

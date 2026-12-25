@@ -1,0 +1,139 @@
+#
+# Every way to store in the numbers of a batch that the renderer keeps
+# shows on the next redraw, also after many that nothing changed for.
+# It is 41 triangles; its first number is the x of a corner of the only one
+# in view.
+#
+global w, L, still
+
+procedure main()
+   local i, canvas, x, save, t, L2
+
+   canvas := if &features == "X Windows" then "canvas=normal"
+             else "canvas=hidden"
+   w := open("stores", "gl", "size=160,120", "bg=black", canvas) |
+      stop("no 3D window: ", &errortext)
+   Eye(w, 0, 0, 10, 0, 0, 0)
+   WAttrib(w, "meshmode=triangles")
+   Fg(w, "emission white")
+   L := []
+   put(L, -3, -2, 0,  1, -2, 0,  0, 3, 0)
+   every 1 to 40 do
+      put(L, 90, 90, 0,  91, 90, 0,  90, 91, 0)
+   FillPolygon(w, L)
+   L := stored(-1)
+   save := L[1]
+   rest()
+
+   result("assigned", create L[1] := 0.0)
+   back(save)
+   result("assigned a whole number", create L[1] := 0)
+   back(save)
+   result("augmented", create L[1] +:= 3.0)
+   back(save)
+   result("swapped", create L[1] :=: L[2])
+   L[1] :=: L[2]
+   rest()
+   x := 0.0
+   result("swapped with a variable", create x :=: L[1])
+   back(save)
+   result("by a reference", create (!L \ 1) := 0.0)
+   back(save)
+   result("in a procedure", create store(L, 1))
+   back(save)
+
+   # undone when it is backed into
+   (L[1] <- 0.0) & write("reversible: ", if shows() then "ok" else "wrong") &
+      &fail
+   write("undone: ", if as_before() then "ok" else "wrong")
+   rest()
+   (L[1] <-> L[2]) & &fail
+   write("swap undone: ", if as_before() then "ok" else "wrong")
+   rest()
+
+   # the same after a collection moved the array
+   collect()
+   rest()
+   result("assigned after a collection", create L[1] := 0.0)
+   back(save)
+   collect()
+   result("and just after one", create L[1] := 0.0)
+   back(save)
+
+   # another batch with an array of its own, of the same numbers
+   L2 := copy(L)
+   FillPolygon(w, L2)
+   L2 := stored(-1)
+   rest()
+   L2[1] := 0.0
+   write("a copy hidden by the other: ", if as_before() then "ok" else "wrong")
+   result("both", create L[1] := 0.0)
+   back(save)
+   L2[1] := L2[4] := L2[7] := 90.0           # out of view
+   rest()
+
+   # stored in by another thread
+   if &features == "concurrent threads" then {
+      t := thread store(L, 1)
+      wait(t)
+      write("in a thread: ", if shows() then "ok" else "wrong")
+      back(save)
+      t := thread store(L, 1)
+      wait(t)
+      write("again: ", if shows() then "ok" else "wrong")
+      back(save)
+      }
+   else
+      write("in a thread: ok\nagain: ok")
+   close(w)
+end
+
+procedure store(L, i)
+   L[i] := 0.0
+   return
+end
+
+# the numbers of the FillPolygon() that is the nth from the end
+procedure stored(n)
+   local r, F
+   F := []
+   every r := !WindowContents(w) do
+      if type(r) == "list" & r[1] == "FillPolygon" then
+         put(F, r[-1])
+   return F[n]
+end
+
+# redraw some times with nothing changed, and note the picture
+procedure rest()
+   every 1 to 4 do
+      Refresh(w)
+   still := picture()
+end
+
+procedure back(x)
+   L[1] := x
+   rest()
+end
+
+procedure picture()
+   local x, y, s
+   Refresh(w)
+   s := ""
+   every y := 30 to 90 by 10 do
+      every x := 10 to 150 by 10 do
+         s ||:= if Pixel(w, x, y, 1, 1) == "0,0,0" then "." else "#"
+   return s
+end
+
+procedure shows()
+   return picture() ~== still
+end
+
+procedure as_before()
+   return picture() == still
+end
+
+procedure result(name, change)
+   @change | stop("no change: ", name)
+   write(name, ": ", if shows() then "ok" else "wrong")
+end

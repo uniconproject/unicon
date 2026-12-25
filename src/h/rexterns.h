@@ -125,6 +125,10 @@ extern int improbable;
 
 #endif                                  /* Concurrent */
 
+#ifdef Arrays
+extern AtomicWord array_ccalls;         /* calls of C that may change arrays */
+#endif                                  /* Arrays */
+
 /*
  * Externals that are conditional on features.
  */

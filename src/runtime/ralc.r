@@ -2032,6 +2032,12 @@ uword arraybytes(word t, word kind, uword n)
 }
 
 /*
+ * How many calls of C functions there have been that may have stored in
+ *  an array of reals (see ArrStamp).
+ */
+AtomicWord array_ccalls = 0;
+
+/*
  * alcarray - allocate an array block with title t and element kind kind
  *  for n elements, outside the block region if offheap or if it has a C
  *  element type.
@@ -2058,6 +2064,7 @@ union block *alcarray(word t, word kind, uword n, int offheap)
    blk->Intarray.dims = NULL;
    blk->Intarray.listp = NULL;
    blk->Intarray.elkind = kind;
+   blk->Intarray.stamp = 0;
    return blk;
 }
 

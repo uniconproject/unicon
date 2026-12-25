@@ -1,6 +1,7 @@
 #
 # Long window attribute values read back whole, in WAttrib() and in
-# Clone(), and a bad value is error 145's offending value as given.
+# Clone(), a long color as the same color, and a bad value is error 145's
+# offending value as given.
 #
 procedure main()
    local w, w2, n, s, v
@@ -23,6 +24,10 @@ procedure main()
       write(&errornumber, " ", *&errorvalue, " ",
          if &errorvalue == v[find("=", v) + 1:0] then "same" else "differs")
       }
+   # a color too long to keep as given reads back in hexadecimal
+   write("Fg: ", Fg(w, repl("0", 200) || "65535,0,0"))
+   write("bg: ", WAttrib(w, "bg=" || repl("0", 60) || "5000,0,65535"))
+   write("Fg(Bg): ", Fg(w, Bg(w)))
    close(w2)
    close(w)
    w := open("attrlong", "g", "size=100,100") | stop("no window")

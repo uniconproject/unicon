@@ -290,6 +290,9 @@ struct errtab errtab[] = {
 #endif                                  /* PatternType */
    130, "incorrect number of arguments",
    131, "string is not a class name",
+#if !COMPILER
+   134, "unknown keyword",
+#endif                                  /* !COMPILER */
 /*#ifdef Graphics*/
    140, "window expected",
    141, "program terminated by window manager",
@@ -547,4 +550,5 @@ int (*keytab[])() = {
 #define KDef(p,n) Cat(K,p),
 #include "../h/kdefs.h"
    };
+int nkeytab = sizeof(keytab) / sizeof(keytab[0]);
 #endif                                  /* !COMPILER */

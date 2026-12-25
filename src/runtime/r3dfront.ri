@@ -50,6 +50,9 @@
 #define U3D_TEXMODULATE 2
 #define U3D_TEXBLEND    3
 
+/* one more way to draw vertices: each two are the ends of a wide line */
+#define U3D_WIDELINES (-1)
+
 /* kinds of cached shapes */
 #define U3D_MSPHERE   1
 #define U3D_MCUBE     2
@@ -128,6 +131,8 @@ struct u3d_source {
    unsigned long gen;                   /* bt->gen when it was found */
    unsigned long checked;               /* the redraw that compared them */
    word colls;                          /* collections there had been then */
+   word ccalls;                         /*   and calls of C, array_ccalls */
+   unsigned int stamp[U3D_NSRC];        /*   and what stamps they had, or 0 */
    unsigned long used;                  /* when it was last found */
    };
 
@@ -165,6 +170,8 @@ struct u3d_draw {
    float *scene;                        /* from the eye's view to the scene */
    float own[16];                       /* from the vertices to where they are
                                            in the thing that is drawn */
+   float wide[2];                       /* U3D_WIDELINES: their width, in
+                                           halves of the window's sizes */
    float lookamount;                    /* toon bands or rim glow */
    float lookcolor[3];                  /* rim glow color */
    int fog;                             /* fog is on */
@@ -297,7 +304,7 @@ struct u3d_state {
    double startmv[16], startov[16];     /* what IdentityMatrix() goes to */
    struct u3d_place *place;             /* where the sections of the display */
    int nplaces, maxplaces;              /*   list begin, by their id */
-   int placed;                          /* they are of this walk */
+   int placed;                          /* they were found in this walk */
    uword copy;                          /* the DrawSection() being drawn, or 0 */
    double ov[U3D_MVDEPTH][16];          /* the overlay's matrices */
    int ovtop;
@@ -1243,6 +1250,7 @@ static int u3d_uniforms(struct u3d_shader *sh, struct u3d_token *k,
             goto nomemory;
          memcpy(s->name, at.t, at.n);
          s->name[at.n] = '\0';
+         s->namelen = at.n;
          s->type = thistype;
          s->loc = -1;
          if (thistype == U3D_STEXTURE)
@@ -1595,7 +1603,55 @@ struct u3d_use *u3d_newuse(int effect, word id, struct u3d_shader *sh)
    use->shader = sh;
    use->time = st->now;
    use->serial = ++st->useserial;
+   use->frame = 0;
    use->seen = st->walk;
+   return use;
+}
+
+/*
+ * u3d_useread(use, src) - the values of use are all there now, and its
+ * shader is that of the string at src.
+ */
+void u3d_useread(struct u3d_use *use, char *src)
+{
+   use->source = src;
+   use->colls = coll_tot;
+   if (u3d_cur->redrawing)
+      use->frame = u3d_cur->frame;
+}
+
+/*
+ * u3d_sameshader(effect, id, src, len) - the shader that this record had, if
+ * its source is the same string: one never changes, but a collection can
+ * move another to where it was.
+ */
+struct u3d_shader *u3d_sameshader(int effect, word id, char *src, long len)
+{
+   struct u3d_use *use = u3d_finduse(effect, id);
+
+   if (use == NULL || use->shader == NULL || use->source != src ||
+       use->colls != coll_tot || use->shader->len != len)
+      return NULL;
+   use->shader->seen = u3d_cur->walk;
+   return use->shader;
+}
+
+/*
+ * u3d_useagain(effect, id) - what u3d_newuse() made for this record, if its
+ * values were read in the redraw that is under way.  No program runs until
+ * it ends, so they are the same.
+ */
+struct u3d_use *u3d_useagain(int effect, word id)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_use *use;
+
+   if (st == NULL || !st->redrawing)
+      return NULL;
+   use = u3d_finduse(effect, id);
+   if (use == NULL || use->shader == NULL || use->frame != st->frame)
+      return NULL;
+   use->seen = use->shader->seen = st->walk;
    return use;
 }
 
@@ -1719,6 +1775,7 @@ static void u3d_setdraw(struct u3d_draw *d, double *mv, int textured)
    d->scene = st->scene;
    for (i = 0; i < 16; i++)
       d->own[i] = (i % 5 == 0);
+   d->wide[0] = d->wide[1] = 0.0;
    if (wc->look == U3D_LOOKSHADER) {    /* on top of the default look */
       d->look = U3D_LOOKDEFAULT;
       if (wc->shading != NULL)
@@ -2780,6 +2837,8 @@ static void u3d_facenormals(struct u3d_vertex *v, int n)
  * ends are moved apart in eye coordinates by what is half the line's
  * width in pixels at their depth.  The rectangles are lit, fogged and
  * shadowed as the line is.  Shadows are cast by the lines themselves.
+ * A shader with shape() moves the ends, so there the backend's vertex
+ * shader makes the rectangles (U3D_WIDELINES).
  */
 static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
                           int vcolors)
@@ -2812,6 +2871,18 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
 
    p = st->v + base;
    q = st->v + st->nv;
+   if (d.use != NULL && d.use->shader->shape[1] > 0) {
+      for (i = 0; i < count; i++) {
+         q[2 * i] = p[i * step];
+         q[2 * i + 1] = p[(i * step + 1) % n];
+         }
+      d.wide[0] = width / ws->width;
+      d.wide[1] = width / ws->height;
+      u3d_bound(mv, q, 2 * count, 0.0);
+      if (!u3d_later(&d, q, 2 * count, U3D_WIDELINES))
+         u3db_draw(st->backend, q, 2 * count, U3D_WIDELINES, &d);
+      return;
+      }
    for (i = 0; i < count; i++) {
       struct u3d_vertex *end[2];
       double e[2][3], nr[2][3], t[2][2], c[2][4], s[2][2], dir[2], len;
@@ -3043,11 +3114,61 @@ static struct u3d_source *u3d_findsource(double **src, int num,
 }
 
 /*
+ * u3d_onethread() - whether this is the program's only thread.  Another
+ * one could store in an array between the time that it is read and the
+ * time that it gets its stamp, so with threads no stamp is trusted.
+ */
+static int u3d_onethread(void)
+{
+#ifdef Concurrent
+   return !is_concurrent;
+#else                                   /* Concurrent */
+   return 1;
+#endif                                  /* Concurrent */
+}
+
+/*
+ * u3d_stamp() - the stamp of the array whose elements begin at v, which
+ * has one from now on, or 0 if it may be stored in without losing it.
+ */
+static unsigned int u3d_stamp(double *v)
+{
+   static unsigned int last;
+   struct b_realarray *ap;
+
+   ap = (struct b_realarray *)((char *)v - offsetof(struct b_realarray, a));
+   if (!u3d_onethread() || ap->listp == NULL || offheap_hold((char *)ap, 0))
+      return 0;
+   if (ap->stamp == 0) {
+      if (++last == 0)
+         last = 1;
+      ap->stamp = last;
+      }
+   return ap->stamp;
+}
+
+/*
+ * u3d_unchanged() - whether nothing was stored in array i of s, whose
+ * elements begin at v, since it had the numbers that s was kept with.
+ */
+static int u3d_unchanged(struct u3d_source *s, int i, double *v)
+{
+   struct b_realarray *ap;
+
+   if (!u3d_onethread() || s->stamp[i] == 0 || s->colls != coll_tot ||
+       s->ccalls != ATOMIC_LOAD(array_ccalls))
+      return 0;
+   ap = (struct b_realarray *)((char *)v - offsetof(struct b_realarray, a));
+   return ap->stamp == s->stamp[i];
+}
+
+/*
  * u3d_samebatch() - the kept batch last drawn from the arrays src, if
  * their numbers, len[i] of array i, are still the ones it was kept with.
- * Within a redraw they are compared once, since no program runs until it
- * ends, and again after a garbage collection, which can move another
- * array to where one of them was.
+ * Those of an array that has the stamp it had then are.  The others are
+ * compared: once within a redraw, since no program runs until it ends,
+ * and again after a garbage collection, which can move another array to
+ * where one of them was.
  */
 static struct u3d_batch *u3d_samebatch(double **src, long *len, int flags)
 {
@@ -3069,11 +3190,14 @@ static struct u3d_batch *u3d_samebatch(double **src, long *len, int flags)
        s->colls != coll_tot) {
       copy = bt->copy;
       for (i = 0; i < U3D_NSRC; copy += len[i++])
-         if (len[i] > 0 &&
-             memcmp(copy, src[i], len[i] * sizeof(double)) != 0)
-            return NULL;
+         if (len[i] > 0 && !u3d_unchanged(s, i, src[i])) {
+            if (memcmp(copy, src[i], len[i] * sizeof(double)) != 0)
+               return NULL;
+            s->stamp[i] = u3d_stamp(src[i]);
+            }
       s->checked = st->redrawing ? st->frame : 0;
       s->colls = coll_tot;
+      s->ccalls = ATOMIC_LOAD(array_ccalls);
       }
    s->used = ++st->clock;
    bt->seen = st->frame;
@@ -3088,10 +3212,14 @@ static void u3d_addsource(struct u3d_batch *bt, double **src)
 {
    struct u3d_state *st = u3d_cur;
    struct u3d_source *s;
+   int i;
 
    if (bt->copy == NULL)
       return;
    s = u3d_findsource(src, bt->num, bt->flags, 1);
+   for (i = 0; i < U3D_NSRC; i++)
+      s->stamp[i] = (src[i] != NULL) ? u3d_stamp(src[i]) : 0;
+   s->ccalls = ATOMIC_LOAD(array_ccalls);
    s->bt = bt;
    s->gen = bt->gen;
    s->checked = st->redrawing ? st->frame : 0;
@@ -3932,7 +4060,8 @@ struct u3d_outline {                    /* a glyph's shape, in font units */
 struct u3d_font {
    char *name;                          /* font file */
    int index;                           /* of the face in it */
-   int spare;                           /* for letters that others lack */
+   int spare;                           /* for letters that others lack: */
+                                        /* 1 in plain text, 2 in bold */
    FT_Face face;
    void *shaper;                        /* see utext_openfont(), or NULL */
    struct u3d_outline **outline;        /* by glyph index */
@@ -4076,7 +4205,8 @@ static unsigned int u3d_utf8(unsigned char **str)
 
 /*
  * u3d_fontwith() - the font for character c of a text in font f: f if it
- * has it, or another that does, or f when none is found.
+ * has it, or another that does, found for text as bold as f, or f when none
+ * is found.
  */
 static struct u3d_font *u3d_fontwith(struct u3d_font *f, unsigned int c)
 {
@@ -4084,22 +4214,22 @@ static struct u3d_font *u3d_fontwith(struct u3d_font *f, unsigned int c)
    struct u3d_font *g;
    unsigned int *more;
    char path[1024];
-   int i, index;
+   int i, index, bold = (f->face->style_flags & FT_STYLE_FLAG_BOLD) != 0;
+   int weight = bold ? 2 : 1;
 
    if (c < ' ' || FT_Get_Char_Index(f->face, c) != 0)
       return f;
    for (i = 0; i < st->nfonts; i++)
-      if (st->font[i]->spare &&
+      if ((st->font[i]->spare & weight) &&
           FT_Get_Char_Index(st->font[i]->face, c) != 0)
          return st->font[i];
    for (i = 0; i < st->nnochar; i++)
       if (st->nochar[i] == c)
          return f;
-   if (uc_font_with(c, (f->face->style_flags & FT_STYLE_FLAG_BOLD) != 0,
-                    path, sizeof(path), &index) &&
+   if (uc_font_with(c, bold, path, sizeof(path), &index) &&
        (g = u3d_getfont(path, index)) != NULL &&
        FT_Get_Char_Index(g->face, c) != 0) {
-      g->spare = 1;
+      g->spare |= weight;
       return g;
       }
    more = realloc(st->nochar, (st->nnochar + 1) * sizeof(*more));
@@ -5921,54 +6051,89 @@ static int u3d_byid(const void *a, const void *b)
 }
 
 /*
+ * u3d_markat(hp, at) - the Mark record that is entry number at of the
+ * display list hp, or NULL if none is there.
+ */
+static struct b_record *u3d_markat(struct b_list *hp, long at)
+{
+   struct b_lelem *bp = (struct b_lelem *)hp->listhead;
+   dptr d;
+
+   if (at >= hp->size)
+      return NULL;
+   for (; at >= bp->nused; bp = (struct b_lelem *)bp->listnext)
+      at -= bp->nused;
+   d = &bp->lslots[(bp->first + at) % bp->nslots];
+   if (!is:record(*d) || BlkD(*d, Record)->recdesc != BlkLoc(gl_mark))
+      return NULL;
+   return BlkD(*d, Record);
+}
+
+/*
+ * u3d_findplaces(st, hp) - find where each section of the display list hp
+ * is.  Returns 0 if there is no memory.
+ */
+static int u3d_findplaces(struct u3d_state *st, struct b_list *hp)
+{
+   struct b_lelem *bp = (struct b_lelem *)hp->listhead;
+   struct u3d_place *p;
+   long at = 0;
+   word j;
+
+   st->nplaces = 0;
+   for (; BlkType(bp) == T_Lelem; bp = (struct b_lelem *)bp->listnext)
+      for (j = 0; j < bp->nused; j++, at++) {
+         dptr d = &bp->lslots[(bp->first + j) % bp->nslots];
+         /* a record of another type may have no fields to look at */
+         if (!is:record(*d) ||
+             BlkD(*d, Record)->recdesc != BlkLoc(gl_mark))
+            continue;
+         if (st->nplaces == st->maxplaces) {
+            int max = st->maxplaces ? 2 * st->maxplaces : 64;
+            p = realloc(st->place, max * sizeof(struct u3d_place));
+            if (p == NULL)
+               return 0;
+            st->place = p;
+            st->maxplaces = max;
+            }
+         st->place[st->nplaces].id = BlkD(*d, Record)->id;
+         st->place[st->nplaces++].at = at;
+         }
+   qsort(st->place, st->nplaces, sizeof(struct u3d_place), u3d_byid);
+   return 1;
+}
+
+/*
  * u3d_findsection(w, mark) - where in w's display list the section that the
- * record mark, one of gl_mark, begins is, or -1.  The places are found once
- * in a walk.
+ * record mark, one of gl_mark, begins is, or -1.  The places found in an
+ * earlier walk serve as long as the sections asked for are still there,
+ * for the list may be long; they are found again at most once in a walk.
  */
 long u3d_findsection(wbp w, struct b_record *mark)
 {
    struct u3d_state *st = u3d_cur;
    struct b_list *hp = BlkD(w->window->funclist, List);
-   struct b_lelem *bp = (struct b_lelem *)hp->listhead;
    struct u3d_place *p;
-   long at = 0;
    int lo, hi;
-   word j;
 
-   if (!st->placed) {
-      st->nplaces = 0;
-      for (; BlkType(bp) == T_Lelem; bp = (struct b_lelem *)bp->listnext)
-         for (j = 0; j < bp->nused; j++, at++) {
-            dptr d = &bp->lslots[(bp->first + j) % bp->nslots];
-            /* a record of another type may have no fields to look at */
-            if (!is:record(*d) ||
-                BlkD(*d, Record)->recdesc != BlkLoc(gl_mark))
-               continue;
-            if (st->nplaces == st->maxplaces) {
-               int max = st->maxplaces ? 2 * st->maxplaces : 64;
-               p = realloc(st->place, max * sizeof(struct u3d_place));
-               if (p == NULL)
-                  return -1;
-               st->place = p;
-               st->maxplaces = max;
-               }
-            st->place[st->nplaces].id = BlkD(*d, Record)->id;
-            st->place[st->nplaces++].at = at;
+   for (;;) {
+      for (lo = 0, hi = st->nplaces - 1; lo <= hi; ) {
+         int mid = (lo + hi) / 2;
+         p = &st->place[mid];
+         if (p->id == mark->id) {
+            if (st->placed || u3d_markat(hp, p->at) == mark)
+               return p->at;
+            break;
             }
-      qsort(st->place, st->nplaces, sizeof(struct u3d_place), u3d_byid);
+         if (p->id < mark->id)
+            lo = mid + 1;
+         else
+            hi = mid - 1;
+         }
+      if (st->placed || !u3d_findplaces(st, hp))
+         return -1;
       st->placed = 1;
       }
-   for (lo = 0, hi = st->nplaces - 1; lo <= hi; ) {
-      int mid = (lo + hi) / 2;
-      p = &st->place[mid];
-      if (p->id == mark->id)
-         return p->at;
-      if (p->id < mark->id)
-         lo = mid + 1;
-      else
-         hi = mid - 1;
-      }
-   return -1;
 }
 
 /*

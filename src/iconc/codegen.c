@@ -1205,6 +1205,7 @@ void prt_fnc(struct c_fnc *fnc)
       fprintf(codefile, "   CURTSTATE_AND_CE();\n");
       fprintf(codefile, "\n");
       fprintf(codefile, "   r_pfp  = (struct PF%s_%s *)pfp;\n", prefix, name);
+      fprintf(codefile, "   (void)r_pfp;\n");     /* not every body uses it */
       prtcode(&(fnc->cd), 0);
       if (fnc->flag & CF_Coexpr) {
          fprintf(codefile, "#else\t\t\t\t\t/* CoExpr */\n");

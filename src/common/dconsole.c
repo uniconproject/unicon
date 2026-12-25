@@ -1127,6 +1127,17 @@ int cplist2realarray(dptr dp, dptr dp2, word i, word j, word how)
 int arr_get(union block *ap, word i, dptr res)
 {return 101;}
 
+AtomicWord array_ccalls;
+
+int offheap_hold(char *blk, int delta)
+{return 0;}
+
+uword hash(dptr dp)
+{return 0;}
+
+union block **memb(union block *pb, dptr x, uword hn, int *res)
+{return NULL;}
+
 union block *hmake(int tcode, word nslots, word nelem)
 {return NULL;}
 

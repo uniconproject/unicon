@@ -122,6 +122,7 @@ void            c_exit          (int i);
 #endif /* __clang__ */
 int             c_get           (struct b_list *hp, struct descrip *res);
 void            c_put           (struct descrip *l, struct descrip *val);
+int             c_traverse      (struct b_list *hp, struct descrip *res, int position);
 int             c_inserttable   (union block **pbp, int n, dptr x);
 int             c_insertset     (union block **pps, dptr pd);
 struct b_record *class_oprec    (char *s, word len);
@@ -502,6 +503,7 @@ void            init_class_methods(void);
 #endif                                  /* NativeObjects */
 #ifdef MultiProgram
    void resolve                 (struct progstate *pstate);
+   void lacks_note              (FILE *f, int n);
    struct progstate *findicode  (word *opnd);
    struct b_coexpr *loadicode   (char *name, struct b_file *theInput,
       struct b_file *theOutput, struct b_file *theError,
@@ -513,6 +515,7 @@ void            init_class_methods(void);
    void EVVariable(dptr dx, int eventcode);
 #else                                   /* MultiProgram */
    void resolve                 (void);
+   void lacks_note              (FILE *f, int n);
 #endif                                  /* MultiProgram */
 
 #ifdef ExternalFunctions
@@ -605,6 +608,12 @@ int checkOpenConsole( FILE *w, char *s );
    int  parsegeometry   (char *buf, SHORT *x, SHORT *y, SHORT *w, SHORT *h);
    int  parsepattern    (char *s, int len, int *w, int *nbits, C_integer *bits);
    void qevent          (wsp ws, dptr e, int x, int y, uword t, long f);
+   int  evq_get         (wsp ws, dptr d);
+   void evq_put         (wsp ws, dptr d, int n);
+#ifdef Graphics3D
+   void evq_picking     (wsp ws, int on);
+#endif                                  /* Graphics3D */
+   int  release_window  (dptr d);
 
    int readBMP          (char *filename, int p, struct imgdata *imd);
    int readGIF          (char *fname, int p, struct imgdata *d);
@@ -661,6 +670,7 @@ int checkOpenConsole( FILE *w, char *s );
    void eraseArea       (wbp w, int x, int y, int width, int height);
    void fillrectangles  (wbp w, XRectangle *recs, int nrecs);
    void free_binding    (wbp w);
+   void hold_binding    (wbp w);
    void free_context    (wcp wc);
    void free_mutable    (wbp w, int mute_index);
    int  free_window     (wsp ws);
@@ -686,6 +696,7 @@ int checkOpenConsole( FILE *w, char *s );
    void getpointername  (wbp w, char *answer);
    int  getpos          (wbp w);
    int  getvisual       (wbp w, char *answer);
+   char *color_name     (char *s, long r, long g, long b, char *buf, size_t n);
    int  isetbg          (wbp w, int bg);
    int  isetfg          (wbp w, int fg);
    void linkfiletowindow(wbp w, struct b_file *fl);
@@ -801,6 +812,7 @@ int checkOpenConsole( FILE *w, char *s );
       int       alc_centry              (wdp wd);
       int       buckinsert              (wdp wd, wclrp wc);
       int       buckdelete              (wdp wd, wclrp wc);
+      void      free_oldpix             (wsp ws);
       int       ensure_wcolor           (int *numColors, int *sizColors,
                                            int **theColors, int limit);
       int       alc_color               (wbp w, char *s);
@@ -889,7 +901,6 @@ int checkOpenConsole( FILE *w, char *s );
       int setskybox(wbp w, struct b_record *rp);
       int applyshadows(wbp w, struct b_record *rp);
       int add_3dfont(char *fname, int fsize, char ftype);
-      int c_traverse(struct b_list *hp, struct descrip * res, int position);
       int drawpoly(wbp w, double* v, int num, int type, int dim);
       int drawstrng3d(wbp w, double x, double y, double z, char *s);
       int fileimage(wbp w, char* filename);
@@ -1382,6 +1393,7 @@ void run_waiting_traps          (void);
 int get_fd                      (struct descrip, unsigned int errmask);
 dptr u_read                     (dptr f, int n, int fstatus, dptr d);
 char *sh_command                (char *s);
+void free_margv                 (char **v);
 void dup_fds                    (dptr d_stdin, dptr d_stdout, dptr d_stderr);
 int set_if_selectable           (struct descrip *f, fd_set *fdsp, int *n);
 void post_if_ready              (dptr ldp, dptr f, fd_set *fdsp);

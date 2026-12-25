@@ -1,0 +1,58 @@
+#
+# In an object, a field hides a method of its name: o.x() calls what the
+# field x holds, in the methods of a superclass too. The translator warns
+# of each such pair once, at the class where the two meet. A field may
+# replace a field, and a method a method, without a word.
+#
+
+procedure main()
+   local uc, d
+   uc := unicon_for_tests()
+   if uc[1] == "." then uc := chdir() || "/" || uc
+   d := "local/hidden"
+   every mkdir("local" | d)
+   chdir(d)
+   writefile("a.icn", "class Outer (around)\nend\n_
+      class Inner : Outer (n)\n   method around()\n      return 1\n   end\n_
+      end\nclass Shape ()\n   method size()\n      return 2\n   end\nend\n_
+      class Box : Shape (w, size:3)\nend\n_
+      class Both (x)\n   method x()\n   end\nend\n_
+      class Child : Both (y)\n   method z()\n   end\nend\n_
+      class Again : Both (x)\nend\n_
+      class Smaller : Box (z)\nend\nclass Smallest : Smaller ()\nend\n_
+      class Fine : Shape (w)\n   method size()\n      return w\n   end\nend\n_
+      class Finer : Fine (w)\nend\nprocedure main()\nend\n")
+   every remove("uniclass.dir" | "uniclass.pag")
+   system(uc || " -c a.icn > out 2>&1")
+   show("out")
+end
+
+procedure show(file)
+   local f, s
+   f := open(file) | stop("cannot open ", file)
+   while s := read(f) do
+      if find("hides method", s) then write(s)
+   close(f)
+end
+
+procedure writefile(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+procedure unicon_for_tests()
+   local u, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   u := getenv("UNICON" | "UC")
+   if \u & stat(u) then return u
+   u := "../../bin/unicon" || exe
+   if stat(u) then return u
+   if path := (&features ? (="Binaries at " & tab(0))) & *path > 0 then {
+      if not (path[-1] == ("/" | "\\")) then path ||:= "/"
+      u := path || "unicon" || exe
+      if stat(u) then return u
+      }
+   return "unicon"
+end

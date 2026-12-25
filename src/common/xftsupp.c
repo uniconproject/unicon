@@ -399,7 +399,8 @@ void ensure_xftdraw(wbp w)
 
    if (ws->pix != (Pixmap)NULL && ws->pixDraw == NULL)
       ws->pixDraw = XftDrawCreate(wd->display, ws->pix, ws->vis, wd->cmap);
-   if (ws->win != (Window)NULL && ws->winDraw == NULL)
+   if (ws->win != (Window)NULL && ws->winDraw == NULL &&
+       !(ws->bits & 1))         /* ISZOMBIE: being closed */
       ws->winDraw = XftDrawCreate(wd->display, ws->win, ws->vis, wd->cmap);
 }
 
@@ -449,6 +450,7 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
    XftColor color;
    XRenderColor rc;
    wclrp c;
+   char *copy;
 
    if (slen <= 0)
       return;
@@ -468,6 +470,16 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
       return;
       }
 
+   /*
+    * The threads that draw on a window share its XftDraws, and one that
+    * resizes or closes it frees them, so take turns.  str may point into
+    * the string region, where a collection can move it during the wait.
+    */
+   if ((copy = malloc(slen)) == NULL)
+      return;
+   memcpy(copy, str, slen);
+   str = copy;
+   winrsc_lock();
    ensure_xftdraw(w);
    apply_xft_clip(w, ws->pixDraw);
    apply_xft_clip(w, ws->winDraw);
@@ -493,8 +505,11 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
       }
    rc.alpha = 0xffff;
 
-   if (!XftColorAllocValue(wd->display, ws->vis, wd->cmap, &rc, &color))
+   if (!XftColorAllocValue(wd->display, ws->vis, wd->cmap, &rc, &color)) {
+      winrsc_unlock();
+      free(copy);
       return;
+      }
 
    if (wc->font->core) {
       /* each glyph at its core X font character's position */
@@ -528,6 +543,8 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
       }
 
    XftColorFree(wd->display, ws->vis, wd->cmap, &color);
+   winrsc_unlock();
+   free(copy);
 }
 
 /*

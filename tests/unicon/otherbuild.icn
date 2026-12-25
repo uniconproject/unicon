@@ -1,0 +1,83 @@
+#
+# A program that another build of Unicon made can use a function or a
+# keyword that this one does not have. The error report says so.
+#
+
+procedure main()
+   local uc, d, s, t, i
+   uc := unicon_for_tests()
+   if uc[1] == "." then uc := chdir() || "/" || uc
+   d := "local/otherbuild"
+   every mkdir("local" | d)
+   chdir(d)
+
+   # a function under a name that no build has
+   s := compile(uc, "write(ishift(1, 2))")
+   every s[find("ishift", s, icode(s)) +: 6] := "oshift"
+   run(s)
+
+   # a keyword number that no build has, in place of &ucase's, 63, where
+   # the other program has &lcase's, 30
+   s := compile(uc, "write(&ucase)")
+   t := compile(uc, "write(&lcase)")
+   *s = *t | stop("the sizes differ")
+   every i := icode(s) to *s do
+      if s[i] == "\x3f" & t[i] == "\x1e" then s[i] := "\xc8"
+   run(s)
+end
+
+procedure compile(uc, stmt)
+   local f, s
+   writefile("b.icn", "procedure main()\n   " || stmt || "\nend\n")
+   system(uc || " -s -o " || prog("b") || " b.icn")
+   f := open(prog("b"), "ru") | stop("cannot open the program")
+   s := reads(f, -1)
+   close(f)
+   return s
+end
+
+# where the program begins, after the header, or on MS Windows the
+# interpreter
+procedure icode(s)
+   local i
+   every i := find("executable Icon binary follows]", s)
+   return i
+end
+
+procedure run(s)
+   local f
+   f := open(prog("b"), "wu") | stop("cannot write the program")
+   writes(f, s)
+   close(f)
+   system((if find("NT", &features) then "" else "./") || prog("b") ||
+          " > out 2>&1")
+   f := open("out") | stop("no output")
+   while write(read(f))
+   close(f)
+end
+
+procedure prog(s)
+   return if find("NT", &features) then s || ".exe" else s
+end
+
+procedure writefile(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+procedure unicon_for_tests()
+   local u, path, exe
+   exe := if find("NT", &features) then ".exe" else ""
+   u := getenv("UNICON" | "UC")
+   if \u & stat(u) then return u
+   u := "../../bin/unicon" || exe
+   if stat(u) then return u
+   if path := (&features ? (="Binaries at " & tab(0))) & *path > 0 then {
+      if not (path[-1] == ("/" | "\\")) then path ||:= "/"
+      u := path || "unicon" || exe
+      if stat(u) then return u
+      }
+   return "unicon"
+end

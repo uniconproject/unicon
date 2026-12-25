@@ -324,27 +324,27 @@ class Class : declaration (supers,
     while line  := pop(L) do {
       line ? {
         tab(many(white))
-        if ="initially" then {
+        if keyword("initially") then {
             (cf := classFields())$parse("")
             decl := Method(self.name,self.text,,cf,"method")
             decl$setname("initially")
             self.methods$insert(decl, "initially")
-        } else if ="method" then {
+        } else if keyword("method") then {
             decl := Method(self.name)
             decl$Read(line,phase)
             self.methods$insert(decl,decl$name())
         } else if ="end" & pos(0) then {
             # "end" is tossed here. see "initially" above
             return
-        } else if ="procedure" then {
+        } else if keyword("procedure") then {
             decl := Method("")
             decl$Read(line,phase)
             /self.glob := []
             put(self.glob,decl)
-        } else if ="global" then {
+        } else if keyword("global") then {
             /self.glob := []
             put(self.glob,vardecl(line))
-        } else if ="record" then {
+        } else if keyword("record") then {
             /self.glob := []
             put(self.glob,declaration(line))
         } else if upto(nonwhite) then {
@@ -498,6 +498,7 @@ class Class : declaration (supers,
     # must have done inheritance computation to write things out
     #
     if /self.ifields then self$resolve()
+    warnhidden()
 
     #
     # write a record containing the state variables
@@ -663,6 +664,40 @@ class Class : declaration (supers,
       rv := rv || l.Class || "_" || l.ident
     }
     yyprint(rv||")\nend\n")
+  end
+
+  #
+  # warnhidden -- warn of each method that a field hides: o.x() calls what
+  # the field x holds, in the methods of a superclass too.  A superclass
+  # that has both was warned itself.
+  #
+  method warnhidden()
+    local fieldclass, f, m, c, where, line, filename
+    line := (\self.lptoken).line
+    filename := (\self.lptoken).filename
+    fieldclass := table()
+    every f := !self.ifields do
+       fieldclass[fieldname(f.ident)] := f.Class
+    every fieldclass[fieldname(fields$foreach())] := self.name
+    every m := classident(self.name, (methods$foreach())$name()) |
+               !self.imethods do
+       if (where := \fieldclass[m.ident]) &
+          not (c := classes$lookup(supers$foreach()),
+               c$hasfield(m.ident) & c$includes(m.Class)) then
+          warning("field " || m.ident || " of class " || where ||
+                  " hides method " || m.ident || "() of class " || m.Class,
+                  line, filename, self.name)
+  end
+
+  # includes -- succeed if class c is this one or a superclass of it
+  method includes(c)
+    return c == self.name | \(self.supers$lookup(c))
+  end
+
+  # hasfield -- succeed if this class or a superclass of it has the field
+  method hasfield(name)
+    return name == fieldname(fields$foreach()) |
+           (\classes$lookup(supers$foreach()))$hasfield(name)
   end
 
   #
@@ -1501,4 +1536,22 @@ procedure dbfilename(s)
    if \dbname then return dbname
    if \plainnames then return plainname(s)
    return s
+end
+
+#
+# fieldname(f) - the name in a class field, a string or a node of the
+# parser that also has the field's default
+#
+procedure fieldname(f)
+   return if type(f) == "treenode" then f.children[1].s else f
+end
+
+#
+# keyword(s) - match the word s at &pos, but not a longer name that begins
+# with it
+#
+procedure keyword(s)
+   static rest
+   initial rest := &letters ++ &digits ++ '_'
+   if not any(rest, &subject, &pos + *s) then return =s
 end

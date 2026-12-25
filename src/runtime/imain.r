@@ -648,6 +648,44 @@ void icon_setup(int argc, char **argv, int *ip)
    }
 
 /*
+ * A program refers to built-in functions by name and to keywords by number,
+ * and another build of Unicon can have some that this one does not, for
+ * graphics or in a later version.  Such a function is &null, and the report
+ * of an error that comes of it says so.
+ */
+#ifdef MultiProgram
+#define lacks (curpstate->Lacks)
+#else                                   /* MultiProgram */
+static char *lacks;
+#endif                                  /* MultiProgram */
+
+static void lacks_function(dptr name)
+   {
+   size_t len = (lacks != NULL) ? strlen(lacks) : 0;
+   char *s = realloc(lacks, len + StrLen(*name) + 5);
+
+   if (s == NULL)
+      return;
+   sprintf(s + len, "%s%.*s()", len ? ", " : "", (int)StrLen(*name),
+           StrLoc(*name));
+   lacks = s;
+   }
+
+/*
+ * lacks_note(f, n) - after run-time error n, say what the program lacks here
+ */
+void lacks_note(FILE *f, int n)
+   {
+   CURTSTATE();
+
+   if (n == 106 && lacks != NULL && is:null(k_errorvalue))
+      fprintf(f, "this iconx, unlike the Unicon that made the program, "
+              "has no %s\n", lacks);
+   else if (n == 134)
+      fprintf(f, "another version of Unicon made the program\n");
+   }
+
+/*
  * resolve - perform various fix-ups on the data read from the icode
  *  file.
  */
@@ -699,7 +737,10 @@ void resolve(struct progstate *pstate)
           *  functions.
           */
          if((BlkLoc(globals[j])= (union block *)bi_strprc(gnames+j,0)) == NULL)
+            {
             globals[j] = nulldesc;              /* undefined, set to &null */
+            lacks_function(gnames+j);
+            }
          }
       else {
 

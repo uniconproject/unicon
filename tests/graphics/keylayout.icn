@@ -2,6 +2,7 @@
 # Keys on other keyboard layouts: a letter of any script comes from Event()
 # as a string, also after the layout changes while the program runs.
 # setxkbmap changes it, and xdotool presses the same three keys each time.
+# A key that the layout has no symbol for gives no event.
 #
 
 procedure main()
@@ -18,6 +19,14 @@ procedure main()
       every 1 to 6 do writes(" ", name(Event(w, 3000)) | "missing")
       write()
       }
+
+   # a key that the layout has no symbol for gives no event: 8 is the lowest
+   # code, which no keyboard has (without the 0 it would be the digit)
+   run("setxkbmap us")
+   run("xdotool key 08 38")
+   writes("no symbol:")
+   every 1 to 2 do writes(" ", name(Event(w, 1000)) | "missing")
+   write()
 
    # a line that read() gets holds the bytes of the letters
    WAttrib(w, "inputmask=")

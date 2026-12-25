@@ -27,9 +27,9 @@ endif
 # the tests in the order they run
 GL3DTESTS = gl3d prims matrix texfile eye resize contents sub3d sub2don3d \
    text3d font3d shaping reopen dyntex texclone mix2d3d over2d fullscreen fov frames looks \
-   particles effects skybox shadows xmodel model gltf batch state lines \
+   particles effects skybox shadows xmodel model gltf batch stores state lines \
    seethru lights shadowlights colors attribs clones layers overlay sections \
-   shaders hidden edges fewer place parts mixing hero wrong game gamescene story world menu
+   shaders uniforms hidden edges fewer place parts mixing hero wrong game gamescene story world menu
 
 # those of them whose result depends on how dense the display's pixels are
 DENSETESTS = gl3d resize over2d text3d font3d shaping effects lines colors \

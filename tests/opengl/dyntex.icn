@@ -1,25 +1,42 @@
 link glsnap
 # A texture made from a window, then edited in place, in both buffer modes.
+# What is drawn on it shows in the next frame.
 procedure quad(w)
    Texcoord(w, 0.0,0.0, 0.0,1.0, 1.0,1.0, 1.0,0.0)
    FillPolygon(w, -1.0,-1.0,-3.0, -1.0,1.0,-3.0, 1.0,1.0,-3.0, 1.0,-1.0,-3.0)
 end
+
+# the color that the next frame has at (x,y) of the texture
+procedure at(w, x, y)
+   Refresh(w)
+   return case Pixel(w, 43 + 171 * x / 64, 43 + 171 * y / 64) of {
+      "65535,65535,65535": "white"
+      "0,0,65535": "blue"
+      "65535,0,0": "red"
+      "0,65535,0": "green"
+      default: "another"
+      }
+end
 procedure main()
-   src := open("src","g","size=64,64","bg=white") | stop("open: ",&errortext)
+   src := open("src","g","size=64,64","bg=white","gamma=1.0") | stop("open: ",&errortext)
    Fg(src,"blue"); FillRectangle(src,0,0,32,32)
    every b := "off" | "on" do {
-      w := open("dyn","gl","size=256,256","bg=black","buffer="||b) |
+      w := open("dyn","gl","size=256,256","bg=black","buffer="||b,"gamma=1.0") |
          stop("open: ",&errortext)
       WAttrib(w,"texmode=on")
       t := Texture(w,src) | stop("Texture(window) failed")
       quad(w)
       snap(w,"dyntex_"||b||"_a")
+      write("buffer=", b, ": ", at(w,10,10), " ", at(w,48,16), " ", at(w,48,48))
+      Fg(w,"red")
       FillRectangle(t,40,8,16,16) | stop("FillRectangle(texture) failed")
       DrawLine(t,0,63,63,0) | stop("DrawLine(texture) failed")
       DrawRectangle(t,2,40,10,10) | stop("DrawRectangle(texture) failed")
       snap(w,"dyntex_"||b||"_b")
+      write("a rectangle: ", at(w,10,10), " ", at(w,48,16), " ", at(w,48,48))
       CopyArea(src,t,0,0,32,32,32,32) | stop("CopyArea(window,texture) failed")
       snap(w,"dyntex_"||b||"_c")
+      write("a copy: ", at(w,10,10), " ", at(w,48,16), " ", at(w,48,48))
       close(w)
       }
 end

@@ -5,7 +5,9 @@
 link lspclient
 
 procedure main()
-   local r, id1, id2, id3, id4, id5, e
+   local r, id1, id2, id3, id4, id5, e, id
+   # ulsp logs why it does not format a document
+   lsp_loglevel := 7
    lsp_init()
    lsp_open("messy.icn")
    id1 := lsp_request("textDocument/formatting",
@@ -47,4 +49,24 @@ procedure x()\nend\nprocedure y()\nend\n")
    every e := !lsp_result(r, id4) do lsp_show("edit", e)
    write("else after a one-line if:")
    every e := !lsp_result(r, id5) do lsp_show("edit", e)
+   # each of these should give edits; if one gives none, say why
+   every id := id1 | id2 | id4 | id5 do {
+      e := lsp_result(r, id) | []
+      if *e = 0 then {
+         write("no edits for request ", id, ":")
+         every show_reason(lsp_log("formatting", "formatting:"))
+         }
+      }
+end
+
+# A line of ulsp's log without the document's path, in pieces short
+# enough to show in full beside the expected output when the test fails
+procedure show_reason(s)
+   s ? {
+      tab(find(".icn") + 4)
+      =":"
+      s := tab(0)
+      }
+   s ? while not pos(0) do
+      write("   ", move(50) | tab(0))
 end

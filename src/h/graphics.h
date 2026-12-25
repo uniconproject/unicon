@@ -146,6 +146,7 @@ struct u3d_value {
 
 struct u3d_setting {
    char *name;
+   int namelen;
    int type;                            /* U3D_SFLOAT, ... */
    int unit;                            /* a texture: which one, from 0 */
    int loc;                             /* the backend's, or -1 */
@@ -197,10 +198,13 @@ struct u3d_use {
    word id;                             /* the record's */
    int effect;
    struct u3d_shader *shader;
+   char *source;                        /* the string it was given as, */
+   word colls;                          /*   and the collections until then */
    struct u3d_value *value;             /* one for each setting */
    int maxvalue;
    float time;
    unsigned long serial;                /* changes when they are read again */
+   unsigned long frame;                 /* the redraw that read them, or 0 */
    unsigned long seen;                  /* the redraw that last used it */
    };
 
@@ -407,6 +411,7 @@ typedef struct _wfont {
   int           size;
   char        * file;                   /* of a 3D font, once it was found */
   int           face;                   /* and which face of the file */
+  char        * spec;                   /* of a 3D font: what Font() was given */
 #ifdef XWindows
   char        * name;                   /* name for WAttrib and fontsearch */
   int           ascent;                 /* font dimensions */
@@ -778,6 +783,9 @@ typedef struct _wstate {
 #ifdef HAVE_LIBXFT
   XftDraw       *winDraw,*pixDraw;
 #endif                                  /* HAVE_LIBXFT */
+  Pixmap        *oldpix;                /* the ones that resizing replaced: a
+                                           thread may still draw on them */
+  int           numold;
   int           normalx, normaly;       /* pos to remember when maximized */
   int           normalw, normalh;       /* size to remember when maximized */
   int           numColors;              /* allocated (used) color info */

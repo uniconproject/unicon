@@ -311,6 +311,7 @@ static int subwin_dirty(wsp ws)
 
 static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
                         struct ucgc *clip);
+static void subwin_changed(wsp ws);
 
 /* draw one shown subwindow, then its children */
 static void subwin_draw_one(wsp cw, struct ucanvas *comp, int ox, int oy,
@@ -336,6 +337,9 @@ static void subwin_draw_one(wsp cw, struct ucanvas *comp, int ox, int oy,
       gc.clipw = x1 - gc.clipx;
       gc.cliph = y1 - gc.clipy;
       if (gc.clipw <= 0 || gc.cliph <= 0) return;
+#if defined(Graphics3D) && HAVE_LIBGL
+      if (!(cw->gl && usdl_gl_stale(cw->gl)))   /* else it is a pane */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
       uc_copy_area(cw->pix, 0, 0, cw->width, cw->height, comp, &gc, x, y);
       subwin_draw(cw, comp, x, y, &gc);
 }
@@ -377,11 +381,80 @@ static void subwin_draw(wsp ws, struct ucanvas *comp, int ox, int oy,
 struct ucanvas *sdl_pix(wsp ws)
    {
 #if defined(Graphics3D) && HAVE_LIBGL
-   if (ws->gl && ws->pix && usdl_gl_stale(ws->gl))
+   if (ws->gl && ws->pix && usdl_gl_stale(ws->gl)) {
       usdl_gl_refresh(ws->gl, ws->pix);
+      subwin_changed(ws);               /* it is not a pane any more */
+      }
 #endif                                  /* Graphics3D && HAVE_LIBGL */
    return ws->pix;
    }
+
+#if defined(Graphics3D) && HAVE_LIBGL
+/*
+ * The 3D subwindows whose last frame is only in its framebuffer: each is
+ * a pane, shown over the canvas of the top-level window.
+ */
+#define MAXPANES 8
+struct sdlpanes {
+   int n;
+   struct usdlpane pane[MAXPANES];
+   wsp ws[MAXPANES];
+   };
+
+/*
+ * Find the panes among the subwindows of ws, which is at (ox,oy), in the
+ * order they are drawn; clip is what they are clipped to.  What is drawn
+ * after a pane and lies over it would be hidden by it, so then its frame
+ * goes into its canvas instead.
+ */
+static void find_panes(struct wbind_list *c, int ox, int oy,
+                       struct ucgc *clip, struct sdlpanes *ps)
+{
+   wsp cw;
+   struct usdlpane *p;
+   struct ucgc gc;
+   int i, x, y, w, h, b;
+
+   if (c == NULL) return;
+   /* the list is newest first, and the oldest is drawn first */
+   find_panes(c->next, ox, oy, clip, ps);
+   cw = c->child ? c->child->window : NULL;
+   if (cw == NULL || !subwin_shown(cw)) return;
+   b = cw->border;
+   x = ox + (cw->posx == -(MaxInt) ? 0 : cw->posx);
+   y = oy + (cw->posy == -(MaxInt) ? 0 : cw->posy);
+   w = cw->width + 2 * b;
+   h = cw->height + 2 * b;
+   for (i = 0; i < ps->n; i++) {
+      p = &ps->pane[i];
+      if (ps->ws[i] && x < p->cx + p->cw && p->cx < x + w &&
+          y < p->cy + p->ch && p->cy < y + h) {
+         sdl_pix(ps->ws[i]);
+         ps->ws[i] = NULL;
+         }
+      }
+   x += b;
+   y += b;
+   gc.clipx = Max(clip->clipx, x);
+   gc.clipy = Max(clip->clipy, y);
+   gc.clipw = Min(clip->clipx + clip->clipw, x + (int)cw->width) - gc.clipx;
+   gc.cliph = Min(clip->clipy + clip->cliph, y + (int)cw->height) - gc.clipy;
+   if (cw->gl && usdl_gl_stale(cw->gl)) {
+      if (ps->n == MAXPANES)
+         sdl_pix(cw);
+      else if (gc.clipw > 0 && gc.cliph > 0) {
+         p = &ps->pane[ps->n];
+         p->gl = cw->gl;
+         p->x = x; p->y = y;
+         p->cx = gc.clipx; p->cy = gc.clipy;
+         p->cw = gc.clipw; p->ch = gc.cliph;
+         ps->ws[ps->n++] = cw;
+         }
+      }
+   if (gc.clipw > 0 && gc.cliph > 0)
+      find_panes(cw->children, x, y, &gc, ps);
+}
+#endif                                  /* Graphics3D && HAVE_LIBGL */
 
 /*
  * Show the canvas of window state ws on screen; a subwindow is shown by
@@ -390,6 +463,10 @@ struct ucanvas *sdl_pix(wsp ws)
 static void present(wsp ws, int force)
 {
    struct ucgc gc;
+#if defined(Graphics3D) && HAVE_LIBGL
+   struct sdlpanes ps;
+   int i, n = 0;
+#endif                                  /* Graphics3D && HAVE_LIBGL */
 
    /*
     * Take the lock before looking at ws->win.  A closer frees that
@@ -432,17 +509,28 @@ static void present(wsp ws, int force)
          }
       ws->recompose = 1;
       }
+   uc_gc_init(&gc);
+   gc.clipon = 1;
+   gc.clipx = gc.clipy = 0;
+   gc.clipw = ws->pix->width;
+   gc.cliph = ws->pix->height;
+#if defined(Graphics3D) && HAVE_LIBGL
+   ps.n = 0;
+   find_panes(ws->children, 0, 0, &gc, &ps);
+   for (i = 0; i < ps.n; i++)
+      if (ps.ws[i])
+         ps.pane[n++] = ps.pane[i];
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    if (subwin_dirty(ws)) {
       uc_copy_area(ws->pix, 0, 0, ws->pix->width, ws->pix->height,
                    ws->comp, NULL, 0, 0);
-      uc_gc_init(&gc);
-      gc.clipon = 1;
-      gc.clipx = gc.clipy = 0;
-      gc.clipw = ws->pix->width;
-      gc.cliph = ws->pix->height;
       subwin_draw(ws, ws->comp, 0, 0, &gc);
       }
+#if defined(Graphics3D) && HAVE_LIBGL
+   usdl_present_panes_locked(ws->win, ws->comp, force, ps.pane, n);
+#else                                   /* Graphics3D && HAVE_LIBGL */
    usdl_present_locked(ws->win, ws->comp, force);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    usdl_unlock();
 }
 
@@ -702,15 +790,17 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       ws->pointerx = ev->x;
       ws->pointery = ev->y;
       MakeInt(ecode, &d);
-      qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
 #if defined(Graphics3D) && HAVE_LIBGL
       if (ev->type == USDL_EV_BDOWN && wb->context->is_3D &&
           wb->window->app_use_selection3D) {
-         wb->window->selectionrendermode = 1;
+         evq_picking(ws, 1);
+         qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
          redraw3D(wb);
-         wb->window->selectionrendermode = 0;
+         evq_picking(ws, 0);
          }
+      else
 #endif                                  /* Graphics3D && HAVE_LIBGL */
+      qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
       break;
 
    case USDL_EV_MOTION:
@@ -910,6 +1000,7 @@ int sdl_delay(int n)
    {
    struct usdl_event ev;
    unsigned long deadline, now;
+   int r;
    wsp ws;
 
    if (wdsplys == NULL || n <= 0)
@@ -929,7 +1020,10 @@ int sdl_delay(int n)
          idelay(1);
          continue;
          }
-      if (usdl_wait(&ev, (int)(deadline - now > 100 ? 100 : deadline - now))) {
+      DEC_NARTHREADS;                   /* let another thread collect */
+      r = usdl_wait(&ev, (int)(deadline - now > 100 ? 100 : deadline - now));
+      INC_NARTHREADS_CONTROLLED;
+      if (r) {
          handle_event(&ev);
          while (usdl_poll(&ev))
             handle_event(&ev);
@@ -967,7 +1061,7 @@ int wgetq(wbp w, dptr res, int t)
    {
    struct usdl_event ev;
    unsigned long deadline = 0;
-   int cursor = 0, r;
+   int cursor = 0, r, ms;
    wsp ws;
 
    /*
@@ -978,9 +1072,8 @@ int wgetq(wbp w, dptr res, int t)
    if (t > 0)
       deadline = usdl_ticks() + t + 1;
    while (1) {
-      if (!EVQUEEMPTY(w)) {
+      if (!EVQUEEMPTY(w) && EVQUEGET(w,*res)) {
          if (cursor) togglecursor(w);
-         EVQUEGET(w,*res);
          if (cursor) present(w->window, 1);
          return 1;
          }
@@ -1017,10 +1110,13 @@ int wgetq(wbp w, dptr res, int t)
             end_events();
             return -2;
             }
-         r = usdl_wait(&ev, (int)(deadline - now > 100 ? 100 : deadline - now));
+         ms = (deadline - now > 100) ? 100 : (int)(deadline - now);
          }
       else
-         r = usdl_wait(&ev, 100);
+         ms = 100;
+      DEC_NARTHREADS;                   /* let another thread collect */
+      r = usdl_wait(&ev, ms);
+      INC_NARTHREADS_CONTROLLED;
       if (r) {
          handle_event(&ev);
          while (usdl_poll(&ev))
@@ -1055,8 +1151,9 @@ static int wclose_l(wbp w)
          release_3d_resources(tmp_wb);
 #endif                                  /* Graphics3D */
       tmp_wb->refcount--;
+      /* the binding that it was made from, which w may be a clone of */
+      tmp_wb->window->parent->refcount--;
       tmp_wb->window->parent = NULL;
-      w->refcount--;
       SETCLOSED(tmp_wb);
       wbl->next = NULL;
       free(wbl);
@@ -1070,10 +1167,10 @@ static int wclose_l(wbp w)
             if (b == NULL)
                p->window->children = t->next;
             else b->next = t->next;
+            t->child->refcount--;       /* w, or what it is a clone of */
             t->next = NULL;
             t->child = NULL;
             free(t);
-            w->refcount--;
             break;
             }
          b = t;
@@ -1097,11 +1194,8 @@ static int wclose_l(wbp w)
          ws->win = NULL;
          }
       usdl_unlock();
-      ws->refcount--;
       }
-   else {
-      free_binding(w);
-      }
+   free_binding(w);
    return 0;
    }
 
@@ -1259,8 +1353,9 @@ FILE *wopen(char *name, struct b_list *lp, dptr attr, int n, int *err_index, int
     * some attributes of the display and window are used in the context
     */
    if ((wc = w->context = alc_context(w)) == NULL) {
-      *err_index = -2;
+      *err_index = -1;                  /* there is no font */
       free_binding(w);
+      set_errortext_detail(144, uc_font_error());
       return NULL;
       }
 
@@ -2095,9 +2190,11 @@ int setlinewidth(wbp w, LONG linewid)
 int setfg(wbp w, char *s)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, s, &r, &g, &b, &a) != Succeeded)
       return Failed;
+   s = color_name(s, r, g, b, name, sizeof name);
    wc->fg = sdl_rgb(w, r, g, b);
    if (wc->fgname == NULL || strcmp(wc->fgname, s)) {
       if (wc->fgname) free(wc->fgname);
@@ -2125,9 +2222,11 @@ int isetfg(wbp w, int fg)
 int setbg(wbp w, char *s)
    {
    long r, g, b, a;
+   char name[6 + MAXCOLORNAME];
    wcp wc = w->context;
    if (parsecolor(w, s, &r, &g, &b, &a) != Succeeded)
       return Failed;
+   s = color_name(s, r, g, b, name, sizeof name);
    wc->bg = sdl_rgb(w, r, g, b);
    if (wc->bgname == NULL || strcmp(wc->bgname, s)) {
       if (wc->bgname) free(wc->bgname);
@@ -2217,20 +2316,19 @@ int getpos(wbp w)
    }
 
 /*
- * The colors as they were named, as much as X11's color table keeps:
- * a specification can be far longer, with leading zeros for a start,
- * than the caller's buffer, which holds MaxCvtLen characters or more.
+ * The colors as they were named; color_name() keeps the names short
+ * enough for any caller's buffer.
  */
 void getfg(wbp w, char *answer)
    {
-   snprintf(answer, 6 + MAXCOLORNAME, "%s",
-            w->context->fgname ? w->context->fgname : "black");
+   strcpy(answer,
+          w->context->fgname ? w->context->fgname : "black");
    }
 
 void getbg(wbp w, char *answer)
    {
-   snprintf(answer, 6 + MAXCOLORNAME, "%s",
-            w->context->bgname ? w->context->bgname : "white");
+   strcpy(answer,
+          w->context->bgname ? w->context->bgname : "white");
    }
 
 void getlinestyle(wbp w, char *answer)
@@ -2245,6 +2343,13 @@ void getfntnam(wbp w, char *answer, int n)
    {
    if (n < 1)
       return;
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (w->context->is_3D && w->context->font3d != NULL &&
+       w->context->font3d->spec != NULL) {
+      snprintf(answer, n, "%s", w->context->font3d->spec);
+      return;
+      }
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    snprintf(answer, n, "%s", w->context->font->name);
    }
 
@@ -4562,6 +4667,16 @@ void sdl_gl_swap(wbp w)
           usdl_gl_swap(ws->gl, ws->win)) {
          usdl_unlock();
          return;
+         }
+      if (ISSUBWIN(ws)) {
+         wsp top = ws;
+         while (ISSUBWIN(top))
+            top = top->parent->window;
+         if (top->win && subwin_shown(ws) && usdl_gl_keep(ws->gl, top->win)) {
+            usdl_unlock();
+            present(ws, 1);
+            return;
+            }
          }
       usdl_unlock();
       usdl_gl_show(ws->gl, ws->pix, 0, 0);

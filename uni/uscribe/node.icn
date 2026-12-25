@@ -993,7 +993,7 @@ end
 # One definition-list entry: a term string plus indented body children
 # (usually a <tt>Paragraph</tt>).
 #</p>
-class DefinitionItem : Block (children, term)
+class DefinitionItem : Block (children, term, termNodes)
 
     #<p>
     # Set the term text.
@@ -1010,6 +1010,25 @@ class DefinitionItem : Block (children, term)
     #</p>
     method getTerm()
         return \term | ""
+    end
+
+    #<p>
+    # Keep the term parsed as inline markup while its file's footnotes
+    # are known, as <tt>Section.setTitleNodes()</tt> does for a title.
+    # <[param L list of inline nodes]>
+    #</p>
+    method setTermNodes(L)
+        termNodes := L
+        return
+    end
+
+    #<p>
+    # Return the term parsed as inline markup.
+    # <[returns a list of inline nodes]>
+    # <[fails if the term was not parsed when it was read]>
+    #</p>
+    method getTermNodes()
+        return \termNodes
     end
 
     #<p>

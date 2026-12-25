@@ -11,7 +11,7 @@ include $(srcdir)/../Makedefs
 TARGETS=$(filter-out tlsutil,$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn))))
 SKIP=
 IGNORE=
-TLS_TESTS = tlspending tlsblock tlschain tlsstart tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname tlstimeout tlsexit
+TLS_TESTS = tlsend tlspending tlsblock tlschain tlsstart tlsplain tlsverify tlsauth tlsproto tlscipher tlspeek tlsguards tlserrors dtlsecho tlsline tlswrite tlshostname tlstimeout tlsexit
 
 # tlsline needs fcntl() for non-blocking mode, which Windows lacks.
 # tlsexit runs itself with "2>&1", which needs a Unix shell.

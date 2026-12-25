@@ -245,6 +245,94 @@ procedure main()
    m := Menu(w)
    m.show()
    check("without rows", create m.event("\e") == "" & /m.shown)
+
+   # from right to left, everything stands as far from the right edge as it
+   # stood from the left one
+   m := Menu(w)
+   m.heading("Show")
+   m.toggle("Clouds", "c", 1)
+   m.choice("Detail", "d", ["low", "medium", "high"], "medium")
+   m.note("why", "a note")
+   m.action("Quit", "q")
+   m.disable("Quit", "not now")
+   m.show()
+   a := places(m)
+   i := m.menu_width
+   check("from left to right", create m.menu_x = 0 & light(m, 1, m.menu_x + 5) &
+      not light(m, 1, m.menu_x + i - 45))
+   m.direction := "rtl"
+   m.set("Clouds", 1)
+   check("not yet", create m.menu_x = 0)
+   m.show()
+   check("from right to left", create m.menu_x = 400 - i & m.menu_width = i &
+      not light(m, 1, m.menu_x + 5) & light(m, 1, m.menu_x + i - 45))
+   check("mirrored", create same(places(m, 1), a))
+   # so do the arrows and the halves of a choice
+   m.menu_step(1)
+   every i := 65361 | 65363 do {
+      keys(m, i)
+      write("Detail ", m.value("Detail"), ", way ", m.way)
+      }
+   i := m.menu_width
+   click(m, 3, m.menu_x + 20)
+   write("Detail ", m.value("Detail"), ", way ", m.way)
+   click(m, 3, m.menu_x + i - 20)
+   write("Detail ", m.value("Detail"), ", way ", m.way)
+   # and a point where it opens
+   m.show(390, 20)
+   check("left of a point", create m.menu_x = 390 - i)
+   m.show(10, 20)
+   check("no room there", create m.menu_x = 10)
+   m.side := "left"
+   m.show()
+   check("at the side asked for", create m.menu_x = 0 & same(places(m, 1), a))
+   m.direction := m.side := &null
+   m.show()
+   check("as it was", create m.menu_x = 0 & same(places(m), a))
+   m.hide()
+
+   # Hebrew and Arabic texts run from right to left whatever they begin with
+   m := Menu(w)
+   m.direction := "rtl"
+   m.heading("3D \xd7\xa9")
+   m.action(bytes("GPS \xd8\xb3"))
+   m.action("Quit...")
+   m.note("note", "\xd8\xb3\nGPS")
+   m.note("Latin", "GPS")
+   m.choice("On", , ["GPS \xd8\xb3"])
+   m.show()
+   every i := 1 to *m.menu_lines do write("line ", i, ": ", marks(m.menu_lines[i].text))
+   write("value: ", marks(m.menu_slots[7].value.str))
+   m.numbered := 1
+   m.show()
+   every i := 2 | 3 do write("line ", i, ": ", marks(m.menu_lines[i].text))
+   m.direction := m.numbered := &null
+   m.show()
+   check("no marks from left to right", create find("(", marks((!m.menu_lines).text)), "fails")
+   m.hide()
+
+   # what scrolls has its bar at the left
+   m := Menu(w)
+   m.direction := "rtl"
+   every i := 1 to 60 do m.action("Row " || i)
+   m.show()
+   check("bar", create m.menu_bar.width > 0 & m.menu_bar.x + m.menu_bar.width < 10)
+   m.hide()
+
+   # and it slides in from its side
+   m := Menu(w)
+   m.direction := "rtl"
+   m.toggle("Clouds")
+   m.update()
+   m.show()
+   check("not yet", create m.menu_slide = 0 & not dark(397, 150))
+   every i := 1 to 100 do {
+      delay(20)
+      m.update()
+      if m.menu_slide = 1 then break
+      }
+   check("slid in", create dark(397, 150) & not dark(3, 150))
+   m.hide()
    close(w)
 end
 
@@ -274,6 +362,47 @@ end
 procedure dark(x, y)
    Refresh(w)
    return Pixel(w, x, y, 1, 1) ? (integer(tab(many(&digits))) < 100 * 257)
+end
+
+# how far the texts that show are from the edge where a line begins
+procedure places(m, rtl)
+   local l, s, t
+   l := []
+   every s := !m.menu_slots do
+      every t := [s.text, m.menu_text] | [s.bold, m.menu_bold] |
+                 [s.faint, m.menu_text] | [s.value, m.menu_text] |
+                 [s.key, m.menu_small] do
+         if *t[1].str > 0 then
+            put(l, if /rtl then t[1].x
+                   else m.menu_width - t[1].x - TextWidth(t[2], t[1].str))
+   return l
+end
+
+procedure same(a, b)
+   local i
+   if *a ~= *b then fail
+   every i := 1 to *a do if a[i] ~= b[i] then fail
+   return
+end
+
+# whether something is written in row i of the menu, in the 40 pixels from x
+procedure light(m, i, x)
+   Refresh(w)
+   every Pixel(w, x, row(m, i) - m.menu_row_height / 2, 40, m.menu_row_height) ?
+      if integer(tab(many(&digits))) > 130 * 257 then return
+end
+
+# a text with its marks of direction as (L) and (R), and ~ for the bytes of
+# letters outside ASCII
+procedure marks(s)
+   local r
+   r := ""
+   bytes(s) ? until pos(0) do
+      r ||:= if ="\xe2\x80\x8e" then "(L)"
+             else if ="\xe2\x80\x8f" then "(R)"
+             else if any(&ascii) then move(1)
+             else (move(1), "~")
+   return r
 end
 
 # whether a pixel of the menu is red

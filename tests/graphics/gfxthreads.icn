@@ -3,11 +3,12 @@
 # setting and reading one window's label, reading and writing GIF files,
 # allocating colors on their own windows and on one they share, and
 # opening, cloning, coupling and closing windows, hidden or on the
-# screen, that other threads share.  Each part used to crash, or give
-# back garbage, on some runs.
+# screen, that other threads share or wait for events in, resizing
+# one that others draw on, and taking the events that others put.  Each part used to crash, or give back
+# garbage, on some runs.
 #
 
-global W, problems, seen, erasing
+global W, problems, seen, erasing, stopping
 
 procedure main()
    problems := mutex([])
@@ -19,6 +20,10 @@ procedure main()
    sharedcolors()
    windows()
    shared()
+   waiting()
+   resizing()
+   queue()
+   reading()
    every write(!problems)
 end
 
@@ -270,7 +275,157 @@ procedure cloneworker(k, n)
          return put(problems, "clone thread " || k || ": no clone")
 end
 
+#
+# A thread waits for an event, with and without a time limit, in a window
+# that another one closes: the wait ends with an error, which is turned
+# into failure here.
+#
+procedure waiting()
+   local w, k, T
+   &error := -1
+   every k := 1 to 10 do {
+      w := open("waiting", "g", "canvas=hidden", "size=40,30") |
+         stop("no window")
+      T := thread waiter(w, k % 2)
+      delay(3 * k)
+      collect()
+      close(w)
+      wait(T)
+      }
+   &error := 0
+
+   # a delay with a window open lets another thread collect as well
+   w := open("waiting", "g", "canvas=hidden", "size=40,30") |
+      stop("no window")
+   T := thread collected()
+   delay(3000)
+   wait(T)
+   close(w)
+   report("waiting", [])
+end
+
+procedure collected()
+   local t
+   delay(200)                   # by then the main thread is in its delay
+   t := gettimeofday()
+   collect()
+   if gettimeofday().sec - t.sec > 1 then
+      put(problems, "collect() waited for another thread's delay()")
+end
+
+procedure waiter(w, limit)
+   if (if limit = 0 then Event(w) else Event(w, 5000)) then
+      put(problems, "an event in a closed window")
+end
+
 # The directory of this test's files: TEST_SRCDIR in an out-of-tree build.
 procedure test_srcdir()
    return (getenv("TEST_SRCDIR") || "/") | ""
+end
+
+#
+# Two threads draw, text too, on a window that another one keeps making
+# bigger: the pixmap that they draw on must not go away meanwhile.
+#
+procedure resizing()
+   local T, i, n
+   stopping := &null
+   W := open("resizing", "g", "canvas=hidden", "size=40,30") |
+      stop("no window")
+   T := [thread draws("red"), thread draws("blue")]
+   every i := 1 to 200 do WAttrib(W, "size=" || 40 + 2 * i || "," || 30 + i)
+   stopping := 1
+   every wait(!T)
+   (n := WAttrib(W, "size")) == "440,230" |
+      put(problems, "resizing: the size is " || n)
+   report("resizing", [])
+   close(W)
+end
+
+procedure draws(color)
+   local w
+   w := Clone(W, "fg=" || color)
+   while /stopping do {
+      FillRectangle(w, 0, 0, 20, 20)
+      DrawString(w, 5, 15, "abc")
+      }
+   Uncouple(w)
+end
+
+#
+# The main thread takes the events that two threads put on the queue of a
+# window: all of them come, whole, and those of a thread in order.
+#
+procedure queue()
+   local T, e, last, n
+   n := 5000
+   W := open("queue", "g", "canvas=hidden", "size=40,30") |
+      stop("no window")
+   T := [thread puts("a", n), thread puts("b", n)]
+   last := table(0)
+   every 1 to 2 * n do {
+      if not (e := Event(W, 5000)) then {
+         put(problems, "queue: events are missing")
+         break
+         }
+      if &x ~= last[e] + 1 | &y ~= 7 then
+         put(problems, "queue: " || image(e) || " " || &x || " came after " ||
+                       last[e])
+      last[e] := &x
+      }
+   every wait(!T)
+   # two that take: each event goes to one of them, whole
+   T := [thread takes(), thread takes()]
+   puts("c", n)
+   every wait(!T)
+   report("event queue", [])
+   close(W)
+end
+
+procedure takes()
+   while Event(W, 500)
+end
+
+#
+# One thread waits in read() of a window, another collects garbage, and
+# the main thread builds structures meanwhile.
+#
+procedure reading()
+   local r, c, L, t, s, i, until_
+   stopping := &null
+   W := open("reading", "g", "canvas=hidden", "size=40,30") |
+      stop("no window")
+   r := thread read(W)
+   c := thread collects()
+   until_ := gettimeofday().sec + 2
+   while gettimeofday().sec < until_ do {
+      L := []
+      t := table()
+      every i := 1 to 1000 do {
+         s := string(i) || "abcdefgh"
+         put(L, s)
+         t[s] := [i, s]
+         }
+      every i := 1 to 1000 do
+         if t[L[i]][1] ~= i | L[i] ~== (i || "abcdefgh") then
+            put(problems, "reading: wrong at " || i) & break break
+      }
+   stopping := 1
+   wait(c)
+   Pending(W, "\r", 0, 0)
+   wait(r)
+   report("reading", [])
+   close(W)
+end
+
+procedure collects()
+   while /stopping do {
+      collect()
+      delay(1)
+      }
+end
+
+procedure puts(s, n)
+   local i
+   every i := 1 to n do Pending(W, s, i, 7)
 end

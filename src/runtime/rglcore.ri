@@ -245,6 +245,23 @@ static struct {
    };
 
 /*
+ * What the uniforms of a program were given last.  u3db_locate() fills it
+ * with what no uniform is given, because a shader can begin with values
+ * of its own.
+ */
+struct u3db_had {
+   float mv[16], proj[16], nm[9], mat[16], shininess;
+   int vcolors, texenv, spheremap, text, skin;
+   float scene[16], own[16], wide[2], amount, color[3];
+   int look;
+   float lookamount, lookcolor[3];
+   int fog;
+   float fogcolor[3], fogrange[2];
+   int shadows, shadowlight[U3D_MAXSHADOWS];
+   float shadowmat[U3D_MAXSHADOWS][16], shadowamount;
+   };
+
+/*
  * The backend's own objects, one set per graphics context.  Each has its
  * own shader program and buffers; where OpenGL contexts share them (SDL)
  * they may be used in the OpenGL context of any window.  Vertex array
@@ -264,9 +281,11 @@ struct u3db_program {                   /* that lights and colors a draw */
    GLint tint, glow, extra, bumpscale;  /* of struct u3d_tint */
    int tinted;                          /* they are set for one */
    GLint scene, own, back, time;        /* for a shader of the program's */
+   GLint wide;
    GLint amount, color;
    GLint rect, size;                    /* and for one of an effect */
    int lightserial;                     /* lights it has */
+   struct u3db_had had;
    struct u3d_use *use;                 /* whose settings it has, */
    unsigned long serial;                /*    and which of its values */
    };
@@ -357,6 +376,13 @@ static char *u3db_vertexshader[] = {
    "out vec3 v_scene;\n",
    "#endif\n",
    "#ifdef U_SHAPE\n",                 /* the program moves the vertices */
+   /*
+    * u3db_widelines() draws a line as four corners, two at each end.  All
+    * of them have both ends: the second is in a_bones, a_weights and these.
+    */
+   "layout(location = 6) in vec2 a_texcoord2;\n",
+   "layout(location = 7) in vec4 a_color2;\n",
+   "uniform vec2 u_wide;\n",           /* the width, or 0: no such line */
    "vec3 scene, normal;\n",
    "vec2 texcoord;\n",
    "vec3 shape(vec3 p);\n",
@@ -365,6 +391,26 @@ static char *u3db_vertexshader[] = {
    "   scene = (u_scene * u_modelview * u_back *\n",
    "            vec4(p, 1.0)).xyz;\n",
    "   return shape(p);\n",
+   "}\n",
+   /* where shape() moves p, which has normal nrm; that is turned too */
+   "vec4 u_moved(vec3 p, inout vec3 nrm, vec2 uv)\n",
+   "{\n",
+   "   texcoord = uv;\n",
+   "   normal = transpose(mat3(u_back)) * nrm;\n",
+   "   if (length(normal) > 0.0) normal = normalize(normal);\n",
+   "   vec4 pos = u_back * vec4(u_shaped(p), 1.0);\n",
+   /* the normal turns with what is around the vertex */
+   "   if (length(normal) > 0.0) {\n",
+   "      float e = 0.002 * max(1.0, length(p));\n",
+   "      vec3 t = normalize(cross(normal, abs(normal.x) < 0.7 ?\n",
+   "                         vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));\n",
+   "      vec3 b = cross(normal, t);\n",
+   "      vec3 turned = cross(u_shaped(p + e * t) - u_shaped(p - e * t),\n",
+   "                          u_shaped(p + e * b) - u_shaped(p - e * b));\n",
+   "      if (length(turned) > 0.0)\n",
+   "         nrm = transpose(mat3(u_own)) * normalize(turned);\n",
+   "      }\n",
+   "   return pos;\n",
    "}\n",
    "#endif\n",
    "mat4 u_bone(float i)\n",
@@ -381,6 +427,8 @@ static char *u3db_vertexshader[] = {
    "{\n",
    "   vec4 pos = vec4(a_position, 1.0);\n",
    "   vec3 nrm = a_normal;\n",
+   "   vec2 uv = a_texcoord;\n",
+   "   vec4 tone = a_color;\n",
    "   if (u_skin != 0) {\n",
    "      mat4 m = a_weights.x * u_bone(a_bones.x) +\n",
    "               a_weights.y * u_bone(a_bones.y) +\n",
@@ -392,41 +440,63 @@ static char *u3db_vertexshader[] = {
    "#ifdef U_OWN\n",
    "   vec3 p = (u_own * pos).xyz;\n",
    "#endif\n",
-   "#ifdef U_SURFACE\n",
-   "   v_point = p;\n",
-   "#endif\n",
    "#ifdef U_SHAPE\n",
-   "   texcoord = a_texcoord;\n",
-   "   normal = transpose(mat3(u_back)) * nrm;\n",
-   "   if (length(normal) > 0.0) normal = normalize(normal);\n",
-   "   pos = u_back * vec4(u_shaped(p), 1.0);\n",
-   /* the normal turns with what is around the vertex */
-   "   if (length(normal) > 0.0) {\n",
-   "      float e = 0.002 * max(1.0, length(p));\n",
-   "      vec3 t = normalize(cross(normal, abs(normal.x) < 0.7 ?\n",
-   "                         vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));\n",
-   "      vec3 b = cross(normal, t);\n",
-   "      vec3 turned = cross(u_shaped(p + e * t) - u_shaped(p - e * t),\n",
-   "                          u_shaped(p + e * b) - u_shaped(p - e * b));\n",
-   "      if (length(turned) > 0.0)\n",
-   "         nrm = transpose(mat3(u_own)) * normalize(turned);\n",
+   "   bool wide = u_wide.x > 0.0;\n",
+   "   vec3 p2 = p, nrm2 = nrm;\n",
+   "   vec2 uv2 = uv;\n",
+   "   vec4 tone2 = tone;\n",
+   "   if (wide) {\n",
+   "      p2 = (u_own * vec4(a_bones.xyz, 1.0)).xyz;\n",
+   "      nrm2 = a_weights.xyz;\n",
+   "      uv2 = a_texcoord2;\n",
+   "      tone2 = a_color2;\n",
    "      }\n",
+   "   pos = u_moved(p, nrm, uv);\n",
    "#endif\n",
    "   vec4 eye = u_modelview * pos;\n",
+   "   vec4 at = u_projection * eye;\n",
+   "#ifdef U_SHAPE\n",
+   "   if (wide) {\n",
+   "      vec4 eye2 = u_modelview * u_moved(p2, nrm2, uv2);\n",
+   "      vec4 at2 = u_projection * eye2;\n",
+   /* the part before the near plane, from f to f2 of the way */
+   "      float d = at.z + at.w, d2 = at2.z + at2.w;\n",
+   "      float f = d < 0.0 && d2 > 0.0 ? d / (d - d2) : 0.0;\n",
+   "      float f2 = d2 < 0.0 && d > 0.0 ? d / (d - d2) : 1.0;\n",
+   "      vec4 from = mix(at, at2, f), to = mix(at, at2, f2);\n",
+   "      float g = gl_VertexID < 2 ? f : f2;\n",
+   "      p = mix(p, p2, g);\n",
+   "      nrm = mix(nrm, nrm2, g);\n",
+   "      uv = mix(uv, uv2, g);\n",
+   "      tone = mix(tone, tone2, g);\n",
+   "      eye = mix(eye, eye2, g);\n",
+   "      at = mix(at, at2, g);\n",
+   "      if (from.w <= 0.0 || to.w <= 0.0)\n",
+   "         at = vec4(2.0, 2.0, 2.0, 1.0);\n",     /* none of it shows */
+   "      else {\n",
+   /* half the width to each side, across its way in the window */
+   "         vec2 way = (to.xy / to.w - from.xy / from.w) / u_wide;\n",
+   "         way = length(way) > 0.0 ? normalize(way) : vec2(1.0, 0.0);\n",
+   "         at.xy += (gl_VertexID % 2 == 0 ? -1.0 : 1.0) *\n",
+   "                  vec2(-way.y, way.x) * u_wide * at.w;\n",
+   "         }\n",
+   "      }\n",
+   "#endif\n",
    "#ifdef U_SURFACE\n",
+   "   v_point = p;\n",
    "   v_scene = (u_scene * eye).xyz;\n",
    "#endif\n",
    "   v_eye = eye.xyz;\n",
    "   v_normal = u_normalmatrix * nrm;\n",
-   "   v_texcoord = a_texcoord;\n",
-   "   v_color = a_color;\n",
+   "   v_texcoord = uv;\n",
+   "   v_color = tone;\n",
    "   if (u_spheremap != 0) {\n",
    "      vec3 r = reflect(normalize(eye.xyz), normalize(v_normal));\n",
    "      float m = 2.0 * sqrt(r.x * r.x + r.y * r.y +\n",
    "                           (r.z + 1.0) * (r.z + 1.0));\n",
    "      if (m > 0.0) v_texcoord = r.xy / m + 0.5;\n",
    "      }\n",
-   "   gl_Position = u_projection * eye;\n",
+   "   gl_Position = at;\n",
    "}\n"
    };
 
@@ -1155,6 +1225,8 @@ void u3db_makecurrent(void *bp)
       u3db_noarray(3, 0.0);
       u3db_noarray(4, 0.0);
       u3db_noarray(5, 1.0);
+      u3db_noarray(6, 0.0);
+      u3db_noarray(7, 1.0);
       /*
        * The samplers of bone matrices and of shadow maps are complete
        * even with no bones or shadows.
@@ -1265,6 +1337,7 @@ static void u3db_locate(struct u3db_program *u)
    u->extra = gl_GetUniformLocation(p, "u_extra");
    u->bumpscale = gl_GetUniformLocation(p, "u_bumpscale");
    u->tinted = 1;                       /* until the first draw without */
+   memset(&u->had, 0xff, sizeof(u->had));       /* NaN and -1 */
    gl_UseProgram(p);
    gl_Uniform1i(gl_GetUniformLocation(p, "u_bumps"), U3DB_BUMPUNIT);
    gl_Uniform1i(gl_GetUniformLocation(p, "u_glowmap"), U3DB_GLOWUNIT);
@@ -1700,6 +1773,7 @@ int u3db_newshader(void *bp, struct u3d_shader *sh, char *err, int size)
    u->scene = gl_GetUniformLocation(p, "u_scene");
    u->own = gl_GetUniformLocation(p, "u_own");
    u->back = gl_GetUniformLocation(p, "u_back");
+   u->wide = gl_GetUniformLocation(p, "u_wide");
    u->time = gl_GetUniformLocation(p, "time");
    u->amount = gl_GetUniformLocation(p, "amount");
    u->color = gl_GetUniformLocation(p, "color");
@@ -1779,6 +1853,25 @@ static void u3db_settings(struct u3db_context *b, struct u3db_program *u,
 }
 
 /*
+ * u3db_new(had, v, n) - whether the n bytes of v are not what a uniform
+ * was given last, had, which they are from now on.  Most of a draw's state
+ * is that of the draw before it, and each call that sets a uniform takes
+ * time.
+ */
+static int u3db_new(void *had, void *v, size_t n)
+{
+   if (memcmp(had, v, n) == 0)
+      return 0;
+   memcpy(had, v, n);
+   return 1;
+}
+
+#define U3DB_1I(u, f, v) \
+   do if ((u)->had.f != (v)) gl_Uniform1i((u)->f, (u)->had.f = (v)); while (0)
+#define U3DB_1F(u, f, v) \
+   do if ((u)->had.f != (v)) gl_Uniform1f((u)->f, (u)->had.f = (v)); while (0)
+
+/*
  * u3db_state() - give the shader program the state of a draw call.
  */
 static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
@@ -1808,15 +1901,19 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
       gl_Uniform1i(u->extra, 0);
       u->tinted = 0;
       }
-   gl_UniformMatrix4fv(u->mv, 1, GL_FALSE, d->mv);
-   gl_UniformMatrix4fv(u->proj, 1, GL_FALSE, d->proj);
-   gl_UniformMatrix3fv(u->nm, 1, GL_FALSE, d->nm);
-   gl_Uniform4fv(u->mat, 4, d->mat->color[0]);
-   gl_Uniform1f(u->shininess, d->mat->shininess);
-   gl_Uniform1i(u->vcolors, d->vcolors);
-   gl_Uniform1i(u->texenv, d->texenv);
-   gl_Uniform1i(u->spheremap, d->spheremap);
-   gl_Uniform1i(u->text, d->text);
+   if (u3db_new(u->had.mv, d->mv, sizeof(d->mv)))
+      gl_UniformMatrix4fv(u->mv, 1, GL_FALSE, d->mv);
+   if (u3db_new(u->had.proj, d->proj, sizeof(d->proj)))
+      gl_UniformMatrix4fv(u->proj, 1, GL_FALSE, d->proj);
+   if (u3db_new(u->had.nm, d->nm, sizeof(d->nm)))
+      gl_UniformMatrix3fv(u->nm, 1, GL_FALSE, d->nm);
+   if (u3db_new(u->had.mat, d->mat->color[0], sizeof(u->had.mat)))
+      gl_Uniform4fv(u->mat, 4, d->mat->color[0]);
+   U3DB_1F(u, shininess, d->mat->shininess);
+   U3DB_1I(u, vcolors, d->vcolors);
+   U3DB_1I(u, texenv, d->texenv);
+   U3DB_1I(u, spheremap, d->spheremap);
+   U3DB_1I(u, text, d->text);
    /*
     * Each draw binds its own texture, since the one before it may have
     * bound another.  A sampler left on the default texture is unloadable
@@ -1825,32 +1922,45 @@ static void u3db_state(struct u3db_context *b, struct u3d_draw *d)
     */
    glBindTexture(GL_TEXTURE_2D, d->tex != 0 ? d->tex : u3db_blank(b));
    u3db_seetexture(b, d->tex != 0 && d->smooth && !d->text);
-   gl_Uniform1i(u->skin, b->skinned);
+   U3DB_1I(u, skin, b->skinned);
    if (d->use != NULL) {
-      gl_UniformMatrix4fv(u->scene, 1, GL_FALSE, d->scene);
-      gl_UniformMatrix4fv(u->own, 1, GL_FALSE, d->own);
-      if (u->back >= 0) {               /* it has a shape() */
-         for (i = 0; i < 16; i++)
-            own[i] = d->own[i];
-         u3d_inverse(back, own);
-         gl_UniformMatrix4fv(u->back, 1, GL_FALSE, back);
+      if (u3db_new(u->had.scene, d->scene, sizeof(u->had.scene)))
+         gl_UniformMatrix4fv(u->scene, 1, GL_FALSE, d->scene);
+      if (u3db_new(u->had.own, d->own, sizeof(d->own))) {
+         gl_UniformMatrix4fv(u->own, 1, GL_FALSE, d->own);
+         if (u->back >= 0) {            /* it has a shape() */
+            for (i = 0; i < 16; i++)
+               own[i] = d->own[i];
+            u3d_inverse(back, own);
+            gl_UniformMatrix4fv(u->back, 1, GL_FALSE, back);
+            }
          }
-      gl_Uniform1f(u->amount, d->lookamount);
-      gl_Uniform3fv(u->color, 1, d->lookcolor);
+      if (u->wide >= 0 && u3db_new(u->had.wide, d->wide, sizeof(d->wide)))
+         gl_Uniform2fv(u->wide, 1, d->wide);
+      U3DB_1F(u, amount, d->lookamount);
+      if (u3db_new(u->had.color, d->lookcolor, sizeof(d->lookcolor)))
+         gl_Uniform3fv(u->color, 1, d->lookcolor);
       u3db_settings(b, u, d->use);
       }
-   gl_Uniform1i(u->look, d->look);
-   gl_Uniform1f(u->lookamount, d->lookamount);
-   gl_Uniform3fv(u->lookcolor, 1, d->lookcolor);
-   gl_Uniform1i(u->fog, d->fog);
-   gl_Uniform3fv(u->fogcolor, 1, d->fogcolor);
-   gl_Uniform2fv(u->fogrange, 1, d->fogrange);
-   gl_Uniform1i(u->shadows, d->nshadows);
+   U3DB_1I(u, look, d->look);
+   U3DB_1F(u, lookamount, d->lookamount);
+   if (u3db_new(u->had.lookcolor, d->lookcolor, sizeof(d->lookcolor)))
+      gl_Uniform3fv(u->lookcolor, 1, d->lookcolor);
+   U3DB_1I(u, fog, d->fog);
+   if (u3db_new(u->had.fogcolor, d->fogcolor, sizeof(d->fogcolor)))
+      gl_Uniform3fv(u->fogcolor, 1, d->fogcolor);
+   if (u3db_new(u->had.fogrange, d->fogrange, sizeof(d->fogrange)))
+      gl_Uniform2fv(u->fogrange, 1, d->fogrange);
+   U3DB_1I(u, shadows, d->nshadows);
    if (d->nshadows > 0) {
-      gl_Uniform1iv(u->shadowlight, d->nshadows, d->shadowlight);
-      gl_UniformMatrix4fv(u->shadowmat, d->nshadows, GL_FALSE,
-                          d->shadowmat[0]);
-      gl_Uniform1f(u->shadowamount, d->shadowamount);
+      if (u3db_new(u->had.shadowlight, d->shadowlight,
+                   d->nshadows * sizeof(int)))
+         gl_Uniform1iv(u->shadowlight, d->nshadows, d->shadowlight);
+      if (u3db_new(u->had.shadowmat, d->shadowmat[0],
+                   d->nshadows * sizeof(u->had.shadowmat[0])))
+         gl_UniformMatrix4fv(u->shadowmat, d->nshadows, GL_FALSE,
+                             d->shadowmat[0]);
+      U3DB_1F(u, shadowamount, d->shadowamount);
       }
 
    if (u->lightserial != d->lightserial) {
@@ -1948,6 +2058,9 @@ static long u3db_stream(struct u3db_context *b, void *v, long bytes)
    return pos;
 }
 
+static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
+                           int n, struct u3d_draw *d);
+
 /*
  * u3db_draw() - draw n vertices that are not kept.  They are appended to
  * one buffer, which is started afresh whenever it is full.
@@ -1960,11 +2073,65 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
 
    if (n < 1)
       return;
+   if (prim == U3D_WIDELINES) {
+      u3db_widelines(b, v, n, d);
+      return;
+      }
    u3db_state(b, d);
    u3db_vertices(b->vbo, d->vcolors);
    glDrawArrays(prim, (GLint)(u3db_stream(b, v, bytes) /
                               sizeof(struct u3d_vertex)), n);
    b->pos += bytes;
+   if (d->vcolors)
+      u3db_noarray(5, 1.0);
+}
+
+/*
+ * u3db_widelines() - draw the n / 2 lines between the vertices of v, two
+ * for each, as wide as d->wide says, with a shader that has shape().
+ * Each is one instance of a strip of four corners, which has the vertices
+ * of both ends: the shader finds where they are before it can tell which
+ * way the width goes.
+ */
+static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
+                           int n, struct u3d_draw *d)
+{
+   static struct {
+      int at, second, size;             /* the attributes of both ends */
+      GLenum type;
+      size_t from;                      /* in struct u3d_vertex */
+      } a[] = {
+      { 0, 3, 3, GL_FLOAT, 0 },
+      { 1, 4, 3, GL_FLOAT, 3 * sizeof(float) },
+      { 2, 6, 2, GL_FLOAT, 6 * sizeof(float) },
+      { 5, 7, 4, GL_UNSIGNED_SHORT, 8 * sizeof(float) },
+      };
+   long bytes = (long)n * sizeof(struct u3d_vertex), pos;
+   GLsizei stride = 2 * sizeof(struct u3d_vertex);
+   int i, na = d->vcolors ? 4 : 3;
+
+   u3db_state(b, d);
+   gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
+   pos = u3db_stream(b, v, bytes);
+   b->pos += bytes;
+   for (i = 0; i < na; i++) {
+      gl_VertexAttribPointer(a[i].at, a[i].size, a[i].type, GL_TRUE, stride,
+                             (void *)(ptrdiff_t)(pos + a[i].from));
+      gl_VertexAttribPointer(a[i].second, a[i].size, a[i].type, GL_TRUE,
+                             stride, (void *)(ptrdiff_t)(pos + a[i].from +
+                                              sizeof(struct u3d_vertex)));
+      if (a[i].at == 5)
+         gl_EnableVertexAttribArray(5);
+      gl_EnableVertexAttribArray(a[i].second);
+      gl_VertexAttribDivisor(a[i].at, 1);
+      gl_VertexAttribDivisor(a[i].second, 1);
+      }
+   gl_DrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n / 2);
+   for (i = 0; i < na; i++) {
+      gl_VertexAttribDivisor(a[i].at, 0);
+      gl_VertexAttribDivisor(a[i].second, 0);
+      u3db_noarray(a[i].second, a[i].second == 7);
+      }
    if (d->vcolors)
       u3db_noarray(5, 1.0);
 }

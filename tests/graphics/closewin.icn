@@ -1,0 +1,150 @@
+#
+# A window that the user closes, with the button a window manager puts on
+# it: Event() returns -11, and the program goes on
+# without the window, until it closes the window value too.  A clone of
+# the window is as good as the window.  With inputmask=c the window stays
+# and the program decides.
+#
+# There is no window manager here to close a window, so the program sends
+# the X server the message that one would send, on a connection of its own.
+#
+
+procedure main()
+   local w, c, s, i
+
+   w := open("closewin", "g", "size=80,60") | stop("no window: ", &errortext)
+   userclose()
+   write("event: ", Event(w))
+   write("drawing: ", if DrawPoint(w, 5, 5) then "draws" else "fails")
+   others()
+   write("closed: ", type(close(w)))
+
+   # over and over, to use what the closed windows gave back
+   every i := 1 to 10 do {
+      w := open("closewin", "g", "size=80,60") | stop("no window ", i)
+      c := Clone(w, "fg=red") | stop("no clone ", i)
+      userclose()
+      Event(w) === -11 | write("no event ", i)
+      DrawPoint(c, 5, 5) & write("the clone draws ", i)
+      others()
+      close(w)
+      DrawPoint(c, 5, 5) & write("the clone draws after close() ", i)
+      close(c)
+      }
+   write("clones: done")
+
+   w := open("closewin", "g", "size=80,60", "inputmask=c") |
+      stop("no window: ", &errortext)
+   userclose()
+   write("inputmask=c: ", Event(w))
+   write("drawing: ", if DrawPoint(w, 5, 5) then "draws" else "fails")
+   write("label: ", WAttrib(w, "label"))
+   close(w)
+
+   # a window closed before its subwindow, which has text
+   w := open("closewin", "g", "size=80,60") | stop("no window: ", &errortext)
+   c := Clone(w, "g", "pos=10,10", "size=50,40") | stop("no subwindow")
+   DrawString(c, 5, 15, "sub")
+   close(w)
+   close(c)
+   others()
+   write("subwindow: done")
+
+   # the user closes a window that has a clone and a subwindow
+   w := open("closewin", "g", "size=80,60") | stop("no window: ", &errortext)
+   c := Clone(w, "fg=red") | stop("no clone")
+   s := Clone(w, "g", "pos=10,10", "size=50,40") | stop("no subwindow")
+   userclose()
+   write("both: ", Event(w))
+   others()
+   DrawPoint(c, 5, 5) & write("the clone draws")
+   DrawPoint(s, 5, 5) & write("the subwindow draws")
+   write("pending: ", if Pending(w) then "a list" else "none")
+   close(s)
+   close(c)
+   close(w)
+   others()
+   write("both: done")
+end
+
+#
+# Open and close some other windows, which use memory again that a window
+# closed too early would still need.
+#
+procedure others()
+   local L
+   L := []
+   every 1 to 20 do put(L, open("other", "g", "canvas=hidden", "size=20,20"))
+   every close(!L)
+end
+
+#
+# Ask each window on the screen to close.  These are X protocol requests,
+# with their numbers in big-endian order.
+#
+procedure userclose()
+   local x, w, setup, root, reply, kids, protocols, delete
+
+   getenv("DISPLAY") ? (tab(find(":") + 1) & x := tab(many(&digits)))
+   x := open("/tmp/.X11-unix/X" || x, "n") | stop("no X server: ", &errortext)
+
+   # byte order, protocol version 11.0, no authorization
+   request(x, "B\0" || n2(11) || n2(0) || n2(0) || n2(0) || n2(0))
+   setup := need(x, 8)
+   setup[1] == "\1" | stop("no connection to the X server")
+   setup := need(x, 4 * num(setup[7:9]))
+   # after a fixed part of 32 bytes come the vendor's name, padded, and
+   # the 8 bytes of each pixmap format; the root window is first after them
+   root := setup[33 + (num(setup[17:19]) + 3) / 4 * 4 +
+                 8 * ord(setup[22]) +: 4]
+
+   protocols := atom(x, "WM_PROTOCOLS")
+   delete := atom(x, "WM_DELETE_WINDOW")
+
+   request(x, "\x0f\0" || n2(2) || root)                 # QueryTree
+   reply := need(x, 32)
+   kids := need(x, 4 * num(reply[17:19]))
+   kids ? while w := move(4) do
+      request(x, "\x19\0" || n2(11) || w || n4(0) ||      # SendEvent
+                 "\x21\x20" || n2(0) || w || protocols || # ClientMessage
+                 delete || repl("\0", 16))
+
+   # a reply shows that the server has done all of these
+   atom(x, "WM_PROTOCOLS")
+   close(x)
+end
+
+# the number of the atom with a name, as 4 bytes
+procedure atom(x, name)
+   request(x, "\x10\0" || n2(2 + (*name + 3) / 4) || n2(*name) || n2(0) ||
+              left(name, (*name + 3) / 4 * 4, "\0"))
+   return need(x, 32)[9 +: 4]
+end
+
+procedure request(x, s)
+   writes(x, s) | stop("cannot write to the X server")
+end
+
+procedure need(x, n)
+   local s
+   s := ""
+   while *s < n do
+      s ||:= reads(x, n - *s) | stop("the X server closed the connection")
+   return s
+end
+
+procedure n2(i)
+   return char(i / 256) || char(i % 256)
+end
+
+procedure n4(i)
+   return n2(i / 65536) || n2(i % 65536)
+end
+
+procedure num(s)
+   local n, c
+   n := 0
+   every c := !s do
+      n := n * 256 + ord(c)
+   return n
+end

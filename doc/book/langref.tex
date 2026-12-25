@@ -4533,7 +4533,14 @@ subsequent characters to be drawn starting at
 \texttt{x} supplied to the function,
 \texttt{current\_y} is the \texttt{y} coordinate the newline would have
 been drawn on, and leading is the current leading associated with the
-binding. On a 3D window the display list element is returned.
+binding.
+
+On a 3D window \texttt{DrawString(w,x,y,z,s)} draws text \texttt{s}
+from (x, y, z) along the x axis, and the display list element is
+returned. These coordinates are multiples of 64 units of the scene:
+\texttt{DrawString(w,x/64.0,y/64.0,z/64.0,s)} starts the text at the
+point that the other 3D functions call (x, y, z). The size of the
+font is in units of the scene.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{DrawTorus}
@@ -5676,6 +5683,7 @@ platform dependent.
 129 \ \ \ \ \ \ \ unable to convert unevaluated variable to pattern\\
 130 \ \ \ \ \ \ \ incorrect number of arguments\\
 131 \ \ \ \ \ \ \ string is not a class name\\
+134 \ \ \ \ \ \ \ unknown keyword\\
 140 \ \ \ \ \ \ \ window expected\\
 141 \ \ \ \ \ \ \ program terminated by window manager\\
 142 \ \ \ \ \ \ \ attempt to read/write on closed window\\

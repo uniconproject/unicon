@@ -3802,11 +3802,7 @@ int sock_connect(char *fn, int sock_type, int timeout, int af_fam,
       strncpy(saddr_un.sun_path, fname, pathbuf_len);
       /* NUL-terminate just in case.... */
       saddr_un.sun_path[pathbuf_len - 1] = 0;
-      len = sizeof(saddr_un.sun_family) + strlen(saddr_un.sun_path);
-#ifdef SIN6_LEN  /* BSD_4_4_LITE */
-      len += sizeof(saddr_un.sun_len);
-      saddr_un.sun_len = len;
-#endif
+      len = offsetof(struct sockaddr_un, sun_path) + strlen(saddr_un.sun_path);
       sa = (struct sockaddr*) &saddr_un;
 #endif                                  /* UNIX */
    }
@@ -4094,11 +4090,8 @@ static int sock_new_listener(char *addr, int sock_type, int af_fam,
          saddr_un.sun_family = AF_UNIX;
          strncpy(saddr_un.sun_path, addr, pathbuf_len);
          saddr_un.sun_path[pathbuf_len - 1] = 0;
-         len = sizeof(saddr_un.sun_family) + strlen(saddr_un.sun_path);
-#ifdef BSD_4_4_LITE
-         len += sizeof(saddr_un.sun_len);
-         saddr_un.sun_len = len;
-#endif
+         len = offsetof(struct sockaddr_un, sun_path) +
+            strlen(saddr_un.sun_path);
          (void) unlink(saddr_un.sun_path);
          sa = (struct sockaddr*) &saddr_un;
 #endif                                  /* UNIX */
@@ -9007,6 +9000,20 @@ chunk_done:
 #endif                                  /* HAVE_LIBSSH && Concurrent */
    }
    return d;
+}
+
+/*
+ * free_margv(v) - free an argument vector, which ends with NULL, and its
+ * strings; v may be NULL.
+ */
+void free_margv(char **v)
+{
+   int i;
+   if (v == NULL)
+      return;
+   for (i = 0; v[i] != NULL; i++)
+      free(v[i]);
+   free(v);
 }
 
 #if !NT

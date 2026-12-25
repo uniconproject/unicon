@@ -2,7 +2,9 @@
  *  File: rglcore.ri
  *     OpenGL 3.3 core profile backend of the shader-based 3D renderer.
  *     It draws into whatever framebuffer is bound: a window's own on
- *     X11 and Windows, a framebuffer object on SDL (usdlwin.c).
+ *     X11 and Windows, a framebuffer object on SDL (usdlwin.c).  On SDL
+ *     the context may be an OpenGL ES 3.0 one instead (U3DB_ES), which
+ *     has all that is used here; the few differences are at that name.
  *
  *  The frontend (r3dfront.ri) hands over vertices and a description of
  *  the state to draw them in; everything here is about getting that to
@@ -23,13 +25,21 @@
    glViewport((GLint)(x), (GLint)(y), (GLsizei)(w), (GLsizei)(h))
 #endif                                  /* SDLGraphics */
 
+/* is the context an OpenGL ES one? */
+#ifdef SDLGraphics
+#define U3DB_ES usdl_gl_es()
+#else                                   /* SDLGraphics */
+#define U3DB_ES 0
+#endif                                  /* SDLGraphics */
+
 /*
  * Functions newer than OpenGL 1.1 are looked up by name when the first
  * 3D window opens, so that no extension loading library is needed.  For
  * the same reason nothing newer is expected of the OpenGL header either:
  * the types of OpenGL 1.5 and 2.0 are spelled out (GLchar is char, and
  * ptrdiff_t and ptrdiff_t are as wide as a pointer), and the constants
- * a header may lack follow.
+ * a header may lack follow.  Every function is one that OpenGL ES 3.0
+ * has too: its libraries may answer for names that it has not.
  */
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
@@ -110,6 +120,29 @@
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #endif                                  /* GL_TEXTURE_MAX_LEVEL */
 
+#ifndef GL_ACTIVE_UNIFORMS
+#define GL_ACTIVE_UNIFORMS 0x8B86
+#endif                                  /* GL_ACTIVE_UNIFORMS */
+#ifndef GL_FLOAT_VEC2
+#define GL_FLOAT_VEC2 0x8B50
+#define GL_FLOAT_VEC3 0x8B51
+#define GL_FLOAT_VEC4 0x8B52
+#define GL_INT_VEC2 0x8B53
+#define GL_INT_VEC3 0x8B54
+#define GL_INT_VEC4 0x8B55
+#define GL_BOOL 0x8B56
+#define GL_BOOL_VEC2 0x8B57
+#define GL_BOOL_VEC3 0x8B58
+#define GL_BOOL_VEC4 0x8B59
+#define GL_FLOAT_MAT2 0x8B5A
+#define GL_FLOAT_MAT3 0x8B5B
+#define GL_FLOAT_MAT4 0x8B5C
+#endif                                  /* GL_FLOAT_VEC2 */
+#ifndef GL_UNSIGNED_INT_VEC2
+#define GL_UNSIGNED_INT_VEC2 0x8DC6
+#define GL_UNSIGNED_INT_VEC3 0x8DC7
+#define GL_UNSIGNED_INT_VEC4 0x8DC8
+#endif                                  /* GL_UNSIGNED_INT_VEC2 */
 #ifndef GL_RGBA32F
 #define GL_RGBA32F 0x8814
 #endif                                  /* GL_RGBA32F */
@@ -183,6 +216,17 @@
 #passthru static void (U3DB_API *gl_DeleteSamplers)(GLsizei, const GLuint *);
 #passthru static void (U3DB_API *gl_BindSampler)(GLuint, GLuint);
 #passthru static void (U3DB_API *gl_SamplerParameteri)(GLuint, GLenum, GLint);
+#passthru static void (U3DB_API *gl_DrawBuffers)(GLsizei, const GLenum *);
+#passthru static void (U3DB_API *gl_GetActiveUniform)(GLuint, GLuint, GLsizei, GLsizei *, GLint *, GLenum *, char *);
+#passthru static void (U3DB_API *gl_Uniform1fv)(GLint, GLsizei, const GLfloat *);
+#passthru static void (U3DB_API *gl_Uniform2iv)(GLint, GLsizei, const GLint *);
+#passthru static void (U3DB_API *gl_Uniform3iv)(GLint, GLsizei, const GLint *);
+#passthru static void (U3DB_API *gl_Uniform4iv)(GLint, GLsizei, const GLint *);
+#passthru static void (U3DB_API *gl_Uniform1uiv)(GLint, GLsizei, const GLuint *);
+#passthru static void (U3DB_API *gl_Uniform2uiv)(GLint, GLsizei, const GLuint *);
+#passthru static void (U3DB_API *gl_Uniform3uiv)(GLint, GLsizei, const GLuint *);
+#passthru static void (U3DB_API *gl_Uniform4uiv)(GLint, GLsizei, const GLuint *);
+#passthru static void (U3DB_API *gl_UniformMatrix2fv)(GLint, GLsizei, GLboolean, const GLfloat *);
 
 typedef void (*u3db_proc)(void);
 
@@ -241,6 +285,17 @@ static struct {
    {"glDeleteSamplers",          (u3db_proc *)&gl_DeleteSamplers},
    {"glBindSampler",             (u3db_proc *)&gl_BindSampler},
    {"glSamplerParameteri",       (u3db_proc *)&gl_SamplerParameteri},
+   {"glDrawBuffers",             (u3db_proc *)&gl_DrawBuffers},
+   {"glGetActiveUniform",        (u3db_proc *)&gl_GetActiveUniform},
+   {"glUniform1fv",              (u3db_proc *)&gl_Uniform1fv},
+   {"glUniform2iv",              (u3db_proc *)&gl_Uniform2iv},
+   {"glUniform3iv",              (u3db_proc *)&gl_Uniform3iv},
+   {"glUniform4iv",              (u3db_proc *)&gl_Uniform4iv},
+   {"glUniform1uiv",             (u3db_proc *)&gl_Uniform1uiv},
+   {"glUniform2uiv",             (u3db_proc *)&gl_Uniform2uiv},
+   {"glUniform3uiv",             (u3db_proc *)&gl_Uniform3uiv},
+   {"glUniform4uiv",             (u3db_proc *)&gl_Uniform4uiv},
+   {"glUniformMatrix2fv",        (u3db_proc *)&gl_UniformMatrix2fv},
    {NULL, NULL}
    };
 
@@ -290,6 +345,8 @@ struct u3db_program {                   /* that lights and colors a draw */
    unsigned long serial;                /*    and which of its values */
    };
 
+#define U3DB_NSTREAMS 64                /* buffers for one draw each */
+
 struct u3db_context {
    struct u3db_program main;            /* the runtime's own */
    struct u3db_program *cur;            /* the one in use */
@@ -322,6 +379,9 @@ struct u3db_context {
    GLint shadowdraw, shadowread, shadowview[4];      /* to go back to */
    GLuint vbo;                          /* for vertices drawn once */
    long size, pos;                      /* of vbo, in bytes */
+   GLuint stream[U3DB_NSTREAMS];        /* in place of it, */
+   int apart, nstream;                  /* if set, and the last one used */
+   GLuint streamed;                     /* what u3db_stream() wrote to */
    GLuint blanktex;                     /* u3db_blank(), in its share group */
    };
 
@@ -344,19 +404,41 @@ static GLint u3db_mapunit[U3D_MAXSHADOWS] = {1, 4, 5, 6};
 #define U3DB_OWNUNIT 8
 
 /*
+ * Every shader begins with u3db_glsl, which u3db_first() turns into
+ * u3db_glsles for OpenGL ES.  The same source then serves both: there
+ * every float, int and sampler is of high precision, as it is in OpenGL
+ * (the bone matrices and shadow depths are read from textures, and a
+ * uniform is to be of one precision in both shaders of a program).
+ */
+static char u3db_glsl[] = "#version 330 core\n";
+static char u3db_glsles[] =
+   "#version 300 es\n"
+   "precision highp float;\n"
+   "precision highp int;\n"
+   "precision highp sampler2D;\n";
+
+static char *u3db_first(char *line)
+{
+   return (line == u3db_glsl && U3DB_ES) ? u3db_glsles : line;
+}
+
+/*
  * The default shader program: the lighting of OpenGL 1.x with directional
  * lights, computed for every fragment, followed by texturing and fog.
  * The built-in looks of Shading() change the lighting: flat leaves it
  * out, toon puts it in bands and rim adds a glow at the edges.
  */
 static char *u3db_vertexshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "layout(location = 0) in vec3 a_position;\n",
    "layout(location = 1) in vec3 a_normal;\n",
    "layout(location = 2) in vec2 a_texcoord;\n",
    "layout(location = 3) in vec4 a_bones;\n",
    "layout(location = 4) in vec4 a_weights;\n",
    "layout(location = 5) in vec4 a_color;\n",
+   "#ifdef GL_ES\n",                    /* glPointSize() is not in it */
+   "uniform float u_pointsize;\n",
+   "#endif\n",
    "uniform mat4 u_modelview;\n",
    "uniform mat4 u_projection;\n",
    "uniform mat3 u_normalmatrix;\n",
@@ -497,11 +579,14 @@ static char *u3db_vertexshader[] = {
    "      if (m > 0.0) v_texcoord = r.xy / m + 0.5;\n",
    "      }\n",
    "   gl_Position = at;\n",
+   "#ifdef GL_ES\n",
+   "   gl_PointSize = u_pointsize;\n",
+   "#endif\n",
    "}\n"
    };
 
 static char *u3db_fragmentshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "in vec3 v_normal;\n",
    "in vec2 v_texcoord;\n",
    "in vec3 v_eye;\n",
@@ -733,7 +818,7 @@ static char *u3db_fragmentshader[] = {
  * The fragment shader makes the square a soft disk.
  */
 static char *u3db_pvertexshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "layout(location = 0) in vec3 a_start;\n",
    "layout(location = 1) in vec2 a_born;\n",   /* time born, seed */
    "uniform mat4 u_modelview;\n",
@@ -846,7 +931,7 @@ static char *u3db_pvertexshader[] = {
    };
 
 static char *u3db_pfragmentshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "in vec2 v_corner;\n",
    "in vec4 v_color;\n",
    "in vec3 v_eye;\n",
@@ -885,7 +970,7 @@ static char *u3db_pfragmentshader[] = {
  * towards the corners.
  */
 static char *u3db_evertexshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "void main()\n",
    "{\n",
    "   int k = gl_VertexID;\n",
@@ -895,7 +980,7 @@ static char *u3db_evertexshader[] = {
    };
 
 static char *u3db_efragmentshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    /* where this pass's viewport sits, so the sample matches that pixel */
    "uniform vec4 u_rect;\n",
    "uniform sampler2D u_image;\n",
@@ -985,7 +1070,7 @@ static char *u3db_efragmentshader[] = {
  * What a shader for Effect() is compiled with.
  */
 static char *u3db_ownshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "uniform vec4 u_rect;\n",
    "uniform sampler2D u_image;\n",
    "uniform vec2 size;\n",
@@ -1011,7 +1096,7 @@ static char *u3db_ownshader[] = {
  * the panorama texture or from the three colors of a gradient.
  */
 static char *u3db_svertexshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "uniform vec4 u_frustum;\n",
    "uniform mat3 u_rotation;\n",
    "uniform int u_perspective;\n",
@@ -1029,7 +1114,7 @@ static char *u3db_svertexshader[] = {
    };
 
 static char *u3db_sfragmentshader[] = {
-   "#version 330 core\n",
+   u3db_glsl,
    "in vec3 v_dir;\n",
    "uniform vec3 u_top;\n",
    "uniform vec3 u_horizon;\n",
@@ -1112,6 +1197,7 @@ static GLuint u3db_shader(GLenum type, char **src, int nlines, char *log,
    GLuint sh = gl_CreateShader(type);
    GLint ok = 0;
 
+   src[0] = u3db_first(src[0]);
    gl_ShaderSource(sh, nlines, (const char **)src, NULL);
    gl_CompileShader(sh);
    gl_GetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -1163,6 +1249,7 @@ static unsigned int u3db_blank(struct u3db_context *b);
 static void u3db_useprogram(struct u3db_context *b, struct u3db_program *u);
 
 static int u3db_shared(void);
+static void u3db_apart(struct u3db_context *b);
 
 /* whether a texture has pixels that are not opaque */
 static void u3db_markseethru(unsigned int name, int on);
@@ -1347,6 +1434,12 @@ static void u3db_locate(struct u3db_program *u)
       gl_Uniform1i(gl_GetUniformLocation(p, name), u3db_mapunit[i]);
       }
    gl_Uniform1i(gl_GetUniformLocation(p, "u_bonetex"), 3);
+#ifdef SDLGraphics
+   /* a point is a Unicon pixel, as glPointSize() makes it in OpenGL */
+   if (U3DB_ES)
+      gl_Uniform1f(gl_GetUniformLocation(p, "u_pointsize"),
+                   (GLfloat)uc_get_scale());
+#endif                                  /* SDLGraphics */
 }
 
 /*
@@ -1442,6 +1535,7 @@ void *u3db_newcontext(void)
    gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
    b->size = U3DB_STREAMSIZE;
    gl_BufferData(GL_ARRAY_BUFFER, b->size, NULL, GL_STREAM_DRAW);
+   u3db_apart(b);
    return b;
 }
 
@@ -1498,6 +1592,7 @@ void u3db_freecontext(void *bp)
       if (b->bonetex != 0)
          glDeleteTextures(1, &b->bonetex);
       gl_DeleteBuffers(1, &b->vbo);
+      gl_DeleteBuffers(U3DB_NSTREAMS, b->stream);
       if (b->blanktex != 0)
          glDeleteTextures(1, &b->blanktex);
       }
@@ -1566,7 +1661,15 @@ double u3db_pixels(void)
 
 void u3db_clear(void)
 {
+   if (u3db_cur != NULL)
+      u3db_apart(u3db_cur);
    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+/* whether lines are to be cut before they are drawn (u3d_trimlines()) */
+int u3db_clipslines(void)
+{
+   return U3DB_ES;
 }
 
 /* whether draws from now on write the depth buffer */
@@ -1612,7 +1715,7 @@ static char *u3db_source(struct u3d_shader *sh, char **own, int n, int stage)
       len += strlen(own[i]);
    if ((all = malloc(len)) == NULL)
       return NULL;
-   s = all + sprintf(all, "%s%s%s%s", own[0],
+   s = all + sprintf(all, "%s%s%s%s", u3db_first(own[0]),
                      sh->effect ? "" : "#define U_OWN\n",
                      sh->shape[1] > 0 ? "#define U_SHAPE\n" : "",
                      sh->surface[1] > 0 ? "#define U_SURFACE\n" : "");
@@ -1653,6 +1756,12 @@ static char *u3db_source(struct u3d_shader *sh, char **own, int n, int stage)
                   if (s[k] != '\n')
                      s[k] = ' ';
          }
+      /* GLSL ES gives uniforms no values: u3db_initial() does */
+      if (U3DB_ES)
+         for (i = 0; i < sh->ninit; i++)
+            for (k = sh->init[i].at[0]; k < sh->init[i].at[1]; k++)
+               if (s[k] != '\n')
+                  s[k] = ' ';
       }
    return all;
 }
@@ -1709,6 +1818,126 @@ static void u3db_explain(char *log, char *err, int size)
       snprintf(err, size, "line %ld: %.*s", line, n, s);
    else
       snprintf(err, size, "%.*s", n, s);
+}
+
+/*
+ * The values that declarations give uniforms, for OpenGL ES, where the
+ * compiler does not see them (u3db_source()).
+ */
+static struct {
+   GLenum type;
+   int n;                               /* numbers in one */
+   int kind;                            /* 'f', 'i', 'u', or 'm' */
+   } u3db_utypes[] = {
+   { GL_FLOAT, 1, 'f' }, { GL_FLOAT_VEC2, 2, 'f' }, { GL_FLOAT_VEC3, 3, 'f' },
+   { GL_FLOAT_VEC4, 4, 'f' }, { GL_INT, 1, 'i' }, { GL_INT_VEC2, 2, 'i' },
+   { GL_INT_VEC3, 3, 'i' }, { GL_INT_VEC4, 4, 'i' }, { GL_BOOL, 1, 'i' },
+   { GL_BOOL_VEC2, 2, 'i' }, { GL_BOOL_VEC3, 3, 'i' },
+   { GL_BOOL_VEC4, 4, 'i' }, { GL_UNSIGNED_INT, 1, 'u' },
+   { GL_UNSIGNED_INT_VEC2, 2, 'u' }, { GL_UNSIGNED_INT_VEC3, 3, 'u' },
+   { GL_UNSIGNED_INT_VEC4, 4, 'u' }, { GL_FLOAT_MAT2, 4, 'm' },
+   { GL_FLOAT_MAT3, 9, 'm' }, { GL_FLOAT_MAT4, 16, 'm' },
+   };
+
+/*
+ * u3db_initial(p, sh, err, size) - give the uniforms of program p, which
+ * is in use, the values of the declarations of sh, as the compiler takes
+ * none.  A uniform that the program makes no use of has no place for one.
+ * Returns 0 with the error in err if a value cannot be worked out or does
+ * not fit its uniform.
+ */
+static int u3db_initial(GLuint p, struct u3d_shader *sh, char *err, int size)
+{
+   struct u3d_const *v;
+   struct u3d_init *in;
+   GLint count = 0, n, loc;
+   GLenum type;
+   GLsizei len;
+   char name[256], why[160];
+   union { GLfloat f[U3D_MAXCONST]; GLint i[U3D_MAXCONST];
+           GLuint u[U3D_MAXCONST]; } x;
+   int i, j, k, t;
+
+   if ((v = malloc(sizeof(struct u3d_const))) == NULL) {
+      snprintf(err, size, "out of memory");
+      return 0;
+      }
+   gl_GetProgramiv(p, GL_ACTIVE_UNIFORMS, &count);
+   for (i = 0; i < sh->ninit; i++) {
+      in = &sh->init[i];
+      if (!in->keep || !u3d_taken(sh, in))
+         continue;
+      len = strlen(in->name);
+      for (j = 0; j < count; j++) {
+         name[0] = '\0';
+         gl_GetActiveUniform(p, j, sizeof(name), NULL, &n, &type, name);
+         if (!strncmp(name, in->name, len) &&
+             (name[len] == '\0' || !strcmp(name + len, "[0]")))
+            break;
+         }
+      if (j == count || (loc = gl_GetUniformLocation(p, name)) < 0)
+         continue;
+      /* a second value: one of the two is in a part that is left out */
+      for (k = 0; k < i; k++)
+         if (sh->init[k].keep && !strcmp(sh->init[k].name, in->name) &&
+             u3d_taken(sh, &sh->init[k])) {
+            snprintf(err, size, "line %d: OpenGL ES gives uniform %s no such "
+                     "value: the #if that chooses it is not worked out",
+                     u3d_initline(sh, in), in->name);
+            goto bad;
+            }
+      if (!u3d_constant(sh, in, v, why, sizeof(why))) {
+         snprintf(err, size, "line %d: OpenGL ES gives uniform %s no such "
+                  "value: %s", u3d_initline(sh, in), in->name, why);
+         goto bad;
+         }
+      for (t = 0; t < ElemCount(u3db_utypes); t++)
+         if (u3db_utypes[t].type == type)
+            break;
+      if (t == ElemCount(u3db_utypes)) {
+         snprintf(err, size, "line %d: OpenGL ES gives a uniform of the "
+                  "type of %s no value", u3d_initline(sh, in), in->name);
+         goto bad;
+         }
+      /* of an array, the n elements that the shader makes use of first */
+      if (name[len] ? v->n < n * u3db_utypes[t].n ||
+                      v->n % u3db_utypes[t].n != 0 :
+                      v->n != n * u3db_utypes[t].n) {
+         snprintf(err, size, "line %d: %s is given %d numbers and has %d",
+                  u3d_initline(sh, in), in->name, v->n,
+                  (int)n * u3db_utypes[t].n);
+         goto bad;
+         }
+      for (k = 0; k < v->n; k++)
+         switch (u3db_utypes[t].kind) {
+            case 'i': x.i[k] = (GLint)v->v[k];  break;
+            case 'u': x.u[k] = (GLuint)v->v[k]; break;
+            default:  x.f[k] = (GLfloat)v->v[k]; break;
+            }
+      switch (u3db_utypes[t].kind * 100 + u3db_utypes[t].n) {
+         case 'f' * 100 + 1:  gl_Uniform1fv(loc, n, x.f); break;
+         case 'f' * 100 + 2:  gl_Uniform2fv(loc, n, x.f); break;
+         case 'f' * 100 + 3:  gl_Uniform3fv(loc, n, x.f); break;
+         case 'f' * 100 + 4:  gl_Uniform4fv(loc, n, x.f); break;
+         case 'i' * 100 + 1:  gl_Uniform1iv(loc, n, x.i); break;
+         case 'i' * 100 + 2:  gl_Uniform2iv(loc, n, x.i); break;
+         case 'i' * 100 + 3:  gl_Uniform3iv(loc, n, x.i); break;
+         case 'i' * 100 + 4:  gl_Uniform4iv(loc, n, x.i); break;
+         case 'u' * 100 + 1:  gl_Uniform1uiv(loc, n, x.u); break;
+         case 'u' * 100 + 2:  gl_Uniform2uiv(loc, n, x.u); break;
+         case 'u' * 100 + 3:  gl_Uniform3uiv(loc, n, x.u); break;
+         case 'u' * 100 + 4:  gl_Uniform4uiv(loc, n, x.u); break;
+         case 'm' * 100 + 4:  gl_UniformMatrix2fv(loc, n, GL_FALSE, x.f); break;
+         case 'm' * 100 + 9:  gl_UniformMatrix3fv(loc, n, GL_FALSE, x.f); break;
+         case 'm' * 100 + 16: gl_UniformMatrix4fv(loc, n, GL_FALSE, x.f); break;
+         }
+      }
+   free(v);
+   return 1;
+
+bad:
+   free(v);
+   return 0;
 }
 
 /*
@@ -1770,6 +1999,12 @@ int u3db_newshader(void *bp, struct u3d_shader *sh, char *err, int size)
       }
    else
       u3db_locate(u);
+   if (U3DB_ES && sh->ninit > 0 && !u3db_initial(p, sh, err, size)) {
+      u3db_useprogram(b, b->cur);
+      gl_DeleteProgram(p);
+      free(u);
+      return 0;
+      }
    u->scene = gl_GetUniformLocation(p, "u_scene");
    u->own = gl_GetUniformLocation(p, "u_own");
    u->back = gl_GetUniformLocation(p, "u_back");
@@ -2027,12 +2262,17 @@ void u3db_drawmesh(void *bp, struct u3d_mesh *m, struct u3d_draw *d)
 }
 
 /*
- * u3db_stream() - copy bytes of v into the stream buffer, which must be
- * bound, and return where they start.  Each copy goes past the ones
- * before it, and the buffer starts afresh when it is full, so a copy
- * never writes where a draw that is still under way reads: the buffer is
- * mapped without waiting for those draws.  On macOS, whose OpenGL runs on
- * Metal, it is copied by glBufferSubData().
+ * u3db_stream() - copy bytes of v into a buffer, which stays bound and is
+ * b->streamed afterwards, and return where in it they start.
+ *
+ * The one stream buffer is mapped without waiting for the draws that are
+ * still under way: each copy goes past the ones before it, and the buffer
+ * starts afresh when it is full, so a copy never writes where such a draw
+ * reads.  On macOS, whose OpenGL runs on Metal, glBufferSubData() copies
+ * it.  Drivers for the GPUs of phones may handle all of a buffer whenever
+ * a part of it is written, which takes them milliseconds.  There each copy
+ * is the whole of a small buffer, the one that was used longest ago
+ * (b->apart).
  */
 static long u3db_stream(struct u3db_context *b, void *v, long bytes)
 {
@@ -2041,6 +2281,17 @@ static long u3db_stream(struct u3db_context *b, void *v, long bytes)
 #endif                                  /* MacOS */
    long pos;
 
+   if (b->apart) {
+      b->nstream = (b->nstream + 1) % U3DB_NSTREAMS;
+      if (b->stream[b->nstream] == 0)
+         gl_GenBuffers(1, &b->stream[b->nstream]);
+      b->streamed = b->stream[b->nstream];
+      gl_BindBuffer(GL_ARRAY_BUFFER, b->streamed);
+      gl_BufferData(GL_ARRAY_BUFFER, bytes, v, GL_STREAM_DRAW);
+      return 0;
+      }
+   b->streamed = b->vbo;
+   gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
    if (bytes > b->size || b->pos + bytes > b->size) {
       if (bytes > b->size)
          b->size = bytes;
@@ -2055,11 +2306,26 @@ static long u3db_stream(struct u3db_context *b, void *v, long bytes)
    if (at == NULL || (memcpy(at, v, bytes), !gl_UnmapBuffer(GL_ARRAY_BUFFER)))
 #endif                                  /* MacOS */
       gl_BufferSubData(GL_ARRAY_BUFFER, pos, bytes, v);
+   /* the next one begins with a vertex, as u3db_draw() counts in these */
+   b->pos += bytes + sizeof(struct u3d_vertex) - 1;
+   b->pos -= b->pos % sizeof(struct u3d_vertex);
    return pos;
 }
 
 static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
                            int n, struct u3d_draw *d);
+
+/*
+ * u3db_apart() - whether each draw has a buffer of its own: with OpenGL ES,
+ * unless UNICON_3DSTREAM in the environment is "one" or "apart".
+ */
+static void u3db_apart(struct u3db_context *b)
+{
+   char *e = getenv("UNICON_3DSTREAM");
+
+   b->apart = (e != NULL && strcmp(e, "one") == 0) ? 0 :
+              (e != NULL && strcmp(e, "apart") == 0) ? 1 : (U3DB_ES != 0);
+}
 
 /*
  * u3db_draw() - draw n vertices that are not kept.  They are appended to
@@ -2070,6 +2336,7 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
 {
    struct u3db_context *b = bp;
    long bytes = (long)n * sizeof(struct u3d_vertex);
+   GLint first;
 
    if (n < 1)
       return;
@@ -2078,10 +2345,9 @@ void u3db_draw(void *bp, struct u3d_vertex *v, int n, int prim,
       return;
       }
    u3db_state(b, d);
-   u3db_vertices(b->vbo, d->vcolors);
-   glDrawArrays(prim, (GLint)(u3db_stream(b, v, bytes) /
-                              sizeof(struct u3d_vertex)), n);
-   b->pos += bytes;
+   first = (GLint)(u3db_stream(b, v, bytes) / sizeof(struct u3d_vertex));
+   u3db_vertices(b->streamed, d->vcolors);
+   glDrawArrays(prim, first, n);
    if (d->vcolors)
       u3db_noarray(5, 1.0);
 }
@@ -2111,9 +2377,7 @@ static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
    int i, na = d->vcolors ? 4 : 3;
 
    u3db_state(b, d);
-   gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
    pos = u3db_stream(b, v, bytes);
-   b->pos += bytes;
    for (i = 0; i < na; i++) {
       gl_VertexAttribPointer(a[i].at, a[i].size, a[i].type, GL_TRUE, stride,
                              (void *)(ptrdiff_t)(pos + a[i].from));
@@ -2145,6 +2409,7 @@ static void u3db_widelines(struct u3db_context *b, struct u3d_vertex *v,
 int u3db_shadowbegin(void *bp, int map, int size)
 {
    struct u3db_context *b = bp;
+   GLenum none = GL_NONE;
 
    /* not to be looked up while it is drawn */
    gl_ActiveTexture(GL_TEXTURE0 + u3db_mapunit[map]);
@@ -2170,7 +2435,7 @@ int u3db_shadowbegin(void *bp, int map, int size)
    if (b->shadowfbo == 0) {
       gl_GenFramebuffers(1, &b->shadowfbo);
       gl_BindFramebuffer(GL_FRAMEBUFFER, b->shadowfbo);
-      glDrawBuffer(GL_NONE);
+      gl_DrawBuffers(1, &none);
       glReadBuffer(GL_NONE);
       }
    else
@@ -2228,6 +2493,7 @@ void u3db_particles(void *bp, struct u3d_puff *p, int n, struct u3d_draw *d,
    GLsizei stride = sizeof(struct u3d_puff);
    GLfloat dir[3], color[3];
    double len;
+   long pos;
    void *at;
    int i;
 
@@ -2255,17 +2521,14 @@ void u3db_particles(void *bp, struct u3d_puff *p, int n, struct u3d_draw *d,
    gl_Uniform3fv(b->pfogcolor, 1, d->fogcolor);
    gl_Uniform2fv(b->pfogrange, 1, d->fogrange);
 
-   gl_BindBuffer(GL_ARRAY_BUFFER, b->vbo);
-   at = (void *)(ptrdiff_t)u3db_stream(b, p, bytes);
+   pos = u3db_stream(b, p, bytes);
+   at = (void *)(ptrdiff_t)pos;
    gl_VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, at);
-   at = (void *)(ptrdiff_t)(b->pos + 3 * sizeof(float));
+   at = (void *)(ptrdiff_t)(pos + 3 * sizeof(float));
    gl_VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, at);
    gl_VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, at);
    for (i = 0; i < 3; i++)
       gl_VertexAttribDivisor(i, 1);
-   /* u3db_draw() counts the buffer in vertices */
-   b->pos += bytes + sizeof(struct u3d_vertex) - 1;
-   b->pos -= b->pos % sizeof(struct u3d_vertex);
 
    glDepthMask(GL_FALSE);
    if (e->kind == U3D_FLAME || e->kind == U3D_SPARK)
@@ -2392,6 +2655,40 @@ static void u3db_etextures(struct u3db_context *b, int width, int height)
       }
    b->ewidth = width;
    b->eheight = height;
+}
+
+/*
+ * u3db_edepth() - copy the depth of the frame, which is framebuffer
+ * frame, into the depth texture of the effects, the way OpenGL ES can:
+ * glCopyTexSubImage2D() copies no depth there, and one framebuffer
+ * copies it to another, which has the texture.  Returns 0 if it cannot.
+ */
+static int u3db_edepth(struct u3db_context *b, GLint frame, GLint *vp)
+{
+   GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+   int ok;
+
+   if (b->efbo == 0)
+      gl_GenFramebuffers(1, &b->efbo);
+   gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, b->efbo);
+   gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, b->etex[1], 0);
+   gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                           GL_TEXTURE_2D, b->edepth, 0);
+   ok = (gl_CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) ==
+         GL_FRAMEBUFFER_COMPLETE);
+   if (ok) {
+      if (scissor) glDisable(GL_SCISSOR_TEST);
+      gl_BlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3],
+                         0, 0, vp[2], vp[3], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+      if (scissor) glEnable(GL_SCISSOR_TEST);
+      ok = (glGetError() == GL_NO_ERROR);
+      }
+   /* a pass that reads the texture is not to draw into it too */
+   gl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                           GL_TEXTURE_2D, 0, 0);
+   gl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
+   return ok;
 }
 
 /*
@@ -2535,6 +2832,10 @@ void u3db_effects(void *bp, struct u3d_effectparams *fx, int n,
       n = 0;
    for (i = 0; i < n; i++)
       if (fx[i].kind == U3D_OUTLINE) {
+         if (U3DB_ES) {
+            hasdepth = u3db_edepth(b, frame, vp);
+            break;
+            }
          gl_ActiveTexture(GL_TEXTURE0 + 2);
          glBindTexture(GL_TEXTURE_2D, b->edepth);
          glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], w, h);

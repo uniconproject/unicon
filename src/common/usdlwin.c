@@ -258,6 +258,7 @@ static SDL_Window *glwin;               /* hidden; 3D contexts need a window */
    } while (0)
 static int gldirect;                    /* OpenGL windows can be made */
 static void glattributes(void);
+int usdl_gl_es(void);
 static int gl_window_l(struct usdlwin *uw);
 static void gl_present_l(struct usdlwin *uw, struct ucanvas *c,
                          struct usdlpane *pane, int npanes);
@@ -294,6 +295,21 @@ static int init_l(void)
    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+#if defined(Graphics3D) && HAVE_LIBGL
+#ifndef _WIN32
+   /*
+    * On X11, SDL makes OpenGL ES contexts with EGL if told to; its own
+    * renderers, of 2D windows, are then to use EGL too, since it has
+    * OpenGL one way at a time.  On Windows the functions of opengl32.dll
+    * reach only a context that WGL made, and SDL makes one unless it is
+    * told otherwise.
+    */
+   if (usdl_gl_es()) {
+      SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+      SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
+      }
+#endif                                  /* _WIN32 */
+#endif                                  /* Graphics3D && HAVE_LIBGL */
    SDL_SetAppMetadata("Unicon", NULL, "org.unicon.iconx");
    if (!SDL_Init(SDL_INIT_VIDEO)) {
       snprintf(errbuf, sizeof(errbuf), "SDL_Init: %s", SDL_GetError());
@@ -1385,8 +1401,19 @@ int usdl_wait(struct usdl_event *ev, int timeout_ms)
  * of one (gl_convert_l).  The frame stays where it is, stale as above, and
  * whenever the window is shown it is copied over the canvas, at its place
  * (struct usdlpane).
+ *
+ * The contexts are OpenGL ES 3.0 ones with UNICON_GLES=1 (usdl_gl_es());
+ * everything else here is the same for both, but for the formats that
+ * pixels are uploaded and read in.
  */
 #include <SDL3/SDL_opengl.h>
+
+#ifndef GL_BGRA
+#define GL_BGRA 0x80E1
+#endif                                  /* GL_BGRA */
+#ifndef GL_UNSIGNED_INT_8_8_8_8_REV
+#define GL_UNSIGNED_INT_8_8_8_8_REV 0x8367
+#endif                                  /* GL_UNSIGNED_INT_8_8_8_8_REV */
 
 struct usdlgl {
    SDL_GLContext ctx;
@@ -1412,30 +1439,117 @@ static int glversions[][2] = { U3D_COREVERSIONS };
 #define NGLVERSIONS ((int)(sizeof(glversions) / sizeof(glversions[0])))
 static int glversion;                   /* index of the root's version */
 
+/*
+ * usdl_gl_es() - are 3D windows drawn with OpenGL ES?
+ */
+int usdl_gl_es(void)
+{
+   static int es = -1;
+   char *e;
+
+   if (es < 0) {
+      e = getenv("UNICON_GLES");
+      es = (e != NULL && *e != '\0' && *e != '0');
+      }
+   return es;
+}
+
+/*
+ * How the pixels of a canvas, 0xAARRGGBB, go to OpenGL and come back.
+ * OpenGL ES has them as bytes in that order only with two extensions,
+ * and only where the first byte of a pixel in memory is its blue;
+ * without, they go as RGBA, and red and blue change places on the way.
+ */
+static GLenum glupfmt = GL_BGRA, gluptype = GL_UNSIGNED_INT_8_8_8_8_REV;
+static GLint glupint = GL_RGBA8;        /* the texture of a canvas */
+static GLenum glreadfmt = GL_BGRA, glreadtype = GL_UNSIGNED_INT_8_8_8_8_REV;
+
+/* is name among the extensions of the current context? */
+static int glextension(const char *name)
+{
+   const char *s = (const char *)glGetString(GL_EXTENSIONS);
+   size_t n = strlen(name);
+
+   while (s != NULL && (s = strstr(s, name)) != NULL) {
+      if (s[n] == ' ' || s[n] == '\0')
+         return 1;
+      s += n;
+      }
+   return 0;
+}
+
+/*
+ * n pixels of a canvas as the bytes R, G, B, A, or back: to is given
+ * as from to change them in place.
+ */
+static void glrgba(unsigned int *to, const unsigned int *from, size_t n,
+                   int back)
+{
+   size_t i;
+   unsigned int p;
+   unsigned char *b;
+
+   if (back)
+      for (i = 0; i < n; i++) {
+         b = (unsigned char *)&from[i];
+         to[i] = ((unsigned int)b[3] << 24) | ((unsigned int)b[0] << 16) |
+                 ((unsigned int)b[1] << 8) | b[2];
+         }
+   else
+      for (i = 0; i < n; i++) {
+         p = from[i];
+         b = (unsigned char *)&to[i];
+         b[0] = (unsigned char)(p >> 16);
+         b[1] = (unsigned char)(p >> 8);
+         b[2] = (unsigned char)p;
+         b[3] = (unsigned char)(p >> 24);
+         }
+}
+
 /* the window g's context is made current on */
 static SDL_Window *gl_target(struct usdlgl *g)
 {
    return (g->uw && !offmain()) ? g->uw->win : glwin;
 }
 
-static PFNGLGENFRAMEBUFFERSPROC          gl_GenFramebuffers;
-static PFNGLDELETEFRAMEBUFFERSPROC       gl_DeleteFramebuffers;
-static PFNGLBINDFRAMEBUFFERPROC          gl_BindFramebuffer;
-static PFNGLGENRENDERBUFFERSPROC         gl_GenRenderbuffers;
-static PFNGLDELETERENDERBUFFERSPROC      gl_DeleteRenderbuffers;
-static PFNGLBINDRENDERBUFFERPROC         gl_BindRenderbuffer;
-static PFNGLRENDERBUFFERSTORAGEPROC      gl_RenderbufferStorage;
-static PFNGLFRAMEBUFFERRENDERBUFFERPROC  gl_FramebufferRenderbuffer;
-static PFNGLCHECKFRAMEBUFFERSTATUSPROC   gl_CheckFramebufferStatus;
-static PFNGLBLITFRAMEBUFFERPROC          gl_BlitFramebuffer;
-static PFNGLFRAMEBUFFERTEXTURE2DPROC     gl_FramebufferTexture2D;
+/*
+ * Framebuffer object functions, looked up by name.  APIENTRY is the
+ * calling convention of the system's OpenGL library.
+ */
+#ifndef APIENTRY
+#ifdef GL_APIENTRY
+#define APIENTRY GL_APIENTRY
+#else                                   /* GL_APIENTRY */
+#define APIENTRY
+#endif                                  /* GL_APIENTRY */
+#endif                                  /* APIENTRY */
+static void (APIENTRY *gl_GenFramebuffers)(GLsizei, GLuint *);
+static void (APIENTRY *gl_DeleteFramebuffers)(GLsizei, const GLuint *);
+static void (APIENTRY *gl_BindFramebuffer)(GLenum, GLuint);
+static void (APIENTRY *gl_GenRenderbuffers)(GLsizei, GLuint *);
+static void (APIENTRY *gl_DeleteRenderbuffers)(GLsizei, const GLuint *);
+static void (APIENTRY *gl_BindRenderbuffer)(GLenum, GLuint);
+static void (APIENTRY *gl_RenderbufferStorage)(GLenum, GLenum, GLsizei,
+                                               GLsizei);
+static void (APIENTRY *gl_FramebufferRenderbuffer)(GLenum, GLenum, GLenum,
+                                                   GLuint);
+static GLenum (APIENTRY *gl_CheckFramebufferStatus)(GLenum);
+static void (APIENTRY *gl_BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint,
+                                           GLint, GLint, GLint, GLbitfield,
+                                           GLenum);
+static void (APIENTRY *gl_FramebufferTexture2D)(GLenum, GLenum, GLenum,
+                                                GLuint, GLint);
 
-/* a framebuffer object function: the OpenGL 3.0 name, else the EXT one */
+/*
+ * A framebuffer object function: the OpenGL 3.0 name, else the EXT one.
+ * OpenGL ES 3.0 has the first, and its libraries may answer for names
+ * that it has not, so no other is asked for.
+ */
 static SDL_FunctionPointer glproc(const char *core)
 {
    char ext[64];
    SDL_FunctionPointer f = SDL_GL_GetProcAddress(core);
-   if (f == NULL) {
+   if (f == NULL && !usdl_gl_es()) {
       snprintf(ext, sizeof(ext), "%sEXT", core);
       f = SDL_GL_GetProcAddress(ext);
       }
@@ -1444,8 +1558,9 @@ static SDL_FunctionPointer glproc(const char *core)
 
 /*
  * The attributes of the contexts made from here on: a core profile
- * (macOS has it only as 4.1, forward compatible).  They are set before
- * every context is made, since SDL's own renderers change them.
+ * (macOS has it only as 4.1, forward compatible), or OpenGL ES 3.0.
+ * They are set before every context is made, since SDL's own renderers
+ * change them.
  */
 static void glattributes(void)
 {
@@ -1453,6 +1568,13 @@ static void glattributes(void)
    /* SDL 3.4.2 asks for an sRGB framebuffer unless told not to, and
       finds no visual where the X server has none */
    SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
+   if (usdl_gl_es()) {
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+                          SDL_GL_CONTEXT_PROFILE_ES);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+      return;
+      }
    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
                        SDL_GL_CONTEXT_PROFILE_CORE);
    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,
@@ -1464,6 +1586,56 @@ static void glattributes(void)
                        SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
 #endif                                  /* __APPLE__ */
 }
+
+/*
+ * Choose those formats for the current context, when it is an OpenGL ES
+ * one.  A canvas is shown by copying from a framebuffer that has its
+ * texture, which a driver may not allow for a texture of the extension.
+ */
+static void glformats(void)
+{
+   unsigned int one = 1;
+   GLuint tex = 0, fbo = 0;
+
+   if (!usdl_gl_es())
+      return;
+   glupfmt = glreadfmt = GL_RGBA;
+   gluptype = glreadtype = GL_UNSIGNED_BYTE;
+   glupint = GL_RGBA8;
+   if (*(unsigned char *)&one != 1)
+      return;
+   if (glextension("GL_EXT_read_format_bgra"))
+      glreadfmt = GL_BGRA;
+   if (glextension("GL_EXT_texture_format_BGRA8888"))
+      glupfmt = glupint = GL_BGRA;
+   else if (glextension("GL_APPLE_texture_format_BGRA8888")) {
+      glupfmt = GL_BGRA;
+      glupint = GL_RGBA;
+      }
+   else
+      return;
+   glGenTextures(1, &tex);
+   glBindTexture(GL_TEXTURE_2D, tex);
+   glTexImage2D(GL_TEXTURE_2D, 0, glupint, 1, 1, 0, glupfmt, gluptype, &one);
+   gl_GenFramebuffers(1, &fbo);
+   gl_BindFramebuffer(GL_FRAMEBUFFER, fbo);
+   if (gl_FramebufferTexture2D)
+      gl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                              GL_TEXTURE_2D, tex, 0);
+   if (glGetError() != GL_NO_ERROR ||
+       gl_CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      glupfmt = GL_RGBA;
+      glupint = GL_RGBA8;
+      }
+   gl_BindFramebuffer(GL_FRAMEBUFFER, 0);
+   gl_DeleteFramebuffers(1, &fbo);
+   glBindTexture(GL_TEXTURE_2D, 0);
+   glDeleteTextures(1, &tex);
+   while (glGetError() != GL_NO_ERROR)
+      ;
+}
+
+#define GLPROC(f, name) (*(SDL_FunctionPointer *)&(f) = glproc(name))
 
 /* drop the root context, the direct-mode contexts and the hidden window */
 static void glshutdown(void)
@@ -1515,33 +1687,34 @@ static int glsetup(void)
       }
    glroot = SDL_GL_CreateContext(glwin);
    /* no such version: try the next older one */
-   while (glroot == NULL && glversion + 1 < NGLVERSIONS) {
+   while (glroot == NULL && !usdl_gl_es() && glversion + 1 < NGLVERSIONS) {
       glversion++;
       glattributes();
       glroot = SDL_GL_CreateContext(glwin);
       }
    if (glroot == NULL) {
-      snprintf(errbuf, sizeof(errbuf), "no OpenGL 3.3 core profile: %s",
-               SDL_GetError());
+      snprintf(errbuf, sizeof(errbuf), "no OpenGL %s: %s",
+               usdl_gl_es() ? "ES 3.0" : "3.3 core profile", SDL_GetError());
       glshutdown();
       return 0;
       }
-   gl_GenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)glproc("glGenFramebuffers");
-   gl_DeleteFramebuffers =
-      (PFNGLDELETEFRAMEBUFFERSPROC)glproc("glDeleteFramebuffers");
-   gl_BindFramebuffer = (PFNGLBINDFRAMEBUFFERPROC)glproc("glBindFramebuffer");
-   gl_GenRenderbuffers =
-      (PFNGLGENRENDERBUFFERSPROC)glproc("glGenRenderbuffers");
-   gl_DeleteRenderbuffers =
-      (PFNGLDELETERENDERBUFFERSPROC)glproc("glDeleteRenderbuffers");
-   gl_BindRenderbuffer =
-      (PFNGLBINDRENDERBUFFERPROC)glproc("glBindRenderbuffer");
-   gl_RenderbufferStorage =
-      (PFNGLRENDERBUFFERSTORAGEPROC)glproc("glRenderbufferStorage");
-   gl_FramebufferRenderbuffer =
-      (PFNGLFRAMEBUFFERRENDERBUFFERPROC)glproc("glFramebufferRenderbuffer");
-   gl_CheckFramebufferStatus =
-      (PFNGLCHECKFRAMEBUFFERSTATUSPROC)glproc("glCheckFramebufferStatus");
+   if (glGetString(GL_VERSION) == NULL) {
+      /* Windows, where the driver makes OpenGL ES contexts with EGL alone */
+      snprintf(errbuf, sizeof(errbuf),
+               "no OpenGL %s that the OpenGL library reaches",
+               usdl_gl_es() ? "ES 3.0" : "3.3 core profile");
+      glshutdown();
+      return 0;
+      }
+   GLPROC(gl_GenFramebuffers, "glGenFramebuffers");
+   GLPROC(gl_DeleteFramebuffers, "glDeleteFramebuffers");
+   GLPROC(gl_BindFramebuffer, "glBindFramebuffer");
+   GLPROC(gl_GenRenderbuffers, "glGenRenderbuffers");
+   GLPROC(gl_DeleteRenderbuffers, "glDeleteRenderbuffers");
+   GLPROC(gl_BindRenderbuffer, "glBindRenderbuffer");
+   GLPROC(gl_RenderbufferStorage, "glRenderbufferStorage");
+   GLPROC(gl_FramebufferRenderbuffer, "glFramebufferRenderbuffer");
+   GLPROC(gl_CheckFramebufferStatus, "glCheckFramebufferStatus");
    if (!gl_GenFramebuffers || !gl_DeleteFramebuffers || !gl_BindFramebuffer ||
        !gl_GenRenderbuffers || !gl_DeleteRenderbuffers ||
        !gl_BindRenderbuffer || !gl_RenderbufferStorage ||
@@ -1556,10 +1729,9 @@ static int glsetup(void)
     * On-screen 3D windows are OpenGL windows unless UNICON_GLDIRECT=0
     * or OpenGL cannot copy between framebuffers.
     */
-   gl_BlitFramebuffer =
-      (PFNGLBLITFRAMEBUFFERPROC)glproc("glBlitFramebuffer");
-   gl_FramebufferTexture2D =
-      (PFNGLFRAMEBUFFERTEXTURE2DPROC)glproc("glFramebufferTexture2D");
+   GLPROC(gl_BlitFramebuffer, "glBlitFramebuffer");
+   GLPROC(gl_FramebufferTexture2D, "glFramebufferTexture2D");
+   glformats();
    e = getenv("UNICON_GLDIRECT");
    if (gl_BlitFramebuffer && gl_FramebufferTexture2D &&
        !(e && *e == '0')) {
@@ -1810,6 +1982,36 @@ static void gl_blit_l(struct usdlwin *uw, int fw, int fh, int s, int flip,
 }
 
 /*
+ * Give the texture that is bound the w x h device pixels of canvas c at
+ * (x,y), as its whole image if whole is set.  Returns 0 if there is no
+ * memory for it.
+ */
+static int gl_upload_l(struct ucanvas *c, int x, int y, int w, int h,
+                       int whole)
+{
+   unsigned int *px = c->px + (long)y * c->pw + x, *tmp = NULL;
+   int j;
+
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+   if (glupfmt == GL_RGBA) {
+      if ((tmp = malloc((size_t)w * h * sizeof(unsigned int))) == NULL)
+         return 0;
+      for (j = 0; j < h; j++)
+         glrgba(tmp + (size_t)j * w, px + (size_t)j * c->pw, w, 0);
+      px = tmp;
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+      }
+   else
+      glPixelStorei(GL_UNPACK_ROW_LENGTH, c->pw);
+   if (whole)
+      glTexImage2D(GL_TEXTURE_2D, 0, glupint, w, h, 0, glupfmt, gluptype, px);
+   else
+      glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, glupfmt, gluptype, px);
+   free(tmp);
+   return 1;
+}
+
+/*
  * Show canvas c in OpenGL window uw: upload what changed, then copy it,
  * and the frames of the panes over it.
  */
@@ -1841,28 +2043,23 @@ static void gl_present_l(struct usdlwin *uw, struct ucanvas *c,
    if (uw->gltex == 0)
       glGenTextures(1, &uw->gltex);
    glBindTexture(GL_TEXTURE_2D, uw->gltex);
-   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-   glPixelStorei(GL_UNPACK_ROW_LENGTH, c->pw);
    if (uw->gltw != c->pw || uw->glth != c->ph) {
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, c->pw, c->ph, 0, GL_BGRA,
-                   GL_UNSIGNED_INT_8_8_8_8_REV, c->px);
-      uw->gltw = c->pw;
-      uw->glth = c->ph;
+      if (gl_upload_l(c, 0, 0, c->pw, c->ph, 1)) {
+         uw->gltw = c->pw;
+         uw->glth = c->ph;
+         }
       }
    else if (uw->glfull)
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, c->pw, c->ph, GL_BGRA,
-                      GL_UNSIGNED_INT_8_8_8_8_REV, c->px);
+      gl_upload_l(c, 0, 0, c->pw, c->ph, 0);
    else if (c->dirty) {
       int x0 = c->dx0 < 0 ? 0 : c->dx0, y0 = c->dy0 < 0 ? 0 : c->dy0;
       int x1 = c->dx1 >= c->width ? c->width - 1 : c->dx1;
       int y1 = c->dy1 >= c->height ? c->height - 1 : c->dy1;
       if (x0 <= x1 && y0 <= y1)
-         glTexSubImage2D(GL_TEXTURE_2D, 0, x0 * s, y0 * s,
-                         (x1 - x0 + 1) * s, (y1 - y0 + 1) * s, GL_BGRA,
-                         GL_UNSIGNED_INT_8_8_8_8_REV,
-                         c->px + (long)y0 * s * c->pw + x0 * s);
+         gl_upload_l(c, x0 * s, y0 * s, (x1 - x0 + 1) * s,
+                     (y1 - y0 + 1) * s, 0);
       }
    c->dirty = 0;
    uw->glfull = 0;
@@ -1902,6 +2099,9 @@ static struct usdlgl *gl_open_l(void)
    gl_GenRenderbuffers(1, &g->color);
    gl_GenRenderbuffers(1, &g->depth);
    gl_BindFramebuffer(GL_FRAMEBUFFER, g->fbo);
+   /* a point is a Unicon pixel; in OpenGL ES the vertex shader says so */
+   if (!usdl_gl_es())
+      glPointSize((GLfloat)uc_get_scale());
    return g;
 }
 
@@ -1979,7 +2179,9 @@ static void gl_read_l(struct usdlgl *g, struct ucanvas *c, int x, int y)
    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowlen);
    glPixelStorei(GL_PACK_ALIGNMENT, 4);
    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-   glReadPixels(0, 0, g->w, g->h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g->buf);
+   glReadPixels(0, 0, g->w, g->h, glreadfmt, glreadtype, g->buf);
+   if (glreadfmt == GL_RGBA)
+      glrgba(g->buf, g->buf, (size_t)g->w * g->h, 1);
    glPixelStorei(GL_PACK_ALIGNMENT, align);
    glPixelStorei(GL_PACK_ROW_LENGTH, rowlen);
    if (c->scale == uc_get_scale())
@@ -2107,29 +2309,36 @@ usdl_glproc usdl_gl_proc(const char *name)
    return (usdl_glproc)SDL_GL_GetProcAddress(name);
 }
 
-/* read Unicon pixels: the middle device pixel of each */
+/*
+ * Read Unicon pixels: the middle device pixel of each.  OpenGL ES reads
+ * the four bytes of a pixel and never three, so GL_RGB is read as
+ * GL_RGBA there, and the rows of the answer are packed.
+ */
 void usdl_gl_readpixels(int x, int y, int w, int h, unsigned int format,
                         unsigned int type, void *data)
 {
-   int s = uc_get_scale(), n, i, j, k;
+   int s = uc_get_scale(), n, m, i, j, k;
+   int rgb = (usdl_gl_es() && format == GL_RGB && type == GL_UNSIGNED_BYTE);
    GLint align;
    unsigned char *big, *out = data;
 
-   if (s == 1 || type != GL_UNSIGNED_BYTE ||
+   if ((s == 1 && !rgb) || type != GL_UNSIGNED_BYTE ||
        (format != GL_RGB && format != GL_RGBA)) {
       glReadPixels(x, y, w, h, format, type, data);
       return;
       }
    n = (format == GL_RGBA) ? 4 : 3;
-   if ((big = malloc((size_t)w * s * h * s * n)) == NULL) return;
+   m = rgb ? 4 : n;
+   if ((big = malloc((size_t)w * s * h * s * m)) == NULL) return;
    glGetIntegerv(GL_PACK_ALIGNMENT, &align);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-   glReadPixels(x * s, y * s, w * s, h * s, format, type, big);
+   glReadPixels(x * s, y * s, w * s, h * s, rgb ? GL_RGBA : format, type,
+                big);
    glPixelStorei(GL_PACK_ALIGNMENT, align);
    for (j = 0; j < h; j++)
       for (i = 0; i < w; i++) {
          unsigned char *p = big +
-            ((size_t)(j * s + s / 2) * w * s + (size_t)i * s + s / 2) * n;
+            ((size_t)(j * s + s / 2) * w * s + (size_t)i * s + s / 2) * m;
          for (k = 0; k < n; k++)
             *out++ = p[k];
          }

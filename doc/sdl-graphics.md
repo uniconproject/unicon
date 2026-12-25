@@ -108,6 +108,16 @@ frame back.
 does not wait, and `-1` waits unless the frame is late (or waits, where
 the driver cannot tell). Unset, the driver's setting holds, as on X11.
 
+`UNICON_GLES=1` draws 3D windows with OpenGL ES 3.0 instead of the OpenGL
+core profile. On X11 SDL then
+makes its OpenGL contexts with EGL. What is drawn is the same;
+`WAttrib(w, "glversion")` begins with `OpenGL ES`.
+
+With OpenGL ES the vertices of each draw go into a small buffer of their
+own, as some drivers for phones take milliseconds for each write to a large
+one. Elsewhere all draws share one buffer. `UNICON_3DSTREAM=apart` or `one`
+in the environment chooses the way for the frames drawn from then on.
+
 ## Linux
 
 Install the SDL3 and FreeType development packages, and fontconfig if you

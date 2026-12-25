@@ -402,6 +402,7 @@ void u3db_teximage(int width, int height, unsigned char *rgb,
 int u3db_seethrough(unsigned int name);
 void u3db_depthwrite(int on);
 void u3db_depthtest(int on);
+int u3db_clipslines(void);
 void u3db_particles(void *b, struct u3d_puff *p, int n, struct u3d_draw *d,
                     struct u3d_emitparams *e, double now);
 void u3db_effects(void *b, struct u3d_effectparams *fx, int n, double *proj);
@@ -1194,8 +1195,10 @@ static int u3d_uniforms(struct u3d_shader *sh, struct u3d_token *k,
                         char *err, int size)
 {
    struct u3d_setting *s;
+   struct u3d_init *in;
    struct u3d_token at;
-   int i, type = U3D_SOTHER, thistype, units = 0;
+   char *eq;
+   int i, type = U3D_SOTHER, thistype, units = 0, keep;
 
    for (i = 0; i < sh->nset; i++)
       if (sh->set[i].type == U3D_STEXTURE)
@@ -1211,7 +1214,11 @@ static int u3d_uniforms(struct u3d_shader *sh, struct u3d_token *k,
    while (u3d_next(k) && k->n > 0) {
       at = *k;
       thistype = type;
+      eq = NULL;
+      keep = 1;
       while (u3d_next(k) && k->c != ',' && k->c != ';') {
+         if (k->c == '=' && eq == NULL)
+            eq = k->t;
          if (k->c == '[')
             thistype = U3D_SOTHER;
          if (k->c == '(' || k->c == '[' || k->c == '{')
@@ -1229,6 +1236,7 @@ static int u3d_uniforms(struct u3d_shader *sh, struct u3d_token *k,
             }
          sh->declares |= i ? U3D_HASCOLOR :
             u3d_isword(&at, "time") ? U3D_HASTIME : U3D_HASAMOUNT;
+         keep = 0;                      /* every draw sets these */
          }
       else {
          if (thistype == U3D_STEXTURE && units == U3D_MAXSTEXTURES) {
@@ -1256,6 +1264,25 @@ static int u3d_uniforms(struct u3d_shader *sh, struct u3d_token *k,
          if (thistype == U3D_STEXTURE)
             s->unit = units++;
          sh->nset++;
+         }
+      if (eq != NULL && (k->c == ',' || k->c == ';')) {
+         if (sh->ninit == sh->maxinit) {
+            i = sh->maxinit ? 2 * sh->maxinit : 8;
+            in = realloc(sh->init, i * sizeof(struct u3d_init));
+            if (in == NULL)
+               goto nomemory;
+            sh->init = in;
+            sh->maxinit = i;
+            }
+         in = &sh->init[sh->ninit];
+         if ((in->name = malloc(at.n + 1)) == NULL)
+            goto nomemory;
+         memcpy(in->name, at.t, at.n);
+         in->name[at.n] = '\0';
+         in->at[0] = eq - k->start;
+         in->at[1] = k->t - k->start;
+         in->keep = keep;
+         sh->ninit++;
          }
       if (k->c != ',')
          break;
@@ -1496,6 +1523,524 @@ static int u3d_scanshader(struct u3d_shader *sh, char *err, int size)
    return found;
 }
 
+/*
+ * The value that the declaration of a uniform gives it, worked out
+ * here for GLSL ES, which has no such values: numbers, true and false,
+ * the constructors of scalars, vectors, square matrices and arrays of
+ * them, and + - * / on those, number by number.  Anything else (the
+ * name of a constant, a function) is for the compiler, and is refused.
+ */
+static struct {
+   char *name;
+   int n;                               /* numbers in one */
+   int kind;                            /* 'f', 'i', 'b', or 'm' */
+   } u3d_consttypes[] = {
+   { "float", 1, 'f' }, { "vec2", 2, 'f' }, { "vec3", 3, 'f' },
+   { "vec4", 4, 'f' }, { "int", 1, 'i' }, { "ivec2", 2, 'i' },
+   { "ivec3", 3, 'i' }, { "ivec4", 4, 'i' }, { "uint", 1, 'i' },
+   { "uvec2", 2, 'i' }, { "uvec3", 3, 'i' }, { "uvec4", 4, 'i' },
+   { "bool", 1, 'b' }, { "bvec2", 2, 'b' }, { "bvec3", 3, 'b' },
+   { "bvec4", 4, 'b' }, { "mat2", 4, 'm' }, { "mat3", 9, 'm' },
+   { "mat4", 16, 'm' },
+   };
+
+static int u3d_constsum(struct u3d_token *k, struct u3d_const *v, char *why,
+                        int size);
+
+/* the numbers of v as those of a type of this kind */
+static void u3d_constkind(struct u3d_const *v, int kind)
+{
+   int i;
+
+   for (i = 0; i < v->n; i++)
+      if (kind == 'b')
+         v->v[i] = (v->v[i] != 0.0);
+      else if (kind == 'i')
+         v->v[i] = (v->v[i] < 0.0) ? ceil(v->v[i]) : floor(v->v[i]);
+   v->whole = (kind == 'b' || kind == 'i');
+   v->matrix = (kind == 'm');
+}
+
+/*
+ * u3d_constcall(k, t, v, why, size) - the constructor of type t, the word
+ * that was read: its arguments, or for an array its elements.
+ */
+static int u3d_constcall(struct u3d_token *k, int t, struct u3d_const *v,
+                         char *why, int size)
+{
+   struct u3d_const *a;
+   int i, n = u3d_consttypes[t].n, kind = u3d_consttypes[t].kind, array = 0;
+   int side, last = 0;                  /* numbers before the last argument */
+
+   if (!u3d_next(k))
+      goto bad;
+   if (k->c == '[') {
+      array = 1;
+      if (!u3d_skip(k) || !u3d_next(k))
+         goto bad;
+      }
+   if (k->c != '(')
+      goto bad;
+   if ((a = malloc(sizeof(struct u3d_const))) == NULL) {
+      snprintf(why, size, "out of memory");
+      return 0;
+      }
+   v->n = 0;
+   do {
+      if (!u3d_next(k) || !u3d_constsum(k, a, why, size)) {
+         free(a);
+         if (why[0] == '\0')
+            goto bad;
+         return 0;
+         }
+      if (array && a->n != n) {
+         snprintf(why, size, "an element of %d numbers in an array of %s",
+                  a->n, u3d_consttypes[t].name);
+         free(a);
+         return 0;
+         }
+      if (v->n + a->n > U3D_MAXCONST) {
+         snprintf(why, size, "more than %d numbers", U3D_MAXCONST);
+         free(a);
+         return 0;
+         }
+      memcpy(v->v + v->n, a->v, a->n * sizeof(double));
+      last = v->n;
+      v->n += a->n;
+      } while (k->c == ',');
+   free(a);
+   if (k->c != ')')
+      goto bad;
+   u3d_next(k);
+
+   if (!array && kind == 'm' && v->n == 1) {    /* down the diagonal */
+      for (side = 2; side * side < n; side++)
+         ;
+      for (i = n - 1; i >= 0; i--)
+         v->v[i] = (i % (side + 1) == 0) ? v->v[0] : 0.0;
+      v->n = n;
+      }
+   else if (!array && kind != 'm' && v->n == 1)
+      for (; v->n < n; v->n++)
+         v->v[v->n] = v->v[0];
+   else if (!array && (v->n < n || last >= n || (kind == 'm' && v->n != n))) {
+      snprintf(why, size, "%d numbers for a %s", v->n, u3d_consttypes[t].name);
+      return 0;
+      }
+   else if (!array)
+      v->n = n;
+   u3d_constkind(v, kind);
+   return 1;
+
+bad:
+   snprintf(why, size, "%s is not written as a value", u3d_consttypes[t].name);
+   return 0;
+}
+
+/* a number, a word, a constructor, or a value in parentheses */
+static int u3d_constterm(struct u3d_token *k, struct u3d_const *v, char *why,
+                         int size)
+{
+   char *s = k->t, *e;
+   int i;
+
+   why[0] = '\0';
+   v->n = 1;
+   v->whole = v->matrix = 0;
+   if (k->c == '-' || k->c == '+') {
+      int minus = (k->c == '-');
+      if (!u3d_next(k) || !u3d_constterm(k, v, why, size))
+         return 0;
+      if (minus)
+         for (i = 0; i < v->n; i++)
+            v->v[i] = -v->v[i];
+      return 1;
+      }
+   if (k->c == '(') {
+      if (!u3d_next(k) || !u3d_constsum(k, v, why, size) || k->c != ')')
+         return 0;
+      u3d_next(k);
+      return 1;
+      }
+   if (isdigit((unsigned char)*s) ||
+       (*s == '.' && isdigit((unsigned char)s[1]))) {
+      /* a whole number has no point and no exponent, or is 0x... */
+      for (e = s; isalnum((unsigned char)*e); e++)
+         ;
+      if ((s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) ||
+          (*e != '.' && strcspn(s, "eE") >= e - s)) {
+         v->v[0] = (double)strtoul(s, &e, 0);
+         v->whole = 1;
+         if (*e == 'u' || *e == 'U')
+            e++;
+         }
+      else {
+         v->v[0] = strtod(s, &e);
+         if (*e == 'f' || *e == 'F')
+            e++;
+         }
+      if (isalnum((unsigned char)*e) || *e == '_' || *e == '.') {
+         snprintf(why, size, "%.*s is not a number",
+                  (int)strcspn(s, " \t\r\n,;()"), s);
+         return 0;
+         }
+      k->next = e;
+      u3d_next(k);
+      return 1;
+      }
+   if (u3d_isword(k, "true") || u3d_isword(k, "false")) {
+      v->v[0] = u3d_isword(k, "true");
+      v->whole = 1;
+      u3d_next(k);
+      return 1;
+      }
+   for (i = 0; i < ElemCount(u3d_consttypes); i++)
+      if (u3d_isword(k, u3d_consttypes[i].name))
+         return u3d_constcall(k, i, v, why, size);
+   if (k->n > 0)
+      snprintf(why, size, "%.*s is not a number or a type of numbers",
+               k->n, k->t);
+   return 0;
+}
+
+/* terms with * and / between them, then those with + and - */
+static int u3d_constop(struct u3d_token *k, struct u3d_const *v, char *why,
+                       int size, int products)
+{
+   struct u3d_const *b;
+   int i, op, ok = 1;
+   double x, y;
+
+   if (!(products ? u3d_constterm(k, v, why, size) :
+         u3d_constop(k, v, why, size, 1)))
+      return 0;
+   if ((b = malloc(sizeof(struct u3d_const))) == NULL) {
+      snprintf(why, size, "out of memory");
+      return 0;
+      }
+   while (ok && (products ? (k->c == '*' || k->c == '/') :
+                 (k->c == '+' || k->c == '-'))) {
+      op = k->c;
+      ok = u3d_next(k) && (products ? u3d_constterm(k, b, why, size) :
+                           u3d_constop(k, b, why, size, 1));
+      if (!ok)
+         break;
+      if ((v->n != b->n && v->n != 1 && b->n != 1) ||
+          (op == '*' && (v->matrix || b->matrix) && v->n != 1 && b->n != 1) ||
+          (op == '/' && b->matrix)) {
+         snprintf(why, size, "%c is only worked out number by number", op);
+         ok = 0;
+         break;
+         }
+      if (v->n == 1 && b->n > 1) {
+         for (i = 1; i < b->n; i++)
+            v->v[i] = v->v[0];
+         v->n = b->n;
+         v->matrix = b->matrix;
+         }
+      v->whole = v->whole && b->whole;
+      for (i = 0; ok && i < v->n; i++) {
+         x = v->v[i];
+         y = b->v[b->n == 1 ? 0 : i];
+         switch (op) {
+            case '+': x += y; break;
+            case '-': x -= y; break;
+            case '*': x *= y; break;
+            default:
+               if (v->whole && y == 0.0) {
+                  snprintf(why, size, "division by zero");
+                  ok = 0;
+                  }
+               else {
+                  x /= y;
+                  if (v->whole)
+                     x = (x < 0.0) ? ceil(x) : floor(x);
+                  }
+               break;
+            }
+         v->v[i] = x;
+         }
+      }
+   free(b);
+   return ok;
+}
+
+static int u3d_constsum(struct u3d_token *k, struct u3d_const *v, char *why,
+                        int size)
+{
+   return u3d_constop(k, v, why, size, 0);
+}
+
+/*
+ * u3d_constant(sh, in, v, why, size) - the value v that in gives its
+ * uniform.  Returns 0 with what is wrong in why if it cannot be worked
+ * out.
+ */
+static int u3d_constant(struct u3d_shader *sh, struct u3d_init *in,
+                        struct u3d_const *v, char *why, int size)
+{
+   struct u3d_token k;
+   long n = in->at[1] - in->at[0] - 1;
+   char *text;
+   int ok;
+
+   why[0] = '\0';
+   if (n < 0 || (text = malloc(n + 1)) == NULL) {
+      snprintf(why, size, "out of memory");
+      return 0;
+      }
+   memcpy(text, sh->source + in->at[0] + 1, n);         /* after the = */
+   text[n] = '\0';
+   k.start = k.next = text;
+   ok = u3d_next(&k) && u3d_constsum(&k, v, why, size) && k.c == '\0';
+   if (!ok && why[0] == '\0')
+      snprintf(why, size, "its value is not one of numbers alone");
+   free(text);
+   return ok;
+}
+
+/* the line of the source that in is in */
+static int u3d_initline(struct u3d_shader *sh, struct u3d_init *in)
+{
+   long i;
+   int n = 1;
+
+   for (i = 0; i < in->at[0]; i++)
+      if (sh->source[i] == '\n')
+         n++;
+   return n;
+}
+
+/*
+ * What a condition of the preprocessor, or a part of one, is with OpenGL
+ * ES.  It is not known when it asks for a name that the source defines.
+ */
+struct u3d_cond {
+   int known;
+   long v;
+   };
+
+/* skip what may stand between two words of a directive's line */
+static char *u3d_condskip(char *s)
+{
+   for (;;) {
+      if (*s == ' ' || *s == '\t' || *s == '\r')
+         s++;
+      else if (s[0] == '\\' && s[1] == '\n')
+         s += 2;
+      else if (s[0] == '/' && s[1] == '*') {
+         for (s += 2; *s != '\0' && !(s[0] == '*' && s[1] == '/'); s++)
+            ;
+         if (*s != '\0')
+            s += 2;
+         }
+      else
+         return s;
+      }
+}
+
+/*
+ * The name at *s: its value, or whether it is defined.  Known are the two
+ * that GLSL ES 3.00 defines.
+ */
+static struct u3d_cond u3d_condname(char **s, int defined)
+{
+   struct u3d_cond c = {0, 0};
+   char *e = *s;
+   size_t n;
+
+   while (isalnum((unsigned char)*e) || *e == '_')
+      e++;
+   n = e - *s;
+   if (n == 5 && !strncmp(*s, "GL_ES", n)) {
+      c.known = 1;
+      c.v = 1;
+      }
+   else if (n == 11 && !strncmp(*s, "__VERSION__", n)) {
+      c.known = 1;
+      c.v = defined ? 1 : 300;
+      }
+   *s = e;
+   return c;
+}
+
+/*
+ * u3d_condvalue(s, level) - the value of the expression at *s, whose
+ * operators bind at least as tight as level: 0 for ||, 1 for &&, 2 for
+ * comparisons, 3 for a single operand.
+ */
+static struct u3d_cond u3d_condvalue(char **s, int level)
+{
+   struct u3d_cond a = {0, 0}, b;
+   char op, eq;
+
+   *s = u3d_condskip(*s);
+   if (level == 3) {
+      if (**s == '!' || **s == '-') {
+         op = *(*s)++;
+         a = u3d_condvalue(s, 3);
+         a.v = (op == '!') ? !a.v : -a.v;
+         }
+      else if (**s == '(') {
+         ++*s;
+         a = u3d_condvalue(s, 0);
+         if (**s == ')')
+            ++*s;
+         else
+            a.known = 0;
+         }
+      else if (isdigit((unsigned char)**s)) {
+         a.known = 1;
+         a.v = strtol(*s, s, 0);
+         }
+      else if (!strncmp(*s, "defined", 7) &&
+               !isalnum((unsigned char)(*s)[7]) && (*s)[7] != '_') {
+         *s = u3d_condskip(*s + 7);
+         op = **s;
+         if (op == '(')
+            *s = u3d_condskip(*s + 1);
+         a = u3d_condname(s, 1);
+         if (op == '(') {
+            *s = u3d_condskip(*s);
+            if (**s == ')')
+               ++*s;
+            }
+         }
+      else
+         a = u3d_condname(s, 0);
+      *s = u3d_condskip(*s);
+      return a;
+      }
+
+   a = u3d_condvalue(s, level + 1);
+   for (;;) {
+      op = (*s)[0];
+      eq = (op == '\0') ? '\0' : (*s)[1];
+      if (level == 2) {
+         if (!((op == '<' || op == '>') && eq != op) &&
+             !((op == '=' || op == '!') && eq == '='))
+            return a;
+         *s += (eq == '=') ? 2 : 1;
+         }
+      else {
+         if (op != ((level == 0) ? '|' : '&') || eq != op)
+            return a;
+         *s += 2;
+         }
+      b = u3d_condvalue(s, level + 1);
+      switch (op) {
+         case '|':
+            /* one that holds is enough, whatever the other is */
+            a.v = (a.known && a.v) || (b.known && b.v);
+            a.known = a.v || (a.known && b.known);
+            break;
+         case '&':
+            a.v = !((a.known && !a.v) || (b.known && !b.v));
+            a.known = !a.v || (a.known && b.known);
+            break;
+         case '<':
+            a.v = (eq == '=') ? a.v <= b.v : a.v < b.v;
+            a.known = a.known && b.known;
+            break;
+         case '>':
+            a.v = (eq == '=') ? a.v >= b.v : a.v > b.v;
+            a.known = a.known && b.known;
+            break;
+         default:
+            a.v = (op == '=') ? a.v == b.v : a.v != b.v;
+            a.known = a.known && b.known;
+            break;
+         }
+      }
+}
+
+/*
+ * u3d_condition(s, defined) - what the condition of the preprocessor at s
+ * is with OpenGL ES: 1, 0, or -1 if it cannot be told.  s is only a name if
+ * defined is set, as after #ifdef.
+ */
+static int u3d_condition(char *s, int defined)
+{
+   struct u3d_cond c;
+
+   if (defined) {
+      s = u3d_condskip(s);
+      c = u3d_condname(&s, 1);
+      s = u3d_condskip(s);
+      }
+   else
+      c = u3d_condvalue(&s, 0);
+   if (!c.known || (*s != '\0' && *s != '\n' && (s[0] != '/' || s[1] != '/')))
+      return -1;                        /* or there is more to it */
+   return c.v != 0;
+}
+
+/*
+ * u3d_taken(sh, in) - whether the declaration in is not in a part of the
+ * source that #if and its like leave out with OpenGL ES.  A condition that
+ * cannot be told is taken to hold, and so is that of its #else.
+ */
+static int u3d_taken(struct u3d_shader *sh, struct u3d_init *in)
+{
+   char *s = sh->source, *end = s + in->at[0], *d;
+   int depth = 0, i, c;
+   struct {
+      signed char on, was;              /* taken? was one so far? */
+      } level[32];
+
+   while (s < end) {
+      if (s[0] == '/' && s[1] == '*') {
+         for (s += 2; s < end && !(s[0] == '*' && s[1] == '/'); s++)
+            ;
+         s += 2;
+         continue;
+         }
+      if (*s != '#' && !(s[0] == '/' && s[1] == '/')) {
+         s++;
+         continue;
+         }
+      if (*s == '#') {
+         for (d = s + 1; *d == ' ' || *d == '\t'; d++)
+            ;
+         if (!strncmp(d, "if", 2)) {
+            if (!strncmp(d, "ifdef", 5))
+               c = u3d_condition(d + 5, 1);
+            else if (!strncmp(d, "ifndef", 6)) {
+               c = u3d_condition(d + 6, 1);
+               if (c >= 0)
+                  c = !c;
+               }
+            else
+               c = u3d_condition(d + 2, 0);
+            if (depth < ElemCount(level))
+               level[depth].on = level[depth].was = c;
+            depth++;
+            }
+         else if (depth > 0 && !strncmp(d, "el", 2)) {
+            c = !strncmp(d, "elif", 4) ? u3d_condition(d + 4, 0) : 1;
+            if (depth <= ElemCount(level)) {
+               i = depth - 1;
+               level[i].on = (level[i].was == 1 || c == 0) ? 0 :
+                             (level[i].was == 0) ? c : -1;
+               if (level[i].was != 1 && c != 0)
+                  level[i].was = c;
+               }
+            }
+         else if (depth > 0 && !strncmp(d, "endif", 5))
+            depth--;
+         }
+      while (s < end && *s != '\n') {
+         if (*s == '\\' && s[1] != '\0')
+            s++;
+         s++;
+         }
+      }
+   for (i = 0; i < depth && i < ElemCount(level); i++)
+      if (level[i].on == 0)
+         return 0;
+   return 1;
+}
+
 static void u3d_freeshader(struct u3d_state *st, struct u3d_shader *sh)
 {
    int i;
@@ -1505,6 +2050,9 @@ static void u3d_freeshader(struct u3d_state *st, struct u3d_shader *sh)
       free(sh->set[i].name);
    free(sh->set);
    free(sh->func);
+   for (i = 0; i < sh->ninit; i++)
+      free(sh->init[i].name);
+   free(sh->init);
    free(sh->source);
    free(sh);
 }
@@ -2831,6 +3379,101 @@ static void u3d_facenormals(struct u3d_vertex *v, int n)
 }
 
 /*
+ * u3d_trim(a, b, f) - the segment from a to b, in clip coordinates, is
+ * cut to what is in front of the near plane and not farther outside the
+ * window than half its size: from f[0] to f[1] of its length.  Returns 0
+ * if nothing is left, 1 if all of it is, and 2 if it was cut.
+ */
+static int u3d_trim(double *a, double *b, double *f)
+{
+   double da, db;
+   int i;
+
+   f[0] = 0.0;
+   f[1] = 1.0;
+   for (i = 0; i < 5; i++) {
+      if (i == 4) {
+         da = a[3] + a[2];
+         db = b[3] + b[2];
+         }
+      else {                            /* left, right, bottom, top */
+         int k = i / 2;
+         double s = (i & 1) ? -1.0 : 1.0;
+         da = 2.0 * a[3] + s * a[k];
+         db = 2.0 * b[3] + s * b[k];
+         }
+      if (da < 0.0 && db < 0.0)
+         return 0;
+      if (da < 0.0 && da / (da - db) > f[0])
+         f[0] = da / (da - db);
+      if (db < 0.0 && da / (da - db) < f[1])
+         f[1] = da / (da - db);
+      }
+   if (f[0] >= f[1])
+      return 0;
+   return (f[0] > 0.0 || f[1] < 1.0) ? 2 : 1;
+}
+
+/*
+ * u3d_trimlines(p, n, count, step) - OpenGL ES lets a driver leave a
+ * line's clipping to its rasterizer, which can lose or misplace a line
+ * that goes far outside the window.  If one of these lines does, put
+ * the lines, each cut by u3d_trim(), after the vertices in st->v as
+ * U3D_LINES, and return their number of vertices; else return -1.
+ */
+static int u3d_trimlines(struct u3d_vertex *p, int n, int count, int step)
+{
+   struct u3d_state *st = u3d_cur;
+   struct u3d_vertex *q;
+   double m[16], c[2][4], f[2];
+   long base = p - st->v;
+   int i, j, k, cut;
+
+   memcpy(m, st->pr[st->prtop], sizeof(m));
+   u3d_mult(m, st->mv[st->mvtop]);
+   for (cut = 0; ; cut = 1) {           /* look, then cut */
+      q = st->v + st->nv;
+      for (i = 0; i < count; i++) {
+         struct u3d_vertex *end[2];
+         int kept;
+         end[0] = p + i * step;
+         end[1] = p + (i * step + 1) % n;
+         for (j = 0; j < 2; j++)
+            for (k = 0; k < 4; k++)
+               c[j][k] = m[k] * end[j]->p[0] + m[4 + k] * end[j]->p[1] +
+                         m[8 + k] * end[j]->p[2] + m[12 + k];
+         kept = u3d_trim(c[0], c[1], f);
+         if (!cut) {
+            if (kept != 1)
+               break;
+            continue;
+            }
+         if (kept == 0)
+            continue;
+         for (j = 0; j < 2; j++, q++) {
+            struct u3d_vertex *a = end[0], *b = end[1];
+            *q = *end[j];
+            if (f[j] == j)
+               continue;
+            for (k = 0; k < 3; k++) {
+               q->p[k] = a->p[k] + f[j] * (b->p[k] - a->p[k]);
+               q->n[k] = a->n[k] + f[j] * (b->n[k] - a->n[k]);
+               }
+            for (k = 0; k < 2; k++)
+               q->t[k] = a->t[k] + f[j] * (b->t[k] - a->t[k]);
+            for (k = 0; k < 4; k++)
+               q->c[k] = a->c[k] + f[j] * (b->c[k] - a->c[k]) + 0.5;
+            }
+         }
+      if (cut)
+         return q - (st->v + st->nv);
+      if (i == count || !u3d_room(count * 2))
+         return -1;
+      p = st->v + base;
+      }
+}
+
+/*
  * u3d_drawlines() - draw the n vertices p, which are in st->v, as lines
  * of kind prim.  Lines wider than a pixel are drawn as rectangles that
  * face the screen: each segment is clipped to the near plane, and its
@@ -2864,6 +3507,14 @@ static void u3d_drawlines(struct u3d_vertex *p, int n, int prim, int textured,
    if (width * u3db_pixels() <= 1.0 || st->shadowpass || count < 1 || det == 0.0 ||
        ws->width < 1 || ws->height < 1 || !u3d_room(count * 6)) {
       u3d_bound(mv, p, n, 0.0);
+      if (u3db_clipslines() && !st->shadowpass && count > 0 && d.use == NULL &&
+          (k = u3d_trimlines(p, n, count, step)) >= 0) {
+         if (k == 0)
+            return;
+         p = st->v + st->nv;
+         n = k;
+         prim = U3D_LINES;
+         }
       if (!u3d_later(&d, p, n, prim))
          u3db_draw(st->backend, p, n, prim, &d);
       return;

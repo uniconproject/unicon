@@ -41,6 +41,18 @@ procedure main()
    n := lit(w, 0, 0, 200, 200)
    result("strip", create 1800 <= n <= 2600)
 
+   # lines that go far outside the window, one end of the second behind
+   # the eye: they cross it from side to side, one pixel in a column
+   EraseArea(w)
+   WAttrib(w, "linewidth=1")
+   DrawLine(w, -900, -1, -4, 900, -1, -4)
+   n := lit(w, 0, 120, 200, 60)
+   result("long", create n = 200)
+   EraseArea(w)
+   DrawLine(w, -900, -1, 86, 900, -1, -94, 900, 900, -94)
+   n := lit(w, 0, 120, 200, 60)
+   result("past the eye", create 199 <= n <= 200)
+
    # a line as wide in the distance as nearby
    EraseArea(w)
    WAttrib(w, "linewidth=7")

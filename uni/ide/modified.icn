@@ -25,6 +25,8 @@ class close_modifieddialog : Dialog(f, position, selection, no_btn,
       else pos_y +:= 0.40 * WAttrib("height")
       position := pos_x||","||pos_y
       self.setup()
+      # closing the window is Cancel
+      self.connect(self, "on_cancel_btn", CLOSE_BUTTON_EVENT)
    end
 
    method on_no_btn(ev)
@@ -101,6 +103,8 @@ class exit_modifieddialog : Dialog(position, selection, cancel_btn, save_btn,
       else pos_y +:= 0.40 * WAttrib("height")
       position := pos_x||","||pos_y
       self.setup()
+      # closing the window is Cancel
+      self.connect(self, "on_cancel_btn", CLOSE_BUTTON_EVENT)
    end
 
    method on_cancel_btn(ev)

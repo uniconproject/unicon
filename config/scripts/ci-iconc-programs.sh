@@ -99,7 +99,7 @@ build ui ide "$bld/uni/unicon" ui.icn ide.icn \
    mainbar.icn modified.icn preferences.icn templates.icn definitions.icn \
    uproject.icn classbrowser.icn imgs.icn utags.icn matchparen.icn \
    qu_replace.icn online.icn about.icn is_binary.icn ptyDispatcher.icn \
-   shelletl.icn funclookup.icn
+   shelletl.icn funclookup.icn bufferio.icn
 build ivib ide/ivib "" linkfiles.icn
 
 if [ -n "$failed" ]; then

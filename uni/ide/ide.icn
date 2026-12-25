@@ -17,7 +17,6 @@ global targs,browser,
    width,
    fontheight,msglines,
    linebreak,
-   opened_files_set,
    tab_label,
    fileCompiled, overwrite,
    lst, ide, file_contents, dialogFor
@@ -34,17 +33,29 @@ class IDE (
    needConsole, ptybuffer, pty, dlst, debugger
    )
 
-   method system(s, lst, apnd, alternate_txt)
-      local rv
+   #
+   # Run the command s and wait for it; in directory dir, if given.
+   #
+   method system(s, lst, apnd, alternate_txt, dir)
+      local rv, cwd
       static realsys
       initial realsys := proc("system", 0)
       if /s then fail
       /lst := []
       if /apnd then while pop(lst)
       put(lst,\alternate_txt | s)
+      if "" ~== \dir then {
+         # only the command is to run there: come back when it has ended
+         cwd := chdir()
+         chdir(dir) | {
+            put(lst, "Cannot change to directory " || dir)
+            fail
+            }
+         }
       WAttrib("pointer=wait")
       rv := realsys(s)
       WAttrib("pointer=arrow")
+      chdir(\cwd)
       if \rv then return rv
    end
 
@@ -74,7 +85,7 @@ class IDE (
    end
 
    method on_new_btn(ev)
-      new_tabitem( , 0, "", "", CurrentTabItem().filedirectory)
+      new_tabitem( , 0, "", [""])
 
       uidlog.tab_item_1.set_label("Messages:")
       uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
@@ -92,81 +103,122 @@ class IDE (
    end
 
    #
-   # Open File Menu Item Method
+   # The tab of the file at path, an absolute path as buffer_path()
+   # returns it; fails if the file is not open.
+   #
+   method find_tab(path)
+      local c
+      every c := !uidlog.FileTabSet.children do
+         if buffer_same_path(\c.path, path) then return c
+   end
+
+   #
+   # The directory that a file dialog starts in: of the current tab's file.
+   #
+   method dialog_directory()
+      return ("" ~== \ (CurrentTabItem().filedirectory)) | chdir()
+   end
+
+   #
+   # The position, as "x,y", that centres a window of w by h pixels on
+   # the IDE.
+   #
+   method centred(w, h)
+      local x, y
+      x := WAttrib(uidlog.win, "posx") + (WAttrib(uidlog.win, "width") - w) / 2
+      y := WAttrib(uidlog.win, "posy") + (WAttrib(uidlog.win, "height") - h) / 2
+      return (if x < 0 then 0 else x) || "," || (if y < 0 then 0 else y)
+   end
+
+   #
+   # Ask a question that OK or Cancel answers; succeeds on OK.
+   #
+   method confirm(question)
+      local d
+      d := UpdatedTextDialog("Unicon IDE", question)
+      d.attrib("pos=" || centred(460, 150))
+      overwrite := &null
+      d.show_modal()
+      return overwrite === "OK"
+   end
+
+   #
+   # Open File Menu Item Method: show the file in a tab, which is
+   # returned. Without a filename, a file dialog asks for one.
    #
    method handle_openfile(ev, filename)
-      local line, L, nchars, fd, dwidth, dheight, dposx, dposy,
-         ufile, tab_label, found,
-         which_tab, c, filedirectory
+      local fd, c, path, text, dir, blank
 
       if /filename then {
 $ifndef _MS_WINDOWS
          fd := HFileDialog()
-
-         # set subdialog's position based on ide's position
-         # assume subdialog is 400x400
-         dwidth := WAttrib(uidlog.win, "width")
-         dheight := WAttrib(uidlog.win, "height")
-         dposx :=  WAttrib(uidlog.win, "posx") + dwidth/2 - 200
-         dposy :=  WAttrib(uidlog.win, "posy") + dheight/2 - 200
-         # L := []; every put(L, QueryPointer(uidlog.win))
-         # mousex := L[1]; mousey := L[2]
-         fd.attrib("pos=" || dposx || "," || dposy)
-
-         fd.set_directory(CurrentTabItem().filedirectory)
+         fd.attrib("pos=" || centred(400, 400))
+         fd.set_directory(dialog_directory())
          fd.show_modal()
          filename := fd.get_result() | fail
-         filedirectory := fd.get_directory()
+         dir := fd.get_directory()
 $else
          filename :=
             WinOpenDialog(uidlog.win, "Open File ...", "", 5,,,
-                          chdir(CurrentTabItem().filedirectory)
-                         ) | fail
-
+                          dialog_directory()) | fail
 $endif
          }
-      if /filename | filename=="" | filename[-1]==("\\"|"/") then
-         return \uidlog.MsgBox.set_contents(["Error opening file \"" ||
-                                             file_name(filename) || "\""])
-#      uidlog.MsgBox.set_contents("Enter File Name")
+      if filename == "" | filename[-1] == ("\\"|"/") then {
+         uidlog.MsgBox.set_contents(["Error opening file \"" ||
+                                     filename || "\""])
+         fail
+         }
+      if filename[-2:0] == ".*" then filename := filename[1:-2]
 
-      if  filename[-2:0]==(".*") then filename := filename[1:-2]
-      tab_label := file_name(filename)
-      found := 1
-      file_contents := []
-      nchars := 0
-      if ufile := open(filename, "ru") then
-      while line := read(ufile) do {
-         if line[-1] == "\^m" then line := line[1:-1]
-         put(file_contents, line)
-         nchars +:= *line + 1
+      path := buffer_path(filename, dir)
+      if c := find_tab(path) then {
+         uidlog.FileTabSet.set_which_one(c)
+         return c
          }
 
-      # We don't have a file open with the same name, so
-      # add a new tab with the file name
-      if not member(opened_files_set, filename) then {
-         if is_binary(filename) then
-            uidlog.MsgBox.set_contents(["Cannot open binary "||filename])
-         else {
-            new_tabitem(,1,file_name(filename),file_contents, filedirectory)
-            \uidlog.MsgBox.set_contents(["opened " || filename || ", " ||
-                                         *file_contents || " lines, " ||
-                                         nchars || " characters"])
-            uidlog.FileTabSet.set_which_one(CurrentTabItem())
-            handle_update()
-            insert(opened_files_set, filename)
+      if not (text := buffer_read(path)) then {
+         # a new file is made in a directory that is there
+         if stat(path) | not stat(path[1:-*file_name(path)]) then {
+            uidlog.MsgBox.set_contents(["Cannot open " || path])
+            fail
             }
+         confirm(file_name(path) || " does not exist. Create it?") | fail
+         text := buffer_text([""], linebreak, 1)
          }
-      else {
-         c := uidlog.FileTabSet.get_tabitem(file_name(filename))
-         uidlog.FileTabSet.set_which_one(\c)
+      else if buffer_is_binary(text.lines) then {
+         uidlog.MsgBox.set_contents(["Cannot open binary " || path])
+         fail
          }
-      CurrentTabItem().filename := file_name(filename)
-      CurrentTabItem().filedirectory := filename[1:-*CurrentTabItem().filename]
-      uidlog.FileBrowser.addreplace(CurrentEditBox().contents,
-                                    uidlog.FileTabSet.which_one.filename, 0)
+
+      # the file takes the place of a lone new buffer
+      if *uidlog.FileTabSet.children = 1 & is_blank(CurrentTabItem()) then
+         blank := CurrentTabItem()
+      c := new_tabitem(, 1, path, text.lines)
+      uidlog.FileTabSet.remove(\blank)
+      c.eol := text.eol
+      c.final_newline := text.final_newline
+      uidlog.MsgBox.set_contents(["opened " || path || ", " ||
+                                  *text.lines || " lines"])
+      handle_update()
+      update_browser(c)
       uidlog.FileTabSet.resize()
       uidlog.menubar.set_font()
+      return c
+   end
+
+   #
+   # Show the contents of tab c in the class browser.
+   #
+   method update_browser(c)
+      uidlog.FileBrowser.addreplace(c.children[1].get_contents(),
+                                    c.buffer_name(), 0, browser_key(c))
+   end
+
+   #
+   # What names tab c in the class browser.
+   #
+   method browser_key(c)
+      return \c.path | c.buffer_name()
    end
 
    method on_close_btn(ev)
@@ -174,88 +226,80 @@ $endif
    end
 
    #
-   # Close File Menu Item Method
+   # Succeeds if tab c is a new buffer that nothing was done with.
+   #
+   method is_blank(c)
+      local l
+      l := c.children[1].get_contents()
+      return /c.path & not c.is_modified() & *l = 1 & *l[1] = 0
+   end
+
+   #
+   # Close File Menu Item Method. Returns "Cancel" if the tab stays open.
    #
    method handle_closefile(ev, c)
-      local modified, decision, fname, r
+      local decision
       /c := CurrentTabItem()
-      /c.filedirectory := chdir()
-      /c.filename := c.label
-      if c.filename[-1] == "*" then c.filename[-1] := ""
-      fname := c.filedirectory || c.filename
-#      if CurrentTabItem().label[-1] := "*" then
-#         CurrentTabItem().label := CurrentTabItem().label[1:-1]
       uidlog.FileTabSet.set_which_one(c)
       handle_update()
 
-      if c.label[-1] == "*" then {
-         decision := asksave(c.filename)
-         modified := 1
+      if c.is_modified() then {
+         decision := asksave(c.buffer_name())
+         if decision === "Save" then {
+            on_save_btn(, c)
+            # not saved after all: keep the text
+            if c.is_modified() then return "Cancel"
+            }
+         else if decision ~=== "No" then return "Cancel"
          }
 
-      if \decision == "Cancel" then return "Cancel"
-      if \decision == "Save" then on_save_btn(, c)
-
-      if *uidlog.FileTabSet.children = 1 then exit(0)
-
-      if /modified then { # close a non-modified buffer (no * suffix)
-         uidlog.FileTabSet.remove(c)
-         uidlog.MsgBox.set_contents(["closed " || c.filename])
-         delete(opened_files_set, fname)
+      if *uidlog.FileTabSet.children = 1 then {
+         # the last tab makes way for an empty buffer
+         if is_blank(c) then return
+         new_tabitem( , 0, "", [""])
          }
-      else { # close a modified buffer (* suffix)
-         uidlog.FileTabSet.remove(c)
-         uidlog.MsgBox.set_contents(["closed " || c.filename])
-         delete(opened_files_set, fname)
-         }
-      uidlog.FileBrowser.nodereplace(ide.CurrentTabItem().filename)
+
+      uidlog.FileBrowser.nodereplace(browser_key(c))
+      uidlog.FileTabSet.remove(c)
+      uidlog.MsgBox.set_contents(["closed " || c.buffer_name()])
       uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.children[-1])
       handle_update()
       uidlog.FileTabSet.resize()
    end
 
+   #
+   # Save tab c, or the current tab, in its file. A buffer without a file
+   # asks for one. Fails if the buffer is not saved.
+   #
    method on_save_btn(ev, c)
-      if /c then c := CurrentTabItem()
-      # if not .icn (i.e. unmodified .icn source), save if asked
-      # .icn's get turned into .icn*'s but other extensions do not.
-      if not (c.label[-4:0] == ".icn") then {
-         if c.label == (("Untitled"||(""|"*"))|("scratch"||(""|"*"))) then
-            on_saveas_btn()
-         else {
-            if c.label[-5:0] == ".icn*" then {
-               c.label := c.label[1:-1]
-               if not (save_file(c)) then c.label ||:= "*"
-               }
-            else
-                save_file(c)
-            }
+      /c := CurrentTabItem()
+      if /c.path then {
+         # Save As works on the current tab
+         if c ~=== CurrentTabItem() then
+            uidlog.FileTabSet.set_which_one(c)
+         return on_saveas_btn()
          }
+      # a file that is on disk as the buffer has it is not written again
+      if c.is_modified() | not stat(c.path) then return save_file(c)
+      return
    end
 
+   #
+   # Save the current tab in a file that a dialog asks for. Fails if the
+   # buffer is not saved.
+   #
    method on_saveas_btn(ev)
-      local fd, filename, foo, index := i, warntxt, fexist := &null, L,
-            i, oldwindow, win, fileslist, fext, isUnicon := 1, filedirectory,
-            was_non_icn, c
+      local fd, filename, foo, fext, dir, c, path, old_key
 
-      if (\(ide.CurrentTabItem().filename))[-4:0] == ".icn" then
-         was_non_icn := &null
-      else was_non_icn := 1
-
-      # this obviously is supposed to be used for something, and isn't yet.
-      is_unicon(isUnicon)
-
-      fileslist := []
-      every put(fileslist,!open("."))
-
-      chdir(CurrentTabItem().filedirectory)
-
+      c := CurrentTabItem()
       if /win_dialogs then {
          fd := HFileDialog()
          fd.set_attribs("label=Save File As:")
+         fd.attrib("pos=" || centred(400, 400))
+         fd.set_directory(dialog_directory())
          fd.show_modal()
-         #fd.set_extra_attribs(["label=Save file As:"])
          filename := fd.get_result() | fail
-         filedirectory := fd.get_directory()
+         dir := fd.get_directory()
          # Append .icn under certain circumstances.  Probably need to fix
          # circumstances.
          fext := fd.file_extension
@@ -269,107 +313,91 @@ $endif
       else {
          filename := WinSaveDialog(
                      &window, "Save File As:", "", 50,,,
-                     chdir(CurrentTabItem().filedirectory)
+                     dialog_directory()
                      ) | fail
          if filename[-2:0] == ".*" then filename[-2:0] := ".icn"
          }
 
-      if /filename | file_name(filename) ==".icn" | filename[-1]==("\\"|"/")
+      if file_name(filename) == ("" | ".icn") | filename[-1]==("\\"|"/")
       then {
-         \uidlog.MsgBox.set_contents(["Error saving file " ||
-                                      file_name(filename)])
+         uidlog.MsgBox.set_contents(["Error saving file " ||
+                                     file_name(filename)])
          fail
          }
-      every i := 1 to *fileslist do
-         if file_name(filename) === fileslist[i] then {
-               oldwindow := &window
-               &window := win
-               warntxt := UpdatedTextDialog (
-                         "Overwrite file? ",
-                         "A file named "|| file_name(filename) || " already" ||
-                         " exists. Are you sure you want to overwrite it?")
-               warntxt.show_modal()
-               &window := oldwindow
+      path := buffer_path(filename, dir)
+
+      if not buffer_same_path(path, \c.path) then {
+         if find_tab(path) then {
+            uidlog.MsgBox.set_contents([path || " is open in another tab."])
+            fail
             }
-
-      if (overwrite === "OK") | /fexist then {
-         if \project then {
-            # Resolve absolute versus relative paths and not add absolute
-            # if relative is already in the project.
-            # Brute force version in place.
-            if (not find(map(filename), map(("" | (chdir() || PATHSEP)) ||
-                                            (!menu_1.menus).get_label()))) &
-               find(".icn"|".u",filename) then {
-                  foo := TextMenuItem()
-                  foo.set_label(filename)
-                  menu_1.add(foo)
-                  self.resize() # recalc with new components in place
-                  }
-            }
-
-         uidlog.FileBrowser.nodereplace(CurrentTabItem().filename)
-         CurrentTabItem().set_label(file_name(filename))
-         L := CurrentEditBox().get_contents() | []
-         uidlog.FileBrowser.addreplace(L, file_name(filename), 0)
-         CurrentTabItem().filename := file_name(filename)
-         CurrentTabItem().filedirectory := filename[1:-*file_name(filename)]
-         save_file(CurrentTabItem())
-
-         # If we changed from non-.icn to .icn extension, do a close/reopen
-         # to enable syntax coloring. Open first, so whole IDE doesn't exit
-         # if this is the only buffer.
-         if \was_non_icn & (filename[-4:0] == ".icn") then {
-            c := CurrentTabItem()
-            handle_openfile( , filename)
-            handle_closefile( , c)
-            }
-
-         # The old IDE updated the file list on the File Menu when a
-         # project file save occurred.  The new IDE should reload/reopen
-         # the project and update the navigation tree.
-         if CurrentTabItem().filename === project then updateproject()
-
-         handle_update()
+         if stat(path) then
+            confirm("A file named " || file_name(path) || " already" ||
+                    " exists. Are you sure you want to overwrite it?") | fail
          }
+
+      if \project then {
+         # Resolve absolute versus relative paths and not add absolute
+         # if relative is already in the project.
+         # Brute force version in place.
+         if (not find(map(filename), map(("" | (chdir() || PATHSEP)) ||
+                                         (!menu_1.menus).get_label()))) &
+            find(".icn"|".u",filename) then {
+               foo := TextMenuItem()
+               foo.set_label(filename)
+               menu_1.add(foo)
+               self.resize() # recalc with new components in place
+               }
+         }
+
+      # write first: if that fails the buffer keeps the file it had
+      write_file(c, path) | fail
+      old_key := browser_key(c)
+      if (if unicon_name(path) then 1 else 0) ~=
+         (if unicon_name(c.path) then 1 else 0) then {
+         # Unicon source has an editor of its own: open the file in a
+         # new tab, with the editor for its name, in place of this one.
+         c.set_modified()
+         handle_openfile( , path)
+         handle_closefile( , c)
+         return
+         }
+      uidlog.FileBrowser.nodereplace(old_key)
+      c.set_path(path)
+      return saved(c)
    end
 
    #
-   # method is_unicon(): report whether current buffer is Unicon source code.
-   # Will be called from on_saveas_btn() above
-   #
-   method is_unicon(isUnicon)
-      # scan past #-style comments (not implemented yet), then require
-      # a Unicon class, procedure or link statement.
-      # At present this is too simplistic.
-
-      return findstring("class" | "procedure" | "link")
-   end
-
-   #
-   # Save File Menu Item Method
+   # Write tab c to its file. Fails, and the buffer stays modified, if
+   # the file cannot be written.
    #
    method save_file(c)
-      local ufile, l
-      chdir(c.filedirectory)
-      l := CurrentEditBox().get_contents() | []
-      ufile := open(c.filename, "cu") | {
-         \uidlog.MsgBox.set_contents([c.filename ||
-                                      ": failure to open for writing."])
-         fail
-         }
+      write_file(c, c.path) | fail
+      return saved(c)
+   end
 
-      # write the lines to the file, with at most one carriage return
-      every write(ufile,trim(!l,'\^m'),
-                  if \linebreak=="CRLF" then "\^m" else "")
-      close(ufile)
+   #
+   # Write the text of tab c to the file at path; fails, with a message,
+   # if the file cannot be written.
+   #
+   method write_file(c, path)
+      if buffer_write(path, c.children[1].get_contents(), c.eol,
+                      c.final_newline) then return
+      uidlog.MsgBox.set_contents([path || ": failure to open for writing."])
+      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
+   end
 
-      \uidlog.MsgBox.set_contents([c.label || " saved."])
+   #
+   # Tab c is in its file as it is in the buffer.
+   #
+   method saved(c)
+      c.set_modified()
+      uidlog.MsgBox.set_contents([c.buffer_name() || " saved."])
 
       # if we just saved a project source file then we want to
       # update (i.e. re-populate the navigation tree) from it.
-      if map(c.label[-4:0]) == ".icp" then updateproject()
-      uidlog.FileBrowser.addreplace(CurrentEditBox().get_contents(),
-                                    uidlog.FileTabSet.which_one.filename, 0)
+      if map(c.filename[-4:0]) == ".icp" then updateproject()
+      update_browser(c)
       handle_update()
       modified := &null
       return
@@ -496,6 +524,7 @@ $endif
 
       l := l[1: oldy] ||| template ||| l[oldy:0]
       CurrentEditBox().set_contents(l)
+      CurrentTabItem().set_modified(1)
       CurrentEditBox().changed:=1
       CurrentEditBox().handle_event()
       goto_line(oldy,1)
@@ -516,16 +545,15 @@ $endif
          }
       /targs := ""
       /arglist := ""
-      fdir := chdir(CurrentTabItem().filedirectory)
       uidlog.MsgBox.set_contents([""])
       lst := []
 
-      if CurrentTabItem().label ==="Untitled" then {
+      if /CurrentTabItem().path then {
          \uidlog.MsgBox.set_contents(["Open a file to compile "])
          return
          }
 
-      \(CurrentTabItem().filename) | fail
+      fdir := CurrentTabItem().filedirectory
       fname:= "\"" || CurrentTabItem().filename || "\""
 
       if /is_MSWindows then
@@ -534,7 +562,7 @@ $endif
          cmd := compile_cmd || wiconlog ||" "||targs||  " "||comp1file(fname)
 
       if find(".icn",fname) then
-         system( cmd, lst,1 ,comp1file(fname))
+         system( cmd, lst,1 ,comp1file(fname), fdir)
       fileCompiled := "TRUE"
       showanyerror(wiconlog, lst)
    end
@@ -544,7 +572,7 @@ $endif
    method comp1file(s)
       local extended
       if s[1]==s[-1]=="\"" then s := s[2:-1] # de-quote if needed
-      if find(".icn", CurrentTabItem().label) then {
+      if find(".icn", CurrentTabItem().buffer_name()) then {
          s[find(".icn", map(s)) : 0] := "" # truncate extension
          extended := s || ".icn"
          }
@@ -570,34 +598,21 @@ $endif
    # Either way, should be same behavior: save, compile, and execute.
    #
    method run(fileset, exename)
-      local L, cmd, s, fdir, fname, cmd2, console, fun, unam, scpt
+      local L, cmd, s, fdir, fname, cmd2, console, fun, unam, scpt, noterm
 
-      if /fileset := set() then {
-          if fun := open(".") then {
-              every insert(fileset, !fun)
-              close(fun)
-              fun := &null
-          }
-      }
       #
       # Before you run it, make the executable.
       # This will save it if it is modified.
-      on_makeexe_btn()
+      on_makeexe_btn() | fail
 
-      if \(CurrentTabItem().filedirectory) &
-         CurrentTabItem().filedirectory ~== "" then
-          fdir := chdir(CurrentTabItem().filedirectory)
-      else fdir := chdir(".")
-
+      # the program runs in the directory of its source file
+      \ (CurrentTabItem().path) | fail
+      fdir := CurrentTabItem().filedirectory
       fname := CurrentTabItem().filename
-      \fname | fail
 
       L := copy(\uidlog.MsgBox.contents)
 
-      if /icodename then {
-         if not member(fileset, exename || EXT) then fail
-         else icodename := exename
-      }
+      \icodename | fail
 
       if /is_MSWindows then {
       if not(any(&letters,icodename) & (icodename[2]==":"))&
@@ -633,38 +648,49 @@ $endif
          }
       else if pathfind("konsole", getenv("PATH")) then {
          console := "konsole --vt_sz 70x18 "
-         cmd2 := console || \cmd || " &> " || wiconlog
+         cmd2 := console || \cmd || " > " || wiconlog || " 2>&1"
          }
       else if pathfind("mate-terminal", getenv("PATH")) then {
          console := "mate-terminal -e "
-         cmd2 := console || \cmd || " &> " || wiconlog
+         cmd2 := console || \cmd || " > " || wiconlog || " 2>&1"
          }
       else if pathfind("gnome-terminal", getenv("PATH")) then {
          console := "gnome-terminal -- "
-         cmd2 := console || \cmd || " &> " || wiconlog
+         cmd2 := console || \cmd || " > " || wiconlog || " 2>&1"
          }
       else if pathfind("lxterminal", getenv("PATH")) then {
          console := "lxterminal -e "
-         cmd2 := console || \cmd || " &> " || wiconlog
+         cmd2 := console || \cmd || " > " || wiconlog || " 2>&1"
          }
       else if pathfind("xfce4-terminal", getenv("PATH")) then {
          console := "xfce4-terminal --hold -e "
-         cmd2 := console || \cmd || " &> " || wiconlog
+         cmd2 := console || \cmd || " > " || wiconlog || " 2>&1"
          }
-      else #just run without "console || ..."
-            cmd2 := \cmd || " &> " || wiconlog
+      else {
+         # no terminal: the output is shown in the message pane, and
+         # there is no input to read
+         noterm := 1
+         cmd2 := \cmd || " > " || wiconlog || " 2>&1 < /dev/null"
+         }
       }
       else {
       if icodename[1] ~== PATHSEP then icodename := icodename
       cmd := quotes(icodename||".exe")
       if fdir[-1] ~== "\\" then
          fdir := fdir || "\\"
-      if find(".icn", CurrentTabItem().label) then
+      if find(".icn", fname) then
          cmd2 := wintool("wiconx") || " -l" || wiconlog || " " || quotes(fdir || cmd)
       }
 
-      uidlog.MsgBox.set_contents(["Launching the program in its own window.",
+      if /noterm then
+         uidlog.MsgBox.set_contents([
+                "Launching the program in its own window.",
                 "Finish the run and close that window to return to the IDE."
+                ])
+      else
+         uidlog.MsgBox.set_contents([
+                "No terminal program was found (xterm, konsole, ...).",
+                "The program runs without input; its output is shown here."
                 ])
       uidlog.MsgBox.refresh()
       uidlog.MsgBox.display()
@@ -672,7 +698,10 @@ $endif
       # in order to switch to pty, we're going to have to open() something here
       # instead of calling system()
 
-      if system(cmd2, L,,"Running " || fdir || ((\cmd|"??")\1) ) then {
+      if system(cmd2, L,,"Running " || fdir || ((\cmd|"??")\1) ||
+                (if \noterm then "  (no terminal program found: the _
+                    program has no input, its output follows)" else "")
+                , fdir) then {
          # hope WICONLOG does trick?
          showanyerror(wiconlog, L, 1)
       }
@@ -690,95 +719,142 @@ $endif
    end
 
 ################### pty/debug ###################
-   method debuggIt()
-      local p, pth, cwd, args1, args2, udbprefix
 
-      cwd := chdir()
-      chdir(filedirectory)
-      tab_label := CurrentTabItem().label
-      if not find(".", tab_label) then {
-         on_saveas_btn()
-         tab_label := CurrentTabItem().label
-         if /tab_label then {
-            uidlog.MsgBox.set_contents(uidlog.MsgBox.get_contents() ||| ["File not found"])
-            return
-            }
-         }
-      if find("scratch",tab_label) then fail
-      if find(".icn",tab_label) then {
-$ifdef _UNIX
-      args1 := "udb"
-      udbprefix := ""
-$else
-      args1 := "udb.exe"
-      udbprefix := wintool("wiconx") || " "
-$endif
-      args2 := tab_label[1:(*tab_label-3)]
-      system("unicon "||tab_label)
-      }
-
-      if \is_MSWindows then
-        (\args2) ||:= ".exe"
-
-# finds the path to udb
-$ifdef _UNIX
-     if pth := pathfind(args1) then
-$else
-     if pth := pathfind(args1, getenv("Path"|"PATH"), ";") then
-$endif
-   {
-      # finds the path to the debug target; doesn't work if target hasn't run yet
-
-      if \args2 then {
-         if /filedirectory then
-            filedirectory := chdir()
-
-         pth := udbprefix || pth || " -line"
-
-         pth ||:= " "||filedirectory|| PATHSEP || args2
-
-         (pty := open(pth, "prw")) | stop("open failed")   # opens udb
-         debugger := 1
-         gui::dispatcher.add_pty(pty) #
-
-         uidlog.PtyBox.accepts_focus_flag := debugger
-         uidlog.DevTabSet.set_which_one(uidlog.tab_item_4)
-         CurrentDevBox().constrain_line()
-         }
-      }
-     else {
-        uidlog.MsgBox.set_contents( uidlog.MsgBox.get_contents() |||
-                                   ["UDB not found"])
-        }
-      handle_update()
-      chdir(cwd)
+   #
+   # Add a line to the Messages tab and bring it into view.
+   #
+   method add_message(s)
+      local L
+      L := uidlog.MsgBox.get_contents() ||| [s]
+      uidlog.MsgBox.set_contents(L)
+      uidlog.MsgBox.goto_line(*L, 1)
    end
 
    #
+   # The Debug tab of the message pane.
    #
-   # clipped from cve, for debug integration
+   method show_debug_tab()
+      uidlog.DevTabSet.set_which_one(uidlog.tab_item_4)
+      uidlog.set_focus(uidlog.PtyBox)
+   end
 
+   #
+   # Build the program of the current tab and run it under udb, whose
+   # terminal is the Debug tab.
+   #
+   method debuggIt()
+      local c, udb, target, cmd, cwd
+
+      if \debugger = 1 then {
+         show_debug_tab()
+         return
+         }
+      c := CurrentTabItem()
+      if /c.path then {
+         on_save_btn() | fail
+         c := CurrentTabItem()
+         }
+      if not find(".icn", c.buffer_name()) then {
+         uidlog.MsgBox.set_contents(["UI only debugs .icn files"])
+         fail
+         }
+
+      # build; the compiler's messages go to the message pane
+      on_makeexe_btn() | fail
+
+$ifdef _UNIX
+      udb := pathfind("udb") | bintool("udb")
+$else
+      udb := pathfind("udb.exe", getenv("Path"|"PATH"), ";") | bintool("udb.exe")
+$endif
+      if /udb then {
+         add_message("udb not found: the debugger cannot be started.")
+         fail
+         }
+
+      # the program is beside its source file
+      c := CurrentTabItem()
+      target := icodename
+      if not buffer_is_absolute(target) then
+         target := c.filedirectory || target
+$ifdef _UNIX
+      cmd := quotes(udb) || " --line " || quotes(target)
+$else
+      cmd := wintool("wiconx") || " " || quotes(udb) || " --line " ||
+         quotes(target || ".exe")
+$endif
+
+      # the debugger starts, and with it the program, in the directory of
+      # the source file
+      cwd := chdir()
+      chdir(c.filedirectory)
+      pty := open(cmd, "prw")
+      chdir(cwd)
+      if /pty then {
+         add_message("Cannot start the debugger: " || cmd)
+         fail
+         }
+      debugger := 1
+      ptybuffer := ""
+      while pop(dlst)
+      gui::dispatcher.add_pty(pty)
+
+      uidlog.PtyBox.accepts_focus_flag := 1
+      uidlog.PtyBox.set_contents(dlst)
+      handle_update()
+      show_debug_tab()
+   end
+
+   #
+   # The debugger has gone, or the IDE gives it up: close its terminal
+   # and return to the Messages tab.
+   #
+   method end_debug()
+      if \pty then {
+         gui::dispatcher.remove_pty(pty)
+         close(pty)
+         pty := &null
+         }
+      if \debugger = 1 then {
+         put(dlst, \ptybuffer ~== "")
+         put(dlst, "The debugger has ended.")
+         uidlog.MsgBox.set_contents(dlst)
+         uidlog.MsgBox.goto_line(*dlst, 1)
+         }
+      debugger := 0
+      ptybuffer := ""
+      uidlog.PtyBox.accepts_focus_flag := &null
+      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
+      uidlog.set_focus(CurrentEditBox())
+   end
+
+   #
+   # Called when select() reports the debugger's terminal.
+   #
    method do_pty_event()
+      local s, i
+
+      # reported, and nothing to read: the debugger has ended
+      s := ready(pty) | return end_debug()
 
       /ptybuffer := ""
-      while ptybuffer ||:= ready(pty,1) do {
+      ptybuffer ||:= s
+      while i := find("\n", ptybuffer) do {
+         put(dlst, trim(ptybuffer[1:i], '\r'))
+         ptybuffer := ptybuffer[i+1:0]
+         }
 
-         if ptybuffer[-1] == "\n" then {
-            put(dlst, ptybuffer[1:(*ptybuffer-1)])
-            ptybuffer := ""
-            }
-
-         if ptybuffer[-6:0] == "(udb) " then {
-            uidlog.PtyBox.showanyresult(wiconlog, dlst)   # shelletl method
-            if find("quit", shellcmd) | (\shellcmd == "q") then {
-               debugger := 0
-               uidlog.PtyBox.accepts_focus_flag := &null
-               uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
-               handle_update()
-               break
-               }
-            ptybuffer := ""
-            }
+      if ptybuffer[-6:0] == "(udb) " then {
+         uidlog.PtyBox.showanyresult(wiconlog, dlst)   # shelletl method
+         ptybuffer := ""
+         }
+      else if *ptybuffer > 0 & ptybuffer[-1] == " " then {
+         # a question without a newline: show it, with a line to answer on
+         put(dlst, ptybuffer)
+         put(dlst, "")
+         ptybuffer := ""
+         uidlog.PtyBox.set_contents(dlst)
+         uidlog.PtyBox.goto_line(*dlst, 1)
          }
       showanyerror(wiconlog, dlst)
 
@@ -789,10 +865,11 @@ $endif
    #  Open Project Menu Item Method
    #
    method handle_openproject(ev, projectname, fname)
-      local line, nchars, fd, file, found, which_tab, fin, tab_id, c
+      local fd, c, path, text
       if /projectname then {
          if /win_dialogs then {
             fd := HFileDialog()
+            fd.set_directory(dialog_directory())
             fd.show_modal()
             projectname := fd.get_result() | fail
             filedirectory := fd.get_directory()
@@ -809,41 +886,33 @@ $endif
          updateproject()
          }
       if projectname[-2:0] == ".*" then projectname := projectname[1:-2]
-      file := open(projectname, "ru") | {
+      path := buffer_path(projectname)
+      if c := find_tab(path) then {
+         uidlog.FileTabSet.set_which_one(c)
+         return
+         }
+      text := buffer_read(path) | {
          \uidlog.MsgBox.set_contents(["Could not open project: " ||
                                       \projectname])
          return
          }
       tab_label := fname
-      found := 1
-      file_contents := []
-      nchars := 0
-      while line := read(file) do {
-         if line[-1] == "\^m" then line := line[1:-1]
-         put(file_contents, line)
-         nchars +:= *line + 1
-         }
+      file_contents := text.lines
 
-      # We don't have a files open with the same name, so
-      # add a new tab with the file name
-      #  if opened_files_num === 0 then {
       new_project_tabitem(,1,file_name(projectname),file_contents)
+      c := CurrentTabItem()
+      c.set_path(path)
+      c.eol := text.eol
+      c.final_newline := text.final_newline
       \uidlog.MsgBox.set_contents(["opened " || projectname || ", " ||
-                        *file_contents ||" lines, " || nchars || " characters"])
-      CurrentTabItem().set_label(tab_label)
-      uidlog.FileTabSet.set_which_one(CurrentTabItem())
+                        *file_contents ||" lines"])
+      uidlog.FileTabSet.set_which_one(c)
       handle_update()
-      #     }
-      #  else {
-      #     c:= uidlog.FileTabSet.get_tabitem(file_name(projectname))
-      #     uidlog.FileTabSet.set_which_one(\c)
-      #     }
 
       uidlog.FileTabSet.resize()
       opened_file := projectname
 
-      uidlog.FileBrowser.addreplace(CurrentEditBox().contents,
-                                    uidlog.FileTabSet.which_one.filename, 0)
+      update_browser(c)
 
       needConsole := "TRUE"
       projectOpened := "TRUE"
@@ -855,9 +924,9 @@ $endif
    method ProjectSave(ev)
       local fd, filename, foo, numfiles := 0
 
-      chdir(CurrentTabItem().filedirectory)
       if /win_dialogs then {
          fd := HFileDialog()
+         fd.set_directory(dialog_directory())
          fd.show_modal()
          fd.set_attribs("label=Save Project As:")
          #fd.set_extra_attribs(["label=Save file As:"])
@@ -867,7 +936,7 @@ $endif
          filename := WinSaveDialog(&window, "Save Project As:", "", 50,
                                    "Unicon Project (.prj)|*.prj|_
                                     Unicon Source File (.icn)|*.icn|_
-                                    All Files(*.*)|*.*|",0,chdir()) | fail
+                                    All Files(*.*)|*.*|",0,dialog_directory()) | fail
          if filename[-2:0] == ".*" then filename[-2:0] := ""
          }
 
@@ -916,15 +985,16 @@ $endif
    method on_makeexe_btn(ev)
       uidlog.MsgBox.set_contents([""])
       on_save_btn()
-      complink()
+      return complink()
    end
 
    #
    # perform compilation and linking (for current program/project)
    #
+   # Fails if the compiler reports errors.
    method complink()
       local x, arglist := "", lst := [], logf, i, s, fname, file_name,
-            cmd, cmdargs, fdir
+            cmd, cmdargs, fdir, rv
       static compile_cmd
       initial {
          if &features=="MS Windows NT" then
@@ -935,16 +1005,9 @@ $endif
 
       /targs := ""
       lst := []
-      if find(".",CurrentTabItem().label) then {
-         if \modified == 1 then {
-            save_file(CurrentTabItem())
-            }
-         }
-      else {
-         on_saveas_btn()
-         }
-
-      fdir := chdir(CurrentTabItem().filedirectory)
+      # the buffer as it is now, in a file
+      on_save_btn() | fail
+      fdir := CurrentTabItem().filedirectory
       if /project then {
          if not (arglist := comp1file(\CurrentTabItem().filename)) then {
             s := \CurrentTabItem().filename
@@ -982,7 +1045,8 @@ $endif
             else
                cmdargs := " " || wiconlog || " " || targs ||  " " || arglist
 
-            system(  compile_cmd || "-c" || cmdargs , lst,1, "Compiling...")
+            system(  compile_cmd || "-c" || cmdargs , lst,1, "Compiling...",
+                     fdir)
             showanyerror(wiconlog, lst)
             }
 
@@ -1001,7 +1065,7 @@ $endif
             }
          }
 
-     if find(".icn",CurrentTabItem().label) then {
+     if find(".icn",CurrentTabItem().buffer_name()) then {
        if /is_MSWindows then {
          cmdargs := " " || targs || " " || arglist || " > " ||wiconlog||" 2>&1"
          cmd := compile_cmd || "-o " ||  quotes(icodename) || cmdargs
@@ -1010,7 +1074,7 @@ $endif
          cmdargs := " " || wiconlog || " " || targs ||  " " || arglist
          cmd := compile_cmd || cmdargs
          }
-       system( cmd, lst,1,"Compiling...")
+       rv := system( cmd, lst,1,"Compiling...", fdir)
        showanyerror(wiconlog, lst)
        }
       else {
@@ -1018,6 +1082,7 @@ $endif
       }
 
       fileCompiled := "TRUE"
+      if rv === 0 then return
    end
 
    #
@@ -1035,17 +1100,17 @@ $endif
    # error messages are typically read in from a logfile.
    #
    method showanyerror(fn, lst)
-      local log1, i, s, ln, nerrors := 0
+      local log1, i, s, ln, nerrors := 0, path
       #delay(800)
       if log1 := open(fn, "r") then {
          while put(\lst, read(log1))
          close(log1)
          remove(fn)
          every s := !lst do {
-            if find(CurrentTabItem().label||":", s) then
+            if find(CurrentTabItem().buffer_name()||":", s) then
                nerrors +:= 1
             }
-         if find(".icn",CurrentTabItem().label) & nerrors > 0 then
+         if find(".icn",CurrentTabItem().buffer_name()) & nerrors > 0 then
             nerrors -:= 1
          \uidlog.MsgBox.set_contents(lst)
          if ( \ (uidlog.MsgBox.vsb)).set_value(*lst - uidlog.MsgBox.vsb.page_size) then
@@ -1055,8 +1120,11 @@ $endif
                (fn := ((tab(any(&letters))||=":")|"") ||
                         tab(many(&letters++&digits++' .\\/-'))) & =":" &
                ln := integer(tab(many(&digits))) & = ":" then {
-                  if CurrentTabItem().label ~=== fn then
-                     handle_openfile( , fn)
+                  # a file is named as the compiler saw it: from the
+                  # directory of the file that was compiled
+                  path := buffer_path(fn, CurrentTabItem().filedirectory)
+                  if not buffer_same_path(path, \CurrentTabItem().path) then
+                     (stat(path) & handle_openfile( , path)) | next
                goto_line(ln,1)
                CurrentEditBox().highlight_line(ln)
                return
@@ -1209,28 +1277,34 @@ $endif
    end
 
    #
+   # Succeeds if a buffer with the file at path holds Unicon source: the
+   # file is named .icn, or the buffer is new and has no file (null).
+   #
+   method unicon_name(path)
+      return /path | map(path)[-4:0] == ".icn"
+   end
+
+   #
    # New TabItem Method: Insert a New TabItem, for a file, into the TabSet.
+   # The new tab is returned.
    #
    method new_tabitem(ev,x,filename,file_contents)
-      local tab_item_new, EditBox
+      local tab_item_new, EditBox, dir
+      dir := CurrentTabItem().filedirectory
       tab_item_new := BufferTabItem()
-      if x == 1 then {
-         if filename === "" then {
-            uidlog.MsgBox.set_contents(["No File Name Specified..."])
-            }
-         else {
-            tab_item_new.set_label(filename)
-            tab_item_new.filedirectory := CurrentTabItem().filedirectory
-            }
-         }
+      if x == 1 then
+         # a file, by its absolute path
+         tab_item_new.set_path(filename)
       else {
          filename := "Untitled"
          tab_item_new.set_label(filename)
          tab_item_new.filename := filename
-         tab_item_new.filedirectory := CurrentTabItem().filedirectory
+         tab_item_new.filedirectory := dir
+         if \linebreak == "CRLF" then tab_item_new.eol := "CRLF"
          }
 
-      if map(\filename)[-4:0] == ".icn" then
+      # a new buffer is for Unicon source, as a file named .icn is
+      if unicon_name(tab_item_new.path) then
          EditBox := BuffEditableTextList()
       else
          EditBox := EditableTextList()
@@ -1239,6 +1313,7 @@ $endif
       EditBox.set_attribs("bg="||uidlog.ui_Preferences.val_background_color,
                           "font="||fontname)
       EditBox.set_contents(file_contents)
+      EditBox.connect(tab_item_new, "on_content_changed", CONTENT_CHANGED_EVENT)
 
       tab_item_new.add(EditBox)
       uidlog.FileTabSet.add(tab_item_new)
@@ -1250,6 +1325,7 @@ $endif
       fileCompiled := "FALSE"
       modified := &null
       filefound := &null
+      return tab_item_new
    end
 
    #
@@ -1279,6 +1355,8 @@ $endif
       uidlog.EditBox.set_size("100%-4", "100%-4")
       uidlog.EditBox.set_attribs("bg="||uidlog.ui_Preferences.val_background_color,"font=sans,14")
       uidlog.EditBox.set_contents(file_contents)
+      uidlog.EditBox.connect(tab_item_new, "on_content_changed",
+                             CONTENT_CHANGED_EVENT)
 
       tab_item_new.add(uidlog.EditBox)
       uidlog.FileTabSet.add(tab_item_new)
@@ -1296,16 +1374,15 @@ $endif
    # IVIB
    #
    method on_ivib(ev)
-      local L := []
-      if CurrentTabItem().label==="Untitled" then {
-         system("ivib " || \tab_label, L) | uidlog.MsgBox.set_contents(L)
-         handle_closefile()
-         handle_openfile( , tab_label)
+      local L := [], c
+      c := CurrentTabItem()
+      # ivib works on a file
+      if /c.path then {
+         on_save_btn() | fail
+         c := CurrentTabItem()
          }
-      else {
-         if not system("ivib " || CurrentTabItem().label, L) then
-            uidlog.MsgBox.set_contents(["System Failed"])
-         }
+      if not system("ivib " || quotes(c.path), L, , , c.filedirectory) then
+         uidlog.MsgBox.set_contents(["System Failed"])
    end
 
    #
@@ -1525,102 +1602,11 @@ $endif
       open_btn.clear_accepts_focus()
    end
 
-   #
-   # Save Menu Item Method
-   #
-   method save()
-      if CurrentTabItem().label == ("Untitled"|"scratch") then {
-         saveas()
-         }
-      else {
-         save_file(CurrentTabItem().label)
-         }
-      modified := &null
-   end
-   #
-   #  Save As Menu Item Method
-   #
-   method saveas(ev)
-      local fd, filename, foo, index := i, warntxt, fexist := &null, L,
-            i, oldwindow, win, fileslist, fext
-
-      chdir(CurrentTabItem().filedirectory)
-
-      fileslist := []
-      every put(fileslist,!open("."))
-
-      if /win_dialogs then {
-         fd := HFileDialog()
-         fd.set_attribs("label=Save File As:")
-         fd.show_modal()
-         #fd.set_extra_attribs(["label=Save file As:"])
-         filename := fd.get_result() | fail
-         filedirectory := fd.get_directory()
-         # Append .icn under certain circumstances.  Probably need to fix
-         # circumstances.
-         fext := fd.file_extension
-         if (not find(".", file_name(filename))) &
-            find("Unicon Files", fext.selection_list[fext.get_selection()])
-         then
-            filename ||:= ".icn"
-
-         }
-      else {
-         filename := WinSaveDialog(&window, "Save File As:", "", 50,
-                                   "Unicon Source File (.icn)|*.icn|_
-                                    All Files(*.*)|*.*|",0,chdir()) | fail
-         if filename[-2:0] == ".*" then filename[-2:0] := ".icn"
-         }
-
-      if /filename | filename=="" | filename[-1]==("\\"|"/") then {
-         \uidlog.MsgBox.set_contents(["Enter file name to save"])
-         return
-         }
-
-      every i := 1 to *fileslist do
-         if file_name(filename) === fileslist[i] then {
-            oldwindow := &window
-            &window := win
-               warntxt := UpdatedTextDialog (
-               "Overwrite file? ","A file named "||file_name(filename)||
-               " already exists. Are you sure you want to overwrite it?")
-               warntxt.show_modal()
-            &window := oldwindow
-            fexist := 1
-         }
-      if (overwrite === "OK") | /fexist then {
-         if \project then {
-            # Resolve absolute versus relative paths and not add absolute
-            # if relative is already in the project.
-            # Brute force version in place.
-            if (not find(map(filename), map(("" | (chdir() || PATHSEP)) ||
-               (!menu_1.menus).get_label()))) &
-               find(".icn"|".u",filename) then {
-               foo := TextMenuItem()
-               foo.set_label(filename)
-               menu_1.add(foo)
-               self.resize() # recalc with new components in place
-               }
-            }
-         uidlog.FileBrowser.nodereplace(CurrentTabItem().label)
-         CurrentTabItem().set_label(file_name(filename))
-         L := CurrentEditBox().get_contents() | []
-         uidlog.FileBrowser.addreplace(L, file_name(filename), 0)
-         save_file(filename)
-         if find(".icp", map(filename)) then { # open project
-            project := filename
-            updateproject()
-            }
-         handle_update()
-         }
-   end
-
 #
 #
 #
 initially
    ide := self
-   opened_files_set := set()
    dlst := []
    lpr := "lpr"
 end
@@ -1639,6 +1625,7 @@ class UpdatedTextDialog : Dialog(caption,message)
       bn1.connect(self, "on_ok", ACTION_EVENT)
       bn2 := TextButton("label=Cancel","pos=60%,66%","size=60,30","align=c,c")
       bn2.connect(self, "dispose", ACTION_EVENT)
+      self.connect(self, "dispose", CLOSE_BUTTON_EVENT)
 
       add(bn1)
       add(bn2)
@@ -1667,4 +1654,15 @@ procedure wintool(icon_name)
       if stat(path) then return "\"" || path || "\""
       }
    return icon_name
+end
+
+#
+# The path of a Unicon tool that is installed beside the IDE.
+#
+procedure bintool(name)
+   local dir
+   if &features ? (="Binaries at " & dir := tab(0)) then {
+      if not any('\\/', dir[-1]) then dir ||:= PATHSEP
+      if stat(dir || name) then return dir || name
+      }
 end

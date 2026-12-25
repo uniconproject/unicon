@@ -306,11 +306,6 @@ class BuffEditableTextList : EditableTextList(
          }
 
       if \self.changed then {
-         #ide.modified:=1
-         if not (ide.CurrentTabItem().label[-1] == "*") then {
-            ide.CurrentTabItem().label := ide.CurrentTabItem().label || "*"
-            uidlog.FileTabSet.resize()
-            }
          if \uidlog.ui_Preferences.paren_check_box_state then {
             if \self.match_paren() then {
                self.contents_changed()
@@ -322,8 +317,7 @@ class BuffEditableTextList : EditableTextList(
                self.fire(CURSOR_MOVED_EVENT, e)
                }
             }
-         uidlog.FileBrowser.addreplace(self.get_contents(),
-                                       uidlog.FileTabSet.which_one.filename, 0)
+         ide.update_browser(uidlog.FileTabSet.which_one)
          }
    end
 
@@ -381,20 +375,28 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
+   # The width of the line number column: room for the digits of the
+   # last line's number, and for three at least. The text is drawn
+   # where a click is looked up: right of it.
+   #
+   method gutter_width()
+      local digits
+      digits := *string(*contents)
+      if digits < 3 then digits := 3
+      return digits * TextWidth(cbwin, "0") + 5
+   end
+
+   #
    # The virtual x position of a line in the canvas, except
    # that we have line numbering turned on at the left.
    #
    method get_left_pos()
-      local lineno_space := 0
-      # if \pegasus.line_no then
-      #lineno_space := TextWidth(cwin,*contents) + 3
-      lineno_space := 35
-      return lineno_space +
+      return gutter_width() +
          ((self.view.x - (\self.hsb).get_value()) | self.view.x)
    end
 
    method draw(subject_x, subject_y, vx, vy, vw, vh)
-      local rev, first_line, last_line, xp, yp, i
+      local rev, first_line, last_line, xp, yp, i, gw
 
       #
       # Which lines to draw
@@ -409,11 +411,10 @@ class BuffEditableTextList : EditableTextList(
       yp := vy + self.line_height / 2
 
       #
-      # Left offset
+      # Left offset: the text is right of the line numbers
       #
-      xp := vx - subject_x
-      # ... make it a scalable offset
-      xp := ((((*self.get_last_line()) / 1.75) * self.line_height) + xp - 30)
+      gw := gutter_width()
+      xp := vx - subject_x + gw
 
       rev := Clone(self.cbwin, "drawop=reverse")
 
@@ -421,7 +422,7 @@ class BuffEditableTextList : EditableTextList(
       # Write the lines
       #
       every i := first_line to last_line do {
-         draw_line(xp+35, yp, i, rev)
+         draw_line(xp, yp, i, rev, gw)
          yp +:= self.line_height
          }
 
@@ -431,8 +432,10 @@ class BuffEditableTextList : EditableTextList(
    end
 
 
-   method draw_line(xp, yp, i, rev)
+   method draw_line(xp, yp, i, rev, gw)
       local si, s, off, off1, off2, v, r, fh, asc, desc, yp2, cw
+
+      /gw := gutter_width()
 
       fh := WAttrib(self.cbwin, "fheight")
       asc := WAttrib(self.cbwin, "ascent")
@@ -446,7 +449,7 @@ class BuffEditableTextList : EditableTextList(
       #rectangle color
       Fg(self.cbwin, uidlog.ui_Preferences.linenumber_highlight_color)
       yp2 :=  yp + ((asc - desc)/2) - asc
-      FillRectangle(self.cbwin, xp - 35, yp2, 40, fh) #rectangle pos
+      FillRectangle(self.cbwin, xp - gw, yp2, gw, fh) #rectangle pos
       #line_num color
       Fg(self.cbwin, uidlog.ui_Preferences.linenumber_text_color)
       #line_num pos

@@ -195,7 +195,6 @@ class UIDE : Dialog(
    local wid, ht
       ui_initialize()
 #      docpath := &null
-      insert(opened_files_set,"scratch")
       ide.handle_openfile(&null, \startfile)
       menubar.set_font()
       # queue up an lpress to set the initial focus to the editor buffer
@@ -395,8 +394,10 @@ class UIDE : Dialog(
       FileTabSet.set_pos("150", "9%")
       FileTabSet.set_size("100%-150", "100%-160")
       tab_item_2 := BufferTabItem()
-      tab_item_2.set_label("scratch")
+      tab_item_2.set_label("Untitled")
+      tab_item_2.filename := "Untitled"
       tab_item_2.add(EditBox)
+      EditBox.connect(tab_item_2, "on_content_changed", CONTENT_CHANGED_EVENT)
       FileTabSet.add(tab_item_2)
       FileTabSet.set_which_one(tab_item_2)
       self.add(FileTabSet)

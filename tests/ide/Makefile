@@ -1,0 +1,33 @@
+srcdir ?= .
+#
+# ide test
+#
+# Tests of the parts of ui, the Unicon IDE, that draw nothing. They are
+# translated here from their sources in uni/ide, so the suite needs
+# neither graphics nor the IDE to be built.
+#
+
+include $(srcdir)/../Makedefs
+
+IDESRC=$(srcdir)/../../uni/ide
+# what the tests link from uni/ide
+IDEPARTS=bufferio
+
+TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
+SKIP=
+IGNORE=
+
+# iconc links the parts from their sources
+ifneq ($(UNICONC),)
+UC_ENV := LPATH="$(abspath $(IDESRC))"
+endif
+
+# Do the tests
+Test: DoTest
+
+$(TARGETS): $(IDEPARTS:%=%.u)
+
+include $(srcdir)/../Makefile.test
+
+$(IDEPARTS:%=%.u): %.u: $(IDESRC)/%.icn
+	@$(UCI) -c -s $<

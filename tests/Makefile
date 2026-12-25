@@ -8,7 +8,7 @@ MAKEFLAGS += --no-print-directory
 # define UC if it is not defined already
 UC?=../bin/unicon
 
-TESTS=general posix thread pattern mt unicon coexpr lib crypto ffi embed ulsp udb graphics opengl unicode
+TESTS=general posix thread pattern mt unicon coexpr lib crypto ffi embed ulsp ide udb graphics opengl unicode
 
 #  The default is to run all tests, using icont.
 #  Test / all / summary / Summary below use recursive Summary (Makefile.test):
@@ -215,6 +215,7 @@ distclean:
 		-cd ffi &&	$(MAKE) distclean
 		-cd embed &&	$(MAKE) distclean
 		-cd ulsp &&	$(MAKE) distclean
+		-cd ide &&	$(MAKE) distclean
 		-cd unicode &&	$(MAKE) distclean
 		-rm -f posix/x.icn
 		-rm -f posix/1
@@ -239,5 +240,6 @@ clean Clean Pure:
 		-cd ffi &&	$(MAKE) Clean
 		-cd embed &&	$(MAKE) Clean
 		-cd ulsp &&	$(MAKE) Clean
+		-cd ide &&	$(MAKE) Clean
 		-cd unicode &&	$(MAKE) Clean
 		-for d in $(TESTS); do rm -f $$d/.suite_duration $$d/.suite_log; done

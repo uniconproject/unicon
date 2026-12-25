@@ -1,0 +1,53 @@
+round trips
+  "a\nb\nc\n"                              LF    3 nl same
+  "a\r\nb\r\nc\r\n"                        CRLF  3 nl same
+  "a\nb\nno newline at end"                LF    3    same
+  "a\r\nb\r\nno newline at end"            CRLF  3    same
+  "one line"                               LF    1    same
+  ""                                       LF    1 nl same
+  "\n\n"                                   LF    2 nl same
+  "\ta\n\t\tb \n"                          LF    2 nl same
+  "x := \"\xd8\xb3\xd9\x84\xd8\xa7\xd9\x8  LF    1 nl same
+  "a\rb\nc\r\n"                            LF    2 nl same
+  "a\r\nb\nc\r\n"                          CRLF  3 nl changed to "a\r\nb\r\nc\r\n"
+edits
+  ""               -> "abc\n"
+  "a\r\nb\r\n"     -> "a\r\nx\r\nb\r\n"
+  "a\nb"           -> "a\nb\nc"
+  "a\r\nb\r\n"     -> "a\r\npasted\r\nb\r\n"
+  "a\nb\n"         -> ""
+cannot open
+  read: fails
+  write: fails
+in the place of a file
+  link: stays
+  permissions: stay
+  other name: stays
+  link to itself: fails
+  full device: fails
+  directory: fails
+  beside them: nothing
+paths
+  x.icn               /home/u/w/x.icn
+  ./x.icn             /home/u/w/x.icn
+  a/../x.icn          /home/u/w/x.icn
+  a//b/./x.icn        /home/u/w/a/b/x.icn
+  ../x.icn            /home/u/x.icn
+  ../../../../x.icn   /x.icn
+  /abs/x.icn          /abs/x.icn
+  /abs/../x.icn       /x.icn
+  /                   /
+  a/                  /home/u/w/a
+  .                   /home/u/w
+  (cwd) x.icn         same
+  absolute
+paths, MS Windows rules
+  x.icn                       C:\Users\u\x.icn
+  .\x.icn                     C:\Users\u\x.icn
+  a\..\x.icn                  C:\Users\u\x.icn
+  a/b\x.icn                   C:\Users\u\a\b\x.icn
+  C:\abs\x.icn                C:\abs\x.icn
+  c:/abs/../x.icn             c:\x.icn
+  D:\                         D:\
+  \\srv\share\a\..\x.icn      \\srv\share\x.icn
+  //srv/share                 \\srv\share\

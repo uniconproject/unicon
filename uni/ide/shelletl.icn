@@ -116,7 +116,7 @@ class ShellETL : EditableTextList (
          }
       else {
          cmdln := contents[cursor_y]
-         if \cmdln then {    # if cmdln is non-null
+         if \cmdln & \ide.debugger = 1 & \ide.pty then {
                write(ide.pty, cmdln)  # write it to the pseudo-tty
 
                cmdln ? {      # scan string
@@ -136,9 +136,7 @@ class ShellETL : EditableTextList (
                            }
                         }
                      "q" | "quit" : {
-                        ide.debugger := 0
-#                        write("shelletl.handlereturn debugger is ", image(ide.debugger))
-#                        uidlog.DevTabSet.set_which_one(uidlog.tab_item_3)
+                        # the session ends when udb closes its terminal
                         }
                      default : { highlightline := integer(tab(many(&digits))) }
                      }

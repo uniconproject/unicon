@@ -76,43 +76,48 @@ class Mainbar(
    end
 
    method on_exit(ev)
-      local tab_item, modified, decision, i:=1
-
-      if \ide.debugger = 1 then {
-         if not close(ide.pty) then {
-            write("Possible UDB zombie outbreak")
-            } else write("UDB closed")
-         }
+      local tab_item, modified, decision
 
       every tab_item := !uidlog.FileTabSet.children do {
-         if tab_item.label[-1] == "*" then {
+         if tab_item.is_modified() then {
             modified := 1
             break
             }
          }
-      if /modified then exit(0)
+      if /modified then quit()
       decision := asksave(,"Exit")
 
-      if decision === "Cancel" then fail
-      else if decision === "ExitWithoutSaving" then exit(0)
+      # closing the question is no answer
+      if /decision | decision === "Cancel" then fail
+      else if decision === "ExitWithoutSaving" then quit()
       else if decision === "Save" then {
-         while i <= *uidlog.FileTabSet.children do {
-            if \decision == "Cancel" then fail
-            tab_item := uidlog.FileTabSet.children[i]
-            if not (tab_item.label == ("scratch" | "scratch*")) then
-               decision := ide.handle_closefile(, tab_item)
-            else i +:= 1
-            }
-         if ide.CurrentTabItem().label == "scratch*" then {
-            decision := asksave("scratch")
-            if decision == "Save" then ide.on_save_btn(, ide.CurrentTabItem())
-            else if decision == "Cancel" then fail
-            }
+         # a question for each modified file
+         every tab_item := !::copy(uidlog.FileTabSet.children) do
+            if tab_item.is_modified() then {
+               uidlog.FileTabSet.set_which_one(tab_item)
+               ide.handle_update()
+               decision := asksave(tab_item.buffer_name())
+               if decision === "Save" then {
+                  ide.on_save_btn(, tab_item)
+                  if tab_item.is_modified() then fail
+                  }
+               else if decision ~=== "No" then fail
+               }
          }
       else {
-         every tab_item := !uidlog.FileTabSet.children do
-            if tab_item.label[-1] == "*" then ide.on_save_btn(, tab_item)
+         every tab_item := !::copy(uidlog.FileTabSet.children) do
+            if tab_item.is_modified() then ide.on_save_btn(, tab_item)
+         # stay open if a file could not be saved
+         if (!uidlog.FileTabSet.children).is_modified() then fail
          }
+      quit()
+   end
+
+   #
+   # Leave the IDE. The debugger, if it runs, loses its terminal.
+   #
+   method quit()
+      close(\ide.pty)
       exit(0)
    end
 
@@ -152,15 +157,13 @@ class Mainbar(
    # Compile Code
    #
    method on_make_exe(ev)
-      if \ (ide.CurrentEditBox().contents_changed()) then
-         ide.save()
       uidlog.MsgBox.set_contents([""])
       ide.complink()
    end
 
    method on_compile_only(ev)
-      if \ (ide.CurrentEditBox().contents_changed()) then
-         ide.save()
+      # the compiler reads the file
+      ide.on_save_btn() | fail
       ide.compile()
    end
 
@@ -182,8 +185,6 @@ class Mainbar(
    # Run Code
    #
    method on_run_program(ev)
-      if \ (ide.CurrentEditBox().contents_changed()) then
-         ide.save()
       ide.run()
    end
 
@@ -229,7 +230,11 @@ class Mainbar(
    end
 
    method on_debuggIt(ev)
-      on_msgs_50(ev)
+      # the debugger's console is in the message pane
+      case cur_ide_win_setup of {
+         "view_window_files" : on_view_window_filesmsgs(ev)
+         "view_window_filesclassbrowser" : on_view_window_all(ev)
+         }
       ide.debuggIt()
    end
 
@@ -238,11 +243,14 @@ class Mainbar(
    #
 
    method on_open_uniconProject(ev)
-      local pname
-      projectname := ide.handle_openfile(ev)
+      local c
+      # make runs in the directory of the project file
+      if c := ide.handle_openfile(ev) then {
+         projectname := c.path
+         filedirectory := c.filedirectory
+         }
       projectOpened := "TRUE"
 
-      pname := file_name(\projectname)
       projecttype := "Unicon"
 
       uidlog.tab_item_1.set_label("Messages: (Project Mode)")
@@ -281,7 +289,7 @@ class Mainbar(
    method on_make_compile_Project()
       local console, pname, pname2
       lst := []
-      pname := ide.CurrentTabItem().label
+      pname := ide.CurrentTabItem().buffer_name()
       pname2 := pname[1:*pname-4]
 
 $ifdef _UNIX
@@ -291,10 +299,9 @@ $else # implies Windows for now
 $endif
 
       if \projecttype == "Unicon" then {
-         chdir(filedirectory)
-         ide.system("make deps")
-         ide.system("make -f " || pname2 || "_uprjMakefile > " ||
-                    wiconlog || " 2>&1", lst, 1)
+         ide.system("make deps > " || wiconlog || " 2>&1", , , , filedirectory)
+         ide.system("make -f " || pname2 || "_uprjMakefile >> " ||
+                    wiconlog || " 2>&1", lst, 1, , filedirectory)
          ide.showanyerror(wiconlog, lst)
          }
       fileCompiled := "TRUE"
@@ -316,14 +323,13 @@ $endif
    method on_make_clean()
       local pname, pname2
       lst := []
-      pname := ide.CurrentTabItem().label
+      pname := ide.CurrentTabItem().buffer_name()
       pname2 := pname[1:*pname-4]
 
       if \ (projectCreated | projectOpened) == "TRUE" then {
          if \projecttype == "Unicon" then {
-            chdir(filedirectory)
             ide.system("make clean -f " || pname2 || "_uprjMakefile > " ||
-                   wiconlog || " 2>&1", lst, 1)
+                   wiconlog || " 2>&1", lst, 1, , filedirectory)
             }
          ide.showanyerror(wiconlog, lst)
          }
@@ -333,14 +339,13 @@ $endif
    method on_make_clean_all()
       local pname, pname2
       lst :=[]
-      pname := ide.CurrentTabItem().label
+      pname := ide.CurrentTabItem().buffer_name()
       pname2 := pname[1:*pname-4]
 
       if \projectCreated == "TRUE" then {
          if \projecttype == "Unicon" then {
-            chdir(filedirectory)
             ide.system("make clean -f "||pname2||"_uprjMakefile"||
-               " > "||wiconlog||" 2>&1",lst,1)
+               " > "||wiconlog||" 2>&1", lst, 1, , filedirectory)
             }
          ide.showanyerror(wiconlog, lst)
          }
@@ -350,7 +355,7 @@ $endif
    method on_run_project()
       local console, cmd, pname, pname2
       lst := []
-      pname := ide.CurrentTabItem().label
+      pname := ide.CurrentTabItem().buffer_name()
       pname2 := pname[1:*pname-4] || ".exe"
 
 $ifdef _UNIX
@@ -359,17 +364,19 @@ $else # implies Windows for now
       console := "cmd "
 $endif
       if \projecttype == "Unicon" then { #run unicon projects
-         chdir(filedirectory)
 $ifdef _UNIX
          # path search, see if xterm exists on path, use it
          if pathfind("xterm", getenv("PATH")) then {
             console :="xterm -hold -e "
-            ide.system(console || " ./UProject")
+            ide.system(console || " ./UProject", , , , filedirectory)
             }
-         else #just run without "console || ..."
-            ide.system(pname2)
+         else { #just run without "console || ..."
+            ide.system(pname2 || " > " || wiconlog || " 2>&1 < /dev/null",
+                       lst, 1, , filedirectory)
+            ide.showanyerror(wiconlog, lst)
+            }
 $else
-         ide.system(console || " ./UProject")
+         ide.system(console || " ./UProject", , , , filedirectory)
 $endif
          }
    end

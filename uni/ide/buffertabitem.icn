@@ -18,9 +18,64 @@ import gui
 #
 
 class BufferTabItem : TabItem (
-   filename,     # The Complete filename of the TabItem (c:\Unicon ....).
-   filedirectory # Absolute Path to file
+   filename,      # the file's name without its directory
+   filedirectory, # the file's directory, with the separator at its end
+   path,          # the file's absolute path; null if never saved
+   modified,      # non-null if changed since it was read or saved
+   eol,           # "LF" or "CRLF": how lines end in the file
+   final_newline  # non-null if the last line of the file has a line end
    )
+
+   #
+   # Name the buffer's file by its absolute path.
+   #
+   method set_path(p)
+      path := p
+      filename := file_name(p)
+      filedirectory := p[1:-*filename]
+      show_label()
+      return p
+   end
+
+   method is_modified()
+      return \modified
+   end
+
+   #
+   # Note that the buffer differs from its file (x non-null) or not.
+   #
+   method set_modified(x)
+      modified := x
+      show_label()
+   end
+
+   method on_content_changed(ev)
+      if /modified then set_modified(1)
+   end
+
+   #
+   # The name of the buffer: of its file, or of an unsaved buffer.
+   #
+   method buffer_name()
+      local s
+      if \path then return filename
+      s := \label | ""
+      if s[-1] == "*" then s[-1] := ""
+      return s
+   end
+
+   #
+   # The label is the name, with * while the buffer is modified.
+   #
+   method show_label()
+      local s
+      s := buffer_name()
+      if \modified then s ||:= "*"
+      if s ~=== label then {
+         set_label(s)
+         if \ (\parent_dialog).is_open then parent.resize()
+         }
+   end
 
    method setfilename(x)
       set_label(if \x then file_name (x) else " ")
@@ -114,6 +169,8 @@ class BufferTabItem : TabItem (
 initially
    self$TabItem.initially()
    filename := filedirectory := &null
+   eol := "LF"
+   final_newline := 1
 end
 
 #

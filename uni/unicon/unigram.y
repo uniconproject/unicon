@@ -161,7 +161,7 @@ procedure Keyword(x1,x2)
                        "line","main","null","output","phi","pi","pick","pos",
                        "progname","random","regions","source","storage",
                        "subject","time","trace","dump","ucase","version",
-                       "errno","window","col","row","x","y","interval",
+                       "errno","window","col","row","x","y","interval","finger",
                        "control","shift","meta","lpress","mpress","rpress",
                        "lrelease","mrelease","rrelease","ldrag","mdrag",
                        "rdrag","resize","ascii","cset"])

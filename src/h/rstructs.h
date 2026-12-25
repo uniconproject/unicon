@@ -977,6 +977,7 @@ struct progstate {
       int LastEvAscent;
       uword PrevTimeStamp;                              /* previous timestamp */
       uword Xmod_Control, Xmod_Shift, Xmod_Meta;        /* control,shift,meta */
+      word AmperFinger;                                 /* &finger */
       struct descrip Kywd_xwin[2];                      /* &window + ... */
 
    #ifdef Graphics3D

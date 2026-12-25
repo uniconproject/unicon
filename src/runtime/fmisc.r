@@ -2743,6 +2743,9 @@ static stringint siKeywords[] = {
          else
              fail;
          }
+      else if (strcmp(kname,"finger") == 0) {
+         return C_integer p->AmperFinger;
+         }
 #endif                                  /* Graphics */
       runerr(205, keyname);
       }

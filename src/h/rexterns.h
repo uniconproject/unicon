@@ -359,6 +359,7 @@ extern stringint attribs[], drawops[];
       extern struct descrip amperY;
       extern struct descrip amperInterval;
       extern uword xmod_control, xmod_shift, xmod_meta;
+      extern word amperFinger;
    #endif                               /* MultiProgram */
 
    #if defined(XWindows) || defined(SDLGraphics)

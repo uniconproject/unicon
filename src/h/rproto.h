@@ -608,6 +608,8 @@ int checkOpenConsole( FILE *w, char *s );
    int  parsegeometry   (char *buf, SHORT *x, SHORT *y, SHORT *w, SHORT *h);
    int  parsepattern    (char *s, int len, int *w, int *nbits, C_integer *bits);
    void qevent          (wsp ws, dptr e, int x, int y, uword t, long f);
+   void qfinger         (wsp ws, dptr e, int x, int y, uword t, long f,
+                         int finger);
    int  evq_get         (wsp ws, dptr d);
    void evq_put         (wsp ws, dptr d, int n);
 #ifdef Graphics3D

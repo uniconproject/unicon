@@ -56,6 +56,7 @@ struct descrip amperPick = {D_Null};
 struct descrip lastEventWin = {D_Null};
 int lastEvFWidth = 0, lastEvLeading = 0, lastEvAscent = 0;
 uword xmod_control, xmod_shift, xmod_meta;
+word amperFinger;
 #endif                                  /* MultiProgram */
 
 
@@ -181,8 +182,20 @@ static int getevent(wbp w, dptr res, int t)
    IntVal(amperY) = IntVal(ydesc) & 0xFFFF;             /* &y */
    if (IntVal(amperY) >= 0x8000)
       IntVal(amperY) -= 0x10000;
-   IntVal(amperX) -= w->context->dx;
-   IntVal(amperY) -= w->context->dy;
+   /* a program that puts a negative position on the queue means a mouse */
+   amperFinger = (IntVal(xdesc) < 0) ? 0 :
+      (IntVal(xdesc) >> EQ_FINGER_SHIFT) & EQ_FINGER_MASK;
+   /*
+    * A finger is always inside its window; one released at (-1,-1) was
+    * taken away by the system, and is reported there whatever dx and dy are.
+    */
+   if (!(amperFinger && IntVal(amperX) == -1 && IntVal(amperY) == -1)) {
+      IntVal(amperX) -= w->context->dx;
+      IntVal(amperY) -= w->context->dy;
+      /* where dx and dy make that of a finger's place, it is a pixel off */
+      if (amperFinger && IntVal(amperX) == -1 && IntVal(amperY) == -1)
+         IntVal(amperX) = 0;
+      }
    MakeInt(1 + XTOCOL(w,IntVal(amperX)), &(amperCol));  /* &col */
    MakeInt(YTOROW(w,IntVal(amperY)) , &(amperRow));     /* &row */
 
@@ -611,6 +624,14 @@ void qevent( wsp ws,         /* canvas */
              uword t,        /* ms clock value */
              long f)         /* modifier key flags */
    {
+   qfinger(ws, e, x, y, t, f, 0);
+   }
+
+/*
+ * Enqueue a pointer event made by a finger; finger 0 is a mouse.
+ */
+void qfinger(wsp ws, dptr e, int x, int y, uword t, long f, int finger)
+   {
    struct descrip d[3];
    uword ivl, mod;
    int expo;
@@ -639,7 +660,8 @@ void qevent( wsp ws,         /* canvas */
 
    d[0] = *e;
    d[1].dword = d[2].dword = D_Integer;
-   IntVal(d[1]) = mod | (x & 0xFFFF);
+   IntVal(d[1]) = mod | (x & 0xFFFF) |
+      ((word)(finger & EQ_FINGER_MASK) << EQ_FINGER_SHIFT);
    IntVal(d[2]) = (ivl << 16) | (y & 0xFFFF);
    evq_put(ws, d, 3);
    }
@@ -5240,6 +5262,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             *s++ = 'c';
          if (mask & WindowFocusMask)
             *s++ = 'f';
+         if (mask & TouchInputMask)
+            *s++ = 't';
          *s = 0;
          MakeStr(abuf, strlen(abuf), answer);
          break;

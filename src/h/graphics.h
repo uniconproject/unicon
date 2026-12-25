@@ -353,6 +353,12 @@ struct u3d_shadowparams {
 #define EQ_MOD_CONTROL (1L<<16L)
 #define EQ_MOD_META    (1L<<17L)
 #define EQ_MOD_SHIFT   (1L<<18L)
+/*
+ * The finger of a pointer event (&finger) is in bits 19-23 of the x word;
+ * 0 is a mouse.
+ */
+#define EQ_FINGER_SHIFT 19
+#define EQ_FINGER_MASK  0x1F
 
 #define EVQUESUB(w,i) *evquesub(w,i)
 #define EQUEUELEN 256

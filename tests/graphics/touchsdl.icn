@@ -1,0 +1,264 @@
+#
+# Fingers as pointers: with t in inputmask every finger is &lpress,
+# &ldrag and &lrelease, numbered by &finger.  The SDL events are made
+# here and put on SDL's own queue, as a touch screen's driver does.
+#
+global push_finger, push_button, push_motion, push_window, push_plain, winid
+
+record finger_ev(type, touch, id, x, y, window)
+record button_ev(type, window, which, button, down, x, y)
+record motion_ev(type, window, which, state, x, y)
+record window_ev(type, window)
+record plain_ev(type)
+
+$define FINGER_DOWN      16r700
+$define FINGER_UP        16r701
+$define FINGER_MOTION    16r702
+$define FINGER_CANCELED  16r703
+$define BUTTON_DOWN      16r401
+$define BUTTON_UP        16r402
+$define MOUSE_MOTION     16r400
+$define FOCUS_LOST       16r20F
+$define ENTER_BACKGROUND 16r104
+$define TOUCH_MOUSE      16rFFFFFFFF     # SDL_TOUCH_MOUSEID
+$define PEN_MOUSE        16rFFFFFFFE     # SDL_PEN_MOUSEID
+$define MOUSE_TOUCH      -1              # SDL_MOUSE_TOUCHID
+
+procedure sdl(name, proto)
+   return loadfunc("SDL3", name, proto) | stop("can't load ", name)
+end
+
+procedure init()
+   local head
+   # every SDL event is copied as 128 bytes
+   head := " = 128 8 {uint32_t type 0 4, "
+   push_finger := sdl("SDL_PushEvent", "_Bool SDL_PushEvent(const struct f *); " ||
+      "struct f as finger_ev" || head || "int64_t touch 16 8, " ||
+      "uint64_t id 24 8, float x 32 4, float y 36 4, uint32_t window 52 4}")
+   push_button := sdl("SDL_PushEvent", "_Bool SDL_PushEvent(const struct b *); " ||
+      "struct b as button_ev" || head || "uint32_t window 16 4, " ||
+      "uint32_t which 20 4, uint8_t button 24 1, _Bool down 25 1, " ||
+      "float x 28 4, float y 32 4}")
+   push_motion := sdl("SDL_PushEvent", "_Bool SDL_PushEvent(const struct m *); " ||
+      "struct m as motion_ev" || head || "uint32_t window 16 4, " ||
+      "uint32_t which 20 4, uint32_t state 24 4, " ||
+      "float x 28 4, float y 32 4}")
+   push_window := sdl("SDL_PushEvent", "_Bool SDL_PushEvent(const struct w *); " ||
+      "struct w as window_ev" || head || "uint32_t window 16 4}")
+   push_plain := sdl("SDL_PushEvent", "_Bool SDL_PushEvent(const struct p *); " ||
+      "struct p as plain_ev" || head || "uint32_t pad 4 4}")
+   winid := table()
+end
+
+# SDL's id of the window with a title
+procedure id_of(title)
+   local from_id, title_of, i, p
+   from_id := sdl("SDL_GetWindowFromID", "void *SDL_GetWindowFromID(uint32_t)")
+   title_of := sdl("SDL_GetWindowTitle", "const char *SDL_GetWindowTitle(void *)")
+   every i := 1 to 100 do
+      if p := from_id(i) & title_of(p) == title then return i
+   stop("no SDL window called ", title)
+end
+
+# a finger of touch device 7, or of another
+procedure finger(w, type, id, x, y, touch)
+   /touch := 7
+   push_finger(finger_ev(type, touch, id, x, y, winid[w])) = 1 |
+      stop("push failed")
+end
+
+procedure button(w, type, which, x, y, b)
+   push_button(button_ev(type, winid[w], which, \b | 1,
+                         if type = BUTTON_DOWN then 1 else 0, x, y)) = 1 |
+      stop("push failed")
+end
+
+procedure motion(w, which, state, x, y)
+   push_motion(motion_ev(MOUSE_MOTION, winid[w], which, state, x, y)) = 1 |
+      stop("push failed")
+end
+
+# the next event of a window, or "none"
+procedure next_event(w)
+   local e
+   e := Event(w, 200) | return "none"
+   return (case e of {
+      &lpress: "lpress"
+      &ldrag: "ldrag"
+      &lrelease: "lrelease"
+      &rpress: "rpress"
+      &rrelease: "rrelease"
+      -12: "moved"
+      default: image(e)
+      }) || " at " || &x || "," || &y || " finger " || &finger
+end
+
+procedure show(label, w)
+   write(label, ": ", next_event(w))
+end
+
+procedure main()
+   local w, w2
+
+   w := open("touch one", "g", "size=200,100") |
+      stop("can't open a window: ", &errortext)
+   init()
+   winid[w] := id_of("touch one")
+   # leave what opening the window queued behind
+   while Event(w, 200)
+
+   write("inputmask ", image(WAttrib(w, "inputmask")))
+   finger(w, FINGER_DOWN, 1, 0.5, 0.5)
+   finger(w, FINGER_UP, 1, 0.5, 0.5)
+   show("finger without t", w)
+   button(w, BUTTON_DOWN, TOUCH_MOUSE, 20, 30)
+   button(w, BUTTON_UP, TOUCH_MOUSE, 20, 30)
+   show("first finger as SDL's mouse", w)
+   show("its release", w)
+
+   WAttrib(w, "inputmask=t")
+   write("inputmask ", image(WAttrib(w, "inputmask")))
+   button(w, BUTTON_DOWN, TOUCH_MOUSE, 20, 30)
+   button(w, BUTTON_UP, TOUCH_MOUSE, 20, 30)
+   show("SDL's mouse with t", w)
+   button(w, BUTTON_DOWN, 0, 21, 31)
+   button(w, BUTTON_UP, 0, 21, 31)
+   show("a mouse with t", w)
+   show("its release", w)
+   finger(w, FINGER_DOWN, 1, 0.5, 0.5, MOUSE_TOUCH)
+   show("a mouse as SDL's finger", w)
+
+   finger(w, FINGER_DOWN, 11, 0.25, 0.5)
+   show("first down", w)
+   finger(w, FINGER_DOWN, 12, 0.75, 0.1)
+   show("second down", w)
+   finger(w, FINGER_MOTION, 11, 0.5, 0.5)
+   show("first moves", w)
+   finger(w, FINGER_MOTION, 12, 1.0, 1.0)
+   show("second moves to the corner", w)
+   finger(w, FINGER_UP, 11, 0.5, 0.6)
+   show("first up", w)
+   finger(w, FINGER_DOWN, 13, 0.0, 0.0)
+   show("third down takes the free number", w)
+   finger(w, FINGER_DOWN, 14, 0.1, 0.1)
+   show("fourth down", w)
+   finger(w, FINGER_CANCELED, 12, 0.0, 0.0)
+   show("second cancelled", w)
+   finger(w, FINGER_UP, 12, 0.0, 0.0)
+   show("its late release", w)
+   push_window(window_ev(FOCUS_LOST, winid[w]))
+   show("focus lost", w)
+   show("focus lost", w)
+   show("focus lost", w)
+   finger(w, FINGER_MOTION, 13, 0.3, 0.3)
+   show("a released finger moves", w)
+
+   # dx and dy move a position, but not the place of a cancelled touch
+   WAttrib(w, "dx=10", "dy=20")
+   finger(w, FINGER_DOWN, 15, 0.5, 0.5)
+   show("down with dx, dy", w)
+   finger(w, FINGER_CANCELED, 15, 0.5, 0.5)
+   show("cancelled with dx, dy", w)
+   WAttrib(w, "dx=0", "dy=0")
+
+   # a finger belongs to the window it went down in; a window without t
+   # gets none
+   w2 := open("touch two", "g", "size=100,100", "inputmask=t") |
+      stop("can't open a second window")
+   winid[w2] := id_of("touch two")
+   while Event(w2, 200)
+   finger(w, FINGER_DOWN, 21, 0.5, 0.5)
+   finger(w2, FINGER_DOWN, 22, 0.5, 0.5)
+   show("one", w)
+   show("two", w2)
+   WAttrib(w, "inputmask=")
+   finger(w, FINGER_MOTION, 21, 0.6, 0.5)
+   finger(w2, FINGER_MOTION, 22, 0.6, 0.5)
+   show("one without t", w)
+   show("two", w2)
+   WAttrib(w, "inputmask=t")
+   push_plain(plain_ev(ENTER_BACKGROUND))
+   show("one in the background", w)
+   show("two in the background", w2)
+   show("one", w)
+   show("two", w2)
+   close(w2)
+   pen(w)
+   mask(w)
+   subwindow(w)
+   close(w)
+end
+
+# a pen's tip is a finger; that it hovers, and its side button, are of a mouse
+procedure pen(w)
+   WAttrib(w, "inputmask=mt")
+   motion(w, PEN_MOUSE, 0, 40, 41)
+   show("a pen hovers", w)
+   button(w, BUTTON_DOWN, PEN_MOUSE, 40, 41, 3)
+   show("its side button", w)
+   button(w, BUTTON_UP, PEN_MOUSE, 40, 41, 3)
+   show("released", w)
+   button(w, BUTTON_DOWN, PEN_MOUSE, 40, 41)
+   motion(w, PEN_MOUSE, 1, 42, 43)
+   button(w, BUTTON_UP, PEN_MOUSE, 42, 43)
+   show("its tip as SDL's mouse", w)
+   WAttrib(w, "inputmask=t")
+end
+
+# t goes and comes under a finger: a touch stays what it was when it went down
+procedure mask(w)
+   finger(w, FINGER_DOWN, 41, 0.5, 0.5)
+   button(w, BUTTON_DOWN, TOUCH_MOUSE, 100, 50)
+   show("down with t", w)
+   WAttrib(w, "inputmask=")
+   finger(w, FINGER_MOTION, 41, 0.6, 0.5)
+   motion(w, TOUCH_MOUSE, 1, 120, 50)
+   show("moves without t", w)
+   finger(w, FINGER_UP, 41, 0.6, 0.5)
+   button(w, BUTTON_UP, TOUCH_MOUSE, 120, 50)
+   show("up without t", w)
+   show("and no more", w)
+   finger(w, FINGER_DOWN, 42, 0.5, 0.5)
+   button(w, BUTTON_DOWN, TOUCH_MOUSE, 100, 50)
+   show("down without t", w)
+   WAttrib(w, "inputmask=t")
+   finger(w, FINGER_MOTION, 42, 0.6, 0.5)
+   motion(w, TOUCH_MOUSE, 1, 120, 50)
+   show("moves with t", w)
+   finger(w, FINGER_UP, 42, 0.6, 0.5)
+   button(w, BUTTON_UP, TOUCH_MOUSE, 120, 50)
+   show("up with t", w)
+   show("and no more", w)
+end
+
+# a finger that went down in a subwindow stays that subwindow's
+procedure subwindow(w)
+   local s
+   s := Clone(w, "g", "size=60,40", "pos=10,10", "inputmask=t") |
+      stop("can't open a subwindow")
+   finger(w, FINGER_DOWN, 31, 0.15, 0.3)
+   show("in the subwindow", s)
+   finger(w, FINGER_MOTION, 31, 0.75, 0.5)
+   show("outside it", s)
+   finger(w, FINGER_DOWN, 32, 0.75, 0.5)
+   show("another in the window", w)
+   finger(w, FINGER_MOTION, 32, 0.15, 0.3)
+   show("over the subwindow", w)
+   finger(w, FINGER_UP, 31, 0.75, 0.5)
+   show("lifted outside it", s)
+   finger(w, FINGER_DOWN, 33, 0.15, 0.3)
+   show("again", s)
+   finger(w, FINGER_CANCELED, 33, 0.75, 0.5)
+   show("cancelled outside it", s)
+   show("the window", w)
+   show("the subwindow", s)
+   # the subwindow is closed under a finger
+   finger(w, FINGER_DOWN, 34, 0.15, 0.3)
+   show("once more", s)
+   close(s)
+   finger(w, FINGER_MOTION, 34, 0.75, 0.5)
+   finger(w, FINGER_UP, 34, 0.75, 0.5)
+   show("the window, when the subwindow is closed", w)
+   finger(w, FINGER_DOWN, 35, 0.75, 0.5)
+   show("the next finger", w)
+end

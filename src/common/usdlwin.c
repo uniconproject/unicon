@@ -118,6 +118,7 @@ struct deferred {
    };
 
 static void close_l(struct usdlwin *uw);
+static void forget_fingers(SDL_WindowID id);
 static void set_title_l(struct usdlwin *uw, char *title);
 static void frame_offset(struct usdlwin *uw, int *left, int *top);
 static void set_position_l(struct usdlwin *uw, int x, int y);
@@ -503,6 +504,7 @@ static void close_l(struct usdlwin *uw)
       struct usdl_event *e = &pending[(pend_head + i) % PENDMAX];
       if (e->owner == uw->owner) e->type = USDL_EV_NONE;
       }
+   forget_fingers(SDL_GetWindowID(uw->win));
 #if defined(Graphics3D) && HAVE_LIBGL
    gl_unlink_l(uw);
 #endif                                  /* Graphics3D && HAVE_LIBGL */
@@ -1184,6 +1186,126 @@ static void text_event(SDL_TextInputEvent *t, struct usdlwin *uw)
 }
 
 /*
+ * Fingers.  SDL names a finger by its touch device and an id that mean
+ * nothing to a program.  Here each finger that is down has a number from
+ * 1, the lowest one free, and belongs to the window it went down in.
+ */
+static struct {
+   SDL_WindowID win;                    /* 0: the number is free */
+   SDL_TouchID touch;
+   SDL_FingerID id;
+   int x, y;                            /* where it was last */
+   } fingers[USDL_FINGERS];
+
+/*
+ * A finger's position, which SDL gives as 0..1 of the window, in the
+ * window's Unicon pixels.
+ */
+static void finger_pos(struct usdlwin *uw, float fx, float fy, int *x, int *y)
+{
+   int w = 1, h = 1;
+   SDL_GetWindowSize(uw->win, &w, &h);
+   *x = (int)(fx * (float)w);
+   *y = (int)(fy * (float)h);
+   get_size_l(uw, &w, &h);
+   if (*x > w - 1) *x = w - 1;
+   if (*y > h - 1) *y = h - 1;
+   if (*x < 0) *x = 0;
+   if (*y < 0) *y = 0;
+}
+
+/*
+ * Queue the release of finger number n + 1 as taken away by the system.
+ */
+static void cancel_finger(int n, Uint64 ts)
+{
+   struct usdl_event ev;
+   struct usdlwin *uw = lookup(fingers[n].win);
+
+   fingers[n].win = 0;
+   if (uw == NULL) return;
+   base_event(&ev, USDL_EV_FUP, uw, ts);
+   ev.finger = n + 1;
+   ev.cancel = 1;
+   ev.x = fingers[n].x;
+   ev.y = fingers[n].y;
+   push_event(&ev);
+}
+
+/*
+ * The fingers that are down in a window, or in every window if id is 0,
+ * are taken away: the window lost the input focus or the application
+ * left the foreground.
+ */
+static void cancel_fingers(SDL_WindowID id, Uint64 ts)
+{
+   int n;
+   for (n = 0; n < USDL_FINGERS; n++)
+      if (fingers[n].win != 0 && (id == 0 || fingers[n].win == id))
+         cancel_finger(n, ts);
+}
+
+/*
+ * The fingers that are down in a window which is being closed belong to no
+ * window until they go down again.
+ */
+static void forget_fingers(SDL_WindowID id)
+{
+   int n;
+   for (n = 0; n < USDL_FINGERS; n++)
+      if (fingers[n].win == id)
+         fingers[n].win = 0;
+}
+
+static void finger_event(SDL_TouchFingerEvent *f)
+{
+   struct usdl_event ev;
+   struct usdlwin *uw;
+   int n, type;
+
+   /* a mouse that SDL also reports as a finger arrives as the mouse */
+   if (f->touchID == SDL_MOUSE_TOUCHID) return;
+   for (n = 0; n < USDL_FINGERS; n++)
+      if (fingers[n].win != 0 && fingers[n].touch == f->touchID &&
+          fingers[n].id == f->fingerID)
+         break;
+   if (f->type == SDL_EVENT_FINGER_DOWN) {
+      if (n < USDL_FINGERS)               /* its release never came */
+         cancel_finger(n, f->timestamp);
+      if (lookup(f->windowID) == NULL) return;
+      for (n = 0; n < USDL_FINGERS && fingers[n].win != 0; n++)
+         ;
+      if (n == USDL_FINGERS) return;
+      fingers[n].win = f->windowID;
+      fingers[n].touch = f->touchID;
+      fingers[n].id = f->fingerID;
+      type = USDL_EV_FDOWN;
+      }
+   else if (n == USDL_FINGERS)
+      return;
+   else if (f->type == SDL_EVENT_FINGER_CANCELED) {
+      cancel_finger(n, f->timestamp);
+      return;
+      }
+   else
+      type = (f->type == SDL_EVENT_FINGER_UP) ? USDL_EV_FUP : USDL_EV_FMOTION;
+
+   if ((uw = lookup(fingers[n].win)) == NULL) {
+      fingers[n].win = 0;
+      return;
+      }
+   if (type == USDL_EV_FUP)
+      fingers[n].win = 0;
+   base_event(&ev, type, uw, f->timestamp);
+   ev.finger = n + 1;
+   finger_pos(uw, f->x, f->y, &ev.x, &ev.y);
+   fingers[n].x = ev.x;
+   fingers[n].y = ev.y;
+   ev.mods = mods_of(SDL_GetModState());
+   push_event(&ev);
+}
+
+/*
  * Translate one SDL event, queueing zero or more Unicon-level events.
  */
 static void translate(SDL_Event *e)
@@ -1227,6 +1349,9 @@ static void translate(SDL_Event *e)
       ev.button = e->button.button;
       ev.x = (int)e->button.x;
       ev.y = (int)e->button.y;
+      /* a pen's tip is a finger too; the buttons on its side are not */
+      ev.touch = (e->button.which == SDL_TOUCH_MOUSEID ||
+                  (e->button.which == SDL_PEN_MOUSEID && ev.button == 1));
       ev.mods = mods_of(SDL_GetModState());
       push_event(&ev);
       return;
@@ -1236,6 +1361,8 @@ static void translate(SDL_Event *e)
       ev.x = (int)e->motion.x;
       ev.y = (int)e->motion.y;
       ev.buttons = (int)(e->motion.state & 7);
+      ev.touch = (e->motion.which == SDL_TOUCH_MOUSEID ||
+                  (e->motion.which == SDL_PEN_MOUSEID && (ev.buttons & 1)));
       ev.mods = mods_of(SDL_GetModState());
       push_event(&ev);
       return;
@@ -1299,6 +1426,8 @@ static void translate(SDL_Event *e)
       return;
    case SDL_EVENT_WINDOW_FOCUS_GAINED:
    case SDL_EVENT_WINDOW_FOCUS_LOST:
+      if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST)
+         cancel_fingers(e->window.windowID, e->window.timestamp);
       if ((uw = lookup(e->window.windowID)) == NULL) return;
       base_event(&ev, USDL_EV_FOCUS, uw, e->window.timestamp);
       ev.key = (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
@@ -1307,6 +1436,16 @@ static void translate(SDL_Event *e)
    case SDL_EVENT_WINDOW_MOUSE_ENTER:
       if ((uw = lookup(e->window.windowID)) == NULL) return;
       install_cursor(uw->cursor);
+      return;
+   case SDL_EVENT_FINGER_DOWN:
+   case SDL_EVENT_FINGER_MOTION:
+   case SDL_EVENT_FINGER_UP:
+   case SDL_EVENT_FINGER_CANCELED:
+      finger_event(&e->tfinger);
+      return;
+   case SDL_EVENT_WILL_ENTER_BACKGROUND:
+   case SDL_EVENT_DID_ENTER_BACKGROUND:
+      cancel_fingers(0, e->common.timestamp);
       return;
    default:
       return;

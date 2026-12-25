@@ -2528,6 +2528,12 @@ int setinputmask(wbp w, char *val)
    else {
       ws->inputmask &= ~WindowFocusMask;
       }
+   if (strchr(val,'t')) {
+      ws->inputmask |= TouchInputMask;
+      }
+   else {
+      ws->inputmask &= ~TouchInputMask;
+      }
 
    if (ws->win)
       XSelectInput(ws->display->display, ws->win, XMasks(ws->inputmask));

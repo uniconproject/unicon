@@ -1771,6 +1771,7 @@ static inline word uq_char_key(const unsigned char *p, int w)
          #define xmod_control (curpstate->Xmod_Control)
          #define xmod_shift (curpstate->Xmod_Shift)
          #define xmod_meta (curpstate->Xmod_Meta)
+         #define amperFinger (curpstate->AmperFinger)
       #ifdef Graphics3D
          #define amperPick   (curpstate->AmperPick)
       #endif                            /* Graphics3D */

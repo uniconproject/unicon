@@ -86,6 +86,7 @@
 #define KeyReleaseMask       (1L<<1)
 #define WindowClosureMask    (1L<<2)
 #define WindowFocusMask      (1L<<3)
+#define TouchInputMask       (1L<<4)
 
 #define ControlMask          (1L << 16L)
 #define Mod1Mask             (2L << 16L)

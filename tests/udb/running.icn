@@ -1,0 +1,192 @@
+#
+# running.icn: what udb does for an editor while the program runs, in
+# loops of several kinds: it sets a breakpoint and pauses the program.
+# No signal is sent to udb, so that only its clock ticks let it hear of
+# the requests, and the test runs on every system.
+#
+# The two connections of udb belong to it alone: another program that
+# connects first, and does not know the word, is turned away.  A udb that
+# connects and then says nothing is given up.
+#
+# UDB is the udb to test.  This program started with "mute" is one that
+# says nothing.
+#
+import dap
+
+global c            # the client
+global out          # what the program has written since the last look
+global stops        # the reasons of the stops
+global got          # label -> what a callback was called with
+global over         # what the session's end said
+
+class Watcher()
+   method on_stopped(body)
+      put(stops, body["reason"])
+   end
+   method on_output(body)
+      if body["category"] === "stdout" then out ||:= map(body["output"], "\r", " ")
+      else if find("signal", body["output"]) then write("udb says: ", body["output"])
+   end
+   method on_breakpoints(body)
+      got["breakpoints"] := (body["breakpoints"][1])["line"] | "none"
+   end
+   method on_terminated(body)
+      over := "exit status " || \body["exitCode"] | \body["error"] | "no reason"
+   end
+end
+
+procedure on_answer(body, why, label)
+   got[label] := \body | "refused: " || \why | "nothing"
+end
+
+procedure now()
+   local t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+#
+# Let the client work until what p tells of has come; two minutes at
+# most.
+#
+procedure await(p, args[])
+   local t, L
+   t := now()
+   while now() - t < 120000 do {
+      if p ! args then return
+      L := []
+      every put(L, c.inputs())
+      if *L > 0 then select(L, 20) else delay(20)
+      c.process()
+      }
+   write("gave up in state ", c.state, ": ", \c.error | "no error")
+end
+
+procedure is_state(s)
+   return c.state == s
+end
+
+procedure is_known(label)
+   return \got[label]
+end
+
+procedure is_stopped(n)
+   return *stops >= n & c.state == "stopped"
+end
+
+procedure has_written(s)
+   return find(s, out)
+end
+
+# the stop that comes, and the procedure where the program is
+procedure stopped()
+   local name
+   await(is_stopped, 1)
+   got := table()
+   c.stack(, on_answer, "stack")
+   await(is_known, "stack")
+   # in the co-expression there is no procedure to name
+   if type(got["stack"]) == "table" then
+      got["stack"]["stackFrames"][1]["name"] ? name := tab(upto('(') | 0)
+   write("stopped: ", get(stops), if \name == ("each" | "long") then ", in " || name else "")
+end
+
+procedure loop(src, name, line)
+   write("--- ", name)
+   out := ""
+   c.send_input(name || "\n")
+   await(has_written, "in " || name)
+   # a breakpoint is set while the program runs, and stops it
+   got := table()
+   c.set_breakpoints(src, [line])
+   await(is_known, "breakpoints")
+   write("breakpoint at line ", got["breakpoints"])
+   stopped()
+   got := table()
+   c.set_breakpoints(src, [])
+   await(is_known, "breakpoints")
+   c.resume()
+   # it goes on, until it is asked to stop
+   got := table()
+   c.request("pause", table("threadId", 1), , on_answer, "pause")
+   await(is_known, "pause")
+   stopped()
+   got := table()
+   c.evaluate("going := &null", 0, "watch", , on_answer, "value")
+   await(is_known, "value")
+   write("going is ", got["value"]["result"])
+   c.resume()
+   await(has_written, "out of " || name)
+   write("state ", c.state, ", more stops: ", *stops)
+end
+
+# connect to the port where the client waits for udb
+procedure intruder(what, s)
+   local f
+   f := open(c.address, "n", 5000) | {
+      write(what, ": cannot connect")
+      fail
+      }
+   writes(f, s)
+   return f
+end
+
+# what becomes of a connection that is not udb's
+procedure turned_away(what, f)
+   writes(what, ": ")
+   if *select(f, 20000) = 0 then write("still connected")
+   else if reads(f, 1) then write("is spoken to")
+   else write("turned away")
+   close(f)
+end
+
+# a udb that connects, says the word and nothing after it
+procedure mute(port)
+   local s
+   s := open("127.0.0.1:" || port, "n") | stop("cannot connect")
+   writes(s, read(), " dap\n")
+   while reads(s, 1)
+end
+
+procedure main(args)
+   local udb, w, src, prog, silent, wrong, t
+   if args[1] == "mute" then return mute(args[-1])
+
+   udb := getenv("UDB") | "../../bin/udb"
+   prog := "local/loops"
+   src := chdir() || "/local/loops.icn"
+   stops := []
+   out := ""
+   got := table()
+
+   c := DapClient([udb], "local/running.err")
+   every c.listen(w := "stopped" | "output" | "breakpoints" | "terminated", Watcher(), "on_" || w)
+   c.start(prog) | stop("cannot start: ", c.error)
+   silent := intruder("one that says nothing", "")
+   wrong := intruder("one that does not know the word", repl("0", *c.token) || " dap\n")
+   await(is_state, "running")
+   turned_away("one that says nothing", silent)
+   turned_away("one that does not know the word", wrong)
+   if open(c.address, "n", 2000) then write("the port is still open")
+   else write("the port is closed")
+
+   loop(src, "each", 28)
+   loop(src, "long", 36)
+   loop(src, "coexp", 46)
+
+   write("--- the end of a program that runs")
+   out := ""
+   c.send_input("each\n")
+   await(has_written, "in each")
+   c.stop(5000)
+   write("state ", c.state, ", udb ", if *c.zombies = 0 then "has ended" else "has not ended")
+
+   write("--- a udb that says nothing")
+   c := DapClient(["./running", "mute"], "local/running.err")
+   c.listen("terminated", Watcher(), "on_terminated")
+   c.limit := 1500
+   c.start(prog) | stop("cannot start: ", c.error)
+   await(is_state, "dead")
+   write("state ", c.state, ", ", over)
+   c.stop()
+   write("udb ", if *c.zombies = 0 then "has ended" else "has not ended")
+end

@@ -16,18 +16,33 @@ watchpoints: set set
 watchpoints: Setting the watchpoint is failed. Undefined Command: "vwatch n = " Try "help" for assistance.
 watchpoints:
 stopped: breakpoint
-breakpoints: 21
+breakpoints: 17
+stopped: breakpoint
+n is 8
+stopped: breakpoint
+n is 3
+breakpoints: 17 21 (the hit condition is not understood)
+stopped: breakpoint
+n is 0
 stopped: breakpoint
 frames: 15
 exited: 0
 terminated
 stackTrace: refused
 --- without a terminal
+from another address, the editor: refused
+from another address, the terminal: refused
+breakpoints: 22 46 not set
 breakpoints: 28
 stopped: breakpoint
 program: arg: one
 program: arg: two words
 program: in sp ace with a value
+breakpoints: 31
+stopped: breakpoint
+i is 1
+stopped: breakpoint
+i is 2
 breakpoints: 39
 stopped: breakpoint
 frame: square(n=2) line 39, source found
@@ -35,7 +50,8 @@ frame: main(args=list line 31, source found
 Locals of frame 1: c=object Counter i=2 line=&null total=1
 Statics of frame 1: runs=0
 Parameters of frame 1: args=list
-breakpoints: 11
+breakpoints: 32 11
+stopped: breakpoint, in its condition: Invalid expression
 stopped: breakpoint
 Locals of frame 0: was=0
 Parameters of frame 0: n=14 self=object Counter
@@ -43,13 +59,36 @@ watch was + n: 14
 watch was > n: failure
 evaluate: refused
 evaluate: refused
+watch count * 2: 0
+watch self.step := 4: 4
+watch step: 4
+watch step := 1: 1
+watch self.step: 1
+hover step: 1
+evaluate: refused
 set was to n + 1: 15
 setVariable: refused
 setVariable: refused
+self: count=0 step=1
+set step: 2
+list: [1]=object Counter [2]=3
+set: 7=7 "a"="a"
+setVariable: refused
+all of them: [1]="b" [3]=4 ["a"]=0 ["c"]="d"
+two after the first: [3]=4 ["a"]=0
+all of them: [1]=10 [2]=20 [3]=30 [4]=40
+two after the first: [2]=20 [3]=30
+program: spinning
+evaluate: refused
+breakpoints: 53
+stopped: breakpoint
 breakpoints:
+pause: done
+stopped: pause
 stopped: pause
 pause: done
-in spin()
+in spin(how="spin")
+stopped: trace
 program: read: spin
 exited: 2
 udb has ended

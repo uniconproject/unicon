@@ -31,7 +31,7 @@ procedure main(args)
       total +:= square(i)
    c.bump(total)
    line := read()
-   if line == "spin" then spin()
+   if line == ("spin" | "crash") then spin(line)
    write("read: ", line)
    exit(*args)
 end
@@ -42,11 +42,13 @@ end
 
 global spinning
 
-# goes on until the debugger ends it
-procedure spin()
+# goes on until the debugger ends it, or has a run-time error
+procedure spin(how)
    local turns
    turns := 0
+   if how == "crash" then return turns + how
    spinning := 1
+   write("spinning")
    while \spinning do
       turns +:= 1
 end

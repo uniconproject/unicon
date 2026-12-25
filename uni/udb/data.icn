@@ -54,23 +54,26 @@ method printGlobals(level)
 end
 
 #
+# Succeeds if frame n of program ce has a local, parameter or static of
+# the given name.
+#
+method inFrame(name, ce, n)
+   return name == (localnames(ce, n) | paramnames(ce, n) | staticnames(ce, n))
+end
+
+#
 # Value of global name in ce. variable() searches the selected frame's
 # parameters, locals and statics before the global table, so a local of
 # the same name hides the global. A frame that does not declare name
 # resolves it to the global; use the first such frame.
 #
 method globalVariable(name, ce)
-   local n, top, shadowed, i
+   local n, top, i
 
    top := keyword("level", ce) - 1
-   every n := 0 to top do {
-      shadowed := &null
-      every name == (localnames(ce, n) | paramnames(ce, n) |
-                     staticnames(ce, n)) do
-         shadowed := 1
-      if /shadowed & (i := variable(name, ce, n)) then
+   every n := 0 to top do
+      if not inFrame(name, ce, n) & (i := variable(name, ce, n)) then
          return i
-      }
 end
 
 #
@@ -643,6 +646,7 @@ method cmdEval(cmd)
       outputTable["consoleMsg"] := "\n   "||ximage(resTable["result"])
       outputTable["result"] := resTable["result"]
       outputTable["failed"] := \resTable["failed"]
+      outputTable["unknown"] := resTable["unknown"]
       outputTable["success"] := "__true__"
       DState.Write(outputTable)
    }
@@ -650,13 +654,23 @@ end
 
 method evaluate(expr)
    local sfile, sc, level, CMonitored, vars := table(), idents, links := set(), imports := set()
+   local varName, object, fields := set(), unknown := set()
 
    CMonitored := DState.coState.target.val
    level := DState.coState.target.curr_frame
 
    pkgs := DState.srcFile.getPackages()
    idents := getIdentifiers(expr)
-   every vars[varName := !idents["vars"]] := variable(varName, CMonitored, level, 1)
+   # in a method, the fields of its object are variables
+   if inFrame("self", CMonitored, level) then
+      object := variable("self", CMonitored, level, 1)
+   every varName := !idents["vars"] do
+      if not inFrame(varName, CMonitored, level) & varName == fieldnames(\object) then {
+         vars[varName] := object[varName]
+         insert(fields, varName)
+      }
+      else if not (vars[varName] := variable(varName, CMonitored, level, 1)) &
+         not proc(varName, 0) then insert(unknown, varName)
 
    every prc := !idents["procs"] do {
       src := &null
@@ -712,11 +726,18 @@ method evaluate(expr)
       resTable := @ coex
 
       every varName := key(vars) do {
-         variable(varName, CMonitored, level, 1) := resTable["vars"][varName]
+         if member(fields, varName) then {
+            # the expression may have assigned to it by way of self
+            if resTable["vars"][varName] ~=== vars[varName] then
+               object[varName] := resTable["vars"][varName]
+         }
+         else
+            variable(varName, CMonitored, level, 1) := resTable["vars"][varName]
       }
 
       evalResult := [
          "result": resTable["result"]
+         "unknown": unknown
       ]
       evalResult["error"] := \resTable["error"]
       evalResult["failed"] := \resTable["failed"]

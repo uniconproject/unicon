@@ -1,0 +1,48 @@
+#
+# The program of the test "running": it goes round a loop until the
+# debugger ends it, and then reads which loop is the next one.
+#
+global going
+
+procedure main()
+   local how
+   while how := read() do {
+      going := 1
+      write("in ", how)
+      case how of {
+         "each": each()
+         "long": long()
+         "coexp": coexp()
+         }
+      write("out of ", how)
+      }
+end
+
+# a generator is resumed each time around
+procedure each()
+   local i, n
+   every i := seq() do
+      if /going then
+         return n
+      else
+         n := i
+end
+
+# nearly all of the time is spent in a function
+procedure long()
+   local n
+   n := 0
+   while \going do
+      n +:= *repl("abc", 1000000)
+   return n
+end
+
+# a co-expression gives the numbers of a generator
+procedure coexp()
+   local c, n
+   c := create seq()
+   n := 0
+   every n +:= |@c do
+      if /going then
+         return n
+end

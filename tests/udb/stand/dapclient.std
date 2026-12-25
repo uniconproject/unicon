@@ -1,0 +1,70 @@
+--- a session
+state starting, start again fails, the stack cannot be asked for
+breakpoints of ide.icn: 29 at 29 39 at 39 500 not set
+stopped: breakpoint, in main(args=list ide.icn:29
+program: arg: one
+program: arg: two words
+program: in sp ace with a value
+Locals of frame 0: c=object Counter i=&null line=&null total=&null
+Statics of frame 0: runs=0
+Parameters of frame 0: args=list
+stopped: breakpoint, in square(n=2) ide.icn:39 main(args=list ide.icn:31
+Parameters of frame 0: n=2
+Locals of frame 1: c=object Counter i=2 line=&null total=1
+Statics of frame 1: runs=0
+Parameters of frame 1: args=list
+total is set to 101
+n * n: 4
+n > 2: failure
+n +: refused: Invalid expression
+stopped: step, in main(args=list ide.icn:30
+breakpoints of ide.icn: 31 at 31
+stopped: breakpoint, in main(args=list ide.icn:31
+stops: 1
+stopped: step, in square(n=3) ide.icn:39 main(args=list ide.icn:31
+breakpoints of ide.icn:
+state running, the stack cannot be asked for, a step cannot be made
+program: spinning
+breakpoints of ide.icn: 35 at 35
+state running, pause is asked for
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+1: 1
+udb says of it: nothing
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+stopped: pause, in spin(how="spin") ide.icn: main(args=list ide.icn:
+2: 2
+udb says of it: received a signal SIGINT.
+spinning := &null: &null
+stopped: breakpoint, in main(args=list ide.icn:35
+program: read: spin
+state ended, exit status 2
+state off, udb has ended, inputs none
+--- the same program again, with a run-time error
+breakpoints of ide.icn:
+program: arg: one
+program: arg: two words
+program: in sp ace with a value
+offending value: "crash"
+stopped: exception, in spin(how="crash") ide.icn:49 main(args=list ide.icn:34
+state stopped after exception, stops: 2
+state off
+--- udb dies
+breakpoints of ide.icn: 29 at 29
+stopped: breakpoint, in main(args=list ide.icn:29
+state dead, udb has gone, a request cannot be sent
+--- stopped while the program runs
+breakpoints of ide.icn:
+program: arg: one
+program: arg: two words
+program: in sp ace with a value
+state off, udb has ended
+--- a program that was not built, and no udb
+state unavailable: local/sp ace/nothing: build it first
+state unavailable: no-such-udb is not found, process fails
+state dead: udb does not start
+--- a process that is not the client's
+stop() returns soon, the process goes on, waited for: 0

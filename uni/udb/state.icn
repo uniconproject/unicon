@@ -210,6 +210,9 @@ method constructEventMask()
          }
       }
 
+      # the adapter reads the editor's requests at clock ticks
+      if \mode == "--adapter" then eventMask ++:= cset(E_Tick)
+
       # debug the agent mask
       #write("------[state.icn: eventMask]------")
       #every x := !eventMask do

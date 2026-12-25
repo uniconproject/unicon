@@ -46,6 +46,8 @@ class Icode(
    WordBits,     # number of bits in a unicon word
    wordSize,     # 4 on a 32-bit and 8 on a 64-bit machine
    FTC,          # a flag; when it is not null, it holds FT from icode v
+   codeLines,    # source file -> the set of its lines that have code
+   lineStarts,   # source file -> the set of ipcs where the code of a line starts
    icodeVersion  # String holds the Icode Version 32/64 compressed/uncompressed
    )
 
@@ -259,7 +261,7 @@ end
 # Collect the Source files from the executable Icode
 #
 method getSrcFileNames(exeFile)
-   local fNames, fMembers, LLL, p1, x, i, j
+   local fNames, fMembers, LLL, p1, x, i, j, ipcs, names, line, was
 
    openIcodeFile(exeFile)
 
@@ -278,10 +280,12 @@ method getSrcFileNames(exeFile)
       move(i)
 
       LLL := []
+      ipcs := []
+      names := []
       fNames := []
       fMembers := set()
       while i < hdr.linenums do {
-         move(wordSize)
+         put(ipcs, endian(move(wordSize)))
          put(LLL, j := endian(move(wordSize)))
          i +:= (wordSize * 2)
          }
@@ -290,13 +294,64 @@ method getSrcFileNames(exeFile)
             (x := tab(find("\0")\1)) &
             &fail
 
+         put(names, x)
          if not member(fMembers,x) & x ~== "__faux.icn" then {
             put(fNames,x)
             insert(fMembers,x)
             }
          }
+
+      #
+      # The ipc/line number table follows: an ipc and a line in two
+      # words; the low 16 bits of the line are the line number.  An
+      # ipc belongs to the last file whose first ipc is not above it.
+      #
+      codeLines := table()
+      lineStarts := table()
+      i := hdr.linenums
+      j := 1
+      was := &null
+      while i < hdr.Strcons do {
+         x := endian(move(wordSize))
+         line := endian(move(4)) % 65536
+         move(wordSize - 4)
+         i +:= (wordSize * 2)
+         while ipcs[j + 1] <= x do j +:= 1
+         /codeLines[names[j]] := set()
+         insert(codeLines[names[j]], line)
+         # the entries of a line that follow each other are one piece of code
+         if was ~=== names[j] || ":" || line then {
+            was := names[j] || ":" || line
+            /lineStarts[names[j]] := set()
+            insert(lineStarts[names[j]], x)
+            }
+         }
       }
    return fNames
+end
+
+#
+# The line where a breakpoint on a line of a source file stops the
+# program: the line itself, or the next one with code if it has none.
+# Where the lines with code are not known, it is the line itself.
+# Fails if the file has no code at or after the line.
+#
+method codeLine(fname, line)
+   local S, n
+   S := \(\codeLines)[fname] | return line
+   every n := !sort(S) do
+      if n >= line then return n
+end
+
+#
+# Succeeds if the code at an ipc of a source file is where the code of
+# its line starts, or if that is not known.  The program is elsewhere in
+# the line when a call returns to it, or a generator on it is resumed.
+#
+method startsLine(fname, ipc)
+   local S
+   S := \(\lineStarts)[fname] | return
+   if member(S, ipc) then return
 end
 
 #

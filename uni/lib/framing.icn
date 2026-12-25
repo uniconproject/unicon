@@ -175,6 +175,16 @@ $endif
    end
 
    #
+   # Keep f, a file of this program, from the programs that it starts:
+   # one that goes on would keep the connection open.
+   #
+   method keep(f)
+$ifdef _UNIX
+      fcntl(f, "X", 1)
+$endif
+   end
+
+   #
    # The file of program name: name itself if it has a directory,
    # else the first one of that name in a directory of PATH.
    #
@@ -219,4 +229,25 @@ procedure survive_sigpipe()
 end
 
 procedure sigpipe_survived(s)
+end
+
+#
+# A word of 32 letters and digits that nobody can guess.
+#
+procedure secret()
+   local f, s, c, w
+   s := ""
+   if f := open("/dev/urandom", "ru") |
+           (&features == "secure sockets layer encryption" &
+            open("os", "e", "op=rand")) then {
+      s := bytes(reads(f, 16))
+      close(f)
+      }
+   # else the random numbers of this program, which start at a number of
+   # the operating system
+   while *s < 16 do s ||:= char(?256 - 1)
+   w := ""
+   every c := ord(!s) do
+      w ||:= "0123456789abcdef"[c / 16 + 1] || "0123456789abcdef"[c % 16 + 1]
+   return w
 end

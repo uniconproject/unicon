@@ -99,6 +99,9 @@ method startEvaluator()
            write("[Returning to co-expression ",DState.coState.curr.id,"]")
            }
 
+        # the adapter looks for requests of the editor while the program runs
+        E_Tick:               { (\DState.udap).poll(DState) }
+
         E_Exit:               { handle_Exit()     }
         E_Error:              { handle_Error()    }
         E_Signal:             { handle_Signals()  }
@@ -168,6 +171,7 @@ method handle_Error()
    Message ||:="\n"||DState.srcFile.getSrcLine(cur_file, cur_line)
    Message ||:="\n"||repl("-", keyword("column",MONITORED))||"^"
    Message ||:="\n"||keyword("errortext",MONITORED)
+   Message ||:="\noffending value: "||image(keyword("errorvalue",MONITORED))
    resultTable["consoleMsg"] := Message
    resultTable["type"] := "stderr"
    DState.Write(resultTable)

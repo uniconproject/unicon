@@ -35,6 +35,9 @@ method checkBreakpoint()
    local  cur_file, cur_line, L, bp, id, bpTable
    cur_file := keyword("file", MONITORED)
    if member(breakPoints, cur_file) then {
+      # The program arrives at a line where its code starts: a call that
+      # returns to the line is no arrival, nor is a generator resumed on it.
+      DState.icode.startsLine(cur_file, istate(MONITORED, "ipc_offset")) | fail
       cur_line := keyword("line", MONITORED)
       L := breakPoints[cur_file]
       every bp := !L do {
@@ -448,6 +451,17 @@ method cmdBreak(cmd)
       if not find(".icn",fname) then fname ||:= ".icn"
       fname := DState.srcFile.recordedName(fname)
       }
+
+   # The program stops only at a line that has code: a breakpoint on
+   # another line is set at the next one that has.
+   if \fname & \line then
+      if not (line := DState.icode.codeLine(fname, line)) then {
+         msg := "\n   No code at or after line " || arg || " of " || fname || "."
+         setResultTable(resultTable, "No code at or after line " || arg || " of " || fname,
+                        "__false__", msg)
+         DState.Write(resultTable)
+         return
+         }
 
    #debug("trying to set breakpoint at '",fname,":",line,"'")
    # create breakpoint

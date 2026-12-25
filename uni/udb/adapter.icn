@@ -1,3 +1,5 @@
+$include "defaults.icn"
+
 link ximage
 link strings
 link findre
@@ -7,6 +9,8 @@ global seq, lastUdbCmd, waitingForTerminal, requestQueue, cmdQueue, currStructur
 
 class Adapter(
    port,
+   host,                # the address to listen on, or &null
+   token,               # the word an editor that listens has given, or &null
    sock,
    json_handler,
    dapcomSock,
@@ -26,7 +30,12 @@ class Adapter(
    noFrame,             # why it has no scopes
    conditions,          # breakpoint id -> the expression that must succeed to stop
    pointCondition,      # that of the breakpoint which the command sets
+   hitConditions,       # breakpoint id -> the operator and number its count of arrivals must meet
+   hits,                # breakpoint id -> the arrivals counted so far
+   pointHits,           # the hit condition of the breakpoint which the command sets
    checking,            # the stop at a breakpoint whose condition is evaluated
+   backlog,             # requests read while the program ran, for its next stop
+   resuming,            # not null: the program goes on when the commands have run
    answered             # the sequence numbers of requests that have a response
    )
 
@@ -77,11 +86,18 @@ class Adapter(
             if /cmdElement["answer"] then {
                setsPoint := cmdElement["sets"]
                pointCondition := cmdElement["condition"]
+               pointHits := cmdElement["hits"]
                lastCommand := cmdElement["last"]
             }
             cmd := cmdElement["command"]
             #write("udb command: "||cmd||"\n")
             return cmd
+         }
+         # the program was stopped only to run these commands
+         if \resuming then {
+            resuming := &null
+            push_cmdQueue("cont", , 1)
+            next
          }
          every msg := get_request() do {
             command := msg.get_command()
@@ -197,6 +213,8 @@ class Adapter(
    # Attempt to read messages from client given a socket and returns each message as a generator.
    method get_request()
       local t, msg
+      while msg := get(backlog) do
+         suspend msg
       while t := json_handler.get_msg() do {
          if msg := DAP_Message().from_table(t) then
          suspend msg
@@ -204,6 +222,49 @@ class Adapter(
       # The editor has closed the connection, or what it sent is no
       # message: there is nothing more to wait for.
       disconnect()
+   end
+
+   #<p>
+   # The program runs, and the clock has ticked: read what the editor has
+   # sent meanwhile.  A pause request stops the program.  Breakpoints and
+   # watchpoints are set at once: the program stops for udb's commands
+   # and goes on by itself, unless it is in a step, which they wait for.
+   # A request that needs a stopped program is refused, and the others
+   # are answered, or wait for the next stop.
+   #</p>
+   method poll(DState)
+      local msg, command, pause
+      while *select(sock, 0) > 0 do {
+         msg := DAP_Message().from_table(json_handler.get_msg()) | disconnect()
+         command := msg.get_command()
+         case command of {
+            "pause": {
+               acknowledge(msg.get_seq(), command)
+               pause := 1
+               }
+            "setBreakpoints" | "setDataBreakpoints":
+               if DState.RunCode = (NEXT | STEP | PSTEP) then put(backlog, msg)
+               else {
+                  process_request(msg)
+                  if *cmdQueue > 0 then resuming := 1
+                  }
+            "stackTrace" | "scopes" | "variables" | "setVariable" | "evaluate" |
+            "continue" | "next" | "stepIn" | "stepOut": {
+               refuse(msg, "the program is running")
+               delete(answered, msg.get_seq())
+               }
+            "configurationDone" | "launch" | "runInTerminal": put(backlog, msg)
+            default: process_request(msg)
+            }
+         }
+      if \pause then {
+         resuming := &null
+         json_handler.send_msg(build_event("stopped", [
+            "reason": "pause";
+            "description": "Paused";
+            "threadId": 1]))
+         }
+      if \(pause | resuming) then DState.State := PAUSE
    end
 
    # Create and return a response for client in json format.
@@ -324,13 +385,25 @@ $endif
       tpArgs := \request_arguments["args"] | []
       if type(tpArgs) ~== "list" then tpArgs := argparse(string(tpArgs)) | []
 
+      if \token then {
+         # the editor waits for the program's input and output
+         dapcomSock := dial("run") | {
+            json_handler.send_msg(build_response(request_seq, "__false__", request_command, &null,
+                                 "cannot connect to the editor for the program"))
+            return
+         }
+         acknowledge(request_seq, request_command)
+         load_cmds()
+         return
+      }
+
       dapPort := integer(port) + 10
 
       event := build_request("runInTerminal", [
          "kind": "integrated";
          "cwd": "";
          "title": "udbTerminal";
-         "args": ["udb --dapproxy " || dapPort];
+         "args": ["udb --dapproxy " || dapPort || (" --host " || \host | "")];
          "argsCanBeInterpretedByShell": "__true__"])
       json_handler.send_msg(event)
       waitingForTerminal := 1
@@ -349,7 +422,7 @@ $endif
 
    # Handles all the things required from a client "setBreakpoints" request.
    method set_breakpoints(msg, request_seq, request_command, request_arguments)
-      local pth, filename
+      local pth, filename, hc
 
       if member(request_arguments["source"], "path") then
          pth := request_arguments["source"]["path"]
@@ -369,6 +442,9 @@ $endif
             put_cmdQueue(["b", filename, string(bp["line"])], msg)
             cmdQueue[-1]["sets"] := 1
             cmdQueue[-1]["condition"] := ("" ~== trim(string(\bp["condition"])))
+            # one that is not understood is reported with the breakpoint
+            if hc := "" ~== trim(string(\bp["hitCondition"])) then
+               cmdQueue[-1]["hits"] := hitCondition(hc) | "?"
          }
       }
       else if member(request_arguments, "lines") then {
@@ -436,7 +512,7 @@ $endif
    end
 
    method variables(msg, request_seq, request_command, request_arguments)
-      local reqRef, keyName, struct, structName, vars, k, val, ref, response
+      local reqRef, keyName, struct, vars, keys, k, path, response, first, last
       reqRef := request_arguments["variablesReference"]
       if 0 < integer(reqRef) < 5 then
          put_cmdQueue("print -" || "glsp"[reqRef], msg, 1)
@@ -445,48 +521,68 @@ $endif
       else {
          # any ref passed by vscode has already been stored in currStructuredVars, so just process what's stored in there
          struct := currStructuredVars[reqRef]["value"]
-         structName := currStructuredVars[reqRef]["name"]
          vars := []
-         every k := key(struct) do {
-            val := struct[k]
-            if isStructure(val) then {
-               if type(k) == "string" then
-                  keyName := "\""||k||"\""
-               else
-                  keyName := k
-               put(currStructuredVars, [
-                  "name": structName||"["||keyName||"]"
-                  "value": val
-               ])
-               ref := *currStructuredVars
+         # the keys of the members, and the part of them that is asked for
+         keys := []
+         every put(keys, if type(struct) == "set" then !struct else key(struct))
+         if type(struct) == ("table" | "set") then keys := sort(keys)
+         first := integer(\request_arguments["start"]) + 1 | 1
+         last := first + (0 < integer(\request_arguments["count"])) - 1 | *keys
+         last >:= *keys
+         every k := keys[first to last] do {
+            if type(struct) == "set" then {
+               # a member has no name of its own, and cannot be assigned
+               put(vars, memberVariable(image(k), k))
+               next
             }
-            else {
-               ref := 0
+            # an element by its subscript, a field by its name
+            keyName := if type(struct) == ("list" | "table") then "[" || image(k) || "]" else k
+            # the expression for it, if its structure has one and the key can be written
+            path := &null
+            if type(k) == ("integer" | "real" | "string" | "cset") then
+               path := variablePath(reqRef, keyName)
+            put(vars, memberVariable(keyName, struct[k], path))
             }
-            put(vars, [
-               "name": "["||image(k)||"]"
-               "value": image(val)
-               "type": type(val)
-               "variablesReference": ref
-            ])
-         }
 
          response := build_response(request_seq, "__true__", request_command, table("variables", vars))
          json_handler.send_msg(response)
       }
    end
 
-   method setVariable(msg, request_arguments)
-      local varName, varVal, reqRef
-      varVal := request_arguments["value"]
-      reqRef := request_arguments["variablesReference"]
-      if reqRef >= 5 then
-         varName := currStructuredVars[reqRef]["name"]
-      else
-         varName := ""
-      varName ||:= request_arguments["name"]
+   #<p>
+   # A member of a structure for a "variables" response.  A member that
+   # has members gets a reference, under the expression <tt>path</tt>,
+   # which names it in the program.
+   #</p>
+   method memberVariable(name, val, path)
+      local ref := 0
+      if isStructure(val) then {
+         put(currStructuredVars, ["name": path; "value": val])
+         ref := *currStructuredVars
+         }
+      return ["name": name; "value": image(val); "type": type(val); "variablesReference": ref]
+   end
 
-      put_cmdQueue("e "||varName||" := "||varVal, msg, 1)
+   #<p>
+   # The expression for the variable <tt>name</tt> of a scope or
+   # structure: a variable of a scope by its name, an element as the
+   # structure with the subscript, which is its name, a field as the
+   # structure, a dot and the field.
+   # <[fails if it is in a structure that no expression names]>
+   #</p>
+   method variablePath(reqRef, name)
+      local parent
+      if reqRef < 5 then return name
+      parent := \currStructuredVars[reqRef]["name"] | fail
+      return parent || (if name[1] == "[" then name else "." || name)
+   end
+
+   method setVariable(msg, request_arguments)
+      local varName
+      if varName := variablePath(request_arguments["variablesReference"], request_arguments["name"]) then
+         put_cmdQueue("e " || varName || " := " || request_arguments["value"], msg, 1)
+      else
+         refuse(msg, "it is not in a variable, or is a member of a set: it cannot be assigned")
    end
 
    # Answers a request that cannot be done.
@@ -538,13 +634,21 @@ $endif
                "threadId": 1])
             json_handler.send_msg(event)
          }
+         else if outputTable["type"] == "tracepoint" then {
+            event := build_event("stopped", [
+               "reason": "trace";
+               "description": udbRes;
+               "threadId": 1])
+            json_handler.send_msg(event)
+         }
          else if outputTable["type"] == "watchpoint" then {
             event := build_event("stopped", [
                "reason": "data breakpoint";
                "threadId": 1])
             json_handler.send_msg(event)
          }
-         if \showResult then {
+         # nothing that was asked for tells of a signal
+         if \showResult | outputTable["type"] == "signal" then {
             body := [
                "category": "console";
                "output": udbRes]
@@ -604,8 +708,9 @@ $endif
    # A breakpoint with a condition stops the program in udb.  The adapter
    # then has udb evaluate the condition, and tells the editor of the stop
    # if it has a value, or is an error, which the editor shows; if it
-   # fails, the program goes on.  A step that ends at the breakpoint's
-   # line is a stop of its own.
+   # fails, the program goes on.  So it does when the breakpoint has a hit
+   # condition that the count of these arrivals does not meet.  A step
+   # that ends at the breakpoint's line is a stop of its own.
    # <[returns if it has dealt with the result of udb]>
    #</p>
    method conditional_stop(res)
@@ -615,14 +720,19 @@ $endif
          cmdQueue[1]["check"] := res
          return
       }
-      if res["type"] === "step" & \(cmdQueue[1])["check"] then {
+      if res["type"] === "breakpoint" & not counted(res["id"]) then {
+         push_cmdQueue("cont", , 1)
+         cmdQueue[1]["passing"] := 1
+         return
+      }
+      if res["type"] === "step" & \((\cmdQueue[1])["check" | "passing"]) then {
          pop(cmdQueue)
          fail
       }
       stop := \checking | fail
       checking := &null
       res["type"] === "eval" | fail
-      if \res["failed"] then
+      if \res["failed"] | (res["success"] ~=== "__false__" & not counted(stop["id"])) then
          push_cmdQueue("cont", , 1)
       else {
          why := stop["consoleMsg"]
@@ -639,6 +749,46 @@ $endif
    end
 
    #<p>
+   # A hit condition is a number, which may follow one of the operators
+   # <tt>< <= = == > >= %</tt>: the program stops at a breakpoint when the
+   # count of its arrivals there compares so with the number, or with %
+   # is a multiple of it.  Without an operator it stops from that arrival
+   # on.  Arrivals where the breakpoint's condition fails do not count.
+   # <[returns the operator and the number]>
+   # <[fails if the text is not a hit condition]>
+   #</p>
+   method hitCondition(s)
+      local op, n
+      string(s) ? {
+         tab(many(' \t'))
+         op := =("<=" | ">=" | "==" | "=" | "<" | ">" | "%") | ">="
+         tab(many(' \t'))
+         n := (0 < integer(tab(many(&digits)))) | fail
+         tab(many(' \t'))
+         if pos(0) then return [op, n]
+         }
+   end
+
+   #<p>
+   # Count an arrival at a breakpoint.
+   # <[fails if the breakpoint has a hit condition which the count does
+   #   not meet]>
+   #</p>
+   method counted(id)
+      local c, n
+      c := \hitConditions[id] | return
+      n := hits[id] +:= 1
+      return case c[1] of {
+         "<": n < c[2]
+         "<=": n <= c[2]
+         "=" | "==": n = c[2]
+         ">": n > c[2]
+         ">=": n >= c[2]
+         "%": n % c[2] = 0
+         }
+   end
+
+   #<p>
    # A "setBreakpoints" or "setDataBreakpoints" request is a command that
    # clears the points of the file or all watchpoints, and one command for
    # each point to set.  A command can write several messages, or none.
@@ -648,10 +798,15 @@ $endif
    method endCommand()
       if \setsPoint then {
          conditions[(\point)["id"]] := pointCondition
+         if pointHits === "?" then {
+            pointHits := &null
+            (\point)["message"] := "the hit condition is not understood: the program stops at every arrival"
+            }
+         hitConditions[(\point)["id"]] := pointHits
          put(pointList, \point | ["verified": "__false__"; "message": \pointError | "not set"])
       }
       if \lastCommand then endRequest(currentRequestBody)
-      setsPoint := lastCommand := point := pointError := pointCondition := &null
+      setsPoint := lastCommand := point := pointError := pointCondition := pointHits := &null
    end
 
    #<p>
@@ -810,26 +965,12 @@ $endif
 
    # Succeeds if a value has members for a "variables" request to show.
    method isStructure(val)
-      return type(val) == ("list" | "table") | match("record" | "object", image(val))
+      return type(val) == ("list" | "table" | "set") | match("record" | "object", image(val))
    end
 
    method addStructuredVar(val)
-      local varName, reqRef
-      reqRef := currentRequestBody.get_arguments()["variablesReference"]
-      if isStructure(val) then {
-         if reqRef >= 5 then
-            varName := currStructuredVars[reqRef]["name"]
-         else
-            varName := ""
-         varName ||:= currentRequestBody.get_arguments()["name"]
-         put(currStructuredVars, [
-            "name": varName
-            "value": val
-         ])
-         return *currStructuredVars
-      }
-      else
-         return 0
+      local a := currentRequestBody.get_arguments()
+      return memberVariable(a["name"], val, variablePath(a["variablesReference"], a["name"]))["variablesReference"]
    end
 
    method processSetVariableResult(res)
@@ -859,13 +1000,11 @@ $endif
    end
 
    method processEvaluateResult(res, noBody)
-      local event, body, response, context, ref
+      local event, body, response, ref, name
 
       if isStructure(res["result"]) then {
-         put(currStructuredVars, [
-            "name": ""
-            "value": res["result"]
-         ])
+         # a value, not a variable: its members cannot be assigned
+         put(currStructuredVars, ["value": res["result"]])
          ref := *currStructuredVars
       }
       else
@@ -875,6 +1014,10 @@ $endif
          if res["success"] == "__true__" then {
             if \noBody then {
                response := build_response(currentRequestBody.get_seq(), "__true__", currentRequestBody.get_command())
+            }
+            else if name := unknownName(res["unknown"]) then {
+               refuse(currentRequestBody, name || " is not a variable here")
+               return
             }
             else if \res["failed"] then {
                # the expression has no result
@@ -954,6 +1097,23 @@ $endif
       }
    end
 
+   #<p>
+   # The name that the expression of a "hover" request begins with, if
+   # it is in the set <tt>unknown</tt>: the text under the mouse need not
+   # belong to the frame, and its name is then no variable that is null.
+   # <[fails for other requests and if the name is known]>
+   #</p>
+   method unknownName(unknown)
+      local args, name
+      args := currentRequestBody.get_arguments()
+      if args["context"] === "hover" then
+         args["expression"] ? {
+            tab(many(' \t'))
+            name := tab(many(&letters ++ &digits ++ '_'))
+         }
+      return member(\unknown, \name) & name
+   end
+
    # Handles all the things required from a client "evaluate" request.
    method evaluate(msg, request_seq, request_command, request_arguments)
       local res, expression, result := "", isEvalExp
@@ -1026,7 +1186,7 @@ $endif
    method open_sock(port)
       local sock
       if /port then return "port not declared"
-      port := (if &features == "MacOS" then "127.0.0.1" else "") || ":" || port
+      port := (\host | if &features == "MacOS" then "127.0.0.1" else "") || ":" || port
 
       every !5 do
          # IPv4: a listener on FreeBSD and Haiku would take IPv6 alone,
@@ -1043,10 +1203,24 @@ $endif
       #write("udap failed to open port: " || port)
    end
 
+   #<p>
+   # Connect to the editor that listens on the port, and say the word that
+   # it has given and what the connection is for: "dap" for the protocol,
+   # "run" for the input and output of the program.
+   # <[returns the connection]>
+   # <[fails if the editor has gone]>
+   #</p>
+   method dial(purpose)
+      local s
+      s := open(host || ":" || port, "n") | fail
+      writes(s, token, " ", purpose, "\n") | fail
+      return s
+   end
+
    # Attempt to open communication port for client and set default class parameters.
    method startup()
       local names := [: "-"||!"glsp" :], values := ["Globals", "Locals", "Statics", "Params"]
-      sock := open_sock(port)
+      sock := if \token then dial("dap") else open_sock(port)
       if /sock then stop("failed to connect to ",port)
       json_handler := JSON_HTTPSocket(sock)
 
@@ -1060,13 +1234,19 @@ $endif
       showResult := &null
       lastUdbCmd := ""
       requestQueue := []
+      backlog := []
       cmdQueue := []
       pointList := []
       scopesList := []
       answered := set()
       conditions := table()
+      hitConditions := table()
+      hits := table(0)
    end
 
-   initially
+   initially(port, host, token)
+      self.port := port
+      self.host := host
+      self.token := token
       startup()
 end

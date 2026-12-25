@@ -39,11 +39,11 @@ SKIP += print
 endif
 
 # These start udb in the background and end it with kill().
-WINSKIP=adapter dapproxy
+WINSKIP=adapter dapproxy dapclient
 
 # udb needs event monitoring, otherwise skip...
 ifeq ($(CON),event monitoring)
-TARGETS=$(UDBTST) adapter dapproxy
+TARGETS=$(UDBTST) adapter dapproxy dapclient running
 else
 skip:
 	@echo "\nEvent monitoring is not available in this build"
@@ -74,8 +74,10 @@ subdir: subprog
 # found from the directory of the program, which was moved with its source
 progdir: PROG=local/moved/away
 progdir: local/moved/away
-adapter dapproxy: TEST_ENV=UDB=$(UDB)
+adapter dapproxy dapclient running: TEST_ENV=UDB=$(UDB)
 adapter: deepprog spaced
+dapclient: spaced
+running: local/loops
 ifeq ($(PAT),pattern type)
 print: printme
 endif
@@ -130,6 +132,10 @@ spaced: data/ide.icn | local
 	@cp $< "local/sp ace/ide.icn"
 	@$(UC) -s -o "local/sp ace/ide" "local/sp ace/ide.icn"
 
+local/loops: data/loops.icn | local
+	@cp $< local/loops.icn
+	@$(UC) -s -o $@ local/loops.icn
+
 # records its source as local/away.icn, which is there only from the
 # directory of the program
 local/moved/away: data/subdir.icn | local
@@ -154,9 +160,9 @@ include $(srcdir)/../Makefile.test
 	@echo
 
 Pure :
-	rm -f *.diff $(PROGS) adapter printfile.tst *.u uniclass.* local/*.out
-	rm -rf local/moved "local/sp ace"
+	rm -f *.diff $(PROGS) adapter dapclient running printfile.tst *.u uniclass.* local/*.out local/*.err
+	rm -rf local/moved "local/sp ace" local/loops*
 
 pure :
-	@rm -f *.diff $(PROGS) adapter printfile.tst *.u uniclass.* local/*.out
-	@rm -rf local/moved "local/sp ace"
+	@rm -f *.diff $(PROGS) adapter dapclient running printfile.tst *.u uniclass.* local/*.out local/*.err
+	@rm -rf local/moved "local/sp ace" local/loops*

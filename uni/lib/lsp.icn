@@ -1,0 +1,495 @@
+#<p>
+# A client for the Language Server Protocol: it starts a language server
+# such as ulsp, exchanges JSON-RPC messages with it over two pipes, and
+# hands the answers to callbacks.
+#</p>
+#<p>
+# <tt>LspClient</tt> never waits for the server.  <tt>request()</tt> and
+# <tt>notify()</tt> queue a message and return; <tt>process()</tt> reads
+# what the server has sent so far, calls the callbacks of the complete
+# messages in it, and writes what the server can take of the queue.  A
+# program calls <tt>process()</tt> when <tt>select()</tt> reports the
+# file that <tt>input()</tt> returns, and from time to time while
+# <tt>unsent()</tt> is not zero.
+#</p>
+#<p>
+# A callback is a procedure, or the name of a method together with its
+# object.  The answer to a request calls it with the result, the error
+# (a table with <tt>code</tt> and <tt>message</tt>, or &null) and the
+# context value given with the request; a notification calls it with the
+# notification's params.
+#</p>
+#<p>
+# Positions in LSP count lines from 0 and characters in UTF-16 code
+# units; <tt>utf16_col()</tt> and <tt>utf16_index()</tt> convert between
+# these and indexes into a line of UTF-8 text.  <tt>path_to_uri()</tt>
+# and <tt>uri_to_path()</tt> convert file names.
+#</p>
+#<p>
+# <b>Author:</b> Jafar Al-Gharaibeh
+#</p>
+
+package lsp
+
+import json
+import framing
+
+#<p>
+# A request that has no answer yet: its method name, and the callback
+# and context that <tt>LspClient.request()</tt> was given.
+#</p>
+record lsp_call(name, object, callback, context)
+
+#<p>
+# A connection to one language server.
+# <[param cmd list: the server program and its arguments]>
+# <[param errfile name of a file for what the server writes to standard
+#   error; &null leaves it where this program's goes]>
+#</p>
+class LspClient : FramedClient(
+   cmd,           # the server program and its arguments, a list
+   errfile,       # file name for the server's standard error, or &null
+   root_uri,      # rootUri of initialize
+   client_caps,   # capabilities of initialize, a table
+   state,         # "off", "starting", "ready", "dead" or "unavailable"
+   capabilities,  # the server's capabilities, from its answer to initialize
+   nextid,        # id of the last request
+   pending,       # id -> lsp_call
+   listeners,     # notification method -> [object, callback]
+   held,          # messages to send once initialize is answered
+   sync,          # id of the request whose answer allows the next writes
+   window         # bytes that may be written before an answer to sync
+   )
+
+   #<p>
+   # Start the server and send it <tt>initialize</tt>.  The state is
+   # "starting" until the server answers, then "ready"; requests and
+   # notifications made meanwhile are sent, in order, when it is ready.
+   # <[param root the rootUri of the workspace, or &null]>
+   # <[param caps table of client capabilities; by default it declares
+   #   <tt>textDocument.rename.prepareSupport</tt>]>
+   # <[fails if the program is not found (state "unavailable"), cannot
+   #   be started, or a server is running]>
+   #</p>
+   method start(root, caps)
+      local prog, pin, pout, p
+      if state == ("starting" | "ready") then fail
+      root_uri := \root
+      client_caps := \caps
+      reap()
+      state := "unavailable"
+      prog := which(cmd[1]) | fail
+      pin := pipe() | fail
+      pout := pipe() | {
+         every close(!pin)
+         fail
+         }
+$ifdef _UNIX
+      # The server must not hold this side's ends of the pipes: it would
+      # never see the end of its input.  A write to a server that has
+      # gone must fail, not end this program.
+      every fcntl(pin[2] | pout[1], "X", 1)
+      survive_sigpipe()
+$endif
+      p := system([prog] ||| cmd[2:0], pin[1], pout[2], errfile, "nowait")
+      close(pin[1])
+      close(pout[2])
+      if /p then {
+         close(pin[2])
+         close(pout[1])
+         fail
+         }
+      pid := p
+      return attach(pout[1], pin[2])
+   end
+
+   #<p>
+   # Use a server that is already running: <tt>i</tt> is a file to read
+   # its messages from and <tt>o</tt> one to write to, which may be the
+   # same file, such as a socket.  Sends <tt>initialize</tt> as
+   # <tt>start()</tt> does.
+   #</p>
+   method attach(i, o)
+      inf := i
+      outf := o
+      buf := ""
+      pending := table()
+      held := []
+      outq := []
+      sync := capabilities := &null
+      nonblocking := if unblock(outf) then 1 else &null
+      state := "starting"
+      request("initialize", table("processId", getpid(), "rootUri", root_uri,
+                                  "capabilities", client_caps))
+      return
+   end
+
+   #<p>
+   # The file to give to <tt>select()</tt>: when it has input,
+   # <tt>process()</tt> has work to do.  Fails if no server is connected.
+   #</p>
+   method input()
+      return \inf
+   end
+
+   #<p>
+   # Succeeds if the server has answered <tt>initialize</tt> and is
+   # still there.
+   #</p>
+   method is_ready()
+      return state == "ready"
+   end
+
+   #<p>
+   # Read what the server has written, without waiting, and call the
+   # callback of every complete message; then write queued messages.
+   # When the server has ended or closed its output the state becomes
+   # "dead", and the requests without an answer are forgotten.
+   # <[returns the number of messages handled]>
+   # <[fails if no server is connected]>
+   #</p>
+   method process()
+      local n
+      if /inf then {
+         reap()
+         fail
+         }
+      n := 0
+      if fill() then
+         while handle(take()) do
+            n +:= 1
+      else
+         closed()
+      send_queued()
+      return n
+   end
+
+   #<p>
+   # Send a request.
+   # <[param name the method, such as "textDocument/hover"]>
+   # <[param params its params, a table or list, or &null for none]>
+   # <[param object the object whose method <tt>callback</tt> names, or
+   #   &null if <tt>callback</tt> is a procedure]>
+   # <[param callback called with the result, the error and
+   #   <tt>context</tt> when the answer arrives; may be &null]>
+   # <[param context any value, passed to the callback]>
+   # <[returns the id of the request]>
+   # <[fails if no server is connected]>
+   #</p>
+   method request(name, params, object, callback, context)
+      local t
+      \inf | fail
+      nextid +:= 1
+      pending[nextid] := lsp_call(name, object, callback, context)
+      t := table("jsonrpc", "2.0", "id", nextid, "method", name)
+      t["params"] := \params
+      send(t)
+      return nextid
+   end
+
+   #<p>
+   # Send a notification: a message that has no answer.
+   # <[fails if no server is connected]>
+   #</p>
+   method notify(name, params)
+      local t
+      \inf | fail
+      t := table("jsonrpc", "2.0", "method", name)
+      t["params"] := \params
+      send(t)
+      return
+   end
+
+   #<p>
+   # Forget request <tt>id</tt>: its answer, if one comes, is dropped.
+   #</p>
+   method forget(id)
+      delete(pending, id)
+      return
+   end
+
+   #<p>
+   # The ids of the requests that have no answer yet.
+   #</p>
+   method waiting()
+      suspend key(pending)
+   end
+
+   #<p>
+   # Have notification <tt>name</tt> from the server, such as
+   # "textDocument/publishDiagnostics", call <tt>callback</tt> with its
+   # params; with no callback, stop doing so.
+   #</p>
+   method listen(name, object, callback)
+      if /callback then delete(listeners, name)
+      else listeners[name] := [object, callback]
+      return
+   end
+
+   #<p>
+   # The number of bytes that requests and notifications have queued and
+   # the server has not taken yet.
+   #</p>
+   method unsent()
+      local n
+      n := 0
+      every n +:= *(!\outq | !\held)
+      return n
+   end
+
+   #<p>
+   # End the server: ask it to shut down, wait for its answer, tell it
+   # to exit, and close the connection.  This takes at most <tt>ms</tt>
+   # milliseconds (300 by default); a server started here that has not
+   # ended as long again after that is killed.  The state becomes "off".
+   #</p>
+   method stop(ms)
+      local t, id
+      /ms := 300
+      t := now()
+      if state == "ready" then {
+         id := request("shutdown")
+         while member(\pending, id) & now() - t < ms do {
+            select(inf, 10)
+            process()
+            }
+         notify("exit")
+         while \inf & unsent() > 0 & now() - t < ms do {
+            select(inf, 10)
+            process()
+            }
+         }
+      closed()
+      state := "off"
+      # with its input closed, a server ends by itself
+      finish(ms)
+      return
+   end
+
+   #<p>
+   # Stop the server, if there is one, and start it again with the
+   # workspace and capabilities of the last <tt>start()</tt>.
+   #</p>
+   method restart()
+      stop()
+      return start()
+   end
+
+   #
+   # Queue message t, a table.  Before the server has answered
+   # initialize, it must get nothing else.
+   #
+   method send(t)
+      local s
+      s := frame(t)
+      if state == "starting" & t["method"] ~=== "initialize" then
+         put(held, s)
+      else {
+         put(outq, s)
+         send_queued()
+         }
+   end
+
+   #
+   # Write what can be written of the queue without the risk that this
+   # program and the server each wait for the other to read.
+   #
+   # Where a write returns when the pipe is full, write until it is.
+   #
+   # Elsewhere a write waits for room, and the server, which reads one
+   # message and then writes all it has to say, may itself be waiting
+   # for room in a pipe that nothing reads meanwhile.  So only what the
+   # pipe holds for certain is written: messages of window bytes
+   # together, or a single message of any size, which the server reads
+   # before it answers anything.  A request for a method no server has
+   # follows them, and the next messages wait for its answer: then the
+   # server has read them all and written all its answers.
+   #
+   method send_queued()
+      local s, room
+      \outf | fail
+      if \nonblocking then
+         write_queued()
+      else if /sync & *outq > 0 then {
+         room := window
+         while s := outq[1] do {
+            if room < window & *s > room then break
+            write_all(s) | return closed()
+            pop(outq)
+            room -:= *s
+            if room <= 0 then break
+            }
+         sync := nextid +:= 1
+         s := frame(table("jsonrpc", "2.0", "id", sync, "method", "$/sync"))
+         write_all(s) | return closed()
+         }
+      return
+   end
+
+   #
+   # Act on one message from the server: the answer to a request, a
+   # request of its own, which is refused, or a notification.
+   #
+   method handle(body)
+      local m, id, name, c, L
+      m := jtous(body) | return
+      type(m) == "table" | return
+      id := m["id"]
+      name := m["method"]
+      if /name then {
+         if id === \sync then {
+            sync := &null
+            send_queued()
+            return
+            }
+         c := \pending[\id] | return
+         delete(pending, id)
+         if state == "starting" & c.name == "initialize" then
+            initialized(m)
+         call(c.object, c.callback, m["result"], m["error"], c.context)
+         }
+      else if \id then
+         send(table("jsonrpc", "2.0", "id", id, "error",
+                    table("code", -32601, "message", "Method not found: " || name)))
+      else if L := \listeners[name] then
+         call(L[1], L[2], m["params"])
+      return
+   end
+
+   # the server's answer to initialize
+   method initialized(m)
+      if /m["error"] & type(m["result"]) == "table" then {
+         capabilities := m["result"]["capabilities"]
+         state := "ready"
+         notify("initialized", table())
+         every put(outq, !held)
+         held := []
+         send_queued()
+         }
+      else
+         closed()
+   end
+
+   # the connection is of no more use
+   method closed()
+      close(\inf)
+      if outf ~=== inf then close(\outf)
+      inf := outf := sync := &null
+      buf := ""
+      pending := table()
+      held := []
+      outq := []
+      put(zombies, \pid)
+      pid := &null
+      state := "dead"
+      reap()
+   end
+
+   initially(cmd, errfile)
+      self.FramedClient.initially()
+      self.cmd := cmd
+      self.errfile := errfile
+      state := "off"
+      nextid := 0
+      pending := table()
+      listeners := table()
+      held := []
+      # less than the smallest pipe, which is 4096 bytes on MS Windows
+      window := 2048
+      client_caps := table("textDocument",
+                           table("rename", table("prepareSupport", "__true__")))
+end
+
+#<p>
+# The file:// URI of a file.
+# <[param p an absolute path; a URI is returned as it is]>
+# <[returns the URI, with %XX for every byte that is not a letter, a
+#   digit or one of -._~/, and a / before a drive letter]>
+#</p>
+procedure path_to_uri(p)
+   local uri, c
+   static plain, hex
+   initial {
+      plain := &letters ++ &digits ++ '-._~/'
+      hex := "0123456789ABCDEF"
+      }
+   if match("file:", p) then return p
+   p := map(bytes(p), "\\", "/")
+   if p ? (any(&letters) & move(1) & =":") then
+      p := "/" || p
+   uri := "file://"
+   p ? repeat {
+      uri ||:= (tab(many(plain)) | "")
+      c := ord(move(1)) | break
+      uri ||:= "%" || hex[c / 16 + 1] || hex[c % 16 + 1]
+      }
+   return uri
+end
+
+#<p>
+# The path of a file:// URI, with its %XX escapes decoded and without
+# the / before a drive letter.
+#</p>
+procedure uri_to_path(u)
+   local p, h
+   static hexdigits
+   initial hexdigits := '0123456789abcdefABCDEF'
+   p := ""
+   bytes(u) ? {
+      ="file://"
+      while p ||:= tab(upto('%')) do {
+         move(1)
+         if h := (any(hexdigits) & any(hexdigits, , &pos + 1) & move(2)) then
+            p ||:= char(integer("16r" || h))
+         else
+            p ||:= "%"
+         }
+      p ||:= tab(0)
+      }
+   if p ? (="/" & any(&letters) & move(1) & =":") then p := p[2:0]
+   return p
+end
+
+#<p>
+# The LSP character of a place in a line.
+# <[param s a line of UTF-8 text]>
+# <[param i an index into <tt>s</tt>, from 1 to one past its end; it
+#   counts what <tt>s[i]</tt> counts, which is bytes unless <tt>s</tt>
+#   is a Unicode string]>
+# <[returns the number of UTF-16 code units before that place]>
+# <[fails if <tt>i</tt> is not an index into <tt>s</tt>]>
+#</p>
+procedure utf16_col(s, i)
+   local b, n, c
+   b := bytes(s[1:i]) | fail
+   n := 0
+   every c := ord(!b) do
+      # a continuation byte adds nothing; a 4-byte character is a pair
+      if c < 16r80 | 16rC0 <= c < 16rF0 then n +:= 1
+      else if c >= 16rF0 then n +:= 2
+   return n
+end
+
+#<p>
+# The place in a line of an LSP character.
+# <[param s a line of UTF-8 text]>
+# <[param u a number of UTF-16 code units from the start of the line]>
+# <[returns the index into <tt>s</tt> of the character there, counted
+#   as <tt>s[i]</tt> counts, which is in bytes unless <tt>s</tt> is a
+#   Unicode string; past the end of <tt>s</tt>, one more for each unit]>
+#</p>
+procedure utf16_index(s, u)
+   local b, i, k, n
+   b := bytes(s)
+   i := k := 1
+   n := 0
+   while i <= *b & n < u do {
+      n +:= if ord(b[i]) >= 16rF0 then 2 else 1
+      i +:= 1
+      while i <= *b & 16r80 <= ord(b[i]) < 16rC0 do i +:= 1
+      k +:= 1
+      }
+   # u may be the second unit of a pair: the place is after the pair
+   u <:= n
+   return (if *b = *s then i else k) + (u - n)
+end

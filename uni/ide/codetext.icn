@@ -1,0 +1,316 @@
+#
+# codetext.icn - what the IDE's language features read out of the text
+#
+# The word that is being typed, the call the cursor is in, the choice
+# and the order of completions, and the text of the server's Markdown.
+# No graphics here: the procedures are also run by tests/ide.
+#
+# Where a procedure is given the text of an editor, ed is an object
+# with the lines in contents and a method line_runs(i), which gives the
+# coloured runs of line i as unicon_scan() does.
+#
+
+#
+# A call the cursor is in: the line and column just after its "(", the
+# line's text up to there, and the number of commas between there and
+# the cursor.
+#
+record code_call(line, col, name, arg)
+
+#
+# A completion as the list shows it: its label, its LSP kind (0 for a
+# reserved word), its place in the order, and its code_rank().
+#
+record code_item(label, kind, key, rank)
+
+#
+# The column where the name that ends before column c of line s begins;
+# the & of a keyword and the $ of a directive belong to it.  Fails if
+# there is no name.
+#
+procedure code_word_start(s, c)
+   local a
+   static ident
+   initial ident := &letters ++ &digits ++ '_'
+   a := c
+   while any(ident, s, 0 < a - 1) do a -:= 1
+   if a < c & any(&digits, s, a) then fail
+   if a > 1 & s[a - 1] == "&" & not any(ident ++ ')]}"\'', s, 0 < a - 2) then
+      a -:= 1
+   else if a > 1 & s[a - 1] == "$" & not upto(~' \t', s[1:a - 1]) then a -:= 1
+   if a = c then fail
+   return a
+end
+
+#
+# Succeeds if the name that begins at column c of line s is a new one
+# that the line declares: nothing is proposed for it.
+#
+procedure code_declares(s, c)
+   local w
+   static names, params, ident
+   initial {
+      ident := &letters ++ &digits ++ '_'
+      names := set()
+      every insert(names, "local" | "static" | "global" | "procedure" |
+                          "method" | "record" | "class" | "package")
+      params := set()
+      every insert(params, "procedure" | "method" | "record" | "class")
+      }
+   s[1:c] ? {
+      tab(many(' \t'))
+      w := tab(many(&letters)) | fail
+      if w == ("abstract" | "initially") then {
+         tab(many(' \t'))
+         w := tab(many(&letters)) | (w == "initially" & "method") | fail
+         }
+      if not member(names, w) then fail
+      # the value a variable is given
+      if member(params, w) then {
+         if not find("(") then {
+            # the classes a class inherits from exist
+            return not find(":")
+            }
+         # after the ) there is a statement
+         return not find(")")
+         }
+      return not find(":=")
+      }
+end
+
+#
+# The members of items, a list of tables with a label and perhaps a
+# kind, that can complete prefix: code_items in the order they are
+# shown.  Letter case is ignored, but labels that match it come first;
+# then the order is by rank.  Each label comes once.  own is the set of
+# the names the text declares, if that is known; top is non-null if the
+# word begins its line, as the declarations of a file do.
+#
+procedure code_choose(items, prefix, own, top)
+   local L, n, p, t, s, seen, k, r
+   L := []
+   seen := set()
+   n := *prefix
+   p := map(prefix)
+   every t := !items do {
+      s := t["label"]
+      if *s >= n & map(s[1:n + 1]) == p & not member(seen, s) then {
+         insert(seen, s)
+         k := \t["kind"] | 0
+         r := code_rank(s, k, own, top)
+         put(L, code_item(s, k, (if s == prefix then 0
+                                 else if match(prefix, s) then 1 else 2) ||
+                                r || map(s) || "\t" || s, r))
+         }
+      }
+   return sortf(L, 3)
+end
+
+#
+# The rank of a completion: variables, what the text declares itself and
+# members, reserved words and keywords, built-in functions, and last,
+# with rank 5, what comes from a library.
+#
+procedure code_rank(s, kind, own, top)
+   static declare
+   initial {
+      declare := set()
+      every insert(declare, "class" | "global" | "import" | "invocable" |
+                            "link" | "package" | "procedure" | "record")
+      }
+   return case kind of {
+      6:         1
+      2 | 5:     2
+      0 | 14:    if /top & member(declare, s) then 4 else 3
+      12 | 17:   4
+      22:        2
+      default:   if member(\own, s) then 2
+                 else if kind = 3 & proc(s, 0) then 4
+                 else 5
+      }
+end
+
+#
+# Succeeds if s occurs in the lines of ed as a whole word, other than
+# at column c of line i.
+#
+procedure code_occurs(ed, s, i, c)
+   local k, j, t
+   static ident
+   initial ident := &letters ++ &digits ++ '_'
+   every k := 1 to *ed.contents do {
+      t := ed.contents[k]
+      every j := find(s, t) do
+         if not (k = i & j = c) & not any(ident, t, 0 < j - 1) &
+            not any(ident, t, j + *s) then return
+      }
+end
+
+#
+# The innermost call round the place (i, c), if a name is called: not
+# the brackets of an expression, a list or a declaration.  It is looked
+# for in line i and in the lines before it that it goes on from.
+#
+procedure code_call_at(ed, i, c)
+   local s, runs, j, depth, arg, ch, n, w, a, r, code
+   static brackets, ident, words, goes_on
+   initial {
+      brackets := '()[]{},;'
+      ident := &letters ++ &digits ++ '_'
+      # a line that ends in one of these goes on in the next line
+      goes_on := '([{,|&+-*/%^=<>~:?@.!'
+      words := set()
+      every insert(words,
+         "if" | "then" | "else" | "while" | "until" | "every" | "do" |
+         "case" | "of" | "return" | "suspend" | "not" | "to" | "by" |
+         "create" | "break" | "repeat" | "critical")
+      }
+   depth := arg := 0
+   every n := 0 to 40 do {
+      s := ed.contents[i] | fail
+      runs := ed.line_runs(i)
+      if n > 0 then {
+         c := *s + 1
+         # the text of the line without its comment
+         if (r := runs[-1]) & r.role == "com" then c := r.col
+         code := trim(s[1:c], ' \t')
+         if not any(goes_on, code[-1]) then fail
+         }
+      j := c - 1
+      while j > 0 do {
+         ch := s[j]
+         if any(brackets, ch) & not code_in_literal(runs, j) then
+            case ch of {
+               ")" | "]" | "}": depth +:= 1
+               ",": if depth = 0 then arg +:= 1
+               ";": if depth = 0 then fail
+               "(" | "[" | "{":
+                  if depth > 0 then depth -:= 1
+                  else {
+                     if ch == "{" then fail
+                     a := j
+                     while any(ident, s, 0 < a - 1) do a -:= 1
+                     w := s[a:j]
+                     if ch == "(" & *w > 0 & not member(words, w) &
+                        not any(&digits, w) then {
+                        # a declaration
+                        if s[1:a] ? ((tab(many(' \t')) | "") &
+                           =("procedure" | "method" | "class" | "record" |
+                             "abstract") & any(' \t')) | w == "initially"
+                        then fail
+                        return code_call(i, j + 1, w, arg)
+                        }
+                     arg := 0
+                     }
+               }
+         j -:= 1
+         }
+      i -:= 1
+      }
+end
+
+#
+# Succeeds if column c is in a comment or a literal of the line that
+# has the given runs.
+#
+procedure code_in_literal(runs, c)
+   local r
+   every r := !runs do
+      if r.col <= c < r.col + r.len & r.role == ("str" | "com") then return
+end
+
+#
+# The lines of the Markdown the server describes a name with: a list of
+# strings without its markup.  The first line is the name's declaration
+# with its kind, as in "local c : Circle".  Lines are broken at width
+# characters; the source file is named without its directory, and not
+# at all when it is own, the file the name is in.
+#
+procedure code_markdown(s, width, own)
+   local L, line, t, heading, w, i
+   static ident
+   initial ident := &letters ++ &digits ++ '_'
+   L := []
+   s ? while not pos(0) do {
+      line := trim(tab(find("\n") | 0), ' \t\r', 0)
+      move(1)
+      if line == ("" | "---") then {
+         if line == "---" & (/heading | heading > 0) then heading := &null
+         next
+         }
+      if *L = 0 & line ? (="(_" & (w := tab(find("_)"))) & move(2) &
+                          tab(many(' ')) & (t := tab(0))) then {
+         # "(_built-in-function_) write(x)"
+         put(L, (if w == "built-in-function" then "built-in function" else w) ||
+                " " || t)
+         next
+         }
+      t := ""
+      line ? {
+         while t ||:= tab(upto('*\\&')) do
+            if not =("**" | "&nbsp;" | "\\\\>" | "\\") then
+               # one * is markup where it is at a word
+               if ="*" then {
+                  if not (any(ident) | any(ident, , 0 < &pos - 2)) then t ||:= "*"
+                  }
+               else t ||:= move(1)
+         t ||:= tab(0)
+         }
+      t := trim(t, ' \t', 0)
+      if not upto(ident, t) then next
+      while t[find("  ", t) +: 2] := " "
+      if match("Source: ", t) then {
+         if \heading = 0 then pull(L)
+         heading := &null
+         if t[9:0] == \own then next
+         every i := upto('/\\', t)
+         put(L, "Source: " || t[(\i + 1) | 9 : 0])
+         i := &null
+         }
+      else if line ? (="**" & tab(find(":**")) & move(3) & pos(0)) then {
+         # a heading with nothing under it goes
+         if \heading = 0 then pull(L)
+         heading := 0
+         put(L, t)
+         }
+      else if \heading then {
+         # what a heading is for comes on the line of the heading
+         L[-1] ||:= (if heading = 0 then " " else ", ") || trim(t, ':')
+         heading +:= 1
+         }
+      else put(L, t)
+      }
+   if \heading = 0 then pull(L)
+   return code_wrap(L, width)
+end
+
+#
+# List L of lines with those longer than width characters broken
+# between words.
+#
+procedure code_wrap(L, width)
+   local out, s, i, k
+   out := []
+   every s := !L do {
+      while *s > width do {
+         i := &null
+         every k := upto(' ', s) do if k <= width + 1 then i := k else break
+         /i := width + 1
+         put(out, trim(s[1:i]))
+         s := s[i:0]
+         s ?:= (tab(many(' ')), tab(0))
+         }
+      if *s > 0 then put(out, s)
+      }
+   return out
+end
+
+#
+# Succeeds if what ends before column c of line s is a number.
+#
+procedure code_number(s, c)
+   static ident
+   initial ident := &letters ++ &digits ++ '_'
+   while any(ident, s, 0 < c - 1) do c -:= 1
+   return any(&digits, s, c)
+end

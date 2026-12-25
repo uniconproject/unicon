@@ -1,0 +1,53 @@
+the word before the cursor
+   "wri" "wri"
+   "x.des" "des"
+   "x." none
+   "&le" "&le"
+   "a&le" "le"
+   "12a" none
+   "$inc" "$inc"
+   "  $de" "$de"
+   "x$de" "de"
+   "x := 16r" none
+names that are declared
+   "local fo" new
+   "local x := fo" known
+   "procedure ma" new
+   "procedure main(ar" new
+   "procedure m() return fo" known
+   "class A : Sh" known
+   "class A : Sh(x" new
+   "x := fo" known
+   "initially(a" new
+   "abstract method fo" new
+   "localfo" known
+calls
+   "   c := Circle(\"cir(,cle\", point(3, 4), 2)" -> none
+   "   c := Circle(\"cir(,cle\", point(3, 4), 2" -> Circle at 1:16, argument 2
+   "   c := Circle(\"cir(,cle\", point(3, " -> point at 1:34, argument 1
+   "   c := Circle(\"cir(,cle\", point(" -> point at 1:34, argument 0
+   "  b, (c + d" -> write at 1:7, argument 2
+   "  b, (c + d" -> none
+   "  b; c, " -> none
+   "if (a, b" -> none
+   "  procedure foo(a, b" -> none
+   "  put(L, [1, 2, x" -> put at 1:7, argument 1
+   "f(a)(b, " -> none
+   "f()" -> none
+completions
+   w: wrap 1 write_x 2 while 3 write 4 writes 4 Wr 2 WriteImage 4
+   wr: wrap 1 write_x 2 write 4 writes 4 Wr 2 WriteImage 4
+   write: write 4 write_x 2 writes 4 WriteImage 4
+   re: return 3 read 4 record 4
+   zz:
+   re at the beginning of a line: record return read
+descriptions
+   |built-in function find(s1, s2)
+   |generates the positions in s2 at which s1 occurs as a
+   |substring, but fails if there is none.
+   |Parameters: s1, s2
+   |Source: fstranl.r:236
+   |local c : Circle
+   |procedure twice(x)
+   |x * 2, __twice__
+   |Returns: integer

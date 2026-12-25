@@ -97,6 +97,15 @@ class FindBar : Component(
    end
 
    #
+   # Say s after the field, as what is wrong with its text.
+   #
+   method complain(s)
+      note := s
+      bad := 1
+      invalidate()
+   end
+
+   #
    # Give the bar the children of form m and its place in the window.
    #
    method show(m)
@@ -455,6 +464,11 @@ class FindBar : Component(
    end
 
    method on_changed(ev)
+      # what was wrong with the text of an "ask" may not be any more
+      if \mode == "ask" & \note then {
+         note := &null
+         invalidate()
+         }
       update()
    end
 

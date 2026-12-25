@@ -959,6 +959,14 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
+   # A character is typed: the IDE is told of it.
+   #
+   method handle_default(e)
+      self.EditableTextList.handle_default(e)
+      if \changed then ide.typed(e)
+   end
+
+   #
    # A press in the column of marks is reported to whoever listens; in
    # the numbers it selects the line.  In the text one press sets the
    # cursor (with Shift, the end of the selection), two select the
@@ -976,6 +984,14 @@ class BuffEditableTextList : EditableTextList(
             fire(GUTTER_CLICK_EVENT, i)
          else if e === &lpress then
             select_lines(i, i)
+         return
+         }
+      if e === &lpress & (&control | (ide_is_mac() & &meta)) then {
+         start_handle(e)
+         set_cursor_from_pos()
+         clear_mark()
+         end_handle(e)
+         ide.lsp.go_definition()
          return
          }
       # a right press on the selection leaves it
@@ -1093,6 +1109,8 @@ class BuffEditableTextList : EditableTextList(
    end
 
    method handle_event(e)
+      if e === -12 then ide.lsp.mouse_moved(self)
+      else ide.lsp.mouse_used()
       if (\popup).handle_event(e) then return
       # the wheel
       if integer(e) = (-13 | -14) then {

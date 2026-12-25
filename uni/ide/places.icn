@@ -1,5 +1,9 @@
 #
-# places.icn - places in files, and going to them and back
+# places.icn - lists of places in files, for the bottom pane
+#
+# The Problems and the Results tab each show a PlaceList: a row for
+# each place, with the file, the line and column and what is said about
+# it.  A click on a row, or Return, goes to the place.
 #
 
 import gui
@@ -13,6 +17,195 @@ $include "guih.icn"
 # its line follows the text while it is edited.
 #
 record ide_place_row(tab, path, name, line, col, endline, endcol, kind, text, mark)
+
+class PlaceList : SelectableScrollArea(
+   empty_text,          # what an empty list says
+   name_w, pos_w        # widths of the columns of names and positions
+   )
+
+   #
+   # Show the ide_place_rows of list L.  A row that was chosen is chosen
+   # again if it is still among them.
+   #
+   method set_rows(L)
+      local r, old, i
+      old := contents[get_selections()[1]] | &null
+      # the widest name and position, in the font of the pane
+      name_w := pos_w := 0
+      if \cwin then
+         every r := !L do {
+            name_w <:= TextWidth(cwin, r.name)
+            pos_w <:= TextWidth(cwin, place_text(r))
+            }
+      set_contents(L)
+      set_selections([])
+      if \old then
+         every i := 1 to *L do
+            if L[i].text == old.text & L[i].path === old.path &
+               line_of(L[i]) = line_of(old) then {
+               set_selections([i])
+               break
+               }
+   end
+
+   #
+   # The line that row r is at now.
+   #
+   method line_of(r)
+      return (\r.mark).line | r.line
+   end
+
+   method place_text(r)
+      return line_of(r) || ":" || r.col
+   end
+
+   method set_empty(s)
+      if s === empty_text then return
+      empty_text := s
+      invalidate()
+   end
+
+   #
+   # Choose row i and bring it into view.
+   #
+   method choose(i)
+      set_cursor(i)
+      set_selections([i])
+      if is_dialog_open() & is_unhidden() then ensure_row_visible(i)
+   end
+
+   method get_line_height()
+      return WAttrib(cwin, "fheight") + 5
+   end
+
+   method get_subject_width()
+      local mw
+      mw := 0
+      every mw <:= TextWidth(cwin, (!contents).text)
+      return text_x() + mw + 12
+   end
+
+   #
+   # The x offset of the texts.
+   #
+   method text_x()
+      return 34 + name_w + 20 + pos_w + 24
+   end
+
+   method set_internal_fields()
+      self.SelectableScrollArea.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+   method draw(subject_x, subject_y, vx, vy, vw, vh)
+      local sch, cw, i, yp, xp, r, top, last
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      if *contents = 0 then {
+         Fg(cw, sch.muted)
+         left_string(cw, vx + 12, vy + 6 + line_height / 2, \empty_text)
+         Uncouple(cw)
+         return
+         }
+      xp := vx - subject_x
+      yp := vy + line_height / 2
+      last := get_last_line()
+      last >:= get_line_count()
+      every i := get_first_line() to last do {
+         r := contents[i]
+         top := yp - line_height / 2
+         if \checked[i] then {
+            Fg(cw, sch.hover)
+            FillRectangle(cw, vx, top, vw, line_height)
+            }
+         if \r.kind then
+            ide_glyph(cw, r.kind, xp + 10, yp - 8, 16,
+                      case r.kind of {
+                         "error":   sch.err
+                         "warning": sch.warn
+                         default:   sch.info
+                         })
+         Fg(cw, sch.fg)
+         left_string(cw, xp + 34, yp, r.name)
+         Fg(cw, sch.muted)
+         left_string(cw, xp + 34 + name_w + 20, yp, place_text(r))
+         draw_text(cw, sch, r, xp + text_x(), yp)
+         yp +:= line_height
+         }
+      Uncouple(cw)
+   end
+
+   #
+   # Draw the text of row r.
+   #
+   method draw_text(cw, sch, r, x, y)
+      Fg(cw, sch.fg)
+      left_string(cw, x, y, detab(r.text))
+   end
+
+   method draw_line()
+   end
+
+   method handle_press(e)
+      local l
+      self.SelectableScrollArea.handle_press(e)
+      if e === &lpress & l := get_line_under_pointer() then {
+         is_held := &null
+         choose(l)
+         go(l)
+         }
+   end
+
+   method handle_return(e)
+      go(\cursor)
+   end
+
+   #
+   # Go to the place of row i.
+   #
+   method go(i)
+      local r
+      r := contents[i] | fail
+      ide.places.go(r) | ide.notice("Cannot open " || r.path)
+   end
+
+   initially(a[])
+      self.SelectableScrollArea.initially()
+      name_w := pos_w := 0
+      set_select_one()
+      clear_draw_border()
+      set_fields(a)
+end
+
+#
+# The places a name is used at: the text of each is a line of source
+# and is drawn as such.
+#
+class ResultList : PlaceList()
+   method draw_text(cw, sch, r, x, y)
+      local s, c, run
+      s := r.text
+      c := 1
+      every run := !(if unicon_file(r.path) then unicon_scan(s).runs else []) do {
+         Fg(cw, sch.fg)
+         left_string(cw, x + TextWidth(cw, s[1:c]), y, s[c:run.col])
+         Fg(cw, sch[run.role])
+         c := run.col + run.len
+         left_string(cw, x + TextWidth(cw, s[1:run.col]), y, s[run.col:c])
+         }
+      Fg(cw, sch.fg)
+      left_string(cw, x + TextWidth(cw, s[1:c]), y, s[c:0])
+   end
+
+   method unicon_file(p)
+      return ide.unicon_name(p)
+   end
+
+   initially(a[])
+      self.PlaceList.initially()
+      set_fields(a)
+end
 
 #
 # The places the user went from and can go back to.

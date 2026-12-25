@@ -7,7 +7,7 @@ include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 UFLAGS=-s -c -u -N
 UFLAGS2=-s -c -N
 
-SRC=ui.icn ide.icn hfiledialog.icn places.icn \
+SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn \
 	buffertextlist.icn buffertabset.icn \
 	buffertabitem.icn mainbar.icn modified.icn preferences.icn \
 	templates.icn definitions.icn uproject.icn \
@@ -16,7 +16,7 @@ SRC=ui.icn ide.icn hfiledialog.icn places.icn \
 	shelletl.icn editmenu.icn commands.icn scheme.icn hilite.icn \
 	toolbtn.icn statusbar.icn output.icn chrome.icn
 
-OBJ=ui.u ide.u hfiledialog.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
+OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
 	uproject.u classbrowser.u utags.u findbar.u pattern.u \
 	online.u about.u ptyDispatcher.u shelletl.u editmenu.u bufferio.u commands.u \
@@ -41,6 +41,15 @@ ide.u: ide.icn
 	$(UC) $(UFLAGS) $<
 
 hfiledialog.u: hfiledialog.icn
+	$(UC) $(UFLAGS) $<
+
+idelsp.u: idelsp.icn
+	$(UC) $(UFLAGS) $<
+
+codetext.u: codetext.icn
+	$(UC) $(UFLAGS) $<
+
+popup.u: popup.icn
 	$(UC) $(UFLAGS) $<
 
 places.u: places.icn

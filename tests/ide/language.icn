@@ -1,0 +1,75 @@
+#
+# language.icn: what the IDE reads out of the text for its language
+# features (uni/ide/codetext.icn): the word that is typed, the call the
+# cursor is in, the order of completions, and the server's Markdown
+#
+link codetext, hilite
+
+# the lines of an editor
+class Lines(contents)
+   method line_runs(i)
+      return unicon_scan(contents[i]).runs
+   end
+end
+
+procedure show_call(L, i, c)
+   local r
+   writes("   ", image(L[i][1:c]), " -> ")
+   if r := code_call_at(Lines(L), i, c) then
+      write(r.name, " at ", r.line, ":", r.col, ", argument ", r.arg)
+   else write("none")
+end
+
+procedure item(s, k)
+   return table("label", s, "kind", k)
+end
+
+procedure main()
+   local s, L, x, own
+   write("the word before the cursor")
+   every s := "wri" | "x.des" | "x." | "&le" | "a&le" | "12a" | "$inc" | "  $de" |
+              "x$de" | "x := 16r" do
+      write("   ", image(s), " ", image(s[code_word_start(s, *s + 1):0]) | "none")
+
+   write("names that are declared")
+   every s := "local fo" | "local x := fo" | "procedure ma" | "procedure main(ar" |
+              "procedure m() return fo" | "class A : Sh" | "class A : Sh(x" |
+              "x := fo" | "initially(a" | "abstract method fo" | "localfo" do
+      write("   ", image(s), if code_declares(s, *s + 1) then " new" else " known")
+
+   write("calls")
+   s := "   c := Circle(\"cir(,cle\", point(3, 4), 2)"
+   every show_call([s], 1, *s + 1 | *s | find("4", s) | find("3", s))
+   show_call(["write(a, # x(", "  b, (c + d"], 2, 12)
+   show_call(["write(a", "  b, (c + d"], 2, 12)
+   show_call(["f(a, {", "  b; c, "], 2, 9)
+   every s := "if (a, b" | "  procedure foo(a, b" | "  put(L, [1, 2, x" |
+              "f(a)(b, " | "f()" do
+      show_call([s], 1, *s + 1)
+
+   write("completions")
+   L := [item("WriteImage", 3), item("write", 3), item("writes", 3),
+         item("write_x", 3), item("wrap", 6), item("while"), item("record"),
+         item("write", 3), item("Wr", 22), item("read", 3), item("return")]
+   own := set("write_x")
+   every s := "w" | "wr" | "write" | "re" | "zz" do {
+      writes("   ", s, ":")
+      every x := !code_choose(L, s, own) do writes(" ", x.label, " ", x.rank)
+      write()
+      }
+   writes("   re at the beginning of a line:")
+   every writes(" ", (!code_choose(L, "re", , 1)).label)
+   write()
+
+   write("descriptions")
+   every x := !code_markdown("(_built-in-function_) find(s1, s2)\n \n --- \n \n    _
+         generates the positions in s2 at which s1 occurs as a   substring, _
+         but fails if there is none. \n \n --- \n \n **Parameters:**  \n _
+         \\\\>&nbsp;&nbsp;*s1*:   \n \\\\>&nbsp;&nbsp;*s2*: \n\n _
+         **Source:** /a/fstranl.r:236", 60) do write("   |", x)
+   every x := !code_markdown("(_local_) c : Circle", 60) do write("   |", x)
+   every x := !code_markdown("(_procedure_) twice(x)\n \n --- \n \n x * 2, _
+         __twice__ \n **Returns:**  \n &nbsp;integer \n **Fails:**  \n _
+         &nbsp;>   \n\n **Source:** /x/a.icn", 60, "/x/a.icn") do
+      write("   |", x)
+end

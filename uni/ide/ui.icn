@@ -59,6 +59,8 @@ class UIDE : Dialog(
    FileBrowser,
    EditMenu,            # the menu of the right button in an editor
    tab_item_1, tab_item_2, tab_item_4,
+   tab_problems, ProblemBox,    # the problems of the open files
+   tab_results, ResultBox,      # the uses of a name
    Status,              # the status bar
    Finder,              # the bar for searching, under the editor
    ui_Preferences,
@@ -216,10 +218,12 @@ class UIDE : Dialog(
    #
    method process_event(e)
       local cmd, c
-      if e === "\e" & /unique_flag & Finder.is_shown() then
+      if e === "\e" & /unique_flag & Finder.is_shown() &
+         not (focus === ide.CurrentEditBox() & \focus.popup) then
          return Finder.close()
       if /unique_flag & (cmd := ide_find_command(e)) then {
          if /cmd.kind | /focus | (focus === ide.CurrentEditBox()) then {
+            ide.lsp.command_given()
             menubar.__m[cmd.handler](menubar, e)
             if \is_open then ide.sync()
             return
@@ -410,6 +414,10 @@ class UIDE : Dialog(
 
       DevTabSet := IdeTabSet()
       DevTabSet.set_rimmed()
+      tab_problems := TabItem()
+      tab_problems.set_label("Problems")
+      ProblemBox := PlaceList()
+      place_list(ProblemBox, tab_problems)
       tab_item_1 := TabItem()
       tab_item_1.set_label("Output")
       MsgBox := OutputPane()
@@ -438,9 +446,17 @@ class UIDE : Dialog(
       EditBox.set_attribs("font="||fontname, "bg=" || ide_scheme().bg)
       EditBox.set_contents([""])
 
+      tab_results := TabItem()
+      tab_results.set_label("Results")
+      ResultBox := ResultList()
+      ResultBox.set_empty("Find References shows the uses of a name here.")
+      place_list(ResultBox, tab_results)
+
+      DevTabSet.add(tab_problems)
       DevTabSet.add(tab_item_1)
-      DevTabSet.set_which_one(tab_item_1)
       DevTabSet.add(tab_item_4)
+      DevTabSet.add(tab_results)
+      DevTabSet.set_which_one(tab_problems)
       DevTabSet.connect(self, "change", SELECTION_CHANGED_EVENT)
       self.add(DevTabSet)
 
@@ -469,9 +485,23 @@ class UIDE : Dialog(
       self.add(pnlToolbar)
 
       Status := StatusBar()
+      # the items that are always there come first
+      every Status.set_item("pos" | "indent" | "eol", "")
       Status.connect(ide, "on_status", ACTION_EVENT)
       self.add(Status)
       self.connect(self, "on_close", CLOSE_BUTTON_EVENT)
+   end
+
+   #
+   # Put list b in tab t of the bottom pane.
+   #
+   method place_list(b, t)
+      local sch
+      sch := ide_scheme()
+      b.set_pos(0, 0)
+      b.set_size("100%", "100%")
+      b.set_attribs("bg=" || sch.bg, "fg=" || sch.fg)
+      t.add(b)
    end
 
 initially(files)

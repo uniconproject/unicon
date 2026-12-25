@@ -32,6 +32,7 @@ class IDE (
    lpr,
    needConsole, ptybuffer, pty, dlst, debugger,
    tools,       # the buttons of the tool bar
+   lsp,         # what is done with the language server, an IdeLsp
    places,      # the places gone to, a PlaceHistory
    msg_dir,     # directory that the files named in the Output tab are in
    seen         # what sync() showed last
@@ -113,13 +114,15 @@ class IDE (
    end
 
    #
-   # Show the tab of the bottom pane with the given name: "output" or
-   # "console"; and the pane, if it is hidden.
+   # Show the tab of the bottom pane with the given name: "problems",
+   # "output", "console" or "results"; and the pane, if it is hidden.
    #
    method show_tab(name)
       local t
       t := case name of {
+         "problems": uidlog.tab_problems
          "console": uidlog.tab_item_4
+         "results": uidlog.tab_results
          default:   uidlog.tab_item_1
          }
       if not uidlog.menubar.shows("bottom") then
@@ -153,7 +156,16 @@ class IDE (
    # The text of tab c changed: its outline is made again soon.
    #
    method text_changed(c)
-      uidlog.FileBrowser.refresh_later(c)
+      lsp.changed(c)
+      # the outline of a file the server knows comes from the server
+      if not lsp.outlines(c) then uidlog.FileBrowser.refresh_later(c)
+   end
+
+   #
+   # Character e was typed in the current editor.
+   #
+   method typed(e)
+      lsp.typed(e)
    end
 
    #
@@ -165,6 +177,7 @@ class IDE (
       c := CurrentTabItem() | return
       eb := c.children[1]
       update_tools()
+      lsp.follow(c)
       k := [c, eb.cursor_y, eb.cursor_x, eb.mark_y, eb.mark_x, c.eol,
             c.path, eb.indent_width]
       if \seen & not (k[i := 1 to *k] ~=== seen[i]) then return
@@ -203,6 +216,8 @@ class IDE (
             c.set_modified(1)
             notice("Lines of " || c.buffer_name() || " end in " || c.eol)
             }
+         "counts": show_tab("problems")
+         "ulsp": lsp.restart()
          }
    end
 
@@ -302,6 +317,7 @@ $endif
       c.eol := text.eol
       c.final_newline := text.final_newline
       c.keep_clean()
+      lsp.update_docs()
       notice("Opened " || path || ", " || *text.lines || " lines")
       update_browser(c)
       handle_update()
@@ -312,6 +328,7 @@ $endif
    # Show the contents of tab c in the class browser.
    #
    method update_browser(c)
+      if lsp.outlines(c) & \uidlog.FileBrowser.files[browser_key(c)] then return
       uidlog.FileBrowser.addreplace(c.children[1].get_contents(),
                                     c.buffer_name(), 0, browser_key(c))
    end
@@ -371,6 +388,7 @@ $endif
       i >:= *uidlog.FileTabSet.children
       uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.children[i])
       c.finally()
+      lsp.update_docs()
       handle_update()
    end
 
@@ -495,6 +513,7 @@ $endif
       # if we just saved a project source file then we want to
       # update (i.e. re-populate the navigation tree) from it.
       if map(c.filename[-4:0]) == ".icp" then updateproject()
+      lsp.saved(c)
       update_browser(c)
       handle_update()
       modified := &null
@@ -1395,6 +1414,8 @@ $endif
          "undo": eb.can_undo()
          "redo": eb.can_redo()
          "cut" | "copy": eb.has_region()
+         "definition" | "references" | "rename":
+            lsp.is_ready() & lsp.is_unicon(CurrentTabItem())
          "stop": \debugger = 1
          default: 1
          }
@@ -1450,6 +1471,7 @@ $endif
 #
 initially
    ide := self
+   lsp := IdeLsp()
    places := PlaceHistory()
    dlst := []
    lpr := "lpr"

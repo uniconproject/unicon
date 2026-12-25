@@ -115,6 +115,7 @@ class Mainbar(
    # Leave the IDE. The debugger, if it runs, loses its terminal.
    #
    method quit()
+      ide.lsp.quit()
       close(\ide.pty)
       exit(0)
    end
@@ -140,14 +141,54 @@ class Mainbar(
    end
 
    #
-   # The places gone to
+   # What the language server knows
    #
+   method on_complete(ev)
+      ide.lsp.complete()
+   end
+
+   method on_signature(ev)
+      ide.lsp.signature_help()
+   end
+
+   method on_describe(ev)
+      ide.lsp.describe_cursor()
+   end
+
+   method on_definition(ev)
+      ide.lsp.go_definition()
+   end
+
+   method on_references(ev)
+      ide.lsp.find_references()
+   end
+
+   method on_rename(ev)
+      ide.lsp.rename()
+   end
+
+   method on_format(ev)
+      ide.lsp.format()
+   end
+
    method on_back(ev)
       ide.places.return_to()
    end
 
    method on_forward(ev)
       ide.places.return_to(1)
+   end
+
+   method on_next_problem(ev)
+      ide.lsp.go_problem(1)
+   end
+
+   method on_prev_problem(ev)
+      ide.lsp.go_problem(-1)
+   end
+
+   method on_restart_server(ev)
+      ide.lsp.restart()
    end
 
    #
@@ -913,6 +954,10 @@ $endif
       select_all := menu_item(menu_11, "Select All", "on_select_all", "select_all")
       add_separator(menu_11)
       menu_item(menu_11, "Toggle Comment", "on_toggle_comment", "comment")
+      menu_item(menu_11, "Rename...", "on_rename", "rename")
+      menu_item(menu_11, "Format Document", "on_format", "format")
+      menu_item(menu_11, "Complete", "on_complete", "complete")
+      menu_item(menu_11, "Show Signature", "on_signature", "signature")
       insert_menu := Menu()
       insert_menu.set_label("Insert")
       insert_proc := menu_item(insert_menu, "Procedure", "on_insert_proc")
@@ -932,6 +977,13 @@ $endif
       menu_item(search_menu, "Find Previous", "on_find_prev", "find_prev")
       add_separator(search_menu)
       gotoline := menu_item(search_menu, "Go to Line...", "on_goto_line", "goto_line")
+      add_separator(search_menu)
+      menu_item(search_menu, "Go to Definition", "on_definition", "definition")
+      menu_item(search_menu, "Find References", "on_references", "references")
+      menu_item(search_menu, "Describe Name", "on_describe", "describe")
+      add_separator(search_menu)
+      menu_item(search_menu, "Next Problem", "on_next_problem", "next_problem")
+      menu_item(search_menu, "Previous Problem", "on_prev_problem", "prev_problem")
       add_separator(search_menu)
       menu_item(search_menu, "Back", "on_back", "back")
       menu_item(search_menu, "Forward", "on_forward", "forward")
@@ -995,6 +1047,7 @@ $endif
       icon_faq := menu_item(languages_faq, "Icon", "on_icon_faq")
       unicon_faq := menu_item(languages_faq, "Unicon", "on_unicon_faq")
       menu_2.add(languages_faq)
+      menu_item(menu_2, "Restart Language Server", "on_restart_server")
       about_menu := menu_item(menu_2, "About", "on_about")
       menu_bar_1.add(menu_2)
 

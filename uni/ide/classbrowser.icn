@@ -36,9 +36,11 @@ $define MANY_FIELDS 8         # more fields than this are grouped
 # class  ClassBrowser : the outline of the file of the current tab: its
 #               globals, records and classes with their fields and
 #               methods, and procedures, each with a badge for its kind.
-#               A click on a node goes to its line.  The nodes are
-#               tied to the lines by decorations of the text, which
-#               follow them while it is edited.
+#               A click on a node goes to its line.  The outline comes
+#               from the language server, or, for a file it does not
+#               know, from utags().  The nodes are tied to the lines by
+#               decorations of the text, which follow them while it is
+#               edited.
 #
 class  ClassBrowser : Tree(
    last_selected,
@@ -48,6 +50,7 @@ class  ClassBrowser : Tree(
    shown_key,   # what names the file whose outline is shown
    collapsed,   # what names a file -> set of the labels of nodes the user
                 # has closed, or opened if they start closed
+   gone,        # the nodes whose names are not on their lines any more
    followed,    # the line whose node is marked
    dirty,       # the tab whose outline is to be made again, or &null
    dirty_time   # when to make it
@@ -131,7 +134,7 @@ class  ClassBrowser : Tree(
          FillRectangle(cw, nx, top + 3, bs, bs)
          Fg(bw, sch.bg)
          center_string(bw, nx + bs / 2, top + 3 + bs / 2, b[1])
-         Fg(cw, sch.text)
+         Fg(cw, if member(gone, N) then sch.muted else sch.text)
          left_string(cw, nx + bs + 7, yp, N.label)
          yp +:= line_height
          }
@@ -242,11 +245,46 @@ class  ClassBrowser : Tree(
    end
 
    #
+   # Show the DocumentSymbols of list L, from the language server, as the
+   # outline of tab c.
+   #
+   method show_symbols(L, c)
+      local key, temp
+      key := ide.browser_key(c)
+      temp := Tag("file", c.buffer_name(), 1, key)
+      add_symbols(temp, L, key)
+      put_outline(key, temp)
+   end
+
+   #
+   # Add the nodes of the symbols of list L to node N; the variables of
+   # procedures are left out.
+   #
+   method add_symbols(N, L, key)
+      local s, t, S
+      static types
+      initial types := table(13, "global", 23, "record", 8, "field", 5, "class",
+                             6, "method", 9, "initially", 12, "procedure")
+      S := []
+      every s := !L do
+         put(S, [s["selectionRange"]["start"]["line"] * 100000 +
+                 s["selectionRange"]["start"]["character"], s])
+      every s := (!sortf(S, 1))[2] do {
+         t := Tag(\types[s["kind"]], s["name"],
+                  s["selectionRange"]["start"]["line"] + 1, key) | next
+         if t.type == ("record" | "class") then
+            add_symbols(t, \s["children"], key)
+         N.add(t)
+         }
+   end
+
+   #
    # Make the nodes under temp the outline of the file that key names.
    # If they are the nodes it has already, only their lines are taken.
    #
    method put_outline(key, temp)
       local c, L, M, N, i, same
+      gone := set()
       every N := !temp.subnodes do
          if N.type == "class" then group_fields(N)
       L := []
@@ -284,6 +322,22 @@ class  ClassBrowser : Tree(
             c.children[1].set_decorations("outline", L)
             }
       if /same & key === shown_key then show_node(temp)
+   end
+
+   #
+   # The text of tab c has an error, and its outline is that of an earlier
+   # text: show which nodes are not there any more.  When none is, there
+   # is no outline.
+   #
+   method check(c)
+      local key, N, L, some
+      key := ide.browser_key(c)
+      L := c.children[1].contents
+      gone := set()
+      every N := (\files[key]).generate_all_preorder() do
+         if N.type == "fields" | find_word(N.label, L[N.line()]) then some := 1
+         else insert(gone, N)
+      if \some then invalidate() else nodereplace(key)
    end
 
    #
@@ -391,6 +445,7 @@ initially()
    fileimgs := table()
    files := table()
    collapsed := table()
+   gone := set()
    files_root := Tag("editor", "Editor",0, &null)
    show_root := show_root_handles := &null
    set_select_one()

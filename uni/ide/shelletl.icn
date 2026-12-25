@@ -279,6 +279,11 @@ class ShellETL : EditableTextList (
       }
    end
 
+   method set_internal_fields()
+      self.EditableTextList.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
    method compute_pmlbl_width()
       local promptlbl := "(ICI)", tblbl
 
@@ -292,79 +297,27 @@ class ShellETL : EditableTextList (
    end
 
    method draw_line(xp, yp, i, rev)
-      local si, s, off, off1, off2, v, r, fh, asc, desc, line_off, yp2, cw
+      local si, s, off, off1, off2, v, r, cw, sch, top
 
       compute_pmlbl_width()
-      xp +:= pmlbl_width
-
-      fh := WAttrib(cbwin, "fheight")
-      asc := WAttrib(cbwin, "ascent")
-      desc := WAttrib(cbwin, "descent")
+      xp +:= pmlbl_width + 8
+      sch := ide_scheme()
+      top := 1 + yp - line_height / 2
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
       v := view_list[i]
       s := v.str
       si := cursor_x - v.first + 1
 
-      # Draw the line number.
-      left_string(cbwin, xp, yp, detab(s, tab_width + 1))
-
-      if \ide.debugger = 1 then {
-         if i = (1 |  *view_list) then {
-            Fg(cbwin, "pale red")  #rectangle color
-            yp2 :=  yp + ((asc - desc)/2) - asc
-            FillRectangle(cbwin, xp - pmlbl_width, yp2, pmlbl_width, fh)
-            Fg(cbwin, "black")   #line_num color
-            if (i > 1) & (find("udb"|"Uncompressed Icode",!contents)) then
-               left_string(cbwin, xp - pmlbl_width, yp,"(udb)")
-            else {
-               left_string(cbwin, xp - pmlbl_width, yp,"(ICI)")  # prompt
-               }
-            }
-         else {
-            Fg(cbwin, "black")   #line_num color
-            left_string(cbwin, xp - pmlbl_width, yp,"     ")
-            }
+      # the prompt, on the first line and on the line that is typed
+      if i = (1 | *view_list) then {
+         Fg(cw, sch.muted)
+         if \ide.debugger = 1 & (i > 1) &
+            (find("udb"|"Uncompressed Icode",!contents)) then
+            left_string(cw, xp - pmlbl_width, yp, "(udb)")
+         else
+            left_string(cw, xp - pmlbl_width, yp, "(ICI)")
          }
-      else {
-      #if \ide.debugger = 0 &
-      #   \shellcmd == "y" then {
-         if i = (1 |  *view_list) then {
-            #if shellcmd == "y" then
-            Fg(cbwin, "pale red")  #rectangle color
-            yp2 :=  yp + ((asc - desc)/2) - asc
-            FillRectangle(cbwin, xp - pmlbl_width, yp2, pmlbl_width, fh)
-            Fg(cbwin, "black")   #line_num color
-            left_string(cbwin, xp - pmlbl_width, yp,"(ICI)")
-            }
-         else {
-            Fg(cbwin, "black")   #line_num color
-            left_string(cbwin, xp - pmlbl_width, yp,"     ")
-            }
-         }
-
-      Fg(cbwin, "black")
-
-      if (v.index = \cursor_y) & (v.first <= \cursor_x <= v.last) then {
-         if \has_focus then {
-            cw := Clone(cbwin, "bg=red", "fg=white")
-            off := TextWidthEx(cbwin, s, 1, si, tab_width)
-            EraseRectangle(cw, xp + \off, 1 + yp - line_height / 2,
-                           CharWidth(cbwin, s[si]), line_height)
-
-            if s[si] ~== "\t" then
-               left_string(cw, xp + off, yp + 1, s[si])
-
-            Uncouple(cw)
-            }
-         else {
-            cw := Clone(cbwin, "fg=red")
-            Rectangle(cw,
-                      xp + TextWidthEx(cbwin, s, 1, si, tab_width),
-                      1 + yp - line_height / 2,
-                      CharWidth(cbwin, s[si]),
-                      line_height)
-            Uncouple(cw)
-         }
-      }
 
       if \mark_y then {
          if (mark_y < v.index < cursor_y) |
@@ -404,10 +357,26 @@ class ShellETL : EditableTextList (
                                 tab_width)
             off2 := TextWidthEx(cbwin, s, 1, r[2] - v.first + 1,
                                 tab_width)
-            FillRectangle(rev, xp + off1, 1 + yp - line_height / 2,
-                          off2 - off1, line_height)
+            Fg(cw, sch.sel)
+            FillRectangle(cw, xp + off1, top, off2 - off1, line_height)
             }
       }
+
+      Fg(cw, sch.text)
+      left_string(cw, xp, yp, detab(s, tab_width + 1))
+
+      # the cursor: a bar with the focus, a box without
+      if (v.index = \cursor_y) & (v.first <= \cursor_x <= v.last) then {
+         off := TextWidthEx(cbwin, s, 1, si, tab_width)
+         if \has_focus then
+            FillRectangle(cw, xp + off, top, 2, line_height - 1)
+         else {
+            Fg(cw, sch.muted)
+            Rectangle(cw, xp + off, top, CharWidth(cbwin, s[si]),
+                      line_height - 1)
+            }
+         }
+      Uncouple(cw)
    end
 
    #
@@ -448,8 +417,8 @@ class ShellETL : EditableTextList (
       local lineno_space := 0
       compute_pmlbl_width()
       lineno_space := TextWidth(cwin,*contents)
-      return (lineno_space + view.x  - (\hsb).get_value() + pmlbl_width) |
-             (lineno_space + view.x + pmlbl_width)
+      return (lineno_space + view.x  - (\hsb).get_value() + pmlbl_width + 8) |
+             (lineno_space + view.x + pmlbl_width + 8)
    end
    #
    #

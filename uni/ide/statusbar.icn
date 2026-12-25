@@ -1,0 +1,201 @@
+#
+# statusbar.icn - the line at the bottom of the IDE's window
+#
+# At the left it shows counts of problems and one message: the last
+# notice, for a few seconds, or else a standing one, such as the problem
+# on the cursor's line.  At the right it shows
+# items with a name each: the cursor's position, the indentation, the
+# line ends of the file, the state of a language server or debugger.
+# A click on an item fires an ACTION_EVENT; clicked() names the item.
+#
+
+import gui
+$include "guih.icn"
+
+#
+# An item at the right of the status bar: its text, the colour of the
+# dot before it if it has one ("ring" for a hollow one in the text's
+# colour), and where it was drawn.
+#
+record ide_status_item(name, text, dot, x, w)
+
+class StatusBar : Component(
+   items,       # the items, in the order they are shown, left to right
+   errors,      # count of errors, or &null to show no counts
+   warnings,    # count of warnings
+   counts_w,    # width of the counts as drawn
+   standing,    # the standing message, or &null
+   note,        # the last notice, or &null
+   note_end,    # time at which the notice goes away
+   last         # name of the item last clicked
+   )
+
+   #
+   # Show item name with text s, after the items there are; with a dot
+   # of colour dot before it, if given.  Without s the item goes.
+   #
+   method set_item(name, s, dot)
+      local i, it
+      every i := 1 to *items do
+         if items[i].name == name then {
+            it := items[i]
+            if /s then delete(items, i)
+            else if it.text ~== s | it.dot ~=== dot then {
+               it.text := s
+               it.dot := dot
+               }
+            else return
+            invalidate()
+            return
+            }
+      if /s then return
+      put(items, ide_status_item(name, s, dot))
+      invalidate()
+   end
+
+   #
+   # Show the counts of errors and warnings; none without arguments.
+   #
+   method set_counts(e, w)
+      if e === errors & w === warnings then return
+      errors := e
+      warnings := w
+      invalidate()
+   end
+
+   #
+   # Show s, in place of a notice, until it is taken away with
+   # set_message().
+   #
+   method set_message(s)
+      if s === standing then return
+      standing := s
+      if \s then note := &null
+      invalidate()
+   end
+
+   #
+   # Show s for a few seconds.
+   #
+   method notice(s)
+      note := s
+      note_end := gui::dispatcher.curr_time_of_day() + 5000
+      if not is_ticking() then set_ticker(500)
+      invalidate()
+   end
+
+   method tick()
+      if /note | gui::dispatcher.curr_time_of_day() >= note_end then {
+         note := &null
+         stop_ticker()
+         invalidate()
+         }
+   end
+
+   #
+   # The name of the item that was clicked last.
+   #
+   method clicked()
+      return \last
+   end
+
+   method handle_event(e)
+      local it
+      if e === &lrelease & in_region() then {
+         if \errors & x <= &x < x + \counts_w then {
+            last := "counts"
+            fire(ACTION_EVENT, e)
+            }
+         else every it := !items do
+            if \it.x <= &x < it.x + it.w then {
+               last := it.name
+               fire(ACTION_EVENT, e)
+               break
+               }
+         }
+   end
+
+   #
+   # The height a status bar needs with the font of window W.
+   #
+   method wanted_height(W)
+      return WAttrib(W, "fheight") + 8
+   end
+
+   method display(buffer_flag)
+      local W, sch, cw, fg, tx, rx, it, gs, gy, my, s, room, n
+      W := cbwin
+      sch := ide_scheme()
+      cw := Clone(W, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, sch.tabbar)
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, sch.border)
+      DrawLine(cw, x, y, x + w - 1, y)
+      fg := ide_mix(sch.text, sch.muted, 0.4)
+      my := y + 1 + (h - 1) / 2
+      gs := ide_glyph_size(h)
+      gy := y + 1 + (h - 1 - gs) / 2
+
+      # the items, from the right edge
+      rx := x + w - 6
+      every it := items[*items to 1 by -1] do {
+         n := TextWidth(cw, it.text) + 20
+         if \it.dot then n +:= gs - 2
+         it.w := n
+         it.x := rx - n
+         rx := it.x
+         # the items give way to each other in a narrow window
+         if rx < x + 60 then {
+            it.x := &null
+            next
+            }
+         Fg(cw, sch.border)
+         DrawLine(cw, rx, y + 5, rx, y + h - 5)
+         tx := rx + 10
+         if \it.dot then {
+            if it.dot == "ring" then
+               ide_glyph(cw, "circle", tx - 3, gy, gs, fg)
+            else
+               ide_glyph(cw, "dot", tx - 3, gy, gs, it.dot)
+            tx +:= gs - 2
+            }
+         Fg(cw, fg)
+         left_string(cw, tx, my, it.text)
+         }
+
+      # counts and message in the room that is left
+      tx := x + 8
+      if \errors then {
+         ide_glyph(cw, "error", tx, gy, gs, sch.err)
+         tx +:= gs + 4
+         Fg(cw, fg)
+         left_string(cw, tx, my, string(errors))
+         tx +:= TextWidth(cw, string(errors)) + 10
+         ide_glyph(cw, "warning", tx, gy, gs, sch.warn)
+         tx +:= gs + 4
+         Fg(cw, fg)
+         s := string(\warnings) | "0"
+         left_string(cw, tx, my, s)
+         tx +:= TextWidth(cw, s) + 16
+         counts_w := tx - x
+         }
+      else counts_w := &null
+      if s := \note | \standing then {
+         room := rx - tx - 12
+         if TextWidth(cw, s) > room then {
+            while *s > 0 & TextWidth(cw, s || "...") > room do s[-1] := ""
+            if *s > 0 then s ||:= "..."
+            }
+         Fg(cw, fg)
+         left_string(cw, tx, my, s)
+         }
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Component.initially()
+      items := []
+      set_fields(a)
+end

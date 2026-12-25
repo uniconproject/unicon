@@ -44,6 +44,14 @@ class HFileDialog : FileDialog(
       return s
    end
 
+   #
+   # Esc is Cancel.
+   #
+   method process_event(e)
+      if e === "\e" then return dispose()
+      self.FileDialog.process_event(e)
+   end
+
    method on_file_extension()
       on_fextension_change()
    end
@@ -144,6 +152,7 @@ class HFileDialog : FileDialog(
 
    method component_setup()
       local l
+      ide_dress(self)
       #extChoosed := "FALSE"
       #
       # Defaults if none set by caller.

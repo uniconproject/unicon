@@ -1,90 +1,466 @@
+#
+# buffertabset.icn - the rows of tabs of the IDE
+#
+# IdeTabSet draws one row of tabs, each as wide as its label, in the
+# colours of the scheme.  BufferTabSet is the row of the open files:
+# its tabs have a close box, and when they do not fit they shrink and
+# then scroll.
+#
+
 import gui
 link guiprocs
 $include "guih.icn"
 
-class BufferTabSet : TabSet()
-   method get_tabitem(lab)
-   local c
-      if (c := !children).label == lab then return c
+$define TAB_PAD 12            # room left and right of a tab's label
+$define TAB_MIN 90            # the least width of a tab that shrinks
+$define TAB_ARROW 20          # width of one scroll arrow
+
+class IdeTabSet : TabSet(
+   first,       # index of the first tab shown, when the row scrolls
+   shown,       # the tabs in view, in order
+   more,        # non-null if tabs are out of view: arrows are shown
+   over,        # the tab under the mouse, or &null
+   rimmed       # non-null if a line is drawn above the row
+   )
+
+   #
+   # Draw a line along the top of the row: the row then separates its
+   # pane from what is above it.
+   #
+   method set_rimmed()
+      rimmed := 1
+   end
+
+   #
+   # The text on the tab of item c.
+   #
+   method tab_text(c)
+      return c.label
+   end
+
+   #
+   # Room a tab needs beside its label and padding.
+   #
+   method tab_extra()
+      return 0
+   end
+
+   #
+   # The least width a tab is shrunk to before the row scrolls; &null
+   # if the tabs of the row never shrink.
+   #
+   method tab_min()
+   end
+
+   #
+   # The height of the row with the font of window W.
+   #
+   method row_height(W)
+      return WAttrib(W, "fheight") + 14
+   end
+
+   method compute_absolutes()
+      if *children = 0 then fatal("no TabItems in TabSet")
+      every (!children).check_label()
+      self.Component.compute_absolutes()
+      lines := 1
+      line_h := tab_h := row_height(cwin)
+      /which_one := children[1]
+      layout_tabs()
+   end
+
+   #
+   # Give each tab its place in the row.
+   #
+   method layout_tabs()
+      local c, n, total, room, i, j, tx, k
+      if /cwin | /w then return
+      /first := 1
+      line_break := [children]
+      total := 0
+      every c := !children do {
+         c.line_no := 1
+         c.label_w := TextWidth(cwin, tab_text(c)) + 2 * TAB_PAD + tab_extra()
+         total +:= c.label_w + 1
+         }
+      room := w
+      more := &null
+      if total > room & n := tab_min() then {
+         # all shrink evenly, to the least width at most
+         k := (room - *children) / *children
+         k <:= n
+         total := 0
+         every c := !children do {
+            c.label_w >:= k
+            total +:= c.label_w + 1
+            }
+         }
+      if total > room then {
+         more := 1
+         room -:= 2 * TAB_ARROW
+         }
+      else first := 1
+
+      # the row starts no later than the current tab
+      every i := 1 to *children do
+         if children[i] === which_one then break
+      first >:= i
+      first >:= *children
+      first <:= 1
+      repeat {
+         shown := []
+         tx := x
+         every j := first to *children do {
+            c := children[j]
+            if tx + c.label_w > x + room & *shown > 0 then break
+            c.label_x := tx
+            tx +:= c.label_w + 1
+            put(shown, c)
+            }
+         # and ends no earlier than it
+         if /more | first >= i | which_one === !shown then break
+         first +:= 1
+         }
+      # a tab that is alone in view and too wide is cut
+      (shown[1].label_w >:= room - 1) | &null
+      invalidate()
+   end
+
+   #
+   # The tab under the mouse; fails if there is none.
+   #
+   method which_tab()
+      local c
+      if not (y <= &y < y + tab_h) then fail
+      every c := !shown do
+         if c.is_unshaded() & (c.label_x <= &x < c.label_x + c.label_w) then
+            return c
+   end
+
+   #
+   # Which scroll arrow the mouse is over: -1 or 1; fails if none.
+   #
+   method which_arrow()
+      if /more | not (y <= &y < y + tab_h) then fail
+      if x + w - 2 * TAB_ARROW <= &x < x + w - TAB_ARROW then return -1
+      if x + w - TAB_ARROW <= &x < x + w then return 1
+   end
+
+   method set_which_one(c)
+      which_one := c
+      if \ (\parent_dialog).is_open then layout_tabs()
+      return c
+   end
+
+   #
+   # Show the tabs after n more of them are scrolled out at the left.
+   #
+   method scroll_tabs(n)
+      local i, save
+      first +:= n
+      first <:= 1
+      first >:= *children
+      # lay out as if the first tab were the current one, so that the
+      # row may show tabs before or after the current one
+      save := which_one
+      which_one := children[first]
+      layout_tabs()
+      which_one := save
+      invalidate()
+   end
+
+   method handle_event(e)
+      local m, c, a
+      if &meta & m := find_key(e) then {
+         set_which_one(m)
+         fire(SELECTION_CHANGED_EVENT, e)
+         }
+      else if e === -12 then {
+         c := which_tab() | &null
+         if c ~=== over then {
+            over := c
+            invalidate()
+            }
+         track(e, c)
+         }
+      else if e === (&lpress | &rpress | &mpress) & (y <= &y < y + tab_h) then {
+         if a := which_arrow() then scroll_tabs(a)
+         else if c := which_tab() then press_tab(e, c)
+         return
+         }
+      else if e === (&lrelease | &mrelease) & (y <= &y < y + tab_h) then {
+         c := which_tab() | &null
+         release_tab(e, c)
+         return
+         }
+      (\which_one).handle_event(e)
+   end
+
+   #
+   # The mouse moved, over tab c if it is not null.
+   #
+   method track(e, c)
+   end
+
+   #
+   # A mouse button went down on tab c.
+   #
+   method press_tab(e, c)
+      if c ~=== which_one then {
+         set_which_one(c)
+         fire(SELECTION_CHANGED_EVENT, e)
+         }
+   end
+
+   #
+   # A mouse button went up in the row, over tab c if it is not null.
+   #
+   method release_tab(e, c)
+   end
+
+   #
+   # Draw what a tab has beside its label; tx is the x after the label's
+   # room, cw a window to draw with.
+   #
+   method draw_tab_extra(cw, c, tx, ty)
+   end
+
+   #
+   # The label cut to fit a width of n pixels.
+   #
+   method fit_text(cw, s, n)
+      if TextWidth(cw, s) <= n then return s
+      while *s > 1 & TextWidth(cw, s || "...") > n do s[-1] := ""
+      return s || "..."
    end
 
    method display(buffer_flag)
-      local last_on_a_line, cw
-
-      #
-      # Erase all and display outline of tabbed pane area.
-      #
+      local sch, cw, c, ty, s, tw, active
+      sch := ide_scheme()
       EraseRectangle(cbwin, x, y, w, h)
-      if GuiThemeIsFlat() then
-         ThemeFillFace(cbwin, x, y, w, h, "up")
-      DrawRaisedRectangle(cbwin, x, y, w, h, if GuiThemeIsFlat() then 1 else 2)
-      #
-      # Display all tabs.
-      #
-      every (!!line_break).display_tab()
-      last_on_a_line := (!line_break)[-1] === which_one
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, sch.tabbar)
+      FillRectangle(cw, x, y, w, tab_h)
+      Fg(cw, sch.bg)
+      FillRectangle(cw, x, y + tab_h, w, h - tab_h)
+      ty := y
+      if \rimmed then ty +:= 1
 
-      #
-      # Display line under tabs.
-      #
-      if GuiThemeIsFlat() then {
-         cw := Clone(cbwin, "fg=" || GuiThemePalette().border, "linewidth=1")
-         DrawLine(cw, x, y + tab_h - 1, which_one.label_x, y + tab_h - 1)
-         if /last_on_a_line then
-            DrawLine(cw, which_one.label_x + which_one.label_w, y + tab_h - 1,
-                     x + w - 1, y + tab_h - 1)
-         Uncouple(cw)
+      every c := !shown do {
+         active := if c === which_one then 1 else &null
+         if \active then {
+            Fg(cw, sch.bg)
+            FillRectangle(cw, c.label_x, ty, c.label_w, y + tab_h - ty)
+            Fg(cw, sch.accent)
+            FillRectangle(cw, c.label_x, ty, c.label_w, 2)
+            }
+         else if c === over then {
+            Fg(cw, ide_mix(sch.tabbar, sch.bg, 0.5))
+            FillRectangle(cw, c.label_x, ty, c.label_w, y + tab_h - ty - 1)
+            }
+         tw := c.label_w - 2 * TAB_PAD - tab_extra()
+         s := fit_text(cw, tab_text(c), tw)
+         Fg(cw, if \active then sch.text else sch.muted)
+         left_string(cw, c.label_x + TAB_PAD, ty + (y + tab_h - ty) / 2, s, c.accel)
+         draw_tab_extra(cw, c, c.label_x + c.label_w - TAB_PAD - tab_extra() + 4, ty)
+         if c.is_shaded() then
+            FilterRectangle(cw, c.label_x, ty, c.label_w, tab_h - 1)
+         # the line between this tab and the next
+         Fg(cw, sch.border)
+         if \active then
+            DrawLine(cw, c.label_x + c.label_w, ty, c.label_x + c.label_w,
+                     y + tab_h - 1)
+         else
+            DrawLine(cw, c.label_x + c.label_w, ty + 7, c.label_x + c.label_w,
+                     y + tab_h - 8)
          }
-      else {
-         cw := Clone(cbwin, "drawop=reverse")
-         Fg(cw, "pale gray")
-         DrawLine(cw, x, y + tab_h - 2, which_one.label_x, y + tab_h - 2)
 
-         if /last_on_a_line then
-            DrawLine(cw, which_one.label_x + which_one.label_w, y + tab_h - 2,
-                     x + w - 1, y + tab_h - 2)
-
-         Fg(cw, "black")
-         DrawLine(cw, x, y + tab_h - 1, which_one.label_x, y + tab_h - 1)
-
-         if /last_on_a_line then
-            DrawLine(cw, which_one.label_x + which_one.label_w, y + tab_h - 1,
-                     x + w - 2, y + tab_h - 1)
-
-         Uncouple(cw)
+      # the line under the tabs stops at the current one
+      Fg(cw, sch.border)
+      if which_one === !shown then {
+         DrawLine(cw, x, y + tab_h - 1, which_one.label_x - 1, y + tab_h - 1)
+         DrawLine(cw, which_one.label_x + which_one.label_w, y + tab_h - 1,
+                  x + w - 1, y + tab_h - 1)
+         if which_one.label_x > x then
+            DrawLine(cw, which_one.label_x - 1, ty, which_one.label_x - 1,
+                     y + tab_h - 1)
          }
+      else
+         DrawLine(cw, x, y + tab_h - 1, x + w - 1, y + tab_h - 1)
+      if \rimmed then DrawLine(cw, x, y, x + w - 1, y)
 
-      #
-      # Display contents of current tab into buffer
-      #
+      if \more then {
+         Fg(cw, sch.tabbar)
+         FillRectangle(cw, x + w - 2 * TAB_ARROW, ty, 2 * TAB_ARROW,
+                       y + tab_h - ty - 1)
+         ide_glyph(cw, "left", x + w - 2 * TAB_ARROW + 2,
+                   ty + (y + tab_h - ty - 16) / 2, 16,
+                   if first > 1 then sch.text else sch.border)
+         ide_glyph(cw, "right", x + w - TAB_ARROW + 2,
+                   ty + (y + tab_h - ty - 16) / 2, 16,
+                   if children[-1] === shown[-1] then sch.border
+                   else sch.text)
+         }
+      Uncouple(cw)
+
       which_one.display(1)
       do_shading(cbwin)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
 
-      if /buffer_flag then
-         CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   initially(a[])
+      self.TabSet.initially()
+      first := 1
+      shown := []
+      set_fields(a)
+end
+
+#
+# The tabs of the open files.
+#
+class BufferTabSet : IdeTabSet(
+   titles,      # tab -> the text on it, when it is not the tab's label
+   over_box,    # non-null while the mouse is over the close box of over
+   pressed      # the tab whose close box a mouse button went down on
+   )
+
+   method get_tabitem(lab)
+      local c
+      if (c := !children).label == lab then return c
+   end
+
+   method tab_text(c)
+      return \titles[c] | c.label
+   end
+
+   method tab_extra()
+      return 20
+   end
+
+   method tab_min()
+      return TAB_MIN
    end
 
    #
-   # Set which tab is currently on display.
-   # @param x  The {TabItem} to be displayed.
+   # Files of one name in different directories show as much of their
+   # directories as tells them apart.
    #
-   # Functionality added to set focus in editbox
-   # associated with current tab item
+   method layout_tabs()
+      local c, names, L, k, s, seen, ok
+      titles := table()
+      names := table()
+      every c := !children do
+         if \c.path then {
+            /names[c.filename] := []
+            put(names[c.filename], c)
+            }
+      every L := !names do
+         if *L > 1 then
+            every k := 1 to 8 do {
+               seen := set()
+               ok := 1
+               every c := !L do {
+                  s := path_tail(c.path, k)
+                  if member(seen, s) then ok := &null
+                  insert(seen, s)
+                  titles[c] := s
+                  }
+               if \ok then break
+               }
+      self.IdeTabSet.layout_tabs()
+   end
+
+   #
+   # The last k directories of path p and its file name, with / between.
+   #
+   method path_tail(p, k)
+      local parts, s
+      parts := []
+      p ? while put(parts, tab(upto('/\\') | 0)) do move(1) | break
+      s := parts[-1]
+      every s := parts[-2 to -(k + 1) by -1] || "/" || s
+      return s
+   end
+
+   #
+   # Succeeds if the mouse is over the close box of tab c.
+   #
+   method in_box(c)
+      local bx
+      bx := c.label_x + c.label_w - TAB_PAD - 16 + 4
+      return bx - 2 <= &x < bx + 18
+   end
+
+   method track(e, c)
+      local b, tip
+      b := if \c & in_box(c) then 1 else &null
+      if b ~=== over_box then {
+         over_box := b
+         invalidate()
+         }
+      # the tooltip of the row is the path of the file under the mouse
+      tip := (\c).path | &null
+      if tip ~=== tooltip then {
+         tooltip := tip
+         (\parent_dialog).other_tooltip()
+         }
+   end
+
+   method press_tab(e, c)
+      if e === &mpress then pressed := c
+      else if e === &lpress & in_box(c) then pressed := c
+      else {
+         pressed := &null
+         set_which_one(c)
+         fire(SELECTION_CHANGED_EVENT, e)
+         }
+   end
+
+   method release_tab(e, c)
+      local p
+      p := pressed
+      pressed := &null
+      if \p === c & (e === &mrelease | in_box(c)) then
+         ide.handle_closefile(e, c)
+   end
+
+   method draw_tab_extra(cw, c, tx, ty)
+      local sch, gy, col
+      sch := ide_scheme()
+      gy := ty + (y + tab_h - ty - 16) / 2
+      if c === over & \over_box then {
+         Fg(cw, sch.border)
+         FillRectangle(cw, tx - 1, gy - 1, 18, 18)
+         ide_glyph(cw, "close", tx, gy, 16, sch.text)
+         }
+      else if c.is_modified() then
+         ide_glyph(cw, "dot", tx, gy, 16, sch.muted)
+      else
+         ide_glyph(cw, "close", tx, gy, 16,
+                   if c === (which_one | over) then sch.muted
+                   else ide_mix(sch.muted, sch.tabbar, 0.45))
+   end
+
+   #
+   # Set which tab is currently on display; its editor gets the focus.
    #
    method set_which_one(x)
-      self.TabSet.set_which_one(x)
+      self.IdeTabSet.set_which_one(x)
       uidlog.set_focus(ide.CurrentEditBox())
       return x
    end
 
    method tab_right(c)
       local i
-      if *components = 1 then fail
-      every i := 1 to *components do if components[i] === c then break
-      if (i > *components) | (components[i] ~=== c) then fail
-      set_which_one( components[ (i % *components) + 1 ] )
+      if *children = 1 then fail
+      every i := 1 to *children do if children[i] === c then break
+      if (i > *children) | (children[i] ~=== c) then fail
+      set_which_one(children[(i % *children) + 1])
    end
 
-initially
-   self$TabSet.initially()
+   initially(a[])
+      self.IdeTabSet.initially()
+      titles := table()
+      set_fields(a)
 end

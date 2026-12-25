@@ -1,0 +1,505 @@
+#
+# findbar.icn - the bar under the editor for searching and replacing
+#
+# The bar has three forms.  "find" has one field: typing in it selects
+# the next place the text matches, and every match in view is marked.
+# "replace" has a second row with the replacement.  "ask" is a field
+# with a label of the caller's, for a line number or the like; Return
+# gives the text to a method of the caller.  Esc closes the bar.
+#
+# A pattern is plain text or, when the bar's ".*" button is down, a
+# regular expression (pattern.icn).
+#
+
+import gui
+$include "guih.icn"
+
+$define FIND_CAP 5000         # matches that are counted and marked
+
+class FindBar : Component(
+   mode,        # "find", "replace" or "ask"; &null while the bar is hidden
+   find_field, repl_field,
+   prev_btn, next_btn, case_btn, regex_btn, close_btn, repl_btn, all_btn,
+   parts,       # all the children the bar can have
+   label,       # the label of the field in the "ask" form
+   ask_obj, ask_meth,   # who gets the text of the "ask" form, and how
+   last,        # the text last searched for
+   hits,        # the matches counted: lists of line, column, end column
+   more,        # non-null if there are more matches than were counted
+   scanned,     # what the count was made for
+   note,        # what the bar says after the field
+   bad          # non-null if the note tells of a failure
+   )
+
+   #
+   # Succeeds while the bar is shown.
+   #
+   method is_shown()
+      return \mode
+   end
+
+   #
+   # The height the bar has now.
+   #
+   method wanted_height()
+      if /mode then return 0
+      return if mode == "replace" then 2 * uidlog.row_h - 4 else uidlog.row_h
+   end
+
+   #
+   # Show the bar in form m, "find" or "replace", to search for the
+   # selection or the word at the cursor.
+   #
+   method open(m)
+      local eb, sel, s, p
+      # going from one form to the other keeps the text
+      if \mode ~== "ask" & mode ~== m & *find_field.get_contents() > 0 then {
+         show(m)
+         parent_dialog.set_focus(if m == "replace" then repl_field else find_field)
+         update()
+         return
+         }
+      eb := ide.CurrentEditBox()
+      if sel := eb.selection() then {
+         if sel[1] = sel[3] then s := eb.contents[sel[1]][sel[2]:sel[4]]
+         }
+      else {
+         p := eb.word_at(eb.contents[eb.cursor_y], eb.cursor_x)
+         s := eb.contents[eb.cursor_y][p[1]:p[2]]
+         if not any(&letters ++ &digits ++ '_', s) then s := &null
+         }
+      show(m)
+      if *\s > 0 then find_field.set_contents(s)
+      else {
+         /last := ""
+         find_field.set_contents(last)
+         }
+      find_field.handle_select_all()
+      parent_dialog.set_focus(find_field)
+      update()
+   end
+
+   #
+   # Show the bar with one field and the given label; the field holds
+   # text s.  When Return is pressed in it, the method of object obj
+   # that is named meth is called with the field's text.
+   #
+   method ask(lab, s, obj, meth)
+      label := lab
+      ask_obj := obj
+      ask_meth := meth
+      show("ask")
+      /s := ""
+      find_field.set_contents(s)
+      find_field.handle_select_all()
+      parent_dialog.set_focus(find_field)
+      note := &null
+   end
+
+   #
+   # Give the bar the children of form m and its place in the window.
+   #
+   method show(m)
+      clear_marks()
+      mode := m
+      children := case m of {
+         "find":    [find_field, prev_btn, next_btn, case_btn, regex_btn,
+                     close_btn]
+         "replace": [find_field, prev_btn, next_btn, case_btn, regex_btn,
+                     close_btn, repl_field, repl_btn, all_btn]
+         default:   [find_field, close_btn]
+         }
+      uidlog.relayout()
+   end
+
+   #
+   # Hide the bar; the editor has the keyboard again.
+   #
+   method close()
+      if /mode then return
+      if mode ~== "ask" then last := find_field.get_contents()
+      clear_marks()
+      mode := &null
+      children := []
+      uidlog.relayout()
+      parent_dialog.set_focus(ide.CurrentEditBox())
+   end
+
+   method clear_marks()
+      local c
+      every c := !uidlog.FileTabSet.children do
+         c.children[1].set_decorations("find")
+      hits := []
+      scanned := &null
+   end
+
+   method init()
+      # all the parts are made ready, whichever of them are shown
+      children := parts
+      self.Component.init()
+      children := []
+      if \mode then show(mode)
+   end
+
+   method finally()
+      children := parts
+      self.Component.finally()
+   end
+
+   method resize()
+      local rh, th, lw, fx, fw, bx, c, y1, y2, ty
+      compute_absolutes()
+      if /mode then return
+      rh := uidlog.row_h
+      th := WAttrib(cwin, "fheight") + 8
+      ty := (rh - th) / 2
+      y2 := rh - 4
+      lw := TextWidth(cwin, case mode of {
+         "find":    "Find"
+         "replace": "Replace"
+         default:   label
+         })
+      fx := 12 + lw + 8
+      close_btn.set_pos(w - 30, (rh - 22) / 2)
+      close_btn.set_size(22, 22)
+      if mode == "ask" then {
+         fw := w - fx - 140
+         fw >:= 420
+         }
+      else {
+         # room for the note and the four buttons
+         fw := w - fx - 96 - 4 * 28 - 40
+         fw >:= 340
+         bx := fx + fw + 96
+         every c := prev_btn | next_btn | case_btn | regex_btn do {
+            c.set_pos(bx, (rh - 22) / 2)
+            c.set_size(26, 22)
+            bx +:= 28
+            }
+         }
+      fw <:= 60
+      find_field.set_pos(fx, ty)
+      find_field.set_size(fw, th)
+      if mode == "replace" then {
+         repl_field.set_pos(fx, y2 + ty)
+         repl_field.set_size(fw, th)
+         bx := fx + fw + 10
+         every c := repl_btn | all_btn do {
+            c.set_pos(bx, y2 + (rh - 22) / 2)
+            c.set_size(c.wanted_width(cwin, 22), 22)
+            bx +:= c.wanted_width(cwin, 22) + 6
+            }
+         }
+      every (!children).resize()
+      invalidate()
+   end
+
+   method display(buffer_flag)
+      local sch, cw, rh
+      sch := ide_scheme()
+      rh := uidlog.row_h
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, sch.chrome)
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, sch.border)
+      DrawLine(cw, x, y, x + w - 1, y)
+      Fg(cw, sch.text)
+      case mode of {
+         "find": left_string(cw, x + 12, y + rh / 2, "Find")
+         "replace": {
+            left_string(cw, x + 12, y + rh / 2, "Find")
+            left_string(cw, x + 12, y + rh - 4 + rh / 2, "Replace")
+            }
+         "ask": left_string(cw, x + 12, y + rh / 2, label)
+         }
+      if \note then {
+         Fg(cw, if \bad then sch.err else sch.muted)
+         left_string(cw, find_field.x + find_field.w + 10, y + rh / 2, note)
+         }
+      Uncouple(cw)
+      every (!children).display(1)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   # ------------------------------------------------------------------
+   # Searching
+   # ------------------------------------------------------------------
+
+   #
+   # The pattern in the field; fails if there is none or it is not a
+   # well-formed regular expression.
+   #
+   method pattern()
+      local s, nocase
+      s := find_field.get_contents()
+      *s > 0 | fail
+      nocase := if case_btn.is_checked() then &null else 1
+      if regex_btn.is_checked() then return ide_regex(s, nocase)
+      return ide_plain(s, nocase)
+   end
+
+   #
+   # Count the matches in the current editor and mark them, unless
+   # that was done for this pattern and this text.
+   #
+   method scan()
+      local eb, p, key, i, h, L
+      eb := ide.CurrentEditBox()
+      key := [eb, eb.serial, find_field.get_contents(),
+              case_btn.is_checked() | &null, regex_btn.is_checked() | &null]
+      if \scanned & not (key[i := 1 to *key] ~=== scanned[i]) then return
+      scanned := key
+      hits := []
+      more := &null
+      L := []
+      if p := pattern() then
+         every i := 1 to *eb.contents do
+            every h := ide_matches(p, eb.contents[i]) do {
+               if *hits >= FIND_CAP then {
+                  more := 1
+                  break break
+                  }
+               put(hits, [i, h[1], h[2]])
+               put(L, ide_decoration("read", i, h[1], i, h[2]))
+               }
+      eb.set_decorations("find", L)
+      return
+   end
+
+   #
+   # Say after the field which of the matches is selected.
+   #
+   method tell()
+      local eb, sel, i, n, s
+      eb := ide.CurrentEditBox()
+      bad := &null
+      if *find_field.get_contents() = 0 then s := &null
+      else if not pattern() then {
+         s := "Bad pattern"
+         bad := 1
+         }
+      else if *hits = 0 then {
+         s := "No results"
+         bad := 1
+         }
+      else {
+         n := *hits || (if \more then "+" else "")
+         s := n
+         if sel := eb.selection() then
+            every i := 1 to *hits do
+               if hits[i][1] = sel[1] & hits[i][2] = sel[2] then {
+                  s := i || " of " || n
+                  break
+                  }
+         }
+      if s ~=== note then {
+         note := s
+         invalidate()
+         }
+   end
+
+   #
+   # The first match at or after column c of line l (before it, if dir
+   # is -1), as a list of line, column, end column and, if the search
+   # went round an end of the text, 1.
+   #
+   method match_from(p, l, c, dir)
+      local eb, n, i, k, h, best, wrapped
+      eb := ide.CurrentEditBox()
+      n := *eb.contents
+      every k := 0 to n do {
+         i := (l - 1 + dir * k + n) % n + 1
+         best := &null
+         every h := ide_matches(p, eb.contents[i]) do
+            if dir > 0 then {
+               if k > 0 | h[1] >= c then {
+                  wrapped := if k > 0 & i <= l then 1 else &null
+                  return [i, h[1], h[2], wrapped]
+                  }
+               }
+            else if k > 0 | h[1] < c then best := h
+         if \best then {
+            wrapped := if k > 0 & i >= l then 1 else &null
+            return [i, best[1], best[2], wrapped]
+            }
+         }
+   end
+
+   #
+   # Select the next match after the selection or the cursor (the one
+   # before, if dir is -1); with here, a match that begins where the
+   # selection does is taken as well.
+   #
+   method step(dir, here)
+      local eb, p, sel, l, c, m
+      eb := ide.CurrentEditBox()
+      scan()
+      if p := pattern() then {
+         if sel := eb.selection() then {
+            l := sel[1]
+            c := if \here | dir < 0 then sel[2] else sel[2] + 1
+            }
+         else {
+            l := eb.cursor_y
+            c := eb.cursor_x
+            }
+         if m := match_from(p, l, c, dir) then {
+            eb.show_range(m[1], m[2], m[1], m[3])
+            if \m[4] then ide.notice("Search wrapped")
+            }
+         }
+      tell()
+   end
+
+   #
+   # The pattern or the text changed: select the first match from the
+   # selection on.
+   #
+   method update()
+      if /mode | mode == "ask" then return
+      step(1, 1)
+   end
+
+   method on_next(ev)
+      if /mode then {
+         # the keys work without the bar, for the text searched last
+         if /last | *last = 0 then return open("find")
+         find_field.set_contents(last)
+         step(1)
+         # the matches are marked only while the bar is shown
+         return clear_marks()
+         }
+      step(1)
+   end
+
+   method on_prev(ev)
+      if /mode then {
+         if /last | *last = 0 then return open("find")
+         find_field.set_contents(last)
+         step(-1)
+         return clear_marks()
+         }
+      step(-1)
+   end
+
+   #
+   # Succeeds if the selection of the current editor is a match.
+   #
+   method on_match(p)
+      local eb, sel, h
+      eb := ide.CurrentEditBox()
+      sel := eb.selection() | fail
+      sel[1] = sel[3] | fail
+      every h := ide_matches(p, eb.contents[sel[1]], sel[2]) do
+         return h[1] = sel[2] & h[2] = sel[4]
+   end
+
+   #
+   # Replace the selected match and go to the next one.
+   #
+   method on_replace(ev)
+      local eb, p, sel
+      eb := ide.CurrentEditBox()
+      p := pattern() | return tell()
+      if on_match(p) then {
+         sel := eb.selection()
+         eb.start_handle()
+         eb.replace_range(sel[1], sel[2], sel[3], sel[4],
+                          repl_field.get_contents())
+         eb.end_handle()
+         }
+      step(1, 1)
+   end
+
+   #
+   # Replace every match in the text, as one step for Undo.
+   #
+   method on_replace_all(ev)
+      local eb, p, L, i, h, s, l, c
+      eb := ide.CurrentEditBox()
+      p := pattern() | return tell()
+      s := repl_field.get_contents()
+      L := []
+      every i := 1 to *eb.contents do
+         every h := ide_matches(p, eb.contents[i]) do
+            put(L, [i, h[1], i, h[2], s])
+      if *L > 0 then {
+         l := eb.cursor_y
+         eb.start_handle()
+         eb.replace_ranges(L)
+         l >:= *eb.contents
+         eb.cursor_y := l
+         eb.cursor_x := 1
+         eb.clear_mark()
+         eb.end_handle()
+         }
+      scan()
+      tell()
+      ide.notice("Replaced " || *L || (if *L = 1 then " match" else " matches"))
+   end
+
+   #
+   # Return in the first field: the next match, with Shift the one
+   # before; in the "ask" form the text goes to who asked.
+   #
+   method on_find_field(ev)
+      local s
+      if mode == "ask" then {
+         s := find_field.get_contents()
+         close()
+         ask_obj.__m[ask_meth](ask_obj, s)
+         }
+      else if &shift then step(-1)
+      else step(1)
+   end
+
+   method on_changed(ev)
+      update()
+   end
+
+   method on_option(ev)
+      update()
+   end
+
+   method on_close(ev)
+      close()
+   end
+
+   #
+   # A small button of the bar.
+   #
+   method button(glyph, lab, tip, handler)
+      local b
+      b := ToolButton()
+      b.set_glyph(glyph)
+      /lab := ""
+      b.set_label(lab)
+      b.set_tooltip(tip)
+      b.connect(self, handler, ACTION_EVENT)
+      return b
+   end
+
+   initially(a[])
+      self.Component.initially()
+      hits := []
+      find_field := TextField()
+      find_field.connect(self, "on_find_field", ACTION_EVENT)
+      find_field.connect(self, "on_changed", CONTENT_CHANGED_EVENT)
+      repl_field := TextField()
+      repl_field.connect(self, "on_replace", ACTION_EVENT)
+      prev_btn := button("up", , "Previous match (Shift+F3)", "on_prev")
+      next_btn := button("down", , "Next match (F3)", "on_next")
+      case_btn := button(, "Aa", "Match case", "on_option")
+      case_btn.set_toggles()
+      regex_btn := button(, ".*", "Regular expression", "on_option")
+      regex_btn.set_toggles()
+      close_btn := button("close", , "Close (Esc)", "on_close")
+      repl_btn := button(, "Replace", "Replace this match", "on_replace")
+      all_btn := button(, "Replace All", "Replace every match",
+                        "on_replace_all")
+      parts := [find_field, repl_field, prev_btn, next_btn, case_btn,
+                regex_btn, close_btn, repl_btn, all_btn]
+      every (!parts).parent := self
+      set_fields(a)
+end

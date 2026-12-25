@@ -1,0 +1,169 @@
+#
+# output.icn - the Output tab of the IDE's bottom pane
+#
+# It shows the output of the compiler and of other tools.  The text is
+# not edited, but it can be selected and copied.  A line that names a
+# place in a file, as the messages of the compiler and the run-time
+# system do, is a link: a click on the place goes there, and so do two
+# clicks anywhere on the line.
+#
+
+import gui
+$include "guih.icn"
+
+#
+# A place that a line of output names: the file, the line in it, and
+# the columns of the output line from a to b that name it.
+#
+record ide_place(file, line, a, b)
+
+#
+# The place that line s of output names; fails if it names none.
+# The compiler writes "file:line: message", the run-time system
+# "File file; Line line" and, in a traceback, "from line line in file".
+#
+procedure ide_place_in(s)
+   local fn, ln, a, b
+   static namech
+   # a name can have any letters, and what is not ASCII
+   initial namech := &letters ++ &digits ++ ' ._\\/-+~$@,' ++
+                     (&cset -- &ascii)
+   s ? {
+      if tab(find("File ")) & (a := &pos) & ="File " &
+         fn := tab(upto(';')) & ="; Line " &
+         ln := integer(tab(many(&digits))) then
+         return ide_place(fn, ln, a, &pos)
+      }
+   s ? {
+      if tab(find("from line ")) & (a := &pos) & ="from line " &
+         ln := integer(tab(many(&digits))) & =" in " &
+         fn := tab(many(namech)) then
+         return ide_place(trim(fn), ln, a, &pos)
+      }
+   s ? {
+      if match("Script") then fail
+      a := &pos
+      if fn := ((tab(any(&letters)) || =":") | "") || tab(many(namech)) &
+         =":" & ln := integer(tab(many(&digits))) & (b := &pos) & =":" then
+         return ide_place(trim(fn), ln, a, b)
+      }
+end
+
+class OutputPane : EditableTextList()
+
+   #
+   # Only the keys that move the cursor, select and copy do something.
+   #
+   method handle_event(e)
+      local m
+      (\vsb).handle_event(e)
+      (\hsb).handle_event(e)
+      if e === (&lpress | &rpress | &mpress) then
+         handle_press(e)
+      else if e === (&ldrag | &rdrag | &mdrag) then
+         handle_drag(e)
+      else if e === (&lrelease | &rrelease | &mrelease) then
+         handle_release(e)
+      else if \has_focus & m := \ (kmap.handle_key(e)) then {
+         if m == ("handle_copy" | "handle_select_all" | "handle_key_up" |
+                  "handle_key_down" | "handle_key_left" |
+                  "handle_key_right" | "handle_key_home" |
+                  "handle_key_end" | "handle_key_page_up" |
+                  "handle_key_page_down" | "handle_start_of_line" |
+                  "handle_end_of_line") then
+            self.__m[m](self, e)
+         else if e === "\r" then
+            open_place(cursor_y)
+         }
+   end
+
+   method handle_press(e)
+      local p
+      self.EditableTextList.handle_press(e)
+      if e === &lpress & view.in_region() & p := ide_place_in(contents[cursor_y])
+      then {
+         if parent_dialog.get_click_count() = 2 | p.a <= cursor_x < p.b then {
+            is_held := &null
+            open_place(cursor_y)
+            }
+         }
+   end
+
+   #
+   # Go to the place that line i names.
+   #
+   method open_place(i)
+      local p
+      p := ide_place_in(contents[i]) | fail
+      return ide.open_place(p.file, p.line)
+   end
+
+   #
+   # The text has a margin at its left.
+   #
+   method get_left_pos()
+      return view.x - get_areax() + 8
+   end
+
+   method get_subject_width()
+      return self.EditableTextList.get_subject_width() + 8
+   end
+
+   method set_internal_fields()
+      self.EditableTextList.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+   #
+   # The x offset of column c of string s.
+   #
+   method col_x(s, c)
+      return TextWidthEx(cbwin, s, 1, c, tab_width)
+   end
+
+   method draw_line(xp, yp, i, dwin)
+      local v, s, ds, sch, cw, top, a, b, p, ya, x1, x2
+      v := view_list[i]
+      s := v.str
+      ds := detab(s, tab_width + 1)
+      sch := ide_scheme()
+      top := yp - line_height / 2
+      xp +:= 8
+      cw := Clone(dwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      # the selection
+      if \mark_y & has_region() then {
+         if mark_y < cursor_y | (mark_y = cursor_y & mark_x < cursor_x) then {
+            a := [mark_y, mark_x]
+            b := [cursor_y, cursor_x]
+            }
+         else {
+            a := [cursor_y, cursor_x]
+            b := [mark_y, mark_x]
+            }
+         if a[1] <= v.index <= b[1] then {
+            x1 := if v.index = a[1] then col_x(s, a[2]) else 0
+            x2 := if v.index = b[1] then col_x(s, b[2])
+                  else col_x(s, *s + 1) + 6
+            Fg(cw, sch.sel)
+            FillRectangle(cw, xp + x1, top, x2 - x1, line_height)
+            }
+         }
+      Fg(cw, sch.text)
+      left_string(cw, xp, yp, ds)
+      # the place is drawn as a link
+      if p := ide_place_in(s) then {
+         x1 := col_x(s, p.a)
+         x2 := col_x(s, p.b)
+         Fg(cw, sch.accent)
+         left_string(cw, xp + x1, yp, detab(s[p.a:p.b], tab_width + 1))
+         ya := top + line_height - 2
+         DrawLine(cw, xp + x1, ya, xp + x2 - 1, ya)
+         }
+      Uncouple(cw)
+   end
+
+   initially(a[])
+      self.EditableTextList.initially()
+      set_fields(a)
+end

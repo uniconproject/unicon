@@ -14,7 +14,8 @@ $include "guih.icn"
 import gui
 
 #
-#  class BufferTabItem:  Overide Display method and add an extra attribute.
+#  class BufferTabItem: the tab of an open file, with what the IDE knows
+#  about the file.
 #
 
 class BufferTabItem : TabItem (
@@ -22,6 +23,8 @@ class BufferTabItem : TabItem (
    filedirectory, # the file's directory, with the separator at its end
    path,          # the file's absolute path; null if never saved
    modified,      # non-null if changed since it was read or saved
+   clean,         # its lines as they were then
+   clean_eol,     # and its line ends
    eol,           # "LF" or "CRLF": how lines end in the file
    final_newline  # non-null if the last line of the file has a line end
    )
@@ -46,11 +49,35 @@ class BufferTabItem : TabItem (
    #
    method set_modified(x)
       modified := x
+      if /x then keep_clean()
       show_label()
+   end
+
+   #
+   # Remember the text as the one that is in the file.
+   #
+   method keep_clean()
+      clean := copy(children[1].contents)
+      clean_eol := eol
+   end
+
+   #
+   # After Undo or Redo: the buffer is not modified if its text is again
+   # the one that is in the file.
+   #
+   method check_clean()
+      local L, i
+      if /clean then return
+      L := children[1].contents
+      if eol == clean_eol & *L = *clean & not (L[i := 1 to *L] ~== clean[i]) then {
+         modified := &null
+         show_label()
+         }
    end
 
    method on_content_changed(ev)
       if /modified then set_modified(1)
+      ide.text_changed(self)
    end
 
    #
@@ -59,22 +86,19 @@ class BufferTabItem : TabItem (
    method buffer_name()
       local s
       if \path then return filename
-      s := \label | ""
-      if s[-1] == "*" then s[-1] := ""
-      return s
+      return \label | ""
    end
 
    #
-   # The label is the name, with * while the buffer is modified.
+   # The label is the name of the buffer; the row of tabs shows by a
+   # mark that the buffer is modified.
    #
    method show_label()
       local s
       s := buffer_name()
-      if \modified then s ||:= "*"
-      if s ~=== label then {
-         set_label(s)
-         if \ (\parent_dialog).is_open then parent.resize()
-         }
+      if s ~=== label then set_label(s)
+      if \ (\parent_dialog).is_open then parent.layout_tabs()
+      else (\parent).invalidate()
    end
 
    method setfilename(x)
@@ -94,159 +118,9 @@ class BufferTabItem : TabItem (
       return filename
    end
 
-   #
-   # Display Tab: Draw tabs to match the editor's theme.
-   #
-   method display_tab()
-      local xpw, pslh, updown, ypos, cw
-
-      ypos := (line_no - 1) * parent.line_h + parent.y
-
-      if GuiThemeIsFlat() then {
-         if self === parent.which_one then
-            ThemeFillFace(parent.cbwin, label_x, ypos,
-               label_w, parent.line_h, "up")
-         else
-            ThemeFillFace(parent.cbwin, label_x, ypos,
-               label_w, parent.line_h, "down")
-         FlatBorder(parent.cbwin, label_x, ypos,
-            label_w, parent.line_h, GuiThemePalette().border)
-         left_string(parent.cbwin, label_x + DEFAULT_TEXT_X_SURROUND,
-                     ypos + parent.line_h / 2, label)
-         if is_shaded() then
-            FilterRectangle(parent.cbwin, label_x, ypos + 2,
-               label_w - 2, parent.line_h - 1)
-         return
-         }
-
-      cw := Clone(parent.cbwin)
-
-      xpw := label_x + label_w
-      pslh := parent.line_h
-
-      Fg(cw, "black") #"greyish white")
-      DrawLine(cw, xpw - 1, ypos, xpw - 1, ypos + pslh - 1)
-      DrawLine(cw, xpw - 2, ypos + 1, xpw - 2, ypos + pslh - 2)
-      DrawLine(cw, label_x, ypos + pslh - 1, label_x, ypos, xpw - 1, ypos)
-
-      Fg(cw, "white")
-      DrawLine(cw, label_x + 1, ypos + pslh - 2,
-               label_x + 1, ypos + 1, xpw - 2, ypos  + 1)
-      Uncouple(cw)
-
-      #
-      # These 4 rectangles give the tabs a nice look
-      #
-      Fg(\ (parent.cbwin), "white")
-      FillRectangle(parent.cbwin, label_x, ypos + 2 + (pslh - 2) / 2,
-                    label_w - 2, (pslh - 2) / 2)
-      Fg(\ (parent.cbwin), "pale greyish white")
-      FillRectangle(parent.cbwin, label_x, ypos + 2 + (pslh - 2) / 2,
-                    label_w - 2, (pslh - 2) / 4)
-      Fg(\ (parent.cbwin), "light greyish white")
-      FillRectangle(parent.cbwin, label_x, ypos + 2,
-                    label_w - 2, (pslh - 2) /2 )
-      Fg(\ (parent.cbwin), "greyish white")
-      FillRectangle(parent.cbwin, label_x, ypos + 2,
-                    label_w - 2, (pslh - 2) / 4)
-
-      updown := -1
-      if parent.which_one === self then updown := 1
-
-      Fg(\ (parent.cbwin), "pale grey")
-      BevelRoundedRectangle(parent.cbwin, label_x + DEFAULT_TEXT_X_SURROUND -1,
-                            ypos-6 + pslh / 2, TextWidth(parent.cbwin, label),
-                            3 + (pslh - 2) / 2, updown)
-
-      Fg(\ (parent.cbwin), "black")
-      left_string(parent.cbwin, label_x + DEFAULT_TEXT_X_SURROUND,
-                  ypos + pslh / 2, label)
-
-      if is_shaded() then
-         FilterRectangle(parent.cbwin, label_x, ypos + 2, label_w - 2, pslh-1)
-   end
-
 initially
    self$TabItem.initially()
    filename := filedirectory := &null
    eol := "LF"
    final_newline := 1
-end
-
-#
-# Bevel Rounded Rectangle Proc: Draw a Beveled Rounded Rectangle
-# to be used for a TabItem.
-#
-procedure BevelRoundedRectangle(win, x, y, w, h, bw)
-   local b, upper, lower, xx, yy, r, a, cx, cy, cw, cr, oldfg1, oldfg2
-   static type
-
-   initial type := proc("type", 0)      # protect attractive name
-
-   if bw >= 0 then  {
-      FillRectangle(win,x, y, w, h)
-      FillCircle(win,x, y + (h/2), h/2 -1)
-      FillCircle(win,x +w , y + (h/2), h/2 -1)
-      }
-
-   if type(win) ~== "window" then
-      return BevelRectangle((\&window | runerr(140)), win, x, y, w, h)
-   b := bev_lookup(win)
-
-   /x := -WAttrib(win, "dx")
-   /y := -WAttrib(win, "dy")
-   /w := WAttrib(win, "width") - (x + WAttrib(win, "dx"))
-   /h := WAttrib(win, "height") - (y + WAttrib(win, "dy"))
-
-   if w < 0 then
-      x -:= (w := -w)
-   if h < 0 then
-      y -:= (h := -h)
-
-   oldfg1 := Fg(b.hilite)
-   oldfg2 := Fg(b.shadow)
-
-   #
-   # The minus .5 makes the circle fit perfect at the ends of the rectangle
-   #
-   r := (h/2) - 0.5
-   /bw := 2
-   if bw >= 0 then {
-      upper := b.hilite
-      lower := b.shadow
-      Fg(b.hilite,"white")
-      Fg(b.shadow,"dark grey")
-      }
-   else {
-      upper := b.shadow
-      lower := b.hilite
-      bw := -bw
-      Fg(b.hilite,"white")
-      Fg(b.shadow,"dark grey")
-      }
-
-   xx := x + w
-   yy := y + h
-   a := -&pi /2
-
-   cx := x
-   cy := y
-   cw := w
-   cr := r
-
-   FillRectangle(lower, x, yy, w, -bw )
-
-   while (bw -:= 1) >= 0 do {
-      DrawLine(upper, x, y, xx -:= 1 , y)
-      DrawCircle(upper, cx+1, cy+cr, r, a + &pi, &pi)
-      DrawCircle(lower, cx+cw-1, cy+cr, r, a, &pi)
-
-      r -:= 1
-      x +:= 1
-      y +:= 1
-      }
-
-   Fg(b.hilite, oldfg1)
-   Fg(b.shadow, oldfg2)
-   return win
 end

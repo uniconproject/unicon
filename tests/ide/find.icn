@@ -1,0 +1,57 @@
+#
+# find.icn - the IDE finds the matches of a pattern in a line: each
+# match is written as its columns and its text
+#
+
+link pattern
+
+procedure show(kind, pat, nocase, s)
+   local p, h, out
+   out := kind || " " || image(pat) || (if \nocase then " i" else "") ||
+      " in " || image(s) || ":"
+   p := (if kind == "re" then ide_regex(pat, nocase)
+         else ide_plain(pat, nocase)) | {
+      write(out, " bad pattern")
+      return
+      }
+   every h := ide_matches(p, s) do
+      out ||:= " " || h[1] || "-" || h[2] || " " || image(s[h[1]:h[2]])
+   write(out)
+end
+
+procedure main()
+   local s, t
+   s := "   write(name, \" at \", at.x, \",\", at.y, \" area \", area())"
+   show("plain", "at", , s)
+   show("plain", "AT", , s)
+   show("plain", "AT", 1, s)
+   show("plain", "a.", , s)
+   show("plain", "", , s)
+   show("plain", "aa", , "aaaaa")
+   show("re", "a.ea", , s)
+   show("re", "at\\.[xy]", , s)
+   show("re", "[a-z]+\\(", , s)
+   show("re", "\"[^\"]*\"", , s)
+   show("re", "^ *write", , s)
+   show("re", "\\)$", , s)
+   show("re", "\\)+$", , s)
+   show("re", "(at|area)s?", , "at areas")
+   show("re", "ar?e*a", , "aa area areea ara")
+   show("re", "(ab)+c|x", , "ababc abc c x")
+   show("re", "A(R|T)", 1, s)
+   show("re", "[A-C]+", 1, "abcd ABCD")
+   show("re", "[^a-c ]+", , "abcd ABCD")
+   show("re", "[]x]+", , "a]x]b")
+   show("re", "[a-]+", , "a-b-")
+   show("re", "\\d+\\s\\w+", , "12 ab_3; 7 x")
+   show("re", "\\t", , "a\tb")
+   show("re", "x*", , "axxb")
+   show("re", "^", , "abc")
+   show("re", "a|", , "banana")
+   show("re", ".*", , "all of it")
+   show("re", "(a*)*b", , "aaab")
+   t := "the quick brown fox"
+   show("re", "o", , t)
+   every show("re", "[" | "[a" | "(" | "(a" | "a)" | "*a" | "a\\" |
+              "[b-" | "(a|[b-" | "+", , t)
+end

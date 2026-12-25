@@ -94,12 +94,9 @@ build ie progs "" ie.icn
 build uprof progs "" uprof.icn
 build umake progs "" -DMAIN umake.icn
 build ivibmigrate util "" ivibmigrate.icn
-build ui ide "$bld/uni/unicon" ui.icn ide.icn \
-   hfiledialog.icn buffertextlist.icn buffertabset.icn buffertabitem.icn \
-   mainbar.icn modified.icn preferences.icn templates.icn definitions.icn \
-   uproject.icn classbrowser.icn imgs.icn utags.icn matchparen.icn \
-   qu_replace.icn online.icn about.icn is_binary.icn ptyDispatcher.icn \
-   shelletl.icn funclookup.icn bufferio.icn
+# the list of the IDE's sources is the one in its makefile
+build ui ide "" $(sed -n '/^SRC=/,/[^\\]$/p' "$src/uni/ide/Makefile" |
+   sed 's/^SRC=//; s/\\$//')
 build ivib ide/ivib "" linkfiles.icn
 
 if [ -n "$failed" ]; then

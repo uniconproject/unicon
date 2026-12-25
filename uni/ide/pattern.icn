@@ -1,0 +1,208 @@
+#
+# pattern.icn - the patterns that the IDE searches text for
+#
+# A pattern is plain text or a regular expression: . for any character,
+# [abc] [a-z] [^a-z] for sets, ( ) for groups, | between alternatives,
+# * + ? after what is repeated, ^ and $ for the ends of the line, and \
+# before a character that is meant as itself (\t is a tab, \d a digit,
+# \w a letter, digit or _, \s a blank).
+#
+
+#
+# A compiled pattern: its tree, the characters a match can begin with
+# (&null when it can begin with any, or be empty) and whether letters
+# match in either case.
+#
+record ide_pattern(tree, first, nocase)
+
+#
+# Compile regular expression s; fails if it is not well formed.
+#
+procedure ide_regex(s, nocase)
+   local t, first
+   s ? {
+      t := ide_re_alt(nocase) | fail
+      pos(0) | fail
+      }
+   first := ide_re_first(t) | &null
+   return ide_pattern(t, first, nocase)
+end
+
+#
+# Compile plain text s to a pattern that matches it.
+#
+procedure ide_plain(s, nocase)
+   local L, c
+   *s > 0 | fail
+   L := []
+   every c := !s do put(L, ["set", ide_re_chars(c, nocase)])
+   return ide_pattern(["seq", L], L[1][2], nocase)
+end
+
+procedure ide_re_chars(c, nocase)
+   if \nocase then return cset(map(c) || map(c, &lcase, &ucase))
+   return cset(c)
+end
+
+#
+# alternatives: seq | seq ...
+#
+procedure ide_re_alt(nocase)
+   local t
+   t := ide_re_seq(nocase) | fail
+   while ="|" do t := ["alt", t, ide_re_seq(nocase)] | fail
+   return t
+end
+
+#
+# a sequence of repeated atoms, up to | or ) or the end
+#
+procedure ide_re_seq(nocase)
+   local L, a, c
+   L := []
+   while not (pos(0) | any('|)')) do {
+      a := ide_re_atom(nocase) | fail
+      while c := tab(any('*+?')) do
+         a := case c of {
+            "*": ["rep", a, 0]
+            "+": ["rep", a, 1]
+            "?": ["opt", a]
+            }
+      put(L, a)
+      }
+   return ["seq", L]
+end
+
+procedure ide_re_atom(nocase)
+   local c, cs, neg, a, t
+   static word, blank
+   initial {
+      word := &letters ++ &digits ++ '_'
+      blank := ' \t'
+      }
+   c := move(1) | fail
+   case c of {
+      "(": {
+         t := ide_re_alt(nocase) | fail
+         =")" | fail
+         return t
+         }
+      ".": return ["set", &cset]
+      "^": return ["bol"]
+      "$": return ["eol"]
+      "*" | "+" | "?": fail
+      "[": {
+         if ="^" then neg := 1
+         cs := ''
+         # a ] that comes first is one of the characters
+         if ="]" then cs ++:= ']'
+         while c := move(1) do {
+            if c == "]" then {
+               if \neg then cs := &cset -- cs
+               return ["set", cs]
+               }
+            if c == "\\" then c := ide_re_escape(move(1)) | fail
+            else c := cset(c)
+            if *c = 1 & ="-" then {
+               if match("]") then c ++:= '-'
+               else {
+                  a := move(1) | fail
+                  c := cset(&cset[ord(string(c)) + 1 : ord(a) + 2]) | fail
+                  }
+               }
+            if \nocase then
+               c ++:= cset(map(string(c)) || map(string(c), &lcase, &ucase))
+            cs ++:= c
+            }
+         fail
+         }
+      "\\": {
+         cs := ide_re_escape(move(1)) | fail
+         if *cs = 1 then return ["set", ide_re_chars(string(cs), nocase)]
+         return ["set", cs]
+         }
+      default: return ["set", ide_re_chars(c, nocase)]
+      }
+end
+
+#
+# The characters that \c stands for.
+#
+procedure ide_re_escape(c)
+   return case c of {
+      "t": '\t'
+      "d": &digits
+      "w": &letters ++ &digits ++ '_'
+      "s": ' \t'
+      default: cset(c)
+      }
+end
+
+#
+# The characters a match of tree t can begin with; fails if a match
+# can be empty or begin at a place rather than with a character.
+#
+procedure ide_re_first(t)
+   local cs, n
+   case t[1] of {
+      "set": return t[2]
+      "alt": return ide_re_first(t[2]) ++ ide_re_first(t[3])
+      "rep": if t[3] > 0 then return ide_re_first(t[2])
+      "seq": {
+         cs := ''
+         every n := !t[2] do {
+            if n[1] == ("opt" | "rep") & not (n[3] === 1) then {
+               cs ++:= ide_re_first(n[2]) | fail
+               next
+               }
+            return cs ++ ide_re_first(n)
+            }
+         }
+      }
+end
+
+#
+# Generate the positions at which matches of tree t that begin at
+# position i of s end, the longest first.
+#
+procedure ide_re_match(t, s, i)
+   case t[1] of {
+      "set": if any(t[2], s, i) then return i + 1
+      "seq": suspend ide_re_seq_match(t[2], 1, s, i)
+      "alt": suspend ide_re_match(t[2], s, i) | ide_re_match(t[3], s, i)
+      "opt": suspend ide_re_match(t[2], s, i) | i
+      "rep": suspend ide_re_rep(t, s, i, 0)
+      "bol": if i = 1 then return i
+      "eol": if i = *s + 1 then return i
+      }
+end
+
+procedure ide_re_seq_match(L, k, s, i)
+   if k > *L then return i
+   suspend ide_re_seq_match(L, k + 1, s, ide_re_match(L[k], s, i))
+end
+
+procedure ide_re_rep(t, s, i, n)
+   local j
+   every j := ide_re_match(t[2], s, i) do
+      if j > i then suspend ide_re_rep(t, s, j, n + 1)
+   if n >= t[3] then return i
+end
+
+#
+# Generate the matches of pattern p in line s from column i on, each
+# as a list of the columns where it begins and ends.  Matches do not
+# overlap, and an empty match is none.
+#
+procedure ide_matches(p, s, i)
+   local j
+   /i := 1
+   while i <= *s + 1 do {
+      if \p.first then i := upto(p.first, s, i) | fail
+      if (j := ide_re_match(p.tree, s, i)) > i then {
+         suspend [i, j]
+         i := j
+         }
+      else i +:= 1
+      }
+end

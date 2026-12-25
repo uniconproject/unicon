@@ -13,20 +13,14 @@ class close_modifieddialog : Dialog(f, position, selection, no_btn,
                                     save_btn, cancel_btn, label_1)
 
    method component_setup()
-      local pos_x, pos_y, size_x, size_y
-      WAttrib("pos") ? {
-         pos_x := tab(find(","))
-         =","
-         pos_y := tab(many('-0123456789'))
-      }
-      if /pos_x | pos_x < 0 then pos_x := 0
-      else pos_x +:= 0.40 * WAttrib("width")
-      if /pos_y | pos_y < 0 then pos_y := 0
-      else pos_y +:= 0.40 * WAttrib("height")
-      position := pos_x||","||pos_y
       self.setup()
+      ide_dress(self, 420, 110)
       # closing the window is Cancel
       self.connect(self, "on_cancel_btn", CLOSE_BUTTON_EVENT)
+   end
+
+   method init_dialog()
+      set_focus(save_btn)
    end
 
    method on_no_btn(ev)
@@ -44,37 +38,45 @@ class close_modifieddialog : Dialog(f, position, selection, no_btn,
       dispose()
    end
 
+   #
+   # Esc is Cancel.
+   #
+   method process_event(e)
+      if e === "\e" then return on_cancel_btn(e)
+      self.Dialog.process_event(e)
+   end
+
    method setup()
-      self.set_attribs("size=350,75", "pos="||position)
+      self.set_attribs("size=420,110", "label=Unicon IDE")
 
       label_1 := Label()
-      label_1.set_pos(12, 7)
-      label_1.set_size("320", "15")
-      label_1.set_internal_alignment("c")
-      label_1.set_label(f || " is modified. Save file?")
+      label_1.set_pos(20, 14)
+      label_1.set_size("100%-40", "30")
+      label_1.set_internal_alignment("l")
+      label_1.set_label(f || " is modified. Save it?")
       self.add(label_1)
 
-      no_btn := TextButton()
-      no_btn.set_pos("40", "40")
-      no_btn.set_size("60", )
-      no_btn.connect(self, "on_no_btn", ACTION_EVENT)
-      no_btn.clear_toggles()
-      no_btn.set_label("No")
-      no_btn.set_internal_alignment("c")
-      self.add(no_btn)
-
       save_btn := TextButton()
-      save_btn.set_pos("140", "40")
-      save_btn.set_size("60", )
+      save_btn.set_pos("100%-290", "100%-46")
+      save_btn.set_size("80", "28")
       save_btn.connect(self, "on_save_btn", ACTION_EVENT)
       save_btn.clear_toggles()
       save_btn.set_label("Save")
       save_btn.set_internal_alignment("c")
       self.add(save_btn)
 
+      no_btn := TextButton()
+      no_btn.set_pos("100%-200", "100%-46")
+      no_btn.set_size("90", "28")
+      no_btn.connect(self, "on_no_btn", ACTION_EVENT)
+      no_btn.clear_toggles()
+      no_btn.set_label("Don't Save")
+      no_btn.set_internal_alignment("c")
+      self.add(no_btn)
+
       cancel_btn := TextButton()
-      cancel_btn.set_pos("240", "40")
-      cancel_btn.set_size("60", )
+      cancel_btn.set_pos("100%-100", "100%-46")
+      cancel_btn.set_size("80", "28")
       cancel_btn.connect(self, "on_cancel_btn", ACTION_EVENT)
       cancel_btn.clear_toggles()
       cancel_btn.set_label("Cancel")
@@ -91,20 +93,14 @@ class exit_modifieddialog : Dialog(position, selection, cancel_btn, save_btn,
                                    save_all_btn, exit_without_saving_btn, label_1)
 
    method component_setup()
-      local pos_x, pos_y, size_x, size_y
-      WAttrib("pos") ? {
-         pos_x := tab(find(","))
-         =","
-         pos_y := tab(many('-0123456789'))
-         }
-      if /pos_x | pos_x < 0 then pos_x := 0
-      else pos_x +:= 0.40 * WAttrib("width")
-      if /pos_y | pos_y < 0 then pos_y := 0
-      else pos_y +:= 0.40 * WAttrib("height")
-      position := pos_x||","||pos_y
       self.setup()
+      ide_dress(self, 500, 110)
       # closing the window is Cancel
       self.connect(self, "on_cancel_btn", CLOSE_BUTTON_EVENT)
+   end
+
+   method init_dialog()
+      set_focus(save_all_btn)
    end
 
    method on_cancel_btn(ev)
@@ -127,51 +123,59 @@ class exit_modifieddialog : Dialog(position, selection, cancel_btn, save_btn,
       dispose()
    end
 
+   #
+   # Esc is Cancel.
+   #
+   method process_event(e)
+      if e === "\e" then return on_cancel_btn(e)
+      self.Dialog.process_event(e)
+   end
+
    method setup()
-      self.set_attribs("size=350,75", "pos="||position)
+      self.set_attribs("size=500,110", "label=Unicon IDE")
 
       label_1 := Label()
-      label_1.set_pos(12, 7)
-      label_1.set_size("320", "15")
-      label_1.set_internal_alignment("c")
-      label_1.set_label("Modified files exist. Save files?")
+      label_1.set_pos(20, 14)
+      label_1.set_size("100%-40", "30")
+      label_1.set_internal_alignment("l")
+      label_1.set_label("Some files are modified. Save them before leaving?")
       self.add(label_1)
 
-      cancel_btn := TextButton()
-      cancel_btn.set_pos("10", "40")
-      cancel_btn.set_size("60", )
-      cancel_btn.connect(self, "on_cancel_btn", ACTION_EVENT)
-      cancel_btn.clear_toggles()
-      cancel_btn.set_label("Cancel")
-      cancel_btn.set_internal_alignment("c")
-      self.add(cancel_btn)
-
-      save_btn := TextButton()
-      save_btn.set_pos("80", "40")
-      save_btn.set_size("60", )
-      save_btn.connect(self, "on_save_btn", ACTION_EVENT)
-      save_btn.clear_toggles()
-      save_btn.set_label("Save")
-      save_btn.set_internal_alignment("c")
-      self.add(save_btn)
-
       save_all_btn := TextButton()
-      save_all_btn.set_pos("150", "40")
-      save_all_btn.set_size("70", )
+      save_all_btn.set_pos("100%-480", "100%-46")
+      save_all_btn.set_size("80", "28")
       save_all_btn.connect(self, "on_save_all_btn", ACTION_EVENT)
       save_all_btn.clear_toggles()
       save_all_btn.set_label("Save All")
       save_all_btn.set_internal_alignment("c")
       self.add(save_all_btn)
 
+      save_btn := TextButton()
+      save_btn.set_pos("100%-390", "100%-46")
+      save_btn.set_size("130", "28")
+      save_btn.connect(self, "on_save_btn", ACTION_EVENT)
+      save_btn.clear_toggles()
+      save_btn.set_label("Ask for Each...")
+      save_btn.set_internal_alignment("c")
+      self.add(save_btn)
+
       exit_without_saving_btn := TextButton()
-      exit_without_saving_btn.set_pos("230", "40")
-      exit_without_saving_btn.set_size("110", )
+      exit_without_saving_btn.set_pos("100%-250", "100%-46")
+      exit_without_saving_btn.set_size("140", "28")
       exit_without_saving_btn.connect(self, "on_exit_without_saving_btn", ACTION_EVENT)
       exit_without_saving_btn.clear_toggles()
-      exit_without_saving_btn.set_label("Exit Anyways")
+      exit_without_saving_btn.set_label("Exit without Saving")
       exit_without_saving_btn.set_internal_alignment("c")
       self.add(exit_without_saving_btn)
+
+      cancel_btn := TextButton()
+      cancel_btn.set_pos("100%-100", "100%-46")
+      cancel_btn.set_size("80", "28")
+      cancel_btn.connect(self, "on_cancel_btn", ACTION_EVENT)
+      cancel_btn.clear_toggles()
+      cancel_btn.set_label("Cancel")
+      cancel_btn.set_internal_alignment("c")
+      self.add(cancel_btn)
    end
 
 initially

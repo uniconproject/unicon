@@ -1,0 +1,116 @@
+#
+# places.icn - places in files, and going to them and back
+#
+
+import gui
+$include "guih.icn"
+
+#
+# A place in a file, which path names, or in the open buffer tab: from
+# (line, col) to just before endcol, or to (endline, endcol).  kind is
+# that of a decoration, "error" for one, or &null; text is what the row
+# says.  mark is the decoration the row was made from, if there is one:
+# its line follows the text while it is edited.
+#
+record ide_place_row(tab, path, name, line, col, endline, endcol, kind, text, mark)
+
+#
+# The places the user went from and can go back to.
+#
+class PlaceHistory(back, forward)
+
+   #
+   # The place of the cursor.
+   #
+   method here()
+      local c, eb
+      c := ide.CurrentTabItem()
+      eb := c.children[1]
+      return ide_place_row(c, c.path, , eb.cursor_y, eb.cursor_x)
+   end
+
+   #
+   # Go to the place r, an ide_place_row, and remember the place that
+   # is left.  Returns the tab of its file; fails if that cannot be
+   # opened.
+   #
+   method go(r)
+      local p, c
+      p := here()
+      c := show(r) | fail
+      if not same(p, here()) then leave(p)
+      return c
+   end
+
+   #
+   # Show the place r, in the tab of its file, and select what it covers.
+   #
+   method show(r)
+      local c, eb, l, m, a, b
+      c := (\r.tab === !uidlog.FileTabSet.children) |
+         ide.find_tab(\r.path) | (stat(\r.path) & ide.handle_openfile( , r.path)) | fail
+      if c ~=== ide.CurrentTabItem() then uidlog.FileTabSet.set_which_one(c)
+      eb := c.children[1]
+      l := (\r.mark).line | r.line
+      l >:= *eb.contents
+      l <:= 1
+      m := (\r.mark).endline | \r.endline | l
+      m >:= *eb.contents
+      m <:= l
+      a := \r.col | 1
+      a >:= *eb.contents[l] + 1
+      b := \r.endcol | a
+      b >:= *eb.contents[m] + 1
+      eb.show_range(l, a, m, b)
+      uidlog.set_focus(eb)
+      ide.sync()
+      return c
+   end
+
+   #
+   # Go back to the place left last, or, with ahead, forward to the one
+   # that was gone back from.
+   #
+   method return_to(ahead)
+      local q
+      while q := step(here(), ahead) do
+         if show(q) then return
+   end
+
+   #
+   # Remember the place p that is left for another one.
+   #
+   method leave(p)
+      if same(p, back[-1]) then pull(back)
+      put(back, p)
+      if *back > 50 then pop(back)
+      forward := []
+   end
+
+   #
+   # The place to go back to, or forward to if ahead is given, from
+   # place p; fails if there is none.
+   #
+   method step(p, ahead)
+      local from, onto, q
+      from := if /ahead then back else forward
+      onto := if /ahead then forward else back
+      while q := pull(from) do
+         if not same(p, q) then {
+            put(onto, p)
+            return q
+            }
+   end
+
+   #
+   # Succeeds if two places are on one line of one buffer.
+   #
+   method same(p, q)
+      return p.line = q.line &
+         (if \p.path then p.path === q.path else p.tab === q.tab)
+   end
+
+   initially
+      back := []
+      forward := []
+end

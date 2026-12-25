@@ -10,49 +10,75 @@ $include "keysyms.icn"
 $include "guih.icn"
 
 
-class ptyDispatcher : Dispatcher (ptys, connections)
+class ptyDispatcher : Dispatcher (ptys, connections, inputs)
 
+   #
+   # Have obj.on_input(f) called whenever select() reports the file f:
+   # it has something to read, or is at its end. A file is to be taken
+   # out before it is closed; one whose on_input() fails is taken out.
+   #
+   method add_input(f, obj)
+      inputs[f] := obj
+   end
+
+   method remove_input(f)
+      delete(inputs, f)
+   end
+
+   #
+   # The IDE reads the debugger's terminal.
+   #
    method add_pty (n)
       insert(ptys, n)
-      if not (!connections === n) then put(connections, n)
+      add_input(n, ide)
    end
 
    method remove_pty (n)
       delete(ptys, n)
+      remove_input(n)
    end
 
-      #
-   # Loop until dialog r is closed processing events and tickers.  If r
-   # is omitted, then loop until there are no open dialogs.
+   #
+   # Loop until dialog r is closed processing inputs, events and tickers.
+   # If r is omitted, then loop until there are no open dialogs.
    # this is a replacement method
    # @p
    method message_loop(r)
-      local L, x, dialogwins
+      local f, busy, did, idle
 
-      idle_sleep := 3
-      dialogwins := set()
+      idle := 0
 
-      while \r.is_open do {
-         connections := []
-         every insert(dialogwins, (!dialogs).win)
-         every put(connections, !dialogwins | !ptys)
-
-         if *(L := select(connections,1)) > 0 then {
-            every x := !L do {
-               if member(dialogwins, x) then {
-                  do_event()
-                  break next
-                  }
-               else if member(ptys, x) then {
-                  ide.do_pty_event()
-                  break next
-                  }
+      while (if /r then *dialogs > 0 else \r.is_open) do {
+         did := &null
+         #
+         # Sleep only if the last round found nothing to do; in select(),
+         # so that a registered file ends the sleep. Windows are not
+         # given to select(): it does not wait for them. So the sleep is
+         # short, and longer once nothing has happened for a second.
+         #
+         idle_sleep := if idle > 100 then 25 else 8
+         if *inputs > 0 then {
+            connections := []
+            every put(connections, key(inputs))
+            every f := !select(connections,
+                               if \busy then 0 else idle_sleep) do {
+               did := 1
+               # an earlier handler may have taken f out
+               (\inputs[f]).on_input(f) | remove_input(f)
                }
             }
-         else {
-            do_validate() | do_ticker() | delay(idle_sleep)
+         else if /busy then
+            delay(idle_sleep)
+
+         # all the events that wait, then one repaint for them
+         while do_event() do
+            did := 1
+         # idle is the number of rounds without input or events
+         if /did then idle +:= 1 else idle := 0
+         if do_validate() | do_ticker() then
+            did := 1
+         busy := did
          }
-      }
    end
 
 
@@ -60,8 +86,6 @@ class ptyDispatcher : Dispatcher (ptys, connections)
       self$Dispatcher.initially()
       ptys := set()
       connections := []
+      inputs := table()
 
 end
-
-
-

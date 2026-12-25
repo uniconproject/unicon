@@ -4,30 +4,23 @@ BASE=../..
 UNICON_TOP_BUILDDIR ?= $(BASE)
 include $(UNICON_TOP_BUILDDIR)/Makedefs.uni
 
-# needed to link idol.u, which comes with the sources. IPATH is read by
-# icont, so on Windows the source directory is given as pwd -W writes it,
-# and MSYS2 is told to pass IPATH as it is: it would read the drive's
-# colon as a separator and turn the rest into a path under MSYS2's root.
-IDOLDIR := $(shell cd $(srcdir)/../unicon && (pwd -W 2>/dev/null || pwd))
-export IPATH:=$(UNI)/unicon;$(IDOLDIR)
-export MSYS2_ENV_CONV_EXCL:=IPATH$(if $(MSYS2_ENV_CONV_EXCL),;$(MSYS2_ENV_CONV_EXCL))
-
-# nothing to configure here yet
-
 UFLAGS=-s -c -u -N
 UFLAGS2=-s -c -N
 
-SRC=ui.icn ide.icn hfiledialog.icn buffertextlist.icn buffertabset.icn \
+SRC=ui.icn ide.icn hfiledialog.icn places.icn \
+	buffertextlist.icn buffertabset.icn \
 	buffertabitem.icn mainbar.icn modified.icn preferences.icn \
 	templates.icn definitions.icn uproject.icn \
-	classbrowser.icn tree.icn imgs.icn utags.icn matchparen.icn bufferio.icn \
-	qu_replace.icn online.icn about.icn is_binary.icn ptyDispatcher.icn \
-	shelletl.icn funclookup.icn 
+	classbrowser.icn utags.icn bufferio.icn \
+	findbar.icn pattern.icn online.icn about.icn ptyDispatcher.icn \
+	shelletl.icn editmenu.icn commands.icn scheme.icn hilite.icn \
+	toolbtn.icn statusbar.icn output.icn chrome.icn
 
-OBJ=ui.u ide.u hfiledialog.u buffertextlist.u buffertabset.u buffertabitem.u \
+OBJ=ui.u ide.u hfiledialog.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
-	uproject.u classbrowser.u imgs.u utags.u matchparen.u qu_replace.u \
-	online.u about.u is_binary.u ptyDispatcher.u shelletl.u funclookup.u bufferio.u
+	uproject.u classbrowser.u utags.u findbar.u pattern.u \
+	online.u about.u ptyDispatcher.u shelletl.u editmenu.u bufferio.u commands.u \
+	scheme.u hilite.u toolbtn.u statusbar.u output.u chrome.u
 
 .PHONY: ivib
 
@@ -40,7 +33,7 @@ ui:	$(OBJ)
 	$(UC) $(DASHG) -o ui $(OBJ)
 	$(CP) ui$(EXE) ../../bin
 
-funclookup.u: funclookup.icn
+editmenu.u: editmenu.icn
 	$(UC) $(UFLAGS) $<
 
 
@@ -50,25 +43,22 @@ ide.u: ide.icn
 hfiledialog.u: hfiledialog.icn
 	$(UC) $(UFLAGS) $<
 
+places.u: places.icn
+	$(UC) $(UFLAGS) $<
+
 online.u: online.icn
 	$(UC) $(UFLAGS) $<
 
 about.u: about.icn
 	$(UC) $(UFLAGS) $<
 
-is_binary.u: is_binary.icn
-	$(UC) $(UFLAGS) $<
-
-buffertextlist.u: buffertextlist.icn ../gui/editabletextlist.icn
+buffertextlist.u: buffertextlist.icn ideh.icn ../gui/editabletextlist.icn
 	$(UC) $(UFLAGS) $<
 
 buffertabitem.u: buffertabitem.icn
 	$(UC) $(UFLAGS) $<
 
 buffertabset.u: buffertabset.icn
-	$(UC) $(UFLAGS) $<
-
-matchparen.u: matchparen.icn
 	$(UC) $(UFLAGS) $<
 
 preferences.u: preferences.icn
@@ -86,7 +76,10 @@ definitions.u: definitions.icn
 uproject.u: uproject.icn
 	$(UC) $(UFLAGS) $<
 
-qu_replace.u: qu_replace.icn
+findbar.u: findbar.icn
+	$(UC) $(UFLAGS) $<
+
+pattern.u: pattern.icn
 	$(UC) $(UFLAGS) $<
 
 ptyDispatcher.u: ptyDispatcher.icn
@@ -98,23 +91,29 @@ shelletl.u: shelletl.icn
 bufferio.u: bufferio.icn
 	$(UC) $(UFLAGS) $<
 
-#idol.u: idol.icn
-#	$(UC) $(UFLAGS2) idol
+commands.u: commands.icn
+	$(UC) $(UFLAGS) $<
 
-#preproce.u: preproce.icn
-#	$(UC) $(UFLAGS2) preproce
+scheme.u: scheme.icn
+	$(UC) $(UFLAGS) $<
 
-#yyerror.u: yyerror.icn
-#	$(UC) $(UFLAGS2) yyerror
+hilite.u: hilite.icn
+	$(UC) $(UFLAGS) $<
 
-#unicon.u: unicon.icn
-#	$(UC) $(UFLAGS2) unicon
+toolbtn.u: toolbtn.icn
+	$(UC) $(UFLAGS) $<
 
-classbrowser.u: classbrowser.icn  imgs.u
+statusbar.u: statusbar.icn
+	$(UC) $(UFLAGS) $<
+
+output.u: output.icn
+	$(UC) $(UFLAGS) $<
+
+chrome.u: chrome.icn
+	$(UC) $(UFLAGS) $<
+
+classbrowser.u: classbrowser.icn
 	$(UC) $(UFLAGS2) $<
-
-#tree.u: tree.icn
-#	$(UC) $(UFLAGS2) tree
 
 utags.u: utags.icn
 	$(UC) $(UFLAGS2) $<

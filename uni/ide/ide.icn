@@ -2,7 +2,7 @@ import gui
 $include "guih.icn"
 #link graphics
 
-link io, noncase, findre, printdlg
+link io, printdlg
 
 # $define lpr "enscript -b \" \" -1 -Plexnormal"
 #----------------------------------------------
@@ -29,8 +29,12 @@ class IDE (
    copy_btn, cut_btn, find_btn, paste_btn, undo_btn, redo_btn,
    opened_file, tablist, tabItem, view_3d, errors_list, errLine,
    modified, filefound, menu_1, fileOpened, projectCompiled,
-   toggle_find_dir_btn, text_field_search, lpr,
-   needConsole, ptybuffer, pty, dlst, debugger
+   lpr,
+   needConsole, ptybuffer, pty, dlst, debugger,
+   tools,       # the buttons of the tool bar
+   places,      # the places gone to, a PlaceHistory
+   msg_dir,     # directory that the files named in the Output tab are in
+   seen         # what sync() showed last
    )
 
    #
@@ -62,6 +66,7 @@ class IDE (
    method on_print_file(ev)
       local f, L, line, d
       d := pdialog()
+      ide_dress(d)
       d.show_modal()
 
       # prn_name and copies_num are returned from PrintDialog().
@@ -86,20 +91,119 @@ class IDE (
 
    method on_new_btn(ev)
       new_tabitem( , 0, "", [""])
-
-      uidlog.tab_item_1.set_label("Messages:")
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
-      uidlog.tab_item_1.init()
-      uidlog.DevTabSet.resize()
    end
 
    method on_open_btn(ev)
       handle_openfile(ev)
+   end
 
-      uidlog.tab_item_1.set_label("Messages:")
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
-      uidlog.tab_item_1.init()
-      uidlog.DevTabSet.resize()
+   #
+   # Show s in the status bar for a few seconds.
+   #
+   method notice(s)
+      uidlog.Status.notice(s)
+   end
+
+   #
+   # Show s in the status bar until it is taken away by a call without
+   # s: a problem with the text at the cursor.
+   #
+   method problem(s)
+      uidlog.Status.set_message(s)
+   end
+
+   #
+   # Show the tab of the bottom pane with the given name: "output" or
+   # "console"; and the pane, if it is hidden.
+   #
+   method show_tab(name)
+      local t
+      t := case name of {
+         "console": uidlog.tab_item_4
+         default:   uidlog.tab_item_1
+         }
+      if not uidlog.menubar.shows("bottom") then
+         uidlog.menubar.set_shown("bottom", 1)
+      if uidlog.DevTabSet.which_one ~=== t then
+         uidlog.DevTabSet.set_which_one(t)
+   end
+
+   #
+   # Show the lines of list L in the Output tab.
+   #
+   method show_output(L)
+      uidlog.MsgBox.set_contents(L)
+      show_tab("output")
+   end
+
+   #
+   # Go to line ln of the file that the Output tab names fn; a name
+   # that is not a full path is in the directory of the last build.
+   #
+   method open_place(fn, ln)
+      local path
+      path := buffer_path(fn, \msg_dir | dialog_directory())
+      return places.go(ide_place_row( , path, , ln, 1, ln, 1)) | {
+         notice("Cannot find " || fn)
+         fail
+         }
+   end
+
+   #
+   # The text of tab c changed: its outline is made again soon.
+   #
+   method text_changed(c)
+      uidlog.FileBrowser.refresh_later(c)
+   end
+
+   #
+   # Make the title of the window, the tool bar, the status bar and the
+   # outline's mark agree with the current tab and its cursor.
+   #
+   method sync()
+      local c, eb, s, k, n, i
+      c := CurrentTabItem() | return
+      eb := c.children[1]
+      update_tools()
+      k := [c, eb.cursor_y, eb.cursor_x, eb.mark_y, eb.mark_x, c.eol,
+            c.path, eb.indent_width]
+      if \seen & not (k[i := 1 to *k] ~=== seen[i]) then return
+      if /seen | c ~=== seen[1] | c.path ~=== seen[7] then {
+         s := c.buffer_name()
+         if \c.path then s ||:= " (" || trim(c.filedirectory, '/\\') || ")"
+         uidlog.set_title(s || " - Unicon IDE")
+         uidlog.FileBrowser.show_file(browser_key(c))
+         }
+      if /seen | eb.cursor_y ~=== seen[2] | c ~=== seen[1] then
+         uidlog.FileBrowser.follow(eb.cursor_y)
+      seen := k
+      s := "Ln " || eb.cursor_y || ", Col " || eb.cursor_x
+      if eb.has_region() then {
+         n := abs(eb.mark_y - eb.cursor_y)
+         s ||:= if n > 0 then " (" || n + 1 || " lines selected)"
+                else " (" || abs(eb.mark_x - eb.cursor_x) || " selected)"
+         }
+      uidlog.Status.set_item("pos", s)
+      n := integer(\eb.indent_width) | 3
+      s := if eb.uses_tabs() then "Tabs" else "Spaces: " || n
+      uidlog.Status.set_item("indent", s)
+      uidlog.Status.set_item("eol", c.eol)
+   end
+
+   #
+   # An item of the status bar was clicked.  A click on the line ends
+   # changes them, for the file as it is saved next.
+   #
+   method on_status(ev)
+      local c
+      case uidlog.Status.clicked() of {
+         "eol": {
+            c := CurrentTabItem()
+            c.eol := if c.eol == "CRLF" then "LF" else "CRLF"
+            c.set_modified(1)
+            notice("Lines of " || c.buffer_name() || " end in " || c.eol)
+            }
+         }
    end
 
    #
@@ -152,6 +256,7 @@ class IDE (
       if /filename then {
 $ifndef _MS_WINDOWS
          fd := HFileDialog()
+         fd.set_attribs("label=Open File")
          fd.attrib("pos=" || centred(400, 400))
          fd.set_directory(dialog_directory())
          fd.show_modal()
@@ -164,8 +269,7 @@ $else
 $endif
          }
       if filename == "" | filename[-1] == ("\\"|"/") then {
-         uidlog.MsgBox.set_contents(["Error opening file \"" ||
-                                     filename || "\""])
+         notice("Error opening file \"" || filename || "\"")
          fail
          }
       if filename[-2:0] == ".*" then filename := filename[1:-2]
@@ -179,14 +283,14 @@ $endif
       if not (text := buffer_read(path)) then {
          # a new file is made in a directory that is there
          if stat(path) | not stat(path[1:-*file_name(path)]) then {
-            uidlog.MsgBox.set_contents(["Cannot open " || path])
+            notice("Cannot open " || path)
             fail
             }
          confirm(file_name(path) || " does not exist. Create it?") | fail
          text := buffer_text([""], linebreak, 1)
          }
       else if buffer_is_binary(text.lines) then {
-         uidlog.MsgBox.set_contents(["Cannot open binary " || path])
+         notice("Cannot open binary " || path)
          fail
          }
 
@@ -197,12 +301,10 @@ $endif
       uidlog.FileTabSet.remove(\blank)
       c.eol := text.eol
       c.final_newline := text.final_newline
-      uidlog.MsgBox.set_contents(["opened " || path || ", " ||
-                                  *text.lines || " lines"])
-      handle_update()
+      c.keep_clean()
+      notice("Opened " || path || ", " || *text.lines || " lines")
       update_browser(c)
-      uidlog.FileTabSet.resize()
-      uidlog.menubar.set_font()
+      handle_update()
       return c
    end
 
@@ -215,10 +317,11 @@ $endif
    end
 
    #
-   # What names tab c in the class browser.
+   # What names tab c in the class browser: its file, or the tab itself
+   # while it has none.
    #
    method browser_key(c)
-      return \c.path | c.buffer_name()
+      return \c.path | c
    end
 
    method on_close_btn(ev)
@@ -238,7 +341,7 @@ $endif
    # Close File Menu Item Method. Returns "Cancel" if the tab stays open.
    #
    method handle_closefile(ev, c)
-      local decision
+      local decision, i
       /c := CurrentTabItem()
       uidlog.FileTabSet.set_which_one(c)
       handle_update()
@@ -260,11 +363,15 @@ $endif
          }
 
       uidlog.FileBrowser.nodereplace(browser_key(c))
+      # the tab beside the closed one comes into view
+      every i := 1 to *uidlog.FileTabSet.children do
+         if uidlog.FileTabSet.children[i] === c then break
       uidlog.FileTabSet.remove(c)
-      uidlog.MsgBox.set_contents(["closed " || c.buffer_name()])
-      uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.children[-1])
+      notice("Closed " || c.buffer_name())
+      i >:= *uidlog.FileTabSet.children
+      uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.children[i])
+      c.finally()
       handle_update()
-      uidlog.FileTabSet.resize()
    end
 
    #
@@ -294,7 +401,7 @@ $endif
       c := CurrentTabItem()
       if /win_dialogs then {
          fd := HFileDialog()
-         fd.set_attribs("label=Save File As:")
+         fd.set_attribs("label=Save File As")
          fd.attrib("pos=" || centred(400, 400))
          fd.set_directory(dialog_directory())
          fd.show_modal()
@@ -320,15 +427,14 @@ $endif
 
       if file_name(filename) == ("" | ".icn") | filename[-1]==("\\"|"/")
       then {
-         uidlog.MsgBox.set_contents(["Error saving file " ||
-                                     file_name(filename)])
+         notice("Error saving file " || file_name(filename))
          fail
          }
       path := buffer_path(filename, dir)
 
       if not buffer_same_path(path, \c.path) then {
          if find_tab(path) then {
-            uidlog.MsgBox.set_contents([path || " is open in another tab."])
+            notice(path || " is open in another tab.")
             fail
             }
          if stat(path) then
@@ -353,17 +459,10 @@ $endif
       # write first: if that fails the buffer keeps the file it had
       write_file(c, path) | fail
       old_key := browser_key(c)
-      if (if unicon_name(path) then 1 else 0) ~=
-         (if unicon_name(c.path) then 1 else 0) then {
-         # Unicon source has an editor of its own: open the file in a
-         # new tab, with the editor for its name, in place of this one.
-         c.set_modified()
-         handle_openfile( , path)
-         handle_closefile( , c)
-         return
-         }
       uidlog.FileBrowser.nodereplace(old_key)
       c.set_path(path)
+      # the name says whether it is Unicon source
+      c.children[1].set_language(if unicon_name(path) then "unicon" else &null)
       return saved(c)
    end
 
@@ -383,8 +482,7 @@ $endif
    method write_file(c, path)
       if buffer_write(path, c.children[1].get_contents(), c.eol,
                       c.final_newline) then return
-      uidlog.MsgBox.set_contents([path || ": failure to open for writing."])
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
+      show_output(["Cannot write " || path || ": " || buffer_error])
    end
 
    #
@@ -392,7 +490,7 @@ $endif
    #
    method saved(c)
       c.set_modified()
-      uidlog.MsgBox.set_contents([c.buffer_name() || " saved."])
+      notice("Saved " || c.buffer_name())
 
       # if we just saved a project source file then we want to
       # update (i.e. re-populate the navigation tree) from it.
@@ -407,13 +505,9 @@ $endif
    # Update Method
    #
    method handle_update()
-      uidlog.resize()
-      uidlog.ClassTabSet.set_which_one(uidlog.ClassTabSet.which_one)
-      uidlog.DevTabSet.set_which_one(uidlog.DevTabSet.which_one)
-      uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.get_which_one())
-      uidlog.pnlToolbar.display()
-      uidlog.resize()
+      uidlog.FileTabSet.resize()
       uidlog.set_focus(CurrentEditBox())
+      sync()
    end
 
    #
@@ -427,73 +521,36 @@ $endif
    #
    # Edit Code
    #
-   method findstring(s)
-      # Replaces a simpler function in editabletextlist.icn
 
-      local L, startcol, i, j, whichFindFunction := find, direction,
-         foundline, foundcol, rd
-
-      # override the find function if there are special requests
-      if rd := \uidlog.menubar.replace_dialog then {
-         if \rd.check_box_insensitive.is_checked_flag then {
-            whichFindFunction := c_find
+   #
+   # Go to the place that s names: a line, or a line and a column as
+   # "12:5".
+   #
+   method goto_place(s)
+      local l, c, eb
+      s ? {
+         tab(many(' \t'))
+         l := integer(tab(many(&digits))) | {
+            notice("Not a line number: " || s)
+            fail
             }
-         else if \rd.check_box_regex.is_checked_flag then {
-            whichFindFunction := findre
-            }
+         if tab(any(':,')) then c := integer(tab(many(&digits)))
          }
-
-      # find something
-      L := CurrentEditBox().get_contents()
-      startcol := CurrentEditBox().cursor_x
-      i := CurrentEditBox().cursor_y
-      foundline := &null
-      while L[i] do {
-         if j := whichFindFunction(\s, L[i], \startcol) then {
-            foundline := i
-            foundcol := j
-            goto_line(i,1)
-            CurrentEditBox().cursor_x := j + *s
-            CurrentEditBox().constrain_line()
-            CurrentEditBox().refresh(1)
-            return
-            }
-         # decide which direction to go next
-         if \uidlog.menubar.replace_dialog then {
-            if /uidlog.menubar.replace_dialog.check_box_backwards.is_checked_flag then {
-               direction := 1
-                }
-            else direction := -1
-            }
-         else if /self.toggle_find_dir_btn.is_checked_flag then {
-            direction := 1
-            }
-         else direction := -1
-            i +:= direction
-            startcol := 1
+      eb := CurrentEditBox()
+      if not (1 <= l <= *eb.contents) then {
+         notice("There is no line " || l)
+         fail
          }
-   end
-
-   method on_text_field_search(ev)
-      qu_replace().handle_pnl_find()
-   end
-
-   method on_goto_line(ev)
-      local oldwindow
-      /gotoln := ""
-      dialogFor := "goto"
-      oldwindow := &window
-      &window := &null
-      if TextDialog(["Go to line# : "],gotoln,1)=="Okay" then {
-         gotoln := integer(dialog_value[1])
-         ide.goto_line(gotoln,1)
-         }
-      &window := oldwindow
+      /c := 1
+      c >:= *eb.contents[l] + 1
+      c <:= 1
+      eb.show_range(l, c)
+      return
    end
 
    method goto_line(ln,cn)
       if not (CurrentEditBox().goto_line(ln,cn)) then {
-         uidlog.MsgBox.set_contents(["nonexistent line number " || ln])
+         notice("There is no line " || ln)
          }
    end
 
@@ -692,13 +749,14 @@ $endif
                 "No terminal program was found (xterm, konsole, ...).",
                 "The program runs without input; its output is shown here."
                 ])
-      uidlog.MsgBox.refresh()
-      uidlog.MsgBox.display()
+      show_tab("output")
+      uidlog.validate()
 
       # in order to switch to pty, we're going to have to open() something here
       # instead of calling system()
 
-      if system(cmd2, L,,"Running " || fdir || ((\cmd|"??")\1) ||
+      if system(cmd2, L,,"Running " || ((\cmd|"??")\1) || " in " ||
+                trim(fdir, '/\\') ||
                 (if \noterm then "  (no terminal program found: the _
                     program has no input, its output follows)" else "")
                 , fdir) then {
@@ -734,7 +792,7 @@ $endif
    # The Debug tab of the message pane.
    #
    method show_debug_tab()
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_4)
+      show_tab("console")
       uidlog.set_focus(uidlog.PtyBox)
    end
 
@@ -824,8 +882,16 @@ $endif
       debugger := 0
       ptybuffer := ""
       uidlog.PtyBox.accepts_focus_flag := &null
-      uidlog.DevTabSet.set_which_one(uidlog.tab_item_1)
+      show_tab("output")
       uidlog.set_focus(CurrentEditBox())
+   end
+
+   #
+   # The dispatcher has input from f, a file added with its add_pty().
+   #
+   method on_input(f)
+      if f === pty then do_pty_event()
+      return
    end
 
    #
@@ -904,8 +970,8 @@ $endif
       c.set_path(path)
       c.eol := text.eol
       c.final_newline := text.final_newline
-      \uidlog.MsgBox.set_contents(["opened " || projectname || ", " ||
-                        *file_contents ||" lines"])
+      c.keep_clean()
+      notice("Opened " || projectname || ", " || *file_contents || " lines")
       uidlog.FileTabSet.set_which_one(c)
       handle_update()
 
@@ -926,10 +992,10 @@ $endif
 
       if /win_dialogs then {
          fd := HFileDialog()
+         fd.set_attribs("label=Project File")
+         fd.attrib("pos=" || centred(400, 400))
          fd.set_directory(dialog_directory())
          fd.show_modal()
-         fd.set_attribs("label=Save Project As:")
-         #fd.set_extra_attribs(["label=Save file As:"])
          filename := fd.get_result() | fail
          }
       else {
@@ -1086,112 +1152,34 @@ $endif
    end
 
    #
-   # Error Code
-   #
-   method on_error_check(ev)
-      errLine := "FALSE"
-      if fileCompiled === "TRUE" then
-         GotoErrorLine(errors_list)
-   end
-
-   #
    # The showanyerror() method should make visible (e.g. in the MsgBox) any
    # problem encountered in the last operation (compile, link, or run). The
-   # error messages are typically read in from a logfile.
+   # error messages are typically read in from a logfile.  It goes to
+   # the first place that a message names; the other messages are links
+   # in the Output tab.
    #
    method showanyerror(fn, lst)
-      local log1, i, s, ln, nerrors := 0, path
-      #delay(800)
+      local log1, s, p
       if log1 := open(fn, "r") then {
          while put(\lst, read(log1))
          close(log1)
          remove(fn)
-         every s := !lst do {
-            if find(CurrentTabItem().buffer_name()||":", s) then
-               nerrors +:= 1
-            }
-         if find(".icn",CurrentTabItem().buffer_name()) & nerrors > 0 then
-            nerrors -:= 1
-         \uidlog.MsgBox.set_contents(lst)
-         if ( \ (uidlog.MsgBox.vsb)).set_value(*lst - uidlog.MsgBox.vsb.page_size) then
-            uidlog.MsgBox.refresh()
-         every s := !lst do s ? {
-            if (not match("Script")) &
-               (fn := ((tab(any(&letters))||=":")|"") ||
-                        tab(many(&letters++&digits++' .\\/-'))) & =":" &
-               ln := integer(tab(many(&digits))) & = ":" then {
-                  # a file is named as the compiler saw it: from the
-                  # directory of the file that was compiled
-                  path := buffer_path(fn, CurrentTabItem().filedirectory)
-                  if not buffer_same_path(path, \CurrentTabItem().path) then
-                     (stat(path) & handle_openfile( , path)) | next
-               goto_line(ln,1)
-               CurrentEditBox().highlight_line(ln)
+         # a file is named as the compiler saw it: from the directory
+         # of the file that was compiled
+         msg_dir := CurrentTabItem().filedirectory
+         uidlog.MsgBox.set_contents(lst)
+         uidlog.MsgBox.goto_line(*lst, 1)
+         if *lst > 1 then show_tab("output")
+         every s := !lst do
+            if p := ide_place_in(s) then {
+               stat(buffer_path(p.file, msg_dir)) | next
+               open_place(p.file, p.line) | next
+               CurrentEditBox().highlight_line(p.line)
                return
                }
-            }
          }
-      else {
-         put(lst, "Can't open logfile " || \fn || ": " || \i)
+      else
          uidlog.MsgBox.set_contents(lst)
-         }
-   end
-
-   #
-   # GotoErrorLine Method
-   # Pick up the error from the selected line in the message window
-   # and open that file, going to the error line
-   #
-   method GotoErrorLine(errors_list)
-      local curLine, fileBase, cLineNum, ix, index, fn, ln,
-            errmessage
-      index := uidlog.MsgBox.get_cursor()
-      curLine := \lst[\index]
-
-      if ( \ (uidlog.MsgBox.vsb)).set_value(*lst - uidlog.MsgBox.vsb.page_size) then
-         \uidlog.MsgBox.refresh()
-      \curLine ? {
-         if ((fn:=((tab(any(&letters))||=":")|"")||
-            tab(many(&letters++&digits++' .\\/-'))) &
-            = ":" & ln := integer(tab(many(&digits))) &= ":") then {
-            errLine := "TRUE"
-            if map(fn) ~== map(\tab_label) then {
-               handle_openfile( , fn)
-               uidlog.set_focus(CurrentEditBox())
-               }
-         goto_line(ln,1)
-         }
-      }
-
-      if errLine == "TRUE" then {
-         CurrentEditBox().highlight_line(ln)
-         return
-         }
-      else {
-         errmessage := &window
-         &window  := &null
-            Notice("Selected line is not a unicon error message.")
-         &window := errmessage
-         }
-   end
-
-   #
-   # Mainbar functionality
-   #
-   method on_viewall_btn(ev)
-      uidlog.menubar.on_view_window_all(ev)
-   end
-
-   method on_viewfiles_btn(ev)
-      uidlog.menubar.on_view_window_files(ev)
-   end
-
-   method on_viewfilesmsgs_btn(ev)
-      uidlog.menubar.on_view_window_filesmsgs(ev)
-   end
-
-   method on_viewfilesclassbrowser_btn(ev)
-      uidlog.menubar.on_view_window_filesclassbrowser(ev)
    end
 
    #
@@ -1221,22 +1209,6 @@ $endif
       modified := 1
    end
 
-   method on_find_btn(ev)
-      qu_replace().handle_pnl_find()
-   end
-
-   method on_toggle_find_dir_btn(ev)
-      # toggles backwards search and shifts focus to the textfield
-      uidlog.set_focus(text_field_search)
-      if /self.toggle_find_dir_btn.is_checked_flag then {
-         # Right Arrow / Search Forwards Image
-         toggle_find_dir_btn.set_img("16,c1,554>>54>>555555555464546)555555555454446)<555555544>4>>4>>555555546<>V)6<)555555546<)v)6<)5555554>>>>v>4>>)55555>56<>5><54v55555>56<>5)(54v55555>vvvv5vvvvv55555555555555555555555555555555SS55555555555555SSS55555SSSSSSSSSSSS555555555555SSS5555555555555SS555")
-         }
-      else {
-         # Left Arrow / Search Backwards Image
-         toggle_find_dir_btn.set_img("16,c1,554>>54>>555555555464546)555555555454446)<555555544>4>>4>>555555546<>V)6<)555555546<)v)6<)5555554>>>>v>4>>)55555>56<>5><54v55555>56<>5)(54v55555>vvvv5vvvvv555555555555555555555555SS5555555555555SSS555555555555SSSSSSSSSSSS55555SSS55555555555555SS55555555555")
-         }
-   end
 
    #
    # handle_select_str() - perform a (single line?) string selection
@@ -1303,19 +1275,17 @@ $endif
          if \linebreak == "CRLF" then tab_item_new.eol := "CRLF"
          }
 
+      EditBox := BuffEditableTextList()
       # a new buffer is for Unicon source, as a file named .icn is
-      if unicon_name(tab_item_new.path) then
-         EditBox := BuffEditableTextList()
-      else
-         EditBox := EditableTextList()
-      EditBox.set_pos("2", "2")
-      EditBox.set_size("100%-4", "100%-4")
-      EditBox.set_attribs("bg="||uidlog.ui_Preferences.val_background_color,
-                          "font="||fontname)
+      if not unicon_name(tab_item_new.path) then EditBox.set_language()
+      EditBox.set_pos(0, 0)
+      EditBox.set_size("100%", "100%")
+      EditBox.set_attribs("font="||fontname, "bg=" || ide_scheme().bg)
       EditBox.set_contents(file_contents)
       EditBox.connect(tab_item_new, "on_content_changed", CONTENT_CHANGED_EVENT)
 
       tab_item_new.add(EditBox)
+      tab_item_new.keep_clean()
       uidlog.FileTabSet.add(tab_item_new)
 
       tab_item_new.init()
@@ -1351,9 +1321,9 @@ $endif
          }
 
       uidlog.EditBox := BuffEditableTextList()
-      uidlog.EditBox.set_pos("2", "2")
-      uidlog.EditBox.set_size("100%-4", "100%-4")
-      uidlog.EditBox.set_attribs("bg="||uidlog.ui_Preferences.val_background_color,"font=sans,14")
+      uidlog.EditBox.set_pos(0, 0)
+      uidlog.EditBox.set_size("100%", "100%")
+      uidlog.EditBox.set_attribs("font="||fontname, "bg=" || ide_scheme().bg)
       uidlog.EditBox.set_contents(file_contents)
       uidlog.EditBox.connect(tab_item_new, "on_content_changed",
                              CONTENT_CHANGED_EVENT)
@@ -1386,220 +1356,93 @@ $endif
    end
 
    #
+   # A button for the tool bar: its glyph, its label if it has one, the
+   # name of its command in the command table, what its tooltip says
+   # and the scheme's colour of the glyph, if not the usual one.
+   #
+   method tool(glyph, label, command, tip, colour)
+      local b, k
+      b := ToolButton()
+      b.set_glyph(glyph, colour)
+      /label := ""
+      b.set_label(label)
+      b.command := command
+      if k := ide_command_key(command) then tip ||:= " (" || k || ")"
+      b.set_tooltip(tip)
+      b.connect(self, "on_tool", ACTION_EVENT)
+      return b
+   end
+
+   #
+   # A tool button was pressed: its command is carried out as its menu
+   # item does it.
+   #
+   method on_tool(ev)
+      local b, cmd
+      b := ev.get_source()
+      cmd := ide_command_named(\b.command) | fail
+      uidlog.menubar.__m[cmd.handler](uidlog.menubar, ev)
+   end
+
+   #
+   # Succeeds if the command of the given name can be carried out now.
+   #
+   method can_do(command)
+      local eb
+      eb := CurrentEditBox()
+      return case command of {
+         "save": CurrentTabItem().is_modified() | /CurrentTabItem().path
+         "undo": eb.can_undo()
+         "redo": eb.can_redo()
+         "cut" | "copy": eb.has_region()
+         "stop": \debugger = 1
+         default: 1
+         }
+   end
+
+   #
+   # Shade the tool buttons whose commands cannot be carried out now.
+   #
+   method update_tools()
+      local b
+      every b := !\tools do
+         if can_do(\b.command) then {
+            if \b.is_shaded_flag then b.clear_is_shaded()
+            }
+         else if /b.is_shaded_flag then b.set_is_shaded()
+   end
+
+   #
+   # Show the buttons of list L in the tool bar, with "|" between
+   # their groups; the usual ones if L is omitted.
+   #
+   method set_tools(L)
+      local b
+      /L := [
+         tool("new", , "new", "New"),
+         tool("open", , "open", "Open"),
+         tool("save", , "save", "Save"),
+         "|",
+         tool("undo", , "undo", "Undo"),
+         tool("redo", , "redo", "Redo"),
+         "|",
+         tool("build", "Build", "build", "Build"),
+         tool("run", "Run", "run", "Run", "go"),
+         tool("debug", "Debug", "debug", "Debug", "warn"),
+         tool("stop", "Stop", "stop", "Stop", "stop")
+         ]
+      tools := []
+      every b := !L do
+         if type(b) ~== "string" then put(tools, b)
+      uidlog.pnlToolbar.set_tools(L)
+      update_tools()
+   end
+
+   #
    # IDE Tools Bar Method: Adds a simple toolbar into the IDE tab.
    #
    method Toolbar(pnlToolbar)
-      local save_btn, saveas_btn, makeexe_btn, run_btn
-      local viewfilesmsgs_btn, viewall_btn, viewfiles_btn, viewfilesbrowser_btn
-
-      new_btn := IconButton()
-      new_btn.set_pos("0.5%", "5%")
-      new_btn.set_size("4.5%", "90%")
-      new_btn.set_draw_border()
-      new_btn.set_tooltip("New")
-      new_btn.set_attribs("resize=on", "font=mono,16")
-      new_btn.connect(self, "on_new_btn", ACTION_EVENT)
-      new_btn.clear_toggles()
-      new_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~>>>>>>>>>~~~~~~~>6666666>>~~~~~~>6666666>`>~~~~~>6666666>>>>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>6666666666>~~~~>>>>>>>>>>>>~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(new_btn)
-      open_btn := IconButton()
-      open_btn.set_pos("4.5%", "5%")
-      open_btn.set_size("4.5%", "90%")
-      open_btn.set_draw_border()
-      open_btn.set_tooltip("Open")
-      open_btn.connect(self, "on_open_btn", ACTION_EVENT)
-      open_btn.clear_toggles()
-      open_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>~~~~~~~~~~~~>~~~>~>~~~~~~~~~~~~~~>>~~>>>~~~~~~~~>>>~>`6`>>>>>>>~~~~~>6`6`6`6`6>~~~~~>`6`6`6`6`>~~~~~>6`6`>>>>>>>>>>>>`6`><<<<<<<<<>~>6`><<<<<<<<<>~~>`><<<<<<<<<>~~~>><<<<<<<<<>~~~~>>>>>>>>>>>~~~~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(open_btn)
-      close_btn := IconButton()
-      close_btn.set_pos("8.5%", "5%")
-      close_btn.set_size("4.5%", "90%")
-      close_btn.set_draw_border()
-      close_btn.set_tooltip("Close")
-      close_btn.connect(self, "on_close_btn", ACTION_EVENT)
-      close_btn.clear_toggles()
-      close_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~>>>>>>>>>~~~~~~AA6666666>>~A~~~AAAA66666>AA~~~~~AAAA6666AA>>~~~~>6AAA66AA66>~~~~>66AAAAA666>~~~~>666AAA6666>~~~~>66AAAAA666>~~~~>6AAA66AA66>~~~~>AAA6666AA6>~~~~AAA666666A6>~~~~AAA6666666A>~~~~>A666666666>~~~~>>>>>>>>>>>A~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(close_btn)
-      save_btn := IconButton()
-      save_btn.set_pos("12.5%", "5%")
-      save_btn.set_size("4.5%", "90%")
-      save_btn.set_draw_border()
-      save_btn.set_tooltip("Save")
-      save_btn.connect(self, "on_save_btn", ACTION_EVENT)
-      save_btn.clear_toggles()
-      save_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~>`>66666666>6>~~>`>66666666>>>~~>`>66666666>`>~~>`>66666666>`>~~>`>66666666>`>~~>`>66666666>`>~~>``>>>>>>>>``>~~>````````````>~~>```>>>>>>>``>~~>``>>>>>>66>`>~~>``>>>>>>66>`>~~>``>>>>>>66>`>~~~>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(save_btn)
-      saveas_btn := IconButton()
-      saveas_btn.set_pos("16.5%", "5%")
-      saveas_btn.set_size("4.5%", "90%")
-      saveas_btn.set_draw_border()
-      saveas_btn.set_tooltip("Save As")
-      saveas_btn.connect(self, "on_saveas_btn", ACTION_EVENT)
-      saveas_btn.clear_toggles()
-      saveas_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>~~~~~~~~>666666>>~~~~~~~>666666>>>~~~~~~>66666666>~~~~~~>666>>>>>>>>>>~~>666>`>6666>6>~~>666>`>6666>>>~~>666>`>6666>`>~~>666>``>>>>``>~~>666>````````>~~>666>``>>>>``>~~>>>>>`>>>>6>`>~~~~~~>`>>>>6>`>~~~~~~~>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(saveas_btn)
-      cut_btn := IconButton()
-      cut_btn.set_pos("20.5%", "5%")
-      cut_btn.set_size("4.5%", "90%")
-      cut_btn.set_draw_border()
-      cut_btn.set_tooltip("Cut")
-      cut_btn.connect(self, "on_cut_btn", BUTTON_PRESS_EVENT)
-      cut_btn.clear_toggles()
-      cut_btn.set_img("16,c1,~~~~v~~~~~v~~~~~~~~~v~~~~~v~~~~~~~~~~v~~~v~~~~~~~~~~~v~~~v~~~~~~~~~~~v~~~v~~~~~~~~~~~~v~v~~~~~~~~~~~~~v~v~~~~~~~~~~~~~~I~~~~~~~~~~~~~~VVV~~~~~~~~~~~~~V~VVV~~~~~~~~~VVV~V~~V~~~~~~~V~~V~V~~V~~~~~~~V~~V~V~~V~~~~~~~V~~V~~VV~~~~~~~~~VV~~~~~~~~~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(cut_btn)
-      copy_btn := IconButton()
-      copy_btn.set_pos("24.5%", "5%")
-      copy_btn.set_size("4.5%", "90%")
-      copy_btn.set_draw_border()
-      copy_btn.set_tooltip("Copy")
-      copy_btn.connect(self, "on_copy_btn", BUTTON_PRESS_EVENT)
-      copy_btn.clear_toggles()
-      copy_btn.set_img("16,c1,~~~~~~~~~~~~~~~~vvvvvv~~~~~~~~~~v6666vv~~~~~~~~~v6<<6v6v~~~~~~~~v6666v>>>>>>~~~~v6<<<6>6666>>~~~v66666>6``6>6>~~v6<<<<>6666>>>>~v66666>6```666>~v6<<<<>6666666>~v66666>6`````6>~vvvvvv>6666666>~~~~~~~>6`````6>~~~~~~~>6666666>~~~~~~~>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(copy_btn)
-      paste_btn := IconButton()
-      paste_btn.set_pos("28.5%", "5%")
-      paste_btn.set_size("4.5%", "90%")
-      paste_btn.set_draw_border()
-      paste_btn.set_tooltip("Paste")
-      paste_btn.connect(self, "on_paste_btn", BUTTON_PRESS_EVENT)
-      paste_btn.clear_toggles()
-      paste_btn.set_img("18,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>>>>~~~~~~~~~~~~>4565>~~~~~~~~~~~>>>>>>>>~~~~~~~~~>56566665>~~~~~~~~>55555654>~~~~~>>>>55555655>~~~~>566G05555654>~~~>>>>4650555655>~~~>4440J6G455654>~~~>5505045>55655>~~~>4>60>>6>55654>~~~~>60>5>5455655>~~~>60>65>>555654>~~>60~>>>>5555655>~4>0~~~~>44444444>>>~~~~~~~>>>>>>>>~ii<i<<~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(paste_btn)
-      undo_btn := IconButton()
-      undo_btn.set_pos("32.5%", "5%")
-      undo_btn.set_size("4.5%", "90%")
-      undo_btn.set_draw_border()
-      undo_btn.set_tooltip("Undo")
-      undo_btn.connect(self, "on_undo_btn", BUTTON_PRESS_EVENT)
-      undo_btn.clear_toggles()
-      undo_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>>>~~~~~~~~~~>>>>>>>~~~~~~~~>>>~~~>>>~~~~~~>>>~~~~~>>>~~~~~>>~~~~~~~>>~~~>~>>~>~~~~~>>~~~~>>>>~~~~~~>>~~~~~>>~~~~~~>>>~~~~~~~~~~~~>>>~~~~~~~~~>>>>>>~~~~~~~~~~>>>>>~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(undo_btn)
-      redo_btn := IconButton()
-      redo_btn.set_pos("36.5%", "5%")
-      redo_btn.set_size("4.5%", "90%")
-      redo_btn.set_draw_border()
-      redo_btn.set_tooltip("Redo")
-      redo_btn.connect(self, "on_redo_btn", BUTTON_PRESS_EVENT)
-      redo_btn.clear_toggles()
-      redo_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>>>~~~~~~~~~~>>>>>>>~~~~~~~~>>>~~~>>>~~~~~~>>>~~~~~>>>~~~~~>>~~~~~~~>>~~~~~>>~~~~~>~>>~>~~~>>~~~~~~>>>>~~~~>>>~~~~~~>>~~~~~~>>>~~~~~~~~~~~~~~>>>>>>~~~~~~~~~~~~>>>>>~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(redo_btn)
-      find_btn := IconButton()
-      find_btn.set_pos("96.5%", "5%")
-      find_btn.set_size("4.5%", "90%")
-      find_btn.set_draw_border()
-      find_btn.set_tooltip("Find")
-      find_btn.connect(self, "on_find_btn", ACTION_EVENT)
-      find_btn.clear_toggles()
-      find_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~>>>~~~>>>~~~~~~~>6>~~~>6>~~~~~~~>>>~~~>>>~~~~~~>>>>>~>>>>>~~~~~>6>>>~>6>>>~~~~>>>>>>>>>>>>>~~>>6>>>5>>6>>>>>~>>6>>>5>>6>>>>>~>>6>>>5>>6>>>>>~>>>>>>>~>>>>>>>~>6>>>~~~~~>6>>>~>6>>>~~~~~>6>>>~>>>>>~~~~~>>>>>~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(find_btn)
-      toggle_find_dir_btn := IconButton()
-      toggle_find_dir_btn.set_pos("76.5%", "5%")
-      toggle_find_dir_btn.set_size("4.5%", "90%")
-      toggle_find_dir_btn.set_draw_border()
-      toggle_find_dir_btn.set_tooltip("Toggle Search Direction")
-      toggle_find_dir_btn.connect(self, "on_toggle_find_dir_btn", ACTION_EVENT)
-      toggle_find_dir_btn.set_toggles()
-      toggle_find_dir_btn.set_img("16,c1,554>>54>>555555555464546)555555555454446)<555555544>4>>4>>555555546<>V)6<)555555546<)v)6<)5555554>>>>v>4>>)55555>56<>5><54v55555>56<>5)(54v55555>vvvv5vvvvv55555555555555555555555555555555SS55555555555555SSS55555SSSSSSSSSSSS555555555555SSS5555555555555SS555")
-      # undocumented leftover image, guessing it was a findnext button
-      #("16,c1,554>>54>>555555555464546)555555555454446)<555555544>4>>4>>555555546<>V)6<)555555546<)v)6<)5555554>>>>v>4>>)55555>56<>5><54v55555>56<>5)(54v55555>vvvv5vvvvv5555555555555555555555555555555ii555555555555555ij>55555)5)5VV>>>V))555555555555V))555555555555>>5555")
-      uidlog.pnlToolbar.add(toggle_find_dir_btn)
-      viewall_btn := IconButton()
-      viewall_btn.set_pos("40.5%", "5%")
-      viewall_btn.set_size("4.5%", "90%")
-      viewall_btn.set_draw_border()
-      viewall_btn.set_tooltip("View All")
-      viewall_btn.connect(self, "on_viewall_btn", ACTION_EVENT)
-      viewall_btn.clear_toggles()
-      viewall_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>66>`````````>~~>>>>>>>>>>>>>>~~>666666666666>~~>666666666666>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(viewall_btn)
-      viewfiles_btn := IconButton()
-      viewfiles_btn.set_pos("44.5%", "5%")
-      viewfiles_btn.set_size("4.5%", "90%")
-      viewfiles_btn.set_draw_border()
-      viewfiles_btn.set_tooltip("View Files")
-      viewfiles_btn.connect(self, "on_viewfiles_btn", ACTION_EVENT)
-      viewfiles_btn.clear_toggles()
-      viewfiles_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(viewfiles_btn)
-      viewfilesmsgs_btn := IconButton()
-      viewfilesmsgs_btn.set_pos("48.5%", "5%")
-      viewfilesmsgs_btn.set_size("4.5%", "90%")
-      viewfilesmsgs_btn.set_draw_border()
-      viewfilesmsgs_btn.set_tooltip("View Files/Msgs")
-      viewfilesmsgs_btn.connect(self, "on_viewfilesmsgs_btn", ACTION_EVENT)
-      viewfilesmsgs_btn.clear_toggles()
-      viewfilesmsgs_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>>>>>>>>>>>>>>~~>666666666666>~~>666666666666>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(viewfilesmsgs_btn)
-      viewfilesbrowser_btn := IconButton()
-      viewfilesbrowser_btn.set_pos("52.5%", "5%")
-      viewfilesbrowser_btn.set_size("4.5%", "90%")
-      viewfilesbrowser_btn.set_draw_border()
-      viewfilesbrowser_btn.set_tooltip("View Files/Class Browser")
-      viewfilesbrowser_btn.connect(self, "on_viewfilesclassbrowser_btn", ACTION_EVENT)
-      viewfilesbrowser_btn.clear_toggles()
-      viewfilesbrowser_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~>>>>>>>>>>>>>>~~><<<<<<<<<<<<>~~>>>>>>>>>>>>>>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>````````````>~~>>>>>>>>>>>>>>~~>666666666666>~~>666666666666>~~>>>>>>>>>>>>>>~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(viewfilesbrowser_btn)
-      procedure_btn := IconButton()
-      procedure_btn.set_pos("56.5%", "5%")
-      procedure_btn.set_size("4.5%", "90%")
-      procedure_btn.set_draw_border()
-      procedure_btn.set_tooltip("Insert Procedure")
-      procedure_btn.connect(self, "on_procedure_btn", ACTION_EVENT)
-      procedure_btn.clear_toggles()
-      procedure_btn.set_img("16,c1,~~wwww~~~~~~~~~~~wjjjjw~~~~~~~~~~wjjjjw~~~~~~~~~~wjjjjw~~~~~~~~~~wjjjjw~~~~~~~~~~~wwwwssss~~~~~~~~~~~s++++s~~~~~~~~~~s++++s~~~~~~~~~~s++++s~~~~~~~~~~s++++s~~~~~~~~~~~ssssnnnn~~~~~~~~~~~naaaan~~~~~~~~~~naaaan~~~~~~~~~~naaaan~~~~~~~~~~naaaan~~~~~~~~~~~nnnn~~")
-      uidlog.pnlToolbar.add(procedure_btn)
-      class_btn := IconButton()
-      class_btn.set_pos("60.5%", "5%")
-      class_btn.set_size("4.5%", "90%")
-      class_btn.set_draw_border()
-      class_btn.set_tooltip("Insert Class")
-      class_btn.connect(self, "on_class_btn", ACTION_EVENT)
-      class_btn.clear_toggles()
-      class_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~wwwww~~~~~yy~~~wjjjjjw~~~yLLy~~wjjjjjw~~~yLLy~~wjjjsssss~~yy~~~wjjsFFS++s~~~~~~wjjsFFS++s~~~~~~~wwsSS+nnnnn~~~~~~~s++nAANaan~~~qq~s++nAANaan~~qDDq~ssnNNaaan~~qDDq~~~naaaaan~~~qq~uu~naaaaan~~~~~uHHu~nnnnn~~~~~~uHHu~~~~~~~~~~~~~uu~~~~~~~~~~")
-      uidlog.pnlToolbar.add(class_btn)
-      method_btn := IconButton()
-      method_btn.set_pos("64.5%", "5%")
-      method_btn.set_size("4.5%", "90%")
-      method_btn.set_draw_border()
-      method_btn.set_tooltip("Insert Method")
-      method_btn.connect(self, "on_method_btn", ACTION_EVENT)
-      method_btn.clear_toggles()
-      method_btn.set_img("16,c1,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~yy~~~~~~~~~~~~~yLLy~~~~~~~~~~~~yLLy~~~~~~~~~~~~~yy~~~~~qq~~~~~~~~~~~~~qDDq~~~~~~~~~~~~qDDq~~~~~~~~~~~~~qq~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~uu~~~~~~~~~~~~~uHHu~~~~~~~~~~~~uHHu~~~~~~~~~~~~~uu~~~~~~~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(method_btn)
-      makeexe_btn := IconButton()
-      makeexe_btn.set_pos("68.5%", "5%")
-      makeexe_btn.set_size("4.5%", "90%")
-      makeexe_btn.set_draw_border()
-      makeexe_btn.set_tooltip("Compile")
-      makeexe_btn.connect(self, "on_makeexe_btn", ACTION_EVENT)
-      makeexe_btn.clear_toggles()
-      makeexe_btn.set_img("18,c1,~~~~~~~~~~~~~~~~~~~3333333333333333~~3444444444444430~~34JJJJJJJJJJJJ30~~34JJJJJJ60606030~~3433333333333330~~3466666666666630~~3466666666666630~~3460060606006630~~3460660606066630~~3460066066006630~~3460660606066630~~3460060606006630~~3466666666666630~~3466666666666630~~3333333333333330~~0000000000000000~~~~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(makeexe_btn)
-      run_btn := IconButton()
-      run_btn.set_pos("72.5%", "5%")
-      run_btn.set_size("4.5%", "90%")
-      run_btn.set_draw_border()
-      run_btn.set_tooltip("Run")
-      run_btn.connect(self, "on_run_btn", ACTION_EVENT)
-      run_btn.clear_toggles()
-      run_btn.set_img("18,c1,~~~~~~~~~~~~~~~~~~~3333333333333333~SS444444444444430~S+SJJJJJJJJJJJJ30~S++SJJJJJ60606030~S+*+S333333333330~S+**+S66666666630~S+***+S6666666630~S+****+S666666630~SF*G*G*FS66666630~S+G*G*G+S66666630~SF*G*GFS666666630~SFGGGFS6666666630~SFGGFS66666666630~SFGFS666666666630~SFFS3333333333330~SFS00000000000000~SS~~~~~~~~~~~~~~~~")
-      uidlog.pnlToolbar.add(run_btn)
-
-      text_field_search := TextField()
-      text_field_search.set_pos("80.5%", "7%")
-      text_field_search.set_size("16%", "90%")
-      text_field_search.set_draw_border()
-      text_field_search.set_tooltip("Find this")
-      text_field_search.connect(self, "on_text_field_search", ACTION_EVENT)
-      text_field_search.set_contents("")
-      uidlog.pnlToolbar.add(text_field_search)
-
-      cut_btn.clear_accepts_focus()
-      copy_btn.clear_accepts_focus()
-      paste_btn.clear_accepts_focus()
-      close_btn.clear_accepts_focus()
-      new_btn.clear_accepts_focus()
-      open_btn.clear_accepts_focus()
+      set_tools()
    end
 
 #
@@ -1607,6 +1450,7 @@ $endif
 #
 initially
    ide := self
+   places := PlaceHistory()
    dlst := []
    lpr := "lpr"
 end
@@ -1630,12 +1474,16 @@ class UpdatedTextDialog : Dialog(caption,message)
       add(bn1)
       add(bn2)
       attrib("label="||caption, "size=460,150", "resize=on")
-      if not GuiThemeIsFlat() then
-         attrib("bg=light gray", "font=serif")
+      ide_dress(self)
    end
    method on_ok()
       overwrite := "OK"
       self.dispose()
+   end
+
+   method process_event(e)
+      if e === "\e" then return dispose()
+      self.Dialog.process_event(e)
    end
 end
 

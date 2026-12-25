@@ -1,0 +1,326 @@
+#
+# toolbtn.icn - the glyphs of the IDE and the buttons of its tool bar
+#
+# A glyph is a small picture drawn with lines and polygons in a colour
+# of the scheme, so it suits a light and a dark window and any size.
+#
+
+import gui
+$include "guih.icn"
+
+#
+# Draw glyph name in a square of size pixels at x, y of window W, in
+# colour c.  The glyphs are designed in a square of 16.
+#
+procedure ide_glyph(W, name, x, y, size, c)
+   local cw, k, lw, L, a
+   /size := 16
+   k := size / 16.0
+   lw := integer(k + 0.25)
+   lw <:= 1
+   cw := Clone(W, "fg=" || c, "linewidth=" || lw, "linestyle=solid",
+               "fillstyle=solid", "drawop=copy")
+   every a := ide_glyph_parts(name) do {
+      L := [cw]
+      case a[1] of {
+         "line": {
+            ide_glyph_points(L, x, y, k, a)
+            DrawLine ! L
+            }
+         "poly": {
+            ide_glyph_points(L, x, y, k, a)
+            FillPolygon ! L
+            }
+         "curve": {
+            ide_glyph_points(L, x, y, k, a)
+            DrawCurve ! L
+            }
+         "box":
+            FillRectangle(cw, ide_glyph_at(x, k, a[2]),
+                          ide_glyph_at(y, k, a[3]),
+                          ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]))
+         "rect":
+            DrawRectangle(cw, ide_glyph_at(x, k, a[2]),
+                          ide_glyph_at(y, k, a[3]),
+                          ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]))
+         "disc":
+            FillArc(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
+                    ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]))
+         "ring":
+            DrawArc(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
+                    ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]))
+         "arc":
+            DrawArc(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
+                    ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]),
+                    a[6], a[7])
+         "fg":
+            Fg(cw, if a[2] == "paper" then ide_scheme().bg else c)
+         }
+      }
+   Uncouple(cw)
+end
+
+#
+# The size of a glyph that suits a bar or button of height h: 16, at
+# which the glyphs are drawn as designed, or more with a big font.
+#
+procedure ide_glyph_size(h)
+   return if h < 36 then 16 else if h < 48 then 24 else 32
+end
+
+#
+# Put on list L the points of part a of a glyph as they are on the
+# window: the design's x and y alternately, scaled by k, from x, y.
+#
+procedure ide_glyph_points(L, x, y, k, a)
+   local i
+   every i := 2 to *a do
+      put(L, (if i % 2 = 0 then x else y) + integer(a[i] * k + 0.5))
+end
+
+#
+# A coordinate of a glyph on the window: v of the design, from origin o.
+#
+procedure ide_glyph_at(o, k, v)
+   return o + integer(v * k + 0.5)
+end
+
+#
+# A length of a glyph on the window, at least one pixel.
+#
+procedure ide_glyph_len(k, v)
+   local n
+   n := integer(v * k + 0.5)
+   n <:= 1
+   return n
+end
+
+#
+# Generate the parts of a glyph: lists of what to draw and its numbers
+# in the square of 16.  A list of points gives x and y alternately.
+#
+procedure ide_glyph_parts(name)
+   static T
+   initial {
+      T := table()
+      T["new"] := [["line", 3,1, 9,1, 13,5, 13,14, 3,14, 3,1],
+                   ["line", 9,1, 9,5, 13,5]]
+      T["open"] := [["line", 1,13, 1,3, 6,3, 8,5, 13,5, 13,7],
+                    ["line", 1,13, 4,7, 15,7, 12,13, 1,13]]
+      T["save"] := [["line", 2,2, 11,2, 14,5, 14,14, 2,14, 2,2],
+                    ["rect", 5, 2, 5, 4], ["rect", 5, 9, 6, 5]]
+      T["undo"] := [["curve", 4,6, 9,4, 13,7, 12,11, 7,13],
+                    ["line", 7,3, 2,6, 7,9]]
+      T["redo"] := [["curve", 12,6, 7,4, 3,7, 4,11, 9,13],
+                    ["line", 9,3, 14,6, 9,9]]
+      T["build"] := [["box", 2, 2, 9, 5], ["box", 5, 7, 3, 8],
+                     ["box", 11, 3, 3, 3]]
+      T["run"] := [["poly", 4,2, 13,8, 4,14]]
+      T["debug"] := [["disc", 4, 5, 8, 9], ["disc", 5, 2, 6, 5],
+                     ["line", 1,7, 4,8], ["line", 15,7, 12,8],
+                     ["line", 1,13, 4,11], ["line", 15,13, 12,11]]
+      T["stop"] := [["box", 3, 3, 10, 10]]
+      T["pause"] := [["box", 4, 3, 3, 10], ["box", 10, 3, 3, 10]]
+      T["over"] := [["curve", 2,9, 5,4, 11,4, 14,9],
+                    ["line", 14,4, 14,9, 9,8], ["disc", 6, 10, 5, 5]]
+      T["into"] := [["line", 8,1, 8,9], ["line", 4,5, 8,9, 12,5],
+                    ["disc", 6, 11, 5, 5]]
+      T["out"] := [["line", 8,9, 8,1], ["line", 4,5, 8,1, 12,5],
+                   ["disc", 6, 11, 5, 5]]
+      T["restart"] := [["arc", 3, 3, 10, 10, 0.6, 5.0],
+                       ["poly", 10,1, 15,5, 9,7]]
+      T["close"] := [["line", 4,4, 11,11], ["line", 11,4, 4,11]]
+      T["dot"] := [["disc", 4, 4, 8, 8]]
+      T["circle"] := [["ring", 4, 4, 7, 7]]
+      T["error"] := [["disc", 2, 2, 12, 12], ["fg", "paper"],
+                     ["line", 5,5, 10,10], ["line", 10,5, 5,10]]
+      T["warning"] := [["poly", 8,1, 15,14, 1,14], ["fg", "paper"],
+                       ["line", 8,5, 8,10], ["line", 8,12, 8,12]]
+      T["info"] := [["disc", 2, 2, 12, 12], ["fg", "paper"],
+                    ["line", 8,7, 8,11], ["line", 8,4, 8,4]]
+      T["down"] := [["poly", 4,6, 12,6, 8,11]]
+      T["right"] := [["poly", 6,4, 11,8, 6,12]]
+      T["left"] := [["poly", 10,4, 5,8, 10,12]]
+      T["up"] := [["poly", 4,10, 12,10, 8,5]]
+      T["arrow"] := [["poly", 2,5, 8,5, 8,2, 14,8, 8,14, 8,11, 2,11]]
+      }
+   suspend !\T[name]
+end
+
+#
+# A button of the tool bar: a glyph and, for some, a label.  It is as
+# wide as they need.  A shaded button is drawn pale, and the button
+# under the mouse on a patch of the hover colour.
+#
+class ToolButton : Button(
+   glyph,       # name of the glyph
+   colour,      # field of the scheme with the glyph's colour, or &null
+   command,     # name of the command the button gives, or &null
+   over         # non-null while the mouse is over the button
+   )
+
+   method set_glyph(s, c)
+      glyph := s
+      colour := c
+      invalidate()
+   end
+
+   #
+   # The width the button needs when its height is h.
+   #
+   method wanted_width(W, h)
+      local n
+      if /glyph then return TextWidth(W, label) + 16
+      n := glyph_size(h) + 12
+      if *\label > 0 then n +:= TextWidth(W, label) + 10
+      return n
+   end
+
+   #
+   # The size of the glyph of a button of height h: 16 in the tool
+   # bar, and more with a big font.
+   #
+   method glyph_size(h)
+      return ide_glyph_size(h)
+   end
+
+   method handle_event(e)
+      local o
+      if e === -12 then {
+         o := if in_region() & is_unshaded() then 1 else &null
+         if o ~=== over then {
+            over := o
+            invalidate()
+            }
+         return
+         }
+      self.Button.handle_event(e)
+   end
+
+   method display(buffer_flag)
+      local W, sch, c, tc, gs, gx, gy, cw
+      W := cbwin
+      sch := ide_scheme()
+      EraseRectangle(W, x, y, w, h)
+      cw := Clone(W, "fillstyle=solid", "drawop=copy", "linewidth=1")
+      Fg(cw, sch.chrome)
+      FillRectangle(cw, x, y, w, h)
+      if is_shaded() then {
+         c := tc := ide_mix(sch.muted, sch.chrome, 0.45)
+         }
+      else {
+         if \is_down then {
+            Fg(cw, sch.border)
+            FillRectangle(cw, x, y + 1, w, h - 2)
+            }
+         else if \over then {
+            Fg(cw, sch.hover)
+            FillRectangle(cw, x, y + 1, w, h - 2)
+            }
+         else if \is_checked_flag then {
+            Fg(cw, sch.hover)
+            FillRectangle(cw, x, y + 1, w, h - 2)
+            }
+         tc := if \is_checked_flag then sch.accent else sch.text
+         c := case colour of {
+            "go":   sch.go
+            "stop": sch.stop
+            "warn": sch.warn
+            default: ide_mix(sch.text, sch.muted, 0.35)
+            }
+         }
+      Fg(cw, tc)
+      if /glyph then
+         center_string(cw, x + w / 2, y + h / 2, label)
+      else {
+         gs := glyph_size(h)
+         gx := x + (if *\label > 0 then 6 else (w - gs) / 2)
+         gy := y + (h - gs) / 2
+         ide_glyph(W, glyph, gx, gy, gs, c)
+         if *\label > 0 then left_string(cw, gx + gs + 6, y + h / 2, label)
+         }
+      Uncouple(cw)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Button.initially()
+      # the keyboard reaches the commands by their keys and the menus
+      set_no_keyboard()
+      set_fields(a)
+end
+
+#
+# The tool bar: a row of tool buttons, each as wide as it needs, with
+# lines between its groups.
+#
+class IdeToolBar : Component(
+   tools        # the buttons, and "|" where a group ends
+   )
+
+   #
+   # Show the tools of list L: ToolButtons, and "|" between groups.
+   #
+   method set_tools(L)
+      local c
+      every c := !children do c.finally()
+      children := []
+      tools := L
+      every c := !L do
+         if type(c) ~== "string" then {
+            add(c)
+            if is_dialog_open() then c.init()
+            }
+      if is_dialog_open() then {
+         resize()
+         invalidate()
+         }
+   end
+
+   #
+   # Generate the buttons.
+   #
+   method buttons()
+      suspend !children
+   end
+
+   method compute_absolutes()
+      local c, tx, n
+      self.Component.compute_absolutes()
+      tx := 8
+      every c := !tools do
+         if type(c) == "string" then tx +:= 9
+         else {
+            n := c.wanted_width(cwin, h - 9)
+            c.set_pos(tx, 4)
+            c.set_size(n, h - 9)
+            tx +:= n + 2
+            }
+   end
+
+   method display(buffer_flag)
+      local sch, cw, c, tx
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      Fg(cw, sch.chrome)
+      FillRectangle(cw, x, y, w, h)
+      Fg(cw, sch.border)
+      DrawLine(cw, x, y + h - 1, x + w - 1, y + h - 1)
+      tx := x + 8
+      every c := !tools do
+         if type(c) == "string" then {
+            DrawLine(cw, tx + 3, y + 8, tx + 3, y + h - 9)
+            tx +:= 9
+            }
+         else tx +:= c.w + 2
+      Uncouple(cw)
+      every (!children).display(1)
+      if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.Component.initially()
+      tools := []
+      set_fields(a)
+end

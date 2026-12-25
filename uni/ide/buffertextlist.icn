@@ -1,18 +1,14 @@
 #
-#  buffertextlist.icn - modified editabletextlist
+#  buffertextlist.icn - the IDE's editor
 #
 #  Author: Nolan Clayton, Hani bani Salameh, Clinton Jeffery
 #
-#  Adds line numbers, syntax coloring and error highlighting for an
-#  IDE to the generic EditableTextlist.
-#
-#  To do: separate out Unicon language dependency so it is extensible.
+#  An EditableTextList that draws line numbers and marks beside the
+#  text, colours Unicon source, shows the selection, the line of the
+#  cursor, matching brackets and the decorations other parts of the IDE
+#  give it, and has the editing commands of a program editor.
 #
 
-#
-#  A scrollable editable text area.  An {Event} is generated whenever the
-#  contents are changed by the user.
-#
 link graphics
 
 import gui
@@ -21,7 +17,31 @@ import lang
 import util
 
 $include "guih.icn"
-$include "../unicon/ytab_h.icn"
+$include "ideh.icn"
+
+$define MANY_EDITS 100        # more replacements than this are one LinesEdit
+$define UNDO_LIMIT 10000      # steps that Undo goes back
+
+#
+# Settings of every editor, as the preferences give them; null is the
+# default of each: indent by 3, indent a new line as the line before,
+# colour the source.
+#
+global ide_indent_width,        # columns of one step of indentation
+       ide_autoindent,          # "off": a new line starts at column 1
+       ide_highlight            # "off": Unicon source is not coloured
+
+#
+# A decoration of the text from (line, col) to just before (endline,
+# endcol); positions are as the cursor's, from 1.  Without col it is
+# the whole line; without an end it is one line.  The kinds:
+#   "error" "warning" "info"   an underline, and a mark beside the line
+#   "read" "write"             a background behind the text
+#   "breakpoint"               a mark beside the line
+#   "exec"                     the line a debugged program is at
+# text is for whoever made the decoration, a diagnostic's message say.
+#
+record ide_decoration(kind, line, col, endline, endcol, text)
 
 #
 # This subclass of the remappable keybinder handles multi-key prefixes
@@ -48,12 +68,49 @@ class IDEKeybindings : Keybindings(mode, prefix)
    end
 
    #
+   # Use the key set of the given name: "emacs", or the standard keys.
+   #
+   method set_mode(s)
+      /s := ide_default_keys()
+      if s == "emacs" then emacs_mode()
+      else standard_mode()
+   end
+
+   #
+   # The keys of the toolkit's editor, which are those of most editors,
+   # with Home and End for the line.  The keys of the IDE's commands
+   # are in its command table.
+   #
+   method standard_mode()
+      self.Keybindings.default_mode()
+      mode := "standard"
+      prefix := ""
+      # what the toolkit binds to these is of no use beside the commands
+      every delete(keymap, "\^d" | "\^e" | "\^s")
+      set_key(Key_Home, "ide_key_home",
+              Key_End,  "ide_key_end")
+      tab_keys()
+   end
+
+   #
+   # Tab and Shift with Tab indent.
+   #
+   method tab_keys()
+      set_key("\t", "handle_tab")
+$ifdef Shift_Tab
+      set_key(Shift_Tab, "handle_untab")
+$endif
+   end
+
+   #
    # Emacs-like keybindings.  Probably should rename existing
    # methods whose names are tied to particular keys instead
    # naming them based on what editing function they perform.
    #
    method emacs_mode()
+      self.Keybindings.default_mode()
       mode := "emacs"
+      prefix := ""
       set_key("\e",     "handle_prefix",
               Key_Home, "ide_key_home",
               Key_End,  "ide_key_end",
@@ -90,6 +147,7 @@ class IDEKeybindings : Keybindings(mode, prefix)
 # F12   compiler msgs   toggle ivib
 # alt-x = exit
               )
+      tab_keys()
    end
 initially
    self.Keybindings.initially()
@@ -100,62 +158,712 @@ class BuffEditableTextList : EditableTextList(
    moved,       # to-do: check if we need this and if so, implement it.
    mouse_locked,
    scroll_locked,
-   pm,
-   pm_menu,
    vi,      #virtual line index
    highlightcolor,
    autoindent,
    scroll_y,
-   errorLineNumber,
-   doReparse,
    paren_match_found,
    EditBox,
-   word, known,
-   popup_item, l
+   language,            # "unicon" when the text is Unicon source
+   indent_width,        # columns of one step of indentation
+   popup,               # an object drawn over the text, or &null
+   # font
+   cw,                  # width of a character of a fixed-pitch font
+   fixed,               # non-null if the font is fixed-pitch
+   space_w,             # width of a space
+   asc, fh,             # ascent and height of the font
+   # the columns left of the text
+   mark_w,              # width of the column of marks
+   mark_size,           # size of one mark
+   num_digits,          # digits the number column has room for
+   gutter_w,            # width of marks and numbers together
+   # kept between displays
+   xcache,              # line -> x offsets of its columns
+   lit,                 # lit[i]: quote of the literal open where line i starts
+   lit_n,               # entries of lit that are valid
+   serial,              # counts the changes of the text
+   layers,              # name -> list of decorations
+   by_line,             # line -> its decorations; null when to be made again
+   bracket,             # [line, col, line, col] of the matching pair
+   bracket_at,          # where bracket was looked for
+   goal_x,              # x the cursor keeps while it goes up and down
+   vertical             # set while a command moves the cursor up or down
    )
 
-   method forward_char(e)
-      handle_key_right(e)
+   #
+   # Say what the text is: "unicon" for Unicon source, which is coloured,
+   # &null for any other text.
+   #
+   method set_language(s)
+      language := s
+      lit_n := 1
+      invalidate()
    end
 
-   method backward_char(e)
-      handle_key_left(e)
+   #
+   # Succeeds if the text is coloured.
+   #
+   method is_coloured()
+      return \language & (ide_highlight ~=== "off")
    end
 
-   # HOME goes to beginning of line, ^HOME goes to beginning of file
-   method ide_key_home(e)
-      if &control then handle_key_home(e)
-      else handle_start_of_line()
+   # ------------------------------------------------------------------
+   # Decorations
+   # ------------------------------------------------------------------
+
+   #
+   # Replace the decorations of a layer by those of list L; without L
+   # the layer is emptied.  Each part of the IDE that decorates the
+   # text has a layer of its own: diagnostics, the uses of a symbol,
+   # the matches of a search, breakpoints.  The lines of the
+   # decorations follow the text as lines are added and removed.
+   #
+   method set_decorations(layer, L)
+      if /L | *L = 0 then delete(layers, layer)
+      else layers[layer] := L
+      by_line := &null
+      invalidate()
    end
 
-   # END goes to end of line, ^END goes to end of file
-   method ide_key_end(e)
-      if &control then handle_key_end(e)
-      else handle_end_of_line()
+   #
+   # The list of decorations of a layer; fails if it has none.
+   #
+   method get_decorations(layer)
+      return \layers[layer]
    end
 
-   method fire(type, param)
-   local t1, t2
-      self$Connectable.fire(type, param)
-      if type === CONTENT_CHANGED_EVENT then {
-         # Optimize this blind any-change==reparse logic to be more
-         # selective.  Pressing return won't change the token sequence,
-         # nor will editing of comments.
-         doReparse := 1
+   #
+   # Generate the decorations on line i, of every layer.
+   #
+   method decorations_on(i)
+      suspend !\decoration_lines()[i]
+   end
+
+   #
+   # The decoration of one of the given kinds, of any layer, that
+   # covers column c of line i; kinds is a list.
+   #
+   method decoration_at(i, c, kinds)
+      local d, p
+      every d := decorations_on(i) do
+         if d.kind == !kinds then {
+            p := decoration_span(d, i)
+            if p[1] <= c < p[2] | (p[1] = p[2] = c) then return d
+            }
+   end
+
+   #
+   # The table of the decorations of each line.
+   #
+   method decoration_lines()
+      local d, i, n
+      if \by_line then return by_line
+      by_line := table()
+      every d := !!layers do {
+         # a decoration over very many lines is shown on the first
+         n := \d.endline | d.line
+         if n > d.line + 1000 then n := d.line
+         every i := d.line to n do {
+            /by_line[i] := []
+            put(by_line[i], d)
+            }
          }
-      if type === CURSOR_MOVED_EVENT & old_cursor_y ~= cursor_y then {
-         t1 := &time
-         ReparseCode()
-         t2 := &time
-         if t2 - t1 > 150 then
-            write(&errout, "syntax checking is slow in here (", t2-t1,
-                  "ms); consider disabling it")
+      return by_line
+   end
+
+   #
+   # Draw something over the text, last: p is an object with a method
+   # draw(W, editor), and handle_event(e), which succeeds if it takes
+   # the event.  &null takes it away.
+   #
+   method set_popup(p)
+      popup := p
+      invalidate()
+   end
+
+   # ------------------------------------------------------------------
+   # Measures
+   # ------------------------------------------------------------------
+
+   #
+   # A line is a little higher than the font.
+   #
+   method get_line_height()
+      local h
+      h := WAttrib(self.cwin, "fheight")
+      return h + (2 < h / 8 | 2)
+   end
+
+   method init()
+      local s
+      self.EditableTextList.init()
+      asc := WAttrib(cbwin, "ascent")
+      fh := WAttrib(cbwin, "fheight")
+      cw := TextWidth(cbwin, "m")
+      space_w := TextWidth(cbwin, " ")
+      s := "The quick brown fox jumps over (i, l, M, W); 0123456789 _#$&"
+      fixed := if TextWidth(cbwin, "i") = cw = space_w &
+         TextWidth(cbwin, s) = *s * cw then 1 else &null
+      xcache := table()
+      mark_size := (line_height * 2) / 3
+      mark_size <:= 8
+      mark_size >:= 16
+      mark_w := 2 * mark_size + 5
+      set_gutter()
+   end
+
+   #
+   # Set the width of the number column from the count of lines;
+   # succeeds if it changed.
+   #
+   method set_gutter()
+      local d
+      d := *string(*\contents | 1)
+      d <:= 3
+      if d === num_digits & \gutter_w then fail
+      num_digits := d
+      gutter_w := \mark_w + d * TextWidth(cbwin, "0") + 10
+      return
+   end
+
+   method gutter_width()
+      return \gutter_w | 0
+   end
+
+   #
+   # The x position of column 1 of the text.
+   #
+   method get_left_pos()
+      return self.view.x + gutter_width() + 6 - get_areax()
+   end
+
+   method get_subject_width()
+      return gutter_width() + 6 + self.long_line.tw + (\cw | 0)
+   end
+
+   method set_internal_fields()
+      set_gutter()
+      self.EditableTextList.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+   #
+   # The x offsets of the columns of line s.  Where every character is
+   # as wide as the next, the result is that width, an integer, and
+   # column c is at (c - 1) times it; else it is the list of the
+   # offsets of columns 1 to *s + 1.
+   #
+   method line_xs(s)
+      local L, x, n, p, t
+      static notplain
+      initial notplain := ~cset(&ascii[33:128])
+      if \fixed & not upto(notplain, s) then return cw
+      if L := \xcache[s] then return L
+      if *xcache > 2000 then xcache := table()
+      L := [0]
+      if not upto('\t', s) then
+         every put(L, TextWidth(cbwin, s[1:2 to *s + 1]))
+      else {
+         # a tab goes on to the next tab stop, as TextWidthEx() has it
+         x := n := 0
+         s ? while not pos(0) do {
+            if ="\t" then {
+               t := tab_width - n % tab_width
+               n +:= t
+               put(L, x +:= t * space_w)
+               }
+            else {
+               p := tab(upto('\t') | 0)
+               every put(L, x + TextWidth(cbwin, p[1:2 to *p + 1]))
+               x := L[-1]
+               n +:= *p
+               }
+            }
+         }
+      return xcache[s] := L
+   end
+
+   #
+   # The x offset of column c of line s.
+   #
+   method col_x(s, c)
+      local L
+      L := line_xs(s)
+      return if type(L) == "integer" then (c - 1) * L else L[c] | L[-1]
+   end
+
+   #
+   # The column of line s whose left edge is nearest to offset px.
+   #
+   method x_col(s, px)
+      local L, c, lo, hi, mid
+      if px <= 0 then return 1
+      L := line_xs(s)
+      if type(L) == "integer" then {
+         c := (px + L / 2) / L + 1
+         c >:= *s + 1
+         return c
+         }
+      lo := 1
+      hi := *L
+      while lo < hi do {
+         mid := (lo + hi + 1) / 2
+         if L[mid] <= px then lo := mid else hi := mid - 1
+         }
+      if lo < *L & px - L[lo] > L[lo + 1] - px then lo +:= 1
+      return lo
+   end
+
+   # ------------------------------------------------------------------
+   # What the text is made of
+   # ------------------------------------------------------------------
+
+   #
+   # The quote of the literal that is open where line i starts, or
+   # &null.  The states of the lines are kept, and worked out again
+   # from the first line that changed.
+   #
+   method line_state(i)
+      local k, st, s
+      if /language then return &null
+      /lit := [&null]
+      /lit_n := 1
+      i >:= *contents
+      while lit_n < i do {
+         k := lit_n
+         st := lit[k]
+         s := contents[k]
+         st := if /st & hl_closed(s) then &null else unicon_hilite(s, st).cont
+         if k < *lit then lit[k + 1] := st else put(lit, st)
+         lit_n := k + 1
+         }
+      return lit[i]
+   end
+
+   #
+   # The coloured runs of line i.
+   #
+   method line_runs(i)
+      if /language then return []
+      return unicon_hilite(contents[i], line_state(i)).runs
+   end
+
+   #
+   # Succeeds if column c of line i is in a comment or a literal.
+   #
+   method in_literal(i, c)
+      local r
+      every r := !line_runs(i) do
+         if r.col <= c < r.col + r.len & r.role == ("str" | "com") then
+            return
+   end
+
+   #
+   # The matching brackets at the cursor: a list of the line and column
+   # of the bracket just before the cursor, or else of the one under
+   # it, and of its partner.  Fails if there is none.
+   #
+   method find_bracket()
+      local s, c, p, m
+      static brackets
+      initial brackets := '()[]{}'
+      s := contents[cursor_y]
+      if any(brackets, s, 0 < (p := cursor_x - 1)) & not in_literal(cursor_y, p) then
+         c := s[p]
+      else if any(brackets, s, p := cursor_x) & not in_literal(cursor_y, p) then
+         c := s[p]
+      else fail
+      m := match_bracket(cursor_y, p, c) | fail
+      return [cursor_y, p, m[1], m[2]]
+   end
+
+   #
+   # The place of the partner of bracket c at column p of line i: a
+   # list of its line and column.  At most 2000 lines are looked
+   # through; brackets in comments and literals do not count.
+   #
+   method match_bracket(i, p, c)
+      local pair, n, depth, s, j, L, forward
+      static partner
+      initial {
+         partner := table()
+         partner["("] := ")"; partner[")"] := "("
+         partner["["] := "]"; partner["]"] := "["
+         partner["{"] := "}"; partner["}"] := "{"
+         }
+      pair := cset(c || partner[c])
+      forward := any('([{', c)
+      depth := 0
+      n := 0
+      repeat {
+         s := contents[i] | fail
+         L := []
+         every j := upto(pair, s) do
+            if (if \forward then j >= p else j <= p) & not in_literal(i, j) then
+               if \forward then put(L, j) else push(L, j)
+         every j := !L do {
+            if s[j] == c then depth +:= 1 else depth -:= 1
+            if depth = 0 then return [i, j]
+            }
+         if (n +:= 1) > 2000 then fail
+         if \forward then {
+            i +:= 1
+            p := 1
+            }
+         else {
+            i -:= 1
+            p := *contents[i] | fail
+            }
          }
    end
 
+   #
+   # The start and the end of the word that holds column c of line s,
+   # or that ends there: a list of two columns.  Where there is no
+   # word, it is the one character at c.
+   #
+   method word_at(s, c)
+      local a, b
+      static wordchars
+      initial wordchars := &letters ++ &digits ++ '_' ++ cset(&cset[129:0])
+      a := b := c
+      while any(wordchars, s, b) do b +:= 1
+      while any(wordchars, s, 0 < a - 1) do a -:= 1
+      if a = b & b <= *s then b +:= 1
+      return [a, b]
+   end
+
+   # ------------------------------------------------------------------
+   # Display
+   # ------------------------------------------------------------------
+
+   #
+   # The columns of line i that decoration d covers: a list of the
+   # first column and the one after the last.
+   #
+   method decoration_span(d, i)
+      local a, b, n
+      n := *contents[i] + 1 | fail
+      if /d.col then return [1, n]
+      a := if i = d.line then d.col else 1
+      b := if i < \d.endline then n
+           else if i = \d.endline ~= d.line then \d.endcol | n
+           else \d.endcol | d.col + 1
+      a >:= n
+      b >:= n
+      return [a, b]
+   end
+
+   #
+   # The selection as a list of the line and column where it starts and
+   # where it ends; fails if nothing is selected.
+   #
+   method selection()
+      has_region() | fail
+      if mark_y < cursor_y | (mark_y = cursor_y & mark_x < cursor_x) then
+         return [mark_y, mark_x, cursor_y, cursor_x]
+      return [cursor_y, cursor_x, mark_y, mark_x]
+   end
+
+   #
+   # Draw the part of the text that is in view.  For each line: its
+   # background, the backgrounds of decorations, the selection, the
+   # boxes of matching brackets, the text, the underlines and the
+   # cursor.  Then the numbers and marks at the left, and last the
+   # popup.
+   #
+   method draw(subject_x, subject_y, vx, vy, vw, vh)
+      local W, sch, first, last, i, ly, tx, gw, s, sel, br, decos, d, p,
+         a, b, x1, x2, xs, runs, r, c, base, lead, ca, cb, n, worst, mx, my,
+         coloured, has_exec, has_break, k
+      static rank
+      initial {
+         rank := table(0)
+         rank["info"] := 1; rank["warning"] := 2; rank["error"] := 3
+         }
+
+      W := self.cbwin
+      sch := ide_scheme()
+      gw := gutter_width()
+      first := get_first_line()
+      last := first + (vh + line_height - 1) / line_height - 1
+      last >:= *contents
+      # the x of column 1
+      tx := vx + gw + 6 - subject_x
+      lead := (line_height - fh) / 2
+      sel := selection() | &null
+      decos := decoration_lines()
+      coloured := is_coloured() | &null
+      if bracket_at ~=== (k := cursor_y || "," || cursor_x || "," || serial) then {
+         bracket_at := k
+         bracket := find_bracket() | &null
+         }
+      br := bracket
+
+      Fg(W, sch.bg)
+      FillRectangle(W, vx, vy, vw, vh)
+
+      ly := vy
+      every i := first to last do {
+         s := contents[i]
+         xs := line_xs(s)
+         base := ly + lead + asc
+
+         #
+         # Backgrounds
+         #
+         if (!\decos[i]).kind == "exec" then {
+            Fg(W, sch.exec)
+            FillRectangle(W, vx + gw, ly, vw - gw, line_height)
+            }
+         else if i = cursor_y & /sel then {
+            Fg(W, sch.curline)
+            FillRectangle(W, vx + gw, ly, vw - gw, line_height)
+            }
+         every d := !\decos[i] do
+            if d.kind == ("read" | "write") then {
+               p := decoration_span(d, i)
+               Fg(W, sch[d.kind])
+               x1 := col_x(s, p[1])
+               FillRectangle(W, tx + x1, ly, col_x(s, p[2]) - x1, line_height)
+               }
+         if \sel & sel[1] <= i <= sel[3] then {
+            a := if i = sel[1] then sel[2] else 1
+            x1 := col_x(s, a)
+            # the end of a line that is selected is shown as a space
+            x2 := if i = sel[3] then col_x(s, sel[4])
+                  else col_x(s, *s + 1) + space_w
+            Fg(W, sch.sel)
+            FillRectangle(W, tx + x1, ly, x2 - x1, line_height)
+            }
+         if i = (\br)[1 | 3] then {
+            Fg(W, sch.bracket)
+            every p := 1 | 3 do
+               if br[p] = i then {
+                  x1 := col_x(s, br[p + 1])
+                  DrawRectangle(W, tx + x1, ly, col_x(s, br[p + 1] + 1) - x1 - 1,
+                                line_height - 1)
+                  }
+            }
+
+         #
+         # Text: of a long line, only the part in view
+         #
+         ca := 1
+         cb := *s + 1
+         if *s > 200 then {
+            ca <:= x_col(s, subject_x - gw) - 1
+            cb >:= x_col(s, subject_x + vw) + 1
+            }
+         if ca < cb then {
+            c := ca
+            if \coloured then
+               every r := !unicon_hilite(s, line_state(i)).runs do {
+                  a := r.col
+                  b := a + r.len
+                  if b <= c then next
+                  if a >= cb then break
+                  a <:= c
+                  b >:= cb
+                  if c < a then {
+                     Fg(W, sch.fg)
+                     draw_span(W, s, xs, c, a, tx, base)
+                     }
+                  Fg(W, sch[r.role])
+                  draw_span(W, s, xs, a, b, tx, base)
+                  c := b
+                  }
+            if c < cb then {
+               Fg(W, sch.fg)
+               draw_span(W, s, xs, c, cb, tx, base)
+               }
+            }
+
+         #
+         # Underlines
+         #
+         every d := !\decos[i] do
+            if d.kind == ("error" | "warning" | "info") then {
+               p := decoration_span(d, i)
+               x1 := col_x(s, p[1])
+               x2 := col_x(s, p[2])
+               x2 <:= x1 + (\cw | space_w)
+               Fg(W, sch[if d.kind == "warning" then "warn"
+                         else if d.kind == "error" then "err" else "info"])
+               squiggle(W, tx + x1, base + 1, x2 - x1)
+               }
+
+         #
+         # Cursor
+         #
+         if i = cursor_y then {
+            x1 := tx + col_x(s, cursor_x)
+            if \self.has_focus then {
+               Fg(W, sch.fg)
+               FillRectangle(W, x1, ly, 2, line_height)
+               }
+            else {
+               Fg(W, sch.gutter_fg)
+               DrawRectangle(W, x1, ly, (\cw | space_w) - 1, line_height - 1)
+               }
+            }
+         ly +:= line_height
+         }
+
+      #
+      # The columns at the left: they stay when the text goes sideways.
+      #
+      Fg(W, sch.gutter_bg)
+      FillRectangle(W, vx, vy, gw, vh)
+      ly := vy
+      every i := first to last do {
+         base := ly + lead + asc
+         Fg(W, if i = cursor_y then sch.fg else sch.gutter_fg)
+         DrawString(W, vx + gw - 5 - TextWidth(W, i), base, i)
+         if \decos[i] then {
+            worst := has_exec := has_break := &null
+            every d := !decos[i] do
+               case d.kind of {
+                  "exec": has_exec := 1
+                  "breakpoint": has_break := 1
+                  "error" | "warning" | "info":
+                     if rank[d.kind] > rank[\worst | ""] then worst := d.kind
+                  }
+            my := ly + (line_height - mark_size) / 2
+            mx := vx + 2
+            if \has_break then draw_mark(W, sch, "breakpoint", mx, my)
+            if \has_exec then draw_mark(W, sch, "exec", mx, my, has_break)
+            draw_mark(W, sch, \worst, mx + mark_size + 1, my)
+            }
+         ly +:= line_height
+         }
+
+      (\popup).draw(W, self)
+      return
+   end
+
+   #
+   # Draw s[a:b], which is in one colour, with column 1 of s at x and
+   # the base line at y.  xs is the line_xs() of s.
+   #
+   method draw_span(W, s, xs, a, b, x, y)
+      local t, p, q
+      if type(xs) == "integer" then
+         return DrawString(W, x + (a - 1) * xs, y, s[a:b])
+      t := s[a:b]
+      if not upto('\t', t) then
+         return DrawString(W, x + xs[a], y, t)
+      # nothing is drawn for a tab
+      t ? while not pos(0) do {
+         tab(many('\t'))
+         p := &pos
+         if *(q := tab(upto('\t') | 0)) > 0 then
+            DrawString(W, x + xs[a + p - 1], y, q)
+         }
+   end
+
+
+   #
+   # Draw string s, a line of source, in window win with its left
+   # edge at x and its middle at y, coloured as the editor colours
+   # line currentLine (or a line that begins outside any literal).
+   #
+   method left_string_unicon(win, x, y, s, currentLine)
+      local sch, c, r, base, st
+      sch := ide_scheme()
+      st := line_state(\currentLine) | &null
+      base := y + (WAttrib(win, "ascent") - WAttrib(win, "descent")) / 2
+      c := 1
+      if is_coloured() then
+         every r := !unicon_hilite(s, st).runs do {
+            Fg(win, sch.fg)
+            DrawString(win, x + TextWidth(win, s[1:c]), base, s[c:r.col])
+            Fg(win, sch[r.role])
+            DrawString(win, x + TextWidth(win, s[1:r.col]), base, s[r.col +: r.len])
+            c := r.col + r.len
+            }
+      Fg(win, sch.fg)
+      DrawString(win, x + TextWidth(win, s[1:c]), base, s[c:0])
+   end
+   #
+   # Draw a zigzag w wide from x, with its top at y, in the colour set.
+   #
+   method squiggle(W, x, y, w)
+      local i, L
+      L := [W]
+      every i := 0 to w by 2 do {
+         put(L, x + i)
+         put(L, y + (if (i / 2) % 2 = 0 then 2 else 0))
+         }
+      if *L >= 5 then DrawLine ! L
+   end
+
+   #
+   # Draw the mark of a kind of decoration in the square at x, y.
+   #
+   method draw_mark(W, sch, kind, x, y, on_break)
+      local g, m, q
+      g := mark_size
+      m := g / 2
+      q := g / 4
+      case kind of {
+         "breakpoint": {
+            Fg(W, sch.breakpoint)
+            FillArc(W, x, y, g - 1, g - 1)
+            }
+         "exec": {
+            # on a breakpoint, a smaller arrow in the breakpoint's disc
+            if \on_break then {
+               Fg(W, sch.bg)
+               x +:= 2
+               y +:= 2
+               g -:= 5
+               m := g / 2
+               q := g / 4
+               }
+            else Fg(W, sch.accent)
+            q <:= 1
+            FillPolygon(W, x, y + m - q, x + m, y + m - q,
+                        x + m, y, x + g, y + m, x + m, y + g,
+                        x + m, y + m + q, x, y + m + q)
+            }
+         "error": {
+            Fg(W, sch.err)
+            FillArc(W, x, y, g - 1, g - 1)
+            Fg(W, sch.bg)
+            WAttrib(W, "linewidth=2")
+            DrawLine(W, x + q, y + q, x + g - q - 1, y + g - q - 1)
+            DrawLine(W, x + g - q - 1, y + q, x + q, y + g - q - 1)
+            WAttrib(W, "linewidth=1")
+            }
+         "warning": {
+            Fg(W, sch.warn)
+            FillPolygon(W, x + m, y, x + g, y + g - 1, x, y + g - 1)
+            Fg(W, sch.bg)
+            DrawLine(W, x + m, y + q + 1, x + m, y + g - q - 2)
+            DrawPoint(W, x + m, y + g - q)
+            }
+         "info": {
+            Fg(W, sch.info)
+            FillArc(W, x, y, g - 1, g - 1)
+            Fg(W, sch.bg)
+            DrawPoint(W, x + m - 1, y + q)
+            DrawLine(W, x + m - 1, y + q + 2, x + m - 1, y + g - q - 1)
+            }
+         }
+   end
+
+   # ------------------------------------------------------------------
+   # Events
+   # ------------------------------------------------------------------
+
+   #
+   # The view is moved with the scroll bars and the wheel; the cursor
+   # stays where it is.
+   #
    method on_vsb(ev,y_coor,enter_here)
       if /enter_here & \scroll_locked then fail #lock scrollbar
-      self.EditableTextList.on_vsb(ev)
+      self.refresh()
       if \enter_here=1 then {
          if \self.vsb then {
             self.vsb.set_value(y_coor)
@@ -166,7 +874,7 @@ class BuffEditableTextList : EditableTextList(
 
    method on_hsb(ev,x_coor,enter_here)
       if /enter_here & \scroll_locked then fail#lock scrollbar
-      self.EditableTextList.on_hsb(ev)
+      self.refresh()
       if \enter_here=1 then {
          if \self.hsb then {
             self.hsb.set_value(x_coor)
@@ -175,9 +883,138 @@ class BuffEditableTextList : EditableTextList(
          }
    end
 
+   #
+   # Move the view by n lines.
+   #
+   method scroll_lines(n)
+      if \scroll_locked | /vsb then fail
+      vsb.set_value(vsb.get_value() + n * line_height)
+      self.refresh()
+   end
+
+   #
+   # Move the view so that the cursor is in it.
+   #
+   method constrain_line()
+      local cx, tw, hv, first, n
+      if \vsb then {
+         first := get_first_line()
+         n := get_max_lines()
+         n <:= 1
+         if cursor_y < first then
+            vsb.set_value(line_height * (cursor_y - 1))
+         else if cursor_y >= first + n then
+            vsb.set_value(line_height * (cursor_y - n))
+         }
+      if \hsb then {
+         cx := col_x(contents[cursor_y], cursor_x)
+         tw := view.w - gutter_width() - 6
+         hv := hsb.get_value()
+         if cx < hv then {
+            cx -:= 8 * space_w
+            cx <:= 0
+            hsb.set_value(cx)
+            }
+         else if cx + space_w > hv + tw then
+            hsb.set_value(cx + 8 * space_w - tw)
+         }
+   end
+
+   #
+   # Set the cursor from the mouse position.
+   #
+   method set_cursor_from_pos()
+      local i
+      i := (&y - self.view.y) / self.line_height
+      i <:= 0
+      i +:= get_first_line()
+      i >:= *contents
+      cursor_y := i
+      cursor_x := x_col(contents[i], &x - get_left_pos())
+   end
+
+   #
+   # Move the cursor to line n, as near as can be to the x position it
+   # had when it began to go up or down.
+   #
+   method set_cursor_y(n)
+      /goal_x := col_x(contents[cursor_y], cursor_x)
+      cursor_x := x_col(contents[n], goal_x)
+      cursor_y := n
+      vertical := 1
+      return n
+   end
+
+   method end_handle(e)
+      if /vertical then goal_x := &null
+      vertical := &null
+      self.EditableTextList.end_handle(e)
+   end
+
+   #
+   # The selection stays when the focus goes to a menu or a dialog.
+   #
+   method lost_focus(e)
+      self.Component.lost_focus(e)
+   end
+
+   #
+   # A press in the column of marks is reported to whoever listens; in
+   # the numbers it selects the line.  In the text one press sets the
+   # cursor (with Shift, the end of the selection), two select the
+   # word, three the line.
+   #
    method handle_press(e,received)
+      local mx, i, p, n, ox, oy
       if /received & \mouse_locked then fail #lock mouse
-      self.EditableTextList.handle_press(e)
+      view.in_region() | fail
+      mx := &x - view.x
+      if mx < gutter_width() then {
+         i := (&y - view.y) / line_height + get_first_line()
+         if i > *contents then fail
+         if mx < mark_w then
+            fire(GUTTER_CLICK_EVENT, i)
+         else if e === &lpress then
+            select_lines(i, i)
+         return
+         }
+      # a right press on the selection leaves it
+      if e === &rpress & has_region() then return
+      start_handle(e)
+      ox := cursor_x
+      oy := cursor_y
+      set_cursor_from_pos()
+      n := if e === &lpress then (parent_dialog.get_click_count() - 1) % 3 + 1
+           else 1
+      case n of {
+         2: {
+            p := word_at(contents[cursor_y], cursor_x)
+            mark_y := cursor_y
+            mark_x := p[1]
+            cursor_x := p[2]
+            }
+         3: {
+            mark_y := cursor_y
+            mark_x := 1
+            if cursor_y < *contents then {
+               cursor_y +:= 1
+               cursor_x := 1
+               }
+            else cursor_x := *contents[cursor_y] + 1
+            }
+         default: {
+            if &shift & e === &lpress then {
+               /mark_x := ox
+               /mark_y := oy
+               }
+            else {
+               mark_x := cursor_x
+               mark_y := cursor_y
+               }
+            self.is_held := 1
+            }
+         }
+      end_handle(e)
    end
 
    method handle_drag(e,received)
@@ -190,386 +1027,518 @@ class BuffEditableTextList : EditableTextList(
       self.EditableTextList.handle_release(e)
    end
 
-   method handle_return(e)
-      local i, str, t1, t2
-      self.EditableTextList.handle_return(e)
-      if \autoindent then{
-         str := contents[cursor_y - 1]
-         i := 1
-
-         while i < *str + 1  do {
-            case str[i] of {
-               " "     : handle_default(" ")
-               #"\t"    : handle_tab_text("\t")
-               default : i := *str +2
-               }
-            i +:= 1
+   #
+   # While the mouse is held outside the text, the selection grows.
+   #
+   method tick()
+      start_handle()
+      case self.direction of {
+         "up": if cursor_y > 1 then {
+            cursor_y -:= 1
+            cursor_x := x_col(contents[cursor_y], &x - get_left_pos())
             }
-        }
-      # Reparse code when the cursor moves in the Y axis
-      t1 := &time
-      ReparseCode()
-      t2 := &time
-      if t2 - t1 > 150 then
-         write(&errout, "syntax checking is slow in here (", t2-t1,
-               "ms); consider disabling it")
+         "down": if cursor_y < *contents then {
+            cursor_y +:= 1
+            cursor_x := x_col(contents[cursor_y], &x - get_left_pos())
+            }
+         "left": cursor_x := 0 < cursor_x - 1
+         "right": cursor_x := *contents[cursor_y] + 1 >= cursor_x + 1
+         }
+      end_handle()
    end
 
+   #
+   # Select the text from column c1 of line l1 to column c2 of line l2,
+   # or put the cursor at the first of them, and bring it into view: if
+   # it was out of view, with lines of the text above it.
+   #
+   method show_range(l1, c1, l2, c2)
+      local first, n
+      /l2 := l1
+      /c2 := c1
+      start_handle()
+      mark_y := l1
+      mark_x := c1
+      cursor_y := l2
+      cursor_x := c2
+      if \vsb then {
+         first := get_first_line()
+         n := get_max_lines()
+         if not (first <= l1 & l2 < first + n - 1) then {
+            first := l1 - n / 3
+            first <:= 1
+            vsb.set_value(line_height * (first - 1))
+            }
+         }
+      end_handle()
+      refresh(1)
+   end
 
-   # on rightclick, see if we can popup a helpful link
-   method handle_right_click(e)
-      local func_type
-      word := known.word_under_cursor()
-      popup_item.disconnect(\l)
-      if word === -1 then {
-         #right-clicked on something besides a word
-         #popmenu item should be a discription of what it can do
-         popup_item.set_label("Method call jumps to definition")
+   #
+   # Select lines i to j, with the cursor after them.
+   #
+   method select_lines(i, j)
+      start_handle()
+      mark_y := i
+      mark_x := 1
+      if j < *contents then {
+         cursor_y := j + 1
+         cursor_x := 1
          }
       else {
-         func_type := known.func_lookup(word)
-         if func_type === 1 then {
-            #popup menu item should be documentation for (function)
-            popup_item.set_label("function "|| word || "()")
-            l := popup_item.connect(self, "open_ref", ACTION_EVENT)
-            }
-         else if func_type === 2 then {
-            #popup menu item should be Jump-To (name of function)
-            popup_item.set_label("Jump to function definition for: "|| word)
-            l := popup_item.connect(self, "jump_to", ACTION_EVENT)
-
-            #popup_item.disconnect(self)
-            }
-         else if type(func_type) == "list" then {
-            popup_item.set_label(func_type[1] || " " || word || " " ||
-                                 func_type[2])
-            }
-         else {
-            #popmenu item should be a discription of what it can do
-            popup_item.set_label("Method call jumps to definition")
-            }
+         cursor_y := j
+         cursor_x := *contents[j] + 1
          }
-
-      # Only add it once.
-      if *pm_menu.children === 0 then {
-         pm_menu.add(popup_item)
-         pm.attrib("fg=magenta")
-         }
-      pm.set_menu(pm_menu)
-      pm.set_parent(self.parent_dialog)
-      if !children === pm then {} else
-         add(pm)
-      pm.init()
-
-      #pm.set_pos(self.cursor_x, self.cursor_y)
-      #pm.resize()
-      #pm.display()
-      pm.popup()
-      #write("xy: ",self.cursor_x, ",", self.cursor_y)
+      end_handle()
    end
 
-   # jump to user-defined procedure/method
-   method jump_to(ev)
-      known.usr_funcs(word)
-   end
-
-   # open reference documenation for built in functions
-   method open_ref(ev)
-      known.open_reference(word)
-   end
-
-   #
-   # Overrides default handle_event() re-parsing on line changes, etc.
-   #
    method handle_event(e)
-   local t1, t2
-      if integer(e) = &mpress then
-         simulate_wheelbutton()
-      # turn scroll up/down into a key_up/down in the vsb.
-      else if integer(e) = -13 then
-         every 1 to 4 do (\vsb).handle_button_up(e)
-      else if integer(e) = -14 then
-         every 1 to 4 do (\vsb).handle_button_down(e)
-      else if integer(e) === &rrelease then {
-        handle_right_click(e)
-        }
-        else self.EditableTextList.handle_event(e)
-
-
-      if \self.old_cursor_y ~= self.cursor_y then {
-         t1 := &time
-         ReparseCode()
-         t2 := &time
-         if t2 - t1 > 150 then
-            write(&errout, "syntax checking is slow in here (", t2-t1,
-                  "ms); consider disabling it")
+      if (\popup).handle_event(e) then return
+      # the wheel
+      if integer(e) = (-13 | -14) then {
+         if in_region() then scroll_lines(if e = -13 then -3 else 3)
          }
-
-      if \self.changed then {
-         if \uidlog.ui_Preferences.paren_check_box_state then {
-            if \self.match_paren() then {
-               self.contents_changed()
-               self.fire(CURSOR_MOVED_EVENT, e)
-               }
-            if \paren_match_found then {
-               self.cursor_update()
-               self.contents_changed()
-               self.fire(CURSOR_MOVED_EVENT, e)
-               }
-            }
-         ide.update_browser(uidlog.FileTabSet.which_one)
+      else if e === (&mpress | &mdrag | &mrelease) then
+         return
+      else if e === &rrelease then {
+         handle_release(e)
+         handle_right_click(e)
          }
+      else self.EditableTextList.handle_event(e)
    end
 
-   method cursor_update()
-      delay(300)
-      paren_match_found:=&null
-      self.cursor_y := self.old_cursor_y
-      self.cursor_x := self.old_cursor_x
-   end
+   # ------------------------------------------------------------------
+   # Editing
+   # ------------------------------------------------------------------
 
-   method match_paren()
-      local paren, paren_closing, paren_string, paren_string_rest, paren_grid,
-         paren_pos, virtual_pos, counter, i, j, msgboxdata
-      paren := MatchParen()
-      paren_closing := ')]}'
-      paren_string := ""
-      paren_string_rest := ""
-      paren_grid := table()
-
-      if member(paren_closing, contents[cursor_y, cursor_x - 1]) then {
-         every i := 1 to self.cursor_y - 1 do {
-            paren_string ||:= self.contents[i]
-            insert(paren_grid, i, self.contents[i])
-         }
-         virtual_pos := *paren_string + self.cursor_x
-
-         paren_string_rest := self.contents[self.cursor_y]
-         paren_string_rest := paren_string_rest[1:self.cursor_x+1]
-
-         paren_string||:=paren_string_rest
-         insert(paren_grid, self.cursor_y, paren_string_rest)
-
-         paren_pos := paren.test(\paren_string, virtual_pos)
-
-         if \paren_pos then {
-            counter := 0
-            self.old_cursor_y := self.cursor_y
-            self.old_cursor_x := self.cursor_x
-            every i := 1 to self.cursor_y do {
-               every j := 1 to *paren_grid[i] do {
-                  counter +:= 1
-                  if counter = paren_pos then {
-                     self.cursor_y := i
-                     self.cursor_x := j
-                     uidlog.MsgBox.set_contents([self.contents[i]])
-                     uidlog.MsgBox.display()
-                     self.display()
-                     return paren_match_found := 1
-                  }
-               }
-            }
-         }
-      }
-      fail
+   #
+   # The text changed from line index on: del lines went and add lines
+   # came.  Every edit comes through here.
+   #
+   method update_view_list(index, del, add)
+      self.EditableTextList.update_view_list(index, del, add)
+      lines_changed(index, del, add)
    end
 
    #
-   # The width of the line number column: room for the digits of the
-   # last line's number, and for three at least. The text is drawn
-   # where a click is looked up: right of it.
+   # Lines i to j are replaced by those of list L.
    #
-   method gutter_width()
-      local digits
-      digits := *string(*contents)
-      if digits < 3 then digits := 3
-      return digits * TextWidth(cbwin, "0") + 5
+   method put_lines(i, j, L)
+      contents := contents[1:i] ||| L ||| contents[j + 1:0]
+      create_view_list()
+      lines_changed(i, j - i + 1, *L)
    end
 
    #
-   # The virtual x position of a line in the canvas, except
-   # that we have line numbering turned on at the left.
+   # What is kept about the lines follows a change of them.
    #
-   method get_left_pos()
-      return gutter_width() +
-         ((self.view.x - (\self.hsb).get_value()) | self.view.x)
+   method lines_changed(index, del, add)
+      local d, n
+      serial +:= 1
+      lit_n >:= index
+      if add ~= del then {
+         # what was below the change moves with it
+         n := index + del - 1
+         every d := !!layers do {
+            if d.line > n then d.line +:= add - del
+            if \d.endline > n then d.endline +:= add - del
+            }
+         by_line := &null
+         }
    end
 
-   method draw(subject_x, subject_y, vx, vy, vw, vh)
-      local rev, first_line, last_line, xp, yp, i, gw
-
-      #
-      # Which lines to draw
-      #
-      first_line := get_first_line()
-      last_line := get_last_line()
-      last_line >:= get_line_count()
-
-      #
-      # Where to draw them
-      #
-      yp := vy + self.line_height / 2
-
-      #
-      # Left offset: the text is right of the line numbers
-      #
-      gw := gutter_width()
-      xp := vx - subject_x + gw
-
-      rev := Clone(self.cbwin, "drawop=reverse")
-
-      #
-      # Write the lines
-      #
-      every i := first_line to last_line do {
-         draw_line(xp, yp, i, rev, gw)
-         yp +:= self.line_height
-         }
-
-      Uncouple(rev)
-      rev := &null
-      return
+   method contents_changed()
+      lit_n := 1
+      serial +:= 1
+      by_line := &null
+      self.EditableTextList.contents_changed()
    end
 
+   #
+   # Replace the text from (l1, c1) to just before (l2, c2) by string
+   # s, in which "\n" ends a line, as one step for Undo.  The clipboard
+   # is not used.  The cursor is left after the new text.  Call it
+   # between start_handle() and end_handle().
+   #
+   method replace_range(l1, c1, l2, c2, s)
+      local ce
+      ce := CompoundEdit()
+      edit_range(ce, l1, c1, l2, c2, s)
+      ce.close()
+      undo_manager.add_edit(ce)
+      changed := 1
+   end
 
-   method draw_line(xp, yp, i, rev, gw)
-      local si, s, off, off1, off2, v, r, fh, asc, desc, yp2, cw
+   #
+   # Make several replacements as one step for Undo.  L is a list of
+   # lists [l1, c1, l2, c2, s], in the order of the text; none may
+   # overlap another.
+   #
+   method replace_ranges(L)
+      local ce, r, i, ed
+      if *L > MANY_EDITS then {
+         # each edit takes time in proportion to the length of the text
+         ed := LinesEdit(self, L)
+         ed.redo()
+         undo_manager.add_edit(ed)
+         changed := 1
+         return
+         }
+      ce := CompoundEdit()
+      # from the last to the first, so that the places stay good
+      every i := *L to 1 by -1 do {
+         r := L[i]
+         edit_range(ce, r[1], r[2], r[3], r[4], r[5])
+         }
+      ce.close()
+      undo_manager.add_edit(ce)
+      changed := 1
+   end
 
-      /gw := gutter_width()
+   # @p
+   method edit_range(ce, l1, c1, l2, c2, s)
+      local ed
+      mark_y := l1
+      mark_x := c1
+      cursor_y := l2
+      cursor_x := c2
+      if has_region() then {
+         ed := EditableTextListDeleteRegionEdit(self)
+         ed.redo()
+         ce.add_edit(ed)
+         }
+      else clear_mark()
+      if *\s > 0 then {
+         ed := EditableTextListPasteEdit(self, s)
+         ed.redo()
+         ce.add_edit(ed)
+         }
+   end
 
-      fh := WAttrib(self.cbwin, "fheight")
-      asc := WAttrib(self.cbwin, "ascent")
-      desc := WAttrib(self.cbwin, "descent")
-      v := self.view_list[i]
-      s := v.str
-      si := self.cursor_x - v.first + 1
+   #
+   # Put string s in place of the selection, or at the cursor.
+   #
+   method insert_string(s)
+      local p
+      if p := selection() then
+         replace_range(p[1], p[2], p[3], p[4], s)
+      else
+         replace_range(cursor_y, cursor_x, cursor_y, cursor_x, s)
+   end
 
-      left_string(self.cbwin, xp, yp, detab(s))
+   #
+   # A new line begins with the white space the line before begins
+   # with.
+   #
+   method handle_return(e)
+      local s, n, p
+      start_handle(e)
+      s := "\n"
+      if \autoindent then {
+         # the line and column where the new line begins
+         p := selection() | [cursor_y, cursor_x]
+         n := many(' \t', contents[p[1]]) | 1
+         n >:= p[2]
+         s ||:= contents[p[1]][1:n]
+         }
+      insert_string(s)
+      end_handle(e)
+   end
 
-      #rectangle color
-      Fg(self.cbwin, uidlog.ui_Preferences.linenumber_highlight_color)
-      yp2 :=  yp + ((asc - desc)/2) - asc
-      FillRectangle(self.cbwin, xp - gw, yp2, gw, fh) #rectangle pos
-      #line_num color
-      Fg(self.cbwin, uidlog.ui_Preferences.linenumber_text_color)
-      #line_num pos
-      left_string(self.cbwin, xp - TextWidth(self.cwin, i) - 3 , yp, i)
+   #
+   # The first and the last of the lines that a command on whole lines
+   # is for: those of the selection, but not a last line in which
+   # nothing is selected, or the line of the cursor.
+   #
+   method command_lines()
+      local p
+      if p := selection() then {
+         if p[4] = 1 & p[3] > p[1] then p[3] -:= 1
+         return [p[1], p[3]]
+         }
+      return [cursor_y, cursor_y]
+   end
 
-      Fg(cbwin, "black")
+   #
+   # Succeeds if the text is indented with tabs: if the first line
+   # that begins with white space begins with a tab.
+   #
+   method uses_tabs()
+      local s
+      every s := !contents do
+         if any(' \t', s) then return s[1] == "\t"
+   end
 
-      # Check if an error line has been set.
-      if \errorLineNumber then {
-         # Check if this string belong to the error line
-         if i = errorLineNumber then {
-            # Set error line color (red)
-            Fg(self.cbwin, "red")
+   #
+   # Replace lines i to j by the lines of list L, and select them if
+   # there was a selection; else the cursor goes to column c.
+   #
+   method replace_lines(i, j, L, c)
+      local s, had
+      had := has_region() | &null
+      s := ""
+      every s ||:= !L || "\n"
+      replace_range(i, 1, j, *contents[j] + 1, s[1:-1])
+      if \had then {
+         mark_y := i
+         mark_x := 1
+         if j < *contents then {
+            cursor_y := j + 1
+            cursor_x := 1
             }
          }
-
-      left_string_unicon (self.cbwin, xp, yp, detab(s), i)
-
-      if (v.index = \self.cursor_y) &
-         (v.first <= \self.cursor_x <= v.last) then {
-         if \self.has_focus then {
-            cw := Clone(self.cbwin,
-                        "bg="||uidlog.ui_Preferences.cursor_highlight_color,
-                        "fg="||uidlog.ui_Preferences.cursor_text_color)
-            off := TextWidthEx(self.cbwin, s, 1, si, self.tab_width)
-            EraseRectangle(cw, xp + off, yp - self.line_height / 2,
-                           CharWidth(self.cbwin, s[si]), self.line_height)
-
-            if s[si] ~== "\t" then
-               left_string(cw, xp + off, yp, s[si])
-
-            Uncouple(cw)
-            }
-         else {
-            cw := Clone(self.cbwin,
-                        "fg="||uidlog.ui_Preferences.cursor_highlight_color)
-            Rectangle(cw,
-                      xp + TextWidthEx(self.cbwin, s, 1, si, self.tab_width),
-                      1 + yp - self.line_height / 2,
-                      CharWidth(self.cbwin, s[si]),
-                      self.line_height)
-            Uncouple(cw)
-            }
+      else {
+         c <:= 1
+         cursor_x := *contents[cursor_y] + 1 > c | *contents[cursor_y] + 1
          }
+   end
 
-      if \self.mark_y then {
-         if (self.mark_y < v.index < self.cursor_y) |
-            (self.mark_y > v.index > self.cursor_y) then {
-            # Whole line selected
-            r := [v.first, v.last]
-            }
-         else if v.index = self.mark_y = self.cursor_y then {
-            # Part of line
-            if self.mark_x < self.cursor_x then {
-               r := range(v.first, v.last, self.mark_x, self.cursor_x)
-               }
-            else if self.mark_x > self.cursor_x then {
-               r := range(v.first, v.last, self.cursor_x + 1 , self.mark_x)
-               }
-            }
-         else if v.index = self.mark_y then {
-            if self.mark_y < self.cursor_y then {
-               r := range(v.first, v.last, self.mark_x, *self.contents[v.index] + 1)
-               }
-            else {
-               r := range(v.first, v.last, 1, self.mark_x)
-               }
-            }
-         else if v.index = self.cursor_y then {
-            if self.mark_y > self.cursor_y then {
-               r := range(v.first, v.last, self.cursor_x + 1, *self.contents[v.index] + 1)
-               }
-            else {
-               r := range(v.first, v.last, 1, self.cursor_x)
-               }
-            }
-         if \r then {
-            off1 := TextWidthEx(self.cbwin, s, 1, r[1] - v.first + 1, self.tab_width)
-            off2 := TextWidthEx(self.cbwin, s, 1, r[2] - v.first + 1, self.tab_width)
-            FillRectangle(rev, xp + off1, 1 + yp - self.line_height / 2,  off2 - off1, self.line_height)
-            }
+   #
+   # Tab indents the selected lines; with nothing selected, or part of
+   # one line, it goes to the next step of indentation.
+   #
+   method handle_tab(e)
+      local p, L, i, s, unit, sel
+      if &shift then return handle_untab(e)
+      start_handle(e)
+      unit := if uses_tabs() then "\t" else repl(" ", indent_width)
+      p := command_lines()
+      sel := selection() | &null
+      if \sel & sel[1] < sel[3] then {
+         L := []
+         every s := contents[p[1] to p[2]] do
+            put(L, if *s = 0 then s else unit || s)
+         replace_lines(p[1], p[2], L)
          }
+      else if unit == "\t" then insert_string("\t")
+      else {
+         i := (selection() | [0, cursor_x])[2] - 1
+         insert_string(repl(" ", indent_width - i % indent_width))
+         }
+      end_handle(e)
+   end
+
+   #
+   # Shift with Tab takes one step of indentation off the selected
+   # lines, or off the line of the cursor.
+   #
+   method handle_untab(e)
+      local p, L, s, n, c, some
+      start_handle(e)
+      p := command_lines()
+      L := []
+      c := cursor_x
+      every s := contents[p[1] to p[2]] do {
+         n := if s[1] == "\t" then 1
+              else (many(' ', s) | 1) - 1
+         n >:= indent_width
+         if n > 0 then some := 1
+         put(L, s[n + 1:0])
+         }
+      if \some then replace_lines(p[1], p[2], L, c - n)
+      end_handle(e)
+   end
+
+   #
+   # Make comments of the selected lines, or of the line of the
+   # cursor; if every one of them is a comment already, make them
+   # code again.  Lines without text are left as they are.
+   #
+   method toggle_comment(e)
+      local p, L, s, n, col, all, c
+      start_handle(e)
+      p := command_lines()
+      all := 1
+      every s := contents[p[1] to p[2]] do
+         if n := many(' \t', s) | 1 & n <= *s then {
+            /col := n
+            col >:= n
+            if s[n] ~== "#" then all := &null
+            }
+      if /col then {
+         end_handle(e)
+         return
+         }
+      L := []
+      c := cursor_x
+      every s := contents[p[1] to p[2]] do {
+         n := many(' \t', s) | 1
+         put(L, if n > *s then s
+                else if /all then s[1:col] || "# " || s[col:0]
+                else s[1:n] || (s[n + 1:0] ? (=" " | "", tab(0))))
+         }
+      n := *L[-1] - *contents[p[2]]
+      replace_lines(p[1], p[2], L, if c > col then c + n else c)
+      end_handle(e)
+   end
+
+   # HOME goes to the first character of the line that is not white
+   # space, and from there to the beginning of the line;
+   # ^HOME goes to beginning of file
+   method ide_key_home(e)
+      local n
+      if &control then return handle_key_home(e)
+      start_handle(e)
+      keyboard_mark()
+      n := many(' \t', contents[cursor_y]) | 1
+      cursor_x := if cursor_x = n then 1 else n
+      end_handle(e)
+   end
+
+   # END goes to end of line, ^END goes to end of file
+   method ide_key_end(e)
+      if &control then handle_key_end(e)
+      else handle_end_of_line(e)
+   end
+
+   #
+   # The place a word to the left of the cursor begins, or a word to
+   # the right ends: a list of line and column.
+   #
+   method word_left()
+      local s, c
+      static wordchars
+      initial wordchars := &letters ++ &digits ++ '_' ++ cset(&cset[129:0])
+      s := contents[cursor_y]
+      c := cursor_x
+      if c = 1 then {
+         if cursor_y = 1 then return [1, 1]
+         return [cursor_y - 1, *contents[cursor_y - 1] + 1]
+         }
+      while c > 1 & not any(wordchars, s, c - 1) do c -:= 1
+      while c > 1 & any(wordchars, s, c - 1) do c -:= 1
+      return [cursor_y, c]
+   end
+
+   method word_right()
+      local s, c
+      static wordchars
+      initial wordchars := &letters ++ &digits ++ '_' ++ cset(&cset[129:0])
+      s := contents[cursor_y]
+      c := cursor_x
+      if c > *s then {
+         if cursor_y = *contents then return [cursor_y, c]
+         return [cursor_y + 1, 1]
+         }
+      while c <= *s & not any(wordchars, s, c) do c +:= 1
+      while c <= *s & any(wordchars, s, c) do c +:= 1
+      return [cursor_y, c]
+   end
+
+   #
+   # With Control, the cursor goes by words.
+   #
+   method handle_key_left(e)
+      local p
+      if not &control then return self.EditableTextList.handle_key_left(e)
+      start_handle(e)
+      keyboard_mark()
+      p := word_left()
+      cursor_y := p[1]
+      cursor_x := p[2]
+      end_handle(e)
+   end
+
+   method handle_key_right(e)
+      local p
+      if not &control then return self.EditableTextList.handle_key_right(e)
+      start_handle(e)
+      keyboard_mark()
+      p := word_right()
+      cursor_y := p[1]
+      cursor_x := p[2]
+      end_handle(e)
+   end
+
+   #
+   # With Control, Backspace and Delete take a word.
+   #
+   method handle_delete_left(e)
+      local p
+      if has_region() | not (&control & e === "\b") then
+         return self.EditableTextList.handle_delete_left(e)
+      start_handle(e)
+      p := word_left()
+      replace_range(p[1], p[2], cursor_y, cursor_x)
+      end_handle(e)
+   end
+
+   method handle_delete_right(e)
+      local p
+      if has_region() | not (&control & e === "\d") then
+         return self.EditableTextList.handle_delete_right(e)
+      start_handle(e)
+      p := word_right()
+      replace_range(cursor_y, cursor_x, p[1], p[2])
+      end_handle(e)
+   end
+
+   #
+   # Undo and Redo may bring back the text that is in the file.
+   #
+   method handle_undo(e)
+      self.EditableTextList.handle_undo(e)
+      (\parent).check_clean()
+   end
+
+   method handle_redo(e)
+      self.EditableTextList.handle_redo(e)
+      (\parent).check_clean()
+   end
+
+   #
+   # A page up or down moves the cursor by as many lines as the view.
+   #
+   method handle_key_page_up(e)
+      page(-1, e)
+   end
+
+   method handle_key_page_down(e)
+      page(1, e)
+   end
+
+   # @p
+   method page(dir, e)
+      local n, y
+      n := get_max_lines() - 1
+      n <:= 1
+      start_handle(e)
+      keyboard_mark()
+      y := cursor_y + dir * n
+      y <:= 1
+      y >:= *contents
+      set_cursor_y(y)
+      (\vsb).set_value(vsb.get_value() + dir * n * line_height)
+      self.refresh()
+      end_handle(e)
+   end
+
+   method forward_char(e)
+      self.EditableTextList.handle_key_right(e)
+   end
+
+   method backward_char(e)
+      self.EditableTextList.handle_key_left(e)
+   end
+
+   #
+   # Commands of the Emacs keys
+   #
+   method save_buffer(e)
+      ide.on_save_btn(e)
+   end
+
+   method find_file(e)
+      ide.on_open_btn(e)
+   end
+
+   method handle_exit(e)
+      uidlog.menubar.on_exit(e)
    end
 
    method toggle_autoindent()
       if \autoindent then  autoindent:= &null
       else autoindent := 1
-   end
-
-   # Simulate a wheelbutton using middle mouse button events.
-   # Not a very good simulation! This code is subsumed by the
-   # new scrollup/scrolldown (-13, -14) events.
-   method simulate_wheelbutton()
-
-      if \self.has_focus then {
-         scroll_y := &y
-
-         # five for each press
-         handle_key_down()
-         handle_key_down()
-         handle_key_down()
-         handle_key_down()
-         handle_key_down()
-
-         while ::Event() === &mdrag do {
-            if &y > scroll_y then {
-               handle_key_down()
-               handle_key_down()
-               handle_key_down()
-               }
-
-            if &y < scroll_y  then {
-               handle_key_up()
-               handle_key_up()
-               handle_key_up()
-              }
-            self.constrain_line()
-            self.refresh(1)
-            }
-         }
    end
 
    method highlight_line(i)
@@ -584,277 +1553,87 @@ class BuffEditableTextList : EditableTextList(
       end_handle()
    end
 
-   # New left_string for the UniconTextList
-   method left_string_unicon(win, x, y, s, currentLine)
-      local i, token, last_s_Position, new_s_Position, off, remainder, prefs
-
-      prefs := uidlog.ui_Preferences
-      y +:= (WAttrib(win, "ascent") - WAttrib(win, "descent")) / 2
-      # Check if an error line has been set.
-      if \errorLineNumber then {
-         # Check if this string belong to the error line
-         if currentLine = errorLineNumber then {
-            # Set error line color (red)
-            Fg(win, prefs.error_text_color)
-            # Print the string
-            DrawString(win, x, y, s)
-            # Exit this method
-            return
-            }
-         }
-
-      # Reinitialize error counter in the yyerror function.  This is done in
-      # order to avoid the istop() function being called from within the
-      # yyerror() function when the merr error counter gets to 10.  This is
-      # only helpful within this syntax coloring procedure.
-      yyerror( "reinitialize merr errors" )
-
-      # Reinitialize lexical analyzer
-      yyin := s
-      yylex_reinit()
-
-      # Initialize string s position variables
-      off := 0
-      new_s_Position := last_s_Position := 1
-
-      if 1 # (\uidlog.ui_Preferences.syntax_check_box_state) # &
-#         (map(uidlog.FileTabSet.which_one.filename)[-4:0]==".icn")
-      then {
-         # Get string s tokens
-         while (token := yylex()) ~=== EOFX do {
-            # Set token color
-            Fg(win, case token of {
-               ABSTRACT | BREAK | BY | CASE | CREATE |
-               DEFAULT | DO | ELSE | EVERY | FAIL |
-               IF | INITIALLY | iconINITIAL |
-               INVOCABLE | NEXT | NOT | OF |
-               RECORD | REPEAT | RETURN | SUSPEND |
-               THEN | TO | UNTIL | WHILE          : prefs.syntax_text_color
-               GLOBAL | LINK | STATIC |
-               IMPORT | PACKAGE | LOCAL           : prefs.glob_text_color
-               PROCEDURE |CLASS | METHOD | END    : prefs.procedure_text_color
-               STRINGLIT | CSETLIT                : prefs.quote_text_color
-               default                            : prefs.default_text_color
-               })
-            # Get token end position in string s
-            new_s_Position := yytoken["column"] + *yytoken["s"] - 1
-            # Print the string
-            DrawString(win, x, y, s[ last_s_Position : (new_s_Position + 1)])
-            # Get the printed text of string s offset
-            off := TextWidth(win, s[ last_s_Position : (new_s_Position + 1)])
-
-            # Get the new last string s starting position
-            last_s_Position := new_s_Position + 1
-            # Add the offset to the x position
-            x +:= off
-            }
-
-         # Draw the rest of the string s that was not a token
-         Fg(win, prefs.comment_text_color)#Very Dark Green
-         }
-      else
-         Fg(win, prefs.default_text_color)
-
-      remainder := s[ last_s_Position : 0 ]
-      if *(trim(\remainder)) > 0 then
-         DrawString( win, x, y, s[ last_s_Position : 0 ] )
-      Fg(win, prefs.text_highlight_color)
-   end
-
-   method SetErrorLineNumber ( lineNumber )
-      if lineNumber > *contents then
-         errorLineNumber := *contents
-      else
-         errorLineNumber := lineNumber
-   end
-
-   method ReparseCode ()
-      local s, rv, x, errorObject, timeElapsed, lineNumberOffset
-
-      if doReparse === 1 then {
-         # Get time spent in reparsing the code
-         timeElapsed := &time
-         # Clear errors
-         SetErrorLineNumber ( 0 )
-
-         # Initialize preprocessor variables
-         uni_predefs := predefs()
-
-         # Get the line number offset and the code
-         x := 1
-         s := copy(GetCode()) | []
-
-         # Extract the line number offset
-         lineNumberOffset := pop(s)
-
-         # Call the preprocessor but instead of passing a file name,
-         # pass a list containing the code.
-         preproc_err_count := 0
-         yyin := ""
-         every yyin ||:= preprocessor(s, uni_predefs) do yyin ||:= "\n"
-         if preproc_err_count = 0 then {
-            # Reinitialize lexical analyzer
-            yylex_reinit()
-            # Initialize variables
-            /yydebug := 0
-            parsingErrors := []
-            # Reparse the code
-            rv := yyparse()
-            }
-         # Display errors
-         if errors + (\yynerrs|0) + preproc_err_count > 0 then {
-            every errorObject := !parsingErrors do {
-               # display the error
-               errorObject.lineNumber +:= lineNumberOffset
-               if errorObject.lineNumber <= *contents then {
-                  SetErrorLineNumber(errorObject.lineNumber)
-                  uidlog.MsgBox.set_contents([errorObject.lineNumber ||": " ||
-                                              errorObject.errorMessage])
-                  }
-               }
-            }
-         else uidlog.MsgBox.set_contents(["(no errors)"])
-         doReparse := 0
-         }
-   end
-
-   method GetCode()
-      local codeSubStringList, originalPositionY, currentPositionY, token,
-              startPositionY := 0, endPositionY := 0, endsneeded,
-              inClass := 0, inMethod := 0
-
-      # reset parser
-      reinitialize()
-
-      # Search up for the enclosing procedure or class (compilation unit).
-      originalPositionY := currentPositionY := cursor_y
-      # used to assign this here: endsneeded := 1
-      while currentPositionY > 0 do {
-         # Reinitialize lexical analyzer
-         yyin := contents[currentPositionY]
-         yylex_reinit()
-         # Get string s tokens
-         while (token := yylex()) ~=== EOFX do {
-            # Get tokens
-            case token of {
-               PROCEDURE : {
-                  startPositionY := currentPositionY
-                  break
-                  }
-               METHOD : {
-                  inMethod := 1
-                  startPositionY := currentPositionY
-                  break
-                  }
-               CLASS : {
-                  inClass := 1
-                  startPositionY := currentPositionY
-                  break
-                  }
-               default : break
-               }
-            }
-         if startPositionY ~= 0 then break
-         # go up
-         currentPositionY -:= 1
-         }
-      if startPositionY = 0 then startPositionY := 1
-      # Search down for the enclosing end
-      currentPositionY := cursor_y
-      while currentPositionY < *contents + 1 do {
-         # Reinitialize lexical analyzer
-         yyin := contents[ currentPositionY ]
-         yylex_reinit()
-         while countdoublequotes(yyin)%2=1 & yyin[-1]=="_" do {
-            currentPositionY +:= 1
-            if not (yyin ||:= contents[ currentPositionY ]) then {
-               break break
-               }
-            }
-         yylex_reinit()
-         # Get string s tokens
-         while ( token := yylex() ) ~=== EOFX do {
-            # Get tokens
-            case token of {
-               END: {
-                  endPositionY := currentPositionY
-                  break
-                  }
-               CLASS | PROCEDURE: {
-                  if currentPositionY ~= startPositionY then {
-                     endPositionY := currentPositionY-1
-                     break
-                     }
-                  }
-               default : break
-               }
-            }
-         if endPositionY ~= 0 then break
-         # go down
-         currentPositionY +:= 1
-         }
-      # Check if a valid enclosing end was found
-      if endPositionY = 0 then {
-         # Return all code
-         codeSubStringList := [ 0 ] ||| contents
-         return codeSubStringList
-         }
-      # Send only the enclosing sub string list
-      if startPositionY = 0 then startPositionY := 1
-
-      if inMethod = 1 then {
-         codeSubStringList := [ startPositionY, "class __Parse()" ] |||
-                                contents[ startPositionY : endPositionY+1 ]|||
-                              ["end"]
-         }
-      else if inClass = 1 then {
-         codeSubStringList := [ startPositionY ] |||
-                                contents[ startPositionY : endPositionY+1 ]|||
-                              ["end"]
-         }
-      else {
-         codeSubStringList := [ startPositionY ] |||
-                                contents[ startPositionY : endPositionY+1 ]
-         }
-      # check what we came up with to parse
-      # every write("\t", codeSubStringList[2 to *codeSubStringList])
-      return codeSubStringList
+   #
+   # The right button shows the menu of what can be done with the text.
+   #
+   method handle_right_click(e)
+      if view.in_region() then uidlog.EditMenu.popup()
    end
 
    initially
+      serial := 0
+      lit_n := 1
+      layers := table()
+      language := "unicon"
+      indent_width := integer(\ide_indent_width) | 3
       self$EditableTextList.initially()
+      undo_manager.set_limit(UNDO_LIMIT)
+      clear_draw_border()
       kmap := IDEKeybindings()
-      kmap.emacs_mode()
+      kmap.set_mode(ide_keys)
       highlightcolor := "65535,65535,32428"
-      autoindent := &null
+      autoindent := if ide_autoindent === "off" then &null else 1
       scroll_y := 1
-
-      known := known_funcs()
-#load the list of built-in functions into a table
-      known.load_BInames()
-      pm := PopupMenu()
-      pm_menu := Menu()
-      popup_item := TextMenuItem()
-      errorLineNumber := 0
-      doReparse := 1
-
-      # This variable comes from the unilex.icn file
-      errors := 0
 end
 
-# count # of doublequotes, supposedly accounting correctly for escaped quotes
-procedure countdoublequotes(s)
-local i := 0
-   s ? {
-      while tab(upto('"\\')) do {
-         if ="\"" then
-            i +:= 1
-         else {
-            move(1) # eat \\
-            if i % 2  = 1 then
-               move(1) # eat escaped things; should make smarter
+#
+# Many replacements in a text as one edit: L is a list as replace_ranges()
+# takes it.  The lines from the first of them to the last are replaced
+# together.
+#
+class LinesEdit : EditableTextListEdit(
+   first, last,      # the lines that are replaced
+   old,              # their text
+   new               # what takes its place
+   )
+
+   method redo_impl()
+      parent.put_lines(first, last, new)
+      place_cursor()
+   end
+
+   method undo_impl()
+      parent.put_lines(first, first + *new - 1, old)
+   end
+
+   #
+   # The cursor stays on its line, if there is one.
+   #
+   method place_cursor()
+      parent.clear_mark()
+      parent.cursor_y >:= *parent.contents
+      parent.cursor_x >:= *parent.contents[parent.cursor_y] + 1
+   end
+
+   initially(parent, L)
+      local s, r, l, c, lines
+      self.EditableTextListEdit.initially(parent)
+      lines := parent.contents
+      first := l := L[1][1]
+      last := L[-1][3]
+      old := lines[first:last + 1]
+      new := []
+      # s is the line that is being put together, up to column c of line l
+      s := ""
+      c := 1
+      every r := !L do {
+         while l < r[1] do {
+            put(new, s || lines[l][c:0])
+            s := ""
+            l +:= 1
+            c := 1
             }
+         s ||:= lines[l][c:r[2]]
+         (\r[5] | "") ? {
+            while s ||:= tab(find("\n")) do {
+               move(1)
+               put(new, s)
+               s := ""
+               }
+            s ||:= tab(0)
+            }
+         l := r[3]
+         c := r[4]
          }
-      }
-   return i
+      put(new, s || lines[l][c:0])
 end

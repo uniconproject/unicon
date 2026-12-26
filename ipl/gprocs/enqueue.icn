@@ -31,13 +31,14 @@
 #   as three consecutive entries on the list.  The first is the event code:
 #   a string for a keypress, or an integer for any other event.  The next
 #   two list entries are integers, interpreted as a packed structure:
-#	0000 0000 0000 0SMC  XXXX XXXX XXXX XXXX   (second entry)
+#	0000 0000 FFFF FSMC  XXXX XXXX XXXX XXXX   (second entry)
 #	0EEE MMMM MMMM MMMM  YYYY YYYY YYYY YYYY   (third entry)
 #
 #   The fields have these meanings:
 #	X...X	&x: 16-bit signed x-coordinate value
 #	Y...Y	&y: 16-bit signed y-coordinate value
 #	SMC	&shift, &meta, and &control (modifier keys)
+#	F...F	&finger: the finger of a pointer event; 0 for a mouse
 #	E...M	&interval, interpreted as  M * 16 ^ E
 #	0	currently unused; should be zero
 #

@@ -381,6 +381,64 @@ function{0,1} getenv(s)
 end
 
 
+"getsensor(s) - return the last values of sensor s of a phone or tablet, a list"
+" of reals: tilt, acceleration, rotation or battery. With no s, generate the"
+" names of the sensors that the device has."
+
+#if defined(Graphics) && defined(SDLGraphics)
+function{*} getsensor(s)
+#else                                   /* Graphics && SDLGraphics */
+function{0} getsensor(s)
+#endif                                  /* Graphics && SDLGraphics */
+
+   if is:null(s) then {
+      abstract {
+         return string
+         }
+      body {
+#if defined(Graphics) && defined(SDLGraphics)
+         C_integer i;
+         int there;
+         const char *name;
+
+         for (i = 0; (name = usdl_sensor_name(i, &there)) != NULL; i++)
+            if (there)
+               suspend C_string (char *)name;
+#endif                                  /* Graphics && SDLGraphics */
+         fail;
+         }
+      }
+   else {
+      if !cnv:C_string(s) then
+         runerr(103, s)
+      abstract {
+         return new list(real)
+         }
+      body {
+#if defined(Graphics) && defined(SDLGraphics)
+         tended struct b_list *lp;
+         tended struct descrip d, r;
+         double v[USDL_SENSORVALUES];
+         int i, n;
+
+         n = usdl_sensor(s, v);
+         if (n > 0) {
+            Protect(lp = alclist(0, MinListSlots), runerr(0));
+            d.dword = D_List;
+            BlkLoc(d) = (union block *)lp;
+            for (i = 0; i < n; i++) {
+               MakeRealAlc(v[i], &r);
+               c_put(&d, &r);
+               }
+            return d;
+            }
+#endif                                  /* Graphics && SDLGraphics */
+         fail;
+         }
+      }
+end
+
+
 /*
  * open_mode_letters_ok() - for sockets, SSH and crypto handles, check
  *  that every letter of the mode means something for that kind of file.

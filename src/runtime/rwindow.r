@@ -56,6 +56,7 @@ struct descrip amperPick = {D_Null};
 struct descrip lastEventWin = {D_Null};
 int lastEvFWidth = 0, lastEvLeading = 0, lastEvAscent = 0;
 uword xmod_control, xmod_shift, xmod_meta;
+word amperFinger;
 #endif                                  /* MultiProgram */
 
 
@@ -181,8 +182,20 @@ static int getevent(wbp w, dptr res, int t)
    IntVal(amperY) = IntVal(ydesc) & 0xFFFF;             /* &y */
    if (IntVal(amperY) >= 0x8000)
       IntVal(amperY) -= 0x10000;
-   IntVal(amperX) -= w->context->dx;
-   IntVal(amperY) -= w->context->dy;
+   /* a program that puts a negative position on the queue means a mouse */
+   amperFinger = (IntVal(xdesc) < 0) ? 0 :
+      (IntVal(xdesc) >> EQ_FINGER_SHIFT) & EQ_FINGER_MASK;
+   /*
+    * A finger is always inside its window; one released at (-1,-1) was
+    * taken away by the system, and is reported there whatever dx and dy are.
+    */
+   if (!(amperFinger && IntVal(amperX) == -1 && IntVal(amperY) == -1)) {
+      IntVal(amperX) -= w->context->dx;
+      IntVal(amperY) -= w->context->dy;
+      /* where dx and dy make that of a finger's place, it is a pixel off */
+      if (amperFinger && IntVal(amperX) == -1 && IntVal(amperY) == -1)
+         IntVal(amperX) = 0;
+      }
    MakeInt(1 + XTOCOL(w,IntVal(amperX)), &(amperCol));  /* &col */
    MakeInt(YTOROW(w,IntVal(amperY)) , &(amperRow));     /* &row */
 
@@ -611,6 +624,14 @@ void qevent( wsp ws,         /* canvas */
              uword t,        /* ms clock value */
              long f)         /* modifier key flags */
    {
+   qfinger(ws, e, x, y, t, f, 0);
+   }
+
+/*
+ * Enqueue a pointer event made by a finger; finger 0 is a mouse.
+ */
+void qfinger(wsp ws, dptr e, int x, int y, uword t, long f, int finger)
+   {
    struct descrip d[3];
    uword ivl, mod;
    int expo;
@@ -639,7 +660,8 @@ void qevent( wsp ws,         /* canvas */
 
    d[0] = *e;
    d[1].dword = d[2].dword = D_Integer;
-   IntVal(d[1]) = mod | (x & 0xFFFF);
+   IntVal(d[1]) = mod | (x & 0xFFFF) |
+      ((word)(finger & EQ_FINGER_MASK) << EQ_FINGER_SHIFT);
    IntVal(d[2]) = (ivl << 16) | (y & 0xFFFF);
    evq_put(ws, d, 3);
    }
@@ -4490,6 +4512,7 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             case A_Y:
             case A_DEPTH: case A_DISPLAYHEIGHT: case A_DISPLAYWIDTH:
             case A_FHEIGHT: case A_FWIDTH: case A_ASCENT: case A_DESCENT:
+            case A_DPI: case A_SAFEAREA:
             case -1:
                break;
             default:
@@ -4994,6 +5017,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_FWIDTH:
       case A_ASCENT:
       case A_DESCENT:
+      case A_DPI:
+      case A_SAFEAREA:
          ReturnErrNum(147, RunError);
       /*
        * invalid attribute
@@ -5195,6 +5220,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          MakeStr(abuf, strlen(abuf), answer);
          break;
          }
+#else                                   /* Graphics3D */
+      case A_DIM:
+         MakeInt(0, answer);            /* every window is a 2D one */
+         break;
 #endif                                  /* Graphics3D */
       case A_VISUAL:
          if (getvisual(w, abuf) == Failed) return Failed;
@@ -5240,6 +5269,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             *s++ = 'c';
          if (mask & WindowFocusMask)
             *s++ = 'f';
+         if (mask & TouchInputMask)
+            *s++ = 't';
          *s = 0;
          MakeStr(abuf, strlen(abuf), answer);
          break;
@@ -5340,6 +5371,18 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       case A_DISPLAYWIDTH:
          MakeInt(DISPLAYWIDTH(w), answer);
          break;
+      case A_DPI:
+         MakeInt(WINDOWDPI(w), answer);
+         break;
+      case A_SAFEAREA: {
+         int x = 0, y = 0, wd = ws->width, ht = ws->height;
+#ifdef SDLGraphics
+         sdl_safearea(w, &x, &y, &wd, &ht);
+#endif                                  /* SDLGraphics */
+         sprintf(abuf, "%dx%d+%d+%d", wd, ht, x, y);
+         MakeStr(abuf, strlen(abuf), answer);
+         break;
+         }
       case A_CURSOR:
          sprintf(abuf,"%s",(ISCURSORON(w)?"on":"off"));
          MakeStr(abuf, strlen(abuf), answer);
@@ -5850,6 +5893,7 @@ stringint attribs[] = {
    {"display",          A_DISPLAY},
    {"displayheight",    A_DISPLAYHEIGHT},
    {"displaywidth",     A_DISPLAYWIDTH},
+   {"dpi",              A_DPI},
    {"drawop",           A_DRAWOP},
    {"dx",               A_DX},
    {"dy",               A_DY},
@@ -5912,6 +5956,7 @@ stringint attribs[] = {
    {"rings",            A_RINGS},
    {"row",              A_ROW},
    {"rows",             A_ROWS},
+   {"safearea",         A_SAFEAREA},
    {"selection",        A_SELECTION},
    {"size",             A_SIZE},
    {"slices",           A_SLICES},

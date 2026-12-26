@@ -34,6 +34,7 @@
 #define K_FAIL        24
 #define K_FEATURES    25
 #define K_FILE        26
+#define K_FINGER      68
 #define K_HOST        27
 #define K_INPUT       28
 #define K_INTERVAL    29

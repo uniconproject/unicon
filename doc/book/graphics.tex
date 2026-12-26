@@ -176,6 +176,8 @@ position that was set.
     display & device / \texttt{"my.cs.esu.edu:0"} & (X11) device window resides on & RWO \\\hline
     depth & \# of bits & Display depth & R \\\hline
     displaywidth, displayheight & pixel & Display size & R \\\hline
+    dpi & integer & Pixels of the window per inch, a nominal value & R \\\hline
+    safearea & \texttt{"800x360+44+0"} & Part of the window clear of notches and system bars; all of it on a desktop & R \\\hline
     image & string & Initial window contents & WO \\\hline
   \end{xtabular}
 \end{center}
@@ -336,7 +338,9 @@ the first event). Keywords \texttt{\&control}, \texttt{\&shift}, and
 \texttt{\&meta} are set by \texttt{Event()} to return the null value
 if those modifier keys were pressed at the time of the event;
 otherwise they fail. For resize events, \texttt{\&interval} is set to
-zero and modifier keywords fail. Keywords associated with event
+zero and modifier keywords fail. The keyword \texttt{\&finger} is set to
+the number of the finger that made a pointer event on a touch screen,
+and to zero for a mouse and for every other event. Keywords associated with event
 processing on windows are summarized in Table 7-3:
 
 \begin{center}
@@ -363,6 +367,8 @@ Succeeds of Control key pressed\\\hline
 Succeeds if Shift key pressed\\\hline
 \texttt{\&meta} &
 Succeeds if Alt (meta) key pressed\\\hline
+\texttt{\&finger} &
+Finger of a touch event, from 1; 0 for a mouse\\\hline
 \end{xtabular}
 \end{center}
 
@@ -466,7 +472,7 @@ respectively. Resize events are produced when the window manager
 (usually at the behest of the user) resizes the window; no event is
 generated when an Unicon program resizes its window.
 
-\paragraph{Key Release, Mouse Motion, and Window Closure Events}
+\paragraph{Key Release, Mouse Motion, Window Closure, and Touch Events}
 The canvas attribute \texttt{inputmask} allows programs to request
 four kinds of additional input events on windows. These events pose
 enough performance or portability obstacles that they are not produced
@@ -495,6 +501,40 @@ events for the press of a character key, ahead of the character
 itself, and for the press and release of modifier keys such as Shift.
 A portable program should accept either form of release and ignore
 integer events it does not recognize.
+
+\index{touch screen}\index{finger}A \texttt{"t"} in the inputmask
+requests every finger on a touch screen. Each finger is then a pointer
+of its own that reports \texttt{\&lpress} when it goes down,
+\texttt{\&ldrag} when it moves and \texttt{\&lrelease} when it lifts,
+with \texttt{\&x}, \texttt{\&y} and \texttt{\&interval} as for a
+mouse. The keyword \texttt{\&finger} tells the fingers apart: a finger
+gets the lowest number from 1 that no other finger on the screen has,
+and keeps it until it lifts. A mouse is finger 0, so a program written
+for fingers also runs with a mouse. A window and its subwindows should
+all have the \texttt{"t"} or all lack it.
+
+\iconcode{
+WAttrib("inputmask=t")\\
+case Event() of \{\\
+ \ \ \&lpress {\textbar} \&ldrag: pos[\&finger] := [\&x, \&y]\\
+ \ \ \&lrelease: delete(pos, \&finger)\\
+ \ \ \}
+}
+
+\noindent
+The system can take a touch away from a program, for example when a
+notification is pulled down, when the window loses the input focus or
+when the application leaves the foreground. Such a finger is released
+like any other, so that none is left down, and its \texttt{\&lrelease}
+has \texttt{\&x} and \texttt{\&y} of $-1$, a place no finger can be:
+a program that takes a short touch for a tap can tell that this one was
+not. A finger that rests without moving produces no events.
+
+Without a \texttt{"t"} a window sees a touch screen as a mouse: the
+first finger is the left mouse button and the other fingers are
+ignored. Fingers are reported by SDL graphics. X11 and MS Windows
+native graphics accept the \texttt{"t"} and report it in the
+attribute's value, and a touch screen there remains a mouse.
 
 \paragraph{Event Queue Manipulation}
 The event queue is an Unicon list that stores events until the program

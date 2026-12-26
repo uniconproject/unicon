@@ -1,0 +1,589 @@
+#
+# gametouch.icn - the Touch class of the package game: a stick and
+# buttons that hold keys, with the mouse and with fingers whose events
+# are put on the window's queue.
+#
+import game
+
+global w, keys, touch, stick, fire, rocket, brake
+
+# round, and never -0
+procedure n(x)
+   return integer(x + (if x < 0 then -0.5 else 0.5))
+end
+
+# an event of finger f at (x, y), ms milliseconds after the one before
+procedure ev(code, f, x, y, ms)
+   local e
+   /ms := 10
+   put(Pending(w), code, ior(iand(x, 16rFFFF), ishift(f, 19)),
+       ior(iand(y, 16rFFFF), ishift(ms, 16)))
+   e := Event(w)
+   keys.event(e)
+   touch.event(e)
+end
+
+procedure down(f, x, y, ms)
+   ev(&lpress, f, x, y, ms)
+end
+
+procedure drag(f, x, y, ms)
+   ev(&ldrag, f, x, y, ms)
+end
+
+procedure up(f, x, y, ms)
+   ev(&lrelease, f, x, y, ms)
+end
+
+# the end of a frame
+procedure frame(dt)
+   touch.frame(\dt | 0.02)
+   keys.clear_pressed()
+end
+
+# which of the keys are down, and which were pressed in this frame
+procedure state(label)
+   local k
+   writes(label, ": down")
+   every k := "f" | "d" | "b" | "up" do
+      if keys.down(k) then writes(" ", k)
+   writes("; pressed")
+   every k := "f" | "d" | "b" | "up" do
+      if keys.pressed(k) then writes(" ", k)
+   write()
+end
+
+# the color of the outline that crosses the row y at about x
+procedure outline(x, y)
+   local c
+   x := n(x)
+   y := n(y)
+   every c := Pixel(w, x - 1, y, 3, 1) do
+      if c ~== "0,0,0" then return c
+   return "none"
+end
+
+procedure place(label, c)
+   write(label, ": ", n(c.x), ",", n(c.y), " radius ", n(c.r))
+end
+
+procedure layout()
+   place("stick", stick)
+   place("fire", fire)
+   place("rocket", rocket)
+   place("brake", brake)
+   write("stick area: ", n(stick.x1), ",", n(stick.y1), " to ",
+         n(stick.x2), ",", n(stick.y2))
+end
+
+procedure stickstate(label)
+   write(label, ": ", if stick.active() then "active" else "idle",
+         ", angle ", n(stick.angle()) | "none", ", push ",
+         n(100 * stick.push()), "%, centre ", n(stick.cx), ",",
+         n(stick.cy), ", knob ", n(stick.kx), ",", n(stick.ky),
+         if stick.shown() then ", shown" else "")
+end
+
+class Loop : GameLoop(log)
+   method update(dt)
+      put(log, "update" || (if keys.down("f") then " f" else "") ||
+          (if keys.pressed("d") then " d" else ""))
+   end
+initially(win)
+   self.GameLoop.initially(win)
+   log := []
+end
+
+procedure main()
+   local loop, t, c
+
+   w := open("gametouch", "g", "canvas=hidden", "size=800,400", "bg=black") |
+      stop("can't open a window: ", &errortext)
+   keys := Keys()
+   touch := Touch(w, keys)
+   write("inputmask ", image(WAttrib(w, "inputmask")))
+   stick := touch.stick("left", 22, 9)
+   stick.key("up")
+   fire := touch.button("f", 15)
+   rocket := touch.button("d", 11, "tap")
+   brake := touch.button("b", 9)
+   fire.place(22, 20)
+   rocket.place_at(fire, 21, 180)
+   brake.place_at(fire, 15, -45)
+   touch.slide(fire, rocket)
+
+   write("a mm is ", if abs(touch.mm(25.4) - WAttrib(w, "dpi")) < 0.01 then
+         "as the window has it" else touch.mm(1))
+   touch.density(6.3)
+   write("at density 6.3:")
+   layout()
+   touch.density()
+   write("and again without: ",
+         if abs(touch.mm(25.4) - WAttrib(w, "dpi")) < 0.01 then
+         "as the window has it" else touch.mm(1))
+   touch.density(5)
+   write("at density 5:")
+   layout()
+   touch.mirror(1)
+   write("mirrored:")
+   layout()
+   touch.mirror()
+   touch.scale(1.2)
+   write("scale 1.2:")
+   layout()
+   touch.scale(0.5)
+   write("scale 0.5:")
+   layout()
+   touch.scale(1.0)
+   write("safe area: ", touch.safe()[1], " ", touch.safe()[2], " ",
+         touch.safe()[3], " ", touch.safe()[4])
+
+   write("--- the mouse")
+   down(0, 690, 300)
+   state("mouse on fire")
+   write("fire ", if fire.held() then "held" else "not held",
+         if fire.arrived() then ", arrived" else "")
+   frame()
+   state("next frame")
+   write("fire ", if fire.held() then "held" else "not held",
+         if fire.arrived() then ", arrived" else "")
+   drag(0, 600, 300)
+   state("slid onto rocket")
+   frame()
+   state("next frame")
+   drag(0, 690, 300)
+   drag(0, 600, 300)
+   state("back and onto rocket again")
+   frame()
+   up(0, 600, 300)
+   state("mouse up on rocket")
+   frame()
+   down(0, 585, 300)
+   state("mouse down on rocket")
+   frame()
+   state("resting on rocket")
+   drag(0, 690, 300)
+   state("slid from rocket onto fire")
+   up(0, 690, 300)
+   frame()
+   # 1.5 mm of padding around a button
+   down(0, 690 + 44, 300)
+   state("just inside fire's touch area")
+   up(0, 690 + 44, 300)
+   frame()
+   down(0, 690 + 46, 300)
+   state("just outside it")
+   up(0, 690 + 46, 300)
+   frame()
+
+   write("--- the stick")
+   stickstate("at rest")
+   down(0, 200, 250)
+   stickstate("down")
+   drag(0, 205, 250)
+   stickstate("5 pixels right, in the dead zone")
+   drag(0, 200, 230)
+   stickstate("20 pixels up")
+   state("keys")
+   drag(0, 200, 215)
+   stickstate("35 pixels up, past far")
+   state("keys")
+   drag(0, 300, 250)
+   stickstate("100 pixels right drags the ring along")
+   drag(0, 300, 290)
+   stickstate("then down")
+   up(0, 300, 290)
+   stickstate("up")
+   state("keys")
+   frame(0.3)
+   stickstate("0.3 s later")
+   frame(0.2)
+   stickstate("0.5 s later")
+   down(0, 500, 250)
+   stickstate("down outside its area")
+   up(0, 500, 250)
+   frame()
+
+   write("--- taps and swipes")
+   down(0, 400, 100)
+   up(0, 402, 101, 150)
+   write("tap: ", (t := touch.tap(), t[1] || "," || t[2]) | "none")
+   frame()
+   write("next frame: ", (t := touch.tap(), t[1] || "," || t[2]) | "none")
+   down(0, 400, 100)
+   up(0, 400, 100, 400)
+   write("after 400 ms: ", (t := touch.tap(), "tap") | "none")
+   frame()
+   down(0, 400, 100)
+   drag(0, 420, 100)
+   up(0, 420, 100, 50)
+   write("moved 4 mm: ", (touch.tap(), "tap") | (touch.swipe(), "swipe") |
+         "none")
+   frame()
+   down(0, 400, 100)
+   drag(0, 450, 100, 100)
+   up(0, 500, 80, 100)
+   write("swipe: ", (t := touch.swipe(), n(t[1]) || "," || n(t[2]) ||
+         " mm") | "none")
+   write("and no tap: ", (touch.tap(), "tap") | "none")
+   frame()
+   down(0, 400, 100)
+   up(0, 500, 100, 600)
+   write("a slow one: ", (touch.swipe(), "swipe") | "none")
+   frame()
+   down(0, 690, 300)
+   up(0, 690, 300)
+   write("on a button: ", (touch.tap(), "tap") | "none")
+   frame()
+
+   write("--- fingers")
+   down(1, 200, 250)
+   down(2, 690, 300)
+   drag(1, 200, 200)
+   stickstate("finger 1 on the stick")
+   state("finger 2 on fire")
+   down(3, 100, 300)
+   stickstate("finger 3 in the stick's area")
+   drag(3, 100, 350)
+   stickstate("finger 3 moves")
+   up(3, 100, 350, 500)
+   down(3, 585, 300)
+   state("finger 3 on rocket")
+   frame()
+   state("next frame")
+   up(3, 585, 300)
+   drag(2, 600, 300)
+   state("finger 2 slides onto rocket")
+   frame()
+   drag(2, 690, 300)
+   state("and back")
+   down(4, 690, 310)
+   up(2, 690, 300)
+   state("finger 4 on fire too, finger 2 up")
+   up(4, 690, 310)
+   state("finger 4 up")
+   up(1, 200, 200)
+   state("finger 1 up")
+   frame(1)
+   c := 0
+   every c +:= (down(1 to 5, 400, 100), 1)
+   down(6, 690, 300)
+   state("six fingers, the sixth on fire")
+   write("fingers down: ", *touch.fingers_down)
+   every up(1 to 6, 400, 100, 500)
+   frame()
+
+   write("--- a pinch")
+   down(1, 400, 100)
+   write("one finger: ", touch.pinch() | "none")
+   down(2, 500, 100)
+   write("two: ", touch.pinch() | "none")
+   drag(2, 600, 100)
+   write("twice as far apart: ", touch.pinch() | "none")
+   drag(1, 550, 100)
+   write("half as far: ", touch.pinch() | "none")
+   down(3, 700, 50)
+   write("a third finger: ", touch.pinch() | "none")
+   up(1, 550, 100, 600)
+   write("one lifted: ", touch.pinch() | "none")
+   up(2, 600, 100, 600)
+   up(3, 700, 50, 600)
+   frame()
+
+   write("--- key and button")
+   ev("f", 0, 0, 0)
+   state("key f down")
+   frame()
+   down(1, 690, 300)
+   state("and finger on fire")
+   ev(-ord("f") - 128, 0, 0, 0)
+   state("key f up")
+   up(1, 690, 300)
+   state("finger up")
+   frame()
+   down(1, 690, 300)
+   ev("f", 0, 0, 0)
+   up(1, 690, 300)
+   state("finger up, key f still down")
+   ev(-ord("f") - 128, 0, 0, 0)
+   state("key f up")
+   frame()
+
+   write("--- a button that is not enabled")
+   rocket.enable()
+   down(1, 585, 300)
+   state("finger on rocket")
+   frame()
+   up(1, 585, 300)
+   rocket.enable(1)
+   down(1, 690, 300)
+   fire.enable()
+   state("fire switched off under a finger")
+   up(1, 690, 300)
+   fire.enable(1)
+   frame()
+
+   # a button that is on has the touch, though one that is off is nearer
+   rocket.place_at(fire, 4, 180)
+   rocket.enable()
+   down(1, rocket.x, rocket.y)
+   state("finger where rocket is off and fire is on")
+   up(1, rocket.x, rocket.y)
+   rocket.enable(1)
+   rocket.place_at(fire, 21, 180)
+   touch.slide(fire, brake)
+   rocket.enable()
+   down(1, 690, 300)
+   drag(1, 585, 300)
+   state("slid onto rocket, which is off")
+   write("on no control: ", *touch.free)
+   up(1, 585, 300)
+   rocket.enable(1)
+   frame()
+
+   write("--- touches taken away")
+   down(1, 200, 250)
+   drag(1, 200, 200)
+   down(2, 690, 300)
+   down(3, 400, 100)
+   state("three fingers")
+   up(3, -1, -1, 50)
+   state("finger 3 taken away")
+   stickstate("the stick")
+   write("interrupted: ", (touch.interrupted(), "yes") | "no", ", again: ",
+         (touch.interrupted(), "yes") | "no", ", tap: ",
+         (touch.tap(), "yes") | "no", ", fingers down: ", *touch.fingers_down)
+   drag(2, 600, 300)
+   up(1, -1, -1)
+   up(2, -1, -1)
+   state("their own releases")
+   write("interrupted: ", (touch.interrupted(), "yes") | "no")
+   frame(1)
+
+   write("--- release_all")
+   down(1, 690, 300)
+   down(2, 200, 250)
+   touch.release_all()
+   state("released")
+   drag(2, 200, 150)
+   stickstate("the finger moves on")
+   up(1, 690, 300)
+   up(2, 200, 150)
+   write("interrupted: ", (touch.interrupted(), "yes") | "no")
+   frame(1)
+
+   write("--- a resize")
+   WAttrib(w, "size=600,300")
+   ev(&resize, 0, 600, 300)
+   layout()
+   WAttrib(w, "size=800,400")
+   ev(&resize, 0, 800, 400)
+
+   write("--- a resize that no event tells of")
+   WAttrib(w, "size=600,300")
+   frame()
+   place("fire", fire)
+   WAttrib(w, "size=800,400")
+   frame()
+   place("fire", fire)
+
+   write("--- drawing")
+   Fg(w, "red")
+   EraseArea(w)
+   touch.draw()
+   write("fire idle: ", outline(fire.x + fire.r, fire.y))
+   write("inside it: ", outline(fire.x, fire.y))
+   write("stick's ring at rest: ", outline(stick.x + stick.r, stick.y))
+   down(1, 690, 300)
+   down(2, 200, 250)
+   drag(2, 200, 210)
+   EraseArea(w)
+   touch.draw()
+   write("fire touched: ", outline(fire.x + fire.r, fire.y))
+   write("the ring where the finger is: ",
+         outline(stick.cx + stick.r, stick.cy))
+   write("the knob, pushed far: ",
+         outline(stick.kx + stick.kr, stick.ky))
+   write("the resting place: ", outline(stick.x + stick.r, stick.y))
+   write("fg and linewidth as before: ", Fg(w), " ", WAttrib(w, "linewidth"))
+   touch.release_all()
+
+   write("--- in a game loop")
+   loop := Loop(w)
+   loop.touch := Touch(w, loop.keys)
+   fire := loop.touch.button("f", 15)
+   rocket := loop.touch.button("d", 11, "tap")
+   loop.touch.density(5)
+   fire.place(22, 20)
+   rocket.place_at(fire, 21, 180)
+   put(Pending(w), &lpress, ior(690, ishift(1, 19)), 300)
+   put(Pending(w), &lpress, ior(585, ishift(2, 19)), 300)
+   loop.frame()
+   loop.frame()
+   put(Pending(w), &ldrag, ior(585, ishift(2, 19)), 250)
+   loop.frame()
+   write("fingers on buttons are no mouse: ", loop.mousex, ",", loop.mousey)
+   loop.paused := 1
+   loop.frame()
+   write("paused, fire ", if fire.held() then "held" else "let go")
+   put(Pending(w), &lpress, ior(690, ishift(3, 19)), 300)
+   loop.frame()
+   write("pressed in the pause, fire ",
+         if fire.held() then "held" else "not held")
+   loop.paused := &null
+   loop.frame()
+   every write(!loop.log)
+   controls()
+   dragging()
+   close(w)
+   overlay()
+end
+
+# what a GameLoop takes for the mouse
+class Dragged : GameLoop()
+   method drag(dx, dy, e)
+      writes("  ", dx, ",", dy)
+   end
+initially(win)
+   self.GameLoop.initially(win)
+end
+
+procedure dragging()
+   local d, l
+   write("--- dragging")
+   d := Dragged(w)
+   put(Pending(w), &lpress, 100, 100, &ldrag, 110, 105)
+   writes("the mouse:")
+   d.frame()
+   put(Pending(w), &lrelease, 110, 105)
+   d.frame()
+   write()
+   # one finger on the stick, then one and another one on the scene
+   d.touch := Touch(w, d.keys)
+   d.touch.stick("left", 22, 9)
+   d.touch.density(5)
+   every l := ![[&lpress, 1, 100, 300], [&ldrag, 1, 150, 300],
+                [&lpress, 2, 500, 100], [&ldrag, 2, 503, 100],
+                [&lpress, 3, 600, 100], [&ldrag, 3, 650, 100],
+                [&ldrag, 2, 503, 104], [&lrelease, 2, 503, 104],
+                [&ldrag, 3, 660, 100], [&ldrag, 3, 661, 102],
+                [&ldrag, 1, 160, 300], [&lrelease, 3, 661, 102],
+                [&lrelease, 1, 160, 300]] do
+      put(Pending(w), l[1], ior(l[3], ishift(l[2], 19)), l[4])
+   writes("fingers:")
+   d.frame()
+   write()
+end
+
+# buttons around each other, a mouse beside the window, and a button that is
+# not enabled for a moment
+procedure controls()
+   local t, a, b
+   write("--- controls")
+   keys := Keys()
+   touch := t := Touch(w, keys)
+   t.density(5)
+   a := t.button("a", 10)
+   b := t.button("b", 10)
+   b.place(20, 20)
+   a.place_at(b, 20, 180)
+   write("left of it: ", a.x - b.x)
+   t.mirror(1)
+   write("mirrored: ", a.x - b.x)
+   t.mirror()
+   down(1, b.x, b.y)
+   down(0, 200, 20)
+   up(0, -1, -1)
+   write("a mouse at -1,-1: b ", if keys.down("b") then "held" else "let go",
+         if t.interrupted() then ", interrupted" else "")
+   up(1, b.x, b.y)
+   down(1, b.x, b.y)
+   b.enable()
+   b.enable(1)
+   down(2, b.x, b.y)
+   up(1, b.x, b.y)
+   write("a second finger after enable(): b ",
+         if keys.down("b") then "held" else "let go")
+   up(2, b.x, b.y)
+   write("and lifted: b ", if keys.down("b") then "held" else "let go")
+end
+
+# in the overlay of a 3D window the outlines are made once and moved
+procedure overlay()
+   local h, t, b, c, d, idle, color
+   w := open("gametouch 3D", "gl", "size=400,300", "bg=black") |
+      stop("can't open a 3D window: ", &errortext)
+   h := Clone(w, "overlay=on", "linewidth=3")
+   Fg(h, "red")
+   color := WAttrib(h, "fg")
+   keys := Keys()
+   touch := t := Touch(w, keys)
+   t.density(5)
+   b := t.button("f", 15)
+   t.draw(h)                    # nothing yet: it has no place
+   b.place(20, 20)
+   t.draw(h)
+   Refresh(w)
+   c := *WindowContents(w)
+   write("--- in an overlay")
+   write("its color ", if WAttrib(h, "fg") == color then "as it was"
+         else "changed", ", linewidth ", WAttrib(h, "linewidth"))
+   idle := bright(300 + 38, 200)
+   write("idle: ", if idle > 0 then "there" else "not there")
+   down(1, 300, 200)
+   t.draw(h)
+   Refresh(w)
+   write("touched: ", if bright(300 + 38, 200) > 2 * idle then "brighter"
+         else "not brighter")
+   up(1, 300, 200)
+   b.place(40, 20)
+   t.draw(h)
+   Refresh(w)
+   write("moved away: ", if bright(300 + 38, 200) = 0 then "gone" else "there",
+         ", now at 200,200: ", if bright(200 + 38, 200) > 0 then "there" else "not")
+   write("more is drawn in the window: ",
+         if *WindowContents(w) = c then "no" else "yes")
+   # in the window itself, which has its overlay off, in either dim
+   every WAttrib(w, "dim=" || (d := 3 | 2)) do {
+      t := Touch(w, keys)
+      t.density(5)
+      b := t.button("f", 15)
+      b.place(20, if d = 3 then 60 else 20)
+      t.draw()
+      c := *WindowContents(w)
+      t.draw()
+      Refresh(w)
+      write("drawn in the window with dim=", d, ": ",
+            if bright(300 + 38, b.y) > 0 then "there" else "not there",
+            ", overlay ", WAttrib(w, "overlay"), ", more is drawn: ",
+            if *WindowContents(w) = c then "no" else "yes")
+      }
+   # a scene that starts anew has none of what was drawn before
+   EraseArea(w)
+   t.draw()
+   Refresh(w)
+   write("after EraseArea(): ",
+         if bright(300 + 38, b.y) > 0 then "there" else "not there")
+   # and another window has its own
+   h := w
+   w := open("gametouch 3D 2", "gl", "size=400,300", "bg=black")
+   t.draw(w)
+   Refresh(w)
+   write("in a second window: ",
+         if bright(300 + 38, b.y) > 0 then "there" else "not there")
+   c := *WindowContents(h) + *WindowContents(w)
+   every t.draw(h | w)
+   write("more is drawn in the two: ",
+         if *WindowContents(h) + *WindowContents(w) = c then "no" else "yes")
+   close(h)
+   close(w)
+end
+
+# the brightest red there is in the row y at about x
+procedure bright(x, y)
+   local c, m
+   m := 0
+   every c := Pixel(w, x - 2, y, 5, 1) do
+      m <:= integer(c ? tab(find(",")))
+   return m
+end

@@ -1,0 +1,58 @@
+#
+# &finger and the letter t of inputmask.  A pointer event's finger is in
+# bits 19 to 23 of the second queue entry; events without one, and events
+# queued by Enqueue(), have finger 0.
+#
+link enqueue
+
+procedure show(label, w)
+   local e
+   e := Event(w, 200) | return write(label, ": none")
+   write(label, ": ", image(e), " at ", &x, ",", &y, " finger ", &finger,
+         if &shift then " shift" else "")
+end
+
+procedure main()
+   local w, s
+
+   w := open("touchq", "g", "canvas=hidden", "size=100,100") |
+      stop("can't open a window: ", &errortext)
+   write("finger at the start: ", &finger)
+
+   every s := "" | "t" | "mt" | "tkcm" | "c" do {
+      WAttrib(w, "inputmask=" || s)
+      write("inputmask=", s, " reads ", image(WAttrib(w, "inputmask")))
+      }
+   WAttrib(w, "inputmask=t")
+
+   put(Pending(w), &lpress, ior(10, ishift(1, 19)), 20)
+   show("finger 1 down", w)
+   put(Pending(w), &lpress, ior(60, ishift(2, 19) + ishift(1, 18)), 70)
+   show("finger 2 down, shift", w)
+   put(Pending(w), &ldrag, ior(11, ishift(1, 19)), 21)
+   show("finger 1 moves", w)
+   put(Pending(w), &lrelease, ior(16rFFFF, ishift(2, 19)), 16rFFFF)
+   show("finger 2 taken away", w)
+   put(Pending(w), &lrelease, ior(11, ishift(31, 19)), 21)
+   show("finger 31 up", w)
+   put(Pending(w), &lrelease, 16rFFFF, 16rFFFF)
+   show("mouse released outside", w)
+   put(Pending(w), "a", 5, 6)
+   show("a key", w)
+   Enqueue(w, &lpress, 30, 40, "s", 10)
+   show("Enqueue", w)
+
+   # the place of a touch that was taken away does not move with dx, dy
+   WAttrib(w, "dx=10", "dy=20")
+   put(Pending(w), &lpress, ior(50, ishift(3, 19)), 50)
+   show("finger 3 down with dx, dy", w)
+   put(Pending(w), &lrelease, ior(16rFFFF, ishift(3, 19)), 16rFFFF)
+   show("finger 3 taken away with dx, dy", w)
+   put(Pending(w), &lrelease, ior(9, ishift(3, 19)), 19)
+   show("finger 3 up where dx, dy make it -1,-1", w)
+   put(Pending(w), &lrelease, 16rFFFF, 16rFFFF)
+   show("mouse released outside with dx, dy", w)
+   put(Pending(w), &lrelease, -1, -1)
+   show("the same with negative numbers", w)
+   close(w)
+end

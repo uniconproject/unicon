@@ -33,6 +33,7 @@
 #define LINEWIDTH(w) ((w)->context->pen.lopnWidth.x)
 #define DISPLAYHEIGHT(w) devicecaps(w, VERTRES)
 #define DISPLAYWIDTH(w) devicecaps(w, HORZRES)
+#define WINDOWDPI(w) devicecaps(w, LOGPIXELSX)
 #define wflush(w) /* noop */
 #define SysColor unsigned long
 #define RED(x) GetRValue(x)

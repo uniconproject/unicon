@@ -282,6 +282,57 @@ int sdl_displaysize(int which)
 }
 
 /*
+ * The window w is on: that of the outermost parent of a subwindow, and
+ * NULL while it is hidden.
+ */
+static struct usdlwin *sdl_topwin(wsp ws)
+{
+   while (ws->parent)
+      ws = ws->parent->window;
+   return ws->win;
+}
+
+int sdl_dpi(wbp w)
+{
+   return usdl_dpi(sdl_topwin(w->window));
+}
+
+/*
+ * The part of w that is clear of notches and of the system's controls.
+ * The arguments come in as the whole window; a subwindow has the part of
+ * that which is inside its parents.
+ */
+void sdl_safearea(wbp w, int *x, int *y, int *wd, int *ht)
+{
+   wsp ws = w->window, p;
+   int left = 0, top = 0, right = *wd, bottom = *ht;
+   int l, t, r, b, dx = 0, dy = 0;      /* dx, dy: where w is in ws */
+
+   while (ws->parent) {
+      dx += (ws->posx == -(MaxInt) ? 0 : ws->posx) + ws->border;
+      dy += (ws->posy == -(MaxInt) ? 0 : ws->posy) + ws->border;
+      p = ws->parent->window;
+      left = Max(left, -dx);
+      top = Max(top, -dy);
+      right = Min(right, (int)p->width - dx);
+      bottom = Min(bottom, (int)p->height - dy);
+      ws = p;
+      }
+   if (usdl_safe_area(ws->win, &l, &t, &r, &b)) {
+      left = Max(left, l - dx);
+      top = Max(top, t - dy);
+      right = Min(right, r - dx);
+      bottom = Min(bottom, b - dy);
+      }
+   if (left >= right || top >= bottom)
+      left = top = right = bottom = 0;
+   *x = left;
+   *y = top;
+   *wd = right - left;
+   *ht = bottom - top;
+}
+
+/*
  * Subwindows have no window of their own: they are drawn over their
  * parent's canvas, later ones on top, when the top-level window is shown.
  */
@@ -557,6 +608,74 @@ static wsp subwin_at(wsp ws, int *x, int *y)
    return ws;
 }
 
+/*
+ * A finger belongs to the subwindow that it went down in until it lifts,
+ * wherever it goes: fingerwin[n] is the window of finger n and what is
+ * taken from a position in the top-level window for one in it.  Guarded by
+ * usdl_lock().
+ */
+static struct {
+   wsp ws;
+   int dx, dy;
+   } fingerwin[USDL_FINGERS + 1];
+
+/*
+ * With t in a window's input mask every finger is a left button, told
+ * apart by &finger.  Without it the first finger is SDL's mouse.  Which of
+ * the two a touch is, is settled when it goes down, so that a press has its
+ * release even if the mask changes meanwhile.
+ *
+ * The window in top-level window ws that finger event ev is for, with the
+ * position made relative to it; NULL if the finger is none for that window
+ * or the window was closed under it.
+ */
+static wsp finger_window(wsp ws, struct usdl_event *ev)
+{
+   int n = ev->finger, x = ev->x, y = ev->y;
+   wsp fw = fingerwin[n].ws, p;
+
+   if (ev->type == USDL_EV_FDOWN) {
+      fw = subwin_at(ws, &ev->x, &ev->y);
+      if (!(fw->inputmask & TouchInputMask))
+         fw = NULL;
+      fingerwin[n].ws = fw;
+      fingerwin[n].dx = x - ev->x;
+      fingerwin[n].dy = y - ev->y;
+      return fw;
+      }
+   if (ev->type == USDL_EV_FUP)
+      fingerwin[n].ws = NULL;
+   for (p = wstates; p != NULL && p != fw; p = p->next)
+      ;
+   while (p != NULL && p != ws)         /* closed, or another's by now? */
+      p = ISSUBWIN(p) ? p->parent->window : NULL;
+   if (p == NULL || p == fw)            /* fw is ws itself, or gone */
+      return p;
+   x -= fingerwin[n].dx;
+   y -= fingerwin[n].dy;
+   ev->x = x < 0 ? 0 : (x >= (int)fw->width ? (int)fw->width - 1 : x);
+   ev->y = y < 0 ? 0 : (y >= (int)fw->height ? (int)fw->height - 1 : y);
+   return fw;
+}
+
+/*
+ * Is ev, which SDL's mouse made of a touch, an event for window ws?  Not if
+ * the touch arrives as a finger.  Guarded by usdl_lock().
+ */
+static int touch_is_mouse(wsp ws, struct usdl_event *ev)
+{
+   static int pressed;                  /* the press was one for a window */
+   int r = pressed;
+
+   if (ev->type == USDL_EV_BDOWN)
+      r = pressed = !(ws->inputmask & TouchInputMask);
+   else if (ev->type == USDL_EV_BUP)
+      pressed = 0;
+   else if (!ev->buttons)
+      r = !(ws->inputmask & TouchInputMask);
+   return r;
+}
+
 /* the subwindows of ws must be drawn again */
 static void subwin_changed(wsp ws)
 {
@@ -746,6 +865,30 @@ static long modflags(int mods)
 }
 
 /*
+ * Put event d of a button or a finger on the queue of ws.  With press, one
+ * went down: a 3D window that uses selection renders its scene in selection
+ * mode for &pick before Event() can take the event.
+ */
+static void pointer_event(struct usdl_event *ev, wsp ws, wbp wb, dptr d,
+                          int press)
+   {
+#if defined(Graphics3D) && HAVE_LIBGL
+   int pick = (press && wb->context->is_3D && wb->window->app_use_selection3D);
+
+   if (pick)
+      evq_picking(ws, 1);
+#endif                                  /* Graphics3D && HAVE_LIBGL */
+   qfinger(ws, d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods),
+           ev->finger);
+#if defined(Graphics3D) && HAVE_LIBGL
+   if (pick) {
+      redraw3D(wb);
+      evq_picking(ws, 0);
+      }
+#endif                                  /* Graphics3D && HAVE_LIBGL */
+   }
+
+/*
  * Deliver an event to window ws; wb is one of its bindings.
  */
 static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
@@ -775,6 +918,20 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
       break;
 
+   case USDL_EV_FDOWN:
+   case USDL_EV_FMOTION:
+   case USDL_EV_FUP:
+      if (ev->cancel)                   /* the system took it away */
+         ev->x = ev->y = -1;
+      else {
+         ws->pointerx = ev->x;
+         ws->pointery = ev->y;
+         }
+      MakeInt((ev->type == USDL_EV_FDOWN) ? MOUSELEFT :
+              ((ev->type == USDL_EV_FUP) ? MOUSELEFTUP : MOUSELEFTDRAG), &d);
+      pointer_event(ev, ws, wb, &d, ev->type == USDL_EV_FDOWN);
+      break;
+
    case USDL_EV_BDOWN:
    case USDL_EV_BUP:
       if (ev->type == USDL_EV_BDOWN)
@@ -790,17 +947,7 @@ static void dispatch_event(struct usdl_event *ev, wsp ws, wbp wb)
       ws->pointerx = ev->x;
       ws->pointery = ev->y;
       MakeInt(ecode, &d);
-#if defined(Graphics3D) && HAVE_LIBGL
-      if (ev->type == USDL_EV_BDOWN && wb->context->is_3D &&
-          wb->window->app_use_selection3D) {
-         evq_picking(ws, 1);
-         qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
-         redraw3D(wb);
-         evq_picking(ws, 0);
-         }
-      else
-#endif                                  /* Graphics3D && HAVE_LIBGL */
-      qevent(ws, &d, ev->x, ev->y, (uword)ev->time, modflags(ev->mods));
+      pointer_event(ev, ws, wb, &d, ev->type == USDL_EV_BDOWN);
       break;
 
    case USDL_EV_MOTION:
@@ -905,9 +1052,14 @@ static void handle_event(struct usdl_event *ev)
    case USDL_EV_BUP: case USDL_EV_MOTION: case USDL_EV_WHEEL:
       if (ws->children)
          ws = subwin_at(ws, &ev->x, &ev->y);
+      if (ev->touch && !touch_is_mouse(ws, ev))
+         ws = NULL;
+      break;
+   case USDL_EV_FDOWN: case USDL_EV_FMOTION: case USDL_EV_FUP:
+      ws = finger_window(ws, ev);
       break;
       }
-   if ((wb = binding_of(ws)) == NULL) {
+   if (ws == NULL || (wb = binding_of(ws)) == NULL) {
       usdl_unlock();
       return;
       }
@@ -1886,6 +2038,10 @@ int setinputmask(wbp w, char *val)
       ws->inputmask |= WindowFocusMask;
    else
       ws->inputmask &= ~WindowFocusMask;
+   if (strchr(val,'t'))
+      ws->inputmask |= TouchInputMask;
+   else
+      ws->inputmask &= ~TouchInputMask;
    return Succeeded;
    }
 

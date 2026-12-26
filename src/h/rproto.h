@@ -608,6 +608,8 @@ int checkOpenConsole( FILE *w, char *s );
    int  parsegeometry   (char *buf, SHORT *x, SHORT *y, SHORT *w, SHORT *h);
    int  parsepattern    (char *s, int len, int *w, int *nbits, C_integer *bits);
    void qevent          (wsp ws, dptr e, int x, int y, uword t, long f);
+   void qfinger         (wsp ws, dptr e, int x, int y, uword t, long f,
+                         int finger);
    int  evq_get         (wsp ws, dptr d);
    void evq_put         (wsp ws, dptr d, int n);
 #ifdef Graphics3D
@@ -800,6 +802,7 @@ int checkOpenConsole( FILE *w, char *s );
       wdp       alc_display             (char *s);
       void      free_display            (wdp wd);
       wdp       next_display            (wdp wd);
+      int       xdpi                    (wbp w);
       wfp       alc_font                (wbp w, char **s);
       wfp       tryfont                 (wbp w, char *s, int use_xft);
       int       alc_rgb                 (wbp w, char *s, unsigned int r,
@@ -850,6 +853,8 @@ int checkOpenConsole( FILE *w, char *s );
        */
       struct ucgc *sdl_gc       (wbp w);
       int       sdl_displaysize (int which);
+      int       sdl_dpi         (wbp w);
+      void      sdl_safearea    (wbp w, int *x, int *y, int *wd, int *ht);
       int       sdl_delay       (int n);
       wdp       alc_display     (char *s);
       void      free_display    (wdp wd);

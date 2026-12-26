@@ -29,6 +29,9 @@ struct usdlgl;
 #define USDL_STATE_MAXIMIZED 2
 #define USDL_STATE_HIDDEN    3
 
+/* how many fingers are told apart */
+#define USDL_FINGERS     31
+
 /* event types */
 #define USDL_EV_NONE     0
 #define USDL_EV_KEYDOWN  1      /* key: a character (ischar) or keysym */
@@ -43,6 +46,9 @@ struct usdlgl;
 #define USDL_EV_EXPOSE   10
 #define USDL_EV_STATE    11     /* minimized, maximized, restored, ... */
 #define USDL_EV_FOCUS    12     /* key: it has the keyboard focus, or not */
+#define USDL_EV_FDOWN    13     /* finger: its number, 1 to USDL_FINGERS */
+#define USDL_EV_FMOTION  14
+#define USDL_EV_FUP      15     /* cancel: the system took the touch away */
 
 /* modifier bits */
 #define USDL_MOD_SHIFT   1
@@ -58,12 +64,17 @@ struct usdl_event {
    int key, ischar;
    int mods;
    int wheel;
+   int touch;                   /* a mouse event SDL made from a finger or pen */
+   int finger, cancel;
    unsigned long time;          /* milliseconds */
    };
 
 int  usdl_init(void);
 char *usdl_error(void);
 void usdl_display_size(int *w, int *h);
+int  usdl_dpi(struct usdlwin *win);
+int  usdl_safe_area(struct usdlwin *win, int *left, int *top, int *right,
+                    int *bottom);
 
 struct usdlwin *usdl_open(char *title, int x, int y, int w, int h,
                           int flags, void *owner);
@@ -108,6 +119,10 @@ int  usdl_pointer(struct usdlwin *win, int *x, int *y);
 void usdl_global_pointer(int *x, int *y);
 char *usdl_get_clipboard(void);
 int  usdl_set_clipboard(char *s, int len);
+
+#define USDL_SENSORVALUES 3             /* the most that a sensor has */
+int  usdl_sensor(const char *name, double *v);
+const char *usdl_sensor_name(int i, int *there);
 
 /* OpenGL contexts for 3D windows, rendering into framebuffer objects */
 typedef void (*usdl_glproc)(void);

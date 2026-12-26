@@ -17,7 +17,7 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d subsize backspace
+GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d screenattr subsize backspace
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -39,8 +39,16 @@ ifneq ($(findstring ;concurrent threads;,$(UCFEAT)),)
 THRTESTS = gfxthreads
 endif
 
-# Event(w, t) timing out
-EVTESTS = evtimeout
+# Event(w, t) timing out, and &finger with events put on the queue
+EVTESTS = evtimeout touchq
+
+# finger events put on SDL's queue through the foreign function interface
+ifneq ($(findstring ;foreign function interface;,$(UCFEAT)),)
+SDLTESTS = touchsdl
+endif
+# On MS Windows SDL is a part of the program, and the functions that touchsdl
+# loads are those of another copy, in the DLL
+WINSKIP=touchsdl
 
 # a test that waits forever must not hold up the rest
 TIMEOUT := $(shell command -v timeout >/dev/null 2>&1 && echo timeout 120)
@@ -50,7 +58,7 @@ TIMEOUT := $(shell command -v gtimeout >/dev/null 2>&1 && echo gtimeout 120)
 endif
 
 ifneq ($(findstring ;SDL graphics;,$(UCFEAT)),)
-TARGETS = $(GFXTESTS) $(EVTESTS) $(THRTESTS)
+TARGETS = $(GFXTESTS) $(EVTESTS) $(SDLTESTS) $(THRTESTS)
 TEST_ENV = SDL_VIDEODRIVER=offscreen $(TIMEOUT)
 # On macOS the offscreen driver cannot make a window that is not hidden:
 # SDL wants OpenGL for it there, and that driver's OpenGL is EGL, which

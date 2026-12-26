@@ -65,6 +65,7 @@ extern int unicon_xft;
         DisplayHeight(w->window->display->display, w->window->display->screen)
 #define DISPLAYWIDTH(w)\
         DisplayWidth(w->window->display->display, w->window->display->screen)
+#define WINDOWDPI(w) xdpi(w)
 #define FS_SOLID FillSolid
 #define FS_STIPPLE FillStippled
 #define hidecrsr(x) /* noop */
@@ -100,6 +101,7 @@ extern int unicon_xft;
  */
 #define WindowClosureMask    (1L<<30)
 #define WindowFocusMask      (1L<<29)
+#define TouchInputMask       (1L<<28)
 
 /*
  * This macro allows the "true" X input masks to be

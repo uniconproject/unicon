@@ -769,6 +769,21 @@ pressed at the time of the most recently processed event, otherwise
 
 \bigskip\hrule\vspace{0.1cm}
 \noindent
+{\bf \&finger : integer } \hfill {\bf finger of a touch event}
+
+\noindent
+\index{finger}\texttt{\&finger} is the number of the finger that made
+the most recently processed event, when the window's \texttt{inputmask}
+attribute contains a \texttt{"t"} and the event is a touch screen's
+\texttt{\&lpress}, \texttt{\&ldrag} or \texttt{\&lrelease}. A finger
+has the lowest number from 1 that is free when it goes down, and keeps
+it until it lifts. \texttt{\&finger} is 0 for a mouse and for all
+other events. A touch that the system takes away is an
+\texttt{\&lrelease} of its finger with \texttt{\&x} and \texttt{\&y}
+of $-1$.
+
+\bigskip\hrule\vspace{0.1cm}
+\noindent
 {\bf \&interval : integer } \hfill {\bf time since last event}
 
 \noindent
@@ -2572,6 +2587,26 @@ character is echoed to the \index{screen}screen.
 \texttt{getenv(s)} returns the value of
 \index{environment variable}environment variable \texttt{s}
 from the operating system.
+
+\bigskip\hrule\vspace{0.1cm}
+\index{getsensor}
+\noindent
+{\bf getsensor(s) : any* } \hfill {\bf read a sensor of the device}
+
+\noindent
+\texttt{getsensor(s)} returns the last values of \index{sensor}sensor
+\texttt{s} of a phone or tablet as a list of reals.
+\texttt{{\textquotedbl}tilt{\textquotedbl}} gives two angles in degrees: how
+far the right side of the screen is lower than its left side, and how far
+the top of the device is raised, 0 on its back and 90 upright.
+\texttt{{\textquotedbl}acceleration{\textquotedbl}} gives meters per second
+squared, gravity included, and
+\texttt{{\textquotedbl}rotation{\textquotedbl}} degrees per second, both for
+the axes x to the right of the screen, y up and z toward the user.
+\texttt{{\textquotedbl}battery{\textquotedbl}} gives the charge in percent
+and 1.0 if the device is plugged in, 0.0 if not, also on a laptop.
+\texttt{getsensor(s)} fails if the device does not have the sensor.
+\texttt{getsensor()} generates the names of the sensors that it has.
 
 \bigskip\hrule\vspace{0.1cm}
 \index{gettimeofday}
@@ -4596,7 +4631,7 @@ a letter outside of Latin-1, while mouse
 events are encoded as integers. The retrieval of an event is
 accompanied by assignments to the keywords \texttt{\&x}, \texttt{\&y},
 \texttt{\&row}, \texttt{\&col}, \texttt{\&interval},
-\texttt{\&control}, \texttt{\&shift}, \texttt{\&meta}, and if 3D
+\texttt{\&control}, \texttt{\&shift}, \texttt{\&meta}, \texttt{\&finger}, and if 3D
 attribute \texttt{{\textquotedblleft}pick=on{\textquotedblright}},
 \texttt{\&pick}. \texttt{Event()} fails if the timeout expires before
 an event occurs.

@@ -41,6 +41,7 @@
 #define LINEWIDTH(w) ((w)->context->linewidth)
 #define DISPLAYHEIGHT(w) sdl_displaysize(0)
 #define DISPLAYWIDTH(w) sdl_displaysize(1)
+#define WINDOWDPI(w) sdl_dpi(w)
 #define FS_SOLID UC_FILL_SOLID
 #define FS_STIPPLE UC_FILL_STIPPLED
 #define FS_OPAQUESTIPPLE UC_FILL_OPAQUESTIPPLED
@@ -86,6 +87,7 @@
 #define KeyReleaseMask       (1L<<1)
 #define WindowClosureMask    (1L<<2)
 #define WindowFocusMask      (1L<<3)
+#define TouchInputMask       (1L<<4)
 
 #define ControlMask          (1L << 16L)
 #define Mod1Mask             (2L << 16L)

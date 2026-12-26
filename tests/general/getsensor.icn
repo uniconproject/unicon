@@ -1,0 +1,24 @@
+#
+# getsensor() and the names it generates.  Most systems that run this have
+# no sensors, so it checks what holds with and without them.
+#
+procedure main()
+   local name, v, n
+
+   every name := getsensor() do {
+      v := getsensor(name) | next
+      n := if name == "tilt" then 2 else 3
+      if name == "battery" then {         # and the current, on some
+         n := 2 <= *v
+         if not (0 <= v[1] <= 100 & v[2] = (0 | 1)) then
+            write("battery: ", v[1], " ", v[2])
+         }
+      if *v ~= n | type(!v) ~== "real" then
+         write(name, " has ", *v, " values")
+      }
+   write("no such sensor: ", image(getsensor("no such sensor")) | "fails")
+   write("a number is a name: ", image(getsensor(3)) | "fails")
+   &error := 1
+   getsensor([])
+   write("a list is not: ", &errornumber)
+end

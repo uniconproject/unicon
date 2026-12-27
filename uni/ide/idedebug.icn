@@ -54,7 +54,8 @@ class IdeDebug : Ticker(
    asked_for,   # number of the requests for members without an answer
    went_at,     # when the program went on, until the window shows it
    frame,       # the frame that is shown, an ide_frame, or &null
-   watched      # the expressions that are watched, ide_watches
+   watched,     # the expressions that are watched, ide_watches
+   options      # path of a program -> options it was compiled with
    )
 
    # ------------------------------------------------------------------
@@ -354,14 +355,24 @@ class IdeDebug : Ticker(
       # a short step does not show in the window
       st := if \went_at then "stopped" else state()
       if st == "stopped" & \crashed then st := "crashed"
+      # nothing is started while a program is built
+      if ide.builder.is_running() then
+         return case command of {
+            "stop": "always"
+            "build" | "compile" | "run" | "run_apart" | "debug" | "udb_console" |
+            "continue" | "pause" | "restart" | "step_over" | "step_into" |
+            "step_out": &fail
+            default: "always"
+            }
       return case command of {
-         "run" | "debug" | "udb_console": st == "off"
+         "run" | "udb_console": st == "off" & not uidlog.PtyBox.is_running()
+         "debug" | "run_apart": st == "off"
          "continue" | "step_out": st == "stopped"
          "step_over" | "step_into": st == ("stopped" | "off")
          "pause":           st == "running"
          "stop":            \active | (\uidlog.PtyBox).is_running()
          "restart":         \active
-         "build":           st == ("off" | "stopped" | "crashed")
+         "build" | "compile": st == ("off" | "stopped" | "crashed")
          default:           "always"
          }
    end
@@ -399,13 +410,12 @@ class IdeDebug : Ticker(
    end
 
    #
-   # End the session, and with it the program.
+   # End the session, and with it the program.  Without a session, end
+   # the program in the Console tab; and first a build.
    #
    method stop()
-      if /active then {
-         if uidlog.PtyBox.finish() then ide.update_tools()
-         return
-         }
+      if ide.builder.stop() then return
+      if /active then return uidlog.PtyBox.stop()
       client.stop(200)
       watch_files()
       pane().console.text.say("Stopped", "say")
@@ -413,10 +423,17 @@ class IdeDebug : Ticker(
       ide.notice("The program was stopped")
    end
 
+   #
+   # End the session and start one with the same program, whichever tab is
+   # on display.
+   #
    method restart()
+      local c, back
       if /active then return
       stop()
-      start()
+      back := ide.CurrentTabItem()
+      c := ide.find_tab(program) | ide.handle_openfile( , program) | fail
+      return build(c, self, "start_built", c, back)
    end
 
    #
@@ -433,11 +450,20 @@ class IdeDebug : Ticker(
    # if at_main is not null.
    #
    method start(at_main)
-      local back, c, target, args, p, dir
+      local back, c
       back := ide.CurrentTabItem()
       c := main_tab(back) | fail
       if back === ide.CurrentTabItem() then back := c
-      target := build(c) | fail
+      return build(c, self, "start_built", c, back, at_main)
+   end
+
+   #
+   # The program target was built from tab c: start the session, with
+   # tab back on display.
+   #
+   method start_built(target, c, back, at_main)
+      local args, p, dir
+      if \active then fail
       program := c.path
       dir := c.filedirectory
 
@@ -465,7 +491,8 @@ class IdeDebug : Ticker(
          on_terminated(table("error", client.error))
          fail
          }
-      if back ~=== ide.CurrentTabItem() then uidlog.FileTabSet.set_which_one(back)
+      if back === !uidlog.FileTabSet.children & back ~=== ide.CurrentTabItem() then
+         uidlog.FileTabSet.set_which_one(back)
       ide.show_tab("debug")
       start_ticking()
       show_state()
@@ -476,16 +503,19 @@ class IdeDebug : Ticker(
    # Build the program and start udb's own console with it.
    #
    method udb_console()
-      local c, target
+      local c
       if uidlog.PtyBox.is_running() then {
          ide.show_tab("console")
          return uidlog.PtyBox.take_focus()
          }
       c := main_tab(ide.CurrentTabItem()) | fail
-      target := build(c) | fail
+      return build(c, self, "console_built", c)
+   end
+
+   method console_built(target, c)
       ide.show_tab("console")
-      uidlog.PtyBox.start(target, c.filedirectory)
-      ide.update_tools()
+      uidlog.PtyBox.start([bintool("udb") | "udb", "--line", target],
+                          c.filedirectory, "udb", c.path) | fail
       return uidlog.PtyBox.take_focus()
    end
 
@@ -1122,7 +1152,7 @@ class IdeDebug : Ticker(
          c := ide.CurrentTabItem()
          }
       if /c.children[1].language then {
-         ide.notice("Only Unicon programs can be debugged")
+         ide.notice("Only Unicon programs can be run")
          fail
          }
       if \project | main_line(c) then return c
@@ -1150,22 +1180,29 @@ class IdeDebug : Ticker(
 
    #
    # Build the program of tab c, if one of its files is newer than what
-   # was made of it.  Returns the program's path; fails if there are
-   # errors, which are shown.
+   # was made of it, or the options are others.  When that is done, call
+   # method follow[2] of object follow[1] with the program's path and
+   # the rest of follow.  Fails if the build cannot start; errors are
+   # shown when it ends.
    #
-   method build(c)
-      local p, old, t, exe, was, L
+   method build(c, follow[])
+      local p, old, t, exe, L, S
+      if ide.builder.is_running() then {
+         ide.notice("Another build is running")
+         fail
+         }
       sources := files_of(c.path)
       every p := !sources do
          if (t := ide.find_tab(p)).is_modified() then
             ide.on_save_btn(, t) | fail
       if \project then {
-         was := ide.CurrentTabItem()
-         ide.complink() | fail
-         return buffer_path(icodename, c.filedirectory)
+         S := ide.build_steps(c)
+         return ide.builder.run(S, c.filedirectory, "Built " || icodename, self, "built",
+                                buffer_path(icodename, c.filedirectory), 0, follow)
          }
       exe := c.path[1:-4]
       t := stat(exe | exe || ".exe").mtime | 0
+      if \options[exe] ~== targs then old := 1
       L := []
       every p := !sources do {
          if p ~== c.path then
@@ -1173,22 +1210,28 @@ class IdeDebug : Ticker(
          if stat(p).mtime >= t | (p ~== c.path & stat(p[1:-4] || ".u").mtime > t) then
             old := 1
          }
+      if /old & *L = 0 then return built(exe, 0, follow)
+      S := ide.build_steps(c)
       if *L > 0 then {
-         ide.compile_files(L, c.filedirectory) | fail
-         old := 1
+         every p := 1 to *L do L[p] := file_name(L[p])
+         push(S, ide.compiler_step(["-c"] ||| L))
          }
-      if \old then {
-         if c ~=== ide.CurrentTabItem() then uidlog.FileTabSet.set_which_one(c)
-         uidlog.MsgBox.set_contents([""])
-         t := gettimeofday().sec
-         ide.complink() | fail
-         # the compiler can succeed and the linker not
-         if not (stat(exe | exe || ".exe").mtime >= t) then {
-            ide.show_tab("output")
-            fail
-            }
+      options[exe] := targs
+      return ide.builder.run(S, c.filedirectory, "Built " || c.filename[1:-4], self, "built",
+                             exe, gettimeofday().sec, follow)
+   end
+
+   #
+   # The program exe is built, at time t or later: go on with it.
+   #
+   method built(exe, t, follow)
+      # the compiler can succeed and the linker not
+      if not (stat(exe | exe || ".exe").mtime >= t) then {
+         ide.show_tab("output")
+         ide.notice("The build has made no program")
+         fail
          }
-      return exe
+      return follow[1].__m[follow[2]] ! ([follow[1], exe] ||| follow[3:0])
    end
 
    # ------------------------------------------------------------------
@@ -1235,6 +1278,7 @@ class IdeDebug : Ticker(
    initially
       breakpoints := table()
       files := set()
+      options := table()
       seen_state := "off"
       stop_no := 0
       frames := []

@@ -1,0 +1,279 @@
+#
+# idebuild.icn - the commands that the IDE runs for the user
+#
+# IdeJob is a ChildProcess that the IDE's dispatcher looks after.
+# IdeBuild runs commands of the compiler or of make, one after the
+# other, and shows what they write in the Output tab as it comes.
+#
+
+import gui
+$include "guih.icn"
+
+$define BUILD_LINES 2000      # lines of output searched for an error
+
+class IdeJob : ChildProcess(
+   temporary,   # name of a file that is removed when it has ended, or &null
+   files,       # the files that the dispatcher waits for
+   # what the dispatcher keeps of what it calls tick() of
+   ticker_rate, next_tick_time, ticker_count
+   )
+
+   method start(argv, dir, obj, output_method, end_method, how)
+      self.ChildProcess.start(argv, dir, obj, output_method, end_method, how) |
+         fail
+      watch_files()
+      gui::dispatcher.start_ticker(self, 50)
+      return
+   end
+
+   method tick()
+      process()
+      watch_files()
+   end
+
+   method on_input(f)
+      process()
+      watch_files()
+      return
+   end
+
+   #
+   # Have the dispatcher wait for the files that there are now.
+   #
+   method watch_files()
+      local L
+      L := set()
+      every insert(L, inputs())
+      every gui::dispatcher.remove_input(!(files -- L))
+      every gui::dispatcher.add_input(!(L -- files), self)
+      files := L
+      if not is_running() then gui::dispatcher.stop_ticker(self)
+   end
+
+   initially
+      self.ChildProcess.initially()
+      files := set()
+end
+
+#
+# A command of a build: its words, and the name of a file that it
+# writes what it has to say to, or &null.
+#
+record ide_step(argv, log)
+
+class IdeBuild(
+   job,         # the command that runs, or &null
+   steps,       # the commands that follow it
+   step,        # the one that runs
+   dir,         # the directory they run in
+   success,     # what is said when all have ended without errors
+   began,       # when the build began
+   lines,       # the lines that the commands have written
+   follow,      # object, method and arguments to call after a build
+                # without errors, or &null
+   tools        # jobs that run beside the IDE
+   )
+
+   method is_running()
+      return \job
+   end
+
+   #
+   # Run the commands of list L, ide_steps, in directory where.  When
+   # all have succeeded, say what and call method next_[2] of object
+   # next_[1] with the rest of next_.  Fails if another build runs.
+   #
+   method run(L, where, what, next_[])
+      if is_running() then {
+         ide.notice("Another build is running")
+         fail
+         }
+      steps := L
+      dir := where
+      success := what
+      follow := if *next_ > 0 then next_ else &null
+      lines := [""]
+      began := ide_msec()
+      ide.msg_dir := dir
+      pane().clear()
+      pane().dir := dir
+      # what the user looks at stays when there are no errors
+      uidlog.Status.set_item("build", "Building...", ide_scheme().warn)
+      next_step()
+      ide.update_tools()
+      return
+   end
+
+   method pane()
+      return uidlog.MsgBox
+   end
+
+   #
+   # Start the next command.
+   #
+   method next_step()
+      local s
+      step := get(steps) | return finish(1)
+      s := file_name(step.argv[1])
+      every s ||:= " " || shell_word(step.argv[2 to *step.argv])
+      pane().say(s, "say")
+      job := IdeJob()
+      if not job.start(step.argv, dir, self, "on_output", "on_end") then {
+         pane().say("Cannot start " || step.argv[1], "err")
+         finish()
+         }
+   end
+
+   method on_output(j, s)
+      pane().write_text(s, "out")
+      # lines of the output, the last one may go on
+      s ? {
+         while lines[-1] ||:= trim(tab(find("\n")), '\r') do {
+            move(1)
+            put(lines, "")
+            }
+         lines[-1] ||:= tab(0)
+         }
+      while *lines > BUILD_LINES do delete(lines, BUILD_LINES / 2)
+   end
+
+   #
+   # A command has ended: the next one follows if it had no errors.
+   #
+   method on_end(j)
+      local f
+      if f := open(\step.log) then {
+         every on_output(j, !f || "\n")
+         close(f)
+         remove(step.log)
+         }
+      if \j.stopped then finish("stopped")
+      else if succeeded(j) then next_step()
+      else finish()
+   end
+
+   #
+   # Succeeds if command j has ended without errors: by its exit status
+   # or, where that is not known, because it names no place.
+   #
+   method succeeded(j)
+      local r
+      if r := j.result() then return r === 0
+      return not ide_place_in(!lines)
+   end
+
+   #
+   # The build is over: ok is 1 after one without errors, "stopped" if
+   # it was stopped, and &null else.
+   #
+   method finish(ok)
+      local s, f
+      job := &null
+      s := case ok of {
+         1:         success
+         "stopped": "The build was stopped"
+         default:   "The build has failed"
+         } || " (" || ide_seconds(ide_msec() - began) || ")"
+      pane().say(s, if ok === 1 then "say" else "err")
+      uidlog.Status.set_item("build")
+      ide.notice(s)
+      ide.update_tools()
+      if ok === 1 then ide.lsp.built()
+      if /ok then {
+         ide.show_tab("output")
+         ide.go_first_error(lines, dir)
+         }
+      f := follow
+      follow := &null
+      if ok === 1 & \f then f[1].__m[f[2]] ! ([f[1]] ||| f[3:0])
+   end
+
+   #
+   # Stop the build.
+   #
+   method stop()
+      steps := []
+      return (\job).stop()
+   end
+
+   #
+   # Run a program beside the IDE, which leaves it alone: what it
+   # writes goes to the Output tab.  The file named tmp, if there is
+   # one, is there for it, and removed at the end.
+   #
+   method run_tool(argv, where, tmp)
+      local j
+      j := IdeJob()
+      j.temporary := tmp
+      if not j.start(argv, where, self, "on_tool_output", "on_tool_end", "pipes")
+      then {
+         remove(\tmp)
+         ide.notice("Cannot start " || argv[1])
+         fail
+         }
+      insert(tools, j)
+      return
+   end
+
+   method on_tool_output(j, s)
+      pane().write_text(s, "out")
+   end
+
+   method on_tool_end(j)
+      delete(tools, j)
+      remove(\j.temporary)
+      if j.result() === 127 then
+         ide.notice("A program that is needed for this was not found")
+   end
+
+   method quit()
+      (\job).quit()
+   end
+
+   initially
+      steps := []
+      tools := set()
+end
+
+#
+# The Output tab: all that names a place is a link.
+#
+class BuildText : ConsoleText()
+
+   method set_contents(L)
+      local s
+      waiting := []
+      waits := 0
+      returned := &null
+      runs := []
+      every s := !L do put(runs, if *s > 0 then [[1, "out"]] else [])
+      return self.ConsoleText.set_contents(::copy(L))
+   end
+
+   method place_on(i)
+      return ide_place_in(contents[i])
+   end
+
+   initially(a[])
+      self.ConsoleText.initially()
+      set_fields(a)
+end
+
+# milliseconds since some moment
+procedure ide_msec()
+   local t
+   t := gettimeofday()
+   return t.sec * 1000 + t.usec / 1000
+end
+
+#
+# A time of n milliseconds as it is told: "40 ms", "0.4 s", "12 s",
+# "2 min 5 s".
+#
+procedure ide_seconds(n)
+   if n < 100 then return n || " ms"
+   if n < 10000 then return n / 1000 || "." || (n % 1000) / 100 || " s"
+   n /:= 1000
+   if n < 60 then return n || " s"
+   return n / 60 || " min " || n % 60 || " s"
+end

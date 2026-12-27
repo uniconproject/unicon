@@ -1,0 +1,145 @@
+#
+# runconsole.icn - the Console tab of the IDE's bottom pane
+#
+# A RunConsole runs one program at a time, with what it writes shown
+# and what is typed given to it: a program of the user, or udb with its
+# own command line, for what the debugger's window has no form for.
+#
+
+import gui
+$include "guih.icn"
+
+$define ERROR_LINES 300       # lines at the end of the output that are
+                              # searched for a run-time error
+
+class RunConsole : ConsolePane(
+   job,         # the program that runs, or &null
+   name,        # how it is called
+   path,        # the source file it was made of
+   began,       # when it was started
+   typed        # lines that the terminal is about to echo, each with
+                # the time it was sent
+   )
+
+   method is_running()
+      return \job
+   end
+
+   #
+   # Run the program argv in directory dir.  Fails if one is running or
+   # it cannot be started.
+   #
+   method start(argv, dir, what, source)
+      if is_running() then {
+         ide.notice(name || " is running in the Console: stop it first")
+         fail
+         }
+      name := what
+      path := source
+      typed := []
+      text.clear()
+      text.dir := dir
+      began := ide_msec()
+      job := IdeJob()
+      if not job.start(argv, dir, self, "on_output", "on_end") then {
+         job := &null
+         text.say("Cannot start " || name, "err")
+         fail
+         }
+      uidlog.Status.set_item("run", "Running", ide_scheme().go)
+      set_state()
+      ide.update_tools()
+      return
+   end
+
+   #
+   # The program has written s.  The terminal echoes what was sent to
+   # it, once and in one piece: that is shown as what was typed.
+   #
+   method on_output(j, s)
+      local t, i
+      while ide_msec() - typed[1][1] > 500 do pop(typed)
+      while t := typed[1][2] & i := find(t || "\r\n", s) do {
+         text.write_text(s[1:i], "out")
+         text.write_text(t || "\n", "in")
+         s := s[i + *t + 2:0]
+         pop(typed)
+         }
+      text.write_text(s, "out")
+   end
+
+   method on_end(j)
+      local s, r, L
+      job := &null
+      s := name || (if \j.stopped then " was stopped"
+           else if r := j.result() then
+              (if r === 0 then " has ended"
+               else if type(r) == "integer" then " has ended with exit status " || r
+               else " was ended by the signal " || r)
+           else " has ended") ||
+           " (" || ide_seconds(ide_msec() - began) || ")"
+      # the run-time system's message at the end is an error
+      if not (r === 0) & /j.stopped then L := text.mark_error(ERROR_LINES)
+      text.say(s, "say")
+      set_state()
+      uidlog.Status.set_item("run")
+      ide.notice(s)
+      ide.update_tools()
+      # what is typed now is for the editor again
+      if uidlog.focus === field & *field.get_contents() = 0 then
+         uidlog.set_focus(ide.CurrentEditBox())
+      ide.go_first_error(\L, text.dir)
+   end
+
+   #
+   # Give the program the line that was typed.
+   #
+   method on_return(ev)
+      local s
+      if /job then return ide.notice("No program is running in the Console")
+      s := field.take()
+      if \job.on_pty then {
+         if *s > 0 then put(typed, [ide_msec(), s])
+         }
+      else text.write_text(s || "\n", "in")
+      job.send(s || "\n")
+      text.go_end()
+   end
+
+   #
+   # Control-D was typed in the empty line: no more input follows.
+   #
+   method on_no_more(ev)
+      if (\job).end_input() then text.say("End of input", "say")
+   end
+
+   #
+   # Stop the program; fails if none is running.
+   #
+   method stop()
+      return (\job).stop()
+   end
+
+   method quit()
+      (\job).quit()
+   end
+
+   method set_state()
+      set_prompt(if \job then "input:" else ">",
+                 if \job then "text for the program to read, Ctrl+D ends it"
+                 else "Ctrl+F5 runs the program of the current file here")
+      return
+   end
+
+   method take_focus()
+      get_parent_dialog_reference().set_focus(field)
+      return
+   end
+
+   initially(a[])
+      self.ConsolePane.initially()
+      field.on_eof := [self, "on_no_more"]
+      typed := []
+      set_state()
+      set_fields(a)
+end

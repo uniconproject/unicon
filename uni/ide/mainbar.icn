@@ -12,7 +12,7 @@
 import gui
 $include "guih.icn"
 
-link io, font_dlg, shquote
+link io, font_dlg
 
 global gotoln, projectCreated, projectOpened
 
@@ -116,7 +116,8 @@ class Mainbar(
    #
    method quit()
       ide.lsp.quit()
-      uidlog.PtyBox.finish()
+      ide.builder.quit()
+      uidlog.PtyBox.quit()
       ide.debug.quit()
       save_debugger()
       exit(0)
@@ -217,14 +218,26 @@ class Mainbar(
    end
 
    #
+   # Succeeds if a command that builds can be carried out now; else says
+   # what is in its way.
+   #
+   method can_build(command)
+      if ide.can_do(command) then return
+      ide.notice(
+         if ide.builder.is_running() then "Another build is running"
+         else if ide.debug.state() ~== "off" then
+            "The program is being debugged: stop it first (Shift+F5)")
+   end
+
+   #
    # Compile Code
    #
    method on_make_exe(ev)
-      uidlog.MsgBox.set_contents([""])
-      ide.complink()
+      if can_build("build") then ide.complink()
    end
 
    method on_compile_only(ev)
+      can_build("compile") | fail
       # the compiler reads the file
       ide.on_save_btn() | fail
       ide.compile()
@@ -244,7 +257,11 @@ class Mainbar(
    # Run Code
    #
    method on_run_program(ev)
-      if ide.can_do("run") then ide.run()
+      if can_build("run") | uidlog.PtyBox.is_running() then ide.run()
+   end
+
+   method on_run_apart(ev)
+      if can_build("run_apart") then ide.run(1)
    end
 
    method on_run_arguments(ev)
@@ -363,25 +380,34 @@ class Mainbar(
    # or compiling the Unicon projects
    #
    method on_make_compile_Project()
-      local console, pname, pname2
-      lst := []
-      pname := ide.CurrentTabItem().buffer_name()
-      pname2 := pname[1:*pname-4]
+      if \projecttype == "Unicon" then project_make("deps", "")
+   end
 
-$ifdef _UNIX
-      console := "konsole --vt_sz 70x18 "
-$else # implies Windows for now
-      console := "cmd "
-$endif
+   #
+   # Have make make each of the targets with the makefile of the project
+   # of the current tab.  The dependencies can be missing.
+   #
+   method project_make(targets[])
+      local s, L, name
+      name := project_name()
+      L := []
+      every s := !targets do
+         put(L, ide_step(["make", "-f", name || "_uprjMakefile"] |||
+                         (case s of {
+                            "":      []
+                            "deps":  ["-i", s]
+                            default: [s]
+                            })))
+      return ide.builder.run(L, filedirectory, (if s == "clean" then "Cleaned " else "Built ") || name)
+   end
 
-      if \projecttype == "Unicon" then {
-         ide.system("make -f " || pname2 || "_uprjMakefile deps > " ||
-                    wiconlog || " 2>&1", , , , filedirectory)
-         ide.system("make -f " || pname2 || "_uprjMakefile >> " ||
-                    wiconlog || " 2>&1", lst, 1, , filedirectory)
-         ide.showanyerror(wiconlog, lst)
-         }
-      fileCompiled := "TRUE"
+   #
+   # The name of the project whose file, name.uprj, the current tab has.
+   #
+   method project_name()
+      local s
+      s := ide.CurrentTabItem().filename
+      return if map(s)[-5:0] == ".uprj" then s[1:-5] else s
    end
 
    method on_project_check()
@@ -398,65 +424,27 @@ $endif
    end
 
    method on_make_clean()
-      local pname, pname2
-      lst := []
-      pname := ide.CurrentTabItem().buffer_name()
-      pname2 := pname[1:*pname-4]
-
       if \ (projectCreated | projectOpened) == "TRUE" then {
-         if \projecttype == "Unicon" then {
-            ide.system("make clean -f " || pname2 || "_uprjMakefile > " ||
-                   wiconlog || " 2>&1", lst, 1, , filedirectory)
-            }
-         ide.showanyerror(wiconlog, lst)
+         if \projecttype == "Unicon" then project_make("clean")
          }
       else on_project_check()
    end
 
    method on_make_clean_all()
-      local pname, pname2
-      lst :=[]
-      pname := ide.CurrentTabItem().buffer_name()
-      pname2 := pname[1:*pname-4]
-
-      if \projectCreated == "TRUE" then {
-         if \projecttype == "Unicon" then {
-            ide.system("make clean -f "||pname2||"_uprjMakefile"||
-               " > "||wiconlog||" 2>&1", lst, 1, , filedirectory)
-            }
-         ide.showanyerror(wiconlog, lst)
-         }
-      else on_project_check()
+      on_make_clean()
    end
 
+   #
+   # Run the project's program in the Console tab.
+   #
    method on_run_project()
-      local console, cmd, pname, pname2
-      lst := []
-      pname := ide.CurrentTabItem().buffer_name()
-      pname2 := pname[1:*pname-4]
-
-$ifdef _UNIX
-      console := "konsole --vt_sz 70x18 "
-$else # implies Windows for now
-      console := "cmd "
-$endif
-      if \projecttype == "Unicon" then { #run unicon projects
-$ifdef _UNIX
-         # path search, see if xterm exists on path, use it
-         if pathfind("xterm", getenv("PATH")) then {
-            console :="xterm -hold -e "
-            ide.system(console || " ./" || pname2, , , , filedirectory)
-            }
-         else { #just run without "console || ..."
-            ide.system("./" || pname2 || " > " || wiconlog ||
-                       " 2>&1 < /dev/null", lst, 1, "Running " || pname2,
-                       filedirectory)
-            ide.showanyerror(wiconlog, lst)
-            }
-$else
-         ide.system(console || " " || pname2 || ".exe", , , , filedirectory)
-$endif
-         }
+      local s
+      if \projecttype ~== "Unicon" | /projecttype then return on_project_check()
+      s := project_name()
+      ide.show_tab("console")
+      if uidlog.PtyBox.start([trim(filedirectory, '/\\') || PATHSEP || s ||
+                              (if \is_MSWindows then ".exe" else "")],
+                             filedirectory, s) then uidlog.PtyBox.take_focus()
    end
 
    #
@@ -518,98 +506,19 @@ $endif
    end
 
    #
-   # Launch online help, if we are online.
+   # Show the documentation in the file with the given name; where it is
+   # not installed, the page at URL.
    #
    method handle_help(filename, URL)
-      local URL2 := "", f, sysline, nonot, fout, fout2, foutname, foutname2
-      local line, p, s
-
+      local name
       if /browser then {
-         uidlog.MsgBox.set_contents([
-            "Sorry, you must configure a browser in order for help to work."])
+         ide.notice("No program that shows web pages was found: set BROWSER")
          fail
          }
-
-$ifdef _UNIX
-      if not match("online", is_online()) then {
-         # use local copy since UI thinks we are offline
-         if \docpath then {
-            URL := "file://" || \docpath || filename
-            }
-         else URL := "file://" || filename
-         }
-
-      if find("netscape"|"firefox", \browser) then {
-         if /browserversion then {
-            if p := open(\browser || " -version", "p") then {
-               s := read(p)
-               close(p)
-               s ? {
-                  tab(upto(&digits))
-                  browserversion := real(tab(many(&digits)))
-                  }
-               }
-            }
-         if \browserversion <36 then
-            URL2 := " -remote 'openURL(" || URL || ")'"
-         else URL2 := " " || URL
-         }
-      else if browser=="open" then {
-         URL2 := " -a Safari " || URL
-         }
-      else URL2 := " " || URL
-
-      foutname := tempname("ui", ".err")
-      foutname2 := tempname("ui", ".err2")
-      fout := open(foutname,"w")
-      fout2 := open(foutname2,"w")
-
-      sysline := \browser || " " || URL2
-      uidlog.MsgBox.set_contents(["launching " || sysline])
-      proc("system",0)(sysline, , fout, fout2, "nowait")
-      delay(1000)
-      close(\fout)
-      close(\fout2)
-
-      if find("netscape"|"firefox", \browser) then {
-         if f := open("cat " ||
-                      (if \fout then shquote(foutname) else "") ||
-                      " "||
-                      (if \fout2 then shquote(foutname2) else ""),"p") then {
-            line := ""
-            while line ||:= read(f)
-            map(line) ? {
-               if tab(find(nonot:=("no"|"not")) + *nonot) & tab(many(' ')) &
-                  ="running" then {
-               #   write(&errout, \browser, " not running, reverting to URL")
-                  if \fout then remove(foutname)
-                  if \fout2 then remove(foutname2)
-                  fout := fout2 := &null
-                  fout := open(foutname,"w")
-                  fout2 := open(foutname2,"w")
-                  proc("system",0)(\browser||" "||URL, , fout, fout2, "nowait")
-                  close(\fout)
-                  close(\fout2)
-                  if \fout then remove(foutname)
-                  if \fout2 then remove(foutname2)
-                  }
-               else {
-               #   write(&errout, \browser, " was running, so we are good")
-                  }
-               }
-            close(f)
-            }
-         }
-$else
-      if \docpath then {
-         URL := "file://" || map(\docpath || filename,"/",PATHSEP)
-         }
-      uidlog.MsgBox.set_contents([
-         "launching " || browser || " " || URL])
-      proc("system",0)(\browser || " " || URL) # || " &")
-      #s := \browser[2:-1] || " " || URL
-      #proc("system",0)(s,,,,1)
-$endif
+      name := \docpath || map(filename, "/", PATHSEP)
+      if stat(\name) then URL := "file://" || name
+      ide.notice("Opening " || URL)
+      return ide.builder.run_tool(browser ||| [URL])
    end
 
    method on_about(ev)
@@ -1063,11 +972,15 @@ $endif
       menu_9.set_label("Build")
       make_exe := menu_item(menu_9, "Build", "on_make_exe", "build")
       compile_only := menu_item(menu_9, "Compile Only", "on_compile_only")
+      add_separator(menu_9)
+      menu_item(menu_9, "Stop", "on_stop", "stop")
+      add_separator(menu_9)
       compile_options := menu_item(menu_9, "Compile Options...", "on_compile_options")
       menu_bar_1.add(menu_9)
       menu_10 := Menu()
       menu_10.set_label("Run")
       run_program := menu_item(menu_10, "Run", "on_run_program", "run")
+      menu_item(menu_10, "Run in a Terminal", "on_run_apart", "run_apart")
       run_arguments := menu_item(menu_10, "Run Arguments...", "on_run_arguments")
       add_separator(menu_10)
       menu_item(menu_10, "Start Debugging", "on_debug", "debug")

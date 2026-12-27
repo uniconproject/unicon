@@ -373,9 +373,27 @@ class IdeLsp : Ticker(
       update_docs()
       if d := \docs[c] & \d.opened then {
          flush(d)
-         client.notify("textDocument/didSave",
-                       table("textDocument", table("uri", d.uri)))
+         check_again(d)
          }
+   end
+
+   #
+   # Files were compiled: a document may link one that was not there.
+   #
+   method built()
+      local d
+      every d := !docs do
+         if \d.opened & find("cannot resolve reference to file",
+                             (!d.tab.children[1].get_decorations("problems")).text)
+         then check_again(d)
+   end
+
+   #
+   # The server checks document d again when it is told that it was saved.
+   #
+   method check_again(d)
+      client.notify("textDocument/didSave",
+                    table("textDocument", table("uri", d.uri)))
    end
 
    #

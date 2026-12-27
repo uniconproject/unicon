@@ -1,0 +1,64 @@
+-- quiet
+words: [a b][it's][$HOME][]["q" *]
+   result 0
+status: 
+   result 3
+signal: 
+   result "SIGKILL"
+both files: out|err|
+   result 0
+directory: buffer.std|
+   result 0
+input: <first>|<second>|end|
+   result 0
+stop: on|
+   result "SIGTERM", stopped
+kill: on|
+   result "SIGKILL", stopped
+flood: 1234567890123456789...
+   result "SIGTERM", stopped
+child left behind: on|
+   result 0
+no program: 
+   result 127
+-- pipes
+words: [a b][it's][$HOME][]["q" *]
+   result 0
+status: 
+   result 3
+signal: 
+   result "SIGKILL"
+both files: out|err|
+   result 0
+directory: buffer.std|
+   result 0
+input: <first>|<second>|end|
+   result 0
+stop: on|
+   result "SIGTERM", stopped
+kill: on|
+   result "SIGKILL", stopped
+flood: 1234567890123456789...
+   result "SIGTERM", stopped
+child left behind: on|
+   result 0
+no program: 
+   result 127
+group: on|
+   result "SIGTERM", stopped
+new temporary files:
+   uitry99999912345678/try.icn stays
+   uitry99999912345678 stays
+   ui99999912345678.tmp stays
+   ulsp99999912345678.log stays
+   ui123.tmp stays
+   ui99999912345678.txt stays
+   my99999912345678.tmp stays
+old temporary files:
+   uitry99999912345678/try.icn goes
+   uitry99999912345678 goes
+   ui99999912345678.tmp goes
+   ulsp99999912345678.log goes
+   ui123.tmp stays
+   ui99999912345678.txt stays
+   my99999912345678.tmp stays

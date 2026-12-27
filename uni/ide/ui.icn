@@ -41,7 +41,7 @@ $else
 $define SL "/"
 $endif
 
-global linebreak, uidlog, browser, browserversion, docpath, UIDE_VERS,
+global linebreak, uidlog, browser, docpath, UIDE_VERS,
        is_MSWindows, win_dialogs, PATHSEP, win_position,
        fontname
 
@@ -108,18 +108,15 @@ class UIDE : Dialog(
    end
 
    #
-   # Set Doc Path Proc:
+   # Find the directory that has the documentation in doc: that of the
+   # sources, or the one that bin is in.
    #
    method set_docpath()
-      # Out of tree, the documentation is in the source tree.
-      if docpath := (&features ? (="Sources at " & tab(0) || "/")) then
-         return
-      match("Binaries at ", docpath := &features) |
-      Notice("What, no binaries?" ||
-             "Have you added Unicon's bin directory to your path?")
-      docpath ?:= (="Binaries at " & tab(0))
-      if map(docpath[-4:0])==("bin/"|"bin\\") then docpath[-4:0] := ""
-      else write("did not find expected Unicon binaries in a bin/ directory")
+      local dir
+      docpath := &null
+      every dir := (&features ? (="Sources at " & tab(0) || PATHSEP)) |
+                   (ide_bin_dir() || ".." || PATHSEP) do
+         if stat(dir || "doc") then return docpath := dir
    end
 
    #
@@ -163,38 +160,24 @@ class UIDE : Dialog(
    # main initialization procedure
    #
    method ui_initialize()
-      local f, m, line
+      local b
       wiconlog := tempname("ui",".tmp",,)
+      sweep_temporary(wiconlog[1:-*file_name(wiconlog) - 1])
       xargs := ""
-      if \MsgBox.contents then {
-         m := ""
-         every m ||:= !!MsgBox.contents
-         }
+      # the words that start the program that shows the documentation
       if /is_MSWindows then {
-         # browser search appears random but should actually should be in order
-         # of how well docs are displayed (in-line, external tool, or not at all)
-         every browser := getenv("BROWSER") | "qupzilla" | "surf" | "uzbl" | "dillo" |
-                  "firefox" | "chromium-browser" | "opera" | "netscape" | "open" | "midori" | "mozilla" do {
-            if stat(getpaths() || browser) then {
-               MsgBox.set_contents(["found browser " || browser, \m])
+         every b := ide_words("" ~== getenv("BROWSER")) | ["xdg-open"] | ["open"] |
+                    ["firefox"] | ["chromium-browser"] | ["chromium"] |
+                    ["google-chrome"] | ["dillo"] | ["surf"] | ["midori"] | ["opera"] do
+            if stat((b[1][1] == "/" & b[1]) | (getpaths() || b[1])) then {
+               browser := b
                break
                }
-            else browser := &null
-            }
          }
-      else {
-         (browser := "\""|| (
-             WinAssociate("HTM") |
-             (getenv("ProgramW6432"|"ProgramFiles"|"ProgramFiles(x86)") ||
-                        "\\Internet Explorer\\iexplore.exe")) || "\"") |
-            write("What, no browser?  Unicon's online help won't be readable \n_
-             until you associate an HTML reader application with the HTM \n_
-             file extension.\n")
-      }
-      # iexplore runs off http:// but not file://
-      if (not find("iexplore.exe", \browser)) |
-         (not match("online", is_online())) then set_docpath()
-#      if not verify_make() then on_close()
+      else browser := [WinAssociate("HTM") |
+                       (getenv("ProgramW6432"|"ProgramFiles"|"ProgramFiles(x86)") ||
+                        "\\Internet Explorer\\iexplore.exe")]
+      set_docpath()
    end
 
    method end_dialog()
@@ -428,15 +411,14 @@ class UIDE : Dialog(
       place_list(ProblemBox, tab_problems)
       tab_item_1 := TabItem()
       tab_item_1.set_label("Output")
-      MsgBox := OutputPane()
-      MsgBox.clear_draw_border()
+      MsgBox := BuildText()
       MsgBox.set_pos(0, 0)
       MsgBox.set_size("100%", "100%")
       MsgBox.set_attribs("font="||fontname, "bg=" || sch.bg, "fg=" || sch.text)
       MsgBox.set_contents([""])
       tab_item_1.add(MsgBox)
 
-      PtyBox := UdbConsole()
+      PtyBox := RunConsole()
       PtyBox.set_pos(0, 0)
       PtyBox.set_size("100%", "100%")
       tab_item_4 := TabItem()

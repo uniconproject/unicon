@@ -1,0 +1,366 @@
+#
+# childproc.icn - a program that the IDE runs
+#
+# A ChildProcess starts a program, takes what it writes, gives it what
+# is typed, and tells when it has ended and how.  It never waits: who
+# uses it calls process() when one of inputs() can be read, and a few
+# times a second besides while is_running().  No graphics here: the
+# class is also used by tests/ide.
+#
+# Under UNIX the program has a pseudo-terminal, so that what it writes
+# comes at once and it reads lines as in a terminal, and it is the first
+# of a process group, which is stopped as a whole.  Where the system
+# has no pseudo-terminal, two pipes take its place.
+#
+
+import framing
+
+$define CHILD_READ 65536      # bytes taken from the program at a time
+$define CHILD_TURN 15         # milliseconds of taking it before others
+                              # have their turn
+$define CHILD_GRACE 1000      # milliseconds from asking the program to
+                              # end to killing it
+$define CHILD_QUIT 200        # the same when the IDE ends
+$define CHILD_LINGER 200      # milliseconds that the output of a program
+                              # that has ended is waited for
+$define CHILD_MARK "\x01"     # begins the line with the process id
+
+class ChildProcess : FramedClient(
+   running,     # non-null from start() until the end was told
+   on_pty,      # non-null if the program has a pseudo-terminal
+   head,        # what came before the process id was known, or &null
+   out_ended,   # non-null when there is no more output to come
+   last_out,    # when output came last, or the program ended
+   status,      # what wait() said when the program ended, or &null
+   stop_at,     # when it is to be killed, or &null
+   stopped,     # non-null if it was told to end
+   object,      # who hears of the output and the end:
+   on_output,   # name of the method called with this and a string
+   on_end       # name of the method called with this
+   )
+
+   #
+   # Start the program argv[1] with the arguments argv[2:0] in directory
+   # dir.  how "quiet" has no echo of what is sent to it; how "pipes"
+   # runs it without a terminal, and it is left alone by quit().
+   # Fails if it cannot be started.
+   #
+   method start(argv, dir, obj, output_method, end_method, how)
+      if \running then fail
+      object := obj
+      on_output := output_method
+      on_end := end_method
+      buf := ""
+      outq := []
+      on_pty := head := out_ended := status := stop_at := stopped := &null
+      exit_status := pid := inf := outf := nonblocking := &null
+      if (how ~=== "pipes" & start_pty(argv, dir, how)) | start_pipes(argv, dir)
+      then {
+         last_out := now()
+         return running := 1
+         }
+   end
+
+   #
+   # Start the program in a pseudo-terminal.  The words of a command that
+   # open() runs cannot hold blanks, so sh takes the command from the
+   # environment.  It says its process id, which stays that of the
+   # program, before it makes way for the program.
+   #
+   method start_pty(argv, dir, how)
+$ifdef _UNIX
+      local s, f
+      if not (&features == "pseudo terminals") then fail
+      s := "unset UNICON_CHILD; TERM=dumb; export TERM; _
+            stty rows 24 cols 80 " ||
+            (if how === "quiet" then "-echo " else "") || "2>/dev/null; _
+            printf '\\001%s\\n' $$; "
+      if "" ~== \dir then s ||:= "cd " || shell_word(dir) || " || exit 127; "
+      s ||:= "set --"
+      every s ||:= " " || shell_word(!argv)
+      # What FreeBSD's terminal holds is lost when the first process of
+      # its session ends.  There the shell stays that process for a
+      # moment longer, and then ends as the program did.
+      s ||:= "; case $(uname) in FreeBSD) _
+         trap : HUP INT QUIT TERM; exec 3>&2 2>/dev/null; _
+         (exec 2>&3 3>&-; exec \"$@\"); UNICON_CHILD=$?; sleep .1; _
+         if [ $UNICON_CHILD -gt 128 ]; then _
+            trap - HUP INT QUIT TERM; ulimit -c 0; _
+            kill -$((UNICON_CHILD - 128)) $$; fi; _
+         exit $UNICON_CHILD;; esac; exec \"$@\""
+      setenv("UNICON_CHILD", s) | fail
+      f := open("/bin/sh -c eval$IFS\"$UNICON_CHILD\"", "prw")
+      setenv("UNICON_CHILD", "")
+      inf := outf := \f | fail
+      on_pty := 1
+      nonblocking := 1
+      head := ""
+      return
+$else
+      fail
+$endif
+   end
+
+   #
+   # Start the program with two pipes.
+   #
+   method start_pipes(argv, dir)
+      local pin, pout, cwd
+$ifdef _UNIX
+      framing::survive_sigpipe()
+$endif
+      pin := pipe() | fail
+      pout := pipe() | {
+         every close(!pin)
+         fail
+         }
+$ifdef _UNIX
+      # the program gets the two ends that are its own, and no others
+      every fcntl(!(pin ||| pout), "X", 1)
+$endif
+      if "" ~== \dir then {
+         cwd := chdir()
+         chdir(dir) | {
+            every close(!(pin ||| pout))
+            fail
+            }
+         }
+      pid := system(argv, pin[1], pout[2], pout[2], "nowait") | &null
+      chdir(\cwd)
+      close(pin[1])
+      close(pout[2])
+      if /pid then {
+         close(pin[2])
+         close(pout[1])
+         fail
+         }
+      inf := pout[1]
+      outf := pin[2]
+      nonblocking := if unblock(outf) then 1 else &null
+      return
+   end
+
+   #
+   # Generate the files whose input is waited for.
+   #
+   method inputs()
+      if /out_ended then suspend \inf
+   end
+
+   method is_running()
+      return \running
+   end
+
+   #
+   # Take what the program has written, give it what waits to be sent,
+   # and see whether it has ended.
+   #
+   method process()
+      if /running then return
+      if /out_ended then take_output()
+      if \outf then write_queued()
+      if /status & \pid then {
+         zombies := [pid]
+         reap()
+         # what it wrote last may not have been taken yet
+         if status := \exit_status then last_out := now()
+         }
+      if \stop_at & now() > stop_at then {
+         signal("SIGKILL")
+         stop_at := now() + CHILD_GRACE
+         }
+      # programs that this one has left behind can hold its output open
+      if (\status & (\out_ended | now() - last_out > CHILD_LINGER)) |
+         (\out_ended & (/pid | not can_wait())) then ended()
+      return
+   end
+
+   #
+   # Read what the program has written, for some milliseconds at most.
+   #
+   method take_output()
+      local s, t, since, reads
+      t := ""
+      reads := 0
+      since := now()
+      while *select(inf, 0) > 0 do {
+         if not (s := ready(inf, CHILD_READ)) then {
+            out_ended := 1
+            break
+            }
+         t ||:= s
+         last_out := now()
+         if *t >= CHILD_READ | last_out - since > CHILD_TURN then break
+         # one that writes line after line is let write some of them:
+         # to take each by itself keeps both busy
+         if (reads +:= 1) > 4 & *s < 100 then delay(1)
+         }
+      if *t > 0 then took(t)
+   end
+
+   #
+   # Succeeds where the end of a program can be asked for by its
+   # process id.
+   #
+   method can_wait()
+$ifdef _UNIX
+      return
+$else
+      fail
+$endif
+   end
+
+   #
+   # The program has written s.
+   #
+   method took(s)
+      if \head then {
+         head ||:= s
+         if head ? (tab(find(CHILD_MARK) + 1) & pid := integer(tab(many(&digits))) &
+                    (="\r" | "") & ="\n" & s := tab(0)) then {
+            head := &null
+            if \stopped then signal("SIGTERM")
+            }
+         else return
+         }
+      if *s > 0 then object.__m[on_output](object, self, s)
+   end
+
+   #
+   # The program has ended.
+   #
+   method ended()
+      if *\head > 0 then object.__m[on_output](object, self, head)
+      # what is left of its group goes too
+      if \on_pty & \stopped then signal("SIGKILL")
+      every close(\ (inf | (outf ~=== inf)))
+      inf := outf := running := stop_at := &null
+      object.__m[on_end](object, self)
+   end
+
+   #
+   # Give the program s to read.
+   #
+   method send(s)
+      if /running | /outf then fail
+      put(outq, s)
+      write_queued()
+      return
+   end
+
+   #
+   # The program finds the end of its input when it has read what was
+   # sent.
+   #
+   method end_input()
+      if /running | /outf then fail
+      if \on_pty then return send("\^d")
+      write_queued()
+      close(outf)
+      outf := &null
+      return
+   end
+
+   #
+   # Tell the program to end, and kill it if it has not soon.
+   #
+   method stop()
+      if /running then fail
+      if /stopped then {
+         stopped := 1
+         stop_at := now() + CHILD_GRACE
+         signal("SIGTERM")
+         }
+      return
+   end
+
+   #
+   # Send a signal to the program, and to those it has started.
+   #
+   method signal(name)
+      if /pid then return
+$ifdef _UNIX
+      if \on_pty then kill(-pid, name)
+      else if /status then kill(pid, name)
+$else
+      system(["taskkill", "/T", "/F", "/PID", string(pid)], , , , "nowait")
+$endif
+      return
+   end
+
+   #
+   # The user of the program ends: so does the program, with little time
+   # to do so since stop() was called.
+   #
+   method quit()
+      if /running then return
+      stop()
+      if \on_pty then {
+         while now() < stop_at - CHILD_GRACE + CHILD_QUIT do {
+            process()
+            if /running then return
+            delay(10)
+            }
+         signal("SIGKILL")
+         }
+      return
+   end
+
+   #
+   # How the program has ended: its exit status, or the name of the
+   # signal that ended it; fails if that is not known.
+   #
+   method result()
+      \status ? {
+         tab(find(":") + 1)
+         return integer(tab(many(&digits))) | tab(upto(':') | 0)
+         }
+   end
+
+   initially
+      self.FramedClient.initially()
+end
+
+#
+# String s as one word of a command that a shell reads, whatever is in
+# it: between quotes, unless all its characters mean themselves.
+#
+procedure shell_word(s)
+   local t
+   if *s > 0 & not upto(~(&letters ++ &digits ++ '_./:,+@%-'), s) then return s
+   t := "'"
+   s ? {
+      while t ||:= tab(upto('\'')) do t ||:= "'\\" || move(1) || "'"
+      return t || tab(0) || "'"
+      }
+end
+
+#
+# Remove the temporary files that IDEs of this user have left in
+# directory dir: those with the names that tempname() has made for them
+# which nobody has written for a week and whose IDE has gone.
+#
+procedure sweep_temporary(dir)
+   local d, L, name, pid, p, s, f, me
+   me := getuid() | &null
+   d := open(dir) | fail
+   L := []
+   while name := read(d) do
+      if name ? (=("uitry" | "ui" | "ulsp") & pid := tab(many(&digits)) &
+                 =("" | ".tmp" | ".udb" | ".log" | ".err" | ".err2") & pos(0)) &
+         pid := pid[1:-8] then put(L, [dir || "/" || name, pid])
+   close(d)
+   every p := !L do {
+      s := stat(p[1]) | next
+      if not (s.mode[1] == ("-" | "d")) | s.uid ~== \me |
+         &now - s.mtime < 7 * 24 * 3600 | stat("/proc/" || p[2]) then next
+      if s.mode[1] == "d" then {
+         d := open(p[1]) | next
+         every f := !d do remove(p[1] || "/" || ("." ~== (".." ~== f)))
+         close(d)
+         rmdir(p[1])
+         }
+      else remove(p[1])
+      }
+   return
+end

@@ -11,11 +11,13 @@ include $(srcdir)/../Makedefs
 
 IDESRC=$(srcdir)/../../uni/ide
 # what the tests link from uni/ide
-IDEPARTS=bufferio hilite pattern codetext
+IDEPARTS=bufferio hilite pattern codetext childproc
 
 TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 SKIP=
 IGNORE=
+# process runs programs of UNIX and sends signals
+WINSKIP=process
 
 # iconc links the parts from their sources
 ifneq ($(UNICONC),)

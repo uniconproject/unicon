@@ -1,0 +1,88 @@
+#
+# question.icn - a question that a few buttons answer
+#
+
+import gui
+$include "guih.icn"
+
+$define BUTTON_H 28
+$define ROOM 20               # room at the edges of the window
+
+#
+# A window with the lines of a question and a button for each answer.
+#
+class IdeQuestion : Dialog(
+   lines,       # the lines of the question
+   answers,     # the labels of the buttons, from left to right
+   chosen,      # the label of the button that was pressed, or &null
+   buttons
+   )
+
+   method component_setup()
+      local W, fh, w, h, bx, l, b, s
+      # as wide as the text and the buttons need
+      W := uidlog.cwin
+      fh := WAttrib(W, "fheight")
+      w := 0
+      every w <:= TextWidth(W, !lines)
+      bx := 0
+      every bx +:= TextWidth(W, !answers) + 36
+      w <:= bx
+      w +:= 2 * ROOM
+      h := *lines * (fh + 4) + BUTTON_H + 3 * ROOM
+      set_attribs("size=" || w || "," || h, "label=Unicon IDE")
+      ide_dress(self, w, h)
+      every s := 1 to *lines do {
+         l := Label()
+         l.set_label(lines[s])
+         l.set_pos(ROOM, ROOM + (s - 1) * (fh + 4))
+         add(l)
+         }
+      # the buttons are at the right
+      bx := w - ROOM - bx + 10
+      buttons := []
+      every s := !answers do {
+         b := TextButton()
+         b.set_label(s)
+         b.set_pos(bx, h - ROOM - BUTTON_H)
+         b.set_size(TextWidth(W, s) + 26, BUTTON_H)
+         bx +:= TextWidth(W, s) + 36
+         b.connect(self, "on_button", ACTION_EVENT)
+         put(buttons, b)
+         add(b)
+         }
+      # closing the window is no answer
+      connect(self, "dispose", CLOSE_BUTTON_EVENT)
+   end
+
+   method init_dialog()
+      set_focus(buttons[1])
+   end
+
+   method on_button(ev)
+      chosen := ev.get_source().label
+      dispose()
+   end
+
+   method process_event(e)
+      if e === "\e" then return dispose()
+      self.Dialog.process_event(e)
+   end
+
+   initially
+      self.Dialog.initially()
+end
+
+#
+# Ask the question that is in the lines of list L; answers are the
+# labels of the buttons, the first of which Return presses.  Returns
+# the answer; fails if the window is closed without one.
+#
+procedure ide_question(L, answers[])
+   local d
+   d := IdeQuestion()
+   d.lines := L
+   d.answers := answers
+   d.show_modal()
+   return \d.chosen
+end

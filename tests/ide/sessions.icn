@@ -1,0 +1,101 @@
+#
+# sessions.icn - the file of the IDE's last session: what is written is
+# read again, and a damaged file is not used
+#
+
+link bufferio, session
+
+procedure main()
+   local name, s, t, L, i, all
+
+   name := "local/session.tmp"
+   remove(name)
+   write("none: ", if session_read(name) then "read" else "fails")
+
+   s := session_new()
+   s.window := [10, -4, 1250, 850]
+   s.folder := "/home/u/my work"
+   put(s.files, session_place("/home/u/my work/a=b,c:d.icn", 12, 5, 1),
+       session_place("/home/u/\xd8\xb3.icn", 1, 1, 1),
+       session_place("/tmp/two\nlines", 1, 1, 1))
+   s.active := s.files[2].path
+   s.recent := ["/tmp/x", " a b "]
+   write("written: ", if session_write(name, s) then "yes" else "no")
+   write("left beside it: ", if match(".session.tmp", !open("local")) then "yes"
+                              else "no")
+   show(session_read(name))
+   all := get_file(name)
+
+   write("again, over the old one")
+   session_write(name, session_new())
+   show(session_read(name))
+   write("in a directory that is not there: ",
+         if session_write("local/no/such", s) then "written" else "fails")
+
+   write("damaged")
+   every t := "" | "junk\n" | all[1:-1] || "" | all[1:-4] | all[1:40] |
+              rep(all, "window=10", "window=ten") |
+              rep(all, "window=10,", "window=") |
+              rep(all, "file=12,5,1:", "file=12,5:") |
+              rep(all, "folder=", "\0\0\0=") do
+      damaged(name, t)
+   write("of another version")
+   damaged(name, rep(all, "active=", "zoom=3\nactive="))
+   write("with CR LF")
+   t := ""
+   all ? while t ||:= tab(find("\n")) || "\r\n" do move(1)
+   damaged(name, t)
+   remove(name)
+
+   write("recent files")
+   L := []
+   every i := 1 to 12 do session_recent(L, "/f" || i)
+   session_recent(L, "/f7")
+   every writes(" ", !L)
+   write()
+   L := session_merge(["/a", "/b"], ["/b", "/c", "/d", "/e", "/f", "/g", "/h",
+                                     "/i", "/j", "/k", "/l"])
+   every writes(" ", !L)
+   write()
+end
+
+procedure show(s)
+   local p
+   if /s then return write("  damaged")
+   writes("  window")
+   every writes(" ", !\s.window)
+   write()
+   write("  folder ", image(s.folder))
+   every p := !s.files do
+      write("  file ", p.line, " ", p.col, " ", p.top, " ", image(p.path))
+   write("  active ", image(s.active))
+   every write("  recent ", image(!s.recent))
+end
+
+#
+# Read the session in a file with the contents t.
+#
+procedure damaged(name, t)
+   local f, s
+   f := open(name, "wu") | stop("cannot write ", name)
+   writes(f, t)
+   close(f)
+   s := session_read(name) | return write("  fails")
+   write("  ", if /s then "damaged" else "read, " || *s.files || " files")
+end
+
+#
+# s with a in the place of b.
+#
+procedure rep(s, b, a)
+   s[find(b, s) +: *b] := a
+   return s
+end
+
+procedure get_file(name)
+   local f, s := ""
+   f := open(name, "ru") | stop("cannot read ", name)
+   while s ||:= reads(f, 1000)
+   close(f)
+   return s
+end

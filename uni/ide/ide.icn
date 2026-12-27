@@ -36,6 +36,7 @@ class IDE (
    places,      # the places gone to, a PlaceHistory
    debug,       # the breakpoints and the debugger, an IdeDebug
    builder,     # runs the compiler, an IdeBuild
+   files,       # the session and the files on disk, an IdeFiles
    debug_tools, # non-null while the tool bar is that of a session
    msg_dir,     # directory that the files named in the Output tab are in
    seen         # what sync() showed last
@@ -206,12 +207,16 @@ class IDE (
 
    #
    # The tab of the file at path, an absolute path as buffer_path()
-   # returns it; fails if the file is not open.
+   # returns it; the file can be open by another name, as that of a link.
+   # Fails if it is not open.
    #
    method find_tab(path)
-      local c
+      local c, id
       every c := !uidlog.FileTabSet.children do
          if buffer_same_path(\c.path, path) then return c
+      id := buffer_id(path) | fail
+      every c := !uidlog.FileTabSet.children do
+         if buffer_id(\c.path) == id then return c
    end
 
    #
@@ -275,6 +280,8 @@ $endif
       path := buffer_path(filename, dir)
       if c := find_tab(path) then {
          uidlog.FileTabSet.set_which_one(c)
+         if c.path ~== path then
+            notice(path || " is open here as " || c.path)
          return c
          }
 
@@ -301,6 +308,7 @@ $endif
       c.final_newline := text.final_newline
       c.keep_clean()
       lsp.update_docs()
+      files.changed(c)
       notice("Opened " || path || ", " || *text.lines || " lines")
       update_browser(c)
       handle_update()
@@ -374,6 +382,7 @@ $endif
       uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.children[i])
       c.finally()
       lsp.update_docs()
+      files.changed()
       handle_update()
    end
 
@@ -436,7 +445,7 @@ $endif
       path := buffer_path(filename, dir)
 
       if not buffer_same_path(path, \c.path) then {
-         if find_tab(path) then {
+         if c ~=== find_tab(path) then {
             notice(path || " is open in another tab.")
             fail
             }
@@ -467,6 +476,7 @@ $endif
       # the name says whether it is Unicon source
       c.children[1].set_language(if unicon_name(path) then "unicon" else &null)
       debug.attach(c)
+      files.changed(c)
       return saved(c)
    end
 
@@ -475,6 +485,7 @@ $endif
    # the file cannot be written.
    #
    method save_file(c)
+      files.may_write(c) | fail
       write_file(c, c.path) | fail
       return saved(c)
    end
@@ -1161,6 +1172,7 @@ initially
    places := PlaceHistory()
    debug := IdeDebug()
    builder := IdeBuild()
+   files := IdeFiles()
    lsp.hover_first := debug
    lpr := "lpr"
 end

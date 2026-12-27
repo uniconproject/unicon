@@ -47,6 +47,7 @@ class Mainbar(
    cur_ide_tb_status, # "show" or "hide": the state of the tool bar
    preferences, replace_dialog, unicon_manpage,
    search_menu,
+   recent_menu, # the files that were open lately, a RecentMenu
    key_items  # the menu items that show a key, each with its command
    )
 
@@ -72,6 +73,10 @@ class Mainbar(
 
    method on_saveas_file(ev)
       ide.on_saveas_btn(ev)
+   end
+
+   method on_save_all(ev)
+      ide.files.save_all()
    end
 
    method on_exit(ev)
@@ -112,15 +117,21 @@ class Mainbar(
    end
 
    #
-   # Leave the IDE. The debugger, if it runs, ends.
+   # Leave the IDE.  What it runs ends too: the window does not wait for
+   # that, and the programs are told all at once.
    #
    method quit()
+      ide.files.quit()
+      WAttrib(uidlog.win, "canvas=hidden")
+      WSync(uidlog.win)
+      every (ide.builder | uidlog.PtyBox | uidlog.TryBox).stop()
       ide.lsp.quit()
       ide.builder.quit()
       uidlog.PtyBox.quit()
       uidlog.TryBox.quit()
       ide.debug.quit()
-      save_debugger()
+      save_debugger() |
+         write(&errout, "ui: cannot write ", config_name(), ": ", buffer_error)
       exit(0)
    end
 
@@ -699,26 +710,39 @@ $endif
    end
 
    #
+   # The file of settings as it is, a buffer_text.
+   #
+   method config_text()
+      return buffer_read(config_name()) | buffer_text([""], "LF", 1)
+   end
+
+   #
+   # Give the file of settings the lines of list L, unless it has them.
+   # Fails if it cannot be written.
+   #
+   method write_config(L)
+      local t
+      t := config_text()
+      if buffer_same(t.lines, L) then return
+      return buffer_write(config_name(), L, t.eol, 1)
+   end
+
+   #
    # Write what the debugger keeps to the file of settings, and leave
    # the other lines of the file as they are.
    #
    method save_debugger()
-      local f, L, line
+      local L, line
       L := []
-      if f := open(config_name(), "r") then {
-         while line := read(f) do
-            if not match("breakpoint=" | "watch=", line) then put(L, line)
-         close(f)
-         }
-      if f := open(config_name(), "w") then {
-         every write(f, !L)
-         ide.debug.save_settings(f)
-         close(f)
-         }
+      every line := !config_text().lines do
+         if not match("breakpoint=" | "watch=", line) then put(L, line)
+      L |||:= ide.debug.settings()
+      if L[1] == "" & *L > 1 then pop(L)
+      return write_config(L)
    end
 
    method save_config()
-      local f, pos_x, pos_y
+      local pos_x, pos_y
       WAttrib("pos") ? {
          pos_x := tab(find(","))
          =","
@@ -731,26 +755,23 @@ $endif
       win_position := pos_x || "," || pos_y
       width := WAttrib("width")
       height := WAttrib("height")
-      if f := open(config_name(), "w") then {
-         write(f,  "position=",win_position, "\n",
-               "width=",width, "\n",
-               "height=",height,"\n",
-               "window_setup=", cur_ide_win_setup, "\n",
-               "toolbar_status=", cur_ide_tb_status, "\n",
-               "msglines=",msglines,"\n",
-               "font=",fontname, "\n",
-               "linebreak=",linebreak, "\n",
-               "keys=", ide_keys, "\n",
-               "colours=", \ide_colours | "light", "\n",
-               "indent=", integer(\ide_indent_width) | 3, "\n",
-               "autoindent=", \ide_autoindent | "on", "\n",
-               "highlight=", \ide_highlight | "on"
-               )
-         ide.debug.save_settings(f)
-         close(f)
-         }
-      else
-         uidlog.MsgBox.set_contents(["couldn't save settings"])
+      write_config([
+         "position=" || win_position,
+         "width=" || width,
+         "height=" || height,
+         "window_setup=" || cur_ide_win_setup,
+         "toolbar_status=" || cur_ide_tb_status,
+         "msglines=" || msglines,
+         "font=" || fontname,
+         "linebreak=" || linebreak,
+         "keys=" || ide_keys,
+         "colours=" || (\ide_colours | "light"),
+         "indent=" || (integer(\ide_indent_width) | 3),
+         "autoindent=" || (\ide_autoindent | "on"),
+         "highlight=" || (\ide_highlight | "on"),
+         "reopen=" || (\ide_reopen | "on")
+         ] ||| ide.debug.settings()) |
+         ide.show_output(["Cannot write " || config_name() || ": " || buffer_error])
    end
 
    method load_config()
@@ -810,6 +831,10 @@ $endif
                else if ="highlight" then {
                   tab(many('= \t'))
                   ide_highlight := tab(0)
+                  }
+               else if ="reopen" then {
+                  tab(many('= \t'))
+                  ide_reopen := tab(0)
                   }
                else ide.debug.load_setting(tab(find("=")), move(1) & tab(0))
                }
@@ -920,9 +945,12 @@ $endif
       new_file := menu_item(menu_1, "New", "on_new_file", "new")
       open_file := menu_item(menu_1, "Open...", "on_open_file", "open")
       close_file := menu_item(menu_1, "Close", "on_close_file", "close")
+      recent_menu := RecentMenu()
+      menu_1.add(recent_menu, 3)
       add_separator(menu_1)
       save_file := menu_item(menu_1, "Save", "on_save_file", "save")
       saveas_file := menu_item(menu_1, "Save As...", "on_saveas_file", "save_as")
+      menu_item(menu_1, "Save All", "on_save_all")
       print_file := menu_item(menu_1, "Print", "on_print_file")
       add_separator(menu_1)
       ivib := menu_item(menu_1, "Ivib", "on_ivib")

@@ -1,0 +1,238 @@
+#
+# linediff.icn - the lines in which two texts differ
+#
+# diff_lines() compares two lists of lines and gives the places where
+# they differ, as few lines as it can find in the time it is given.  No
+# graphics here: the procedures are also run by tests/ide.
+#
+
+$define MAX_EDITS 250         # lines that differ, for the exact comparison
+
+#
+# A difference: the an lines of the old text from line a on are the bn
+# lines of the new one from line b on.  Where an is 0 lines were added
+# before the old line a; where bn is 0 lines were removed before the
+# new line b.
+#
+record diff_hunk(a, an, b, bn)
+
+#
+# The differences between the lines of lists old and new, as a list of
+# diff_hunks in their order.  Between two of them there is at least
+# one line that is the same.
+#
+procedure diff_lines(old, new)
+   local ids, A, B, H, a0, a1, b0, b1, s, L, h
+   # what is the same at the ends is left out first: mostly it is all
+   # but a few lines
+   a0 := b0 := 1
+   a1 := *old
+   b1 := *new
+   while a0 <= a1 & b0 <= b1 & old[a0] == new[b0] do {
+      a0 +:= 1
+      b0 +:= 1
+      }
+   while a1 >= a0 & b1 >= b0 & old[a1] == new[b1] do {
+      a1 -:= 1
+      b1 -:= 1
+      }
+   H := []
+   if a0 > a1 | b0 > b1 then {
+      if a0 <= a1 | b0 <= b1 then
+         put(H, diff_hunk(a0, a1 - a0 + 1, b0, b1 - b0 + 1))
+      return H
+      }
+   # numbers stand for the lines: equal ones for equal lines
+   ids := table()
+   A := []
+   every s := old[a0 to a1] do {
+      /ids[s] := *ids + 1
+      put(A, ids[s])
+      }
+   B := []
+   every s := new[b0 to b1] do {
+      /ids[s] := *ids + 1
+      put(B, ids[s])
+      }
+   L := []
+   diff_part(L, A, 1, *A, B, 1, *B)
+   every h := !L do {
+      h.a +:= a0 - 1
+      h.b +:= b0 - 1
+      # two that touch are one
+      if H[-1].a + H[-1].an = h.a & H[-1].b + H[-1].bn = h.b then {
+         H[-1].an +:= h.an
+         H[-1].bn +:= h.bn
+         }
+      else put(H, h)
+      }
+   return H
+end
+
+#
+# Put the differences between A[a0..a1] and B[b0..b1] in list H.
+#
+procedure diff_part(H, A, a0, a1, B, b0, b1)
+   local P, p, i, j
+   while a0 <= a1 & b0 <= b1 & A[a0] = B[b0] do {
+      a0 +:= 1
+      b0 +:= 1
+      }
+   while a1 >= a0 & b1 >= b0 & A[a1] = B[b1] do {
+      a1 -:= 1
+      b1 -:= 1
+      }
+   if a0 > a1 | b0 > b1 then {
+      if a0 <= a1 | b0 <= b1 then
+         put(H, diff_hunk(a0, a1 - a0 + 1, b0, b1 - b0 + 1))
+      return
+      }
+   if diff_exact(H, A, a0, a1, B, b0, b1) then return
+   # many lines differ: cut the texts at lines that are once in each
+   P := diff_anchors(A, a0, a1, B, b0, b1)
+   if *P = 0 then {
+      put(H, diff_hunk(a0, a1 - a0 + 1, b0, b1 - b0 + 1))
+      return
+      }
+   i := a0
+   j := b0
+   every p := !P do {
+      diff_part(H, A, i, p[1] - 1, B, j, p[2] - 1)
+      i := p[1] + 1
+      j := p[2] + 1
+      }
+   diff_part(H, A, i, a1, B, j, b1)
+end
+
+#
+# The fewest differences between A[a0..a1] and B[b0..b1], by the
+# greedy algorithm of E. Myers; fails, with nothing put in H, if there
+# are more than MAX_EDITS of them.
+#
+procedure diff_exact(H, A, a0, a1, B, b0, b1)
+   local n, m, limit, V, trace, d, k, x, y, i, L, px, py, pk, W, h
+   n := a1 - a0 + 1
+   m := b1 - b0 + 1
+   limit := n + m
+   limit >:= MAX_EDITS
+   if abs(n - m) > limit then fail
+   # V[k + limit + 2] is how far down A a path on diagonal k has come
+   V := list(2 * limit + 3, 0)
+   trace := []
+   every d := 0 to limit do {
+      put(trace, V[limit + 2 - d - 1 : limit + 2 + d + 2])
+      every k := -d to d by 2 do {
+         i := k + limit + 2
+         x := if k = -d | (k ~= d & V[i - 1] < V[i + 1]) then V[i + 1]
+              else V[i - 1] + 1
+         y := x - k
+         if x <= n & y <= m then
+            while A[a0 + x] = B[b0 + y] & x < n & y < m do {
+               x +:= 1
+               y +:= 1
+               }
+         V[i] := x
+         if x >= n & y >= m then break break
+         }
+      }
+   if /x | x < n | y < m then fail
+
+   # go back along the path; what is not on a diagonal differs
+   L := []
+   x := n
+   y := m
+   every d := *trace - 1 to 1 by -1 do {
+      W := trace[d + 1]                 # diagonal k is W[k + d + 2]
+      k := x - y
+      pk := if k = -d | (k ~= d & W[k + d + 1] < W[k + d + 3]) then k + 1
+            else k - 1
+      px := W[pk + d + 2]
+      py := px - pk
+      # the step went from (px, py) to the line below or beside it
+      h := if pk > k then diff_hunk(px, 0, py, 1) else diff_hunk(px, 1, py, 0)
+      if \L[1] & L[1].a = h.a + h.an & L[1].b = h.b + h.bn then {
+         L[1].a := h.a
+         L[1].b := h.b
+         L[1].an +:= h.an
+         L[1].bn +:= h.bn
+         }
+      else push(L, h)
+      x := px
+      y := py
+      }
+   every h := !L do {
+      h.a +:= a0
+      h.b +:= b0
+      put(H, h)
+      }
+   return
+end
+
+#
+# The lines that are once in A[a0..a1] and once in B[b0..b1], as many
+# as are in the same order in both: a list of pairs of indices.
+#
+procedure diff_anchors(A, a0, a1, B, b0, b1)
+   local at, i, j, k, lo, hi, tails, before, P, p
+   at := table()
+   every i := a0 to a1 do at[A[i]] := if member(at, A[i]) then 0 else i
+   before := table()
+   P := table()
+   every j := b0 to b1 do
+      if \at[B[j]] > 0 then
+         P[B[j]] := if member(P, B[j]) then 0 else j
+   # the longest rising chain of places in B, in the order of A
+   tails := []
+   every i := a0 to a1 do
+      if at[A[i]] = i & (j := \P[A[i]]) > 0 then {
+         lo := 1
+         hi := *tails + 1
+         while lo < hi do {
+            k := (lo + hi) / 2
+            if tails[k][2] < j then lo := k + 1 else hi := k
+            }
+         p := [i, j]
+         before[p] := tails[0 < lo - 1]
+         if lo > *tails then put(tails, p) else tails[lo] := p
+         }
+   P := []
+   p := tails[-1] | return P
+   while push(P, \p) do p := before[p]
+   return P
+end
+
+#
+# What makes text old of text new where hunk h is, or the whole of it
+# without h: a list of replacements [l1, c1, l2, c2, s], in the order of
+# the text, as an editor's replace_ranges() takes them.
+#
+procedure diff_edits(old, new, H)
+   local L, h, s
+   L := []
+   every h := !H do {
+      s := ""
+      every s ||:= old[h.a to h.a + h.an - 1] || "\n"
+      put(L,
+         if h.bn > 0 & h.an > 0 then
+            [h.b, 1, h.b + h.bn - 1, *new[h.b + h.bn - 1] + 1, s[1:-1]]
+         else if h.b + h.bn <= *new then
+            # whole lines come before, or go up to, the line that follows
+            [h.b, 1, h.b + h.bn, 1, s]
+         else if h.b > 1 then
+            # at the end of the text: with the line end before them
+            [h.b - 1, *new[h.b - 1] + 1, h.b + h.bn - 1,
+             *new[h.b + h.bn - 1] + 1, if h.an > 0 then "\n" || s[1:-1] else ""]
+         else [1, 1, h.bn, *new[h.bn] + 1, s[1:-1] | ""])
+      }
+   return L
+end
+
+#
+# The hunk of list H that has line i of the new text, or, where lines
+# were removed, that is at line i; fails if there is none.
+#
+procedure diff_hunk_at(H, i)
+   local h
+   every h := !H do
+      if h.b <= i < h.b + (h.bn | 1) then return h
+end

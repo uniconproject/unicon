@@ -25,6 +25,7 @@ class BufferTabItem : TabItem (
    modified,      # non-null if changed since it was read or saved
    clean,         # its lines as they were then
    clean_eol,     # and its line ends
+   stamp,         # the buffer_stamp() of the file then, or "gone"
    eol,           # "LF" or "CRLF": how lines end in the file
    final_newline  # non-null if the last line of the file has a line end
    )
@@ -59,6 +60,41 @@ class BufferTabItem : TabItem (
    method keep_clean()
       clean := copy(children[1].contents)
       clean_eol := eol
+      stamp := buffer_stamp(\path) | "gone"
+   end
+
+   #
+   # The file has been given the buffer_text t by another program, and
+   # the buffer keeps its own text, which differs from it.
+   #
+   method keep_over(t)
+      clean := t.lines
+      clean_eol := t.eol
+      modified := 1
+      show_label()
+   end
+
+   #
+   # Succeeds if the lines L, with line ends e, are the text of the
+   # buffer.
+   #
+   method is_text(L, e)
+      return eol == e & buffer_same(children[1].contents, L)
+   end
+
+   #
+   # Succeeds if they are the text that was in the file when it was read
+   # or saved.
+   #
+   method has_text(L, e)
+      return clean_eol == e & buffer_same(\clean, L)
+   end
+
+   #
+   # Succeeds if the text is not that one any more.
+   #
+   method is_edited()
+      return not has_text(children[1].contents, eol)
    end
 
    #

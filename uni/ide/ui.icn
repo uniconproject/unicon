@@ -140,6 +140,7 @@ class UIDE : Dialog(
                                    "font=" || chrome_font)) then
          if not (blank_window := open("u_ide_blank", "g", "canvas=hidden"))
          then return "can't open window"
+      ide.files.load(blank_window)
       if /win_position then win_position := "2,3"
       if /height then height := WAttrib(blank_window, "displayheight") - 150
       if /width then width := WAttrib(blank_window, "displaywidth") - 150
@@ -193,6 +194,7 @@ class UIDE : Dialog(
       if *startfiles > 1 then
          FileTabSet.set_which_one(FileTabSet.children[1])
       menubar.set_font()
+      ide.files.started(0 < *startfiles | &null)
       set_focus(ide.CurrentEditBox())
       ide.sync()
    end
@@ -205,6 +207,7 @@ class UIDE : Dialog(
    #
    method process_event(e)
       local cmd, c
+      if /unique_flag then ide.files.before_event()
       if e === "\e" & /unique_flag & Finder.is_shown() &
          not (focus === ide.CurrentEditBox() & \focus.popup) then
          return Finder.close()

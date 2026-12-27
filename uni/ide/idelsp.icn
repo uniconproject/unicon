@@ -1382,7 +1382,7 @@ class IdeLsp : Ticker(
    # Undo.  The cursor stays where it is in the text.
    #
    method apply_edits(c, L)
-      local eb, R, t, a, b, x, y, i, s, n
+      local eb, R, t, a, b, s
       eb := c.children[1]
       R := []
       every t := !L do {
@@ -1394,30 +1394,7 @@ class IdeLsp : Ticker(
          put(R, [a[1], a[2], b[1], b[2], s, a[1] * 100000 + a[2]])
          }
       if *R = 0 then return
-      R := sortf(R, 6)
-      y := eb.cursor_y
-      x := eb.cursor_x
-      # where the cursor's place in the text comes to be
-      every i := *R to 1 by -1 do {
-         t := R[i]
-         n := 0
-         every find("\n", t[5]) do n +:= 1
-         if t[3] < eb.cursor_y | (t[3] = eb.cursor_y & t[4] <= eb.cursor_x) then {
-            if t[3] = eb.cursor_y & t[1] = t[3] & n = 0 then
-               x +:= *t[5] - (t[4] - t[2])
-            y +:= n - (t[3] - t[1])
-            }
-         }
-      eb.start_handle()
-      eb.replace_ranges(R)
-      eb.clear_mark()
-      y <:= 1
-      y >:= *eb.contents
-      eb.cursor_y := y
-      x <:= 1
-      x >:= *eb.contents[y] + 1
-      eb.cursor_x := x
-      eb.end_handle()
+      eb.change_text(sortf(R, 6))
       return
    end
 

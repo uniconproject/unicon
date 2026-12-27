@@ -15,11 +15,13 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	findbar.icn pattern.icn online.icn about.icn ptyDispatcher.icn \
 	editmenu.icn commands.icn scheme.icn hilite.icn \
 	toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn runconsole.icn \
-	childproc.icn idebuild.icn tryeval.icn trypane.icn
+	childproc.icn idebuild.icn tryeval.icn trypane.icn \
+	session.icn linediff.icn question.icn idefiles.icn
 
 OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
 	uproject.u classbrowser.u utags.u findbar.u pattern.u \
+	session.u linediff.u question.u idefiles.u \
 	online.u about.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
 	scheme.u hilite.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u runconsole.u childproc.u idebuild.u tryeval.u trypane.u
 
@@ -99,6 +101,18 @@ bufferio.u: bufferio.icn
 	$(UC) $(UFLAGS) $<
 
 commands.u: commands.icn
+	$(UC) $(UFLAGS) $<
+
+session.u: session.icn
+	$(UC) $(UFLAGS) $<
+
+linediff.u: linediff.icn
+	$(UC) $(UFLAGS) $<
+
+question.u: question.icn
+	$(UC) $(UFLAGS) $<
+
+idefiles.u: idefiles.icn
 	$(UC) $(UFLAGS) $<
 
 scheme.u: scheme.icn

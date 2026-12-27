@@ -12,8 +12,8 @@ $include "guih.icn"
 #
 # A place in a file, which path names, or in the open buffer tab: from
 # (line, col) to just before endcol, or to (endline, endcol).  kind is
-# that of a decoration, "error" for one, or &null; text is what the row
-# says.  mark is the decoration the row was made from, if there is one:
+# that of a decoration, "error" for one, "added" or "removed" for a
+# line that differs, or &null; text is what the row says.  mark is the decoration the row was made from, if there is one:
 # its line follows the text while it is edited.
 #
 record ide_place_row(tab, path, name, line, col, endline, endcol, kind, text, mark)
@@ -119,7 +119,11 @@ class PlaceList : SelectableScrollArea(
             Fg(cw, sch.hover)
             FillRectangle(cw, vx, top, vw, line_height)
             }
-         if \r.kind then
+         if r.kind === ("added" | "removed") then {
+            Fg(cw, sch[r.kind])
+            FillRectangle(cw, xp + 22, top, 3, line_height)
+            }
+         else if \r.kind then
             ide_glyph(cw, r.kind, xp + 10, yp - 8, 16,
                       case r.kind of {
                          "error":   sch.err

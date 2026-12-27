@@ -123,12 +123,14 @@ end
 # written back with CR LF.
 #
 procedure buffer_read(path)
-   local f, s, lines, eol, final_newline, i
+   return buffer_parse(buffer_contents(path))
+end
 
-   f := open(path, "ru") | fail
-   s := ""
-   while s ||:= reads(f, 65536)
-   close(f)
+#
+# The buffer_text of string s, the contents of a file.
+#
+procedure buffer_parse(s)
+   local lines, eol, final_newline, i
 
    lines := []
    s ? {
@@ -350,4 +352,42 @@ end
 #
 procedure buffer_is_binary(lines)
    return upto('\0', lines[1 to (100 > *lines | 100)])
+end
+
+#
+# The stat() of the file or folder at path; if it is a link, that of what
+# the link names.
+#
+procedure buffer_stat(path)
+   return stat(buffer_real(path))
+end
+
+#
+# What tells which file path names, whatever the path is: a string that
+# is the same for a link and for the file.  Fails if there is none, or
+# where the system does not say.
+#
+procedure buffer_id(path)
+   local s
+   s := buffer_stat(path) | fail
+   if s.ino ~= 0 then return s.dev || " " || s.ino
+end
+
+#
+# What tells whether the file at path was written since: a string that
+# is another one then.  Fails if there is no such file.
+#
+procedure buffer_stamp(path)
+   local s
+   s := buffer_stat(path) | fail
+   return s.mtime || " " || s.ctime || " " || s.size || " " || s.ino
+end
+
+#
+# Succeeds if the lists of lines a and b are the same text.
+#
+procedure buffer_same(a, b)
+   local i
+   if *a ~= *b | (a[i := 1 to *a] ~== b[i]) then fail
+   return
 end

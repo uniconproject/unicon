@@ -26,6 +26,18 @@ class ptyDispatcher : Dispatcher (connections, inputs)
    end
 
    #
+   # A click on a window that waits for a dialog brings the dialog to the
+   # front: it may be behind that window.
+   #
+   method do_event()
+      local d
+      every d := !dialogs do
+         if \d.is_blocked_flag & &lpress === !Pending(d.win) then
+            every Raise((!list_unblocked()).win)
+      return self.Dispatcher.do_event()
+   end
+
+   #
    # Loop until dialog r is closed processing inputs, events and tickers.
    # If r is omitted, then loop until there are no open dialogs.
    # this is a replacement method

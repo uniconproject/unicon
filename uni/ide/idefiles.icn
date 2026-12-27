@@ -1,0 +1,437 @@
+#
+# idefiles.icn - what the IDE remembers of its files, and what other
+# programs do with them
+#
+# IdeFiles keeps the session (session.icn): the open files, the places
+# in them and the place of the window come back when the IDE is started
+# without files.  It also notices when a file that is open was written
+# or removed by another program.
+#
+# A buffer has a stamp of its file as it was read or written last
+# (BufferTabItem).  The stamps are compared when the user comes back to
+# the IDE, that is, with the first event after a pause, while there are
+# events every few seconds, and before a file is saved.  A file whose
+# stamp is another one is read: if its text is not the one the buffer
+# began with, the buffer takes it, unless the user has changed the
+# text.  Then the user is asked.
+#
+
+import gui
+$include "guih.icn"
+
+$define PAUSE_MS 1500         # without events: the user may have been away
+$define CHECK_MS 5000         # between two checks while there are events
+$define SAVE_MS 2000          # after a file was opened or closed
+
+global ide_reopen             # "off": the last session is not opened again
+
+class IdeFiles : Ticker(
+   name,        # name of the file of the session
+   last,        # the session as it was read or written last
+   recent,      # paths of the recent files
+   keeps,       # non-null if this IDE's files are the next session
+   damaged,     # non-null if that file could not be used
+   opening,     # non-null while the files of the session are opened
+   event_time,  # time of the last event
+   check_time,  # time of the last check
+   checking     # non-null while the files are checked
+   )
+
+   method now()
+      return gui::dispatcher.curr_time_of_day()
+   end
+
+   # ------------------------------------------------------------------
+   # The session
+   # ------------------------------------------------------------------
+
+   #
+   # Read the session.  The window opens where it was, if that is on
+   # the screen, of which W is a window.
+   #
+   method load(W)
+      local s, p, dw, dh
+      name := session_name()
+      if s := session_read(name) then
+         if /s then damaged := 1
+         else last := s
+      recent := last.recent
+      if ide_reopen === "off" then return
+      p := \last.window | return
+      dw := WAttrib(W, "displaywidth")
+      dh := WAttrib(W, "displayheight")
+      if p[3] < 100 | p[4] < 100 then return
+      width := p[3]
+      width >:= dw
+      height := p[4]
+      height >:= dh
+      if 0 <= p[1] < dw - 100 & 0 <= p[2] < dh - 100 then
+         win_position := p[1] || "," || p[2]
+   end
+
+   #
+   # Beside the file of settings.
+   #
+   method session_name()
+$ifdef _MS_WINDOWS_NT
+      return getenv("HOME" | "HOMEDIR" | "LOCALAPPDATA") || "\\_uisession"
+$else
+      return getenv("HOME") || "/.uisession"
+$endif
+   end
+
+   #
+   # The IDE has started; with_files is non-null if it was given files
+   # to open.  Then they are what the user wants, and the last session
+   # is left for the next time.
+   #
+   method started(with_files)
+      event_time := check_time := now()
+      if \damaged then
+         ide.notice("The file of the last session, " || name ||
+                    ", is damaged: it is not used")
+      if \with_files | ide_reopen === "off" then {
+         if /with_files then keeps := 1
+         return
+         }
+      keeps := 1
+      open_session()
+   end
+
+   #
+   # Open the files of the last session at the places they were at.
+   #
+   method open_session()
+      local p, c, n, gone, active
+      n := gone := 0
+      opening := 1
+      every p := !last.files do
+         if not is_file(p.path) then gone +:= 1
+         else if c := ide.handle_openfile( , p.path) then {
+            n +:= 1
+            show_place(c.children[1], p)
+            }
+      if active := ide.find_tab(\last.active) then
+         uidlog.FileTabSet.set_which_one(active)
+      opening := &null
+      if n + gone > 0 then
+         ide.notice("Opened " || n || (if n = 1 then " file" else " files") ||
+                    " of the last session" ||
+                    (if gone > 0 then "; " || gone ||
+                       (if gone = 1 then " is" else " are") || " not there any more"
+                     else ""))
+   end
+
+   #
+   # Put the cursor of editor eb at the session_place p.
+   #
+   method show_place(eb, p)
+      local l, c
+      l := p.line
+      l >:= *eb.contents
+      l <:= 1
+      c := p.col
+      c >:= *eb.contents[l] + 1
+      c <:= 1
+      eb.show_range(l, c)
+      eb.show_from(p.top)
+   end
+
+   method is_file(path)
+      return stat(path).mode[1] ~== "d"
+   end
+
+   #
+   # A file was opened or closed: its path is among the recent ones, and
+   # the session is written soon.  c is the tab of a file that was
+   # opened.
+   #
+   method changed(c)
+      session_recent(recent, \(\c).path)
+      if /opening then start(SAVE_MS, SAVE_MS, 1)
+   end
+
+   method tick()
+      stop()
+      save() | ide.notice("Cannot write " || name || ": " || buffer_error)
+   end
+
+   #
+   # Write the session.  When this IDE was started for some files, the
+   # last session stays as it is but for the recent files.
+   #
+   method save()
+      local s, c, eb, old
+      # another IDE may have written it
+      old := session_read(name)
+      if s := \old then {
+         session_merge(recent, s.recent)
+         }
+      else s := last
+      if \keeps then {
+         s := session_new()
+         s.folder := folder()
+         every c := !uidlog.FileTabSet.children do
+            if \c.path then {
+               eb := c.children[1]
+               put(s.files, session_place(c.path, eb.cursor_y, eb.cursor_x,
+                                          eb.first_shown()))
+               }
+         s.active := ide.CurrentTabItem().path
+         s.window := window_place() | last.window
+         }
+      s.recent := recent
+      last := s
+      return session_write(name, s)
+   end
+
+   #
+   # The path of the folder that is open, or &null.
+   #
+   method folder()
+      return &null
+   end
+
+   method window_place()
+      local W
+      W := \uidlog.win | fail
+      return [integer(WAttrib(W, "posx")), integer(WAttrib(W, "posy")),
+              WAttrib(W, "width"), WAttrib(W, "height")]
+   end
+
+   #
+   # The IDE ends.
+   #
+   method quit()
+      stop()
+      save() | write(&errout, "ui: cannot write ", name, ": ", buffer_error)
+   end
+
+   #
+   # The recent files that are there.
+   #
+   method recent_files()
+      local r
+      every r := !recent do
+         if is_file(r) then suspend r
+   end
+
+   # ------------------------------------------------------------------
+   # Files that other programs change
+   # ------------------------------------------------------------------
+
+   #
+   # An event is about to be handled: see to the files if the user may
+   # have been away, or if that was not done for some time.
+   #
+   method before_event()
+      local t
+      t := now()
+      if t - event_time > PAUSE_MS | t - check_time > CHECK_MS then check()
+      event_time := now()
+   end
+
+   #
+   # Compare the open files with the ones on disk.
+   #
+   method check()
+      if \checking then return
+      checking := 1
+      every check_file(!copy(uidlog.FileTabSet.children))
+      check_time := now()
+      checking := &null
+   end
+
+   method check_file(c)
+      local s, t, a
+      \c.path | return
+      s := buffer_stamp(c.path) | "gone"
+      if s == c.stamp then return
+      if s == "gone" then {
+         c.stamp := s
+         c.set_modified(1)
+         ide.notice(c.path || " was removed: its text is kept here")
+         return
+         }
+      if not (t := buffer_read(c.path)) then {
+         # it cannot be read now; perhaps it is being written
+         return
+         }
+      c.stamp := s
+      # whether the last line has a line end cannot be edited here
+      if c.is_text(t.lines, t.eol) | c.has_text(t.lines, t.eol) then
+         c.final_newline := t.final_newline
+      if c.is_text(t.lines, t.eol) then {
+         # the text of the buffer is in the file
+         if \c.modified then c.set_modified()
+         }
+      else if c.has_text(t.lines, t.eol) then return
+      else if not c.is_edited() then take(c, t)
+      else {
+         a := ask(c, "was changed on disk by another program,",
+                  "and it has changes here that are not saved.",
+                  t, "Keep Mine", "Reload") | "Keep Mine"
+         if a == "Reload" then take(c, t)
+         else c.keep_over(t)
+         }
+   end
+
+   #
+   # Ask what to do about tab c, whose file has the buffer_text t now:
+   # the lines are what the question says after its name.  "Show
+   # Differences" is one more answer; the question comes again after it.
+   #
+   method ask(c, s1, s2, t, answers[])
+      local a
+      uidlog.FileTabSet.set_which_one(c)
+      ide.sync()
+      put(answers, "Show Differences")
+      repeat {
+         uidlog.validate()
+         a := ide_question ! ([[c.buffer_name() || " " || s1, s2]] ||| answers) | fail
+         if a ~== "Show Differences" then return a
+         show_differences(c, t)
+         if answers[-1] == "Show Differences" then pull(answers)
+         }
+   end
+
+   #
+   # Show in the Results tab the lines of tab c that are not those of
+   # the buffer_text t, the text on disk.
+   #
+   method show_differences(c, t)
+      local rows, h, L, i, n
+      L := c.children[1].contents
+      rows := []
+      every h := !diff_lines(t.lines, L) do {
+         n := h.b
+         n >:= *L
+         every i := h.a to h.a + h.an - 1 do
+            put(rows, ide_place_row(c, c.path, "on disk", n, 1, n, 1, "removed",
+                                    t.lines[i]))
+         every i := h.b to h.b + h.bn - 1 do
+            put(rows, ide_place_row(c, c.path, "here", i, 1, i, 1, "added", L[i]))
+         }
+      uidlog.ResultBox.set_rows(rows)
+      ide.show_tab("results")
+   end
+
+   #
+   # Give tab c the buffer_text t, as one step for Undo.
+   #
+   method take(c, t)
+      local eb, top
+      eb := c.children[1]
+      top := eb.first_shown()
+      c.eol := t.eol
+      c.final_newline := t.final_newline
+      eb.change_text(diff_edits(t.lines, eb.contents,
+                                diff_lines(t.lines, eb.contents)))
+      eb.show_from(top)
+      c.set_modified()
+      ide.notice(c.buffer_name() || " was changed on disk: it is loaded again")
+   end
+
+   #
+   # Succeeds if tab c may be written over its file: the file is as it
+   # was when it was read, or the user says so.
+   #
+   method may_write(c)
+      local s, t, a
+      s := buffer_stamp(c.path) | return
+      if s == c.stamp then return
+      # another file has the place of one that was removed, or was made
+      # where there was none
+      t := buffer_read(c.path) | return
+      if c.has_text(t.lines, t.eol) | c.is_text(t.lines, t.eol) then {
+         c.final_newline := t.final_newline
+         return
+         }
+      a := ask(c, "was changed on disk by another program", "after it was opened here.",
+               t, "Cancel", "Reload", "Write over It") | fail
+      if a == "Write over It" then return
+      if a == "Reload" then take(c, t)
+   end
+
+   #
+   # Save every file that was changed; a new buffer that has no file is
+   # asked for one.
+   #
+   method save_all()
+      local c, n, back
+      back := ide.CurrentTabItem()
+      n := 0
+      every c := !copy(uidlog.FileTabSet.children) do
+         if c.is_modified() then {
+            ide.on_save_btn( , c) | break
+            n +:= 1
+            }
+      if ide.CurrentTabItem() ~=== back then uidlog.FileTabSet.set_which_one(back)
+      ide.notice("Saved " || n || (if n = 1 then " file" else " files"))
+   end
+
+   initially
+      self.Ticker.initially()
+      last := session_new()
+      recent := []
+      event_time := check_time := 0
+end
+
+#
+# The submenu with the files that were open lately.  Its items are made
+# when it is opened.
+#
+class RecentMenu : Menu(
+   paths        # the item of each file -> its path
+   )
+
+   method display()
+      if /temp_win then fill()
+      self.Menu.display()
+   end
+
+   method fill()
+      local m, p, dir
+      children := []
+      paths := table()
+      every p := ide.files.recent_files() do {
+         m := IdeMenuItem()
+         m.set_label(file_name(p))
+         dir := p[1:-*file_name(p)]
+         m.set_label_right(short(trim(dir, '/\\')))
+         m.connect(self, "on_item", ACTION_EVENT)
+         paths[m] := p
+         add(m)
+         }
+      if *children = 0 then {
+         m := IdeMenuItem()
+         m.set_label("No recent files")
+         m.set_is_shaded()
+         add(m)
+         }
+      set_parent_component(parent_component)
+      resize()
+   end
+
+   #
+   # Directory s as the menu shows it: ~ is the home directory, and of
+   # a long one the end is shown.
+   #
+   method short(s)
+      local h
+      h := getenv("HOME")
+      if s ? (=\h & (any('/\\') | pos(0))) then s := "~" || s[*h + 1:0]
+      if *s > 50 then s := "..." || s[-47:0]
+      return s
+   end
+
+   method on_item(ev)
+      ide.handle_openfile( , \paths[ev.get_source()])
+   end
+
+   initially(a[])
+      self.Menu.initially()
+      set_label("Open Recent")
+      paths := table()
+      set_fields(a)
+end

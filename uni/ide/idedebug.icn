@@ -1249,21 +1249,25 @@ class IdeDebug : Ticker(
    # ------------------------------------------------------------------
 
    #
-   # Write to f, the file of settings, a line for each breakpoint.
+   # The lines of the file of settings: one for each breakpoint and each
+   # expression that is watched.
    #
-   method save_settings(f)
-      local c, p, d
+   method settings()
+      local c, p, d, L
       every c := !uidlog.FileTabSet.children do
          breakpoints[\c.path] := breakpoints_in(c)
+      L := []
       every p := !sort([: key(breakpoints) :]) do
          every d := !breakpoints[p] do
-            write(f, "breakpoint=", p, ":", d.line, ":" || \d.condition | "")
-      every write(f, "watch=", (!watched).text)
+            put(L, "breakpoint=" || p || ":" || d.line ||
+                (":" || \d.condition | ""))
+      every put(L, "watch=" || (!watched).text)
+      return L
    end
 
    #
    # Take a line of the file of settings: name=s.  Fails if it is not
-   # one that save_settings() writes.
+   # one that settings() gives.
    #
    method load_setting(name, s)
       local p, i, cond

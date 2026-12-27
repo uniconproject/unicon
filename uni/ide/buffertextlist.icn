@@ -912,6 +912,19 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
+   # The number of the first line in view, and moving the view so that
+   # line n is that one.
+   #
+   method first_shown()
+      return get_first_line() | 1
+   end
+
+   method show_from(n)
+      (\vsb).set_value((n - 1) * line_height)
+      refresh(1)
+   end
+
+   #
    # Move the view by n lines.
    #
    method scroll_lines(n)
@@ -1274,6 +1287,38 @@ class BuffEditableTextList : EditableTextList(
       ce.close()
       undo_manager.add_edit(ce)
       changed := 1
+   end
+
+   #
+   # Make the replacements of list L, as replace_ranges() takes them,
+   # in a text that is changed from elsewhere: the cursor stays where it
+   # is in the text, and nothing is selected.
+   #
+   method change_text(L)
+      local x, y, i, n, r
+      y := cursor_y
+      x := cursor_x
+      # where the cursor's place in the text comes to be
+      every i := *L to 1 by -1 do {
+         r := L[i]
+         n := 0
+         every find("\n", r[5]) do n +:= 1
+         if r[3] < cursor_y | (r[3] = cursor_y & r[4] <= cursor_x) then {
+            if r[3] = cursor_y & r[1] = r[3] & n = 0 then
+               x +:= *r[5] - (r[4] - r[2])
+            y +:= n - (r[3] - r[1])
+            }
+         }
+      start_handle()
+      replace_ranges(L)
+      clear_mark()
+      y <:= 1
+      y >:= *contents
+      cursor_y := y
+      x <:= 1
+      x >:= *contents[y] + 1
+      cursor_x := x
+      end_handle()
    end
 
    # @p

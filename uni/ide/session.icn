@@ -1,0 +1,145 @@
+#
+# session.icn - the file that keeps the last session of the IDE
+#
+# The session is what the IDE opens again when it starts: the files,
+# the places in them, the folder and the place of the window; and the
+# list of the files that were open lately.  No graphics here: the
+# procedures are also run by tests/ide.
+#
+# The file is a line that says what it is, a "name=value" line for each
+# thing kept, and the line "end".  Without its first and last line, or
+# with a line that makes no sense, the file is damaged and not used.
+#
+
+$define SESSION_HEAD "Unicon IDE session 1"
+$define RECENT 10             # files in the list of recent ones
+
+#
+# A session: the place of the window as [x, y, width, height] or &null,
+# the path of the folder that is open or &null, the open files as
+# session_places, the path of the one shown, and the paths of the
+# recent files, the last one first.
+#
+record ide_session(window, folder, files, active, recent)
+
+#
+# A file and the place in it: the line and column of the cursor, and the
+# first line in view.
+#
+record session_place(path, line, col, top)
+
+procedure session_new()
+   return ide_session(, , [], , [])
+end
+
+#
+# Read the session in the file with the given name.  Fails if there is
+# no such file; returns &null if it is damaged.
+#
+procedure session_read(name)
+   local f, s, t, ended
+   f := open(name) | fail
+   s := session_new()
+   if not (trim(read(f), '\r') == SESSION_HEAD) then {
+      close(f)
+      return &null
+      }
+   while t := trim(read(f), '\r') do {
+      if t == "end" then {
+         ended := 1
+         break
+         }
+      session_line(s, t) | break
+      }
+   close(f)
+   return if \ended then s else &null
+end
+
+#
+# Take line t of the file into session s; fails if it makes no sense.
+#
+procedure session_line(s, t)
+   local L, v
+   return t ? {
+      if ="window=" then {
+         L := session_numbers(4) | fail
+         pos(0) | fail
+         s.window := L
+         }
+      else if ="folder=" then s.folder := "" ~== tab(0)
+      else if ="active=" then s.active := "" ~== tab(0)
+      else if ="recent=" then put(s.recent, "" ~== tab(0))
+      else if ="file=" then {
+         L := session_numbers(3) | fail
+         =":" | fail
+         v := "" ~== tab(0) | fail
+         put(s.files, session_place(v, L[1], L[2], L[3]))
+         }
+      # a line of a later version is passed over
+      else tab(many(&letters)) & ="="
+      }
+end
+
+#
+# Scan n numbers with a comma between two of them, as a list.
+#
+procedure session_numbers(n)
+   local L, x
+   L := []
+   while *L < n do {
+      if *L > 0 then ="," | fail
+      x := integer(tab(many(&digits)) | (="-" || tab(many(&digits)))) | fail
+      put(L, x)
+      }
+   return L
+end
+
+#
+# Write session s to the file with the given name.  Fails, and the old
+# file stays, if that cannot be done.  A path with a line end in it
+# cannot be kept.
+#
+procedure session_write(name, s)
+   local L, x, t
+   L := [SESSION_HEAD]
+   if \s.window then {
+      t := "window=" || s.window[1]
+      every t ||:= "," || s.window[2 to 4]
+      put(L, t)
+      }
+   put(L, "folder=" || session_plain(\s.folder))
+   every x := !s.files do
+      put(L, "file=" || x.line || "," || x.col || "," || x.top || ":" ||
+             session_plain(x.path))
+   put(L, "active=" || session_plain(\s.active))
+   every put(L, "recent=" || session_plain(!s.recent))
+   put(L, "end")
+   return buffer_write(name, L, "LF", 1)
+end
+
+#
+# Put the paths of list M that are not in list L after them, while there
+# is room.
+#
+procedure session_merge(L, M)
+   local p
+   every p := !M do
+      if *L < RECENT & not buffer_same_path(!L, p) then put(L, p)
+   return L
+end
+
+procedure session_plain(path)
+   if not upto('\n\r', path) then return path
+end
+
+#
+# Put path first in list L of recent files, which keeps RECENT of them.
+#
+procedure session_recent(L, path)
+   local i
+   every i := *L to 1 by -1 do
+      if buffer_same_path(L[i], path) then delete(L, i)
+   push(L, path)
+   while *L > RECENT do pull(L)
+   return L
+end

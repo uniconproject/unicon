@@ -11,7 +11,7 @@ include $(srcdir)/../Makedefs
 
 IDESRC=$(srcdir)/../../uni/ide
 # what the tests link from uni/ide
-IDEPARTS=bufferio hilite pattern codetext childproc tryeval
+IDEPARTS=bufferio hilite pattern codetext childproc tryeval session linediff
 
 TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 SKIP=

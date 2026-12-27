@@ -10,7 +10,7 @@ $include "guih.icn"
 class DialogPreferences : Dialog(
       keys_group, keys_standard, keys_emacs,
       colours_group, colours_light, colours_dark,
-      indent_field, autoindent_box, highlight_box,
+      indent_field, autoindent_box, highlight_box, reopen_box,
       font_label, font_button,
       text_button_ok, text_button_cancel
    )
@@ -21,7 +21,7 @@ class DialogPreferences : Dialog(
       # in the middle of the IDE, wherever that is now
       while match("pos=", self.attribs[i := 1 to *self.attribs]) do
          delete(self.attribs, i)
-      self.attrib("pos=" || ide.centred(440, 284))
+      self.attrib("pos=" || ide.centred(440, 318))
    end
 
    #
@@ -39,6 +39,8 @@ class DialogPreferences : Dialog(
       else autoindent_box.set_is_checked()
       if ide_highlight === "off" then highlight_box.clear_is_checked()
       else highlight_box.set_is_checked()
+      if ide_reopen === "off" then reopen_box.clear_is_checked()
+      else reopen_box.set_is_checked()
       font_label.set_label(fontname)
       set_focus(indent_field)
    end
@@ -68,6 +70,7 @@ class DialogPreferences : Dialog(
       ide_indent_width := n
       ide_autoindent := if autoindent_box.is_checked() then "on" else "off"
       ide_highlight := if highlight_box.is_checked() then "on" else "off"
+      ide_reopen := if reopen_box.is_checked() then "on" else "off"
       uidlog.menubar.set_keys(if keys_group.get_which_one() === keys_emacs
                               then "emacs" else "standard")
       uidlog.menubar.apply_settings()
@@ -96,7 +99,7 @@ class DialogPreferences : Dialog(
    method setup()
       local lx, rx, y, dy, l
 
-      self.set_attribs("size=440,284", "label=Preferences")
+      self.set_attribs("size=440,318", "label=Preferences")
       ide_dress(self)
 
       lx := 24
@@ -169,6 +172,13 @@ class DialogPreferences : Dialog(
       highlight_box.set_align("l", "c")
       highlight_box.set_label("Colour Unicon source")
       self.add(highlight_box)
+
+      y +:= dy
+      reopen_box := CheckBox()
+      reopen_box.set_pos(rx, y)
+      reopen_box.set_align("l", "c")
+      reopen_box.set_label("Open the files of the last session at the start")
+      self.add(reopen_box)
 
       y +:= dy
       l := Label()

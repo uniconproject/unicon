@@ -48,6 +48,7 @@ class Mainbar(
    preferences, replace_dialog, unicon_manpage,
    search_menu,
    recent_menu, # the files that were open lately, a RecentMenu
+   close_folder,
    key_items  # the menu items that show a key, each with its command
    )
 
@@ -73,6 +74,18 @@ class Mainbar(
 
    method on_saveas_file(ev)
       ide.on_saveas_btn(ev)
+   end
+
+   method on_quick_open(ev)
+      ide.quick.show()
+   end
+
+   method on_open_folder(ev)
+      ide.folder.ask()
+   end
+
+   method on_close_folder(ev)
+      ide.folder.open()
    end
 
    method on_save_all(ev)
@@ -149,6 +162,10 @@ class Mainbar(
 
    method on_replace(ev)
       uidlog.Finder.open("replace")
+   end
+
+   method on_search_files(ev)
+      uidlog.Finder.open("files")
    end
 
    method on_find_next(ev)
@@ -595,7 +612,7 @@ class Mainbar(
       (\hide_toolbar).set_label((if shows("toolbar") then "Hide" else "Show") ||
                                 " Toolbar")
       (\view_outline).set_label((if shows("outline") then "Hide" else "Show") ||
-                                " Outline")
+                                " Side Pane")
       (\view_bottom).set_label((if shows("bottom") then "Hide" else "Show") ||
                                " Bottom Pane")
    end
@@ -944,9 +961,11 @@ $endif
       menu_1.set_label("File")
       new_file := menu_item(menu_1, "New", "on_new_file", "new")
       open_file := menu_item(menu_1, "Open...", "on_open_file", "open")
+      menu_1.add(recent_menu := RecentMenu())
+      menu_item(menu_1, "Go to File...", "on_quick_open", "quick_open")
+      menu_item(menu_1, "Open Folder...", "on_open_folder")
+      close_folder := menu_item(menu_1, "Close Folder", "on_close_folder")
       close_file := menu_item(menu_1, "Close", "on_close_file", "close")
-      recent_menu := RecentMenu()
-      menu_1.add(recent_menu, 3)
       add_separator(menu_1)
       save_file := menu_item(menu_1, "Save", "on_save_file", "save")
       saveas_file := menu_item(menu_1, "Save As...", "on_saveas_file", "save_as")
@@ -987,6 +1006,7 @@ $endif
       search_menu.set_label("Search")
       menu_item(search_menu, "Find...", "on_find", "find")
       replace := menu_item(search_menu, "Replace...", "on_replace", "replace")
+      menu_item(search_menu, "Search in Files...", "on_search_files", "search_files")
       menu_item(search_menu, "Find Next", "on_find_next", "find_next")
       menu_item(search_menu, "Find Previous", "on_find_prev", "find_prev")
       add_separator(search_menu)
@@ -1004,7 +1024,7 @@ $endif
       menu_bar_1.add(search_menu)
       menu_6 := Menu()
       menu_6.set_label("View")
-      view_outline := menu_item(menu_6, "Hide Outline", "on_view_outline", "outline")
+      view_outline := menu_item(menu_6, "Hide Side Pane", "on_view_outline", "outline")
       view_bottom := menu_item(menu_6, "Hide Bottom Pane", "on_view_bottom", "bottom")
       hide_toolbar := menu_item(menu_6, "Hide Toolbar", "on_hide_toolbar")
       show_view_labels()

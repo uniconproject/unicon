@@ -1,0 +1,408 @@
+#
+# folder.icn - the files of a folder: listing them, finding one by
+# parts of its name and searching the text in them
+#
+# What takes long is done in steps, each of which takes no longer than
+# it is told.  No graphics here: the classes and procedures are also
+# run by tests/ide.
+#
+
+$define MAX_FILES 50000       # files of a folder that are known
+$define MAX_DEPTH 40          # folders within folders
+$define MAX_SIZE 4000000      # a longer file is not searched
+$define MAX_LINE 2000         # nor is what follows in a longer line
+
+#
+# A file or folder in a folder: its name, its path and non-null if it
+# is a folder.
+#
+record folder_entry(name, path, is_folder)
+
+procedure folder_separator()
+$ifdef _MS_WINDOWS_NT
+   return "\\"
+$else
+   return "/"
+$endif
+end
+
+#
+# Succeeds if a file or folder of the given name is not shown: what
+# version control, the compilers and the system put in a folder, and
+# files that are not text.
+#
+procedure folder_hides(name, is_folder)
+   local i, ext
+   static folders, files, exts
+   initial {
+      folders := set()
+      every insert(folders, ".git" | ".svn" | ".hg" | ".bzr" | "CVS" | ".vs" |
+                   ".idea" | "node_modules" | "__pycache__")
+      files := set()
+      # the class database of the translator, and what systems leave
+      every insert(files, ".git" | "uniclass.dir" | "uniclass.pag" | "uniclass.db" |
+                   ".DS_Store" | "Thumbs.db" | "desktop.ini")
+      exts := set()
+      every insert(exts, "u" | "u1" | "u2" | "o" | "a" | "so" | "obj" |
+                   "lib" | "dll" | "dylib" | "exe" | "class" | "pyc" |
+                   "gch" | "pch" | "pdb" | "ilk" | "swp" |
+                   "png" | "gif" | "jpg" | "jpeg" | "bmp" | "ico" | "icns" |
+                   "tif" | "tiff" | "webp" | "pdf" | "dvi" |
+                   "zip" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "7z" | "tar" |
+                   "deb" | "rpm" | "jar" | "apk" | "dmg" | "iso" |
+                   "ttf" | "otf" | "woff" | "woff2" | "wav" | "mp3" | "ogg" |
+                   "mp4" | "mov" | "avi" | "doc" | "docx" | "xls" | "xlsx" |
+                   "ppt" | "pptx" | "gdbm" | "sqlite")
+      }
+   if \is_folder then return member(folders, name) & name
+   if name[-1] == "~" | member(files, name) then return name
+   every i := find(".", name)
+   ext := map(name[\i + 1:0]) | fail
+   return member(exts, ext) & name
+end
+
+#
+# Succeeds if the file at path, one that can be run and whose name says
+# nothing, is no text, as a program is.
+#
+procedure folder_is_program(path)
+   local f, s
+   f := open(path, "ru") | fail
+   s := reads(f, 1024) | ""
+   close(f)
+   return upto('\0', s) & path
+end
+
+#
+# The folder_entrys of folder dir that are shown, folders first, each
+# in the order of their names; fails if dir cannot be read.
+#
+procedure folder_list(dir)
+   local f, name, D, F, L, p, st, sep
+   f := open(dir) | fail
+   sep := folder_separator()
+   if any('/\\', dir[-1]) then sep := ""
+   D := []
+   F := []
+   while name := read(f) do {
+      if name == ("." | "..") then next
+      p := dir || sep || name
+      st := buffer_stat(p).mode | next
+      if st[1] == "d" then {
+         if not folder_hides(name, 1) then put(D, [map(name) || "\t" || name, folder_entry(name, p, 1)])
+         }
+      else if st[1] == "-" & not folder_hides(name) then {
+         if st[4] == "x" & not find(".", name) & folder_is_program(p) then next
+         put(F, [map(name) || "\t" || name, folder_entry(name, p)])
+         }
+      }
+   close(f)
+   L := []
+   every put(L, (!(sortf(D, 1) | sortf(F, 1)))[2])
+   return L
+end
+
+#
+# Path p as it is named in folder dir; p itself if it is not in it.
+#
+procedure folder_relative(p, dir)
+   local d
+   d := dir
+   if not any('/\\', d[-1]) then d ||:= folder_separator()
+   if buffer_same_path(p[1:*d + 1], d) then return p[*d + 1:0]
+   return p
+end
+
+#
+# Succeeds if path p is in folder dir.
+#
+procedure folder_has(dir, p)
+   return folder_relative(p, dir) ~== p & p
+end
+
+#
+# A walk through folder dir and the folders in it: the files of a folder
+# come before those of the folders in it.  A folder that a link names
+# once more is walked through once.
+#
+class FolderWalk(
+   dir,
+   files,       # the paths of the files found
+   todo,        # the folders to go to: paths, the next one last
+   depth,       # path -> how deep it is in dir
+   seen,        # the folders that were read, by device and number
+   done         # non-null when there is nothing left to do
+   )
+
+   #
+   # Go on for at most ms milliseconds.  Fails when the walk is over.
+   #
+   method step(ms)
+      local t, d, L, e, D, st, k, n
+      if \done then fail
+      t := &time
+      repeat {
+         d := pull(todo) | {
+            done := 1
+            fail
+            }
+         n := depth[d]
+         delete(depth, d)
+         if st := buffer_stat(d) & st.ino ~= 0 then {
+            k := st.dev || " " || st.ino
+            if member(seen, k) then next
+            insert(seen, k)
+            }
+         D := []
+         every e := !folder_list(d) do
+            if /e.is_folder then put(files, e.path)
+            else if n < MAX_DEPTH then push(D, e.path)
+         every put(todo, e := !D) do depth[e] := n + 1
+         if *files >= MAX_FILES then {
+            done := 1
+            fail
+            }
+         if &time - t >= ms then return
+         }
+   end
+
+   initially
+      files := []
+      todo := [dir]
+      depth := table()
+      depth[dir] := 1
+      seen := set()
+end
+
+# ----------------------------------------------------------------------
+# Finding a file by parts of its name
+# ----------------------------------------------------------------------
+
+#
+# The paths of list L, which are named as in folder dir, that s means,
+# at most n of them, the best first.  The words of s are parts of the
+# path, in any order and in either case; at least one of them, where
+# that can be, of the file's name.  When no path has them all, the
+# letters of s only have to come in their order in the name.  first is
+# a table with a rank for paths that come before others as good.
+#
+procedure folder_find(L, s, n, first)
+   local words, R, p, q, name, i, r, w, all
+   /first := table()
+   words := []
+   map(s, "\\", "/") ? while tab(upto(~' \t')) do
+      put(words, map(tab(upto(' \t') | 0)))
+   R := []
+   every p := !L do {
+      q := map(map(p, "\\", "/"))
+      i := 0
+      every i := find("/", q)
+      name := q[i + 1:0]
+      r := 0
+      all := 1
+      every w := !words do
+         # better: the name itself, the start of it, a part of it, of
+         # the path
+         if name == w | match(w || ".", name) then r +:= 0
+         else if match(w, name) then r +:= 1
+         else if find(w, name) then r +:= 2
+         else if find(w, q) then r +:= 4
+         else {
+            all := &null
+            break
+            }
+      if \all then put(R, [right(r, 3, "0") || right(\first[p] | 999, 4, "0") ||
+                           right(*p, 5, "0") || q, p])
+      }
+   if *R = 0 & *words = 1 then
+      every p := !L do {
+         q := map(p)
+         every i := upto('/\\', q)
+         name := q[(\i | 0) + 1:0]
+         i := &null
+         if folder_letters(words[1], name) then
+            put(R, [right(*name, 5, "0") || q, p])
+         }
+   R := sortf(R, 1)
+   L := []
+   n >:= *R
+   every put(L, R[1 to n][2])
+   return L
+end
+
+#
+# Succeeds if the letters of w come in that order in s, the first of
+# them at its beginning.
+#
+procedure folder_letters(w, s)
+   local c
+   if s[1] ~== w[1] then fail
+   s ? {
+      every c := !w do tab(find(c) + 1) | fail
+      }
+   return s
+end
+
+# ----------------------------------------------------------------------
+# Searching
+# ----------------------------------------------------------------------
+
+#
+# A line in which a pattern was found: the path of its file, its number,
+# its text and the places in it, a list of lists of the columns where
+# one begins and ends.
+#
+record folder_hit(path, line, text, spans)
+
+#
+# A search for pattern, an ide_pattern, in the files that walk, a
+# FolderWalk, finds, or in the files of list files.  open is a table
+# that has the lines of the files that are open in an editor; they are
+# searched instead of the file on disk.  plain is the text that is
+# searched for, if that is what the pattern is: a file without it need
+# not be looked through line by line.
+#
+class FolderSearch(
+   pattern, plain, walk, files, open_files,
+   next_file,   # index of the file that is next
+   path,        # the file that is looked through, or &null
+   lines,       # its lines
+   at,          # the line that is next
+   hits,        # folder_hits that take() has not given yet
+   last_path,   # the file of the last of them
+   seen,        # buffer_id() of the files looked through
+   open_ids,    # buffer_id() of each open file -> its lines
+   count,       # places found
+   found_in,    # files in which something was found
+   looked,      # files that were looked through
+   skipped,     # files that are too long
+   limit,       # places after which the search ends
+   more,        # non-null if it ended because of that
+   done
+   )
+
+   #
+   # Go on for at most ms milliseconds.  Fails when the search is over.
+   #
+   method step(ms)
+      local t, i, n, L, h, s
+      if \done then fail
+      t := &time
+      repeat {
+         if /path then {
+            if next_file > *files then {
+               if \walk & walk.step(ms) then {
+                  if &time - t >= ms then return
+                  next
+                  }
+               if next_file > *files then {
+                  done := 1
+                  fail
+                  }
+               }
+            begin(files[next_file])
+            next_file +:= 1
+            if /path then {
+               if &time - t >= ms then return
+               next
+               }
+            }
+         # some lines at a time
+         n := at + 200
+         n >:= *lines
+         every i := at to n do {
+            s := lines[i]
+            if *s > MAX_LINE then s := s[1:MAX_LINE + 1]
+            L := []
+            every put(L, ide_matches(pattern, s))
+            if *L > 0 then {
+               if last_path ~=== path then found_in +:= 1
+               last_path := path
+               put(hits, folder_hit(path, i, s, L))
+               count +:= *L
+               if count >= limit then {
+                  more := done := 1
+                  return
+                  }
+               }
+            }
+         at := n + 1
+         if at > *lines then path := lines := &null
+         if &time - t >= ms then return
+         }
+   end
+
+   #
+   # Begin with the file at p; path stays null if there is nothing to
+   # look for in it.
+   #
+   method begin(p)
+      local f, s, st, id
+      # a file is looked through once, though links name it too
+      if id := buffer_id(p) then {
+         if member(seen, id) then return
+         insert(seen, id)
+         }
+      looked +:= 1
+      at := 1
+      if lines := \open_files[p] | \open_ids[\id] then {
+         path := p
+         return
+         }
+      st := buffer_stat(p) | return
+      if st.size > MAX_SIZE then {
+         skipped +:= 1
+         return
+         }
+      f := open(p, "ru") | return
+      s := reads(f, 0 < st.size) | ""
+      close(f)
+      # a program or picture is no text
+      if upto('\0', s, 1, 4096 > *s | 0) then return
+      if *\plain > 0 & not (if \pattern.nocase then find(map(plain), map(s))
+                            else find(plain, s)) then return
+      lines := buffer_parse(s).lines
+      path := p
+      return
+   end
+
+   #
+   # The hits that were found since this was called last.
+   #
+   method take()
+      local L
+      L := hits
+      hits := []
+      return L
+   end
+
+   initially(pat, s, w, L, op)
+      local p
+      pattern := pat
+      plain := s
+      walk := w
+      files := \L | \(\w).files | []
+      open_files := \op | table()
+      seen := set()
+      open_ids := table()
+      every p := key(open_files) do open_ids[buffer_id(p)] := open_files[p]
+      next_file := 1
+      hits := []
+      count := found_in := looked := skipped := 0
+      limit := 5000
+end
+
+#
+# Line s with string t in the place of each of the spans, lists of the
+# columns where one begins and ends.
+#
+procedure folder_replaced(s, spans, t)
+   local r, c, p
+   r := ""
+   c := 1
+   every p := !spans do {
+      r ||:= s[c:p[1]] || t
+      c := p[2]
+      }
+   return r || s[c:0]
+end

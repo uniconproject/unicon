@@ -16,12 +16,15 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	editmenu.icn commands.icn scheme.icn hilite.icn \
 	toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn runconsole.icn \
 	childproc.icn idebuild.icn tryeval.icn trypane.icn \
-	session.icn linediff.icn question.icn idefiles.icn
+	session.icn linediff.icn question.icn idefiles.icn \
+	folder.icn filetree.icn idefolder.icn \
+	idesearch.icn
 
 OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
 	uproject.u classbrowser.u utags.u findbar.u pattern.u \
 	session.u linediff.u question.u idefiles.u \
+	folder.u filetree.u idefolder.u idesearch.u \
 	online.u about.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
 	scheme.u hilite.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u runconsole.u childproc.u idebuild.u tryeval.u trypane.u
 
@@ -113,6 +116,18 @@ question.u: question.icn
 	$(UC) $(UFLAGS) $<
 
 idefiles.u: idefiles.icn
+	$(UC) $(UFLAGS) $<
+
+folder.u: folder.icn
+	$(UC) $(UFLAGS) $<
+
+filetree.u: filetree.icn
+	$(UC) $(UFLAGS) $<
+
+idefolder.u: idefolder.icn
+	$(UC) $(UFLAGS) $<
+
+idesearch.u: idesearch.icn
 	$(UC) $(UFLAGS) $<
 
 scheme.u: scheme.icn

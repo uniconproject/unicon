@@ -37,6 +37,9 @@ class IDE (
    debug,       # the breakpoints and the debugger, an IdeDebug
    builder,     # runs the compiler, an IdeBuild
    files,       # the session and the files on disk, an IdeFiles
+   folder,      # the open folder, an IdeFolder
+   quick,       # the box that finds a file by its name, a QuickOpen
+   search,      # the search in the files of the folder, an IdeSearch
    debug_tools, # non-null while the tool bar is that of a session
    msg_dir,     # directory that the files named in the Output tab are in
    seen         # what sync() showed last
@@ -169,6 +172,7 @@ class IDE (
          if \c.path then s ||:= " (" || trim(c.filedirectory, '/\\') || ")"
          uidlog.set_title(s || " - Unicon IDE")
          uidlog.FileBrowser.show_file(browser_key(c))
+         uidlog.OutlinePane.files.reveal(c.path)
          }
       if /seen | eb.cursor_y ~=== seen[2] | c ~=== seen[1] then
          uidlog.FileBrowser.follow(eb.cursor_y)
@@ -278,6 +282,10 @@ $endif
       if filename[-2:0] == ".*" then filename := filename[1:-2]
 
       path := buffer_path(filename, dir)
+      if files.is_folder(path) then {
+         folder.open(path)
+         return CurrentTabItem()
+         }
       if c := find_tab(path) then {
          uidlog.FileTabSet.set_which_one(c)
          if c.path ~== path then
@@ -1173,6 +1181,9 @@ initially
    debug := IdeDebug()
    builder := IdeBuild()
    files := IdeFiles()
+   folder := IdeFolder()
+   quick := QuickOpen()
+   search := IdeSearch()
    lsp.hover_first := debug
    lpr := "lpr"
 end

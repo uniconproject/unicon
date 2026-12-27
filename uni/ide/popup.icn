@@ -57,6 +57,8 @@ class EditorOverlay(
    # Tell the editor what there is to draw.
    #
    method update()
+      # another box can have been put on the editor
+      if \(\editor).popup ~=== self then return
       (\editor).set_popup(if \items | \sig | \tip then self else &null)
       return
    end

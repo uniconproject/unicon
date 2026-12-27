@@ -1,0 +1,343 @@
+#
+# idesearch.icn - searching and replacing in the files of the folder
+#
+# The search is done in small steps while the IDE goes on (FolderSearch
+# in folder.icn).  What it finds goes to the Results tab as it is found:
+# a row for each file and, under it, one for each line.  Files that are
+# open here are searched as they are in their editors.
+#
+# A replacement is shown in the rows before it is made.  Then the lines
+# that are shown are changed, if they are still as they were found: in
+# the editors, where Undo takes it back and nothing is saved.  Files
+# that are not open are opened for it; only when they are many, and the
+# user wants it, they are written.
+#
+
+import gui
+$include "guih.icn"
+
+$define SLICE_MS 12           # what is done at a time
+$define SHOW_MS 120           # between two times that new rows are shown
+$define OPEN_MANY 20          # more files than this are not opened unasked
+$define TEXT_MAX 300          # characters of a line in its row
+
+class IdeSearch : Ticker(
+   job,         # the FolderSearch, or &null
+   running,     # non-null until it is over
+   rows,        # ide_place_rows that are not shown yet
+   header,      # the row of the file found in last
+   in_header,   # places found in that file
+   show_time,   # when rows are shown next
+   summary      # what the bar says about the search
+   )
+
+   method now()
+      return gui::dispatcher.curr_time_of_day()
+   end
+
+   method is_running()
+      return \running
+   end
+
+   #
+   # Search for what the bar has.
+   #
+   method begin()
+      local bar, p, s, op, c, L, w
+      bar := uidlog.Finder
+      s := bar.find_field.get_contents()
+      if *s = 0 then return bar.say("Type what to search for")
+      p := bar.pattern() | return bar.say("Bad pattern", 1)
+      bar.last := s
+      if bar.regex_btn.is_checked() then s := &null
+      op := table()
+      L := []
+      every c := !uidlog.FileTabSet.children do
+         if \c.path then {
+            put(L, c.path)
+            op[c.path] := c.children[1].contents
+            }
+      if w := FolderWalk(\ide.folder.path) then L := &null
+      job := FolderSearch(p, s, w, L, op)
+      rows := []
+      header := &null
+      uidlog.ResultBox.set_rows([])
+      uidlog.ResultBox.set_empty("")
+      preview()
+      ide.show_tab("results")
+      running := 1
+      show_time := now() + SHOW_MS
+      summary := "Searching..."
+      bar.say(summary)
+      start(0)
+   end
+
+   #
+   # An option of the pattern changed: search again, if there was a
+   # search.
+   #
+   method again()
+      if \job then begin()
+   end
+
+   #
+   # Forget the search: the Results tab is for something else.
+   #
+   method clear()
+      if \running then stop()
+      job := running := header := summary := &null
+      uidlog.ResultBox.set_replacement()
+      uidlog.Finder.say()
+   end
+
+   method tick()
+      if /running then return stop()
+      if job.step(SLICE_MS) then {
+         collect()
+         if now() >= show_time then {
+            show_rows()
+            show_time := now() + SHOW_MS
+            }
+         }
+      else finish()
+   end
+
+   #
+   # Make rows of what was found.
+   #
+   method collect()
+      local h, r, s, lead, L, p
+      every h := !job.take() do {
+         if /header | header.path ~== h.path then {
+            header := ide_place_row( , h.path, name_of(h.path), h.line,
+                                     h.spans[1][1], h.line, h.spans[1][2], "file", "0")
+            in_header := 0
+            put(rows, header)
+            }
+         in_header +:= *h.spans
+         header.text := string(in_header)
+         # the line without what it begins with, and not all of a long one
+         lead := (many(' \t', h.text) | 1) - 1
+         if h.spans[1][1] - lead > TEXT_MAX / 2 then lead := h.spans[1][1] - 40
+         s := map(h.text[lead + 1:0], "\t", " ")
+         if *s > TEXT_MAX then s := s[1:TEXT_MAX + 1]
+         L := []
+         every p := !h.spans do
+            if p[2] - lead <= *s + 1 & p[1] > lead then
+               put(L, [p[1] - lead, p[2] - lead])
+         put(rows, ide_place_row( , h.path, "", h.line, h.spans[1][1], h.line,
+                                 h.spans[1][2], , s, , L, h))
+         }
+   end
+
+   method name_of(path)
+      return folder_relative(path, \ide.folder.path) | path
+   end
+
+   method show_rows()
+      uidlog.ResultBox.add_rows(rows)
+      rows := []
+      summary := "Searching... " || job.count
+      uidlog.Finder.say(summary)
+   end
+
+   #
+   # The search is over, or is ended before it is, of which s tells.
+   #
+   method finish(s)
+      collect()
+      show_rows()
+      running := &null
+      stop()
+      say_count(job.count, job.found_in, s, if \job.more then "+" else &null)
+      if job.skipped > 0 then
+         ide.notice(job.skipped || (if job.skipped = 1 then " file is" else " files are") ||
+                    " too long and not searched")
+      else if \job.more then
+         ide.notice("The search ended at " || job.count || " places")
+      if job.count = 0 then uidlog.ResultBox.set_empty("Nothing was found.")
+   end
+
+   #
+   # Have the bar say that there are n places in the given number of
+   # files, after s, and with what is in plus after n.
+   #
+   method say_count(n, files, s, plus)
+      /s := ""
+      /plus := ""
+      summary := s || (if n = 0 then "No results"
+                       else n || plus || " in " || files ||
+                            (if files = 1 then " file" else " files"))
+      tell()
+   end
+
+   #
+   # Have the bar say how the search is or was.
+   #
+   method tell()
+      uidlog.Finder.say(summary, if \summary == "No results" then 1 else &null)
+   end
+
+   #
+   # Show in the rows what the replacement in the bar does; without one,
+   # what was found.
+   #
+   method preview()
+      local bar
+      bar := uidlog.Finder
+      if /job | /bar.with_repl | bar.mode ~=== "files" then
+         uidlog.ResultBox.set_replacement()
+      else uidlog.ResultBox.set_replacement(bar.repl_field.get_contents())
+   end
+
+   #
+   # Take row i out of the Results tab, or a file with all its lines:
+   # nothing is replaced there.
+   #
+   method leave_out(i)
+      local L, r, n, k
+      if \running then return
+      L := uidlog.ResultBox.contents
+      r := L[i]
+      if r.kind === "file" then {
+         n := 1
+         while \L[i + n].hit do n +:= 1
+         }
+      else {
+         n := 1
+         k := i - 1
+         while \L[k].hit do k -:= 1
+         L[k].text := string(L[k].text - *r.hit.spans)
+         if L[k].text == "0" then {
+            i := k
+            n := 2
+            }
+         }
+      uidlog.ResultBox.set_contents(L := L[1:i] ||| L[i + n:0])
+      n := k := 0
+      every r := !L do
+         if r.kind === "file" then {
+            n +:= r.text
+            k +:= 1
+            }
+      say_count(n, k)
+   end
+
+   #
+   # Replace what the Results tab shows.
+   #
+   method replace_all()
+      local bar, s, by_file, order, r, c, a, closed, back, n, files, left, m, wrote,
+         failed
+      bar := uidlog.Finder
+      if /job then return bar.say("Search first", 1)
+      if \running then return ide.notice("The search is not over yet")
+      s := bar.repl_field.get_contents()
+      by_file := table()
+      order := []
+      every r := !uidlog.ResultBox.contents do
+         if \r.hit then {
+            if /by_file[r.path] then {
+               by_file[r.path] := []
+               put(order, r.path)
+               }
+            put(by_file[r.path], r.hit)
+            }
+      if *order = 0 then return bar.say("Nothing to replace", 1)
+      closed := 0
+      every r := !order do
+         if not ide.find_tab(r) then closed +:= 1
+      if closed > OPEN_MANY then
+         a := ide_question(["The text is in " || closed || " files that are not open here.",
+                            "Opened, they can be looked at before they are saved.",
+                            "Written, they cannot be changed back with Undo."],
+                           "Open Them", "Write Them", "Cancel") | "Cancel"
+      else a := "Open Them"
+      if a == "Cancel" then return
+
+      back := ide.CurrentTabItem()
+      n := files := left := wrote := 0
+      failed := []
+      every r := !order do {
+         m := &null
+         if c := ide.find_tab(r) then m := replace_in(c, by_file[r], s)
+         else if a == "Write Them" then {
+            m := write_in(r, by_file[r], s) | {
+               put(failed, "Cannot write " || r || ": " || buffer_error)
+               next
+               }
+            if \m > 0 then wrote +:= 1
+            }
+         else if c := ide.handle_openfile( , r) then m := replace_in(c, by_file[r], s)
+         every left +:= *(!by_file[r]).spans
+         if \m > 0 then {
+            n +:= m
+            files +:= 1
+            left -:= m
+            }
+         }
+      # an empty buffer has made way for the first file
+      if back === !uidlog.FileTabSet.children & back ~=== ide.CurrentTabItem() then
+         uidlog.FileTabSet.set_which_one(back)
+      clear()
+      uidlog.ResultBox.set_rows([])
+      s := "Replaced " || n || " in " || files ||
+           (if files = 1 then " file" else " files")
+      uidlog.ResultBox.set_empty(s || "." ||
+         (if files > wrote then "  File > Save All saves what was changed here."
+          else ""))
+      if left > 0 then s ||:= "; " || left || 
+         (if left = 1 then " had changed and was left" else " had changed and were left")
+      ide.notice(s)
+      bar.say(s)
+      if *failed > 0 then ide.show_output(failed)
+      ide.sync()
+   end
+
+   #
+   # Succeeds if line s is the one of folder_hit h.
+   #
+   method is_line(s, h)
+      return s == h.text | (*h.text >= 2000 & match(h.text, s))
+   end
+
+   #
+   # Replace the matches of the folder_hits in list L by s in tab c, as
+   # one step for Undo.  Returns how many were replaced.
+   #
+   method replace_in(c, L, s)
+      local eb, R, h, p
+      eb := c.children[1]
+      R := []
+      every h := !L do
+         if is_line(eb.contents[h.line], h) then
+            every p := !h.spans do put(R, [h.line, p[1], h.line, p[2], s])
+      if *R > 0 then eb.change_text(R)
+      return *R
+   end
+
+   #
+   # The same in the file at path; fails if it cannot be read or
+   # written.
+   #
+   method write_in(path, L, s)
+      local t, h, n, l
+      t := buffer_read(path) | {
+         buffer_error := "it cannot be read"
+         fail
+         }
+      n := 0
+      every h := !L do
+         if is_line(l := t.lines[h.line], h) then {
+            t.lines[h.line] := folder_replaced(l, h.spans, s)
+            n +:= *h.spans
+            }
+      if n > 0 then
+         buffer_write(path, t.lines, t.eol, t.final_newline) | fail
+      return n
+   end
+
+   initially
+      self.Ticker.initially()
+      rows := []
+end

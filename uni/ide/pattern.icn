@@ -7,13 +7,18 @@
 # before a character that is meant as itself (\t is a tab, \d a digit,
 # \w a letter, digit or _, \s a blank).
 #
+# findre() and regexp() of the library try all ways to match, which can
+# take almost forever on a line that nearly matches ("(-+)+x" on a line
+# of dashes).  The IDE matches while the user types, so here the time
+# for a line grows only with its length.
+#
 
 #
-# A compiled pattern: its tree, the characters a match can begin with
-# (&null when it can begin with any, or be empty) and whether letters
-# match in either case.
+# A compiled pattern: the steps that match it and the characters a match
+# can begin with (&null when it can begin with any, or be empty); or,
+# for plain text, that text; and whether letters match in either case.
 #
-record ide_pattern(tree, first, nocase)
+record ide_pattern(steps, first, text, nocase)
 
 #
 # Compile regular expression s; fails if it is not well formed.
@@ -25,18 +30,15 @@ procedure ide_regex(s, nocase)
       pos(0) | fail
       }
    first := ide_re_first(t) | &null
-   return ide_pattern(t, first, nocase)
+   return ide_pattern(ide_re_compile(t), first, , nocase)
 end
 
 #
 # Compile plain text s to a pattern that matches it.
 #
 procedure ide_plain(s, nocase)
-   local L, c
    *s > 0 | fail
-   L := []
-   every c := !s do put(L, ["set", ide_re_chars(c, nocase)])
-   return ide_pattern(["seq", L], L[1][2], nocase)
+   return ide_pattern( , , if \nocase then map(s) else s, nocase)
 end
 
 procedure ide_re_chars(c, nocase)
@@ -161,32 +163,93 @@ procedure ide_re_first(t)
       }
 end
 
+# ----------------------------------------------------------------------
+# Matching
+# ----------------------------------------------------------------------
+
 #
-# Generate the positions at which matches of tree t that begin at
-# position i of s end, the longest first.
+# The program that finds the matches of tree t: a list of steps, which
+# are lists of a name and what it works on.
 #
-procedure ide_re_match(t, s, i)
+#   "set" cs    take one of the characters of cs
+#   "bol" "eol" go on at the beginning, at the end of the line
+#   "or" a b    go on with step a, and if no match follows with step b
+#   "end"       a match ends here
+#
+procedure ide_re_compile(t)
+   local P
+   P := []
+   ide_re_steps(P, t)
+   put(P, ["end"])
+   return P
+end
+
+procedure ide_re_steps(P, t)
+   local step, a
    case t[1] of {
-      "set": if any(t[2], s, i) then return i + 1
-      "seq": suspend ide_re_seq_match(t[2], 1, s, i)
-      "alt": suspend ide_re_match(t[2], s, i) | ide_re_match(t[3], s, i)
-      "opt": suspend ide_re_match(t[2], s, i) | i
-      "rep": suspend ide_re_rep(t, s, i, 0)
-      "bol": if i = 1 then return i
-      "eol": if i = *s + 1 then return i
+      "seq": every ide_re_steps(P, !t[2])
+      "alt": {
+         put(P, step := ["or", *P + 2, 0])
+         ide_re_steps(P, t[2])
+         # the way past the other one
+         put(P, a := ["or", 0, 0])
+         step[3] := *P + 1
+         ide_re_steps(P, t[3])
+         a[2] := a[3] := *P + 1
+         }
+      "opt": {
+         put(P, step := ["or", *P + 2, 0])
+         ide_re_steps(P, t[2])
+         step[3] := *P + 1
+         }
+      "rep": {
+         a := *P + 1
+         if t[3] = 0 then put(P, step := ["or", *P + 2, 0])
+         ide_re_steps(P, t[2])
+         if t[3] = 0 then {
+            put(P, ["or", a, a])
+            step[3] := *P + 1
+            }
+         else put(P, ["or", a, *P + 2])
+         }
+      default: put(P, t)
       }
+   return
 end
 
-procedure ide_re_seq_match(L, k, s, i)
-   if k > *L then return i
-   suspend ide_re_seq_match(L, k + 1, s, ide_re_match(L[k], s, i))
-end
-
-procedure ide_re_rep(t, s, i, n)
-   local j
-   every j := ide_re_match(t[2], s, i) do
-      if j > i then suspend ide_re_rep(t, s, j, n + 1)
-   if n >= t[3] then return i
+#
+# The end of the match of program P that begins at position i of s and
+# is not empty; of several, the one of the first alternative and of the
+# longest repetition.  tried holds the steps that were tried at some
+# position without a match following: they are not tried again, so that
+# the time for a line grows with its length only.
+#
+procedure ide_re_match(P, s, i, tried)
+   local todo, begin, k, step, key
+   begin := i
+   todo := [1, i]
+   while k := pop(todo) do {
+      i := pop(todo)
+      repeat {
+         key := i * (*P + 1) + k
+         if member(tried, key) then break
+         insert(tried, key)
+         step := P[k]
+         case step[1] of {
+            "set": {
+               i := any(step[2], s, i) | break
+               k +:= 1
+               }
+            "or": {
+               if step[2] ~= step[3] then push(todo, i, step[3])
+               k := step[2]
+               }
+            "bol": if i = 1 then k +:= 1 else break
+            "eol": if i = *s + 1 then k +:= 1 else break
+            "end": if i > begin then return i else break
+            }
+         }
+      }
 end
 
 #
@@ -195,13 +258,23 @@ end
 # overlap, and an empty match is none.
 #
 procedure ide_matches(p, s, i)
-   local j
+   local j, t, tried
    /i := 1
+   if t := \p.text then {
+      if \p.nocase then s := map(s)
+      while i := find(t, s, i) do {
+         suspend [i, i + *t]
+         i +:= *t
+         }
+      fail
+      }
+   tried := set()
    while i <= *s + 1 do {
       if \p.first then i := upto(p.first, s, i) | fail
-      if (j := ide_re_match(p.tree, s, i)) > i then {
+      if j := ide_re_match(p.steps, s, i, tried) then {
          suspend [i, j]
          i := j
+         tried := set()
          }
       else i +:= 1
       }

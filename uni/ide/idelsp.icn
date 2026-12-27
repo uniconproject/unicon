@@ -23,6 +23,7 @@ $define FLUSH_MS 150          # pause in typing before the text is sent
 $define USES_MS 300           # rest of the cursor before uses are marked
 $define HOVER_MS 600          # rest of the mouse before a name is described
 $define ANSWER_MS 15000       # time after which an answer is not expected
+$define OPEN_MANY 20          # more files than this are not opened unasked
 $define DEATHS 3              # the server is started again until it has
 $define DEATHS_MS 60000       #   ended this often in this time
 
@@ -150,7 +151,8 @@ class IdeLsp : Ticker(
       cmd := [bintool("ulsp") | "ulsp", "--stdio", "--loglevel", "0"]
       client := LspClient(cmd, log)
       client.listen("textDocument/publishDiagnostics", self, "on_diagnostics")
-      if client.start(path_to_uri(ide.dialog_directory())) then {
+      # without a folder, a file is looked at with those in its directory
+      if client.start(path_to_uri(\ide.folder.path) | &null) then {
          state := "starting"
          gui::dispatcher.add_input(inf := client.input(), self)
          every open_doc(!docs)
@@ -261,6 +263,13 @@ class IdeLsp : Ticker(
       disconnect()
       if start_server() then ide.notice("The language server is started again")
       else ide.notice("ulsp was not found: the language features are off")
+   end
+
+   #
+   # Another folder is open: the server looks for names in its files.
+   #
+   method folder_changed()
+      if is_connected() then restart()
    end
 
    #
@@ -1233,7 +1242,11 @@ class IdeLsp : Ticker(
    method on_definition(result, error, ask)
       local r, L
       if not is_current(ask) then return
-      if type(result) == "list" then result := result[1] | &null
+      if type(result) == "list" then {
+         # a field or method that several classes have: the user chooses
+         if *result > 1 then return show_places(result, ask, "declaration")
+         result := result[1] | &null
+         }
       if /result | not (r := row_of(result)) then {
          ide.notice("No definition of " || ask.what[3] || " was found")
          return
@@ -1243,10 +1256,11 @@ class IdeLsp : Ticker(
 
    #
    # The place of an LSP Location.  Its columns are those of the text
-   # of the open buffer or of the file.
+   # of the open buffer or of the file; texts is a table that keeps the
+   # lines of files that are read, by their paths, for the next call.
    #
-   method row_of(loc, lines)
-      local d, p, a, b, u, r, c
+   method row_of(loc, texts)
+      local d, a, b, u, r, c, lines
       u := loc["uri"]
       r := ide_place_row()
       if d := doc_named(u) then {
@@ -1259,7 +1273,11 @@ class IdeLsp : Ticker(
          r.path := buffer_path(uri_to_path(u))
          r.name := file_name(r.path)
          if c := ide.find_tab(r.path) then lines := c.children[1].contents
-         /lines := (buffer_read(r.path) | fail).lines
+         /lines := \(\texts)[r.path]
+         if /lines then {
+            lines := (buffer_read(r.path) | fail).lines
+            if \texts then texts[r.path] := lines
+            }
          }
       a := place_in(lines, loc["range"]["start"])
       b := place_in(lines, loc["range"]["end"])
@@ -1272,25 +1290,41 @@ class IdeLsp : Ticker(
    end
 
    method find_references()
-      ask_name("references", "on_references",
-               table("context", table("includeDeclaration", "__true__")))
+      if ask_name("references", "on_references",
+                  table("context", table("includeDeclaration", "__true__"))) then
+         ide.notice("Looking for the uses...")
    end
 
    method on_references(result, error, ask)
-      local rows, r, L, x
       if not is_current(ask) then return
+      show_places(result, ask, "use")
+   end
+
+   #
+   # Show the Locations of list result, each of them a what of the name
+   # that ask was about, in the Results tab.
+   #
+   method show_places(result, ask, what)
+      local rows, r, L, x, texts, some
+      texts := table()
       L := []
-      every r := row_of(!\result) do
+      every r := row_of(!\result, texts) do {
          put(L, [r.name, r.line, r.col, r])
+         if r.path ~=== L[1][4].path then some := 1
+         }
+      # in several files, a file is named as it is in the folder
+      if \some then
+         every x := !L do x[1] := x[4].name := ide.search.name_of(\x[4].path)
       rows := []
       every x := !sortf(sortf(sortf(L, 3), 2), 1) do put(rows, x[4])
       if *rows = 0 then {
-         ide.notice("No uses of " || ask.what[3] || " were found")
+         ide.notice("No " || what || "s of " || ask.what[3] || " were found")
          return
          }
+      ide.search.clear()
       uidlog.ResultBox.set_rows(rows)
       ide.show_tab("results")
-      ide.notice(*rows || (if *rows = 1 then " use" else " uses") || " of " ||
+      ide.notice(*rows || " " || what || (if *rows = 1 then "" else "s") || " of " ||
                  ask.what[3])
    end
 
@@ -1388,6 +1422,14 @@ class IdeLsp : Ticker(
          if not is_same(d, ask.what[3]) then
             return ide.notice("The text of " || d.tab.buffer_name() ||
                               " has changed: nothing is renamed")
+      # each file is opened, so that Undo works and nothing is saved yet
+      every u := key(t) do
+         if not doc_named(u) then files +:= 1
+      if files > OPEN_MANY then
+         if not (ide_question(["The name is in " || files || " files that are not open here.",
+                               "They are opened, and are not saved until you save them."],
+                              "Rename", "Cancel") == "Rename") then return
+      files := 0
       c := ide.CurrentTabItem()
       every u := key(t) do {
          d := (doc_named(u).tab | ide.handle_openfile( , buffer_path(uri_to_path(u)))) | next
@@ -1398,7 +1440,8 @@ class IdeLsp : Ticker(
       if ide.CurrentTabItem() ~=== c then uidlog.FileTabSet.set_which_one(c)
       ide.notice("Renamed " || ask.what[2].what[3] || " to " || ask.what[1] || " in " || n ||
                  (if n = 1 then " place" else " places") ||
-                 (if files > 1 then " of " || files || " files" else ""))
+                 (if files > 1 then " of " || files || " files, which are not saved yet"
+                  else ""))
       ide.sync()
    end
 

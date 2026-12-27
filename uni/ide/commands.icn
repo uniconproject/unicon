@@ -55,6 +55,7 @@ procedure ide_commands()
       L := [
          ide_command("new",        ["C-n"],            "on_new_file"),
          ide_command("open",       ["C-o"],            "on_open_file"),
+         ide_command("quick_open", ["C-p"],            "on_quick_open"),
          ide_command("save",       ["C-s"],            "on_save_file"),
          ide_command("save_as",    ["C-S-s"],          "on_saveas_file"),
          ide_command("close",      ["C-w"],            "on_close_file"),
@@ -69,11 +70,12 @@ procedure ide_commands()
          ide_command("select_all", ["C-a"],            "on_select_all", "edit"),
          ide_command("comment",    ["C-/"],            "on_toggle_comment", "edit"),
          ide_command("rename",     ["F2"],             "on_rename", "edit"),
-         ide_command("format",     ["C-S-f"],          "on_format"),
+         ide_command("format",     ["C-S-i"],          "on_format"),
          ide_command("complete",   ["C-Space"],        "on_complete", "edit"),
          ide_command("signature",  ["C-S-Space"],      "on_signature", "edit"),
          ide_command("find",       ["C-f"],            "on_find"),
          ide_command("replace",    ["C-r"],            "on_replace"),
+         ide_command("search_files", ["C-S-f"],        "on_search_files"),
          ide_command("find_next",  ["F3"],             "on_find_next"),
          ide_command("find_prev",  ["S-F3"],           "on_find_prev"),
          ide_command("goto_line",  ["C-g"],            "on_goto_line"),
@@ -133,6 +135,7 @@ end
 # character.  The Command key of macOS and Alt set &meta and leave the
 # character as it is.  Function and cursor keys are integers; Shift
 # with Tab is an integer of its own under X11 and SDL.
+# The character Tab with Control and Shift is Ctrl+Shift+I, then.
 #
 procedure ide_key_name(e)
    local s, c, cmd
@@ -163,7 +166,11 @@ $endif
       # the Command key leaves the character as it is
       if &control | (ide_is_mac() & &meta) then cmd := 1
       s := case e of {
+$ifdef Shift_Tab
+         "\t":        if &control & &shift then "i" else "Tab"
+$else
          "\t":        "Tab"
+$endif
          "\r":        "Return"
          "\b":        "Backspace"
          "\d":        "Delete"

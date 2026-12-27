@@ -54,4 +54,15 @@ procedure main()
    show("re", "o", , t)
    every show("re", "[" | "[a" | "(" | "(a" | "a)" | "*a" | "a\\" |
               "[b-" | "(a|[b-" | "+", , t)
+   # what follows the first way to match decides
+   show("re", "a|ab", , "abab")
+   show("re", "(a|ab)c", , "abc")
+   show("re", "(a|ab)(c|bcd)*d?", , "abcd")
+   show("re", "(a?)+b", , "aab b")
+   show("re", "(|a)b", , "ab b")
+   show("re", "(a*b*)*c", , "abbabc")
+   # repetitions within repetitions, on lines that nearly match
+   show("re", "(-+)+x", , "# " || repl("-", 70))
+   show("re", "((a|b)*c?)*d", , repl("abc", 500))
+   show("re", "(.*)*(.*)*,$", , repl("ab ", 300) || ";")
 end

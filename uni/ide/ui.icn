@@ -207,7 +207,13 @@ class UIDE : Dialog(
    #
    method process_event(e)
       local cmd, c
-      if /unique_flag then ide.files.before_event()
+      if /unique_flag then {
+         ide.files.before_event()
+         if ide.quick.takes(e) then {
+            if \is_open then ide.sync()
+            return
+            }
+         }
       if e === "\e" & /unique_flag & Finder.is_shown() &
          not (focus === ide.CurrentEditBox() & \focus.popup) then
          return Finder.close()
@@ -234,11 +240,12 @@ class UIDE : Dialog(
 
    #
    # Another tab of the bottom pane is shown: the Debug tab has more
-   # lines than the others.
+   # lines than the others, and so has what a search in files found.
    #
    method change(e)
-      set_bottom_lines(if DevTabSet.which_one === debug_tab then DEBUG_LINES
-                       else &null)
+      set_bottom_lines(if DevTabSet.which_one === debug_tab |
+                          (DevTabSet.which_one === tab_results & \ide.search.job)
+                       then DEBUG_LINES else &null)
       if DevTabSet.which_one === try_tab then TryBox.take_focus()
    end
 
@@ -455,7 +462,7 @@ class UIDE : Dialog(
       tab_results := TabItem()
       tab_results.set_label("Results")
       ResultBox := ResultList()
-      ResultBox.set_empty("Find References shows the uses of a name here.")
+      ResultBox.set_empty("The uses of a name and what a search in files finds are shown here.")
       place_list(ResultBox, tab_results)
 
       DevTabSet.add(tab_problems)

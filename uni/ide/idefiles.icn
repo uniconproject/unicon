@@ -90,8 +90,9 @@ $endif
       if \damaged then
          ide.notice("The file of the last session, " || name ||
                     ", is damaged: it is not used")
+      # a folder that it was given begins a session
       if \with_files | ide_reopen === "off" then {
-         if /with_files then keeps := 1
+         if /with_files | \folder() then keeps := 1
          return
          }
       keeps := 1
@@ -105,6 +106,7 @@ $endif
       local p, c, n, gone, active
       n := gone := 0
       opening := 1
+      if is_folder(\last.folder) then ide.folder.open(last.folder)
       every p := !last.files do
          if not is_file(p.path) then gone +:= 1
          else if c := ide.handle_openfile( , p.path) then {
@@ -137,8 +139,12 @@ $endif
       eb.show_from(p.top)
    end
 
+   method is_folder(path)
+      return buffer_stat(path).mode[1] == "d"
+   end
+
    method is_file(path)
-      return stat(path).mode[1] ~== "d"
+      return buffer_stat(path).mode[1] ~== "d"
    end
 
    #
@@ -189,7 +195,7 @@ $endif
    # The path of the folder that is open, or &null.
    #
    method folder()
-      return &null
+      return ide.folder.path
    end
 
    method window_place()
@@ -238,6 +244,7 @@ $endif
       if \checking then return
       checking := 1
       every check_file(!copy(uidlog.FileTabSet.children))
+      ide.folder.look()
       check_time := now()
       checking := &null
    end
@@ -312,6 +319,7 @@ $endif
          every i := h.b to h.b + h.bn - 1 do
             put(rows, ide_place_row(c, c.path, "here", i, 1, i, 1, "added", L[i]))
          }
+      ide.search.clear()
       uidlog.ResultBox.set_rows(rows)
       ide.show_tab("results")
    end

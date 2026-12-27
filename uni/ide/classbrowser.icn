@@ -506,20 +506,105 @@ initially (args[])
 end
 
 #
-# The outline with its heading, at the left of the IDE's window.
+# The outline of the current file and the files of the open folder, at
+# the left of the IDE's window: one of them is shown, under two tabs.
 #
-class OutlinePanel : Component(tree)
+class OutlinePanel : Component(
+   tree,        # the outline, a ClassBrowser
+   files,       # the files, a FileTree
+   over,        # name of the tab under the mouse, or &null
+   files_x      # where the second tab begins
+   )
+
+   #
+   # The one that is shown: "outline" or "files".
+   #
+   method which()
+      return if children[1] === files then "files" else "outline"
+   end
+
+   method choose(name)
+      if name == which() then return
+      children := [if name == "files" then files else tree]
+      if /is_dialog_open() then return
+      resize()
+      if name == "files" then files.reveal(files.shown)
+      else tree.follow(\tree.followed)
+   end
+
+   #
+   # Both are made ready, whichever is shown.
+   #
+   method init()
+      local L
+      L := children
+      children := [tree, files]
+      self.Component.init()
+      children := L
+   end
 
    method resize()
+      local hh, L
+      hh := uidlog.row_h
+      L := children
+      children := [tree, files]
+      every (!children).set_pos(0, hh)
+      every (!children).set_size("100%-1", "100%-" || hh)
+      self.Component.resize()
+      children := L
+   end
+
+   #
+   # The name of the tab under the mouse; fails if there is none.
+   #
+   method which_tab()
+      if x <= &x < x + w - 1 & y <= &y < y + uidlog.row_h then
+         return if &x < \files_x then "outline" else "files"
+   end
+
+   method handle_event(e)
+      local t
+      if e === &lpress & t := which_tab() then return choose(t)
+      if e === -12 then {
+         t := which_tab() | &null
+         if t ~=== over then {
+            over := t
+            invalidate()
+            }
+         }
+      self.Component.handle_event(e)
+   end
+
+   #
+   # Draw the tab of the given name with its label from x1 to x2.
+   #
+   method draw_tab(cw, sch, name, s, x1, x2)
       local hh
       hh := uidlog.row_h
-      tree.set_pos(0, hh)
-      tree.set_size("100%-1", "100%-" || hh)
-      self.Component.resize()
+      if name == which() then {
+         Fg(cw, sch.panel)
+         FillRectangle(cw, x1, y, x2 - x1, hh)
+         Fg(cw, sch.accent)
+         FillRectangle(cw, x1, y, x2 - x1, 2)
+         Fg(cw, sch.border)
+         if x1 > x then DrawLine(cw, x1, y, x1, y + hh - 1)
+         if x2 < x + w - 1 then DrawLine(cw, x2, y, x2, y + hh - 1)
+         Fg(cw, sch.text)
+         }
+      else {
+         if name === over then {
+            Fg(cw, ide_mix(sch.tabbar, sch.bg, 0.5))
+            FillRectangle(cw, x1 + 1, y, x2 - x1 - 1, hh - 1)
+            }
+         Fg(cw, sch.border)
+         DrawLine(cw, x1, y + hh - 1, x2, y + hh - 1)
+         Fg(cw, sch.muted)
+         }
+      left_string(cw, x1 + 12, y + hh / 2, s)
    end
 
    method display(buffer_flag)
-      local sch, cw, hh
+      local sch, cw, hh, x2
       sch := ide_scheme()
       hh := uidlog.row_h
       cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
@@ -528,13 +613,23 @@ class OutlinePanel : Component(tree)
       FillRectangle(cw, x, y, w, h)
       Fg(cw, sch.border)
       DrawLine(cw, x + w - 1, y, x + w - 1, y + h - 1)
-      DrawLine(cw, x, y + hh - 1, x + w - 2, y + hh - 1)
+      Fg(cw, sch.tabbar)
+      FillRectangle(cw, x, y, w - 1, hh)
+      files_x := x + TextWidth(cw, "Outline") + 24
+      x2 := files_x + TextWidth(cw, "Files") + 24
+      # the current one is drawn over the edge of the other
+      if which() == "files" then {
+         draw_tab(cw, sch, "outline", "Outline", x, files_x)
+         draw_tab(cw, sch, "files", "Files", files_x, x2)
+         }
+      else {
+         draw_tab(cw, sch, "files", "Files", files_x, x2)
+         draw_tab(cw, sch, "outline", "Outline", x, files_x)
+         }
+      Fg(cw, sch.border)
+      DrawLine(cw, x2, y + hh - 1, x + w - 2, y + hh - 1)
       Uncouple(cw)
-      cw := Clone(cbwin, "font=" || tree.bold_font(), "fg=" || sch.muted) |
-         Clone(cbwin, "fg=" || sch.muted)
-      left_string(cw, x + 12, y + hh / 2, "OUTLINE")
-      Uncouple(cw)
-      tree.display(1)
+      children[1].display(1)
       if /buffer_flag then CopyArea(cbwin, cwin, x, y, w, h, x, y)
    end
 
@@ -544,5 +639,8 @@ class OutlinePanel : Component(tree)
       tree.clear_draw_border()
       tree.set_attribs("bg=" || ide_scheme().panel)
       add(tree)
+      files := FileTree()
+      files.set_attribs("bg=" || ide_scheme().panel)
+      files.parent := self
       set_fields(a)
 end

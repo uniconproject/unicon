@@ -1,11 +1,13 @@
 #
 # findbar.icn - the bar under the editor for searching and replacing
 #
-# The bar has three forms.  "find" has one field: typing in it selects
+# The bar has four forms.  "find" has one field: typing in it selects
 # the next place the text matches, and every match in view is marked.
 # "replace" has a second row with the replacement.  "ask" is a field
 # with a label of the caller's, for a line number or the like; Return
-# gives the text to a method of the caller.  Esc closes the bar.
+# gives the text to a method of the caller.  "files" searches in the files
+# of the folder (idesearch.icn), and its second row, which a button shows
+# and hides, replaces in them.  Esc closes the bar.
 #
 # A pattern is plain text or, when the bar's ".*" button is down, a
 # regular expression (pattern.icn).
@@ -17,7 +19,10 @@ $include "guih.icn"
 $define FIND_CAP 5000         # matches that are counted and marked
 
 class FindBar : Component(
-   mode,        # "find", "replace" or "ask"; &null while the bar is hidden
+   mode,        # "find", "replace", "files" or "ask"; &null while the bar
+                # is hidden
+   with_repl,   # non-null if the form "files" has its second row
+   search_btn, with_btn, apply_btn,     # the buttons of that form
    find_field, repl_field,
    prev_btn, next_btn, case_btn, regex_btn, close_btn, repl_btn, all_btn,
    parts,       # all the children the bar can have
@@ -43,7 +48,14 @@ class FindBar : Component(
    #
    method wanted_height()
       if /mode then return 0
-      return if mode == "replace" then 2 * uidlog.row_h - 4 else uidlog.row_h
+      return if has_repl() then 2 * uidlog.row_h - 4 else uidlog.row_h
+   end
+
+   #
+   # Succeeds if the bar has the row with the replacement.
+   #
+   method has_repl()
+      return \mode == "replace" | (\mode == "files" & \with_repl)
    end
 
    #
@@ -56,6 +68,7 @@ class FindBar : Component(
       if \mode ~== "ask" & mode ~== m & *find_field.get_contents() > 0 then {
          show(m)
          parent_dialog.set_focus(if m == "replace" then repl_field else find_field)
+         if m == "files" then find_field.handle_select_all()
          update()
          return
          }
@@ -116,8 +129,12 @@ class FindBar : Component(
                      close_btn]
          "replace": [find_field, prev_btn, next_btn, case_btn, regex_btn,
                      close_btn, repl_field, repl_btn, all_btn]
+         "files":   [find_field, case_btn, regex_btn, search_btn, with_btn,
+                     close_btn] |||
+                    (if \with_repl then [repl_field, apply_btn] else [])
          default:   [find_field, close_btn]
          }
+      if m == "files" then ide.search.tell()
       uidlog.relayout()
    end
 
@@ -165,7 +182,7 @@ class FindBar : Component(
       y2 := rh - 4
       lw := TextWidth(cwin, case mode of {
          "find":    "Find"
-         "replace": "Replace"
+         "replace" | "files": "Replace"
          default:   label
          })
       fx := 12 + lw + 8
@@ -174,6 +191,24 @@ class FindBar : Component(
       if mode == "ask" then {
          fw := w - fx - 140
          fw >:= 420
+         }
+      else if mode == "files" then {
+         bx := w - 40
+         every c := with_btn | search_btn do {
+            c.set_pos(bx -:= c.wanted_width(cwin, 22), (rh - 22) / 2)
+            c.set_size(c.wanted_width(cwin, 22), 22)
+            bx -:= 6
+            }
+         # between the field and them there is room for the note
+         fw := bx - fx - 2 * 28 - 170
+         fw >:= 340
+         fw <:= 60
+         bx := fx + fw + 8
+         every c := case_btn | regex_btn do {
+            c.set_pos(bx, (rh - 22) / 2)
+            c.set_size(26, 22)
+            bx +:= 28
+            }
          }
       else {
          # room for the note and the four buttons
@@ -189,11 +224,11 @@ class FindBar : Component(
       fw <:= 60
       find_field.set_pos(fx, ty)
       find_field.set_size(fw, th)
-      if mode == "replace" then {
+      if has_repl() then {
          repl_field.set_pos(fx, y2 + ty)
          repl_field.set_size(fw, th)
          bx := fx + fw + 10
-         every c := repl_btn | all_btn do {
+         every c := if mode == "files" then apply_btn else repl_btn | all_btn do {
             c.set_pos(bx, y2 + (rh - 22) / 2)
             c.set_size(c.wanted_width(cwin, 22), 22)
             bx +:= c.wanted_width(cwin, 22) + 6
@@ -215,16 +250,19 @@ class FindBar : Component(
       DrawLine(cw, x, y, x + w - 1, y)
       Fg(cw, sch.text)
       case mode of {
-         "find": left_string(cw, x + 12, y + rh / 2, "Find")
-         "replace": {
-            left_string(cw, x + 12, y + rh / 2, "Find")
-            left_string(cw, x + 12, y + rh - 4 + rh / 2, "Replace")
+         "find" | "replace" | "files": {
+            left_string(cw, x + 12, y + rh / 2,
+                        if mode == "files" then "Search" else "Find")
+            if has_repl() then
+               left_string(cw, x + 12, y + rh - 4 + rh / 2, "Replace")
             }
          "ask": left_string(cw, x + 12, y + rh / 2, label)
          }
       if \note then {
          Fg(cw, if \bad then sch.err else sch.muted)
-         left_string(cw, find_field.x + find_field.w + 10, y + rh / 2, note)
+         left_string(cw, (if mode === "files" then regex_btn else find_field).x +
+                     (if mode === "files" then regex_btn else find_field).w + 10,
+                     y + rh / 2, note)
          }
       Uncouple(cw)
       every (!children).display(1)
@@ -366,7 +404,7 @@ class FindBar : Component(
    # selection on.
    #
    method update()
-      if /mode | mode == "ask" then return
+      if /mode | mode == ("ask" | "files") then return
       step(1, 1)
    end
 
@@ -409,6 +447,7 @@ class FindBar : Component(
    #
    method on_replace(ev)
       local eb, p, sel
+      if mode == "files" then return
       eb := ide.CurrentEditBox()
       p := pattern() | return tell()
       if on_match(p) then {
@@ -459,6 +498,7 @@ class FindBar : Component(
          close()
          ask_obj.__m[ask_meth](ask_obj, s)
          }
+      else if mode == "files" then ide.search.begin()
       else if &shift then step(-1)
       else step(1)
    end
@@ -473,7 +513,56 @@ class FindBar : Component(
    end
 
    method on_option(ev)
+      if \mode == "files" then ide.search.again()
       update()
+   end
+
+   # ------------------------------------------------------------------
+   # Searching in files
+   # ------------------------------------------------------------------
+
+   #
+   # Say s after the field and the buttons; it tells of a failure if
+   # failed is non-null.  The button of the search stops one that runs.
+   #
+   method say(s, failed)
+      local lab
+      lab := if ide.search.is_running() then "Stop" else "Search"
+      if lab ~== search_btn.label then {
+         search_btn.set_label(lab)
+         if \cwin then resize()
+         }
+      # the note is that of another form of the bar
+      if mode ~=== "files" | (s === note & failed === bad) then return
+      note := s
+      bad := failed
+      invalidate()
+   end
+
+   method on_search(ev)
+      if ide.search.is_running() then ide.search.finish("Stopped: ")
+      else ide.search.begin()
+   end
+
+   #
+   # Show the row with the replacement, or hide it.
+   #
+   method on_with(ev)
+      with_repl := if \with_repl then &null else 1
+      show("files")
+      if \with_repl then parent_dialog.set_focus(repl_field)
+      ide.search.preview()
+   end
+
+   #
+   # The replacement was typed.
+   #
+   method on_repl_changed(ev)
+      if \mode == "files" then ide.search.preview()
+   end
+
+   method on_apply(ev)
+      ide.search.replace_all()
    end
 
    method on_close(ev)
@@ -502,6 +591,7 @@ class FindBar : Component(
       find_field.connect(self, "on_changed", CONTENT_CHANGED_EVENT)
       repl_field := TextField()
       repl_field.connect(self, "on_replace", ACTION_EVENT)
+      repl_field.connect(self, "on_repl_changed", CONTENT_CHANGED_EVENT)
       prev_btn := button("up", , "Previous match (Shift+F3)", "on_prev")
       next_btn := button("down", , "Next match (F3)", "on_next")
       case_btn := button(, "Aa", "Match case", "on_option")
@@ -512,7 +602,11 @@ class FindBar : Component(
       repl_btn := button(, "Replace", "Replace this match", "on_replace")
       all_btn := button(, "Replace All", "Replace every match",
                         "on_replace_all")
-      parts := [find_field, repl_field, prev_btn, next_btn, case_btn,
+      search_btn := button(, "Search", "Search in the files (Return)", "on_search")
+      with_btn := button(, "Replace...", "Show what a replacement does", "on_with")
+      apply_btn := button(, "Replace All",
+                          "Replace what the Results tab shows", "on_apply")
+      parts := [search_btn, with_btn, apply_btn, find_field, repl_field, prev_btn, next_btn, case_btn,
                 regex_btn, close_btn, repl_btn, all_btn]
       every (!parts).parent := self
       set_fields(a)

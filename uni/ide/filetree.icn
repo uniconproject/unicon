@@ -1,0 +1,304 @@
+#
+# filetree.icn - the files of the open folder, at the left of the
+# IDE's window
+#
+# A folder in the tree is read when it is opened, and again when the
+# system says that something in it changed.  A click opens a file.
+#
+
+import gui
+$include "guih.icn"
+
+#
+# A row of the tree: a folder_entry and how deep in the folder it is.
+#
+record tree_row(entry, depth)
+
+class FileTree : SelectableScrollArea(
+   root,        # path of the open folder, or &null
+   opened,      # set of the paths of folders whose files are shown
+   lists,       # path of a folder -> its folder_entrys
+   stamps,      # path of a folder -> buffer_stamp() when it was read
+   shown,       # path of the file of the current tab
+   colours      # an object whose method file_colour(path) gives the
+                # colour of a file that is no usual one, or &null
+   )
+
+   method get_line_height()
+      return WAttrib(cwin, "fheight") + 5
+   end
+
+   method row_x(r)
+      return 24 + (r.depth - 1) * 14
+   end
+
+   method get_subject_width()
+      local mw, r
+      mw := 0
+      every r := !contents do
+         mw <:= row_x(r) + TextWidth(cwin, r.entry.name)
+      return mw + 10
+   end
+
+   method set_internal_fields()
+      self.SelectableScrollArea.set_internal_fields()
+      ide_slim_bars(self)
+   end
+
+   #
+   # Show the files of the folder at path, or of none.
+   #
+   method set_root(path)
+      root := path
+      opened := set()
+      lists := table()
+      stamps := table()
+      (\vsb).set_value(0)
+      build()
+   end
+
+   #
+   # The entries of the folder at path, read if that was not done yet.
+   #
+   method entries(path)
+      if /lists[path] then {
+         stamps[path] := buffer_stamp(path) | ""
+         lists[path] := folder_list(path) | []
+         }
+      return lists[path]
+   end
+
+   #
+   # Make the rows of the tree.
+   #
+   method build()
+      local L, v
+      L := []
+      if \root then add_rows(L, root, 1)
+      v := (\vsb).get_value()
+      set_contents(L)
+      if \cwin then {
+         (\vsb).set_value(\v)
+         mark(shown)
+         invalidate()
+         }
+   end
+
+   method add_rows(L, path, depth)
+      local e
+      every e := !entries(path) do {
+         put(L, tree_row(e, depth))
+         if \e.is_folder & member(opened, e.path) then
+            add_rows(L, e.path, depth + 1)
+         }
+   end
+
+   #
+   # Read again the folders that changed since they were read.
+   #
+   method look()
+      local p, some
+      every p := key(copy(lists)) do
+         if stamps[p] ~== (buffer_stamp(p) | "") then {
+            delete(lists, p)
+            some := 1
+            }
+      if \some then build()
+      return \some
+   end
+
+   #
+   # Choose the row of the file at path, if there is one.
+   #
+   method mark(path)
+      local i
+      shown := path
+      every i := 1 to *contents do
+         if contents[i].entry.path === path then {
+            if not (get_selections()[1] = i) then set_selections([i])
+            return i
+            }
+      if *get_selections() > 0 then set_selections([])
+   end
+
+   #
+   # Show where the file at path is in the tree: the folders it is in are
+   # opened.
+   #
+   method reveal(path)
+      local d, r, i, some
+      shown := path
+      if \path & \root & r := (folder_has(root, path), folder_relative(path, root)) then {
+         d := path[1:*path - *r + 1]
+         every i := upto('/\\', r) do
+            if not member(opened, d || r[1:i]) then {
+               insert(opened, d || r[1:i])
+               some := 1
+               }
+         if \some then build()
+         }
+      if i := mark(path) & is_dialog_open() & is_unhidden() then
+         ensure_row_visible(i)
+   end
+
+   method draw(subject_x, subject_y, vx, vy, vw, vh)
+      local sch, cw, i, xp, yp, r, top, last, rx
+      sch := ide_scheme()
+      cw := Clone(cbwin, "fillstyle=solid", "drawop=copy", "linewidth=1",
+                  "linestyle=solid")
+      if /root then {
+         Fg(cw, sch.muted)
+         left_string(cw, vx + 12, vy + 6 + line_height / 2, "No folder is open")
+         Fg(cw, sch.accent)
+         left_string(cw, vx + 12, vy + 10 + line_height + line_height / 2,
+                     "Open Folder...")
+         Uncouple(cw)
+         return
+         }
+      xp := vx - subject_x
+      yp := vy + line_height / 2
+      last := get_last_line()
+      last >:= get_line_count()
+      every i := get_first_line() to last do {
+         r := contents[i]
+         top := yp - line_height / 2
+         if \checked[i] then {
+            Fg(cw, sch.hover)
+            FillRectangle(cw, vx + 4, top, vw - 8, line_height)
+            }
+         rx := xp + row_x(r)
+         if \r.entry.is_folder then
+            ide_glyph(cw, if member(opened, r.entry.path) then "down" else "right",
+                      rx - 18, yp - 8, 16, sch.muted)
+         Fg(cw, (\colours).file_colour(r.entry) | sch.text)
+         left_string(cw, rx, yp, r.entry.name)
+         yp +:= line_height
+         }
+      Uncouple(cw)
+   end
+
+   method draw_line()
+   end
+
+   method handle_press(e)
+      local l, r
+      if not (view.x <= &x < view.x + view.w & view.y <= &y < view.y + view.h) then
+         return
+      if e ~=== &lpress then return
+      if /root then return ide.folder.ask()
+      l := (&y - view.y) / line_height + get_first_line()
+      r := contents[l] | return
+      if \r.entry.is_folder then {
+         if member(opened, r.entry.path) then delete(opened, r.entry.path)
+         else insert(opened, r.entry.path)
+         build()
+         }
+      else if ide.handle_openfile( , r.entry.path) then ide.sync()
+      # not opened: the current file is still the one that is marked
+      else mark(shown)
+   end
+
+   method handle_event(e)
+      (\vsb).handle_event(e)
+      (\hsb).handle_event(e)
+      if e === (&lpress | &rpress | &mpress) then handle_press(e)
+      else if integer(e) = (-13 | -14) & in_region() & \vsb then {
+         vsb.set_value(vsb.get_value() + (if e = -13 then -3 else 3) * line_height)
+         refresh()
+         }
+   end
+
+   initially(a[])
+      self.SelectableScrollArea.initially()
+      opened := set()
+      lists := table()
+      stamps := table()
+      set_select_one()
+      clear_draw_border()
+      # the keyboard stays with the editor
+      clear_accepts_focus()
+      set_fields(a)
+end
+
+#
+# The dialog that asks for a folder: a field with its path, and the
+# folders in it, of which a click opens one.
+#
+class FolderDialog : Dialog(
+   path,        # the folder that is shown first, then the one chosen
+   chosen,      # non-null when it was
+   field, flist, open_btn, cancel_btn
+   )
+
+   method component_setup()
+      local l
+      set_attribs("size=460,380", "resize=on", "label=Open Folder")
+      ide_dress(self, 460, 380)
+      l := Label("pos=20,26", "align=l,c", "label=Folder")
+      add(l)
+      field := TextField("pos=80,26", "size=100%-100", "align=l,c")
+      field.connect(self, "on_open", ACTION_EVENT)
+      add(field)
+      flist := TextList("pos=20,52", "size=100%-40,100%-110", "select_one",
+                        "selection_on_key_moves=f")
+      flist.set_attribs("bg=" || ide_scheme().bg)
+      flist.connect(self, "on_list", SELECTION_CHANGED_EVENT)
+      add(flist)
+      open_btn := TextButton("pos=100%-110,100%-22", "size=90,28", "align=r,b",
+                             "label=Open")
+      open_btn.connect(self, "on_open", ACTION_EVENT)
+      add(open_btn)
+      cancel_btn := TextButton("pos=100%-20,100%-22", "size=80,28", "align=r,b",
+                               "label=Cancel")
+      cancel_btn.connect(self, "dispose", ACTION_EVENT)
+      add(cancel_btn)
+      connect(self, "dispose", CLOSE_BUTTON_EVENT)
+      show_folder(path)
+   end
+
+   method init_dialog()
+      set_focus(field)
+   end
+
+   #
+   # Show the folders in the one at p.
+   #
+   method show_folder(p)
+      local L, e
+      path := p
+      field.set_contents(p)
+      L := [".." || folder_separator()]
+      every e := !folder_list(p) do
+         if \e.is_folder then put(L, e.name || folder_separator())
+      flist.clear_selections()
+      flist.set_contents(L)
+      flist.goto_pos(1, 0)
+   end
+
+   method on_list(ev)
+      local v
+      v := flist.get_contents()[flist.get_selections()[1]] | return
+      show_folder(buffer_path(v, path))
+   end
+
+   method on_open(ev)
+      local p
+      p := trim(field.get_contents(), ' \t', 0)
+      if p == "~" | match("~/", p) then p := getenv("HOME") || p[2:0]
+      p := buffer_path(p, path)
+      if buffer_stat(p).mode[1] == "d" then {
+         path := p
+         chosen := 1
+         dispose()
+         }
+      else ide.notice("There is no folder " || p)
+   end
+
+   method process_event(e)
+      if e === "\e" then return dispose()
+      self.Dialog.process_event(e)
+   end
+
+   initially
+      self.Dialog.initially()
+end

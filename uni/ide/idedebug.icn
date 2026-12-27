@@ -370,7 +370,8 @@ class IdeDebug : Ticker(
          "continue" | "step_out": st == "stopped"
          "step_over" | "step_into": st == ("stopped" | "off")
          "pause":           st == "running"
-         "stop":            \active | (\uidlog.PtyBox).is_running()
+         "stop":            \active | (\uidlog.PtyBox).is_running() |
+                            (\uidlog.TryBox).is_running()
          "restart":         \active
          "build" | "compile": st == ("off" | "stopped" | "crashed")
          default:           "always"
@@ -411,16 +412,25 @@ class IdeDebug : Ticker(
 
    #
    # End the session, and with it the program.  Without a session, end
-   # the program in the Console tab; and first a build.
+   # the program in the Console tab, or what is evaluated in the Try tab;
+   # but first a build, and the one whose tab is on display.
    #
    method stop()
       if ide.builder.stop() then return
-      if /active then return uidlog.PtyBox.stop()
+      if case uidlog.DevTabSet.which_one of {
+         uidlog.tab_item_4: uidlog.PtyBox.stop()
+         uidlog.try_tab:    uidlog.TryBox.stop()
+         } then return
+      if /active then return uidlog.PtyBox.stop() | uidlog.TryBox.stop()
+      end_session()
+      ide.notice("The program was stopped")
+   end
+
+   method end_session()
       client.stop(200)
       watch_files()
       pane().console.text.say("Stopped", "say")
       finish()
-      ide.notice("The program was stopped")
    end
 
    #
@@ -430,7 +440,7 @@ class IdeDebug : Ticker(
    method restart()
       local c, back
       if /active then return
-      stop()
+      end_session()
       back := ide.CurrentTabItem()
       c := ide.find_tab(program) | ide.handle_openfile( , program) | fail
       return build(c, self, "start_built", c, back)

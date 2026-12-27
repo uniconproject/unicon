@@ -1,0 +1,676 @@
+#
+# tryeval.icn - evaluate Unicon code that is typed line by line
+#
+# A TryEvaluator makes a program of each input: the declarations that
+# were typed so far, and a main procedure that restores the variables,
+# evaluates the input, tells of its results and saves the variables
+# (package tryrun has the procedures for that).  unicon compiles it, in
+# a directory of its own, and it is run as a child process: whatever it
+# does, only that process is hurt.  No graphics here: the class is also
+# used by tests/ide.
+#
+
+link childproc, hilite, io
+
+$define TRY_LIMIT 20          # results of a generator that are shown
+$define TRY_CRASH "\nRun-time error "  # how the message about one begins
+
+#
+# A word or a character of the source: its text, the role that
+# unicon_scan() gives it, "id" for a name and "" for a character, the
+# position of its first character in the source, and the line it is in.
+#
+record try_token(text, role, pos, line)
+
+#
+# A declaration: "procedure", "class", "record", "global", "link",
+# "import" or "$", the name it declares, if one only, and its text.
+#
+record try_unit(kind, name, text)
+
+#
+# An input taken apart: the declarations, the statements between them,
+# and non-null if it is only the beginning of something.
+#
+record try_input(units, code, more)
+
+#
+# The words and characters of source s, without its comments.  Those
+# that belong together, such as :=, come one by one.  Fails if a string
+# or cset is not closed at the end.
+#
+procedure try_tokens(s)
+   local L, line, r, cont, n, start, p
+   static ident
+   initial ident := &letters ++ &digits ++ '_'
+   L := []
+   n := start := 0
+   s ? repeat {
+      line := tab(upto('\n') | 0)
+      n +:= 1
+      r := unicon_scan(line, cont)
+      cont := r.cont
+      p := 1
+      every r := !r.runs | hl_run(*line + 1, 0) do {
+         # what is between the runs
+         line[p:r.col] ? while not pos(0) do {
+            if tab(many(' \t\r\f')) then next
+            put(L, try_token("", "", start + p + &pos - 1, n))
+            if L[-1].text := tab(many(ident)) then L[-1].role := "id"
+            else L[-1].text := move(1)
+            }
+         if r.len > 0 & r.role ~== "com" then
+            put(L, try_token(line[r.col+:r.len], r.role, start + r.col, n))
+         p := r.col + r.len
+         }
+      start +:= *line + 1
+      move(1) | break
+      }
+   if /cont then return L
+end
+
+#
+# Take source s apart.
+#
+procedure try_split(s)
+   local L, i, k, units, code, t, depth, name, more, from, first
+   static heads, waits
+   initial {
+      heads := set()
+      every insert(heads, "procedure" | "class" | "record" | "global" |
+                          "link" | "import" | "invocable" | "package")
+      waits := set()
+      every insert(waits, "do" | "then" | "else" | "of" | "to" | "by")
+      }
+   units := []
+   code := ""
+   L := try_tokens(s) | return try_input(units, s, 1)
+   i := 1
+   while t := L[i] do {
+      from := t.pos
+      first := t.line
+      if t.role == "pre" then {
+         # a directive is a line
+         name := if t.text == ("$define" | "$undef") then L[i + 1].text
+         while L[i].line = first do i +:= 1
+         put(units, try_unit("$", name))
+         }
+      else if member(heads, t.text) then {
+         k := i
+         name := &null
+         case t.text of {
+            "procedure" | "class": {
+               name := L[i + 1].text | &null
+               depth := 0
+               repeat {
+                  t := L[i] | { more := 1; break }
+                  if t.role == "decl" then
+                     case t.text of {
+                        "procedure" | "class": depth +:= 1
+                        "method": L[i - 1].text == "abstract" | (depth +:= 1)
+                        "end": depth -:= 1
+                        }
+                  i +:= 1
+                  if depth = 0 then break
+                  }
+               }
+            "record": {
+               name := L[i + 1].text | &null
+               repeat {
+                  t := L[i] | { more := 1; break }
+                  i +:= 1
+                  if t.text == ")" then break
+                  }
+               }
+            default: {
+               # a list, which a comma continues in the next line
+               i +:= 1
+               while t := L[i] & t.text ~== ";" &
+                  (t.line = L[i - 1].line | L[i - 1].text == "," | i = k + 1) do
+                  i +:= 1
+               if L[i - 1].text == "," & i > *L then more := 1
+               }
+            }
+         put(units, try_unit(L[k].text, name))
+         }
+      else {
+         # statements, to the next declaration that is not in brackets
+         depth := 0
+         while t := L[i] do {
+            if depth <= 0 & (t.role == "pre" | member(heads, t.text)) then break
+            if t.role == "" then
+               if any('([{', t.text) then depth +:= 1
+               else if any(')]}', t.text) then depth -:= 1
+            i +:= 1
+            }
+         if depth > 0 | member(waits, L[i - 1].text) then more := 1
+         code ||:= (if *code > 0 then "\n" else "") ||
+                   trim(s[from:L[i].pos | 0], ' \t\r\n')
+         while L[i].text == ";" do i +:= 1
+         next
+         }
+      units[-1].text := trim(s[from:L[i].pos | 0], ' \t\r\n')
+      while L[i].text == ";" do i +:= 1
+      }
+   return try_input(units, code, more)
+end
+
+class TryEvaluator(
+   compiler,    # the words that start unicon
+   dir,         # the directory for the programs, or &null
+   units,       # the declarations that are known, try_units
+   object,      # who hears of what happens:
+   on_text,     # name of the method called with a kind and a string:
+                # "out" for what the program writes, "result" for a
+                # result, "note" and "err" for what is said about it
+   on_end,      # name of the method called when an input is done with
+   job,         # the process that runs, or &null
+   state,       # what it does: "declare", "check", "compile", "run" or
+                # "hold", a program that only keeps its windows open;
+                # &null if idle
+   source,      # the statements that are evaluated
+   assigns,     # non-null if they assign to variables, by the look of it
+   where,       # the directory that they run in
+   new_units,   # the declarations with those of the input
+   old_units,   # those that were known before them
+   links,       # the number of declarations when it was last seen that
+                # what they link is there
+   messages,    # what the compiler has written
+   rest,        # what the program has written after a "\x02", or what
+                # can be the start of the message of the run-time system
+   crash,       # the message of the run-time system, or &null
+   waiting      # an input for when the process has ended, or &null
+   )
+
+   method is_busy()
+      return \state ~== "hold" | \waiting
+   end
+
+   #
+   # Evaluate source s, in directory cwd, and tell of it.  Returns "more"
+   # if s is only the beginning of a declaration or an expression.
+   # Fails if another input is still evaluated.
+   #
+   method evaluate(s, cwd)
+      local t, u
+      if is_busy() then fail
+      t := try_split(s)
+      if \t.more then return "more"
+      if \job then {
+         # the windows of the last input make way
+         waiting := [t, cwd]
+         job.stop()
+         return
+         }
+      take(t, cwd)
+      return
+   end
+
+   method take(t, cwd)
+      local u
+      where := cwd
+      # after a last ; there would be one more expression, an empty one
+      source := trim(t.code, '; \t\r\n')
+      assigns := &null
+      if not make_dir() then {
+         tell("err", "There is no directory for temporary files")
+         return finish()
+         }
+      new_units := ::copy(units)
+      every u := !t.units do
+         if u.kind == "package" then
+            tell("note", "the package declaration is left out")
+         else add_unit(u)
+      if *t.units > 0 then declare()
+      else if *source > 0 then compile()
+      else finish()
+   end
+
+   #
+   # Put declaration u in the place of the one of the same name, or
+   # after the others.
+   #
+   method add_unit(u)
+      local i, v
+      static named
+      initial named := set(["procedure", "class", "record"])
+      every i := 1 to *new_units do {
+         v := new_units[i]
+         if v.text == u.text |
+            (\v.name == \u.name & ((member(named, v.kind) & member(named, u.kind)) |
+                                   (v.kind == u.kind == "$"))) then {
+            new_units[i] := u
+            return
+            }
+         }
+      put(new_units, u)
+   end
+
+   method tell(kind, s)
+      if *s > 0 then object.__m[on_text](object, kind, s)
+      return
+   end
+
+   #
+   # The name of a file for the programs.
+   #
+   method path(name)
+      return dir || "/" || name
+   end
+
+   method make_dir()
+      local d
+      if \dir then return
+      every 1 to 5 do {
+         d := tempname("uitry", "") | fail
+         if mkdir(d, 8r700) then return dir := d
+         }
+   end
+
+   #
+   # Write the lines of list L to the file of that name.
+   #
+   method write_file(name, L)
+      if buffer_write(path(name), L, "LF", 1) then return
+      tell("err", "Cannot write " || path(name) || ": " || buffer_error)
+   end
+
+   #
+   # Compile the declarations.  One that is an error is not taken.
+   #
+   method declare()
+      local L, u
+      # a file of directives only would be empty
+      L := ["global __try", "$define main try_main"]
+      every put(L, (u := !new_units & u.kind == "$" & u.text))
+      every put(L, (u := !new_units &
+                    u.kind == ("import" | "link" | "invocable" | "global") & u.text))
+      every u := !new_units do
+         if u.kind == ("record" | "class" | "procedure") then
+            put(L, "$line 1 \"input\"", u.text)
+      write_file("new.icn", L) | return finish()
+      remove(path("new.u"))
+      start("declare", compiler ||| options() ||| ["-s", "-c", "new.icn"], dir)
+   end
+
+   #
+   # The files that an input links or includes can be in its directory.
+   #
+   method options()
+      return if "" ~== \where then ["-L", where, "-I", where] else []
+   end
+
+   #
+   # The declarations are compiled: they take the place of the old ones,
+   # which are kept until the new ones are known to be right.
+   #
+   method adopt()
+      old_units := units
+      units := new_units
+      remove(path("old.u"))
+      rename(path("decls.u"), path("old.u"))
+      rename(path("new.u"), path("decls.u"))
+   end
+
+   method give_back()
+      units := old_units
+      remove(path("decls.u"))
+      rename(path("old.u"), path("decls.u"))
+   end
+
+   #
+   # Make a program of the statements, and compile it.  The names in
+   # them are the local variables of its main procedure, but for those
+   # that are declared.  A name that is defined for the preprocessor is
+   # no variable.
+   #
+   method compile(how)
+      local L, t, code, saved, names, assigned, declared, u, prev, n, classes, records
+      /how := "compile"
+      code := if how == "check" then "&null" else source
+      names := set()
+      assigned := set()
+      every t := !try_tokens(code) do {
+         if t.role == "id" then insert(names, t.text)
+         # := and the like, and the reversible ones
+         else if t.text == (":" | "<") & (\prev).role == "id" then
+            insert(assigned, prev.text)
+         if t.text == ":" then assigns := 1
+         if t.role == "id" | not any('+-*/%^|&@<>=~?', t.text) then prev := t
+         }
+      declared := set()
+      every u := !units do
+         case u.kind of {
+            "procedure" | "class" | "record": insert(declared, \u.name)
+            "global":
+               every t := !try_tokens(u.text) do
+                  if t.role == "id" then {
+                     insert(declared, t.text)
+                     insert(names, t.text)
+                     }
+            }
+      records := []
+      classes := []
+      saved := saved_names(records, classes) -- declared_procs()
+
+      L := []
+      every put(L, (u := !units & u.kind == "$" & u.text))
+      every put(L, (u := !units & u.kind == ("import" | "link") & u.text))
+      put(L, "link tryrun")
+      if *units > 0 then put(L, "link \"decls\"")
+      put(L, "procedure main()", "$define main try_main",
+          "local __vars, __n")
+      # a name of a built-in procedure that is assigned to is a variable
+      every n := !sort(saved ++ assigned) do
+         if not member(declared, n) then
+            every put(L, "$ifndef " || n, "local " || n, "$endif")
+      put(L, "__vars := tryrun__restore(" || image(path("vars")) || ", [")
+      every n := !records do put(L, n || ",")
+      every n := !classes do put(L, n || "__state, " || n || "initialize, ")
+      put(L, "&null], [")
+      every n := !classes do put(L, image(n) || ", ")
+      put(L, "&null])")
+      every n := !sort(assigned) do
+         if not member(saved, n) & not member(declared, n) & proc(n, 0) then
+            put(L, "$ifndef " || n, n || " := proc(\"" || n || "\", 0)", "$endif")
+      every n := !sort(saved) do
+         put(L, "$ifndef " || n, n || " := __vars[\"" || n || "\"]", "$endif")
+      put(L, "__n := 0", "$line 0 \"input\"", "every tryrun__show({", code,
+          "}) do if (__n +:= 1) >= " || TRY_LIMIT ||
+          " then break tryrun__tell(\"+\", __n)")
+      put(L, "$line 1 \"try\"")
+      # a loop always fails
+      if not (try_tokens(code)[1].text ==
+              ("every" | "while" | "until" | "repeat" | "suspend")) then
+         put(L, "if __n = 0 then tryrun__tell(\"-\", \"\")")
+      every n := !sort(names ++ saved) do
+         put(L, "$ifndef " || n, "__vars[\"" || n || "\"] := " || n, "$endif")
+      put(L, "tryrun__save(" || image(path("vars")) || ", __vars)",
+          "tryrun__hold(__vars)", "end")
+      write_file("try.icn", L) | return finish()
+      remove(program())
+      start(how, compiler ||| options() ||| ["-s", "-o", "try", "try.icn"], dir)
+   end
+
+   method program()
+$ifdef _UNIX
+      return path("try")
+$else
+      return path("try.exe")
+$endif
+   end
+
+   #
+   # The names that are procedures or types of the declarations.
+   #
+   method declared_procs()
+      local S, u
+      S := set()
+      every u := !units do
+         if u.kind == ("procedure" | "class" | "record") then insert(S, \u.name)
+      return S
+   end
+
+   #
+   # The set of the names of the variables that are saved, with the
+   # names of the records and classes of their values put in the lists.
+   #
+   method saved_names(records, classes)
+      local f, S, n
+      S := set()
+      if f := open(path("vars")) then {
+         (read(f) | "") ? while n := tab(find(" ")) do {
+            move(1)
+            if n[1] == ":" then put(classes, n[2:0]) else put(records, n)
+            }
+         (read(f) | "") ? while insert(S, tab(find(" "))) do move(1)
+         close(f)
+         }
+      return S
+   end
+
+   #
+   # The process that runs what this class wants run; the IDE has one
+   # of its own.
+   #
+   method new_job()
+      return ChildProcess()
+   end
+
+   method start(what, argv, cwd)
+      state := what
+      messages := rest := ""
+      crash := &null
+      job := new_job()
+      if not job.start(argv, cwd, self, "on_job_output", "on_job_end", "quiet") then {
+         tell("err", "Cannot start " || argv[1])
+         job := &null
+         finish()
+         }
+   end
+
+   method on_job_output(j, s)
+      if state == ("declare" | "check" | "compile") then messages ||:= s
+      else on_output(s)
+   end
+
+   method on_job_end(j)
+      local w
+      job := &null
+      if w := \waiting then {
+         waiting := state := &null
+         return take ! w
+         }
+      if \j.stopped then {
+         if state ~== "hold" then
+            tell("note", "Stopped" || unchanged())
+         return finish()
+         }
+      case state of {
+         "declare":
+            if stat(path("new.u")) & no_errors(j) then {
+               adopt()
+               # what is linked is found only when a program is linked
+               if links ~=== *units then {
+                  links := *units
+                  if (!units).kind == "link" then return compile("check")
+                  }
+               if *source > 0 then return compile()
+               }
+            else explain()
+         "check":
+            if stat(program()) & no_errors(j) then {
+               if *source > 0 then return compile()
+               }
+            else {
+               give_back()
+               explain()
+               }
+         "compile":
+            if stat(program()) & no_errors(j) then
+               return start("run", [program()], where)
+            else explain()
+         "run": {
+            if *rest > 0 then tell("out", rest)
+            if \crash then explain_crash()
+            else if j.result() ~=== 0 then
+               tell("note", "Ended " ||
+                            (if type(j.result()) == "integer" then "with exit status "
+                             else "by the signal ") || j.result() || unchanged())
+            }
+         }
+      finish()
+   end
+
+   #
+   # Succeeds unless process j is known to have ended with an error.
+   #
+   method no_errors(j)
+      return not (j.result() ~=== 0)
+   end
+
+   method finish()
+      state := &null
+      object.__m[on_end](object)
+   end
+
+   #
+   # Say why the input is not compiled: the messages without the place,
+   # which is the input itself.
+   #
+   method explain()
+      local s, n
+      n := 0
+      messages ? while not pos(0) do {
+         s := trim(tab(upto('\n') | 0), ' \t\r')
+         move(1)
+         s ? if (="input:" & tab(many(&digits)) & =":") | ="try.icn:" |
+                ="new.icn:" | ="icont:" then {
+            tab(many(' \t'))
+            ="# "
+            s := tab(0)
+            }
+         if match("(use -M", s) then next
+         if s ? (tab(many(&digits)) & =" error") then next
+         tell("err", s)
+         if *s > 0 then n +:= 1
+         }
+      if n = 0 then tell("err", "This cannot be compiled")
+   end
+
+   #
+   # Tell of a run-time error, without the part of the message that is
+   # about how the input was made into a program.
+   #
+   method explain_crash()
+      local L, s, i, frames
+      L := []
+      crash ? {
+         tab(many('\r\n'))
+         while put(L, trim(tab(find("\n")), '\r')) do move(1)
+         if not pos(0) then put(L, tab(0))
+         }
+      s := L[1]
+      i := 1
+      if match("File ", L[2]) then i +:= 1
+      s ||:= ": " || L[i +:= 1]
+      tell("err", s)
+      while s := L[i +:= 1] & s ~== "Traceback:" do tell("err", s)
+      # the procedures that were called, if any
+      frames := []
+      while s := L[i +:= 1] do
+         if not find(" in try.icn" | " in tryrun.icn" | "   main(", s) then {
+            if s[-9:0] == " in input" then s := s[1:-9]
+            # the user's own main procedure
+            if match("   try_main(", s) then s[4:8] := ""
+            put(frames, s)
+            }
+      if *frames > 1 then every tell("err", !frames)
+      if \assigns then tell("note", unchanged()[3:0])
+   end
+
+   #
+   # What an input that has not come to its end says of the variables.
+   #
+   method unchanged()
+      return if \assigns then "; the variables are as they were before" else ""
+   end
+
+   #
+   # The program has written s: what is between "\x02" and "\x03" is
+   # from the procedures of tryrun.
+   #
+   method on_output(s)
+      local i
+      s := rest || s
+      rest := ""
+      if \crash then {
+         crash ||:= s
+         return
+         }
+      s ? repeat {
+         if (i := find(TRY_CRASH)) < (find("\x02") | *s + 2) then {
+            tell("out", trim(tab(i), '\r'))
+            crash := tab(0)
+            return
+            }
+         if i := upto('\x02') then tell("out", tab(i))
+         else {
+            # the message about an error can come in pieces
+            s := tab(0)
+            every i := *TRY_CRASH - 1 to 1 by -1 do
+               if rest := (TRY_CRASH[1+:i] == s[-i:0]) then break
+            tell("out", if *rest = 0 then s else trim(s[1:-*rest], '\r'))
+            return
+            }
+         if not find("\x03") then return rest := tab(0)
+         move(1)
+         told(move(1), tab(find("\x03")))
+         move(1)
+         }
+   end
+
+   method told(kind, s)
+      case kind of {
+         "=": tell("result", s)
+         "-": tell("note", "failure")
+         "+": tell("note", "the first " || s || " results")
+         "!": tell("note", s)
+         "w": {
+            state := "hold"
+            tell("note", "the window is open until the next input")
+            object.__m[on_end](object)
+            }
+         }
+      return
+   end
+
+   #
+   # Give the program a line to read; fails if none runs.
+   #
+   method send(s)
+      if \state == "run" then return job.send(s)
+   end
+
+   method end_input()
+      if \state == "run" then return job.end_input()
+   end
+
+   #
+   # Stop what runs; fails if nothing does.
+   #
+   method stop()
+      return (\job).stop()
+   end
+
+   #
+   # Forget the variables and the declarations.
+   #
+   method clear()
+      units := []
+      if \dir then remove(path("vars"))
+   end
+
+   #
+   # End, and leave nothing behind.
+   #
+   method quit()
+      local d
+      (\job).quit()
+      if \dir then {
+         if d := open(dir) then {
+            every remove(path("." ~== (".." ~== !d)))
+            close(d)
+            }
+         rmdir(dir)
+         dir := &null
+         }
+   end
+
+initially(words, obj, text_method, end_method)
+   compiler := words
+   object := obj
+   on_text := text_method
+   on_end := end_method
+   units := []
+end

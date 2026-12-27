@@ -1,0 +1,222 @@
+parts
+"x := 1"                                 "x := 1"
+"f(1,"                                   more
+"if x then"                              more
+"\"abc_"                                 more
+"procedure p()"                          more
+"procedure p()\nend; p()"                [procedure p "procedure p()\nend"] "p()"
+"procedure p(); end\nx := 1; p()\nrecord [procedure p "procedure p(); end"] [record r "record r(a)"] "x := 1; p()\ny"
+"record r(a,\n b)\nr(1)"                 [record r "record r(a,\n b)"] "r(1)"
+"record r(a,"                            more
+"link a, b,\n c\nd()"                    [link - "link a, b,\n c"] "d()"
+"link a,"                                more
+"class C : D(a)\n abstract method m()\n  [class C "class C : D(a)\n abstract method m()\n method n(); end\ninitially\n a := 1\nend"] "C()"
+"class C()\n method m()\n end"           more
+"$define N 10\nN"                        [$ N "$define N 10"] "N"
+"write(\"end procedure\") # record"      "write(\"end procedure\") # record"
+"(procedure)"                            "(procedure)"
+
+results
+> 1 + 2
+   result: 3
+> "abc" | 'xyz' | 1.5 | &null
+   result: "abc"
+   result: 'xyz'
+   result: 1.5
+   result: &null
+> 1 to 100
+   result: 1
+   result: 2
+   result: 3
+   result: 4
+   result: 5
+   result: 6
+   result: 7
+   result: 8
+   result: 9
+   result: 10
+   result: 11
+   result: 12
+   result: 13
+   result: 14
+   result: 15
+   result: 16
+   result: 17
+   result: 18
+   result: 19
+   result: 20
+   note: the first 20 results
+> 1 = 2
+   note: failure
+> every write(1 to 3)
+   out: 1
+   out: 2
+   out: 3
+> write("out"); *[1, 2]
+   out: out
+   result: 2
+> writes("no end of line")
+   out: no end of line
+   result: "no end of line"
+> if 1 = 2 then 3 else 4 # a comment
+   result: 4
+> "a b" ? {
+.    tab(upto(' '))
+. }
+   result: "a"
+> ["k": 1]["k"]
+   result: 1
+
+variables
+> x := 5
+   result: 5
+> x +:= 1; x * 2
+   result: 12
+> L := [1, "two\n\x00", 1/3.0, 'cs', 2^70, &letters]; put(L, L); *L
+   result: 7
+> L[1 to 6]
+   result: 1
+   result: "two\n\x00"
+   result: 0.3333333333333333
+   result: 'cs'
+   result: 1180591620717411303424
+   result: &letters
+> L[-1][-1] === L & "itself"
+   result: "itself"
+> t := table(0); t[1] +:= 1; t[L] := set(L); t[1] | t[2] | *t[L]
+   result: 1
+   result: 0
+   result: 7
+> member(t[L], 1/3.0)
+   result: 0.3333333333333333
+> d := []; r := table(d); put(d, r, 1); r[2] := d; *d
+   result: 2
+> d[1] === r & r[0] === d & r[2] === d & "the same"
+   result: "the same"
+> e := []; s := table(table(e)); put(e, s, s[0]); s[0][1] := e; *e
+   result: 2
+> e[1] === s & e[2] === s[0] & s[0][1] === s[0][0] === e & "the same"
+   result: "the same"
+> name := "a name"; size := 3
+   result: 3
+> name || size
+   result: "a name3"
+> f := open("."); type(f)
+   result: "file"
+   note: not kept for the next input: f (file)
+> f
+   result: &null
+> x := &null
+   result: &null
+> x
+   result: &null
+> g := write; g("by its value")
+   out: by its value
+   result: "by its value"
+> g("again")
+   out: again
+   result: "again"
+
+declarations
+> record point(x, y)
+. p := point(3, 4)
+   result: record point_1(2)
+> p.x + p.y
+   result: 7
+> record point(name, y, x)
+> p.name := "P"; p.name || p.x || p.y
+   result: "P34"
+> global total
+. total := 1
+   result: 1
+> procedure add(n)
+.    return total +:= n
+. end
+> add(5); add(6)
+   result: 12
+> total
+   result: 12
+> procedure add(n); return total -:= n; end
+> add(2)
+   result: 10
+> procedure bad(n); n := := 1; end
+   err: ":=" Assignment is missing right operand value.
+> link no_such_file
+   err: cannot resolve reference to file 'no_such_file.u'
+> add(2)
+   result: 8
+> $define TWELVE 12
+> TWELVE * 2
+   result: 24
+> procedure main(); write("the user's main"); return; end
+> main()
+   out: the user's main
+   result: &null
+> import json
+> tojson([1, 2])
+   result: "[1,2]"
+> tojson([])
+   result: "[]"
+
+classes
+> class Counter(n)
+.    method inc(k)
+.       /k := 1
+.       return n +:= k
+.    end
+. initially
+.    /n := 100
+. end
+> class Named : Counter(name)
+.    method hello()
+.       return name || self.Counter.inc()
+.    end
+. end
+> c := Counter(); c.inc()
+   result: 101
+> d := Named("d", 7); both := [c, d, c]; d.hello()
+   result: "d8"
+> both[1].inc(10); both[3].n | both[2].hello() | c.n
+   result: 111
+   result: "d9"
+   result: 111
+> class Counter(n); method inc(k); return n +:= 1000; end; end
+> c.inc()
+   result: 1111
+
+errors
+> y := 1
+   result: 1
+> x := := 3
+   err: ":=" Assignment is missing right operand value.
+> y := 2; 1 + "a"
+   err: Run-time error 102: numeric expected
+   err: offending value: "a"
+   note: the variables are as they were before
+> y
+   result: 1
+> no_such_procedure(3)
+   err: Run-time error 106: procedure or integer expected
+   err: offending value: &null
+> add("a")
+   err: Run-time error 102: numeric expected
+   err: offending value: "a"
+   err:    add("a") from line 2
+   err:    {8 - "a"} from line 2
+> stop("the end")
+   out: the end
+   note: Ended with exit status 1
+> exit(3)
+   note: Ended with exit status 3
+
+input and stop
+> read() || "!"
+   result: "typed!"
+> read()
+   note: failure
+> y := 3; repeat 1
+   note: Stopped; the variables are as they were before
+> y
+   result: 1
+> y
+   result: &null

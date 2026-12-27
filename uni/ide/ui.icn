@@ -64,6 +64,7 @@ class UIDE : Dialog(
    tab_problems, ProblemBox,    # the problems of the open files
    tab_results, ResultBox,      # the uses of a name
    debug_tab, DebugBox, # the Debug tab and its pane
+   try_tab, TryBox,     # the Try tab and its pane
    Status,              # the status bar
    Finder,              # the bar for searching, under the editor
    ui_Preferences,
@@ -235,6 +236,7 @@ class UIDE : Dialog(
    method change(e)
       set_bottom_lines(if DevTabSet.which_one === debug_tab then DEBUG_LINES
                        else &null)
+      if DevTabSet.which_one === try_tab then TryBox.take_focus()
    end
 
    #
@@ -425,6 +427,13 @@ class UIDE : Dialog(
       tab_item_4.set_label("Console")
       tab_item_4.add(PtyBox)
 
+      TryBox := TryPane()
+      TryBox.set_pos(0, 0)
+      TryBox.set_size("100%", "100%")
+      try_tab := TabItem()
+      try_tab.set_label("Try")
+      try_tab.add(TryBox)
+
       DebugBox := DebugPane()
       DebugBox.set_pos(0, 0)
       DebugBox.set_size("100%", "100%")
@@ -449,6 +458,7 @@ class UIDE : Dialog(
       DevTabSet.add(tab_problems)
       DevTabSet.add(tab_item_1)
       DevTabSet.add(tab_item_4)
+      DevTabSet.add(try_tab)
       DevTabSet.add(tab_results)
       DevTabSet.add(debug_tab)
       DevTabSet.set_which_one(tab_problems)

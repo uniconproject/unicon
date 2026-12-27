@@ -118,6 +118,7 @@ class Mainbar(
       ide.lsp.quit()
       ide.builder.quit()
       uidlog.PtyBox.quit()
+      uidlog.TryBox.quit()
       ide.debug.quit()
       save_debugger()
       exit(0)
@@ -262,6 +263,17 @@ class Mainbar(
 
    method on_run_apart(ev)
       if can_build("run_apart") then ide.run(1)
+   end
+
+   #
+   # Evaluate what is selected, or the line of the cursor, in the Try tab.
+   #
+   method on_try(ev)
+      uidlog.TryBox.try_selection()
+   end
+
+   method on_clear_try(ev)
+      uidlog.TryBox.start_afresh()
    end
 
    method on_run_arguments(ev)
@@ -618,6 +630,7 @@ class Mainbar(
          }
       uidlog.MsgBox.set_attribs("font=" || fontname)
       uidlog.PtyBox.set_font(fontname)
+      uidlog.TryBox.set_font(fontname)
       uidlog.DebugBox.set_font(fontname)
 
       every tab_item := !uidlog.FileTabSet.children do
@@ -982,6 +995,9 @@ $endif
       run_program := menu_item(menu_10, "Run", "on_run_program", "run")
       menu_item(menu_10, "Run in a Terminal", "on_run_apart", "run_apart")
       run_arguments := menu_item(menu_10, "Run Arguments...", "on_run_arguments")
+      add_separator(menu_10)
+      menu_item(menu_10, "Try Selection", "on_try", "try")
+      menu_item(menu_10, "Clear Try", "on_clear_try")
       add_separator(menu_10)
       menu_item(menu_10, "Start Debugging", "on_debug", "debug")
       menu_item(menu_10, "Continue", "on_debug", "continue")

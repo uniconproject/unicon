@@ -1,0 +1,203 @@
+#
+# try.icn - the evaluator of the IDE's Try pane: expressions with their
+# results, variables and declarations that last from one input to the
+# next, errors, input, an endless loop, and what it takes apart
+#
+
+link tryeval, bufferio
+
+class Listener()
+   method on_text(kind, s)
+      static out
+      initial out := ""
+      # the program's output comes in pieces
+      if kind == "out" then {
+         out ||:= s
+         out ? {
+            while writes("   out: ", trim(tab(find("\n")), '\r')) do {
+               write()
+               move(1)
+               }
+            out := tab(0)
+            }
+         return
+         }
+      if *out > 0 then write("   out: ", out)
+      out := ""
+      write("   ", kind, ": ", s)
+   end
+
+   method on_end()
+   end
+end
+
+procedure try(ev, s, act)
+   local start, r
+   s ? {
+      write("> ", tab(upto('\n') | 0))
+      while move(1) do write(". ", tab(upto('\n') | 0))
+      }
+   if r := \ev.evaluate(s) then return write("   ", r)
+   start := gettimeofday().sec
+   while ev.is_busy() do {
+      select(\ (\ev.job).inputs(), 10) | delay(10)
+      (\ev.job).process()
+      if ev.state === "run" & \act then {
+         case act of {
+            "stop": delay(100) & ev.stop()
+            "end":  ev.end_input()
+            default: ev.send(act || "\n")
+            }
+         act := &null
+         }
+      if gettimeofday().sec - start > 60 then stop("*** no end")
+      }
+end
+
+class Quiet : Listener()
+   method on_text(kind, s)
+   end
+end
+
+#
+# The message about a run-time error is found wherever it is cut.
+#
+procedure pieces(ev)
+   local s, i
+   s := "abc\r\nRun-time error 1\r\n"
+   ev.object := Quiet()
+   every i := 1 to *s + 1 do {
+      ev.rest := ""
+      ev.crash := &null
+      ev.on_output(s[1:i])
+      ev.on_output(s[i:0])
+      if not match("\nRun-time error 1", \ev.crash) then
+         write("*** missed when cut at ", i)
+      }
+end
+
+procedure main()
+   local ev, dir
+   dir := (&features ? (="Binaries at " & tab(0))) | ""
+   # a program made by iconc does not know the directory
+   if *dir = 0 then dir := chdir() || "/../../bin"
+   if not any('/\\', dir[-1]) then dir ||:= "/"
+   ev := TryEvaluator([dir || "unicon"], Listener(), "on_text", "on_end")
+
+   parts()
+   pieces(TryEvaluator([dir || "unicon"], Listener(), "on_text", "on_end"))
+
+   write("\nresults")
+   every try(ev, "1 + 2" |
+                 "\"abc\" | 'xyz' | 1.5 | &null" |
+                 "1 to 100" |
+                 "1 = 2" |
+                 "every write(1 to 3)" |
+                 "write(\"out\"); *[1, 2]" |
+                 "writes(\"no end of line\")" |
+                 "if 1 = 2 then 3 else 4 # a comment" |
+                 "\"a b\" ? {\n   tab(upto(' '))\n}" |
+                 "[\"k\": 1][\"k\"]")
+   write("\nvariables")
+   every try(ev, "x := 5" |
+                 "x +:= 1; x * 2" |
+                 "L := [1, \"two\\n\\x00\", 1/3.0, 'cs', 2^70, &letters]; put(L, L); *L" |
+                 "L[1 to 6]" |
+                 "L[-1][-1] === L & \"itself\"" |
+                 "t := table(0); t[1] +:= 1; t[L] := set(L); t[1] | t[2] | *t[L]" |
+                 "member(t[L], 1/3.0)" |
+                 "d := []; r := table(d); put(d, r, 1); r[2] := d; *d" |
+                 "d[1] === r & r[0] === d & r[2] === d & \"the same\"" |
+                 "e := []; s := table(table(e)); put(e, s, s[0]); s[0][1] := e; *e" |
+                 "e[1] === s & e[2] === s[0] & s[0][1] === s[0][0] === e & \"the same\"" |
+                 "name := \"a name\"; size := 3" |
+                 "name || size" |
+                 "f := open(\".\"); type(f)" |
+                 "f" |
+                 "x := &null" |
+                 "x" |
+                 "g := write; g(\"by its value\")" |
+                 "g(\"again\")")
+   write("\ndeclarations")
+   every try(ev, "record point(x, y)\np := point(3, 4)" |
+                 "p.x + p.y" |
+                 "record point(name, y, x)" |
+                 "p.name := \"P\"; p.name || p.x || p.y" |
+                 "global total\ntotal := 1" |
+                 "procedure add(n)\n   return total +:= n\nend" |
+                 "add(5); add(6)" |
+                 "total" |
+                 "procedure add(n); return total -:= n; end" |
+                 "add(2)" |
+                 "procedure bad(n); n := := 1; end" |
+                 "link no_such_file" |
+                 "add(2)" |
+                 "$define TWELVE 12" |
+                 "TWELVE * 2" |
+                 "procedure main(); write(\"the user's main\"); return; end" |
+                 "main()" |
+                 "import json" |
+                 "tojson([1, 2])" |
+                 "tojson([])")
+   write("\nclasses")
+   every try(ev, "class Counter(n)\n   method inc(k)\n      /k := 1\n      return n +:= k\n   end\ninitially\n   /n := 100\nend" |
+                 "class Named : Counter(name)\n   method hello()\n      return name || self.Counter.inc()\n   end\nend" |
+                 "c := Counter(); c.inc()" |
+                 "d := Named(\"d\", 7); both := [c, d, c]; d.hello()" |
+                 "both[1].inc(10); both[3].n | both[2].hello() | c.n" |
+                 "class Counter(n); method inc(k); return n +:= 1000; end; end" |
+                 "c.inc()")
+   write("\nerrors")
+   every try(ev, "y := 1" |
+                 "x := := 3" |
+                 "y := 2; 1 + \"a\"" |
+                 "y" |
+                 "no_such_procedure(3)" |
+                 "add(\"a\")" |
+                 "stop(\"the end\")" |
+                 "exit(3)")
+   write("\ninput and stop")
+   try(ev, "read() || \"!\"", "typed")
+   try(ev, "read()", "end")
+   try(ev, "y := 3; repeat 1", "stop")
+   try(ev, "y")
+   ev.clear()
+   try(ev, "y")
+   dir := ev.dir
+   ev.quit()
+   if stat(dir) then write("*** the directory is still there")
+end
+
+#
+# What inputs are taken for.
+#
+procedure parts()
+   local s, t, u
+   write("parts")
+   every s := "x := 1" |
+              "f(1," |
+              "if x then" |
+              "\"abc_" |
+              "procedure p()" |
+              "procedure p()\nend; p()" |
+              "procedure p(); end\nx := 1; p()\nrecord r(a)\ny" |
+              "record r(a,\n b)\nr(1)" |
+              "record r(a," |
+              "link a, b,\n c\nd()" |
+              "link a," |
+              "class C : D(a)\n abstract method m()\n method n(); end\ninitially\n a := 1\nend\nC()" |
+              "class C()\n method m()\n end" |
+              "$define N 10\nN" |
+              "write(\"end procedure\") # record" |
+              "(procedure)" do {
+      t := try_split(s)
+      writes(left(image(s), 40), " ")
+      if \t.more then writes("more")
+      else {
+         every u := !t.units do
+            writes("[", u.kind, " ", \u.name | "-", " ", image(u.text), "] ")
+         writes(image(t.code))
+         }
+      write()
+      }
+end

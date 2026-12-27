@@ -94,7 +94,11 @@ class HoverHandler(
          # If item is a function then find the type
          &pos := character
          tab(many(identifiers))
-         if line[&pos] == "(" then {
+         # "(" may be after blanks, as it may be after a word like "if"
+         if line[&pos] == "(" |
+            (tab(many(' \t')) & any('(') & &pos := many(identifiers, line, character) &
+             not (getHoverItem(line, character) == (!filehandler.getSyntaxReservedWords() |
+                                                   !filehandler.getActionWords()))) then {
             _item := getHoverItem(line, character)
 
             # If item has . before then return method

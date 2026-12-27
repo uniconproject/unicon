@@ -884,6 +884,24 @@ class FileHandler(
    end
 
    #
+   # The declaration of the global name in the libraries: a list of "class",
+   # "procedure" or "record" and the path of its file.  It is that of the
+   # package pkg if one is given, and otherwise of the document's package,
+   # of a file it links, or of a package it imports.  Fails if there is none.
+   #
+   method library_declaration(name, pkg)
+      local f, k, P
+      every f := if \pkg then !(\lsp_database.package_db[pkg])["files"]
+                 else !(\lsp_database.package_db[\_package])["files"] |
+                      \(!lsp_database.package_db)["files"][!links] |
+                      !(\lsp_database.package_db[!imports])["files"] do
+         every k := "class" | "procedure" | "record" do {
+            P := \(\f)[case k of { "class": "classes"; "procedure": "procedures"; "record": "records" }] | next
+            if member(P, name) then return [k, P[name]["source"]]
+         }
+   end
+
+   #
    # The table of method methodName of class className or of the nearest
    # superclass that has it.
    #
@@ -1074,8 +1092,8 @@ class Context(uniAll, uri, line, lineNum, charNum, objectName, methodName, conte
 
          if &pos ~= 1 then move(1)
 
-         _method := tab(upto("("))
-         return _method
+         if (_method := tab(many(identifiers))) & (tab(many(' \t')) | "") & ="(" then
+            return _method
       }
    end
 

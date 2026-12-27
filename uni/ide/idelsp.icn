@@ -1349,8 +1349,29 @@ class IdeLsp : Ticker(
       if not (s ? (any(&letters ++ '_') & tab(many(&letters ++ &digits ++ '_')) &
                    pos(0))) then
          return ask_new_name(s, ask, "Not a name")
-      request_at("rename", ask.line, ask.col, "on_rename", [s, ask],
+      # the server is to know the texts of all the documents
+      flush_all()
+      request_at("rename", ask.line, ask.col, "on_rename", [s, ask, versions()],
                  table("newName", s))
+   end
+
+   #
+   # The versions of the texts that the server has: document -> version.
+   #
+   method versions()
+      local T, d
+      T := table()
+      every d := !docs do if \d.opened then T[d] := d.version
+      return T
+   end
+
+   #
+   # Succeeds if the text of document d is still the one in table T of
+   # versions(); of one that was opened later, if it is that of its file.
+   #
+   method is_same(d, T)
+      if /T[d] then return not d.tab.is_modified() & d
+      return /d.dirty & d.version = T[d] & d
    end
 
    method on_rename(result, error, ask)
@@ -1363,6 +1384,10 @@ class IdeLsp : Ticker(
          }
       n := files := 0
       t := \result["changes"] | table()
+      every d := doc_named(key(t)) do
+         if not is_same(d, ask.what[3]) then
+            return ide.notice("The text of " || d.tab.buffer_name() ||
+                              " has changed: nothing is renamed")
       c := ide.CurrentTabItem()
       every u := key(t) do {
          d := (doc_named(u).tab | ide.handle_openfile( , buffer_path(uri_to_path(u)))) | next

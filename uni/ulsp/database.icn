@@ -144,7 +144,7 @@ class LSPDB(
          procedure_table, procedure_in_file_table, param_table, classes_table, class_in_file_table,
          constructor_table, method_table, attributes_table, comments_table, superclass_table, src_table,
          cons_name_table, cons_comments_table, cons_params_table, method_name_table, method_name_comments_table,
-         method_name_params_table
+         method_name_params_table, record_in_file, records_table
 
       idoc := UniAll()
 
@@ -199,6 +199,15 @@ class LSPDB(
                }
 
                procedure_in_file_table["source"] := procedure_in_file.getSrcFile()
+            }
+
+            # the records, in the form of classes without methods
+            file_table[file_without_ext]["records"] := records_table := table()
+            every record_in_file := file_in_pack.getRecords().get() do {
+               attributes_table := []
+               every put(attributes_table, table("name", record_in_file.getParams().get().getName()))
+               records_table[record_in_file.getName()] :=
+                  table("attributes", attributes_table, "source", idoc.getTargetDir() || file_in_pack.getName())
             }
 
             if /file_table[file_without_ext]["classes"] then file_table[file_without_ext]["classes"] := classes_table := table()

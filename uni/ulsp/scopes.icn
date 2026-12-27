@@ -60,8 +60,17 @@ record scope_decl(kind, name, tok, span, children)
 # class or record of the document ("class", "record"), a built-in type
 # such as "list" or "file" ("builtin"), or the name of what was called,
 # as "C" or "pkg::C", which may be a class of another file ("call").
+# object_types() also gives "self", for self in the class name, and "part",
+# for what x.name gives, which is x itself seen as its superclass name if
+# there is one.
 #
 record scope_type(name, how, line)
+
+#
+# What the name after a dot is a part of: the expression n before the dot,
+# and the scope, class and procedure to read it in.
+#
+record scope_object(n, scope, c, p)
 
 class DocScopes(
    text,       # the document's text
@@ -90,7 +99,10 @@ class DocScopes(
    decls,      # the declarations of the document, as scope_decls
    types,      # a scope_sym, or "proc name" for a name nothing declares,
                # -> what it is assigned, as scope_types in the document's order
-   placed      # token -> its column, for a token that merged() moved
+   placed,     # token -> its column, for a token that merged() moved
+   qualified,  # what p::x names: lists of p, or "" for ::x, and the token x
+   supers,     # what a class inherits from: lists of the class and the token
+   objects     # scope_occ of a name after a dot -> its scope_object
    )
 
    #
@@ -127,6 +139,9 @@ class DocScopes(
       assigned := table()
       types := table()
       placed := table()
+      qualified := []
+      supers := []
+      objects := table()
       globals := table()
       members := table()
       parents := table()
@@ -455,7 +470,7 @@ class DocScopes(
    ##################################################################
 
    method resolve(n)
-      local t, c, m
+      local t, c, m, f, x
       type(n) == "treenode" | fail
       case n.label of {
          "global": every t := ident_leaves(n) do
@@ -470,7 +485,16 @@ class DocScopes(
             c := n.children[1].s
             note(n.children[1], globals[c], , 1)
             every t := ident_leaves(n.children[2]) do
-               note(t, globals[t.s])
+               put(supers, [c, t])
+            # in p::x neither name is one of this document
+            f := set()
+            every x := tree_nodes(n.children[2], "packageref") do {
+               every insert(f, ident_leaves(x))
+               if t := is_ident(x.children[2]) then
+                  put(qualified, [(\x.children[1]).s | "", t])
+            }
+            every t := ident_leaves(n.children[2]) do
+               if not member(f, t) then note(t, lookup(t.s, table()))
             every t := arg_names(n.children[3]) | declared_vars(n.children[5]) do
                note(t, members[c][t.s], , 1)
             # The translator drops the initial values of class fields, but
@@ -540,7 +564,7 @@ class DocScopes(
    end
 
    method expr(n, scope, c, p)
-      local f, sym, t
+      local f, sym, t, o
       if type(n) == "token" then {
          is_ident(n) | fail
          # The implicit self of a method is not a variable written in the
@@ -563,6 +587,8 @@ class DocScopes(
          else if n.label == ("swap(:=:)" | "revswap(<->)") then
             note_swap(n.children[1], n.children[2], scope, c, p)
          if n.label == "packageref" then {
+            if f := is_ident(n.children[2]) then
+               put(qualified, [(\n.children[1]).s | "", f])
             # ::x is the global x, whatever the procedure declares, if
             # the document is not in a package; in p::x neither p nor x
             # is a name of this document
@@ -574,12 +600,15 @@ class DocScopes(
             put(varcalls, scope_varcall(f, n.children[2], p))
             every expr(!n.children, scope, c, p)
          }
-         else if n.label == "Field" & type(f := n.children[2]) == "token" then {
+         # x.f, x$f() or x$f.m(); f can also be p::f, or initially
+         else if n.label == ("Field" | "methodlookup" | "superlookup") then {
             expr(n.children[1], scope, c, p)
+            if type(f := n.children[2]) ~== "token" then return expr(f, scope, c, p)
             if type(n.children[1]) == "token" & n.children[1].s == "self" & sym := member_of(c, f.s) then
-               note(f, sym, p)
+               o := note(f, sym, p)
             else
-               note(f, \fields[f.s] | (fields[f.s] := scope_sym("field", f.s)), p)
+               o := note(f, \fields[f.s] | (fields[f.s] := scope_sym("field", f.s)), p)
+            objects[\o] := scope_object(n.children[1], scope, c, p)
          }
          else
             every expr(!n.children, scope, c, p)
@@ -680,6 +709,7 @@ class DocScopes(
          made["open"] := "file"
          made["image"] := made["char"] := "string"
          made["ord"] := "integer"
+         every s := key(builtin_records()) do made[s] := builtin_records()[s]
       }
       if type(n) == "token" then {
          s := n.s
@@ -709,7 +739,8 @@ class DocScopes(
          "Brack" | "Listcomp" | "Blcat(|||)": return scope_type("list", "builtin")
          "Bcat(||)": return scope_type("string", "builtin")
          "create": return scope_type("co-expression", "builtin")
-         "Paren": return rhs_type(n.children[1], scope, c, p)
+         "Paren" | "ubackslash(\\)": return rhs_type(n.children[1], scope, c, p)
+         "exprlist": return (*n.children = 1, rhs_type(n.children[1], scope, c, p))
          "Field": {
             # self.x, or x.y where x holds a class of the document
             if k := type_key(n, scope, c, p) then
@@ -745,6 +776,49 @@ class DocScopes(
       ty := value_at(k, o.line) | fail
       if ty.how == "unknown" then fail
       return ty
+   end
+
+   #
+   # What the object before the dot can be, for scope_occ o, a name after a
+   # dot: a list of scope_types; fails if o is not after a dot. For a local
+   # variable the first is what it holds there, and the others are what else
+   # it is assigned, where that is known; for a member or a global they are
+   # all that it is assigned.
+   #
+   method object_types(o)
+      local x, n, k, t, ty, L, R, kind, unknown
+      x := \objects[o] | fail
+      unknown := scope_type( , "unknown", o.line)
+      n := x.n
+      while type(n) == "treenode" & n.label == ("Paren" | "exprlist" | "ubackslash(\\)") &
+            *n.children = 1 do n := n.children[1]
+      if type(n) == "token" & n.s == "self" & \x.c & /x.scope["self"] then
+         return [scope_type(x.c, "self", n.line)]
+      k := type_key(n, x.scope, x.c, x.p) | &null
+      # x.y, where x holds a class of the document that has y
+      if /k & type(n) == "treenode" & n.label == "Field" & is_ident(n.children[2]) &
+            (ty := rhs_type(n.children[1], x.scope, x.c, x.p)) & ty.how == ("class" | "call") then
+         k := member_of(ty.name, n.children[2].s) | &null
+      if L := \types[\k] then {
+         kind := if type(k) == "string" then "local" else k.kind
+         if kind == ("member" | "global") then return L
+         # what a parameter is called with is not known
+         if kind == "param" & not ((!L).line <= o.line) then return [unknown]
+         ty := value_at(k, o.line)
+         if ty.how == "unknown" then return [ty]
+         R := [ty]
+         every t := !L do if t ~=== ty & t.how ~== "unknown" then put(R, t)
+         if kind == "param" then put(R, unknown)
+         return R
+      }
+      if ty := rhs_type(n, x.scope, x.c, x.p) then return [ty]
+      # self.C.m(), or x$p::C.m()
+      if type(n) == "treenode" & n.label == ("Field" | "superlookup") then {
+         t := n.children[2]
+         return [scope_type(if type(t) == "token" then t.s
+                            else ((\t.children[1]).s | "") || "::" || t.children[2].s, "part", o.line)]
+      }
+      return [unknown]
    end
 
    #
@@ -850,10 +924,11 @@ class DocScopes(
    end
 
    #
-   # Note that token t, a name in procedure p, refers to sym.
+   # Note that token t, a name in procedure p, refers to sym. Returns the
+   # scope_occ for it if t is in the document.
    #
    method note(t, sym, p, decl)
-      local col
+      local col, o
       \sym | fail
       is_ident(t) | fail
       /names[p] := set()
@@ -863,11 +938,12 @@ class DocScopes(
          fail
       }
       if col := exact(t) then
-         add_occ(scope_occ(sym, t.line, col, *t.s, p, decl))
+         add_occ(o := scope_occ(sym, t.line, col, *t.s, p, decl))
       else {
          /unsafe[sym] := "on line " || t.line || ", in text that a $define changes"
-         put(guesses, scope_occ(sym, t.line, locate(t), *t.s, p, decl))
+         put(guesses, o := scope_occ(sym, t.line, locate(t), *t.s, p, decl))
       }
+      return o
    end
 
    # t, if it is a token of the document, not of a file it includes
@@ -966,6 +1042,19 @@ class DocScopes(
       }
       return \best
    end
+end
+
+#
+# The built-in functions that make a record: a table from the name of the
+# function to that of the record.
+#
+procedure builtin_records()
+   static T
+   initial T := table("stat", "posix_stat", "lstat", "posix_stat", "gettimeofday", "posix_timeval",
+                      "getrusage", "posix_rusage", "getpw", "posix_passwd", "getgr", "posix_group",
+                      "gethost", "posix_hostent", "getserv", "posix_servent",
+                      "receive", "posix_message")
+   return T
 end
 
 #

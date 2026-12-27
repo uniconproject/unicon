@@ -1,0 +1,62 @@
+import logger
+
+# a base class whose methods call one that the subclasses have
+class Shape(name)
+   method report()
+      return self.size()
+   end
+end
+
+class Square : Shape(side)
+   method size()
+      return side ^ 2
+   end
+end
+
+class Box : Shape(side, depth)
+   method size()
+      return side ^ 2 * depth
+   end
+   method grow(by_side)
+      local scale
+      scale := 2
+      side *:= scale + by_side
+      width := 1
+      write(side)
+   end
+end
+
+class Journal : Logger(volume)
+   method info(s)
+      self.Logger.info(s)
+   end
+end
+
+class Lost : nowhere::NoSuchClass(rate)
+   method pay()
+      return rate
+   end
+end
+
+$define TALL depth > 5
+
+procedure main()
+   local b, r
+   b := Box("b", 1, 2)
+   b.report()
+   r := stat(".")
+   write(r.size, r.decoration, r.nothing)
+   every report(Square("s", 2) | b)
+   call(b, "size")
+end
+
+procedure report(s)
+   write(s.size(), s.side)
+   $ifdef EXTRA
+   write(s.side)
+   $endif
+end
+
+procedure call(object, name)
+   return object[name]
+end

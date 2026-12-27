@@ -1,0 +1,55 @@
+#
+# definition.icn: where the definition of each name in src/places.icn is
+#
+# The names are those of variables that are declared or not, of classes,
+# methods, fields and procedures of the document, and of those of the
+# libraries, also where a blank is before the "(".  For each the file, the
+# line and the text of the definition are written.
+#
+link lspclient
+
+procedure main()
+   local f, line, n, s, ids, L, r, i
+   lsp_init()
+   lsp_open("places.icn")
+   ids := []
+   L := []
+   f := open("src/places.icn") | stop("cannot open src/places.icn")
+   n := 0
+   while line := read(f) do {
+      if n >= 3 then line ? while tab(upto(&letters)) do {
+         i := &pos
+         s := tab(many(&letters ++ &digits ++ '_'))
+         put(L, right(n + 1, 3) || " " || s)
+         put(ids, lsp_at("textDocument/definition", "places.icn", n, i - 1))
+      }
+      n +:= 1
+   }
+   close(f)
+   r := lsp_run("definition")
+   every i := 1 to *ids do
+      write(left(L[i], 14), place(\lsp_result(r, ids[i])) | "-")
+end
+
+#
+# The file, line and text of the Location t.  The line is given for the
+# document only, as the libraries change, and the runtime sources need not
+# be there.
+#
+procedure place(t)
+   local f, name, i, s, a
+   if type(t) == "list" then return *t || " places"
+   t["uri"] ? {
+      while tab(find("/") + 1)
+      name := tab(0)
+   }
+   if name[-2:0] == ".r" then fail
+   # file:///dir/f, or file:///C%3A/dir/f on MS Windows
+   f := open(replace(t["uri"][8 | 9 : 0], "%3A", ":")) | return "cannot open " || name
+   a := t["range"]["start"]
+   every i := 0 to a["line"] do s := read(f)
+   close(f)
+   s := s[a["character"] + 1 : t["range"]["end"]["character"] + 1]
+   return name || (if name == "places.icn" then " " || a["line"] + 1 || "," || a["character"] + 1 else "") ||
+          " " || s
+end

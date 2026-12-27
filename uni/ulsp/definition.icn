@@ -15,13 +15,7 @@ class DefinitionHandler(
    end
 
    method getResult()
-      local line, character, results_table := table(), context,
-      signatureHandler, possibleItems, source, selectedLine,
-      i := 0, startPos := 0, endPos := 0, item
-      static wchar
-      initial {
-         wchar := &letters ++ &digits ++ '_'
-      }
+      local line, character, context, signatureHandler, possibleItems, item
 
       line := params["position"]["line"] + 1
       character := filehandler.char_at(line, params["position"]["character"])
@@ -34,26 +28,69 @@ class DefinitionHandler(
 
       possibleItems := signatureHandler.getCurrentSigItems()
       item := (\possibleItems)[1] | fail
-      source := open(\item["source"]) | fail
-      # the line that declares the name, as a whole word
-      every line := !source do {
-         if line ? ((tab(many(' \t')) | "") & =item["type"] & tab(many(' \t')) &
-                    (startPos := &pos - 1) & =item["name"] & not any(wchar) &
-                    (endPos := &pos - 1)) then {
-            selectedLine := line
-            break
-         }
-         i := i + 1
-      }
-      close(source)
-      \selectedLine | fail
-
-      # LSP counts the characters of a line in UTF-16 code units
-      startPos := utf16_len(selectedLine[1:startPos + 1])
-      endPos := utf16_len(selectedLine[1:endPos + 1])
-      results_table["uri"] := item["source"]
-      results_table["range"] := ["start":["line":i;"character":startPos];"end":["line":i;"character":endPos]]
-
-      return results_table
+      return declaration_in(\item["source"], item["type"], item["name"])
    end
+end
+
+#
+# declaration_in(path, kind, name, owner): the Location of the declaration
+# of name in the file at path, with the path as its uri; fails if it is not
+# there. kind is the word that begins the declaration, such as "class", or
+# "field" for a name among those in parentheses after the class or record
+# owner. A method is that of the class owner, if one is given.
+#
+procedure declaration_in(path, kind, name, owner)
+   local f, line, n, i, word, inside, depth
+   static wchar, space
+   initial {
+      wchar := &letters ++ &digits ++ '_'
+      space := ' \t'
+   }
+   f := open(path) | fail
+   n := -1
+   depth := 0
+   if /owner then inside := 1
+   while /i & line := read(f) do {
+      n +:= 1
+      line ? {
+         if /inside then {
+            tab(many(space))
+            =("class" | "record") & tab(many(space)) & =owner & not any(wchar) & inside := 1
+            if /inside then next
+         }
+         else if \owner & depth = 0 & kind ~== "field" then {
+            # another class, or the end of this one
+            tab(many(space))
+            if =("class" | "record") & any(space) then break
+            &pos := 1
+         }
+         if kind == "field" then
+            # the names in the first parentheses after that of the owner
+            while /i & tab(upto(wchar ++ '()#"\'')) do
+               case move(1) of {
+                  "#": break
+                  "\"": tab(find("\"") + 1) | break
+                  "'": tab(find("'") + 1) | break
+                  "(": depth +:= 1
+                  ")": if (depth -:= 1) <= 0 then break break
+                  default: {
+                     move(-1)
+                     word := tab(many(wchar))
+                     if word == name & depth = 1 then i := &pos - *name
+                  }
+               }
+         else {
+            tab(many(space))
+            if ="abstract" then tab(many(space))
+            if =kind & tab(many(space)) & =name & not any(wchar) then i := &pos - *name
+         }
+      }
+   }
+   close(f)
+   \i | fail
+   # LSP counts the characters of a line in UTF-16 code units
+   i := utf16_len(line[1:i])
+   return table("uri", path,
+      "range", table("start", table("line", n, "character", i),
+                     "end", table("line", n, "character", i + *name)))
 end

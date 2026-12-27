@@ -1,0 +1,1528 @@
+#
+# workspace.icn: what the names of a document mean in the other files of
+# the folder that the client has open
+#
+# The files of a folder can belong to many programs, and a name that two
+# of them have need not be one thing.  So it is worked out first which
+# files are of a program with a document: those that link, import or
+# are linked with it, the files of its package, and those that a line
+# of a Makefile names together or that are in a directory with one main
+# procedure.  Of these, the files that have the name in their text are
+# parsed (scopes.icn), and each place where the name is written is
+# matched with what it means there.
+#
+# For a list of uses, places that are not certain are left out.  For a
+# rename every place must be certain: the first one that is not is the
+# reason why the name is not renamed.
+#
+# A field or method belongs to the classes that inherit from each other
+# and share it, or to one record: its owners.  What is before a dot tells
+# whether the name after it is that of an owner, where the type is known
+# (object_types() in scopes.icn).  Where it is not, the name is taken for
+# the one of the owners if nothing else in the program has that name, and
+# is an uncertain use of it otherwise.
+#
+
+package ulsp
+
+$define MAX_PATHS 20000       # files of the folder that are known
+$define MAX_PARSED 400        # files that are parsed for one name
+$define MAX_TIME 10000        # milliseconds for one name
+$define LIST_TIME 3000        # milliseconds that the list of files is kept
+
+#
+# What the text of a file says without being parsed: when it was read,
+# its package or "", the names it links and imports, whether it has a
+# main procedure, its classes, a table of the names each inherits from, as
+# "C" or "pkg::C", and the names of its records.
+#
+record ws_head(stamp, pkg, links, imports, main, classes, records)
+
+#
+# A place in the file at path where the name is written: a scope_occ
+# in the DocScopes d.
+#
+record ws_use(path, d, occ)
+
+#
+# What was found out about a name: its uses, why it cannot be renamed or
+# &null, the kind of its declaration, and the files of the programs it
+# is in.  For a field or method, whose kind is "field" or "method", maybe
+# has the uncertain uses, owners what declares it, key_of() -> ws_type, and
+# others the ws_types that have a field or method of that name too.
+#
+record ws_name(uses, why, kind, files, maybe, owners, others)
+
+#
+# A class or record: its kind, "class" or "record", its name, and the path
+# of its file.  The path is "library" for one of a library, whose name is
+# "pkg::C", "built-in" for a record that built-in functions make, and
+# &null for a class that is not found.
+#
+record ws_type(path, name, kind)
+
+#
+# A global name of the program: its package, or "", and the name.
+#
+record ws_entity(pkg, name)
+
+class Workspace(
+   db,         # the LSPDB, for what is in the libraries
+   root,       # the folder, or &null: then a document's own directory
+   opened,     # path of an open document -> list of its uri and FileHandler
+   paths,      # the .icn files of the folder
+   paths_at,   # when they were listed
+   paths_of,   # the directory they are of
+   heads,      # path -> ws_head
+   parsed,     # path -> list of the stamp and the DocScopes, or &null
+   makefiles,  # directory -> list of the stamp and the groups of files
+   files_in,   # the files that the graph has been made from, a set
+   made_by,    # their directories -> made_stamp() of each
+   links_to,   # path or name of a group -> set of what it leads to
+   linked_by,  # and the other way round
+   graph_ok,   # non-null while those are up to date
+   started,    # when the work on this name began
+   n_parsed,   # files parsed for it
+   why,        # the first reason not to rename
+   programs,   # path -> program() of that file, for this name
+   ancestors   # what ancestry() has found out for it
+   )
+
+   method set_root(uri)
+      root := &null
+      paths := &null
+      if \uri then root := trim(norm_path(uri_to_path(uri)), '/')
+      if \root == "" then root := &null
+   end
+
+   #
+   # Begin with a request about the document at path.  docs is a list of
+   # the open documents, each a list of its path, uri and FileHandler.
+   #
+   method begin(path, docs)
+      local x
+      opened := table()
+      every x := !docs do opened[norm_path(x[1])] := x[2:0]
+      started := milliseconds()
+      n_parsed := 0
+      programs := table()
+      ancestors := table()
+      why := &null
+      list_files(directory_of(path))
+   end
+
+   method milliseconds()
+      local t
+      t := gettimeofday()
+      return t.sec * 1000 + t.usec / 1000
+   end
+
+   # Note the first reason why the name cannot be renamed.
+   method doubt(s)
+      /why := s
+   end
+
+   # the name of a file in a message
+   method short(path)
+      if \root & match(root || "/", path) then return path[*root + 2:0]
+      return path ? {
+         while tab(upto('/') + 1)
+         tab(0)
+      }
+   end
+
+   ##################################################################
+   # The files
+   ##################################################################
+
+   #
+   # List the .icn files of the folder, or of directory dir if there
+   # is no folder or dir is not in it.
+   #
+   method list_files(dir)
+      local top, todo, seen, d, f, s, p, st, k, old
+      top := if match(\root || "/", dir || "/") then root else dir
+      if \paths & paths_of == top & milliseconds() - paths_at < LIST_TIME then return
+      old := \paths | []
+      paths := []
+      todo := [top]
+      seen := set()
+      while d := pop(todo) do {
+         f := open(d) | next
+         while s := read(f) do {
+            if s[1] == "." then next
+            p := d || "/" || s
+            if s[-4:0] == ".icn" then put(paths, p)
+            # a directory: a file has a dot in its name, mostly
+            else if top === root & not find(".", s) & (st := stat(p)).mode[1] == "d" then {
+               k := st.dev || " " || st.ino
+               if st.ino ~= 0 & member(seen, k) then next
+               insert(seen, k)
+               put(todo, p)
+            }
+         }
+         close(f)
+         if *paths > MAX_PATHS then break
+      }
+      paths := sort(paths)
+      paths_of := top
+      paths_at := milliseconds()
+      if *old ~= *paths | (old[k := 1 to *old] ~== paths[k]) then graph_ok := &null
+   end
+
+   #
+   # The text of the file at path: that of the open document, or else what
+   # is on disk; and a stamp that is another one when it has changed.
+   #
+   method text_of(path)
+      local f, s, x
+      if x := \opened[path] then return x[2].getContents()
+      f := open(path, "ru") | fail
+      s := reads(f, 0 < stat(path).size) | ""
+      close(f)
+      return s
+   end
+
+   method stamp_of(path)
+      local st, x
+      if x := \opened[path] then return x[2].getContents()
+      st := stat(path) | fail
+      return st.mtime || " " || st.ctime || " " || st.size
+   end
+
+   method head(path)
+      local h, s
+      s := stamp_of(path) | fail
+      if (\heads[path]).stamp == s then return heads[path]
+      h := read_head(text_of(path)) | fail
+      h.stamp := s
+      heads[path] := h
+      graph_ok := &null
+      return h
+   end
+
+   #
+   # Read what the lines at the top level of text s say.  What is in an
+   # $ifdef is taken too, but a main procedure there is mostly a test.
+   #
+   method read_head(s)
+      local h, w, depth
+      h := ws_head( , "", set(), set(), , table(), set())
+      depth := 0
+      s ? repeat {
+         tab(many(' \t\r\n'))
+         if pos(0) then break
+         w := tab(many(&letters ++ '$')) | ""
+         tab(many(' \t'))
+         case w of {
+            "link": every insert(h.links, head_names())
+            "import": every insert(h.imports, head_names())
+            "package": h.pkg := tab(many(idchars()))
+            "class":
+               if w := tab(many(idchars())) then {
+                  /h.classes[w] := []
+                  every put(h.classes[w], head_supers())
+               }
+            "record": insert(h.records, tab(many(idchars())))
+            "procedure":
+               if depth = 0 & ="main" & (tab(many(' \t')) | "") & ="(" then h.main := 1
+            "$ifdef" | "$ifndef": depth +:= 1
+            "$endif": depth -:= 1
+         }
+         tab(find("\n") | 0)
+      }
+      return h
+   end
+
+   #
+   # Generate the names in the list that follows in the subject, which
+   # goes on in the next line after a comma.  Of a file's name, the
+   # directories and the extension are left out.
+   #
+   method head_names()
+      local s
+      repeat {
+         tab(many(' \t\r\n'))
+         if ="\"" then {
+            s := tab(find("\"")) | fail
+            move(1)
+            s ? {
+               while tab(upto('/\\') + 1)
+               s := tab(find(".icn") | find(".u") | 0)
+            }
+         }
+         else s := tab(many(idchars())) | fail
+         suspend s
+         tab(many(' \t'))
+         ="," | fail
+      }
+   end
+
+   #
+   # Generate the names after the colons that follow in the subject, which
+   # a class inherits from.
+   #
+   method head_supers()
+      local s
+      repeat {
+         tab(many(' \t\r\n'))
+         =":" | fail
+         tab(many(' \t\r\n'))
+         s := tab(many(idchars())) | ""
+         if ="::" then s ||:= "::" || tab(many(idchars())) | fail
+         suspend s
+      }
+   end
+
+   ##################################################################
+   # Which files are of one program
+   ##################################################################
+
+   #
+   # Note which file leads to which.  Files that belong together lead to
+   # the name of their group, and that leads to each of them.
+   #
+   method make_graph()
+      local p, h, by_name, by_dir, d, g, x, y, best, known, now_in
+      now_in := set(paths)
+      every insert(now_in, key(opened))
+      every head(!now_in)
+      if \graph_ok & *now_in = *files_in & *(now_in -- files_in) = 0 &
+         not (made_stamp(d := key(made_by)) ~== made_by[d]) then return
+      files_in := now_in
+      # an open document that had no file is closed
+      every p := key(copy(heads)) do if not member(now_in, p) then delete(heads, p)
+      links_to := table()
+      linked_by := table()
+      known := []
+      by_name := table()
+      by_dir := table()
+      every p := !sort(now_in) do {
+         h := \heads[p] | next
+         put(known, p)
+         links_to[p] := set()
+         /linked_by[p] := set()
+         x := base_name(p)
+         /by_name[x] := []
+         put(by_name[x], p)
+         d := directory_of(p)
+         /by_dir[d] := []
+         put(by_dir[d], p)
+         if h.pkg ~== "" then group("package " || h.pkg, p)
+      }
+      every p := !known do {
+         h := heads[p]
+         every y := !h.links do
+            if x := \by_name[y] then {
+               # one in the same directory comes first
+               best := &null
+               every directory_of(best := !x) == directory_of(p) do break
+               if directory_of(\best) ~== directory_of(p) then best := &null
+               if \best then lead(p, best)
+               else every lead(p, !x)
+            }
+         every y := !h.imports do
+            if member(links_to, "package " || y) then lead(p, "package " || y)
+      }
+      # what no link says: a Makefile, or a directory with one program
+      made_by := table()
+      every d := key(by_dir) do {
+         made_by[d] := made_stamp(d)
+         every g := known_ones(!make_groups(d)) do
+            if mains(g) <= 1 then every group("made " || d || " " || g[1], !g)
+         if not make_file(d) & mains(by_dir[d]) = 1 then
+            every group("directory " || d, !by_dir[d])
+      }
+      graph_ok := 1
+   end
+
+   # the name of the .icn file at path p without its directory and .icn
+   method base_name(p)
+      return p ? {
+         while tab(upto('/') + 1)
+         tab(-4)
+      }
+   end
+
+   method lead(a, b)
+      /links_to[a] := set()
+      /linked_by[b] := set()
+      insert(links_to[a], b)
+      insert(linked_by[b], a)
+   end
+
+   method group(name, p)
+      lead(name, p)
+      lead(p, name)
+   end
+
+   # how many files of list L have a main procedure
+   method mains(L)
+      local n
+      n := 0
+      every \(\heads[!L]).main do n +:= 1
+      return n
+   end
+
+   method make_file(d)
+      local f
+      every f := d || "/" || ("GNUmakefile" | "makefile" | "Makefile") do
+         if stat(f) then return f
+   end
+
+   # what is another string when directory d has another Makefile
+   method made_stamp(d)
+      local mf
+      mf := make_file(d) | return ""
+      return mf || " " || stamp_of(mf) | mf
+   end
+
+   # the paths of list L that are files of the folder; fails for less than 2
+   method known_ones(L)
+      local K
+      K := []
+      every put(K, member(links_to, !L))
+      return 1 < *K & K
+   end
+
+   #
+   # The groups of files that lines of the Makefile of directory d name
+   # together, as x.icn, x.u or x.o: a list of lists of paths, of which
+   # not every one has to be there.
+   #
+   method make_groups(d)
+      local mf, s, f, line, more, G, L, seen, p, w
+      mf := make_file(d) | return []
+      s := stamp_of(mf) | return []
+      if (\makefiles[d])[1] == s then return makefiles[d][2]
+      G := []
+      f := open(mf) | return []
+      while line := read(f) do {
+         while line[-1] == "\\" do {
+            line[-1] := " "
+            line ||:= (more := read(f)) | break
+         }
+         L := []
+         seen := set()
+         line ? {
+            if ="#" then next
+            while tab(upto(~' \t=:')) do {
+               w := tab(upto(' \t=:') | 0)
+               w ? {
+                  w := tab(find(".icn" | ".u" | ".o")) | next
+                  move(1)
+                  tab(many(&letters))
+                  pos(0) | next
+               }
+               p := d || "/" || w || ".icn"
+               if not member(seen, p) then {
+                  insert(seen, p)
+                  put(L, p)
+               }
+            }
+         }
+         if *L > 1 then put(G, L)
+      }
+      close(f)
+      makefiles[d] := [s, G]
+      return G
+   end
+
+   #
+   # The files that can be in a program with one of the files in set S:
+   # all that something leads to that leads to it too.
+   #
+   method program(S)
+      local up, down, p, R
+      if *S = 1 & R := \programs[!S] then return R
+      make_graph()
+      up := reach(S, linked_by)
+      down := reach(up, links_to)
+      R := set()
+      every p := !down do if member(heads, p) then insert(R, p)
+      if *S = 1 then programs[!S] := R
+      return R
+   end
+
+   method reach(S, T)
+      local R, todo, p, q
+      R := set()
+      todo := []
+      every p := !S do {
+         insert(R, p)
+         put(todo, p)
+      }
+      while p := pop(todo) do
+         every q := !\T[p] do
+            if not member(R, q) then {
+               insert(R, q)
+               put(todo, q)
+            }
+      return R
+   end
+
+   ##################################################################
+   # What a name means in a file
+   ##################################################################
+
+   #
+   # The DocScopes of the file at path; fails if it does not parse.
+   #
+   method scopes(path)
+      local s, x, d, st
+      if x := \opened[path] then return x[2].getScopes()
+      st := stamp_of(path) | fail
+      if (x := \parsed[path]) & x[1] == st & (/x[2] | x[2].current(x[2].text)) then
+         return \x[2]
+      if (n_parsed +:= 1) > MAX_PARSED | milliseconds() - started > MAX_TIME then {
+         doubt("too many files have that name in them")
+         fail
+      }
+      s := text_of(path) | fail
+      d := DocScopes(s, directory_of(path))
+      d.build() | (d := &null)
+      # what was parsed is kept, for the next request about the name
+      if *parsed > 2 * MAX_PARSED then parsed := table()
+      parsed[path] := [st, d]
+      return \d
+   end
+
+   #
+   # The files of set S whose text has the name, as a word somewhere.
+   #
+   method with_name(S, name)
+      local L, p
+      L := []
+      every p := !sort(S) do
+         if word_in(text_of(p), name) then put(L, p)
+      return L
+   end
+
+   method word_in(s, name)
+      local i
+      every i := find(name, s) do
+         if not (any(idchars(), s, 0 < i - 1) | any(idchars(), s, i + *name)) then return
+   end
+
+   #
+   # The kind of the declaration of the name at the top level of the
+   # DocScopes d, if it is in that document itself: "procedure" and the
+   # like come before "global".
+   #
+   method declared(d, name)
+      local o, k
+      \d.globals[name] | fail
+      every o := !d.occs do
+         if \o.decl & o.sym.name == name &
+               o.sym.kind == ("procedure" | "record" | "class" | "global") then {
+            k := o.sym.kind
+            if k ~== "global" then return k
+         }
+      return \k
+   end
+
+   #
+   # Note in table T, package -> list of files, those of list L that
+   # declare the name.
+   #
+   method declarers(L, name)
+      local T, p, d
+      T := table()
+      every p := !L do
+         if d := scopes(p) & declared(d, name) then {
+            /T[heads[p].pkg] := []
+            put(T[heads[p].pkg], p)
+         }
+      return T
+   end
+
+   #
+   # Succeeds if a library has the procedure or class name in package
+   # pkg.
+   #
+   method in_library(pkg, name)
+      local f
+      # of a package of the folder, the files here say what is in it
+      if member(\links_to, "package " || pkg) then fail
+      every f := !(\db.package_db[pkg])["files"] do
+         if member(\f["procedures" | "classes"], name) then return
+   end
+
+   #
+   # What the name means in the file at path where nothing in a class or
+   # procedure declares it: a ws_entity.  T is the table of declarers().
+   # Fails if nothing is known to declare it; pkg "?" stands for a
+   # library.
+   #
+   method entity(path, name, T)
+      local h, P
+      h := heads[path]
+      if h.pkg == "" & path == !\T[""] then return ws_entity("", name)
+      if h.pkg ~== "" then {
+         if member(T, h.pkg) then return ws_entity(h.pkg, name)
+         if in_library(h.pkg, name) then return ws_entity("?", name)
+      }
+      every P := !h.imports do {
+         if member(T, P) then return ws_entity(P, name)
+         if in_library(P, name) then return ws_entity("?", name)
+      }
+      if member(T, "") then return ws_entity("", name)
+   end
+
+   ##################################################################
+   # Classes
+   ##################################################################
+
+   #
+   # What a table finds the ws_type x by.
+   #
+   method key_of(x)
+      return (\x.path | "") || " " || x.kind || " " || x.name
+   end
+
+   #
+   # The ws_types of the class x and of all that it inherits from, x first,
+   # the nearest before the others; for a record, only itself.
+   #
+   method ancestry(x)
+      local L, k, seen, i, y
+      k := key_of(x)
+      if L := \ancestors[k] then return L
+      L := [x]
+      seen := set(k)
+      i := 0
+      while i < *L do
+         every y := supers_of(L[i +:= 1]) do
+            if not member(seen, k := key_of(y)) then {
+               insert(seen, k)
+               put(L, y)
+            }
+      return ancestors[key_of(x)] := L
+   end
+
+   #
+   # Generate the ws_types of the classes that the class x inherits from
+   # directly.
+   #
+   method supers_of(x)
+      if /x.path | x.kind ~== "class" then fail
+      if x.path == "library" then
+         suspend class_named(x.path, !\library_class(x.name)["superclass"], x.name)
+      else
+         suspend class_named(x.path, !\heads[x.path].classes[x.name])
+   end
+
+   #
+   # The ws_type of the class that the file at path means by s, a name or
+   # pkg::name; for the path "library", what the class user of a library
+   # means by it.
+   #
+   method class_named(path, s, user)
+      local p, name
+      if p := file_with("classes", path, s) then {
+         s ? {
+            tab(find("::") + 2)
+            name := tab(0)
+         }
+         return ws_type(p, name, "class")
+      }
+      if not find("::", s) then
+         every p := if path == "library" then user[1:find("::", user)] else !heads[path].imports do
+            if library_class(p || "::" || s) then return ws_type("library", p || "::" || s, "class")
+      return ws_type(if library_class(s) then "library" else &null, s, "class")
+   end
+
+   #
+   # The path of the file that declares the class or record that the file
+   # at path means by s, a name or pkg::name: the file itself, or one of
+   # its program, of the same directory if there are more; what is
+   # "classes" or "records".  Fails if there is none.
+   #
+   method file_with(what, path, s)
+      local p, found, pkg, name
+      if path == "library" then fail
+      s ? {
+         if pkg := tab(find("::")) then move(2)
+         name := tab(0)
+      }
+      every p := !program(set([path])) do
+         if member(heads[p][what], name) &
+               heads[p].pkg == (if \pkg then pkg else "" | heads[path].pkg | !heads[path].imports) then {
+            if p == path then return p
+            if /found | directory_of(p) == directory_of(path) then found := p
+         }
+      return \found
+   end
+
+   #
+   # The table of class s of the libraries, a name or pkg::name.
+   #
+   method library_class(s)
+      return library_entry("classes", s)
+   end
+
+   method library_entry(what, s)
+      local pk, name, f
+      s ? {
+         if pk := tab(find("::")) then move(2)
+         name := tab(0)
+      }
+      # the libraries' own name for no package
+      if \pk == "" then pk := "(main)"
+      every f := !(\(if \pk then db.package_db[pk] else !db.package_db))["files"] do
+         if member(\f[what], name) then return f[what][name]
+   end
+
+   #
+   # Succeeds if the class or record x declares the member, method or
+   # field name itself.
+   #
+   method declares(x, name)
+      local t, d, r
+      if /x.path then fail
+      case x.path of {
+         "built-in": return member(builtin_fields()[x.name], name)
+         "library": {
+            t := library_entry(if x.kind == "class" then "classes" else "records", x.name) | fail
+            return member(\t["methods"], name) | (!\t["attributes"])["name"] == name
+         }
+         default: {
+            if not word_in(text_of(x.path), name) then fail
+            d := scopes(x.path) | fail
+            return key_of(types_with(x.path, d, name)) == key_of(x)
+         }
+      }
+   end
+
+   #
+   # Generate the ws_types of the classes and records of the file at path,
+   # with the DocScopes d, that declare the member, method or field name.
+   #
+   method types_with(path, d, name)
+      local c, r, seen
+      every c := key(d.members) do
+         if \d.members[c][name] then suspend ws_type(path, c, "class")
+      seen := set()
+      every r := records_in(d) do
+         if (!r.children).name == name then {
+            insert(seen, r.name)
+            suspend ws_type(path, r.name, "record")
+         }
+      # one of a file that this one includes
+      if c := \(\d.fields[name]).owner & not member(seen, c) then
+         suspend ws_type(path, c, "record")
+   end
+
+   # the scope_decls of the records in the DocScopes d
+   method records_in(d)
+      local x
+      every x := !d.decls | !(!d.decls).children do
+         if x.kind == "record" then suspend x
+   end
+
+   #
+   # Whether the class or record x has the member, method or field name,
+   # its own or one that it inherits: returns "yes", "no", or "unknown" if
+   # a class it inherits from is not found.
+   #
+   method has_member(x, name)
+      local r, y
+      r := "no"
+      every y := !ancestry(x) do {
+         if declares(y, name) then return "yes"
+         # not found, or a file that has the name and an error
+         if /y.path | (in_folder(y) & word_in(text_of(y.path), name) &
+                       not scopes(y.path)) then r := "unknown"
+      }
+      return r
+   end
+
+   #
+   # Whether class c of the file at path inherits from class name, which
+   # a file of list S declares: "yes", "no" or "unknown".
+   #
+   method inherits(path, c, name, S)
+      local x, r
+      r := "no"
+      every x := !ancestry(ws_type(path, c, "class"))[2:0] do {
+         if /x.path then r := "unknown"
+         else if x.name == name & x.path == !S then return "yes"
+      }
+      return r
+   end
+
+   ##################################################################
+   # The uses of a name
+   ##################################################################
+
+   #
+   # The ws_name of the global name that o, a scope_occ in the file at
+   # path, refers to; fails if it is not declared in the folder.
+   #
+   method global_uses(path, o)
+      local name, P, L, T, E, S, R, G, d, h, k, real, other, p, dirs
+      name := o.sym.name
+      P := program(set([path]))         # this reads the heads of all files
+      L := with_name(P, name)
+      T := declarers(L, name)
+      E := entity(path, name, T) | fail
+      if E.pkg == "?" then fail
+      S := \T[E.pkg] | fail
+
+      # one thing declares it, and any number of global declarations
+      real := []
+      every p := !S do
+         if (k := declared(scopes(p), name)) ~== "global" then put(real, p)
+      if *real > 1 then
+         doubt(name || " is declared in " || short(real[1]) || " and in " || short(real[2]))
+      R := ws_name([], , if *real > 0 then declared(scopes(real[1]), name) else "global")
+
+      # the programs of the files that declare it
+      G := program(set(S))
+      R.files := G
+      L := with_name(G, name)
+      T := declarers(L, name)
+      other := set()
+      every p := !\T[E.pkg] do
+         if not (p == !S) & declared(scopes(p), name) ~== "global" then insert(other, p)
+      every p := !L do {
+         if member(other, p) then next
+         if not (d := scopes(p)) then {
+            doubt(short(p) || " has " || name || " in it and cannot be read: it has an error")
+            next
+         }
+         if *other > 0 & not (p == !S) & entity(p, name, T).pkg == E.pkg &
+               *(program(set([p])) ** other) > 0 then
+            doubt(name || " in " || short(p) || " can be that of " || short(real[1] | S[1]) ||
+                  " or of " || short(!other))
+         file_uses(R, p, d, name, E, T, S)
+      }
+
+      # files beside them of which nothing says what program they are of
+      dirs := set()
+      every insert(dirs, directory_of(!S))
+      every p := !paths do
+         if member(dirs, directory_of(p)) & not member(G, p) & (h := \heads[p]) &
+               /h.main & h.pkg == "" & word_in(text_of(p), name) then {
+            d := scopes(p) | next
+            if (!d.occs).sym === (\d.others)[name] then
+               doubt(short(p) || " uses " || name || " too, and nothing says whether it is of the same program")
+         }
+      R.why := why
+      return R
+   end
+
+   #
+   # Put the uses of the global name E in the file at path, with the
+   # DocScopes d, in the ws_name R.
+   #
+   method file_uses(R, path, d, name, E, T, S)
+      local at, o, w, line, col, here, c, r, q, before, mine
+      at := table()
+      every o := !d.occs do
+         if o.sym.name == name then at[o.line || ":" || o.col] := o
+      here := entity(path, name, T) | &null
+      mine := if (\here).pkg == E.pkg then 1 else &null
+
+      every w := code_words(d.lines, name) do {
+         line := w[1]
+         col := w[2]
+         q := place(path, d, line)
+         case w[3] of {
+            "string": {
+               # a procedure or type can be named by a string
+               if R.kind ~== "global" & \mine then
+                  doubt(name || " is in a string" || q || ", which can mean it")
+               else if \mine & find("variable", d.lines[line]) then
+                  doubt(name || " is used" || q || ", in a call to variable()")
+               next
+            }
+            "directive": {
+               if \mine then doubt(name || " is" || q || ", in a preprocessor line")
+               next
+            }
+         }
+         if line = !d.dropped then {
+            if \mine then doubt(name || " is" || q || ", which an $ifdef leaves out")
+            next
+         }
+         before := d.lines[line][1:col]
+         o := at[line || ":" || col]
+         if (before ? (tab(many(' \t')) | "") & ="invocable") then {
+            if \mine then doubt(name || " is named by invocable" || q)
+            next
+         }
+         if before ? ((tab(many(' \t')) | "") & =("link" | "import" | "package") & any(' \t')) then next
+         if before[-2:0] == "::" then {
+            # p::name, or ::name
+            r := trim(before[1:-2], ' \t')
+            r := r[tail_word(r):0]
+            if r == E.pkg then use(R, path, d, line, col, name, o)
+            next
+         }
+         if /o | o.sym.kind == "field" then {
+            if before[-1] == ("$" | ".") then {
+               # self.Class.method(), of a class that this one inherits from
+               if R.kind == "class" & c := class_at(d, line) then {
+                  r := inherits(path, c, name, S)
+                  if r == "yes" then use(R, path, d, line, col, name, o)
+                  else if r == "unknown" then
+                     doubt("what " || name || " is" || q || " cannot be found out: a class that " ||
+                           c || " inherits from is not in the folder")
+               }
+               next
+            }
+            if (!d.supers)[2].s == name & super_at(d, line, col, name) then {
+               if \mine then use(R, path, d, line, col, name, o)
+               next
+            }
+            if /o then {
+               if \mine then doubt("it is not clear what " || name || " is" || q)
+               next
+            }
+            next
+         }
+         case o.sym.kind of {
+            "global" | "procedure" | "record" | "class": {
+               /mine & next
+               if \d.unsafe[o.sym] then
+                  doubt(name || " in " || short(path) || " is also used " || d.unsafe[o.sym])
+               use(R, path, d, line, col, name, o)
+            }
+            "other" | "builtin": {
+               /mine & next
+               # in a class it can be a member that the class inherits
+               if c := class_at(d, line) then {
+                  r := has_member(ws_type(path, c, "class"), name)
+                  if r == "yes" then next
+                  if r == "unknown" then
+                     doubt(name || q || " can be a member of a class that " || c ||
+                           " inherits from, which is not in the folder")
+               }
+               if \d.unsafe[o.sym] then
+                  doubt(name || " in " || short(path) || " is also used " || d.unsafe[o.sym])
+               use(R, path, d, line, col, name, o)
+            }
+         }
+      }
+      # a use that has no place of its own in the text
+      if \mine & \(o := !d.guesses).sym.name == name &
+            o.sym.kind == ("global" | "procedure" | "record" | "class" | "other") then
+         doubt(name || " is" || place(path, d, o.line) || ", in text that a $define changes")
+   end
+
+   method place(path, d, line)
+      return " on line " || line || " of " || short(path)
+   end
+
+   method use(R, path, d, line, col, name, o)
+      put(R.uses, ws_use(path, d, scope_occ((\o).sym | &null, line, col, *name, (\o).proc | &null,
+                                            (\o).decl | &null)))
+   end
+
+   # the class that line of the DocScopes d is in
+   method class_at(d, line)
+      local x
+      every x := !d.decls do
+         if x.kind == "class" & d.covers(x, line) then return x.name
+   end
+
+   # Succeeds if one of the classes named as inherited from is there.
+   method super_at(d, line, col, name)
+      local x
+      every x := !d.supers do
+         if x[2].s == name & x[2].line = line & d.exact(x[2]) = col then return
+   end
+
+   # the column where the name that ends string s begins
+   method tail_word(s)
+      local i
+      i := *s + 1
+      while any(idchars(), s, 0 < i - 1) do i -:= 1
+      return i
+   end
+
+   ##################################################################
+   # The uses of a field or method
+   ##################################################################
+
+   #
+   # Succeeds if o, a scope_occ in the DocScopes d of the file at path, is
+   # a field, member or method: one that a class of that file declares or
+   # inherits from another file, one of a record, or a name after a dot but
+   # for C in self.C, which is a class.
+   #
+   method is_member(path, d, o)
+      local c
+      if \d.objects[o] then
+         return not (c := class_at(d, o.line) &
+                     tail_name(!ancestry(ws_type(path, c, "class"))[2:0]) == o.sym.name)
+      if o.sym.kind == ("field" | "member" | "method") then return
+      if \o.decl | o.sym.kind == ("param" | "local" | "static") | /o.col then fail
+      if d.lines[o.line][o.col - (2 < o.col) +: 2] == "::" then fail
+      if super_at(d, o.line, o.col, o.sym.name) then fail
+      c := class_at(d, o.line) | fail
+      return has_member(ws_type(path, c, "class"), o.sym.name) == "yes"
+   end
+
+   #
+   # The ws_name of the field, member or method at o, a scope_occ in the
+   # file at path.  If it cannot be found out which one it is, its uses
+   # are all that have the name.
+   #
+   method member_uses(path, o)
+      local name, d, S, E, D, R, G, L, U, p, x, y, n, unclear
+      name := o.sym.name
+      d := scopes(path) | fail
+      G := program(set([path]))
+      S := starting_owners(path, d, o)
+      R := ws_name([], , "field", G, [], table(), [])
+      if *S = 0 then unclear := "no class or record in this folder has a field or method " || name
+      else if not in_folder(!S) then unclear := outside(name, S[1])
+      else {
+         D := R.owners
+         D[key_of(S[1])] := S[1]
+         repeat {
+            n := *D
+            x := set(path)
+            every y := !D do if in_folder(y) then insert(x, y.path)
+            G := program(x)
+            L := with_name(G, name)
+            E := [: declared_with(!L, name) :]
+            share_owners(D, E, L, name)
+            if *D = n then break
+         }
+         every x := !S do
+            if not member(D, key_of(x)) then {
+               unclear := "it is not clear which " || name || " this is: " || type_place(S[1]) || " and " ||
+                          type_place(x) || " both have one; rename it where it is declared"
+               break
+            }
+      }
+      if \unclear then {
+         every p := !with_name(R.files, name) do
+            if d := scopes(p) then
+               every x := !d.occs do
+                  if x.sym.name == name & is_member(p, d, x) then put(R.uses, ws_use(p, d, x))
+         R.why := unclear
+         return R
+      }
+      R.files := G
+      # the nearest first, as the one to name
+      every x := \D[key_of(!ancestry(S[1]))] | !D do {
+         if x.path == "library" then
+            doubt(outside(name, x))
+         else if not member(heads[x.path][if x.kind == "class" then "classes" else "records"], x.name) then
+            doubt(name || " is declared in a file that " || short(x.path) || " includes")
+         if x.kind == "class" & \(\(\(scopes(x.path)).members[x.name])[name]).kind == "method" then
+            R.kind := "method"
+      }
+      U := R.others
+      every x := !E | library_declarers(G, name) | built_in_declarers(G, name) do
+         if not member(D, key_of(x)) then put(U, x)
+      every p := !L do
+         if d := scopes(p) then member_file(R, p, d, name)
+         else doubt(short(p) || " has " || name || " in it and cannot be read: it has an error")
+      strays(R, name)
+      R.why := why
+      return R
+   end
+
+   method outside(name, x)
+      return name || " is declared in " || library_file(x) || ", outside this folder"
+   end
+
+   method in_folder(x)
+      return \x.path & not (x.path == ("library" | "built-in"))
+   end
+
+   # Generate the ws_types in the file at path that declare the name.
+   method declared_with(path, name)
+      local d
+      if d := scopes(path) then suspend types_with(path, d, name)
+   end
+
+   #
+   # The ws_types that declare the field, member or method at o, a
+   # scope_occ in the DocScopes d of the file at path.  If it is not known
+   # what o is a part of, they are all that declare the name.
+   #
+   method starting_owners(path, d, o)
+      local name, L, S, x, ty
+      name := o.sym.name
+      if \o.decl then return [declared_at(path, d, o)]
+      S := []
+      if L := d.object_types(o) then {
+         every ty := !L do
+            if x := type_meant(path, ty) then every put(S, nearest_owners(x, name))
+         if *S = 0 then {
+            every put(S, declared_with(!with_name(program(set([path])), name), name))
+            every put(S, library_declarers(program(set([path])), name))
+         }
+      }
+      else every put(S, nearest_owners(ws_type(path, class_at(d, o.line), "class"), name))
+      return S
+   end
+
+   #
+   # The ws_type of the class or record that declares its member, method
+   # or field at o.
+   #
+   method declared_at(path, d, o)
+      local r, x
+      if o.sym.kind == ("member" | "method") then return ws_type(path, o.sym.owner, "class")
+      every r := records_in(d) do
+         every x := !r.children do
+            if x.name == o.sym.name & d.exact(x.tok) = o.col & x.tok.line = o.line then
+               return ws_type(path, r.name, "record")
+      return ws_type(path, o.sym.owner, "record")
+   end
+
+   #
+   # Generate the ws_types that declare the name for an object of x: the
+   # nearest of x and what it inherits from.  If none does, they are the
+   # classes that inherit from x and declare it.
+   #
+   method nearest_owners(x, name)
+      local y
+      every y := !ancestry(x) do
+         if declares(y, name) then return y
+      every y := declared_with(!with_name(program(set([x.path])), name), name) do
+         if holds(y, set(key_of(x))) then suspend y
+   end
+
+   #
+   # Add to the table D of owners the others that share the name with
+   # them.  E has the ws_types that declare it in the files of list L.  Of
+   # a class that inherits from an owner, all that it inherits from and
+   # that declares the name is an owner too.  So is a class with self.name
+   # that does not have the name itself, but that a class with it inherits
+   # from: its methods use the names that its subclasses declare.
+   #
+   method share_owners(D, E, L, name)
+      local K, p, c, d, o, t, x, y, bases, n
+      K := []
+      bases := set()
+      every p := !L do {
+         every c := key(heads[p].classes) do put(K, ws_type(p, c, "class"))
+         d := scopes(p) | next
+         every o := key(d.objects) do
+            if o.sym.name == name & (t := d.object_types(o)[1]).how == "self" then {
+               x := ws_type(p, t.name, "class")
+               if has_member(x, name) == "no" & y := !E & holds(y, set(key_of(x))) then
+                  insert(bases, key_of(x))
+            }
+      }
+      repeat {
+         n := *D
+         every x := !K do
+            if holds(x, D) then
+               every y := !ancestry(x) do
+                  if member(bases, key_of(y)) | declares(y, name) then D[key_of(y)] := y
+         if *D = n then break
+      }
+      every x := !K do
+         if holds(x, D) & /(y := !ancestry(x)).path then
+            doubt(x.name || " in " || short(x.path) || " inherits from " || y.name ||
+                  ", which was not found")
+   end
+
+   #
+   # Succeeds if x is one of those in D, a table or set of what key_of()
+   # gives, or inherits from one.
+   #
+   method holds(x, D)
+      return member(D, key_of(!ancestry(x)))
+   end
+
+   #
+   # The ws_type of what the scope_type ty stands for in the file at path;
+   # fails if that is not known.
+   #
+   method type_meant(path, ty)
+      local x, p
+      case ty.how of {
+         "self": return ws_type(path, ty.name, "class")
+         "class" | "record": return ws_type(path, ty.name, ty.how)
+         "builtin": if member(builtin_fields(), ty.name) then return ws_type("built-in", ty.name, "record")
+         "call" | "part": {
+            if ty.how == "call" & p := file_with("records", path, ty.name) then {
+               ty.name ? {
+                  tab(find("::") + 2)
+                  return ws_type(p, tab(0), "record")
+               }
+            }
+            x := class_named(path, ty.name)
+            if \x.path then return x
+         }
+      }
+   end
+
+   #
+   # Whether the object that scope_occ o, a name after a dot, is a part of
+   # is one of the owners in table D: "yes", "no", or "unknown" if that is
+   # not known or if the object can be one or another.
+   #
+   method is_owned(path, d, o, D)
+      local ty, x, r, found
+      found := set()
+      every ty := !d.object_types(o) do {
+         r := "unknown"
+         if x := type_meant(path, ty) then {
+            if holds(x, D) then r := "yes"
+            else if (r := has_member(x, o.sym.name)) == "yes" then r := "no"
+            # an object without the name is not what it was taken for
+            else if r == "no" & ty.how ~== "self" then r := "unknown"
+         }
+         insert(found, r)
+      }
+      return if member(found, "yes") & not member(found, "no") then "yes"
+             else if member(found, "no") & *found = 1 then "no"
+             else "unknown"
+   end
+
+   #
+   # Whether o, a scope_occ of the name in the DocScopes d of the file at
+   # path, is one of the owners in table D: "yes", "no" or "unknown".
+   #
+   method is_use(path, d, o, D)
+      local x
+      if \d.objects[o] then return is_owned(path, d, o, D)
+      if \o.decl then
+         return if o.sym.kind == ("field" | "member" | "method") &
+                   member(D, key_of(declared_at(path, d, o))) then "yes" else "no"
+      # a name alone is that of a class if the procedure does not declare it
+      if o.sym.kind == ("param" | "local" | "static") | super_at(d, o.line, \o.col, o.sym.name) then
+         return "no"
+      x := ws_type(path, class_at(d, o.line), "class") | return "no"
+      return if holds(x, D) & has_member(x, o.sym.name) == "yes" then "yes" else "no"
+   end
+
+   #
+   # Put the uses in the file at path, with the DocScopes d, of the field
+   # or method name that the ws_name R is of in its uses, and those that
+   # are not certain in its maybe.
+   #
+   method member_file(R, path, d, name)
+      local at, o, w, line, col, before, q, r, sym, dotted, on_self, here
+      at := table()
+      every o := !d.occs do
+         if o.sym.name == name then at[o.line || ":" || o.col] := o
+      if holds(ws_type(path, key(heads[path].classes), "class"), R.owners) then here := 1
+      if member(d.macros, name) then {
+         if \here then doubt(name || " is a $define macro in " || short(path))
+         return
+      }
+      every w := code_words(d.lines, name) do {
+         line := w[1]
+         col := w[2]
+         q := place(path, d, line)
+         o := \at[line || ":" || col] | scope_occ( , line, col, *name)
+         before := trim(d.lines[line][1:col], ' \t')
+         dotted := if before[-1] == ("." | "$") then 1 else &null
+         on_self := if before[-5:0] == ("self." | "self$") then 1 else &null
+         if w[3] == "string" then {
+            # what calls a method by its name, as connect() does
+            if R.kind == "method" then put(R.maybe, ws_use(path, d, o))
+         }
+         else if w[3] == "directive" then {
+            if \here & (/dotted | \on_self) then doubt(name || " is" || q || ", in a preprocessor line")
+            else if \dotted then put(R.maybe, ws_use(path, d, o))
+         }
+         else if line = !d.dropped then {
+            if (/dotted | \on_self) & holds(ws_type(path, class_at(d, line), "class"), R.owners) then
+               doubt(name || " is" || q || ", which an $ifdef leaves out")
+            else if \dotted then put(R.maybe, ws_use(path, d, o))
+         }
+         # not a keyword such as &name, or the name of a file or package
+         else if /o.sym then {
+            if \dotted then put(R.maybe, ws_use(path, d, o))
+         }
+         else if not (before[-2:0] == "::") & (r := is_use(path, d, o, R.owners)) ~== "no" then
+            put(if r == "yes" | *R.others = 0 then R.uses else R.maybe, ws_use(path, d, o))
+      }
+      # what a $define writes has no place of its own in the text
+      every o := !d.guesses do
+         if o.sym.name == name & is_use(path, d, o, R.owners) ~== "no" then
+            doubt(name || " is" || place(path, d, o.line) || ", in text that a $define changes")
+      every sym := key(d.unsafe) do
+         if sym.name == name & match("in the included", d.unsafe[sym]) then
+            if (sym.kind == ("member" | "method") & member(R.owners, key_of(ws_type(path, sym.owner, "class")))) |
+               (sym.kind == "field" & (/sym.owner | (!records_in(d)).name == sym.owner)) then
+               doubt(name || " in " || short(path) || " is also used " || d.unsafe[sym])
+   end
+
+   #
+   # Put the uses of the name in the files beside the owners of the
+   # ws_name R of which nothing says what program they are of in its maybe.
+   #
+   method strays(R, name)
+      local dirs, p, h, d, o, x
+      dirs := set()
+      every x := !R.owners do if in_folder(x) then insert(dirs, directory_of(x.path))
+      every p := !paths do
+         if member(dirs, directory_of(p)) & not member(R.files, p) & (h := \heads[p]) &
+               /h.main & h.pkg == "" & word_in(text_of(p), name) & d := scopes(p) then
+            every o := !d.occs do
+               if o.sym.name == name & is_use(p, d, o, R.owners) ~== "no" then
+                  put(R.maybe, ws_use(p, d, o))
+   end
+
+   #
+   # Generate the ws_types that declare the field or method name in the
+   # libraries that the files of set G import, the packages that those
+   # import, and the library files that they link.
+   #
+   method library_declarers(G, name)
+      local todo, seen, own, P, f, r
+      todo := []
+      seen := set()
+      every P := !heads[!G].imports do
+         # of a package of the folder, the files here say what is in it
+         if not member(links_to, "package " || P) & not member(seen, P) then {
+            insert(seen, P)
+            put(todo, P)
+         }
+      while P := get(todo) do
+         every f := !(\db.package_db[P])["files"] do {
+            suspend library_types(P, f, name)
+            every r := !\f["imports"] do
+               if not member(seen, r) then {
+                  insert(seen, r)
+                  put(todo, r)
+               }
+         }
+      own := set()
+      every insert(own, base_name(!G))
+      every r := !heads[!G].links do
+         if not member(own, r) then {
+            insert(own, r)
+            every P := key(db.package_db) do
+               if f := \db.package_db[P]["files"][r] & not member(seen, P) then
+                  suspend library_types(P, f, name)
+         }
+   end
+
+   method library_types(pkg, f, name)
+      local x
+      every x := ws_type("library", pkg || "::" || key(\f["classes"]), "class") |
+                 ws_type("library", pkg || "::" || key(\f["records"]), "record") do
+         if declares(x, name) then suspend x
+   end
+
+   #
+   # Generate the ws_types of the records with a field name that built-in
+   # functions make, if a file of set G has such a function in it.
+   #
+   method built_in_declarers(G, name)
+      local T, f, x
+      T := builtin_records()
+      every f := key(T) do {
+         x := ws_type("built-in", T[f], "record")
+         if declares(x, name) & word_in(text_of(!G), f) then suspend x
+      }
+   end
+
+   # the last directory and the name of the file of a ws_type of a library
+   method library_file(x)
+      local s
+      s := library_entry(if x.kind == "class" then "classes" else "records", x.name)["source"]
+      s := map(s, "\\", "/")
+      return s ? {
+         while find("/", s, upto('/') + 1) do tab(upto('/') + 1)
+         tab(0)
+      }
+   end
+
+   # a ws_type and its file in a message
+   method type_place(x)
+      if x.path == "built-in" then return "the built-in record " || x.name
+      return x.kind || " " || (if match("(main)::", x.name) then x.name[9:0] else x.name) || " in " ||
+             (if x.path == "library" then library_file(x) else short(x.path))
+   end
+
+   #
+   # Why the global of the ws_name R cannot have the name new, or fail if
+   # it can.
+   #
+   method cannot_name(R, new)
+      local p, d, o, u, c, r, own
+      every p := !with_name(R.files, new) do {
+         d := scopes(p) | return short(p) || " has " || new || " in it and cannot be read: it has an error"
+         if member(d.macros, new) then return new || " is a $define macro in " || short(p)
+         every o := !d.occs do
+            if o.sym.name == new &
+                  o.sym.kind == ("global" | "procedure" | "record" | "class" | "other" | "builtin") then
+               return new || " is already used" || place(p, d, o.line)
+         if (r := !d.qualified)[2].s == new then
+            return new || " is already used" || place(p, d, r[2].line)
+      }
+      every u := !R.uses do {
+         if member(\u.d.names[\u.occ.proc], new) then
+            return new || " is already used in the procedure" || place(u.path, u.d, u.occ.line)
+         if c := class_at(u.d, u.occ.line) & (r := has_member(ws_type(u.path, c, "class"), new)) ~== "no" then
+            return if r == "yes" then new || " is a member of class " || c
+                   else new || " can be a member of a class that " || c ||
+                        " inherits from, which is not in the folder"
+      }
+      # the libraries that the program uses, not its own files
+      own := set()
+      every insert(own, base_name(!R.files))
+      every p := !R.files do {
+         if in_library(!heads[p].imports, new) then
+            return new || " is the name of something in a package that " || short(p) || " imports"
+         every r := !heads[p].links do
+            if not member(own, r) & linked_name(r, new) then
+               return new || " is the name of something in " || r || ", which " || short(p) || " links"
+      }
+   end
+
+   # Succeeds if the library file that a link names has the name.
+   method linked_name(file, name)
+      local pk, f
+      every pk := !\db.package_db do
+         if f := \pk["files"][file] & member(\f["procedures" | "classes"], name) then return
+   end
+
+   #
+   # Why the field or method of the ws_name R cannot have the name new, or
+   # fail if it can.
+   #
+   method cannot_name_member(R, new)
+      local p, d, o, u, x, c, sym
+      if new == "self" then return "self is the object that a method is called for"
+      every x := !R.owners do
+         if x.kind == "record" & declares(x, new) then
+            return new || " is already a field of record " || x.name
+      every p := !with_name(R.files, new) do {
+         if not (d := scopes(p)) then {
+            if holds(ws_type(p, key(heads[p].classes), "class"), R.owners) then
+               return short(p) || " has " || new || " in it and cannot be read: it has an error"
+            next
+         }
+         every c := key(heads[p].classes) do
+            if holds(x := ws_type(p, c, "class"), R.owners) & has_member(x, new) == "yes" then
+               return new || " is already a member of class " || c
+         # a name alone in a class is that of its member, if it has one
+         every o := !d.occs do
+            if o.sym.name == new & /d.objects[o] & /o.decl &
+                  not (o.sym.kind == ("param" | "local" | "static")) & not super_at(d, o.line, \o.col, new) &
+                  holds(ws_type(p, class_at(d, o.line), "class"), R.owners) then
+               return new || " is already used in class " || class_at(d, o.line) || place(p, d, o.line)
+      }
+      every u := !R.uses do {
+         if member(u.d.macros, new) then return new || " is a $define macro in " || short(u.path)
+         if /u.d.objects[u.occ] & /u.occ.decl & sym := \(\u.d.locals_of[\u.occ.proc])[new] then
+            return new || " is a " || (if sym.kind == "param" then "parameter" else sym.kind || " variable") ||
+                   " where " || u.occ.sym.name || " is used" || place(u.path, u.d, u.occ.line)
+         if x := ws_type(u.path, class_at(u.d, u.occ.line), "class") & holds(x, R.owners) then {
+            if has_member(x, new) == "yes" then return new || " is already a member of class " || x.name
+            # self.C is the object as one of class C
+            if tail_name(!ancestry(x)[2:0]) == new then
+               return new || " is a class that " || x.name || " inherits from"
+         }
+      }
+   end
+
+   # the name of a ws_type without its package
+   method tail_name(x)
+      return x.name ? {
+         tab(find("::") + 2)
+         tab(0)
+      }
+   end
+
+   #
+   # Why the maybe uses of the ws_name R are not certain.
+   #
+   method why_maybe(R)
+      local n
+      if (n := *R.others) = 0 then return "Nothing says for certain what they are uses of."
+      return type_place(R.others[1]) ||
+             (if n = 1 then " has" else if n = 2 then " and one more have"
+              else " and " || n - 1 || " more have") || " the same name."
+   end
+
+   #
+   # The uri of the file at path, as the client writes it if it is open.
+   #
+   method uri_of(path)
+      return (\opened[path])[1] | path_to_uri(path)
+   end
+
+initially
+   heads := table()
+   parsed := table()
+   makefiles := table()
+   opened := table()
+end
+
+#
+# The fields of the records that built-in functions make: the name of
+# the record -> a set of them.
+#
+procedure builtin_fields()
+   static T
+   initial {
+      T := table()
+      T["posix_stat"] := set("dev", "ino", "mode", "nlink", "uid", "gid", "rdev", "size", "atime",
+                             "mtime", "ctime", "blksize", "blocks", "symlink")
+      T["posix_timeval"] := set("sec", "usec")
+      T["posix_rusage"] := set("utime", "stime", "maxrss", "minflt", "majflt", "inblock", "oublock",
+                               "nvcsw", "nivcsw")
+      T["posix_passwd"] := set("name", "passwd", "uid", "gid", "gecos", "dir", "shell")
+      T["posix_group"] := set("name", "passwd", "gid", "members")
+      T["posix_hostent"] := set("name", "aliases", "addresses")
+      T["posix_servent"] := set("name", "aliases", "port", "proto")
+      T["posix_message"] := set("addr", "msg", "saddr", "daddr", "ttl", "proto", "sport", "dport",
+                                "type")
+   }
+   return T
+end
+
+#
+# Generate the places in the list of lines L where the name is written
+# outside comments: lists of the line, the column and what it is there:
+# "code", "directive" in a preprocessor line, or "string" for a string
+# that is the name and nothing else.
+#
+procedure code_words(L, name)
+   local i, s, q, start, kind, j, w
+   every i := 1 to *L do {
+      s := L[i]
+      if /q & not find(name, s) & not upto('"\'', s) then next
+      kind := if /q & (s ? ((tab(many(' \t')) | "") & ="$" & any(&letters))) then "directive" else "code"
+      s ? repeat {
+         if \q then {
+            start := &pos
+            # the rest of a literal, up to its quote
+            while tab(upto('\\' ++ q)) do {
+               if ="\\" then move(1) | break
+               else break
+            }
+            if match(q) then {
+               if q == "\"" & s[start:&pos] == name & s[start - 1] == "\"" then
+                  suspend [i, start, "string"]
+               move(1)
+               q := &null
+            }
+            else {
+               tab(0)
+               # it goes on in the next line only after a _
+               if s[-1] ~== "_" then q := &null
+               break
+            }
+         }
+         else {
+            j := upto('"\'#' ++ idchars()) | break
+            tab(j)
+            if ="#" then break
+            if q := tab(any('"\'')) then next
+            j := &pos
+            # assigned first: a comparison that fails takes tab() back
+            w := tab(many(idchars()))
+            if w == name then suspend [i, j, kind]
+         }
+      }
+   }
+end

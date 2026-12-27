@@ -124,14 +124,15 @@ class FormattingHandler(filehandler, params, unicon, tmpdir, why)
    # The first line where two ucode strings differ, for the log.
    #
    method ucode_diff(ua, ub)
-      local la, lb, i
+      local la, lb, i, a, b
       la := fmt_split(ua)
       lb := fmt_split(ub)
-      # past the end of the shorter one there is no line: &null
-      every i := 1 to max(*la, *lb) do
-         if (la[i] | &null) ~=== (lb[i] | &null) then
-            return "line " || i || ": " || image(la[i] | &null) || " vs " ||
-                   image(lb[i] | &null)
+      every i := 1 to max(*la, *lb) do {
+         # past the end of the shorter one there is no line: &null
+         a := la[i] | &null
+         b := lb[i] | &null
+         if a ~=== b then return "line " || i || ": " || image(a) || " vs " || image(b)
+      }
       return "same lines"
    end
 

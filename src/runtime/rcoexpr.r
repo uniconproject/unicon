@@ -625,6 +625,17 @@ int co_chng(struct b_coexpr *ncp,
    curtstate =  global_curtstate ? global_curtstate : TSTATE_GET();
 #endif                                  /* PthreadCoswitch */
 
+#if COMPILER
+   /*
+    * This co-expression goes on where it was.  When it has a posix thread
+    * of its own, the others could not set these for it.
+    */
+   if (line_info) {
+      file_name = BlkD(k_current,Coexpr)->file_name;
+      line_num = BlkD(k_current,Coexpr)->line_num;
+      }
+#endif                                  /* COMPILER */
+
    return BlkD(k_current,Coexpr)->coexp_act;
 
 #endif                                  /* CoExpr */

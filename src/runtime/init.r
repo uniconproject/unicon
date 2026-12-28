@@ -92,10 +92,25 @@ TRuntime_Status rt_status;
 
 int line_info;                          /* flag: line information is available */
 int versioncheck_only;                  /* flag: check version and exit */
-char *file_name = NULL;                 /* source file for current execution point */
+/*
+ * Source file and line number for the current execution point.  Threads of
+ *  a compiled program each have their own, but not on Haiku: see
+ *  cstack_here().
+ */
+#if ConcurrentCOMPILER
+#host #ifndef __HAIKU__
+__thread char *file_name = "";
+__thread int line_num = 0;
+#host #else
+char *file_name = "";
+int line_num = 0;
+#host #endif
+#else                                   /* ConcurrentCOMPILER */
+char *file_name = NULL;
 #ifndef MultiProgram
-int line_num = 0;                       /* line number for current execution point */
+int line_num = 0;
 #endif                                  /* MultiProgram */
+#endif                                  /* ConcurrentCOMPILER */
 struct b_proc *op_tbl;                  /* operators available for string invocation */
 
 extern struct errtab errtab[];          /* error numbers and messages */

@@ -14,10 +14,16 @@ extern int err_conv;            /* flag: error conversion is supported */
 extern int dodump;              /* termination dump */
 extern int line_info;           /* flag: line information is available */
 extern int err_tracing;         /* flag: printing a run-time error's traceback */
-extern char *file_name;         /* source file for current execution point */
+/* source file and line number for current execution point */
+#if ConcurrentCOMPILER && !defined(__HAIKU__)
+extern __thread char *file_name;
+extern __thread int line_num;
+#else                                   /* ConcurrentCOMPILER && !__HAIKU__ */
+extern char *file_name;
 #ifndef MultiProgram
-extern int line_num;            /* line number for current execution point */
+extern int line_num;
 #endif                                  /* MultiProgram */
+#endif                                  /* ConcurrentCOMPILER && !__HAIKU__ */
 
 extern unsigned char allchars[];/* array for making one-character strings */
 extern char *blkname[];         /* print names for block types. */

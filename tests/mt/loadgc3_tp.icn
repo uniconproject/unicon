@@ -1,0 +1,29 @@
+#
+# loadgc3_tp.icn -- the program that loadgc3.icn loads.
+#
+global total
+
+procedure main(args)
+   case args[1] | "" of {
+      "name": {
+         image(&output) @ &source
+         }
+      "deep": {
+         sum(args[2]) @ &source
+         sum(args[2] + 1) @ &source
+         }
+      default: {
+         total := 0
+         "a string constant" @ &source
+         add @ &source
+         }
+      }
+end
+
+procedure add(x)
+   return .(total +:= x)
+end
+
+procedure sum(n)
+   return if n = 0 then 0 else n + sum(n - 1)
+end

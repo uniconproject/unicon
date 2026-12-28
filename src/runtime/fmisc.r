@@ -2177,8 +2177,7 @@ function{1} load(s,arglist,infile,outfile,errfile,
       pstate->parent = curpstate;
       pstate->parentdesc = k_main;
 
-      pstate->next = rootpstate.next;
-      rootpstate.next = pstate;
+      newprogram(pstate);
 
       savedsp = sp;
       sp = stack_tmp + Wsizeof(struct b_coexpr)  + Wsizeof(struct progstate)

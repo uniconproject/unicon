@@ -505,6 +505,7 @@ void            init_class_methods(void);
    void resolve                 (struct progstate *pstate);
    void lacks_note              (FILE *f, int n);
    struct progstate *findicode  (word *opnd);
+   void         newprogram      (struct progstate *pstate);
    struct b_coexpr *loadicode   (char *name, C_integer bs, C_integer ss,
                                  C_integer stk);
    void actparent (int eventcode);

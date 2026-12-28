@@ -82,6 +82,8 @@ GC2_BLKSIZE ?= 1000000
 gc2: TEST_ENV := BLKSIZE=$(GC2_BLKSIZE)
 # gcarray needs one block region, so a short region forces a collection.
 gcarray: TEST_ENV := BLKSIZE=4000000
+# An odd size, small enough for many collections and more than one region.
+gclive: TEST_ENV := BLKSIZE=100003
 # These need collections while values are converted.
 arrwrap: TEST_ENV := BLKSIZE=60000 STRSIZE=30000
 strint: TEST_ENV := BLKSIZE=200000

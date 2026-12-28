@@ -1579,7 +1579,8 @@ struct region *swap2publicheap(struct region * curr_private,
                                struct region ** p_public);
 #endif                                  /* Concurrent */
 
-struct region *newregion(word nbytes,word stdsize);
+struct region *newregion(word nbytes, word stdsize, int region);
+int allocblkregion(struct region *br);
 
 
 #ifdef MultiProgram

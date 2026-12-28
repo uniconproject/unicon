@@ -989,6 +989,7 @@ dptr dp;\\
 \>\>\>\ * \ past the end of the block.\\
 \>\>\>\ */\\
 \>\>\>endblock = block + BlkSize(block);\\
+\>\>\>SetLive(block);\\
 \>\>\>\}\\
 \\
 \>\>/*\\
@@ -1427,24 +1428,25 @@ indicate marked blocks, and clear areas indicate unmarked blocks:
 \end{picture}
 
 In the allocated block region, pointer adjustment and compaction are
-done in two linear passes over the region between \texttt{blkbase} and
-\texttt{blkfree}. In the first pass, two pointers are used,
-\texttt{dest} and \texttt{source}.  \texttt{dest} points to where the
-next block will be after blocks are moved in the next pass, while
-\texttt{source} points to the next block to be processed. Both
-\texttt{dest} and source start at \texttt{blkbase}, pointing to the
-first allocated block.
+done in two linear passes over the live blocks. Most blocks are usually
+dead by the time a collection takes place, so the passes do not go
+through them. Instead, a map with one bit for each word of the region
+tells where the live blocks begin. The macro \texttt{SetLive} sets the
+bit of a block when the marking phase reaches the block for the first
+time. The map belongs to the region: it is in the \texttt{live} field of
+its \texttt{struct region}, and its memory is allocated together with
+that of the region.
 
-During this pass, the title of each block pointed to by
-\texttt{source} is examined. If it is not marked (that is, if it is
-not larger than the maximum type code), \texttt{dest} is left
-unchanged and \texttt{source} is incremented by the size of the block
-to get to the title of the next block. Thus, unmarked blocks are
-skipped. The array \texttt{bsizes} is used, as before, to determine
+In the first pass, two pointers are used, \texttt{dest} and
+\texttt{source}.  \texttt{dest} points to where the next block will be
+after blocks are moved in the next pass, while \texttt{source} points to
+the next block to be processed. \texttt{dest} starts at the base of the
+region, and \texttt{source} goes from one bit that is set in the map to
+the next. The array \texttt{bsizes} is used, as before, to determine
 block sizes.
 
-If the title of the block pointed to by \texttt{source} is marked, its
-back chain of descriptors is processed, changing their v-words to
+The title of the block pointed to by \texttt{source} is the start of its
+back chain of descriptors, which is processed, changing their v-words to
 point to where \texttt{dest} points. 
 Version 6 of Icon (where some variable descriptors pointed to {\em
   within} blocks) needed to treat such descriptors specially to
@@ -1482,9 +1484,7 @@ The last descriptor in the back chain is identified by the fact that
 its v-word contains a type code (a value smaller than any possible
 pointer to the allocated block region). This type code is restored to
 the title of the block before the v-word is changed to point to the
-destination. An m flag is set in the title to distinguish it as a
-marked block, since the former marking method no longer applies, but
-the compaction phase needs to determine which blocks are to be moved.
+destination.
 
 After the back chain has been processed, all descriptors that point to
 the block now point to where the block \textit{will be }when it is
@@ -1532,7 +1532,7 @@ situation is
 
 \begin{picture}(300,220)(20,0)
 \begin{picture}(0,0)(-30,-10)
-\put(140,128){\dvbox{record}{m}{40}}
+\put(140,128){\dvbox{record}{}{40}}
 \put(140,112){\wordbox{\textit{id}}{}}
 \put(140,96){\wordbox{proc}{}}
 \put(320,96){\wordbox{}{}}
@@ -1556,7 +1556,7 @@ becomes
 
 \begin{picture}(300,210)(20,0)
 \begin{picture}(0,0)(-36,-10)
-\put(140,128){\dvbox{record}{m}{40}}
+\put(140,128){\dvbox{record}{}{40}}
 \put(140,112){\wordbox{\textit{id}}{}}
 \put(140,96){\wordboxptr{50}{\texttt{dest\_rc}}}
 \put(140,64){\dvboxptr{5}{}{40}{\texttt{"chair"}}}
@@ -1580,50 +1580,51 @@ The routine for adjusting pointers to the allocated block region is
 
 \index{C functions!\texttt{adjust}}%
 \begin{iconcode}
-static void adjust(char *source, char *dest)\\
+static void adjust(struct region *br)\\
 \>\{\\
 \>register union block **nxtptr, **tptr;\\
+\>register uword bits;\\
+\>char *source, *dest = br->base;\\
+\>uword i, n = (uword)DiffPtrs(br->free, br->base) / LiveBits + 1;\\
 \\
 \>/*\\
-\>\ * Loop through to the end of allocated block region, moving\\
-\>\ * \ source to each block in turn and using the size of a block\\
-\>\ * \ to find the next block.\\
+\>\ * Loop through the live blocks, in the order of their\\
+\>\ * \ addresses. The map says where each begins, so the others\\
+\>\ * \ are never looked at.\\
 \>\ */\\
-\>while (source < blkfree) \{\\
-\>\>if ((uword)(nxtptr = (union block **)BlkType(source)) >\\
-\>\>\>\ \ MaxType) \{\\
+\>for (i = 0; i < n; i++)\\
+\>\>for (bits = br->live[i]; bits != 0; bits \&= bits - 1) \{\\
+\>\>\>source = br->base + i * LiveBits + lowbit(bits) * WordSize;\\
 \\
 \>\>\>/*\\
 \>\>\>\ * The type field of source is a back pointer. Traverse\\
 \>\>\>\ * \ the chain of back pointers, changing each block\\
 \>\>\>\ * \ location from source to dest.\\
 \>\>\>\ */\\
+\>\>\>nxtptr = (union block **)BlkType(source);\\
 \>\>\>while ((uword)nxtptr > MaxType) \{\\
 \>\>\>\>tptr = nxtptr;\\
 \>\>\>\>nxtptr = (union block **) *nxtptr;\\
 \>\>\>\>*tptr = (union block *)dest;\\
 \>\>\>\>\}\\
-\>\>\>BlkType(source) = (uword)nxtptr | F\_Mark;\\
+\>\>\>BlkType(source) = (uword)nxtptr;\\
 \>\>\>dest += BlkSize(source);\\
 \>\>\>\}\\
-\>\>source += BlkSize(source);\\
-\>\>\}\\
 \>\}
 \end{iconcode}
 
+\noindent \texttt{LiveBits} is the number of bytes of the region that one
+word of the map stands for, and \texttt{lowbit} gives the number of the
+lowest bit that is set in a word.
+
 When the pointer-adjustment phase is complete, the blocks can be
-moved. At this time, all the block titles contain type codes, and
-those that are to be saved are marked by m flags. During the
-compaction phase, these pointers are used again to reference the
-destination and source of blocks to be moved.
+moved. At this time, all the block titles contain type codes. During the
+compaction phase, the map is used again to find the blocks to be moved.
+Each is copied to \texttt{dest}, and \texttt{dest} is incremented by the
+size of the block.
 
-If an unmarked block is encountered, source is incremented by the
-block skipping over the block. If a marked block is encountered, the m
-flag in its is removed and the block is copied to \texttt{dest}. Then
-\texttt{dest} and \texttt{source} are incremented by the size of the
-block.
-
-When \texttt{blkfree} is reached, it is set to \texttt{dest}. At this
+After the last live block, the free pointer of the region is set to
+\texttt{dest}. At this
 point the allocated block region has been compacted. All saved blocks
 are before \texttt{blkfree}, and all free space is after it. The
 pointers that were adjusted now point to their blocks, and the
@@ -1632,42 +1633,34 @@ relative situation is the same as it was before garbage collection.
 The routine for compacting the allocated block region is
 
 \begin{iconcode}
-static void compact(source)\\
-char *source;\\
+static void compact(struct region *br)\\
 \{\\
-\>register char *dest;\\
+\>register uword bits;\\
 \>register word size;\\
+\>char *source, *dest = br->base;\\
+\>uword i, n = (uword)DiffPtrs(br->free, br->base) / LiveBits + 1;\\
 \\
 \>/*\\
-\>\ * Start dest at source.\\
+\>\ * Loop through the live blocks as adjust() did. Each is\\
+\>\ * \ copied to the location pointed to by dest and dest is\\
+\>\ * \ pointed past the end of the block, which is the location\\
+\>\ * \ to place the next one.\\
 \>\ */\\
-\>dest = source;\\
-\\
-\>/*\\
-\>\ * Loop through to end of allocated block space, moving source\\
-\>\ * \ to each block in turn, using the size of a block to find\\
-\>\ * \ the next block. If a block has been marked, it is copied\\
-\>\ * \ to the location pointed to by dest and dest is pointed\\
-\>\ * \ past the end of the block, which is the location to place\\
-\>\ * \ the next saved block. \ Marks are removed from the saved\\
-\>\ * \ blocks.\\
-\>\ */\\
-\>while (source < blkfree) \{\\
-\>\>size = BlkSize(source);\\
-\>\>if (BlkType(source) \& F\_Mark) \{\\
-\>\>\>BlkType(source) \&= \~{}F\_Mark;\\
+\>for (i = 0; i < n; i++)\\
+\>\>for (bits = br->live[i]; bits != 0; bits \&= bits - 1) \{\\
+\>\>\>source = br->base + i * LiveBits + lowbit(bits) * WordSize;\\
+\>\>\>size = BlkSize(source);\\
 \>\>\>if (source != dest)\\
-\>\>\>\>mvc((uword)size,source,dest);\\
+\>\>\>\>mvc((uword)size, source, dest);\\
 \>\>\>dest += size;\\
 \>\>\>\}\\
-\>\>source += size;\\
-\>\>\}\\
 \\
 \>/*\\
 \>\ * dest is the location of the next free block. Now that\\
-\>\ * \ compaction is complete, point blkfree to that location.\\
+\>\ * \ compaction is complete, point the free pointer to that\\
+\>\ * \ location.\\
 \>\ */\\
-\>blkfree = dest;\\
+\>br->free = dest;\\
 \}
 \end{iconcode}
 
@@ -2110,9 +2103,8 @@ used in the allocated block region. Why are pointer adjustment and
 compaction not done in a single pass over the allocated block region?
 
 \noindent {\bf \ref*{SM-Chapter}.23}
-What would be the effect of failing to remove
-the m flag from a block title during the compaction of the allocated
-block region?
+What would be the effect of failing to clear the map of an allocated
+block region before the marking phase?
 
 \noindent {\bf \ref*{SM-Chapter}.24}
 {\em Question removed: it no longer applies.}

@@ -1533,7 +1533,7 @@ char *f(int region, word nbytes)
    if (newsize < MinAbrSize)
       newsize = MinAbrSize;
 
-   if ((rp = newregion(nbytes, newsize)) != 0) {
+   if ((rp = newregion(nbytes, newsize, region)) != 0) {
 #ifdef Concurrent
       /* a new region is allocated, swap the current private
        * region out to the public list.
@@ -1747,10 +1747,10 @@ static struct region *findgap(struct region *curr, word nbytes)
    }
 
 /*
- * newregion - try to malloc a new region and tenure the old one,
- *  backing off if the requested size fails.
+ * newregion - try to malloc a new region, for Strings or Blocks, and tenure
+ *  the old one, backing off if the requested size fails.
  */
-struct region *newregion(word nbytes, word stdsize)
+struct region *newregion(word nbytes, word stdsize, int region)
 {
    uword minSize = MinAbrSize;
    struct region *rp;
@@ -1778,8 +1778,13 @@ struct region *newregion(word nbytes, word stdsize)
 #endif                                  /* IntBits == 16 */
 
       do {
-         rp->free = rp->base = (char *)AllocReg(rp->size);
-         if (rp->free != NULL) {
+         if (region == Blocks)
+            allocblkregion(rp);
+         else {
+            rp->free = rp->base = (char *)AllocReg(rp->size);
+            rp->live = NULL;
+            }
+         if (rp->base != NULL) {
             rp->end = rp->base + rp->size;
             rp->catfree = rp->catend = NULL;
             rp->next = rp->prev = NULL;

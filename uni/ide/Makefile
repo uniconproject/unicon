@@ -17,6 +17,7 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn runconsole.icn \
 	childproc.icn idebuild.icn tryeval.icn trypane.icn \
 	session.icn linediff.icn question.icn idefiles.icn \
+	recovery.icn iderecovery.icn \
 	folder.icn filetree.icn idefolder.icn \
 	idesearch.icn \
 	gitstatus.icn idegit.icn
@@ -25,6 +26,7 @@ OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist
 	mainbar.u modified.u preferences.u templates.u definitions.u \
 	uproject.u classbrowser.u utags.u findbar.u pattern.u \
 	session.u linediff.u question.u idefiles.u \
+	recovery.u iderecovery.u \
 	folder.u filetree.u idefolder.u idesearch.u \
 	gitstatus.u idegit.u \
 	about.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
@@ -112,6 +114,12 @@ linediff.u: linediff.icn
 	$(UC) $(UFLAGS) $<
 
 question.u: question.icn
+	$(UC) $(UFLAGS) $<
+
+recovery.u: recovery.icn
+	$(UC) $(UFLAGS) $<
+
+iderecovery.u: iderecovery.icn
 	$(UC) $(UFLAGS) $<
 
 idefiles.u: idefiles.icn

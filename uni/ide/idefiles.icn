@@ -326,9 +326,9 @@ $endif
    end
 
    #
-   # Give tab c the buffer_text t, as one step for Undo.
+   # Give tab c the lines and line ends of t, as one step for Undo.
    #
-   method take(c, t)
+   method put_text(c, t)
       local eb, top
       eb := c.children[1]
       top := eb.first_shown()
@@ -337,6 +337,13 @@ $endif
       eb.change_text(diff_edits(t.lines, eb.contents,
                                 diff_lines(t.lines, eb.contents)))
       eb.show_from(top)
+   end
+
+   #
+   # Tab c gets the text that is in its file now, a buffer_text.
+   #
+   method take(c, t)
+      put_text(c, t)
       c.set_modified()
       ide.notice(c.buffer_name() || " was changed on disk: it is loaded again")
    end

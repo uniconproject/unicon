@@ -1,0 +1,45 @@
+#
+# unsaved.icn - copies of unsaved text: what is written is read again,
+# and only those of an IDE that has gone are found
+#
+
+link recovery, bufferio
+
+procedure main()
+   local a, b, name, L
+
+   a := RecoveryStore("local/recovery")
+   a.id := "1-1"
+   b := RecoveryStore("local/recovery")
+   b.id := "2-1"
+   write("none: ", *b.left_behind())
+
+   name := a.new_name()
+   write("written: ", if a.write_copy(name, "/home/u/two\nlines: a.icn",
+         ["one", "", "  \ttabs \r", "\xd8\xb3"], "CRLF") then "yes" else "no")
+   show(a.read_copy(name))
+   name := a.new_name()
+   a.write_copy(name, , [""], "LF", 1)
+   show(a.read_copy(name))
+   write("no copy: ", if a.read_copy("local/recovery/1-1.lock") then "read" else "fails")
+
+   write("left behind while it runs: ", *b.left_behind())
+   # as when it is killed
+   close(a.lock)
+   L := b.left_behind()
+   write("left behind after that: ", *L)
+   every show(!L)
+   write("its lock is ", if stat("local/recovery/1-1.lock") then "there" else "gone")
+
+   b.write_copy(name := b.new_name(), "/x.icn", ["x"], "LF", 1)
+   write("with one of its own: ", *b.left_behind())
+   every remove((!L).name | name)
+   b.finish()
+   write("at the end: ", if stat("local/recovery") then "there" else "gone")
+   write("no directory: ", image(RecoveryStore("local/no/such").new_name()) | "fails")
+end
+
+procedure show(c)
+   write("  ", image(c.path), " ", c.eol, " ", image(c.final_newline))
+   every write("    ", image(!c.lines))
+end

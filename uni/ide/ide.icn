@@ -33,6 +33,7 @@ class IDE (
    debug,       # the breakpoints and the debugger, an IdeDebug
    builder,     # runs the compiler, an IdeBuild
    files,       # the session and the files on disk, an IdeFiles
+   recovery,    # copies of the text that is not saved, an IdeRecovery
    folder,      # the open folder, an IdeFolder
    quick,       # the box that finds a file by its name, a QuickOpen
    search,      # the search in the files of the folder, an IdeSearch
@@ -139,6 +140,7 @@ class IDE (
    #
    method text_changed(c)
       debug.text_changed(c)
+      recovery.changed(c)
       git.text_changed(c)
       lsp.changed(c)
       # the outline of a file the server knows comes from the server
@@ -316,6 +318,7 @@ $endif
       c.keep_clean()
       lsp.update_docs()
       files.changed(c)
+      recovery.opened(path)
       notice("Opened " || path || ", " || *text.lines || " lines")
       update_browser(c)
       handle_update()
@@ -388,6 +391,7 @@ $endif
       i >:= *uidlog.FileTabSet.children
       uidlog.FileTabSet.set_which_one(uidlog.FileTabSet.children[i])
       c.finally()
+      recovery.done(c)
       lsp.update_docs()
       files.changed()
       handle_update()
@@ -1010,6 +1014,7 @@ initially
    debug := IdeDebug()
    builder := IdeBuild()
    files := IdeFiles()
+   recovery := IdeRecovery()
    folder := IdeFolder()
    quick := QuickOpen()
    search := IdeSearch()

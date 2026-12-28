@@ -50,7 +50,10 @@ class BufferTabItem : TabItem (
    #
    method set_modified(x)
       modified := x
-      if /x then keep_clean()
+      if /x then {
+         keep_clean()
+         ide.recovery.done(self)
+         }
       show_label()
    end
 
@@ -107,6 +110,7 @@ class BufferTabItem : TabItem (
       L := children[1].contents
       if eol == clean_eol & *L = *clean & not (L[i := 1 to *L] ~== clean[i]) then {
          modified := &null
+         ide.recovery.done(self)
          show_label()
          }
    end

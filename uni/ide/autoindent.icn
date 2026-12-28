@@ -1,0 +1,214 @@
+#
+# autoindent.icn - where a line of Unicon source is indented to
+#
+# The lines are looked at as they are, without a parse: while a program
+# is typed it is not a whole one.  A line is one step deeper after one
+# that opens a block (a brace, a line that ends in then, do, else and
+# the like, the first line of a procedure, method or class); what closes
+# the block goes back.  No graphics here: the procedures are also run by
+# tests/ide.
+#
+
+$define FAR 1000              # lines that are looked through for a match
+
+#
+# A bracket: its line and column, and its character.
+#
+record indent_bracket(line, col, char)
+
+#
+# Line i of list L without comments and with every literal as quotes;
+# fails if it has nothing else, or is for the preprocessor.
+#
+procedure indent_code(L, i)
+   local cont, j, r, s, p
+   # a literal can go on from the lines before
+   j := i
+   while L[j - 1][-1] == "_" & i - j < 100 do j -:= 1
+   while j < i do {
+      cont := unicon_hilite(L[j], cont).cont
+      j +:= 1
+      }
+   s := L[i]
+   r := unicon_hilite(s, cont).runs
+   every p := !r do
+      if p.role == "com" then s := s[1:p.col]
+      else if p.role == "str" then s[p.col +: p.len] := repl("\"", p.len)
+      else if p.role == "pre" then fail
+   if upto(~' \t', s) then return trim(s, ' \t')
+end
+
+#
+# The white space that begins line s.
+#
+procedure indent_of(s)
+   return s[1:many(' \t', s) | 1]
+end
+
+#
+# The columns that white space s takes.
+#
+procedure indent_width_of(s)
+   local n, c
+   n := 0
+   every c := !s do n := if c == "\t" then (n / 8 + 1) * 8 else n + 1
+   return n
+end
+
+procedure indent_first(code)
+   code ? {
+      tab(many(' \t'))
+      return tab(many(&letters)) | ""
+      }
+end
+
+#
+# The word or the character that ends line code.
+#
+procedure indent_last(code)
+   local i
+   static idchars
+   initial idchars := &letters ++ &digits ++ '_'
+   i := *code
+   while any(idchars, code[i]) do i -:= 1
+   return if i < *code then code[i + 1:0] else code[-1]
+end
+
+#
+# Succeeds if one statement in a line of its own follows line code.
+#
+procedure indent_wants_body(code)
+   return indent_last(code) == ("then" | "do" | "else" | "repeat" | "initial" |
+                                "of" | ":")
+end
+
+#
+# Follow the brackets of line i, whose text is code: those that stay
+# open are put on list open, and each that closes one not on it is put
+# on list closed.
+#
+procedure indent_brackets(code, i, open, closed)
+   local c
+   code ? while tab(upto('()[]{}')) do {
+      c := &pos
+      if any('([{') then put(open, indent_bracket(i, c, move(1)))
+      else {
+         move(1)
+         pull(open) | put(closed, indent_bracket(i, c, code[c]))
+         }
+      }
+   return
+end
+
+#
+# The line above line i that has the bracket which the n-th of those
+# that line i closes belongs to; fails if there is none.
+#
+procedure indent_match(L, i, n)
+   local j, code, open, closed
+   every j := i - 1 to (1 <= i - FAR | 1) by -1 do {
+      code := indent_code(L, j) | next
+      open := []
+      closed := []
+      indent_brackets(code, j, open, closed)
+      if n <= *open then return j
+      n +:= *closed - *open
+      }
+end
+
+#
+# The first line of the statement that line i is the last one of.
+#
+procedure indent_begin(L, i)
+   local code, open, closed
+   while code := indent_code(L, i) do {
+      open := []
+      closed := []
+      indent_brackets(code, i, open, closed)
+      if *closed = 0 then break
+      i := indent_match(L, i, *closed) | break
+      }
+   return i
+end
+
+#
+# The last line before line i that has code.
+#
+procedure indent_before(L, i)
+   local j
+   every j := i - 1 to (1 <= i - FAR | 1) by -1 do
+      if indent_code(L, j) then return j
+end
+
+#
+# The white space that begins the line after line i of list L, where
+# unit is one step.
+#
+procedure indent_next(L, i, unit)
+   local code, open, closed, b, p, k, first
+   code := indent_code(L, i) | return indent_of(L[i])
+   open := []
+   closed := []
+   indent_brackets(code, i, open, closed)
+   b := indent_begin(L, i)
+   if k := open[-1] then {
+      # what stands in parentheses goes on below its beginning
+      if k.char ~== "{" & k.col < *code then
+         return indent_of(L[i]) || repl(" ", k.col - *indent_of(L[i]))
+      return indent_of(L[b]) || unit
+      }
+   if indent_wants_body(code) then return indent_of(L[b]) || unit
+   first := indent_first(indent_code(L, b))
+   if first == ("procedure" | "method" | "class" | "initially") &
+      indent_last(code) ~== "end" then return indent_of(L[b]) || unit
+   # a statement that goes on
+   if indent_last(code) == ("," | "+" | "-" | "*" | "/" | "|" | "&" | "=" | "\@") then
+      return indent_of(L[i])
+   # after the one statement that is the body of others
+   while p := indent_before(L, b) &
+         indent_width_of(indent_of(L[p])) < indent_width_of(indent_of(L[b])) &
+         indent_wants_body(indent_code(L, p)) do
+      b := indent_begin(L, p)
+   return indent_of(L[b])
+end
+
+#
+# The white space that begins line i, which begins with a closing brace:
+# that of the line with the opening one, or a step more if the braces
+# above, or else below, stand so.  Fails if there is no opening one.
+#
+procedure indent_brace(L, i, unit)
+   local b, j
+   b := indent_begin_of_brace(L, i) | fail
+   every j := (i - 1 to (1 <= i - FAR | 1) by -1) |
+              (i + 1 to (*L >= i + FAR | *L)) do
+      if L[j] ? (tab(many(' \t')) | "", ="}") then {
+         if indent_width_of(indent_of(L[j])) >
+            indent_width_of(indent_of(L[indent_begin_of_brace(L, j)])) then
+            return indent_of(L[b]) || unit
+         break
+         }
+   return indent_of(L[b])
+end
+
+procedure indent_begin_of_brace(L, i)
+   return indent_begin(L, indent_match(L, i, 1))
+end
+
+#
+# The white space that begins line i, which is an end: that of the
+# procedure, method or class that it ends.  Fails if there is none.
+#
+procedure indent_end(L, i)
+   local j, code, n
+   n := 1
+   every j := i - 1 to 1 by -1 do {
+      code := indent_code(L, j) | next
+      case indent_first(code) of {
+         "end": n +:= 1
+         "procedure" | "method" | "class":
+            if indent_last(code) ~== "end" & (n -:= 1) = 0 then
+               return indent_of(L[j])
+         }
+      }
+end

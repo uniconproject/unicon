@@ -10,8 +10,8 @@ $include "guih.icn"
 class DialogPreferences : Dialog(
       keys_group, keys_standard, keys_emacs,
       colours_group, colours_light, colours_dark,
-      indent_field, autoindent_box, highlight_box, reopen_box,
-      font_label, font_button,
+      indent_field, autoindent_box, blockindent_box, highlight_box, reopen_box,
+      font_label, font_button, size_field,
       text_button_ok, text_button_cancel
    )
 
@@ -21,7 +21,7 @@ class DialogPreferences : Dialog(
       # in the middle of the IDE, wherever that is now
       while match("pos=", self.attribs[i := 1 to *self.attribs]) do
          delete(self.attribs, i)
-      self.attrib("pos=" || ide.centred(440, 318))
+      self.attrib("pos=" || ide.centred(480, 386))
    end
 
    #
@@ -37,12 +37,22 @@ class DialogPreferences : Dialog(
       indent_field.set_contents(string(n))
       if ide_autoindent === "off" then autoindent_box.clear_is_checked()
       else autoindent_box.set_is_checked()
+      if ide_blockindent === "off" then blockindent_box.clear_is_checked()
+      else blockindent_box.set_is_checked()
       if ide_highlight === "off" then highlight_box.clear_is_checked()
       else highlight_box.set_is_checked()
       if ide_reopen === "off" then reopen_box.clear_is_checked()
       else reopen_box.set_is_checked()
       font_label.set_label(fontname)
+      size_field.set_contents(string(font_size()))
       set_focus(indent_field)
+   end
+
+   #
+   # The size of the font of the menus and bars.
+   #
+   method font_size()
+      return uidlog.chrome_font ? (tab(upto(&digits)) & integer(tab(many(&digits))))
    end
 
    method end_dialog()
@@ -69,12 +79,17 @@ class DialogPreferences : Dialog(
       n >:= 16
       ide_indent_width := n
       ide_autoindent := if autoindent_box.is_checked() then "on" else "off"
+      ide_blockindent := if blockindent_box.is_checked() then "on" else "off"
       ide_highlight := if highlight_box.is_checked() then "on" else "off"
       ide_reopen := if reopen_box.is_checked() then "on" else "off"
       uidlog.menubar.set_keys(if keys_group.get_which_one() === keys_emacs
                               then "emacs" else "standard")
       uidlog.menubar.apply_settings()
-      # the colours are those of the window as it is opened
+      # the size and the colours are those of the window as it is opened
+      if 8 <= (n := integer(size_field.get_contents())) <= 32 & n ~= font_size() then {
+         ide_ui_size := n
+         ide.notice("The size of the menus changes when the IDE is started again")
+         }
       n := if colours_group.get_which_one() === colours_dark then "dark"
            else "light"
       if (ide_colours := n) ~== ide_scheme().name then
@@ -99,7 +114,7 @@ class DialogPreferences : Dialog(
    method setup()
       local lx, rx, y, dy, l
 
-      self.set_attribs("size=440,318", "label=Preferences")
+      self.set_attribs("size=480,386", "label=Preferences")
       ide_dress(self)
 
       lx := 24
@@ -167,6 +182,13 @@ class DialogPreferences : Dialog(
       self.add(autoindent_box)
 
       y +:= dy
+      blockindent_box := CheckBox()
+      blockindent_box.set_pos(rx, y)
+      blockindent_box.set_align("l", "c")
+      blockindent_box.set_label("Indent it by the block it is in")
+      self.add(blockindent_box)
+
+      y +:= dy
       highlight_box := CheckBox()
       highlight_box.set_pos(rx, y)
       highlight_box.set_align("l", "c")
@@ -197,6 +219,19 @@ class DialogPreferences : Dialog(
       font_button.set_label("Change...")
       font_button.connect(self, "on_font", ACTION_EVENT)
       self.add(font_button)
+
+      y +:= dy
+      l := Label()
+      l.set_pos(lx, y)
+      l.set_align("l", "c")
+      l.set_label("Size of menus:")
+      self.add(l)
+      size_field := TextField()
+      size_field.set_pos(rx, y)
+      size_field.set_align("l", "c")
+      size_field.set_size(50)
+      size_field.set_filter(&digits)
+      self.add(size_field)
 
       text_button_cancel := TextButton()
       text_button_cancel.set_pos("100%-110", "100%-22")

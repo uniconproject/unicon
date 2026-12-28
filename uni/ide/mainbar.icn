@@ -794,8 +794,10 @@ $endif
          "colours=" || (\ide_colours | "light"),
          "indent=" || (integer(\ide_indent_width) | 3),
          "autoindent=" || (\ide_autoindent | "on"),
+         "blockindent=" || (\ide_blockindent | "on"),
          "highlight=" || (\ide_highlight | "on"),
-         "reopen=" || (\ide_reopen | "on")
+         "reopen=" || (\ide_reopen | "on"),
+         "uisize=" || (\ide_ui_size | "")
          ] ||| ide.debug.settings()) |
          ide.show_output(["Cannot write " || config_name() || ": " || buffer_error])
    end
@@ -850,6 +852,10 @@ $endif
                   if 0 < (n := integer(tab(0))) <= 16 then
                      ide_indent_width := n
                   }
+               else if ="blockindent" then {
+                  tab(many('= \t'))
+                  ide_blockindent := tab(0)
+                  }
                else if ="autoindent" then {
                   tab(many('= \t'))
                   ide_autoindent := tab(0)
@@ -861,6 +867,10 @@ $endif
                else if ="reopen" then {
                   tab(many('= \t'))
                   ide_reopen := tab(0)
+                  }
+               else if ="uisize" then {
+                  tab(many('= \t'))
+                  if 8 <= (n := integer(tab(0))) <= 32 then ide_ui_size := n
                   }
                else ide.debug.load_setting(tab(find("=")), move(1) & tab(0))
                }

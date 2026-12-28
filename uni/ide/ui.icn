@@ -43,8 +43,10 @@ $endif
 
 global linebreak, uidlog, browser, docpath, UIDE_VERS,
        is_MSWindows, win_dialogs, PATHSEP, win_position,
-       fontname
+       fontname,
+       ide_ui_size      # size of the font of menus, tabs and bars, or &null
 
+$define DIALOG_FONT 14        # the dialogs have no room for a larger one
 $define DEBUG_LINES 14        # lines of the bottom pane with the Debug tab
 
 #$define lpr "enscript -b \" \" -1 -Plex3normal"
@@ -70,6 +72,7 @@ class UIDE : Dialog(
    ui_Preferences,
    # the measures of the window's parts, from the font of the window
    chrome_font,         # font of menus, tabs and bars
+   dialog_font,         # font of the dialogs
    menu_h, tool_h, row_h, status_h,
    outline_w,           # width of the outline
    bottom_lines,        # lines of the bottom pane while a tab needs more
@@ -121,6 +124,13 @@ class UIDE : Dialog(
    end
 
    #
+   # Font f, as "sans,12", in size n.
+   #
+   method font_of_size(f, n)
+      return f ? (tab(upto(&digits)) || n || (tab(many(&digits)) & tab(0)))
+   end
+
+   #
    # pre initialization procedure
    #
    method pre_ui_initialize()
@@ -136,6 +146,11 @@ class UIDE : Dialog(
          if GuiThemeIsFlat() then SetGuiTheme("flat", ide_palette())
          }
       chrome_font := GuiThemePickFont() | "sans,12"
+      dialog_font := chrome_font
+      if \ide_ui_size then {
+         dialog_font := font_of_size(chrome_font, ide_ui_size > DIALOG_FONT | ide_ui_size)
+         chrome_font := font_of_size(chrome_font, ide_ui_size)
+         }
       if not (blank_window := open("u_ide_blank", "g", "canvas=hidden",
                                    "font=" || chrome_font)) then
          if not (blank_window := open("u_ide_blank", "g", "canvas=hidden"))

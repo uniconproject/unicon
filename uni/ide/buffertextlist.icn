@@ -29,6 +29,7 @@ $define UNDO_LIMIT 10000      # steps that Undo goes back
 #
 global ide_indent_width,        # columns of one step of indentation
        ide_autoindent,          # "off": a new line starts at column 1
+       ide_blockindent,         # "off": it is indented as the line before
        ide_highlight            # "off": Unicon source is not coloured
 
 #
@@ -167,6 +168,8 @@ class BuffEditableTextList : EditableTextList(
    vi,      #virtual line index
    highlightcolor,
    autoindent,
+   outdented,           # the line that was indented as an end is, and its
+                        # white space before, or &null
    scroll_y,
    paren_match_found,
    EditBox,
@@ -1025,7 +1028,10 @@ class BuffEditableTextList : EditableTextList(
    #
    method handle_default(e)
       self.EditableTextList.handle_default(e)
-      if \changed then ide.typed(e)
+      if \changed then {
+         indent_typed(e)
+         ide.typed(e)
+         }
    end
 
    #
@@ -1377,22 +1383,87 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
+   # One step of indentation.
+   #
+   method indent_unit()
+      return if uses_tabs() then "\t" else repl(" ", indent_width)
+   end
+
+   #
+   # Succeeds if lines are indented by the blocks they are in.
+   #
+   method indents_blocks()
+      return \autoindent & \language & ide_blockindent ~=== "off"
+   end
+
+   #
    # A new line begins with the white space the line before begins
-   # with.
+   # with or, in Unicon source, with that of the block it is in.
    #
    method handle_return(e)
-      local s, n, p
+      local s, n, p, line
       start_handle(e)
       s := "\n"
       if \autoindent then {
          # the line and column where the new line begins
          p := selection() | [cursor_y, cursor_x]
-         n := many(' \t', contents[p[1]]) | 1
+         line := contents[p[1]]
+         n := many(' \t', line) | 1
          n >:= p[2]
-         s ||:= contents[p[1]][1:n]
+         if n < p[2] & indents_blocks() then {
+            contents[p[1]] := line[1:p[2]]
+            s ||:= indent_next(contents, p[1], indent_unit())
+            contents[p[1]] := line
+            }
+         else s ||:= line[1:n]
          }
       insert_string(s)
+      if indents_blocks() & (contents[cursor_y] ? (tab(many(' \t')) | "") & ="}") then
+         indent_line(indent_brace(contents, cursor_y, indent_unit()))
       end_handle(e)
+   end
+
+   #
+   # Give the line of the cursor the white space s at its beginning.
+   #
+   method indent_line(s)
+      local n, x
+      n := *indent_of(contents[cursor_y])
+      if s == contents[cursor_y][1:n + 1] then return
+      x := cursor_x + *s - n
+      replace_range(cursor_y, 1, cursor_y, n + 1, s)
+      x <:= 1
+      cursor_x := x
+      return
+   end
+
+   #
+   # Character e was typed: a brace that begins its line goes to where the
+   # block is closed, and so does an end; when more is typed after that,
+   # it is no end, and the line goes back.
+   #
+   method indent_typed(e)
+      local s, t, was
+      was := outdented
+      outdented := &null
+      if not indents_blocks() then return
+      s := indent_of(contents[cursor_y])
+      t := contents[cursor_y][*s + 1:0]
+      if e == "}" then {
+         if cursor_x = *s + 2 & t[1] == "}" then
+            s := indent_brace(contents, cursor_y, indent_unit())
+         }
+      else if t == "end" & e == "d" & cursor_x = *s + 4 then {
+         outdented := [cursor_y, s]
+         s := indent_end(contents, cursor_y)
+         }
+      else if match("end", t) & cursor_x = *s + 5 & (\was)[1] = cursor_y &
+         any(&letters ++ &digits ++ '_', e) then s := was[2]
+      if s ~== indent_of(contents[cursor_y]) then {
+         start_handle(e)
+         indent_line(s)
+         end_handle(e)
+         }
    end
 
    #
@@ -1451,7 +1522,7 @@ class BuffEditableTextList : EditableTextList(
       local p, L, i, s, unit, sel
       if &shift then return handle_untab(e)
       start_handle(e)
-      unit := if uses_tabs() then "\t" else repl(" ", indent_width)
+      unit := indent_unit()
       p := command_lines()
       sel := selection() | &null
       if \sel & sel[1] < sel[3] then {

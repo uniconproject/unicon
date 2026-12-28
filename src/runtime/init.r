@@ -2826,9 +2826,7 @@ struct progstate * findicode(word *opnd)
  * loadicode - initialize memory particular to a given icode file
  */
 struct b_coexpr
-*loadicode(char *name,
-           struct b_file *theInput, struct b_file *theOutput, struct b_file *theError,
-           C_integer bs, C_integer ss, C_integer stk)
+*loadicode(char *name, C_integer bs, C_integer ss, C_integer stk)
    {
    struct b_coexpr *coexp;
    struct progstate *pstate;
@@ -2863,8 +2861,8 @@ struct b_coexpr
 
    pstate = coexp->program;
    pstate->tstate->K_current.dword = D_Coexpr;
+   BlkLoc(pstate->tstate->K_current) = (union block *)coexp;
 
-   MakeStr(prog_name, strlen(prog_name), &pstate->Kywd_prog);
    MakeInt(hdr.trace, &(pstate->Kywd_trc));
 
    /*
@@ -2908,10 +2906,6 @@ struct b_coexpr
    pstate->Ilines = (struct ipc_line *)(pstate->Efilenms);
    pstate->Elines = (struct ipc_line *)(pstate->Code + hdr.Strcons);
    pstate->Strcons = (char *)(pstate->Elines);
-
-   pstate->K_errout = *theError;
-   pstate->K_input  = *theInput;
-   pstate->K_output = *theOutput;
 
    /*
     * Read the interpretable code and data into memory.

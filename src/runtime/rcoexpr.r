@@ -974,7 +974,10 @@ void *nctramp(void *arg)
      coexpr_fnc = ce->fnc;
 #endif                                  /* ConcurrentCOMPILER */
 
-   init_threadstate(curtstate);
+   if (ce->isProghead)                  /* initprogram() did the rest */
+      curtstate->tid = pthread_self();
+   else
+      init_threadstate(curtstate);
    tlschain_add(curtstate, ce);
    rng_inherit(curtstate, ce);          /* the creator's engine, if any */
 #host #ifdef PTHREAD_CANCEL_ENABLE
@@ -1006,7 +1009,8 @@ void *nctramp(void *arg)
 #if COMPILER
    init_threadheap(curtstate, ce->ini_blksize, ce->ini_ssize);
 #else
-   init_threadheap(curtstate, ce->ini_blksize, ce->ini_ssize, NULL);
+   if (!ce->isProghead)
+      init_threadheap(curtstate, ce->ini_blksize, ce->ini_ssize, NULL);
 #endif
 
 #endif                                  /* Concurrent */

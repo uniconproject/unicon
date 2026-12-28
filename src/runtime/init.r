@@ -2765,7 +2765,7 @@ struct b_coexpr *initprogram(word icodesize, word stacksize,
    pstate->collstr     = pstate->collblk    = 0;
 
 #ifdef Concurrent
-   init_threadheap(tstate, stringsiz, blocksiz, pstate);
+   init_threadheap(tstate, blocksiz, stringsiz, pstate);
    pstate->stringregion = tstate->Curstring;
    pstate->blockregion  = tstate->Curblock;
 #else
@@ -2796,9 +2796,8 @@ struct b_coexpr *initprogram(word icodesize, word stacksize,
       curpstate->blockregion->Gnext->Gprev = pstate->blockregion;
    curpstate->blockregion->Gnext = pstate->blockregion;
 
-#endif                                  /* Concurrent */
-
    initalloc(0, pstate);
+#endif                                  /* Concurrent */
 
    return coexp;
 }

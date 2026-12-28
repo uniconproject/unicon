@@ -2149,9 +2149,9 @@ function{1} load(s,arglist,infile,outfile,errfile,
          _stk_ = MinMStackSize * WordSize;
 
       /*
-       * Nothing refers to the new program until load() returns, so there
-       *  must be no collection once it exists.  Make room for the list of
-       *  arguments that is made below.
+       * There must be no collection once the new program refers to any
+       *  value, as it is not on stklist until it is complete.  Make room
+       *  for the list of arguments that is made below.
        */
       if (!reserve(Blocks, (word)(sizeof(struct b_list) +
                                   sizeof(struct b_lelem) +
@@ -2250,6 +2250,14 @@ function{1} load(s,arglist,infile,outfile,errfile,
          }
       sblkp->es_sp = (word *)sp;
       sblkp->es_ipc.opnd = pstart;
+
+      /*
+       * It is complete, so the collector can have it.
+       */
+      MUTEX_LOCKID(MTX_STKLIST);
+      sblkp->nextstk = stklist;
+      stklist = sblkp;
+      MUTEX_UNLOCKID(MTX_STKLIST);
 
       result.dword = D_Coexpr;
       BlkLoc(result) = (union block *)sblkp;

@@ -568,10 +568,15 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 }
 #endif                                  /* PthreadCoswitch */
 
-   MUTEX_LOCKID(MTX_STKLIST);
-   ep->nextstk = stklist;
-   stklist = ep;
-   MUTEX_UNLOCKID(MTX_STKLIST);
+#ifdef MultiProgram
+   if (icodesize == 0)                  /* load() adds a program, once made */
+#endif                                  /* MultiProgram */
+      {
+      MUTEX_LOCKID(MTX_STKLIST);
+      ep->nextstk = stklist;
+      stklist = ep;
+      MUTEX_UNLOCKID(MTX_STKLIST);
+      }
 
    return ep;
    }

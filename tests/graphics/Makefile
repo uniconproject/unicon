@@ -17,7 +17,8 @@ srcdir ?= .
 
 include $(srcdir)/../Makedefs
 
-GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d subsize backspace
+GFXTESTS = gfxbasic gfxtext imgrw attrlong badpng util3d subsize backspace \
+	clipboard
 
 # one feature after another, each between semicolons
 UCFEAT := ;$(shell $(UC) -features 2>/dev/null | tr -d '\r' | tr '\n' ';')
@@ -31,6 +32,11 @@ else
 ifneq ($(findstring ;Xft;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT)),)
 GFXTESTS += fonts
 endif
+endif
+
+# the attribute utf8, which X11 and SDL graphics have
+ifneq ($(findstring ;X Windows;,$(UCFEAT))$(findstring ;SDL graphics;,$(UCFEAT)),)
+GFXTESTS += utf8text
 endif
 
 # graphics from several threads at once, where threads run at once; not
@@ -65,8 +71,9 @@ endif
 ifneq ($(findstring ;X Windows;,$(UCFEAT)),)
 GFXTESTS += nodisplay
 ifneq ($(XVFB),)
-# closewin asks every window on the screen to close, so not on a desktop
-GFXTESTS += closewin
+# closewin asks every window on the screen to close, so not on a desktop,
+# where clippeer could meet a clipboard manager
+GFXTESTS += closewin clippeer
 # keyfocus types and moves the focus with xdotool, where there is one
 ifneq ($(shell command -v xdotool 2>/dev/null),)
 KEYTESTS = keyfocus

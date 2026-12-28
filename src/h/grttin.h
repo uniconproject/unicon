@@ -449,7 +449,7 @@ typedef int va_list, siptr;
    typedef int LONG, SHORT;
 
    #ifdef XWindows
-      typedef int Atom, Time, XSelectionEvent, XErrorEvent, XErrorHandler;
+      typedef int Atom, Time, XSelectionRequestEvent, XErrorEvent, XErrorHandler;
       typedef int XGCValues, XColor, XFontStruct, XWindowAttributes, XEvent;
       typedef int XExposeEvent, XKeyEvent, XButtonEvent, XConfigureEvent;
       typedef int XFocusChangeEvent;
@@ -462,7 +462,7 @@ typedef int va_list, siptr;
    #ifdef MSWindows
       typedef int clock_t, jmp_buf, MINMAXINFO, OSVERSIONINFO, BOOL_CALLBACK;
       typedef int int_PASCAL, LRESULT_CALLBACK, MSG, BYTE, WORD;
-      typedef int HINSTANCE, HGLOBAL, HPEN, HBRUSH, HRGN;
+      typedef int HINSTANCE, HGLOBAL, HPEN, HBRUSH, HRGN, WCHAR;
       typedef int LPSTR, HBITMAP, WNDCLASS, PAINTSTRUCT, POINT, RECT;
       typedef int MONITORINFO;
       typedef int HWND, HDC, UINT, WPARAM, LPARAM, SIZE, LONG_PTR, DWORD_PTR;

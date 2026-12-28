@@ -1334,6 +1334,7 @@ wcp clone_context(wbp w)
    rv->drawop = wc->drawop;
    rv->gamma = wc->gamma;
    rv->bits = wc->bits;
+   rv->utf8 = wc->utf8;
 
 #ifdef Graphics3D
    rv->is_3D = wc->is_3D;
@@ -1510,8 +1511,10 @@ int free_window(wsp ws)
       if (ws->theColors) { free(ws->theColors); ws->theColors = NULL; }
       if (ws->iconColors) { free(ws->iconColors); ws->iconColors = NULL; }
       xcolors_unlock();
-      /* if (ws->selectiondata) { free(ws->selectiondata); ws->selectiondata = NULL; } ?? */
       winrsc_lock();
+      free(ws->sel[0].s);
+      free(ws->sel[1].s);
+      ws->sel[0].s = ws->sel[1].s = NULL;
       unbind_window(ws, NULL);
       GRFX_UNLINK(ws, wstates);
       winrsc_unlock();

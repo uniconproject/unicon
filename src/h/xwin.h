@@ -29,6 +29,9 @@
 #define XLFD_Spacing    11
 #define XLFD_CharSet    13
 
+/* whether s is drawn as UTF-8 text, see udraw.h */
+#define UTF8TEXT(w,s,n) ((w)->context->utf8 && !udraw_ascii(s, n))
+
 #ifdef HAVE_LIBXFT
 extern int unicon_xft;
 #define TEXTWIDTH(w,s,n) textwidth(w, s, n)
@@ -44,7 +47,8 @@ extern int unicon_xft;
                                : XTextWidth((wd)->fonts->fsp, (s), (n)))
 #else                                   /* HAVE_LIBXFT */
 #define unicon_xft 0
-#define TEXTWIDTH(w,s,n) XTextWidth((w)->context->font->fsp, s, n)
+#define TEXTWIDTH(w,s,n) (UTF8TEXT(w, s, n) ? utf8width(w, s, n) : \
+                          XTextWidth((w)->context->font->fsp, s, n))
 #define GC_FONT(wd, fp) ((fp)->fsp->fid)
 #define ICON_ASCENT(wd) ((wd)->fonts->fsp->max_bounds.ascent)
 #define ICON_FHEIGHT(wd) ((wd)->fonts->ascent + (wd)->fonts->descent)
@@ -180,7 +184,8 @@ extern int unicon_xft;
    { STDLOCALS_RENDER(w); RENDER2(XDrawSegments,segs,nsegs); }
 #ifndef HAVE_LIBXFT
 #define drawstrng(w, x, y, s, slen) \
-   { STDLOCALS_RENDER(w); RENDER4(XDrawString, x, y, s, slen); }
+   { if (UTF8TEXT(w, s, slen)) utf8core(w, x, y, s, slen); \
+     else { STDLOCALS_RENDER(w); RENDER4(XDrawString, x, y, s, slen); } }
 #endif                                  /* HAVE_LIBXFT */
 #define fillarcs(w, arcs, narcs) \
    { STDLOCALS_RENDER(w); RENDER2(XFillArcs, arcs, narcs); }

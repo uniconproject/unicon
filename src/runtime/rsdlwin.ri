@@ -598,8 +598,8 @@ void xdis(wbp w, char *s, int n)
    STDLOCALS(w);
 
    pollctr>>=1; pollctr++;
-   delta_x = uc_text_width(wc->font->uf, s, n);
-   uc_draw_text(stdpix, stdgc, wc->font->uf, ws->x, ws->y, s, n, 1);
+   delta_x = TEXTWIDTH(w, s, n);
+   uc_draw_text(stdpix, stdgc, wc->font->uf, ws->x, ws->y, s, n, 1, wc->utf8);
    ws->x += delta_x;
    }
 
@@ -679,7 +679,7 @@ int wputc(int ci, wbp w)
        */
       c = EVQUESUB(w,i);
       pre_x = ws->x;
-      ws->x -= uc_text_width(wc->font->uf, &c, 1);
+      ws->x -= TEXTWIDTH(w, &c, 1);
       /*
        * Physically erase the character from the queue.  This results in
        * two control-H's present in the queue.
@@ -1852,17 +1852,21 @@ void getcanvas(wbp w, char *s)
    }
 
 /*
- * The selection is the system clipboard.  WAttrib() copies the result
- * and frees it.
+ * The selection is the system clipboard, too.  WAttrib() copies the result,
+ * of n bytes, and frees it.
  */
-char *getselection(wbp w, char *buf)
+char *getselection(wbp w, int clip, long *n)
    {
-   return usdl_get_clipboard();
+   char *s = usdl_get_clipboard(clip || w->context->utf8);
+   if (s != NULL)
+      *n = strlen(s);
+   return s;
    }
 
-int setselection(wbp w, dptr val)
+int setselection(wbp w, dptr val, int clip)
    {
-   if (!usdl_set_clipboard(StrLoc(*val), StrLen(*val)))
+   if (!usdl_set_clipboard(StrLoc(*val), StrLen(*val),
+                           clip || w->context->utf8))
       return Failed;
    return Succeeded;
    }
@@ -2656,7 +2660,7 @@ void fillpolygon(wbp w, XPoint *pts, int npts)
 void drawstrng(wbp w, int x, int y, char *s, int slen)
    {
    STDLOCALS(w);
-   uc_draw_text(stdpix, stdgc, wc->font->uf, x, y, s, slen, 0);
+   uc_draw_text(stdpix, stdgc, wc->font->uf, x, y, s, slen, 0, wc->utf8);
    }
 
 /*
@@ -4454,6 +4458,7 @@ wcp clone_context(wbp w)
    rv->rgbmode = wc->rgbmode;
    rv->gamma = wc->gamma;
    rv->bits = wc->bits;
+   rv->utf8 = wc->utf8;
    rv->patw = wc->patw;
    rv->path = wc->path;
    for (i = 0; i < UC_MAXPATTERN; i++)

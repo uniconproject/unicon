@@ -597,7 +597,7 @@ int checkOpenConsole( FILE *w, char *s );
    void curveLister     (wbp w, XPoint *thepoints, int n);
    wsp  getactivewindow (void);
    int  getpattern      (wbp w, char *answer);
-   char *getselection   (wbp w, char *buf);
+   char *getselection   (wbp w, int clip, long *n);
    void gotorc          (wbp w,int r,int c);
    void gotoxy          (wbp w, int x, int y);
    void palfree         (void);
@@ -628,8 +628,12 @@ int checkOpenConsole( FILE *w, char *s );
    char *rgbkey         (int p, double r, double g, double b);
 
    int  setrgbmode      (wbp w, char *s);
-   int  setselection    (wbp w, dptr val);
+   int  setselection    (wbp w, dptr val, int clip);
    int  setsize         (wbp w, char *s);
+   char *latin1_utf8    (const char *s, long len, long *n);
+   char *to_latin1      (const char *s, long len, long *n);
+   char *to_utf8        (const char *s, long len, long *n);
+   int  udraw_ascii     (const char *s, int n);
    int  ulcmp           (pointer p1, pointer p2);
    int  wattrib         (wbp w, char *s, long len, dptr answer, char *abuf,
                           int abuflen);
@@ -827,7 +831,12 @@ int checkOpenConsole( FILE *w, char *s );
       void      wflushall               (void);
       void      postcursor              (wbp);
       void      scrubcursor             (wbp);
+      int       utf8width               (wbp w, char *s, int n);
+      void      utf8core                (wbp w, int x, int y, char *s, int n);
 #ifdef HAVE_LIBXFT
+      void      utf8xft                 (wbp w, XftColor *c, int x, int y,
+                                         char *s, int n);
+      int       latin1width             (wbp w, char *s, int n);
       void      xft_init                (void);
       int       setaa                   (wbp w, char *val);
       void      drawstrng               (wbp w, int x, int y, char *str, int slen);

@@ -429,6 +429,14 @@ static void apply_xft_clip(wbp w, XftDraw *d)
 
 int textwidth(wbp w, char *s, int n)
 {
+   if (UTF8TEXT(w, s, n))
+      return utf8width(w, s, n);
+   return latin1width(w, s, n);
+}
+
+/* how wide s is if each byte is a character */
+int latin1width(wbp w, char *s, int n)
+{
    XGlyphInfo extents;
    wdp wd = w->window->display;
 
@@ -464,6 +472,10 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
        wc->drawop != DRAWOP_COPY || ISXORREVERSE(w)) {
       if (wc->drawop == DRAWOP_NOOP && wc->font->xft != NULL)
          return;
+      if (UTF8TEXT(w, str, slen)) {
+         utf8core(w, x, y, str, slen);
+         return;
+         }
       if (ws->win)
          XDrawString(wd->display, ws->win, wc->gc, x, y, str, slen);
       XDrawString(wd->display, ws->pix, wc->gc, x, y, str, slen);
@@ -511,7 +523,9 @@ void drawstrng(wbp w, int x, int y, char *str, int slen)
       return;
       }
 
-   if (wc->font->core) {
+   if (UTF8TEXT(w, str, slen))
+      utf8xft(w, &color, x, y, str, slen);
+   else if (wc->font->core) {
       /* each glyph at its core X font character's position */
       const struct corefont *cf = corefont_get(wc->font->core);
       XftCharSpec cs[128];

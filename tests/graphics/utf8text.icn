@@ -1,0 +1,102 @@
+#
+# Text drawn as UTF-8, with the attribute utf8=on.  Glyphs and widths differ
+# from font to font, so it is checked against itself and against Latin-1 text.
+#
+global w, u
+
+procedure main()
+   local aa
+   w := open("utf8text", "g", "size=300,80", "canvas=hidden", "bg=white",
+             "fg=black", "font=mono,14") | stop("no window")
+   write("utf8 is ", WAttrib(w, "utf8"))
+   u := Clone(w)
+   write("set to ", WAttrib(u, "utf8=on"))
+   write("then ", WAttrib(u, "utf8"), ", in the first ", WAttrib(w, "utf8"),
+         ", in a clone ", WAttrib(Clone(u), "utf8"))
+   if WAttrib(u, "utf8=maybe") then write("maybe is taken")
+   every aa := "on" | "off" do {
+      every WAttrib(w | u, "aa=" || aa)
+      write("aa=", aa)
+      checks()
+      }
+   close(w)
+end
+
+procedure check(what, ok)
+   write("  ", what, ": ", if \ok then "ok" else "wrong")
+   return
+end
+
+procedure checks()
+   local s, t, a, x
+   check("ASCII", TextWidth(u, "plain (1)") = TextWidth(w, "plain (1)") | &null)
+   # e with acute, and the same letter in Latin-1
+   s := "\xc3\xa9"
+   t := "\xe9"
+   check("Latin-1 letter", TextWidth(u, s) = TextWidth(w, t) & same(s, t) | &null)
+   check("two bytes without it", TextWidth(w, s) > TextWidth(u, s) | &null)
+   # bytes that are not part of a character are Latin-1 as before
+   check("other bytes", TextWidth(u, "a\xe9 \xffb") = TextWidth(w, "a\xe9 \xffb") &
+                        same("a\xe9 \xffb", "a\xe9 \xffb") | &null)
+   # a mark is drawn on the letter before it, and a joiner not at all
+   a := TextWidth(u, "e")
+   check("mark", TextWidth(u, "e\xcc\x81") = a & ink("e\xcc\x81") > ink("e") | &null)
+   check("nothing", TextWidth(u, "e\xe2\x80\x8d") = a &
+                    ink("e\xe2\x80\x8d") = ink("e") | &null)
+   # Arabic, Chinese and an arrow, in whatever font has them
+   s := "\xd8\xb3 \xe4\xb8\xad"
+   t := " \xe2\x86\x92 x"
+   check("other scripts", 0 < TextWidth(u, s) & ink(s) > 0 | &null)
+   check("sum of its parts",
+         TextWidth(u, s || t) = TextWidth(u, s) + TextWidth(u, t) | &null)
+   WAttrib(u, "row=2", "col=1")
+   x := WAttrib(u, "x")
+   writes(u, s || t)
+   check("written", WAttrib(u, "x") - x = TextWidth(u, s || t) | &null)
+   # other drawing operations: the same text at the same width, and to
+   # draw it once more takes it away
+   every x := "xor" | "reverse" do {
+      WAttrib(u, "drawop=" || x, "fg=" || (if x == "xor" then "white" else "black"))
+      check(x, (ink(s) > 0 & no_ink(10 + TextWidth(u, s) + 3)) | &null)
+      DrawString(u, 10, 30, s)
+      check(x || " twice", no_ink(0) | &null)
+      WAttrib(u, "drawop=copy", "fg=black")
+      }
+end
+
+# gives 1 if s as UTF-8 and t without it are the same pixels
+procedure same(s, t)
+   local L, p
+   EraseArea(w)
+   DrawString(u, 10, 30, s)
+   L := []
+   every put(L, Pixel(w, 0, 0, 60, 50))
+   EraseArea(w)
+   DrawString(w, 10, 30, t)
+   every p := Pixel(w, 0, 0, 60, 50) do
+      if p ~== get(L) then fail
+   return 1
+end
+
+# the number of pixels that s leaves on the window
+procedure ink(s)
+   local n, bg
+   n := 0
+   EraseArea(w)
+   bg := Pixel(w, 0, 0, 1, 1)
+   DrawString(u, 10, 30, s)
+   every Pixel(w, 0, 0, 120, 50) ~== bg do n +:= 1
+   return n
+end
+
+# the number of pixels from column x on that are not white
+procedure ink_from(x)
+   local n
+   n := 0
+   every Pixel(w, x, 0, 150 - x, 50) ~== "65535,65535,65535" do n +:= 1
+   return n
+end
+
+procedure no_ink(x)
+   return ink_from(x) = 0
+end

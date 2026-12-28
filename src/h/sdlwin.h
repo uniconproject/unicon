@@ -31,7 +31,8 @@
 
 #define MAXCOLORNAME 40
 
-#define TEXTWIDTH(w,s,n) uc_text_width((w)->context->font->uf, s, n)
+#define TEXTWIDTH(w,s,n) uc_text_width((w)->context->font->uf, s, n, \
+                                       (w)->context->utf8)
 #define SCREENDEPTH(w) 24
 #define ASCENT(w) ((w)->context->font->ascent)
 #define DESCENT(w) ((w)->context->font->descent)

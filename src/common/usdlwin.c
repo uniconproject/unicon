@@ -23,6 +23,7 @@
 #include <SDL3/SDL.h>
 
 #include "../h/ucanvas.h"
+#include "../h/udraw.h"
 #include "../h/usdlwin.h"
 
 #define OWNER_PROP "unicon.usdlwin"
@@ -133,7 +134,7 @@ static void maximize_l(struct usdlwin *uw);
 static void restore_l(struct usdlwin *uw);
 static void set_cursor_l(struct usdlwin *uw, int shape);
 static void warp_pointer_l(struct usdlwin *uw, int x, int y);
-static int set_clipboard_l(char *s, int len);
+static int set_clipboard_l(char *s, int len, int utf8);
 
 static int is_open(struct usdlwin *uw)
 {
@@ -149,7 +150,7 @@ static void SDLCALL run_deferred(void *p)
 
    LOCK();
    if (d->op == D_CLIPBOARD)
-      set_clipboard_l(d->s, d->a);
+      set_clipboard_l(d->s, d->a, d->b);
    else if (is_open(d->uw) && (d->op == D_CLOSE || !d->uw->closing))
       switch (d->op) {
          case D_CLOSE:      close_l(d->uw); break;
@@ -828,7 +829,7 @@ static void global_pointer_l(int *x, int *y)
  * Clipboard text, converted between Unicon's Latin-1 and SDL's UTF-8.
  * usdl_get_clipboard returns a malloc'd string or NULL.
  */
-static char *get_clipboard_l(void)
+static char *get_clipboard_l(int utf8)
 {
    char *u, *r;
    unsigned char *s;
@@ -838,7 +839,9 @@ static char *get_clipboard_l(void)
    u = SDL_GetClipboardText();
    if (u == NULL) return NULL;
    r = malloc(strlen(u) + 1);
-   if (r != NULL) {
+   if (r != NULL && utf8)
+      strcpy(r, u);
+   else if (r != NULL) {
       for (s = (unsigned char *)u; *s; ) {
          if (*s < 0x80) r[i++] = *s++;
          else if ((*s & 0xE0) == 0xC0 && s[1]) {
@@ -858,24 +861,22 @@ static char *get_clipboard_l(void)
    return r;
 }
 
-static int set_clipboard_l(char *s, int len)
+/* what an X server takes in one request, which SDL does not look at */
+#define X11_CLIPBOARD_MAX 16000000
+
+static int set_clipboard_l(char *s, int len, int utf8)
 {
    char *u;
-   int i, j = 0, ok;
+   const char *driver;
+   long n = 0;
+   int ok = 0;
    if (!usdl_init()) return 0;
-   if (defer(D_CLIPBOARD, NULL, 0, 0, s, len)) return 1;
-   u = malloc(2 * len + 1);
+   if (defer(D_CLIPBOARD, NULL, 0, utf8, s, len)) return 1;
+   u = utf8 ? to_utf8(s, len, &n) : latin1_utf8(s, len, &n);
    if (u == NULL) return 0;
-   for (i = 0; i < len; i++) {
-      unsigned char c = s[i];
-      if (c < 0x80) u[j++] = c;
-      else {
-         u[j++] = 0xC0 | (c >> 6);
-         u[j++] = 0x80 | (c & 0x3F);
-         }
-      }
-   u[j] = '\0';
-   ok = SDL_SetClipboardText(u);
+   driver = SDL_GetCurrentVideoDriver();
+   if (n <= X11_CLIPBOARD_MAX || driver == NULL || strcmp(driver, "x11"))
+      ok = SDL_SetClipboardText(u);
    free(u);
    return ok;
 }
@@ -2733,20 +2734,20 @@ void usdl_global_pointer(int *x, int *y)
    UNLOCK();
 }
 
-char *usdl_get_clipboard(void)
+char *usdl_get_clipboard(int utf8)
 {
    char *r;
    LOCK();
-   r = get_clipboard_l();
+   r = get_clipboard_l(utf8);
    UNLOCK();
    return r;
 }
 
-int usdl_set_clipboard(char *s, int len)
+int usdl_set_clipboard(char *s, int len, int utf8)
 {
    int r;
    LOCK();
-   r = set_clipboard_l(s, len);
+   r = set_clipboard_l(s, len, utf8);
    UNLOCK();
    return r;
 }

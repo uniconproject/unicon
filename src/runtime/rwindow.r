@@ -910,7 +910,8 @@ void wputstr(wbp w, char *s, int len)
          else break;
          }
 #else                                   /* MSWindows */
-      while (len > 0 && isprint(*s2)) {
+      while (len > 0 && (isprint(*s2) ||
+                         (w->context->utf8 && (*s2 & 0x80)))) {
          s2++; len--;
          }
 #endif                                  /* MSWindows */
@@ -4486,8 +4487,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
             case A_HEIGHT: case A_ICONIMAGE: case A_LEADING: case A_LINES:
             case A_LINEWIDTH: case A_POINTERCOL: case A_POINTERROW:
             case A_POINTERX: case A_POINTERY: case A_ROW: case A_ROWS:
-            case A_SELECTION: case A_TEXTURE: case A_WIDTH: case A_X:
-            case A_Y:
+            case A_SELECTION: case A_CLIPBOARD: case A_TEXTURE:
+            case A_WIDTH: case A_X: case A_Y:
             case A_DEPTH: case A_DISPLAYHEIGHT: case A_DISPLAYWIDTH:
             case A_FHEIGHT: case A_FWIDTH: case A_ASCENT: case A_DESCENT:
             case -1:
@@ -4639,13 +4640,13 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          AttemptAttr(setgeometry(w, val));
          break;
          }
+      case A_CLIPBOARD:
       case A_SELECTION: {
-         if (setselection(w, &d) == Succeeded) {
-            *answer = d;
-            wflush(w);
-            return Succeeded;
-            }
-         break;
+         if (setselection(w, &d, a == A_CLIPBOARD) != Succeeded)
+            return Failed;
+         *answer = d;
+         wflush(w);
+         return Succeeded;
          }
       case A_INPUTMASK: {
          AttemptAttr(setinputmask(w, val));
@@ -4756,6 +4757,20 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
          return Failed;
 #endif                                  /* HAVE_LIBXFT */
          break;
+         }
+      case A_UTF8: {
+#if defined(XWindows) || defined(SDLGraphics)
+#ifdef Graphics3D
+         if (w->context->is_3D)         /* its text always is */
+            return Failed;
+#endif                                  /* Graphics3D */
+         if (strcmp(val, "on") && strcmp(val, "off"))
+            return Failed;
+         w->context->utf8 = ATOBOOL(val);
+         break;
+#else                                   /* XWindows || SDLGraphics */
+         return Failed;
+#endif                                  /* XWindows || SDLGraphics */
          }
       case A_PATTERN: {
          AttemptAttr(SetPattern(w, val, strlen(val)));
@@ -5011,7 +5026,8 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       abuf[len] = '\0';
       }
    else {
-      char *selectiontemp;
+      char *text;
+      long n;
       int a;
       /*
        * get an attribute
@@ -5021,9 +5037,11 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
       strncpy(abuf, s, len);
       abuf[len] = '\0';
       switch (a=si_s2i(attribs, abuf)) {
+      case A_CLIPBOARD:
       case A_SELECTION:
-         if ((selectiontemp=getselection(w, abuf)) == NULL) return Failed;
-         MakeStr(selectiontemp, strlen(selectiontemp), answer);
+         if ((text = getselection(w, a == A_CLIPBOARD, &n)) == NULL)
+            return Failed;
+         MakeStr(text, n, answer);
          break;
       case A_IMAGE:
          ReturnErrNum(147, RunError);
@@ -5364,6 +5382,10 @@ int wattrib(wbp w, char *s, long len, dptr answer, char * abuf, int abuflen)
 #else                                   /* HAVE_LIBXFT */
          sprintf(abuf, "off");
 #endif                                  /* HAVE_LIBXFT */
+         MakeStr(abuf, strlen(abuf), answer);
+         break;
+      case A_UTF8:
+         sprintf(abuf, "%s", wc->utf8 ? "on" : "off");
          MakeStr(abuf, strlen(abuf), answer);
          break;
       case A_X:  MakeInt(ws->x - wc->dx, answer); break;
@@ -5837,6 +5859,7 @@ stringint attribs[] = {
    {"buffer",           A_BUFFERMODE},
    {"canvas",           A_CANVAS},
    {"ceol",             A_CEOL},
+   {"clipboard",        A_CLIPBOARD},
    {"cliph",            A_CLIPH},
    {"clipw",            A_CLIPW},
    {"clipx",            A_CLIPX},
@@ -5920,6 +5943,7 @@ stringint attribs[] = {
    {"texmode",          A_TEXMODE},
    {"texture",          A_TEXTURE},
    {"titlebar",         A_TITLEBAR},
+   {"utf8",             A_UTF8},
    {"visual",           A_VISUAL},
    {"width",            A_WIDTH},
    {"windowlabel",      A_WINDOWLABEL},

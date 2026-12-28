@@ -3424,73 +3424,104 @@ int setfullscreen(wbp w, int on)
    return Succeeded;
    }
 
-char *getselection(wbp w, char *buf)
+/* another program may have the clipboard open for a moment */
+static int open_clipboard(HWND win)
 {
-   char *p;
-   char* rv = NULL;
-   int i = 0;
-   HGLOBAL hClipMemory;
-   STDLOCALS(w);
-   if (stdwin) {
-      if (OpenClipboard(stdwin)) {
-         hClipMemory = GetClipboardData(CF_TEXT);
-         if (hClipMemory != NULL) {
-            char *pClip = GlobalLock(hClipMemory);
-            int len = strlen(pClip);
-            if (len > 4000) {
-               rv = p = malloc(len+1); /* check receiver for leak ? */
-               }
-            else {
-               rv = p = buf;
-               }
-            while (pClip[i]) {
-               if (!(pClip[i]=='\r' && pClip[i+1]=='\n'))
-                  *p++ = pClip[i];
-               i++;
-               }
-            *p++ = '\0';
-            GlobalUnlock(hClipMemory);
-            }
-         CloseClipboard();
-         }
-      }
-   FREE_STDLOCALS(w);
+   int i;
 
-  return rv;
+   for (i = 0; i < 10; i++) {
+      if (OpenClipboard(win))
+         return 1;
+      Sleep(10);
+      }
+   return 0;
 }
 
-int setselection(wbp w, dptr val)
+/*
+ * getselection(w, clip, n) - the text of the clipboard, n bytes in new
+ * memory, or NULL if there is none: in UTF-8 for the attribute clipboard,
+ * and in the system's code page for selection.
+ */
+char *getselection(wbp w, int clip, long *n)
 {
-   int i, iLength = 0;
-   char *s, *send, *pMem;
-   HGLOBAL hGlobalMemory;
-   STDLOCALS(w);
+   char *rv = NULL, *text, *p;
+   HGLOBAL mem;
+   int len;
+   HWND stdwin = w->window->win;
 
-   s = StrLoc(*val);
-   send = s + StrLen(*val);
-   for(i=0; i < StrLen(*val); i++, iLength++) if (s[i] == '\n') iLength++;
-
-   hGlobalMemory = GlobalAlloc(GHND, iLength+1);
-   if (hGlobalMemory) {
-      pMem = GlobalLock(hGlobalMemory);
-      while (s < send) {
-         if (*s == '\n') {
-            *pMem++ = '\r';
+   if (stdwin && open_clipboard(stdwin)) {
+      mem = GetClipboardData(clip ? CF_UNICODETEXT : CF_TEXT);
+      if (mem != NULL && (text = GlobalLock(mem)) != NULL) {
+         if (clip) {
+            len = WideCharToMultiByte(CP_UTF8, 0, (WCHAR *)text, -1,
+                                      NULL, 0, NULL, NULL);
+            if (len > 0 && (rv = malloc(len)) != NULL)
+               WideCharToMultiByte(CP_UTF8, 0, (WCHAR *)text, -1,
+                                   rv, len, NULL, NULL);
             }
-         *pMem++ = *s++;
+         else
+            rv = strdup(text);
+         GlobalUnlock(mem);
          }
-      *pMem++ = '\0';
-      GlobalUnlock(hGlobalMemory);
-      if (OpenClipboard(stdwin)) {
-         EmptyClipboard();
-         SetClipboardData(CF_TEXT, hGlobalMemory);
-         CloseClipboard();
-         FREE_STDLOCALS(w);
-         return Succeeded;
+      CloseClipboard();
+      }
+   if (rv != NULL) {
+      for (text = p = rv; *text; text++)
+         if (!(text[0] == '\r' && text[1] == '\n'))
+            *p++ = *text;
+      *p = '\0';
+      *n = p - rv;
+      }
+   return rv;
+}
+
+int setselection(wbp w, dptr val, int clip)
+{
+   char *s = StrLoc(*val), *text, *p;
+   HGLOBAL mem = NULL;
+   long i, n = StrLen(*val), len;
+   int wide, r = Failed;
+   HWND stdwin = w->window->win;
+
+   /* lines end with \r\n in the clipboard */
+   if ((text = p = malloc(2 * n + 1)) != NULL) {
+      for (i = 0; i < n; i++) {
+         if (s[i] == '\n' && (i == 0 || s[i-1] != '\r'))
+            *p++ = '\r';
+         *p++ = s[i];
+         }
+      *p = '\0';
+      len = p - text;
+      if (clip) {
+         p = to_utf8(text, len, &len);
+         free(text);
+         text = p;
          }
       }
-   FREE_STDLOCALS(w);
-   return Failed;
+   if (text != NULL && clip) {
+      wide = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
+      if (wide > 0 && (mem = GlobalAlloc(GHND, wide * sizeof(WCHAR)))) {
+         MultiByteToWideChar(CP_UTF8, 0, text, -1,
+                             (WCHAR *)GlobalLock(mem), wide);
+         GlobalUnlock(mem);
+         }
+      }
+   else if (text != NULL && (mem = GlobalAlloc(GHND, len + 1))) {
+      memcpy(GlobalLock(mem), text, len + 1);
+      GlobalUnlock(mem);
+      }
+   free(text);
+   if (mem != NULL && open_clipboard(stdwin)) {
+      EmptyClipboard();
+      if (SetClipboardData(clip ? CF_UNICODETEXT : CF_TEXT, mem) != NULL) {
+         mem = NULL;                    /* it is the system's now */
+         r = Succeeded;
+         }
+      CloseClipboard();
+      }
+   if (mem != NULL)
+      GlobalFree(mem);
+   return r;
 }
 
 /*

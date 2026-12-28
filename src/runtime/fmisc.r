@@ -2142,6 +2142,13 @@ function{1} load(s,arglist,infile,outfile,errfile,
          runerr(105,errfile);
 
       /*
+       * As with the regions of a thread, a size that is too small is
+       *  raised to the least one.
+       */
+      if (_stk_ < (word)(MinMStackSize * WordSize))
+         _stk_ = MinMStackSize * WordSize;
+
+      /*
        * Nothing refers to the new program until load() returns, so there
        *  must be no collection once it exists.  Make room for the list of
        *  arguments that is made below.
@@ -2180,12 +2187,12 @@ function{1} load(s,arglist,infile,outfile,errfile,
 
 #ifdef UpStack
       sblkp->cstate[0] =
-         ((word)((char *)sblkp + (mstksize - (sizeof(*sblkp)+sizeof(struct progstate)+
+         ((word)((char *)sblkp + (_stk_ - (sizeof(*sblkp)+sizeof(struct progstate)+
             pstate->hsize))/2)
             &~((word)WordSize*StackAlign-1));
 #else                                   /* UpStack */
       sblkp->cstate[0] =
-        ((word)((char *)sblkp + mstksize - WordSize + sizeof(struct progstate) +
+        ((word)((char *)sblkp + _stk_ - WordSize + sizeof(struct progstate) +
            pstate->hsize)
            &~((word)WordSize*StackAlign-1));
 #endif                                  /* UpStack */

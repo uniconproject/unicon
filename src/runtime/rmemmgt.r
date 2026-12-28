@@ -1021,6 +1021,11 @@ static void markprogram(struct progstate *pstate)
 
    postqual(&(pstate->Kywd_prog));
 
+   /* the files that load() was given, by name */
+   postqual(&(pstate->K_input.fname));
+   postqual(&(pstate->K_output.fname));
+   postqual(&(pstate->K_errout.fname));
+
    /* Kywd_ran, &random, always an integer */
    /* Kywd_trc, &trace, always an integer */
 

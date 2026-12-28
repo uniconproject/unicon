@@ -26,8 +26,9 @@ void tlschain_reap(void);
 #endif                                  /* Concurrent */
 static void scollect            (word extra);
 static int  qlcmp               (dptr  *q1,dptr  *q2);
-static void adjust              (char *source, char *dest);
-static void compact             (char *source);
+static int  lowbit              (uword w);
+static void adjust              (struct region *br);
+static void compact             (struct region *br);
 static void mvc         (uword n, char *src, char *dest);
 
 #ifdef MultiProgram
@@ -101,6 +102,18 @@ int qualfail;                   /* flag: qualifier list overflow */
       postqual(&(d)); \
    else if (Pointer(d))\
       markblock(&(d));
+
+/*
+ * Set the bit of a live block, in the map of the block region under
+ *  collection.
+ */
+#define LiveBits (WordSize * WordBits)  /* bytes of blocks to a map word */
+#begdef SetLive(block)
+   {
+   uword at_ = (uword)DiffPtrs(block, curblock->base) / WordSize;
+   curblock->live[at_ / WordBits] |= (uword)1 << (at_ % WordBits);
+   }
+#enddef                                 /* SetLive */
 
 /*
  * Allocated block size table (sizes given in bytes).  A size of -1 is used
@@ -468,10 +481,8 @@ void initalloc(word codesize)
    ps->catfree = ps->catend = NULL;
 
    pb = p->blockregion;
-   pb->free = pb->base = (char *)AllocReg(pb->size);
-   if (pb->free == NULL)
+   if (!allocblkregion(pb))
       error(NULL, "insufficient memory for block region");
-   pb->end = pb->base + pb->size;
 
    if (p == &rootpstate) {
       if ((quallist = (dptr *)malloc(qualsize)) == NULL)
@@ -510,14 +521,32 @@ void initalloc(word codesize)
       error(NULL, "insufficient memory for string region");
    strend = strbase + ssize;
    strcatfree = strcatend = NULL;
-   if ((blkfree = blkbase = (char *)AllocReg(abrsize)) == NULL)
+   if (!allocblkregion(curblock))
       error(NULL, "insufficient memory for block region");
-   blkend = blkbase + abrsize;
    if ((quallist = (dptr *)malloc(qualsize)) == NULL)
       error(NULL, "insufficient memory for qualifier list");
    equallist = (dptr *)((char *)quallist + qualsize);
    }
 #endif                                  /* MultiProgram */
+   }
+
+/*
+ * allocblkregion - get the memory of block region br, which is br->size bytes.
+ *  The map that a collection marks its live blocks in follows the region
+ *  in the same piece of memory, so a collection never has to ask for any.
+ *  Returns 0 if there is no memory.
+ */
+int allocblkregion(struct region *br)
+   {
+   uword size = ((uword)br->size + WordSize - 1) / WordSize * WordSize;
+
+   br->base = (char *)AllocReg(size + (size / LiveBits + 1) * WordSize);
+   br->free = br->base;
+   if (br->base == NULL)
+      return 0;
+   br->end = br->base + br->size;
+   br->live = (uword *)(br->base + size);
+   return 1;
    }
 
 /*
@@ -667,6 +696,12 @@ void initalloc(word codesize)
     */
    qualfree = quallist;
    qualfail = 0;
+
+   /*
+    * No block is known to be live yet.
+    */
+   memset(curblock->live, 0,
+          ((uword)DiffPtrs(blkfree, blkbase) / LiveBits + 1) * WordSize);
 
    /*
     * Mark the stacks for &main and the current co-expression.
@@ -1235,6 +1270,7 @@ static void markblock1(dptr dp)
           *  of the block.
           */
          endblock = block + BlkSize(block);
+         SetLive(block);
          }
 
       /*
@@ -1472,6 +1508,7 @@ static void markptr1(union block **ptr)
           *  of the block.
           */
          endblock = block + BlkSize(block);
+         SetLive(block);
          }
 
       /*
@@ -1775,12 +1812,12 @@ static void reclaim()
    /*
     * Adjust the blocks in the block region in place.
     */
-   adjust(blkbase,blkbase);
+   adjust(curblock);
 
    /*
     * Compact the block region.
     */
-   compact(blkbase);
+   compact(curblock);
    }
 
 /*
@@ -1960,81 +1997,94 @@ static int qlcmp(dptr *q1, dptr *q2)
    }
 
 /*
- * adjust - adjust pointers into the block region, beginning with block oblk
- *  and basing the "new" block region at nblk.  (Phase II of garbage
- *  collection.)
+ * lowbit - the number of the lowest bit that is set in w, which is not 0.
+ */
+static int lowbit(uword w)
+   {
+#host #ifdef __GNUC__
+   return __builtin_ctzll(w);
+#host #else
+   int n = 0;
+
+   while (!(w & 0xff)) {
+      w >>= 8;
+      n += 8;
+      }
+   while (!(w & 1)) {
+      w >>= 1;
+      n++;
+      }
+   return n;
+#host #endif
+   }
+
+/*
+ * adjust - adjust pointers into block region br to where compact() will
+ *  move the blocks.  (Phase II of garbage collection.)
  */
 
-static void adjust(char *source, char *dest)
+static void adjust(struct region *br)
    {
    register union block **nxtptr, **tptr;
-   CURTSTATE();
+   register uword bits;
+   char *source, *dest = br->base;
+   uword i, n = (uword)DiffPtrs(br->free, br->base) / LiveBits + 1;
 
    /*
-    * Loop through to the end of allocated block region, moving source
-    *  to each block in turn and using the size of a block to find the
-    *  next block.
+    * Loop through the live blocks, in the order of their addresses.  The
+    *  map says where each begins, so the others are never looked at.
     */
-   while (source < blkfree) {
-      if ((uword)(nxtptr = (union block **)BlkType(source)) > MaxType) {
+   for (i = 0; i < n; i++)
+      for (bits = br->live[i]; bits != 0; bits &= bits - 1) {
+         source = br->base + i * LiveBits + lowbit(bits) * WordSize;
 
          /*
           * The type field of source is a back pointer.  Traverse the
           *  chain of back pointers, changing each block location from
           *  source to dest.
           */
+         nxtptr = (union block **)BlkType(source);
          while ((uword)nxtptr > MaxType) {
             tptr = nxtptr;
             nxtptr = (union block **) *nxtptr;
             *tptr = (union block *)dest;
             }
-         BlkType(source) = (uword)nxtptr | F_Mark;
+         BlkType(source) = (uword)nxtptr;
          dest += BlkSize(source);
          }
-      source += BlkSize(source);
-      }
    }
 
 /*
- * compact - compact good blocks in the block region. (Phase III of garbage
+ * compact - compact good blocks in block region br. (Phase III of garbage
  *  collection.)
  */
 
-static void compact(char *source)
+static void compact(struct region *br)
    {
-   register char *dest;
+   register uword bits;
    register word size;
-   CURTSTATE();
+   char *source, *dest = br->base;
+   uword i, n = (uword)DiffPtrs(br->free, br->base) / LiveBits + 1;
 
    /*
-    * Start dest at source.
+    * Loop through the live blocks as adjust() did.  Each is copied to the
+    *  location pointed to by dest and dest is pointed past the end of the
+    *  block, which is the location to place the next one.
     */
-   dest = source;
-
-   /*
-    * Loop through to end of allocated block space, moving source
-    *  to each block in turn, using the size of a block to find the next
-    *  block.  If a block has been marked, it is copied to the
-    *  location pointed to by dest and dest is pointed past the end
-    *  of the block, which is the location to place the next saved
-    *  block.  Marks are removed from the saved blocks.
-    */
-   while (source < blkfree) {
-      size = BlkSize(source);
-      if (BlkType(source) & F_Mark) {
-         BlkType(source) &= ~F_Mark;
+   for (i = 0; i < n; i++)
+      for (bits = br->live[i]; bits != 0; bits &= bits - 1) {
+         source = br->base + i * LiveBits + lowbit(bits) * WordSize;
+         size = BlkSize(source);
          if (source != dest)
-            mvc((uword)size,source,dest);
+            mvc((uword)size, source, dest);
          dest += size;
          }
-      source += size;
-      }
 
    /*
     * dest is the location of the next free block.  Now that compaction
-    *  is complete, point blkfree to that location.
+    *  is complete, point the free pointer to that location.
     */
-   blkfree = dest;
+   br->free = dest;
    }
 
 /*

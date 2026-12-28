@@ -1829,7 +1829,7 @@ void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
    if((rp = reuse_region(strsiz, Strings)) != 0){
       ts->Curstring = rp;
       }
-   else if ((rp = newregion(strsiz, strsiz)) != 0) {
+   else if ((rp = newregion(strsiz, strsiz, Strings)) != 0) {
       MUTEX_LOCKID_CONTROLLED(MTX_STRHEAP);
 
 #if COMPILER
@@ -1865,7 +1865,7 @@ void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
    if((rp = reuse_region(blksiz, Blocks)) != 0) {
       ts->Curblock = rp;
       }
-   else if ((rp = newregion(blksiz, blksiz)) != 0) {
+   else if ((rp = newregion(blksiz, blksiz, Blocks)) != 0) {
       MUTEX_LOCKID_CONTROLLED(MTX_BLKHEAP);
 
 #if COMPILER

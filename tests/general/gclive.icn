@@ -1,0 +1,100 @@
+#
+# Collections that find the live blocks among dead ones: a few of them far
+# apart, all in a row, and none; in a region of an odd size (see Makefile),
+# and in several regions.
+#
+record node(id, before, after, data)
+
+procedure main()
+   sparse(1)
+   sparse(63)
+   sparse(64)
+   sparse(65)
+   sparse(1000)
+   kinds()
+   dense()
+   regions()
+end
+
+# Keep every nth of many blocks.
+procedure sparse(n)
+   local L, i, r
+   L := []
+   every i := 1 to 20000 do {
+      r := node(i, , , [i])
+      if i % n = 0 then put(L, r)
+      }
+   collect()
+   every i := 1 to *L do
+      if L[i].id ~= i * n | L[i].data[1] ~= i * n then
+         stop("sparse ", n, ": block ", i, " is ", image(L[i].id))
+   write("sparse ", n, ": ", *L)
+end
+
+# One block of each kind survives between dead ones of the others.
+procedure kinds()
+   local all, i, t, s, c, big, x, a
+   all := []
+   every i := 1 to 200 do {
+      t := table(i); t[i] := string(i)
+      s := set(i, -i)
+      c := create i to i + 2
+      big := 2 ^ (64 + i % 64)
+      x := i / 7.0
+      a := list(i % 40 + 1, i)
+      put(all, [t, s, c, big, x, a, cset(char(32 + i % 90)), &null])
+      every list(1 to 30)
+      if i % 20 = 0 then collect()
+      }
+   every i := 1 to *all do {
+      t := all[i]
+      (t[1][i] == string(i) & t[1]["none"] = i &
+       *t[2] = 2 & member(t[2], -i) &
+       @t[3] = i & @t[3] = i + 1 &
+       t[4] = 2 ^ (64 + i % 64) &
+       t[5] = i / 7.0 &
+       *t[6] = i % 40 + 1 & t[6][-1] = i &
+       t[7] === cset(char(32 + i % 90)) & /t[8]) |
+         stop("kinds: number ", i, " changed")
+      }
+   write("kinds: ", *all)
+end
+
+# A chain with links both ways, nearly all of it live.
+procedure dense()
+   local first, last, p, n
+   first := last := node(1)
+   every n := 2 to 30000 do {
+      last.after := node(n, last)
+      last := last.after
+      }
+   collect()
+   collect()
+   n := 0
+   p := first
+   while \p do {
+      n +:= 1
+      if p.id ~= n | (\p.before).after ~=== p then
+         stop("dense: node ", n, " changed")
+      p := p.after
+      }
+   write("dense: ", n)
+   first := last := p := &null
+   collect()
+end
+
+# Blocks of many sizes, in more than one region.
+procedure regions()
+   local L, i, j
+   L := []
+   every i := 1 to 12 do {
+      put(L, list(20000 * (i % 4 + 1), i))
+      every j := 1 to 2000 do node(j)
+      if i % 3 = 0 then L[i - 1] := &null
+      }
+   collect()
+   every i := 1 to *L do
+      if \L[i] & (*L[i] ~= 20000 * (i % 4 + 1) | L[i][1 | -1] ~= i) then
+         stop("regions: list ", i, " changed")
+   write("regions: ", *L)
+end

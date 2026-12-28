@@ -2250,6 +2250,7 @@ void
 gen_disam(void * hfile, void * cfile)
 {
    static int first_time = 1;
+   int nrecs = rec_lst ? rec_lst->rec_num + 1 : 1;
 
    if (!first_time)
       return;
@@ -2309,7 +2310,9 @@ gen_disam(void * hfile, void * cfile)
    fprintf(cfile, "}\n");
    /*
     * vtbl_of - the vector table (<class>__oprec) of a class instance,
-    *  found by name as oprec() does.
+    *  found by name as oprec() does.  A call of a method that type
+    *  inference did not see comes here each time, so where the table of
+    *  a class is, one more than its index in globals, is kept in at.
     */
    fprintf(hfile, "%s struct b_record *vtbl_of(struct descrip d);\n",
       c_link);
@@ -2318,24 +2321,33 @@ gen_disam(void * hfile, void * cfile)
       c_link);
    fprintf(cfile, "{\n");
    fprintf(cfile, "   char *s;\n");
-   fprintf(cfile, "   word len, i, n;\n");
+   fprintf(cfile, "   word len, i, n, r;\n");
+   fprintf(cfile, "   static int at[%d];\n", nrecs);
    fprintf(cfile, "   CURTSTATE();\n\n");
    fprintf(cfile, "   if (!is_obj(d))\n");
    fprintf(cfile, "      return NULL;\n");
+   fprintf(cfile, "   r = ((struct b_record *)BlkLoc(d))->recdesc->Proc.recnum;\n");
+   fprintf(cfile, "   if (r >= 0 && r < %d && at[r] != 0) {\n", nrecs);
+   fprintf(cfile, "      i = at[r] - 1;\n");
+   fprintf(cfile, "      goto found;\n");
+   fprintf(cfile, "      }\n");
    fprintf(cfile, "   d = ((struct b_record *)BlkLoc(d))->recdesc->Proc.recname;\n");
    fprintf(cfile, "   s = StrLoc(d);\n");
    fprintf(cfile, "   len = StrLen(d) - 7;\n");
    fprintf(cfile, "   n = egnames - gnames;\n");
-   fprintf(cfile, "   for (i = 0; i < n; i++) {\n");
-   fprintf(cfile, "      if (StrLen(gnames[i]) != len + 7 ||\n");
-   fprintf(cfile, "          strncmp(StrLoc(gnames[i]), s, len) != 0 ||\n");
-   fprintf(cfile, "          strncmp(StrLoc(gnames[i]) + len, \"__oprec\", 7) != 0)\n");
-   fprintf(cfile, "         continue;\n");
-   fprintf(cfile, "      if (globals[i].dword != D_Record)\n");
-   fprintf(cfile, "         return NULL;\n");
-   fprintf(cfile, "      return (struct b_record *)BlkLoc(globals[i]);\n");
-   fprintf(cfile, "      }\n");
-   fprintf(cfile, "   return NULL;\n");
+   fprintf(cfile, "   for (i = 0; i < n; i++)\n");
+   fprintf(cfile, "      if (StrLen(gnames[i]) == len + 7 &&\n");
+   fprintf(cfile, "          strncmp(StrLoc(gnames[i]), s, len) == 0 &&\n");
+   fprintf(cfile, "          strncmp(StrLoc(gnames[i]) + len, \"__oprec\", 7) == 0)\n");
+   fprintf(cfile, "         break;\n");
+   fprintf(cfile, "   if (i == n)\n");
+   fprintf(cfile, "      return NULL;\n");
+   fprintf(cfile, "   if (r >= 0 && r < %d)\n", nrecs);
+   fprintf(cfile, "      at[r] = i + 1;\n");
+   fprintf(cfile, "found:\n");
+   fprintf(cfile, "   if (globals[i].dword != D_Record)\n");
+   fprintf(cfile, "      return NULL;\n");
+   fprintf(cfile, "   return (struct b_record *)BlkLoc(globals[i]);\n");
    fprintf(cfile, "}\n");
 }
 

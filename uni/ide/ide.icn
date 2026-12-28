@@ -8,18 +8,16 @@ link io, printdlg
 #----------------------------------------------
 
 global targs,browser,
-   PATHSEP, projectOpened,
+   PATHSEP,
    docpath,
-   xargs,icodename,
-   wiconlog,project,
-   findstr,
+   xargs,
+   wiconlog,
    height,
    width,
-   fontheight,msglines,
+   msglines,
    linebreak,
-   tab_label,
-   fileCompiled, overwrite,
-   lst, ide, file_contents, dialogFor
+   overwrite,
+   ide
 
 #
 # Class IDE
@@ -27,10 +25,8 @@ global targs,browser,
 class IDE (
    class_btn, close_btn, method_btn, new_btn, open_btn, procedure_btn,
    copy_btn, cut_btn, find_btn, paste_btn, undo_btn, redo_btn,
-   opened_file, tablist, tabItem, view_3d, errors_list, errLine,
-   modified, filefound, menu_1, fileOpened, projectCompiled,
+   modified,
    lpr,
-   needConsole,
    tools,       # the buttons of the tool bar
    lsp,         # what is done with the language server, an IdeLsp
    places,      # the places gone to, a PlaceHistory
@@ -419,7 +415,7 @@ $endif
    # buffer is not saved.
    #
    method on_saveas_btn(ev)
-      local fd, filename, foo, fext, dir, c, path, old_key
+      local fd, filename, fext, dir, c, path, old_key
 
       c := CurrentTabItem()
       if /win_dialogs then {
@@ -465,20 +461,6 @@ $endif
                     " exists. Are you sure you want to overwrite it?") | fail
          }
 
-      if \project then {
-         # Resolve absolute versus relative paths and not add absolute
-         # if relative is already in the project.
-         # Brute force version in place.
-         if (not find(map(filename), map(("" | (chdir() || PATHSEP)) ||
-                                         (!menu_1.menus).get_label()))) &
-            find(".icn"|".u",filename) then {
-               foo := TextMenuItem()
-               foo.set_label(filename)
-               menu_1.add(foo)
-               self.resize() # recalc with new components in place
-               }
-         }
-
       # write first: if that fails the buffer keeps the file it had
       write_file(c, path) | fail
       old_key := browser_key(c)
@@ -518,9 +500,6 @@ $endif
       c.set_modified()
       notice("Saved " || c.buffer_name())
 
-      # if we just saved a project source file then we want to
-      # update (i.e. re-populate the navigation tree) from it.
-      if map(c.filename[-4:0]) == ".icp" then updateproject()
       lsp.saved(c)
       update_browser(c)
       handle_update()
@@ -707,67 +686,10 @@ $endif
    end
 
    #
-   #  Open Project Menu Item Method
-   #
-   method handle_openproject(ev, projectname, fname)
-      local fd, c, path, text
-      if /projectname then {
-         if /win_dialogs then {
-            fd := HFileDialog()
-            fd.set_directory(dialog_directory())
-            fd.show_modal()
-            projectname := fd.get_result() | fail
-            filedirectory := fd.get_directory()
-            }
-         else
-            projectname := WinOpenDialog(&window, "Open Project ...", "", 50) |
-               fail
-         }
-      if /projectname | projectname=="" | projectname[-1]==("\\"|"/") then {
-         uidlog.MsgBox.set_contents(["Enter Project Name"])
-         }
-      if map(projectname)[-4:0] == ".icp" then { # open project
-         project := projectname
-         updateproject()
-         }
-      if projectname[-2:0] == ".*" then projectname := projectname[1:-2]
-      path := buffer_path(projectname)
-      if c := find_tab(path) then {
-         uidlog.FileTabSet.set_which_one(c)
-         return
-         }
-      text := buffer_read(path) | {
-         \uidlog.MsgBox.set_contents(["Could not open project: " ||
-                                      \projectname])
-         return
-         }
-      tab_label := fname
-      file_contents := text.lines
-
-      new_project_tabitem(,1,file_name(projectname),file_contents)
-      c := CurrentTabItem()
-      c.set_path(path)
-      c.eol := text.eol
-      c.final_newline := text.final_newline
-      c.keep_clean()
-      notice("Opened " || projectname || ", " || *file_contents || " lines")
-      uidlog.FileTabSet.set_which_one(c)
-      handle_update()
-
-      uidlog.FileTabSet.resize()
-      opened_file := projectname
-
-      update_browser(c)
-
-      needConsole := "TRUE"
-      projectOpened := "TRUE"
-   end
-
-   #
    # New Project save
    #
    method ProjectSave(ev)
-      local fd, filename, foo, numfiles := 0
+      local fd, filename
 
       if /win_dialogs then {
          fd := HFileDialog()
@@ -785,43 +707,11 @@ $endif
          if filename[-2:0] == ".*" then filename[-2:0] := ""
          }
 
-      numfiles +:= 1
       if /filename | filename=="" | filename[-1]==("\\"|"/") then {
          uidlog.MsgBox.set_contents(["Enter project name to save"])
          return
          }
-      if \project then {
-         # Resolve absolute versus relative paths and not add absolute
-         # if relative is already in the project.
-         # Brute force version in place.
-         if (not find(map(filename), map(("" | (chdir() || PATHSEP)) ||
-            (!menu_1.menus).get_label()))) & find(".icn"|".u",filename) then {
-            foo := TextMenuItem()
-            foo.set_label(filename)
-            menu_1.add(foo)
-            self.resize() # recalc with new components in place
-            }
-         }
       return filename
-   end
-
-   #
-   # Update Project Method
-   #
-   method updateproject()
-      local f, s, foo
-      while menu_1.menus[-1].get_label() ~== "Exit" do pull(menu_1.menus)
-      icodename := project
-      icodename[find(".icp", map(icodename)) : 0] := ""
-      if f := open(project) then {
-         while s := trim(read(f), '\^m') do {
-            foo := TextMenuItem()
-            foo.set_label(s)
-            menu_1.add(foo)
-            self.resize() # recalc with new components in place
-            }
-         close(f)
-         }
    end
 
    #
@@ -838,35 +728,15 @@ $endif
          notice("Only Unicon source (.icn) is built")
          fail
          }
-      return builder.run(build_steps(c), c.filedirectory,
-                         "Built " || if \project then icodename else c.filename[1:-4])
+      return builder.run([build_step(c)], c.filedirectory,
+                         "Built " || c.filename[1:-4])
    end
 
    #
-   # The steps that build the program of tab c, or the open project,
-   # whose files the File menu lists after Exit.
+   # The step that builds the program of tab c.
    #
-   method build_steps(c)
-      local L, objs, srcs, s, seen
-      if /project then {
-         icodename := c.filename[1:-4]
-         return [compiler_step([c.filename])]
-         }
-      srcs := []
-      objs := []
-      every s := (!menu_1.menus).get_label() do {
-         if \seen then {
-            if map(s)[-4:0] == ".icn" then {
-               put(srcs, s)
-               s := s[1:-4] || ".u"
-               }
-            put(objs, s)
-            }
-         else if s == "Exit" then seen := 1
-         }
-      L := [compiler_step(["-o", icodename] ||| objs)]
-      if *srcs > 0 then push(L, compiler_step(["-c"] ||| srcs))
-      return L
+   method build_step(c)
+      return compiler_step([c.filename])
    end
 
    #
@@ -995,53 +865,8 @@ $endif
       debug.attach(tab_item_new)
       uidlog.FileTabSet.resize()
       uidlog.FileTabSet.set_which_one(tab_item_new)
-      fileOpened := "TRUE"
-      fileCompiled := "FALSE"
       modified := &null
-      filefound := &null
       return tab_item_new
-   end
-
-   #
-   # New Project TabItem Method: Insert a New TabItem,
-   # for a Project, into the TabSet.
-   #
-   method new_project_tabitem(ev,x,filename,file_contents)
-      local tab_item_new, nullfilename
-      tab_item_new := BufferTabItem()
-      if x == 1 then {
-         if filename === "" then {
-            nullfilename := &window
-            &window  := &null
-               Notice("Enter File Name ...")
-            &window := nullfilename
-            }
-         else tab_item_new.set_label(filename)
-         }
-      else {
-         if filename === "" then
-            tab_item_new.set_label("Untitled")
-         else tab_item_new.set_label(filename)
-         }
-
-      uidlog.EditBox := BuffEditableTextList()
-      uidlog.EditBox.set_pos(0, 0)
-      uidlog.EditBox.set_size("100%", "100%")
-      uidlog.EditBox.set_attribs("font="||fontname, "bg=" || ide_scheme().bg)
-      uidlog.EditBox.set_contents(file_contents)
-      uidlog.EditBox.connect(tab_item_new, "on_content_changed",
-                             CONTENT_CHANGED_EVENT)
-
-      tab_item_new.add(uidlog.EditBox)
-      uidlog.FileTabSet.add(tab_item_new)
-      uidlog.MsgBox.set_contents(["Project Created ..."])
-
-      tab_item_new.init()
-      uidlog.FileTabSet.resize()
-      uidlog.FileTabSet.set_which_one(tab_item_new)
-      projectOpened := "TRUE"
-      projectCompiled := "FALSE"
-      modified := filefound := &null
    end
 
    #

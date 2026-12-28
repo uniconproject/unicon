@@ -1152,7 +1152,7 @@ class IdeDebug : Ticker(
 
    #
    # The tab of the main file of the program that tab c belongs to: c
-   # itself, or the file that was debugged last or another open one that
+   # itself, or that of the program built last or another open one that
    # links the file of c.
    #
    method main_tab(c)
@@ -1165,9 +1165,9 @@ class IdeDebug : Ticker(
          ide.notice("Only Unicon programs can be run")
          fail
          }
-      if \project | main_line(c) then return c
-      if c.path == !\sources then
-         return ide.find_tab(program) | ide.handle_openfile( , program)
+      if main_line(c) then return c
+      if c.path == (\sources)[2 to *sources] then
+         return ide.find_tab(sources[1]) | ide.handle_openfile( , sources[1])
       every m := !uidlog.FileTabSet.children do
          if \m.path & main_line(m) & c.path == !files_of(m.path) then return m
       ide.notice(c.buffer_name() || " has no procedure main")
@@ -1205,11 +1205,6 @@ class IdeDebug : Ticker(
       every p := !sources do
          if (t := ide.find_tab(p)).is_modified() then
             ide.on_save_btn(, t) | fail
-      if \project then {
-         S := ide.build_steps(c)
-         return ide.builder.run(S, c.filedirectory, "Built " || icodename, self, "built",
-                                buffer_path(icodename, c.filedirectory), 0, follow)
-         }
       exe := c.path[1:-4]
       t := stat(exe | exe || ".exe").mtime | 0
       if \options[exe] ~== targs then old := 1
@@ -1221,7 +1216,7 @@ class IdeDebug : Ticker(
             old := 1
          }
       if /old & *L = 0 then return built(exe, 0, follow)
-      S := ide.build_steps(c)
+      S := [ide.build_step(c)]
       if *L > 0 then {
          every p := 1 to *L do L[p] := file_name(L[p])
          push(S, ide.compiler_step(["-c"] ||| L))

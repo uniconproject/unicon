@@ -12,7 +12,7 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	buffertabitem.icn mainbar.icn modified.icn preferences.icn \
 	templates.icn definitions.icn uproject.icn \
 	classbrowser.icn utags.icn bufferio.icn \
-	findbar.icn pattern.icn online.icn about.icn ptyDispatcher.icn \
+	findbar.icn pattern.icn about.icn ptyDispatcher.icn \
 	editmenu.icn commands.icn scheme.icn hilite.icn \
 	toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn runconsole.icn \
 	childproc.icn idebuild.icn tryeval.icn trypane.icn \
@@ -27,7 +27,7 @@ OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist
 	session.u linediff.u question.u idefiles.u \
 	folder.u filetree.u idefolder.u idesearch.u \
 	gitstatus.u idegit.u \
-	online.u about.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
+	about.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
 	scheme.u hilite.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u runconsole.u childproc.u idebuild.u tryeval.u trypane.u
 
 .PHONY: ivib
@@ -61,9 +61,6 @@ popup.u: popup.icn
 	$(UC) $(UFLAGS) $<
 
 places.u: places.icn
-	$(UC) $(UFLAGS) $<
-
-online.u: online.icn
 	$(UC) $(UFLAGS) $<
 
 about.u: about.icn

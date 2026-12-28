@@ -178,11 +178,13 @@ class IDE (
       if /seen | eb.cursor_y ~=== seen[2] | c ~=== seen[1] then
          uidlog.FileBrowser.follow(eb.cursor_y)
       seen := k
-      s := "Ln " || eb.cursor_y || ", Col " || eb.cursor_x
+      i := ch_count(eb.contents[eb.cursor_y], eb.cursor_x)
+      s := "Ln " || eb.cursor_y || ", Col " || i + 1
       if eb.has_region() then {
          n := abs(eb.mark_y - eb.cursor_y)
          s ||:= if n > 0 then " (" || n + 1 || " lines selected)"
-                else " (" || abs(eb.mark_x - eb.cursor_x) || " selected)"
+                else " (" || abs(ch_count(eb.contents[eb.cursor_y], eb.mark_x) - i) ||
+                     " selected)"
          }
       uidlog.Status.set_item("pos", s)
       n := integer(\eb.indent_width) | 3

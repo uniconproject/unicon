@@ -1,0 +1,75 @@
+#
+# rtl.icn - the IDE puts the glyphs of a line in the order they are drawn,
+# with the forms of the Arabic letters: each glyph is written as its columns
+# and its code points
+#
+
+link bidi, chartext
+
+procedure hex(n)
+   local s
+   s := ""
+   while s := "0123456789ABCDEF"[n % 16 + 1] || s do
+      if (n /:= 16) = 0 then return s
+end
+
+procedure codes(s)
+   local t, i, n
+   t := ""
+   i := 1
+   while n := ch_size(s, i) do {
+      n := ch_code(s, i, n)
+      t ||:= (if *t > 0 then "+" else "") ||
+         (if 32 < n < 127 then char(n) else hex(n))
+      i +:= ch_size(s, i)
+      }
+   return t
+end
+
+procedure show(s, breaks)
+   local g
+   s := bytes(s)
+   writes(image(s), if \breaks then " parted" else "", "\n  ")
+   every g := !bidi_glyphs(s, breaks) do
+      writes(" ", g.a, if \g.second then "/" || g.second else "", "-", g.b,
+             if \g.rtl then "<" else ":", codes(bytes(g.str)))
+   write()
+end
+
+procedure main()
+   local s, L, c, k
+   write("left to right")
+   every show("a+b" | "é 中" | "a\xe9\x85")
+
+   write("joined letters")
+   # alone, two and three of one that joins, and of one that does not
+   every show("ب" | "بب" | "ببب" | "ببا" | "دد" | "بدب" | "ءب" | "ى" | "ئى")
+   # lam and alef, after a letter that joins and after one that does not
+   every show("لا" | "بلا" | "دلا" | "لأ" | "لإ" | "لآ" | "للا" | "لال")
+   # marks, and characters that make or prevent a join
+   every show("بَبِ" | "لَا" | "بـب" | "ب‌ب" | "ب‍" | "ب ب")
+   # Persian and Urdu
+   every show("گچ" | "پژیک" | "ٹے")
+
+   write("the order of a line")
+   every show("x سلام y" | "שלום עולם" | "עברית, abc" |
+              "سلام 12" | "12 سلام" | "س 1,234.5 س" | "س +7 س" | "س 50% س" |
+              "س ١٢ س" | "abc 12 س" | "س - س" | "س!" |
+              "س (ص) ع" | "س (a) ع" | "س (ص)" | "(س)" | "س [a س] ع" | "س «ع» س")
+
+   write("parts of a line")
+   s := bytes("\"سد\" || \"دس\"")
+   show(s)
+   show(s, [7, 11])
+
+   write("text")
+   every s := "abc" | "é" | "سلام" | "# س 1" do
+      write("  ", image(bytes(bidi_text(bytes(s)))))
+
+   # every letter with forms has the ones of its own
+   L := []
+   every c := key(bidi_forms()) do
+      every k := !bidi_forms()[c] do put(L, k)
+   write("forms: ", *bidi_forms(), " letters, ", *L, " forms, ", *set(L),
+         " of them different")
+end

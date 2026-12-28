@@ -289,13 +289,15 @@ end
 # between words.
 #
 procedure code_wrap(L, width)
-   local out, s, i, k
+   local out, s, i, k, n
    out := []
    every s := !L do {
       while *s > width do {
+         # the column after width characters
+         n := ch_column(s, width + 1) | break
          i := &null
-         every k := upto(' ', s) do if k <= width + 1 then i := k else break
-         /i := width + 1
+         every k := upto(' ', s) do if k <= n then i := k else break
+         /i := n
          put(out, trim(s[1:i]))
          s := s[i:0]
          s ?:= (tab(many(' ')), tab(0))

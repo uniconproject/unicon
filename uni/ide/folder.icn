@@ -285,7 +285,7 @@ class FolderSearch(
    # Go on for at most ms milliseconds.  Fails when the search is over.
    #
    method step(ms)
-      local t, i, n, L, h, s
+      local t, i, n, L, h, s, n_cut
       if \done then fail
       t := &time
       repeat {
@@ -312,7 +312,12 @@ class FolderSearch(
          n >:= *lines
          every i := at to n do {
             s := lines[i]
-            if *s > MAX_LINE then s := s[1:MAX_LINE + 1]
+            if *s > MAX_LINE then {
+               # not within a character
+               n_cut := MAX_LINE + 1
+               while 16r80 <= ord(s[n_cut]) < 16rC0 do n_cut -:= 1
+               s := s[1:n_cut]
+               }
             L := []
             every put(L, ide_matches(pattern, s))
             if *L > 0 then {

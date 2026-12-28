@@ -605,7 +605,7 @@ class IdeDebug : Ticker(
          give_breakpoints(program)
          if reason === "breakpoint" then reason := "start"
          }
-      crashed := if reason === "exception" then error_text(body["text"])
+      crashed := if reason === "exception" then ch_image(error_text(body["text"]))
                  else &null
       if \body["description"] ? (tab(find(s := "in its condition: ")) & =s &
                                  s := tab(0)) then {
@@ -833,7 +833,7 @@ class IdeDebug : Ticker(
       every d := !L do {
          # not the variables that the compiler has made
          if /v.up & match("__", d["name"]) then next
-         m := ide_variable(d["name"], d["value"], d["type"],
+         m := ide_variable(d["name"], ch_image(d["value"]), d["type"],
                            d["variablesReference"], v, v.depth + 1)
          put(v.members, m)
          if pane().variables.is_open(m) then ask_members(m)
@@ -905,7 +905,7 @@ class IdeDebug : Ticker(
       if old_answer(context[1]) then return
       w := context[2]
       w.error := why
-      w.value := string((\body)["result"]) | &null
+      w.value := ch_image(string((\body)["result"])) | &null
       pane().watches.invalidate()
    end
 
@@ -930,7 +930,7 @@ class IdeDebug : Ticker(
    method on_value(body, why, context)
       if \why then pane().console.text.say(why, "err")
       else if /context[2] then
-         pane().console.text.say(string((\body)["result"]) | "", "out")
+         pane().console.text.say(ch_image(string((\body)["result"])) | "", "out")
       # the expression can have changed something
       if not old_answer(context[1]) then {
          ask_scopes(frame)
@@ -980,13 +980,13 @@ class IdeDebug : Ticker(
       if \why | t === "procedure" then return ide.lsp.ask_hover(eb, i, c)
       ide.lsp.overlay.show_tip(eb,
          ide.lsp.problem_lines(eb, i, c) |||
-            [box_line(context[5] || " = " || short(string(body["result"])) ||
+            [box_line(context[5] || " = " || short(ch_image(string(body["result"]))) ||
                       (" : " || \t | ""), "code")], i, c)
       return
    end
 
    method short(s)
-      return if *s > 80 then s[1:78] || "..." else s
+      return if *s > 80 then s[1:ch_start(s, 78)] || "..." else s
    end
 
    # ------------------------------------------------------------------

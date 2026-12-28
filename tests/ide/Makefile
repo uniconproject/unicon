@@ -11,7 +11,7 @@ include $(srcdir)/../Makedefs
 
 IDESRC=$(srcdir)/../../uni/ide
 # what the tests link from uni/ide
-IDEPARTS=autoindent bufferio recovery hilite pattern codetext childproc tryeval session linediff folder gitstatus
+IDEPARTS=autoindent bufferio recovery hilite pattern codetext childproc tryeval session linediff folder gitstatus chartext bidi
 
 TARGETS=$(patsubst %.icn,%,$(notdir $(wildcard $(srcdir)/*.icn)))
 SKIP=

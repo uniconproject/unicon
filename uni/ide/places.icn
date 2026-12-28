@@ -66,7 +66,11 @@ class PlaceList : SelectableScrollArea(
    end
 
    method place_text(r)
-      return line_of(r) || ":" || r.col
+      local n, s
+      n := line_of(r)
+      # a column counts characters
+      s := (\r.hit).text | (\r.tab).children[1].contents[n] | ""
+      return n || ":" || ch_count(s, r.col) + 1
    end
 
    method set_empty(s)
@@ -274,9 +278,19 @@ class ResultList : PlaceList(
    # Draw a line in which something was found.
    #
    method draw_hit(cw, sch, r, x, y)
-      local s, c, p, w, top, L, q
+      local s, c, p, w, top, L, q, m
       s := r.text
       top := y - line_height / 2
+      if /replacement & ch_wide(s) then {
+         m := TextMeasure(cw)
+         L := m.layout(s, if unicon_file(r.path) then source_breaks(s) else &null)
+         Fg(cw, sch.write)
+         every p := !r.spans do
+            every q := m.spans(L, p[1], p[2]) do
+               FillRectangle(cw, x + q.x1, top + 1, q.x2 - q.x1, line_height - 2)
+         return m.draw(cw, L, x, y + (WAttrib(cw, "ascent") - WAttrib(cw, "descent")) / 2,
+                       [[1, sch.fg]])
+         }
       # pieces of text, each with the colour of its background
       L := []
       c := 1

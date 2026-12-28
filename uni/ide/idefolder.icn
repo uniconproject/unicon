@@ -219,7 +219,7 @@ class QuickOpen(
          "\b":
             if *text = 0 then close()
             else {
-               text := if &control then "" else text[1:-1]
+               text := if &control then "" else text[1:ch_prev(text, *text + 1)]
                update()
                }
          -13 | -14: {
@@ -250,9 +250,9 @@ class QuickOpen(
                   update()
                   }
                }
-            else if type(e) == "string" & *e = 1 & not (&control | &meta) &
-               ord(e) >= 32 & e ~== "\d" then {
-               text ||:= e
+            else if type(e) == "string" & not (&control | &meta) &
+               e >>= " " & e ~== "\d" then {
+               text ||:= ch_typed(e, text)
                update()
                }
             else {
@@ -308,7 +308,7 @@ class QuickOpen(
       DrawRectangle(cw, box_x + 6, box_y + 6, box_w - 13, row_h - 1)
       y := box_y + 6 + row_h / 2
       s := text
-      while TextWidth(tw, s) > box_w - 40 do s := s[2:0]
+      while TextWidth(tw, s) > box_w - 40 do s := s[ch_next(s, 1):0]
       Fg(tw, sch.fg)
       left_string(tw, box_x + 14, y, s)
       FillRectangle(tw, box_x + 14 + TextWidth(tw, s) + 1, y - row_h / 2 + 4, 1, row_h - 8)
@@ -333,11 +333,7 @@ class QuickOpen(
          Fg(tw, (\ide.folder.tree().colours).file_colour(folder_entry(t, p)) | sch.fg)
          left_string(tw, box_x + 14, y + row_h / 2, t)
          x := box_x + 14 + TextWidth(tw, t) + 14
-         if x + TextWidth(tw, dir) > box_x + box_w - 12 then {
-            while *dir > 0 & x + TextWidth(tw, "..." || dir) > box_x + box_w - 12 do
-               dir[1] := ""
-            dir := "..." || dir
-            }
+         dir := text_fit(tw, dir, box_x + box_w - 12 - x, 1)
          Fg(tw, sch.muted)
          left_string(tw, x, y + row_h / 2, dir)
          }

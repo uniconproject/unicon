@@ -118,9 +118,10 @@ class IdeSearch : Ticker(
          header.text := string(in_header)
          # the line without what it begins with, and not all of a long one
          lead := (many(' \t', h.text) | 1) - 1
-         if h.spans[1][1] - lead > TEXT_MAX / 2 then lead := h.spans[1][1] - 40
+         if h.spans[1][1] - lead > TEXT_MAX / 2 then
+            lead := ch_start(h.text, h.spans[1][1] - 39) - 1
          s := map(h.text[lead + 1:0], "\t", " ")
-         if *s > TEXT_MAX then s := s[1:TEXT_MAX + 1]
+         if *s > TEXT_MAX then s := s[1:ch_start(s, TEXT_MAX + 1)]
          L := []
          every p := !h.spans do
             if p[2] - lead <= *s + 1 & p[1] > lead then

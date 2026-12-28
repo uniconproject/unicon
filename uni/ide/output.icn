@@ -49,7 +49,9 @@ procedure ide_place_in(s)
       }
 end
 
-class OutputPane : EditableTextList()
+class OutputPane : EditableTextList(
+   text_measure # the TextMeasure of lines with characters beyond ASCII
+   )
 
    #
    # Only the keys that move the cursor, select and copy do something.
@@ -121,10 +123,73 @@ class OutputPane : EditableTextList()
    end
 
    #
+   # How string s is drawn, if it has characters beyond ASCII.
+   #
+   method wide_line(s)
+      if ch_wide(s) then {
+         /text_measure := TextMeasure(cbwin, tab_width)
+         return text_measure.layout(s)
+         }
+   end
+
+   #
    # The x offset of column c of string s.
    #
    method col_x(s, c)
+      local L
+      if L := wide_line(s) then return L.xs[c] | L.gx[-1]
       return TextWidthEx(cbwin, s, 1, c, tab_width)
+   end
+
+   #
+   # Generate the text_spans of columns a to b of string s.
+   #
+   method column_spans(s, a, b)
+      local L
+      if L := wide_line(s) then suspend text_measure.spans(L, a, b)
+      else return text_span(col_x(s, a), col_x(s, b))
+   end
+
+   #
+   # The cursor goes by characters, of one byte or more.
+   #
+   method handle_key_left(e)
+      ide_backward_char(self, e)
+   end
+
+   method handle_key_right(e)
+      ide_forward_char(self, e)
+   end
+
+   method set_cursor_y(n)
+      local px, L
+      px := col_x(contents[cursor_y], cursor_x)
+      if L := wide_line(contents[n]) then {
+         cursor_x := text_measure.column(contents[n], L, px)
+         return cursor_y := n
+         }
+      return self.EditableTextList.set_cursor_y(n)
+   end
+
+   method set_cursor_from_pos()
+      local L, s
+      self.EditableTextList.set_cursor_from_pos()
+      s := contents[cursor_y]
+      if L := wide_line(s) then
+         cursor_x := text_measure.column(s, L, &x - get_left_pos())
+   end
+
+   #
+   # The toolkit moves the cursor by bytes when the view moves.
+   #
+   method constrain_cursor()
+      self.EditableTextList.constrain_cursor()
+      cursor_x := ch_start(contents[cursor_y], cursor_x)
+   end
+
+   method tick()
+      self.EditableTextList.tick()
+      cursor_x := ch_start(contents[cursor_y], cursor_x)
    end
 
    #
@@ -135,8 +200,37 @@ class OutputPane : EditableTextList()
       left_string(cw, xp, yp, s)
    end
 
+   #
+   # Draw line i, whose string is drawn as L, with its middle at yp, and
+   # the ide_place that it names as a link unless p is null.
+   #
+   method draw_wide(cw, xp, yp, i, L, p)
+      local runs, r, c
+      runs := []
+      every r := !line_colours(i) do {
+         # the text after the link has the colour it would have there
+         if r[1] <= (\p).b then c := r[2]
+         if not ((\p).a <= r[1] <= p.b) then put(runs, r)
+         }
+      if \p then {
+         put(runs, [p.a, ide_scheme().accent], [p.b, c])
+         runs := sortf(runs, 1)
+         }
+      text_measure.draw(cw, L, xp,
+                   yp + (WAttrib(cw, "ascent") - WAttrib(cw, "descent")) / 2,
+                   runs)
+   end
+
+   #
+   # The colours of the text of line i: lists of a column and the colour
+   # from there on.
+   #
+   method line_colours(i)
+      return [[1, ide_scheme().text]]
+   end
+
    method draw_line(xp, yp, i, dwin)
-      local v, s, ds, sch, cw, top, a, b, p, ya, x1, x2
+      local v, s, ds, sch, cw, top, a, b, p, ya, r, L
       v := view_list[i]
       s := v.str
       ds := detab(s, tab_width + 1)
@@ -156,22 +250,27 @@ class OutputPane : EditableTextList()
             b := [mark_y, mark_x]
             }
          if a[1] <= v.index <= b[1] then {
-            x1 := if v.index = a[1] then col_x(s, a[2]) else 0
-            x2 := if v.index = b[1] then col_x(s, b[2])
-                  else col_x(s, *s + 1) + 6
             Fg(cw, sch.sel)
-            FillRectangle(cw, xp + x1, top, x2 - x1, line_height)
+            every r := column_spans(s, if v.index = a[1] then a[2] else 1,
+                                    if v.index = b[1] then b[2] else *s + 1) do
+               FillRectangle(cw, xp + r.x1, top, r.x2 - r.x1, line_height)
+            if v.index < b[1] then
+               FillRectangle(cw, xp + ((\r).x2 | 0), top, 6, line_height)
             }
          }
-      draw_text(cw, xp, yp, v.index, ds)
+      p := place_on(v.index) | &null
+      if L := wide_line(s) then
+         draw_wide(cw, xp, yp, v.index, L, p)
+      else draw_text(cw, xp, yp, v.index, ds)
       # the place is drawn as a link
-      if p := place_on(v.index) then {
-         x1 := col_x(s, p.a)
-         x2 := col_x(s, p.b)
+      if \p then {
          Fg(cw, sch.accent)
-         left_string(cw, xp + x1, yp, detab(s[p.a:p.b], tab_width + 1))
          ya := top + line_height - 2
-         DrawLine(cw, xp + x1, ya, xp + x2 - 1, ya)
+         every r := column_spans(s, p.a, p.b) do {
+            if /L then
+               left_string(cw, xp + r.x1, yp, detab(s[p.a:p.b], tab_width + 1))
+            DrawLine(cw, xp + r.x1, ya, xp + r.x2 - 1, ya)
+            }
          }
       Uncouple(cw)
    end

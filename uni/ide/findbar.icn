@@ -79,7 +79,7 @@ class FindBar : Component(
       else {
          p := eb.word_at(eb.contents[eb.cursor_y], eb.cursor_x)
          s := eb.contents[eb.cursor_y][p[1]:p[2]]
-         if not any(&letters ++ &digits ++ '_', s) then s := &null
+         if not (ch_kind(s, 1) == "word") then s := &null
          }
       show(m)
       if *\s > 0 then find_field.set_contents(s)
@@ -586,10 +586,10 @@ class FindBar : Component(
    initially(a[])
       self.Component.initially()
       hits := []
-      find_field := TextField()
+      find_field := IdeTextField()
       find_field.connect(self, "on_find_field", ACTION_EVENT)
       find_field.connect(self, "on_changed", CONTENT_CHANGED_EVENT)
-      repl_field := TextField()
+      repl_field := IdeTextField()
       repl_field.connect(self, "on_replace", ACTION_EVENT)
       repl_field.connect(self, "on_repl_changed", CONTENT_CHANGED_EVENT)
       prev_btn := button("up", , "Previous match (Shift+F3)", "on_prev")

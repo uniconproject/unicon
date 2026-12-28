@@ -1,0 +1,495 @@
+#
+# drawtext.icn - drawing and measuring UTF-8 text in the IDE's windows
+#
+# DrawString() and TextWidth() take the place of the functions of those
+# names in the whole program, the toolkit included: text beyond ASCII is
+# drawn as UTF-8, in the order and with the forms that bidi.icn gives.  A
+# file name or a message in any script is right in a menu, a tab, a list
+# or a dialog so.  Text of ASCII goes to the functions as it is.
+#
+# A component whose text has a cursor uses TextMeasure, which tells where
+# each character of a line is drawn.
+#
+
+import gui
+$include "guih.icn"
+
+$define KEPT 4000             # strings and lines that are kept
+
+#
+# Non-null while the lines of a whole text are measured to find the longest:
+# TextWidth() is quick then, and does not look for letters that join.
+#
+global text_roughly
+
+#
+# How a line is drawn: its glyphs from left to right, the x offset of each
+# and, last, of the end, and the x offset of the cursor at each column.
+#
+record text_line(glyphs, gx, xs)
+
+#
+# The x offsets that a glyph or some beside each other have.
+#
+record text_span(x1, x2)
+
+procedure DrawString(L[])
+   local i
+   static draw
+   initial draw := proc("DrawString", 0)
+   if (ch_wide(L[*L]) | *L > 4) &
+      set_utf8(if type(L[1]) == "window" then L[1] else &null) then
+      # W x y s x y s ...
+      every i := *L to 3 by -3 do
+         if type(L[i]) == "string" then L[i] := text_shown(L[i])
+   return draw ! L
+end
+
+procedure TextWidth(L[])
+   static width
+   initial width := proc("TextWidth", 0)
+   if ch_wide(L[*L]) & type(L[*L]) == "string" &
+      set_utf8(if type(L[1]) == "window" then L[1] else &null) then {
+      if /text_roughly then L[*L] := text_shown(L[*L])
+      else if *L[*L] = 1 then {
+         # the toolkit measures a line with tabs byte by byte
+         if L[*L] << "\xc0" then return 0
+         L[*L] := "m"
+         }
+      }
+   return width ! L
+end
+
+#
+# Have window W, or &window, draw its text as UTF-8; fails if it cannot, and
+# shows the bytes then.
+#
+procedure set_utf8(W)
+   return if /W then WAttrib("utf8=on") else WAttrib(W, "utf8=on")
+end
+
+#
+# The string that draws s.
+#
+procedure text_shown(s)
+   local t
+   static shown
+   initial shown := table()
+   if not bidi_needed(s) then return s
+   if t := \shown[s] then return t
+   if *shown > KEPT then shown := table()
+   return shown[s] := bidi_text(ch_bytes(s))
+end
+
+#
+# The columns where the comments and literals of s, a line of Unicon source,
+# begin and end, for bidi_glyphs(): the source goes from left to right,
+# whatever is in them.
+#
+procedure source_breaks(s)
+   local L, r
+   L := []
+   if bidi_needed(s) then
+      every r := !unicon_hilite(s).runs do
+         if r.role == ("str" | "com") then {
+            if r.col > 1 & not (r.col = L[-1]) then put(L, r.col)
+            put(L, *s >= r.col + r.len)
+            }
+   return L
+end
+
+#
+# String s cut to fit in n pixels of window W, with "..." where it was cut:
+# at the end or, with front, at the start.
+#
+procedure text_fit(W, s, n, front)
+   local lo, hi, mid, i, t
+   if TextWidth(W, s) <= n then return s
+   # the most characters that fit, with 0 for none
+   lo := 0
+   hi := *s
+   t := ""
+   while lo < hi do {
+      mid := (lo + hi + 1) / 2
+      i := ch_start(s, if /front then mid + 1 else *s + 1 - mid)
+      if /front & i = 1 | \front & i = *s + 1 then {
+         lo := mid
+         next
+         }
+      if TextWidth(W, if /front then s[1:i] || "..." else "..." || s[i:0]) <= n
+      then {
+         lo := mid
+         t := if /front then s[1:i] else s[i:0]
+         }
+      else hi := mid - 1
+      }
+   if *t = 0 then return ""
+   return if /front then t || "..." else "..." || t
+end
+
+#
+# The characters of lines in the font of a window: win.  A tab goes on to
+# the next multiple of tabs characters.
+#
+class TextMeasure(
+   win,
+   tabs,
+   space_w,     # width of a space
+   widths,      # string -> its width
+   lines,       # line -> its text_line
+   utf8,        # non-null if the window draws UTF-8
+   width        # the function that measures
+   )
+
+   #
+   # How line s is drawn.  breaks is as for bidi_glyphs(); a line always
+   # has the same ones.
+   #
+   method layout(s, breaks)
+      local L
+      if L := \lines[s] then return L
+      if *lines > KEPT then lines := table()
+      return lines[s] := make(s, breaks)
+   end
+
+   # @p
+   method make(s, breaks)
+      local L, g, x, n, w, lead, trail, rtl, xs, c, i, gx
+      if \utf8 then L := bidi_glyphs(s, breaks)
+      else {
+         L := []
+         every c := !bidi_chars(s) do put(L, bidi_glyph(c.a, c.b, s[c.a:c.b]))
+         }
+      lead := list(*s + 1)       # where a character begins and ends
+      trail := list(*s + 1)
+      rtl := list(*s + 1)        # the one before it is read to the left
+      gx := []
+      x := n := 0
+      every g := !L do {
+         put(gx, x)
+         if g.str == "\t" then {
+            w := tabs - n % tabs
+            n +:= w
+            w *:= space_w
+            }
+         else {
+            w := \widths[g.str] | str_width(g.str)
+            n +:= 1
+            }
+         if /g.rtl then {
+            lead[g.a] := x
+            trail[g.b] := x + w
+            }
+         else {
+            lead[g.a] := x + w
+            trail[g.b] := x
+            rtl[g.b] := 1
+            }
+         if \g.second then
+            lead[g.second] := trail[g.second] := x + w / 2
+         x +:= w
+         }
+      put(gx, x)
+      # Between two directions the cursor is at the edge of the text that
+      # goes from right to left.
+      xs := list(*s + 1)
+      every g := !L do
+         every c := g.a | \g.second do
+            xs[c] := if \g.rtl | /rtl[c] then lead[c] else trail[c]
+      xs[*s + 1] := \trail[*s + 1] | 0
+      # inside a character: its start
+      every i := 2 to *s do /xs[i] := xs[i - 1]
+      return text_line(L, gx, xs)
+   end
+
+   # @p
+   method str_width(s)
+      if *widths > KEPT then widths := table()
+      return widths[s] := width(win, s)
+   end
+
+   #
+   # The column of line s, drawn as L, that a cursor set at x offset px
+   # comes to.
+   #
+   method column(s, L, px)
+      local i, g, x, w
+      if px >= L.gx[-1] then return *s + 1
+      px <:= 0
+      i := glyph_at(L, px)
+      g := L.glyphs[i] | return 1
+      w := L.gx[i + 1] - L.gx[i]
+      x := px - L.gx[i]
+      if \g.rtl then x := w - x
+      if \g.second then
+         return if x < w / 4 then g.a else if x < 3 * w / 4 then g.second else g.b
+      return if x <= w / 2 then g.a else g.b
+   end
+
+   #
+   # The glyph at x offset px of the line drawn as L; fails if there is
+   # none.
+   #
+   method under(L, px)
+      if 0 <= px < L.gx[-1] then return L.glyphs[glyph_at(L, px)]
+   end
+
+   # @p
+   method glyph_at(L, px)
+      local lo, hi, mid
+      lo := 1
+      hi := *L.glyphs
+      while lo < hi do {
+         mid := (lo + hi + 1) / 2
+         if L.gx[mid] <= px then lo := mid else hi := mid - 1
+         }
+      return lo
+   end
+
+   #
+   # Generate the text_spans of what is between columns a and b of the line
+   # drawn as L: there are several where the direction changes.
+   #
+   method spans(L, a, b)
+      local i, g, x1, x2, m, p
+      every i := 1 to *L.glyphs do {
+         g := L.glyphs[i]
+         if g.b <= a | g.a >= b then next
+         x1 := L.gx[i]
+         x2 := L.gx[i + 1]
+         if m := \g.second then {
+            # half of it
+            if m >= b then (if /g.rtl then x2 else x1) := (x1 + x2) / 2
+            if m <= a then (if /g.rtl then x1 else x2) := (x1 + x2) / 2
+            }
+         if \p & p.x2 = x1 then p.x2 := x2
+         else {
+            suspend \p
+            p := text_span(x1, x2)
+            }
+         }
+      suspend \p
+   end
+
+   #
+   # Draw in window W, with the start at x and the base line at y, what of
+   # the line drawn as L is between the x offsets x1 and x2.  runs is a
+   # list of lists of a column and the colour of the text from there on.
+   #
+   method draw(W, L, x, y, runs, x1, x2)
+      local i, k, g, t, tx, colour, c
+      static put_string
+      initial put_string := proc("DrawString", 0)
+      set_utf8(W)               # W can be another context than win
+      t := ""
+      k := 1
+      every i := 1 to *L.glyphs do {
+         if L.gx[i + 1] < \x1 then next
+         if L.gx[i] > \x2 then break
+         g := L.glyphs[i]
+         while g.a < runs[k][1] & k > 1 do k -:= 1
+         while g.a >= runs[k + 1][1] do k +:= 1
+         if g.str == "\t" | (colour ~=== (c := runs[k][2])) then {
+            if *t > 0 then {
+               Fg(W, \colour)
+               put_string(W, x + tx, y, t)
+               }
+            t := ""
+            colour := c
+            }
+         if g.str == "\t" then next
+         if *t = 0 then tx := L.gx[i]
+         t ||:= g.str
+         }
+      if *t > 0 then {
+         Fg(W, \colour)
+         put_string(W, x + tx, y, t)
+         }
+      return
+   end
+
+   initially(w, n)
+      win := w
+      tabs := \n | 8
+      width := proc("TextWidth", 0)
+      widths := table()
+      lines := table()
+      utf8 := set_utf8(win) | &null
+      space_w := width(win, " ")
+end
+
+#
+# Move the cursor of ed, an editor or a pane of text, to the character
+# before or after it, as the key that was pressed says.
+#
+procedure ide_backward_char(ed, e)
+   ed.start_handle(e)
+   ed.keyboard_mark()
+   if ed.cursor_x := ch_prev(ed.contents[ed.cursor_y], ed.cursor_x) then &null
+   else if ed.cursor_y > 1 then {
+      ed.cursor_y -:= 1
+      ed.cursor_x := *ed.contents[ed.cursor_y] + 1
+      }
+   ed.end_handle(e)
+end
+
+procedure ide_forward_char(ed, e)
+   ed.start_handle(e)
+   ed.keyboard_mark()
+   if ed.cursor_x := ch_next(ed.contents[ed.cursor_y], ed.cursor_x) then &null
+   else if ed.cursor_y < *ed.contents then {
+      ed.cursor_y +:= 1
+      ed.cursor_x := 1
+      }
+   ed.end_handle(e)
+end
+
+#
+# A field for one line of text whose cursor goes by whole characters.
+#
+class IdeTextField : TextField(text_measure)
+
+   method handle_key_left(e)
+      start_handle(e)
+      keyboard_mark()
+      cursor := ch_prev(contents, cursor)
+      end_handle(e)
+   end
+
+   method handle_key_right(e)
+      start_handle(e)
+      keyboard_mark()
+      cursor := ch_next(contents, cursor)
+      end_handle(e)
+   end
+
+   #
+   # Backspace and Delete take a character of several bytes as a region.
+   #
+   method handle_delete_left(e)
+      local p
+      if not has_region() & (p := ch_prev(contents, cursor)) < cursor - 1 then
+         return delete_to(e, p)
+      return self.TextField.handle_delete_left(e)
+   end
+
+   method handle_delete_right(e)
+      local p
+      if not has_region() & (p := ch_next(contents, cursor)) > cursor + 1 then
+         return delete_to(e, p)
+      return self.TextField.handle_delete_right(e)
+   end
+
+   # @p
+   method delete_to(e, p)
+      start_handle(e)
+      mark := p
+      delete_region(e)
+      end_handle(e)
+   end
+
+   method handle_default(e)
+      if type(e) == "string" then e := ch_typed(e, contents)
+      return self.TextField.handle_default(e)
+   end
+
+   method get_pasteable_clipboard()
+      local s, t
+      s := ch_bytes(string(get_clipboard().get_content())) | fail
+      t := ""
+      s ? while tab(upto(filter)) do t ||:= tab(many(filter))
+      if *t > 0 then return t
+   end
+
+   method set_contents(x)
+      return self.TextField.set_contents(ch_bytes(string(x)))
+   end
+
+   method tick()
+      self.TextField.tick()
+      cursor := ch_start(contents, cursor)
+   end
+
+   #
+   # The text as it is shown, if it has characters beyond ASCII.
+   #
+   method shown()
+      if \displaychar | not ch_wide(contents) then fail
+      /text_measure := TextMeasure(cwin)
+      return text_measure.layout(view_str)
+   end
+
+   method whereis_x()
+      local L
+      if not (L := shown()) then return self.TextField.whereis_x()
+      return *contents + 1 >=
+         leftmost - 1 + text_measure.column(view_str, L, &x - tx) | *contents + 1
+   end
+
+   #
+   # The part of the text that is shown begins and ends with whole
+   # characters.
+   #
+   method compute_bounds()
+      local s, p
+      if \displaychar | not ch_wide(contents) then
+         return self.TextField.compute_bounds()
+      /text_measure := TextMeasure(cwin)
+      s := contents || " "
+      leftmost >:= cursor
+      leftmost := ch_start(s, leftmost)
+      rightmost := ch_next(s, cursor)
+      if fits(s, leftmost, rightmost) then {
+         while p := ch_next(s, rightmost) & fits(s, leftmost, p) do
+            rightmost := p
+         while p := ch_prev(s, leftmost) & fits(s, p, rightmost) do
+            leftmost := p
+         }
+      else
+         while leftmost < cursor & not fits(s, leftmost, rightmost) do
+            leftmost := ch_next(s, leftmost)
+      view_str := s[leftmost:rightmost]
+   end
+
+   # @p
+   method fits(s, i, j)
+      return TextWidth(cwin, s[i:j]) <= tw
+   end
+
+   method display(buffer_flag)
+      local L, cw, fh, top, a, b, p, s, sch
+      if not (L := shown()) then return self.TextField.display(buffer_flag)
+      # the field without its text and cursor, and then these
+      s := view_str
+      a := mark
+      b := has_focus
+      view_str := ""
+      mark := has_focus := &null
+      self.TextField.display(1)
+      view_str := s
+      mark := a
+      has_focus := b
+      sch := ide_scheme()
+      fh := WAttrib(cwin, "fheight")
+      top := 1 + y + (h - fh) / 2
+      cw := Clone(cbwin)
+      if has_region() then {
+         a := 0 < (if mark < cursor then mark else cursor) - leftmost + 1 | 1
+         b := (if mark < cursor then cursor else mark) - leftmost + 1
+         Fg(cw, sch.sel)
+         every p := text_measure.spans(L, a, b) do
+            FillRectangle(cw, tx + p.x1, top, p.x2 - p.x1, fh)
+         }
+      text_measure.draw(cw, L, tx, top - 1 + WAttrib(cw, "ascent"),
+                   [[1, Fg(cwin)]])
+      if \has_focus & not has_region() then
+         CursorLine(cw, tx + L.xs[cursor - leftmost + 1], top, 1, fh)
+      Uncouple(cw)
+      if /buffer_flag & /transparent then
+         CopyArea(cbwin, cwin, x, y, w, h, x, y)
+   end
+
+   initially(a[])
+      self.TextField.initially()
+      set_fields(a)
+end

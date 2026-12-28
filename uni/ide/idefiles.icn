@@ -437,7 +437,7 @@ class RecentMenu : Menu(
       local h
       h := getenv("HOME")
       if s ? (=\h & (any('/\\') | pos(0))) then s := "~" || s[*h + 1:0]
-      if *s > 50 then s := "..." || s[-47:0]
+      if *s > 50 then s := "..." || s[ch_start(s, *s - 46):0]
       return s
    end
 

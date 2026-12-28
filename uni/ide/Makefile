@@ -20,9 +20,11 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	recovery.icn iderecovery.icn \
 	folder.icn filetree.icn idefolder.icn \
 	idesearch.icn \
-	gitstatus.icn idegit.icn
+	gitstatus.icn idegit.icn \
+	chartext.icn bidi.icn drawtext.icn
 
-OBJ=ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
+OBJ=chartext.u bidi.u drawtext.u \
+	ui.u ide.u hfiledialog.u idelsp.u codetext.u popup.u places.u buffertextlist.u buffertabset.u buffertabitem.u \
 	mainbar.u modified.u preferences.u templates.u definitions.u \
 	uproject.u classbrowser.u utags.u findbar.u pattern.u \
 	session.u linediff.u question.u idefiles.u \
@@ -167,7 +169,7 @@ chrome.u: chrome.icn
 idedebug.u: idedebug.icn ideh.icn
 	$(UC) $(UFLAGS) $<
 
-debugpane.u: debugpane.icn output.icn
+debugpane.u: debugpane.icn output.icn drawtext.icn
 	$(UC) $(UFLAGS) $<
 
 runconsole.u: runconsole.icn debugpane.icn output.icn
@@ -183,6 +185,15 @@ tryeval.u: tryeval.icn childproc.icn
 	$(UC) $(UFLAGS) $<
 
 trypane.u: trypane.icn tryeval.icn idebuild.icn debugpane.icn output.icn
+	$(UC) $(UFLAGS) $<
+
+chartext.u: chartext.icn
+	$(UC) $(UFLAGS) $<
+
+bidi.u: bidi.icn
+	$(UC) $(UFLAGS) $<
+
+drawtext.u: drawtext.icn chartext.icn bidi.icn
 	$(UC) $(UFLAGS) $<
 
 classbrowser.u: classbrowser.icn

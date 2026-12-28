@@ -214,7 +214,7 @@ $endif
       local s, g
       if g := state_of(current_dir()) then {
          s := \g.branch | ""
-         if *s > 30 then s := s[1:28] || "..."
+         if *s > 30 then s := s[1:ch_start(s, 28)] || "..."
          if *g.files + *g.folders > 0 then s ||:= "*"
          }
       uidlog.Status.set_item("git", s)
@@ -550,7 +550,8 @@ class ChangeBox(
          FillRectangle(cw, box_x + 1, y, box_w - 2, lh)
          s := old[hunk.a + i]
          Fg(cw, sch.fg)
-         while TextWidth(cw, detab(s)) > box_w - 16 do s := s[1:-(*s / 10 + 1)]
+         while TextWidth(cw, detab(s)) > box_w - 16 do
+            s := s[1:ch_start(s, *s - *s / 10)]
          left_string(cw, box_x + 5, y + lh / 2, detab(s))
          y +:= lh
          }

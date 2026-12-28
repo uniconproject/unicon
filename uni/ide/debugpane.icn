@@ -20,7 +20,7 @@ $define HISTORY 100           # lines that are recalled
 # has a history, the Up and Down keys do something: Up goes back through
 # the lines that were entered before.
 #
-class IdeField : TextField(
+class IdeField : IdeTextField(
    hint,        # what is shown while the field is empty, or &null
    history,     # the lines that were entered, or &null
    recalled,    # index of the line of the history that is shown
@@ -57,7 +57,7 @@ class IdeField : TextField(
 
    method keeps(e)
       return e === (Key_Left | Key_Right) |
-             (\history & e === (Key_Up | Key_Down)) | self.TextField.keeps(e)
+             (\history & e === (Key_Up | Key_Down)) | self.IdeTextField.keeps(e)
    end
 
    method handle_event(e)
@@ -78,12 +78,12 @@ class IdeField : TextField(
             return
             }
          }
-      return self.TextField.handle_event(e)
+      return self.IdeTextField.handle_event(e)
    end
 
    method display(buffer_flag)
       local cw
-      self.TextField.display(1)
+      self.IdeTextField.display(1)
       if \hint & *contents = 0 then {
          cw := Clone(cbwin, "fg=" || ide_mix(ide_scheme().muted, ide_scheme().bg, 0.3),
                      "font=" || uidlog.chrome_font)
@@ -94,7 +94,7 @@ class IdeField : TextField(
    end
 
    initially(a[])
-      self.TextField.initially()
+      self.IdeTextField.initially()
       clear_draw_border()
       set_fields(a)
 end
@@ -200,7 +200,8 @@ class ConsoleText : OutputPane(
             while not pos(0) do {
                # a line without end is broken
                i := upto('\n\r') | *&subject + 1
-               i >:= &pos + CONSOLE_WIDTH
+               if i > &pos + CONSOLE_WIDTH then
+                  i := &pos - 1 + ch_start(&subject[&pos:i], CONSOLE_WIDTH + 1)
                l := plain(tab(i))
                if *l > 0 then {
                   if *contents[-1] > CONSOLE_WIDTH then new_line()
@@ -358,20 +359,33 @@ class ConsoleText : OutputPane(
    end
 
    method draw_text(cw, xp, yp, i, s)
-      local r, k, a, b, sch
-      sch := ide_scheme()
+      local r, k, a, b
       every k := 1 to *runs[i] do {
          r := runs[i][k]
          a := r[1]
          b := runs[i][k + 1][1] | 0
-         Fg(cw, case r[2] of {
-            "say": sch.muted
-            "err": sch.err
-            "in":  sch.accent
-            default: sch.text
-            })
+         Fg(cw, kind_colour(r[2]))
          left_string(cw, xp + col_x(s, a), yp, detab(s[a:b], tab_width + 1))
          }
+   end
+
+   method kind_colour(kind)
+      local sch
+      sch := ide_scheme()
+      return case kind of {
+         "say": sch.muted
+         "err": sch.err
+         "in":  sch.accent
+         default: sch.text
+         }
+   end
+
+   method line_colours(i)
+      local L, r
+      L := []
+      every r := !runs[i] do put(L, [r[1], kind_colour(r[2])])
+      if *L = 0 then return self.OutputPane.line_colours(i)
+      return L
    end
 
    initially(a[])
@@ -612,9 +626,8 @@ class RowList : LineBasedScrollArea(
       s := detab(s)
       if TextWidth(cw, s) > n then {
          # so many characters are more than enough
-         s := s[1:n / 3]
-         while *s > 0 & TextWidth(cw, s || "...") > n do s[-1] := ""
-         s ||:= "..."
+         if not ch_wide(s) then s := s[1:n / 3]
+         s := text_fit(cw, s, n)
          }
       left_string(cw, x, y, s)
       return TextWidth(cw, s)
@@ -912,7 +925,7 @@ class VariableTree : RowList(
       if \old | value_x(view.w) + 4 + TextWidth(cwin, s) <= view.w then fail
       t := ""
       s ? every 1 to 10 do {
-         t ||:= tab(&pos + 80 | 0)
+         t ||:= tab(ch_start(s, &pos + 80) | 0)
          if pos(0) then break
          t ||:= "\n"
          }
@@ -1020,7 +1033,7 @@ class WatchList : RowList(
       local s
       s := \ (\rows[i]).error | \ (\rows[i]).value | fail
       if TextWidth(cwin, s) > view.w - value_x(view.w) - 4 then
-         return if *s > 200 then s[1:200] || "..." else s
+         return if *s > 200 then s[1:ch_start(s, 200)] || "..." else s
    end
 
    method press_row(i, e)

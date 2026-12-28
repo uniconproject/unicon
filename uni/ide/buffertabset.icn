@@ -229,9 +229,8 @@ class IdeTabSet : TabSet(
    # The label cut to fit a width of n pixels.
    #
    method fit_text(cw, s, n)
-      if TextWidth(cw, s) <= n then return s
-      while *s > 1 & TextWidth(cw, s || "...") > n do s[-1] := ""
-      return s || "..."
+      s := text_fit(cw, s, n)
+      return if *s > 0 then s else "..."
    end
 
    method display(buffer_flag)

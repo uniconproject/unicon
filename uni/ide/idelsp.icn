@@ -858,11 +858,12 @@ class IdeLsp : Ticker(
    # cursor's line.
    #
    method want_items(eb, a, limited, trigger, by_user)
-      local d, t, c
+      local d, t, c, w
       /limited := &null
       c := ide.CurrentTabItem()
       d := \docs[c] | fail
-      word := lsp_word(d, eb.cursor_y, a, limited, by_user)
+      # filter_items() forgets the word when nothing completes it
+      w := word := lsp_word(d, eb.cursor_y, a, limited, by_user)
       if /limited & \d.items then {
          # those that hold anywhere are shown at once, and asked for
          # again when they are some time old
@@ -875,7 +876,7 @@ class IdeLsp : Ticker(
       t := table("context", table("triggerKind", 1))
       if \trigger then t["context"] := table("triggerKind", 2, "triggerCharacter", trigger)
       if not request_at("completion", eb.cursor_y, eb.cursor_x, "on_completion",
-                        word, t) then
+                        w, t) then
          word := &null
    end
 
@@ -1118,9 +1119,7 @@ class IdeLsp : Ticker(
       if mouse_x < eb.view.x + eb.gutter_width() then
          return describe_line(eb, i)
       px := mouse_x - eb.get_left_pos()
-      c := eb.x_col(s, px)
-      if eb.col_x(s, c) > px then c -:= 1
-      if 0 < c <= *s then describe(eb, i, c)
+      if c := eb.col_at(s, px) then describe(eb, i, c)
    end
 
    #

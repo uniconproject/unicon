@@ -19,7 +19,8 @@ import util
 $include "guih.icn"
 $include "ideh.icn"
 
-$define MANY_EDITS 100        # more replacements than this are one LinesEdit
+$define MANY_EDITS 100        # more replacements or lines than this are one
+                              # LinesEdit
 $define UNDO_LIMIT 10000      # steps that Undo goes back
 
 #
@@ -188,6 +189,8 @@ class BuffEditableTextList : EditableTextList(
    gutter_w,            # width of marks and numbers together
    # kept between displays
    xcache,              # line -> x offsets of its columns
+   text_measure,        # the TextMeasure of lines with other characters
+                        # than those of ASCII
    lit,                 # lit[i]: quote of the literal open where line i starts
    lit_n,               # entries of lit that are valid
    serial,              # counts the changes of the text
@@ -317,6 +320,7 @@ class BuffEditableTextList : EditableTextList(
       fixed := if TextWidth(cbwin, "i") = cw = space_w &
          TextWidth(cbwin, s) = *s * cw then 1 else &null
       xcache := table()
+      text_measure := TextMeasure(cbwin, tab_width)
       mark_size := (line_height * 2) / 3
       mark_size <:= 8
       mark_size >:= 16
@@ -378,14 +382,17 @@ class BuffEditableTextList : EditableTextList(
    #
    # The x offsets of the columns of line s.  Where every character is
    # as wide as the next, the result is that width, an integer, and
-   # column c is at (c - 1) times it; else it is the list of the
-   # offsets of columns 1 to *s + 1.
+   # column c is at (c - 1) times it.  For a line with characters beyond
+   # ASCII it is a text_line, and else it is the list of the offsets of
+   # columns 1 to *s + 1.
    #
    method line_xs(s)
       local L, x, n, p, t
       static notplain
       initial notplain := ~cset(&ascii[33:128])
       if \fixed & not upto(notplain, s) then return cw
+      if ch_wide(s) then
+         return text_measure.layout(s, if \language then source_breaks(s) else &null)
       if L := \xcache[s] then return L
       if *xcache > 2000 then xcache := table()
       L := [0]
@@ -417,7 +424,44 @@ class BuffEditableTextList : EditableTextList(
    method col_x(s, c)
       local L
       L := line_xs(s)
-      return if type(L) == "integer" then (c - 1) * L else L[c] | L[-1]
+      return case type(L) of {
+         "integer": (c - 1) * L
+         "list": L[c] | L[-1]
+         default: L.xs[c] | L.gx[-1]
+         }
+   end
+
+   #
+   # How wide line s is.
+   #
+   method line_width(s)
+      local L
+      L := line_xs(s)
+      return case type(L) of {
+         "integer": *s * L
+         "list": L[-1]
+         default: L.gx[-1]
+         }
+   end
+
+   #
+   # Fill what is behind columns a to b of line s, with column 1 at x and
+   # the top at y.
+   #
+   method fill_columns(W, s, a, b, x, y)
+      local p
+      every p := column_spans(s, a, b) do
+         FillRectangle(W, x + p.x1, y, p.x2 - p.x1, line_height)
+   end
+
+   #
+   # Generate the text_spans of columns a to b of line s.
+   #
+   method column_spans(s, a, b)
+      local L
+      L := line_xs(s)
+      if type(L) == "text_line" & a < b then suspend text_measure.spans(L, a, b)
+      else return text_span(col_x(s, a), col_x(s, b))
    end
 
    #
@@ -432,6 +476,7 @@ class BuffEditableTextList : EditableTextList(
          c >:= *s + 1
          return c
          }
+      if type(L) == "text_line" then return text_measure.column(s, L, px)
       lo := 1
       hi := *L
       while lo < hi do {
@@ -440,6 +485,19 @@ class BuffEditableTextList : EditableTextList(
          }
       if lo < *L & px - L[lo] > L[lo + 1] - px then lo +:= 1
       return lo
+   end
+
+   #
+   # The column of the character of line s that is at offset px; fails if
+   # there is none.
+   #
+   method col_at(s, px)
+      local L, c
+      L := line_xs(s)
+      if type(L) == "text_line" then return text_measure.under(L, px).a
+      c := x_col(s, px)
+      if col_x(s, c) > px then c -:= 1
+      return 0 < c <= *s & c
    end
 
    # ------------------------------------------------------------------
@@ -555,6 +613,12 @@ class BuffEditableTextList : EditableTextList(
       static wordchars
       initial wordchars := &letters ++ &digits ++ '_' ++ cset(&cset[129:0])
       a := b := c
+      if ch_wide(s) then {
+         while ch_kind(s, b) == "word" do b := ch_next(s, b)
+         while ch_kind(s, ch_prev(s, a)) == "word" do a := ch_prev(s, a)
+         if a = b then b := ch_next(s, b)
+         return [a, b]
+         }
       while any(wordchars, s, b) do b +:= 1
       while any(wordchars, s, 0 < a - 1) do a -:= 1
       if a = b & b <= *s then b +:= 1
@@ -604,8 +668,11 @@ class BuffEditableTextList : EditableTextList(
       local W, sch, first, last, i, ly, tx, gw, s, sel, br, decos, d, p,
          a, b, x1, x2, xs, runs, r, c, base, lead, ca, cb, n, worst, mx, my,
          coloured, has_exec, has_break, k
-      static rank
+      static rank, draw_string, text_width
       initial {
+         # not the ones for text of any kind
+         draw_string := proc("DrawString", 0)
+         text_width := proc("TextWidth", 0)
          rank := table(0)
          rank["info"] := 1; rank["warning"] := 2; rank["error"] := 3
          }
@@ -652,26 +719,24 @@ class BuffEditableTextList : EditableTextList(
             if d.kind == ("read" | "write") then {
                p := decoration_span(d, i)
                Fg(W, sch[d.kind])
-               x1 := col_x(s, p[1])
-               FillRectangle(W, tx + x1, ly, col_x(s, p[2]) - x1, line_height)
+               fill_columns(W, s, p[1], p[2], tx, ly)
                }
          if \sel & sel[1] <= i <= sel[3] then {
             a := if i = sel[1] then sel[2] else 1
-            x1 := col_x(s, a)
-            # the end of a line that is selected is shown as a space
-            x2 := if i = sel[3] then col_x(s, sel[4])
-                  else col_x(s, *s + 1) + space_w
+            b := if i = sel[3] then sel[4] else *s + 1
             Fg(W, sch.sel)
-            FillRectangle(W, tx + x1, ly, x2 - x1, line_height)
+            fill_columns(W, s, a, b, tx, ly)
+            # the end of a line that is selected is shown as a space
+            if i < sel[3] then
+               FillRectangle(W, tx + line_width(s), ly, space_w, line_height)
             }
          if i = (\br)[1 | 3] then {
             Fg(W, sch.bracket)
             every p := 1 | 3 do
-               if br[p] = i then {
-                  x1 := col_x(s, br[p + 1])
-                  DrawRectangle(W, tx + x1, ly, col_x(s, br[p + 1] + 1) - x1 - 1,
-                                line_height - 1)
-                  }
+               if br[p] = i then
+                  every c := column_spans(s, br[p + 1], br[p + 1] + 1) do
+                     DrawRectangle(W, tx + c.x1, ly, c.x2 - c.x1 - 1,
+                                   line_height - 1)
             }
 
          #
@@ -679,7 +744,15 @@ class BuffEditableTextList : EditableTextList(
          #
          ca := 1
          cb := *s + 1
-         if *s > 200 then {
+         if type(xs) == "text_line" then {
+            runs := [[1, sch.fg]]
+            if \coloured then
+               every r := !unicon_hilite(s, line_state(i)).runs do
+                  put(runs, [r.col, sch[r.role]], [r.col + r.len, sch.fg])
+            text_measure.draw(W, xs, tx, base, runs, subject_x - gw, subject_x + vw)
+            cb := ca
+            }
+         else if *s > 200 then {
             ca <:= x_col(s, subject_x - gw) - 1
             cb >:= x_col(s, subject_x + vw) + 1
             }
@@ -713,16 +786,16 @@ class BuffEditableTextList : EditableTextList(
          every d := !\decos[i] do
             if d.kind == ("error" | "warning" | "info") then {
                p := decoration_span(d, i)
-               x1 := col_x(s, p[1])
-               x2 := col_x(s, p[2])
-               x2 <:= x1 + (\cw | space_w)
                Fg(W, sch[if d.kind == "warning" then "warn"
                          else if d.kind == "error" then "err" else "info"])
-               squiggle(W, tx + x1, base + 1, x2 - x1)
+               every c := column_spans(s, p[1], p[2]) do {
+                  c.x2 <:= c.x1 + (\cw | space_w)
+                  squiggle(W, tx + c.x1, base + 1, c.x2 - c.x1)
+                  }
                }
             else if d.kind == "exec" & \d.text then {
                Fg(W, sch.err)
-               DrawString(W, tx + col_x(s, *s + 1) + 4 * space_w, base, d.text)
+               DrawString(W, tx + line_width(s) + 4 * space_w, base, d.text)
                }
 
          #
@@ -736,7 +809,12 @@ class BuffEditableTextList : EditableTextList(
                }
             else {
                Fg(W, sch.gutter_fg)
-               DrawRectangle(W, x1, ly, (\cw | space_w) - 1, line_height - 1)
+               # round the character that a key would go before
+               if type(xs) == "text_line" &
+                  c := column_spans(s, cursor_x, ch_next(s, cursor_x)) then
+                  DrawRectangle(W, tx + c.x1, ly, c.x2 - c.x1 - 1, line_height - 1)
+               else
+                  DrawRectangle(W, x1, ly, (\cw | space_w) - 1, line_height - 1)
                }
             }
          ly +:= line_height
@@ -751,7 +829,7 @@ class BuffEditableTextList : EditableTextList(
       every i := first to last do {
          base := ly + lead + asc
          Fg(W, if i = cursor_y then sch.fg else sch.gutter_fg)
-         DrawString(W, vx + gw - 5 - TextWidth(W, i), base, i)
+         draw_string(W, vx + gw - 5 - text_width(W, i), base, i)
          every draw_change(W, sch, !\decos[i], vx + gw - 3, ly)
          if \decos[i] then {
             worst := has_exec := has_break := &null
@@ -800,17 +878,20 @@ class BuffEditableTextList : EditableTextList(
    #
    method draw_span(W, s, xs, a, b, x, y)
       local t, p, q
+      static draw_string
+      # not the one for text of any kind
+      initial draw_string := proc("DrawString", 0)
       if type(xs) == "integer" then
-         return DrawString(W, x + (a - 1) * xs, y, s[a:b])
+         return draw_string(W, x + (a - 1) * xs, y, s[a:b])
       t := s[a:b]
       if not upto('\t', t) then
-         return DrawString(W, x + xs[a], y, t)
+         return draw_string(W, x + xs[a], y, t)
       # nothing is drawn for a tab
       t ? while not pos(0) do {
          tab(many('\t'))
          p := &pos
          if *(q := tab(upto('\t') | 0)) > 0 then
-            DrawString(W, x + xs[a + p - 1], y, q)
+            draw_string(W, x + xs[a + p - 1], y, q)
          }
    end
 
@@ -1027,6 +1108,7 @@ class BuffEditableTextList : EditableTextList(
    # A character is typed: the IDE is told of it.
    #
    method handle_default(e)
+      if type(e) == "string" then e := ch_typed(e, contents[cursor_y])
       self.EditableTextList.handle_default(e)
       if \changed then {
          indent_typed(e)
@@ -1151,8 +1233,8 @@ class BuffEditableTextList : EditableTextList(
             cursor_y +:= 1
             cursor_x := x_col(contents[cursor_y], &x - get_left_pos())
             }
-         "left": cursor_x := 0 < cursor_x - 1
-         "right": cursor_x := *contents[cursor_y] + 1 >= cursor_x + 1
+         "left": cursor_x := ch_prev(contents[cursor_y], cursor_x)
+         "right": cursor_x := ch_next(contents[cursor_y], cursor_x)
          }
       end_handle()
    end
@@ -1227,13 +1309,24 @@ class BuffEditableTextList : EditableTextList(
    # ------------------------------------------------------------------
 
    #
+   # The toolkit finds the longest line.
+   #
+   method create_view_list()
+      text_roughly := 1
+      self.EditableTextList.create_view_list()
+      text_roughly := &null
+   end
+
+   #
    # The text changed from line index on: del lines went and add lines
    # came.  Every edit comes through here.
    #
    method update_view_list(index, del, add)
       local old
       old := (\view_list)[index].str
+      text_roughly := 1
       self.EditableTextList.update_view_list(index, del, add)
+      text_roughly := &null
       lines_changed(index, del, add, old)
    end
 
@@ -1285,7 +1378,26 @@ class BuffEditableTextList : EditableTextList(
    # between start_handle() and end_handle().
    #
    method replace_range(l1, c1, l2, c2, s)
-      local ce
+      local ce, ed, n, x
+      # the place after the new text
+      n := 0
+      x := c1
+      \s ? {
+         while tab(find("\n") + 1) do {
+            n +:= 1
+            x := 1
+            }
+         x +:= *tab(0)
+         }
+      if n + l2 - l1 > MANY_EDITS then {
+         # an edit of lines takes time in proportion to the length of the
+         # text for each of them
+         ed := LinesEdit(self, [[l1, c1, l2, c2, s]], l1 + n, x)
+         ed.redo()
+         undo_manager.add_edit(ed)
+         changed := 1
+         return
+         }
       ce := CompoundEdit()
       edit_range(ce, l1, c1, l2, c2, s)
       ce.close()
@@ -1369,6 +1481,18 @@ class BuffEditableTextList : EditableTextList(
          ed.redo()
          ce.add_edit(ed)
          }
+   end
+
+   method handle_paste(e)
+      local s
+      start_handle(e)
+      if s := get_pasteable_clipboard() then insert_string(s)
+      end_handle(e)
+   end
+
+   method delete_region(e)
+      if abs(cursor_y - mark_y) > MANY_EDITS then insert_string()
+      else self.EditableTextList.delete_region(e)
    end
 
    #
@@ -1626,6 +1750,11 @@ class BuffEditableTextList : EditableTextList(
          if cursor_y = 1 then return [1, 1]
          return [cursor_y - 1, *contents[cursor_y - 1] + 1]
          }
+      if ch_wide(s) then {
+         while ch_kind(s, ch_prev(s, c)) ~== "word" do c := ch_prev(s, c)
+         while ch_kind(s, ch_prev(s, c)) == "word" do c := ch_prev(s, c)
+         return [cursor_y, c]
+         }
       while c > 1 & not any(wordchars, s, c - 1) do c -:= 1
       while c > 1 & any(wordchars, s, c - 1) do c -:= 1
       return [cursor_y, c]
@@ -1641,6 +1770,11 @@ class BuffEditableTextList : EditableTextList(
          if cursor_y = *contents then return [cursor_y, c]
          return [cursor_y + 1, 1]
          }
+      if ch_wide(s) then {
+         while ch_kind(s, c) ~== "word" do c := ch_next(s, c)
+         while ch_kind(s, c) == "word" do c := ch_next(s, c)
+         return [cursor_y, c]
+         }
       while c <= *s & not any(wordchars, s, c) do c +:= 1
       while c <= *s & any(wordchars, s, c) do c +:= 1
       return [cursor_y, c]
@@ -1651,7 +1785,7 @@ class BuffEditableTextList : EditableTextList(
    #
    method handle_key_left(e)
       local p
-      if not &control then return self.EditableTextList.handle_key_left(e)
+      if not &control then return backward_char(e)
       start_handle(e)
       keyboard_mark()
       p := word_left()
@@ -1662,7 +1796,7 @@ class BuffEditableTextList : EditableTextList(
 
    method handle_key_right(e)
       local p
-      if not &control then return self.EditableTextList.handle_key_right(e)
+      if not &control then return forward_char(e)
       start_handle(e)
       keyboard_mark()
       p := word_right()
@@ -1672,24 +1806,29 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
-   # With Control, Backspace and Delete take a word.
+   # With Control, Backspace and Delete take a word.  A character of several
+   # bytes goes as a range too.
    #
    method handle_delete_left(e)
       local p
-      if has_region() | not (&control & e === "\b") then
+      if has_region() |
+         not (p := if &control & e === "\b" then word_left()
+                   else [cursor_y, cursor_x - 1 > ch_prev(contents[cursor_y], cursor_x)])
+      then
          return self.EditableTextList.handle_delete_left(e)
       start_handle(e)
-      p := word_left()
       replace_range(p[1], p[2], cursor_y, cursor_x)
       end_handle(e)
    end
 
    method handle_delete_right(e)
       local p
-      if has_region() | not (&control & e === "\d") then
+      if has_region() |
+         not (p := if &control & e === "\d" then word_right()
+                   else [cursor_y, cursor_x + 1 < ch_next(contents[cursor_y], cursor_x)])
+      then
          return self.EditableTextList.handle_delete_right(e)
       start_handle(e)
-      p := word_right()
       replace_range(cursor_y, cursor_x, p[1], p[2])
       end_handle(e)
    end
@@ -1734,12 +1873,15 @@ class BuffEditableTextList : EditableTextList(
       end_handle(e)
    end
 
+   #
+   # The cursor goes by characters, of one byte or more.
+   #
    method forward_char(e)
-      self.EditableTextList.handle_key_right(e)
+      ide_forward_char(self, e)
    end
 
    method backward_char(e)
-      self.EditableTextList.handle_key_left(e)
+      ide_backward_char(self, e)
    end
 
    #
@@ -1805,7 +1947,8 @@ end
 class LinesEdit : EditableTextListEdit(
    first, last,      # the lines that are replaced
    old,              # their text
-   new               # what takes its place
+   new,              # what takes its place
+   end_y, end_x      # where the cursor is put, if not where it was
    )
 
    method redo_impl()
@@ -1818,17 +1961,20 @@ class LinesEdit : EditableTextListEdit(
    end
 
    #
-   # The cursor stays on its line, if there is one.
+   # The cursor stays on its line, if there is one, or goes to its place.
    #
    method place_cursor()
       parent.clear_mark()
+      if parent.cursor_y := \end_y then return parent.cursor_x := end_x
       parent.cursor_y >:= *parent.contents
       parent.cursor_x >:= *parent.contents[parent.cursor_y] + 1
    end
 
-   initially(parent, L)
+   initially(parent, L, y, x)
       local s, r, l, c, lines
       self.EditableTextListEdit.initially(parent)
+      end_y := y
+      end_x := x
       lines := parent.contents
       first := l := L[1][1]
       last := L[-1][3]

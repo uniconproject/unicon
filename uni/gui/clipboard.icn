@@ -13,13 +13,36 @@ global clipboard
 #
 # Clipboard class
 #
-class Clipboard(content)
+# With set_window() the text goes to and comes from the clipboard that the
+# programs of the system share, in UTF-8.  Otherwise it is the selection of
+# &window, if there is one, or stays in the program.
+#
+class Clipboard(content,        # what is kept here
+                win,            # the window that shares the clipboard
+                other           # text of the system when it refused content
+                )
+   #
+   # Share the clipboard of the system.  Window w must stay open as long as
+   # the clipboard is used.
+   #
+   method set_window(w)
+      win := w
+   end
+
    #
    # Set the clipboard content
    #
    method set_content(o)
       if \o then
-      if \ &window then
+      if \win then {
+         o := string(o) | fail
+         content := &null
+         if not WAttrib(win, "clipboard=" || o) then {
+            content := o
+            other := WAttrib(win, "clipboard") | ""
+            }
+         }
+      else if \ &window then
           WAttrib("selection=" || o)
       else
           content := o
@@ -30,6 +53,13 @@ class Clipboard(content)
    # Get the clipboard content
    #
    method get_content()
+       local s
+       if \win then {
+          s := WAttrib(win, "clipboard") | ""
+          if \content & s == other then return content
+          if *s > 0 then return s
+          fail
+          }
        if \ &window then return WAttrib("selection")
        else
            return content

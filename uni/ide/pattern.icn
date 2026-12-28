@@ -7,6 +7,10 @@
 # before a character that is meant as itself (\t is a tab, \d a digit,
 # \w a letter, digit or _, \s a blank).
 #
+# The text is UTF-8, and a match has whole characters of it: a set has
+# the single bytes that it matches in a cset and the characters of more
+# bytes in a list of code points.
+#
 # findre() and regexp() of the library try all ways to match, which can
 # take almost forever on a line that nearly matches ("(-+)+x" on a line
 # of dashes).  The IDE matches while the user types, so here the time
@@ -25,7 +29,7 @@ record ide_pattern(steps, first, text, nocase)
 #
 procedure ide_regex(s, nocase)
    local t, first
-   s ? {
+   ch_bytes(s) ? {
       t := ide_re_alt(nocase) | fail
       pos(0) | fail
       }
@@ -38,6 +42,7 @@ end
 #
 procedure ide_plain(s, nocase)
    *s > 0 | fail
+   s := ch_bytes(s)
    return ide_pattern( , , if \nocase then map(s) else s, nocase)
 end
 
@@ -76,61 +81,112 @@ procedure ide_re_seq(nocase)
 end
 
 procedure ide_re_atom(nocase)
-   local c, cs, neg, a, t
-   static word, blank
-   initial {
-      word := &letters ++ &digits ++ '_'
-      blank := ' \t'
-      }
-   c := move(1) | fail
+   local c, a, b, t
+   c := ide_re_char() | fail
+   if type(c) == "integer" then return ["set", '', [c, c]]
    case c of {
       "(": {
          t := ide_re_alt(nocase) | fail
          =")" | fail
          return t
          }
-      ".": return ["set", &cset]
+      ".": return ["set", &cset, [128, 16r10FFFF]]
       "^": return ["bol"]
       "$": return ["eol"]
       "*" | "+" | "?": fail
       "[": {
-         if ="^" then neg := 1
-         cs := ''
+         t := ["set", '', []]
+         if ="^" then b := 1
          # a ] that comes first is one of the characters
-         if ="]" then cs ++:= ']'
-         while c := move(1) do {
-            if c == "]" then {
-               if \neg then cs := &cset -- cs
-               return ["set", cs]
+         if ="]" then t[2] ++:= ']'
+         while c := ide_re_char() do {
+            if c === "]" then return if \b then ide_re_others(t) else t
+            if c === "\\" then c := ide_re_escape(ide_re_char()) | fail
+            a := &null
+            # a class such as \w begins no range
+            if (type(c) == "integer" | *c = 1) & ="-" then {
+               if match("]") then t[2] ++:= '-'
+               else a := ide_re_char() | fail
                }
-            if c == "\\" then c := ide_re_escape(move(1)) | fail
-            else c := cset(c)
-            if *c = 1 & ="-" then {
-               if match("]") then c ++:= '-'
-               else {
-                  a := move(1) | fail
-                  c := cset(&cset[ord(string(c)) + 1 : ord(a) + 2]) | fail
-                  }
-               }
-            if \nocase then
-               c ++:= cset(map(string(c)) || map(string(c), &lcase, &ucase))
-            cs ++:= c
+            ide_re_add(t, c, a, nocase) | fail
             }
          fail
          }
       "\\": {
-         cs := ide_re_escape(move(1)) | fail
-         if *cs = 1 then return ["set", ide_re_chars(string(cs), nocase)]
-         return ["set", cs]
+         c := ide_re_escape(ide_re_char()) | fail
+         if type(c) == "integer" then return ["set", '', [c, c]]
+         if *c = 1 then return ["set", ide_re_chars(string(c), nocase), []]
+         return ["set", c, []]
          }
-      default: return ["set", ide_re_chars(c, nocase)]
+      default: return ["set", ide_re_chars(c, nocase), []]
       }
+end
+
+#
+# Take the next character of the pattern: a string of one byte, or the
+# code point of a character of more.
+#
+procedure ide_re_char()
+   local n, c
+   n := ch_size(&subject, &pos) | fail
+   if n = 1 then return move(1)
+   c := ch_code(&subject, &pos, n)
+   move(n)
+   return c
+end
+
+#
+# Add to the set in tree t the characters c, a cset, a string of one or a
+# code point; or, with a, the ones from c to a.  Fails if there are none.
+#
+procedure ide_re_add(t, c, a, nocase)
+   local lo, hi
+   if type(c) == "integer" & /a then a := c
+   if /a then {
+      t[2] ++:= if *c = 1 then ide_re_chars(string(c), nocase) else c
+      return t
+      }
+   lo := if type(c) == "integer" then c else ord(string(c))
+   hi := if type(a) == "integer" then a else ord(a)
+   if type(c) == type(a) == "integer" then {
+      if lo > hi then lo :=: hi
+      put(t[3], lo, hi)
+      return t
+      }
+   if type(c) == "integer" then fail
+   if type(a) == "integer" then {
+      # from an ASCII character to one beyond
+      if lo >= 128 then fail
+      put(t[3], 128, hi)
+      hi := 127
+      }
+   c := cset(&cset[lo + 1 : hi + 2]) | fail
+   t[2] ++:= ide_re_chars(string(c), nocase)
+   return t
+end
+
+#
+# The set of the characters that are not in the one in tree t.
+#
+procedure ide_re_others(t)
+   local L, R, p, next_one
+   L := []
+   every p := 1 to *t[3] by 2 do put(L, [t[3][p], t[3][p + 1]])
+   R := []
+   next_one := 128
+   every p := !sortf(L, 1) do {
+      if p[1] > next_one then put(R, next_one, p[1] - 1)
+      next_one <:= p[2] + 1
+      }
+   if next_one <= 16r10FFFF then put(R, next_one, 16r10FFFF)
+   return ["set", &cset -- t[2], R]
 end
 
 #
 # The characters that \c stands for.
 #
 procedure ide_re_escape(c)
+   if type(c) == "integer" then return c
    return case c of {
       "t": '\t'
       "d": &digits
@@ -146,8 +202,11 @@ end
 #
 procedure ide_re_first(t)
    local cs, n
+   static high
+   # the bytes that characters of more than one begin with
+   initial high := cset(&cset[16rC2 + 1 : 16rF4 + 2])
    case t[1] of {
-      "set": return t[2]
+      "set": return if *t[3] > 0 then t[2] ++ high else t[2]
       "alt": return ide_re_first(t[2]) ++ ide_re_first(t[3])
       "rep": if t[3] > 0 then return ide_re_first(t[2])
       "seq": {
@@ -171,7 +230,7 @@ end
 # The program that finds the matches of tree t: a list of steps, which
 # are lists of a name and what it works on.
 #
-#   "set" cs    take one of the characters of cs
+#   "set" cs L  take one of the bytes in cs or characters in L
 #   "bol" "eol" go on at the beginning, at the end of the line
 #   "or" a b    go on with step a, and if no match follows with step b
 #   "end"       a match ends here
@@ -225,7 +284,9 @@ end
 # the time for a line grows with its length only.
 #
 procedure ide_re_match(P, s, i, tried)
-   local todo, begin, k, step, key
+   local todo, begin, k, step, key, n
+   static high
+   initial high := cset(&cset[16rC2 + 1 : 16rF4 + 2])
    begin := i
    todo := [1, i]
    while k := pop(todo) do {
@@ -237,7 +298,11 @@ procedure ide_re_match(P, s, i, tried)
          step := P[k]
          case step[1] of {
             "set": {
-               i := any(step[2], s, i) | break
+               if any(high, s, i) & (n := ch_size(s, i)) > 1 then {
+                  ide_re_in(step[3], ch_code(s, i, n)) | break
+                  i +:= n
+                  }
+               else i := any(step[2], s, i) | break
                k +:= 1
                }
             "or": {
@@ -250,6 +315,16 @@ procedure ide_re_match(P, s, i, tried)
             }
          }
       }
+end
+
+#
+# Succeeds if code point c is in list L, which has the first and the last
+# of each range.
+#
+procedure ide_re_in(L, c)
+   local i
+   every i := 1 to *L by 2 do
+      if L[i] <= c <= L[i + 1] then return c
 end
 
 #
@@ -276,6 +351,6 @@ procedure ide_matches(p, s, i)
          i := j
          tried := set()
          }
-      else i +:= 1
+      else i +:= ch_size(s, i) | 1
       }
 end

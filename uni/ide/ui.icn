@@ -95,6 +95,7 @@ class UIDE : Dialog(
       WAttrib(self.buffer_win, "size=" || WAttrib(self.win, "width") || "," ||
          WAttrib(self.win, "height"))
       Raise(self.win)
+      get_clipboard().set_window(self.win)
       return
    end
 
@@ -223,6 +224,7 @@ class UIDE : Dialog(
    #
    method process_event(e)
       local cmd, c
+      e := ch_bytes(e)
       if /unique_flag then {
          ide.files.before_event()
          if ide.quick.takes(e) then {
@@ -240,7 +242,7 @@ class UIDE : Dialog(
             if \is_open then ide.sync()
             return
             }
-         if type(e) == "string" & &meta & not &control &
+         if type(e) == "string" & *e = 1 & &meta & not &control &
             (c := ord(map(e))) > 96 then
             e := char(c - 96)
          }
@@ -329,6 +331,7 @@ class UIDE : Dialog(
    method set_title(s)
       if s === title then return
       title := s
+      set_utf8(\win)
       WAttrib(\win, "label=" || s)
    end
 

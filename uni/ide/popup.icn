@@ -463,13 +463,13 @@ class EditorOverlay(
       if *s > room then {
          # the part with the parameter
          if \b > room - 4 then {
-            x := b - room + 8
+            x := ch_start(s, b - room + 8)
             s := "... " || s[x:0]
             a -:= x - 5
             b -:= x - 5
             a <:= 1
             }
-         if *s > room then s := s[1:room - 3] || "..."
+         if *s > room then s := s[1:ch_start(s, room - 3)] || "..."
          }
       w := TextWidth(cw, s) + 2 * BOX_PAD + 2
       h := ed.line_height + 6

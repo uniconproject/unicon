@@ -1,0 +1,288 @@
+#
+# chartext.icn - the characters of UTF-8 text
+#
+# The IDE keeps text as the bytes of the file, and a column is the place
+# of a byte.  These procedures tell where in a string the characters are,
+# so that the cursor, the mouse and what is deleted go by whole ones.  A
+# character here is what a reader takes for one: a letter with the marks on
+# it, an emoji with what belongs to it, or a byte that is not part of a
+# UTF-8 character.  No graphics here: the procedures are also run by
+# tests/ide.
+#
+
+#
+# The byte view of s; in builds with Unicode strings a key and a literal
+# may be strings of characters.
+#
+procedure ch_bytes(s)
+   return if type(s) == "string" then bytes(s) else s
+end
+
+#
+# Succeeds if s has a byte beyond ASCII.
+#
+procedure ch_wide(s)
+   static high
+   initial high := cset(&cset[129:0])
+   return upto(high, s)
+end
+
+#
+# The number of bytes of the code point at column i of s: 1 for a byte
+# that no UTF-8 character begins with.  Fails if there is no column i.
+#
+procedure ch_size(s, i)
+   local b, n, c
+   b := ord(s[i]) | fail
+   if b < 16rC2 | b > 16rF4 then return 1
+   n := if b < 16rE0 then 2 else if b < 16rF0 then 3 else 4
+   if i + n > *s + 1 then return 1
+   every c := ord(s[i + 1 to i + n - 1]) do
+      if not (16r80 <= c < 16rC0) then return 1
+   # a long form of a short one, a surrogate, or beyond the last one
+   c := ord(s[i + 1])
+   if (b = 16rE0 & c < 16rA0) | (b = 16rED & c >= 16rA0) |
+      (b = 16rF0 & c < 16r90) | (b = 16rF4 & c >= 16r90) then return 1
+   return n
+end
+
+#
+# The code point of n bytes at column i of s; that of a byte that is not
+# part of a UTF-8 character is its value.
+#
+procedure ch_code(s, i, n)
+   local c, k
+   c := ord(s[i])
+   if n = 1 then return c
+   c := iand(c, ishift(16rFF, -n - 1))
+   every k := i + 1 to i + n - 1 do
+      c := c * 64 + iand(ord(s[k]), 63)
+   return c
+end
+
+#
+# The UTF-8 bytes of code point c.
+#
+procedure ch_char(c)
+   if c < 16r80 then return char(c)
+   if c < 16r800 then
+      return char(16rC0 + c / 64) || char(16r80 + c % 64)
+   if c < 16r10000 then
+      return char(16rE0 + c / 4096) || char(16r80 + c / 64 % 64) ||
+             char(16r80 + c % 64)
+   return char(16rF0 + c / 262144) || char(16r80 + c / 4096 % 64) ||
+          char(16r80 + c / 64 % 64) || char(16r80 + c % 64)
+end
+
+#
+# What a key types, as the bytes that go into line s.  A window reports a
+# Latin-1 letter as one byte: in a line that is written in Latin-1 already
+# it stays that.
+#
+procedure ch_typed(e, s)
+   e := ch_bytes(e)
+   if *e = 1 & e >>= "\x80" & not ch_broken(s) then return ch_char(ord(e))
+   return e
+end
+
+#
+# Succeeds if s has a byte that is not part of a UTF-8 character.
+#
+procedure ch_broken(s)
+   local i, n
+   i := 1
+   while i := i + upto_high(s, i) do {
+      n := ch_size(s, i)
+      if n = 1 then return
+      i +:= n
+      }
+end
+
+#
+# How far it is from column i of s to the next byte beyond ASCII.
+#
+procedure upto_high(s, i)
+   static high
+   initial high := cset(&cset[129:0])
+   return upto(high, s, i) - i
+end
+
+#
+# The list L of code points as pairs, from and to, holds c.
+#
+procedure ch_in(L, c)
+   local lo, hi, mid
+   lo := 1
+   hi := *L / 2
+   while lo <= hi do {
+      mid := (lo + hi) / 2
+      if c < L[2 * mid - 1] then hi := mid - 1
+      else if c > L[2 * mid] then lo := mid + 1
+      else return
+      }
+end
+
+#
+# Succeeds if code point c is drawn with the one before it: a mark, or one
+# that draws nothing.  These are the ranges of common/udraw.c, and the
+# colours of skin that follow an emoji.
+#
+procedure ch_joined(c)
+   static marks
+   initial marks := [
+      16r300, 16r36F, 16r483, 16r489, 16r591, 16r5BD, 16r5BF, 16r5BF,
+      16r5C1, 16r5C2, 16r5C4, 16r5C5, 16r5C7, 16r5C7, 16r610, 16r61A,
+      16r61C, 16r61C, 16r64B, 16r65F, 16r670, 16r670, 16r6D6, 16r6DC,
+      16r6DF, 16r6E4, 16r6E7, 16r6E8, 16r6EA, 16r6ED, 16r711, 16r711,
+      16r730, 16r74A, 16r7A6, 16r7B0, 16r8CA, 16r8E1, 16r8E3, 16r902,
+      16r93A, 16r93A, 16r93C, 16r93C, 16r941, 16r948, 16r94D, 16r94D,
+      16r951, 16r957, 16r962, 16r963, 16r981, 16r981, 16r9BC, 16r9BC,
+      16r9C1, 16r9C4, 16r9CD, 16r9CD, 16rE31, 16rE31, 16rE34, 16rE3A,
+      16rE47, 16rE4E, 16rEB1, 16rEB1, 16rEB4, 16rEBC, 16rEC8, 16rECE,
+      16r180B, 16r180F, 16r1AB0, 16r1ACE, 16r1DC0, 16r1DFF,
+      16r200B, 16r200F, 16r2028, 16r202E, 16r2060, 16r206F,
+      16r20D0, 16r20F0, 16r302A, 16r302D, 16r3099, 16r309A,
+      16rFB1E, 16rFB1E, 16rFE00, 16rFE0F, 16rFE20, 16rFE2F,
+      16rFEFF, 16rFEFF, 16r1F3FB, 16r1F3FF, 16rE0000, 16rE0FFF]
+   if c < 16r300 then fail
+   return ch_in(marks, c)
+end
+
+#
+# The column after the character that begins at column i of s; fails at
+# the end of s.
+#
+procedure ch_next(s, i)
+   local n, c
+   n := ch_size(s, i) | fail
+   i +:= n
+   while ord(s[i]) >= 16rCC do {
+      n := ch_size(s, i)
+      if n = 1 then break
+      c := ch_code(s, i, n)
+      if ch_joined(c) then {
+         i +:= n
+         # an emoji made of several
+         if c = 16r200D & ord(s[i]) >= 16rE2 & (n := ch_size(s, i)) > 2 &
+            ch_code(s, i, n) >= 16r2190 then i +:= n
+         }
+      else break
+      }
+   return i
+end
+
+#
+# The column where the character that ends before column i of s begins;
+# fails at the start of s.
+#
+procedure ch_prev(s, i)
+   local p, n
+   if i <= 1 then fail
+   if s[i - 1] << "\x80" then return i - 1
+   # no character has an ASCII one after its first byte
+   p := i - 1
+   while p > 1 & s[p] >>= "\x80" do p -:= 1
+   while (n := ch_next(s, p)) < i do p := n
+   return p
+end
+
+#
+# Column i of s, or the start of the character that it is in the middle of.
+#
+procedure ch_start(s, i)
+   if i <= 1 | i > *s | s[i] << "\x80" then return i
+   return ch_prev(s, i + 1)
+end
+
+#
+# How many characters of s begin before column i.
+#
+procedure ch_count(s, i)
+   local n, p
+   if not ch_wide(s[1:i]) then return i - 1
+   n := 0
+   p := 1
+   while p < i do {
+      p := ch_next(s, p)
+      n +:= 1
+      }
+   return n
+end
+
+#
+# The column of the nth character of s, or the one after its last; fails
+# if it has fewer.
+#
+procedure ch_column(s, n)
+   local i
+   if not ch_wide(s) then return 0 <= *s + 1 - n & n
+   i := 1
+   every 1 to n - 1 do i := ch_next(s, i) | fail
+   return i
+end
+
+#
+# What the character at column i of s is for words: "word" for a letter, a
+# digit or _, "space", or "other".  Fails at the end of s.
+#
+procedure ch_kind(s, i)
+   local c, n
+   static wordchars, other
+   initial {
+      wordchars := &letters ++ &digits ++ '_'
+      # punctuation, arrows, signs and pictures
+      other := [
+         16r80, 16rA9, 16rAB, 16rB1, 16rB4, 16rB4, 16rB6, 16rB8,
+         16rBB, 16rBF, 16rD7, 16rD7, 16rF7, 16rF7, 16r2C2, 16r2DF,
+         16r55A, 16r55F, 16r589, 16r58F, 16r5BE, 16r5BE, 16r5C0, 16r5C0,
+         16r5C3, 16r5C3, 16r5C6, 16r5C6, 16r5F3, 16r5F4,
+         16r600, 16r60F, 16r61B, 16r61F, 16r66A, 16r66D, 16r6D4, 16r6D4,
+         16r2000, 16r203E, 16r2041, 16r2053, 16r2055, 16r206F,
+         16r207A, 16r207E, 16r208A, 16r208E, 16r20A0, 16r20CF,
+         16r2190, 16r2BFF, 16r3000, 16r3004, 16r3008, 16r3020,
+         16r3030, 16r3030, 16rFD3E, 16rFD3F, 16rFE10, 16rFE6F,
+         16rFF01, 16rFF0F, 16rFF1A, 16rFF20, 16rFF3B, 16rFF40,
+         16rFF5B, 16rFF65, 16rFFFD, 16rFFFD, 16r1F000, 16r1FAFF]
+      }
+   if any(wordchars, s, i) then return "word"
+   if any(' \t', s, i) then return "space"
+   n := ch_size(s, i) | fail
+   if s[i] << "\x80" then return "other"
+   # a byte that is shown as a Latin-1 letter
+   c := ch_code(s, i, n)
+   if c = (16rA0 | 16r3000 | 16r202F) | 16r2000 <= c <= 16r200A then
+      return "space"
+   return if ch_in(other, c) then "other" else "word"
+end
+
+#
+# The image of a string, as image() makes it, with its characters beyond
+# ASCII in the place of their escapes.  An escape of a byte that is not
+# part of a character, or of one that cannot be seen, stays.
+#
+procedure ch_image(s)
+   local t, b, i, n, c, p
+   if not find("\\x", s) then return s
+   t := ""
+   s ? {
+      while t ||:= tab(upto('\\')) do {
+         p := &pos
+         b := ""
+         while c := (="\\x" & integer("16r" || move(2))) & c >= 16r80 do {
+            b ||:= char(c)
+            p := &pos
+            }
+         tab(p)
+         if *b = 0 then t ||:= move(2) | move(1)
+         i := 1
+         while n := ch_size(b, i) do {
+            c := ch_code(b, i, n)
+            t ||:= if n > 1 & c >= 16rA0 & c ~= 16rAD &
+                      not (16r200B <= c <= 16r206F) & c ~= 16rFEFF then b[i +: n]
+                   else map(s[p - 4 * (*b - i + 1) +: 4 * n], "ABCDEF", "abcdef")
+            i +:= n
+            }
+         }
+      return t || tab(0)
+      }
+end

@@ -751,10 +751,14 @@ void coclean(struct b_coexpr *cp) {
          if (cp->semp) {SEM_CLOSE(cp->semp); cp->semp = NULL;}
    #endif                  /* NO_COEXPR_SEMAPHORE_FIX */
          pthread_exit(0);
-      } else if (cp->id == 1 && cp->id == curtstate->c->id) {
-         /* FIXME: Main thread, should just return? */
-         return;
       }
+#ifdef MultiProgram
+      else if (cp == rootpstate.Mainhead)
+         return;                /* a loaded program's &main has id 1 too */
+#else                                   /* MultiProgram */
+      else if (cp->id == 1 && cp->id == curtstate->c->id)
+         return;
+#endif                                  /* MultiProgram */
 #endif                  /* Concurrent */
 
     cp->alive = -1;         /* signal thread to exit */

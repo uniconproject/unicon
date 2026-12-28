@@ -227,6 +227,14 @@ class Mainbar(
       ide.lsp.go_problem(-1)
    end
 
+   method on_next_change(ev)
+      ide.git.step(1)
+   end
+
+   method on_prev_change(ev)
+      ide.git.step(-1)
+   end
+
    method on_restart_server(ev)
       ide.lsp.restart()
    end
@@ -1018,6 +1026,8 @@ $endif
       add_separator(search_menu)
       menu_item(search_menu, "Next Problem", "on_next_problem", "next_problem")
       menu_item(search_menu, "Previous Problem", "on_prev_problem", "prev_problem")
+      menu_item(search_menu, "Next Change", "on_next_change", "next_change")
+      menu_item(search_menu, "Previous Change", "on_prev_change", "prev_change")
       add_separator(search_menu)
       menu_item(search_menu, "Back", "on_back", "back")
       menu_item(search_menu, "Forward", "on_forward", "forward")

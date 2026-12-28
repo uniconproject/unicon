@@ -40,6 +40,7 @@ class IDE (
    folder,      # the open folder, an IdeFolder
    quick,       # the box that finds a file by its name, a QuickOpen
    search,      # the search in the files of the folder, an IdeSearch
+   git,         # what git knows of the files, an IdeGit
    debug_tools, # non-null while the tool bar is that of a session
    msg_dir,     # directory that the files named in the Output tab are in
    seen         # what sync() showed last
@@ -142,6 +143,7 @@ class IDE (
    #
    method text_changed(c)
       debug.text_changed(c)
+      git.text_changed(c)
       lsp.changed(c)
       # the outline of a file the server knows comes from the server
       if not lsp.outlines(c) then uidlog.FileBrowser.refresh_later(c)
@@ -173,6 +175,7 @@ class IDE (
          uidlog.set_title(s || " - Unicon IDE")
          uidlog.FileBrowser.show_file(browser_key(c))
          uidlog.OutlinePane.files.reveal(c.path)
+         git.see(c)
          }
       if /seen | eb.cursor_y ~=== seen[2] | c ~=== seen[1] then
          uidlog.FileBrowser.follow(eb.cursor_y)
@@ -522,6 +525,7 @@ $endif
       update_browser(c)
       handle_update()
       modified := &null
+      git.look()
       return
    end
 
@@ -1184,6 +1188,7 @@ initially
    folder := IdeFolder()
    quick := QuickOpen()
    search := IdeSearch()
+   git := IdeGit()
    lsp.hover_first := debug
    lpr := "lpr"
 end

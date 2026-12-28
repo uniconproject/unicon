@@ -51,6 +51,8 @@ class IdeFolder : Ticker(
       tree().reveal(ide.CurrentTabItem().path)
       ide.lsp.folder_changed()
       ide.files.changed()
+      tree().colours := ide.git
+      ide.git.look()
       if \p then {
          refresh()
          ide.notice("Opened the folder " || p)

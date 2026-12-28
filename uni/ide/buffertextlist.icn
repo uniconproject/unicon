@@ -38,6 +38,8 @@ global ide_indent_width,        # columns of one step of indentation
 #   "error" "warning" "info"   an underline, and a mark beside the line
 #   "read" "write"             a background behind the text
 #   "breakpoint"               a mark beside the line
+#   "added" "changed"          a bar between the numbers and the text
+#   "removed" "removed_after"  a mark there, above the line or under it
 #   "exec"                     the line a debugged program is at; text, if
 #                              there is one, is shown after the line
 #   "frame"                    the line of a caller that is looked at
@@ -747,6 +749,7 @@ class BuffEditableTextList : EditableTextList(
          base := ly + lead + asc
          Fg(W, if i = cursor_y then sch.fg else sch.gutter_fg)
          DrawString(W, vx + gw - 5 - TextWidth(W, i), base, i)
+         every draw_change(W, sch, !\decos[i], vx + gw - 3, ly)
          if \decos[i] then {
             worst := has_exec := has_break := &null
             every d := !decos[i] do
@@ -768,6 +771,24 @@ class BuffEditableTextList : EditableTextList(
 
       (\popup).draw(W, self)
       return
+   end
+
+   #
+   # Draw what decoration d says of changes, if it does, with the left
+   # edge at x, for the line whose top is y.
+   #
+   method draw_change(W, sch, d, x, y)
+      case d.kind of {
+         "added" | "changed": {
+            Fg(W, sch[d.kind])
+            FillRectangle(W, x, y, 3, line_height)
+            }
+         "removed" | "removed_after": {
+            if d.kind == "removed_after" then y +:= line_height - 1
+            Fg(W, sch.removed)
+            FillPolygon(W, x - 1, y - 5, x + 5, y, x - 1, y + 5)
+            }
+         }
    end
 
    #
@@ -1023,6 +1044,9 @@ class BuffEditableTextList : EditableTextList(
          if i > *contents then fail
          if e === &lpress then
             if mx < mark_w then fire(GUTTER_CLICK_EVENT, i)
+            else if mx > gutter_width() - 8 &
+                    decorations_on(i).kind == ("added" | "changed" | "removed" | "removed_after") then
+               ide.git.clicked(i)
             else select_lines(i, i)
          return
          }

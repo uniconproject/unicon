@@ -1,0 +1,61 @@
+#
+# states.icn - what the state of the files is, by the output of git
+#
+
+link gitstatus
+
+procedure main()
+   local g, s, h
+
+   h := repl("0", 40)
+   s := "# branch.oid 1de00e43a2743c7ef61e5ba630a6b8471765c21e\0" ||
+        "# branch.head main\0# branch.upstream origin/main\0# branch.ab +1 -0\0" ||
+        "1 .M N... 100644 100644 100644 " || h || " " || h || " src/a file.icn\0" ||
+        "1 A. N... 000000 100644 100644 " || h || " " || h || " src/added.icn\0" ||
+        "1 D. N... 100644 000000 000000 " || h || " " || h || " doc/old/gone.txt\0" ||
+        "2 R. N... 100644 100644 100644 " || h || " " || h ||
+           " R100 lib/to here.icn\0? not/a file.icn\0" ||
+        "u UU N... 100644 100644 100644 100644 " || h || " " || h || " " || h ||
+           " both.icn\0" ||
+        "? new \"odd\"\nname.icn\0? fresh/\0? src/deep/er/\0"
+   g := git_parse(s, "/top")
+   write("branch ", g.branch, ", commit ", g.commit)
+   every show(g, "src/a file.icn" | "src/added.icn" | "src/same.icn" |
+      "doc/old/gone.txt" | "lib/to here.icn" | "not/a file.icn" | "both.icn" |
+      "new \"odd\"\nname.icn" | "fresh/x.icn" | "fresh/in/y.icn" |
+      "src/deep/z.icn" | "src/deep/er/z.icn" | "a file.icn")
+   write("folders")
+   every show(g, "src" | "src/deep" | "src/deep/er" | "src/deep/er/est" | "doc" |
+      "doc/old" | "lib" | "fresh" | "fresh/in" | "not" | "same", 1)
+
+   write("no branch")
+   g := git_parse("# branch.oid 1de00e43a2743c7ef61e5ba630a6b8471765c21e\0" ||
+                  "# branch.head (detached)\0", "/top")
+   write("   ", g.branch, ", ", *g.files, " files, ", *g.folders, " folders")
+   write("no commit")
+   g := git_parse("# branch.oid (initial)\0# branch.head main\0? a\0", "/top")
+   write("   ", g.branch, ", ", *g.files, " files")
+   write("nothing, and what is cut short")
+   g := git_parse("", "/top")
+   write("   ", image(g.branch), ", ", *g.files, " files")
+   g := git_parse("# branch.oid (initial)\0# branch.head ma", "/top")
+   write("   ", image(g.branch), ", ", *g.files, " files")
+
+   write("the directory of the repository")
+   every s := ["/a/b\n\n", "/a/b"] | ["/a/b\nsrc/ide/\n", "/a/b/src/ide"] |
+              ["/a/b\nsrc/ide/\n", "/link/src/ide"] | ["/a/b\nsrc/ide/\n", "/ide"] |
+              ["/\nsrc/\n", "/src"] | ["", "/a"] do
+      write("   ", s[2], ": ", unix(git_top(s[1], s[2])) | "none")
+end
+
+procedure show(g, name, is_folder)
+   local p
+   p := git_path("/top", name)
+   write("   ", image(name), ": ",
+         (if \is_folder then git_folder_state(g, p) else git_file_state(g, p)) |
+         "as it was")
+end
+
+procedure unix(s)
+   return map(s, "\\", "/")
+end

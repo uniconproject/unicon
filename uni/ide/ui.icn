@@ -48,9 +48,17 @@ global linebreak, uidlog, browser, docpath, UIDE_VERS,
 
 $define DIALOG_FONT 14        # the dialogs have no room for a larger one
 $define DEBUG_LINES 14        # lines of the bottom pane with the Debug tab
+$define EDGE 4                # as near to the edge of a pane, it is dragged
+$define MIN_EDITOR 200        # what the panes leave of the editor
 
 #$define lpr "enscript -b \" \" -1 -Plex3normal"
 ##$define HELP_PATH "help"
+
+#
+# An edge of a pane that the mouse can drag: the index of the pane in
+# panes, the pointer that shows it, and how far from the mouse it is.
+#
+record pane_edge(i, pointer, off)
 
 class UIDE : Dialog(
    #
@@ -77,6 +85,11 @@ class UIDE : Dialog(
    outline_w,           # width of the outline
    bottom_lines,        # lines of the bottom pane while a tab needs more
                         # than the usual number, or &null
+   panes,               # what the user made the width of the outline and
+                        # the height of the bottom pane: a list of two,
+                        # &null for one with its usual size
+   edges,               # the edges of these panes, as pane_edges
+   dragged,             # the one that the mouse drags, or &null
    title                # the label of the window as it was set last
    )
 
@@ -231,6 +244,7 @@ class UIDE : Dialog(
             if \is_open then ide.sync()
             return
             }
+         if edge_takes(e) then return
          }
       if e === "\e" & /unique_flag & Finder.is_shown() &
          not (focus === ide.CurrentEditBox() & \focus.popup) then
@@ -338,15 +352,113 @@ class UIDE : Dialog(
    #
    # The height of the bottom pane: its row of tabs and msglines lines,
    # or bottom_lines of them, of the font of the editors; of a window
-   # of height wh at most four tenths.
+   # of height wh at most four tenths.  A height that the user gave it
+   # is that for all tabs.
    #
    method bottom_height(wh)
       local n, lh
       lh := \MsgBox.line_height | 18
+      if n := \panes[2] then {
+         n >:= wh - status_h - menu_h - tool_h - MIN_EDITOR
+         n <:= row_h + lh + 6
+         return n
+         }
       n := (\bottom_lines | msglines) * lh + row_h + 6
       n >:= (wh * 4) / 10
       n <:= row_h + lh + 6
       return n
+   end
+
+   #
+   # The width of the outline in a window of width ww.
+   #
+   method outline_width(ww)
+      local n
+      if n := \panes[1] then {
+         n >:= ww - MIN_EDITOR
+         # the two tabs of the pane stay in view
+         n <:= (outline_w * 2) / 3
+         }
+      else {
+         n := outline_w
+         n >:= (ww * 3) / 10
+         }
+      return n
+   end
+
+   # ------------------------------------------------------------------
+   # The edges of the panes
+   # ------------------------------------------------------------------
+
+   #
+   # The edge at px, py; fails if there is none.
+   #
+   method edge_at(px, py)
+      local y1
+      y1 := if menubar.shows("bottom") then DevTabSet.y else Status.y
+      if menubar.shows("bottom") & -EDGE < py - y1 < EDGE then {
+         edges[2].off := y1 - py
+         return edges[2]
+         }
+      if menubar.shows("outline") & OutlinePane.y <= py < y1 &
+         -EDGE <= px - OutlinePane.w < EDGE then {
+         edges[1].off := OutlinePane.w - px
+         return edges[1]
+         }
+   end
+
+   #
+   # The edge that is dragged is at the mouse now.
+   #
+   method drag_edge()
+      panes[dragged.i] := if dragged.i = 1 then &x + dragged.off
+                          else Status.y - &y - dragged.off
+      # a drag of many steps is drawn once
+      if *Pending(win) = 0 then relayout()
+   end
+
+   #
+   # The mouse has left the edge go: keep the size that the pane has.
+   #
+   method drop_edge()
+      relayout()
+      if \panes[dragged.i] then
+         panes[dragged.i] := if dragged.i = 1 then OutlinePane.w else DevTabSet.h
+      dragged := &null
+      synch_pointer()
+   end
+
+   #
+   # Take event e if it is of the mouse at the edge of a pane, else fail:
+   # a drag moves the edge, and two clicks give the pane its usual size.
+   #
+   method edge_takes(e)
+      if \dragged then {
+         case e of {
+            &ldrag:    return drag_edge()
+            &lrelease: return drop_edge()
+            }
+         # nothing else that the mouse does is meant for a component
+         if e === (-12 | -13 | -14 | &lpress | &mpress | &rpress | &mdrag |
+                   &rdrag | &mrelease | &rrelease) then return
+         fail
+         }
+      if e === &lpress & /curr_drag &
+              dragged := edge_at(&x, &y) then {
+         other_tooltip()
+         check_click_count(e)
+         if get_click_count() = 2 then panes[dragged.i] := &null
+         return
+         }
+   end
+
+   method process_tooltip()
+      if /dragged then self.Dialog.process_tooltip()
+   end
+
+   method find_pointer_component()
+      return edge_at(WAttrib(win, "pointerx"), WAttrib(win, "pointery")) |
+             self.Dialog.find_pointer_component()
    end
 
    #
@@ -388,8 +500,7 @@ class UIDE : Dialog(
       DevTabSet.set_size("100%", bh)
 
       if menubar.shows("outline") then {
-         ow := outline_w
-         ow >:= (ww * 3) / 10
+         ow := outline_width(ww)
          OutlinePane.set_pos(0, top)
          }
       else {
@@ -547,6 +658,8 @@ initially(files)
    uidlog := self
    menubar := Mainbar(UProject())
    startfiles := \files | []
+   panes := [&null, &null]
+   edges := [pane_edge(1, "sb h double arrow"), pane_edge(2, "sb v double arrow")]
    gui::dispatcher := ptyDispatcher()
    return self
 end

@@ -57,6 +57,7 @@ class IdeFiles : Ticker(
          else last := s
       recent := last.recent
       if ide_reopen === "off" then return
+      if p := \last.panes then uidlog.panes := [0 < p[1] | &null, 0 < p[2] | &null]
       p := \last.window | return
       dw := WAttrib(W, "displaywidth")
       dh := WAttrib(W, "displayheight")
@@ -167,7 +168,7 @@ $endif
    # last session stays as it is but for the recent files.
    #
    method save()
-      local s, c, eb, old
+      local s, c, eb, old, p
       # another IDE may have written it
       old := session_read(name)
       if s := \old then {
@@ -185,6 +186,8 @@ $endif
                }
          s.active := ide.CurrentTabItem().path
          s.window := window_place() | last.window
+         p := uidlog.panes
+         s.panes := [\p[1] | 0, \p[2] | 0]
          }
       s.recent := recent
       last := s

@@ -16,11 +16,13 @@ $define RECENT 10             # files in the list of recent ones
 
 #
 # A session: the place of the window as [x, y, width, height] or &null,
+# the width of the pane beside the editor and the height of the one below
+# it as a list of two, with 0 for the usual size, or &null,
 # the path of the folder that is open or &null, the open files as
 # session_places, the path of the one shown, and the paths of the
 # recent files, the last one first.
 #
-record ide_session(window, folder, files, active, recent)
+record ide_session(window, panes, folder, files, active, recent)
 
 #
 # A file and the place in it: the line and column of the cursor, and the
@@ -29,7 +31,7 @@ record ide_session(window, folder, files, active, recent)
 record session_place(path, line, col, top)
 
 procedure session_new()
-   return ide_session(, , [], , [])
+   return ide_session(, , , [], , [])
 end
 
 #
@@ -65,6 +67,11 @@ procedure session_line(s, t)
          L := session_numbers(4) | fail
          pos(0) | fail
          s.window := L
+         }
+      else if ="panes=" then {
+         L := session_numbers(2) | fail
+         pos(0) | fail
+         s.panes := L
          }
       else if ="folder=" then s.folder := "" ~== tab(0)
       else if ="active=" then s.active := "" ~== tab(0)
@@ -107,6 +114,7 @@ procedure session_write(name, s)
       every t ||:= "," || s.window[2 to 4]
       put(L, t)
       }
+   put(L, "panes=" || (\s.panes)[1] || "," || s.panes[2])
    put(L, "folder=" || session_plain(\s.folder))
    every x := !s.files do
       put(L, "file=" || x.line || "," || x.col || "," || x.top || ":" ||

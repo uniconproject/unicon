@@ -14,6 +14,7 @@ procedure main()
 
    s := session_new()
    s.window := [10, -4, 1250, 850]
+   s.panes := [310, 0]
    s.folder := "/home/u/my work"
    put(s.files, session_place("/home/u/my work/a=b,c:d.icn", 12, 5, 1),
        session_place("/home/u/\xd8\xb3.icn", 1, 1, 1),
@@ -36,6 +37,7 @@ procedure main()
    every t := "" | "junk\n" | all[1:-1] || "" | all[1:-4] | all[1:40] |
               rep(all, "window=10", "window=ten") |
               rep(all, "window=10,", "window=") |
+              rep(all, "panes=310,0", "panes=310") |
               rep(all, "file=12,5,1:", "file=12,5:") |
               rep(all, "folder=", "\0\0\0=") do
       damaged(name, t)
@@ -64,6 +66,9 @@ procedure show(s)
    if /s then return write("  damaged")
    writes("  window")
    every writes(" ", !\s.window)
+   write()
+   writes("  panes")
+   every writes(" ", !\s.panes)
    write()
    write("  folder ", image(s.folder))
    every p := !s.files do

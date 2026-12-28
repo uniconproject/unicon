@@ -54,6 +54,15 @@ procedure main()
    p := c := &null
    churn()
 
+   # threads that load programs at the same time
+   if &features == "concurrent threads" then {
+      p := []
+      every 1 to 4 do put(p, thread every 1 to 10 do loader())
+      every wait(!p)
+      p := &null
+      churn()
+      }
+
    # stacks smaller and larger than usual, and sizes that are none
    every i := -1 | 0 | 60000 | 20000000 do {
       c := load("loadgc3_tp", ["deep", i / 1000], , , , , , i)
@@ -61,6 +70,10 @@ procedure main()
       churn()
       write("stack: ", @c)
       }
+end
+
+procedure loader()
+   wait(spawn(load("loadgc3_tp", ["subject"]) | stop("cannot load")))
 end
 
 procedure churn()

@@ -2149,17 +2149,25 @@ function{1} load(s,arglist,infile,outfile,errfile,
          _stk_ = MinMStackSize * WordSize;
 
       /*
+       * The icode is read through buffers that all threads share.
+       */
+      MUTEX_LOCKID_CONTROLLED(MTX_LOAD);
+
+      /*
        * There must be no collection once the new program refers to any
        *  value, as it is not on stklist until it is complete.  Make room
        *  for the list of arguments that is made below.
        */
       if (!reserve(Blocks, (word)(sizeof(struct b_list) +
                                   sizeof(struct b_lelem) +
-                                  MinListSlots * sizeof(struct descrip))))
+                                  MinListSlots * sizeof(struct descrip)))) {
+         MUTEX_UNLOCKID(MTX_LOAD);
          runerr(0);
+         }
 
       stack_tmp = (word *)(sblkp = loadicode(loadstring, _bs_, _ss_, _stk_));
       if(!stack_tmp) {
+         MUTEX_UNLOCKID(MTX_LOAD);
          fail;
          }
 
@@ -2257,6 +2265,7 @@ function{1} load(s,arglist,infile,outfile,errfile,
       sblkp->nextstk = stklist;
       stklist = sblkp;
       MUTEX_UNLOCKID(MTX_STKLIST);
+      MUTEX_UNLOCKID(MTX_LOAD);
 
       result.dword = D_Coexpr;
       BlkLoc(result) = (union block *)sblkp;

@@ -942,6 +942,22 @@ static void markcotls(struct threadstate *tcp)
 
 #ifdef Concurrent
 /*
+ * markchained - mark a thread state on the chain.  One that is part of a
+ *  loaded program, which is running as a thread, is marked only with that
+ *  program: marking a descriptor twice would move it twice.
+ */
+static void markchained(struct threadstate *t)
+{
+#ifdef MultiProgram
+   if (findprogram((char *)t) != NULL) {
+      keepprogram((char *)t);
+      return;
+      }
+#endif                                  /* MultiProgram */
+   markthread(t);
+}
+
+/*
  * Mark all the threads, because hey, they are live even if we don't
  * reach them.
  */
@@ -955,10 +971,10 @@ static void markthreads()
        * Only threads are on the chain.  t->c is the co-expression the
        *  thread runs now, which need not be the thread itself.
        */
-      markthread(t);
+      markchained(t);
 #else                                   /* NativeCoswitch */
       if (t->c && (IS_TS_THREAD(t->c->status))){
-         markthread(t);
+         markchained(t);
          }
 #ifdef PthreadCoswitch
       /*

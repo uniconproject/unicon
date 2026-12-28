@@ -42,6 +42,18 @@ procedure main()
    close(f)
    remove("loadgc3.tmp")
 
+   # keywords, in three programs at once where there are threads
+   every 1 to 10 do {
+      p := []
+      every 1 to 3 do {
+         c := load("loadgc3_tp", ["subject"])
+         if &features == "concurrent threads" then put(p, spawn(c)) else @c
+         }
+      every wait(!p)
+      }
+   p := c := &null
+   churn()
+
    # stacks smaller and larger than usual, and sizes that are none
    every i := -1 | 0 | 60000 | 20000000 do {
       c := load("loadgc3_tp", ["deep", i / 1000], , , , , , i)

@@ -1234,7 +1234,8 @@ void thread_control(int action)
     * thread_call.
     */
    static AtomicInt action_in_progress=TC_NONE;
-   // Keep track of the thread who is in control
+   // The co-expression of the thread who is in control; the &main of each
+   // loaded program has the same id
    static AtomicWord master_thread = 0;  /* read unlocked on entry */
    static pthread_t exiting;     /* in c_exit(); set under MTX_COND_TC */
 #ifdef GC_TIMING_TUNING
@@ -1402,7 +1403,7 @@ void thread_control(int action)
          * a segfault in the middle of an ongoing GC.
          * If this is the case, we can safely return.
          */
-        if (ATOMIC_LOAD(master_thread) == curtstate->c->id)
+        if (ATOMIC_LOAD(master_thread) == (word)curtstate->c)
           return;
 
          /*
@@ -1486,7 +1487,7 @@ void thread_control(int action)
           * Now it is safe to proceed with TC with only the current thread running
           */
          tc_queue--;
-         ATOMIC_STORE(master_thread, curtstate->c->id);
+         ATOMIC_STORE(master_thread, (word)curtstate->c);
          return;
          }
       case TC_KILLALLTHREADS:{
@@ -1517,7 +1518,7 @@ void thread_control(int action)
             }
 
          /*action_in_progress = TC_NONE;*/
-         ATOMIC_STORE(master_thread, curtstate->c->id);
+         ATOMIC_STORE(master_thread, (word)curtstate->c);
          return;
          }
       default:{
@@ -1753,7 +1754,8 @@ static void release_thread_tstate(struct b_coexpr *cp)
       if (ce->tstate == ts)
          ce->tstate = NULL;
 
-   free(ts);
+   if (!cp->isProghead)                 /* a loaded program's is part of it */
+      free(ts);
 }
 
 /*

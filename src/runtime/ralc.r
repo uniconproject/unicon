@@ -456,7 +456,8 @@ MUTEX_LOCKID_CONTROLLED(MTX_ALCNUM);
 #ifdef MultiProgram
       if (icodesize>0) {
          ep = (struct b_coexpr *)
-            malloc((msize)(mstksize+icodesize+sizeof(struct progstate)));
+           calloc(1, (msize)(stacksize + icodesize + sizeof(struct progstate) +
+                             sizeof(struct b_coexpr)));
          }
       else
 #endif                                  /* MultiProgram */

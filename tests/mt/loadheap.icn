@@ -1,0 +1,31 @@
+#
+# loadheap.icn - load programs into a small heap that is full of values.
+#
+#   Loading a program can collect garbage, and a program that nobody
+#   refers to is freed.  The values of the program that loads keep, and
+#   so do the programs that it refers to, whether they have run or not.
+#   The Makefile sets the size of the heap.
+#
+record pair(name, value)
+
+procedure main()
+   local t, L, i, n
+   if not (&features == "multiple programs") then
+      stop("This program requires multiple programs.")
+   t := table()
+   every i := 1 to 200 do t["key" || i] := pair("name" || i, [i, "value" || i])
+   L := []
+   every n := 1 to 100 do {
+      # one of three is kept, and one of nine is run
+      if n % 3 = 0 then put(L, load("loadheap_tp"))
+      else load("loadheap_tp")
+      if n % 9 = 0 then
+         @L[-1] == "a constant" | stop("wrong result of program ", n)
+      if n % 10 = 0 then collect()
+      every i := 1 to 200 do
+         if not (t["key" || i].name == "name" || i &
+                 t["key" || i].value[2] == "value" || i) then
+            stop("value ", i, " is lost after program ", n)
+      }
+   write(*L, " programs are kept, and all values")
+end

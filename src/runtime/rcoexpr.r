@@ -468,8 +468,9 @@ int co_chng(struct b_coexpr *ncp,
     * Enter the program state of the co-expression being activated
     */
    ENTERPSTATE(ncp->program);
+#endif                                  /* !COMPILER */
 
-#ifdef PthreadCoswitch
+#if defined(PthreadCoswitch) && (!COMPILER || ConcurrentCOMPILER)
    /*
     * Enter the threadstate of the co-expression being activated.
     * With native coswitch, the same posix thread is used for both
@@ -480,10 +481,12 @@ int co_chng(struct b_coexpr *ncp,
     * to the new thread state when changing co-expressions.
     */
 #ifdef NativeCoswitch
+#if !COMPILER
    if (ccp->program != ncp->program) {
       curtstate = ncp->tstate;
       global_curtstate = ncp->tstate;
       }
+#endif                                  /* !COMPILER */
 #else                                   /* NativeCoswitch */
    curtstate = ncp->tstate;
 #ifdef Concurrent
@@ -492,9 +495,7 @@ int co_chng(struct b_coexpr *ncp,
 #endif                                  /* Concurrent */
       global_curtstate = ncp->tstate;
 #endif                                  /* NativeCoswitch */
-
-#endif                                  /* PthreadCoswitch */
-#endif                                  /* !COMPILER */
+#endif                                  /* PthreadCoswitch && ... */
 
 
 

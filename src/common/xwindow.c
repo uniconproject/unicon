@@ -51,6 +51,11 @@ int translate_key_event(XKeyEvent *event, char *s, KeySym *k)
 {
    int i = XLookupString(event, s, 10, k, NULL);
 
+   /* Control makes no other character of these, but X gives NUL and ^^ */
+   if (i == 1 && (event->state & ControlMask) &&
+       (*k == XK_grave || *k == XK_asciitilde))
+      s[0] = (*k == XK_grave) ? '`' : '~';
+
    if (i > 0)
       return i;         /* "normal" key */
    else if (IsModifierKey(*k) || *k == NoSymbol)

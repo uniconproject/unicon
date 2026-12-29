@@ -1,393 +1,288 @@
-<html><head><title>Ui: a Unicon Development Environment</title></head><body>
-
-<br><br><br><br><br><br>
-<center>
-<h2>Ui: a Unicon Development Environment</h2>
-</center>
-<p>
-</p><h4><p align="center">
-Clinton L. Jeffery, Hani Bani-Salameh,
-Sean Harris, Ben Jeffery, Shea Newton, and Serendel Macphereson<br>
-May 22, 2015<br>
-Unicon Technical Report #12a<br>
-</p></h4>
+<html><head><meta charset="utf-8"><title>Ui: a Unicon Development Environment</title></head><body>
 
 <br><br><br>
-<h4><p align="center">Abstract
-			</p></h4>
+<center>
+<h2>Ui: a Unicon Development Environment</h2>
+<h4>
+Clinton L. Jeffery, Hani Bani-Salameh, Sean Harris, Ben Jeffery,
+Shea Newton, Serendel Macphereson, and Jafar Al-Gharaibeh<br>
+December 29, 2026<br>
+Unicon Technical Report #12b
+</h4>
 <br>
+<h4>Abstract</h4>
+</center>
 
-Ui is a simple integrated development environment (IDE) for the
-Unicon programming language. Ui makes it simple to edit, compile,
-run, and debug Unicon programs.  Ui runs on any platform that supports
-Unicon's 2D graphics facilities, including UNIX-based
-and Windows platforms. Its source code provides various examples
-of extending and customizing a graphical user interface generated
-using the IVIB interface builder tool.
+Ui is an integrated development environment (IDE) for the Unicon
+programming language. Programs are edited, built, run and debugged in one
+window. Ui runs on any platform that supports Unicon's 2D graphics
+facilities, including Linux, macOS and Windows.
 
-<br><br><br><br><br><br><br><br>
+<br><br><br>
 <center><table>
 <tbody><tr>
 <td><img src="unilogo.jpg"></td>
-<td>
-http://unicon.org/utr/utr12.html<br>
-<br>
-Department of Computer Science<br>
-			University of Idaho<br>
-			Moscow, ID 83844
-</td></tr></tbody></table></center>
-
-<br><br><br><br><br>
+<td>http://unicon.org/utr/utr12.html</td>
+</tr></tbody></table></center>
+<br><br>
 
 <h3>Contents</h3>
 <ol>
-<li> <A href="#intro">Introduction</A>
-<li> <A href="#editing">Editing, Compiling and Executing Programs</A>
-<li> <A href="#findreplace">Find/Replace</A>
-<li> <A href="#errorhandling">Error Handling</A>
-<li> <A href="#projects">Projects</A>
-<li> <A href="#context">Contextual Help</A>
-<li> <A href="#options">Ui Options</A>
-<li> <A href="#history">History and Related Work</A>
-<li> <A href="#implementation">Implementation Notes</A>
-<li> <A href="#conclusions">Conclusions and Future Work</A>
+<li> <a href="#intro">Introduction</a>
+<li> <a href="#window">The Window</a>
+<li> <a href="#editing">Editing</a>
+<li> <a href="#findreplace">Finding and Replacing</a>
+<li> <a href="#building">Building and Running</a>
+<li> <a href="#terminal">The Terminal</a>
+<li> <a href="#debugging">Debugging</a>
+<li> <a href="#projects">Projects</a>
+<li> <a href="#context">Help on the Language</a>
+<li> <a href="#options">Options</a>
+<li> <a href="#keys">Keys</a>
+<li> <a href="#history">History and Related Work</a>
+<li> <a href="#implementation">Implementation Notes</a>
 </ol>
-</p><p>
 
 <h3><a name="intro">1. Introduction</a></h3>
 
-
-This report describes a simple integrated development environment for
-the Unicon programming language[1], called Ui. The goal
-for Ui is to make it as simple as possible to edit, compile, and
-execute Unicon programs.
-By design and intention, Ui is much smaller and easier to learn
-than industry behemoths such as Eclipse and Visual Studio.
+This report describes Ui, the integrated development environment of the
+Unicon programming language[1]. Ui is part of the Unicon distribution. It is
+written in Unicon, and is smaller and easier to learn than the IDEs of
+industry.
 <p>
-
-Even Ui's very "simple" goals are complicated by the fact
-that the tool needs to run on any machine where Unicon runs
-with graphics facilities enabled. At this time, this primarily
-consists of UNIX-based systems that run the X Window System, such
-as Linux, Solaris, Mac OS X, and
-Microsoft Windows-based machines.  There is a practical minimal
-screen resolution limit, probably around 800x600 for this tool.
-
+Readers who are not familiar with Unicon may wish to consult the other
+technical reports at http://unicon.org along with this one, and on Windows
+the report on Windows Unicon[2].
 <p>
+Send questions and comments to <code>jeffery@unicon.org</code>. Problems are
+reported at https://github.com/uniconproject/unicon/issues; the item
+<b>About Unicon IDE</b> of the Help menu has a button that opens that page.
 
-Ui is a product of the Unicon Project and is a standard part of the
-Unicon programming language distribution, developed under the GPL, hosted on
-Source Forge, and downloaded from http://unicon.org.
-If you are not already familiar with Unicon you may wish to consult
-other technical reports from that site, such as UTR #7[2], along with
-this one.
-Windows Unicon and the Ui environment are based on
-the volunteer work of many people; final responsibility for this release
-rests with Clinton Jeffery of University of Idaho.
-Send requests, and bug reports to
-<code>jeffery@cs.uidaho.edu</code>.
+<h3><a name="window">2. The Window</a></h3>
 
-<A name="editing">
-<h3>2. Editing, Compiling, and Executing Programs</h3>
-</A>
-
-Double-click the Windows Unicon icon to launch <em>Ui</em>, the Unicon IDE
-(integrated development environment).  <em>Ui</em> is written in Unicon and
-allows you to edit, compile, and execute programs from a graphic user
-interface. Ui is designed to run the same on UNIX and Linux as it does on
-Windows. Ui's documentation (this file) may be accessed on-line through
-its Help menu.
-To start, you must select the name of a file to edit, in following dialog:
+The command <code>ui</code> starts the IDE. It takes the names of files to
+open, or the name of a folder. Without a name, it opens the files of the last
+session, each at the place where the cursor was.
 <p>
-
-</p><center>
-<img src="utr12/uiopen.png"> <br>
-Figure 1: Opening a File within Ui
-</center>
+<img src="utr12/window.png"><br>
+Figure 1: the window of Ui
 <p>
-
-You can easily select an existing Unicon source file, or name a new one.
-If you click "Open" without choosing a name, you will be given the default
-name of "noname.icn".  Unicon source files generally must use the extension
-<code>.icn</code> and should be plain text files without line numbers or
-other extraneous information.  Editing your program occurs within the main
-<em>Ui</em> window, which might look like this:
-</p><p>
-
-</p><center>
-<img src="utr12/uiedit.png"> <br>
-Figure 2: Ui's Editing Interface
-</center>
+Each open file has a tab. The pane at the left shows an outline of the open
+files, or the files of the open folder. The pane at the bottom has these tabs:
+<ul>
+<li> <b>Problems</b>: the errors and warnings in the open files
+<li> <b>Output</b>: what the compiler and <em>make</em> write
+<li> <b>Console</b>: the program that runs, with a line for its input
+<li> <b>Try</b>: Unicon expressions and their values
+<li> <b>Results</b>: what a search in files or for the uses of a name has found
+<li> <b>Debug</b>: the call stack, the variables and the watched expressions
+<li> <b>Terminal</b>: a shell, except on MS Windows
+</ul>
+A line that names a place in a file is a link to it in all of these tabs. The
+edges between the panes can be dragged. The View menu, and the two buttons at
+the right end of the tool bar, show and hide the panes.
 <p>
+The outline is a tree of the package, the linked files, the globals, records,
+classes with their fields and methods, and procedures of each file. A click
+goes to the definition. The View
+menu has an item that limits the outline to the current file.
 
-The top area shows program source code, while the bottom portion shows
-messages such as compiler errors.  You can change the font and the number
-of lines used to show messages from the Edit menu.
-</p><p>
-When you are done editing your program, you can save it, compile it, or
-just "make" (save, compile and link an executable) and run your program
-with menu options.  The Arguments command in the Run... menu let's you
-specify any command-line arguments the program should be given when it
-is executed.
+<h3><a name="editing">3. Editing</a></h3>
 
-</p>
-<A name="findreplace"><h3> 3. Find/Replace </h3></A>
-
-Ui's Find/Replace capabilities include a search text-field on the right side
-of the tool-bar for quickly finding text, and an expanded dialog for
-searching and replacing.
-
+Reserved words, literals, comments, keywords and preprocessor directives of
+Unicon source are shown in colors. Text is UTF-8, and Arabic and Hebrew text
+runs from right to left. Files with other extensions than <code>.icn</code>
+are edited as plain text.
 <p>
-<center>
-<table>
-<tr><TD>
-    <img src="utr12/findReplace3.png" width=400> <td>
-<img src="utr12/findReplace2.png" width=400>
+While a file is edited, the Unicon language server <em>ulsp</em> checks it.
+An error is underlined where it is, and listed in the Problems tab. The
+language server also provides these items of the Edit and Search menus:
+<ul>
+<li> <b>Complete</b> lists the names that complete the word at the cursor. The
+list also opens while a name is typed.
+<li> <b>Show Signature</b> shows the parameters of the call at the cursor.
+<li> <b>Rename...</b> changes a name in all the places where it is used. A
+field or method is also changed in the classes that share it by inheritance.
+A use of it that can be that of another class with the same name is not
+changed: the Results tab lists these uses, to be checked.
+<li> <b>Format Document</b> indents the file.
+<li> <b>Go to Definition</b> and <b>Find References</b> find the definition
+and the uses of a name.
+<li> <b>Describe Name</b> shows the declaration and the comment of a name, as
+does resting the mouse on it.
+</ul>
+The submenu <b>Insert</b> of the Edit menu, and three buttons of the tool bar
+with the icons that the outline has, insert a new procedure, class or method at
+the cursor.
+<p>
+In a folder that is under Git, marks beside the line numbers show the lines
+that differ from the last commit. <b>Next Change</b> and <b>Previous
+Change</b> go from one to the next. A click on a mark shows the earlier text.
+<p>
+Text that was not saved when Ui ended without being closed is offered again
+when Ui is next started.
+
+<h3><a name="findreplace">4. Finding and Replacing</a></h3>
+
+<b>Find...</b> opens a bar below the text and marks every match.
+<b>Replace...</b> adds a second field. The buttons of the bar make a search
+case-sensitive, or use a regular expression.
+<p>
+<img src="utr12/find.png"><br>
+Figure 2: finding text
+<p>
+<b>Search in Files...</b> searches the open folder, or the folder of the
+current file, and lists the matches in the Results tab. Its button
+<b>Replace...</b> shows what a replacement would change before anything is
+changed. <b>Go to File...</b> in the File menu opens a file by a part of its
+name.
+
+<h3><a name="building">5. Building and Running</a></h3>
+
+<b>Build</b> saves the current file, compiles it and links the program.
+<b>Run</b> builds the program if that is needed and runs it in the Console
+tab. <b>Run in a Terminal</b> runs it in a terminal, in a tab of its own; on
+MS Windows, in a window of its own.
+<b>Run Arguments...</b> and <b>Compile Options...</b> set the arguments of the
+program and the options of the compiler.
+<p>
+<img src="utr12/console.png"><br>
+Figure 3: a program that has run in the Console tab
+<p>
+When the compiler finds an error, its message is shown in the Output tab and
+the line is selected.
+<p>
+<img src="utr12/error.png"><br>
+Figure 4: a compile error
+<p>
+The Try tab evaluates expressions without a program: <b>Try Selection</b> in
+the Run menu evaluates the selected text, or the line of the cursor.
+Variables, procedures and classes stay defined until <b>Clear Try</b>.
+
+<h3><a name="terminal">6. The Terminal</a></h3>
+
+The Terminal tab runs the shell of the user, with its settings, in the open
+folder or the directory of the current file. It understands the control
+sequences of <em>xterm</em> with 256 or more colors, so programs that use the
+whole screen, such as <em>vi</em>, <em>emacs</em> and <em>less</em>, work in
+it.
+<p>
+<img src="utr12/terminal.png"><br>
+Figure 5: vi in the Terminal tab
+<p>
+<b>Terminal</b> in the View menu shows the tab, and hides it again. <b>New
+Terminal</b> opens another one beside it. The size of the terminal follows
+that of the pane.
+<p>
+While the terminal has the keyboard, the keys go to the program in it. These
+stay with Ui: the key of Terminal itself, Ctrl with Shift and a letter, and the
+keys that go from tab to tab. The function keys go to a program that uses
+the whole screen, and are those of Ui otherwise. On macOS, all keys with
+Command stay with Ui.
+<p>
+<table cellpadding="3">
+<tr><td>Ctrl+Shift+C, Ctrl+Shift+V</td><td>Copy, Paste (Cmd+C, Cmd+V on macOS)</td></tr>
+<tr><td>Shift+PgUp, Shift+PgDn</td><td>Show earlier and later lines; the mouse wheel does as well</td></tr>
+<tr><td>Double click, triple click</td><td>Select a word, a line</td></tr>
+<tr><td>Ctrl+click</td><td>Go to the place that the line names, such as that of a compile error (Cmd+click on macOS)</td></tr>
 </table>
-Figure 3: Search from the Toolbar (left) or Find &amp; Replace from the Edit Menu (right)
-</center>
 <p>
+The right mouse button opens a menu with these commands, <b>Clear</b> and
+<b>Kill Terminal</b>. In a program that uses the mouse itself, Shift with the
+mouse selects text. When the shell has ended, Return starts it again.
 
-The search text-field is bracketed by two buttons: a find button on the far
-right edge which initiates a search, and a direction toggle button to the left
-of the search text-field that changes the direction of the search.
+<h3><a name="debugging">7. Debugging</a></h3>
+
+<b>Start Debugging</b> runs the program of the current file under <em>udb</em>,
+the Unicon debugger. A click in the column left of the line numbers sets a
+breakpoint; a right click there gives it a condition.
 <p>
-
-For more substantial search tasks,
-the Find &amp; Replace dialog accessed from the Edit menu supports
-case-insensitive, backwards, and regular expression searching.
-
+<img src="utr12/debug.png"><br>
+Figure 6: a program stopped at a breakpoint
 <p>
-<center>
-<img src="utr12/findReplace1.png">
-<br>
-Figure 4: the Find and Replace Dialog
-</center>
+While the program is stopped, the Debug tab shows its call stack and
+variables. The value of a variable can be changed. The program goes on with
+<b>Continue</b>, <b>Step Over</b>, <b>Step Into</b> or <b>Step Out</b>. A
+run-time error stops the program at its line, with the variables as they were.
+On UNIX, <b>udb Console</b> runs the debugger with its own commands in the
+Console tab.
+
+<h3><a name="projects">8. Projects</a></h3>
+
+A program that consists of several source files is a project. The Project menu
+builds and runs it whichever file is the current one.
 <p>
-
-
-
-</p>
-<A name="errorhandling"><h3> 4. Error Handling </h3></A>
-
-Compile errors result in a message in which the editor highlights
-the line at which the error was detected, like this:
-
+<img src="utr12/project.png"><br>
+Figure 7: the files and options of a project
 <p>
+<b>New Project...</b> asks for a directory and a name, and then for the source
+files, all of which are in that directory. <b>Files and Options...</b> shows
+the same window for the project that is open. A project is kept in two files:
+<ul>
+<li> <code><i>name</i>.uprj</code> lists the source files, one on a line
+<li> <code><i>name</i>_uprjMakefile</code> is the makefile, which Ui writes. It
+can also be used without Ui, with <code>make -f</code>.
+</ul>
+<b>Build Project</b> compiles the files that have changed, and those that
+depend on them, and links the program. <b>Rebuild Project</b> compiles all of
+them. <b>Clean Project</b> removes the compiled files and the program. A
+source file of a project is not named in a <code>link</code> declaration of
+another one, except when that file is also built without the project.
 
-</p><center>
-<img src="utr12/comperr.png"> <br>
-Figure 5: Reporting Compiler Errors in Ui
-</center>
+<h3><a name="context">9. Help on the Language</a></h3>
+
+The Help menu opens this report, the language reference[4] and other
+documents in a web browser. <b>Reference for Name</b>, also in the menu of the
+right mouse button as <b>Language Reference</b>, opens the language reference
+at the entry of the built-in function or reserved word at the cursor.
 <p>
+The browser is the one that the environment variable <code>BROWSER</code>
+names, or else that of the system.
 
-Run-time errors also result in a message for which the source line is
-highlighted.  The message for a run-time error includes Unicon's standard
-traceback of procedures from <code>main()</code> to the procedure in which
-the error occurred.  When the error messages get long, you can either
-increase the number of lines for the message window (as was done here) or
-scroll through the message window's entire text using the scrollbar.
+<h3><a name="options">10. Options</a></h3>
 
-</p><p>
-
-</p><center>
-<img src="utr12/runerr.png"> <br>
-Figure 6: A Run-time Error in Ui.  The message window's size is adjustable.
-</center>
+<b>Preferences...</b> in the Edit menu chooses standard or Emacs keys, light or
+dark colors, the width of the indentation, what a session opens and the sizes
+of the fonts. <b>Font...</b> chooses the font of the editor.
+<b>Colors...</b> gives each part of the text a color of its own, apart for the
+light and the dark colors.
 <p>
-
-</p>
-<h3><a name="projects">5. Projects</a></h3>
-
-<em>Editors note: unfinished work-in-progress. This might constitute the
-specification for some future intended functionality rather than documentation
-of the current behavior. You have been warned. </em>
-
+<img src="utr12/colors.png"><br>
+Figure 8: the colors of the text
 <p>
-
-Ui works on programs comprised of one or more source files. A <em>project</em>
-is Ui's abstraction of a program, consisting of the program name, working
-directory in which it is built, and set of source files and their dependencies
-on other files. By default,  Ui takes it that it is working on single file
-project consisting of the current source file. 
-If you are working on a single-file project, and you open a new .icn 
-source file, Ui switches the editor and compile and link commands to
-work on this new program.
-<p>
-
-Ui project files are Makefiles, given the extension .Makefile. 
-The format of Makefiles is described in documentation for one of the
-widely used "make" programs such as GNU make (see for example 
-<A href="http://www.gnu.org/software/make/">www.gnu.org/software/make/</A>).
-You can write your makefiles by hand, but in order for Ui to keep things
-straight, you had better stick closely to the format that it generates
-for you when you create a New Project. The dialog for creating a project
-let's you specify the set of source files and their dependencies for a
-Unicon program.
-<p>
-<center>
-<img src="utr12/project_dialog_screenshot.png">
-<br>
-Figure 7: the Project Dialog
-</center>
-
-<p>
-When you open a project file, Ui goes into "project mode", and adds the 
-source files and their dependencies to your Class Browser allowing you 
-to switch easily between files relevant to your project. If you 
-subsequently open a source file not in the project, Ui asks if you want 
-to add that source file to the project, or edit that file as a 
-separate program. In general, project files allow you to "make" large 
-projects efficiently. Underneath the covers, Ui invokes the other Unicon 
-program executables to do the work of compiling and running programs, 
-described below.
-<p>
-
-When Ui "makes" a program executable, it recompiles those modules listed 
-in the project file whose modified time is newer than their corresponding 
-object files.  Ui does not present consider link declarations 
-embedded in source files, which generally are used for library modules;
-recompilation will not be triggered by such dependencies.
-When you use Ui, you should generally use link directives for library files
-(such as Unicon Program Library modules), and use explicit project file
-entries for all of your own source files. Files detailed in the .Makefile 
-must not also be referenced in a link statement; linking the same module 
-twice causes link errors. For projects, the executable that is produced and
-the project itself are named after the first program in the project file 
-unless otherwise specified. 
-
-</p>
-<h3> <A name="context">6. Contextual Help</A> </h3>
-
-Ui allows the user to right-click on a function name and jump to the
-function's definition by means of a popup menu.  The right-click event
-triggers a popup menu to be displayed with the correct link to either
-built-in or user defined function names.
-
-</p><p>
-</p><center>
-<img src="utr12/userdefined.png"> <br>
-
-Figure 8: A popup menu for a user defined function. Jumps to the line where
-it is defined.
-</center>
-<p>
-</p><p>
-
-</p><p>
-</p><center>
-<img src="utr12/builtin.png"> <br>
-
-Figure 9: A popup menu for a built-in function. Opens the UTR8 on the line
-where it is described .
-</center>
-</p><p>
-
-Additionally, if it is not a word, or it is not a known function, a popup
-menu briefly decribes the right-click functionality.
-
-</p><p>
-
-</p><p>
-
-Currently this feature is limited to exact name variables. An instance of a
-class or function name would not be recognized as a known function e.g.
+<b>Save Options</b> keeps the settings and the place of the window in the file
+<code>.uirc</code> of the user's home directory (<code>_uirc</code> on
+Windows). The file has a line for each setting, such as these:
 
 <pre>
- x := foo()
+   width=1250
+   height=850
+   font=mono,14
+   keys=standard
+   colours=light
+   colour.light.com=007A1F
+   indent=3
 </pre>
 
-Future work may include expanding the range of known functions to include
-these additional instances.
+<h3><a name="keys">11. Keys</a></h3>
 
-</p><p>
-
-Other possible additions may be an extension of the tooltip class to include
-a subclass for right-click events which would be utilized here in place of
-the descriptive popup menu. This would allow for a more detailed
-description.
-
-</p><p>
-
-Having the word under the cursor defined allows for the possible addition of
-a highlighting feature or a "find all usage" feature.
-
-</p></body></html>
-
-
-
-
-
-<h3><A name="options">7. Ui Options </A></h3>
-
-Ui supports command-line options to be passed to wicont
-with the Compiler Options... menu item in the Compile menu.
-Command-line arguments passed to the Unicon program when it is run are
-supplied via the Arguments... menu item in the Run menu.
+The menus show the key of each command that has one. These are the most used
+ones; on macOS, the Command key takes the place of Ctrl.
+<p>
+<table cellpadding="3">
+<tr><td>Ctrl+P</td><td>Go to File</td><td width="30"></td><td>Ctrl+B</td><td>Build</td></tr>
+<tr><td>Ctrl+F, F3</td><td>Find, Find Next</td><td></td><td>Ctrl+F5</td><td>Run</td></tr>
+<tr><td>Ctrl+Shift+F</td><td>Search in Files</td><td></td><td>F5</td><td>Start Debugging, Continue</td></tr>
+<tr><td>Ctrl+/</td><td>Toggle Comment</td><td></td><td>F9</td><td>Toggle Breakpoint</td></tr>
+<tr><td>Ctrl+Space</td><td>Complete</td><td></td><td>F10, F11</td><td>Step Over, Step Into</td></tr>
+<tr><td>Ctrl+]</td><td>Go to Matching Bracket</td><td></td><td>Ctrl+E</td><td>Try Selection</td></tr>
+<tr><td>F12, Alt+Left</td><td>Go to Definition, Back</td><td></td><td>F8</td><td>Next Problem</td></tr>
+<tr><td>F1, Shift+F1</td><td>Describe Name, Language Reference</td><td></td><td>Ctrl+1, Ctrl+2</td><td>Side Pane, Bottom Pane</td></tr>
+<tr><td>F2</td><td>Rename</td><td></td><td>Ctrl+`</td><td>Terminal</td></tr>
+</table>
 <p>
 
-The IDE supports the ability to modify the desired font and make
-changes to the Ui layout and color scheme. The visible view-ports can
-be adjusted by selecting Window from the View menu; furthermore the
-tool bar can be displayed/hidden by choosing the appropriate option
-from within same View menu. The font settings and the Ui preferences
-can be accessed from the Config menu by selecting Font and Preferences
-respectively.
-<p>
-
-<center>
-<img src="utr12/View_Menu.jpg">
-<br>
-Figure 10: the View Menu 
-</center>
-<p>
-
-From the Preferences dialogue, parentheses matching can be disabled
-and various colors can be adjusted for a desired look.
-<p>
-
-<center>
-<img src="utr12/Preferences.jpg">
-<br>
-Figure 11: the Preferences Dialog
-</center>
-<p>
-
-Once a desired look and layout have been achieved, the above mentioned
-settings, as well as the position of the Ui and the window
-width/height can be saved under the Config menu. These settings may
-manually be specified in a file called _uirc that is read when the IDE
-starts up. The _uirc resides in the current Ui directory, unless a
-specified HOME or LOCALAPPDATA environment variable is set, in which
-case it is taken to be the path-name of the initialization file that
-Ui is to use. An example _uirc file follows:
-
-<pre>
-position=105,23
-width=1770
-height=1050
-window_setup=view_window_all
-toolbar_status=show
-msglines=7
-font=Comic Sans MS,24,italic,bold
-linebreak=LF
-val_background_color=white
-linenumber_highlight_color=white
-default_text_color=black
-cursor_highlight_color=black
-cursor_text_color=white
-syntax_text_color=dark-blue-green
-glob_text_color=dark-green
-procedure_text_color=purple
-quote_text_color=light-brown
-comment_text_color=blue
-linenumber_text_color=grey
-text_highlight_color=light-grey
-error_text_color=red
-parentheses_match=1
-</pre>
-
-<h3><a name="history">8. History and Related Work</a></h3>
+<h3><a name="history">12. History and Related Work</a></h3>
 
 <blockquote>
 Many Bothan spies died to bring us this information. -- Mon Mothma
@@ -434,136 +329,40 @@ to address the multi-platform requirement in prototype form.
 <p>
 
 Finally, the Ui program was developed by Clint Jeffery, using Parlett's
-IVIB interface builder and adapting code from Wu. Unfortunately, various
-elements of Wu were not replicated immediately in Ui, and it has only
-gradually progressed towards a complete or usable feature set.  Its toolbar
+IVIB interface builder and adapting code from Wu. Its toolbar
 was added by Nolan Clayton, who also made various improvements to its
 visual appearance. Syntax coloring was added by Luis Alvidrez.
-Hani bani Salameh ported it to version 2 of the GUI classes. It is by now
-the work of several people, and remains very small and lacks features compared
-with mainstream IDE's.  However, it continues to evolve.
+Hani bani Salameh ported it to version 2 of the GUI classes.
+The help on a name was added by Serendel Macphereson and Shea Newton.
+Jafar Al-Gharaibeh added the support for the language server and the debugger,
+search in folders and the Try tab, and rebuilt the editor and the window.
+It is the work of several people, and continues to evolve.
 
 
-<h3><a name="implementation">9. Implementation Notes</a></h3>
+<h3><a name="implementation">13. Implementation Notes</a></h3>
 
-UI has grown slowly to the point where it is now somewhat complicated for
-new developers to learn and contribute to it. This section is fragmentary
-and may eventually be completed and split out into a separate document,
-but for now, here is what the implementers have contributed.<p>
-
-The contextual help on right-click feature was added by
-defining the word under the cursor, creating tables for known functions,
-searching the tables for a word, incorporating jump-to methods and a
-popupmenu on right-click.<p>
-The following is the framework for the use case of this functionality
-</p><p>
-</p><center>
-<img src="utr12/usecase.png"> <br>
-Figure 12: Activity Diagram For Right-Click Functionality.
-</center>
-<p>
-
-
-<A name="word"><h4>9.1.) Word Under Cursor</h4>
-</p><p>
-
-The first thing that happens after a user right-clicks within the Ui Editor
-is the text under the cursor is compared against the definition of a word. A
-word is defined as a set of characters not containing a specific character:
-whitespace, tab, period, etc. It expands its collection of characters in
-both directions, starting with the character directly under the cursor, and
-continues until it finds one of those characters.
-
-</p>
-<p>
-The code which collects the word under the cursor is described here:
-</p>
-
-<p><pre>
-   editBuffer := ide.CurrentEditBox().get_contents()
-   line := editBuffer[ide.CurrentEditBox().cursor_y] | []
-   x := ide.CurrentEditBox().cursor_x | []
-   non_whitespace := &cset -- ' \t' -- '(' -- '.'
-
-   if any(non_whitespace,line,x) then {
-      while x > 1 &amp; any(non_whitespace,line,x-1) do {
-         x -:= 1
-         }
-      end_of_word := many(non_whitespace,line,x)
-      the_word := line[x:end_of_word]
-      }
-</pre>
-
-The function returns the word or a -1 if it was not a word.
-</p>
-
-<p>
-<A name="tables"><h4>9.2.) Known Functions</h4>
-</p><p>
-
-The known functions are defined in two tables.  The built-in functions are
-loaded into a table from a list of function names. The user defined
-functions are loaded into a table by means of a recursive call to the
-classbrowser tree which contains the function names and line numbers of that
-project file.  The call to the recursive function is here:
-
-</p><p>
-<pre>
-method treeRecursion(N)
-local t
-   every t := 0 to *N.subnodes do {
-      treeRecursion(N.subnodes[t])
-      }
-   if not (N.label[-4:0] == ".icn") then {
-      if not member(usr_func_table, N.label) then
-      insert(usr_func_table,N.label, N.lineno)
-      }
-end
-</pre>
-</p>
-
-<p>
-<A name="lookup"><h4>9.3.) Function Look Up</h4>
-</p><p>
-
-Once a word is defined, it is looked for in the known function tables. If it
-is a match it is sent to a jump-to function.
-
-</p><p>
-<A name="jumpto"><h4>9.4.) Jump-To Definitions</h4>
-</p><p>
-
-Depending other whether the function name was a user defined or a built-in,
-it will call a jump-to method for that respective type.
-<p>
-
-The built-in jump-to function utilizes a method which opens a browser at a
-specified web address. In this case it opens the unicon technical report 8,
-which contains definitions of all the built-in functions and their
-uses. Each function name contains an anchor which will allow the browser
-method to open the web page at the correct location.
-<p>
-If no internet connection is available, it loads up the UTR8 from the source file on the computer.
-</p><p>
-If it is a user defined function it moves the cursor to the line number where the function is defined, if it is located within the current project file.
-</p><p>
-
-<h3><a name="conclusions">10. Conclusions and Future Work</a></h3>
-
-The Ui program is a relatively small multi-platform IDE for Unicon.
-Its original author (C. Jeffery) is grateful for the help he
-has received from many persons improving Ui and making it less of a toy.
-Ui remains perpetually in need of more and better "polish", and the list
-of planned features is long.
-
+The source is in <code>uni/ide</code>. The window is built from Unicon's GUI
+classes[5]. These are the files to start from:
 <ul>
-<li> integration of IVIB and Ui -- like other languages' IDE's.
-<li> Emacs mode -- ground work for programmable keybindings has been laid.
-<li> integration of UDB
+<li> <code>ui.icn</code>: the main program and the layout of the window
+<li> <code>mainbar.icn</code>: the menus and what their items do
+<li> <code>commands.icn</code>: the commands and their keys
+<li> <code>ide.icn</code>: files, tabs and the tool bar
+<li> <code>buffertextlist.icn</code>: the editor
+<li> <code>idelsp.icn</code>: the client of the language server <em>ulsp</em>,
+which uses the Language Server Protocol
+<li> <code>idedebug.icn</code>: the client of the debugger <em>udb</em>, which
+uses the Debug Adapter Protocol
+<li> <code>termpane.icn</code> and <code>termscreen.icn</code>: the terminal,
+and the screen that it keeps
+<li> <code>project.icn</code> and <code>uproject.icn</code>: projects
 </ul>
+A command is added with a method of the class Mainbar, a line in the table of
+<code>commands.icn</code> if it has a key, and a call of
+<code>menu_item()</code> in the method <code>Menubar()</code>. The parts that
+draw nothing are tested by the programs in <code>tests/ide</code>.
 
-
-</p><h3><a name="references">References</a></h3>
+<h3><a name="references">References</a></h3>
 
 1.  Clinton Jeffery, Shamim Mohamed, Ray Pereda, and Robert Parlett,
 Programming with Unicon, http://unicon.org/ub/ub.pdf, 2005.
@@ -579,4 +378,13 @@ http://unicon.org/utr/utr7.html, 2006.
 Facilities for the Unicon Programming Language Version 9.3, The Univ. of
 Arizona Icon Project Document IPD281, 1996.
 
-</p></body></html>
+<p>
+
+4. Clinton Jeffery et al., Unicon Language Reference,
+http://unicon.org/utr/utr8.html.
+
+<p>
+
+5. Clinton Jeffery et al., An IVIB Primer, http://unicon.org/utr/utr6.html.
+
+</body></html>

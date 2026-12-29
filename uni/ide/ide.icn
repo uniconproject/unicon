@@ -652,13 +652,17 @@ $endif
    #
    method run(apart)
       local c
-      if /apart & uidlog.PtyBox.is_running() then {
-         show_tab("console")
-         notice(uidlog.PtyBox.name || " is running in the Console: stop it first")
-         fail
-         }
+      if /apart & uidlog.PtyBox.is_running() then return console_is_busy()
       c := debug.main_tab(CurrentTabItem()) | fail
       return debug.build(c, self, "run_built", c, apart)
+   end
+
+   #
+   # Say that no program can be started in the Console tab; fails.
+   #
+   method console_is_busy()
+      show_tab("console")
+      notice(uidlog.PtyBox.name || " is running in the Console: stop it first")
    end
 
    #
@@ -666,6 +670,14 @@ $endif
    # its source.
    #
    method run_built(exe, c, apart)
+      return run_program(exe, c.filedirectory, c.path, apart)
+   end
+
+   #
+   # Run program exe, which was made from the file at path, in directory
+   # dir: in the Console tab, or in a terminal if apart is not null.
+   #
+   method run_program(exe, dir, path, apart)
       local L, t
       L := [exe]
       # as MS Windows starts programs, their output goes to a pipe
@@ -676,10 +688,10 @@ $endif
             notice("No terminal program was found (xterm, konsole, ...)")
             fail
             }
-         return builder.run_tool(t ||| L, c.filedirectory)
+         return builder.run_tool(t ||| L, dir)
          }
       show_tab("console")
-      uidlog.PtyBox.start(L, c.filedirectory, file_name(exe), c.path) | fail
+      uidlog.PtyBox.start(L, dir, file_name(exe), path) | fail
       uidlog.PtyBox.take_focus()
       return
    end
@@ -710,32 +722,36 @@ $endif
    end
 
    #
-   # New Project save
+   # Ask for the name of a file with a file dialog that has the given
+   # title, starts in directory dir and shows the files of a type,
+   # "*.icn" or "*.uprj".  Returns the path of the file, which need not
+   # be there; fails if none is given.
    #
-   method ProjectSave(ev)
-      local fd, filename
-
+   method ask_file(title, dir, ftype)
+      local fd, name
+      /dir := dialog_directory()
+      /ftype := "*.icn"
       if /win_dialogs then {
          fd := HFileDialog()
-         fd.set_attribs("label=Project File")
+         fd.set_attribs("label=" || title)
          fd.attrib("pos=" || centred(400, 400))
-         fd.set_directory(dialog_directory())
+         fd.set_directory(dir)
+         fd.set_file_type(ftype)
          fd.show_modal()
-         filename := fd.get_result() | fail
+         name := fd.get_result() | fail
+         dir := fd.get_directory()
          }
       else {
-         filename := WinSaveDialog(&window, "Save Project As:", "", 50,
-                                   "Unicon Project (.prj)|*.prj|_
-                                    Unicon Source File (.icn)|*.icn|_
-                                    All Files(*.*)|*.*|",0,dialog_directory()) | fail
-         if filename[-2:0] == ".*" then filename[-2:0] := ""
+         name := WinSaveDialog(&window, title, "", 50,
+                               "Files (" || ftype || ")|" || ftype || "|All Files(*.*)|*.*|",
+                               0, dir) | fail
+         if name[-2:0] == ".*" then name[-2:0] := ""
          }
-
-      if /filename | filename=="" | filename[-1]==("\\"|"/") then {
-         uidlog.MsgBox.set_contents(["Enter project name to save"])
-         return
+      if name == "" | any('/\\', name[-1]) then {
+         notice("No file name was given")
+         fail
          }
-      return filename
+      return buffer_path(name, dir)
    end
 
    #
@@ -894,16 +910,27 @@ $endif
    end
 
    #
-   # IVIB
+   # Start Ivib on the interface that the current file has, or on a new
+   # one.
    #
    method on_ivib(ev)
-      local c
+      local c, L, a
       c := CurrentTabItem()
-      # ivib works on a file
-      on_save_btn() | fail
-      c := CurrentTabItem()
-      return builder.run_tool([bintool("ivib" | "ivib.exe") | "ivib", c.path],
-                              c.filedirectory)
+      L := [bintool("ivib" | "ivib.exe") | "ivib"]
+      if match("### Ivib", !CurrentEditBox().contents) then a := "Add to This File"
+      else a := ide_question(["Interface Builder (Ivib) draws windows and dialogs, and writes",
+                              "their code.  There is none of it in " || c.buffer_name() || "."],
+                             "New Interface", "Add to This File", "Cancel") | fail
+      if a == "Cancel" then fail
+      if a == "Add to This File" then {
+         # ivib works on a file
+         on_save_btn() | fail
+         c := CurrentTabItem()
+         put(L, c.path)
+         }
+      builder.run_tool(L, dialog_directory()) | fail
+      notice("Starting Interface Builder: it has a window of its own")
+      return
    end
 
    #
@@ -946,8 +973,25 @@ $endif
          "undo": eb.can_undo()
          "redo": eb.can_redo()
          "cut" | "copy": eb.has_region()
-         "definition" | "references" | "rename":
+         "definition" | "references" | "rename" | "describe" | "complete" |
+         "signature" | "format":
             lsp.is_ready() & lsp.is_unicon(CurrentTabItem())
+         "match_bracket": \eb.current_bracket()
+         "save_all": (!uidlog.FileTabSet.children).is_modified()
+         "next_tab" | "prev_tab": *uidlog.FileTabSet.children > 1
+         "close_folder": \folder.path
+         "back": *places.back > 0
+         "forward": *places.forward > 0
+         "edit_project" | "close_project" | "build_project" | "rebuild_project" |
+         "clean_project" | "run_project": {
+            uidlog.menubar.has_project() | fail
+            case command of {
+               "edit_project" | "close_project": 1
+               "run_project": debug.can_do("run")
+               default:       debug.can_do("build")
+               }
+            }
+         "remove_breakpoints": *!debug.breakpoints > 0
          default: debug.can_do(command)
          }
    end
@@ -968,20 +1012,29 @@ $endif
    # Shade the tool buttons whose commands cannot be carried out now.
    #
    method update_tools()
-      local b, p
-      # the items of the menus that depend on the debugger
+      local b, p, on
       every p := !\uidlog.menubar.key_items do
-         p[1].is_shaded_flag := if debug.can_do(p[2]) then &null else 1
+         p[1].is_shaded_flag := if can_do(p[2]) then &null else 1
       every b := !\tools do
          if can_do(\b.command) then {
             if \b.is_shaded_flag then b.clear_is_shaded()
             }
          else if /b.is_shaded_flag then b.set_is_shaded()
+      # the buttons of the panes show whether they are in view
+      every b := !\tools do
+         if \b.command == ("outline" | "bottom") then {
+            on := if uidlog.menubar.shows(b.command) then 1 else &null
+            if on ~=== b.is_checked_flag then {
+               b.is_checked_flag := on
+               b.invalidate()
+               }
+            }
    end
 
    #
    # Show the buttons of list L in the tool bar, with "|" between
-   # their groups; the usual ones if L is omitted.
+   # their groups and ">" before those at the right edge; the usual ones if
+   # L is omitted.
    #
    method set_tools(L)
       local b
@@ -999,9 +1052,9 @@ $endif
          tool("paste", , "paste", "Paste"),
          tool("find", , "find", "Find"),
          "|",
-         tool("procedure", , "insert_procedure", "Insert Procedure", "stor"),
-         tool("class", , "insert_class", "Insert Class", "kw"),
-         tool("method", , "insert_method", "Insert Method", "decl"),
+         tool("procedure", , "insert_procedure", "Insert Procedure"),
+         tool("class", , "insert_class", "Insert Class"),
+         tool("method", , "insert_method", "Insert Method"),
          "|",
          tool("build", "Build", "build", "Build"),
          tool("run", "Run", "run", "Run", "go"),
@@ -1018,7 +1071,11 @@ $endif
          "|",
          tool("restart", "Restart", "restart", "Restart"),
          tool("stop", "Stop", "stop", "Stop", "stop")
-         ])
+         ]) ||| [
+         ">",
+         tool("side", , "outline", "Side Pane"),
+         tool("below", , "bottom", "Bottom Pane")
+         ]
       tools := []
       every b := !L do
          if type(b) ~== "string" then put(tools, b)

@@ -13,6 +13,7 @@ $define BUILD_LINES 2000      # lines of output searched for an error
 
 class IdeJob : ChildProcess(
    temporary,   # name of a file that is removed when it has ended, or &null
+   name,        # how the program is called in a message
    files,       # the files that the dispatcher waits for
    # what the dispatcher keeps of what it calls tick() of
    ticker_rate, next_tick_time, ticker_count
@@ -205,6 +206,7 @@ class IdeBuild(
       local j
       j := IdeJob()
       j.temporary := tmp
+      j.name := file_name(argv[1])
       if not j.start(argv, where, self, "on_tool_output", "on_tool_end", "pipes")
       then {
          remove(\tmp)
@@ -222,8 +224,11 @@ class IdeBuild(
    method on_tool_end(j)
       delete(tools, j)
       remove(\j.temporary)
+      # its messages are in the Output tab
       if j.result() === 127 then
-         ide.notice("A program that is needed for this was not found")
+         ide.notice(j.name || " was not found")
+      else if not (j.result() === 0) & /j.stopped then
+         ide.notice(j.name || " has failed: see the Output tab")
    end
 
    method quit()

@@ -19,9 +19,10 @@ $define BOX_PAD 6             # room round the text in a box
 #
 # A line of a box: its text, what it is ("code", coloured as source,
 # "text" or "muted", or the kind of a decoration, with its mark before
-# the text).
+# the text), and non-null if it goes on with the text of the line before,
+# below which it is without a mark of its own.
 #
-record box_line(text, role)
+record box_line(text, role, goes_on)
 
 class EditorOverlay(
    editor,      # the editor the overlay is on, or &null
@@ -539,12 +540,13 @@ class EditorOverlay(
                           y + 1 + WAttrib(cw, "ascent"), t.text[c:0])
                }
             "error" | "warning" | "info": {
-               ide_glyph(tw, t.role, x, y + (lh - gs) / 2, gs,
-                         sch[case t.role of {
-                            "error":   "err"
-                            "warning": "warn"
-                            default:   "info"
-                            }])
+               if /t.goes_on then
+                  ide_glyph(tw, t.role, x, y + (lh - gs) / 2, gs,
+                            sch[case t.role of {
+                               "error":   "err"
+                               "warning": "warn"
+                               default:   "info"
+                               }])
                Fg(tw, sch.fg)
                left_string(tw, x + gs + 4, y + lh / 2, t.text)
                }
@@ -556,4 +558,15 @@ class EditorOverlay(
          y +:= lh
          }
    end
+end
+
+#
+# The box_lines of message s, whose kind is that of a decoration: a long
+# one goes on in more lines.
+#
+procedure box_message(s, kind)
+   local L
+   L := []
+   every put(L, box_line(!code_wrap([s], 80), kind, if *L > 0 then 1 else &null))
+   return L
 end

@@ -564,6 +564,32 @@ class BuffEditableTextList : EditableTextList(
    end
 
    #
+   # What find_bracket() finds now, or &null.
+   #
+   method current_bracket()
+      local k
+      if bracket_at ~=== (k := cursor_y || "," || cursor_x || "," || serial) then {
+         bracket_at := k
+         bracket := find_bracket() | &null
+         }
+      return bracket
+   end
+
+   #
+   # Go from the bracket at the cursor to behind its partner, from where
+   # the same command goes back.
+   #
+   method goto_match()
+      local L
+      L := find_bracket() | {
+         ide.notice("There is no bracket with a partner at the cursor")
+         fail
+         }
+      show_range(L[3], L[4] + 1)
+      return
+   end
+
+   #
    # The place of the partner of bracket c at column p of line i: a
    # list of its line and column.  At most 2000 lines are looked
    # through; brackets in comments and literals do not count.
@@ -667,7 +693,7 @@ class BuffEditableTextList : EditableTextList(
    method draw(subject_x, subject_y, vx, vy, vw, vh)
       local W, sch, first, last, i, ly, tx, gw, s, sel, br, decos, d, p,
          a, b, x1, x2, xs, runs, r, c, base, lead, ca, cb, n, worst, mx, my,
-         coloured, has_exec, has_break, k
+         coloured, has_exec, has_break
       static rank, draw_string, text_width
       initial {
          # not the ones for text of any kind
@@ -689,11 +715,7 @@ class BuffEditableTextList : EditableTextList(
       sel := selection() | &null
       decos := decoration_lines()
       coloured := is_coloured() | &null
-      if bracket_at ~=== (k := cursor_y || "," || cursor_x || "," || serial) then {
-         bracket_at := k
-         bracket := find_bracket() | &null
-         }
-      br := bracket
+      br := current_bracket()
 
       Fg(W, sch.bg)
       FillRectangle(W, vx, vy, vw, vh)

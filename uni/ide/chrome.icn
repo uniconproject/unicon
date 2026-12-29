@@ -40,6 +40,14 @@ class IdeMenuBar : MenuBar()
       unique_end()
    end
 
+   #
+   # A menu opens: its items are shaded as the state of the IDE has it now.
+   #
+   method set_which_open(x)
+      if \x ~=== which_open then ide.update_tools()
+      return self.MenuBar.set_which_open(x)
+   end
+
    method display(buffer_flag)
       local cw
       self.MenuBar.display(1)

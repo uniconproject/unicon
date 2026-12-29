@@ -15,6 +15,8 @@ $include "guih.icn"
 procedure ide_glyph(W, name, x, y, size, c)
    local cw, k, lw, L, a
    /size := 16
+   # the parts of a program have pictures of their own
+   if draw_editorimg(W, name, x, y, size) then return
    k := size / 16.0
    lw := integer(k + 0.25)
    lw <:= 1
@@ -53,11 +55,6 @@ procedure ide_glyph(W, name, x, y, size, c)
             DrawArc(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
                     ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]),
                     a[6], a[7])
-         "text": {
-            WAttrib(cw, "font=sans," || integer(k * 10) || ",bold")
-            center_string(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
-                          a[4])
-            }
          "fg":
             Fg(cw, if a[2] == "paper" then ide_scheme().bg else c)
          }
@@ -105,7 +102,6 @@ end
 # in the square of 16.  A list of points gives x and y alternately.
 #
 procedure ide_glyph_parts(name)
-   local s
    static T
    initial {
       T := table()
@@ -127,17 +123,14 @@ procedure ide_glyph_parts(name)
                      ["line", 5,8, 11,8], ["line", 5,11, 11,11]]
       T["find"] := [["ring", 2, 2, 8, 8], ["line", 9,9, 14,14],
                     ["line", 10,9, 14,13]]
-      # the badge that it has in the outline, and a plus
-      every s := "procedure" | "class" | "method" do
-         T[s] := [["box", 0, 0, 12, 12], ["box", 14, 10, 1, 5],
-                  ["box", 12, 12, 5, 1], ["fg", "paper"],
-                  ["text", 6, 6, if s == "method" then "m" else map(s[1], &lcase, &ucase)]]
       T["build"] := [["box", 2, 2, 9, 5], ["box", 5, 7, 3, 8],
                      ["box", 11, 3, 3, 3]]
       T["run"] := [["poly", 4,2, 13,8, 4,14]]
       T["debug"] := [["disc", 4, 5, 8, 9], ["disc", 5, 2, 6, 5],
                      ["line", 1,7, 4,8], ["line", 15,7, 12,8],
                      ["line", 1,13, 4,11], ["line", 15,13, 12,11]]
+      T["side"] := [["rect", 1, 2, 13, 11], ["box", 1, 2, 5, 12]]
+      T["below"] := [["rect", 1, 2, 13, 11], ["box", 1, 9, 14, 5]]
       T["stop"] := [["box", 3, 3, 10, 10]]
       T["pause"] := [["box", 4, 3, 3, 10], ["box", 10, 3, 3, 10]]
       T["over"] := [["curve", 2,9, 5,4, 11,4, 14,9],
@@ -253,7 +246,6 @@ class ToolButton : Button(
             "go":   sch.go
             "stop": sch.stop
             "warn": sch.warn
-            "stor" | "kw" | "decl": sch[colour]
             default: ide_mix(sch.text, sch.muted, 0.35)
             }
          }
@@ -284,11 +276,14 @@ end
 # for them.
 #
 class IdeToolBar : Component(
-   tools        # the buttons, and "|" where a group ends
+   tools,       # the buttons, "|" where a group ends, and ">" where the
+                # buttons at the right begin
+   gap          # the room at ">"
    )
 
    #
-   # Show the tools of list L: ToolButtons, and "|" between groups.
+   # Show the tools of list L: ToolButtons, "|" between groups and ">"
+   # before those that are at the right edge.
    #
    method set_tools(L)
       local c
@@ -314,25 +309,35 @@ class IdeToolBar : Component(
    end
 
    method compute_absolutes()
-      local c, tx, n
+      local c, tx, n, total
       self.Component.compute_absolutes()
+      every (!children).compact := &null
+      if (total := row_width(tools)) > w then {
+         every (!children).compact := 1
+         total := row_width(tools)
+         }
+      gap := 9
+      if w > total then gap +:= w - total
       tx := 8
       every c := !tools do
-         if type(c) == "string" then tx +:= 9
-         else {
-            c.compact := &null
-            tx +:= c.wanted_width(cwin, h - 9) + 2
-            }
-      if tx > w then every (!children).compact := 1
-      tx := 8
-      every c := !tools do
-         if type(c) == "string" then tx +:= 9
+         if type(c) == "string" then tx +:= if c == ">" then gap else 9
          else {
             n := c.wanted_width(cwin, h - 9)
             c.set_pos(tx, 4)
             c.set_size(n, h - 9)
             tx +:= n + 2
             }
+   end
+
+   #
+   # The width of the row of the tools in list L, as they are now.
+   #
+   method row_width(L)
+      local c, n
+      n := 14
+      every c := !L do
+         n +:= if type(c) == "string" then 9 else c.wanted_width(cwin, h - 9) + 2
+      return n
    end
 
    method display(buffer_flag)
@@ -346,7 +351,8 @@ class IdeToolBar : Component(
       DrawLine(cw, x, y + h - 1, x + w - 1, y + h - 1)
       tx := x + 8
       every c := !tools do
-         if type(c) == "string" then {
+         if c === ">" then tx +:= gap
+         else if type(c) == "string" then {
             DrawLine(cw, tx + 3, y + 8, tx + 3, y + h - 9)
             tx +:= 9
             }

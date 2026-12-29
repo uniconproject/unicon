@@ -150,6 +150,7 @@ class UIDE : Dialog(
    method pre_ui_initialize()
       local blank_window, error_msg, fh
       ui_Preferences := DialogPreferences()
+      ide_own_colours := table()
       error_msg := menubar.load_config()
       /ide_keys := ide_default_keys()
       # The dark colours bring a palette for the toolkit's components.
@@ -159,6 +160,7 @@ class UIDE : Dialog(
          ide_set_scheme("dark")
          if GuiThemeIsFlat() then SetGuiTheme("flat", ide_palette())
          }
+      else ide_set_scheme("light")
       chrome_font := GuiThemePickFont() | "sans,12"
       dialog_font := chrome_font
       if \ide_ui_size then {
@@ -656,7 +658,7 @@ initially(files)
    # contains the main ide functions
    ide := IDE()
    uidlog := self
-   menubar := Mainbar(UProject())
+   menubar := Mainbar()
    startfiles := \files | []
    panes := [&null, &null]
    edges := [pane_edge(1, "sb h double arrow"), pane_edge(2, "sb v double arrow")]

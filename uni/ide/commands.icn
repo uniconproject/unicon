@@ -82,9 +82,11 @@ procedure ide_commands()
          ide_command("find_next",  ["F3"],             "on_find_next"),
          ide_command("find_prev",  ["S-F3"],           "on_find_prev"),
          ide_command("goto_line",  ["C-g"],            "on_goto_line"),
+         ide_command("match_bracket", ["C-]"],         "on_match_bracket"),
          ide_command("definition", ["F12"],            "on_definition"),
          ide_command("references", ["S-F12"],          "on_references"),
          ide_command("describe",   ["F1"],             "on_describe"),
+         ide_command("reference",  ["S-F1"],           "on_reference"),
          ide_command("next_problem", ["F8"],           "on_next_problem"),
          ide_command("prev_problem", ["S-F8"],         "on_prev_problem"),
          ide_command("next_change", ["M-F5"],          "on_next_change"),
@@ -135,8 +137,8 @@ end
 #
 # How keys arrive: Control with a letter is the control character with
 # &control set (so Ctrl+I is Tab, Ctrl+M is Return and Ctrl+H is
-# Backspace); Control with Space is "\0" and with / is "\x1f" under X11
-# and "/" under SDL; with a digit or other punctuation it is the plain
+# Backspace); Control with Space is "\0", with / is "\x1f" and with ] is
+# "\x1d" under X11, and "/" and "]" under SDL; with a digit or other punctuation it is the plain
 # character.  The Command key of macOS and Alt set &meta and leave the
 # character as it is.  Function and cursor keys are integers; Shift
 # with Tab is an integer of its own under X11 and SDL.
@@ -182,6 +184,7 @@ $endif
          "\e":        "Esc"
          " " | "\0":  if \cmd then "Space"
          "\x1f":      if \cmd then "/"
+         "\x1d":      if \cmd then "]"
          default:
             if /cmd & not &meta then fail
             else if c < 32 then char(c + 96)

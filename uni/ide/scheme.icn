@@ -46,6 +46,8 @@ record IdeScheme(
 
 global ide_scheme_now   # the scheme in use
 global ide_colours      # the scheme a user chose: "light" or "dark"
+global ide_own_colours  # the colours a user chose: "light.com", the name of a
+                        # scheme and of its field -> the colour
 
 #
 # A colour from six hexadecimal digits.
@@ -54,6 +56,37 @@ procedure ide_hex(s)
    local c := ""
    s ? while c ||:= (integer("16r" || move(2)) * 257) || ","
    return c[1:-1]
+end
+
+#
+# The digits of a colour, as ide_hex() takes them.
+#
+procedure ide_to_hex(c)
+   local s, n
+   static hex
+   initial hex := "0123456789ABCDEF"
+   s := ""
+   c ? while n := integer(tab(many(&digits))) / 257 do {
+      s ||:= hex[n / 16 + 1] || hex[n % 16 + 1]
+      move(1)
+      }
+   return s
+end
+
+#
+# The colour that s names: six hexadecimal digits, with or without a
+# "#", or a colour name of Unicon.  Fails if there is none.
+#
+procedure ide_colour_named(s)
+   s := trim(s, , 0)
+   s ? {
+      ="#"
+      if *tab(many(&digits ++ 'abcdefABCDEF')) = 6 & pos(0) then return ide_hex(s[-6:0])
+      }
+   return ColorValue("" ~== s) ? {
+      # the value may have an alpha at its end
+      (tab(many(&digits)) || =",") || (tab(many(&digits)) || =",") || tab(many(&digits))
+      }
 end
 
 procedure ide_light_scheme()
@@ -116,15 +149,32 @@ end
 # The scheme in use; the light one until another is chosen.
 #
 procedure ide_scheme()
-   return \ide_scheme_now | (ide_scheme_now := ide_light_scheme())
+   return \ide_scheme_now | ide_set_scheme()
+end
+
+#
+# The scheme of the given name with the colours of table own in it.
+#
+procedure ide_make_scheme(name, own)
+   local sch, k
+   sch := if \name == "dark" then ide_dark_scheme() else ide_light_scheme()
+   every k := key(\own) do k ? {
+      if =sch.name & ="." then sch[tab(0)] := own[k]
+      }
+   # what goes with another background, unless the user chose that too
+   if \(\own)[sch.name || ".bg"] then {
+      sch.gutter_bg := sch.bg
+      if /own[sch.name || ".curline"] then sch.curline := ide_mix(sch.bg, sch.fg, 0.07)
+      if /own[sch.name || ".sel"] then sch.sel := ide_mix(sch.bg, sch.accent, 0.35)
+      }
+   return sch
 end
 
 #
 # Choose the scheme by name: "dark", or the light one.
 #
 procedure ide_set_scheme(name)
-   return ide_scheme_now :=
-      if \name == "dark" then ide_dark_scheme() else ide_light_scheme()
+   return ide_scheme_now := ide_make_scheme(name, ide_own_colours)
 end
 
 #

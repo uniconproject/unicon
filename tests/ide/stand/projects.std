@@ -1,0 +1,37 @@
+a new one: is not there
+   pr in local/project.tmp/ makes pr with unicon, options "" and ""
+   files:
+saved: yes
+read again: loaded
+   pr in local/project.tmp/ makes prog with unicon, options "-u" and "-G"
+   files: main.icn other.icn
+the makefile
+   # The IDE ui writes this makefile for the project pr.
+   UC=unicon
+   UFLAGS=-u
+   LFLAGS=-G
+   TARGET=prog
+   UFILES=main.u other.u
+   
+   .PHONY: all clean deps
+   
+   all: $(TARGET)
+   
+   $(TARGET): $(UFILES)
+   	$(UC) $(LFLAGS) -o $(TARGET) $(UFILES)
+   
+   %.u: %.icn
+   	$(UC) $(UFLAGS) -c $*
+   
+   clean:
+   	rm -f $(UFILES) $(TARGET) uniclass.dir uniclass.pag
+   
+   # what each file depends on, at the end of this makefile
+   deps:
+   	-unidep -nb -f pr_uprjMakefile main.icn other.icn
+dependencies stay when nothing else changes
+   main.u : main.icn
+and go when something does
+   "\t-unidep -nb -f pr_uprjMakefile main.icn other.icn"
+a list with blanks, CRLF and paths
+   a.icn b.icn

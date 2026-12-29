@@ -152,7 +152,7 @@ class IdeLsp : Ticker(
       client := LspClient(cmd, log)
       client.listen("textDocument/publishDiagnostics", self, "on_diagnostics")
       # without a folder, a file is looked at with those in its directory
-      if client.start(path_to_uri(\ide.folder.path) | &null) then {
+      if client.start(path_to_uri(\ide.folder.path) | &null, capabilities()) then {
          state := "starting"
          gui::dispatcher.add_input(inf := client.input(), self)
          every open_doc(!docs)
@@ -164,6 +164,17 @@ class IdeLsp : Ticker(
          }
       show_state()
       return is_connected()
+   end
+
+   #
+   # What the server is told of this client: it asks for the new name when
+   # the old one can be renamed, and has the user look at the edits that
+   # are not certain.
+   #
+   method capabilities()
+      return table("textDocument", table("rename", table("prepareSupport", "__true__")),
+                   "workspace", table("workspaceEdit",
+                      table("documentChanges", "__true__", "changeAnnotationSupport", table())))
    end
 
    #
@@ -1126,13 +1137,13 @@ class IdeLsp : Ticker(
    # The box_lines of the problems in line i, at column c if given.
    #
    method problem_lines(eb, i, c)
-      local L, d, p, s
+      local L, d, p
       L := []
       every d := eb.decorations_on(i) do
          if d.kind == ("error" | "warning" | "info") & \d.text then {
             p := eb.decoration_span(d, i) | next
             if /c | p[1] <= c < p[2] then
-               every s := !code_wrap([d.text], 80) do put(L, box_line(s, d.kind))
+               every put(L, !box_message(d.text, d.kind))
             }
       return L
    end
@@ -1300,10 +1311,9 @@ class IdeLsp : Ticker(
    end
 
    #
-   # Show the Locations of list result, each of them a what of the name
-   # that ask was about, in the Results tab.
+   # The ide_place_rows of the Locations in list result, in order.
    #
-   method show_places(result, ask, what)
+   method place_rows(result)
       local rows, r, L, x, texts, some
       texts := table()
       L := []
@@ -1316,13 +1326,30 @@ class IdeLsp : Ticker(
          every x := !L do x[1] := x[4].name := ide.search.name_of(\x[4].path)
       rows := []
       every x := !sortf(sortf(sortf(L, 3), 2), 1) do put(rows, x[4])
+      return rows
+   end
+
+   #
+   # Show rows, a list of ide_place_rows, in the Results tab.
+   #
+   method show_rows(rows)
+      ide.search.clear()
+      uidlog.ResultBox.set_rows(rows)
+      ide.show_tab("results")
+   end
+
+   #
+   # Show the Locations of list result, each of them a what of the name
+   # that ask was about, in the Results tab.
+   #
+   method show_places(result, ask, what)
+      local rows
+      rows := place_rows(result)
       if *rows = 0 then {
          ide.notice("No " || what || "s of " || ask.what[3] || " were found")
          return
          }
-      ide.search.clear()
-      uidlog.ResultBox.set_rows(rows)
-      ide.show_tab("results")
+      show_rows(rows)
       ide.notice(*rows || " " || what || (if *rows = 1 then "" else "s") || " of " ||
                  ask.what[3])
    end
@@ -1353,11 +1380,8 @@ class IdeLsp : Ticker(
    # Say s, why something was not done, at the name that ask was about.
    #
    method refuse(ask, s)
-      local L
-      L := []
-      every put(L, box_line(!code_wrap([s], 80), "error"))
       tip_mx := &null
-      overlay.show_tip(ide.CurrentEditBox(), L, ask.line, ask.col)
+      overlay.show_tip(ide.CurrentEditBox(), box_message(s, "error"), ask.line, ask.col)
       ide.notice(s)
    end
 
@@ -1407,8 +1431,12 @@ class IdeLsp : Ticker(
       return /d.dirty & d.version = T[d] & d
    end
 
+   #
+   # Make the edits of the WorkspaceEdit result, and list those that the
+   # server is not certain of: they are not made.
+   #
    method on_rename(result, error, ask)
-      local t, n, u, d, c, files
+      local t, n, u, d, c, files, x, e, unsure, old, new
       if not is_current(ask) then return
       if /result then {
          ask_new_name(ask.what[1], ask.what[2],
@@ -1416,8 +1444,21 @@ class IdeLsp : Ticker(
          return
          }
       n := files := 0
-      t := \result["changes"] | table()
-      every d := doc_named(key(t)) do
+      unsure := []
+      t := \result["changes"] | &null
+      if /t then {
+         t := table()
+         every x := !\result["documentChanges"] do {
+            u := x["textDocument"]["uri"]
+            every e := !x["edits"] do
+               if \e["annotationId"] then put(unsure, table("uri", u, "range", e["range"]))
+               else {
+                  /t[u] := []
+                  put(t[u], e)
+                  }
+            }
+         }
+      every d := doc_named(key(t) | (!unsure)["uri"]) do
          if not is_same(d, ask.what[3]) then
             return ide.notice("The text of " || d.tab.buffer_name() ||
                               " has changed: nothing is renamed")
@@ -1437,11 +1478,40 @@ class IdeLsp : Ticker(
          apply_edits(d, t[u])
          }
       if ide.CurrentTabItem() ~=== c then uidlog.FileTabSet.set_which_one(c)
-      ide.notice("Renamed " || ask.what[2].what[3] || " to " || ask.what[1] || " in " || n ||
-                 (if n = 1 then " place" else " places") ||
-                 (if files > 1 then " of " || files || " files, which are not saved yet"
-                  else ""))
+      old := ask.what[2].what[3]
+      new := ask.what[1]
+      every x := !unsure do move_place(x["range"], \t[x["uri"]], *new - *old)
+      if *(x := place_rows(unsure)) > 0 then {
+         push(x, copy(x[1]))
+         x[1].kind := "file"
+         x[1].name := "Not renamed: " || count_uses(*unsure, old) || " to check"
+         x[1].text := string((!\result["changeAnnotations"])["description"]) | ""
+         show_rows(x)
+         }
+      ide.notice("Renamed " || count_uses(n, old) || " to " || new ||
+                 (if files > 1 then " in " || files || " files, which are not saved yet" else "") ||
+                 (if *unsure > 0 then "; " || count_uses(*unsure) || " to check" else ""))
       ide.sync()
+   end
+
+   #
+   # "n uses of name", or only "n uses".
+   #
+   method count_uses(n, name)
+      return n || (if n = 1 then " use" else " uses") || (" of " || \name | "")
+   end
+
+   #
+   # Move the LSP Range r by what the TextEdits of list L before it on its
+   # line change: each makes the line n characters longer.
+   #
+   method move_place(r, L, n)
+      local e, k
+      k := 0
+      every e := (!L)["range"]["start"] do
+         if e["line"] = r["start"]["line"] & e["character"] < r["start"]["character"] then k +:= n
+      every (r["start" | "end"])["character"] +:= k
+      return
    end
 
    #

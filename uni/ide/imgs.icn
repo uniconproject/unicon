@@ -1,0 +1,233 @@
+################################################################
+#
+#   File:         imgs.icn
+#
+#   Subject:  The Icons for the Parts of a Program, in the Outline and
+#             on the Buttons That Insert Them.
+#
+#   Author: Nolan Clayton
+#
+#   Date:      May 26, 04
+#
+################################################################
+
+import gui
+$include "guih.icn"
+
+#
+# Editor Imgs Proc: the image for the kind of node s; fails if it has
+# none.
+#
+procedure editorimgs(s)
+
+   return case s of {
+      "class":
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~wwwww~~~~~yy~~_
+~wjjjjjw~~~yLLy~_
+~wjjjjjw~~~yLLy~_
+~wjjjsssss~~yy~~_
+~wjjsFFS++s~~~~~_
+~wjjsFFS++s~~~~~_
+~~wwsSS+nnnnn~~~_
+~~~~s++nAANaan~~_
+~qq~s++nAANaan~~_
+qDDq~ssnNNaaan~~_
+qDDq~~~naaaaan~~_
+~qq~uu~naaaaan~~_
+~~~uHHu~nnnnn~~~_
+~~~uHHu~~~~~~~~~_
+~~~~uu~~~~~~~~~~_
+"
+
+      "method" | "initially" :
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~yy~~~_
+~~~~~~~~~~yLLy~~_
+~~~~~~~~~~yLLy~~_
+~~~~~~~~~~~yy~~~_
+~~qq~~~~~~~~~~~~_
+~qDDq~~~~~~~~~~~_
+~qDDq~~~~~~~~~~~_
+~~qq~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~uu~~~~~~~~_
+~~~~~uHHu~~~~~~~_
+~~~~~uHHu~~~~~~~_
+~~~~~~uu~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      "procedure" :
+         "16,c1,_
+~~wwww~~~~~~~~~~_
+~wjjjjw~~~~~~~~~_
+~wjjjjw~~~~~~~~~_
+~wjjjjw~~~~~~~~~_
+~wjjjjw~~~~~~~~~_
+~~wwwwssss~~~~~~_
+~~~~~s++++s~~~~~_
+~~~~~s++++s~~~~~_
+~~~~~s++++s~~~~~_
+~~~~~s++++s~~~~~_
+~~~~~~ssssnnnn~~_
+~~~~~~~~~naaaan~_
+~~~~~~~~~naaaan~_
+~~~~~~~~~naaaan~_
+~~~~~~~~~naaaan~_
+~~~~~~~~~~nnnn~~_
+"
+
+      "$include":
+         "16,c1,_
+~~~~~~~~>>~~~~~~_
+~~~~~~~>ii>>~~~~_
+~~~~~~>iVVVV>>~~_
+~~~~~>iVVIVVVV>~_
+~~~~>iVVVVIVVVV>_
+~~~>iVVVIVVIVVi>_
+~~>iVVVVVIVVVi>~_
+~>>VVVVIVVVVi>>~_
+~>>>VVVVVVVi>,>>_
+~>,,>>VVVVi>,Q>~_
+~>QQ,,>>ii>,Q>~~_
+~~>>QQ,,>>,Q>~~~_
+~~~~>>QQ,,Q>~~~~_
+~~~~~~>>QQ>~~~~~_
+~~~~~~~~>>~~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      "link" | "links" :
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~~~~~222~~~~~~~_
+~~~~~25652~~~~~~_
+~~~~2522252~~~~~_
+~~~~2623262~~~~~_
+~~~~2522252~~~~~_
+~~~~2624262~~~~~_
+~~~~~22422~~~~~~_
+~~~~2624262~~~~~_
+~~~~2522252~~~~~_
+~~~~2623262~~~~~_
+~~~~2522252~~~~~_
+~~~~~25652~~~~~~_
+~~~~~~222~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      "package":
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~~~~~~aa~~~~~~~_
+~~~~~aa,,AA~~~~~_
+~~~aaAAdddAAA~~~_
+~aa,,,dAAAd,,AA~_
+~a,dddA,,AddddA~_
+~a,,dAd,,dAdddA~_
+~a,,dA,dddAdddA~_
+~a,,dA,,ddAdddA~_
+~a,,dA,,ddAdddA~_
+~a,,dA,,ddAdddA~_
+~AA,dA,,ddAddAA~_
+~~~AAA,,ddAAA55~_
+~~~~~AA,dAA55~~~_
+~~~~~~~AA55~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      "record":
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~wwwwwww~~~~~~~_
+~wjjjjjjjw~~~~~~_
+~wjjjjjjjw~~~~~~_
+~wjjjjssssssss~~_
+~wjjjs++++++++s~_
+~wjjjs++++++++s~_
+~wjjjs++++++++s~_
+~~wwws++++++++s~_
+~~~~~s++++++++s~_
+~~~~~s++++++++s~_
+~~~~~~ssssssss~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      "global":
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~nnnnnn~~~~~_
+~~~~naaaaaan~~~~_
+~~~~naNNaaan~~~~_
+~~~~naNNaaan~~~~_
+~~~~naaaaaan~~~~_
+~~~~naaaaaan~~~~_
+~~~~naaaaaan~~~~_
+~~~~naaaaaan~~~~_
+~~~~~nnnnnn~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      "field" | "fields":
+         "16,c1,_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~yyyy~~~~~~_
+~~~~~yLLLLy~~~~~_
+~~~~~yLLLLy~~~~~_
+~~~~~yLLLLy~~~~~_
+~~~~~yLLLLy~~~~~_
+~~~~~~yyyy~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+~~~~~~~~~~~~~~~~_
+"
+
+      default: fail
+      }
+end
+
+#
+# Draw the image for s in a square of size pixels at x, y of window W: in
+# its middle, or twice as large where there is room for that.  Fails if s
+# has no image.
+#
+procedure draw_editorimg(W, s, x, y, size)
+   local img, n, row
+   static large
+   initial large := table()
+   img := editorimgs(s) | fail
+   n := 16
+   if size >= 32 then {
+      if /large[s] then img ? {
+         large[s] := "32," || (move(3) & tab(find(",") + 1))
+         while row := move(16) do {
+            n := ""
+            every n ||:= repl(!row, 2)
+            large[s] ||:= n || n
+            }
+         }
+      img := large[s]
+      n := 32
+      }
+   DrawImage(W, x + (size - n) / 2, y + (size - n) / 2, img)
+   return
+end

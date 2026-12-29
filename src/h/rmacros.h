@@ -1456,6 +1456,16 @@ static inline word uq_char_key(const unsigned char *p, int w)
 #endif                                  /* Concurrent */
 
 /*
+ * The free bytes of region rp, in the part in use and past it.
+ */
+#define RegionFree(rp) ((word)((rp)->size - DiffPtrs((rp)->free, (rp)->base)))
+
+/*
+ * The bytes of region rp that were not live at its last collection.
+ */
+#define RegionGain(rp) ((rp)->size - (rp)->kept)
+
+/*
  * C stack headroom kept free above the low end of a C stack.  interp()
  * uses it for a native co-expression; cstack_peril() uses it for &main
  * and for threads.  init.r is built for the compiler as well, so the

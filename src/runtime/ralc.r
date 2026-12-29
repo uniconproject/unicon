@@ -1395,6 +1395,54 @@ deallocate_macro(deallocate_1,E_BlkDeAlc)
 deallocate_macro(deallocate,0)
 #endif                                  /* MultiProgram */
 
+/*
+ * hasroom - see if region rp, just collected, has want bytes free, and if
+ *  so, that nbytes of them are in the part in use.
+ */
+static int hasroom(struct region *rp, word want, word nbytes)
+{
+   if (RegionFree(rp) < want)
+      return 0;
+   if (DiffPtrs(rp->end, rp->free) < nbytes)
+      openregion(rp, nbytes);
+   return 1;
+}
+
+/*
+ * enoughfree - the bytes that a collection of region rp, made for a request of
+ *  nbytes, has to leave free for the program to go on without a new region.
+ *  To reduce thrashing, that is part of what it allocates between two.  The
+ *  region of a thread starts small, and with much live data in the others it
+ *  may never have enough.
+ */
+static word enoughfree(struct region *rp, word nbytes)
+{
+   word want = (regionroom(rp) / 100) * memcushion;
+#ifdef Concurrent
+   word least = threadroom(rp) / 4;
+
+   if (want < least)
+      want = least;
+#endif                                  /* Concurrent */
+   return want < nbytes ? nbytes : want;
+}
+
+#ifdef Concurrent
+/*
+ * emptiest - find the region that a collection may leave with the most free:
+ *  curr or a public region at least half as large.
+ */
+static struct region *emptiest(struct region *curr, struct region *public)
+{
+   struct region *rp, *best = curr;
+
+   for (rp = public; rp; rp = rp->Tnext)
+      if (rp->size >= curr->size/2 && RegionGain(rp) > RegionGain(best))
+         best = rp;
+   return best;
+}
+#endif                                  /* Concurrent */
+
 #begdef reserve_macro(f,e_tenurestring,e_tenureblock)
 /*
  * reserve -- ensure space in either string or block region.
@@ -1402,9 +1450,9 @@ deallocate_macro(deallocate,0)
  *   1. check for space in current region.
  *   2. check for space in older regions.
  *   3. check for space in newer regions.
- *   4. set goal of 10% of size of newest region.
+ *   4. set goal of a part of the room opened after a collection.
  *   5. collect regions, newest to oldest, until goal met.
- *   6. allocate new region at 200% the size of newest existing.
+ *   6. allocate new region at 200% the size of the largest collected.
  *   7. reset goal back to original request.
  *   8. collect regions that were too small to bother with before.
  *   9. search regions, newest to oldest.
@@ -1414,7 +1462,7 @@ deallocate_macro(deallocate,0)
 char *f(int region, word nbytes)
 {
    struct region **pcurr, *curr_private, *rp;
-   word want, newsize;
+   word want, newsize, big;
    extern int qualfail;
 #ifdef Concurrent
    int mtx_heap;
@@ -1469,35 +1517,29 @@ char *f(int region, word nbytes)
     */
    while (curr_private->next)
       curr_private = curr_private->next;
+   big = curr_private->size;
 
    /*
-    * Need to collect garbage.  To reduce thrashing, set a minimum requirement
-    *  of 10% of the size of the newest region, and collect regions until that
-    *  amount of free space appears in one of them.
+    * Need to collect garbage.  Collect regions until one of them has enough
+    *  free.  The first collection counts the live data in all block regions,
+    *  so only those with enough garbage are tried after it.
     */
-   want = (curr_private->size / 100) * memcushion;
-   if (want < nbytes)
-      want = nbytes;
+   *pcurr = curr_private;
+   collect(region);
+   want = enoughfree(curr_private, nbytes);
+   if (hasroom(curr_private, want, nbytes))
+      return curr_private->free;
 
-   for (rp = curr_private; rp; rp = rp->prev)
-      if (rp->size >= want) {   /* if large enough to possibly succeed */
+   for (rp = curr_private->prev; rp; rp = rp->prev)
+      if ((rp->live ? RegionGain(rp) : rp->size) >= want) {
          *pcurr = rp;
          collect(region);
-         if (DiffPtrs(rp->end,rp->free) >= want)
+         if (hasroom(rp, want, nbytes))
             return rp->free;
          }
 #else                                   /* Concurrent */
 
-   want = (curr_private->size / 100) * memcushion;
-   if (want < nbytes)
-      want = nbytes;
-
    SUSPEND_THREADS();
-   collect(region); /* try to collect the private region first */
-   if (DiffPtrs(curr_private->end,curr_private->free) >= want) {
-      RESUME_THREADS();
-      return curr_private->free;
-      }
 
 /* Only the GC is running  */
    if (region == Strings) {
@@ -1509,15 +1551,32 @@ char *f(int region, word nbytes)
       p_publicheap = &public_blockregion;
       }
 
-   /* look in the public heaps, */
+   if ((rp = emptiest(curr_private, *p_publicheap)) != curr_private) {
+      curr_private = swap2publicheap(curr_private, rp, p_publicheap);
+      *pcurr = curr_private;
+      }
+   collect(region);
+   want = enoughfree(curr_private, nbytes);
+   if (hasroom(curr_private, want, nbytes)) {
+      RESUME_THREADS();
+      return curr_private->free;
+      }
+   big = curr_private->size;
+
+   /*
+    * Look in the public heaps.  The collection counted the live data in all
+    *  block regions, so only those with enough garbage are tried.
+    */
    for (rp = *p_publicheap; rp; rp = rnext) {
       rnext = rp->Tnext;                /* rp leaves the list if it is tried */
-      /* if large enough to possibly succeed */
-      if (rp->size >= want && rp->size>=curr_private->size/2) {
+      if ((rp->live ? RegionGain(rp) : rp->size) >= want &&
+          rp->size >= curr_private->size/2) {
+         if (big < rp->size)
+            big = rp->size;
          curr_private = swap2publicheap(curr_private, rp, p_publicheap);
          *pcurr = curr_private;
          collect(region);
-         if (DiffPtrs( curr_private->end, curr_private->free) >= want){
+         if (hasroom(curr_private, want, nbytes)) {
             RESUME_THREADS();
             return curr_private->free;
             }
@@ -1532,10 +1591,14 @@ char *f(int region, word nbytes)
 
    /*
     * That didn't work.  Allocate a new region with a size based on the
-    * newest previous region. memgrowth is a percentile number (defaulting
-    * to 200, meaning "double each time"), so divide by 100.
+    * largest region that was collected.  memgrowth is a percentile number
+    * (defaulting to 200, meaning "double each time"), so divide by 100.
     */
-   newsize = (curr_private->size / 100) * memgrowth;
+   newsize = (big / 100) * memgrowth;
+#ifdef Concurrent
+   if (newsize < threadroom(curr_private))
+      newsize = threadroom(curr_private);
+#endif                                  /* Concurrent */
    if (newsize < (nbytes + memcushion))
       newsize = nbytes + memcushion;
    if (newsize < MinAbrSize)
@@ -1616,7 +1679,7 @@ char *f(int region, word nbytes)
          curr_private = swap2publicheap(curr_private, rp, p_publicheap);
          *pcurr = curr_private;
          collect(region);
-         if (DiffPtrs(curr_private->end,curr_private->free) >= want){
+         if (hasroom(curr_private, want, nbytes)) {
             RESUME_THREADS();
             return curr_private->free;
             }
@@ -1630,7 +1693,7 @@ char *f(int region, word nbytes)
       if (rp->size >= want) {           /* if not collected earlier */
          *pcurr = rp;
          collect(region);
-         if (DiffPtrs(rp->end,rp->free) >= want)
+         if (hasroom(rp, want, nbytes))
             return rp->free;
          }
 
@@ -1795,8 +1858,10 @@ struct region *newregion(word nbytes, word stdsize, int region)
             rp->live = NULL;
             }
          if (rp->base != NULL) {
-            rp->end = rp->base + rp->size;
+            rp->end = rp->base;
             rp->catfree = rp->catend = NULL;
+            rp->kept = 0;
+            openregion(rp, nbytes);
             rp->next = rp->prev = NULL;
 #ifdef Concurrent
             rp->Tnext=NULL;

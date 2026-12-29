@@ -88,6 +88,11 @@ word coll_str = 0;              /* collections in string region */
 word coll_blk = 0;              /* collections in block region */
 word coll_tot = 0;              /* total collections */
 #endif                          /* MultiProgram */
+static word swept;              /* bytes of stacks gone through by a collection */
+#ifdef Concurrent
+static AtomicWord gcthreads = 1;        /* threads at the last collection */
+#endif                                  /* Concurrent */
+static AtomicWord livebytes = 0; /* in all regions after the last collection */
 word alcnum = 0;                /* co-expressions allocated since g.c. */
 word alcmax = AlcMax;           /* co-expressions allowed before a g.c. */
 #ifdef Concurrent
@@ -483,12 +488,17 @@ void initalloc(word codesize)
    ps->free = ps->base = (char *)AllocReg(ps->size);
    if (ps->free == NULL)
       error(NULL, "insufficient memory for string region");
-   ps->end = ps->base + ps->size;
+   ps->end = ps->base;
    ps->catfree = ps->catend = NULL;
+   ps->kept = 0;
+   ps->live = NULL;
+   openregion(ps, 0);
 
    pb = p->blockregion;
    if (!allocblkregion(pb))
       error(NULL, "insufficient memory for block region");
+   pb->kept = 0;
+   openregion(pb, 0);
 
    if (p == &rootpstate) {
       if ((quallist = (dptr *)malloc(qualsize)) == NULL)
@@ -525,10 +535,15 @@ void initalloc(word codesize)
    curblock->Gnext = curblock->Gprev = NULL;
    if ((strfree = strbase = (char *)AllocReg(ssize)) == NULL)
       error(NULL, "insufficient memory for string region");
-   strend = strbase + ssize;
+   strend = strbase;
    strcatfree = strcatend = NULL;
+   curstring->live = NULL;
+   curstring->kept = 0;
+   openregion(curstring, 0);
    if (!allocblkregion(curblock))
       error(NULL, "insufficient memory for block region");
+   curblock->kept = 0;
+   openregion(curblock, 0);
    if ((quallist = (dptr *)malloc(qualsize)) == NULL)
       error(NULL, "insufficient memory for qualifier list");
    equallist = (dptr *)((char *)quallist + qualsize);
@@ -540,7 +555,7 @@ void initalloc(word codesize)
  * allocblkregion - get the memory of block region br, which is br->size bytes.
  *  The map that a collection marks its live blocks in follows the region
  *  in the same piece of memory, so a collection never has to ask for any.
- *  Returns 0 if there is no memory.
+ *  None of it is in use until openregion().  Returns 0 if there is no memory.
  */
 int allocblkregion(struct region *br)
    {
@@ -550,18 +565,111 @@ int allocblkregion(struct region *br)
    br->free = br->base;
    if (br->base == NULL)
       return 0;
-   br->end = br->base + br->size;
+   br->end = br->base;
    br->live = (uword *)(br->base + size);
    return 1;
    }
 
 /*
- * clearlive - clear the map of block region br.
+ * clearlive - clear the map of block region br, and its count of live bytes.
  */
 static void clearlive(struct region *br)
    {
+   br->kept = 0;
    memset(br->live, 0,
           ((uword)DiffPtrs(br->free, br->base) / LiveBits + 1) * WordSize);
+   }
+
+/*
+ * heaproom - the bytes to allocate before the next collection.  A collection
+ *  takes time for the live data in all regions, so the more of that there is,
+ *  the more is allocated between two: many times the live data while that is
+ *  small, and half of it and memmore bytes when it is large.
+ */
+static double heaproom(void)
+   {
+   double live = ATOMIC_LOAD(livebytes);
+   double room = live * (memlive / 100.0);
+
+   if (room > live / 2 + memmore)
+      room = live / 2 + memmore;
+   return room;
+   }
+
+/*
+ * regionroom - the part of heaproom() that region rp holds, and not less than
+ *  the least room for a region of its kind.
+ */
+word regionroom(struct region *rp)
+   {
+   word least = rp->live ? blkroom : strroom;
+   double room = heaproom();
+
+   if (room < least)
+      room = least;
+   return room < rp->size ? (word)room : rp->size;
+   }
+
+#ifdef Concurrent
+/*
+ * threadroom - the size of region of the kind of region rp that a thread
+ *  needs, with the live data there is: its share of heaproom(), and not more
+ *  than the program's first region.
+ */
+word threadroom(struct region *rp)
+   {
+   word most = rp->live ? rootblock.size : rootstring.size;
+   double room = heaproom() / ATOMIC_LOAD(gcthreads);
+
+   return room < most ? (word)room : most;
+   }
+#endif                                  /* Concurrent */
+
+/*
+ * openregion - move up the end of region rp, which has nbytes free, so that
+ *  it can hold nbytes and then what may be allocated before the next
+ *  collection.  The pages past the end are untouched, so they take up no
+ *  memory yet.
+ */
+void openregion(struct region *rp, word nbytes)
+   {
+   word room = regionroom(rp);
+
+   if (room > RegionFree(rp) - nbytes)
+      room = RegionFree(rp) - nbytes;
+   if (DiffPtrs(rp->end, rp->free) < nbytes + room)
+      rp->end = rp->free + nbytes + room;
+   }
+
+/*
+ * livein - the live bytes in all regions of the kind of region rp, which was
+ *  just collected.  What is allocated in the other string regions counts
+ *  whole, as nothing shows how much of it is live.
+ */
+static word livein(struct region *rp)
+   {
+   struct region *r;
+   word n = rp->kept;
+
+   for (r = rp->Gnext; r; r = r->Gnext)
+      n += r->live ? r->kept : DiffPtrs(r->free, r->base);
+   for (r = rp->Gprev; r; r = r->Gprev)
+      n += r->live ? r->kept : DiffPtrs(r->free, r->base);
+   return n;
+   }
+
+/*
+ * openregions - open all regions of the kind of region rp, so that the room
+ *  in each of them is found before another one is added.
+ */
+static void openregions(struct region *rp)
+   {
+   struct region *r;
+
+   for (r = rp; r; r = r->Gnext)
+      openregion(r, 0);
+   for (r = rp->Gprev; r; r = r->Gprev)
+      openregion(r, 0);
    }
 
 /*
@@ -574,6 +682,8 @@ static void clearlive(struct region *br)
    static int setrlimit_firsttime=1, setrlimit_count=0;
    struct rlimit rl;
 #endif
+   word used;                           /* bytes allocated in the regions */
+                                        /*   under collection, before it */
    CURTSTATE_AND_CE();
 
 #ifdef Concurrent
@@ -581,6 +691,8 @@ static void clearlive(struct region *br)
    curblock = curtblock;
    curstring = curtstring;
 #endif                                  /* Concurrent */
+   used = DiffPtrs(blkfree, blkbase) + DiffPtrs(strfree, strbase);
+   swept = 0;
 
 #ifdef VerifyHeap
    vrfyStart();
@@ -775,7 +887,9 @@ static void clearlive(struct region *br)
    /* turn the non-concurrent maps2 and maps3 code into a loop over all threads */
    {
    struct threadstate *curtstate;     /* do NOT change this name, the maps[23] macros depend on it */
+   word n = 0;
    for (curtstate = &roottstate; curtstate != NULL; curtstate = curtstate->next) {
+        n++;
 #endif
         if (Qual(maps2))                     /*  caution: the cached arguments of */
            postqual(&maps2);                 /*  map may not be strings. */
@@ -791,6 +905,7 @@ static void clearlive(struct region *br)
 #endif                                  /* UniconUnicode */
 #ifdef Concurrent
        }                /* These two braces match the curtstate loop */
+   ATOMIC_STORE(gcthreads, n);
    }            /* and struct threadstate declaration above */
 #endif /* Concurrent */
 
@@ -873,6 +988,26 @@ static void clearlive(struct region *br)
     */
    offheap_sweep();
 #endif                                  /* Arrays */
+
+   /*
+    * What is live now decides how much may be allocated before the next
+    *  collection.  The stacks count too, as each one goes through them.
+    */
+   curblock->kept = DiffPtrs(blkfree, blkbase);
+   curstring->kept = DiffPtrs(strfree, strbase);
+   ATOMIC_STORE(livebytes, livein(curblock) + livein(curstring) + swept);
+   openregions(curblock);
+   openregions(curstring);
+
+   /*
+    * When most of it is live, the program is building up data, and another
+    *  collection would free little.  Leave it until these regions are full.
+    *  A collection of next to nothing does not show that.
+    */
+   if (used > blkroom / 2 && curblock->kept + curstring->kept > used / 2) {
+      curblock->end = curblock->base + curblock->size;
+      curstring->end = curstring->base + curstring->size;
+      }
 
 #ifndef Concurrent
 #if E_Lrgint || E_Real || E_Cset || E_File || E_Record || E_Tvsubs || E_External || E_List || E_Lelem || E_Table || E_Telem || E_Tvtbl || E_Set || E_Selem || E_Slots || E_Coexpr || E_Refresh || E_String
@@ -1552,6 +1687,8 @@ static void markblock1(dptr dp)
        * to the byte past the end of the block.
        */
       endblock = block + BlkSize(block);
+      if (rp)
+         rp->kept += DiffPtrs(endblock, block);
 
       if ((fdesc = firstp[type]) > 0) {
          /*
@@ -1735,6 +1872,8 @@ static void markptr1(union block **ptr)
        * to the byte past the end of the block.
        */
       endblock = block + BlkSize(block);
+      if (rp)
+         rp->kept += DiffPtrs(endblock, block);
 
       if ((fdesc = firstp[type]) > 0) {
          /*
@@ -1775,6 +1914,7 @@ static void sweep(struct b_coexpr *ce)
    register int i;
 
    for (tp = ce->es_tend; tp != NULL; tp = tp->previous) {
+      swept += sizeof(*tp) + tp->num * sizeof(struct descrip);
       for (i = 0; i < tp->num; ++i) {
          if (Qual(tp->d[i]))
             postqual(&tp->d[i]);
@@ -1927,6 +2067,7 @@ static void sweep_stk(struct b_coexpr *ce)
             nargs--;                    /*  argument list. */
          }
       }
+   swept += DiffPtrs((char *)ce->es_sp, (char *)s_sp);
    }
 #endif                                  /* !COMPILER */
 
@@ -2823,7 +2964,7 @@ static void vrfyRegion(int expected)
       {
         struct region *br = curblock;
 
-        if ((br->base + br->size) != br->end
+        if ((br->base + br->size) < br->end
             ||(br->free < br->base)
             ||(br->free > br->end)) {
           vrfyCrash("Current region is corrupted");

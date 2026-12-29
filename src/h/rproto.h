@@ -1580,6 +1580,11 @@ struct region *swap2publicheap(struct region * curr_private,
 #endif                                  /* Concurrent */
 
 struct region *newregion(word nbytes, word stdsize, int region);
+void    openregion      (struct region *rp, word nbytes);
+word    regionroom      (struct region *rp);
+#ifdef Concurrent
+word    threadroom      (struct region *rp);
+#endif                                  /* Concurrent */
 int allocblkregion(struct region *br);
 
 

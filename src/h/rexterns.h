@@ -71,6 +71,10 @@ extern word stksize;            /* size of co-expression stacks in words */
 extern word qualsize;           /* size of string qualifier list */
 extern word memcushion;         /* memory region cushion factor */
 extern word memgrowth;          /* memory region growth factor */
+extern word strroom;            /* least room in a string region */
+extern word blkroom;            /* least room in a block region */
+extern word memlive;            /* room as a percentage of live data */
+extern word memmore;            /* most room beyond half the live data */
 #ifdef DescripAmpAllocated
 extern struct descrip stattotal;/* cumulative total of all static allocations */
 extern int blktotalIncrFlag;

@@ -1273,7 +1273,8 @@ void thread_control(int action)
                 *  Check to see if it is necessary to do GC for the current thread.
                 *  Hopefully we will force GC to happen if that is the case.
                 */
-               if ((curtblock->end - curtblock->free) / (double) curtblock->size < 0.09) {
+               if ((curtblock->end - curtblock->free) /
+                   (double) (curtblock->end - curtblock->base) < 0.09) {
                   if (!reserve(Blocks, curtblock->end - curtblock->free + 100))
                      fprintf(stderr, " Disaster! in thread_control. \n");
                   return;
@@ -1787,13 +1788,13 @@ static struct region *reuse_region(word nbytes, int region)
       // find a region that is big enough
       if (!pick)
         pick = curr;
-      if (DiffPtrs(curr->end, curr->free) >= freebytes) {
+      if (RegionFree(curr) >= freebytes) {
         // if the region has "enough" free memory just take it
         // and end the search
         pick = curr;
         break;
         }
-      else if (DiffPtrs(pick->end, pick->free) < DiffPtrs(curr->end, curr->free))
+      else if (RegionFree(pick) < RegionFree(curr))
         // if this region has more free memory, switch to it
         pick = curr;
       }
@@ -1851,7 +1852,7 @@ void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
    if((rp = reuse_region(strsiz, Strings)) != 0){
       ts->Curstring = rp;
       }
-   else if ((rp = newregion(strsiz, strsiz, Strings)) != 0) {
+   else if ((rp = newregion(MinStrSpace, strsiz, Strings)) != 0) {
       MUTEX_LOCKID_CONTROLLED(MTX_STRHEAP);
 
 #if COMPILER
@@ -1887,7 +1888,7 @@ void init_threadheap(struct threadstate *ts, word blksiz, word strsiz,
    if((rp = reuse_region(blksiz, Blocks)) != 0) {
       ts->Curblock = rp;
       }
-   else if ((rp = newregion(blksiz, blksiz, Blocks)) != 0) {
+   else if ((rp = newregion(MinAbrSize, blksiz, Blocks)) != 0) {
       MUTEX_LOCKID_CONTROLLED(MTX_BLKHEAP);
 
 #if COMPILER

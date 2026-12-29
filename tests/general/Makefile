@@ -80,8 +80,9 @@ kwswap: override UC := $(filter-out -fa,$(UC))
 # Default BLKSIZE follows host RAM (src/runtime/init.r); pin it so &collections match stand/gc2.std.
 GC2_BLKSIZE ?= 1000000
 gc2: TEST_ENV := BLKSIZE=$(GC2_BLKSIZE)
-# gcarray needs one block region, so a short region forces a collection.
-gcarray: TEST_ENV := BLKSIZE=4000000
+# gcarray fills a short block region to its end, so that a request forces a
+# collection.  The low cushion adds a region only for one that does not fit.
+gcarray: TEST_ENV := BLKSIZE=4000000 IXCUSHION=1
 # An odd size, small enough for many collections and more than one region.
 gclive: TEST_ENV := BLKSIZE=100003
 # A small region, so that a little live data takes several.

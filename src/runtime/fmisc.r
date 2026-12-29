@@ -2672,16 +2672,16 @@ static stringint siKeywords[] = {
 
          suspend C_integer 0;
          for (rp = p->stringregion; rp; rp = rp->next)
-            allRegions += DiffPtrs(rp->end,rp->base);
+            allRegions += rp->size;
          for (rp = p->stringregion->prev; rp; rp = rp->prev)
-            allRegions += DiffPtrs(rp->end,rp->base);
+            allRegions += rp->size;
          suspend C_integer allRegions;
 
          allRegions = 0;
          for (rp = p->blockregion; rp; rp = rp->next)
-            allRegions += DiffPtrs(rp->end,rp->base);
+            allRegions += rp->size;
          for (rp = p->blockregion->prev; rp; rp = rp->prev)
-            allRegions += DiffPtrs(rp->end,rp->base);
+            allRegions += rp->size;
          return C_integer allRegions;
          }
       else if (strcmp(kname,"source") == 0) {

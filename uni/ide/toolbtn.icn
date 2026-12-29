@@ -53,6 +53,11 @@ procedure ide_glyph(W, name, x, y, size, c)
             DrawArc(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
                     ide_glyph_len(k, a[4]), ide_glyph_len(k, a[5]),
                     a[6], a[7])
+         "text": {
+            WAttrib(cw, "font=sans," || integer(k * 10) || ",bold")
+            center_string(cw, ide_glyph_at(x, k, a[2]), ide_glyph_at(y, k, a[3]),
+                          a[4])
+            }
          "fg":
             Fg(cw, if a[2] == "paper" then ide_scheme().bg else c)
          }
@@ -100,6 +105,7 @@ end
 # in the square of 16.  A list of points gives x and y alternately.
 #
 procedure ide_glyph_parts(name)
+   local s
    static T
    initial {
       T := table()
@@ -113,6 +119,19 @@ procedure ide_glyph_parts(name)
                     ["line", 7,3, 2,6, 7,9]]
       T["redo"] := [["curve", 12,6, 7,4, 3,7, 4,11, 9,13],
                     ["line", 9,3, 14,6, 9,9]]
+      T["cut"] := [["ring", 2, 10, 4, 4], ["ring", 10, 10, 4, 4],
+                   ["line", 6,10, 11,1], ["line", 10,10, 5,1]]
+      T["copy"] := [["line", 4,11, 2,11, 2,1, 10,1, 10,3],
+                    ["rect", 5, 4, 9, 10]]
+      T["paste"] := [["rect", 2, 3, 12, 12], ["box", 5, 1, 7, 4],
+                     ["line", 5,8, 11,8], ["line", 5,11, 11,11]]
+      T["find"] := [["ring", 2, 2, 8, 8], ["line", 9,9, 14,14],
+                    ["line", 10,9, 14,13]]
+      # the badge that it has in the outline, and a plus
+      every s := "procedure" | "class" | "method" do
+         T[s] := [["box", 0, 0, 12, 12], ["box", 14, 10, 1, 5],
+                  ["box", 12, 12, 5, 1], ["fg", "paper"],
+                  ["text", 6, 6, if s == "method" then "m" else map(s[1], &lcase, &ucase)]]
       T["build"] := [["box", 2, 2, 9, 5], ["box", 5, 7, 3, 8],
                      ["box", 11, 3, 3, 3]]
       T["run"] := [["poly", 4,2, 13,8, 4,14]]
@@ -234,6 +253,7 @@ class ToolButton : Button(
             "go":   sch.go
             "stop": sch.stop
             "warn": sch.warn
+            "stor" | "kw" | "decl": sch[colour]
             default: ide_mix(sch.text, sch.muted, 0.35)
             }
          }

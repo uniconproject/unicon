@@ -559,10 +559,6 @@ $endif
          }
    end
 
-   #
-   # Insert Code
-   # - these need to trigger a changed event inside the BuffEditableTextList
-   #
    method on_procedure_btn(ev)
       InsertCode( templates("procedure"), definitions("procedure"))
    end
@@ -575,21 +571,43 @@ $endif
       InsertCode( templates("method"), definitions("method"))
    end
 
+   #
+   # Insert the lines of list template before the line of the cursor, or
+   # after it if the cursor is behind its first word, as one step for
+   # Undo; and select the name in them, which is to be typed.  Until
+   # then it is one that the file does not declare.  A tab in them is a
+   # step of indentation.  The definition is shown.
+   #
    method InsertCode(template, definition)
-      local l, oldy, s
-      l := CurrentEditBox().get_contents()
-      oldy := CurrentEditBox().cursor_y
+      local eb, L, i, s, line, first, name
+      eb := CurrentEditBox()
+      L := eb.contents
+      i := eb.cursor_y
+      if upto(~' \t', L[i]) < eb.cursor_x then i +:= 1
       s := ""
-      every s ||:= !template do s ||:= "\n"
-      #      get_clipboard().set_contents(s)
-      #      CurrentEditBox().handle_paste ( "\^v" )
-
-      l := l[1: oldy] ||| template ||| l[oldy:0]
-      CurrentEditBox().set_contents(l)
-      CurrentTabItem().set_modified(1)
-      CurrentEditBox().changed:=1
-      CurrentEditBox().handle_event()
-      goto_line(oldy,1)
+      every line := !template do
+         s ||:= (line ? ((="\t" & eb.indent_unit()) | "") || tab(0)) || "\n"
+      # the first of them is the one with the name
+      s ?:= tab(find("Name(" | "name(")) || (name := free_name(L, tab(find("(")))) || tab(0)
+      first := i
+      # apart from the lines around them
+      if i > 1 & upto(~' \t', L[i - 1]) then {
+         s := "\n" || s
+         first +:= 1
+         }
+      eb.start_handle()
+      if i > *L then
+         eb.replace_range(*L, *L[-1] + 1, *L, *L[-1] + 1, "\n" || s[1:-1])
+      else {
+         if upto(~' \t', L[i]) then s ||:= "\n"
+         eb.replace_range(i, 1, i, 1, s)
+         }
+      line := eb.contents[first]
+      eb.cursor_y := eb.mark_y := first
+      eb.mark_x := find(name || "(", line)
+      eb.cursor_x := eb.mark_x + *name
+      eb.end_handle()
+      uidlog.set_focus(eb)
       uidlog.MsgBox.set_contents(definition)
    end
 
@@ -976,6 +994,15 @@ $endif
          tool("redo", , "redo", "Redo"),
          "|"
          ] ||| (if /debug_tools then [
+         tool("cut", , "cut", "Cut"),
+         tool("copy", , "copy", "Copy"),
+         tool("paste", , "paste", "Paste"),
+         tool("find", , "find", "Find"),
+         "|",
+         tool("procedure", , "insert_procedure", "Insert Procedure", "stor"),
+         tool("class", , "insert_class", "Insert Class", "kw"),
+         tool("method", , "insert_method", "Insert Method", "decl"),
+         "|",
          tool("build", "Build", "build", "Build"),
          tool("run", "Run", "run", "Run", "go"),
          tool("debug", "Debug", "debug", "Debug", "warn"),

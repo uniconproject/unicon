@@ -1,0 +1,86 @@
+#
+# system() opens an address in the application that is for it. Here a
+# script stands in for the system's own program that finds it, and writes
+# what it was asked to open. Any other string is still a command.
+#
+procedure main()
+   local dir, opener, s, t
+
+   write("no such file: ",
+      if system("file:no such file", , "out", "out") = 0 then "opened" else "not opened")
+   remove("out")
+   write("not waited for: ", system("file:no such file", , "out", "out", "nowait"),
+      ", ", if close(open("out")) then "with its file" else "without")
+   remove("out")
+   if &features == "MS Windows NT" then return
+
+   dir := getenv("PWD") || "/sysaddr.dir"
+   mkdir(dir)
+   every opener := dir || "/" || ("xdg-open" | "open") do {
+      put_file(opener,
+         "#!/bin/sh\n" ||
+         "echo \"$# $1\" > opened\n" ||
+         "case $1 in\n" ||
+         "*bad*) exit 4;;\n" ||
+         "*slow*) exec sleep 12 > /dev/null 2>&1;;\n" ||
+         "*says*) echo said; echo err >&2;;\n" ||
+         "esac\n")
+      chmod(opener, "u+rwx")
+      }
+   setenv("PATH", dir || ":" || getenv("PATH"))
+
+   write("addresses")
+   every s := "https://unicon.org" | "HTTPS://unicon.org/a?b=1&c=$HOME&d='e';f=(*)" |
+      "mailto:someone@example.com" | "macappstore://" | "tel:+1-555-0100" |
+      "x-scheme.2+a:b" | "https://example.com/caf\xc3\xa9" | "https://bad.example" |
+      "file:notes.txt" | "file:my photo.jpg" | "FILE:a \"b\" $c.txt" | "file:-x" |
+      "file::notes.txt" | "file:/tmp/a%20b.txt" | "file:///tmp/a%20b.txt" |
+      "file:sub/https:x" do
+         try(s)
+
+   write("commands")
+   every s := "echo a:b > opened" | "true" | "exit 3" | "C:\\\\tools\\\\x.exe 2> /dev/null" |
+      "c:x 2> /dev/null" | "no_scheme:x 2> /dev/null" | ": a:b" |
+      "nosuch: 2> /dev/null" | "Foo::Bar 2> /dev/null" |
+      "nosuch:x 2> /dev/null || echo or > opened" | "nosuch:x>/dev/null 2>&1" |
+      " https://unicon.org 2> /dev/null" do
+         try(s)
+   try(["https://unicon.org"])
+   try(["false", "https://unicon.org"])
+
+   write("the other arguments")
+   write(system("says:x", , "out", "err"), " ", get_file("out"), " ", get_file("err"))
+   t := gettimeofday().sec
+   write(system("slow:x", , , , "nowait"))
+   write(if gettimeofday().sec - t < 4 then "at once" else "waited")
+   write(system("slow:x"))
+   write(if gettimeofday().sec - t < 11 then "soon" else "waited")
+   write(if wait() then "a child is left" else "no child is left")
+
+   every remove("out" | "err" | "opened" | (dir || "/" || ("xdg-open" | "open")))
+   rmdir(dir)
+end
+
+# what comes of system(x)
+procedure try(x)
+   local r
+   remove("opened")
+   r := system(x) | "failed"
+   write("   ", image(\(type(x) == "list" & x[1]) | x), ": ", r, ", ",
+      get_file("opened") | "not opened")
+end
+
+procedure put_file(name, s)
+   local f
+   f := open(name, "w") | stop("cannot write ", name)
+   writes(f, s)
+   close(f)
+end
+
+procedure get_file(name)
+   local f, s
+   f := open(name) | fail
+   s := read(f) | ""
+   close(f)
+   return image(s)
+end

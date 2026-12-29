@@ -1,0 +1,41 @@
+no such file: not opened
+not waited for: 0, with its file
+addresses
+   "https://unicon.org": 0, "1 https://unicon.org"
+   "HTTPS://unicon.org/a?b=1&c=$HOME&d='e';f=(*)": 0, "1 HTTPS://unicon.org/a?b=1&c=$HOME&d='e';f=(*)"
+   "mailto:someone@example.com": 0, "1 mailto:someone@example.com"
+   "macappstore://": 0, "1 macappstore://"
+   "tel:+1-555-0100": 0, "1 tel:+1-555-0100"
+   "x-scheme.2+a:b": 0, "1 x-scheme.2+a:b"
+   "https://example.com/caf\xc3\xa9": 0, "1 https://example.com/caf\xc3\xa9"
+   "https://bad.example": 4, "1 https://bad.example"
+   "file:notes.txt": 0, "1 ./notes.txt"
+   "file:my photo.jpg": 0, "1 ./my photo.jpg"
+   "FILE:a \"b\" $c.txt": 0, "1 ./a \"b\" $c.txt"
+   "file:-x": 0, "1 ./-x"
+   "file::notes.txt": 0, "1 ./:notes.txt"
+   "file:/tmp/a%20b.txt": 0, "1 /tmp/a%20b.txt"
+   "file:///tmp/a%20b.txt": 0, "1 file:///tmp/a%20b.txt"
+   "file:sub/https:x": 0, "1 ./sub/https:x"
+commands
+   "echo a:b > opened": 0, "a:b"
+   "true": 0, not opened
+   "exit 3": 3, not opened
+   "C:\\\\tools\\\\x.exe 2> /dev/null": 127, not opened
+   "c:x 2> /dev/null": 127, not opened
+   "no_scheme:x 2> /dev/null": 127, not opened
+   ": a:b": 0, not opened
+   "nosuch: 2> /dev/null": 127, not opened
+   "Foo::Bar 2> /dev/null": 127, not opened
+   "nosuch:x 2> /dev/null || echo or > opened": 0, "or"
+   "nosuch:x>/dev/null 2>&1": 127, not opened
+   " https://unicon.org 2> /dev/null": 127, not opened
+   "https://unicon.org": 127, not opened
+   "false": 1, not opened
+the other arguments
+0 "said" "err"
+0
+at once
+0
+soon
+no child is left

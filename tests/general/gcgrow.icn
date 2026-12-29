@@ -1,0 +1,60 @@
+#
+# A region is used a part at a time, and the part in use grows with the live
+# data.  Ask for more than that part holds, for more than the region holds,
+# and keep data while it grows, with the default region sizes.
+#
+record node(id, rest)
+
+procedure main()
+   garbage()
+   chain()
+   large()
+   past()
+   build()
+end
+
+# Garbage alone is collected well before a region of the default size fills.
+procedure garbage()
+   local i, L, before
+   before := &collections
+   every i := 1 to 100000 do L := [i, i]
+   write("garbage: ", if &collections > before then "collected" else "not collected")
+end
+
+# A growing chain of live records.
+procedure chain()
+   local n, i, last
+   every i := 1 to 600000 do n := node(i, n)
+   last := 600001
+   while \n do {
+      if n.id ~= last - 1 then stop("chain: ", image(n.id), " after ", last)
+      last := n.id
+      n := n.rest
+      }
+   write("chain: down to ", last)
+end
+
+# Single requests larger than the part in use.
+procedure large()
+   local L, s, t
+   L := list(1500000, 7)
+   s := repl("abcdefgh", 1500000)
+   t := s || "!"
+   write("large: ", *L, " ", L[1], " ", L[-1], " ", *s, " ", s[1:4], " ", *t, " ", t[-3:0])
+end
+
+# collect() makes the room it is asked for, in the region or in a new one.
+procedure past()
+   collect(2, 20000000) | write("past: no string space")
+   collect(3, 20000000) | write("past: no block space")
+   collect(3, 100000000) | write("past: no larger block space")
+   write("past: ", *repl("x", 30000000))
+end
+
+# A string built up past the part in use, one piece at a time.
+procedure build()
+   local s, i
+   s := ""
+   every i := 1 to 600000 do s ||:= "0123456789"
+   write("build: ", *s, " ", s[1:11], " ", s[-10:0])
+end

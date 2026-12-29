@@ -825,20 +825,20 @@ keyword{3} regions
       suspend C_integer 0;              /* static region */
 
       MUTEX_LOCKID_CONTROLLED(MTX_STRHEAP);
-      allRegions = DiffPtrs(strend,strbase);
+      allRegions = curstring->size;
       for (rp = curstring->next; rp; rp = rp->next)
-         allRegions += DiffPtrs(rp->end,rp->base);
+         allRegions += rp->size;
       for (rp = curstring->prev; rp; rp = rp->prev)
-         allRegions += DiffPtrs(rp->end,rp->base);
+         allRegions += rp->size;
       MUTEX_UNLOCKID(MTX_STRHEAP);
       suspend C_integer allRegions;     /* string region */
 
       MUTEX_LOCKID_CONTROLLED(MTX_BLKHEAP);
-      allRegions = DiffPtrs(blkend,blkbase);
+      allRegions = curblock->size;
       for (rp = curblock->next; rp; rp = rp->next)
-         allRegions += DiffPtrs(rp->end,rp->base);
+         allRegions += rp->size;
       for (rp = curblock->prev; rp; rp = rp->prev)
-         allRegions += DiffPtrs(rp->end,rp->base);
+         allRegions += rp->size;
       MUTEX_UNLOCKID(MTX_BLKHEAP);
       return C_integer allRegions;      /* block region */
       }
@@ -879,7 +879,7 @@ keyword{3} storage
       suspend C_integer 0;              /* static region */
 
       MUTEX_LOCKID_CONTROLLED(MTX_STRHEAP);
-      allRegions = DiffPtrs(strfree,strbase);
+      allRegions = DiffPtrs(curstring->free,curstring->base);
       for (rp = curstring->next; rp; rp = rp->next)
          allRegions += DiffPtrs(rp->free,rp->base);
       for (rp = curstring->prev; rp; rp = rp->prev)
@@ -888,7 +888,7 @@ keyword{3} storage
       suspend C_integer allRegions;     /* string region */
 
       MUTEX_LOCKID_CONTROLLED(MTX_BLKHEAP);
-      allRegions = DiffPtrs(blkfree,blkbase);
+      allRegions = DiffPtrs(curblock->free,curblock->base);
       for (rp = curblock->next; rp; rp = rp->next)
          allRegions += DiffPtrs(rp->free,rp->base);
       for (rp = curblock->prev; rp; rp = rp->prev)

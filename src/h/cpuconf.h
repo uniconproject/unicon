@@ -345,12 +345,24 @@
 #endif                                  /* ActStkBlkEnts */
 
 #ifndef RegionCushion
-   #define RegionCushion 20             /* % memory cushion to avoid thrashing*/
+   #define RegionCushion 35             /* % memory cushion to avoid thrashing*/
 #endif                                  /* RegionCushion */
 
 #ifndef RegionGrowth
    #define RegionGrowth 200             /* % region growth when full */
 #endif                                  /* RegionGrowth */
+
+#ifndef RegionStart
+   #define RegionStart 4000000          /* least room after a collection */
+#endif                                  /* RegionStart */
+
+#ifndef RegionLive
+   #define RegionLive 1600              /* % of the live data, room after one */
+#endif                                  /* RegionLive */
+
+#ifndef RegionMore
+   #define RegionMore 40000000          /* most room beyond half the live data */
+#endif                                  /* RegionMore */
 
 /*
  * Minimum regions sizes (presently not used).

@@ -1,0 +1,57 @@
+#
+# heapgaps.icn - the room in the regions of finished threads is used
+#  before the heap keeps growing
+#
+global started, m
+
+record space(size, used)
+
+procedure main()
+   local i, threads, own
+
+   own := strings()
+   m := mutex()
+   started := 0
+   threads := []
+   every i := 1 to 5 do
+      put(threads, spawn(create meet(5), 12000000, 12000000))
+   every wait(!threads)
+   wait(spawn(create fill(own), 12000000, 12000000))
+end
+
+# finish only when n threads have started, so that each has regions of its own
+procedure meet(n)
+   critical m: started +:= 1
+   while (critical m: .started) < n do
+      delay(5)
+end
+
+# Fill the string regions, all but that of &main, until two are added.  By the
+# second one, at most the end of each region may be left, which has no room
+# for one more string.
+procedure fill(own)
+   local keep, now, left, added
+
+   keep := []
+   added := 0
+   now := strings()
+   repeat {
+      left := (now.size - own.size) - (now.used - own.used)
+      put(keep, repl("x", 5000))
+      if strings().size > now.size & (added +:= 1) = 2 then
+         break
+      now := strings()
+      }
+   write(if left < 60000 then "the regions were filled first"
+         else "the heap grew with " || left || " bytes free")
+end
+
+# the total size of the string regions, and what is allocated in them
+procedure strings()
+   local R, S
+   R := []
+   every put(R, &regions)
+   S := []
+   every put(S, &storage)
+   return space(R[2], S[2])
+end

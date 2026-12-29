@@ -1,0 +1,28 @@
+#
+# gcregions.icn - regions that hold only garbage are collected before the
+#  heap grows, whatever the amount of live data
+#
+procedure main()
+   local live, i, most, now
+
+   live := []
+   most := 0
+   every 1 to 16 do {
+      every i := 1 to 1250 do put(live, [i, i])
+      every i := 1 to 40000 do [i, i]
+      most <:= blocks()
+      }
+   every i := 1 to *live do
+      if live[i][2] ~= (i - 1) % 1250 + 1 then stop("bad list ", i)
+   write(*live, " lists are intact")
+   write(if most <= 20000000 then "the heap stayed small"
+         else "the block regions grew to " || most || " bytes")
+end
+
+# the total size of the block regions
+procedure blocks()
+   local R
+   R := []
+   every put(R, &regions)
+   return R[3]
+end

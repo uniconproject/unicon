@@ -768,6 +768,24 @@ However, different values can be set:
      MaxStrSize   (default: 2% of available memory)
      MaxDefaultRegion (default: 64000000, the most either of these starts at)</PRE>
 
+A program does not use a region whole from the start.  It starts with a small
+part, and each collection opens as much more as the data still in use calls
+for, so a program with little live data stays small:
+
+<PRE>     RegionLive   (default: 1600, what a program can allocate between two
+                   collections, as a percentage of the live data)
+     RegionMore   (default: 40000000, the most of it beyond half the size of
+                   the live data)
+     RegionStart  (default: 4000000, the least of it)
+     RegionCushion (default: 35, the percentage of it that must be free after a
+                   collection; with less, a larger region is added)</PRE>
+
+This applies to block regions and string regions alike, and a region never has
+more room than its size.  The environment variables IXLIVE, IXMORE, IXSTART and
+IXCUSHION override these values.  While most of what a program allocates stays
+in use, its regions are used whole.  So is a region whose size is set with an
+environment variable, from the start.
+
 Since users can override the set values with environment variables, it is
 unwise to change them from their defaults except in unusual cases.
 

@@ -14,6 +14,7 @@ procedure main()
    kinds()
    dense()
    regions()
+   between()
 end
 
 # Keep every nth of many blocks.
@@ -97,4 +98,33 @@ procedure regions()
       if \L[i] & (*L[i] ~= 20000 * (i % 4 + 1) | L[i][1 | -1] ~= i) then
          stop("regions: list ", i, " changed")
    write("regions: ", *L)
+end
+
+# Blocks that stay in one region while what they point to changes and is
+# collected in another, again and again.
+procedure between()
+   local old, i, n, r
+   old := []
+   every i := 1 to 4000 do put(old, node(i, , , [i]))
+   every n := 1 to 12 do {
+      every i := n to *old by 7 do {
+         old[i].data := [i, string(i * n), list(i % 9 + 1, n)]
+         old[i].before := old[-i]
+         old[i].after := node(-i, old[i], , n)
+         }
+      every list(1 to 300)
+      collect()
+      every i := n to *old by 7 do {
+         r := old[i]
+         if r.id ~= i | r.data[1] ~= i | r.data[2] ~== string(i * n) |
+            *r.data[3] ~= i % 9 + 1 | r.data[3][-1] ~= n |
+            r.before.id ~= *old + 1 - i | r.after.id ~= -i |
+            r.after.before ~=== r | r.after.data ~= n then
+            stop("between: node ", i, " changed in round ", n)
+         }
+      }
+   every i := 1 to *old do
+      if old[i].id ~= i | old[i].data[1] ~= i then
+         stop("between: node ", i, " changed")
+   write("between: ", *old)
 end

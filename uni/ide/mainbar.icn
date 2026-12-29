@@ -560,20 +560,25 @@ class Mainbar(
    #
    method handle_help(filename, URL)
       local name
+      name := \docpath || map(filename, "/", PATHSEP)
+      if stat(\name) then URL := "file://" || name
+      return show_page(URL)
+   end
+
+   #
+   # Show the page at URL in a browser.
+   #
+   method show_page(URL)
       if /browser then {
          ide.notice("No program that shows web pages was found: set BROWSER")
          fail
          }
-      name := \docpath || map(filename, "/", PATHSEP)
-      if stat(\name) then URL := "file://" || name
       ide.notice("Opening " || URL)
       return ide.builder.run_tool(browser ||| [URL])
    end
 
    method on_about(ev)
-      static d
-      initial { d := about() }
-      d.show_modal()
+      about().show_modal()
    end
 
    #

@@ -16,6 +16,7 @@ SRC=ui.icn ide.icn hfiledialog.icn idelsp.icn codetext.icn popup.icn places.icn 
 	editmenu.icn commands.icn scheme.icn hilite.icn autoindent.icn \
 	imgs.icn toolbtn.icn statusbar.icn output.icn chrome.icn idedebug.icn debugpane.icn runconsole.icn \
 	childproc.icn idebuild.icn tryeval.icn trypane.icn \
+	termscreen.icn termkeys.icn termglyph.icn termpane.icn \
 	session.icn linediff.icn question.icn idefiles.icn \
 	recovery.icn iderecovery.icn \
 	folder.icn filetree.icn idefolder.icn \
@@ -32,7 +33,8 @@ OBJ=chartext.u bidi.u drawtext.u \
 	folder.u filetree.u idefolder.u idesearch.u \
 	gitstatus.u idegit.u \
 	about.u colours.u ptyDispatcher.u editmenu.u bufferio.u commands.u \
-	scheme.u hilite.u autoindent.u imgs.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u runconsole.u childproc.u idebuild.u tryeval.u trypane.u
+	scheme.u hilite.u autoindent.u imgs.u toolbtn.u statusbar.u output.u chrome.u idedebug.u debugpane.u runconsole.u childproc.u idebuild.u tryeval.u trypane.u \
+	termscreen.u termkeys.u termglyph.u termpane.u
 
 .PHONY: ivib
 
@@ -172,7 +174,7 @@ statusbar.u: statusbar.icn
 output.u: output.icn
 	$(UC) $(UFLAGS) $<
 
-chrome.u: chrome.icn
+chrome.u: chrome.icn ideh.icn
 	$(UC) $(UFLAGS) $<
 
 idedebug.u: idedebug.icn ideh.icn
@@ -194,6 +196,18 @@ tryeval.u: tryeval.icn childproc.icn
 	$(UC) $(UFLAGS) $<
 
 trypane.u: trypane.icn tryeval.icn idebuild.icn debugpane.icn output.icn
+	$(UC) $(UFLAGS) $<
+
+termscreen.u: termscreen.icn chartext.icn
+	$(UC) $(UFLAGS) $<
+
+termkeys.u: termkeys.icn
+	$(UC) $(UFLAGS) $<
+
+termglyph.u: termglyph.icn
+	$(UC) $(UFLAGS) $<
+
+termpane.u: termpane.icn termscreen.icn childproc.icn idebuild.icn chrome.icn ideh.icn
 	$(UC) $(UFLAGS) $<
 
 chartext.u: chartext.icn

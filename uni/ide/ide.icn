@@ -105,6 +105,7 @@ class IDE (
          "results": uidlog.tab_results
          "try":     uidlog.try_tab
          "debug":   uidlog.debug_tab
+         "terminal": last_terminal().parent
          default:   uidlog.tab_item_1
          }
       if not uidlog.menubar.shows("bottom") then
@@ -675,20 +676,19 @@ $endif
 
    #
    # Run program exe, which was made from the file at path, in directory
-   # dir: in the Console tab, or in a terminal if apart is not null.
+   # dir: in the Console tab, or in a terminal if apart is not null, which
+   # is a window of its own where the IDE has none.
    #
    method run_program(exe, dir, path, apart)
-      local L, t
+      local L
       L := [exe]
       # as MS Windows starts programs, their output goes to a pipe
       if \is_MSWindows then L := [wintool("wiconx"), exe || ".exe"]
       L |||:= ide_words(\xargs | "")
       if \apart then {
-         t := terminal() | {
-            notice("No terminal program was found (xterm, konsole, ...)")
-            fail
-            }
-         return builder.run_tool(t ||| L, dir)
+         if has_terminals() then
+            return new_terminal(L, dir, file_name(exe))
+         return builder.run_tool(["cmd", "/C", "start"] ||| L, dir)
          }
       show_tab("console")
       uidlog.PtyBox.start(L, dir, file_name(exe), path) | fail
@@ -696,23 +696,153 @@ $endif
       return
    end
 
+   # ------------------------------------------------------------------
+   # Terminals
+   # ------------------------------------------------------------------
+
    #
-   # The words that start a terminal with a program in it.
+   # Succeeds where the system has what a terminal needs.
    #
-   method terminal()
-      local path
-      path := getenv("PATH") | fail
-$ifdef _UNIX
-      if pathfind("xterm", path) then return ["xterm", "-hold", "-e"]
-      if pathfind("konsole", path) then return ["konsole", "--hold", "-e"]
-      if pathfind("xfce4-terminal", path) then
-         return ["xfce4-terminal", "--hold", "-x"]
-      if pathfind("gnome-terminal", path) then return ["gnome-terminal", "--"]
-      if pathfind("mate-terminal", path) then return ["mate-terminal", "-x"]
-      if pathfind("lxterminal", path) then return ["lxterminal", "-e"]
-$else
-      return ["cmd", "/C", "start"]
-$endif
+   method has_terminals()
+      return &features == "pseudo terminals"
+   end
+
+   #
+   # The terminal whose tab is on display; fails if that is another tab.
+   #
+   method shown_terminal()
+      local t
+      every t := !uidlog.terminals do
+         if t.parent === (\uidlog.DevTabSet).which_one then return t
+   end
+
+   #
+   # The terminal on display if it runs a program, and not the shell.
+   #
+   method program_terminal()
+      local t
+      t := shown_terminal() | fail
+      if /t.is_shell & t.is_running() then return t
+   end
+
+   #
+   # The terminal to show: the one on display, else the one that was
+   # opened first.
+   #
+   method last_terminal()
+      return shown_terminal() | uidlog.terminals[1]
+   end
+
+   #
+   # The directory that a new terminal starts in: that of the terminal on
+   # display, if its shell tells, the open folder, or that of the file.
+   #
+   method terminal_directory()
+      local d
+      d := \shown_terminal().screen.dir
+      if stat(\d).mode[1] == "d" then return d
+      return \folder.path | dialog_directory()
+   end
+
+   #
+   # Add a tab with a terminal, called lab, after the others.
+   #
+   method add_terminal(lab)
+      local t, item, L, i
+      t := TermPane()
+      t.set_pos(0, 0)
+      t.set_size("100%", "100%")
+      t.set_font(fontname)
+      item := TabItem()
+      item.set_label(lab)
+      item.add(t)
+      L := uidlog.DevTabSet.children
+      every i := 1 to *L do
+         if L[i] === (\uidlog.terminals[-1]).parent then break
+      uidlog.DevTabSet.add(item, i + 1)
+      put(uidlog.terminals, t)
+      if \uidlog.is_open then {
+         item.init()
+         uidlog.DevTabSet.resize()
+         }
+      return t
+   end
+
+   #
+   # Show the terminal and give it the keyboard; if it has that already,
+   # hide it, and the editor has the keyboard again.
+   #
+   method toggle_terminal()
+      if not has_terminals() then fail
+      if uidlog.menubar.shows("bottom") & shown_terminal() === uidlog.focus then {
+         uidlog.menubar.set_shown("bottom")
+         return uidlog.set_focus(CurrentEditBox())
+         }
+      show_tab("terminal")
+      return
+   end
+
+   #
+   # Start another terminal, with the user's shell, or with program
+   # words[1] in directory dir, called name.
+   #
+   method new_terminal(words, dir, name)
+      local t, i, seen, s
+      /dir := terminal_directory()
+      seen := set()
+      every insert(seen, (!uidlog.terminals).parent.label)
+      every i := seq(2) do {
+         s := (\name || (if i > 2 then " " || i - 1 else "")) | ("Terminal " || i)
+         if not member(seen, s) then break
+         }
+      t := add_terminal(s)
+      if not uidlog.menubar.shows("bottom") then
+         uidlog.menubar.set_shown("bottom", 1)
+      uidlog.DevTabSet.set_which_one(t.parent)
+      t.start(words, dir, name)
+      uidlog.change()
+      return
+   end
+
+   #
+   # The shell of terminal t has ended.  Its tab goes, unless it is the
+   # only one: then this fails.
+   #
+   method terminal_ended(t)
+      if *uidlog.terminals = 1 then fail
+      return remove_terminal(t)
+   end
+
+   #
+   # Close terminal t: what runs in it ends first.
+   #
+   method close_terminal(t)
+      # its program may have ended since the menu was opened
+      if not (t === !uidlog.terminals) then fail
+      if t.is_running() then return t.stop()
+      if *uidlog.terminals > 1 then return remove_terminal(t)
+      t.close()
+      return
+   end
+
+   method remove_terminal(t)
+      local i, had
+      if not (t === !uidlog.terminals) then fail
+      had := if t === uidlog.focus then 1 else &null
+      every i := 1 to *uidlog.terminals do
+         if uidlog.terminals[i] === t then break
+      delete(uidlog.terminals, i)
+      i >:= *uidlog.terminals
+      if t.parent === uidlog.DevTabSet.which_one then
+         uidlog.DevTabSet.set_which_one(uidlog.terminals[i].parent)
+      if \had then uidlog.clear_focus()
+      uidlog.DevTabSet.remove(t.parent)
+      t.parent.finally()
+      uidlog.DevTabSet.resize()
+      uidlog.DevTabSet.invalidate()
+      if \had & uidlog.menubar.shows("bottom") then uidlog.change()
+      update_tools()
+      return
    end
 
    method CurrentDevBox()
@@ -992,6 +1122,7 @@ $endif
                }
             }
          "remove_breakpoints": *!debug.breakpoints > 0
+         "terminal" | "new_terminal": has_terminals()
          default: debug.can_do(command)
          }
    end

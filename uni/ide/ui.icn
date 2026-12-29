@@ -70,11 +70,13 @@ class UIDE : Dialog(
    FileTabSet, OutlinePane, DevTabSet,
    FileBrowser,
    EditMenu,            # the menu of the right button in an editor
+   TerminalMenu,        # the same in a terminal
    tab_item_1, tab_item_2, tab_item_4,
    tab_problems, ProblemBox,    # the problems of the open files
    tab_results, ResultBox,      # the uses of a name
    debug_tab, DebugBox, # the Debug tab and its pane
    try_tab, TryBox,     # the Try tab and its pane
+   terminals,           # the TermPanes, each in a tab of its own
    Status,              # the status bar
    Finder,              # the bar for searching, under the editor
    ui_Preferences,
@@ -251,6 +253,12 @@ class UIDE : Dialog(
       if e === "\e" & /unique_flag & Finder.is_shown() &
          not (focus === ide.CurrentEditBox() & \focus.popup) then
          return Finder.close()
+      # a terminal has nearly all the keys while it has the keyboard
+      if /unique_flag & focus === !terminals & \focus.has_focus &
+         ide_is_key(e) & focus.takes_key(e) then {
+         other_tooltip()
+         return
+         }
       if /unique_flag & (cmd := ide_find_command(e)) then {
          if /cmd.kind | /focus | (focus === ide.CurrentEditBox()) then {
             ide.lsp.command_given()
@@ -274,13 +282,20 @@ class UIDE : Dialog(
 
    #
    # Another tab of the bottom pane is shown: the Debug tab has more
-   # lines than the others, and so has what a search in files found.
+   # lines than the others, and so have a terminal and what a search in
+   # files found.
    #
    method change(e)
+      local t
       set_bottom_lines(if DevTabSet.which_one === debug_tab |
-                          (DevTabSet.which_one === tab_results & \ide.search.job)
+                          (DevTabSet.which_one === tab_results & \ide.search.job) |
+                          ide.shown_terminal()
                        then DEBUG_LINES else &null)
       if DevTabSet.which_one === try_tab then TryBox.take_focus()
+      if t := ide.shown_terminal() then {
+         if /t.argv then t.start(, ide.terminal_directory())
+         t.take_focus()
+         }
    end
 
    #
@@ -603,6 +618,7 @@ class UIDE : Dialog(
       DevTabSet.add(try_tab)
       DevTabSet.add(tab_results)
       DevTabSet.add(debug_tab)
+      if ide.has_terminals() then ide.add_terminal("Terminal")
       DevTabSet.set_which_one(tab_problems)
       DevTabSet.connect(self, "change", SELECTION_CHANGED_EVENT)
       self.add(DevTabSet)
@@ -628,6 +644,9 @@ class UIDE : Dialog(
 
       EditMenu := EditorMenu()
       self.add(EditMenu)
+
+      TerminalMenu := TermMenu()
+      self.add(TerminalMenu)
 
       pnlToolbar := IdeToolBar()
       self.add(pnlToolbar)
@@ -661,6 +680,7 @@ initially(files)
    menubar := Mainbar()
    startfiles := \files | []
    panes := [&null, &null]
+   terminals := []
    edges := [pane_edge(1, "sb h double arrow"), pane_edge(2, "sb v double arrow")]
    gui::dispatcher := ptyDispatcher()
    return self

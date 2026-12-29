@@ -95,6 +95,8 @@ procedure ide_commands()
          ide_command("forward",    ["M-Right"],        "on_forward"),
          ide_command("outline",    ["C-1"],            "on_view_outline"),
          ide_command("bottom",     ["C-2"],            "on_view_bottom"),
+         ide_command("terminal",   ["C-`", "C-j"],     "on_terminal"),
+         ide_command("new_terminal", ["C-S-`", "C-S-~"], "on_new_terminal"),
          ide_command("build",      ["C-b"],            "on_make_exe"),
          ide_command("run",        ["C-F5"],           "on_run_program"),
          ide_command("try",        ["C-e"],            "on_try"),
@@ -204,6 +206,14 @@ $endif
 end
 
 #
+# Succeeds if event e is a key, or a character that is typed; what the
+# mouse and the window do are negative numbers, and 1000.
+#
+procedure ide_is_key(e)
+   return type(e) == "string" | (type(e) == "integer" & 1000 ~= (0 < e))
+end
+
+#
 # The command for key event e with the key set in use.  With the Emacs
 # keys, Control with a letter belongs to the editor.
 #
@@ -222,7 +232,9 @@ end
 procedure ide_key_label(k)
    local s := ""
    k ? {
-      if ="C-" then s ||:= if ide_is_mac() then "Cmd+" else "Ctrl+"
+      # macOS has Cmd+` itself
+      if ="C-" then
+         s ||:= if ide_is_mac() & not find("`") then "Cmd+" else "Ctrl+"
       if ="M-" then s ||:= "Alt+"
       if ="S-" then s ||:= "Shift+"
       s ||:= if *(k := tab(0)) = 1 then map(k, &lcase, &ucase) else k

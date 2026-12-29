@@ -144,11 +144,11 @@ class Mainbar(
       ide.recovery.quit()
       WAttrib(uidlog.win, "canvas=hidden")
       WSync(uidlog.win)
-      every (ide.builder | uidlog.PtyBox | uidlog.TryBox).stop()
+      every (ide.builder | uidlog.PtyBox | uidlog.TryBox | !uidlog.terminals).stop()
       ide.lsp.quit()
       ide.builder.quit()
       uidlog.PtyBox.quit()
-      uidlog.TryBox.quit()
+      every (uidlog.TryBox | !::copy(uidlog.terminals)).quit()
       ide.debug.quit()
       save_debugger() |
          write(&errout, "ui: cannot write ", config_name(), ": ", buffer_error)
@@ -732,6 +732,14 @@ class Mainbar(
       set_shown("bottom", if shows("bottom") then &null else 1)
    end
 
+   method on_terminal(ev)
+      ide.toggle_terminal()
+   end
+
+   method on_new_terminal(ev)
+      if ide.can_do("new_terminal") then ide.new_terminal()
+   end
+
    #
    # Place the parts of the window as the settings have them.
    #
@@ -762,6 +770,7 @@ class Mainbar(
       uidlog.MsgBox.set_attribs("font=" || fontname)
       uidlog.PtyBox.set_font(fontname)
       uidlog.TryBox.set_font(fontname)
+      every (!uidlog.terminals).set_font(fontname)
       uidlog.DebugBox.set_font(fontname)
 
       every tab_item := !uidlog.FileTabSet.children do
@@ -811,6 +820,7 @@ $endif
       ide_set_scheme(ide_scheme().name)
       if bg ~== ide_scheme().bg then
          ide.notice("The background of the panes changes when the IDE is started again")
+      every (!uidlog.terminals).set_colours()
       uidlog.invalidate()
       save_config()
    end
@@ -1198,6 +1208,9 @@ $endif
       hide_toolbar := menu_item(menu, "Hide Toolbar", "on_hide_toolbar")
       add_separator(menu)
       view_outlines := menu_item(menu, "Outline Only This File", "on_view_outlines")
+      add_separator(menu)
+      menu_item(menu, "Terminal", "on_terminal", "terminal")
+      menu_item(menu, "New Terminal", "on_new_terminal", "new_terminal")
       add_separator(menu)
       menu_item(menu, "Next Tab", "on_next_tab", "next_tab")
       menu_item(menu, "Previous Tab", "on_prev_tab", "prev_tab")

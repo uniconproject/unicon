@@ -1,0 +1,143 @@
+#
+# terminal.icn - the screen that the IDE keeps for a terminal shows what
+# programs write to it: text, the cursor, colours, lines that scroll,
+# another screen, and characters of any script
+#
+
+link termscreen
+
+#
+# Write the screen of s with what, the cursor and what it answers.
+#
+procedure show(what, s)
+   local i
+   write("-- ", what, ": cursor ", s.y, ",", s.x,
+         if \s.past then " past the end" else "")
+   every i := 1 to s.count() do
+      write(if i <= *s.above then " " else "|", trim(s.text_of(i, 1, s.cols + 1)))
+   every write("answer ", image(!s.answers))
+   s.answers := []
+end
+
+#
+# Show what the texts in L make of a screen of 5 lines of 12 columns.
+#
+procedure try(what, L[])
+   local s
+   s := TermScreen(5, 12)
+   every s.write(!L)
+   show(what, s)
+   return s
+end
+
+#
+# The colours of the characters of line i.
+#
+procedure colours(s, i)
+   local l, c, p, last
+   l := s.line(i)
+   every c := 1 to *l.text do {
+      p := s.pens[l.pens[c]]
+      if p === last then next
+      last := p
+      writes(" ", c, ":", image(p.fg), "/", image(p.bg), "/", p.bits)
+      }
+   write()
+end
+
+procedure main()
+   local s, t, i
+
+   try("text", "one\r\ntwo\r\n\tthree\b\b\bX")
+   try("the last column", "123456789012")
+   try("a long line", "1234567890123")
+   try("not wrapped", "\e[?7l12345678901234")
+   try("scrolled", "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7")
+   try("cursor", "\e[2J\e[3;4Ha\e[Ab\e[5Dc\e[2Bd\e[Ge\e[2dF\e[6n")
+   try("erased", "123456789\r\n123456789\r\n123456789\e[2;4H\e[K\e[A\e[1K\e[3;3H\e[2X")
+   try("inserted and deleted", "abcdef\e[1;3H\e[2@\r\nabcdef\e[2;3H\e[2P\r\nab\e[1G\e[4hxy\e[4l_
+        \e[1;1H\e[Lnew\r\n\e[M")
+   try("a part that scrolls", "1\r\n2\r\n3\r\n4\r\n5\e[2;4r\e[4;1H\n\nx\e[2;1H\eMy\e[r\e[5;1Hz")
+   try("saved cursor", "ab\e7cd\r\nef\e8X")
+   try("repeated", "a\e[3bb")
+   try("control inside a sequence", "ab\e[1\r;3Hc")
+   # a sequence and a character come in pieces
+   try("in pieces", "a\e", "[2", ";3Hb\xc3", "\xa9\e]0;tit", "le\^gc")
+   try("lines and corners", "\e(0lqk\e(Bqk")
+
+   s := try("the other screen", "shell\r\n$ ", "\e[?1049h\e[Hprogram")
+   s.write("\e[?1049l")
+   show("back again", s)
+   s.write("\e[?1h\e[?2004h\e[c\e]11;?\e\\\e]0;a title\^g\e]7;file://localhost/tmp/a%20b\e\\")
+   write("title ", image(s.title), " directory ", image(s.dir))
+   every write("mode ", !sort(s.modes))
+   show("asked", s)
+
+   # characters of two columns, of none, and halves of them
+   try("wide", "\xe4\xb8\xad\xe6\x96\x87!\r\ne\xcc\x81a\r\n\xe4\xb8\xad\xe6\x96\x87\e[2Gx_
+        \r\n12345678901\xe4\xb8\xad")
+   try("not UTF-8", "a\xffb\xc3(")
+   s := try("Arabic", "\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85")
+
+   s := try("colours", "a\e[1;31mb\e[0;44mc\e[38;5;208md\e[48;2;1;2;3me\e[38:2::9:8:7mf_
+                         \e[7;4mg\e[22;24;27;39;49mh\e[97mi")
+   colours(s, 1)
+   # lines are erased in the colour behind the text
+   s := try("erased in a colour", "\e[42m\e[K\e[mx")
+   colours(s, 1)
+
+   # another size
+   s := TermScreen(4, 10)
+   every s.write((1 to 6) || "\r\n")
+   s.write("$ ")
+   s.resize(3, 10)
+   show("lower", s)
+   s.resize(6, 12)
+   show("higher", s)
+   s.write("\e[3J\e[H\e[2J")
+   show("cleared", s)
+
+   # another size while the other screen is shown
+   s := TermScreen(5, 12)
+   s.write("one\r\ntwo\r\n$ \e[?1049hprogram")
+   s.resize(3, 12)
+   s.write("\e[?1049l>")
+   show("lower meanwhile", s)
+   s := try("erased to the end", "123456789012\e[1;3H\e[K")
+   s := TermScreen(3, 12)
+   s.write("123456789012")
+   s.resize(3, 6)
+   s.write("\e[1;3H\e[K")
+   s.resize(3, 12)
+   show("nothing comes back", s)
+   try("no half of one", "\e[4G1234567\xe4\xb8\xad\r\e[@|")
+
+   # strings that do not end
+   try("a string without an end", "a\eXlost\e[1mb", "\e_lost\^xc", "\e^lost\e\\d")
+   s := try("a directory of another host", "\e]7;file://localhost/a\^g",
+            "\e]7;file://elsewhere.example/b\^g")
+   write("directory ", image(s.dir))
+
+   # what a program has left does not stay for the next one
+   s := try("a program ended", "one\e[?1049h\e[2;4r\e[?1000h\e[4h\e(0\e[31mq\e]0;never")
+   s.settle()
+   s.write("q next")
+   show("after it", s)
+   every write("mode ", !sort(s.modes))
+   s.write("\r\n\n\n\n\n\n\ec")
+   write(s.count(), " lines, ", s.dropped, " forgotten")
+
+   # more colours than a line can name at a time
+   s := TermScreen(3, 10)
+   every i := 1 to 2000 do
+      s.write("\e[38;2;" || i % 256 || ";" || i / 256 || ";7mx\r\n")
+   write(if *s.pens <= 256 then "few" else "too many", " colours, last ",
+         image(s.pens[s.line(s.count() - 1).pens[1]].fg))
+
+   # the lines above are kept, up to a number
+   t := ""
+   every t ||:= (1 to 12000) || "\r\n"
+   s := TermScreen(3, 10)
+   s.write(t)
+   write(s.count(), " lines, ", s.dropped, " forgotten, the first is ", s.text_of(1, 1, 11))
+end

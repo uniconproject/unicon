@@ -1,0 +1,81 @@
+#
+# termkeys.icn - what the keys of a terminal send
+#
+# The codes are those of xterm: a program knows them by the name that the
+# terminal has, xterm-256color.
+#
+
+link chartext
+
+$include "keysyms.icn"
+
+#
+# What a program is to read for the event e of a key, with the modifiers
+# in &control, &meta and &shift; plain has them ignored.  modes is the
+# set of modes of a TermScreen.  Fails if there is nothing to send.
+#
+procedure term_key(e, modes, plain)
+   local s, m, k
+   static cursor, numbered
+   initial {
+      cursor := table()
+      cursor[Key_Up] := "A";    cursor[Key_Down] := "B"
+      cursor[Key_Right] := "C"; cursor[Key_Left] := "D"
+      cursor[Key_End] := "F";   cursor[Key_Home] := "H"
+      cursor[Key_F1] := "P";    cursor[Key_F2] := "Q"
+      cursor[Key_F3] := "R";    cursor[Key_F4] := "S"
+      numbered := table()
+      numbered[Key_Insert] := 2
+      numbered[Key_PgUp] := 5;  numbered[Key_PgDn] := 6
+      numbered[Key_F5] := 15;   numbered[Key_F6] := 17
+      numbered[Key_F7] := 18;   numbered[Key_F8] := 19
+      numbered[Key_F9] := 20;   numbered[Key_F10] := 21
+      numbered[Key_F11] := 23;  numbered[Key_F12] := 24
+      }
+   m := 1
+   if /plain then {
+      if &shift then m +:= 1
+      if &meta then m +:= 2
+      if &control then m +:= 4
+      }
+   if type(e) == "integer" then {
+$ifdef Shift_Tab
+      if e = Shift_Tab then return "\e[Z"
+$endif
+      if k := \cursor[e] then {
+         # Option with an arrow goes on by a word on macOS
+         if m = 3 & k == ("C" | "D") & &features == "MacOS" then
+            return if k == "C" then "\ef" else "\eb"
+         return if m > 1 then "\e[1;" || m || k
+                else if member(modes, "?1") | k == !"PQRS" then "\eO" || k
+                else "\e[" || k
+         }
+      if k := \numbered[e] then
+         return "\e[" || k || (if m > 1 then ";" || m else "") || "~"
+      fail
+      }
+   if not (s := string(e)) | *s = 0 then fail
+   if *s = 1 then {
+      s := case s of {
+         # the key Backspace, and Ctrl+H
+         "\b":    if &control then "\b" else "\d"
+         "\d":    return "\e[3" || (if m > 1 then ";" || m else "") || "~"
+         default: if not &control then s
+                  else case s of {
+                     " " | "@": "\0"
+                     "/" | "_": "\x1f"
+                     "[":       "\e"
+                     "]":       "\x1d"
+                     "\\":      "\x1c"
+                     "^":       "\x1e"
+                     default:   if any(&letters, s) then
+                                   char(iand(ord(s), 31))
+                                else s
+                     }
+         }
+      # a letter such as an e with an accent is typed as its code
+      if s >>= "\x80" then s := ch_char(ord(s))
+      if &meta then s := "\e" || s
+      }
+   return s
+end

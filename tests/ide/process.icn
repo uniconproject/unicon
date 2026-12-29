@@ -46,7 +46,8 @@ end
 #
 # Start the program of list argv and look after it until it has ended,
 # or for 20 seconds.  act is done once: "type" gives it input and
-# "stop" stops it after some output; "none" leaves out its output.
+# "stop" stops it, and "size" gives its terminal another size, after some output;
+# "none" leaves out its output.
 #
 procedure run(what, argv, how, act, dir)
    local p, l, start, s
@@ -65,9 +66,11 @@ procedure run(what, argv, how, act, dir)
       # reads a line all that is before the end.
       if \act ~== "none" &
          (act == "type" | (act == "end" & find("<second>", l.text)) |
+          (act == "size" & find("256color", l.text)) |
           (act == "stop" & *l.text > (if what == "flood" then 1000 else 0))) then {
          case act of {
             "stop": p.stop()
+            "size": p.resize(30, 100)
             "type": p.send("first\nsecond\n")
             "end": p.end_input()
             }
@@ -91,7 +94,7 @@ procedure run(what, argv, how, act, dir)
 end
 
 procedure main()
-   local how
+   local how, s
    every how := "quiet" | "pipes" do {
       write("-- ", how)
       run("words", ["printf", "[%s]", "a b", "it's", "$HOME", "", "\"q\" *"], how)
@@ -120,6 +123,20 @@ procedure main()
           "quiet", "stop")
       delay(4000)
       if stat("local/left") then write("   *** one is left")
+
+      # A terminal has a size, and another one while the program runs.
+      write("-- terminal")
+      run("size", ["sh", "-c",
+                   "stty size; echo $TERM; _
+                    while [ \"`stty size`\" != \"30 100\" ]; do sleep .2; done; _
+                    stty size"], [10, 40], "size")
+      run("stop", ["sh", "-c", "echo on; sleep 60"], [10, 40], "stop")
+      # The FPATH of loadfunc() is not for a shell, which may have its own.
+      s := getenv("FPATH")[find(" ", getenv("FPATH")) : 0]
+      setenv("FPATH", "." || s)
+      run("no FPATH", ["sh", "-c", "echo ${FPATH-none}"], [10, 40])
+      setenv("FPATH", "/one:/the other" || s)
+      run("its own FPATH", ["sh", "-c", "echo $FPATH"], [10, 40])
       }
    sweep()
 end

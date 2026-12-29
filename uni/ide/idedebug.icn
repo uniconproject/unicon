@@ -371,7 +371,7 @@ class IdeDebug : Ticker(
          "step_over" | "step_into": st == ("stopped" | "off")
          "pause":           st == "running"
          "stop":            \active | (\uidlog.PtyBox).is_running() |
-                            (\uidlog.TryBox).is_running()
+                            (\uidlog.TryBox).is_running() | ide.program_terminal()
          "restart":         \active
          "build" | "compile": st == ("off" | "stopped" | "crashed")
          default:           "always"
@@ -420,6 +420,7 @@ class IdeDebug : Ticker(
       if case uidlog.DevTabSet.which_one of {
          uidlog.tab_item_4: uidlog.PtyBox.stop()
          uidlog.try_tab:    uidlog.TryBox.stop()
+         default:           ide.program_terminal().stop()
          } then return
       if /active then return uidlog.PtyBox.stop() | uidlog.TryBox.stop()
       end_session()

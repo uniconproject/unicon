@@ -28,6 +28,9 @@ $define CHILD_MARK "\x01"     # begins the line with the process id
 class ChildProcess : FramedClient(
    running,     # non-null from start() until the end was told
    on_pty,      # non-null if the program has a pseudo-terminal
+   tty,         # the name of that, if it was asked for, or &null
+   wanted,      # the size it is to have next, or &null
+   sizer,       # process id of the program that sets the size, or &null
    head,        # what came before the process id was known, or &null
    out_ended,   # non-null when there is no more output to come
    last_out,    # when output came last, or the program ended
@@ -42,8 +45,10 @@ class ChildProcess : FramedClient(
    #
    # Start the program argv[1] with the arguments argv[2:0] in directory
    # dir.  how "quiet" has no echo of what is sent to it; how "pipes"
-   # runs it without a terminal, and it is left alone by quit().
-   # Fails if it cannot be started.
+   # runs it without a terminal, and it is left alone by quit().  With a
+   # list of two integers, lines and columns, its terminal is one of that
+   # size that can do what xterm does: what the program writes is for a
+   # TermScreen.  Fails if it cannot be started.
    #
    method start(argv, dir, obj, output_method, end_method, how)
       if \running then fail
@@ -52,10 +57,11 @@ class ChildProcess : FramedClient(
       on_end := end_method
       buf := ""
       outq := []
-      on_pty := head := out_ended := status := stop_at := stopped := &null
+      on_pty := tty := wanted := sizer := head := out_ended := &null
+      status := stop_at := stopped := &null
       exit_status := pid := inf := outf := nonblocking := &null
-      if (how ~=== "pipes" & start_pty(argv, dir, how)) | start_pipes(argv, dir)
-      then {
+      if (how ~=== "pipes" & start_pty(argv, dir, how)) |
+         (type(how) ~== "list" & start_pipes(argv, dir)) then {
          last_out := now()
          return running := 1
          }
@@ -71,17 +77,36 @@ class ChildProcess : FramedClient(
 $ifdef _UNIX
       local s, f
       if not (&features == "pseudo terminals") then fail
-      s := "unset UNICON_CHILD; TERM=dumb; export TERM; _
-            stty rows 24 cols 80 " ||
-            (if how === "quiet" then "-echo " else "") || "2>/dev/null; _
-            printf '\\001%s\\n' $$; "
+      if type(how) == "list" then
+         # it is no terminal of another program, whatever that has set;
+         # the text is UTF-8 even where no language was chosen
+         s := "unset UNICON_CHILD LINES COLUMNS TERM_PROGRAM_VERSION _
+               TERM_SESSION_ID TERMCAP; TERM=xterm-256color; _
+               COLORTERM=truecolor; TERM_PROGRAM=ui; _
+               export TERM COLORTERM TERM_PROGRAM; _
+               if [ -z \"$LC_ALL$LC_CTYPE$LANG\" ]; then _
+                  case $(uname) in Darwin) LC_CTYPE=UTF-8;; _
+                  *) LC_CTYPE=C.UTF-8;; esac; export LC_CTYPE; fi; _
+               stty rows " || how[1] || " cols " || how[2] || " 2>/dev/null; _
+               stty erase '^?' iutf8 2>/dev/null; _
+               printf '\\001%s %s\\n' $$ \"$(tty)\"; "
+      else
+         s := "unset UNICON_CHILD; TERM=dumb; export TERM; _
+               stty rows 24 cols 80 " ||
+               (if how === "quiet" then "-echo " else "") || "2>/dev/null; _
+               printf '\\001%s\\n' $$; "
+      # zsh looks for its functions where FPATH says
+      s ||:= "unset FPATH; "
+      s ||:= "FPATH=" || shell_word(given_fpath()) || "; export FPATH; "
       if "" ~== \dir then s ||:= "cd " || shell_word(dir) || " || exit 127; "
       s ||:= "set --"
       every s ||:= " " || shell_word(!argv)
       # What FreeBSD's terminal holds is lost when the first process of
       # its session ends.  There the shell stays that process for a
       # moment longer, and then ends as the program did.
-      s ||:= "; case $(uname) in FreeBSD) _
+      # What is run in a terminal has to be that process, for its jobs.
+      if type(how) == "list" then s ||:= "; exec \"$@\""
+      else s ||:= "; case $(uname) in FreeBSD) _
          trap : HUP INT QUIT TERM; exec 3>&2 2>/dev/null; _
          (exec 2>&3 3>&-; exec \"$@\"); UNICON_CHILD=$?; sleep .1; _
          if [ $UNICON_CHILD -gt 128 ]; then _
@@ -159,6 +184,7 @@ $endif
       if /running then return
       if /out_ended then take_output()
       if \outf then write_queued()
+      if \(wanted | sizer) then set_size()
       if /status & \pid then {
          zombies := [pid]
          reap()
@@ -217,9 +243,11 @@ $endif
       if \head then {
          head ||:= s
          if head ? (tab(find(CHILD_MARK) + 1) & pid := integer(tab(many(&digits))) &
+                    (tty := (=" " & tab(upto('\r\n'))) | "") &
                     (="\r" | "") & ="\n" & s := tab(0)) then {
             head := &null
-            if \stopped then signal("SIGTERM")
+            if *tty = 0 then tty := &null
+            if \stopped then signal(gentle())
             }
          else return
          }
@@ -269,8 +297,43 @@ $endif
       if /stopped then {
          stopped := 1
          stop_at := now() + CHILD_GRACE
-         signal("SIGTERM")
+         signal(gentle())
          }
+      return
+   end
+
+   #
+   # The signal that asks the program to end.  A shell in a terminal ends
+   # when that is gone, and not for SIGTERM.
+   #
+   method gentle()
+      return if \tty then "SIGHUP" else "SIGTERM"
+   end
+
+   #
+   # Give its terminal r lines of c columns: the program hears of it with
+   # the signal SIGWINCH.
+   #
+   method resize(r, c)
+      wanted := [r, c]
+      set_size()
+      return
+   end
+
+   #
+   # Have stty set the size that is wanted, once it has set the one before.
+   # By then the program may have ended, and its terminal is gone.
+   #
+   method set_size()
+$ifdef _UNIX
+      if wait(\sizer, "n") then sizer := &null
+      if \wanted & \tty & /sizer then {
+         sizer := system(["/bin/sh", "-c", "exec 2>/dev/null; stty rows " ||
+                          wanted[1] || " cols " || wanted[2] || " <\"$0\"", tty],
+                         , , , "nowait") | &null
+         wanted := &null
+         }
+$endif
       return
    end
 
@@ -319,6 +382,33 @@ $endif
 
    initially
       self.FramedClient.initially()
+end
+
+#
+# The value of FPATH that this program was given.  Its run-time system has
+# added the directories where loadfunc() finds the functions of Unicon, and
+# has begun with "." where there was no value; then this fails.
+#
+procedure given_fpath()
+   local s, d, t
+   s := getenv("FPATH") | fail
+   repeat {
+      t := s
+      every d := " " || (&features ?
+                     2(="Libraries at " | ="Binaries at ", tab(0))) do {
+         # it is added without a slash at the end
+         if *d > 2 & d[-1] == "/" then d := d[1:-1]
+         if *s > *d & s[-*d:0] == d then s := s[1:-*d]
+         }
+      if s == t then break
+      }
+   # a compiled program does not say where the bin directory is
+   if not (&features ? ="Binaries at ") & s[-4:0] == "/bin" then {
+      d := &null
+      every d := find(" /", s)
+      s := s[1:\d]
+      }
+   return "." ~== s
 end
 
 #

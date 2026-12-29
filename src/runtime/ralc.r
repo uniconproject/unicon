@@ -1418,7 +1418,7 @@ char *f(int region, word nbytes)
    extern int qualfail;
 #ifdef Concurrent
    int mtx_heap;
-   struct region **p_publicheap;
+   struct region **p_publicheap, *rnext;
    CURTSTATE();
    if (region == Strings)
       pcurr = &curtstring;
@@ -1510,7 +1510,8 @@ char *f(int region, word nbytes)
       }
 
    /* look in the public heaps, */
-   for (rp = *p_publicheap; rp; rp = rp->Tnext)
+   for (rp = *p_publicheap; rp; rp = rnext) {
+      rnext = rp->Tnext;                /* rp leaves the list if it is tried */
       /* if large enough to possibly succeed */
       if (rp->size >= want && rp->size>=curr_private->size/2) {
          curr_private = swap2publicheap(curr_private, rp, p_publicheap);
@@ -1521,6 +1522,7 @@ char *f(int region, word nbytes)
             return curr_private->free;
             }
          }
+      }
 
    /*
     * GC has failed so far to free enough memory, wake up all threads for now.
@@ -1608,7 +1610,8 @@ char *f(int region, word nbytes)
    else
       p_publicheap = &public_blockregion;
 
-   for (rp = *p_publicheap; rp; rp = rp->Tnext)
+   for (rp = *p_publicheap; rp; rp = rnext) {
+      rnext = rp->Tnext;
       if (rp->size >= want) {           /* if not collected earlier */
          curr_private = swap2publicheap(curr_private, rp, p_publicheap);
          *pcurr = curr_private;
@@ -1618,6 +1621,7 @@ char *f(int region, word nbytes)
             return curr_private->free;
             }
          }
+      }
    RESUME_THREADS();
    if ((rp = findgap(curr_private, nbytes, region)) != 0)    /* check all regions on chain */
 

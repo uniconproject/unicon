@@ -1437,6 +1437,15 @@ time. The map belongs to the region: it is in the \texttt{live} field of
 its \texttt{struct region}, and its memory is allocated together with
 that of the region.
 
+There can be more than one block region, but only one of them is
+compacted by a collection. The marking phase goes through the live blocks
+of the others too, since they can point to blocks in the region that is
+compacted. The blocks there stay where they are and need no back chains,
+so \texttt{markother()} just sets their bits in the maps of their own
+regions. Clearing the maps before the marking phase is all it takes to
+start the next collection, and the dead blocks of these regions are not
+visited either.
+
 In the first pass, two pointers are used, \texttt{dest} and
 \texttt{source}.  \texttt{dest} points to where the next block will be
 after blocks are moved in the next pass, while \texttt{source} points to

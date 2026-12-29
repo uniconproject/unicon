@@ -1820,10 +1820,10 @@ struct region *newregion(word nbytes, word stdsize, int region)
  *  outside the block region, in memory from malloc, so they never move
  *  and C code can hold on to their elements.  Arrays made any other way,
  *  as by list(n, 0), live in the block region.  The registry below lists
- *  every block outside it: the collector marks one in place like a block
- *  of a region it is not collecting (markblock1, markptr1), then
- *  offheap_sweep() frees the ones left unmarked.  A C call holds the
- *  arrays it uses in place, which keeps them arrays for that call.
+ *  every block outside it: the collector marks one in its type field
+ *  (markother), then offheap_sweep() frees the ones left unmarked.  A C
+ *  call holds the arrays it uses in place, which keeps them arrays for
+ *  that call.
  */
 #define OffHeapEmpty ((char *)0)
 #define OffHeapGone  ((char *)1)

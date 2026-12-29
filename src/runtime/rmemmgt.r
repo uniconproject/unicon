@@ -16,6 +16,7 @@ static void markptr1            (union block **ptr);
 static void mark3dattrs (struct u3d_attrs *a);
 #endif
 static void markcoexpr          (struct b_coexpr *cp);
+static int  markother           (struct region *rp, char *block);
 static int  markdefer           (int kind, void *p);
 static void markdeferred        (void);
 static void sweep               (struct b_coexpr *ce);
@@ -555,6 +556,15 @@ int allocblkregion(struct region *br)
    }
 
 /*
+ * clearlive - clear the map of block region br.
+ */
+static void clearlive(struct region *br)
+   {
+   memset(br->live, 0,
+          ((uword)DiffPtrs(br->free, br->base) / LiveBits + 1) * WordSize);
+   }
+
+/*
  * collect - do a garbage collection of currently active regions.
  */
 
@@ -703,10 +713,16 @@ int allocblkregion(struct region *br)
    qualfail = 0;
 
    /*
-    * No block is known to be live yet.
+    * No block is known to be live yet, in any block region.
     */
-   memset(curblock->live, 0,
-          ((uword)DiffPtrs(blkfree, blkbase) / LiveBits + 1) * WordSize);
+   {
+   struct region *br;
+   clearlive(curblock);
+   for (br = curblock->Gnext; br; br = br->Gnext)
+      clearlive(br);
+   for (br = curblock->Gprev; br; br = br->Gprev)
+      clearlive(br);
+   }
 
    /*
     * Mark the stacks for &main and the current co-expression.
@@ -850,28 +866,6 @@ int allocblkregion(struct region *br)
 #ifdef Concurrent
    tlschain_reap();
 #endif                                  /* Concurrent */
-
-   /*
-    * Turn off all the marks in all the block regions everywhere
-    */
-   { struct region *br;
-   for (br = curblock->Gnext; br; br = br->Gnext) {
-      char *source = br->base, *free = br->free;
-      uword NoMark = (uword) ~F_Mark;
-      while (source < free) {
-         BlkType(source) &= NoMark;
-         source += BlkSize(source);
-         }
-      }
-   for (br = curblock->Gprev; br; br = br->Gprev) {
-      char *source = br->base, *free = br->free;
-      uword NoMark = (uword) ~F_Mark;
-      while (source < free) {
-         BlkType(source) &= NoMark;
-         source += BlkSize(source);
-         }
-      }
-   }
 
 #ifdef Arrays
    /*
@@ -1314,6 +1308,31 @@ static void markdeferred(void)
    }
 
 /*
+ * markother - mark a block outside the region under collection, or fail if
+ *  it is marked.  A block of another region rp is marked in the map of that
+ *  region, so nothing has to go through the blocks there to unmark them.  An
+ *  array block outside the regions (rp is NULL) is marked in its type field,
+ *  which offheap_sweep() clears.
+ */
+static int markother(struct region *rp, char *block)
+   {
+   uword at, bit;
+
+   if (rp == NULL) {
+      if ((uword)BlkType(block) > MaxType)
+         return 0;
+      BlkType(block) |= F_Mark;
+      return 1;
+      }
+   at = (uword)DiffPtrs(block, rp->base) / WordSize;
+   bit = (uword)1 << (at % WordBits);
+   if (rp->live[at / WordBits] & bit)
+      return 0;
+   rp->live[at / WordBits] |= bit;
+   return 1;
+   }
+
+/*
  * markblock - mark each accessible block in the block region and build
  *  back-list of descriptors pointing to that block. (Phase I of garbage
  *  collection.)  dp must stay where it is until marking ends: it is
@@ -1507,8 +1526,8 @@ static void markblock1(dptr dp)
 
       /*
        * If this block is not in a block region, it is an array block
-       *  outside the regions, which is marked in place like a block of
-       *  another region, or something else like a procedure block.
+       *  outside the regions, which markother() marks too, or something
+       *  else like a procedure block.
        */
       if (rp == NULL
 #ifdef Arrays
@@ -1520,23 +1539,19 @@ static void markblock1(dptr dp)
          }
 
       /*
-       * Get this block's type field; return if it is marked
+       * Get this block's type field; return if the block is marked,
+       *  or mark it.
        */
       type = BlkType(block);
-      if ((uword)type > MaxType)
+      if (!markother(rp, block))
          return;
 
       /*
-       * this is an unmarked block outside the (collecting) block region;
-       * process pointers and descriptors within the block.
-       *
-       * The type is valid, which indicates that this block has not
-       *  been marked.  Point endblock to the byte past the end
-       *  of the block.
+       * this is a newly marked block outside the (collecting) block region;
+       * process pointers and descriptors within the block.  Point endblock
+       * to the byte past the end of the block.
        */
       endblock = block + BlkSize(block);
-
-      BlkType(block) |= F_Mark;                 /* mark the block */
 
       if ((fdesc = firstp[type]) > 0) {
          /*
@@ -1694,8 +1709,8 @@ static void markptr1(union block **ptr)
 
       /*
        * If this block is not in a block region, it is an array block
-       *  outside the regions, which is marked in place like a block of
-       *  another region, or something else like a procedure block.
+       *  outside the regions, which markother() marks too, or something
+       *  else like a procedure block.
        */
       if (rp == NULL
 #ifdef Arrays
@@ -1707,23 +1722,19 @@ static void markptr1(union block **ptr)
          }
 
       /*
-       * Get this block's type field; return if it is marked
+       * Get this block's type field; return if the block is marked,
+       *  or mark it.
        */
       type = BlkType(block);
-      if ((uword)type > MaxType)
+      if (!markother(rp, block))
          return;
 
       /*
-       * this is an unmarked block outside the (collecting) block region;
-       * process pointers and descriptors within the block.
-       *
-       * The type is valid, which indicates that this block has not
-       *  been marked.  Point endblock to the byte past the end
-       *  of the block.
+       * this is a newly marked block outside the (collecting) block region;
+       * process pointers and descriptors within the block.  Point endblock
+       * to the byte past the end of the block.
        */
       endblock = block + BlkSize(block);
-
-      BlkType(block) |= F_Mark;                 /* mark the block */
 
       if ((fdesc = firstp[type]) > 0) {
          /*

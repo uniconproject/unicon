@@ -1,0 +1,24 @@
+#
+# tstorage.icn - &storage counts every region once, in &main and in a thread
+#
+procedure main()
+   write("main: ", added())
+   wait(spawn(create write("thread: ", added())))
+   write("main: ", added())
+end
+
+# what a string of ten thousand characters adds to the string storage: few
+# enough to need no collection, even in a small region
+procedure added()
+   local before, s
+   before := strings()
+   s := repl("x", 10000)
+   return strings() - before
+end
+
+procedure strings()
+   local S
+   S := []
+   every put(S, &storage)
+   return S[2]
+end

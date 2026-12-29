@@ -879,7 +879,7 @@ keyword{3} storage
       suspend C_integer 0;              /* static region */
 
       MUTEX_LOCKID_CONTROLLED(MTX_STRHEAP);
-      allRegions = DiffPtrs(strfree,strbase);
+      allRegions = DiffPtrs(curstring->free,curstring->base);
       for (rp = curstring->next; rp; rp = rp->next)
          allRegions += DiffPtrs(rp->free,rp->base);
       for (rp = curstring->prev; rp; rp = rp->prev)
@@ -888,7 +888,7 @@ keyword{3} storage
       suspend C_integer allRegions;     /* string region */
 
       MUTEX_LOCKID_CONTROLLED(MTX_BLKHEAP);
-      allRegions = DiffPtrs(blkfree,blkbase);
+      allRegions = DiffPtrs(curblock->free,curblock->base);
       for (rp = curblock->next; rp; rp = rp->next)
          allRegions += DiffPtrs(rp->free,rp->base);
       for (rp = curblock->prev; rp; rp = rp->prev)

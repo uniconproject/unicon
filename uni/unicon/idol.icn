@@ -15,7 +15,7 @@ link getpaths
 #
 global fin,fout,fLine,alpha,alphadot,white,nonwhite,nonalpha,reserved
 global classes,comp,exec,strict,links,imports,loud,compiles,ct,tmpcount
-global yyfilename, iconc_import
+global yyfilename, yylineno, yytext, iconc_import
 global dbname   # with -c -o: the source name for the class database
 
 # Class specs queued by WriteSpec and written by flush_uniclass.
@@ -856,10 +856,8 @@ procedure methodstaque(node, cl, taq)
             }
          "Method__state": {
             node.Class := cl
-            if not (taq$insert(node, node$name())) then {
-               uni_error("method " || node$name() ||
-                       " redeclared in " || cl.name)
-               }
+            if not (taq$insert(node, node$name())) then
+               redeclared_method(node, cl)
             }
          "null": { }
          "token": {
@@ -876,6 +874,25 @@ procedure methodstaque(node, cl, taq)
       }
    return taq
 end
+
+#
+# Report that class cl already has a method of the name of method m, at
+# the line where m is.  The parser is at the end of the class by now.
+#
+procedure redeclared_method(m, cl)
+   local line, text, filename
+   line := yylineno
+   text := yytext
+   filename := yyfilename
+   yylineno := (\m.firsttoken).line
+   yyfilename := (\m.firsttoken).filename
+   yytext := m$name()
+   uni_error("method " || m$name() || " redeclared in " || cl.name)
+   yylineno := line
+   yytext := text
+   yyfilename := filename
+end
+
 #
 # tabular queues (taques):
 # a class defining objects which maintain synchronized list and table reps

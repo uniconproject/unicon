@@ -368,7 +368,7 @@ class DiagnosticsHandler(
          every c1 := word_at(text, \name)
       if \c1 then
          c2 := c1 + *name
-      else if \tok ~== ";" & c1 := find(tok, text) then
+      else if \tok ~== ";" & c1 := (word_at(text, tok) | find(tok, text)) then
          c2 := c1 + *tok
       else {
          c1 := upto(~' \t', text) | 1
